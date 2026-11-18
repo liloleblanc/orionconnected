@@ -111,12 +111,16 @@
           (docs/licenses/places-data.md). The same in every language, as
           CITY's names are on a board in a language with no table of its
           own, but in French (NAME_FR, below).
-   NAME_FR  80 of them a French board writes otherwise, as CITY_FR writes
+   NAME_FR  79 of them a French board writes otherwise, as CITY_FR writes
           LONDRES: the cities French has its own name for (Moscou, Téhéran,
           Kaboul, Saint-Pétersbourg, Tachkent, Oulan-Bator, Katmandou,
-          Rangoun, Macao, Odessa, Tombouctou ...); the others print as NAME
-          writes them. A city's second airport takes the city's French name
-          from CITY_FR (OF, below), never from here.
+          Rangoun, Macao, Tombouctou ...); the others print as NAME
+          writes them. Each is Wikidata's French label of the city (or the
+          island or territory) the name stands for, never of the airport,
+          read 2026-11-18 (CC0; docs/licenses/places-data.md); where that
+          label is the name NAME writes, there is no entry (Odesa). A
+          city's second airport takes the city's French name from CITY_FR
+          (OF, below), never from here.
    IN     where 189 of those names are another place's too, a place CITY
           names elsewhere (v24073; v24167 for the places read 2026-11-18),
           read without accents, case, apostrophes or the difference between
@@ -2703,18 +2707,18 @@
   // CITY_FR writes LONDRES; the rest print as NAME writes them
   var NAME_FR = {
     AER:'Sotchi', AKX:'Aktioubé', ASB:'Achgabat', BAX:'Barnaoul', BHK:'Boukhara', BSZ:'Bichkek',
-    BUS:'Batoumi', BXY:'Baïkonour', CCK:'Îles Cocos', CEK:'Tcheliabinsk', CIT:'Chymkent', CKL:'Moscou',
-    DME:'Moscou', DYU:'Douchanbé', DZN:'Jezkazgan', EUN:'Laâyoune', EVN:'Erevan', GNJ:'Gandja',
+    BUS:'Batoumi', BXY:'Baïkonour', CCK:'Îles Cocos', CEK:'Tcheliabinsk', CIT:'Chimkent', CKL:'Moscou',
+    DME:'Moscou', DYU:'Douchanbé', DZN:'Djezkazgan', EUN:'Laâyoune', EVN:'Erevan', GNJ:'Gandja',
     GOJ:'Nijni Novgorod', GUW:'Atyraou', GYG:'Iakoutsk', HEA:'Hérat', HPH:'Haïphong', HSA:'Turkestan',
     HTA:'Tchita', IAR:'Iaroslavl', IFN:'Ispahan', IKA:'Téhéran', IKT:'Irkoutsk', KBL:'Kaboul',
     KIK:'Kirkouk', KSN:'Kostanaï', KTM:'Katmandou', KUT:'Koutaïssi', LBD:'Khodjent', LED:'Saint-Pétersbourg',
-    LPQ:'Luang Prabang', MCX:'Makhatchkala', MFM:'Macao', MGQ:'Mogadiscio', MHD:'Mechhed', MMK:'Mourmansk',
-    MRV:'Mineralnye Vody', NAJ:'Nakhitchevan', NCU:'Noukous', NJC:'Nijnevartovsk', ODS:'Odessa', OSM:'Mossoul',
+    LPQ:'Luang Prabang', MCX:'Makhatchkala', MFM:'Macao', MGQ:'Mogadiscio', MHD:'Machhad', MMK:'Mourmansk',
+    MRV:'Mineralnye Vody', NAJ:'Nakhitchevan', NCU:'Noukous', NJC:'Nijnevartovsk', OSM:'Mossoul',
     OSS:'Och', PKC:'Petropavlovsk-Kamtchatski', PLX:'Semeï', POG:'Port-Gentil', PZU:'Port-Soudan', RGN:'Rangoun',
     ROV:'Rostov-sur-le-Don', SCO:'Aktaou', SGC:'Sourgout', SKD:'Samarcande', SRX:'Syrte', SUI:'Soukhoumi',
     SVO:'Moscou', SVX:'Iekaterinbourg', SYZ:'Chiraz', TAS:'Tachkent', THR:'Téhéran', TJM:'Tioumen',
-    TOM:'Tombouctou', TVT:'Tachkent', UBN:'Oulan-Bator', UFA:'Oufa', UGC:'Ourguentch', UKK:'Oust-Kamenogorsk',
-    ULN:'Oulan-Bator', UUD:'Oulan-Oude', UUS:'Ioujno-Sakhalinsk', VKO:'Moscou', WLS:'Wallis', XZM:'Macao',
+    TOM:'Tombouctou', TVT:'Tachkent', UBN:'Oulan-Bator', UFA:'Oufa', UGC:'Ourguentch', UKK:'Öskemen',
+    ULN:'Oulan-Bator', UUD:'Oulan-Oudé', UUS:'Ioujno-Sakhalinsk', VKO:'Moscou', WLS:'Wallis', XZM:'Macao',
     YKS:'Iakoutsk', ZIA:'Moscou'
   };
   // WHERE A NAME IS ANOTHER PLACE'S TOO: each place of NAME whose name

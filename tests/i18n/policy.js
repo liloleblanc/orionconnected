@@ -181,6 +181,7 @@ const KEY_HELPERS_BY_FILE = {
 // locale codes). B1 and B3 skip them. { file, fn or name, reason }
 const NONTEXT_TABLES = [
   { file: 'fids-current/js/fids-core.js', name: 'CITY_FR', reason: 'data: French city names (city names are decision D2)' },
+  { file: 'fids-current/js/earth-places.js', name: 'NAME_FR', reason: 'data: French city names, of the places CITY_FR does not name (city names are decision D2)' },
   { file: 'fids-current/js/fids-core.js', name: 'SOFITEL_PROPERTY_NAME_FR', reason: 'brand: Sofitel property names in French' },
   { file: 'fids-current/js/fids-core.js', name: '_LOCKUP_LANG_MAP', reason: 'data: which ALL lockup artwork exists per language' },
   { file: 'fids-current/js/fids-core.js', name: '_allCrop', reason: 'data: lockup artwork crop boxes' },
@@ -246,8 +247,13 @@ const DATA_TABLES = {
   },
   'fids-current/js/airport-coords.js': { AIRPORT_COORDS: 'data: airport positions' },
   // (v24070: the names of the places CITY and CITY_FR do not name, which only
-  // the map under the rows reads; decision D2)
-  'fids-current/js/earth-places.js': { NAME: 'data: city names, the map\'s own (decision D2)' },
+  // the map under the rows reads; decision D2. v24167: and the French names
+  // of the cities among them that French has its own name for, as CITY_FR
+  // holds the French names of CITY's)
+  'fids-current/js/earth-places.js': {
+    NAME: 'data: city names, the map\'s own (decision D2)',
+    NAME_FR: 'data: French city names, of the places CITY_FR does not name (decision D2)'
+  },
   'fids-current/js/algonquin-card.js': { ALGONQUIN_HOTEL: 'data: the name of the resort, its address, telephone and web address as the house writes them, the name of the painter of its two watercolours, and the name of its dining room as the menu prints it' },
   'fids-current/js/airport-runways.js': { AIRPORT_RUNWAYS: 'data: runway geometry' },
   'fids-current/js/studio-airports.js': { AIRPORTS: 'data: airport names for the Studio (decision D2)' },

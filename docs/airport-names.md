@@ -3935,7 +3935,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | MRX | Mahshahr |  | Iran | + |
 | IMQ | Maku |  | Iran | + |
 | ACP | Maragheh |  | Iran | + |
-| MHD | Mashhad | Mechhed | Iran | + |
+| MHD | Mashhad | Machhad | Iran | + |
 | QMJ | Masjed Soleyman |  | Iran | + |
 | NSH | Nowshahr |  | Iran | + |
 | AKW | Omidiyeh |  | Iran | + |
@@ -4182,17 +4182,17 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | PWQ | Pavlodar |  | Kazakhstan | + |
 | PPK | Petropavl |  | Kazakhstan | + |
 | PLX | Semey | Semeï | Kazakhstan | + |
-| CIT | Shymkent | Chymkent | Kazakhstan | + |
+| CIT | Shymkent | Chimkent | Kazakhstan | + |
 | TDK | Taldykorgan |  | Kazakhstan | + |
 | DMB | Taraz |  | Kazakhstan | + |
 | HSA | Turkistan | Turkestan | Kazakhstan | + |
 | URA | Uralsk |  | Kazakhstan | + |
 | UZR | Urzhar |  | Kazakhstan | + |
 | USJ | Usharal |  | Kazakhstan | + |
-| UKK | Ust-Kamenogorsk | Oust-Kamenogorsk | Kazakhstan | + |
+| UKK | Ust-Kamenogorsk | Öskemen | Kazakhstan | + |
 | SZI | Zaysan |  | Kazakhstan | + |
 | HRC | Zhayrem |  | Kazakhstan | + |
-| DZN | Zhezkazgan | Jezkazgan | Kazakhstan | + |
+| DZN | Zhezkazgan | Djezkazgan | Kazakhstan | + |
 | LBN | Akorian |  | Kenya | + |
 | ASV | Amboseli |  | Kenya | + |
 | ANA | Angama Mara |  | Kenya | + |
@@ -5936,7 +5936,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | TJM | Tyumen | Tioumen | Russia | + |
 | UFA | Ufa | Oufa | Russia | + |
 | UCT | Ukhta |  | Russia | + |
-| UUD | Ulan-Ude | Oulan-Oude | Russia | + |
+| UUD | Ulan-Ude | Oulan-Oudé | Russia | + |
 | ULV | Ulyanovsk |  | Russia | + |
 | ULY | Ulyanovsk |  | Russia | + |
 | URJ | Uray |  | Russia | + |
@@ -6707,7 +6707,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | MPW | Mariupol |  | Ukraine | + |
 | NLV | Mykolaiv |  | Ukraine | + |
 | MXR | Myrhorod |  | Ukraine | + |
-| ODS | Odesa | Odessa | Ukraine | + |
+| ODS | Odesa |  | Ukraine | + |
 | PLV | Poltava |  | Ukraine | + |
 | RWN | Rivne |  | Ukraine | + |
 | UKS | Sevastopol |  | Ukraine | + |

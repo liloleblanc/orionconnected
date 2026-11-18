@@ -258,7 +258,7 @@ test('every one of them the map can draw has a name: the board\'s (CITY, CITY_FR
   // Téhéran, Kaboul. Each is a place of NAME, never a second airport of a
   // city CITY names, which takes CITY_FR's, and never one printed with
   // where it is; every other language prints NAME)
-  assert.equal(Object.keys(PLACES.NAME_FR).length, 80);
+  assert.equal(Object.keys(PLACES.NAME_FR).length, 79);
   for (const [c, f] of Object.entries(PLACES.NAME_FR)) {
     assert.ok(own(PLACES.NAME, c) && !own(PLACES.OF, c) && !PLACES.inOf(c) && f !== PLACES.NAME[c], c);
     assert.equal(PLACES.nameOf(c, 'fr'), f, c); assert.equal(PLACES.nameOf(c), PLACES.NAME[c], c);
@@ -267,6 +267,12 @@ test('every one of them the map can draw has a name: the board\'s (CITY, CITY_FR
   assert.deepEqual(['SVO', 'IKA', 'KBL', 'LED', 'TAS', 'ULN', 'KTM', 'RGN', 'MFM'].map((c) => PLACES.label(c, 'fr')),
     ['Moscou', 'Téhéran', 'Kaboul', 'Saint-Pétersbourg', 'Tachkent', 'Oulan-Bator', 'Katmandou', 'Rangoun', 'Macao']);
   assert.equal(PLACES.label('SVO', 'es'), 'Moscow');
+  // (each French name is Wikidata's French label of the city, read
+  // 2026-11-18: docs/licenses/places-data.md. These five were written
+  // otherwise before they were checked; and Odesa, whose French label is the
+  // name NAME writes, has no entry)
+  assert.deepEqual(['CIT', 'DZN', 'MHD', 'UKK', 'UUD'].map((c) => PLACES.NAME_FR[c]), ['Chimkent', 'Djezkazgan', 'Machhad', 'Öskemen', 'Oulan-Oudé']);
+  assert.ok(!own(PLACES.NAME_FR, 'ODS')); assert.equal(PLACES.label('ODS', 'fr'), 'Odesa');
   const want = {
     ABJ: 'Abidjan', CMB: 'Colombo', NBE: 'Enfidha', NAQ: 'Qaanaaq', LDH: 'Lord Howe Island', TBU: "Nuku'alofa", APW: 'Apia', BQB: 'Busselton',
     BWE: 'Braunschweig', YHI: 'Ulukhaktok', YHK: 'Gjoa Haven', YBB: 'Kugaaruk', YPC: 'Paulatuk', YLE: 'Whatì', YWJ: 'Déline', YGH: 'Fort Good Hope',
