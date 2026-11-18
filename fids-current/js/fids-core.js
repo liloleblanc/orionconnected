@@ -41332,14 +41332,26 @@ function setState(which, show) {
         // says Toronto and the screen would show Halifax. A host-named board
         // says it has no live data and stays put, which is the same reasoning
         // that keeps a docked airport reachable by direct link.
+        // 2026-11-18 — NOT WHEN THE AIRPORT IS NAMED IN AIRPORT_FEED_NOTICE.
+        // Vancouver and Manchester are off the list of live airports, so
+        // this rescue took their boards to the tour after 45 seconds, and
+        // the sentence that says why they show no flights stood on screen
+        // for 45 seconds and then became Halifax. A board whose airport has
+        // a state stays where it is and says so, as a host-named board
+        // does. Asked twice: when the timer is set, and again when it
+        // fires, since the board may have changed airport in between.
+        var _named = function (code) {
+          try { return (typeof fidsFeedNoticeState === 'function') && !!fidsFeedNoticeState(code); } catch (eN) { return false; }
+        };
         if (!window.__ocDeadTour
             && ap && !_fidsAirportHasFeed(ap)
+            && !_named(ap)
             && !window.__ocFromHost
             && !/[?&]norotate=1/.test(location.search)) {
           window.__ocDeadTour = setTimeout(function () {
             try {
               var _still = (document.getElementById('apSel') || {}).value || '';
-              if (_still && !_fidsAirportHasFeed(_still)) {
+              if (_still && !_fidsAirportHasFeed(_still) && !_named(_still)) {
                 console.log('[FIDS] ' + _still + ' has no feed — sending the display to the tour');
                 // window.top so a framed board escapes a pinned rotator too;
                 // same-origin, and it falls back to this frame if it throws.

@@ -12,8 +12,12 @@
 // What each of the five is sent now, and nothing else:
 //   - that exact User-Agent;
 //   - the functional parameters of the request (Accept; Content-Type on
-//     Manchester's GraphQL POST; the fixed public cookie flight-info=1
-//     without which the Washington origin answers 401 instead of its JSON);
+//     Manchester's GraphQL POST);
+//   - for Reagan National and Dulles, the cookie flight-info=1, which is the
+//     one their own flight page sets in a visitor's browser. It is kept
+//     because the origin answers 401 without it, it is no login, and the
+//     source and the decision record say plainly what it is, so the letter
+//     to those two airports can say it too;
 //   - no Referer, no Origin, no client hints, no browser Accept-Language.
 // Nothing here reaches a network: fetch, the Cache API and KV are fakes.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -92,9 +96,17 @@ test('the browser disguises are gone from the source, and the one cookie kept sa
   assert.doesNotMatch(yyz, /Mozilla|Referer|Origin|Accept-Language/);
   assert.match(yyz, /"User-Agent": FEED_READER_UA/);
   assert.doesNotMatch(WORKER_SRC, /torontopearson\.com\/en\/departures/, "Pearson's own page is not named as where the request comes from");
-  // Washington's cookie: a parameter of the request, and the source says so.
+  // Washington's cookie: the source says why it is kept, and what it is. It
+  // is the one the site's own flight page sets, sent because the origin
+  // answers 401 without it; not a login, and not passed off as neutral.
   const mwaa = WORKER_SRC.slice(WORKER_SRC.indexOf('// DCA/IAD — the shared MWAA Drupal feed.'), WORKER_SRC.indexOf('const MWAA_STATUS'));
-  assert.match(mwaa, /answers 401 to a request without the cookie flight-info=1/);
+  assert.match(mwaa, /answers 401 to a request without\n\/\/ the cookie flight-info=1/);
+  assert.match(mwaa, /the one the site's own flight\n\/\/ page sets in a visitor's browser/);
+  assert.match(mwaa, /not a session and not a login/);
+  assert.match(mwaa, /both airports\n\/\/ are to be told of it/);
+  assert.doesNotMatch(mwaa, /so it is a parameter of the request/, 'it is not called a plain parameter');
+  const doc = fs.readFileSync(path.join(ROOT, 'docs', 'AIRPORT-FEED-NOTICE.md'), 'utf8');
+  assert.match(doc, /the cookie its own flight page sets/i, 'and the decision record says the same');
   assert.match(mwaa, /const MWAA_FEED_HEADERS = \{ "Cookie": "flight-info=1", "User-Agent": FEED_READER_UA \};/);
   assert.equal((WORKER_SRC.match(/\{ headers: MWAA_FEED_HEADERS \}/g) || []).length, 2, 'Reagan National and Dulles both');
   // Manchester and Vancouver.

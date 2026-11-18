@@ -15,10 +15,12 @@
 //      30 minutes docks itself (beside the admin's list, never in it), the dock
 //      poll re-probes it at most every 10 minutes, and two good answers in a
 //      row undock it.
-//   7. (2026-11-18) an airport that refuses is not asked again for ten minutes
-//      by anything in the Worker; the tests that used to ask a refusing
-//      airport again inside ten minutes now wait them out, and say so. The
-//      rule's own tests are in tests/refused-airport-hold.test.js.
+//   7. (2026-11-18) one of the five airports that refuse by a standing rule
+//      (Pearson among them) is not asked again for ten minutes by anything in
+//      the Worker; the Pearson tests that used to ask it again inside ten
+//      minutes now wait them out, and say so. Every other airport is held as
+//      before (Sydney, below). The rule's own tests are in
+//      tests/refused-airport-hold.test.js.
 // Nothing here reaches a network: fetch, the Cache API and KV are all fakes.
 // ═══════════════════════════════════════════════════════════════════════════
 import { test } from 'node:test';
@@ -28,7 +30,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import worker, {
   feedClassifyResponse, feedClassifyBody, feedJsonEmpty, feedVerdict, feedPartial, feedHealthNext, feedAutoDocked,
-  feedBodyComplete, feedBackoffS,
+  feedBodyComplete, feedBackoffS, feedFailGapMs,
   _feedResetMemory, FEED_LASTGOOD_MAX_MS, FEED_AUTODOCK_MS, FEED_PROBE_EVERY_MS, FEED_FAIL_CONFIRM_MS, FEED_FAIL_PREFIX,
   feedFailedResult, feedHeldResult
 } from '../workers/fids-proxy.js';
@@ -389,12 +391,17 @@ test('a registry airport behind a challenge: 503 "blocked", then its last good l
     assert.equal(j0.error, 'blocked');
     assert.ok(!f.calls.some((c) => /rapidapi|aerodatabox/.test(c)), 'no fall-through to the disconnected provider');
 
-    // Rule 7: refused, Sydney is left alone for ten minutes, from any colo.
+    // 2026-11-18 — Sydney is not one of the airports held for their refusals
+    // (rule 7, FEED_REFUSAL_HOLD): one refusal there is held by the isolate
+    // that met it and by nobody else. Three minutes on, another colo asks
+    // the other direction, and then this one, and both answer.
     up.syd = 'ok'; W.tick(3 * MIN); W.colo();
     const asked = f.calls.length;
-    assert.equal((await W.get(env, makeCtx(), win)).status, 503, 'three minutes on: still the refusal');
-    assert.equal(f.calls.length, asked, 'and Sydney was not asked');
-    W.tick(8 * MIN); W.colo();
+    const ra = await W.get(env, makeCtx(), win.replace('direction=Departure', 'direction=Arrival'));
+    assert.equal(ra.status, 200, 'the arrivals are not held by the departures\' one refusal');
+    assert.equal(ra.headers.get('X-Feed-State'), 'live');
+    assert.ok(f.calls.length > asked, 'Sydney was asked for them');
+    assert.ok(![...env.FIDS_LIVE_FLIGHTS.m.keys()].some((k) => k.startsWith('fr:v1:')), 'and no airport-wide refusal was recorded');
     const r1 = await W.get(env, makeCtx(), win);
     assert.equal(r1.status, 200);
     assert.equal(r1.headers.get('X-Feed-Source'), 'syd-authority');
@@ -630,22 +637,26 @@ test('a run of failures is one outage only while unbroken: after a long silence 
     globalThis.fetch = upstream({ yyz: 'radware' });
     const t0 = W.now;
     await W.get(env, makeCtx(), '/flights/yyz?direction=dep');          // a blip at 0
-    W.tick(20 * MIN);                                                    // nobody asks for 20 minutes
-    for (let m = 20; m <= 26; m += 2) {
+    // Rule 7: at Pearson, held for its refusals, one run of failures spans a
+    // silence of 26 minutes (feedFailGapMs: its asks are ten to sixteen
+    // minutes apart). Longer than that, and the clock starts again.
+    assert.equal(feedFailGapMs('YYZ'), 26 * MIN);
+    W.tick(27 * MIN);                                                    // nobody asks for 27 minutes
+    for (let m = 27; m <= 33; m += 2) {
       await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
       W.tick(2 * MIN);
     }
-    // Rule 7: the refusal at minute 20 is held to minute 30, and held it is
-    // no new evidence. The second refusal of this run, at 30, writes it.
+    // The refusal at minute 27 is held to minute 37, and held it is no new
+    // evidence. The second refusal of this run, at 37, writes it.
     assert.equal(writes.filter((w) => w.k === 'feed-health').length, 0, 'one refusal and its ten minutes: nothing written yet');
-    for (let m = 28; m <= 32; m += 2) {
+    for (let m = 35; m <= 39; m += 2) {
       await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
       W.tick(2 * MIN);
     }
     const h = writes.filter((w) => w.k === 'feed-health');
     assert.equal(h.length, 1, 'written once, at the second refusal of the unbroken run');
-    assert.equal(JSON.parse(env.FIDS_USERS.m.get('feed-health').v).feeds.YYZ.since, t0 + 20 * MIN,
-      'dated from the start of this run, not from the blip twenty minutes before it');
+    assert.equal(JSON.parse(env.FIDS_USERS.m.get('feed-health').v).feeds.YYZ.since, t0 + 27 * MIN,
+      'dated from the start of this run, not from the blip 27 minutes before it');
   });
 });
 
@@ -1474,8 +1485,8 @@ test('the backoff is shared: a refusing airport is asked once in ten minutes by 
     assert.ok(!f.calls.some((c) => /day=tomorrow/.test(c)), 'tomorrow is never asked once today is refused');
     // Rule 7: the first refusal is every colo's, for ten minutes.
     assert.equal(f.calls.length, 3, `${f.calls.length} asks in 30 minutes: minutes 0, 10 and 20 (was 60, then 10)`);
-    assert.equal(feedBackoffS('YYZ', 'blocked'), 600, 'a refusal waits ten minutes');
-    assert.equal(feedBackoffS('YLW', 'blocked'), 600);
+    assert.equal(feedBackoffS('YYZ', 'blocked'), 600, 'a refusal by one of the five waits ten minutes');
+    assert.equal(feedBackoffS('YLW', 'blocked'), 180, 'any other airport waits its own share interval, as before');
     assert.equal(feedBackoffS('YLW', 'error'), 60, 'an outage is asked again after a minute');
     const failWrites = writes.filter((w) => w.k === FEED_FAIL_PREFIX + 'YYZ:list:dep').length;
     assert.equal(failWrites, f.calls.length, 'one small write per refused ask, no more');

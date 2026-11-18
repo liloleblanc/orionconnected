@@ -27,9 +27,20 @@ Two things are said to each airport, and both are held by tests.
    airport's own page: no browser User-Agent, no Referer, no Origin, no client
    hints. An airport can allow the reader or refuse it by that name.
    The requests keep only their functional parameters (`Accept`; the
-   `Content-Type` of Manchester's query; and, for Reagan National and Dulles,
-   the fixed public cookie `flight-info=1`, without which their endpoint
-   answers 401 instead of its list). `tests/honest-reader.test.js`.
+   `Content-Type` of Manchester's query). `tests/honest-reader.test.js`.
+
+   **One thing more is sent to Reagan National and Dulles, and it is not a
+   neutral parameter.** Their endpoint answers 401 to a request without the
+   cookie `flight-info=1`. That is the cookie its own flight page sets in a
+   visitor's browser: it marks a visitor who came through that page. The
+   reader has not opened the page; it sends what the page would have set,
+   because the endpoint does not give its list without it. The value is
+   fixed and public, the same for everyone, and it is not a login or a
+   session. Because it is the one header that stands for something the
+   reader did not do, the letter to those two airports is to say so in as
+   many words, beside the reader's name. If that cannot be said to them, the
+   cookie is dropped (one line, `MWAA_FEED_HEADERS`) and the 401 is taken as
+   a refusal.
 2. **A refusal is left alone.** One refused answer (a 403, a 429, a challenge
    page, a page that is not the list) and nothing asks that airport again for
    ten minutes: not the other direction, not another data centre, not a
@@ -37,6 +48,34 @@ Two things are said to each airport, and both are held by tests.
    a docked airport is back. Screens show the last list they had, with its
    time, or say the data is unavailable. Feed protection rule 7 in
    `workers/fids-proxy.js`; `tests/refused-airport-hold.test.js`.
+
+   How strict that is, so the letters say no more than is true: **about once
+   every ten minutes; in the first minute after a refusal another data
+   centre may ask once.** The record of a refusal reaches the other data
+   centres in about a minute. Inside one data centre it is there at once.
+
+   The rule is for these five airports and no other (`FEED_REFUSAL_HOLD`).
+   It was first written for every airport and measured: at a healthy airport
+   whose edge refuses one request in twenty at random, the "last update"
+   strip went from 2% of a board's polls to 11.5%, to save one request in
+   seven. A stray refusal there is not a standing rule, and holding both
+   directions of a working board ten minutes for it is a poor trade. Every
+   other airport is held as it was before. An airport joins the five with
+   its letter.
+
+   **One direction refused, the other answered.** The hold is the airport's,
+   so while departures are refused the arrivals wait too. What must not
+   happen is that the refused direction takes every next ask: that was
+   measured as well, and with departures refused and arrivals answering the
+   arrivals were asked once in four hours, went three hours old and then
+   read "unavailable" at an airport that was answering. So the direction
+   that was refused stands aside for six minutes after the ten when another
+   direction was kept waiting, and that one asks first. Measured the same
+   way after the change: the arrivals are never unavailable, never older
+   than eleven minutes, and live on about six polls in ten; the refused
+   departures are asked every sixteen minutes. That is the price of the
+   promise at an airport that refuses one list and gives the other, and it
+   is paid only there.
 
 Nothing is done to get round a refusal: no other header, no relay, no second
 source standing in for the airport's own list.
@@ -73,6 +112,24 @@ airports, it also replaces "has no flight feed yet". With a last good list
 still on screen, the time of that list follows on its own line ("Last update
 {TIME}"), as before.
 
+**Where a named airport's board is reached from.** Vancouver and Manchester
+are in no picker: not the boards' airport menu, not the phone app's. Their
+boards open only by direct address (`?ap=YVR`, `?ap=MAN`), so that is where
+their sentence can be read. A board for an airport with no feed normally
+sends itself to the tour after 45 seconds; a board whose airport has a state
+does not, and stays to say why (fids-core.js, the dead-board rescue). Pearson,
+Reagan National and Dulles are in the pickers. A registered screen pointed at
+one of them still goes to the tour once the airport has been refused for
+half an hour (the automatic dock), as it does today; the sentence is then
+read on a board opened by direct address or by the airport's own host name.
+Whether a named airport should be kept out of the automatic dock, or put in
+the pickers, is a decision for the change that first sets a state.
+
+Two sentences never share a line: each language is a block of its own, one
+above the other, with no bar between them. On the empty gate screen the
+small airport name at the lower left gives way while the sentence stands,
+since the sentence opens with the same name.
+
 All of them read one helper, `fidsFeedDownText` (feed-router.js); the boards
 draw their pairs through `_fidsFeedPairHtml` (fids-core.js) and the app asks
 the helper directly, so the surfaces cannot come to say different things.
@@ -96,7 +153,10 @@ name), then from the board's own table of airports.
 `apHdr` + its code, in all nine languages; the test holds the table to that.
 Vancouver's is there (`apHdrYVR`) because the review pictures use it, and
 Reagan National's already was. Pearson, Dulles and Manchester still need
-theirs.
+theirs (`apHdrYYZ`, `apHdrIAD`, `apHdrMAN`): until then they would print
+their English names inside the other eight languages, and the test refuses
+a table entry for them. They go in with the change that first sets a state
+for them.
 
 Outside English the name stands first, set off by a colon, and the sentence
 says "this airport": a name written as a title ("Aéroport international de

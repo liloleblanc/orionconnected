@@ -292,7 +292,7 @@ test('the feed line is green and says Live only when the feed is live', () => {
   assert.match(src('render'), /else cards\.innerHTML=emptyHtml\(IC_PLANE,isArr\?T\('noArr'\):T\('noDep'\)\);/);
   for (const s of [loading, down, stale]) assert.doesNotMatch(s.text, /^Live (departures|arrivals)/);
   // and the list reads the same word: an unavailable feed is never "no flights"
-  assert.match(src('render'), /else if\(FEED&&FEED\.state==='unavailable'\) cards\.innerHTML=emptyHtml\(IC_OFF,feedDownText\(langRes\(\)\)\)/);
+  assert.match(src('render'), /else if\(FEED&&FEED\.state==='unavailable'\) cards\.innerHTML=emptyHtml\(IC_OFF,feedDownText\(langRes\(\)\),'',feedDownName\(langRes\(\)\)\)/);
   assert.match(src('feedDownText'), /return fidsFeedDownText\(CURAP,L,\{time:time\|\|'',name:pickerName\(CURAP\)\}\);/, 'the boards\' own helper');
   assert.match(src('load'), /const feed=feedState\(ap,dir\);/);
 });

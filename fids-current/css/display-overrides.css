@@ -20373,19 +20373,28 @@ html body .ffn-inview.ffn-inview--belt {
    (fids-core.js _fidsFeedPairHtml, .ffn-notice): a sentence where "Live data
    unavailable" stood, in the same ink on the same grounds, no new colour. A
    sentence can be longer than its column, where three words never were: each
-   language is still one block (the pair breaks between the two, never
-   mid-language), it stays on one line wherever it fits, and where it cannot
-   it wraps between words in balanced lines with the airport name kept whole.
-   An Arabic half holds the name in its own direction (bdi). */
+   language is still one block, it stays on one line wherever it fits, and
+   where it cannot it wraps between words in balanced lines with the airport
+   name kept whole. An Arabic half holds the name in its own direction (bdi).
+   TWO SENTENCES NEVER SHARE A LINE. Two of them side by side fit no screen
+   (not one pair of languages does at 1680), so the pair used to break
+   between the two by itself and leave the bar that separates them hanging
+   at the end of the first line. They are stacked on purpose instead, each
+   language a block of its own, and the bar after a sentence is not drawn:
+   the line break is the separator. */
 html body #fidsFeedNotice .ffn-half.ffn-notice,
 html body #panelEmpty.fids-feed-down .ffn-half.ffn-notice,
 html body .mobile-empty .ffn-half.ffn-notice,
 html body .ffn-inview .ffn-half.ffn-notice {
-  display: inline-block;
+  display: block;
+  flex: 0 0 100%;
   max-width: 100%;
   white-space: normal;
   overflow-wrap: break-word;
   text-wrap: balance;
+}
+html body .ffn-half.ffn-notice + .bs-sep {
+  display: none;
 }
 html body .ffn-notice .ffn-ap {
   white-space: nowrap;
@@ -20396,6 +20405,13 @@ html body .ffn-notice .ffn-ap {
    there, the clock above it where it always is, rather than sliding left. */
 html body div:has(> #dedicatedEmptyTime):has(.ffn-notice) {
   margin-left: auto;
+}
+/* The small airport name at the left of that row gives way while the
+   sentence stands: the sentence opens with the same name, so it was on
+   screen twice, and when the sentence took a row of its own the label was
+   left floating above the clock, in the middle of the picture. */
+html body div:has(> div > #dedicatedEmptyTime):has(> div > .ffn-inview .ffn-notice) > div:first-child:not(:has(#dedicatedEmptyTime)) {
+  display: none;
 }
 @media (max-width: 700px) {
   html body .ffn-notice .ffn-ap {

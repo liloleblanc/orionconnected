@@ -18,7 +18,10 @@
 //   - with no state the helper says exactly what the boards said before;
 //   - the review parameter (?feednotice=) works on localhost and nowhere else;
 //   - every passenger surface (the list, the gate, the belt, the phone
-//     layout, the strip, the phone app) reads the one helper.
+//     layout, the strip, the phone app) reads the one helper;
+//   - a board that names its airport stays on that airport: the rescue that
+//     sends a board with no feed to the tour leaves it alone;
+//   - two sentences are stacked, never side by side with a bar left over.
 // Nothing here opens a browser or reaches a network.
 // ═══════════════════════════════════════════════════════════════════════════
 const test = require('node:test');
@@ -190,7 +193,7 @@ test('the review parameter forces a state on a copy served from this machine, an
     assert.equal(router({ host, search: '?ap=YVR&feednotice=refusedx' }).fidsFeedNoticeState('YVR'), null, host);
     assert.equal(router({ host, search: '?ap=YVR' }).fidsFeedNoticeState('YVR'), null, host + ': nothing without it');
   }
-  for (const host of ['fids.orionconnected.com', 'www.orionconnected.com', 'orionconnected.app', 'fids.n-leblanc1984.workers.dev', 'localhost.example.com', 'evil-localhost', '10.0.0.5']) {
+  for (const host of ['fids.orionconnected.com', 'www.orionconnected.com', 'orionconnected.app', 'branch-fids.example.workers.dev', 'localhost.example.com', 'evil-localhost', '10.0.0.5']) {
     const W = router({ host, search: '?ap=YVR&feednotice=refused' });
     assert.equal(W.fidsFeedNoticeState('YVR'), null, host + ': the parameter does nothing');
     assert.equal(W.fidsFeedDownText('YVR', 'en'), 'Live data unavailable', host);
@@ -279,9 +282,50 @@ test('a named airport speaks on its screens even off the list of live airports, 
   assert.match(fnSrc(CORE, '_paintFeedSource'), /var name = \(typeof fidsFeedNoticeState === 'function' && fidsFeedNoticeState\(code\)\) \? '' : _feedSourceName\(code\);/);
 });
 
+test('a board that names its airport stays on it: the rescue that sends a feedless board to the tour leaves it alone', () => {
+  // Vancouver and Manchester are off the list of live airports. The rescue
+  // took their boards to the tour 45 seconds after the empty panel came up,
+  // so the sentence never stood.
+  const at = CORE.indexOf('A DEAD BOARD SENDS ITSELF TO THE TOUR');
+  const rescue = CORE.slice(at, CORE.indexOf('// ── DEMO DATA BUILDER', at));
+  assert.ok(at > 0 && rescue.length > 500 && rescue.length < 6000, 'the rescue block');
+  assert.match(rescue, /var _named = function \(code\) \{\n\s*try \{ return \(typeof fidsFeedNoticeState === 'function'\) && !!fidsFeedNoticeState\(code\); \} catch \(eN\) \{ return false; \}/);
+  assert.match(rescue, /&& ap && !_fidsAirportHasFeed\(ap\)\n\s*&& !_named\(ap\)\n\s*&& !window\.__ocFromHost/, 'not scheduled for a named airport');
+  assert.match(rescue, /if \(_still && !_fidsAirportHasFeed\(_still\) && !_named\(_still\)\) \{/, 'and asked again when the timer fires');
+  assert.equal((rescue.match(/rotate\?tour=1/g) || []).length, 2, 'the one way out of the board is behind both checks');
+  assert.ok(rescue.indexOf('!_named(_still)') < rescue.indexOf("location.href = '/rotate?tour=1'"));
+  // Run: the condition as the board evaluates it.
+  const run = (hasFeed, state, fromHost, search) => {
+    let scheduled = 0, went = null;
+    const win = { __ocDeadTour: 0, __ocFromHost: fromHost, top: { location: {} } };
+    const start = rescue.indexOf('var _named = function');
+    const body = rescue.slice(start, rescue.indexOf('} catch (e) {}', rescue.indexOf('}, 45000);')));
+    new Function('window', 'ap', '_fidsAirportHasFeed', 'fidsFeedNoticeState', 'location', 'setTimeout', 'document', 'console', body)(
+      win, 'YVR', () => hasFeed, () => state, { search, href: '' },
+      (fn) => { scheduled++; fn(); went = win.top.location.href || null; return 1; },
+      { getElementById: () => ({ value: 'YVR' }) }, { log() {} });
+    return { scheduled, went };
+  };
+  assert.deepEqual(run(false, null, false, '?ap=YVR'), { scheduled: 1, went: '/rotate?tour=1' }, 'no feed and no state: to the tour, as before');
+  assert.deepEqual(run(false, 'refused', false, '?ap=YVR'), { scheduled: 0, went: null }, 'refused: the board stays and says so');
+  assert.deepEqual(run(false, 'blocked', false, '?ap=YVR'), { scheduled: 0, went: null }, 'blocked: the same');
+  assert.deepEqual(run(true, null, false, '?ap=YVR'), { scheduled: 0, went: null }, 'an airport with a feed was never sent');
+  assert.deepEqual(run(false, null, false, '?ap=YVR&norotate=1'), { scheduled: 0, went: null });
+  // The decision record says where such a board is reached from.
+  assert.match(read('docs/AIRPORT-FEED-NOTICE.md'), /direct address/i);
+});
+
 test('the phone app reads the same helper for all three of its lines', () => {
   assert.match(APP, /function feedDownText\(L,time\)\{return fidsFeedDownText\(CURAP,L,\{time:time\|\|'',name:pickerName\(CURAP\)\}\);\}/);
-  assert.match(APP, /cards\.innerHTML=emptyHtml\(IC_OFF,feedDownText\(langRes\(\)\)\);/, 'the empty list');
+  assert.match(APP, /cards\.innerHTML=emptyHtml\(IC_OFF,feedDownText\(langRes\(\)\),'',feedDownName\(langRes\(\)\)\);/, 'the empty list');
+  // The name in that heading is held together, and comes from the same lookup.
+  assert.match(APP, /function feedDownName\(L\)\{return fidsFeedNoticeState\(CURAP\)\?fidsFeedNoticeName\(CURAP,L,pickerName\(CURAP\)\):'';\}/);
+  assert.match(APP, /\.empty \.h \.keep\{display:inline-block;max-width:100%;\}/);
+  const emptyHtml = new Function('svg', 'esc', fnSrc(APP, 'emptyHtml') + '\nreturn emptyHtml;')(() => '<i></i>', (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;'));
+  assert.equal(emptyHtml('ic', 'Live data unavailable'), '<div class="empty"><i></i><div class="h">Live data unavailable</div></div>', 'with no name to keep, the markup it always made');
+  assert.equal(emptyHtml('ic', 'Vancouver International Airport has refused.', '', 'Vancouver International Airport'),
+    '<div class="empty"><i></i><div class="h"><bdi class="keep">Vancouver International Airport</bdi> has refused.</div></div>');
+  assert.equal(emptyHtml('ic', 'A <b> & c', '', '<b>'), '<div class="empty"><i></i><div class="h">A <bdi class="keep">&lt;b></bdi> &amp; c</div></div>', 'text either way');
   assert.match(APP, /\{cls='down';txt=FLIGHTS\.length\?feedDownText\(L\):'';\}/, 'the line over an old list with nothing new');
   assert.match(APP, /\{cls='stale';txt=feedDownText\(L,FEED\.asOf\?timeAt\(FEED\.asOf\):''\);\}/, 'the line over a last good list');
   assert.doesNotMatch(APP, /bs\('feedUnavailable'|fmt\('feedStale'/, 'the app writes the general words nowhere itself');
@@ -302,8 +346,13 @@ test('the notice wears the styles the feed notice already had: no new colour, ea
   const block = CSS.slice(at, CSS.lastIndexOf('/*', end));
   assert.doesNotMatch(block.replace(/\/\*[\s\S]*?\*\//g, ''), /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|\bcolor\s*:|background/i, 'no colour of its own');
   assert.doesNotMatch(block, /animation|transition|@keyframes/, 'calm, like the rest');
-  assert.match(block, /html body #fidsFeedNotice \.ffn-half\.ffn-notice,\nhtml body #panelEmpty\.fids-feed-down \.ffn-half\.ffn-notice,\nhtml body \.mobile-empty \.ffn-half\.ffn-notice,\nhtml body \.ffn-inview \.ffn-half\.ffn-notice \{\n  display: inline-block;\n  max-width: 100%;/);
+  // Two sentences are stacked on purpose, each language a block, and the bar
+  // that would be left hanging after the first is not drawn.
+  assert.match(block, /html body #fidsFeedNotice \.ffn-half\.ffn-notice,\nhtml body #panelEmpty\.fids-feed-down \.ffn-half\.ffn-notice,\nhtml body \.mobile-empty \.ffn-half\.ffn-notice,\nhtml body \.ffn-inview \.ffn-half\.ffn-notice \{\n  display: block;\n  flex: 0 0 100%;\n  max-width: 100%;/);
+  assert.match(block, /html body \.ffn-half\.ffn-notice \+ \.bs-sep \{\n  display: none;\n\}/);
   assert.match(block, /html body \.ffn-notice \.ffn-ap \{\n  white-space: nowrap;\n\}/);
+  // On the empty gate the small airport name gives way to the sentence that opens with it.
+  assert.match(block, /html body div:has\(> div > #dedicatedEmptyTime\):has\(> div > \.ffn-inview \.ffn-notice\) > div:first-child:not\(:has\(#dedicatedEmptyTime\)\) \{\n  display: none;\n\}/);
   assert.ok(CSS.length - end > 1000, 'nothing was appended at the end of the file');
 });
 

@@ -3271,7 +3271,7 @@ async function authorityFarList(env, code, dir) {
   if (!h) return null;
   // Rule 7: an airport that refused inside the last ten minutes is not asked
   // by a far-end lookup either, and a refusal met here holds the boards too.
-  if (!h.farShared) return feedFarAsk(env, code, () => h.list(dir, env));
+  if (!h.farShared) return feedFarAsk(env, code, () => h.list(dir, env), dir);
   // A board renews its list every five minutes: a copy younger than six is
   // one a board is keeping fresh, and a far-end lookup takes it as it is
   // rather than asking the airport again.
@@ -3299,7 +3299,7 @@ async function farArrList(code, env, info) {
   // Rule 7: the own routes and Halifax are asked through feedFarAsk, like the
   // registry feeds (authorityFarList): held while the airport is being left
   // alone, and a refusal met here is remembered for everyone.
-  const ask = (fn) => feedFarAsk(env, k, fn);
+  const ask = (fn) => feedFarAsk(env, k, fn, "arr");
   const read = async () => {
     if (k === "yyz") return farArrYyzRows(await ask(() => own(handleYyzFids)));
     if (k === "yul") return farArrYulRows(await ask(() => own(handleYulFids, { noBelts: true })));
@@ -3581,36 +3581,69 @@ __name(acTrackAppend, "acTrackAppend");
 //    isolate (the backoff) used to keep serving the copy it was made with
 //    until the hold ran out, up to five minutes past the limit; the hold is
 //    checked against the limit on every use now (feedHeldResult).
-// 7. AN AIRPORT THAT REFUSES IS NOT ASKED AGAIN FOR TEN MINUTES, BY ANYONE.
-//    Until 2026-11-18 a refusal was held for two minutes by the isolate that
-//    met it, and by every colo only from the second refusal in a row, and
-//    only for the direction that was refused; the far-end lookups (/fararr,
-//    /acinfo) and the dock probe were not held at all. A refusing airport
-//    could be asked several times a minute between them. Now ONE refused
-//    answer (a 403, a 429, a challenge page, a page that is not the feed
-//    where the feed was asked for: every answer labelled "blocked") is
-//    written to one small key per AIRPORT (FEED_REFUSED_PREFIX), and for
-//    FEED_BACKOFF_S.blocked nothing in this Worker asks that airport again:
-//    not the other direction, not another colo (once the key has reached
-//    it, about a minute), not a far-end lookup, not the dock probe. The
-//    boards get what any failed feed gets meanwhile: the last good list
-//    marked with its time, or the 503.
+// 7. AN AIRPORT THAT REFUSES BY A STANDING RULE IS NOT ASKED AGAIN FOR TEN
+//    MINUTES, BY ANYONE. This rule is for the airports listed in
+//    FEED_REFUSAL_HOLD and for no other: the five that turn this Worker away
+//    with a general anti-bot rule, each of which has been told in writing how
+//    the reader behaves. Every other airport is held exactly as before (a
+//    refusal two minutes by the isolate that met it, by every colo from the
+//    second in a row, for the direction that was refused).
+//    WHY ONLY THOSE. Applied to every airport, the hold was measured against
+//    a healthy feed that refuses one ask in twenty at random (a bot manager
+//    that refuses one ask and passes the next): the "last update" strip went
+//    from 2% of a board's polls to 11.5%, for 14% fewer asks. "Blocked" is a
+//    wide label (any 3xx, 401, 403, 407, 429, 451, HTML or an empty body
+//    where JSON was asked for), so one stray answer would have put both
+//    directions of a working airport on an old list for ten minutes. That
+//    price buys something only where the refusal is a standing one.
+//    WHAT IT DOES THERE. Until 2026-11-18 the far-end lookups (/fararr,
+//    /acinfo) and the dock probe were not held at all, and a refusing
+//    airport could be asked several times a minute between them. Now ONE
+//    refused answer (every answer labelled "blocked") is written to one
+//    small key per AIRPORT (FEED_REFUSED_PREFIX), and for
+//    FEED_REFUSAL_HOLD_S nothing in this Worker asks that airport again:
+//    not the other direction, not another colo, not a far-end lookup, not
+//    the dock probe. The boards get what any failed feed gets meanwhile: the
+//    last good list marked with its time, or the 503.
+//    HOW STRICT. The key crosses to other data centres in about a minute.
+//    Inside one data centre a second marker in the edge cache
+//    (feedRefusedUrl) is there at once, so an isolate that read "no hold"
+//    from the key's own 30 s cache a moment before does not ask too. So:
+//    about once every ten minutes, and in the first minute after a refusal
+//    another data centre may ask once.
+//    THE REFUSED DIRECTION DOES NOT ALWAYS GO FIRST. The hold is the
+//    airport's, and the next ask after it used to go to whichever direction
+//    polled first, which for a board that asks for departures and then
+//    arrivals is always departures. With departures refused and arrivals
+//    answering, the arrivals were asked once in four hours: their list aged
+//    to the three-hour limit and then went dark, at an airport that was
+//    answering. So the record names the direction that was refused, and a
+//    board that is held on ANOTHER direction leaves a mark on it (wait).
+//    When the ten minutes end with that mark set, the refused direction
+//    stands aside for FEED_REFUSAL_TURN_S more (one board poll and some
+//    slack), so the direction that was waiting asks first. A good answer
+//    starts no hold; a refusal starts the ten minutes again, in ITS name, so
+//    two refused directions take turns. With no other direction waiting
+//    there is no turn to give, and the refused one asks at ten minutes.
+//    The promise this keeps is the one made in writing: after a refusal the
+//    airport is not asked for ten minutes. A direction it answers is asked
+//    at its usual interval while no refusal is being held.
 //    A LATER DAY REFUSED BESIDE AN ANSWERED TODAY (feedVerdict) is held more
 //    narrowly: for the ten minutes that direction's later day is not asked
 //    again (feedLaterDay leaves it out, as it does a refused one), while
 //    today, which the airport is answering, is asked at its usual interval.
 //    The time of that refusal rides in the shared copy itself ("lr"), so it
-//    is one hold for every colo and costs no key. Holding the whole airport
-//    for it would leave one direction waiting on the other for ever, each
-//    renewal starting the ten minutes again; so would holding both
-//    directions' later days for one direction's refusal. A far-end lookup
-//    keeps its own such hold in the airport's key ("later"), which only
-//    far-end lookups honour.
+//    is one hold for every colo and costs no key. A far-end lookup keeps its
+//    own such hold in the airport's key ("later"), which only far-end
+//    lookups honour.
 //    WHAT A HELD REFUSAL IS NOT: evidence. One refused request still writes
 //    nothing to feed health (rule 4). A held answer keeps the run of failures
 //    going without adding to it, so the feed is written "blocked" when a
-//    SECOND ask, ten minutes on, is refused too, dated from the first; it
-//    docks 30 minutes after that first refusal, as before.
+//    SECOND ask is refused too, dated from the first; it docks 30 minutes
+//    after that first refusal, as before. The silence one run may hold is
+//    longer for these airports (feedFailGapMs): two asks of one direction
+//    can be sixteen minutes apart, and an isolate that served none of the
+//    held polls between them must still see one outage.
 //    Moncton's fast path (FEED_FAST) is outside this, as it is outside the
 //    shared backoff.
 // No cron: tests/provider-ban.test.js forbids one in this worker, and the
@@ -3638,9 +3671,17 @@ const FEED_FAST = { YQM: true };
 const FEED_FAST_WRITE_MIN_S = 120;      // a changed fast feed is copied at most every 2 min
 const FEED_FAST_REFRESH_S = 300;        // an unchanged one every 5 min
 const FEED_MEMO_OK_S = 60;              // per-isolate reuse of a good answer
-// The least wait before asking a failing feed again (feedBackoffS). A refusal
-// waits ten minutes, from the first one and for the whole airport (rule 7).
-const FEED_BACKOFF_S = { error: 60, blocked: 600 };
+const FEED_BACKOFF_S = { error: 60, blocked: 120 };   // the least wait before asking a failing feed again (feedBackoffS)
+// Rule 7 — the airports that refuse this Worker by a standing anti-bot rule,
+// and have been told in writing how the reader behaves: one refusal, and the
+// airport is left alone for FEED_REFUSAL_HOLD_S by everything here. An
+// airport is added only with its letter; every other airport keeps the wait
+// above. FEED_REFUSAL_TURN_S: how long the refused direction then stands
+// aside for a direction that was kept waiting (a board asks every five
+// minutes, so six lets it go first).
+const FEED_REFUSAL_HOLD = { YYZ: true, DCA: true, IAD: true, YVR: true, MAN: true };
+const FEED_REFUSAL_HOLD_S = 600;
+const FEED_REFUSAL_TURN_S = 360;
 const FEED_FAIL_CONFIRM_MS = 3 * 60000;
 // The longest silence inside ONE run of failures. A board asks for its
 // airport every 5 minutes (fids-core.js fetchLive), and an airport with one or
@@ -3651,6 +3692,17 @@ const FEED_FAIL_CONFIRM_MS = 3 * 60000;
 // another's seen as a newer shared copy). Two blips half an hour apart are
 // still two blips.
 const FEED_FAIL_GAP_MS = 12 * 60000;
+// Rule 7 — at an airport held for its refusals the asks themselves are ten to
+// sixteen minutes apart (the hold, then the turn), and the poll that makes
+// the next one can land a board poll later still. A run there survives the
+// hold, the turn and two board polls, so an isolate that met two refusals in
+// a row and served none of the held polls between them (another isolate did)
+// still counts one outage. Under half an hour: two blips half an hour apart
+// are still two blips.
+function feedFailGapMs(code) {
+  return feedRefusalHeld(code) ? (FEED_REFUSAL_HOLD_S + FEED_REFUSAL_TURN_S + 2 * 300) * 1000 : FEED_FAIL_GAP_MS;
+}
+__name(feedFailGapMs, "feedFailGapMs");
 const FEED_AUTODOCK_MS = 30 * 60000;
 const FEED_PROBE_EVERY_MS = 10 * 60000;
 const FEED_UNDOCK_OKS = 2;
@@ -4114,12 +4166,13 @@ function feedShareS(code) { return FEED_SHARE_S[code] || FEED_SHARE_DEFAULT_S; }
 __name(feedShareS, "feedShareS");
 /**
  * How long a failure stands before the airport is asked again, in seconds. A
- * refusal stands ten minutes (rule 7), and never less than the share interval
- * a healthy feed is asked at; an error (a timeout, a 5xx) is asked again
- * after a minute.
+ * block is asked no more often than a healthy feed is (its share interval:
+ * a bot manager that refused us a minute ago will refuse us again), and at an
+ * airport held for its refusals (rule 7) not for ten minutes; an error (a
+ * timeout, a 5xx) is asked again after a minute.
  */
 function feedBackoffS(code, state) {
-  if (state === "blocked") return Math.max(FEED_BACKOFF_S.blocked, feedShareS(code));
+  if (state === "blocked") return Math.max(feedRefusalHeld(code) ? FEED_REFUSAL_HOLD_S : FEED_BACKOFF_S.blocked, feedShareS(code));
   return FEED_BACKOFF_S[state] || 60;
 }
 __name(feedBackoffS, "feedBackoffS");
@@ -4145,55 +4198,131 @@ function feedRefusalIn(notes, from) {
   return { why: String(hit[0].why || "").slice(0, 80), later: hit.every((n) => !!n.later) };
 }
 __name(feedRefusalIn, "feedRefusalIn");
+/** Rule 7 — is this airport one that is left alone after a refusal? */
+function feedRefusalHeld(code) {
+  const c = String(code || "").toUpperCase();
+  return !!c && !!FEED_REFUSAL_HOLD[c] && !FEED_FAST[c];
+}
+__name(feedRefusalHeld, "feedRefusalHeld");
+/** Rule 7 — where one data centre keeps the refusal, in its edge cache. */
+function feedRefusedUrl(code) { return `https://authority-feeds/refused/${String(code || "").toLowerCase()}`; }
+__name(feedRefusedUrl, "feedRefusedUrl");
+/** Rule 7 — a refusal record as read from anywhere, or null when it is not one or is over at `now`. */
+function feedRefusedRec(r, now) {
+  if (!r || typeof r !== "object" || typeof r.at !== "number" || !(r.at <= now)) return null;
+  if (now - r.at >= (FEED_REFUSAL_HOLD_S + FEED_REFUSAL_TURN_S) * 1000) return null;
+  const dir = /^(dep|arr|all)$/.test(String(r.dir || "")) ? String(r.dir) : null;
+  return { at: r.at, why: String(r.why || "").slice(0, 80), later: !!r.later, dir, wait: !!(r.wait || r.w) };
+}
+__name(feedRefusedRec, "feedRefusedRec");
 /**
- * Rule 7 — the refusal this airport is still being left alone for at `now`:
- * { at, why, later } while it is under FEED_BACKOFF_S.blocked old, else null.
+ * Rule 7 — the refusal this airport is still being left alone for at `now`,
+ * as it stands for a caller asking for `dir` (none: the airport as a whole):
+ * { at, why, later, dir, wait, until } or null.
+ *   - for FEED_REFUSAL_HOLD_S after a refusal: for every caller;
+ *   - for FEED_REFUSAL_TURN_S more: for the direction that was refused, when
+ *     another direction was kept waiting by it (wait), so that one asks first.
  * later: only a later day was refused, to a far-end lookup; only far-end
  * lookups leave their later days unasked for it (feedFarAsk). The boards'
  * own later-day hold is per direction, in the shared copy (feedGuard).
- * This isolate's own memory first, then the shared key. Never for a fast
- * path. A record dated ahead of this clock is no evidence and is ignored.
+ * Read from this isolate's memory, then this data centre's edge cache, then
+ * the shared key; the newest refusal of today among them is the one that
+ * stands. Only for an airport in FEED_REFUSAL_HOLD, never for a fast path.
+ * A record dated ahead of this clock is no evidence and is ignored.
  */
-async function feedRefusedHold(env, code, now) {
+async function feedRefusedHold(env, code, now, dir) {
   code = String(code || "").toUpperCase();
-  if (!code || FEED_FAST[code]) return null;
-  const live = (r) => !!r && typeof r.at === "number" && r.at <= now && now - r.at < FEED_BACKOFF_S.blocked * 1000;
-  const mine = _feedRefused.get(code);
-  if (live(mine) && !mine.later) return mine;
-  if (mine && !live(mine)) _feedRefused.delete(code);
+  if (!feedRefusalHeld(code)) return null;
+  const HOLD = FEED_REFUSAL_HOLD_S * 1000, TURN = FEED_REFUSAL_TURN_S * 1000;
+  const d = dir == null ? null : feedHealthDir(dir);
+  const until = (r) => r.at + HOLD + (!r.later && r.wait && d && r.dir === d ? TURN : 0);
+  const mine = feedRefusedRec(_feedRefused.get(code), now);
+  if (!mine) _feedRefused.delete(code);
+  // Inside the ten minutes of a refusal met or already read here: held, with
+  // nothing more to look up.
+  if (mine && !mine.later && now - mine.at < HOLD) return { ...mine, until: until(mine) };
+  let edge = null, far = null;
+  try {
+    const hit = typeof caches !== "undefined" && caches.default ? await caches.default.match(new Request(feedRefusedUrl(code))) : null;
+    if (hit) edge = feedRefusedRec(await hit.json(), now);
+  } catch (e) { edge = null; }
   const kv = env && env.FIDS_LIVE_FLIGHTS;
-  let r = null;
-  try { r = kv ? await kv.get(FEED_REFUSED_PREFIX + code, { type: "json", cacheTtl: 30 }) : null; } catch (e) { r = null; }
-  // Another isolate's refusal of today outranks a later day's held here.
-  if (!live(r) || (live(mine) && (r.later || r.at <= mine.at))) return live(mine) ? mine : null;
-  const rec = { at: r.at, why: String(r.why || "").slice(0, 80), later: !!r.later };
-  _feedRefused.set(code, rec);
-  return rec;
+  try { far = kv ? feedRefusedRec(await kv.get(FEED_REFUSED_PREFIX + code, { type: "json", cacheTtl: 30 }), now) : null; } catch (e) { far = null; }
+  // The newest refusal of today; the same refusal read twice keeps its mark.
+  let today = null, late = null;
+  for (const r of [mine, edge, far]) {
+    if (!r) continue;
+    if (r.later) { if (!late || r.at > late.at) late = r; continue; }
+    if (!today || r.at > today.at) today = r;
+    else if (r.at === today.at && r.wait && !today.wait) today = { ...today, wait: true };
+  }
+  if (today) _feedRefused.set(code, today);
+  if (today && until(today) > now) return { ...today, until: until(today) };
+  if (late && now - late.at < HOLD) {
+    if (!today) _feedRefused.set(code, late);
+    return { ...late, until: late.at + HOLD };
+  }
+  return null;
 }
 __name(feedRefusedHold, "feedRefusedHold");
 /**
- * Rule 7 — this airport refused an ask made at `now`: remembered here, and
- * written for every other isolate (one small key, gone by itself a minute
- * after the ten). A later day's refusal never replaces a refusal of today
- * that is still being held.
+ * Rule 7 — write a refusal record where the others read it: this data
+ * centre's edge cache (there at once, for every isolate in it) and the shared
+ * key (every data centre, in about a minute). Both gone by themselves when
+ * the hold and the turn are over.
  */
-function feedRefusedMark(env, ctx, code, now, refusal) {
-  code = String(code || "").toUpperCase();
-  if (!code || FEED_FAST[code] || !refusal) return null;
-  const had = _feedRefused.get(code);
-  if (refusal.later && had && !had.later && now - had.at < FEED_BACKOFF_S.blocked * 1000) return null;
-  const rec = { at: now, why: String(refusal.why || "").slice(0, 80), later: !!refusal.later };
-  _feedRefused.delete(code);
-  _feedRefused.set(code, rec);
-  while (_feedRefused.size > 200) _feedRefused.delete(_feedRefused.keys().next().value);
+function feedRefusedWrite(env, ctx, code, rec, now) {
+  const leftS = Math.max(1, Math.ceil((rec.at + (FEED_REFUSAL_HOLD_S + FEED_REFUSAL_TURN_S) * 1000 - now) / 1000));
+  const body = JSON.stringify({ v: 1, at: rec.at, why: rec.why, ...(rec.later ? { later: 1 } : {}), ...(rec.dir ? { dir: rec.dir } : {}), ...(rec.wait ? { w: 1 } : {}) });
+  const jobs = [];
+  try {
+    if (typeof caches !== "undefined" && caches.default) {
+      jobs.push(Promise.resolve(caches.default.put(new Request(feedRefusedUrl(code)),
+        new Response(body, { headers: { "Content-Type": "application/json", "Cache-Control": `max-age=${leftS}` } }))).catch(() => {}));
+    }
+  } catch (e) {}
   const kv = env && env.FIDS_LIVE_FLIGHTS;
-  if (!kv) return null;
-  const w = kv.put(FEED_REFUSED_PREFIX + code, JSON.stringify({ v: 1, at: now, why: rec.why, ...(rec.later ? { later: 1 } : {}) }),
-    { expirationTtl: FEED_BACKOFF_S.blocked + 60 }).catch(() => {});
+  if (kv) jobs.push(kv.put(FEED_REFUSED_PREFIX + code, body, { expirationTtl: leftS + 60 }).catch(() => {}));
+  if (!jobs.length) return null;
+  const w = Promise.all(jobs);
   if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(w);
   return w;
 }
+__name(feedRefusedWrite, "feedRefusedWrite");
+/**
+ * Rule 7 — this airport refused an ask for `dir` made at `now`: remembered
+ * here and written for every other isolate. A later day's refusal never
+ * replaces a refusal of today that is still being held.
+ */
+function feedRefusedMark(env, ctx, code, now, refusal, dir) {
+  code = String(code || "").toUpperCase();
+  if (!feedRefusalHeld(code) || !refusal) return null;
+  const had = _feedRefused.get(code);
+  if (refusal.later && had && !had.later && now - had.at < FEED_REFUSAL_HOLD_S * 1000) return null;
+  const rec = { at: now, why: String(refusal.why || "").slice(0, 80), later: !!refusal.later, dir: dir == null ? null : feedHealthDir(dir), wait: false };
+  _feedRefused.delete(code);
+  _feedRefused.set(code, rec);
+  while (_feedRefused.size > 200) _feedRefused.delete(_feedRefused.keys().next().value);
+  return feedRefusedWrite(env, ctx, code, rec, now);
+}
 __name(feedRefusedMark, "feedRefusedMark");
+/**
+ * Rule 7 — a board asking for `dir` has just been held by a refusal of
+ * ANOTHER direction: the record is marked (once per isolate that learns of
+ * it), so the refused direction stands aside when the ten minutes end and
+ * this one asks first (feedRefusedHold). Nothing is marked for the refused
+ * direction itself, for a refusal that names no direction, or past the ten
+ * minutes.
+ */
+function feedRefusedWait(env, ctx, code, hold, dir, now) {
+  const d = feedHealthDir(dir);
+  if (!hold || hold.later || hold.wait || !hold.dir || hold.dir === d || now - hold.at >= FEED_REFUSAL_HOLD_S * 1000) return null;
+  const rec = _feedRefused.get(code);
+  if (!rec || rec.at !== hold.at || rec.later) return null;
+  rec.wait = true;
+  return feedRefusedWrite(env, ctx, code, rec, now);
+}
+__name(feedRefusedWait, "feedRefusedWait");
 /**
  * Rule 7 — a refusal being held is not a new failure. It keeps this
  * isolate's run of failures going (so a second refusal, ten minutes on, is
@@ -4214,13 +4343,15 @@ __name(feedRefusedKeep, "feedRefusedKeep");
  * is not asked: the answer is null, labelled "blocked", which every caller
  * already reads as "unavailable". While only its later days are, fn runs
  * with those left out. A refusal among the answers fn gets is remembered
- * for everyone.
+ * for everyone. dir: the direction asked for, when the caller knows it (the
+ * refused direction's turn is honoured, and a refusal met is in its name).
+ * An airport outside FEED_REFUSAL_HOLD is asked as it always was.
  */
-async function feedFarAsk(env, code, fn) {
+async function feedFarAsk(env, code, fn, dir) {
   code = String(code || "").toUpperCase();
-  if (!code || FEED_FAST[code]) return fn();
+  if (!feedRefusalHeld(code)) return fn();
   const now = Date.now();
-  const hold = await feedRefusedHold(env, code, now);
+  const hold = await feedRefusedHold(env, code, now, dir);
   if (hold && !hold.later) {
     feedNote("blocked", "recent refusal (held)", { held: true });
     return null;
@@ -4231,7 +4362,7 @@ async function feedFarAsk(env, code, fn) {
   try { return await FEED_ALS.run({ ...(outer || {}), notes, ...(hold ? { laterHeld: { why: hold.why } } : {}) }, fn); }
   finally {
     const refusal = feedRefusalIn(notes, from);
-    if (refusal) { try { await feedRefusedMark(env, null, code, now, refusal); } catch (e) {} }
+    if (refusal) { try { await feedRefusedMark(env, null, code, now, refusal, dir); } catch (e) {} }
   }
 }
 __name(feedFarAsk, "feedFarAsk");
@@ -4293,6 +4424,7 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
   const now = Date.now();
   const key = `fg:v1:${code}:${slot}:${dir}`;
   const fast = !!FEED_FAST[code];
+  const held7 = feedRefusalHeld(code);    // rule 7 applies to this airport
   const shareS = feedShareS(code);
   const rowsOf = opts.rows || ((p) => (Array.isArray(p) ? p.length : 0));
   if (!opts.force && !fast) {
@@ -4302,9 +4434,10 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
       // v23998 — a failure held here is still this isolate seeing the feed
       // fail: it keeps the run of failures going (feedHealthNote writes only
       // on a change), so a longer hold does not hide an outage from the health.
-      // Rule 7 — except a refusal: held ten minutes, it keeps the run going
-      // and is no new evidence of one (feedRefusedKeep).
-      else if (m.failure === "blocked") feedRefusedKeep(code, null, now);
+      // Rule 7 — except a refusal at an airport held for them: held ten
+      // minutes, it keeps the run going and is no new evidence of one
+      // (feedRefusedKeep).
+      else if (m.failure === "blocked" && held7) feedRefusedKeep(code, null, now);
       else if (m.failure) feedHealthNote(env, ctx, code, m.failure, now, [{ state: m.failure, why: "recent failure (held)" }], m.asOf || null, null, dir);
       // Rule 6: a held failure never serves its copy past the limit.
       return feedHeldResult(m, now);
@@ -4324,13 +4457,21 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
   // Rule 7 — THE AIRPORT REFUSED WITHIN THE LAST TEN MINUTES: IT IS NOT ASKED.
   // Whichever direction, colo or lookup met the refusal, this answer is the
   // failed one: the last good list with its time, or nothing. It keeps the
-  // run of failures going and adds nothing to it (feedRefusedKeep). The dock
-  // probe (force) is held by feedDockAuto, before it starts one.
-  const hold = fast ? null : await feedRefusedHold(env, code, now);
+  // run of failures going and adds nothing to it (feedRefusedKeep). The same
+  // answer goes to the refused direction a little longer when another one
+  // was kept waiting (the turn, feedRefusedHold), and a board held here on
+  // another direction is what marks the record as waited on
+  // (feedRefusedWait; not a far-end lookup riding on the boards, acceptS).
+  // The dock probe (force) is held by feedDockAuto, before it starts one.
+  const hold = held7 ? await feedRefusedHold(env, code, now, dir) : null;
   if (hold && !hold.later && !opts.force) {
     feedRefusedKeep(code, hold.at, now);
+    if (!opts.acceptS) {
+      const w = feedRefusedWait(env, ctx, code, hold, dir, now);
+      if (w && !(ctx && typeof ctx.waitUntil === "function")) await w;
+    }
     const res = feedFailedResult(doc, "blocked", now, null, hold.why || "recent refusal (held)");
-    _feedMemoSet(key, res, Math.max(1, Math.ceil((FEED_BACKOFF_S.blocked * 1000 - (now - hold.at)) / 1000)), now);
+    _feedMemoSet(key, res, Math.max(1, Math.ceil((hold.until - now) / 1000)), now);
     return res;
   }
   // v23998 — THE BACKOFF IS SHARED TOO. A failure is written to its own small
@@ -4338,12 +4479,12 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
   // itself) and, once it is a second failure in a row, every colo honours it
   // for feedBackoffS: an airport that keeps refusing us is asked about as
   // often as a healthy one is, not once per isolate per two minutes. A single
-  // OUTAGE (a timeout, a 5xx) is held only by the isolate that met it, so one
-  // blip does not keep every screen on the last good list. A refusal never
-  // gets this far inside its ten minutes: it is held above, for the whole
-  // airport, from the first one (rule 7). A good answer newer than the
-  // failure (the shared copy) ends it. Never for the dock probe (force) or a
-  // fast path.
+  // refusal or outage is held only by the isolate that met it, so one blip
+  // does not keep every screen on the last good list for five minutes. At an
+  // airport held for its refusals (rule 7) a refusal never gets this far
+  // inside its ten minutes: it is held above, for the whole airport, from the
+  // first one. A good answer newer than the failure (the shared copy) ends
+  // it. Never for the dock probe (force) or a fast path.
   const failKey = `${FEED_FAIL_PREFIX}${code}:${slot}:${dir}`;
   let lastFail = null;
   if (kv && !opts.force && !fast) {
@@ -4353,11 +4494,13 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
       && (!doc || doc.at < f.at) ? f : null;
     lastFail = fl;
     const holdMs = fl ? feedBackoffS(code, fl.state) * 1000 - (now - fl.at) : 0;
-    // Rule 7 — a refused answer that left no airport-wide hold (today empty
-    // and only a later day refused) is still held by every colo from the
-    // first one, for this direction, and is no new evidence while held.
-    if (fl && (fl.n || 1) >= (fl.state === "blocked" ? 1 : 2) && holdMs > 0) {
-      if (fl.state === "blocked") feedRefusedKeep(code, fl.at, now);
+    // Rule 7 — at an airport held for its refusals, a refused answer that
+    // left no airport-wide hold (today empty and only a later day refused)
+    // is still held by every colo from the first one, for this direction,
+    // and is no new evidence while held.
+    const first7 = fl && fl.state === "blocked" && held7;
+    if (fl && (fl.n || 1) >= (first7 ? 1 : 2) && holdMs > 0) {
+      if (first7) feedRefusedKeep(code, fl.at, now);
       else feedHealthNote(env, ctx, code, fl.state, now, [{ state: fl.state, why: fl.why || "recent failure (shared)" }], doc ? doc.at : null, null, dir);
       // The failure remembers the airport's own stamp, when it had one (rule 5).
       const res = feedFailedResult(doc, fl.state, now, typeof fl.d === "number" ? fl.d : null, fl.why);
@@ -4368,18 +4511,19 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
   // Rule 7 — this direction's later day was refused inside the last ten
   // minutes (the shared copy says when, "lr"): today is asked as usual and
   // the later day is left out unasked (feedLaterDay).
-  const laterAt = !fast && doc && typeof doc.lr === "number" && doc.lr <= now && now - doc.lr < FEED_BACKOFF_S.blocked * 1000 ? doc.lr : null;
+  const laterAt = held7 && doc && typeof doc.lr === "number" && doc.lr <= now && now - doc.lr < FEED_REFUSAL_HOLD_S * 1000 ? doc.lr : null;
   const store = { notes: [], ...(laterAt != null ? { laterHeld: { why: doc.lw || "" } } : {}) };
   let payload = null, threw = null;
   try { payload = await FEED_ALS.run(store, producer); } catch (e) { threw = e; payload = null; }
   const rows = payload == null ? null : rowsOf(payload);
   const state = feedVerdict(rows, store.notes, threw);
   // Rule 7 — a refusal of today in what was just asked starts the ten
-  // minutes for the whole airport. The probe's refusal counts too: it was an
-  // ask like any other. A later day's refusal is kept with the copy, below.
-  const refusal = fast ? null : feedRefusalIn(store.notes, 0);
+  // minutes for the whole airport, in this direction's name. The probe's
+  // refusal counts too: it was an ask like any other. A later day's refusal
+  // is kept with the copy, below.
+  const refusal = held7 ? feedRefusalIn(store.notes, 0) : null;
   if (refusal && !refusal.later) {
-    const w = feedRefusedMark(env, ctx, code, now, refusal);
+    const w = feedRefusedMark(env, ctx, code, now, refusal, dir);
     if (w && !(ctx && typeof ctx.waitUntil === "function")) await w;
   }
   if (state === "ok") {
@@ -4444,12 +4588,13 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
     // The count of failures in a row, any colo's: a good answer since (a newer
     // shared copy) or a long silence starts it again. A first failure is held
     // here only as long as before (FEED_BACKOFF_S); a repeated one as long as
-    // every colo holds it (feedBackoffS).
-    const n = lastFail && now - lastFail.at <= FEED_FAIL_GAP_MS ? (lastFail.n || 1) + 1 : 1;
-    _feedMemoSet(key, res, n >= 2 ? feedBackoffS(code, state) : (FEED_BACKOFF_S[state] || 60), now);
+    // every colo holds it (feedBackoffS); a refusal at an airport held for
+    // them (rule 7) that long from the first.
+    const n = lastFail && now - lastFail.at <= feedFailGapMs(code) ? (lastFail.n || 1) + 1 : 1;
+    _feedMemoSet(key, res, n >= 2 || (state === "blocked" && held7) ? feedBackoffS(code, state) : (FEED_BACKOFF_S[state] || 60), now);
     if (kv) {
       const w = kv.put(failKey, JSON.stringify({ v: 1, at: now, n: Math.min(n, 99), state, why, ...(dataAt != null ? { d: dataAt } : {}) }),
-        { expirationTtl: Math.max(60, Math.ceil(FEED_FAIL_GAP_MS / 1000)) }).catch(() => {});
+        { expirationTtl: Math.max(60, Math.ceil(feedFailGapMs(code) / 1000)) }).catch(() => {});
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(w); else await w;
     }
   }
@@ -4701,12 +4846,13 @@ __name(feedHealthNext, "feedHealthNext");
  * The run of failures this answer belongs to, in this isolate. A run is one
  * outage only while it is unbroken: a good answer since it began — this
  * isolate's own, or another isolate's, seen as a shared copy newer than the
- * run (lastGoodAt) — or a silence longer than FEED_FAIL_GAP_MS ends it, and
- * this failure starts a new one. Returns { since, last }.
+ * run (lastGoodAt) — or a silence longer than FEED_FAIL_GAP_MS (feedFailGapMs:
+ * longer at an airport held for its refusals) ends it, and this failure
+ * starts a new one. Returns { since, last }.
  */
 function feedFailRun(code, now, lastGoodAt) {
   let seen = _feedFailSeen.get(code) || null;
-  if (seen && ((typeof lastGoodAt === "number" && lastGoodAt >= seen.since) || now - seen.last > FEED_FAIL_GAP_MS)) seen = null;
+  if (seen && ((typeof lastGoodAt === "number" && lastGoodAt >= seen.since) || now - seen.last > feedFailGapMs(code))) seen = null;
   if (!seen) { seen = { since: now, last: now }; _feedFailSeen.set(code, seen); }
   else seen.last = now;
   return seen;
@@ -7197,10 +7343,18 @@ __name(ediParseFeed, "ediParseFeed");
 // departures[] arrays; local ET strings with no offset; mwaaTime is the
 // revision. Parameterized by home code since Reagan and Dulles are byte
 // -identical in shape.
-// The origin answers 401 to a request without the cookie flight-info=1 (a
-// fixed, public value, the same for everyone; not a session and not a
-// login): it is what makes the endpoint answer with its JSON at all, so it
-// is a parameter of the request and is sent (MWAA_FEED_HEADERS).
+// THE COOKIE, AND WHAT IT IS. The origin answers 401 to a request without
+// the cookie flight-info=1, and that cookie is the one the site's own flight
+// page sets in a visitor's browser: it marks a visitor who came through that
+// page. It is sent (MWAA_FEED_HEADERS) for one reason, which is that the
+// endpoint does not answer with its JSON without it. It is a fixed, public
+// value, the same for everyone; it is not a session and not a login. But it
+// is not a neutral parameter either, and nothing here calls it one: the
+// reader has not opened the page, and sends what the page would have set.
+// So it is said, here and in docs/AIRPORT-FEED-NOTICE.md, and both airports
+// are to be told of it in the same letter that names the reader. If that
+// cannot be said to them, the cookie goes (one line, MWAA_FEED_HEADERS) and
+// the 401 is taken for what it is, a refusal.
 // From September 2026 this feed was asked under a mainstream browser
 // User-Agent, because the edge refused the reader's own. That is gone
 // (2026-11-18): both airports are asked under FEED_READER_UA, the name given
@@ -15364,7 +15518,12 @@ export {
   feedBackoffS,
   feedRefusalIn,
   feedRefusedHold,
+  feedRefusalHeld,
+  feedFailGapMs,
   feedFarAsk,
+  FEED_REFUSAL_HOLD,
+  FEED_REFUSAL_HOLD_S,
+  FEED_REFUSAL_TURN_S,
   FEED_REFUSED_PREFIX,
   FEED_READER_UA,
   feedVerdict,

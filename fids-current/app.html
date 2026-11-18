@@ -394,6 +394,10 @@
   .empty{padding:56px 28px;text-align:center;color:var(--muted);}
   .empty .ic{width:36px;height:36px;color:var(--faint);margin:0 auto 14px;}
   .empty .h{font-size:16px;font-weight:750;color:var(--txt);text-wrap:balance;}
+  /* the airport name in a feed notice: one piece on a line of the heading
+     wherever it fits there, in its own direction; it wraps inside itself
+     only on a screen narrower than the name */
+  .empty .h .keep{display:inline-block;max-width:100%;}
   .empty .p{font-size:13px;font-weight:550;margin-top:6px;}
 
   /* ── Flight detail ───────────────────────────────── */
@@ -1556,13 +1560,23 @@ function goneHtml(n){
 }
 function showGone(){SHOW_GONE=true;render({keep:true});}
 function skeletonHtml(){let h='';for(let i=0;i<6;i++)h+='<div class="sk" aria-hidden="true"><i class="a"></i><div class="m"><i></i><i></i><i></i></div><i class="s"></i></div>';return h;}
-function emptyHtml(ic,h,p){return '<div class="empty">'+svg(ic)+'<div class="h">'+esc(h)+'</div>'+(p?'<div class="p">'+esc(p)+'</div>':'')+'</div>';}
+// keep: a part of the heading that is not to be cut in two across lines
+// (the airport name in a feed notice); the heading is text either way.
+function emptyHtml(ic,h,p,keep){
+  h=String(h==null?'':h);
+  const at=keep?h.indexOf(keep):-1;
+  const hh=at<0?esc(h):esc(h.slice(0,at))+'<bdi class="keep">'+esc(keep)+'</bdi>'+esc(h.slice(at+keep.length));
+  return '<div class="empty">'+svg(ic)+'<div class="h">'+hh+'</div>'+(p?'<div class="p">'+esc(p)+'</div>':'')+'</div>';
+}
 // What the app says when the airport's feed is down: the boards' own helper
 // (feed-router.js fidsFeedDownText), so the app and the boards say the same
 // thing — "Live data unavailable", or the airport's own sentence when it has
 // said it will not share its flight list (AIRPORT_FEED_NOTICE, empty until
 // an airport has answered). time: the clock time of the list on screen.
 function feedDownText(L,time){return fidsFeedDownText(CURAP,L,{time:time||'',name:pickerName(CURAP)});}
+// The airport's name as that sentence prints it, to hold it together on the
+// empty list ('' when the airport has no notice: the general words name none).
+function feedDownName(L){return fidsFeedNoticeState(CURAP)?fidsFeedNoticeName(CURAP,L,pickerName(CURAP)):'';}
 function matches(f,q){
   const city=(cityOf(f)||'').toLowerCase();
   return (f.flight||'').toLowerCase().includes(q)||(f.codeshares||[]).some(n=>String(n).toLowerCase().includes(q))
@@ -1583,7 +1597,7 @@ function render(o){
   if(!list.length){
     RENDERED=[];
     if(q) cards.innerHTML=emptyHtml(IC_SEARCH,(isArr?T('noArrMatch'):T('noMatch'))+' “'+q+'”');
-    else if(FEED&&FEED.state==='unavailable') cards.innerHTML=emptyHtml(IC_OFF,feedDownText(langRes()));
+    else if(FEED&&FEED.state==='unavailable') cards.innerHTML=emptyHtml(IC_OFF,feedDownText(langRes()),'',feedDownName(langRes()));
     else cards.innerHTML=emptyHtml(IC_PLANE,isArr?T('noArr'):T('noDep'));
     wxCredit();
     return;
