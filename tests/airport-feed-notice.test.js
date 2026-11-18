@@ -137,7 +137,7 @@ test('the sentence for a written refusal is neutral: a decision is reported, nob
   assert.match(plain(e.fr), /a décidé de ne pas participer et n’a pas autorisé l’utilisation de ses informations de vol sur cette page\.$/);
   assert.match(plain(e.es), /ha decidido no participar y no ha autorizado el uso de su información de vuelos en esta página\.$/);
   assert.match(plain(e.de), /hat sich entschieden, nicht teilzunehmen, und der Verwendung seiner Fluginformationen auf dieser Seite nicht zugestimmt\.$/);
-  assert.match(plain(e.it), /ha deciso di non partecipare e non ha autorizzato l’uso dei suoi dati sui voli su questa pagina\.$/);
+  assert.match(plain(e.it), /ha deciso di non partecipare e non ha autorizzato l’uso dei suoi dati sui voli in questa pagina\.$/);
   assert.match(plain(e.pt), /decidiu não participar e não autorizou o uso de suas informações de voo nesta página\.$/);
   assert.equal(plain(e.ja), '{AIRPORT}は参加しないことを決定し、このページでのフライト情報の利用を承諾していません。');
   assert.equal(plain(e.zh), '{AIRPORT}已决定不参与，并谢绝本页面使用其航班信息。');
@@ -156,7 +156,7 @@ test('the sentence for a written refusal is neutral: a decision is reported, nob
     fr: ['cet\u00A0aéroport', 'de\u00A0ne\u00A0pas\u00A0participer', 'de\u00A0ses\u00A0informations de\u00A0vol', 'sur\u00A0cette\u00A0page.'],
     es: ['este\u00A0aeropuerto', 'no\u00A0participar', 'de\u00A0su\u00A0información de\u00A0vuelos', 'en\u00A0esta\u00A0página.'],
     de: ['Dieser\u00A0Flughafen', 'nicht\u00A0teilzunehmen,', 'seiner\u00A0Fluginformationen', 'auf\u00A0dieser\u00A0Seite', 'nicht\u00A0zugestimmt.'],
-    it: ['questo\u00A0aeroporto', 'di\u00A0non\u00A0partecipare', 'dei\u00A0suoi\u00A0dati sui\u00A0voli', 'su\u00A0questa\u00A0pagina.'],
+    it: ['questo\u00A0aeroporto', 'di\u00A0non\u00A0partecipare', 'dei\u00A0suoi\u00A0dati sui\u00A0voli', 'in\u00A0questa\u00A0pagina.'],
     pt: ['este\u00A0aeroporto', 'não\u00A0participar', 'de\u00A0suas\u00A0informações de\u00A0voo', 'nesta\u00A0página.'],
     ar: ['عدم\u00A0المشاركة', 'معلومات\u00A0رحلاته', 'في\u00A0هذه\u00A0الصفحة.']
   };
