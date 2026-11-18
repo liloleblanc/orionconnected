@@ -15,6 +15,10 @@
 //      30 minutes docks itself (beside the admin's list, never in it), the dock
 //      poll re-probes it at most every 10 minutes, and two good answers in a
 //      row undock it.
+//   7. (2026-11-18) an airport that refuses is not asked again for ten minutes
+//      by anything in the Worker; the tests that used to ask a refusing
+//      airport again inside ten minutes now wait them out, and say so. The
+//      rule's own tests are in tests/refused-airport-hold.test.js.
 // Nothing here reaches a network: fetch, the Cache API and KV are all fakes.
 // ═══════════════════════════════════════════════════════════════════════════
 import { test } from 'node:test';
@@ -385,7 +389,12 @@ test('a registry airport behind a challenge: 503 "blocked", then its last good l
     assert.equal(j0.error, 'blocked');
     assert.ok(!f.calls.some((c) => /rapidapi|aerodatabox/.test(c)), 'no fall-through to the disconnected provider');
 
+    // Rule 7: refused, Sydney is left alone for ten minutes, from any colo.
     up.syd = 'ok'; W.tick(3 * MIN); W.colo();
+    const asked = f.calls.length;
+    assert.equal((await W.get(env, makeCtx(), win)).status, 503, 'three minutes on: still the refusal');
+    assert.equal(f.calls.length, asked, 'and Sydney was not asked');
+    W.tick(8 * MIN); W.colo();
     const r1 = await W.get(env, makeCtx(), win);
     assert.equal(r1.status, 200);
     assert.equal(r1.headers.get('X-Feed-Source'), 'syd-authority');
@@ -500,6 +509,8 @@ test('blocked for 30 minutes docks itself beside the manual list; the poll re-pr
     const health = writes.filter((w) => w.k === 'feed-health');
     assert.equal(health.length, 1, 'feed health written once, when the state changed');
     assert.equal(JSON.parse(env.FIDS_USERS.m.get('feed-health').v).feeds.YYZ.since, t0, 'dated from the first refusal');
+    // Rule 7: seventeen polls, four asks (minutes 0, 10, 20 and 30).
+    assert.equal(f.calls.length, 4, 'a refusing Pearson is asked once in ten minutes, however often the board polls');
 
     const asked = f.calls.length;
     const d1 = await (await W.get(env, makeCtx(), '/api/dry-dock?_oc=1')).json();
@@ -507,6 +518,11 @@ test('blocked for 30 minutes docks itself beside the manual list; the poll re-pr
     assert.deepEqual(d1.auto, ['YYZ']);
     assert.equal(Date.parse(d1.autoInfo.YYZ.since), t0);
     assert.ok(!writes.some((w) => w.k === 'dry-dock'), 'automation never writes the manual dock');
+    assert.equal(f.calls.length, asked, 'refused four minutes ago by the board: the probe waits the ten minutes out too');
+    assert.ok(!writes.some((w) => w.k === 'fp:v1:YYZ'), 'and a probe that did not ask is not stamped as one');
+    // Ten minutes after that refusal the next dock poll starts the probe.
+    W.tick(7 * MIN);
+    await W.get(env, makeCtx(), '/api/dry-dock?_oc=1b');
     assert.equal(f.calls.length, asked + 1, 'the poll re-probed Toronto (today, refused, and so not tomorrow)');
 
     // Boards poll the dock every minute; the probe waits its ten.
@@ -542,7 +558,14 @@ test('one refused request among good ones writes nothing to feed health', async 
     await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
     up.yyz = 'radware'; W.tick(6 * MIN); W.colo();
     assert.equal((await W.get(env, makeCtx(), '/flights/yyz?direction=dep')).headers.get('X-Feed-State'), 'stale');
-    up.yyz = 'ok'; W.tick(2 * MIN); W.colo();
+    // Rule 7: the refusal is held ten minutes, by every colo and by one that
+    // keeps being asked; held, it is still one refused request and no state.
+    up.yyz = 'ok';
+    for (let m = 2; m <= 8; m += 2) {
+      W.tick(2 * MIN); if (m === 2) W.colo();
+      assert.equal((await W.get(env, makeCtx(), '/flights/yyz?direction=dep')).headers.get('X-Feed-State'), 'stale', `held, minute ${m}`);
+    }
+    W.tick(3 * MIN); W.colo();
     assert.equal((await W.get(env, makeCtx(), '/flights/yyz?direction=dep')).headers.get('X-Feed-State'), 'live');
     W.tick(10 * MIN); W.colo();
     await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
@@ -586,7 +609,8 @@ test('two blips half an hour apart, with good answers between from another isola
     up.yyz = 'ok';
     for (let m = 5; m < 40; m++) {
       at(m + 1 / 60);
-      assert.equal((await ask(B, '/flights/yyz?direction=dep')).headers.get('X-Feed-State'), 'live');
+      // Rule 7: A's refusal holds B too, for ten minutes; then B keeps Toronto fresh.
+      assert.equal((await ask(B, '/flights/yyz?direction=dep')).headers.get('X-Feed-State'), m < 15 ? 'stale' : 'live', `B, minute ${m}`);
       const ra = await ask(A, '/flights/yyz?direction=dep');
       assert.equal(ra.status, 200);
     }
@@ -611,8 +635,15 @@ test('a run of failures is one outage only while unbroken: after a long silence 
       await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
       W.tick(2 * MIN);
     }
+    // Rule 7: the refusal at minute 20 is held to minute 30, and held it is
+    // no new evidence. The second refusal of this run, at 30, writes it.
+    assert.equal(writes.filter((w) => w.k === 'feed-health').length, 0, 'one refusal and its ten minutes: nothing written yet');
+    for (let m = 28; m <= 32; m += 2) {
+      await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
+      W.tick(2 * MIN);
+    }
     const h = writes.filter((w) => w.k === 'feed-health');
-    assert.equal(h.length, 1, 'written once, three minutes into the unbroken run');
+    assert.equal(h.length, 1, 'written once, at the second refusal of the unbroken run');
     assert.equal(JSON.parse(env.FIDS_USERS.m.get('feed-health').v).feeds.YYZ.since, t0 + 20 * MIN,
       'dated from the start of this run, not from the blip twenty minutes before it');
   });
@@ -705,7 +736,7 @@ test('Toronto: today refused and tomorrow answered is not a live list of tomorro
     // v24002 — the rule covers a REFUSED tomorrow too: today answered whole,
     // so today's rows are live; tomorrow behind the challenge is left out.
     up.yyzDay = { today: 'ok', tomorrow: 'radware' };
-    W.tick(6 * MIN); W.colo();
+    W.tick(11 * MIN); W.colo();   // rule 7: the refused today is not asked again for ten minutes
     const before = writes.length;
     const r2 = await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
     assert.equal(r2.status, 200);
@@ -718,9 +749,10 @@ test('Toronto: today refused and tomorrow answered is not a live list of tomorro
     assert.ok(!writes.slice(before).some((w) => w.k.startsWith(FEED_FAIL_PREFIX)), 'no backoff: today is asked as usual');
     assert.equal(JSON.parse(env.FIDS_LIVE_FLIGHTS.m.get('fg:v1:YYZ:list:dep').v).pt, 1, 'the shared copy is today, marked partial');
     up.yyzDay = null;
-    W.tick(6 * MIN); W.colo();
+    W.tick(11 * MIN); W.colo();   // rule 7: nor is the refused tomorrow
     const r3 = await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
     assert.equal(r3.headers.get('X-Feed-State'), 'live', 'both days answered: live again');
+    assert.equal(r3.headers.get('X-Feed-Partial'), null, 'and whole');
   });
 });
 
@@ -1424,7 +1456,7 @@ test('the end of a paginated list is not a failure, a refused next page is; a se
   }, Date.parse('2026-09-05T17:00:00Z'));
 });
 
-test('the backoff is shared: a refusing airport is asked about as often as a healthy one by every colo together, and a refused today costs no tomorrow', async () => {
+test('the backoff is shared: a refusing airport is asked once in ten minutes by every colo together, and a refused today costs no tomorrow', async () => {
   const isos = [];
   for (const k of ['sbA', 'sbB', 'sbC']) isos.push(await import(new URL('../workers/fids-proxy.js?iso=' + k, import.meta.url).href));
   await world(async (W) => {
@@ -1440,11 +1472,10 @@ test('the backoff is shared: a refusing airport is asked about as often as a hea
       W.tick(30000);
     }
     assert.ok(!f.calls.some((c) => /day=tomorrow/.test(c)), 'tomorrow is never asked once today is refused');
-    // The first refusal in each isolate is its own; from the second in a row,
-    // every colo holds it for Pearson's five minutes.
-    assert.ok(f.calls.length <= 10, `${f.calls.length} asks in 30 minutes (was 60)`);
-    assert.equal(feedBackoffS('YYZ', 'blocked'), 300, "a block waits Pearson's own five minutes");
-    assert.equal(feedBackoffS('YLW', 'blocked'), 180);
+    // Rule 7: the first refusal is every colo's, for ten minutes.
+    assert.equal(f.calls.length, 3, `${f.calls.length} asks in 30 minutes: minutes 0, 10 and 20 (was 60, then 10)`);
+    assert.equal(feedBackoffS('YYZ', 'blocked'), 600, 'a refusal waits ten minutes');
+    assert.equal(feedBackoffS('YLW', 'blocked'), 600);
     assert.equal(feedBackoffS('YLW', 'error'), 60, 'an outage is asked again after a minute');
     const failWrites = writes.filter((w) => w.k === FEED_FAIL_PREFIX + 'YYZ:list:dep').length;
     assert.equal(failWrites, f.calls.length, 'one small write per refused ask, no more');
@@ -1453,7 +1484,7 @@ test('the backoff is shared: a refusing airport is asked about as often as a hea
   });
 });
 
-test('one refusal is not shared: the next colo asks for itself, and a good answer ends any shared hold', async () => {
+test('one refusal is shared: the next colo does not ask for itself, a good answer elsewhere does not end the hold, and the dock probe waits it out too', async () => {
   await world(async (W) => {
     const { env } = makeEnv();
     const up = { yyz: 'ok' };
@@ -1462,27 +1493,28 @@ test('one refusal is not shared: the next colo asks for itself, and a good answe
     await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
     up.yyz = 'radware'; W.tick(6 * MIN); W.colo();
     assert.equal((await W.get(env, makeCtx(), '/flights/yyz?direction=dep')).headers.get('X-Feed-State'), 'stale');
-    up.yyz = 'ok'; W.tick(30000); W.colo();
-    const before = f.calls.length;
-    const r = await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
-    assert.equal(f.calls.length, before + 2, 'asked, not held by the other colo\'s one refusal');
-    assert.equal(r.headers.get('X-Feed-State'), 'live');
-    // Two refusals in a row are held everywhere — until a good answer lands.
-    up.yyz = 'radware'; W.tick(6 * MIN); W.colo();
-    await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
-    W.tick(30000); W.colo();
-    await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
+    // Rule 7 (it used to be: asked, not held by the other colo's one refusal).
     up.yyz = 'ok'; W.tick(30000); W.colo();
     const held = f.calls.length;
-    assert.equal((await W.get(env, makeCtx(), '/flights/yyz?direction=dep')).headers.get('X-Feed-State'), 'stale');
-    assert.equal(f.calls.length, held, 'held by the shared backoff');
-    // The dock probe is never held: it asks, Pearson answers, the copy is new.
+    const r = await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
+    assert.equal(f.calls.length, held, 'not asked: one refusal is every colo\'s for ten minutes');
+    assert.equal(r.headers.get('X-Feed-State'), 'stale');
+    // The other direction is the same airport: not asked either, and with no list of its own it says why.
+    const ra = await W.get(env, makeCtx(), '/flights/yyz?direction=arr');
+    assert.equal(ra.status, 503);
+    assert.equal((await ra.json())._feed.why, 'HTTP 302', 'the refusal\'s own words, on the direction that was not asked');
+    assert.equal(f.calls.length, held, 'arrivals not asked');
+    // The dock probe waits the ten minutes out as well (it used never to be held).
     await env.FIDS_USERS.put('feed-health', JSON.stringify({ v: 1, feeds: { YYZ: { state: 'blocked', since: W.now - 40 * MIN, oks: 0, okAt: null } } }));
+    await W.get(env, makeCtx(), '/api/dry-dock');
+    assert.equal(f.calls.length, held, 'the probe did not ask');
+    // Ten minutes after the refusal: the probe asks, Pearson answers, the copy is new.
+    W.tick(10 * MIN);
     await W.get(env, makeCtx(), '/api/dry-dock');
     assert.ok(f.calls.length > held, 'the probe asked');
     W.colo();
     assert.equal((await W.get(env, makeCtx(), '/flights/yyz?direction=dep')).headers.get('X-Feed-State'), 'live',
-      'the good answer, newer than the refusal, ends the hold');
+      'the hold is over and the copy is the probe\'s good answer');
   });
 });
 
@@ -1640,9 +1672,10 @@ test('one direction left partial while the other answers whole is still not invi
       assert.deepEqual(Object.keys(dd.partial), ['YYZ'], what + ': listed as partial');
       assert.deepEqual(Object.keys(dd.partial.YYZ.dirs), ['dep'], what + ': the departures side');
       assert.deepEqual([Date.parse(dd.partial.YYZ.dirs.dep.since), dd.partial.YYZ.dirs.dep.day, dd.partial.YYZ.dirs.dep.failure], [t0, tmw, failure], what);
-      // Tomorrow's departures answer again: the next whole DEPARTURES answer clears it.
+      // Tomorrow's departures answer again: the next whole DEPARTURES answer clears it
+      // (asked once the ten minutes of a refused tomorrow are up, rule 7).
       up.yyzMood = null;
-      W.tick(6 * MIN); W.colo();
+      W.tick(11 * MIN); W.colo();
       await W.get(env, makeCtx(), '/flights/yyz?direction=arr');
       assert.ok('YYZ' in JSON.parse(env.FIDS_USERS.m.get('feed-health').v).feeds, what + ': an arrivals answer does not clear it');
       const r = await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
@@ -1670,7 +1703,7 @@ test('both directions partial: each side is its own, and the airport is healthy 
     // The departures' tomorrow answers again; the arrivals' is still refused.
     up.yyzDay = null;
     up.yyzMood = (type, day) => (type === 'ARR' && day === 'tomorrow' ? 'radware' : null);
-    W.tick(6 * MIN); W.colo();
+    W.tick(11 * MIN); W.colo();   // rule 7: a refused tomorrow is asked again after ten minutes
     await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
     await W.get(env, makeCtx(), '/flights/yyz?direction=arr');
     assert.deepEqual(Object.keys(health().dirs), ['arr'], 'departures whole: only the arrivals side is left');
@@ -1679,7 +1712,7 @@ test('both directions partial: each side is its own, and the airport is healthy 
     assert.deepEqual(Object.keys(dd.partial.YYZ.dirs), ['arr']);
     // …and the arrivals' too.
     up.yyzMood = null;
-    W.tick(6 * MIN); W.colo();
+    W.tick(11 * MIN); W.colo();
     await W.get(env, makeCtx(), '/flights/yyz?direction=arr');
     assert.ok(!('YYZ' in JSON.parse(env.FIDS_USERS.m.get('feed-health').v).feeds), 'both whole: healthy');
   });
@@ -2074,7 +2107,7 @@ test('the airports that refuse us or are down are answered honestly: Keflavik\'s
     const asked = [];
     globalThis.fetch = async (url, init) => {
       const u = new URL(String(url && url.url || url));
-      asked.push({ host: u.hostname, path: u.pathname, headers: Object.keys((init && init.headers) || {}).sort().join(',') });
+      asked.push({ host: u.hostname, path: u.pathname, headers: Object.keys((init && init.headers) || {}).sort().join(','), ua: ((init && init.headers) || {})['User-Agent'] });
       // fids.kefairport.is on 2026-11-18: a load balancer with nothing behind it.
       if (u.hostname === 'fids.kefairport.is') return new Response('<html><body><b>Http/1.1 Service Unavailable</b></body> </html>', { status: 503, headers: { 'Content-Type': 'text/html' } });
       // flyreagan.com and flydulles.com: the edge refuses the worker.
@@ -2095,9 +2128,13 @@ test('the airports that refuse us or are down are answered honestly: Keflavik\'s
       assert.equal(j._feed.why, kind === 'error' ? 'HTTP 503' : 'HTTP 403', code);
       assert.ok(!('departures' in j), code + ': never an empty list');
     }
-    // One ask per airport, to the address it always had, with the headers it always sent: no second route, no other source.
+    // One ask per airport, to the address it always had: no second route, no other source.
+    // 2026-11-18: the four that refuse are asked under the reader's own name
+    // (tests/honest-reader.test.js holds every header); Manchester, which
+    // sent no User-Agent at all, now sends it.
     assert.deepEqual(asked.map((a) => a.host), ['fids.kefairport.is', 'www.flyreagan.com', 'www.flydulles.com', 'd3ebfrkw2baepa.cloudfront.net', 'www.yvr.ca']);
-    assert.equal(asked[3].headers, 'Accept,Content-Type');
+    for (const i of [1, 2, 3, 4]) assert.equal(asked[i].ua, 'OrionConnected-FIDS/1.0 (+https://fids.orionconnected.com)', asked[i].host);
+    assert.equal(asked[3].headers, 'Accept,Content-Type,User-Agent');
     assert.equal(asked[4].headers, 'Accept,User-Agent');
     assert.equal(asked[1].path, '/arrivals-and-departures/json');
     assert.equal(asked[1].headers, 'Accept,Cookie,User-Agent');
