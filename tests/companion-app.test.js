@@ -256,10 +256,14 @@ test('switching airport or direction clears the old list, it does not linger und
 function hint(state) {
   const els = { hint: { textContent: '' }, liveDot: { className: '' } };
   const keys = new Function(line(/^const APP_KEY=\{[^\n]*\};/m) + '; return APP_KEY;')();
-  const f = new Function('document', 'BoardStrings', 'langRes', 'T', 'timeAt', 'LOADED', 'FEED', 'FLIGHTS', 'DIR',
+  // 2026-11-18: the words for a down feed come from the boards' one helper
+  // (feed-router.js fidsFeedDownText, through the app's feedDownText). Here
+  // it is the store's own words, as with no airport in AIRPORT_FEED_NOTICE.
+  const feedDownText = (L, time) => (time ? BS.fmt('feedStale', L, { TIME: time }, true) : BS.bs('feedUnavailable', L));
+  const f = new Function('document', 'BoardStrings', 'langRes', 'T', 'timeAt', 'LOADED', 'FEED', 'FLIGHTS', 'DIR', 'feedDownText',
     src('paintHint') + '; paintHint();')(
     { getElementById: (id) => els[id] }, BS, () => 'en', (k) => BS.bs(keys[k], 'en'), () => '3:01 AM',
-    state.loaded, state.feed, state.flights || [], state.dir || 'dep');
+    state.loaded, state.feed, state.flights || [], state.dir || 'dep', feedDownText);
   return { dot: els.liveDot.className, text: els.hint.textContent };
 }
 
@@ -288,7 +292,8 @@ test('the feed line is green and says Live only when the feed is live', () => {
   assert.match(src('render'), /else cards\.innerHTML=emptyHtml\(IC_PLANE,isArr\?T\('noArr'\):T\('noDep'\)\);/);
   for (const s of [loading, down, stale]) assert.doesNotMatch(s.text, /^Live (departures|arrivals)/);
   // and the list reads the same word: an unavailable feed is never "no flights"
-  assert.match(src('render'), /else if\(FEED&&FEED\.state==='unavailable'\) cards\.innerHTML=emptyHtml\(IC_OFF,BoardStrings\.bs\('feedUnavailable',langRes\(\)\)\)/);
+  assert.match(src('render'), /else if\(FEED&&FEED\.state==='unavailable'\) cards\.innerHTML=emptyHtml\(IC_OFF,feedDownText\(langRes\(\)\)\)/);
+  assert.match(src('feedDownText'), /return fidsFeedDownText\(CURAP,L,\{time:time\|\|'',name:pickerName\(CURAP\)\}\);/, 'the boards\' own helper');
   assert.match(src('load'), /const feed=feedState\(ap,dir\);/);
 });
 

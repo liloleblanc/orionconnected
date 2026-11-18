@@ -38924,15 +38924,45 @@ function _fidsFeedStatusFor(ap, dir) {
 // language and an Arabic half right to left), each half's time in that
 // language's own clock (_fidsClockForLang: BoardStrings.time), as the gate's
 // close line does it.
+// 2026-11-18 — AN AIRPORT THAT WILL NOT SHARE ITS LIST IS NAMED. Where the
+// pair would say "Live data unavailable" (feedUnavailable, and the first half
+// of feedStale), an airport with a state in AIRPORT_FEED_NOTICE gets its own
+// sentence instead, from the one helper every surface asks
+// (feed-router.js fidsFeedDownText). The panel, the strip, the phone line and
+// the empty lines of the gate and the belt all draw their pair here, so the
+// change is made once and they cannot drift apart. The table is empty: with
+// no state, this returns exactly what it returned before.
+// A sentence is longer than three words: each half is still one language
+// whole, the airport name never breaks, and with a last update the time goes
+// on a line of its own (ffn-line) instead of trailing the sentence.
+function _fidsFeedNoticeHalfHtml(ap, lg) {
+  var txt = String(fidsFeedDownText(ap, lg) || '');
+  var name = String(fidsFeedNoticeName(ap, lg) || '');
+  var at = name ? txt.indexOf(name) : -1;
+  if (at < 0) return fidsEscHtml(txt);
+  return fidsEscHtml(txt.slice(0, at)) + '<bdi class="ffn-ap">' + fidsEscHtml(name) + '</bdi>' + fidsEscHtml(txt.slice(at + name.length));
+}
 function _fidsFeedPairHtml(key, asOf) {
   try {
     var ap = String((document.getElementById('apSel') || {}).value || '').toUpperCase();
     var tz = (typeof AP !== 'undefined' && AP[ap] && AP[ap].tz) || undefined;
     var when = asOf ? new Date(asOf) : null;
-    return _gateLbl(key, frFirstAirport(ap), function (w, i, lg) {
+    var sep = '<span class="bs-sep" aria-hidden="true">|</span>';
+    var timed = function (w, i, lg) {
       var txt = String(w).split('{TIME}').join(when ? _fidsClockForLang(when, tz, lg) : '');
       return '<span class="ffn-half">' + fidsEscHtml(txt) + '</span>';
-    }, '<span class="bs-sep" aria-hidden="true">|</span>');
+    };
+    var notice = (key === 'feedUnavailable' || key === 'feedStale') && typeof fidsFeedDownKey === 'function' ? fidsFeedDownKey(ap) : 'feedUnavailable';
+    if (notice !== 'feedUnavailable') {
+      var head = _gateLbl(notice, frFirstAirport(ap), function (w, i, lg) {
+        return '<span class="ffn-half ffn-notice">' + _fidsFeedNoticeHalfHtml(ap, lg) + '</span>';
+      }, sep);
+      if (head) {
+        if (key !== 'feedStale' || !when) return head;
+        return '<span class="ffn-line">' + head + '</span><span class="ffn-line ffn-line-sub">' + _gateLbl('feedLastUpdate', frFirstAirport(ap), timed, sep) + '</span>';
+      }
+    }
+    return _gateLbl(key, frFirstAirport(ap), timed, sep);
   } catch (e) { return ''; }
 }
 // The empty panel when this page's direction has nothing because the airport's
@@ -38970,7 +39000,14 @@ function _fidsFeedDownLine() {
 function _fidsFeedDownFor(ap, dir) {
   try {
     var code = String(ap || '').toUpperCase();
-    if (!code || !LIVE_MODE || !_fidsAirportHasFeed(code)) return null;
+    if (!code || !LIVE_MODE) return null;
+    // 2026-11-18 — an airport with a state in AIRPORT_FEED_NOTICE speaks here
+    // even when it is off the list of live airports (Vancouver and Manchester
+    // were taken off it when they began to refuse): its screens say that it
+    // will not share its list, in place of "has no flight feed yet". Only
+    // while its feed is in fact down, like every other airport.
+    var named = (typeof fidsFeedNoticeState === 'function') && !!fidsFeedNoticeState(code);
+    if (!_fidsAirportHasFeed(code) && !named) return null;
     var fd = _fidsFeedStatusFor(code, dir);
     return (fd && (fd.state === 'unavailable' || fd.state === 'stale')) ? fd : null;
   } catch (e) { return null; }
@@ -48990,7 +49027,9 @@ function _paintFeedSource(code) {
   try {
     var el = document.getElementById('apiLabel');
     if (!el) return;
-    var name = _feedSourceName(code);
+    // 2026-11-18 — an airport that has said it will not share its flight
+    // list (AIRPORT_FEED_NOTICE) provides no data: the badge says nothing.
+    var name = (typeof fidsFeedNoticeState === 'function' && fidsFeedNoticeState(code)) ? '' : _feedSourceName(code);
     // Without a name, say nothing rather than guess. An empty badge is honest;
     // a wrong one is what this replaced.
     var site = '';

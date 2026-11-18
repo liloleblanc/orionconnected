@@ -20369,6 +20369,53 @@ html body .ffn-inview.ffn-inview--belt {
     overflow-wrap: break-word;
   }
 }
+/* 2026-11-18 — an airport that will not share its flight list is named
+   (fids-core.js _fidsFeedPairHtml, .ffn-notice): a sentence where "Live data
+   unavailable" stood, in the same ink on the same grounds, no new colour. A
+   sentence can be longer than its column, where three words never were: each
+   language is still one block (the pair breaks between the two, never
+   mid-language), it stays on one line wherever it fits, and where it cannot
+   it wraps between words in balanced lines with the airport name kept whole.
+   An Arabic half holds the name in its own direction (bdi). */
+html body #fidsFeedNotice .ffn-half.ffn-notice,
+html body #panelEmpty.fids-feed-down .ffn-half.ffn-notice,
+html body .mobile-empty .ffn-half.ffn-notice,
+html body .ffn-inview .ffn-half.ffn-notice {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+html body .ffn-notice .ffn-ap {
+  white-space: nowrap;
+}
+/* On the empty gate the line hangs under the clock, in a column that shares
+   its row with the airport name. A sentence too wide to sit beside the name
+   takes the column down to a row of its own: it keeps to the right edge
+   there, the clock above it where it always is, rather than sliding left. */
+html body div:has(> #dedicatedEmptyTime):has(.ffn-notice) {
+  margin-left: auto;
+}
+@media (max-width: 700px) {
+  html body .ffn-notice .ffn-ap {
+    white-space: normal;
+  }
+}
+/* With a last good list on screen the strip and the phone line say the
+   sentence, then the time of the list on a line of its own. */
+html body #fidsFeedNotice .ffn-line,
+html body .mobile-empty .ffn-line {
+  display: block;
+  flex: 0 0 100%;
+  max-width: 100%;
+}
+html body #fidsFeedNotice .ffn-line-sub,
+html body .mobile-empty .ffn-line-sub {
+  margin-top: 2px;
+  font-weight: 500;
+  opacity: 0.85;
+}
 
 /* ═══════════════════════════════════════════════════════════════════════════
    v23773 — THE SIGN, TO THE PICTURE.

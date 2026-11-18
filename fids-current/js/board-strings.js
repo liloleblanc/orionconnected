@@ -245,6 +245,22 @@
       $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     feedLastUpdate: { en: 'Last update {TIME}', fr: 'Dernière mise à jour {TIME}', es: 'Última actualización {TIME}', de: 'Letzte Aktualisierung {TIME}', it: 'Ultimo aggiornamento {TIME}', pt: 'Última atualização {TIME}', ja: '最終更新 {TIME}', zh: '最后更新 {TIME}', ar: 'آخر تحديث {TIME}',
       $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    // 2026-11-18 — WHEN AN AIRPORT WILL NOT SHARE ITS FLIGHT LIST, THE BOARD
+    // SAYS WHO (feed-router.js fidsFeedDownText; docs/AIRPORT-FEED-NOTICE.md).
+    // These stand where feedUnavailable stands, on every surface, for an
+    // airport listed in AIRPORT_FEED_NOTICE, which is empty until an airport
+    // has answered. feedRefused: the airport has said in writing that it
+    // will not share its flight information. feedBlocked: it has not
+    // answered, and its website does not let the board read the list.
+    // {AIRPORT} is the airport's own name in that language. Outside English
+    // the name stands first, set off, and the sentence says "this airport":
+    // a name written as a title ("Aéroport international de …",
+    // "Internationaler Flughafen …") takes no article, and a sentence that
+    // opened with it would need one. Whole sentences, with their full stop.
+    feedRefused: { en: '{AIRPORT} has refused to share this information with you.', fr: '{AIRPORT}\u00A0: cet aéroport a refusé de vous communiquer ces informations.', es: '{AIRPORT}: este aeropuerto se ha negado a compartir esta información con usted.', de: '{AIRPORT}: Dieser Flughafen hat es abgelehnt, diese Informationen mit Ihnen zu teilen.', it: '{AIRPORT}: questo aeroporto ha rifiutato di condividere queste informazioni con voi.', pt: '{AIRPORT}: este aeroporto se recusou a compartilhar estas informações com você.', ja: '{AIRPORT}は、この情報の提供を拒否しました。', zh: '{AIRPORT}已拒绝向您提供此信息。', ar: 'رفض {AIRPORT} مشاركة هذه المعلومات معكم.',
+      $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    feedBlocked: { en: '{AIRPORT} is not letting this board read its flight information.', fr: '{AIRPORT}\u00A0: cet aéroport ne permet pas à ce tableau de lire ses informations de vol.', es: '{AIRPORT}: este aeropuerto no permite que este panel lea su información de vuelos.', de: '{AIRPORT}: Dieser Flughafen lässt diese Anzeige seine Fluginformationen nicht lesen.', it: '{AIRPORT}: questo aeroporto non permette a questo tabellone di leggere i suoi dati sui voli.', pt: '{AIRPORT}: este aeroporto não permite que este painel leia suas informações de voo.', ja: '{AIRPORT}は、この案内表示によるフライト情報の読み取りを許可していません。', zh: '{AIRPORT}不允许本航班屏读取其航班信息。', ar: 'لا يسمح {AIRPORT} لهذه اللوحة بقراءة معلومات رحلاته.',
+      $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     noResultsFor: { en: 'No results for “{Q}”', fr: 'Aucun résultat pour « {Q} »', es: 'Sin resultados para «{Q}»', de: 'Keine Ergebnisse für „{Q}“', it: 'Nessun risultato per «{Q}»', pt: 'Nenhum resultado para “{Q}”', ja: '「{Q}」に一致する結果はありません', zh: '没有与“{Q}”匹配的结果', ar: 'لا توجد نتائج لـ «{Q}»' },
     noData: { en: 'No data', fr: 'Aucune donnée', es: 'Sin datos', de: 'Keine Daten', it: 'Nessun dato', pt: 'Sem dados', ja: 'データなし', zh: '无数据', ar: 'لا توجد بيانات' },
 
@@ -283,6 +299,13 @@
     apHdrYGR: { en: 'Îles-de-la-Madeleine Airport', fr: 'Aéroport des Îles-de-la-Madeleine', es: 'Aeropuerto de las Islas de la Magdalena', de: 'Flughafen Magdalenen-Inseln', it: 'Aeroporto delle Îles-de-la-Madeleine', pt: 'Aeroporto das Ilhas da Madalena', ja: 'Îles-de-la-Madeleine空港', zh: 'Îles-de-la-Madeleine机场', ar: 'مطار Îles-de-la-Madeleine',
       $ctx: 'airport' },
     apHdrYXX: { en: 'Abbotsford International Airport', fr: 'Aéroport international d’Abbotsford', es: 'Aeropuerto Internacional de Abbotsford', de: 'Internationaler Flughafen Abbotsford', it: 'Aeroporto internazionale di Abbotsford', pt: 'Aeroporto Internacional de Abbotsford', ja: 'Abbotsford国際空港', zh: 'Abbotsford国际机场', ar: 'مطار Abbotsford الدولي',
+      $ctx: 'airport' },
+    // Vancouver's name for the feed notice (feed-router.js
+    // fidsFeedNoticeName reads 'apHdr' + the airport's code, so the boards
+    // and the phone app, which has no table of airport names, print the
+    // same one). The header pill is unchanged: it shows the city's short
+    // name there. The same words the apHdrIntl template gives.
+    apHdrYVR: { en: 'Vancouver International Airport', fr: 'Aéroport international de Vancouver', es: 'Aeropuerto Internacional de Vancouver', de: 'Internationaler Flughafen Vancouver', it: 'Aeroporto internazionale di Vancouver', pt: 'Aeroporto Internacional de Vancouver', ja: 'Vancouver国際空港', zh: 'Vancouver国际机场', ar: 'مطار Vancouver الدولي',
       $ctx: 'airport' },
     apHdrAUS: { en: 'Austin-Bergstrom International Airport', fr: 'Aéroport international d’Austin-Bergstrom', es: 'Aeropuerto Internacional de Austin-Bergstrom', de: 'Internationaler Flughafen Austin-Bergstrom', it: 'Aeroporto internazionale di Austin-Bergstrom', pt: 'Aeroporto Internacional de Austin-Bergstrom', ja: 'Austin-Bergstrom国際空港', zh: 'Austin-Bergstrom国际机场', ar: 'مطار Austin-Bergstrom الدولي',
       $ctx: 'airport' },
