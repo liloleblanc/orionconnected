@@ -265,8 +265,8 @@
   //   B.formatCityIata(raw, code, l)   B.stripCode(s)   B.tableCity(code, l)
   //   B.normalize(name, code)          B.inTables(code) → CITY or CITY_FR has it
   //   B.placeName(code, l) → the floor's own name for a place CITY and
-  //                CITY_FR do not name, the same in every language as yet
-  //                (js/earth-places.js nameOf; optional)
+  //                CITY_FR do not name, in French its French name where
+  //                the table has one (js/earth-places.js nameOf; optional)
   // the board's name for a code, as the rows write it
   function tableNameOf(B, code, l) {
     var n = '';
@@ -1728,8 +1728,9 @@
       tableCity: typeof airportCityNameSafe_v21877 === 'function' ? airportCityNameSafe_v21877 : null,
       normalize: typeof normalizeDisplayCity === 'function' ? normalizeDisplayCity : null,
       inTables: function (c) { try { return !!((typeof CITY !== 'undefined' && CITY[c]) || (typeof CITY_FR !== 'undefined' && CITY_FR[c])); } catch (e) { return false; } },
-      // (v24070: the floor's own table, js/earth-places.js, once loaded)
-      placeName: function (c) { return (PLACES && PLACES.nameOf) ? PLACES.nameOf(c) : ''; },
+      // (v24070: the floor's own table, js/earth-places.js, once loaded;
+      // v24166: in the language on screen, Moscou on a French board)
+      placeName: function (c, l) { return (PLACES && PLACES.nameOf) ? PLACES.nameOf(c, l) : ''; },
       // (v24073: where a name of it is another place's too, and a
       // country's name in a language of the board's)
       placeIn: function (c) { return (PLACES && PLACES.inOf) ? PLACES.inOf(c) : ''; },

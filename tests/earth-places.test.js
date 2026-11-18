@@ -250,9 +250,20 @@ test('every one of them the map can draw has a name: the board\'s (CITY, CITY_FR
     assert.equal(PLACES.nameOf(c.toLowerCase()), n);
   }
   assert.ok(Object.keys(PLACES.NAME).length >= 3190, Object.keys(PLACES.NAME).length + ' names');
-  // (no French or other name has been read for them yet: a French board
-  // prints the name as it is, as the rows print a place CITY_FR does not name)
-  assert.equal(PLACES.NAME_FR, undefined);
+  // (v24166: a French board prints NAME as it is but for the cities French
+  // has its own name for, NAME_FR, as CITY_FR writes LONDRES: Moscou,
+  // Téhéran, Kaboul. Each is a place of NAME, never a second airport of a
+  // city CITY names, which takes CITY_FR's, and never one printed with
+  // where it is; every other language prints NAME)
+  assert.equal(Object.keys(PLACES.NAME_FR).length, 80);
+  for (const [c, f] of Object.entries(PLACES.NAME_FR)) {
+    assert.ok(own(PLACES.NAME, c) && !own(PLACES.OF, c) && !PLACES.inOf(c) && f !== PLACES.NAME[c], c);
+    assert.equal(PLACES.nameOf(c, 'fr'), f, c); assert.equal(PLACES.nameOf(c), PLACES.NAME[c], c);
+    for (const l of ['en', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar']) assert.equal(PLACES.nameOf(c, l), PLACES.NAME[c], c + ' ' + l);
+  }
+  assert.deepEqual(['SVO', 'IKA', 'KBL', 'LED', 'TAS', 'ULN', 'KTM', 'RGN', 'MFM'].map((c) => PLACES.label(c, 'fr')),
+    ['Moscou', 'Téhéran', 'Kaboul', 'Saint-Pétersbourg', 'Tachkent', 'Oulan-Bator', 'Katmandou', 'Rangoun', 'Macao']);
+  assert.equal(PLACES.label('SVO', 'es'), 'Moscow');
   const want = {
     ABJ: 'Abidjan', CMB: 'Colombo', NBE: 'Enfidha', NAQ: 'Qaanaaq', LDH: 'Lord Howe Island', TBU: "Nuku'alofa", APW: 'Apia', BQB: 'Busselton',
     BWE: 'Braunschweig', YHI: 'Ulukhaktok', YHK: 'Gjoa Haven', YBB: 'Kugaaruk', YPC: 'Paulatuk', YLE: 'Whatì', YWJ: 'Déline', YGH: 'Fort Good Hope',
@@ -261,8 +272,10 @@ test('every one of them the map can draw has a name: the board\'s (CITY, CITY_FR
     BNX: 'Banja Luka', DJJ: 'Jayapura', LLW: 'Lilongwe', KNO: 'Medan', KUT: 'Kutaisi', JRO: 'Kilimanjaro', BBQ: 'Barbuda', INU: 'Nauru', IUE: 'Niue',
     HLE: 'Saint Helena', RAR: 'Rarotonga', NEV: 'Nevis', SCT: 'Socotra', ISC: 'Isles of Scilly', ILR: 'Ilorin', RVY: 'Rivera',
     // Aosta (OurAirports' town is 'Saint-Christophe (AO)', a province
-    // code), Jask and Ndolo by their airports' own names
-    AOT: 'Aosta', JSK: 'Jask', NLO: 'Ndolo',
+    // code) and Jask by their airports' own names; Ndolo, Kinshasa's other
+    // airport in a district of the city, by the city (v24166), as Boryspil
+    // is Kyiv, Subang Kuala Lumpur, Northolt London and Tindal Katherine
+    AOT: 'Aosta', JSK: 'Jask', NLO: 'Kinshasa', KBP: 'Kyiv', SZB: 'Kuala Lumpur', NHT: 'London', KTR: 'Katherine',
     // as the places write them (the board's title case made 'N'djamena',
     // 'Mazar-I-Sharif', 'Mc Alester')
     NDJ: "N'Djamena", NGE: "N'Gaoundéré", HRM: "Hassi R'Mel", MZR: 'Mazar-i-Sharif', NLI: 'Nikolayevsk-on-Amur', MLC: 'McAlester',
@@ -314,7 +327,8 @@ test('the floor and, for the names, the three board pages, the board\'s one nami
   assert.equal(count(CORE, /FIDS_EARTH_PLACES/g), 1, 'fids-core.js reads the table in one place');
   assert.equal(count(naming, /FIDS_EARTH_PLACES/g), 1, 'inside _placeName');
   assert.match(naming, /var P = \(typeof window !== 'undefined'\) \? window\.FIDS_EARTH_PLACES : null;/);
-  assert.deepEqual([...new Set(naming.match(/\bP\.[A-Za-z_]+/g))], ['P.label'], 'and reads only the names it prints');
+  // (v24166: and NAME, the names it reads the words of a feed by: _placeFeedWords)
+  assert.deepEqual([...new Set(naming.match(/\bP\.[A-Za-z_]+/g))], ['P.label', 'P.NAME'], 'and reads only the names it prints');
   const APP = fs.readFileSync(path.join(ROOT, 'fids-current', 'app.html'), 'utf8');
   const appNaming = fnOf(APP, '\nfunction placeOf(code,feedName,cut){');
   assert.equal(count(APP, /FIDS_EARTH_PLACES/g), 1, 'app.html reads the table in one place');
@@ -329,7 +343,7 @@ test('the floor and, for the names, the three board pages, the board\'s one nami
   assert.match(MOD, /var PLACES_WAIT_MS = 6000;/);
   assert.match(MOD, /function coordsOf\(c\) \{\s*var v = boardAt\(c\);\s*if \(!v && PLACES && PLACES\.AT && Object\.prototype\.hasOwnProperty\.call\(PLACES\.AT, c\)\) v = asPair\(PLACES\.AT\[c\]\);\s*return v;/);
   assert.match(MOD, /function apTz\(c\) \{[^\n]*return zoneOf\(c, z, PLACES && PLACES\.zones\); \}/);
-  assert.match(MOD, /placeName: function \(c\) \{ return \(PLACES && PLACES\.nameOf\) \? PLACES\.nameOf\(c\) : ''; \},/);
+  assert.match(MOD, /placeName: function \(c, l\) \{ return \(PLACES && PLACES\.nameOf\) \? PLACES\.nameOf\(c, l\) : ''; \},/);
   // the floor never writes into a table of the board's (an assignment to one
   // of its entries, or a merge into it)
   const TABLES = 'CITY|CITY_FR|CITY_ES|AP|AP_LIST|COORDS|GATE_AP|AIRPORT_COORDS|FIDS_SHARED_CITY|_IATA_CC|_IATA_CC_GROUPS|WIKI_CITY';
@@ -603,7 +617,7 @@ const diffOf = (A, B, a, b) => {
 
 // THE NAME A BOARD PRINTS FOR A PLACE ITS TABLES DO NOT NAME, worked out
 // here from the table's own data and never by the function under test
-// (label): NAME; with its state's or province's letters, or its country's
+// (label): NAME (in French NAME_FR, where it has one); with its state's or province's letters, or its country's
 // name in the language on screen, where IN says the name is another place's
 // too (IN and IN_MORE, through inOf; the country as the board's own French
 // spells it); the city's own French name, cased as the board cases every
@@ -614,7 +628,8 @@ const diffOf = (A, B, a, b) => {
 // Americas from v24152, every other from v24166.)
 const NAMED = Object.keys(PLACES.NAME);
 function amName(B, c, l) {
-  const n = PLACES.NAME[c], of = PLACES.OF[c], w = PLACES.inOf(c);
+  // (v24166: in French, the French name of NAME_FR where it has one)
+  const n = (l === 'fr' && own(PLACES.NAME_FR, c)) ? PLACES.NAME_FR[c] : PLACES.NAME[c], of = PLACES.OF[c], w = PLACES.inOf(c);
   const out = of ? ((l === 'fr' && CITY_FR[of] && CITY_FR[of] !== CITY[of]) ? B.tc(CITY_FR[of]) : n)
     : (!w ? n : n + ', ' + ((/^(?:US|CA)-([A-Z]{2})$/.exec(w) || [])[1] || regionNameOf(w, l)));
   return B.tc(String(out).toUpperCase());
@@ -860,9 +875,11 @@ test('a name of the floor\'s table that CITY gives a place elsewhere is printed 
   // (read as a passenger reads them: without accents, case, punctuation or
   // the difference between St and Saint, so Mérida is Merida and Saint
   // Louis is St Louis)
-  const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').replace(/\b(SAINTE?|STE?)\b/g, 'ST').trim();
+  const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['\u2019\u02bc]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').replace(/\b(SAINTE?|STE?)\b/g, 'ST').trim();
   assert.equal(fold('Mérida'), fold('MERIDA')); assert.equal(fold('Saint Louis'), fold('ST LOUIS')); assert.equal(fold('St. Thomas'), fold('St Thomas'));
   assert.notEqual(fold('La Grande-4'), fold('LA GRANDE'));
+  // (v24166: an apostrophe joins its word, so St Johns is St. John's and St Marys St Mary's)
+  assert.equal(fold('St Johns'), fold("ST. JOHN'S")); assert.equal(fold('St Marys'), fold("ST MARY'S"));
   const byFold = (T) => { const o = new Map(); for (const [d, v] of Object.entries(T)) { const k = fold(v); if (!o.has(k)) o.set(k, []); o.get(k).push(d); } return o; };
   const CITY_BY = byFold(CITY), CITY_FR_BY = byFold(CITY_FR);
   // (v24166: by CITY's names and CITY_FR's, which hold one more: Bagdad,
@@ -870,10 +887,10 @@ test('a name of the floor\'s table that CITY gives a place elsewhere is printed 
   const namesakes = (c) => [...new Set((CITY_BY.get(fold(PLACES.NAME[c])) || []).concat(CITY_FR_BY.get(fold(PLACES.NAME[c])) || []))].filter((d) => d !== c);
   const homonyms = Object.keys(PLACES.NAME).filter((c) => namesakes(c).length);
   // (v24152: 213 with Ogle, named Georgetown as the city it serves, and
-  // Canefield, named Dominica as the island's main airport is; v24166: 433
+  // Canefield, named Dominica as the island's main airport is; v24166: 439
   // with the places of the whole world, every airport OurAirports codes)
-  assert.equal(homonyms.length, 433, 'the floor\'s names that CITY or CITY_FR gives another place');
-  assert.equal(Object.keys(PLACES.IN).length, 187);
+  assert.equal(homonyms.length, 439, 'the floor\'s names that CITY or CITY_FR gives another place');
+  assert.equal(Object.keys(PLACES.IN).length, 189);
   assert.ok(homonyms.includes('BGT') && (CITY_FR_BY.get('BAGDAD') || []).includes('BGW'), 'Bagdad, AZ');
   // (153 more carry where they are that this rule cannot find, IN_MORE:
   // their name is another place's of the table itself, or a country's, and
@@ -893,8 +910,8 @@ test('a name of the floor\'s table that CITY gives a place elsewhere is printed 
       if (!/^(US|CA)-/.test(w) && CC[d]) assert.notEqual(CC[d], w, c + ' and ' + d + ' share a country');
     }
   }
-  // the 246 others are the city's own other airports: within 100 km of a
-  // place CITY gives the name (OF, 242 of them: Batajnica for Belgrade, the
+  // the 250 others are the city's own other airports: within 100 km of a
+  // place CITY gives the name (OF, 246 of them: Batajnica for Belgrade, the
   // Hong Kong heliport, Biggin Hill for London, Allegheny County for
   // Pittsburgh, North Island for San Diego, St. Louis Downtown for St
   // Louis), or in its country (four prefectures of China whose two
@@ -902,7 +919,7 @@ test('a name of the floor\'s table that CITY gives a place elsewhere is printed 
   // (one the country table does not have: OurAirports puts Dejiang in
   // Guizhou with Tongren's other airport)
   const kept = homonyms.filter((c) => !own(PLACES.IN, c)), ccOf = (c) => CC[c] || { DEJ: 'CN' }[c];
-  assert.equal(kept.length, 246);
+  assert.equal(kept.length, 250);
   assert.deepEqual(kept.filter((c) => !own(PLACES.OF, c)), ['DEJ', 'GZG', 'LGZ', 'SYM']);
   for (const c of kept) {
     const near = namesakes(c).some((d) => kmApart(coordsOf(c), coordsOf(d)) <= 100);

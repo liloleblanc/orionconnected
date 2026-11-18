@@ -31,9 +31,9 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | FBD | Fayzabad |  | Afghanistan | + |
 | GRG | Gardez |  | Afghanistan | + |
 | GZI | Ghazni |  | Afghanistan | + |
-| HEA | Herat |  | Afghanistan | + |
+| HEA | Herat | Hérat | Afghanistan | + |
 | JAA | Jalalabad |  | Afghanistan | + |
-| KBL | Kabul |  | Afghanistan | + |
+| KBL | Kabul | Kaboul | Afghanistan | + |
 | KDH | Kandahar |  | Afghanistan | + |
 | KHT | Khost |  | Afghanistan | + |
 | OLR | Khost |  | Afghanistan | + |
@@ -251,7 +251,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | APZ | Zapala |  | Argentina | + |
 | LWN | Gyumri |  | Armenia | + |
 | YUK | Kapan |  | Armenia | + |
-| EVN | Yerevan |  | Armenia | + |
+| EVN | Yerevan | Erevan | Armenia | + |
 | AUA | Aruba |  | Aruba |  |
 | ABG | Abingdon Downs |  | Australia | + |
 | ADL | Adelaide |  | Australia |  |
@@ -534,6 +534,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | KTA | Karratha |  | Australia |  |
 | KRB | Karumba |  | Australia | + |
 | KNI | Katanning |  | Australia | + |
+| KTR | Katherine |  | Australia | + |
 | KPS | Kempsey |  | Australia | + |
 | KYB | Ken's Bore |  | Australia | + |
 | KRA | Kerang |  | Australia | + |
@@ -801,7 +802,6 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | TYG | Thylungra |  | Australia | + |
 | TYB | Tibooburra |  | Australia | + |
 | TBK | Timber Creek |  | Australia | + |
-| KTR | Tindal |  | Australia | + |
 | TYP | Tobermorey |  | Australia | + |
 | TCW | Tocumwal |  | Australia | + |
 | TPR | Tom Price |  | Australia | + |
@@ -873,14 +873,14 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | ANT | Sankt Anton |  | Austria | + |
 | VIE | Vienna | Vienne | Austria |  |
 | GYD | Baku | Bakou | Azerbaijan |  |
+| ZXT | Baku | Bakou | Azerbaijan | + |
 | FZL | Fuzuli |  | Azerbaijan | + |
 | GBB | Gabala |  | Azerbaijan | + |
-| GNJ | Ganja |  | Azerbaijan | + |
+| GNJ | Ganja | Gandja | Azerbaijan | + |
 | LHL | Lachin |  | Azerbaijan | + |
 | LLK | Lankaran |  | Azerbaijan | + |
-| NAJ | Nakhchivan |  | Azerbaijan | + |
+| NAJ | Nakhchivan | Nakhitchevan | Azerbaijan | + |
 | YLV | Yevlakh |  | Azerbaijan | + |
-| ZXT | Zabrat |  | Azerbaijan | + |
 | ZZE | Zangilan |  | Azerbaijan | + |
 | ZTU | Zaqatala |  | Azerbaijan | + |
 | TZN | Andros |  | Bahamas |  |
@@ -1770,6 +1770,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | YPE | Peace River |  | Canada |  |
 | YPO | Peawanuck |  | Canada | + |
 | YTA | Pembroke |  | Canada | + |
+| YPT | Pender Harbour |  | Canada | + |
 | YYF | Penticton |  | Canada |  |
 | YWA | Petawawa |  | Canada | + |
 | YPQ | Peterborough |  | Canada |  |
@@ -1869,7 +1870,6 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | YTG | Sullivan Bay |  | Canada | + |
 | SUR | Summer Beaver |  | Canada | + |
 | YSU | Summerside |  | Canada | + |
-| YPT | Sunshine Coast |  | Canada | + |
 | ZJN | Swan River |  | Canada | + |
 | YYN | Swift Current |  | Canada |  |
 | YQY | Sydney |  | Canada |  |
@@ -2362,7 +2362,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | WMT | Zunyi |  | China |  |
 | ZYI | Zunyi |  | China |  |
 | XCH | Christmas Island |  | Christmas Island | + |
-| CCK | Cocos Islands |  | Cocos (Keeling) Islands | + |
+| CCK | Cocos Islands | Îles Cocos | Cocos (Keeling) Islands | + |
 | ACD | Acandí |  | Colombia | + |
 | ARF | Acaricuara |  | Colombia | + |
 | HAY | Aguachica |  | Colombia | + |
@@ -2677,6 +2677,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | KIL | Kilwa |  | Democratic Republic of the Congo | + |
 | KND | Kindu |  | Democratic Republic of the Congo | + |
 | FIH | Kinshasa |  | Democratic Republic of the Congo | + |
+| NLO | Kinshasa |  | Democratic Republic of the Congo | + |
 | KRZ | Kiri |  | Democratic Republic of the Congo | + |
 | FKI | Kisangani |  | Democratic Republic of the Congo | + |
 | KWZ | Kolwezi |  | Democratic Republic of the Congo | + |
@@ -2698,7 +2699,6 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | MNB | Muanda |  | Democratic Republic of the Congo | + |
 | MEW | Mweka |  | Democratic Republic of the Congo | + |
 | NKL | N'kolo-Fuma |  | Democratic Republic of the Congo | + |
-| NLO | Ndolo |  | Democratic Republic of the Congo | + |
 | NIO | Nioki |  | Democratic Republic of the Congo | + |
 | PUN | Punia |  | Democratic Republic of the Congo | + |
 | PWO | Pweto |  | Democratic Republic of the Congo | + |
@@ -3133,13 +3133,13 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | OKN | Okondja |  | Gabon | + |
 | OMB | Omboue |  | Gabon | + |
 | OYE | Oyem |  | Gabon | + |
-| POG | Port Gentil |  | Gabon | + |
+| POG | Port Gentil | Port-Gentil | Gabon | + |
 | TCH | Tchibanga |  | Gabon | + |
 | AWE | Wonga Wongué |  | Gabon | + |
 | BJL | Banjul |  | Gambia | + |
-| BUS | Batumi |  | Georgia | + |
-| KUT | Kutaisi |  | Georgia | + |
-| SUI | Sukhumi |  | Georgia | + |
+| BUS | Batumi | Batoumi | Georgia | + |
+| KUT | Kutaisi | Koutaïssi | Georgia | + |
+| SUI | Sukhumi | Soukhoumi | Georgia | + |
 | TBS | Tbilisi |  | Georgia |  |
 | AAH | Aachen |  | Germany | + |
 | AOC | Altenburg |  | Germany | + |
@@ -3914,7 +3914,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | IIL | Ilam |  | Iran | + |
 | IAQ | Imam Hassan |  | Iran | + |
 | IHR | Iranshahr |  | Iran | + |
-| IFN | Isfahan |  | Iran | + |
+| IFN | Isfahan | Ispahan | Iran | + |
 | JAR | Jahrom |  | Iran | + |
 | KNR | Jam |  | Iran | + |
 | JSK | Jask |  | Iran | + |
@@ -3935,7 +3935,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | MRX | Mahshahr |  | Iran | + |
 | IMQ | Maku |  | Iran | + |
 | ACP | Maragheh |  | Iran | + |
-| MHD | Mashhad |  | Iran | + |
+| MHD | Mashhad | Mechhed | Iran | + |
 | QMJ | Masjed Soleyman |  | Iran | + |
 | NSH | Nowshahr |  | Iran | + |
 | AKW | Omidiyeh |  | Iran | + |
@@ -3953,13 +3953,13 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | SNX | Semnan |  | Iran | + |
 | CQD | Shahrekord |  | Iran | + |
 | RUD | Shahrud |  | Iran | + |
-| SYZ | Shiraz |  | Iran | + |
+| SYZ | Shiraz | Chiraz | Iran | + |
 | SXI | Siri |  | Iran | + |
 | SYJ | Sirjan |  | Iran | + |
 | TCX | Tabas |  | Iran | + |
 | TBZ | Tabriz |  | Iran | + |
-| IKA | Tehran |  | Iran | + |
-| THR | Tehran |  | Iran | + |
+| IKA | Tehran | Téhéran | Iran | + |
+| THR | Tehran | Téhéran | Iran | + |
 | OMH | Urmia |  | Iran | + |
 | YES | Yasuj |  | Iran | + |
 | AZD | Yazd |  | Iran | + |
@@ -3972,8 +3972,8 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | BMN | Bamarni |  | Iraq | + |
 | BSR | Basra | Bassorah | Iraq |  |
 | EBL | Erbil |  | Iraq |  |
-| KIK | Kirkuk |  | Iraq | + |
-| OSM | Mosul |  | Iraq | + |
+| KIK | Kirkuk | Kirkouk | Iraq | + |
+| OSM | Mosul | Mossoul | Iraq | + |
 | NJF | Najaf |  | Iraq | + |
 | XNH | Nasiriyah |  | Iraq | + |
 | RQW | Qayyarah |  | Iraq | + |
@@ -4164,35 +4164,35 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | AMM | Amman |  | Jordan |  |
 | AQJ | Aqaba |  | Jordan | + |
 | OMF | Mafraq |  | Jordan | + |
-| SCO | Aktau |  | Kazakhstan | + |
-| AKX | Aktobe |  | Kazakhstan | + |
+| SCO | Aktau | Aktaou | Kazakhstan | + |
+| AKX | Aktobe | Aktioubé | Kazakhstan | + |
 | ALA | Almaty |  | Kazakhstan |  |
+| BXJ | Almaty |  | Kazakhstan | + |
 | AYK | Arkalyk |  | Kazakhstan | + |
 | NQZ | Astana |  | Kazakhstan | + |
 | ATX | Atbasar |  | Kazakhstan | + |
-| GUW | Atyrau |  | Kazakhstan | + |
-| BXY | Baikonur |  | Kazakhstan | + |
+| GUW | Atyrau | Atyraou | Kazakhstan | + |
+| BXY | Baikonur | Baïkonour | Kazakhstan | + |
 | BXH | Balkhash |  | Kazakhstan | + |
-| BXJ | Boralday |  | Kazakhstan | + |
 | EKB | Ekibastuz |  | Kazakhstan | + |
 | KGF | Karaganda |  | Kazakhstan | + |
 | KOV | Kokshetau |  | Kazakhstan | + |
-| KSN | Kostanay |  | Kazakhstan | + |
+| KSN | Kostanay | Kostanaï | Kazakhstan | + |
 | KZO | Kyzylorda |  | Kazakhstan | + |
 | PWQ | Pavlodar |  | Kazakhstan | + |
 | PPK | Petropavl |  | Kazakhstan | + |
-| PLX | Semey |  | Kazakhstan | + |
-| CIT | Shymkent |  | Kazakhstan | + |
+| PLX | Semey | Semeï | Kazakhstan | + |
+| CIT | Shymkent | Chymkent | Kazakhstan | + |
 | TDK | Taldykorgan |  | Kazakhstan | + |
 | DMB | Taraz |  | Kazakhstan | + |
-| HSA | Turkistan |  | Kazakhstan | + |
+| HSA | Turkistan | Turkestan | Kazakhstan | + |
 | URA | Uralsk |  | Kazakhstan | + |
 | UZR | Urzhar |  | Kazakhstan | + |
 | USJ | Usharal |  | Kazakhstan | + |
-| UKK | Ust-Kamenogorsk |  | Kazakhstan | + |
+| UKK | Ust-Kamenogorsk | Oust-Kamenogorsk | Kazakhstan | + |
 | SZI | Zaysan |  | Kazakhstan | + |
 | HRC | Zhayrem |  | Kazakhstan | + |
-| DZN | Zhezkazgan |  | Kazakhstan | + |
+| DZN | Zhezkazgan | Jezkazgan | Kazakhstan | + |
 | LBN | Akorian |  | Kenya | + |
 | ASV | Amboseli |  | Kenya | + |
 | ANA | Angama Mara |  | Kenya | + |
@@ -4262,15 +4262,15 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | PRN | Pristina |  | Kosovo |  |
 | XIJ | Ahmed Al Jaber |  | Kuwait | + |
 | KWI | Kuwait City | Koweït | Kuwait |  |
-| BSZ | Bishkek |  | Kyrgyzstan | + |
+| BSZ | Bishkek | Bichkek | Kyrgyzstan | + |
 | IKU | Issyk-Kul |  | Kyrgyzstan | + |
 | IKG | Karakol |  | Kyrgyzstan | + |
-| OSS | Osh |  | Kyrgyzstan | + |
+| OSS | Osh | Och | Kyrgyzstan | + |
 | AOU | Attopeu |  | Laos | + |
 | BOR | Bokeo |  | Laos | + |
 | HOE | Huay Xai |  | Laos | + |
 | LXG | Luang Namtha |  | Laos | + |
-| LPQ | Luang Phabang |  | Laos | + |
+| LPQ | Luang Phabang | Luang Prabang | Laos | + |
 | ODY | Oudomsay |  | Laos | + |
 | PKZ | Pakse |  | Laos | + |
 | PCQ | Phongsaly |  | Laos | + |
@@ -4330,7 +4330,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | MRA | Misrata |  | Libya | + |
 | NFR | Nafurah |  | Libya | + |
 | SEB | Sabha |  | Libya | + |
-| SRX | Sirt |  | Libya | + |
+| SRX | Sirt | Syrte | Libya | + |
 | TOB | Tobruk |  | Libya | + |
 | MJI | Tripoli |  | Libya | + |
 | QUB | Ubari |  | Libya | + |
@@ -4342,8 +4342,8 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | SQQ | Šiauliai |  | Lithuania | + |
 | VNO | Vilnius |  | Lithuania |  |
 | LUX | Luxembourg |  | Luxembourg |  |
-| MFM | Macau |  | Macau | + |
-| XZM | Macau |  | Macau | + |
+| MFM | Macau | Macao | Macau | + |
+| XZM | Macau | Macao | Macau | + |
 | AHY | Ambatolahy |  | Madagascar | + |
 | AMY | Ambatomainty |  | Madagascar | + |
 | WAM | Ambatondrazaka |  | Madagascar | + |
@@ -4437,6 +4437,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | KBR | Kota Baharu |  | Malaysia | + |
 | BKI | Kota Kinabalu |  | Malaysia | + |
 | KUL | Kuala Lumpur |  | Malaysia |  |
+| SZB | Kuala Lumpur |  | Malaysia | + |
 | TGG | Kuala Terengganu |  | Malaysia | + |
 | KUA | Kuantan |  | Malaysia | + |
 | KCH | Kuching |  | Malaysia | + |
@@ -4473,7 +4474,6 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | SBW | Sibu |  | Malaysia | + |
 | SPT | Sipitang |  | Malaysia | + |
 | SWY | Sitiawan |  | Malaysia | + |
-| SZB | Subang |  | Malaysia | + |
 | GTK | Sungai Tekai |  | Malaysia | + |
 | TPG | Taiping |  | Malaysia | + |
 | SXT | Taman Negara |  | Malaysia | + |
@@ -4511,7 +4511,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | MZI | Mopti |  | Mali | + |
 | NIX | Nioro du Sahel |  | Mali | + |
 | KSS | Sikasso |  | Mali | + |
-| TOM | Timbuktu |  | Mali | + |
+| TOM | Timbuktu | Tombouctou | Mali | + |
 | EYL | Yélimané |  | Mali | + |
 | JCO | Comino |  | Malta | + |
 | GZM | Gozo |  | Malta | + |
@@ -4697,8 +4697,8 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | UNR | Öndörkhaan |  | Mongolia | + |
 | TNZ | Tosontsengel |  | Mongolia | + |
 | TSZ | Tsetserleg |  | Mongolia | + |
-| UBN | Ulaanbaatar |  | Mongolia | + |
-| ULN | Ulaanbaatar |  | Mongolia | + |
+| UBN | Ulaanbaatar | Oulan-Bator | Mongolia | + |
+| ULN | Ulaanbaatar | Oulan-Bator | Mongolia | + |
 | ULO | Ulaangom |  | Mongolia | + |
 | ULZ | Uliastai |  | Mongolia | + |
 | IVG | Berane |  | Montenegro | + |
@@ -4806,7 +4806,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | THL | Tachileik |  | Myanmar | + |
 | SNW | Thandwe |  | Myanmar | + |
 | TIO | Tilin |  | Myanmar | + |
-| RGN | Yangon |  | Myanmar | + |
+| RGN | Yangon | Rangoun | Myanmar | + |
 | XYE | Ye |  | Myanmar | + |
 | AIW | Ai-Ais |  | Namibia | + |
 | ADI | Arandis |  | Namibia | + |
@@ -4858,7 +4858,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | JIR | Jiri |  | Nepal | + |
 | JMO | Jomsom |  | Nepal | + |
 | JUM | Jumla |  | Nepal | + |
-| KTM | Kathmandu |  | Nepal | + |
+| KTM | Kathmandu | Katmandou | Nepal | + |
 | LDN | Lamidanda |  | Nepal | + |
 | LTG | Langtang |  | Nepal | + |
 | LUA | Lukla |  | Nepal | + |
@@ -5767,7 +5767,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | VKV | Arkhangelsk |  | Russia | + |
 | ASF | Astrakhan |  | Russia | + |
 | BWO | Balakovo |  | Russia | + |
-| BAX | Barnaul |  | Russia | + |
+| BAX | Barnaul | Barnaoul | Russia | + |
 | BQJ | Batagay |  | Russia | + |
 | BKA | Baykit |  | Russia | + |
 | BGN | Belaya Gora |  | Russia | + |
@@ -5787,10 +5787,10 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | UUA | Bugulma |  | Russia | + |
 | CZR | Chara |  | Russia | + |
 | CSY | Cheboksary |  | Russia | + |
-| CEK | Chelyabinsk |  | Russia | + |
+| CEK | Chelyabinsk | Tcheliabinsk | Russia | + |
 | CEE | Cherepovets |  | Russia | + |
 | CYX | Cherskiy |  | Russia | + |
-| HTA | Chita |  | Russia | + |
+| HTA | Chita | Tchita | Russia | + |
 | CKH | Chokurdakh |  | Russia | + |
 | DHG | Dalnegorsk |  | Russia | + |
 | DLR | Dalnerechensk |  | Russia | + |
@@ -5805,7 +5805,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | IAA | Igarka |  | Russia | + |
 | IRM | Igrim |  | Russia | + |
 | INA | Inta |  | Russia | + |
-| IKT | Irkutsk |  | Russia | + |
+| IKT | Irkutsk | Irkoutsk | Russia | + |
 | ITU | Iturup |  | Russia | + |
 | IWA | Ivanovo |  | Russia | + |
 | IJK | Izhevsk |  | Russia | + |
@@ -5842,20 +5842,19 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | LDG | Leshukonskoye |  | Russia | + |
 | LPK | Lipetsk |  | Russia | + |
 | GDX | Magadan |  | Russia | + |
-| GYG | Magan |  | Russia | + |
 | IGT | Magas |  | Russia | + |
 | MQF | Magnitogorsk |  | Russia | + |
-| MCX | Makhachkala |  | Russia | + |
+| MCX | Makhachkala | Makhatchkala | Russia | + |
 | KVM | Markovo |  | Russia | + |
-| MRV | Mineralnyye Vody |  | Russia | + |
+| MRV | Mineralnyye Vody | Mineralnye Vody | Russia | + |
 | MJZ | Mirny |  | Russia | + |
-| CKL | Moscow |  | Russia | + |
-| DME | Moscow |  | Russia | + |
-| SVO | Moscow |  | Russia | + |
-| VKO | Moscow |  | Russia | + |
-| ZIA | Moscow |  | Russia | + |
+| CKL | Moscow | Moscou | Russia | + |
+| DME | Moscow | Moscou | Russia | + |
+| SVO | Moscow | Moscou | Russia | + |
+| VKO | Moscow | Moscou | Russia | + |
+| ZIA | Moscow | Moscou | Russia | + |
 | MJY | Motygino |  | Russia | + |
-| MMK | Murmansk |  | Russia | + |
+| MMK | Murmansk | Mourmansk | Russia | + |
 | YMK | Mys Kamennyi |  | Russia | + |
 | NYM | Nadym |  | Russia | + |
 | NAL | Nalchik |  | Russia | + |
@@ -5865,8 +5864,8 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | NLI | Nikolayevsk-on-Amur |  | Russia | + |
 | NZG | Nizhneangarsk |  | Russia | + |
 | NBC | Nizhnekamsk |  | Russia | + |
-| NJC | Nizhnevartovsk |  | Russia | + |
-| GOJ | Nizhny Novgorod |  | Russia | + |
+| NJC | Nizhnevartovsk | Nijnevartovsk | Russia | + |
+| GOJ | Nizhny Novgorod | Nijni Novgorod | Russia | + |
 | NGK | Nogliki |  | Russia | + |
 | NSK | Norilsk |  | Russia | + |
 | NOZ | Novokuznetsk |  | Russia | + |
@@ -5885,7 +5884,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | PEX | Pechora |  | Russia | + |
 | PEZ | Penza |  | Russia | + |
 | PEE | Perm |  | Russia | + |
-| PKC | Petropavlovsk-Kamchatsky |  | Russia | + |
+| PKC | Petropavlovsk-Kamchatsky | Petropavlovsk-Kamtchatski | Russia | + |
 | PES | Petrozavodsk |  | Russia | + |
 | PWE | Pevek |  | Russia | + |
 | TLY | Plastun |  | Russia | + |
@@ -5893,7 +5892,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | RZH | Preobrazheniye |  | Russia | + |
 | PVS | Provideniya |  | Russia | + |
 | PKV | Pskov |  | Russia | + |
-| ROV | Rostov-on-Don |  | Russia | + |
+| ROV | Rostov-on-Don | Rostov-sur-le-Don | Russia | + |
 | RYB | Rybinsk |  | Russia | + |
 | SBT | Sabetta |  | Russia | + |
 | SUK | Sakkyryr |  | Russia | + |
@@ -5905,16 +5904,16 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | VEO | Severo-Yeniseysk |  | Russia | + |
 | EKS | Shakhtyorsk |  | Russia | + |
 | LNX | Smolensk |  | Russia | + |
-| AER | Sochi |  | Russia | + |
+| AER | Sochi | Sotchi | Russia | + |
 | CSH | Solovetsky Islands |  | Russia | + |
 | GVN | Sovetskaya Gavan |  | Russia | + |
 | OVS | Sovetskiy |  | Russia | + |
 | SEK | Srednekolymsk |  | Russia | + |
-| LED | St. Petersburg |  | Russia | + |
+| LED | St. Petersburg | Saint-Pétersbourg | Russia | + |
 | STW | Stavropol |  | Russia | + |
 | SWT | Strezhevoy |  | Russia | + |
 | SUY | Suntar |  | Russia | + |
-| SGC | Surgut |  | Russia | + |
+| SGC | Surgut | Sourgout | Russia | + |
 | ETL | Svetlaya |  | Russia | + |
 | SES | Svetlogorsk |  | Russia | + |
 | SCW | Syktyvkar |  | Russia | + |
@@ -5934,10 +5933,10 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | KLD | Tver |  | Russia | + |
 | ZZO | Tymovskoye |  | Russia | + |
 | TYD | Tynda |  | Russia | + |
-| TJM | Tyumen |  | Russia | + |
-| UFA | Ufa |  | Russia | + |
+| TJM | Tyumen | Tioumen | Russia | + |
+| UFA | Ufa | Oufa | Russia | + |
 | UCT | Ukhta |  | Russia | + |
-| UUD | Ulan-Ude |  | Russia | + |
+| UUD | Ulan-Ude | Oulan-Oude | Russia | + |
 | ULV | Ulyanovsk |  | Russia | + |
 | ULY | Ulyanovsk |  | Russia | + |
 | URJ | Uray |  | Russia | + |
@@ -5960,16 +5959,17 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | VGD | Vologda |  | Russia | + |
 | VKT | Vorkuta |  | Russia | + |
 | VOZ | Voronezh |  | Russia | + |
-| YKS | Yakutsk |  | Russia | + |
-| IAR | Yaroslavl |  | Russia | + |
+| GYG | Yakutsk | Iakoutsk | Russia | + |
+| YKS | Yakutsk | Iakoutsk | Russia | + |
+| IAR | Yaroslavl | Iaroslavl | Russia | + |
 | YAE | Yartsevo |  | Russia | + |
 | EDN | Yedinka |  | Russia | + |
-| SVX | Yekaterinburg |  | Russia | + |
+| SVX | Yekaterinburg | Iekaterinbourg | Russia | + |
 | EIE | Yeniseysk |  | Russia | + |
 | EIK | Yeysk |  | Russia | + |
 | JOK | Yoshkar-Ola |  | Russia | + |
 | DEE | Yuzhno-Kurilsk |  | Russia | + |
-| UUS | Yuzhno-Sakhalinsk |  | Russia | + |
+| UUS | Yuzhno-Sakhalinsk | Ioujno-Sakhalinsk | Russia | + |
 | EYA | Zeya |  | Russia | + |
 | ZIX | Zhigansk |  | Russia | + |
 | ZKP | Zyryanka |  | Russia | + |
@@ -5986,7 +5986,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | SLU | Castries |  | Saint Lucia |  |
 | UVF | St Lucia | Sainte-Lucie | Saint Lucia |  |
 | SFG | Grand Case |  | Saint Martin | + |
-| MSB | St Maarten | Saint-Martin | Saint Martin | + |
+| MSB | Marigot |  | Saint Martin | + |
 | MQC | Miquelon |  | Saint Pierre and Miquelon | + |
 | FSP | Saint-Pierre |  | Saint Pierre and Miquelon |  |
 | BQU | Bequia |  | Saint Vincent and the Grenadines | + |
@@ -6143,7 +6143,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | KMU | Kismayo |  | Somalia | + |
 | LKR | Las Khorey |  | Somalia | + |
 | LGX | Luuq |  | Somalia | + |
-| MGQ | Mogadishu |  | Somalia | + |
+| MGQ | Mogadishu | Mogadiscio | Somalia | + |
 | AGZ | Aggeneys |  | South Africa | + |
 | ALJ | Alexander Bay |  | South Africa | + |
 | ADY | Alldays |  | South Africa | + |
@@ -6169,6 +6169,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | HDS | Hoedspruit |  | South Africa |  |
 | TCU | Homeward |  | South Africa | + |
 | INY | Inyati |  | South Africa | + |
+| GCJ | Johannesburg |  | South Africa | + |
 | HLA | Johannesburg |  | South Africa |  |
 | JNB | Johannesburg |  | South Africa |  |
 | QRA | Johannesburg |  | South Africa | + |
@@ -6189,7 +6190,6 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | LLE | Malelane |  | South Africa | + |
 | MGH | Margate |  | South Africa |  |
 | MQP | Mbombela |  | South Africa |  |
-| GCJ | Midrand |  | South Africa | + |
 | MBM | Mkambati |  | South Africa | + |
 | MZQ | Mkuze |  | South Africa |  |
 | MZY | Mossel Bay |  | South Africa | + |
@@ -6371,7 +6371,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | MWE | Merowe |  | Sudan | + |
 | NHF | New Halfa |  | Sudan | + |
 | UYL | Nyala |  | Sudan | + |
-| PZU | Port Sudan |  | Sudan | + |
+| PZU | Port Sudan | Port-Soudan | Sudan | + |
 | WHF | Wadi Halfa |  | Sudan | + |
 | ZLX | Zalingei |  | Sudan | + |
 | ABN | Albina |  | Suriname | + |
@@ -6480,8 +6480,8 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | TTT | Taitung |  | Taiwan | + |
 | WOT | Wang'an |  | Taiwan | + |
 | KQT | Bokhtar |  | Tajikistan | + |
-| DYU | Dushanbe |  | Tajikistan | + |
-| LBD | Khujand |  | Tajikistan | + |
+| DYU | Dushanbe | Douchanbé | Tajikistan | + |
+| LBD | Khujand | Khodjent | Tajikistan | + |
 | TJU | Kulob |  | Tajikistan | + |
 | ARK | Arusha |  | Tanzania | + |
 | BKZ | Bukoba |  | Tanzania | + |
@@ -6652,7 +6652,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | VAN | Van |  | Turkey |  |
 | YEI | Yenişehir |  | Turkey |  |
 | ONQ | Zonguldak |  | Turkey |  |
-| ASB | Ashgabat |  | Turkmenistan | + |
+| ASB | Ashgabat | Achgabat | Turkmenistan | + |
 | BKN | Balkanabat |  | Turkmenistan | + |
 | TAZ | Daşoguz |  | Turkmenistan | + |
 | KEA | Kerki |  | Turkmenistan | + |
@@ -6687,7 +6687,6 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | SRT | Soroti |  | Uganda | + |
 | TRY | Tororo |  | Uganda | + |
 | ERD | Berdyansk |  | Ukraine | + |
-| KBP | Boryspil |  | Ukraine | + |
 | CKC | Cherkasy |  | Ukraine | + |
 | CWC | Chernivtsi |  | Ukraine | + |
 | DNK | Dnipro |  | Ukraine | + |
@@ -6702,12 +6701,13 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | KHU | Kremenchuk |  | Ukraine | + |
 | KWG | Kryvyi Rih |  | Ukraine | + |
 | IEV | Kyiv |  | Ukraine | + |
+| KBP | Kyiv |  | Ukraine | + |
 | UCK | Lutsk |  | Ukraine | + |
 | LWO | Lviv |  | Ukraine | + |
 | MPW | Mariupol |  | Ukraine | + |
 | NLV | Mykolaiv |  | Ukraine | + |
 | MXR | Myrhorod |  | Ukraine | + |
-| ODS | Odesa |  | Ukraine | + |
+| ODS | Odesa | Odessa | Ukraine | + |
 | PLV | Poltava |  | Ukraine | + |
 | RWN | Rivne |  | Ukraine | + |
 | UKS | Sevastopol |  | Ukraine | + |
@@ -6790,6 +6790,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | ADX | Leuchars |  | United Kingdom | + |
 | LPL | Liverpool |  | United Kingdom |  |
 | BQH | London | Londres | United Kingdom | + |
+| NHT | London | Londres | United Kingdom | + |
 | LCY | London · City | Londres · City | United Kingdom |  |
 | LGW | London · Gatwick | Londres · Gatwick | United Kingdom |  |
 | LHR | London · Heathrow | Londres · Heathrow | United Kingdom |  |
@@ -6803,7 +6804,6 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | NQY | Newquay |  | United Kingdom |  |
 | NRL | North Ronaldsay |  | United Kingdom | + |
 | ORM | Northampton |  | United Kingdom | + |
-| NHT | Northolt |  | United Kingdom | + |
 | NWI | Norwich |  | United Kingdom |  |
 | NQT | Nottingham |  | United Kingdom | + |
 | OBN | Oban, United Kingdom |  | United Kingdom | + |
@@ -7270,7 +7270,6 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | DCK | Dahl Creek |  | United States | + |
 | DGN | Dahlgren |  | United States | + |
 | DHT | Dalhart |  | United States | + |
-| DTX | Dallas |  | United States | + |
 | RBD | Dallas |  | United States | + |
 | ADS | Dallas Addison |  | United States |  |
 | DFW | Dallas/Fort Worth |  | United States |  |
@@ -7894,6 +7893,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | LAM | Los Alamos |  | United States | + |
 | CCD | Los Angeles |  | United States | + |
 | LAX | Los Angeles |  | United States |  |
+| WHP | Los Angeles |  | United States | + |
 | LSN | Los Banos |  | United States | + |
 | LOW | Louisa |  | United States | + |
 | LFN | Louisburg |  | United States | + |
@@ -7980,6 +7980,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | MCB | McComb |  | United States | + |
 | MCK | McCook |  | United States |  |
 | MCG | McGrath |  | United States |  |
+| DTX | McKinney |  | United States | + |
 | RNC | McMinnville |  | United States | + |
 | MPR | McPherson |  | United States | + |
 | MQW | McRae |  | United States | + |
@@ -8229,7 +8230,6 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | LOR | Ozark |  | United States | + |
 | OZA | Ozona |  | United States | + |
 | PFC | Pacific City |  | United States | + |
-| WHP | Pacoima |  | United States | + |
 | PAH | Paducah |  | United States |  |
 | PGA | Page |  | United States |  |
 | PGO | Pagosa Springs |  | United States | + |
@@ -8576,14 +8576,14 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | UST | St Augustine |  | United States |  |
 | SGU | St George |  | United States |  |
 | STG | St George |  | United States |  |
-| SJN | St Johns |  | United States | + |
+| SJN | St Johns, AZ |  | United States | + |
 | STJ | St Joseph |  | United States | + |
 | ALN | St Louis |  | United States | + |
 | CPS | St Louis |  | United States | + |
 | STL | St Louis |  | United States |  |
 | SUS | St Louis |  | United States | + |
 | KSM | St Mary's |  | United States |  |
-| STQ | St Marys |  | United States | + |
+| STQ | St Marys, PA |  | United States | + |
 | SMK | St Michael |  | United States |  |
 | SNP | St Paul Island |  | United States |  |
 | PIE | St Pete |  | United States |  |
@@ -8883,20 +8883,20 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | TYT | Treinta y Tres |  | Uruguay | + |
 | VCH | Vichadero |  | Uruguay | + |
 | AZN | Andijan |  | Uzbekistan | + |
-| BHK | Bukhara |  | Uzbekistan | + |
+| BHK | Bukhara | Boukhara | Uzbekistan | + |
 | FEG | Fergana |  | Uzbekistan | + |
 | KSQ | Karshi |  | Uzbekistan | + |
 | OQN | Kokand |  | Uzbekistan | + |
 | MOK | Muynak |  | Uzbekistan | + |
 | NMA | Namangan |  | Uzbekistan | + |
 | NVI | Navoi |  | Uzbekistan | + |
-| NCU | Nukus |  | Uzbekistan | + |
-| SKD | Samarkand |  | Uzbekistan | + |
+| NCU | Nukus | Noukous | Uzbekistan | + |
+| SKD | Samarkand | Samarcande | Uzbekistan | + |
 | RBZ | Shahrisabz |  | Uzbekistan | + |
-| TAS | Tashkent |  | Uzbekistan | + |
-| TVT | Tashkent |  | Uzbekistan | + |
+| TAS | Tashkent | Tachkent | Uzbekistan | + |
+| TVT | Tashkent | Tachkent | Uzbekistan | + |
 | TMJ | Termez |  | Uzbekistan | + |
-| UGC | Urgench |  | Uzbekistan | + |
+| UGC | Urgench | Ourguentch | Uzbekistan | + |
 | AFS | Zarafshan |  | Uzbekistan | + |
 | OMN | Zomin |  | Uzbekistan | + |
 | ULB | Ambrym |  | Vanuatu | + |
@@ -8998,7 +8998,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | DAD | Da Nang |  | Vietnam | + |
 | DIN | Dien Bien Phu |  | Vietnam | + |
 | VDH | Dong Hoi |  | Vietnam | + |
-| HPH | Haiphong |  | Vietnam | + |
+| HPH | Haiphong | Haïphong | Vietnam | + |
 | HAN | Hanoi | Hanoï | Vietnam |  |
 | SGN | Ho Chi Minh City | Hô Chi Minh-Ville | Vietnam |  |
 | HUI | Huế |  | Vietnam | + |
@@ -9018,9 +9018,9 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | VII | Vinh |  | Vietnam | + |
 | VTG | Vũng Tàu |  | Vietnam | + |
 | FUT | Futuna, Wallis and Futuna |  | Wallis and Futuna | + |
-| WLS | Wallis Island |  | Wallis and Futuna | + |
+| WLS | Wallis Island | Wallis | Wallis and Futuna | + |
 | VIL | Dakhla |  | Western Sahara (disputed territory) | + |
-| EUN | El Aaiún |  | Western Sahara (disputed territory) | + |
+| EUN | El Aaiún | Laâyoune | Western Sahara (disputed territory) | + |
 | SMW | Smara |  | Western Sahara (disputed territory) | + |
 | EAB | Abs |  | Yemen | + |
 | ADE | Aden |  | Yemen | + |
@@ -9063,7 +9063,7 @@ then by name. (It replaces `docs/airport-names-americas.md`, the list of the Ame
 | ZGM | Ngoma |  | Zambia | + |
 | SXG | Senanga |  | Zambia | + |
 | SJQ | Sesheke |  | Zambia | + |
-| SLI | Solwesi |  | Zambia | + |
+| SLI | Solwezi |  | Zambia | + |
 | BBZ | Zambezi |  | Zambia | + |
 | BUQ | Bulawayo |  | Zimbabwe | + |
 | BZH | Bumi |  | Zimbabwe | + |

@@ -81,7 +81,8 @@
           where that is a village, a district or a suburb, the city the
           airport's own name gives or the city it serves (Abidjan for Port
           Bouët, Banja Luka for Mahovljani, Jayapura for Sentani, Gap for
-          Tallard, Orléans for Saint-Denis-de-l'Hôtel); an island's or island
+          Tallard, Orléans for Saint-Denis-de-l'Hôtel, Kyiv for Boryspil,
+          Kinshasa for Ndolo, Katherine for Tindal); an island's or island
           country's name for the one airport it has (Barbuda, Nauru, Niue,
           Saint Helena, Rarotonga, Skye, Föhr, Belle-Île); where OurAirports
           joins two places, the one the airport is named for or stands in
@@ -98,15 +99,21 @@
           (Indiana) for Grissom, Dominica for Canefield, Nerlerit Inaat as
           its airport and its airline spell it, Cutral Có as the national
           decree on its aerodrome does, DeRidder as the city does
-          (docs/licenses/places-data.md). The same in every language: no French
-          or other name has been read for them yet, and a French board
-          prints the name as it is, as the rows print a place CITY_FR does
-          not name.
-   IN     where 187 of those names are another place's too, a place CITY
+          (docs/licenses/places-data.md). The same in every language, as
+          CITY's names are on a board in a language with no table of its
+          own, but in French (NAME_FR, below).
+   NAME_FR  80 of them a French board writes otherwise, as CITY_FR writes
+          LONDRES: the cities French has its own name for (Moscou, Téhéran,
+          Kaboul, Saint-Pétersbourg, Tachkent, Oulan-Bator, Katmandou,
+          Rangoun, Macao, Odessa, Tombouctou ...); the others print as NAME
+          writes them. A city's second airport takes the city's French name
+          from CITY_FR (OF, below), never from here.
+   IN     where 189 of those names are another place's too, a place CITY
           names elsewhere (v24073; v24166 for the places read 2026-11-18),
-          read without accents, case or the difference between St and
-          Saint: YHG Charlottetown in Labrador and Prince Edward Island's
-          YYG, LOZ London in Kentucky, VLN Valencia in Venezuela, MRD Mérida
+          read without accents, case, apostrophes or the difference between
+          St and Saint (SJN St Johns in Arizona reads as St. John's, YYT):
+          YHG Charlottetown in Labrador and Prince Edward Island's YYG, LOZ
+          London in Kentucky, VLN Valencia in Venezuela, MRD Mérida
           in Venezuela and Mexico's MID Merida, XLS Saint Louis in Senegal
           and STL St Louis, PSL Perth in Scotland and Australia's PER. The
           map prints such a name with its state or province in the United
@@ -154,7 +161,7 @@
           longitude, between 170°W and 30°W (Ontario's far north and
           south-west Amazonas, never Sakha). It was the limit of the names
           from v24152 to v24166, and is no longer one.
-   OF     242 of the others are a city's own other airport: each with the
+   OF     246 of the others are a city's own other airport: each with the
           code of its city's airport in CITY, the nearest of that name,
           within 100 km (Coleman Young and Willow Run for Detroit, Lakefront
           for New Orleans, Tamiami for Miami; Canefield for Dominica, the
@@ -166,11 +173,11 @@
           Havane, Dominique, Londres, Bucarest, Dubaï). Codes only.
    label  the name the boards and the app print for a place that CITY and
           CITY_FR do not name: NAME; with where it is, as the map prints it,
-          for the 187 of IN and the 153 of IN_MORE ('London, KY',
+          for the 189 of IN and the 153 of IN_MORE ('London, KY',
           'Valencia, Venezuela'; the bare name where the country's name
           cannot be had, never its two letters, which a board would case as
           a word or a reader take for a state); the city's own name in the
-          language for the 242 of OF.
+          language for the 246 of OF.
    ═══════════════════════════════════════════════════════════════════════════ */
 (function (root) {
   'use strict';
@@ -1712,7 +1719,7 @@
     BWE:'Braunschweig', BWF:'Barrow', BWG:'Bowling Green', BWH:'Butterworth', BWJ:'Bawan', BWK:'Brač',
     BWL:'Blackwell', BWM:'Bowman', BWO:'Balakovo', BWP:'Bewani', BWQ:'Brewarrina', BWU:'Sydney',
     BWW:'Cayo Santa Maria', BWX:'Banyuwangi', BXA:'Bogalusa', BXB:'Babo', BXD:'Bade', BXE:'Bakel',
-    BXF:'Purnululu', BXG:'Bendigo', BXH:'Balkhash', BXI:'Boundiali', BXJ:'Boralday', BXK:'Buckeye',
+    BXF:'Purnululu', BXG:'Bendigo', BXH:'Balkhash', BXI:'Boundiali', BXJ:'Almaty', BXK:'Buckeye',
     BXL:'Nanuya Lailai', BXM:'Batom', BXN:'Bodrum', BXO:'Buochs', BXR:'Bam', BXS:'Borrego Springs',
     BXT:'Bontang', BXU:'Butuan', BXV:'Breiðdalsvík', BXW:'Bawean', BXX:'Borama', BXY:'Baikonur',
     BXZ:'Bunsil', BYA:'Boundary', BYB:'Dibba al Baya', BYC:'Yacuíba', BYD:'Al-Bayda', BYF:'Albert',
@@ -1814,7 +1821,7 @@
     DRV:'Baa Atoll', DRY:'Drysdale River', DSC:'Dschang', DSD:'La Désirade', DSE:'Dessie', DSG:'Dilasag',
     DSK:'Dera Ismael Khan', DSO:'Sondok', DSS:'Dakar', DST:'Dubai', DSV:'Dansville', DSX:'Dongsha Island',
     DSY:'Dara Sakor', DTA:'Delta', DTB:'Silangit', DTD:'Datadawai', DTE:'Daet', DTH:'Death Valley',
-    DTI:'Diamantina', DTL:'Detroit Lakes', DTN:'Shreveport', DTX:'Dallas', DUA:'Durant', DUC:'Duncan',
+    DTI:'Diamantina', DTL:'Detroit Lakes', DTN:'Shreveport', DTX:'McKinney', DUA:'Durant', DUC:'Duncan',
     DUE:'Dundo', DUF:'Corolla', DUG:'Douglas', DUK:'Mubatuba', DUM:'Dumai', DUQ:'Duncan',
     DVD:'Andavadoaka', DVK:'Diavik', DVN:'Davenport', DVO:'Davao', DVP:'Davenport Downs', DVR:'Nauiyu',
     DVT:'Phoenix', DWA:'Dwangwa', DWB:'Soalala', DWH:'Houston', DWO:'Colombo', DWR:'Reg',
@@ -1883,7 +1890,7 @@
     GBD:'Great Bend', GBF:'Negarbo', GBG:'Galesburg', GBH:'Galbraith Lake', GBI:'Kalaburagi', GBJ:'Marie-Galante',
     GBK:'Gbangbatok', GBL:'South Goulburn Island', GBM:'Garbaharey', GBP:'Gamboola', GBR:'Great Barrington', GBT:'Gorgan',
     GBU:'Khashm El Girba', GBV:'Gibb', GBW:'Ginbata', GBZ:'Great Barrier Island', GCA:'Guacamayas', GCD:'Electric City',
-    GCH:'Gachsaran', GCJ:'Midrand', GCT:'Littlefield', GCV:'Gravatai', GCW:'Grand Canyon West', GCY:'Greeneville',
+    GCH:'Gachsaran', GCJ:'Johannesburg', GCT:'Littlefield', GCV:'Gravatai', GCW:'Grand Canyon West', GCY:'Greeneville',
     GDC:'Greenville', GDD:'Gordon Downs', GDE:'Gode', GDH:'Golden Horn', GDI:'Melle', GDM:'Gardner',
     GDO:'Guasdualito', GDP:'Guadalupe', GDQ:'Gondar', GDR:'Angra dos Reis', GDT:'Grand Turk', GDW:'Gladwin',
     GDX:'Magadan', GDZ:'Gelendzhik', GEA:'Nouméa', GEB:'Gebe', GEC:'Geçitkale', GED:'Georgetown',
@@ -1921,7 +1928,7 @@
     GVI:'Green River', GVL:'Gainesville', GVN:'Sovetskaya Gavan', GVP:'Greenvale', GVT:'Greenville', GVX:'Sandviken',
     GWA:'Gwa', GWD:'Gwadar', GWE:'Gweru', GWO:'Greenwood', GWS:'Glenwood Springs', GWV:'Glendale',
     GXF:'Seiyun', GXG:'Negage', GXM:'Kuala Kurun', GXQ:'Coyhaique', GXX:'Yagoua', GXY:'Greeley',
-    GYB:'Wodgina', GYG:'Magan', GYI:'Gisenyi', GYL:'Argyle', GYO:'Kabupaten Gayo Lues', GYP:'Gympie',
+    GYB:'Wodgina', GYG:'Yakutsk', GYI:'Gisenyi', GYL:'Argyle', GYO:'Kabupaten Gayo Lues', GYP:'Gympie',
     GYR:'Goodyear', GYZ:'Cosmo Newbery', GZG:'Garzê', GZI:'Ghazni', GZM:'Gozo', GZO:'Gizo',
     GZW:'Qazvin', HAA:'Hasvik', HAB:'Hamilton', HAE:'Supai Village', HAF:'Half Moon Bay', HAH:'Moroni',
     HAI:'Three Rivers', HAL:'Halali', HAO:'Hamilton', HAP:'Long Island', HAQ:'Haa Dhaalu Atoll', HAR:'Harrisburg',
@@ -2018,7 +2025,7 @@
     KAS:'Karasburg', KAU:'Kauhava', KAV:'Kavanayén', KAW:'Kawthoung', KAX:'Kalbarri', KAY:'Wakaya',
     KAZ:'Kao', KBA:'Kabala', KBB:'Kirkimbie', KBD:'Kimberley Downs', KBE:'Bell Island', KBF:'Karubaga',
     KBH:'Kahama', KBI:'Kribi', KBJ:'Kings Canyon', KBK:'Kushinagar', KBL:'Kabul', KBM:'Kabwum',
-    KBN:'Kabinda', KBO:'Kabalo', KBP:'Boryspil', KBQ:'Kasungu', KBR:'Kota Baharu', KBS:'Bo',
+    KBN:'Kabinda', KBO:'Kabalo', KBP:'Kyiv', KBQ:'Kasungu', KBR:'Kota Baharu', KBS:'Bo',
     KBT:'Kaben', KBU:'Kotabaru', KBW:'Chignik', KBX:'Kambuaya', KBY:'Streaky Bay', KBZ:'Kaikoura',
     KCA:'Kuqa', KCB:'Kasikasima', KCD:'Kamur', KCE:'Collinsville', KCF:'Kandanwari', KCH:'Kuching',
     KCI:'Koolan Island', KCJ:'Komaio', KCK:'Kirensk', KCL:'Chignik Flats', KCN:'Chernofski Harbor', KCO:'Kocaeli',
@@ -2065,7 +2072,7 @@
     KSN:'Kostanay', KSO:'Kastoria', KSP:'Kosipe', KSQ:'Karshi', KSR:'Selayar', KSS:'Sikasso',
     KSV:'Springvale', KSW:'Kiryat Shmona', KSX:'Yasuru', KSZ:'Kotlas', KTC:'Katiola', KTE:'Kerteh',
     KTF:'Takaka', KTG:'Ketapang', KTH:'Tikchik', KTI:'Phnom Penh', KTJ:'Kichwa Tembo', KTL:'Kitale',
-    KTM:'Kathmandu', KTO:'Kato', KTQ:'Kitee', KTR:'Tindal', KTU:'Kota', KTV:'Kamarata',
+    KTM:'Kathmandu', KTO:'Kato', KTQ:'Kitee', KTR:'Katherine', KTU:'Kota', KTV:'Kamarata',
     KTY:'Kalutara', KUA:'Kuantan', KUB:'Seria', KUC:'Kuria', KUD:'Kudat', KUE:'Kolombangara',
     KUF:'Samara', KUG:'Kubin Island', KUP:'Kupiano', KUQ:'Kuri', KUR:'Skazar', KUS:'Kulusuk',
     KUT:'Kutaisi', KUX:'Kuyol', KUY:'Kamusi', KUZ:'Kuummiut', KVB:'Skövde', KVE:'Kitava',
@@ -2185,7 +2192,7 @@
     MQY:'Smyrna', MQZ:'Margaret River', MRA:'Misrata', MRB:'Martinsburg', MRC:'Columbia', MRD:'Mérida',
     MRE:'Mara Serena', MRF:'Marfa', MRG:'Mareeba', MRH:'May River', MRK:'Marco Island', MRM:'Manari',
     MRN:'Morganton', MRO:'Masterton', MRP:'Marla', MRQ:'Marinduque', MRR:'Macará', MRT:'Moroak',
-    MRV:'Mineralnyye Vody', MRW:'Maribo', MRX:'Mahshahr', MSA:'Muskrat Dam', MSB:'St Maarten', MSC:'Mesa',
+    MRV:'Mineralnyye Vody', MRW:'Maribo', MRX:'Mahshahr', MSA:'Muskrat Dam', MSB:'Marigot', MSC:'Mesa',
     MSF:'Mount Swan', MSG:'Matsaile', MSH:'Masirah', MSI:'Masalembo', MSK:'Puerto Gaitán', MSM:'Masi Manimba',
     MSQ:'Minsk', MSU:'Maseru', MSV:'Monticello', MSW:'Massawa', MSX:'Mossendjo', MSZ:'Moçâmedes',
     MTA:'Matamata', MTB:'Montelíbano', MTC:'Mount Clemens', MTD:'Mount Sanford', MTE:'Monte Alegre', MTF:'Mizan Teferi',
@@ -2224,14 +2231,14 @@
     NFG:'Nefteyugansk', NFL:'Fallon', NFO:"Niuafo'ou", NFR:'Nafurah', NGA:'Young', NGD:'Anegada',
     NGE:"N'Gaoundéré", NGF:'Kaneohe', NGI:'Ngau', NGK:'Nogliki', NGL:'Ngala', NGP:'Corpus Christi',
     NGU:'Norfolk', NGW:'Corpus Christi', NGX:'Ngawal', NHD:'Dubai', NHF:'New Halfa', NHK:'Patuxent River',
-    NHT:'Northolt', NHV:'Nuku Hiva', NHX:'Foley', NHZ:'Brunswick', NIA:'Nimba', NIF:'Camp Nifty',
+    NHT:'London', NHV:'Nuku Hiva', NHX:'Foley', NHZ:'Brunswick', NIA:'Nimba', NIF:'Camp Nifty',
     NIG:'Nikunau', NIK:'Niokolo-Koba', NIM:'Niamey', NIN:'Ninilchik', NIO:'Nioki', NIP:'Jacksonville',
     NIQ:'Niaqornat', NIR:'Beeville', NIS:'Simberi', NIT:'Niort', NIU:'Niau', NIX:'Nioro du Sahel',
     NJA:'Atsugi', NJC:'Nizhnevartovsk', NJF:'Najaf', NJJ:'Nenjiang', NJK:'El Centro', NKA:'Ntoum',
     NKB:'Noonkanbah', NKC:'Nouakchott', NKD:'Sinak', NKL:"N'Kolo-Fuma", NKN:'Gwarawon', NKO:'Ankokoambo',
     NKP:'Nukutepipi', NKU:'Nkaus', NKW:'Diego Garcia', NKX:'San Diego', NKY:'Nkayi', NLA:'Ndola',
     NLC:'Lemoore', NLE:'Niles', NLF:'Darnley Island', NLI:'Nikolayevsk-on-Amur', NLK:'Norfolk Island', NLL:'Nullagine',
-    NLN:'Kneeland', NLO:'Ndolo', NLP:'Nelspruit', NLS:'Nicholson', NLV:'Mykolaiv', NMA:'Namangan',
+    NLN:'Kneeland', NLO:'Kinshasa', NLP:'Nelspruit', NLS:'Nicholson', NLV:'Mykolaiv', NMA:'Namangan',
     NMB:'Daman', NMC:'Normans Cay', NMF:'Noonu Atoll', NMG:'Isla del Rey', NML:'Fort McMurray', NMN:'Namane',
     NMP:'Basalt', NMR:'Nappa Merrie', NMS:'Namsang', NMT:'Namtu', NNA:'Kenitra', NNB:'Santa Ana',
     NND:'Nangade', NNI:'Namutoni', NNK:'Naknek', NNL:'Nondalton', NNM:'Naryan Mar', NNR:'Connemara',
@@ -2422,7 +2429,7 @@
     SKF:'San Antonio', SKH:'Surkhet', SKJ:'Singkawang', SKL:'Skye', SKM:'Skeldon', SKO:'Sokoto',
     SKQ:'Sekakes', SKR:'Shakiso', SKS:'Vojens', SKT:'Sialkot', SKU:'Skiros', SKV:'Saint Catherine',
     SKW:'Skwentna', SKX:'Saransk', SKZ:'Sukkur', SLB:'Storm Lake', SLD:'Sliač', SLF:'As-Sulayyil',
-    SLG:'Siloam Springs', SLH:'Sola', SLI:'Solwesi', SLJ:'Karijini', SLL:'Salalah', SLO:'Salem',
+    SLG:'Siloam Springs', SLH:'Sola', SLI:'Solwezi', SLJ:'Karijini', SLL:'Salalah', SLO:'Salem',
     SLR:'Sulphur Springs', SLT:'Salida', SLV:'Shimla', SLX:'Salt Cay', SLY:'Salekhard', SMB:'Cerro Sombrero',
     SMD:'Fort Wayne', SME:'Somerset', SMH:'Sapmanga', SMJ:'Sim', SMM:'Semporna', SMO:'Santa Monica',
     SMP:'Stockholm', SMQ:'Sampit', SMS:'Sainte-Marie', SMT:'Sorriso', SMU:'Sheep Mountain', SMV:'Samedan',
@@ -2462,7 +2469,7 @@
     SXX:'São Félix do Xingu', SXY:'Sidney', SXZ:'Siirt', SYA:'Shemya', SYC:'Shiringayoc', SYE:"Sa'dah",
     SYF:'Gabriola Island', SYH:'Namche Bazaar', SYI:'Shelbyville', SYJ:'Sirjan', SYK:'Stykkishólmur', SYL:'Camp Roberts',
     SYM:"Pu'er", SYN:'Dennison', SYP:'Santiago', SYS:'Saskylakh', SYT:'Saint-Yan', SYU:'Warraber Island',
-    SYV:'Sylvester', SYW:'Sehwan Sharif', SYZ:'Shiraz', SZA:'Soyo', SZB:'Subang', SZE:'Semera',
+    SYV:'Sylvester', SYW:'Sehwan Sharif', SYZ:'Shiraz', SZA:'Soyo', SZB:'Kuala Lumpur', SZE:'Semera',
     SZI:'Zaysan', SZJ:'Isla de la Juventud', SZL:'Knob Noster', SZM:'Sesriem', SZN:'Santa Cruz Island', SZP:'Santa Paula',
     SZS:'Oban', SZV:'Suzhou', TAC:'Tacloban', TAD:'Trinidad', TAF:'Tafraoui', TAG:'Bohol',
     TAH:'Tanna', TAI:'Taiz', TAJ:'Aitape', TAN:'Tangalooma', TAQ:'Tarcoola', TAR:'Grottaglie',
@@ -2583,7 +2590,7 @@
     WDA:'Ain', WDB:'Weda', WDG:'Enid', WDI:'Wondai', WDR:'Winder', WEA:'Weatherford',
     WED:'Wedau', WEL:'Welkom', WEP:'Weam', WET:'Tigi', WEW:'Wee Waa', WFI:'Fianarantsoa',
     WFK:'Frenchville', WGB:'Bahawalnagar', WGC:'Warangal', WGO:'Winchester', WGP:'Waingapu', WGT:'Wangaratta',
-    WHB:'Eliwana', WHF:'Wadi Halfa', WHL:'Welshpool', WHN:'Wuhan', WHO:'Franz Josef', WHP:'Pacoima',
+    WHB:'Eliwana', WHF:'Wadi Halfa', WHL:'Welshpool', WHN:'Wuhan', WHO:'Franz Josef', WHP:'Los Angeles',
     WHS:'Whalsay', WHT:'Wharton', WHU:'Wuhu', WIB:'Vernon', WIE:'Wiesbaden', WIK:'Waiheke Island',
     WIL:'Nairobi', WIO:'Wilcannia', WIR:'Wairoa', WIU:'Garove', WJA:'Woja', WJF:'Lancaster',
     WJR:'Wajir', WKB:'Warracknabeal', WKF:'Pretoria', WKI:'Hwange', WKL:'Waikoloa Village', WKN:'Wakunai',
@@ -2648,7 +2655,7 @@
     YOE:'Donnelly', YOG:'Ogoki Post', YOH:'Oxford House', YOI:'Éléonore', YOL:'Yola', YON:'Yongphulla',
     YOO:'Oshawa', YOP:'Rainbow Lake', YOS:'Owen Sound', YPB:'Port Alberni', YPC:'Paulatuk', YPD:'Parry Sound',
     YPG:'Portage la Prairie', YPJ:'Aupaluk', YPL:'Pickle Lake', YPM:'Pikangikum', YPN:'Port-Menier', YPO:'Peawanuck',
-    YPS:'Port Hawkesbury', YPT:'Sunshine Coast', YPZ:'Burns Lake', YQA:'Gravenhurst', YQD:'The Pas', YQH:'Watson Lake',
+    YPS:'Port Hawkesbury', YPT:'Pender Harbour', YPZ:'Burns Lake', YQA:'Gravenhurst', YQD:'The Pas', YQH:'Watson Lake',
     YQJ:'Quadra Island', YQN:'Nakina', YQS:'St Thomas', YQV:'Yorkton', YQW:'North Battleford', YQZ:'Quesnel',
     YRA:'Gamètì', YRB:'Resolute Bay', YRC:'Desolation Sound', YRD:'Kimsquit Valley', YRF:'Cartwright', YRG:'Rigolet',
     YRL:'Red Lake', YRM:'Rocky Mountain House', YRN:'Rivers Inlet', YRO:'Ottawa', YRQ:'Trois-Rivières', YRR:'Big Bay',
@@ -2679,8 +2686,27 @@
     ZSE:'Saint-Pierre', ZSJ:'Sandy Lake', ZSS:'Sassandra', ZST:'Stewart', ZSW:'Prince Rupert', ZTA:'Tureia',
     ZTB:'Tête-à-la-Baleine', ZTM:'Shamattawa', ZTR:'Zhytomyr', ZTS:'Tahsis', ZTU:'Zaqatala', ZUC:'Ignace',
     ZUD:'Ancud', ZUL:'Zilfi', ZUM:'Churchill Falls', ZVA:'Miandrivazo', ZVG:'Springvale', ZVK:'Savannakhet',
-    ZWA:'Andapa', ZWL:'Wollaston Lake', ZXT:'Zabrat', ZYL:'Sylhet', ZZE:'Zangilan', ZZO:'Tymovskoye',
+    ZWA:'Andapa', ZWL:'Wollaston Lake', ZXT:'Baku', ZYL:'Sylhet', ZZE:'Zangilan', ZZO:'Tymovskoye',
     ZZU:'Mzuzu', ZZV:'Zanesville'
+  };
+  // THE NAMES A FRENCH BOARD WRITES OTHERWISE (NAME_FR, in the header):
+  // the French name of a city, where French has its own for it, as
+  // CITY_FR writes LONDRES; the rest print as NAME writes them
+  var NAME_FR = {
+    AER:'Sotchi', AKX:'Aktioubé', ASB:'Achgabat', BAX:'Barnaoul', BHK:'Boukhara', BSZ:'Bichkek',
+    BUS:'Batoumi', BXY:'Baïkonour', CCK:'Îles Cocos', CEK:'Tcheliabinsk', CIT:'Chymkent', CKL:'Moscou',
+    DME:'Moscou', DYU:'Douchanbé', DZN:'Jezkazgan', EUN:'Laâyoune', EVN:'Erevan', GNJ:'Gandja',
+    GOJ:'Nijni Novgorod', GUW:'Atyraou', GYG:'Iakoutsk', HEA:'Hérat', HPH:'Haïphong', HSA:'Turkestan',
+    HTA:'Tchita', IAR:'Iaroslavl', IFN:'Ispahan', IKA:'Téhéran', IKT:'Irkoutsk', KBL:'Kaboul',
+    KIK:'Kirkouk', KSN:'Kostanaï', KTM:'Katmandou', KUT:'Koutaïssi', LBD:'Khodjent', LED:'Saint-Pétersbourg',
+    LPQ:'Luang Prabang', MCX:'Makhatchkala', MFM:'Macao', MGQ:'Mogadiscio', MHD:'Mechhed', MMK:'Mourmansk',
+    MRV:'Mineralnye Vody', NAJ:'Nakhitchevan', NCU:'Noukous', NJC:'Nijnevartovsk', ODS:'Odessa', OSM:'Mossoul',
+    OSS:'Och', PKC:'Petropavlovsk-Kamtchatski', PLX:'Semeï', POG:'Port-Gentil', PZU:'Port-Soudan', RGN:'Rangoun',
+    ROV:'Rostov-sur-le-Don', SCO:'Aktaou', SGC:'Sourgout', SKD:'Samarcande', SRX:'Syrte', SUI:'Soukhoumi',
+    SVO:'Moscou', SVX:'Iekaterinbourg', SYZ:'Chiraz', TAS:'Tachkent', THR:'Téhéran', TJM:'Tioumen',
+    TOM:'Tombouctou', TVT:'Tachkent', UBN:'Oulan-Bator', UFA:'Oufa', UGC:'Ourguentch', UKK:'Oust-Kamenogorsk',
+    ULN:'Oulan-Bator', UUD:'Oulan-Oude', UUS:'Ioujno-Sakhalinsk', VKO:'Moscou', WLS:'Wallis', XZM:'Macao',
+    YKS:'Iakoutsk', ZIA:'Moscou'
   };
   // WHERE A NAME IS ANOTHER PLACE'S TOO: each place of NAME whose name
   // CITY gives a place elsewhere (without accents, case or St/Saint:
@@ -2695,8 +2721,8 @@
     'LMS MS LOZ KY LRF AR LVS NM LXN NE MDF WI MDN IN MGJ NY MHL MO MIO OK MJQ MN MLK MT ' +
     'MMI TN MML MN MNN OH MRC TN MVE MN MVW WA MXA AR MZZ IN NHZ ME NWH NH OCW NC OFK NE ' +
     'OIC NY OLU NE ONO OR ONP OR PAM FL PGC WV PHT TN PMH OH PRX TX PSK VA PTB VA RCR IN ' +
-    'REO OR RID IN RME NY RMG GA SBO UT SGH OH SGT AR SLO IL SNY NE SRW NC SXY NY TAD CO ' +
-    'TDO WA TRX MO TUH TN UNU WI VNC FL WJF CA WSG PA XMD SD';
+    'REO OR RID IN RME NY RMG GA SBO UT SGH OH SGT AR SJN AZ SLO IL SNY NE SRW NC STQ PA ' +
+    'SXY NY TAD CO TDO WA TRX MO TUH TN UNU WI VNC FL WJF CA WSG PA XMD SD';
   var IN_CA = 'YGQ ON YHG NL YQS ON YTR ON YVZ ON ZBF NB ZFA YT ZGF BC';
   var IN_ELSE = 'ACM CO ALD PE AXL AU AYC CO BAI CR BLA VE BLC CM BQQ BR BQT BY BVC CV CEP BO CIO PY ' +
     'CZH BZ ELO AR EOR VE ETR EC EUQ PH GSS ZA GTT AU HAP AU HDD PK HLT AU LMH HN LMZ MZ ' +
@@ -2731,9 +2757,11 @@
   Object.keys(ONE).forEach(function (c) { zones[c] = ONE[c]; });
   var own = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
   // a place's name, or ''
-  function nameOf(c) {
+  // (in French, its French name where NAME_FR has one)
+  function nameOf(c, lang) {
     c = String(c || '').toUpperCase();
-    return own(NAME, c) ? NAME[c] : '';
+    if (!own(NAME, c)) return '';
+    return (lang === 'fr' && own(NAME_FR, c)) ? NAME_FR[c] : NAME[c];
   }
   var inside = {};
   [[IN_US, 'US-'], [IN_CA, 'CA-'], [IN_ELSE, '']].forEach(function (x) {
@@ -2782,25 +2810,25 @@
   var OF =
     'ADJ AMM AFF COS AFW FTW AGC PIT AKC CAK ALN STL AMK DRO ANK ESB ANN MTM APA DEN AYM AUH AZI AUH ' +
     'BBU OTP BBX PHL BCJ MIG BEC ICT BFH CWB BFM MOB BFU BFY BHF BSC BJY BEG BKL CLE BLB PTY BMT BPT ' +
-    'BNH BOS BPM HYD BQH LCY BQV GST BSF MUE BWU SYD BXN BJV BZF RDD CBM GTR CCD LAX CEA ICT CGF CLE ' +
-    'CHE TLL CKU CDV CNW ACT CPS STL CRG JAX CUB CAE CVS CVN CWF LCH CXH YVR CXO IAH DAX DZH DCF DOM ' +
-    'DET DTW DMA TUS DNL AGS DRF ENA DST DXB DTN SHV DTX DAL DVT PHX DWH IAH DYS ABI EDF MRI EFD HOU ' +
+    'BNH BOS BPM HYD BQH LCY BQV GST BSF MUE BWU SYD BXJ ALA BXN BJV BZF RDD CBM GTR CCD LAX CEA ICT ' +
+    'CGF CLE CHE TLL CKU CDV CNW ACT CPS STL CRG JAX CUB CAE CVS CVN CWF LCH CXH YVR CXO IAH DAX DZH ' +
+    'DCF DOM DET DTW DMA TUS DNL AGS DRF ENA DST DXB DTN SHV DVT PHX DWH IAH DYS ABI EDF MRI EFD HOU ' +
     'EIL FAI ERS WDH ESF AEX ESK AOE EXM LEA FAF PHF FBK FAI FCH FAT FCM MSP FFO DAY FMY RSW FTY ATL ' +
-    'FWH FTW FXE FLL GDC GSP GEA NOU GFA GTF GMU GSP GSE GOT HAR MDT HBB HOB HBG PIB HEN HEL HFD BDL ' +
-    'HHP HKG HIF OGD HIO PDX HIW HIJ HKS JAN HLP CGK HLR GRK HSH LAS HSJ CGO HUA HSV HZU TFU IAB ICT ' +
-    'ILS SAL ISL IST IWS IAH JAD PER JBT BET JPN DCA JRB NYS KAH MEL KBW KCG KDK ADQ KIP SPS KYO TPA ' +
-    'LBH SYD LCT SJW LHK XFN LNA PBI LOT MDW LOU SDF LSV LAS LWK LSI LYN LYS MAC MCN MCC SMF MCF TPA ' +
-    'MDA SAT MDD MAF MER MCE MGY DAY MHB AKL MHR SMF MIB MOT MIC MSP MIQ OMA MKC MCI MOS ELI MPB MIA ' +
-    'MSB SXM MTN BWI MTX FAI MWC MKE MXF MGM MYF SAN NAO LZG NAY PKX NBG MSY NBJ LAD NCT NOB NEN JAX ' +
-    'NEW MSY NGP CRP NGU ORF NGW CRP NHD DXB NIP JAX NKX SAN NML YMM NPA PNS NQX EYW NRB JAX NTR MTY ' +
-    'NZY SAN OFF OMA OGL GEO OMJ NGS ORL MCO ORX TMT OSU CMH PCB CGK PFA HRB PLK BKG PLL MAO PLU CNF ' +
-    'PNE PHL PNJ YNT PSQ PHL PWA OKC PWK ORD PZS ZCO QRA JNB RAD EIS RAJ HSR RBD DAL RCA RAP RDR GFK ' +
-    'REE LBB RHV SJC RSE SYD RTE CGH RVS TUL SAC SMF SDM SAN SEE SAN SFF GEG SIA XIY SKA GEG SKF SAT ' +
-    'SMD FWA SNZ RRJ SSF SAT SUS STL SVN SAV TCM TIW TDW AMA TDZ TOL TGU XPL TIK OKC TLJ TCT TMB MIA ' +
-    'TNT MIA TOJ MAD TOV EIS TPF TPA TSA TPE TTD PDX TUY TQO TWB WTB TYC TYN TZA BZE UBS GTR UGB PIP ' +
-    'UPB HAV VAD VLD VDA ETM VGT LAS VIR DUR VLE GCN VQQ JAX VRO VRA WBW AVP WHN WUH WHU WHA WIL NBO ' +
-    'WPL YPW XFW HAM YEH INC YGA CKG YHH YBL YHJ KHN YIP DTW YRO YOW YSX ZEL YTP YAZ YWH YYJ ZBL THG ' +
-    'ZNA YCD ZSW YPR';
+    'FWH FTW FXE FLL GCJ JNB GDC GSP GEA NOU GFA GTF GMU GSP GSE GOT HAR MDT HBB HOB HBG PIB HEN HEL ' +
+    'HFD BDL HHP HKG HIF OGD HIO PDX HIW HIJ HKS JAN HLP CGK HLR GRK HSH LAS HSJ CGO HUA HSV HZU TFU ' +
+    'IAB ICT ILS SAL ISL IST IWS IAH JAD PER JBT BET JPN DCA JRB NYS KAH MEL KBW KCG KDK ADQ KIP SPS ' +
+    'KYO TPA LBH SYD LCT SJW LHK XFN LNA PBI LOT MDW LOU SDF LSV LAS LWK LSI LYN LYS MAC MCN MCC SMF ' +
+    'MCF TPA MDA SAT MDD MAF MER MCE MGY DAY MHB AKL MHR SMF MIB MOT MIC MSP MIQ OMA MKC MCI MOS ELI ' +
+    'MPB MIA MTN BWI MTX FAI MWC MKE MXF MGM MYF SAN NAO LZG NAY PKX NBG MSY NBJ LAD NCT NOB NEN JAX ' +
+    'NEW MSY NGP CRP NGU ORF NGW CRP NHD DXB NHT LHR NIP JAX NKX SAN NML YMM NPA PNS NQX EYW NRB JAX ' +
+    'NTR MTY NZY SAN OFF OMA OGL GEO OMJ NGS ORL MCO ORX TMT OSU CMH PCB CGK PFA HRB PLK BKG PLL MAO ' +
+    'PLU CNF PNE PHL PNJ YNT PSQ PHL PWA OKC PWK ORD PZS ZCO QRA JNB RAD EIS RAJ HSR RBD DAL RCA RAP ' +
+    'RDR GFK REE LBB RHV SJC RSE SYD RTE CGH RVS TUL SAC SMF SDM SAN SEE SAN SFF GEG SIA XIY SKA GEG ' +
+    'SKF SAT SMD FWA SNZ RRJ SSF SAT SUS STL SVN SAV SZB KUL TCM TIW TDW AMA TDZ TOL TGU XPL TIK OKC ' +
+    'TLJ TCT TMB MIA TNT MIA TOJ MAD TOV EIS TPF TPA TSA TPE TTD PDX TUY TQO TWB WTB TYC TYN TZA BZE ' +
+    'UBS GTR UGB PIP UPB HAV VAD VLD VDA ETM VGT LAS VIR DUR VLE GCN VQQ JAX VRO VRA WBW AVP WHN WUH ' +
+    'WHP LAX WHU WHA WIL NBO WPL YPW XFW HAM YEH INC YGA CKG YHH YBL YHJ KHN YIP DTW YRO YOW YSX ZEL ' +
+    'YTP YAZ YWH YYJ ZBL THG ZNA YCD ZSW YPR ZXT GYD';
   var ofCity = {};
   (function () { var t = OF.split(' '); for (var i = 0; i + 1 < t.length; i += 2) ofCity[t[i]] = t[i + 1]; })();
   // the code of the city a place is another airport of, or ''
@@ -2819,7 +2847,7 @@
   function label(c, lang, cityOf, ask) {
     c = String(c || '').toUpperCase();
     if (!own(NAME, c)) return '';
-    var n = NAME[c], w = inOf(c), q = '';
+    var n = nameOf(c, lang), w = inOf(c), q = '';
     if (own(ofCity, c)) {
       var en = '', mine = '';
       try { if (cityOf) { en = String(cityOf(ofCity[c], 'en') || ''); mine = String(cityOf(ofCity[c], lang) || ''); } } catch (e) { mine = ''; }
@@ -2831,7 +2859,7 @@
     q = regionOf(w, lang, ask);
     return q ? n + ', ' + q : n;
   }
-  var api = { AT: AT, ZONE: ZONE, ONE: ONE, NONE: NONE.split(' '), zones: zones, NAME: NAME, nameOf: nameOf, IN: inside, IN_MORE: more, inOf: inOf, regionOf: regionOf,
+  var api = { AT: AT, ZONE: ZONE, ONE: ONE, NONE: NONE.split(' '), zones: zones, NAME: NAME, NAME_FR: NAME_FR, nameOf: nameOf, IN: inside, IN_MORE: more, inOf: inOf, regionOf: regionOf,
     americas: americas, americasZone: americasZone, OF: ofCity, cityCodeOf: cityCodeOf, label: label };
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.FIDS_EARTH_PLACES = api;

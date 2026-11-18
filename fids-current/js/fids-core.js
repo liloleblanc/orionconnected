@@ -32301,14 +32301,21 @@ try { if (typeof window !== 'undefined') window._cityForIata = _cityForIata; } c
 // the weather query read the tables alone, as before; and a page that has
 // not loaded the file prints as before.
 // THE FEED WORDS, LAST. A code no table names at all (one OurAirports gives
-// no airport, or a new one) takes the place the feed row itself gave it, in
-// the airport name it sent with its code, with the airport words taken off
-// (Grove City for Grove City Airport), and only where what is left is a
-// plain name: letters, spaces, hyphens, apostrophes and dots, from 3 to 40,
-// never a code (ISL, in capitals), never a word of an airport (Field, Base, AFB,
-// Heliport, Intl ...), never a list (a comma, a slash). Noted as the feed
-// mapper reads the row (_placeFeedName), for a code the feed sent in its
-// IATA field and never one cut from an ICAO code.
+// no airport, a city code, a railway station or a new airport) takes the
+// place the feed row itself gave it, in the airport name it sent with its
+// code: the longest run of its first words that names a place the tables
+// already name for another code (CITY, CITY_FR, the table of places), read
+// as the tables are, without accents, case, punctuation or St and Saint
+// (New York for New York JFK, Tulum for Tulum Intl, Alexandria for
+// ALEXANDRIA INTL, Abidjan for Abidjan Felix Houphouet-Boigny). Words that
+// name no such place are left alone, so an airport named for a person
+// never prints as a place (Queen Alia, Benazir Bhutto, Wiley Post, Bob
+// Hope), nor do the short forms of the airport words the feeds send (Intl,
+// Fld, Natl and their kin): those are no place. Never a code (ISL, in
+// capitals), never a word of an airport (Field, Base, AFB, Heliport ...),
+// never a list (a comma, a slash). Noted as the feed mapper reads the row
+// (_placeFeedName), for a code the feed sent in its IATA field and never
+// one cut from an ICAO code.
 // A CODE THE FEED NEVER SENT takes no name here. The feed mapper reads a row
 // with no IATA code by the last three letters of its ICAO code, which
 // outside the United States and Canada is often the code of another place
@@ -32337,19 +32344,44 @@ function _placeCut(code, sent) {
   var c = String(code || '').toUpperCase();
   if (/^[A-Z]{3}$/.test(c)) (sent === true ? _PLACE_SENT : _PLACE_CUT)[c] = true;
 }
-// the place in the airport name a feed sent with a code, or an empty string
-function _placeFeedWords(words) {
-  var s = String(words || '').replace(/\s+/g, ' ').trim();
-  s = s.replace(/\s+(?:(?:International|Intl|Regional|Municipal)\s+)?(?:Airport|Airfield|Aerodrome|Arpt)\.?$/i, '').trim();
-  if (!/^[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u017e][A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u017e .\u2019\u0027-]{2,39}$/.test(s) || /^[A-Z]{2,4}$/.test(s)) return '';
-  if (/\b(?:Airport|Airfield|Aerodrome|Airstrip|Arpt|Intl|International|Regional|Municipal|Field|Base|AFB|Heliport|Helipad|Seaplane|Terminal|Station)\b/i.test(s)) return '';
-  return s;
+// a name as the tables are compared: no accents, case, apostrophes or
+// other punctuation, and St for Saint
+function _placeFold(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u0027\u2019\u02bc]/g, '')
+    .toUpperCase().replace(/[^A-Z0-9]+/g, ' ').replace(/\b(SAINTE?|STE?)\b/g, 'ST').trim();
 }
+// the places CITY, CITY_FR and the names of the table of places (names,
+// handed in by _placeName, the one reader of that table) name, folded
+var _PLACE_KNOWN = null, _PLACE_KNOWN_OF = null;
+function _placeKnown(k, names) {
+  if (!_PLACE_KNOWN || _PLACE_KNOWN_OF !== names) {
+    var o = {};
+    [CITY, CITY_FR, names || {}].forEach(function (t) { Object.keys(t).forEach(function (c) { var f = _placeFold(t[c]); if (f) o[f] = true; }); });
+    _PLACE_KNOWN = o; _PLACE_KNOWN_OF = names;
+  }
+  return Object.prototype.hasOwnProperty.call(_PLACE_KNOWN, k);
+}
+// the place in the airport name a feed sent with a code, or an empty string
+function _placeFeedWords(words, names) {
+  var s = String(words || '').replace(/\s+/g, ' ').trim();
+  if (!s || s.length > 80 || /[,\/\\;|()]/.test(s) || /^[A-Z]{2,4}$/.test(s)) return '';
+  var w = s.split(' ');
+  for (var k = Math.min(w.length, 6); k >= 1; k--) {
+    var run = w.slice(0, k).join(' ').replace(/[.\u2019\u0027-]+$/, '');
+    if (run.length < 3 || run.length > 40 || /^[A-Z]{2,4}$/.test(run)) continue;
+    if (!/^[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u017e][A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u017e .\u2019\u0027-]*$/.test(run)) continue;
+    if (/\b(?:Airport|Airfield|Aerodrome|Airstrip|Arpt|Intl|International|Regional|Municipal|Field|Base|AFB|Heliport|Helipad|Seaplane|Terminal|Station)\b/i.test(run)) continue;
+    if (_placeKnown(_placeFold(run), names)) return run;
+  }
+  return '';
+}
+// (the words are kept as the feed sent them, the first four kinds of them
+// for a code, and read when a name is asked: the first that names a place)
 function _placeFeedName(code, words) {
-  var c = String(code || '').toUpperCase();
-  if (!/^[A-Z]{3}$/.test(c)) return;
-  var n = _placeFeedWords(words);
-  if (n && n.replace(/[^A-Za-z]/g, '').toUpperCase() !== c) _PLACE_FEED[c] = n;
+  var c = String(code || '').toUpperCase(), w = String(words || '').trim();
+  if (!/^[A-Z]{3}$/.test(c) || !w) return;
+  var a = Object.prototype.hasOwnProperty.call(_PLACE_FEED, c) ? _PLACE_FEED[c] : (_PLACE_FEED[c] = []);
+  if (a.length < 4 && a.indexOf(w) < 0) a.push(w);
 }
 function _placeName(code, langOverride) {
   var c = String(code || '').toUpperCase();
@@ -32367,7 +32399,12 @@ function _placeName(code, langOverride) {
     var n = P.label(c, lg,
       function (city, l) { return (typeof airportCityNameSafe_v21877 === 'function') ? airportCityNameSafe_v21877(city, l) : ''; },
       function (cc, l) { return new Intl.DisplayNames([BoardStrings.intl(l)], { type: 'region' }).of(cc) || ''; });
-    if (!n && Object.prototype.hasOwnProperty.call(_PLACE_FEED, c)) n = _PLACE_FEED[c];
+    if (!n && Object.prototype.hasOwnProperty.call(_PLACE_FEED, c)) {
+      for (var fi = 0; fi < _PLACE_FEED[c].length && !n; fi++) {
+        n = _placeFeedWords(_PLACE_FEED[c][fi], P.NAME);
+        if (n && n.replace(/[^A-Za-z]/g, '').toUpperCase() === c) n = '';
+      }
+    }
     return n ? String(n).toUpperCase() : '';
   } catch (e) { return ''; }
 }

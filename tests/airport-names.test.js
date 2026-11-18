@@ -97,7 +97,7 @@ const OURAIRPORTS = H.OURAIRPORTS;
 
 // ── the rule, worked out from the table's data ─────────────────────────────
 
-const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').replace(/\b(SAINTE?|STE?)\b/g, 'ST').trim();
+const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['\u2019\u02bc]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').replace(/\b(SAINTE?|STE?)\b/g, 'ST').trim();
 const km = (a, b) => { const r = Math.PI / 180, d = Math.sin((b[0] - a[0]) * r / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin((b[1] - a[1]) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(Math.min(1, d))); };
 const pair = (v) => (v ? [+(v.lat != null ? v.lat : v[0]), +(v.lon != null ? v.lon : (v.lng != null ? v.lng : v[1]))] : null);
 let AT_ = null;
@@ -106,14 +106,14 @@ const at = (c) => {
   return pair(AT_.COORDS[c]) || pair(AT_.AC[c]) || pair(AT_.GATE_AP[c]) || pair(PLACES.AT[c]);
 };
 // The name a board prints for a place of the table in a language, as the
-// table writes it: NAME; with its state's or province's letters, or its
+// table writes it: NAME (in French NAME_FR, where it has one); with its state's or province's letters, or its
 // country's name in that language, where IN or IN_MORE says the name is
 // another place's too (inOf reads both); the city's own French name, cased
 // as the board cases every name, where OF says the place is a second
 // airport of a city CITY_FR writes otherwise.
 function want(c, l) {
   const { CITY, CITY_FR } = tables();
-  const n = PLACES.NAME[c], of = PLACES.OF[c], w = PLACES.inOf(c);
+  const n = (l === 'fr' && own(PLACES.NAME_FR, c)) ? PLACES.NAME_FR[c] : PLACES.NAME[c], of = PLACES.OF[c], w = PLACES.inOf(c);
   if (of) return (l === 'fr' && CITY_FR[of] && CITY_FR[of] !== CITY[of]) ? without().tc(CITY_FR[of]) : n;
   if (!w) return n;
   const st = /^(?:US|CA)-([A-Z]{2})$/.exec(w);
@@ -144,7 +144,7 @@ test('every place of the table is named on the boards, anywhere in the world: 6,
   assert.deepEqual(['EBM', 'KUB', 'KRV'].map((c) => [PLACES.NAME[c], at(c), PLACES.zones[c]]), [['El Borma', null, undefined], ['Seria', null, undefined], ['Kimwarer', null, undefined]]);
   // the ones the Americas had kept out, and the ones no table had
   for (const [c, n] of Object.entries({ ABJ: 'Abidjan', APW: 'Apia', CMB: 'Colombo', BWE: 'Braunschweig', NBE: 'Enfidha', TBU: "Nuku'alofa", LDH: 'Lord Howe Island', SUK: 'Sakkyryr',
-    CPS: 'St Louis', DTX: 'Dallas', LCQ: 'Lake City', GXY: 'Greeley', ISL: 'Istanbul', BSI: 'Balesin', IVD: 'Nusantara', HSH: 'Las Vegas', SPA: 'Spartanburg', AAH: 'Aachen',
+    CPS: 'St Louis', DTX: 'McKinney', LCQ: 'Lake City', GXY: 'Greeley', ISL: 'Istanbul', BSI: 'Balesin', IVD: 'Nusantara', HSH: 'Las Vegas', SPA: 'Spartanburg', AAH: 'Aachen',
     KKY: 'Kilkenny', MFN: 'Milford Sound' })) assert.equal(PLACES.label(c, 'en'), n, c);
   // the 1,055 are of the Americas as they were, and no longer alone
   for (const c of AMERICAS) assert.ok(PLACES.americas(c) && own(PLACES.NAME, c), c);
@@ -175,12 +175,12 @@ test('the name: as the table writes it; with its state, province or country wher
     const got = PLACES.label(c, l, cityOf, regionNameOf);
     assert.equal(PLACES.OF[c] && got === got.toUpperCase() ? B0.tc(got) : got, want(c, l), c + ' ' + l);
   }
-  // where they are: 340 carry it (187 whose name CITY gives a place
+  // where they are: 342 carry it (189 whose name CITY gives a place
   // elsewhere, 153 whose name is another place's that CITY does not hold,
   // or a country's), and the map prints the same words
   const where = ALL.filter((c) => PLACES.inOf(c));
-  assert.equal(Object.keys(PLACES.IN).length, 187); assert.equal(Object.keys(PLACES.IN_MORE).length, 153);
-  assert.equal(where.length, 187 + 153);
+  assert.equal(Object.keys(PLACES.IN).length, 189); assert.equal(Object.keys(PLACES.IN_MORE).length, 153);
+  assert.equal(where.length, 189 + 153);
   const BF = { inTables: (c) => !!(CITY[c] || CITY_FR[c]), placeName: PLACES.nameOf, placeIn: PLACES.inOf, regionName: regionNameOf };
   for (const c of where) for (const l of NINE) assert.equal(want(c, l), E.cityNameOf(BF, c, c + ' | ' + c, l), c + ' ' + l + ': the board and the map');
   for (const c of where) { const w = PLACES.inOf(c); assert.match(w, /^(US|CA)-[A-Z]{2}$|^[A-Z]{2}$/, c); assert.equal(w.slice(0, 2), OURAIRPORTS[c], c + ': OurAirports\' country'); }
@@ -259,9 +259,9 @@ test('the name: as the table writes it; with its state, province or country wher
   }
   assert.deepEqual(clash, [], 'a name that reads as a place CITY names in another country');
 
-  // 242 are a city's own other airport: the nearest airport of that name in
+  // 246 are a city's own other airport: the nearest airport of that name in
   // CITY, within 100 km, written as CITY writes the city
-  assert.equal(Object.keys(PLACES.OF).length, 242);
+  assert.equal(Object.keys(PLACES.OF).length, 246);
   for (const [c, d] of Object.entries(PLACES.OF)) {
     assert.ok(CITY[d], d); assert.ok(!own(PLACES.OF, d), d); assert.equal(PLACES.cityCodeOf(c), d);
     assert.ok(km(at(c), at(d)) <= 100, c + ' is within 100 km of ' + d);
@@ -276,7 +276,7 @@ test('the name: as the table writes it; with its state, province or country wher
   // the ones a French board writes otherwise
   const french = Object.fromEntries(Object.keys(PLACES.OF).filter((c) => want(c, 'fr') !== want(c, 'en')).map((c) => [c, want(c, 'fr')]));
   assert.deepEqual(french, { BBU: 'Bucarest', BQH: 'Londres', DCF: 'Dominique', DET: 'Détroit', NBG: 'La Nouvelle-Orléans', NEW: 'La Nouvelle-Orléans', NHD: 'Dubaï', DST: 'Dubaï',
-    PNE: 'Philadelphie', BBX: 'Philadelphie', PSQ: 'Philadelphie', TZA: 'Belize', UPB: 'La Havane', YIP: 'Détroit', MSB: 'Saint-Martin' });
+    PNE: 'Philadelphie', BBX: 'Philadelphie', PSQ: 'Philadelphie', TZA: 'Belize', UPB: 'La Havane', YIP: 'Détroit', NHT: 'Londres', ZXT: 'Bakou' });
   for (const c of Object.keys(PLACES.OF)) for (const l of NINE) if (l !== 'fr') assert.equal(want(c, l), PLACES.NAME[c], c + ' ' + l);
   assert.equal(want('BQH', 'fr'), 'Londres'); assert.equal(want('BBU', 'fr'), 'Bucarest'); assert.equal(want('DET', 'fr'), 'Détroit');
   // SEVEN READ AGAIN FROM THEIR OWN SOURCES (v24152), as they were
@@ -306,6 +306,25 @@ test('the name: as the table writes it; with its state, province or country wher
   assert.deepEqual(['GAT', 'ORE', 'BAE', 'HSK', 'HYC', 'PSQ', 'IGN', 'SKL', 'OHR', 'BIC', 'AJS', 'TOB', 'PML', 'MGV', 'MQZ', 'GPD', 'ANZ', 'KYI', 'KHW', 'GMN', 'CBC', 'UGN', 'LCI'].map((c) => PLACES.NAME[c]),
     ['Gap', 'Orléans', 'Barcelonnette', 'Huesca', 'High Wycombe', 'Philadelphia', 'Iligan', 'Skye', 'Föhr', 'Belle-Île', 'Punta Abreojos', 'Tobruk', 'Port Moller',
       'Margaret River Station', 'Margaret River', 'Mount Gordon', 'Angus Downs', 'Yalata', 'Khwai River', 'Greymouth', 'Cherrabun', 'Waukegan', 'Laconia']);
+  // (read again at review: the city a district, a suburb or a base serves,
+  // Boryspil for Kyiv, Subang for Kuala Lumpur, Ndolo for Kinshasa, Tindal
+  // for Katherine, Whiteman in Pacoima for Los Angeles, Northolt for London,
+  // Grand Central in Midrand for Johannesburg, Zabrat for Baku, Boralday for
+  // Almaty, Magan for Yakutsk; the town an airport is named for, McKinney
+  // and not Dallas; the place a seaplane base stands at, Marigot on the
+  // French side of Saint Martin, never the Dutch side's name, and Pender
+  // Harbour, never a bare Sunshine Coast that reads as Queensland's; Solwezi
+  // as the town spells it)
+  assert.deepEqual(['KBP', 'IEV', 'SZB', 'NLO', 'KTR', 'WHP', 'NHT', 'GCJ', 'ZXT', 'BXJ', 'GYG', 'DTX', 'MSB', 'YPT', 'SLI'].map((c) => want(c, 'en')),
+    ['Kyiv', 'Kyiv', 'Kuala Lumpur', 'Kinshasa', 'Katherine', 'Los Angeles', 'London', 'Johannesburg', 'Baku', 'Almaty', 'Yakutsk', 'McKinney', 'Marigot', 'Pender Harbour', 'Solwezi']);
+  assert.deepEqual(['SZB', 'WHP', 'NHT', 'GCJ', 'ZXT', 'BXJ'].map((c) => PLACES.OF[c]), ['KUL', 'LAX', 'LHR', 'JNB', 'GYD', 'ALA']);
+  assert.ok(!own(PLACES.OF, 'MSB') && !own(PLACES.OF, 'DTX'));
+  // AN APOSTROPHE JOINS ITS WORD: St Johns, Arizona, is St. John's and St
+  // Marys, Pennsylvania, St Mary's, Alaska, as a passenger reads them
+  assert.deepEqual(['SJN', 'STQ'].map((c) => want(c, 'en')), ['St Johns, AZ', 'St Marys, PA']);
+  // IN FRENCH, THE FRENCH NAME OF A CITY (NAME_FR), as CITY_FR writes LONDRES
+  assert.deepEqual(['SVO', 'IKA', 'KBL', 'LED', 'KTM'].map((c) => want(c, 'fr')), ['Moscou', 'Téhéran', 'Kaboul', 'Saint-Pétersbourg', 'Katmandou']);
+  for (const l of NINE) if (l !== 'fr') assert.equal(want('SVO', l), 'Moscow', l);
 });
 
 // ── 3. the reported gates ──────────────────────────────────────────────────
@@ -601,32 +620,48 @@ test('the companion app prints the same names, through its one function, in its 
 
 // ── 9. the feed's own words, last ──────────────────────────────────────────
 
-test('a code no table names at all takes the place in the airport name its feed sent with it, airport words off, where that is a plain name; never a cut code, never a list, never an airport word, never on a page without the table', () => {
+test('a code no table names at all takes the place in the airport name its feed sent with it, where its first words name a place the tables name; never a person, never a cut code, never a list, never an airport word, never on a page without the table', () => {
   const B = LIST.board(ROOT), B0 = without();
-  // (QQX, QQY, QQZ, QQV and QQW: no table names them, nor OurAirports)
+  // (QQX, QQY, QQZ, QQV, QQW, QQU: no table names them, nor OurAirports)
   for (const c of ['QQX', 'QQY', 'QQZ', 'QQV', 'QQW', 'QQU']) assert.ok(!own(PLACES.NAME, c) && !own(OURAIRPORTS, c) && !tables().CITY[c], c);
   assert.equal(B._placeName('QQX', 'en'), '');
-  const f = mapped(B, [{ iata: 'QQX', name: 'Grove City Airport' }])[0];
-  assert.equal(f.dest, 'Grove City | QQX');
-  assert.equal(B._placeName('QQX', 'en'), 'GROVE CITY'); assert.equal(B._gateMapCity('QQX', 'fr'), 'Grove City'); assert.equal(B._cityForIata('QQX'), 'GROVE CITY');
-  for (const [name, v] of gateSurfaces(B, 'QQX', f)) assert.equal(v, 'Grove City', name);
-  // the airport words that come off, and the words that are no plain name
-  assert.deepEqual(['Grove City Airport', 'Janesville Regional Airport', 'Stevens Point Municipal Airport', 'Waukesha County Airport', 'Osan Afb', 'Some Field Intl', 'ISL', 'Iqaluit,Rankin Inlet',
-    'Geneve\\Geneva', 'OrangeCo/SantaAna', 'Wiley Post Airport', 'Gate 12', 'Big Island Heliport', 'Kenmore Air Harbor Seaplane Base', 'Tor', "Coeur d'Alene", 'St. Petersburg-Clearwater Intl']
-    .map((w) => B._placeFeedWords(w)),
-  ['Grove City', 'Janesville', 'Stevens Point', 'Waukesha County', '', '', '', '', '', '', 'Wiley Post', '', '', '', 'Tor', "Coeur d'Alene", '']);
-  const g = mapped(B, [{ iata: 'QQY', name: 'ISL' }, { iata: 'QQZ', name: 'Osan Afb' }, { iata: 'QQV', name: 'Gate 12' }])
-  ;
-  assert.deepEqual(g.map((x) => x.dest), ['Isl | QQY', 'Osan Afb | QQZ', 'Gate 12 | QQV'], 'the row keeps the feed\'s words where they are no plain name, as before');
+  const f = mapped(B, [{ iata: 'QQX', name: 'Janesville Regional Airport' }])[0];
+  assert.equal(f.dest, 'Janesville | QQX');
+  assert.equal(B._placeName('QQX', 'en'), 'JANESVILLE'); assert.equal(B._gateMapCity('QQX', 'fr'), 'Janesville'); assert.equal(B._cityForIata('QQX'), 'JANESVILLE');
+  for (const [name, v] of gateSurfaces(B, 'QQX', f)) assert.equal(v, 'Janesville', name);
+  // THE PLACE: the longest run of its first words that is a place the
+  // tables name, read as they are compared (no accents, case or
+  // punctuation); the short forms of the airport words the feeds send
+  // (Intl and its kin, Fld, Natl) and a code after the city are no place
+  const W = (w) => B._placeFeedWords(w, PLACES.NAME);
+  const named = {
+    'Janesville Regional Airport': 'Janesville', 'Stevens Point Municipal Airport': 'Stevens Point', 'Waukesha County Airport': 'Waukesha', 'Osan Afb': 'Osan',
+    'Tulum Int\'l': 'Tulum', 'ALEXANDRIA INT\'L': 'ALEXANDRIA', 'New York JFK': 'New York', 'Abidjan Felix Houphouet-Boigny': 'Abidjan', 'St Louis Lambert': 'St Louis',
+    'Springfield Branson Natl': 'Springfield', 'Kenmore Air Harbor Seaplane Base': 'Kenmore', "Coeur d'Alene": "Coeur d'Alene"
+  };
+  for (const [w, n] of Object.entries(named)) assert.equal(W(w), n, w);
+  // NEVER A PERSON (an airport named for one: no place of the tables is
+  // named so), never words that are no place, a code, a list or an airport word
+  for (const w of ['Queen Alia International Airport', 'Licenciado Manuel Crescencio Rejon Int Airport', 'Benazir Bhutto', 'Scarlett Martinez', 'Alama Iqbal', 'Bob Hope',
+    'John Wayne', 'Wiley Post Airport', 'Downtown', 'Smith Fld', 'Some Field Intl', 'Grove City Airport', 'ISL', 'Iqaluit,Rankin Inlet', 'Dakar, Senegal', 'Geneve\\Geneva',
+    'OrangeCo/SantaAna', 'Gate 12', 'Big Island Heliport', 'Tor', 'St. Petersburg-Clearwater Intl', '']) assert.equal(W(w), '', w);
+  // and without the table of places, the tables of the board alone
+  assert.equal(B._placeFeedWords('Janesville Regional Airport'), ''); assert.equal(B._placeFeedWords('New York JFK'), 'New York');
+  const g = mapped(B, [{ iata: 'QQY', name: 'ISL' }, { iata: 'QQZ', name: 'Queen Alia International Airport' }, { iata: 'QQV', name: 'Gate 12' }]);
+  assert.deepEqual(g.map((x) => x.dest), ['Isl | QQY', 'Queen Alia International Airport | QQZ', 'Gate 12 | QQV'], 'the row keeps the feed\'s words where they name no place, as before');
   assert.deepEqual(['QQY', 'QQZ', 'QQV'].map((c) => B._gateMapCity(c, 'en')), ['QQY', 'QQZ', 'QQV']);
+  // a code that has sent words naming no place and then words naming one takes the place
+  mapped(B, [{ iata: 'QQZ', name: 'Tulum Int\'l' }]);
+  assert.equal(B._gateMapCity('QQZ', 'en'), 'Tulum');
   // never a cut code, never on a page without the table, never over a name a table gives
-  assert.equal(mapped(B, [{ icao: 'KQQW', name: 'Grove City Airport' }])[0].dest, 'Grove City Airport | QQW'); assert.equal(B._placeName('QQW', 'en'), '');
-  assert.equal(mapped(B0, [{ iata: 'QQU', name: 'Grove City Airport' }])[0].dest, 'Grove City Airport | QQU'); assert.equal(B0._gateMapCity('QQU', 'en'), 'QQU');
+  assert.equal(mapped(B, [{ icao: 'KQQW', name: 'Janesville Regional Airport' }])[0].dest, mapped(B0, [{ icao: 'KQQW', name: 'Janesville Regional Airport' }])[0].dest); assert.equal(B._placeName('QQW', 'en'), '');
+  assert.equal(mapped(B0, [{ iata: 'QQU', name: 'Janesville Regional Airport' }])[0].dest, 'Janesville Regional Airport | QQU'); assert.equal(B0._gateMapCity('QQU', 'en'), 'QQU');
   assert.equal(mapped(B, [{ iata: 'CPS', name: 'Cahokia Downtown Airport' }])[0].dest, 'St Louis | CPS');
   assert.equal(mapped(B, [{ iata: 'YUL', name: 'Grove City Airport' }])[0].dest, mapped(B0, [{ iata: 'YUL', name: 'Grove City Airport' }])[0].dest);
-  // and the source: noted where the feed is read, for a code the feed sent
+  // and the source: noted where the feed is read, for a code the feed sent,
+  // and read where the one reader of the table of places is
   assert.match(CORE, /\n    if \(locIata && _locSent && !_locStops && cityName\) _placeFeedName\(locIata, cityName\);\n/);
-  assert.match(CORE, /\n    if \(!n && Object\.prototype\.hasOwnProperty\.call\(_PLACE_FEED, c\)\) n = _PLACE_FEED\[c\];\n/);
+  assert.match(CORE, /\n    if \(!n && Object\.prototype\.hasOwnProperty\.call\(_PLACE_FEED, c\)\) \{\n      for \(var fi = 0; fi < _PLACE_FEED\[c\]\.length && !n; fi\+\+\) \{\n        n = _placeFeedWords\(_PLACE_FEED\[c\]\[fi\], P\.NAME\);\n/);
 });
 
 // ── 10. the list ───────────────────────────────────────────────────────────
