@@ -38,6 +38,8 @@ const APP = read('fids-current/app.html');
 const CSS = read('fids-current/css/display-overrides.css');
 const BS = require(path.join(ROOT, 'fids-current', 'js', 'board-strings.js'));
 const LANGS = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'];
+// A sentence as it reads: the no-break space is a space to the eye.
+const plain = (t) => String(t).replace(/\u00A0/g, ' ');
 const STATES = { refused: 'feedRefused', blocked: 'feedBlocked' };
 
 // The board's own table of airports, as fids-core.js writes it.
@@ -88,7 +90,10 @@ test('the table is empty: no airport has a notice, and no board says anything ne
 });
 
 test('the two sentences are in the store in all nine languages, each whole, each naming the airport', () => {
-  assert.equal(BS.STR.feedRefused.en, '{AIRPORT} has refused to share this information with you.');
+  // The words of the written refusal, as decided: neutral, and to the letter.
+  // In the store the words that belong together are joined by no-break spaces
+  // (they read as spaces), so a line never ends inside "this page".
+  assert.equal(plain(BS.STR.feedRefused.en), '{AIRPORT} has decided not to participate and has declined the use of its flight information on this page.');
   assert.equal(BS.STR.feedBlocked.en, '{AIRPORT} is not letting this board read its flight information.');
   for (const key of Object.values(STATES)) {
     const e = BS.STR[key];
@@ -105,6 +110,73 @@ test('the two sentences are in the store in all nine languages, each whole, each
     for (const l of LANGS.slice(1)) assert.equal(e.$src[l], 'careful', `${key}.${l} is marked as our own translation`);
   }
   assert.notEqual(BS.STR.feedRefused.fr, BS.STR.feedBlocked.fr);
+});
+
+test('the sentence for a written refusal is neutral: a decision is reported, nobody is accused and the reader is not addressed', () => {
+  // Each airport is told that, if it answers no, its board will say that it
+  // has decided not to take part. So that is what the board says, in every
+  // language: no word of refusing, nothing said "to you", and the page it
+  // speaks of is this one (a wall board and the phone app alike).
+  const e = BS.STR.feedRefused;
+  const accusing = {
+    en: /refus|won.t|will not|unwilling|block|with you\b/i,
+    fr: /refus|\bvous\b|bloqu/i,
+    es: /neg(ado|ó|arse)|rechaz|rehus|\busted\b|bloque/i,
+    de: /abgelehnt|verweiger|weiger|\bIhnen\b|\bSie\b|blockier|sperr/,
+    it: /rifiut|negat|\bvoi\b|blocc/i,
+    pt: /recus|negou|\bvocê\b|bloque/i,
+    ja: /拒否|拒絶|拒み/,
+    zh: /拒绝|拒不|向您/,
+    ar: /رفض|يرفض|معكم|لكم|حظر/
+  };
+  for (const l of LANGS) {
+    assert.doesNotMatch(plain(e[l]), accusing[l], `feedRefused.${l} accuses nobody`);
+    assert.doesNotMatch(plain(e[l]), /\b(board|tableau|panel|Anzeige|tabellone|painel)\b|案内表示|航班屏|اللوحة/, `feedRefused.${l} speaks of the page, which a phone is too`);
+  }
+  assert.match(plain(e.en), /has decided not to participate and has declined the use of its flight information on this page\.$/);
+  assert.match(plain(e.fr), /a décidé de ne pas participer et n’a pas autorisé l’utilisation de ses informations de vol sur cette page\.$/);
+  assert.match(plain(e.es), /ha decidido no participar y no ha autorizado el uso de su información de vuelos en esta página\.$/);
+  assert.match(plain(e.de), /hat sich entschieden, nicht teilzunehmen, und der Verwendung seiner Fluginformationen auf dieser Seite nicht zugestimmt\.$/);
+  assert.match(plain(e.it), /ha deciso di non partecipare e non ha autorizzato l’uso dei suoi dati sui voli su questa pagina\.$/);
+  assert.match(plain(e.pt), /decidiu não participar e não autorizou o uso de suas informações de voo nesta página\.$/);
+  assert.equal(plain(e.ja), '{AIRPORT}は参加しないことを決定し、このページでのフライト情報の利用を承諾していません。');
+  assert.equal(plain(e.zh), '{AIRPORT}已决定不参与，并谢绝本页面使用其航班信息。');
+  assert.equal(plain(e.ar), 'قرر {AIRPORT} عدم المشاركة ولم يوافق على استخدام معلومات رحلاته في هذه الصفحة.');
+  // The pattern of the store is kept: in the five languages whose airport
+  // names are written as titles the name stands first, set off by a colon,
+  // and the sentence says "this airport"; French sets its colon after a
+  // no-break space.
+  assert.match(e.fr, /^\{AIRPORT\}\u00A0: cet\u00A0aéroport /);
+  for (const l of ['es', 'de', 'it', 'pt']) assert.match(e[l], /^\{AIRPORT\}: \S/, l);
+  // WORDS THAT BELONG TOGETHER STAY ON ONE LINE. The sentence wraps on most
+  // screens, so the pieces a line must not end inside are joined in the
+  // string: "this page", the flight information, the not-taking-part.
+  const whole = {
+    en: ['not\u00A0to\u00A0participate', 'its\u00A0flight\u00A0information', 'on\u00A0this\u00A0page.'],
+    fr: ['cet\u00A0aéroport', 'de\u00A0ne\u00A0pas\u00A0participer', 'de\u00A0ses\u00A0informations de\u00A0vol', 'sur\u00A0cette\u00A0page.'],
+    es: ['este\u00A0aeropuerto', 'no\u00A0participar', 'de\u00A0su\u00A0información de\u00A0vuelos', 'en\u00A0esta\u00A0página.'],
+    de: ['Dieser\u00A0Flughafen', 'nicht\u00A0teilzunehmen,', 'seiner\u00A0Fluginformationen', 'auf\u00A0dieser\u00A0Seite', 'nicht\u00A0zugestimmt.'],
+    it: ['questo\u00A0aeroporto', 'di\u00A0non\u00A0partecipare', 'dei\u00A0suoi\u00A0dati sui\u00A0voli', 'su\u00A0questa\u00A0pagina.'],
+    pt: ['este\u00A0aeroporto', 'não\u00A0participar', 'de\u00A0suas\u00A0informações de\u00A0voo', 'nesta\u00A0página.'],
+    ar: ['عدم\u00A0المشاركة', 'معلومات\u00A0رحلاته', 'في\u00A0هذه\u00A0الصفحة.']
+  };
+  for (const l of Object.keys(whole)) for (const piece of whole[l]) assert.ok(e[l].includes(piece), `feedRefused.${l} keeps "${plain(piece)}" on one line`);
+  // Each joined piece is short: a phone always has room for one on a line.
+  for (const l of LANGS) for (const unit of e[l].split(' ')) {
+    if (unit.includes('\u00A0')) assert.ok(plain(unit).replace('{AIRPORT}', '').length <= 24, `feedRefused.${l}: "${plain(unit)}" is short enough to stay whole`);
+  }
+  // Japanese and Chinese have no spaces to join, and the store carries no
+  // invisible character. Japanese breaks between phrases by rule, on the
+  // boards and in the app; Chinese breaks at its punctuation, never inside
+  // a word (a run too long for the line still wraps).
+  for (const l of ['ja', 'zh']) assert.doesNotMatch(e[l], /[\u00A0\u2060\u200B\u200C\u200D\uFEFF]/, l);
+  assert.match(read('fids-current/css/shared.css'), /\[lang="ja"\]:not\(html\) \{\n  word-break: auto-phrase;/);
+  assert.match(APP, /:lang\(ja\) \.empty \.h,:lang\(ja\) \.hint\{word-break:auto-phrase;line-break:strict;\}/);
+  assert.match(APP, /:lang\(zh\) \.empty \.h,:lang\(zh\) \.hint\{word-break:keep-all;overflow-wrap:anywhere;\}/);
+  assert.match(CSS, /html body \.ffn-half\.ffn-notice:lang\(zh\) \{\n  word-break: keep-all;\n\}/);
+  assert.match(plain(e.zh), /^\{AIRPORT\}[^，]+，[^，]+。$/, 'the Chinese sentence has its comma to break at');
+  // The other sentence is not this one, and was not touched.
+  assert.equal(BS.STR.feedBlocked.en, '{AIRPORT} is not letting this board read its flight information.');
 });
 
 test('for both states and all nine languages the helper gives a sentence with the airport name in it and nothing left to fill', () => {
@@ -136,7 +208,9 @@ test('for both states and all nine languages the helper gives a sentence with th
         assert.notEqual(txt, BS.bs('feedUnavailable', l));
         // With the time of the last list: the sentence, then the store's "Last update".
         const timed = W.fidsFeedDownText(code, l, { time: '14:05' });
-        assert.equal(timed, txt + ' ' + BS.fmt('feedLastUpdate', l, { TIME: '14:05' }, true), `${state} ${code} ${l}: with a time`);
+        assert.equal(plain(timed), plain(txt) + ' ' + BS.fmt('feedLastUpdate', l, { TIME: '14:05' }, true), `${state} ${code} ${l}: with a time`);
+        // The last update is one piece, so the time is never left alone on a line.
+        assert.ok(timed.endsWith(' ' + BS.fmt('feedLastUpdate', l, { TIME: '14:05' }, true).replace(/ /g, '\u00A0')), `${state} ${code} ${l}: the last update stays whole`);
       }
       // Every other airport is untouched by one airport's state.
       assert.equal(W.fidsFeedDownText(code === 'YVR' ? 'YYZ' : 'YVR', 'en'), 'Live data unavailable');
@@ -145,7 +219,7 @@ test('for both states and all nine languages the helper gives a sentence with th
   // English, to the letter.
   const W = router();
   W.AIRPORT_FEED_NOTICE.YVR = 'refused';
-  assert.equal(W.fidsFeedDownText('YVR', 'en'), 'Vancouver International Airport has refused to share this information with you.');
+  assert.equal(plain(W.fidsFeedDownText('YVR', 'en')), 'Vancouver International Airport has decided not to participate and has declined the use of its flight information on this page.');
   W.AIRPORT_FEED_NOTICE.YVR = 'blocked';
   assert.equal(W.fidsFeedDownText('yvr', 'en'), 'Vancouver International Airport is not letting this board read its flight information.');
   // A value that is not one of the two states is no state.
@@ -253,6 +327,13 @@ test('on the boards every feed-down pair is drawn in one place, and it asks the 
     assert.equal((html.match(/<span class="ffn-half ffn-notice">/g) || []).length, 2, state + ': two halves');
     assert.match(html, /<bdi class="ffn-ap">Vancouver International Airport<\/bdi>/, state + ': the name in one piece');
     assert.match(html, /<bdi class="ffn-ap">مطار Vancouver الدولي<\/bdi>/, state + ': and in the Arabic half, in its own direction');
+    // The mark that belongs to the name is inside it: on a phone the name is
+    // one block, and a colon left outside opened the next line by itself.
+    const marks = drawer(W, ['fr', 'es', 'ja'])('feedUnavailable');
+    assert.ok(marks.includes('<bdi class="ffn-ap">' + BS.bs('apHdrYVR', 'fr') + '\u00A0:</bdi> '), state + ': the French colon with the name');
+    assert.ok(marks.includes('<bdi class="ffn-ap">' + BS.bs('apHdrYVR', 'es') + ':</bdi> '), state + ': the colon with the name');
+    assert.ok(marks.includes('<bdi class="ffn-ap">' + BS.bs('apHdrYVR', 'ja') + 'は</bdi>'), state + ': the Japanese particle with the name');
+    assert.equal(marks.replace(/<[^>]+>/g, ''), ['fr', 'es', 'ja'].map((l) => BS.fmt(key, l, { AIRPORT: BS.bs('apHdrYVR', l) }, true)).join('|'), state + ': the words unchanged');
     // The last update keeps its own words, on a line of its own.
     const stale = draw('feedStale', 1000);
     assert.match(stale, /^<span class="ffn-line"><span class="ffn-half ffn-notice">/);
@@ -321,10 +402,16 @@ test('the phone app reads the same helper for all three of its lines', () => {
   // The name in that heading is held together, and comes from the same lookup.
   assert.match(APP, /function feedDownName\(L\)\{return fidsFeedNoticeState\(CURAP\)\?fidsFeedNoticeName\(CURAP,L,pickerName\(CURAP\)\):'';\}/);
   assert.match(APP, /\.empty \.h \.keep\{display:inline-block;max-width:100%;\}/);
+  assert.match(APP, /\.empty:has\(\.h \.keep\)\{padding-left:20px;padding-right:20px;\}/, 'a long name and its colon fit a 390 px phone');
   const emptyHtml = new Function('svg', 'esc', fnSrc(APP, 'emptyHtml') + '\nreturn emptyHtml;')(() => '<i></i>', (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;'));
   assert.equal(emptyHtml('ic', 'Live data unavailable'), '<div class="empty"><i></i><div class="h">Live data unavailable</div></div>', 'with no name to keep, the markup it always made');
-  assert.equal(emptyHtml('ic', 'Vancouver International Airport has refused.', '', 'Vancouver International Airport'),
-    '<div class="empty"><i></i><div class="h"><bdi class="keep">Vancouver International Airport</bdi> has refused.</div></div>');
+  assert.equal(emptyHtml('ic', 'Vancouver International Airport has decided.', '', 'Vancouver International Airport'),
+    '<div class="empty"><i></i><div class="h"><bdi class="keep">Vancouver International Airport</bdi> has decided.</div></div>');
+  // The mark that belongs to the name stays with it: the colon that sets the
+  // name off (after a no-break space in French), the Japanese particle.
+  assert.equal(emptyHtml('ic', 'Aeropuerto de X: este aeropuerto.', '', 'Aeropuerto de X'), '<div class="empty"><i></i><div class="h"><bdi class="keep">Aeropuerto de X:</bdi> este aeropuerto.</div></div>');
+  assert.equal(emptyHtml('ic', 'Aéroport de X\u00A0: cet aéroport.', '', 'Aéroport de X'), '<div class="empty"><i></i><div class="h"><bdi class="keep">Aéroport de X\u00A0:</bdi> cet aéroport.</div></div>');
+  assert.equal(emptyHtml('ic', 'X空港は参加しません。', '', 'X空港'), '<div class="empty"><i></i><div class="h"><bdi class="keep">X空港は</bdi>参加しません。</div></div>');
   assert.equal(emptyHtml('ic', 'A <b> & c', '', '<b>'), '<div class="empty"><i></i><div class="h">A <bdi class="keep">&lt;b></bdi> &amp; c</div></div>', 'text either way');
   assert.match(APP, /\{cls='down';txt=FLIGHTS\.length\?feedDownText\(L\):'';\}/, 'the line over an old list with nothing new');
   assert.match(APP, /\{cls='stale';txt=feedDownText\(L,FEED\.asOf\?timeAt\(FEED\.asOf\):''\);\}/, 'the line over a last good list');
@@ -351,6 +438,8 @@ test('the notice wears the styles the feed notice already had: no new colour, ea
   assert.match(block, /html body #fidsFeedNotice \.ffn-half\.ffn-notice,\nhtml body #panelEmpty\.fids-feed-down \.ffn-half\.ffn-notice,\nhtml body \.mobile-empty \.ffn-half\.ffn-notice,\nhtml body \.ffn-inview \.ffn-half\.ffn-notice \{\n  display: block;\n  flex: 0 0 100%;\n  max-width: 100%;/);
   assert.match(block, /html body \.ffn-half\.ffn-notice \+ \.bs-sep \{\n  display: none;\n\}/);
   assert.match(block, /html body \.ffn-notice \.ffn-ap \{\n  white-space: nowrap;\n\}/);
+  // On a phone the name is one block: whole wherever it fits a line.
+  assert.match(block, /@media \(max-width: 700px\) \{\n  html body \.ffn-notice \.ffn-ap \{\n    white-space: normal;\n    display: inline-block;\n    max-width: 100%;\n  \}\n\}/);
   // On the empty gate the small airport name gives way to the sentence that opens with it.
   assert.match(block, /html body div:has\(> div > #dedicatedEmptyTime\):has\(> div > \.ffn-inview \.ffn-notice\) > div:first-child:not\(:has\(#dedicatedEmptyTime\)\) \{\n  display: none;\n\}/);
   assert.ok(CSS.length - end > 1000, 'nothing was appended at the end of the file');

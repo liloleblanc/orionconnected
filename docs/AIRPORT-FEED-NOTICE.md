@@ -87,8 +87,29 @@ maps an airport code to one of two states.
 
 | State | When it may be set | What the board says (English) |
 | --- | --- | --- |
-| `refused` | The airport has answered **in writing** that it will not share its flight information. Never on silence, never on a guess, never on what its website does. | "{Airport} has refused to share this information with you." |
+| `refused` | The airport has answered **in writing** that it will not share its flight information. Never on silence, never on a guess, never on what its website does. | "{Airport} has decided not to participate and has declined the use of its flight information on this page." |
 | `blocked` | The airport has **not answered**, and its website still does not let the board read the flight list. | "{Airport} is not letting this board read its flight information." |
+
+**The sentence for a written refusal is neutral, on purpose.** It first
+read "{Airport} has refused to share this information with you.", which
+points a finger and speaks past the airport to the passenger. Each airport
+is told in its letter that, if it answers no, its board will simply say that
+the airport has decided not to take part. The board has to say what the
+letter promised and no more, so the sentence reports a decision and passes
+no judgement on it: the airport has decided not to participate, and it has
+declined the use of its flight information on this page. An airport is
+entitled to that answer. Nothing in the sentence says "refused", nothing is
+addressed "to you", and no reason is guessed at.
+
+"This page" and not "this board": the same sentence stands on a wall board
+and in the phone app, and both are a page. The state itself still means what
+it meant, a refusal given in writing, and the rule for setting it has not
+moved; only the words a passenger reads have. `tests/airport-feed-notice.test.js`
+holds the wording to this in all nine languages (no word of refusing, the
+reader not addressed).
+
+The sentence for `blocked` is unchanged. It describes what the website does
+to the board while nobody has answered, and it claims no decision.
 
 **The table is empty.** With nothing in it no board anywhere changes by one
 word, and it stays empty until an airport has answered or has been given its
@@ -162,6 +183,52 @@ Outside English the name stands first, set off by a colon, and the sentence
 says "this airport": a name written as a title ("Aéroport international de
 Vancouver") takes no article, and a sentence that opened with it would need
 one.
+
+The eight translations of the refusal say the same thing in plain words
+rather than word for word: "has decided not to take part and has not
+authorised the use of its flight information on this page" (French, Spanish,
+Italian, Portuguese), "has not agreed to the use" (German, Arabic,
+Japanese), "politely declines" (Chinese).
+
+**How the longer sentence sits.** It is about twice as long as the one it
+replaces. It is drawn at the size the `blocked` sentence is drawn at on
+every surface, never smaller (measured at 1680x1050 and at phone width, in
+all nine languages and in pairs: 26 px in the list's empty panel, 21 px in
+the strip, 24 px on the gate, 28 px on the belt; 14 to 16 px on a phone).
+On a wall screen it stands on one line where it fits and otherwise on two
+balanced lines; on a phone it takes the lines it needs. Three things keep a
+line from ending in the wrong place:
+
+- **Words that belong together are joined in the string.** A no-break space
+  sits inside "this page", "its flight information", "not to participate",
+  "nicht teilzunehmen" and their like in each language that writes spaces.
+  It reads as a space. Each joined piece is short (24 letters at most, held
+  by the test), so a phone always has room for one. Japanese and Chinese
+  have no spaces to join. Japanese lines break between phrases by rule
+  (`word-break: auto-phrase`, in `shared.css` for the boards and in
+  `app.html`) where the browser knows the rule; a browser that does not
+  breaks it as it breaks any Japanese. Chinese breaks at its punctuation
+  and never inside a word (`word-break: keep-all` on the notice, in
+  `display-overrides.css` and in `app.html`): left to break between any two
+  characters, the app cut "参与" in two. The sentence has its comma in the
+  middle, so on a phone it takes two lines at the comma; a run too long for
+  the line still wraps. Holding words whole in the string instead would take
+  a zero-width joiner, and the store carries no invisible character (guard
+  B1). On a wall screen the Chinese sentence stands on one line.
+- **The name is one piece on a phone, and the mark after it goes with it.**
+  In the phone app, and on the boards at phone width (700 px and under),
+  the name is one block: whole on its line wherever it fits there, wrapping
+  inside itself only on a screen narrower than the name (Ronald Reagan
+  Washington National Airport on a phone). Balanced lines on their own had
+  cut "Aeroporto Internacional de / Vancouver" with room to spare. The
+  colon that sets the name off (or the Japanese particle) is part of that
+  block. Left outside, the colon opened the next line by itself, in both
+  states. In the app the notice takes 8 px more of each side than other
+  empty messages, so that "Aeropuerto Internacional de Vancouver:" (3 px
+  too wide before) stays on one line of a 390 px phone.
+- **"Last update {TIME}" is one piece** where it follows the sentence on the
+  same line (the phone app's line over an older list), so the time is never
+  left alone on a line.
 
 ## Looking at it without setting it
 

@@ -398,6 +398,16 @@
      wherever it fits there, in its own direction; it wraps inside itself
      only on a screen narrower than the name */
   .empty .h .keep{display:inline-block;max-width:100%;}
+  /* a feed notice takes a little more of the width, so that a long name
+     and its colon ("Aeropuerto Internacional de Vancouver:") stay on one
+     line of a 390 px phone; they were 3 px too wide for it */
+  .empty:has(.h .keep){padding-left:20px;padding-right:20px;}
+  /* Japanese has no spaces: where the browser can, its lines break between
+     phrases and never inside a word, as on the boards (shared.css) */
+  :lang(ja) .empty .h,:lang(ja) .hint{word-break:auto-phrase;line-break:strict;}
+  /* Chinese lines break at its punctuation and never inside a word ("参与"
+     was cut in two); a run too long for the phone still wraps anywhere */
+  :lang(zh) .empty .h,:lang(zh) .hint{word-break:keep-all;overflow-wrap:anywhere;}
   .empty .p{font-size:13px;font-weight:550;margin-top:6px;}
 
   /* ── Flight detail ───────────────────────────────── */
@@ -1565,7 +1575,12 @@ function skeletonHtml(){let h='';for(let i=0;i<6;i++)h+='<div class="sk" aria-hi
 function emptyHtml(ic,h,p,keep){
   h=String(h==null?'':h);
   const at=keep?h.indexOf(keep):-1;
-  const hh=at<0?esc(h):esc(h.slice(0,at))+'<bdi class="keep">'+esc(keep)+'</bdi>'+esc(h.slice(at+keep.length));
+  // the mark that belongs to the name is kept with it: the colon that sets
+  // the name off (after a no-break space in French) and the Japanese topic
+  // particle. Left outside, it opened the next line by itself.
+  let end=at<0?-1:at+keep.length;
+  if(at>=0){const m=/^(?:\u00A0?[:：]|は)/.exec(h.slice(end));if(m)end+=m[0].length;}
+  const hh=at<0?esc(h):esc(h.slice(0,at))+'<bdi class="keep">'+esc(h.slice(at,end))+'</bdi>'+esc(h.slice(end));
   return '<div class="empty">'+svg(ic)+'<div class="h">'+hh+'</div>'+(p?'<div class="p">'+esc(p)+'</div>':'')+'</div>';
 }
 // What the app says when the airport's feed is down: the boards' own helper

@@ -257,10 +257,31 @@
     // a name written as a title ("Aéroport international de …",
     // "Internationaler Flughafen …") takes no article, and a sentence that
     // opened with it would need one. Whole sentences, with their full stop.
-    // Italian says "si è rifiutato di" (the reflexive is the idiom for
-    // refusing to do something); German says "erlaubt … nicht, … abzurufen"
-    // rather than the colloquial "lässt … nicht lesen".
-    feedRefused: { en: '{AIRPORT} has refused to share this information with you.', fr: '{AIRPORT}\u00A0: cet aéroport a refusé de vous communiquer ces informations.', es: '{AIRPORT}: este aeropuerto se ha negado a compartir esta información con usted.', de: '{AIRPORT}: Dieser Flughafen hat es abgelehnt, diese Informationen mit Ihnen zu teilen.', it: '{AIRPORT}: questo aeroporto si è rifiutato di condividere queste informazioni con voi.', pt: '{AIRPORT}: este aeroporto se recusou a compartilhar estas informações com você.', ja: '{AIRPORT}は、この情報の提供を拒否しました。', zh: '{AIRPORT}已拒绝向您提供此信息。', ar: 'رفض {AIRPORT} مشاركة هذه المعلومات معكم.',
+    // feedRefused IS NEUTRAL ON PURPOSE. It reports a decision and passes no
+    // judgement on it: the airport "has decided not to participate", which
+    // is what each airport is told its board will say if it answers no. No
+    // word of refusing, and nothing addressed to the reader ("with you").
+    // The other languages say the same plainly rather than word for word:
+    // "has not authorised the use of" (fr es it pt), "has not agreed to"
+    // (de ar ja), "politely declines" (zh 谢绝). "This page" is true of a
+    // wall board and of the phone app alike.
+    // IT IS ABOUT TWICE AS LONG AS feedBlocked AND WRAPS ON MOST SCREENS, so
+    // the words that belong together are joined in the string itself: a
+    // no-break space (\u00A0) inside "this page", "its flight information",
+    // "not to participate", "nicht teilzunehmen" and their like. It reads
+    // as a space; a line simply never ends inside those pieces, and each
+    // piece is short enough for a phone to keep on one line (the test holds
+    // it). Japanese and Chinese have no spaces to join. Japanese lines
+    // break between phrases by rule (shared.css and app.html, word-break:
+    // auto-phrase). Chinese breaks at its punctuation, never inside a word
+    // (word-break: keep-all on the notice, display-overrides.css and
+    // app.html), so its sentence keeps the comma in the middle. Holding its
+    // words whole in the string would take a zero-width joiner, and the
+    // store carries no invisible character (guard B1). On a wall screen the
+    // Chinese sentence stands on one line.
+    // feedBlocked: German says "erlaubt … nicht, … abzurufen" rather than
+    // the colloquial "lässt … nicht lesen".
+    feedRefused: { en: '{AIRPORT} has decided not\u00A0to\u00A0participate and has declined the\u00A0use of its\u00A0flight\u00A0information on\u00A0this\u00A0page.', fr: '{AIRPORT}\u00A0: cet\u00A0aéroport a\u00A0décidé de\u00A0ne\u00A0pas\u00A0participer et n’a\u00A0pas\u00A0autorisé l’utilisation de\u00A0ses\u00A0informations de\u00A0vol sur\u00A0cette\u00A0page.', es: '{AIRPORT}: este\u00A0aeropuerto ha\u00A0decidido no\u00A0participar y no\u00A0ha\u00A0autorizado el\u00A0uso de\u00A0su\u00A0información de\u00A0vuelos en\u00A0esta\u00A0página.', de: '{AIRPORT}: Dieser\u00A0Flughafen hat sich entschieden, nicht\u00A0teilzunehmen, und der\u00A0Verwendung seiner\u00A0Fluginformationen auf\u00A0dieser\u00A0Seite nicht\u00A0zugestimmt.', it: '{AIRPORT}: questo\u00A0aeroporto ha\u00A0deciso di\u00A0non\u00A0partecipare e non\u00A0ha\u00A0autorizzato l’uso dei\u00A0suoi\u00A0dati sui\u00A0voli su\u00A0questa\u00A0pagina.', pt: '{AIRPORT}: este\u00A0aeroporto decidiu não\u00A0participar e não\u00A0autorizou o\u00A0uso de\u00A0suas\u00A0informações de\u00A0voo nesta\u00A0página.', ja: '{AIRPORT}は参加しないことを決定し、このページでのフライト情報の利用を承諾していません。', zh: '{AIRPORT}已决定不参与，并谢绝本页面使用其航班信息。', ar: 'قرر {AIRPORT} عدم\u00A0المشاركة ولم\u00A0يوافق على\u00A0استخدام معلومات\u00A0رحلاته في\u00A0هذه\u00A0الصفحة.',
       $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     feedBlocked: { en: '{AIRPORT} is not letting this board read its flight information.', fr: '{AIRPORT}\u00A0: cet aéroport ne permet pas à ce tableau de lire ses informations de vol.', es: '{AIRPORT}: este aeropuerto no permite que este panel lea su información de vuelos.', de: '{AIRPORT}: Dieser Flughafen erlaubt dieser Anzeige nicht, seine Fluginformationen abzurufen.', it: '{AIRPORT}: questo aeroporto non permette a questo tabellone di leggere i suoi dati sui voli.', pt: '{AIRPORT}: este aeroporto não permite que este painel leia suas informações de voo.', ja: '{AIRPORT}は、この案内表示によるフライト情報の読み取りを許可していません。', zh: '{AIRPORT}不允许本航班屏读取其航班信息。', ar: 'لا يسمح {AIRPORT} لهذه اللوحة بقراءة معلومات رحلاته.',
       $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },

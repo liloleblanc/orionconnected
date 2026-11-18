@@ -301,7 +301,10 @@ function fidsFeedDownText(iata, lang, o) {
   try {
     if (key !== 'feedUnavailable') {
       txt = BoardStrings.fmt(key, lang, { AIRPORT: fidsFeedNoticeName(iata, lang, o.name) }, true) || '';
-      if (txt && o.time) txt += ' ' + BoardStrings.fmt('feedLastUpdate', lang, { TIME: o.time }, true);
+      // The last update follows the sentence as one piece (no-break spaces
+      // inside it): a long sentence wraps, and the time must not be left
+      // alone on a line of its own, cut off from "Last update".
+      if (txt && o.time) txt += ' ' + String(BoardStrings.fmt('feedLastUpdate', lang, { TIME: o.time }, true)).replace(/ /g, '\u00A0');
     }
     if (!txt) txt = o.time ? BoardStrings.fmt('feedStale', lang, { TIME: o.time }, true) : BoardStrings.bs('feedUnavailable', lang);
   } catch (e) { txt = ''; }

@@ -38940,7 +38940,14 @@ function _fidsFeedNoticeHalfHtml(ap, lg) {
   var name = String(fidsFeedNoticeName(ap, lg) || '');
   var at = name ? txt.indexOf(name) : -1;
   if (at < 0) return fidsEscHtml(txt);
-  return fidsEscHtml(txt.slice(0, at)) + '<bdi class="ffn-ap">' + fidsEscHtml(name) + '</bdi>' + fidsEscHtml(txt.slice(at + name.length));
+  // The mark that belongs to the name goes inside it: the colon that sets
+  // the name off (after a no-break space in French) and the Japanese topic
+  // particle. On a phone the name is one block (display-overrides.css, at
+  // 700 px and under), and a colon left outside it opened the next line.
+  var end = at + name.length;
+  var mark = /^(?:\u00A0?[:\uFF1A]|\u306F)/.exec(txt.slice(end));
+  if (mark) end += mark[0].length;
+  return fidsEscHtml(txt.slice(0, at)) + '<bdi class="ffn-ap">' + fidsEscHtml(txt.slice(at, end)) + '</bdi>' + fidsEscHtml(txt.slice(end));
 }
 function _fidsFeedPairHtml(key, asOf) {
   try {
