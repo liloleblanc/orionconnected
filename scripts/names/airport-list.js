@@ -2,7 +2,7 @@
 'use strict';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// THE LIST OF EVERY AIRPORT THE BOARDS CAN NAME, WORLDWIDE (v24166)
+// THE LIST OF EVERY AIRPORT THE BOARDS CAN NAME, WORLDWIDE (v24167)
 //
 //   node scripts/names/airport-list.js      writes docs/airport-names.md
 //
@@ -11,7 +11,7 @@
 //   · the airports CITY and CITY_FR name (fids-current/js/fids-core.js);
 //   · the airports the map's table names (fids-current/js/earth-places.js
 //     NAME, label): the ones marked +. The boards read them for the Americas
-//     from v24152, and for every place of the world from v24166, when the
+//     from v24152, and for every place of the world from v24167, when the
 //     table was filled with every airport OurAirports gives an IATA code.
 // The list is the whole board script run in a page of its own (no screen, no
 // network, no timers), asked for each code's row as a departures row prints
@@ -213,7 +213,7 @@ function markdown(rows) {
     '  written in the language on screen, and is listed in English only, as OurAirports names the country).',
     '- **+** marks the ' + n(added) + ' airports the boards name from the map\'s table of places',
     '  (`fids-current/js/earth-places.js`, from OurAirports, public domain): the airports of the Americas since',
-    '  v24152, and every other since v24166, when the table was filled with every airport OurAirports gives an',
+    '  v24152, and every other since v24167, when the table was filled with every airport OurAirports gives an',
     '  IATA code (read 2026-11-18). Before that they printed their three-letter code: a gate to Río Hato read "Rih",',
     '  a gate at Orlando to St. Louis Downtown "CPS", the gates at Sydney "Apw" for Apia. The other',
     '  ' + n(rows.length - added) + ' are named by the board\'s own tables (`CITY` and `CITY_FR` in `fids-current/js/fids-core.js`).',

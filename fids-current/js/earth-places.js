@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    earth-places.js — EVERY OTHER PLACE THE BOARDS CAN MEET, FOR THE MAP UNDER
-   THE ROWS (v24070), AND ITS NAME ON EVERY SCREEN (v24166)
+   THE ROWS (v24070), AND ITS NAME ON EVERY SCREEN (v24167)
 
    The map under the rows (fids-earth.js) draws a place's route only where it
    has the place's position and a name for it, and prints the time there only
@@ -15,12 +15,21 @@
    country table (_IATA_CC_GROUPS) and its other airport tables, every code
    the live boards' rows were recorded with (2026-10-19), every airport
    with airline service and an IATA code (OurAirports: scheduled_service
-   yes), and since v24166 every other airport, airfield, heliport and
+   yes), and since v24167 every other airport, airfield, heliport and
    seaplane base OurAirports gives an IATA code (read 2026-11-18): charters,
    ferries, diversions and general aviation land at them too.
 
-   THE POSITIONS AND THE CLOCKS ARE THE MAP'S ALONE: only fids-earth.js
-   reads AT and ZONE.
+   THE CLOCKS ARE THE MAP'S ALONE: only fids-earth.js reads ZONE.
+
+   THE POSITIONS ARE THE MAP'S AND THE WEATHER'S. fids-earth.js reads AT to
+   draw a place, and the one lookup the weather is asked through reads it
+   too, last, after the board's own three tables of positions (fids-core.js
+   _placeLatLon: COORDS, AIRPORT_COORDS, GATE_AP, then AT; app.html
+   wxPlaceAt: AIRPORT_COORDS, then AT), so that a place this table alone
+   places has its weather (tests/weather-every-place.test.js). Nothing else
+   reads AT, and no code stands in AT and in another of those tables. A
+   place named below and left out of AT on purpose (EBM, KUB, KRV) has no
+   route on the map and no weather: its weather is never asked at a guess.
 
    THE NAMES ARE THE BOARDS' TOO, EVERYWHERE. A gate to Río Hato printed
    'Rih' and its map 'To RIH' (v24152 named the 1,055 places of the
@@ -109,7 +118,7 @@
           writes them. A city's second airport takes the city's French name
           from CITY_FR (OF, below), never from here.
    IN     where 189 of those names are another place's too, a place CITY
-          names elsewhere (v24073; v24166 for the places read 2026-11-18),
+          names elsewhere (v24073; v24167 for the places read 2026-11-18),
           read without accents, case, apostrophes or the difference between
           St and Saint (SJN St Johns in Arizona reads as St. John's, YYT):
           YHG Charlottetown in Labrador and Prince Edward Island's YYG, LOZ
@@ -160,7 +169,7 @@
           Hawaii); a place left with no zone on purpose (NONE) by its
           longitude, between 170°W and 30°W (Ontario's far north and
           south-west Amazonas, never Sakha). It was the limit of the names
-          from v24152 to v24166, and is no longer one.
+          from v24152 to v24167, and is no longer one.
    OF     246 of the others are a city's own other airport: each with the
           code of its city's airport in CITY, the nearest of that name,
           within 100 km (Coleman Young and Willow Run for Detroit, Lakefront
@@ -2793,7 +2802,7 @@
   }
   // THE AMERICAS: by a zone's name, and a place of this table by its zone,
   // or with none on purpose by its longitude (170°W to 30°W). No longer a
-  // limit on the names (v24166): the 1,055 places the boards named first
+  // limit on the names (v24167): the 1,055 places the boards named first
   // (v24152), whose prints the tests hold as they were.
   var ISLES = /^(?:Atlantic\/(?:Bermuda|Stanley|South_Georgia)|Pacific\/(?:Galapagos|Easter|Honolulu))$/;
   function americasZone(z) {
@@ -2837,7 +2846,7 @@
     return own(ofCity, c) ? ofCity[c] : '';
   }
   // THE NAME THE BOARDS AND THE APP PRINT for a place that CITY and
-  // CITY_FR do not name, anywhere in the world (v24166; the Americas alone
+  // CITY_FR do not name, anywhere in the world (v24167; the Americas alone
   // from v24152), or '' (a code this table does not name either: they print
   // it as they always have). cityOf(code, lang): the board's own name for a
   // code in a language, in its tables; ask(country, lang): a country's name

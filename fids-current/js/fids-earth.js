@@ -43,7 +43,7 @@
        (js/earth-places.js NAME, v24070). (Its names are now printed by
        the rows and every other screen too, where the board's tables have
        none: fids-core.js _placeName; the Americas from v24152, everywhere
-       from v24166.)
+       from v24167.)
        They are placed by the longest of the board's languages, so a
        name never moves when the board turns language: only its text
        changes. A name keeps 6 px clear of the routes where it can, never
@@ -156,7 +156,7 @@
   var BLOB_BUDGET = 8e6;            // compressed pictures kept at hand, bytes
   var RETRY_MS = 600000;            // a floor with no picture is tried again after this
   var WAIT_MS = 60000;              // a planet not up by then: the old backdrop meanwhile
-  var PLACES_URL = '/js/earth-places.js?v=24166';   // every other place's position and zone (loadPlaces)
+  var PLACES_URL = '/js/earth-places.js?v=24167';   // every other place's position and zone (loadPlaces)
   var PLACES_WAIT_MS = 6000;        // the most a floor waits for them before it is drawn without
   var HALO = '#020a1c';
 
@@ -1665,7 +1665,9 @@
   // position has no route, as before). (The board pages now load the table
   // themselves, before the core, which prints its names where the board
   // tables have none: fids-core.js _placeName. The floor then finds it here and loads
-  // nothing; its positions and clocks are still read by the floor alone.)
+  // nothing; its clocks are still read by the floor alone. Its positions
+  // are read once more, by the lookup the weather is asked through, after
+  // the board's own tables: fids-core.js _placeLatLon, app.html wxPlaceAt.)
   var PLACES = null, placesAsked = 0;
   function loadPlaces() {
     if (placesAsked) return;
@@ -1729,7 +1731,7 @@
       normalize: typeof normalizeDisplayCity === 'function' ? normalizeDisplayCity : null,
       inTables: function (c) { try { return !!((typeof CITY !== 'undefined' && CITY[c]) || (typeof CITY_FR !== 'undefined' && CITY_FR[c])); } catch (e) { return false; } },
       // (v24070: the floor's own table, js/earth-places.js, once loaded;
-      // v24166: in the language on screen, Moscou on a French board)
+      // v24167: in the language on screen, Moscou on a French board)
       placeName: function (c, l) { return (PLACES && PLACES.nameOf) ? PLACES.nameOf(c, l) : ''; },
       // (v24073: where a name of it is another place's too, and a
       // country's name in a language of the board's)
