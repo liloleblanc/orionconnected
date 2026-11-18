@@ -40,9 +40,10 @@
        is now or later, not gone, not cancelled. An overdue row is never it.
      · Names are the rows' own (formatCityIata, the language on screen); a
        place CITY and CITY_FR do not name is named by the floor's own table
-       (js/earth-places.js NAME, v24070). (Its names of the Americas are
-       now printed by the rows and every other screen too, where the
-       board's tables have none: fids-core.js _placeNameAm.)
+       (js/earth-places.js NAME, v24070). (Its names are now printed by
+       the rows and every other screen too, where the board's tables have
+       none: fids-core.js _placeName; the Americas from v24152, everywhere
+       from v24166.)
        They are placed by the longest of the board's languages, so a
        name never moves when the board turns language: only its text
        changes. A name keeps 6 px clear of the routes where it can, never
@@ -155,7 +156,7 @@
   var BLOB_BUDGET = 8e6;            // compressed pictures kept at hand, bytes
   var RETRY_MS = 600000;            // a floor with no picture is tried again after this
   var WAIT_MS = 60000;              // a planet not up by then: the old backdrop meanwhile
-  var PLACES_URL = '/js/earth-places.js?v=24165';   // every other place's position and zone (loadPlaces)
+  var PLACES_URL = '/js/earth-places.js?v=24166';   // every other place's position and zone (loadPlaces)
   var PLACES_WAIT_MS = 6000;        // the most a floor waits for them before it is drawn without
   var HALO = '#020a1c';
 
@@ -1662,8 +1663,8 @@
   // before it draws, so its first planet is framed for every place it can
   // name; a table that is late or fails is drawn without (a place with no
   // position has no route, as before). (The board pages now load the table
-  // themselves, before the core, which prints its names of the Americas:
-  // fids-core.js _placeNameAm. The floor then finds it here and loads
+  // themselves, before the core, which prints its names where the board
+  // tables have none: fids-core.js _placeName. The floor then finds it here and loads
   // nothing; its positions and clocks are still read by the floor alone.)
   var PLACES = null, placesAsked = 0;
   function loadPlaces() {

@@ -650,7 +650,7 @@ test('a place is never cut inside its name', () => {
   assert.match(APP, /\.pl-in\{display:block;margin-inline-start:-\.8em;\}/);
   // (v24152: with the card's own note that its code was cut from an ICAO
   // code, which the feed did not send: placeOf then reads the app's own
-  // names alone for it; tests/americas-airport-names.test.js)
+  // names alone for it; tests/airport-names.test.js)
   assert.match(src('rowHtml'), /placeHtml\(placeOf\(f\.cityIata,f\.cityName,f\.cityCut===true\)\)/);
   assert.match(src('openFlight'), /placeHtml\(placeOf\(f\.cityIata,f\.cityName,f\.cityCut===true\)\)/);
   // no city in the app's own table carries an airport's name any more

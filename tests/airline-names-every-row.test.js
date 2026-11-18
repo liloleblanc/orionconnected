@@ -155,6 +155,7 @@ function printed(f) {
 // ── every recorded feed row, in the mapper's shape ─────────────────────────
 // Files of tests/fixtures that hold no feed rows, and what they hold instead.
 const NOT_FEED_ROWS = {
+  'americas-names-v24152.tsv': 'airport codes and the names the boards printed for them at v24152: no feed rows',
   'app-phone-fit-320.json': 'measurements of the phone app',
   'belt-wordmark-rows.json': 'ink profiles of the wordmark art (rows of pixels)',
   'city-tables-v24066.json': 'the city name tables of v24066 (REX there is Reynosa, an airport)',
@@ -164,7 +165,9 @@ const NOT_FEED_ROWS = {
   'gate-marks-origin-main.json': 'what the marks beside the gate orbs drew, by code: no feed rows',
   'gate-header-names.json': 'the width of each airline name in the header of a gate, measured: no feed rows',
   'header-band.json': 'band colours',
+  'live-codes-2026-11-18.json': 'airport codes the live boards met, with airports and the names their feeds sent: no airline, no rows',
   'name-fit-model.json': 'measured sizes of names',
+  'ourairports-iata-2026-11-18.txt': 'airport codes, by country',
   'phx-capture-headers.txt': 'the headers of a capture',
   'rows-v24067.json': 'airports as feeds name them ([iata, icao, name]); no airline on them',
   'sun-usno-2026.json': 'sunrise tables',

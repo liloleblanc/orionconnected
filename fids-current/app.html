@@ -6,7 +6,7 @@
 <!-- v24145 — host-airport.js first: the desktop request below builds its
      board link with fidsBoardUrl, and the note above the title says why the
      app loads this file at all. -->
-<script src="js/host-airport.js?v=24165"></script>
+<script src="js/host-airport.js?v=24166"></script>
 <script>
 /* v24139 — A PHONE THAT ASKS ITS BROWSER FOR THE DESKTOP SITE GETS THE BOARD.
    Request desktop site on the app only reloaded the app: the browser asks
@@ -52,7 +52,7 @@
      before the app resolves its airport, hence the head. -->
 <title>Airport Companion</title>
 <!-- the two faces of the hotel lists (Playfair Display, Montserrat: SIL OFL), shared with the cards of the gates -->
-<link rel="stylesheet" href="css/hotel-list-card.css?v=24165">
+<link rel="stylesheet" href="css/hotel-list-card.css?v=24166">
 <style>
   /* v24030 — the boards' own face, Bricolage Grotesque (SIL OFL), from this
      site's own files (the boards' font.css faces), not Inter from Google */
@@ -617,15 +617,15 @@
 </div>
 
 <!-- v24030 — the boards' store: the clock rule (boardTime) and their words -->
-<script src="js/board-strings.js?v=24165"></script>
-<script src="js/shared-names.js?v=24165"></script>
-<!-- the names of the places of the Americas that the shared names do not have (placeOf) -->
-<script src="js/earth-places.js?v=24165"></script>
-<script src="data/airline-colors.js?v=24165"></script>
-<script src="js/feed-router.js?v=24165"></script>
+<script src="js/board-strings.js?v=24166"></script>
+<script src="js/shared-names.js?v=24166"></script>
+<!-- the names of the places, anywhere, that the shared names do not have (placeOf) -->
+<script src="js/earth-places.js?v=24166"></script>
+<script src="data/airline-colors.js?v=24166"></script>
+<script src="js/feed-router.js?v=24166"></script>
 <!-- the hotel lists: the lists of a city and their rules (season, areas), shared with the
      cards of the gates -->
-<script src="js/hotel-list-card.js?v=24165"></script>
+<script src="js/hotel-list-card.js?v=24166"></script>
 <script>
 const PROXY='https://fids-proxy.n-leblanc1984.workers.dev';
 const SVG={
@@ -805,11 +805,13 @@ function apSub(code,langOnly){
 }
 // A place as its two parts: the city (CITY, then the feed's own name, then
 // the code) and the airport's own name where its city has two of ours
-// A PLACE OF THE AMERICAS THAT CITY DOES NOT NAME. A flight to Río Hato read
-// 'Rih' on the gate: 1,055 places of the Americas had a name only the map
-// under the boards' rows could read (js/earth-places.js NAME, OurAirports).
-// The boards now print those names where their tables have none, and so
-// does the app, here and nowhere else: after CITY, before the feed's own
+// A PLACE THAT CITY DOES NOT NAME. A flight to Río Hato read 'Rih' on the
+// gate, and one to St. Louis Downtown 'CPS': thousands of places had a name
+// only the map under the boards' rows could read (js/earth-places.js NAME,
+// OurAirports), or none at all. The boards now print those names, for every
+// place of the world the table names (v24166; the Americas alone from
+// v24152), where their tables have none, and so does the app, here and
+// nowhere else: after CITY, before the feed's own
 // words, as the table gives it (label: with its state, province or country
 // where the name is another place's too, 'London, KY', the country in the
 // app's language). Never merged into CITY, so a name with no code reads as
@@ -817,7 +819,7 @@ function apSub(code,langOnly){
 // table: a row with no IATA code is read by the last three letters of its
 // ICAO code (adbToCard), which is often another place's (Belgrade's LYBE
 // reads YBE, Uranium City). Such a code is noted in _CODE_CUT, as the boards
-// note it (fids-core.js _placeAmCut), and prints as before.
+// note it (fids-core.js _placeCut), and prints as before.
 // A CODE THE FEED HAS ITSELF SENT OUTRANKS THAT NOTE (_CODE_SENT), as on the
 // boards: the note alone lasted as long as the page, and one row with CYHI
 // and no IATA code took the name away from every row the feed codes YHI. A
@@ -833,7 +835,11 @@ function placeOf(code,feedName,cut){
     const off=cut===true||(typeof _CODE_CUT!=='undefined'&&_CODE_CUT[c]&&!(typeof _CODE_SENT!=='undefined'&&_CODE_SENT[c]));
     if(P&&P.label&&!CITY[c]&&!off)am=String(P.label(c,langRes(),null,function(cc,l){return new Intl.DisplayNames([BoardStrings.intl(l)],{type:'region'}).of(cc)||'';})||'');
   }catch(e){am='';}
-  const city=CITY[c]||am||(feedName?_tcCity(feedName):'')||c||'—';
+  // (v24166: the code passengers see for one of our own airports, MET for
+  // YHU, is that airport: host-airport.js)
+  let own='';
+  try{const r=window.fidsRealIata?String(window.fidsRealIata(c)||c).toUpperCase():c;if(r!==c&&CITY[r])own=CITY[r];}catch(e){own='';}
+  const city=CITY[c]||own||am||(feedName?_tcCity(feedName):'')||c||'—';
   return {c:city,q:(city!==c&&city!=='—')?apSub(c):''};
 }
 // v24044 — A PLACE THE FEED NAMED BUT DID NOT CODE. Victoria's page prints
@@ -1699,7 +1705,7 @@ function wxHtml(code){if(!WX_ON||!code)return '';const t=wxTemp(code);return '<s
 function _coords(){
   if(window.AIRPORT_COORDS)return Promise.resolve(window.AIRPORT_COORDS);
   if(!_coordsP)_coordsP=new Promise(function(ok){
-    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24165';
+    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24166';
     sc.onload=function(){ok(window.AIRPORT_COORDS||{});};sc.onerror=function(){_coordsP=null;ok({});};
     document.head.appendChild(sc);
   });
@@ -1942,7 +1948,7 @@ function adbToCard(f,dir,aheadMs){
   let durMin=0;
   if(depU&&arrU){const d=(new Date(arrU.replace(' ','T'))-new Date(depU.replace(' ','T')))/60000; if(d>0&&d<24*60)durMin=Math.round(d);}
   // (a code the feed did not send, cut from its ICAO code below, takes no
-  // name from the table of the Americas; a code it sent is noted as its own
+  // name from the table of places; a code it sent is noted as its own
   // and outranks that; the card that was cut carries it, cityCut: placeOf)
   const cityCut=!!(other.airport&&!other.airport.iata&&other.airport.icao);
   if(cityCut)_CODE_CUT[String(other.airport.icao).slice(1).toUpperCase()]=1;
@@ -2343,8 +2349,8 @@ async function loadBrand(code){
 }
 // An airport the picker does not list (a link to one with no feed of ours)
 // is still shown as itself, with no live data — never as Moncton
-// (named as the header names it, through placeOf: a place of the Americas
-// the app's own list does not name read as its bare code here, 'RIH', under
+// (named as the header names it, through placeOf: a place the app's own
+// list does not name read as its bare code here, 'RIH', under
 // a header that read 'Río Hato')
 function ensureOption(code){
   const sel=document.getElementById('apSelect');
