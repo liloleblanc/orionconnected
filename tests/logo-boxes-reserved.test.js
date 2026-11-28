@@ -297,7 +297,7 @@ test('the gate band: the SkyTeam badge is a square of its height before its file
   assert.ok(top >= 4 && top > ids(heightRule), top + ' x :not');
   const r = body(reserve[0]);
   assert.match(r, /aspect-ratio: 1 \/ 1 !important;/);
-  assert.match(r, new RegExp('min-width: ' + h[1].replace(/[()]/g, '\\$&') + ' !important;'), 'the width floor is the height clamp itself');
+  assert.ok(r.includes('min-width: ' + h[1] + ' !important;'), 'the width floor is the height clamp itself: ' + r);
   assert.match(reserve[0], /\.g8-wrap img\.g8-r1-star\.g8-r1-alliance-skyteam \{$/, 'every band, the takeover band included');
   assert.doesNotMatch(reserve[0], /g8-takeover/);
   for (const l of lines.filter((x) => x !== reserve[0])) assert.ok(ids(l) < top, l);

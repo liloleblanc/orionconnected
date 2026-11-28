@@ -64,8 +64,22 @@ function attr(tag, name) {
   return m ? (m[1] != null ? m[1] : m[2]) : null;
 }
 
+// the text outside XML comments, read once from the start: a comment ends at the first -->
+// after it opens, and what is left is never read again as the start of another comment
+function withoutComments(t) {
+  let out = '', i = 0;
+  for (;;) {
+    const a = t.indexOf('<!--', i);
+    if (a === -1) return out + t.slice(i);
+    out += t.slice(i, a);
+    const b = t.indexOf('-->', a + 4);
+    if (b === -1) return out;   // a comment never closed runs to the end
+    i = b + 3;
+  }
+}
+
 function svgRatio(text) {
-  const t = String(text).replace(/^\uFEFF/, '').replace(/<!--[\s\S]*?-->/g, '');
+  const t = withoutComments(String(text).replace(/^\uFEFF/, ''));
   const m = /<svg\b[^>]*>/i.exec(t);
   if (!m) return null;
   const tag = m[0];
