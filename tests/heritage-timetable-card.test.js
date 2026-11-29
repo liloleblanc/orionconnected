@@ -125,6 +125,7 @@ test('the card: the Air Nova timetable of 1987, a poster under the pair the cove
   assert.deepEqual(m.airports, ATLANTIC, 'the twelve airports of Air Nova, written out');
   assert.deepEqual(m.airports, byKey['air-nova'].airports, 'the list of the Air Nova card');
   for (const f of ['aircraft', 'heading', 'type', 'credit', 'gates']) assert.equal(m[f], undefined, 'no ' + f);
+  assert.equal(m.posterSize, undefined, 'no posterSize: the frame keeps the default of the stylesheet, the proportions of this cover');
   assert.deepEqual([m.file, m.endorsement], [byKey['air-nova'].file, byKey['air-nova'].endorsement], 'the pair of the Air Nova card');
   for (const f of [m.file, m.endorsement, m.poster]) assert.ok(fs.existsSync(path.join(ROOT, 'fids-current', f.replace(/^\//, ''))), f + ' is on disk');
   // a record the tests can read: literals only
@@ -213,7 +214,9 @@ test('the card as drawn: the cover in a frame of its own in place of the sky, th
 test('every other card is drawn as it was: the sky, its clip and its aeroplane, from the same text', () => {
   const body = lift('_renderHeritageCard');
   // the poster branch lives inside the renderer, which the tests lift alone
-  assert.match(body, /var scene = mark\.poster\n\s+\? '<div class="hcard-poster" aria-hidden="true"><img class="hcard-poster-img" src="' \+ esc\(mark\.poster\) \+ '" alt=""'/, 'the poster, when the record names one');
+  // 2026-11-29 — the frame carries the proportions of its picture when the record gives them
+  // (posterSize, tests/heritage-canadian-pacific-737-card.test.js); this cover gives none
+  assert.match(body, /var scene = mark\.poster\n\s+\? '<div class="hcard-poster" aria-hidden="true"' \+ _pAr \+ '><img class="hcard-poster-img" src="' \+ esc\(mark\.poster\) \+ '" alt=""'/, 'the poster, when the record names one');
   assert.match(body, /\+ scene\n\s+\+ {3}'<div class="hcard-kicker">'/, 'the scene before the kicker');
   assert.match(body, /<div class="hcard-sky" aria-hidden="true" style="--g8-pace:' \+ \(typeof _skyPace === 'function' \? _skyPace\(\) : 1\) \+ '">/, 'the sky opening, as before');
   const b = board();
@@ -240,7 +243,9 @@ test('the cover has its own place in the stylesheet: the frame of the sky window
   const sky = rule('.hcard-wrap .hcard-sky');
   const frame = rule('.hcard-wrap .hcard-poster');
   assert.equal(frame.ids, sky.ids, 'at the weight of the sky rules (' + sky.ids + ' ids)');
-  for (const decl of ['display: block !important', 'flex: 0 0 auto !important', 'height: 42% !important', 'aspect-ratio: 2272 / 1719 !important',
+  // 2026-11-29 — the proportions are the picture of the card, written on the frame (--hcard-poster-ar),
+  // with this cover as the default: a record that gives no size, as this one, keeps 2272 / 1719
+  for (const decl of ['display: block !important', 'flex: 0 0 auto !important', 'height: 42% !important', 'aspect-ratio: var(--hcard-poster-ar, 2272 / 1719) !important',
     'width: auto !important', 'max-width: 100% !important', 'margin: 0 auto clamp(10px, min(2vh, 2.2vw), 30px) !important',
     'border-radius: clamp(10px, min(1.6vh, 1.7vw), 22px) !important', 'overflow: hidden !important', 'background: transparent !important']) {
     assert.ok(frame.body.includes(decl), 'the frame: ' + decl);

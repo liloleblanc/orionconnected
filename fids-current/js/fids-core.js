@@ -70032,6 +70032,10 @@ var _WXLBL = {
 //                   card then has no aeroplane and starts no sky clip.
 //   endorsementName the name of the endorsement picture, for anything that
 //                   cannot draw it, as name is for the mark.
+//   posterSize      the width and height of the poster picture, [W, H], so
+//                   the frame takes its proportions (--hcard-poster-ar); a
+//                   poster card without it keeps the proportions of the 1987
+//                   timetable cover, the default of the stylesheet.
 var HERITAGE_MARKS = [
   {
     key: 'air-atlantic',
@@ -71700,8 +71704,20 @@ function _renderHeritageCard(el) {
     // the card and takes the frame away, as the aeroplane does. Without one it
     // is the sky below, as it always was; a poster card never asks for an
     // aeroplane picture and never starts the clip.
+    // 2026-11-29 — THE FRAME TAKES THE PROPORTIONS OF ITS OWN PICTURE. A record
+    // may give the width and height of its poster (posterSize: [W, H]), and the
+    // frame then carries them as --hcard-poster-ar, which the stylesheet reads
+    // for its aspect-ratio. Both are made numbers, and nothing is written unless
+    // both are finite and above zero: a record that gives no size, or a size
+    // that is not one, keeps the default of the stylesheet, the 2272 / 1719 of
+    // the 1987 timetable cover.
+    var _pSize = Array.isArray(mark.posterSize) ? mark.posterSize : [];
+    var _pW = Number(_pSize[0]), _pH = Number(_pSize[1]);
+    var _pAr = (isFinite(_pW) && _pW > 0 && isFinite(_pH) && _pH > 0)
+      ? ' style="--hcard-poster-ar:' + _pW + ' / ' + _pH + '"'
+      : '';
     var scene = mark.poster
-      ? '<div class="hcard-poster" aria-hidden="true"><img class="hcard-poster-img" src="' + esc(mark.poster) + '" alt=""'
+      ? '<div class="hcard-poster" aria-hidden="true"' + _pAr + '><img class="hcard-poster-img" src="' + esc(mark.poster) + '" alt=""'
         + ' onerror="this.closest(\'.hcard-wrap\').classList.add(\'hcard-noplane\');this.parentNode.remove();"></div>'
       : ''
       // The five layers of the gate aircraft scene, in its order: the sky plate
