@@ -28,3 +28,18 @@ Supplied 2026-11-18: an emblem (a big blue gull and a small white gull on light 
 
 Open item: the small white gull reads at about 1.6 to 1 on the light blue, faint at 32 and 22 px.
 It is drawn as supplied and is not recoloured.
+
+## Lufthansa City Airlines (VL)
+
+Supplied 2026-11-18: an emblem (the crane of Lufthansa in its ring, in `#05164D`, on a clear ground)
+and the lettering (Lufthansa in `#05164D`, City Airlines in `#6E8BB7`). The files were named
+CityLine, but the lettering reads Lufthansa City Airlines, the airline of the Lufthansa group whose
+code is VL (Lufthansa CityLine is CL). Its ICAO designator is not confirmed on any source this
+project reads, so no table folds a three-letter code to VL and the tile is filed under a name that
+is not a designator.
+
+| Installed file | Original | MD5 of the original | What was changed |
+| --- | --- | --- | --- |
+| `fids-current/logos/airline-tiles/LufthansaCityAirlines-Emblem.svg` | `Lufhtansa_CityLine_Emblem.svg` | `43e69add84e517d1ee1f471af7840801` | The crane alone: its subpath copied byte for byte, the two circles of the ring removed (no circle inside a circle). Set on the yellow ground of the Lufthansa tile (`#FFAD00`, from `airline-tiles/DLH.svg`, the one colour not in the supplied file), at 0.208 so it is as wide as the crane of that tile, the centre of its ring on the centre of the tile. |
+| `fids-current/logos/airlines/european/lufthansa-city-airlines-wordmark-dark.svg` | `Lufhansa_CityLine.svg` | `fe7fe13b13f016149608be9752109ae3` | The drawing-app artboard frame left out, and a copy of the crane and its ring that sat above the artboard. The frame fitted to the ink (`83.987 44.79 3986.113 367.21`), its size in points dropped. For light grounds. |
+| `fids-current/logos/airlines/european/lufthansa-city-airlines-wordmark-light.svg` | `Lufhansa_CityLine.svg` | `fe7fe13b13f016149608be9752109ae3` | The white cut: both inks in white, for dark grounds. |

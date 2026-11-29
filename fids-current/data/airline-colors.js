@@ -61,6 +61,9 @@ window.AIRLINE_BRAND_COLORS = {
 
   /* ── International ──────────────────────────────────────────────────── */
   'LH': { r1:'#05164D', r1Text:'#FFFFFF', r2:'#FFB81C', body:'#F1F2F4', bodyText:'#05164D' }, // Lufthansa
+  // Lufthansa City Airlines, from the supplied lettering and emblem: the navy of Lufthansa for the bar, the yellow
+  // of its tile (the ground of the Lufthansa tile) for the tabs, the blue grey of City Airlines as the third colour.
+  'VL': { r1:'#05164D', r1Text:'#FFFFFF', r2:'#FFAD00', r3:'#6E8BB7', body:'#F1F2F4', bodyText:'#05164D' }, // Lufthansa City Airlines
   'BA': { r1:'#075AAA', r1Text:'#FFFFFF', r2:'#EB2226', body:'#EEF3F8', bodyText:'#075AAA' }, // British Airways
   'AF': { r1:'#051039', r1Text:'#FFFFFF', r2:'#ED1C24', body:'#EFF2F7', bodyText:'#051039' }, // Air France — bar in navy PMS 296 C, the value of the accent table and of its site
   'KL': { r1:'#003876', r1Text:'#FFFFFF', r2:'#00A1DE', body:'#EAF0F7', bodyText:'#003876' }, // KLM

@@ -2,10 +2,10 @@
   "_meta": {
     "description": "Unified, browsable catalog of all static assets. Regenerable data per docs/ARCHITECTURE.md — run python3 scripts/assets/build-manifest.py fids-current; never hand-edit.",
     "generator": "scripts/assets/build-manifest.py",
-    "total": 3044,
+    "total": 3047,
     "by_category": {
       "ad": 9,
-      "airline": 1244,
+      "airline": 1247,
       "background": 193,
       "brand": 5,
       "hotel": 971,
@@ -4516,6 +4516,28 @@
       "ext": "svg"
     },
     {
+      "path": "/logos/airlines/european/lufthansa-city-airlines-wordmark-dark.svg",
+      "file": "lufthansa-city-airlines-wordmark-dark.svg",
+      "category": "airline",
+      "subcategory": "european",
+      "group": "Airlines — European",
+      "name": "lufthansa city airlines wordmark dark",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/airlines/european/lufthansa-city-airlines-wordmark-light.svg",
+      "file": "lufthansa-city-airlines-wordmark-light.svg",
+      "category": "airline",
+      "subcategory": "european",
+      "group": "Airlines — European",
+      "name": "lufthansa city airlines wordmark light",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
       "path": "/logos/airlines/european/lufthansa-monochrome-white.svg",
       "file": "lufthansa-monochrome-white.svg",
       "category": "airline",
@@ -8936,6 +8958,17 @@
       "iata": "",
       "country": "",
       "ext": "png"
+    },
+    {
+      "path": "/logos/airline-tiles/LufthansaCityAirlines-Emblem.svg",
+      "file": "LufthansaCityAirlines-Emblem.svg",
+      "category": "airline",
+      "subcategory": "tile",
+      "group": "Airline tile logos (row icons)",
+      "name": "LufthansaCityAirlines Emblem",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
     },
     {
       "path": "/logos/airline-tiles/LXJ.svg",

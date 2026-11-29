@@ -9668,6 +9668,9 @@ const AIRLINE_BRAND = {
   // Cape Air, from the supplied emblem: the blue of its gulls and its lettering for the field (white words
   // read on it), a darker step of that blue, and the light blue of the ground of its tile for the accent.
   '9K': { bg1:'#1F4FA2', bg2:'#14346B', bg3:'#255FC2', accent:'#A6D5EC', name:'Cape Air' },
+  // Lufthansa City Airlines, from the supplied lettering and emblem: the navy of Lufthansa for the field (white
+  // words read on it), a darker step of it, and the yellow of its tile, the ground of the Lufthansa tile, for the accent.
+  'VL': { bg1:'#05164D', bg2:'#030D2E', bg3:'#0A2470', accent:'#FFAD00', name:'Lufthansa City Airlines' },
   // The carriers with no row here: their Welcome card was the house navy. The ground of the card runs from
   // bg1, a dark colour of the airline, to bg2, white words on both; the accent is the colour of the rail
   // and of the frame of the card. bg1 is not the accent, but for Air Cote d Ivoire: the darkest green of
@@ -11822,6 +11825,7 @@ const AIRLINE_ACCENT = {
   'DM':'#520E77',   // v24150 — Arajet: the purple of its emblem and of its own site, the ground of its tile
   'YN':'#272626',   // v24150 — Air Creebec: the near black of the supplied palette (the ink of its emblem). The peach of the palette is too light for the white figures of the gate tab and the white glyphs of the rail
   '9K':'#1F4FA2',   // Cape Air: the blue of its gulls and its lettering. The light blue of its ground is too light for the white figures of the gate tab
+  'VL':'#05164D',   // Lufthansa City Airlines: the navy of its lettering and its crane. The yellow of its tile does not hold the white figures of the gate tab
   'FI':'#001B71',
   // ITA Airways. Held back when the tile was wired, because the only value
   // available then was the tile's own ground — and a tile agreeing with itself
@@ -15498,27 +15502,27 @@ window._ORB_TILE_GROUNDS = {
   'KAL':'#57BBEB', 'KAP':'#A6D5EC', 'KHV':'#5F3781', 'KLM':'#009FD9', 'KMM':'#AA0000', 'KNE':'#00BBB4',
   'KOR':'#0000FF', 'KQA':'#ED1C24', 'KZR':'#1C2B4F', 'LAM':'#DC1F02', 'LAN':'#0A004F', 'LAO':'#3660AB',
   'LBT':'#0054A5', 'LGL':'#00ABBF', 'LOG':'#E2241C', 'LOT':'#252668', 'LXJ':'#96262C', 'LZB':'#DCDDDE',
-  'MAS':'#174887', 'MAU':'#BE2239', 'MEA':'#007B5E', 'MGL':'#164194', 'MSR':'#00265D', 'MXY':'#001633',
-  'NAX':'#EB0324', 'NBT':'#C0DBF9', 'NJE':'#55555C', 'NKS':'#FFEC00', 'NOK':'#FFCC08', 'NOS':'#279BD4',
-  'NOZ':'#E6222E', 'NPT':'#1E2E5D', 'NSA':'#FFFFFF', 'NZ-Emblem':'#231F20', 'OMA':'#00728E', 'PAL':'#FFCC05',
-  'PAO':'#1A488D', 'PCM':'#0B3D91', 'PGT':'#FDC33C', 'PIA':'#064D2F', 'PSC':'#1F5FBF', 'PTR':'#042444',
-  'RAM':'#C20831', 'RBA':'#FFE600', 'REU':'#005695', 'RJA':'#6B6969', 'RNA':'#FA260F', 'ROT':'#003366',
-  'RWD':'#F9E20E', 'RXA':'#003F74', 'RYR':'#073590', 'RZO':'#6ECEF0', 'SAA':'#003DA5', 'SAS':'#2B3087',
-  'SBI':'#BED600', 'SCX':'#034484', 'SEJ':'#E51937', 'SEY':'#0065A4', 'SIA':'#1D4886', 'SJX':'#0F2D3C',
-  'SKU':'#59237F', 'SKW':'#1C4E9C', 'SKY':'#1E398D', 'SLM':'#CC1719', 'SOL':'#F9B617', 'SRQ':'#8ECAE0',
-  'STP':'#019901', 'SUD':'#EFE900', 'SVA':'#0A6937', 'SWA':'#304CB2', 'SWR':'#E60005', 'SXS':'#EE5F2A',
-  'SYR':'#172983', 'SZN':'#D41219', 'TAP':'#46A41A', 'TAR':'#D40000', 'TCV':'#6B4AA8', 'TGW':'#FFE900',
-  'TGZ':'#EB1F37', 'THA':'#370E62', 'THT':'#2DCCD3', 'THY':'#C90019', 'TKJ':'#008FDA', 'TOM':'#70CBF4',
-  'TRA':'#05CE78', 'TSC':'#00B3F0', 'TUA':'#009D3F', 'TUI':'#0B2D71', 'TVS':'#004289', 'TWI':'#00ACC8',
-  'UAE':'#D71921', 'UAL-sq':'#1414D2', 'UBA':'#582900', 'UPS':'#301506', 'UTY':'#0D2240', 'UZB':'#F8DA55',
-  'VBW':'#000000', 'VCV':'#EC6A18', 'VIR':'#66164A', 'VKG':'#383834', 'VLG':'#FFCC00', 'VOE':'#452325',
-  'VOI':'#000000', 'VOZ':'#E10A0A', 'VTE':'#003082', 'WIF':'#00602C', 'WJA':'#00AAA6', 'WSG':'#FFFFFF',
-  'ZMIL_AIO':'#1A1E3B', 'ZMIL_AME':'#C60B1E', 'ZMIL_ASF':'#C8102E', 'ZMIL_ASY':'#002F5E', 'ZMIL_BAF':'#ED2939', 'ZMIL_BFW':'#FFFFFF',
-  'ZMIL_BRS':'#000066', 'ZMIL_CEF':'#11457E', 'ZMIL_CFC':'#00005B', 'ZMIL_DAF':'#D00C33', 'ZMIL_EEF':'#000000', 'ZMIL_EGY':'#CE1126',
-  'ZMIL_FAF':'#C80000', 'ZMIL_FAG':'#74ACDF', 'ZMIL_FNF':'#FFFFFF', 'ZMIL_FPR':'#D91023', 'ZMIL_HAF':'#052355', 'ZMIL_HRZ':'#00288C',
-  'ZMIL_HVK':'#E30A17', 'ZMIL_IAF':'#FFFFFF', 'ZMIL_IAM':'#CE2B37', 'ZMIL_IFC':'#F15B25', 'ZMIL_KIW':'#002B5C', 'ZMIL_LAF':'#A00C1A',
-  'ZMIL_LYF':'#000000', 'ZMIL_NGR':'#008751', 'ZMIL_NOW':'#002868', 'ZMIL_RFF':'#DE0000', 'ZMIL_RFR':'#012169', 'ZMIL_RMF':'#3296FF',
-  'ZMIL_ROF':'#CE1126', 'ZMIL_RSF':'#00562A', 'ZMIL_SIV':'#FFFFFF', 'ZMIL_SUI':'#D52B1E'
+  'LufthansaCityAirlines-Emblem':'#FFAD00', 'MAS':'#174887', 'MAU':'#BE2239', 'MEA':'#007B5E', 'MGL':'#164194', 'MSR':'#00265D',
+  'MXY':'#001633', 'NAX':'#EB0324', 'NBT':'#C0DBF9', 'NJE':'#55555C', 'NKS':'#FFEC00', 'NOK':'#FFCC08',
+  'NOS':'#279BD4', 'NOZ':'#E6222E', 'NPT':'#1E2E5D', 'NSA':'#FFFFFF', 'NZ-Emblem':'#231F20', 'OMA':'#00728E',
+  'PAL':'#FFCC05', 'PAO':'#1A488D', 'PCM':'#0B3D91', 'PGT':'#FDC33C', 'PIA':'#064D2F', 'PSC':'#1F5FBF',
+  'PTR':'#042444', 'RAM':'#C20831', 'RBA':'#FFE600', 'REU':'#005695', 'RJA':'#6B6969', 'RNA':'#FA260F',
+  'ROT':'#003366', 'RWD':'#F9E20E', 'RXA':'#003F74', 'RYR':'#073590', 'RZO':'#6ECEF0', 'SAA':'#003DA5',
+  'SAS':'#2B3087', 'SBI':'#BED600', 'SCX':'#034484', 'SEJ':'#E51937', 'SEY':'#0065A4', 'SIA':'#1D4886',
+  'SJX':'#0F2D3C', 'SKU':'#59237F', 'SKW':'#1C4E9C', 'SKY':'#1E398D', 'SLM':'#CC1719', 'SOL':'#F9B617',
+  'SRQ':'#8ECAE0', 'STP':'#019901', 'SUD':'#EFE900', 'SVA':'#0A6937', 'SWA':'#304CB2', 'SWR':'#E60005',
+  'SXS':'#EE5F2A', 'SYR':'#172983', 'SZN':'#D41219', 'TAP':'#46A41A', 'TAR':'#D40000', 'TCV':'#6B4AA8',
+  'TGW':'#FFE900', 'TGZ':'#EB1F37', 'THA':'#370E62', 'THT':'#2DCCD3', 'THY':'#C90019', 'TKJ':'#008FDA',
+  'TOM':'#70CBF4', 'TRA':'#05CE78', 'TSC':'#00B3F0', 'TUA':'#009D3F', 'TUI':'#0B2D71', 'TVS':'#004289',
+  'TWI':'#00ACC8', 'UAE':'#D71921', 'UAL-sq':'#1414D2', 'UBA':'#582900', 'UPS':'#301506', 'UTY':'#0D2240',
+  'UZB':'#F8DA55', 'VBW':'#000000', 'VCV':'#EC6A18', 'VIR':'#66164A', 'VKG':'#383834', 'VLG':'#FFCC00',
+  'VOE':'#452325', 'VOI':'#000000', 'VOZ':'#E10A0A', 'VTE':'#003082', 'WIF':'#00602C', 'WJA':'#00AAA6',
+  'WSG':'#FFFFFF', 'ZMIL_AIO':'#1A1E3B', 'ZMIL_AME':'#C60B1E', 'ZMIL_ASF':'#C8102E', 'ZMIL_ASY':'#002F5E', 'ZMIL_BAF':'#ED2939',
+  'ZMIL_BFW':'#FFFFFF', 'ZMIL_BRS':'#000066', 'ZMIL_CEF':'#11457E', 'ZMIL_CFC':'#00005B', 'ZMIL_DAF':'#D00C33', 'ZMIL_EEF':'#000000',
+  'ZMIL_EGY':'#CE1126', 'ZMIL_FAF':'#C80000', 'ZMIL_FAG':'#74ACDF', 'ZMIL_FNF':'#FFFFFF', 'ZMIL_FPR':'#D91023', 'ZMIL_HAF':'#052355',
+  'ZMIL_HRZ':'#00288C', 'ZMIL_HVK':'#E30A17', 'ZMIL_IAF':'#FFFFFF', 'ZMIL_IAM':'#CE2B37', 'ZMIL_IFC':'#F15B25', 'ZMIL_KIW':'#002B5C',
+  'ZMIL_LAF':'#A00C1A', 'ZMIL_LYF':'#000000', 'ZMIL_NGR':'#008751', 'ZMIL_NOW':'#002868', 'ZMIL_RFF':'#DE0000', 'ZMIL_RFR':'#012169',
+  'ZMIL_RMF':'#3296FF', 'ZMIL_ROF':'#CE1126', 'ZMIL_RSF':'#00562A', 'ZMIL_SIV':'#FFFFFF', 'ZMIL_SUI':'#D52B1E'
 };
 // The tiles that are a flat square with a code set as text, and the code each one letters.
 window._ORB_TILE_LETTERS = {
@@ -15571,6 +15575,7 @@ window._GATE_ORB_LOOKS = {
   'YN':  { ink: '#272626' },
   'DM':  { ink: '#520E77' },
   '9K':  { ink: '#1F4FA2' },
+  'VL':  { ink: '#05164D' },
   '3H':  { ink: '#F1471D', code: '#231F20' },
   'AIE': { ink: '#F1471D', code: '#231F20' },
   // approved as drawn: a white mark and white glyphs on the blue of the brand
@@ -17543,6 +17548,9 @@ var AIRLINE_EMBLEM_FILES = window._AIRLINE_EMBLEM_FILES = {
         // farthest point 0.95 of the radius). The whole emblem is drawn on the map hold alone, the one
         // surface large enough to read its words and the one that never turns like a coin.
         '9K':  '/logos/airline-tiles/KAP.svg',
+        // Lufthansa City Airlines: its crane on the yellow of the Lufthansa tile, as DLH.svg draws the crane of
+        // Lufthansa, the ring of the supplied emblem left out: the edge of the orb is its one circle.
+        'VL':  '/logos/airline-tiles/LufthansaCityAirlines-Emblem.svg',
         // US majors — symbol-only emblems (rendered white on the accent badge)
         // v23394 — was united-globe-clean.svg, which is fill="#FFFFFF" and
         // NOTHING else. Every surface falling through to this map drew a white
@@ -35605,6 +35613,7 @@ const AIRLINE_NAME = {
   'ITY': 'ITA Airways',             // same shape: the ICAO form of AZ
   'LF':  'Contour Airlines',        // 39 flights at DEN
   'KG':  'Denver Air Connection',   // 32 at DEN
+  'VL':  'Lufthansa City Airlines', // of the Lufthansa group, in its own name and lettering
   'JX':  'STARLUX Airlines',        // has symbols/airlines/JX.svg already
   'AN':  'Advanced Air',
   '4B':  'Boutique Air',
@@ -35797,6 +35806,7 @@ const IATA_TO_TILE_ICAO = {
   '9K':'KAP',   // Cape Air: its two gulls on the light blue of the supplied emblem, the line of words left out
   // Europe
   'LH':'DLH',  'BA':'BAW',  'AF':'AFR',  'KL':'KLM',  'VS':'VIR',
+  'VL':'LufthansaCityAirlines-Emblem',   // Lufthansa City Airlines: its crane on the yellow of the Lufthansa tile, the ring of the supplied emblem left out
   // AZ is ITA Airways, not Alitalia: Alitalia stopped flying in October 2021
   // and ITA took over the code. Both name tables already said ITA and the ICAO
   // normaliser already folded ITY into AZ — only this pointer still named
@@ -36053,6 +36063,7 @@ const IATA_TO_WORDMARK = {
   // white. The file is already tight: its ink fills 100% of the box, so it
   // needed no crop the way easyJet and Etihad did.
   'LH': 'lufthansa',
+  'VL': 'lufthansa-city-airlines',   // Lufthansa City Airlines: the supplied lettering, Lufthansa in its navy and City Airlines in its blue grey for light grounds, white for dark
   // v23371 - Austrian. Red #dc0d15, so -light is reversed to white.
   'OS': 'austrian',
   // v23374 - SAS. Supplied fill #000099 is a deep blue that would disappear
@@ -36318,6 +36329,7 @@ const LOGO_SUBFOLDER = {
   'copa-wordmark-light.svg':'airlines/asian-other', 'copa-wordmark-dark.svg':'airlines/asian-other',
   'arajet-wordmark-light.svg':'airlines/asian-other', 'arajet-wordmark-dark.svg':'airlines/asian-other', 'arajet.svg':'airlines/asian-other',
   'cape-air-wordmark-light.svg':'airlines/us-regional', 'cape-air-wordmark-dark.svg':'airlines/us-regional',
+  'lufthansa-city-airlines-wordmark-light.svg':'airlines/european', 'lufthansa-city-airlines-wordmark-dark.svg':'airlines/european',
   'british-airways-speedmarque.svg':'airlines/european',
   'clarion.png':'hotels/choice-le-meridien', 'comair-logo.jpg':'airlines/us-regional', 'comfort-inn.png':'hotels/choice-le-meridien', 'courtyard.png':'hotels/marriott',
   'courtyard.svg':'hotels/marriott', 'crowne-plaza.png':'hotels/ihg', 'crowne-plaza.svg':'hotels/ihg', 'days-inn.jpg':'hotels/wyndham',
@@ -36645,6 +36657,7 @@ const LOGO_ASPECT = {
   '/logos/airline-tiles/LOG.svg': 1,
   '/logos/airline-tiles/LOT.svg': 1,
   '/logos/airline-tiles/LZB.svg': 1,
+  '/logos/airline-tiles/LufthansaCityAirlines-Emblem.svg': 1,
   '/logos/airline-tiles/MAS.svg': 1,
   '/logos/airline-tiles/MEA.svg': 1,
   '/logos/airline-tiles/MGL.svg': 1,
@@ -36840,6 +36853,8 @@ const LOGO_ASPECT = {
   '/logos/airlines/european/level-wordmark-dark.svg': 3.4068,
   '/logos/airlines/european/level-wordmark-light.svg': 3.4068,
   '/logos/airlines/european/level.svg': 5.528,
+  '/logos/airlines/european/lufthansa-city-airlines-wordmark-dark.svg': 10.8551,
+  '/logos/airlines/european/lufthansa-city-airlines-wordmark-light.svg': 10.8551,
   '/logos/airlines/european/lufthansa-wordmark-dark.svg': 6.0345,
   '/logos/airlines/european/lufthansa-wordmark-light.svg': 6.0345,
   '/logos/airlines/european/pegasus-wordmark-dark.svg': 5.6704,
@@ -37215,6 +37230,7 @@ const IATA_TO_EMBLEM = {
   '4N': '/logos/airline-tiles/AirNorth-Emblem.svg',   // Air North — blue mark on its orange ground
   'DM': '/logos/airlines/asian-other/arajet-emblem.svg', // v24150 — Arajet: the macaw alone beside its lettering in the gate header (the rows keep its tile)
   '9K': '/logos/airline-tiles/KAP.svg',               // Cape Air: its gull tile, the file its orbs draw
+  'VL': '/logos/airline-tiles/LufthansaCityAirlines-Emblem.svg',   // Lufthansa City Airlines: its crane tile, the file its orbs draw
   // v23770 — Canadian North, the same hole: the orb had this tile since
   // v23738 and the row never did. Both forms, as the feeds send either.
   '5T': '/logos/airline-tiles/CanadianNorth-Emblem.svg',   // Canadian North — white mark on its red ground
