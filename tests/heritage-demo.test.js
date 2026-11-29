@@ -165,7 +165,8 @@ test('Air Nova: the 1986 mark over the Connector lockup on the card and the choo
   assert.ok(vb, 'the mark has a frame');
   assert.equal(anv.bannerW, Math.round(anv.bannerH * vb[1] / vb[2]), 'bannerW is bannerH times the ratio of the mark (' + (vb[1] / vb[2]).toFixed(4) + ')');
   for (const [f, frame] of [[MARK, '0 0 3724.28 1109.31'], [KEPT, '0 0 1441.61 474.51'], [LOCKUP, '0 0 672.62 320.66']]) {
-    assert.match(read(f), new RegExp('<svg[^>]*viewBox="' + frame.replace(/\./g, '\\.') + '"'), f + ' is the supplied drawing, in its own frame');
+    const svgTag = /<svg[^>]*>/.exec(read(f));
+    assert.ok(svgTag && svgTag[0].includes('viewBox="' + frame + '"'), f + ' is the supplied drawing, in its own frame');
   }
   // the white-leaf form is kept in the archive and drawn nowhere
   assert.ok(!SRC.includes("'" + KEPT + "'"), 'the form with the white leaf is drawn nowhere on the board');
