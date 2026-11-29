@@ -2,7 +2,7 @@
 
 // WHY THIS EXISTS
 //
-// v24189. A rotation that opened on a gate whose flight was boarding or on
+// v24191. A rotation that opened on a gate whose flight was boarding or on
 // final call (rotate.html?ap=YQM&mode=demo&langs=en,fr&rotate=gids,fids&dwell=20)
 // held that gate for the cap of the rotator, 140 s at a dwell of 20 s, instead
 // of leaving after its dwell (about 34 s for a gate that runs its ads). The
@@ -280,7 +280,7 @@ test('the slide length is the floor the deck holds each slide, and the new comme
   const start = fnSource('startGateAds');
   assert.match(start, /var el = document\.getElementById\('gateAdCarousel'\);\s*(\/\/[^\n]*\n\s*)*if \(!el\) \{ _gateBoundaryWithoutDeck\(\); return; \}/);
   // the brace and quote matchers of other tests read these comments
-  const a = CORE.indexOf('// v24189');
+  const a = CORE.indexOf('// v24191');
   const b = CORE.indexOf('\nfunction startGateAds() {', a);
   assert.ok(a > 0 && b > a, 'the block sits before startGateAds');
   const notes = (CORE.slice(a, b) + '\n' + start).split('\n').filter((l) => /^\s*\/\//.test(l)).join('\n');

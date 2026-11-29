@@ -74,10 +74,17 @@ const WHAT_IF_CARDS = ['air-canada-dc9-2017', 'air-canada-747-305-2017', KEY];
 // widebodies make no pair in the Atlantic pool and the one pair elsewhere
 // that seventeen cards force (the card parts the 1993 TriStar and the 1980
 // 747 across the wrap); fin 305 comes 6, 6 and 7 apart and 6, 5 and 6.
+// 2026-11-29 — the Air Nova timetable in effect 26 April 1987, a retro item shown in place of
+// the sky (tests/heritage-timetable-card.test.js), joined it straight after the 1980 747, at the
+// twelve airports of Air Nova, and a Boeing 737-200 of Canadian Airlines
+// (tests/heritage-canadian-737-card.test.js) straight after Air Nova: the pools are twenty-one and
+// eighteen, the widebodies make no back-to-back pair in either (the 737 parts the Dream livery
+// 747 and the 1987 TriStar elsewhere), and fin 305 comes 7, 7 and 7 apart and 6, 6 and 6.
 const AIR_CANADA_SET = [
-  'air-atlantic', 'air-canada-747-305-80', 'air-canada', 'air-canada-767', 'air-canada-dc8', 'canadian-airlines', 'air-canada-caps',
-  'air-canada-747-305-2017', 'air-nova', 'air-canada-l1011-87', 'air-canada-dc9-93', 'air-canada-a350-1000', 'air-canada-727-80',
-  'air-canada-747-305-93', 'air-canada-dc8-80', 'air-canada-767-87', 'air-canada-dc9-2017', 'air-canada-l1011-93', 'air-canada-727-87'
+  'air-atlantic', 'air-canada-747-305-80', 'air-nova-timetable-1987', 'air-canada', 'air-canada-767', 'air-canada-dc8', 'canadian-airlines',
+  'air-canada-caps', 'air-canada-747-305-2017', 'air-nova', 'canadian-airlines-737', 'air-canada-l1011-87', 'air-canada-dc9-93',
+  'air-canada-a350-1000', 'air-canada-727-80', 'air-canada-747-305-93', 'air-canada-dc8-80', 'air-canada-767-87', 'air-canada-dc9-2017',
+  'air-canada-l1011-93', 'air-canada-727-87'
 ];
 
 function lift(name) {
@@ -136,7 +143,9 @@ function board() {
         if (html == null) return out.length ? out.concat([null]) : null;
         const pic = /class="hcard-plane" src="([^"]+)"/.exec(html);
         const mark = /class="hcard-mark" src="([^"]+)"/.exec(html);
-        const m = MARKS.find((k) => (pic && k.aircraft === pic[1] && k.file === mark[1]) || (!k.aircraft && mark && k.file === mark[1] && pic && pic[1] === '/aircraft/heritage/' + k.key + '.png'));
+        // a card that shows a poster in place of the sky (the 1987 Air Nova timetable) is known by it
+        const poster = /class="hcard-poster-img" src="([^"]+)"/.exec(html);
+        const m = MARKS.find((k) => (poster && k.poster === poster[1] && mark && k.file === mark[1]) || (pic && k.aircraft === pic[1] && k.file === mark[1]) || (!k.aircraft && !k.poster && mark && k.file === mark[1] && pic && pic[1] === '/aircraft/heritage/' + k.key + '.png'));
         out.push(m ? m.key : 'unknown:' + (pic && pic[1]));
       }
       return out;

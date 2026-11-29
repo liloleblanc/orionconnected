@@ -311,7 +311,6 @@ const BRAND_TERMS = {
   'OpenStreetMap': 'brand: the map data credit the licence requires',
   'Priority Pass': 'brand: the lounge programme\'s name, the same in every language',
   'Hotels & Resorts': 'brand: the hotel brand line, as German brand copy writes it',
-  'Canadian Partner': 'brand: Canadian Airlines\' feeder brand, as painted on the aircraft (heritage card)',
   'Green Key': 'brand: the eco-label (its Canadian programme is also Clé Verte)',
   'VIPorter Passport': 'brand: Porter\'s elite tier (French VIPorter Passeport); Porter publishes it in English and French only',
   'VIPorter Venture': 'brand: Porter\'s elite tier (French VIPorter Horizon)',
