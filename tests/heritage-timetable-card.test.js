@@ -276,7 +276,14 @@ test('the card fits its paper: a smaller mark under the cover, and a shorter cov
   assert.match(mark.body, /max-height: clamp\(40px, min\(11vh, 12vw\), 140px\) !important/, 'the mark under a cover: 11vh, with a width term');
   const base = weight('.hcard-wrap .hcard-mark');
   const glMark = weight('.g8-wrap .gad-media-col.gl-on .hcard-wrap .hcard-plate .hcard-mark');
-  assert.ok(mark.ids > base.ids && mark.ids > glMark.ids, 'it outweighs the sky card mark and the shorter-window mark (' + mark.ids + ' ids against ' + base.ids + ' and ' + glMark.ids + ')');
+  // Blink counts at most 255 ids (measured 2026-11-29: in the shorter window
+  // the mark is its plate, 398x119, not the 11vh cap). So the cap outweighs the
+  // sky card mark, and the window rule, with as many ids once counted and more
+  // classes, still holds the mark there.
+  const blink = (w) => Math.min(w.ids, 255) * 1e4 + w.cls;
+  assert.ok(blink(mark) > blink(base), 'the cap outweighs the sky card mark (' + mark.ids + ' ids against ' + base.ids + ')');
+  assert.ok(blink(glMark) > blink(mark), 'in the shorter window the window rule holds the mark (' + glMark.ids + ' ids and ' + glMark.cls + ' classes against ' + Math.min(mark.ids, 255) + ' and ' + mark.cls + ')');
+  assert.match(glMark.body, /max-height: min\(clamp\(52px, min\(16vh, 17vw\), 200px\), 100%\) !important/, 'there the mark is its plate');
   const frame = weight('.hcard-wrap .hcard-poster');
   const short = weight('.g8-wrap .gad-media-col.gl-on .hcard-wrap .hcard-poster');
   assert.match(short.body, /^\s*height: 31% !important;\s*$/, 'the shorter window: the cover at 31% of the card, set and not flexed');
