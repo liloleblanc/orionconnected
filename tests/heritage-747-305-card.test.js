@@ -424,7 +424,7 @@ test('the 1980 card: the same 747-133 in the Air Canada set, with the mark of th
   assert.equal(m.airports, '*CA', 'every Canadian airport, where the rest of the set runs');
   assert.ok(!m.credit && !m.endorsement, 'a supplied drawing: no credit line, no second mark');
   // the 1980 lockup of the supplied family, the mark of every other 1980 card
-  assert.equal(m.file, '/logos/advertisements/retro-airlines/ACLOGO-1980-2.svg');
+  assert.equal(m.file, '/logos/past/air-canada/ACLOGO-1980-2.svg');
   for (const k of ['air-canada-dc8-80', 'air-canada-caps', 'air-canada-767']) assert.equal(m.file, byKey[k].file, 'the mark of ' + k);
   for (const f of [m.file, m.aircraft]) assert.ok(fs.existsSync(path.join(ROOT, 'fids-current', f.replace(/^\//, ''))), f + ' is on disk');
   // the note says where the facts come from and keeps to them
@@ -493,7 +493,7 @@ test('the 1980 card as drawn, in every language: From the archive, the caption w
   const html = b.at('YYZ', AC_ROWS[0]).find(TURNS, ARCHIVE_PICTURE);
   assert.ok(html, 'an Air Canada gate at Toronto comes to it');
   assert.match(html, /<div class="hcard-kicker"><span class="bs-h" lang="en">From the archive<\/span> &nbsp;\|&nbsp; <span class="bs-h" lang="fr">Depuis les archives<\/span><\/div>/, 'the archive heading, English then French');
-  assert.match(html, /<img class="hcard-mark" src="\/logos\/advertisements\/retro-airlines\/ACLOGO-1980-2\.svg" alt="Air Canada">/, 'the 1980 lockup');
+  assert.match(html, /<img class="hcard-mark" src="\/logos\/past\/air-canada\/ACLOGO-1980-2\.svg" alt="Air Canada">/, 'the 1980 lockup');
   assert.match(html, /<img class="hcard-plane" src="\/aircraft\/heritage\/air-canada-747-305-ac80\.png" alt=""/, 'the picture, over the sky');
   assert.match(html, /<div class="hcard-line"><span class="bs-h" lang="en">Boeing 747-133 · 1974⁠–⁠1998 · 1980 livery<\/span><\/div>/, 'the English line, the year range kept whole');
   assert.match(html, /<div class="hcard-line hcard-line-2"><span class="bs-h" lang="fr">Boeing 747-133 · 1974⁠–⁠1998 · livrée de 1980<\/span><\/div>/, 'and the French line');
@@ -535,7 +535,7 @@ test('the 1993 card: the same 747-133 in the Air Canada set, with the mark of th
   assert.equal(m.airports, '*CA', 'every Canadian airport, where the rest of the set runs');
   assert.ok(!m.credit && !m.endorsement, 'a supplied drawing: no credit line, no second mark');
   // the 1993 mark, the mark of the 1993 DC-9 and the 1993 TriStar
-  assert.equal(m.file, '/logos/advertisements/retro-airlines/AC-1993-LOGO.svg');
+  assert.equal(m.file, '/logos/past/air-canada/AC-1993-LOGO.svg');
   for (const k of ['air-canada-dc9-93', 'air-canada-l1011-93']) assert.equal(m.file, byKey[k].file, 'the mark of ' + k);
   for (const f of [m.file, m.aircraft]) assert.ok(fs.existsSync(path.join(ROOT, 'fids-current', f.replace(/^\//, ''))), f + ' is on disk');
   // the note keeps to the facts it was given, and says where each comes from
@@ -594,7 +594,7 @@ test('the 1993 card as drawn, in every language: From the archive, the caption w
   const html = b.at('YYZ', AC_ROWS[0]).find(TURNS, ARCHIVE93_PICTURE);
   assert.ok(html, 'an Air Canada gate at Toronto comes to it');
   assert.match(html, /<div class="hcard-kicker"><span class="bs-h" lang="en">From the archive<\/span> &nbsp;\|&nbsp; <span class="bs-h" lang="fr">Depuis les archives<\/span><\/div>/, 'the archive heading, English then French');
-  assert.match(html, /<img class="hcard-mark" src="\/logos\/advertisements\/retro-airlines\/AC-1993-LOGO\.svg" alt="Air Canada">/, 'the 1993 mark');
+  assert.match(html, /<img class="hcard-mark" src="\/logos\/past\/air-canada\/AC-1993-LOGO\.svg" alt="Air Canada">/, 'the 1993 mark');
   assert.match(html, /<img class="hcard-plane" src="\/aircraft\/heritage\/air-canada-747-305-ac93\.png" alt=""/, 'the picture, over the sky');
   assert.match(html, /<div class="hcard-line"><span class="bs-h" lang="en">Boeing 747-133 · 1974⁠–⁠1998 · 1993 livery<\/span><\/div>/, 'the English line, the year range kept whole');
   assert.match(html, /<div class="hcard-line hcard-line-2"><span class="bs-h" lang="fr">Boeing 747-133 · 1974⁠–⁠1998 · livrée de 1993<\/span><\/div>/, 'and the French line');

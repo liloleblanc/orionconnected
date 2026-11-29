@@ -47,7 +47,7 @@ const STORE = require('../fids-current/js/board-strings.js');
 
 const KEY = 'air-canada-727-87';
 const PICTURE = '/aircraft/heritage/air-canada-727-ac87.png';
-const MARK_1987 = '/logos/advertisements/retro-airlines/AC-1987-LOGO.svg';
+const MARK_1987 = '/logos/past/air-canada/AC-1987-LOGO.svg';
 const ENGLISH = 'Boeing 727-233 · 1974–1992 · 1987 livery';
 const SIBLING = 'air-canada-727-80';
 
@@ -279,7 +279,7 @@ test('the card as drawn, in every language: From the archive, the caption, the 1
   const html = b.at('YYZ', AC_ROWS[0]).find(TURNS);
   assert.ok(html, 'an Air Canada gate at Toronto comes to it');
   assert.match(html, /<div class="hcard-kicker"><span class="bs-h" lang="en">From the archive<\/span> &nbsp;\|&nbsp; <span class="bs-h" lang="fr">Depuis les archives<\/span><\/div>/, 'the archive heading, English then French');
-  assert.match(html, /<img class="hcard-mark" src="\/logos\/advertisements\/retro-airlines\/AC-1987-LOGO\.svg" alt="Air Canada">/, 'the 1987 lockup');
+  assert.match(html, /<img class="hcard-mark" src="\/logos\/past\/air-canada\/AC-1987-LOGO\.svg" alt="Air Canada">/, 'the 1987 lockup');
   assert.match(html, /<img class="hcard-plane" src="\/aircraft\/heritage\/air-canada-727-ac87\.png" alt=""/, 'the picture, over the sky');
   assert.match(html, /<div class="hcard-line"><span class="bs-h" lang="en">Boeing 727-233 · 1974⁠–⁠1992 · 1987 livery<\/span><\/div>/, 'the English line, the year range kept whole');
   assert.match(html, /<div class="hcard-line hcard-line-2"><span class="bs-h" lang="fr">Boeing 727-233 · 1974⁠–⁠1992 · livrée de 1987<\/span><\/div>/, 'and the French line');

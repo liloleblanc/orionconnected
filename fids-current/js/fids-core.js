@@ -36762,9 +36762,6 @@ const LOGO_ASPECT = {
   '/logos/airlines/canadian/flair-wordmark-color.svg': 2.4426,
   '/logos/airlines/canadian/flair-wordmark-light.svg': 2.4426,
   '/logos/airlines/canadian/flair.svg': 2.3553,
-  '/logos/airlines/canadian/heritage/air-atlantic.svg': 4.8466,
-  '/logos/airlines/canadian/heritage/air-nova.svg': 2.7676,
-  '/logos/airlines/canadian/heritage/canadian-airlines.svg': 4.6664,
   '/logos/airlines/canadian/porter-wordmark-color.svg': 3.035,
   '/logos/airlines/canadian/porter-wordmark-light.svg': 3.035,
   '/logos/airlines/canadian/porter.svg': 3.0829,
@@ -36936,6 +36933,9 @@ const LOGO_ASPECT = {
   '/logos/airlines/us-regional/skywest-airlines-wordmark-light.svg': 4.2873,
   '/logos/airlines/us-regional/world-atlantic-wordmark-color.png': 5.751,
   '/logos/airlines/us-regional/world-atlantic-wordmark-light.png': 5.751,
+  '/logos/past/air-atlantic/air-atlantic.svg': 4.8466,
+  '/logos/past/air-nova/air-nova.svg': 2.7676,
+  '/logos/past/canadian/canadian-airlines.svg': 4.6664,
   '/logos/symbols/airlines/CS.png': 1,
   '/logos/symbols/airlines/LY.svg': 1.9882
 };
@@ -42617,15 +42617,15 @@ function buildDemoStatus(minsFromNow, isDep, isDelayed, delayMins) {
 // heritage gate is just a gate whose airline happens to be 9A.
 //
 // Only carriers whose code is genuinely free can be offered. Air Canada's
-// heritage marks are in the same folder, but its code is AC and AC is very
+// heritage marks are in the same archive (logos/past/), but its code is AC and AC is very
 // much in service: adding a heritage entry under it would repaint the live
 // carrier. Those two marks stay out of this until they have a key that cannot
 // collide, and heritage.html says so rather than quietly omitting them.
 var HERITAGE_CARRIERS = {
   '9A': {
     name: 'Air Atlantic',
-    mark: '/logos/airlines/canadian/heritage/air-atlantic.svg',
-    endorsement: '/logos/airlines/canadian/heritage/canadian-airlines-partner.svg',
+    mark: '/logos/past/air-atlantic/air-atlantic.svg',
+    endorsement: '/logos/past/canadian/canadian-airlines-partner.svg',
     accent: '#061d40',
     // Verified: St. John's, Newfoundland; feeder for Canadian Pacific Air Lines
     // and then Canadian Airlines International; ceased October 1998. The
@@ -42685,7 +42685,7 @@ var HERITAGE_CARRIERS = {
   // is claimed — the same restraint as Air Atlantic's unclaimed founding year.
   'ANV': {
     name: 'Air Nova',
-    mark: '/logos/airlines/canadian/heritage/air-nova.svg',
+    mark: '/logos/past/air-nova/air-nova.svg',
     // v23833 — THE CONNECTOR ENDORSEMENT.
     //
     // Air Nova's own printed material carries this exactly: the carrier's
@@ -42703,7 +42703,7 @@ var HERITAGE_CARRIERS = {
     // Canada mark is called air-canada-1988.svg and the chooser says plainly
     // that its date could not be confirmed; naming this one for a date would
     // quietly assert what that note declines to claim.
-    endorsement: '/logos/airlines/canadian/heritage/air-canada-horizontal.svg',
+    endorsement: '/logos/past/air-canada/air-canada-horizontal.svg',
     // The carrier's own red, taken from its mark rather than sampled by eye:
     // the artwork fills with #D8232A, with #8E1F2A as the shadow.
     accent: '#d8232a',
@@ -42733,7 +42733,7 @@ var HERITAGE_CARRIERS = {
   },
   'CDX': {
     name: 'Canadian Airlines',
-    mark: '/logos/airlines/canadian/heritage/canadian-airlines.svg',
+    mark: '/logos/past/canadian/canadian-airlines.svg',
     accent: '#061d40',
     home: 'YYC',
     era: '1987–2001',
@@ -69963,9 +69963,13 @@ var _WXLBL = {
 };
 
 // ── FROM THE ARCHIVE — a heritage mark, captioned ──────────────────────────
-// v23758 — the tree already carried heritage airline artwork under
-// /logos/airlines/canadian/heritage/ and nothing had ever rendered it. This
-// is the surface it was waiting for.
+// v23758 — the tree already carried heritage airline artwork in a heritage
+// folder of the Canadian airline logos, and nothing had ever rendered it.
+// This is the surface it was waiting for.
+// 2026-11-29 — THE PAST LOGOS ARE FILED BY CARRIER under /logos/past/
+// (air-canada, air-nova, air-atlantic, canadian, air-toronto), each file
+// under the name it had; logos/advertisements/retro-airlines/ keeps the
+// retro items that are not logos.
 //
 // An ARCHIVE CARD, not an advertisement. Cream stock, the mark at its own
 // size, a short factual caption, and nothing that pretends to sell anything.
@@ -70005,7 +70009,7 @@ var _WXLBL = {
 var HERITAGE_MARKS = [
   {
     key: 'air-atlantic',
-    file: '/logos/airlines/canadian/heritage/air-atlantic.svg',
+    file: '/logos/past/air-atlantic/air-atlantic.svg',
     name: 'Air Atlantic',
     // THE ENDORSEMENT IS NOT A SECOND CARRIER.
     //
@@ -70024,7 +70028,7 @@ var HERITAGE_MARKS = [
     //
     // A card for Canadian itself would need Canadian's OWN wordmark, which
     // this folder does not have.
-    endorsement: '/logos/airlines/canadian/heritage/canadian-airlines-partner.svg',
+    endorsement: '/logos/past/canadian/canadian-airlines-partner.svg',
     // The Atlantic network, plus the three central-Canada cities it reached.
     airports: ['YYT', 'YHZ', 'YQX', 'YQM', 'YSJ', 'YFC', 'YDF', 'YQY', 'YYG', 'YYZ', 'YOW', 'YUL']
   },
@@ -70107,7 +70111,7 @@ var HERITAGE_MARKS = [
     //
     // First of the Air Canada cards on purpose, after Air Atlantic, with the 1987 DC-9, the 1980 767, the 1965 DC-8 and the Canadian Airlines DC-10 after it. The three cards of fin 305 (this one, the Dream livery card and the 1993 livery card) come 6, 6 and 7 cards apart in the Atlantic pool of nineteen and 6, 5 and 6 apart in the pool of seventeen at every other Canadian airport, the wrap included, since the 1987 727 came last in the set: the most even both pools allow at once. Counted with the DC-10, the widebodies make no back-to-back pair in the Atlantic pool and one elsewhere, the fewest each pool allows (see the Canadian Airlines card), and the DC-9, DC-8, 767 and TriStar spacing holds.
     key: 'air-canada-747-305-80',
-    file: '/logos/advertisements/retro-airlines/ACLOGO-1980-2.svg',
+    file: '/logos/past/air-canada/ACLOGO-1980-2.svg',
     name: 'Air Canada',
     type: 'Boeing 747-133',
     aircraft: '/aircraft/heritage/air-canada-747-305-ac80.png',
@@ -70139,7 +70143,7 @@ var HERITAGE_MARKS = [
     // publications). No day or month of the DC-9's first or last flight is
     // printed either; the sources give those differently.
     key: 'air-canada',
-    file: '/logos/advertisements/retro-airlines/AC-1987-LOGO.svg',
+    file: '/logos/past/air-canada/AC-1987-LOGO.svg',
     name: 'Air Canada',
     // Filed with the other heritage aeroplanes, not as aircraft/D9S: the type
     // folder's pictures stand for EVERY DC-9, and this one is Air Canada's.
@@ -70212,7 +70216,7 @@ var HERITAGE_MARKS = [
     // hand by staff of the period). It is named by the year it came in; the year
     // it went out is not printed, because the sources give 1987 and 1992-94.
     key: 'air-canada-767',
-    file: '/logos/advertisements/retro-airlines/ACLOGO-1980-2.svg',
+    file: '/logos/past/air-canada/ACLOGO-1980-2.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-767.png',
     credit: true,
@@ -70296,7 +70300,7 @@ var HERITAGE_MARKS = [
     // apart there and seven elsewhere, where they were two (nine and eight
     // since the 1987 727 came last in the set).
     key: 'air-canada-dc8',
-    file: '/logos/advertisements/retro-airlines/ACLOGO-1965.svg',
+    file: '/logos/past/air-canada/ACLOGO-1965.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-dc8.png',
     airports: '*CA'
@@ -70331,7 +70335,7 @@ var HERITAGE_MARKS = [
     // second pair until 2026-11-15, is parted by the 1987 727, last in the
     // set.
     key: 'canadian-airlines',
-    file: '/logos/airlines/canadian/heritage/canadian-airlines.svg',
+    file: '/logos/past/canadian/canadian-airlines.svg',
     name: 'Canadian Airlines',
     // v23903 — its aeroplane: a DC-10 in Canadian's livery, from the supplied
     // artwork. Nose left like the other two, so the card's sky runs the same
@@ -70383,7 +70387,7 @@ var HERITAGE_MARKS = [
     // smaller than before and the space before AIR is a little wider on the
     // 1980 one. The lockups of v24137 stay on disk, used by nothing.
     key: 'air-canada-caps',
-    file: '/logos/advertisements/retro-airlines/ACLOGO-1980-2.svg',
+    file: '/logos/past/air-canada/ACLOGO-1980-2.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-dc9-ac80.png',
     airports: '*CA'
@@ -70512,7 +70516,7 @@ var HERITAGE_MARKS = [
     // Canada Regional on 1 January 2001, and the Jazz name arriving in 2002.
     // The YEAR is common to all of them, so only the year is claimed.
     key: 'air-nova',
-    file: '/logos/airlines/canadian/heritage/air-nova.svg',
+    file: '/logos/past/air-nova/air-nova.svg',
     name: 'Air Nova',
     // The card shows the same pairing the gate does, and for the same reason:
     // an Air Canada Connector was not a standalone airline in the way its own
@@ -70520,7 +70524,7 @@ var HERITAGE_MARKS = [
     // v23902 — the endorsement is Air Canada's own mark of the period: the
     // 1987 stacked lockup (roundel over the wordmark), from the supplied
     // artwork, in place of the modern horizontal logo.
-    endorsement: '/logos/advertisements/retro-airlines/AC-1987-LOGO.svg',
+    endorsement: '/logos/past/air-canada/AC-1987-LOGO.svg',
     // The Atlantic network it fed Air Canada from, plus the two central-Canada
     // cities it reached. Sources also put it into the United States, but name
     // no city, so no US airport is listed.
@@ -70598,7 +70602,7 @@ var HERITAGE_MARKS = [
     // converted later (-1-14, -1-15 in the FAA data sheet), and the names
     // '100' and '150' are used loosely.
     key: 'air-canada-l1011-87',
-    file: '/logos/advertisements/retro-airlines/AC-1987-LOGO.svg',
+    file: '/logos/past/air-canada/AC-1987-LOGO.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-l1011-ac87.png',
     airports: '*CA'
@@ -70628,7 +70632,7 @@ var HERITAGE_MARKS = [
     // body pixels were a shade see-through (alpha 251–254) and are made solid
     // as they looked on white; 134 faint specks off the aeroplane are removed.
     key: 'air-canada-dc9-93',
-    file: '/logos/advertisements/retro-airlines/AC-1993-LOGO.svg',
+    file: '/logos/past/air-canada/AC-1993-LOGO.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-dc9-ac93.png',
     airports: '*CA'
@@ -70829,7 +70833,7 @@ var HERITAGE_MARKS = [
     // Between the A350-1000 and the 1993 747 on purpose, where the 1965 DC-8 was. No card beside it shares its type or its livery in either pool: the four other 1980 cards are two or more cards away. With it the Atlantic pool (Air Atlantic and Air Nova in it) is eighteen cards, nine widebodies with the Canadian Airlines DC-10 counted and nine narrowbodies, so they can come every other card, the wrap included, and they do: no back-to-back pair of widebodies there. For that the 1965 DC-8 moved in between the 1980 767 and the DC-10, where it parts the one pair that pool had (the 1980 767 then the DC-10), and the two DC-8s are eight cards apart there and seven elsewhere, where they were two. At every other Canadian airport the pool is sixteen, nine widebodies and seven narrowbodies, so two pairs at least, and there are two (see the Canadian Airlines card). The three cards of fin 305 come 6, 6 and 6 apart in the pool of eighteen and 6, 5 and 5 in the pool of sixteen, the most even both pools allow. Without a card moved, the one place that keeps the fin 305 spacing and the fewest widebody pairs in both pools is between the 1980 767 and the DC-10, beside another 1980 card. The DC-9, DC-8, 767 and TriStar spacing holds.
     // 2026-11-15 — since the 1987 727 came last in the set the pools are nineteen and seventeen cards: still no widebody pair in the Atlantic pool, one elsewhere (the Dream livery 747 then the 1987 TriStar), the fin 305 cards 6, 6 and 7 apart and 6, 5 and 6, the two DC-8s nine and eight apart, and the two 727s six cards apart in both pools. No card moved for it (see its card).
     key: 'air-canada-727-80',
-    file: '/logos/advertisements/retro-airlines/ACLOGO-1980-2.svg',
+    file: '/logos/past/air-canada/ACLOGO-1980-2.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-727-ac80.png',
     airports: '*CA'
@@ -70910,7 +70914,7 @@ var HERITAGE_MARKS = [
     //
     // Between the 727 and the 1980 DC-8 on purpose (the 1965 DC-8 came before it until 2026-11-15), six cards after the Dream livery card and seven before the 1980 livery card, across the wrap, at the Atlantic airports, and five and six at every other Canadian airport: the three cards of fin 305 come 6, 6 and 7 apart in the Atlantic pool of nineteen and 6, 5 and 6 apart in the pool of seventeen at every other Canadian airport, the most even both pools allow at once (6, 6 and 6 and 6, 5 and 5 until the 1987 727 came last in the set, 2026-11-15). Counted with the Canadian Airlines DC-10, nine of the nineteen Atlantic cards are widebodies, so they can come every other card, and they do, with no back-to-back pair; nine of seventeen elsewhere make one pair at least, and there is one (see the Canadian Airlines card). This card is not in it, and the DC-9, DC-8, 767 and TriStar spacing holds.
     key: 'air-canada-747-305-93',
-    file: '/logos/advertisements/retro-airlines/AC-1993-LOGO.svg',
+    file: '/logos/past/air-canada/AC-1993-LOGO.svg',
     name: 'Air Canada',
     type: 'Boeing 747-133',
     aircraft: '/aircraft/heritage/air-canada-747-305-ac93.png',
@@ -70949,7 +70953,7 @@ var HERITAGE_MARKS = [
     // Apart from the 1965 DC-8 in the rotation on purpose, as the two 767s
     // and the two TriStars are.
     key: 'air-canada-dc8-80',
-    file: '/logos/advertisements/retro-airlines/ACLOGO-1980-2.svg',
+    file: '/logos/past/air-canada/ACLOGO-1980-2.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-dc8-ac80.png',
     airports: '*CA'
@@ -70976,7 +70980,7 @@ var HERITAGE_MARKS = [
     // Late in the set on purpose: the rotation runs in this order, so the
     // two 767s are never back to back.
     key: 'air-canada-767-87',
-    file: '/logos/advertisements/retro-airlines/AC-1987-LOGO.svg',
+    file: '/logos/past/air-canada/AC-1987-LOGO.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-767-ac87.png',
     credit: true,
@@ -71153,7 +71157,7 @@ var HERITAGE_MARKS = [
     // not avoid; the 1987 727 now comes after it in both pools and parts that
     // pair (see the 1987 727 card and the Canadian Airlines card).
     key: 'air-canada-l1011-93',
-    file: '/logos/advertisements/retro-airlines/AC-1993-LOGO.svg',
+    file: '/logos/past/air-canada/AC-1993-LOGO.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-l1011-ac93.png',
     airports: '*CA'
@@ -71258,7 +71262,7 @@ var HERITAGE_MARKS = [
     // beside another 1987 card or the other 727, unless a card moves. The
     // DC-9, DC-8, 767 and TriStar spacing holds.
     key: 'air-canada-727-87',
-    file: '/logos/advertisements/retro-airlines/AC-1987-LOGO.svg',
+    file: '/logos/past/air-canada/AC-1987-LOGO.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-727-ac87.png',
     airports: '*CA'

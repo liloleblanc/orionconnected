@@ -19,8 +19,8 @@
     {
       code: '9A',
       name: 'Air Atlantic',
-      mark: '/logos/airlines/canadian/heritage/air-atlantic.svg',
-      endorsement: '/logos/airlines/canadian/heritage/canadian-airlines-partner.svg',
+      mark: '/logos/past/air-atlantic/air-atlantic.svg',
+      endorsement: '/logos/past/canadian/canadian-airlines-partner.svg',
       home: 'YYT',
       // Checked: St. John's, Newfoundland; feeder for Canadian Pacific Air
       // Lines and then Canadian Airlines International; ceased October 1998.
@@ -31,8 +31,8 @@
     {
       code: 'ANV',
       name: 'Air Nova',
-      mark: '/logos/airlines/canadian/heritage/air-nova.svg',
-      endorsement: '/logos/airlines/canadian/heritage/air-canada-horizontal.svg',
+      mark: '/logos/past/air-nova/air-nova.svg',
+      endorsement: '/logos/past/air-canada/air-canada-horizontal.svg',
       home: 'YHZ',
       // Checked: founded July 1986 at Halifax; the first Air Canada Connector,
       // and a wholly owned Air Canada subsidiary; operations ceased 1 November
@@ -44,7 +44,7 @@
     {
       code: 'CDX',
       name: 'Canadian Airlines',
-      mark: '/logos/airlines/canadian/heritage/canadian-airlines.svg',
+      mark: '/logos/past/canadian/canadian-airlines.svg',
       home: 'YYC',
       // Checked: formed 27 March 1987 when Pacific Western bought CP Air;
       // became an Air Canada subsidiary on 1 January 2001.

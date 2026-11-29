@@ -130,8 +130,8 @@ test('each carrier carries its own branding, inside the heritage area', () => {
   for (const [code, c] of Object.entries(coreCarriers())) {
     assert.match(c.accent, /^#[0-9a-f]{6}$/i, `${code} needs its own accent`);
     assert.ok(c.name, `${code} needs its own name`);
-    assert.match(c.mark, /^\/logos\/airlines\/canadian\/heritage\//,
-      `${code}'s mark must come from the archive folder`);
+    assert.match(c.mark, /^\/logos\/past\//,
+      `${code}'s mark must come from the past logos folder (logos/past/, by carrier)`);
     assert.ok(c.bannerH > 0 && c.bannerW > 0,
       `${code} must state its own banner box — these are wordmarks of very ` +
       'different proportions and one shared default clips them');

@@ -3,8 +3,9 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // v23758 — FROM THE ARCHIVE.
 //
-// /logos/airlines/canadian/heritage/ already existed in the tree and nothing
-// had ever rendered it. This is the surface it was waiting for.
+// A heritage folder of the Canadian airline logos already existed in the tree
+// and nothing had ever rendered it. This is the surface it was waiting for.
+// (2026-11-29 — the past logos are filed by carrier under /logos/past/.)
 //
 // The card is an ARCHIVE LABEL, not an advert, and the rules that make it one
 // are what this file holds:
@@ -50,30 +51,58 @@ test('every mark in the set is on disk', () => {
   }
 });
 
-test('every file in the heritage folder is either used or deliberately not', () => {
-  // The folder predates this feature and carried two Air Canada marks that
-  // nothing rendered. Anything left unused must be a decision, not an
-  // oversight — these two are excluded because their filenames assert dates
+test('every file in the past logos folder is either used or deliberately not', () => {
+  // The heritage folder predated this feature and carried two Air Canada
+  // marks that nothing rendered. Anything left unused must be a decision, not
+  // an oversight — those two are excluded because their filenames assert dates
   // (1964, 1988) that could not be confirmed to the standard the captions
   // are held to. The rondelle's 1964 origin IS well sourced; the 1988 mark
   // is not, and a half-dated pair is worse than none.
-  const dir = path.join(ROOT, 'fids-current', 'logos', 'airlines', 'canadian', 'heritage');
-  const onDisk = fs.readdirSync(dir).filter((f) => f.endsWith('.svg')).sort();
-  // A file counts as used in EITHER role — as a carrier's own wordmark, or as
-  // the partner endorsement riding on one.
-  const used = marks()
-    .flatMap((m) => [m.file, m.endorsement])
-    .filter(Boolean)
-    .map((f) => path.basename(f))
-    .sort();
-  const unused = onDisk.filter((f) => !used.includes(f));
-  // v23902 — the modern horizontal Air Canada logo is no longer on the Air
-  // Nova card: the endorsement there is now the 1987 lockup of the period,
-  // supplied as artwork in logos/advertisements/retro-airlines/.
-  assert.deepEqual(unused, ['air-canada-1964.svg', 'air-canada-1988.svg', 'air-canada-horizontal.svg'],
-    'an unused heritage file must be a recorded decision — if a mark is added ' +
+  // 2026-11-29 — the past logos are filed by carrier under logos/past/, each
+  // under the name it had (the heritage folder's and the retro folder's), and
+  // the rule goes with them. A file counts as used when something draws it: a
+  // card (its own mark, or the endorsement riding on one), the banner of a
+  // heritage gate, or the chooser (heritage-index.js).
+  const PAST = path.join(ROOT, 'fids-current', 'logos', 'past');
+  const onDisk = [];
+  for (const carrier of fs.readdirSync(PAST).filter((f) => !f.startsWith('.')).sort()) {
+    for (const f of fs.readdirSync(path.join(PAST, carrier)).filter((n) => !n.startsWith('.'))) onDisk.push('/logos/past/' + carrier + '/' + f);
+  }
+  const gates = /var HERITAGE_CARRIERS = (\{[\s\S]*?\n\});/.exec(SRC);
+  assert.ok(gates, 'the heritage gates are declared');
+  const IDX = fs.readFileSync(path.join(ROOT, 'fids-current', 'js', 'heritage-index.js'), 'utf8');
+  const chooser = /var CARRIERS = (\[[\s\S]*?\n  \]);/.exec(IDX);
+  assert.ok(chooser, 'the chooser declares its carriers');
+  const drawn = new Set([
+    ...marks().flatMap((m) => [m.file, m.endorsement]),
+    ...Object.values(new Function('return ' + gates[1] + ';')()).map((c) => c.mark),
+    ...new Function('return ' + chooser[1] + ';')().flatMap((c) => [c.mark, c.endorsement])
+  ].filter(Boolean));
+  // Why each file nothing draws is kept.
+  const KEPT = {
+    '/logos/past/air-canada/AC-1965-LOGO.svg': 'the v24137 1965 lockup; the cards carry the supplied family since v24149',
+    '/logos/past/air-canada/AC-1980-LOGO.svg': 'the v24137 1980 lockup; the cards carry the supplied family since v24149',
+    '/logos/past/air-canada/AC-RONDELLE-1965.svg': 'the supplied family: the rondelle alone',
+    '/logos/past/air-canada/ACLOGO1980.svg': 'the supplied family: the 1980 lockup the cards do not carry',
+    '/logos/past/air-canada/ACWORDMARK-1965.svg': 'the supplied family: the 1965 wordmark alone',
+    '/logos/past/air-canada/ACWORDMARK-1980.svg': 'the supplied family: the 1980 wordmark alone',
+    '/logos/past/air-canada/air-canada-1964.svg': 'its filename asserts a date (1964) the captions could not stand behind',
+    '/logos/past/air-canada/air-canada-1988.svg': 'its filename asserts a date (1988) that could not be confirmed',
+    '/logos/past/air-canada/air-canada-logo-1965-1987.png': 'the stacked capitals bitmap the cards carried until v24021 and v24137',
+    '/logos/past/air-nova/AirNova.svg': 'a byte-identical copy of air-nova.svg, under the name it was supplied with',
+    '/logos/past/air-toronto/AirToronto.svg': 'Air Toronto, the Connector at Toronto: no card of its own'
+  };
+  for (const f of Object.keys(KEPT)) assert.ok(onDisk.includes(f), f + ' is recorded as kept and is on disk');
+  assert.deepEqual(onDisk.filter((f) => !drawn.has(f)).sort(), Object.keys(KEPT).sort(),
+    'an unused past logo must be a recorded decision — if a mark is added ' +
     'to the folder it either gets a checked caption and joins the set, or this ' +
     'list records why it does not');
+  // Nothing is left behind in the old folders: the heritage folder is gone, and
+  // the retro folder keeps the retro items that are not logos.
+  assert.ok(!fs.existsSync(path.join(ROOT, 'fids-current', 'logos', 'airlines', 'canadian', 'heritage')), 'the heritage folder moved to logos/past/');
+  const retro = fs.readdirSync(path.join(ROOT, 'fids-current', 'logos', 'advertisements', 'retro-airlines')).filter((f) => !f.startsWith('.')).sort();
+  assert.deepEqual(retro, ['CDNDC10.svg', 'air-nova-budget-partner-ad.png', 'air-nova-cloud-wordmark.png'],
+    'the retro folder: the Canadian Airlines DC-10 drawing and two Air Nova pictures');
 });
 
 test('no card claims a date its sources disagree on', () => {
@@ -287,10 +316,10 @@ test('every card that names its own aeroplane has the file on disk', () => {
   assert.equal(byK['air-canada-caps'].aircraft, '/aircraft/heritage/air-canada-dc9-ac80.png');
   assert.ok(!fs.existsSync(path.join(ROOT, 'fids-current', 'aircraft', 'heritage', 'air-canada-dc9-ac80.svg')),
     'the replaced caps SVG is not left on disk: nothing uses it');
-  assert.match(byK['air-canada-caps'].file, /retro-airlines\/ACLOGO-1980-2\.svg$/, 'the 1980 livery carries the 1980 lockup of the supplied family (v24149)');
+  assert.match(byK['air-canada-caps'].file, /past\/air-canada\/ACLOGO-1980-2\.svg$/, 'the 1980 livery carries the 1980 lockup of the supplied family (v24149)');
   // v24082 — the third DC-9 card: the 1993 livery with the 1993 mark.
   assert.equal(byK['air-canada-dc9-93'].aircraft, '/aircraft/heritage/air-canada-dc9-ac93.png');
-  assert.match(byK['air-canada-dc9-93'].file, /retro-airlines\/AC-1993-LOGO\.svg$/, 'the 1993 livery carries the 1993 mark');
+  assert.match(byK['air-canada-dc9-93'].file, /past\/air-canada\/AC-1993-LOGO\.svg$/, 'the 1993 livery carries the 1993 mark');
   for (const k of ['air-canada', 'air-canada-caps', 'air-canada-dc9-93']) {
     assert.ok(fs.existsSync(path.join(ROOT, 'fids-current', byK[k].file.replace(/^\//, ''))), k + ' mark on disk');
   }
@@ -371,7 +400,7 @@ test('the 767 card: the capitals livery and mark, a year every source agrees on,
   const m = byK['air-canada-767'];
   assert.ok(m, 'the 767 card exists');
   assert.equal(m.aircraft, '/aircraft/heritage/air-canada-767.png');
-  assert.match(m.file, /retro-airlines\/ACLOGO-1980-2\.svg$/, 'the 1980 livery carries the 1980 mark, as the caps DC-9 card does');
+  assert.match(m.file, /past\/air-canada\/ACLOGO-1980-2\.svg$/, 'the 1980 livery carries the 1980 mark, as the caps DC-9 card does');
   assert.equal(m.airports, '*CA');
   assert.ok(fs.existsSync(path.join(ROOT, 'fids-current', m.aircraft.replace(/^\//, ''))), 'the picture is on disk');
   for (const l of ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar']) {
@@ -428,7 +457,7 @@ test('the DC-8 card: the -61 drawn, its own checked years, the 1965 livery and t
   const m = byK['air-canada-dc8'];
   assert.ok(m, 'the DC-8 card exists');
   assert.equal(m.aircraft, '/aircraft/heritage/air-canada-dc8.png');
-  assert.match(m.file, /retro-airlines\/ACLOGO-1965\.svg$/, 'the supplied 1965 lockup, black lettering beside the red rondelle (v24149: the one of the supplied family)');
+  assert.match(m.file, /past\/air-canada\/ACLOGO-1965\.svg$/, 'the supplied 1965 lockup, black lettering beside the red rondelle (v24149: the one of the supplied family)');
   assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'fids-current', m.file), 'utf8'), /fill="#f[0-9a-f]{5}"|clipPath/, 'its letter counters are holes, not white shapes clipped inside the letters');
   assert.equal(m.airports, '*CA');
   assert.ok(!m.credit, 'a supplied drawing: no credit line');
@@ -454,7 +483,7 @@ test('the second DC-8 card: the -63 drawn, its own checked years, the 1980 liver
   const m = byK['air-canada-dc8-80'];
   assert.ok(m, 'the DC-8-63 card exists');
   assert.equal(m.aircraft, '/aircraft/heritage/air-canada-dc8-ac80.png');
-  assert.match(m.file, /retro-airlines\/ACLOGO-1980-2\.svg$/, 'the 1980 livery carries the 1980 mark');
+  assert.match(m.file, /past\/air-canada\/ACLOGO-1980-2\.svg$/, 'the 1980 livery carries the 1980 mark');
   assert.equal(m.airports, '*CA');
   assert.ok(!m.credit, 'a supplied drawing: no credit line');
   for (const f of [m.aircraft, m.file]) {
@@ -591,7 +620,8 @@ test('the supplied family of Air Canada marks: three of each scheme, used as sup
   // v24149 — a matching set was supplied for the 1965 and the 1980 schemes: the wordmark alone,
   // the rondelle beside the wordmark, the rondelle alone. The lockups are the marks of the cards.
   // They are used as supplied: nothing in them is redrawn or recoloured here.
-  const dir = path.join(ROOT, 'fids-current', 'logos', 'advertisements', 'retro-airlines');
+  // 2026-11-29 — filed with the other past Air Canada marks, under the names they came with
+  const dir = path.join(ROOT, 'fids-current', 'logos', 'past', 'air-canada');
   const read = (f) => fs.readFileSync(path.join(dir, f), 'utf8');
   const fills = (s) => (s.match(/fill="#[0-9a-f]{6}"/g) || []);
   const FAMILY = ['AC-RONDELLE-1965.svg', 'ACWORDMARK-1965.svg', 'ACLOGO-1965.svg', 'ACWORDMARK-1980.svg', 'ACLOGO1980.svg', 'ACLOGO-1980-2.svg'];
@@ -632,8 +662,8 @@ test('the two TriStar cards: the long body drawn, its checked years, each livery
   // AC152 Vancouver–Toronto, on 14 January 1996.
   const byK = Object.fromEntries(marks().map((m) => [m.key, m]));
   const CARDS = {
-    'air-canada-l1011-87': { aircraft: '/aircraft/heritage/air-canada-l1011-ac87.png', mark: /retro-airlines\/AC-1987-LOGO\.svg$/, livery: '1987' },
-    'air-canada-l1011-93': { aircraft: '/aircraft/heritage/air-canada-l1011-ac93.png', mark: /retro-airlines\/AC-1993-LOGO\.svg$/, livery: '1993' },
+    'air-canada-l1011-87': { aircraft: '/aircraft/heritage/air-canada-l1011-ac87.png', mark: /past\/air-canada\/AC-1987-LOGO\.svg$/, livery: '1987' },
+    'air-canada-l1011-93': { aircraft: '/aircraft/heritage/air-canada-l1011-ac93.png', mark: /past\/air-canada\/AC-1993-LOGO\.svg$/, livery: '1993' },
   };
   for (const [k, want] of Object.entries(CARDS)) {
     const m = byK[k];
