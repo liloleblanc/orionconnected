@@ -2,10 +2,10 @@
   "_meta": {
     "description": "Unified, browsable catalog of all static assets. Regenerable data per docs/ARCHITECTURE.md — run python3 scripts/assets/build-manifest.py fids-current; never hand-edit.",
     "generator": "scripts/assets/build-manifest.py",
-    "total": 3034,
+    "total": 3040,
     "by_category": {
-      "ad": 21,
-      "airline": 1222,
+      "ad": 9,
+      "airline": 1240,
       "background": 193,
       "brand": 5,
       "hotel": 971,
@@ -17,133 +17,12 @@
   },
   "items": [
     {
-      "path": "/logos/advertisements/retro-airlines/AC-1965-LOGO.svg",
-      "file": "AC-1965-LOGO.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "AC 1965 LOGO",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/AC-1980-LOGO.svg",
-      "file": "AC-1980-LOGO.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "AC 1980 LOGO",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/AC-1987-LOGO.svg",
-      "file": "AC-1987-LOGO.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "AC 1987 LOGO",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/AC-1993-LOGO.svg",
-      "file": "AC-1993-LOGO.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "AC 1993 LOGO",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/AC-RONDELLE-1965.svg",
-      "file": "AC-RONDELLE-1965.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "AC RONDELLE 1965",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/ACLOGO-1965.svg",
-      "file": "ACLOGO-1965.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "ACLOGO 1965",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/ACLOGO-1980-2.svg",
-      "file": "ACLOGO-1980-2.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "ACLOGO 1980 2",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/ACLOGO1980.svg",
-      "file": "ACLOGO1980.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "ACLOGO1980",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/ACWORDMARK-1965.svg",
-      "file": "ACWORDMARK-1965.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "ACWORDMARK 1965",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/ACWORDMARK-1980.svg",
-      "file": "ACWORDMARK-1980.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "ACWORDMARK 1980",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
       "path": "/logos/advertisements/adverttfs.png",
       "file": "adverttfs.png",
       "category": "ad",
       "subcategory": "house",
       "group": "Advertisements",
       "name": "adverttfs",
-      "iata": "",
-      "country": "",
-      "ext": "png"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/air-canada-logo-1965-1987.png",
-      "file": "air-canada-logo-1965-1987.png",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "air canada logo 1965 1987",
       "iata": "",
       "country": "",
       "ext": "png"
@@ -171,6 +50,17 @@
       "ext": "png"
     },
     {
+      "path": "/logos/advertisements/retro-airlines/air-nova-timetable-1987.jpg",
+      "file": "air-nova-timetable-1987.jpg",
+      "category": "ad",
+      "subcategory": "house",
+      "group": "Advertisements",
+      "name": "air nova timetable 1987",
+      "iata": "",
+      "country": "",
+      "ext": "jpg"
+    },
+    {
       "path": "/logos/advertisements/app/airnova-spread.png",
       "file": "airnova-spread.png",
       "category": "ad",
@@ -180,28 +70,6 @@
       "iata": "",
       "country": "",
       "ext": "png"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/AirNova.svg",
-      "file": "AirNova.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "AirNova",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/AirToronto.svg",
-      "file": "AirToronto.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "AirToronto",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
     },
     {
       "path": "/logos/advertisements/retro-airlines/CDNDC10.svg",
@@ -1403,39 +1271,6 @@
       "ext": "svg"
     },
     {
-      "path": "/logos/airlines/canadian/heritage/air-atlantic.svg",
-      "file": "air-atlantic.svg",
-      "category": "airline",
-      "subcategory": "canadian",
-      "group": "Airlines — Canadian",
-      "name": "air atlantic",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/airlines/canadian/heritage/air-canada-1964.svg",
-      "file": "air-canada-1964.svg",
-      "category": "airline",
-      "subcategory": "canadian",
-      "group": "Airlines — Canadian",
-      "name": "air canada 1964",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/airlines/canadian/heritage/air-canada-1988.svg",
-      "file": "air-canada-1988.svg",
-      "category": "airline",
-      "subcategory": "canadian",
-      "group": "Airlines — Canadian",
-      "name": "air canada 1988",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
       "path": "/logos/airlines/canadian/Air-Canada-Aeroplan.png",
       "file": "Air-Canada-Aeroplan.png",
       "category": "airline",
@@ -1464,17 +1299,6 @@
       "subcategory": "canadian",
       "group": "Airlines — Canadian",
       "name": "air canada big monochrome white",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/airlines/canadian/heritage/air-canada-horizontal.svg",
-      "file": "air-canada-horizontal.svg",
-      "category": "airline",
-      "subcategory": "canadian",
-      "group": "Airlines — Canadian",
-      "name": "air canada horizontal",
       "iata": "",
       "country": "",
       "ext": "svg"
@@ -1612,17 +1436,6 @@
       "ext": "svg"
     },
     {
-      "path": "/logos/airlines/canadian/heritage/air-nova.svg",
-      "file": "air-nova.svg",
-      "category": "airline",
-      "subcategory": "canadian",
-      "group": "Airlines — Canadian",
-      "name": "air nova",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
       "path": "/logos/airlines/canadian/air-transat-monochrome-black.svg",
       "file": "air-transat-monochrome-black.svg",
       "category": "airline",
@@ -1717,28 +1530,6 @@
       "subcategory": "canadian",
       "group": "Airlines — Canadian",
       "name": "british",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/airlines/canadian/heritage/canadian-airlines-partner.svg",
-      "file": "canadian-airlines-partner.svg",
-      "category": "airline",
-      "subcategory": "canadian",
-      "group": "Airlines — Canadian",
-      "name": "canadian airlines partner",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/airlines/canadian/heritage/canadian-airlines.svg",
-      "file": "canadian-airlines.svg",
-      "category": "airline",
-      "subcategory": "canadian",
-      "group": "Airlines — Canadian",
-      "name": "canadian airlines",
       "iata": "",
       "country": "",
       "ext": "svg"
@@ -5735,6 +5526,281 @@
       "iata": "",
       "country": "",
       "ext": "png"
+    },
+    {
+      "path": "/logos/past/air-canada/AC-1965-LOGO.svg",
+      "file": "AC-1965-LOGO.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "AC 1965 LOGO",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/AC-1980-LOGO.svg",
+      "file": "AC-1980-LOGO.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "AC 1980 LOGO",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/AC-1987-LOGO.svg",
+      "file": "AC-1987-LOGO.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "AC 1987 LOGO",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/AC-1993-LOGO.svg",
+      "file": "AC-1993-LOGO.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "AC 1993 LOGO",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/AC-RONDELLE-1965.svg",
+      "file": "AC-RONDELLE-1965.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "AC RONDELLE 1965",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/ACLOGO-1965.svg",
+      "file": "ACLOGO-1965.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "ACLOGO 1965",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/ACLOGO-1980-2.svg",
+      "file": "ACLOGO-1980-2.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "ACLOGO 1980 2",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/ACLOGO1980.svg",
+      "file": "ACLOGO1980.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "ACLOGO1980",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/ACWORDMARK-1965.svg",
+      "file": "ACWORDMARK-1965.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "ACWORDMARK 1965",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/ACWORDMARK-1980.svg",
+      "file": "ACWORDMARK-1980.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "ACWORDMARK 1980",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-atlantic/air-atlantic.svg",
+      "file": "air-atlantic.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air atlantic",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/air-canada-1964.svg",
+      "file": "air-canada-1964.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air canada 1964",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/air-canada-1988.svg",
+      "file": "air-canada-1988.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air canada 1988",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/air-canada-connector-wordmark.svg",
+      "file": "air-canada-connector-wordmark.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air canada connector wordmark",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/air-canada-connector.svg",
+      "file": "air-canada-connector.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air canada connector",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/air-canada-horizontal.svg",
+      "file": "air-canada-horizontal.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air canada horizontal",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/air-canada-logo-1965-1987.png",
+      "file": "air-canada-logo-1965-1987.png",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air canada logo 1965 1987",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/past/air-nova/air-nova-1986-connector.svg",
+      "file": "air-nova-1986-connector.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air nova 1986 connector",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-nova/air-nova-1986.svg",
+      "file": "air-nova-1986.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air nova 1986",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-nova/air-nova-1993.svg",
+      "file": "air-nova-1993.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air nova 1993",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-nova/air-nova.svg",
+      "file": "air-nova.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air nova",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-nova/AirNova.svg",
+      "file": "AirNova.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "AirNova",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-toronto/AirToronto.svg",
+      "file": "AirToronto.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "AirToronto",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/canadian/canadian-airlines-partner.svg",
+      "file": "canadian-airlines-partner.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "canadian airlines partner",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/canadian/canadian-airlines.svg",
+      "file": "canadian-airlines.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "canadian airlines",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
     },
     {
       "path": "/logos/symbols/airlines/2L.svg",
