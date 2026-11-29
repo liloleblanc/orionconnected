@@ -262,6 +262,34 @@ test('the cover has its own place in the stylesheet: the frame of the sky window
   }
 });
 
+test('the card fits its paper: a smaller mark under the cover, and a shorter cover in the shorter window', () => {
+  // Measured at 1680x1050 (2026-11-29): with the 16vh mark of a sky card the
+  // content ran 793 px in a 765 px box, and on a heritage gate the second
+  // caption line went under the DEMONSTRATION stamp. With Later at this gate
+  // up the cover held 42% and the mark fell to 51 px, under the 57 px lockup.
+  const weight = (sel) => {
+    const m = new RegExp('\\n(html body(?::not\\(#_\\))+(?::not\\(\\._\\))*) ' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}').exec(CSS);
+    assert.ok(m, sel + ' is styled');
+    return { ids: (m[1].match(/:not\(#_\)/g) || []).length, cls: (m[1].match(/:not\(\._\)/g) || []).length + (sel.match(/\.[a-z]/g) || []).length, body: m[2] };
+  };
+  const mark = weight('.hcard-wrap .hcard-poster ~ .hcard-plate .hcard-mark');
+  assert.match(mark.body, /max-height: clamp\(40px, min\(11vh, 12vw\), 140px\) !important/, 'the mark under a cover: 11vh, with a width term');
+  const base = weight('.hcard-wrap .hcard-mark');
+  const glMark = weight('.g8-wrap .gad-media-col.gl-on .hcard-wrap .hcard-plate .hcard-mark');
+  assert.ok(mark.ids > base.ids && mark.ids > glMark.ids, 'it outweighs the sky card mark and the shorter-window mark (' + mark.ids + ' ids against ' + base.ids + ' and ' + glMark.ids + ')');
+  const frame = weight('.hcard-wrap .hcard-poster');
+  const short = weight('.g8-wrap .gad-media-col.gl-on .hcard-wrap .hcard-poster');
+  assert.match(short.body, /^\s*height: 31% !important;\s*$/, 'the shorter window: the cover at 31% of the card, set and not flexed');
+  assert.ok(short.ids === frame.ids && short.cls > frame.cls, 'at the weight of the frame, with the window classes on top');
+  // the two rules sit in the poster block, not at the end of the file
+  const at = CSS.indexOf('2026-11-29 — A RETRO ITEM IN THE WINDOW OF THE ARCHIVE CARD');
+  const end = CSS.indexOf('v23889 — THE BORDERS GO PLAIN ON EVERY AIRLINE');
+  for (const s of ['.hcard-poster ~ .hcard-plate .hcard-mark {', '.gad-media-col.gl-on .hcard-wrap .hcard-poster {']) {
+    const i = CSS.indexOf(s);
+    assert.ok(i > at && i < end, s + ' is in the poster block');
+  }
+});
+
 // ── where it runs ──────────────────────────────────────────────────────────
 
 test('it runs on Air Canada pages at the twelve airports of Air Nova, once a turn of the deck', () => {

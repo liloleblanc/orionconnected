@@ -92,6 +92,7 @@ test('every file in the past logos folder is either used or deliberately not', (
     '/logos/past/air-canada/air-canada-horizontal.svg': 'the modern horizontal lockup, the Air Nova endorsement until the Connector lockup (2026-11-29)',
     '/logos/past/air-canada/air-canada-logo-1965-1987.png': 'the stacked capitals bitmap the cards carried until v24021 and v24137',
     '/logos/past/air-nova/AirNova.svg': 'a byte-identical copy of air-nova.svg, under the name it was supplied with',
+    '/logos/past/air-nova/air-nova-1986-connector.svg': 'the 1986 mark with the Connector line under it, its leaf filled white: an empty outline on the pale gate band, so the gate draws the two-tone leaf of the cover',
     '/logos/past/air-nova/air-nova-1993.svg': 'the airNova mark beside the rondelle of 1993: no card of that period yet',
     '/logos/past/air-nova/air-nova.svg': 'the earlier trace of the mark with the Connector line, drawn until the 1986 drawings (2026-11-29)',
     '/logos/past/air-toronto/AirToronto.svg': 'Air Toronto, the Connector at Toronto: no card of its own'

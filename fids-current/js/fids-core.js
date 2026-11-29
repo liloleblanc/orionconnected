@@ -36934,7 +36934,7 @@ const LOGO_ASPECT = {
   '/logos/airlines/us-regional/world-atlantic-wordmark-color.png': 5.751,
   '/logos/airlines/us-regional/world-atlantic-wordmark-light.png': 5.751,
   '/logos/past/air-atlantic/air-atlantic.svg': 4.8466,
-  '/logos/past/air-nova/air-nova-1986-connector.svg': 3.0381,
+  '/logos/past/air-nova/air-nova-1986.svg': 3.3573,
   '/logos/past/canadian/canadian-airlines.svg': 4.6664,
   '/logos/symbols/airlines/CS.png': 1,
   '/logos/symbols/airlines/LY.svg': 1.9882
@@ -42687,18 +42687,21 @@ var HERITAGE_CARRIERS = {
   // is claimed — the same restraint as Air Atlantic's unclaimed founding year.
   'ANV': {
     name: 'Air Nova',
-    // 2026-11-29 — THE 1986 MARK, IN THE FORM THAT CARRIES THE CONNECTOR LINE.
+    // 2026-11-29 — THE 1986 MARK, AS THE COVER PRINTS IT.
     // The period evidence is the Air Nova timetable cover in effect 26 April
     // 1987 (the archive card air-nova-timetable-1987): the AirNova mark, the
     // leaf on its tail fin, at the head of the cover, and the lockup of Air
     // Canada, AIR CANADA / LIAISON • CONNECTOR, at its foot. The archive card and
     // the chooser draw that pair, the mark (air-nova-1986.svg) over the lockup.
-    // The gate draws one mark only and never the endorsement, so its banner
-    // takes the supplied drawing of the same mark with Liaison Air Canada
-    // Connector set under the wordmark (its leaf drawn white, #FDFDFD, as
-    // printed): the relationship stays on the gate. It replaces the earlier
-    // trace of the mark with that line (air-nova.svg, kept in logos/past/).
-    mark: '/logos/past/air-nova/air-nova-1986-connector.svg',
+    // The gate draws one mark only and never the endorsement, and it is the
+    // same drawing: its leaf is the two-tone red the cover prints, at its head
+    // and on the fin. The supplied form with Liaison Air Canada Connector set
+    // under the wordmark (air-nova-1986-connector.svg) fills its leaf white,
+    // #FDFDFD, and on the pale band of this gate that leaf reads as an empty
+    // red outline, a different leaf from the card, the chooser and the cover;
+    // it is kept in logos/past/ and not drawn. The mark replaces the earlier
+    // trace with the Connector line (air-nova.svg, kept in logos/past/ too).
+    mark: '/logos/past/air-nova/air-nova-1986.svg',
     // v23833 — THE CONNECTOR ENDORSEMENT.
     //
     // Air Nova's own printed material carries this exactly: the carrier's
@@ -42720,8 +42723,8 @@ var HERITAGE_CARRIERS = {
     endorsement: '/logos/past/air-canada/air-canada-connector.svg',
     // The carrier's own red as the earlier trace of its mark filled it,
     // #D8232A (with #8E1F2A as the shadow). The 1986 drawing on the banner
-    // fills with near-identical reds a few levels from it (#CB060F to
-    // #DA0F2E), so the accent stays.
+    // fills with near-identical reds a few levels from it (#CD0C0C to
+    // #E20604, its shadows #850118 to #A51715), so the accent stays.
     accent: '#d8232a',
     home: 'YHZ',
     era: '1986–2001',
@@ -42731,12 +42734,12 @@ var HERITAGE_CARRIERS = {
     // network was actually flown on, so those are what the card names.
     fleet: 'BAe 146-200 · Dash 8-100 · Dash 8-300',
     equip: ['146', 'DH1'],
-    // Natural ratio of the mark is 1441.61 x 474.51 (3.0381), so 96 high lands
-    // at 292 wide (the earlier trace, 300x108, landed at 266). A
+    // Natural ratio of the mark is 3724.28 x 1109.31 (3.3573), so 96 high
+    // lands at 322 wide (the earlier trace, 300x108, landed at 266). A
     // shared default would letterbox it — this one is far squarer than the
-    // two wordmarks beside it, because it carries the tail fin and the
-    // Connector line as well as the name.
-    bannerH: 96, bannerW: 292,
+    // two wordmarks beside it, because it carries the tail fin as well as
+    // the name.
+    bannerH: 96, bannerW: 322,
     // Real destinations; flight numbers are illustrative, and the board says
     // DEMONSTRATION beside them.
     dests: [

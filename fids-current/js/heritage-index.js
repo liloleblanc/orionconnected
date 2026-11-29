@@ -77,8 +77,11 @@
       : 'gids.html?ap=' + encodeURIComponent(c.home) + '&heritage=' + encodeURIComponent(c.code);
     return '<a class="card" href="' + esc(href) + '">'
       + '<div class="markbox"><img src="' + esc(c.mark) + '" alt="' + esc(c.name) + '"></div>'
+      // 2026-11-29 — the endorsement is decoration here: the line under it names
+      // the relationship (Canadian Partner, Air Canada Connector), so its alt is
+      // empty instead of one name written under every carrier.
       + (c.endorsement
-          ? '<div class="endorse"><img src="' + esc(c.endorsement) + '" alt="Canadian Partner"></div>'
+          ? '<div class="endorse"><img src="' + esc(c.endorsement) + '" alt=""></div>'
           : '')
       + '<div class="meta">' + c.meta + '</div>'
       + '<span class="go">Open the gate · Ouvrir</span>'

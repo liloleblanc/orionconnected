@@ -65,7 +65,10 @@
   }
   .card .markbox img { max-width: 84%; max-height: clamp(46px, min(9vh, 10vw), 110px); }
   .card .endorse { display: flex; justify-content: center; margin-bottom: clamp(8px, min(1.6vh, 1.7vw), 18px); }
-  .card .endorse img { max-width: 40%; opacity: .85; }
+  /* 2026-11-29 — a height cap as well: the stacked Connector lockup under Air
+     Nova (2.10:1) stood three times the height of the horizontal lockup it
+     replaced, near the height of the mark over it. */
+  .card .endorse img { max-width: 40%; max-height: clamp(18px, min(3.4vh, 3.6vw), 40px); opacity: .85; }
   .meta {
     font-size: clamp(11px, min(1.5vh, 1.6vw), 15px);
     color: var(--ink-60); line-height: 1.5; margin-bottom: clamp(12px, min(2.2vh, 2.4vw), 26px);
