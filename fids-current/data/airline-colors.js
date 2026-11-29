@@ -58,6 +58,10 @@ window.AIRLINE_BRAND_COLORS = {
   // Cape Air, from the supplied emblem and lettering: the blue of its gulls and its name for the bar and
   // the tabs, the light blue of its ground as the third colour, a pale tint of that light blue for the body.
   '9K': { r1:'#1F4FA2', r1Text:'#FFFFFF', r2:'#1F4FA2', r3:'#A6D5EC', body:'#EDF6FB', bodyText:'#1F4FA2' }, // Cape Air
+  // Denver Air Connection, from the supplied drawings: the navy of Air in its lettering for the bar, the navy of
+  // the ground of its tile for the tabs, its green as the third colour (white words read on the green at 3.2 to 1
+  // only, so it carries no words), a pale tint of the navy for the body.
+  'KG': { r1:'#072F67', r1Text:'#FFFFFF', r2:'#004B85', r3:'#52A221', body:'#EEF3F8', bodyText:'#072F67' }, // Denver Air Connection
 
   /* ── International ──────────────────────────────────────────────────── */
   'LH': { r1:'#05164D', r1Text:'#FFFFFF', r2:'#FFB81C', body:'#F1F2F4', bodyText:'#05164D' }, // Lufthansa

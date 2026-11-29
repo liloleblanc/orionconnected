@@ -43,3 +43,20 @@ is not a designator.
 | `fids-current/logos/airline-tiles/LufthansaCityAirlines-Emblem.svg` | `Lufhtansa_CityLine_Emblem.svg` | `43e69add84e517d1ee1f471af7840801` | The crane alone: its subpath copied byte for byte, the two circles of the ring removed (no circle inside a circle). Set on the yellow ground of the Lufthansa tile (`#FFAD00`, from `airline-tiles/DLH.svg`, the one colour not in the supplied file), at 0.208 so it is as wide as the crane of that tile, the centre of its ring on the centre of the tile. |
 | `fids-current/logos/airlines/european/lufthansa-city-airlines-wordmark-dark.svg` | `Lufhansa_CityLine.svg` | `fe7fe13b13f016149608be9752109ae3` | The drawing-app artboard frame left out, and a copy of the crane and its ring that sat above the artboard. The frame fitted to the ink (`83.987 44.79 3986.113 367.21`), its size in points dropped. For light grounds. |
 | `fids-current/logos/airlines/european/lufthansa-city-airlines-wordmark-light.svg` | `Lufhansa_CityLine.svg` | `fe7fe13b13f016149608be9752109ae3` | The white cut: both inks in white, for dark grounds. |
+
+## Denver Air Connection (KG)
+
+Supplied 2026-11-18, drawn for the boards: a tile (a white italic DAC with its outline and shadow, on
+a navy `#004B85` ground over a green wave) and the lettering (Denver in green `#52A221`, Air in
+navy `#072F67`, over CONNECTION cut out of a navy bar). The earlier drawings supplied the same day
+are superseded by these. A faint teal tint in the shadow by the D is part of the drawing and stays.
+
+| Installed file | Original | MD5 of the original | What was changed |
+| --- | --- | --- | --- |
+| `fids-current/logos/airline-tiles/DenverAirConnection-Emblem.svg` | `1DAC_1.svg` | `b13992ba54cce599000cc997d06af5e5` | The Adobe metadata (XMP and its content-credentials link) and the layer names left out. The 23 classes of its style block written on each shape as a fill; the gradient inside the A kept as drawn. The 384 x 385 canvas framed as the square `0 0.5 384 384`, inside the ground. |
+| `fids-current/logos/airlines/us-regional/denver-air-connection-wordmark-dark.svg` | `1DenverAirConnection_Wordmark.svg` | `4c9082b1bf9476f3d5b5dd5be76ae0c8` | The layer names left out, the 2 classes written on each shape as a fill. For light grounds. |
+| `fids-current/logos/airlines/us-regional/denver-air-connection-wordmark-light.svg` | `1DenverAirConnection_Wordmark.svg` | `4c9082b1bf9476f3d5b5dd5be76ae0c8` | The white cut, for dark grounds: Denver and Air in white. CONNECTION is cut out of a navy bar in the original, so the white cut leaves the bar out (its outer rectangle) and fills the ten letters white, with the counters of the two O cut out of them (even-odd): the first counter by its own path, the second, a circle in the original, as two arcs of the same centre and radius. The letters and their counters are unchanged; only the way they are put together is new. |
+
+Its tile has two grounds round its rim (navy and green), so its gate is drawn as Pacific Coastal's:
+the tile fills its orb and the five discs take the navy. On the Welcome card the navy half of the
+tile sinks into the navy card, so the card shows the white lettering alone.

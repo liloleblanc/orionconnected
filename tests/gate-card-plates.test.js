@@ -301,8 +301,8 @@ test('each plate: the paints its discs meet are the paints measured, and every d
   assert.deepEqual(ringGates.sort(), ['LO', 'RO'], 'the white columns of a ring mark on a plate');
   // the dark card is the gates it was before the plates (93 of the codes the name tables know), and the
   // round badges that sat inside a white ring, and the airlines whose own art was supplied since, whose
-  // discs stand clear of it where their column was white with their letters (Cape Air)
-  assert.ok(dark.length >= 113 && dark.length <= 129, dark.length + ' gates of the dark card');
+  // discs stand clear of it where their column was white with their letters (Cape Air, Denver Air Connection)
+  assert.ok(dark.length >= 113 && dark.length <= 130, dark.length + ' gates of the dark card');
   // every plate given is used, and the two set first for most gates carry most of them
   assert.deepEqual(Object.keys(by).sort(), [...Object.keys(PLATES)].sort());
   assert.ok(by['grey-wave'].length >= 40 && by['black-faint-waves'].length >= 30, JSON.stringify(Object.fromEntries(Object.entries(by).map(([k, v]) => [k, v.length]))));
@@ -353,8 +353,9 @@ test('the gates left as drawn and the white columns show with the plates exactly
   const white = CODES.filter((c) => !W._gateColumnKept(c) && W._gateColumnLook(c).white && !W._gateColumnRing(c, []));
   for (const c of ['RO', 'LO']) assert.deepEqual([W._gateColumnLook(c).white, W._gateCardPaint(c).plate], [true, 'grey-wave'], c);
   // (27 columns whose round badge sat inside a white ring are on the dark plate now: no circle inside a
-  // circle, decision of 15 November 2026; one more since its own art was supplied: Cape Air)
-  assert.ok(kept.length >= 30 && white.length >= 69, kept.length + ' kept, ' + white.length + ' white');
+  // circle, decision of 15 November 2026; and one more for each airline whose own art was supplied since:
+  // Cape Air, Denver Air Connection)
+  assert.ok(kept.length >= 30 && white.length >= 68, kept.length + ' kept, ' + white.length + ' white');
   const withPlates = Object.fromEntries(kept.concat(white).map((c) => [c, snap(c)]));
   // no plate at all: the plate tables emptied
   const saved = Object.assign({}, PLATES);

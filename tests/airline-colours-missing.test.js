@@ -103,7 +103,7 @@ const CARRIERS = {
 // THE CARRIERS OF THE NAME TABLES THAT STILL WEAR THE STAND-IN BLUE, and why. Shrink it, never grow it.
 const NOT_LOOKED_UP = 'not yet read off its own site';
 const UNCONFIRMED = Object.assign(Object.fromEntries(
-  ('2T 3K 4B 4O 4T 5F 7F 8M 8T 9C AN AX BBQ BJ BM C5 CP DO EM EV FP G6 G7 H4 IV IZ JA KA KG KO LF LR MT NF NK '
+  ('2T 3K 4B 4O 4T 5F 7F 8M 8T 9C AN AX BBQ BJ BM C5 CP DO EM EV FP G6 G7 H4 IV IZ JA KA KO LF LR MT NF NK '
     + 'OD OK P4 PA PJ RP S5 SM TW VF W3 W8 XN YX ZG ZP ZW').split(' ').map((c) => [c, NOT_LOOKED_UP])), {
   // its green (#04A64B in an earlier sweep) could not be confirmed: its site answers no automated client
   VB: 'vivaaerobus.com refuses automated clients, so its colours were not confirmed on its own site'

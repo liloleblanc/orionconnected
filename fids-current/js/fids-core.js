@@ -9671,6 +9671,10 @@ const AIRLINE_BRAND = {
   // Lufthansa City Airlines, from the supplied lettering and emblem: the navy of Lufthansa for the field (white
   // words read on it), a darker step of it, and the yellow of its tile, the ground of the Lufthansa tile, for the accent.
   'VL': { bg1:'#05164D', bg2:'#030D2E', bg3:'#0A2470', accent:'#FFAD00', name:'Lufthansa City Airlines' },
+  // Denver Air Connection, from the supplied drawings: the navy of Air in its lettering for the field (white
+  // words read on it), a darker step of it, and the navy of the ground of its tile for the accent, the colour
+  // of its rail (its tile is navy and green in two halves, so the rail takes the navy).
+  'KG': { bg1:'#072F67', bg2:'#051F44', bg3:'#004B85', accent:'#004B85', name:'Denver Air Connection' },
   // The carriers with no row here: their Welcome card was the house navy. The ground of the card runs from
   // bg1, a dark colour of the airline, to bg2, white words on both; the accent is the colour of the rail
   // and of the frame of the card. bg1 is not the accent, but for Air Cote d Ivoire: the darkest green of
@@ -11826,6 +11830,7 @@ const AIRLINE_ACCENT = {
   'YN':'#272626',   // v24150 — Air Creebec: the near black of the supplied palette (the ink of its emblem). The peach of the palette is too light for the white figures of the gate tab and the white glyphs of the rail
   '9K':'#1F4FA2',   // Cape Air: the blue of its gulls and its lettering. The light blue of its ground is too light for the white figures of the gate tab
   'VL':'#05164D',   // Lufthansa City Airlines: the navy of its lettering and its crane. The yellow of its tile does not hold the white figures of the gate tab
+  'KG':'#004B85',   // Denver Air Connection: the navy of the ground of its tile. Its green holds the white figures of the gate tab at 3.2 to 1 only
   'FI':'#001B71',
   // ITA Airways. Held back when the tile was wired, because the only value
   // available then was the tile's own ground — and a tile agreeing with itself
@@ -16323,6 +16328,8 @@ window._ORB_ART_GROUNDS = {
   // two tiles a white disc carried inside its ring, which fill their orb now (window._gateOrbBadge):
   // the blue lines of Copa over its white (the rim 83 hundredths blue), the gold of PAL
   '/logos/airline-tiles/CMP.svg': { ground: '#0032A0', second: '#FFFFFF' },
+  // Denver Air Connection: a navy ground over a green wave, the rim 47 hundredths navy and 53 green
+  '/logos/airline-tiles/DenverAirConnection-Emblem.svg': { ground: '#004B85', second: '#58AE41' },
   '/logos/airline-tiles/PB.svg': { ground: '#FFA300' },
   '/logos/airline-tiles/PCO.svg': { ground: '#0B3371', second: '#F5891D' },
   '/logos/airline-tiles/QFA.svg': { ground: '#BE0000', second: '#FF0000' },
@@ -17551,6 +17558,9 @@ var AIRLINE_EMBLEM_FILES = window._AIRLINE_EMBLEM_FILES = {
         // Lufthansa City Airlines: its crane on the yellow of the Lufthansa tile, as DLH.svg draws the crane of
         // Lufthansa, the ring of the supplied emblem left out: the edge of the orb is its one circle.
         'VL':  '/logos/airline-tiles/LufthansaCityAirlines-Emblem.svg',
+        // Denver Air Connection: its tile as drawn for the boards, the white italic DAC on a navy ground over
+        // a green wave. The rim is two colours, so its five discs take the navy of the accent table.
+        'KG':  '/logos/airline-tiles/DenverAirConnection-Emblem.svg',
         // US majors — symbol-only emblems (rendered white on the accent badge)
         // v23394 — was united-globe-clean.svg, which is fill="#FFFFFF" and
         // NOTHING else. Every surface falling through to this map drew a white
@@ -35804,6 +35814,7 @@ const IATA_TO_TILE_ICAO = {
   'SY':'SCX',  'OO':'SKW',  'YV':'ASH',
   'MX':'MXY',   // Breeze — MXY.svg tile existed but the map never learned it
   '9K':'KAP',   // Cape Air: its two gulls on the light blue of the supplied emblem, the line of words left out
+  'KG':'DenverAirConnection-Emblem',   // Denver Air Connection: its DAC tile as drawn for the boards, filed under a name that is not a designator
   // Europe
   'LH':'DLH',  'BA':'BAW',  'AF':'AFR',  'KL':'KLM',  'VS':'VIR',
   'VL':'LufthansaCityAirlines-Emblem',   // Lufthansa City Airlines: its crane on the yellow of the Lufthansa tile, the ring of the supplied emblem left out
@@ -36126,6 +36137,7 @@ const IATA_TO_WORDMARK = {
   // YV (Mesa Airlines) and 9E (Endeavor Air) have no wordmark files yet — falls back to text
   '9X':'mokulele',  // Mokulele / Southern Airways Express
   '9K':'cape-air',  // Cape Air: the supplied lettering, its blue for light grounds and white for dark
+  'KG':'denver-air-connection',  // Denver Air Connection: the supplied lettering, green Denver and navy Air over CONNECTION, white for dark grounds
   // Europe
   'BA':'british-airways',  'AF':'air-france',  'KL':'klm',
   'FI':'icelandair',       // official Commons artwork, lettering split from the tail-fin (Jul 2026)
@@ -36329,6 +36341,7 @@ const LOGO_SUBFOLDER = {
   'copa-wordmark-light.svg':'airlines/asian-other', 'copa-wordmark-dark.svg':'airlines/asian-other',
   'arajet-wordmark-light.svg':'airlines/asian-other', 'arajet-wordmark-dark.svg':'airlines/asian-other', 'arajet.svg':'airlines/asian-other',
   'cape-air-wordmark-light.svg':'airlines/us-regional', 'cape-air-wordmark-dark.svg':'airlines/us-regional',
+  'denver-air-connection-wordmark-light.svg':'airlines/us-regional', 'denver-air-connection-wordmark-dark.svg':'airlines/us-regional',
   'lufthansa-city-airlines-wordmark-light.svg':'airlines/european', 'lufthansa-city-airlines-wordmark-dark.svg':'airlines/european',
   'british-airways-speedmarque.svg':'airlines/european',
   'clarion.png':'hotels/choice-le-meridien', 'comair-logo.jpg':'airlines/us-regional', 'comfort-inn.png':'hotels/choice-le-meridien', 'courtyard.png':'hotels/marriott',
@@ -36618,6 +36631,7 @@ const LOGO_ASPECT = {
   '/logos/airline-tiles/DAL-red.svg': 1,
   '/logos/airline-tiles/DLH.svg': 1,
   '/logos/airline-tiles/DWI.svg': 1,
+  '/logos/airline-tiles/DenverAirConnection-Emblem.svg': 1,
   '/logos/airline-tiles/EDW.svg': 1,
   '/logos/airline-tiles/EIN.svg': 1,
   '/logos/airline-tiles/ETD.svg': 1,
@@ -36963,6 +36977,8 @@ const LOGO_ASPECT = {
   '/logos/airlines/us-major/united.svg': 5.416,
   '/logos/airlines/us-regional/cape-air-wordmark-dark.svg': 2.8593,
   '/logos/airlines/us-regional/cape-air-wordmark-light.svg': 2.8593,
+  '/logos/airlines/us-regional/denver-air-connection-wordmark-dark.svg': 2.9548,
+  '/logos/airlines/us-regional/denver-air-connection-wordmark-light.svg': 2.9548,
   '/logos/airlines/us-regional/piedmont-wordmark-dark.svg': 10.1351,
   '/logos/airlines/us-regional/piedmont-wordmark-light.svg': 10.1351,
   '/logos/airlines/us-regional/skywest-airlines-wordmark-dark.svg': 4.2854,
@@ -37231,6 +37247,7 @@ const IATA_TO_EMBLEM = {
   'DM': '/logos/airlines/asian-other/arajet-emblem.svg', // v24150 — Arajet: the macaw alone beside its lettering in the gate header (the rows keep its tile)
   '9K': '/logos/airline-tiles/KAP.svg',               // Cape Air: its gull tile, the file its orbs draw
   'VL': '/logos/airline-tiles/LufthansaCityAirlines-Emblem.svg',   // Lufthansa City Airlines: its crane tile, the file its orbs draw
+  'KG': '/logos/airline-tiles/DenverAirConnection-Emblem.svg',   // Denver Air Connection: its DAC tile, the file its orbs draw
   // v23770 — Canadian North, the same hole: the orb had this tile since
   // v23738 and the row never did. Both forms, as the feeds send either.
   '5T': '/logos/airline-tiles/CanadianNorth-Emblem.svg',   // Canadian North — white mark on its red ground
@@ -66307,6 +66324,8 @@ var WELCOME_CARD_NO_EMBLEM = {
   // Cape Air: the white lettering alone on its blue. Its gulls sit on the light blue square of its tile,
   // which would be a pale box on the card, and its full emblem carries a line of words too small to read there.
   '9K':  'Cape Air: its gulls sit on a light blue square, a pale box on the blue card',
+  // Denver Air Connection: as Aegean, the navy half of its tile reads at 1.5 to 1 on its navy card and sinks into it
+  'KG':  'Denver Air Connection: the navy half of its tile sinks into the navy card',
   // v24091 — the orb's ASA-orb.svg (the face in a white ring) would be a
   // white disc on the card, and the face's own navy square sinks into it.
   'AS':  "Alaska's face is a navy square that sinks into the card, or a white ring"
@@ -66362,6 +66381,7 @@ var WELCOME_CARD_LETTER_HEIGHT = {
   'QR':  0.67,  // QATAR over AIRWAYS
   'PD':  0.72,  // porter: a descender below, an ascender above
   'AV':  0.73,  // avianca: lower case with no ascender, under the dot of its i
+  'KG':  0.49,  // Denver Air Connection: the capitals of Denver Air, under its arc, over CONNECTION
   'QK':  0.84   // Jazz: a script with a long tail
 };
 
