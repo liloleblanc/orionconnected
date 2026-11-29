@@ -2,9 +2,9 @@
   "_meta": {
     "description": "Unified, browsable catalog of all static assets. Regenerable data per docs/ARCHITECTURE.md — run python3 scripts/assets/build-manifest.py fids-current; never hand-edit.",
     "generator": "scripts/assets/build-manifest.py",
-    "total": 3039,
+    "total": 3040,
     "by_category": {
-      "ad": 8,
+      "ad": 9,
       "airline": 1240,
       "background": 193,
       "brand": 5,
@@ -48,6 +48,17 @@
       "iata": "",
       "country": "",
       "ext": "png"
+    },
+    {
+      "path": "/logos/advertisements/retro-airlines/air-nova-timetable-1987.jpg",
+      "file": "air-nova-timetable-1987.jpg",
+      "category": "ad",
+      "subcategory": "house",
+      "group": "Advertisements",
+      "name": "air nova timetable 1987",
+      "iata": "",
+      "country": "",
+      "ext": "jpg"
     },
     {
       "path": "/logos/advertisements/app/airnova-spread.png",

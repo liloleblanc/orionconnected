@@ -105,8 +105,8 @@ test('every file in the past logos folder is either used or deliberately not', (
   // the retro folder keeps the retro items that are not logos.
   assert.ok(!fs.existsSync(path.join(ROOT, 'fids-current', 'logos', 'airlines', 'canadian', 'heritage')), 'the heritage folder moved to logos/past/');
   const retro = fs.readdirSync(path.join(ROOT, 'fids-current', 'logos', 'advertisements', 'retro-airlines')).filter((f) => !f.startsWith('.')).sort();
-  assert.deepEqual(retro, ['CDNDC10.svg', 'air-nova-budget-partner-ad.png', 'air-nova-cloud-wordmark.png'],
-    'the retro folder: the Canadian Airlines DC-10 drawing and two Air Nova pictures');
+  assert.deepEqual(retro, ['CDNDC10.svg', 'air-nova-budget-partner-ad.png', 'air-nova-cloud-wordmark.png', 'air-nova-timetable-1987.jpg'],
+    'the retro folder: the Canadian Airlines DC-10 drawing, two Air Nova pictures and the 1987 Air Nova timetable cover');
 });
 
 test('no card claims a date its sources disagree on', () => {

@@ -70023,6 +70023,12 @@ var _WXLBL = {
 //            From the archive (heritageKicker).
 //   type     the aeroplane as the boards name it (IATA_AIRCRAFT), for a
 //            caption that leaves a place for it instead of spelling it out.
+// 2026-11-29 — and two more, each optional:
+//   poster          a picture the card shows in place of the sky window, a
+//                   retro item such as the 1987 Air Nova timetable cover; the
+//                   card then has no aeroplane and starts no sky clip.
+//   endorsementName the name of the endorsement picture, for anything that
+//                   cannot draw it, as name is for the mark.
 var HERITAGE_MARKS = [
   {
     key: 'air-atlantic',
@@ -70130,12 +70136,64 @@ var HERITAGE_MARKS = [
     // winglets and five main deck doors a side.
     //
     // First of the Air Canada cards on purpose, after Air Atlantic, with the 1987 DC-9, the 1980 767, the 1965 DC-8 and the Canadian Airlines DC-10 after it. The three cards of fin 305 (this one, the Dream livery card and the 1993 livery card) come 6, 6 and 7 cards apart in the Atlantic pool of nineteen and 6, 5 and 6 apart in the pool of seventeen at every other Canadian airport, the wrap included, since the 1987 727 came last in the set: the most even both pools allow at once. Counted with the DC-10, the widebodies make no back-to-back pair in the Atlantic pool and one elsewhere, the fewest each pool allows (see the Canadian Airlines card), and the DC-9, DC-8, 767 and TriStar spacing holds.
+    // 2026-11-29 — the Air Nova timetable of 1987 now comes straight after it at the Atlantic airports, and the Canadian 737 after Air Nova: the pools are twenty-one and eighteen cards, the three cards of fin 305 come 7, 7 and 7 and 6, 6 and 6 apart, an even third of each, and the widebodies make no back-to-back pair in either pool.
     key: 'air-canada-747-305-80',
     file: '/logos/past/air-canada/ACLOGO-1980-2.svg',
     name: 'Air Canada',
     type: 'Boeing 747-133',
     aircraft: '/aircraft/heritage/air-canada-747-305-ac80.png',
     airports: '*CA'
+  },
+  {
+    // 2026-11-29 — FROM THE ARCHIVE: THE AIR NOVA TIMETABLE IN EFFECT 26 APRIL
+    // 1987, A RETRO ITEM IN THE WINDOW OF THE CARD. Where the other cards fly
+    // an aeroplane through the gate sky, this one shows a picture of the cover
+    // (poster): TIMETABLE • HORAIRE and the AirNova mark at its head, a Dash 8
+    // in Air Nova colours over cloud, a map of the network, and the AIR CANADA
+    // / LIAISON • CONNECTOR lockup and the date at its foot. The cover is a
+    // recreation of the period timetable, made for this archive by its
+    // supplier. The date in the caption is the one printed on the cover
+    // (EFFECTIVE / EN VIGUEUR LE 26 APRIL / AVRIL 1987), so it is a fact of the
+    // artefact itself; nothing else on the cover is put into the caption.
+    //
+    // THE CAPTION, in English: Timetable · in effect 26 April 1987, in each
+    // language its own word for a timetable and its own way of saying in effect
+    // from a date (the French is the cover, Horaire and en vigueur le). It names
+    // no aeroplane, no type and no years of service: the card shows a printed
+    // item. It was not drawn and measured in a browser for this card; by
+    // length it is no longer than lines measured at one row (its longest, the
+    // Portuguese, has 50 characters; the German 1987 727 line has 48 and
+    // measured 74.4% of the 636.7 px line at 1680 x 1050).
+    //
+    // THE MARK AND THE ENDORSEMENT are the pair the cover sets, the 1986
+    // AirNova mark over the Connector lockup, as on the Air Nova card. The
+    // heading is From the archive (it names none of its own), and there is no
+    // credit line: the cover is supplied art.
+    //
+    // THE PICTURE is the supplied cover (4736 x 3584, opaque, 16.6 MB) made
+    // into a JPEG of 2272 x 1719 at quality 85 (sips), 577 KB, the width of the
+    // other card pictures. The card draws it whole (object-fit contain) in the
+    // frame the sky window takes on the other cards, the paper of the card
+    // round it and never a white box; it asks for no aeroplane picture and
+    // starts no sky clip. A cover that fails to load takes its frame with it
+    // and marks the card (hcard-noplane): the card without a picture, as when
+    // an aeroplane picture is missing.
+    //
+    // WHOSE GATES: the Air Canada set, so Air Canada pages only, at the twelve
+    // airports of the Air Nova card.
+    //
+    // Straight after the 1980 747 on purpose, the farthest it can sit from the
+    // Air Nova card: seven cards apart in the Atlantic pool, the wrap included.
+    // There, with the Canadian 737, the pool is twenty-one cards, nine of them
+    // widebodies and none back to back, and the three cards of fin 305 come 7,
+    // 7 and 7 apart; the first two cards and the last two are as they were.
+    key: 'air-nova-timetable-1987',
+    file: '/logos/past/air-nova/air-nova-1986.svg',
+    name: 'Air Nova',
+    endorsement: '/logos/past/air-canada/air-canada-connector.svg',
+    endorsementName: 'Air Canada Connector',
+    poster: '/logos/advertisements/retro-airlines/air-nova-timetable-1987.jpg',
+    airports: ['YHZ', 'YYT', 'YQM', 'YSJ', 'YFC', 'YYG', 'YQY', 'YQX', 'YDF', 'YUL', 'YOW', 'YYZ']
   },
   {
     // v23912 — AIR CANADA IN THE DC-9 YEARS. The supplied artwork: a DC-9-32
@@ -70319,6 +70377,8 @@ var HERITAGE_MARKS = [
     // card at the Atlantic airports, and the two DC-8 cards are eight cards
     // apart there and seven elsewhere, where they were two (nine and eight
     // since the 1987 727 came last in the set).
+    // 2026-11-29 — ten and eight since the Air Nova timetable and the Canadian
+    // 737 came in.
     key: 'air-canada-dc8',
     file: '/logos/past/air-canada/ACLOGO-1965.svg',
     name: 'Air Canada',
@@ -70354,6 +70414,11 @@ var HERITAGE_MARKS = [
     // airports. The 1993 TriStar then the 1980 747 across the wrap, the
     // second pair until 2026-11-15, is parted by the 1987 727, last in the
     // set.
+    // 2026-11-29 — the Canadian 737, straight after Air Nova, parts the Dream
+    // livery 747 and the 1987 TriStar at every other Canadian airport: the
+    // pools are twenty-one and eighteen cards, nine widebodies in each, so the
+    // widebodies can come every other card in both, and they do. The 737 is
+    // four cards from this card at the Atlantic airports and three elsewhere.
     key: 'canadian-airlines',
     file: '/logos/past/canadian/canadian-airlines.svg',
     name: 'Canadian Airlines',
@@ -70511,6 +70576,7 @@ var HERITAGE_MARKS = [
     // drawn behind the cockpit.
     //
     // Between the 1980 DC-9 and Air Nova on purpose, six cards after the 1980 livery card of the same aeroplane and six before its 1993 livery card at the Atlantic airports, six and five at every other Canadian airport, where Air Nova is not in the pool and it comes straight before the 1987 TriStar, the one widebody pair that pool cannot avoid (see the Canadian Airlines card). The 2017 DC-9 stays three or more cards from every other DC-9.
+    // 2026-11-29 — seven cards after the 1980 livery card and seven before the 1993 one at the Atlantic airports, since the Air Nova timetable came after the 1980 card, and six and six elsewhere, where the Canadian 737 now comes straight after it and parts it from the 1987 TriStar: no widebody pair is left in either pool.
     key: 'air-canada-747-305-2017',
     file: '/logos/airlines/canadian/air-canada.svg',
     name: 'Air Canada',
@@ -70560,6 +70626,114 @@ var HERITAGE_MARKS = [
     // cities it reached. Sources also put it into the United States, but name
     // no city, so no US airport is listed.
     airports: ['YHZ', 'YYT', 'YQM', 'YSJ', 'YFC', 'YYG', 'YQY', 'YQX', 'YDF', 'YUL', 'YOW', 'YYZ']
+  },
+  {
+    // 2026-11-29 — FROM THE ARCHIVE: A BOEING 737-200 OF CANADIAN AIRLINES, IN
+    // THE 1987 LIVERY. The supplied drawing, nose left: Canadian on the forward
+    // fuselage with the red goose in place of its second a, a navy belly and
+    // engines under a red pinstripe, a navy fin with light horizontal stripes
+    // and the red goose chevron, C-GMPW aft and 750 at the top of the fin.
+    //
+    // THE AEROPLANE DRAWN: C-GMPW, fleet 750, a Boeing 737-275 (75 is the
+    // Boeing customer number of Pacific Western), c/n 22087: the FAA type
+    // certificate data sheet A16WE, revision 64, lists 22087 under the
+    // 737-275, and a 1980 airframe is an Advanced, the production standard
+    // from June 1971 (Wikipedia, Boeing 737 Original). Delivered new to
+    // Pacific Western in June 1980 (ABPic photograph 1465957 and its caption,
+    // which gives 20 June), to Canadian Airlines in April 1987 (the same
+    // caption), and to Bahamasair as C6-BGL in December 1997, its Canadian
+    // registration cancelled on 30 December 1997 (airport-data.com, from the
+    // register). Fleet 750 is on both of its dated ABPic photographs, 1982 and
+    // 1989.
+    // THE LIVERY ON THIS AEROPLANE IS NOT DOCUMENTED. The drawing shows the
+    // scheme Canadian Airlines International brought in when it was founded in
+    // 1987 (Wikipedia, Canadian Airlines; FlightGlobal, 20 January 1999, puts
+    // the change before the one of 1999 in 1987). But C-GMPW is photographed at
+    // Calgary on 8 May 1989 still in the last Pacific Western scheme with
+    // Canadian titles (ABPic 1465958), at Montreal in April 1989 the same
+    // (AirHistory.net 255074, seen only as a search result), and no dated
+    // photograph found shows it in the full 1987 scheme before it left in
+    // December 1997. So the caption prints the years of the type with
+    // Canadian, not the 1987 to 1997 of this aeroplane, and no registration
+    // and no fleet number.
+    //
+    // THE CAPTION, in English: Boeing 737-200 · 1987–2001 · 1987 livery, the
+    // shape of the 727 lines, with the 1987 livery in their words in each
+    // language. The type is the one the boards name (IATA_AIRCRAFT, 732:
+    // Boeing 737-200); 737-275 is not printed. THE YEARS are those of the
+    // 737-200 with Canadian: the airline was formed on 27 March 1987 when
+    // Pacific Western, whose jets were by then all 737-200s, bought CP Air,
+    // and it flew as Canadian from 26 April 1987 (Wikipedia, Pacific Western
+    // Airlines and Canadian Airlines; airlinehistory.co.uk); it became an Air
+    // Canada subsidiary on 1 January 2001 with 43 737-200s still in its fleet
+    // (Wikipedia, Canadian Airlines), the end the Canadian Airlines card
+    // prints. The livery is named by the year it came in, as on every other
+    // card. The line was not drawn and measured in a browser for this card;
+    // in each language it has as many characters as the 1987 727 line (737-200
+    // for 727-233, 1987–2001 for 1974–1992), whose longest, the German,
+    // measured 74.4% of the line at 1680 x 1050.
+    //
+    // WHOSE GATES: the Air Canada set (Canadian Airlines came into the family
+    // of Air Canada), so Air Canada pages only; airports *CA, as the DC-10.
+    //
+    // THE MARK is the wordmark of Canadian Airlines (canadian-airlines.svg),
+    // the mark of the DC-10 card. No endorsement and no credit line: the
+    // drawing is supplied art.
+    //
+    // THE PICTURE is made by scripts/heritage-sky/card-cutout.py from the
+    // supplied drawing (6848 x 2496, on a white page, every pixel opaque): the
+    // open page taken off (68.2% of it) and the page un-mixed at the depth of
+    // five pixels of the drawing, the smallest depth that takes it out. The
+    // drawing is three times the card width and its outline is smoothed over
+    // four to five of its pixels against the page (along the belly 243, 209,
+    // 156, 114 and 84 before the paint at 72), so at the default depth of two
+    // the page stays as a pale line along the navy belly over a dark sky, and
+    // at three a fainter one. Counted by the four counts of
+    // tests/heritage-727-87-card.test.js at depths 2, 3, 4 and 5: light pixels
+    // on the outline of the dark paint 103, 12, 5 and 5; pale pixels on the
+    // outline of the grey and dark paint 98, 86, 75 and 73; pixels of the
+    // outline 40 or more brighter than the paint just inside them 489, 86, 72
+    // and 51; columns whose lowest solid pixel is 12 or more brighter than the
+    // paint three pixels above it 1403, 806, 514 and 332. Near-white pixels on
+    // the outline beside dark paint, away from the fin, are 19, 20, 21 and 3.
+    // What the last three counts still find at five is drawn and stays at any
+    // depth: the white stripes and the light leading edge of the fin where they
+    // meet the outline, the mauve light reflected along the bottom of the navy
+    // belly and the grey tail cone under its shadow line, all mid tones and
+    // none of them page. Deeper the tool takes drawn light for page: body
+    // pixels left see-through are 184 at two, 316 at five, 742 at six and 3294
+    // at ten. Cropped to its own edges and scaled to the 2272 px of the other
+    // cards (2272 x 742), the four corners clear. Nothing of the aeroplane is
+    // repainted.
+    // IT FACES NOSE LEFT, as every picture of the set: the sky of the card is
+    // laid out for a nose-left aeroplane (scripts/heritage-sky/README.md), so
+    // nothing is mirrored.
+    //
+    // ITS SHAPE: length over fuselage depth, measured 14–26% behind the nose
+    // (the median of the columns, 291 px deep), is 7.81 to the furthest aft
+    // point, the tip of the tailplane, which reaches about 3% further aft than
+    // the tail cone. Against 8.12 for the 737-200 (30.53 m overall over the
+    // 3.76 m, 148 in, published width of the 737 fuselage, taken here as its
+    // depth, as on the 747 cards) it is 3.8% short, inside the 4% the boards
+    // allow, so it is used as drawn. Against the 3.73 m depth of the aircraft
+    // data file of Civil Jet Aircraft Design (Data A, table 2) it is 4.6%
+    // short; a body of two lobes is deeper than it is wide, which brings the
+    // drawing nearer. A stretch would be a call for the supplier of the art.
+    //
+    // Straight after Air Nova on purpose, before the 1987 TriStar: the one
+    // place that keeps every rule of the deck. At every other Canadian airport
+    // it parts the Dream livery 747 and the 1987 TriStar, the one widebody pair
+    // seventeen cards forced, so neither pool has a widebody pair now:
+    // twenty-one cards at the Atlantic airports, eighteen elsewhere, nine
+    // widebodies in each, and the three cards of fin 305 come 7, 7 and 7 and
+    // 6, 6 and 6 apart. It is four cards from the DC-10 at the Atlantic
+    // airports and three elsewhere. Beside it the 1987 TriStar wears the 1987
+    // livery of Air Canada, another scheme under another mark.
+    key: 'canadian-airlines-737',
+    file: '/logos/past/canadian/canadian-airlines.svg',
+    name: 'Canadian Airlines',
+    aircraft: '/aircraft/heritage/canadian-airlines-737.png',
+    airports: '*CA'
   },
   {
     // v24108 — THE LOCKHEED L-1011 TRISTAR, IN THE 1987 LIVERY: 'Air Canada' in
@@ -70753,6 +70927,7 @@ var HERITAGE_MARKS = [
     // stretch is a call for its author.
     //
     // Between the 1993 DC-9 and the 727 on purpose (the 1965 DC-8 until 2026-11-15): in the Atlantic pool the widebodies come every other card, the wrap included, the Canadian Airlines DC-10 counted, so no two widebodies are back to back there. At every other Canadian airport the one pair that pool cannot avoid is the Dream livery 747 then the 1987 TriStar (see the Canadian Airlines card); this card is not in it. (Until 2026-11-15 there were two, the 1993 TriStar then the 1980 747 across the wrap the second; the 1987 727, last in the set, parts it.)
+    // 2026-11-29 — the Canadian 737 parts that pair, so neither pool has one now.
     key: 'air-canada-a350-1000',
     file: '/logos/airlines/canadian/air-canada.svg',
     name: 'Air Canada',
@@ -70862,7 +71037,8 @@ var HERITAGE_MARKS = [
     // the supplied art.
     //
     // Between the A350-1000 and the 1993 747 on purpose, where the 1965 DC-8 was. No card beside it shares its type or its livery in either pool: the four other 1980 cards are two or more cards away. With it the Atlantic pool (Air Atlantic and Air Nova in it) is eighteen cards, nine widebodies with the Canadian Airlines DC-10 counted and nine narrowbodies, so they can come every other card, the wrap included, and they do: no back-to-back pair of widebodies there. For that the 1965 DC-8 moved in between the 1980 767 and the DC-10, where it parts the one pair that pool had (the 1980 767 then the DC-10), and the two DC-8s are eight cards apart there and seven elsewhere, where they were two. At every other Canadian airport the pool is sixteen, nine widebodies and seven narrowbodies, so two pairs at least, and there are two (see the Canadian Airlines card). The three cards of fin 305 come 6, 6 and 6 apart in the pool of eighteen and 6, 5 and 5 in the pool of sixteen, the most even both pools allow. Without a card moved, the one place that keeps the fin 305 spacing and the fewest widebody pairs in both pools is between the 1980 767 and the DC-10, beside another 1980 card. The DC-9, DC-8, 767 and TriStar spacing holds.
-    // 2026-11-15 — since the 1987 727 came last in the set the pools are nineteen and seventeen cards: still no widebody pair in the Atlantic pool, one elsewhere (the Dream livery 747 then the 1987 TriStar), the fin 305 cards 6, 6 and 7 apart and 6, 5 and 6, the two DC-8s nine and eight apart, and the two 727s six cards apart in both pools. No card moved for it (see its card).
+    // 2026-11-15 — since the 1987 727 came last in the set the pools were nineteen and seventeen cards until 2026-11-29: still no widebody pair in the Atlantic pool, one elsewhere (the Dream livery 747 then the 1987 TriStar), the fin 305 cards 6, 6 and 7 apart and 6, 5 and 6, the two DC-8s nine and eight apart, and the two 727s six cards apart in both pools. No card moved for it (see its card).
+    // 2026-11-29 — with the Air Nova timetable and the Canadian 737 the pools are twenty-one and eighteen cards: no widebody pair in either, the fin 305 cards 7, 7 and 7 apart and 6, 6 and 6, the two DC-8s ten and eight apart, and the two 727s still six cards apart in both pools. No card moved for them.
     key: 'air-canada-727-80',
     file: '/logos/past/air-canada/ACLOGO-1980-2.svg',
     name: 'Air Canada',
@@ -70944,6 +71120,7 @@ var HERITAGE_MARKS = [
     // wing with no winglets and five main deck doors a side.
     //
     // Between the 727 and the 1980 DC-8 on purpose (the 1965 DC-8 came before it until 2026-11-15), six cards after the Dream livery card and seven before the 1980 livery card, across the wrap, at the Atlantic airports, and five and six at every other Canadian airport: the three cards of fin 305 come 6, 6 and 7 apart in the Atlantic pool of nineteen and 6, 5 and 6 apart in the pool of seventeen at every other Canadian airport, the most even both pools allow at once (6, 6 and 6 and 6, 5 and 5 until the 1987 727 came last in the set, 2026-11-15). Counted with the Canadian Airlines DC-10, nine of the nineteen Atlantic cards are widebodies, so they can come every other card, and they do, with no back-to-back pair; nine of seventeen elsewhere make one pair at least, and there is one (see the Canadian Airlines card). This card is not in it, and the DC-9, DC-8, 767 and TriStar spacing holds.
+    // 2026-11-29 — seven cards after the Dream livery card and seven before the 1980 livery card at the Atlantic airports, six and six elsewhere: fin 305 comes 7, 7 and 7 apart in the pool of twenty-one and 6, 6 and 6 in the pool of eighteen, an even third of each, and with the Canadian 737 in the pool of eighteen no widebody pair is left in either.
     key: 'air-canada-747-305-93',
     file: '/logos/past/air-canada/AC-1993-LOGO.svg',
     name: 'Air Canada',
@@ -71079,6 +71256,9 @@ var HERITAGE_MARKS = [
     // 1980 one), so no two DC-9s come up close together. Each across-the-wrap
     // and 1980 figure is one more than before 2026-11-15, when the 1987 727
     // came last in the set.
+    // 2026-11-29 — at the Atlantic airports six from the 1987 DC-9 and ten
+    // from the 1980 one since the Air Nova timetable came in; elsewhere as
+    // above.
     key: 'air-canada-dc9-2017',
     file: '/logos/airlines/canadian/air-canada.svg',
     name: 'Air Canada',
@@ -71292,6 +71472,11 @@ var HERITAGE_MARKS = [
     // place breaks the fin 305 spacing, adds a widebody pair or puts it
     // beside another 1987 card or the other 727, unless a card moves. The
     // DC-9, DC-8, 767 and TriStar spacing holds.
+    // 2026-11-29 — with the Air Nova timetable and the Canadian 737 the pools
+    // are twenty-one and eighteen cards, nine widebodies in each and no
+    // back-to-back pair in either; the nearest 1987 cards are still three away
+    // at the Atlantic airports and two elsewhere, the two 727s still six apart,
+    // and the three cards of fin 305 come 7, 7 and 7 and 6, 6 and 6 apart.
     key: 'air-canada-727-87',
     file: '/logos/past/air-canada/AC-1987-LOGO.svg',
     name: 'Air Canada',
@@ -71505,8 +71690,17 @@ function _renderHeritageCard(el) {
     // is bounded by something that looks like air instead of running over a
     // printed card.
     var acSrc = mark.aircraft || ('/aircraft/heritage/' + mark.key + '.png');
-    var html =
-      '<div class="hcard-wrap' + (_credit.length ? ' hcard-credited' : '') + '">'
+    // 2026-11-29 — A CARD THAT NAMES A POSTER SHOWS IT IN THE WINDOW, IN PLACE OF
+    // THE SKY: a retro item, the 1987 Air Nova timetable cover. The scene is built
+    // first. With mark.poster it is the picture in a frame of its own, with an
+    // empty alt (the caption under it says what it is), and its onerror marks
+    // the card and takes the frame away, as the aeroplane does. Without one it
+    // is the sky below, as it always was; a poster card never asks for an
+    // aeroplane picture and never starts the clip.
+    var scene = mark.poster
+      ? '<div class="hcard-poster" aria-hidden="true"><img class="hcard-poster-img" src="' + esc(mark.poster) + '" alt=""'
+        + ' onerror="this.closest(\'.hcard-wrap\').classList.add(\'hcard-noplane\');this.parentNode.remove();"></div>'
+      : ''
       // The five layers of the gate aircraft scene, in its order: the sky plate
       // (::before), the cartoon fast band, the cumulus, the aeroplane, then the
       // front band with the rush streaks riding on it (::after). The last two
@@ -71529,7 +71723,10 @@ function _renderHeritageCard(el) {
       +         ' onerror="this.closest(\'.hcard-wrap\').classList.add(\'hcard-noplane\');this.remove();"></div>'
       +       '<i class="hcard-l-front"></i>'
       +     '</div>'
-      +   '</div>'
+      +   '</div>';
+    var html =
+      '<div class="hcard-wrap' + (_credit.length ? ' hcard-credited' : '') + '">'
+      + scene
       +   '<div class="hcard-kicker">' + kicker + '</div>'
       +   '<div class="hcard-plate">'
       +     '<img class="hcard-mark" src="' + esc(mark.file) + '" alt="' + esc(mark.name) + '">'
