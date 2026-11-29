@@ -55,6 +55,9 @@ window.AIRLINE_BRAND_COLORS = {
   'B6': { r1:'#003876', r1Text:'#FFFFFF', r2:'#00A1DE', body:'#EAF0F7', bodyText:'#003876' }, // JetBlue
   'HA': { r1:'#4B286D', r1Text:'#FFFFFF', r2:'#E0218A', body:'#F4EFF7', bodyText:'#4B286D' }, // Hawaiian
   'F9': { r1:'#0E5FB0', r1Text:'#FFFFFF', r2:'#0F6744', body:'#F1F7FC', bodyText:'#0A3D6B' }, // Frontier — r1 stays deep blue for --banner-bg (dark card ink); the VISIBLE top banner is lightened to Frontier sky-blue in fids-core (green wordmark reads on it). Accent green / white body.
+  // Cape Air, from the supplied emblem and lettering: the blue of its gulls and its name for the bar and
+  // the tabs, the light blue of its ground as the third colour, a pale tint of that light blue for the body.
+  '9K': { r1:'#1F4FA2', r1Text:'#FFFFFF', r2:'#1F4FA2', r3:'#A6D5EC', body:'#EDF6FB', bodyText:'#1F4FA2' }, // Cape Air
 
   /* ── International ──────────────────────────────────────────────────── */
   'LH': { r1:'#05164D', r1Text:'#FFFFFF', r2:'#FFB81C', body:'#F1F2F4', bodyText:'#05164D' }, // Lufthansa

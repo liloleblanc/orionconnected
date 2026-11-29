@@ -9665,6 +9665,9 @@ const AIRLINE_BRAND = {
   // v24150 — Air Creebec, from the supplied palette: the near black #272626 for the field, the
   // peach #FDD49A for the accent (the cream #FCF8E3 is the body of its gate, data/airline-colors.js).
   'YN': { bg1:'#272626', bg2:'#171616', bg3:'#3a3838', accent:'#FDD49A', name:'Air Creebec' },
+  // Cape Air, from the supplied emblem: the blue of its gulls and its lettering for the field (white words
+  // read on it), a darker step of that blue, and the light blue of the ground of its tile for the accent.
+  '9K': { bg1:'#1F4FA2', bg2:'#14346B', bg3:'#255FC2', accent:'#A6D5EC', name:'Cape Air' },
   // The carriers with no row here: their Welcome card was the house navy. The ground of the card runs from
   // bg1, a dark colour of the airline, to bg2, white words on both; the accent is the colour of the rail
   // and of the frame of the card. bg1 is not the accent, but for Air Cote d Ivoire: the darkest green of
@@ -11818,6 +11821,7 @@ const AIRLINE_ACCENT = {
   '3H':'#231F20',   // v24150 — Air Inuit: the charcoal of its brand guide for the frames and banners of the gate, so its orange stays the one focal colour (the guide gives it a tenth of the surface)
   'DM':'#520E77',   // v24150 — Arajet: the purple of its emblem and of its own site, the ground of its tile
   'YN':'#272626',   // v24150 — Air Creebec: the near black of the supplied palette (the ink of its emblem). The peach of the palette is too light for the white figures of the gate tab and the white glyphs of the rail
+  '9K':'#1F4FA2',   // Cape Air: the blue of its gulls and its lettering. The light blue of its ground is too light for the white figures of the gate tab
   'FI':'#001B71',
   // ITA Airways. Held back when the tile was wired, because the only value
   // available then was the tile's own ground — and a tile agreeing with itself
@@ -15491,30 +15495,30 @@ window._ORB_TILE_GROUNDS = {
   'HKE':'#702B91', 'HVN':'#005E80', 'IAW':'#12470D', 'IBB':'#3DAF29', 'IBE':'#DC1C2E', 'ICE':'#001B71',
   'IGO':'#001B94', 'IOS':'#A29490', 'ITY':'#0171CF', 'IYE':'#174191', 'JAL':'#E50012', 'JBU':'#003876',
   'JJA':'#F15A22', 'JST':'#FF5111', 'JSX':'#E53835', 'JTD':'#034EA1', 'JZA':'#CE3728', 'KAC':'#1C2A5B',
-  'KAL':'#57BBEB', 'KHV':'#5F3781', 'KLM':'#009FD9', 'KMM':'#AA0000', 'KNE':'#00BBB4', 'KOR':'#0000FF',
-  'KQA':'#ED1C24', 'KZR':'#1C2B4F', 'LAM':'#DC1F02', 'LAN':'#0A004F', 'LAO':'#3660AB', 'LBT':'#0054A5',
-  'LGL':'#00ABBF', 'LOG':'#E2241C', 'LOT':'#252668', 'LXJ':'#96262C', 'LZB':'#DCDDDE', 'MAS':'#174887',
-  'MAU':'#BE2239', 'MEA':'#007B5E', 'MGL':'#164194', 'MSR':'#00265D', 'MXY':'#001633', 'NAX':'#EB0324',
-  'NBT':'#C0DBF9', 'NJE':'#55555C', 'NKS':'#FFEC00', 'NOK':'#FFCC08', 'NOS':'#279BD4', 'NOZ':'#E6222E',
-  'NPT':'#1E2E5D', 'NSA':'#FFFFFF', 'NZ-Emblem':'#231F20', 'OMA':'#00728E', 'PAL':'#FFCC05', 'PAO':'#1A488D',
-  'PCM':'#0B3D91', 'PGT':'#FDC33C', 'PIA':'#064D2F', 'PSC':'#1F5FBF', 'PTR':'#042444', 'RAM':'#C20831',
-  'RBA':'#FFE600', 'REU':'#005695', 'RJA':'#6B6969', 'RNA':'#FA260F', 'ROT':'#003366', 'RWD':'#F9E20E',
-  'RXA':'#003F74', 'RYR':'#073590', 'RZO':'#6ECEF0', 'SAA':'#003DA5', 'SAS':'#2B3087', 'SBI':'#BED600',
-  'SCX':'#034484', 'SEJ':'#E51937', 'SEY':'#0065A4', 'SIA':'#1D4886', 'SJX':'#0F2D3C', 'SKU':'#59237F',
-  'SKW':'#1C4E9C', 'SKY':'#1E398D', 'SLM':'#CC1719', 'SOL':'#F9B617', 'SRQ':'#8ECAE0', 'STP':'#019901',
-  'SUD':'#EFE900', 'SVA':'#0A6937', 'SWA':'#304CB2', 'SWR':'#E60005', 'SXS':'#EE5F2A', 'SYR':'#172983',
-  'SZN':'#D41219', 'TAP':'#46A41A', 'TAR':'#D40000', 'TCV':'#6B4AA8', 'TGW':'#FFE900', 'TGZ':'#EB1F37',
-  'THA':'#370E62', 'THT':'#2DCCD3', 'THY':'#C90019', 'TKJ':'#008FDA', 'TOM':'#70CBF4', 'TRA':'#05CE78',
-  'TSC':'#00B3F0', 'TUA':'#009D3F', 'TUI':'#0B2D71', 'TVS':'#004289', 'TWI':'#00ACC8', 'UAE':'#D71921',
-  'UAL-sq':'#1414D2', 'UBA':'#582900', 'UPS':'#301506', 'UTY':'#0D2240', 'UZB':'#F8DA55', 'VBW':'#000000',
-  'VCV':'#EC6A18', 'VIR':'#66164A', 'VKG':'#383834', 'VLG':'#FFCC00', 'VOE':'#452325', 'VOI':'#000000',
-  'VOZ':'#E10A0A', 'VTE':'#003082', 'WIF':'#00602C', 'WJA':'#00AAA6', 'WSG':'#FFFFFF', 'ZMIL_AIO':'#1A1E3B',
-  'ZMIL_AME':'#C60B1E', 'ZMIL_ASF':'#C8102E', 'ZMIL_ASY':'#002F5E', 'ZMIL_BAF':'#ED2939', 'ZMIL_BFW':'#FFFFFF', 'ZMIL_BRS':'#000066',
-  'ZMIL_CEF':'#11457E', 'ZMIL_CFC':'#00005B', 'ZMIL_DAF':'#D00C33', 'ZMIL_EEF':'#000000', 'ZMIL_EGY':'#CE1126', 'ZMIL_FAF':'#C80000',
-  'ZMIL_FAG':'#74ACDF', 'ZMIL_FNF':'#FFFFFF', 'ZMIL_FPR':'#D91023', 'ZMIL_HAF':'#052355', 'ZMIL_HRZ':'#00288C', 'ZMIL_HVK':'#E30A17',
-  'ZMIL_IAF':'#FFFFFF', 'ZMIL_IAM':'#CE2B37', 'ZMIL_IFC':'#F15B25', 'ZMIL_KIW':'#002B5C', 'ZMIL_LAF':'#A00C1A', 'ZMIL_LYF':'#000000',
-  'ZMIL_NGR':'#008751', 'ZMIL_NOW':'#002868', 'ZMIL_RFF':'#DE0000', 'ZMIL_RFR':'#012169', 'ZMIL_RMF':'#3296FF', 'ZMIL_ROF':'#CE1126',
-  'ZMIL_RSF':'#00562A', 'ZMIL_SIV':'#FFFFFF', 'ZMIL_SUI':'#D52B1E'
+  'KAL':'#57BBEB', 'KAP':'#A6D5EC', 'KHV':'#5F3781', 'KLM':'#009FD9', 'KMM':'#AA0000', 'KNE':'#00BBB4',
+  'KOR':'#0000FF', 'KQA':'#ED1C24', 'KZR':'#1C2B4F', 'LAM':'#DC1F02', 'LAN':'#0A004F', 'LAO':'#3660AB',
+  'LBT':'#0054A5', 'LGL':'#00ABBF', 'LOG':'#E2241C', 'LOT':'#252668', 'LXJ':'#96262C', 'LZB':'#DCDDDE',
+  'MAS':'#174887', 'MAU':'#BE2239', 'MEA':'#007B5E', 'MGL':'#164194', 'MSR':'#00265D', 'MXY':'#001633',
+  'NAX':'#EB0324', 'NBT':'#C0DBF9', 'NJE':'#55555C', 'NKS':'#FFEC00', 'NOK':'#FFCC08', 'NOS':'#279BD4',
+  'NOZ':'#E6222E', 'NPT':'#1E2E5D', 'NSA':'#FFFFFF', 'NZ-Emblem':'#231F20', 'OMA':'#00728E', 'PAL':'#FFCC05',
+  'PAO':'#1A488D', 'PCM':'#0B3D91', 'PGT':'#FDC33C', 'PIA':'#064D2F', 'PSC':'#1F5FBF', 'PTR':'#042444',
+  'RAM':'#C20831', 'RBA':'#FFE600', 'REU':'#005695', 'RJA':'#6B6969', 'RNA':'#FA260F', 'ROT':'#003366',
+  'RWD':'#F9E20E', 'RXA':'#003F74', 'RYR':'#073590', 'RZO':'#6ECEF0', 'SAA':'#003DA5', 'SAS':'#2B3087',
+  'SBI':'#BED600', 'SCX':'#034484', 'SEJ':'#E51937', 'SEY':'#0065A4', 'SIA':'#1D4886', 'SJX':'#0F2D3C',
+  'SKU':'#59237F', 'SKW':'#1C4E9C', 'SKY':'#1E398D', 'SLM':'#CC1719', 'SOL':'#F9B617', 'SRQ':'#8ECAE0',
+  'STP':'#019901', 'SUD':'#EFE900', 'SVA':'#0A6937', 'SWA':'#304CB2', 'SWR':'#E60005', 'SXS':'#EE5F2A',
+  'SYR':'#172983', 'SZN':'#D41219', 'TAP':'#46A41A', 'TAR':'#D40000', 'TCV':'#6B4AA8', 'TGW':'#FFE900',
+  'TGZ':'#EB1F37', 'THA':'#370E62', 'THT':'#2DCCD3', 'THY':'#C90019', 'TKJ':'#008FDA', 'TOM':'#70CBF4',
+  'TRA':'#05CE78', 'TSC':'#00B3F0', 'TUA':'#009D3F', 'TUI':'#0B2D71', 'TVS':'#004289', 'TWI':'#00ACC8',
+  'UAE':'#D71921', 'UAL-sq':'#1414D2', 'UBA':'#582900', 'UPS':'#301506', 'UTY':'#0D2240', 'UZB':'#F8DA55',
+  'VBW':'#000000', 'VCV':'#EC6A18', 'VIR':'#66164A', 'VKG':'#383834', 'VLG':'#FFCC00', 'VOE':'#452325',
+  'VOI':'#000000', 'VOZ':'#E10A0A', 'VTE':'#003082', 'WIF':'#00602C', 'WJA':'#00AAA6', 'WSG':'#FFFFFF',
+  'ZMIL_AIO':'#1A1E3B', 'ZMIL_AME':'#C60B1E', 'ZMIL_ASF':'#C8102E', 'ZMIL_ASY':'#002F5E', 'ZMIL_BAF':'#ED2939', 'ZMIL_BFW':'#FFFFFF',
+  'ZMIL_BRS':'#000066', 'ZMIL_CEF':'#11457E', 'ZMIL_CFC':'#00005B', 'ZMIL_DAF':'#D00C33', 'ZMIL_EEF':'#000000', 'ZMIL_EGY':'#CE1126',
+  'ZMIL_FAF':'#C80000', 'ZMIL_FAG':'#74ACDF', 'ZMIL_FNF':'#FFFFFF', 'ZMIL_FPR':'#D91023', 'ZMIL_HAF':'#052355', 'ZMIL_HRZ':'#00288C',
+  'ZMIL_HVK':'#E30A17', 'ZMIL_IAF':'#FFFFFF', 'ZMIL_IAM':'#CE2B37', 'ZMIL_IFC':'#F15B25', 'ZMIL_KIW':'#002B5C', 'ZMIL_LAF':'#A00C1A',
+  'ZMIL_LYF':'#000000', 'ZMIL_NGR':'#008751', 'ZMIL_NOW':'#002868', 'ZMIL_RFF':'#DE0000', 'ZMIL_RFR':'#012169', 'ZMIL_RMF':'#3296FF',
+  'ZMIL_ROF':'#CE1126', 'ZMIL_RSF':'#00562A', 'ZMIL_SIV':'#FFFFFF', 'ZMIL_SUI':'#D52B1E'
 };
 // The tiles that are a flat square with a code set as text, and the code each one letters.
 window._ORB_TILE_LETTERS = {
@@ -15566,6 +15570,7 @@ window._GATE_ORB_LOOKS = {
   'F8':  { ground: '#7AFF94', ink: '#141414', code: '#1B2430' },
   'YN':  { ink: '#272626' },
   'DM':  { ink: '#520E77' },
+  '9K':  { ink: '#1F4FA2' },
   '3H':  { ink: '#F1471D', code: '#231F20' },
   'AIE': { ink: '#F1471D', code: '#231F20' },
   // approved as drawn: a white mark and white glyphs on the blue of the brand
@@ -16306,6 +16311,8 @@ window._ORB_ART_GROUNDS = {
   '/logos/airlines/canadian-regional/airinuit-emblem.svg': { line: '#F1471D' },
   '/logos/airlines/canadian/flair-dot.svg': { ground: '#7AFF94' },
   '/logos/airlines/european/level-emblem.svg': { ground: '#3FA74D', second: '#00AADB' },
+  // Cape Air: the whole emblem, its line of words included, on the light blue of its own square
+  '/logos/airlines/us-regional/cape-air-emblem.svg': { ground: '#A6D5EC' },
   '/logos/airline-tiles/ASA-orb-glossy.svg': { ground: '#FFFFFF', inner: '#0C4368' },
   '/logos/airline-tiles/AUA.svg': { ground: '#D81E05', second: '#FFFFFF' },
   // two tiles a white disc carried inside its ring, which fill their orb now (window._gateOrbBadge):
@@ -17531,6 +17538,11 @@ var AIRLINE_EMBLEM_FILES = window._AIRLINE_EMBLEM_FILES = {
         '3H':  '/logos/airline-tiles/AIE.svg',               // v24150 — Air Inuit: its tile named here, where it was reached only after a missing file
         'DM':  '/logos/airline-tiles/DWI.svg',               // v24150 — Arajet: its tile, as supplied (the orb printed the letters DM before)
         'YN':  '/logos/airline-tiles/CRQ.svg',               // v24150 — Air Creebec: its tile, as supplied art on its own ground; the emblem is black and is never inked white
+        // Cape Air: its two gulls on the light blue of its emblem, the supplied emblem with its line of
+        // words left out, the gulls set 0.9 of their size so the round orb keeps the wing tips (the
+        // farthest point 0.95 of the radius). The whole emblem is drawn on the map hold alone, the one
+        // surface large enough to read its words and the one that never turns like a coin.
+        '9K':  '/logos/airline-tiles/KAP.svg',
         // US majors — symbol-only emblems (rendered white on the accent badge)
         // v23394 — was united-globe-clean.svg, which is fill="#FFFFFF" and
         // NOTHING else. Every surface falling through to this map drew a white
@@ -20817,7 +20829,10 @@ function _buildV2MapCol(ctx, vars) {
     // v23123 (reintroduced from the reverted v23113) —
     // The colour widget.
     'DL': '/logos/airlines/us-major/delta-emblem-colour.svg',
-    'DAL': '/logos/airlines/us-major/delta-emblem-colour.svg'
+    'DAL': '/logos/airlines/us-major/delta-emblem-colour.svg',
+    // Cape Air: the whole emblem, its line of words included. The hold is about 305 px square, so the
+    // capitals of the line are 16 px tall here; the sky plate (142 px) and the turning marks keep the gulls
+    '9K': '/logos/airlines/us-regional/cape-air-emblem.svg'
   };
   // v23312 — through the shared resolver. On the Cathay gate C30: this orb
   // rendered a lettered 'CX' chip while the inbound card beside it wore the
@@ -35779,6 +35794,7 @@ const IATA_TO_TILE_ICAO = {
   'B6':'JBU',  'AS':'ASA',  'F9':'FFT',  'G4':'AAY',  'HA':'HAL',
   'SY':'SCX',  'OO':'SKW',  'YV':'ASH',
   'MX':'MXY',   // Breeze — MXY.svg tile existed but the map never learned it
+  '9K':'KAP',   // Cape Air: its two gulls on the light blue of the supplied emblem, the line of words left out
   // Europe
   'LH':'DLH',  'BA':'BAW',  'AF':'AFR',  'KL':'KLM',  'VS':'VIR',
   // AZ is ITA Airways, not Alitalia: Alitalia stopped flying in October 2021
@@ -36098,6 +36114,7 @@ const IATA_TO_WORDMARK = {
   'PT':'piedmont',         // Piedmont Airlines (IATA: PT, ICAO: PDT — flies as American Eagle)
   // YV (Mesa Airlines) and 9E (Endeavor Air) have no wordmark files yet — falls back to text
   '9X':'mokulele',  // Mokulele / Southern Airways Express
+  '9K':'cape-air',  // Cape Air: the supplied lettering, its blue for light grounds and white for dark
   // Europe
   'BA':'british-airways',  'AF':'air-france',  'KL':'klm',
   'FI':'icelandair',       // official Commons artwork, lettering split from the tail-fin (Jul 2026)
@@ -36300,6 +36317,7 @@ const LOGO_SUBFOLDER = {
   'gol-wordmark-light.svg':'airlines/asian-other', 'gol-wordmark-dark.svg':'airlines/asian-other',
   'copa-wordmark-light.svg':'airlines/asian-other', 'copa-wordmark-dark.svg':'airlines/asian-other',
   'arajet-wordmark-light.svg':'airlines/asian-other', 'arajet-wordmark-dark.svg':'airlines/asian-other', 'arajet.svg':'airlines/asian-other',
+  'cape-air-wordmark-light.svg':'airlines/us-regional', 'cape-air-wordmark-dark.svg':'airlines/us-regional',
   'british-airways-speedmarque.svg':'airlines/european',
   'clarion.png':'hotels/choice-le-meridien', 'comair-logo.jpg':'airlines/us-regional', 'comfort-inn.png':'hotels/choice-le-meridien', 'courtyard.png':'hotels/marriott',
   'courtyard.svg':'hotels/marriott', 'crowne-plaza.png':'hotels/ihg', 'crowne-plaza.svg':'hotels/ihg', 'days-inn.jpg':'hotels/wyndham',
@@ -36617,6 +36635,7 @@ const LOGO_ASPECT = {
   '/logos/airline-tiles/JZA.svg': 1,
   '/logos/airline-tiles/KAC.svg': 1,
   '/logos/airline-tiles/KAL.svg': 1,
+  '/logos/airline-tiles/KAP.svg': 1,
   '/logos/airline-tiles/KLM.svg': 1,
   '/logos/airline-tiles/KMM.svg': 1,
   '/logos/airline-tiles/KNE.svg': 1,
@@ -36927,6 +36946,8 @@ const LOGO_ASPECT = {
   '/logos/airlines/us-major/united-wordmark-color.svg': 7.7482,
   '/logos/airlines/us-major/united-wordmark-light.svg': 7.705,
   '/logos/airlines/us-major/united.svg': 5.416,
+  '/logos/airlines/us-regional/cape-air-wordmark-dark.svg': 2.8593,
+  '/logos/airlines/us-regional/cape-air-wordmark-light.svg': 2.8593,
   '/logos/airlines/us-regional/piedmont-wordmark-dark.svg': 10.1351,
   '/logos/airlines/us-regional/piedmont-wordmark-light.svg': 10.1351,
   '/logos/airlines/us-regional/skywest-airlines-wordmark-dark.svg': 4.2854,
@@ -36993,6 +37014,11 @@ try { if (typeof window !== 'undefined') { window._logoAspect = _logoAspect; win
 // all of that.
 var WM_STACK_MAX_AR = 4;   // only art narrower than 4:1 is read
 var WM_STACK_MAX_K = 2;    // never more than twice the one-line slot
+// A ONE-LINE WORDMARK WHOSE CAPITALS FILL ONLY PART OF ITS BOX, with the slot multiplier that draws
+// those capitals as tall as the letters of every other one-line wordmark. Cape Air: its capitals reach
+// 0.70 of its height, the descender of its p the rest, so at the one-line slot its name read at 70 per
+// cent of the size of the names beside it. 1 / 0.70 = 1.429, under the ceiling of twice the slot.
+var WM_BELT_K_SET = { '/logos/airlines/us-regional/cape-air-wordmark-light.svg': 1.429, '/logos/airlines/us-regional/cape-air-wordmark-dark.svg': 1.429 };
 var _WM_STACK_K = {};      // artwork path (no query) -> slot multiplier; 1 = one line
 function _wmArtKey(src) {
   return String(src || '').split('#')[0].split('?')[0];
@@ -37048,6 +37074,7 @@ function _wmLinesK(p) {
 // multiplier once it has been read, nothing before that or for one line.
 function _wmStackAttrs(src) {
   var k = _WM_STACK_K[_wmArtKey(src)];
+  if (typeof k !== 'number' && typeof WM_BELT_K_SET !== 'undefined' && typeof WM_BELT_K_SET[_wmArtKey(src)] === 'number') k = _WM_STACK_K[_wmArtKey(src)] = WM_BELT_K_SET[_wmArtKey(src)];
   return (typeof k === 'number' && k > 1)
     ? { cls: ' wm-stacked', style: ' style="--wm-k:' + k.toFixed(3) + '"' }
     : { cls: '', style: '' };
@@ -37057,6 +37084,7 @@ function _wmStackOnLoad(img) {
   try {
     var key = _wmArtKey(img.getAttribute('src'));
     var k = _WM_STACK_K[key];
+    if (typeof k !== 'number' && typeof WM_BELT_K_SET !== 'undefined' && typeof WM_BELT_K_SET[key] === 'number') k = _WM_STACK_K[key] = WM_BELT_K_SET[key];
     if (typeof k !== 'number') {
       var p = _wmLineProfile(img);
       if (!p) return;   // not readable: one line, and asked again next time
@@ -37186,6 +37214,7 @@ const IATA_TO_EMBLEM = {
   // also restores the emblem beside the banner wordmark.
   '4N': '/logos/airline-tiles/AirNorth-Emblem.svg',   // Air North — blue mark on its orange ground
   'DM': '/logos/airlines/asian-other/arajet-emblem.svg', // v24150 — Arajet: the macaw alone beside its lettering in the gate header (the rows keep its tile)
+  '9K': '/logos/airline-tiles/KAP.svg',               // Cape Air: its gull tile, the file its orbs draw
   // v23770 — Canadian North, the same hole: the orb had this tile since
   // v23738 and the row never did. Both forms, as the feeds send either.
   '5T': '/logos/airline-tiles/CanadianNorth-Emblem.svg',   // Canadian North — white mark on its red ground
@@ -66259,6 +66288,9 @@ var WELCOME_CARD_NO_EMBLEM = {
   // v23994 — as Icelandair: the navy square sinks into the card, and so does
   // the dark-blue half of the bird inside it (#1c4093, 1.7:1 on the card).
   'A3':  "Aegean's navy square and the dark half of its bird sink into the card",
+  // Cape Air: the white lettering alone on its blue. Its gulls sit on the light blue square of its tile,
+  // which would be a pale box on the card, and its full emblem carries a line of words too small to read there.
+  '9K':  'Cape Air: its gulls sit on a light blue square, a pale box on the blue card',
   // v24091 — the orb's ASA-orb.svg (the face in a white ring) would be a
   // white disc on the card, and the face's own navy square sinks into it.
   'AS':  "Alaska's face is a navy square that sinks into the card, or a white ring"

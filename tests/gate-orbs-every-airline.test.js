@@ -480,7 +480,7 @@ const TILE_OFF_BOARD = 'NKS.svg is plainly the mark of Spirit, the black S on it
 const REFUSED_TILES = { BI: 'RBA', NK: 'NKS' };
 LEDGER.BI = TILE_REFUSED;
 LEDGER.NK = TILE_OFF_BOARD;
-for (const c of ('2T 3K 4B 4T 5F 7F 8M 8T 9C 9K AN AX BJ BM DO EM EV FD H4 IV JA KA KG KO LF LR MT NF OK '
+for (const c of ('2T 3K 4B 4T 5F 7F 8M 8T 9C AN AX BJ BM DO EM EV FD H4 IV JA KA KG KO LF LR MT NF OK '
   + 'P4 PA PJ RP S5 SM W3 W8 WG WL XN ZG').split(' ')) LEDGER[c] = NO_ART;
 // named since (the airlines every row now names, tests/airline-names-every-row.test.js): a name, and
 // no art yet under the code
@@ -554,7 +554,7 @@ test('the ledger says why, and its kinds are what they claim', () => {
   const kinds = (code) => broken(code).map((s) => s.split(':')[0]);
   // no art: the only rule broken is the missing art
   const none = Object.keys(LEDGER).filter((c) => LEDGER[c] === NO_ART);
-  assert.equal(none.length, 58, 'codes with no art of any kind');
+  assert.equal(none.length, 57, 'codes with no art of any kind');
   for (const code of none) {
     assert.deepEqual(kinds(code), ['the orb art is not on disk'], code);
     // and the tile folder names nothing for it, or names the tile of another operator
@@ -811,6 +811,7 @@ const KEPT_KINDS = {
   'own letters': 'a code that drew the mark of another code letters itself: Norwegian under D8 and DI drew the tile that prints DY, and Central Mountain Air, an airline of its own and not a feeder of Air Canada, wore the roundel of Air Canada (its centre cards draw the monogram of its rows)',
   'named tile': 'a carrier whose finished tile the row table names since (each tile looked at) draws that tile where its symbol is missing, as every carrier with a row tile does: it drew its letters, and TUI fly the square that typed TUI',
   'second code': 'Chair under its second code, GM, draws the fin filed under CS, where it drew its letters or nothing',
+  'supplied art': 'a carrier whose own art was supplied since draws it where it drew its letters or nothing: Cape Air its gulls on the light blue of its emblem, and its whole emblem, its line of words included, on the map hold, the one surface large enough to read it',
   'ring mark': 'a mark set in a ring line (the crane of LOT, the lines of Paranair) is drawn on the gate change notice with its ring as the edge of its orb and the white of a disc inside it, where it was lines in a clear box: no circle inside a circle, decision of 15 November 2026',
   'cut disc': 'the disc of Transavia has its t cut out of it, and the discs of Copa and JAL their lines, so the card showed through the cuts where the notice drew them in a clear box, filling it or padded (and the disc the Delta and PAL gates paint showed round them): the gate change notice draws their finished tiles, opaque, as their gates do',
   'column tile': 'the gate change notice of a carrier whose symbol would be inked white on a disc where white reads under 3 to 1 draws the finished tile of its column, as the rail and the shelf of its gate do: KLM, Singapore and flynas, whose symbol was white on their light accent (the carriers whose symbol was never drawn took that same tile after a miss, and the notice now names it at once: no difference)'
@@ -902,6 +903,15 @@ test('the plates, the notice and the centre cards draw what origin/main drew, bu
   assert.deepEqual(codesOf('own letters'), ['9M', 'D8', 'DI']);
   assert.deepEqual(codesOf('named tile'), '5J BG BY GS H2 HX HY JD KM KX N0 NO OM PK PX QS S4 SB TB TN UL X3 XC XQ XR Z0 ZH ZL'.split(' '));
   assert.deepEqual(codesOf('second code'), ['GM']);
+  // supplied art: letters or nothing on origin/main, and now the file its emblem table names (the whole
+  // emblem of Cape Air on the map hold, the one surface that reads its line of words)
+  assert.deepEqual(codesOf('supplied art'), ['9K']);
+  for (const r of of('supplied art')) {
+    assert.match(r.was, /^letters |^nothing$/, r.code + ', ' + r.surface);
+    const want = (r.code === '9K' && r.surface === 'map hold') ? 'airlines/us-regional/cape-air-emblem.svg' : O.FILES[r.code].replace(/^\/logos\//, '');
+    assert.equal(file(r.now), want, r.code + ', ' + r.surface);
+    assert.ok(fs.existsSync(path.join(FC, 'logos', want)), want);
+  }
   // Central Mountain Air: the roundel of Air Canada on origin/main on every surface, and now its own
   // letters on every one, the centre cards included (the monogram of its rows, as a disc: they drew
   // nothing for one round, the one surface where a mark became nothing); the code folds to no other
@@ -920,7 +930,7 @@ test('the plates, the notice and the centre cards draw what origin/main drew, bu
   assert.equal(String(orbFacts(W._gateCardOrb('9M', '').html).bg).toUpperCase(), O.ACCENT['9M'], 'the Your Aircraft orb of its gate: the same disc');
   assert.ok(contrast('#FFFFFF', O.ACCENT['9M']) >= 4.5, 'its letters read on it');
   assert.equal(O.fold('9M'), '9M');
-  assert.deepEqual([...new Set([...kept.values()].filter((r) => r.code.length !== 3).map((r) => r.kind))].sort(), ['column tile', 'cut disc', 'line mark', 'named tile', 'own colours', 'own letters', 'partner', 'ring mark', 'second code', 'white outside']);
+  assert.deepEqual([...new Set([...kept.values()].filter((r) => r.code.length !== 3).map((r) => r.kind))].sort(), ['column tile', 'cut disc', 'line mark', 'named tile', 'own colours', 'own letters', 'partner', 'ring mark', 'second code', 'supplied art', 'white outside']);
   // a ring mark, and the discs with their mark cut out of them (the t of Transavia, the lines of Copa and
   // JAL), on the notice alone (decision of 15 November 2026)
   assert.deepEqual(codesOf('ring mark'), ['LO', 'ZP']);
@@ -1845,8 +1855,11 @@ test('the Your Aircraft orb, every gate carrier with every operator: a mark neve
   // was counted under FJ already. And nineteen fewer of each, one more: nineteen codes asked for a
   // symbol that was never drawn and draw a finished tile since the row table names one, a tile that
   // fills the box and is not inked (0N BG BY FB GM H2 HX JD KM N0 NO QS SB TB WP XC XR Z0 ZH); and
-  // WAL is World Atlantic by the callsign table, and asks for the symbol WL asks for.)
-  assert.deepEqual(Object.fromEntries(Object.entries(whiteBox).map(([k, v]) => [k, v.size])), { 'AA letters': 3, 'AA marks': 95, 'PD letters': 3, 'PD marks': 93 });
+  // WAL is World Atlantic by the callsign table, and asks for the symbol WL asks for. And one fewer of
+  // each for every airline whose own art was supplied since: Cape Air, 9K, asked for a symbol that was
+  // never drawn and draws its tile, which fills the box and is not inked.)
+  assert.deepEqual(Object.fromEntries(Object.entries(whiteBox).map(([k, v]) => [k, v.size])), { 'AA letters': 3, 'AA marks': 94, 'PD letters': 3, 'PD marks': 92 });
+  for (const op of ['9K']) assert.ok(!whiteBox['AA marks'].has(op) && !whiteBox['PD marks'].has(op), op + ' draws the tile of its supplied art');
   for (const op of '0N BG BY FB GM H2 HX JD KM N0 NO QS SB TB WP XC XR Z0 ZH'.split(' ')) assert.ok(!whiteBox['AA marks'].has(op) && !whiteBox['PD marks'].has(op), op + ' draws a tile or the fin of its first code');
   assert.ok(whiteBox['AA marks'].has('WAL') && whiteBox['AA marks'].has('WL') && whiteBox['PD marks'].has('WAL') && whiteBox['PD marks'].has('WL'));
   assert.ok(whiteBox['AA marks'].has('FJ') && whiteBox['AA marks'].has('FJI') && whiteBox['PD marks'].has('FJ') && whiteBox['PD marks'].has('FJI'));

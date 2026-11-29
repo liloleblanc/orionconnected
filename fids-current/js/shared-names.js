@@ -1075,6 +1075,10 @@ window.FIDS_SHARED_WORDMARK = {
 "/logos/airlines/canadian-regional/air-creebec-wordmark-dark.svg",
 "/logos/airlines/canadian-regional/air-creebec-wordmark-light.svg"
 ],
+"9K": [
+"/logos/airlines/us-regional/cape-air-wordmark-dark.svg",
+"/logos/airlines/us-regional/cape-air-wordmark-light.svg"
+],
 "5T": [
 "/logos/airlines/canadian-regional/canadian-north-wordmark-dark.svg",
 "/logos/airlines/canadian-regional/canadian-north-wordmark-light.svg"
@@ -1476,7 +1480,7 @@ window.FIDS_SHARED_WORDMARK = {
 // maps above; tests/companion-app.test.js fails the moment either drifts from
 // fids-core.js. The app knew eleven carriers' art before this.
 window.FIDS_SHARED_TILE = {
-  "BF":"/logos/airline-tiles/FBU.svg", "3H":"/logos/airline-tiles/AIE.svg", "YN":"/logos/airline-tiles/CRQ.svg", "AC":"/logos/airline-tiles/ACA-black.svg",
+  "BF":"/logos/airline-tiles/FBU.svg", "3H":"/logos/airline-tiles/AIE.svg", "YN":"/logos/airline-tiles/CRQ.svg", "9K":"/logos/airline-tiles/KAP.svg", "AC":"/logos/airline-tiles/ACA-black.svg",
   "WS":"/logos/airline-tiles/WJA.svg", "TS":"/logos/airline-tiles/TSC.svg", "PD":"/logos/airline-tiles/PTR.svg", "F8":"/logos/airline-tiles/FLE.svg",
   "QK":"/logos/airline-tiles/JZA.svg", "PB":"/logos/airline-tiles/PB.svg", "MO":"/logos/airline-tiles/CAV.svg", "YP":"/logos/airline-tiles/PCM.svg",
   "BQ":"/logos/airline-tiles/PSC.svg", "JV":"/logos/airline-tiles/BLS.svg", "WT":"/logos/airline-tiles/WSG.svg", "NSA":"/logos/airline-tiles/NSA.svg",
@@ -1522,7 +1526,7 @@ window.FIDS_SHARED_TILE = {
 window.FIDS_SHARED_EMBLEM = {
   "LY":"/logos/symbols/airlines/LY.svg", "2L":"/logos/airlines/european/helvetic-emblem-tile.svg", "CS":"/logos/symbols/airlines/CS.png", "GM":"/logos/symbols/airlines/CS.png",
   "EW":"/logos/symbols/airlines/EW.svg", "A3":"/logos/symbols/airlines/A3.svg", "PC":"/logos/symbols/airlines/PC.svg", "JV":"/logos/airlines/canadian-regional/bearskin-emblem.svg",
-  "WT":"/logos/airlines/canadian-regional/wasaya-emblem.svg", "NSA":"/logos/airlines/canadian-regional/north-star-emblem.svg", "4N":"/logos/airline-tiles/AirNorth-Emblem.svg", "DM":"/logos/airlines/asian-other/arajet-emblem.svg",
+  "WT":"/logos/airlines/canadian-regional/wasaya-emblem.svg", "NSA":"/logos/airlines/canadian-regional/north-star-emblem.svg", "4N":"/logos/airline-tiles/AirNorth-Emblem.svg", "DM":"/logos/airlines/asian-other/arajet-emblem.svg", "9K":"/logos/airline-tiles/KAP.svg",
   "5T":"/logos/airline-tiles/CanadianNorth-Emblem.svg", "MPE":"/logos/airline-tiles/CanadianNorth-Emblem.svg", "8P":"/logos/airline-tiles/PCO.svg", "SP":"/logos/airline-tiles/PB.svg",
   "QTR":"/logos/airline-tiles/QTR.svg", "PCO":"/logos/airline-tiles/PCO.svg", "9X":"/logos/airlines/us-major/mokulele-emblem.svg", "4Y":"/logos/airlines/european/discover-airlines-emblem.svg",
   "F9":"/logos/airlines/us-major/frontier-emblem.svg", "XP":"/logos/airlines/us-major/avelo-emblem.svg", "LL":"/logos/airlines/european/level-emblem.svg", "MX":"/logos/airlines/us-major/breeze-airways-emblem.png",

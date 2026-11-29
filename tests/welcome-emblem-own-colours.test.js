@@ -301,7 +301,7 @@ test('every carrier that can reach the card: its colour emblem, its own coloured
 });
 
 test('the carriers shown with their white lettering alone, and why', () => {
-  assert.deepEqual(Object.keys(NO_EMBLEM).sort(), ['A3', 'AA', 'AS', 'EW', 'FI', 'MQ', 'NZ', 'OH', 'PD', 'PT', 'QR', 'QTR', 'ROU', 'RV']);
+  assert.deepEqual(Object.keys(NO_EMBLEM).sort(), ['9K', 'A3', 'AA', 'AS', 'EW', 'FI', 'MQ', 'NZ', 'OH', 'PD', 'PT', 'QR', 'QTR', 'ROU', 'RV']);
   for (const [code, why] of Object.entries(NO_EMBLEM)) assert.ok(why.length > 10, code + ' needs its reason');
   // what each would otherwise draw, and why that is not drawn
   assert.ok(whiteOnly(EMBLEMS.PD), "Porter's p is drawn white");
@@ -311,6 +311,8 @@ test('the carriers shown with their white lettering alone, and why', () => {
   assert.ok(chroma(tileGround('QTR.svg')) < 0.25 && lum(...tileGround('QTR.svg')) > 0.9, "Qatar's tile is a white square");
   assert.ok(chroma(tileGround('NZ-Emblem.svg')) < 0.25 && lum(...tileGround('NZ-Emblem.svg')) < 0.05, "Air New Zealand's tile is black, its koru white");
   assert.ok(chroma(svgPaints(fileOf(EMBLEMS.EW))[0]) < 0.25, "Eurowings' wings sit on a grey square");
+  // Cape Air: its gulls sit on the light blue square of its tile, far lighter than the blue of its card
+  assert.ok(lum(...tileGround('KAP.svg')) > 0.5 && ground('9K').every((g) => lum(...g) < 0.1), 'Cape Air: a pale square on its blue card');
   for (const g of ground('RV')) assert.ok(contrast(hex('#a21c37'), g) < 3, "Rouge's burgundy r on its card");
   // Aegean, as Icelandair: its navy square, and the dark half of the bird in
   // it, sink into the card; only the light half would show
