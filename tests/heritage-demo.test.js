@@ -138,6 +138,41 @@ test('each carrier carries its own branding, inside the heritage area', () => {
   }
 });
 
+test('Air Nova: the 1986 mark over the Connector lockup on the card and the chooser, the form with the Connector line on the gate', () => {
+  // 2026-11-29 — the period evidence is the Air Nova timetable cover in effect
+  // 26 April 1987: the AirNova mark at its head, the AIR CANADA / LIAISON •
+  // CONNECTOR lockup at its foot. The archive card and the chooser draw that
+  // pair. The gate draws one mark and never the endorsement, so its banner
+  // takes the drawing of the same mark with the Connector line under the
+  // wordmark: the relationship stays on the gate.
+  const MARK = '/logos/past/air-nova/air-nova-1986.svg';
+  const LOCKUP = '/logos/past/air-canada/air-canada-connector.svg';
+  const GATE = '/logos/past/air-nova/air-nova-1986-connector.svg';
+  const anv = coreCarriers().ANV;
+  assert.equal(anv.mark, GATE, 'the gate banner: the form that carries the Connector line');
+  assert.equal(anv.endorsement, LOCKUP, 'its endorsement (data only on the gate) is the lockup of the cover');
+  assert.equal(anv.accent, '#d8232a', 'the accent is kept');
+  const idx = indexCarriers().find((c) => c.code === 'ANV');
+  assert.deepEqual([idx.mark, idx.endorsement], [MARK, LOCKUP], 'the chooser: the mark of the cover over its lockup');
+  const set = /var HERITAGE_MARKS = (\[[\s\S]*?\n\]);/.exec(SRC);
+  assert.ok(set, 'the archive set is declared');
+  const card = new Function('return ' + set[1] + ';')().find((m) => m.key === 'air-nova');
+  assert.deepEqual([card.file, card.endorsement], [MARK, LOCKUP], 'the card: the same pair');
+  // the banner box is the mark at its own proportions, at the height it states
+  const read = (f) => fs.readFileSync(path.join(ROOT, 'fids-current', f.replace(/^\//, '')), 'utf8');
+  const vb = /<svg[^>]*\bviewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(read(GATE));
+  assert.ok(vb, 'the gate form has a frame');
+  assert.equal(anv.bannerW, Math.round(anv.bannerH * vb[1] / vb[2]), 'bannerW is bannerH times the ratio of the mark (' + (vb[1] / vb[2]).toFixed(4) + ')');
+  for (const [f, frame] of [[MARK, '0 0 3724.28 1109.31'], [GATE, '0 0 1441.61 474.51'], [LOCKUP, '0 0 672.62 320.66']]) {
+    assert.match(read(f), new RegExp('<svg[^>]*viewBox="' + frame.replace(/\./g, '\\.') + '"'), f + ' is the supplied drawing, in its own frame');
+  }
+  // the note gives the evidence and the reason the gate takes the other form
+  const block = /var HERITAGE_CARRIERS = \{[\s\S]*?\n\};/.exec(SRC)[0];
+  const note = block.slice(block.indexOf("'ANV': {"), block.indexOf("'CDX': {")).replace(/\s*\/\/\s*/g, ' ');
+  assert.match(note, /timetable cover in effect 26 April 1987/, 'the period evidence');
+  assert.match(note, /The gate draws one mark only and never the endorsement/, 'and why the gate takes the form with the line');
+});
+
 test('the chooser says what it is withholding, rather than quietly omitting it', () => {
   assert.match(IDX, /WITHHELD/, 'the page must account for the marks it does not offer');
   assert.match(IDX, /AC is very much in service/,

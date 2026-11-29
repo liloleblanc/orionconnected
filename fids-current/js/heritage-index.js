@@ -31,8 +31,8 @@
     {
       code: 'ANV',
       name: 'Air Nova',
-      mark: '/logos/past/air-nova/air-nova.svg',
-      endorsement: '/logos/past/air-canada/air-canada-horizontal.svg',
+      mark: '/logos/past/air-nova/air-nova-1986.svg',
+      endorsement: '/logos/past/air-canada/air-canada-connector.svg',
       home: 'YHZ',
       // Checked: founded July 1986 at Halifax; the first Air Canada Connector,
       // and a wholly owned Air Canada subsidiary; operations ceased 1 November

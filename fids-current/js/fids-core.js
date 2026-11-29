@@ -36934,7 +36934,7 @@ const LOGO_ASPECT = {
   '/logos/airlines/us-regional/world-atlantic-wordmark-color.png': 5.751,
   '/logos/airlines/us-regional/world-atlantic-wordmark-light.png': 5.751,
   '/logos/past/air-atlantic/air-atlantic.svg': 4.8466,
-  '/logos/past/air-nova/air-nova.svg': 2.7676,
+  '/logos/past/air-nova/air-nova-1986-connector.svg': 3.0381,
   '/logos/past/canadian/canadian-airlines.svg': 4.6664,
   '/logos/symbols/airlines/CS.png': 1,
   '/logos/symbols/airlines/LY.svg': 1.9882
@@ -42666,8 +42666,10 @@ var HERITAGE_CARRIERS = {
   // tests/heritage-demo.test.js re-runs that scan so a future collision fails
   // the suite instead of quietly repainting a live carrier.
   // Air Nova. Founded July 1986 at Halifax, and the FIRST carrier to become an
-  // Air Canada Connector, which is why its mark carries that endorsement in the
-  // artwork rather than as a separate badge. A wholly owned Air Canada
+  // Air Canada Connector, which its printed identity says one way or the
+  // other: Liaison Air Canada Connector drawn under the wordmark, or the
+  // Connector lockup of Air Canada set apart from it (see the mark and the
+  // endorsement below). A wholly owned Air Canada
   // subsidiary; operations ceased 1 November 2001, and in 2002 it was merged
   // with Air BC, Air Ontario and Canadian Regional to form Air Canada Jazz.
   //
@@ -42685,7 +42687,18 @@ var HERITAGE_CARRIERS = {
   // is claimed — the same restraint as Air Atlantic's unclaimed founding year.
   'ANV': {
     name: 'Air Nova',
-    mark: '/logos/past/air-nova/air-nova.svg',
+    // 2026-11-29 — THE 1986 MARK, IN THE FORM THAT CARRIES THE CONNECTOR LINE.
+    // The period evidence is the Air Nova timetable cover in effect 26 April
+    // 1987 (the archive card air-nova-timetable-1987): the AirNova mark, the
+    // leaf on its tail fin, at the head of the cover, and the lockup of Air
+    // Canada, AIR CANADA / LIAISON • CONNECTOR, at its foot. The archive card and
+    // the chooser draw that pair, the mark (air-nova-1986.svg) over the lockup.
+    // The gate draws one mark only and never the endorsement, so its banner
+    // takes the supplied drawing of the same mark with Liaison Air Canada
+    // Connector set under the wordmark (its leaf drawn white, #FDFDFD, as
+    // printed): the relationship stays on the gate. It replaces the earlier
+    // trace of the mark with that line (air-nova.svg, kept in logos/past/).
+    mark: '/logos/past/air-nova/air-nova-1986-connector.svg',
     // v23833 — THE CONNECTOR ENDORSEMENT.
     //
     // Air Nova's own printed material carries this exactly: the carrier's
@@ -42694,18 +42707,21 @@ var HERITAGE_CARRIERS = {
     // Partner badge, and the reason both carriers get an endorsement slot
     // rather than a second card.
     //
-    // It is the horizontal lockup — rondelle left, wordmark right — because
-    // that is the form the endorsement took in print, and because the stacked
-    // version in this folder is far too tall to sit under a wordmark without
-    // dominating it.
+    // 2026-11-29 — it is the stacked lockup of the 1987 timetable cover: the
+    // rondelle over AIR CANADA, a rule, and LIAISON • CONNECTOR under it, in
+    // place of the modern horizontal lockup (air-canada-horizontal.svg, kept).
+    // It is data here: nothing on the gate draws an endorsement, and the
+    // archive card and the chooser carry their own copies of the pair.
     //
     // The FILE is deliberately not named for a year. The archive's other Air
     // Canada mark is called air-canada-1988.svg and the chooser says plainly
-    // that its date could not be confirmed; naming this one for a date would
-    // quietly assert what that note declines to claim.
-    endorsement: '/logos/past/air-canada/air-canada-horizontal.svg',
-    // The carrier's own red, taken from its mark rather than sampled by eye:
-    // the artwork fills with #D8232A, with #8E1F2A as the shadow.
+    // that its date could not be confirmed; the cover dates the use of this
+    // lockup, not the drawing, so its name asserts nothing either.
+    endorsement: '/logos/past/air-canada/air-canada-connector.svg',
+    // The carrier's own red as the earlier trace of its mark filled it,
+    // #D8232A (with #8E1F2A as the shadow). The 1986 drawing on the banner
+    // fills with near-identical reds a few levels from it (#CB060F to
+    // #DA0F2E), so the accent stays.
     accent: '#d8232a',
     home: 'YHZ',
     era: '1986–2001',
@@ -42715,11 +42731,12 @@ var HERITAGE_CARRIERS = {
     // network was actually flown on, so those are what the card names.
     fleet: 'BAe 146-200 · Dash 8-100 · Dash 8-300',
     equip: ['146', 'DH1'],
-    // Natural ratio of the mark is 300x108, so 96 high lands at 266 wide. A
+    // Natural ratio of the mark is 1441.61 x 474.51 (3.0381), so 96 high lands
+    // at 292 wide (the earlier trace, 300x108, landed at 266). A
     // shared default would letterbox it — this one is far squarer than the
     // two wordmarks beside it, because it carries the tail fin and the
     // Connector line as well as the name.
-    bannerH: 96, bannerW: 266,
+    bannerH: 96, bannerW: 292,
     // Real destinations; flight numbers are illustrative, and the board says
     // DEMONSTRATION beside them.
     dests: [
@@ -70029,6 +70046,9 @@ var HERITAGE_MARKS = [
     // A card for Canadian itself would need Canadian's OWN wordmark, which
     // this folder does not have.
     endorsement: '/logos/past/canadian/canadian-airlines-partner.svg',
+    // 2026-11-29 — the name of the endorsement, which the card gives its
+    // picture for anything that cannot draw it (the brand as painted).
+    endorsementName: 'Canadian Partner',
     // The Atlantic network, plus the three central-Canada cities it reached.
     airports: ['YYT', 'YHZ', 'YQX', 'YQM', 'YSJ', 'YFC', 'YDF', 'YQY', 'YYG', 'YYZ', 'YOW', 'YUL']
   },
@@ -70505,26 +70525,37 @@ var HERITAGE_MARKS = [
     // same airports from the two competing alliances of the period, which is
     // the whole interest of showing them.
     //
-    // Its mark is the only one in this folder that arrives ALREADY carrying
-    // its endorsement: the artwork draws 'Liaison Air Canada Connector' under
-    // the wordmark. So there is no separate endorsement file, and none is
-    // invented — the relationship is stated by the mark itself, exactly as it
-    // sat on the aircraft.
+    // 2026-11-29 — THE 1986 MARK OVER THE CONNECTOR LOCKUP, AS THE 1987
+    // TIMETABLE COVER SETS THEM. The period evidence is the Air Nova timetable
+    // cover in effect 26 April 1987 (the archive card air-nova-timetable-1987):
+    // the AirNova mark, the leaf on its tail fin, at the head of the cover,
+    // and the AIR CANADA / LIAISON • CONNECTOR lockup of Air Canada, the
+    // rondelle over the words, at its foot. This card and the chooser draw
+    // that pair: the mark (air-nova-1986.svg), and under it the lockup as the
+    // endorsement (air-canada-connector.svg). The gate banner draws one mark
+    // only, so it takes the drawing of the same mark with the Connector line
+    // set under the wordmark (see HERITAGE_CARRIERS). Until now this card drew
+    // an earlier trace of the mark that carried that line itself (air-nova.svg)
+    // over the 1987 Air Canada lockup, so the line came twice; both files stay
+    // in logos/past/.
     //
     // Founded July 1986 and agreed across sources. The END is not agreed: one
     // has operations ceasing 1 November 2001, another the merger into Air
     // Canada Regional on 1 January 2001, and the Jazz name arriving in 2002.
     // The YEAR is common to all of them, so only the year is claimed.
     key: 'air-nova',
-    file: '/logos/past/air-nova/air-nova.svg',
+    file: '/logos/past/air-nova/air-nova-1986.svg',
     name: 'Air Nova',
-    // The card shows the same pairing the gate does, and for the same reason:
+    // The card shows the relationship the gate shows, and for the same reason:
     // an Air Canada Connector was not a standalone airline in the way its own
     // wordmark alone suggests.
     // v23902 — the endorsement is Air Canada's own mark of the period: the
     // 1987 stacked lockup (roundel over the wordmark), from the supplied
     // artwork, in place of the modern horizontal logo.
-    endorsement: '/logos/past/air-canada/AC-1987-LOGO.svg',
+    // 2026-11-29 — now the Connector lockup of the 1987 timetable cover (see
+    // above), named by endorsementName for anything that cannot draw it.
+    endorsement: '/logos/past/air-canada/air-canada-connector.svg',
+    endorsementName: 'Air Canada Connector',
     // The Atlantic network it fed Air Canada from, plus the two central-Canada
     // cities it reached. Sources also put it into the United States, but name
     // no city, so no US airport is listed.
@@ -71505,9 +71536,12 @@ function _renderHeritageCard(el) {
       +   '</div>'
       // The endorsement, smaller and beneath — the relationship it actually
       // had, not a second carrier given equal billing.
+      // 2026-11-29 — named by its own record (endorsementName: Canadian Partner
+      // under Air Atlantic, Air Canada Connector under Air Nova), as the mark
+      // is named by mark.name; it read Canadian Partner under every card.
       +   (mark.endorsement
             ? '<div class="hcard-endorse"><img src="' + esc(mark.endorsement)
-              + '" alt="Canadian Partner"></div>'
+              + '" alt="' + esc(mark.endorsementName) + '"></div>'
             : '')
       // NO name line. Every mark in this set is a WORDMARK — it already
       // says 'Air Atlantic' or 'Canadian Airlines' in the carrier's own

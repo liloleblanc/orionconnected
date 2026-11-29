@@ -88,8 +88,12 @@ test('every file in the past logos folder is either used or deliberately not', (
     '/logos/past/air-canada/ACWORDMARK-1980.svg': 'the supplied family: the 1980 wordmark alone',
     '/logos/past/air-canada/air-canada-1964.svg': 'its filename asserts a date (1964) the captions could not stand behind',
     '/logos/past/air-canada/air-canada-1988.svg': 'its filename asserts a date (1988) that could not be confirmed',
+    '/logos/past/air-canada/air-canada-connector-wordmark.svg': 'the italic three-line Liaison / Air Canada / Connector form, kept beside the stacked lockup',
+    '/logos/past/air-canada/air-canada-horizontal.svg': 'the modern horizontal lockup, the Air Nova endorsement until the Connector lockup (2026-11-29)',
     '/logos/past/air-canada/air-canada-logo-1965-1987.png': 'the stacked capitals bitmap the cards carried until v24021 and v24137',
     '/logos/past/air-nova/AirNova.svg': 'a byte-identical copy of air-nova.svg, under the name it was supplied with',
+    '/logos/past/air-nova/air-nova-1993.svg': 'the airNova mark beside the rondelle of 1993: no card of that period yet',
+    '/logos/past/air-nova/air-nova.svg': 'the earlier trace of the mark with the Connector line, drawn until the 1986 drawings (2026-11-29)',
     '/logos/past/air-toronto/AirToronto.svg': 'Air Toronto, the Connector at Toronto: no card of its own'
   };
   for (const f of Object.keys(KEPT)) assert.ok(onDisk.includes(f), f + ' is recorded as kept and is on disk');
@@ -218,6 +222,35 @@ test('the endorsement is drawn smaller than the carrier it endorses', () => {
   };
   assert.ok(grab('.hcard-endorse img') < grab('.hcard-mark'),
     'the endorsement must be visibly subordinate to the wordmark');
+});
+
+test('the endorsement is named by its own record, as the mark is', () => {
+  // 2026-11-29 — the picture of the endorsement was named Canadian Partner under
+  // every card, the Air Canada Connector lockup under Air Nova included. Each
+  // record with an endorsement now names it (endorsementName), data of the set
+  // like name, and the card writes that, escaped, where it wrote the literal.
+  const body = renderBody();
+  assert.match(body, /'" alt="' \+ esc\(mark\.endorsementName\) \+ '"><\/div>'/, 'the name comes from the record, escaped');
+  assert.doesNotMatch(body, /alt="Canadian Partner"/, 'and no name is written into the markup');
+  const all = marks();
+  const byK = Object.fromEntries(all.map((m) => [m.key, m]));
+  for (const m of all) {
+    if (m.endorsement) assert.ok(typeof m.endorsementName === 'string' && m.endorsementName.trim(), m.key + ' names its endorsement');
+    else assert.equal(m.endorsementName, undefined, m.key + ': no endorsement, so no name for one');
+  }
+  assert.equal(byK['air-atlantic'].endorsementName, 'Canadian Partner', 'the feeder brand as painted');
+  assert.equal(byK['air-nova'].endorsementName, 'Air Canada Connector', 'the programme the lockup names');
+  // as drawn, at Halifax, where both cards run
+  const g = gate({ flight: 'AC659', airline: 'AC' }, { iata: 'YHZ' });
+  const seen = {};
+  for (let i = 0; i < all.length + 1; i++) {
+    const el = { innerHTML: '' };
+    assert.equal(g.render(el), true);
+    const e = /<div class="hcard-endorse"><img src="([^"]+)" alt="([^"]*)"><\/div>/.exec(el.innerHTML);
+    if (e) seen[e[1]] = e[2];
+  }
+  assert.equal(seen['/logos/past/canadian/canadian-airlines-partner.svg'], 'Canadian Partner', 'under Air Atlantic');
+  assert.equal(seen['/logos/past/air-canada/air-canada-connector.svg'], 'Air Canada Connector', 'under Air Nova');
 });
 
 // ── the label itself ───────────────────────────────────────────────────────
