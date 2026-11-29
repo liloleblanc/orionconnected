@@ -150,14 +150,19 @@ test('the card: a Boeing 737-200 of Canadian Pacific, a poster of its own propor
 
 test('the mark: the 1986 Canadian Pacific mark, supplied as its own drawing, is on disk', () => {
   // No free copy of the 1986 mark exists (the note of the card says where it was looked for), so it
-  // is supplied art. Until the file is there this test fails, and so does the check of the set in
-  // tests/heritage-card.test.js (every mark in the set is on disk): the card waits for it.
+  // is supplied art. Until the file is there this test fails, and so do the check of the set in
+  // tests/heritage-card.test.js (every mark in the set is on disk) and tests/static-references.test.js
+  // (every literal local path resolves): the card waits for it.
   const file = onDisk(MARK);
   assert.ok(fs.existsSync(file), MARK + ' is on disk: the 1986 Canadian Pacific mark, to be supplied as its own drawing');
   const svg = fs.readFileSync(file, 'utf8');
   assert.match(svg, /<svg\b[^>]*\b(?:viewBox="[^"]+"|width="[^"]+"[^>]*\bheight="[^"]+")/, 'an SVG with a frame of its own');
   assert.doesNotMatch(svg, /<script\b|<foreignObject\b/i, 'a drawing and nothing that runs');
   assert.doesNotMatch(svg, /<image\b|href\s*=\s*["']data:image\//, 'all shapes: no bitmap pasted into it');
+  // an export from Illustrator carries an XMP packet and content credentials (a cai-manifests URL
+  // that can name the account that exported it): stripped before the file goes in, as on the 1986
+  // Air Nova mark (2026-11-29)
+  assert.doesNotMatch(svg, /<metadata\b|x:xmpmeta|<\?xpacket|c2pa|cai-manifests/i, 'no Illustrator metadata or content credentials: stripped before it goes in');
 });
 
 test('the note keeps to the checked facts, and says why the caption prints no registration and no fleet number', () => {
@@ -183,7 +188,8 @@ test('the note keeps to the checked facts, and says why the caption prints no re
   assert.match(note, /No free copy of the mark exists/, 'and why');
   assert.match(note, /So nothing is downloaded, traced, typeset, recoloured or invented for it/, 'and what is not done');
   // the picture
-  assert.match(note, /made into a JPEG of 2272 x 1524, the width of the other card pictures, at quality 85 \(Pillow, LANCZOS\): 329,656 bytes, JFIF only, no metadata/, 'the picture as made');
+  assert.match(note, /made into a JPEG of 2272 x 1524, the width most card pictures share, at quality 85 \(Pillow, LANCZOS\): 329,656 bytes, JFIF only, no metadata/, 'the picture as made');
+  assert.match(note, /THE SHAPE, measured roughly on the JPEG by the house method[\s\S]*It is left as supplied: the picture is a whole scene/, 'the shape is measured and recorded, and left as supplied');
   assert.match(note, /Nothing is cropped or recoloured/, 'never cropped or recoloured');
   // the place
   assert.match(note, /AFTER THE 1980 DC-9 AND BEFORE THE DREAM LIVERY 747, ON PURPOSE/, 'where it sits');

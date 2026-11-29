@@ -139,7 +139,7 @@ test('its place in the rotation: no two Air Canada widebodies back to back where
   // of the set (the 767s, the TriStars, the three 747s and this one) come
   // every other card. Elsewhere nine widebodies, the Canadian Airlines DC-10
   // counted, share nineteen cards with ten narrowbodies since the Canadian
-  // Pacific 737 came after the Canadian 737 on 2026-11-29 (eighteen with
+  // Pacific 737 came in, later on 2026-11-29 than the Canadian 737 (eighteen with
   // nine before it), so none need meet, and none does (one pair with
   // seventeen cards until then, two with sixteen until the 1987 727 came on
   // 2026-11-15): tests/heritage-747-305-card.test.js holds the pairs. This

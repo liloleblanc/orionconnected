@@ -70026,7 +70026,7 @@ var _WXLBL = {
 //            From the archive (heritageKicker).
 //   type     the aeroplane as the boards name it (IATA_AIRCRAFT), for a
 //            caption that leaves a place for it instead of spelling it out.
-// 2026-11-29 — and two more, each optional:
+// 2026-11-29 — and three more, each optional:
 //   poster          a picture the card shows in place of the sky window, a
 //                   retro item such as the 1987 Air Nova timetable cover; the
 //                   card then has no aeroplane and starts no sky clip.
@@ -70575,13 +70575,22 @@ var HERITAGE_MARKS = [
     // line: the picture is supplied art.
     //
     // THE PICTURE: supplied as a PNG of 5056 x 3392 (opaque, 18.7 MB), made
-    // into a JPEG of 2272 x 1524, the width of the other card pictures, at
+    // into a JPEG of 2272 x 1524, the width most card pictures share, at
     // quality 85 (Pillow, LANCZOS): 329,656 bytes, JFIF only, no metadata.
     // Nothing is cropped or recoloured. The frame takes its proportions
     // (posterSize, written on the frame as --hcard-poster-ar) and draws it
     // whole (object-fit contain), with the paper of the card round it and never
     // a white box. A picture that fails to load takes its frame with it and
     // marks the card (hcard-noplane), as on the timetable card.
+    //
+    // THE SHAPE, measured roughly on the JPEG by the house method (length to
+    // the tailplane tip over the fuselage depth 14 to 26% behind the nose,
+    // against 30.53 m over 3.76 m, 8.12, for the 737-200): the upper view about
+    // 7.9 (about 3% short), the lower view about 7.65 to 7.7 (about 5 to 6%
+    // short, past the 4% the boards allow a drawing). It is left as supplied:
+    // the picture is a whole scene, a stretch would stretch the apron and the
+    // sky with it, and the proportions of supplied art are the call of its
+    // supplier.
     //
     // AFTER THE 1980 DC-9 AND BEFORE THE DREAM LIVERY 747, ON PURPOSE. The
     // place first asked for was straight before the Canadian 737, so that the
