@@ -1,5 +1,5 @@
 {
-"about":"The codes the live boards met on 2026-11-18 (56 airports, every far end and via stop, each direction once), trimmed from the feeds: each code, the airports that met it, and up to two of the airport names the feeds sent with it (plain words only). tests/airport-names-guard.test.js holds every one to a name on every screen.","codes":{
+"about":"The codes the live boards met on 2026-11-18 (56 airports, every far end and via stop, each direction once), trimmed from the feeds: each code, the airports that met it, and up to two of the airport names the feeds sent with it (plain words only). tests/airport-names-guard.test.js holds every one to a name on every screen. This copy holds 57 of the 828 codes the sweep met: the file was lost before it was pushed, with the sweep it was made from, and these are its lines as the session records show them, or rebuilt from recorded reads by the rule that wrote them.","codes":{
 "29D":["ORD","Grove City"],
 "ABE":["CLT ORD","Allentown"],
 "ABI":["DEN IAH","Abilene, TX"],

@@ -16,9 +16,13 @@
 // page of its own), in English and in French:
 //   · every airport OurAirports gives an IATA code, closed ones left out
 //     (tests/fixtures/ourairports-iata-2026-11-18.txt, 9,053 codes);
-//   · every code the live boards met on 2026-11-18, 56 airports, every far
-//     end and via stop, with the airport names their feeds sent with it
-//     (tests/fixtures/live-codes-2026-11-18.json, trimmed from the feeds);
+//   · codes the live boards met on 2026-11-18 at 56 airports, far ends and
+//     via stops, with the airport names their feeds sent with them
+//     (tests/fixtures/live-codes-2026-11-18.json, trimmed from the feeds).
+//     The sweep met 828 codes; the file was lost before it was pushed, and
+//     57 survive, among them every code the sweep found printing its code,
+//     the three that are no IATA code, and the reported CPS. The 771 others
+//     are held only where OurAirports has them (the first universe above);
 // on the departures and arrivals rows, the gate (its destination and
 // origin, the rail, the boarding row, the inbound lines, later at this
 // gate, the weather card and the ads), the gate map label and its note,
@@ -94,10 +98,10 @@ function unnamed(B, A, codes, opts) {
   return bad;
 }
 
-test('the universes: every non-closed OurAirports IATA code (9,053) and every code of the live sweep (828 codes at 56 airports), and the three of the sweep that are no IATA code', () => {
+test('the universes: every non-closed OurAirports IATA code (9,053) and the codes kept from the live sweep (57 of its 828, at 56 airports), and the three of the sweep that are no IATA code', () => {
   assert.equal(OA.length, 9053);
   assert.ok(OA.every((c) => /^[A-Z]{3}$/.test(c) && /^[A-Z]{2}$/.test(H.OURAIRPORTS[c])));
-  assert.equal(LIVE_ALL.length, 828);
+  assert.equal(LIVE_ALL.length, 57);
   assert.deepEqual(LIVE_ODD, ['29D', 'YFB,YRT,YZF', 'YFB,YRT,YZF,YEG']);
   // the reported ones, and the ones the sweep found printing their code
   for (const c of ['CPS', 'DTX', 'LCQ', 'GXY', 'FCM', 'JVL', 'STE', 'UES', 'ISL', 'ABJ', 'DSS', 'CMB', 'JRO', 'RAI', 'VXE', 'APW', 'BQB', 'BXG', 'LDH', 'NLK', 'RAR', 'VLI', 'OSN']) {
@@ -125,7 +129,7 @@ test('with the names the feeds sent: every code of the live sweep, with each air
   const B = board();
   const aps = [];
   for (const c of LIVE) for (const n of H.LIVE[c].slice(1)) aps.push({ iata: c, name: n });
-  assert.ok(aps.length > 700, aps.length + ' rows with words');
+  assert.equal(aps.length, 56, aps.length + ' rows with words');
   const deps = H.mapped(B, aps), arrs = H.mapped(B, aps, false);
   assert.equal(deps.length, aps.length); assert.equal(arrs.length, aps.length);
   const bad = [];
