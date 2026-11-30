@@ -37,6 +37,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const H = require('./airport-names-surfaces.js');
 
@@ -48,14 +49,20 @@ const OA = Object.keys(H.OURAIRPORTS).sort();
 const LIVE_ALL = Object.keys(H.LIVE).sort();
 // (three codes of the live sweep are no IATA code: a local identifier,
 // Grove City, Pennsylvania's 29D, on a NetJets row the feed mapper drops
-// (FILTER_OUT); and two fields of Ottawa's that hold several stops)
+// (FILTER_OUT), left out; and two fields of Ottawa's that hold several
+// stops, held as a feed row on the boards and on the phone: STOPS)
 const LIVE_ODD = LIVE_ALL.filter((c) => !/^[A-Z]{3}$/.test(c));
 const LIVE = LIVE_ALL.filter((c) => /^[A-Z]{3}$/.test(c));
+const STOPS = LIVE_ODD.filter((c) => c.includes(','));
 const CODES = [...new Set(OA.concat(LIVE))].sort();
 
 let B_ = null, A_ = null;
 const board = () => B_ || (B_ = H.LIST.board(H.ROOT));
 const theApp = () => A_ || (A_ = H.app(true));
+// a feed row read by the phone app (app.html adbToCard): its card
+const phoneCard = (A, ap, dep) => A.adbToCard(H.feedRow(ap, 0, dep), dep === false ? 'arr' : 'dep');
+// the text of the app's line under the city (rowSubParts), its stops after Via
+const lineOf = (A, card) => { let s = String(A.rowSubParts(card)), was; do { was = s; s = s.replace(/<[^>]*>/g, ''); } while (s !== was); return s.replace(/&amp;/g, '&').replace(/&#39;/g, "'"); };
 
 // what is a name of a place, not its code: something, never a dash, and
 // read without the code after it never the code itself, unless the place
@@ -98,6 +105,31 @@ function unnamed(B, A, codes, opts) {
   return bad;
 }
 
+// The fields of several stops, as the phone app reads a feed row: the card's
+// place is the first stop's name, and the line under it names every other
+// stop after Via, in English and French, never a code or the field
+function unnamedStops(B, A, fields) {
+  const bad = [];
+  for (const field of fields) {
+    const first = field.split(',')[0];
+    for (const dep of [true, false]) {
+      const card = phoneCard(A, { iata: field, name: 'Iqaluit,Rankin Inlet,Yellowknife' }, dep);
+      for (const l of ['en', 'fr']) {
+        A.__lang = l;
+        const at = field + ' ' + (dep ? 'departure' : 'arrival') + ' ' + l;
+        if (!card) { bad.push(at + ': no card'); continue; }
+        if (!isName(B, first, A.cityOf(card)) || /,/.test(A.cityOf(card))) bad.push(at + ": the phone prints '" + A.cityOf(card) + "'");
+        const via = lineOf(A, card).split(' · ').pop();
+        const names = via.replace(/^\S+\s+/, '').split(', ');
+        if (names.length !== field.split(',').length - 1) bad.push(at + ": the stops read '" + via + "'");
+        field.split(',').slice(1).forEach((c, i) => { if (!isName(B, c, names[i])) bad.push(at + ' stop ' + c + ": '" + names[i] + "'"); });
+      }
+    }
+  }
+  A.__lang = 'en';
+  return bad;
+}
+
 test('the universes: every non-closed OurAirports IATA code (9,053) and the codes kept from the live sweep (57 of its 828, at 56 airports), and the three of the sweep that are no IATA code', () => {
   assert.equal(OA.length, 9053);
   assert.ok(OA.every((c) => /^[A-Z]{3}$/.test(c) && /^[A-Z]{2}$/.test(H.OURAIRPORTS[c])));
@@ -114,6 +146,9 @@ test('the universes: every non-closed OurAirports IATA code (9,053) and the code
 test('every one of them prints a place name, never its code, on the rows, the gate, the gate map, the belt sign, the phone gate and the companion app, in English and French', () => {
   const bad = unnamed(board(), theApp(), CODES);
   assert.deepEqual(bad, [], 'a code prints no name');
+  // and Ottawa's fields of several stops, on the phone (the boards: below)
+  assert.deepEqual(STOPS, ['YFB,YRT,YZF', 'YFB,YRT,YZF,YEG']);
+  assert.deepEqual(unnamedStops(board(), theApp(), STOPS), [], 'a field of several stops prints no name on the phone');
   // the reported gate, written out: Orlando's C241A, B6 9000 to CPS
   const B = board();
   const f = H.mapped(B, [{ iata: 'CPS' }])[0];
@@ -142,20 +177,47 @@ test('with the names the feeds sent: every code of the live sweep, with each air
   assert.deepEqual(bad, []);
 });
 
-test('Ottawa\'s fields of several stops: the first stop is the code of the row, named, and the stops are its route', () => {
-  const B = board();
-  for (const field of LIVE_ODD.filter((c) => c.includes(','))) {
+test('Ottawa\'s fields of several stops: the first stop is the code of the row, named, and the stops are its route, on the boards and on the phone', () => {
+  const B = board(), A = theApp();
+  // the phone's card: its code, the place it prints, its stops, the code of its weather
+  const phone = (card, l) => { A.__lang = l; return { code: card.cityIata, place: A.cityOf(card), stops: Array.from(card.via), weather: A.wxCodeOf(card) }; };
+  const board_ = (f, l) => ({ code: f._locIata, place: B._gateMapCity(f._locIata, l), stops: Array.from(f._stops, (s) => s.iata).slice(1), weather: f._locIata });
+  for (const field of STOPS) {
     for (const dep of [true, false]) {
-      const f = H.mapped(B, [{ iata: field, name: 'Iqaluit,Rankin Inlet,Yellowknife' }], dep)[0];
+      const ap = { iata: field, name: 'Iqaluit,Rankin Inlet,Yellowknife' };
+      const f = H.mapped(B, [ap], dep)[0];
       assert.equal(f._locIata, 'YFB', field);
       assert.equal(dep ? f.dest : f.origin, 'Iqaluit | YFB', field);
       assert.equal(f._stops.map((s) => s.iata).join(','), field, 'its stops, in its order');
       // (the gate of a departure)
       if (dep) for (const [name, v] of H.gateSurfaces(B, 'YFB', f)) assert.ok(isName(B, 'YFB', v) && !/,/.test(v), field + ' ' + name + ': ' + v);
+      // the phone: the same first code and the same place as the board, the other stops after
+      // Via, and the weather of the first stop (the card took the whole field, and printed
+      // 'Iqaluit,rankin Inlet,yellowknife' with no weather)
+      const card = phoneCard(A, ap, dep);
+      for (const l of ['en', 'fr']) assert.deepEqual(phone(card, l), board_(f, l), field + (dep ? ' departure ' : ' arrival ') + l);
+      assert.equal(card.cityName, '', 'the field\'s words, a list, are no name of one place');
     }
   }
+  // the code noted as sent is the first stop, never the field
+  assert.ok(A._CODE_SENT.YFB && !Object.keys(A._CODE_SENT).some((c) => c.includes(',')));
+  // Ottawa's own row, 5T128 from Kuujjuaq and Iqaluit (recorded 2026-11-07), an hour from now
+  const rec = JSON.parse(fs.readFileSync(path.join(H.ROOT, 'tests', 'fixtures', 'yow-arrivals-2026-11-07T1804Z.json'), 'utf8')).arrivals.find((r) => r.number === '5T128');
+  assert.deepEqual(rec.departure.airport, { iata: 'YVP,YFB', icao: null, name: 'Kuujjuaq,Iqaluit' });
+  const row = JSON.parse(JSON.stringify(rec));
+  row.departure.scheduledTime = row.arrival.scheduledTime = { local: H.FLIGHT_AT, utc: H.FLIGHT_AT };
+  B.__setLang('en');
+  const f = [...B.mapADB({ arrivals: [row] }, 'arr')][0];
+  assert.equal(f.origin, 'Kuujjuaq | YVP');
+  const card = A.adbToCard(row, 'arr');
+  for (const l of ['en', 'fr']) assert.deepEqual(phone(card, l), board_(f, l), '5T128 ' + l);
+  assert.deepEqual(phone(card, 'en'), { code: 'YVP', place: 'Kuujjuaq', stops: ['YFB'], weather: 'YVP' });
+  assert.ok(B._placeLatLon('YVP') && !B._placeLatLon('YVP,YFB'), 'a position for the first stop, none for the field');
+  A.__lang = 'en';
   // (a field of one code is as it was)
   assert.equal(H.mapped(B, [{ iata: 'YFB' }])[0]._stops, null);
+  assert.deepEqual(Array.from(phoneCard(A, { iata: 'YFB', name: 'Iqaluit' }).via), []);
+  assert.equal(phoneCard(A, { iata: 'YFB', name: 'Iqaluit' }).cityName, 'Iqaluit');
 });
 
 test('the guard catches a missing name: on a board whose table has lost one, that code prints no name and the check names it, and no other', () => {

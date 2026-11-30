@@ -159,6 +159,13 @@ function app(places) {
     + ln(/^for\(var _ck in AIRPORTS\)[^\n]*/m) + 'var _CITY_CODE=null;' + fn('_cityKey') + fn('cityCodeOf') + fn('apSub')
     + ln(/^const _CODE_CUT=Object\.create\(null\);/m).replace('const _CODE_CUT', 'var _CODE_CUT')
     + ln(/^const _CODE_SENT=Object\.create\(null\);/m).replace('const _CODE_SENT', 'var _CODE_SENT') + fn('placeOf') + fn('cityOf') + fn('ensureOption'), ctx);
+  // and how it reads a feed row into a card (adbToCard, the airline tables
+  // it reads left empty), the code a card has its weather by (wxCodeOf), and
+  // the line under the city, its stops after Via (rowSubParts), in the
+  // language of the moment
+  vm.runInContext('var REGIONAL_FAM={},AIRLINE={},BRAND={},REGIONAL_OP={};var wmUrls=function(){return null;};var I18N={en:{}};'
+    + ln(/^const APP_KEY=\{[^\n]*\};/m).replace('const APP_KEY', 'var APP_KEY') + fn('T') + ln(/^function esc\(s\)[^\n]*/m) + fn('adbHHMM') + fn('inferOperator') + fn('adbToCard')
+    + fn('wxCodeOf') + fn('rowSubParts'), ctx);
   return ctx;
 }
 

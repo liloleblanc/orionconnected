@@ -601,7 +601,7 @@ test('the app reads AIRPORT_COORDS, then AT: the boards\' order over the two tab
 test('a card of the phone app cut from an ICAO code has no weather of another place', async () => {
   // the two notes and the card's own flag, as adbToCard writes them where it
   // reads the feed (the lines themselves, cut out and run)
-  const noted = /\n  (const cityCut=!!\(other\.airport&&!other\.airport\.iata&&other\.airport\.icao\);\n  if\(cityCut\)_CODE_CUT\[String\(other\.airport\.icao\)\.slice\(1\)\.toUpperCase\(\)\]=1;\n  else if\(typeof _CODE_SENT!=='undefined'&&other\.airport&&other\.airport\.iata\)_CODE_SENT\[String\(other\.airport\.iata\)\.trim\(\)\.toUpperCase\(\)\]=1;)\n  return\{\n    airline:code, flight:num, dir:dir,\n    cityIata:\(\(\(other\.airport&&\(other\.airport\.iata\|\|\(other\.airport\.icao\|\|''\)\.slice\(1\)\)\)\|\|''\)\)\.toUpperCase\(\), cityCut:cityCut,\n/.exec(APP);
+  const noted = /\n  (const _stops=String\(\(other\.airport&&other\.airport\.iata\)\|\|''\)\.indexOf\(','\)<0\?\[\]\n    :String\(other\.airport\.iata\)\.split\(','\)\.map\(s=>s\.trim\(\)\.toUpperCase\(\)\)\.filter\(s=>\/\^\[A-Z\]\{3\}\$\/\.test\(s\)\);\n(?:  \/\/[^\n]*\n)*  const cityCut=!!\(other\.airport&&!other\.airport\.iata&&other\.airport\.icao\);\n  if\(cityCut\)_CODE_CUT\[String\(other\.airport\.icao\)\.slice\(1\)\.toUpperCase\(\)\]=1;\n  else if\(typeof _CODE_SENT!=='undefined'&&other\.airport&&other\.airport\.iata\)_CODE_SENT\[_stops\.length\?_stops\[0\]:String\(other\.airport\.iata\)\.trim\(\)\.toUpperCase\(\)\]=1;)\n  return\{\n    airline:code, flight:num, dir:dir,\n    cityIata:\(_stops\.length\?_stops\[0\]:\(\(other\.airport&&\(other\.airport\.iata\|\|\(other\.airport\.icao\|\|''\)\.slice\(1\)\)\)\|\|''\)\)\.toUpperCase\(\), cityCut:cityCut,\n/.exec(APP);
   assert.ok(noted, 'adbToCard cuts a code from an ICAO code, notes it, and the card carries its own cut');
   const A = app({ AIRPORT_COORDS, FIDS_EARTH_PLACES: PLACES });
   const note = new Function('_CODE_CUT', '_CODE_SENT', 'other', noted[1] + ' return cityCut;');
@@ -635,6 +635,10 @@ test('a card of the phone app cut from an ICAO code has no weather of another pl
   assert.equal(A.wxCodeOf(uranium), 'YBE');
   assert.equal(A.wxCodeOf({ cityIata: 'YBE' }), 'YBE');
   assert.equal(A.wxCodeOf(belgrade), '', 'the card that was cut never takes it');
+  // a field of several stops (Ottawa's YVP,YFB) notes its first code as sent, never the field:
+  // the card's weather is the first stop's (tests/airport-names-guard.test.js)
+  assert.equal(note(A.CUT, A.SENT, { airport: { iata: 'YVP,YFB', icao: null, name: 'Kuujjuaq,Iqaluit' } }), false);
+  assert.ok(A.SENT.YVP && !A.SENT['YVP,YFB'] && !A.SENT.YFB, Object.keys(A.SENT).join(' '));
   // and a cut alone takes nothing from a place CITY names (Anguilla, in AT alone)
   assert.equal(A.wxCodeOf({ cityIata: 'AXA', cityCut: true }), 'AXA');
 

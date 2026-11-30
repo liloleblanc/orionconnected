@@ -2064,18 +2064,29 @@ function adbToCard(f,dir,aheadMs,ap,list){
   const depU=(dep.scheduledTime&&dep.scheduledTime.utc)||'', arrU=(arr.scheduledTime&&arr.scheduledTime.utc)||'';
   let durMin=0;
   if(depU&&arrU){const d=(new Date(arrU.replace(' ','T'))-new Date(depU.replace(' ','T')))/60000; if(d>0&&d<24*60)durMin=Math.round(d);}
+  // SEVERAL STOPS IN ONE CODE FIELD, read as the boards read it (fids-core.js
+  // mapADB, v24167): Ottawa sends a Canadian North flight with YVP,YFB in its
+  // IATA field and Kuujjuaq,Iqaluit as its name. The card took the whole
+  // field: it printed 'Kuujjuaq,iqaluit' with no weather, where the board
+  // printed Kuujjuaq. The first code is the card's place, its name and its
+  // weather, and the code noted as sent; the others are its stops, shown as
+  // the app shows a flight's stops (via); and the field's name, a list, is
+  // no name of one place.
+  const _stops=String((other.airport&&other.airport.iata)||'').indexOf(',')<0?[]
+    :String(other.airport.iata).split(',').map(s=>s.trim().toUpperCase()).filter(s=>/^[A-Z]{3}$/.test(s));
   // (a code the feed did not send, cut from its ICAO code below, takes no
   // name from the table of places; a code it sent is noted as its own
   // and outranks that; the card that was cut carries it, cityCut: placeOf)
   const cityCut=!!(other.airport&&!other.airport.iata&&other.airport.icao);
   if(cityCut)_CODE_CUT[String(other.airport.icao).slice(1).toUpperCase()]=1;
-  else if(typeof _CODE_SENT!=='undefined'&&other.airport&&other.airport.iata)_CODE_SENT[String(other.airport.iata).trim().toUpperCase()]=1;
+  else if(typeof _CODE_SENT!=='undefined'&&other.airport&&other.airport.iata)_CODE_SENT[_stops.length?_stops[0]:String(other.airport.iata).trim().toUpperCase()]=1;
   return{
     airline:code, flight:num, dir:dir,
-    cityIata:(((other.airport&&(other.airport.iata||(other.airport.icao||'').slice(1)))||'')).toUpperCase(), cityCut:cityCut,
+    cityIata:(_stops.length?_stops[0]:((other.airport&&(other.airport.iata||(other.airport.icao||'').slice(1)))||'')).toUpperCase(), cityCut:cityCut,
+    via:_stops.slice(1),
     // v23232 — the feed's own airport name backs the CITY map, so a code the
     // map lacks shows its real place name instead of a bare code or "—".
-    cityName:(other.airport&&(other.airport.municipalityName||other.airport.shortName||other.airport.name))||'',
+    cityName:_stops.length?'':((other.airport&&(other.airport.municipalityName||other.airport.shortName||other.airport.name))||''),
     schedTime:adbHHMM(here.scheduledTime&&here.scheduledTime.local),
     // v24043 — the airport's own date for the row (the list marks where the day
     // changes), and the feed's own airline name (a fuller spelling of the
