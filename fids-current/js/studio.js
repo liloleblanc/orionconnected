@@ -113,6 +113,9 @@
     // The code list and the name words of the boards (shared-names.js), for
     // the live list, as the player loads them (studio-player.js): the list
     // keeps off what the boards keep off (studio-data.js rowOffEveryScreen).
+    // The page loads the file before the renderer (studio/index.html), which
+    // names the airlines of the rows from it; this asks for it again only if
+    // that copy did not arrive.
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
