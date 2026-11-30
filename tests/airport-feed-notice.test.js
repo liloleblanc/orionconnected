@@ -317,12 +317,15 @@ test('on the boards every feed-down pair is drawn in one place, and it asks the 
   const plain = drawer(W, ['en', 'fr']);
   assert.equal(plain('feedUnavailable'), '<span class="ffn-half">Live data unavailable</span><span class="bs-sep" aria-hidden="true">|</span><span class="ffn-half">Données en direct indisponibles</span>');
   assert.equal(plain('feedStale', 1000), '<span class="ffn-half">Live data unavailable · last update T@en</span><span class="bs-sep" aria-hidden="true">|</span><span class="ffn-half">Données en direct indisponibles · dernière mise à jour T@fr</span>');
+  // Tags are stripped until nothing changes, as the other tests do: one pass
+  // of a tag pattern is flagged by CodeQL as incomplete sanitization.
+  const untag = (h) => { let was; do { was = h; h = h.replace(/<[^>]+>/g, ''); } while (h !== was); return h; };
   // With a state: the sentence, each language whole, the name held together.
   for (const [state, key] of Object.entries(STATES)) {
     W.AIRPORT_FEED_NOTICE.YVR = state;
     const draw = drawer(W, ['en', 'ar']);
     const html = draw('feedUnavailable');
-    const text = html.replace(/<[^>]+>/g, '');
+    const text = untag(html);
     assert.equal(text, BS.fmt(key, 'en', { AIRPORT: 'Vancouver International Airport' }, true) + '|' + BS.fmt(key, 'ar', { AIRPORT: BS.bs('apHdrYVR', 'ar') }, true), state);
     assert.equal((html.match(/<span class="ffn-half ffn-notice">/g) || []).length, 2, state + ': two halves');
     assert.match(html, /<bdi class="ffn-ap">Vancouver International Airport<\/bdi>/, state + ': the name in one piece');
@@ -333,7 +336,7 @@ test('on the boards every feed-down pair is drawn in one place, and it asks the 
     assert.ok(marks.includes('<bdi class="ffn-ap">' + BS.bs('apHdrYVR', 'fr') + '\u00A0:</bdi> '), state + ': the French colon with the name');
     assert.ok(marks.includes('<bdi class="ffn-ap">' + BS.bs('apHdrYVR', 'es') + ':</bdi> '), state + ': the colon with the name');
     assert.ok(marks.includes('<bdi class="ffn-ap">' + BS.bs('apHdrYVR', 'ja') + 'は</bdi>'), state + ': the Japanese particle with the name');
-    assert.equal(marks.replace(/<[^>]+>/g, ''), ['fr', 'es', 'ja'].map((l) => BS.fmt(key, l, { AIRPORT: BS.bs('apHdrYVR', l) }, true)).join('|'), state + ': the words unchanged');
+    assert.equal(untag(marks), ['fr', 'es', 'ja'].map((l) => BS.fmt(key, l, { AIRPORT: BS.bs('apHdrYVR', l) }, true)).join('|'), state + ': the words unchanged');
     // The last update keeps its own words, on a line of its own.
     const stale = draw('feedStale', 1000);
     assert.match(stale, /^<span class="ffn-line"><span class="ffn-half ffn-notice">/);
