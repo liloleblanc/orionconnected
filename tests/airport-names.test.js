@@ -328,6 +328,39 @@ test('the name: as the table writes it; with its state, province or country wher
   for (const l of NINE) if (l !== 'fr') assert.equal(want('SVO', l), 'Moscow', l);
 });
 
+test('the map under the rows names a city\'s other airport as the rows name it, in every language of the board: Londres for Biggin Hill and Northolt on a French board, as the rows print it', () => {
+  // The floor's own helpers as the page builds them (fids-earth.js boardFns, cut from it and run
+  // in the board's page, over the board's own functions and the table of places): the floor
+  // printed the table's English name for the 246 places that are a city's other airport (OF),
+  // under rows that print the city's own name in the language on screen.
+  const MOD = fs.readFileSync(path.join(JS, 'fids-earth.js'), 'utf8');
+  const fns = MOD.slice(MOD.indexOf('  var BFN = null;\n  function boardFns() {'), MOD.indexOf('\n  // the city exactly as the row prints it in a language'));
+  assert.match(fns, /secondOf: function \(c\) \{ return \(PLACES && PLACES\.cityCodeOf\) \? PLACES\.cityCodeOf\(c\) : ''; \},/);
+  const B = LIST.board(ROOT, { ap: 'YUL' });
+  gate(B);
+  const FB = vm.runInContext('(function () { var PLACES = window.FIDS_EARTH_PLACES, S = function () { return BoardStrings; }, boardAt = function () { return null; }, coordsOf = boardAt, rowWords = function () { return ""; };\n'
+    + fns + '\n  return boardFns(); })()', B);
+  const OF = Object.keys(PLACES.OF).sort();
+  assert.equal(OF.length, 246);
+  const rows = mapped(B, OF.map((c) => ({ iata: c })));
+  const row = (f, l) => { B.__setLang(l); return String(B._stripCityCode(B.__row(f, true, l))).split(' · ')[0].trim(); };
+  const bad = [];
+  rows.forEach((f, i) => { for (const l of NINE) { const r = row(f, l), m = E.cityNameOf(FB, OF[i], f.dest, l); if (r !== m && bad.length < 20) bad.push(OF[i] + ' ' + l + ': row ' + r + ', map ' + m); } });
+  assert.deepEqual(bad, [], 'the map and the rows name a city\'s other airport otherwise');
+  // the reported ones, on a board at Montréal in French and in English
+  const of = (c) => rows[OF.indexOf(c)];
+  for (const [c, en, fr] of [['BQH', 'London', 'Londres'], ['NHT', 'London', 'Londres'], ['BBU', 'Bucharest', 'Bucarest'], ['DET', 'Detroit', 'Détroit'], ['UPB', 'Havana', 'La Havane'],
+    ['DCF', 'Dominica', 'Dominique'], ['NEW', 'New Orleans', 'La Nouvelle-Orléans'], ['ZXT', 'Baku', 'Bakou'], ['CPS', 'St Louis', 'St Louis']]) {
+    for (const [l, name] of [['en', en], ['fr', fr]]) { assert.equal(row(of(c), l), name, c + ' ' + l + ': the row'); assert.equal(E.cityNameOf(FB, c, of(c).dest, l), name, c + ' ' + l + ': the map'); }
+  }
+  // a place with a French name of its own, as before (Moscou), and one CITY names (Londres)
+  const more = mapped(B, [{ iata: 'SVO' }, { iata: 'LHR' }]);
+  for (const [f, en, fr] of [[more[0], 'Moscow', 'Moscou'], [more[1], 'London', 'Londres']]) {
+    assert.equal(E.cityNameOf(FB, f._locIata, f.dest, 'en'), en); assert.equal(E.cityNameOf(FB, f._locIata, f.dest, 'fr'), fr);
+  }
+  B.__setLang('en');
+});
+
 test('the board\'s country table puts every place the boards name where OurAirports puts it, but for five, each with its reason; KUB and KRV are in the country of the name they print', () => {
   // The country table (fids-core.js _IATA_CC_GROUPS, from a dataset of v22886) decides where a row
   // is domestic and where the hotel card sends the phone to search; the names come from

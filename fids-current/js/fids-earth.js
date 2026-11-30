@@ -267,6 +267,8 @@
   //   B.placeName(code, l) → the floor's own name for a place CITY and
   //                CITY_FR do not name, in French its French name where
   //                the table has one (js/earth-places.js nameOf; optional)
+  //   B.secondOf(code) → the code of the city a place is another airport
+  //                of, or '' (js/earth-places.js cityCodeOf; optional)
   // the board's name for a code, as the rows write it
   function tableNameOf(B, code, l) {
     var n = '';
@@ -335,6 +337,14 @@
     var c = String(code || '').toUpperCase();
     if (!c || !B.placeName) return '';
     try { if (B.inTables && B.inTables(c)) return ''; } catch (e) { return ''; }
+    // v24167 — A CITY'S OWN OTHER AIRPORT (js/earth-places.js OF: Biggin
+    // Hill and Northolt for London, Coleman Young for Detroit, Lakefront for
+    // New Orleans) is named as the rows name it: the city's name in the
+    // language on screen, the board's own name for the code (tableNameOf).
+    // The floor printed the table's English name under rows that print
+    // another: London, Detroit, Havana, Bucharest on a French board, where
+    // the rows print Londres, Détroit, La Havane, Bucarest.
+    try { if (B.secondOf && B.secondOf(c)) { var t = tableNameOf(B, c, l); if (t) return t; } } catch (e) {}
     try { return String(B.placeName(c, l) || ''); } catch (e) { return ''; }
   }
   // v24073 — A NAME THAT IS ANOTHER PLACE'S TOO. 69 places of the floor's
@@ -1733,6 +1743,9 @@
       // (v24070: the floor's own table, js/earth-places.js, once loaded;
       // v24167: in the language on screen, Moscou on a French board)
       placeName: function (c, l) { return (PLACES && PLACES.nameOf) ? PLACES.nameOf(c, l) : ''; },
+      // (v24167: the code of the city a place is another airport of, which
+      // the rows name in the language on screen: floorNameBare)
+      secondOf: function (c) { return (PLACES && PLACES.cityCodeOf) ? PLACES.cityCodeOf(c) : ''; },
       // (v24073: where a name of it is another place's too, and a
       // country's name in a language of the board's)
       placeIn: function (c) { return (PLACES && PLACES.inOf) ? PLACES.inOf(c) : ''; },
