@@ -113,10 +113,13 @@
     // The code list and the name words of the boards (shared-names.js), for
     // the live list, as the player loads them (studio-player.js): the list
     // keeps off what the boards keep off (studio-data.js rowOffEveryScreen).
+    // The page loads the file before the renderer (studio/index.html), which
+    // names the airlines of the rows from it; this asks for it again only if
+    // that copy did not arrive.
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24193';
+      names.src = '../js/shared-names.js?v=24194';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -124,7 +127,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24193';
+      script.src = '../js/feed-router.js?v=24194';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
