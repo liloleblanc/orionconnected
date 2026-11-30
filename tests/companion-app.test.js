@@ -639,7 +639,7 @@ test('a place is never cut inside its name', () => {
   ctx.window = ctx;   // as in a page: window's properties are globals
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'fids-current/js/shared-names.js'), 'utf8'), ctx);
   vm.runInNewContext('var langRes=function(){return LANG;};' + fn('esc') + line(/^const CITY=\{[\s\S]*?\};/m).replace('const CITY', 'var CITY')
-    + fn('_tcCity') + line(/^if\(window\.FIDS_SHARED_CITY\)[^\n]*/m) + fn('apSub') + fn('placeOf') + fn('cityOf') + fn('placeHtml'), ctx);
+    + fn('_tcCity') + line(/^if\(window\.FIDS_SHARED_CITY\)[^\n]*/m) + fn('apSub') + fn('placeOf') + fn('stopName') + fn('cardPlace') + fn('cityOf') + fn('placeHtml'), ctx);
   assert.equal(ctx.placeHtml(ctx.placeOf('YTZ')), '<span class="pl-in"><span class="pl-c">Toronto</span><span class="pl-q"><span>Billy Bishop</span></span></span>');
   assert.equal(ctx.placeHtml(ctx.placeOf('YOW')), '<span class="pl-in"><span class="pl-c">Ottawa</span></span>');
   assert.equal(ctx.cityOf({ cityIata: 'LGA' }), 'New York · LaGuardia', 'the board\'s name, not the catalogue\'s');
@@ -656,8 +656,14 @@ test('a place is never cut inside its name', () => {
   // (v24152: with the card's own note that its code was cut from an ICAO
   // code, which the feed did not send: placeOf then reads the app's own
   // names alone for it; tests/airport-names.test.js)
-  assert.match(src('rowHtml'), /placeHtml\(placeOf\(f\.cityIata,f\.cityName,f\.cityCut===true\)\)/);
-  assert.match(src('openFlight'), /placeHtml\(placeOf\(f\.cityIata,f\.cityName,f\.cityCut===true\)\)/);
+  // (both read the card's place, cardPlace: that note, or every stop of a
+  // card of several stops, Ottawa's Canadian North fields, in the field's
+  // order, a line breaking between two stops and never inside a name;
+  // tests/airport-names-guard.test.js)
+  assert.match(src('rowHtml'), /placeHtml\(cardPlace\(f\)\)/);
+  assert.match(src('openFlight'), /placeHtml\(cardPlace\(f\)\)/);
+  assert.match(src('cardPlace'), /return placeOf\(f\.cityIata,f\.cityName,f\.cityCut===true\);/);
+  assert.equal(ctx.placeHtml(ctx.cardPlace({ cityIata: 'YFB', stops: ['YFB', 'YRT', 'YZF'] })), '<span class="pl-in"><span class="pl-c">Iqaluit, Rankin&nbsp;Inlet, Yellowknife</span></span>');
   // no city in the app's own table carries an airport's name any more
   for (const [k, v] of Object.entries(ctx.CITY)) assert.doesNotMatch(String(v), / · /, k);
 });

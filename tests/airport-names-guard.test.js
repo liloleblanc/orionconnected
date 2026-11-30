@@ -61,7 +61,7 @@ const board = () => B_ || (B_ = H.LIST.board(H.ROOT));
 const theApp = () => A_ || (A_ = H.app(true));
 // a feed row read by the phone app (app.html adbToCard): its card
 const phoneCard = (A, ap, dep) => A.adbToCard(H.feedRow(ap, 0, dep), dep === false ? 'arr' : 'dep');
-// the text of the app's line under the city (rowSubParts), its stops after Via
+// the text of the app's line under the city (rowSubParts)
 const lineOf = (A, card) => { let s = String(A.rowSubParts(card)), was; do { was = s; s = s.replace(/<[^>]*>/g, ''); } while (s !== was); return s.replace(/&amp;/g, '&').replace(/&#39;/g, "'"); };
 
 // what is a name of a place, not its code: something, never a dash, and
@@ -106,23 +106,25 @@ function unnamed(B, A, codes, opts) {
 }
 
 // The fields of several stops, as the phone app reads a feed row: the card's
-// place is the first stop's name, and the line under it names every other
-// stop after Via, in English and French, never a code or the field
+// code is the first stop, and its place names every stop of the field in the
+// field's order (the boards flip them so), in English and French, never a
+// code or the field. The line under it has no Via: Via names the stops
+// before a place, and on a departure these come after the first.
 function unnamedStops(B, A, fields) {
   const bad = [];
   for (const field of fields) {
-    const first = field.split(',')[0];
+    const codes = field.split(',');
     for (const dep of [true, false]) {
       const card = phoneCard(A, { iata: field, name: 'Iqaluit,Rankin Inlet,Yellowknife' }, dep);
       for (const l of ['en', 'fr']) {
         A.__lang = l;
         const at = field + ' ' + (dep ? 'departure' : 'arrival') + ' ' + l;
         if (!card) { bad.push(at + ': no card'); continue; }
-        if (!isName(B, first, A.cityOf(card)) || /,/.test(A.cityOf(card))) bad.push(at + ": the phone prints '" + A.cityOf(card) + "'");
-        const via = lineOf(A, card).split(' · ').pop();
-        const names = via.replace(/^\S+\s+/, '').split(', ');
-        if (names.length !== field.split(',').length - 1) bad.push(at + ": the stops read '" + via + "'");
-        field.split(',').slice(1).forEach((c, i) => { if (!isName(B, c, names[i])) bad.push(at + ' stop ' + c + ": '" + names[i] + "'"); });
+        if (card.cityIata !== codes[0]) bad.push(at + ': the code ' + card.cityIata);
+        const names = A.cityOf(card).split(', ');
+        if (names.length !== codes.length) bad.push(at + ": the phone prints '" + A.cityOf(card) + "'");
+        codes.forEach((c, i) => { if (!isName(B, c, names[i])) bad.push(at + ' stop ' + c + ": '" + names[i] + "'"); });
+        if (/\bvia\b|vía/i.test(lineOf(A, card))) bad.push(at + ": the line under it reads '" + lineOf(A, card) + "'");
       }
     }
   }
@@ -146,9 +148,13 @@ test('the universes: every non-closed OurAirports IATA code (9,053) and the code
 test('every one of them prints a place name, never its code, on the rows, the gate, the gate map, the belt sign, the phone gate and the companion app, in English and French', () => {
   const bad = unnamed(board(), theApp(), CODES);
   assert.deepEqual(bad, [], 'a code prints no name');
-  // and Ottawa's fields of several stops, on the phone (the boards: below)
+  // and Ottawa's fields of several stops, on the phone (the boards: below),
+  // with stops that only the table of places names (Igloolik YGT, Pangnirtung
+  // YXP, Pond Inlet YIO, Tasiujaq YTQ): a review found them printed as codes
   assert.deepEqual(STOPS, ['YFB,YRT,YZF', 'YFB,YRT,YZF,YEG']);
-  assert.deepEqual(unnamedStops(board(), theApp(), STOPS), [], 'a field of several stops prints no name on the phone');
+  const ownless = ['YFB,YGT', 'YFB,YXP,YIO', 'YVP,YTQ'];
+  assert.ok(ownless.every((fl) => fl.split(',').slice(1).every((c) => !theApp().CITY[c] && PLACES.NAME[c])), "the app's own table names none of them, the table of places each");
+  assert.deepEqual(unnamedStops(board(), theApp(), STOPS.concat(ownless)), [], 'a field of several stops prints no name on the phone');
   // the reported gate, written out: Orlando's C241A, B6 9000 to CPS
   const B = board();
   const f = H.mapped(B, [{ iata: 'CPS' }])[0];
@@ -180,8 +186,8 @@ test('with the names the feeds sent: every code of the live sweep, with each air
 test('Ottawa\'s fields of several stops: the first stop is the code of the row, named, and the stops are its route, on the boards and on the phone', () => {
   const B = board(), A = theApp();
   // the phone's card: its code, the place it prints, its stops, the code of its weather
-  const phone = (card, l) => { A.__lang = l; return { code: card.cityIata, place: A.cityOf(card), stops: Array.from(card.via), weather: A.wxCodeOf(card) }; };
-  const board_ = (f, l) => ({ code: f._locIata, place: B._gateMapCity(f._locIata, l), stops: Array.from(f._stops, (s) => s.iata).slice(1), weather: f._locIata });
+  const phone = (card, l) => { A.__lang = l; return { code: card.cityIata, place: A.cityOf(card), stops: Array.from(card.stops), weather: A.wxCodeOf(card) }; };
+  const board_ = (f, l) => ({ code: f._locIata, place: Array.from(f._stops, (s) => B._gateMapCity(s.iata, l)).join(', '), stops: Array.from(f._stops, (s) => s.iata), weather: f._locIata });
   for (const field of STOPS) {
     for (const dep of [true, false]) {
       const ap = { iata: field, name: 'Iqaluit,Rankin Inlet,Yellowknife' };
@@ -191,9 +197,10 @@ test('Ottawa\'s fields of several stops: the first stop is the code of the row, 
       assert.equal(f._stops.map((s) => s.iata).join(','), field, 'its stops, in its order');
       // (the gate of a departure)
       if (dep) for (const [name, v] of H.gateSurfaces(B, 'YFB', f)) assert.ok(isName(B, 'YFB', v) && !/,/.test(v), field + ' ' + name + ': ' + v);
-      // the phone: the same first code and the same place as the board, the other stops after
-      // Via, and the weather of the first stop (the card took the whole field, and printed
-      // 'Iqaluit,rankin Inlet,yellowknife' with no weather)
+      // the phone: the same first code as the board, every stop named in the board's order,
+      // and the weather of the first stop (the card took the whole field, and printed
+      // 'Iqaluit,rankin Inlet,yellowknife' with no weather; then it put the later stops after
+      // Via, which reads as stops before the first)
       const card = phoneCard(A, ap, dep);
       for (const l of ['en', 'fr']) assert.deepEqual(phone(card, l), board_(f, l), field + (dep ? ' departure ' : ' arrival ') + l);
       assert.equal(card.cityName, '', 'the field\'s words, a list, are no name of one place');
@@ -211,12 +218,20 @@ test('Ottawa\'s fields of several stops: the first stop is the code of the row, 
   assert.equal(f.origin, 'Kuujjuaq | YVP');
   const card = A.adbToCard(row, 'arr');
   for (const l of ['en', 'fr']) assert.deepEqual(phone(card, l), board_(f, l), '5T128 ' + l);
-  assert.deepEqual(phone(card, 'en'), { code: 'YVP', place: 'Kuujjuaq', stops: ['YFB'], weather: 'YVP' });
+  assert.deepEqual(phone(card, 'en'), { code: 'YVP', place: 'Kuujjuaq, Iqaluit', stops: ['YVP', 'YFB'], weather: 'YVP' });
+  // the search finds the flight by every stop, by name and by code (the card that held the
+  // whole field found it so; with the later stops after Via, by the first stop alone)
+  for (const q of ['kuujjuaq', 'yvp', 'iqaluit', 'yfb']) assert.ok(A.matches(card, q), '5T128 ' + q);
+  const yzf = phoneCard(A, { iata: 'YFB,YRT,YZF', name: 'Iqaluit,Rankin Inlet,Yellowknife' }, true);
+  for (const q of ['iqaluit', 'yfb', 'rankin inlet', 'yrt', 'yellowknife', 'yzf']) assert.ok(A.matches(yzf, q), q);
+  assert.ok(!A.matches(yzf, 'edmonton') && !A.matches(yzf, 'yeg'));
+  // the city line breaks between two stops, never inside a name
+  assert.equal(A.placeHtml(A.cardPlace(yzf)), '<span class="pl-in"><span class="pl-c">Iqaluit, Rankin&nbsp;Inlet, Yellowknife</span></span>');
   assert.ok(B._placeLatLon('YVP') && !B._placeLatLon('YVP,YFB'), 'a position for the first stop, none for the field');
   A.__lang = 'en';
   // (a field of one code is as it was)
   assert.equal(H.mapped(B, [{ iata: 'YFB' }])[0]._stops, null);
-  assert.deepEqual(Array.from(phoneCard(A, { iata: 'YFB', name: 'Iqaluit' }).via), []);
+  assert.equal(phoneCard(A, { iata: 'YFB', name: 'Iqaluit' }).stops, null);
   assert.equal(phoneCard(A, { iata: 'YFB', name: 'Iqaluit' }).cityName, 'Iqaluit');
 });
 
