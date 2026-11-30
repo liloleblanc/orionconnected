@@ -441,9 +441,10 @@ body[data-fids-logo-size] {
    Its capitals are 0.49 of the box (WELCOME_CARD_LETTER_HEIGHT in
    fids-core.js), so at the 25px default Denver Air stood 12.2px against the
    18px digits of the flight number. At 30px it stands 14.6px and CONNECTION
-   4.5px on Small. The row holds no taller mark (row less 6px), and the
-   capitals would reach the digits only in a 37px box: with this cut rule 1
-   is not met on this row, and this is the most the row gives it. */
+   4.5px on Small, where the row holds no taller mark (row less 6px); the
+   Medium and Large tiers draw it 35 and 40px under ceilings of 36 and 42px.
+   The capitals would reach the digits only in a 37px box on Small: with
+   this cut rule 1 is not met on this row, as with Air Inuit. */
 #fidsTable .td-airline .fids-airline-wordmark[data-code="KG"] { --wm-h: 30px; }
 /* Cape Air is one line whose capitals fill 0.64 (its C) to 0.70 (its A) of
    the box, the descender of its p the rest (WM_BELT_K_SET in fids-core.js).

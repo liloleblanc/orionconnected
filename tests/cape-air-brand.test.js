@@ -180,8 +180,9 @@ test('the row of the board draws its capitals at least as tall as the digits of 
   assert.ok(/--fids-wordmark-optical-h:\s*25px;/.test(CSS) && CSS.includes('max-height: calc(var(--fids-row-h, 58px) - 6px) !important;'));
   assert.equal(h, Math.min(25 * 1.429, 36 - 6), 'the 1.429 of the belt on the 25 px default, held by the Small row (36 px less 6)');
   // the flight number on the Small row: the board fits the type of a cell to 0.72 of its 36 px row
-  // and takes a pixel off (_boardFitCol), 24 px, whose digits the pictures measure 18 px tall. Every
-  // tier scales the row, the type and the lettering together.
+  // and takes a pixel off (_boardFitCol), 24 px, whose digits the pictures measure 18 px tall. The
+  // Medium and Large tiers scale the lettering by 7/6 and 4/3 and the type a little more (29 and
+  // 33 px), so the capitals stay over the digits there by less: 22.4 against 21.75, 25.7 against 24.75.
   assert.ok(25 * c < 18 && 25 * a < 18, 'the default: capitals of ' + (25 * c).toFixed(1) + ' to ' + (25 * a).toFixed(1) + ' px');
   assert.ok(h * c >= 18, 'now: capitals of ' + (h * c).toFixed(1) + ' to ' + (h * a).toFixed(1) + ' px over digits of 18');
   assert.ok(h * 187.566 / 65.5979 <= 198, 'one line inside the 198 px of the slot');
