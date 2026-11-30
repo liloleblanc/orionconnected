@@ -719,10 +719,24 @@ thead th { height: 50px; }
 .card-logo.card-wordmark[data-code="4Y"],
 .card-logo.card-wordmark[data-code="AV"],
 .card-logo.card-wordmark[data-code="3H"],
+.card-logo.card-wordmark[data-code="9K"],
 .card-logo.card-wordmark[data-code="WS"] { height: 19px; }
 /* (3H: Air Inuit's two-line lockup, its files now cropped to the art, at
    WestJet's height. It sat in Air Canada's group, a height for one line of
    lettering. display-overrides.css has the reason.) */
+/* (9K: Cape Air at WestJet's height, as on the board's row. On the phone board
+   every lettering is held to 18px (mobile-display.css), so it is drawn 18px
+   there, as WestJet is. Its capitals fill 0.64 to 0.70 of the box, so they
+   stand 11.5 to 12.6px over the city name below, whose capitals are 11.2px
+   (17px type, the board face's capitals 0.66 of it). At the 16px default they
+   stood 10.2 to 11.2px.) */
+/* Denver Air Connection: a stacked lockup, Denver Air over CONNECTION, its
+   capitals 0.49 of the box. On the phone card the lettering has a line of its
+   own over the city name, 24px tall (phone.css .cc-logo-row), so it takes all
+   of it, and phone.css lifts the 18px cap of the line for it: Denver Air stands 11.7 to 12px over the 11.2px capitals of the city
+   name, and the lockup is 71px wide, under the 110px cap. At WestJet's 19px,
+   Air Inuit's height, it would stand 9.2px, and under the cap 8.8px. */
+.card-logo.card-wordmark[data-code="KG"] { height: 24px; }
 .card-logo.card-wordmark[data-code="HA"],
 .card-logo.card-wordmark[data-code="OO"],
 .card-logo.card-wordmark[data-code="P3"],

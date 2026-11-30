@@ -186,6 +186,30 @@ test('the row of the board draws its capitals at least as tall as the digits of 
   assert.ok(25 * c < 18 && 25 * a < 18, 'the default: capitals of ' + (25 * c).toFixed(1) + ' to ' + (25 * a).toFixed(1) + ' px');
   assert.ok(h * c >= 18, 'now: capitals of ' + (h * c).toFixed(1) + ' to ' + (h * a).toFixed(1) + ' px over digits of 18');
   assert.ok(h * 187.566 / 65.5979 <= 198, 'one line inside the 198 px of the slot');
+  // THE PHONE CARD (the board under 800 px wide): the lettering stands over the city name, whose
+  // capitals are 11.2 px (17 px type, the capitals of the board face 0.66 of it). At the 16 px
+  // default the capitals stood 10.2 to 11.2 px; at the height of WestJet, as on the row, 12.2 to 13.3.
+  const groupOf = (file, sel, code) => {
+    const src = read('fids-current/css/' + file).replace(/\/\*[\s\S]*?\*\//g, '');
+    const at = src.indexOf(sel + '[data-code="' + code + '"]');
+    assert.ok(at >= 0, file + ' sizes ' + code);
+    return +(src.slice(at).match(/\{\s*height:\s*(\d+)px/) || [])[1];
+  };
+  const PHONE = read('fids-current/css/phone.css');
+  assert.ok(PHONE.includes('.mobile-compact .cc-logo-row { height: 24px !important;'), 'the line of the lettering on the phone card');
+  assert.ok(PHONE.includes('.mobile-compact .cc-city { font-size: 17px !important;'), 'the type of the city name under it');
+  const card = groupOf('fids.css', '.card-logo.card-wordmark', '9K');
+  assert.equal(card, groupOf('fids.css', '.card-logo.card-wordmark', 'WS'), 'at the height of WestJet, as on the row');
+  // the phone board holds every lettering to 18 px (mobile-display.css), WestJet and Cape Air with it
+  const cap = +(read('fids-current/css/mobile-display.css').match(/\.cc-logo-row \.card-logo\.card-wordmark \{\s*max-height: (\d+)px;/) || [])[1];
+  assert.equal(cap, 18);
+  assert.ok(!/\[data-code="9K"\][^{]*\{ max-height/.test(PHONE), 'no lift of the cap for it');
+  const drawn = Math.min(card, cap);
+  assert.ok(16 * c < 0.66 * 17 && drawn * c >= 0.66 * 17, 'capitals of ' + (drawn * c).toFixed(1) + ' to ' + (drawn * a).toFixed(1) + ' px over ' + (0.66 * 17).toFixed(1));
+  // the two tables that mirror the row (the desktop board, the belt rows) carry it as WestJet
+  for (const [file, sel] of [['flight-display.css', '#fidsTable .td-airline .fids-airline-wordmark'], ['baggage-display.css', '.bidsv2-airline-wordmark']]) {
+    assert.equal(groupOf(file, sel, '9K'), groupOf(file, sel, 'WS'), file);
+  }
 });
 
 test('its colours: the blue and the light blue of its emblem, and inks that read', () => {

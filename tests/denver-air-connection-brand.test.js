@@ -159,6 +159,34 @@ test('the capitals of Denver Air: 0.49 of the lettering, the share the header an
   assert.equal(wmh('KG'), 30);
   assert.equal(wmh('KG'), wmh('3H'), 'the height of the other stacked lockup of the row');
   assert.ok(CSS.includes('max-height: calc(var(--fids-row-h, 58px) - 6px) !important;') && wmh('KG') === 36 - 6, 'the ceiling of the Small row');
+  // THE PHONE CARD (the board under 800 px wide): the lettering has a line of its own, 24 px tall,
+  // over the city name, and takes all of it: Denver Air 11.7 px over the capitals of the city name,
+  // 11.2 px (17 px type, the capitals of the board face 0.66 of it). At 19 px, the height of Air
+  // Inuit there, it stood 9.2 px; at the 16 px default, 7.8.
+  const groupOf = (file, sel, code) => {
+    const src = read('fids-current/css/' + file).replace(/\/\*[\s\S]*?\*\//g, '');
+    const at = src.indexOf(sel + '[data-code="' + code + '"]');
+    assert.ok(at >= 0, file + ' sizes ' + code);
+    return +(src.slice(at).match(/\{\s*height:\s*(\d+)px/) || [])[1];
+  };
+  const PHONE = read('fids-current/css/phone.css');
+  assert.ok(PHONE.includes('.mobile-compact .cc-logo-row { height: 24px !important;'), 'the line of the lettering on the phone card');
+  assert.ok(PHONE.includes('.mobile-compact .cc-city { font-size: 17px !important;'), 'the type of the city name under it');
+  const card = groupOf('fids.css', '.card-logo.card-wordmark', 'KG');
+  assert.equal(card, 24);
+  // the phone board holds every lettering to 18 px (mobile-display.css), Denver Air 8.8 px there: the
+  // line lifts the cap for it alone, to the 24 px of the line
+  const cap = +(read('fids-current/css/mobile-display.css').match(/\.cc-logo-row \.card-logo\.card-wordmark \{\s*max-height: (\d+)px;/) || [])[1];
+  assert.equal(cap, 18);
+  assert.ok(cap * d < 0.66 * 17, 'under the cap: ' + (cap * d).toFixed(1));
+  assert.ok(PHONE.includes('.mobile-compact .cc-logo-row .card-logo.card-wordmark[data-code="KG"] { max-height: 24px !important; }'), 'the lift');
+  assert.equal((PHONE.match(/\.card-wordmark\[data-code="[^"]+"\] \{ max-height/g) || []).length, 1, 'for it alone');
+  assert.ok(groupOf('fids.css', '.card-logo.card-wordmark', '3H') * d < 0.66 * 17 && card * d >= 0.66 * 17, 'Denver Air ' + (card * d).toFixed(1) + ' px over ' + (0.66 * 17).toFixed(1));
+  assert.ok(card * 406.97 / 137.73 <= 110, 'under the 110 px the card gives a lettering');
+  // the two tables that mirror the row (the desktop board, the belt rows) carry it as Air Inuit
+  for (const [file, sel] of [['flight-display.css', '#fidsTable .td-airline .fids-airline-wordmark'], ['baggage-display.css', '.bidsv2-airline-wordmark']]) {
+    assert.equal(groupOf(file, sel, 'KG'), groupOf(file, sel, '3H'), file);
+  }
 });
 
 test('the boarding strip and the countdown turn its DAC like the mark of every carrier', () => {

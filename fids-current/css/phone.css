@@ -125,6 +125,11 @@
   html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .mobile-compact .cc-time-arrow { font-size: 12px !important; font-weight: 700 !important; margin-top: 4px !important; color: var(--ph-amb) !important; white-space: nowrap !important; }
   html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .mobile-compact .cc-time-arrow .cc-ap { font-size: 9px !important; }
   html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .mobile-compact .cc-logo-row { height: 24px !important; margin: 0 0 6px !important; }
+  /* Denver Air Connection, a stacked lockup, takes the whole 24px line. Under the
+     18px cap every lettering has here (mobile-display.css) Denver Air stood 8.8px,
+     under the 11.2px capitals of the city name; at 24px it stands 11.7px. Its
+     height is in fids.css. */
+  html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .mobile-compact .cc-logo-row .card-logo.card-wordmark[data-code="KG"] { max-height: 24px !important; }
   html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .mobile-compact .card-logo-fb { font-size: 13px !important; font-weight: 800 !important; line-height: 18px !important; color: var(--ph-ink2) !important; white-space: nowrap !important; }
   html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .mobile-compact .cc-city { font-size: 17px !important; font-weight: 700 !important; line-height: 1.15 !important; color: var(--ph-ink) !important;
     white-space: normal !important; overflow: visible !important; text-overflow: clip !important; overflow-wrap: break-word !important; }
