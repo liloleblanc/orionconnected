@@ -38,7 +38,7 @@
 // A NAME WITH NO POSITION IN ANY TABLE fails here too: it would be a place
 // printed by name with no weather, which is what this file is against.
 //
-// SINCE v24194 THE NAMES ARE THE WORLD'S. js/earth-places.js names every
+// SINCE v24196 THE NAMES ARE THE WORLD'S. js/earth-places.js names every
 // airport OurAirports gives an IATA code (6,572 places the board's tables do
 // not name), and each of them is asked for here, on the board and in
 // the app: 9,056 places with a name. THREE OF THEM HAVE NO POSITION, ON
@@ -120,8 +120,8 @@ const NAMED = [...new Set(Object.keys(CITY).concat(Object.keys(CITY_FR), Object.
 // source settles where one of them is and AT takes its position.
 const NO_POSITION = {
   EBM: 'El Borma, Tunisia. Its code stood on Pamplona in the gate table (v24067 took the row out): a feed that sends EBM may mean either, and the map draws neither.',
-  KUB: 'Seria, Brunei. Left off the map since v24070, when the country table of the boards put KUB in Korea and a position was a guess either way; the table agrees with OurAirports since v24194, and its position is not read yet.',
-  KRV: 'Kimwarer, Kenya. The same: in Russia in the country table of the boards until v24194, and its position not read yet.'
+  KUB: 'Seria, Brunei. Left off the map since v24070, when the country table of the boards put KUB in Korea and a position was a guess either way; the table agrees with OurAirports since v24196, and its position is not read yet.',
+  KRV: 'Kimwarer, Kenya. The same: in Russia in the country table of the boards until v24196, and its position not read yet.'
 };
 
 // ── the board, run ─────────────────────────────────────────────────────────
@@ -190,7 +190,7 @@ test('every place with a name is asked for, at the position of the first table t
   assert.deepEqual(wrong.slice(0, 20), [], wrong.length + ' places are not asked for at their position');
   // the size of what is held, so that an empty list cannot pass (2026-11-18,
   // v24165: 5,677 places; 2,395 by COORDS, 63 by the rows js/airport-coords.js
-  // took from GATE_AP, 3,219 by AT. v24194, with the names of the world:
+  // took from GATE_AP, 3,219 by AT. v24196, with the names of the world:
   // 9,056 places, the same 2,395 and 63, and 6,595 by AT)
   assert.ok(NAMED.length >= 9000, NAMED.length + ' places have a name');
   assert.ok(by.COORDS >= 2000 && by.AT >= 6500, JSON.stringify(by));
@@ -323,7 +323,7 @@ function feedRow(i, here, airport) {
 
 test('a row cut from an ICAO code has no weather of another place: a code the feed never sent is a place only where CITY names it', async () => {
   const P = page(), B = P.B;
-  // (v24194: the notes took the names the worldwide names gave them,
+  // (v24196: the notes took the names the worldwide names gave them,
   // _PLACE_CUT and _PLACE_SENT; a lookup that reads a note that is not there
   // reads nothing, inside its try, and refuses nothing)
   const CUT = B._PLACE_CUT, SENT = B._PLACE_SENT;

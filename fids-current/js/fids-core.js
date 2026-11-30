@@ -20742,7 +20742,7 @@ function _buildV2MapCol(ctx, vars) {
         // The clip is re-rendered with cleanplate5.swift: the clouds that pass behind the removed
         // aircraft are carried through from the frames where they show, so they keep moving and keep
         // their texture (the first render's per-frame fill smeared them into a glow).
-        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24194" src="/textures/gate-sky-shelf.mp4?v=24194" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24193" src="/textures/gate-sky-shelf.mp4?v=24193" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
         +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
         +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
         +   (_acImg
@@ -20786,7 +20786,7 @@ function _buildV2MapCol(ctx, vars) {
     _aircraftBlock =
         '<div class="v2-rc-shelf v2-rc-shelf-illus"' + _acSkyDelayStyle() + '>'
       +   '<div id="gateCloudsBg"></div>'
-      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24194" src="/textures/gate-sky-shelf.mp4?v=24194" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24193" src="/textures/gate-sky-shelf.mp4?v=24193" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
       +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
       +   _fallbackHold
@@ -21990,7 +21990,7 @@ function uxgGateHtml(ctx) {
       _bwMid = '<span class="g8-bw-u100" aria-hidden="true"' + _u100T + '></span>'
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
-        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24194" width="212" height="161" alt="">';
+        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24193" width="212" height="161" alt="">';
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
@@ -32521,7 +32521,7 @@ try { if (typeof window !== 'undefined') window._cityForIata = _cityForIata; } c
 // places of the Americas there. Elsewhere the code was still printed: Apia
 // read Apw on the gates at Sydney, Abidjan Abj at JFK, and a gate at Orlando
 // to St. Louis Downtown (CPS), an airfield no table named at all, read CPS.
-// Since v24194 the table names every airport OurAirports gives an IATA code
+// Since v24196 the table names every airport OurAirports gives an IATA code
 // to (6,572 places the tables do not name), and this function answers for
 // every one of them, worldwide. Every board page loads that file before this
 // one, and this function is the one place that reads it: the name of a code
@@ -32639,7 +32639,7 @@ function _placeName(code, langOverride, noFeed) {
     if (!P || typeof P.label !== 'function') return '';
     if ((typeof CITY !== 'undefined' && CITY[c]) || (typeof CITY_FR !== 'undefined' && CITY_FR[c])) return '';
     var lg = langOverride || (typeof getLang === 'function' ? getLang() : (typeof lang !== 'undefined' ? lang : 'en'));
-    // (v24194: the code the boards print for one of their own airports, MET
+    // (v24196: the code the boards print for one of their own airports, MET
     // for YHU, host-airport.js, is that airport; OurAirports gives MET to
     // Moreton in Queensland, which the table does not name for that reason)
     var real = (typeof _realIata === 'function') ? String(_realIata(c)).toUpperCase() : c;
@@ -35303,7 +35303,7 @@ function tioLabel(weatherCode) {
 // holds). Of the places CITY names, 63 stood in GATE_AP alone and 26 in AT
 // alone; so did every one of the 3,193 places only earth-places.js names.
 // 3,282 of the 5,677 places the boards had a name for were never asked for.
-// (Since v24194 that file names every airport OurAirports gives an IATA
+// (Since v24196 that file names every airport OurAirports gives an IATA
 // code, 6,572 places the tables do not name, and each of them is asked for:
 // 9,056 places with a name, 9,053 of them with a position.)
 //
@@ -35343,7 +35343,7 @@ function tioLabel(weatherCode) {
 //   and KUB and KRV, Seria in Brunei and Kimwarer in Kenya, left off the map
 //   since v24070, when the country table of this file put them in Korea and
 //   Russia and a position was a guess either way. That table agrees with
-//   OurAirports since v24194 (_IATA_CC_GROUPS); their positions have not
+//   OurAirports since v24196 (_IATA_CC_GROUPS); their positions have not
 //   been read since. js/earth-places.js names them and leaves them out of
 //   AT, and the weather of a guess is the weather of another place. The row
 //   prints the name and the dash it prints for any place with no reading.
@@ -38077,7 +38077,7 @@ function tc(s) {
   // (the casing above made them 'Saint-Pierre-Et-Miquelon', 'Val-D'or').
   // (v24067: and English and French ones like them: Southend-on-Sea,
   // Stratford-upon-Avon, Pointe-à-Pitre, which read 'Southend-On-Sea')
-  // (v24194: and the i of Mazar-i-Sharif, Qala-i-Naw and Ono-i-Lau, which
+  // (v24196: and the i of Mazar-i-Sharif, Qala-i-Naw and Ono-i-Lau, which
   // read Mazar-I-Sharif)
   r = r.replace(/-(De|Du|Des|La|Le|Les|Et|Sur|En|Au|Aux|Sous|On|Upon|À|A|I)(?=-)/g, function (m, w) { return '-' + w.toLowerCase(); });
   r = r.replace(/-D'(\S)/g, function (m, c) { return "-d'" + c.toUpperCase(); });
@@ -38093,7 +38093,7 @@ function tc(s) {
   // Sharm El Sheikh; and a first word is never small: Los Angeles, Las
   // Vegas, Le Havre, El Paso, Den Haag, Al Ain, and 'On' alone.)
   // (and Truth or Consequences, New Mexico, which read Truth Or Consequences)
-  // (v24194: and the y and the e of Treinta y Tres and Pontes e Lacerda,
+  // (v24196: and the y and the e of Treinta y Tres and Pontes e Lacerda,
   // which read Treinta Y Tres and Pontes E Lacerda)
   r = r.replace(/(\s)(De|Da|Do|Dos|Das|Del|Di|Du|Des|La|Of|And|Or|Upon|Et|Es|Am|En|I|Y|E)(?=\s)/g, function (m, sp, w) { return sp + w.toLowerCase(); });
   r = r.replace(/(\sde\s)(Los|Las)(?=\s)/g, function (m, de, w) { return de + w.toLowerCase(); });
@@ -38269,7 +38269,7 @@ function normalizeDisplayCity(raw, iata) {
     var _ndCodes = [code];
     var _ndShown = String(_dispIata(code)).toUpperCase();
     if (_ndShown && _ndShown !== code) _ndCodes.push(_ndShown);
-    // (v24194: nor the last word of the name the table of places gives that
+    // (v24196: nor the last word of the name the table of places gives that
     // code itself: New Ulm at ULM read New, Lab Lab at LAB read Lab)
     var _ndOwn = '';
     try { _ndOwn = (!_amOff && typeof _placeName === 'function') ? String(_placeName(code, 'en') || '') : ''; } catch (eOwn) { _ndOwn = ''; }
@@ -40374,7 +40374,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24194';
+var FIDS_BUILD_TAG = 'v24193';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -48740,7 +48740,7 @@ function mapADB(raw, mode, kept) {
     const cityName=mode==='dep'
       ?(f.arrival?.airport?.name||f.arrival?.airport?.municipalityName||'')
       :(f.departure?.airport?.name||f.departure?.airport?.municipalityName||'');
-    // v24194 — SEVERAL STOPS IN ONE CODE FIELD. Ottawa sends a Canadian North
+    // v24196 — SEVERAL STOPS IN ONE CODE FIELD. Ottawa sends a Canadian North
     // flight to Iqaluit, Rankin Inlet and Yellowknife with YFB,YRT,YZF in its
     // IATA field: the row printed its first code and the gate the whole field
     // (Yfb,yrt,yzf). The first stop is the code of the row, as for every
@@ -48756,7 +48756,7 @@ function mapADB(raw, mode, kept) {
     // feed sends in its IATA field is noted as a code of the feed, which
     // outranks that for every other row and surface (_placeCut). The row
     // that was cut reads the tables alone below, whatever the notes say.
-    // (v24194: and the airport name the feed sent with its own code, for a
+    // (v24196: and the airport name the feed sent with its own code, for a
     // code no table names at all: _placeFeedName)
     const _locSent=!!String((mode==='dep'?f.arrival?.airport?.iata:f.departure?.airport?.iata)||'').trim();
     const _locCut=!!locIata&&!_locSent;
@@ -50665,7 +50665,7 @@ function startPaging() {
 // traffic correctly instead of falling through to 'international'.
 // v24067 — DJT is West Palm Beach (PBI's code since 18 August 2026): in 'US'
 // beside PBI, so its rows are domestic at a US airport (flightRegionKey).
-// v24194 — KUB, KRV AND AHA ARE IN THE COUNTRY OF THE PLACE THE BOARDS NAME.
+// v24196 — KUB, KRV AND AHA ARE IN THE COUNTRY OF THE PLACE THE BOARDS NAME.
 // The dataset put KUB in Korea, KRV in Russia and AHA in Japan, and nothing
 // here backs any of them: no recorded feed has sent them, and OurAirports
 // gives the codes to Seria in Brunei, Kimwarer in Kenya and Ambikapur in
@@ -72097,7 +72097,7 @@ function _renderHeritageCard(el) {
       // sky. The stage is sized in shelf pixels (1em = one shelf pixel, from the sky's height), so
       // every layer keeps the shelf's proportions and speeds at the card's larger size.
       +     '<video class="hcard-skyclip" autoplay muted loop playsinline preload="auto"'
-      +       ' poster="/textures/gate-sky-model.jpg?v=24194" src="/textures/gate-sky-shelf.mp4?v=24194"'
+      +       ' poster="/textures/gate-sky-model.jpg?v=24193" src="/textures/gate-sky-shelf.mp4?v=24193"'
       +       ' onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +     '<div class="hcard-stage">'
       +       '<i class="hcard-l-mid"></i><i class="hcard-l-back"></i>'

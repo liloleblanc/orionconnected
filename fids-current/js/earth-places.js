@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    earth-places.js — EVERY OTHER PLACE THE BOARDS CAN MEET, FOR THE MAP UNDER
-   THE ROWS (v24070), AND ITS NAME ON EVERY SCREEN (v24194)
+   THE ROWS (v24070), AND ITS NAME ON EVERY SCREEN (v24196)
 
    The map under the rows (fids-earth.js) draws a place's route only where it
    has the place's position and a name for it, and prints the time there only
@@ -15,7 +15,7 @@
    country table (_IATA_CC_GROUPS) and its other airport tables, every code
    the live boards' rows were recorded with (2026-10-19), every airport
    with airline service and an IATA code (OurAirports: scheduled_service
-   yes), and since v24194 every other airport, airfield, heliport and
+   yes), and since v24196 every other airport, airfield, heliport and
    seaplane base OurAirports gives an IATA code (read 2026-11-18): charters,
    ferries, diversions and general aviation land at them too.
 
@@ -56,7 +56,7 @@
           has them, Seria in Brunei and Kimwarer in Kenya, and left off the
           map as since v24070, when the board's country table put them in
           Korea and Russia, a guess either way for a position: that table
-          agrees with OurAirports since v24194, and their positions are not
+          agrees with OurAirports since v24196, and their positions are not
           read yet; and MET, which
           OurAirports gives to Moreton in Queensland, is not read at all: the
           boards print MET for Montréal Saint-Hubert, YHU, host-airport.js).
@@ -124,7 +124,7 @@
           city's second airport takes the city's French name from CITY_FR
           (OF, below), never from here.
    IN     where 189 of those names are another place's too, a place CITY
-          names elsewhere (v24073; v24194 for the places read 2026-11-18),
+          names elsewhere (v24073; v24196 for the places read 2026-11-18),
           read without accents, case, apostrophes or the difference between
           St and Saint (SJN St Johns in Arizona reads as St. John's, YYT):
           YHG Charlottetown in Labrador and Prince Edward Island's YYG, LOZ
@@ -175,7 +175,7 @@
           Hawaii); a place left with no zone on purpose (NONE) by its
           longitude, between 170°W and 30°W (Ontario's far north and
           south-west Amazonas, never Sakha). It was the limit of the names
-          from v24152 to v24194, and is no longer one.
+          from v24152 to v24196, and is no longer one.
    OF     246 of the others are a city's own other airport: each with the
           code of its city's airport in CITY, the nearest of that name,
           within 100 km (Coleman Young and Willow Run for Detroit, Lakefront
@@ -2808,7 +2808,7 @@
   }
   // THE AMERICAS: by a zone's name, and a place of this table by its zone,
   // or with none on purpose by its longitude (170°W to 30°W). No longer a
-  // limit on the names (v24194): the 1,055 places the boards named first
+  // limit on the names (v24196): the 1,055 places the boards named first
   // (v24152), whose prints the tests hold as they were.
   var ISLES = /^(?:Atlantic\/(?:Bermuda|Stanley|South_Georgia)|Pacific\/(?:Galapagos|Easter|Honolulu))$/;
   function americasZone(z) {
@@ -2852,7 +2852,7 @@
     return own(ofCity, c) ? ofCity[c] : '';
   }
   // THE NAME THE BOARDS AND THE APP PRINT for a place that CITY and
-  // CITY_FR do not name, anywhere in the world (v24194; the Americas alone
+  // CITY_FR do not name, anywhere in the world (v24196; the Americas alone
   // from v24152), or '' (a code this table does not name either: they print
   // it as they always have). cityOf(code, lang): the board's own name for a
   // code in a language, in its tables; ask(country, lang): a country's name

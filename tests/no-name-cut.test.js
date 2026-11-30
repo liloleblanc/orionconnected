@@ -199,7 +199,7 @@ const NAMED = ['Saint-Pierre-et-Miquelon:FSP', 'Îles-de-la-Madeleine:YGR', 'For
   .map((s) => { const [name, code] = s.split(':'); return { code, name, sub: name.includes(' · ') }; });
 // And the longest names of the places that the board's tables do not name
 // and the boards print from the map's table, anywhere in the world since
-// v24194 (js/earth-places.js label; fids-core.js _placeName): the name
+// v24196 (js/earth-places.js label; fids-core.js _placeName): the name
 // alone ('Vila Bela da Santíssima Trindade'), and with its state, province
 // or country where the name is another place's too ('Santo Domingo,
 // Venezuela').

@@ -246,7 +246,7 @@ const DATA_TABLES = {
   },
   'fids-current/js/airport-coords.js': { AIRPORT_COORDS: 'data: airport positions' },
   // (v24070: the names of the places CITY and CITY_FR do not name, which only
-  // the map under the rows reads; decision D2. v24194: and the French names
+  // the map under the rows reads; decision D2. v24196: and the French names
   // of the cities among them that French has its own name for, as CITY_FR
   // holds the French names of CITY's)
   'fids-current/js/earth-places.js': {

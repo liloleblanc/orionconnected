@@ -39,7 +39,7 @@
 //      shrink.
 //   6. THE THREE SCREENS GIVE THE SAME ANSWER on every row of the file: the
 //      board, the phone app and the live list of the Studio player.
-//   7. WHERE THE RULE MEETS THE NAMES OF THE WORLD (v24194): a row that
+//   7. WHERE THE RULE MEETS THE NAMES OF THE WORLD (v24196): a row that
 //      stays prints its place by the name the table of places gives it (Apia,
 //      never Apw), on the board and on the phone; the same flight as a row
 //      that leaves is on no screen, and leaves no note behind it either.
@@ -1052,7 +1052,7 @@ test('the live list of the Studio player: each kind of row the boards keep off',
 // ═══════════════════════════════════════════════════════════════════════════
 // 7. WHERE THE RULE MEETS THE NAMES OF THE WORLD
 // ═══════════════════════════════════════════════════════════════════════════
-// v24194 brought two changes together in the two mappers: every airport code
+// v24196 brought two changes together in the two mappers: every airport code
 // prints its place name, worldwide (js/earth-places.js NAME, read by
 // fids-core.js _placeName and app.html placeOf), and a row no passenger looks
 // for is on no screen (fidsRowOffBoard, above). The rule comes FIRST in both
