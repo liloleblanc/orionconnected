@@ -26,6 +26,13 @@
 // Dream livery 747 and the 1987 TriStar at every other Canadian airport, so
 // no pool has a widebody pair; four cards from the DC-10 at the Atlantic
 // airports and three elsewhere.
+// 2026-11-29 — then the Canadian Pacific 737 of 1986, the scheme this one was
+// made from (tests/heritage-canadian-pacific-737-card.test.js), came in after
+// the 1980 DC-9, three cards before this card at the Atlantic airports and two
+// elsewhere (straight before it two 737-200s would meet): the pools are
+// twenty-two and nineteen, and this card is five cards from the DC-10 at the
+// Atlantic airports and four elsewhere. Where this card could go is asked of
+// the deck as it was before that card came (LATER), and keeps its answer.
 //
 // tests/heritage-dream-card.test.js holds the set card for card (this card is
 // in its frozen list); this file holds this card.
@@ -251,8 +258,11 @@ const TYPE = {
   'air-canada-747-305-80': '747', 'air-canada-747-305-2017': '747', 'air-canada-747-305-93': '747',
   'air-canada-dc8': 'DC-8', 'air-canada-dc8-80': 'DC-8', 'air-canada-767': '767', 'air-canada-767-87': '767',
   'air-canada-l1011-87': 'L-1011', 'air-canada-l1011-93': 'L-1011', 'air-canada-a350-1000': 'A350', 'canadian-airlines': 'DC-10',
-  'air-canada-727-80': '727', 'air-canada-727-87': '727', [KEY]: '737'
+  'air-canada-727-80': '727', 'air-canada-727-87': '727', [KEY]: '737', 'canadian-pacific-737': '737'
 };
+// the card that came after this one, on 2026-11-29: the questions about where this card could go are
+// asked of the deck as it was without it
+const LATER = ['canadian-pacific-737'];
 const FIN305 = ['air-canada-747-305-80', 'air-canada-747-305-2017', 'air-canada-747-305-93'];
 const WIDE = new Set(['canadian-airlines', 'air-canada-767', 'air-canada-767-87', 'air-canada-l1011-87', 'air-canada-l1011-93', 'air-canada-a350-1000', ...FIN305]);
 const DC9 = ['air-canada', 'air-canada-caps', 'air-canada-dc9-93'];
@@ -274,9 +284,11 @@ test('its place: straight after Air Nova, before the 1987 TriStar, where it part
   const keys = MARKS.map((k) => k.key);
   assert.equal(keys.indexOf(KEY), keys.indexOf('air-nova') + 1, 'straight after Air Nova');
   assert.equal(keys.indexOf(KEY) + 1, keys.indexOf('air-canada-l1011-87'), 'before the 1987 TriStar');
+  // since the Canadian Pacific 737 (2026-11-29, LATER); twenty-one and eighteen before it, 7, 7 and 7 and
+  // 6, 6 and 6, four and three cards from the DC-10
   for (const [ia, n, spread, beside, dc10] of [
-    ['YHZ', 21, [7, 7, 7], ['air-nova', 'air-canada-l1011-87'], 4],
-    ['YVR', 18, [6, 6, 6], ['air-canada-747-305-2017', 'air-canada-l1011-87'], 3]
+    ['YHZ', 22, [8, 7, 7], ['air-nova', 'air-canada-l1011-87'], 5],
+    ['YVR', 19, [7, 6, 6], ['air-canada-747-305-2017', 'air-canada-l1011-87'], 4]
   ]) {
     const pool = poolOf(keys, ia);
     assert.equal(pool.length, n, ia + ': ' + n + ' cards');
@@ -289,7 +301,8 @@ test('its place: straight after Air Nova, before the 1987 TriStar, where it part
     assert.ok(keepsRules(pool), 'every rule of the deck at ' + ia);
   }
   // without it the pool of every other Canadian airport had its one pair: the Dream livery 747 then the 1987 TriStar
-  const without = keys.filter((k) => k !== KEY);
+  // (the deck as it was before this card, so without the card that came after it, LATER)
+  const without = keys.filter((k) => k !== KEY && !LATER.includes(k));
   assert.deepEqual(widePairs(poolOf(without, 'YVR')), ['air-canada-747-305-2017 then air-canada-l1011-87'], 'the pair it parts');
   // tried in every place, it keeps every rule in both pools only beside Air Nova: before it or after it
   const fits = new Set();
