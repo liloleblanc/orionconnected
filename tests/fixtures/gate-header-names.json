@@ -922,6 +922,12 @@
    "lines": 1,
    "cutBefore": false
   },
+  "LUFTHANSA CITY AIRLINES": {
+   "w48": 675,
+   "px": 29.75,
+   "lines": 1,
+   "cutBefore": true
+  },
   "MALAYSIA": {
    "w48": 262,
    "px": 48,
