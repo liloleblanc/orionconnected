@@ -214,14 +214,16 @@
     window._yqmCacheAircraftMerge = window._yqmCacheAircraftMerge || async function () {};
     // The code list and the name words of the boards (shared-names.js): the
     // live list keeps off what they keep off (studio-data.js
-    // rowOffEveryScreen). Loaded with the router, for the live list only, and
-    // the router is handed over once the lists are in or could not be had: a
-    // list that cannot be loaded takes nothing off, and the row rule of the
-    // router still does.
+    // rowOffEveryScreen). The page loads the file before the renderer
+    // (studio/player.html), which names the airlines of the rows from it;
+    // this asks for it again with the router only if that copy did not
+    // arrive, and the router is handed over once the lists are in or could
+    // not be had: a list that cannot be loaded takes nothing off, and the row
+    // rule of the router still does.
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24193';
+      names.src = '../js/shared-names.js?v=24196';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -229,7 +231,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24193';
+      script.src = '../js/feed-router.js?v=24196';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
