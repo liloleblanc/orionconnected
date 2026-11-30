@@ -9481,6 +9481,9 @@ function _destFlipStops(stops, kind, cls) {
     if (!Array.isArray(stops) || stops.length < 2) return null;
     var items = stops.map(function (s) {
       var ia = String((s && s.iata) || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+      // (v24194: four letters are an ICAO code, never cut: _icaoIata. A stop
+      // coded TNCA would flip to Tin City.)
+      if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String((s && s.iata) || '').trim())) ia = _icaoIata(s.iata);
       // Feeds that NAME a via-stop without its code (TPA name-only legs,
       // YYZ routes[] without .code) left ia = '' here — and because the
       // chip is all-or-nothing, ONE such leg hid the (XXX) chip on the
@@ -12469,6 +12472,9 @@ function _opEvRefresh(home, rows) {
 var _REGIONAL_MAX_KM = { 'PB': 1900, 'WR': 1900, 'QK': 2900, '9M': 1900 };
 function _apLatLngFor(iata) {
   var c = String(iata || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+  // (v24194: four letters are an ICAO code, never cut: _icaoIata. TNCA
+  // would measure a route from Aruba as one from Tin City.)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) c = _icaoIata(iata);
   if (!c) return null;
   try { if (typeof GATE_AP !== 'undefined' && GATE_AP[c]) return GATE_AP[c]; } catch (e) {}
   try { if (typeof AIRPORT_COORDS !== 'undefined' && AIRPORT_COORDS[c]) return AIRPORT_COORDS[c]; } catch (e) {}
@@ -35104,6 +35110,9 @@ function _flightWxCodes(f) {
     if (f && Array.isArray(f._stops)) {
       f._stops.forEach(function (s) {
         var ia = String((s && s.iata) || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+        // (v24194: four letters are an ICAO code, never cut: _icaoIata. A
+        // stop coded TNCA would ask for the weather of Tin City.)
+        if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String((s && s.iata) || '').trim())) ia = _icaoIata(s.iata);
         if (!ia && typeof _iataFromCityName === 'function') ia = _iataFromCityName((s && s.city) || '');
         if (ia) out.push(ia);
       });
@@ -38031,11 +38040,57 @@ function tc(s) {
   return r;
 }
 
+// v24194 — A CODE OF FOUR LETTERS IS AN ICAO CODE, NEVER CUT TO THREE.
+// Ottawa lists the Porter flight from Aruba, PD740, with TNCA in the field
+// for the IATA code: the ICAO code of Aruba, whose IATA code is AUA. Every
+// lookup of a name cut a code to its first three letters, and TNC is Tin
+// City, Alaska: the gate map read From Tin City and the row wore the code
+// TNC. A stop of a through flight so coded would flip to Tin City and take
+// its weather, and Belgrade sent as LYBE would read Little Cayman.
+// A code of four letters is read here as the ICAO code it is, by the tables
+// of the board and nothing else:
+//   · the airports the board serves by an ICAO code of their own
+//     (FIDS_ICAO_EXCEPTIONS: EGLL is LHR, YSSY is SYD);
+//   · K before an airport the table of countries puts in the United States
+//     (KJFK is JFK), and C before one it puts in Canada (CYUL is YUL). The
+//     table itself (_IATA_CC), never the rule airportCountry adds for the
+//     codes it lacks: that rule sorts a row into domestic or international,
+//     where a guess is harmless, and a name is not a guess;
+//   · any other code of four letters names no airport here. The answer is
+//     nothing, and a screen prints the words the feed sent for the place
+//     (Oranjestad, Aruba), never three letters cut from the code.
+// The repository holds no table of ICAO codes (js/earth-places.js keeps
+// OurAirports by the IATA code alone), so TNCA is read as no code: its row
+// prints the name Ottawa sent with it. Anything but four letters is read as
+// it always was. (tests/four-letter-airport-codes.test.js)
+function _icaoIata(code) {
+  var c = String(code == null ? '' : code).trim().toUpperCase();
+  if (!/^[A-Z]{4}$/.test(c)) return '';
+  var own = Object.prototype.hasOwnProperty;
+  try {
+    for (var k in FIDS_ICAO_EXCEPTIONS) { if (own.call(FIDS_ICAO_EXCEPTIONS, k) && FIDS_ICAO_EXCEPTIONS[k] === c) return k; }
+  } catch (e) {}
+  var t = c.slice(1), cc = '';
+  try { cc = own.call(_IATA_CC, t) ? _IATA_CC[t] : ''; } catch (e2) { cc = ''; }
+  if ((c.charAt(0) === 'K' && cc === 'US') || (c.charAt(0) === 'C' && cc === 'CA')) return t;
+  return '';
+}
+// A code as a feed sends it in its field for the IATA code: four letters are
+// the ICAO code (_icaoIata, nothing where no table reads it); any other code
+// is as it came. The feed mapper and the inbound lookups read it so.
+function _feedIata(code) {
+  var c = String(code == null ? '' : code).trim().toUpperCase();
+  return /^[A-Z]{4}$/.test(c) ? _icaoIata(c) : c;
+}
+
 // normalizeDisplayCity(raw, [iata]) — cleans data-source city strings so UI labels
 // don't show ugly duplicates like "Toronto-YYZ" or "Atlanta (ATL) ATL".
 
 function airportCityNameSafe_v21877(code, langOverride) {
   var c = String(code || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+  // (v24194: four letters are an ICAO code, read as one and never cut to
+  // their first three, TNCA to TNC, Tin City: _icaoIata)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(code || '').trim())) c = _icaoIata(code);
   // v24067 — A CODE WITH A DIGIT IN IT. Musselwhite's feed code is KM8 (a
   // Transport Canada identifier; it has no IATA code), and the tables hold
   // it as it is. Every lookup here cut it to its letters, 'KM', which names
@@ -38120,6 +38175,8 @@ function normalizeDisplayCity(raw, iata) {
   s = s.replace(/\s*\|\s*([A-Za-z]{2,4}|[A-Za-z]{2}[0-9])\s*$/, ' ($1)');
 
   var code = String(iata || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+  // (v24194: four letters are an ICAO code, never cut: _icaoIata)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) code = _icaoIata(iata);
   // (v24067: a code with a digit that the tables hold stays whole: KM8;
   // airportCityNameSafe_v21877)
   var _c8 = String(iata || '').trim().toUpperCase();
@@ -38719,6 +38776,9 @@ function formatCityIata(raw, iata, langOverride) {
   // normalizeDisplayCity does; it came out as 'Montreal | | MET'.
   rawStr = rawStr.replace(/\s*\|\s*([A-Za-z]{2,4}|[A-Za-z]{2}[0-9])\s*$/, ' ($1)');
   var code = String(iata || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+  // (v24194: four letters are an ICAO code, never cut: _icaoIata. One that
+  // no table reads is no code, and the row prints the words of the feed.)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) code = _icaoIata(iata);
   // (v24067: a code with a digit that the tables hold stays whole: KM8;
   // airportCityNameSafe_v21877)
   var _c8 = String(iata || '').trim().toUpperCase();
@@ -39066,6 +39126,8 @@ try { if (typeof window !== 'undefined') { window._cityAp = _cityAp; window._cit
 
 function cityCode(iata, overrideCity, langOverride) {
   var code = String(_realIata(String(iata || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3)));
+  // (v24194: four letters are an ICAO code, never cut: _icaoIata)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) code = String(_realIata(_icaoIata(iata)));
   // (v24067: a code with a digit that the tables hold stays whole: KM8;
   // airportCityNameSafe_v21877)
   var _c8 = String(iata || '').trim().toUpperCase();
@@ -46283,7 +46345,8 @@ async function fetchInboundByReg(reg, airportIata) {
       flight: best.number || '',
       airline: (best.number || '').replace(/[0-9].*/,'').trim(),
       origin: depAp.name || depAp.municipalityName || '',
-      _locIata: (depAp.iata || '').trim().toUpperCase(),
+      // (v24194: four letters are an ICAO code, never cut: _feedIata)
+      _locIata: _feedIata(depAp.iata),
       _fromCity: depAp.municipalityName || depAp.name || '',
       status: st,
       time: fmtHM(arrSchedTime.local || arrSchedTime.utc),
@@ -47702,7 +47765,8 @@ async function _loadInboundByReg(reg, airportIata, primaryLeg, dateStr) {
       dateTag: (arrSched.local || '').slice(0,10),
 
       // Origin airport code
-      _locIata: (depAp.iata || '').toUpperCase(),
+      // (v24194: four letters are an ICAO code, never cut: _feedIata)
+      _locIata: _feedIata(depAp.iata),
 
       // Aircraft info
       _reg: reg,
@@ -48636,6 +48700,13 @@ function mapADB(raw, mode, kept) {
     let locIata=mode==='dep'
       ?(f.arrival?.airport?.iata||f.arrival?.airport?.icao?.slice(1)||'').trim().toUpperCase()
       :(f.departure?.airport?.iata||f.departure?.airport?.icao?.slice(1)||'').trim().toUpperCase();
+    // v24194 — A CODE OF FOUR LETTERS IN THE FIELD FOR THE IATA CODE is an
+    // ICAO code. Ottawa sends PD740 from Aruba as TNCA, which every lookup
+    // cut to TNC, Tin City: read as an ICAO code (_feedIata, _icaoIata),
+    // KJFK is JFK and CYUL is YUL. One that no table reads leaves the row
+    // with no code, and the row prints the words of the feed, as a row the
+    // feed sends with no code does. Three letters are as they were.
+    locIata=_feedIata(locIata);
     const cityName=mode==='dep'
       ?(f.arrival?.airport?.name||f.arrival?.airport?.municipalityName||'')
       :(f.departure?.airport?.name||f.departure?.airport?.municipalityName||'');
@@ -55972,6 +56043,11 @@ function _gateAircraftWhereIn(inb, cf, t, ap, deps, arrs, tz) {
 // "From Ottawa · 4:33pm | De Ottawa · 16:33". One line.
 function _gateMapCity(iata, lg) {
   var c = '';
+  // (v24194: four letters are an ICAO code, read as one and never cut to
+  // their first three: TNCA, Aruba, read From Tin City. One that no table
+  // reads is no place, and no label is written for it: _icaoIata,
+  // _gateMapNote.)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) { iata = _icaoIata(iata); if (!iata) return ''; }
   try { c = (typeof airportCityNameSafe_v21877 === 'function') ? airportCityNameSafe_v21877(iata, lg) : ''; } catch (e) { c = ''; }
   if (!c) return String(iata || '');
   // v23962 — cased by tc() like every other city (it printed 'Fort Mcmurray'
@@ -56006,7 +56082,11 @@ function _gateMapNote(res) {
         var _dwM = (tm && window.FIDSGateDate) ? window.FIDSGateDate.getFlightDayWords({ timestamp: res.at, nowTimestamp: Date.now(), timeZone: tz || 'UTC', languages: [picked[i]] }) : null;
         if (_dwM && _dwM.words && _dwM.words[0]) tm = _dwM.words[0];
       } catch (eDW) {}
-      var s = w + ' ' + _gateMapCity(res.other, picked[i]) + (tm ? ' · ' + tm : '');
+      // (v24194: none for a place no table reads, a code of four letters
+      // that is no ICAO code the board knows: _gateMapCity gives nothing)
+      var _gmCity = _gateMapCity(res.other, picked[i]);
+      if (!_gmCity) continue;
+      var s = w + ' ' + _gmCity + (tm ? ' · ' + tm : '');
       if (seen[s.toLowerCase()]) continue;
       seen[s.toLowerCase()] = 1;
       // v23970 — each half is markup marked with its language (and an Arabic
