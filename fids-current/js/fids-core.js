@@ -12773,14 +12773,18 @@ const IATA_AIRCRAFT = {
   'DC9':'McDonnell Douglas DC-9','D9S':'McDonnell Douglas DC-9',
   'D93':'McDonnell Douglas DC-9-30','D95':'McDonnell Douglas DC-9-50',
   '787':'Boeing 787','788':'Boeing 787-8','789':'Boeing 787-9','78J':'Boeing 787-10',
-  'AT7':'ATR 72-600','CR9':'Mitsubishi CRJ-900','CR7':'Mitsubishi CRJ-700','CR2':'Bombardier CRJ-200','CR5':'Mitsubishi CRJ-550','CRJ':'Mitsubishi CRJ','CRK':'Mitsubishi CRJ-1000',
-  // v218.99.60 — Long-form CRJ keys so when API returns "Bombardier CRJ-900"
-  // (stripped to "CRJ-900" / "CRJ900"), it hits our Mitsubishi rebrand:
-  'CRJ-900':'Mitsubishi CRJ-900','CRJ900':'Mitsubishi CRJ-900',
-  'CRJ-700':'Mitsubishi CRJ-700','CRJ700':'Mitsubishi CRJ-700',
-  'CRJ-550':'Mitsubishi CRJ-550','CRJ550':'Mitsubishi CRJ-550',
-  'CRJ-1000':'Mitsubishi CRJ-1000','CRJ1000':'Mitsubishi CRJ-1000',
-  'CRJ-200':'Bombardier CRJ-200','CRJ200':'Bombardier CRJ-200',
+  // The CRJ family is named Canadair on every board, whoever built the airframe
+  // and whatever maker a feed puts in front of it (Bombardier, Mitsubishi):
+  // CRJ stands for Canadair Regional Jet, the boards use the name the family
+  // was born with, and the short maker keeps the gate caption on one row.
+  'AT7':'ATR 72-600','CR9':'Canadair CRJ-900','CR7':'Canadair CRJ-700','CR2':'Canadair CRJ-200','CR5':'Canadair CRJ-550','CRJ':'Canadair CRJ','CRK':'Canadair CRJ-1000',
+  // v218.99.60 — Long-form CRJ keys, so a feed name such as "Bombardier CRJ-900"
+  // (stripped to "CRJ-900" / "CRJ900") is named from this table too:
+  'CRJ-900':'Canadair CRJ-900','CRJ900':'Canadair CRJ-900',
+  'CRJ-700':'Canadair CRJ-700','CRJ700':'Canadair CRJ-700',
+  'CRJ-550':'Canadair CRJ-550','CRJ550':'Canadair CRJ-550',
+  'CRJ-1000':'Canadair CRJ-1000','CRJ1000':'Canadair CRJ-1000',
+  'CRJ-200':'Canadair CRJ-200','CRJ200':'Canadair CRJ-200',
   'DH4':'De Havilland Dash 8-400','DH3':'De Havilland Dash 8-300','DH8':'Dash 8','DH8C':'De Havilland Dash 8-300','DH8D':'De Havilland Dash 8-400','DH8A':'De Havilland Dash 8-100','DH8B':'De Havilland Dash 8-200','DHC':'De Havilland Dash 8','DH1':'De Havilland Dash 8-100','DHT':'DHC-6 Twin Otter','DH2':'De Havilland Dash 8-200','DHC3':'De Havilland Dash 8-300',
   'E75':'Embraer E175','E7W':'Embraer E175','E90':'Embraer E190','E95':'Embraer E195',
   'E70':'Embraer E170','E4W':'Embraer E190-E2',
@@ -12813,15 +12817,17 @@ const IATA_AIRCRAFT = {
  *   "De Havilland Dash 8-400" → "De Havilland Dash 8-400"
  *   "De Havilland Canada DHC-8-400" → "De Havilland Dash 8-400"
  *   "DHC-8-400" → "De Havilland Dash 8-400"
- *   "Bombardier CRJ-900" / "CRJ-900" → "Mitsubishi CRJ900"
- *   "Mitsubishi CRJ900"  → "Mitsubishi CRJ900"
+ *   "Bombardier CRJ-900" / "CRJ-900" → "Canadair CRJ900"
+ *   "Mitsubishi CRJ900"  → "Canadair CRJ900"
+ *   "Canadair Regional Jet 900" → "Canadair CRJ900"
  *   "Embraer E195-E2"    → "Embraer E195-E2"   (kept)
  *   "Airbus A220-300"    → "Airbus A220-300"   (kept)
  *   "Boeing 737-800"     → "Boeing 737-800"    (kept)
  *
- * Why Mitsubishi for CRJ: Bombardier sold the CRJ program to Mitsubishi
- * Heavy Industries in 2020. Modern airline boards now reference these as
- * Mitsubishi CRJ900 (etc.).
+ * Why Canadair for CRJ: CRJ stands for Canadair Regional Jet. The boards
+ * use the name the family was born with, whatever maker a feed puts in
+ * front of it (Bombardier, Mitsubishi), and the short maker keeps the gate
+ * caption on one row.
  *
  * The output line still gets white-space:nowrap + ellipsis as a safety
  * net in case any unexpected long string slips through.
@@ -12834,9 +12840,12 @@ function gateAircraftShortname(s) {
   //    "Bombardier Dash 8 Q400", "DHC-8-400", etc.
   var dashM = t.match(/(?:dash[\s-]*8|dhc[\s-]*8)[\s-]*(?:Q[\s-]*)?(\d{3})/i);
   if (dashM) return 'De Havilland Dash 8-' + dashM[1];
-  // 2. CRJ family → "Mitsubishi CRJNNN" (no hyphen, current naming)
-  var crjM = t.match(/CRJ[\s-]*(\d{3,4})/i);
-  if (crjM) return 'Mitsubishi CRJ' + crjM[1];
+  // 2. CRJ family → "Canadair CRJNNN" (no hyphen), from the CRJ token or the
+  //    long form "Canadair Regional Jet 900", whatever maker is in front.
+  //    A CRJ named with no series keeps its words and takes the Canadair name.
+  var crjM = t.match(/(?:CRJ|(?:Canadair|Bombardier)\s+(?:Regional\s+Jet|RJ))[\s-]*(\d{3,4})/i);
+  if (crjM) return 'Canadair CRJ' + crjM[1];
+  t = t.replace(/^(?:Bombardier\s+(?=CRJ|Regional\s+Jet)|Mitsubishi\s+(?=CRJ))/i, 'Canadair ');
   // 3. Other manufacturers — keep as-is (already named correctly)
   return t;
 }
@@ -12860,6 +12869,13 @@ function formatAircraft(raw) {
     const viaIcao = aircraftCodeToIata(upper);
     if (viaIcao && viaIcao !== upper && IATA_AIRCRAFT[viaIcao]) return IATA_AIRCRAFT[viaIcao];
   }
+  // 1d. The CRJ family under any maker name: "Mitsubishi CRJ900", "Bombardier
+  //     CRJ-900", "Canadair CRJ 900" and "Canadair Regional Jet 900" are one
+  //     aircraft, named from the table (Canadair CRJ-900). A series the table
+  //     does not name (CRJ-701ER, CRJ-900LR) keeps the feed wording and takes
+  //     only the Canadair name, at the end of step 6.
+  const crjM = upper.match(/(?:CRJ|(?:CANADAIR|BOMBARDIER)\s+(?:REGIONAL\s+JET|RJ))[\s-]*(\d{3,4})(?![0-9A-Z])/);
+  if (crjM && IATA_AIRCRAFT['CRJ-' + crjM[1]]) return IATA_AIRCRAFT['CRJ-' + crjM[1]];
   // 2. Strip manufacturer prefix, try the remainder as IATA
   //    "Boeing 737" → "737", "Airbus A320" → "A320"
   const stripped = upper.replace(/^(BOEING|AIRBUS|EMBRAER|BOMBARDIER|ATR|DASH|DE HAVILLAND CANADA|DE HAVILLAND)\s*/i, '').trim();
@@ -12922,10 +12938,11 @@ function formatAircraft(raw) {
   out = out.replace(/([a-z])(\d)/g, '$1 $2');
   out = out.replace(/A319-1\d{2}$/i, 'A319').replace(/A320-2\d{2}$/i, 'A320').replace(/A321-2\d{2}$/i, 'A321');
   if (/^[a-z]/.test(out)) out = out.charAt(0).toUpperCase() + out.slice(1);
-  // v218.99.60 — Mitsubishi rebrand: CRJ-700/900/550/1000 production moved
-  // to Mitsubishi Heavy Industries in 2020. CRJ-200 production ended pre-2006
-  // so stays Bombardier. Catches any remaining Bombardier CRJ strings.
-  out = out.replace(/^Bombardier\s+CRJ[\s-]*(700|900|550|1000)\b/i, function(m, n) { return 'Mitsubishi CRJ-' + n; });
+  // A CRJ still under another maker name takes the Canadair name, the model
+  // in the feed wording: Bombardier CRJ-701ER reads Canadair CRJ-701ER. CRJ
+  // stands for Canadair Regional Jet, the name the family was born with, and
+  // the short maker keeps the gate caption on one row.
+  out = out.replace(/^(?:Bombardier\s+(?=CRJ|Regional\s+Jet)|Mitsubishi\s+(?=CRJ))/i, 'Canadair ');
   return out;
 }
 
@@ -13210,6 +13227,13 @@ function aircraftCodeToIata(raw) {
   if (/^297\b/.test(s)) return '297';
 
   // ── CRJ family ──
+  // The CRJ token and its series first: the boards name the family Canadair
+  // (IATA_AIRCRAFT), and a Canadair CRJ-701ER is a CRJ-700, which the Canadair
+  // test below, reading 700, 705 or 550 only, would have called a CRJ-900.
+  if (/CRJ[\s-]*9/i.test(s)) return 'CR9';
+  if (/CRJ[\s-]*7/i.test(s)) return 'CR7';
+  if (/CRJ[\s-]*2/i.test(s)) return 'CR2';
+  if (/CRJ[\s-]*1000/i.test(s)) return 'CRK';
   // Some feeds spell it "Canadair Regional Jet 700/900" with NO "CRJ" token,
   // which otherwise fell through to a junk 3-letter code ("CAN"). Map by series.
   if (/CANADAIR|REGIONAL\s*JET/i.test(s)) {
@@ -13218,10 +13242,6 @@ function aircraftCodeToIata(raw) {
     if (/200|100|440/.test(s)) return 'CR2';
     return 'CR9'; // 900 or unspecified Canadair RJ
   }
-  if (/CRJ[\s-]*9/i.test(s)) return 'CR9';
-  if (/CRJ[\s-]*7/i.test(s)) return 'CR7';
-  if (/CRJ[\s-]*2/i.test(s)) return 'CR2';
-  if (/CRJ[\s-]*1000/i.test(s)) return 'CRK';
 
   // ── DHC-3 (PAL uses this code for Dash 8-300) ──
   if (/DHC[\s-]*3(?:\s|$|[\s-]*O)/i.test(s)) return 'DH3';
@@ -20489,12 +20509,14 @@ function _buildV2MapCol(ctx, vars) {
       // shrinks the line if it runs long.
       // v23168 — THE TYPE IS PRINTED UNDER ITS CURRENT NAME.
       // gateAircraftShortname() has been in this file the whole time, turning
-      // "Bombardier Dash 8 Q400" into "De Havilland Dash 8-400" and "CRJ900"
-      // into "Mitsubishi CRJ900" — the manufacturers those programmes actually
-      // belong to now. Nothing called it: it was only ever wired into the V1
-      // layout, so when V2 replaced V1 the boards quietly went back to printing
-      // the raw feed string. Retiring V1 made that orphan obvious, so it goes
-      // back to work rather than being deleted with the rest.
+      // "Bombardier Dash 8 Q400" into "De Havilland Dash 8-400", the maker the
+      // programme belongs to now, and "CRJ900" into "Canadair CRJ900": CRJ
+      // stands for Canadair Regional Jet, the name the family was born with,
+      // and the short maker keeps this caption on one row. Nothing called it:
+      // it was only ever wired into the V1 layout, so when V2 replaced V1 the
+      // boards quietly went back to printing the raw feed string. Retiring V1
+      // made that orphan obvious, so it goes back to work rather than being
+      // deleted with the rest.
       var _acModel = gateAircraftShortname(String(_equipNm || _equipCd || ''));
       // The REG is a specific airframe — its true type (ADB lookup, cached)
       // beats the scheduled equipment, which lies on swaps (MAX 8 vs the
@@ -20748,7 +20770,7 @@ function _buildV2MapCol(ctx, vars) {
         // The clip is re-rendered with cleanplate5.swift: the clouds that pass behind the removed
         // aircraft are carried through from the frames where they show, so they keep moving and keep
         // their texture (the first render's per-frame fill smeared them into a glow).
-        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24196" src="/textures/gate-sky-shelf.mp4?v=24196" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24197" src="/textures/gate-sky-shelf.mp4?v=24197" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
         +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
         +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
         +   (_acImg
@@ -20792,7 +20814,7 @@ function _buildV2MapCol(ctx, vars) {
     _aircraftBlock =
         '<div class="v2-rc-shelf v2-rc-shelf-illus"' + _acSkyDelayStyle() + '>'
       +   '<div id="gateCloudsBg"></div>'
-      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24196" src="/textures/gate-sky-shelf.mp4?v=24196" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24197" src="/textures/gate-sky-shelf.mp4?v=24197" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
       +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
       +   _fallbackHold
@@ -21996,7 +22018,7 @@ function uxgGateHtml(ctx) {
       _bwMid = '<span class="g8-bw-u100" aria-hidden="true"' + _u100T + '></span>'
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
-        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24196" width="212" height="161" alt="">';
+        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24197" width="212" height="161" alt="">';
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
@@ -26252,7 +26274,7 @@ function gateAutofit(root) {
         // Below that the v23904 steps take over, with one change: an operator's
         // mark comes down WITH the model, keeping its proportion, because a
         // wordmark the row cannot hold leaves the model no room at all (Jazz
-        // beside 'Mitsubishi CRJ900' cut it to 'Mitsubishi CR' on v23924).
+        // beside a CRJ900 cut its name to the maker and CR on v23924).
         // The mark is never set smaller than the model's own type (a carrier's
         // mark is never smaller than the text beside it). A model holds at
         // 1.25x its label on one line; with a registration it may take the
@@ -29948,7 +29970,7 @@ const gView = document.getElementById('gateView');
       // recent arrival at this gate, which is fine for showing that something
       // is inbound — but it was also supplying the aircraft IDENTITY, and the
       // two are unrelated. Measured on that gate: the departure AC7995 carries
-      // _aircraft 'Mitsubishi CRJ-900' / CR9, while the gate-matched arrival
+      // a CRJ-900 (_aircraftCode CR9), while the gate-matched arrival
       // AC7992 is reg C-FUJA, which ADS-B confirms is an E75S flown as
       // JZA7992 — genuinely a Jazz E175. The panel showed AC7995 in its header
       // and that other aeroplane's type and operator underneath.
@@ -40436,7 +40458,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24196';
+var FIDS_BUILD_TAG = 'v24197';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -51857,7 +51879,8 @@ function renderHeroAircraft(f) {
   let modelOnly = equipName || '—';
   if (equipName) {
     const parts = equipName.split(/\s+/);
-    const knownMakers = ['Airbus', 'Boeing', 'Bombardier', 'Embraer', 'ATR', 'De', 'McDonnell', 'Saab', 'Cessna', 'Beechcraft'];
+    // Canadair: the maker the CRJ family is named under (IATA_AIRCRAFT)
+    const knownMakers = ['Airbus', 'Boeing', 'Bombardier', 'Canadair', 'Embraer', 'ATR', 'De', 'McDonnell', 'Saab', 'Cessna', 'Beechcraft'];
     if (parts.length > 1 && knownMakers.includes(parts[0])) {
       manufacturer = parts[0];
       modelOnly = parts.slice(1).join(' ');
@@ -65293,10 +65316,17 @@ function _regTrueType(reg) {
     var LS_KEY = 'fids_reg_type_v1';
     var store = {};
     try { store = JSON.parse(localStorage.getItem(LS_KEY) || '{}') || {}; } catch (e) {}
+    // The CRJ family reads Canadair here as on every board (IATA_AIRCRAFT): a
+    // type the registry gives, or one this screen kept from before, under
+    // Bombardier or Mitsubishi takes the Canadair name. The gate caption
+    // prints this type as it is.
+    var crjName = function (x) {
+      return String(x || '').replace(/^(?:Bombardier\s+(?=CRJ|Regional\s+Jet)|Mitsubishi\s+(?=CRJ))/i, 'Canadair ');
+    };
     // Only POSITIVE answers come from the persistent store — a '' there is
     // legacy poison from a failed lookup (it made the panel flip back to the
     // scheduled type forever, ).
-    if (store[r]) { window._regTypeCache[r] = store[r]; return store[r]; }
+    if (store[r]) { window._regTypeCache[r] = crjName(store[r]); return window._regTypeCache[r]; }
     // In-flight/failed sentinel lives in MEMORY only, with an expiry so a
     // transient API failure retries instead of poisoning the tail for good.
     var _now = Date.now();
@@ -65311,10 +65341,13 @@ function _regTrueType(reg) {
         var code = activeRecord ? String(ac.iataCodeShort || ac.iataType || ac.icaoCode || ac.modelCode || '').trim() : '';
         var t = activeRecord ? String(ac.typeName || ac.model || ac.productionLine || '').trim() : '';
         if (!t && code && typeof formatAircraft === 'function') t = formatAircraft(code);
-        if (t && !/^(airbus|boeing|embraer|bombardier|de havilland|atr|mitsubishi|cessna|beech)/i.test(t)) {
-          var mfr = (String(ac.productionLine || '').match(/^(Airbus|Boeing|Embraer|Bombardier|De Havilland|ATR|Mitsubishi)/i) || [])[1] || '';
+        // Mitsubishi stays a maker read here (the registry still sends it);
+        // Canadair is one too, since a CRJ type can now start with it.
+        if (t && !/^(airbus|boeing|embraer|bombardier|canadair|de havilland|atr|mitsubishi|cessna|beech)/i.test(t)) {
+          var mfr = (String(ac.productionLine || '').match(/^(Airbus|Boeing|Embraer|Bombardier|Canadair|De Havilland|ATR|Mitsubishi)/i) || [])[1] || '';
           if (mfr) t = mfr + ' ' + t;
         }
+        t = crjName(t);
         if (activeRecord) {
           window._regAircraftCache = window._regAircraftCache || {};
           window._regAircraftCache[r] = {
@@ -72177,7 +72210,7 @@ function _renderHeritageCard(el) {
       // sky. The stage is sized in shelf pixels (1em = one shelf pixel, from the sky's height), so
       // every layer keeps the shelf's proportions and speeds at the card's larger size.
       +     '<video class="hcard-skyclip" autoplay muted loop playsinline preload="auto"'
-      +       ' poster="/textures/gate-sky-model.jpg?v=24196" src="/textures/gate-sky-shelf.mp4?v=24196"'
+      +       ' poster="/textures/gate-sky-model.jpg?v=24197" src="/textures/gate-sky-shelf.mp4?v=24197"'
       +       ' onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +     '<div class="hcard-stage">'
       +       '<i class="hcard-l-mid"></i><i class="hcard-l-back"></i>'
