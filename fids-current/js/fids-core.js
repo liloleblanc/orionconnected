@@ -50665,17 +50665,18 @@ function startPaging() {
 // traffic correctly instead of falling through to 'international'.
 // v24067 — DJT is West Palm Beach (PBI's code since 18 August 2026): in 'US'
 // beside PBI, so its rows are domestic at a US airport (flightRegionKey).
-// v24167 — KUB AND KRV ARE IN THE COUNTRY OF THE PLACE THE BOARDS NAME. The
-// dataset put KUB in Korea and KRV in Russia, and nothing here backs either:
-// no recorded feed has sent them, and OurAirports has no airport with those
-// codes in Korea or Russia. It gives them to Seria in Brunei and Kimwarer in
-// Kenya, the names every board prints for them (js/earth-places.js), so the
-// hotel card sent the phone to search for Seria, South Korea. Now in BN and
-// KE. The other codes whose country here is not the one of OurAirports stay
-// as they are, each with its reason in tests/airport-names.test.js: Svalbard
-// (LYR, SJ) and Åland (MHQ, AX), which this table names more closely than
-// Norway and Finland; El Aaiún and Dakhla (EUN, VIL), which it files under
-// MA and OurAirports under EH; and Ambikapur (AHA, here JP), left open.
+// v24167 — KUB, KRV AND AHA ARE IN THE COUNTRY OF THE PLACE THE BOARDS NAME.
+// The dataset put KUB in Korea, KRV in Russia and AHA in Japan, and nothing
+// here backs any of them: no recorded feed has sent them, and OurAirports
+// gives the codes to Seria in Brunei, Kimwarer in Kenya and Ambikapur in
+// India, the names every board prints for them (CITY, js/earth-places.js).
+// The position and the clock of AHA in this file are in India too. The hotel
+// card sent the phone to search for Seria, South Korea and Ambikapur, Japan.
+// Now in BN, KE and IN. The other codes whose country here is not the one of
+// OurAirports stay as they are, each with its reason in
+// tests/airport-names.test.js: Svalbard (LYR, SJ) and Åland (MHQ, AX), which
+// this table names more closely than Norway and Finland; and El Aaiún and
+// Dakhla (EUN, VIL), which it files under MA and OurAirports under EH.
 const _IATA_CC_GROUPS = {
   AE: 'AAN AUH DWC DXB FJR RKT SHJ XNB',
   AF: 'HEA JAA KBL KDH MZR ZAJ',
@@ -50844,7 +50845,7 @@ const _IATA_CC_GROUPS = {
   IL: 'ETM HFA TLV',
   IM: 'IOM',
   IN:
-    'AGR AGX AIP AJL AMD ATQ AVR AYJ BBI BDQ BEK BHJ BHO BHU BKB BLR BOM BUP CCJ CCU CDP CJB ' +
+    'AGR AGX AHA AIP AJL AMD ATQ AVR AYJ BBI BDQ BEK BHJ BHO BHU BKB BLR BOM BUP CCJ CCU CDP CJB ' +
     'CNN COH COK DBR DED DEL DGH DHM DIB DIU DMU DPP GAU GAY GDB GOI GOP GOX GWL HBX HDO HGI ' +
     'HJR HSR HSS HYD IDR IMF ISK IXA IXB IXC IXD IXE IXG IXI IXJ IXK IXL IXM IXR IXS IXT IXU ' +
     'IXW IXX IXY IXZ JAI JDH JGA JGB JLG JLR JRG JRH JSA KJB KLH KNU KQH KUU LKO MAA MYQ NAG ' +
@@ -50862,7 +50863,7 @@ const _IATA_CC_GROUPS = {
   JM: 'KIN MBJ OCJ',
   JO: 'ADJ AMM AQJ',
   JP:
-    'AHA AKJ AOJ ASJ AXJ AXT CTS FKS FSZ FUJ FUK GAJ HAC HIJ HKD HNA HND HSG IBR IKI ISG ITM ' +
+    'AKJ AOJ ASJ AXJ AXT CTS FKS FSZ FUJ FUK GAJ HAC HIJ HKD HNA HND HSG IBR IKI ISG ITM ' +
     'IWJ IWK IZO KCZ KIJ KIX KKJ KKX KMI KMJ KMQ KOJ KTD KUH KUM MBE MMB MMD MMJ MMY MSJ MYJ ' +
     'NGO NGS NKM NRT NTQ OBO OGN OIR OIT OKA OKD OKE OKI OKJ ONJ RIS RNJ SDJ SHB SHI SHM SYO ' +
     'TAK TJH TKN TKS TNE TOY TRA TSJ TTJ UBJ UEO UKB WKJ YGJ ',
