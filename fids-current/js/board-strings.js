@@ -245,6 +245,46 @@
       $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     feedLastUpdate: { en: 'Last update {TIME}', fr: 'Dernière mise à jour {TIME}', es: 'Última actualización {TIME}', de: 'Letzte Aktualisierung {TIME}', it: 'Ultimo aggiornamento {TIME}', pt: 'Última atualização {TIME}', ja: '最終更新 {TIME}', zh: '最后更新 {TIME}', ar: 'آخر تحديث {TIME}',
       $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    // 2026-11-18 — WHEN AN AIRPORT WILL NOT SHARE ITS FLIGHT LIST, THE BOARD
+    // SAYS WHO (feed-router.js fidsFeedDownText; docs/AIRPORT-FEED-NOTICE.md).
+    // These stand where feedUnavailable stands, on every surface, for an
+    // airport listed in AIRPORT_FEED_NOTICE, which is empty until an airport
+    // has answered. feedRefused: the airport has said in writing that it
+    // will not share its flight information. feedBlocked: it has not
+    // answered, and its website does not let the board read the list.
+    // {AIRPORT} is the airport's own name in that language. Outside English
+    // the name stands first, set off, and the sentence says "this airport":
+    // a name written as a title ("Aéroport international de …",
+    // "Internationaler Flughafen …") takes no article, and a sentence that
+    // opened with it would need one. Whole sentences, with their full stop.
+    // feedRefused IS NEUTRAL ON PURPOSE. It reports a decision and passes no
+    // judgement on it: the airport "has decided not to participate", which
+    // is what each airport is told its board will say if it answers no. No
+    // word of refusing, and nothing addressed to the reader ("with you").
+    // The other languages say the same plainly rather than word for word:
+    // "has not authorised the use of" (fr es it pt), "has not agreed to"
+    // (de ar ja), "politely declines" (zh 谢绝). "This page" is true of a
+    // wall board and of the phone app alike.
+    // IT IS ABOUT TWICE AS LONG AS feedBlocked AND WRAPS ON MOST SCREENS, so
+    // the words that belong together are joined in the string itself: a
+    // no-break space (\u00A0) inside "this page", "its flight information",
+    // "not to participate", "nicht teilzunehmen" and their like. It reads
+    // as a space; a line simply never ends inside those pieces, and each
+    // piece is short enough for a phone to keep on one line (the test holds
+    // it). Japanese and Chinese have no spaces to join. Japanese lines
+    // break between phrases by rule (shared.css and app.html, word-break:
+    // auto-phrase). Chinese breaks at its punctuation, never inside a word
+    // (word-break: keep-all on the notice, display-overrides.css and
+    // app.html), so its sentence keeps the comma in the middle. Holding its
+    // words whole in the string would take a zero-width joiner, and the
+    // store carries no invisible character (guard B1). On a wall screen the
+    // Chinese sentence stands on one line.
+    // feedBlocked: German says "erlaubt … nicht, … abzurufen" rather than
+    // the colloquial "lässt … nicht lesen".
+    feedRefused: { en: '{AIRPORT} has decided not\u00A0to\u00A0participate and has declined the\u00A0use of its\u00A0flight\u00A0information on\u00A0this\u00A0page.', fr: '{AIRPORT}\u00A0: cet\u00A0aéroport a\u00A0décidé de\u00A0ne\u00A0pas\u00A0participer et n’a\u00A0pas\u00A0autorisé l’utilisation de\u00A0ses\u00A0informations de\u00A0vol sur\u00A0cette\u00A0page.', es: '{AIRPORT}: este\u00A0aeropuerto ha\u00A0decidido no\u00A0participar y no\u00A0ha\u00A0autorizado el\u00A0uso de\u00A0su\u00A0información de\u00A0vuelos en\u00A0esta\u00A0página.', de: '{AIRPORT}: Dieser\u00A0Flughafen hat sich entschieden, nicht\u00A0teilzunehmen, und der\u00A0Verwendung seiner\u00A0Fluginformationen auf\u00A0dieser\u00A0Seite nicht\u00A0zugestimmt.', it: '{AIRPORT}: questo\u00A0aeroporto ha\u00A0deciso di\u00A0non\u00A0partecipare e non\u00A0ha\u00A0autorizzato l’uso dei\u00A0suoi\u00A0dati sui\u00A0voli in\u00A0questa\u00A0pagina.', pt: '{AIRPORT}: este\u00A0aeroporto decidiu não\u00A0participar e não\u00A0autorizou o\u00A0uso de\u00A0suas\u00A0informações de\u00A0voo nesta\u00A0página.', ja: '{AIRPORT}は参加しないことを決定し、このページでのフライト情報の利用を承諾していません。', zh: '{AIRPORT}已决定不参与，并谢绝本页面使用其航班信息。', ar: 'قرر {AIRPORT} عدم\u00A0المشاركة ولم\u00A0يوافق على\u00A0استخدام معلومات\u00A0رحلاته في\u00A0هذه\u00A0الصفحة.',
+      $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    feedBlocked: { en: '{AIRPORT} is not letting this board read its flight information.', fr: '{AIRPORT}\u00A0: cet aéroport ne permet pas à ce tableau de lire ses informations de vol.', es: '{AIRPORT}: este aeropuerto no permite que este panel lea su información de vuelos.', de: '{AIRPORT}: Dieser Flughafen erlaubt dieser Anzeige nicht, seine Fluginformationen abzurufen.', it: '{AIRPORT}: questo aeroporto non permette a questo tabellone di leggere i suoi dati sui voli.', pt: '{AIRPORT}: este aeroporto não permite que este painel leia suas informações de voo.', ja: '{AIRPORT}は、この案内表示によるフライト情報の読み取りを許可していません。', zh: '{AIRPORT}不允许本航班屏读取其航班信息。', ar: 'لا يسمح {AIRPORT} لهذه اللوحة بقراءة معلومات رحلاته.',
+      $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     noResultsFor: { en: 'No results for “{Q}”', fr: 'Aucun résultat pour « {Q} »', es: 'Sin resultados para «{Q}»', de: 'Keine Ergebnisse für „{Q}“', it: 'Nessun risultato per «{Q}»', pt: 'Nenhum resultado para “{Q}”', ja: '「{Q}」に一致する結果はありません', zh: '没有与“{Q}”匹配的结果', ar: 'لا توجد نتائج لـ «{Q}»' },
     noData: { en: 'No data', fr: 'Aucune donnée', es: 'Sin datos', de: 'Keine Daten', it: 'Nessun dato', pt: 'Sem dados', ja: 'データなし', zh: '无数据', ar: 'لا توجد بيانات' },
 
@@ -283,6 +323,13 @@
     apHdrYGR: { en: 'Îles-de-la-Madeleine Airport', fr: 'Aéroport des Îles-de-la-Madeleine', es: 'Aeropuerto de las Islas de la Magdalena', de: 'Flughafen Magdalenen-Inseln', it: 'Aeroporto delle Îles-de-la-Madeleine', pt: 'Aeroporto das Ilhas da Madalena', ja: 'Îles-de-la-Madeleine空港', zh: 'Îles-de-la-Madeleine机场', ar: 'مطار Îles-de-la-Madeleine',
       $ctx: 'airport' },
     apHdrYXX: { en: 'Abbotsford International Airport', fr: 'Aéroport international d’Abbotsford', es: 'Aeropuerto Internacional de Abbotsford', de: 'Internationaler Flughafen Abbotsford', it: 'Aeroporto internazionale di Abbotsford', pt: 'Aeroporto Internacional de Abbotsford', ja: 'Abbotsford国際空港', zh: 'Abbotsford国际机场', ar: 'مطار Abbotsford الدولي',
+      $ctx: 'airport' },
+    // Vancouver's name for the feed notice (feed-router.js
+    // fidsFeedNoticeName reads 'apHdr' + the airport's code, so the boards
+    // and the phone app, which has no table of airport names, print the
+    // same one). The header pill is unchanged: it shows the city's short
+    // name there. The same words the apHdrIntl template gives.
+    apHdrYVR: { en: 'Vancouver International Airport', fr: 'Aéroport international de Vancouver', es: 'Aeropuerto Internacional de Vancouver', de: 'Internationaler Flughafen Vancouver', it: 'Aeroporto internazionale di Vancouver', pt: 'Aeroporto Internacional de Vancouver', ja: 'Vancouver国際空港', zh: 'Vancouver国际机场', ar: 'مطار Vancouver الدولي',
       $ctx: 'airport' },
     apHdrAUS: { en: 'Austin-Bergstrom International Airport', fr: 'Aéroport international d’Austin-Bergstrom', es: 'Aeropuerto Internacional de Austin-Bergstrom', de: 'Internationaler Flughafen Austin-Bergstrom', it: 'Aeroporto internazionale di Austin-Bergstrom', pt: 'Aeroporto Internacional de Austin-Bergstrom', ja: 'Austin-Bergstrom国際空港', zh: 'Austin-Bergstrom国际机场', ar: 'مطار Austin-Bergstrom الدولي',
       $ctx: 'airport' },

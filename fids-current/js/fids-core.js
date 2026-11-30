@@ -20742,7 +20742,7 @@ function _buildV2MapCol(ctx, vars) {
         // The clip is re-rendered with cleanplate5.swift: the clouds that pass behind the removed
         // aircraft are carried through from the frames where they show, so they keep moving and keep
         // their texture (the first render's per-frame fill smeared them into a glow).
-        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24192" src="/textures/gate-sky-shelf.mp4?v=24192" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24193" src="/textures/gate-sky-shelf.mp4?v=24193" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
         +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
         +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
         +   (_acImg
@@ -20786,7 +20786,7 @@ function _buildV2MapCol(ctx, vars) {
     _aircraftBlock =
         '<div class="v2-rc-shelf v2-rc-shelf-illus"' + _acSkyDelayStyle() + '>'
       +   '<div id="gateCloudsBg"></div>'
-      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24192" src="/textures/gate-sky-shelf.mp4?v=24192" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24193" src="/textures/gate-sky-shelf.mp4?v=24193" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
       +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
       +   _fallbackHold
@@ -21990,7 +21990,7 @@ function uxgGateHtml(ctx) {
       _bwMid = '<span class="g8-bw-u100" aria-hidden="true"' + _u100T + '></span>'
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
-        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24192" width="212" height="161" alt="">';
+        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24193" width="212" height="161" alt="">';
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
@@ -31312,11 +31312,11 @@ const gView = document.getElementById('gateView');
             </div>
             <div style="flex:1;"></div>
             ${emptyWxHtml ? '<div style="align-self:flex-start;margin-bottom:clamp(8px,2vw,20px);">' + emptyWxHtml + '</div>' : ''}
-            <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;">
-              <div>
+            <div class="ffn-foot" style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;">
+              <div class="ffn-foot-name">
                 <div style="font-size:max(var(--fx-floor,12px),clamp(11px,1.5vw,16px));font-weight:700;color:rgba(255,255,255,0.35);letter-spacing:3px;">${apName}</div>
               </div>
-              <div style="text-align:right;">
+              <div class="ffn-foot-clock" style="text-align:right;">
                 <div id="dedicatedEmptyTime" style="font-size:clamp(36px,9vw,72px);font-weight:900;color:#fff;font-variant-numeric:tabular-nums;line-height:1;text-shadow:0 4px 20px rgba(0,0,0,0.4);">${timeStr}</div>
                 ${_gateFeedDown ? `<div class="ffn-inview ffn-inview--gate" role="status">${_gateFeedDown}</div>` : `<div${_screenLangAttrs()} style="font-size:max(var(--fx-floor,12px),clamp(12px,2vw,20px));font-weight:700;color:rgba(255,255,255,0.25);letter-spacing:clamp(1px,0.3vw,3px);margin-top:8px;">${TL('awaitingNextFlight')}</div>`}
               </div>
@@ -39607,15 +39607,52 @@ function _fidsFeedStatusFor(ap, dir) {
 // language and an Arabic half right to left), each half's time in that
 // language's own clock (_fidsClockForLang: BoardStrings.time), as the gate's
 // close line does it.
+// 2026-11-18 — AN AIRPORT THAT WILL NOT SHARE ITS LIST IS NAMED. Where the
+// pair would say "Live data unavailable" (feedUnavailable, and the first half
+// of feedStale), an airport with a state in AIRPORT_FEED_NOTICE gets its own
+// sentence instead, from the one helper every surface asks
+// (feed-router.js fidsFeedDownText). The panel, the strip, the phone line and
+// the empty lines of the gate and the belt all draw their pair here, so the
+// change is made once and they cannot drift apart. The table is empty: with
+// no state, this returns exactly what it returned before.
+// A sentence is longer than three words: each half is still one language
+// whole, the airport name never breaks, and with a last update the time goes
+// on a line of its own (ffn-line) instead of trailing the sentence.
+function _fidsFeedNoticeHalfHtml(ap, lg) {
+  var txt = String(fidsFeedDownText(ap, lg) || '');
+  var name = String(fidsFeedNoticeName(ap, lg) || '');
+  var at = name ? txt.indexOf(name) : -1;
+  if (at < 0) return fidsEscHtml(txt);
+  // The mark that belongs to the name goes inside it: the colon that sets
+  // the name off (after a no-break space in French) and the Japanese topic
+  // particle. On a phone the name is one block (display-overrides.css, at
+  // 700 px and under), and a colon left outside it opened the next line.
+  var end = at + name.length;
+  var mark = /^(?:\u00A0?[:\uFF1A]|\u306F)/.exec(txt.slice(end));
+  if (mark) end += mark[0].length;
+  return fidsEscHtml(txt.slice(0, at)) + '<bdi class="ffn-ap">' + fidsEscHtml(txt.slice(at, end)) + '</bdi>' + fidsEscHtml(txt.slice(end));
+}
 function _fidsFeedPairHtml(key, asOf) {
   try {
     var ap = String((document.getElementById('apSel') || {}).value || '').toUpperCase();
     var tz = (typeof AP !== 'undefined' && AP[ap] && AP[ap].tz) || undefined;
     var when = asOf ? new Date(asOf) : null;
-    return _gateLbl(key, frFirstAirport(ap), function (w, i, lg) {
+    var sep = '<span class="bs-sep" aria-hidden="true">|</span>';
+    var timed = function (w, i, lg) {
       var txt = String(w).split('{TIME}').join(when ? _fidsClockForLang(when, tz, lg) : '');
       return '<span class="ffn-half">' + fidsEscHtml(txt) + '</span>';
-    }, '<span class="bs-sep" aria-hidden="true">|</span>');
+    };
+    var notice = (key === 'feedUnavailable' || key === 'feedStale') && typeof fidsFeedDownKey === 'function' ? fidsFeedDownKey(ap) : 'feedUnavailable';
+    if (notice !== 'feedUnavailable') {
+      var head = _gateLbl(notice, frFirstAirport(ap), function (w, i, lg) {
+        return '<span class="ffn-half ffn-notice">' + _fidsFeedNoticeHalfHtml(ap, lg) + '</span>';
+      }, sep);
+      if (head) {
+        if (key !== 'feedStale' || !when) return head;
+        return '<span class="ffn-line">' + head + '</span><span class="ffn-line ffn-line-sub">' + _gateLbl('feedLastUpdate', frFirstAirport(ap), timed, sep) + '</span>';
+      }
+    }
+    return _gateLbl(key, frFirstAirport(ap), timed, sep);
   } catch (e) { return ''; }
 }
 // The empty panel when this page's direction has nothing because the airport's
@@ -39653,7 +39690,14 @@ function _fidsFeedDownLine() {
 function _fidsFeedDownFor(ap, dir) {
   try {
     var code = String(ap || '').toUpperCase();
-    if (!code || !LIVE_MODE || !_fidsAirportHasFeed(code)) return null;
+    if (!code || !LIVE_MODE) return null;
+    // 2026-11-18 — an airport with a state in AIRPORT_FEED_NOTICE speaks here
+    // even when it is off the list of live airports (Vancouver and Manchester
+    // were taken off it when they began to refuse): its screens say that it
+    // will not share its list, in place of "has no flight feed yet". Only
+    // while its feed is in fact down, like every other airport.
+    var named = (typeof fidsFeedNoticeState === 'function') && !!fidsFeedNoticeState(code);
+    if (!_fidsAirportHasFeed(code) && !named) return null;
     var fd = _fidsFeedStatusFor(code, dir);
     return (fd && (fd.state === 'unavailable' || fd.state === 'stale')) ? fd : null;
   } catch (e) { return null; }
@@ -40229,7 +40273,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24192';
+var FIDS_BUILD_TAG = 'v24193';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -42186,14 +42230,26 @@ function setState(which, show) {
         // says Toronto and the screen would show Halifax. A host-named board
         // says it has no live data and stays put, which is the same reasoning
         // that keeps a docked airport reachable by direct link.
+        // 2026-11-18 — NOT WHEN THE AIRPORT IS NAMED IN AIRPORT_FEED_NOTICE.
+        // Vancouver and Manchester are off the list of live airports, so
+        // this rescue took their boards to the tour after 45 seconds, and
+        // the sentence that says why they show no flights stood on screen
+        // for 45 seconds and then became Halifax. A board whose airport has
+        // a state stays where it is and says so, as a host-named board
+        // does. Asked twice: when the timer is set, and again when it
+        // fires, since the board may have changed airport in between.
+        var _named = function (code) {
+          try { return (typeof fidsFeedNoticeState === 'function') && !!fidsFeedNoticeState(code); } catch (eN) { return false; }
+        };
         if (!window.__ocDeadTour
             && ap && !_fidsAirportHasFeed(ap)
+            && !_named(ap)
             && !window.__ocFromHost
             && !/[?&]norotate=1/.test(location.search)) {
           window.__ocDeadTour = setTimeout(function () {
             try {
               var _still = (document.getElementById('apSel') || {}).value || '';
-              if (_still && !_fidsAirportHasFeed(_still)) {
+              if (_still && !_fidsAirportHasFeed(_still) && !_named(_still)) {
                 console.log('[FIDS] ' + _still + ' has no feed — sending the display to the tour');
                 // window.top so a framed board escapes a pinned rotator too;
                 // same-origin, and it falls back to this frame if it throws.
@@ -49946,7 +50002,9 @@ function _paintFeedSource(code) {
   try {
     var el = document.getElementById('apiLabel');
     if (!el) return;
-    var name = _feedSourceName(code);
+    // 2026-11-18 — an airport that has said it will not share its flight
+    // list (AIRPORT_FEED_NOTICE) provides no data: the badge says nothing.
+    var name = (typeof fidsFeedNoticeState === 'function' && fidsFeedNoticeState(code)) ? '' : _feedSourceName(code);
     // Without a name, say nothing rather than guess. An empty badge is honest;
     // a wrong one is what this replaced.
     var site = '';
@@ -71900,7 +71958,7 @@ function _renderHeritageCard(el) {
       // sky. The stage is sized in shelf pixels (1em = one shelf pixel, from the sky's height), so
       // every layer keeps the shelf's proportions and speeds at the card's larger size.
       +     '<video class="hcard-skyclip" autoplay muted loop playsinline preload="auto"'
-      +       ' poster="/textures/gate-sky-model.jpg?v=24192" src="/textures/gate-sky-shelf.mp4?v=24192"'
+      +       ' poster="/textures/gate-sky-model.jpg?v=24193" src="/textures/gate-sky-shelf.mp4?v=24193"'
       +       ' onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +     '<div class="hcard-stage">'
       +       '<i class="hcard-l-mid"></i><i class="hcard-l-back"></i>'

@@ -227,6 +227,96 @@ function fidsFeedStatus(iata, dir) {
   } catch (e) { return { state: 'live', asOf: null }; }
 }
 try { window.fidsFeedStatus = fidsFeedStatus; } catch (e) {}
+// ── 2026-11-18 — WHEN AN AIRPORT WILL NOT SHARE ITS FLIGHT LIST, THE BOARD
+// SAYS WHO (docs/AIRPORT-FEED-NOTICE.md) ─────────────────────────────────────
+// A feed that is down reads "Live data unavailable" on every surface, which
+// is true and says nothing of why. For an airport that has been asked for
+// its flight information and will not give it, the boards say so instead,
+// by name. One table, one of two states per airport:
+//   'refused'  the airport has answered IN WRITING that it will not share
+//              its flight information. Never set on silence, on a guess, or
+//              on what a website does.
+//   'blocked'  the airport has not answered, and its website does not let
+//              the board read the flight list.
+// THE TABLE IS EMPTY, and stays empty until an airport has answered or has
+// been given its time to: with nothing in it, no board anywhere changes by
+// one word. An airport is added here by a change of its own, with the date
+// and the kind of answer in the comment beside it, never a person's name.
+// The sentence only ever stands where "Live data unavailable" would have
+// stood: while the feed is down. A feed that answers is shown as it always
+// was, whatever this table says.
+var AIRPORT_FEED_NOTICE = {};
+var FEED_NOTICE_STR = { refused: 'feedRefused', blocked: 'feedBlocked' };
+// The state for one airport, or null. For review pictures a copy served from
+// this machine (localhost) may force it with ?feednotice=refused|blocked, as
+// ?i18n=provenance is honoured there and nowhere else: on the real site the
+// parameter does nothing, so no address can put the notice on a real screen.
+function fidsFeedNoticeState(iata) {
+  var k = String(iata || '').toUpperCase();
+  if (!k) return null;
+  var s = null;
+  try {
+    if (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+      var m = /[?&]feednotice=(refused|blocked)(?:&|$)/.exec(location.search);
+      if (m) s = m[1];
+    }
+  } catch (e) {}
+  if (!s && Object.prototype.hasOwnProperty.call(AIRPORT_FEED_NOTICE, k)) s = AIRPORT_FEED_NOTICE[k];
+  return Object.prototype.hasOwnProperty.call(FEED_NOTICE_STR, s) ? s : null;
+}
+// The airport's own name in one language, for the sentence. The store's
+// 'apHdr' + code first: the boards and the phone app both read the store, so
+// both print the same name. Then the board's own table (AP: its store entry,
+// else its name as written), then what the caller prints for the airport,
+// then the code. Never the city's short name of the header pill: it is the
+// airport that answered, not the city.
+function fidsFeedNoticeName(iata, lang, fallback) {
+  var k = String(iata || '').toUpperCase();
+  try {
+    if (BoardStrings.entry('apHdr' + k)) { var own = BoardStrings.bs('apHdr' + k, lang); if (own) return own; }
+  } catch (e) {}
+  try {
+    var a = (typeof AP !== 'undefined' && AP && AP[k]) || null;
+    if (a && a.hdrKey) { var w = BoardStrings.fmt(a.hdrKey, lang, a.hdrName ? { NAME: a.hdrName } : null, true); if (w) return w; }
+    if (a && a.name) return String(a.name);
+  } catch (e2) {}
+  return String(fallback || k);
+}
+// The store key of the words a down feed is announced with at this airport:
+// the airport's notice when it has a state, else feedUnavailable.
+function fidsFeedDownKey(iata) {
+  var s = fidsFeedNoticeState(iata);
+  return s ? FEED_NOTICE_STR[s] : 'feedUnavailable';
+}
+// THE ONE HELPER. What a surface says, in one language, when this airport's
+// feed is down: the airport's sentence when it has a state, else the store's
+// "Live data unavailable". With o.time (the clock time of the last list, as
+// that surface writes it) the last update follows: after the sentence for a
+// notice, inside the store's own feedStale line otherwise. Every passenger
+// surface asks here (the boards through _fidsFeedPairHtml in fids-core.js,
+// the phone app directly), so they cannot come to say different things.
+function fidsFeedDownText(iata, lang, o) {
+  o = o || {};
+  var key = fidsFeedDownKey(iata), txt = '';
+  try {
+    if (key !== 'feedUnavailable') {
+      txt = BoardStrings.fmt(key, lang, { AIRPORT: fidsFeedNoticeName(iata, lang, o.name) }, true) || '';
+      // The last update follows the sentence as one piece (no-break spaces
+      // inside it): a long sentence wraps, and the time must not be left
+      // alone on a line of its own, cut off from "Last update".
+      if (txt && o.time) txt += ' ' + String(BoardStrings.fmt('feedLastUpdate', lang, { TIME: o.time }, true)).replace(/ /g, '\u00A0');
+    }
+    if (!txt) txt = o.time ? BoardStrings.fmt('feedStale', lang, { TIME: o.time }, true) : BoardStrings.bs('feedUnavailable', lang);
+  } catch (e) { txt = ''; }
+  return txt;
+}
+try {
+  window.AIRPORT_FEED_NOTICE = AIRPORT_FEED_NOTICE;
+  window.fidsFeedNoticeState = fidsFeedNoticeState;
+  window.fidsFeedNoticeName = fidsFeedNoticeName;
+  window.fidsFeedDownKey = fidsFeedDownKey;
+  window.fidsFeedDownText = fidsFeedDownText;
+} catch (e) {}
 // After one fetch: decide what it means and remember it.
 function _feedSettle(iata, direction, out, err) {
   var dir = _feedDirOf(direction), lk = _feedListKey(direction);
