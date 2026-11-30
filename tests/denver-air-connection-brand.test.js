@@ -1,0 +1,159 @@
+'use strict';
+
+// ══════════════════════════════════════════════════════════════════════════
+// DENVER AIR CONNECTION (KG) HAS ITS OWN TILE, LETTERING AND COLOURS
+//
+// The boards knew the airline by name only (about 83 of its rows on the
+// Denver boards): its rows drew a monogram, its orbs printed the letters KG
+// and its gate wore the stand-in blue. A tile and a lettering were drawn for
+// the boards and supplied (docs/assets/airline-mark-sources.md):
+//   · the tile, /logos/airline-tiles/DenverAirConnection-Emblem.svg: a white
+//     italic DAC with its outline and shadow, on a navy ground over a green
+//     wave. Only the Adobe metadata is left out; the classes of its style
+//     block are written on each shape, its gradient kept; the frame is the
+//     square inside its 384 x 385 canvas. Its rim is two colours, so its gate
+//     is the case Pacific Coastal is: the tile fills the orb, five discs of
+//     its navy (the ledger of tests/gate-orbs-every-airline.test.js).
+//   · the lettering: Denver in green and Air in navy over CONNECTION, which is
+//     cut out of a navy bar. For dark grounds the same letters in white: the
+//     bar and the islands of its two O are left out, and the ten letters of
+//     CONNECTION are filled white with the counters of the O cut out of them.
+// The tile is filed under a name that is not a designator, so no three-letter
+// code is folded to KG by it.
+// ══════════════════════════════════════════════════════════════════════════
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ROOT = path.resolve(__dirname, '..');
+const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+const CORE = read('fids-current/js/fids-core.js');
+const COLORS = read('fids-current/data/airline-colors.js');
+const APP = (() => { const win = {}; vm.runInNewContext(read('fids-current/js/shared-names.js'), { window: win }); return JSON.parse(JSON.stringify(win)); })();
+const GEN = require(path.join(ROOT, 'scripts/orbs/tile-grounds.js'));
+const TILE_PATH = '/logos/airline-tiles/DenverAirConnection-Emblem.svg';
+const TILE = read('fids-current' + TILE_PATH);
+const DIR = 'fids-current/logos/airlines/us-regional/';
+const lum = (hex) => { const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+
+test('the tile: the drawing as supplied, its metadata left out, its classes written on its shapes, square', () => {
+  assert.match(TILE, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0\.5 384 384">/, 'the square inside the 384 x 385 canvas');
+  assert.doesNotMatch(TILE, /<metadata|xpacket|cai-manifests|<style|class=|data-name|<text|<image|<script/i);
+  const shapes = TILE.match(/<(?:path|polygon) [^>]*\/>/g);
+  assert.equal(shapes.length, 32, 'every shape of the drawing, 32 as supplied');
+  assert.match(shapes[0], /^<path fill="#004b85" d="M0,337\.5V0h384v34\.5/, 'the navy ground first');
+  // its gradient, inside the A, as drawn
+  assert.match(TILE, /<linearGradient id="linear-gradient" x1="181\.13" y1="182\.5" x2="203\.22" y2="182\.5" gradientUnits="userSpaceOnUse">/);
+  assert.equal((TILE.match(/fill="url\(#linear-gradient\)"/g) || []).length, 1);
+  // read with the sampler the orb tables are made with: navy and green round the rim, no single ground
+  const m = GEN.build(TILE), [vx, vy, vw, vh] = m.vb, R = vw / 2, rim = {};
+  assert.equal(vw, vh);
+  for (let k = 0; k < 72; k++) {
+    const a = k / 72 * 2 * Math.PI, s = GEN.shapeAt(m, vx + R + Math.cos(a) * R * 0.98, vy + R + Math.sin(a) * R * 0.98);
+    rim[s ? s.fill : 'clear'] = (rim[s ? s.fill : 'clear'] || 0) + 1;
+  }
+  assert.deepEqual(Object.keys(rim).sort(), ['#004B85', '#58AE41'], 'navy and green, nothing clear');
+  assert.equal(GEN.rimGround(TILE), null, 'two grounds: the generated table cannot list it');
+  // the corners of the frame are painted: the ground covers the square
+  for (const [x, y] of [[0.2, 0.7], [383.8, 0.7], [0.2, 384.3], [383.8, 384.3]]) assert.ok(GEN.shapeAt(m, x, y), x + ',' + y);
+});
+
+test('the lettering: one frame; its colours for light grounds; white letters with no bar for dark grounds', () => {
+  const dark = read(DIR + 'denver-air-connection-wordmark-dark.svg'), light = read(DIR + 'denver-air-connection-wordmark-light.svg');
+  const frame = (s) => /viewBox="([^"]+)"/.exec(s)[1];
+  assert.equal(frame(dark), '0 0 406.97 137.73');
+  assert.equal(frame(light), frame(dark));
+  for (const s of [dark, light]) assert.doesNotMatch(s, /<metadata|<style|class=|data-name|<text|<image|<rect|<script/i);
+  assert.deepEqual([...new Set(dark.match(/#[0-9a-f]{6}/gi))].sort(), ['#072f67', '#52a221'], 'green Denver, navy Air and its bar');
+  assert.deepEqual([...new Set(light.match(/#[0-9a-f]{6}/gi))], ['#FFFFFF'], 'white lettering, nothing behind it');
+  const d = (s) => [...s.matchAll(/ d="([^"]+)"/g)].map((x) => x[1]);
+  const D = d(dark), L = d(light);
+  assert.equal(D.length, 8);
+  assert.deepEqual(L.slice(0, 6), D.slice(0, 6), 'Denver and Air: the same shapes');
+  // CONNECTION: the bar left out, its ten letters filled, the counters of the two O cut out of them
+  const RECT = 'M0,104.93v32.8s395.47,0,395.47,0v-32.81S0,104.93,0,104.93Z';
+  assert.ok(D[6].startsWith(RECT));
+  assert.equal(L.length, 7);
+  assert.equal(L[6], D[6].slice(RECT.length) + D[7] + 'M323.85,121.35a7.39,7.39,0,1,0,14.78,0a7.39,7.39,0,1,0,-14.78,0Z');
+  assert.match(light, /<path fill="#FFFFFF" fill-rule="evenodd" d="M22\.71,132\.11/);
+  assert.match(dark, /<circle fill="#072f67" cx="331\.24" cy="121\.35" r="7\.39"\/>/, 'the second counter as supplied, a circle');
+  // the counters are clear in the white cut, read with the sampler: at the centre of each O nothing is painted
+  const m = GEN.build(light);
+  assert.equal(GEN.shapeAt(m, 63.44, 121.35), null);
+  assert.equal(GEN.shapeAt(m, 331.24, 121.35), null);
+  assert.ok(GEN.shapeAt(m, 63.44, 112.0) && GEN.shapeAt(m, 331.24, 112.5), 'the rings of the two O are white');
+});
+
+test('every surface reaches the art, and nothing folds a designator to it', () => {
+  assert.match(CORE, /\n  'KG':'DenverAirConnection-Emblem',   \/\/ Denver Air Connection/, 'IATA_TO_TILE_ICAO');
+  assert.ok(CORE.includes("\n        'KG':  '" + TILE_PATH + "',\n"), 'AIRLINE_EMBLEM_FILES');
+  assert.ok(CORE.includes("\n  'KG': '" + TILE_PATH + "',"), 'IATA_TO_EMBLEM');
+  assert.match(CORE, /\n  'KG':'denver-air-connection',  \/\/ Denver Air Connection/, 'IATA_TO_WORDMARK');
+  assert.ok(CORE.includes("'denver-air-connection-wordmark-light.svg':'airlines/us-regional', 'denver-air-connection-wordmark-dark.svg':'airlines/us-regional',"), 'LOGO_SUBFOLDER');
+  assert.ok(CORE.includes("'" + TILE_PATH + "': { ground: '#004B85', second: '#58AE41' },"), 'the two grounds of its tile, as its file draws them');
+  assert.match(CORE, /\n  'KG':  0\.49,  \/\/ Denver Air Connection/, 'the Welcome card: the capitals of Denver Air are 0.49 of the box');
+  assert.match(CORE, /\n  'KG':  'Denver Air Connection: [^'\n]+',\n/, 'the Welcome card: its white lettering alone');
+  assert.equal(APP.FIDS_SHARED_TILE.KG, TILE_PATH);
+  assert.equal(APP.FIDS_SHARED_EMBLEM.KG, TILE_PATH);
+  assert.deepEqual(APP.FIDS_SHARED_WORDMARK.KG, ['/logos/airlines/us-regional/denver-air-connection-wordmark-dark.svg', '/logos/airlines/us-regional/denver-air-connection-wordmark-light.svg']);
+  assert.equal(APP.FIDS_SHARED_AIRLINE.KG, 'Denver Air Connection');
+  assert.ok(!/'[A-Z]{3}'\s*:\s*'KG'/.test(CORE), 'no designator folds to KG');
+  assert.ok(!/'KG'\s*:\s*\{[^}]*ground/.test(CORE.slice(CORE.indexOf('window._GATE_ORB_LOOKS = {'), CORE.indexOf('};', CORE.indexOf('window._GATE_ORB_LOOKS = {')))), 'no ground written by hand');
+  assert.ok(!fs.existsSync(path.join(ROOT, 'fids-current/logos/symbols/airlines/KG.svg')), 'nothing shadows the tile');
+});
+
+test('the surfaces that ask carrierLogoUrl alone draw its white lettering: the Studio flight list and the sky watermark', () => {
+  assert.match(CORE, /\n  'KG': '\/logos\/airlines\/us-regional\/denver-air-connection-wordmark-light\.svg', +\/\/ Denver Air Connection\n/, 'LOCAL_LOGOS');
+});
+
+test('the flight page of the phone app: its white lettering alone on its navy, as on the Welcome card', () => {
+  // the header is its bar colour #072F67, day and night; the navy half of its tile reads at 1.5 to 1
+  // on it (as on its navy Welcome card), so the header draws the white lettering alone
+  const page = read('fids-current/app.html');
+  const from = page.indexOf('function esc(s){'), to = page.indexOf('// Normalise an aircraft code/model to the livery file code');
+  assert.ok(from > 0 && to > from);
+  const ctx = {};
+  ctx.window = ctx; ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  for (const f of ['js/shared-names.js', 'data/airline-colors.js']) vm.runInContext(read('fids-current/' + f), ctx, { filename: f });
+  vm.runInContext(page.slice(from, to) + '\n;globalThis.__app = { heroBrand: heroBrand, heroColors: heroColors };', ctx, { filename: 'app.html' });
+  const hc = ctx.__app.heroColors('KG');
+  assert.deepEqual([hc.bg, hc.light, hc.night], ['#072F67', false, ''], 'its navy, day and night');
+  assert.ok(ratio('#004B85', hc.bg) < 1.5, 'the navy of its tile on the header');
+  assert.equal(ctx.__app.heroBrand('KG', 'Denver Air Connection', hc.light, [hc.bg]),
+    '<div class="dt-brand wm-alone"><img class="wm" src="/logos/airlines/us-regional/denver-air-connection-wordmark-light.svg" alt="Denver Air Connection"></div>');
+  assert.match(page, /\nconst HERO_LETTERING_ALONE=\{[^}\n]*\bKG:1\}/);
+});
+
+test('the boarding strip and the countdown turn its DAC like the mark of every carrier', () => {
+  // The whole tile is letters and no lettering-free mark was supplied, so the strip and the countdown
+  // draw the tile and turn it like a coin, as they turn every mark (the motion of the boarding sign,
+  // restored for every carrier in v24020): for part of each turn its letters read mirrored, as the p
+  // of Porter and the white letters of Air Europa do. Reduced motion holds it still. Neither table
+  // of those two names a file of its own for it, so both fall to the tile.
+  for (const marker of ['window._BW_EMBLEM = {', 'window._CD_MARK = {']) {
+    const a = CORE.indexOf(marker);
+    assert.ok(a >= 0, marker);
+    assert.ok(!/'KG'/.test(CORE.slice(a, CORE.indexOf('};', a))), marker + ' has no row for it');
+  }
+  assert.ok(CORE.includes("\n        'KG':  '" + TILE_PATH + "',\n"), 'AIRLINE_EMBLEM_FILES, which both ask after their own table');
+  // the turn of the two marks, and the one thing that stills it
+  const CSS = read('fids-current/css/display-overrides.css');
+  assert.match(CSS, /\.g8-bw-clocked \.g8-bw-emblem,\n[^\n]*\.g8-cd-mark \.g8-cd-mark-still \{\n[^}]*animation: g8RondSpin 7s linear infinite !important;/);
+  assert.match(CSS, /@media \(prefers-reduced-motion: reduce\) \{\n[^\n]*\.g8-bw-clocked \.g8-bw-emblem,\n[^\n]*\.g8-cd-mark \.g8-cd-mark-still \{\n\s*animation: none !important;/);
+});
+
+test('its colours: the navies and the green of its drawings, white words on the navies only', () => {
+  assert.match(CORE, /\n  'KG':'#004B85',   \/\/ Denver Air Connection/, 'AIRLINE_ACCENT');
+  assert.match(CORE, /\n  'KG': \{ bg1:'#072F67', bg2:'#051F44', bg3:'#004B85', accent:'#004B85', name:'Denver Air Connection' \},/, 'AIRLINE_BRAND');
+  assert.match(COLORS, /'KG': \{ r1:'#072F67', r1Text:'#FFFFFF', r2:'#004B85', r3:'#52A221', body:'#EEF3F8', bodyText:'#072F67' \}, \/\/ Denver Air Connection/);
+  for (const g of ['#072F67', '#051F44', '#004B85']) assert.ok(ratio('#FFFFFF', g) >= 4.5, 'white words on ' + g);
+  assert.ok(ratio('#FFFFFF', '#52A221') < 4.5, 'the green carries no words');
+  assert.ok(ratio('#072F67', '#EEF3F8') >= 4.5, 'the body');
+  // the navy half of its tile sinks into its navy card, so the card shows its white lettering alone
+  for (const g of ['#072F67', '#051F44']) assert.ok(ratio('#004B85', g) < 3, 'the navy of its tile on ' + g);
+});

@@ -759,10 +759,14 @@ test('the detail: flat hero, night colours for a light carrier, nothing half-emp
   assert.deepEqual(hc('PD'), { bg: '#EFE8DA', ink: '#152C53', light: true, night: '#152C53' });
   assert.equal(hc('AC').night, '');
   // both marks drawn on a light carrier's hero; the theme shows one
-  const hb = new Function('wmUrls', 'esc', 'tileHtml', '_wmOnlyWhite', 'WM_INK', fn('heroBrand') + '; return heroBrand;')(
-    () => ['/d.svg', '/l.svg'], String, () => '', () => false, {});
+  const hb = new Function('wmUrls', 'esc', 'tileHtml', '_wmOnlyWhite', 'WM_INK', 'HERO_LETTERING_ALONE', fn('heroBrand') + '; return heroBrand;')(
+    () => ['/d.svg', '/l.svg'], String, () => '<span class="tile"></span>', () => false, {}, { '9K': 1 });
   assert.match(hb('PD', 'Porter', true), /<img class="wm wm-l" src="\/d\.svg"[^>]*><img class="wm wm-d" src="\/l\.svg"/);
   assert.doesNotMatch(hb('AC', 'Air Canada', false), /wm-l/);
+  // the tile beside the lettering, but where the tile does not stand on the header (HERO_LETTERING_ALONE)
+  assert.match(hb('AC', 'Air Canada', false), /^<div class="dt-brand"><span class="tile"><\/span><img class="wm"/);
+  assert.equal(hb('9K', 'Cape Air', false), '<div class="dt-brand wm-alone"><img class="wm" src="/l.svg" alt="Cape Air"></div>');
+  assert.match(APP, /\n  \.dt-brand\.wm-alone \.wm\{height:34px;\}\n/, 'as tall as the tile (34 px) it stands in for');
 });
 
 test('the detail carries what the boards show: the weather there, the aircraft before it flies', () => {

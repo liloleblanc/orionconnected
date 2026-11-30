@@ -103,7 +103,7 @@ const CARRIERS = {
 // THE CARRIERS OF THE NAME TABLES THAT STILL WEAR THE STAND-IN BLUE, and why. Shrink it, never grow it.
 const NOT_LOOKED_UP = 'not yet read off its own site';
 const UNCONFIRMED = Object.assign(Object.fromEntries(
-  ('2T 3K 4B 4O 4T 5F 7F 8M 8T 9C 9K AN AX BBQ BJ BM C5 CP DO EM EV FP G6 G7 H4 IV IZ JA KA KG KO LF LR MT NF NK '
+  ('2T 3K 4B 4O 4T 5F 7F 8M 8T 9C AN AX BBQ BJ BM C5 CP DO EM EV FP G6 G7 H4 IV IZ JA KA KO LF LR MT NF NK '
     + 'OD OK P4 PA PJ RP S5 SM TW VF W3 W8 XN YX ZG ZP ZW').split(' ').map((c) => [c, NOT_LOOKED_UP])), {
   // its green (#04A64B in an earlier sweep) could not be confirmed: its site answers no automated client
   VB: 'vivaaerobus.com refuses automated clients, so its colours were not confirmed on its own site'
@@ -190,6 +190,12 @@ const hex6 = (s) => {
   return '#' + [f(h + 120), f(h), f(h - 120)].map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
 };
 const squareOf = (html) => (/<span class="tile mono" style="background:([^"]+)">/.exec(html) || [])[1];
+// THE TWO WHOSE TILE DOES NOT STAND ON THEIR HEADER, and why: the flight page draws their white
+// lettering alone (HERO_LETTERING_ALONE in app.html). Grow it only with a reason measured on the header.
+const LETTERING_ALONE = {
+  '9K': 'its gulls on a light blue square, a pale box on its blue #1F4FA2 header',
+  KG: 'the navy #004B85 half of its tile at 1.5 to 1 on its navy #072F67 header'
+};
 const flightPage = (code) => { const hc = APPB.heroColors(code); return { hc, ground: [hc.bg].concat(hc.night ? [hc.night] : []), html: APPB.heroBrand(code, 'Some Airline', hc.light, [hc.bg].concat(hc.night ? [hc.night] : [])) }; };
 
 test('the phone app header: the square of a carrier with no art is never the colour of the header behind it', () => {
@@ -220,11 +226,18 @@ test('the flight page keeps the square of every other page, unless that square s
   // the header (CIEDE2000 under 20) it steps away, clear of it, white letters at 4.5 to 1.
   const AL = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
   const codes = [...new Set([...AL.flatMap((a) => AL.map((b) => a + b)), ...Object.keys(O.NAME), ...Object.keys(O.NAME2), ...Object.keys(AB)])];
-  let kept = 0, away = 0, tiles = 0;
+  let kept = 0, away = 0, tiles = 0, alone = 0;
   const stepped = [];
   for (const code of codes) {
     const { ground, html } = flightPage(code);
     const own = APPB.tileHtml(code);
+    // the two whose tile does not stand on the header (HERO_LETTERING_ALONE in app.html): their white
+    // lettering alone, as on the Welcome card of the boards
+    if (LETTERING_ALONE[code]) {
+      assert.ok(APPB.tileOf(code) && !html.includes(own), code + ': no tile on the header, ' + LETTERING_ALONE[code]);
+      assert.match(html, /^<div class="dt-brand wm-alone"><img class="wm" src="[^"]+-wordmark-light\.svg" alt="Some Airline"><\/div>$/, code);
+      alone++; continue;
+    }
     if (APPB.tileOf(code)) { assert.ok(html.includes(own), code + ': its own tile'); tiles++; continue; }
     const sq = squareOf(html), was = squareOf(own);
     const sinks = ground.some((g) => W._orbDeltaE(hex6(was), hex6(g)) < 20);
@@ -234,7 +247,8 @@ test('the flight page keeps the square of every other page, unless that square s
     for (const g of ground) assert.ok(W._orbDeltaE(hex6(sq), hex6(g)) >= 20, code + ': ' + sq + ' on ' + g);
     assert.ok(contrast('#FFFFFF', hex6(sq)) >= 4.5, code + ': ' + sq + ' white at ' + contrast('#FFFFFF', hex6(sq)).toFixed(2));
   }
-  assert.equal(kept + away + tiles, codes.length);
+  assert.equal(kept + away + tiles + alone, codes.length);
+  assert.equal(alone, Object.keys(LETTERING_ALONE).length, 'each of the two is a code the test walks');
   assert.ok(codes.length >= 1296 && kept >= 1000, codes.length + ' codes, ' + kept + ' kept, ' + away + ' stepped away, ' + tiles + ' tiles');
   // the ones that step: the seven, LATAM Colombia on its indigo, and codes with no colours whose square
   // came within 20 of the house navy of the header

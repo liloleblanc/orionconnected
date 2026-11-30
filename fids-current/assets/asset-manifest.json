@@ -2,10 +2,10 @@
   "_meta": {
     "description": "Unified, browsable catalog of all static assets. Regenerable data per docs/ARCHITECTURE.md — run python3 scripts/assets/build-manifest.py fids-current; never hand-edit.",
     "generator": "scripts/assets/build-manifest.py",
-    "total": 3040,
+    "total": 3051,
     "by_category": {
       "ad": 9,
-      "airline": 1240,
+      "airline": 1251,
       "background": 193,
       "brand": 5,
       "hotel": 971,
@@ -4516,6 +4516,39 @@
       "ext": "svg"
     },
     {
+      "path": "/logos/airlines/european/lufthansa-100-years.svg",
+      "file": "lufthansa-100-years.svg",
+      "category": "airline",
+      "subcategory": "european",
+      "group": "Airlines — European",
+      "name": "lufthansa 100 years",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/airlines/european/lufthansa-city-airlines-wordmark-dark.svg",
+      "file": "lufthansa-city-airlines-wordmark-dark.svg",
+      "category": "airline",
+      "subcategory": "european",
+      "group": "Airlines — European",
+      "name": "lufthansa city airlines wordmark dark",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/airlines/european/lufthansa-city-airlines-wordmark-light.svg",
+      "file": "lufthansa-city-airlines-wordmark-light.svg",
+      "category": "airline",
+      "subcategory": "european",
+      "group": "Airlines — European",
+      "name": "lufthansa city airlines wordmark light",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
       "path": "/logos/airlines/european/lufthansa-monochrome-white.svg",
       "file": "lufthansa-monochrome-white.svg",
       "category": "airline",
@@ -7326,9 +7359,9 @@
       "category": "airline",
       "subcategory": "tile",
       "group": "Airline tile logos (row icons)",
-      "name": "Air Nostrum",
-      "iata": "VL",
-      "country": "Spain",
+      "name": "Airnorth",
+      "iata": "TL",
+      "country": "Australia",
       "ext": "svg"
     },
     {
@@ -8058,6 +8091,17 @@
       "ext": "svg"
     },
     {
+      "path": "/logos/airline-tiles/DenverAirConnection-Emblem.svg",
+      "file": "DenverAirConnection-Emblem.svg",
+      "category": "airline",
+      "subcategory": "tile",
+      "group": "Airline tile logos (row icons)",
+      "name": "DenverAirConnection Emblem",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
       "path": "/logos/airline-tiles/DHL.svg",
       "file": "DHL.svg",
       "category": "airline",
@@ -8762,6 +8806,17 @@
       "ext": "svg"
     },
     {
+      "path": "/logos/airline-tiles/KAP.svg",
+      "file": "KAP.svg",
+      "category": "airline",
+      "subcategory": "tile",
+      "group": "Airline tile logos (row icons)",
+      "name": "KAP",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
       "path": "/logos/airline-tiles/KHV.svg",
       "file": "KHV.svg",
       "category": "airline",
@@ -8925,6 +8980,17 @@
       "iata": "",
       "country": "",
       "ext": "png"
+    },
+    {
+      "path": "/logos/airline-tiles/LufthansaCityAirlines-Emblem.svg",
+      "file": "LufthansaCityAirlines-Emblem.svg",
+      "category": "airline",
+      "subcategory": "tile",
+      "group": "Airline tile logos (row icons)",
+      "name": "LufthansaCityAirlines Emblem",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
     },
     {
       "path": "/logos/airline-tiles/LXJ.svg",
@@ -12062,6 +12128,39 @@
       "ext": "svg"
     },
     {
+      "path": "/logos/airlines/us-regional/cape-air-emblem.svg",
+      "file": "cape-air-emblem.svg",
+      "category": "airline",
+      "subcategory": "us-regional",
+      "group": "Airlines — US regional",
+      "name": "cape air emblem",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/airlines/us-regional/cape-air-wordmark-dark.svg",
+      "file": "cape-air-wordmark-dark.svg",
+      "category": "airline",
+      "subcategory": "us-regional",
+      "group": "Airlines — US regional",
+      "name": "cape air wordmark dark",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/airlines/us-regional/cape-air-wordmark-light.svg",
+      "file": "cape-air-wordmark-light.svg",
+      "category": "airline",
+      "subcategory": "us-regional",
+      "group": "Airlines — US regional",
+      "name": "cape air wordmark light",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
       "path": "/logos/airlines/us-regional/comair-logo.jpg",
       "file": "comair-logo.jpg",
       "category": "airline",
@@ -12071,6 +12170,28 @@
       "iata": "",
       "country": "",
       "ext": "jpg"
+    },
+    {
+      "path": "/logos/airlines/us-regional/denver-air-connection-wordmark-dark.svg",
+      "file": "denver-air-connection-wordmark-dark.svg",
+      "category": "airline",
+      "subcategory": "us-regional",
+      "group": "Airlines — US regional",
+      "name": "denver air connection wordmark dark",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/airlines/us-regional/denver-air-connection-wordmark-light.svg",
+      "file": "denver-air-connection-wordmark-light.svg",
+      "category": "airline",
+      "subcategory": "us-regional",
+      "group": "Airlines — US regional",
+      "name": "denver air connection wordmark light",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
     },
     {
       "path": "/logos/airlines/us-regional/endeavor-air-monochrome-black.svg",
