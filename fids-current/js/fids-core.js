@@ -20742,7 +20742,7 @@ function _buildV2MapCol(ctx, vars) {
         // The clip is re-rendered with cleanplate5.swift: the clouds that pass behind the removed
         // aircraft are carried through from the frames where they show, so they keep moving and keep
         // their texture (the first render's per-frame fill smeared them into a glow).
-        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24190" src="/textures/gate-sky-shelf.mp4?v=24190" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24191" src="/textures/gate-sky-shelf.mp4?v=24191" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
         +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
         +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
         +   (_acImg
@@ -20786,7 +20786,7 @@ function _buildV2MapCol(ctx, vars) {
     _aircraftBlock =
         '<div class="v2-rc-shelf v2-rc-shelf-illus"' + _acSkyDelayStyle() + '>'
       +   '<div id="gateCloudsBg"></div>'
-      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24190" src="/textures/gate-sky-shelf.mp4?v=24190" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24191" src="/textures/gate-sky-shelf.mp4?v=24191" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
       +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
       +   _fallbackHold
@@ -21990,7 +21990,7 @@ function uxgGateHtml(ctx) {
       _bwMid = '<span class="g8-bw-u100" aria-hidden="true"' + _u100T + '></span>'
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
-        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24190" width="212" height="161" alt="">';
+        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24191" width="212" height="161" alt="">';
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
@@ -40147,7 +40147,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24190';
+var FIDS_BUILD_TAG = 'v24191';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -67350,9 +67350,48 @@ function _firstRealAdIndex() {
   return 0;
 }
 
+// v24191 — A GATE WITHOUT ITS AD DECK STILL TELLS THE ROTATOR WHEN TO LEAVE.
+// Inside the rotator (rotate.html, tour.html) a gate leaves the screen only on
+// a boundary it posts at or after the dwell, ocGateBoundary, and the tick of the
+// deck above was the only thing that posted one. startGateAds starts the deck
+// only when it finds the centre panel (gateAdCarousel), and the takeovers are
+// drawn without it (NOW BOARDING, FINAL CALL, GATE CLOSED, the countdown before
+// boarding), as are the screens with no departure (the empty gate, an arrival
+// at the door, a gate change notice). A rotation that opened on one of them
+// never started the deck, so nothing was posted and the rotator held the gate
+// to its cap, 140 s at a dwell of 20 s, where a gate with its ads leaves as the
+// first slide to end after the dwell ends. A gate that turns into a takeover
+// once its deck runs was never affected: the tick that finds no centre panel
+// posts and retries each second.
+//
+// So while no deck runs, this clock posts the same boundary every slide length
+// (the 22 s floor the deck holds each slide). It starts where the deck would,
+// on the path of startGateAds that finds no centre panel: the switch to the
+// gate screen (changeScreenType, run by the boot of gids.html before the first
+// gate is drawn) and every paint of a gate with a flight. A beat that finds the
+// deck running stops the clock without posting, so a gate with its ads posts
+// what it did before, all from the deck, and one source runs at a time. It
+// never runs on a wall display (the page is the top window), and it stops at
+// its next beat once the screen is no longer a gate.
+var _GATE_NODECK_BOUNDARY_MS = 22000;
+var _gateNoDeckTimer = null;
+function _gateBoundaryWithoutDeck() {
+  if (window.self === window.top) return;
+  if (_gateAdTimer || _gateNoDeckTimer) return;
+  var beat = function () {
+    _gateNoDeckTimer = null;
+    if (_gateAdTimer) return;
+    if (typeof screenType !== 'undefined' && screenType !== 'gate') return;
+    try { window.parent.postMessage({ ocGateBoundary: true }, '*'); } catch (e) {}
+    _gateNoDeckTimer = setTimeout(beat, _GATE_NODECK_BOUNDARY_MS);
+  };
+  _gateNoDeckTimer = setTimeout(beat, _GATE_NODECK_BOUNDARY_MS);
+}
+
 function startGateAds() {
   var el = document.getElementById('gateAdCarousel');
-  if (!el) return;
+  // v24191 — no centre panel to run: until the deck runs, the clock above posts the boundaries
+  if (!el) { _gateBoundaryWithoutDeck(); return; }
   // After DOM rebuild, always render a real ad first — the FIRST real advert
   // slot, never a blind index 1 (that is the bigcraft map takeover).
   if (!_gateAdIndex) _gateAdIndex = _firstRealAdIndex();
@@ -71718,7 +71757,7 @@ function _renderHeritageCard(el) {
       // sky. The stage is sized in shelf pixels (1em = one shelf pixel, from the sky's height), so
       // every layer keeps the shelf's proportions and speeds at the card's larger size.
       +     '<video class="hcard-skyclip" autoplay muted loop playsinline preload="auto"'
-      +       ' poster="/textures/gate-sky-model.jpg?v=24190" src="/textures/gate-sky-shelf.mp4?v=24190"'
+      +       ' poster="/textures/gate-sky-model.jpg?v=24191" src="/textures/gate-sky-shelf.mp4?v=24191"'
       +       ' onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +     '<div class="hcard-stage">'
       +       '<i class="hcard-l-mid"></i><i class="hcard-l-back"></i>'
