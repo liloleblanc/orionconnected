@@ -371,7 +371,7 @@ test('the floor and, for the names and the positions the weather is asked at, th
     || new RegExp('Object\\.assign\\(\\s*(?:root\\.)?(' + TABLES + ')\\b').test(l) || new RegExp('\\b(' + TABLES + ')\\s*=(?!=)').test(l.replace(/var GATE0 = \{\};/, '')));
   assert.deepEqual(writes, [], 'the floor writes no table of the board\'s');
   // it is one compact table, its size kept down: 173,902 characters at
-  // v24152, 327,000 since v24167 filled it with every airport OurAirports
+  // v24152, 330,576 since v24167 filled it with every airport OurAirports
   // gives an IATA code (positions 3 decimals, names 6 to a line; about 124
   // KB as the browser fetches it, brotli). A table that grows past this is
   // one more look at what it holds.
@@ -611,7 +611,7 @@ function run() {
   }
   // ONE BOARD, IN THE ORDER THAT TRIES ITS TWO NOTES. A row whose code the
   // feed did not send is read from the last three letters of its ICAO code,
-  // and the board notes that code (_placeAmCut) and does not name it from
+  // and the board notes that code (_placeCut) and does not name it from
   // the table. First every such row (the corpus sends 'L' + code for each
   // code), and every code by itself: on a board that has met every code
   // that way and no other, nothing at all may differ from a board without

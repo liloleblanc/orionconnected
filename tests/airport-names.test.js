@@ -701,4 +701,10 @@ test('docs/airport-names.md is the list of every airport the boards name, worldw
   assert.ok(file.includes('\n| APW | Apia |  | Samoa | + |\n'));
   assert.ok(file.includes('\n| YUL | Montréal · Trudeau |  | Canada |  |\n'));
   assert.equal(file.split('\n').filter((ln) => /^\| [A-Z0-9]{3}[ |]/.test(ln)).length, rows.length, 'a line for each');
+  // the screens that print the names, as they are: the destination card left the gate (v24170),
+  // and the gate's hotel card prints them ("Hotels in" the city, js/hotel-list-card.js)
+  assert.equal(file.split('\n')[3], 'the departures and arrivals rows, the belt sign, the companion app and the gate\'s "Hotels in" card.');
+  for (const f of [LIST.OUT, 'docs/licenses/places-data.md', 'scripts/names/airport-list.js', 'fids-current/js/earth-places.js']) {
+    assert.doesNotMatch(fs.readFileSync(path.join(ROOT, f), 'utf8'), /destination card/i, f);
+  }
 });

@@ -1,7 +1,7 @@
 # 9,056 airports have a name on the boards; 6,572 of them from the map's table of places
 
 Every airport the boards print by name, anywhere in the world: the gate's destination and origin, its map label,
-the departures and arrivals rows, the belt sign, the companion app and the destination card.
+the departures and arrivals rows, the belt sign, the companion app and the gate's "Hotels in" card.
 
 - **Name on the boards** is what a departures row prints before the code, in English.
 - **In French** is filled only where a French board prints the name otherwise (a country after a comma is
