@@ -434,6 +434,33 @@ test('every place of the table prints its name on the gate, the gate map, the ro
   }
 });
 
+test('the hotels panel of a row on the phone board names its city in its empty line as in its heading and its cards, in the language of the board; the code only where nothing names it', () => {
+  // (renderHeroHotelsAsync, run: its hotel list stubbed, and the moment it waits for the list
+  // passed at once. Its empty line printed the code for every city, No stays found for LHR.)
+  const B = LIST.board(ROOT);
+  let list = {};
+  B._accorCacheFor = (c) => list[c] || null;
+  B.fetchAccorHotels = () => {};
+  const wait = B.setTimeout;
+  B.setTimeout = (fn) => { fn(); return 0; };
+  const text = (html) => { let s = String(html), was; do { was = s; s = s.replace(/<[^>]*>/g, ' '); } while (s !== was); return s.replace(/\s+/g, ' ').trim(); };
+  const panel = (c, l, hotels) => {
+    B.__setLang(l); list = hotels ? { [c]: { hotels } } : {};
+    const t = { innerHTML: '' };
+    B.renderHeroHotelsAsync({ _locIata: c }, t);
+    return text(t.innerHTML);
+  };
+  try {
+    for (const [c, en, fr] of [['LHR', 'London', 'Londres'], ['SVO', 'Moscow', 'Moscou'], ['PSL', 'Perth, United Kingdom', 'Perth, Royaume-Uni'], ['BQH', 'London', 'Londres'],
+      ['CPS', 'St Louis', 'St Louis'], ['YHU', 'Montréal', 'Montréal'], ['RIH', 'Río Hato', 'Río Hato'], ['QQZ', 'QQZ', 'QQZ']]) {
+      for (const [l, name] of [['en', en], ['fr', fr]]) {
+        assert.equal(panel(c, l), BS.fmt('noStaysFor', l, { CITY: name }), c + ' ' + l + ': the empty line');
+        assert.equal(panel(c, l, [{ name: 'Novotel', brandCode: 'nov' }]), BS.fmt('staysIn', l, { CITY: name }) + ' NOV Novotel ' + name, c + ' ' + l + ': the heading and the card');
+      }
+    }
+  } finally { B.setTimeout = wait; B.__setLang('en'); }
+});
+
 // ── 5. a place the board's tables name, as before ──────────────────────────
 
 test('a place the board\'s tables name prints what it printed, and the 1,055 of the Americas what they printed at v24152; a code no table names prints as the code', () => {
@@ -566,11 +593,13 @@ test('nothing is copied into the board\'s tables, and the photo search and the w
   // the one function is the board's one reading of the table, and every
   // caller outside the feed mapper asks whether it is there
   const calls = CORE.split('\n').filter((ln) => /_placeName\(/.test(ln) && !/^\s*\/\//.test(ln) && !/^function _placeName\(/.test(ln));
-  // (fifteen, each held by what it prints in the tests above: one more, or
-  // one fewer, is a surface to add to them or one that lost its name; the
-  // fifteenth, v24167, keeps the last word of a name that is its own code,
-  // New Ulm at ULM, normalizeDisplayCity)
-  assert.equal(calls.length, 15, calls.length + ' callers');
+  // (fourteen, each held by what it prints in the tests above: one more, or
+  // one fewer, is a surface to add to them or one that lost its name; one of
+  // them, v24167, keeps the last word of a name that is its own code, New
+  // Ulm at ULM, normalizeDisplayCity. The hotels panel of a row on the phone
+  // board, a fifteenth until it named its city in the language of the board,
+  // asks airportCityNameSafe_v21877 instead: its test is above.)
+  assert.equal(calls.length, 14, calls.length + ' callers');
   const mapAt = CORE.indexOf('\nfunction mapADB('), mapper = CORE.slice(mapAt, CORE.indexOf('\n}\n', mapAt));
   for (const ln of calls) assert.ok(/typeof _placeName === 'function'/.test(ln) || mapper.includes(ln), ln.trim().slice(0, 120));
   assert.ok(!/_placeNameAm|_placeAmCut|_PLACE_AM_/.test(CORE), 'the names of v24152 are gone');

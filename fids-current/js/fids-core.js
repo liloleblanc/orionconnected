@@ -51894,11 +51894,23 @@ function renderHeroHotelsAsync(f, target) {
   const renderFromCache = () => {
     const cacheEntry = (typeof _accorCacheFor === 'function') ? _accorCacheFor(f._locIata) : null;
     const list = (cacheEntry && cacheEntry.hotels) || [];
+    // ONE NAME OF THE CITY FOR THE WHOLE PANEL: its heading, the city of a
+    // card whose hotel data gives none, and its empty line. The empty line
+    // printed the code for every city (No stays found for LHR); the heading
+    // printed the English name on a French board (Hébergement à London, where
+    // the rows and the panel of the row print Londres) and cased a code it
+    // had no name for as a word (Xds); and such a card printed the name in
+    // capitals. Now the name the board gives the code in the language of the
+    // board (airportCityNameSafe_v21877: CITY_FR in French, then CITY, then
+    // the table of places, as the panel of the row names it with cityCode),
+    // cased as every city is (tc); the code as the boards print it only
+    // where nothing names it.
+    const _named = (typeof airportCityNameSafe_v21877 === 'function') ? String(airportCityNameSafe_v21877(f._locIata, lang) || '') : '';
+    const cityName = _named ? tc(_named) : _dispIata(f._locIata);
     if (!list.length) {
-      target.innerHTML = '<div class="hero-section-empty">' + BoardStrings.fmt('noStaysFor', lang, { CITY: _dispIata(f._locIata) }) + '</div>';
+      target.innerHTML = '<div class="hero-section-empty">' + BoardStrings.fmt('noStaysFor', lang, { CITY: cityName }) + '</div>';
       return;
     }
-    const cityName = (CITY[f._locIata] || (typeof _placeName === 'function' && _placeName(f._locIata, 'en')) || f._locIata);
     const cards = list.slice(0, 8).map(h => {
       const name = (typeof cleanAccorName === 'function') ? cleanAccorName(h.name) : h.name;
       const brand = (h.brandCode || '').toUpperCase();
@@ -51911,7 +51923,7 @@ function renderHeroHotelsAsync(f, target) {
       </div>`;
     }).join('');
     target.innerHTML = `<div class="hero-detail">
-      <div class="hero-detail-head"><span class="ti ti-bed"></span><span>${BoardStrings.fmt('staysIn', lang, { CITY: tc(cityName) })}</span></div>
+      <div class="hero-detail-head"><span class="ti ti-bed"></span><span>${BoardStrings.fmt('staysIn', lang, { CITY: cityName })}</span></div>
       <div class="hero-hotel-scroll">${cards}</div>
     </div>`;
   };
