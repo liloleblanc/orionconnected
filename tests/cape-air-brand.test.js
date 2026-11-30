@@ -165,6 +165,28 @@ test('the belt draws its name as tall as the names beside it', () => {
   assert.ok(22 * 1.429 <= 44, 'under the ceiling of twice the slot');
 });
 
+test('the row of the board draws its capitals at least as tall as the digits of the flight number', () => {
+  // its capitals read from the art: the C (the leftmost shape of the name) and the A (the tallest)
+  const m = GEN.build(read(DIR + 'cape-air-wordmark-light.svg')), [, , , vh] = m.vb;
+  const boxes = m.shapes[0].polys.map((p) => p.reduce((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [Infinity, Infinity, -Infinity, -Infinity]));
+  const C = boxes.reduce((x, b) => (b[0] < x[0] ? b : x)), A = boxes.reduce((x, b) => (b[3] - b[1] > x[3] - x[1] && b[3] < -60 ? b : x), boxes[0]);
+  const c = (C[3] - C[1]) / vh, a = (A[3] - A[1]) / vh;
+  assert.ok(Math.abs(c - 0.64) < 0.005 && Math.abs(a - 0.70) < 0.005, 'the C fills ' + c.toFixed(4) + ' and the A ' + a.toFixed(4) + ' of the box');
+  // the table of the board (display-overrides.css) and its ceiling, the row less 6 px
+  const CSS = read('fids-current/css/display-overrides.css');
+  const row = CSS.match(/\n#fidsTable \.td-airline \.fids-airline-wordmark\[data-code="9K"\] \{ --wm-h: (\d+)px; \}\n/);
+  assert.ok(row, 'its row in the table');
+  const h = +row[1];
+  assert.ok(/--fids-wordmark-optical-h:\s*25px;/.test(CSS) && CSS.includes('max-height: calc(var(--fids-row-h, 58px) - 6px) !important;'));
+  assert.equal(h, Math.min(25 * 1.429, 36 - 6), 'the 1.429 of the belt on the 25 px default, held by the Small row (36 px less 6)');
+  // the flight number on the Small row: the board fits the type of a cell to 0.72 of its 36 px row
+  // and takes a pixel off (_boardFitCol), 24 px, whose digits the pictures measure 18 px tall. Every
+  // tier scales the row, the type and the lettering together.
+  assert.ok(25 * c < 18 && 25 * a < 18, 'the default: capitals of ' + (25 * c).toFixed(1) + ' to ' + (25 * a).toFixed(1) + ' px');
+  assert.ok(h * c >= 18, 'now: capitals of ' + (h * c).toFixed(1) + ' to ' + (h * a).toFixed(1) + ' px over digits of 18');
+  assert.ok(h * 187.566 / 65.5979 <= 198, 'one line inside the 198 px of the slot');
+});
+
 test('its colours: the blue and the light blue of its emblem, and inks that read', () => {
   assert.match(CORE, /\n  '9K':'#1F4FA2',   \/\/ Cape Air/, 'AIRLINE_ACCENT');
   assert.match(CORE, /\n  '9K': \{ bg1:'#1F4FA2', bg2:'#14346B', bg3:'#255FC2', accent:'#A6D5EC', name:'Cape Air' \},/, 'AIRLINE_BRAND');

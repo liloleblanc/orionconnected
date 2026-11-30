@@ -66423,6 +66423,7 @@ var WELCOME_CARD_LETTER_HEIGHT = {
   '9K':  0.70,  // Cape Air: one line, the descender of its p under the baseline
   'PD':  0.72,  // porter: a descender below, an ascender above
   'AV':  0.73,  // avianca: lower case with no ascender, under the dot of its i
+  'VL':  0.77,  // Lufthansa City Airlines: one line, its capitals L and A to their baseline, the y of City under it
   'KG':  0.49,  // Denver Air Connection: the capitals of Denver Air, under its arc, over CONNECTION
   'QK':  0.84   // Jazz: a script with a long tail
 };

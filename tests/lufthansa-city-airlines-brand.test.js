@@ -102,6 +102,35 @@ test('the surfaces that ask carrierLogoUrl alone draw its white lettering: the S
   assert.match(CORE, /\n  'VL': '\/logos\/airlines\/european\/lufthansa-city-airlines-wordmark-light\.svg', +\/\/ Lufthansa City Airlines\n/, 'LOCAL_LOGOS');
 });
 
+test('the Welcome card: its capitals fill 0.77 of the lettering, so the greeting comes down to them', () => {
+  // read from the art with the sampler the orb tables are made with: the L of Lufthansa (the first
+  // shape of the file, its first letter) and the A of Airlines (the sixth shape), capitals to their
+  // baseline, as a share of the box. The C of City overshoots them and the y of City is the one
+  // descender, the foot of the box.
+  const m = GEN.build(read(DIR + 'lufthansa-city-airlines-wordmark-light.svg')), [vx, , , vh] = m.vb;
+  const box = (p) => p.reduce((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [Infinity, Infinity, -Infinity, -Infinity]);
+  const L = box(m.shapes[0].polys[0]), A = box(m.shapes[5].polys[0]);
+  assert.ok(Math.abs(L[0] - vx) < 0.5, 'the L is the first letter of the lettering');
+  for (const [name, b] of [['L', L], ['A', A]]) {
+    const share = (b[3] - b[1]) / vh;
+    assert.ok(Math.abs(share - 0.77) < 0.005, 'the ' + name + ' fills ' + share.toFixed(4) + ' of the box');
+  }
+  assert.match(CORE, /\n  'VL':  0\.77,  \/\/ Lufthansa City Airlines: [^\n]+\n/, 'WELCOME_CARD_LETTER_HEIGHT');
+  // The card at 1680 x 1050 (its 770 px, the greeting at 78 px): the lettering, 10.86 times as wide as it
+  // is tall, is held by the width beside its tile, as British Airways is. Without its letter height the
+  // card took the whole box for letters and kept the greeting over them; with it the lettering keeps its
+  // size and the greeting comes down until its capitals (0.72 of its size) are no taller than these.
+  const a = CORE.indexOf('\nfunction _welcomeCardSizes(');
+  const sizes = new Function(CORE.slice(a + 1, CORE.indexOf('\n}\n', a) + 2) + '; return _welcomeCardSizes;')();
+  const at = { W: 770, base: 78, gap: 28, emblem: true, emblemAspect: 1, wordmarkAspect: 3986.113 / 367.21 };
+  const before = sizes(at), after = sizes(Object.assign({ letterHeight: 0.77 }, at));
+  assert.ok(Math.abs(after.wordmark - before.wordmark) < 1e-9, 'the lettering keeps its size: ' + after.wordmark.toFixed(1) + ' px');
+  assert.equal(before.phrase, 78);
+  assert.ok(0.77 * before.wordmark < 0.72 * before.phrase, 'before: capitals ' + (0.77 * before.wordmark).toFixed(1) + ' px under the greeting at ' + (0.72 * 78).toFixed(1));
+  assert.ok(after.phrase < 78 && 0.72 * after.phrase <= after.letters + 1e-9,
+    'after: the greeting at ' + after.phrase + ' px, its capitals ' + (0.72 * after.phrase).toFixed(1) + ' px, the capitals of the name ' + after.letters.toFixed(1) + ' px');
+});
+
 test('its colours: the navy of Lufthansa, the yellow of its tile, the blue grey of its lettering', () => {
   assert.match(CORE, /\n  'VL':'#05164D',   \/\/ Lufthansa City Airlines/, 'AIRLINE_ACCENT');
   assert.match(CORE, /\n  'VL': \{ bg1:'#05164D', bg2:'#030D2E', bg3:'#0A2470', accent:'#FFAD00', name:'Lufthansa City Airlines' \},/, 'AIRLINE_BRAND');

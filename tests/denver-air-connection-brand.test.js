@@ -129,6 +129,38 @@ test('the flight page of the phone app: its white lettering alone on its navy, a
   assert.match(page, /\nconst HERO_LETTERING_ALONE=\{[^}\n]*\bKG:1\}/);
 });
 
+test('the capitals of Denver Air: 0.49 of the lettering, the share the header and the row are sized by', () => {
+  // read from the white cut with the sampler the orb tables are made with: the D (the fifth shape)
+  // and the A of Air (the third), capitals to their baseline, as a share of the box
+  const m = GEN.build(read(DIR + 'denver-air-connection-wordmark-light.svg')), [, , , vh] = m.vb;
+  const box = (p) => p.reduce((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [Infinity, Infinity, -Infinity, -Infinity]);
+  const D = box(m.shapes[4].polys[0]), A = box(m.shapes[2].polys[0]);
+  assert.ok(D[0] < 0.5, 'the D is the first letter of the lettering');
+  const d = (D[3] - D[1]) / vh, a = (A[3] - A[1]) / vh;
+  assert.ok(d > 0.48 && d < 0.49 && a > 0.49 && a < 0.505, 'the D fills ' + d.toFixed(4) + ' and the A ' + a.toFixed(4) + ' of the box');
+  const f = 0.49;
+  // THE FLIGHT PAGE OF THE PHONE APP: the flight number is 30 px, its capitals 0.72 of that. The
+  // lettering alone is drawn as the Welcome card draws a lettering whose letters fill part of its
+  // box beside its greeting, its letters 0.8 of the type: 0.8 x 30 / 0.49 = 49 px. At 34 px, the
+  // height of Cape Air alone, Denver Air stood 16.5 px under capitals of 21.6; at 49 px it is 23.8.
+  const page = read('fids-current/app.html');
+  assert.match(page, /\n  \.dt-hero \.flt\{font-size:30px;/, 'the flight number of the header');
+  assert.match(page, /\n  \.dt-brand\.wm-alone \.wm\{height:34px;\}\n/, 'the lettering alone of Cape Air keeps its height');
+  const rule = page.match(/\n  \.dt-brand\.wm-alone img\.wm\[src\*="denver-air-connection-wordmark"\]\{height:(\d+)px;\}\n/);
+  assert.ok(rule, 'its own height on the header');
+  const h = +rule[1];
+  assert.equal(h, Math.round(0.8 * 30 / f));
+  assert.ok(34 * d < 0.72 * 30 && h * d >= 0.72 * 30, 'Denver Air ' + (34 * d).toFixed(1) + ' px before, ' + (h * d).toFixed(1) + ' px now, over capitals of ' + (0.72 * 30).toFixed(1));
+  assert.ok(h * 406.97 / 137.73 <= 0.58 * 320, 'inside the 58vw the header gives a lettering on a 320 px phone');
+  // THE ROW OF THE BOARD: the stacked lockup at its own height, as Air Inuit (WestJet 30 px), the most
+  // the row holds on Small (its 36 px less 6): Denver Air 14.6 px where the 25 px default gave it 12.2.
+  const CSS = read('fids-current/css/display-overrides.css');
+  const wmh = (code) => +(CSS.match(new RegExp('\\n#fidsTable \\.td-airline \\.fids-airline-wordmark\\[data-code="' + code + '"\\] \\{ --wm-h: (\\d+)px; \\}\\n')) || [])[1];
+  assert.equal(wmh('KG'), 30);
+  assert.equal(wmh('KG'), wmh('3H'), 'the height of the other stacked lockup of the row');
+  assert.ok(CSS.includes('max-height: calc(var(--fids-row-h, 58px) - 6px) !important;') && wmh('KG') === 36 - 6, 'the ceiling of the Small row');
+});
+
 test('the boarding strip and the countdown turn its DAC like the mark of every carrier', () => {
   // The whole tile is letters and no lettering-free mark was supplied, so the strip and the countdown
   // draw the tile and turn it like a coin, as they turn every mark (the motion of the boarding sign,

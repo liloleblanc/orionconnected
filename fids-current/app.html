@@ -424,6 +424,11 @@
   .dt-brand .wm{height:22px;}
   /* the lettering alone (HERO_LETTERING_ALONE): as tall as the tile it stands in for */
   .dt-brand.wm-alone .wm{height:34px;}
+  /* Denver Air Connection: its capitals fill 0.49 of its lettering (WELCOME_CARD_LETTER_HEIGHT in
+     fids-core.js), so at 34px Denver Air stood 16.5px under the 30px flight number, whose capitals
+     are 21.6px. Drawn as the Welcome card draws such lettering beside its greeting, its letters at
+     0.8 of the type: 0.8 x 30 / 0.49 = 49px, Denver Air 23.8px, 145px wide. */
+  .dt-brand.wm-alone img.wm[src*="denver-air-connection-wordmark"]{height:49px;}
   .dt-brand img.wm{max-width:58vw;object-position:center;}
   .dt-brand span.wm{width:160px;-webkit-mask-position:center;mask-position:center;}
   .dt-name{font-size:17px;font-weight:750;}
