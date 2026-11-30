@@ -6916,8 +6916,8 @@ async function setGateBg(bgDiv, locIata) {
 
   // 3. Openverse — city photo fallback, credited (v24037: the Wikipedia
   // step that stood before it is gone — no licence or author to credit)
-  // (the tables alone, as before: a name of the table of the Americas is
-  // never searched for a picture, _placeNameAm)
+  // (the tables alone, as before: a name of the table of places is
+  // never searched for a picture, _placeName)
   var cityName = CITY[locIata] || _cityForIata(locIata, true) || '';
   if (cityName) {
     var ov = await fetchOpenversePhoto(cityName);
@@ -9481,6 +9481,9 @@ function _destFlipStops(stops, kind, cls) {
     if (!Array.isArray(stops) || stops.length < 2) return null;
     var items = stops.map(function (s) {
       var ia = String((s && s.iata) || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+      // (v24195: four letters are an ICAO code, never cut: _icaoIata. A stop
+      // coded TNCA would flip to Tin City.)
+      if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String((s && s.iata) || '').trim())) ia = _icaoIata(s.iata);
       // Feeds that NAME a via-stop without its code (TPA name-only legs,
       // YYZ routes[] without .code) left ia = '' here — and because the
       // chip is all-or-nothing, ONE such leg hid the (XXX) chip on the
@@ -12469,6 +12472,9 @@ function _opEvRefresh(home, rows) {
 var _REGIONAL_MAX_KM = { 'PB': 1900, 'WR': 1900, 'QK': 2900, '9M': 1900 };
 function _apLatLngFor(iata) {
   var c = String(iata || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+  // (v24195: four letters are an ICAO code, never cut: _icaoIata. TNCA
+  // would measure a route from Aruba as one from Tin City.)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) c = _icaoIata(iata);
   if (!c) return null;
   try { if (typeof GATE_AP !== 'undefined' && GATE_AP[c]) return GATE_AP[c]; } catch (e) {}
   try { if (typeof AIRPORT_COORDS !== 'undefined' && AIRPORT_COORDS[c]) return AIRPORT_COORDS[c]; } catch (e) {}
@@ -14012,9 +14018,9 @@ function renderMobileGateHtml(ctx) {
 
   // Home airport (origin for a departure) + destination — cleaned of trailing "(code)" and cased
   function _cleanCity(s){
-    // (a second argument, true: the text is a name of the table of the
-    // Americas with where the place is after a comma, LONDON, KY, and
-    // keeps it: _placeNameAm)
+    // (a second argument, true: the text is a name of the table of places
+    // with where the place is after a comma, LONDON, KY, and keeps it:
+    // _placeName)
     var _keepWhere = arguments.length > 1 && arguments[1] === true;
     s = String(s || '').trim();
     // v23938 — our own labels end ' | CODE' (formatCityIata), and tc() above
@@ -14051,7 +14057,7 @@ function renderMobileGateHtml(ctx) {
   var _homeRaw = (typeof CITY !== 'undefined' && CITY[_homeIata]) ? CITY[_homeIata] : (_cityForIata(_homeIata) || _homeIata);
   var _homeCity = _cleanCity(_homeRaw) || _homeIata;
   var _destAmWhere = false;
-  try { _destAmWhere = !!destIata && typeof _placeNameAm === 'function' && /,/.test(_placeNameAm(destIata, 'en')); } catch (eAm) { _destAmWhere = false; }
+  try { _destAmWhere = !!destIata && typeof _placeName === 'function' && /,/.test(_placeName(destIata, 'en')); } catch (eAm) { _destAmWhere = false; }
   var _destCity = _cleanCity(dest, _destAmWhere) || destIata || '—';
 
   // Status as plain coloured text (no pill)
@@ -14099,8 +14105,8 @@ function renderMobileGateHtml(ctx) {
       var _fromCity = '', _fromAm = '';
       if (_fromIata && typeof CITY !== 'undefined' && CITY[_fromIata]) _fromCity = CITY[_fromIata];
       else if (_fromIata && AP[_fromIata] && AP[_fromIata].city) _fromCity = AP[_fromIata].city;
-      // (a place of the Americas that neither table names: _placeNameAm)
-      else if (_fromIata && typeof _placeNameAm === 'function' && (_fromAm = _placeNameAm(_fromIata, 'en'))) _fromCity = _fromAm;
+      // (a place that neither table names: _placeName)
+      else if (_fromIata && typeof _placeName === 'function' && (_fromAm = _placeName(_fromIata, 'en'))) _fromCity = _fromAm;
       else _fromCity = _inb.origin || '';
       _fromCity = _cleanCity(_fromCity, !!_fromAm);
       // v23962 — with the airport's name where the city has two of ours
@@ -18300,8 +18306,8 @@ function _buildV2AircraftCol(ctx, vars) {
     try {
       if (_fromIata && typeof CITY !== 'undefined' && CITY[_fromIata]) _fromCity = CITY[_fromIata];
       else if (_fromIata && typeof AP !== 'undefined' && AP[_fromIata] && AP[_fromIata].city) _fromCity = AP[_fromIata].city;
-      // (a place of the Americas that neither table names: _placeNameAm)
-      else if (_fromIata && typeof _placeNameAm === 'function' && _placeNameAm(_fromIata, 'en')) _fromCity = _placeNameAm(_fromIata, 'en');
+      // (a place that neither table names: _placeName)
+      else if (_fromIata && typeof _placeName === 'function' && _placeName(_fromIata, 'en')) _fromCity = _placeName(_fromIata, 'en');
       else _fromCity = inboundFlight.origin || '';
       if (typeof tc === 'function') _fromCity = tc(_fromCity);
       // v23962 — with the airport's name where the city has two of ours
@@ -18809,7 +18815,7 @@ function _buildV2AircraftCol(ctx, vars) {
         // to the bare code. _cityForIata does the whole chain properly.
         // (a row with no code, whose words stand in for one here, reads the
         // tables alone, as the rows do: this shelf prints it as it did before
-        // the table of the Americas was read, _placeNameAm)
+        // the table of places was read, _placeName)
         _destCityName = _cityForIata(_dIata, !locIata);
         if (typeof normalizeDisplayCity === 'function') _destCityName = normalizeDisplayCity(_destCityName, _dIata, !locIata);
         // v23962 — 'Toronto · Billy Bishop' where the city has two of ours,
@@ -19302,7 +19308,7 @@ function _buildV2MapCol(ctx, vars) {
         if (_ocFeedCity) _origCity = _ocFeedCity;
         else if (_origIata && typeof CITY !== 'undefined' && CITY[_origIata]) _origCity = CITY[_origIata];
         else if (_origIata && typeof AP !== 'undefined' && AP[_origIata] && AP[_origIata].city) _origCity = AP[_origIata].city;
-        else if (_origIata && typeof _placeNameAm === 'function' && _placeNameAm(_origIata, 'en')) _origCity = _placeNameAm(_origIata, 'en');
+        else if (_origIata && typeof _placeName === 'function' && _placeName(_origIata, 'en')) _origCity = _placeName(_origIata, 'en');
         else _origCity = _ib.origin || '';
         if (typeof tc === 'function') _origCity = tc(_origCity);
         // v23962 — the airport's name where the city has two of ours (the
@@ -20764,7 +20770,7 @@ function _buildV2MapCol(ctx, vars) {
         // The clip is re-rendered with cleanplate5.swift: the clouds that pass behind the removed
         // aircraft are carried through from the frames where they show, so they keep moving and keep
         // their texture (the first render's per-frame fill smeared them into a glow).
-        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24194" src="/textures/gate-sky-shelf.mp4?v=24194" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24196" src="/textures/gate-sky-shelf.mp4?v=24196" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
         +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
         +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
         +   (_acImg
@@ -20808,7 +20814,7 @@ function _buildV2MapCol(ctx, vars) {
     _aircraftBlock =
         '<div class="v2-rc-shelf v2-rc-shelf-illus"' + _acSkyDelayStyle() + '>'
       +   '<div id="gateCloudsBg"></div>'
-      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24194" src="/textures/gate-sky-shelf.mp4?v=24194" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24196" src="/textures/gate-sky-shelf.mp4?v=24196" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
       +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
       +   _fallbackHold
@@ -22012,7 +22018,7 @@ function uxgGateHtml(ctx) {
       _bwMid = '<span class="g8-bw-u100" aria-hidden="true"' + _u100T + '></span>'
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
-        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24194" width="212" height="161" alt="">';
+        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24196" width="212" height="161" alt="">';
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
@@ -32512,8 +32518,8 @@ try { if (typeof window !== 'undefined') window.AP = AP; } catch (e) {}
 // chain lives in one place: the curated city name, else the airport's own name
 // with the boilerplate trimmed off ('Dublin Airport' -> 'Dublin'), else the
 // code itself so a label is never empty.
-// (tablesOnly: the tables alone, as it was before the table of the Americas
-// was read here. The photo search asks so: _placeNameAm below.)
+// (tablesOnly: the tables alone, as it was before the table of places
+// was read here. The photo search asks so: _placeName below.)
 function _cityForIata(iata, tablesOnly) {
   var code = String(iata || '').toUpperCase();
   if (!code) return '';
@@ -32527,43 +32533,70 @@ function _cityForIata(iata, tablesOnly) {
         .trim() || code;
     }
   } catch (e2) {}
-  // a place of the Americas that neither table names, in English as CITY is
+  // a place that neither table names, in English as CITY is
   if (tablesOnly !== true) {
-    try { var am = (typeof _placeNameAm === 'function') ? _placeNameAm(code, 'en') : ''; if (am) return am; } catch (e3) {}
+    try { var am = (typeof _placeName === 'function') ? _placeName(code, 'en') : ''; if (am) return am; } catch (e3) {}
   }
   return code;
 }
 try { if (typeof window !== 'undefined') window._cityForIata = _cityForIata; } catch (e) {}
 
-// ── A PLACE OF THE AMERICAS THAT CITY AND CITY_FR DO NOT NAME ─────────────
+// ── A PLACE THAT CITY AND CITY_FR DO NOT NAME, ANYWHERE ───────────────────
 // A gate to Rio Hato in Panama printed Rih as its destination and To RIH on
 // its map: the code itself, because neither table names RIH. The map under
 // the rows has had a name for it since v24070 (js/earth-places.js NAME, from
-// OurAirports), with the names of 1,055 places of North, Central and South
-// America and the Caribbean that the tables do not name, and no other screen
-// could read them. Every board page now loads that file before this one, and
-// this function is the one place that reads it: the name of a code of the
-// Americas that CITY and CITY_FR do not name, in capitals as CITY writes its
-// names, or an empty string.
+// OurAirports), and v24152 let every screen read the names of the 1,055
+// places of the Americas there. Elsewhere the code was still printed: Apia
+// read Apw on the gates at Sydney, Abidjan Abj at JFK, and a gate at Orlando
+// to St. Louis Downtown (CPS), an airfield no table named at all, read CPS.
+// Since v24196 the table names every airport OurAirports gives an IATA code
+// to (6,572 places the tables do not name), and this function answers for
+// every one of them, worldwide. Every board page loads that file before this
+// one, and this function is the one place that reads it: the name of a code
+// that CITY and CITY_FR do not name, in capitals as CITY writes its names,
+// or an empty string.
 // The table gives the name itself (its label): where the name is another
 // place too, with its state, province or country after a comma, as the map
 // prints it (LONDON, KY for LOZ, the country in the language asked for);
 // where the place is a second airport of a city CITY names, the name
-// CITY_FR gives that city in French (DET is DÉTROIT on a French board).
+// CITY_FR gives that city in French (DET is DÉTROIT on a French board, BQH
+// LONDRES).
 // It is read last, after CITY, CITY_FR and AP: by airportCityNameSafe_v21877
 // in the language asked for, by _cityForIata in English as CITY is, and by
 // the few lines that read CITY directly to print a place (the feed mapper,
 // the inbound lines of the gate, the gate map, the weather card, the ads).
 // NOTHING IS COPIED INTO CITY. The name indexes that find the code of a row
 // with no code, the reading of a last word as a code, the photo search and
-// the weather query read the tables alone, as before; a page that has not
-// loaded the file prints as before; and a place outside the Americas is
-// never answered here, so it prints as before too.
+// the weather query read the tables alone, as before; and a page that has
+// not loaded the file prints as before.
+// THE FEED WORDS, LAST. A code no table names at all (one OurAirports gives
+// no airport, a city code, a railway station or a new airport) takes the
+// place the feed row itself gave it, in the airport name it sent with its
+// code: the longest run of its first words that names a place the tables
+// already name for another code (CITY, CITY_FR, the table of places), read
+// as the tables are, without accents, case, punctuation or St and Saint
+// (New York for New York JFK, Tulum for Tulum Intl, Alexandria for
+// ALEXANDRIA INTL, Abidjan for Abidjan Felix Houphouet-Boigny). Words that
+// name no such place are left alone, so an airport named for a person
+// never prints as a place (Queen Alia, Benazir Bhutto, Wiley Post, Bob
+// Hope), nor do the short forms of the airport words the feeds send (Intl,
+// Fld, Natl and their kin): those are no place. Never a code (ISL, in
+// capitals), never a word of an airport (Field, Base, AFB, Heliport ...),
+// never a list (a comma, a slash). Noted as the feed mapper reads the row
+// (_placeFeedName), for a code the feed sent in its IATA field and never
+// one cut from an ICAO code.
+// A CARD WHOSE SCAN CODE OPENS THE PHONE APP NAMES A CODE BY THE TABLES
+// ALONE. The hotel card (js/hotel-list-card.js) asks with noFeed, the third
+// argument here and the fourth of airportCityNameSafe_v21877: its scan code
+// opens the phone app, which names a code by its own tables and the table
+// of places and never sees the words of a feed row, so a card named from
+// those words alone opened nothing there (Hotels in Ottawa for XDS, sent as
+// Ottawa Train Station). The rows and the gate keep the words.
 // A CODE THE FEED NEVER SENT takes no name here. The feed mapper reads a row
 // with no IATA code by the last three letters of its ICAO code, which
 // outside the United States and Canada is often the code of another place
 // (Belgrade, LYBE, reads YBE, Uranium City; Geneva, LSGG, reads SGG,
-// Sermiligaaq). Such a code is noted (_placeAmCut) and prints as it did
+// Sermiligaaq). Such a code is noted (_placeCut) and prints as it did
 // before.
 // A CODE THE FEED HAS ITSELF SENT OUTRANKS THAT NOTE. The note alone lasted
 // as long as the page, and a page lives for weeks: one row with CYHI and no
@@ -32580,24 +32613,74 @@ try { if (typeof window !== 'undefined') window._cityForIata = _cityForIata; } c
 // WHERE NO NAME OF A COUNTRY CAN BE HAD (a browser with no
 // Intl.DisplayNames) the name prints bare, never with the two letters of
 // the country: the table decides (label).
-// (tests/americas-airport-names.test.js, tests/earth-places.test.js; the
-// list of them all: docs/airport-names-americas.md)
-var _PLACE_AM_CUT = {}, _PLACE_AM_SENT = {};
-function _placeAmCut(code, sent) {
+// (tests/airport-names.test.js, tests/airport-names-guard.test.js,
+// tests/earth-places.test.js; the list of them all: docs/airport-names.md)
+var _PLACE_CUT = {}, _PLACE_SENT = {}, _PLACE_FEED = {};
+function _placeCut(code, sent) {
   var c = String(code || '').toUpperCase();
-  if (/^[A-Z]{3}$/.test(c)) (sent === true ? _PLACE_AM_SENT : _PLACE_AM_CUT)[c] = true;
+  if (/^[A-Z]{3}$/.test(c)) (sent === true ? _PLACE_SENT : _PLACE_CUT)[c] = true;
 }
-function _placeNameAm(code, langOverride) {
+// a name as the tables are compared: no accents, case, apostrophes or
+// other punctuation, and St for Saint
+function _placeFold(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u0027\u2019\u02bc]/g, '')
+    .toUpperCase().replace(/[^A-Z0-9]+/g, ' ').replace(/\b(SAINTE?|STE?)\b/g, 'ST').trim();
+}
+// the places CITY, CITY_FR and the names of the table of places (names,
+// handed in by _placeName, the one reader of that table) name, folded
+var _PLACE_KNOWN = null, _PLACE_KNOWN_OF = null;
+function _placeKnown(k, names) {
+  if (!_PLACE_KNOWN || _PLACE_KNOWN_OF !== names) {
+    var o = {};
+    [CITY, CITY_FR, names || {}].forEach(function (t) { Object.keys(t).forEach(function (c) { var f = _placeFold(t[c]); if (f) o[f] = true; }); });
+    _PLACE_KNOWN = o; _PLACE_KNOWN_OF = names;
+  }
+  return Object.prototype.hasOwnProperty.call(_PLACE_KNOWN, k);
+}
+// the place in the airport name a feed sent with a code, or an empty string
+function _placeFeedWords(words, names) {
+  var s = String(words || '').replace(/\s+/g, ' ').trim();
+  if (!s || s.length > 80 || /[,\/\\;|()]/.test(s) || /^[A-Z]{2,4}$/.test(s)) return '';
+  var w = s.split(' ');
+  for (var k = Math.min(w.length, 6); k >= 1; k--) {
+    var run = w.slice(0, k).join(' ').replace(/[.\u2019\u0027-]+$/, '');
+    if (run.length < 3 || run.length > 40 || /^[A-Z]{2,4}$/.test(run)) continue;
+    if (!/^[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u017e][A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u017e .\u2019\u0027-]*$/.test(run)) continue;
+    if (/\b(?:Airport|Airfield|Aerodrome|Airstrip|Arpt|Intl|International|Regional|Municipal|Field|Base|AFB|Heliport|Helipad|Seaplane|Terminal|Station)\b/i.test(run)) continue;
+    if (_placeKnown(_placeFold(run), names)) return run;
+  }
+  return '';
+}
+// (the words are kept as the feed sent them, the first four kinds of them
+// for a code, and read when a name is asked: the first that names a place)
+function _placeFeedName(code, words) {
+  var c = String(code || '').toUpperCase(), w = String(words || '').trim();
+  if (!/^[A-Z]{3}$/.test(c) || !w) return;
+  var a = Object.prototype.hasOwnProperty.call(_PLACE_FEED, c) ? _PLACE_FEED[c] : (_PLACE_FEED[c] = []);
+  if (a.length < 4 && a.indexOf(w) < 0) a.push(w);
+}
+function _placeName(code, langOverride, noFeed) {
   var c = String(code || '').toUpperCase();
-  if (!/^[A-Z]{3}$/.test(c) || (_PLACE_AM_CUT[c] === true && _PLACE_AM_SENT[c] !== true)) return '';
+  if (!/^[A-Z]{3}$/.test(c) || (_PLACE_CUT[c] === true && _PLACE_SENT[c] !== true)) return '';
   try {
     var P = (typeof window !== 'undefined') ? window.FIDS_EARTH_PLACES : null;
     if (!P || typeof P.label !== 'function') return '';
     if ((typeof CITY !== 'undefined' && CITY[c]) || (typeof CITY_FR !== 'undefined' && CITY_FR[c])) return '';
     var lg = langOverride || (typeof getLang === 'function' ? getLang() : (typeof lang !== 'undefined' ? lang : 'en'));
+    // (v24196: the code the boards print for one of their own airports, MET
+    // for YHU, host-airport.js, is that airport; OurAirports gives MET to
+    // Moreton in Queensland, which the table does not name for that reason)
+    var real = (typeof _realIata === 'function') ? String(_realIata(c)).toUpperCase() : c;
+    if (real !== c && typeof CITY !== 'undefined' && CITY[real]) return String(airportCityNameSafe_v21877(real, lg) || CITY[real]).toUpperCase();
     var n = P.label(c, lg,
       function (city, l) { return (typeof airportCityNameSafe_v21877 === 'function') ? airportCityNameSafe_v21877(city, l) : ''; },
       function (cc, l) { return new Intl.DisplayNames([BoardStrings.intl(l)], { type: 'region' }).of(cc) || ''; });
+    if (!n && noFeed !== true && Object.prototype.hasOwnProperty.call(_PLACE_FEED, c)) {
+      for (var fi = 0; fi < _PLACE_FEED[c].length && !n; fi++) {
+        n = _placeFeedWords(_PLACE_FEED[c][fi], P.NAME);
+        if (n && n.replace(/[^A-Za-z]/g, '').toUpperCase() === c) n = '';
+      }
+    }
     return n ? String(n).toUpperCase() : '';
   } catch (e) { return ''; }
 }
@@ -35126,6 +35209,9 @@ function _flightWxCodes(f) {
     if (f && Array.isArray(f._stops)) {
       f._stops.forEach(function (s) {
         var ia = String((s && s.iata) || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+        // (v24195: four letters are an ICAO code, never cut: _icaoIata. A
+        // stop coded TNCA would ask for the weather of Tin City.)
+        if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String((s && s.iata) || '').trim())) ia = _icaoIata(s.iata);
         if (!ia && typeof _iataFromCityName === 'function') ia = _iataFromCityName((s && s.city) || '');
         if (ia) out.push(ia);
       });
@@ -35248,6 +35334,9 @@ function tioLabel(weatherCode) {
 // holds). Of the places CITY names, 63 stood in GATE_AP alone and 26 in AT
 // alone; so did every one of the 3,193 places only earth-places.js names.
 // 3,282 of the 5,677 places the boards had a name for were never asked for.
+// (Since v24196 that file names every airport OurAirports gives an IATA
+// code, 6,572 places the tables do not name, and each of them is asked for:
+// 9,056 places with a name, 9,053 of them with a position.)
 //
 // _placeLatLon(code) is the one lookup, and every question the weather asks
 // goes through it: the reading (_fetchMetWx), each check in front of it (the
@@ -35270,16 +35359,26 @@ function tioLabel(weatherCode) {
 //   The feed mapper reads a row with no IATA code by the last three letters
 //   of its ICAO code, which outside the United States and Canada is often
 //   the code of another place (Belgrade, LYBE, reads YBE, Uranium City). The
-//   names already refuse such a code (_placeAmCut, _placeNameAm): the row
+//   names already refuse such a code (_placeCut, _placeName): the row
 //   prints the words of the feed. With AT read here, that row printed
 //   Belgrade and the temperature of Uranium City, and so did the gate, the
 //   weather card and the sun on the icon. So a code that was cut and never
 //   sent has no position, by the same two notes the names read
-//   (_PLACE_AM_CUT, _PLACE_AM_SENT). Where CITY names the code the row
+//   (_PLACE_CUT, _PLACE_SENT). Where CITY names the code the row
 //   prints that name, and its weather is the weather of the place printed,
 //   as it always was: every position outside AT is of a place CITY names.
 //   What is left is what is left for the names: on a page whose feed has
 //   sent YBE itself, a Belgrade row cut to YBE reads the YBE weather.
+//   THREE PLACES HAVE A NAME AND NO POSITION, and so no weather: El Borma
+//   (EBM), on purpose, whose code once stood on Pamplona in the gate table;
+//   and KUB and KRV, Seria in Brunei and Kimwarer in Kenya, left off the map
+//   since v24070, when the country table of this file put them in Korea and
+//   Russia and a position was a guess either way. That table agrees with
+//   OurAirports since v24196 (_IATA_CC_GROUPS); their positions have not
+//   been read since. js/earth-places.js names them and leaves them out of
+//   AT, and the weather of a guess is the weather of another place. The row
+//   prints the name and the dash it prints for any place with no reading.
+//   The test names the three, and no fourth may join them.
 // It reads tables only. The gate map network lookup (_fetchAirportCoords) is
 // never part of it.
 // tests/weather-every-place.test.js asks for every place with a name, and
@@ -35288,7 +35387,7 @@ function _placeLatLon(code) {
   var c = String(code == null ? '' : code).toUpperCase();
   if (!/^[A-Z0-9]{3}$/.test(c)) return null;
   var has = Object.prototype.hasOwnProperty, tables = [];
-  try { if (_PLACE_AM_CUT[c] === true && _PLACE_AM_SENT[c] !== true && !has.call(CITY, c)) return null; } catch (eC) {}
+  try { if (_PLACE_CUT[c] === true && _PLACE_SENT[c] !== true && !has.call(CITY, c)) return null; } catch (eC) {}
   try { tables.push(COORDS); } catch (e0) {}
   try { tables.push(window.AIRPORT_COORDS); } catch (e1) {}
   try { tables.push(_GATE_AP_OWN); } catch (e2) {}
@@ -38009,7 +38108,9 @@ function tc(s) {
   // (the casing above made them 'Saint-Pierre-Et-Miquelon', 'Val-D'or').
   // (v24067: and English and French ones like them: Southend-on-Sea,
   // Stratford-upon-Avon, Pointe-à-Pitre, which read 'Southend-On-Sea')
-  r = r.replace(/-(De|Du|Des|La|Le|Les|Et|Sur|En|Au|Aux|Sous|On|Upon|À|A)(?=-)/g, function (m, w) { return '-' + w.toLowerCase(); });
+  // (v24196: and the i of Mazar-i-Sharif, Qala-i-Naw and Ono-i-Lau, which
+  // read Mazar-I-Sharif)
+  r = r.replace(/-(De|Du|Des|La|Le|Les|Et|Sur|En|Au|Aux|Sous|On|Upon|À|A|I)(?=-)/g, function (m, w) { return '-' + w.toLowerCase(); });
   r = r.replace(/-D'(\S)/g, function (m, c) { return "-d'" + c.toUpperCase(); });
   // v23972 — and between spaces, inside a name, never as its first or last
   // word: Rio de Janeiro, Santa Cruz de la Sierra, Foz do Iguaçu, São José
@@ -38023,7 +38124,9 @@ function tc(s) {
   // Sharm El Sheikh; and a first word is never small: Los Angeles, Las
   // Vegas, Le Havre, El Paso, Den Haag, Al Ain, and 'On' alone.)
   // (and Truth or Consequences, New Mexico, which read Truth Or Consequences)
-  r = r.replace(/(\s)(De|Da|Do|Dos|Das|Del|Di|Du|Des|La|Of|And|Or|Upon|Et|Es|Am|En|I)(?=\s)/g, function (m, sp, w) { return sp + w.toLowerCase(); });
+  // (v24196: and the y and the e of Treinta y Tres and Pontes e Lacerda,
+  // which read Treinta Y Tres and Pontes E Lacerda)
+  r = r.replace(/(\s)(De|Da|Do|Dos|Das|Del|Di|Du|Des|La|Of|And|Or|Upon|Et|Es|Am|En|I|Y|E)(?=\s)/g, function (m, sp, w) { return sp + w.toLowerCase(); });
   r = r.replace(/(\sde\s)(Los|Las)(?=\s)/g, function (m, de, w) { return de + w.toLowerCase(); });
   // and the word after an elided D', L' or O' is a name too: La Seu d'Urgell
   // reads 'D'Urgell', L'Anse-au-Loup 'L'Anse' (the casing above stops at the
@@ -38042,8 +38145,8 @@ function tc(s) {
   // Louisiana, as the city itself writes it (it read Deridder on the gate
   // and wherever a name is cased again). The whole word and no other, so
   // Denver, Derby and Des Moines are as they were: tc over every name of
-  // CITY, CITY_FR, AP and the table of the Americas changes this one alone
-  // (tests/americas-airport-names.test.js). Another such town is one more
+  // CITY, CITY_FR, AP and the table of places changes this one alone
+  // (tests/airport-names.test.js). Another such town is one more
   // line like this one.
   r = r.replace(/\bDeridder\b/g, 'DeRidder');
   // Preserve trailing region/state/province codes as uppercase
@@ -38053,11 +38156,57 @@ function tc(s) {
   return r;
 }
 
+// v24195 — A CODE OF FOUR LETTERS IS AN ICAO CODE, NEVER CUT TO THREE.
+// Ottawa lists the Porter flight from Aruba, PD740, with TNCA in the field
+// for the IATA code: the ICAO code of Aruba, whose IATA code is AUA. Every
+// lookup of a name cut a code to its first three letters, and TNC is Tin
+// City, Alaska: the gate map read From Tin City and the row wore the code
+// TNC. A stop of a through flight so coded would flip to Tin City and take
+// its weather, and Belgrade sent as LYBE would read Little Cayman.
+// A code of four letters is read here as the ICAO code it is, by the tables
+// of the board and nothing else:
+//   · the airports the board serves by an ICAO code of their own
+//     (FIDS_ICAO_EXCEPTIONS: EGLL is LHR, YSSY is SYD);
+//   · K before an airport the table of countries puts in the United States
+//     (KJFK is JFK), and C before one it puts in Canada (CYUL is YUL). The
+//     table itself (_IATA_CC), never the rule airportCountry adds for the
+//     codes it lacks: that rule sorts a row into domestic or international,
+//     where a guess is harmless, and a name is not a guess;
+//   · any other code of four letters names no airport here. The answer is
+//     nothing, and a screen prints the words the feed sent for the place
+//     (Oranjestad, Aruba), never three letters cut from the code.
+// The repository holds no table of ICAO codes (js/earth-places.js keeps
+// OurAirports by the IATA code alone), so TNCA is read as no code: its row
+// prints the name Ottawa sent with it. Anything but four letters is read as
+// it always was. (tests/four-letter-airport-codes.test.js)
+function _icaoIata(code) {
+  var c = String(code == null ? '' : code).trim().toUpperCase();
+  if (!/^[A-Z]{4}$/.test(c)) return '';
+  var own = Object.prototype.hasOwnProperty;
+  try {
+    for (var k in FIDS_ICAO_EXCEPTIONS) { if (own.call(FIDS_ICAO_EXCEPTIONS, k) && FIDS_ICAO_EXCEPTIONS[k] === c) return k; }
+  } catch (e) {}
+  var t = c.slice(1), cc = '';
+  try { cc = own.call(_IATA_CC, t) ? _IATA_CC[t] : ''; } catch (e2) { cc = ''; }
+  if ((c.charAt(0) === 'K' && cc === 'US') || (c.charAt(0) === 'C' && cc === 'CA')) return t;
+  return '';
+}
+// A code as a feed sends it in its field for the IATA code: four letters are
+// the ICAO code (_icaoIata, nothing where no table reads it); any other code
+// is as it came. The feed mapper and the inbound lookups read it so.
+function _feedIata(code) {
+  var c = String(code == null ? '' : code).trim().toUpperCase();
+  return /^[A-Z]{4}$/.test(c) ? _icaoIata(c) : c;
+}
+
 // normalizeDisplayCity(raw, [iata]) — cleans data-source city strings so UI labels
 // don't show ugly duplicates like "Toronto-YYZ" or "Atlanta (ATL) ATL".
 
 function airportCityNameSafe_v21877(code, langOverride) {
   var c = String(code || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+  // (v24195: four letters are an ICAO code, read as one and never cut to
+  // their first three, TNCA to TNC, Tin City: _icaoIata)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(code || '').trim())) c = _icaoIata(code);
   // v24067 — A CODE WITH A DIGIT IN IT. Musselwhite's feed code is KM8 (a
   // Transport Canada identifier; it has no IATA code), and the tables hold
   // it as it is. Every lookup here cut it to its letters, 'KM', which names
@@ -38074,10 +38223,13 @@ function airportCityNameSafe_v21877(code, langOverride) {
   if (!city && langX === 'es' && typeof CITY_ES !== 'undefined' && CITY_ES[c]) city = CITY_ES[c];
   if (!city && typeof CITY !== 'undefined' && CITY[c]) city = CITY[c];
   if (!city && typeof AP !== 'undefined' && AP[c] && AP[c].city) city = AP[c].city;
-  // (a place of the Americas that neither table names: _placeNameAm. A
+  // (a place that neither table names: _placeName. A
   // third argument of true reads the tables alone, as before: the caller
-  // read the code from the words of a row that has none.)
-  if (!city && !(arguments.length > 2 && arguments[2] === true) && typeof _placeNameAm === 'function') city = _placeNameAm(c, langX);
+  // read the code from the words of a row that has none. A fourth of true
+  // reads the table of places too, never the words a feed sent with the
+  // code: the hotel card asks so, as its scan code opens the phone app,
+  // which has no such words.)
+  if (!city && !(arguments.length > 2 && arguments[2] === true) && typeof _placeName === 'function') city = _placeName(c, langX, arguments.length > 3 && arguments[3] === true);
   return city || '';
 }
 
@@ -38142,12 +38294,14 @@ function normalizeDisplayCity(raw, iata) {
   s = s.replace(/\s*\|\s*([A-Za-z]{2,4}|[A-Za-z]{2}[0-9])\s*$/, ' ($1)');
 
   var code = String(iata || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+  // (v24195: four letters are an ICAO code, never cut: _icaoIata)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) code = _icaoIata(iata);
   // (v24067: a code with a digit that the tables hold stays whole: KM8;
   // airportCityNameSafe_v21877)
   var _c8 = String(iata || '').trim().toUpperCase();
   if (/^[A-Z]{2}[0-9]$/.test(_c8) && typeof CITY !== 'undefined' && CITY[_c8]) code = _c8;
-  // A CODE THAT WAS NOT GIVEN takes no name from the table of the Americas
-  // (_placeNameAm): where no code came with the text, any code below is read
+  // A CODE THAT WAS NOT GIVEN takes no name from the table of places
+  // (_placeName): where no code came with the text, any code below is read
   // from the words, and the text prints as it did before that table was
   // read. A caller that read its code so says so, with a third argument of
   // true (formatCityIata).
@@ -38194,6 +38348,10 @@ function normalizeDisplayCity(raw, iata) {
     var _ndCodes = [code];
     var _ndShown = String(_dispIata(code)).toUpperCase();
     if (_ndShown && _ndShown !== code) _ndCodes.push(_ndShown);
+    // (v24196: nor the last word of the name the table of places gives that
+    // code itself: New Ulm at ULM read New, Lab Lab at LAB read Lab)
+    var _ndOwn = '';
+    try { _ndOwn = (!_amOff && typeof _placeName === 'function') ? String(_placeName(code, 'en') || '') : ''; } catch (eOwn) { _ndOwn = ''; }
     var changed = true;
     while (changed) {
       var before = s;
@@ -38203,7 +38361,7 @@ function normalizeDisplayCity(raw, iata) {
         // (v24067: a bare last word only when it is the code, not a word of
         // the name: 'Mount Isa' at ISA read 'Mount'; _cityWordIsCode)
         var _ndBare = new RegExp('[\\s\\-/,]+(' + esc + ')\\s*$', 'i').exec(s);
-        if (_ndBare && (typeof _cityWordIsCode !== 'function' || _cityWordIsCode(s, [null, s.slice(0, _ndBare.index), _ndBare[1]]))) s = s.slice(0, _ndBare.index).trim();
+        if (_ndBare && !(_ndOwn && s.toUpperCase() === _ndOwn) && (typeof _cityWordIsCode !== 'function' || _cityWordIsCode(s, [null, s.slice(0, _ndBare.index), _ndBare[1]]))) s = s.slice(0, _ndBare.index).trim();
       }
       changed = s !== before;
     }
@@ -38741,13 +38899,16 @@ function formatCityIata(raw, iata, langOverride) {
   // normalizeDisplayCity does; it came out as 'Montreal | | MET'.
   rawStr = rawStr.replace(/\s*\|\s*([A-Za-z]{2,4}|[A-Za-z]{2}[0-9])\s*$/, ' ($1)');
   var code = String(iata || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+  // (v24195: four letters are an ICAO code, never cut: _icaoIata. One that
+  // no table reads is no code, and the row prints the words of the feed.)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) code = _icaoIata(iata);
   // (v24067: a code with a digit that the tables hold stays whole: KM8;
   // airportCityNameSafe_v21877)
   var _c8 = String(iata || '').trim().toUpperCase();
   if (/^[A-Z]{2}[0-9]$/.test(_c8) && typeof CITY !== 'undefined' && CITY[_c8]) code = _c8;
 
-  // A CODE THAT WAS NOT GIVEN takes no name from the table of the Americas
-  // (_placeNameAm): a row with no code, whose words are read as a code
+  // A CODE THAT WAS NOT GIVEN takes no name from the table of places
+  // (_placeName): a row with no code, whose words are read as a code
   // below, prints as it did before that table was read. And a caller whose
   // code the feed did not send, cut from an ICAO code, says so with a fourth
   // argument of true (the feed mapper): that row reads the tables alone.
@@ -39088,6 +39249,8 @@ try { if (typeof window !== 'undefined') { window._cityAp = _cityAp; window._cit
 
 function cityCode(iata, overrideCity, langOverride) {
   var code = String(_realIata(String(iata || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3)));
+  // (v24195: four letters are an ICAO code, never cut: _icaoIata)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) code = String(_realIata(_icaoIata(iata)));
   // (v24067: a code with a digit that the tables hold stays whole: KM8;
   // airportCityNameSafe_v21877)
   var _c8 = String(iata || '').trim().toUpperCase();
@@ -40295,7 +40458,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24194';
+var FIDS_BUILD_TAG = 'v24196';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -46305,7 +46468,8 @@ async function fetchInboundByReg(reg, airportIata) {
       flight: best.number || '',
       airline: (best.number || '').replace(/[0-9].*/,'').trim(),
       origin: depAp.name || depAp.municipalityName || '',
-      _locIata: (depAp.iata || '').trim().toUpperCase(),
+      // (v24195: four letters are an ICAO code, never cut: _feedIata)
+      _locIata: _feedIata(depAp.iata),
       _fromCity: depAp.municipalityName || depAp.name || '',
       status: st,
       time: fmtHM(arrSchedTime.local || arrSchedTime.utc),
@@ -47724,7 +47888,8 @@ async function _loadInboundByReg(reg, airportIata, primaryLeg, dateStr) {
       dateTag: (arrSched.local || '').slice(0,10),
 
       // Origin airport code
-      _locIata: (depAp.iata || '').toUpperCase(),
+      // (v24195: four letters are an ICAO code, never cut: _feedIata)
+      _locIata: _feedIata(depAp.iata),
 
       // Aircraft info
       _reg: reg,
@@ -48658,17 +48823,38 @@ function mapADB(raw, mode, kept) {
     let locIata=mode==='dep'
       ?(f.arrival?.airport?.iata||f.arrival?.airport?.icao?.slice(1)||'').trim().toUpperCase()
       :(f.departure?.airport?.iata||f.departure?.airport?.icao?.slice(1)||'').trim().toUpperCase();
+    // v24195 — A CODE OF FOUR LETTERS IN THE FIELD FOR THE IATA CODE is an
+    // ICAO code. Ottawa sends PD740 from Aruba as TNCA, which every lookup
+    // cut to TNC, Tin City: read as an ICAO code (_feedIata, _icaoIata),
+    // KJFK is JFK and CYUL is YUL. One that no table reads leaves the row
+    // with no code, and the row prints the words of the feed, as a row the
+    // feed sends with no code does. Three letters are as they were.
+    locIata=_feedIata(locIata);
     const cityName=mode==='dep'
       ?(f.arrival?.airport?.name||f.arrival?.airport?.municipalityName||'')
       :(f.departure?.airport?.name||f.departure?.airport?.municipalityName||'');
+    // v24196 — SEVERAL STOPS IN ONE CODE FIELD. Ottawa sends a Canadian North
+    // flight to Iqaluit, Rankin Inlet and Yellowknife with YFB,YRT,YZF in its
+    // IATA field: the row printed its first code and the gate the whole field
+    // (Yfb,yrt,yzf). The first stop is the code of the row, as for every
+    // multi-stop row, and the stops are its route (_stops), as a feed that
+    // sends them so gives them.
+    let _locStops=null;
+    if (/,/.test(locIata)) {
+      const _ls=locIata.split(',').map(s=>s.trim()).filter(s=>/^[A-Z]{3}$/.test(s));
+      if (_ls.length) { locIata=_ls[0]; if (_ls.length>1) _locStops=_ls.map(s=>({iata:s, city:''})); }
+    }
     // A code the feed did not send, cut above from its ICAO code, takes no
-    // name from the table of the Americas and prints as before; a code the
+    // name from the table of places and prints as before; a code the
     // feed sends in its IATA field is noted as a code of the feed, which
-    // outranks that for every other row and surface (_placeAmCut). The row
+    // outranks that for every other row and surface (_placeCut). The row
     // that was cut reads the tables alone below, whatever the notes say.
+    // (v24196: and the airport name the feed sent with its own code, for a
+    // code no table names at all: _placeFeedName)
     const _locSent=!!String((mode==='dep'?f.arrival?.airport?.iata:f.departure?.airport?.iata)||'').trim();
     const _locCut=!!locIata&&!_locSent;
-    if (locIata) _placeAmCut(locIata, _locSent);
+    if (locIata) _placeCut(locIata, _locSent);
+    if (locIata && _locSent && !_locStops && cityName) _placeFeedName(locIata, cityName);
     // Some feed rows arrive with NO iata/icao (Goose Bay, some Montreal /
     // Edmonton rows). Reverse-look the code up from the city/airport name —
     // case- and accent-insensitive (CITY values are ALL-CAPS, the API sends
@@ -48727,10 +48913,10 @@ function mapADB(raw, mode, kept) {
       if (!locIata && typeof _iataFromCityName === 'function') locIata = _iataFromCityName(cityName) || '';
     }
     let locName=formatCityIata(CITY[locIata] || cityName || locIata || '—', locIata, undefined, _locCut);
-    // A place of the Americas that CITY does not name is named as a place
-    // CITY names is, by its name before the words of the feed (_placeNameAm)
+    // A place that CITY does not name is named as a place
+    // CITY names is, by its name before the words of the feed (_placeName)
     // (never a row whose code was cut from an ICAO code: _locCut above)
-    if (locIata && !_locCut && !CITY[locIata]) { const _amName=_placeNameAm(locIata, 'en'); if (_amName) locName=formatCityIata(_amName, locIata); }
+    if (locIata && !_locCut && !CITY[locIata]) { const _amName=_placeName(locIata, 'en'); if (_amName) locName=formatCityIata(_amName, locIata); }
     // Multi-stop rows (TPA through-flights) carry a comma list of cities in
     // cityName. Keep the WHOLE list on the board — CITY[locIata] collapses it
     // to the first stop, and the destination flip needs every leg to cycle.
@@ -48745,11 +48931,11 @@ function mapADB(raw, mode, kept) {
     // the board flips leg by leg.
     if (f._mcoViaStop) {
       const _finalCity = _stripCityCode(locName);
-      // (a stop named from the table of the Americas is the bare name, with
+      // (a stop named from the table of places is the bare name, with
       // no state or country: a comma here reads as one more stop. It is
       // cased by the shared casing, tc, so the footers that print this text
       // read it right.)
-      const _viaAm = v => { const n = /^[A-Z]{3}$/.test(v) ? _placeNameAm(v, 'en') : ''; return n ? tc(n.replace(/,.*$/, '')) : ''; };
+      const _viaAm = v => { const n = /^[A-Z]{3}$/.test(v) ? _placeName(v, 'en') : ''; return n ? tc(n.replace(/,.*$/, '')) : ''; };
       const _viaCities = String(f._mcoViaStop).split(',').map(s => s.trim()).filter(Boolean)
         .map(v => (/^[A-Z]{3}$/.test(v) && typeof CITY !== 'undefined' && CITY[v]) ? CITY[v] : (_viaAm(v) || v));
       // Title-case ALL-CAPS entries (CITY values shout) so the gate rail
@@ -48985,8 +49171,8 @@ function mapADB(raw, mode, kept) {
     // there.
     if (!locIata && (!cityName || /^unknown$/i.test(String(cityName).trim()))) return null;
     const _row = mode==='dep'
-      ?{time,upd,dateTag,flight,dest:locName,_stops:(Array.isArray(f._stops)&&f._stops.length>1)?f._stops:null,airline,status:st,terminal,gate,_sortTs:schedTs,_revTs:revTs||null,_arrSchedLocal:f.arrival?.scheduledTime?.local||null,_arrTz:(AP[locIata]||{}).tz||null,_flightKey:flight,_locIata:locIata,_airlineName:faAirlineName,_aircraft,_aircraftCode:_aircraftRaw,_feedAcCode:_aircraftRaw,_reg,_actualDepTime,_actualArrTime,_belt,_beltUnplaced,_checkIn,_liveLat,_liveLng,_liveAlt,_liveSpd,_liveOnGround,_liveAt,_durationMins,_opEv:_ownEv,_feedCs:_callSign||null,_callSign:_callSign||null,_stInferred,_stExplicit,_pushStatus}
-      :{time,upd,dateTag,flight,origin:locName,_stops:(Array.isArray(f._stops)&&f._stops.length>1)?f._stops:null,airline,status:st,terminal,gate,_sortTs:schedTs,_revTs:revTs||null,_depSchedLocal:f.departure?.scheduledTime?.local||null,_flightKey:flight,_locIata:locIata,_airlineName:faAirlineName,_aircraft,_aircraftCode:_aircraftRaw,_feedAcCode:_aircraftRaw,_reg,_actualDepTime,_actualArrTime,_belt,_beltUnplaced,_checkIn,_liveLat,_liveLng,_liveAlt,_liveSpd,_liveOnGround,_liveAt,_durationMins,_opEv:_ownEv,_feedCs:_callSign||null,_callSign:_callSign||null,_stInferred,_stExplicit,_pushStatus};
+      ?{time,upd,dateTag,flight,dest:locName,_stops:(Array.isArray(f._stops)&&f._stops.length>1)?f._stops:_locStops,airline,status:st,terminal,gate,_sortTs:schedTs,_revTs:revTs||null,_arrSchedLocal:f.arrival?.scheduledTime?.local||null,_arrTz:(AP[locIata]||{}).tz||null,_flightKey:flight,_locIata:locIata,_airlineName:faAirlineName,_aircraft,_aircraftCode:_aircraftRaw,_feedAcCode:_aircraftRaw,_reg,_actualDepTime,_actualArrTime,_belt,_beltUnplaced,_checkIn,_liveLat,_liveLng,_liveAlt,_liveSpd,_liveOnGround,_liveAt,_durationMins,_opEv:_ownEv,_feedCs:_callSign||null,_callSign:_callSign||null,_stInferred,_stExplicit,_pushStatus}
+      :{time,upd,dateTag,flight,origin:locName,_stops:(Array.isArray(f._stops)&&f._stops.length>1)?f._stops:_locStops,airline,status:st,terminal,gate,_sortTs:schedTs,_revTs:revTs||null,_depSchedLocal:f.departure?.scheduledTime?.local||null,_flightKey:flight,_locIata:locIata,_airlineName:faAirlineName,_aircraft,_aircraftCode:_aircraftRaw,_feedAcCode:_aircraftRaw,_reg,_actualDepTime,_actualArrTime,_belt,_beltUnplaced,_checkIn,_liveLat,_liveLng,_liveAlt,_liveSpd,_liveOnGround,_liveAt,_durationMins,_opEv:_ownEv,_feedCs:_callSign||null,_callSign:_callSign||null,_stInferred,_stExplicit,_pushStatus};
     // v23944 — who operates it, from the one ladder the gates read too.
     fidsApplyOperator(_row, (mode==='dep' ? f.departure?.airport?.iata : f.arrival?.airport?.iata) || (document.getElementById('apSel') || {}).value || '');
     // v24042 — Moncton's belt pass reads this (_yqmAssignBelts).
@@ -50572,6 +50758,18 @@ function startPaging() {
 // traffic correctly instead of falling through to 'international'.
 // v24067 — DJT is West Palm Beach (PBI's code since 18 August 2026): in 'US'
 // beside PBI, so its rows are domestic at a US airport (flightRegionKey).
+// v24196 — KUB, KRV AND AHA ARE IN THE COUNTRY OF THE PLACE THE BOARDS NAME.
+// The dataset put KUB in Korea, KRV in Russia and AHA in Japan, and nothing
+// here backs any of them: no recorded feed has sent them, and OurAirports
+// gives the codes to Seria in Brunei, Kimwarer in Kenya and Ambikapur in
+// India, the names every board prints for them (CITY, js/earth-places.js).
+// The position and the clock of AHA in this file are in India too. The hotel
+// card sent the phone to search for Seria, South Korea and Ambikapur, Japan.
+// Now in BN, KE and IN. The other codes whose country here is not the one of
+// OurAirports stay as they are, each with its reason in
+// tests/airport-names.test.js: Svalbard (LYR, SJ) and Åland (MHQ, AX), which
+// this table names more closely than Norway and Finland; and El Aaiún and
+// Dakhla (EUN, VIL), which it files under MA and OurAirports under EH.
 const _IATA_CC_GROUPS = {
   AE: 'AAN AUH DWC DXB FJR RKT SHJ XNB',
   AF: 'HEA JAA KBL KDH MZR ZAJ',
@@ -50607,7 +50805,7 @@ const _IATA_CC_GROUPS = {
   BJ: 'COO',
   BL: 'SBH',
   BM: 'BDA',
-  BN: 'BWN',
+  BN: 'BWN KUB',
   BO: 'CBB CIJ GYA LPB ORU RBQ RIB SRE TDD TJA UYU VVI',
   BQ: 'BON EUX SAB',
   BR:
@@ -50740,7 +50938,7 @@ const _IATA_CC_GROUPS = {
   IL: 'ETM HFA TLV',
   IM: 'IOM',
   IN:
-    'AGR AGX AIP AJL AMD ATQ AVR AYJ BBI BDQ BEK BHJ BHO BHU BKB BLR BOM BUP CCJ CCU CDP CJB ' +
+    'AGR AGX AHA AIP AJL AMD ATQ AVR AYJ BBI BDQ BEK BHJ BHO BHU BKB BLR BOM BUP CCJ CCU CDP CJB ' +
     'CNN COH COK DBR DED DEL DGH DHM DIB DIU DMU DPP GAU GAY GDB GOI GOP GOX GWL HBX HDO HGI ' +
     'HJR HSR HSS HYD IDR IMF ISK IXA IXB IXC IXD IXE IXG IXI IXJ IXK IXL IXM IXR IXS IXT IXU ' +
     'IXW IXX IXY IXZ JAI JDH JGA JGB JLG JLR JRG JRH JSA KJB KLH KNU KQH KUU LKO MAA MYQ NAG ' +
@@ -50758,18 +50956,18 @@ const _IATA_CC_GROUPS = {
   JM: 'KIN MBJ OCJ',
   JO: 'ADJ AMM AQJ',
   JP:
-    'AHA AKJ AOJ ASJ AXJ AXT CTS FKS FSZ FUJ FUK GAJ HAC HIJ HKD HNA HND HSG IBR IKI ISG ITM ' +
+    'AKJ AOJ ASJ AXJ AXT CTS FKS FSZ FUJ FUK GAJ HAC HIJ HKD HNA HND HSG IBR IKI ISG ITM ' +
     'IWJ IWK IZO KCZ KIJ KIX KKJ KKX KMI KMJ KMQ KOJ KTD KUH KUM MBE MMB MMD MMJ MMY MSJ MYJ ' +
     'NGO NGS NKM NRT NTQ OBO OGN OIR OIT OKA OKD OKE OKI OKJ ONJ RIS RNJ SDJ SHB SHI SHM SYO ' +
     'TAK TJH TKN TKS TNE TOY TRA TSJ TTJ UBJ UEO UKB WKJ YGJ ',
-  KE: 'ANA ASV EDL GGM HKR KEU KIS KTL LAU LOK MBA MRE MYD NBO NDE NYK OLG OLX UKA WIL WJR',
+  KE: 'ANA ASV EDL GGM HKR KEU KIS KRV KTL LAU LOK MBA MRE MYD NBO NDE NYK OLG OLX UKA WIL WJR',
   KG: 'BSZ FRU IKG IKU OSS',
   KH: 'DSY KOS KTI PNH SAI',
   KI: 'AAK ABF AEA AIS BBG BEZ CXI KUC MNK MTK MZK NIG NON OOT TBF TMN TNQ TNV TRW TSU',
   KM: 'AJN HAH',
   KN: 'NEV SKB',
   KP: 'FNJ',
-  KR: 'CJJ CJU GMP HIN ICN KPO KUB KUV KWJ PUS RSU TAE USN WJU YNY',
+  KR: 'CJJ CJU GMP HIN ICN KPO KUV KWJ PUS RSU TAE USN WJU YNY',
   KW: 'KWI',
   KY: 'CYB GCM LYB',
   KZ: 'AKX ALA CIT DMB DZN GUW HSA KGF KOV KSN KZO NQZ PLX PPK PWQ SCO TDK UKK URA',
@@ -50859,7 +51057,7 @@ const _IATA_CC_GROUPS = {
   RU:
     'AAQ ABA AEM AER ARH ASF BAX BGN BGS BKA BQJ BQS BTK CEE CEK CKH CSY CYX CZR DEE DHG DKS ' +
     'DME DPT DYR EDN EGO EKS ESL ETL EYA EYK EZV GDX GDZ GOJ GOY GRV GSV GVN HMA HTA HTG IAA ' +
-    'IAR IGT IJK IKS IKT IRM ITU IWA KCY KEJ KGD KGP KHV KJA KLF KNY KPW KRO KRR KRV KSZ KUF ' +
+    'IAR IGT IJK IKS IKT IRM ITU IWA KCY KEJ KGD KGP KHV KJA KLF KNY KPW KRO KRR KSZ KUF ' +
     'KVK KVR KVX KYZ KZN LED MCX MJZ MMK MQF MQJ MRV NAL NBC NEI NER NGK NJC NLI NNM NOJ NOZ ' +
     'NSK NUX NYA NYM NYR NZG ODO OGZ OHH OLZ OMS ONK OSW OVB OVS PEE PES PEZ PKC PKV PWE PYJ ' +
     'REN RGK RMZ ROV RTW RZH SCW SEK SES SGC SKX SLY STW SUK SUY SVO SVX SWT SWV SYS TBW TGP ' +
@@ -51804,11 +52002,23 @@ function renderHeroHotelsAsync(f, target) {
   const renderFromCache = () => {
     const cacheEntry = (typeof _accorCacheFor === 'function') ? _accorCacheFor(f._locIata) : null;
     const list = (cacheEntry && cacheEntry.hotels) || [];
+    // ONE NAME OF THE CITY FOR THE WHOLE PANEL: its heading, the city of a
+    // card whose hotel data gives none, and its empty line. The empty line
+    // printed the code for every city (No stays found for LHR); the heading
+    // printed the English name on a French board (Hébergement à London, where
+    // the rows and the panel of the row print Londres) and cased a code it
+    // had no name for as a word (Xds); and such a card printed the name in
+    // capitals. Now the name the board gives the code in the language of the
+    // board (airportCityNameSafe_v21877: CITY_FR in French, then CITY, then
+    // the table of places, as the panel of the row names it with cityCode),
+    // cased as every city is (tc); the code as the boards print it only
+    // where nothing names it.
+    const _named = (typeof airportCityNameSafe_v21877 === 'function') ? String(airportCityNameSafe_v21877(f._locIata, lang) || '') : '';
+    const cityName = _named ? tc(_named) : _dispIata(f._locIata);
     if (!list.length) {
-      target.innerHTML = '<div class="hero-section-empty">' + BoardStrings.fmt('noStaysFor', lang, { CITY: _dispIata(f._locIata) }) + '</div>';
+      target.innerHTML = '<div class="hero-section-empty">' + BoardStrings.fmt('noStaysFor', lang, { CITY: cityName }) + '</div>';
       return;
     }
-    const cityName = (CITY[f._locIata] || (typeof _placeNameAm === 'function' && _placeNameAm(f._locIata, 'en')) || f._locIata);
     const cards = list.slice(0, 8).map(h => {
       const name = (typeof cleanAccorName === 'function') ? cleanAccorName(h.name) : h.name;
       const brand = (h.brandCode || '').toUpperCase();
@@ -51821,7 +52031,7 @@ function renderHeroHotelsAsync(f, target) {
       </div>`;
     }).join('');
     target.innerHTML = `<div class="hero-detail">
-      <div class="hero-detail-head"><span class="ti ti-bed"></span><span>${BoardStrings.fmt('staysIn', lang, { CITY: tc(cityName) })}</span></div>
+      <div class="hero-detail-head"><span class="ti ti-bed"></span><span>${BoardStrings.fmt('staysIn', lang, { CITY: cityName })}</span></div>
       <div class="hero-hotel-scroll">${cards}</div>
     </div>`;
   };
@@ -55995,6 +56205,11 @@ function _gateAircraftWhereIn(inb, cf, t, ap, deps, arrs, tz) {
 // "From Ottawa · 4:33pm | De Ottawa · 16:33". One line.
 function _gateMapCity(iata, lg) {
   var c = '';
+  // (v24195: four letters are an ICAO code, read as one and never cut to
+  // their first three: TNCA, Aruba, read From Tin City. One that no table
+  // reads is no place, and no label is written for it: _icaoIata,
+  // _gateMapNote.)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) { iata = _icaoIata(iata); if (!iata) return ''; }
   try { c = (typeof airportCityNameSafe_v21877 === 'function') ? airportCityNameSafe_v21877(iata, lg) : ''; } catch (e) { c = ''; }
   if (!c) return String(iata || '');
   // v23962 — cased by tc() like every other city (it printed 'Fort Mcmurray'
@@ -56029,7 +56244,11 @@ function _gateMapNote(res) {
         var _dwM = (tm && window.FIDSGateDate) ? window.FIDSGateDate.getFlightDayWords({ timestamp: res.at, nowTimestamp: Date.now(), timeZone: tz || 'UTC', languages: [picked[i]] }) : null;
         if (_dwM && _dwM.words && _dwM.words[0]) tm = _dwM.words[0];
       } catch (eDW) {}
-      var s = w + ' ' + _gateMapCity(res.other, picked[i]) + (tm ? ' · ' + tm : '');
+      // (v24195: none for a place no table reads, a code of four letters
+      // that is no ICAO code the board knows: _gateMapCity gives nothing)
+      var _gmCity = _gateMapCity(res.other, picked[i]);
+      if (!_gmCity) continue;
+      var s = w + ' ' + _gmCity + (tm ? ' · ' + tm : '');
       if (seen[s.toLowerCase()]) continue;
       seen[s.toLowerCase()] = 1;
       // v23970 — each half is markup marked with its language (and an Arabic
@@ -60290,7 +60509,7 @@ function tryPlayDestinationVideo() {
     return false;
   }
 
-  var destCity = (typeof CITY !== 'undefined' && CITY[destIata]) || (typeof _placeNameAm === 'function' && _placeNameAm(destIata, 'en')) || (cf.dest || destIata);
+  var destCity = (typeof CITY !== 'undefined' && CITY[destIata]) || (typeof _placeName === 'function' && _placeName(destIata, 'en')) || (cf.dest || destIata);
   // the board's shared casing (tc), as the rows: 'Îles-de-la-Madeleine'
   try { destCity = tc(destCity); } catch(e){}
 
@@ -62814,7 +63033,7 @@ function getGateAds() {
         // v24114 — the cache entry is { hotels, ts }: the count is on .hotels
         try { var c = _accorCacheFor(ia); return !!(c && c.hotels && c.hotels.length); } catch (e) { return false; }
       });
-      destCity = (typeof CITY !== 'undefined' && CITY[destIata]) || (typeof _placeNameAm === 'function' && _placeNameAm(destIata, 'en')) || cf.dest || destIata;
+      destCity = (typeof CITY !== 'undefined' && CITY[destIata]) || (typeof _placeName === 'function' && _placeName(destIata, 'en')) || cf.dest || destIata;
     }
     // Title case — handles all-caps names like "CHICAGO O'HARE" — in the
     // board's shared casing (tc), as the rows: 'Îles-de-la-Madeleine'
@@ -62929,7 +63148,7 @@ function buildGateAdHtml(ad) {
     if (_gIata) {
       _gCity = (typeof CITY !== 'undefined' && CITY[_gIata])
         || ((typeof AP !== 'undefined' && AP[_gIata]) ? AP[_gIata].city : '')
-        || (typeof _placeNameAm === 'function' && _placeNameAm(_gIata, 'en'))
+        || (typeof _placeName === 'function' && _placeName(_gIata, 'en'))
         || _gIata;
       _gCity = (typeof tc === 'function') ? tc(_gCity) : _gCity;
     }
@@ -65183,8 +65402,8 @@ function _map3dFlightCtx(allowEstimated) {
     var cityOf = function (ia) {
       try { if (typeof CITY !== 'undefined' && CITY[ia]) return CITY[ia]; } catch (e) {}
       try { if (typeof AP !== 'undefined' && AP[ia] && AP[ia].city) return AP[ia].city; } catch (e) {}
-      // (a place of the Americas that neither table names: _placeNameAm)
-      try { var am = (typeof _placeNameAm === 'function') ? _placeNameAm(ia, 'en') : ''; if (am) return am; } catch (e) {}
+      // (a place that neither table names: _placeName)
+      try { var am = (typeof _placeName === 'function') ? _placeName(ia, 'en') : ''; if (am) return am; } catch (e) {}
       return ia;
     };
     var _hav = function (a, b) {
@@ -71991,7 +72210,7 @@ function _renderHeritageCard(el) {
       // sky. The stage is sized in shelf pixels (1em = one shelf pixel, from the sky's height), so
       // every layer keeps the shelf's proportions and speeds at the card's larger size.
       +     '<video class="hcard-skyclip" autoplay muted loop playsinline preload="auto"'
-      +       ' poster="/textures/gate-sky-model.jpg?v=24194" src="/textures/gate-sky-shelf.mp4?v=24194"'
+      +       ' poster="/textures/gate-sky-model.jpg?v=24196" src="/textures/gate-sky-shelf.mp4?v=24196"'
       +       ' onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +     '<div class="hcard-stage">'
       +       '<i class="hcard-l-mid"></i><i class="hcard-l-back"></i>'
@@ -72875,7 +73094,7 @@ function _renderWxCard(el) {
     var wx = TOMORROW_WX[dest], cur = wx.current;
     if (typeof cur.temp !== 'number') return false;
     var city = '';
-    try { city = (typeof CITY !== 'undefined' && CITY[dest]) || (AP[dest] && AP[dest].city) || (typeof _placeNameAm === 'function' && _placeNameAm(dest, 'en')) || dest; } catch (e) { city = dest; }
+    try { city = (typeof CITY !== 'undefined' && CITY[dest]) || (AP[dest] && AP[dest].city) || (typeof _placeName === 'function' && _placeName(dest, 'en')) || dest; } catch (e) { city = dest; }
     if (typeof tc === 'function') { try { city = tc(city); } catch (e2) {} }
     var night = false;
     try { night = !!_wxNightAt(dest); } catch (e3) {}

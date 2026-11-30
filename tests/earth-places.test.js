@@ -17,27 +17,33 @@
 //     airport with one (tests/fixtures/earth-places-codes-2026-10-19.txt).
 //
 // THE MAP'S OWN TABLE. What no table of the board had (the positions, the
-// clocks and the names) is in js/earth-places.js. Its positions and clocks
-// only the floor reads, and the board's own tables are exactly as they were.
+// clocks and the names) is in js/earth-places.js. Its clocks only the floor
+// reads; its positions the floor reads and, since v24196, the lookup the
+// weather is asked through, after the board's own tables
+// (tests/weather-every-place.test.js). The board's own tables are exactly as
+// they were.
 //
-// THE NAMES OF THE AMERICAS ARE THE BOARDS' TOO. A gate to Río Hato printed
-// 'Rih' and its map 'To RIH': the 1,055 places of the Americas this table
-// names and CITY and CITY_FR do not printed their code on every screen but
-// the map. The board pages and the companion app now load the table with
-// their own scripts, and each reads it through one function (fids-core.js
-// _placeNameAm, app.html placeOf), for a code of the Americas its own tables
-// do not name. So the rows, the belt, the gate and the weather card print
-// those 1,055 by name; and every other place, every row
-// with no code, every row whose code the feed did not send (cut from an
-// ICAO code) while the feed has not sent that code itself, the photo search
-// and the weather query print exactly what a board without the table
-// prints. Held here by running this checkout's
+// THE NAMES ARE THE BOARDS' TOO, EVERYWHERE. A gate to Río Hato printed
+// 'Rih' and its map 'To RIH' (v24152 named the 1,055 places of the Americas
+// this table names and CITY and CITY_FR do not); a gate at Orlando to St.
+// Louis Downtown printed 'CPS' and Sydney's 'Apw' for Apia (v24196 filled the
+// table with every airport OurAirports gives an IATA code, and lifted the
+// limit of the Americas). The board pages and the companion app load the
+// table with their own scripts, and each reads it through one function
+// (fids-core.js _placeName, app.html placeOf), for a code its own tables do
+// not name. So the rows, the belt, the gate and the weather card print
+// every one of them by name; and every place the tables
+// name, every row with no code, every row whose code the feed did not send
+// (cut from an ICAO code) while the feed has not sent that code itself, the
+// photo search and the weather query print exactly what a board without
+// the table prints. Held here by running this checkout's
 // whole fids-core.js with the table and the floor and without them (and
 // v24084's, from the repository's history, while the rows' scripts are
 // v24084's but for their cache tokens), over every code and name of their
 // tables and the floor's, every row the live boards were recorded with, and
 // every ICAO code a feed can send in place of one.
-// (tests/americas-airport-names.test.js states the rule of the names.)
+// (tests/airport-names.test.js states the rule of the names, and
+// tests/airport-names-guard.test.js holds every code to one.)
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -105,12 +111,14 @@ const U = universe();
 // left with no position on purpose: El Borma (EBM), which stood on Pamplona
 // in the gate table (v24067 took it out; a feed's EBM is not El Borma); the
 // country table's codes OurAirports does not have (no source for where they
-// are); and two whose code OurAirports gives to an airport in another country
-// than the board's table does (a guess either way)
-const NOT_IN_OURAIRPORTS = ('AEI BPR BYY DPP EKK FRU IQR KIV KVD MLH NVK PUM PXN QDU QJG QKL QMK QPP QQP QQS QUP RTW SXF SZC TJX UPK VIF VLO '
+// are); and two whose code the board's table put in another country than
+// OurAirports gives it until v24196 (a guess either way then: the table
+// agrees since, and their positions are not read yet)
+// (DPP, Datia, is in OurAirports since: placed in v24196)
+const NOT_IN_OURAIRPORTS = ('AEI BPR BYY EKK FRU IQR KIV KVD MLH NVK PUM PXN QDU QJG QKL QMK QPP QQP QQS QUP RTW SXF SZC TJX UPK VIF VLO '
   + 'XDB XDS XEF XEG XNB XSH XWG XYD ZAJ ZFV ZGC ZWS ZYA ZYK ZYR').split(' ');
-const OTHER_COUNTRY = { KUB: 'KR in the country table, Brunei to OurAirports', KRV: 'RU in the country table, Kenya to OurAirports' };
-const UNPLACED = ['EBM'].concat(NOT_IN_OURAIRPORTS, Object.keys(OTHER_COUNTRY)).sort();
+const WAS_OTHER_COUNTRY = { KUB: 'Seria, Brunei: KR in the country table until v24196', KRV: 'Kimwarer, Kenya: RU in the country table until v24196' };
+const UNPLACED = ['EBM'].concat(NOT_IN_OURAIRPORTS, Object.keys(WAS_OTHER_COUNTRY)).sort();
 const TAIL = /,|\b(AIRPORT|AIRFIELD|AERODROME|AIRSTRIP|HELIPORT|AIR BASE|AIR FORCE|ARMY AVIATION|AUTONOMOUS COUNTY|SEAPLANE BASE|NAVAL)\b/i;
 
 test('every code the boards can meet: the board\'s tables, its country table, the live boards\' rows, every airport with airline service', () => {
@@ -235,16 +243,37 @@ test('every one of them the map can draw has a name: the board\'s (CITY, CITY_FR
   for (const c of Object.keys(PLACES.NAME)) {
     assert.ok(!CITY[c] && !CITY_FR[c] && !SHARED.FIDS_SHARED_CITY[c], c + ' is in the board\'s tables');
     const n = PLACES.NAME[c];
-    // (no figure but La Grande-4's, whose figure is its name)
-    assert.ok(n && n === n.trim() && !TAIL.test(n) && !/[|()]/.test(n) && (!/[0-9]/.test(n) || (c === 'YAH' && n === 'La Grande-4')) && !/\//.test(n), `${c} '${n}'`);
+    // (no figure but in a name whose figure is its name: La Grande-4 and
+    // La Grande-3, the hydro towns of Québec, and 108 Mile in British Columbia)
+    const FIGURED = { YAH: 'La Grande-4', YAR: 'La Grande-3', ZMH: '108 Mile' };
+    assert.ok(n && n === n.trim() && !TAIL.test(n) && !/[|()]/.test(n) && (!/[0-9]/.test(n) || FIGURED[c] === n) && !/\//.test(n), `${c} '${n}'`);
     // written as the place writes it, never the board's title case of it
-    assert.ok(!/\b[A-Z]'[a-zà-ÿ]|-(I|Na|Ul|Al|El|Le|La|De)-|\bMc [A-Z]/.test(n), `${c} '${n}'`);
+    // (three towns of Angola write a small letter after their N': N'zeto,
+    // N'dalatando, Lumbala N'guimbo)
+    if (!['ARZ', 'NDF', 'GGC'].includes(c)) assert.ok(!/\b[A-Z]'[a-zà-ÿ]|-(I|Na|Ul|Al|El|Le|La|De)-|\bMc [A-Z]/.test(n), `${c} '${n}'`);
     assert.equal(PLACES.nameOf(c.toLowerCase()), n);
   }
   assert.ok(Object.keys(PLACES.NAME).length >= 3190, Object.keys(PLACES.NAME).length + ' names');
-  // (no French or other name has been read for them yet: a French board
-  // prints the name as it is, as the rows print a place CITY_FR does not name)
-  assert.equal(PLACES.NAME_FR, undefined);
+  // (v24196: a French board prints NAME as it is but for the cities French
+  // has its own name for, NAME_FR, as CITY_FR writes LONDRES: Moscou,
+  // Téhéran, Kaboul. Each is a place of NAME, never a second airport of a
+  // city CITY names, which takes CITY_FR's, and never one printed with
+  // where it is; every other language prints NAME)
+  assert.equal(Object.keys(PLACES.NAME_FR).length, 79);
+  for (const [c, f] of Object.entries(PLACES.NAME_FR)) {
+    assert.ok(own(PLACES.NAME, c) && !own(PLACES.OF, c) && !PLACES.inOf(c) && f !== PLACES.NAME[c], c);
+    assert.equal(PLACES.nameOf(c, 'fr'), f, c); assert.equal(PLACES.nameOf(c), PLACES.NAME[c], c);
+    for (const l of ['en', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar']) assert.equal(PLACES.nameOf(c, l), PLACES.NAME[c], c + ' ' + l);
+  }
+  assert.deepEqual(['SVO', 'IKA', 'KBL', 'LED', 'TAS', 'ULN', 'KTM', 'RGN', 'MFM'].map((c) => PLACES.label(c, 'fr')),
+    ['Moscou', 'Téhéran', 'Kaboul', 'Saint-Pétersbourg', 'Tachkent', 'Oulan-Bator', 'Katmandou', 'Rangoun', 'Macao']);
+  assert.equal(PLACES.label('SVO', 'es'), 'Moscow');
+  // (each French name is Wikidata's French label of the city, read
+  // 2026-11-18: docs/licenses/places-data.md. These five were written
+  // otherwise before they were checked; and Odesa, whose French label is the
+  // name NAME writes, has no entry)
+  assert.deepEqual(['CIT', 'DZN', 'MHD', 'UKK', 'UUD'].map((c) => PLACES.NAME_FR[c]), ['Chimkent', 'Djezkazgan', 'Machhad', 'Öskemen', 'Oulan-Oudé']);
+  assert.ok(!own(PLACES.NAME_FR, 'ODS')); assert.equal(PLACES.label('ODS', 'fr'), 'Odesa');
   const want = {
     ABJ: 'Abidjan', CMB: 'Colombo', NBE: 'Enfidha', NAQ: 'Qaanaaq', LDH: 'Lord Howe Island', TBU: "Nuku'alofa", APW: 'Apia', BQB: 'Busselton',
     BWE: 'Braunschweig', YHI: 'Ulukhaktok', YHK: 'Gjoa Haven', YBB: 'Kugaaruk', YPC: 'Paulatuk', YLE: 'Whatì', YWJ: 'Déline', YGH: 'Fort Good Hope',
@@ -253,8 +282,10 @@ test('every one of them the map can draw has a name: the board\'s (CITY, CITY_FR
     BNX: 'Banja Luka', DJJ: 'Jayapura', LLW: 'Lilongwe', KNO: 'Medan', KUT: 'Kutaisi', JRO: 'Kilimanjaro', BBQ: 'Barbuda', INU: 'Nauru', IUE: 'Niue',
     HLE: 'Saint Helena', RAR: 'Rarotonga', NEV: 'Nevis', SCT: 'Socotra', ISC: 'Isles of Scilly', ILR: 'Ilorin', RVY: 'Rivera',
     // Aosta (OurAirports' town is 'Saint-Christophe (AO)', a province
-    // code), Jask and Ndolo by their airports' own names
-    AOT: 'Aosta', JSK: 'Jask', NLO: 'Ndolo',
+    // code) and Jask by their airports' own names; Ndolo, Kinshasa's other
+    // airport in a district of the city, by the city (v24196), as Boryspil
+    // is Kyiv, Subang Kuala Lumpur, Northolt London and Tindal Katherine
+    AOT: 'Aosta', JSK: 'Jask', NLO: 'Kinshasa', KBP: 'Kyiv', SZB: 'Kuala Lumpur', NHT: 'London', KTR: 'Katherine',
     // as the places write them (the board's title case made 'N'djamena',
     // 'Mazar-I-Sharif', 'Mc Alester')
     NDJ: "N'Djamena", NGE: "N'Gaoundéré", HRM: "Hassi R'Mel", MZR: 'Mazar-i-Sharif', NLI: 'Nikolayevsk-on-Amur', MLC: 'McAlester',
@@ -277,7 +308,7 @@ test('every one of them the map can draw has a name: the board\'s (CITY, CITY_FR
 // more: by the lookup the weather is asked through, in the board and in the
 // app, after the board's own three tables of positions, so that a place this
 // table alone holds has its weather: tests/weather-every-place.test.js.)
-test('the floor and, for the names of the Americas and the positions the weather is asked at, the three board pages, the board\'s naming function and position lookup and the app\'s read js/earth-places.js, and nothing else; the floor writes to no table of the board\'s', () => {
+test('the floor and, for the names and the positions the weather is asked at, the three board pages, the board\'s one naming function and position lookup and the app\'s read js/earth-places.js, and nothing else; the floor writes to no table of the board\'s', () => {
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((x) => (x.isDirectory() ? walk(path.join(d, x.name)) : [path.join(d, x.name)]));
   const readers = [];
   for (const f of walk(path.join(ROOT, 'fids-current')).concat(walk(path.join(ROOT, 'workers')), [path.join(ROOT, 'worker-entry.js')])) {
@@ -307,11 +338,12 @@ test('the floor and, for the names of the Americas and the positions the weather
   // last of the four tables of positions: tests/weather-every-place.test.js);
   // never a clock, which stays the floor's
   const fnOf = (src, head) => { const i = src.indexOf(head); assert.ok(i >= 0, head); let d = 0, j = src.indexOf('{', i); for (; j < src.length; j++) { if (src[j] === '{') d++; else if (src[j] === '}' && --d === 0) break; } return src.slice(i, j + 1); };
-  const naming = fnOf(CORE, '\nfunction _placeNameAm(code, langOverride) {');
+  const naming = fnOf(CORE, '\nfunction _placeName(code, langOverride, noFeed) {');
   assert.equal(count(CORE, /FIDS_EARTH_PLACES/g), 2, 'fids-core.js reads the table in two places');
-  assert.equal(count(naming, /FIDS_EARTH_PLACES/g), 1, 'inside _placeNameAm');
+  assert.equal(count(naming, /FIDS_EARTH_PLACES/g), 1, 'inside _placeName');
   assert.match(naming, /var P = \(typeof window !== 'undefined'\) \? window\.FIDS_EARTH_PLACES : null;/);
-  assert.deepEqual([...new Set(naming.match(/\bP\.[A-Za-z_]+/g))], ['P.label'], 'and reads only the names it prints');
+  // (v24196: and NAME, the names it reads the words of a feed by: _placeFeedWords)
+  assert.deepEqual([...new Set(naming.match(/\bP\.[A-Za-z_]+/g))], ['P.label', 'P.NAME'], 'and reads only the names it prints');
   const placing = fnOf(CORE, '\nfunction _placeLatLon(code) {');
   assert.equal(count(placing, /FIDS_EARTH_PLACES/g), 1, 'and inside _placeLatLon');
   assert.deepEqual([...new Set(placing.match(/\bP\.[A-Za-z_]+/g))], ['P.AT'], 'which reads only its positions');
@@ -332,15 +364,19 @@ test('the floor and, for the names of the Americas and the positions the weather
   assert.match(MOD, /var PLACES_WAIT_MS = 6000;/);
   assert.match(MOD, /function coordsOf\(c\) \{\s*var v = boardAt\(c\);\s*if \(!v && PLACES && PLACES\.AT && Object\.prototype\.hasOwnProperty\.call\(PLACES\.AT, c\)\) v = asPair\(PLACES\.AT\[c\]\);\s*return v;/);
   assert.match(MOD, /function apTz\(c\) \{[^\n]*return zoneOf\(c, z, PLACES && PLACES\.zones\); \}/);
-  assert.match(MOD, /placeName: function \(c\) \{ return \(PLACES && PLACES\.nameOf\) \? PLACES\.nameOf\(c\) : ''; \},/);
+  assert.match(MOD, /placeName: function \(c, l\) \{ return \(PLACES && PLACES\.nameOf\) \? PLACES\.nameOf\(c, l\) : ''; \},/);
   // the floor never writes into a table of the board's (an assignment to one
   // of its entries, or a merge into it)
   const TABLES = 'CITY|CITY_FR|CITY_ES|AP|AP_LIST|COORDS|GATE_AP|AIRPORT_COORDS|FIDS_SHARED_CITY|_IATA_CC|_IATA_CC_GROUPS|WIKI_CITY';
   const writes = MOD.split('\n').filter((l) => new RegExp('\\b(?:root\\.)?(' + TABLES + ')\\s*(\\[[^\\]]*\\]|\\.[A-Za-z_]\\w*)\\s*=(?!=)').test(l)
     || new RegExp('Object\\.assign\\(\\s*(?:root\\.)?(' + TABLES + ')\\b').test(l) || new RegExp('\\b(' + TABLES + ')\\s*=(?!=)').test(l.replace(/var GATE0 = \{\};/, '')));
   assert.deepEqual(writes, [], 'the floor writes no table of the board\'s');
-  // it is one compact table, its size kept down
-  assert.ok(PLACES_SRC.length < 175000, PLACES_SRC.length + ' bytes');
+  // it is one compact table, its size kept down: 173,902 characters at
+  // v24152, 330,687 since v24196 filled it with every airport OurAirports
+  // gives an IATA code (positions 3 decimals, names 6 to a line; about 124
+  // KB as the browser fetches it, brotli). A table that grows past this is
+  // one more look at what it holds.
+  assert.ok(PLACES_SRC.length < 335000, PLACES_SRC.length + ' characters');
   assert.match(PLACES_SRC, /OurAirports/); assert.match(PLACES_SRC, /IANA tz database/);
 });
 
@@ -392,7 +428,7 @@ function board(files, extra) {
     // (the photo search reads the tables alone, by _cityForIata's second
     // argument; the weather card's title reads the name of the Americas)
     'var __photo = function (locIata) { return ' + line(/var cityName = (CITY\[locIata\] \|\| _cityForIata\(locIata, true\) \|\| '');\n  if \(cityName\) \{\n    var ov = await fetchOpenversePhoto/) + '; };',
-    'var __wxCard = function (dest) { var city = ""; ' + line(/\n(    try \{ city = \(typeof CITY !== 'undefined' && CITY\[dest\]\) \|\| \(AP\[dest\] && AP\[dest\]\.city\) \|\| \(typeof _placeNameAm === 'function' && _placeNameAm\(dest, 'en'\)\) \|\| dest; \} catch \(e\) \{ city = dest; \}\n    if \(typeof tc === 'function'\) \{ try \{ city = tc\(city\); \} catch \(e2\) \{\} \})/) + ' return city; };',
+    'var __wxCard = function (dest) { var city = ""; ' + line(/\n(    try \{ city = \(typeof CITY !== 'undefined' && CITY\[dest\]\) \|\| \(AP\[dest\] && AP\[dest\]\.city\) \|\| \(typeof _placeName === 'function' && _placeName\(dest, 'en'\)\) \|\| dest; \} catch \(e\) \{ city = dest; \}\n    if \(typeof tc === 'function'\) \{ try \{ city = tc\(city\); \} catch \(e2\) \{\} \})/) + ' return city; };',
     line(/\n    (var _wxCityOf = function \(iata\) \{[\s\S]*?\n    \};)/),
     // the feed's airport code as mapADB reads it: the IATA code, else the
     // last three letters of the ICAO code
@@ -576,13 +612,13 @@ function run() {
   }
   // ONE BOARD, IN THE ORDER THAT TRIES ITS TWO NOTES. A row whose code the
   // feed did not send is read from the last three letters of its ICAO code,
-  // and the board notes that code (_placeAmCut) and does not name it from
+  // and the board notes that code (_placeCut) and does not name it from
   // the table. First every such row (the corpus sends 'L' + code for each
   // code), and every code by itself: on a board that has met every code
   // that way and no other, nothing at all may differ from a board without
   // the table (Pcut). Then, ON THE SAME BOARD, every row with the feed's own
   // code or none: a code the feed has itself sent outranks the cut, so each
-  // of the 1,055 has its name on a board that cut it first (P1). Then the
+  // place of the table has its name on a board that cut it first (P1). Then the
   // cut rows once more: they are mapped as before, whatever the notes say
   // (Pcut2). (The two kinds were on two boards while a cut lasted as long as
   // the page; a properly coded row then lost its name for weeks to one row
@@ -599,22 +635,24 @@ const diffOf = (A, B, a, b) => {
   return out;
 };
 
-// THE NAME A BOARD PRINTS FOR A PLACE OF THE AMERICAS ITS TABLES DO NOT NAME,
-// worked out here from the table's own data and never by the function under
-// test (label): NAME; with its state's or province's letters, or its
-// country's name in the language on screen, where IN says the name is
-// another place's too (IN and IN_MORE, through inOf; the country as the
-// board's own French spells it); the city's own French name, cased as the board cases
-// every name, where OF says the place is a second airport of a city CITY_FR
-// writes otherwise. (tests/americas-airport-names.test.js holds label, IN
-// and OF to this, and the scope: 1,055 places.)
-const AMERICAS = Object.keys(PLACES.NAME).filter((c) => PLACES.americas(c));
+// THE NAME A BOARD PRINTS FOR A PLACE ITS TABLES DO NOT NAME, worked out
+// here from the table's own data and never by the function under test
+// (label): NAME (in French NAME_FR, where it has one); with its state's or province's letters, or its country's
+// name in the language on screen, where IN says the name is another place's
+// too (IN and IN_MORE, through inOf; the country as the board's own French
+// spells it); the city's own French name, cased as the board cases every
+// name, where OF says the place is a second airport of a city CITY_FR
+// writes otherwise. As the board writes it: in its shared casing (tc), from
+// the capitals it holds. (tests/airport-names.test.js holds label, IN and
+// OF to this, and the scope: every place of the table, 1,055 of the
+// Americas from v24152, every other from v24196.)
+const NAMED = Object.keys(PLACES.NAME);
 function amName(B, c, l) {
-  const n = PLACES.NAME[c], of = PLACES.OF[c], w = PLACES.inOf(c);
-  if (of) return (l === 'fr' && CITY_FR[of] && CITY_FR[of] !== CITY[of]) ? B.tc(CITY_FR[of]) : n;
-  if (!w) return n;
-  const st = /^(?:US|CA)-([A-Z]{2})$/.exec(w);
-  return n + ', ' + (st ? st[1] : regionNameOf(w, l));
+  // (v24196: in French, the French name of NAME_FR where it has one)
+  const n = (l === 'fr' && own(PLACES.NAME_FR, c)) ? PLACES.NAME_FR[c] : PLACES.NAME[c], of = PLACES.OF[c], w = PLACES.inOf(c);
+  const out = of ? ((l === 'fr' && CITY_FR[of] && CITY_FR[of] !== CITY[of]) ? B.tc(CITY_FR[of]) : n)
+    : (!w ? n : n + ', ' + ((/^(?:US|CA)-([A-Z]{2})$/.exec(w) || [])[1] || regionNameOf(w, l)));
+  return B.tc(String(out).toUpperCase());
 }
 // what prints() gives for a place of the Americas the tables do not name:
 // a row the feed coded (`dep`: a departure, else an arrival), and the code
@@ -645,12 +683,14 @@ function amCode(B, c, bare) {
   //  r[10]  the photo search: as on a board without the table
   //  r[11]  the weather query: the same
   r[12] = en;                            // the weather card's title
-  r[13] = en.toUpperCase();              // _cityForIata
+  // (Colombo, CMB, the one airport AP names and CITY does not:
+  // _cityForIata reads AP's own name, Bandaranaike, as before)
+  if (c !== 'CMB') r[13] = en.toUpperCase(); // _cityForIata
   //  r[14]  the name index, and r[15..] an ICAO code read as its last three letters: the same
   return JSON.stringify(r);
 }
 
-test('the table and the floor change nothing the rows, the belt, the gate, the photos or the weather print, but the name of a place of the Americas the tables do not name: the board with them and without them', () => {
+test('the table and the floor change nothing the rows, the belt, the gate, the photos or the weather print, but the name of a place the tables do not name: the board with them and without them', () => {
   const { Bare, B1, sent, cut, codes, Pbare, P1, Pcut, PbareCut, Pcut2 } = run();
   assert.equal(typeof B1.FIDS_EARTH_PLACES, 'object', 'the table is loaded, as the pages load it');
   assert.equal(B1.FidsEarth && typeof B1.FidsEarth.cityNameOf, 'function', 'and the floor');
@@ -664,35 +704,38 @@ test('the table and the floor change nothing the rows, the belt, the gate, the p
 
   // WHAT MAY DIFFER, AND EXACTLY HOW. prints() gives a departure for every
   // row, then an arrival for every row with a code, then every code. A row
-  // the feed coded with a place of the Americas the tables do not name
-  // prints that name, whatever words came with it, in every language; that
-  // code by itself prints it too. Everything else is what the board without
-  // the table prints: every other place, every row with no code (words that
-  // are a code of the Americas, 'Yhi', are read as before: 'Yhi | YHI').
-  assert.equal(AMERICAS.length, 1055);
-  const am = new Set(AMERICAS);
+  // the feed coded with a place the tables do not name prints that name,
+  // whatever words came with it, in every language; that code by itself
+  // prints it too. Everything else is what the board without the table
+  // prints: every place the tables name, every row with no code (words that
+  // are a code of the table, 'Yhi', are read as before: 'Yhi | YHI'). So the
+  // only prints that move are of codes no table named, which printed their
+  // code before (where the feed sent no words, and on the gate always).
+  assert.ok(NAMED.length >= 6572, NAMED.length + ' places');
+  const am = new Set(NAMED);
   const arrivals = sent.filter((x) => x[0]);
   const want = [];
   sent.forEach((x, i) => want.push(am.has(x[0]) ? amRow(Bare, x[0], true) : Pbare[i]));
   arrivals.forEach((x, i) => want.push(am.has(x[0]) ? amRow(Bare, x[0], false) : Pbare[sent.length + i]));
   codes.forEach((c, i) => { const k = sent.length + arrivals.length + i; want.push(am.has(c) ? amCode(Bare, c, Pbare[k]) : Pbare[k]); });
   assert.equal(want.length, P1.length);
-  assert.deepEqual(diffOf(want, P1, 'expected', 'printed '), [], 'the table changed something other than the name of a place of the Americas, or did not name one');
+  assert.deepEqual(diffOf(want, P1, 'expected', 'printed '), [], 'the table changed something other than the name of a place the tables do not name, or did not name one');
   // (each of them at least with no words, with its code as its words and
   // with its name; a row whose words were the name already printed it)
   const named = sent.filter((x) => am.has(x[0])).length;
-  assert.ok(named >= 3 * AMERICAS.length, named + ' rows of the Americas the tables do not name');
+  assert.ok(named >= 3 * NAMED.length, named + ' rows of places the tables do not name');
   const moved = P1.filter((r, i) => r !== Pbare[i]).length;
-  assert.ok(moved > 4 * AMERICAS.length && moved <= 2 * named + AMERICAS.length, moved + ' printed lines differ from the board without the table');
+  assert.ok(moved > 4 * NAMED.length && moved <= 2 * named + NAMED.length, moved + ' printed lines differ from the board without the table');
   // (samples, written out)
   const rowOf = (iata, words) => JSON.parse(P1[sent.findIndex((x) => x[0] === iata && x[2] === words)]);
   assert.deepEqual(rowOf('RIH', '').slice(0, 5), ['RIH', 'Río Hato | RIH', 'Río Hato | RIH', 'Río Hato | RIH', 'Río Hato | RIH']);
   assert.equal(rowOf('LOZ', '')[2], 'London, KY | LOZ');
   assert.deepEqual([rowOf('VLN', '')[2], rowOf('VLN', '')[5]], ['Valencia, Venezuela | VLN', 'Valencia, ' + regionNameOf('VE', 'fr') + ' | VLN']);
   assert.deepEqual([rowOf('DET', '')[2], rowOf('DET', '')[5]], ['Detroit | DET', 'Détroit | DET']);
-  // (a place outside the Americas prints its code, as before: the feed's
-  // row reads 'Abj | ABJ' and the board prints the code alone)
-  assert.deepEqual(rowOf('ABJ', '').slice(0, 5), ['ABJ', 'Abj | ABJ', 'ABJ', 'Abj | ABJ', 'ABJ']);
+  // (and outside the Americas since v24196: Abidjan, which read 'Abj | ABJ'
+  // and the code alone; St. Louis Downtown, which no table named)
+  assert.deepEqual(rowOf('ABJ', '').slice(0, 5), ['ABJ', 'Abidjan | ABJ', 'Abidjan | ABJ', 'Abidjan | ABJ', 'Abidjan | ABJ']);
+  assert.deepEqual(JSON.parse(Pbare[sent.findIndex((x) => x[0] === 'ABJ' && x[2] === '')]).slice(0, 5), ['ABJ', 'Abj | ABJ', 'ABJ', 'Abj | ABJ', 'ABJ'], 'as it was');
   const codeless = (words) => P1[sent.findIndex((x) => !x[0] && x[2] === words)];
   assert.match(codeless('Yhi'), /^\["","Yhi \| YHI","Yhi \| YHI"/, 'a row with no code prints as before');
   assert.match(codeless('Ulukhaktok'), /^\["","Ulukhaktok","Ulukhaktok"/, 'and a name of the table with no code finds none: the name indexes do not read the table');
@@ -705,11 +748,11 @@ test('the table and the floor change nothing the rows, the belt, the gate, the p
   assert.match(Pcut[lybe], /^\["YBE","Belgrade Nikola Tesla \| YBE"/, 'Belgrade\'s LYBE reads YBE on the rows, as it always has, and is never named Uranium City');
 
   // AFTER THE FEED HAS SENT EVERY CODE ITSELF, on that same board: P1 above
-  // is every one of the 1,055 by its name on the board that had cut it; and
+  // is every place of the table by its name on the board that had cut it; and
   // the rows that were cut, mapped again, are mapped as before, every one
   // (the row's code and its words: its first two prints). What the board
   // prints for such a row by its code alone may then be the name the feed's
-  // own rows of that code have, and only for a code of the 1,055.
+  // own rows of that code have, and only for a code of the table.
   assert.equal(Pcut2.length, cut.length);
   const asMapped = (r) => JSON.stringify(JSON.parse(r).slice(0, 2));
   const remapped = [];
@@ -719,7 +762,7 @@ test('the table and the floor change nothing the rows, the belt, the gate, the p
     if (Pcut2[i] !== PbareCut[i]) { healed++; assert.ok(am.has(JSON.parse(Pcut2[i])[0]), x[1] + ': ' + Pcut2[i]); }
   });
   assert.deepEqual(remapped, [], 'a row whose code was cut from an ICAO code took the table\'s name as it was mapped');
-  assert.ok(healed >= AMERICAS.length, healed + ' cut rows of a code the feed has since sent');
+  assert.ok(healed >= NAMED.length, healed + ' cut rows of a code the feed has since sent');
   assert.match(Pcut2[lybe], /^\["YBE","Belgrade Nikola Tesla \| YBE"/);
 
   // and the board's tables are as they were, every entry
@@ -850,24 +893,29 @@ test('a name of the floor\'s table that CITY gives a place elsewhere is printed 
   // (read as a passenger reads them: without accents, case, punctuation or
   // the difference between St and Saint, so Mérida is Merida and Saint
   // Louis is St Louis)
-  const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').replace(/\b(SAINTE?|STE?)\b/g, 'ST').trim();
+  const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['\u2019\u02bc]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').replace(/\b(SAINTE?|STE?)\b/g, 'ST').trim();
   assert.equal(fold('Mérida'), fold('MERIDA')); assert.equal(fold('Saint Louis'), fold('ST LOUIS')); assert.equal(fold('St. Thomas'), fold('St Thomas'));
   assert.notEqual(fold('La Grande-4'), fold('LA GRANDE'));
+  // (v24196: an apostrophe joins its word, so St Johns is St. John's and St Marys St Mary's)
+  assert.equal(fold('St Johns'), fold("ST. JOHN'S")); assert.equal(fold('St Marys'), fold("ST MARY'S"));
   const byFold = (T) => { const o = new Map(); for (const [d, v] of Object.entries(T)) { const k = fold(v); if (!o.has(k)) o.set(k, []); o.get(k).push(d); } return o; };
   const CITY_BY = byFold(CITY), CITY_FR_BY = byFold(CITY_FR);
-  const namesakes = (c) => (CITY_BY.get(fold(PLACES.NAME[c])) || []).filter((d) => d !== c);
+  // (v24196: by CITY's names and CITY_FR's, which hold one more: Bagdad,
+  // Arizona, and Baghdad, which CITY_FR writes BAGDAD)
+  const namesakes = (c) => [...new Set((CITY_BY.get(fold(PLACES.NAME[c])) || []).concat(CITY_FR_BY.get(fold(PLACES.NAME[c])) || []))].filter((d) => d !== c);
   const homonyms = Object.keys(PLACES.NAME).filter((c) => namesakes(c).length);
   // (v24152: 213 with Ogle, named Georgetown as the city it serves, and
-  // Canefield, named Dominica as the island's main airport is)
-  assert.equal(homonyms.length, 213, 'the floor\'s names that CITY gives another place');
-  assert.equal(Object.keys(PLACES.IN).length, 69);
-  // (v24152: 21 more carry where they are that this rule cannot find, IN_MORE:
-  // their name is another place's of the table itself, and CITY gives it to
-  // no one. inOf reads both; tests/americas-airport-names.test.js holds them.)
-  assert.equal(Object.keys(PLACES.IN_MORE).length, 21);
+  // Canefield, named Dominica as the island's main airport is; v24196: 439
+  // with the places of the whole world, every airport OurAirports codes)
+  assert.equal(homonyms.length, 439, 'the floor\'s names that CITY or CITY_FR gives another place');
+  assert.equal(Object.keys(PLACES.IN).length, 189);
+  assert.ok(homonyms.includes('BGT') && (CITY_FR_BY.get('BAGDAD') || []).includes('BGW'), 'Bagdad, AZ');
+  // (153 more carry where they are that this rule cannot find, IN_MORE:
+  // their name is another place's of the table itself, or a country's, and
+  // CITY gives it to no one. inOf reads both; tests/airport-names.test.js
+  // holds them.)
+  assert.equal(Object.keys(PLACES.IN_MORE).length, 153);
   for (const [c, w] of Object.entries(PLACES.IN_MORE)) { assert.ok(!homonyms.includes(c) && !own(PLACES.IN, c), c); assert.equal(PLACES.inOf(c), w); }
-  // (and none more by CITY_FR's names)
-  assert.deepEqual(Object.keys(PLACES.NAME).filter((c) => !homonyms.includes(c) && (CITY_FR_BY.get(fold(PLACES.NAME[c])) || []).some((d) => d !== c)), []);
   for (const [c, w] of Object.entries(PLACES.IN)) {
     assert.ok(homonyms.includes(c), c + ' is one of them');
     assert.match(w, /^(US|CA)-[A-Z]{2}$|^[A-Z]{2}$/, c);
@@ -880,14 +928,17 @@ test('a name of the floor\'s table that CITY gives a place elsewhere is printed 
       if (!/^(US|CA)-/.test(w) && CC[d]) assert.notEqual(CC[d], w, c + ' and ' + d + ' share a country');
     }
   }
-  // the 144 others are the city's own other airports: within 100 km of a
-  // place CITY gives the name, or in its country (Batajnica for Belgrade,
-  // the Hong Kong heliport, Biggin Hill for London, Allegheny County for
-  // Pittsburgh, North Island for San Diego)
+  // the 250 others are the city's own other airports: within 100 km of a
+  // place CITY gives the name (OF, 246 of them: Batajnica for Belgrade, the
+  // Hong Kong heliport, Biggin Hill for London, Allegheny County for
+  // Pittsburgh, North Island for San Diego, St. Louis Downtown for St
+  // Louis), or in its country (four prefectures of China whose two
+  // airports stand farther apart)
   // (one the country table does not have: OurAirports puts Dejiang in
   // Guizhou with Tongren's other airport)
   const kept = homonyms.filter((c) => !own(PLACES.IN, c)), ccOf = (c) => CC[c] || { DEJ: 'CN' }[c];
-  assert.equal(kept.length, 144);
+  assert.equal(kept.length, 250);
+  assert.deepEqual(kept.filter((c) => !own(PLACES.OF, c)), ['DEJ', 'GZG', 'LGZ', 'SYM']);
   for (const c of kept) {
     const near = namesakes(c).some((d) => kmApart(coordsOf(c), coordsOf(d)) <= 100);
     assert.ok(near || namesakes(c).some((d) => CC[d] && CC[d] === ccOf(c)), c + ' ' + PLACES.NAME[c]);
