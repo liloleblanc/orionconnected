@@ -60,3 +60,14 @@ are superseded by these. A faint teal tint in the shadow by the D is part of the
 Its tile has two grounds round its rim (navy and green), so its gate is drawn as Pacific Coastal's:
 the tile fills its orb and the five discs take the navy. On the Welcome card the navy half of the
 tile sinks into the navy card, so the card shows the white lettering alone.
+
+## Lufthansa, 100 years (LH)
+
+Supplied 2026-11-18: the centenary mark of Lufthansa (the number 100 with the crane across its 1,
+over 1926 | 2026, one ink `#05164D`, on a clear ground, 598 x 385). It is drawn on the boarding
+strip of a Lufthansa gate through 31 December 2026; `docs/licenses/lufthansa-100-years.md` says
+where and how.
+
+| Installed file | Original | MD5 of the original | What was changed |
+| --- | --- | --- | --- |
+| `fids-current/logos/airlines/european/lufthansa-100-years.svg` | `lufthansa-100-years-seeklogo-2.svg` | `d5f638722792dbdead8331e14dafc029` | Its one colour, written as percentages in a style (`rgb(1.960784%,8.627451%,30.19608%)`), written as the hex it is, `#05164D` (5, 22 and 77 exactly). Two clip paths that clipped nothing and the root size (600 px against a frame of 598) left out. The `.ai`, `.pdf` and `.png` supplied with it are not used. |

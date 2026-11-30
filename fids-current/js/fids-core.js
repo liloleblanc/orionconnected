@@ -21994,6 +21994,21 @@ function uxgGateHtml(ctx) {
           + '" alt="' + ALLIANCE_NAMES.star + '" onload="this.classList.add(\'loaded\')" onerror="this.style.display=\'none\';">';
       }
     }
+    // 2026 — THE HUNDREDTH YEAR OF LUFTHANSA. While a Lufthansa flight boards, up to 31 Dec 2026 on
+    // the calendar of the airport (_lhCentennialOn), the strip wears the centenary mark of Lufthansa
+    // on the left of the words, in the place of the mark of the carrier: the number 100 with the crane
+    // across its 1, over 1926 | 2026, in the navy of Lufthansa on the white strip. It keeps still where
+    // the mark it stands for turns like a coin, as its dates would read mirrored halfway round. The
+    // Star Alliance star is the divider between the two languages (after the words with one language),
+    // as on a United gate in its hundredth year.
+    var _lh100 = !_u100 && /^(boarding|finalcall|final-call|final)$/.test(String(_stripState || ''))
+      && (typeof _lhCentennialOn === 'function') && _lhCentennialOn(airlineCode, tz, Date.now());
+    if (_lh100 && !_bwStar) {
+      // a row filed under DLH has no ALLIANCE_MAP entry and so no star of its own; Lufthansa is a
+      // Star Alliance member, so the divider is still the star
+      _bwStar = '<img class="g8-r1-star g8-r1-alliance-star" src="' + ALLIANCE_LOGOS.star.replace('star-3d-tile.jpg', 'star-3d-symbol.webp')
+        + '" alt="' + ALLIANCE_NAMES.star + '" onload="this.classList.add(\'loaded\')" onerror="this.style.display=\'none\';">';
+    }
     // Middle: NOW BOARDING while boarding is actually on; Welcome otherwise.
     var _bwMidWords;
     if (/^(boarding|finalcall|final-call|final)$/.test(String(_stripState || ''))) {
@@ -22006,6 +22021,8 @@ function uxgGateHtml(ctx) {
       // On a United gate in its hundredth year the Star Alliance star is the
       // divider between the two halves instead of the bar.
       if (_u100 && _bwStar) _bwMidWords = _gateLbl('nowBoarding', _frF, function (w) { return w; }, ' <span class="g8-bw-star g8-bw-star-mid">' + _bwStar + '</span> ', true);
+      // and on a Lufthansa gate in its hundredth year
+      if (_lh100 && _bwStar) _bwMidWords = _gateLbl('nowBoarding', _frF, function (w) { return w; }, ' <span class="g8-bw-star g8-bw-star-mid">' + _bwStar + '</span> ', true);
     } else {
       _bwMidWords = _gateLbl('welcome', _frF, function(w){ return w; }, ' <span class="g8-bw-sep">\u00b7</span> ');
     }
@@ -22024,13 +22041,18 @@ function uxgGateHtml(ctx) {
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
         + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24190" width="212" height="161" alt="">';
+    } else if (_lh100) {
+      var _lh100StarMid = _bwMidWords.indexOf('g8-bw-star-mid') >= 0;
+      _bwMid = '<img class="g8-bw-lh100" src="/logos/airlines/european/lufthansa-100-years.svg?v=24190" width="598" height="385" alt="">'
+        + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
+        + (_bwStar && !_lh100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '');
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '');
     }
     return '<div class="g8-board-welcome g8-bw-clocked">'
-      + _bwClock.replace('::MID::', '<div class="g8-bw-mid' + (_u100 ? ' g8-bw-u100-mid' : '') + '">' + _bwMid + '</div>')
+      + _bwClock.replace('::MID::', '<div class="g8-bw-mid' + (_u100 ? ' g8-bw-u100-mid' : '') + (_lh100 ? ' g8-bw-lh100-mid' : '') + '">' + _bwMid + '</div>')
       + '</div>';
   }
 
@@ -28667,6 +28689,19 @@ function _uaCentennialOn(airline, tz, ts) {
     if (!UA_CENTENNIAL.airlines[String(airline || '').trim().toUpperCase()]) return false;
     var key = fidsLocalDateKey(ts, tz);
     return /^\d{4}-\d{2}-\d{2}$/.test(String(key || '')) && key <= UA_CENTENNIAL.last;
+  } catch (e) { return false; }
+}
+// 2026 — the hundredth year of Lufthansa, 1926 to 2026. The boarding strip on a Lufthansa gate wears
+// its centenary mark (_boardWelcomeStripHtml) through the last day below, on the calendar of the
+// airport, and drops it by itself at the midnight of that airport, as the strip of a United gate wears
+// the United one. Only the codes of Lufthansa itself: Lufthansa City Airlines, CityLine, Eurowings,
+// Discover and the other airlines of the group keep the plain strip. Pure (tests/lufthansa-centennial.test.js).
+var LH_CENTENNIAL = { airlines: { LH: 1, DLH: 1 }, last: '2026-12-31' };
+function _lhCentennialOn(airline, tz, ts) {
+  try {
+    if (!LH_CENTENNIAL.airlines[String(airline || '').trim().toUpperCase()]) return false;
+    var key = fidsLocalDateKey(ts, tz);
+    return /^\d{4}-\d{2}-\d{2}$/.test(String(key || '')) && key <= LH_CENTENNIAL.last;
   } catch (e) { return false; }
 }
 // True when `now` falls on 1–15 August on Moncton's calendar. Pure: the

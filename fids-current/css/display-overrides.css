@@ -19400,6 +19400,30 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
   html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-board-welcome .g8-bw-u100 { animation: none !important; background-position: calc(37 / 54 * 100%) 0%; }
   html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-board-welcome .g8-bw-u100-words { animation: none !important; clip-path: none; transform: none; }
 }
+/* ═══════════════════════════════════════════════════════════════════════
+   2026 — THE HUNDREDTH YEAR OF LUFTHANSA on the boarding strip: Lufthansa
+   gates, through 31 Dec 2026 (the switch is _lhCentennialOn in fids-core.js).
+   The mark (the number 100 with the crane across its 1, over 1926 | 2026,
+   one navy) stands on the left of the words in the place of the mark of
+   the carrier, at its height, and keeps still: nothing moves in this block.
+   Its box is held before the file arrives (an image takes no room until it
+   decodes, and the fitter sizes the words beside it once, at the rebuild),
+   and the row keeps the height the star at its end gave it, as on a United
+   gate, so the words keep their size. The star between the two languages
+   is drawn by the United rules above (.g8-bw-star-mid).
+   ═══════════════════════════════════════════════════════════════════════ */
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-board-welcome .g8-bw-lh100 {
+  display: block !important;
+  flex: 0 0 auto !important;
+  height: clamp(44px, 6.4vh, 80px) !important;
+  aspect-ratio: 598 / 385 !important;
+  width: auto !important;
+  max-width: none !important;
+  object-fit: contain !important;
+}
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-board-welcome .g8-bw-mid.g8-bw-lh100-mid {
+  min-height: clamp(48px, 7vh, 82px) !important;
+}
 
 
 /* ═══════════════════════════════════════════════════════════════════════════
