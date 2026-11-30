@@ -337,7 +337,7 @@ test('the floor and, for the names and the positions the weather is asked at, th
   // last of the four tables of positions: tests/weather-every-place.test.js);
   // never a clock, which stays the floor's
   const fnOf = (src, head) => { const i = src.indexOf(head); assert.ok(i >= 0, head); let d = 0, j = src.indexOf('{', i); for (; j < src.length; j++) { if (src[j] === '{') d++; else if (src[j] === '}' && --d === 0) break; } return src.slice(i, j + 1); };
-  const naming = fnOf(CORE, '\nfunction _placeName(code, langOverride) {');
+  const naming = fnOf(CORE, '\nfunction _placeName(code, langOverride, noFeed) {');
   assert.equal(count(CORE, /FIDS_EARTH_PLACES/g), 2, 'fids-core.js reads the table in two places');
   assert.equal(count(naming, /FIDS_EARTH_PLACES/g), 1, 'inside _placeName');
   assert.match(naming, /var P = \(typeof window !== 'undefined'\) \? window\.FIDS_EARTH_PLACES : null;/);

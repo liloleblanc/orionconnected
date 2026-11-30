@@ -760,6 +760,57 @@ test('every other city: the review link shows the card of a city without a list 
   assert.deepEqual(rv('?hotellist=QQZ', { _locIata: 'YOW' }), { list: '', find: 'YOW', due: true }, 'the Ottawa card of the gate');
 });
 
+test('every other city, on the whole board: no card for a code that only the words its feed sent name, which the phone app cannot name; every code the tables name has its card, and the app names it', () => {
+  // The board script and this module as a gate at Halifax loads them, nothing of the board
+  // stubbed (tests/airport-names-surfaces.js); the phone app's place names cut from app.html.
+  // A code no table names takes the place the feed row named with it on the rows and the gate
+  // (fids-core.js _placeName, the feed words). The scan code of a card opens the phone app, which
+  // has no feed words: a card named by them alone opened nothing there.
+  const N = require('./airport-names-surfaces.js');
+  const G = N.LIST.board(ROOT, { ap: 'YHZ', page: 'gids.html' });
+  vm.runInContext(SRC, G);
+  const HL = G.HotelListCard, A = N.app(true), P = G.FIDS_EARTH_PLACES;
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const card = (cf, search) => {
+    G._gateIata = 'YHZ'; G._gateCurrentFlight = cf; G.location.search = search || '?ap=YHZ';
+    try {
+      const c = HL.findCity();
+      return { due: HL.due(), find: c, html: c ? String(HL.buildFind(c, ['en', 'fr'], { home: 'YHZ' })) : '' };
+    } finally { G.location.search = '?ap=YHZ'; }
+  };
+  const appNames = (c) => LANGS.every((l) => { A.__lang = l; const a = A.placeOf(c).c; return !!a && a !== c && a !== '—'; });
+  const words = { XDS: 'Ottawa Train Station', LON: 'London Heathrow', YMQ: 'Montreal', QQZ: 'Tulum Int\'l' };
+  const rows = N.mapped(G, Object.keys(words).map((iata) => ({ iata, name: words[iata] })));
+  assert.deepEqual(rows.map((f) => f.dest), ['Ottawa | XDS', 'London | LON', 'Montreal | YMQ', 'Tulum | QQZ'], 'the rows name them by the words of the feed');
+  for (const c of Object.keys(words)) {
+    assert.ok(!own(G.__table('CITY'), c) && !own(G.__table('CITY_FR'), c) && !own(P.NAME, c), c + ': no table names it');
+    A.__lang = 'en';
+    assert.equal(A.placeOf(c).c, c, c + ': the phone app has no name for it');
+    assert.equal(HL.findName(c, 'en'), '', c);
+    assert.deepEqual(card({ _locIata: c, dest: '' }), { due: false, find: '', html: '' }, c + ': no card and no scan code');
+    assert.deepEqual(card(null, '?hotellist=' + c), { due: false, find: '', html: '' }, c + ': nor a review link');
+  }
+  // a stop named by the words alone is passed over for the one before it that a table names
+  assert.equal(card({ _locIata: 'XDS', _stops: [{ iata: 'APW' }, { iata: 'LON' }, { iata: 'XDS' }] }).find, 'APW');
+  // places only the table of places names (Apia; St. Louis Downtown; Perth in Scotland, with its
+  // country; Biggin Hill, a second airport of London) and a place of CITY: the card and its scan
+  // code, and the app names the place in every language
+  for (const [c, en] of [['APW', 'Apia'], ['CPS', 'St Louis'], ['PSL', 'Perth, United Kingdom'], ['BQH', 'London'], ['YOW', 'Ottawa']]) {
+    assert.equal(own(P.NAME, c), c !== 'YOW', c);
+    const k = card({ _locIata: c, dest: '' });
+    assert.equal(k.due, true, c); assert.equal(k.find, c, c);
+    assert.ok(k.html.includes('Hotels in <bdi>' + en + '</bdi>'), c + ': ' + (/Hotels in <bdi>[^<]*/.exec(k.html) || [''])[0]);
+    assert.match(k.html, new RegExp('data-qr-url="[^"]*(\\?|&amp;)hotels=' + c + '(&amp;|")'), c + ': its scan code');
+    assert.ok(appNames(c), c + ': the phone app names it');
+  }
+  // and over every code the tables name: a card where, and only where, the phone app has a name
+  const codes = [...new Set(Object.keys(G.__table('CITY')).concat(Object.keys(G.__table('CITY_FR')), Object.keys(P.NAME), Object.keys(words)))].filter((c) => /^[A-Z0-9]{3}$/.test(c));
+  assert.ok(codes.length > 9000, codes.length + ' codes');
+  A.__lang = 'en';
+  const disagree = codes.filter((c) => !!HL.findName(c, 'en') !== (A.placeOf(c).c !== c)).slice(0, 20);
+  assert.deepEqual(disagree, [], 'the card and the phone app disagree on whether a code is a place');
+});
+
 test('every other city: one card, its heading in the languages of the board, one large code to the phone app, no logo, no hotel, no price', () => {
   const html = onGate(anyGate(), () => H.buildFind('YYZ', ['fr', 'en'], { home: 'YHZ' }));
   // one view, in the pages wrap the pager knows, shown

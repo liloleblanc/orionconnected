@@ -628,6 +628,10 @@ test('a code no table names at all takes the place in the airport name its feed 
   const f = mapped(B, [{ iata: 'QQX', name: 'Janesville Regional Airport' }])[0];
   assert.equal(f.dest, 'Janesville | QQX');
   assert.equal(B._placeName('QQX', 'en'), 'JANESVILLE'); assert.equal(B._gateMapCity('QQX', 'fr'), 'Janesville'); assert.equal(B._cityForIata('QQX'), 'JANESVILLE');
+  // (never for a card whose scan code opens the phone app, which has no feed words: the hotel
+  // card asks without them, airportCityNameSafe_v21877 with a fourth argument of true)
+  assert.equal(B.airportCityNameSafe_v21877('QQX', 'en'), 'JANESVILLE'); assert.equal(B.airportCityNameSafe_v21877('QQX', 'en', false, true), '');
+  assert.equal(B._placeName('QQX', 'en', true), ''); assert.equal(B.airportCityNameSafe_v21877('RIH', 'en', false, true), 'RÍO HATO');
   for (const [name, v] of gateSurfaces(B, 'QQX', f)) assert.equal(v, 'Janesville', name);
   // THE PLACE: the longest run of its first words that is a place the
   // tables name, read as they are compared (no accents, case or
@@ -661,7 +665,7 @@ test('a code no table names at all takes the place in the airport name its feed 
   // and the source: noted where the feed is read, for a code the feed sent,
   // and read where the one reader of the table of places is
   assert.match(CORE, /\n    if \(locIata && _locSent && !_locStops && cityName\) _placeFeedName\(locIata, cityName\);\n/);
-  assert.match(CORE, /\n    if \(!n && Object\.prototype\.hasOwnProperty\.call\(_PLACE_FEED, c\)\) \{\n      for \(var fi = 0; fi < _PLACE_FEED\[c\]\.length && !n; fi\+\+\) \{\n        n = _placeFeedWords\(_PLACE_FEED\[c\]\[fi\], P\.NAME\);\n/);
+  assert.match(CORE, /\n    if \(!n && noFeed !== true && Object\.prototype\.hasOwnProperty\.call\(_PLACE_FEED, c\)\) \{\n      for \(var fi = 0; fi < _PLACE_FEED\[c\]\.length && !n; fi\+\+\) \{\n        n = _placeFeedWords\(_PLACE_FEED\[c\]\[fi\], P\.NAME\);\n/);
 });
 
 // ── 10. the list ───────────────────────────────────────────────────────────

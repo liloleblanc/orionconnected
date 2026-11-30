@@ -32557,6 +32557,13 @@ try { if (typeof window !== 'undefined') window._cityForIata = _cityForIata; } c
 // never a list (a comma, a slash). Noted as the feed mapper reads the row
 // (_placeFeedName), for a code the feed sent in its IATA field and never
 // one cut from an ICAO code.
+// A CARD WHOSE SCAN CODE OPENS THE PHONE APP NAMES A CODE BY THE TABLES
+// ALONE. The hotel card (js/hotel-list-card.js) asks with noFeed, the third
+// argument here and the fourth of airportCityNameSafe_v21877: its scan code
+// opens the phone app, which names a code by its own tables and the table
+// of places and never sees the words of a feed row, so a card named from
+// those words alone opened nothing there (Hotels in Ottawa for XDS, sent as
+// Ottawa Train Station). The rows and the gate keep the words.
 // A CODE THE FEED NEVER SENT takes no name here. The feed mapper reads a row
 // with no IATA code by the last three letters of its ICAO code, which
 // outside the United States and Canada is often the code of another place
@@ -32624,7 +32631,7 @@ function _placeFeedName(code, words) {
   var a = Object.prototype.hasOwnProperty.call(_PLACE_FEED, c) ? _PLACE_FEED[c] : (_PLACE_FEED[c] = []);
   if (a.length < 4 && a.indexOf(w) < 0) a.push(w);
 }
-function _placeName(code, langOverride) {
+function _placeName(code, langOverride, noFeed) {
   var c = String(code || '').toUpperCase();
   if (!/^[A-Z]{3}$/.test(c) || (_PLACE_CUT[c] === true && _PLACE_SENT[c] !== true)) return '';
   try {
@@ -32640,7 +32647,7 @@ function _placeName(code, langOverride) {
     var n = P.label(c, lg,
       function (city, l) { return (typeof airportCityNameSafe_v21877 === 'function') ? airportCityNameSafe_v21877(city, l) : ''; },
       function (cc, l) { return new Intl.DisplayNames([BoardStrings.intl(l)], { type: 'region' }).of(cc) || ''; });
-    if (!n && Object.prototype.hasOwnProperty.call(_PLACE_FEED, c)) {
+    if (!n && noFeed !== true && Object.prototype.hasOwnProperty.call(_PLACE_FEED, c)) {
       for (var fi = 0; fi < _PLACE_FEED[c].length && !n; fi++) {
         n = _placeFeedWords(_PLACE_FEED[c][fi], P.NAME);
         if (n && n.replace(/[^A-Za-z]/g, '').toUpperCase() === c) n = '';
@@ -38139,8 +38146,11 @@ function airportCityNameSafe_v21877(code, langOverride) {
   if (!city && typeof AP !== 'undefined' && AP[c] && AP[c].city) city = AP[c].city;
   // (a place that neither table names: _placeName. A
   // third argument of true reads the tables alone, as before: the caller
-  // read the code from the words of a row that has none.)
-  if (!city && !(arguments.length > 2 && arguments[2] === true) && typeof _placeName === 'function') city = _placeName(c, langX);
+  // read the code from the words of a row that has none. A fourth of true
+  // reads the table of places too, never the words a feed sent with the
+  // code: the hotel card asks so, as its scan code opens the phone app,
+  // which has no such words.)
+  if (!city && !(arguments.length > 2 && arguments[2] === true) && typeof _placeName === 'function') city = _placeName(c, langX, arguments.length > 3 && arguments[3] === true);
   return city || '';
 }
 
