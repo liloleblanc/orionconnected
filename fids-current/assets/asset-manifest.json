@@ -2,130 +2,20 @@
   "_meta": {
     "description": "Unified, browsable catalog of all static assets. Regenerable data per docs/ARCHITECTURE.md — run python3 scripts/assets/build-manifest.py fids-current; never hand-edit.",
     "generator": "scripts/assets/build-manifest.py",
-    "total": 2982,
+    "total": 3040,
     "by_category": {
-      "ad": 21,
-      "airline": 1222,
+      "ad": 9,
+      "airline": 1240,
       "background": 193,
       "brand": 5,
-      "hotel": 932,
+      "hotel": 971,
       "livery": 96,
-      "misc": 178,
+      "misc": 191,
       "symbol": 4,
       "weather": 331
     }
   },
   "items": [
-    {
-      "path": "/logos/advertisements/retro-airlines/AC-1965-LOGO.svg",
-      "file": "AC-1965-LOGO.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "AC 1965 LOGO",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/AC-1980-LOGO.svg",
-      "file": "AC-1980-LOGO.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "AC 1980 LOGO",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/AC-1987-LOGO.svg",
-      "file": "AC-1987-LOGO.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "AC 1987 LOGO",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/AC-1993-LOGO.svg",
-      "file": "AC-1993-LOGO.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "AC 1993 LOGO",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/AC-RONDELLE-1965.svg",
-      "file": "AC-RONDELLE-1965.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "AC RONDELLE 1965",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/ACLOGO-1965.svg",
-      "file": "ACLOGO-1965.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "ACLOGO 1965",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/ACLOGO-1980-2.svg",
-      "file": "ACLOGO-1980-2.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "ACLOGO 1980 2",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/ACLOGO1980.svg",
-      "file": "ACLOGO1980.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "ACLOGO1980",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/ACWORDMARK-1965.svg",
-      "file": "ACWORDMARK-1965.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "ACWORDMARK 1965",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/ACWORDMARK-1980.svg",
-      "file": "ACWORDMARK-1980.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "ACWORDMARK 1980",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
     {
       "path": "/logos/advertisements/adverttfs.png",
       "file": "adverttfs.png",
@@ -133,17 +23,6 @@
       "subcategory": "house",
       "group": "Advertisements",
       "name": "adverttfs",
-      "iata": "",
-      "country": "",
-      "ext": "png"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/air-canada-logo-1965-1987.png",
-      "file": "air-canada-logo-1965-1987.png",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "air canada logo 1965 1987",
       "iata": "",
       "country": "",
       "ext": "png"
@@ -171,6 +50,17 @@
       "ext": "png"
     },
     {
+      "path": "/logos/advertisements/retro-airlines/air-nova-timetable-1987.jpg",
+      "file": "air-nova-timetable-1987.jpg",
+      "category": "ad",
+      "subcategory": "house",
+      "group": "Advertisements",
+      "name": "air nova timetable 1987",
+      "iata": "",
+      "country": "",
+      "ext": "jpg"
+    },
+    {
       "path": "/logos/advertisements/app/airnova-spread.png",
       "file": "airnova-spread.png",
       "category": "ad",
@@ -180,28 +70,6 @@
       "iata": "",
       "country": "",
       "ext": "png"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/AirNova.svg",
-      "file": "AirNova.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "AirNova",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/advertisements/retro-airlines/AirToronto.svg",
-      "file": "AirToronto.svg",
-      "category": "ad",
-      "subcategory": "house",
-      "group": "Advertisements",
-      "name": "AirToronto",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
     },
     {
       "path": "/logos/advertisements/retro-airlines/CDNDC10.svg",
@@ -1403,39 +1271,6 @@
       "ext": "svg"
     },
     {
-      "path": "/logos/airlines/canadian/heritage/air-atlantic.svg",
-      "file": "air-atlantic.svg",
-      "category": "airline",
-      "subcategory": "canadian",
-      "group": "Airlines — Canadian",
-      "name": "air atlantic",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/airlines/canadian/heritage/air-canada-1964.svg",
-      "file": "air-canada-1964.svg",
-      "category": "airline",
-      "subcategory": "canadian",
-      "group": "Airlines — Canadian",
-      "name": "air canada 1964",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/airlines/canadian/heritage/air-canada-1988.svg",
-      "file": "air-canada-1988.svg",
-      "category": "airline",
-      "subcategory": "canadian",
-      "group": "Airlines — Canadian",
-      "name": "air canada 1988",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
       "path": "/logos/airlines/canadian/Air-Canada-Aeroplan.png",
       "file": "Air-Canada-Aeroplan.png",
       "category": "airline",
@@ -1464,17 +1299,6 @@
       "subcategory": "canadian",
       "group": "Airlines — Canadian",
       "name": "air canada big monochrome white",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/airlines/canadian/heritage/air-canada-horizontal.svg",
-      "file": "air-canada-horizontal.svg",
-      "category": "airline",
-      "subcategory": "canadian",
-      "group": "Airlines — Canadian",
-      "name": "air canada horizontal",
       "iata": "",
       "country": "",
       "ext": "svg"
@@ -1612,17 +1436,6 @@
       "ext": "svg"
     },
     {
-      "path": "/logos/airlines/canadian/heritage/air-nova.svg",
-      "file": "air-nova.svg",
-      "category": "airline",
-      "subcategory": "canadian",
-      "group": "Airlines — Canadian",
-      "name": "air nova",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
       "path": "/logos/airlines/canadian/air-transat-monochrome-black.svg",
       "file": "air-transat-monochrome-black.svg",
       "category": "airline",
@@ -1717,28 +1530,6 @@
       "subcategory": "canadian",
       "group": "Airlines — Canadian",
       "name": "british",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/airlines/canadian/heritage/canadian-airlines-partner.svg",
-      "file": "canadian-airlines-partner.svg",
-      "category": "airline",
-      "subcategory": "canadian",
-      "group": "Airlines — Canadian",
-      "name": "canadian airlines partner",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
-      "path": "/logos/airlines/canadian/heritage/canadian-airlines.svg",
-      "file": "canadian-airlines.svg",
-      "category": "airline",
-      "subcategory": "canadian",
-      "group": "Airlines — Canadian",
-      "name": "canadian airlines",
       "iata": "",
       "country": "",
       "ext": "svg"
@@ -5735,6 +5526,281 @@
       "iata": "",
       "country": "",
       "ext": "png"
+    },
+    {
+      "path": "/logos/past/air-canada/AC-1965-LOGO.svg",
+      "file": "AC-1965-LOGO.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "AC 1965 LOGO",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/AC-1980-LOGO.svg",
+      "file": "AC-1980-LOGO.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "AC 1980 LOGO",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/AC-1987-LOGO.svg",
+      "file": "AC-1987-LOGO.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "AC 1987 LOGO",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/AC-1993-LOGO.svg",
+      "file": "AC-1993-LOGO.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "AC 1993 LOGO",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/AC-RONDELLE-1965.svg",
+      "file": "AC-RONDELLE-1965.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "AC RONDELLE 1965",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/ACLOGO-1965.svg",
+      "file": "ACLOGO-1965.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "ACLOGO 1965",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/ACLOGO-1980-2.svg",
+      "file": "ACLOGO-1980-2.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "ACLOGO 1980 2",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/ACLOGO1980.svg",
+      "file": "ACLOGO1980.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "ACLOGO1980",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/ACWORDMARK-1965.svg",
+      "file": "ACWORDMARK-1965.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "ACWORDMARK 1965",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/ACWORDMARK-1980.svg",
+      "file": "ACWORDMARK-1980.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "ACWORDMARK 1980",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-atlantic/air-atlantic.svg",
+      "file": "air-atlantic.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air atlantic",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/air-canada-1964.svg",
+      "file": "air-canada-1964.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air canada 1964",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/air-canada-1988.svg",
+      "file": "air-canada-1988.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air canada 1988",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/air-canada-connector-wordmark.svg",
+      "file": "air-canada-connector-wordmark.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air canada connector wordmark",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/air-canada-connector.svg",
+      "file": "air-canada-connector.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air canada connector",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/air-canada-horizontal.svg",
+      "file": "air-canada-horizontal.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air canada horizontal",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-canada/air-canada-logo-1965-1987.png",
+      "file": "air-canada-logo-1965-1987.png",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air canada logo 1965 1987",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/past/air-nova/air-nova-1986-connector.svg",
+      "file": "air-nova-1986-connector.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air nova 1986 connector",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-nova/air-nova-1986.svg",
+      "file": "air-nova-1986.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air nova 1986",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-nova/air-nova-1993.svg",
+      "file": "air-nova-1993.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air nova 1993",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-nova/air-nova.svg",
+      "file": "air-nova.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "air nova",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-nova/AirNova.svg",
+      "file": "AirNova.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "AirNova",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/air-toronto/AirToronto.svg",
+      "file": "AirToronto.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "AirToronto",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/canadian/canadian-airlines-partner.svg",
+      "file": "canadian-airlines-partner.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "canadian airlines partner",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/past/canadian/canadian-airlines.svg",
+      "file": "canadian-airlines.svg",
+      "category": "airline",
+      "subcategory": "past",
+      "group": "Airlines — past (archive)",
+      "name": "canadian airlines",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
     },
     {
       "path": "/logos/symbols/airlines/2L.svg",
@@ -25251,6 +25317,17 @@
       "ext": "svg"
     },
     {
+      "path": "/logos/hotels/list/alt-hotels.svg",
+      "file": "alt-hotels.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "alt hotels",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
       "path": "/logos/hotels/list/amsterdam-inn.svg",
       "file": "amsterdam-inn.svg",
       "category": "hotel",
@@ -25271,6 +25348,39 @@
       "iata": "",
       "country": "",
       "ext": "png"
+    },
+    {
+      "path": "/logos/hotels/list/atlantica-hotel-halifax.png",
+      "file": "atlantica-hotel-halifax.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "atlantica hotel halifax",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/hotels/list/banbridge-inn.svg",
+      "file": "banbridge-inn.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "banbridge inn",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/hotels/list/barrington-hotel.svg",
+      "file": "barrington-hotel.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "barrington hotel",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
     },
     {
       "path": "/logos/hotels/list/best-western-plus.png",
@@ -25328,6 +25438,28 @@
       "ext": "svg"
     },
     {
+      "path": "/logos/hotels/list/cambridge-suites-halifax.svg",
+      "file": "cambridge-suites-halifax.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "cambridge suites halifax",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/hotels/list/canadas-best-value-inn.png",
+      "file": "canadas-best-value-inn.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "canadas best value inn",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
       "path": "/logos/hotels/accor-pictos/car-white.svg",
       "file": "car-white.svg",
       "category": "hotel",
@@ -25383,6 +25515,39 @@
       "ext": "svg"
     },
     {
+      "path": "/logos/hotels/list/comfort-hotel.svg",
+      "file": "comfort-hotel.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "comfort hotel",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/hotels/list/commons-inn.svg",
+      "file": "commons-inn.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "commons inn",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/hotels/list/courtyard-by-marriott.svg",
+      "file": "courtyard-by-marriott.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "courtyard by marriott",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
       "path": "/logos/hotels/list/crowne-plaza-grey.webp",
       "file": "crowne-plaza-grey.webp",
       "category": "hotel",
@@ -25416,6 +25581,17 @@
       "ext": "svg"
     },
     {
+      "path": "/logos/hotels/list/delta-beausejour.svg",
+      "file": "delta-beausejour.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "delta beausejour",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
       "path": "/logos/hotels/list/delta-hotels.svg",
       "file": "delta-hotels.svg",
       "category": "hotel",
@@ -25436,6 +25612,17 @@
       "iata": "",
       "country": "",
       "ext": "svg"
+    },
+    {
+      "path": "/logos/hotels/list/doubletree-by-hilton.png",
+      "file": "doubletree-by-hilton.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "doubletree by hilton",
+      "iata": "",
+      "country": "",
+      "ext": "png"
     },
     {
       "path": "/logos/hotels/list/dutch-inn.png",
@@ -25504,6 +25691,28 @@
       "ext": "svg"
     },
     {
+      "path": "/logos/hotels/list/fredericton-inn.png",
+      "file": "fredericton-inn.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "fredericton inn",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/hotels/list/future-inns.png",
+      "file": "future-inns.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "future inns",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
       "path": "/logos/hotels/accor-pictos/golf-white.svg",
       "file": "golf-white.svg",
       "category": "hotel",
@@ -25532,6 +25741,28 @@
       "subcategory": "misc",
       "group": "Hotels — misc",
       "name": "great george",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/hotels/list/halifax-tower-hotel.svg",
+      "file": "halifax-tower-hotel.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "halifax tower hotel",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/hotels/list/halliburton.png",
+      "file": "halliburton.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "halliburton",
       "iata": "",
       "country": "",
       "ext": "png"
@@ -25570,6 +25801,17 @@
       "ext": "png"
     },
     {
+      "path": "/logos/hotels/list/hfx-airport-hotel.svg",
+      "file": "hfx-airport-hotel.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "hfx airport hotel",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
       "path": "/logos/hotels/list/hilton-garden-inn.png",
       "file": "hilton-garden-inn.png",
       "category": "hotel",
@@ -25603,12 +25845,34 @@
       "ext": "svg"
     },
     {
+      "path": "/logos/hotels/list/homewood-suites.png",
+      "file": "homewood-suites.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "homewood suites",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
       "path": "/logos/hotels/list/hotel-moncton.png",
       "file": "hotel-moncton.png",
       "category": "hotel",
       "subcategory": "misc",
       "group": "Hotels — misc",
       "name": "hotel moncton",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/hotels/list/hotel-on-pownal.png",
+      "file": "hotel-on-pownal.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "hotel on pownal",
       "iata": "",
       "country": "",
       "ext": "png"
@@ -25625,12 +25889,122 @@
       "ext": "png"
     },
     {
+      "path": "/logos/hotels/list/inn-at-bay-fortune.png",
+      "file": "inn-at-bay-fortune.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "inn at bay fortune",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/hotels/list/inn-on-the-lake.jpg",
+      "file": "inn-on-the-lake.jpg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "inn on the lake",
+      "iata": "",
+      "country": "",
+      "ext": "jpg"
+    },
+    {
       "path": "/logos/hotels/accor-pictos/internet-white.svg",
       "file": "internet-white.svg",
       "category": "hotel",
       "subcategory": "misc",
       "group": "Hotels — misc",
       "name": "internet white",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/hotels/list/lord-nelson-hotel.png",
+      "file": "lord-nelson-hotel.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "lord nelson hotel",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/hotels/list/marriott-hotels.png",
+      "file": "marriott-hotels.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "marriott hotels",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/hotels/list/mill-river.svg",
+      "file": "mill-river.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "mill river",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/hotels/list/moxy-hotels.png",
+      "file": "moxy-hotels.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "moxy hotels",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/hotels/list/muir-hotel.svg",
+      "file": "muir-hotel.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "muir hotel",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/hotels/list/mysa.png",
+      "file": "mysa.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "mysa",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/hotels/list/prince-george-hotel.svg",
+      "file": "prince-george-hotel.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "prince george hotel",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/hotels/list/prince-street-suites.svg",
+      "file": "prince-street-suites.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "prince street suites",
       "iata": "",
       "country": "",
       "ext": "svg"
@@ -25647,12 +26021,56 @@
       "ext": "jpg"
     },
     {
+      "path": "/logos/hotels/list/ramada-by-wyndham.png",
+      "file": "ramada-by-wyndham.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "ramada by wyndham",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/hotels/list/riverside-resort.png",
+      "file": "riverside-resort.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "riverside resort",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/hotels/list/rodd-brudenell.svg",
+      "file": "rodd-brudenell.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "rodd brudenell",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
       "path": "/logos/hotels/list/rodd-charlottetown.svg",
       "file": "rodd-charlottetown.svg",
       "category": "hotel",
       "subcategory": "misc",
       "group": "Hotels — misc",
       "name": "rodd charlottetown",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/hotels/list/rodd-crowbush.svg",
+      "file": "rodd-crowbush.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "rodd crowbush",
       "iata": "",
       "country": "",
       "ext": "svg"
@@ -25680,6 +26098,17 @@
       "ext": "svg"
     },
     {
+      "path": "/logos/hotels/list/sandman-signature-dartmouth.svg",
+      "file": "sandman-signature-dartmouth.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "sandman signature dartmouth",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
       "path": "/logos/hotels/list/shaws-hotel.png",
       "file": "shaws-hotel.png",
       "category": "hotel",
@@ -25691,12 +26120,56 @@
       "ext": "png"
     },
     {
+      "path": "/logos/hotels/list/st-james-gate.png",
+      "file": "st-james-gate.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "st james gate",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/hotels/list/stanley-bridge-resort.png",
+      "file": "stanley-bridge-resort.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "stanley bridge resort",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
       "path": "/logos/hotels/accor-pictos/star-white.svg",
       "file": "star-white.svg",
       "category": "hotel",
       "subcategory": "misc",
       "group": "Hotels — misc",
       "name": "star white",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/hotels/list/suites-of-euston.png",
+      "file": "suites-of-euston.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "suites of euston",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/hotels/list/sutton-place-halifax.svg",
+      "file": "sutton-place-halifax.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "sutton place halifax",
       "iata": "",
       "country": "",
       "ext": "svg"
@@ -25724,6 +26197,17 @@
       "ext": "png"
     },
     {
+      "path": "/logos/hotels/list/trademark-collection-by-wyndham.svg",
+      "file": "trademark-collection-by-wyndham.svg",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "trademark collection by wyndham",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
+    },
+    {
       "path": "/logos/hotels/list/travelodge-by-wyndham.svg",
       "file": "travelodge-by-wyndham.svg",
       "category": "hotel",
@@ -25733,6 +26217,17 @@
       "iata": "",
       "country": "",
       "ext": "svg"
+    },
+    {
+      "path": "/logos/hotels/list/westin.png",
+      "file": "westin.png",
+      "category": "hotel",
+      "subcategory": "misc",
+      "group": "Hotels — misc",
+      "name": "westin",
+      "iata": "",
+      "country": "",
+      "ext": "png"
     },
     {
       "path": "/logos/hotels/list/wild-rose-inn-black.svg",
@@ -27363,17 +27858,6 @@
       "ext": "svg"
     },
     {
-      "path": "/logos/booking.svg",
-      "file": "booking.svg",
-      "category": "misc",
-      "subcategory": "root",
-      "group": "Uncategorized (logos root)",
-      "name": "booking",
-      "iata": "",
-      "country": "",
-      "ext": "svg"
-    },
-    {
       "path": "/logos/cities/BOS-night.jpg",
       "file": "BOS-night.jpg",
       "category": "misc",
@@ -27770,6 +28254,83 @@
       "ext": "svg"
     },
     {
+      "path": "/logos/map-plane-ac-223.png",
+      "file": "map-plane-ac-223.png",
+      "category": "misc",
+      "subcategory": "root",
+      "group": "Uncategorized (logos root)",
+      "name": "map plane ac 223",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/map-plane-ac-320.png",
+      "file": "map-plane-ac-320.png",
+      "category": "misc",
+      "subcategory": "root",
+      "group": "Uncategorized (logos root)",
+      "name": "map plane ac 320",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/map-plane-ac-321.png",
+      "file": "map-plane-ac-321.png",
+      "category": "misc",
+      "subcategory": "root",
+      "group": "Uncategorized (logos root)",
+      "name": "map plane ac 321",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/map-plane-ac-7m8.png",
+      "file": "map-plane-ac-7m8.png",
+      "category": "misc",
+      "subcategory": "root",
+      "group": "Uncategorized (logos root)",
+      "name": "map plane ac 7m8",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/map-plane-ac-cr9.png",
+      "file": "map-plane-ac-cr9.png",
+      "category": "misc",
+      "subcategory": "root",
+      "group": "Uncategorized (logos root)",
+      "name": "map plane ac cr9",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/map-plane-ac-dh4.png",
+      "file": "map-plane-ac-dh4.png",
+      "category": "misc",
+      "subcategory": "root",
+      "group": "Uncategorized (logos root)",
+      "name": "map plane ac dh4",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/map-plane-ac-e75.png",
+      "file": "map-plane-ac-e75.png",
+      "category": "misc",
+      "subcategory": "root",
+      "group": "Uncategorized (logos root)",
+      "name": "map plane ac e75",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
       "path": "/logos/map-plane-crj.svg",
       "file": "map-plane-crj.svg",
       "category": "misc",
@@ -27809,6 +28370,83 @@
       "subcategory": "root",
       "group": "Uncategorized (logos root)",
       "name": "map plane prop",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/map-plane-rv-319.png",
+      "file": "map-plane-rv-319.png",
+      "category": "misc",
+      "subcategory": "root",
+      "group": "Uncategorized (logos root)",
+      "name": "map plane rv 319",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/map-plane-rv-320.png",
+      "file": "map-plane-rv-320.png",
+      "category": "misc",
+      "subcategory": "root",
+      "group": "Uncategorized (logos root)",
+      "name": "map plane rv 320",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/map-plane-rv-321.png",
+      "file": "map-plane-rv-321.png",
+      "category": "misc",
+      "subcategory": "root",
+      "group": "Uncategorized (logos root)",
+      "name": "map plane rv 321",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/map-plane-ws-736.png",
+      "file": "map-plane-ws-736.png",
+      "category": "misc",
+      "subcategory": "root",
+      "group": "Uncategorized (logos root)",
+      "name": "map plane ws 736",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/map-plane-ws-738.png",
+      "file": "map-plane-ws-738.png",
+      "category": "misc",
+      "subcategory": "root",
+      "group": "Uncategorized (logos root)",
+      "name": "map plane ws 738",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/map-plane-ws-73g.png",
+      "file": "map-plane-ws-73g.png",
+      "category": "misc",
+      "subcategory": "root",
+      "group": "Uncategorized (logos root)",
+      "name": "map plane ws 73g",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/map-plane-ws-7m8.png",
+      "file": "map-plane-ws-7m8.png",
+      "category": "misc",
+      "subcategory": "root",
+      "group": "Uncategorized (logos root)",
+      "name": "map plane ws 7m8",
       "iata": "",
       "country": "",
       "ext": "png"

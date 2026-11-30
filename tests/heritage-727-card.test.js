@@ -30,6 +30,10 @@
 // nineteen and seventeen, no widebody pair in the Atlantic pool and one
 // elsewhere, fin 305 6, 6 and 7 apart and 6, 5 and 6, and the two 727s six
 // cards apart in both. Its drawing carries the correct fin, 425.
+// 2026-11-29 — the Air Nova timetable of 1987 and a Canadian Airlines 737-200
+// came in, with no card moved: the pools are twenty-one and eighteen, no
+// widebody pair in either, fin 305 7, 7 and 7 apart and 6, 6 and 6, and the
+// two 727s still six cards apart.
 //
 // tests/heritage-dream-card.test.js holds the set card for card (this card is
 // in its frozen list); tests/heritage-747-305-card.test.js holds the fin 305
@@ -48,7 +52,7 @@ const STORE = require('../fids-current/js/board-strings.js');
 
 const KEY = 'air-canada-727-80';
 const PICTURE = '/aircraft/heritage/air-canada-727-ac80.png';
-const MARK_1980 = '/logos/advertisements/retro-airlines/ACLOGO-1980-2.svg';
+const MARK_1980 = '/logos/past/air-canada/ACLOGO-1980-2.svg';
 const ENGLISH = 'Boeing 727-233 · 1974–1992 · 1980 livery';
 
 function lift(name) {
@@ -280,7 +284,7 @@ test('the card as drawn, in every language: From the archive, the caption, the 1
   const html = b.at('YYZ', AC_ROWS[0]).find(TURNS);
   assert.ok(html, 'an Air Canada gate at Toronto comes to it');
   assert.match(html, /<div class="hcard-kicker"><span class="bs-h" lang="en">From the archive<\/span> &nbsp;\|&nbsp; <span class="bs-h" lang="fr">Depuis les archives<\/span><\/div>/, 'the archive heading, English then French');
-  assert.match(html, /<img class="hcard-mark" src="\/logos\/advertisements\/retro-airlines\/ACLOGO-1980-2\.svg" alt="Air Canada">/, 'the 1980 lockup');
+  assert.match(html, /<img class="hcard-mark" src="\/logos\/past\/air-canada\/ACLOGO-1980-2\.svg" alt="Air Canada">/, 'the 1980 lockup');
   assert.match(html, /<img class="hcard-plane" src="\/aircraft\/heritage\/air-canada-727-ac80\.png" alt=""/, 'the picture, over the sky');
   assert.match(html, /<div class="hcard-line"><span class="bs-h" lang="en">Boeing 727-233 · 1974⁠–⁠1992 · 1980 livery<\/span><\/div>/, 'the English line, the year range kept whole');
   assert.match(html, /<div class="hcard-line hcard-line-2"><span class="bs-h" lang="fr">Boeing 727-233 · 1974⁠–⁠1992 · livrée de 1980<\/span><\/div>/, 'and the French line');
@@ -317,8 +321,10 @@ const TYPE = {
   'air-canada-747-305-80': '747', 'air-canada-747-305-2017': '747', 'air-canada-747-305-93': '747',
   'air-canada-dc8': 'DC-8', 'air-canada-dc8-80': 'DC-8', 'air-canada-767': '767', 'air-canada-767-87': '767',
   'air-canada-l1011-87': 'L-1011', 'air-canada-l1011-93': 'L-1011', 'air-canada-a350-1000': 'A350', 'canadian-airlines': 'DC-10', [KEY]: '727',
-  'air-canada-727-87': '727'
+  'air-canada-727-87': '727', 'canadian-airlines-737': '737'
 };
+// the cards that came after this one and the 1987 727, on 2026-11-29
+const LATER = ['air-nova-timetable-1987', 'canadian-airlines-737'];
 const FIN305 = ['air-canada-747-305-80', 'air-canada-747-305-2017', 'air-canada-747-305-93'];
 const WIDE = new Set(['canadian-airlines', 'air-canada-767', 'air-canada-767-87', 'air-canada-l1011-87', 'air-canada-l1011-93', 'air-canada-a350-1000', ...FIN305]);
 const poolOf = (order, ia) => order.filter((k) => { const mk = byKey[k]; return !mk.gates && (mk.airports === '*CA' || (Array.isArray(mk.airports) && mk.airports.includes(ia))); });
@@ -341,7 +347,8 @@ test('its place: after the A350-1000 and before the 1993 747, the 1965 DC-8 move
   assert.equal(keys[1], 'air-canada-747-305-80', 'the 1980 747 is still the first Air Canada card');
   assert.deepEqual(keys.slice(-2), ['air-canada-l1011-93', 'air-canada-727-87'], 'the 1993 TriStar last but one, the 1987 727 last (tests/heritage-727-87-card.test.js)');
   assert.match(flat(NOTE), /Between the A350-1000 and the 1993 747 on purpose, where the 1965 DC-8 was/, 'the note says why');
-  assert.match(flat(NOTE), /2026-11-15 — since the 1987 727 came last in the set the pools are nineteen and seventeen cards/, 'and what the 1987 727 changed');
+  assert.match(flat(NOTE), /2026-11-15 — since the 1987 727 came last in the set the pools were nineteen and seventeen cards/, 'and what the 1987 727 changed');
+  assert.match(flat(NOTE), /2026-11-29 — with the Air Nova timetable and the Canadian 737 the pools are twenty-one and eighteen cards/, 'and what the two cards of 2026-11-29 changed');
   assert.match(flat(noteOf('air-canada-dc8')), /2026-11-15 — between the 1980 767 and the Canadian Airlines DC-10 on purpose/, 'and the DC-8 note says it moved');
 });
 
@@ -349,9 +356,10 @@ test('no two cards of one type or one livery meet in either pool, the wrap inclu
   const keys = MARKS.map((k) => k.key);
   for (const k of keys) if (!byKey[k].gates && /^air-canada/.test(k)) assert.ok(LIVERY[k] && TYPE[k], k + ' has a livery and a type here: a new card is placed by these rules too');
   for (const [ia, n, spread, pairs] of [
-    // since the 1987 727 (2026-11-15); eighteen and sixteen before it, 6, 6 and 6 and 6, 5 and 5, and two pairs at YVR
-    ['YHZ', 19, [6, 6, 7], []],
-    ['YVR', 17, [6, 5, 6], ['air-canada-747-305-2017 then air-canada-l1011-87']]
+    // since the Air Nova timetable and the Canadian 737 (2026-11-29); nineteen and seventeen before them, 6, 6 and 7 and
+    // 6, 5 and 6, and one pair at YVR; eighteen and sixteen before the 1987 727, 6, 6 and 6 and 6, 5 and 5, and two
+    ['YHZ', 21, [7, 7, 7], []],
+    ['YVR', 18, [6, 6, 6], []]
   ]) {
     const pool = poolOf(keys, ia);
     assert.equal(pool.length, n, ia + ': ' + n + ' cards');
@@ -378,8 +386,8 @@ test('no two cards of one type or one livery meet in either pool, the wrap inclu
 });
 
 test('why the DC-8 moved: without it, the one place that keeps the deck rules puts the 727 beside the 1980 767', () => {
-  // The deck as it was before this card (the 1965 DC-8 after the A350-1000, and no 1987 727 yet), with the 727 tried in every place.
-  const before = MARKS.map((k) => k.key).filter((k) => k !== KEY && k !== 'air-canada-dc8' && k !== 'air-canada-727-87');
+  // The deck as it was before this card (the 1965 DC-8 after the A350-1000, and no 1987 727 and no LATER card yet), with the 727 tried in every place.
+  const before = MARKS.map((k) => k.key).filter((k) => k !== KEY && k !== 'air-canada-dc8' && k !== 'air-canada-727-87' && !LATER.includes(k));
   before.splice(before.indexOf('air-canada-a350-1000') + 1, 0, 'air-canada-dc8');
   const fits = new Set();
   for (let i = 0; i <= before.length; i++) {
@@ -390,7 +398,7 @@ test('why the DC-8 moved: without it, the one place that keeps the deck rules pu
   assert.deepEqual([...fits], ['air-canada-767 | canadian-airlines'], 'one place keeps both rules in both pools');
   assert.equal(LIVERY['air-canada-767'], LIVERY[KEY], 'and it is beside another 1980 card');
   // with the DC-8 moved, the deck keeps both rules, and still does with the 1987 727 after the 1993 TriStar
-  const without87 = MARKS.map((k) => k.key).filter((k) => k !== 'air-canada-727-87');
+  const without87 = MARKS.map((k) => k.key).filter((k) => k !== 'air-canada-727-87' && !LATER.includes(k));
   assert.ok(keepsRules(poolOf(without87, 'YHZ')) && keepsRules(poolOf(without87, 'YVR')), 'the deck as this card left it keeps both');
   assert.ok(keepsRules(poolOf(MARKS.map((k) => k.key), 'YHZ')) && keepsRules(poolOf(MARKS.map((k) => k.key), 'YVR')), 'the deck as it is keeps both');
 });

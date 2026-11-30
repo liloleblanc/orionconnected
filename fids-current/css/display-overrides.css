@@ -322,7 +322,7 @@ body[data-fids-logo-size] {
   --fids-brand-slot-h: calc(var(--fids-row-h, 52px) - 2px);
   --fids-logo-tile-size: calc(var(--fids-row-h, 52px) - 2px);
   --fids-logo-inner-size: calc(var(--fids-row-h, 52px) - 6px);
-  --fids-wordmark-slot-w: 218px;
+  --fids-wordmark-slot-w: calc(218px * var(--fids-tier-k, 1)); /* v24186 — Small 218px, times the tier factor */
   --fids-wordmark-slot-pad-x: 10px;
  --fids-wordmark-optical-h: 25px; /* the +13% pass was too big — original calibration restored */
 }
@@ -374,8 +374,10 @@ body[data-fids-logo-size] {
   --wm-y: 0px;
   width: var(--wm-w) !important;
   max-width: var(--wm-w) !important;
-  height: var(--wm-h) !important;
-  max-height: var(--wm-h) !important;
+  /* v24186 — every --wm-h is a Small calibration; this is the one place it is drawn,
+     so the table is scaled here, once, by the tier factor (1 on Small) */
+  height: calc(var(--wm-h) * var(--fids-tier-k, 1)) !important;
+  max-height: calc(var(--wm-h) * var(--fids-tier-k, 1)) !important;
   object-fit: contain !important;
   object-position: left center !important;
   transform: translate(var(--wm-x), var(--wm-y)) !important;
@@ -2693,7 +2695,7 @@ html body .g8-wrap .g8-r1-logoslot {
   display: flex !important;
   align-items: center !important;
   min-width: 0 !important;
-  max-width: calc(100vw - var(--gate-rcw, 25%) - 2 * var(--g8-tab-w, var(--gate-rcw, 25%)) + 30px) !important;
+  max-width: calc(100vw - var(--gate-rcw, 23%) - 2 * var(--g8-tab-w, var(--gate-rcw, 23%)) + 30px) !important;
   overflow: hidden !important;
 }
 html body .g8-wrap .g8-r1-logoslot > img:first-child { flex: 0 1 auto; min-width: 0; }
@@ -2859,7 +2861,7 @@ html #fidsTable .td-airline .fids-airline-logo .logo-fallback { display: none; }
    fids-v3 rule lost to later clamp-based sizing. */
 html body #fidsTable tbody tr td.td-status.st-longtext,
 html body #fidsTable tbody tr td.td-status.st-longtext * {
-  font-size: 18px !important;
+  font-size: calc(18px * var(--fids-tier-k, 1)) !important;
   letter-spacing: 0.2px !important;
 }
 
@@ -8347,11 +8349,11 @@ html.fids-rot90 body, html.fids-rot270 body { min-height: 100vw !important; }
    portrait block above — this is the same design winning the cascade, not
    a new one. The column fitter re-measures from these, so the widths come
    right on their own once the type does. */
-html.fids-portrait:not(#_):not(#_) #fidsTable td { font-size: 19px !important; }
+html.fids-portrait:not(#_):not(#_) #fidsTable td { font-size: calc(19px * var(--fids-tier-k, 1)) !important; }
 html.fids-portrait:not(#_):not(#_) #fidsTable td.td-status,
-html.fids-portrait:not(#_):not(#_) #fidsTable td.td-status * { font-size: 17px !important; }
+html.fids-portrait:not(#_):not(#_) #fidsTable td.td-status * { font-size: calc(17px * var(--fids-tier-k, 1)) !important; }
 html.fids-portrait:not(#_):not(#_) #fidsTable td.td-gate,
-html.fids-portrait:not(#_):not(#_) #fidsTable td.td-gate * { font-size: 18px !important; }
+html.fids-portrait:not(#_):not(#_) #fidsTable td.td-gate * { font-size: calc(18px * var(--fids-tier-k, 1)) !important; }
 html.fids-portrait:not(#_):not(#_) #fidsTable td.td-time,
 html.fids-portrait:not(#_):not(#_) #fidsTable td.td-time *,
 html.fids-portrait:not(#_):not(#_) #fidsTable td.td-time-rev,
@@ -10387,7 +10389,7 @@ html body:is([data-gate-airline="TS"],[data-gate-airline="TSC"],[data-gate-airli
    inside a slate grey frame. The tricolore streaks were too busy behind text on a screen;
    plate-af-tricolore.jpg stays on disk as the one-line rollback. */
 html body:is([data-gate-airline="AF"],[data-gate-airline="AFR"],[data-gate-airline*="AIR FRANCE"]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {
-  --plate-tex: url('/textures/plate-af-navy-lines.jpg?v=24166');
+  --plate-tex: url('/textures/plate-af-navy-lines.jpg?v=24192');
   --plate-base: #051039;
   --plate-blend: normal;
   --plate-ink: #ffffff;
@@ -11352,25 +11354,18 @@ html body .leaflet-tile-pane img.leaflet-tile {
 
    The child doing it is the weather glyph, hard-coded 48x48 back when
    `medium` (66px) was the only size anyone ran. On `small` (44px) it is
-   4px taller than its own row. Scale it with the tier instead — `medium`
-   keeps 48px, so nothing about the current look changes — and cap every
+   4px taller than its own row. Scale it with the tier instead, and cap every
    direct child of a cell at the tier height so the next fixed-size element
    someone adds cannot reopen this.
+   v24186 — the tiers are now 36 / 42 / 48px rows (--fids-tier-k 1, 7/6, 4/3).
+   The glyph keeps its Small 38px and grows HALF as fast as the row (38 / 41 /
+   44px): the weather column does not widen, and the temperature beside the
+   glyph needs that room to grow with the row text.
    ═══════════════════════════════════════════════════════════════════════ */
-html body[data-fids-logo-size="small"] #fidsTable .td-wx .fids-cell-weather .fids-wx-cell,
-html body[data-fids-logo-size="small"] #fidsTable .td-wx .fids-cell-weather svg {
-  width: 38px !important;
-  height: 38px !important;
-}
-html body[data-fids-logo-size="medium"] #fidsTable .td-wx .fids-cell-weather .fids-wx-cell,
-html body[data-fids-logo-size="medium"] #fidsTable .td-wx .fids-cell-weather svg {
-  width: 48px !important;
-  height: 48px !important;
-}
-html body[data-fids-logo-size="large"] #fidsTable .td-wx .fids-cell-weather .fids-wx-cell,
-html body[data-fids-logo-size="large"] #fidsTable .td-wx .fids-cell-weather svg {
-  width: 64px !important;
-  height: 64px !important;
+html body[data-fids-logo-size] #fidsTable .td-wx .fids-cell-weather .fids-wx-cell,
+html body[data-fids-logo-size] #fidsTable .td-wx .fids-cell-weather svg {
+  width: calc(38px * (1 + (var(--fids-tier-k, 1) - 1) / 2)) !important;
+  height: calc(38px * (1 + (var(--fids-tier-k, 1) - 1) / 2)) !important;
 }
 /* Backstop: no direct child of a board cell may be taller than the row it
    sits in. max-height DOES apply to these (they are not table boxes). */
@@ -12297,6 +12292,23 @@ html body:not(#_):not(#_):not(#_):not(#_) .g8-wrap .g8-r1-logoslot img.g8-r1-sta
   min-width: clamp(48px, 7vh, 82px) !important;
   min-height: clamp(48px, 7vh, 82px) !important;
 }
+/* v24188 — and the SkyTeam badge. It takes its height from the img.g8-r1-star
+   rule above, but kept width auto and min-width 0 (the v22601 SkyTeam rule and
+   the general rule of the alliance mark) and no shape of its own, so it was
+   0 px wide until it decoded; then the wordmark before it gave way and the badge
+   settled 38 px to the left (measured at JFK T4-32, Virgin Atlantic,
+   1680x1050). Both of its files are square (skyteam-white.png 512 x 509,
+   skyteam-colour.svg 2500 x 2500): its box is the square of that height from
+   the first frame. The oneworld ball and the Star tile are reserved by their
+   own rules. The 73 px rule of the takeover band (v23164) never reaches this
+   badge: the v22601 rule outranks it on width, the img.g8-r1-star rule above
+   on height. So the takeover band (countdown, boarding, final call, gate
+   closed) takes the same reserve, and nothing there changes once the file has
+   loaded: the decoded badge was that square already. */
+html body:not(#_):not(#_):not(#_):not(#_) .g8-wrap img.g8-r1-star.g8-r1-alliance-skyteam {
+  aspect-ratio: 1 / 1 !important;
+  min-width: clamp(48px, 7vh, 82px) !important;
+}
 
 /* Flair's welcome-card mark is the brand GREEN dot, not a white disc — same
    white-force exemption Delta's widget and Discover's tail already carry
@@ -12623,7 +12635,7 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
      lose anything; every carrier tuned below it (Porter 28, WestJet 30, Flair
      32) is untouched, which is the whole point of a ceiling. */
   max-height: calc(var(--fids-row-h, 58px) - 6px) !important;
-  max-width: 198px !important;
+  max-width: calc(198px * var(--fids-tier-k, 1)) !important; /* v24186 — Small 198px, times the tier factor */
   position: relative !important;
   top: -2px !important;
   object-fit: contain !important;
@@ -19088,9 +19100,9 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-lanes-pd .g8-pd-ma
 /* ═══════════════════════════════════════════════════════════════════════
    v23758 — FROM THE ARCHIVE: the heritage card.
 
-   An archive label, not an advert. Every mark in
-   /logos/airlines/canadian/heritage/ is dark ink drawn for paper — navy
-   #061d40 on these two — so the card is LIGHT by construction and the
+   An archive label, not an advert. Every mark of the set (filed by
+   carrier under /logos/past/ since 2026-11-29) is ink drawn for paper —
+   navy #061d40 on the first two — so the card is LIGHT by construction and the
    artwork is never recoloured. That is the same rule the gate orbs follow:
    give the art a ground it can be read against rather than repainting it.
 
@@ -19319,7 +19331,7 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
   flex: 0 0 auto !important;
   width: clamp(44px, 6.4vh, 80px) !important;
   height: clamp(44px, 6.4vh, 80px) !important;
-  background-image: url('/logos/airlines/us-major/united-100-globe.webp?v=24166');
+  background-image: url('/logos/airlines/us-major/united-100-globe.webp?v=24192');
   background-size: 5500% 100%;
   background-repeat: no-repeat;
   background-position: 0% 0%;
@@ -22754,6 +22766,66 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
   border-radius: inherit !important;
 }
 
+/* ══ 2026-11-29 — A RETRO ITEM IN THE WINDOW OF THE ARCHIVE CARD ═══════════
+
+   A card that names a poster (HERITAGE_MARKS, poster) shows that picture in
+   the place the sky window takes on the other cards: the same flow item, 42%
+   of the card tall, the same margin and rounded corners, at the weight of the
+   sky rules above. The first is the 1987 Air Nova timetable cover, 2272 x
+   1719, so the frame takes its proportions. It is print, opaque, drawn whole
+   (contain) and never recoloured; the frame has no ground of its own, so the
+   paper of the card shows round it and there is never a white box. A soft
+   shadow, the one the aeroplane casts in the sky window, lifts it off the
+   paper. A cover that fails to load marks the card (hcard-noplane) and takes
+   its frame away, leaving the card without a picture, as a missing aeroplane
+   does. Every clamp carries a width term, per the v23730 rule.
+   ═════════════════════════════════════════════════════════════════════════ */
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .hcard-wrap .hcard-poster {
+  display: block !important;
+  position: relative !important;
+  flex: 0 0 auto !important;
+  height: 42% !important;                  /* of the card, as the sky window */
+  aspect-ratio: 2272 / 1719 !important;    /* the cover */
+  width: auto !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  margin: 0 auto clamp(10px, min(2vh, 2.2vw), 30px) !important;
+  border-radius: clamp(10px, min(1.6vh, 1.7vw), 22px) !important;
+  overflow: hidden !important;
+  background: transparent !important;      /* the paper shows: no white box */
+  box-shadow: 0 6px 16px rgba(6,16,32,.22) !important;
+}
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .hcard-wrap .hcard-poster > .hcard-poster-img {
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+  filter: none !important;                 /* never recolour the artwork */
+}
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .hcard-wrap.hcard-noplane .hcard-poster { display: none !important; }
+/* The mark under a poster is its second mention: the cover already carries
+   it at its head. So it takes a smaller share of the card than on a sky card
+   (11vh against 16vh), and the cover, the kicker, the mark, the lockup and
+   both caption lines then sit inside the card's padding (about 742 px of a
+   765 px content box at 1680x1050, where the 16vh mark ran 28 px over it and
+   put the second caption line under the DEMONSTRATION stamp of a heritage
+   gate). The mark stays the larger of the two marks under the cover. */
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .hcard-wrap .hcard-poster ~ .hcard-plate .hcard-mark {
+  max-height: clamp(40px, min(11vh, 12vw), 140px) !important;
+}
+/* In the shorter window (Later at this gate) the cover takes 31% of the card
+   in place of 42%. There the window rule of v23973 holds the mark (the mark is
+   its plate, and the plate gives up height): Blink counts at most 255 ids, so
+   its 255 ids and twelve classes outweigh the 274 ids and three classes above.
+   With the cover at 31% the plate keeps about 119 px at 1680x1050 (measured
+   398x119, the lockup 119x57, nothing over the foot). Holding the cover at 42%
+   left the plate to give up all the height, and the mark fell to 51 px tall,
+   under the 57 px lockup. The height is set, not flexed: the frame takes its
+   width from its own proportions, so the shadow never frames empty paper. */
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap .gad-media-col.gl-on .hcard-wrap .hcard-poster {
+  height: 31% !important;
+}
+
 
 /* ══ v23889 — THE BORDERS GO PLAIN ON EVERY AIRLINE; AT NIGHT THE AIRCRAFT
    SITS WHERE IT SITS BY DAY ═══════════════════════════════════════════════
@@ -23200,7 +23272,7 @@ html body.gate-acsky:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not
    ═════════════════════════════════════════════════════════════════════════════════════════ */
 html body.gate-acsky:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap .v2-rc-shelf-illus > #gateCloudsBg {
   right: 0 !important; width: 100% !important;
-  background: url('/textures/gate-sky-model.jpg?v=24166') 0 0 / 100% 100% no-repeat !important;
+  background: url('/textures/gate-sky-model.jpg?v=24192') 0 0 / 100% 100% no-repeat !important;
   animation: none !important;
   transform-origin: 50% 0 !important; transform: scale(-1.2, 1.2) !important;
 }
@@ -23726,8 +23798,11 @@ img.fids-wx-disc {
   border: 0;
   pointer-events: none;
 }
+/* v24182 — solid, not see-through: a parked aeroplane is a solid object, and
+   at 0.55 the map showed through it. They still sit under the board's own
+   aeroplane, with no route and no label of their own. */
 .leaflet-marker-icon.gate-apron-other img[src*="/logos/map-plane-"] {
-  opacity: 0.55;
+  opacity: 1;
 }
 /* v24018 — each of them carries a small tag beside it: the flight it is there
    to fly and its gate (_gateApronTagHtml), in the empty stand label's look but
