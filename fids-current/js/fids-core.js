@@ -35338,14 +35338,16 @@ function tioLabel(weatherCode) {
 //   as it always was: every position outside AT is of a place CITY names.
 //   What is left is what is left for the names: on a page whose feed has
 //   sent YBE itself, a Belgrade row cut to YBE reads the YBE weather.
-//   THREE PLACES HAVE A NAME AND NO POSITION, ON PURPOSE, and so no
-//   weather: El Borma (EBM), whose code once stood on Pamplona in the gate
-//   table, and KUB and KRV, which the country table of this file puts in
-//   Korea and Russia and OurAirports in Brunei (Seria) and Kenya (Kimwarer).
-//   js/earth-places.js names them and leaves them out of AT: a position
-//   would be a guess, and the weather of a guess is the weather of another
-//   place. The row prints the name and the dash it prints for any place with
-//   no reading. The test names the three, and no fourth may join them.
+//   THREE PLACES HAVE A NAME AND NO POSITION, and so no weather: El Borma
+//   (EBM), on purpose, whose code once stood on Pamplona in the gate table;
+//   and KUB and KRV, Seria in Brunei and Kimwarer in Kenya, left off the map
+//   since v24070, when the country table of this file put them in Korea and
+//   Russia and a position was a guess either way. That table agrees with
+//   OurAirports since v24167 (_IATA_CC_GROUPS); their positions have not
+//   been read since. js/earth-places.js names them and leaves them out of
+//   AT, and the weather of a guess is the weather of another place. The row
+//   prints the name and the dash it prints for any place with no reading.
+//   The test names the three, and no fourth may join them.
 // It reads tables only. The gate map network lookup (_fetchAirportCoords) is
 // never part of it.
 // tests/weather-every-place.test.js asks for every place with a name, and
@@ -50663,6 +50665,17 @@ function startPaging() {
 // traffic correctly instead of falling through to 'international'.
 // v24067 — DJT is West Palm Beach (PBI's code since 18 August 2026): in 'US'
 // beside PBI, so its rows are domestic at a US airport (flightRegionKey).
+// v24167 — KUB AND KRV ARE IN THE COUNTRY OF THE PLACE THE BOARDS NAME. The
+// dataset put KUB in Korea and KRV in Russia, and nothing here backs either:
+// no recorded feed has sent them, and OurAirports has no airport with those
+// codes in Korea or Russia. It gives them to Seria in Brunei and Kimwarer in
+// Kenya, the names every board prints for them (js/earth-places.js), so the
+// hotel card sent the phone to search for Seria, South Korea. Now in BN and
+// KE. The other codes whose country here is not the one of OurAirports stay
+// as they are, each with its reason in tests/airport-names.test.js: Svalbard
+// (LYR, SJ) and Åland (MHQ, AX), which this table names more closely than
+// Norway and Finland; El Aaiún and Dakhla (EUN, VIL), which it files under
+// MA and OurAirports under EH; and Ambikapur (AHA, here JP), left open.
 const _IATA_CC_GROUPS = {
   AE: 'AAN AUH DWC DXB FJR RKT SHJ XNB',
   AF: 'HEA JAA KBL KDH MZR ZAJ',
@@ -50698,7 +50711,7 @@ const _IATA_CC_GROUPS = {
   BJ: 'COO',
   BL: 'SBH',
   BM: 'BDA',
-  BN: 'BWN',
+  BN: 'BWN KUB',
   BO: 'CBB CIJ GYA LPB ORU RBQ RIB SRE TDD TJA UYU VVI',
   BQ: 'BON EUX SAB',
   BR:
@@ -50853,14 +50866,14 @@ const _IATA_CC_GROUPS = {
     'IWJ IWK IZO KCZ KIJ KIX KKJ KKX KMI KMJ KMQ KOJ KTD KUH KUM MBE MMB MMD MMJ MMY MSJ MYJ ' +
     'NGO NGS NKM NRT NTQ OBO OGN OIR OIT OKA OKD OKE OKI OKJ ONJ RIS RNJ SDJ SHB SHI SHM SYO ' +
     'TAK TJH TKN TKS TNE TOY TRA TSJ TTJ UBJ UEO UKB WKJ YGJ ',
-  KE: 'ANA ASV EDL GGM HKR KEU KIS KTL LAU LOK MBA MRE MYD NBO NDE NYK OLG OLX UKA WIL WJR',
+  KE: 'ANA ASV EDL GGM HKR KEU KIS KRV KTL LAU LOK MBA MRE MYD NBO NDE NYK OLG OLX UKA WIL WJR',
   KG: 'BSZ FRU IKG IKU OSS',
   KH: 'DSY KOS KTI PNH SAI',
   KI: 'AAK ABF AEA AIS BBG BEZ CXI KUC MNK MTK MZK NIG NON OOT TBF TMN TNQ TNV TRW TSU',
   KM: 'AJN HAH',
   KN: 'NEV SKB',
   KP: 'FNJ',
-  KR: 'CJJ CJU GMP HIN ICN KPO KUB KUV KWJ PUS RSU TAE USN WJU YNY',
+  KR: 'CJJ CJU GMP HIN ICN KPO KUV KWJ PUS RSU TAE USN WJU YNY',
   KW: 'KWI',
   KY: 'CYB GCM LYB',
   KZ: 'AKX ALA CIT DMB DZN GUW HSA KGF KOV KSN KZO NQZ PLX PPK PWQ SCO TDK UKK URA',
@@ -50950,7 +50963,7 @@ const _IATA_CC_GROUPS = {
   RU:
     'AAQ ABA AEM AER ARH ASF BAX BGN BGS BKA BQJ BQS BTK CEE CEK CKH CSY CYX CZR DEE DHG DKS ' +
     'DME DPT DYR EDN EGO EKS ESL ETL EYA EYK EZV GDX GDZ GOJ GOY GRV GSV GVN HMA HTA HTG IAA ' +
-    'IAR IGT IJK IKS IKT IRM ITU IWA KCY KEJ KGD KGP KHV KJA KLF KNY KPW KRO KRR KRV KSZ KUF ' +
+    'IAR IGT IJK IKS IKT IRM ITU IWA KCY KEJ KGD KGP KHV KJA KLF KNY KPW KRO KRR KSZ KUF ' +
     'KVK KVR KVX KYZ KZN LED MCX MJZ MMK MQF MQJ MRV NAL NBC NEI NER NGK NJC NLI NNM NOJ NOZ ' +
     'NSK NUX NYA NYM NYR NZG ODO OGZ OHH OLZ OMS ONK OSW OVB OVS PEE PES PEZ PKC PKV PWE PYJ ' +
     'REN RGK RMZ ROV RTW RZH SCW SEK SES SGC SKX SLY STW SUK SUY SVO SVX SWT SWV SYS TBW TGP ' +

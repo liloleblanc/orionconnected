@@ -120,8 +120,8 @@ const NAMED = [...new Set(Object.keys(CITY).concat(Object.keys(CITY_FR), Object.
 // source settles where one of them is and AT takes its position.
 const NO_POSITION = {
   EBM: 'El Borma, Tunisia. Its code stood on Pamplona in the gate table (v24067 took the row out): a feed that sends EBM may mean either, and the map draws neither.',
-  KUB: 'Seria, Brunei, to OurAirports; the country table of the boards puts KUB in Korea. A guess either way for a position (left off the map since v24070).',
-  KRV: 'Kimwarer, Kenya, to OurAirports; the country table of the boards puts KRV in Russia. The same.'
+  KUB: 'Seria, Brunei. Left off the map since v24070, when the country table of the boards put KUB in Korea and a position was a guess either way; the table agrees with OurAirports since v24167, and its position is not read yet.',
+  KRV: 'Kimwarer, Kenya. The same: in Russia in the country table of the boards until v24167, and its position not read yet.'
 };
 
 // ── the board, run ─────────────────────────────────────────────────────────

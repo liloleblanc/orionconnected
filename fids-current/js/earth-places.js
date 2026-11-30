@@ -28,7 +28,7 @@
    wxPlaceAt: AIRPORT_COORDS, then AT), so that a place this table alone
    places has its weather (tests/weather-every-place.test.js). Nothing else
    reads AT, and no code stands in AT and in another of those tables. A
-   place named below and left out of AT on purpose (EBM, KUB, KRV) has no
+   place named below and left out of AT (EBM, KUB, KRV: AT, below) has no
    route on the map and no weather: its weather is never asked at a guess.
 
    THE NAMES ARE THE BOARDS' TOO, EVERYWHERE. A gate to Río Hato printed
@@ -54,8 +54,10 @@
           and left off the map, as since v24067: its code once stood on
           Pamplona in the gate table; KUB and KRV are named as OurAirports
           has them, Seria in Brunei and Kimwarer in Kenya, and left off the
-          map as since v24070: the board's country table puts them in Korea
-          and Russia, a guess either way for a position; and MET, which
+          map as since v24070, when the board's country table put them in
+          Korea and Russia, a guess either way for a position: that table
+          agrees with OurAirports since v24167, and their positions are not
+          read yet; and MET, which
           OurAirports gives to Moreton in Queensland, is not read at all: the
           boards print MET for Montréal Saint-Hubert, YHU, host-airport.js).
    ZONE   the clock of each of 7710 places with no zone in AP or ZONE_LIST

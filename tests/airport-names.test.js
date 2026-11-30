@@ -139,8 +139,9 @@ test('every place of the table is named on the boards, anywhere in the world: 6,
   }
   // (El Borma's EBM is named and left off the map, as since v24067: its
   // code once stood on Pamplona in the gate table; and KUB and KRV, which
-  // the board's country table puts in Korea and Russia and OurAirports in
-  // Brunei and Kenya, as since v24070: a guess either way for a position)
+  // the board's country table put in Korea and Russia and OurAirports in
+  // Brunei and Kenya, as since v24070, a guess either way for a position:
+  // the table agrees since v24167, and their positions are not read yet)
   assert.deepEqual(['EBM', 'KUB', 'KRV'].map((c) => [PLACES.NAME[c], at(c), PLACES.zones[c]]), [['El Borma', null, undefined], ['Seria', null, undefined], ['Kimwarer', null, undefined]]);
   // the ones the Americas had kept out, and the ones no table had
   for (const [c, n] of Object.entries({ ABJ: 'Abidjan', APW: 'Apia', CMB: 'Colombo', BWE: 'Braunschweig', NBE: 'Enfidha', TBU: "Nuku'alofa", LDH: 'Lord Howe Island', SUK: 'Sakkyryr',
@@ -325,6 +326,45 @@ test('the name: as the table writes it; with its state, province or country wher
   // IN FRENCH, THE FRENCH NAME OF A CITY (NAME_FR), as CITY_FR writes LONDRES
   assert.deepEqual(['SVO', 'IKA', 'KBL', 'LED', 'KTM'].map((c) => want(c, 'fr')), ['Moscou', 'Téhéran', 'Kaboul', 'Saint-Pétersbourg', 'Katmandou']);
   for (const l of NINE) if (l !== 'fr') assert.equal(want('SVO', l), 'Moscow', l);
+});
+
+test('the board\'s country table puts every place the boards name where OurAirports puts it, but for five, each with its reason; KUB and KRV are in the country of the name they print', () => {
+  // The country table (fids-core.js _IATA_CC_GROUPS, from a dataset of v22886) decides where a row
+  // is domestic and where the hotel card sends the phone to search; the names come from
+  // OurAirports (CITY, the table of places), and so does the country of the place they name. It
+  // put KUB in Korea and KRV in Russia, with nothing behind either (no recorded feed sends them,
+  // OurAirports has no airport with those codes there), while every board printed Seria (Brunei)
+  // and Kimwarer (Kenya): the phone was sent to search for Seria, South Korea. Corrected in
+  // v24167. The five left as they are, each read in this repository:
+  const KEPT = {
+    AHA: 'JP here, IN to OurAirports. CITY names it Ambikapur, COORDS place it in India and its clock is Asia/Kolkata; the entry came with the dataset (v22886) and nothing here backs it: left open.',
+    EUN: 'MA here, EH to OurAirports. El Aaiún, in Western Sahara, which the dataset files under Morocco: left as it is.',
+    VIL: 'MA here, EH to OurAirports. Dakhla, in Western Sahara: the same.',
+    LYR: 'SJ here, NO to OurAirports. Longyearbyen is in Svalbard, which has its own code: this table names it more closely.',
+    MHQ: 'AX here, FI to OurAirports. Mariehamn is in Åland, which has its own code: the same.'
+  };
+  const B = without(), G = B.__table('_IATA_CC_GROUPS'), CC = {};
+  for (const cc of Object.keys(G)) for (const c of String(G[cc]).split(/\s+/)) if (c) { assert.ok(!own(CC, c), c + ' is in the country table twice'); CC[c] = cc; }
+  const { CITY, CITY_FR } = tables();
+  const differ = {};
+  let both = 0;
+  for (const c of Object.keys(CC)) {
+    if (!(CITY[c] || CITY_FR[c] || own(PLACES.NAME, c)) || !own(OURAIRPORTS, c)) continue;
+    both++;
+    if (CC[c] !== OURAIRPORTS[c]) differ[c] = CC[c] + ' here, ' + OURAIRPORTS[c] + ' to OurAirports.';
+  }
+  assert.ok(both >= 3800, both + ' codes named, in the country table and in OurAirports');
+  assert.deepEqual(Object.keys(differ).sort(), Object.keys(KEPT).sort(), JSON.stringify(differ));
+  for (const c of Object.keys(KEPT)) assert.ok(KEPT[c].startsWith(differ[c]), c + ': ' + differ[c]);
+  // the two corrected: their country is the one of the name the boards print, and the hotel card
+  // sends the phone to search for them there
+  const W = LIST.board(ROOT, { page: 'gids.html' });
+  vm.runInContext(fs.readFileSync(path.join(JS, 'hotel-list-card.js'), 'utf8'), W);
+  for (const [c, name, cc, search] of [['KUB', 'Seria', 'BN', 'Seria, Brunei'], ['KRV', 'Kimwarer', 'KE', 'Kimwarer, Kenya']]) {
+    assert.equal(PLACES.NAME[c], name); assert.equal(OURAIRPORTS[c], cc); assert.equal(CC[c], cc); assert.equal(W.airportCountry(c), cc);
+    assert.equal(W.HotelListCard.whereOf(c), cc, c + ': the scan code of its card');
+    assert.equal(W.HotelListCard.searchPlace(W.HotelListCard.findName(c, 'en'), W.HotelListCard.whereOf(c), 'en'), search, c + ': the search on the phone');
+  }
 });
 
 // ── 3. the reported gates ──────────────────────────────────────────────────

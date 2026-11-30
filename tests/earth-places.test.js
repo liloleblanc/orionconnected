@@ -111,13 +111,14 @@ const U = universe();
 // left with no position on purpose: El Borma (EBM), which stood on Pamplona
 // in the gate table (v24067 took it out; a feed's EBM is not El Borma); the
 // country table's codes OurAirports does not have (no source for where they
-// are); and two whose code OurAirports gives to an airport in another country
-// than the board's table does (a guess either way)
+// are); and two whose code the board's table put in another country than
+// OurAirports gives it until v24167 (a guess either way then: the table
+// agrees since, and their positions are not read yet)
 // (DPP, Datia, is in OurAirports since: placed in v24167)
 const NOT_IN_OURAIRPORTS = ('AEI BPR BYY EKK FRU IQR KIV KVD MLH NVK PUM PXN QDU QJG QKL QMK QPP QQP QQS QUP RTW SXF SZC TJX UPK VIF VLO '
   + 'XDB XDS XEF XEG XNB XSH XWG XYD ZAJ ZFV ZGC ZWS ZYA ZYK ZYR').split(' ');
-const OTHER_COUNTRY = { KUB: 'KR in the country table, Brunei to OurAirports', KRV: 'RU in the country table, Kenya to OurAirports' };
-const UNPLACED = ['EBM'].concat(NOT_IN_OURAIRPORTS, Object.keys(OTHER_COUNTRY)).sort();
+const WAS_OTHER_COUNTRY = { KUB: 'Seria, Brunei: KR in the country table until v24167', KRV: 'Kimwarer, Kenya: RU in the country table until v24167' };
+const UNPLACED = ['EBM'].concat(NOT_IN_OURAIRPORTS, Object.keys(WAS_OTHER_COUNTRY)).sort();
 const TAIL = /,|\b(AIRPORT|AIRFIELD|AERODROME|AIRSTRIP|HELIPORT|AIR BASE|AIR FORCE|ARMY AVIATION|AUTONOMOUS COUNTY|SEAPLANE BASE|NAVAL)\b/i;
 
 test('every code the boards can meet: the board\'s tables, its country table, the live boards\' rows, every airport with airline service', () => {
@@ -371,7 +372,7 @@ test('the floor and, for the names and the positions the weather is asked at, th
     || new RegExp('Object\\.assign\\(\\s*(?:root\\.)?(' + TABLES + ')\\b').test(l) || new RegExp('\\b(' + TABLES + ')\\s*=(?!=)').test(l.replace(/var GATE0 = \{\};/, '')));
   assert.deepEqual(writes, [], 'the floor writes no table of the board\'s');
   // it is one compact table, its size kept down: 173,902 characters at
-  // v24152, 330,576 since v24167 filled it with every airport OurAirports
+  // v24152, 330,687 since v24167 filled it with every airport OurAirports
   // gives an IATA code (positions 3 decimals, names 6 to a line; about 124
   // KB as the browser fetches it, brotli). A table that grows past this is
   // one more look at what it holds.
