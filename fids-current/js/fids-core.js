@@ -9481,7 +9481,7 @@ function _destFlipStops(stops, kind, cls) {
     if (!Array.isArray(stops) || stops.length < 2) return null;
     var items = stops.map(function (s) {
       var ia = String((s && s.iata) || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
-      // (v24194: four letters are an ICAO code, never cut: _icaoIata. A stop
+      // (v24195: four letters are an ICAO code, never cut: _icaoIata. A stop
       // coded TNCA would flip to Tin City.)
       if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String((s && s.iata) || '').trim())) ia = _icaoIata(s.iata);
       // Feeds that NAME a via-stop without its code (TPA name-only legs,
@@ -12472,7 +12472,7 @@ function _opEvRefresh(home, rows) {
 var _REGIONAL_MAX_KM = { 'PB': 1900, 'WR': 1900, 'QK': 2900, '9M': 1900 };
 function _apLatLngFor(iata) {
   var c = String(iata || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
-  // (v24194: four letters are an ICAO code, never cut: _icaoIata. TNCA
+  // (v24195: four letters are an ICAO code, never cut: _icaoIata. TNCA
   // would measure a route from Aruba as one from Tin City.)
   if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) c = _icaoIata(iata);
   if (!c) return null;
@@ -20748,7 +20748,7 @@ function _buildV2MapCol(ctx, vars) {
         // The clip is re-rendered with cleanplate5.swift: the clouds that pass behind the removed
         // aircraft are carried through from the frames where they show, so they keep moving and keep
         // their texture (the first render's per-frame fill smeared them into a glow).
-        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24194" src="/textures/gate-sky-shelf.mp4?v=24194" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24195" src="/textures/gate-sky-shelf.mp4?v=24195" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
         +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
         +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
         +   (_acImg
@@ -20792,7 +20792,7 @@ function _buildV2MapCol(ctx, vars) {
     _aircraftBlock =
         '<div class="v2-rc-shelf v2-rc-shelf-illus"' + _acSkyDelayStyle() + '>'
       +   '<div id="gateCloudsBg"></div>'
-      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24194" src="/textures/gate-sky-shelf.mp4?v=24194" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24195" src="/textures/gate-sky-shelf.mp4?v=24195" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
       +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
       +   _fallbackHold
@@ -21996,7 +21996,7 @@ function uxgGateHtml(ctx) {
       _bwMid = '<span class="g8-bw-u100" aria-hidden="true"' + _u100T + '></span>'
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
-        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24194" width="212" height="161" alt="">';
+        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24195" width="212" height="161" alt="">';
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
@@ -35110,7 +35110,7 @@ function _flightWxCodes(f) {
     if (f && Array.isArray(f._stops)) {
       f._stops.forEach(function (s) {
         var ia = String((s && s.iata) || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
-        // (v24194: four letters are an ICAO code, never cut: _icaoIata. A
+        // (v24195: four letters are an ICAO code, never cut: _icaoIata. A
         // stop coded TNCA would ask for the weather of Tin City.)
         if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String((s && s.iata) || '').trim())) ia = _icaoIata(s.iata);
         if (!ia && typeof _iataFromCityName === 'function') ia = _iataFromCityName((s && s.city) || '');
@@ -38040,7 +38040,7 @@ function tc(s) {
   return r;
 }
 
-// v24194 — A CODE OF FOUR LETTERS IS AN ICAO CODE, NEVER CUT TO THREE.
+// v24195 — A CODE OF FOUR LETTERS IS AN ICAO CODE, NEVER CUT TO THREE.
 // Ottawa lists the Porter flight from Aruba, PD740, with TNCA in the field
 // for the IATA code: the ICAO code of Aruba, whose IATA code is AUA. Every
 // lookup of a name cut a code to its first three letters, and TNC is Tin
@@ -38088,7 +38088,7 @@ function _feedIata(code) {
 
 function airportCityNameSafe_v21877(code, langOverride) {
   var c = String(code || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
-  // (v24194: four letters are an ICAO code, read as one and never cut to
+  // (v24195: four letters are an ICAO code, read as one and never cut to
   // their first three, TNCA to TNC, Tin City: _icaoIata)
   if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(code || '').trim())) c = _icaoIata(code);
   // v24067 — A CODE WITH A DIGIT IN IT. Musselwhite's feed code is KM8 (a
@@ -38175,7 +38175,7 @@ function normalizeDisplayCity(raw, iata) {
   s = s.replace(/\s*\|\s*([A-Za-z]{2,4}|[A-Za-z]{2}[0-9])\s*$/, ' ($1)');
 
   var code = String(iata || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
-  // (v24194: four letters are an ICAO code, never cut: _icaoIata)
+  // (v24195: four letters are an ICAO code, never cut: _icaoIata)
   if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) code = _icaoIata(iata);
   // (v24067: a code with a digit that the tables hold stays whole: KM8;
   // airportCityNameSafe_v21877)
@@ -38776,7 +38776,7 @@ function formatCityIata(raw, iata, langOverride) {
   // normalizeDisplayCity does; it came out as 'Montreal | | MET'.
   rawStr = rawStr.replace(/\s*\|\s*([A-Za-z]{2,4}|[A-Za-z]{2}[0-9])\s*$/, ' ($1)');
   var code = String(iata || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
-  // (v24194: four letters are an ICAO code, never cut: _icaoIata. One that
+  // (v24195: four letters are an ICAO code, never cut: _icaoIata. One that
   // no table reads is no code, and the row prints the words of the feed.)
   if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) code = _icaoIata(iata);
   // (v24067: a code with a digit that the tables hold stays whole: KM8;
@@ -39126,7 +39126,7 @@ try { if (typeof window !== 'undefined') { window._cityAp = _cityAp; window._cit
 
 function cityCode(iata, overrideCity, langOverride) {
   var code = String(_realIata(String(iata || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3)));
-  // (v24194: four letters are an ICAO code, never cut: _icaoIata)
+  // (v24195: four letters are an ICAO code, never cut: _icaoIata)
   if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) code = String(_realIata(_icaoIata(iata)));
   // (v24067: a code with a digit that the tables hold stays whole: KM8;
   // airportCityNameSafe_v21877)
@@ -40335,7 +40335,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24194';
+var FIDS_BUILD_TAG = 'v24195';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -46345,7 +46345,7 @@ async function fetchInboundByReg(reg, airportIata) {
       flight: best.number || '',
       airline: (best.number || '').replace(/[0-9].*/,'').trim(),
       origin: depAp.name || depAp.municipalityName || '',
-      // (v24194: four letters are an ICAO code, never cut: _feedIata)
+      // (v24195: four letters are an ICAO code, never cut: _feedIata)
       _locIata: _feedIata(depAp.iata),
       _fromCity: depAp.municipalityName || depAp.name || '',
       status: st,
@@ -47765,7 +47765,7 @@ async function _loadInboundByReg(reg, airportIata, primaryLeg, dateStr) {
       dateTag: (arrSched.local || '').slice(0,10),
 
       // Origin airport code
-      // (v24194: four letters are an ICAO code, never cut: _feedIata)
+      // (v24195: four letters are an ICAO code, never cut: _feedIata)
       _locIata: _feedIata(depAp.iata),
 
       // Aircraft info
@@ -48700,7 +48700,7 @@ function mapADB(raw, mode, kept) {
     let locIata=mode==='dep'
       ?(f.arrival?.airport?.iata||f.arrival?.airport?.icao?.slice(1)||'').trim().toUpperCase()
       :(f.departure?.airport?.iata||f.departure?.airport?.icao?.slice(1)||'').trim().toUpperCase();
-    // v24194 — A CODE OF FOUR LETTERS IN THE FIELD FOR THE IATA CODE is an
+    // v24195 — A CODE OF FOUR LETTERS IN THE FIELD FOR THE IATA CODE is an
     // ICAO code. Ottawa sends PD740 from Aruba as TNCA, which every lookup
     // cut to TNC, Tin City: read as an ICAO code (_feedIata, _icaoIata),
     // KJFK is JFK and CYUL is YUL. One that no table reads leaves the row
@@ -56043,7 +56043,7 @@ function _gateAircraftWhereIn(inb, cf, t, ap, deps, arrs, tz) {
 // "From Ottawa · 4:33pm | De Ottawa · 16:33". One line.
 function _gateMapCity(iata, lg) {
   var c = '';
-  // (v24194: four letters are an ICAO code, read as one and never cut to
+  // (v24195: four letters are an ICAO code, read as one and never cut to
   // their first three: TNCA, Aruba, read From Tin City. One that no table
   // reads is no place, and no label is written for it: _icaoIata,
   // _gateMapNote.)
@@ -56082,7 +56082,7 @@ function _gateMapNote(res) {
         var _dwM = (tm && window.FIDSGateDate) ? window.FIDSGateDate.getFlightDayWords({ timestamp: res.at, nowTimestamp: Date.now(), timeZone: tz || 'UTC', languages: [picked[i]] }) : null;
         if (_dwM && _dwM.words && _dwM.words[0]) tm = _dwM.words[0];
       } catch (eDW) {}
-      // (v24194: none for a place no table reads, a code of four letters
+      // (v24195: none for a place no table reads, a code of four letters
       // that is no ICAO code the board knows: _gateMapCity gives nothing)
       var _gmCity = _gateMapCity(res.other, picked[i]);
       if (!_gmCity) continue;
@@ -72038,7 +72038,7 @@ function _renderHeritageCard(el) {
       // sky. The stage is sized in shelf pixels (1em = one shelf pixel, from the sky's height), so
       // every layer keeps the shelf's proportions and speeds at the card's larger size.
       +     '<video class="hcard-skyclip" autoplay muted loop playsinline preload="auto"'
-      +       ' poster="/textures/gate-sky-model.jpg?v=24194" src="/textures/gate-sky-shelf.mp4?v=24194"'
+      +       ' poster="/textures/gate-sky-model.jpg?v=24195" src="/textures/gate-sky-shelf.mp4?v=24195"'
       +       ' onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +     '<div class="hcard-stage">'
       +       '<i class="hcard-l-mid"></i><i class="hcard-l-back"></i>'
