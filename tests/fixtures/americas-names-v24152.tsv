@@ -1,0 +1,2297 @@
+# The airports of the Americas the boards named at v24152 (docs/airport-names-americas.md, the list that
+# change wrote): code, the name a departures row printed in English, and in French where it differed;
+# + marks the 1,055 named from the map's table (js/earth-places.js). tests/airport-names.test.js holds
+# every one to the same print now. Tab-separated.
+AXA	Anguilla		
+ANU	Antigua		
+BBQ	Barbuda		+
+BHI	Bahía Blanca		
+AEP	Buenos Aires · Aeroparque		
+EZE	Buenos Aires · Ezeiza		
+CTC	Catamarca		
+CRD	Comodoro Rivadavia		
+COC	Concordia		+
+COR	Cordoba		
+CNQ	Corrientes		
+UZU	Curuzú Cuatiá		+
+CUT	Cutral Có		+
+EHL	El Bolsón		+
+FTE	El Calafate		
+EPA	El Palomar		+
+EQS	Esquel		
+FMA	Formosa		
+GPO	General Pico		+
+GGS	Gobernador Gregores		+
+OYA	Goya		+
+GHU	Gualeguaychú		+
+LPG	La Plata		+
+IRJ	La Rioja		
+LHS	Las Heras		
+LGS	Malargüe		+
+MDQ	Mar del Plata		
+MDZ	Mendoza		
+RLO	Merlo		+
+MCS	Monte Caseros		+
+NEC	Necochea		
+NQN	Neuquén		
+ORA	Orán, Argentina		+
+PRA	Parana		
+AOL	Paso de los Libres		+
+PEH	Pehuajó		+
+PMQ	Perito Moreno		
+PSS	Posadas		
+PUD	Puerto Deseado		
+IGR	Puerto Iguazu		
+PMY	Puerto Madryn		
+RZA	Puerto Santa Cruz		+
+REL	Rawson		
+RCQ	Reconquista		+
+RES	Resistencia		
+RDS	Rincón de los Sauces		+
+RCU	Río Cuarto		+
+RGL	Rio Gallegos		
+RGA	Rio Grande		
+RYO	Río Turbio		+
+ROS	Rosario		
+SLA	Salta		
+OES	San Antonio Oeste		+
+BRC	San Carlos de Bariloche		
+UAQ	San Juan		
+ULA	San Julián		+
+LUQ	San Luis		
+CPC	San Martín de los Andes		
+TUC	San Miguel de Tucumán		
+AFA	San Rafael		
+JUJ	San Salvador de Jujuy		
+SFN	Santa Fe		
+RSA	Santa Rosa		
+SST	Santa Teresita		
+SDE	Santiago del Estero		
+TDL	Tandil		+
+TTG	Tartagal		+
+RHD	Termas de Río Hondo		
+OYO	Tres Arroyos		+
+USH	Ushuaia		
+VDM	Viedma		
+VDR	Villa Dolores		+
+VLG	Villa Gesell		+
+VME	Villa Mercedes		+
+APZ	Zapala		+
+AUA	Aruba		
+TZN	Andros		
+SAQ	Andros Island		
+ASD	Andros Town		
+ATC	Arthur's Town		
+NSB	Bimini		+
+CXY	Cat Cay		+
+TBI	Cat Island		
+CCZ	Chub Cay		
+CRI	Colonel Hill		
+LGI	Deadman's Cay		
+DCT	Duncan Town		+
+ELH	Eleuthera		
+GGT	Exuma		
+FPO	Freeport		
+GHB	Governor's Harbour		
+GHC	Great Harbour Cay		+
+MAY	Mangrove Cay		+
+MHH	Marsh Harbour		
+IGA	Matthew Town		
+MYG	Mayaguana		
+NAS	Nassau		
+NMC	Normans Cay		+
+RSD	Rock Sound		
+RCY	Rum Cay		+
+ZSA	San Salvador		
+BIM	South Bimini		
+AXP	Spring Point		
+TYM	Staniel Cay		+
+SML	Stella Maris		
+TCB	Treasure Cay		
+BGI	Barbados	Barbade	
+BZE	Belize City	Belize	
+TZA	Belize City	Belize	+
+BGK	Big Creek		+
+CUK	Caye Caulker		+
+CYC	Caye Chapel		+
+CZH	Corozal, Belize		+
+DGA	Dangriga		+
+INB	Independence		+
+ORZ	Orange Walk		+
+PLJ	Placencia		+
+PND	Punta Gorda, Belize		+
+SPR	San Pedro, Belize		+
+SJX	Sarteneja		+
+BDA	Bermuda	Bermudes	
+BVL	Baures		
+BJO	Bermejo		+
+CCA	Chimoré		+
+CIJ	Cobija		
+CBB	Cochabamba		
+GYA	Guayaramerin	Guayaramerín	
+LPB	La Paz		
+ORU	Oruro		+
+POI	Potosi	Potosí	
+PUR	Puerto Rico, Bolivia		+
+PSZ	Puerto Suárez		+
+RIB	Riberalta		
+RBQ	Rurrenabaque		+
+SBL	Santa Ana del Yacuma		+
+SRZ	Santa Cruz		
+VVI	Santa Cruz de la Sierra		
+SRE	Sucre		
+TJA	Tarija		
+TDD	Trinidad		
+UYU	Uyuni		
+VLM	Villamontes		+
+BYC	Yacuíba		+
+GGF	Almeirim		+
+AFL	Alta Floresta		
+ATM	Altamira		
+AJU	Aracaju		
+ARX	Aracati		+
+ARU	Araçatuba		
+AUX	Araguaína		
+AQA	Araraquara		
+JAW	Araripina		+
+AAX	Araxá		
+AIR	Aripuanã		+
+BGX	Bagé		+
+BAZ	Barcelos		+
+BPG	Barra do Garças		+
+BRA	Barreiras		+
+BAT	Barretos		+
+JTC	Bauru		
+BEL	Belém		
+CNF	Belo Horizonte		
+PLU	Belo Horizonte		+
+BVB	Boa Vista		
+PBA	Boipeba		+
+LAZ	Bom Jesus da Lapa		+
+BYO	Bonito		+
+RBB	Borba		+
+BSB	Brasília		
+BVS	Breves		+
+BZC	Búzios		+
+CFB	Cabo Frio		+
+OAL	Cacoal		+
+CJZ	Cajazeiras		+
+CLV	Caldas Novas		+
+CPV	Campina Grande		
+VCP	Campinas		
+CGR	Campo Grande		
+CAW	Campos dos Goytacazes		
+CEL	Canela		+
+CAF	Carauari		+
+CRQ	Caravelas		+
+CLN	Carolina		+
+CAU	Caruaru		+
+CAC	Cascavel		
+CXJ	Caxias do Sul		
+XAP	Chapecó		
+CIZ	Coari		+
+CDJ	Conceição do Araguaia		+
+EEA	Correia Pinto		+
+CMG	Corumbá		
+CCM	Criciúma		
+JJD	Cruz		
+CZS	Cruzeiro do Sul		
+CGB	Cuiabá		
+BFH	Curitiba		+
+CWB	Curitiba		
+DIQ	Divinópolis		+
+DOU	Dourados		+
+FEC	Feira de Santana		
+FEN	Fernando de Noronha		
+FLN	Florianópolis		
+FOR	Fortaleza		
+IGU	Foz do Iguaçu		
+FRC	Franca		+
+FBE	Francisco Beltrão		+
+QGP	Garanhuns		+
+GYN	Goiânia		
+GVR	Governador Valadares		
+GGJ	Guaíra		+
+GJM	Guajará-Mirim		+
+GNM	Guanambi		+
+GUZ	Guarapari		+
+GUJ	Guaratinguetá		+
+SSZ	Guarujá		+
+IOS	Ilhéus		
+IMP	Imperatriz		
+IPN	Ipatinga		
+ITA	Itacoatiara		+
+ITB	Itaituba		
+JCR	Jacareacanga		+
+JJG	Jaguaruna		+
+JPR	Ji-Paraná		+
+JPA	João Pessoa		
+JOI	Joinville		
+JDO	Juazeiro do Norte		+
+IZA	Juiz de Fora		
+JDF	Juiz de Fora		
+LBR	Lábrea		+
+LAJ	Lages		
+LEC	Lençóis		+
+LHN	Linhares		+
+LIP	Lins		+
+LDB	Londrina		
+MEA	Macaé		+
+MCP	Macapá		
+MCZ	Maceió		
+MAO	Manaus		
+PLL	Manaus		+
+JMA	Manhuaçu		+
+MNX	Manicoré		
+MAB	Marabá		
+MII	Marília		
+MGF	Maringá		
+MBZ	Maués		+
+MQH	Minaçu		+
+MEU	Monte Dourado		+
+MOC	Montes Claros		
+MXQ	Morro de São Paulo		+
+MVF	Mossoró		
+NAT	Natal		
+NVT	Navegantes		
+OYK	Oiapoque		+
+TMT	Oriximiná		
+OIA	Ourilândia do Norte		+
+PMW	Palmas		
+PYT	Paracatu		+
+JPE	Paragominas		+
+CKS	Parauapebas		
+PIN	Parintins		+
+PHB	Parnaíba		
+PFB	Passo Fundo		
+PTO	Pato Branco		+
+JPO	Patos		+
+POJ	Patos de Minas		+
+PAV	Paulo Afonso		
+PET	Pelotas		
+PNZ	Petrolina		
+POO	Poços de Caldas		+
+PGZ	Ponta Grossa		
+PMG	Ponta Porã		
+POA	Porto Alegre		
+PTQ	Porto de Moz		+
+PNB	Porto Nacional		+
+BPS	Porto Seguro		
+PVH	Porto Velho		
+PPB	Presidente Prudente		
+REC	Recife		
+RAO	Ribeirão Preto		
+RBR	Rio Branco		
+RRJ	Rio de Janeiro		
+SNZ	Rio de Janeiro		+
+GIG	Rio de Janeiro · Galeão		
+SDU	Rio de Janeiro · Santos Dumont	Rio de Janeiro · Santos-Dumont	
+ROO	Rondonópolis		
+IAL	Salinas, Brazil		+
+OPP	Salinópolis		+
+SSA	Salvador		
+IRZ	Santa Isabel do Rio Negro		+
+RIA	Santa Maria		
+SRA	Santa Rosa, Brazil		+
+STM	Santarém		
+GEL	Santo Ângelo		
+SJL	São Gabriel da Cachoeira		
+SJP	São José do Rio Preto		
+SJK	São José dos Campos		
+SLZ	São Luís		
+RTE	São Paulo		+
+CGH	São Paulo · Congonhas		
+GRU	São Paulo · Guarulhos		
+JHF	São Roque		+
+SET	Serra Talhada		+
+OPS	Sinop, Brazil		+
+JSO	Sobral		
+SOD	Sorocaba		+
+SMT	Sorriso		+
+TBT	Tabatinga		
+TGQ	Tangará da Serra		+
+TRQ	Tarauacá		+
+TFF	Tefé		
+TEC	Telêmaco Borba		+
+TFL	Teófilo Otoni		+
+THE	Teresina		
+TOW	Toledo, Brazil		+
+TJL	Três Lagoas		+
+TUR	Tucuruí		
+UBA	Uberaba		
+UDI	Uberlândia		
+UMU	Umuarama		+
+UNA	Una		+
+UVI	União da Vitória		+
+URG	Uruguaiana		
+VAL	Valença		+
+VAG	Varginha		+
+BVH	Vilhena		
+VIX	Vitória		
+VDC	Vitória da Conquista		
+EIS	Tortola		
+VIJ	Virgin Gorda		+
+YXX	Abbotsford		
+LAK	Aklavik		+
+AKV	Akulivik		
+YLT	Alert		+
+YAL	Alert Bay		+
+YTF	Alma		
+YEY	Amos		+
+YAA	Anahim Lake		
+YAX	Angling Lake		+
+YAB	Arctic Bay		+
+YYW	Armstrong		+
+YEK	Arviat		
+YIB	Atikokan		+
+YAT	Attawapiskat		+
+YPJ	Aupaluk		+
+YBG	Bagotville		
+YBC	Baie-Comeau		
+YBK	Baker Lake		
+YBF	Bamfield		+
+YLK	Barrie		+
+ZBF	Bathurst, NB		+
+XBE	Bearskin Lake		+
+YXQ	Beaver Creek		+
+YBW	Bedwell Harbour		+
+ZEL	Bella Bella		
+QBC	Bella Coola		+
+YBV	Berens River		+
+YTL	Big Trout Lake		+
+YBI	Black Tickle		+
+YBX	Blanc-Sablon		+
+YDV	Bloodvein River		+
+YVB	Bonaventure		+
+YBY	Bonnyville		+
+YBR	Brandon		
+YBT	Brochet		+
+ZBM	Bromont		+
+YGN	Broughton Island		+
+YPZ	Burns Lake		+
+YDB	Burwash Landing		+
+YKZ	Buttonville		
+YZA	Cache Creek		+
+YYC	Calgary		
+YCB	Cambridge Bay	Baie de Cambridge	
+YBL	Campbell River		
+YHH	Campbell River		+
+YRF	Cartwright		+
+YCG	Castlegar		
+YAC	Cat Lake		+
+YCE	Centralia		+
+YLD	Chapleau		+
+YML	Charlevoix		+
+YCL	Charlo		+
+YYG	Charlottetown		
+YHG	Charlottetown, NL		+
+YCS	Chesterfield Inlet		+
+YCQ	Chetwynd		+
+YHR	Chevery		
+YMT	Chibougamau		
+YKU	Chisasibi		
+YYQ	Churchill		+
+ZUM	Churchill Falls		+
+YCY	Clyde River		+
+YCN	Cochrane, ON		+
+YOD	Cold Lake		+
+YCK	Colville Lake		+
+YQQ	Comox		
+YZS	Coral Harbour		+
+YCC	Cornwall		+
+YXC	Cranbrook		
+YCR	Cross Lake		+
+YDN	Dauphin		+
+YDA	Dawson City		
+YDQ	Dawson Creek		
+YDL	Dease Lake		+
+YDF	Deer Lake		
+YVZ	Deer Lake, ON		+
+YWJ	Déline		+
+YDT	Delta		+
+YDG	Digby		+
+YDO	Dolbeau-Saint-Félicien		+
+YHD	Dryden		+
+YXR	Earlton		+
+ZEM	Eastmain River		+
+YEG	Edmonton		
+YET	Edson		+
+YOA	Ekati		+
+YEL	Elliot Lake		+
+YEN	Estevan		+
+ZFA	Faro, YT		+
+YFI	Firebag		
+YFO	Flin Flon		+
+ZFD	Fond-du-Lac		
+YFE	Forestville		+
+YFA	Fort Albany		+
+YPY	Fort Chipewyan		
+YAG	Fort Frances		
+YGH	Fort Good Hope		+
+YFH	Fort Hope		+
+YJF	Fort Liard		+
+YMM	Fort McMurray		
+ZFM	Fort McPherson		+
+YYE	Fort Nelson		
+YFR	Fort Resolution		+
+YER	Fort Severn		+
+YFS	Fort Simpson		
+YSM	Fort Smith		
+YXJ	Fort St John		
+YFC	Fredericton		
+SYF	Gabriola Island		+
+YMF	Galiano Island		+
+YRA	Gamètì		+
+YQX	Gander		
+YGP	Gaspé		
+YND	Gatineau		+
+YGQ	Geraldton, ON		+
+YGX	Gillam		+
+YGM	Gimli		+
+YHK	Gjoa Haven		+
+YGO	Gods Lake Narrows		+
+ZGI	Gods River		+
+YYR	Goose Bay		
+YZE	Gore Bay		+
+ZGF	Grand Forks, BC		+
+YQU	Grande Prairie		
+YQA	Gravenhurst		+
+YZX	Greenwood, NS		+
+YGZ	Grise Fiord		+
+YHT	Haines Junction		+
+YHZ	Halifax		
+YHM	Hamilton		
+YGV	Havre-Saint-Pierre		+
+YHY	Hay River		
+YHF	Hearst		+
+YOJ	High Level		
+YHO	Hopedale		+
+YHN	Hornepayne		+
+YGT	Igloolik		+
+ZUC	Ignace		+
+YGR	Îles-de-la-Madeleine		
+ILF	Ilford		+
+YPH	Inukjuak		
+YEV	Inuvik		
+YFB	Iqaluit		
+YIV	Island Lake		+
+YIK	Ivujivik		
+ZJG	Jenpeg		+
+YKA	Kamloops		
+XGR	Kangiqsualujjuaq		
+YWB	Kangiqsujuaq		
+YKG	Kangirsuk		
+YYU	Kapuskasing		+
+XKS	Kasabonika		+
+ZKE	Kashechewan		+
+KEW	Keewaywin		+
+YLW	Kelowna		
+KES	Kelsey		+
+YQK	Kenora		
+YKJ	Key Lake		+
+YLC	Kimmirut		
+YKD	Kincardine		+
+YKY	Kindersley		+
+KIF	Kingfisher Lake		+
+YGK	Kingston		
+YTE	Kinngait		+
+YKX	Kirkland Lake		+
+YKF	Kitchener		
+YBB	Kugaaruk		+
+YCO	Kugluktuk		
+YVP	Kuujjuaq		
+YGW	Kuujjuarapik		
+YGL	La Grande		
+YAH	La Grande-4		+
+ZGS	La Romaine		+
+YVC	La Ronge		+
+ZLT	La Tabatière		+
+XLB	Lac Brochet		+
+YLY	Langley		+
+YLH	Lansdowne House		+
+YLR	Leaf Rapids		+
+YQL	Lethbridge		
+YLL	Lloydminster		
+YXU	London		
+YSG	Lutselk'e		+
+YYL	Lynn Lake		+
+YMN	Makkovik		+
+YMG	Manitouwadge		+
+YAQ	Maple Bay		+
+YSP	Marathon, ON		+
+YMH	Mary's Harbour		+
+ZMT	Masset		
+YNM	Matagami		+
+YME	Matane		+
+YAV	Mayne Island		+
+YMA	Mayo		+
+YLJ	Meadow Lake		+
+YXH	Medicine Hat		
+YMX	Mirabel		
+YCH	Miramichi		
+YQM	Moncton		
+YYY	Mont-Joli		
+YTM	Mont-Tremblant		+
+YHU	Montréal · Métropolitain		
+YUL	Montréal · Trudeau		
+YMJ	Moose Jaw		
+YMO	Moosonee		
+MSA	Muskrat Dam		+
+KM8	Musselwhite		
+YMU	Musselwhite		
+YDP	Nain		+
+YQN	Nakina		+
+YCD	Nanaimo		
+ZNA	Nanaimo		+
+YNA	Natashquan		
+YNP	Natuashish		+
+YUT	Naujaat		+
+YNS	Nemiscau		
+YVQ	Norman Wells		
+YQW	North Battleford		+
+YYB	North Bay		
+YNO	North Spirit Lake		+
+YNE	Norway House		+
+YOG	Ogoki Post		+
+YOC	Old Crow		
+YOO	Oshawa		+
+YOW	Ottawa		
+YRO	Ottawa		+
+YOS	Owen Sound		+
+YOH	Oxford House		+
+YXP	Pangnirtung		+
+YPC	Paulatuk		+
+YPE	Peace River		
+YPO	Peawanuck		+
+YTA	Pembroke		+
+YYF	Penticton		
+YPQ	Peterborough		
+YPL	Pickle Lake		+
+YPM	Pikangikum		+
+PIW	Pikwitonei		+
+WPC	Pincher Creek		+
+YNL	Points North Landing		+
+YIO	Pond Inlet		+
+YHP	Poplar Hill		+
+YZT	Port Hardy		
+YPS	Port Hawkesbury		+
+YHA	Port Hope Simpson		+
+YMP	Port McNeill		+
+YPN	Port-Menier		+
+YPG	Portage la Prairie		+
+YSO	Postville		+
+WPL	Powell River		+
+YPW	Powell River		
+YPA	Prince Albert		
+YXS	Prince George		
+YPR	Prince Rupert		
+XPK	Pukatawagan		+
+YPX	Puvirnituq		
+YVM	Qikiqtarjuaq		+
+XQU	Qualicum Beach		
+YQC	Quaqtaq		
+YQB	Quebec City	Québec	
+YQZ	Quesnel		+
+YOP	Rainbow Lake		+
+YRT	Rankin Inlet		
+YQF	Red Deer		
+YRL	Red Lake		+
+YRS	Red Sucker Lake		+
+YQR	Regina		
+YRB	Resolute Bay		+
+YRV	Revelstoke		+
+YRG	Rigolet		+
+YXK	Rimouski		+
+YRI	Rivière-du-Loup		
+YRJ	Roberval		
+XRR	Ross River		+
+ZRJ	Round Lake		+
+YUY	Rouyn-Noranda		
+ZPB	Sachigo Lake		+
+YSY	Sachs Harbour		
+YIF	Saint-Augustin		+
+YJN	Saint-Jean-sur-Richelieu		+
+YSJ	Saint John		
+YSL	Saint-Léonard		+
+YZG	Salluit		
+YSN	Salmon Arm		+
+YGG	Salt Spring Island		+
+YZP	Sandspit		
+ZSJ	Sandy Lake		+
+YSK	Sanikiluaq		+
+YUX	Sanirajak		+
+YZR	Sarnia		
+YXE	Saskatoon		
+YAJ	Saturna Island		+
+YAM	Sault Ste. Marie	Sault-Sainte-Marie	
+YKL	Schefferville		
+YHS	Sechelt		+
+YZV	Sept-Îles		
+ZTM	Shamattawa		+
+YEM	Sheguiandah		+
+YSC	Sherbrooke		+
+YXL	Sioux Lookout		
+YZH	Slave Lake		+
+YYD	Smithers		
+YSH	Smiths Falls		+
+XSI	South Indian Lake		+
+YAY	St. Anthony		
+YCM	St. Catharines		+
+YYT	St. John's		
+YFX	St. Lewis		+
+YST	St. Theresa Point		+
+YQS	St Thomas, ON		+
+ZST	Stewart		+
+YSF	Stony Rapids		+
+YIG	Stuart Island		+
+YSB	Sudbury		
+YTG	Sullivan Bay		+
+SUR	Summer Beaver		+
+YSU	Summerside		+
+ZJN	Swan River		+
+YYN	Swift Current		
+YQY	Sydney		
+XTL	Tadoule Lake		+
+YYH	Taloyoak		
+YTQ	Tasiujaq		+
+YXT	Terrace		
+YZW	Teslin		+
+ZTB	Tête-à-la-Baleine		+
+YQD	The Pas		+
+YBQ	Thetis Island		+
+YTD	Thicket Portage		+
+YTH	Thompson		
+YQT	Thunder Bay		
+YTS	Timmins		
+YAZ	Tofino		
+YTP	Tofino		+
+YTZ	Toronto · Billy Bishop	Toronto · Billy-Bishop	
+YYZ	Toronto · Pearson		
+YZZ	Trail		
+YTR	Trenton, ON		+
+YRQ	Trois-Rivières		+
+ZFN	Tulita		+
+YHI	Ulukhaktok		+
+YUD	Umiujaq		
+YBE	Uranium City		+
+YVO	Val-d'Or		
+CXH	Vancouver		+
+YVR	Vancouver		
+YVE	Vernon		+
+YWH	Victoria		+
+YYJ	Victoria		
+YWK	Wabush		
+YKQ	Waskaganish		
+YQH	Watson Lake		+
+YXZ	Wawa		+
+YWP	Webequie		+
+YFJ	Wekweètì		+
+YNC	Wemindji		+
+YXN	Whale Cove		+
+YLE	Whatì		+
+YWS	Whistler		+
+YZU	Whitecourt		+
+YXY	Whitehorse		
+YVV	Wiarton		+
+YWM	Williams Harbour		+
+YWL	Williams Lake		
+YQG	Windsor		
+YWG	Winnipeg		
+ZWL	Wollaston Lake		+
+YWY	Wrigley		+
+WNN	Wunnumin Lake		+
+YQI	Yarmouth		
+YZF	Yellowknife		
+YQV	Yorkton		+
+BON	Bonaire		
+SAB	Saba		+
+EUX	Sint Eustatius		+
+CYB	Cayman Brac		
+GCM	Grand Cayman	Grand Caïman	
+LYB	Little Cayman		+
+ANF	Antofagasta		
+ARI	Arica		
+DPB	Bahía Inútil		+
+BBA	Balmaceda		
+CJC	Calama		
+MHC	Castro		+
+WCH	Chaitén		+
+CNR	Chañaral		+
+CCH	Chile Chico		+
+YAI	Chillán		+
+LGR	Cochrane, Chile		+
+CCP	Concepcion		
+CPO	Copiapo		
+GXQ	Coyhaique		+
+ESR	El Salvador		
+IQQ	Iquique		
+IPC	Isla de Pascua		
+LSC	La Serena		
+ZOS	Osorno		
+WPR	Porvenir		+
+ZPC	Pucón		+
+PMC	Puerto Montt		
+PNT	Puerto Natales		
+WPU	Puerto Williams		+
+PUQ	Punta Arenas		
+SCL	Santiago		
+TLX	Talca		+
+TTC	Taltal		+
+PZS	Temuco		+
+ZCO	Temuco		
+TOQ	Tocopilla		+
+ZAL	Valdivia		
+VLR	Vallenar		+
+ZIC	Victoria, Chile		+
+KNA	Viña del Mar		+
+HAY	Aguachica		+
+API	Apiay		+
+AUC	Arauca		
+AXM	Armenia		
+BSC	Bahía Solano		
+EJA	Barrancabermeja		
+BAQ	Barranquilla		
+BOG	Bogota		
+BGA	Bucaramanga		
+BUN	Buenaventura		
+CLO	Cali		
+APO	Carepa		
+CTG	Cartagena	Carthagène	
+CRC	Cartago		+
+CAQ	Caucasia		+
+CZU	Corozal		
+CVE	Coveñas		+
+CUC	Cúcuta		
+EBG	El Bagre		+
+ELB	El Banco		+
+FLA	Florencia		
+GIR	Girardot		+
+GPI	Guapi		
+IBE	Ibagué		
+IPI	Ipiales		
+LCR	La Chorrera		+
+PAL	La Dorada		+
+LMC	La Macarena		+
+LPD	La Pedrera		+
+LET	Leticia		
+MGN	Magangué		+
+MCJ	Maicao		+
+MZL	Manizales		
+MQU	Mariquita		+
+MDE	Medellin		
+EOH	Medellín		
+MVP	Mitú		
+MTB	Montelíbano		+
+MTR	Montería		
+NVA	Neiva		
+NQU	Nuquí		+
+OCV	Ocaña		+
+PSO	Pasto		
+PZA	Paz de Ariporo		+
+PEI	Pereira		
+PTX	Pitalito		+
+PPN	Popayán		
+PVA	Providencia		
+PUU	Puerto Asís		
+PCR	Puerto Carreño		
+MSK	Puerto Gaitán		+
+PDA	Puerto Inírida		
+LQM	Puerto Leguízamo		+
+UIB	Quibdó		
+RCH	Riohacha		
+ADZ	San Andrés		
+SJE	San José del Guaviare		
+SVI	San Vicente del Caguán		
+SMR	Santa Marta		
+TLU	Santiago de Tolú		+
+RVE	Saravena		+
+TME	Tame		
+TCD	Tarapacá		+
+TQS	Tres Esquinas		+
+ULQ	Tuluá		+
+TCO	Tumaco		
+VUP	Valledupar		
+VGZ	Villa Garzón		+
+VVC	Villavicencio		
+EYP	Yopal		
+BCL	Barra del Colorado		+
+ACO	Cóbano		+
+OTR	Corredores		+
+DRK	Drake Bay		+
+GLF	Golfito		
+GPL	Guápiles		+
+FON	La Fortuna		
+LIR	Liberia		
+LIO	Limón		
+LSL	Los Chiles		+
+NOB	Nicoya		
+PMZ	Palmar Sur		+
+PJM	Puerto Jimenez		
+BAI	Punta Arenas, Costa Rica		+
+XQP	Quepos		
+SJO	San Jose		
+SYQ	San Jose		
+TNO	Tamarindo		+
+TTQ	Tortuguero		+
+UPL	Upala		+
+BCA	Baracoa		
+BYM	Bayamo		
+CMW	Camaguey		
+CCC	Cayo Coco		
+CYO	Cayo Largo del Sur		
+AVI	Ciego de Ávila		+
+CFG	Cienfuegos		
+GAO	Guantánamo		+
+NBW	Guantanamo Bay		+
+HAV	Havana	La Havane	
+UPB	Havana	La Havane	+
+HOG	Holguin	Holguín	
+SZJ	Isla de la Juventud		+
+VTU	Las Tunas		
+MZO	Manzanillo		
+MOA	Moa		+
+GER	Nueva Gerona		
+SNJ	Sandino		+
+SNU	Santa Clara		
+SCU	Santiago de Cuba		
+TND	Trinidad		
+VRA	Varadero		
+VRO	Varadero		+
+CUR	Curacao	Curaçao	
+DCF	Dominica	Dominique	+
+DOM	Dominica	Dominique	
+BRX	Barahona		
+CBJ	Cabo Rojo		+
+JBQ	La Isabela		
+LRM	La Romana		
+POP	Puerto Plata		
+PUJ	Punta Cana		
+AZS	Samana		
+STI	Santiago		
+SDQ	Santo Domingo	Saint-Domingue	
+ATF	Ambato		+
+GPS	Baltra		+
+OCC	Coca		+
+CUE	Cuenca		+
+ESM	Esmeraldas		+
+GYE	Guayaquil		
+LTX	Latacunga		+
+LOH	Loja		+
+MRR	Macará		+
+XMS	Macas		+
+MEC	Manta		+
+PVO	Portoviejo		+
+IBB	Puerto Villamil		+
+UIO	Quito		
+SNC	Salinas, Ecuador		+
+SCY	San Cristóbal, Ecuador		+
+ETR	Santa Rosa, Ecuador		+
+TPC	Tarapoa		+
+TNW	Tena		+
+TUA	Tulcán		+
+ILS	San Salvador		+
+SAL	San Salvador		
+MPN	Mount Pleasant		+
+PSY	Stanley		+
+OYC	Camopi		+
+CAY	Cayenne		+
+GSI	Grand-Santi		+
+MPY	Maripasoula		+
+OYP	Saint-Georges		+
+LDX	Saint-Laurent-du-Maroni		+
+XAU	Saül		+
+AOQ	Aappilattoq		+
+QUV	Aappilattoq		+
+JEG	Aasiaat		+
+QCU	Akunnaaq		+
+LLU	Alluitsup Paa		+
+QUW	Ammassivik		+
+JRK	Arsuk		+
+QGQ	Attu		+
+QFG	Eqalugaarsuit		+
+QFX	Igaliku		+
+QFI	Iginniarfik		+
+QJI	Ikamiut		+
+IKE	Ikerasak		+
+QRY	Ikerassaarsuk		+
+XIQ	Ilimanaq		+
+IOT	Illorsuit		+
+JAV	Ilulissat		+
+IUI	Innarsuit		+
+IOQ	Isortoq		+
+OBY	Ittoqqortoormiit		+
+QPW	Kangaatsiaq		+
+SFJ	Kangerlussuaq		
+KGQ	Kangersuatsiaq		+
+JGR	Kangilinnguit		+
+QJE	Kitsissuarsuit		+
+KHQ	Kullorsuaq		+
+KUS	Kulusuk		+
+KUZ	Kuummiut		+
+JSU	Maniitsoq		+
+JNN	Nanortalik		+
+JNS	Narsaq		+
+QFN	Narsarmijit		+
+UAK	Narsarsuaq		+
+CNP	Nerlerit Inaat		+
+NIQ	Niaqornat		+
+JUU	Nuugaatsiaq		+
+GOH	Nuuk		+
+NSQ	Nuussuaq		+
+JFR	Paamiut		+
+THU	Pituffik		+
+NAQ	Qaanaaq		+
+JQA	Qaarsut		+
+JJU	Qaqortoq		+
+JCH	Qasigiannguit		+
+QJH	Qassimiut		+
+PQT	Qeqertaq		+
+JGO	Qeqertarsuaq		+
+QOQ	Saarloq		+
+SAE	Saattut		+
+SVR	Savissivik		+
+SGG	Sermiligaaq		+
+SRK	Siorapaluk		+
+JHS	Sisimiut		+
+AGM	Tasiilaq		+
+XEQ	Tasiusak		+
+TQA	Tasiusaq		+
+TQI	Tiniteqilaaq		+
+JUK	Ukkusissat		+
+JUV	Upernavik		+
+UMD	Uummannaq		+
+CRU	Carriacou		+
+GND	Grenada		
+BBR	Basse-Terre		+
+DSD	La Désirade		+
+GBJ	Marie-Galante		+
+PTP	Pointe-à-Pitre		
+SFC	Saint-François		+
+CBV	Cobán		+
+GUA	Guatemala City	Guatemala	
+HUG	Huehuetenango		+
+PBR	Puerto Barrios		
+GSJ	Puerto San José		+
+AAZ	Quetzaltenango		+
+RER	Retalhuleu		
+RUV	Rubelsanto		+
+FRS	San Benito		
+GEO	Georgetown		
+OGL	Georgetown		+
+KAI	Kaieteur Falls		+
+LTM	Lethem		+
+CAP	Cap-Haïtien		
+JAK	Jacmel		+
+JEE	Jérémie		+
+CYA	Les Cayes		
+PAP	Port-au-Prince		+
+PAX	Port-de-Paix		+
+GJA	Guanaja		+
+LCE	La Ceiba		+
+PEU	Puerto Lempira		+
+RTB	Roatan	Roatán	
+SAP	San Pedro Sula		
+TGU	Tegucigalpa		+
+XPL	Tegucigalpa		
+TEA	Tela		+
+TJI	Trujillo, Honduras		+
+UII	Utila		+
+OCJ	Boscobel		
+KIN	Kingston		
+MBJ	Montego Bay		
+POT	Port Antonio		+
+KTP	Tinson Pen		
+FDF	Fort de France	Fort-de-France	
+ACA	Acapulco		
+AGU	Aguascalientes		
+CSW	Cabo San Lucas		
+CPE	Campeche		
+CUN	Cancun	Cancún	
+CYW	Celaya		+
+CTM	Chetumal		
+CUU	Chihuahua		
+ACN	Ciudad Acuña		+
+CUA	Ciudad Constitución		+
+CME	Ciudad del Carmen		
+CJS	Ciudad Juárez		
+TAM	Ciudad Madero		
+CEN	Ciudad Obregón		
+CVM	Ciudad Victoria		
+CLQ	Colima		
+CZM	Cozumel		
+CVJ	Cuernavaca		+
+CUL	Culiacán		
+DGO	Durango		
+ESE	Ensenada		+
+GDL	Guadalajara		
+GYM	Guaymas		
+GUB	Guerrero Negro		+
+HMO	Hermosillo		
+HUX	Huatulco		
+ZIH	Ixtapa		
+IZT	Ixtepec		
+LAP	La Paz		
+LZC	Lázaro Cárdenas		+
+LTO	Loreto		
+SJD	Los Cabos		
+LMM	Los Mochis		
+ZLO	Manzanillo		
+MAM	Matamoros		
+MZT	Mazatlan		
+MID	Merida		
+MXL	Mexicali		
+MEX	Mexico City	Mexico	
+NLU	Mexico City		
+MTT	Minatitlán		
+LOV	Monclova		+
+MTY	Monterrey		
+NTR	Monterrey		+
+MLM	Morelia		
+SRL	Mulegé		+
+NOG	Nogales, Mexico		+
+NLD	Nuevo Laredo		
+OAX	Oaxaca		
+PQM	Palenque		+
+PDS	Piedras Negras		
+PAZ	Poza Rica		
+PBC	Puebla		
+PXM	Puerto Escondido		
+PPE	Puerto Peñasco		+
+PVR	Puerto Vallarta		
+QRO	Querétaro		
+REX	Reynosa		
+SLW	Saltillo		
+SLP	San Luis Potosí		
+BJX	Silao		
+TAP	Tapachula		
+TPQ	Tepic		
+TIJ	Tijuana		
+TLC	Toluca		
+TRC	Torreón		
+TQO	Tulum		
+TGZ	Tuxtla Gutiérrez		
+UPN	Uruapan		
+VER	Veracruz		
+VSA	Villahermosa		
+JAL	Xalapa		+
+ZCL	Zacatecas		
+MNI	Montserrat		+
+BEF	Bluefields		+
+RNI	Corn Island		+
+MGA	Managua		
+PUZ	Puerto Cabezas		+
+PAC	Albrook		
+CHX	Changuinola		
+CTD	Chitré		
+ONX	Colón		
+OTD	Contadora		+
+DAV	David		
+BOC	Isla Colón		
+BLB	Panama City		+
+PTY	Panama City		
+PDM	Pedasí		+
+BFQ	Puerto Piña		+
+RIH	Río Hato		+
+SYP	Santiago, Panama		+
+ASU	Asuncion		
+AYO	Ayolas		+
+AGT	Ciudad del Este		+
+CIO	Concepción, Paraguay		+
+ENO	Encarnación		+
+ESG	Mariscal Estigarribia		+
+PJC	Pedro Juan Caballero		+
+PIL	Pilar		+
+VMI	Puerto Vallemí		+
+ANS	Andahuaylas		+
+AQP	Arequipa		
+AYX	Atalaya		+
+AYP	Ayacucho		
+CJA	Cajamarca		
+CHH	Chachapoyas		
+CIX	Chiclayo		
+CHM	Chimbote		
+CUZ	Cusco		
+HUU	Huánuco		
+ATA	Huaraz		+
+IBP	Iberia		+
+ILQ	Ilo		
+IQT	Iquitos		
+JAE	Jaén		
+JAU	Jauja		
+JJI	Juanjuí		+
+JUL	Juliaca		
+LIM	Lima		
+MZA	Mazamari		+
+NZC	Nazca		
+PIO	Pisco		+
+PIU	Piura		
+PCL	Pucallpa		
+PEM	Puerto Maldonado		
+RIJ	Rioja		+
+TCQ	Tacna		
+TYL	Talara		
+TPP	Tarapoto		
+TGI	Tingo María		+
+TRU	Trujillo		
+TBP	Tumbes		
+YMS	Yurimaguas		
+BQN	Aguadilla		
+ARE	Arecibo		+
+NRR	Ceiba		
+CPX	Culebra		
+MAZ	Mayaguez		
+PSE	Ponce		
+SIG	San Juan		
+SJU	San Juan		
+VQS	Vieques		
+SBH	St Barts	Saint-Barth	
+NEV	Nevis		+
+SKB	St Kitts	Saint-Kitts	
+SLU	Castries		
+UVF	St Lucia	Sainte-Lucie	
+SFG	Grand Case		+
+MQC	Miquelon		+
+FSP	Saint-Pierre		
+BQU	Bequia		+
+CIW	Canouan		+
+MQS	Mustique		+
+SVD	St Vincent	Saint-Vincent	
+UNI	Union Island		+
+SXM	St Maarten	Saint-Martin	
+DRJ	Drietabbetje		+
+MOJ	Moengo		+
+EAX	Paramaribo		+
+ORG	Paramaribo		+
+PBM	Paramaribo		+
+AGI	Wageningen		+
+POS	Port of Spain		
+TAB	Tobago		
+GDT	Grand Turk		+
+NCA	North Caicos		+
+PLS	Providenciales		
+SLX	Salt Cay		+
+XSC	South Caicos		+
+SPB	Charlotte Amalie		+
+SSB	Christiansted		+
+STX	St Croix	Sainte-Croix	
+STT	St Thomas	Saint-Thomas	
+ABR	Aberdeen		
+APG	Aberdeen, MD		+
+ABI	Abilene		
+DYS	Abilene		+
+ADT	Ada		+
+ADK	Adak		
+AKK	Akhiok		
+KKI	Akiachak		
+AKI	Akiak		
+AKC	Akron		+
+CAK	Akron		
+KQA	Akutan		
+AUK	Alakanuk		
+ALM	Alamogordo		+
+HMN	Alamogordo		+
+ALS	Alamosa		
+ABY	Albany		
+ALB	Albany		
+ABQ	Albuquerque		
+WKK	Aleknagik		
+AEX	Alexandria		
+ESF	Alexandria		+
+AXN	Alexandria, MN		+
+ALI	Alice		+
+AET	Allakaket		
+ABE	Allentown		
+AIA	Alliance		
+APN	Alpena		
+AOO	Altoona		
+LTS	Altus		+
+AMA	Amarillo		
+ABL	Ambler		
+AOS	Amook Bay		
+OTS	Anacortes		
+AKP	Anaktuvuk Pass		
+ANC	Anchorage		
+EDF	Anchorage		+
+MRI	Anchorage		
+AND	Anderson		+
+AXX	Angel Fire		+
+LJN	Angleton		+
+AGN	Angoon		
+ANI	Aniak		
+ANB	Anniston		+
+ANV	Anvik		
+ATW	Appleton		
+ACV	Arcata		
+ARC	Arctic Village		
+AVL	Asheville		
+JFN	Ashtabula		+
+ASE	Aspen		
+AST	Astoria		+
+AHN	Athens, GA		+
+AKB	Atka		
+ATL	Atlanta		
+FTY	Atlanta		+
+PDK	Atlanta		
+ACY	Atlantic City		
+ATT	Atmautluak		
+ATK	Atqasuk		
+AGS	Augusta		
+AUG	Augusta		
+DNL	Augusta		+
+BFK	Aurora		+
+AUS	Austin		
+BKE	Baker City		+
+BFL	Bakersfield		
+BWI	Baltimore		
+MTN	Baltimore		+
+BGR	Bangor		
+BHB	Bar Harbor		
+MPV	Barre		+
+BTI	Barter Island		
+BTR	Baton Rouge		
+BTL	Battle Creek		+
+BDE	Baudette		+
+BPT	Beaumont		
+WBQ	Beaver		
+BFP	Beaver Falls		+
+BKW	Beckley		
+BED	Bedford		
+BLV	Belleville		
+BLI	Bellingham		
+BJI	Bemidji		
+XNA	Bentonville		
+BET	Bethel		
+BTT	Bettles		
+BVY	Beverly		+
+BPI	Big Piney		+
+BIL	Billings		
+BIX	Biloxi		+
+BGM	Binghamton		
+KBC	Birch Creek		
+BHM	Birmingham		
+BIH	Bishop		
+BIS	Bismarck		
+BYW	Blakely Island		
+BID	Block Island		
+BMI	Bloomington		
+BMG	Bloomington, IN		+
+BLF	Bluefield		+
+BLH	Blythe		+
+BYH	Blytheville		+
+BCT	Boca Raton		+
+BOI	Boise		
+BAD	Bossier City		+
+BOS	Boston		
+BLD	Boulder City		
+BWG	Bowling Green		+
+BZN	Bozeman		
+BFD	Bradford		
+BBD	Brady		+
+BRD	Brainerd		
+BKG	Branson		
+PWT	Bremerton		+
+KTS	Brevig Mission		
+CKB	Bridgeport		
+BDR	Bridgeport, CT		+
+BRO	Brownsville		
+BQK	Brunswick		
+NHZ	Brunswick, ME		+
+BCE	Bryce Canyon		+
+BKC	Buckland		
+BUF	Buffalo		
+IFP	Bullhead City		+
+BUR	Burbank		
+BYI	Burley		+
+BRL	Burlington		
+BTV	Burlington		
+BNO	Burns		+
+BTM	Butte		
+CDW	Caldwell		+
+VOK	Camp Douglas		+
+ADW	Camp Springs		+
+CGI	Cape Girardeau		
+LUR	Cape Lisburne		
+EHM	Cape Newenham		+
+CZF	Cape Romanzof		+
+MDH	Carbondale		+
+CAR	Caribou		+
+CLD	Carlsbad		
+CNM	Carlsbad		
+CSN	Carson City		+
+CPR	Casper		
+CDC	Cedar City		
+CID	Cedar Rapids		
+CWS	Center Island		
+CEM	Central		
+CDR	Chadron		
+CIK	Chalkyitsik		
+CMI	Champaign		
+CNU	Chanute		+
+CCY	Charles City		+
+CHS	Charleston		
+CRW	Charleston		
+CLT	Charlotte		
+CHO	Charlottesville		
+CYM	Chatham		
+CHA	Chattanooga		
+CYF	Chefornak		
+NCN	Chenega		
+VAK	Chevak		
+CYS	Cheyenne		
+PWK	Chicago		+
+MDW	Chicago · Midway		
+ORD	Chicago · O'Hare		
+CKX	Chicken		
+CEF	Chicopee		+
+KCG	Chignik		
+KCQ	Chignik Lake		
+CDS	Childress		+
+CZN	Chisana		+
+CHU	Chuathbaluk		
+CVG	Cincinnati		
+LUK	Cincinnati		
+IRC	Circle		
+CLP	Clarks Point		
+BKL	Cleveland		+
+CGF	Cleveland		+
+CLE	Cleveland		
+CVN	Clovis		
+CVS	Clovis		+
+COF	Cocoa Beach		+
+COD	Cody		
+COE	Coeur d'Alene		+
+KCC	Coffman Cove		
+CDB	Cold Bay		
+CLL	College Station		
+COS	Colorado Springs		
+CAE	Columbia		
+COU	Columbia		
+CUB	Columbia		+
+CBM	Columbus		+
+CMH	Columbus		
+CSG	Columbus		
+GTR	Columbus		
+LCK	Columbus		
+OSU	Columbus		+
+CLU	Columbus, IN		+
+OLU	Columbus, NE		+
+CCR	Concord		
+USA	Concord		
+CON	Concord, NH		+
+CDV	Cordova		
+CRP	Corpus Christi		
+NGP	Corpus Christi		+
+CEZ	Cortez		
+CVO	Corvallis		+
+CGA	Craig		
+CEC	Crescent City		
+CEW	Crestview		+
+EGI	Crestview		+
+CKD	Crooked Creek		
+CSV	Crossville		+
+CTB	Cut Bank		+
+DAG	Daggett		+
+DHT	Dalhart		+
+ADS	Dallas Addison		
+DFW	Dallas/Fort Worth		
+DAL	Dallas · Love Field		
+DXR	Danbury		+
+DAN	Danville		+
+DAY	Dayton		
+FFO	Dayton		+
+DAB	Daytona Beach		
+SCC	Deadhorse		
+DEC	Decatur		
+DTR	Decatur		
+DHB	Deer Harbor		
+DRG	Deering		
+DLF	Del Rio		+
+DRT	Del Rio		+
+BIG	Delta Junction		+
+DMN	Deming		+
+PNX	Denison		+
+APA	Denver		+
+BJC	Denver		
+DEN	Denver		
+DRI	DeRidder		+
+DSM	Des Moines		
+DSI	Destin		
+VPS	Destin		
+DET	Detroit	Détroit	+
+DTW	Detroit	Détroit	
+YIP	Detroit	Détroit	+
+DVL	Devils Lake		
+DIK	Dickinson		
+DLG	Dillingham		
+DIO	Diomede		
+DDC	Dodge City		
+DHN	Dothan		
+DUG	Douglas		+
+DOV	Dover		
+DUJ	Dubois		
+DBQ	Dubuque		
+DLH	Duluth		
+DRO	Durango		
+DUA	Durant		+
+EAA	Eagle		
+EGE	Eagle Vail		
+FRG	East Farmingdale		+
+MMT	Eastover		+
+ESD	Eastsound		
+WDN	Eastsound		
+EAU	Eau Claire		
+EDA	Edna Bay		
+EDW	Edwards		+
+EEK	Eek		
+EGX	Egegik		
+NJK	El Centro		+
+ELD	El Dorado		
+ELP	El Paso		
+ELV	Elfin Cove		
+ELI	Elim		
+ECG	Elizabeth City		+
+EKN	Elkins		+
+EKO	Elko		
+ELM	Elmira		
+LYU	Ely, MN		+
+ELY	Ely, NV		+
+EMK	Emmonak		
+END	Enid		+
+ERI	Erie		
+ESC	Escanaba		
+EUG	Eugene		
+EKA	Eureka		+
+EVW	Evanston		+
+EVV	Evansville		
+PAE	Everett		
+EXI	Excursion Inlet		
+EIL	Fairbanks		+
+FAI	Fairbanks		
+FBK	Fairbanks		+
+SUU	Fairfield		+
+NFL	Fallon		+
+KFP	False Pass		
+FAR	Fargo		
+FMN	Farmington		
+FAY	Fayetteville		
+FYV	Fayetteville, AR		+
+FDY	Findlay		+
+FLG	Flagstaff		
+FNT	Flint		
+FLO	Florence		
+DAA	Fort Belvoir		+
+LSF	Fort Benning		+
+BIF	Fort Bliss		+
+FBG	Fort Bragg		+
+POB	Fort Bragg		+
+HOP	Fort Campbell		+
+FCS	Fort Carson		+
+GRK	Fort Cavazos		
+FOD	Fort Dodge		
+MUI	Fort Indiantown Gap		+
+BYS	Fort Irwin		+
+FTK	Fort Knox		+
+FLL	Fort Lauderdale		
+FXE	Fort Lauderdale		+
+TBN	Fort Leonard Wood		
+GRF	Fort Lewis		+
+FME	Fort Meade		+
+FMY	Fort Myers		+
+RSW	Fort Myers		
+FPR	Fort Pierce		+
+POE	Fort Polk		+
+FRI	Fort Riley		+
+OZR	Fort Rucker		+
+FSI	Fort Sill		+
+FSM	Fort Smith		
+FST	Fort Stockton		+
+FWA	Fort Wayne		
+AFW	Fort Worth		+
+FTW	Fort Worth		
+FWH	Fort Worth		+
+FYU	Fort Yukon		
+FKL	Franklin		+
+FAT	Fresno		
+FBS	Friday Harbor		
+FRD	Friday Harbor		
+SSW	Friday Harbor		
+FNR	Funter Bay		
+GNV	Gainesville		
+GAL	Galena		
+GUP	Gallup		
+GLS	Galveston		+
+GAM	Gambell		
+GCK	Garden City		
+GYY	Gary		
+GCC	Gillette		
+GGW	Glasgow		
+LUF	Glendale		+
+GDV	Glendive		
+GFL	Glens Falls		+
+GSB	Goldsboro		+
+GLV	Golovin		
+GLD	Goodland		+
+GNU	Goodnews		
+GCN	Grand Canyon		
+GCW	Grand Canyon West		+
+GFK	Grand Forks		
+RDR	Grand Forks		+
+GRI	Grand Island		
+GJT	Grand Junction		
+GRR	Grand Rapids		
+KGX	Grayling		
+GTF	Great Falls		
+GRB	Green Bay		
+GSO	Greensboro		
+GLH	Greenville		
+GMU	Greenville		+
+GSP	Greenville		
+PGV	Greenville		
+GWO	Greenwood, MS		+
+GON	Groton		+
+GUF	Gulf Shores		+
+GPT	Gulfport		
+GKN	Gulkana		
+GUC	Gunnison		
+GST	Gustavus		
+GUY	Guymon		+
+HGR	Hagerstown		
+HNS	Haines		
+LFI	Hampton		+
+HNM	Hana		
+PAK	Hanapepe		
+CMX	Hancock		
+HRL	Harlingen		
+MDT	Harrisburg		
+HRO	Harrison		
+BDL	Hartford		
+HFD	Hartford		+
+HBG	Hattiesburg		+
+PIB	Hattiesburg		
+HVR	Havre		
+UPP	Hawi		
+HHR	Hawthorne		
+HDN	Hayden		
+HYS	Hays		
+HYR	Hayward		+
+HKB	Healy Lake		+
+HLN	Helena		
+HIB	Hibbing		
+HKY	Hickory		+
+ITO	Hilo		
+HHH	Hilton Head Island		
+HBR	Hobart, OK		+
+HOB	Hobbs		
+HYL	Hollis		
+HWO	Hollywood		+
+HCR	Holy Cross		
+HOM	Homer		
+HST	Homestead		+
+HNL	Honolulu		
+HNH	Hoonah		
+HPB	Hooper Bay		
+HQM	Hoquiam		+
+HOT	Hot Springs		
+HUL	Houlton		+
+CXO	Houston		+
+EFD	Houston		+
+HOU	Houston · Hobby		
+IAH	Houston · Intercontinental		
+HUS	Hughes		
+HTS	Huntington		
+HSV	Huntsville		
+HUA	Huntsville		+
+HTV	Huntsville, TX		+
+HON	Huron		+
+HSL	Huslia		
+HUT	Hutchinson		+
+HYA	Hyannis		
+HYG	Hydaburg		
+WHD	Hyder		
+IDA	Idaho Falls		
+IGG	Igiugig		
+ILI	Iliamna		
+IPL	Imperial		
+IND	Indianapolis		
+INL	International Falls		
+IMT	Iron Mountain		
+IWD	Ironwood		
+ITH	Ithaca		
+JAN	Jackson		
+MKL	Jackson		
+JAC	Jackson Hole		
+JXN	Jackson, MI		+
+CRG	Jacksonville		+
+JAX	Jacksonville		
+NIP	Jacksonville		+
+NRB	Jacksonville		+
+VQQ	Jacksonville		+
+LRF	Jacksonville, AR		+
+JMS	Jamestown		
+JHW	Jamestown, NY		+
+JST	Johnstown		
+JBR	Jonesboro		
+JLN	Joplin		
+JCT	Junction		+
+JNU	Juneau		
+KAE	Kake		
+AZO	Kalamazoo		
+LUP	Kalaupapa		
+FCA	Kalispell		
+KLG	Kalskag		
+KAL	Kaltag		
+NGF	Kaneohe		+
+IKK	Kankakee		+
+MCI	Kansas City		
+MKC	Kansas City		+
+JRF	Kapolei		
+KYK	Karluk		
+KXA	Kasaan		
+KUK	Kasigluk		
+BKF	Katmai National Park		
+MKK	Kaunakakai		
+EAR	Kearney		
+EEN	Keene		+
+BKH	Kekaha		
+KLS	Kelso		+
+ENA	Kenai		
+KEH	Kenmore		
+ENW	Kenosha		+
+KTN	Ketchikan		
+WFB	Ketchikan		
+OCA	Key Largo		+
+EYW	Key West		
+NQX	Key West		+
+IAN	Kiana		
+KVC	King Cove		
+AKN	King Salmon		
+IGM	Kingman		+
+NQI	Kingsville		+
+ISO	Kinston		+
+KPN	Kipnuk		
+IRK	Kirksville		
+ISM	Kissimmee		+
+KKB	Kitoi Bay		
+KVL	Kivalina		
+LMT	Klamath Falls		+
+KLW	Klawock		
+SZL	Knob Noster		+
+TYS	Knoxville		
+OBU	Kobuk		
+ADQ	Kodiak		
+KNK	Kokhanok		
+KGK	Koliganek		
+KOA	Kona		
+KKH	Kongiganak		
+KOT	Kotlik		
+OTZ	Kotzebue		
+KKA	Koyuk		
+KYU	Koyukuk		
+KWT	Kwethluk		
+KWK	Kwigillingok		
+LSE	La Crosse		
+LFT	Lafayette		
+JHM	Lahaina		
+LCH	Lake Charles		
+HII	Lake Havasu City		
+NEL	Lakehurst		+
+LAL	Lakeland		
+LAA	Lamar		+
+LNY	Lanai City		
+LNS	Lancaster		
+WJF	Lancaster, CA		+
+LND	Lander		+
+LAN	Lansing		
+LAR	Laramie		
+LRD	Laredo		
+KLN	Larsen Bay		
+LRU	Las Cruces		
+LAS	Las Vegas		
+LSV	Las Vegas		+
+VGT	Las Vegas		+
+LVS	Las Vegas, NM		+
+LBE	Latrobe		
+LWM	Lawrence		+
+LAW	Lawton		
+ALZ	Lazy Bay		
+LEB	Lebanon		
+LEE	Leesburg		+
+NLC	Lemoore		+
+KLL	Levelock		+
+LWB	Lewisburg		
+LWS	Lewiston		
+LWT	Lewistown		+
+LEX	Lexington		
+LBL	Liberal		
+LIH	Lihue		
+LNK	Lincoln		
+LIT	Little Rock		
+LVM	Livingston		+
+LGU	Logan		+
+VBG	Lompoc		+
+LOZ	London, KY		+
+LGB	Long Beach		
+ISP	Long Island		
+GGG	Longview		
+LPS	Lopez		
+LAX	Los Angeles		
+LOU	Louisville		+
+SDF	Louisville		
+FNL	Loveland		+
+LOL	Lovelock		+
+LBB	Lubbock		
+LFK	Lufkin		+
+LBT	Lumberton		+
+LYH	Lynchburg		
+MCN	Macon		
+MSN	Madison		
+MMH	Mammoth Lakes		
+MNZ	Manassas		+
+MHT	Manchester		
+MHK	Manhattan		
+MBL	Manistee		
+MLY	Manley Hot Springs		
+KMO	Manokotak		
+MFD	Mansfield		+
+MTH	Marathon, FL		+
+MGE	Marietta		+
+MWA	Marion		
+MQT	Marquette		
+MLL	Marshall		
+MVY	Martha's Vineyard		
+MRB	Martinsburg		+
+BAB	Marysville		+
+MYV	Marysville		+
+MCW	Mason City		
+MSS	Massena		
+OGG	Maui		
+MYK	May Creek		
+MLC	McAlester		+
+MFE	McAllen		
+MYL	McCall		
+MCB	McComb		+
+MCK	McCook		
+MCG	McGrath		
+MFR	Medford		
+MYU	Mekoryuk		
+MLB	Melbourne		
+MEM	Memphis		
+MCE	Merced		
+MER	Merced		+
+DRA	Mercury		+
+MEI	Meridian		
+WWT	Mertarvik		
+MFH	Mesquite		+
+ANN	Metlakatla		+
+MTM	Metlakatla		
+WMK	Meyers Chuck		+
+MIA	Miami		
+OPF	Miami		
+TMB	Miami		+
+MGC	Michigan City		
+MAF	Midland		
+MLS	Miles City		+
+NQA	Millington		+
+MIV	Millville		+
+NSE	Milton		+
+MKE	Milwaukee		
+LMA	Minchumina		
+MWL	Mineral Wells		
+MSP	Minneapolis		
+MIB	Minot		+
+MOT	Minot		
+MNT	Minto		
+MSO	Missoula		
+CNY	Moab		
+BFM	Mobile		+
+MOB	Mobile		
+MBG	Mobridge		+
+MOD	Modesto		+
+MHV	Mojave		+
+HDH	Mokuleia		
+MLI	Moline		
+MLU	Monroe		
+MTP	Montauk		
+MRY	Monterey		
+MGM	Montgomery		
+MXF	Montgomery		+
+MTJ	Montrose		
+MGW	Morgantown		
+MMU	Morristown		+
+KMY	Moser Bay		
+MWH	Moses Lake		+
+CWA	Mosinee		
+MTC	Mount Clemens		+
+WMH	Mountain Home, AR		+
+MUO	Mountain Home, ID		+
+NUQ	Mountain View		+
+MOU	Mountain Village		
+MIE	Muncie		+
+MSL	Muscle Shoals		
+MKG	Muskegon		
+MYR	Myrtle Beach		
+ACK	Nantucket		
+KEB	Nanwalek		
+APC	Napa		+
+WNA	Napakiak		
+PKA	Napaskiak		
+APF	Naples		+
+BNA	Nashville		
+HEZ	Natchez		+
+EED	Needles		+
+NLG	Nelson Lagoon		
+ENN	Nenana		+
+EWB	New Bedford		
+EWN	New Bern		
+HVN	New Haven		
+ARA	New Iberia		+
+MSY	New Orleans	La Nouvelle-Orléans	
+NBG	New Orleans	La Nouvelle-Orléans	+
+NEW	New Orleans	La Nouvelle-Orléans	+
+RNH	New Richmond		+
+KNW	New Stuyahok		
+JRA	New York		
+NYS	New York		
+TSS	New York		
+JFK	New York · Kennedy		
+LGA	New York · LaGuardia		
+EWR	Newark		
+SWF	Newburgh		
+NPT	Newport		
+FAF	Newport News		+
+PHF	Newport News		
+ONP	Newport, OR		+
+IAG	Niagara Falls		
+NME	Nightmute		
+NIB	Nikolai		
+IKO	Nikolski		
+WTK	Noatak		
+OLS	Nogales, AZ		+
+OME	Nome		
+NNL	Nondalton		+
+ORV	Noorvik		
+NGU	Norfolk		+
+ORF	Norfolk		
+OFK	Norfolk, NE		+
+OTH	North Bend		
+NCO	North Kingstown		+
+CRE	North Myrtle Beach		+
+LBF	North Platte		
+ORT	Northway		
+OWD	Norwood		+
+NUI	Nuiqsut		
+NUL	Nulato		
+SXP	Nunam Iqua		
+NUP	Nunapitchuk		
+NUW	Oak Harbor		+
+OAK	Oakland		
+OCE	Ocean City		
+OCN	Oceanside		+
+HIF	Ogden		+
+OGD	Ogden		
+OGS	Ogdensburg		
+OKC	Oklahoma City		
+TIK	Oklahoma City		+
+OLH	Old Harbor		
+KOY	Olga Bay		
+OLM	Olympia		
+OFF	Omaha		+
+OMA	Omaha		
+ONT	Ontario		
+ONO	Ontario, OR		+
+SNA	Orange County		
+OGB	Orangeburg		+
+MCO	Orlando		
+ORL	Orlando		+
+SFB	Orlando		
+OSH	Oshkosh		+
+OTM	Ottumwa		+
+KOZ	Ouzinkie		
+OWB	Owensboro		
+UOX	Oxford, MS		+
+OXR	Oxnard		+
+PAH	Paducah		
+PGA	Page		
+PSP	Palm Springs		
+PMD	Palmdale		+
+PAQ	Palmer		+
+PAO	Palo Alto		+
+ECP	Panama City Beach		
+PAM	Panama City, FL		+
+PRX	Paris, TX		+
+PKB	Parkersburg		
+PRB	Paso Robles		+
+NHK	Patuxent River		+
+PDB	Pedro Bay		
+PEC	Pelican		
+PLN	Pellston		
+PDT	Pendleton		
+NPA	Pensacola		+
+PNS	Pensacola		
+PIA	Peoria		
+KPV	Perryville		
+GUS	Peru, IN		+
+PSG	Petersburg		
+PHL	Philadelphia	Philadelphie	
+PNE	Philadelphia	Philadelphie	+
+AZA	Phoenix		
+PHX	Phoenix		
+PIR	Pierre		
+PIP	Pilot Point		
+PQS	Pilot Station		
+PBF	Pine Bluff		+
+PWY	Pinedale		+
+AGC	Pittsburgh		+
+PIT	Pittsburgh		
+PTU	Platinum		
+PBG	Plattsburgh		
+PIH	Pocatello		
+KPB	Point Baker		
+PHO	Point Hope		
+PIZ	Point Lay		
+NTD	Point Mugu		+
+PNC	Ponca City		+
+PTK	Pontiac		+
+PTD	Port Alexander		
+PTA	Port Alsworth		
+CLM	Port Angeles		+
+KPY	Port Bailey		
+KPC	Port Clarence		+
+PGM	Port Graham		
+PTH	Port Heiden		
+ORI	Port Lions		
+PPV	Port Protection		
+KPR	Port Williams		
+HIO	Portland		+
+PDX	Portland		
+PWM	Portland		
+TTD	Portland		+
+PSM	Portsmouth		
+POU	Poughkeepsie		+
+PRC	Prescott		
+PQI	Presque Isle		
+PVD	Providence		
+PVC	Provincetown		
+PVU	Provo		
+PUB	Pueblo		
+PUW	Pullman		
+PGD	Punta Gorda		
+NYG	Quantico		+
+UIN	Quincy		
+KWN	Quinhagak		
+RDU	Raleigh		
+RMP	Rampart		
+RAP	Rapid City		
+RCA	Rapid City		+
+RWL	Rawlins		+
+RDG	Reading		+
+RBL	Red Bluff		+
+RDV	Red Devil		
+RDD	Redding		
+RDM	Redmond		
+RWF	Redwood Falls		+
+RNO	Reno		
+RHI	Rhinelander		
+OAJ	Richlands		
+RIC	Richmond		
+RIL	Rifle		+
+RAL	Riverside		+
+RIV	Riverside		+
+RIW	Riverton		
+ROA	Roanoke		
+RCE	Roche Harbor		
+ROC	Rochester		
+RST	Rochester		
+RKS	Rock Springs		
+RFD	Rockford		
+RKD	Rockland		
+RWI	Rocky Mount		+
+RMG	Rome, GA		+
+RME	Rome, NY		+
+RSJ	Rosario		
+ROW	Roswell		
+RBY	Ruby		
+RUI	Ruidoso		+
+RSL	Russell		+
+RSH	Russian Mission		
+RUT	Rutland		
+MCC	Sacramento		+
+MHR	Sacramento		+
+SAC	Sacramento		+
+SMF	Sacramento		
+MBS	Saginaw		
+STC	Saint Cloud		
+STP	Saint Paul		+
+SLE	Salem		
+SLN	Salina		
+SNS	Salinas, CA		+
+SBY	Salisbury		
+SMN	Salmon		
+SLC	Salt Lake City		
+SJT	San Angelo		
+SAT	San Antonio		
+SKF	San Antonio		+
+SSF	San Antonio		+
+SBD	San Bernardino		
+SQL	San Carlos		
+NKX	San Diego		+
+NZY	San Diego		+
+SAN	San Diego		
+SDM	San Diego		+
+SFO	San Francisco		
+SJC	San Jose		
+UGI	San Juan		
+SBP	San Luis Obispo		
+SDP	Sand Point		
+SBA	Santa Barbara		
+SAF	Santa Fe		
+SMX	Santa Maria		
+SMO	Santa Monica		+
+STS	Santa Rosa		
+SLK	Saranac Lake		
+SRQ	Sarasota		
+CIU	Sault Ste. Marie MI		
+SAV	Savannah		
+SVN	Savannah		+
+SVA	Savoonga		
+SCM	Scammon Bay		
+SCH	Schenectady		+
+BFF	Scottsbluff		
+SYB	Seal Bay		
+LKE	Seattle		
+BFI	Seattle · Boeing Field		
+SEA	Seattle · Sea-Tac		
+WLK	Selawik		
+SOV	Seldovia		
+SWD	Seward		+
+SHX	Shageluk		+
+SKK	Shaktoolik		
+SYA	Shemya		+
+SHR	Sheridan		
+SHH	Shishmaref		
+SOW	Show Low		
+SHV	Shreveport		
+SHG	Shungnak		
+SDY	Sidney		
+SNY	Sidney, NE		+
+FHU	Sierra Vista		+
+SVC	Silver City		
+SUX	Sioux City		
+FSD	Sioux Falls		
+SIT	Sitka		
+SGY	Skagway		
+SLQ	Sleetmute		
+MQY	Smyrna		+
+SXQ	Soldotna		+
+SME	Somerset		+
+SBN	South Bend		
+TVL	South Lake Tahoe		+
+WSN	South Naknek		
+SVW	Sparrevohn		+
+GEG	Spokane		
+SFF	Spokane		+
+SKA	Spokane		+
+SGF	Springfield		
+SPI	Springfield		
+SGH	Springfield, OH		+
+UST	St Augustine		
+SGU	St George		
+STG	St George		
+STJ	St Joseph		+
+ALN	St Louis		+
+STL	St Louis		
+SUS	St Louis		+
+KSM	St Mary's		
+SMK	St Michael		
+SNP	St Paul Island		
+PIE	St Pete		
+SSI	St Simons Island		+
+SCE	State College		
+WBB	Stebbins		
+SVS	Stevens Village		
+SWO	Stillwater		
+SCK	Stockton		
+SRV	Stony River		
+SUA	Stuart		+
+SGR	Sugar Land		+
+SSC	Sumter		+
+SUN	Sun Valley		
+SYR	Syracuse		
+TCM	Tacoma		+
+TIW	Tacoma		
+TCT	Takotna		
+TLJ	Takotna		+
+TKA	Talkeetna		+
+TLH	Tallahassee		
+MCF	Tampa		+
+TPA	Tampa		
+TAL	Tanana		
+TSM	Taos		
+TEK	Tatitlek		
+TLA	Teller		
+TEX	Telluride		
+TPL	Temple		+
+TKE	Tenakee Springs		
+HUF	Terre Haute		+
+TEB	Teterboro		
+TXK	Texarkana		
+DLS	The Dalles		+
+TRM	Thermal		+
+TVF	Thief River Falls		
+KTB	Thorne Bay		
+TNC	Tin City		
+TIX	Titusville		+
+TOG	Togiak Village		
+TKJ	Tok		
+OOK	Toksook Bay		
+TOL	Toledo		
+TPH	Tonopah		+
+FOE	Topeka		+
+TOP	Topeka		+
+TVC	Traverse City		
+TTN	Trenton		
+PSC	Tri-Cities		
+TRI	Tri-Cities		
+TOI	Troy		+
+TKF	Truckee		
+TCS	Truth or Consequences		+
+DMA	Tucson		+
+TUS	Tucson		
+TCC	Tucumcari		+
+RVS	Tulsa		+
+TUL	Tulsa		
+TLT	Tuluksak		
+WTL	Tuntutuliak		
+TNK	Tununak		
+TUP	Tupelo		
+TCL	Tuscaloosa		+
+NKI	Tuxekan Island		
+TWF	Twin Falls		
+TWA	Twin Hills		
+TYR	Tyler		
+UKI	Ukiah		+
+UNK	Unalakleet		
+DUT	Unalaska		
+RND	Universal City		+
+UTO	Utopia Creek		
+BRW	Utqiaġvik		
+VDZ	Valdez		
+VAD	Valdosta		+
+VLD	Valdosta		
+VTN	Valentine		+
+VPZ	Valparaiso		+
+VNY	Van Nuys		+
+VEE	Venetie		
+VEL	Vernal		
+VRB	Vero Beach		
+VCT	Victoria		
+NTU	Virginia Beach		+
+VIS	Visalia		+
+ACT	Waco		
+MUE	Waimea		
+AIN	Wainwright		
+WAA	Wales		
+ALW	Walla Walla		
+WRB	Warner Robins		+
+IAD	Washington · Dulles		
+DCA	Washington · Reagan National		
+WWA	Wasilla		+
+ALO	Waterloo		
+ART	Watertown		
+ATY	Watertown		
+AUW	Wausau		+
+EAT	Wenatchee		
+ENV	Wendover		+
+DPA	West Chicago		+
+LAF	West Lafayette		
+DJT	West Palm Beach		
+PBI	West Palm Beach		
+KWP	West Point		
+WSX	West Sound		
+WYS	West Yellowstone		
+WST	Westerly		
+BAF	Westfield		+
+SHD	Weyers Cave		
+WWP	Whale Pass		
+HLG	Wheeling		+
+WMO	White Mountain		
+HPN	White Plains		
+IAB	Wichita		+
+ICT	Wichita		
+SPS	Wichita Falls		
+WWD	Wildwood		+
+AVP	Wilkes-Barre		
+IPT	Williamsport		
+XWA	Williston		
+ILG	Wilmington		
+ILM	Wilmington		
+ILN	Wilmington, OH		+
+INK	Wink		+
+WMC	Winnemucca		+
+INW	Winslow		+
+INT	Winston-Salem		+
+OLF	Wolf Point		
+WWR	Woodward		+
+ORH	Worcester		
+WRL	Worland		+
+WRG	Wrangell		
+WRI	Wrightstown		+
+CYT	Yakataga		
+YKM	Yakima		
+YAK	Yakutat		
+YKN	Yankton		+
+YNG	Youngstown		+
+YUM	Yuma		
+KZB	Zachar Bay		
+ZZV	Zanesville		+
+DZO	Durazno		+
+MVD	Montevideo		
+PDU	Paysandú		+
+PDP	Punta del Este		+
+RVY	Rivera		+
+STY	Salto		+
+AGV	Acarigua		+
+AAO	Anaco		+
+BLA	Barcelona, Venezuela		+
+BNS	Barinas		+
+BRM	Barquisimeto		+
+CXA	Caicara del Orinoco		+
+CLZ	Calabozo		+
+CAJ	Canaima		+
+CCS	Caracas		
+CUP	Carúpano		+
+CBL	Ciudad Bolívar		+
+CZE	Coro		+
+CUM	Cumaná		+
+EOR	El Dorado, Venezuela		+
+SOM	El Tigre		+
+VIG	El Vigía		+
+EOZ	Elorza		+
+LRV	Gran Roque Island		+
+GUQ	Guanare		+
+GDO	Guasdualito		+
+GUI	Güiria		+
+ICC	Isla de Coche		+
+LFR	La Fría		+
+MAR	Maracaibo		
+MYC	Maracay		+
+PMV	Margarita		+
+MUN	Maturín		+
+MRD	Mérida, Venezuela		+
+PTM	Palmarito		+
+PYH	Puerto Ayacucho		+
+PBL	Puerto Cabello		+
+PZO	Puerto Ordaz		+
+LSP	Punto Fijo		+
+SVZ	San Antonio del Táchira		+
+STB	San Carlos del Zulia		+
+SCI	San Cristóbal, Venezuela		+
+SNF	San Felipe		+
+SFD	San Fernando de Apure		+
+SNV	Santa Elena de Uairén		+
+STD	Santo Domingo, Venezuela		+
+TUV	Tucupita		+
+TMO	Tumeremo		+
+VLN	Valencia, Venezuela		+
+VLV	Valera		+
+VDP	Valle de la Pascua		+

@@ -22,7 +22,7 @@
 // _placeLatLon; app.html wxPlaceAt over the two of them the app loads), and
 // every question the weather asks goes through it. What is held here:
 //   · THE SHIPPED CODE IS RUN, not read: the whole board script in a page of
-//     its own (scripts/names/americas-list.js board), its network replaced by
+//     its own (scripts/names/airport-list.js board), its network replaced by
 //     a recorder, and the app's own functions lifted out of app.html;
 //   · every place with a name and a position in any table is asked for, at
 //     that position, by name for the four that were reported;
@@ -37,6 +37,14 @@
 //     the one reading the site worker keeps for it.
 // A NAME WITH NO POSITION IN ANY TABLE fails here too: it would be a place
 // printed by name with no weather, which is what this file is against.
+//
+// SINCE v24196 THE NAMES ARE THE WORLD'S. js/earth-places.js names every
+// airport OurAirports gives an IATA code (6,572 places the board's tables do
+// not name), and each of them is asked for here, on the board and in
+// the app: 9,056 places with a name. THREE OF THEM HAVE NO POSITION, ON
+// PURPOSE, and are held here by name (NO_POSITION, below, with the reason
+// for each): for them nothing is asked, on any screen. No fourth may join
+// them: a new name comes with its position.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -49,7 +57,7 @@ const ROOT = path.resolve(__dirname, '..');
 const JS = path.join(ROOT, 'fids-current', 'js');
 const CORE = fs.readFileSync(path.join(JS, 'fids-core.js'), 'utf8');
 const APP = fs.readFileSync(path.join(ROOT, 'fids-current', 'app.html'), 'utf8');
-const LIST = require('../scripts/names/americas-list.js');
+const LIST = require('../scripts/names/airport-list.js');
 const PLACES = require('../fids-current/js/earth-places.js');
 const FidsSun = require('../fids-current/js/fids-sun.js');   // the engine alone, as a page without the board script has it
 
@@ -103,6 +111,19 @@ const urlOf = (p) => '/wxcurrent?location=' + p[0] + ',' + p[1];
 // (AP), the picker (AP_LIST) and the names of js/earth-places.js
 const NAMED = [...new Set(Object.keys(CITY).concat(Object.keys(CITY_FR), Object.keys(AP), AP_LIST.map((a) => a.c), Object.keys(PLACES.NAME)))].filter(isCode).sort();
 
+// THE PLACES WITH A NAME AND NO POSITION, EACH ON PURPOSE. js/earth-places.js
+// names them and leaves them out of AT (its header; tests/earth-places.test.js
+// UNPLACED; tests/airport-names.test.js), and no other table places them. A
+// position here would be a guess, and the weather of a guess is the weather
+// of another place: so nothing is asked for them, and the row prints the name
+// with no temperature. The list is closed: it may only get shorter, when a
+// source settles where one of them is and AT takes its position.
+const NO_POSITION = {
+  EBM: 'El Borma, Tunisia. Its code stood on Pamplona in the gate table (v24067 took the row out): a feed that sends EBM may mean either, and the map draws neither.',
+  KUB: 'Seria, Brunei. Left off the map since v24070, when the country table of the boards put KUB in Korea and a position was a guess either way; the table agrees with OurAirports since v24196, and its position is not read yet.',
+  KRV: 'Kimwarer, Kenya. The same: in Russia in the country table of the boards until v24196, and its position not read yet.'
+};
+
 // ── the board, run ─────────────────────────────────────────────────────────
 // One page for the whole file (the script is large); each test starts from no
 // reading and puts back what it moves.
@@ -147,20 +168,32 @@ test('the four that were reported: St. Thomas, Tortola, Anguilla and Guayaquil a
 test('every place with a name is asked for, at the position of the first table that holds it', async () => {
   const P = page();
   const none = NAMED.filter((c) => !placed(c));
-  assert.deepEqual(none, [], 'a place with a name and no position in any table is printed with no weather: add its position'
+  assert.deepEqual(none, Object.keys(NO_POSITION).sort(), 'a place with a name and no position in any table is printed with no weather: add its position'
     + ' (OurAirports, public domain) to AT in fids-current/js/earth-places.js');
+  // the three left with no position on purpose: named, placed by no table,
+  // and nothing is asked for them (never the weather of a guess)
+  for (const c of none) {
+    assert.ok(own(PLACES.NAME, c) && PLACES.label(c, 'en'), c + ' has its name');
+    assert.ok(NO_POSITION[c].length > 40, c + ' has its reason written');
+    assert.equal(P.B._placeLatLon(c), null, c + ' has no position on the board');
+    const r = await ask(P, c);
+    assert.deepEqual(r.calls, [], 'nothing is asked for ' + c);
+    assert.equal(r.got, null, c + ' has no reading');
+  }
   const by = {}, wrong = [];
   for (const c of NAMED) {
+    if (own(NO_POSITION, c)) continue;
     const p = placed(c), r = await ask(P, c);
     by[p.table] = (by[p.table] || 0) + 1;
     if (r.calls.length !== 1 || r.calls[0] !== urlOf(p.at) || !r.got) wrong.push(c + ' (' + p.table + '): ' + (r.calls.join(' ') || 'nothing asked'));
   }
   assert.deepEqual(wrong.slice(0, 20), [], wrong.length + ' places are not asked for at their position');
-  // the size of what is held, so that an empty list cannot pass (2026-11-18:
-  // 5,677 places; 2,395 by COORDS, 63 by the rows js/airport-coords.js took
-  // from GATE_AP, 3,219 by AT)
-  assert.ok(NAMED.length >= 5600, NAMED.length + ' places have a name');
-  assert.ok(by.COORDS >= 2000 && by.AT >= 3000, JSON.stringify(by));
+  // the size of what is held, so that an empty list cannot pass (2026-11-18,
+  // v24165: 5,677 places; 2,395 by COORDS, 63 by the rows js/airport-coords.js
+  // took from GATE_AP, 3,219 by AT. v24196, with the names of the world:
+  // 9,056 places, the same 2,395 and 63, and 6,595 by AT)
+  assert.ok(NAMED.length >= 9000, NAMED.length + ' places have a name');
+  assert.ok(by.COORDS >= 2000 && by.AT >= 6500, JSON.stringify(by));
   // and asked once: the second time within the half hour is the kept reading
   const again = await ask(P, 'GYE');
   assert.deepEqual(again.calls, [], 'a place just read is not asked again');
@@ -274,7 +307,7 @@ test('what is not one code of three characters is not a place, and nothing is as
 // its ICAO code. In the United States and Canada that is the place; elsewhere
 // it is often another one (Belgrade, LYBE, reads YBE: Uranium City,
 // Saskatchewan). The names refuse such a code and print the words of the
-// feed (tests/americas-airport-names.test.js). The first build of the one
+// feed (tests/airport-names.test.js). The first build of the one
 // lookup read AT for it all the same: of 40 such rows mapped at Ottawa, 9
 // printed the feed's name with the weather of the other place ('Belgrade'
 // at 59.561,-108.481). The row a feed would send, built here as the feed
@@ -290,8 +323,13 @@ function feedRow(i, here, airport) {
 
 test('a row cut from an ICAO code has no weather of another place: a code the feed never sent is a place only where CITY names it', async () => {
   const P = page(), B = P.B;
-  const CUT = B._PLACE_AM_CUT, SENT = B._PLACE_AM_SENT;
-  assert.ok(CUT && SENT, 'the two notes of the names (_placeAmCut)');
+  // (v24196: the notes took the names the worldwide names gave them,
+  // _PLACE_CUT and _PLACE_SENT; a lookup that reads a note that is not there
+  // reads nothing, inside its try, and refuses nothing)
+  const CUT = B._PLACE_CUT, SENT = B._PLACE_SENT;
+  assert.ok(CUT && SENT, 'the two notes of the names (_placeCut)');
+  assert.equal(B._PLACE_AM_CUT, undefined, 'the notes of the Americas alone are gone');
+  assert.equal(B._PLACE_AM_SENT, undefined);
   const cutWas = Object.assign({}, CUT), sentWas = Object.assign({}, SENT);
   const restore = () => {
     for (const k of Object.keys(CUT)) if (!own(cutWas, k)) delete CUT[k];
@@ -358,13 +396,16 @@ test('a row cut from an ICAO code has no weather of another place: a code the fe
     // and the note alone takes nothing from a place CITY names: Anguilla
     // stands in AT alone, and CITY names it
     assert.ok(own(CITY, 'AXA') && !own(COORDS, 'AXA') && !own(AIRPORT_COORDS, 'AXA') && !own(GATE_AP, 'AXA'));
-    B._placeAmCut('AXA', false);
+    B._placeCut('AXA', false);
     assert.deepEqual(Array.from(B._placeLatLon('AXA')), [18.205, -63.054]);
   } finally { restore(); }
   for (const [, , c] of OTHER) assert.ok(B._placeLatLon(c), c + ' is put back for the tests after this one');
   // the lookup reads the two notes of the names and CITY, before any table
   const fn = CORE.slice(CORE.indexOf('\nfunction _placeLatLon(code) {'), CORE.indexOf('\nasync function _fetchMetWx(iata) {'));
-  assert.match(fn, /if \(_PLACE_AM_CUT\[c\] === true && _PLACE_AM_SENT\[c\] !== true && !has\.call\(CITY, c\)\) return null;[^\n]*\n\s*try \{ tables\.push\(COORDS\); \}/);
+  assert.match(fn, /if \(_PLACE_CUT\[c\] === true && _PLACE_SENT\[c\] !== true && !has\.call\(CITY, c\)\) return null;[^\n]*\n\s*try \{ tables\.push\(COORDS\); \}/);
+  // and they are the notes the names read: the one pair, declared once
+  assert.equal((CORE.match(/\nvar _PLACE_CUT = \{\}, _PLACE_SENT = \{\}, _PLACE_FEED = \{\};\n/g) || []).length, 1);
+  assert.doesNotMatch(CORE, /_PLACE_AM_|_placeAmCut|_placeNameAm/);
 });
 
 test('no check in front of the weather reads one table alone', () => {
@@ -510,12 +551,18 @@ function appNamed() {
 
 test('the phone app asks for every place it names, at the spot a board asks', async () => {
   const A = app({ AIRPORT_COORDS, FIDS_EARTH_PLACES: PLACES });
-  const codes = appNamed();
-  assert.ok(codes.length >= 5600, codes.length + ' places have a name in the app');
-  A.wxKick(codes);
+  const all = appNamed();
+  assert.ok(all.length >= 9000, all.length + ' places have a name in the app');
+  // the three with a name and no position (NO_POSITION, above): the app
+  // names them too, and asks nothing for them
+  const codes = all.filter((c) => !own(NO_POSITION, c));
+  assert.equal(all.length - codes.length, Object.keys(NO_POSITION).length, 'the app names the three');
+  for (const c of Object.keys(NO_POSITION)) assert.equal(A.wxPlaceAt(AIRPORT_COORDS, c), null, c + ' has no position in the app');
+  A.wxKick(all);
   await A.settle();
-  assert.equal(A.calls.length, codes.length, 'one request for each place');
+  assert.equal(A.calls.length, codes.length, 'one request for each place with a position, none for the three');
   const asked = new Set(A.calls), wrong = [];
+  for (const c of Object.keys(NO_POSITION)) assert.equal(A.WX[c], undefined, c + ' has no temperature to print');
   for (const c of codes) {
     // p: where a board asks for it; mine: where the app does
     const p = placed(c), mine = A.wxPlaceAt(AIRPORT_COORDS, c);
@@ -554,7 +601,7 @@ test('the app reads AIRPORT_COORDS, then AT: the boards\' order over the two tab
 test('a card of the phone app cut from an ICAO code has no weather of another place', async () => {
   // the two notes and the card's own flag, as adbToCard writes them where it
   // reads the feed (the lines themselves, cut out and run)
-  const noted = /\n  (const cityCut=!!\(other\.airport&&!other\.airport\.iata&&other\.airport\.icao\);\n  if\(cityCut\)_CODE_CUT\[String\(other\.airport\.icao\)\.slice\(1\)\.toUpperCase\(\)\]=1;\n  else if\(typeof _CODE_SENT!=='undefined'&&other\.airport&&other\.airport\.iata\)_CODE_SENT\[String\(other\.airport\.iata\)\.trim\(\)\.toUpperCase\(\)\]=1;)\n  return\{\n    airline:code, flight:num, dir:dir,\n    cityIata:\(\(\(other\.airport&&\(other\.airport\.iata\|\|\(other\.airport\.icao\|\|''\)\.slice\(1\)\)\)\|\|''\)\)\.toUpperCase\(\), cityCut:cityCut,\n/.exec(APP);
+  const noted = /\n  (const _stops=String\(\(other\.airport&&other\.airport\.iata\)\|\|''\)\.indexOf\(','\)<0\?\[\]\n    :String\(other\.airport\.iata\)\.split\(','\)\.map\(s=>s\.trim\(\)\.toUpperCase\(\)\)\.filter\(s=>\/\^\[A-Z\]\{3\}\$\/\.test\(s\)\);\n(?:  \/\/[^\n]*\n)*  const cityCut=!!\(other\.airport&&!other\.airport\.iata&&other\.airport\.icao\);\n  if\(cityCut\)_CODE_CUT\[String\(other\.airport\.icao\)\.slice\(1\)\.toUpperCase\(\)\]=1;\n  else if\(typeof _CODE_SENT!=='undefined'&&other\.airport&&other\.airport\.iata\)_CODE_SENT\[_stops\.length\?_stops\[0\]:String\(other\.airport\.iata\)\.trim\(\)\.toUpperCase\(\)\]=1;)\n  return\{\n    airline:code, flight:num, dir:dir,\n    cityIata:\(_stops\.length\?_stops\[0\]:\(\(other\.airport&&\(other\.airport\.iata\|\|\(other\.airport\.icao\|\|''\)\.slice\(1\)\)\)\|\|''\)\)\.toUpperCase\(\), cityCut:cityCut,\n/.exec(APP);
   assert.ok(noted, 'adbToCard cuts a code from an ICAO code, notes it, and the card carries its own cut');
   const A = app({ AIRPORT_COORDS, FIDS_EARTH_PLACES: PLACES });
   const note = new Function('_CODE_CUT', '_CODE_SENT', 'other', noted[1] + ' return cityCut;');
@@ -588,6 +635,10 @@ test('a card of the phone app cut from an ICAO code has no weather of another pl
   assert.equal(A.wxCodeOf(uranium), 'YBE');
   assert.equal(A.wxCodeOf({ cityIata: 'YBE' }), 'YBE');
   assert.equal(A.wxCodeOf(belgrade), '', 'the card that was cut never takes it');
+  // a field of several stops (Ottawa's YVP,YFB) notes its first code as sent, never the field:
+  // the card's weather is the first stop's (tests/airport-names-guard.test.js)
+  assert.equal(note(A.CUT, A.SENT, { airport: { iata: 'YVP,YFB', icao: null, name: 'Kuujjuaq,Iqaluit' } }), false);
+  assert.ok(A.SENT.YVP && !A.SENT['YVP,YFB'] && !A.SENT.YFB, Object.keys(A.SENT).join(' '));
   // and a cut alone takes nothing from a place CITY names (Anguilla, in AT alone)
   assert.equal(A.wxCodeOf({ cityIata: 'AXA', cityCut: true }), 'AXA');
 

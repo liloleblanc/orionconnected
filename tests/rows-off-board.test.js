@@ -39,6 +39,10 @@
 //      shrink.
 //   6. THE THREE SCREENS GIVE THE SAME ANSWER on every row of the file: the
 //      board, the phone app and the live list of the Studio player.
+//   7. WHERE THE RULE MEETS THE NAMES OF THE WORLD (v24196): a row that
+//      stays prints its place by the name the table of places gives it (Apia,
+//      never Apw), on the board and on the phone; the same flight as a row
+//      that leaves is on no screen, and leaves no note behind it either.
 //
 // Every recorded row of tests/fixtures goes through the same rule in
 // tests/airline-names-every-row.test.js, where a row that leaves must be
@@ -1043,4 +1047,96 @@ test('the live list of the Studio player: each kind of row the boards keep off',
   // the adapter hands its page on from choose()
   const picked = StudioData.choose({ mode: 'pilot', airport: { iata: 'MIA' }, scope: page, routerFetch: async () => ({ arrivals: [row({ dir: 'arr', ap: 'MIA', far: 'MIA', number: 'BBQ2211A', gate: 'F21' })], departures: [] }) });
   assert.deepEqual(await picked.flights('arrivals'), []);
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 7. WHERE THE RULE MEETS THE NAMES OF THE WORLD
+// ═══════════════════════════════════════════════════════════════════════════
+// v24196 brought two changes together in the two mappers: every airport code
+// prints its place name, worldwide (js/earth-places.js NAME, read by
+// fids-core.js _placeName and app.html placeOf), and a row no passenger looks
+// for is on no screen (fidsRowOffBoard, above). The rule comes FIRST in both
+// mappers: a row that leaves is never named, and writes neither of the notes
+// the names and the weather read (a code the feed cut, a code the feed sent).
+// A row that stays is named as every other row is.
+// The board here is the whole board script with the table of places before
+// it, as the pages load them (tests/airport-names-surfaces.js), and the
+// phone's names are its own placeOf over the same table.
+const NAMES = require('./airport-names-surfaces.js');
+let WORLD_ = null, WORLD_APP_ = null;
+const world = () => WORLD_ || (WORLD_ = NAMES.LIST.board(ROOT, { ap: 'MIA' }));
+const worldApp = () => WORLD_APP_ || (WORLD_APP_ = NAMES.app(true));
+// (the phone's names read the notes of their own page; the cards are cut by the app built above)
+const phonePlace = (c) => (c ? String(worldApp().placeOf(c.cityIata, c.cityName, c.cityCut).c) : null);
+
+test('a row that stays prints the name the table of places gives its code; the same flight as a row that leaves is on no screen', async () => {
+  const W = world(), page = studioPage();
+  const mapW = (r) => Array.from(W.mapADB({ departures: [timed(r, 'dep')] }, 'dep'))[0] || null;
+  // places no table of the board names: the table of places alone does
+  const WANT = { APW: 'Apia', ABJ: 'Abidjan', CPS: 'St Louis', RIH: 'Río Hato' };
+  for (const c of Object.keys(WANT)) {
+    assert.ok(!own(W.__table('CITY'), c) && !own(W.__table('CITY_FR'), c), c + ' is in no table of the board');
+    // the airport names it by its own words, which are not the place
+    const far = { iata: c, icao: null, name: 'Some Field Intl' };
+    const stays = row({ ap: 'MIA', far, number: 'WAL253', name: 'World Atlantic', terminal: 'F', gate: 'F10' });
+    assert.equal(the('fidsRowOffBoard')(stays, 'dep', 'MIA', true, [stays]), '', c + ': the rule keeps the row');
+    const f = mapW(stays);
+    assert.ok(f, c + ' is a row on the board');
+    assert.equal(f._locIata, c);
+    assert.equal(W._stripCityCode(f.dest), WANT[c], c + ' prints its place on the board');
+    const k = card(stays, 'dep');
+    assert.ok(k, c + ' is a card on the phone');
+    assert.equal(phonePlace(k), WANT[c], c + ' prints its place on the phone');
+    assert.deepEqual(await studioKeeps('MIA', 'dep', [stays], page), ['WAL253'], c + ' is on the live list of the Studio player');
+    // the same flight to the same place, as each kind of row that leaves
+    const LEAVES = {
+      cargo: row({ ap: 'MIA', far, number: 'WAL253', name: 'World Atlantic', terminal: 'F', gate: 'F10', more: { isCargo: true } }),
+      'no-terminal': row({ ap: 'MIA', far, number: 'WAL253', name: 'World Atlantic', more: { _noPublicTerminal: true } }),
+      tail: row({ ap: 'MIA', far, number: 'N966AD', code: null, name: null, gate: 'F3' }),
+      callsign: row({ ap: 'MIA', far, number: 'WAL3GA', name: 'World Atlantic' }),
+      unnamed: row({ ap: 'MIA', far, number: NOBODY + '5903', code: NOBODY, name: null })
+    };
+    for (const kind of Object.keys(LEAVES)) {
+      const r = LEAVES[kind];
+      assert.equal(the('fidsRowOffBoard')(r, 'dep', 'MIA', kind !== 'unnamed', [r]), kind, c + ' ' + kind);
+      assert.equal(mapW(r), null, c + ' ' + kind + ': off the board');
+      assert.equal(card(r, 'dep'), null, c + ' ' + kind + ': off the phone');
+      assert.deepEqual(await studioKeeps('MIA', 'dep', [r], page), [], c + ' ' + kind + ': off the live list of the Studio player');
+    }
+    // and the place keeps its name and its weather for the rows that stay
+    assert.equal(W._placeName(c, 'en'), WANT[c].toUpperCase());
+    assert.ok(W._placeLatLon(c), c + ' has a position for its weather');
+  }
+});
+
+test('a row that leaves writes no note: a code cut from its ICAO code takes no name and no weather from the place only when a row that stays was cut to it', () => {
+  const W = world();
+  const mapW = (r) => Array.from(W.mapADB({ departures: [timed(r, 'dep')] }, 'dep'))[0] || null;
+  // Belgrade with no IATA code reads YBE, which is Uranium City
+  const far = { iata: null, icao: 'LYBE', name: 'Belgrade' };
+  assert.ok(!own(W._PLACE_CUT, 'YBE') && !own(W._PLACE_SENT, 'YBE'), 'no row has been cut to YBE on this page');
+  assert.equal(W._placeName('YBE', 'en'), 'URANIUM CITY');
+  const at = Array.from(W._placeLatLon('YBE'));
+  // as cargo it leaves, and nothing is noted: Uranium City is still a place
+  assert.equal(mapW(row({ ap: 'MIA', far, number: 'JU501', name: 'Air Serbia', terminal: 'F', gate: 'F10', more: { isCargo: true } })), null);
+  assert.ok(!own(W._PLACE_CUT, 'YBE'), 'the row that left noted nothing');
+  assert.equal(W._placeName('YBE', 'en'), 'URANIUM CITY');
+  assert.deepEqual(Array.from(W._placeLatLon('YBE')), at);
+  // as a passenger flight it stays, prints the words of the feed, and the
+  // code it was cut to is refused its name and its weather
+  const f = mapW(row({ ap: 'MIA', far, number: 'JU501', name: 'Air Serbia', terminal: 'F', gate: 'F10' }));
+  assert.ok(f && f._locIata === 'YBE');
+  assert.equal(W._stripCityCode(f.dest), 'Belgrade');
+  assert.equal(W._PLACE_CUT.YBE, true);
+  assert.equal(W._placeName('YBE', 'en'), '');
+  assert.equal(W._placeLatLon('YBE'), null, 'Belgrade never has the weather of Uranium City');
+  delete W._PLACE_CUT.YBE;
+  // the order that makes it so, in both mappers: the rule, then the notes
+  const m = CORE.slice(CORE.indexOf('\nfunction mapADB(raw, mode, kept) {'));
+  const ruleAt = m.indexOf("if (typeof fidsRowOffBoard === 'function' ? fidsRowOffBoard(f, mode, _rowHome, _rowNamed, list) : f.isCargo === true) return null;");
+  const noteAt = m.indexOf('if (locIata) _placeCut(locIata, _locSent);'), nameAt = m.indexOf('const _amName=_placeName(locIata,');
+  assert.ok(ruleAt > 0 && noteAt > ruleAt && nameAt > noteAt, 'mapADB: the rule, then the notes, then the name');
+  const a = appFn('adbToCard');
+  const aRule = a.indexOf('const _rowOff=_W.fidsRowOffBoard;'), aNote = a.indexOf('if(cityCut)_CODE_CUT[');
+  assert.ok(aRule > 0 && aNote > aRule, 'adbToCard: the rule, then the notes');
 });

@@ -40,9 +40,10 @@
        is now or later, not gone, not cancelled. An overdue row is never it.
      · Names are the rows' own (formatCityIata, the language on screen); a
        place CITY and CITY_FR do not name is named by the floor's own table
-       (js/earth-places.js NAME, v24070). (Its names of the Americas are
-       now printed by the rows and every other screen too, where the
-       board's tables have none: fids-core.js _placeNameAm.)
+       (js/earth-places.js NAME, v24070). (Its names are now printed by
+       the rows and every other screen too, where the board's tables have
+       none: fids-core.js _placeName; the Americas from v24152, everywhere
+       from v24196.)
        They are placed by the longest of the board's languages, so a
        name never moves when the board turns language: only its text
        changes. A name keeps 6 px clear of the routes where it can, never
@@ -155,7 +156,7 @@
   var BLOB_BUDGET = 8e6;            // compressed pictures kept at hand, bytes
   var RETRY_MS = 600000;            // a floor with no picture is tried again after this
   var WAIT_MS = 60000;              // a planet not up by then: the old backdrop meanwhile
-  var PLACES_URL = '/js/earth-places.js?v=24195';   // every other place's position and zone (loadPlaces)
+  var PLACES_URL = '/js/earth-places.js?v=24196';   // every other place's position and zone (loadPlaces)
   var PLACES_WAIT_MS = 6000;        // the most a floor waits for them before it is drawn without
   var HALO = '#020a1c';
 
@@ -264,8 +265,10 @@
   //   B.formatCityIata(raw, code, l)   B.stripCode(s)   B.tableCity(code, l)
   //   B.normalize(name, code)          B.inTables(code) → CITY or CITY_FR has it
   //   B.placeName(code, l) → the floor's own name for a place CITY and
-  //                CITY_FR do not name, the same in every language as yet
-  //                (js/earth-places.js nameOf; optional)
+  //                CITY_FR do not name, in French its French name where
+  //                the table has one (js/earth-places.js nameOf; optional)
+  //   B.secondOf(code) → the code of the city a place is another airport
+  //                of, or '' (js/earth-places.js cityCodeOf; optional)
   // the board's name for a code, as the rows write it
   function tableNameOf(B, code, l) {
     var n = '';
@@ -334,6 +337,14 @@
     var c = String(code || '').toUpperCase();
     if (!c || !B.placeName) return '';
     try { if (B.inTables && B.inTables(c)) return ''; } catch (e) { return ''; }
+    // v24196 — A CITY'S OWN OTHER AIRPORT (js/earth-places.js OF: Biggin
+    // Hill and Northolt for London, Coleman Young for Detroit, Lakefront for
+    // New Orleans) is named as the rows name it: the city's name in the
+    // language on screen, the board's own name for the code (tableNameOf).
+    // The floor printed the table's English name under rows that print
+    // another: London, Detroit, Havana, Bucharest on a French board, where
+    // the rows print Londres, Détroit, La Havane, Bucarest.
+    try { if (B.secondOf && B.secondOf(c)) { var t = tableNameOf(B, c, l); if (t) return t; } } catch (e) {}
     try { return String(B.placeName(c, l) || ''); } catch (e) { return ''; }
   }
   // v24073 — A NAME THAT IS ANOTHER PLACE'S TOO. 69 places of the floor's
@@ -1662,9 +1673,11 @@
   // before it draws, so its first planet is framed for every place it can
   // name; a table that is late or fails is drawn without (a place with no
   // position has no route, as before). (The board pages now load the table
-  // themselves, before the core, which prints its names of the Americas:
-  // fids-core.js _placeNameAm. The floor then finds it here and loads
-  // nothing; its positions and clocks are still read by the floor alone.)
+  // themselves, before the core, which prints its names where the board
+  // tables have none: fids-core.js _placeName. The floor then finds it here and loads
+  // nothing; its clocks are still read by the floor alone. Its positions
+  // are read once more, by the lookup the weather is asked through, after
+  // the board's own tables: fids-core.js _placeLatLon, app.html wxPlaceAt.)
   var PLACES = null, placesAsked = 0;
   function loadPlaces() {
     if (placesAsked) return;
@@ -1727,8 +1740,12 @@
       tableCity: typeof airportCityNameSafe_v21877 === 'function' ? airportCityNameSafe_v21877 : null,
       normalize: typeof normalizeDisplayCity === 'function' ? normalizeDisplayCity : null,
       inTables: function (c) { try { return !!((typeof CITY !== 'undefined' && CITY[c]) || (typeof CITY_FR !== 'undefined' && CITY_FR[c])); } catch (e) { return false; } },
-      // (v24070: the floor's own table, js/earth-places.js, once loaded)
-      placeName: function (c) { return (PLACES && PLACES.nameOf) ? PLACES.nameOf(c) : ''; },
+      // (v24070: the floor's own table, js/earth-places.js, once loaded;
+      // v24196: in the language on screen, Moscou on a French board)
+      placeName: function (c, l) { return (PLACES && PLACES.nameOf) ? PLACES.nameOf(c, l) : ''; },
+      // (v24196: the code of the city a place is another airport of, which
+      // the rows name in the language on screen: floorNameBare)
+      secondOf: function (c) { return (PLACES && PLACES.cityCodeOf) ? PLACES.cityCodeOf(c) : ''; },
       // (v24073: where a name of it is another place's too, and a
       // country's name in a language of the board's)
       placeIn: function (c) { return (PLACES && PLACES.inOf) ? PLACES.inOf(c) : ''; },
