@@ -81,7 +81,7 @@ function engine(fetchStub) {
     .concat(['return { ' + FNS.concat(['_IATA_TO_CALLSIGN']).map((n) => n + ': ' + n).join(', ') + ' };']).join('\n');
   const codes = { B38M: '7M8', DH8D: 'DH4', A320: '320', E75L: 'E75', CRJ9: 'CR9' };
   const names = { B38M: 'Boeing 737 MAX 8', '7M8': 'Boeing 737 MAX 8', DH8D: 'De Havilland Dash 8-400', DH4: 'De Havilland Dash 8-400',
-    E75: 'Embraer E175', E75L: 'Embraer E175', CR9: 'Bombardier CRJ-900', CRJ9: 'Bombardier CRJ-900' };
+    E75: 'Embraer E175', E75L: 'Embraer E175', CR9: 'Canadair CRJ-900', CRJ9: 'Canadair CRJ-900' };
   let rebuilt = 0;
   const api = new Function('window', 'fetch', 'aircraftCodeToIata', 'formatAircraft', 'gateAircraftShortname',
     'requestGateRebuild', 'AIRLINE_NAME', 'CALLSIGN_ICAO', '_regionalOpFitsRoute', 'adbTs', src)(
@@ -312,7 +312,7 @@ test('v22928 C-FUJA: a Jazz E175 (JZA7992) never lends its tail to the Jazz AC79
   e._acResolvedPut(ac7992, 'Embraer E175', 'E75', 'C-FUJA', { reg: 'C-FUJA', cs: 'JZA7992' });
   assert.equal(e.fidsResolveOperator(ac7995, 'YQM').op, 'QK', 'the same operator: Jazz, from the CR9');
   assert.equal(e._gateInboundFr24Seen(ac7995, ac7992, 'YQM'), null, 'its own type differs');
-  assert.equal(e._gateInboundFr24Seen(ac7995, ac7992, 'YQM', 'CR9', 'Bombardier CRJ-900'), null, 'the caption type differs');
+  assert.equal(e._gateInboundFr24Seen(ac7995, ac7992, 'YQM', 'CR9', 'Canadair CRJ-900'), null, 'the caption type differs');
   // AC1983 with its own type the same as the one FR24 saw on AC1986 still takes C-FFIQ
   e._acResolvedPut(AC1986(), 'Boeing 737 MAX 8', '7M8', '', { reg: 'C-FFIQ', cs: 'ROU1986' });
   assert.equal(e._gateInboundFr24Seen(Object.assign(AC1983(), { _aircraftCode: '7M8' }), AC1986(), 'YQM').reg, 'C-FFIQ');

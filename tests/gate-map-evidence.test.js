@@ -143,7 +143,7 @@ const dep = (flight, to, gate, d, hh, mm, extra) => Object.assign({
 // The Sep 29 departures cyqm.ca listed at 22:20 (gates 1–4), and the arrivals.
 const DEPS = [
   dep('AC1983', 'YYZ', '1', 29, 5, 25), dep('AC2037', 'YUL', '1', 29, 6, 35), dep('AC7753', 'YOW', '1', 29, 7, 10),
-  dep('AC7995', 'YUL', '4', 29, 11, 15, { _aircraft: 'Mitsubishi CRJ-900', _aircraftCode: 'CR9' }),
+  dep('AC7995', 'YUL', '4', 29, 11, 15, { _aircraft: 'Canadair CRJ-900', _aircraftCode: 'CR9' }),
   dep('PB923', 'YYY', '2', 29, 11, 25, { _aircraft: 'De Havilland Dash 8-300' }),
   dep('PD2370', 'YOW', '3', 29, 11, 55, { _aircraft: 'DHC-8-400' }),
   dep('AC647', 'YYZ', '4', 29, 12, 20), dep('PD2382', 'YHU', '3', 29, 17, 20, { _aircraft: 'DHC-8-400' }),
@@ -301,6 +301,8 @@ test('one type, many spellings: a Dash 8 arrival and its own departure are the s
   assert.equal(fam('DHC-8-400'), fam('De Havilland Dash 8-400'));
   assert.equal(fam('Dash 8 Q400'), fam('DHC-8-402'));
   assert.equal(fam('Canadair CRJ 900'), fam('Bombardier CRJ900'));
+  // the name the boards print now, and the one a feed may still send
+  assert.equal(fam('Canadair CRJ-900'), 'CR9');
   assert.equal(fam('Mitsubishi CRJ-900'), 'CR9');
   assert.notEqual(fam('Airbus A319'), fam('Boeing 737 MAX 8'));
   const data = DATA();
