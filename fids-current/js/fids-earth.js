@@ -43,7 +43,7 @@
        (js/earth-places.js NAME, v24070). (Its names are now printed by
        the rows and every other screen too, where the board's tables have
        none: fids-core.js _placeName; the Americas from v24152, everywhere
-       from v24167.)
+       from v24194.)
        They are placed by the longest of the board's languages, so a
        name never moves when the board turns language: only its text
        changes. A name keeps 6 px clear of the routes where it can, never
@@ -156,7 +156,7 @@
   var BLOB_BUDGET = 8e6;            // compressed pictures kept at hand, bytes
   var RETRY_MS = 600000;            // a floor with no picture is tried again after this
   var WAIT_MS = 60000;              // a planet not up by then: the old backdrop meanwhile
-  var PLACES_URL = '/js/earth-places.js?v=24193';   // every other place's position and zone (loadPlaces)
+  var PLACES_URL = '/js/earth-places.js?v=24194';   // every other place's position and zone (loadPlaces)
   var PLACES_WAIT_MS = 6000;        // the most a floor waits for them before it is drawn without
   var HALO = '#020a1c';
 
@@ -337,7 +337,7 @@
     var c = String(code || '').toUpperCase();
     if (!c || !B.placeName) return '';
     try { if (B.inTables && B.inTables(c)) return ''; } catch (e) { return ''; }
-    // v24167 — A CITY'S OWN OTHER AIRPORT (js/earth-places.js OF: Biggin
+    // v24194 — A CITY'S OWN OTHER AIRPORT (js/earth-places.js OF: Biggin
     // Hill and Northolt for London, Coleman Young for Detroit, Lakefront for
     // New Orleans) is named as the rows name it: the city's name in the
     // language on screen, the board's own name for the code (tableNameOf).
@@ -1741,9 +1741,9 @@
       normalize: typeof normalizeDisplayCity === 'function' ? normalizeDisplayCity : null,
       inTables: function (c) { try { return !!((typeof CITY !== 'undefined' && CITY[c]) || (typeof CITY_FR !== 'undefined' && CITY_FR[c])); } catch (e) { return false; } },
       // (v24070: the floor's own table, js/earth-places.js, once loaded;
-      // v24167: in the language on screen, Moscou on a French board)
+      // v24194: in the language on screen, Moscou on a French board)
       placeName: function (c, l) { return (PLACES && PLACES.nameOf) ? PLACES.nameOf(c, l) : ''; },
-      // (v24167: the code of the city a place is another airport of, which
+      // (v24194: the code of the city a place is another airport of, which
       // the rows name in the language on screen: floorNameBare)
       secondOf: function (c) { return (PLACES && PLACES.cityCodeOf) ? PLACES.cityCodeOf(c) : ''; },
       // (v24073: where a name of it is another place's too, and a

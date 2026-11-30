@@ -12,7 +12,7 @@
 // service. And outside the Americas the table's names were never read:
 // Sydney's gates printed 'Apw' for Apia, JFK's 'Abj' for Abidjan.
 //
-// THE RULE (v24167)
+// THE RULE (v24194)
 //   · The map's table names every airport OurAirports gives an IATA code
 //     (closed ones left out), any type: airports, airfields, heliports,
 //     seaplane bases. Where CITY and CITY_FR have no name for a code and the
@@ -141,7 +141,7 @@ test('every place of the table is named on the boards, anywhere in the world: 6,
   // code once stood on Pamplona in the gate table; and KUB and KRV, which
   // the board's country table put in Korea and Russia and OurAirports in
   // Brunei and Kenya, as since v24070, a guess either way for a position:
-  // the table agrees since v24167, and their positions are not read yet)
+  // the table agrees since v24194, and their positions are not read yet)
   assert.deepEqual(['EBM', 'KUB', 'KRV'].map((c) => [PLACES.NAME[c], at(c), PLACES.zones[c]]), [['El Borma', null, undefined], ['Seria', null, undefined], ['Kimwarer', null, undefined]]);
   // the ones the Americas had kept out, and the ones no table had
   for (const [c, n] of Object.entries({ ABJ: 'Abidjan', APW: 'Apia', CMB: 'Colombo', BWE: 'Braunschweig', NBE: 'Enfidha', TBU: "Nuku'alofa", LDH: 'Lord Howe Island', SUK: 'Sakkyryr',
@@ -193,7 +193,7 @@ test('the name: as the table writes it; with its state, province or country wher
   assert.equal(want('SNS', 'en'), 'Salinas, CA'); assert.equal(want('IAL', 'en'), 'Salinas, Brazil'); assert.equal(want('MTH', 'ja'), 'Marathon, FL'); assert.equal(want('YSP', 'fr'), 'Marathon, ON');
   assert.equal(want('PUR', 'en'), 'Puerto Rico, Bolivia'); for (const l of NINE) assert.equal(want('GUS', l), 'Peru, IN', l);
   assert.equal(want('UOX', 'en'), 'Oxford, MS'); assert.equal(want('SPR', 'en'), 'San Pedro, Belize');
-  // and everywhere else, from v24167
+  // and everywhere else, from v24194
   assert.equal(want('PSL', 'en'), 'Perth, United Kingdom'); assert.equal(want('PSL', 'fr'), 'Perth, ' + regionNameOf('GB', 'fr')); assert.equal(want('RCS', 'en'), 'Rochester, United Kingdom');
   assert.equal(want('BLC', 'en'), 'Bali, Cameroon'); assert.equal(want('LMZ', 'es'), 'Palma, ' + regionNameOf('MZ', 'es')); assert.equal(want('REI', 'en'), 'Régina, French Guiana');
   assert.equal(want('CUS', 'en'), 'Columbus, NM'); assert.equal(want('SPG', 'en'), 'St Petersburg, FL'); assert.equal(want('BGT', 'fr'), 'Bagdad, AZ');
@@ -296,11 +296,11 @@ test('the name: as the table writes it; with its state, province or country wher
   for (const [c, v] of Object.entries(APT)) for (const k of Object.keys(v || {})) if (typeof v[k] === 'string') word('AP', c, v[k]);
   for (const [c, v] of Object.entries(PLACES.NAME)) word('NAME', c, v);
   assert.deepEqual(held, ['NAME DRI']);
-  // (and v24167: the i of Mazar-i-Sharif, and the y and the e of Treinta y
+  // (and v24194: the i of Mazar-i-Sharif, and the y and the e of Treinta y
   // Tres and Pontes e Lacerda, small inside a name, never as a first word)
   assert.deepEqual([TC('MAZAR-I-SHARIF'), TC('TREINTA Y TRES'), TC('PONTES E LACERDA'), TC('Y BORTH'), TC('E LOUISE'), TC('MO I RANA')],
     ['Mazar-i-Sharif', 'Treinta y Tres', 'Pontes e Lacerda', 'Y Borth', 'E Louise', 'Mo i Rana']);
-  // THE NAMES OF v24167 BY THE README'S RULES: the city a commune or a
+  // THE NAMES OF v24194 BY THE README'S RULES: the city a commune or a
   // municipio serves, the island one airfield serves, the place a mine, a
   // station or a mission stands at, the airport's own name where
   // OurAirports gives no town
@@ -368,7 +368,7 @@ test('the board\'s country table puts every place the boards name where OurAirpo
   // put KUB in Korea and KRV in Russia, with nothing behind either (no recorded feed sends them,
   // OurAirports has no airport with those codes there), while every board printed Seria (Brunei)
   // and Kimwarer (Kenya): the phone was sent to search for Seria, South Korea. Corrected in
-  // v24167, with AHA, filed under Japan while CITY, COORDS and its clock place Ambikapur in
+  // v24194, with AHA, filed under Japan while CITY, COORDS and its clock place Ambikapur in
   // India (the phone searched for Ambikapur, Japan). The four left as they are, each read in
   // this repository:
   const KEPT = {
@@ -474,7 +474,7 @@ test('every place of the table prints its name on the gate, the gate map, the ro
   assert.deepEqual(recased, ['BGJ Borgarfjörður Eystri', 'BMD Belo Sur Tsiribihina', 'BYB Dibba Al Baya', 'CII Aydin', 'HRM Hassi R\'mel', 'KDJ N\'djolé', 'LGC Lagrange', 'MBC M\'bigou',
     'NDJ N\'djamena', 'NDL N\'délé', 'NGE N\'gaoundéré', 'NKL N\'kolo-Fuma', 'PCJ Puerto la Victoria', 'YLB Lac la Biche', 'FNG Fada N\'gourma'].sort((a, b) => (a < b ? -1 : 1)));
   for (const c of AMERICAS) assert.equal(printedAs(want(c, 'en')), want(c, 'en'), c);
-  // (the casing of v24167: the i of Mazar-i-Sharif, the y and the e of
+  // (the casing of v24194: the i of Mazar-i-Sharif, the y and the e of
   // Treinta y Tres and Pontes e Lacerda, small inside a name)
   assert.deepEqual(['MZR', 'LQN', 'ONU', 'TYT', 'LCB'].map((c) => printedAs(PLACES.NAME[c])), ['Mazar-i-Sharif', 'Qala-i-Naw', 'Ono-i-Lau', 'Treinta y Tres', 'Pontes e Lacerda']);
   // written out
@@ -670,7 +670,7 @@ test('nothing is copied into the board\'s tables, and the photo search and the w
   const calls = CORE.split('\n').filter((ln) => /_placeName\(/.test(ln) && !/^\s*\/\//.test(ln) && !/^function _placeName\(/.test(ln));
   // (fourteen, each held by what it prints in the tests above: one more, or
   // one fewer, is a surface to add to them or one that lost its name; one of
-  // them, v24167, keeps the last word of a name that is its own code, New
+  // them, v24194, keeps the last word of a name that is its own code, New
   // Ulm at ULM, normalizeDisplayCity. The hotels panel of a row on the phone
   // board, a fifteenth until it named its city in the language of the board,
   // asks airportCityNameSafe_v21877 instead: its test is above.)

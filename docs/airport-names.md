@@ -8,7 +8,7 @@ the departures and arrivals rows, the belt sign, the companion app and the gate'
   written in the language on screen, and is listed in English only, as OurAirports names the country).
 - **+** marks the 6,572 airports the boards name from the map's table of places
   (`fids-current/js/earth-places.js`, from OurAirports, public domain): the airports of the Americas since
-  v24152, and every other since v24167, when the table was filled with every airport OurAirports gives an
+  v24152, and every other since v24194, when the table was filled with every airport OurAirports gives an
   IATA code (read 2026-11-18). Before that they printed their three-letter code: a gate to Río Hato read "Rih",
   a gate at Orlando to St. Louis Downtown "CPS", the gates at Sydney "Apw" for Apia. The other
   2,484 are named by the board's own tables (`CITY` and `CITY_FR` in `fids-current/js/fids-core.js`).
