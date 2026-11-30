@@ -9761,6 +9761,12 @@ var LOCAL_LOGOS = {
   'AV': '/logos/airlines/asian-other/avianca.svg',                // Avianca (Colombian carrier with condor logo)
   'YN': '/logos/airlines/canadian-regional/air-creebec-wordmark-dark.svg', // v24150 — Air Creebec: its own lettering, so no path fetches outside art for it
   'DM': '/logos/airlines/asian-other/arajet.svg',                 // v24150 — Arajet: the supplied colour lockup, so no path fetches outside art for it
+  // The supplied lettering in its white cut, for the surfaces that ask carrierLogoUrl alone: the
+  // logo cell of the Studio flight list (a dark canvas) and the sky watermark of the gate. Rows,
+  // belt, band and orbs draw from the tile and lettering tables and never reach these rows.
+  '9K': '/logos/airlines/us-regional/cape-air-wordmark-light.svg',                  // Cape Air
+  'VL': '/logos/airlines/european/lufthansa-city-airlines-wordmark-light.svg',      // Lufthansa City Airlines
+  'KG': '/logos/airlines/us-regional/denver-air-connection-wordmark-light.svg',     // Denver Air Connection
   'QF': '/logos/airlines/asian-other/qantas.png'
 };
 
@@ -66414,6 +66420,7 @@ var WELCOME_CARD_LETTER_HEIGHT = {
   'VB':  0.65,  // viva, with the mark above its a
   '2L':  0.67,  // helvetic over airways
   'QR':  0.67,  // QATAR over AIRWAYS
+  '9K':  0.70,  // Cape Air: one line, the descender of its p under the baseline
   'PD':  0.72,  // porter: a descender below, an ascender above
   'AV':  0.73,  // avianca: lower case with no ascender, under the dot of its i
   'KG':  0.49,  // Denver Air Connection: the capitals of Denver Air, under its arc, over CONNECTION

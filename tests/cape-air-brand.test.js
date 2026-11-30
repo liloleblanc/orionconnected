@@ -105,6 +105,46 @@ test('every surface reaches the art: rows, belt, orbs, the map hold, the app', (
   assert.ok(!fs.existsSync(path.join(ROOT, 'fids-current/logos/symbols/airlines/9K.svg')), 'nothing shadows the tile');
 });
 
+test('the surfaces that ask carrierLogoUrl alone draw its white lettering: the Studio flight list and the sky watermark', () => {
+  // LOCAL_LOGOS: the logo cell of the Studio flight list (a dark canvas) typed the code 9K in grey,
+  // and the sky slide of the gate painted the sky with no mark (airlineWatermarkUrl falls to it)
+  assert.match(CORE, /\n  '9K': '\/logos\/airlines\/us-regional\/cape-air-wordmark-light\.svg', +\/\/ Cape Air\n/, 'LOCAL_LOGOS');
+  assert.ok(!/\n  '9K':/.test(CORE.slice(CORE.indexOf('var WATERMARK_OVERRIDE = {'), CORE.indexOf('};', CORE.indexOf('var WATERMARK_OVERRIDE = {')))), 'the sky watermark falls to that row');
+});
+
+test('the Welcome card: its letters fill 0.70 of the lettering, so the card draws it that much taller', () => {
+  // the share of the box the name fills, capitals to baseline, read from the art: the name path
+  // (the registered mark is the second), its top, and its lowest ink outside the stem of the p,
+  // the one descender (the ink in the bottom quarter of the box)
+  const m = GEN.build(read(DIR + 'cape-air-wordmark-light.svg')), [, vy, , vh] = m.vb, name = [];
+  m.shapes[0].polys.forEach((p) => p.forEach((q) => name.push(q)));
+  const tail = name.filter((q) => q[1] > vy + 0.75 * vh), xa = Math.min(...tail.map((q) => q[0])) - 1, xb = Math.max(...tail.map((q) => q[0])) + 1;
+  assert.ok(tail.length > 0 && xb - xa < 10, 'one descender, the stem of the p: ' + xa.toFixed(1) + ' to ' + xb.toFixed(1));
+  const top = Math.min(...name.map((q) => q[1])), base = Math.max(...name.filter((q) => q[0] < xa || q[0] > xb).map((q) => q[1]));
+  const letters = (base - top) / vh;
+  assert.ok(Math.abs(letters - 0.70) < 0.01, 'the letters fill ' + letters.toFixed(4) + ' of the box');
+  assert.match(CORE, /\n  '9K':  0\.70,  \/\/ Cape Air: one line, the descender of its p under the baseline\n/, 'WELCOME_CARD_LETTER_HEIGHT');
+});
+
+test('the flight page of the phone app: its white lettering alone on its blue, as tall as the tile it stands in for', () => {
+  // the builders of app.html as they stand, over the tables the app loads (the stretch
+  // tests/airline-colours-missing.test.js runs)
+  const page = read('fids-current/app.html');
+  const from = page.indexOf('function esc(s){'), to = page.indexOf('// Normalise an aircraft code/model to the livery file code');
+  assert.ok(from > 0 && to > from);
+  const ctx = {};
+  ctx.window = ctx; ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  for (const f of ['js/shared-names.js', 'data/airline-colors.js']) vm.runInContext(read('fids-current/' + f), ctx, { filename: f });
+  vm.runInContext(page.slice(from, to) + '\n;globalThis.__app = { heroBrand: heroBrand, heroColors: heroColors };', ctx, { filename: 'app.html' });
+  const hc = ctx.__app.heroColors('9K');
+  assert.deepEqual([hc.bg, hc.light, hc.night], ['#1F4FA2', false, ''], 'its blue, day and night');
+  // no light blue square on the blue header: the tile is left out, as on the Welcome card
+  assert.equal(ctx.__app.heroBrand('9K', 'Cape Air', hc.light, [hc.bg]),
+    '<div class="dt-brand wm-alone"><img class="wm" src="/logos/airlines/us-regional/cape-air-wordmark-light.svg" alt="Cape Air"></div>');
+  assert.match(page, /\nconst HERO_LETTERING_ALONE=\{'9K':1,/);
+});
+
 test('the belt draws its name as tall as the names beside it', () => {
   // its capitals reach 0.70 of the box, the descender of its p the rest: one line, drawn 1/0.70 taller
   const line = CORE.match(/\nvar WM_BELT_K_SET = [^\n]+;\n/);

@@ -106,6 +106,47 @@ test('every surface reaches the art, and nothing folds a designator to it', () =
   assert.ok(!fs.existsSync(path.join(ROOT, 'fids-current/logos/symbols/airlines/KG.svg')), 'nothing shadows the tile');
 });
 
+test('the surfaces that ask carrierLogoUrl alone draw its white lettering: the Studio flight list and the sky watermark', () => {
+  assert.match(CORE, /\n  'KG': '\/logos\/airlines\/us-regional\/denver-air-connection-wordmark-light\.svg', +\/\/ Denver Air Connection\n/, 'LOCAL_LOGOS');
+});
+
+test('the flight page of the phone app: its white lettering alone on its navy, as on the Welcome card', () => {
+  // the header is its bar colour #072F67, day and night; the navy half of its tile reads at 1.5 to 1
+  // on it (as on its navy Welcome card), so the header draws the white lettering alone
+  const page = read('fids-current/app.html');
+  const from = page.indexOf('function esc(s){'), to = page.indexOf('// Normalise an aircraft code/model to the livery file code');
+  assert.ok(from > 0 && to > from);
+  const ctx = {};
+  ctx.window = ctx; ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  for (const f of ['js/shared-names.js', 'data/airline-colors.js']) vm.runInContext(read('fids-current/' + f), ctx, { filename: f });
+  vm.runInContext(page.slice(from, to) + '\n;globalThis.__app = { heroBrand: heroBrand, heroColors: heroColors };', ctx, { filename: 'app.html' });
+  const hc = ctx.__app.heroColors('KG');
+  assert.deepEqual([hc.bg, hc.light, hc.night], ['#072F67', false, ''], 'its navy, day and night');
+  assert.ok(ratio('#004B85', hc.bg) < 1.5, 'the navy of its tile on the header');
+  assert.equal(ctx.__app.heroBrand('KG', 'Denver Air Connection', hc.light, [hc.bg]),
+    '<div class="dt-brand wm-alone"><img class="wm" src="/logos/airlines/us-regional/denver-air-connection-wordmark-light.svg" alt="Denver Air Connection"></div>');
+  assert.match(page, /\nconst HERO_LETTERING_ALONE=\{[^}\n]*\bKG:1\}/);
+});
+
+test('the boarding strip and the countdown turn its DAC like the mark of every carrier', () => {
+  // The whole tile is letters and no lettering-free mark was supplied, so the strip and the countdown
+  // draw the tile and turn it like a coin, as they turn every mark (the motion of the boarding sign,
+  // restored for every carrier in v24020): for part of each turn its letters read mirrored, as the p
+  // of Porter and the white letters of Air Europa do. Reduced motion holds it still. Neither table
+  // of those two names a file of its own for it, so both fall to the tile.
+  for (const marker of ['window._BW_EMBLEM = {', 'window._CD_MARK = {']) {
+    const a = CORE.indexOf(marker);
+    assert.ok(a >= 0, marker);
+    assert.ok(!/'KG'/.test(CORE.slice(a, CORE.indexOf('};', a))), marker + ' has no row for it');
+  }
+  assert.ok(CORE.includes("\n        'KG':  '" + TILE_PATH + "',\n"), 'AIRLINE_EMBLEM_FILES, which both ask after their own table');
+  // the turn of the two marks, and the one thing that stills it
+  const CSS = read('fids-current/css/display-overrides.css');
+  assert.match(CSS, /\.g8-bw-clocked \.g8-bw-emblem,\n[^\n]*\.g8-cd-mark \.g8-cd-mark-still \{\n[^}]*animation: g8RondSpin 7s linear infinite !important;/);
+  assert.match(CSS, /@media \(prefers-reduced-motion: reduce\) \{\n[^\n]*\.g8-bw-clocked \.g8-bw-emblem,\n[^\n]*\.g8-cd-mark \.g8-cd-mark-still \{\n\s*animation: none !important;/);
+});
+
 test('its colours: the navies and the green of its drawings, white words on the navies only', () => {
   assert.match(CORE, /\n  'KG':'#004B85',   \/\/ Denver Air Connection/, 'AIRLINE_ACCENT');
   assert.match(CORE, /\n  'KG': \{ bg1:'#072F67', bg2:'#051F44', bg3:'#004B85', accent:'#004B85', name:'Denver Air Connection' \},/, 'AIRLINE_BRAND');

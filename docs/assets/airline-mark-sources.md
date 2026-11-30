@@ -26,6 +26,9 @@ Supplied 2026-11-18: an emblem (a big blue gull and a small white gull on light 
 | `fids-current/logos/airlines/us-regional/cape-air-wordmark-dark.svg` | `CapAir_Wordmark.svg` | `85062168b1af38bccec351147bbcbf8f` | The drawing-app attributes left out. For light grounds. |
 | `fids-current/logos/airlines/us-regional/cape-air-wordmark-light.svg` | `CapAir_Wordmark.svg` | `85062168b1af38bccec351147bbcbf8f` | The white cut: the fill and the outline of both shapes in white, for dark grounds. |
 
+The Welcome card and the flight page of the phone app show the white lettering alone on its blue:
+the light blue square of the tile would be a pale box there.
+
 Open item: the small white gull reads at about 1.6 to 1 on the light blue, faint at 32 and 22 px.
 It is drawn as supplied and is not recoloured.
 
@@ -58,8 +61,13 @@ are superseded by these. A faint teal tint in the shadow by the D is part of the
 | `fids-current/logos/airlines/us-regional/denver-air-connection-wordmark-light.svg` | `1DenverAirConnection_Wordmark.svg` | `4c9082b1bf9476f3d5b5dd5be76ae0c8` | The white cut, for dark grounds: Denver and Air in white. CONNECTION is cut out of a navy bar in the original, so the white cut leaves the bar out (its outer rectangle) and fills the ten letters white, with the counters of the two O cut out of them (even-odd): the first counter by its own path, the second, a circle in the original, as two arcs of the same centre and radius. The letters and their counters are unchanged; only the way they are put together is new. |
 
 Its tile has two grounds round its rim (navy and green), so its gate is drawn as Pacific Coastal's:
-the tile fills its orb and the five discs take the navy. On the Welcome card the navy half of the
-tile sinks into the navy card, so the card shows the white lettering alone.
+the tile fills its orb and the five discs take the navy. On the Welcome card and on the flight page
+of the phone app (its header is the navy `#072F67`) the navy half of the tile sinks into the
+ground, so both show the white lettering alone.
+
+Open item: the boarding strip and the countdown turn the tile like a coin, as they turn the mark of
+every carrier, and DAC is all letters, so for part of each turn the letters read mirrored. No
+lettering-free mark was supplied. Reduced motion holds it still.
 
 ## Lufthansa, 100 years (LH)
 

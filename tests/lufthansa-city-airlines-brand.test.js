@@ -98,6 +98,10 @@ test('every surface reaches the art, and nothing folds a designator to it', () =
   assert.ok(!fs.existsSync(path.join(ROOT, 'fids-current/logos/symbols/airlines/VL.svg')), 'nothing shadows the tile');
 });
 
+test('the surfaces that ask carrierLogoUrl alone draw its white lettering: the Studio flight list and the sky watermark', () => {
+  assert.match(CORE, /\n  'VL': '\/logos\/airlines\/european\/lufthansa-city-airlines-wordmark-light\.svg', +\/\/ Lufthansa City Airlines\n/, 'LOCAL_LOGOS');
+});
+
 test('its colours: the navy of Lufthansa, the yellow of its tile, the blue grey of its lettering', () => {
   assert.match(CORE, /\n  'VL':'#05164D',   \/\/ Lufthansa City Airlines/, 'AIRLINE_ACCENT');
   assert.match(CORE, /\n  'VL': \{ bg1:'#05164D', bg2:'#030D2E', bg3:'#0A2470', accent:'#FFAD00', name:'Lufthansa City Airlines' \},/, 'AIRLINE_BRAND');

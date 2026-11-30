@@ -422,6 +422,8 @@
   .dt-brand .tile{width:34px;height:34px;border-radius:9px;}
   .dt-brand .tile.mono{font-size:12px;}
   .dt-brand .wm{height:22px;}
+  /* the lettering alone (HERO_LETTERING_ALONE): as tall as the tile it stands in for */
+  .dt-brand.wm-alone .wm{height:34px;}
   .dt-brand img.wm{max-width:58vw;object-position:center;}
   .dt-brand span.wm{width:160px;-webkit-mask-position:center;mask-position:center;}
   .dt-name{font-size:17px;font-weight:750;}
@@ -1324,8 +1326,16 @@ function heroColors(code){
   }
   return {bg:bg, ink:(b&&b.r1Text)||'#ffffff', light:light, night:night};
 }
+// THE LETTERING ALONE ON THE FLIGHT PAGE. The header is the bar colour of the airline (heroColors),
+// and for these two the tile does not stand on it, so the white lettering stands alone there, as
+// tall as the tile it replaces, as on the Welcome card of the boards (WELCOME_CARD_NO_EMBLEM in
+// fids-core.js). Every other carrier keeps its tile beside its lettering.
+//   9K  Cape Air: its gulls sit on a light blue square, a pale box on its blue header.
+//   KG  Denver Air Connection: the navy half of its tile reads at 1.5 to 1 on its navy header.
+const HERO_LETTERING_ALONE={'9K':1,KG:1};
 function heroBrand(code,name,light,ground){
   const u=wmUrls(code), nm=esc(name);
+  const alone=!!(u&&HERO_LETTERING_ALONE[String(code||'').toUpperCase()]);
   let wm;
   if(!u) wm=name===code?'':'<div class="dt-name">'+nm+'</div>';
   else {
@@ -1339,6 +1349,7 @@ function heroBrand(code,name,light,ground){
         :'<img class="wm wm-l" src="'+u[0]+'" alt="'+nm+'">')+white;
     } else wm=white;
   }
+  if(alone) return '<div class="dt-brand wm-alone">'+wm+'</div>';
   return '<div class="dt-brand">'+tileHtml(code,ground)+wm+'</div>';
 }
 // Normalise an aircraft code/model to the livery file code (e.g. "Boeing 737 MAX 8"→7M8).
