@@ -19,7 +19,7 @@
 //     table has one, every screen that prints a place prints that name,
 //     anywhere in the world: the gate's destination and origin, its map
 //     label, the departures and arrivals rows, the belt sign, the phone
-//     screens, the companion app, the destination card, the weather card.
+//     screens, the companion app, the weather card.
 //     Cased as every name is.
 //   · A name that is another place's too is printed with where it is, as the
 //     map prints it: 'London, KY', 'Valencia, Venezuela', 'Perth, United
@@ -360,7 +360,7 @@ test('the reported gates: Orlando\'s flight to St. Louis Downtown prints St Loui
 
 // ── 4. every one of them, on every screen ──────────────────────────────────
 
-test('every place of the table prints its name on the gate, the gate map, the rows, the belt sign, the destination card, the weather card and the ads, in every language that writes it otherwise, and in English, French and Japanese for the rest', () => {
+test('every place of the table prints its name on the gate, the gate map, the rows, the belt sign, the weather card and the ads, in every language that writes it otherwise, and in English, French and Japanese for the rest', () => {
   const B = withTable();
   const rows = mapped(B, ALL.map((c) => ({ iata: c }))), arr = mapped(B, ALL.map((c) => ({ iata: c, name: 'Some Field Intl' })), false);
   assert.equal(rows.length, ALL.length); assert.equal(arr.length, ALL.length);
@@ -386,7 +386,7 @@ test('every place of the table prints its name on the gate, the gate map, the ro
       checked++;
       // (Colombo, CMB, is the one airport AP names and CITY does not: the
       // surfaces that read AP's own name print it as they did, Bandaranaike)
-      const exp = (c === 'CMB' && ['rail destination', 'boarding row destination', 'later at this gate', 'destination card', 'weather strip label'].includes(name)) ? 'Bandaranaike' : en;
+      const exp = (c === 'CMB' && ['rail destination', 'boarding row destination', 'later at this gate', 'weather strip label'].includes(name)) ? 'Bandaranaike' : en;
       if (v !== exp && bad.length < 30) bad.push(`${c} ${name}: '${v}', not '${exp}'`);
     }
   }

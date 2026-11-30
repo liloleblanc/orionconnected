@@ -241,7 +241,10 @@ test('the board: the empty panel says it before "no flights", the strip sits abo
   // with a feed, its feed unavailable or stale.
   assert.match(panel, /var fd = _fidsFeedDownFor\(ap, /);
   const downFor = CORE.slice(CORE.indexOf('function _fidsFeedDownFor('), CORE.indexOf('\n}\n', CORE.indexOf('function _fidsFeedDownFor(')));
-  assert.match(downFor, /if \(!code \|\| !LIVE_MODE \|\| !_fidsAirportHasFeed\(code\)\) return null;/);
+  assert.match(downFor, /if \(!code \|\| !LIVE_MODE\) return null;/);
+  // 2026-11-18: an airport with no feed of ours still says nothing here,
+  // unless it has a state in AIRPORT_FEED_NOTICE (tests/airport-feed-notice.test.js).
+  assert.match(downFor, /if \(!_fidsAirportHasFeed\(code\) && !named\) return null;/);
   assert.match(downFor, /fd\.state === 'unavailable' \|\| fd\.state === 'stale'/);
   assert.match(panel, /_fidsFeedPairHtml\('feedUnavailable'\)/);
   const avail = CORE.slice(CORE.indexOf('function _fidsRowsAvail('), CORE.indexOf('\n}\n', CORE.indexOf('function _fidsRowsAvail(')));
@@ -975,7 +978,10 @@ test('the notice for a feed that is down is the store\'s own words, in all nine 
   for (const key of ['feedUnavailable', 'feedStale', 'feedLastUpdate']) {
     for (const l of LANGS) assert.ok(typeof STORE.STR[key][l] === 'string' && STORE.STR[key][l].trim(), `${key}.${l}`);
   }
-  assert.deepEqual(Object.keys(STORE.STR).filter((k) => /^feed/.test(k)).sort(), ['feedLastUpdate', 'feedStale', 'feedUnavailable']);
+  // 2026-11-18: two more, for an airport that will not share its list
+  // (feedRefused, feedBlocked; tests/airport-feed-notice.test.js). They are
+  // drawn only for an airport in AIRPORT_FEED_NOTICE, which is empty.
+  assert.deepEqual(Object.keys(STORE.STR).filter((k) => /^feed/.test(k)).sort(), ['feedBlocked', 'feedLastUpdate', 'feedRefused', 'feedStale', 'feedUnavailable']);
   const panel = CORE.slice(CORE.indexOf('function _fidsFeedDownPanel('), CORE.indexOf('function _fidsFeedDownLine('));
   assert.match(panel, /_fidsFeedPairHtml\('feedUnavailable'\)\n\s*\+ \(fd\.asOf \? '<div class="sub">' \+ _fidsFeedPairHtml\('feedLastUpdate', fd\.asOf\)/);
   assert.match(ROUTER, /var FEED_DOWN_TIME_MAX_MS = 12 \* 3600000;/);

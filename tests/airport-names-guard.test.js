@@ -26,8 +26,8 @@
 // on the departures and arrivals rows, the gate (its destination and
 // origin, the rail, the boarding row, the inbound lines, later at this
 // gate, the weather card and the ads), the gate map label and its note,
-// the belt sign (bids), the phone gate, the companion app (app.html) and
-// the destination card. Each prints a place's name, never its code: a place
+// the belt sign (bids), the phone gate and the companion app (app.html).
+// Each prints a place's name, never its code: a place
 // whose own name is its code (Eek, Van, Moa) prints that name.
 // The gate's surfaces print in English as CITY does, whatever the language
 // on screen; they are held so.
@@ -111,7 +111,7 @@ test('the universes: every non-closed OurAirports IATA code (9,053) and the code
   assert.ok(CODES.length >= 9053);
 });
 
-test('every one of them prints a place name, never its code, on the rows, the gate, the gate map, the belt sign, the phone gate, the companion app and the destination card, in English and French', () => {
+test('every one of them prints a place name, never its code, on the rows, the gate, the gate map, the belt sign, the phone gate and the companion app, in English and French', () => {
   const bad = unnamed(board(), theApp(), CODES);
   assert.deepEqual(bad, [], 'a code prints no name');
   // the reported gate, written out: Orlando's C241A, B6 9000 to CPS

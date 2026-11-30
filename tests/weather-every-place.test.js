@@ -12,7 +12,7 @@
 //   GATE_AP         fids-current/js/fids-core.js (the gate map)
 //   AT              fids-current/js/earth-places.js (OurAirports)
 // STT, EIS and GYE stood in GATE_AP alone, AXA in AT alone. Measured on the
-// build before this one (v24165), by the loop below: of the 5,677 places the
+// v24165 build (18 Nov 2026), by the loop below: of the 5,677 places the
 // boards had a name for, 2,395 were asked for and 3,282 never were (63 in
 // GATE_AP alone, 3,219 in AT alone). The phone app read AIRPORT_COORDS alone:
 // 136 of the 2,485 places it names had no temperature, 109 of them in no file

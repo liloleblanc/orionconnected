@@ -12,6 +12,7 @@ is `fids-current/assets/asset-manifest.json`.
 | `wordmarks/` | Header and gate wordmarks; single-colour variants as `XX-mono.svg` |
 | `tails-modern/` | Decorative airline tail art |
 | `airlines/` | Carrier-specific fallback logos and programme marks |
+| `past/` | Past marks of past and present carriers, one folder per carrier (`air-canada/`, `air-nova/`, `air-atlantic/`, `canadian/`, `air-toronto/`): the archive cards and heritage gates draw from here. Retro items that are not logos stay in `advertisements/retro-airlines/` |
 | `airports/` | Airport identity marks |
 | `hotels/` | Hotel and loyalty brands used by destination media |
 | `advertisements/` | Built-in display media |

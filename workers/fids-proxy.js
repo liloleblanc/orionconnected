@@ -2584,9 +2584,15 @@ __name(acDisplayRegistration, "acDisplayRegistration");
 // v23944 — the same answer also names WHO flew it: the callsign (PVL7754 is
 // PAL, JZA8542 is Jazz) and the registration. Both are kept on TODAY's
 // observation only, as operator evidence for today's flight (opevLive, the
-// /opinfo route) — never shown, never read for another day, and dropped from
-// every older observation on the next write, so a day's tail outlives that
-// day only until this number flies again.
+// /opinfo route) — never read for another day, and dropped from every older
+// observation on the next write, so a day's tail outlives that day only until
+// this number flies again.
+// v24169 — and the tail is now handed back by /acinfo (basis "today"), for
+// the leg it was seen on only: an observation within 12 h of the leg asked
+// about (acMemToday). Moncton gate 4, 2026-11-19: FR24 saw AC1986 as C-FFIQ,
+// a 737 MAX 8 flown as ROU1986, at 22:05 ADT, the worker kept it here, and no
+// screen could ever read it back, so AC1983 (that aircraft, at 05:00) showed
+// no registration at all. A tail from another day is still never shown.
 function acMemAddObservation(rec, type, now, seen) {
   const t = String(type || "").toUpperCase().trim();
   if (!/^[A-Z0-9]{2,4}$/.test(t)) return null;
@@ -2629,6 +2635,121 @@ async function acMemRemember(env, flightNo, type, now, seen) {
   } catch (e) {}
 }
 __name(acMemRemember, "acMemRemember");
+// v24169 — WHERE FR24 FILES A NUMBER. FR24 labels a partner flight with the
+// operator own prefix: Rouge AC1986 came back as RV1986, PAL AC7664 as PB7664
+// (both in KV on 2026-11-19), so the memory of an Air Canada number is also
+// read under the partner prefix, only in the blocks that partner flies Air
+// Canada numbers in: RV for 1600-2299 (Rouge), PB and QK for 7000-8999
+// (Express). PAL flies its own PB-numbered network outside those blocks
+// (PB901, PB921-925, PB9241: PB924 from Mont-Joli to Moncton is not AC924),
+// so a mainline number reads only its own key. The /adsb/ route now files each
+// answer under the number asked as well, so new days land under AC; this
+// reads the old ones and the answers found by callsign.
+function acMemKeysFor(f) {
+  const out = [String(f || "").toUpperCase()];
+  const m = out[0].match(/^AC(\d{1,4})([A-Z]?)$/);
+  if (m) {
+    const n = parseInt(m[1], 10);
+    const pre = (n >= 1600 && n <= 2299) ? ["RV"] : (n >= 7000 && n <= 8999) ? ["PB", "QK"] : [];
+    pre.forEach((p) => out.push(p + m[1] + m[2]));
+  }
+  return out;
+}
+__name(acMemKeysFor, "acMemKeysFor");
+// v24169 — the callsign prefixes an observation filed under a key may carry:
+// PB is PAL (PVL), RV is Rouge (ROU), QK is Jazz (JZA), and an AC number any
+// of the four. PAL flies its own PB-numbered network too (PB924 from Mont-Joli
+// to Moncton), so a PAL-own PB924 must never answer for AC924.
+const ACMEM_KEY_CS = { PB: ["PVL"], RV: ["ROU"], QK: ["JZA"], AC: ["ACA", "ROU", "JZA", "PVL"] };
+// Is observation `o`, filed under `key`, a sighting of flight `f`? Its callsign
+// must fit the key and carry the digits of f (adsbRowMatches). No callsign, no
+// answer: rows written before this check (the blind first row, a TBM 850
+// C-FPPI for AC7748) never come back as today.
+function acMemObsIsLeg(o, key, f) {
+  const cs = String((o && o.cs) || "").toUpperCase();
+  if (!/^[A-Z]{3}\d/.test(cs)) return false;
+  const pre = String(key || "").toUpperCase().slice(0, 2);
+  const allow = ACMEM_KEY_CS[pre];
+  if (allow && allow.indexOf(cs.slice(0, 3)) < 0) return false;
+  return adsbRowMatches("flight", f, { flight: "", callsign: cs });
+}
+__name(acMemObsIsLeg, "acMemObsIsLeg");
+// v24169 — TODAY'S TAIL FOR THIS LEG. The observation with a registration
+// closest to the leg asked about, and only within 12 h of it (opevLive's
+// window). Matched on the time FR24 answered, never on the UTC day: an
+// evening flight here is filed under the next UTC date (AC1986 seen at 22:05
+// ADT on 2026-11-19 is filed as 2026-11-20). No leg time, no answer.
+// `recs` are the records read under acMemKeysFor(f), in that order; a record
+// past the end of that list has no key and is never read.
+// -> { type, reg, cs, ts } or null; reg as a board prints it (C-FFIQ).
+function acMemToday(recs, ts, f) {
+  const at = Number(ts) || 0;
+  if (!at || !f) return null;
+  const list = Array.isArray(recs) ? recs : [recs];
+  const ks = acMemKeysFor(f);
+  let best = null, bestD = Infinity;
+  for (let i = 0; i < list.length && i < ks.length; i++) {
+    const rec = list[i];
+    const obs = (rec && Array.isArray(rec.obs)) ? rec.obs : [];
+    for (const o of obs) {
+      if (!o || typeof o.ts !== "number" || !o.r || !o.t) continue;
+      const d = Math.abs(o.ts - at);
+      if (d > 12 * 3600000 || d >= bestD) continue;
+      if (!acMemObsIsLeg(o, ks[i], f)) continue;
+      const reg = acDisplayRegistration(o.r);
+      if (!reg) continue;
+      best = { type: o.t, reg, cs: o.cs || null, ts: o.ts };
+      bestD = d;
+    }
+  }
+  return best;
+}
+__name(acMemToday, "acMemToday");
+// Any observation within 12 h of the leg in this record, sighting or not.
+function acMemHasNear(rec, ts) {
+  const at = Number(ts) || 0;
+  const obs = (rec && Array.isArray(rec.obs)) ? rec.obs : [];
+  return !!at && obs.some((o) => o && typeof o.ts === "number" && Math.abs(o.ts - at) <= 12 * 3600000);
+}
+__name(acMemHasNear, "acMemHasNear");
+// v24169 — IS THIS FR24 ROW THE FLIGHT THAT WAS ASKED FOR. The /adsb/ route
+// took the first row FR24 sent and filed it as that number for the day, with
+// no look at what the row was: KV holds a single-engine TBM 850 (C-FPPI) as
+// the day's aircraft for AC7748, a PAL Dash 8 number. By number or callsign,
+// the row's own flight or callsign must carry the digits asked (or the Jazz
+// short form, JZA542 for AC8542); by registration, the same tail. A row that
+// names nothing to compare passes, as the board's own guard (_csDigitsOk) does.
+function adsbRowMatches(kind, subject, p) {
+  if (!p) return false;
+  const norm = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (kind === "reg") {
+    const r = norm(p.reg);
+    return !r || r === norm(subject);
+  }
+  if (kind !== "flight" && kind !== "callsign") return true;
+  const num = (s) => {
+    const m = norm(s).match(/^(?:[A-Z]{3}|[A-Z]{2}|[A-Z]\d|\d[A-Z])(\d{1,4})[A-Z]{0,2}$/);
+    return m ? m[1].replace(/^0+(?=\d)/, "") : "";
+  };
+  const want = num(subject);
+  if (!want) return true;
+  const cs = norm(p.callsign);
+  const got = [p.flight, p.callsign].map(num).filter(Boolean);
+  if (!got.length) return true;
+  return got.some((d) => d === want || (want.length === 4 && d === want.slice(1) && /^JZA/.test(cs)));
+}
+__name(adsbRowMatches, "adsbRowMatches");
+// The row to use: the first with a position that is the flight asked for,
+// else the first row as before (its position still draws; it is not
+// remembered, see the acMemRemember call).
+function adsbPickRow(rows, kind, subject) {
+  const list = Array.isArray(rows) ? rows : [];
+  for (const r of list) {
+    if (r && typeof r.lat === "number" && typeof r.lon === "number" && adsbRowMatches(kind, subject, r)) return r;
+  }
+  return list[0];
+}
+__name(adsbPickRow, "adsbPickRow");
 // Compact index of one direction of an authority feed: [number, ts, model, reg]
 // for rows that name an aircraft. Calgary's document is ~6.5 MB; the index is
 // a few tens of KB, so a lookup never re-parses the whole feed.
@@ -3269,7 +3390,9 @@ const FAR_SHARED_ACCEPT_S = 360;
 async function authorityFarList(env, code, dir) {
   const h = AUTHORITY_HANDLERS[String(code || "").toLowerCase()];
   if (!h) return null;
-  if (!h.farShared) return h.list(dir, env);
+  // Rule 7: an airport that refused inside the last ten minutes is not asked
+  // by a far-end lookup either, and a refusal met here holds the boards too.
+  if (!h.farShared) return feedFarAsk(env, code, () => h.list(dir, env), dir);
   // A board renews its list every five minutes: a copy younger than six is
   // one a board is keeping fresh, and a far-end lookup takes it as it is
   // rather than asking the airport again.
@@ -3294,13 +3417,17 @@ async function farArrList(code, env, info) {
     return (j && Array.isArray(j.list)) ? j.list : null;
   };
   const some = (rows) => (Array.isArray(rows) && rows.length) ? rows : null;
+  // Rule 7: the own routes and Halifax are asked through feedFarAsk, like the
+  // registry feeds (authorityFarList): held while the airport is being left
+  // alone, and a refusal met here is remembered for everyone.
+  const ask = (fn) => feedFarAsk(env, k, fn, "arr");
   const read = async () => {
-    if (k === "yyz") return farArrYyzRows(await own(handleYyzFids));
-    if (k === "yul") return farArrYulRows(await own(handleYulFids, { noBelts: true }));
-    if (k === "yhu") return farArrYhuRows(await own(handleYhuFids));
-    if (k === "ytz") return farArrYtzRows(await own(handleYtzFids));
+    if (k === "yyz") return farArrYyzRows(await ask(() => own(handleYyzFids)));
+    if (k === "yul") return farArrYulRows(await ask(() => own(handleYulFids, { noBelts: true })));
+    if (k === "yhu") return farArrYhuRows(await ask(() => own(handleYhuFids)));
+    if (k === "ytz") return farArrYtzRows(await ask(() => own(handleYtzFids)));
     if (k === "yhz") {
-      const html = await yhzFetchPage("arr");
+      const html = await ask(() => yhzFetchPage("arr"));
       return html ? farArrFromAdb(yhzParseBoard(html, false, Date.now())) : null;
     }
     if (k === "yqm") {
@@ -3575,10 +3702,83 @@ __name(acTrackAppend, "acTrackAppend");
 //    isolate (the backoff) used to keep serving the copy it was made with
 //    until the hold ran out, up to five minutes past the limit; the hold is
 //    checked against the limit on every use now (feedHeldResult).
+// 7. AN AIRPORT THAT REFUSES BY A STANDING RULE IS NOT ASKED AGAIN FOR TEN
+//    MINUTES, BY ANYONE. This rule is for the airports listed in
+//    FEED_REFUSAL_HOLD and for no other: the five that turn this Worker away
+//    with a general anti-bot rule, each of which has been told in writing how
+//    the reader behaves. Every other airport is held exactly as before (a
+//    refusal two minutes by the isolate that met it, by every colo from the
+//    second in a row, for the direction that was refused).
+//    WHY ONLY THOSE. Applied to every airport, the hold was measured against
+//    a healthy feed that refuses one ask in twenty at random (a bot manager
+//    that refuses one ask and passes the next): the "last update" strip went
+//    from 2% of a board's polls to 11.5%, for 14% fewer asks. "Blocked" is a
+//    wide label (any 3xx, 401, 403, 407, 429, 451, HTML or an empty body
+//    where JSON was asked for), so one stray answer would have put both
+//    directions of a working airport on an old list for ten minutes. That
+//    price buys something only where the refusal is a standing one.
+//    WHAT IT DOES THERE. Until 2026-11-18 the far-end lookups (/fararr,
+//    /acinfo) and the dock probe were not held at all, and a refusing
+//    airport could be asked several times a minute between them. Now ONE
+//    refused answer (every answer labelled "blocked") is written to one
+//    small key per AIRPORT (FEED_REFUSED_PREFIX), and for
+//    FEED_REFUSAL_HOLD_S nothing in this Worker asks that airport again:
+//    not the other direction, not another colo, not a far-end lookup, not
+//    the dock probe. The boards get what any failed feed gets meanwhile: the
+//    last good list marked with its time, or the 503.
+//    HOW STRICT. The key crosses to other data centres in about a minute.
+//    Inside one data centre a second marker in the edge cache
+//    (feedRefusedUrl) is there at once, so an isolate that read "no hold"
+//    from the key's own 30 s cache a moment before does not ask too. So:
+//    about once every ten minutes, and in the first minute after a refusal
+//    another data centre may ask once.
+//    THE REFUSED DIRECTION DOES NOT ALWAYS GO FIRST. The hold is the
+//    airport's, and the next ask after it used to go to whichever direction
+//    polled first, which for a board that asks for departures and then
+//    arrivals is always departures. With departures refused and arrivals
+//    answering, the arrivals were asked once in four hours: their list aged
+//    to the three-hour limit and then went dark, at an airport that was
+//    answering. So the record names the direction that was refused, and a
+//    board that is held on ANOTHER direction leaves a mark on it (wait).
+//    When the ten minutes end with that mark set, the refused direction
+//    stands aside for FEED_REFUSAL_TURN_S more (one board poll and some
+//    slack), so the direction that was waiting asks first. A good answer
+//    starts no hold; a refusal starts the ten minutes again, in ITS name, so
+//    two refused directions take turns. With no other direction waiting
+//    there is no turn to give, and the refused one asks at ten minutes.
+//    The promise this keeps is the one made in writing: after a refusal the
+//    airport is not asked for ten minutes. A direction it answers is asked
+//    at its usual interval while no refusal is being held.
+//    A LATER DAY REFUSED BESIDE AN ANSWERED TODAY (feedVerdict) is held more
+//    narrowly: for the ten minutes that direction's later day is not asked
+//    again (feedLaterDay leaves it out, as it does a refused one), while
+//    today, which the airport is answering, is asked at its usual interval.
+//    The time of that refusal rides in the shared copy itself ("lr"), so it
+//    is one hold for every colo and costs no key. A far-end lookup keeps its
+//    own such hold in the airport's key ("later"), which only far-end
+//    lookups honour.
+//    WHAT A HELD REFUSAL IS NOT: evidence. One refused request still writes
+//    nothing to feed health (rule 4). A held answer keeps the run of failures
+//    going without adding to it, so the feed is written "blocked" when a
+//    SECOND ask is refused too, dated from the first; it docks 30 minutes
+//    after that first refusal, as before. The silence one run may hold is
+//    longer for these airports (feedFailGapMs): two asks of one direction
+//    can be sixteen minutes apart, and an isolate that served none of the
+//    held polls between them must still see one outage.
+//    Moncton's fast path (FEED_FAST) is outside this, as it is outside the
+//    shared backoff.
 // No cron: tests/provider-ban.test.js forbids one in this worker, and the
 // dock poll every board already makes is the clock.
 // ════════════════════════════════════════════════════════════════════════════
 const FEED_ALS = new AsyncLocalStorage();
+// THE NAME THIS READER GIVES. The airports that refuse the Worker by a general
+// anti-bot rule (Toronto Pearson, Reagan National, Dulles, Vancouver,
+// Manchester) are asked under this exact User-Agent and nothing that passes
+// for a browser or for a visit from the airport's own page: no browser
+// User-Agent, no Referer, no Origin, no client hints. It is the name given to
+// each airport in writing, so what the airport sees in its logs is what it
+// was told to look for, and it can allow it or refuse it by name.
+const FEED_READER_UA = "OrionConnected-FIDS/1.0 (+https://fids.orionconnected.com)";
 const FEED_LASTGOOD_MAX_MS = 3 * 3600 * 1000;
 const FEED_SHARE_DEFAULT_S = 180;
 // Feeds that publish slower than three minutes: asking them faster buys
@@ -3593,6 +3793,16 @@ const FEED_FAST_WRITE_MIN_S = 120;      // a changed fast feed is copied at most
 const FEED_FAST_REFRESH_S = 300;        // an unchanged one every 5 min
 const FEED_MEMO_OK_S = 60;              // per-isolate reuse of a good answer
 const FEED_BACKOFF_S = { error: 60, blocked: 120 };   // the least wait before asking a failing feed again (feedBackoffS)
+// Rule 7 — the airports that refuse this Worker by a standing anti-bot rule,
+// and have been told in writing how the reader behaves: one refusal, and the
+// airport is left alone for FEED_REFUSAL_HOLD_S by everything here. An
+// airport is added only with its letter; every other airport keeps the wait
+// above. FEED_REFUSAL_TURN_S: how long the refused direction then stands
+// aside for a direction that was kept waiting (a board asks every five
+// minutes, so six lets it go first).
+const FEED_REFUSAL_HOLD = { YYZ: true, DCA: true, IAD: true, YVR: true, MAN: true };
+const FEED_REFUSAL_HOLD_S = 600;
+const FEED_REFUSAL_TURN_S = 360;
 const FEED_FAIL_CONFIRM_MS = 3 * 60000;
 // The longest silence inside ONE run of failures. A board asks for its
 // airport every 5 minutes (fids-core.js fetchLive), and an airport with one or
@@ -3603,12 +3813,24 @@ const FEED_FAIL_CONFIRM_MS = 3 * 60000;
 // another's seen as a newer shared copy). Two blips half an hour apart are
 // still two blips.
 const FEED_FAIL_GAP_MS = 12 * 60000;
+// Rule 7 — at an airport held for its refusals the asks themselves are ten to
+// sixteen minutes apart (the hold, then the turn), and the poll that makes
+// the next one can land a board poll later still. A run there survives the
+// hold, the turn and two board polls, so an isolate that met two refusals in
+// a row and served none of the held polls between them (another isolate did)
+// still counts one outage. Under half an hour: two blips half an hour apart
+// are still two blips.
+function feedFailGapMs(code) {
+  return feedRefusalHeld(code) ? (FEED_REFUSAL_HOLD_S + FEED_REFUSAL_TURN_S + 2 * 300) * 1000 : FEED_FAIL_GAP_MS;
+}
+__name(feedFailGapMs, "feedFailGapMs");
 const FEED_AUTODOCK_MS = 30 * 60000;
 const FEED_PROBE_EVERY_MS = 10 * 60000;
 const FEED_UNDOCK_OKS = 2;
 const FEED_OK_SPACING_MS = 60000;       // two screens asking at once are not "two in a row"
 const FEED_HEALTH_KEY = "feed-health";
 const FEED_FAIL_PREFIX = "fx:v1:";      // FIDS_LIVE_FLIGHTS: the shared backoff, one small key per airport and direction
+const FEED_REFUSED_PREFIX = "fr:v1:";   // FIDS_LIVE_FLIGHTS: the last refusal, one small key per airport (rule 7)
 // Airports a blocked feed does not take off the air by itself, with the reason.
 // Moncton has a second source (the webhook cache answers its window URL) and
 // stream 1 is pinned to it: docking it would turn that stream into a tour.
@@ -3699,6 +3921,14 @@ async function feedLaterDay(fn, tz, day) {
   const outer = FEED_ALS.getStore();
   const from = tz && day ? feedDayStartMs(tz, day) : null;
   const scope = { notes: outer && Array.isArray(outer.notes) ? outer.notes : [], later: true, day: day || null, from, mine: [] };
+  // Rule 7 — a later day of this airport was refused inside the last ten
+  // minutes: it is not asked again yet. The day is left out exactly as a
+  // refused one is (not whole), and the mark says it was held, not asked.
+  if (outer && outer.laterHeld) {
+    // The refusal's own words stay with the day it is still left out for.
+    FEED_ALS.run(scope, () => feedNote("blocked", outer.laterHeld.why || "recent refusal (held)", { held: true }));
+    return { value: null, whole: false };
+  }
   let value = null, threw = false;
   try { value = await FEED_ALS.run(scope, fn); }
   catch (e) {
@@ -4058,11 +4288,12 @@ __name(feedShareS, "feedShareS");
 /**
  * How long a failure stands before the airport is asked again, in seconds. A
  * block is asked no more often than a healthy feed is (its share interval:
- * a bot manager that refused us a minute ago will refuse us again); an error
- * (a timeout, a 5xx) is asked again after a minute.
+ * a bot manager that refused us a minute ago will refuse us again), and at an
+ * airport held for its refusals (rule 7) not for ten minutes; an error (a
+ * timeout, a 5xx) is asked again after a minute.
  */
 function feedBackoffS(code, state) {
-  if (state === "blocked") return Math.max(FEED_BACKOFF_S.blocked, feedShareS(code));
+  if (state === "blocked") return Math.max(feedRefusalHeld(code) ? FEED_REFUSAL_HOLD_S : FEED_BACKOFF_S.blocked, feedShareS(code));
   return FEED_BACKOFF_S[state] || 60;
 }
 __name(feedBackoffS, "feedBackoffS");
@@ -4074,6 +4305,188 @@ const _feedMemo = new Map();
 const _feedFailSeen = new Map();
 const _feedPartialSeen = new Map();
 const _feedProbeAt = new Map();
+const _feedRefused = new Map();
+/**
+ * Rule 7 — the refusal among these labelled answers, if any: the first one
+ * that still counts (not answered by a later step, feedSupersede; not the
+ * mark of a day left unasked, `held`), from index `from` on. Returns
+ * { why, later } or null; later is true when every refusal was a later
+ * day's (today answered, feedVerdict).
+ */
+function feedRefusalIn(notes, from) {
+  const hit = (notes || []).slice(from || 0).filter((n) => n && n.state === "blocked" && !n.superseded && !n.held);
+  if (!hit.length) return null;
+  return { why: String(hit[0].why || "").slice(0, 80), later: hit.every((n) => !!n.later) };
+}
+__name(feedRefusalIn, "feedRefusalIn");
+/** Rule 7 — is this airport one that is left alone after a refusal? */
+function feedRefusalHeld(code) {
+  const c = String(code || "").toUpperCase();
+  return !!c && !!FEED_REFUSAL_HOLD[c] && !FEED_FAST[c];
+}
+__name(feedRefusalHeld, "feedRefusalHeld");
+/** Rule 7 — where one data centre keeps the refusal, in its edge cache. */
+function feedRefusedUrl(code) { return `https://authority-feeds/refused/${String(code || "").toLowerCase()}`; }
+__name(feedRefusedUrl, "feedRefusedUrl");
+/** Rule 7 — a refusal record as read from anywhere, or null when it is not one or is over at `now`. */
+function feedRefusedRec(r, now) {
+  if (!r || typeof r !== "object" || typeof r.at !== "number" || !(r.at <= now)) return null;
+  if (now - r.at >= (FEED_REFUSAL_HOLD_S + FEED_REFUSAL_TURN_S) * 1000) return null;
+  const dir = /^(dep|arr|all)$/.test(String(r.dir || "")) ? String(r.dir) : null;
+  return { at: r.at, why: String(r.why || "").slice(0, 80), later: !!r.later, dir, wait: !!(r.wait || r.w) };
+}
+__name(feedRefusedRec, "feedRefusedRec");
+/**
+ * Rule 7 — the refusal this airport is still being left alone for at `now`,
+ * as it stands for a caller asking for `dir` (none: the airport as a whole):
+ * { at, why, later, dir, wait, until } or null.
+ *   - for FEED_REFUSAL_HOLD_S after a refusal: for every caller;
+ *   - for FEED_REFUSAL_TURN_S more: for the direction that was refused, when
+ *     another direction was kept waiting by it (wait), so that one asks first.
+ * later: only a later day was refused, to a far-end lookup; only far-end
+ * lookups leave their later days unasked for it (feedFarAsk). The boards'
+ * own later-day hold is per direction, in the shared copy (feedGuard).
+ * Read from this isolate's memory, then this data centre's edge cache, then
+ * the shared key; the newest refusal of today among them is the one that
+ * stands. Only for an airport in FEED_REFUSAL_HOLD, never for a fast path.
+ * A record dated ahead of this clock is no evidence and is ignored.
+ */
+async function feedRefusedHold(env, code, now, dir) {
+  code = String(code || "").toUpperCase();
+  if (!feedRefusalHeld(code)) return null;
+  const HOLD = FEED_REFUSAL_HOLD_S * 1000, TURN = FEED_REFUSAL_TURN_S * 1000;
+  const d = dir == null ? null : feedHealthDir(dir);
+  const until = (r) => r.at + HOLD + (!r.later && r.wait && d && r.dir === d ? TURN : 0);
+  const mine = feedRefusedRec(_feedRefused.get(code), now);
+  if (!mine) _feedRefused.delete(code);
+  // Inside the ten minutes of a refusal met or already read here: held, with
+  // nothing more to look up.
+  if (mine && !mine.later && now - mine.at < HOLD) return { ...mine, until: until(mine) };
+  let edge = null, far = null;
+  try {
+    const hit = typeof caches !== "undefined" && caches.default ? await caches.default.match(new Request(feedRefusedUrl(code))) : null;
+    if (hit) edge = feedRefusedRec(await hit.json(), now);
+  } catch (e) { edge = null; }
+  const kv = env && env.FIDS_LIVE_FLIGHTS;
+  try { far = kv ? feedRefusedRec(await kv.get(FEED_REFUSED_PREFIX + code, { type: "json", cacheTtl: 30 }), now) : null; } catch (e) { far = null; }
+  // The newest refusal of today; the same refusal read twice keeps its mark.
+  let today = null, late = null;
+  for (const r of [mine, edge, far]) {
+    if (!r) continue;
+    if (r.later) { if (!late || r.at > late.at) late = r; continue; }
+    if (!today || r.at > today.at) today = r;
+    else if (r.at === today.at && r.wait && !today.wait) today = { ...today, wait: true };
+  }
+  if (today) _feedRefused.set(code, today);
+  if (today && until(today) > now) return { ...today, until: until(today) };
+  if (late && now - late.at < HOLD) {
+    if (!today) _feedRefused.set(code, late);
+    return { ...late, until: late.at + HOLD };
+  }
+  return null;
+}
+__name(feedRefusedHold, "feedRefusedHold");
+/**
+ * Rule 7 — write a refusal record where the others read it: this data
+ * centre's edge cache (there at once, for every isolate in it) and the shared
+ * key (every data centre, in about a minute). Both gone by themselves when
+ * the hold and the turn are over.
+ */
+function feedRefusedWrite(env, ctx, code, rec, now) {
+  const leftS = Math.max(1, Math.ceil((rec.at + (FEED_REFUSAL_HOLD_S + FEED_REFUSAL_TURN_S) * 1000 - now) / 1000));
+  const body = JSON.stringify({ v: 1, at: rec.at, why: rec.why, ...(rec.later ? { later: 1 } : {}), ...(rec.dir ? { dir: rec.dir } : {}), ...(rec.wait ? { w: 1 } : {}) });
+  const jobs = [];
+  try {
+    if (typeof caches !== "undefined" && caches.default) {
+      jobs.push(Promise.resolve(caches.default.put(new Request(feedRefusedUrl(code)),
+        new Response(body, { headers: { "Content-Type": "application/json", "Cache-Control": `max-age=${leftS}` } }))).catch(() => {}));
+    }
+  } catch (e) {}
+  const kv = env && env.FIDS_LIVE_FLIGHTS;
+  if (kv) jobs.push(kv.put(FEED_REFUSED_PREFIX + code, body, { expirationTtl: leftS + 60 }).catch(() => {}));
+  if (!jobs.length) return null;
+  const w = Promise.all(jobs);
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(w);
+  return w;
+}
+__name(feedRefusedWrite, "feedRefusedWrite");
+/**
+ * Rule 7 — this airport refused an ask for `dir` made at `now`: remembered
+ * here and written for every other isolate. A later day's refusal never
+ * replaces a refusal of today that is still being held.
+ */
+function feedRefusedMark(env, ctx, code, now, refusal, dir) {
+  code = String(code || "").toUpperCase();
+  if (!feedRefusalHeld(code) || !refusal) return null;
+  const had = _feedRefused.get(code);
+  if (refusal.later && had && !had.later && now - had.at < FEED_REFUSAL_HOLD_S * 1000) return null;
+  const rec = { at: now, why: String(refusal.why || "").slice(0, 80), later: !!refusal.later, dir: dir == null ? null : feedHealthDir(dir), wait: false };
+  _feedRefused.delete(code);
+  _feedRefused.set(code, rec);
+  while (_feedRefused.size > 200) _feedRefused.delete(_feedRefused.keys().next().value);
+  return feedRefusedWrite(env, ctx, code, rec, now);
+}
+__name(feedRefusedMark, "feedRefusedMark");
+/**
+ * Rule 7 — a board asking for `dir` has just been held by a refusal of
+ * ANOTHER direction: the record is marked (once per isolate that learns of
+ * it), so the refused direction stands aside when the ten minutes end and
+ * this one asks first (feedRefusedHold). Nothing is marked for the refused
+ * direction itself, for a refusal that names no direction, or past the ten
+ * minutes.
+ */
+function feedRefusedWait(env, ctx, code, hold, dir, now) {
+  const d = feedHealthDir(dir);
+  if (!hold || hold.later || hold.wait || !hold.dir || hold.dir === d || now - hold.at >= FEED_REFUSAL_HOLD_S * 1000) return null;
+  const rec = _feedRefused.get(code);
+  if (!rec || rec.at !== hold.at || rec.later) return null;
+  rec.wait = true;
+  return feedRefusedWrite(env, ctx, code, rec, now);
+}
+__name(feedRefusedWait, "feedRefusedWait");
+/**
+ * Rule 7 — a refusal being held is not a new failure. It keeps this
+ * isolate's run of failures going (so a second refusal, ten minutes on, is
+ * the same outage as the first and is dated from it) and adds nothing to it:
+ * nothing is written to feed health for an answer nobody asked the airport
+ * for. `since`: when the held refusal was met, for an isolate that only ever
+ * saw it held.
+ */
+function feedRefusedKeep(code, since, now) {
+  const s = _feedFailSeen.get(code);
+  if (s) s.last = now;
+  else if (typeof since === "number") _feedFailSeen.set(code, { since, last: now });
+}
+__name(feedRefusedKeep, "feedRefusedKeep");
+/**
+ * Rule 7 for an ask made outside the guard (a far-end lookup: /fararr,
+ * /acinfo, the operator evidence). While the airport is being left alone it
+ * is not asked: the answer is null, labelled "blocked", which every caller
+ * already reads as "unavailable". While only its later days are, fn runs
+ * with those left out. A refusal among the answers fn gets is remembered
+ * for everyone. dir: the direction asked for, when the caller knows it (the
+ * refused direction's turn is honoured, and a refusal met is in its name).
+ * An airport outside FEED_REFUSAL_HOLD is asked as it always was.
+ */
+async function feedFarAsk(env, code, fn, dir) {
+  code = String(code || "").toUpperCase();
+  if (!feedRefusalHeld(code)) return fn();
+  const now = Date.now();
+  const hold = await feedRefusedHold(env, code, now, dir);
+  if (hold && !hold.later) {
+    feedNote("blocked", "recent refusal (held)", { held: true });
+    return null;
+  }
+  const outer = FEED_ALS.getStore();
+  const notes = outer && Array.isArray(outer.notes) ? outer.notes : [];
+  const from = notes.length;
+  try { return await FEED_ALS.run({ ...(outer || {}), notes, ...(hold ? { laterHeld: { why: hold.why } } : {}) }, fn); }
+  finally {
+    const refusal = feedRefusalIn(notes, from);
+    if (refusal) { try { await feedRefusedMark(env, null, code, now, refusal, dir); } catch (e) {} }
+  }
+}
+__name(feedFarAsk, "feedFarAsk");
 /**
  * This isolate saw the feed good as of `at`, by any road: its own answer, the
  * memo, or the shared copy another isolate wrote. A run of failures that began
@@ -4109,7 +4522,7 @@ function _feedMemoSet(k, res, ttlS, now) {
   while (_feedMemo.size > 12) _feedMemo.delete(_feedMemo.keys().next().value);
 }
 /** Test hook: forget every per-isolate memory. */
-function _feedResetMemory() { _feedMemo.clear(); _feedFailSeen.clear(); _feedPartialSeen.clear(); _feedProbeAt.clear(); }
+function _feedResetMemory() { _feedMemo.clear(); _feedFailSeen.clear(); _feedPartialSeen.clear(); _feedProbeAt.clear(); _feedRefused.clear(); }
 __name(_feedResetMemory, "_feedResetMemory");
 
 /**
@@ -4132,6 +4545,7 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
   const now = Date.now();
   const key = `fg:v1:${code}:${slot}:${dir}`;
   const fast = !!FEED_FAST[code];
+  const held7 = feedRefusalHeld(code);    // rule 7 applies to this airport
   const shareS = feedShareS(code);
   const rowsOf = opts.rows || ((p) => (Array.isArray(p) ? p.length : 0));
   if (!opts.force && !fast) {
@@ -4141,6 +4555,10 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
       // v23998 — a failure held here is still this isolate seeing the feed
       // fail: it keeps the run of failures going (feedHealthNote writes only
       // on a change), so a longer hold does not hide an outage from the health.
+      // Rule 7 — except a refusal at an airport held for them: held ten
+      // minutes, it keeps the run going and is no new evidence of one
+      // (feedRefusedKeep).
+      else if (m.failure === "blocked" && held7) feedRefusedKeep(code, null, now);
       else if (m.failure) feedHealthNote(env, ctx, code, m.failure, now, [{ state: m.failure, why: "recent failure (held)" }], m.asOf || null, null, dir);
       // Rule 6: a held failure never serves its copy past the limit.
       return feedHeldResult(m, now);
@@ -4157,15 +4575,37 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
     _feedMemoSet(key, res, Math.min(FEED_MEMO_OK_S, shareS - Math.floor((now - doc.at) / 1000)), now);
     return res;
   }
+  // Rule 7 — THE AIRPORT REFUSED WITHIN THE LAST TEN MINUTES: IT IS NOT ASKED.
+  // Whichever direction, colo or lookup met the refusal, this answer is the
+  // failed one: the last good list with its time, or nothing. It keeps the
+  // run of failures going and adds nothing to it (feedRefusedKeep). The same
+  // answer goes to the refused direction a little longer when another one
+  // was kept waiting (the turn, feedRefusedHold), and a board held here on
+  // another direction is what marks the record as waited on
+  // (feedRefusedWait; not a far-end lookup riding on the boards, acceptS).
+  // The dock probe (force) is held by feedDockAuto, before it starts one.
+  const hold = held7 ? await feedRefusedHold(env, code, now, dir) : null;
+  if (hold && !hold.later && !opts.force) {
+    feedRefusedKeep(code, hold.at, now);
+    if (!opts.acceptS) {
+      const w = feedRefusedWait(env, ctx, code, hold, dir, now);
+      if (w && !(ctx && typeof ctx.waitUntil === "function")) await w;
+    }
+    const res = feedFailedResult(doc, "blocked", now, null, hold.why || "recent refusal (held)");
+    _feedMemoSet(key, res, Math.max(1, Math.ceil((hold.until - now) / 1000)), now);
+    return res;
+  }
   // v23998 — THE BACKOFF IS SHARED TOO. A failure is written to its own small
   // key (FEED_FAIL_PREFIX, one write per upstream ask that failed, gone by
   // itself) and, once it is a second failure in a row, every colo honours it
   // for feedBackoffS: an airport that keeps refusing us is asked about as
   // often as a healthy one is, not once per isolate per two minutes. A single
-  // refusal is held only by the isolate that met it, so one blip does not keep
-  // every screen on the last good list for five minutes. A good answer newer
-  // than the failure (the shared copy) ends it. Never for the dock probe
-  // (force) or a fast path.
+  // refusal or outage is held only by the isolate that met it, so one blip
+  // does not keep every screen on the last good list for five minutes. At an
+  // airport held for its refusals (rule 7) a refusal never gets this far
+  // inside its ten minutes: it is held above, for the whole airport, from the
+  // first one. A good answer newer than the failure (the shared copy) ends
+  // it. Never for the dock probe (force) or a fast path.
   const failKey = `${FEED_FAIL_PREFIX}${code}:${slot}:${dir}`;
   let lastFail = null;
   if (kv && !opts.force && !fast) {
@@ -4175,19 +4615,38 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
       && (!doc || doc.at < f.at) ? f : null;
     lastFail = fl;
     const holdMs = fl ? feedBackoffS(code, fl.state) * 1000 - (now - fl.at) : 0;
-    if (fl && (fl.n || 1) >= 2 && holdMs > 0) {
-      feedHealthNote(env, ctx, code, fl.state, now, [{ state: fl.state, why: fl.why || "recent failure (shared)" }], doc ? doc.at : null, null, dir);
+    // Rule 7 — at an airport held for its refusals, a refused answer that
+    // left no airport-wide hold (today empty and only a later day refused)
+    // is still held by every colo from the first one, for this direction,
+    // and is no new evidence while held.
+    const first7 = fl && fl.state === "blocked" && held7;
+    if (fl && (fl.n || 1) >= (first7 ? 1 : 2) && holdMs > 0) {
+      if (first7) feedRefusedKeep(code, fl.at, now);
+      else feedHealthNote(env, ctx, code, fl.state, now, [{ state: fl.state, why: fl.why || "recent failure (shared)" }], doc ? doc.at : null, null, dir);
       // The failure remembers the airport's own stamp, when it had one (rule 5).
       const res = feedFailedResult(doc, fl.state, now, typeof fl.d === "number" ? fl.d : null, fl.why);
       _feedMemoSet(key, res, Math.ceil(holdMs / 1000), now);
       return res;
     }
   }
-  const store = { notes: [] };
+  // Rule 7 — this direction's later day was refused inside the last ten
+  // minutes (the shared copy says when, "lr"): today is asked as usual and
+  // the later day is left out unasked (feedLaterDay).
+  const laterAt = held7 && doc && typeof doc.lr === "number" && doc.lr <= now && now - doc.lr < FEED_REFUSAL_HOLD_S * 1000 ? doc.lr : null;
+  const store = { notes: [], ...(laterAt != null ? { laterHeld: { why: doc.lw || "" } } : {}) };
   let payload = null, threw = null;
   try { payload = await FEED_ALS.run(store, producer); } catch (e) { threw = e; payload = null; }
   const rows = payload == null ? null : rowsOf(payload);
   const state = feedVerdict(rows, store.notes, threw);
+  // Rule 7 — a refusal of today in what was just asked starts the ten
+  // minutes for the whole airport, in this direction's name. The probe's
+  // refusal counts too: it was an ask like any other. A later day's refusal
+  // is kept with the copy, below.
+  const refusal = held7 ? feedRefusalIn(store.notes, 0) : null;
+  if (refusal && !refusal.later) {
+    const w = feedRefusedMark(env, ctx, code, now, refusal, dir);
+    if (w && !(ctx && typeof ctx.waitUntil === "function")) await w;
+  }
   if (state === "ok") {
     if (payload == null) payload = opts.empty ? opts.empty() : [];
     const n = rowsOf(payload);
@@ -4221,7 +4680,11 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
         ? (changed ? age >= FEED_FAST_WRITE_MIN_S * 1000 : age >= FEED_FAST_REFRESH_S * 1000)
         : (changed || age >= shareS * 1000);
       if (due) {
-        const w = kv.put(key, `{"v":1,"at":${now},"h":${JSON.stringify(h)},"n":${n},${partial ? '"pt":1,' : ""}"p":${text}}`,
+        // Rule 7: when this direction's later day was refused, and in what
+        // words. Set by a refusal just met; carried while it is being held.
+        const lr = !partial ? null : refusal ? { at: now, why: refusal.why } : laterAt != null ? { at: laterAt, why: String(doc.lw || "") } : null;
+        const held = lr ? `"lr":${lr.at},"lw":${JSON.stringify(lr.why.slice(0, 80))},` : "";
+        const w = kv.put(key, `{"v":1,"at":${now},"h":${JSON.stringify(h)},"n":${n},${partial ? '"pt":1,' : ""}${held}"p":${text}}`,
           { expirationTtl: Math.ceil(FEED_LASTGOOD_MAX_MS / 1000) + 600 }).catch(() => {});
         if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(w); else await w;
       }
@@ -4246,12 +4709,13 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
     // The count of failures in a row, any colo's: a good answer since (a newer
     // shared copy) or a long silence starts it again. A first failure is held
     // here only as long as before (FEED_BACKOFF_S); a repeated one as long as
-    // every colo holds it (feedBackoffS).
-    const n = lastFail && now - lastFail.at <= FEED_FAIL_GAP_MS ? (lastFail.n || 1) + 1 : 1;
-    _feedMemoSet(key, res, n >= 2 ? feedBackoffS(code, state) : (FEED_BACKOFF_S[state] || 60), now);
+    // every colo holds it (feedBackoffS); a refusal at an airport held for
+    // them (rule 7) that long from the first.
+    const n = lastFail && now - lastFail.at <= feedFailGapMs(code) ? (lastFail.n || 1) + 1 : 1;
+    _feedMemoSet(key, res, n >= 2 || (state === "blocked" && held7) ? feedBackoffS(code, state) : (FEED_BACKOFF_S[state] || 60), now);
     if (kv) {
       const w = kv.put(failKey, JSON.stringify({ v: 1, at: now, n: Math.min(n, 99), state, why, ...(dataAt != null ? { d: dataAt } : {}) }),
-        { expirationTtl: Math.max(60, Math.ceil(FEED_FAIL_GAP_MS / 1000)) }).catch(() => {});
+        { expirationTtl: Math.max(60, Math.ceil(feedFailGapMs(code) / 1000)) }).catch(() => {});
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(w); else await w;
     }
   }
@@ -4503,12 +4967,13 @@ __name(feedHealthNext, "feedHealthNext");
  * The run of failures this answer belongs to, in this isolate. A run is one
  * outage only while it is unbroken: a good answer since it began — this
  * isolate's own, or another isolate's, seen as a shared copy newer than the
- * run (lastGoodAt) — or a silence longer than FEED_FAIL_GAP_MS ends it, and
- * this failure starts a new one. Returns { since, last }.
+ * run (lastGoodAt) — or a silence longer than FEED_FAIL_GAP_MS (feedFailGapMs:
+ * longer at an airport held for its refusals) ends it, and this failure
+ * starts a new one. Returns { since, last }.
  */
 function feedFailRun(code, now, lastGoodAt) {
   let seen = _feedFailSeen.get(code) || null;
-  if (seen && ((typeof lastGoodAt === "number" && lastGoodAt >= seen.since) || now - seen.last > FEED_FAIL_GAP_MS)) seen = null;
+  if (seen && ((typeof lastGoodAt === "number" && lastGoodAt >= seen.since) || now - seen.last > feedFailGapMs(code))) seen = null;
   if (!seen) { seen = { since: now, last: now }; _feedFailSeen.set(code, seen); }
   else seen.last = now;
   return seen;
@@ -4653,6 +5118,11 @@ async function feedDockAuto(env, ctx, now) {
     try { shared = kv ? Number(await kv.get(FEED_PROBE_PREFIX + code, { cacheTtl: 30 })) || 0 : 0; } catch (x) { shared = 0; }
     const last = Math.max(shared, _feedProbeAt.get(code) || 0, e.since || 0);
     if (now - last < FEED_PROBE_EVERY_MS) continue;
+    // Rule 7 — refused inside the last ten minutes (by a board's ask, a
+    // far-end lookup or the last probe): not probed yet, and not stamped, so
+    // the first dock poll after the ten minutes starts the probe.
+    const held = await feedRefusedHold(env, code, now);
+    if (held && !held.later) continue;
     _feedProbeAt.set(code, now);
     const stamp = kv
       ? kv.put(FEED_PROBE_PREFIX + code, String(now), { expirationTtl: Math.ceil(FEED_PROBE_EVERY_MS / 1000) * 3 }).catch(() => {})
@@ -5872,7 +6342,9 @@ __name(seaFarIata, "seaFarIata");
 // 2026-11-18 — THE WALL HOLDS, AND IS LEFT STANDING. The Worker is refused
 // as curl was (both directions "blocked" in that day's capture of every
 // board). Nothing here is changed to get round it; the board says "Live data
-// unavailable", and the way back is the airport's permission.
+// unavailable", and the way back is the airport's permission. The request
+// goes out under the reader's own name (FEED_READER_UA), the one given to the
+// airport in writing.
 function yvrParseFeed(jsonText, dir, nowMs) {
   const out = [];
   let j; try { j = JSON.parse(jsonText); } catch (e) { return out; }
@@ -6992,17 +7464,29 @@ __name(ediParseFeed, "ediParseFeed");
 // departures[] arrays; local ET strings with no offset; mwaaTime is the
 // revision. Parameterized by home code since Reagan and Dulles are byte
 // -identical in shape.
-// The edge in front of both sites tends to refuse datacenter egress on the
-// OrionConnected UA; a mainstream browser UA got the JSON through when this
-// was written (September 2026). The origin also answers 401 to a request
-// without the cookie the site's own page sets (flight-info=1), sent below.
+// THE COOKIE, AND WHAT IT IS. The origin answers 401 to a request without
+// the cookie flight-info=1, and that cookie is the one the site's own flight
+// page sets in a visitor's browser: it marks a visitor who came through that
+// page. It is sent (MWAA_FEED_HEADERS) for one reason, which is that the
+// endpoint does not answer with its JSON without it. It is a fixed, public
+// value, the same for everyone; it is not a session and not a login. But it
+// is not a neutral parameter either, and nothing here calls it one: the
+// reader has not opened the page, and sends what the page would have set.
+// So it is said, here and in docs/AIRPORT-FEED-NOTICE.md, and both airports
+// are to be told of it in the same letter that names the reader. If that
+// cannot be said to them, the cookie goes (one line, MWAA_FEED_HEADERS) and
+// the 401 is taken for what it is, a refusal.
+// From September 2026 this feed was asked under a mainstream browser
+// User-Agent, because the edge refused the reader's own. That is gone
+// (2026-11-18): both airports are asked under FEED_READER_UA, the name given
+// to them in writing, and a refusal of that name is a refusal.
 // 2026-11-18 — REFUSED AGAIN, AND LEFT REFUSED. Both sites (one platform,
 // Cloudflare in front of it now) refuse this Worker's requests while the
 // same request from a home connection is answered: the feed is up and its
 // shape unchanged, and the parser reads it. Nothing here is changed to get
 // round that: no other header, no relay, no second source. The boards say
 // "Live data unavailable", and the way back is the airports' permission.
-const MWAA_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
+const MWAA_FEED_HEADERS = { "Cookie": "flight-info=1", "User-Agent": FEED_READER_UA };
 const MWAA_STATUS = { INGATE: "arrived", ARRIVED: "arrived", INAIR: "active", ENROUTE: "active", SCHEDULED: "scheduled", DEPARTED: "departed", OUTGATE: "departed", CANCELLED: "cancelled", CANCELED: "cancelled", DELAYED: "delayed", DIVERTED: "diverted", BOARDING: "boarding" };
 function mwaaStatus(s) {
   const k = String(s || "").toUpperCase().replace(/[^A-Z]/g, "");
@@ -7133,7 +7617,8 @@ __name(mciParseFeed, "mciParseFeed");
 // Worker away since September (both directions "blocked" in that day's
 // capture of every board). Nothing here is changed to get round it; the
 // board says "Live data unavailable", and the way back is the airport's
-// permission.
+// permission. The request names its reader (FEED_READER_UA); until
+// 2026-11-18 it carried no User-Agent at all.
 const MAN_ICAO_IATA = {
   EZY: "U2", RYR: "FR", TOM: "BY", BAW: "BA", VIR: "VS", EXS: "LS", DLH: "LH",
   KLM: "KL", AFR: "AF", UAE: "EK", QTR: "QR", THY: "TK", SWR: "LX", TAP: "TP",
@@ -7209,7 +7694,9 @@ async function manFetch(dir) {
   try {
     const r = await feedFetch("https://d3ebfrkw2baepa.cloudfront.net", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      // Content-Type and Accept are the GraphQL call itself; the User-Agent is
+      // the reader's own name (a Worker's fetch sends none unless told to).
+      headers: { "Content-Type": "application/json", "Accept": "application/json", "User-Agent": FEED_READER_UA },
       body: JSON.stringify({ query, variables: { airportCode: "MAN", range: { startDate, endDate } } })
     }, "json");
     if (r.ok) text = await r.text();
@@ -10236,13 +10723,13 @@ const AUTHORITY_HANDLERS = {
     return f.length ? f : null;
   } },
   dca: { tz: "America/New_York", source: "dca-authority", list: async (dir, env) => {
-    const t = await fetchAuthorityText("dca/all", "https://www.flyreagan.com/arrivals-and-departures/json", '"flightnumber"', 90, { headers: { "Cookie": "flight-info=1", "User-Agent": MWAA_UA } });
+    const t = await fetchAuthorityText("dca/all", "https://www.flyreagan.com/arrivals-and-departures/json", '"flightnumber"', 90, { headers: MWAA_FEED_HEADERS });
     if (!t) return null;
     const f = mwaaParseFeed(t, dir, "DCA", Date.now());
     return f.length ? f : null;
   } },
   iad: { tz: "America/New_York", source: "iad-authority", list: async (dir, env) => {
-    const t = await fetchAuthorityText("iad/all", "https://www.flydulles.com/arrivals-and-departures/json", '"flightnumber"', 90, { headers: { "Cookie": "flight-info=1", "User-Agent": MWAA_UA } });
+    const t = await fetchAuthorityText("iad/all", "https://www.flydulles.com/arrivals-and-departures/json", '"flightnumber"', 90, { headers: MWAA_FEED_HEADERS });
     if (!t) return null;
     const f = mwaaParseFeed(t, dir, "IAD", Date.now());
     return f.length ? f : null;
@@ -10371,7 +10858,7 @@ const AUTHORITY_HANDLERS = {
     return f.length ? f : null;
   } },
   yvr: { tz: "America/Vancouver", source: "yvr-authority", list: async (dir, env) => {
-    const t = await fetchAuthorityText("yvr/all", "https://www.yvr.ca/en/_api/Flights?$orderby=FlightScheduledTime", '"FlightType"', 120);
+    const t = await fetchAuthorityText("yvr/all", "https://www.yvr.ca/en/_api/Flights?$orderby=FlightScheduledTime", '"FlightType"', 120, { headers: { "User-Agent": FEED_READER_UA } });
     if (!t) return null;
     const f = yvrParseFeed(t, dir, Date.now());
     return f.length ? f : null;
@@ -11044,16 +11531,18 @@ __name(handleMcoFids, "handleMcoFids");
 // the browser (fetch throws "Failed to fetch"). It also sits behind Imperva.
 // This route fetches it SERVER-SIDE (no browser CORS restriction), merging
 // today + tomorrow for the direction, and returns the raw { list:[...] } to
-// the board — which already maps each row via yyzToAdbFlight(). We send
-// browser-ish headers (User-Agent / Referer / Accept) to look like the
-// airport's own site and give Imperva the best chance of letting us through.
+// the board — which already maps each row via yyzToAdbFlight().
+// 2026-11-18 — THE REQUEST SAYS WHO IS ASKING. It used to carry a Chrome
+// User-Agent, a browser's Accept and Accept-Language, and the Referer and
+// Origin of Pearson's own departures page, so as to pass for a visit from
+// that page. All of that is gone: the request names its reader
+// (FEED_READER_UA, the name given to the airport in writing) and asks for
+// JSON, and nothing else. If Pearson refuses that name, the board says so;
+// nothing is put back to get round the refusal.
 const YYZ_FEED_BASE = "https://www.torontopearson.com/api/flightsapidata/getflightlist";
 const YYZ_FEED_HEADERS = {
-  "Accept": "application/json, text/plain, */*",
-  "Accept-Language": "en-CA,en;q=0.9",
-  "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36",
-  "Referer": "https://www.torontopearson.com/en/departures",
-  "Origin": "https://www.torontopearson.com"
+  "Accept": "application/json",
+  "User-Agent": FEED_READER_UA
 };
 
 // GET /flights/yyz?direction=dep|arr  (or Departure|Arrival)
@@ -12050,6 +12539,592 @@ async function handleOskyPos(request, env, url, now = Date.now()) {
   return answer(body);
 }
 
+// v24169 — THE /adsb/ LOOKUP AS A FUNCTION, so the Moncton arrival sweep
+// (yqmArrSweep) asks Flightradar24 through exactly the path a screen does:
+// the same edge and KV answers (adsbans), the same budget gates, the same
+// acmem record under the number asked. `info`, when given, is told whether
+// FR24 was asked (asked), and the row picked and whether it is the flight
+// asked for (row, match). The answer is unchanged.
+async function adsbAnswer(env, ctx, kind, subject, _near, origin, info) {
+  // v23254 — 40s, up from 20. The boards refresh telemetry on a 45s
+  // clock, so a 20s edge TTL meant nearly every poll was a cache MISS
+  // that hit the community feeds; doubling the TTL halves our request
+  // volume against per-IP throttles for no visible staleness.
+  // v23907 — 180 s, up from 90. A position for a flying aeroplane costs 8
+  // FR24 credits and the daily allowance is paced (~80 credits an hour for
+  // every screen together): at 90 s one tracked flight cost ~320 an hour
+  // per Cloudflare location, four times the whole hourly budget, so most
+  // lookups were skipped and few flights got a position, a type or a
+  // track. The map's glide dead-reckons between fixes, so a fix every
+  // three minutes still moves smoothly, and the flown track still traces
+  // the real path.
+  const ADSB_TTL = 180;
+  // How long an all-providers-failed answer is remembered. Without this,
+  // every board poll re-hammered feeds that were ALREADY rate-limiting
+  // us (observed, morning of 2026-08-25: all three upstreams 429 — no
+  // altimeter, no reg, no inbound panel), which keeps the throttle
+  // pinned. Short on purpose: recovery is only ever this far away.
+  const ADSB_NEG_TTL = 30;
+  // ── AN AIRCRAFT THAT IS NOT TRANSMITTING WILL STILL NOT BE IN 90 SECONDS
+  //
+  // The ring returns on ANY ok response, including one carrying zero
+  // aircraft, and that empty answer was cached at ADSB_TTL — 90 seconds,
+  // a value chosen for how fast a POSITION goes stale. But an empty answer
+  // is not a stale position, it is the absence of one, and the commonest
+  // reason for it is an aircraft sitting on a stand. Those sit for hours.
+  //
+  // So every board poll re-asked, and because FR24 is tried ahead of the
+  // ring, every re-ask was a paid call that could only ever return nothing.
+  // One flight, two hours on stand, roughly four callsign/reg variants
+  // tried: 80 lookups per variant, ~320 credits, to establish that a
+  // parked aeroplane is parked. That is where the 80% empty-response rate
+  // in the account's usage figures comes from.
+  //
+  // Five minutes rather than ten: the cost curve is already flat by then
+  // (80 calls -> 24), and the exposure is that a departure which starts
+  // transmitting just after a miss was cached waits up to this long for
+  // its aircraft panel. Five minutes of that is tolerable; ten is not.
+  //
+  // Deliberately NOT applied to the all-providers-failed path above, which
+  // keeps ADSB_NEG_TTL: a 429 wants to be retried soon, and conflating
+  // "everyone is rate-limiting us" with "this aeroplane is parked" would
+  // turn a transient outage into a five-minute one.
+  //
+  // v24169 — TEN MINUTES NOW, for edge and KV alike. On 2026-11-19 305 of
+  // 713 FR24 answers were empty (about 1 credit each), nearly all of them an
+  // aeroplane not yet in the air, re-asked every five minutes by the screens
+  // together. The Moncton arrival sweep (yqmArrSweep) was approved on the
+  // condition that it is paid for by cutting repeats like these. What the
+  // longer hold costs: a flight that starts transmitting just after a miss
+  // waits up to ten minutes for its first fix instead of five. An arrival no
+  // longer depends on that re-ask for its tail (the sweep asks once, 10 to 40
+  // minutes out), and the board stops asking before its origin departure
+  // (_gateLegWindowOpen), so the wait falls mostly on the minutes around
+  // take-off, where the map draws the aeroplane at its origin anyway.
+  const ADSB_EMPTY_TTL = 600;
+  // v24169 review — BUT NOT FOR A NEAR ASK (a board's own inbound near the
+  // field, ?near=1). FR24 drops arrivals low on final (it lost AC7673 at
+  // 1,075 ft at YHZ), and ten minutes of a quiet answer there covers the
+  // landing roll and the whole taxi-in, so the land and taxi would run on the
+  // model alone after FR24 has the aeroplane again on the ground. A near ask
+  // keeps the old five minutes, writing and reading: the edge copy a near ask
+  // finds quiet is passed over for the KV copy, whose age is checked here.
+  const ADSB_NEAR_EMPTY_TTL = 300;
+  // v24088 — and its position is held 90 s, not 180, once it is below
+  // 10,000 ft: the approach is where a three-minute-old fix is a
+  // different place (15 km at approach speed). See fr24NearReserve.
+  const ADSB_NEAR_TTL = 90;
+  const _info = info || {};
+
+  // Shared edge cache — this is the bit that makes audience size irrelevant.
+  const cacheKey = new Request(`https://adsb-cache/fr24/${kind}/${subject}`);
+  const cache = caches.default;
+  try {
+    const hit = await cache.match(cacheKey);
+    let body = hit ? await hit.text() : "";
+    // (a near ask passes over a quiet edge copy: its age is not on it)
+    if (hit && !(_near && body.indexOf('"_quiet":true') >= 0)) {
+      // v24088 — this location's copy is older by its time here, as the
+      // KV copy below is: a fix must never come back looking newer
+      const _hAt = Number(hit.headers.get("X-Adsb-At")) || 0;
+      if (_hAt > 0) {
+        try {
+          const _hj = JSON.parse(body);
+          const _hAge = Math.max(0, Math.round((Date.now() - _hAt) / 1000));
+          if (Array.isArray(_hj.ac) && _hj.ac.length) {
+            _hj.ac.forEach((a) => { if (a && typeof a.seen_pos === "number") a.seen_pos += _hAge; });
+            body = JSON.stringify(_hj);
+          }
+        } catch (e) {}
+      }
+      _info.cache = "hit"; _info.body = body;
+      return new Response(body, { status: 200, headers: {
+        "Content-Type": "application/json", "Cache-Control": `public, max-age=${ADSB_TTL}`,
+        "X-Adsb-Cache": "hit", ...corsHeaders(origin) } });
+    }
+  } catch (e) {}
+  // v23907 — ONE ANSWER FOR EVERY SCREEN. The cache above belongs to one
+  // Cloudflare location, so the stream box (Europe) and the screens
+  // (Canada) each paid FR24 for the same aircraft. Every FR24 answer — a
+  // position, or "not transmitting" — is also kept in KV, which every
+  // location reads, for as long as the edge would keep it. A copy served
+  // from KV has seen_pos advanced by its age, so a reused fix is never
+  // mistaken for a fresh one.
+  const _gKey = `adsbans:v1:${kind}:${subject}`;
+  try {
+    if (env.FIDS_LIVE_FLIGHTS) {
+      const _g = await env.FIDS_LIVE_FLIGHTS.get(_gKey, { type: "json" });
+      if (_g && typeof _g.body === "string" && typeof _g.at === "number") {
+        const _gAge = Math.max(0, Math.round((Date.now() - _g.at) / 1000));
+        const _gMax = _g.quiet ? (_near ? ADSB_NEAR_EMPTY_TTL : ADSB_EMPTY_TTL) : (typeof _g.hold === "number" && _g.hold > 0 ? _g.hold : ADSB_TTL);
+        if (_gAge < _gMax) {
+          const _gj = JSON.parse(_g.body);
+          if (Array.isArray(_gj.ac)) _gj.ac.forEach((a) => { if (a && typeof a.seen_pos === "number") a.seen_pos += _gAge; });
+          const _gBody = JSON.stringify(_gj);
+          const _gLeft = Math.max(1, _gMax - _gAge);
+          try { await cache.put(cacheKey, new Response(_gBody, { headers: {
+            "Content-Type": "application/json", "Cache-Control": `public, max-age=${_gLeft}`, "X-Adsb-At": String(Date.now()) } })); } catch (e) {}
+          _info.cache = "shared"; _info.body = _gBody;
+          return new Response(_gBody, { status: 200, headers: {
+            "Content-Type": "application/json", "Cache-Control": `public, max-age=${_gLeft}`,
+            "X-Adsb-Cache": "shared", ...corsHeaders(origin) } });
+        }
+      }
+    }
+  } catch (e) {}
+
+  // THE COMMUNITY FEEDS AND AERODATABOX ARE GONE FROM THIS LOOKUP.
+  // airplanes.live, adsb.fi and adsb.lol refuse requests from a Cloudflare
+  // Worker (403/429 on every call) and have told us not to use them;
+  // AeroDataBox is cancelled (RapidAPI, disconnected 2026-09-10) and this
+  // route still held a direct call to it. Flightradar24 is the only source.
+  // When it cannot answer, the lookup answers empty and the board keeps
+  // the feed's own data. Do not add a free community feed back here.
+  // ── FR24, ON A DAILY ALLOWANCE (2026-09-05) ─────────────────────
+  // the $9 Explorer tier was bought to test FR24 as the position
+  // source (the community ring is unapproved, anonymous, and
+  // throttling us; airplanes.live REFUSED us — see the ring filter
+  // below, it is a closed question, do not raise it). Explorer
+  // is a small credit pool billed per aircraft returned, so this
+  // provider spends a HARD daily request budget and then goes quiet
+  // for the day — the ring below always remains. Callsign and reg
+  // lookups only (the documented filters); hex stays with the ring.
+  // A 402/429 from FR24 (credits gone) burns the whole day's budget
+  // at once so a dead pool is never hammered. Budget accounting is
+  // KV read-modify-write: approximate under races, and that's fine.
+  // Set when FR24 answers cleanly and carries no aircraft — i.e. "nothing
+  // is transmitting under that callsign", which is a fact about the world
+  // and not a transient failure. It decides how long the miss below is
+  // remembered, and it is the difference between paying FR24 twice a
+  // minute for a parked aeroplane and paying it twice an hour.
+  let _fr24SaidNothing = false;
+  if (env.FR24_KEY && (kind === "callsign" || kind === "reg" || kind === "flight") && env.FIDS_LIVE_FLIGHTS) {
+    try {
+      const _day = new Date().toISOString().slice(0, 10);
+      const _bKey = `fr24:used:${_day}`;
+      const _cap = fr24EffectiveCap(Math.max(0, Number(env.FR24_DAILY_BUDGET || 240)), Date.now(), env);
+      const _used = Number(await env.FIDS_LIVE_FLIGHTS.get(_bKey)) || 0;
+      // A recent 429/403 sets a short cool-off instead of burning the day.
+      const _coolUntil = Number(await env.FIDS_LIVE_FLIGHTS.get(`fr24:cool:${_day}`)) || 0;
+      // v24088 — what is in the arrivals' reserve
+      let _nearDoc = null;
+      try { _nearDoc = await env.FIDS_LIVE_FLIGHTS.get(FR24_NEAR_KEY, { type: "json" }); } catch (e) { _nearDoc = null; }
+      if (_used < _cap && Date.now() >= _coolUntil && _used < fr24PacedAllowance(_cap) - (_near ? 0 : fr24NearHeld(_cap, _nearDoc))) {
+        const _param = kind === "callsign" ? "callsigns" : kind === "flight" ? "flights" : "registrations";
+        _info.asked = true;
+        const _fr = await fetch(
+          `https://fr24api.flightradar24.com/api/live/flight-positions/full?${_param}=${encodeURIComponent(subject)}`,
+          { headers: { "Authorization": `Bearer ${env.FR24_KEY}`, "Accept-Version": "v1", "Accept": "application/json" } }
+        );
+        // A TRANSIENT ERROR MUST NOT COST THE WHOLE DAY.
+        //
+        // This burned the full daily cap on 402 OR 429 OR 403, which is
+        // right for exactly one of the three. 402 means the credit pool is
+        // actually empty and there is nothing left to spend, so stopping
+        // for the day is correct. 429 is a RATE limit — it says "slower",
+        // not "stop" — and 403 on this endpoint is usually a momentary
+        // auth/edge refusal. Treating either as a dead pool takes the
+        // provider off the board until the next UTC midnight.
+        //
+        // That is what was happening here. With FR24 silent, every lookup
+        // falls through to the community ADS-B ring, which answers a
+        // Cloudflare Worker with 403/429 no matter what (verified: the same
+        // query returns HTTP 200 from a home IP and is refused from the
+        // Worker — they block datacenter egress, not the account). The ring
+        // carries reg, type and track, so losing FR24 loses all three: the
+        // aircraft panel goes blank and the map icon falls back to
+        // bearing-toward-airport, which is the "plane pointing sideways".
+        //
+        // Now: 402 still stops for the day. 429/403 costs a normal call and
+        // a short cool-off, so the next poll a few minutes later can try
+        // again instead of the board going dark until midnight. The cap
+        // itself is unchanged — this never spends more than FR24_DAILY_BUDGET.
+        const _hardStop = (_fr.status === 402);
+        _info.status = _fr.status;
+        // The body has to be read BEFORE the charge can be known, because
+        // FR24 prices per returned row. A refusal or an unparseable body
+        // yields zero rows, which is exactly the flat 1-credit empty charge
+        // FR24 bills for one. This is the call that was costing 2.42 credits
+        // on average and recording 1.
+        let _fj = null, _rows = [];
+        if (_fr.ok) {
+          _fj = await _fr.json().catch(() => null);
+          _rows = (_fj && Array.isArray(_fj.data)) ? _fj.data : [];
+          // A clean 200 with an empty data array is FR24 telling us this
+          // aircraft is not transmitting — worth remembering for minutes,
+          // not seconds. A malformed body is NOT that, so it is excluded.
+          _fr24SaidNothing = !!(_fj && Array.isArray(_fj.data) && _fj.data.length === 0);
+        }
+        // (v24118 — a 402 is not billed: it costs nothing and pauses an
+        // hour below, so a renewal later in the day is picked up)
+        const _spend = _hardStop
+          ? _used
+          : _used + fr24Charge("live/flight-positions/full", _rows.length);
+        try { await env.FIDS_LIVE_FLIGHTS.put(_bKey, String(_spend), { expirationTtl: 172800 }); } catch (e) {}
+        if (_near && _spend > _used) {
+          const _nb = Math.max(0, fr24NearBucket(_cap, _nearDoc) - (_spend - _used));
+          try { ctx.waitUntil(env.FIDS_LIVE_FLIGHTS.put(FR24_NEAR_KEY, JSON.stringify({ b: _nb, at: Date.now() }), { expirationTtl: 172800 })); } catch (e) {}
+        }
+        if (!_hardStop && (_fr.status === 429 || _fr.status === 403)) {
+          // Cool off for 5 minutes rather than for the day.
+          try { await env.FIDS_LIVE_FLIGHTS.put(`fr24:cool:${_day}`, String(Date.now() + 300000), { expirationTtl: 3600 }); } catch (e) {}
+        }
+        if (_hardStop) {
+          try { await env.FIDS_LIVE_FLIGHTS.put(`fr24:cool:${_day}`, String(Date.now() + FR24_EMPTY_POOL_PAUSE_MS), { expirationTtl: 7200 }); } catch (e) {}
+        }
+        // v24115 — what the paid feed brought, counted (/feeds/status)
+        // v24169 review — a clean empty answer (nothing transmitting) is
+        // counted apart as quiet, so the saving of the longer empty hold can
+        // be measured: empty is now 429 / 403 / 5xx / a malformed body only,
+        // and /feeds/status still reports answers_empty as the two together.
+        try { ctx.waitUntil(feedCount(env.FIDS_LIVE_FLIGHTS, "fr24", _day, _hardStop ? "refused" : (_fr.ok && _rows.length) ? "pos" : _fr24SaidNothing ? "quiet" : "empty")); } catch (e) {}
+        if (_fr.ok) {
+          // v24169 — the row that is the flight asked for, not blindly the
+          // first (adsbPickRow); a row that is not is never remembered
+          const _p = adsbPickRow(_rows, kind, subject);
+          const _pMatch = adsbRowMatches(kind, subject, _p);
+          _info.row = _p || null; _info.match = _pMatch;
+          if (_p && typeof _p.lat === "number" && typeof _p.lon === "number") {
+            const _ageS = _p.timestamp ? Math.max(0, Math.round((Date.now() - Date.parse(_p.timestamp)) / 1000)) : null;
+            const _ac = {
+              hex: String(_p.hex || "").toLowerCase() || void 0,
+              flight: _p.callsign || _p.flight || void 0,
+              r: _p.reg || void 0,
+              t: _p.type || void 0,
+              desc: _p.type || void 0,
+              lat: _p.lat, lon: _p.lon,
+              // v23905 — FR24 reports an aircraft on the ground with alt 0.
+              // It was dropped, so no FR24 fix was ever "on the ground": a
+              // parked aeroplane read as airborne with no altitude and the
+              // board glided it across the apron. "ground" is the value the
+              // board already reads as on the ground.
+              alt_baro: (typeof _p.alt === "number" && _p.alt > 0) ? Math.round(_p.alt)
+                : (typeof _p.alt === "number" ? "ground" : void 0),
+              gs: (typeof _p.gspeed === "number") ? Math.round(_p.gspeed) : void 0,
+              track: (typeof _p.track === "number") ? _p.track : void 0,
+              baro_rate: (typeof _p.vspeed === "number") ? _p.vspeed : void 0,
+              seen_pos: _ageS !== null ? _ageS : void 0
+            };
+            // v23901 — remember what this flight number flew (type only is
+            // ever shown from it). Same answer, no extra credit.
+            // v23944 — with the callsign and tail, today's operator evidence.
+            // v24169 — only a row that is the flight asked for (adsbRowMatches),
+            // and under the number asked too: FR24 files PAL AC7664 as
+            // PB7664 and Rouge AC1986 as RV1986, which /acinfo?f=AC7664
+            // never read (the board asks by the number it shows).
+            if (_pMatch) {
+              try { ctx.waitUntil(acMemRemember(env, _p.flight || (kind === "flight" ? subject : ""), _p.type, Date.now(), { cs: _p.callsign, r: _p.reg })); } catch (e) {}
+              if (kind === "flight" && _p.flight && String(_p.flight).toUpperCase().replace(/\s+/g, "") !== subject) {
+                try { ctx.waitUntil(acMemRemember(env, subject, _p.type, Date.now(), { cs: _p.callsign, r: _p.reg })); } catch (e) {}
+              }
+            }
+            // v23906 — and add this position to the flight's flown track.
+            try { ctx.waitUntil(acTrackAppend(env, _p, Date.now())); } catch (e) {}
+            const _frBody = JSON.stringify({ ac: [_ac], _provider: "fr24" });
+            // v24088 — a board's own inbound below 10,000 ft is held 90 s
+            const _hold = (_near && typeof _ac.alt_baro === "number" && _ac.alt_baro < 10000) ? ADSB_NEAR_TTL : ADSB_TTL;
+            // v23907 — and for every other location.
+            try { ctx.waitUntil(env.FIDS_LIVE_FLIGHTS.put(_gKey, JSON.stringify({ at: Date.now(), hold: _hold, body: _frBody }), { expirationTtl: Math.max(60, _hold) })); } catch (e) {}
+            try {
+              await cache.put(cacheKey, new Response(_frBody, { headers: {
+                "Content-Type": "application/json", "Cache-Control": `public, max-age=${_hold}`, "X-Adsb-At": String(Date.now()) } }));
+            } catch (e) {}
+            return new Response(_frBody, { status: 200, headers: {
+              "Content-Type": "application/json", "Cache-Control": `public, max-age=${_hold}`,
+              "X-Adsb-Cache": "miss", "X-Adsb-Provider": "fr24", ...corsHeaders(origin) } });
+          }
+          // FR24 answered but sees no such aircraft airborne → the ring
+          // still gets its chance (same reasoning as the ADB fallthrough).
+        }
+      }
+    } catch (e) { /* FR24 trouble → community ring */ }
+  }
+  // No answer — shaped like a success with no aircraft so the
+  // board's existing "no fix" path handles it. v23254: the failure IS
+  // cached now, briefly (ADSB_NEG_TTL) — an uncached miss meant every
+  // board poll re-hit feeds that were already rate-limiting us, keeping
+  // the 429s alive. The stampede stops; recovery costs at most 30s.
+  //
+  // But TWO different things land here, and they want different answers.
+  // The community ring is blocked from a Cloudflare Worker and answers 429
+  // essentially always, so reaching this point says nothing on its own.
+  // What matters is what FR24 said on the way past:
+  //
+  //   FR24 answered, carrying nothing  → the aircraft is not transmitting.
+  //     A parked aeroplane stays parked; re-asking in 30s buys nothing and
+  //     costs a credit every time. Remember it for ADSB_EMPTY_TTL.
+  //   FR24 was skipped, over budget, or errored → we do not actually know.
+  //     Keep the short TTL so recovery stays 30s away.
+  //
+  // Measured before this change: a non-transmitting subject came back
+  // `max-age=30, x-adsb-cache: neg, _upstreamStatus: 429`, so a flight
+  // sitting two hours on stand was re-asked 240 times per callsign variant
+  // — and FR24 is tried ahead of the ring, so every one of those was paid.
+  // That is the origin of the 80% empty-response rate in the usage figures.
+  const _negTtl = _fr24SaidNothing ? (_near ? ADSB_NEAR_EMPTY_TTL : ADSB_EMPTY_TTL) : ADSB_NEG_TTL;
+  const _negBody = JSON.stringify({
+    ac: [], _provider: "fr24",
+    ...(_fr24SaidNothing ? { _quiet: true } : {})
+  });
+  try {
+    await cache.put(cacheKey, new Response(_negBody, { headers: {
+      "Content-Type": "application/json", "Cache-Control": `public, max-age=${_negTtl}` } }));
+  } catch (e) {}
+  if (_fr24SaidNothing && env.FIDS_LIVE_FLIGHTS) {
+    try { ctx.waitUntil(env.FIDS_LIVE_FLIGHTS.put(_gKey, JSON.stringify({ at: Date.now(), quiet: true, body: _negBody }), { expirationTtl: ADSB_EMPTY_TTL })); } catch (e) {}
+  }
+  return new Response(_negBody, { status: 200, headers: {
+    "Content-Type": "application/json", "Cache-Control": `public, max-age=${_negTtl}`,
+    "X-Adsb-Cache": _fr24SaidNothing ? "quiet" : "neg", ...corsHeaders(origin) } });
+}
+__name(adsbAnswer, "adsbAnswer");
+// v24169 — THE MONCTON ARRIVAL SWEEP: ONE FLIGHTRADAR24 LOOKUP PER ARRIVING
+// AIRCRAFT, ASKED BY THE WORKER FOR EVERY SCREEN.
+//
+// A gate screen asks FR24 only about the inbound of the departure it shows
+// now. At Moncton gate 4 on 2026-11-19 the gate showed AC1983 (05:00) all
+// evening, so AC2040 (for AC2037 at 06:20) and AC7754 (for AC7753 at 07:10)
+// landed without ever being looked up in the air, and once parked with the
+// transponder off FR24 cannot see them: AC7754 had no acmem record in 29
+// days. Approved 2026-11-20 as a swap: this sweep adds one lookup per
+// arriving aircraft, paid for by cutting repeat empty answers
+// (ADSB_EMPTY_TTL 600 s except near asks, no board lookup before the origin
+// departure, the operator callsign retry once per leg per 10 minutes).
+//
+// HOW. The /yqm/flights/arrivals route hands each fresh cyqm.ca list to this
+// function (ctx.waitUntil, after the answer). A row qualifies when it is not
+// cancelled, diverted, landed or arrived and its expected time (the revised
+// clock when the row has one, else the scheduled one; localTimestamp is
+// Moncton wall clock written as UTC, so now is measured the same way,
+// yqmMonctonWallS) is 10 to 40 minutes away. The ask goes through
+// adsbAnswer, the same path a screen takes: the shared KV answer (adsbans),
+// the acmem record under the number asked, the FR24 budget gates (cap,
+// paced allowance with the arrivals reserve held, cool-off, 402 pause). A
+// fresh shared answer is used and FR24 is not asked.
+//
+// THE COST (review of 2026-11-20; the first estimate was too hopeful). The
+// cyqm.ca fixtures show 8 to 13 arrivals a day, about 11. About half to
+// two thirds of them have no fresh answer a screen paid for, and cost about
+// 7 credits each (one position, now and then an empty answer and a retry):
+// about 40 to 55 credits a day, about 50 to 90 with two locations making
+// the first ask. The longer empty hold saves only on clean empty answers
+// (429 / 403 / 5xx were never held 600 s), about 60 to 120 a day; the other
+// two cuts save next to nothing at Moncton. So the swap is between a small
+// saving and a small increase. /feeds/status measures it: answers_quiet
+// (clean empty answers, the ones the hold cuts), sweep_asked, sweep_found,
+// sweep_shared. Ceiling below.
+//
+// ONCE PER LEG. arrsweep:v1:<FLIGHT>:<localTimestamp> (36 h) keeps the
+// asks (FR24 calls of any outcome), the attempts (the calls that were not a
+// 402 / 429 / 403 refusal: a clean answer, an error, a fetch that threw) and
+// whether a tail was found. The ask is CLAIMED in that record before FR24 is
+// called. A leg stops when a tail is found, after 2 attempts, or after 4
+// asks, whichever comes first; any ask is followed by at least 10 minutes,
+// and nothing is asked outside the window, so never after landing. A refusal
+// (402 / 429 / 403) ends the run, and while a budget gate is shut (cap,
+// paced line with the arrivals reserve held, cool-off, 402 pause; read once
+// per run) nothing is asked and this location waits 2 minutes.
+//
+// WHAT IT TOUCHES. A leg waiting out its 10 minutes, or done, is known to
+// this isolate (_arrSweepDue, _arrSweepDone) and costs nothing; when no leg
+// is due nothing is read or written. A run with a leg due: the edge lock,
+// then the KV lock (read, then written for 60 s), the budget keys once, and
+// per due leg its record (read, claim written, result written).
+//
+// THE CEILING IS PER CLOUDFLARE LOCATION, NOT GLOBAL. KV is eventually
+// consistent: a write made at one location can take up to about a minute to
+// be seen at another, and a read is cached where it was made (30 s here, the
+// least KV allows). A leg enters the window at the same minute for every
+// location polling the list (the Moncton screens, the stream box, phones),
+// so two locations can both make the first ask. The 10 minutes between asks
+// leave the claim time to arrive, so after that the locations mostly see one
+// record. Per leg and per location at most 4 FR24 calls: 2 attempts (8
+// credits for the usual one row, n x 8 for n rows) and 2 refusals (1 credit
+// each for 429 / 403, none for 402), so 18 credits for the usual single row.
+// Inside one location two isolates can race between the edge lock and the
+// KV lock; one isolate runs one sweep at a time (_arrSweepBusy).
+//
+// Counted at /feeds/status: fr24 sweep_asked (FR24 calls), sweep_found (a
+// tail from its own call), sweep_shared (a tail in a fresh answer a screen
+// had paid for).
+const ARRSWEEP_KEY = "arrsweep:v1:";
+const ARRSWEEP_LOCK_KEY = "arrsweep:lock:v1";
+const ARRSWEEP_TTL_S = 36 * 3600;
+const ARRSWEEP_LOCK_S = 60;
+const ARRSWEEP_FROM_S = 10 * 60;
+const ARRSWEEP_TO_S = 40 * 60;
+const ARRSWEEP_RETRY_MS = 10 * 60000;
+const ARRSWEEP_MAX_ASKS = 2;
+const ARRSWEEP_MAX_CLAIMS = 4;
+const ARRSWEEP_GATE_WAIT_S = 120;
+const ARRSWEEP_READ_TTL_S = 30;
+// Per isolate: legs that are done (found, or out of asks), so a run reads
+// no KV for them again. Key -> expiry ms.
+const _arrSweepDone = new Map();
+// Per isolate: legs waiting out their 10 minutes. Key -> ms when next due.
+const _arrSweepDue = new Map();
+let _arrSweepBusy = false;
+// (tests start each case from a fresh isolate)
+function yqmArrSweepReset() {
+  _arrSweepDone.clear(); _arrSweepDue.clear(); _arrSweepBusy = false;
+}
+__name(yqmArrSweepReset, "yqmArrSweepReset");
+// "5:07 PM" -> minutes after midnight, as farArrYqmRows reads it.
+function yqmClockMin(t) {
+  const m = String(t || "").match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+  if (!m) return null;
+  let h = Number(m[1]) % 12;
+  if (String(m[3] || "").toUpperCase() === "PM") h += 12;
+  else if (!m[3]) h = Number(m[1]);
+  return h * 60 + Number(m[2]);
+}
+__name(yqmClockMin, "yqmClockMin");
+// The rows of one cyqm.ca arrivals list the sweep would ask about now:
+// [{ flight, sched, exp, left }] (sched / exp in the wall-clock frame, s;
+// left = seconds to the expected time).
+function yqmArrSweepLegs(list, now) {
+  const out = [];
+  const wall = yqmMonctonWallS(now);
+  for (const f of (Array.isArray(list) ? list : [])) {
+    if (!f || f.remembered === true || typeof f.localTimestamp !== "number") continue;
+    if (/cancel|divert|arriv|land/i.test(String(f.status || ""))) continue;
+    const flight = yqmSeenFlight(f);
+    if (!/^(?:[A-Z]{2}|[A-Z]\d|\d[A-Z])\d{1,4}[A-Z]?$/.test(flight)) continue;
+    let exp = f.localTimestamp;
+    const sm = yqmClockMin(f.scheduledTime), am = yqmClockMin(f.actualTime);
+    if (sm != null && am != null && am !== sm) {
+      let d = am - sm;
+      if (d < -720) d += 1440;
+      else if (d > 720) d -= 1440;
+      exp = f.localTimestamp + d * 60;
+    }
+    const left = exp - wall;
+    if (left < ARRSWEEP_FROM_S || left > ARRSWEEP_TO_S) continue;
+    out.push({ flight, sched: f.localTimestamp, exp, left });
+  }
+  return out;
+}
+__name(yqmArrSweepLegs, "yqmArrSweepLegs");
+// Does an /adsb/ answer body carry a tail for this flight, on a row that is
+// the flight asked for (adsbRowMatches)?
+function arrSweepBodyTail(body, flight) {
+  try {
+    const j = typeof body === "string" ? JSON.parse(body) : body;
+    const a = j && Array.isArray(j.ac) ? j.ac[0] : null;
+    if (!a || !a.r) return false;
+    return adsbRowMatches("flight", flight, { flight: a.flight, callsign: a.flight, reg: a.r });
+  } catch (e) { return false; }
+}
+__name(arrSweepBodyTail, "arrSweepBodyTail");
+// The budget gates adsbAnswer applies to an ask that is not near, read once
+// for the whole run (adsbAnswer still checks them again on each ask).
+async function arrSweepGateOpen(env, kv, now) {
+  try {
+    const day = new Date(now).toISOString().slice(0, 10);
+    const cap = fr24EffectiveCap(Math.max(0, Number(env.FR24_DAILY_BUDGET || 240)), now, env);
+    const used = Number(await kv.get(`fr24:used:${day}`)) || 0;
+    const cool = Number(await kv.get(`fr24:cool:${day}`)) || 0;
+    let nearDoc = null;
+    try { nearDoc = await kv.get(FR24_NEAR_KEY, { type: "json" }); } catch (e) { nearDoc = null; }
+    return used < cap && now >= cool && used < fr24PacedAllowance(cap, now) - fr24NearHeld(cap, nearDoc, now);
+  } catch (e) { return true; }
+}
+__name(arrSweepGateOpen, "arrSweepGateOpen");
+async function yqmArrSweep(env, ctx, text, now = Date.now()) {
+  const kv = env && env.FIDS_LIVE_FLIGHTS;
+  const out = { ran: false, asked: 0, found: 0, shared: 0, legs: 0 };
+  if (!kv || !env.FR24_KEY) return out;
+  let list = null;
+  try {
+    const j = JSON.parse(text);
+    list = Array.isArray(j) ? j : (j && Array.isArray(j.flights) ? j.flights : null);
+  } catch (e) { list = null; }
+  for (const [k, until] of _arrSweepDone) if (until <= now) _arrSweepDone.delete(k);
+  for (const [k, due] of _arrSweepDue) if (due <= now) _arrSweepDue.delete(k);
+  const legs = yqmArrSweepLegs(list, now).filter((l) => {
+    const id = l.flight + ":" + l.sched;
+    return !_arrSweepDone.has(id) && !_arrSweepDue.has(id);
+  });
+  out.legs = legs.length;
+  if (!legs.length || _arrSweepBusy) return out;
+  _arrSweepBusy = true;
+  try { return await arrSweepRun(env, ctx, kv, legs, now, out); } finally { _arrSweepBusy = false; }
+}
+__name(yqmArrSweep, "yqmArrSweep");
+async function arrSweepRun(env, ctx, kv, legs, now, out) {
+  // The lock: this location first (free), then every location (KV).
+  const lockReq = new Request("https://arrsweep-lock/v1");
+  let cache = null;
+  try { cache = caches.default; } catch (e) { cache = null; }
+  try { if (cache && await cache.match(lockReq)) return out; } catch (e) {}
+  const putEdgeLock = async (s) => {
+    try { if (cache) await cache.put(lockReq, new Response("1", { headers: { "Cache-Control": `public, max-age=${Math.max(1, s)}` } })); } catch (e) {}
+  };
+  const held = Number(await kv.get(ARRSWEEP_LOCK_KEY, { cacheTtl: ARRSWEEP_READ_TTL_S })) || 0;
+  const lockLeft = held ? ARRSWEEP_LOCK_S - Math.floor((now - held) / 1000) : 0;
+  if (lockLeft > 0) { await putEdgeLock(lockLeft); return out; }
+  // a budget gate shut: nothing written, and this location waits
+  if (!(await arrSweepGateOpen(env, kv, now))) { await putEdgeLock(ARRSWEEP_GATE_WAIT_S); return out; }
+  await kv.put(ARRSWEEP_LOCK_KEY, String(now), { expirationTtl: ARRSWEEP_LOCK_S });
+  await putEdgeLock(ARRSWEEP_LOCK_S);
+  out.ran = true;
+  const day = new Date(now).toISOString().slice(0, 10);
+  const done = (id) => _arrSweepDone.set(id, now + ARRSWEEP_TTL_S * 1000);
+  const wait = (id, from) => _arrSweepDue.set(id, from + ARRSWEEP_RETRY_MS);
+  const save = async (key, rec) => {
+    try { await kv.put(key, JSON.stringify(rec), { expirationTtl: ARRSWEEP_TTL_S }); } catch (e) {}
+  };
+  for (const leg of legs) {
+    const id = leg.flight + ":" + leg.sched;
+    const key = ARRSWEEP_KEY + id;
+    let rec = null;
+    try { rec = await kv.get(key, { type: "json", cacheTtl: ARRSWEEP_READ_TTL_S }); } catch (e) { rec = null; }
+    rec = (rec && typeof rec === "object") ? rec : { attempts: 0, asks: 0, found: false };
+    const attempts = Number(rec.attempts) || 0;
+    // (a record written before asks were counted: each attempt was an ask)
+    const asks = Math.max(Number(rec.asks) || 0, attempts);
+    const last = Number(rec.last) || 0;
+    if (rec.found === true || attempts >= ARRSWEEP_MAX_ASKS || asks >= ARRSWEEP_MAX_CLAIMS) { done(id); continue; }
+    if (asks > 0 && now - last < ARRSWEEP_RETRY_MS) { wait(id, last); continue; }
+    // CLAIM FIRST: the ask is in the record before FR24 is called
+    await save(key, { attempts, asks: asks + 1, found: false, last: now });
+    wait(id, now);
+    const info = {};
+    try { await adsbAnswer(env, ctx, "flight", leg.flight, false, "*", info); } catch (e) {}
+    if (!info.asked) {
+      // a fresh answer another screen paid for: a tail in it is this leg found
+      if ((info.cache === "shared" || info.cache === "hit") && arrSweepBodyTail(info.body, leg.flight)) {
+        await save(key, { attempts, asks: asks + 1, found: true, via: "shared", last: now });
+        done(id);
+        out.shared++;
+        try { await feedCount(kv, "fr24", day, "sweep_shared"); } catch (e) {}
+      }
+      // else a quiet answer still fresh, or a gate shut since the check
+      // above: the claim stands and the leg waits its 10 minutes
+      continue;
+    }
+    out.asked++;
+    try { await feedCount(kv, "fr24", day, "sweep_asked"); } catch (e) {}
+    // a refusal (402 / 429 / 403) is not an answer: an ask, no attempt, and
+    // the run stops (adsbAnswer has set the pause or the cool-off)
+    if (info.status === 402 || info.status === 429 || info.status === 403) {
+      if (asks + 1 >= ARRSWEEP_MAX_CLAIMS) done(id);
+      break;
+    }
+    // any other reply, or a fetch that threw (no status), is an attempt
+    const row = info.row;
+    const found = info.status === 200 && !!(info.match && row && row.reg && typeof row.lat === "number" && typeof row.lon === "number");
+    const next = { attempts: attempts + 1, asks: asks + 1, found, last: now };
+    await save(key, next);
+    if (found) {
+      out.found++;
+      try { await feedCount(kv, "fr24", day, "sweep_found"); } catch (e) {}
+    }
+    if (found || next.attempts >= ARRSWEEP_MAX_ASKS || next.asks >= ARRSWEEP_MAX_CLAIMS) done(id);
+  }
+  return out;
+}
+__name(arrSweepRun, "arrSweepRun");
 // ═══════════════════════════════════════════════════════════════════════════
 // /osky/* — THE OPENSKY RELAY'S ROUTES (the "pull" design).
 //
@@ -12838,10 +13913,19 @@ async function feedStatus(env, now) {
     }
     out.counts_utc_day[day] = {
       fr24: { credits_used: await num(`fr24:used:${day}`), answers_with_position: await num(`feeds:n:fr24:pos:${day}`),
-              answers_empty: await num(`feeds:n:fr24:empty:${day}`),
+              answers_empty: await num(`feeds:n:fr24:empty:${day}`) + await num(`feeds:n:fr24:quiet:${day}`),
+              // v24169 review — of those, clean empty answers (FR24 sees
+              // nothing transmitting), apart from refusals and errors
+              answers_quiet: await num(`feeds:n:fr24:quiet:${day}`),
               // v24118 — refused for an empty credit pool (402), and the cap the
               // month allows today (fr24EffectiveCap)
               refused_no_credit: await num(`feeds:n:fr24:refused:${day}`),
+              // v24169 — the Moncton arrival sweep (yqmArrSweep): FR24 asks it
+              // made, and legs whose answer named the aircraft
+              sweep_asked: await num(`feeds:n:fr24:sweep_asked:${day}`),
+              sweep_found: await num(`feeds:n:fr24:sweep_found:${day}`),
+              // legs found in a fresh answer a screen had already paid for
+              sweep_shared: await num(`feeds:n:fr24:sweep_shared:${day}`),
               daily_budget: (env && (env.FR24_DAILY_BUDGET || env.FR24_MONTHLY_CREDITS))
                 ? fr24EffectiveCap(Math.max(0, Number(env.FR24_DAILY_BUDGET || 240)), Date.parse(day + "T12:00:00Z"), env) : null },
       opensky: { box_answers: n("puts"), flights_asked: n("asked"), flights_found: n("found") }
@@ -13526,9 +14610,11 @@ return jsonResponse({ hotels: [], attractions: [], iata, city, lang, status: "un
     //          destination for a departure)
     //   at     which of THEIR rows that is: "dep" for our arrival, "arr" for ours
     // Answers { type, reg, source, basis }: basis "feed" is today's aircraft from
-    // the far end's own feed; basis "usual" is the type this number flies most
-    // (no registration, ever). Public like /adsb/, pattern-checked, no upstream
-    // beyond the feeds the boards already read and our own KV.
+    // the far end's own feed; basis "today" is what FR24 saw on this leg
+    // (acMemToday: type, registration and callsign, within 12 h of ts, from
+    // answers already paid for); basis "usual" is the type this number flies
+    // most (no registration, ever). Public like /adsb/, pattern-checked, no
+    // upstream beyond the feeds the boards already read and our own KV.
     if (path === "/acinfo") {
       const f = String(url.searchParams.get("f") || "").toUpperCase().replace(/\s+/g, "");
       const other = String(url.searchParams.get("other") || "").toLowerCase();
@@ -13542,7 +14628,8 @@ return jsonResponse({ hotels: [], attractions: [], iata, city, lang, status: "un
       try {
         const hit = await _acCache.match(_acKey);
         if (hit) return new Response(await hit.text(), { status: 200, headers: {
-          "Content-Type": "application/json", "Cache-Control": "public, max-age=300", "X-Acinfo-Cache": "hit", ...corsHeaders(origin) } });
+          "Content-Type": "application/json", "Cache-Control": hit.headers.get("Cache-Control") || "public, max-age=120",
+          "X-Acinfo-Cache": "hit", ...corsHeaders(origin) } });
       } catch (e) {}
       const out = { f, type: null, reg: null, source: null, basis: null };
       // v24071 — a feed whose rows carry no aircraft (h.noAircraft: Sea-Tac)
@@ -13566,14 +14653,46 @@ return jsonResponse({ hotels: [], attractions: [], iata, city, lang, status: "un
           }
         } catch (e) {}
       }
+      // v24169 — today's tail for this leg, before the usual type (acMemToday).
+      // Moncton gate 4, 2026-11-19: AC1986 asked here at 23:00 got
+      // { type: B38M, reg: null, basis: usual } while this KV held C-FFIQ,
+      // seen by FR24 on that very flight at 22:05 ADT.
+      // The number asked first: the partner prefixes (RV, PB, QK) are read
+      // only when it holds nothing within 12 h of the leg, so most answers
+      // cost one KV read, as before.
+      let _mem = null;
+      if (!out.reg && ts && env.FIDS_LIVE_FLIGHTS) {
+        try {
+          const _keys = acMemKeysFor(f);
+          _mem = [await env.FIDS_LIVE_FLIGHTS.get(`acmem:v1:${_keys[0]}`, { type: "json" }).catch(() => null)];
+          if (_keys.length > 1 && !acMemHasNear(_mem[0], ts)) {
+            _mem = _mem.concat(await Promise.all(_keys.slice(1).map((k) =>
+              env.FIDS_LIVE_FLIGHTS.get(`acmem:v1:${k}`, { type: "json" }).catch(() => null))));
+          }
+          const today = acMemToday(_mem, ts, f);
+          if (today) {
+            out.type = today.type; out.reg = today.reg; out.cs = today.cs;
+            out.source = "fr24"; out.basis = "today";
+          }
+        } catch (e) {}
+      }
       if (!out.type && env.FIDS_LIVE_FLIGHTS) {
         try {
-          const usual = acMemUsualType(await env.FIDS_LIVE_FLIGHTS.get(`acmem:v1:${f}`, { type: "json" }), Date.now());
+          const usual = acMemUsualType(_mem ? _mem[0] : await env.FIDS_LIVE_FLIGHTS.get(`acmem:v1:${f}`, { type: "json" }), Date.now());
           if (usual) { out.type = usual; out.source = "fr24"; out.basis = "usual"; }
         } catch (e) {}
       }
       const _acBody = JSON.stringify(out);
-      const _acAge = out.type || out.reg ? 600 : 300;
+      // v24169 — an answer without a registration is kept 2 minutes only
+      // inside the leg window, where FR24 may yet see the tail (our arrival
+      // up to 6 h before ts and 30 min after; our departure 30 min before to
+      // 6 h after); outside it, 10 minutes with a type and 5 without, as
+      // before, at or above the screens own 10-minute re-ask
+      const _nowA = Date.now();
+      const _legLive = !!ts && (at === "dep"
+        ? (_nowA >= ts - 6 * 3600000 && _nowA <= ts + 30 * 60000)
+        : (_nowA >= ts - 30 * 60000 && _nowA <= ts + 6 * 3600000));
+      const _acAge = out.reg ? 600 : (_legLive ? 120 : (out.type ? 600 : 300));
       try { await _acCache.put(_acKey, new Response(_acBody, { headers: {
         "Content-Type": "application/json", "Cache-Control": `public, max-age=${_acAge}` } })); } catch (e) {}
       return new Response(_acBody, { status: 200, headers: {
@@ -13670,55 +14789,6 @@ return jsonResponse({ hotels: [], attractions: [], iata, city, lang, status: "un
     // subject is pattern-checked, so this cannot be turned into an open proxy
     // (same SSRF discipline as /maptiles, /logoimg, /miafids).
     if (path.startsWith("/adsb/")) {
-      // v23254 — 40s, up from 20. The boards refresh telemetry on a 45s
-      // clock, so a 20s edge TTL meant nearly every poll was a cache MISS
-      // that hit the community feeds; doubling the TTL halves our request
-      // volume against per-IP throttles for no visible staleness.
-      // v23907 — 180 s, up from 90. A position for a flying aeroplane costs 8
-      // FR24 credits and the daily allowance is paced (~80 credits an hour for
-      // every screen together): at 90 s one tracked flight cost ~320 an hour
-      // per Cloudflare location, four times the whole hourly budget, so most
-      // lookups were skipped and few flights got a position, a type or a
-      // track. The map's glide dead-reckons between fixes, so a fix every
-      // three minutes still moves smoothly, and the flown track still traces
-      // the real path.
-      const ADSB_TTL = 180;
-      // How long an all-providers-failed answer is remembered. Without this,
-      // every board poll re-hammered feeds that were ALREADY rate-limiting
-      // us (observed, morning of 2026-08-25: all three upstreams 429 — no
-      // altimeter, no reg, no inbound panel), which keeps the throttle
-      // pinned. Short on purpose: recovery is only ever this far away.
-      const ADSB_NEG_TTL = 30;
-      // ── AN AIRCRAFT THAT IS NOT TRANSMITTING WILL STILL NOT BE IN 90 SECONDS
-      //
-      // The ring returns on ANY ok response, including one carrying zero
-      // aircraft, and that empty answer was cached at ADSB_TTL — 90 seconds,
-      // a value chosen for how fast a POSITION goes stale. But an empty answer
-      // is not a stale position, it is the absence of one, and the commonest
-      // reason for it is an aircraft sitting on a stand. Those sit for hours.
-      //
-      // So every board poll re-asked, and because FR24 is tried ahead of the
-      // ring, every re-ask was a paid call that could only ever return nothing.
-      // One flight, two hours on stand, roughly four callsign/reg variants
-      // tried: 80 lookups per variant, ~320 credits, to establish that a
-      // parked aeroplane is parked. That is where the 80% empty-response rate
-      // in the account's usage figures comes from.
-      //
-      // Five minutes rather than ten: the cost curve is already flat by then
-      // (80 calls -> 24), and the exposure is that a departure which starts
-      // transmitting just after a miss was cached waits up to this long for
-      // its aircraft panel. Five minutes of that is tolerable; ten is not.
-      //
-      // Deliberately NOT applied to the all-providers-failed path above, which
-      // keeps ADSB_NEG_TTL: a 429 wants to be retried soon, and conflating
-      // "everyone is rate-limiting us" with "this aeroplane is parked" would
-      // turn a transient outage into a five-minute one.
-      const ADSB_EMPTY_TTL = 300;
-      // v24088 — and its position is held 90 s, not 180, once it is below
-      // 10,000 ft: the approach is where a three-minute-old fix is a
-      // different place (15 km at approach speed). See fr24NearReserve.
-      const ADSB_NEAR_TTL = 90;
-      const _near = url.searchParams.get("near") === "1";
       // ── BY FLIGHT NUMBER, NOT BY A GUESSED CALLSIGN ────────────────────
       // A callsign is the radio name, and for regional flying it is not the
       // number on the ticket. Measured against Flightradar24 on 2026-09-26:
@@ -13733,247 +14803,9 @@ return jsonResponse({ hotels: [], attractions: [], iata, city, lang, status: "un
       if (!m) {
         return jsonResponse({ error: "Use /adsb/flight/:number, /adsb/callsign/:cs, /adsb/reg/:tail or /adsb/hex/:icao24" }, 400, origin);
       }
-      const kind = m[1];
-      const subject = m[2].toUpperCase();
-
-      // Shared edge cache — this is the bit that makes audience size irrelevant.
-      const cacheKey = new Request(`https://adsb-cache/fr24/${kind}/${subject}`);
-      const cache = caches.default;
-      try {
-        const hit = await cache.match(cacheKey);
-        if (hit) {
-          let body = await hit.text();
-          // v24088 — this location's copy is older by its time here, as the
-          // KV copy below is: a fix must never come back looking newer
-          const _hAt = Number(hit.headers.get("X-Adsb-At")) || 0;
-          if (_hAt > 0) {
-            try {
-              const _hj = JSON.parse(body);
-              const _hAge = Math.max(0, Math.round((Date.now() - _hAt) / 1000));
-              if (Array.isArray(_hj.ac) && _hj.ac.length) {
-                _hj.ac.forEach((a) => { if (a && typeof a.seen_pos === "number") a.seen_pos += _hAge; });
-                body = JSON.stringify(_hj);
-              }
-            } catch (e) {}
-          }
-          return new Response(body, { status: 200, headers: {
-            "Content-Type": "application/json", "Cache-Control": `public, max-age=${ADSB_TTL}`,
-            "X-Adsb-Cache": "hit", ...corsHeaders(origin) } });
-        }
-      } catch (e) {}
-      // v23907 — ONE ANSWER FOR EVERY SCREEN. The cache above belongs to one
-      // Cloudflare location, so the stream box (Europe) and the screens
-      // (Canada) each paid FR24 for the same aircraft. Every FR24 answer — a
-      // position, or "not transmitting" — is also kept in KV, which every
-      // location reads, for as long as the edge would keep it. A copy served
-      // from KV has seen_pos advanced by its age, so a reused fix is never
-      // mistaken for a fresh one.
-      const _gKey = `adsbans:v1:${kind}:${subject}`;
-      try {
-        if (env.FIDS_LIVE_FLIGHTS) {
-          const _g = await env.FIDS_LIVE_FLIGHTS.get(_gKey, { type: "json" });
-          if (_g && typeof _g.body === "string" && typeof _g.at === "number") {
-            const _gAge = Math.max(0, Math.round((Date.now() - _g.at) / 1000));
-            const _gMax = _g.quiet ? ADSB_EMPTY_TTL : (typeof _g.hold === "number" && _g.hold > 0 ? _g.hold : ADSB_TTL);
-            if (_gAge < _gMax) {
-              const _gj = JSON.parse(_g.body);
-              if (Array.isArray(_gj.ac)) _gj.ac.forEach((a) => { if (a && typeof a.seen_pos === "number") a.seen_pos += _gAge; });
-              const _gBody = JSON.stringify(_gj);
-              const _gLeft = Math.max(1, _gMax - _gAge);
-              try { await cache.put(cacheKey, new Response(_gBody, { headers: {
-                "Content-Type": "application/json", "Cache-Control": `public, max-age=${_gLeft}`, "X-Adsb-At": String(Date.now()) } })); } catch (e) {}
-              return new Response(_gBody, { status: 200, headers: {
-                "Content-Type": "application/json", "Cache-Control": `public, max-age=${_gLeft}`,
-                "X-Adsb-Cache": "shared", ...corsHeaders(origin) } });
-            }
-          }
-        }
-      } catch (e) {}
-
-      // THE COMMUNITY FEEDS AND AERODATABOX ARE GONE FROM THIS LOOKUP.
-      // airplanes.live, adsb.fi and adsb.lol refuse requests from a Cloudflare
-      // Worker (403/429 on every call) and have told us not to use them;
-      // AeroDataBox is cancelled (RapidAPI, disconnected 2026-09-10) and this
-      // route still held a direct call to it. Flightradar24 is the only source.
-      // When it cannot answer, the lookup answers empty and the board keeps
-      // the feed's own data. Do not add a free community feed back here.
-      // ── FR24, ON A DAILY ALLOWANCE (2026-09-05) ─────────────────────
-      // the $9 Explorer tier was bought to test FR24 as the position
-      // source (the community ring is unapproved, anonymous, and
-      // throttling us; airplanes.live REFUSED us — see the ring filter
-      // below, it is a closed question, do not raise it). Explorer
-      // is a small credit pool billed per aircraft returned, so this
-      // provider spends a HARD daily request budget and then goes quiet
-      // for the day — the ring below always remains. Callsign and reg
-      // lookups only (the documented filters); hex stays with the ring.
-      // A 402/429 from FR24 (credits gone) burns the whole day's budget
-      // at once so a dead pool is never hammered. Budget accounting is
-      // KV read-modify-write: approximate under races, and that's fine.
-      // Set when FR24 answers cleanly and carries no aircraft — i.e. "nothing
-      // is transmitting under that callsign", which is a fact about the world
-      // and not a transient failure. It decides how long the miss below is
-      // remembered, and it is the difference between paying FR24 twice a
-      // minute for a parked aeroplane and paying it twice an hour.
-      let _fr24SaidNothing = false;
-      if (env.FR24_KEY && (kind === "callsign" || kind === "reg" || kind === "flight") && env.FIDS_LIVE_FLIGHTS) {
-        try {
-          const _day = new Date().toISOString().slice(0, 10);
-          const _bKey = `fr24:used:${_day}`;
-          const _cap = fr24EffectiveCap(Math.max(0, Number(env.FR24_DAILY_BUDGET || 240)), Date.now(), env);
-          const _used = Number(await env.FIDS_LIVE_FLIGHTS.get(_bKey)) || 0;
-          // A recent 429/403 sets a short cool-off instead of burning the day.
-          const _coolUntil = Number(await env.FIDS_LIVE_FLIGHTS.get(`fr24:cool:${_day}`)) || 0;
-          // v24088 — what is in the arrivals' reserve
-          let _nearDoc = null;
-          try { _nearDoc = await env.FIDS_LIVE_FLIGHTS.get(FR24_NEAR_KEY, { type: "json" }); } catch (e) { _nearDoc = null; }
-          if (_used < _cap && Date.now() >= _coolUntil && _used < fr24PacedAllowance(_cap) - (_near ? 0 : fr24NearHeld(_cap, _nearDoc))) {
-            const _param = kind === "callsign" ? "callsigns" : kind === "flight" ? "flights" : "registrations";
-            const _fr = await fetch(
-              `https://fr24api.flightradar24.com/api/live/flight-positions/full?${_param}=${encodeURIComponent(subject)}`,
-              { headers: { "Authorization": `Bearer ${env.FR24_KEY}`, "Accept-Version": "v1", "Accept": "application/json" } }
-            );
-            // A TRANSIENT ERROR MUST NOT COST THE WHOLE DAY.
-            //
-            // This burned the full daily cap on 402 OR 429 OR 403, which is
-            // right for exactly one of the three. 402 means the credit pool is
-            // actually empty and there is nothing left to spend, so stopping
-            // for the day is correct. 429 is a RATE limit — it says "slower",
-            // not "stop" — and 403 on this endpoint is usually a momentary
-            // auth/edge refusal. Treating either as a dead pool takes the
-            // provider off the board until the next UTC midnight.
-            //
-            // That is what was happening here. With FR24 silent, every lookup
-            // falls through to the community ADS-B ring, which answers a
-            // Cloudflare Worker with 403/429 no matter what (verified: the same
-            // query returns HTTP 200 from a home IP and is refused from the
-            // Worker — they block datacenter egress, not the account). The ring
-            // carries reg, type and track, so losing FR24 loses all three: the
-            // aircraft panel goes blank and the map icon falls back to
-            // bearing-toward-airport, which is the "plane pointing sideways".
-            //
-            // Now: 402 still stops for the day. 429/403 costs a normal call and
-            // a short cool-off, so the next poll a few minutes later can try
-            // again instead of the board going dark until midnight. The cap
-            // itself is unchanged — this never spends more than FR24_DAILY_BUDGET.
-            const _hardStop = (_fr.status === 402);
-            // The body has to be read BEFORE the charge can be known, because
-            // FR24 prices per returned row. A refusal or an unparseable body
-            // yields zero rows, which is exactly the flat 1-credit empty charge
-            // FR24 bills for one. This is the call that was costing 2.42 credits
-            // on average and recording 1.
-            let _fj = null, _rows = [];
-            if (_fr.ok) {
-              _fj = await _fr.json().catch(() => null);
-              _rows = (_fj && Array.isArray(_fj.data)) ? _fj.data : [];
-              // A clean 200 with an empty data array is FR24 telling us this
-              // aircraft is not transmitting — worth remembering for minutes,
-              // not seconds. A malformed body is NOT that, so it is excluded.
-              _fr24SaidNothing = !!(_fj && Array.isArray(_fj.data) && _fj.data.length === 0);
-            }
-            // (v24118 — a 402 is not billed: it costs nothing and pauses an
-            // hour below, so a renewal later in the day is picked up)
-            const _spend = _hardStop
-              ? _used
-              : _used + fr24Charge("live/flight-positions/full", _rows.length);
-            try { await env.FIDS_LIVE_FLIGHTS.put(_bKey, String(_spend), { expirationTtl: 172800 }); } catch (e) {}
-            if (_near && _spend > _used) {
-              const _nb = Math.max(0, fr24NearBucket(_cap, _nearDoc) - (_spend - _used));
-              try { ctx.waitUntil(env.FIDS_LIVE_FLIGHTS.put(FR24_NEAR_KEY, JSON.stringify({ b: _nb, at: Date.now() }), { expirationTtl: 172800 })); } catch (e) {}
-            }
-            if (!_hardStop && (_fr.status === 429 || _fr.status === 403)) {
-              // Cool off for 5 minutes rather than for the day.
-              try { await env.FIDS_LIVE_FLIGHTS.put(`fr24:cool:${_day}`, String(Date.now() + 300000), { expirationTtl: 3600 }); } catch (e) {}
-            }
-            if (_hardStop) {
-              try { await env.FIDS_LIVE_FLIGHTS.put(`fr24:cool:${_day}`, String(Date.now() + FR24_EMPTY_POOL_PAUSE_MS), { expirationTtl: 7200 }); } catch (e) {}
-            }
-            // v24115 — what the paid feed brought, counted (/feeds/status)
-            try { ctx.waitUntil(feedCount(env.FIDS_LIVE_FLIGHTS, "fr24", _day, _hardStop ? "refused" : (_fr.ok && _rows.length) ? "pos" : "empty")); } catch (e) {}
-            if (_fr.ok) {
-              const _p = _rows[0];
-              if (_p && typeof _p.lat === "number" && typeof _p.lon === "number") {
-                const _ageS = _p.timestamp ? Math.max(0, Math.round((Date.now() - Date.parse(_p.timestamp)) / 1000)) : null;
-                const _ac = {
-                  hex: String(_p.hex || "").toLowerCase() || void 0,
-                  flight: _p.callsign || _p.flight || void 0,
-                  r: _p.reg || void 0,
-                  t: _p.type || void 0,
-                  desc: _p.type || void 0,
-                  lat: _p.lat, lon: _p.lon,
-                  // v23905 — FR24 reports an aircraft on the ground with alt 0.
-                  // It was dropped, so no FR24 fix was ever "on the ground": a
-                  // parked aeroplane read as airborne with no altitude and the
-                  // board glided it across the apron. "ground" is the value the
-                  // board already reads as on the ground.
-                  alt_baro: (typeof _p.alt === "number" && _p.alt > 0) ? Math.round(_p.alt)
-                    : (typeof _p.alt === "number" ? "ground" : void 0),
-                  gs: (typeof _p.gspeed === "number") ? Math.round(_p.gspeed) : void 0,
-                  track: (typeof _p.track === "number") ? _p.track : void 0,
-                  baro_rate: (typeof _p.vspeed === "number") ? _p.vspeed : void 0,
-                  seen_pos: _ageS !== null ? _ageS : void 0
-                };
-                // v23901 — remember what this flight number flew (type only is
-                // ever shown from it). Same answer, no extra credit.
-                // v23944 — with the callsign and tail, today's operator evidence.
-                try { ctx.waitUntil(acMemRemember(env, _p.flight || (kind === "flight" ? subject : ""), _p.type, Date.now(), { cs: _p.callsign, r: _p.reg })); } catch (e) {}
-                // v23906 — and add this position to the flight's flown track.
-                try { ctx.waitUntil(acTrackAppend(env, _p, Date.now())); } catch (e) {}
-                const _frBody = JSON.stringify({ ac: [_ac], _provider: "fr24" });
-                // v24088 — a board's own inbound below 10,000 ft is held 90 s
-                const _hold = (_near && typeof _ac.alt_baro === "number" && _ac.alt_baro < 10000) ? ADSB_NEAR_TTL : ADSB_TTL;
-                // v23907 — and for every other location.
-                try { ctx.waitUntil(env.FIDS_LIVE_FLIGHTS.put(_gKey, JSON.stringify({ at: Date.now(), hold: _hold, body: _frBody }), { expirationTtl: Math.max(60, _hold) })); } catch (e) {}
-                try {
-                  await cache.put(cacheKey, new Response(_frBody, { headers: {
-                    "Content-Type": "application/json", "Cache-Control": `public, max-age=${_hold}`, "X-Adsb-At": String(Date.now()) } }));
-                } catch (e) {}
-                return new Response(_frBody, { status: 200, headers: {
-                  "Content-Type": "application/json", "Cache-Control": `public, max-age=${_hold}`,
-                  "X-Adsb-Cache": "miss", "X-Adsb-Provider": "fr24", ...corsHeaders(origin) } });
-              }
-              // FR24 answered but sees no such aircraft airborne → the ring
-              // still gets its chance (same reasoning as the ADB fallthrough).
-            }
-          }
-        } catch (e) { /* FR24 trouble → community ring */ }
-      }
-      // No answer — shaped like a success with no aircraft so the
-      // board's existing "no fix" path handles it. v23254: the failure IS
-      // cached now, briefly (ADSB_NEG_TTL) — an uncached miss meant every
-      // board poll re-hit feeds that were already rate-limiting us, keeping
-      // the 429s alive. The stampede stops; recovery costs at most 30s.
-      //
-      // But TWO different things land here, and they want different answers.
-      // The community ring is blocked from a Cloudflare Worker and answers 429
-      // essentially always, so reaching this point says nothing on its own.
-      // What matters is what FR24 said on the way past:
-      //
-      //   FR24 answered, carrying nothing  → the aircraft is not transmitting.
-      //     A parked aeroplane stays parked; re-asking in 30s buys nothing and
-      //     costs a credit every time. Remember it for ADSB_EMPTY_TTL.
-      //   FR24 was skipped, over budget, or errored → we do not actually know.
-      //     Keep the short TTL so recovery stays 30s away.
-      //
-      // Measured before this change: a non-transmitting subject came back
-      // `max-age=30, x-adsb-cache: neg, _upstreamStatus: 429`, so a flight
-      // sitting two hours on stand was re-asked 240 times per callsign variant
-      // — and FR24 is tried ahead of the ring, so every one of those was paid.
-      // That is the origin of the 80% empty-response rate in the usage figures.
-      const _negTtl = _fr24SaidNothing ? ADSB_EMPTY_TTL : ADSB_NEG_TTL;
-      const _negBody = JSON.stringify({
-        ac: [], _provider: "fr24",
-        ...(_fr24SaidNothing ? { _quiet: true } : {})
-      });
-      try {
-        await cache.put(cacheKey, new Response(_negBody, { headers: {
-          "Content-Type": "application/json", "Cache-Control": `public, max-age=${_negTtl}` } }));
-      } catch (e) {}
-      if (_fr24SaidNothing && env.FIDS_LIVE_FLIGHTS) {
-        try { ctx.waitUntil(env.FIDS_LIVE_FLIGHTS.put(_gKey, JSON.stringify({ at: Date.now(), quiet: true, body: _negBody }), { expirationTtl: ADSB_EMPTY_TTL })); } catch (e) {}
-      }
-      return new Response(_negBody, { status: 200, headers: {
-        "Content-Type": "application/json", "Cache-Control": `public, max-age=${_negTtl}`,
-        "X-Adsb-Cache": _fr24SaidNothing ? "quiet" : "neg", ...corsHeaders(origin) } });
+      // v24088 — a board's own inbound near the field (fr24NearReserve)
+      const _near = url.searchParams.get("near") === "1";
+      return adsbAnswer(env, ctx, m[1], m[2].toUpperCase(), _near, origin);
     }
 
     // ── Vecteezy connectivity self-test ─────────────────────────────────
@@ -14601,6 +15433,13 @@ return jsonResponse({ hotels: [], attractions: [], iata, city, lang, status: "un
         // A failure there answers exactly what cyqm.ca sent, as before.
         let _mem = { text: _txt, added: 0 };
         try { _mem = await yqmWithMemory(env, ctx, _seg, _txt, Date.now()); } catch (e) { _mem = { text: _txt, added: 0 }; }
+        // v24169 — the arrival sweep (yqmArrSweep): one FR24 lookup per
+        // arriving aircraft for every screen, after the answer, at most about
+        // once a minute (its own lock). The rows cyqm.ca sent, never the
+        // remembered ones.
+        if (_seg === "arrivals" && ctx && typeof ctx.waitUntil === "function") {
+          try { ctx.waitUntil(yqmArrSweep(env, ctx, _txt, Date.now()).catch(() => {})); } catch (e) {}
+        }
         return new Response(_mem.text, { headers: {
           "Content-Type": "application/json",
           "Cache-Control": "public, max-age=30",
@@ -15105,6 +15944,16 @@ export {
   acDisplayRegistration,
   acMemAddObservation,
   acMemUsualType,
+  acMemKeysFor,
+  acMemToday,
+  acMemObsIsLeg,
+  adsbRowMatches,
+  adsbPickRow,
+  adsbAnswer,
+  yqmArrSweep,
+  yqmArrSweepLegs,
+  yqmArrSweepReset,
+  yqmMonctonWallS,
   acFeedIndexRows,
   acFeedPick,
   OPEV_DESIGNATOR,
@@ -15148,6 +15997,16 @@ export {
   feedJsonEmpty,
   feedBodyComplete,
   feedBackoffS,
+  feedRefusalIn,
+  feedRefusedHold,
+  feedRefusalHeld,
+  feedFailGapMs,
+  feedFarAsk,
+  FEED_REFUSAL_HOLD,
+  FEED_REFUSAL_HOLD_S,
+  FEED_REFUSAL_TURN_S,
+  FEED_REFUSED_PREFIX,
+  FEED_READER_UA,
   feedVerdict,
   feedPartial,
   feedPartialInfo,

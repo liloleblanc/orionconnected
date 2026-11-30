@@ -46,8 +46,6 @@ const GATE_SRC = [
   ' return { dest: _destCity, from: _fromCity }; };',
   // the 3D map's place names (_map3dFlightCtx)
   'var __map3dCity = function (ia) {', cut('    var cityOf = function (ia) {', '    var _hav = function (a, b) {'), ' return cityOf(ia); };',
-  // the destination card's city, as loadDestInfoForGate cases it
-  'var __destCard = function (locIata) { ' + line(/\n        (var _destCity = CITY\[locIata\] \|\| _cityForIata\(locIata\) \|\| locIata;)/) + ' return tc(_destCity || locIata); };',
   // the gate's photo search (a query, never a print)
   'var __photo = function (locIata) { return ' + line(/var cityName = (CITY\[locIata\] \|\| _cityForIata\(locIata, true\) \|\| '');\n  if \(cityName\) \{\n    var ov = await fetchOpenversePhoto/) + '; };',
   // the weather card's title
@@ -116,7 +114,6 @@ function gateSurfaces(B, c, f) {
   const ph = B.__phone(f.dest, c, f, { _locIata: c, origin: 'Scarlett Martinez Intl' });
   p('phone gate destination', B._stripCityCode(ph.dest)); p('phone gate origin', ph.from);
   p('later at this gate', B._gateLaterPlace(f).city);
-  p('destination card', B.__destCard(c));
   p('weather card title', B.__wxCard(c));
   p('weather strip label', B.tc(B._cityForIata(c)));
   p('3D map place', B.tc(B.__map3dCity(c)));

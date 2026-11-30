@@ -245,6 +245,46 @@
       $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     feedLastUpdate: { en: 'Last update {TIME}', fr: 'Dernière mise à jour {TIME}', es: 'Última actualización {TIME}', de: 'Letzte Aktualisierung {TIME}', it: 'Ultimo aggiornamento {TIME}', pt: 'Última atualização {TIME}', ja: '最終更新 {TIME}', zh: '最后更新 {TIME}', ar: 'آخر تحديث {TIME}',
       $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    // 2026-11-18 — WHEN AN AIRPORT WILL NOT SHARE ITS FLIGHT LIST, THE BOARD
+    // SAYS WHO (feed-router.js fidsFeedDownText; docs/AIRPORT-FEED-NOTICE.md).
+    // These stand where feedUnavailable stands, on every surface, for an
+    // airport listed in AIRPORT_FEED_NOTICE, which is empty until an airport
+    // has answered. feedRefused: the airport has said in writing that it
+    // will not share its flight information. feedBlocked: it has not
+    // answered, and its website does not let the board read the list.
+    // {AIRPORT} is the airport's own name in that language. Outside English
+    // the name stands first, set off, and the sentence says "this airport":
+    // a name written as a title ("Aéroport international de …",
+    // "Internationaler Flughafen …") takes no article, and a sentence that
+    // opened with it would need one. Whole sentences, with their full stop.
+    // feedRefused IS NEUTRAL ON PURPOSE. It reports a decision and passes no
+    // judgement on it: the airport "has decided not to participate", which
+    // is what each airport is told its board will say if it answers no. No
+    // word of refusing, and nothing addressed to the reader ("with you").
+    // The other languages say the same plainly rather than word for word:
+    // "has not authorised the use of" (fr es it pt), "has not agreed to"
+    // (de ar ja), "politely declines" (zh 谢绝). "This page" is true of a
+    // wall board and of the phone app alike.
+    // IT IS ABOUT TWICE AS LONG AS feedBlocked AND WRAPS ON MOST SCREENS, so
+    // the words that belong together are joined in the string itself: a
+    // no-break space (\u00A0) inside "this page", "its flight information",
+    // "not to participate", "nicht teilzunehmen" and their like. It reads
+    // as a space; a line simply never ends inside those pieces, and each
+    // piece is short enough for a phone to keep on one line (the test holds
+    // it). Japanese and Chinese have no spaces to join. Japanese lines
+    // break between phrases by rule (shared.css and app.html, word-break:
+    // auto-phrase). Chinese breaks at its punctuation, never inside a word
+    // (word-break: keep-all on the notice, display-overrides.css and
+    // app.html), so its sentence keeps the comma in the middle. Holding its
+    // words whole in the string would take a zero-width joiner, and the
+    // store carries no invisible character (guard B1). On a wall screen the
+    // Chinese sentence stands on one line.
+    // feedBlocked: German says "erlaubt … nicht, … abzurufen" rather than
+    // the colloquial "lässt … nicht lesen".
+    feedRefused: { en: '{AIRPORT} has decided not\u00A0to\u00A0participate and has declined the\u00A0use of its\u00A0flight\u00A0information on\u00A0this\u00A0page.', fr: '{AIRPORT}\u00A0: cet\u00A0aéroport a\u00A0décidé de\u00A0ne\u00A0pas\u00A0participer et n’a\u00A0pas\u00A0autorisé l’utilisation de\u00A0ses\u00A0informations de\u00A0vol sur\u00A0cette\u00A0page.', es: '{AIRPORT}: este\u00A0aeropuerto ha\u00A0decidido no\u00A0participar y no\u00A0ha\u00A0autorizado el\u00A0uso de\u00A0su\u00A0información de\u00A0vuelos en\u00A0esta\u00A0página.', de: '{AIRPORT}: Dieser\u00A0Flughafen hat sich entschieden, nicht\u00A0teilzunehmen, und der\u00A0Verwendung seiner\u00A0Fluginformationen auf\u00A0dieser\u00A0Seite nicht\u00A0zugestimmt.', it: '{AIRPORT}: questo\u00A0aeroporto ha\u00A0deciso di\u00A0non\u00A0partecipare e non\u00A0ha\u00A0autorizzato l’uso dei\u00A0suoi\u00A0dati sui\u00A0voli in\u00A0questa\u00A0pagina.', pt: '{AIRPORT}: este\u00A0aeroporto decidiu não\u00A0participar e não\u00A0autorizou o\u00A0uso de\u00A0suas\u00A0informações de\u00A0voo nesta\u00A0página.', ja: '{AIRPORT}は参加しないことを決定し、このページでのフライト情報の利用を承諾していません。', zh: '{AIRPORT}已决定不参与，并谢绝本页面使用其航班信息。', ar: 'قرر {AIRPORT} عدم\u00A0المشاركة ولم\u00A0يوافق على\u00A0استخدام معلومات\u00A0رحلاته في\u00A0هذه\u00A0الصفحة.',
+      $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    feedBlocked: { en: '{AIRPORT} is not letting this board read its flight information.', fr: '{AIRPORT}\u00A0: cet aéroport ne permet pas à ce tableau de lire ses informations de vol.', es: '{AIRPORT}: este aeropuerto no permite que este panel lea su información de vuelos.', de: '{AIRPORT}: Dieser Flughafen erlaubt dieser Anzeige nicht, seine Fluginformationen abzurufen.', it: '{AIRPORT}: questo aeroporto non permette a questo tabellone di leggere i suoi dati sui voli.', pt: '{AIRPORT}: este aeroporto não permite que este painel leia suas informações de voo.', ja: '{AIRPORT}は、この案内表示によるフライト情報の読み取りを許可していません。', zh: '{AIRPORT}不允许本航班屏读取其航班信息。', ar: 'لا يسمح {AIRPORT} لهذه اللوحة بقراءة معلومات رحلاته.',
+      $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     noResultsFor: { en: 'No results for “{Q}”', fr: 'Aucun résultat pour « {Q} »', es: 'Sin resultados para «{Q}»', de: 'Keine Ergebnisse für „{Q}“', it: 'Nessun risultato per «{Q}»', pt: 'Nenhum resultado para “{Q}”', ja: '「{Q}」に一致する結果はありません', zh: '没有与“{Q}”匹配的结果', ar: 'لا توجد نتائج لـ «{Q}»' },
     noData: { en: 'No data', fr: 'Aucune donnée', es: 'Sin datos', de: 'Keine Daten', it: 'Nessun dato', pt: 'Sem dados', ja: 'データなし', zh: '无数据', ar: 'لا توجد بيانات' },
 
@@ -283,6 +323,13 @@
     apHdrYGR: { en: 'Îles-de-la-Madeleine Airport', fr: 'Aéroport des Îles-de-la-Madeleine', es: 'Aeropuerto de las Islas de la Magdalena', de: 'Flughafen Magdalenen-Inseln', it: 'Aeroporto delle Îles-de-la-Madeleine', pt: 'Aeroporto das Ilhas da Madalena', ja: 'Îles-de-la-Madeleine空港', zh: 'Îles-de-la-Madeleine机场', ar: 'مطار Îles-de-la-Madeleine',
       $ctx: 'airport' },
     apHdrYXX: { en: 'Abbotsford International Airport', fr: 'Aéroport international d’Abbotsford', es: 'Aeropuerto Internacional de Abbotsford', de: 'Internationaler Flughafen Abbotsford', it: 'Aeroporto internazionale di Abbotsford', pt: 'Aeroporto Internacional de Abbotsford', ja: 'Abbotsford国際空港', zh: 'Abbotsford国际机场', ar: 'مطار Abbotsford الدولي',
+      $ctx: 'airport' },
+    // Vancouver's name for the feed notice (feed-router.js
+    // fidsFeedNoticeName reads 'apHdr' + the airport's code, so the boards
+    // and the phone app, which has no table of airport names, print the
+    // same one). The header pill is unchanged: it shows the city's short
+    // name there. The same words the apHdrIntl template gives.
+    apHdrYVR: { en: 'Vancouver International Airport', fr: 'Aéroport international de Vancouver', es: 'Aeropuerto Internacional de Vancouver', de: 'Internationaler Flughafen Vancouver', it: 'Aeroporto internazionale di Vancouver', pt: 'Aeroporto Internacional de Vancouver', ja: 'Vancouver国際空港', zh: 'Vancouver国际机场', ar: 'مطار Vancouver الدولي',
       $ctx: 'airport' },
     apHdrAUS: { en: 'Austin-Bergstrom International Airport', fr: 'Aéroport international d’Austin-Bergstrom', es: 'Aeropuerto Internacional de Austin-Bergstrom', de: 'Internationaler Flughafen Austin-Bergstrom', it: 'Aeroporto internazionale di Austin-Bergstrom', pt: 'Aeroporto Internacional de Austin-Bergstrom', ja: 'Austin-Bergstrom国際空港', zh: 'Austin-Bergstrom国际机场', ar: 'مطار Austin-Bergstrom الدولي',
       $ctx: 'airport' },
@@ -841,7 +888,20 @@
     heritageKicker: { en: 'From the archive', fr: 'Depuis les archives', es: 'Del archivo', de: 'Aus dem Archiv', it: 'Dall’archivio', pt: 'Do arquivo', ja: 'アーカイブより', zh: '档案回顾', ar: 'من الأرشيف' },
     'heritage:air-atlantic': { en: 'St. John’s, Newfoundland · a Canadian Partner · until 1998', fr: 'St. John’s (Terre-Neuve) · partenaire de Canadien · jusqu’en 1998', es: 'St. John’s (Terranova) · socio de Canadian · hasta 1998', de: 'St. John’s (Neufundland) · Partner von Canadian · bis 1998', it: 'St. John’s (Terranova) · partner di Canadian · fino al 1998', pt: 'St. John’s (Terra Nova) · parceira da Canadian · até 1998', ja: 'セントジョンズ（ニューファンドランド）· カナディアン航空の提携会社 · 1998年まで', zh: '圣约翰斯（纽芬兰）· 加拿大国际航空合作伙伴 · 至1998年', ar: 'سانت جونز (نيوفاوندلاند) · شريك لشركة كنديان · حتى 1998' },
     'heritage:air-nova': { en: 'Halifax, Nova Scotia · the first Air Canada Connector · 1986–2001', fr: 'Halifax (Nouvelle-Écosse) · premier Connecteur Air Canada · 1986–2001', es: 'Halifax (Nueva Escocia) · el primer Air Canada Connector · 1986–2001', de: 'Halifax (Neuschottland) · der erste Air Canada Connector · 1986–2001', it: 'Halifax (Nuova Scozia) · il primo Air Canada Connector · 1986–2001', pt: 'Halifax (Nova Escócia) · o primeiro Air Canada Connector · 1986–2001', ja: 'ハリファックス（ノバスコシア）· 最初のエア・カナダ・コネクター · 1986–2001', zh: '哈利法克斯（新斯科舍）· 首家加航联运航空公司 · 1986–2001', ar: 'هاليفاكس (نوفا سكوشا) · أول شركة «إير كندا كونكتور» · 1986–2001' },
+    // The 1987 Air Nova timetable cover, a retro item: Timetable, and in effect from the date the
+    // cover prints, in the words of each language (the French is the cover, Horaire and en
+    // vigueur le). Not drawn and measured in a browser; its longest, the Portuguese, has 50
+    // characters, two more than the German 1987 727 line, which measured 74.4% of the line at
+    // 1680 x 1050.
+    'heritage:air-nova-timetable-1987': { en: 'Timetable · in effect 26 April 1987', fr: 'Horaire · en vigueur le 26 avril 1987', es: 'Horario · vigente desde el 26 de abril de 1987', de: 'Flugplan · gültig ab 26. April 1987', it: 'Orario · in vigore dal 26 aprile 1987', pt: 'Horário · em vigor a partir de 26 de abril de 1987', ja: '時刻表 · 1987年4月26日発効', zh: '时刻表 · 1987年4月26日起生效', ar: 'جدول الرحلات · ساري المفعول من 26 أبريل 1987' },
     'heritage:canadian-airlines': { en: 'Calgary · 1987–2001', fr: 'Calgary · 1987–2001', es: 'Calgary · 1987–2001', de: 'Calgary · 1987–2001', it: 'Calgary · 1987–2001', pt: 'Calgary · 1987–2001', ja: 'カルガリー · 1987–2001', zh: '卡尔加里 · 1987–2001', ar: 'كالغاري · 1987–2001' },
+    // A Boeing 737-200 of Canadian Airlines in the 1987 livery: the shape of the 727 lines, the type
+    // as the boards name it (IATA_AIRCRAFT, 732), the years of the type with Canadian, 1987–2001
+    // (the livery is not documented on the aeroplane drawn, so not its own years), and the 1987
+    // livery in the words of those lines. Not drawn and measured in a browser; in each language it
+    // has as many characters as the 1987 727 line, whose longest, the German, measured 74.4% of
+    // the line at 1680 x 1050.
+    'heritage:canadian-airlines-737': { en: 'Boeing 737-200 · 1987–2001 · 1987 livery', fr: 'Boeing 737-200 · 1987–2001 · livrée de 1987', es: 'Boeing 737-200 · 1987–2001 · librea de 1987', de: 'Boeing 737-200 · 1987–2001 · Lackierung von 1987', it: 'Boeing 737-200 · 1987–2001 · livrea del 1987', pt: 'Boeing 737-200 · 1987–2001 · pintura de 1987', ja: 'ボーイング737-200 · 1987–2001 · 1987年塗装', zh: '波音737-200 · 1987–2001 · 1987年涂装', ar: 'بوينغ 737-200 · 1987–2001 · طلاء 1987' },
     'heritage:air-canada': { en: 'McDonnell Douglas DC-9-32 · 1968–2002 · 1987 livery', fr: 'McDonnell Douglas DC-9-32 · 1968–2002 · livrée de 1987', es: 'McDonnell Douglas DC-9-32 · 1968–2002 · librea de 1987', de: 'McDonnell Douglas DC-9-32 · 1968–2002 · Lackierung von 1987', it: 'McDonnell Douglas DC-9-32 · 1968–2002 · livrea del 1987', pt: 'McDonnell Douglas DC-9-32 · 1968–2002 · pintura de 1987', ja: 'マクドネル・ダグラスDC-9-32 · 1968–2002 · 1987年塗装', zh: '麦克唐纳-道格拉斯DC-9-32 · 1968–2002 · 1987年涂装', ar: 'ماكدونيل دوغلاس DC-9-32 · 1968–2002 · طلاء 1987' },
     'heritage:air-canada-caps': { en: 'McDonnell Douglas DC-9-32 · 1968–2002 · 1980 livery', fr: 'McDonnell Douglas DC-9-32 · 1968–2002 · livrée de 1980', es: 'McDonnell Douglas DC-9-32 · 1968–2002 · librea de 1980', de: 'McDonnell Douglas DC-9-32 · 1968–2002 · Lackierung von 1980', it: 'McDonnell Douglas DC-9-32 · 1968–2002 · livrea del 1980', pt: 'McDonnell Douglas DC-9-32 · 1968–2002 · pintura de 1980', ja: 'マクドネル・ダグラスDC-9-32 · 1968–2002 · 1980年塗装', zh: '麦克唐纳-道格拉斯DC-9-32 · 1968–2002 · 1980年涂装', ar: 'ماكدونيل دوغلاس DC-9-32 · 1968–2002 · طلاء 1980' },
     'heritage:air-canada-767': { en: 'Boeing 767-233 · 1982–2008 · 1980 livery', fr: 'Boeing 767-233 · 1982–2008 · livrée de 1980', es: 'Boeing 767-233 · 1982–2008 · librea de 1980', de: 'Boeing 767-233 · 1982–2008 · Lackierung von 1980', it: 'Boeing 767-233 · 1982–2008 · livrea del 1980', pt: 'Boeing 767-233 · 1982–2008 · pintura de 1980', ja: 'ボーイング767-233 · 1982–2008 · 1980年塗装', zh: '波音767-233 · 1982–2008 · 1980年涂装', ar: 'بوينغ 767-233 · 1982–2008 · طلاء 1980' },
@@ -1068,6 +1128,36 @@
     hotelListScan: { en: 'Scan for the full list', fr: 'Scannez pour la liste complète', es: 'Escanee para ver la lista completa', de: 'Scannen für die ganze Liste', it: 'Scansiona per l’elenco completo', pt: 'Escaneie para ver a lista completa', ja: 'スキャンで全リストを表示', zh: '扫码查看完整列表', ar: 'امسح الرمز لعرض القائمة الكاملة' },
     hotelsInCity: { en: 'Hotels in {CITY}', fr: 'Hôtels à {CITY}', es: 'Hoteles en {CITY}', de: 'Hotels im Raum {CITY}', it: 'Hotel a {CITY}', pt: 'Hotéis em {CITY}', ja: '{CITY}のホテル', zh: '{CITY}的酒店', ar: 'فنادق {CITY}' },
     hotelCall: { en: 'Call', fr: 'Appeler', es: 'Llamar', de: 'Anrufen', it: 'Chiama', pt: 'Ligar', ja: '電話する', zh: '拨打电话', ar: 'اتصال' },
+    // v24176 — a city without a checked list: its one card on a gate (hotelsInCity, a scan
+    // code, and this invitation under it), and the two map searches the phone app opens for it.
+    // The maps keep the names their makers give them in each language (Apple's Maps is Plans,
+    // Mapas, Karten, Mappe in French, Spanish and Portuguese, German, Italian).
+    hotelsFindScan: { en: 'Scan to search hotels on your phone', fr: 'Scannez pour chercher un hôtel sur votre téléphone', es: 'Escanee para buscar hoteles en su teléfono', de: 'Scannen und Hotels auf dem Handy suchen', it: 'Scansiona per cercare hotel sul telefono', pt: 'Escaneie para buscar hotéis no celular', ja: 'スキャンしてスマートフォンでホテルを検索', zh: '扫码用手机搜索酒店', ar: 'امسح الرمز للبحث عن فنادق على هاتفك' },
+    hotelsMapGoogle: { en: 'Search in Google Maps', fr: 'Rechercher dans Google Maps', es: 'Buscar en Google Maps', de: 'In Google Maps suchen', it: 'Cerca in Google Maps', pt: 'Pesquisar no Google Maps', ja: 'Google マップで検索', zh: '在 Google 地图中搜索', ar: 'البحث في خرائط Google' },
+    hotelsMapApple: { en: 'Search in Apple Maps', fr: 'Rechercher dans Plans d’Apple', es: 'Buscar en Mapas de Apple', de: 'In Apple Karten suchen', it: 'Cerca in Mappe di Apple', pt: 'Pesquisar no Mapas da Apple', ja: 'Apple マップで検索', zh: '在 Apple 地图中搜索', ar: 'البحث في خرائط Apple' },
+    // v24177 — A HUB CITY (HotelListCard.HUBS, Toronto): two pages in the same slot, near the
+    // airport, then downtown. The heading of both, the name of each area, the count of its hotels
+    // (its plural forms, as homeAp*: a count under two is not shown, so no form for one), how to
+    // get there (the line, its stop, its minutes and how often it leaves are data: {LINE},
+    // {STOP}, {MIN}, {EVERY}), the empty place of a partner hotel, how many more the scan code
+    // lists (a label where a language's plural would change with the figure), the word beside the
+    // code, and the foot. The names, streets and telephones are data, as on every list.
+    hotelsWhereToStay: { en: 'Where to stay', fr: 'Où dormir', es: 'Dónde alojarse', de: 'Wo übernachten', it: 'Dove dormire', pt: 'Onde ficar', ja: '宿泊先', zh: '住宿选择', ar: 'أماكن الإقامة' },
+    hotelsAreaAirport: { en: 'Near the airport', fr: 'Près de l’aéroport', es: 'Cerca del aeropuerto', de: 'Am Flughafen', it: 'Vicino all’aeroporto', pt: 'Perto do aeroporto', ja: '空港周辺', zh: '机场周边', ar: 'قرب المطار' },
+    hotelsAreaDowntown: { en: 'Downtown', fr: 'Centre-ville', es: 'Centro de la ciudad', de: 'Innenstadt', it: 'Centro città', pt: 'Centro da cidade', ja: '中心部', zh: '市中心', ar: 'وسط المدينة' },
+    hotelsCountTwo: { $ctx: 'count of hotels, plural form two', en: '{N} hotels', fr: '{N} hôtels', es: '{N} hoteles', de: '{N} Unterkünfte', it: '{N} hotel', pt: '{N} hotéis', ja: '{N}軒のホテル', zh: '{N} 家酒店', ar: 'الفنادق: {N}' },
+    hotelsCountFew: { $ctx: 'count of hotels, plural form few', en: '{N} hotels', fr: '{N} hôtels', es: '{N} hoteles', de: '{N} Unterkünfte', it: '{N} hotel', pt: '{N} hotéis', ja: '{N}軒のホテル', zh: '{N} 家酒店', ar: 'الفنادق: {N}' },
+    hotelsCountMany: { $ctx: 'count of hotels, plural form many', en: '{N} hotels', fr: '{N} hôtels', es: '{N} hoteles', de: '{N} Unterkünfte', it: '{N} hotel', pt: '{N} hotéis', ja: '{N}軒のホテル', zh: '{N} 家酒店', ar: 'الفنادق: {N}' },
+    hotelsCountOther: { $ctx: 'count of hotels, plural form other', en: '{N} hotels', fr: '{N} hôtels', es: '{N} hoteles', de: '{N} Unterkünfte', it: '{N} hotel', pt: '{N} hotéis', ja: '{N}軒のホテル', zh: '{N} 家酒店', ar: 'الفنادق: {N}' },
+    hotelsMoreAirport: { en: '+ {N} more near the airport', fr: 'Autres hôtels près de l’aéroport : {N}', es: 'Otros hoteles cerca del aeropuerto: {N}', de: 'Weitere Unterkünfte am Flughafen: {N}', it: 'Altri hotel vicino all’aeroporto: {N}', pt: 'Outros hotéis perto do aeroporto: {N}', ja: '空港周辺にほか{N}軒', zh: '机场周边另有 {N} 家', ar: 'فنادق أخرى قرب المطار: {N}' },
+    hotelsMoreDowntown: { en: '+ {N} more downtown', fr: 'Autres hôtels au centre-ville : {N}', es: 'Otros hoteles en el centro: {N}', de: 'Weitere Unterkünfte in der Innenstadt: {N}', it: 'Altri hotel in centro: {N}', pt: 'Outros hotéis no centro: {N}', ja: '中心部にほか{N}軒', zh: '市中心另有 {N} 家', ar: 'فنادق أخرى في وسط المدينة: {N}' },
+    hotelsScan: { en: 'Scan', fr: 'Scannez', es: 'Escanee', de: 'Scannen', it: 'Scansiona', pt: 'Escaneie', ja: 'スキャン', zh: '扫码', ar: 'امسح الرمز' },
+    hotelsPartnerSlot: { en: 'Partner hotel', fr: 'Hôtel partenaire', es: 'Hotel asociado', de: 'Partnerhotel', it: 'Hotel convenzionato', pt: 'Hotel parceiro', ja: '提携ホテル', zh: '合作酒店', ar: 'فندق شريك' },
+    hotelsPlacement: { en: 'Placement available', fr: 'Emplacement disponible', es: 'Espacio disponible', de: 'Werbeplatz frei', it: 'Spazio disponibile', pt: 'Espaço disponível', ja: '掲載枠あり', zh: '展示位可预订', ar: 'مساحة إعلانية متاحة' },
+    hotelsNoEndorse: { en: 'Free guest information · no endorsement', fr: 'Information gratuite aux voyageurs · sans recommandation', es: 'Información gratuita para viajeros · sin recomendación', de: 'Kostenlose Gästeinformation · keine Empfehlung', it: 'Informazioni gratuite per i viaggiatori · nessuna raccomandazione', pt: 'Informação gratuita aos viajantes · sem recomendação', ja: '旅行者向けの無料情報 · 推奨ではありません', zh: '免费旅客信息 · 不代表推荐', ar: 'معلومات مجانية للمسافرين · دون توصية' },
+    hotelsTrainFree: { en: 'Free {LINE} train', fr: 'Train {LINE} gratuit', es: 'Tren {LINE} gratuito', de: 'Kostenloser {LINE}-Zug', it: 'Treno {LINE} gratuito', pt: 'Trem {LINE} gratuito', ja: '無料の{LINE}列車', zh: '免费 {LINE} 列车', ar: 'قطار {LINE} المجاني' },
+    hotelsRideTo: { $ctx: 'the way to an area of a hub city: a train line and its stop', en: '{LINE} to {STOP}', fr: '{LINE} jusqu’à {STOP}', es: '{LINE} hasta {STOP}', de: '{LINE} bis {STOP}', it: '{LINE} fino a {STOP}', pt: '{LINE} até {STOP}', ja: '{LINE}で{STOP}へ', zh: '乘 {LINE} 前往 {STOP}', ar: '{LINE} إلى {STOP}' },
+    hotelsRideTime: { en: '{MIN} min · every {EVERY} min', fr: '{MIN} min · toutes les {EVERY} min', es: '{MIN} min · cada {EVERY} min', de: '{MIN} Min. · alle {EVERY} Min.', it: '{MIN} min · ogni {EVERY} min', pt: '{MIN} min · a cada {EVERY} min', ja: '所要{MIN}分 · {EVERY}分ごと', zh: '{MIN} 分钟 · 每 {EVERY} 分钟一班', ar: '{MIN} دقيقة · كل {EVERY} دقيقة' },
     // ── BOARD LABELS ──────────────────────────────────────────────────────
     // Labels the boards had written as English literals or read through keys
     // no table held. The words copy the screens' own: terminal and weather

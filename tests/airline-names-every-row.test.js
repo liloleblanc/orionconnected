@@ -206,6 +206,7 @@ const NOT_FEED_ROWS = {
   'gate-marks-origin-main.json': 'what the marks beside the gate orbs drew, by code: no feed rows',
   'gate-header-names.json': 'the width of each airline name in the header of a gate, measured: no feed rows',
   'header-band.json': 'band colours',
+  'hotel-catalog-yyz.json': 'made-up hotel catalog rows for the catalog match test: no feed rows',
   'live-codes-2026-11-18.json': 'airport codes the live boards met, with airports and the names their feeds sent: no airline, no rows',
   'name-fit-model.json': 'measured sizes of names',
   'ourairports-iata-2026-11-18.txt': 'airport codes, by country',
