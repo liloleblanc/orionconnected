@@ -20420,15 +20420,23 @@ html body .ffn-half.ffn-notice:lang(zh) {
 /* On the empty gate the line hangs under the clock, in a column that shares
    its row with the airport name. A sentence too wide to sit beside the name
    takes the column down to a row of its own: it keeps to the right edge
-   there, the clock above it where it always is, rather than sliding left. */
-html body div:has(> #dedicatedEmptyTime):has(.ffn-notice) {
+   there, the clock above it where it always is, rather than sliding left.
+   The row, the name and the clock column carry their own classes for this
+   (fids-core.js, the empty gate: ffn-foot, ffn-foot-name, ffn-foot-clock).
+   2026-11-30: NEVER A :has() ON A BARE div. These two rules were first
+   written on div:has(...), with div steps inside the :has() as well. Chrome
+   then tested every div of the page on every style pass, and every div
+   added anywhere made it test them again: the gate screens drew two to four
+   times slower in the rendered checks, and five of them ran out of time.
+   On their own classes the rules are looked at only where they can apply. */
+html body .ffn-foot-clock:has(.ffn-notice) {
   margin-left: auto;
 }
 /* The small airport name at the left of that row gives way while the
    sentence stands: the sentence opens with the same name, so it was on
    screen twice, and when the sentence took a row of its own the label was
    left floating above the clock, in the middle of the picture. */
-html body div:has(> div > #dedicatedEmptyTime):has(> div > .ffn-inview .ffn-notice) > div:first-child:not(:has(#dedicatedEmptyTime)) {
+html body .ffn-foot:has(.ffn-notice) > .ffn-foot-name {
   display: none;
 }
 /* On a phone the name is one block: whole on its line wherever it fits

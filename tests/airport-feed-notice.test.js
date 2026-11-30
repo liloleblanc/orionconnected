@@ -444,8 +444,31 @@ test('the notice wears the styles the feed notice already had: no new colour, ea
   // On a phone the name is one block: whole wherever it fits a line.
   assert.match(block, /@media \(max-width: 700px\) \{\n  html body \.ffn-notice \.ffn-ap \{\n    white-space: normal;\n    display: inline-block;\n    max-width: 100%;\n  \}\n\}/);
   // On the empty gate the small airport name gives way to the sentence that opens with it.
-  assert.match(block, /html body div:has\(> div > #dedicatedEmptyTime\):has\(> div > \.ffn-inview \.ffn-notice\) > div:first-child:not\(:has\(#dedicatedEmptyTime\)\) \{\n  display: none;\n\}/);
+  assert.match(block, /html body \.ffn-foot-clock:has\(\.ffn-notice\) \{\n  margin-left: auto;\n\}/);
+  assert.match(block, /html body \.ffn-foot:has\(\.ffn-notice\) > \.ffn-foot-name \{\n  display: none;\n\}/);
+  // And the empty gate marks the row, the name and the clock column with those classes.
+  assert.match(CORE, /<div class="ffn-foot" style="display:flex;[^"]*">\s*<div class="ffn-foot-name">\s*<div [^>]*>\$\{apName\}<\/div>\s*<\/div>\s*<div class="ffn-foot-clock" style="text-align:right;">\s*<div id="dedicatedEmptyTime"/);
   assert.ok(CSS.length - end > 1000, 'nothing was appended at the end of the file');
+});
+
+// 2026-11-30 — a :has() on a bare div made Chrome test every div of the page
+// on every style pass, and every div added anywhere made it test them all
+// again: the gate screens drew two to four times slower and five rendered
+// checks ran out of time. A :has() names a class or an id, never a bare div
+// or span, and never steps through one.
+test('no stylesheet rule puts a :has() on a bare div or span, or steps through one inside it', () => {
+  const bare = /(?:^|[\s>+~,(])(?:div|span)(?::(?!has\()[a-z-]+(?:\([^()]*\))?)*:has\(/;
+  const through = /:has\(\s*[>+~]?\s*(?:div|span)\b/;
+  for (const name of ['display-overrides.css']) {
+    const css = read('fids-current/css/' + name).replace(/\/\*[\s\S]*?\*\//g, '');
+    const bad = css.split('\n').filter((l) => bare.test(l) || through.test(l));
+    assert.deepEqual(bad, [], name + ': ' + bad.slice(0, 3).join(' | '));
+  }
+  // The guard sees what it is there to catch.
+  assert.ok(bare.test('html body div:has(> #x) {'), 'a bare div');
+  assert.ok(bare.test('html body div:first-child:not(.a):has(.b) {'), 'a bare div with pseudo-classes');
+  assert.ok(through.test('html body .a:has(> div > #x) {'), 'a step through a div');
+  assert.ok(!bare.test('html body .ffn-foot-clock:has(.ffn-notice) {') && !through.test('html body .ffn-foot-clock:has(.ffn-notice) {'), 'a class is fine');
 });
 
 test('the decision is written down, and names no one', () => {
