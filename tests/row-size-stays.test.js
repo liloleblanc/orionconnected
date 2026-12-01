@@ -183,7 +183,7 @@ function realForm() {
     getAirportConfig: () => null, _acCurrentCode: () => 'YQM',
     BOARD_DENSITY_DEFAULTS: {}, BOARD_DENSITY_FALLBACK: 'small'
   };
-  vm.runInNewContext(fnSource(MENU, '_cuReadForm') + fnSource(MENU, '_cuLightSize') + fnSource(MENU, '_cuShownSize')
+  vm.runInNewContext(fnSource(MENU, '_cuReadForm') + fnSource(MENU, '_cuLightSize') + fnSource(MENU, '_cuOnBags') + fnSource(MENU, '_cuShownSize')
     + fnSource(CORE, '_fidsRowSize') + MENU.slice(a, b) + fnSource(MENU, '_cuFormSize')
     + ';this.read = function () { return _cuReadForm(); }; this.paint = function (p) { _cuPaintForm(p); };', ctx);
   return { ctx, state };
@@ -204,17 +204,23 @@ test('a save of the form, through the real form reader, carries a size only whil
   assert.equal('logoSize' in ctx.read(), false, 'dropped once a newer airport pick shed it');
 });
 
-test('a click is saved with its own save, and only a click sends a size to the airport', () => {
-  const seen = {};
-  const ctx = {
-    _cuCurrentSize: '', _cuSizeClicked: false, _cuSizePush: false,
-    _cuLightSize() {}, _applyLogoSize() {},
-    cuApplyAndSave() { seen.clicked = ctx._cuSizeClicked; seen.push = ctx._cuSizePush; }
+test('a click is saved with its own save, and only a click sends a size to the airport', async () => {
+  const click = (onBags) => {
+    const seen = {};
+    const ctx = {
+      _cuCurrentSize: '', _cuSizeClicked: false, _cuSizePush: false,
+      _cuLightSize() {}, _applyLogoSize() {}, _cuOnBags: () => onBags,
+      cuApplyAndSave() { seen.clicked = ctx._cuSizeClicked; seen.push = ctx._cuSizePush; }
+    };
+    vm.runInNewContext(fnSource(MENU, 'cuSetSize') + ';cuSetSize("large");', ctx);
+    return { seen, ctx };
   };
-  vm.runInNewContext(fnSource(MENU, 'cuSetSize') + ';cuSetSize("large");', ctx);
-  assert.deepEqual(seen, { clicked: true, push: true });
-  assert.equal(ctx._cuSizeClicked, false, 'after its own save the click is over');
-  assert.equal(ctx._cuSizePush, true, 'the push is still to come');
+  const dep = click(false);
+  assert.deepEqual(dep.seen, { clicked: true, push: true });
+  assert.equal(dep.ctx._cuSizeClicked, false, 'after its own save the click is over');
+  assert.equal(dep.ctx._cuSizePush, true, 'the push is still to come');
+  const bags = click(true);
+  assert.deepEqual(bags.seen, { clicked: true, push: false }, 'a click on a bag screen is saved there and never sent to the airport');
 
   const push = (token, flag, prefs) => {
     const sent = [];
@@ -236,21 +242,50 @@ test('a click is saved with its own save, and only a click sends a size to the a
   const clicked = push('tok', true, look);
   assert.equal(clicked.sent[0].logoSize, 'large', 'a click does');
   assert.equal(clicked.flag, false, 'once');
+  const settle = async (flag, device, cloudSize) => {
+    const store = { fids_customize_YQM: JSON.stringify(device) };
+    const calls = { refresh: 0 };
+    const c = {
+      _acGetToken: () => 'tok', _cuSyncNote() {}, _cuSizePush: flag, document: { getElementById: () => null },
+      setTimeout: (fn) => { fn(); return 1; }, clearTimeout() {},
+      localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
+      _AC_WORKER_URL: 'https://worker.test', console: { log() {}, warn() {} },
+      refreshAirportConfig() { calls.refresh++; },
+      _acFetch: (url, opts) => {
+        const sent = JSON.parse(opts.body);
+        const config = Object.assign({ logoSize: cloudSize }, sent, { updatedAt: 9000 });
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, config }) });
+      }
+    };
+    vm.runInNewContext('var _cuCloudTimer = null;' + fnSource(MENU, '_cuCloudPush') + ';_cuCloudPush("YQM", ' + JSON.stringify(Object.assign({ theme: 'mist' }, device)) + ');', c);
+    for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+    return { device: JSON.parse(store.fids_customize_YQM), calls };
+  };
+  const stale = await settle(false, { logoSize: 'medium', savedAt: 100 }, 'large');
+  assert.equal(stale.device.logoSize, undefined, 'a save of the theme gives an older size of this device up');
+  assert.equal(stale.device.savedAt, 9000, 'and the stamps line up');
+  assert.equal(stale.calls.refresh, 1, 'and the screen takes the airport size at once');
+  const same = await settle(false, { logoSize: 'large', savedAt: 100 }, 'large');
+  assert.equal(same.device.logoSize, 'large', 'the same size as the airport stays');
+  const picked = await settle(true, { logoSize: 'medium', savedAt: 100 }, 'large');
+  assert.equal(picked.device.logoSize, 'medium', 'a click that was sent stays (the airport took it)');
   const out = push('', true, look);
   assert.equal(out.sent.length, 0, 'signed out: nothing goes to the airport');
   assert.equal(out.flag, false, 'and a signed-out click is not sent later by the next signed-in save');
 });
 
 test('the menu lights the size the board shows and never sets the board by painting', () => {
-  const shown = (prefs, cloud) => {
+  const shown = (prefs, cloud, page) => {
     const ctx = {
       BOARD_DENSITY_DEFAULTS: {}, BOARD_DENSITY_FALLBACK: 'small',
+      document: { body: { dataset: page ? { page } : {} } },
       _acCurrentCode: () => 'YQM', getAirportConfig: () => cloud
     };
-    vm.runInNewContext(fnSource(CORE, '_fidsRowSize') + fnSource(MENU, '_cuShownSize') + ';this.out = _cuShownSize(' + JSON.stringify(prefs) + ');', ctx);
+    vm.runInNewContext(fnSource(CORE, '_fidsRowSize') + fnSource(MENU, '_cuOnBags') + fnSource(MENU, '_cuShownSize') + ';this.out = _cuShownSize(' + JSON.stringify(prefs) + ');', ctx);
     return ctx.out;
   };
   assert.equal(shown({}, { logoSize: 'large' }), 'large', 'no pick here: the pill of the airport size lights');
+  assert.equal(shown({}, { logoSize: 'large' }, 'bids'), 'small', 'a bag screen lights its own size');
   assert.equal(shown({ logoSize: 'medium' }, { logoSize: 'large' }), 'medium');
   assert.equal(shown({}, null), 'small');
   const wrap = MENU.slice(MENU.indexOf('if (_origPaintForm) {'), MENU.indexOf('function _cuFormSize('));

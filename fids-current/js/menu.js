@@ -2772,10 +2772,20 @@ function _cuCloudPush(code, prefs) {
           }
           // Align this device's stamp with the cloud's so the newer-wins
           // comparison treats them as the same save, not a conflict.
+          // v24199 — a save that did not send the size must not make an older
+          // size of this device look as new as the airport's: give it up first,
+          // so this screen shows the airport size (a pick made while signed
+          // out gives way at the first signed-in save).
           try {
             var cur = JSON.parse(localStorage.getItem('fids_customize_' + code) || '{}') || {};
+            var _sizeGone = false;
+            if (body.logoSize === undefined && cur.logoSize !== undefined && cur.logoSize !== out.config.logoSize) {
+              delete cur.logoSize;
+              _sizeGone = true;
+            }
             cur.savedAt = +out.config.updatedAt;
             localStorage.setItem('fids_customize_' + code, JSON.stringify(cur));
+            if (_sizeGone && typeof refreshAirportConfig === 'function') refreshAirportConfig(code);
           } catch (e) {}
           try { console.log('[FIDS Customize] Saved to cloud for ' + code); } catch (e) {}
         })
@@ -3624,7 +3634,7 @@ function cuSetSize(size) {
   // holds it, and a later save carries it only while that copy still does
   // (_cuFormSize). Only a click sends a size to the airport (_cuCloudPush).
   _cuSizeClicked = true;
-  _cuSizePush = true;
+  _cuSizePush = !_cuOnBags();   // a click on a bag screen is for that screen only
   try { cuApplyAndSave(); } finally { _cuSizeClicked = false; }
 }
 
@@ -3635,13 +3645,18 @@ function _cuLightSize(size) {
   });
 }
 
+// v24199 — the bags page keeps the size of its own device (applyAirportConfigToBoard)
+function _cuOnBags() {
+  try { return !!(document.body && document.body.dataset && document.body.dataset.page === 'bids'); } catch (e) { return false; }
+}
+
 // v24199 — the size the board shows for these prefs: this device, else the
 // airport config, else the start size of the airport (_fidsRowSize in fids-core).
 function _cuShownSize(prefs) {
   try {
     if (typeof _fidsRowSize === 'function') {
       var code = (typeof _acCurrentCode === 'function') ? _acCurrentCode() : '';
-      var cloud = (typeof getAirportConfig === 'function') ? getAirportConfig(code) : null;
+      var cloud = (!_cuOnBags() && typeof getAirportConfig === 'function') ? getAirportConfig(code) : null;
       return _fidsRowSize(code, prefs, cloud);
     }
   } catch (e) {}
