@@ -1221,6 +1221,7 @@ test('the README says where the map is, that it is public but unlisted, and how 
   assert.match(md, /measures from the middle of\s+the square of the map 0\.05 degrees on a side/);
   assert.match(md, /shows only bands\s+\(under 10 km, 10–25, 25–50, 50–100, over 100 km\) with no direction/);
   assert.match(md, /turn "Near me" off\s+before the map is shown to anyone/);
+  assert.match(md, /A reading that says it is rougher than 3 km[^]*is not used/);
 });
 
 // ── the page (stream-server/home-pc/rx-push/planes.html) ──────────────────
@@ -1285,8 +1286,11 @@ test('Near me keeps the viewer location in the page by construction: one fixed r
   assert.doesNotMatch(code, /bearing|atan2|COMPASS|of you/i);
   assert.match(code, /\(near\.at \? x\.band - y\.band : 0\)/);
   assert.doesNotMatch(code, /\.km\b/, 'no distance kept on a row to sort by');
-  // asked with a rough fix that may be a minute old: enough for bands, kinder to a battery
+  // asked with a rough fix that may be a minute old: enough for bands, kinder
+  // to a battery; but one that says it is rougher than 3 km is not used
   assert.match(code, /const NEAR_OPTIONS = \{ enableHighAccuracy: false, maximumAge: 60000, timeout: \d+ \};/);
+  assert.match(code, /const NEAR_ROUGH_M = 3000;/);
+  assert.match(code, /if \(!num\(c\.accuracy\) \|\| c\.accuracy < 0 \|\| c\.accuracy > NEAR_ROUGH_M\)/);
   assert.match(code, /geo\.watchPosition\(nearFix, nearError, NEAR_OPTIONS\)/);
   assert.match(code, /geo\.clearWatch\(near\.watch\)/);
 });
@@ -1935,6 +1939,50 @@ test('Near me: refused or with no location, it says so in one line and stays off
   assert.equal(on.byId.nearNote.textContent, UNAVAILABLE);
   assert.match(on.rows()[0].meta, / km from YQM</);
   assert.deepEqual(on.sets, []);
+});
+
+test('Near me: a reading rougher than 3 km is not used: before a good one it says so and goes off; after one, the last good one stays', async () => {
+  const ROUGH = 'Your device’s location is too rough (over 3 km), so distances stay from Moncton airport.';
+  const start = async () => {
+    const page = runPage();
+    page.answers.push(answer({ now: page.now() / 1000, receiver: 'on', aircraft: [AROUND('c00001', 'TEST12', 23000, 0.1, 0.0004)] }, page.now()));
+    await page.start();
+    page.click('near');
+    return page;
+  };
+  // rougher than 3 km, or saying nothing of it (a desktop placed by its internet address)
+  for (const accuracy of [3001, 25000, undefined, null, NaN, -1, '50']) {
+    const page = await start();
+    page.geo.watches[0].ok({ coords: { latitude: ME.latitude, longitude: ME.longitude, accuracy } });
+    const label = 'accuracy ' + String(accuracy);
+    assert.equal(page.byId.near.textContent, 'Near me', label);
+    assert.equal(page.byId.near.getAttribute('aria-pressed'), 'false', label);
+    assert.equal(page.byId.nearNote.hidden, false, label);
+    assert.equal(page.byId.nearNote.textContent, ROUGH, label);
+    assert.deepEqual(page.geo.cleared, [1], label + ': the watch stopped');
+    assert.match(page.rows()[0].meta, / km from YQM</, label);
+    // a click asks again, and the line goes
+    page.click('near');
+    assert.equal(page.geo.watches.length, 2, label);
+    assert.equal(page.byId.nearNote.hidden, true, label);
+  }
+  // 3 km or better is used
+  for (const accuracy of [0, 65, 2999, 3000]) {
+    const page = await start();
+    page.geo.watches[0].ok({ coords: { latitude: ME.latitude, longitude: ME.longitude, accuracy } });
+    assert.equal(page.byId.near.textContent, 'Near me: on', 'accuracy ' + accuracy);
+    assert.match(page.rows()[0].meta, /<span>10–25 km from you<\/span>/);
+  }
+  // after a good one: a rough one, even far away, keeps the last good square; a good one moves it
+  const page = await start();
+  const w = page.geo.watches[0];
+  w.ok({ coords: ME });
+  w.ok({ coords: { latitude: ME.latitude + 0.6, longitude: ME.longitude, accuracy: 20000 } });
+  assert.equal(page.byId.near.textContent, 'Near me: on');
+  assert.match(page.rows()[0].meta, /<span>10–25 km from you<\/span>/);
+  assert.equal(page.byId.nearNote.textContent, SCREENSHOT);
+  w.ok({ coords: { latitude: ME.latitude + 0.6, longitude: ME.longitude, accuracy: 100 } });
+  assert.match(page.rows()[0].meta, /<span>50–100 km from you<\/span>/);
 });
 
 test('Near me: nothing is remembered: it starts off on every visit, whatever the storage holds, and never reads or writes it', async () => {

@@ -67,9 +67,12 @@ puts the list in order by band, then by height, never by the distance
 itself. For a viewer who stays put, however long the list is watched, it
 tells no more than which square. It moves to the next square only once a
 reading is about 1 km into it, so readings that waver on an edge do not
-show where the edge is. While it is on, a line next to the button says to
-turn it off before sharing a screenshot. Used at home, that square is the
-home's: turn "Near me" off before the map is shown to anyone.
+show where the edge is. A reading that says it is rougher than 3 km (a
+desktop placed by its internet address can be tens of km out), or does not
+say, is not used: before a good one, "Near me" goes off with a line saying
+why; after one, the last good one stays. While it is on, a line next to the
+button says to turn it off before sharing a screenshot. Used at home, that
+square is the home's: turn "Near me" off before the map is shown to anyone.
 
 The page also draws each plane's path while it is open (a thin line in the
 plane's altitude colour, at most 900 points, gone when the plane leaves the
