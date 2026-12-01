@@ -14,8 +14,10 @@
 //   · the takedown leaves nothing to serve;
 //   · the PC sends only the receiver's own direct ADS-B positions and the
 //     whitelisted fields, never the range, bearing or signal of a plane; with
-//     them only the receiver's message counter and how many planes it heard
-//     with no position to show (the number, never which);
+//     them only signals a minute (worked out on the PC over whole 10-minute
+//     blocks, rounded, with 3 planes or more: never the message counter) and
+//     how many planes it heard with no position to show (the number, never
+//     which);
 //   · its lookups keep the planes map's rules, and an owner goes on the map
 //     only when it cannot be a private person (hexdb's owners included);
 //   · its unit is sandboxed, yields to the streams and needs no receiver;
@@ -491,7 +493,9 @@ const NEED_PY = PY ? { timeout: 60000 } : { skip: 'python3 is not installed' };
 // The fields a plane may carry, and the only keys of the list itself.
 const KEEP = new Set(['hex', 'flight', 'lat', 'lon', 'alt_baro', 'gs', 'track', 'baro_rate', 'geom_rate', 'squawk',
   'emergency', 'category', 'seen_pos', 'info', 'lookup']);
-const TOP = ['aircraft', 'heard', 'messages', 'nopos', 'now', 'receiver'];
+// (rate, signals a minute, goes too once a whole 10-minute block is counted:
+// never from one file, so never from --trim)
+const TOP = ['aircraft', 'heard', 'nopos', 'now', 'receiver'];
 const TOP_OFF = ['aircraft', 'heard', 'now', 'receiver'];
 
 function tmpdir() {
@@ -560,12 +564,10 @@ test('--trim keeps the direct ADS-B positions and the listed fields, never the r
     for (const a of snap.aircraft) for (const k of Object.keys(a)) assert.ok(KEEP.has(k), 'not on the list: ' + k);
     for (const a of snap.aircraft) assert.ok(a.lookup === undefined || a.lookup === 'none', 'lookup is "none" or absent');
     assert.deepEqual(Object.keys(snap).sort(), TOP, 'with the planes, these numbers and nothing else');
-    for (const word of ['r_dst', 'r_dir', 'rssi', 'alt_geom', '"seen"', 'nic', 'mlat', 'tisb', 'adsr', 'a1b2c']) {
+    // (messages: the receiver's counter, 4242, and the plane's own, 999)
+    for (const word of ['r_dst', 'r_dir', 'rssi', 'messages', 'alt_geom', '"seen"', 'nic', 'mlat', 'tisb', 'adsr', 'a1b2c']) {
       assert.ok(!raw.includes(word), word + ' is never sent');
     }
-    // the receiver's own message counter goes, once, at the top; a plane's own count (999) never does
-    assert.equal(snap.messages, 4242);
-    assert.equal(raw.match(/"messages":/g).length, 1);
     // heard: every plane this receiver heard from the plane itself in the last minute
     assert.equal(snap.heard, 4, 'c0507a, c0007b, c0007c and c0007d');
     // nopos: those of them with no position the map may show, as a number only
@@ -585,7 +587,7 @@ test('--trim says the receiver is off, with no planes, when its file is missing,
       assert.deepEqual(snap.aircraft, []);
       assert.equal(snap.heard, 0);
       assert.ok(Math.abs(snap.now - now) < 30, 'the time of the push');
-      assert.deepEqual(Object.keys(snap).sort(), TOP_OFF, 'no message counter and no count without a position');
+      assert.deepEqual(Object.keys(snap).sort(), TOP_OFF, 'no signals a minute and no count without a position');
     };
     off(trim(path.join(dir, 'missing.json')).snap);
     fs.writeFileSync(path.join(dir, 'old.json'), JSON.stringify(FIXTURE(now - 600)));
@@ -599,7 +601,7 @@ test('--trim says the receiver is off, with no planes, when its file is missing,
   }
 });
 
-test('a squawk goes only as four octal digits, whole; the message counter and the count without a position are plain numbers', NEED_PY, () => {
+test('a squawk goes only as four octal digits, whole; the message counter never goes, the count without a position as a plain number', NEED_PY, () => {
   const SQUAWKS = ['7700', '0000', '7103', '8000', '770', '77000', '7700\n', ' 7700', '７７００', 7700, null];
   const got = python([
     'now = 1795000000.0',
@@ -617,7 +619,8 @@ test('a squawk goes only as four octal digits, whole; the message counter and th
     '    d = {"now": now, "aircraft": []}',
     '    if v is not None:',
     '        d["messages"] = v',
-    '    counts.append(m.snapshot(d, now).get("messages", "absent"))',
+    '    s = m.snapshot(d, now)',
+    '    counts.append(s.get("messages", s.get("rate", "absent")))',
     'np = m.snapshot({"now": now, "aircraft": [',
     '    {"hex": "c00201", "type": "mode_s", "seen": 5},',
     '    {"hex": "c00202", "type": "adsb_icao", "lat": 46.1, "lon": -64.1, "seen_pos": 31, "seen": 2},',
@@ -641,10 +644,143 @@ test('a squawk goes only as four octal digits, whole; the message counter and th
     c00007: [null, null, null], c00008: [null, null, null], c00009: [null, null, null], c0000a: [null, null, null],
     c00100: [null, null, null], c00101: [null, 'general', 'A2'],
   }, 'not octal, too short or long, a line end, a space, other digits, a number, nothing: dropped; the same for a state or category with a line end');
-  assert.deepEqual(got.counts, [4242, 4242, 0, 'absent', 'absent', 'absent', 'absent', 'absent'], 'a whole number, never a string, a negative or true');
+  assert.deepEqual(got.counts, Array(8).fill('absent'), 'the receiver counter is never in a list, whatever it holds');
   assert.deepEqual(got.sent, ['c00210']);
   assert.equal(got.nopos, 5, 'c00201 to c00204 and c00211 once: not one heard over a minute ago, MLAT, TIS-B, ADS-R, a ~ address, or one on the map');
   assert.deepEqual(got.keys, ['aircraft', 'nopos', 'now', 'receiver'], 'no counter in the file, none sent (heard is added by the loop)');
+});
+
+// Signals a minute (Rate), fed aircraft.json frames: [seconds from the start
+// of a block, the receiver counter (null: none), planes heard directly,
+// planes heard through MLAT]. What it would send after each frame.
+function rateAfter(cases) {
+  return python([
+    'T = 1795000200.0  # a block starts here: a multiple of 600 s',
+    'out = []',
+    'for steps in json.loads(sys.argv[2]):',
+    '    r = m.Rate()',
+    '    vals = []',
+    '    for s, count, direct, other in steps:',
+    '        planes = [{"hex": "c%05x" % i, "type": "adsb_icao", "lat": 46.0, "lon": -64.0, "seen_pos": 1, "seen": 1, "messages": 7}',
+    '                  for i in range(direct)]',
+    '        planes += [{"hex": "a%05x" % i, "type": "mlat", "lat": 46.0, "lon": -64.0, "seen_pos": 1, "seen": 1} for i in range(other)]',
+    '        d = {"now": T + s, "aircraft": planes}',
+    '        if count is not None:',
+    '            d["messages"] = count',
+    '        r.update(d)',
+    '        vals.append(r.value)',
+    '    out.append(vals)',
+    'print(json.dumps(out))',
+  ].join('\n'), [JSON.stringify(cases)]);
+}
+// every 30 s from..to, the counter growing perSec10 / 10 a second
+const steady = (from, to, perSec10, direct, other) => {
+  const out = [];
+  for (let s = from; s <= to; s += 30) out.push([s, 1000000 + perSec10 * s / 10, direct, other || 0]);
+  return out;
+};
+// [seconds, value] each time what would be sent changes
+const changes = (steps, vals) => vals.reduce((acc, v, i) => {
+  const before = acc.length ? acc[acc.length - 1][1] : null;
+  if (v !== before) acc.push([steps[i][0], v]);
+  return acc;
+}, []);
+
+test('signals a minute is worked out on the PC: whole 10-minute blocks, rounded to the nearest 100, only with 3 planes or more', NEED_PY, () => {
+  const cases = {
+    // 37.4 a second is 2,244 a minute: 2,200, from the end of the first block on
+    steady: steady(0, 1800, 374, 3),
+    // 2,250 a minute rounds up
+    half: steady(0, 600, 375, 3),
+    // two planes heard directly (and two only through MLAT) is too few: nothing
+    two: steady(0, 1800, 374, 2, 2),
+    // busier half way through the second block: it shows when that block is over, not before
+    busier: steady(0, 870, 400, 3).concat(steady(900, 1200, 800, 3).map(([s, c, d, o]) => [s, c - 800 * 900 / 10 + 400 * 900 / 10, d, o])),
+    // read from half way through a block: that block is not counted
+    late: steady(300, 1200, 374, 3),
+    // a gap with no reading over a whole block: nothing until a block is read through again
+    gap: steady(0, 480, 374, 3).concat(steady(1290, 1830, 374, 3)),
+    // the receiver restarted: its count drops, and the rate goes until a block is read through again
+    restart: steady(0, 990, 374, 3).concat(steady(1020, 1800, 374, 3).map(([s, c, d, o]) => [s, c - 1000000 + 500 - 374 * 1020 / 10, d, o])),
+    // the clock went back
+    back: steady(0, 900, 374, 3).concat([[870, 1000000 + 374 * 90 + 10, 3, 0]], steady(900, 1800, 374, 3).map(([s, c, d, o]) => [s, c + 20, d, o])),
+    // a file with no counter
+    nocount: steady(0, 600, 374, 3).concat([[630, null, 3, 0]], steady(660, 1260, 374, 3)),
+    // the finding: one plane, two lists 3 s apart
+    lone: [[0, 5000000, 1, 0], [3, 5000019, 1, 0]],
+  };
+  const names = Object.keys(cases);
+  const got = rateAfter(names.map((n) => cases[n]));
+  const ch = Object.fromEntries(names.map((n, i) => [n, changes(cases[n], got[i])]));
+  assert.deepEqual(ch.steady, [[600, 2200]], 'none before a whole block; then the same until the next block is over');
+  assert.deepEqual(ch.half, [[600, 2300]]);
+  assert.deepEqual(ch.two, [], 'fewer than 3 planes heard directly in the block: never sent');
+  assert.deepEqual(ch.busier, [[600, 2400], [1200, 3600]], 'the second block: 300 s at 40 and 300 s at 80 a second');
+  assert.deepEqual(ch.late, [[1200, 2200]]);
+  assert.deepEqual(ch.gap, [[1800, 2200]]);
+  assert.deepEqual(ch.restart, [[600, 2200], [1020, null], [1800, 2200]]);
+  assert.deepEqual(ch.back, [[600, 2200], [870, null], [1800, 2200]]);
+  assert.deepEqual(ch.nocount, [[600, 2200], [630, null], [1200, 2200]], 'read again from 660 s: 540 s of that block is enough');
+  assert.deepEqual(got[names.indexOf('lone')], [null, null], 'a lone plane: nothing that gives back its own count');
+  // every value it can send is a multiple of 100
+  for (const vals of got) for (const v of vals) assert.ok(v === null || (Number.isInteger(v) && v % 100 === 0), String(v));
+});
+
+test('the loop sends signals a minute once a whole block is counted, never the counter, and none for a block with a lone plane', NEED_PY, () => {
+  const dir = tmpdir();
+  try {
+    const aircraft = path.join(dir, 'aircraft.json');
+    const page = path.join(dir, 'planes.html');
+    fs.writeFileSync(page, '<!doctype html><title>Planes over Moncton</title>');
+    const got = python([
+      'import contextlib, io',
+      'm.AIRCRAFT, m.PAGE = sys.argv[2], sys.argv[3]',
+      'm.Lookups.run = lambda self: None',
+      'T = 1795000200.0',
+      'clock = [T + 5]',
+      'def write():',
+      '    s = int(clock[0] - T)',
+      '    n = 1 if s < 600 else 3  # one plane alone through the first block, then three',
+      '    planes = [{"hex": "c%05x" % i, "type": "adsb_icao", "lat": 46.0 + i / 10, "lon": -64.0, "seen_pos": 1, "seen": 0.5,',
+      '               "messages": 7 * s} for i in range(n)]',
+      '    with open(m.AIRCRAFT, "w") as f:',
+      '        json.dump({"now": clock[0], "messages": 1000000 + 40 * s, "aircraft": planes}, f)',
+      'write()',
+      'm.time.time = lambda: clock[0]',
+      'def sleep(s):',
+      '    clock[0] += s',
+      '    if clock[0] - T > 1500:',
+      '        raise KeyboardInterrupt',
+      '    write()',
+      'm.time.sleep = sleep',
+      'lists = []',
+      'def send(method, url, key, body=None, ctype=None):',
+      '    if method == "PUT":',
+      '        return 204, b""',
+      '    lists.append(body.decode())',
+      '    return 200, b\'{"pace": 30}\'',
+      'm.send = send',
+      'with contextlib.redirect_stdout(io.StringIO()):',
+      '    try:',
+      '        m.run("https://push.example", "stand-in-key")',
+      '    except KeyboardInterrupt:',
+      '        pass',
+      'print(json.dumps(lists))',
+    ].join('\n'), [aircraft, page]);
+    const lists = got.map((b) => JSON.parse(b));
+    assert.equal(lists.length, 50, 'every 30 s from 5 s to 1,475 s');
+    for (const [i, b] of got.entries()) {
+      assert.doesNotMatch(b, /messages/, 'list ' + i + ': never the counter, never a plane count');
+      assert.ok(Object.keys(lists[i]).every((k) => TOP.includes(k) || k === 'rate'), 'list ' + i + ': ' + Object.keys(lists[i]));
+      for (const a of lists[i].aircraft) for (const k of Object.keys(a)) assert.ok(KEEP.has(k), 'list ' + i + ': ' + k);
+    }
+    const at = (l) => Math.round(l.now - 1795000200);
+    assert.deepEqual(lists.filter((l) => 'rate' in l).map(at), [1205, 1235, 1265, 1295, 1325, 1355, 1385, 1415, 1445, 1475],
+      'the first block (a lone plane) is never sent; the second, from its end on');
+    assert.ok(lists.every((l) => !('rate' in l) || l.rate === 2400), '40 a second');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('the sender sends the page, then the list; sleeps the pace it is told; backs off to 5 min; logs changes only', NEED_PY, () => {
@@ -704,11 +840,11 @@ test('the sender sends the page, then the list; sleeps the pace it is told; back
     assert.deepEqual(lists[0].aircraft.map((a) => a.hex), ['c0507a', 'c0007d']);
     assert.equal(lists[0].receiver, 'on');
     assert.equal(lists[0].heard, 4);
-    assert.equal(lists[0].messages, 4242);
     assert.equal(lists[0].nopos, 2);
+    assert.ok(lists.every((l) => !('messages' in l) && !('rate' in l)), 'never the counter; no whole block counted yet, so no rate');
     assert.ok(lists.slice(4).every((l) => l.receiver === 'off' && l.aircraft.length === 0 && l.heard === 4),
       'with the file gone: receiver off, no planes, the day\'s count kept');
-    assert.ok(lists.slice(4).every((l) => !('messages' in l) && !('nopos' in l)), 'and neither number');
+    assert.ok(lists.slice(4).every((l) => !('nopos' in l)), 'and no count without a position');
     const keySha = require('node:crypto').createHash('sha256').update('stand-in-key').digest('hex').slice(0, 8);
     const log = got.log;
     assert.equal(log.length, 10, log.join('\n'));
@@ -1073,8 +1209,10 @@ test('the README says where the map is, that it is public but unlisted, and how 
   assert.match(md, /## Change the push key/);
   assert.match(md, /RX_PUSH_SHA256/);
   assert.match(md, /workers\/home-planes\.js/);
-  // what goes with the list, and that a viewer's location stays in the browser
-  assert.match(md, /\| `messages` \|/);
+  // what goes with the list (never a message count), and that a viewer's location stays in the browser
+  assert.match(md, /\| `rate` \| the messages the receiver decoded a minute over the last whole 10 minutes/);
+  assert.doesNotMatch(md, /\| `messages` \|/);
+  assert.match(md, /Never sent:[^]*message counts \(the\s+receiver's counter or a plane's own\)/);
   assert.match(md, /\| `nopos` \|/);
   assert.match(md, /`nopos` is a number only/);
   assert.match(md, /"Near me"[\s\S]*never sends it/);
@@ -1460,45 +1598,36 @@ test('each plane draws its path while the page is open: a thin line in its altit
   assert.equal(page.layers.has(page.lf.trails[1]), false);
 });
 
-test('signals a minute: from the receiver message counter, over the last minute of lists, shown once they span 10 s', async () => {
+test('signals a minute: the number the receiver computer sends, shown only while the data is live; a message counter is never turned into one', async () => {
   const page = runPage();
   let t = page.now();  // the receiver clock and the server clock, in ms
-  const send = (messages, extra) => page.answers.push(answer(Object.assign({ now: t / 1000, receiver: 'on', aircraft: [] },
-    messages === undefined ? {} : { messages }, extra), t));
+  const send = (extra) => page.answers.push(answer(Object.assign({ now: t / 1000, receiver: 'on', aircraft: [] }, extra), t));
   const rate = () => page.byId.sRate.textContent;
-  send(100000);
+  send({ messages: 100000 });
   await page.start();
-  assert.equal(rate(), '–', 'one list is no rate');
-  t += 3000; send(100300); await page.next();
-  assert.equal(rate(), '–', '3 s is too short');
-  send(100300); await page.next();
-  assert.equal(rate(), '–', 'the same list read again adds nothing');
-  t += 9000; send(101200); await page.next();
-  assert.equal(rate(), '6,000', '1,200 messages in 12 s');
-  t += 60000; send(107800); await page.next();
-  assert.equal(rate(), '6,600', 'over the last minute only: 6,600 since the list at 12 s');
-  // the receiver restarted: its count starts again, and so does the rate
-  t += 3000; send(500); await page.next();
-  assert.equal(rate(), '–');
-  t += 12000; send(2900); await page.next();
-  assert.equal(rate(), '12,000');
-  // a clock that goes back starts it again too
-  t -= 30000; send(3000); await page.next();
-  assert.equal(rate(), '–');
-  t += 15000; send(4500); await page.next();
-  assert.equal(rate(), '6,000');
-  // no count, a count that is not a number, or the receiver off: no rate
-  for (const [messages, extra] of [[undefined, {}], ['4500', {}], [-1, {}], [6000, { receiver: 'off' }]]) {
-    t += 15000; send(messages, extra); await page.next();
-    assert.equal(rate(), '–', JSON.stringify([messages, extra]));
+  assert.equal(rate(), '–', 'no rate sent: none shown');
+  for (const messages of [100300, 101200, 107800]) {
+    t += 12000; send({ messages }); await page.next();
+    assert.equal(rate(), '–', 'a counter in the list is never worked into a rate on the page');
   }
-  t += 15000; send(9000); await page.next();
-  t += 15000; send(10000); await page.next();
-  assert.equal(rate(), '4,000');
+  t += 3000; send({ rate: 2400 }); await page.next();
+  assert.equal(rate(), '2,400');
+  t += 3000; send({ rate: 2400, messages: 999999 }); await page.next();
+  assert.equal(rate(), '2,400', 'as sent, whatever else the list holds');
+  for (const [extra, want] of [[{ rate: 0 }, '0'], [{ rate: 12345.6 }, '12,346'], [{ rate: '2400' }, '–'], [{ rate: -100 }, '–'],
+    [{ rate: null }, '–'], [{}, '–'], [{ rate: 2400, receiver: 'off' }, '–']]) {
+    t += 3000; send(extra); await page.next();
+    assert.equal(rate(), want, JSON.stringify(extra));
+  }
+  t += 3000; send({ rate: 2400 }); await page.next();
+  assert.equal(rate(), '2,400');
   // data two minutes old is not now
   page.advance(125000);
   page.intervals[0].f();
   assert.equal(rate(), '–');
+  // and the page reads no counter at all
+  const code = PAGE.match(/<script>\n([\s\S]*?)<\/script>/)[1];
+  assert.doesNotMatch(code, /\.messages\b|messages\]/);
 });
 
 test('a squawk shows in its row; 7500, 7600 and 7700 get a red badge, go first, and get a red ring on the map', async () => {

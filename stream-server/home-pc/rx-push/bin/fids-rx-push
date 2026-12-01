@@ -6,11 +6,13 @@ and not indexed. This reads the receiver's aircraft.json, keeps the planes
 whose position this receiver heard from the plane itself (no MLAT, TIS-B or
 ADS-R) in the last 30 s, with a few fields each, and sends that list to the
 board Worker: every 30 s, or every 3 s while somebody has the map open (the
-Worker says which). With the list go two numbers: the receiver's own message
-counter (for the map's signals a minute) and how many other planes it heard
-from themselves in the last minute with no position the map may show (how
-many only, never which). The receiver's position, the range and bearing of a
-plane from it and the signal strength are never sent. Each plane is looked up
+Worker says which). With the list go two numbers: signals a minute, worked
+out here over whole 10-minute blocks, rounded to the nearest 100 and sent
+only for a block in which 3 or more planes were heard (Rate), and how many
+other planes it heard from themselves in the last minute with no position
+the map may show (how many only, never which). The receiver's position, the
+range and bearing of a plane from it, the signal strength and message counts
+(the receiver's counter or a plane's own) are never sent. Each plane is looked up
 once (hexdb.io; Transport Canada for a Canadian plane hexdb does not know), in
 the background, and the answers are kept in lookups.json. An owner goes on the
 map only when it cannot be a private person (shown_owner).
@@ -48,6 +50,10 @@ MAX_PLANES = 500
 STALE = 60                  # an aircraft.json older than this: the receiver is off
 MAX_SEEN_POS = 30           # a position older than this is not sent
 RECENT = 60                 # heard in the last minute: the Heard count, and nopos
+RATE_BLOCK = 600            # signals a minute: over whole 10-minute blocks of the receiver's clock,
+RATE_MIN_SPAN = 450         # read over at least 7.5 minutes of the block,
+RATE_MIN_PLANES = 3         # sent only for a block in which 3 or more planes were heard,
+RATE_ROUND = 100            # and rounded to the nearest 100
 NOT_DIRECT = ("mlat", "tisb", "adsr")
 HEARD_WINDOW = 24 * 3600
 HEARD_SAVE_EVERY = 600
@@ -364,16 +370,15 @@ def plane(a, hx):
 
 
 def snapshot(data, now, looked_up=None):
-    """{now, receiver, aircraft, nopos, messages}. With no fresh aircraft.json
-    (the stick unplugged, the receiver stopped) the receiver is "off", the
-    list empty and neither number sent.
+    """{now, receiver, aircraft, nopos}. With no fresh aircraft.json (the
+    stick unplugged, the receiver stopped) the receiver is "off", the list
+    empty and nopos not sent.
     looked_up(hex) is what a plane carries from its lookup (Lookups.fields):
     info, or lookup "none", or nothing.
     nopos: how many planes this receiver heard from themselves (as for the
     Heard count: not MLAT, TIS-B or ADS-R) in the last minute with no position
     the map may show. The number only: never which planes.
-    messages: the receiver's own counter of the messages it has decoded since
-    it started, for the map's signals a minute. Never a plane's own count."""
+    The receiver's message counter is never in it (see Rate)."""
     if not fresh(data, now):
         return {"now": round(now, 1), "receiver": "off", "aircraft": []}
     out, unplaced = [], set()
@@ -390,11 +395,62 @@ def snapshot(data, now, looked_up=None):
             unplaced.add(hx)
     unplaced.difference_update(q["hex"] for q in out)
     out.sort(key=lambda p: (p["seen_pos"], p["hex"]))
-    snap = {"now": data["now"], "receiver": "on", "aircraft": out[:MAX_PLANES], "nopos": len(unplaced)}
-    messages = num(data.get("messages"))
-    if messages is not None and messages >= 0:
-        snap["messages"] = int(messages)
-    return snap
+    return {"now": data["now"], "receiver": "on", "aircraft": out[:MAX_PLANES], "nopos": len(unplaced)}
+
+
+class Rate:
+    """Signals a minute, for the map: how many messages the receiver decoded
+    a minute over the last whole 10-minute block of its own clock, rounded to
+    the nearest 100, and only for a block in which 3 or more different planes
+    were heard from themselves. None when there is no such block to show.
+
+    The receiver's counter itself is never sent. With one plane heard, the
+    change in it between two lists 3 s apart is that plane's own message
+    count, and a plane's decode rate falls with its range from the antenna
+    and with whatever stands in the way, as its signal strength does. A block
+    of 10 minutes is about 140 km of a jet's track, with 3 planes or more
+    mixed in it, so what it gives is how busy the receiver was, not where."""
+
+    def __init__(self):
+        self.value = None
+        self.last = None     # the (time, counter) read last
+        self.restart()
+
+    def restart(self):
+        self.block = None    # the block being counted: its number,
+        self.start = None    # the (time, counter) it was first read at,
+        self.planes = set()  # and the planes heard in it
+
+    def update(self, data):
+        """One aircraft.json, read fresh."""
+        t = num(data.get("now")) if isinstance(data, dict) else None
+        c = num(data.get("messages")) if isinstance(data, dict) else None
+        if t is None or c is None or c < 0:
+            self.value, self.last = None, None
+            self.restart()
+            return
+        if self.last and (t < self.last[0] or c < self.last[1]):
+            # the clock went back, or the receiver restarted (its count with it)
+            self.value = None
+            self.restart()
+        self.last = (t, c)
+        block = int(t // RATE_BLOCK)
+        if self.block is not None and block != self.block:
+            # the block is over: its rate, when it was read through (the next
+            # block, and most of this one) and enough planes were in it
+            t0, c0 = self.start
+            whole = block == self.block + 1 and t - t0 >= RATE_MIN_SPAN
+            if whole and len(self.planes) >= RATE_MIN_PLANES:
+                self.value = int((c - c0) * 60.0 / (t - t0) / RATE_ROUND + 0.5) * RATE_ROUND
+            else:
+                self.value = None
+            self.restart()
+        if self.block is None:
+            self.block, self.start = block, (t, c)
+        for a in planes_in(data):
+            hx = hex_of(a)
+            if hx and direct(a) and recent(a):
+                self.planes.add(hx)
 
 
 class Heard:
@@ -552,6 +608,7 @@ def state_path(name):
 def run(base, key):
     lookups = Lookups(state_path("lookups.json"))
     heard = Heard(state_path("heard.json"))
+    rate = Rate()
     page = Page(PAGE)
     log = Log()
     threading.Thread(target=lookups.run, daemon=True).start()
@@ -564,8 +621,13 @@ def run(base, key):
             data = read_json(AIRCRAFT)
             if fresh(data, now):
                 heard.update(data, now)
+                rate.update(data)
+            else:
+                rate = Rate()
             snap = snapshot(data, now, lookups.fields)
             snap["heard"] = heard.count(now)
+            if snap["receiver"] == "on" and rate.value is not None:
+                snap["rate"] = rate.value
             for p in snap["aircraft"]:
                 lookups.ask(p["hex"], now)
             status, answer = send("POST", base + "/rx/push", key, encode(snap), "application/json")

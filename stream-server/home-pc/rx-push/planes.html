@@ -163,7 +163,7 @@ footer a { color: var(--muted); }
     <div class="empty" id="empty"><strong>No planes right now.</strong>A plane shows up here as soon as its position is heard.</div>
     <p class="nopos" id="nopos" hidden></p>
     <footer>
-      <p>Positions heard directly by one ADS-B receiver, from the planes themselves: no MLAT, no network feeds. A position is shown for up to 30 seconds after it was heard, and the line behind a plane is its path since this page was opened. “Heard, 24 h” counts the different planes heard in the last day, “Signals/min” the messages the receiver decodes in a minute. A red badge is a plane squawking 7500, 7600 or 7700.</p>
+      <p>Positions heard directly by one ADS-B receiver, from the planes themselves: no MLAT, no network feeds. A position is shown for up to 30 seconds after it was heard, and the line behind a plane is its path since this page was opened. “Heard, 24 h” counts the different planes heard in the last day, “Signals/min” the messages the receiver decodes in a minute, over 10 minutes. A red badge is a plane squawking 7500, 7600 or 7700.</p>
       <p>Distances are from Moncton airport (YQM), or with “Near me” from where your device says you are. Your location stays on your device: it is never sent, saved or shown on the map. A screenshot of the list with “Near me” on can still show roughly where you are.</p>
       <p>Aircraft details: <a href="https://hexdb.io" target="_blank" rel="noopener noreferrer">hexdb.io</a> and Transport Canada’s <a href="https://wwwapps.tc.gc.ca/saf-sec-sur/2/ccarcs-riacc/RchSimp.aspx" target="_blank" rel="noopener noreferrer">Canadian Civil Aircraft Register</a>. Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors.</p>
     </footer>
@@ -202,8 +202,6 @@ footer a { color: var(--muted); }
   const EMERGENCY = { '7500': '7500 hijack', '7600': '7600 radio failure', '7700': '7700 emergency' };
   const EMERGENCY_STATE = { general: 'Emergency', lifeguard: 'Medical flight', minfuel: 'Minimum fuel', nordo: 'No radio', unlawful: 'Unlawful interference', downed: 'Aircraft down' };
   const TRAIL_MAX = 900;     // points in a plane's path: 45 minutes at one every 3 s
-  const RATE_WINDOW_S = 60;  // signals a minute: over the last minute of lists,
-  const RATE_MIN_S = 10;     // once they span at least 10 s
   // Near me: distances from the viewer, worked out in this page and nowhere
   // else. The location is never sent (the one request is /now.json, with
   // nothing added), never kept (only "on" or "off" is, in this browser), and
@@ -564,7 +562,7 @@ footer a { color: var(--muted); }
   // ── the data: /now.json every 3 s while this page is in view ──────────
   // Ages are read on the server's clock (the Date header), so a phone whose
   // clock is off still says how old the data really is.
-  const state = { reach: 'wait', receiver: null, now: null, heard: null, nopos: null };
+  const state = { reach: 'wait', receiver: null, now: null, heard: null, rate: null, nopos: null };
   let skew = 0;
   let timer = null;
 
@@ -578,33 +576,11 @@ footer a { color: var(--muted); }
     return 'updated ' + Math.round(s / 3600) + ' h ago';
   }
 
-  // Signals a minute: the receiver counts every message it decodes, and each
-  // list carries that count ("messages") and when it was read ("now", on the
-  // receiver's own clock). The rate is taken over the last minute of lists,
-  // once they span 10 s. A count that goes down (the receiver restarted) or a
-  // clock that goes back starts it again.
-  const rateLog = [];
-  function noteMessages(d) {
-    if (!num(d.messages) || d.messages < 0) { rateLog.length = 0; return; }
-    const last = rateLog[rateLog.length - 1];
-    if (last && d.now === last[0]) return;  // the same list again
-    if (last && (d.now < last[0] || d.messages < last[1])) rateLog.length = 0;
-    rateLog.push([d.now, d.messages]);
-    while (rateLog.length > 1 && d.now - rateLog[0][0] > RATE_WINDOW_S) rateLog.shift();
-  }
-  function rateText() {
-    if (rateLog.length < 2) return '–';
-    const [t0, m0] = rateLog[0];
-    const [t1, m1] = rateLog[rateLog.length - 1];
-    if (t1 - t0 < RATE_MIN_S) return '–';
-    return Math.round((m1 - m0) * 60 / (t1 - t0)).toLocaleString('en-CA');
-  }
-
   // Nothing is shown as now: no planes, no signals a minute, no count of
   // planes without a position.
   function clearLive() {
     dropAll();
-    rateLog.length = 0;
+    state.rate = null;
     state.nopos = null;
     updateStats();
   }
@@ -613,7 +589,7 @@ footer a { color: var(--muted); }
   function showStatus() {
     const age = ageS();
     const old = age != null && age > OLD_AFTER_S;
-    if (old && (planes.size || rateLog.length || state.nopos != null)) clearLive();
+    if (old && (planes.size || state.rate != null || state.nopos != null)) clearLive();
     let kind, text;
     if (state.reach === 'error') { kind = 'bad'; text = 'Cannot reach the map. Trying again…'; }
     else if (state.reach === 'missing') { kind = 'bad'; text = 'The map is not publishing right now.'; }
@@ -637,7 +613,9 @@ footer a { color: var(--muted); }
     let high = null;
     for (const p of planes.values()) if (p.sortAlt > 0 && (high == null || p.sortAlt > high)) high = p.sortAlt;
     $('sHigh').textContent = high == null ? '–' : altText(high);
-    $('sRate').textContent = rateText();
+    // Signals a minute, as the receiver's computer works it out: over a whole
+    // 10 minutes, rounded to the nearest 100, and only with 3 planes or more.
+    $('sRate').textContent = state.rate == null ? '–' : state.rate.toLocaleString('en-CA');
     // Under the list: the planes heard in the last minute with no position to show.
     const n = state.nopos;
     noposEl.hidden = !(n > 0);
@@ -652,9 +630,8 @@ footer a { color: var(--muted); }
     state.heard = num(d.heard) ? d.heard : null;
     const old = ageS() > OLD_AFTER_S;
     const live = !old && state.receiver === 'on';
+    state.rate = live && num(d.rate) && d.rate >= 0 ? Math.round(d.rate) : null;
     state.nopos = live && num(d.nopos) && d.nopos >= 0 ? Math.round(d.nopos) : null;
-    if (live) noteMessages(d);
-    else rateLog.length = 0;
     const keep = new Set();
     if (!old) {
       for (const a of d.aircraft) {

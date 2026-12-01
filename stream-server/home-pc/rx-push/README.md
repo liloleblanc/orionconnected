@@ -31,16 +31,25 @@ With the list go three numbers, and nothing else:
 | Field | What it is | On the map |
 |---|---|---|
 | `heard` | the different planes heard directly in the last 24 hours | "Heard, 24 h" |
-| `messages` | the receiver's own counter: every message it has decoded since it started | "Signals/min", worked out on the page over the last minute of lists (at least 10 s of them) |
+| `rate` | the messages the receiver decoded a minute over the last whole 10 minutes of its clock (a block from :00, :10, :20 and so on), rounded to the nearest 100; sent only for a block in which 3 or more planes were heard directly | "Signals/min" |
 | `nopos` | how many other planes it heard directly in the last minute with no position the map may show (no position, or one over 30 s old) | "+ 3 heard without a position" under the list |
 
 `nopos` is a number only: which planes they are is never sent. Planes heard
 only through MLAT, TIS-B or ADS-R are not counted in it, as in `heard`. With
-the receiver off, neither `messages` nor `nopos` is sent.
+the receiver off, neither `rate` nor `nopos` is sent.
+
+`rate` is worked out on the PC (`Rate` in `bin/fids-rx-push`); the receiver's
+own message counter is never sent. With one plane heard, the change in that
+counter between two lists 3 seconds apart would be that plane's own message
+count, and how many of a plane's messages are decoded falls with its range
+from the antenna, as its signal strength does. Over 10 minutes (about 140 km
+of a jet's track) and 3 planes or more, rounded, it says how busy the
+receiver was, not where it is.
 
 Never sent: where the receiver is, the range and bearing of a plane from it
-(`r_dst`, `r_dir`), the signal strength (`rssi`), a plane's own message count,
-MLAT, TIS-B and ADS-R positions. The map shows no range rings; the only
+(`r_dst`, `r_dir`), the signal strength (`rssi`), message counts (the
+receiver's counter or a plane's own), MLAT, TIS-B and ADS-R positions. The
+map shows no range rings; the only
 distances on it are from Moncton airport (YQM), or, when a viewer turns on
 "Near me", from that viewer's own location. That location is worked out by the
 viewer's browser and stays there: the page never sends it, keeps only whether
