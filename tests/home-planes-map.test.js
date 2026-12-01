@@ -9,6 +9,9 @@
 // not indexed. This file guards:
 //   · the Worker serves the page and the list on that host only, with no-store,
 //     noindex and a self-only CSP, and leaves every other host as it was;
+//     on the map's hosts nothing else of the site is served but the files
+//     the page loads, and the site's static pages there may not ask for a
+//     location (fids-current/_headers);
 //   · a push with a wrong or missing key is answered exactly as an unknown
 //     path is, and a right one is stored and told its pace (3 s while watched);
 //   · the takedown leaves nothing to serve;
@@ -265,19 +268,61 @@ test('every other host gets "/" as before, and www and the bare domain keep the 
     assert.equal(await r.text(), 'asset:/home');
     assert.equal(r.headers.get('Cache-Control'), 'no-store, no-cache, must-revalidate, max-age=0');
   }
-  // on the map's host, every other path is the site's own
-  const { env, asked, ctx } = setup();
-  for (const p of ['/credits', '/index.html', '/now.json/', '/now', '/rx', '/fonts/bricolage/x.woff2']) {
-    asked.length = 0;
-    const r = await w.fetch(get(ADSB + p), env, ctx);
-    assert.equal(asked.length, 1, p);
-    await r.text();
+});
+
+// A browser grants a location to a whole address: once a viewer allows one
+// for Near me, any page served at the map's address could read it with no
+// prompt, and the board pages load scripts from other hosts. So the map's
+// hosts serve the map and the files it loads, and nothing else of the site.
+test('on the map hosts only the map and the files it loads are served: every other path, a page of the site included, is a 404', async () => {
+  const w = await site();
+  const mod = await import(pathToFileURL(path.join(ROOT, 'workers', 'home-planes.js')).href);
+  for (const base of ['https://acadiecentre.orionconnected.com', ADSB]) {
+    const { env, asked, ctx, bucket } = setup();
+    await bucket.put('rx/page.html', 'PAGE');
+    await bucket.put('rx/now.json', JSON.stringify(SNAP));
+    bucket.writes.length = 0;
+    // pages of the site, the Worker's own paths, and look-alikes of the map's
+    for (const p of ['/credits', '/credits/', '/index.html', '/home', '/fids', '/gids', '/bids', '/designer', '/app', '/studio/',
+      '/now', '/now.json/', '/rx', '/zz/x', '/mapcdn', '/tiles/osm', '/fonts/bricolage', '/fonts/Possibility-Bold-Web.woff2', '/favicon.ico/x']) {
+      for (const method of ['GET', 'HEAD', 'POST']) {
+        asked.length = 0;
+        const r = await w.fetch(get(base + p, method === 'POST' ? { method, body: 'x' } : { method }), env, ctx);
+        const label = method + ' ' + base + p;
+        assert.equal(r.status, 404, label);
+        assert.equal(r.headers.get('Cache-Control'), 'no-store', label);
+        assert.equal(r.headers.get('X-Robots-Tag'), 'noindex, nofollow', label);
+        assert.equal(await r.text(), method === 'HEAD' ? '' : 'Not found', label);
+        assert.deepEqual(asked, [], label + ': the site is not asked');
+      }
+    }
+    // the map's two paths answer GET and HEAD only
+    for (const p of ['/', '/now.json']) {
+      asked.length = 0;
+      const r = await w.fetch(get(base + p, { method: 'POST', body: 'x' }), env, ctx);
+      assert.equal(r.status, 404, 'POST ' + p);
+      assert.deepEqual(asked, []);
+      await r.text();
+    }
+    // what the page loads from its own address goes on to the site, as on any host
+    for (const p of ['/mapcdn/leaflet.js', '/mapcdn/leaflet.css', '/tiles/osm/7/40/45.png', '/fonts/bricolage/BricolageGrotesque-latin.woff2', '/favicon.ico']) {
+      assert.equal(await mod.homePlanes(get(base + p), env, ctx), null, base + p);
+    }
+    assert.deepEqual(bucket.writes, [], 'no viewer is noted by any of it');
   }
-  asked.length = 0;
-  const post = await w.fetch(get(ADSB + '/', { method: 'POST', body: 'x' }), env, ctx);
-  assert.equal(asked.length, 1, 'POST / is the site as before');
-  assert.equal(asked[0].body, 'x');
-  await post.text();
+});
+
+test('the pages of the site that are static files may not ask for a location on the map hosts: fids-current/_headers', () => {
+  // they are answered before the Worker runs (it runs first for "/" and /credits only)
+  assert.deepEqual(JSON.parse(rd('wrangler.jsonc').replace(/^\s*\/\/.*$/gm, '')).assets.run_worker_first, ['/', '/credits', '/credits/']);
+  const hosts = JSON.parse(MODULE.match(/^export const RX_HOSTS = (\[[^\]]*\]);$/m)[1].replace(/'/g, '"'));
+  assert.deepEqual(hosts, ['acadiecentre.orionconnected.com', 'adsb.orionconnected.com']);
+  const rules = rd('fids-current/_headers').split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
+  assert.deepEqual(rules, hosts.map((h) => 'https://' + h + '/*\n  Permissions-Policy: geolocation=()'),
+    'a rule for each of the map hosts, and for no other host');
+  // the map itself ("/") is the Worker's answer, which _headers does not touch: it keeps the location
+  const pageHeaders = MODULE.match(/const RX_PAGE_HEADERS = \{([^}]*)\};/)[1];
+  assert.doesNotMatch(pageHeaders, /Permissions-Policy/);
 });
 
 // ── the pushes ────────────────────────────────────────────────────────────
@@ -321,8 +366,20 @@ test('another method or another /rx/ path, even with the right key, is the not-f
       ['POST', '/rx/push/', '{}'], ['POST', '/rx/now', '{}'], ['GET', '/rx/now.json'], ['POST', '/rx/', '{}']]) {
       await sameAsUnknown(w, PUSH_HOST, p, () => ({ method, headers, body }), method + ' ' + p);
     }
-    // and on the map's own host too
-    await sameAsUnknown(w, ADSB, '/rx/page', () => ({ method: 'GET', headers }), 'GET /rx/page on the map host');
+    // and on the map's own host too, where an unknown path is the map host's 404
+    for (const [method, p, body] of [['GET', '/rx/page'], ['POST', '/rx/now', '{}'], ['PATCH', '/rx/push', '{}'], ['HEAD', '/rx/page']]) {
+      const a = setup();
+      const b = setup();
+      const got = await w.fetch(get(ADSB + p, { method, headers, body }), a.env, a.ctx);
+      const unknown = await w.fetch(get(ADSB + p.replace(/^\/rx\//, '/zz/'), { method, headers, body }), b.env, b.ctx);
+      const label = method + ' ' + p + ' on the map host';
+      assert.equal(got.status, 404, label);
+      assert.equal(got.status, unknown.status, label);
+      assert.deepEqual(headersOf(got), headersOf(unknown), label);
+      assert.equal(await got.text(), await unknown.text(), label);
+      assert.deepEqual(a.asked, [], label);
+      assert.deepEqual(a.bucket.writes, [], label + ': nothing stored');
+    }
   });
 });
 
@@ -1222,6 +1279,8 @@ test('the README says where the map is, that it is public but unlisted, and how 
   assert.match(md, /shows only bands\s+\(under 10 km, 10–25, 25–50, 50–100, over 100 km\) with no direction/);
   assert.match(md, /turn "Near me" off\s+before the map is shown to anyone/);
   assert.match(md, /A reading that says it is rougher than 3 km[^]*is not used/);
+  // the map's addresses serve the map and nothing else of the site
+  assert.match(md, /every other path on these\s+addresses is a 404, and `fids-current\/_headers` gives every page of the site\s+served there anyway[^]*`Permissions-Policy: geolocation=\(\)`/);
 });
 
 // ── the page (stream-server/home-pc/rx-push/planes.html) ──────────────────

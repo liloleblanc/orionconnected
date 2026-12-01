@@ -130,7 +130,15 @@ not browsers), with `Authorization: Bearer` and the push key:
 | `DELETE /rx/page` | removes both: the takedown |
 
 On both addresses, `/` serves `rx/page.html` and `/now.json` serves
-`rx/now.json` (`workers/home-planes.js`). The page is sent when the program
+`rx/now.json` (`workers/home-planes.js`). Besides what the page loads from
+the site (Leaflet under `/mapcdn/`, the street map under `/tiles/osm/`, the
+font under `/fonts/bricolage/`, the icon), every other path on these
+addresses is a 404, and `fids-current/_headers` gives every page of the site
+served there anyway (the static files, which the asset server answers before
+the Worker runs) `Permissions-Policy: geolocation=()`. A browser grants a
+location to a whole address: a viewer who allows one for "Near me" allows it
+to the map and to nothing else of the site, whose board pages load scripts
+from other hosts. The page is sent when the program
 starts and whenever `/opt/fids-rx-push/planes.html` changes, so it is never in
 the public site folder. The Worker keeps only the SHA-256 of the key
 (`RX_PUSH_SHA256`). A wrong key gets the same answer as an address that does
