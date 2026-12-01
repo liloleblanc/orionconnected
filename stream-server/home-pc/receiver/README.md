@@ -63,7 +63,7 @@ does not say the pinned version, leaves the running one in place.
 
 `fids-rx-push` (`../rx-push/`) sends a trimmed copy of what is heard (the
 planes' own direct ADS-B positions, never where the antenna is) to the planes
-map at <https://adsb.orionconnected.com/>. It reads `/run/fids-receiver/` and
+map at <https://acadiecentre.orionconnected.com/>. It reads `/run/fids-receiver/` and
 runs whether this unit runs or not.
 
 Sending positions to the boards and feeding any network are not done. The

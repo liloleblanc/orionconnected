@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// THE HOME RECEIVER'S PLANES MAP: adsb.orionconnected.com
+// THE HOME RECEIVER'S PLANES MAP: acadiecentre.orionconnected.com
+// (adsb.orionconnected.com, its first address, shows the same map)
 //
 // The ADS-B receiver on the home PC (stream-server/home-pc/receiver/) hears
 // the planes around it. A small program on the same PC
@@ -13,7 +14,7 @@
 // passenger page, and it lives outside fids-current/. The page itself is
 // uploaded by the PC (rx/page.html), so it never sits in the public site.
 //
-//   adsb.orionconnected.com only:
+//   acadiecentre.orionconnected.com and adsb.orionconnected.com only:
 //     GET|HEAD /          rx/page.html, the map (no-store, noindex, a CSP
 //                         that allows this origin and nothing else)
 //     GET|HEAD /now.json  rx/now.json, the latest list (no-store, noindex);
@@ -39,7 +40,10 @@
 // Changing the key: stream-server/home-pc/rx-push/README.md.
 // ═══════════════════════════════════════════════════════════════════════════
 
-export const RX_HOST = 'adsb.orionconnected.com';
+// The map's addresses: the first is the one to share; the second was the
+// first address and keeps working, so a link already sent still opens.
+export const RX_HOSTS = ['acadiecentre.orionconnected.com', 'adsb.orionconnected.com'];
+export const RX_HOST = RX_HOSTS[0];
 export const RX_PUSH_SHA256 = '2bfdb52a84cdc8ab09aa45678873b3164b5f817ebc497ffa3aa9493fc558b7c5';
 
 const RX_PAGE_KEY = 'rx/page.html';
@@ -95,7 +99,7 @@ export async function homePlanes(request, env, ctx) {
   const path = url.pathname;
   if (path.startsWith('/rx/')) return rxPush(request, path, env);
   const host = String(url.hostname || '').toLowerCase().replace(/\.$/, '');
-  if (host !== RX_HOST) return null;
+  if (!RX_HOSTS.includes(host)) return null;
   if (request.method !== 'GET' && request.method !== 'HEAD') return null;
   if (path === '/') return rxServe(request, env, RX_PAGE_KEY, RX_PAGE_HEADERS);
   if (path === '/now.json') {

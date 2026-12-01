@@ -259,7 +259,8 @@ export default {
     // handed back to the asset server exactly as it would have served them.
     const home = homeRoute(url);
     if (home) return homePage(request, url, home, env);
-    // The home receiver's planes map (adsb.orionconnected.com) and its pushes
+    // The home receiver's planes map (acadiecentre.orionconnected.com, also
+    // adsb.orionconnected.com) and its pushes
     // (workers/home-planes.js). null for every other request, which goes on
     // exactly as before.
     const rx = await homePlanes(request, env, ctx);
