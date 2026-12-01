@@ -2107,3 +2107,27 @@ test('the page fits a 390 px phone, and its alert colours read clearly on its ow
   assert.match(rule('.btn[aria-pressed="true"]'), /color: var\(--select\)/);
   assert.ok(contrast(T('select'), T('raise')) >= 4.5, 'Near me: on');
 });
+
+test('the panel leaves the list its rows on a laptop: the explanation folds into "About this map", only the credits always show', () => {
+  const footer = PAGE.match(/<footer>([\s\S]*?)<\/footer>/)[1];
+  const folded = footer.match(/<details>\s*<summary>About this map<\/summary>([\s\S]*?)<\/details>/);
+  assert.ok(folded, 'the explanation is in a details, under "About this map"');
+  assert.doesNotMatch(footer, /<details[^>]*\sopen\b/, 'closed until it is asked for');
+  // what always shows: the credits line (about 100 px in all, where the
+  // three paragraphs took about 300 and left a 730 px window two rows)
+  const text = (html) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  const shown = text(footer.replace(folded[0], ''));
+  assert.equal(shown, 'Aircraft details: hexdb.io and Transport Canada’s Canadian Civil Aircraft Register. Map © OpenStreetMap contributors.');
+  // what it holds: where the positions come from, the numbers, the badge, and Near me
+  const about = text(folded[1]);
+  for (const words of ['no MLAT', 'Heard, 24 h', 'Signals/min', '7500, 7600 or 7700', 'Near me', 'never sent, saved or shown on the map',
+    'turn it off before you share']) {
+    assert.ok(about.includes(words), words);
+  }
+  // the summary reads as a control: the muted colour (4.5:1 or more on the panel) and a focus ring
+  const css = PAGE.match(/<style>([\s\S]*?)<\/style>/)[1];
+  assert.match(css, /\nfooter summary \{[^}]*cursor: pointer;[^}]*color: var\(--muted\);/);
+  assert.match(css, /\nfooter summary:focus-visible \{ outline: 2px solid var\(--select\);/);
+  // the list still takes what is left, and scrolls
+  assert.match(css, /\n#list \{[^}]*overflow-y: auto; flex: 1; \}/);
+});
