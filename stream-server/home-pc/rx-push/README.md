@@ -1,0 +1,140 @@
+# Planes map: what the receiver hears, at adsb.orionconnected.com
+
+A small program on the home PC, `fids-rx-push`, sends the planes the ADS-B
+receiver (`../receiver/`) hears to the board Worker, which shows them on a map:
+
+**<https://adsb.orionconnected.com/>**
+
+The map is **public but unlisted**: there is no login and no token, and anyone
+who has the address may look. It is linked from nowhere, and every answer asks
+search engines not to index it (`X-Robots-Tag: noindex`). It is English only:
+it is not a passenger page.
+
+## What is sent, and what never is
+
+Every 30 seconds, or every 3 seconds while somebody has the map open (the
+Worker says which in its answer), `fids-rx-push` reads
+`/run/fids-receiver/aircraft.json` and sends a list of the planes whose
+position the receiver heard **from the plane itself** in the last 30 seconds.
+Positions worked out by multilateration (MLAT) or rebroadcast from the ground
+(TIS-B, ADS-R) are left out. For each plane only: its ICAO address, flight
+number, position (5 decimals), barometric altitude, ground speed, track,
+climb rate, squawk, emergency state, category and the age of the position,
+plus registration, type and owner once looked up.
+
+Never sent: where the receiver is, the range and bearing of a plane from it
+(`r_dst`, `r_dir`), the signal strength (`rssi`), message counts. The map shows
+no range rings; the only distances on it are from Moncton airport (YQM).
+
+With the stick unplugged or the receiver stopped there is no fresh
+`aircraft.json`: the list goes out empty and the map says the receiver is off.
+When nothing has arrived for 2 minutes (the PC off, or no internet) the map
+says its data is old.
+
+"Heard, 24 h" on the map counts the different planes heard directly in the
+last 24 hours (kept in `heard.json`, so a restart does not reset it).
+
+## Lookups
+
+Each new plane is looked up once, one at a time, at most one a second, in the
+background (a lookup never holds a push back): at hexdb.io by its ICAO address
+(nothing else is sent), and, for a Canadian C-F or C-G address that hexdb does
+not know, in Transport Canada's Canadian Civil Aircraft Register by the
+registration Canada derives from the address (the register's own `Hex=` must
+match). An owner from the register is named only for a commercial or
+government registration; a private one shows as "Private owner". A plane
+nobody knows is asked about again the next day, a lookup that got no answer
+after 10 minutes. The answers are kept in `lookups.json`. The planes map on the
+Mac does the same, so its `lookups.json` can be a starting point
+(`--seed`, below).
+
+## Where it goes
+
+The PC sends to the board Worker at the address of it that ends in
+`workers.dev` (the `orionconnected.com` addresses challenge programs that are
+not browsers), with `Authorization: Bearer` and the push key:
+
+| Request | Stored in the private R2 bucket `fids-private` |
+|---|---|
+| `POST /rx/push` (the list, at most 256 KB) | `rx/now.json` |
+| `PUT /rx/page` (this `planes.html`, at most 512 KB) | `rx/page.html` |
+| `DELETE /rx/page` | removes both: the takedown |
+
+`adsb.orionconnected.com/` serves `rx/page.html` and `/now.json` serves
+`rx/now.json` (`workers/home-planes.js`). The page is sent when the program
+starts and whenever `/opt/fids-rx-push/planes.html` changes, so it is never in
+the public site folder. The Worker keeps only the SHA-256 of the key
+(`RX_PUSH_SHA256`). A wrong key gets the same answer as an address that does
+not exist.
+
+## Install
+
+Once: the push key, entered hidden so it never lands in a command line or the
+shell history:
+
+```
+sudo install -d -m 0755 /etc/fids-home
+sudo bash -c 'umask 077; read -rsp "Push key: " K </dev/tty; echo; printf "%s\n" "$K" > /etc/fids-home/rx-push.key'
+```
+
+Then, from this directory, with the address of the board Worker that ends in
+`workers.dev` (Cloudflare dashboard: Workers & Pages, `fids`, Settings,
+Domains & Routes):
+
+```
+sudo bash install.sh --url https://THE-WORKERS-DEV-ADDRESS
+```
+
+The address is kept in `/etc/fids-home/rx-push.env`, so later runs (after
+pulling changes) are just `sudo bash install.sh`. `--seed lookups.json` copies
+a lookup cache in before the start. Without the key file the installer installs
+nothing and prints the two commands above.
+
+## Day to day
+
+| | |
+|---|---|
+| Its messages (one line per change, not per push) | `journalctl -u fids-rx-push` |
+| Is it running | `systemctl status fids-rx-push` |
+| Stop sending (the map stays up and says its data is old) | `sudo systemctl disable --now fids-rx-push` |
+| Start again | `sudo systemctl enable --now fids-rx-push` |
+| Take the map down and remove everything | `sudo bash install.sh --remove` |
+
+`--remove` first stops the sender and deletes the page and the list from the
+site (`fids-rx-push --takedown`, run with the unit's own key), then removes the
+program, the unit, the address file and the lookup cache. When the takedown does
+not go through (no internet) it stops there, so it can be run again. The key
+file stays (`sudo rm /etc/fids-home/rx-push.key`).
+
+## Change the push key
+
+1. A new key, straight into the file, never shown:
+   `sudo bash -c 'umask 077; openssl rand -hex 32 > /etc/fids-home/rx-push.key'`
+2. Its SHA-256 (of the key as the program reads it, without the line end):
+   `sudo python3 -I -c 'import hashlib; print(hashlib.sha256(open("/etc/fids-home/rx-push.key").read().strip().encode()).hexdigest())'`
+3. Put that in `RX_PUSH_SHA256` in `workers/home-planes.js` and merge it; the
+   site deploys from main.
+4. Once the new Worker is live: `sudo systemctl restart fids-rx-push`. Between
+   the deploy and the restart the pushes are refused and the map says its data
+   is old.
+
+The program logs the first 8 characters of its key's SHA-256 when it starts
+(`journalctl -u fids-rx-push`), to compare with `RX_PUSH_SHA256`.
+
+## Files
+
+| Path on the PC | From |
+|---|---|
+| `/opt/fids-rx-push/bin/fids-rx-push` | `bin/` |
+| `/opt/fids-rx-push/planes.html` | `planes.html` (the map page) |
+| `/etc/systemd/system/fids-rx-push.service` | `systemd/` |
+| `/etc/fids-home/rx-push.key` | the push key, root only (made by hand, above) |
+| `/etc/fids-home/rx-push.env` | `RX_PUSH_URL`, written by `install.sh --url` |
+| `/var/lib/fids-rx-push/` | `lookups.json`, `heard.json` |
+
+The unit runs as a throwaway user with `Nice=10`, a low CPU weight and 128 MB at
+most, reads `/run/fids-receiver/` and can write only its own state folder. It
+has no dependency on the receiver unit.
+
+`/opt/fids-rx-push/bin/fids-rx-push --trim /run/fids-receiver/aircraft.json`
+prints the list it would send now, without any network or lookup.

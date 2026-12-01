@@ -11,13 +11,21 @@
 //     noindex and a self-only CSP, and leaves every other host as it was;
 //   · a push with a wrong or missing key is answered exactly as an unknown
 //     path is, and a right one is stored and told its pace (3 s while watched);
-//   · the takedown leaves nothing to serve.
+//   · the takedown leaves nothing to serve;
+//   · the PC sends only the receiver's own direct ADS-B positions and the
+//     whitelisted fields, never the range, bearing or signal of a plane;
+//   · its lookups keep the planes map's rules (a private owner is never named);
+//   · its unit is sandboxed, yields to the streams and needs no receiver;
+//   · the page loads nothing from another host and shows what it is sent.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { pathToFileURL } = require('node:url');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -453,4 +461,407 @@ test('the route runs right after the homepage and before the "/" hand-back to th
   // wrangler already sends "/" to the Worker first, and the bucket is bound
   assert.deepEqual(JSON.parse(rd('wrangler.jsonc').replace(/^\s*\/\/.*$/gm, '')).assets.run_worker_first, ['/', '/credits', '/credits/']);
   assert.match(rd('wrangler.jsonc'), /"binding": "FIDS_PRIVATE", "bucket_name": "fids-private"/);
+});
+
+// ── the sender on the home PC (stream-server/home-pc/rx-push) ─────────────
+const RX = path.join(ROOT, 'stream-server', 'home-pc', 'rx-push');
+const PUSHER = path.join(RX, 'bin', 'fids-rx-push');
+const PY = spawnSync('python3', ['--version'], { encoding: 'utf8' }).status === 0;
+const NEED_PY = PY ? { timeout: 60000 } : { skip: 'python3 is not installed' };
+const KEEP = new Set(['hex', 'flight', 'lat', 'lon', 'alt_baro', 'gs', 'track', 'baro_rate', 'geom_rate', 'squawk',
+  'emergency', 'category', 'seen_pos', 'info']);
+
+function tmpdir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'rx-push-'));
+}
+// The sender loaded as a module, with a Python harness after it.
+function python(code, args, env) {
+  const head = [
+    'import importlib.machinery, importlib.util, json, os, sys',
+    'loader = importlib.machinery.SourceFileLoader("rxpush", sys.argv[1])',
+    'm = importlib.util.module_from_spec(importlib.util.spec_from_loader("rxpush", loader))',
+    'loader.exec_module(m)',
+  ].join('\n');
+  const r = spawnSync('python3', ['-I', '-c', head + '\n' + code, PUSHER].concat(args || []),
+    { encoding: 'utf8', env: Object.assign({ PATH: process.env.PATH }, env || {}), timeout: 30000 });
+  assert.equal(r.stderr, '', r.stderr);
+  assert.equal(r.status, 0);
+  return JSON.parse(r.stdout);
+}
+function trim(file, env) {
+  const r = spawnSync('python3', ['-I', PUSHER, '--trim', file],
+    { encoding: 'utf8', env: Object.assign({ PATH: process.env.PATH }, env || {}), timeout: 30000 });
+  assert.equal(r.stderr, '', r.stderr);
+  assert.equal(r.status, 0);
+  return { raw: r.stdout, snap: JSON.parse(r.stdout) };
+}
+
+const FIXTURE = (now) => ({
+  now, messages: 4242,
+  aircraft: [
+    { hex: 'c0507a', type: 'adsb_icao', flight: 'TEST12  ', alt_baro: 23000, alt_geom: 23500, gs: 301.4, track: 87.2, baro_rate: -640,
+      squawk: '4521', emergency: 'none', category: 'A2', lat: 46.123456789, lon: -64.987654321, nic: 8, rc: 186, seen_pos: 1.23,
+      seen: 0.2, rssi: -18.3, r_dst: 12.345, r_dir: 271.2, messages: 999, mlat: [], tisb: [] },
+    { hex: 'a1b2c3', type: 'mlat', lat: 46.2, lon: -64.5, seen_pos: 1, seen: 1, alt_baro: 30000 },
+    { hex: 'a1b2c4', type: 'tisb_icao', lat: 46.2, lon: -64.5, seen_pos: 1, seen: 1 },
+    { hex: 'a1b2c5', type: 'adsr_icao', lat: 46.2, lon: -64.5, seen_pos: 1, seen: 1 },
+    { hex: 'c0007b', type: 'adsb_icao', lat: 46.3, lon: -64.6, seen_pos: 31, seen: 0.5 },
+    { hex: 'c0007c', type: 'adsb_icao', seen: 1, alt_baro: 5000 },
+    { hex: '~2a0001', type: 'tisb_other', lat: 46.2, lon: -64.5, seen_pos: 1, seen: 1 },
+    { hex: 'C0007D', type: 'adsb_icao', alt_baro: 'ground', geom_rate: 64, lat: 46.1122, lon: -64.6786, seen_pos: 30, seen: 2,
+      squawk: '12345', category: 'Z9', emergency: 'Not-A-Word' },
+    { hex: 'c0007e', type: 'mode_s', seen: 70 },
+    'not a plane',
+  ],
+});
+
+test('--trim keeps the direct ADS-B positions and the listed fields, never the range, bearing or signal', NEED_PY, () => {
+  const dir = tmpdir();
+  try {
+    const now = Date.now() / 1000;
+    fs.writeFileSync(path.join(dir, 'aircraft.json'), JSON.stringify(FIXTURE(now)));
+    fs.writeFileSync(path.join(dir, 'lookups.json'), JSON.stringify({
+      c0507a: { at: 1, reg: 'C-GXYZ', type: 'DHC-8-402', owner: 'Example Air' },
+      c0007d: { at: 1, none: true },
+    }));
+    const { raw, snap } = trim(path.join(dir, 'aircraft.json'), { STATE_DIRECTORY: dir });
+    assert.equal(snap.receiver, 'on');
+    assert.ok(Math.abs(snap.now - now) < 0.01, 'the receiver file time');
+    assert.deepEqual(snap.aircraft.map((a) => a.hex), ['c0507a', 'c0007d'], 'no MLAT, TIS-B, ADS-R, ~address, old or missing position');
+    assert.deepEqual(snap.aircraft[0], {
+      hex: 'c0507a', flight: 'TEST12', lat: 46.12346, lon: -64.98765, alt_baro: 23000, gs: 301.4, track: 87.2, baro_rate: -640,
+      squawk: '4521', emergency: 'none', category: 'A2', seen_pos: 1.2, info: { reg: 'C-GXYZ', type: 'DHC-8-402', owner: 'Example Air' },
+    });
+    assert.deepEqual(snap.aircraft[1], { hex: 'c0007d', lat: 46.1122, lon: -64.6786, alt_baro: 'ground', geom_rate: 64, seen_pos: 30 },
+      'the climb rate from GPS when there is no barometric one; odd squawk, category and emergency values dropped; no lookup, no info');
+    for (const a of snap.aircraft) for (const k of Object.keys(a)) assert.ok(KEEP.has(k), 'not on the list: ' + k);
+    assert.deepEqual(Object.keys(snap).sort(), ['aircraft', 'heard', 'now', 'receiver']);
+    for (const word of ['r_dst', 'r_dir', 'rssi', 'messages', 'alt_geom', '"seen"', 'nic', 'mlat', 'tisb']) {
+      assert.ok(!raw.includes(word), word + ' is never sent');
+    }
+    // heard: every plane this receiver heard from the plane itself in the last minute
+    assert.equal(snap.heard, 4, 'c0507a, c0007b, c0007c and c0007d');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('--trim says the receiver is off, with no planes, when its file is missing, old or broken', NEED_PY, () => {
+  const dir = tmpdir();
+  try {
+    const now = Date.now() / 1000;
+    const off = (snap) => {
+      assert.equal(snap.receiver, 'off');
+      assert.deepEqual(snap.aircraft, []);
+      assert.equal(snap.heard, 0);
+      assert.ok(Math.abs(snap.now - now) < 30, 'the time of the push');
+    };
+    off(trim(path.join(dir, 'missing.json')).snap);
+    fs.writeFileSync(path.join(dir, 'old.json'), JSON.stringify(FIXTURE(now - 600)));
+    off(trim(path.join(dir, 'old.json')).snap);
+    fs.writeFileSync(path.join(dir, 'broken.json'), '{"now": 1,');
+    off(trim(path.join(dir, 'broken.json')).snap);
+    fs.writeFileSync(path.join(dir, 'list.json'), '[]');
+    off(trim(path.join(dir, 'list.json')).snap);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the sender sends the page, then the list; sleeps the pace it is told; backs off to 5 min; logs changes only', NEED_PY, () => {
+  const dir = tmpdir();
+  try {
+    const aircraft = path.join(dir, 'aircraft.json');
+    const page = path.join(dir, 'planes.html');
+    fs.writeFileSync(aircraft, JSON.stringify(FIXTURE(Date.now() / 1000)));
+    fs.writeFileSync(page, '<!doctype html><title>Planes over Moncton</title>');
+    const got = python([
+      'import contextlib, io, urllib.error',
+      'm.AIRCRAFT, m.PAGE = sys.argv[2], sys.argv[3]',
+      'm.Lookups.run = lambda self: None',
+      'answers = [(204, b""), (200, b\'{"pace": 3}\'), (200, b\'{"pace": 999}\'), (204, b""), (200, b"nope"), (200, b\'{"pace": 30}\'),',
+      '           (503, b""), (503, b""), urllib.error.URLError("down"), (503, b""), (503, b""), (200, b\'{"pace": 0.5}\')]',
+      'calls = []',
+      'def send(method, url, key, body=None, ctype=None):',
+      '    calls.append({"method": method, "url": url, "key": key, "ctype": ctype, "body": body.decode() if body else None})',
+      '    a = answers.pop(0)',
+      '    if isinstance(a, Exception):',
+      '        raise a',
+      '    return a',
+      'm.send = send',
+      'sleeps = []',
+      'def sleep(s):',
+      '    sleeps.append(s)',
+      '    if len(sleeps) == 2:',
+      '        with open(m.PAGE, "a") as f:',
+      '            f.write("<!-- changed -->")',
+      '    if len(sleeps) == 4:',
+      '        os.remove(m.AIRCRAFT)',
+      '    if len(sleeps) == 10:',
+      '        raise KeyboardInterrupt',
+      'm.time.sleep = sleep',
+      'out = io.StringIO()',
+      'with contextlib.redirect_stdout(out):',
+      '    try:',
+      '        m.run("https://push.example", "stand-in-key")',
+      '    except KeyboardInterrupt:',
+      '        pass',
+      'print(json.dumps({"calls": calls, "sleeps": sleeps, "log": out.getvalue().splitlines(), "left": len(answers)}))',
+    ].join('\n'), [aircraft, page]);
+    assert.deepEqual(got.sleeps, [3, 120, 30, 30, 30, 60, 120, 240, 300, 2], 'the pace (clamped 2 to 120, 30 when unreadable), then 30 s doubling to 5 min');
+    assert.equal(got.left, 0);
+    assert.deepEqual(got.calls.map((c) => c.method + ' ' + c.url), [
+      'PUT https://push.example/rx/page', 'POST https://push.example/rx/push', 'POST https://push.example/rx/push',
+      'PUT https://push.example/rx/page', 'POST https://push.example/rx/push', 'POST https://push.example/rx/push',
+      'POST https://push.example/rx/push', 'POST https://push.example/rx/push', 'POST https://push.example/rx/push',
+      'POST https://push.example/rx/push', 'POST https://push.example/rx/push', 'POST https://push.example/rx/push',
+    ], 'the page at start and when it changes, a list every round');
+    for (const c of got.calls) {
+      assert.equal(c.key, 'stand-in-key');
+      assert.equal(c.ctype, c.method === 'PUT' ? 'text/html; charset=utf-8' : 'application/json');
+    }
+    assert.match(got.calls[3].body, /<!-- changed -->$/);
+    const lists = got.calls.filter((c) => c.method === 'POST').map((c) => JSON.parse(c.body));
+    assert.deepEqual(lists[0].aircraft.map((a) => a.hex), ['c0507a', 'c0007d']);
+    assert.equal(lists[0].receiver, 'on');
+    assert.equal(lists[0].heard, 4);
+    assert.ok(lists.slice(4).every((l) => l.receiver === 'off' && l.aircraft.length === 0 && l.heard === 4),
+      'with the file gone: receiver off, no planes, the day\'s count kept');
+    const keySha = require('node:crypto').createHash('sha256').update('stand-in-key').digest('hex').slice(0, 8);
+    const log = got.log;
+    assert.equal(log.length, 10, log.join('\n'));
+    assert.equal(log[0], 'Sending to https://push.example (key sha256 ' + keySha + '...).');
+    assert.match(log[1], /^Page sent \(\d+ bytes, sha256 [0-9a-f]{8}\)\.$/);
+    assert.equal(log[2], 'Sending every 3 s (somebody has the map open); the receiver is on.');
+    assert.equal(log[3], 'Sending every 120 s; the receiver is on.');
+    assert.match(log[4], /^Page sent /);
+    assert.equal(log[5], 'Sending every 30 s; the receiver is on.');
+    assert.equal(log[6], 'Sending failed: HTTP 503. Trying again after a pause that grows to 5 min.');
+    assert.equal(log[7], 'Sending failed: down. Trying again after a pause that grows to 5 min.');
+    assert.equal(log[8], log[6]);
+    assert.equal(log[9], 'Sending every 2 s (somebody has the map open); the receiver is off (no fresh ' + aircraft + '), so the map shows no planes.');
+    assert.ok(!log.join('\n').includes('stand-in-key'), 'the key is never logged');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the key goes in the Authorization header to the address that was set, and never follows a redirect', NEED_PY, () => {
+  const got = python([
+    'import http.server, threading',
+    'seen = []',
+    'class H(http.server.BaseHTTPRequestHandler):',
+    '    def do_POST(self):',
+    '        n = int(self.headers.get("Content-Length") or 0)',
+    '        seen.append({"path": self.path, "auth": self.headers.get("Authorization"), "ua": self.headers.get("User-Agent"),',
+    '                     "ctype": self.headers.get("Content-Type"), "body": self.rfile.read(n).decode()})',
+    '        if self.path == "/rx/push":',
+    '            body = b\'{"pace": 3}\'',
+    '            self.send_response(200)',
+    '        else:',
+    '            body = b""',
+    '            self.send_response(302)',
+    '            self.send_header("Location", "http://127.0.0.1:%d/elsewhere" % self.server.server_port)',
+    '        self.send_header("Content-Length", str(len(body)))',
+    '        self.end_headers()',
+    '        self.wfile.write(body)',
+    '    do_GET = do_POST',
+    '    def log_message(self, *a):',
+    '        pass',
+    'srv = http.server.HTTPServer(("127.0.0.1", 0), H)',
+    'threading.Thread(target=srv.serve_forever, daemon=True).start()',
+    'base = "http://127.0.0.1:%d" % srv.server_port',
+    'a = m.send("POST", base + "/rx/push", "stand-in-key", b\'{"now": 1}\', "application/json")',
+    'b = m.send("POST", base + "/rx/moved", "stand-in-key", b"{}", "application/json")',
+    'print(json.dumps({"a": [a[0], a[1].decode()], "b": [b[0], b[1].decode()], "pace": m.pace_of(a[1]), "seen": seen}))',
+  ].join('\n'), [], {});
+  assert.deepEqual(got.a, [200, '{"pace": 3}']);
+  assert.equal(got.pace, 3);
+  assert.deepEqual(got.b, [302, ''], 'a redirect is an answer, not followed');
+  assert.deepEqual(got.seen.map((s) => s.path), ['/rx/push', '/rx/moved'], 'nothing asked at the address it was sent to');
+  for (const s of got.seen) {
+    assert.equal(s.auth, 'Bearer stand-in-key');
+    assert.equal(s.ua, 'fids-rx-push/1');
+    assert.equal(s.ctype, 'application/json');
+  }
+  assert.equal(got.seen[0].body, '{"now": 1}');
+});
+
+test('the lookups keep the planes map rules: hexdb first, then the Canadian register, and a private owner is never named', NEED_PY, () => {
+  const dir = tmpdir();
+  try {
+    const page = (fields) => Object.entries(fields).map(([k, v]) => '<div class="l"><strong>' + k + ':</strong></div>\n<div class="v">' + v + '</div>').join('\n');
+    const TC = {
+      FAAA: page({ 'Common Name': 'CESSNA', 'Model Name': '172S', '24 Bit Address': 'Hex=C00001 Octal=60000001', 'Type of Registration': 'Private', Name: 'A Private Person' }),
+      GAAA: page({ 'Common Name': 'PIPER', 'Model Name': 'PA-28', '24 Bit Address': 'Hex=C044AA', 'Type of Registration': 'Commercial', Name: 'Wrong Plane Ltd' }),
+      FAAD: page({ 'Common Name': 'DE HAVILLAND', 'Model Name': 'DHC-8-402', '24 Bit Address': 'Hex=C00004', 'Type of Registration': 'Commercial', Name: 'Example Holdings Inc.', 'Trade Name': 'Example Air' }),
+      FAAE: page({ 'Common Name': 'BELL', 'Model Name': '429', '24 Bit Address': 'Hex=C00005', 'Type of Registration': 'State', Name: 'Example Province' }),
+    };
+    const got = python([
+      'import re, threading, time, urllib.error',
+      'real_sleep = time.sleep',
+      'time.sleep = lambda s: None',
+      'TC = json.loads(sys.argv[2])',
+      'asked = []',
+      'class Resp:',
+      '    def __init__(self, body):',
+      '        self.body = body.encode()',
+      '    def read(self, n=-1):',
+      '        return self.body',
+      '    def __enter__(self):',
+      '        return self',
+      '    def __exit__(self, *a):',
+      '        return False',
+      'def urlopen(req, timeout=None):',
+      '    url = req.full_url',
+      '    asked.append(url)',
+      '    if url.startswith("https://hexdb.io/api/v1/aircraft/"):',
+      '        hx = url.rsplit("/", 1)[1]',
+      '        if hx == "c00002":',
+      '            raise urllib.error.URLError("timed out")',
+      '        if hx == "aaaaaa":',
+      '            return Resp(json.dumps({"Registration": "N123AB", "Type": "737 8H4", "ICAOTypeCode": "B738", "RegisteredOwners": "Example Airlines"}))',
+      '        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)',
+      '    mark = re.search(r"m=%7c(\\w+)%7c", url).group(1)',
+      '    if mark == "FAAC":',
+      '        raise urllib.error.URLError("timed out")',
+      '    return Resp(TC[mark])',
+      'm.urllib.request.urlopen = urlopen',
+      'path = os.path.join(sys.argv[3], "lookups.json")',
+      'lk = m.Lookups(path)',
+      'now = time.time()',
+      'order = ["aaaaaa", "c00001", "c044a9", "c00004", "c00005", "c00003", "bbbbbb", "c00002"]',
+      'for hx in order + ["aaaaaa"]:',
+      '    lk.ask(hx, now)',
+      'threading.Thread(target=lk.run, daemon=True).start()',
+      'end = time.time() + 20',
+      'while (lk.queued or not lk.queue.empty()) and time.time() < end:',
+      '    real_sleep(0.01)',
+      'real_sleep(0.05)',
+      'info = {hx: lk.info(hx) for hx in order}',
+      'again = []',
+      'for hx, dt in [("bbbbbb", 3600), ("bbbbbb", 86400), ("c00002", 599), ("c00002", 600), ("c00003", 599), ("c00003", 600), ("aaaaaa", 10 ** 8), ("c00001", 10 ** 8)]:',
+      '    fresh = m.Lookups(path)',
+      '    fresh.ask(hx, lk.cache[hx]["at"] + dt)',
+      '    again.append(hx in fresh.queued)',
+      'marks = {hx: m.canadian_mark(hx) for hx in ["c00001", "c0001b", "c044a8", "c044a9", "c08950", "c08951", "c00000", "abcdef"]}',
+      'print(json.dumps({"info": info, "asked": asked, "again": again, "saved": open(path).read(), "marks": marks}))',
+    ].join('\n'), [JSON.stringify(TC), dir]);
+    assert.deepEqual(got.info, {
+      aaaaaa: { reg: 'N123AB', type: '737 8H4', owner: 'Example Airlines' },
+      c00001: { reg: 'C-FAAA', type: 'CESSNA 172S', owner: 'Private owner' },
+      c044a9: { reg: 'C-GAAA', type: '', owner: '' },
+      c00004: { reg: 'C-FAAD', type: 'DE HAVILLAND DHC-8-402', owner: 'Example Air' },
+      c00005: { reg: 'C-FAAE', type: 'BELL 429', owner: 'Example Province' },
+      c00003: { reg: 'C-FAAC', type: '', owner: '' },
+      bbbbbb: null,
+      c00002: null,
+    });
+    assert.ok(!got.saved.includes('A Private Person') && !got.saved.includes('Wrong Plane'), 'a private owner, or another plane, is never kept');
+    const hexdb = got.asked.filter((u) => u.startsWith('https://hexdb.io/api/v1/aircraft/')).map((u) => u.slice(-6));
+    assert.deepEqual(hexdb, ['aaaaaa', 'c00001', 'c044a9', 'c00004', 'c00005', 'c00003', 'bbbbbb', 'c00002'], 'each once, in order');
+    const tc = got.asked.filter((u) => u.startsWith('https://wwwapps.tc.gc.ca/'));
+    assert.deepEqual(tc.map((u) => /m=%7c(\w+)%7c/.exec(u)[1]), ['FAAA', 'GAAA', 'FAAD', 'FAAE', 'FAAC'], 'the register only for Canadian addresses hexdb did not know');
+    assert.deepEqual(got.again, [false, true, false, true, false, true, false, false],
+      'unknown: again the next day; no answer: again after 10 min; known: never');
+    // C-F runs from C00001 (C-FAAA) to C044A8 (C-FZZZ), C-G from C044A9 to C08950
+    assert.deepEqual(got.marks, { c00001: 'C-FAAA', c0001b: 'C-FABA', c044a8: 'C-FZZZ', c044a9: 'C-GAAA', c08950: 'C-GZZZ', c08951: null, c00000: null, abcdef: null });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the sender asks only the Worker, hexdb.io and the Canadian register: no flight provider, no proxy route', () => {
+  const src = fs.readFileSync(PUSHER, 'utf8');
+  assert.match(src.split('\n')[0], /^#!\/usr\/bin\/python3 -I$/);
+  const hosts = [...src.matchAll(/https:\/\/([a-z0-9.-]+)/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(hosts)].sort(), ['adsb.orionconnected.com', 'hexdb.io', 'wwwapps.tc.gc.ca']);
+  assert.doesNotMatch(src, /fr24|flightradar|\/adsb\/|workers\.dev\//i);
+  assert.doesNotMatch(src, /\br_dst\b[^\n]*[:=]|"rssi"|'rssi'/, 'the receiver-relative fields are named in comments only');
+  assert.match(src, /^NOT_DIRECT = \("mlat", "tisb", "adsr"\)$/m);
+  assert.match(src, /^MAX_SEEN_POS = 30 /m);
+  assert.match(src, /class NoRedirect\(urllib\.request\.HTTPRedirectHandler\)/);
+  // the key is never printed or logged: only the first characters of its SHA-256
+  for (const line of src.split('\n').filter((l) => /\b(print|log\.state)\(/.test(l))) {
+    const bare = line.replace('hashlib.sha256(key.encode()).hexdigest()[:8]', '').replace(/"(?:[^"\\]|\\.)*"/g, '""');
+    assert.doesNotMatch(bare, /\bkey\b/, line.trim());
+  }
+});
+
+test('the unit is sandboxed, yields to the streams and runs whether the receiver runs or not', () => {
+  const unit = fs.readFileSync(path.join(RX, 'systemd', 'fids-rx-push.service'), 'utf8');
+  const value = (key) => unit.split('\n').filter((l) => l.startsWith(key + '=')).map((l) => l.slice(key.length + 1));
+  const one = (key, want) => assert.deepEqual(value(key), [want], key);
+  one('ExecStart', '/opt/fids-rx-push/bin/fids-rx-push');
+  one('DynamicUser', 'yes');
+  one('LoadCredential', 'rx-push.key:/etc/fids-home/rx-push.key');
+  one('EnvironmentFile', '/etc/fids-home/rx-push.env');
+  one('StateDirectory', 'fids-rx-push');
+  one('ReadOnlyPaths', '-/run/fids-receiver');
+  one('ProtectSystem', 'strict');
+  one('ProtectHome', 'yes');
+  one('PrivateTmp', 'yes');
+  one('NoNewPrivileges', 'yes');
+  one('CapabilityBoundingSet', '');
+  one('RestrictAddressFamilies', 'AF_INET AF_INET6 AF_UNIX');
+  one('Nice', '10');
+  one('CPUWeight', '20');
+  one('MemoryMax', '128M');
+  one('Restart', 'always');
+  one('RestartSec', '30');
+  one('RestartPreventExitStatus', '78');
+  one('After', 'network-online.target');
+  one('Wants', 'network-online.target');
+  assert.deepEqual(value('User'), [], 'a fixed user would keep files behind');
+  assert.deepEqual(value('PrivateNetwork'), [], 'it has to reach the Worker');
+  assert.doesNotMatch(unit, /^(Requires|BindsTo|Requisite|PartOf)=/m, 'nothing ties it to the receiver');
+  assert.doesNotMatch(unit.split('\n').filter((l) => !l.startsWith('#') && !l.startsWith('ReadOnlyPaths=')).join('\n'), /fids-receiver/);
+  assert.match(fs.readFileSync(PUSHER, 'utf8'), /^EX_CONFIG = 78 /m, 'the exit status the unit does not restart on');
+});
+
+test('the installer refuses without the key, never reads it, touches only its own unit, and takes the map down first', () => {
+  const sh = fs.readFileSync(path.join(RX, 'install.sh'), 'utf8');
+  const code = sh.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  assert.match(code, /^set -euo pipefail$/m);
+  assert.match(code, /^KEYFILE=\/etc\/fids-home\/rx-push\.key$/m);
+  // the key file is tested for, locked down, and handed to systemd: never opened here
+  for (const m of code.matchAll(/\$KEYFILE\b|\$\{KEYFILE\}/g)) {
+    const line = code.slice(code.lastIndexOf('\n', m.index) + 1, code.indexOf('\n', m.index));
+    assert.match(line, /\[ !? ?-s "\$KEYFILE" \]|chown root:root "\$KEYFILE"|chmod 0600 "\$KEYFILE"|LoadCredential=rx-push\.key:\$KEYFILE|The push key stays in \$KEYFILE/, line);
+  }
+  assert.doesNotMatch(code, /\b(cat|source|head|tail|less|more|xxd|od)\b[^\n]*rx-push\.key/);
+  // without the key, nothing is installed and the commands to add it are printed
+  const refuse = code.indexOf('if [ ! -s "$KEYFILE" ]; then');
+  assert.ok(refuse > 0 && refuse < code.indexOf('install -m 0755 "$SRC/bin/fids-rx-push"'), 'the key is checked before anything is installed');
+  const block = code.slice(refuse, code.indexOf('\nfi\n', refuse));
+  assert.match(block, /read -rsp "Push key: " K <\/dev\/tty/);
+  assert.match(block, /umask 077/);
+  assert.match(block, /exit 1/);
+  for (const m of code.matchAll(/systemctl (?:restart|stop|start|enable|disable|reload|daemon-reload)[^\n]*/g)) {
+    if (/daemon-reload/.test(m[0])) continue;
+    assert.match(m[0], / fids-rx-push(\.service)?\b/, m[0]);
+  }
+  // --remove: stop, take down, then remove; a takedown that fails removes nothing
+  const rm = code.indexOf('if [ "$REMOVE" = 1 ]; then');
+  const rmBlock = code.slice(rm, code.indexOf('\nfi\n', code.indexOf('rm -rf "$APP"', rm)));
+  const at = (s) => { const i = rmBlock.indexOf(s); assert.ok(i >= 0, s); return i; };
+  assert.ok(at('systemctl disable --now fids-rx-push.service') < at('if ! takedown; then'));
+  assert.ok(at('if ! takedown; then') < at('rm -rf "$APP"'));
+  assert.match(rmBlock.slice(at('if ! takedown; then'), at('rm -f "$UNIT"')), /exit 1/);
+  assert.match(code, /"\$APP\/bin\/fids-rx-push" --takedown/);
+  assert.match(code, /-p "LoadCredential=rx-push\.key:\$KEYFILE"/);
+  assert.doesNotMatch(code, /nginx|lighttpd|apache|ufw|iptables|fids-receiver\.service|fids-home-/);
+  assert.match(code, /--seed\)/);
+});
+
+test('the README says where the map is, that it is public but unlisted, and how to stop it, take it down and change the key', () => {
+  const md = fs.readFileSync(path.join(RX, 'README.md'), 'utf8');
+  assert.match(md, /https:\/\/adsb\.orionconnected\.com\//);
+  assert.match(md, /public but unlisted/i);
+  assert.match(md, /noindex/);
+  assert.match(md, /sudo bash install\.sh --remove/);
+  assert.match(md, /sudo systemctl disable --now fids-rx-push/);
+  assert.match(md, /## Change the push key/);
+  assert.match(md, /RX_PUSH_SHA256/);
+  assert.match(md, /workers\/home-planes\.js/);
 });
