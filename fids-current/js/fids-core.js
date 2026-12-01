@@ -49736,8 +49736,12 @@ function applyAirportConfigToBoard(iata) {
   // copy left by the newer-wins block above, else the airport config, else the
   // start size. A new tier sets the columns again here, and the rows are drawn
   // again at the end of this function.
+  // The bag screens keep the size of their own device: their belt rows are
+  // 68, 98 and 132 px, and a size picked for the departures board is no pick
+  // for them.
   try {
-    var _rowSz = _fidsRowSize(iata, _userCfg, _adminCfg);
+    var _onBags = !!(document.body && document.body.dataset && document.body.dataset.page === 'bids');
+    var _rowSz = _fidsRowSize(iata, _userCfg, _onBags ? null : _adminCfg);
     if (document.body.dataset.fidsLogoSize !== _rowSz) {
       document.body.dataset.fidsLogoSize = _rowSz;
       if (typeof _fidsDestColumn === 'function') _fidsDestColumn();

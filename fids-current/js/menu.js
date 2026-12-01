@@ -2686,14 +2686,20 @@ function _cuSyncNote(kind) {
 var _cuCloudTimer = null;
 function _cuCloudPush(code, prefs) {
   try {
-    if (!_acGetToken()) { _cuSyncNote('local'); return; }   // not signed in → local only
+    if (!_acGetToken()) { _cuSizePush = false; _cuSyncNote('local'); return; }   // not signed in → local only
     if (_cuCloudTimer) clearTimeout(_cuCloudTimer);
     _cuCloudTimer = setTimeout(function () {
       _cuCloudTimer = null;
+      // v24199 — the row size goes to the airport only when it was clicked since
+      // the last push. Every save sends the whole look of this device, and a
+      // browser that has not caught up yet would otherwise send its older size
+      // back with a change of the theme or the font.
+      var sendSize = (typeof _cuSizePush !== 'undefined') && _cuSizePush;
+      _cuSizePush = false;
       var body = {};
       ['theme', 'customColors', 'font', 'logoPosition', 'logoSize',
        'hideAirlinePrefix', 'hideWeather', 'airlineStyle', 'displayMode', 'wxIcons']
-        .forEach(function (k) { if (prefs[k] !== undefined) body[k] = prefs[k]; });
+        .forEach(function (k) { if (prefs[k] !== undefined && (k !== 'logoSize' || sendSize)) body[k] = prefs[k]; });
       // the bottom of the departures and arrivals boards: '' (Earth, now) | 'classic'
       if (prefs.floor !== undefined) body.floor = prefs.floor;
       // A custom theme saved as a preset ID must travel as its colours.
@@ -3323,7 +3329,12 @@ function cuApplyAndSave() {
 var _cuRestoring = false;
 function _cuRestoreOnly(fn) {
   _cuRestoring = true;
-  try { fn(); } finally { _cuRestoring = false; }
+  try { fn(); } finally {
+    _cuRestoring = false;
+    // a saved theme the select does not list reads as Default there; painting it
+    // back is not a pick of Default, so the next save must not clear the theme
+    _cuThemeExplicitDefault = false;
+  }
 }
 
 // Wipe local overrides for this airport so admin defaults take over
@@ -3602,14 +3613,19 @@ function _flightToast(msg) {
    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 
 var _cuCurrentSize = '';
-var _cuSizeClicked = false;   // v24199 — a size clicked since the form was last painted
+var _cuSizeClicked = false;   // v24199 — true only while the save of a size click runs
+var _cuSizePush = false;      // v24199 — a size was clicked since the last push to the airport
 
 function cuSetSize(size) {
   _cuCurrentSize = size || '';
-  _cuSizeClicked = true;
   _cuLightSize(_cuCurrentSize);
   _applyLogoSize(_cuCurrentSize);
-  cuApplyAndSave();
+  // v24199 — the click is saved with its own save; after that the device copy
+  // holds it, and a later save carries it only while that copy still does
+  // (_cuFormSize). Only a click sends a size to the airport (_cuCloudPush).
+  _cuSizeClicked = true;
+  _cuSizePush = true;
+  try { cuApplyAndSave(); } finally { _cuSizeClicked = false; }
 }
 
 function _cuLightSize(size) {
@@ -3672,7 +3688,7 @@ if (_origReadForm) {
   _cuReadForm = function() {
     var p = _origReadForm.apply(this, arguments);
     var sz = _cuFormSize();
-    if (sz) p.logoSize = sz;
+    if (sz) p.logoSize = sz; else delete p.logoSize;
     return p;
   };
 }
@@ -3693,9 +3709,9 @@ if (_origPaintForm) {
 }
 
 // v24199 — the size a save of the form carries: only the pick of THIS device,
-// clicked since the form was painted or still in the device copy. The board
-// deletes the device copy of the size once the airport has a newer save, and a
-// panel left open must not send that older pick back with the next change of
+// the click being saved or a pick still in the device copy. The board deletes
+// the device copy of the size once the airport has a newer save, and a panel
+// left open must not save that older pick again with the next change of
 // another look.
 function _cuFormSize() {
   if (!_cuCurrentSize) return '';
