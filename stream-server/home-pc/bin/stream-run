@@ -242,6 +242,26 @@ if [ "$ENCODER" = nvenc ] && ! ffmpeg -hide_banner -nostdin -loglevel error -f l
 fi
 COLOUR=(-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv)
 VF_MAIN="scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
+# Colour conversion on the graphics card (Vulkan, libplacebo): the same BT.709
+# limited-range yuv420p as the CPU line above, measured within 2 levels of it
+# on a colour card with the same stream tags, and about one core less per
+# stream (1.2 cores down to 0.25). The NVIDIA device is asked for by name, so a
+# missing driver can never fall through to llvmpipe (the Mesa CPU renderer).
+# Run after the NVENC self-test: a driver update waiting for a reboot breaks
+# NVENC and Vulkan together, the stream is then on x264 and this is skipped.
+# If this self-test fails, the CPU line above stays.
+HWDEV=()
+VF_GPU="hwupload,libplacebo=format=yuv420p:colorspace=bt709:range=tv:dithering=none,hwdownload,format=yuv420p"
+if [ "$ENCODER" = nvenc ]; then
+  if ffmpeg -hide_banner -nostdin -loglevel error -init_hw_device vulkan=vk:NVIDIA -filter_hw_device vk \
+       -f lavfi -i color=black:s=256x144:r=30 -frames:v 5 -vf "format=bgr0,$VF_GPU" -f null - </dev/null; then
+    HWDEV=(-init_hw_device vulkan=vk:NVIDIA -filter_hw_device vk)
+    VF_MAIN="$VF_GPU"
+    log "colour conversion: graphics card (Vulkan)"
+  else
+    warn "the Vulkan colour-conversion self-test failed; converting on the CPU for this start"
+  fi
+fi
 case "$ENCODER" in
   nvenc)
     VENC=("${COLOUR[@]}" -c:v h264_nvenc -preset p5 -tune hq -profile:v high -rc cbr
@@ -283,12 +303,16 @@ esac
 # (5 s of nothing, then 5 s of video at once). At 5 a second there is no gap.
 THUMB_FPS=5
 THUMB="$RUN_DIR/thumb.pgm"
-FILTER="[0:v]split=2[e][m];[e]$VF_MAIN[v];[m]fps=$THUMB_FPS,crop=iw:trunc(ih*0.94/2)*2:0:0,scale=64:36,format=gray[t]"
+# The thumbnail is taken from the converted picture: one conversion instead of
+# two (the bgr0 thumbnail alone cost about 0.2 cores), and the same picture the
+# viewers get. A static or black page still reads the same to the watchdog.
+FILTER="[0:v]$VF_MAIN,split=2[v][m];[m]fps=$THUMB_FPS,crop=iw:trunc(ih*0.94/2)*2:0:0,scale=64:36,format=gray[t]"
 FIFO="$RUN_DIR/progress.fifo"
 rm -f "$FIFO"; mkfifo -m 0600 "$FIFO"
 PROGRESS_LOG="${BENCH_DIR:+$BENCH_DIR/progress-$N.csv}" "$BIN/progress-sink" "$RUN_DIR/progress" "$TAG" < "$FIFO" &
 SINK_PID=$!; PIDS+=("$SINK_PID")
 ffmpeg -hide_banner -nostdin -nostats -loglevel warning -y -progress pipe:1 -stats_period 5 \
+  "${HWDEV[@]}" \
   -f x11grab -draw_mouse 0 -thread_queue_size 1024 -framerate "$FRAMERATE" \
   -video_size "${WIDTH}x${HEIGHT}" -i "$DISPLAY+0,0" \
   "${AUDIO_IN[@]}" \
