@@ -578,6 +578,8 @@ async function handlePutAirport(request, env, payload, origin, code) {
   if (cfg.wxIcons !== undefined && !["", "classic", "daynight", "colour", "solid"].includes(cfg.wxIcons)) delete cfg.wxIcons;
   // only a bottom the boards know is stored
   if (cfg.floor !== undefined && !["", "earth", "classic"].includes(cfg.floor)) delete cfg.floor;
+  // v24199 — only a row size the boards know is stored ('' is nothing chosen: the start size)
+  if (cfg.logoSize !== undefined && !["", "small", "medium", "large"].includes(cfg.logoSize)) delete cfg.logoSize;
   cfg.updatedAt = Date.now();
   cfg.updatedBy = payload.sub;
   await env.FIDS_USERS.put(`airport:${norm}`, JSON.stringify(cfg));

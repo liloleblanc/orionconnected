@@ -3273,6 +3273,13 @@ var _cuThemeExplicitDefault = false;
 // the font, so an untouched or unpainted picker can never erase a saved one.
 var _cuFontExplicitDefault = false;
 function cuApplyAndSave() {
+  if (typeof _cuRestoring !== 'undefined' && _cuRestoring) {
+    try {
+      if (typeof applyAirportConfigToBoard === 'function') applyAirportConfigToBoard(_acCurrentCode());
+      if (typeof render === 'function') render();
+    } catch (e) {}
+    return;
+  }
   // MERGE the form over what's saved — an unsynced/untouched control must
   // never erase a saved setting (observed: changing the FONT reverted the
   // THEME to teal, because the theme select was sitting on '' and the
@@ -3305,6 +3312,18 @@ function cuApplyAndSave() {
     // waiting for the rotation timer or next data fetch.
     if (typeof render === 'function') render();
   } catch (e) {}
+}
+
+// v24199 — opening Customize paints the saved theme back into its select and
+// runs cuThemeChanged to show it. That also SAVED: a new time stamp on this
+// device and, signed in, a push of the whole look of this device to the
+// airport. A browser that had not caught up yet (a tab left in the background)
+// put its older look, its row size with it, back over a newer airport-wide pick
+// just by opening the menu. Restoring now only applies.
+var _cuRestoring = false;
+function _cuRestoreOnly(fn) {
+  _cuRestoring = true;
+  try { fn(); } finally { _cuRestoring = false; }
 }
 
 // Wipe local overrides for this airport so admin defaults take over
@@ -3583,15 +3602,35 @@ function _flightToast(msg) {
    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 
 var _cuCurrentSize = '';
+var _cuSizeClicked = false;   // v24199 — a size clicked since the form was last painted
 
 function cuSetSize(size) {
   _cuCurrentSize = size || '';
-  ['Small','Medium','Large'].forEach(function(name) {
-    var el = document.getElementById('cuSize' + name);
-    if (el) el.classList.toggle('active', name.toLowerCase() === _cuCurrentSize);
-  });
+  _cuSizeClicked = true;
+  _cuLightSize(_cuCurrentSize);
   _applyLogoSize(_cuCurrentSize);
   cuApplyAndSave();
+}
+
+function _cuLightSize(size) {
+  ['Small','Medium','Large'].forEach(function(name) {
+    var el = document.getElementById('cuSize' + name);
+    if (el) el.classList.toggle('active', name.toLowerCase() === size);
+  });
+}
+
+// v24199 — the size the board shows for these prefs: this device, else the
+// airport config, else the start size of the airport (_fidsRowSize in fids-core).
+function _cuShownSize(prefs) {
+  try {
+    if (typeof _fidsRowSize === 'function') {
+      var code = (typeof _acCurrentCode === 'function') ? _acCurrentCode() : '';
+      var cloud = (typeof getAirportConfig === 'function') ? getAirportConfig(code) : null;
+      return _fidsRowSize(code, prefs, cloud);
+    }
+  } catch (e) {}
+  var s = prefs && prefs.logoSize;
+  return (s === 'small' || s === 'medium' || s === 'large') ? s : 'small';
 }
 
 function _applyLogoSize(size) {
@@ -3632,39 +3671,45 @@ var _origPaintForm = (typeof _cuPaintForm === 'function') ? _cuPaintForm : null;
 if (_origReadForm) {
   _cuReadForm = function() {
     var p = _origReadForm.apply(this, arguments);
-    if (_cuCurrentSize) p.logoSize = _cuCurrentSize;
+    var sz = _cuFormSize();
+    if (sz) p.logoSize = sz;
     return p;
   };
 }
 if (_origPaintForm) {
   _cuPaintForm = function(prefs) {
     _origPaintForm.apply(this, arguments);
+    // v24199 — the form keeps only a size picked on THIS device, so saving
+    // another look never sends the size of the airport back as a new pick, and
+    // the pills light the size the board shows (this device, else the airport).
+    // Painting no longer sets the board: a device copy with no size used to put
+    // it on Small here, whatever the airport had picked. The board applies its
+    // own size (applyAirportConfigToBoard); a click applies at once (cuSetSize).
     var s = prefs && prefs.logoSize;
-    _cuCurrentSize = s || '';
-    ['Small','Medium','Large'].forEach(function(name) {
-      var el = document.getElementById('cuSize' + name);
-      if (el) el.classList.toggle('active', name.toLowerCase() === _cuCurrentSize);
-    });
-    _applyLogoSize(_cuCurrentSize);
+    _cuCurrentSize = (s === 'small' || s === 'medium' || s === 'large') ? s : '';
+    _cuSizeClicked = false;
+    _cuLightSize(_cuShownSize(prefs));
   };
 }
 
-// Apply logo size on page load if saved
-(function _initLogoSize() {
-  setTimeout(function() {
-    try {
-      var code = (typeof _acCurrentCode === 'function') ? _acCurrentCode() : 'YQM';
-      var raw = localStorage.getItem('fids_customize_' + code);
-      if (raw) {
-        var p = JSON.parse(raw);
-        // A stored customize blob with no density picked = SMALL, matching
-        // BOARD_DENSITY_FALLBACK in fids-core. Without a default the
-        // row-height cap never applies at all and rows render ~90px.
-        _applyLogoSize((p && p.logoSize) || 'small');
-      }
-    } catch (e) {}
-  }, 600);
-})();
+// v24199 — the size a save of the form carries: only the pick of THIS device,
+// clicked since the form was painted or still in the device copy. The board
+// deletes the device copy of the size once the airport has a newer save, and a
+// panel left open must not send that older pick back with the next change of
+// another look.
+function _cuFormSize() {
+  if (!_cuCurrentSize) return '';
+  if (_cuSizeClicked) return _cuCurrentSize;
+  var saved = {};
+  try { saved = _cuLoad() || {}; } catch (e) {}
+  return saved.logoSize === _cuCurrentSize ? _cuCurrentSize : '';
+}
+
+// v24199 — the size at page load is applied by the board itself
+// (applyAirportConfigToBoard in fids-core, at boot and whenever the airport
+// config arrives or changes). The pass that sat here read this device only,
+// 600 ms in, for the airport the picker named before the boot had set it, and
+// put the board on Small when that copy had no size.
 
 
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -4083,14 +4128,15 @@ function cuDeleteActivePreset() {
         if (sel) {
           // Same guard as _cuPaintForm: only honor themePresetId while the
           // saved theme is 'custom'. A stale id next to a built-in theme
-          // used to force the select (and then the SAVE below) back to the
-          // preset, silently undoing a Teal / Teal Deep pick.
+          // used to force the select back to the preset, silently undoing a
+          // Teal / Teal Deep pick. v24199 — painting back is not a save
+          // (_cuRestoreOnly).
           if (prefs.theme === 'custom' && prefs.themePresetId) {
             sel.value = 'preset:' + prefs.themePresetId;
-            cuThemeChanged();
+            _cuRestoreOnly(cuThemeChanged);
           } else if (prefs.theme) {
             sel.value = prefs.theme;
-            cuThemeChanged();
+            _cuRestoreOnly(cuThemeChanged);
           }
         }
         if (typeof cuRenderGidsBlocks === 'function') cuRenderGidsBlocks();
