@@ -830,13 +830,52 @@ test('the installer refuses without the key, never reads it, touches only its ow
     assert.match(line, /\[ !? ?-s "\$KEYFILE" \]|chown root:root "\$KEYFILE"|chmod 0600 "\$KEYFILE"|LoadCredential=rx-push\.key:\$KEYFILE|The push key stays in \$KEYFILE/, line);
   }
   assert.doesNotMatch(code, /\b(cat|source|head|tail|less|more|xxd|od)\b[^\n]*rx-push\.key/);
-  // without the key, nothing is installed and the commands to add it are printed
+  // without the key (or the address), nothing is installed and the commands to add it are printed
   const refuse = code.indexOf('if [ ! -s "$KEYFILE" ]; then');
-  assert.ok(refuse > 0 && refuse < code.indexOf('install -m 0755 "$SRC/bin/fids-rx-push"'), 'the key is checked before anything is installed');
   const block = code.slice(refuse, code.indexOf('\nfi\n', refuse));
   assert.match(block, /read -rsp "Push key: " K <\/dev\/tty/);
   assert.match(block, /umask 077/);
-  assert.match(block, /exit 1/);
+  assert.match(block, /^ {2}MISSING=1$/m);
+  const stop = code.indexOf('if [ "$MISSING" = 1 ]; then');
+  assert.match(code.slice(stop, code.indexOf('\nfi\n', stop)), /exit 1/);
+  const firstInstall = code.indexOf('install -d -m 0755 "$APP"');
+  assert.ok(refuse > 0 && refuse < stop && stop < firstInstall && stop < code.indexOf('chown root:root "$KEYFILE"'),
+    'the key is checked, and a refusal made, before anything is installed');
+  // that part, run as it is under the same shell options, on files in a scratch folder
+  const checks = sh.slice(sh.indexOf('MISSING=0'), sh.indexOf('chown root:root "$KEYFILE"'));
+  const dir = tmpdir();
+  try {
+    const run = (url, haveEnv, haveKey) => {
+      for (const [f, on, v] of [['rx-push.env', haveEnv, 'RX_PUSH_URL=https://push.example\n'], ['rx-push.key', haveKey, 'not-a-real-key\n']]) {
+        if (on) fs.writeFileSync(path.join(dir, f), v); else fs.rmSync(path.join(dir, f), { force: true });
+      }
+      return spawnSync('bash', ['-c', 'set -euo pipefail; URL="$1"; KEYFILE="$2"; ENVFILE="$3"\n' + checks + '\necho reached', 'checks',
+        url, path.join(dir, 'rx-push.key'), path.join(dir, 'rx-push.env')], { encoding: 'utf8' });
+    };
+    let r = run('', false, false);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /The push address is not set[\s\S]*No push key[\s\S]*Nothing was installed/, 'both said at once');
+    assert.doesNotMatch(r.stdout, /reached/);
+    r = run('', true, false);
+    assert.equal(r.status, 1);
+    assert.doesNotMatch(r.stderr, /push address/);
+    assert.match(r.stderr, /No push key/);
+    r = run('', false, true);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /The push address is not set/);
+    assert.doesNotMatch(r.stderr, /No push key/);
+    r = run('', true, true);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /reached/);
+    for (const bad of ['http://push.example', 'https://push.example/rx', 'https://push.example?x=1', 'push.example']) {
+      r = run(bad, true, true);
+      assert.equal(r.status, 1, bad);
+      assert.match(r.stderr, /--url takes an https:\/\/ address with no path/, bad);
+    }
+    assert.ok(!(r.stdout + r.stderr).includes('not-a-real-key'), 'the key is never printed');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
   for (const m of code.matchAll(/systemctl (?:restart|stop|start|enable|disable|reload|daemon-reload)[^\n]*/g)) {
     if (/daemon-reload/.test(m[0])) continue;
     assert.match(m[0], / fids-rx-push(\.service)?\b/, m[0]);

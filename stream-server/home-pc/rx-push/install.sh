@@ -63,24 +63,11 @@ fi
 [ "${ID:-}" = ubuntu ] && [ "${VERSION_ID:-}" = 24.04 ] || { echo "Ubuntu 24.04 only" >&2; exit 1; }
 [ -x /usr/bin/python3 ] || { echo "/usr/bin/python3 is missing (it comes with Ubuntu)" >&2; exit 1; }
 
-# ---- 1. the push key (never read here, only checked and locked down) -----------
-if [ ! -s "$KEYFILE" ]; then
-  cat >&2 <<'KEY'
-No push key in /etc/fids-home/rx-push.key, so nothing was installed. Put it there
-with these two commands (the key is asked for hidden, so it never lands in a
-command line or in the shell history):
+# Both are checked before anything is installed, and all that is missing is said
+# in one go.
+MISSING=0
 
-  sudo install -d -m 0755 /etc/fids-home
-  sudo bash -c 'umask 077; read -rsp "Push key: " K </dev/tty; echo; printf "%s\n" "$K" > /etc/fids-home/rx-push.key'
-
-then run this again. A new key instead: README.md, "Change the push key".
-KEY
-  exit 1
-fi
-chown root:root "$KEYFILE"
-chmod 0600 "$KEYFILE"
-
-# ---- 2. the board Worker address ---------------------------------------------------
+# ---- 1. the board Worker address ---------------------------------------------------
 # Kept on the PC, not in the repository. It is the address of the Worker that ends
 # in workers.dev: the orionconnected.com addresses challenge programs that are not
 # browsers.
@@ -93,16 +80,39 @@ if [ -n "$URL" ]; then
   mv -f "$ENVFILE.new" "$ENVFILE"
 elif [ ! -s "$ENVFILE" ]; then
   cat >&2 <<'ADDRESS'
-The push address is not set, so nothing was installed. Run this once with the
-address of the board Worker that ends in workers.dev (Cloudflare dashboard:
-Workers & Pages, fids, Settings, Domains & Routes):
+The push address is not set. Give it once, with the address of the board Worker
+that ends in workers.dev (Cloudflare dashboard: Workers & Pages, fids, Settings,
+Domains & Routes):
 
   sudo bash install.sh --url https://THE-WORKERS-DEV-ADDRESS
 
 It is kept in /etc/fids-home/rx-push.env for the runs after that.
+
 ADDRESS
+  MISSING=1
+fi
+
+# ---- 2. the push key (never read here, only checked and locked down) -----------
+if [ ! -s "$KEYFILE" ]; then
+  cat >&2 <<'KEY'
+No push key in /etc/fids-home/rx-push.key. Put it there with these two commands
+(the key is asked for hidden, so it never lands in a command line or in the
+shell history):
+
+  sudo install -d -m 0755 /etc/fids-home
+  sudo bash -c 'umask 077; read -rsp "Push key: " K </dev/tty; echo; printf "%s\n" "$K" > /etc/fids-home/rx-push.key'
+
+A new key instead: README.md, "Change the push key".
+
+KEY
+  MISSING=1
+fi
+if [ "$MISSING" = 1 ]; then
+  echo "Nothing was installed. Run this again once the above is done." >&2
   exit 1
 fi
+chown root:root "$KEYFILE"
+chmod 0600 "$KEYFILE"
 
 # ---- 3. program, page and unit -----------------------------------------------------
 install -d -m 0755 "$APP" "$APP/bin"
