@@ -865,3 +865,273 @@ test('the README says where the map is, that it is public but unlisted, and how 
   assert.match(md, /RX_PUSH_SHA256/);
   assert.match(md, /workers\/home-planes\.js/);
 });
+
+// ── the page (stream-server/home-pc/rx-push/planes.html) ──────────────────
+const PAGE = fs.readFileSync(path.join(RX, 'planes.html'), 'utf8');
+const CREDITS = ['https://hexdb.io', 'https://wwwapps.tc.gc.ca/saf-sec-sur/2/ccarcs-riacc/RchSimp.aspx', 'https://www.openstreetmap.org/copyright'];
+
+test('the page loads nothing from another host: Leaflet, the map, the font and the planes come from the site', () => {
+  assert.match(PAGE, /<title>Planes over Moncton<\/title>/);
+  assert.match(PAGE, /<meta name="robots" content="noindex, nofollow">/);
+  assert.match(PAGE, /<meta name="viewport" content="width=device-width,initial-scale=1">/);
+  for (const m of PAGE.matchAll(/\b(src|href)\s*=\s*["']([^"']*)["']/g)) {
+    if (m[2].startsWith('/')) continue;
+    assert.ok(CREDITS.includes(m[2]), m[0] + ': only a credit link may leave the site');
+  }
+  for (const m of PAGE.matchAll(/url\(\s*['"]?([^'")]+)/g)) assert.match(m[1], /^\/fonts\/bricolage\/[\w-]+\.woff2$/, m[0]);
+  for (const m of PAGE.matchAll(/url\('\/(fonts\/bricolage\/[\w-]+\.woff2)'\)/g)) {
+    assert.ok(fs.existsSync(path.join(ROOT, 'fids-current', m[1])), m[1] + ' is a file of the site');
+  }
+  assert.doesNotMatch(PAGE, /http:\/\/|cartocdn|tile\.openstreetmap\.org|cdnjs|jsdelivr|unpkg|googleapis|gstatic|\/adsb\/|fr24/i);
+  // Leaflet through the Worker's /mapcdn/ route, the street map through its /tiles/osm/ route
+  assert.match(PAGE, /<link rel="stylesheet" href="\/mapcdn\/leaflet\.css\?v=1\.9\.4">/);
+  assert.match(PAGE, /<script src="\/mapcdn\/leaflet\.js\?v=1\.9\.4"><\/script>/);
+  assert.match(WORKER, /^ {2}'leaflet\.js': \[$/m);
+  assert.match(WORKER, /^ {2}'leaflet\.css': \[$/m);
+  assert.match(PAGE, /L\.tileLayer\('\/tiles\/osm\/\{z\}\/\{x\}\/\{y\}\.png', \{/);
+  assert.match(WORKER, /^ {2}osm: {7}'https:\/\/tile\.openstreetmap\.org\/\{z\}\/\{x\}\/\{y\}\.png',$/m);
+  assert.match(PAGE, /attribution: '&copy; <a href="https:\/\/www\.openstreetmap\.org\/copyright"[^>]*>OpenStreetMap<\/a> contributors'/);
+  // the data, every 3 s; old after 2 minutes; no receiver position anywhere
+  assert.match(PAGE, /fetch\('\/now\.json', \{ cache: 'no-store'/);
+  assert.match(PAGE, /const POLL_MS = 3000;/);
+  assert.match(PAGE, /const OLD_AFTER_S = 120;/);
+  assert.match(PAGE, /const YQM = \[46\.1122, -64\.6786\];/);
+  assert.doesNotMatch(PAGE, /r_dst|r_dir|rssi|L\.circle\(|range ring/i);
+  assert.match(PAGE, /@media \(max-width: 760px\)/);
+});
+
+// The page's own script, run against a stand-in document, Leaflet and fetch.
+function runPage() {
+  const byId = {};
+  const el = (tag, id) => {
+    const e = {
+      tagName: tag.toUpperCase(), id: id || '', children: [], parent: null, style: {}, dataset: {}, attrs: {}, listeners: {},
+      hidden: false, className: '', _text: '', _html: '',
+      get textContent() { return this._text + this.children.map((c) => c.textContent).join(''); },
+      set textContent(v) { this._text = String(v); this.children = []; },
+      get innerHTML() { return this._html; },
+      set innerHTML(v) {
+        this._html = String(v);
+        this._text = '';
+        this.children = [];
+        for (const m of this._html.matchAll(/<span class="([^"]+)"><\/span>/g)) {
+          const c = el('span');
+          c.className = m[1];
+          c.parent = this;
+          this.children.push(c);
+        }
+      },
+      appendChild(c) {
+        if (c.parent) c.parent.children.splice(c.parent.children.indexOf(c), 1);
+        c.parent = this;
+        this.children.push(c);
+        return c;
+      },
+      remove() {
+        if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
+        this.parent = null;
+      },
+      querySelector(sel) {
+        const want = (n) => (sel.startsWith('.') ? n.className.split(/\s+/).includes(sel.slice(1)) : n.tagName === sel.toUpperCase());
+        const walk = (n) => {
+          for (const c of n.children) {
+            if (want(c)) return c;
+            const f = walk(c);
+            if (f) return f;
+          }
+          return null;
+        };
+        return walk(this);
+      },
+      addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); },
+      contains(x) { for (let n = x; n; n = n.parent) if (n === this) return true; return false; },
+      focus() {},
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+    };
+    e.classList = {
+      toggle: (c, on) => {
+        const s = new Set(e.className.split(/\s+/).filter(Boolean));
+        if (on === undefined ? !s.has(c) : on) s.add(c); else s.delete(c);
+        e.className = [...s].join(' ');
+      },
+      add: (c) => e.classList.toggle(c, true),
+      remove: (c) => e.classList.toggle(c, false),
+    };
+    return e;
+  };
+  for (const id of ['map', 'scale', 'list', 'empty', 'fit', 'status', 'statusText', 'age', 'sNow', 'sHeard', 'sHigh']) byId[id] = el('div', id);
+  const document = {
+    hidden: false, activeElement: null, listeners: {},
+    getElementById: (id) => byId[id] || null,
+    createElement: (t) => el(t),
+    addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); },
+  };
+  const layers = new Set();
+  const lf = { tiles: [], markers: [], views: [] };
+  const layer = (extra) => Object.assign({ addTo() { layers.add(this); return this; }, remove() { layers.delete(this); } }, extra);
+  const map = {
+    setView(c, z) { lf.views.push({ c, z }); return map; },
+    getBoundsZoom: () => 6.5,
+    getZoom: () => 6.5,
+    hasLayer: (l) => layers.has(l),
+    panTo() {},
+    fitBounds() {},
+  };
+  const L = {
+    map: () => map,
+    latLngBounds: (pts) => ({ pts, pad() { return this; } }),
+    tileLayer: (url, opts) => { const t = layer({ url, opts }); lf.tiles.push(t); return t; },
+    circleMarker: (ll) => layer({ ll, bindTooltip() { return this; } }),
+    polyline: () => layer({ pts: [], addLatLng(p) { this.pts.push(p); }, getLatLngs() { return this.pts; }, setLatLngs(p) { this.pts = p; }, setStyle(s) { this.lineStyle = s; } }),
+    divIcon: (o) => o,
+    marker: (ll) => {
+      const elem = el('div');
+      const svg = elem.appendChild(el('svg'));
+      svg.appendChild(el('path'));
+      const mk = layer({
+        ll, tip: '', elem,
+        getElement: () => (layers.has(mk) ? elem : null),
+        bindTooltip() { return this; },
+        on() { return this; },
+        setLatLng(p) { this.ll = p; return this; },
+        getLatLng() { return this.ll; },
+        setTooltipContent(h) { this.tip = h; return this; },
+      });
+      lf.markers.push(mk);
+      return mk;
+    },
+  };
+  let clock = Date.now();
+  class PageDate extends Date { static now() { return clock; } }
+  const answers = [];
+  const asked = [];
+  const timeouts = [];
+  const intervals = [];
+  const sandbox = {
+    document, L, Date: PageDate, console,
+    fetch: async (u) => { asked.push(u); const a = answers.shift(); if (a instanceof Error) throw a; return a; },
+    setTimeout: (f, ms) => { timeouts.push({ f, ms }); return timeouts.length; },
+    setInterval: (f, ms) => { intervals.push({ f, ms }); return intervals.length; },
+  };
+  const script = PAGE.match(/<script>\n([\s\S]*?)<\/script>/)[1];
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+  return {
+    byId, document, lf, layers, answers, asked, timeouts, intervals, settle,
+    start: async () => { vm.runInNewContext(script, sandbox); await settle(); },
+    next: async () => { const t = timeouts.shift(); t.f(); await settle(); },
+    advance: (ms) => { clock += ms; },
+    now: () => clock,
+    rows: () => byId.list.children.map((li) => ({
+      name: li.querySelector('.name').textContent, alt: li.querySelector('.alt').textContent,
+      what: li.querySelector('.what').textContent, meta: li.querySelector('.meta').innerHTML,
+    })),
+  };
+}
+const answer = (body, serverMs, status) => new Response(typeof body === 'string' ? body : JSON.stringify(body),
+  { status: status || 200, headers: { 'Content-Type': 'application/json', Date: new Date(serverMs).toUTCString() } });
+
+test('the page shows the planes it is sent, on the server clock, and says plainly when there are none to show', async () => {
+  const page = runPage();
+  // this device's clock is an hour fast: the age comes from the server's Date
+  let server = page.now() - 3600000;
+  page.answers.push(answer({ now: server / 1000 - 1, receiver: 'on', heard: 57, aircraft: [
+    { hex: 'c00001', flight: 'TEST12', lat: 46.5, lon: -64.0, alt_baro: 23000, gs: 301.4, track: 87.2, baro_rate: -640, seen_pos: 1.2 },
+    { hex: 'a1b2c3', flight: '<img src=x onerror=alert(1)>', lat: 45.0, lon: -63.0, alt_baro: 37000, gs: 450, seen_pos: 6, squawk: '7700',
+      info: { reg: 'N123AB', type: '737 8H4', owner: 'Example Air' } },
+    { hex: 'c044a9', lat: 46.1122, lon: -64.6786, alt_baro: 'ground', geom_rate: 0, seen_pos: 0.5, emergency: 'nordo' },
+    { hex: '~2a0001', lat: 46, lon: -64 },
+    { hex: 'abcdef', alt_baro: 9000 },
+  ] }, server));
+  await page.start();
+  assert.deepEqual(page.asked, ['/now.json']);
+  // (made inside the page's own context, so compared as plain data)
+  assert.deepEqual(JSON.parse(JSON.stringify(page.lf.views[0])), { c: [46.1122, -64.6786], z: 6.5 }, 'centred on YQM at a zoom that shows the Maritimes');
+  assert.equal(page.lf.tiles.length, 1);
+  assert.equal(page.lf.tiles[0].url, '/tiles/osm/{z}/{x}/{y}.png');
+  assert.match(page.lf.tiles[0].opts.attribution, /OpenStreetMap<\/a> contributors/);
+  assert.equal(page.byId.status.className, 'status live');
+  assert.equal(page.byId.statusText.textContent, 'Live from the receiver');
+  assert.equal(page.byId.age.textContent, '· updated just now');
+  const rows = page.rows();
+  assert.deepEqual(rows.map((r) => r.name), ['<img src=x onerror=alert(1)>', 'TEST12', 'C-GAAA'], 'highest first; a name is text, never markup');
+  assert.deepEqual(rows.map((r) => r.alt), ['FL370', 'FL230 ↓', 'On the ground']);
+  assert.equal(rows[0].what, 'N123AB · Boeing 737-800 · Example Air');
+  assert.equal(rows[1].what, 'C-FAAA · No details for this one yet', 'a Canadian registration from the address when nothing is known');
+  assert.equal(rows[2].what, 'No details for this one yet');
+  assert.match(rows[0].meta, /450 kt/);
+  assert.match(rows[0].meta, /<span class="chip alert">Emergency \(7700\)<\/span>/);
+  assert.match(rows[0].meta, /position 6 s old/);
+  assert.match(rows[1].meta, /\d+ km from YQM/);
+  assert.match(rows[2].meta, /<span>0 km from YQM<\/span>/);
+  assert.match(rows[2].meta, /<span class="chip alert">No radio<\/span>/);
+  assert.equal(page.byId.sNow.textContent, '3');
+  assert.equal(page.byId.sHeard.textContent, '57');
+  assert.equal(page.byId.sHigh.textContent, 'FL370');
+  const tip = page.lf.markers.find((m) => /img/.test(m.tip)).tip;
+  assert.match(tip, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.doesNotMatch(tip, /<img/);
+  assert.equal(page.timeouts.length, 1);
+  assert.equal(page.timeouts[0].ms, 3000, 'every 3 s');
+  assert.equal(page.byId.empty.hidden, true);
+
+  // two minutes with nothing new: the planes go, and the page says why
+  page.advance(125000);
+  page.intervals[0].f();
+  assert.equal(page.byId.list.children.length, 0);
+  assert.equal(page.byId.status.className, 'status bad');
+  assert.match(page.byId.statusText.textContent, /^No new data for over 2 minutes/);
+  assert.equal(page.byId.age.textContent, '· updated 2 min ago');
+  assert.equal(page.byId.empty.hidden, false);
+
+  // the receiver is off: an empty list, said so
+  server += 128000;
+  page.answers.push(answer({ now: server / 1000, receiver: 'off', heard: 57, aircraft: [] }, server));
+  await page.next();
+  assert.equal(page.byId.status.className, 'status wait');
+  assert.equal(page.byId.statusText.textContent, 'The receiver is off right now (unplugged or stopped).');
+  assert.equal(page.byId.sNow.textContent, '0');
+
+  // a list five minutes old is not shown as now
+  page.answers.push(answer({ now: server / 1000 - 300, receiver: 'on', aircraft: [{ hex: 'c00001', lat: 46.5, lon: -64.0, seen_pos: 1 }] }, server));
+  await page.next();
+  assert.equal(page.byId.list.children.length, 0);
+  assert.match(page.byId.statusText.textContent, /^No new data for over 2 minutes/);
+  assert.equal(page.byId.age.textContent, '· updated 5 min ago');
+
+  // taken down, unreachable, unreadable
+  page.answers.push(answer('Not found', server, 404));
+  await page.next();
+  assert.equal(page.byId.statusText.textContent, 'The map is not publishing right now.');
+  assert.equal(page.byId.age.textContent, '');
+  page.answers.push(new TypeError('Failed to fetch'));
+  await page.next();
+  assert.equal(page.byId.statusText.textContent, 'Cannot reach the map. Trying again…');
+  page.answers.push(answer('{"now": "soon"}', server));
+  await page.next();
+  assert.equal(page.byId.statusText.textContent, 'The data could not be read. Trying again…');
+
+  // out of view it stops asking; back in view it asks at once
+  page.document.hidden = true;
+  page.answers.push(answer({ now: server / 1000, receiver: 'on', aircraft: [] }, server));
+  await page.next();
+  assert.equal(page.timeouts.length, 0, 'nothing more is asked while out of view');
+  page.document.hidden = false;
+  page.answers.push(answer({ now: server / 1000, receiver: 'on', aircraft: [] }, server));
+  for (const f of page.document.listeners.visibilitychange) f();
+  await page.settle();
+  assert.equal(page.asked.length, 8);
+  assert.equal(page.byId.statusText.textContent, 'Live from the receiver');
+  assert.equal(page.timeouts.length, 1);
+});
+
+test('the page and the sender agree on the Canadian registration from the address', NEED_PY, () => {
+  const fn = PAGE.slice(PAGE.indexOf('  function canadianMark(hex) {'), PAGE.indexOf('\n  }\n', PAGE.indexOf('  function canadianMark(hex) {')) + 4);
+  const mark = new Function("const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'; const isHex = (h) => typeof h === 'string' && /^[0-9a-f]{6}$/.test(h);\n" + fn + '\nreturn canadianMark;')();
+  const hexes = [];
+  for (let n = 0xBFFFF0; n <= 0xC08960; n += 997) hexes.push(n.toString(16).padStart(6, '0'));
+  hexes.push('c00001', 'c044a8', 'c044a9', 'c08950', 'c08951', 'c00000');
+  const py = python('print(json.dumps([m.canadian_mark(h) or "" for h in json.loads(sys.argv[2])]))', [JSON.stringify(hexes)]);
+  assert.deepEqual(hexes.map(mark), py);
+  assert.equal(mark('c00001'), 'C-FAAA');
+  assert.equal(mark('c044a9'), 'C-GAAA');
+});
