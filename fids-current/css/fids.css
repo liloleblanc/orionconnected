@@ -368,6 +368,27 @@ thead th { height: 50px; }
   display: block;
   margin: 0 auto;
 }
+/* v24199 — THE PHONE BAGS LIST (renderMobileBaggageHtml in fids-core.js): every logo
+   of the list is one height, the 34px of its line times the one factor of the list
+   (--mb-logo-fit), and the monogram of a carrier with no art is one square of that
+   height too, its letters in the middle, not the 80 by 54 box of .full-logo above. */
+.mb-logo > .full-logo.logo-monogram {
+  height: calc(34px * var(--mb-logo-fit, 1));
+  min-height: 0;
+  max-height: none;
+  width: calc(34px * var(--mb-logo-fit, 1));
+  min-width: 0;
+  max-width: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  color: #ffffff;
+  font-weight: 900;
+  font-size: calc(14px * var(--mb-logo-fit, 1));
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
 .logo-fallback {
   font-size: 20px;
   font-weight: 700;

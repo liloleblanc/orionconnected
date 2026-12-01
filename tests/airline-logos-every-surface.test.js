@@ -873,7 +873,11 @@ test('the belt draws no lockup in its square slots: the square mark of the strip
   assert.match(CORE, /<div class="bidsv2-airline-block">\$\{logoHtml\}<\/div>/);
   assert.match(CORE, /const _bAirlineHtml = _bidsEmblemOnly \? '' : \(\(_bWmBase && !_bTypesName\)/);
   assert.doesNotMatch(CORE, /_bNoName/);
-  assert.equal(CORE.split('_beltLogo(').length - 1, 5, 'four callers and the function');
+  // (v24199: and the row of the departures and arrivals boards, for a lockup with a symbol in it,
+  // WestJet Encore, which the slot of the lettering never takes: the square mark of the belt, the
+  // name typed beside it)
+  assert.match(CORE, /if \(_fidsLockupIsWords\(_rowMarkHtml\)\) \{[\s\S]{0,120}\} else \{\n\s*_rowMarkHtml = _beltLogo\(_airlineCodeForLogo, f\._airlineName\);/);
+  assert.equal(CORE.split('_beltLogo(').length - 1, 6, 'five callers and the function');
 });
 
 // ── Corendon: each code prints its own airline ─────────────────────────────

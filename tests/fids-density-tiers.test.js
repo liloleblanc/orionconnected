@@ -54,7 +54,8 @@ test('Small is the board it was: the same row, factor 1, every scaled size its o
   assert.ok(FD.includes('font-size: calc(26px * ' + K + ') !important;'), 'typed airline name');
   assert.equal((FD.match(/font-size: calc\(28px \* var\(--fids-tier-k, 1\)\) !important;/g) || []).length, 2, 'mist row text and status');
   assert.ok(DO.includes('--fids-wordmark-slot-w: calc(218px * ' + K + ');'), 'wordmark slot');
-  assert.ok(DO.includes('max-width: calc(198px * ' + K + ') !important;'), 'wordmark box');
+  // (v24199: and no narrower than the widest mark of the board needs at the row text, --fids-wm-slot-need)
+  assert.ok(DO.includes('max-width: max(calc(198px * ' + K + '), calc(var(--fids-wm-slot-need, 0px) - (var(--fids-wordmark-slot-pad-x) * 2))) !important;'), 'wordmark box');
   assert.ok(DO.includes('font-size: calc(18px * ' + K + ') !important;'), 'long status (CSS)');
   assert.ok(CORE.includes("style=\"font-size:calc(18px * var(--fids-tier-k, 1)) !important;letter-spacing:0.2px !important;"), 'long status (inline)');
   // the weather glyph keeps 38px on Small and grows half as fast as the row
@@ -79,10 +80,10 @@ test('Medium and Large are a slightly bigger Small', () => {
 test('one factor, applied once: every wordmark is the row text tall, which already follows the tier', () => {
   // v24199 — ONE HEIGHT FOR EVERY WORDMARK. The per-carrier table of --wm-h (Small pixels, scaled
   // here by k) is gone: a wordmark is 1em of its cell, the row text, which is clamp(20px, 1.7vw,
-  // 28px) times k already, so it is scaled by the tier exactly once; --fids-wm-fit is the one
-  // factor of the board when its widest mark does not fit its slot (tests/logos-one-height.test.js).
-  assert.ok(DO.includes('height: calc(1em * var(--fids-wm-fit, 1)) !important;'));
-  assert.ok(DO.includes('max-height: calc(1em * var(--fids-wm-fit, 1)) !important;'));
+  // 28px) times k already, so it is scaled by the tier exactly once, with no factor of its own: the
+  // airline column takes the width the widest mark of the board needs (tests/logos-one-height.test.js).
+  assert.ok(DO.includes('height: 1em !important;\n  max-height: 1em !important;'));
+  assert.ok(!/--fids-wm-fit/.test(DO), 'no factor on the board rows');
   const code = DO.replace(/\/\*[\s\S]*?\*\//g, '');
   assert.equal([...code.matchAll(/--wm-h:\s*([^;]+);/g)].length, 0, 'no per-carrier table');
   assert.ok(!/--fids-wordmark-optical-h:/.test(code), 'no optical height of its own');
@@ -134,10 +135,18 @@ test('_fidsDestColumn: keyed on the first col and the tier, grows only the airli
   // and render() hands it every rebuilt colgroup, and the columns before the fit
   assert.match(CORE, /_colGroup\.innerHTML = _colHtml;\n\s*_colGroup\.dataset\.lastCols = _colHtml;[\s\S]{0,400}?_fidsDestColumn\(\);/);
   assert.match(CORE, /_fidsDestColumn\(\); \} catch \(eDC\) \{\}[^\n]*\n\s*try \{ boardAutofit\(true\); \} catch \(e\) \{\}/);
-  // v24199: the wordmark backstop that capped one mark alone is gone; the board takes one factor
-  // for every mark (_fidsWordmarkFit), measured after the columns
+  // v24199: the wordmark backstop that capped one mark alone is gone, and no factor takes every
+  // mark under the row text: the airline column takes the width the widest mark of the board needs
+  // at the row text (_fidsMarkGrowPx, a third of Destination at most), and the slot is told it
   assert.doesNotMatch(CORE, /dataset\.wmCap/);
-  assert.match(fnSource(CORE, 'boardAutofit'), /_fidsWordmarkFit\(document\.getElementById\('fidsTable'\)\)/);
+  assert.doesNotMatch(fnSource(CORE, 'boardAutofit'), /_fidsWordmarkFit/);
+  assert.match(src, /var mg = _fidsMarkGrowPx\(ws\[ai\] - pad - tile - gap, need, W - others - grow\);/);
+  assert.match(src, /tbl\.style\.setProperty\('--fids-wm-slot-need', need\.toFixed\(2\) \+ 'px'\);/);
+  assert.match(src, /tbl\.style\.removeProperty\('--fids-wm-slot-need'\);\n\s*if \(de\.classList\.contains\('fids-portrait'\)/);
+  const markGrow = new Function('var FIDS_MARK_DEST_SHARE = 1 / 3; return (' + fnSource(CORE, '_fidsMarkGrowPx') + ')')();
+  assert.equal(markGrow(209.7, 150, 400), 0, 'a mark that fits asks for nothing');
+  assert.ok(Math.abs(markGrow(209.7, 327.5, 400) - 117.8) < 0.01, 'AIR CANADA at 1680: the width it needs');
+  assert.ok(Math.abs(markGrow(209.7, 456.2, 400) - 400 / 3) < 0.01, 'Boliviana: a third of Destination at most');
 });
 
 test('a change of tier rebuilds the rows; the same tier does nothing', () => {

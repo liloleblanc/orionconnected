@@ -878,52 +878,99 @@
       });
     } catch (e) {}
   }
-  // v24199 — ONE HEIGHT FOR EVERY LOGO OF A CARD. Asked: the logos must be one size; a hotel
+  // v24199 — ONE HEIGHT FOR EVERY LOGO OF AN AREA. Asked: the logos must be one size; a hotel
   // drawn bigger than the one under it reads as a preference. The lines of an area card drew each
   // logo as tall as its own shape let it be in its cell (a square mark 62 high, a long one 30), and
-  // a stacked lockup (logo.fill) took the whole cell. Now every logo of a card is ONE height (the
-  // stylesheet: 62 at 1680x1050), times --hlc-logo-fit on the card: one factor, the room of a cell
-  // over the width of the widest logo at that height, so a logo too wide for its cell takes every
-  // logo of the card down with it, never itself alone. The card hotels of a hub page are drawn one
-  // height too: the tallest that every one of them can take inside its cell, its trim counted
-  // (--hlc-hub-logo-h, the height of the picture box crops() places each logo in).
+  // a stacked lockup (logo.fill) took the whole cell. Now every logo of an area is ONE height (the
+  // stylesheet: 62 at 1680x1050), times --hlc-logo-fit on the card: one factor for every hotel of
+  // the area, on every page of it (the pages are laid one over the other, so each is measured), so
+  // a hotel keeps its size when the page turns. A logo too wide for its cell at that height takes
+  // every logo of the area down with it, never itself alone, but never under the name of a hotel
+  // beside it (rule 1: a logo is never smaller than the text beside it). A logo that would have to
+  // go under that to fit is too wide for the list (the strap of the Barrington Hotel, nineteen and
+  // a half times as wide as it is tall): it is drawn whole, as wide as its cell (max-width), and
+  // takes no other logo down. The card hotels of a hub page are drawn one height too, the tallest
+  // that every one of them can take inside its cell, its trim counted (--hlc-hub-logo-h, the height
+  // of the picture box crops() places each logo in), by the same rule, over every page of the hub.
   function setVar(n, k, v) {
     try {
       if (n.style.getPropertyValue(k) === v) return;
       if (v) n.style.setProperty(k, v); else n.style.removeProperty(k);
     } catch (e) {}
   }
+  // The width over the height of a logo of a line as the card draws it, its trim counted
+  // (object-view-box): its box laid out with no width limit, measured, and the limit put back.
+  function drawnRatio(im) {
+    try {
+      var mw = im.style.getPropertyValue('max-width'), pr = im.style.getPropertyPriority('max-width');
+      im.style.setProperty('max-width', 'none', 'important');
+      var r = im.getBoundingClientRect();
+      if (mw) im.style.setProperty('max-width', mw, pr); else im.style.removeProperty('max-width');
+      return r.width > 0 && r.height > 0 ? r.width / r.height : 0;
+    } catch (e) { return 0; }
+  }
+  // the size of the names of a card, as designed: the largest any line has (the fitter takes a
+  // long name of a line down on its own)
+  function fontPx(el, sel) {
+    var m = 0;
+    try {
+      Array.prototype.forEach.call(el.querySelectorAll(sel), function (n) {
+        var f = parseFloat(root.getComputedStyle(n).fontSize) || 0;
+        if (f > m) m = f;
+      });
+    } catch (e) {}
+    return m;
+  }
   function logos(el) {
     try {
       if (!el || !el.querySelectorAll || typeof root.getComputedStyle !== 'function') return;
       var pad = function (n, a, b) { var c = root.getComputedStyle(n); return (parseFloat(c[a]) || 0) + (parseFloat(c[b]) || 0); };
-      Array.prototype.forEach.call(el.querySelectorAll('.hlc-view'), function (v) {
-        var cur = parseFloat(v.style.getPropertyValue('--hlc-logo-fit')) || 1, k = 1, seen = 0;
-        Array.prototype.forEach.call(v.querySelectorAll('.hlc-list .hlc-img'), function (im) {
-          var cell = im.parentElement, r = im.getBoundingClientRect();
-          if (!cell || !(r.width > 0) || !(r.height > 0)) return;
-          var room = cell.clientWidth - pad(cell, 'paddingLeft', 'paddingRight');
-          if (!(room > 0)) return;
-          seen++;
-          var need = r.width / cur;
-          if (need > room + 0.5) k = Math.min(k, room / need);
-        });
-        if (seen) { k = Math.max(0.3, Math.floor(k * 1000) / 1000); setVar(v, '--hlc-logo-fit', k < 1 ? String(k) : ''); }
-        var h = Infinity, n = 0;
-        Array.prototype.forEach.call(v.querySelectorAll('.hlc-hub-card .hlc-hub-pic > img'), function (im) {
-          var cell = im.closest ? im.closest('.hlc-logo') : null;
-          if (!cell) return;
-          var W = cell.clientWidth - pad(cell, 'paddingLeft', 'paddingRight'), H = cell.clientHeight - pad(cell, 'paddingTop', 'paddingBottom');
-          var nw = im.naturalWidth, nh = im.naturalHeight;
-          if (im.complete && !(nw > 0 && nh > 0)) { var sz = svgSize(im); nw = sz[0]; nh = sz[1]; }
-          if (!(W > 0) || !(H > 0) || !(nw > 0) || !(nh > 0)) return;
-          var ra = nw / nh, m = TRIM.exec(im.getAttribute('data-trim') || '');
-          if (m) { var fw = 1 - m[2] / 100 - m[4] / 100, fh = 1 - m[1] / 100 - m[3] / 100; if (fw > 0 && fh > 0) ra = ra * fw / fh; }
-          n++;
-          h = Math.min(h, H, W / ra);
-        });
-        if (n && h < Infinity) setVar(v, '--hlc-hub-logo-h', (Math.floor(h * 100) / 100) + 'px');
+      var views = el.querySelectorAll('.hlc-view');
+      // every line of every page of the card: the one height, the least room, every ratio
+      var cur = parseFloat(el.style.getPropertyValue('--hlc-logo-fit')) || 1, h1 = 0, room = 0, rs = [];
+      Array.prototype.forEach.call(el.querySelectorAll('.hlc-list .hlc-img'), function (im) {
+        var cell = im.parentElement, r = im.getBoundingClientRect();
+        if (!cell || !(r.height > 0)) return;
+        if (!(h1 > 0)) h1 = r.height / cur;
+        var w = cell.clientWidth - pad(cell, 'paddingLeft', 'paddingRight');
+        if (w > 0 && !(room > 0 && room <= w)) room = w;
+        var ra = drawnRatio(im);
+        if (ra > 0) rs.push(ra);
       });
+      if (h1 > 0 && room > 0 && rs.length) {
+        var name = fontPx(el, '.hlc-list .hlc-name'), lo = name > 0 ? name / h1 : 0.5, k = 1;
+        rs.forEach(function (ra) {
+          var need = h1 * ra;
+          if (!(need > room + 0.5)) return;
+          var ki = room / need;
+          if (ki >= lo && ki < k) k = ki;
+        });
+        k = Math.floor(k * 1000) / 1000;
+        setVar(el, '--hlc-logo-fit', k < 1 ? String(k) : '');
+        Array.prototype.forEach.call(views, function (v) { setVar(v, '--hlc-logo-fit', ''); });
+      }
+      // the card hotels of the hub pages: the tallest every one of them can take in its cell, its
+      // trim counted, over every page; a logo that cannot be as tall as the name beside it there
+      // is drawn whole as wide as its cell and does not set it
+      var hub = Infinity, n = 0, hubName = fontPx(el, '.hlc--hub .hlc-name');
+      Array.prototype.forEach.call(el.querySelectorAll('.hlc-hub-card .hlc-hub-pic > img'), function (im) {
+        var cell = im.closest ? im.closest('.hlc-logo') : null;
+        if (!cell) return;
+        var W = cell.clientWidth - pad(cell, 'paddingLeft', 'paddingRight'), H = cell.clientHeight - pad(cell, 'paddingTop', 'paddingBottom');
+        var nw = im.naturalWidth, nh = im.naturalHeight;
+        if (im.complete && !(nw > 0 && nh > 0)) { var sz = svgSize(im); nw = sz[0]; nh = sz[1]; }
+        if (!(W > 0) || !(H > 0) || !(nw > 0) || !(nh > 0)) return;
+        var ra = nw / nh, m = TRIM.exec(im.getAttribute('data-trim') || '');
+        if (m) { var fw = 1 - m[2] / 100 - m[4] / 100, fh = 1 - m[1] / 100 - m[3] / 100; if (fw > 0 && fh > 0) ra = ra * fw / fh; }
+        var fit = Math.min(H, W / ra);
+        if (hubName > 0 && fit < hubName && fit < H) return;
+        n++;
+        hub = Math.min(hub, fit);
+      });
+      if (n && hub < Infinity) {
+        setVar(el, '--hlc-hub-logo-h', (Math.floor(hub * 100) / 100) + 'px');
+        Array.prototype.forEach.call(views, function (v) { setVar(v, '--hlc-hub-logo-h', ''); });
+      }
     } catch (e) {}
   }
   // Fit again when the faces arrive and whenever the stage changes size; draw the scan codes.

@@ -234,8 +234,11 @@
     el.style.alignItems = 'stretch';
     el.style.justifyContent = 'flex-start';
     el.style.fontFamily = "'Bricolage Grotesque', system-ui, sans-serif";
-    // v24199 — and after each draw, every logo of the list at one height
-    const fit = () => { try { if (typeof window._logoListFit === 'function') window._logoListFit(el, '--fl-logo-fit', 'img.fl-logo', null, fit); } catch (e) {} };
+    // v24199 — and after each draw, every logo of the list at one height; never
+    // under the text of the row (the logo is 1.4 times it), so a logo too wide for
+    // its column to be that tall is drawn whole, as wide as its column, and takes
+    // no other logo of the list down (_logoListFit, min)
+    const fit = () => { try { if (typeof window._logoListFit === 'function') window._logoListFit(el, '--fl-logo-fit', 'img.fl-logo', null, fit, { min: 1 / 1.4 }); } catch (e) {} };
     const draw = () => { el.innerHTML = _buildFlightListHTML(p, _liveFlights(p.source)); fit(); };
     draw();
     // Refresh every 8s so new live data reflects without a full reload.

@@ -526,12 +526,14 @@
   .hl-list--bare .hl-logo{display:none;}
   .hl-row{display:flex;align-items:stretch;border-bottom:1px solid rgba(184,134,47,.28);}
   .hl-row:last-child{border-bottom:0;}
-  .hl-logo{flex:0 0 86px;display:flex;align-items:center;justify-content:center;padding:10px 9px;overflow:hidden;}
+  .hl-logo{flex:0 0 86px;display:flex;align-items:center;justify-content:center;padding:10px 9px;}
   /* v24199 — ONE HEIGHT FOR EVERY LOGO OF A LIST: 46px for every hotel, times
      --hl-logo-fit on the list (fitHotelLogos): a logo too wide for its cell takes
-     every logo of the list down with it. Each logo used to be as tall as its own
-     shape let it be, and a stacked lockup (logo.fill) 72px. */
-  .hl-logo img{display:block;height:calc(46px * var(--hl-logo-fit, 1));width:auto;max-width:none;max-height:none;object-fit:contain;}
+     every logo of the list down with it, never under the name of a hotel beside it.
+     Each logo used to be as tall as its own shape let it be, and a stacked lockup
+     (logo.fill) 72px. A logo too wide to be as tall as the name is drawn whole, as
+     wide as its cell, never cut. */
+  .hl-logo img{display:block;height:calc(46px * var(--hl-logo-fit, 1));width:auto;min-width:0;max-width:100%;max-height:none;object-fit:contain;}
   .hl-logo img.op{mix-blend-mode:multiply;}
   .hl-txt{flex:1 1 auto;min-width:0;padding:12px 12px 12px 13px;color:var(--txt);}
   .hl-name{display:flex;align-items:baseline;gap:6px;font-family:'HL Playfair Display',Georgia,'Times New Roman',serif;font-size:17.5px;font-weight:600;line-height:1.25;}
@@ -1716,16 +1718,32 @@ function fitRows(fresh){
 // its place takes every logo of the list down with it, never itself alone. each
 // calls back with the logos of the list, each as [element, width over height,
 // room]; the drawn height is read here, at the factor the list has now.
-function listFit(list,name,each){
+// opt.more: the ratios of the logos of the list not drawn yet (the cards further
+// down), each at the one height and in the least room a drawn one has, so the
+// logos already on screen do not shrink as the list grows. opt.min: the floor of
+// the list, the text beside the logos over the one height (rule 1); a logo that
+// would have to go under it to fit is too wide for the list, is drawn whole as
+// wide as its place (max-width), and takes no other logo down.
+function listFit(list,name,each,opt){
   if(!list)return;
-  const cur=parseFloat(list.style.getPropertyValue(name))||1;let k=1,seen=0;
-  each(function(el,r,room){
-    const h=el.getBoundingClientRect().height;
+  const o=opt||{},lo=o.min>0?o.min:0;
+  const cur=parseFloat(list.style.getPropertyValue(name))||1;let k=1,seen=0,h1=0,room1=0;
+  const one=function(h,r,room){
     if(!(h>0)||!(r>0)||!(room>0))return;
     seen++;
-    const need=h/cur*r;
-    if(need>room+.5)k=Math.min(k,room/need);
+    const need=h*r;
+    if(!(need>room+.5))return;
+    const ki=room/need;
+    if(ki<lo)return;
+    k=Math.min(k,ki);
+  };
+  each(function(el,r,room){
+    const h=el.getBoundingClientRect().height/cur;
+    if(h>0&&!(h1>0))h1=h;
+    if(room>0&&!(room1>0&&room1<=room))room1=room;
+    one(h,r,room);
   });
+  if(o.more&&h1>0&&room1>0)o.more.forEach(function(r){one(h1,r,room1);});
   if(!seen)return;
   k=Math.max(.3,Math.floor(k*1000)/1000);
   const want=k<1?String(k):'';
@@ -1786,20 +1804,52 @@ function fitMarks(){
       Array.prototype.forEach.call(l1.children,function(ch){if(ch!==al&&ch.getClientRects().length)room-=ch.getBoundingClientRect().width+7;});
       take(el,r,room);
     });
-  });
+  },{more:listMarkRatios()});
 }
-// the logos of the hotel lists: one factor for each list, the room of a logo its cell
+// v24199 — the wordmarks of every flight of the list, the cards not drawn yet too
+// (RENDERED): the width over the height of each file, both cuts, read once per file
+// (wmRatio; a file not read yet asks for itself and fits the list again when it
+// is in). The factor of the list is then the same from the first card to the
+// last, and a wordmark already on screen does not shrink when more cards come.
+function listMarkRatios(){
+  const out=[],seen={};
+  (RENDERED||[]).forEach(function(f){
+    const c=f&&f.airline; if(!c||seen[c])return; seen[c]=1;
+    const u=wmUrls(c); if(!u)return;
+    const r=Math.max(wmRatio(u[0]),wmRatio(u[1]));
+    if(r>0)out.push(r);
+  });
+  return out;
+}
+// the logos of the hotel lists: one factor for each list, the room of a logo its cell.
+// The floor is the name of a hotel beside the logo (rule 1): a logo that cannot be as
+// tall as the name and still fit its cell (the strap of the Barrington Hotel, nineteen
+// and a half times as wide as it is tall) is drawn whole, as wide as its cell, and
+// takes no other logo of the list down. Its shape is read as drawn, its trim counted
+// (object-view-box), with the width limit lifted for the reading.
+function hlDrawnRatio(im){
+  const mw=im.style.getPropertyValue('max-width'),pr=im.style.getPropertyPriority('max-width');
+  im.style.setProperty('max-width','none','important');
+  const b=im.getBoundingClientRect();
+  if(mw)im.style.setProperty('max-width',mw,pr);else im.style.removeProperty('max-width');
+  return b.width>0&&b.height>0?b.width/b.height:0;
+}
 function fitHotelLogos(){
   const body=document.getElementById('hlBody'); if(!body)return;
   listFitOnLoad(body,fitHotelLogos);
   body.querySelectorAll('.hl-list').forEach(function(list){
+    const nm=list.querySelector('.hl-name'),lg=list.querySelector('.hl-logo img');
+    const fs=nm?parseFloat(getComputedStyle(nm).fontSize)||0:0;
+    const cur=parseFloat(list.style.getPropertyValue('--hl-logo-fit'))||1;
+    const h1=lg?lg.getBoundingClientRect().height/cur:0;
     listFit(list,'--hl-logo-fit',function(take){
       list.querySelectorAll('.hl-logo img').forEach(function(im){
-        const b=im.getBoundingClientRect(),cell=im.parentElement; if(!(b.width>0)||!(b.height>0)||!cell)return;
+        const cell=im.parentElement; if(!cell)return;
+        const r=hlDrawnRatio(im); if(!(r>0))return;
         const cs=getComputedStyle(cell);
-        take(im,b.width/b.height,cell.clientWidth-(parseFloat(cs.paddingLeft)||0)-(parseFloat(cs.paddingRight)||0));
+        take(im,r,cell.clientWidth-(parseFloat(cs.paddingLeft)||0)-(parseFloat(cs.paddingRight)||0));
       });
-    });
+    },{min:fs>0&&h1>0?fs/h1:.5});
   });
 }
 let _io=null;

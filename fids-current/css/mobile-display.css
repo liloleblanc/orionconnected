@@ -416,14 +416,17 @@
   /* v24199 — EVERY LOGO ON THIS LINE IS ONE HEIGHT, the wordmarks and the
      other logos alike: they were 10px to 19px by carrier (fids.css) and 14px,
      so some airlines stood bigger than others. As tall as the place under it
-     (17px, rule 1), times --cc-logo-fit, the one factor of the list
-     (_mobileLogoFit in fids-core.js; phone.css draws the same). The files are
-     cut to their ink, so one height is one height of letters. */
+     (17px, rule 1), times --cc-logo-fit, the one factor of the list, every
+     page of it (_mobileLogoFit in fids-core.js; phone.css draws the same). One
+     height is one height of art: a mark of one line is that tall in its
+     letters, a lockup set on two lines shares it between its lines. A logo
+     too wide for its line even at half that height is drawn whole, as wide as
+     the line, and takes no other logo down. */
   .cc-logo-row .card-logo,
   .cc-logo-row img {
     height: calc(17px * var(--cc-logo-fit, 1)) !important;
     max-height: none !important;
-    max-width: 100% !important;
+    max-width: var(--cc-logo-room, 100%) !important;
     width: auto !important;
     object-fit: contain;
     object-position: left center;

@@ -558,10 +558,10 @@ body .bidsv2-col-status.bidsv2-status-early { color: #34d399 !important; }
    here (11px to 20px by data-code, about 0.66 of the old board table, and
    their nudges) are gone: every wordmark of a belt page has one height
    (display-overrides.css: the size of the airline name it stands in for),
-   times --bids-wm-fit, the one factor of the page (_bidsWordmarkFit in
-   fids-core.js). The Small and Large picks of Customize below scale every
-   wordmark the same, as part of its height (--bids-wm-size), so the factor of
-   the page measures what is drawn. */
+   times --bids-wm-fit, the one factor of the belt, every page of it
+   (_bidsWordmarkFit in fids-core.js). The Small and Large picks of Customize
+   below scale every wordmark the same, as part of its height
+   (--bids-wm-size), so the factor of the belt measures what is drawn. */
 .bidsv2-airline-wordmark {
   height: calc(15px * var(--bids-wm-size, 1) * var(--bids-wm-fit, 1));
   width: auto;

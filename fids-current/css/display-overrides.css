@@ -356,9 +356,12 @@ body[data-fids-logo-size] {
   object-position: center center !important;
   margin: 0 auto !important;
 }
+/* v24199 — the slot is at least as wide as the widest mark of the board needs at the row text
+   (--fids-wm-slot-need, set on the table by _fidsDestColumn in fids-core.js, which widens the
+   airline column for it); its own width otherwise */
 #fidsTable .td-airline .fids-airline-wordmark-slot {
-  width: var(--fids-wordmark-slot-w) !important;
-  max-width: var(--fids-wordmark-slot-w) !important;
+  width: max(var(--fids-wordmark-slot-w), var(--fids-wm-slot-need, 0px)) !important;
+  max-width: max(var(--fids-wordmark-slot-w), var(--fids-wm-slot-need, 0px)) !important;
   height: var(--fids-logo-tile-size) !important;
   padding: 0 var(--fids-wordmark-slot-pad-x) !important;
   display: flex !important;
@@ -370,26 +373,32 @@ body[data-fids-logo-size] {
 /* v24199 — ONE HEIGHT FOR EVERY WORDMARK ON THE BOARD.
    Asked: the logos must be one size, as the type is; some airlines were drawn
    bigger than others, and that reads as a preference. Every wordmark of the
-   rows (and a lockup drawn in the slot of the lettering, Sunwing) is ONE
+   rows (and a lockup of lettering alone drawn in its slot, Sunwing) is ONE
    height: 1em, the row text of its cell, which already follows the tier
-   (rule 1: a logo is never smaller than the text beside it), times
-   --fids-wm-fit, the one factor of the board. fids-core.js sets that factor
-   (_fidsWordmarkFit) to the room of a slot over the width the widest mark of
-   the board needs at the row text, so a mark too wide for its slot takes
-   every mark of the board down with it, never itself alone. The table of
-   heights per carrier that followed this rule (--wm-h by data-code, 16px to
-   50px, with its hand nudges further down) is gone; so is the per-carrier
-   table in flight-display.css. The files are cut to their ink, so one height
-   is one height of letters for every carrier. */
+   (rule 1, above everything: a logo is never smaller than the text beside
+   it). The table of heights per carrier that followed this rule (--wm-h by
+   data-code, 16px to 50px, with its hand nudges further down) is gone; so is
+   the per-carrier table in flight-display.css.
+   A long mark needs a wide slot at that height (AIR CANADA, 308px at 28px):
+   the slot is as wide as the widest mark of the board needs, both directions,
+   every page (--fids-wm-slot-need, _fidsDestColumn in fids-core.js), and the
+   airline column takes that width from Destination, a third of it at most. A
+   mark wider still (Boliviana) is drawn whole, as wide as its slot (object-fit:
+   contain), and no other mark is made smaller for it.
+   One height is one height of art: a mark of one line is that tall in its
+   letters; a lockup set on two lines (Air Inuit) shares the height between
+   its lines, and a mark with a badge (North Star) gives part of it to the
+   badge, as the companies draw them. */
 #fidsTable .td-airline .fids-airline-wordmark,
 #fidsTable .td-airline .fids-airline-lockup {
-  --wm-w: calc(var(--fids-wordmark-slot-w) - (var(--fids-wordmark-slot-pad-x) * 2));
+  --wm-w: calc(max(var(--fids-wordmark-slot-w), var(--fids-wm-slot-need, 0px)) - (var(--fids-wordmark-slot-pad-x) * 2));
   --wm-x: 0px;
   --wm-y: 0px;
   width: var(--wm-w) !important;
   max-width: var(--wm-w) !important;
-  height: calc(1em * var(--fids-wm-fit, 1)) !important;
-  max-height: calc(1em * var(--fids-wm-fit, 1)) !important;
+  height: 1em !important;
+  max-height: 1em !important;
+  min-width: 0 !important;
   object-fit: contain !important;
   object-position: left center !important;
   transform: translate(var(--wm-x), var(--wm-y)) !important;
@@ -398,8 +407,8 @@ body[data-fids-logo-size] {
   margin: 0 !important;
 }
 #fidsTable .td-airline .fids-airline-name {
-  width: calc(var(--fids-wordmark-slot-w) - (var(--fids-wordmark-slot-pad-x) * 2)) !important;
-  max-width: calc(var(--fids-wordmark-slot-w) - (var(--fids-wordmark-slot-pad-x) * 2)) !important;
+  width: calc(max(var(--fids-wordmark-slot-w), var(--fids-wm-slot-need, 0px)) - (var(--fids-wordmark-slot-pad-x) * 2)) !important;
+  max-width: calc(max(var(--fids-wordmark-slot-w), var(--fids-wm-slot-need, 0px)) - (var(--fids-wordmark-slot-pad-x) * 2)) !important;
   line-height: 1.05 !important;
 }
 /* When only emblems are desired, keep the single logo tile centered and remove wordmark slot. */
@@ -1918,8 +1927,10 @@ html body:not(.fids-light-board) .bidsv2-list-header {
    carrier that sat here (14px to 26px by data-code, over the table of
    baggage-display.css) are gone: every wordmark of a belt page is as tall as
    the airline name it stands in for (19px, .bidsv2-airline-name above), times
-   --bids-wm-fit, the one factor of the page (_bidsWordmarkFit in fids-core.js),
-   so a mark too wide for its place takes every mark of the page down with it. */
+   --bids-wm-fit, the one factor of the belt, every page of it (_bidsWordmarkFit
+   in fids-core.js), so a mark too wide for its place takes every mark of the
+   belt down with it; a mark that would go under the typed name to fit is
+   drawn whole as wide as its place, and takes no other mark down. */
 html .bidsv2-airline-wordmark { height: calc(19px * var(--bids-wm-size, 1) * var(--bids-wm-fit, 1)); max-height: none; }
 
 /* Weather scene v3: hourly strip fills the middle; broadcast rhythm. */
@@ -12476,12 +12487,13 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
 html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsTable .td-airline .fids-airline-wordmark[data-code],
 html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsTable .td-airline .fids-airline-lockup {
   /* A SAFETY NET, not the shaping. v24199: the height of every mark is ONE
-     height, the row text of its cell times the factor of the board (ONE
-     HEIGHT FOR EVERY WORDMARK ON THE BOARD, near the top of this file); the
+     height, the row text of its cell (ONE HEIGHT FOR EVERY WORDMARK ON THE
+     BOARD, near the top of this file); the
      per-airline tables it once guarded are gone. This only guarantees that
      nothing can ever cross the row line again, and lifts and aligns the mark.
      The row text is at most 28px times the tier factor and the row 36px times
-     it, so the one height stays inside this ceiling on every tier. */
+     it, so the one height stays inside this ceiling on every tier; the width
+     is the slot of the lettering, as wide as the widest mark of the board. */
   /* v23504e — a CEILING, not a rescaling. 0.72 shrank every mark including the
  ones that were already right; only the tall ones were ever reported crossing
      the line. Clamping at the row height leaves a well-tuned mark exactly as its
@@ -12493,7 +12505,9 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
      lose anything; every carrier tuned below it (Porter 28, WestJet 30, Flair
      32) is untouched, which is the whole point of a ceiling. */
   max-height: calc(var(--fids-row-h, 58px) - 6px) !important;
-  max-width: calc(198px * var(--fids-tier-k, 1)) !important; /* v24186 — Small 198px, times the tier factor */
+  /* v24186 — Small 198px, times the tier factor; v24199 — and as wide as the widest mark of the
+     board needs at the row text (--fids-wm-slot-need, less the padding of the slot) */
+  max-width: max(calc(198px * var(--fids-tier-k, 1)), calc(var(--fids-wm-slot-need, 0px) - (var(--fids-wordmark-slot-pad-x) * 2))) !important;
   position: relative !important;
   top: -2px !important;
   object-fit: contain !important;
@@ -15312,10 +15326,13 @@ Centring them left a deep empty band above a short belt —
 .bidsv3 .b3-wordmark { height: calc(22 * var(--b3u, 1px) * var(--bids-wm-fit, 1)); width: auto; align-self: flex-start; max-width: calc(200 * var(--b3u, 1px)); object-fit: contain; object-position: left center; }
 /* v24199 — ONE HEIGHT FOR EVERY WORDMARK ON THE BAR. A lockup set on two lines
    (Air Inuit) was drawn up to twice the slot (v24003, --wm-k), taller than
-   every other carrier on the belt; it is now the one height too. Every
-   wordmark of a page is 22 units tall times --bids-wm-fit, the one factor of
-   the page (_bidsWordmarkFit in fids-core.js): a mark wider than its 200
-   units takes every mark of the page down with it, never itself alone. */
+   every other carrier on the belt; it is now the one height too, shared
+   between its two lines. Every wordmark of a belt is 22 units tall times
+   --bids-wm-fit, the one factor of the belt, every page of it
+   (_bidsWordmarkFit in fids-core.js): a mark wider than its 200 units takes
+   every mark of the belt down with it, never itself alone, and never under
+   the 16 units of a typed name (rule 1); a mark wider still (Boliviana) is
+   drawn whole, 200 units wide, and takes no other mark down. */
 /* v23962 — the typed airline name (no wordmark) is fitted, not ellipsised:
    'AIR SAINT-PIERRE' was 'AIR SAINT-PIE…' at 1280 (FIDS_FIT_RULES). */
 .bidsv3 .b3-airline-name { font-size: max(var(--fx-floor, 12px), calc(16 * var(--b3u, 1px))); font-weight: 800; letter-spacing: calc(1.5 * var(--b3u, 1px)); color: #ffffff; text-shadow: 0 2px 4px rgba(0,0,0,.45); white-space: nowrap; line-height: 1.1; }

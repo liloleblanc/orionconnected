@@ -721,12 +721,12 @@ body {
    Mexicana and Breeze 16px...) and the bigger emblem squares of the icon-first
    carriers (Mokulele, Frontier, Discover, Mexicana) are gone. Every wordmark
    of the board is ONE height, the row text of its cell (1em, rule 1: a logo
-   is never smaller than the text beside it), times the one factor the board
-   takes when its widest mark would not fit its slot (--fids-wm-fit, set by
-   _fidsWordmarkFit in fids-core.js). display-overrides.css draws it. The
-   files are cut to their ink, so one height is one height of letters for
-   every carrier; the widths differ with the length of the name. The emblem
-   tile beside it is one square for every carrier. Nothing here is per
+   is never smaller than the text beside it), and the slot of the lettering is
+   as wide as the widest mark of the board needs at that height
+   (--fids-wm-slot-need, _fidsDestColumn in fids-core.js; display-overrides.css
+   draws it). The widths differ with the length of the name, and that is all;
+   a lockup set on two lines shares the one height between its lines. The
+   emblem tile beside it is one square for every carrier. Nothing here is per
    carrier: tests/logos-one-height.test.js fails on any data-code size rule.
 
    object-position: left aligns them all at the same x. */

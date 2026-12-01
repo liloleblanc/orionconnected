@@ -55,7 +55,10 @@ test('each key takes away one layer, and b takes all four', () => {
   const clip = run('?wk=clip');
   assert.match(clip, /#fidsTable thead th:first-child,[\s\S]*th:last-child \{ clip-path: none !important; -webkit-clip-path: none !important; \}/);
   assert.doesNotMatch(clip, /position: static|filter: none/);
-  assert.match(run('?wk=wm'), /fids-airline-wordmark\[data-code\] \{ transform: none !important; position: static !important; top: auto !important; \}/);
+  // (v24199: the lettering drawn in the slot of the wordmarks, the Sunwing lockup, has the
+  // same transform and position as a wordmark, so the key takes it too)
+  const wm = run('?wk=wm');
+  assert.match(wm, /fids-airline-wordmark\[data-code\],\n[^\n]*\.td-airline \.fids-airline-lockup \{ transform: none !important; position: static !important; top: auto !important; \}/);
   assert.match(run('?wk=tile'), /\.full-logo \{ position: static !important; top: auto !important; \}/);
   assert.match(run('?wk=hover'), /tr:active \{ filter: none !important; transform: none !important; transition: none !important; \}/);
   const b = run('?ap=YQM&wk=b');

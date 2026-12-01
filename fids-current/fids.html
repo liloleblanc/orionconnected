@@ -390,7 +390,11 @@ s not just start it's all the time now'). ?rotate= navigates with
    ?wk= in the address now runs b, without the corner tag. ?wk=none still
    gives the board as it was, for testing. Other engines are untouched: wall
    screens and the streams run Chrome. Cost in Safari: the logos sit 2 px
-   lower and the header ends are square. */
+   lower and the header ends are square.
+
+   v24199: the wm key also takes the Sunwing lettering drawn in the slot of
+   the wordmarks (.fids-airline-lockup), which carries the same transform and
+   the same position as a wordmark. */
 (function () {
   try {
     var q = new URLSearchParams(location.search).get('wk');
@@ -406,7 +410,7 @@ s not just start it's all the time now'). ?rotate= navigates with
     var P = ':root' + new Array(261).join(':not(#_)') + ' ';
     var R = {
       clip: [['#fidsTable thead th:first-child', '#fidsTable thead th:last-child'], 'clip-path: none !important; -webkit-clip-path: none !important;'],
-      wm: [['#fidsTable .td-airline .fids-airline-wordmark', '#fidsTable .td-airline .fids-airline-wordmark[data-code]'], 'transform: none !important; position: static !important; top: auto !important;'],
+      wm: [['#fidsTable .td-airline .fids-airline-wordmark', '#fidsTable .td-airline .fids-airline-wordmark[data-code]', '#fidsTable .td-airline .fids-airline-lockup'], 'transform: none !important; position: static !important; top: auto !important;'],
       tile: [['#fidsTable .td-airline .fids-airline-logo', '#fidsTable .td-airline .fids-airline-logo .full-logo', '#fidsTable .td-airline .full-logo'], 'position: static !important; top: auto !important;'],
       hover: [['#fidsTable tr', '#fidsTable tr:hover', '#fidsTable tr:active'], 'filter: none !important; transform: none !important; transition: none !important;']
     };
