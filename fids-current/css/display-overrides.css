@@ -370,25 +370,24 @@ body[data-fids-logo-size] {
   box-sizing: border-box !important;
   overflow: hidden !important;
 }
-/* v24199 — ONE HEIGHT FOR EVERY WORDMARK ON THE BOARD.
+/* v24199 — EVERY WORDMARK ON THE BOARD AT THE SIZE IT LOOKS.
    Asked: the logos must be one size, as the type is; some airlines were drawn
-   bigger than others, and that reads as a preference. Every wordmark of the
-   rows (and a lockup of lettering alone drawn in its slot, Sunwing) is ONE
-   height: 1em, the row text of its cell, which already follows the tier
-   (rule 1, above everything: a logo is never smaller than the text beside
-   it). The table of heights per carrier that followed this rule (--wm-h by
-   data-code, 16px to 50px, with its hand nudges further down) is gone; so is
-   the per-carrier table in flight-display.css.
-   A long mark needs a wide slot at that height (AIR CANADA, 308px at 28px):
-   the slot is as wide as the widest mark of the board needs, both directions,
-   every page (--fids-wm-slot-need, _fidsDestColumn in fids-core.js), and the
-   airline column takes that width from Destination, a third of it at most. A
-   mark wider still (Boliviana) is drawn whole, as wide as its slot (object-fit:
-   contain), and no other mark is made smaller for it.
-   One height is one height of art: a mark of one line is that tall in its
-   letters; a lockup set on two lines (Air Inuit) shares the height between
-   its lines, and a mark with a badge (North Star) gives part of it to the
-   badge, as the companies draw them. */
+   bigger than others, and that reads as a preference. The table of heights
+   per carrier that sat here (--wm-h by data-code, 16px to 50px, with its hand
+   nudges further down) is gone; so is the per-carrier table in
+   flight-display.css. Drawn at one height they did not look one size either:
+   AIR CANADA, eleven times as wide as tall, ran across the column while porter
+   took a third of it. So every wordmark of the rows (and a lockup of lettering
+   alone drawn in its slot, Sunwing) is drawn at the height its own ink calls
+   for, by one rule for every carrier: --wm-k, in em of the row text, written
+   on the img by the board from the file itself (MARK_SIZE, _markK and LOGO_INK
+   in fids-core.js). A long mark is shorter, a short one taller, a heavy one a
+   little smaller and a light one a little bigger; the emblem square beside
+   every mark stays one size for every carrier.
+   The slot is as wide as the widest mark of the board needs at its height
+   (--fids-wm-slot-need, _fidsDestColumn in fids-core.js), both directions,
+   every page. A mark wider still (Boliviana) is drawn whole, as wide as its
+   slot (object-fit: contain), and no other mark is made smaller for it. */
 #fidsTable .td-airline .fids-airline-wordmark,
 #fidsTable .td-airline .fids-airline-lockup {
   --wm-w: calc(max(var(--fids-wordmark-slot-w), var(--fids-wm-slot-need, 0px)) - (var(--fids-wordmark-slot-pad-x) * 2));
@@ -396,8 +395,8 @@ body[data-fids-logo-size] {
   --wm-y: 0px;
   width: var(--wm-w) !important;
   max-width: var(--wm-w) !important;
-  height: 1em !important;
-  max-height: 1em !important;
+  height: calc(1em * var(--wm-k, 1)) !important;
+  max-height: calc(var(--fids-row-h, 58px) - 6px) !important;
   min-width: 0 !important;
   object-fit: contain !important;
   object-position: left center !important;
@@ -1428,8 +1427,9 @@ body.g8-header-is-light .g8-city-code,
 }
 
 /* (v24199: the Sun Country height and the hand nudges per carrier of Jul 5
-   2026 that sat here are gone: every wordmark of the board is one height,
-   see ONE HEIGHT FOR EVERY WORDMARK ON THE BOARD near the top of this file.) */
+   2026 that sat here are gone: every wordmark of the board is drawn by one
+   rule, see EVERY WORDMARK ON THE BOARD AT THE SIZE IT LOOKS near the top of
+   this file.) */
 
 /* Right-column shelves (below the mini map): the 3D globe artwork replaces
  the faded airline-logo watermark. ONE globe, always:
@@ -12486,14 +12486,14 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
 html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsTable .td-airline .fids-airline-wordmark,
 html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsTable .td-airline .fids-airline-wordmark[data-code],
 html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsTable .td-airline .fids-airline-lockup {
-  /* A SAFETY NET, not the shaping. v24199: the height of every mark is ONE
-     height, the row text of its cell (ONE HEIGHT FOR EVERY WORDMARK ON THE
-     BOARD, near the top of this file); the
+  /* A SAFETY NET, not the shaping. v24199: the height of every mark is the
+     one its own ink calls for, at most 1.07 of the row text (EVERY WORDMARK ON
+     THE BOARD AT THE SIZE IT LOOKS, near the top of this file); the
      per-airline tables it once guarded are gone. This only guarantees that
      nothing can ever cross the row line again, and lifts and aligns the mark.
      The row text is at most 28px times the tier factor and the row 36px times
-     it, so the one height stays inside this ceiling on every tier; the width
-     is the slot of the lettering, as wide as the widest mark of the board. */
+     it, so every mark stays inside this ceiling on every tier; the width is
+     the slot of the lettering, as wide as the widest mark of the board. */
   /* v23504e — a CEILING, not a rescaling. 0.72 shrank every mark including the
  ones that were already right; only the tall ones were ever reported crossing
      the line. Clamping at the row height leaves a well-tuned mark exactly as its
@@ -12506,7 +12506,7 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
      32) is untouched, which is the whole point of a ceiling. */
   max-height: calc(var(--fids-row-h, 58px) - 6px) !important;
   /* v24186 — Small 198px, times the tier factor; v24199 — and as wide as the widest mark of the
-     board needs at the row text (--fids-wm-slot-need, less the padding of the slot) */
+     board needs at its height (--fids-wm-slot-need, less the padding of the slot) */
   max-width: max(calc(198px * var(--fids-tier-k, 1)), calc(var(--fids-wm-slot-need, 0px) - (var(--fids-wordmark-slot-pad-x) * 2))) !important;
   position: relative !important;
   top: -2px !important;

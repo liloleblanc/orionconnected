@@ -714,24 +714,24 @@ body {
   min-width: 0;
 }
 
-/* v24199 — ONE HEIGHT FOR EVERY WORDMARK ON THE BOARD.
+/* v24199 — EVERY WORDMARK ON THE BOARD AT THE SIZE IT LOOKS.
    Asked: the logos must be one size; some airlines were drawn bigger than
    others, which reads as a preference. The per-carrier table that sat here
    (WestJet and Air Inuit 30px, Porter 28px, Avianca 32px, Air Canada 18px,
    Mexicana and Breeze 16px...) and the bigger emblem squares of the icon-first
    carriers (Mokulele, Frontier, Discover, Mexicana) are gone. Every wordmark
-   of the board is ONE height, the row text of its cell (1em, rule 1: a logo
-   is never smaller than the text beside it), and the slot of the lettering is
-   as wide as the widest mark of the board needs at that height
-   (--fids-wm-slot-need, _fidsDestColumn in fids-core.js; display-overrides.css
-   draws it). The widths differ with the length of the name, and that is all;
-   a lockup set on two lines shares the one height between its lines. The
-   emblem tile beside it is one square for every carrier. Nothing here is per
-   carrier: tests/logos-one-height.test.js fails on any data-code size rule.
+   of the board is drawn at the size it looks, by one rule for every carrier
+   (--wm-k, written on the img from the file itself: MARK_SIZE, _markK and
+   LOGO_INK in fids-core.js; display-overrides.css draws it): a long mark
+   shorter, a short one taller. The slot of the lettering is as wide as the
+   widest mark of the board needs at its height (--fids-wm-slot-need,
+   _fidsDestColumn). The emblem tile beside it is one square for every
+   carrier. Nothing here is per carrier: tests/logos-one-height.test.js fails
+   on any data-code size rule.
 
    object-position: left aligns them all at the same x. */
 #fidsTable .td-airline .fids-airline-wordmark {
-  height: 1em;
+  height: calc(1em * var(--wm-k, 1));
   width: auto;
   max-width: 260px;
   object-fit: contain;

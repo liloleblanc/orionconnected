@@ -4242,22 +4242,19 @@ function _fidsBrandGrowPx(have, dest, bw, bw0, k) {
   var g = Math.min(want, dest * (1 - 1 / k));
   return g > 0.5 ? g : 0;
 }
-// v24199 — EVERY MARK OF THE ROWS IS AS TALL AS THE ROW TEXT, SO THE AIRLINE COLUMN TAKES THE
-// WIDTH THE WIDEST MARK OF THE BOARD NEEDS. Asked: the logos must be one size; and rule 1 holds
-// above everything, a logo is never smaller than the text beside it. Every wordmark of the rows
-// is drawn 1em tall, the row text of its cell (display-overrides.css, ONE HEIGHT FOR EVERY
-// WORDMARK ON THE BOARD). A long mark does not fit the slot of the lettering at that height: AIR
-// CANADA is eleven times as wide as it is tall, 308px at the 28px of 1680 Small, where the slot
-// held 198px. So the slot asks for the width the widest mark the board can show needs at the row
-// text (--fids-wm-slot-need on the table, read by the stylesheet), and the airline column takes
-// it from Destination, which fits its names on two lines and never cuts them. The board turns
-// its pages of departures and of arrivals in one column, so the width is the one the widest mark
-// of every row of both directions needs (_fidsBoardMarkRatio), and it stays the same from page
-// to page. Destination gives a third of its width at most, which holds AIR CANADA at the whole
-// row text at 1680 and 1920 (at 1680 Small Destination goes from about 400px to about 285px on a
-// board with Air Canada; its long names take two lines or a smaller size, as they already did
-// at narrower screens). A mark wider still (Boliviana is fifteen and a half times as wide as it
-// is tall) is drawn whole, as wide as the slot, and takes no other mark down with it.
+// v24199 — EVERY MARK OF THE ROWS AT THE SIZE IT LOOKS, AND THE AIRLINE COLUMN AS WIDE AS THE
+// WIDEST OF THEM NEEDS. Asked: the logos must be one size, no airline drawn bigger than another.
+// Each lettering file of the rows is drawn at the height its own ink calls for (MARK_SIZE and
+// _markK, next to LOGO_INK): a long mark shorter, a short mark taller, so that AIR CANADA,
+// porter and WESTJET read as the same size. The slot of the lettering asks for the width the
+// widest mark the board can show takes at that height (--fids-wm-slot-need on the table, read
+// by the stylesheet), and the airline column takes it from Destination, which fits its names on
+// two lines and never cuts them. The board turns its pages of departures and of arrivals in one
+// column, so the width is the one the widest mark of every row of both directions needs
+// (_fidsBoardMarkRatio), and it stays the same from page to page. Destination gives a third of
+// its width at most; a mark wider still is drawn whole, as wide as the slot, and takes no other
+// mark down with it. At the sizes of MARK_SIZE every mark on file fits the slot the column
+// already has at 1920 and 1680, so the column keeps its width.
 var FIDS_MARK_DEST_SHARE = 1 / 3;
 function _fidsMarkGrowPx(have, need, dest) {
   if (!(need > have + 0.5 && dest > 0)) return 0;
@@ -4283,9 +4280,10 @@ function _fidsBoardRows(nowTs) {
   } catch (e) {}
   return out;
 }
-// The width over the height of the widest file a row of this carrier can draw in the slot of its
-// lettering: its wordmark, both cuts, or a lockup that is lettering alone (_fidsLockupIsWords).
-// 0 when no file of it is known. Kept per code: the files and their shapes do not change.
+// The width, in em of the row text, of the widest file a row of this carrier can draw in the slot
+// of its lettering at the height it is drawn (_markK): its wordmark, both cuts, or a lockup that
+// is lettering alone (_fidsLockupIsWords). 0 when no file of it is known. Kept per code: the
+// files and their shapes do not change.
 var _FIDS_ROW_MARK_R = Object.create(null);
 function _fidsRowMarkRatio(code) {
   var c = String(code || '').trim().toUpperCase();
@@ -4300,7 +4298,8 @@ function _fidsRowMarkRatio(code) {
       var m = _logoIsLockup(lk) && _fidsLockupIsWords(lk) ? /\ssrc="([^"]+)"/.exec(lk) : null;
       if (m) srcs = [m[1]];
     }
-    for (var i = 0; i < srcs.length; i++) { var a = _logoAspect(srcs[i]); if (a > r) r = a; }
+    // v24199 — times the height the mark is drawn at (_markK), so this is its width in em
+    for (var i = 0; i < srcs.length; i++) { var a = _logoAspect(srcs[i]) * _markK(srcs[i]); if (a > r) r = a; }
   } catch (e) { r = 0; }
   _FIDS_ROW_MARK_R[c] = r;
   return r;
@@ -28337,7 +28336,9 @@ function _fidsLockupIsWords(logoHtml) {
   return ROW_LOCKUP_WORDS.indexOf(p) >= 0;
 }
 function _fidsRowLockup(logoHtml) {
-  return String(logoHtml || '').replace(/^<img class="full-logo"/, '<img class="fids-airline-lockup"');
+  // v24199 — at the size it looks, as every wordmark of the rows (_markKStyle)
+  var m = /\ssrc="([^"]+)"/.exec(String(logoHtml || ''));
+  return String(logoHtml || '').replace(/^<img class="full-logo"/, '<img class="fids-airline-lockup"' + (m ? _markKStyle(m[1]) : ''));
 }
 function boardAutofit(full) {
   try {
@@ -28611,13 +28612,12 @@ function boardAutofit(full) {
         } catch (e) {}
       }
     }
-    // v24199 — ONE HEIGHT FOR EVERY WORDMARK ON THE BOARD. The backstop that
-    // stood here capped a wordmark too wide for its slot by itself, so the
-    // widest marks (AIR CANADA, British Airways) came out smaller than their
-    // neighbours. Every mark is now the row text tall, and the airline column
-    // is as wide as the widest mark of the board needs (_fidsDestColumn); a
-    // mark wider than Destination can make room for is drawn whole as wide as
-    // its slot, and no mark is capped by a script.
+    // v24199 — EVERY MARK AT THE SIZE IT LOOKS. The backstop that stood here
+    // capped a wordmark too wide for its slot by itself, one mark at a time.
+    // Every mark now has the height its own ink calls for (_markK), and the
+    // airline column is as wide as the widest mark of the board needs
+    // (_fidsDestColumn); a mark wider than Destination can make room for is
+    // drawn whole as wide as its slot, and no mark is capped by a script.
     var list = document.querySelector('.bidsv2-flight-list');
     if (BOARD_AUTOFIT_ENABLED && list && list.offsetParent) {
       // The ROW is the law and the TEXT serves it (a standing rule for
@@ -37369,6 +37369,223 @@ function _logoBoxStyle(src) {
 }
 try { if (typeof window !== 'undefined') { window._logoAspect = _logoAspect; window._logoBoxStyle = _logoBoxStyle; } } catch (e) {}
 
+// v24199 — EVERY MARK OF THE ROWS AT THE SIZE IT LOOKS, NOT AT THE HEIGHT OF ITS BOX.
+//
+// Asked: the logos must be one size, no airline drawn bigger than another. Drawn at
+// one height, they were not: AIR CANADA, eleven times as wide as it is tall, ran
+// right across the column while porter, three times as wide, took a third of it,
+// and every all-capital mark (Air France, British Airways) read as the biggest on
+// the board. How big a mark looks depends on its length and on its ink, not on the
+// height of its box. So each lettering file of the rows has its own height, worked
+// out from the file itself by one rule for every carrier, the same on every board:
+//
+//   ink height, in em of the row text = ref * (ar / 5) ^ -a * (d / 0.38) ^ -b,
+//   held between min and max
+//
+// where ar is how many times as wide as tall the ink is and d how much of its box
+// the ink covers (LOGO_INK, measured by scripts/logo-aspect/ink.mjs). A mark five
+// times as wide as tall with an ordinary weight of ink (d 0.38) is ref tall; a
+// longer mark is shorter and a shorter mark taller (a, between 0.5, the same area
+// for every mark, and 1, the same width), a heavier mark a little shorter and a
+// lighter one a little taller (b). At the 28px row text of 1920: AIR CANADA 14px
+// tall and 157px long, PAL airlines 23px and 145px, porter 30px and 92px, WESTJET
+// 25px and 116px, Air Transat 20px and 125px. The height of the file box is the
+// ink height over th, so a file with room above and below its letters gets its
+// letters to the same size. A file the table does not hold is drawn 1em tall.
+// The width each mark takes (its ratio times its height) is what the slot of the
+// lettering asks of the column (_fidsRowMarkRatio).
+// logo-ink-table:start (written by scripts/logo-aspect/ink.mjs from the files, never by hand)
+const LOGO_INK = {
+  '/logos/airlines/asian-other/NZ-wordmark-dark.svg': [12.986, 0.348, 1],
+  '/logos/airlines/asian-other/NZ-wordmark-light.svg': [12.986, 0.348, 1],
+  '/logos/airlines/asian-other/aeromexico-wordmark-color.svg': [9.049, 0.467, 1],
+  '/logos/airlines/asian-other/aeromexico-wordmark-light.svg': [9.049, 0.467, 1],
+  '/logos/airlines/asian-other/arajet-wordmark-dark.svg': [1.899, 0.322, 1],
+  '/logos/airlines/asian-other/arajet-wordmark-light.svg': [1.899, 0.322, 1],
+  '/logos/airlines/asian-other/avianca-wordmark-color.svg': [4.398, 0.412, 1],
+  '/logos/airlines/asian-other/avianca-wordmark-light.svg': [4.398, 0.412, 1],
+  '/logos/airlines/asian-other/bahamasair-wordmark-dark.svg': [7.048, 0.435, 0.979],
+  '/logos/airlines/asian-other/bahamasair-wordmark-light.svg': [7.048, 0.435, 0.979],
+  '/logos/airlines/asian-other/boliviana-wordmark-color.svg': [15.812, 0.299, 0.983],
+  '/logos/airlines/asian-other/boliviana-wordmark-light.svg': [15.812, 0.299, 0.983],
+  '/logos/airlines/asian-other/caribbean-wordmark-color.png': [9.276, 0.426, 0.9],
+  '/logos/airlines/asian-other/caribbean-wordmark-light.png': [9.276, 0.447, 0.9],
+  '/logos/airlines/asian-other/copa-wordmark-color.svg': [8.199, 0.334, 0.975],
+  '/logos/airlines/asian-other/copa-wordmark-light.svg': [8.199, 0.334, 0.975],
+  '/logos/airlines/asian-other/emirates-wordmark-dark.svg': [4.923, 0.38, 1],
+  '/logos/airlines/asian-other/emirates-wordmark-light.svg': [4.923, 0.38, 1],
+  '/logos/airlines/asian-other/etihad-wordmark-dark.svg': [7.865, 0.401, 1],
+  '/logos/airlines/asian-other/etihad-wordmark-light.svg': [7.865, 0.401, 1],
+  '/logos/airlines/asian-other/gol-wordmark-color.svg': [1.88, 0.498, 1],
+  '/logos/airlines/asian-other/gol-wordmark-light.svg': [1.88, 0.498, 1],
+  '/logos/airlines/asian-other/latam-wordmark-color.svg': [6.722, 0.465, 0.975],
+  '/logos/airlines/asian-other/latam-wordmark-light.svg': [6.722, 0.465, 0.975],
+  '/logos/airlines/asian-other/qatar-airways-wordmark-dark.svg': [3.106, 0.306, 1],
+  '/logos/airlines/asian-other/qatar-airways-wordmark-light.svg': [3.106, 0.306, 1],
+  '/logos/airlines/asian-other/vivaaerobus-wordmark-color.svg': [2.66, 0.303, 0.983],
+  '/logos/airlines/asian-other/vivaaerobus-wordmark-light.svg': [2.66, 0.303, 0.983],
+  '/logos/airlines/asian-other/volaris-wordmark-color.svg': [4.202, 0.384, 0.983],
+  '/logos/airlines/asian-other/volaris-wordmark-light.svg': [4.202, 0.384, 0.983],
+  '/logos/airlines/canadian-regional/air-creebec-wordmark-dark.svg': [6.754, 0.317, 1],
+  '/logos/airlines/canadian-regional/air-creebec-wordmark-light.svg': [6.754, 0.317, 1],
+  '/logos/airlines/canadian-regional/airinuit-monochrome-white.svg': [2.181, 0.287, 0.958],
+  '/logos/airlines/canadian-regional/airinuit.svg': [2.181, 0.287, 0.958],
+  '/logos/airlines/canadian-regional/airnorth-wordmark-dark.svg': [3.793, 0.352, 1],
+  '/logos/airlines/canadian-regional/airnorth-wordmark-light.svg': [3.793, 0.352, 1],
+  '/logos/airlines/canadian-regional/bearskin-wordmark-light.svg': [6.227, 0.236, 0.954],
+  '/logos/airlines/canadian-regional/bearskin.svg': [6.227, 0.236, 0.954],
+  '/logos/airlines/canadian-regional/canadian-north-wordmark-dark.svg': [9.207, 0.42, 1],
+  '/logos/airlines/canadian-regional/canadian-north-wordmark-light.svg': [9.207, 0.42, 1],
+  '/logos/airlines/canadian-regional/jazz-wordmark-color.svg': [2.878, 0.315, 0.983],
+  '/logos/airlines/canadian-regional/jazz-wordmark-light.svg': [2.876, 0.315, 0.983],
+  '/logos/airlines/canadian-regional/north-star-air.svg': [2.378, 0.127, 1],
+  '/logos/airlines/canadian-regional/north-star-wordmark-light.svg': [2.378, 0.127, 1],
+  '/logos/airlines/canadian-regional/pacific-coastal-wordmark-dark.svg': [4.271, 0.186, 0.854],
+  '/logos/airlines/canadian-regional/pacific-coastal-wordmark-light.svg': [4.271, 0.186, 0.854],
+  '/logos/airlines/canadian-regional/pal-airlines-wordmark-color.svg': [6.321, 0.205, 0.975],
+  '/logos/airlines/canadian-regional/pal-airlines-wordmark-light.svg': [6.321, 0.205, 0.975],
+  '/logos/airlines/canadian-regional/wasaya-wordmark-light.svg': [2.537, 0.255, 0.983],
+  '/logos/airlines/canadian-regional/wasaya.svg': [2.537, 0.255, 0.983],
+  '/logos/airlines/canadian/air-canada-wordmark-dark.svg': [11.2, 0.338, 0.979],
+  '/logos/airlines/canadian/air-canada-wordmark-light.svg': [11.2, 0.338, 0.979],
+  '/logos/airlines/canadian/flair-wordmark-color.svg': [2.463, 0.522, 0.983],
+  '/logos/airlines/canadian/flair-wordmark-light.svg': [2.463, 0.522, 0.983],
+  '/logos/airlines/canadian/porter-wordmark-color.svg': [3.069, 0.259, 0.983],
+  '/logos/airlines/canadian/porter-wordmark-light.svg': [3.069, 0.259, 0.983],
+  '/logos/airlines/canadian/sunwing/Sunwing-Logo-Colour.png': [3.902, 0.354, 1],
+  '/logos/airlines/canadian/sunwing/Sunwing-Logo-White.png': [3.902, 0.354, 1],
+  '/logos/airlines/canadian/transat-wordmark-color.svg': [6.114, 0.413, 0.983],
+  '/logos/airlines/canadian/transat-wordmark-light.svg': [6.14, 0.415, 0.979],
+  '/logos/airlines/canadian/westjet-wordmark-color.svg': [4.502, 0.397, 0.983],
+  '/logos/airlines/canadian/westjet-wordmark-light.svg': [4.502, 0.397, 0.983],
+  '/logos/airlines/european/aegean-wordmark-dark.svg': [7.556, 0.437, 1],
+  '/logos/airlines/european/aegean-wordmark-light.svg': [7.556, 0.437, 1],
+  '/logos/airlines/european/air-france-wordmark-color.svg': [10.629, 0.516, 0.983],
+  '/logos/airlines/european/air-france-wordmark-light.svg': [10.65, 0.517, 0.979],
+  '/logos/airlines/european/austrian-wordmark-dark.svg': [5.018, 0.307, 1],
+  '/logos/airlines/european/austrian-wordmark-light.svg': [5.018, 0.307, 1],
+  '/logos/airlines/european/british-airways-wordmark-color.svg': [11.299, 0.408, 0.975],
+  '/logos/airlines/european/british-airways-wordmark-light.svg': [11.299, 0.408, 0.975],
+  '/logos/airlines/european/chair-wordmark-dark.svg': [3.118, 0.422, 1],
+  '/logos/airlines/european/chair-wordmark-light.svg': [3.118, 0.422, 1],
+  '/logos/airlines/european/condor-wordmark-dark.svg': [4.529, 0.458, 1],
+  '/logos/airlines/european/condor-wordmark-light.svg': [4.529, 0.458, 1],
+  '/logos/airlines/european/discover-airlines-wordmark-color.svg': [2.896, 0.294, 1],
+  '/logos/airlines/european/discover-airlines-wordmark-light.svg': [2.896, 0.294, 1],
+  '/logos/airlines/european/easyjet-wordmark-dark.svg': [4.46, 0.401, 1],
+  '/logos/airlines/european/easyjet-wordmark-light.svg': [4.46, 0.401, 1],
+  '/logos/airlines/european/edelweiss-wordmark-dark.svg': [8.485, 0.514, 1],
+  '/logos/airlines/european/edelweiss-wordmark-light.svg': [8.485, 0.514, 1],
+  '/logos/airlines/european/elal-wordmark-dark.svg': [6.88, 0.495, 1],
+  '/logos/airlines/european/elal-wordmark-light.svg': [6.88, 0.495, 1],
+  '/logos/airlines/european/eurowings-wordmark-dark.svg': [4.847, 0.326, 1],
+  '/logos/airlines/european/eurowings-wordmark-light.svg': [4.847, 0.326, 1],
+  '/logos/airlines/european/helvetic-wordmark-dark.svg': [3.944, 0.335, 1],
+  '/logos/airlines/european/helvetic-wordmark-light.svg': [3.944, 0.335, 1],
+  '/logos/airlines/european/iberia-wordmark-dark.svg': [5.332, 0.553, 1],
+  '/logos/airlines/european/iberia-wordmark-light.svg': [5.332, 0.553, 1],
+  '/logos/airlines/european/icelandair-wordmark-color.svg': [10.34, 0.53, 1],
+  '/logos/airlines/european/icelandair-wordmark-light.svg': [10.34, 0.53, 1],
+  '/logos/airlines/european/ita-airways-wordmark-dark.svg': [2.395, 0.365, 1],
+  '/logos/airlines/european/ita-airways-wordmark-light.svg': [2.395, 0.365, 1],
+  '/logos/airlines/european/klm-wordmark-color.svg': [3.972, 0.676, 0.979],
+  '/logos/airlines/european/klm-wordmark-light.svg': [3.976, 0.675, 0.979],
+  '/logos/airlines/european/level-wordmark-dark.svg': [4.067, 0.438, 0.788],
+  '/logos/airlines/european/level-wordmark-light.svg': [4.067, 0.438, 0.788],
+  '/logos/airlines/european/lufthansa-wordmark-dark.svg': [6.035, 0.476, 1],
+  '/logos/airlines/european/lufthansa-wordmark-light.svg': [6.035, 0.476, 1],
+  '/logos/airlines/european/pegasus-wordmark-dark.svg': [5.67, 0.472, 1],
+  '/logos/airlines/european/pegasus-wordmark-light.svg': [5.67, 0.472, 1],
+  '/logos/airlines/european/sas-wordmark-dark.svg': [2.849, 0.432, 1],
+  '/logos/airlines/european/sas-wordmark-light.svg': [2.849, 0.432, 1],
+  '/logos/airlines/european/swiss-wordmark-dark.svg': [4.301, 0.559, 1],
+  '/logos/airlines/european/swiss-wordmark-light.svg': [4.301, 0.559, 1],
+  '/logos/airlines/european/transavia-wordmark-dark.svg': [7.201, 0.494, 1],
+  '/logos/airlines/european/transavia-wordmark-light.svg': [7.201, 0.494, 1],
+  '/logos/airlines/european/virgin-atlantic-wordmark-color.svg': [5.314, 0.192, 0.979],
+  '/logos/airlines/european/virgin-atlantic-wordmark-light.svg': [5.314, 0.192, 0.979],
+  '/logos/airlines/split/aer-lingus-wordmark-dark.svg': [4.929, 0.25, 0.996],
+  '/logos/airlines/split/aer-lingus-wordmark-light.svg': [4.929, 0.25, 0.996],
+  '/logos/airlines/split/air-algerie-wordmark-dark.svg': [4.301, 0.394, 1],
+  '/logos/airlines/split/air-algerie-wordmark-light.svg': [4.301, 0.394, 1],
+  '/logos/airlines/split/air-europa-wordmark-dark.svg': [4.692, 0.372, 1],
+  '/logos/airlines/split/air-europa-wordmark-light.svg': [4.692, 0.372, 1],
+  '/logos/airlines/split/brussels-airlines-wordmark-dark.svg': [3.276, 0.253, 1],
+  '/logos/airlines/split/brussels-airlines-wordmark-light.svg': [3.276, 0.253, 1],
+  '/logos/airlines/split/cathay-wordmark-dark.svg': [5.718, 0.318, 0.992],
+  '/logos/airlines/split/cathay-wordmark-light.svg': [5.718, 0.318, 0.992],
+  '/logos/airlines/split/indigo-wordmark-dark.svg': [3.63, 0.371, 1],
+  '/logos/airlines/split/indigo-wordmark-light.svg': [3.63, 0.371, 1],
+  '/logos/airlines/split/korean-air-wordmark-dark.svg': [8.82, 0.393, 1],
+  '/logos/airlines/split/korean-air-wordmark-light.svg': [8.82, 0.393, 1],
+  '/logos/airlines/split/kuwait-airways-wordmark-dark.svg': [1.226, 0.183, 1],
+  '/logos/airlines/split/kuwait-airways-wordmark-light.svg': [1.226, 0.183, 1],
+  '/logos/airlines/split/oman-air-wordmark-dark.svg': [3.384, 0.352, 1],
+  '/logos/airlines/split/oman-air-wordmark-light.svg': [3.384, 0.352, 1],
+  '/logos/airlines/split/singapore-airlines-wordmark-dark.svg': [3.112, 0.338, 1],
+  '/logos/airlines/split/singapore-airlines-wordmark-light.svg': [3.112, 0.338, 1],
+  '/logos/airlines/split/turkish-airlines-wordmark-dark.svg': [12.637, 0.463, 1],
+  '/logos/airlines/split/turkish-airlines-wordmark-light.svg': [12.637, 0.463, 1],
+  '/logos/airlines/us-major/alaska-airlines-wordmark-color.svg': [3.353, 0.315, 0.983],
+  '/logos/airlines/us-major/alaska-airlines-wordmark-light.svg': [3.353, 0.315, 0.983],
+  '/logos/airlines/us-major/american-airlines-wordmark-color.svg': [2.607, 0.312, 0.925],
+  '/logos/airlines/us-major/american-airlines-wordmark-light.svg': [2.617, 0.312, 0.925],
+  '/logos/airlines/us-major/american-wordmark-color.svg': [5.71, 0.378, 0.975],
+  '/logos/airlines/us-major/american-wordmark-light.svg': [5.698, 0.377, 0.983],
+  '/logos/airlines/us-major/avelo-wordmark-color.svg': [3.278, 0.353, 1],
+  '/logos/airlines/us-major/avelo-wordmark-light.svg': [3.278, 0.353, 1],
+  '/logos/airlines/us-major/breeze-airways-wordmark-dark.svg': [7.701, 0.528, 0.983],
+  '/logos/airlines/us-major/breeze-airways-wordmark-light.svg': [7.701, 0.528, 0.983],
+  '/logos/airlines/us-major/delta-wordmark-color.svg': [5.912, 0.353, 0.983],
+  '/logos/airlines/us-major/delta-wordmark-light.svg': [5.916, 0.353, 0.983],
+  '/logos/airlines/us-major/frontier-wordmark-color.svg': [7.474, 0.586, 0.996],
+  '/logos/airlines/us-major/frontier-wordmark-light.svg': [7.474, 0.586, 0.996],
+  '/logos/airlines/us-major/hawaiian-wordmark-color.svg': [7.044, 0.48, 0.967],
+  '/logos/airlines/us-major/hawaiian-wordmark-light.svg': [7.044, 0.48, 0.967],
+  '/logos/airlines/us-major/jetblue-wordmark-color.svg': [3.045, 0.343, 1],
+  '/logos/airlines/us-major/jetblue-wordmark-light.svg': [3.045, 0.343, 1],
+  '/logos/airlines/us-major/mokulele-wordmark-dark.svg': [7.808, 0.586, 0.979],
+  '/logos/airlines/us-major/mokulele-wordmark-light.svg': [7.808, 0.586, 0.979],
+  '/logos/airlines/us-major/southwest-wordmark-color.svg': [8.251, 0.558, 0.979],
+  '/logos/airlines/us-major/southwest-wordmark-light.svg': [8.248, 0.557, 0.979],
+  '/logos/airlines/us-major/spirit-wordmark-dark.svg': [3.647, 0.399, 0.625],
+  '/logos/airlines/us-major/spirit-wordmark-light.svg': [3.647, 0.399, 0.625],
+  '/logos/airlines/us-major/sun-country-wordmark-color.svg': [7.584, 0.208, 0.979],
+  '/logos/airlines/us-major/sun-country-wordmark-light.svg': [7.584, 0.208, 0.979],
+  '/logos/airlines/us-major/united-wordmark-color.svg': [7.921, 0.463, 0.975],
+  '/logos/airlines/us-major/united-wordmark-light.svg': [7.877, 0.461, 0.975],
+  '/logos/airlines/us-regional/piedmont-wordmark-dark.svg': [10.329, 0.552, 0.979],
+  '/logos/airlines/us-regional/piedmont-wordmark-light.svg': [10.329, 0.552, 0.979],
+  '/logos/airlines/us-regional/skywest-airlines-wordmark-dark.svg': [4.333, 0.487, 0.983],
+  '/logos/airlines/us-regional/skywest-airlines-wordmark-light.svg': [4.343, 0.487, 0.983],
+  '/logos/airlines/us-regional/world-atlantic-wordmark-color.png': [5.751, 0.157, 1],
+  '/logos/airlines/us-regional/world-atlantic-wordmark-light.png': [5.751, 0.157, 1]
+};
+// logo-ink-table:end
+var MARK_SIZE = { ref: 0.8571, a: 0.7, b: 0.2, min: 0.4643, max: 1.0714 };
+function _markInkEm(v) {
+  var ar = v && v[0] > 0 ? v[0] : 0, d = v && v[1] > 0 ? v[1] : 0;
+  if (!(ar > 0 && d > 0)) return 0;
+  var h = MARK_SIZE.ref * Math.pow(ar / 5, -MARK_SIZE.a) * Math.pow(d / 0.38, -MARK_SIZE.b);
+  return Math.max(MARK_SIZE.min, Math.min(MARK_SIZE.max, h));
+}
+// the height of the file box of a lettering file, in em of the text beside it (1 when unknown)
+function _markK(src) {
+  try {
+    var p = String(src || '').split('#')[0].split('?')[0];
+    var v = Object.prototype.hasOwnProperty.call(LOGO_INK, p) ? LOGO_INK[p] : null;
+    var h = _markInkEm(v);
+    if (!(h > 0)) return 1;
+    var th = v[2] > 0 ? v[2] : 1;
+    return Math.round(h / th * 10000) / 10000;
+  } catch (e) { return 1; }
+}
+function _markKStyle(src) {
+  var k = _markK(src);
+  return k !== 1 ? ' style="--wm-k:' + k + '"' : '';
+}
+try { if (typeof window !== 'undefined') { window._markK = _markK; window._markKStyle = _markKStyle; } } catch (e) {}
+
 // v24199 — ONE HEIGHT FOR EVERY LOGO IN A LIST.
 //
 // Asked: the logos must be one size, as the type is; some airlines and some
@@ -42213,8 +42430,10 @@ function render() {
     // lettering that is the colour of this row state: the name, typed in the row ink
     const _rowTypesName = _rowStateTypesName(stKey, _wordmarkBase);
     const _wmOne = (WORDMARK_ONE_OK && !_wordmarkBase) ? (IATA_WORDMARK_ONE[_airlineCodeForLogo] || '') : '';
+    // v24199 — the mark at the size it looks: the height of its file from its ink (_markKStyle)
+    const _rowWmSrc = _wordmarkBase ? wordmarkSrc(_wordmarkBase, _rowWmVariant) : '';
     const _airlineLabelHtml = (_airlineStyleForRow === 'emblem') ? '' : ((_wordmarkBase && !_rowTypesName)
-      ? `<img class="fids-airline-wordmark" data-code="${_airlineCodeForLogo}" alt="${_airlineDisplay}" src="${wordmarkSrc(_wordmarkBase, _rowWmVariant)}" onerror="if(!this.dataset.r){this.dataset.r='1';this.src=this.src.split('?')[0]+'?r='+Date.now();}else{this.outerHTML='<span class=&quot;fids-airline-name&quot;${(_brandColor && _brandInkOk) ? ' style=&quot;color:' + _brandColor + ' !important;&quot;' : ''}>${_airlineDisplay}</span>';}">`
+      ? `<img class="fids-airline-wordmark" data-code="${_airlineCodeForLogo}"${_markKStyle(_rowWmSrc)} alt="${_airlineDisplay}" src="${_rowWmSrc}" onerror="if(!this.dataset.r){this.dataset.r='1';this.src=this.src.split('?')[0]+'?r='+Date.now();}else{this.outerHTML='<span class=&quot;fids-airline-name&quot;${(_brandColor && _brandInkOk) ? ' style=&quot;color:' + _brandColor + ' !important;&quot;' : ''}>${_airlineDisplay}</span>';}">`
       : _wmOne
       ? `<img class="fids-airline-wordmark fids-wm-mono" data-code="${_airlineCodeForLogo}" alt="${_airlineDisplay}" src="${_wmOne}" onerror="this.outerHTML='<span class=&quot;fids-airline-name&quot;>' + this.alt + '</span>'">`
       : `<span class="fids-airline-name"${_nameStyle}>${_airlineDisplay}</span>`);
