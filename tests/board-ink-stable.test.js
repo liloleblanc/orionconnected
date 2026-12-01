@@ -186,9 +186,11 @@ test('the history fade holds 4.5:1 over any backdrop', () => {
 
 test('the Diverted strip and the custom palette green read', () => {
   const css = code(OVR);
-  const even = /tr\.row-diverted:nth-child\(even\) > td,[^{]*\{\s*background-color:\s*(#[0-9A-Fa-f]{6}) !important;/.exec(css);
-  assert.ok(even, 'the even Diverted strip is stated');
-  assert.ok(ratio([255, 255, 255], hex(even[1])) >= 4.5, `white on ${even[1]} is ${ratio([255, 255, 255], hex(even[1])).toFixed(2)}:1`);
+  // v24198 — one Diverted red on every row (it was two strips, odd and even)
+  const red = /tr\.row-diverted:nth-child\(n\) > td,[^{]*\{\s*background-color:\s*(#[0-9A-Fa-f]{6}) !important;/.exec(css);
+  assert.ok(red, 'the Diverted red is stated');
+  assert.ok(ratio([255, 255, 255], hex(red[1])) >= 4.5, `white on ${red[1]} is ${ratio([255, 255, 255], hex(red[1])).toFixed(2)}:1`);
+  assert.doesNotMatch(css, /tr\.row-diverted:nth-child\((odd|even)\)/, 'no second strip');
   const g = /_okEven\s*=\s*_pickSt\('#34d399', '(#[0-9A-Fa-f]{6})', _gEven\)/.exec(code(CORE));
   assert.ok(g, 'Early and Arrived keep a deep green for light stripes');
   for (const ground of ['#FFFFFF', '#E3EAF0', '#E8EEF2']) {
@@ -324,7 +326,7 @@ function cdpConnect(wsUrl) {
 
 // Fixture feed in the worker's shape, timed relative to now so every row sits
 // in the board's window: two departed, two delayed, a gate-closed row, a final
-// call, a cancelled row, two diverted rows (one lands on each stripe), plain
+// call, a cancelled row, two diverted rows (one at an odd place, one at an even), plain
 // rows on both stripes and four gate changes (seeded through the board's own
 // gate history, exactly as a real gate move is recorded): one on a plain row,
 // one on the gate-closed row and one on each Diverted row, all of which the
@@ -598,7 +600,7 @@ async function boardPass(t, chrome, palette) {
           wx: !!document.querySelector('#fidsTable .fids-cell-weather span'),
           page: typeof currentPage !== 'undefined' ? currentPage : -1, mode: typeof mode !== 'undefined' ? mode : '?' })`));
       } catch (e) { diag = String(e); }
-      assert.fail(palette + ' palette: the board never showed the fixture rows (delayed, departed, a gate-closed row, a plain row and a Diverted row with a gate change, a Diverted row on the even stripe, weather): ' + diag);
+      assert.fail(palette + ' palette: the board never showed the fixture rows (delayed, departed, a gate-closed row, a plain row and a Diverted row with a gate change, a Diverted row at an even place, weather): ' + diag);
     }
 
     const steps = [

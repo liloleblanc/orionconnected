@@ -235,17 +235,18 @@ test('the chooser: never the white set where white would vanish; otherwise the s
     ['#012846', '#FFFFFF', 'white', 'navy row'],
     ['#033F77', '#E8EEF5', 'white', 'navy stripe'],
     ['#00565A', '#FFFFFF', 'white', 'dark custom row'],
-    ['#D42341', '#FFFFFF', 'white', 'Cancelled'],
+    ['#A50D24', '#FFFFFF', 'white', 'Cancelled'],
     ['#A61B2B', '#FFFFFF', 'white', 'Diverted'],
+    ['#D42341', '#FFFFFF', 'white', 'a lighter red row'],
     ['#405160', '#E8EEF5', 'white', 'a faded history row on a dark board'],
     ['#3A80CB', '#F0F0F5', 'white', 'a mid-blue custom row inked light (white holds 4.2:1)'],
     // white holds under 3:1 on these: the white set would vanish
-    ['#EDBB00', '#0A2236', 'colour', 'Delayed, one stripe'],
+    ['#EDBB00', '#0A2236', 'colour', 'Delayed'],
     ['#E5A800', '#0A2236', 'colour', 'Delayed, darker'],
     ['#F28C00', '#0A2236', 'colour', 'Final call'],
     ['#A7BFA4', '#0A2236', 'colour', 'a faded Departed row on a light board'],
     ['#B4C0CC', '#0A2236', 'colour', 'mid-tone custom stripe'],
-    ['#F9D44C', '#0A2236', 'colour', 'Delayed, the other stripe'],
+    ['#F9D44C', '#0A2236', 'colour', 'a pale yellow row'],
     ['#FFFFFF', '#0A2236', 'colour', 'white row'],
     ['#B3F0FF', '#0A2236', 'colour', 'pale blue row'],
     ['#EBE6DA', '#4A3B2A', 'colour', 'cream row, brown text'],
@@ -416,13 +417,14 @@ test('each icon wears the drawing where half of each of its parts stands at 3:1,
       }
     }
   }
-  // red Cancelled: the white set as drawn, but the drawings with an orange part in the row's white
+  // a lighter red row (#D42341, the even Cancelled rows until v24198): the white set as drawn, but the
+  // drawings with an orange part in the row's white
   for (const n of NAMES) {
     const w = wear(rgb('#D42341'), WHITE_INK, n);
-    assert.deepEqual(w, warm.includes(n) ? { set: 'ink', ink: WHITE_INK } : { set: 'white' }, n + ' on Cancelled');
-    assert.ok(worn(w, n, rgb('#D42341')) >= 0.55, n + ' on Cancelled reads: ' + worn(w, n, rgb('#D42341')).toFixed(2));
+    assert.deepEqual(w, warm.includes(n) ? { set: 'ink', ink: WHITE_INK } : { set: 'white' }, n + ' on the lighter red');
+    assert.ok(worn(w, n, rgb('#D42341')) >= 0.55, n + ' on the lighter red reads: ' + worn(w, n, rgb('#D42341')).toFixed(2));
   }
-  assert.equal(wear(rgb('#D42341'), WHITE_INK, 'clear-day').set, 'ink', 'the orange sun on Cancelled, in white');
+  assert.equal(wear(rgb('#D42341'), WHITE_INK, 'clear-day').set, 'ink', 'the orange sun on the lighter red, in white');
   // the mid-tone grounds under white text: Moncton's blue and teal stripes, an
   // airline's blue, red, cyan, teal and gold. No second colour of either set
   // holds 3:1 there (the white set's orange 1.4 to 2.2, its grey 1.5 to 2.8;
@@ -468,7 +470,9 @@ test('every airline palette, every board preset and every status: what each icon
     }
   }
   for (const [name, t] of Object.entries(THEMES)) for (const k of ['rowOdd', 'rowEven']) cases.push(['theme ' + name + '.' + k, t[k], INK._fidsInk(t.rowText, t[k])]);
-  for (const [g, t] of [['#F9D44C', '#102437'], ['#EDBB00', '#102437'], ['#F28C00', '#102437'], ['#D42341', '#FFFFFF'], ['#A61B2B', '#FFFFFF'], ['#DA3544', '#FFFFFF']]) cases.push(['status ' + g, g, t]);
+  // the status rows, one colour each since v24198, and the lighter yellow and reds their even rows took until then
+  for (const [g, t] of [['#EDBB00', '#102437'], ['#F28C00', '#102437'], ['#A50D24', '#FFFFFF'], ['#A61B2B', '#FFFFFF']]) cases.push(['status ' + g, g, t]);
+  for (const [g, t] of [['#F9D44C', '#102437'], ['#D42341', '#FFFFFF'], ['#DA3544', '#FFFFFF']]) cases.push(['a status stripe until v24198 ' + g, g, t]);
   let n = 0, low = 1;
   const seen = { white: 0, colour: 0, own: 0, board: 0 };
   for (const [what, g, k] of cases) {
