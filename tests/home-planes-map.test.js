@@ -138,11 +138,12 @@ const SNAP = { now: 1795000000.5, receiver: 'on', heard: 2, aircraft: [{ hex: 'c
 const headersOf = (r) => [...r.headers.entries()].sort();
 
 // ── the host ──────────────────────────────────────────────────────────────
-test('adsb.orionconnected.com/ is the page from R2: no-store, noindex, a CSP of this origin only', async () => {
+test('acadiecentre.orionconnected.com/ and adsb.orionconnected.com/ are the page from R2: no-store, noindex, a CSP of this origin only', async () => {
   const w = await site();
   const { env, bucket, asked, ctx } = setup();
   await bucket.put('rx/page.html', '<!doctype html><title>Planes over Moncton</title>', { httpMetadata: { contentType: 'text/html; charset=utf-8' } });
-  for (const host of ['adsb.orionconnected.com', 'ADSB.OrionConnected.com', 'adsb.orionconnected.com.']) {
+  for (const host of ['acadiecentre.orionconnected.com', 'AcadieCentre.OrionConnected.com', 'acadiecentre.orionconnected.com.',
+    'adsb.orionconnected.com', 'ADSB.OrionConnected.com', 'adsb.orionconnected.com.']) {
     const r = await w.fetch(get('https://' + host + '/'), env, ctx);
     assert.equal(r.status, 200, host);
     assert.equal(await r.text(), '<!doctype html><title>Planes over Moncton</title>');
@@ -226,6 +227,8 @@ test('every other host gets "/" as before, and www and the bare domain keep the 
   const w = await site();
   for (const host of ['fids.orionconnected.com', 'yqm.orionconnected.com', 'orionconnected.ca', 'adsb.orionconnected.ca',
     'adsb.orionconnected.app', 'xadsb.orionconnected.com', 'adsb.orionconnected.com.example.com', 'fids-proxy.example.workers.dev',
+    'acadiecentre.orionconnected.ca', 'acadie.orionconnected.com', 'centre.orionconnected.com', 'xacadiecentre.orionconnected.com',
+    'acadiecentre.orionconnected.com.example.com',
     'fids.example.workers.dev', 'localhost']) {
     const { env, bucket, asked, ctx } = setup();
     await bucket.put('rx/page.html', 'PAGE');
@@ -876,7 +879,7 @@ test('the sender asks only the Worker, hexdb.io and the Canadian register: no fl
   const src = fs.readFileSync(PUSHER, 'utf8');
   assert.match(src.split('\n')[0], /^#!\/usr\/bin\/python3 -I$/);
   const hosts = [...src.matchAll(/https:\/\/([a-z0-9.-]+)/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(hosts)].sort(), ['adsb.orionconnected.com', 'hexdb.io', 'wwwapps.tc.gc.ca']);
+  assert.deepEqual([...new Set(hosts)].sort(), ['acadiecentre.orionconnected.com', 'hexdb.io', 'wwwapps.tc.gc.ca']);
   assert.doesNotMatch(src, /fr24|flightradar|\/adsb\/|workers\.dev\//i);
   assert.doesNotMatch(src, /\br_dst\b[^\n]*[:=]|"rssi"|'rssi'/, 'the receiver-relative fields are named in comments only');
   assert.match(src, /^NOT_DIRECT = \("mlat", "tisb", "adsr"\)$/m);

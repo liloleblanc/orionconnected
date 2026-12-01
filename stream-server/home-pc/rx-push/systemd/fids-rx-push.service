@@ -1,5 +1,5 @@
 [Unit]
-Description=Planes map: sends what the receiver hears to adsb.orionconnected.com
+Description=Planes map: sends what the receiver hears to acadiecentre.orionconnected.com
 # No dependency on fids-receiver: while it is stopped this sends an empty list
 # and the map says the receiver is off.
 After=network-online.target

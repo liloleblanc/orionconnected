@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """Sends what the ADS-B receiver hears to the planes map.
 
-The map is https://adsb.orionconnected.com/ : public, but linked from nowhere
+The map is https://acadiecentre.orionconnected.com/ : public, but linked from nowhere
 and not indexed. This reads the receiver's aircraft.json, keeps the planes
 whose position this receiver heard from the plane itself (no MLAT, TIS-B or
 ADS-R) in the last 30 s, with a few fields each, and sends that list to the

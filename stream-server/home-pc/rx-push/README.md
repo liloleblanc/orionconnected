@@ -1,9 +1,12 @@
-# Planes map: what the receiver hears, at adsb.orionconnected.com
+# Planes map: what the receiver hears, at acadiecentre.orionconnected.com
 
 A small program on the home PC, `fids-rx-push`, sends the planes the ADS-B
 receiver (`../receiver/`) hears to the board Worker, which shows them on a map:
 
-**<https://adsb.orionconnected.com/>**
+**<https://acadiecentre.orionconnected.com/>**
+
+Its first address, <https://adsb.orionconnected.com/>, shows the same map, so a
+link already sent keeps working.
 
 The map is **public but unlisted**: there is no login and no token, and anyone
 who has the address may look. It is linked from nowhere, and every answer asks
@@ -76,7 +79,7 @@ not browsers), with `Authorization: Bearer` and the push key:
 | `PUT /rx/page` (this `planes.html`, at most 512 KB) | `rx/page.html` |
 | `DELETE /rx/page` | removes both: the takedown |
 
-`adsb.orionconnected.com/` serves `rx/page.html` and `/now.json` serves
+On both addresses, `/` serves `rx/page.html` and `/now.json` serves
 `rx/now.json` (`workers/home-planes.js`). The page is sent when the program
 starts and whenever `/opt/fids-rx-push/planes.html` changes, so it is never in
 the public site folder. The Worker keeps only the SHA-256 of the key

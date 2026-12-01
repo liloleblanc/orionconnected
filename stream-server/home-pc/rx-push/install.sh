@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs the planes map sender on the home PC (Ubuntu 24.04). It sends what the
-# receiver hears to the map at https://adsb.orionconnected.com/ (public, but
+# receiver hears to the map at https://acadiecentre.orionconnected.com/ (public, but
 # linked from nowhere and not indexed) and uploads the map page itself.
 # Safe to run again. It opens no port, adds no web server and touches nothing of
 # the streams or of the receiver. It runs whether the receiver runs or not.
@@ -137,7 +137,7 @@ systemctl restart fids-rx-push.service
 
 cat <<'NEXT'
 
-Installed and running. The map: https://adsb.orionconnected.com/
+Installed and running. The map: https://acadiecentre.orionconnected.com/
   Its messages:   journalctl -u fids-rx-push
   Stop sending:   sudo systemctl disable --now fids-rx-push   (the map stays up and says its data is old)
   Take it down:   sudo bash install.sh --remove
