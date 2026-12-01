@@ -49,14 +49,27 @@ receiver was, not where it is.
 Never sent: where the receiver is, the range and bearing of a plane from it
 (`r_dst`, `r_dir`), the signal strength (`rssi`), message counts (the
 receiver's counter or a plane's own), MLAT, TIS-B and ADS-R positions. The
-map shows no range rings; the only
-distances on it are from Moncton airport (YQM), or, when a viewer turns on
-"Near me", from that viewer's own location. That location is worked out by the
-viewer's browser and stays there: the page never sends it, keeps only whether
-"Near me" is on (in the browser's `localStorage`), and draws no mark for it
-and never moves the map to it. A screenshot of the list with "Near me" on can
-still show roughly where it was taken, from the distances and directions to
-the planes on the map: the page says so in its footer.
+map shows no range rings; the only distances on it are from Moncton airport
+(YQM), or, when a viewer turns on "Near me", rough ones from that viewer.
+
+"Near me" asks the viewer's browser for its location on a click, and only
+then. The location stays in the page: it is never sent and never kept (not
+even whether "Near me" was on: it is off again on every visit), no mark is
+drawn for it and the map is never moved to it. A screenshot or a recording
+of the list must not show where it was made either, and exact distances to
+planes the map also shows would: three rows in whole km with a compass
+point pin it to under a kilometre, and a list sorted by distance, with 25
+planes, to a few hundred metres. So the page measures from the middle of
+the square of the map 0.05 degrees on a side (about 5.5 by 4 km around
+Moncton) that the viewer is in, never from the viewer; shows only bands
+(under 10 km, 10–25, 25–50, 50–100, over 100 km) with no direction; and
+puts the list in order by band, then by height, never by the distance
+itself. For a viewer who stays put, however long the list is watched, it
+tells no more than which square. It moves to the next square only once a
+reading is about 1 km into it, so readings that waver on an edge do not
+show where the edge is. While it is on, a line next to the button says to
+turn it off before sharing a screenshot. Used at home, that square is the
+home's: turn "Near me" off before the map is shown to anyone.
 
 The page also draws each plane's path while it is open (a thin line in the
 plane's altitude colour, at most 900 points, gone when the plane leaves the
