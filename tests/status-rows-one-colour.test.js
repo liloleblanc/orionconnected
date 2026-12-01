@@ -772,6 +772,50 @@ test('the palettes a board is given leave every status row to the grammar', () =
   assert.ok(zebras >= 6, zebras + ' zebra rules written at run time');
 });
 
+test('no note beside the rules still describes a second stripe of a status row', () => {
+  // The notes are read as much as the rules. A note that still names a colour
+  // the even rows of a status took, the odd or even rule of a status row, or
+  // a stripe of a Delayed, Cancelled or Diverted row sends the next edit
+  // after a stripe that is gone. Read in the notes of every stylesheet the
+  // two boards load, of the two pages, and of fids-core.js.
+  const RETIRED = { '#F9D44C': 'the yellow of the even Delayed rows', '#D42341': 'the red of the even Cancelled rows', '#DA3544': 'the red of the even Diverted rows' };
+  const PLACED = /row-(?:delayed|cancelled|diverted):nth-child\(\s*(?:odd|even|2n[^)]*)\)/i;
+  const STRIPED = /\b(?:delayed|cancelled|diverted)\b[^.;:\n]{0,40}\bstripes?\b|\bstripes?\b[^.;:\n]{0,40}\b(?:delayed|cancelled|diverted)\b/i;
+  const notes = [];
+  const blockNotes = (text, src) => {
+    let line = 1, from = 0;
+    for (const m of text.matchAll(/\/\*[\s\S]*?\*\//g)) {
+      for (let k = text.indexOf('\n', from); k >= 0 && k < m.index; k = text.indexOf('\n', k + 1)) line++;
+      from = m.index;
+      m[0].split('\n').forEach((l, i) => notes.push([src + ':' + (line + i), l]));
+    }
+  };
+  const lineNotes = (text, src) => text.split('\n').forEach((l, i) => { if (/^\s*\/\//.test(l)) notes.push([src + ':' + (i + 1), l]); });
+  const sheets = new Set();
+  for (const page of ['fids.html', 'bids.html']) {
+    const html = read(page);
+    blockNotes(html, page);
+    lineNotes(html, page);
+    for (const m of html.replace(/<script\b[\s\S]*?<\/script>|<!--[\s\S]*?-->/gi, '').matchAll(/<link\b[^>]*>/gi)) {
+      if (!/\brel=["']?stylesheet/i.test(m[0])) continue;
+      const href = (/\bhref=["']([^"']+)["']/.exec(m[0]) || [])[1];
+      if (href && !/^(https?:)?\/\//.test(href)) sheets.add(href.replace(/^\//, '').split('?')[0]);
+    }
+  }
+  for (const href of sheets) blockNotes(read(href), href);
+  blockNotes(CORE, 'js/fids-core.js');
+  lineNotes(CORE, 'js/fids-core.js');
+  const bad = [];
+  for (const [at, l] of notes) {
+    for (const [hex, what] of Object.entries(RETIRED)) if (l.toUpperCase().includes(hex)) bad.push(at + ' names ' + hex + ', ' + what + ' until v24198');
+    const placed = PLACED.exec(l);
+    if (placed) bad.push(at + ' names ' + placed[0] + ', a rule by place that v24198 took out');
+    if (STRIPED.test(l)) bad.push(at + ' gives a status row a stripe: ' + l.trim());
+  }
+  assert.ok(sheets.size >= 10 && notes.length > 20000, sheets.size + ' sheets, ' + notes.length + ' lines of notes read');
+  assert.deepEqual(bad, [], 'a note that still describes the second stripe of a status row');
+});
+
 test('the reader met no pseudo-class or media feature it does not know', () => {
   // (last: the sweeps above fill these)
   assert.deepEqual([...PSEUDO_UNKNOWN], [], 'teach the reader these pseudo-classes');

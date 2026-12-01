@@ -5611,7 +5611,7 @@ and on the row lines: they were too faint.
    the <td> with the background SHORTHAND and !important — which is opaque
    over the row's layer AND resets background-image to none. Two id-levels
    here to outrank the widest of those (html body.fids-light-board #fidsTable
-   tbody tr.row-cancelled:nth-child(even) td).
+   tbody tr.row-cancelled:nth-child(n) td).
 
    Why a SEPARATE, fainter file rather than a blend-mode change. Measured on
    the live yellow row with its dark ink:
@@ -5816,8 +5816,6 @@ All three, and the alignment is the one that makes it work.
        gate-closed #AEB7C1          7.70 -> 5.47      2.03 -> 2.86
      dark grounds, 0.48 ink                           white text
        cancelled   #A50D24                            7.83 -> 14.66
-       cancelled   #D42341                            5.10 -> 11.82
-       diverted    #A61B2B                            7.47 -> 14.25
        diverted    #A61B2B                            7.47 -> 14.25
        gate-closed #262D36                           13.90 -> 17.92
 

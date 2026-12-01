@@ -326,7 +326,7 @@ function cdpConnect(wsUrl) {
 
 // Fixture feed in the worker's shape, timed relative to now so every row sits
 // in the board's window: two departed, two delayed, a gate-closed row, a final
-// call, a cancelled row, two diverted rows (one lands on each stripe), plain
+// call, a cancelled row, two diverted rows (one at an odd place, one at an even), plain
 // rows on both stripes and four gate changes (seeded through the board's own
 // gate history, exactly as a real gate move is recorded): one on a plain row,
 // one on the gate-closed row and one on each Diverted row, all of which the
@@ -600,7 +600,7 @@ async function boardPass(t, chrome, palette) {
           wx: !!document.querySelector('#fidsTable .fids-cell-weather span'),
           page: typeof currentPage !== 'undefined' ? currentPage : -1, mode: typeof mode !== 'undefined' ? mode : '?' })`));
       } catch (e) { diag = String(e); }
-      assert.fail(palette + ' palette: the board never showed the fixture rows (delayed, departed, a gate-closed row, a plain row and a Diverted row with a gate change, a Diverted row on the even stripe, weather): ' + diag);
+      assert.fail(palette + ' palette: the board never showed the fixture rows (delayed, departed, a gate-closed row, a plain row and a Diverted row with a gate change, a Diverted row at an even place, weather): ' + diag);
     }
 
     const steps = [

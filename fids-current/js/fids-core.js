@@ -27747,7 +27747,7 @@ function _fidsRowInk(root) {
 //     the WCAG 2.2 floor for a graphic that must be made out, SC 1.4.11) the
 //     white set would vanish and the row calls for the colour set, whatever
 //     its text is inked: every ground lighter than a relative luminance of
-//     0.30 (both yellow Delayed stripes, orange Final call, every light or
+//     0.30 (the yellow of a Delayed row, orange Final call, every light or
 //     mid-light row, an airline's yellow, orange, lime or teal);
 //  2. otherwise the side the row's ink took: where the temperature beside the
 //     icon is darker than the ground (the board judged the ground light) the
@@ -37476,7 +37476,7 @@ var TILE_SKIP_WORDMARK_ONLY = new Set([]);
 // THE SQUARE NEVER SINKS INTO ITS ROW. That colour is where the square starts, on the board and in
 // the app. Where it would sink into the colour it actually sits on (CIEDE2000 under 20: the blues of
 // Juneyao, Arkia, AJet and five more on the blue rows of the teal themes, the blues and purples on
-// the slate of a closed gate, the reds on either stripe of a cancelled or diverted row), it is
+// the slate of a closed gate, the red of a cancelled row and the red of a diverted row), it is
 // stepped (_monoStep): its lightness first, away from the ground (lighter first on a dark ground,
 // darker first on a light one) and then the other way, 4 hundredths at a time, to the first that
 // stands clear by 20 with its white letters at 3 to 1 or better; where no lightness does, its hue

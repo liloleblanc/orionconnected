@@ -41,10 +41,17 @@ function fnSource(name) {
 const RULES_AT = CORE.indexOf('var FIDS_FIT_RULES = [');
 const RULES_SRC = CORE.slice(RULES_AT, CORE.indexOf('\n];', RULES_AT));
 // the one line of a rule, as an object (a helper it names, such as the
-// row height of _fxBoardCellH, stands in as an empty function)
-function ruleOf(selPrefix) {
-  const line = RULES_SRC.split('\n').find((l) => l.trim().startsWith("{ sel: '" + selPrefix));
-  assert.ok(line, 'FIDS_FIT_RULES must fit ' + selPrefix);
+// row height of _fxBoardCellH, stands in as an empty function). The rule is
+// found by its whole selector, or one selector of its list, read to the
+// closing quote: by its first letters alone, '.gcard .gc-t' (the card
+// times) would find '.gcard .gc-ttl' (the card title, the line above).
+function ruleOf(sel) {
+  const found = RULES_SRC.split('\n').filter((l) => {
+    const m = /^\s*\{ sel: '([^']*)'/.exec(l);
+    return !!m && (m[1] === sel || m[1].split(',').map((s) => s.trim()).includes(sel));
+  });
+  assert.equal(found.length, 1, 'FIDS_FIT_RULES must fit ' + sel + ' in one rule: ' + found.map((l) => l.trim().slice(0, 70)).join(' | '));
+  const line = found[0];
   const ctx = {};
   for (let k = 0; k < 8; k++) {
     try { return vm.runInNewContext('(' + line.trim().replace(/,$/, '') + ')', ctx); } catch (e) {
@@ -53,7 +60,7 @@ function ruleOf(selPrefix) {
       ctx[m[1]] = function () {};
     }
   }
-  throw new Error('the rule for ' + selPrefix + ' names too many helpers');
+  throw new Error('the rule for ' + sel + ' names too many helpers');
 }
 const TIME_RULE = ruleOf('#fidsTable tbody td.td-time, #fidsTable tbody td.td-time-rev');
 
@@ -154,8 +161,13 @@ test('only the times share a size: every other cell of the board is still fitted
   }
   // the hall board's times keep their own one size, per list (v24014)
   assert.equal(ruleOf('.b5 .b5-tm > .b5-t').group, '.b5-list');
-  // the gate's card times are fitted by their own box
-  assert.equal(ruleOf('.gcard .gc-t').group, undefined);
+  // the gate's card times are fitted by their own box: the times rule
+  // itself, not the card title rule above it
+  const cardTimes = ruleOf('.gcard .gc-t');
+  assert.equal(cardTimes.sel, '.gcard .gc-t', 'the card times rule');
+  assert.equal(cardTimes.box, '.gc-tcol');
+  assert.equal(cardTimes.group, undefined, 'the card times are fitted one by one');
+  assert.equal(ruleOf('.gcard .gc-ttl').sel, '.gcard .gc-ttl');
 });
 
 test('the next-day mark keeps its proportion to its time', () => {
