@@ -148,6 +148,7 @@ footer a { color: var(--muted); }
   'use strict';
 
   const POLL_MS = 3000;
+  const GONE_POLL_MS = 60000;  // no list at all (the map taken down): once a minute
   const OLD_AFTER_S = 120;
   const YQM = [46.1122, -64.6786];
   // The Maritimes, as a box centred on YQM: the first view shows all of it.
@@ -503,7 +504,7 @@ footer a { color: var(--muted); }
     }
     busy = false;
     showStatus();
-    if (!document.hidden) timer = setTimeout(tick, POLL_MS);
+    if (!document.hidden) timer = setTimeout(tick, state.reach === 'missing' ? GONE_POLL_MS : POLL_MS);
   }
 
   // A page out of view asks for nothing (and so does not keep the receiver

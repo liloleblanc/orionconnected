@@ -197,7 +197,7 @@ test('/now.json is the latest list, and a viewer is noted at most once a minute'
 test('no page or no list is a 404 that is never cached: the takedown state', async () => {
   const w = await site();
   await onClock(async () => {
-    const { env, ctx, asked } = setup();
+    const { env, ctx, asked, bucket, settle } = setup();
     for (const p of ['/', '/now.json']) {
       for (const method of ['GET', 'HEAD']) {
         const r = await w.fetch(get(ADSB + p, { method }), env, ctx);
@@ -206,6 +206,11 @@ test('no page or no list is a 404 that is never cached: the takedown state', asy
         await r.text();
       }
     }
+    await settle();
+    assert.deepEqual(bucket.writes, [], 'with no list, no viewer is noted: nothing is written');
+    // with no ctx either
+    await (await w.fetch(get(ADSB + '/now.json'), env)).text();
+    assert.deepEqual(bucket.writes, []);
     // a bucket that is missing, or that cannot answer, serves nothing either
     let r = await w.fetch(get(ADSB + '/'), { ASSETS: env.ASSETS }, ctx);
     assert.equal(r.status, 404);
@@ -385,7 +390,7 @@ test('a list over 256 KB is refused with 413, a bad one with 400, and neither is
 
 test('the page goes up with PUT (204), and the takedown removes it and the list: "/" is then a 404', async () => {
   const w = await site();
-  await withStandIn(() => onClock(async () => {
+  await withStandIn(() => onClock(async (clock) => {
     const { env, bucket, ctx, settle } = setup();
     const key = { Authorization: 'Bearer ' + STAND_IN };
     const html = '<!doctype html><title>Planes over Moncton</title><p>é</p>';
@@ -414,12 +419,18 @@ test('the page goes up with PUT (204), and the takedown removes it and the list:
     assert.equal(r.headers.get('Cache-Control'), 'no-store');
     assert.equal(bucket.store.has('rx/page.html'), false);
     assert.equal(bucket.store.has('rx/now.json'), false);
+    assert.equal(bucket.store.has('rx/watch'), false);
+    // a map still open somewhere keeps asking: past the once-a-minute note,
+    // and still nothing is written
+    clock.add(61000);
     for (const p of ['/', '/now.json']) {
       r = await w.fetch(get(ADSB + p), env, ctx);
       assert.equal(r.status, 404, p);
       assert.equal(r.headers.get('Cache-Control'), 'no-store', p);
       await r.text();
     }
+    await settle();
+    assert.deepEqual([...bucket.store.keys()], [], 'the takedown stays down: no viewer note written back');
   }));
 });
 
@@ -1202,9 +1213,12 @@ test('the page shows the planes it is sent, on the server clock, and says plainl
   await page.next();
   assert.equal(page.byId.statusText.textContent, 'The map is not publishing right now.');
   assert.equal(page.byId.age.textContent, '');
+  assert.equal(page.timeouts.length, 1);
+  assert.equal(page.timeouts[0].ms, 60000, 'taken down: asked once a minute, not every 3 s');
   page.answers.push(new TypeError('Failed to fetch'));
   await page.next();
   assert.equal(page.byId.statusText.textContent, 'Cannot reach the map. Trying again…');
+  assert.equal(page.timeouts[0].ms, 3000, 'anything but a 404: every 3 s again');
   page.answers.push(answer('{"now": "soon"}', server));
   await page.next();
   assert.equal(page.byId.statusText.textContent, 'The data could not be read. Trying again…');

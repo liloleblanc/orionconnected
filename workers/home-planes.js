@@ -17,8 +17,9 @@
 //     GET|HEAD /          rx/page.html, the map (no-store, noindex, a CSP
 //                         that allows this origin and nothing else)
 //     GET|HEAD /now.json  rx/now.json, the latest list (no-store, noindex);
-//                         also notes that somebody is watching (rx/watch,
-//                         written at most once a minute per isolate)
+//                         when there is one, also notes that somebody is
+//                         watching (rx/watch, written at most once a minute
+//                         per isolate)
 //     anything else       the site, exactly as on any host: the page needs
 //                         /mapcdn/leaflet.* and /tiles/osm/* from its origin
 //
@@ -98,9 +99,13 @@ export async function homePlanes(request, env, ctx) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return null;
   if (path === '/') return rxServe(request, env, RX_PAGE_KEY, RX_PAGE_HEADERS);
   if (path === '/now.json') {
-    const marking = rxMarkWatch(env, ctx);
     const res = await rxServe(request, env, RX_NOW_KEY, RX_DATA_HEADERS);
-    if (marking) await marking;
+    // Only a list that was served is somebody watching: with no list (taken
+    // down, or not sent yet) nothing is written and no pace is sped up.
+    if (res.status === 200) {
+      const marking = rxMarkWatch(env, ctx);
+      if (marking) await marking;
+    }
     return res;
   }
   return null;
