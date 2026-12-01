@@ -367,19 +367,39 @@ test('every logo is a file loaded through <img>: no SVG of a hotel is written in
   assert.doesNotMatch(SRC, /\.svg['"]\s*\)\s*\.then/);
 });
 
-test('a stacked lockup whose words are small at the common height takes the whole cell, shown as it is', () => {
+test('every logo of a list is one height: a stacked lockup no longer takes a bigger size of its own', () => {
+  // v24199 — ONE HEIGHT FOR EVERY LOGO OF A CARD. Asked: the logos must be one size; a hotel drawn
+  // bigger than the one under it reads as a preference. A stacked lockup (logo.fill in the data)
+  // took the whole cell, and every other logo was as tall as its own shape let it be. The data
+  // keeps its flag; nothing sizes by it any more.
   const filled = [];
   for (const doc of Object.values(DOCS)) for (const h of doc.hotels) if (h.logo && h.logo.fill) filled.push(h.id);
-  // Fredericton (v24175): the Delta (held back) and the Riverside Resort's stacked logo
-  assert.deepEqual(filled.sort(), ['algonquin-resort', 'comfort-hotel-bayers-lake', 'delta-beausejour', 'delta-dartmouth', 'delta-fredericton', 'delta-halifax-downtown', 'delta-prince-edward', 'fairholm', 'future-inns-halifax', 'halifax-tower-hotel', 'mill-river', 'riverside-resort', 'rodd-crowbush', 'suites-of-euston']);
-  assert.match(CSS, /\n\.hlc-img--fill\{ max-height:100%; \}\n/);
+  assert.ok(filled.includes('algonquin-resort'), 'the data still names the stacked lockups');
+  assert.doesNotMatch(CSS, /hlc-img--fill/);
+  assert.doesNotMatch(SRC, /hlc-img--fill|logo\.fill ?===/, 'nothing in the module sizes by the flag');
   const resort = views(build('YQM', ['en', 'fr'])).find((x) => x.includes('data-area="resort"'));
-  assert.match(resort, /<img class="hlc-img hlc-img--fill" alt="" decoding="async" src="\/logos\/hotels\/marriott\/the-algonquin-resort-1\.svg">/);
+  assert.match(resort, /<img class="hlc-img" alt="" decoding="async" src="\/logos\/hotels\/marriott\/the-algonquin-resort-1\.svg">/);
+  // one height for every logo of a card, times the one factor of the card, and no cap of its own;
+  // a logo too wide for its cell at that height is drawn whole, as wide as the cell (never cut)
+  const rule = CSS.match(/\n\.hlc-img\{([^}]*)\}/);
+  assert.ok(rule, 'the logo rule');
+  assert.match(rule[1], /height:calc\(62 \* var\(--hlc-px\) \* var\(--hlc-logo-fit, 1\)\);/);
+  assert.match(rule[1], /width:auto;/);
+  assert.match(rule[1], /max-width:100%;/);
+  assert.match(rule[1], /max-height:none;/);
+  assert.match(rule[1], /object-fit:contain;/);
+  assert.doesNotMatch(CSS.match(/\n\.hlc-logo\{([^}]*)\}/)[1], /overflow:hidden/, 'the cell clips no logo');
   // the file itself: no filter, no blend other than the JPEG multiply, no ground of its own
   assert.doesNotMatch(CSS, /\.hlc-img[^{]*\{[^}]*(filter|background|border|box-shadow)/);
-  // the app's list the same way, at its own size
-  assert.match(APP, /\.hl-logo img\.fill\{max-height:72px;\}/);
-  assert.match(APP, /\(\(h\.logo&&h\.logo\.fill===true\)\?' fill':''\)/);
+  // the card hotels of a hub page: one picture box height for the page
+  assert.match(CSS, /\.hlc-hub-pic\{[^}]*height:var\(--hlc-hub-logo-h, 100%\);/);
+  assert.equal(typeof H.logos, 'function');
+  // the app's lists the same way, at their own size
+  assert.match(APP, /\.hl-logo img\{display:block;height:calc\(46px \* var\(--hl-logo-fit, 1\)\);width:auto;min-width:0;max-width:100%;max-height:none;object-fit:contain;\}/);
+  assert.match(APP, /\.hl-logo\{flex:0 0 86px;display:flex;align-items:center;justify-content:center;padding:10px 9px;\}/, 'the cell clips no logo');
+  // the floor of an app list: the name of a hotel beside the logos (rule 1)
+  assert.match(APP, /\},\{min:fs>0&&h1>0\?fs\/h1:\.5\}\);/);
+  assert.doesNotMatch(APP, /img\.fill\{|logo\.fill ?===/, 'nor in the app');
 });
 
 test('the logo files come from official sources, each with its source on file', () => {

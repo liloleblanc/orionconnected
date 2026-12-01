@@ -4242,6 +4242,89 @@ function _fidsBrandGrowPx(have, dest, bw, bw0, k) {
   var g = Math.min(want, dest * (1 - 1 / k));
   return g > 0.5 ? g : 0;
 }
+// v24199 — EVERY MARK OF THE ROWS AT THE SIZE IT LOOKS, AND THE AIRLINE COLUMN AS WIDE AS THE
+// WIDEST OF THEM NEEDS. Asked: the logos must be one size, no airline drawn bigger than another.
+// Each lettering file of the rows is drawn at the height its own ink calls for (MARK_SIZE and
+// _markK, next to LOGO_INK): a long mark shorter, a short mark taller, so that AIR CANADA,
+// porter and WESTJET read as the same size. The slot of the lettering asks for the width the
+// widest mark the board can show takes at that height (--fids-wm-slot-need on the table, read
+// by the stylesheet), and the airline column takes it from Destination, which fits its names on
+// two lines and never cuts them. The board turns its pages of departures and of arrivals in one
+// column, so the width is the one the widest mark of every row of both directions needs
+// (_fidsBoardMarkRatio), and it stays the same from page to page. Destination gives a third of
+// its width at most; a mark wider still is drawn whole, as wide as the slot, and takes no other
+// mark down with it. At the sizes of MARK_SIZE every mark on file fits the slot the column
+// already has at 1920 and 1680, so the column keeps its width.
+var FIDS_MARK_DEST_SHARE = 1 / 3;
+function _fidsMarkGrowPx(have, need, dest) {
+  if (!(need > have + 0.5 && dest > 0)) return 0;
+  var g = Math.min(need - have, dest * FIDS_MARK_DEST_SHARE);
+  return g > 0.5 ? g : 0;
+}
+// The rows the board can show, of both directions: what render() pages through, the newest five
+// that have moved and the rows of the window ahead.
+function _fidsBoardRows(nowTs) {
+  var out = [];
+  try {
+    var d = (typeof data !== 'undefined' && data) ? data : null;
+    if (!d) return out;
+    ['dep', 'arr'].forEach(function (m) {
+      var all = d[m] || [];
+      var past = all.filter(function (f) { return _fidsBoardRowPlace(f, nowTs) === 'past'; })
+        .sort(function (a, b) { return b._sortTs - a._sortTs; }).slice(0, 5);
+      var live = all.filter(function (f) {
+        return !f._sortTs || (_fidsBoardRowPlace(f, nowTs) === 'live' && (f._sortTs - nowTs) <= LOOKAHEAD_HRS * 3600000);
+      });
+      out = out.concat(past, live);
+    });
+  } catch (e) {}
+  return out;
+}
+// The width, in em of the row text, of the widest file a row of this carrier can draw in the slot
+// of its lettering at the height it is drawn (_markK): its wordmark, both cuts, or a lockup that
+// is lettering alone (_fidsLockupIsWords). 0 when no file of it is known. Kept per code: the
+// files and their shapes do not change.
+var _FIDS_ROW_MARK_R = Object.create(null);
+function _fidsRowMarkRatio(code) {
+  var c = String(code || '').trim().toUpperCase();
+  if (!c) return 0;
+  if (c in _FIDS_ROW_MARK_R) return _FIDS_ROW_MARK_R[c];
+  var r = 0;
+  try {
+    var base = IATA_TO_WORDMARK[c], srcs = [];
+    if (base) srcs = [wordmarkSrc(base, 'light'), wordmarkSrc(base, 'dark')];
+    else {
+      var lk = mkLogo(c, '');
+      var m = _logoIsLockup(lk) && _fidsLockupIsWords(lk) ? /\ssrc="([^"]+)"/.exec(lk) : null;
+      if (m) srcs = [m[1]];
+    }
+    // v24199 — times the height the mark is drawn at (_markK), so this is its width in em
+    for (var i = 0; i < srcs.length; i++) { var a = _logoAspect(srcs[i]) * _markK(srcs[i]); if (a > r) r = a; }
+  } catch (e) { r = 0; }
+  _FIDS_ROW_MARK_R[c] = r;
+  return r;
+}
+// The widest mark the board can show in the slot of its lettering, over every row of both
+// directions (a row of Alaska flown as Hawaiian draws Hawaiian, as render() does).
+function _fidsBoardMarkRatio(nowTs) {
+  var r = 0;
+  try {
+    var rows = _fidsBoardRows(nowTs || Date.now());
+    var cur = ((document.getElementById('apSel') || {}).value || '');
+    var seen = Object.create(null);
+    for (var i = 0; i < rows.length; i++) {
+      var f = rows[i];
+      if (!f) continue;
+      var c = String(f.airline || '').trim().toUpperCase();
+      try { if (c === 'AS' && typeof isHawaiianBrandedFlight === 'function' && isHawaiianBrandedFlight(f, cur)) c = 'HA'; } catch (e1) {}
+      if (!c || seen[c]) continue;
+      seen[c] = 1;
+      var a = _fidsRowMarkRatio(c);
+      if (a > r) r = a;
+    }
+  } catch (e) {}
+  return r;
+}
 // v24186 — the key lives on the first col, not on the table: render() rebuilds
 // the colgroup on every Departures and Arrivals change, which drops the widths,
 // and with the key on the table a later pass under the same key returned early
@@ -4255,9 +4338,13 @@ function _fidsDestColumn() {
     if (!cols.length) return;
     var W = tbl.clientWidth || 0;
     var de = document.documentElement, bd = document.body;
+    // v24199 — and the widest mark the board can show (_fidsBoardMarkRatio): the
+    // column is worked out again when a carrier with a longer mark comes on the board
+    var markR = _fidsBoardMarkRatio(Date.now());
     var key = W + 'x' + (window.innerHeight || 0) + '|' + Array.prototype.map.call(cols, function (c) { return c.className; }).join(',')
       + '|' + de.className + '|' + (bd ? bd.className + '|' + (bd.getAttribute('data-fids-theme') || '') + '|' + (bd.getAttribute('data-fids-airline-style') || '')
-      + '|' + (bd.getAttribute('data-fids-logo-size') || '') + '|' + (bd.getAttribute('data-fids-airline-name') || '') : '');
+      + '|' + (bd.getAttribute('data-fids-logo-size') || '') + '|' + (bd.getAttribute('data-fids-airline-name') || '') : '')
+      + '|' + markR.toFixed(4);
     if (cols[0].__destColKey === key) return;
     cols[0].__destColKey = key;
     // v23998 — and the flight number keeps its stretched width too: at the
@@ -4266,6 +4353,7 @@ function _fidsDestColumn() {
     // and 1680x1050 ('EW97…', 'SM29…'; 160px on v23994, 138px here).
     var held = tbl.querySelectorAll('colgroup col.col-airline, colgroup col.col-flight, colgroup col.col-status');
     for (var i = 0; i < held.length; i++) held[i].style.removeProperty('width');
+    tbl.style.removeProperty('--fids-wm-slot-need');
     if (de.classList.contains('fids-portrait') || !(W > 0)) return;
     var sum = 0, term = false;
     for (var j = 0; j < cols.length; j++) {
@@ -4302,6 +4390,26 @@ function _fidsDestColumn() {
           parseFloat(bs.getPropertyValue('--fids-brand-w0')) || 0,
           parseFloat(bs.getPropertyValue('--fids-tier-k')) || 1);
         ws[ai] += grow;
+        // v24199 — the slot of the lettering takes the width the widest mark of the
+        // board needs at the row text (_fidsMarkGrowPx): the room the slot has in
+        // the column is the column less its padding, the square of the emblem and
+        // the gap after it
+        var slot = cell.querySelector('.fids-airline-wordmark-slot');
+        if (markR > 0 && slot) {
+          var sl = getComputedStyle(slot);
+          var fs = parseFloat(sl.fontSize) || 0;
+          var spad = (parseFloat(sl.paddingLeft) || 0) + (parseFloat(sl.paddingRight) || 0);
+          var tileEl = cell.querySelector('.fids-airline-logo'), rowEl = cell.querySelector('.fids-cell-airline');
+          var tile = tileEl ? (tileEl.offsetWidth || 0) : 0;
+          var gap = rowEl ? (parseFloat(getComputedStyle(rowEl).columnGap) || 0) : 0;
+          if (fs > 0) {
+            var need = markR * fs + spad;
+            var mg = _fidsMarkGrowPx(ws[ai] - pad - tile - gap, need, W - others - grow);
+            ws[ai] += mg;
+            grow += mg;
+            tbl.style.setProperty('--fids-wm-slot-need', need.toFixed(2) + 'px');
+          }
+        }
       }
     } catch (eG) { grow = 0; }
     if (s === 1 && !grow) return;
@@ -7772,12 +7880,12 @@ function _b5BoxAttr(src) {
   return s ? ' style="' + s + '"' : '';
 }
 // v24188 — THE EMBLEM HAS THE SHAPE OF ITS FILE BEFORE THE FILE HAS LOADED. The line
-// sizes it as it always did (one line high, as wide as the picture up to 1.6 of that,
+// sizes it as it always did (one line high, as wide as the picture, v24199 no cap,
 // baggage-display.css); an img with no size of its own was no wider than nothing
 // until its file had loaded, then pushed the lettering and the flight number after it
 // to the right. The img takes aspect-ratio auto R from LOGO_ASPECT, R until the picture
 // is in and the picture itself after, so its box is that size from the first frame:
-// El Al, a mark twice as wide as it is tall, 1.6 em; the WestJet leaf of Encore 1.19 em;
+// El Al, a mark twice as wide as it is tall, 1.99 em; the WestJet leaf of Encore 1.19 em;
 // Avelo 0.55 em; a square tile 1 em. A picture the table does not hold is a square until
 // it loads, never a box of no width. A monogram is type, sized at once, and kept as is.
 function _b5EmbBox(html) {
@@ -8026,27 +8134,46 @@ function _b5WmFail(img) {
 // A wide wordmark that would run past its cell takes the city and the flight
 // number down with it, by the same step, so the mark stays at the city's size
 // (rule 1) and nothing runs over the time beside it.
-// v24188 — one line at a time (_b5RowFit): _b5Render fits every line as it is
-// drawn, and the load of each lettering fits its line again (_b5WmFit), which
+// v24188 — fitted as it is drawn: _b5Render fits the hall as its lines are
+// drawn, and the load of each lettering fits it again (_b5WmFit), which
 // changes nothing where the box had its shape already.
+// v24199 — ONE STEP FOR THE WHOLE HALL. The step was taken line by line, so
+// the line of one wide wordmark was drawn smaller than every other line: its
+// mark, its city and its flight number. Now the hall takes the step its widest
+// line needs, the same on every line of every page (_b5HallFit), so every mark
+// and every city of the hall stay one size. _b5RowFit says what one line needs
+// (its own step where it fits).
 function _b5RowFit(row) {
   try {
     var main = row && row.querySelector('.b5-main'), l1 = row && row.querySelector('.b5-l1');
-    if (!main || !l1) return false;
+    if (!main || !l1) return 1;
     var k = parseFloat(row.style.getPropertyValue('--b5-k')) || 1;
     var need = l1.scrollWidth, room = main.clientWidth;
-    if (need > room + 1 && room > 0) {
-      row.style.setProperty('--b5-k', Math.max(0.5, k * room / need).toFixed(3));
-      var fx = row.querySelectorAll('.fx-fit');
-      for (var i = 0; i < fx.length; i++) fx[i].__fxKey = null;
-      if (typeof _fidsSchedulePairPass === 'function') _fidsSchedulePairPass();
-      return true;
+    return (need > room + 1 && room > 0) ? k * room / need : k;
+  } catch (e) { return 1; }
+}
+function _b5HallFit(root) {
+  try {
+    var rows = root ? root.querySelectorAll('.b5-row') : [];
+    if (!rows || !rows.length) return 1;
+    var k = 1;
+    for (var i = 0; i < rows.length; i++) { var r = _b5RowFit(rows[i]); if (r < k) k = r; }
+    k = Math.max(0.5, k);
+    var v = k < 1 ? k.toFixed(3) : '', changed = false;
+    for (var j = 0; j < rows.length; j++) {
+      if (rows[j].style.getPropertyValue('--b5-k') === v) continue;
+      if (v) rows[j].style.setProperty('--b5-k', v);
+      else rows[j].style.removeProperty('--b5-k');
+      changed = true;
+      var fx = rows[j].querySelectorAll('.fx-fit');
+      for (var q = 0; q < fx.length; q++) fx[q].__fxKey = null;
     }
-  } catch (e) {}
-  return false;
+    if (changed && typeof _fidsSchedulePairPass === 'function') _fidsSchedulePairPass();
+    return k;
+  } catch (e) { return 1; }
 }
 function _b5WmFit(img) {
-  try { _b5RowFit(img && img.closest('.b5-row')); } catch (e) {}
+  try { _b5HallFit(img && img.closest('.b5')); } catch (e) {}
 }
 try { if (typeof window !== 'undefined') { window._b5WmFail = _b5WmFail; window._b5WmFit = _b5WmFit; } } catch (e) {}
 // The strip keeps the later flights that fit whole, and drops the rest whole.
@@ -8128,7 +8255,8 @@ function _b5Render(view, iata, now) {
   // load (only one already in the cache was fitted here), so the line was first
   // drawn too wide and then taken down. The load still fits its line again
   // (_b5WmFit, onload): the backstop for a file the table does not hold.
-  try { var b5rows = view.querySelectorAll('.b5-row'); for (var ri = 0; ri < b5rows.length; ri++) _b5RowFit(b5rows[ri]); } catch (eW) {}
+  // v24199 — the hall takes one step, the one its widest line needs (_b5HallFit)
+  try { _b5HallFit(view); } catch (eW) {}
   _b5AskWx(view, iata);
   if (!view._b5Resize) {
     view._b5Resize = true;
@@ -13755,10 +13883,17 @@ function renderMobileBaggageHtml(ctx) {
           : fidsEscHtml(stTxt);
         // (a row with no code: formatCityIata as on the board's rows, see render())
         const cityDisplay = f._locIata ? formatCityIata(f.origin || f.dest || f._locIata, f._locIata, lang) : formatCityIata(f.origin || '—', '', lang);
-        const _logoHtml = (mkLogo(f.airline, f._airlineName) || '').replace(/<img /g, '<img style="max-width:84px;max-height:34px;height:auto;width:auto;object-fit:contain;" ');
+        // v24199 — every logo of the list one height, the 34px of its line, times
+        // the one factor of the list (_mobileBagLogoFit); the box of the legacy
+        // full-logo rule (54px tall at least) no longer reaches it, nor the
+        // 120px cap of the phone stylesheet on every logo picture (inline and
+        // important, so it outranks it): a lockup (Sunwing, Encore) was held to
+        // 120px there and drawn shorter than the rest. A monogram (a carrier
+        // with no art) is one square of the same height (fids.css, .mb-logo).
+        const _logoHtml = (mkLogo(f.airline, f._airlineName) || '').replace(/<img /g, '<img style="height:calc(34px * var(--mb-logo-fit, 1));min-height:0;max-height:none !important;width:auto;min-width:0;max-width:100% !important;object-fit:contain;margin:0;" ');
         return '<div style="background:' + T.card + ';border:1px solid ' + T.line + ';border-radius:12px;padding:14px 16px;margin-bottom:10px;">'
              +   '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">'
-             +     '<div style="height:34px;display:flex;align-items:center;">' + _logoHtml + '</div>'
+             +     '<div class="mb-logo" style="height:34px;display:flex;align-items:center;min-width:0;">' + _logoHtml + '</div>'
              // status as plain coloured text — no pill
              +     '<div style="font-size:13px;font-weight:800;letter-spacing:1px;text-transform: none;text-align:end;color:' + stColorFor(f.status) + ';">' + _mStHtml + '</div>'
              +   '</div>'
@@ -13802,6 +13937,22 @@ function renderMobileBaggageHtml(ctx) {
     // bottom nav (Back / Search)
     + _mobileNavHtml(T)
     + '</div>';
+}
+// v24199 — THE PHONE BAGS LIST: EVERY LOGO ONE HEIGHT, the 34px of its line,
+// times --mb-logo-fit on the view, the one factor of the list (_logoListFit).
+// The room of a logo is the top line of its card less the status beside it.
+function _mobileBagLogoRoom(img) {
+  try {
+    var box = img.closest('.mb-logo'), line = box && box.parentElement;
+    if (!line) return _logoListRoom(img);
+    var st = box.nextElementSibling;
+    var w = line.clientWidth - (st ? st.offsetWidth + 12 : 0);
+    return w > 0 ? w : 0;
+  } catch (e) { return 0; }
+}
+function _mobileBagLogoFit(view) {
+  if (!view) return 1;
+  return _logoListFit(view, '--mb-logo-fit', '.mb-logo > img', _mobileBagLogoRoom, function () { _mobileBagLogoFit(view); });
 }
 
 // ── The phone gate's airline logo, on its header's own ground ──────────────
@@ -20785,7 +20936,7 @@ function _buildV2MapCol(ctx, vars) {
         // The clip is re-rendered with cleanplate5.swift: the clouds that pass behind the removed
         // aircraft are carried through from the frames where they show, so they keep moving and keep
         // their texture (the first render's per-frame fill smeared them into a glow).
-        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24198" src="/textures/gate-sky-shelf.mp4?v=24198" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24199" src="/textures/gate-sky-shelf.mp4?v=24199" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
         +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
         +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
         +   (_acImg
@@ -20829,7 +20980,7 @@ function _buildV2MapCol(ctx, vars) {
     _aircraftBlock =
         '<div class="v2-rc-shelf v2-rc-shelf-illus"' + _acSkyDelayStyle() + '>'
       +   '<div id="gateCloudsBg"></div>'
-      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24198" src="/textures/gate-sky-shelf.mp4?v=24198" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24199" src="/textures/gate-sky-shelf.mp4?v=24199" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
       +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
       +   _fallbackHold
@@ -22033,7 +22184,7 @@ function uxgGateHtml(ctx) {
       _bwMid = '<span class="g8-bw-u100" aria-hidden="true"' + _u100T + '></span>'
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
-        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24198" width="212" height="161" alt="">';
+        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24199" width="212" height="161" alt="">';
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
@@ -28162,6 +28313,33 @@ function _fidsAirportLogoFit() {
   } catch (e) {}
 }
 
+// v24199 — A LOCKUP THAT IS LETTERING ALONE IS DRAWN IN THE SLOT OF THE LETTERING, AT THE ONE
+// HEIGHT. A carrier whose only art is a lockup (its name and its colours in one file, Sunwing)
+// had it squeezed into the square of the tile, the height of its letters a quarter of every
+// other carrier on the board. On a row that shows lettering, such a lockup now stands in the
+// slot of the lettering, at the height of every wordmark, and the square is left empty, as for
+// a carrier with no tile; the column is made wide enough for it with the wordmarks
+// (_fidsBoardMarkRatio). Only the class changes, so the rules of the square no longer reach it.
+// The slot carries words only (v23350): a lockup with a symbol in it (WestJet Encore, the leaf
+// between WESTJET and encore) is not lettering alone and never goes there; its row takes the
+// square mark the belt draws for it and types the name beside it (_beltLogo). The files that
+// are lettering alone are named here, by what is drawn in them. On an emblem-only board a
+// lockup stays in the square, the one mark such a row shows.
+var ROW_LOCKUP_WORDS = [
+  '/logos/airlines/canadian/sunwing/Sunwing-Logo-Colour.png',
+  '/logos/airlines/canadian/sunwing/Sunwing-Logo-White.png'
+];
+function _fidsLockupIsWords(logoHtml) {
+  var m = /\ssrc="([^"]+)"/.exec(String(logoHtml || ''));
+  if (!m) return false;
+  var p = m[1].split('#')[0].split('?')[0];
+  return ROW_LOCKUP_WORDS.indexOf(p) >= 0;
+}
+function _fidsRowLockup(logoHtml) {
+  // v24199 — at the size it looks, as every wordmark of the rows (_markKStyle)
+  var m = /\ssrc="([^"]+)"/.exec(String(logoHtml || ''));
+  return String(logoHtml || '').replace(/^<img class="full-logo"/, '<img class="fids-airline-lockup"' + (m ? _markKStyle(m[1]) : ''));
+}
 function boardAutofit(full) {
   try {
     // BANNER TITLE ('Retrait des bagages' + bag icon spilling out of the
@@ -28434,32 +28612,12 @@ function boardAutofit(full) {
         } catch (e) {}
       }
     }
-    // WORDMARK BACKSTOP — 'jetBlu' kept getting cut on the live board even
-    // after fresh stylesheets: whatever mis-sizes a mark (missing data-code,
-    // per-airport slot vars), the drawn artwork must never exceed its slot.
-    try {
-      document.querySelectorAll('#fidsTable .fids-airline-wordmark').forEach(function (img) {
-        if (!img.naturalWidth || !img.naturalHeight) return;
-        var slot = img.closest('.fids-airline-wordmark-slot'); if (!slot) return;
-        // v24186 — undo this backstop own earlier cap first: it only ever shrank,
-        // so a mark capped against a narrower column (before the stretch, or on a
-        // smaller tier) stayed small until the rows were rebuilt
-        if (img.dataset.wmCap) {
-          img.style.removeProperty('height');
-          img.style.removeProperty('max-height');
-          delete img.dataset.wmCap;
-        }
-        var scs = getComputedStyle(slot);
-        var availW = slot.clientWidth - (parseFloat(scs.paddingLeft) || 0) - (parseFloat(scs.paddingRight) || 0);
-        if (availW < 20) return;
-        var maxH = Math.floor(availW * img.naturalHeight / img.naturalWidth);
-        if (img.clientHeight > maxH) {
-          img.style.setProperty('height', maxH + 'px', 'important');
-          img.style.setProperty('max-height', maxH + 'px', 'important');
-          img.dataset.wmCap = '1';
-        }
-      });
-    } catch (e) {}
+    // v24199 — EVERY MARK AT THE SIZE IT LOOKS. The backstop that stood here
+    // capped a wordmark too wide for its slot by itself, one mark at a time.
+    // Every mark now has the height its own ink calls for (_markK), and the
+    // airline column is as wide as the widest mark of the board needs
+    // (_fidsDestColumn); a mark wider than Destination can make room for is
+    // drawn whole as wide as its slot, and no mark is capped by a script.
     var list = document.querySelector('.bidsv2-flight-list');
     if (BOARD_AUTOFIT_ENABLED && list && list.offsetParent) {
       // The ROW is the law and the TEXT serves it (a standing rule for
@@ -31396,6 +31554,8 @@ const gView = document.getElementById('gateView');
     var _isMobileBag = (window.innerWidth || document.documentElement.clientWidth) < 700;
     if (_isMobileBag) {
       bView.innerHTML = renderMobileBaggageHtml({ arrFlights, iata, subScreenVal, dateDisplay, timeStr });
+      // v24199 — every logo of the list at one height (_mobileBagLogoFit)
+      try { _mobileBagLogoFit(bView); } catch (eMb) {}
       setGateBg(document.getElementById('bagBgDiv'), iata);
       return;
     }
@@ -31901,13 +32061,13 @@ const gView = document.getElementById('gateView');
                 const _b3WmOne = '';   // v23350 — lockups are not wordmarks; see the note on the main board
                 // v23967 — the Delayed bar is yellow with navy lettering, so its
                 // wordmark takes the dark artwork, as the bidsv2 row below does.
-                // v24003 — a lockup set on two lines (Air Inuit) is read once
-                // and drawn taller, so its tallest line matches a one-line
-                // wordmark: _wmStackOnLoad / _wmStackAttrs, next to wordmarkSrc.
+                // v24199 — every wordmark of the belt is one height, a lockup
+                // set on two lines (Air Inuit) too: it is no longer drawn
+                // taller than the rest (_bidsWordmarkFit, ONE HEIGHT FOR EVERY
+                // LOGO IN A LIST next to LOGO_ASPECT).
                 const _b3Src = _bWmBase ? wordmarkSrc(_bWmBase, isDelayed ? 'dark' : 'light') : '';
-                const _b3Stack = _wmStackAttrs(_b3Src);
                 const _b3Wm = _bidsEmblemOnly ? '' : ((_bWmBase && !_bTypesName)
-                  ? '<img class="b3-wordmark' + _b3Stack.cls + '"' + _b3Stack.style + ' alt="' + _bSafeName + '" src="' + _b3Src + '" onload="_wmStackOnLoad(this)" onerror="this.outerHTML=\'<div class=&quot;b3-airline-name&quot;>' + _bSafeName + '</div>\'">'
+                  ? '<img class="b3-wordmark" alt="' + _bSafeName + '" src="' + _b3Src + '" onerror="this.outerHTML=\'<div class=&quot;b3-airline-name&quot;>' + _bSafeName + '</div>\'">'
                   : _b3WmOne
                   ? '<img class="b3-wordmark fids-wm-mono" alt="' + _bSafeName + '" src="' + _b3WmOne + '">'
                   : '<div class="b3-airline-name">' + fidsEscHtml(airlineName) + '</div>');
@@ -31974,6 +32134,8 @@ Bilingual baggage-hall messages loop in a
     try { _b3FitList(bView); _b3FitBeltNumber(); } catch (e) {}
     // the monogram square of the belt sign, off the bar of its belt (_monogramFit)
     try { _monogramFit(bView); } catch (e) {}
+    // v24199 — and every wordmark of the belt at one height, every page of it (_bidsWordmarkFit)
+    try { _bidsWordmarkFit(bView, arrFlights); } catch (e) {}
 
     // ── POST-RENDER MEASUREMENT: figure out how many rows actually fit ──
     // v218.36. Run on next animation frame so layout has settled. If the
@@ -32039,6 +32201,43 @@ Bilingual baggage-hall messages loop in a
       });
     } catch (_e) {}
   }
+}
+
+// v24199 — THE WORDMARKS OF A BELT ARE ONE HEIGHT. The bars of the belt sign
+// (.b3-wordmark, 22 units) and the rows of the older belt screen
+// (.bidsv2-airline-wordmark) draw every carrier at one height, times
+// --bids-wm-fit on the view: one factor for the belt, every flight of it on
+// every page (flights, read once per render: the ratios of their lettering),
+// so a mark too wide for its place takes every mark of the belt down with it
+// and no mark changes size from one page to the next (_logoListFit). The
+// floor is the typed name of a bar, 16 units of the 22 (rule 1): a mark that
+// would have to be drawn smaller than that to fit (Boliviana, Air New
+// Zealand) is drawn whole, as wide as its place, and takes no other mark
+// down. The heights per carrier and the taller two-line lockup are gone.
+var BIDS_WM_K_MIN = 16 / 22;
+function _bidsWmRatios(flights) {
+  var out = [], seen = Object.create(null);
+  try {
+    for (var i = 0; i < (flights || []).length; i++) {
+      var c = String((flights[i] && flights[i].airline) || '').trim().toUpperCase();
+      if (!c || seen[c]) continue;
+      seen[c] = 1;
+      var base = IATA_TO_WORDMARK[c];
+      if (!base) continue;
+      var r = Math.max(_logoAspect(wordmarkSrc(base, 'light')), _logoAspect(wordmarkSrc(base, 'dark')));
+      if (r > 0) out.push(r);
+    }
+  } catch (e) {}
+  return out;
+}
+function _bidsWordmarkFit(view, flights) {
+  try {
+    var v = view || document.getElementById('baggageView');
+    if (!v) return 1;
+    if (flights) v.__bidsWmMore = _bidsWmRatios(flights);
+    return _logoListFit(v, '--bids-wm-fit', '.b3-wordmark, .bidsv2-airline-wordmark', null,
+      function () { _bidsWordmarkFit(v); }, { min: BIDS_WM_K_MIN, more: v.__bidsWmMore });
+  } catch (e) { return 1; }
 }
 
 // v23329 — THE b3 BAGGAGE BARS SCALE WITH THEIR LIST. The bar is a 1141px
@@ -36660,7 +36859,7 @@ function _logoIsLockup(html) {
   return /data-logo-set="wordmark"/.test(String(html || ''));
 }
 // THE BELT HAS NO WIDE SLOT, SO IT DRAWS NO LOCKUP. Its mark slots are narrow: the emblem of
-// the hall belt is one line of text high and as wide as its picture up to 1.6 of that, its box
+// the hall belt is one line of text high and as wide as its picture (v24199: no cap), its box
 // reserved from the shape of the file before the picture loads (_b5EmbBox, LOGO_ASPECT), its
 // tags are squares, and the tile of a belt row is a square. A lockup four times as wide as it
 // is tall came out a quarter of the height of the flight number beside it, and with the typed
@@ -37170,120 +37369,375 @@ function _logoBoxStyle(src) {
 }
 try { if (typeof window !== 'undefined') { window._logoAspect = _logoAspect; window._logoBoxStyle = _logoBoxStyle; } } catch (e) {}
 
-// v24003 — A LOCKUP SET ON TWO LINES GETS A TALLER SLOT ON THE BELT.
+// v24199 — EVERY MARK OF THE ROWS AT THE SIZE IT LOOKS, NOT AT THE HEIGHT OF ITS BOX.
 //
-// The belt's bar (.b3-wordmark) draws every carrier's lettering 22 units
-// tall. For a one-line wordmark (AIR CANADA, porter, WESTJET) that is the
-// height of its letters. Air Inuit's lockup is two lines, its syllabics over
-// "Air Inuit", so each line got about half of the 22 and the carrier's name
-// read at half the size of every other carrier's on the same belt.
+// Asked: the logos must be one size, no airline drawn bigger than another. Drawn at
+// one height, they were not: AIR CANADA, eleven times as wide as it is tall, ran
+// right across the column while porter, three times as wide, took a third of it,
+// and every all-capital mark (Air France, British Airways) read as the biggest on
+// the board. How big a mark looks depends on its length and on its ink, not on the
+// height of its box. So each lettering file of the rows has its own height, worked
+// out from the file itself by one rule for every carrier, the same on every board:
 //
-// The rule reads the artwork, not a list of carriers. The first time a file
-// is drawn, its rows are read off a canvas (_wmLineProfile) and its lines of
-// lettering are counted (_wmLinesK). A file with two lines or more is drawn so
-// that its TALLEST line is as tall as the slot a one-line wordmark gets, up to
-// twice the slot, the room the bar has beside the flight number. The answer is
-// kept per file, so every later render writes it into the markup and nothing
-// moves; only the very first draw of a file, on a board's first render, can
-// show it at the one-line height for a frame.
+//   ink height, in em of the row text = ref * (ar / 5) ^ -a * (d / 0.38) ^ -b,
+//   held between min and max
 //
-// Only compact art is read (narrower than WM_STACK_MAX_AR): two lines take
-// about half the width of one, and the widest two-line lockup the belt draws
-// is Pacific Coastal's, 3.75:1, while one-line wordmarks mostly run from 4.5:1
-// (WESTJET) to 11:1 (AIR CANADA). The shape alone cannot decide, though:
-// flair (2.44:1) and LOT (2.46:1) are one line, between ITA Airways (2.39:1)
-// and the American Airlines lockup (2.61:1), which are two. So inside that
-// gate the lines themselves decide:
-//   - a GAP row has ink over less than a tenth of the width, spanning less
-//     than 40% of it: nothing at all, or a narrow mark (an i's dot, an
-//     ascender, one stroke between the lines);
-//   - a LINE is a run of rows between gaps, at least 8% of the art tall, whose
-//     widest row spans 40% of the width and whose densest row covers a
-//     quarter of it. The bands that are not lines cover at most 18% of a row
-//     (the h and the i's dot over "chair" 14%, the arc of North Star's
-//     roundel 18%); a lockup's second line covers 33% (discover's
-//     "airlines") to 64% (GOL's line under its name).
-// On the belt's catalogue this marks Air Inuit, ITA Airways, Discover, Qatar
-// Airways, Pacific Coastal, GOL and the American Airlines lockup, and no
-// one-line wordmark. helvetic's small "airways" (30% of the width, 23% of a
-// row) is a tag under one line, not a second line. tests/belt-stacked-
-// lockup.test.js holds every belt file's rows, as this reads them, and pins
-// all of that.
-var WM_STACK_MAX_AR = 4;   // only art narrower than 4:1 is read
-var WM_STACK_MAX_K = 2;    // never more than twice the one-line slot
-var _WM_STACK_K = {};      // artwork path (no query) -> slot multiplier; 1 = one line
-function _wmArtKey(src) {
-  return String(src || '').split('#')[0].split('?')[0];
+// where ar is how many times as wide as tall the ink is and d how much of its box
+// the ink covers (LOGO_INK, measured by scripts/logo-aspect/ink.mjs). A mark five
+// times as wide as tall with an ordinary weight of ink (d 0.38) is ref tall; a
+// longer mark is shorter and a shorter mark taller (a, between 0.5, the same area
+// for every mark, and 1, the same width), a heavier mark a little shorter and a
+// lighter one a little taller (b). At the 28px row text of 1920: AIR CANADA 14px
+// tall and 157px long, PAL airlines 23px and 145px, porter 30px and 92px, WESTJET
+// 25px and 116px, Air Transat 20px and 125px. The height of the file box is the
+// ink height over th, so a file with room above and below its letters gets its
+// letters to the same size. A file the table does not hold is drawn 1em tall.
+// The width each mark takes (its ratio times its height) is what the slot of the
+// lettering asks of the column (_fidsRowMarkRatio).
+// logo-ink-table:start (written by scripts/logo-aspect/ink.mjs from the files, never by hand)
+const LOGO_INK = {
+  '/logos/airlines/asian-other/NZ-wordmark-dark.svg': [12.986, 0.348, 1],
+  '/logos/airlines/asian-other/NZ-wordmark-light.svg': [12.986, 0.348, 1],
+  '/logos/airlines/asian-other/aeromexico-wordmark-color.svg': [9.049, 0.467, 1],
+  '/logos/airlines/asian-other/aeromexico-wordmark-light.svg': [9.049, 0.467, 1],
+  '/logos/airlines/asian-other/arajet-wordmark-dark.svg': [1.899, 0.322, 1],
+  '/logos/airlines/asian-other/arajet-wordmark-light.svg': [1.899, 0.322, 1],
+  '/logos/airlines/asian-other/avianca-wordmark-color.svg': [4.398, 0.412, 1],
+  '/logos/airlines/asian-other/avianca-wordmark-light.svg': [4.398, 0.412, 1],
+  '/logos/airlines/asian-other/bahamasair-wordmark-dark.svg': [7.048, 0.435, 0.979],
+  '/logos/airlines/asian-other/bahamasair-wordmark-light.svg': [7.048, 0.435, 0.979],
+  '/logos/airlines/asian-other/boliviana-wordmark-color.svg': [15.812, 0.299, 0.983],
+  '/logos/airlines/asian-other/boliviana-wordmark-light.svg': [15.812, 0.299, 0.983],
+  '/logos/airlines/asian-other/caribbean-wordmark-color.png': [9.276, 0.426, 0.9],
+  '/logos/airlines/asian-other/caribbean-wordmark-light.png': [9.276, 0.447, 0.9],
+  '/logos/airlines/asian-other/copa-wordmark-color.svg': [8.199, 0.334, 0.975],
+  '/logos/airlines/asian-other/copa-wordmark-light.svg': [8.199, 0.334, 0.975],
+  '/logos/airlines/asian-other/emirates-wordmark-dark.svg': [4.923, 0.38, 1],
+  '/logos/airlines/asian-other/emirates-wordmark-light.svg': [4.923, 0.38, 1],
+  '/logos/airlines/asian-other/etihad-wordmark-dark.svg': [7.865, 0.401, 1],
+  '/logos/airlines/asian-other/etihad-wordmark-light.svg': [7.865, 0.401, 1],
+  '/logos/airlines/asian-other/gol-wordmark-color.svg': [1.88, 0.498, 1],
+  '/logos/airlines/asian-other/gol-wordmark-light.svg': [1.88, 0.498, 1],
+  '/logos/airlines/asian-other/latam-wordmark-color.svg': [6.722, 0.465, 0.975],
+  '/logos/airlines/asian-other/latam-wordmark-light.svg': [6.722, 0.465, 0.975],
+  '/logos/airlines/asian-other/qatar-airways-wordmark-dark.svg': [3.106, 0.306, 1],
+  '/logos/airlines/asian-other/qatar-airways-wordmark-light.svg': [3.106, 0.306, 1],
+  '/logos/airlines/asian-other/vivaaerobus-wordmark-color.svg': [2.66, 0.303, 0.983],
+  '/logos/airlines/asian-other/vivaaerobus-wordmark-light.svg': [2.66, 0.303, 0.983],
+  '/logos/airlines/asian-other/volaris-wordmark-color.svg': [4.202, 0.384, 0.983],
+  '/logos/airlines/asian-other/volaris-wordmark-light.svg': [4.202, 0.384, 0.983],
+  '/logos/airlines/canadian-regional/air-creebec-wordmark-dark.svg': [6.754, 0.317, 1],
+  '/logos/airlines/canadian-regional/air-creebec-wordmark-light.svg': [6.754, 0.317, 1],
+  '/logos/airlines/canadian-regional/airinuit-monochrome-white.svg': [2.181, 0.287, 0.958],
+  '/logos/airlines/canadian-regional/airinuit.svg': [2.181, 0.287, 0.958],
+  '/logos/airlines/canadian-regional/airnorth-wordmark-dark.svg': [3.793, 0.352, 1],
+  '/logos/airlines/canadian-regional/airnorth-wordmark-light.svg': [3.793, 0.352, 1],
+  '/logos/airlines/canadian-regional/bearskin-wordmark-light.svg': [6.227, 0.236, 0.954],
+  '/logos/airlines/canadian-regional/bearskin.svg': [6.227, 0.236, 0.954],
+  '/logos/airlines/canadian-regional/canadian-north-wordmark-dark.svg': [9.207, 0.42, 1],
+  '/logos/airlines/canadian-regional/canadian-north-wordmark-light.svg': [9.207, 0.42, 1],
+  '/logos/airlines/canadian-regional/jazz-wordmark-color.svg': [2.878, 0.315, 0.983],
+  '/logos/airlines/canadian-regional/jazz-wordmark-light.svg': [2.876, 0.315, 0.983],
+  '/logos/airlines/canadian-regional/north-star-air.svg': [2.378, 0.127, 1],
+  '/logos/airlines/canadian-regional/north-star-wordmark-light.svg': [2.378, 0.127, 1],
+  '/logos/airlines/canadian-regional/pacific-coastal-wordmark-dark.svg': [4.271, 0.186, 0.854],
+  '/logos/airlines/canadian-regional/pacific-coastal-wordmark-light.svg': [4.271, 0.186, 0.854],
+  '/logos/airlines/canadian-regional/pal-airlines-wordmark-color.svg': [6.321, 0.205, 0.975],
+  '/logos/airlines/canadian-regional/pal-airlines-wordmark-light.svg': [6.321, 0.205, 0.975],
+  '/logos/airlines/canadian-regional/wasaya-wordmark-light.svg': [2.537, 0.255, 0.983],
+  '/logos/airlines/canadian-regional/wasaya.svg': [2.537, 0.255, 0.983],
+  '/logos/airlines/canadian/air-canada-wordmark-dark.svg': [11.2, 0.338, 0.979],
+  '/logos/airlines/canadian/air-canada-wordmark-light.svg': [11.2, 0.338, 0.979],
+  '/logos/airlines/canadian/flair-wordmark-color.svg': [2.463, 0.522, 0.983],
+  '/logos/airlines/canadian/flair-wordmark-light.svg': [2.463, 0.522, 0.983],
+  '/logos/airlines/canadian/porter-wordmark-color.svg': [3.069, 0.259, 0.983],
+  '/logos/airlines/canadian/porter-wordmark-light.svg': [3.069, 0.259, 0.983],
+  '/logos/airlines/canadian/sunwing/Sunwing-Logo-Colour.png': [3.902, 0.354, 1],
+  '/logos/airlines/canadian/sunwing/Sunwing-Logo-White.png': [3.902, 0.354, 1],
+  '/logos/airlines/canadian/transat-wordmark-color.svg': [6.114, 0.413, 0.983],
+  '/logos/airlines/canadian/transat-wordmark-light.svg': [6.14, 0.415, 0.979],
+  '/logos/airlines/canadian/westjet-wordmark-color.svg': [4.502, 0.397, 0.983],
+  '/logos/airlines/canadian/westjet-wordmark-light.svg': [4.502, 0.397, 0.983],
+  '/logos/airlines/european/aegean-wordmark-dark.svg': [7.556, 0.437, 1],
+  '/logos/airlines/european/aegean-wordmark-light.svg': [7.556, 0.437, 1],
+  '/logos/airlines/european/air-france-wordmark-color.svg': [10.629, 0.516, 0.983],
+  '/logos/airlines/european/air-france-wordmark-light.svg': [10.65, 0.517, 0.979],
+  '/logos/airlines/european/austrian-wordmark-dark.svg': [5.018, 0.307, 1],
+  '/logos/airlines/european/austrian-wordmark-light.svg': [5.018, 0.307, 1],
+  '/logos/airlines/european/british-airways-wordmark-color.svg': [11.299, 0.408, 0.975],
+  '/logos/airlines/european/british-airways-wordmark-light.svg': [11.299, 0.408, 0.975],
+  '/logos/airlines/european/chair-wordmark-dark.svg': [3.118, 0.422, 1],
+  '/logos/airlines/european/chair-wordmark-light.svg': [3.118, 0.422, 1],
+  '/logos/airlines/european/condor-wordmark-dark.svg': [4.529, 0.458, 1],
+  '/logos/airlines/european/condor-wordmark-light.svg': [4.529, 0.458, 1],
+  '/logos/airlines/european/discover-airlines-wordmark-color.svg': [2.896, 0.294, 1],
+  '/logos/airlines/european/discover-airlines-wordmark-light.svg': [2.896, 0.294, 1],
+  '/logos/airlines/european/easyjet-wordmark-dark.svg': [4.46, 0.401, 1],
+  '/logos/airlines/european/easyjet-wordmark-light.svg': [4.46, 0.401, 1],
+  '/logos/airlines/european/edelweiss-wordmark-dark.svg': [8.485, 0.514, 1],
+  '/logos/airlines/european/edelweiss-wordmark-light.svg': [8.485, 0.514, 1],
+  '/logos/airlines/european/elal-wordmark-dark.svg': [6.88, 0.495, 1],
+  '/logos/airlines/european/elal-wordmark-light.svg': [6.88, 0.495, 1],
+  '/logos/airlines/european/eurowings-wordmark-dark.svg': [4.847, 0.326, 1],
+  '/logos/airlines/european/eurowings-wordmark-light.svg': [4.847, 0.326, 1],
+  '/logos/airlines/european/helvetic-wordmark-dark.svg': [3.944, 0.335, 1],
+  '/logos/airlines/european/helvetic-wordmark-light.svg': [3.944, 0.335, 1],
+  '/logos/airlines/european/iberia-wordmark-dark.svg': [5.332, 0.553, 1],
+  '/logos/airlines/european/iberia-wordmark-light.svg': [5.332, 0.553, 1],
+  '/logos/airlines/european/icelandair-wordmark-color.svg': [10.34, 0.53, 1],
+  '/logos/airlines/european/icelandair-wordmark-light.svg': [10.34, 0.53, 1],
+  '/logos/airlines/european/ita-airways-wordmark-dark.svg': [2.395, 0.365, 1],
+  '/logos/airlines/european/ita-airways-wordmark-light.svg': [2.395, 0.365, 1],
+  '/logos/airlines/european/klm-wordmark-color.svg': [3.972, 0.676, 0.979],
+  '/logos/airlines/european/klm-wordmark-light.svg': [3.976, 0.675, 0.979],
+  '/logos/airlines/european/level-wordmark-dark.svg': [4.067, 0.438, 0.788],
+  '/logos/airlines/european/level-wordmark-light.svg': [4.067, 0.438, 0.788],
+  '/logos/airlines/european/lufthansa-wordmark-dark.svg': [6.035, 0.476, 1],
+  '/logos/airlines/european/lufthansa-wordmark-light.svg': [6.035, 0.476, 1],
+  '/logos/airlines/european/pegasus-wordmark-dark.svg': [5.67, 0.472, 1],
+  '/logos/airlines/european/pegasus-wordmark-light.svg': [5.67, 0.472, 1],
+  '/logos/airlines/european/sas-wordmark-dark.svg': [2.849, 0.432, 1],
+  '/logos/airlines/european/sas-wordmark-light.svg': [2.849, 0.432, 1],
+  '/logos/airlines/european/swiss-wordmark-dark.svg': [4.301, 0.559, 1],
+  '/logos/airlines/european/swiss-wordmark-light.svg': [4.301, 0.559, 1],
+  '/logos/airlines/european/transavia-wordmark-dark.svg': [7.201, 0.494, 1],
+  '/logos/airlines/european/transavia-wordmark-light.svg': [7.201, 0.494, 1],
+  '/logos/airlines/european/virgin-atlantic-wordmark-color.svg': [5.314, 0.192, 0.979],
+  '/logos/airlines/european/virgin-atlantic-wordmark-light.svg': [5.314, 0.192, 0.979],
+  '/logos/airlines/split/aer-lingus-wordmark-dark.svg': [4.929, 0.25, 0.996],
+  '/logos/airlines/split/aer-lingus-wordmark-light.svg': [4.929, 0.25, 0.996],
+  '/logos/airlines/split/air-algerie-wordmark-dark.svg': [4.301, 0.394, 1],
+  '/logos/airlines/split/air-algerie-wordmark-light.svg': [4.301, 0.394, 1],
+  '/logos/airlines/split/air-europa-wordmark-dark.svg': [4.692, 0.372, 1],
+  '/logos/airlines/split/air-europa-wordmark-light.svg': [4.692, 0.372, 1],
+  '/logos/airlines/split/brussels-airlines-wordmark-dark.svg': [3.276, 0.253, 1],
+  '/logos/airlines/split/brussels-airlines-wordmark-light.svg': [3.276, 0.253, 1],
+  '/logos/airlines/split/cathay-wordmark-dark.svg': [5.718, 0.318, 0.992],
+  '/logos/airlines/split/cathay-wordmark-light.svg': [5.718, 0.318, 0.992],
+  '/logos/airlines/split/indigo-wordmark-dark.svg': [3.63, 0.371, 1],
+  '/logos/airlines/split/indigo-wordmark-light.svg': [3.63, 0.371, 1],
+  '/logos/airlines/split/korean-air-wordmark-dark.svg': [8.82, 0.393, 1],
+  '/logos/airlines/split/korean-air-wordmark-light.svg': [8.82, 0.393, 1],
+  '/logos/airlines/split/kuwait-airways-wordmark-dark.svg': [1.226, 0.183, 1],
+  '/logos/airlines/split/kuwait-airways-wordmark-light.svg': [1.226, 0.183, 1],
+  '/logos/airlines/split/oman-air-wordmark-dark.svg': [3.384, 0.352, 1],
+  '/logos/airlines/split/oman-air-wordmark-light.svg': [3.384, 0.352, 1],
+  '/logos/airlines/split/singapore-airlines-wordmark-dark.svg': [3.112, 0.338, 1],
+  '/logos/airlines/split/singapore-airlines-wordmark-light.svg': [3.112, 0.338, 1],
+  '/logos/airlines/split/turkish-airlines-wordmark-dark.svg': [12.637, 0.463, 1],
+  '/logos/airlines/split/turkish-airlines-wordmark-light.svg': [12.637, 0.463, 1],
+  '/logos/airlines/us-major/alaska-airlines-wordmark-color.svg': [3.353, 0.315, 0.983],
+  '/logos/airlines/us-major/alaska-airlines-wordmark-light.svg': [3.353, 0.315, 0.983],
+  '/logos/airlines/us-major/american-airlines-wordmark-color.svg': [2.607, 0.312, 0.925],
+  '/logos/airlines/us-major/american-airlines-wordmark-light.svg': [2.617, 0.312, 0.925],
+  '/logos/airlines/us-major/american-wordmark-color.svg': [5.71, 0.378, 0.975],
+  '/logos/airlines/us-major/american-wordmark-light.svg': [5.698, 0.377, 0.983],
+  '/logos/airlines/us-major/avelo-wordmark-color.svg': [3.278, 0.353, 1],
+  '/logos/airlines/us-major/avelo-wordmark-light.svg': [3.278, 0.353, 1],
+  '/logos/airlines/us-major/breeze-airways-wordmark-dark.svg': [7.701, 0.528, 0.983],
+  '/logos/airlines/us-major/breeze-airways-wordmark-light.svg': [7.701, 0.528, 0.983],
+  '/logos/airlines/us-major/delta-wordmark-color.svg': [5.912, 0.353, 0.983],
+  '/logos/airlines/us-major/delta-wordmark-light.svg': [5.916, 0.353, 0.983],
+  '/logos/airlines/us-major/frontier-wordmark-color.svg': [7.474, 0.586, 0.996],
+  '/logos/airlines/us-major/frontier-wordmark-light.svg': [7.474, 0.586, 0.996],
+  '/logos/airlines/us-major/hawaiian-wordmark-color.svg': [7.044, 0.48, 0.967],
+  '/logos/airlines/us-major/hawaiian-wordmark-light.svg': [7.044, 0.48, 0.967],
+  '/logos/airlines/us-major/jetblue-wordmark-color.svg': [3.045, 0.343, 1],
+  '/logos/airlines/us-major/jetblue-wordmark-light.svg': [3.045, 0.343, 1],
+  '/logos/airlines/us-major/mokulele-wordmark-dark.svg': [7.808, 0.586, 0.979],
+  '/logos/airlines/us-major/mokulele-wordmark-light.svg': [7.808, 0.586, 0.979],
+  '/logos/airlines/us-major/southwest-wordmark-color.svg': [8.251, 0.558, 0.979],
+  '/logos/airlines/us-major/southwest-wordmark-light.svg': [8.248, 0.557, 0.979],
+  '/logos/airlines/us-major/spirit-wordmark-dark.svg': [3.647, 0.399, 0.625],
+  '/logos/airlines/us-major/spirit-wordmark-light.svg': [3.647, 0.399, 0.625],
+  '/logos/airlines/us-major/sun-country-wordmark-color.svg': [7.584, 0.208, 0.979],
+  '/logos/airlines/us-major/sun-country-wordmark-light.svg': [7.584, 0.208, 0.979],
+  '/logos/airlines/us-major/united-wordmark-color.svg': [7.921, 0.463, 0.975],
+  '/logos/airlines/us-major/united-wordmark-light.svg': [7.877, 0.461, 0.975],
+  '/logos/airlines/us-regional/piedmont-wordmark-dark.svg': [10.329, 0.552, 0.979],
+  '/logos/airlines/us-regional/piedmont-wordmark-light.svg': [10.329, 0.552, 0.979],
+  '/logos/airlines/us-regional/skywest-airlines-wordmark-dark.svg': [4.333, 0.487, 0.983],
+  '/logos/airlines/us-regional/skywest-airlines-wordmark-light.svg': [4.343, 0.487, 0.983],
+  '/logos/airlines/us-regional/world-atlantic-wordmark-color.png': [5.751, 0.157, 1],
+  '/logos/airlines/us-regional/world-atlantic-wordmark-light.png': [5.751, 0.157, 1]
+};
+// logo-ink-table:end
+var MARK_SIZE = { ref: 0.8571, a: 0.7, b: 0.2, min: 0.4643, max: 1.0714 };
+function _markInkEm(v) {
+  var ar = v && v[0] > 0 ? v[0] : 0, d = v && v[1] > 0 ? v[1] : 0;
+  if (!(ar > 0 && d > 0)) return 0;
+  var h = MARK_SIZE.ref * Math.pow(ar / 5, -MARK_SIZE.a) * Math.pow(d / 0.38, -MARK_SIZE.b);
+  return Math.max(MARK_SIZE.min, Math.min(MARK_SIZE.max, h));
 }
-// Each of the art's rows, drawn 100 rows tall: how many pixels carry ink (n)
-// and how far the ink runs from its first pixel to its last (s), on a canvas
-// w pixels wide. Art as wide as WM_STACK_MAX_AR is not drawn at all: its size
-// alone answers. Null when the file cannot be read (no size yet, no 2D
-// canvas, a file from another origin).
-function _wmLineProfile(img) {
+// the height of the file box of a lettering file, in em of the text beside it (1 when unknown);
+// the box is never taller than max, the most the row holds
+function _markK(src) {
   try {
-    var nw = img.naturalWidth, nh = img.naturalHeight;
-    if (!(nw > 0 && nh > 0)) return null;
-    var h = 100, w = Math.max(1, Math.round(h * nw / nh));
-    if (w / h >= WM_STACK_MAX_AR) return { w: w, h: h, n: [], s: [] };
-    var cv = document.createElement('canvas');
-    cv.width = w; cv.height = h;
-    var g = cv.getContext('2d');
-    if (!g) return null;
-    g.drawImage(img, 0, 0, w, h);
-    var d = g.getImageData(0, 0, w, h).data, n = [], s = [];
-    for (var y = 0; y < h; y++) {
-      var c = 0, x0 = -1, x1 = -1;
-      for (var x = 0; x < w; x++) {
-        if (d[(y * w + x) * 4 + 3] > 64) { c++; if (x0 < 0) x0 = x; x1 = x; }
-      }
-      n.push(c); s.push(c ? x1 - x0 + 1 : 0);
-    }
-    return { w: w, h: h, n: n, s: s };
-  } catch (e) { return null; }
+    var p = String(src || '').split('#')[0].split('?')[0];
+    var v = Object.prototype.hasOwnProperty.call(LOGO_INK, p) ? LOGO_INK[p] : null;
+    var h = _markInkEm(v);
+    if (!(h > 0)) return 1;
+    var th = v[2] > 0 ? v[2] : 1;
+    return Math.round(Math.min(MARK_SIZE.max, h / th) * 10000) / 10000;
+  } catch (e) { return 1; }
 }
-// The slot multiplier for a profile: 1 for one line of lettering; for two or
-// more, the art's height over its tallest line, at most WM_STACK_MAX_K.
-function _wmLinesK(p) {
-  if (!p || !(p.w > 0) || !(p.h > 0)) return 1;
-  if (p.w / p.h >= WM_STACK_MAX_AR) return 1;
-  var lines = [], start = -1, wide = 0, dense = 0;
-  for (var y = 0; y <= p.h; y++) {
-    var ink = y < p.h && !(p.n[y] < 0.1 * p.w && p.s[y] < 0.4 * p.w);
-    if (ink) {
-      if (start < 0) { start = y; wide = 0; dense = 0; }
-      if (p.s[y] > wide) wide = p.s[y];
-      if (p.n[y] > dense) dense = p.n[y];
-    } else if (start >= 0) {
-      if (y - start >= 0.08 * p.h && wide >= 0.4 * p.w && dense >= 0.25 * p.w) lines.push(y - start);
-      start = -1;
-    }
+function _markKStyle(src) {
+  var k = _markK(src);
+  return k !== 1 ? ' style="--mark-em:' + k + '"' : '';
+}
+try { if (typeof window !== 'undefined') { window._markK = _markK; window._markKStyle = _markKStyle; } } catch (e) {}
+
+// v24199 — ONE HEIGHT FOR EVERY LOGO IN A LIST.
+//
+// Asked: the logos must be one size, as the type is; some airlines and some
+// institutions were drawn bigger than others, and that reads as a preference.
+// Where the logos of several companies stand one under another (the lines of
+// the bags boards, the phone list and its bags cards, the hotel lists, the
+// flight lists of a designed screen) every logo of the list has ONE height,
+// and rule 1 holds above everything: a logo is never smaller than the text
+// beside it. One height is one height of art: a mark of one line is that tall
+// in its letters, and a lockup set on two lines shares it between its lines,
+// as the companies draw them. No company has a size of its own any more, in a
+// stylesheet or in a table. (The rows of the departures and arrivals boards
+// keep every mark at the row text and make the column as wide as their
+// widest mark needs instead: _fidsDestColumn.)
+//
+// A logo too wide for its room at that height takes every logo of its list
+// down with it, by the same factor, never itself alone, and never under the
+// floor of the list, the text beside the logos (min, over the one height;
+// LOGO_LIST_K_MIN where no text decides). A logo that would have to go under
+// that floor to fit is too wide for the list: it is drawn whole, as wide as
+// its room (object-fit contain, never cut), and it sets no height for the
+// others, so one very long logo (the strap of the Barrington Hotel, nineteen
+// times as wide as it is tall) does not take a whole list down with it. The
+// factor counts every logo of the list, those of its other pages too (more,
+// their ratios), so no logo changes size from one page to the next. It is
+// worked out as the list is drawn, and again as a picture loads.
+//
+//   _logoRatio      the width over the height of a drawn logo: of its picture
+//                   once loaded, else of its file (LOGO_ASPECT), else 0, not
+//                   known yet (its load asks again)
+//   _logoListK      the factor of a list from its entries: the height each logo
+//                   is drawn at now, its ratio and its room; cur is the factor
+//                   the list has now, so a height at the factor one is the drawn
+//                   height over cur; min is the floor of the list. A list where
+//                   nothing could be measured keeps cur.
+//   _logoListSet    writes the factor on the list, nothing at one
+//   _logoListRoom   the width a logo may take: the content box of its parent,
+//                   and no more than its own max-width where that is a length
+//   _logoListEntries  every logo of a list that is drawn, measured, and the
+//                   logos of its other pages (more), each at the height of a
+//                   drawn one and in the least room a drawn one has
+//   _logoHtmlRatio  the widest file a piece of logo markup draws (LOGO_ASPECT)
+var LOGO_LIST_K_MIN = 0.5;
+function _logoRatio(el) {
+  try {
+    if (!el) return 0;
+    if (el.naturalWidth > 0 && el.naturalHeight > 0) return el.naturalWidth / el.naturalHeight;
+    return _logoAspect(el.getAttribute ? el.getAttribute('src') : '');
+  } catch (e) { return 0; }
+}
+function _logoListK(entries, cur, min) {
+  var c = cur > 0 ? cur : 1, k = 1, seen = 0, lo = min > 0 ? min : LOGO_LIST_K_MIN;
+  var list = entries || [];
+  for (var i = 0; i < list.length; i++) {
+    var e = list[i] || {};
+    var h = e.h > 0 ? e.h / c : 0, r = e.r > 0 ? e.r : 0, room = e.room > 0 ? e.room : 0;
+    if (!(h > 0 && r > 0 && room > 0)) continue;
+    seen++;
+    var need = h * r;
+    if (!(need > room + 0.5)) continue;
+    var ki = room / need;
+    // too wide for the list: drawn whole in its room, it takes no other logo down
+    if (ki < lo) continue;
+    if (ki < k) k = ki;
   }
-  if (lines.length < 2) return 1;
-  return Math.min(WM_STACK_MAX_K, Math.max(1, p.h / Math.max.apply(null, lines)));
+  if (!seen) return c;
+  return Math.floor(k * 1000) / 1000;
 }
-// The class and custom property a belt wordmark is written with: the file's
-// multiplier once it has been read, nothing before that or for one line.
-function _wmStackAttrs(src) {
-  var k = _WM_STACK_K[_wmArtKey(src)];
-  return (typeof k === 'number' && k > 1)
-    ? { cls: ' wm-stacked', style: ' style="--wm-k:' + k.toFixed(3) + '"' }
-    : { cls: '', style: '' };
-}
-// A belt wordmark's onload: read its file the first time, then size it.
-function _wmStackOnLoad(img) {
+function _logoListCur(root, name) {
   try {
-    var key = _wmArtKey(img.getAttribute('src'));
-    var k = _WM_STACK_K[key];
-    if (typeof k !== 'number') {
-      var p = _wmLineProfile(img);
-      if (!p) return;   // not readable: one line, and asked again next time
-      k = _WM_STACK_K[key] = _wmLinesK(p);
-    }
-    if (k > 1) { img.style.setProperty('--wm-k', k.toFixed(3)); img.classList.add('wm-stacked'); }
-    else { img.style.removeProperty('--wm-k'); img.classList.remove('wm-stacked'); }
-  } catch (e) {}
+    var v = parseFloat(root.style.getPropertyValue(name));
+    return v > 0 ? v : 1;
+  } catch (e) { return 1; }
 }
+function _logoListSet(root, name, k) {
+  try {
+    if (!root || !root.style) return false;
+    var want = (k > 0 && k < 1) ? String(k) : '';
+    if (root.style.getPropertyValue(name) === want) return false;
+    if (want) root.style.setProperty(name, want);
+    else root.style.removeProperty(name);
+    return true;
+  } catch (e) { return false; }
+}
+function _logoListRoom(el, cs) {
+  try {
+    var p = el.parentElement;
+    if (!p) return 0;
+    var ps = getComputedStyle(p);
+    var w = p.clientWidth - (parseFloat(ps.paddingLeft) || 0) - (parseFloat(ps.paddingRight) || 0);
+    var mw = String((cs || getComputedStyle(el)).maxWidth || '');
+    if (/px$/.test(mw) && parseFloat(mw) > 0 && parseFloat(mw) < w) w = parseFloat(mw);
+    return w > 0 ? w : 0;
+  } catch (e) { return 0; }
+}
+function _logoListEntries(root, sel, roomOf, more) {
+  var out = [];
+  try {
+    var els = root.querySelectorAll(sel);
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i], cs = getComputedStyle(el);
+      if (cs.display === 'none') continue;
+      out.push({ h: parseFloat(cs.height) || 0, r: _logoRatio(el), room: (roomOf || _logoListRoom)(el, cs) });
+    }
+    if (more && more.length && out.length) {
+      var h = 0, room = 0;
+      for (var j = 0; j < out.length; j++) {
+        if (out[j].h > 0 && !(h > 0)) h = out[j].h;
+        if (out[j].room > 0 && !(room > 0 && room <= out[j].room)) room = out[j].room;
+      }
+      if (h > 0 && room > 0) {
+        for (var q = 0; q < more.length; q++) if (more[q] > 0) out.push({ h: h, r: more[q], room: room });
+      }
+    }
+  } catch (e) {}
+  return out;
+}
+function _logoHtmlRatio(html) {
+  var r = 0;
+  try {
+    var re = /\ssrc="([^"]+)"/g, m;
+    while ((m = re.exec(String(html || '')))) { var a = _logoAspect(m[1]); if (a > r) r = a; }
+  } catch (e) {}
+  return r;
+}
+// One list: measure, write the factor, and fit again as a picture of it loads
+// (a load event reaches the list in its capture phase). fit is the function
+// that fits this list, so a load runs the whole of it. opt.min is the floor of
+// the list, opt.more the ratios of the logos of its other pages.
+function _logoListFit(root, name, sel, roomOf, fit, opt) {
+  if (!root) return 1;
+  var o = opt || {};
+  var k = _logoListK(_logoListEntries(root, sel, roomOf, o.more), _logoListCur(root, name), o.min);
+  _logoListSet(root, name, k);
+  try {
+    if (fit && !root['__logoListLoad' + name]) {
+      root['__logoListLoad' + name] = true;
+      root.addEventListener('load', function (ev) {
+        try { if (ev && ev.target && ev.target.tagName === 'IMG') fit(); } catch (e2) {}
+      }, true);
+    }
+  } catch (e) {}
+  return k;
+}
+try {
+  if (typeof window !== 'undefined') {
+    window._logoRatio = _logoRatio; window._logoListK = _logoListK; window._logoListSet = _logoListSet;
+    window._logoListRoom = _logoListRoom; window._logoListEntries = _logoListEntries; window._logoListFit = _logoListFit;
+    window._logoHtmlRatio = _logoHtmlRatio;
+  }
+} catch (e) {}
 
 // WCAG relative luminance of a #hex colour (0 = black … 1 = white). Used to
 // decide whether a carrier's brand accent is legible as the TEXT name on the
@@ -40473,7 +40927,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24198';
+var FIDS_BUILD_TAG = 'v24199';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -41977,16 +42431,35 @@ function render() {
     // lettering that is the colour of this row state: the name, typed in the row ink
     const _rowTypesName = _rowStateTypesName(stKey, _wordmarkBase);
     const _wmOne = (WORDMARK_ONE_OK && !_wordmarkBase) ? (IATA_WORDMARK_ONE[_airlineCodeForLogo] || '') : '';
+    // v24199 — the mark at the size it looks: the height of its file from its ink (_markKStyle)
+    const _rowWmSrc = _wordmarkBase ? wordmarkSrc(_wordmarkBase, _rowWmVariant) : '';
     const _airlineLabelHtml = (_airlineStyleForRow === 'emblem') ? '' : ((_wordmarkBase && !_rowTypesName)
-      ? `<img class="fids-airline-wordmark" data-code="${_airlineCodeForLogo}" alt="${_airlineDisplay}" src="${wordmarkSrc(_wordmarkBase, _rowWmVariant)}" onerror="if(!this.dataset.r){this.dataset.r='1';this.src=this.src.split('?')[0]+'?r='+Date.now();}else{this.outerHTML='<span class=&quot;fids-airline-name&quot;${(_brandColor && _brandInkOk) ? ' style=&quot;color:' + _brandColor + ' !important;&quot;' : ''}>${_airlineDisplay}</span>';}">`
+      ? `<img class="fids-airline-wordmark" data-code="${_airlineCodeForLogo}"${_markKStyle(_rowWmSrc)} alt="${_airlineDisplay}" src="${_rowWmSrc}" onerror="if(!this.dataset.r){this.dataset.r='1';this.src=this.src.split('?')[0]+'?r='+Date.now();}else{this.outerHTML='<span class=&quot;fids-airline-name&quot;${(_brandColor && _brandInkOk) ? ' style=&quot;color:' + _brandColor + ' !important;&quot;' : ''}>${_airlineDisplay}</span>';}">`
       : _wmOne
       ? `<img class="fids-airline-wordmark fids-wm-mono" data-code="${_airlineCodeForLogo}" alt="${_airlineDisplay}" src="${_wmOne}" onerror="this.outerHTML='<span class=&quot;fids-airline-name&quot;>' + this.alt + '</span>'">`
       : `<span class="fids-airline-name"${_nameStyle}>${_airlineDisplay}</span>`);
     // (Operated-by label lives on the GATE screen only — it must not appear
     // on the main board; the enforced Express matrix still drives the gate.)
+    // v24199 — a lockup that is lettering alone (Sunwing) stands in the slot
+    // of the lettering at the one height of the board, not squeezed into the
+    // square (_fidsRowLockup); a lockup with a symbol in it (WestJet Encore)
+    // never goes in that slot of words: the row takes the square mark the belt
+    // draws for it and the name typed beside it (_beltLogo, _fidsLockupIsWords)
+    let _rowMarkHtml = mkLogo(_airlineCodeForLogo, f._airlineName);
+    let _rowLabelHtml = _airlineLabelHtml;
+    let _rowNamesOff = false;
+    try { _rowNamesOff = document.body.getAttribute('data-fids-airline-name') === 'off'; } catch (e) {}
+    if (_airlineStyleForRow !== 'emblem' && !_rowNamesOff && !_wordmarkBase && _logoIsLockup(_rowMarkHtml)) {
+      if (_fidsLockupIsWords(_rowMarkHtml)) {
+        _rowLabelHtml = _fidsRowLockup(_rowMarkHtml);
+        _rowMarkHtml = '';
+      } else {
+        _rowMarkHtml = _beltLogo(_airlineCodeForLogo, f._airlineName);
+      }
+    }
     const airlineCellHtml = '<td class="td-airline"><div class="fids-cell-airline">'
-      +   '<div class="fids-airline-logo">' + mkLogo(_airlineCodeForLogo, f._airlineName) + '</div>'
-      +   '<div class="fids-airline-wordmark-slot">' + _airlineLabelHtml + '</div>'
+      +   '<div class="fids-airline-logo">' + _rowMarkHtml + '</div>'
+      +   '<div class="fids-airline-wordmark-slot">' + _rowLabelHtml + '</div>'
       + '</div></td>';
 
     const destCellHtml = (() => {
@@ -51622,6 +52095,85 @@ function renderMobile() {
   window._mobilePageFlights = page;
   const restHtml = page.map(f => renderMobileCompactCard(f, isDep, iata, tz, nowTs)).join('');
   document.getElementById('mobileCards').innerHTML = restHtml;
+  // v24199 — every logo of the list at one height, every page of it (_mobileLogoFit)
+  try { _mobileLogoFit(filtered); } catch (e) {}
+}
+
+// v24199 — THE PHONE LIST: EVERY LOGO ONE HEIGHT. The stylesheets draw every
+// logo on the line of the airline as tall as the place under it (phone.css,
+// mobile-display.css), times --cc-logo-fit on the list: one factor, the room
+// over the width of the widest logo of the list at that height
+// (_logoListFit), so a logo too wide for its line takes every logo of the list
+// down with it. The room of a logo is its line, and where the status pill
+// stands on that line (the phone board puts it there) the line up to the pill.
+// The factor counts the logos of every page of the list (flights: the ratios
+// of their files, read once per render, in the least room a card of the page
+// has), so a logo keeps its size when the page turns. It never takes a logo
+// under the text beside it on its line, the status pill (rule 1; the city is
+// the line under it): a logo that would have to go under that to fit is drawn
+// whole in the room of its line and takes no other logo down.
+function _mobileLogoRoom(img) {
+  try {
+    var row = img.closest('.cc-logo-row');
+    if (!row) return _logoListRoom(img);
+    var rr = row.getBoundingClientRect();
+    var w = rr.width;
+    var card = row.closest('.mobile-compact');
+    var st = card && card.querySelector('.cc-status');
+    if (st) {
+      var sr = st.getBoundingClientRect();
+      if (sr.width > 0 && sr.top < rr.bottom && sr.bottom > rr.top && sr.left < rr.right && sr.right > rr.left) {
+        w = (sr.left >= rr.left + rr.width / 2) ? (sr.left - rr.left - 8) : (rr.right - sr.right - 8);
+      }
+    }
+    return w > 0 ? w : 0;
+  } catch (e) { return 0; }
+}
+function _mobileLogoFit(flights) {
+  var list = document.getElementById('mobileCards');
+  if (!list) return 1;
+  if (flights) {
+    var more = [], seen = Object.create(null);
+    try {
+      var iata = ((document.getElementById('apSel') || {}).value || '');
+      for (var i = 0; i < flights.length; i++) {
+        var f = flights[i];
+        if (!f) continue;
+        var c = (f.airline === 'AS' && typeof isHawaiianBrandedFlight === 'function' && isHawaiianBrandedFlight(f, iata)) ? 'HA' : f.airline;
+        var key = String(c || '') + '|' + String(f._airlineName || '');
+        if (seen[key]) continue;
+        seen[key] = 1;
+        var r = _logoHtmlRatio(mkCardLogo(c, f._airlineName));
+        if (r > 0) more.push(r);
+      }
+    } catch (e) {}
+    list.__ccLogoMore = more;
+  }
+  if (!list.offsetParent) return 1;
+  // every logo is kept to the room of its own line, up to the status pill
+  // (--cc-logo-room, the max-width of the stylesheets), so a logo too wide for the
+  // list is drawn whole beside the pill, never under it
+  try {
+    var imgs = list.querySelectorAll('.cc-logo-row > img');
+    for (var j = 0; j < imgs.length; j++) {
+      var row = imgs[j].parentElement, w = _mobileLogoRoom(imgs[j]);
+      var v = w > 0 ? Math.floor(w) + 'px' : '';
+      if (!row || row.style.getPropertyValue('--cc-logo-room') === v) continue;
+      if (v) row.style.setProperty('--cc-logo-room', v);
+      else row.style.removeProperty('--cc-logo-room');
+    }
+  } catch (eR) {}
+  // the floor of the list (rule 1): the text beside a logo on its line, the status pill, over the
+  // one height of the logos
+  var min = 0;
+  try {
+    var st = list.querySelector('.cc-status'), im0 = list.querySelector('.cc-logo-row > img');
+    var fs = st ? (parseFloat(getComputedStyle(st).fontSize) || 0) : 0;
+    var h1 = im0 ? (parseFloat(getComputedStyle(im0).height) || 0) / _logoListCur(list, '--cc-logo-fit') : 0;
+    if (fs > 0 && h1 > 0) min = fs / h1;
+  } catch (eM) {}
+  return _logoListFit(list, '--cc-logo-fit', '.cc-logo-row > img', _mobileLogoRoom,
+    function () { _mobileLogoFit(); }, { more: list.__ccLogoMore, min: min });
 }
 
 // ─── NEW MOBILE RENDERER (v216) ─────────────────────────────────────────────
@@ -72225,7 +72777,7 @@ function _renderHeritageCard(el) {
       // sky. The stage is sized in shelf pixels (1em = one shelf pixel, from the sky's height), so
       // every layer keeps the shelf's proportions and speeds at the card's larger size.
       +     '<video class="hcard-skyclip" autoplay muted loop playsinline preload="auto"'
-      +       ' poster="/textures/gate-sky-model.jpg?v=24198" src="/textures/gate-sky-shelf.mp4?v=24198"'
+      +       ' poster="/textures/gate-sky-model.jpg?v=24199" src="/textures/gate-sky-shelf.mp4?v=24199"'
       +       ' onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +     '<div class="hcard-stage">'
       +       '<i class="hcard-l-mid"></i><i class="hcard-l-back"></i>'

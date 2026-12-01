@@ -324,7 +324,7 @@ body[data-fids-logo-size] {
   --fids-logo-inner-size: calc(var(--fids-row-h, 52px) - 6px);
   --fids-wordmark-slot-w: calc(218px * var(--fids-tier-k, 1)); /* v24186 — Small 218px, times the tier factor */
   --fids-wordmark-slot-pad-x: 10px;
- --fids-wordmark-optical-h: 25px; /* the +13% pass was too big — original calibration restored */
+  /* (v24199: no optical height of its own any more: a wordmark is the row text tall) */
 }
 #fidsTable .td-airline .fids-cell-airline {
   grid-template-columns: var(--fids-logo-tile-size) minmax(0, var(--fids-wordmark-slot-w)) !important;
@@ -356,9 +356,12 @@ body[data-fids-logo-size] {
   object-position: center center !important;
   margin: 0 auto !important;
 }
+/* v24199 — the slot is at least as wide as the widest mark of the board needs at the row text
+   (--fids-wm-slot-need, set on the table by _fidsDestColumn in fids-core.js, which widens the
+   airline column for it); its own width otherwise */
 #fidsTable .td-airline .fids-airline-wordmark-slot {
-  width: var(--fids-wordmark-slot-w) !important;
-  max-width: var(--fids-wordmark-slot-w) !important;
+  width: max(var(--fids-wordmark-slot-w), var(--fids-wm-slot-need, 0px)) !important;
+  max-width: max(var(--fids-wordmark-slot-w), var(--fids-wm-slot-need, 0px)) !important;
   height: var(--fids-logo-tile-size) !important;
   padding: 0 var(--fids-wordmark-slot-pad-x) !important;
   display: flex !important;
@@ -367,17 +370,34 @@ body[data-fids-logo-size] {
   box-sizing: border-box !important;
   overflow: hidden !important;
 }
-#fidsTable .td-airline .fids-airline-wordmark {
-  --wm-h: var(--fids-wordmark-optical-h);
-  --wm-w: calc(var(--fids-wordmark-slot-w) - (var(--fids-wordmark-slot-pad-x) * 2));
+/* v24199 — EVERY WORDMARK ON THE BOARD AT THE SIZE IT LOOKS.
+   Asked: the logos must be one size, as the type is; some airlines were drawn
+   bigger than others, and that reads as a preference. The table of heights
+   per carrier that sat here (--wm-h by data-code, 16px to 50px, with its hand
+   nudges further down) is gone; so is the per-carrier table in
+   flight-display.css. Drawn at one height they did not look one size either:
+   AIR CANADA, eleven times as wide as tall, ran across the column while porter
+   took a third of it. So every wordmark of the rows (and a lockup of lettering
+   alone drawn in its slot, Sunwing) is drawn at the height its own ink calls
+   for, by one rule for every carrier: --mark-em, in em of the row text, written
+   on the img by the board from the file itself (MARK_SIZE, _markK and LOGO_INK
+   in fids-core.js). A long mark is shorter, a short one taller, a heavy one a
+   little smaller and a light one a little bigger; the emblem square beside
+   every mark stays one size for every carrier.
+   The slot is as wide as the widest mark of the board needs at its height
+   (--fids-wm-slot-need, _fidsDestColumn in fids-core.js), both directions,
+   every page. A mark wider still (Boliviana) is drawn whole, as wide as its
+   slot (object-fit: contain), and no other mark is made smaller for it. */
+#fidsTable .td-airline .fids-airline-wordmark,
+#fidsTable .td-airline .fids-airline-lockup {
+  --wm-w: calc(max(var(--fids-wordmark-slot-w), var(--fids-wm-slot-need, 0px)) - (var(--fids-wordmark-slot-pad-x) * 2));
   --wm-x: 0px;
   --wm-y: 0px;
   width: var(--wm-w) !important;
   max-width: var(--wm-w) !important;
-  /* v24186 — every --wm-h is a Small calibration; this is the one place it is drawn,
-     so the table is scaled here, once, by the tier factor (1 on Small) */
-  height: calc(var(--wm-h) * var(--fids-tier-k, 1)) !important;
-  max-height: calc(var(--wm-h) * var(--fids-tier-k, 1)) !important;
+  height: calc(1em * var(--mark-em, 1)) !important;
+  max-height: calc(var(--fids-row-h, 58px) - 6px) !important;
+  min-width: 0 !important;
   object-fit: contain !important;
   object-position: left center !important;
   transform: translate(var(--wm-x), var(--wm-y)) !important;
@@ -385,101 +405,9 @@ body[data-fids-logo-size] {
   display: block !important;
   margin: 0 !important;
 }
-/* Per-carrier wordmark heights — REGENERATED. The SVG
-   files were normalized to their true rendered ink (raster-measured), so
-   --wm-h is the exact letter height; the 198px slot width caps only the
- ultra-wide marks (AC/BA/PT/OB), matching the approved look. No
-   per-code widths or nudges needed anymore. Regenerate via the script in
-   the session scratchpad; don't hand-tune single values here. */
-/* Tall LOCKUPS (not normalized letter marks): Wasaya stacks syllabics over the
-   word and North Star integrates a circle badge, so at the standard optical
- height the lettering read tiny. Calibrated
-   empirically against the WestJet 30px reference; slot is 58px so both fit. */
-/* v23364 - the four wordmarks added tonight, measured the same way as the
-   rest rather than eyeballed. WestJet ships at --wm-h:30px and its LETTER
-   BAND renders 20.4px; each value below is what makes that carrier's band
-   land on 20.4px too. The spread is not arbitrary: SWISS is all-caps and
-   fills 97.7% of its box so it needs the smallest number, while easyJet
-   carries a descender on the y and fills only 59%, so it needs the largest.
-   The method checks out against the existing calibration - Air Canada and
-   British Airways both compute to 22px, right beside SWISS's 21px, and they
-   are the same wide all-caps shape. */
-#fidsTable .td-airline .fids-airline-wordmark[data-code="IB"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="I2"] { --wm-h: 18px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="PC"] { --wm-h: 19px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="A3"] { --wm-h: 17px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="EW"] { --wm-h: 22px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="SK"] { --wm-h: 22px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="OS"] { --wm-h: 22px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="LH"] { --wm-h: 22px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="DE"] { --wm-h: 26px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="EK"] { --wm-h: 26px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="CS"] { --wm-h: 21px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="2L"] { --wm-h: 22px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="EY"] { --wm-h: 23px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="LY"] { --wm-h: 24px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="LX"] { --wm-h: 21px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="WK"] { --wm-h: 27px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="GM"] { --wm-h: 30px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="U2"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="EZY"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="EC"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="EJU"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="EZS"] { --wm-h: 24px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="WT"] { --wm-h: 44px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="NSA"] { --wm-h: 50px; }
-/* Air Inuit is a stacked lockup too (syllabics over the word). Its files
-   used to sit on a 480x320 canvas with the art in the middle half, so 40px
-   here drew a lockup about 20px tall, and the row's ceiling (row height
-   minus 6px) cut that to a two-line mark smaller than one line of the other
-   carriers' lettering. The files are cropped to the art now (its letters
-   fill 98% x 96% of the box), so this is the lockup's own height: WestJet's
-   30px, the tallest the calibrated marks run. */
-#fidsTable .td-airline .fids-airline-wordmark[data-code="3H"] { --wm-h: 30px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="4Y"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="AV"] { --wm-h: 32px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="WS"] { --wm-h: 30px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="HA"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="P3"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="PD"] { --wm-h: 28px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="OO"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="QK"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="VB"] { --wm-h: 27px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="AM"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="AS"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="B6"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="G3"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="KL"] { --wm-h: 19px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="TS"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="Y4"] { --wm-h: 25px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="LA"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="PB"] { --wm-h: 24px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="AA"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="UP"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="VS"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="WN"] { --wm-h: 23px; }
-/* UNITED and DELTA: wide-tracked all-caps marks read LOUDER than their ink
- height suggests — one notch down. */
-#fidsTable .td-airline .fids-airline-wordmark[data-code="DL"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="UA"] { --wm-h: 19px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="9X"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="LO"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="MX"] { --wm-h: 22px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="AT"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="BA"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="CM"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="F8"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="TP"] { --wm-h: 21px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="AF"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="F9"] { --wm-h: 20px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="PT"] { --wm-h: 18px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="AC"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="RV"] { --wm-h: 17px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="OB"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="YX"] { --wm-h: 16px; }
 #fidsTable .td-airline .fids-airline-name {
-  width: calc(var(--fids-wordmark-slot-w) - (var(--fids-wordmark-slot-pad-x) * 2)) !important;
-  max-width: calc(var(--fids-wordmark-slot-w) - (var(--fids-wordmark-slot-pad-x) * 2)) !important;
+  width: calc(max(var(--fids-wordmark-slot-w), var(--fids-wm-slot-need, 0px)) - (var(--fids-wordmark-slot-pad-x) * 2)) !important;
+  max-width: calc(max(var(--fids-wordmark-slot-w), var(--fids-wm-slot-need, 0px)) - (var(--fids-wordmark-slot-pad-x) * 2)) !important;
   line-height: 1.05 !important;
 }
 /* When only emblems are desired, keep the single logo tile centered and remove wordmark slot. */
@@ -1498,25 +1426,10 @@ body.g8-header-is-light .g8-city-code,
   color: #6B7280 !important;
 }
 
-/* Sun Country (SY) — added Jul 2026 from the official lockup (ink aspect 7.5
-   → H = 60/sqrt(7.5) ≈ 22). Same calibration rule as the regenerated table. */
-#fidsTable .td-airline .fids-airline-wordmark[data-code="SY"] { --wm-h: 22px; }
-
-/* Hand nudges, Jul 5 2026 (override the generated table above):
-   jetBlue/Alaska slightly bigger, Frontier slightly bigger, Porter bigger.
-   Flair re-cut to the word 'flair' alone (aspect 2.5) and Hawaiian to
-   'Hawaiian' alone (aspect 7.0) — heights recomputed by the same
-   visual-weight rule. */
-#fidsTable .td-airline .fids-airline-wordmark[data-code="B6"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="AS"] { --wm-h: 28px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="F9"] { --wm-h: 22px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="PD"],
-#fidsTable .td-airline .fids-airline-wordmark[data-code="P3"] { --wm-h: 30px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="F8"] { --wm-h: 29px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="HA"] { --wm-h: 23px; }
-/* Icelandair + Caribbean — wired Jul 2026 (ink aspects 10.35 / 7.31) */
-#fidsTable .td-airline .fids-airline-wordmark[data-code="FI"] { --wm-h: 19px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="BW"] { --wm-h: 21px; }
+/* (v24199: the Sun Country height and the hand nudges per carrier of Jul 5
+   2026 that sat here are gone: every wordmark of the board is drawn by one
+   rule, see EVERY WORDMARK ON THE BOARD AT THE SIZE IT LOOKS near the top of
+   this file.) */
 
 /* Right-column shelves (below the mini map): the 3D globe artwork replaces
  the faded airline-logo watermark. ONE globe, always:
@@ -2010,49 +1923,15 @@ html body:not(.fids-light-board) .bidsv2-list-header {
   border-radius: 10px !important;
 }
 
-/* Baggage wordmarks BIGGER — 0.85x of the FIDS
-   heights, replacing the 0.66x table above (html prefix wins). */
-html .bidsv2-airline-wordmark { height: 18px; }
-html .bidsv2-airline-wordmark[data-code="4Y"],
-html .bidsv2-airline-wordmark[data-code="AV"],
-html .bidsv2-airline-wordmark[data-code="PD"],
-html .bidsv2-airline-wordmark[data-code="WS"] { height: 26px; }
-html .bidsv2-airline-wordmark[data-code="F8"] { height: 25px; }
-html .bidsv2-airline-wordmark[data-code="AS"],
-html .bidsv2-airline-wordmark[data-code="B6"] { height: 24px; }
-html .bidsv2-airline-wordmark[data-code="OO"],
-html .bidsv2-airline-wordmark[data-code="QK"],
-html .bidsv2-airline-wordmark[data-code="VB"] { height: 23px; }
-html .bidsv2-airline-wordmark[data-code="AM"],
-html .bidsv2-airline-wordmark[data-code="G3"],
-html .bidsv2-airline-wordmark[data-code="KL"] { height: 22px; }
-html .bidsv2-airline-wordmark[data-code="TS"],
-html .bidsv2-airline-wordmark[data-code="Y4"] { height: 21px; }
-html .bidsv2-airline-wordmark[data-code="AA"],
-html .bidsv2-airline-wordmark[data-code="DL"],
-html .bidsv2-airline-wordmark[data-code="HA"],
-html .bidsv2-airline-wordmark[data-code="LA"],
-html .bidsv2-airline-wordmark[data-code="PB"],
-html .bidsv2-airline-wordmark[data-code="UA"],
-html .bidsv2-airline-wordmark[data-code="UP"],
-html .bidsv2-airline-wordmark[data-code="VS"],
-html .bidsv2-airline-wordmark[data-code="WN"] { height: 20px; }
-html .bidsv2-airline-wordmark[data-code="9X"],
-html .bidsv2-airline-wordmark[data-code="F9"],
-html .bidsv2-airline-wordmark[data-code="LO"],
-html .bidsv2-airline-wordmark[data-code="MX"],
-html .bidsv2-airline-wordmark[data-code="SY"] { height: 19px; }
-html .bidsv2-airline-wordmark[data-code="AT"],
-html .bidsv2-airline-wordmark[data-code="BA"],
-html .bidsv2-airline-wordmark[data-code="BW"],
-html .bidsv2-airline-wordmark[data-code="CM"],
-html .bidsv2-airline-wordmark[data-code="TP"] { height: 18px; }
-html .bidsv2-airline-wordmark[data-code="AF"] { height: 17px; }
-html .bidsv2-airline-wordmark[data-code="FI"] { height: 16px; }
-html .bidsv2-airline-wordmark[data-code="AC"],
-html .bidsv2-airline-wordmark[data-code="PT"] { height: 15px; }
-html .bidsv2-airline-wordmark[data-code="OB"],
-html .bidsv2-airline-wordmark[data-code="YX"] { height: 14px; }
+/* v24199 — BAGGAGE WORDMARKS: ONE HEIGHT FOR EVERY CARRIER. The heights per
+   carrier that sat here (14px to 26px by data-code, over the table of
+   baggage-display.css) are gone: every wordmark of a belt page is as tall as
+   the airline name it stands in for (19px, .bidsv2-airline-name above), times
+   --bids-wm-fit, the one factor of the belt, every page of it (_bidsWordmarkFit
+   in fids-core.js), so a mark too wide for its place takes every mark of the
+   belt down with it; a mark that would go under the typed name to fit is
+   drawn whole as wide as its place, and takes no other mark down. */
+html .bidsv2-airline-wordmark { height: calc(19px * var(--bids-wm-size, 1) * var(--bids-wm-fit, 1)); max-height: none; }
 
 /* Weather scene v3: hourly strip fills the middle; broadcast rhythm. */
 html .wxc-hoursgrid { display: grid !important; grid-template-columns: repeat(6, 1fr) !important; gap: clamp(8px, 1vw, 16px) !important; }
@@ -10375,7 +10254,7 @@ html body:is([data-gate-airline="TS"],[data-gate-airline="TSC"],[data-gate-airli
    inside a slate grey frame. The tricolore streaks were too busy behind text on a screen;
    plate-af-tricolore.jpg stays on disk as the one-line rollback. */
 html body:is([data-gate-airline="AF"],[data-gate-airline="AFR"],[data-gate-airline*="AIR FRANCE"]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {
-  --plate-tex: url('/textures/plate-af-navy-lines.jpg?v=24198');
+  --plate-tex: url('/textures/plate-af-navy-lines.jpg?v=24199');
   --plate-base: #051039;
   --plate-blend: normal;
   --plate-ink: #ffffff;
@@ -12605,11 +12484,16 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
    tier — without another table of numbers.
    ═════════════════════════════════════════════════════════════════════════ */
 html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsTable .td-airline .fids-airline-wordmark,
-html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsTable .td-airline .fids-airline-wordmark[data-code] {
-  /* A SAFETY NET, not the shaping. The per-airline ratios in flight-display.css
-     decide the actual heights; this only guarantees that nothing — including a
-     carrier with no entry in that table, whose height comes from its artwork
-     aspect — can ever cross the row line again. */
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsTable .td-airline .fids-airline-wordmark[data-code],
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsTable .td-airline .fids-airline-lockup {
+  /* A SAFETY NET, not the shaping. v24199: the height of every mark is the
+     one its own ink calls for, at most 1.07 of the row text (EVERY WORDMARK ON
+     THE BOARD AT THE SIZE IT LOOKS, near the top of this file); the
+     per-airline tables it once guarded are gone. This only guarantees that
+     nothing can ever cross the row line again, and lifts and aligns the mark.
+     The row text is at most 28px times the tier factor and the row 36px times
+     it, so every mark stays inside this ceiling on every tier; the width is
+     the slot of the lettering, as wide as the widest mark of the board. */
   /* v23504e — a CEILING, not a rescaling. 0.72 shrank every mark including the
  ones that were already right; only the tall ones were ever reported crossing
      the line. Clamping at the row height leaves a well-tuned mark exactly as its
@@ -12621,7 +12505,9 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
      lose anything; every carrier tuned below it (Porter 28, WestJet 30, Flair
      32) is untouched, which is the whole point of a ceiling. */
   max-height: calc(var(--fids-row-h, 58px) - 6px) !important;
-  max-width: calc(198px * var(--fids-tier-k, 1)) !important; /* v24186 — Small 198px, times the tier factor */
+  /* v24186 — Small 198px, times the tier factor; v24199 — and as wide as the widest mark of the
+     board needs at its height (--fids-wm-slot-need, less the padding of the slot) */
+  max-width: max(calc(198px * var(--fids-tier-k, 1)), calc(var(--fids-wm-slot-need, 0px) - (var(--fids-wordmark-slot-pad-x) * 2))) !important;
   position: relative !important;
   top: -2px !important;
   object-fit: contain !important;
@@ -15437,20 +15323,16 @@ Centring them left a deep empty band above a short belt —
    ink of the bar, navy on the navy square of Sunwing */
 .bidsv3 .b3-tile .logo-monogram { display: flex !important; align-items: center; justify-content: center; color: #ffffff !important; font-weight: 900; font-size: calc(30 * var(--b3u, 1px)); letter-spacing: 0.02em; line-height: 1; }
 .bidsv3 .b3-flight { flex: 0 0 calc(205 * var(--b3u, 1px)); min-width: 0; display: flex; flex-direction: column; justify-content: center; }
-.bidsv3 .b3-wordmark { height: calc(22 * var(--b3u, 1px)); width: auto; align-self: flex-start; max-width: calc(200 * var(--b3u, 1px)); object-fit: contain; object-position: left center; }
-/* v24003 — A LOCKUP ON TWO LINES GETS UP TO TWICE THE SLOT. The 22 units
-   above are the height of a one-line wordmark's letters; Air Inuit's
-   syllabics over "Air Inuit" put two lines in them, each about half as tall
-   as AIR CANADA's or WESTJET's. fids-core.js reads each file's lines once
-   (_wmLinesK) and marks a lockup of two lines or more with --wm-k, the art's
-   height over its tallest line (at most 2), so that line is drawn as tall as
-   a one-line wordmark. At its largest, 44 units over the 42-unit flight
-   number fit inside the bar's inset rule (112 units, less 9 at each edge);
-   the bar keeps its height. tests/belt-stacked-lockup.test.js. */
-.bidsv3 .b3-wordmark.wm-stacked {
-  height: calc(22 * var(--wm-k, 1) * var(--b3u, 1px));
-  max-height: calc(44 * var(--b3u, 1px));
-}
+.bidsv3 .b3-wordmark { height: calc(22 * var(--b3u, 1px) * var(--bids-wm-fit, 1)); width: auto; align-self: flex-start; max-width: calc(200 * var(--b3u, 1px)); object-fit: contain; object-position: left center; }
+/* v24199 — ONE HEIGHT FOR EVERY WORDMARK ON THE BAR. A lockup set on two lines
+   (Air Inuit) was drawn up to twice the slot (v24003, --wm-k), taller than
+   every other carrier on the belt; it is now the one height too, shared
+   between its two lines. Every wordmark of a belt is 22 units tall times
+   --bids-wm-fit, the one factor of the belt, every page of it
+   (_bidsWordmarkFit in fids-core.js): a mark wider than its 200 units takes
+   every mark of the belt down with it, never itself alone, and never under
+   the 16 units of a typed name (rule 1); a mark wider still (Boliviana) is
+   drawn whole, 200 units wide, and takes no other mark down. */
 /* v23962 — the typed airline name (no wordmark) is fitted, not ellipsised:
    'AIR SAINT-PIERRE' was 'AIR SAINT-PIE…' at 1280 (FIDS_FIT_RULES). */
 .bidsv3 .b3-airline-name { font-size: max(var(--fx-floor, 12px), calc(16 * var(--b3u, 1px))); font-weight: 800; letter-spacing: calc(1.5 * var(--b3u, 1px)); color: #ffffff; text-shadow: 0 2px 4px rgba(0,0,0,.45); white-space: nowrap; line-height: 1.1; }
@@ -19314,7 +19196,7 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
   flex: 0 0 auto !important;
   width: clamp(44px, 6.4vh, 80px) !important;
   height: clamp(44px, 6.4vh, 80px) !important;
-  background-image: url('/logos/airlines/us-major/united-100-globe.webp?v=24198');
+  background-image: url('/logos/airlines/us-major/united-100-globe.webp?v=24199');
   background-size: 5500% 100%;
   background-repeat: no-repeat;
   background-position: 0% 0%;
@@ -23263,7 +23145,7 @@ html body.gate-acsky:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not
    ═════════════════════════════════════════════════════════════════════════════════════════ */
 html body.gate-acsky:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap .v2-rc-shelf-illus > #gateCloudsBg {
   right: 0 !important; width: 100% !important;
-  background: url('/textures/gate-sky-model.jpg?v=24198') 0 0 / 100% 100% no-repeat !important;
+  background: url('/textures/gate-sky-model.jpg?v=24199') 0 0 / 100% 100% no-repeat !important;
   animation: none !important;
   transform-origin: 50% 0 !important; transform: scale(-1.2, 1.2) !important;
 }

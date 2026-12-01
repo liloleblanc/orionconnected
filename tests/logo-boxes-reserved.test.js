@@ -160,10 +160,11 @@ test('the hall line: each cut of the lettering carries the shape of its file bef
 });
 
 test('the hall line: the emblem keeps the size the line gives it, and has the shape of its file before it loads', () => {
-  // the size: one line high, as wide as its picture up to 1.6 of that, the picture whole
-  // inside, and no later rule that fixes its width (a 1em square took El Al down to half
-  // the line, below the flight number beside it)
-  assert.match(BAGS_CSS, /#baggageView \.b5 \.b5-emb img, #baggageView \.b5 \.b5-emb \.full-logo \{\s*height: 1em !important; min-height: 0 !important; max-height: 1em !important; width: auto !important; min-width: 0 !important; max-width: 1\.6em !important;\s*object-fit: contain !important;/);
+  // the size: one line high, as wide as its picture, the picture whole inside, and no later
+  // rule that fixes its width (a 1em square took El Al down to half the line, below the flight
+  // number beside it). v24199: and no cap on its width either: 1.6em still drew El Al at 0.8em,
+  // smaller than every other carrier of the hall
+  assert.match(BAGS_CSS, /#baggageView \.b5 \.b5-emb img, #baggageView \.b5 \.b5-emb \.full-logo \{\s*height: 1em !important; min-height: 0 !important; max-height: 1em !important; width: auto !important; min-width: 0 !important; max-width: none !important;\s*object-fit: contain !important;/);
   const embRules = [...BAGS_CSS.matchAll(/([^{}]*\.b5-emb[^{}]*)\{([^}]*)\}/g)];
   assert.ok(embRules.length >= 3, embRules.length + ' rules');
   for (const [, sel, body] of embRules) assert.doesNotMatch(body, /(?:^|[;\s])(?:min-|max-)?width:\s*1em/, sel.trim() + ': no rule fixes the width of the emblem');
@@ -184,14 +185,14 @@ test('the hall line: the emblem keeps the size the line gives it, and has the sh
     assert.ok(onDisk(src), src + ' is on disk');
     assert.match(slot[1], new RegExp('^<img style="aspect-ratio:auto ' + String(TABLE[src]).replace('.', '\\.') + ';" class="full-logo'), code + ': ' + src);
     assert.equal(bare(/\ssrc="([^"]*)"/.exec(slot[1])[1]), src, code + ': the picture asked is the picture measured');
-    em[code] = Math.min(TABLE[src], 1.6);
+    em[code] = TABLE[src];
   }
   assert.deepEqual(missing, [], 'drawn in the emblem slot but not in the table: run node scripts/logo-aspect/build.js');
   assert.ok(pictures > 150 && monograms > 50, pictures + ' pictures, ' + monograms + ' monograms');
-  // the box each reserves from the first frame (height 1em; width R, at most 1.6): El Al the
-  // full 1.6em of main, the WestJet leaf of Encore 1.19em, Avelo 0.55em, Caribbean 0.70em,
+  // the box each reserves from the first frame (height 1em; width R): El Al 1.99em (v24199: no
+  // longer held to 1.6em), the WestJet leaf of Encore 1.19em, Avelo 0.55em, Caribbean 0.70em,
   // a row tile 1em
-  assert.equal(em.LY, 1.6);
+  assert.equal(em.LY, 1.9882);
   assert.equal(em.WR, 1.1875);
   assert.equal(em.XP, 0.5547);
   assert.equal(em.BW, 0.6972);
@@ -210,61 +211,64 @@ test('the hall line: the emblem keeps the size the line gives it, and has the sh
 });
 
 // a hall in a page of its own: rows whose line is wider than its cell, none of their pictures in yet;
-// a row of a carrier with lettering (.b5-wm), or with its name typed (.b5-aname, a third entry 'typed')
+// a row of a carrier with lettering (.b5-wm), or with its name typed (.b5-aname, a third entry 'typed').
+// The width of a line is its width at the step one (base) times the step it has (--b5-k), as the
+// line is set in units of the size of the city.
 function hall(lines) {
   const rows = lines.map(([need, room, kind]) => {
     const props = {};
-    const l1 = { scrollWidth: need }, main = { clientWidth: room };
+    const l1 = { base: need, get scrollWidth() { return this.base * (parseFloat(props['--b5-k']) || 1); } }, main = { clientWidth: room };
     const name = { className: kind === 'typed' ? 'b5-aname' : 'b5-wm' };
     return {
       props,
-      style: { getPropertyValue: (k) => props[k] || '', setProperty: (k, v) => { props[k] = String(v); } },
+      style: { getPropertyValue: (k) => props[k] || '', setProperty: (k, v) => { props[k] = String(v); }, removeProperty: (k) => { delete props[k]; } },
       querySelector: (s) => (s === '.b5-main' ? main : s === '.b5-l1' ? l1 : s === '.' + name.className ? name : null),
       querySelectorAll: () => [],
       closest: () => null,
     };
   });
-  const imgs = rows.map((row) => ({ complete: false, naturalWidth: 0, closest: (s) => (s === '.b5-row' ? row : null) }));
   const view = {
     innerHTML: '',
     querySelectorAll: (s) => (s === '.b5-row' ? rows : /b5-wm img/.test(s) ? imgs : []),
     querySelector: () => null,
   };
+  // (an img of a line: its line, and the hall it is drawn in)
+  const imgs = rows.map((row) => ({ complete: false, naturalWidth: 0, closest: (s) => (s === '.b5-row' ? row : s === '.b5' ? view : null) }));
   return { rows, imgs, view };
 }
 
-test('the hall line is fitted as it is drawn, before any picture of it has loaded', () => {
-  // the third row: NORSE ATLANTIC AIRWAYS typed, no lettering (about 531 px of name and flight
+test('the hall is fitted as it is drawn, before any picture of it has loaded, every line at the step of its widest', () => {
+  // the fourth row: NORSE ATLANTIC AIRWAYS typed, no lettering (about 531 px of name and flight
   // number on a 7-row page at 1920x1080, in a cell of 409.5 px). Main fitted the name alone, by
   // its own right edge, and left the flight number over the time beside it
   const h = hall([[1200, 1000], [900, 1000], [1001, 1000], [531, 409.5, 'typed']]);
   the('_b5Render')(h.view, 'YQM', new Date());
   assert.match(h.view.innerHTML, /class="b5 /, 'the hall was drawn');
-  assert.equal(h.rows[0].props['--b5-k'], '0.833', 'a line too wide is taken down at once, in the frame it is drawn in');
-  assert.equal(h.rows[1].props['--b5-k'], undefined, 'a line that fits is left as it is');
-  assert.equal(h.rows[2].props['--b5-k'], undefined, 'within a pixel it fits');
-  // a typed name is fitted the same way: the whole line, city included, takes --b5-k below 1,
-  // so the name and the flight number end inside the cell and never run over the time
+  // v24199 — ONE STEP FOR THE WHOLE HALL. A line too wide was taken down alone (0.833 here, the
+  // others left at 1), so its mark, its city and its flight number stood smaller than every other
+  // line. Now the widest line sets the step (the typed name: 409.5 over 531) and every line of the
+  // hall takes it, in the frame the hall is drawn in.
+  for (const r of h.rows) assert.equal(r.props['--b5-k'], '0.771', 'every line at the one step');
   const typed = h.rows[3];
   assert.equal(typed.querySelector('.b5-wm'), null);
   assert.ok(typed.querySelector('.b5-aname'));
   const k = parseFloat(typed.props['--b5-k']);
   assert.ok(k > 0.5 && k < 1, 'k ' + k);
-  assert.equal(typed.props['--b5-k'], '0.771');
-  assert.ok(531 * k <= 409.5 + 1, 'the line ends inside its cell');
+  assert.ok(531 * k <= 409.5 + 1, 'the widest line ends inside its cell');
+  assert.ok(1200 * k <= 1000 && 1001 * k <= 1000, 'and so does every other line');
   const n0 = the('_b5Airline')({ airline: 'N0', _airlineName: '' });
   assert.match(n0, /<span class="b5-aname">NORSE ATLANTIC AIRWAYS<\/span>$/, 'Norse types its name');
   assert.doesNotMatch(n0, /b5-wm/, 'and draws no lettering');
   // the step takes the city line down with it (rule 1: the mark stays at the size of the city)
   assert.match(BAGS_CSS, /--b5-city: calc\(var\(--b5-base\) \* var\(--b5-k, 1\)\);/);
-  // the load of a lettering fits its line again: nothing to do where it already fits
-  h.rows[0].querySelector('.b5-l1').scrollWidth = 1000;
+  // the load of a lettering fits the hall again: nothing to do where every line fits at its step
   the('_b5WmFit')(h.imgs[0]);
-  assert.equal(h.rows[0].props['--b5-k'], '0.833');
-  // and is the backstop where the box was not reserved: a line found too wide when the picture lands
-  h.rows[1].querySelector('.b5-l1').scrollWidth = 1250;
+  for (const r of h.rows) assert.equal(r.props['--b5-k'], '0.771');
+  // and is the backstop where the box was not reserved: a line found too wide when its picture
+  // lands takes the whole hall down with it, never itself alone
+  h.rows[1].querySelector('.b5-l1').base = 1500;
   the('_b5WmFit')(h.imgs[1]);
-  assert.equal(h.rows[1].props['--b5-k'], '0.800');
+  for (const r of h.rows) assert.equal(r.props['--b5-k'], (1000 / 1500).toFixed(3));
 });
 
 // ── 4. the gate band ─────────────────────────────────────────────────────────

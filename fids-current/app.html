@@ -6,7 +6,7 @@
 <!-- v24145 — host-airport.js first: the desktop request below builds its
      board link with fidsBoardUrl, and the note above the title says why the
      app loads this file at all. -->
-<script src="js/host-airport.js?v=24198"></script>
+<script src="js/host-airport.js?v=24199"></script>
 <script>
 /* v24139 — A PHONE THAT ASKS ITS BROWSER FOR THE DESKTOP SITE GETS THE BOARD.
    Request desktop site on the app only reloaded the app: the browser asks
@@ -52,7 +52,7 @@
      before the app resolves its airport, hence the head. -->
 <title>Airport Companion</title>
 <!-- the two faces of the hotel lists (Playfair Display, Montserrat: SIL OFL), shared with the cards of the gates -->
-<link rel="stylesheet" href="css/hotel-list-card.css?v=24198">
+<link rel="stylesheet" href="css/hotel-list-card.css?v=24199">
 <style>
   /* v24030 — the boards' own face, Bricolage Grotesque (SIL OFL), from this
      site's own files (the boards' font.css faces), not Inter from Google */
@@ -280,9 +280,24 @@
   :root[data-theme="dark"] .wm-l{display:none !important;} :root[data-theme="dark"] .wm-d{display:block !important;}
   @media(prefers-color-scheme:dark){:root[data-theme="auto"] .wm-l{display:none !important;} :root[data-theme="auto"] .wm-d{display:block !important;}}
   /* Jul 2026: wordmark SVGs were re-cut to their true ink. Southwest and
-     jetBlue previously carried heavy canvas padding — compensate here. */
-  img.wm[src*="southwest-wordmark"]{height:12px;}
-  img.wm[src*="jetblue-wordmark"]{height:13px;}
+     jetBlue previously carried heavy canvas padding — compensate here.
+     v24199: on the flight page only (its brand, one company alone); the list
+     below draws every carrier one height. */
+  .dt-brand img.wm[src*="southwest-wordmark"]{height:12px;}
+  .dt-brand img.wm[src*="jetblue-wordmark"]{height:13px;}
+  /* v24199 — ONE HEIGHT FOR EVERY WORDMARK OF THE LIST. Asked: the logos must be
+     one size; some airlines were drawn bigger than others (Southwest and jetBlue
+     smaller by a rule of their own, a long name like AIR CANADA held to 112px
+     wide and so shorter than the rest). Every wordmark of the cards is --wm-h
+     tall (15px, 13px under 360px), times --wm-fit on the list: one factor, the
+     room on the line over the width the widest wordmark needs, so a wordmark too
+     long for its line takes every wordmark of the list down with it, never
+     itself alone (fitMarks). A wordmark drawn through a mask is as wide as its
+     file at that height (--wm-r, the width over the height of the file). */
+  .cards{--wm-h:15px;}
+  .cards .fcard .wm{height:calc(var(--wm-h) * var(--wm-fit, 1));}
+  .cards .fcard img.wm{max-width:none;}
+  .cards .fcard span.wm{width:calc(var(--wm-r, 6.9333) * var(--wm-h) * var(--wm-fit, 1));}
   /* v23962 — a name is never cut: an airline name too long for the card's
      line takes a second one at a space or hyphen ('Pacific Coastal…'). */
   .wm-txt{font-weight:750;font-size:13.5px;color:var(--txt);letter-spacing:-0.005em;line-height:1.15;
@@ -369,8 +384,9 @@
     .fcard .hh small{display:block;margin:3px 0 0;font-size:.55em;}
     img.wm{max-width:88px;height:13px;}
     span.wm{width:88px;height:13px;}
-    img.wm[src*="southwest-wordmark"]{height:11px;}
-    img.wm[src*="jetblue-wordmark"]{height:12px;}
+    .dt-brand img.wm[src*="southwest-wordmark"]{height:11px;}
+    .dt-brand img.wm[src*="jetblue-wordmark"]{height:12px;}
+    .cards{--wm-h:13px;}
   }
   /* the day changes: Tomorrow, with its date, held at the top while its flights scroll */
   .day{position:sticky;top:var(--hdr-h);z-index:5;display:flex;align-items:center;gap:10px;margin:6px -12px 0;padding:6px 12px;
@@ -511,9 +527,14 @@
   .hl-row{display:flex;align-items:stretch;border-bottom:1px solid rgba(184,134,47,.28);}
   .hl-row:last-child{border-bottom:0;}
   .hl-logo{flex:0 0 86px;display:flex;align-items:center;justify-content:center;padding:10px 9px;}
-  .hl-logo img{display:block;max-width:100%;max-height:46px;width:auto;height:auto;object-fit:contain;}
+  /* v24199 — ONE HEIGHT FOR EVERY LOGO OF A LIST: 46px for every hotel, times
+     --hl-logo-fit on the list (fitHotelLogos): a logo too wide for its cell takes
+     every logo of the list down with it, never under the name of a hotel beside it.
+     Each logo used to be as tall as its own shape let it be, and a stacked lockup
+     (logo.fill) 72px. A logo too wide to be as tall as the name is drawn whole, as
+     wide as its cell, never cut. */
+  .hl-logo img{display:block;height:calc(46px * var(--hl-logo-fit, 1));width:auto;min-width:0;max-width:100%;max-height:none;object-fit:contain;}
   .hl-logo img.op{mix-blend-mode:multiply;}
-  .hl-logo img.fill{max-height:72px;}
   .hl-txt{flex:1 1 auto;min-width:0;padding:12px 12px 12px 13px;color:var(--txt);}
   .hl-name{display:flex;align-items:baseline;gap:6px;font-family:'HL Playfair Display',Georgia,'Times New Roman',serif;font-size:17.5px;font-weight:600;line-height:1.25;}
   .hl-name .hl-ico{color:#b8862f;width:18px;height:18px;flex:none;align-self:center;}
@@ -639,15 +660,15 @@
 </div>
 
 <!-- v24030 — the boards' store: the clock rule (boardTime) and their words -->
-<script src="js/board-strings.js?v=24198"></script>
-<script src="js/shared-names.js?v=24198"></script>
+<script src="js/board-strings.js?v=24199"></script>
+<script src="js/shared-names.js?v=24199"></script>
 <!-- the names of the places, anywhere, that the shared names do not have (placeOf) -->
-<script src="js/earth-places.js?v=24198"></script>
-<script src="data/airline-colors.js?v=24198"></script>
-<script src="js/feed-router.js?v=24198"></script>
+<script src="js/earth-places.js?v=24199"></script>
+<script src="data/airline-colors.js?v=24199"></script>
+<script src="js/feed-router.js?v=24199"></script>
 <!-- the hotel lists: the lists of a city and their rules (season, areas), shared with the
      cards of the gates -->
-<script src="js/hotel-list-card.js?v=24198"></script>
+<script src="js/hotel-list-card.js?v=24199"></script>
 <script>
 const PROXY='https://fids-proxy.n-leblanc1984.workers.dev';
 const SVG={
@@ -1664,7 +1685,10 @@ function render(o){
   const n=Math.min(list.length,Math.max(PAGE,SHOWN));
   SHOWN=n;
   cards.innerHTML=(gone?goneHtml(gone):'')+rowsHtml(list,0,n,isArr)+(n<list.length?'<div class="more" id="more"></div>':'');
+  // v24199 — every wordmark at the one height first, then the factor of the list (fitList)
+  cards.style.removeProperty('--wm-fit');
   fitRows(true);
+  fitMarks();
   watchMore();
   if(anchor)anchorSet(anchor);
   wxCredit();
@@ -1673,7 +1697,7 @@ function render(o){
 function showMore(){
   const s=document.getElementById('more'); if(!s)return;
   const from=SHOWN, to=Math.min(RENDERED.length,SHOWN+PAGE);
-  if(to>from){SHOWN=to;s.insertAdjacentHTML('beforebegin',rowsHtml(RENDERED,from,to,DIR==='arr'));fitRows(false);wxKick(RENDERED.slice(from,to).map(wxCodeOf));}
+  if(to>from){SHOWN=to;s.insertAdjacentHTML('beforebegin',rowsHtml(RENDERED,from,to,DIR==='arr'));fitRows(false);fitMarks();wxKick(RENDERED.slice(from,to).map(wxCodeOf));}
   if(SHOWN>=RENDERED.length){s.remove();return;}
   if(_io){_io.unobserve(s);_io.observe(s);}
 }
@@ -1687,6 +1711,146 @@ function fitRows(fresh){
   else if(c.classList.contains('tight'))return;
   const ls=c.querySelectorAll('.fcard .l1');
   for(let i=fresh?0:Math.max(0,ls.length-PAGE);i<ls.length;i++){if(ls[i].offsetHeight>34){c.classList.add('tight');return;}}
+}
+// v24199 — ONE HEIGHT FOR EVERY LOGO OF A LIST. Every logo of a list is drawn at
+// one height times a factor written on the list (name): one factor, the room of
+// the widest logo over the width it needs at that height, so a logo too wide for
+// its place takes every logo of the list down with it, never itself alone. each
+// calls back with the logos of the list, each as [element, width over height,
+// room]; the drawn height is read here, at the factor the list has now.
+// opt.more: the ratios of the logos of the list not drawn yet (the cards further
+// down), each at the one height and in the least room a drawn one has, so the
+// logos already on screen do not shrink as the list grows. opt.min: the floor of
+// the list, the text beside the logos over the one height (rule 1); a logo that
+// would have to go under it to fit is too wide for the list, is drawn whole as
+// wide as its place (max-width), and takes no other logo down.
+function listFit(list,name,each,opt){
+  if(!list)return;
+  const o=opt||{},lo=o.min>0?o.min:0;
+  const cur=parseFloat(list.style.getPropertyValue(name))||1;let k=1,seen=0,h1=0,room1=0;
+  const one=function(h,r,room){
+    if(!(h>0)||!(r>0)||!(room>0))return;
+    seen++;
+    const need=h*r;
+    if(!(need>room+.5))return;
+    const ki=room/need;
+    if(ki<lo)return;
+    k=Math.min(k,ki);
+  };
+  each(function(el,r,room){
+    const h=el.getBoundingClientRect().height/cur;
+    if(h>0&&!(h1>0))h1=h;
+    if(room>0&&!(room1>0&&room1<=room))room1=room;
+    one(h,r,room);
+  });
+  if(o.more&&h1>0&&room1>0)o.more.forEach(function(r){one(h1,r,room1);});
+  if(!seen)return;
+  k=Math.max(.3,Math.floor(k*1000)/1000);
+  const want=k<1?String(k):'';
+  if(list.style.getPropertyValue(name)!==want){if(want)list.style.setProperty(name,want);else list.style.removeProperty(name);}
+}
+// a load on the list fits it again (a picture whose shape was not known yet)
+function listFitOnLoad(list,fn){
+  if(!list||list['_fit'+fn.name])return;
+  list['_fit'+fn.name]=1;
+  list.addEventListener('load',function(ev){if(ev.target&&ev.target.tagName==='IMG')fn(ev.target);},true);
+}
+// the width over the height of a file drawn through a mask, read once per file
+function wmRatio(u){
+  const R=wmRatio.R||(wmRatio.R={});
+  if(R[u]>0)return R[u];
+  if(R[u]===undefined){
+    R[u]=0;
+    const im=new Image();
+    im.onload=function(){if(im.naturalWidth>0&&im.naturalHeight>0){R[u]=im.naturalWidth/im.naturalHeight;fitList(true);}};
+    im.src=u;
+  }
+  return 0;
+}
+// The cards: every wordmark at the one height first, so the status moves under the
+// code line wherever the line of the airline has no room for it (fitRows, .tight);
+// then, in the layout chosen, the one factor of the list (fitMarks). fresh: a new
+// list, laid out again from the full height; otherwise rows were added.
+function fitList(fresh){
+  const c=document.getElementById('cards'); if(!c)return;
+  if(fresh)c.style.removeProperty('--wm-fit');
+  fitRows(fresh);
+  fitMarks();
+}
+// the wordmarks of the cards: the room of one is its line, less the tile beside it
+// and the status where the status stands on that line
+function fitMarks(){
+  const c=document.getElementById('cards'); if(!c)return;
+  // a wordmark that loads: the list laid out again, once a frame however many arrive
+  listFitOnLoad(c,function marksLoaded(img){
+    if(!img.classList.contains('wm')||c._wmFitQ)return;
+    c._wmFitQ=1;
+    requestAnimationFrame(function(){c._wmFitQ=0;fitList(true);});
+  });
+  listFit(c,'--wm-fit',function(take){
+    c.querySelectorAll('.fcard .l1 .wm').forEach(function(el){
+      if(!el.getClientRects().length)return;
+      let r=0;
+      if(el.tagName==='IMG'){if(el.naturalWidth>0&&el.naturalHeight>0)r=el.naturalWidth/el.naturalHeight;}
+      else{
+        const v=String(el.style.maskImage||el.style.webkitMaskImage||''),i=v.indexOf('/');
+        const u=i>=0?v.slice(i).replace(/[^\w\/.%-]+$/,''):'';
+        r=u?wmRatio(u):0;
+        if(r>0&&el.style.getPropertyValue('--wm-r')!==r.toFixed(4))el.style.setProperty('--wm-r',r.toFixed(4));
+      }
+      const l1=el.closest('.l1'),al=el.closest('.al'); if(!l1||!al)return;
+      let room=l1.clientWidth;
+      al.querySelectorAll('.tile').forEach(function(t){room-=t.getBoundingClientRect().width+7;});
+      Array.prototype.forEach.call(l1.children,function(ch){if(ch!==al&&ch.getClientRects().length)room-=ch.getBoundingClientRect().width+7;});
+      take(el,r,room);
+    });
+  },{more:listMarkRatios()});
+}
+// v24199 — the wordmarks of every flight of the list, the cards not drawn yet too
+// (RENDERED): the width over the height of each file, both cuts, read once per file
+// (wmRatio; a file not read yet asks for itself and fits the list again when it
+// is in). The factor of the list is then the same from the first card to the
+// last, and a wordmark already on screen does not shrink when more cards come.
+function listMarkRatios(){
+  const out=[],seen={};
+  (RENDERED||[]).forEach(function(f){
+    const c=f&&f.airline; if(!c||seen[c])return; seen[c]=1;
+    const u=wmUrls(c); if(!u)return;
+    const r=Math.max(wmRatio(u[0]),wmRatio(u[1]));
+    if(r>0)out.push(r);
+  });
+  return out;
+}
+// the logos of the hotel lists: one factor for each list, the room of a logo its cell.
+// The floor is the name of a hotel beside the logo (rule 1): a logo that cannot be as
+// tall as the name and still fit its cell (the strap of the Barrington Hotel, nineteen
+// and a half times as wide as it is tall) is drawn whole, as wide as its cell, and
+// takes no other logo of the list down. Its shape is read as drawn, its trim counted
+// (object-view-box), with the width limit lifted for the reading.
+function hlDrawnRatio(im){
+  const mw=im.style.getPropertyValue('max-width'),pr=im.style.getPropertyPriority('max-width');
+  im.style.setProperty('max-width','none','important');
+  const b=im.getBoundingClientRect();
+  if(mw)im.style.setProperty('max-width',mw,pr);else im.style.removeProperty('max-width');
+  return b.width>0&&b.height>0?b.width/b.height:0;
+}
+function fitHotelLogos(){
+  const body=document.getElementById('hlBody'); if(!body)return;
+  listFitOnLoad(body,fitHotelLogos);
+  body.querySelectorAll('.hl-list').forEach(function(list){
+    const nm=list.querySelector('.hl-name'),lg=list.querySelector('.hl-logo img');
+    const fs=nm?parseFloat(getComputedStyle(nm).fontSize)||0:0;
+    const cur=parseFloat(list.style.getPropertyValue('--hl-logo-fit'))||1;
+    const h1=lg?lg.getBoundingClientRect().height/cur:0;
+    listFit(list,'--hl-logo-fit',function(take){
+      list.querySelectorAll('.hl-logo img').forEach(function(im){
+        const cell=im.parentElement; if(!cell)return;
+        const r=hlDrawnRatio(im); if(!(r>0))return;
+        const cs=getComputedStyle(cell);
+        take(im,r,cell.clientWidth-(parseFloat(cs.paddingLeft)||0)-(parseFloat(cs.paddingRight)||0));
+      });
+    },{min:fs>0&&h1>0?fs/h1:.5});
+  });
 }
 let _io=null;
 function watchMore(){
@@ -1774,7 +1938,7 @@ function wxHtml(code){if(!WX_ON||!code)return '';const t=wxTemp(code);return '<s
 function _coords(){
   if(window.AIRPORT_COORDS)return Promise.resolve(window.AIRPORT_COORDS);
   if(!_coordsP)_coordsP=new Promise(function(ok){
-    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24198';
+    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24199';
     sc.onload=function(){ok(window.AIRPORT_COORDS||{});};sc.onerror=function(){_coordsP=null;ok({});};
     document.head.appendChild(sc);
   });
@@ -2480,7 +2644,7 @@ function applyBrand(code,b,remembered){
   root.style.setProperty('--band',(b&&b.band)||'');
   const fs=b&&FONT_STACK[b.font];
   root.style.setProperty('--app-font',fs||'');
-  if(fs){try{document.fonts.load("700 16px 'Possibility'").then(function(){measureHeader();fitRows(true);});}catch(e){}}
+  if(fs){try{document.fonts.load("700 16px 'Possibility'").then(function(){measureHeader();fitList(true);});}catch(e){}}
   WX_ON=!(b&&b.hw); root.classList.toggle('no-wx',!WX_ON);
   const el=document.getElementById('apLogo');
   if(!b||!b.u){_logoCode(code);return;}
@@ -2685,7 +2849,8 @@ function renderHotels(){
       const lg=h.logo&&h.logo.file;
       const trim=lg&&/^inset\([\d.% ]+\)$/.test(String(h.logo.trim||''))?' style="object-view-box:'+h.logo.trim+'"':'';
       const tel=hlTel(h.phone),web=hlWeb(h.website);
-      const lc=((h.logo&&h.logo.opaque)?' op':'')+((h.logo&&h.logo.fill===true)?' fill':'');
+      // v24199: one height for every logo of the list (fitHotelLogos); no size of its own for a stacked lockup
+      const lc=((h.logo&&h.logo.opaque)?' op':'');
       html+='<li class="hl-row"><span class="hl-logo">'+(lg?'<img'+(lc?' class="'+lc.slice(1)+'"':'')+' alt="" loading="lazy" decoding="async"'+trim+' src="'+esc(lg)+'">':'')+'</span>'
         +'<div class="hl-txt"><div class="hl-name"><bdi translate="no">'+esc(h.name)+'</bdi>'+(h.shuttle&&h.shuttle.mark===true?hlIco('shuttle'):'')
         +(c.area==='resort'&&h.drive&&h.drive.km?'<span class="hl-drive">'+hlIco('car')+'<bdi dir="ltr">'+esc(String(Math.round(h.drive.km)))+' km</bdi></span>':'')+'</div>'
@@ -2700,6 +2865,7 @@ function renderHotels(){
   const marks=(doc.foot_marks||[]).map(m=>'<img alt="" loading="lazy" src="'+esc(m.file)+'">').join('');
   html+='<div class="hl-foot">'+marks+(osm?'<div class="hl-cred">'+esc(BS.bs('credOsmLine',L))+'</div>':'')+'</div>';
   body.innerHTML=html;
+  fitHotelLogos();
 }
 // The map searches of a city without a list: big buttons, each opening its
 // map in a new tab (the phone hands it to its Maps app); Apple's on an Apple
@@ -2887,8 +3053,8 @@ let BOOT_GATE='';
 setInterval(()=>{ refresh(); },180000);
 setInterval(()=>{ tickClock(); },15000);
 let _rzT=0;
-window.addEventListener('resize',()=>{ measureHeader(); clearTimeout(_rzT); _rzT=setTimeout(function(){fitRows(true);},150); });
-try{document.fonts.ready.then(()=>{ measureHeader(); fitRows(true); });}catch(e){}
+window.addEventListener('resize',()=>{ measureHeader(); clearTimeout(_rzT); _rzT=setTimeout(function(){fitList(true);},150); });
+try{document.fonts.ready.then(()=>{ measureHeader(); fitList(true); });}catch(e){}
 // v23230 — iOS RESUME WATCHDOG, same rule the boards carry (the reference 20:05
 // screenshot: cards frozen at 18:20 — iOS suspends a background tab's
 // timers, and a frozen WebKit context never fires them again). A heartbeat

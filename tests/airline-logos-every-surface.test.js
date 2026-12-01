@@ -811,7 +811,7 @@ test('the belt draws no lockup in its square slots: the square mark of the strip
   assert.equal(lockup(wg), true);
   assert.equal(WM.WG, undefined); assert.equal(TILE.WG, undefined);
   const sheet = fs.readFileSync(path.join(FC, 'css/baggage-display.css'), 'utf8') + fs.readFileSync(path.join(FC, 'css/display-overrides.css'), 'utf8');
-  assert.match(sheet, /#baggageView \.b5 \.b5-emb img, #baggageView \.b5 \.b5-emb \.full-logo \{\s*height: 1em !important;[^}]*max-width: 1\.6em !important;/);
+  assert.match(sheet, /#baggageView \.b5 \.b5-emb img, #baggageView \.b5 \.b5-emb \.full-logo \{\s*height: 1em !important;[^}]*max-width: none !important;/);
   assert.match(sheet, /\.bidsv3 \.b3-tile img, \.bidsv3 \.b3-tile > \* \{ width: 100% !important; height: 100% !important; object-fit: contain;/);
   const art = decodePng(fs.readFileSync(path.join(FC, bare(srcOf(wg)))));
   assert.ok(art.w / art.h > 3.5, 'the Sunwing lockup is ' + art.w + ' by ' + art.h + ': in a slot 1.6 wide it is under half the height of the text beside it');
@@ -873,7 +873,11 @@ test('the belt draws no lockup in its square slots: the square mark of the strip
   assert.match(CORE, /<div class="bidsv2-airline-block">\$\{logoHtml\}<\/div>/);
   assert.match(CORE, /const _bAirlineHtml = _bidsEmblemOnly \? '' : \(\(_bWmBase && !_bTypesName\)/);
   assert.doesNotMatch(CORE, /_bNoName/);
-  assert.equal(CORE.split('_beltLogo(').length - 1, 5, 'four callers and the function');
+  // (v24199: and the row of the departures and arrivals boards, for a lockup with a symbol in it,
+  // WestJet Encore, which the slot of the lettering never takes: the square mark of the belt, the
+  // name typed beside it)
+  assert.match(CORE, /if \(_fidsLockupIsWords\(_rowMarkHtml\)\) \{[\s\S]{0,120}\} else \{\n\s*_rowMarkHtml = _beltLogo\(_airlineCodeForLogo, f\._airlineName\);/);
+  assert.equal(CORE.split('_beltLogo(').length - 1, 6, 'five callers and the function');
 });
 
 // ── Corendon: each code prints its own airline ─────────────────────────────
