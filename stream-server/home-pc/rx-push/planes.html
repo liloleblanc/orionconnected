@@ -316,7 +316,7 @@ footer details p { margin: 4px 0 0; }
   function bandOf(km) {
     return NEAR_BANDS.findIndex((b) => km < b[0]);
   }
-  // "12 km from YQM", or with Near me on, "10–25 km from you" (p.band).
+  // The distance line: whole km from YQM, or, with Near me on, the band of the distance from the viewer (p.band).
   function distanceText(p, a) {
     if (!near.at) return Math.round(kmBetween(YQM, a.lat, a.lon)).toLocaleString('en-CA') + ' km from YQM';
     return NEAR_BANDS[p.band][1] + ' from you';
