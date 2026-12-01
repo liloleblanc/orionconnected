@@ -51,7 +51,10 @@ An owner goes on the map only when it cannot be a private person
 (`shown_owner` in `bin/fids-rx-push`):
 
 - From the register: named only for a commercial or government registration;
-  a private one shows as "Private owner".
+  a private one shows as "Private owner". A person can hold a commercial
+  registration, so one with no trade name is named only when the register's
+  name reads as a company (Inc., Ltd., Ltée, an aviation word); otherwise no
+  owner is shown, and the name is not kept.
 - From hexdb.io, which gives no type of registration and lists private
   persons and their family trusts by name: shown only when the name says it
   flies for a living or for a government (an airline, an air force, an

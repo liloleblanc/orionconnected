@@ -140,7 +140,9 @@ def tc_field(page, label):
 def tc_register(hx, mark):
     """Type and operator of a Canadian plane from Transport Canada's register,
     or None when the page found is not this plane. An owner is named only for a
-    commercial or government registration; a private owner is never named."""
+    commercial or government registration; a private owner is never named.
+    A person can hold a commercial registration (flying for hire), so without
+    a trade name the register's Name shows only when it reads as a company."""
     req = urllib.request.Request(TC_SEARCH.format(mark[2:]),
                                  headers={"User-Agent": LOOKUP_UA})
     with urllib.request.urlopen(req, timeout=15) as r:
@@ -149,8 +151,10 @@ def tc_register(hx, mark):
     if not m or m.group(1).lower() != hx:
         return None  # no match, or a list of several planes
     kind = tc_field(page, "Type of Registration").lower()
-    if kind.startswith(("commercial", "state")):
+    if kind.startswith("state"):
         owner = tc_field(page, "Trade Name") or tc_field(page, "Name")
+    elif kind.startswith("commercial"):
+        owner = tc_field(page, "Trade Name") or company_name(tc_field(page, "Name"))
     else:
         owner = PRIVATE_OWNER
     made = " ".join(x for x in (tc_field(page, "Common Name"), tc_field(page, "Model Name")) if x)
@@ -164,7 +168,8 @@ def tc_register(hx, mark):
 # map only when it cannot be a private person:
 #   - an owner from Transport Canada (tc_register, marked owner_src "tc"):
 #     named only for a commercial or state registration, "Private owner"
-#     for a private one;
+#     for a private one; a commercial one with no trade name only when its
+#     Name reads as a company (company_name), since a person can hold one;
 #   - any other owner (hexdb, or a cache from before the mark) only when its
 #     name says it flies for a living or for a government (an airline, an air
 #     force, an aviation company) and says nothing of a trust or an estate.
@@ -183,6 +188,22 @@ OPERATOR_RE = re.compile(
     r"|\baero|\Bjets?\b",  # AeroMexico, Aerospace; WestJet, NetJets (Jet alone is a first name)
     re.I)
 HOLDING_RE = re.compile(r"\b(?:trusts?|trustees?|revocable|living|family|estate|et al)\b", re.I)
+# The words a company's registered name carries in Canada (Ltee and Societe
+# with or without the accents).
+COMPANY_RE = re.compile(
+    r"\b(?:inc|incorporated|ltd|limited|lt(?:e|é)e|corp|corporation|company|co|cie"
+    r"|llc|llp|lp|plc|soci(?:e|é)t(?:e|é)|group|groupe|services"
+    r"|enterprises?|entreprises?|holdings?|charters?|leasing)\b",
+    re.I)
+
+
+def company_name(name):
+    """The register's Name for a commercial plane when it reads as a company
+    or an operator, else "": a person can hold a commercial registration."""
+    name = re.sub(r"\s+", " ", name or "").strip()
+    if (COMPANY_RE.search(name) or OPERATOR_RE.search(name)) and not HOLDING_RE.search(name):
+        return name
+    return ""
 
 
 def shown_owner(entry):

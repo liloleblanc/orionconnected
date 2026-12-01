@@ -709,6 +709,9 @@ test('the lookups keep the planes map rules: hexdb first, then the Canadian regi
       GAAA: page({ 'Common Name': 'PIPER', 'Model Name': 'PA-28', '24 Bit Address': 'Hex=C044AA', 'Type of Registration': 'Commercial', Name: 'Wrong Plane Ltd' }),
       FAAD: page({ 'Common Name': 'DE HAVILLAND', 'Model Name': 'DHC-8-402', '24 Bit Address': 'Hex=C00004', 'Type of Registration': 'Commercial', Name: 'Example Holdings Inc.', 'Trade Name': 'Example Air' }),
       FAAE: page({ 'Common Name': 'BELL', 'Model Name': '429', '24 Bit Address': 'Hex=C00005', 'Type of Registration': 'State', Name: 'Example Province' }),
+      // commercial with no trade name: a person flying for hire, then a company
+      FAAG: page({ 'Common Name': 'CESSNA', 'Model Name': '208B', '24 Bit Address': 'Hex=C00007', 'Type of Registration': 'Commercial', Name: 'Jane R Example' }),
+      FAAH: page({ 'Common Name': 'CESSNA', 'Model Name': '208B', '24 Bit Address': 'Hex=C00008', 'Type of Registration': 'Commercial', Name: 'Example Charters Ltd.' }),
     };
     // What hexdb knows: an airline's plane, and two planes of private persons,
     // listed by name. One is Canadian: hexdb knowing it, the register (and its
@@ -752,7 +755,7 @@ test('the lookups keep the planes map rules: hexdb first, then the Canadian regi
       'path = os.path.join(sys.argv[3], "lookups.json")',
       'lk = m.Lookups(path)',
       'now = time.time()',
-      'order = ["aaaaaa", "cccccc", "c00006", "c00001", "c044a9", "c00004", "c00005", "c00003", "bbbbbb", "c00002"]',
+      'order = ["aaaaaa", "cccccc", "c00006", "c00001", "c044a9", "c00004", "c00005", "c00003", "bbbbbb", "c00002", "c00007", "c00008"]',
       'for hx in order + ["aaaaaa"]:',
       '    lk.ask(hx, now)',
       'threading.Thread(target=lk.run, daemon=True).start()',
@@ -780,16 +783,19 @@ test('the lookups keep the planes map rules: hexdb first, then the Canadian regi
       c00003: { reg: 'C-FAAC', type: '', owner: '' },
       bbbbbb: null,
       c00002: null,
+      c00007: { reg: 'C-FAAG', type: 'CESSNA 208B', owner: '' },
+      c00008: { reg: 'C-FAAH', type: 'CESSNA 208B', owner: 'Example Charters Ltd.' },
     });
     assert.ok(!got.saved.includes('A Private Person') && !got.saved.includes('Wrong Plane'), 'a private owner, or another plane, is never kept');
+    assert.ok(!got.saved.includes('Jane R Example'), 'a person holding a commercial registration is never kept either');
     // what the register said is marked as the register's; what hexdb said is not
     const saved = JSON.parse(got.saved);
-    for (const hx of ['c00001', 'c00004', 'c00005']) assert.equal(saved[hx].owner_src, 'tc', hx);
+    for (const hx of ['c00001', 'c00004', 'c00005', 'c00007', 'c00008']) assert.equal(saved[hx].owner_src, 'tc', hx);
     for (const hx of ['aaaaaa', 'cccccc', 'c00006']) assert.equal(saved[hx].owner_src, undefined, hx);
     const hexdb = got.asked.filter((u) => u.startsWith('https://hexdb.io/api/v1/aircraft/')).map((u) => u.slice(-6));
-    assert.deepEqual(hexdb, ['aaaaaa', 'cccccc', 'c00006', 'c00001', 'c044a9', 'c00004', 'c00005', 'c00003', 'bbbbbb', 'c00002'], 'each once, in order');
+    assert.deepEqual(hexdb, ['aaaaaa', 'cccccc', 'c00006', 'c00001', 'c044a9', 'c00004', 'c00005', 'c00003', 'bbbbbb', 'c00002', 'c00007', 'c00008'], 'each once, in order');
     const tc = got.asked.filter((u) => u.startsWith('https://wwwapps.tc.gc.ca/'));
-    assert.deepEqual(tc.map((u) => /m=%7c(\w+)%7c/.exec(u)[1]), ['FAAA', 'GAAA', 'FAAD', 'FAAE', 'FAAC'], 'the register only for Canadian addresses hexdb did not know (C-FAAF is not asked)');
+    assert.deepEqual(tc.map((u) => /m=%7c(\w+)%7c/.exec(u)[1]), ['FAAA', 'GAAA', 'FAAD', 'FAAE', 'FAAC', 'FAAG', 'FAAH'], 'the register only for Canadian addresses hexdb did not know (C-FAAF is not asked)');
     assert.deepEqual(got.again, [false, true, false, true, false, true, false, false],
       'unknown: again the next day; no answer: again after 10 min; known: never');
     // C-F runs from C00001 (C-FAAA) to C044A8 (C-FZZZ), C-G from C044A9 to C08950
