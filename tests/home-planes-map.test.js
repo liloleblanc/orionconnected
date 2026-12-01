@@ -2174,8 +2174,8 @@ test('the panel leaves the list its rows on a laptop: the explanation folds into
   assert.doesNotMatch(footer, /<details[^>]*\sopen\b/, 'closed until it is asked for');
   // what always shows: the credits line (about 100 px in all, where the
   // three paragraphs took about 300 and left a 730 px window two rows)
-  // tags out, then any stray angle bracket, so the comparison reads only the text
-  const text = (html) => html.replace(/<[^>]+>/g, '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
+  // the text between the tags, for comparing words (split, not a sanitiser)
+  const text = (html) => html.split(/<[^>]*>/).join('').replace(/\s+/g, ' ').trim();
   const shown = text(footer.replace(folded[0], ''));
   assert.equal(shown, 'Aircraft details: hexdb.io and Transport Canada’s Canadian Civil Aircraft Register. Map © OpenStreetMap contributors.');
   // what it holds: where the positions come from, the numbers, the badge, and Near me
