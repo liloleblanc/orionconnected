@@ -41,7 +41,19 @@ the receiver off, neither `messages` nor `nopos` is sent.
 Never sent: where the receiver is, the range and bearing of a plane from it
 (`r_dst`, `r_dir`), the signal strength (`rssi`), a plane's own message count,
 MLAT, TIS-B and ADS-R positions. The map shows no range rings; the only
-distances on it are from Moncton airport (YQM).
+distances on it are from Moncton airport (YQM), or, when a viewer turns on
+"Near me", from that viewer's own location. That location is worked out by the
+viewer's browser and stays there: the page never sends it, keeps only whether
+"Near me" is on (in the browser's `localStorage`), and draws no mark for it
+and never moves the map to it. A screenshot of the list with "Near me" on can
+still show roughly where it was taken, from the distances and directions to
+the planes on the map: the page says so in its footer.
+
+The page also draws each plane's path while it is open (a thin line in the
+plane's altitude colour, at most 900 points, gone when the plane leaves the
+list), and puts a plane squawking 7500, 7600 or 7700 at the top of the list
+with a red badge and a red ring on the map. Both come from the list above:
+nothing more is sent for them.
 
 With the stick unplugged or the receiver stopped there is no fresh
 `aircraft.json`: the list goes out empty and the map says the receiver is off.
