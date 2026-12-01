@@ -589,7 +589,9 @@
     try { ap = ((document.getElementById('apSel') || {}).value || localStorage.getItem('fids_airport') || '').toUpperCase(); } catch (e) {}
     if (ap) {
       try {
-        const raw = localStorage.getItem('fids_airline_override_' + ap + '_' + String(code).toUpperCase());
+        // v24200 — a browser override applies on a signed-out screen only when staff saved it
+        const k = 'fids_airline_override_' + ap + '_' + String(code).toUpperCase();
+        const raw = (typeof fidsDeviceValue === 'function') ? fidsDeviceValue(k) : null;
         if (raw) { const o = JSON.parse(raw); if (o && o.url) return o.url; }
       } catch (e) {}
     }

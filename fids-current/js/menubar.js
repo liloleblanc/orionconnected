@@ -5,11 +5,23 @@
    hot-zone at the top edge (or any touch at the top) brings it back.
    Existing controls are re-parented into the dropdowns, so every control
    keeps its original id and handler — no behavior is duplicated here.
+
+   v24200 — FOR SIGNED-IN STAFF ONLY. With nobody signed in (fidsSignedIn in
+   fids-core.js: a valid, unexpired session token) the bar never opens: the
+   hot zone and a touch at the top do nothing, a dropdown does not open, and
+   menu.css does not draw the bar, its hot zone or its panels at all (the page
+   carries html.fids-signed-in only while signed in). A session that starts or
+   ends while the page is up (fids-signed-in-change) shows or folds the bar.
+   Sign in with login in the address of the board (see README).
    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 (function () {
   'use strict';
 
   var HIDE_AFTER_MS = 8000;
+
+  function signedIn() {
+    try { return typeof window.fidsSignedIn === 'function' && window.fidsSignedIn() === true; } catch (e) { return false; }
+  }
 
   function init() {
     var ctrl = document.querySelector('.ctrl');
@@ -95,6 +107,7 @@
       p.addEventListener('click', function (e) { e.stopPropagation(); });
       b.addEventListener('click', function (e) {
         e.stopPropagation();
+        if (!signedIn()) { closeAll(); return; }   // v24200 — staff only
         var was = g.classList.contains('open');
         closeAll();
         if (!was) g.classList.add('open');
@@ -206,6 +219,12 @@
         if (typeof window.openOverlayMenu === 'function') window.openOverlayMenu();
       });
     })();
+    // v24200 — signing out, from the bar (the console footer that held Logout
+    // is not shown on a desktop). menuLogout (menu.js) clears the session in
+    // both stores and reloads this screen signed out.
+    link(gOptions.panel, 'Sign out', function () {
+      if (typeof window.menuLogout === 'function') window.menuLogout();
+    });
     // ── FULL MENUS: the console's sections live IN the bar now — the
     // console overlay itself is retired on desktop. The fragment loads async,
     // so poll for it, then re-parent each tab's content into its own wide
@@ -266,6 +285,9 @@
         if (++tries > 40 && made['smTab_customize']) clearInterval(poll);
       }, 500);
       setInterval(syncAdminVisibility, 3000);
+      // v24200 — and at once when the session changes (after menu.js has
+      // shown or hidden the admin tab buttons this reads)
+      window.addEventListener('fids-signed-in-change', function () { setTimeout(syncAdminVisibility, 0); });
     })();
 
     // insert groups right after the Menu button
@@ -284,6 +306,13 @@
 
     var hideTimer = null;
     function armHide() {
+      // v24200 — signed out, the bar stays folded and every dropdown shut
+      if (!signedIn()) {
+        if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+        closeAll();
+        document.body.classList.add('mbar-hidden');
+        return;
+      }
       document.body.classList.remove('mbar-hidden');
       if (hideTimer) clearTimeout(hideTimer);
       hideTimer = setTimeout(function () {
@@ -299,11 +328,15 @@
     // While the pointer is anywhere over the bar, it NEVER hides — the timer
     // only runs once the mouse has left. No more disappearing mid-use.
     ctrl.addEventListener('mouseenter', function () {
+      if (!signedIn()) { armHide(); return; }
       document.body.classList.remove('mbar-hidden');
       if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
     });
     ctrl.addEventListener('mouseleave', armHide);
-    ctrl.addEventListener('click', function () { document.body.classList.remove('mbar-hidden'); });
+    ctrl.addEventListener('click', function () { if (signedIn()) document.body.classList.remove('mbar-hidden'); });
+    // v24200 — a session that starts shows the bar (folding again after the
+    // usual 8 s); one that ends folds it and shuts every dropdown.
+    window.addEventListener('fids-signed-in-change', function () { armHide(); });
     armHide();
   }
 

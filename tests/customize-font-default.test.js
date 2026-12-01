@@ -82,7 +82,10 @@ test('an untouched picker never erases a saved font', () => {
   const p = panel({ stored: { font: 'cabinet-extrabold' }, pickerValue: '' });
   p.hooks.cuApplyAndSave();
   assert.equal(p.out.saved.font, 'cabinet-extrabold');
-  assert.equal(p.out.pushed.body.font, 'cabinet-extrabold');
+  // v24200 — and an untouched font is not sent to the airport either: the push
+  // carries what this save changed (_cuChangedFields), never the rest of the
+  // device copy, which could hold a font saved while nobody was signed in.
+  assert.equal(p.out.pushed, null, 'nothing changed, nothing published');
 });
 
 test('the Default pick clears once; a later save of something else keeps the result', () => {

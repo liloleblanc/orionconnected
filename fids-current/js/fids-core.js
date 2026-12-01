@@ -274,9 +274,9 @@ function getAirlineLogoOverride(airportCode, airlineCode) {
   const ap = _normAirportCode(airportCode);
   const al = _normAirportCode(airlineCode);
   if (!ap || !al) return null;
-  // Per-browser override first
+  // Per-browser override first (v24200 — one staff saved, or any while signed in: fidsDeviceValue)
   try {
-    const localRaw = localStorage.getItem('fids_airline_override_' + ap + '_' + al);
+    const localRaw = fidsDeviceValue('fids_airline_override_' + ap + '_' + al);
     if (localRaw) {
       const parsed = JSON.parse(localRaw);
       if (parsed && parsed.url) return parsed.url;
@@ -538,6 +538,147 @@ function _fidsAuthToken() {
   }
   return tok;
 }
+
+// v24200 — SIGNED IN IS ASKED IN ONE PLACE, AND A VISITOR SEES NO MENU.
+//
+// The board menu is for the people who run the screens. Every part of it, and
+// every setting it keeps in this browser, asks fidsSession whether someone is
+// signed in on this screen and with which role. The answer comes from the
+// session token alone: present, readable, carrying an expiry that has not
+// passed, and naming a role the server issues (admin, operator, viewer). The
+// fids_user copy is never read, because anyone can type a role into it. A
+// forged token can still show the menu to its forger, but the worker checks
+// the signature of every write and refuses it.
+//
+// It has no side effects: it never clears storage and never opens the login
+// dialog, so asking it every two seconds on a public screen changes nothing
+// there. _fidsAuthToken above stays the token reader of the admin writes, and
+// it alone prompts, when an operator acts.
+var FIDS_ROLES = ['admin', 'operator', 'viewer'];
+function _fidsTokenPayload(tok) {
+  try {
+    var p = JSON.parse(atob(String(tok).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return (p && typeof p === 'object') ? p : null;
+  } catch (e) { return null; }
+}
+function fidsSession() {
+  var tok = null;
+  try { tok = localStorage.getItem('fids_token') || sessionStorage.getItem('fids_token') || null; } catch (e) { tok = null; }
+  if (!tok) return null;
+  var p = _fidsTokenPayload(tok);
+  if (!p || typeof p.exp !== 'number' || _fidsTokenExpired(tok)) return null;
+  if (FIDS_ROLES.indexOf(p.role) < 0) return null;
+  return { token: tok, role: p.role, exp: p.exp };
+}
+function fidsSignedIn() { return !!fidsSession(); }
+function fidsSignedInRole() { var s = fidsSession(); return s ? s.role : null; }
+
+// Signing out ends the session in both stores: the four keys clearToken in
+// auth.js clears. The menu Logout used to clear the per-tab copy only, while
+// every reader looks at the durable copy first, so the next load was signed
+// in again.
+function fidsSignOut() {
+  try { localStorage.removeItem('fids_token'); localStorage.removeItem('fids_user'); } catch (e) {}
+  try { sessionStorage.removeItem('fids_token'); sessionStorage.removeItem('fids_user'); } catch (e) {}
+  try { if (typeof Auth !== 'undefined' && Auth.logout) Auth.logout(); } catch (e) {}
+  try { _fidsSignedInSync(); } catch (e) {}
+}
+
+// The page carries html.fids-signed-in while someone is signed in, and
+// menu.css draws no part of the menu on a page without it: the menu bar and
+// its hot zone, the console, the airport panel, the override panel, the
+// added-flight dialog and the dialogs the menu opens. The login dialog is the
+// one exception. Checked at load, every two seconds and on every storage
+// change, so a session that ends, in this tab or another, takes the menu with
+// it. A change after load is announced as fids-signed-in-change and repaints
+// the board, because what this device keeps applies only while signed in.
+var _fidsSignedInWas = null;
+function _fidsSignedInSync() {
+  var on = fidsSignedIn();
+  try { document.documentElement.classList.toggle('fids-signed-in', on); } catch (e) {}
+  if (on === _fidsSignedInWas) return on;
+  var first = (_fidsSignedInWas === null);
+  _fidsSignedInWas = on;
+  try { window.dispatchEvent(new CustomEvent('fids-signed-in-change', { detail: { signedIn: on, first: first } })); } catch (e) {}
+  if (!first) { try { _fidsSignedInRepaint(on); } catch (e) {} }
+  return on;
+}
+function _fidsSignedInRepaint(on) {
+  if (!on) {
+    try { var ov = document.getElementById('overridePanel'); if (ov) ov.classList.remove('open'); } catch (e) {}
+    try { var tf = document.getElementById('testFlightModal'); if (tf) tf.style.display = 'none'; } catch (e) {}
+    try { if (typeof closeOverlayMenu === 'function') closeOverlayMenu(); } catch (e) {}
+  }
+  try {
+    var ia = String(((document.getElementById('apSel') || {}).value || window._gateIata || '')).toUpperCase();
+    if (ia && typeof applyAirportConfigToBoard === 'function') applyAirportConfigToBoard(ia);
+  } catch (e) {}
+  try { if (window.UIOptions && typeof window.UIOptions.applyTicker === 'function') window.UIOptions.applyTicker(); } catch (e) {}
+  try { if (typeof requestGateRebuild === 'function') requestGateRebuild(); } catch (e) {}
+}
+
+// v24200 — WHAT THIS BROWSER KEEPS APPLIES FOR STAFF, NOT FOR VISITORS.
+//
+// The menu kept some settings in this browser only: the ticker text, the gate
+// blocks, middle-screen media, the logo overrides, the media host, the custom
+// backgrounds. Until v24200 anyone could set them, and they came back on every
+// load. A setting kept here now applies on a signed-out screen only when it
+// was saved by someone signed in: fidsDeviceMark records the key, with the
+// time, in fids_signed_in_keys. One saved before v24200 cannot say who made
+// it, so a signed-out screen ignores it until staff save it again. Nothing is
+// deleted, and a signed-in screen shows every one of them, so staff see what
+// the browser holds. The look itself follows the airport on a signed-out
+// screen, whoever saved it (fidsDeviceLook).
+var FIDS_SIGNED_KEYS = 'fids_signed_in_keys';
+function _fidsSignedKeys() {
+  try {
+    var m = JSON.parse(localStorage.getItem(FIDS_SIGNED_KEYS) || 'null');
+    return (m && typeof m === 'object' && !Array.isArray(m)) ? m : Object.create(null);
+  } catch (e) { return Object.create(null); }
+}
+function fidsDeviceMark(key) {
+  if (!key || !fidsSignedIn()) return false;
+  var m = _fidsSignedKeys();
+  m[key] = Date.now();
+  try { localStorage.setItem(FIDS_SIGNED_KEYS, JSON.stringify(m)); } catch (e) { return false; }
+  return true;
+}
+function fidsDeviceUnmark(key) {
+  var m = _fidsSignedKeys();
+  if (!key || !Object.prototype.hasOwnProperty.call(m, key)) return;
+  delete m[key];
+  try { localStorage.setItem(FIDS_SIGNED_KEYS, JSON.stringify(m)); } catch (e) {}
+}
+function fidsDeviceApplies(key) {
+  if (fidsSignedIn()) return true;
+  return !!(key && Object.prototype.hasOwnProperty.call(_fidsSignedKeys(), key));
+}
+function fidsDeviceValue(key) {
+  if (!fidsDeviceApplies(key)) return null;
+  try { return localStorage.getItem(key); } catch (e) { return null; }
+}
+// The Customize copy of this browser (fids_customize_IATA) layers over the
+// airport config only while someone is signed in. On a signed-out screen the
+// airport look, the cloud copy, is the look.
+function fidsDeviceLook(iata) {
+  var k = String(iata || '').toUpperCase();
+  if (!k || !fidsSignedIn()) return null;
+  try {
+    var raw = localStorage.getItem('fids_customize_' + k);
+    var p = raw ? JSON.parse(raw) : null;
+    return (p && typeof p === 'object') ? p : null;
+  } catch (e) { return null; }
+}
+// The end of the local day of this screen, in ms: when a gate override or an
+// added flight made that day stops applying.
+function fidsEndOfDay(ts) {
+  var d = new Date(typeof ts === 'number' ? ts : Date.now());
+  d.setHours(23, 59, 59, 999);
+  return d.getTime();
+}
+try { _fidsSignedInSync(); } catch (e) {}
+try { if (typeof _ocEvery === 'function') _ocEvery(_fidsSignedInSync, 2000); else setInterval(_fidsSignedInSync, 2000); } catch (e) {}
+try { window.addEventListener('storage', function () { try { _fidsSignedInSync(); } catch (e) {} }); } catch (e) {}
 
 // Admin-only write — caller must have a valid Bearer token in
 // sessionStorage.fids_token. Returns { success, config } on success.
@@ -1033,9 +1174,29 @@ try {
 } catch (e) {}
 
 // ── GATE OVERRIDE SYSTEM (localStorage-backed) ────────────────────────
+// v24200 — AN OVERRIDE IS SIGNED FOR AND ENDS WITH ITS DAY.
+// Overrides are keyed by flight number alone, and the number flies again the
+// next day, so an override with no end came back every day on that screen:
+// a gate, a status, a time or a message nobody had set for that flight. And
+// until v24200 any visitor could save one. An override now applies only when
+// it was saved by someone signed in (_signedIn) and until the end of the day
+// it was saved on (_expires, fidsEndOfDay). Anything else is left out here,
+// on every screen, and the next signed-in save drops it from the store.
 var _GATE_OVERRIDES_KEY = 'fids_gate_overrides';
+function _gateOverrideLive(ov, now) {
+  return !!(ov && typeof ov === 'object' && ov._signedIn === true
+    && typeof ov._expires === 'number' && ov._expires > now);
+}
 function getGateOverrides() {
-  try { return JSON.parse(localStorage.getItem(_GATE_OVERRIDES_KEY) || '{}'); } catch(e) { return {}; }
+  var all = null;
+  try { all = JSON.parse(localStorage.getItem(_GATE_OVERRIDES_KEY) || 'null'); } catch (e) { all = null; }
+  var out = Object.create(null);
+  if (!all || typeof all !== 'object') return out;
+  var now = Date.now();
+  for (var k in all) {
+    if (Object.prototype.hasOwnProperty.call(all, k) && _gateOverrideLive(all[k], now)) out[k] = all[k];
+  }
+  return out;
 }
 function setGateOverrides(obj) {
   try { localStorage.setItem(_GATE_OVERRIDES_KEY, JSON.stringify(obj)); } catch(e) {}
@@ -1262,6 +1423,8 @@ function applyOverrideToFlight(flight) {
 }
 function toggleOverridePanel() {
   var panel = document.getElementById('overridePanel');
+  // v24200 — the override panel is staff only: signed out it stays shut.
+  if (!fidsSignedIn()) { if (panel) panel.classList.remove('open'); return; }
   panel.classList.toggle('open');
   if (panel.classList.contains('open')) {
     loadOverrideFields();
@@ -1286,6 +1449,7 @@ function loadOverrideFields() {
   });
 }
 function saveOverride() {
+  if (!fidsSignedIn()) return;
   var cf = window._gateCurrentFlight;
   if (!cf) return;
   var key = cf.flight.toUpperCase();
@@ -1305,8 +1469,11 @@ function saveOverride() {
   if (status) ov.status = status;
   if (revisedTime) ov.revisedTime = revisedTime;
   if (message) ov.message = message;
+  var _ovAny = Object.keys(ov).length > 0;
   ov._savedAt = new Date().toISOString();
-  if (Object.keys(ov).length > 1) {
+  ov._signedIn = true;               // v24200 — saved by staff, see getGateOverrides
+  ov._expires = fidsEndOfDay();      // and only for today
+  if (_ovAny) {
     all[key] = ov;
   } else {
     delete all[key];
@@ -1325,6 +1492,7 @@ function saveOverride() {
   updateOverrideBtn();
 }
 function clearOverride() {
+  if (!fidsSignedIn()) return;
   var cf = window._gateCurrentFlight;
   if (!cf) return;
   var key = cf.flight.toUpperCase();
@@ -1348,6 +1516,7 @@ function clearOverride() {
   updateOverrideBtn();
 }
 function showAllOverrides() {
+  if (!fidsSignedIn()) return;
   var all = getGateOverrides();
   var keys = Object.keys(all);
   if (!keys.length) { alert('No saved overrides.'); return; }
@@ -1468,8 +1637,9 @@ let LIVE_MODE = true;
 // airline scenes do not go in the back of the GIDS panel).
 let GATE_BG_MODE = 'photo';
 // Restore last-used mode from localStorage so the pill stays sticky across reloads.
+// v24200 — only a mode staff saved applies on a signed-out screen (fidsDeviceValue).
 try {
-  var _savedBgMode = localStorage.getItem('fids_gate_bg_mode');
+  var _savedBgMode = fidsDeviceValue('fids_gate_bg_mode');
   if (_savedBgMode && ['photo','airline','custom'].indexOf(_savedBgMode) !== -1) {
     GATE_BG_MODE = _savedBgMode;
   }
@@ -1632,8 +1802,8 @@ function restoreFontChoice(defaultFont) {
     try { _urlFont = String(new URLSearchParams(location.search).get('font') || '').toLowerCase(); } catch (eU) {}
     if (_urlFont && !FIDS_FONT_STACKS[_urlFont]) _urlFont = '';
     if (_iata || _urlFont) {
-      var _cfgRaw = _iata ? localStorage.getItem('fids_customize_' + _iata) : null;
-      var _cfg = _cfgRaw ? JSON.parse(_cfgRaw) : null;
+      // v24200 — the device copy only while signed in (fidsDeviceLook)
+      var _cfg = _iata ? fidsDeviceLook(_iata) : null;
       var _stack = null;
       if (_urlFont) {
         _stack = FIDS_FONT_STACKS[_urlFont];
@@ -1826,8 +1996,9 @@ if (typeof window !== 'undefined') {
 
 function setGateBgMode(m) {
   if (['photo','airline','custom'].indexOf(m) === -1) return;
+  if (!fidsSignedIn()) return;   // v24200 — a menu control: staff only
   GATE_BG_MODE = m;
-  try { localStorage.setItem('fids_gate_bg_mode', m); } catch(e) {}
+  try { localStorage.setItem('fids_gate_bg_mode', m); fidsDeviceMark('fids_gate_bg_mode'); } catch(e) {}
   const ids = {bgLight:'light',bgDark:'dark',bgSky:'sky',bgAirline:'airline',bgPhoto:'photo',bgCustom:'custom'};
   for (const [id, mode] of Object.entries(ids)) {
     const el = document.getElementById(id);
@@ -1869,14 +2040,15 @@ var _customBgIndex = 0;  // rotating index — global so all panels sync
 
 function _loadCustomBgUrls() {
   try {
-    var raw = localStorage.getItem('fids_custom_bg_urls');
+    var raw = fidsDeviceValue('fids_custom_bg_urls');
     var arr = raw ? JSON.parse(raw) : [];
     return Array.isArray(arr) ? arr : [];
   } catch(e) { return []; }
 }
 
 function _saveCustomBgUrls(arr) {
-  try { localStorage.setItem('fids_custom_bg_urls', JSON.stringify(arr)); } catch(e) {}
+  if (!fidsSignedIn()) return;
+  try { localStorage.setItem('fids_custom_bg_urls', JSON.stringify(arr)); fidsDeviceMark('fids_custom_bg_urls'); } catch(e) {}
 }
 
 
@@ -4704,6 +4876,7 @@ function manageCustomBgUrls() {
   // Remove any existing dialog first
   var existing = document.getElementById('customBgManager');
   if (existing) { existing.remove(); return; }
+  if (!fidsSignedIn()) return;   // v24200 — a menu dialog: staff only
 
   var urls = _loadCustomBgUrls();
   var dlg = document.createElement('div');
@@ -4825,7 +4998,10 @@ function render() {
 // If we already have a valid session token, restore LIVE_MODE=true BEFORE
 // the demo rebuild timer would start. Without this, every page refresh
 // knocks you back to DEMO data until you log in again.
-if (_fidsAuthToken()) {
+// v24200 — asked of fidsSession, which has no side effects: _fidsAuthToken
+// here opened the login dialog at load on any screen holding an expired
+// token, a public screen included, once a day after its last sign-in.
+if (fidsSignedIn()) {
   LIVE_MODE = true;
   // Defer UI updates until DOM is ready
   document.addEventListener('DOMContentLoaded', () => {
@@ -4847,10 +5023,20 @@ if (_fidsAuthToken()) {
   console.log('[FIDS] Session restored from token — LIVE mode active');
 }
 
-if (/[?&]live/.test(location.search) || location.hash === '#live') {
-  // Show login modal
-  showLoginModal();
+// v24200 — SIGNING IN WITHOUT A BUTTON ON THE SCREEN.
+// The boards carry no login button any more: the public streams show them,
+// and a visitor has nothing to sign in to. Staff add login to the address of
+// any board (fids, gids or bids), for example gids.html?ap=YQM&gate=4&login,
+// and the login dialog opens on that screen, on that origin. The older live
+// and #live still work. A screen already signed in ignores it. The other way
+// in is the entry page, index.html?entry=1.
+function _fidsLoginAsked() {
+  try {
+    var q = new URLSearchParams(location.search);
+    return q.has('login') || q.has('live') || location.hash === '#login' || location.hash === '#live';
+  } catch (e) { return false; }
 }
+if (_fidsLoginAsked() && !fidsSignedIn()) showLoginModal();
 
 function showLoginModal() {
   const m = document.getElementById('loginModal');
@@ -4893,6 +5079,8 @@ async function attemptLogin() {
       sessionStorage.setItem('fids_token', data.token);
       sessionStorage.setItem('fids_user', _userJson);
       LIVE_MODE = true;
+      // v24200 — the menu appears now, not at the next two-second check
+      try { _fidsSignedInSync(); } catch (e) {}
       if (typeof demoRebuildTimer !== 'undefined' && demoRebuildTimer) {
         clearInterval(demoRebuildTimer); demoRebuildTimer = null;
       }
@@ -4906,6 +5094,7 @@ async function attemptLogin() {
       onApChange();
     } else {
       err.textContent = (data.error || 'Invalid credentials') + ' / Identifiants invalides';
+      err.style.display = 'block';   // v24200 — the dialog is the way in now: say why it refused
     }
   } catch(e) {
     err.textContent = 'Connection error / Erreur de connexion';
@@ -6311,7 +6500,10 @@ function _fidsBoardRowPlace(f, nowTs) {
 }
 
 // ── TEST FLIGHT ENTRY ─────────────────────────────────────────────────────
+// v24200 — staff only, like the rest of the menu, and an added flight lasts
+// until the end of the day it was added (_expires), see _fidsTestFlightsLive.
 function openTestFlight() {
+  if (!fidsSignedIn()) return;
   const modal = document.getElementById('testFlightModal');
   modal.style.display = 'flex';
   // Pre-fill time with current time + 1 hour
@@ -6329,6 +6521,7 @@ function closeTestFlight() {
 }
 
 function submitTestFlight() {
+  if (!fidsSignedIn()) return;
   const gate = document.getElementById('tfGate').value.trim().toUpperCase();
   const airline = document.getElementById('tfAirline').value.trim().toUpperCase();
   const flight = document.getElementById('tfFlight').value.trim().toUpperCase();
@@ -6372,6 +6565,8 @@ function submitTestFlight() {
     _flightKey: flight + '_test',
     _locIata: destIata,
     _airlineName: AIRLINE_NAME[airline.slice(0,2)] || airline,
+    _signedIn: true,
+    _expires: fidsEndOfDay(),
   };
   // Attach equipment + operator if the user selected them. These feed the
   // gate screen's aircraft mock/livery picker (e.g. AC + RV + 7M8 → Rouge
@@ -6754,7 +6949,7 @@ async function setGateBg(bgDiv, locIata) {
     bgDiv.style.backgroundImage = '';
     var savedUrls = [];
     try {
-      var raw = localStorage.getItem('fids_custom_bg_urls');
+      var raw = fidsDeviceValue('fids_custom_bg_urls');
       if (raw) savedUrls = JSON.parse(raw) || [];
     } catch(e) {}
     if (savedUrls.length === 0) {
@@ -20803,7 +20998,7 @@ function _buildV2MapCol(ctx, vars) {
         // The clip is re-rendered with cleanplate5.swift: the clouds that pass behind the removed
         // aircraft are carried through from the frames where they show, so they keep moving and keep
         // their texture (the first render's per-frame fill smeared them into a glow).
-        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24199" src="/textures/gate-sky-shelf.mp4?v=24199" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24200" src="/textures/gate-sky-shelf.mp4?v=24200" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
         +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
         +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
         +   (_acImg
@@ -20847,7 +21042,7 @@ function _buildV2MapCol(ctx, vars) {
     _aircraftBlock =
         '<div class="v2-rc-shelf v2-rc-shelf-illus"' + _acSkyDelayStyle() + '>'
       +   '<div id="gateCloudsBg"></div>'
-      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24199" src="/textures/gate-sky-shelf.mp4?v=24199" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24200" src="/textures/gate-sky-shelf.mp4?v=24200" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
       +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
       +   _fallbackHold
@@ -22051,7 +22246,7 @@ function uxgGateHtml(ctx) {
       _bwMid = '<span class="g8-bw-u100" aria-hidden="true"' + _u100T + '></span>'
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
-        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24199" width="212" height="161" alt="">';
+        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24200" width="212" height="161" alt="">';
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
@@ -24544,7 +24739,7 @@ function uxgGateHtml(ctx) {
   try {
     var _apCfgTop = (typeof getAirportConfig === 'function') ? getAirportConfig(iata) : null;
     _apLogoTop = (_apCfgTop && _apCfgTop.logo && _apCfgTop.logo.url) ? _apCfgTop.logo.url : null;
-    if (!_apLogoTop) { try { _apLogoTop = localStorage.getItem('fids_airport_logo_' + iata); } catch (e) {} }
+    if (!_apLogoTop) { try { _apLogoTop = fidsDeviceValue('fids_airport_logo_' + iata); } catch (e) {} }
   } catch (e) {}
   // Original band structure (top:15%, solid frosted-white, rounded top-left),
   // with two fixes as specified:
@@ -25155,7 +25350,7 @@ function uxgGateHtml(ctx) {
               var _cfg = (typeof getAirportConfig === 'function') ? getAirportConfig(iata) : null;
               var u = (_cfg && _cfg.logo && _cfg.logo.url) ? _cfg.logo.url : null;
               if (!u) {
-                try { u = localStorage.getItem('fids_airport_logo_' + iata); } catch(e) {}
+                try { u = fidsDeviceValue('fids_airport_logo_' + iata); } catch(e) {}
               }
               if (u) {
                 // Logo present: render image, hide text fallback. If the image fails to
@@ -29055,7 +29250,7 @@ function _autoBandPalette(ap, _tries) {
     // rather than concluding the airport has none.
     var cfg = (typeof getAirportConfig === 'function') ? getAirportConfig(ap) : null;
     var logo = (cfg && cfg.logo && cfg.logo.url) ? cfg.logo.url : '';
-    if (!logo) { try { logo = localStorage.getItem('fids_airport_logo_' + ap) || ''; } catch (e) {} }
+    if (!logo) { try { logo = fidsDeviceValue('fids_airport_logo_' + ap) || ''; } catch (e) {} }
     if (!logo) {
       var t = _tries || 0;
       if (t < 12) { setTimeout(function () { _autoBandPalette(ap, t + 1); }, 700); return; }
@@ -31428,8 +31623,7 @@ const gView = document.getElementById('gateView');
     let _bidsHidePrefix = false;
     let _bidsEmblemOnly = false;
     try {
-      const _stored = localStorage.getItem('fids_customize_' + iata);
-      const _p = _stored ? JSON.parse(_stored) : null;
+      const _p = fidsDeviceLook(iata);   // v24200 — the device copy only while signed in
       const _cfg = (typeof getAirportConfig === 'function') ? getAirportConfig(iata) : null;
       if (_p && Object.prototype.hasOwnProperty.call(_p, 'hideAirlinePrefix')) _bidsHidePrefix = (_p.hideAirlinePrefix === true);
       else if (_cfg && Object.prototype.hasOwnProperty.call(_cfg, 'hideAirlinePrefix')) _bidsHidePrefix = (_cfg.hideAirlinePrefix === true);
@@ -31707,7 +31901,7 @@ const gView = document.getElementById('gateView');
              theme (including custom) styles it exactly like the board. -->
         ${(function () {
           var _lg = '';
-          try { _lg = window._fidsResolvedAirportLogo || localStorage.getItem('fids_airport_logo_' + iata) || ''; } catch (e) {}
+          try { _lg = window._fidsResolvedAirportLogo || fidsDeviceValue('fids_airport_logo_' + iata) || ''; } catch (e) {}
           // Clock matches the GATE exactly
           // : the time over
           // the bilingual date, via the shared helpers.
@@ -40491,7 +40685,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24199';
+var FIDS_BUILD_TAG = 'v24200';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -41919,7 +42113,7 @@ function render() {
     try {
       const _curIataForStyle = ((document.getElementById('apSel') || {}).value || '').toUpperCase();
       const _curCfgForStyle = (typeof getAirportConfig === 'function') ? getAirportConfig(_curIataForStyle) : null;
-      const _userCfgForStyle = (window.FIDS_CUSTOMIZE && window.FIDS_CUSTOMIZE.load) ? window.FIDS_CUSTOMIZE.load(_curIataForStyle) : (function(){ try { var r=localStorage.getItem('fids_customize_' + _curIataForStyle); return r ? JSON.parse(r) : null; } catch(e) { return null; } })();
+      const _userCfgForStyle = (window.FIDS_CUSTOMIZE && window.FIDS_CUSTOMIZE.load) ? window.FIDS_CUSTOMIZE.load(_curIataForStyle) : fidsDeviceLook(_curIataForStyle);
       if (_userCfgForStyle && Object.prototype.hasOwnProperty.call(_userCfgForStyle, 'airlineStyle')) _airlineStyleForRow = _userCfgForStyle.airlineStyle;
       else if (_curCfgForStyle && Object.prototype.hasOwnProperty.call(_curCfgForStyle, 'airlineStyle')) _airlineStyleForRow = _curCfgForStyle.airlineStyle;
     } catch (e) {}
@@ -49543,11 +49737,11 @@ function applyAirportConfigToBoard(iata) {
   // may not exist during the first board paint. Read localStorage directly as
   // a fallback so BIDS/FIDS custom colors and toggles apply on initial load,
   // not only after opening the Customize tab.
+  // v24200 — and the same rule as the menu: the device copy layers over the
+  // airport config only while someone is signed in (fidsDeviceLook). On a
+  // signed-out screen the airport look is the look.
   if (!_userCfg) {
-    try {
-      var _rawUserPrefs = localStorage.getItem('fids_customize_' + String(iata || '').toUpperCase());
-      _userCfg = _rawUserPrefs ? JSON.parse(_rawUserPrefs) : null;
-    } catch (e) {}
+    try { _userCfg = fidsDeviceLook(iata); } catch (e) {}
   }
   // v23214 — THE CLOUD IS THE GLOBAL TRUTH (settings were not saving
   // globally; they must save on Cloudflare and the colours must work
@@ -50109,7 +50303,7 @@ function applyAirportConfigToBoard(iata) {
   if (_adminCfg && _adminCfg.logo && _adminCfg.logo.url) {
     _logoUrl = _adminCfg.logo.url;
   } else {
-    try { _logoUrl = localStorage.getItem('fids_airport_logo_' + iata) || ''; } catch(e) {}
+    try { _logoUrl = fidsDeviceValue('fids_airport_logo_' + iata) || ''; } catch(e) {}
   }
   if (!_logoUrl && typeof _loadAirportLogoForCode === 'function') {
     _loadAirportLogoForCode(iata);
@@ -50458,13 +50652,24 @@ function _fidsDemoClockChanged() {
   try { if (typeof _acSkyPhaseApply === 'function') _acSkyPhaseApply(); } catch (e) {}
 }
 
+// v24200 — the flights added in this tab that still apply: added by staff,
+// before the end of their day. The rest leave the list for good.
+function _fidsTestFlightsLive() {
+  var now = Date.now();
+  var list = (window._testFlights || []).filter(function (tf) {
+    return !!(tf && tf._signedIn === true && typeof tf._expires === 'number' && tf._expires > now);
+  });
+  window._testFlights = list;
+  return list;
+}
+
 function loadDemo() {
   const iata = document.getElementById('apSel').value;
   const d    = buildDemoFlights(iata);
   data.dep   = d.dep;
   data.arr   = d.arr;
   // Re-inject test flights
-  if (window._testFlights && window._testFlights.length) {
+  if (_fidsTestFlightsLive().length) {
     window._testFlights.forEach(tf => {
       if (!data.dep.some(f => f._flightKey === tf._flightKey)) data.dep.push(tf);
     });
@@ -52343,7 +52548,7 @@ function startDemoRebuild() {
     data.dep = d.dep;
     data.arr = d.arr;
     // Re-inject any test flights
-    if (window._testFlights && window._testFlights.length) {
+    if (_fidsTestFlightsLive().length) {
       window._testFlights.forEach(tf => {
         if (!data.dep.some(f => f._flightKey === tf._flightKey)) {
           data.dep.push(tf);
@@ -72258,7 +72463,7 @@ function _renderHeritageCard(el) {
       // sky. The stage is sized in shelf pixels (1em = one shelf pixel, from the sky's height), so
       // every layer keeps the shelf's proportions and speeds at the card's larger size.
       +     '<video class="hcard-skyclip" autoplay muted loop playsinline preload="auto"'
-      +       ' poster="/textures/gate-sky-model.jpg?v=24199" src="/textures/gate-sky-shelf.mp4?v=24199"'
+      +       ' poster="/textures/gate-sky-model.jpg?v=24200" src="/textures/gate-sky-shelf.mp4?v=24200"'
       +       ' onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +     '<div class="hcard-stage">'
       +       '<i class="hcard-l-mid"></i><i class="hcard-l-back"></i>'

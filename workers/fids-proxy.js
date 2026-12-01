@@ -46,7 +46,8 @@ __name(adbFetch, "adbFetch");
 
 // worker/fids-proxy.js — v219
 // Single canonical worker. Implements: ADB proxy, AI city/hotel backgrounds,
-// destination info, airport-config + airline-override + media-config/library.
+// airport-config + airline-override + media-config/library (the AI destination
+// info route is gone since v24200).
 //
 // ╔═══════════════════════════════════════════════════════════════════════════╗
 // ║  AERODATABOX / RAPIDAPI IS DISCONNECTED — 2026-09-10                      ║
@@ -112,7 +113,8 @@ __name(adbFetch, "adbFetch");
 // REQUIRED bindings (CORRECTED 2026-08-15 — see docs/OPERATIONS-BRIEF.md):
 //   FIDS_USERS         KV — users, airport config, airline overrides, media
 //   FIDS_LIVE_FLIGHTS  KV — webhook flight cache (36h TTL)
-//   CITY_BG_CACHE      KV — AI backgrounds + destination info
+//   CITY_BG_CACHE      KV — AI backgrounds (and old destination info entries,
+//                      which the clear-cache route still removes)
 //   FIDS_ASSETS        R2 — logos and uploaded media
 //   AI                    — Workers AI
 //
@@ -209,7 +211,21 @@ async function verifyPassword(user, password) {
   return "no";
 }
 __name(verifyPassword, "verifyPassword");
+// v24200 — NO SIGNING SECRET, NO TOKEN. JWT_SECRET signs every session token
+// and checks it on every authenticated request. A missing secret was refused
+// only by accident (WebCrypto will not import a zero-length HMAC key), and a
+// short one was accepted, so a worker deployed without the secret, or with a
+// guessable one, would hand out or accept tokens anyone could forge. Both
+// functions now refuse a secret shorter than JWT_SECRET_MIN characters:
+// createJwt throws (handleLogin answers 500 first) and verifyJwt rejects
+// every token, so every authenticated route answers 401.
+const JWT_SECRET_MIN = 32;
+function jwtSecretOk(secret) {
+  return typeof secret === "string" && secret.trim().length >= JWT_SECRET_MIN;
+}
+__name(jwtSecretOk, "jwtSecretOk");
 async function createJwt(payload, secret) {
+  if (!jwtSecretOk(secret)) throw new Error("JWT_SECRET is missing or shorter than " + JWT_SECRET_MIN + " characters");
   const header = { alg: "HS256", typ: "JWT" };
   const now = Math.floor(Date.now() / 1e3);
   const fullPayload = {
@@ -235,6 +251,7 @@ async function createJwt(payload, secret) {
 }
 __name(createJwt, "createJwt");
 async function verifyJwt(token, secret) {
+  if (!jwtSecretOk(secret)) return null;   // v24200 — see jwtSecretOk
   try {
     const parts = token.split(".");
     if (parts.length !== 3) return null;
@@ -347,6 +364,11 @@ async function handleLogin(request, env, origin) {
       delete user.passwordHash;
       await saveUser(env, username.toLowerCase(), user);
     } catch (e) { /* login still succeeds — the upgrade retries next sign-in */ }
+  }
+  // v24200 — a worker without a usable signing secret signs nobody in
+  if (!jwtSecretOk(env.JWT_SECRET)) {
+    console.error("[auth] JWT_SECRET is missing or shorter than " + JWT_SECRET_MIN + " characters; sign-in refused");
+    return jsonResponse({ error: "Sign-in is not configured" }, 500, origin);
   }
   const token = await createJwt({
     sub: username.toLowerCase(),
@@ -473,10 +495,11 @@ __name(isAdmin, "isAdmin");
 // Destructive maintenance routes live OUTSIDE the `/api/` auth gate, because
 // that gate is a path-prefix opt-in rather than default-deny. Four of them were
 // reachable with no credentials at all: the cache wipe, the credit refill, the
-// webhook delete and the cached-flight delete. Two neighbours in the same block
-// (/webhook/flight and /subscriptions/create-yqm) already gate on
+// webhook delete and the cached-flight delete. /webhook/flight already gated on
 // ADB_WEBHOOK_SECRET, so this reuses that established pattern rather than
-// inventing a second scheme.
+// inventing a second scheme. (This note said /subscriptions/create-yqm was
+// gated too. It was not: it read the secret only to build the address it
+// subscribes, and checked no caller. It calls requireOpsSecret since v24200.)
 // NOTE: this is a stopgap for the specific destructive routes. The structural
 // fix is to make the router default-deny with an explicit public allowlist, so
 // that a route added outside /api/ is not public by construction.
@@ -14430,100 +14453,11 @@ var fids_proxy_default = {
         return jsonResponse({ error: "Hotel image generation failed", details: e.message }, 500, origin);
       }
     }
-    if (path === "/ai/destination-info" && request.method === "GET") {
-      const iata = url.searchParams.get("iata");
-      const city = url.searchParams.get("city") || iata;
-      const lang = url.searchParams.get("lang") || "en";
-      if (!iata) {
-        return jsonResponse({ error: "iata parameter required" }, 400, origin);
-      }
-      const cacheKey = `destinfo2:${iata.toUpperCase()}:${lang}`;
-      try {
-        const cached = await env.CITY_BG_CACHE.get(cacheKey, { type: "text" });
-        if (cached) {
-          return jsonResponse(JSON.parse(cached), 200, origin);
-        }
-      } catch (e) {
-      }
-      const LANG_MAP = {
-        en: "Respond entirely in English.",
-        fr: "Respond entirely in French. ALL text in the JSON must be in French.",
-        es: "Respond entirely in Spanish. ALL text in the JSON must be in Spanish.",
-        de: "Respond entirely in German. ALL text in the JSON must be in German.",
-        it: "Respond entirely in Italian. ALL text in the JSON must be in Italian.",
-        pt: "Respond entirely in Portuguese. ALL text in the JSON must be in Portuguese.",
-        ja: "Respond entirely in Japanese. ALL text in the JSON must be in Japanese.",
-        zh: "Respond entirely in Simplified Chinese. ALL text in the JSON must be in Chinese.",
-        ar: "Respond entirely in Arabic. ALL text in the JSON must be in Arabic."
-      };
-      const langInstruction = LANG_MAP[lang] || LANG_MAP.en;
-      const prompt = `You are a travel information assistant for an airport flight display system. Generate interesting, useful destination information for passengers flying to ${city}. ${langInstruction}
-
-Return ONLY valid JSON with no markdown, no backticks, no explanation. Format:
-{
-  "funFacts": ["fact1", "fact2", "fact3", "fact4", "fact5"],
-  "travelTips": ["tip1", "tip2", "tip3"],
-  "quickInfo": {
-    "currency": "currency name and code",
-    "language": "main languages spoken",
-    "timezone": "timezone abbreviation and UTC offset",
-    "bestTime": "best months to visit",
-    "avgTemp": "typical temperature range"
-  },
-  "weatherTip": "One sentence about what to pack or expect weather-wise right now",
-  "airportTip": "One useful tip about the destination airport (connections, transit time, terminal info)",
-  "hotels": [
-    {"name": "Hotel Name", "brand": "Brand or chain", "stars": 5, "distance": "5 km from airport", "description": "One line about the hotel"},
-    {"name": "Hotel Name", "brand": "Brand", "stars": 4, "distance": "12 km", "description": "One line"},
-    {"name": "Hotel Name", "brand": "Brand", "stars": 4, "distance": "8 km", "description": "One line"},
-    {"name": "Hotel Name", "brand": "Brand", "stars": 3, "distance": "15 km", "description": "One line"}
-  ],
-  "attractions": [
-    {"name": "Attraction Name", "icon": "emoji", "category": "Landmark", "distance": "20 km from airport", "description": "One line about it"},
-    {"name": "Attraction Name", "icon": "emoji", "category": "Nature", "distance": "30 km", "description": "One line"},
-    {"name": "Attraction Name", "icon": "emoji", "category": "Culture", "distance": "18 km", "description": "One line"},
-    {"name": "Attraction Name", "icon": "emoji", "category": "Food & Dining", "distance": "15 km", "description": "One line"},
-    {"name": "Attraction Name", "icon": "emoji", "category": "Shopping", "distance": "10 km", "description": "One line"}
-  ]
-}
-
-IMPORTANT RULES:
-- Hotels must be REAL, well-known hotels that actually exist near ${city}. Include a mix of luxury (5-star), upscale (4-star), and mid-range (3-star). Do NOT include any Accor brand hotels (Fairmont, Sofitel, Novotel, Ibis, Mercure, Pullman, Swissotel, Movenpick, Raffles, MGallery, Banyan Tree, etc.) as those are handled separately. Focus on Marriott, Hilton, Hyatt, IHG, Four Seasons, Ritz-Carlton, Westin, Sheraton, Holiday Inn, Best Western, independent/boutique hotels.
-- Attractions must be REAL places that actually exist — landmarks, museums, parks, markets, beaches, neighborhoods, restaurants, viewpoints.
-- Use appropriate emoji icons for attractions.
-- Distances should be approximate distance from the airport.
-- Keep all text concise — one sentence maximum per description.
-- Fun facts should be interesting and surprising — things passengers would enjoy reading while waiting at the gate. Keep tips practical.
-- ALL text in the JSON must be in the requested language.`;
-      try {
-        const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
-          messages: [{ role: "user", content: prompt }],
-          max_tokens: 1200
-        });
-        let text = result.response || "";
-        text = text.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
-        let parsed;
-        try {
-          parsed = JSON.parse(text);
-        } catch (parseErr) {
-          const jsonMatch = text.match(/\{[\s\S]*\}/);
-          if (jsonMatch) {
-            parsed = JSON.parse(jsonMatch[0]);
-          } else {
-            return jsonResponse({ error: "AI returned invalid JSON", raw: text.substring(0, 200) }, 500, origin);
-          }
-        }
-        try {
-          await env.CITY_BG_CACHE.put(cacheKey, JSON.stringify(parsed), { expirationTtl: 2592e3 });
-        } catch (cacheErr) {
-        }
-        return jsonResponse(parsed, 200, origin);
-      } catch (e) {
-        console.error("destination-info", { iata, city, lang, error: e?.message || String(e) });
-return jsonResponse({ hotels: [], attractions: [], iata, city, lang, status: "unavailable" }, 200, origin);
-
-      }
-    }
+    // v24200 — /ai/destination-info is gone. Nothing has called it since v24170
+    // (the gate stopped asking; the hotel lists are checked data), and it put the
+    // caller's own city text and an unchecked lang into an AI prompt whose answer
+    // was cached for 30 days under the airport code, for every later caller.
+    // The path now answers 404 like any other unknown one.
     if (path === "/admin/clear-cache" && request.method === "GET") {
       // v23169 — was reachable with no credentials: the cache wipe — a GET with destructive side effects, so a crawler or link preview could fire it.
       { const _gate = requireOpsSecret(url, env, origin); if (_gate) return _gate; }
@@ -14540,7 +14474,7 @@ return jsonResponse({ hotels: [], attractions: [], iata, city, lang, status: "un
           }
           cursor = list.list_complete ? undefined : list.cursor;
         } while (cursor);
-        return jsonResponse({ success: true, deleted: deleted, message: `Cleared ${deleted} cached items. New images and destination info will regenerate on next request.` }, 200, origin);
+        return jsonResponse({ success: true, deleted: deleted, message: `Cleared ${deleted} cached items. New images will regenerate on next request.` }, 200, origin);
       } catch (e) {
         return jsonResponse({ error: "Cache clear failed", details: e.message }, 500, origin);
       }
@@ -15082,6 +15016,9 @@ return jsonResponse({ hotels: [], attractions: [], iata, city, lang, status: "un
     // ICAO code). Per ADB API: subjectType=FlightByAirportIcao, subjectId=CYQM.
     // ?useCredits=true uses the new credit-based system (no Tier 4 charge).
     if (path === "/subscriptions/create-yqm" && request.method === "POST") {
+      // v24200 — was reachable with no caller check (it only read the secret to
+      // build the webhook address): creating a paid subscription is an ops action.
+      { const _gate = requireOpsSecret(url, env, origin); if (_gate) return _gate; }
       const secret = (env.ADB_WEBHOOK_SECRET || "").trim();
       if (!secret) {
         return jsonResponse({ error: "ADB_WEBHOOK_SECRET not configured in worker secrets" }, 500, origin);

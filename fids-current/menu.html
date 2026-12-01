@@ -164,15 +164,9 @@
 
     <div id="smTab_customize" class="sm-tab-content">
 
-      <!-- ─── 0. ACCESS LEVEL (admin only) ─── -->
-      <div data-sec="admin">
-        <div class="sm-label">Access Level <span style="color:#9ca3af;font-weight:400;font-size:10px;">(this screen, when not logged in)</span></div>
-        <div class="sm-pills" style="margin-bottom:14px;">
-          <button class="sm-pill" id="erLockViewer"   onclick="erSetLock('viewer')">Regular</button>
-          <button class="sm-pill" id="erLockOperator" onclick="erSetLock('operator')">Manager</button>
-          <button class="sm-pill" id="erLockAdmin"    onclick="erSetLock('admin')">Admin</button>
-        </div>
-      </div>
+      <!-- v24200 — the Access Level lock (what a screen showed when nobody was
+           signed in) is gone: signed out, the menu shows nothing at all, and
+           a signed-in role decides the sections (js/editor-roles.js). -->
 
       <!-- ─── 1. THEME ─── -->
       <div class="sm-label" data-sec="look-basic">Theme</div>
@@ -373,7 +367,7 @@
 
       <!-- ─── 3c. TICKER MESSAGE ─── -->
       <div class="sm-label" data-sec="look-basic">Ticker Message
-        <span style="color:#9ca3af;font-weight:400;font-size:10px;">(scrolling bar, all screens)</span>
+        <span style="color:#9ca3af;font-weight:400;font-size:10px;">(this screen only)</span>
       </div>
       <textarea id="cuTickerText" rows="3"
         placeholder="Leave empty to use the default safety/info messages"

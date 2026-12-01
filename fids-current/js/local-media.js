@@ -20,17 +20,26 @@
 
   var KEY = 'fids_local_media';
 
+  // v24200 — middle-screen media is staff only: adding or changing it needs
+  // someone signed in (fidsSignedIn in fids-core.js), and a signed-out screen
+  // plays only what staff saved (fidsDeviceValue). A link a visitor added
+  // before v24200 is no longer played.
+  function signedIn() {
+    try { return typeof window.fidsSignedIn === 'function' && window.fidsSignedIn(); } catch (e) { return false; }
+  }
   function read() {
     try {
-      var raw = localStorage.getItem(KEY);
+      var raw = (typeof window.fidsDeviceValue === 'function') ? window.fidsDeviceValue(KEY) : null;
       if (!raw) return [];
       var p = JSON.parse(raw);
       return Array.isArray(p) ? p : [];
     } catch (e) { return []; }
   }
   function write(list) {
-    try { localStorage.setItem(KEY, JSON.stringify(list || [])); } catch (e) {}
+    if (!signedIn()) return false;
+    try { localStorage.setItem(KEY, JSON.stringify(list || [])); window.fidsDeviceMark(KEY); } catch (e) {}
     reload();
+    return true;
   }
 
   // Parse a pasted URL into the engine's item schema.
@@ -78,6 +87,7 @@
   function list() { return read(); }
   function add(url, opts) {
     opts = opts || {};
+    if (!signedIn()) return { ok: false, error: 'Sign in to add media' };
     if (!parseUrl(url)) return { ok: false, error: 'Unrecognized URL' };
     var l = read();
     l.push({
@@ -113,8 +123,7 @@
         break;
       }
     }
-    write(l);
-    return { ok: true };
+    return { ok: write(l) === true };
   }
   function remove(id) { write(read().filter(function (r) { return r.id !== id; })); }
   function clear() { write([]); }

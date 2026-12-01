@@ -55,6 +55,38 @@ Rebuild the browsable asset catalog after adding or removing artwork:
 npm run assets:build
 ```
 
+## Signing in (staff)
+
+The boards show visitors no menu and no login button: the public streams
+show the boards, and a visitor has nothing to sign in to. Everything in the
+menu (the menu bar, Customize, Operations with Override and Add flight, the
+Airport, Media and Users tabs) is drawn only while someone is signed in.
+
+To sign in, add `login` to the address of any board (FIDS, GIDS or BIDS); the
+login dialog opens on that screen:
+
+```text
+https://yqm.orionconnected.com/gids?gate=4&login
+http://127.0.0.1:8099/gids.html?ap=YQM&gate=4&login
+```
+
+The older `live` (and `#live`) work the same way. Sign-in belongs to the
+address it was made on, so sign in on the address the screen shows. The entry
+page, `index.html?entry=1`, is the other way in; it continues to the picker.
+
+Once signed in, move the pointer to the top edge for the menu bar.
+Options → Sign out ends the session in this browser and reloads the screen
+signed out. A session lasts 24 hours.
+
+What a signed-out screen shows:
+
+- the airport look saved to the cloud, never a look kept in that browser;
+- settings kept in that browser (ticker text, gate blocks, middle-screen
+  media, logo overrides, the media host, custom backgrounds) only when they
+  were saved while someone was signed in;
+- gate overrides and added flights saved while signed in, until the end of
+  the day they were saved on.
+
 ## Documentation
 
 - [Current architecture](docs/ARCHITECTURE.md)

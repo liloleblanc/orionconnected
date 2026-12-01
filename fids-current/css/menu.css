@@ -1080,3 +1080,30 @@ body:not(.sidebar-open) #fidsBoard {
 #overlayMenu .bf-sub { color: var(--console-text-3); }
 #overlayMenu .bf-box, #overlayMenu .bf-chip { color: var(--console-text); }
 #overlayMenu .bf-head { color: var(--console-text); }
+
+/* ─── v24200 — THE MENU IS FOR SIGNED-IN STAFF ONLY ────────────────────────
+   fids-core.js puts html.fids-signed-in on the page while a valid, unexpired
+   session token is held (fidsSession). Without it, no part of the menu is
+   drawn: the menu bar and its hot zone, the airport panel, the console, the
+   gate override panel, the added-flight dialog and the dialogs the menu opens
+   (media picker, media framing, custom backgrounds). Not drawn means nothing
+   to see, hover, click or reach with the keyboard. The login dialog
+   (#loginModal) is the one exception: login in the address opens it.
+   (0,2,2) and an id beat the bar's own body .ctrl.show (0,2,1, menubar.js). */
+html:not(.fids-signed-in) body .ctrl,
+html:not(.fids-signed-in) body .ap-panel,
+html:not(.fids-signed-in) body #apPanel,
+html:not(.fids-signed-in) body #mbarHotzone,
+html:not(.fids-signed-in) body #overlayMenu,
+html:not(.fids-signed-in) body #menuTrigger,
+html:not(.fids-signed-in) body #overridePanel,
+html:not(.fids-signed-in) body #testFlightModal,
+html:not(.fids-signed-in) body #mlPickerModal,
+html:not(.fids-signed-in) body #fmpModal,
+html:not(.fids-signed-in) body #mediaAdjustOverlay,
+html:not(.fids-signed-in) body #customBgManager,
+html:not(.fids-signed-in) body #customBgBackdrop {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
