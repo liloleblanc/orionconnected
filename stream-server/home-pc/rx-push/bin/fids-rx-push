@@ -9,7 +9,8 @@ board Worker: every 30 s, or every 3 s while somebody has the map open (the
 Worker says which). The receiver's position, the range and bearing of a plane
 from it and the signal strength are never sent. Each plane is looked up once
 (hexdb.io; Transport Canada for a Canadian plane hexdb does not know), in the
-background, and the answers are kept in lookups.json.
+background, and the answers are kept in lookups.json. An owner goes on the
+map only when it cannot be a private person (shown_owner).
 
 Usage:
   fids-rx-push              run (as the systemd unit fids-rx-push)
@@ -87,6 +88,7 @@ def write_json(path, data):
 LOOKUP_UA = "planes-map/1"
 FAILED_RETRY = 600            # no answer came: ask again in ten minutes
 NEGATIVE_RETRY = 24 * 3600    # nobody knew it: ask again tomorrow
+PRIVATE_OWNER = "Private owner"
 
 
 def hexdb(hx):
@@ -150,9 +152,49 @@ def tc_register(hx, mark):
     if kind.startswith(("commercial", "state")):
         owner = tc_field(page, "Trade Name") or tc_field(page, "Name")
     else:
-        owner = "Private owner"
+        owner = PRIVATE_OWNER
     made = " ".join(x for x in (tc_field(page, "Common Name"), tc_field(page, "Model Name")) if x)
-    return {"type": made[:48], "owner": owner[:64]}
+    return {"type": made[:48], "owner": owner[:64], "owner_src": "tc"}
+
+
+# ---- whose name the map may show ------------------------------------------------
+#
+# hexdb.io gives no type of registration, and the owners it gives include
+# private persons and their family trusts, by name. So an owner goes on the
+# map only when it cannot be a private person:
+#   - an owner from Transport Canada (tc_register, marked owner_src "tc"):
+#     named only for a commercial or state registration, "Private owner"
+#     for a private one;
+#   - any other owner (hexdb, or a cache from before the mark) only when its
+#     name says it flies for a living or for a government (an airline, an air
+#     force, an aviation company) and says nothing of a trust or an estate.
+#     Any other is left out: a person, a family trust, a holding company with
+#     no flying word in its name.
+# This is decided each time the list is made, from what lookups.json holds,
+# so a cache seeded from the planes map on the Mac (which showed hexdb owners
+# as given) is covered too.
+
+OPERATOR_RE = re.compile(
+    r"\b(?:air|airlines?|airways|aer|aere[oa]|aviation|aviacion|aviacao"
+    r"|cargo|express|parcel|helicopters?|transport"
+    r"|flight (?:college|school|training)|flying club"
+    r"|navy|army|coast guard|police|government|gouvernement|ministry|department"
+    r"|lufthansa|iberia|icelandair|el al|fedex)\b"  # airlines with none of the words
+    r"|\baero|\Bjets?\b",  # AeroMexico, Aerospace; WestJet, NetJets (Jet alone is a first name)
+    re.I)
+HOLDING_RE = re.compile(r"\b(?:trusts?|trustees?|revocable|living|family|estate|et al)\b", re.I)
+
+
+def shown_owner(entry):
+    """The owner the map may show for one lookups.json entry, or ""."""
+    owner = re.sub(r"\s+", " ", str(entry.get("owner") or "")).strip()
+    if not owner:
+        return ""
+    if entry.get("owner_src") == "tc" or owner == PRIVATE_OWNER:
+        return owner
+    if OPERATOR_RE.search(owner) and not HOLDING_RE.search(owner):
+        return owner
+    return ""
 
 
 class Lookups:
@@ -170,12 +212,14 @@ class Lookups:
             self.cache.update((k, v) for k, v in got.items() if isinstance(k, str) and isinstance(v, dict))
 
     def info(self, hx):
-        """{reg, type, owner} when the plane is known, else None."""
+        """{reg, type, owner} when the plane is known, else None. The owner is
+        "" unless shown_owner lets it through."""
         with self.lock:
             entry = self.cache.get(hx)
         if not entry or entry.get("none"):
             return None
-        return {k: str(entry.get(k) or "")[:n] for k, n in (("reg", 16), ("type", 48), ("owner", 64))}
+        return {"reg": str(entry.get("reg") or "")[:16], "type": str(entry.get("type") or "")[:48],
+                "owner": shown_owner(entry)[:64]}
 
     def ask(self, hx, now):
         with self.lock:

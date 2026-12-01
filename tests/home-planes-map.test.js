@@ -14,7 +14,8 @@
 //   · the takedown leaves nothing to serve;
 //   · the PC sends only the receiver's own direct ADS-B positions and the
 //     whitelisted fields, never the range, bearing or signal of a plane;
-//   · its lookups keep the planes map's rules (a private owner is never named);
+//   · its lookups keep the planes map's rules, and an owner goes on the map
+//     only when it cannot be a private person (hexdb's owners included);
 //   · its unit is sandboxed, yields to the streams and needs no receiver;
 //   · the page loads nothing from another host and shows what it is sent.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -697,11 +698,20 @@ test('the lookups keep the planes map rules: hexdb first, then the Canadian regi
       FAAD: page({ 'Common Name': 'DE HAVILLAND', 'Model Name': 'DHC-8-402', '24 Bit Address': 'Hex=C00004', 'Type of Registration': 'Commercial', Name: 'Example Holdings Inc.', 'Trade Name': 'Example Air' }),
       FAAE: page({ 'Common Name': 'BELL', 'Model Name': '429', '24 Bit Address': 'Hex=C00005', 'Type of Registration': 'State', Name: 'Example Province' }),
     };
+    // What hexdb knows: an airline's plane, and two planes of private persons,
+    // listed by name. One is Canadian: hexdb knowing it, the register (and its
+    // private rule) is never asked.
+    const HEXDB = {
+      aaaaaa: { Registration: 'N123AB', Type: '737 8H4', ICAOTypeCode: 'B738', RegisteredOwners: 'Example Airlines' },
+      cccccc: { Registration: 'N456CD', Type: '757 2J4', ICAOTypeCode: 'B752', RegisteredOwners: 'Jane Q Example' },
+      c00006: { Registration: 'C-FAAF', Type: '172S', ICAOTypeCode: 'C172', RegisteredOwners: 'John Q Example' },
+    };
     const got = python([
       'import re, threading, time, urllib.error',
       'real_sleep = time.sleep',
       'time.sleep = lambda s: None',
       'TC = json.loads(sys.argv[2])',
+      'HEXDB = json.loads(sys.argv[4])',
       'asked = []',
       'class Resp:',
       '    def __init__(self, body):',
@@ -719,8 +729,8 @@ test('the lookups keep the planes map rules: hexdb first, then the Canadian regi
       '        hx = url.rsplit("/", 1)[1]',
       '        if hx == "c00002":',
       '            raise urllib.error.URLError("timed out")',
-      '        if hx == "aaaaaa":',
-      '            return Resp(json.dumps({"Registration": "N123AB", "Type": "737 8H4", "ICAOTypeCode": "B738", "RegisteredOwners": "Example Airlines"}))',
+      '        if hx in HEXDB:',
+      '            return Resp(json.dumps(HEXDB[hx]))',
       '        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)',
       '    mark = re.search(r"m=%7c(\\w+)%7c", url).group(1)',
       '    if mark == "FAAC":',
@@ -730,7 +740,7 @@ test('the lookups keep the planes map rules: hexdb first, then the Canadian regi
       'path = os.path.join(sys.argv[3], "lookups.json")',
       'lk = m.Lookups(path)',
       'now = time.time()',
-      'order = ["aaaaaa", "c00001", "c044a9", "c00004", "c00005", "c00003", "bbbbbb", "c00002"]',
+      'order = ["aaaaaa", "cccccc", "c00006", "c00001", "c044a9", "c00004", "c00005", "c00003", "bbbbbb", "c00002"]',
       'for hx in order + ["aaaaaa"]:',
       '    lk.ask(hx, now)',
       'threading.Thread(target=lk.run, daemon=True).start()',
@@ -746,9 +756,11 @@ test('the lookups keep the planes map rules: hexdb first, then the Canadian regi
       '    again.append(hx in fresh.queued)',
       'marks = {hx: m.canadian_mark(hx) for hx in ["c00001", "c0001b", "c044a8", "c044a9", "c08950", "c08951", "c00000", "abcdef"]}',
       'print(json.dumps({"info": info, "asked": asked, "again": again, "saved": open(path).read(), "marks": marks}))',
-    ].join('\n'), [JSON.stringify(TC), dir]);
+    ].join('\n'), [JSON.stringify(TC), dir, JSON.stringify(HEXDB)]);
     assert.deepEqual(got.info, {
       aaaaaa: { reg: 'N123AB', type: '737 8H4', owner: 'Example Airlines' },
+      cccccc: { reg: 'N456CD', type: '757 2J4', owner: '' },
+      c00006: { reg: 'C-FAAF', type: '172S', owner: '' },
       c00001: { reg: 'C-FAAA', type: 'CESSNA 172S', owner: 'Private owner' },
       c044a9: { reg: 'C-GAAA', type: '', owner: '' },
       c00004: { reg: 'C-FAAD', type: 'DE HAVILLAND DHC-8-402', owner: 'Example Air' },
@@ -758,14 +770,62 @@ test('the lookups keep the planes map rules: hexdb first, then the Canadian regi
       c00002: null,
     });
     assert.ok(!got.saved.includes('A Private Person') && !got.saved.includes('Wrong Plane'), 'a private owner, or another plane, is never kept');
+    // what the register said is marked as the register's; what hexdb said is not
+    const saved = JSON.parse(got.saved);
+    for (const hx of ['c00001', 'c00004', 'c00005']) assert.equal(saved[hx].owner_src, 'tc', hx);
+    for (const hx of ['aaaaaa', 'cccccc', 'c00006']) assert.equal(saved[hx].owner_src, undefined, hx);
     const hexdb = got.asked.filter((u) => u.startsWith('https://hexdb.io/api/v1/aircraft/')).map((u) => u.slice(-6));
-    assert.deepEqual(hexdb, ['aaaaaa', 'c00001', 'c044a9', 'c00004', 'c00005', 'c00003', 'bbbbbb', 'c00002'], 'each once, in order');
+    assert.deepEqual(hexdb, ['aaaaaa', 'cccccc', 'c00006', 'c00001', 'c044a9', 'c00004', 'c00005', 'c00003', 'bbbbbb', 'c00002'], 'each once, in order');
     const tc = got.asked.filter((u) => u.startsWith('https://wwwapps.tc.gc.ca/'));
-    assert.deepEqual(tc.map((u) => /m=%7c(\w+)%7c/.exec(u)[1]), ['FAAA', 'GAAA', 'FAAD', 'FAAE', 'FAAC'], 'the register only for Canadian addresses hexdb did not know');
+    assert.deepEqual(tc.map((u) => /m=%7c(\w+)%7c/.exec(u)[1]), ['FAAA', 'GAAA', 'FAAD', 'FAAE', 'FAAC'], 'the register only for Canadian addresses hexdb did not know (C-FAAF is not asked)');
     assert.deepEqual(got.again, [false, true, false, true, false, true, false, false],
       'unknown: again the next day; no answer: again after 10 min; known: never');
     // C-F runs from C00001 (C-FAAA) to C044A8 (C-FZZZ), C-G from C044A9 to C08950
     assert.deepEqual(got.marks, { c00001: 'C-FAAA', c0001b: 'C-FABA', c044a8: 'C-FZZZ', c044a9: 'C-GAAA', c08950: 'C-GZZZ', c08951: null, c00000: null, abcdef: null });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an owner goes on the map only when it cannot be a private person, a seeded cache included', NEED_PY, () => {
+  // hexdb gives no type of registration and names private persons and their
+  // trusts: its owner shows only when the name says it flies for a living or
+  // for a government. The register's own answers (owner_src "tc") stand.
+  const SHOWN = ['Air Canada', 'Delta Air Lines', 'Porter Airlines', 'Qatar Airways', 'Aer Lingus', 'Italia Trasporto Aereo',
+    'AeroMexico', 'PAL Aerospace Ltd', 'WestJet', 'NetJets Europe', 'Solairus Aviation', 'Cargojet Airways', 'FedEx Canada',
+    'United Parcel Service', 'Lufthansa', 'EL AL', 'Icelandair', 'Iberia', 'United States Air Force', 'Royal Canadian Air Force',
+    'Department of National Defence', 'Government of New Brunswick', 'Transport Canada', 'Moncton Flight College',
+    'Example Helicopters Inc.', 'Private owner'];
+  const HIDDEN = ['Jane Q Example', 'EXAMPLE JANE Q', 'Example, Jane', 'Jet Example', 'Blair Example', 'Clair Airey',
+    'Example Holdings LLC', 'Example Aviation Family Trust', 'The Jane Example Revocable Trust', 'Example Trust Company NA Trustee',
+    'Example Air Estate', 'Example Province', '   ', ''];
+  const MARKED = ['Example Province', 'Example Holdings Inc.', 'Private owner'];
+  const entries = [...SHOWN, ...HIDDEN].map((owner) => ({ at: 1, reg: 'N1', owner }))
+    .concat(MARKED.map((owner) => ({ at: 1, reg: 'C-FAAA', owner, owner_src: 'tc' })));
+  const got = python('print(json.dumps([m.shown_owner(e) for e in json.loads(sys.argv[2])]))', [JSON.stringify(entries)]);
+  assert.deepEqual(got, [...SHOWN, ...HIDDEN.map(() => ''), ...MARKED]);
+
+  // a cache seeded from the Mac, which showed hexdb owners as given
+  const dir = tmpdir();
+  try {
+    const now = Date.now() / 1000;
+    const at = (hex, lat) => ({ hex, type: 'adsb_icao', lat, lon: -64.5, seen_pos: 1, seen: 1, alt_baro: 30000 });
+    fs.writeFileSync(path.join(dir, 'aircraft.json'), JSON.stringify({ now, aircraft: [at('aa0001', 46.1), at('aa0002', 46.2), at('aa0003', 46.3), at('c00001', 46.4)] }));
+    fs.writeFileSync(path.join(dir, 'lookups.json'), JSON.stringify({
+      aa0001: { at: 1, reg: 'N456CD', type: '757 2J4', owner: 'Jane Q Example' },
+      aa0002: { at: 1, reg: 'N789EF', type: 'G650', owner: 'Example Aviation Family Trust' },
+      aa0003: { at: 1, reg: 'N123AB', type: '737 8H4', owner: 'Example Airlines' },
+      c00001: { at: 1, reg: 'C-FAAA', type: 'CESSNA 172S', owner: 'Private owner' },
+    }));
+    const { raw, snap } = trim(path.join(dir, 'aircraft.json'), { STATE_DIRECTORY: dir });
+    const info = Object.fromEntries(snap.aircraft.map((a) => [a.hex, a.info]));
+    assert.deepEqual(info, {
+      aa0001: { reg: 'N456CD', type: '757 2J4', owner: '' },
+      aa0002: { reg: 'N789EF', type: 'G650', owner: '' },
+      aa0003: { reg: 'N123AB', type: '737 8H4', owner: 'Example Airlines' },
+      c00001: { reg: 'C-FAAA', type: 'CESSNA 172S', owner: 'Private owner' },
+    });
+    for (const name of ['Jane Q Example', 'Family Trust']) assert.ok(!raw.includes(name), name + ' is never sent');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

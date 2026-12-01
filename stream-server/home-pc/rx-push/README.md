@@ -41,12 +41,24 @@ background (a lookup never holds a push back): at hexdb.io by its ICAO address
 (nothing else is sent), and, for a Canadian C-F or C-G address that hexdb does
 not know, in Transport Canada's Canadian Civil Aircraft Register by the
 registration Canada derives from the address (the register's own `Hex=` must
-match). An owner from the register is named only for a commercial or
-government registration; a private one shows as "Private owner". A plane
-nobody knows is asked about again the next day, a lookup that got no answer
-after 10 minutes. The answers are kept in `lookups.json`. The planes map on the
-Mac does the same, so its `lookups.json` can be a starting point
-(`--seed`, below).
+match). A plane nobody knows is asked about again the next day, a lookup that
+got no answer after 10 minutes. The answers are kept in `lookups.json`. The
+planes map on the Mac looks planes up the same way, so its `lookups.json` can
+be a starting point (`--seed`, below).
+
+An owner goes on the map only when it cannot be a private person
+(`shown_owner` in `bin/fids-rx-push`):
+
+- From the register: named only for a commercial or government registration;
+  a private one shows as "Private owner".
+- From hexdb.io, which gives no type of registration and lists private
+  persons and their family trusts by name: shown only when the name says it
+  flies for a living or for a government (an airline, an air force, an
+  aviation company) and is not a trust or an estate. Any other hexdb owner is
+  left out, so a person is never named.
+
+This is decided each time the list is made, from what `lookups.json` holds, so
+a seeded cache is covered too: the Mac map showed hexdb owners as given.
 
 ## Where it goes
 
