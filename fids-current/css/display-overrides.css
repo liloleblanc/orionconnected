@@ -379,7 +379,7 @@ body[data-fids-logo-size] {
    AIR CANADA, eleven times as wide as tall, ran across the column while porter
    took a third of it. So every wordmark of the rows (and a lockup of lettering
    alone drawn in its slot, Sunwing) is drawn at the height its own ink calls
-   for, by one rule for every carrier: --wm-k, in em of the row text, written
+   for, by one rule for every carrier: --mark-em, in em of the row text, written
    on the img by the board from the file itself (MARK_SIZE, _markK and LOGO_INK
    in fids-core.js). A long mark is shorter, a short one taller, a heavy one a
    little smaller and a light one a little bigger; the emblem square beside
@@ -395,7 +395,7 @@ body[data-fids-logo-size] {
   --wm-y: 0px;
   width: var(--wm-w) !important;
   max-width: var(--wm-w) !important;
-  height: calc(1em * var(--wm-k, 1)) !important;
+  height: calc(1em * var(--mark-em, 1)) !important;
   max-height: calc(var(--fids-row-h, 58px) - 6px) !important;
   min-width: 0 !important;
   object-fit: contain !important;

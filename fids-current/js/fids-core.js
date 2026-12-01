@@ -37582,7 +37582,7 @@ function _markK(src) {
 }
 function _markKStyle(src) {
   var k = _markK(src);
-  return k !== 1 ? ' style="--wm-k:' + k + '"' : '';
+  return k !== 1 ? ' style="--mark-em:' + k + '"' : '';
 }
 try { if (typeof window !== 'undefined') { window._markK = _markK; window._markKStyle = _markKStyle; } } catch (e) {}
 

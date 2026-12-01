@@ -721,7 +721,7 @@ body {
    Mexicana and Breeze 16px...) and the bigger emblem squares of the icon-first
    carriers (Mokulele, Frontier, Discover, Mexicana) are gone. Every wordmark
    of the board is drawn at the size it looks, by one rule for every carrier
-   (--wm-k, written on the img from the file itself: MARK_SIZE, _markK and
+   (--mark-em, written on the img from the file itself: MARK_SIZE, _markK and
    LOGO_INK in fids-core.js; display-overrides.css draws it): a long mark
    shorter, a short one taller. The slot of the lettering is as wide as the
    widest mark of the board needs at its height (--fids-wm-slot-need,
@@ -731,7 +731,7 @@ body {
 
    object-position: left aligns them all at the same x. */
 #fidsTable .td-airline .fids-airline-wordmark {
-  height: calc(1em * var(--wm-k, 1));
+  height: calc(1em * var(--mark-em, 1));
   width: auto;
   max-width: 260px;
   object-fit: contain;
