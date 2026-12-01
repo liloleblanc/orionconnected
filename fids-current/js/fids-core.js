@@ -4005,7 +4005,16 @@ var FIDS_FIT_RULES = [
   // own line, and every header of a portrait YHZ or YUL board was reported)
   { sel: '#fidsTable thead th', lines: 2, pad: true, h: function (el) { var tr = el.closest('tr'); return tr ? Math.max(0, tr.clientHeight - 2) : 0; } },
   { sel: '#fidsTable tbody td.td-wx .fids-cell-weather span:not(.fids-wx-cell)', box: 'td', lines: 1 },
-  { sel: '#fidsTable tbody td.td-time, #fidsTable tbody td.td-time-rev', lines: 1 },
+  // v24198 — THE TIMES ARE ONE SIZE. Every scheduled and revised time on
+  // the board is drawn at one size, the smallest any of them needs (group).
+  // Fitted one by one, a time with its next-day mark (10:25 AM +1) came down
+  // to 26.5px while 1:21 PM +1 and every revised time kept 28px, so a
+  // delayed row showed its new time bigger than its old one (Moncton, at
+  // 1920x1080). The mark is 0.72em of its time (FIDS_DAYPLUS_STYLE), so it
+  // comes down with it. The pass runs after every render, resize and font
+  // load (_fidsSchedulePairPass), so the size is found again whenever the
+  // rows or the board change. tests/board-time-one-size.test.js
+  { sel: '#fidsTable tbody td.td-time, #fidsTable tbody td.td-time-rev', lines: 1, group: '#fidsTable' },
   // v23997 — and the gate: a four-letter gate in a 1280 board's 90px column
   // ended in an ellipsis (MCO 'NHGR', the same on main)
   { sel: '#fidsTable tbody td.td-gate', lines: 1 },
@@ -8656,16 +8665,22 @@ function _fidsNoStatusClip(tbl) {
   // an English '12:07 PM' read '12:07 PM…'. These columns step down
   // TOGETHER, one pixel at a time, until every cell fits, so the rows keep
   // one size; a code or a time cut short is a wrong one.
+  // v24198 — and the scheduled and the revised times step as ONE column:
+  // every time on the board steps from the smallest size any of them has,
+  // so a cut time never leaves two rows, or the two columns, at two sizes
+  // (the fit pass gives them one size too: FIDS_FIT_RULES, group).
   try {
-    ['td-flight', 'td-time', 'td-time-rev', 'td-gate'].forEach(function (c) {
-      var tds = Array.prototype.slice.call(tbl.querySelectorAll('tbody td.' + c));
+    [['td-flight'], ['td-time', 'td-time-rev'], ['td-gate']].forEach(function (cls) {
+      var tds = Array.prototype.slice.call(tbl.querySelectorAll(cls.map(function (c) { return 'tbody td.' + c; }).join(', ')));
       if (!tds.length) return;
+      var one = cls.length > 1;
       var over = function () { return tds.some(function (td) { return td.scrollWidth > td.clientWidth + 1; }); };
       var guard = 26;
       while (guard-- > 0 && over()) {
-        var smaller = false;
+        var smaller = false, low = Infinity;
+        if (one) tds.forEach(function (td) { low = Math.min(low, parseFloat(getComputedStyle(td).fontSize) || 16); });
         tds.forEach(function (td) {
-          var f = parseFloat(getComputedStyle(td).fontSize) || 16;
+          var f = one ? low : (parseFloat(getComputedStyle(td).fontSize) || 16);
           if (f > 9) { td.style.setProperty('font-size', (f - 1) + 'px', 'important'); smaller = true; }
         });
         if (!smaller) break;
@@ -20770,7 +20785,7 @@ function _buildV2MapCol(ctx, vars) {
         // The clip is re-rendered with cleanplate5.swift: the clouds that pass behind the removed
         // aircraft are carried through from the frames where they show, so they keep moving and keep
         // their texture (the first render's per-frame fill smeared them into a glow).
-        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24197" src="/textures/gate-sky-shelf.mp4?v=24197" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24198" src="/textures/gate-sky-shelf.mp4?v=24198" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
         +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
         +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
         +   (_acImg
@@ -20814,7 +20829,7 @@ function _buildV2MapCol(ctx, vars) {
     _aircraftBlock =
         '<div class="v2-rc-shelf v2-rc-shelf-illus"' + _acSkyDelayStyle() + '>'
       +   '<div id="gateCloudsBg"></div>'
-      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24197" src="/textures/gate-sky-shelf.mp4?v=24197" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24198" src="/textures/gate-sky-shelf.mp4?v=24198" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
       +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
       +   _fallbackHold
@@ -22018,7 +22033,7 @@ function uxgGateHtml(ctx) {
       _bwMid = '<span class="g8-bw-u100" aria-hidden="true"' + _u100T + '></span>'
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
-        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24197" width="212" height="161" alt="">';
+        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24198" width="212" height="161" alt="">';
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
@@ -40458,7 +40473,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24197';
+var FIDS_BUILD_TAG = 'v24198';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -72210,7 +72225,7 @@ function _renderHeritageCard(el) {
       // sky. The stage is sized in shelf pixels (1em = one shelf pixel, from the sky's height), so
       // every layer keeps the shelf's proportions and speeds at the card's larger size.
       +     '<video class="hcard-skyclip" autoplay muted loop playsinline preload="auto"'
-      +       ' poster="/textures/gate-sky-model.jpg?v=24197" src="/textures/gate-sky-shelf.mp4?v=24197"'
+      +       ' poster="/textures/gate-sky-model.jpg?v=24198" src="/textures/gate-sky-shelf.mp4?v=24198"'
       +       ' onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +     '<div class="hcard-stage">'
       +       '<i class="hcard-l-mid"></i><i class="hcard-l-back"></i>'

@@ -4057,13 +4057,13 @@ body #fidsTable tbody tr.row-delayed:nth-child(n),
 body #fidsTable tbody tr.row-delayed:nth-child(n) td,
 body.fids-light-board #fidsTable tbody tr.row-delayed:nth-child(n),
 body.fids-light-board #fidsTable tbody tr.row-delayed:nth-child(n) td { background: #EDBB00 !important; }
-/* TWO-YELLOW striping (a run of delays was one unreadable yellow
-   slab — it needs two different yellows, like the regular colours).
-   Even rows go a lighter yellow, mirroring the board's teal striping. */
-body #fidsTable tbody tr.row-delayed:nth-child(even),
-body #fidsTable tbody tr.row-delayed:nth-child(even) td,
-body.fids-light-board #fidsTable tbody tr.row-delayed:nth-child(even),
-body.fids-light-board #fidsTable tbody tr.row-delayed:nth-child(even) td { background: #F9D44C !important; }
+/* v24198 — ONE YELLOW. Every delayed row is #EDBB00, whatever its place
+   on the board. The even rows were a lighter yellow, so two delayed
+   rows showed two yellows, read on the board as a glitch. A run
+   of delays is still told row from row by the line under every row
+   (display-overrides.css, the inset line on each cell), as on the plain
+   rows. tests/status-rows-one-colour.test.js holds every status row to
+   one colour on every theme. */
 body #fidsTable tbody tr.row-delayed td, body #fidsTable tbody tr.row-delayed td *,
 body.fids-light-board #fidsTable tbody tr.row-delayed td, body.fids-light-board #fidsTable tbody tr.row-delayed td * { color: #102437 !important; }
 

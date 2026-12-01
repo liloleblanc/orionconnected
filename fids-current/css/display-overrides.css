@@ -1983,10 +1983,9 @@ html .wxcard-col .wxc-lo { font-size: clamp(14px, 2.2vh, 27px) !important; }
    screenshot). Highest specificity, both palettes, end of cascade. ── */
 html body.fids-light-board .bidsv2-flight-row.bidsv2-row-delayed:nth-child(n),
 html body:not(.fids-light-board) .bidsv2-flight-row.bidsv2-row-delayed:nth-child(n) { background: #EDBB00 !important; }
-/* Two-yellow striping on the bags board too — consecutive delayed
-   rows alternate like the regular striping instead of fusing into a slab. */
-html body.fids-light-board .bidsv2-flight-row.bidsv2-row-delayed:nth-child(even),
-html body:not(.fids-light-board) .bidsv2-flight-row.bidsv2-row-delayed:nth-child(even) { background: #F9D44C !important; }
+/* v24198 — one yellow on the bags board too: the even rows' lighter yellow
+   is gone, and the line under every row (.bidsv2-flight-row, the inset
+   line, below) tells two delayed rows apart, as it does the plain rows. */
 html body .bidsv2-flight-row.bidsv2-row-delayed, html body .bidsv2-flight-row.bidsv2-row-delayed * { color: #102437 !important; }
 html body.fids-light-board .bidsv2-flight-row.bidsv2-row-cancelled:nth-child(n),
 html body:not(.fids-light-board) .bidsv2-flight-row.bidsv2-row-cancelled:nth-child(n) { background: #C8102E !important; }
@@ -3510,22 +3509,19 @@ html body .g8-wrap .g8-board-welcome .g8-bw-star img[src*="star-3d-symbol"] {
   margin-left: clamp(10px, 1vw, 22px) !important;
 }
 
-/* ══ CANCELLED = TWO SHADES OF RED, NO STRIKE, ALL-WHITE LETTERING ══════════
-
-
-) A cancellation wave turned the board into one
-   flat red slab — consecutive rows now alternate a deep and a lighter red
-   exactly like the delayed rows' two yellows, every glyph (times, city,
-   airline NAME, status word) is white, and nothing is struck through. */
+/* ══ CANCELLED = ONE RED, NO STRIKE, ALL-WHITE LETTERING ═══════════════════
+   Every glyph (times, city, airline NAME, status word) is white, and nothing
+   is struck through.
+   v24198 — ONE RED. A cancellation wave had its rows alternate a deep and a
+   lighter red, like the two yellows the delayed rows had, and two
+   cancelled rows in two reds read on the board as a glitch.
+   Every cancelled row is #A50D24 now; the line under every row (the inset
+   line on each cell, below) tells one from the next, as on the plain rows. */
 /* FIDS board rows */
 html body #fidsTable tbody tr.row-cancelled:nth-child(n),
 html body #fidsTable tbody tr.row-cancelled:nth-child(n) td,
 html body.fids-light-board #fidsTable tbody tr.row-cancelled:nth-child(n),
 html body.fids-light-board #fidsTable tbody tr.row-cancelled:nth-child(n) td { background: #A50D24 !important; }
-html body #fidsTable tbody tr.row-cancelled:nth-child(even),
-html body #fidsTable tbody tr.row-cancelled:nth-child(even) td,
-html body.fids-light-board #fidsTable tbody tr.row-cancelled:nth-child(even),
-html body.fids-light-board #fidsTable tbody tr.row-cancelled:nth-child(even) td { background: #D42341 !important; }
 html body #fidsTable tbody tr.row-cancelled td,
 html body #fidsTable tbody tr.row-cancelled td *,
 html body #fidsTable tbody tr.row-cancelled .fids-airline-name,
@@ -3541,11 +3537,9 @@ html body #fidsTable tbody tr.row-cancelled td.td-time-sched.is-revised { text-d
    builder forces the white-ink wordmark variant (fids-core _rowWmVariant),
    the same mechanism delayed/final rows use for dark ink. No filters here —
    filters wreck raster art (the Breeze white-square lesson). */
-/* Baggage-hall rows: same two-red striping (delayed already stripes). */
+/* Baggage-hall rows: the same one red (v24198). */
 html body.fids-light-board .bidsv2-flight-row.bidsv2-row-cancelled:nth-child(n),
 html body:not(.fids-light-board) .bidsv2-flight-row.bidsv2-row-cancelled:nth-child(n) { background: #A50D24 !important; }
-html body.fids-light-board .bidsv2-flight-row.bidsv2-row-cancelled:nth-child(even),
-html body:not(.fids-light-board) .bidsv2-flight-row.bidsv2-row-cancelled:nth-child(even) { background: #D42341 !important; }
 html body .bidsv2-flight-row.bidsv2-row-cancelled,
 html body .bidsv2-flight-row.bidsv2-row-cancelled * { color: #ffffff !important; text-decoration: none !important; }
 
@@ -5998,24 +5992,18 @@ html:not(#_) body.fids-light-board:not(#_) #fidsTable tbody tr.row-final td.td-s
 /* v22656b — I put `transparent` here in v22655 and re-created the exact
    hole I had just fixed: the crimson is on the CELLS, so a transparent
    status cell falls through to the page, not to the row. The status cell
-   takes the same crimson its siblings have, matched per nth-child. The
-   amber final-status background is also fenced to row-final, which is the
-   only reason a cancelled cell could have been amber in the first place. */
+   takes the same crimson its siblings have. The amber final-status
+   background is also fenced to row-final, which is the only reason a
+   cancelled cell could have been amber in the first place.
+   v24198 — one red per state on every row (the even rows' lighter reds
+   are gone with the rows' own: see CANCELLED above). */
 html:not(#_) body:not(#_) #fidsTable tbody tr.row-cancelled:nth-child(n) td.td-status,
 html:not(#_) body:not(#_) #fidsTable tbody tr.row-cancelled:nth-child(n) td.td-status.fids-status-final {
   background: #A50D24 !important;
 }
-html:not(#_) body:not(#_) #fidsTable tbody tr.row-cancelled:nth-child(even) td.td-status,
-html:not(#_) body:not(#_) #fidsTable tbody tr.row-cancelled:nth-child(even) td.td-status.fids-status-final {
-  background: #D42341 !important;
-}
 html:not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(n) td.td-status,
 html:not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(n) td.td-status.fids-status-final {
   background: #A61B2B !important;
-}
-html:not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(even) td.td-status,
-html:not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(even) td.td-status.fids-status-final {
-  background: #DA3544 !important;
 }
 /* every logo image on a cancelled/diverted row renders white — tile,
    emblem, monogram and wordmark alike */
@@ -10389,7 +10377,7 @@ html body:is([data-gate-airline="TS"],[data-gate-airline="TSC"],[data-gate-airli
    inside a slate grey frame. The tricolore streaks were too busy behind text on a screen;
    plate-af-tricolore.jpg stays on disk as the one-line rollback. */
 html body:is([data-gate-airline="AF"],[data-gate-airline="AFR"],[data-gate-airline*="AIR FRANCE"]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {
-  --plate-tex: url('/textures/plate-af-navy-lines.jpg?v=24197');
+  --plate-tex: url('/textures/plate-af-navy-lines.jpg?v=24198');
   --plate-base: #051039;
   --plate-blend: normal;
   --plate-ink: #ffffff;
@@ -13017,19 +13005,16 @@ html body .g8-wrap .gad-map-col-v2 .v2-rc-aircraft-hold-text {
 }
 
 /* Diverted is an irregular-operation alarm, not an airline/theme colour.
-   Keep every FIDS and BIDS cell on the same alternating red strip so a
-   theme's ordinary blue row cannot split the row from its Status cell.
-   v23967 — the even strip is #DA3544, not #DE4B58: the same hue one step
-   darker, so its white lettering is 4.59:1 instead of 4.00:1. */
-html:not(#_):not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(odd),
-html:not(#_):not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(odd) > td,
-html:not(#_):not(#_) body:not(#_) .bidsv2-flight-row.bidsv2-row-diverted:nth-child(odd) {
+   Keep every FIDS and BIDS cell on the same red so a theme's ordinary blue
+   row cannot split the row from its Status cell.
+   v24198 — ONE RED ON EVERY ROW. The rows alternated this red and a lighter
+   one (v23967), and two diverted rows in two reds read on the board as a
+   glitch. Every diverted row is #A61B2B (white lettering 7.47:1); the line
+   under every row tells two of them apart, as on the plain rows. */
+html:not(#_):not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(n),
+html:not(#_):not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(n) > td,
+html:not(#_):not(#_) body:not(#_) .bidsv2-flight-row.bidsv2-row-diverted:nth-child(n) {
   background-color: #A61B2B !important;
-}
-html:not(#_):not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(even),
-html:not(#_):not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(even) > td,
-html:not(#_):not(#_) body:not(#_) .bidsv2-flight-row.bidsv2-row-diverted:nth-child(even) {
-  background-color: #DA3544 !important;
 }
 html:not(#_):not(#_) body:not(#_) #fidsTable tbody tr.row-diverted > td,
 html:not(#_):not(#_) body:not(#_) #fidsTable tbody tr.row-diverted > td *:not(.gate-changed-badge),
@@ -19331,7 +19316,7 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
   flex: 0 0 auto !important;
   width: clamp(44px, 6.4vh, 80px) !important;
   height: clamp(44px, 6.4vh, 80px) !important;
-  background-image: url('/logos/airlines/us-major/united-100-globe.webp?v=24197');
+  background-image: url('/logos/airlines/us-major/united-100-globe.webp?v=24198');
   background-size: 5500% 100%;
   background-repeat: no-repeat;
   background-position: 0% 0%;
@@ -23280,7 +23265,7 @@ html body.gate-acsky:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not
    ═════════════════════════════════════════════════════════════════════════════════════════ */
 html body.gate-acsky:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap .v2-rc-shelf-illus > #gateCloudsBg {
   right: 0 !important; width: 100% !important;
-  background: url('/textures/gate-sky-model.jpg?v=24197') 0 0 / 100% 100% no-repeat !important;
+  background: url('/textures/gate-sky-model.jpg?v=24198') 0 0 / 100% 100% no-repeat !important;
   animation: none !important;
   transform-origin: 50% 0 !important; transform: scale(-1.2, 1.2) !important;
 }
