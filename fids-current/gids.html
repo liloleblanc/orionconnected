@@ -917,7 +917,7 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 <script src="js/airport-coords.js?v=24200"></script>
 <script src="js/airport-runways.js?v=23035"></script>
 <script src="js/template-renderer.js?v=24200"></script>
-<script src="js/screen-capture.js?v=1"></script>
+<script src="js/screen-capture.js?v=24200"></script>
 <script src="js/menu.js?v=24200"></script>
 <script src="js/gids-mobile-nav.js?v=24200"></script><!-- TEMP: mobile gate nav + theme -->
 <script src="js/menubar.js?v=24200"></script>
@@ -974,7 +974,8 @@ window.addEventListener("DOMContentLoaded", async function() {
     // session.
     var _urlMode = params.get('mode');
     var _signedIn = false;
-    try { _signedIn = !!(localStorage.getItem('fids_token') || sessionStorage.getItem('fids_token')); } catch (e) {}
+    // v24200 — a session (fidsSignedIn in fids-core.js), not any token left in storage
+    try { _signedIn = (typeof fidsSignedIn === 'function') ? fidsSignedIn() : !!(localStorage.getItem('fids_token') || sessionStorage.getItem('fids_token')); } catch (e) {}
     var startMode = _urlMode || (_signedIn ? 'live' : (sessionStorage.getItem('fids_mode') || 'live'));
     // v23759 — a heritage gate is a DEMONSTRATION by definition: every carrier
     // it can show has ceased operating, so there is no live data for it and

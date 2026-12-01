@@ -40,8 +40,9 @@ const MENU_CSS = fs.readFileSync(path.resolve(JS, '..', 'css', 'menu.css'), 'utf
 
 // ── lifting real code ───────────────────────────────────────────────────────
 // A function, by name, matched brace for brace, past strings and comments.
+// Indented declarations (inside a module function) are found too.
 function lift(src, name, file) {
-  const m = new RegExp('(^|\\n)(async )?function ' + name + '\\(').exec(src);
+  const m = new RegExp('(^|\\n)[ \\t]*(async )?function ' + name + '\\(').exec(src);
   assert.ok(m, `${file || 'the source'} must define ${name}`);
   const start = m.index + m[1].length;
   let depth = 0;
@@ -61,17 +62,25 @@ function lift(src, name, file) {
 const line = (src, re, what) => { const m = re.exec(src); assert.ok(m, what + ' must be declared'); return m[0]; };
 
 // The session helpers of fids-core.js, as one unit (lifted when a test asks,
-// so each test reports its own failure).
+// so each test reports its own failure). A helper a version does not have is
+// left out, so a test that needs it fails on its own assertion.
+const defines = (src, name) => new RegExp('(^|\\n)[ \\t]*(async )?function ' + name + '\\(').test(src);
 let SESSION_ = null;
 function SESSION() {
   if (SESSION_) return SESSION_;
+  const optional = (re) => { const m = re.exec(CORE); return m ? m[0] : ''; };
   SESSION_ = [
     line(CORE, /var FIDS_ROLES = \[[^\]]*\];/, 'FIDS_ROLES'),
     line(CORE, /var FIDS_SIGNED_KEYS = '[^']+';/, 'FIDS_SIGNED_KEYS'),
+    optional(/var FIDS_EDITOR_ROLES = \[[^\]]*\];/),
+    optional(/var FIDS_SIGNED_OUT_KEY = '[^']+';/),
+    optional(/var FIDS_FLIGHT_KEEP_MS = [^;]+;/),
     'var _fidsSignedInWas = null;',
-    ...['_fidsTokenExpired', '_fidsTokenPayload', 'fidsSession', 'fidsSignedIn', 'fidsSignedInRole', 'fidsSignOut',
-      '_fidsSignedInSync', '_fidsSignedInRepaint', '_fidsSignedKeys', 'fidsDeviceMark', 'fidsDeviceUnmark',
-      'fidsDeviceApplies', 'fidsDeviceValue', 'fidsDeviceLook', 'fidsEndOfDay'].map((n) => lift(CORE, n, 'fids-core.js'))
+    ...['_fidsTokenExpired', '_fidsTokenPayload', '_fidsSignedOutIat', '_fidsTokenEndedBy', '_fidsTokenSession',
+      'fidsSession', 'fidsSignedIn', 'fidsSignedInRole', 'fidsCanEdit', '_fidsTokenDead', '_fidsPruneDeadTokens',
+      'fidsSignOut', '_fidsSignedInSync', '_fidsSignedInRepaint', '_fidsSignedKeys', 'fidsDeviceMark', 'fidsDeviceUnmark',
+      'fidsDeviceApplies', 'fidsDeviceValue', 'fidsDeviceLook', 'fidsDayNight', 'fidsFlightExpiry', 'fidsEndOfDay']
+      .filter((n) => defines(CORE, n)).map((n) => lift(CORE, n, 'fids-core.js'))
   ].join('\n');
   return SESSION_;
 }
@@ -89,9 +98,12 @@ function store(seed) {
     _m: m
   };
 }
-function jwt(role, expSecondsFromNow) {
+function jwt(role, expSecondsFromNow, iatSecondsFromNow) {
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  return b64({ alg: 'HS256', typ: 'JWT' }) + '.' + b64({ sub: 'staff', role, exp: Math.floor(Date.now() / 1000) + expSecondsFromNow }) + '.sig';
+  const now = Math.floor(Date.now() / 1000);
+  const body = { sub: 'staff', role, exp: now + expSecondsFromNow };
+  if (typeof iatSecondsFromNow === 'number') body.iat = now + iatSecondsFromNow;
+  return b64({ alg: 'HS256', typ: 'JWT' }) + '.' + b64(body) + '.sig';
 }
 const ADMIN = jwt('admin', 3600);
 const OPERATOR = jwt('operator', 3600);
@@ -166,7 +178,7 @@ function page(o) {
   const winEv = {};
   const timers = [];
   const ctx = {
-    document: dom.document, localStorage: store(opts.local), sessionStorage: store(opts.session),
+    document: dom.document, localStorage: opts.localStore || store(opts.local), sessionStorage: store(opts.session),
     console: { log() {}, warn() {}, error() {} }, JSON, Date, Math, Object, Array, String, Number, Boolean, RegExp, Error, URL, URLSearchParams,
     atob: (s) => Buffer.from(s, 'base64').toString('binary'), btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {},
@@ -322,9 +334,9 @@ function opsPage(local) {
   Object.assign(p.ctx, { AP: {}, renderDedicatedScreen() {}, updateOverrideBtn() {}, dedicatedRenderKey: '' });
   p.ctx._gateCurrentFlight = { flight: 'AC123' };
   p.run(['var _GATE_OVERRIDES_KEY = \'fids_gate_overrides\';',
-    ...['_gateOverrideLive', 'getGateOverrides', 'setGateOverrides', 'getOverrideForFlight', 'toggleOverridePanel',
-      'loadOverrideFields', 'saveOverride', 'openTestFlight'].filter((n) => n !== '_gateOverrideLive' || /function _gateOverrideLive\(/.test(CORE))
-      .map((n) => lift(CORE, n, 'fids-core.js'))].join('\n'));
+    ...['_gateOverrideLive', '_gateOverrideFits', '_gateFlightLatestTs', 'getGateOverrides', 'setGateOverrides',
+      'getOverrideForFlight', 'applyOverrideToFlight', 'toggleOverridePanel', 'loadOverrideFields', 'saveOverride', 'openTestFlight']
+      .filter((n) => defines(CORE, n)).map((n) => lift(CORE, n, 'fids-core.js'))].join('\n'));
   return { p, panel, modal };
 }
 
@@ -340,24 +352,34 @@ test('signed out, Operations does nothing: no override panel, no added flight, n
   assert.equal(p.ctx.localStorage.getItem('fids_gate_overrides'), null, 'a visitor cannot save an override');
 });
 
-test('an override is signed for and lasts until the end of the day it was saved on', () => {
-  const { p, panel } = opsPage({ fids_token: OPERATOR });
-  p.ctx.toggleOverridePanel();
-  assert.equal(panel.classList.contains('open'), true, 'staff open the panel');
-  p.dom.document.getElementById('govStatus').value = 'delayed';
-  p.ctx.saveOverride();
-  const saved = JSON.parse(p.ctx.localStorage.getItem('fids_gate_overrides')).AC123;
-  assert.equal(saved.status, 'delayed');
-  assert.equal(saved._signedIn, true);
-  const end = new Date(); end.setHours(23, 59, 59, 999);
-  assert.equal(saved._expires, end.getTime(), 'the end of today, on this screen');
-  assert.equal(p.ctx.getOverrideForFlight('AC123').status, 'delayed', 'it applies today');
-  // the next day, the same flight number: nothing
+test('an override is signed for, and lasts as long as its flight, not to midnight', () => {
+  // Saved at 23:30 for the 00:20 departure: it is still there at 00:20 and
+  // through the morning, and the same number the next night is not touched.
+  const at = (d, h, m) => { const x = new Date(2026, 11, d, h, m, 0, 0); return x.getTime(); };
   const realNow = Date.now;
   try {
-    p.ctx.Date.now = () => end.getTime() + 1;
-    assert.equal(p.ctx.getOverrideForFlight('AC123'), null, 'gone at the end of its day');
-  } finally { p.ctx.Date.now = realNow; }
+    Date.now = () => at(1, 23, 30);
+    const tok = jwt('operator', 3600);
+    const { p, panel } = opsPage({ fids_token: tok });
+    p.ctx._gateCurrentFlight = { flight: 'AC123', _sortTs: at(2, 0, 20) };
+    p.ctx.toggleOverridePanel();
+    assert.equal(panel.classList.contains('open'), true, 'an editor opens the panel');
+    p.dom.document.getElementById('govStatus').value = 'delayed';
+    p.ctx.saveOverride();
+    const saved = JSON.parse(p.ctx.localStorage.getItem('fids_gate_overrides')).AC123;
+    assert.equal(saved.status, 'delayed');
+    assert.equal(saved._signedIn, true);
+    const tonight = { flight: 'AC123', _sortTs: at(2, 0, 20) };
+    const tomorrow = { flight: 'AC123', _sortTs: at(3, 0, 20) };
+    for (const [h, m, d] of [[0, 10, 2], [0, 20, 2], [5, 0, 2]]) {
+      Date.now = () => at(d, h, m);
+      assert.equal((p.ctx.getOverrideForFlight('AC123', tonight) || {}).status, 'delayed', `it still applies at ${h}:${m} to the flight it was saved for`);
+    }
+    Date.now = () => at(2, 5, 0);
+    assert.equal(p.ctx.getOverrideForFlight('AC123', tomorrow), null, 'never to the same number the next night');
+    Date.now = () => at(2, 12, 21);
+    assert.equal(p.ctx.getOverrideForFlight('AC123', tonight), null, 'gone 12 hours after its flight');
+  } finally { Date.now = realNow; }
 });
 
 test('an override with no signature or no end (saved before v24200, or by a visitor) applies nowhere', () => {
@@ -499,4 +521,306 @@ test('on a signed-out screen the airport look is the look, and browser settings 
   p.ctx.localStorage.removeItem('fids_token');
   assert.equal(p.ctx.UIOptions.ticker.get(), 'Boarding by zone today');
   assert.deepEqual(Array.from(p.ctx.GIDSBlocks.get().order), ['map', 'media', 'aircraft'], 'a layout staff saved stays');
+});
+
+// ═══ review fixes (v24200) ══════════════════════════════════════════════════
+// Each test below failed before these fixes, on the first commit of v24200,
+// and passes now.
+
+const HOST = fs.readFileSync(path.join(JS, 'host-airport.js'), 'utf8');
+const AUTH = fs.readFileSync(path.join(JS, 'auth.js'), 'utf8');
+const TPL = fs.readFileSync(path.join(JS, 'template-renderer.js'), 'utf8');
+const DESIGNER = fs.readFileSync(path.join(JS, 'designer.js'), 'utf8');
+const BOARD = (f) => fs.readFileSync(path.resolve(JS, '..', f), 'utf8');
+
+// F1 — a session the worker no longer accepts can be replaced.
+test('login in the address opens the dialog on a signed-in screen too, and leaves the address once signed in', () => {
+  const boot = /\nif \(_fidsLoginAsked\(\)[^\n]*\n/.exec(CORE);
+  assert.ok(boot, 'the boot line that answers login in the address');
+  const run = (href, local) => {
+    const u = new URL(href);
+    const p = page({ local, href });
+    p.ctx.location = { href, search: u.search, hash: u.hash };
+    const replaced = [];
+    p.ctx.history = { state: null, replaceState: (s, t, url) => { replaced.push(url); } };
+    const modal = p.dom.make('div', 'loginModal'); modal.style.display = 'none';
+    p.run(['_fidsLoginAsked', 'showLoginModal', '_fidsLoginWordsDrop'].filter((n) => defines(CORE, n)).map((n) => lift(CORE, n, 'fids-core.js')).join('\n') + boot[0]);
+    return { p, modal, replaced };
+  };
+  const r = run('https://yqm.orionconnected.com/gids?gate=4&login', { fids_token: ADMIN });
+  assert.equal(r.modal.style.display, 'flex', 'the dialog opens although a token is held: the worker may refuse it');
+  assert.equal(run('https://yqm.orionconnected.com/gids?gate=4', { fids_token: ADMIN }).modal.style.display, 'none', 'no word, no dialog');
+  // the session restore must not shut it again when the address asked for it
+  assert.match(CORE, /if \(lm && !_fidsLoginAsked\(\)\) lm\.style\.display = 'none';/);
+  // once signed in from the dialog, the word leaves the address
+  r.p.ctx._fidsLoginWordsDrop();
+  assert.deepEqual(r.replaced, ['https://yqm.orionconnected.com/gids?gate=4']);
+  const at = CORE.indexOf("/auth/login'");
+  assert.match(CORE.slice(at, at + 3000), /_fidsLoginWordsDrop\(\);/, 'attemptLogin calls it after a sign-in');
+});
+
+test('a 401 saying the token itself is no good ends the session; any other 401 leaves it alone', async () => {
+  const run = async (body) => {
+    const tok = jwt('admin', 3600, -60);
+    const p = page({ local: { fids_token: tok, fids_user: '{}' }, session: { fids_token: tok, fids_user: '{}' } });
+    let shown = 0; const flashes = [];
+    p.ctx.showLoginModal = () => { shown++; };
+    p.ctx._acFlash = (m) => flashes.push(m);
+    p.ctx.fetch = async () => ({ status: 401, ok: false, clone() { return { json: async () => body }; }, json: async () => body });
+    p.run(lift(MENU, '_acGetToken', 'menu.js') + '\n' + lift(MENU, '_acFetch', 'menu.js'));
+    await p.ctx._acFetch('https://worker.test/api/airport-config/YQM', { method: 'PUT' });
+    return { p, shown, flashes };
+  };
+  let r = await run({ error: 'Invalid or expired token' });
+  assert.equal(r.p.ctx.localStorage.getItem('fids_token'), null, 'the worker refused the token: it is ended');
+  assert.equal(r.p.ctx.sessionStorage.getItem('fids_token'), null);
+  assert.equal(r.p.ctx.fidsSignedIn(), false, 'the menu goes with it');
+  assert.equal(r.shown, 1, 'and the login dialog opens, to sign in again');
+  assert.ok(!r.flashes.some((m) => /still active/.test(m)), 'never "your login is still active"');
+  r = await run({ error: 'Authentication required' });
+  assert.equal(r.p.ctx.fidsSignedIn(), true, 'another 401 is about this request, not the session (v23170)');
+  assert.equal(r.shown, 0);
+});
+
+// F2 — the Day and night schedule.
+test('a Day and night schedule an editor saved still switches the theme on the signed-out screen', () => {
+  const dn = { enabled: true, day: 'mist', night: 'tus-teal-deep', dayStart: '00:00', nightStart: '00:00' };   // always night
+  const p = page({ local: { fids_token: OPERATOR } });
+  p.ctx.AP = {};
+  p.run(['_fidsDayNightPeriod', '_fidsDayNightTheme'].map((n) => lift(CORE, n, 'fids-core.js')).join('\n'));
+  // Customize: the form carries the schedule; an editor saves
+  const saved = {};
+  Object.assign(p.ctx, {
+    _cuStorageKey: () => 'fids_customize_YQM', _cuReadForm: () => ({ theme: 'tus-teal', dayNight: dn }),
+    _cuSave: (pr) => { p.ctx.localStorage.setItem('fids_customize_YQM', JSON.stringify(pr)); saved.prefs = pr; },
+    _acCurrentCode: () => 'YQM', _cuCloudPush: () => {}, _cuChangedFields: () => ({}), _cuPaintVisitorNote: () => {}
+  });
+  p.run(lift(MENU, '_acGetToken', 'menu.js') + '\nvar _cuThemeExplicitDefault = false, _cuFontExplicitDefault = false;\n'
+    + lift(MENU, 'cuApplyAndSave', 'menu.js') + '\n' + (defines(MENU, '_cuSaveDayNight') ? lift(MENU, '_cuSaveDayNight', 'menu.js') : ''));
+  p.ctx.cuApplyAndSave();
+  assert.deepEqual(saved.prefs.dayNight, dn, 'the Customize copy holds it');
+  p.ctx.localStorage.removeItem('fids_token');   // staff sign out
+  assert.equal(p.ctx.fidsSignedIn(), false);
+  assert.equal(typeof p.ctx.fidsDayNight, 'function', 'one reader of the schedule (fidsDayNight)');
+  assert.equal(p.ctx._fidsDayNightTheme(p.ctx.fidsDayNight('YQM'), 'YQM'), 'tus-teal-deep', 'the board still switches to the night theme');
+  // the board and the boundary watchdog read it there
+  assert.match(CORE, /var _dnT = _fidsDayNightTheme\(fidsDayNight\(iata\), iata\);/);
+  assert.match(CORE, /var dn = fidsDayNight\(iata\);/);
+  // one saved before v24200 (the Customize copy only), or by a viewer, waits for an editor
+  const q = page({ local: { fids_customize_YQM: JSON.stringify({ dayNight: dn }) } });
+  assert.equal(q.ctx.fidsDayNight('YQM'), null, 'a schedule nobody signed for is not followed');
+  const v = page({ local: { fids_token: jwt('viewer', 3600) } });
+  v.run('function _acCurrentCode() { return "YQM"; }\n' + lift(MENU, '_cuSaveDayNight', 'menu.js'));
+  v.ctx._cuSaveDayNight('YQM', dn);
+  v.ctx.localStorage.removeItem('fids_token');
+  assert.equal(v.ctx.fidsDayNight('YQM'), null, 'a viewer schedule is not shown to visitors');
+});
+
+// F3 and F6 — Sign out ends the session in every tab; a dead copy hides nothing.
+test('Sign out in one tab ends the session another tab holds, and auth.js never copies it back', () => {
+  const shared = store({});
+  const T1 = jwt('admin', 3600, -600);
+  const T0 = jwt('operator', 3600, -1200);   // an older sign-in, kept by tab B alone
+  shared.setItem('fids_token', T1);
+  const A = page({ localStore: shared, session: { fids_token: T1, fids_user: '{}' } });
+  const B = page({ localStore: shared, session: { fids_token: T0, fids_user: '{}' } });
+  assert.equal(B.ctx.fidsSignedIn(), true);
+  A.ctx.fidsSignOut();
+  B.ctx._fidsSignedInSync();   // the storage event in tab B
+  assert.equal(B.ctx.fidsSignedIn(), false, 'tab B is signed out too');
+  assert.equal(B.ctx.sessionStorage.getItem('fids_token'), null, 'and drops its own copy');
+  // a tab that held its copy on the picker (auth.js) does not sign everyone in again
+  const C = page({ localStore: shared, session: { fids_token: T0, fids_user: '{"role":"operator"}' } });
+  C.run(AUTH + '\n;globalThis.__Auth = Auth;');
+  assert.equal(C.ctx.__Auth.init(() => {}), false, 'auth.js refuses the ended session');
+  assert.equal(shared.getItem('fids_token'), null, 'and does not promote it to the durable copy');
+  assert.equal(A.ctx.fidsSignedIn(), false, 'so tab A stays signed out');
+  // a sign-in made after the Sign out is not touched
+  const T2 = jwt('admin', 3600, 5);
+  shared.setItem('fids_token', T2);
+  shared.setItem('fids_user', '{"role":"admin"}');
+  assert.equal(A.ctx.fidsSignedIn(), true);
+  assert.equal(B.ctx.fidsSignedIn(), true);
+  // and the picker Sign out (auth.js) ends it for the boards as well
+  C.ctx.__Auth.init(() => {});
+  C.ctx.__Auth.logout();
+  A.ctx.sessionStorage.setItem('fids_token', T2);
+  assert.equal(A.ctx.fidsSignedIn(), false, 'Auth.logout records the Sign out too');
+});
+
+test('a dead durable copy does not hide a good per-tab one, and dead copies are dropped quietly', () => {
+  const fresh = jwt('operator', 3600, -10);
+  const p = page({ local: { fids_token: EXPIRED_ADMIN, fids_user: '{}' }, session: { fids_token: fresh, fids_user: '{}' } });
+  assert.equal(p.ctx.fidsSignedIn(), true, 'a sign-in whose durable write failed (a full storage) still shows the menu');
+  assert.equal(p.ctx.fidsSignedInRole(), 'operator');
+  p.ctx._fidsSignedInSync();
+  assert.equal(p.ctx.localStorage.getItem('fids_token'), null, 'the expired copy is dropped');
+  assert.equal(p.ctx.localStorage.getItem('fids_user'), null);
+  assert.equal(p.ctx.sessionStorage.getItem('fids_token'), fresh, 'the good one is kept');
+  const q = page({ local: { fids_token: EXPIRED_ADMIN }, session: { fids_token: 'not-a-jwt' } });
+  q.ctx._fidsSignedInSync();
+  assert.equal(q.ctx.localStorage.getItem('fids_token'), null);
+  assert.equal(q.ctx.sessionStorage.getItem('fids_token'), null, 'an unreadable copy can never be a session either');
+  // the board login removes the old durable copy before it writes the new one
+  const at = CORE.indexOf("/auth/login'");
+  assert.match(CORE.slice(at, at + 3000), /localStorage\.removeItem\('fids_token'\);\s*localStorage\.removeItem\('fids_user'\);\s*localStorage\.setItem\('fids_token', data\.token\);/);
+});
+
+test('checks that looked only for a token ask for a session: the error line, the start mode, the address move', () => {
+  // the cold-start error line for passengers
+  assert.match(CORE, /_pOp = fidsSignedIn\(\) \|\| \/\[\?&\]debug=\/\.test\(location\.search\);/);
+  // the start mode of the three boards: an expired token no longer outranks the demo this tab chose
+  for (const f of ['fids.html', 'gids.html', 'bids.html']) {
+    const html = BOARD(f);
+    const a = html.indexOf('var _signedIn = false;');
+    const b = html.indexOf('\n', html.indexOf('var startMode =', a));
+    assert.ok(a > 0 && b > a, f);
+    const mode = new Function('_urlMode', '_urlView', 'localStorage', 'sessionStorage', 'fidsSignedIn', html.slice(a, b) + '; return startMode;')(
+      null, '', { getItem: (k) => (k === 'fids_token' ? EXPIRED_ADMIN : null) }, { getItem: (k) => (k === 'fids_mode' ? 'demo' : null) }, () => false);
+    assert.equal(mode, 'demo', f + ': a dead token is not a session');
+  }
+  // host-airport.js runs in the head, before fids-core.js: an expired token does not hold the page off its address
+  const win = (tok) => ({ atob: (x) => Buffer.from(x, 'base64').toString('binary'), localStorage: { getItem: (k) => (k === 'fids_token' ? tok : null) }, sessionStorage: { getItem: () => null } });
+  const adminNow = (tok) => new Function('window', ['liveToken', 'adminNow'].filter((n) => defines(HOST, n)).map((n) => lift(HOST, n, 'host-airport.js')).join('\n') + '\nreturn adminNow();')(win(tok));
+  assert.equal(adminNow(EXPIRED_ADMIN), false, 'expired: no admin');
+  assert.equal(adminNow(ADMIN), true);
+  assert.equal(adminNow('t'), true, 'unreadable still counts, as before (tests/strict-addresses)');
+});
+
+// F4 — signing out of a #login screen
+test('Sign out on a screen opened with #login or #live reloads it once, without the word', () => {
+  for (const hash of ['#login', '#live']) {
+    const href = 'https://yqm.orionconnected.com/gids?gate=4' + hash;
+    const p = page({ local: { fids_token: ADMIN }, href });
+    const went = [];
+    p.ctx.location = { href, search: '?gate=4', hash, reload: () => went.push('reload'), replace: (u) => went.push(u) };
+    Object.defineProperty(p.ctx.location, 'href', { get: () => href });
+    p.ctx.closeOverlayMenu = () => {};
+    p.run(lift(MENU, 'menuLogout', 'menu.js') + '\n' + lift(MENU, '_menuReloadSignedOut', 'menu.js'));
+    p.ctx.menuLogout();
+    assert.deepEqual(went, ['https://yqm.orionconnected.com/gids?gate=4'],
+      hash + ': one navigation; a reload after it went back to ' + hash + ' and cancelled it');
+  }
+});
+
+// F7 — a viewer is read-only
+test('a viewer account changes nothing visitors see: no Operations, no override, no ticker, nothing signed for', () => {
+  const VIEWER = jwt('viewer', 3600);
+  const { p, panel } = opsPage({ fids_token: VIEWER });
+  assert.equal(p.ctx.fidsSignedIn(), true, 'signed in');
+  p.ctx.toggleOverridePanel();
+  assert.equal(panel.classList.contains('open'), false, 'the override panel stays shut for a viewer');
+  p.dom.document.getElementById('govStatus').value = 'cancelled';
+  p.ctx.saveOverride();
+  assert.equal(p.ctx.localStorage.getItem('fids_gate_overrides'), null, 'no override is saved');
+  assert.equal(p.ctx.fidsDeviceMark('fids_ticker_custom'), false, 'nothing is signed for by a viewer');
+  p.ctx.updateTicker = function () {};
+  p.run(UIOPT); p.run(LAYOUT);
+  p.ctx.UIOptions.ticker.set('Free upgrades at gate 4');
+  assert.equal(p.ctx.localStorage.getItem('fids_ticker_custom'), null, 'no ticker text either');
+  // the menu bar hides Operations from a viewer, and shows it to an operator
+  const bar = (tok) => { const q = menuBarPage({ fids_token: tok }); return titleOf(q.dom, 'Operations').parentNode.style.display; };
+  assert.equal(bar(VIEWER), 'none');
+  assert.equal(bar(OPERATOR), '');
+  // the ticker section of Customize is an editor section
+  assert.match(fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8'), /<div class="sm-label" data-sec="display-opts">Ticker Message/);
+});
+
+test('an operator look is not sent to the airport (the worker refuses it) and the panel says where it shows', () => {
+  const p = page({ local: { fids_token: OPERATOR } });
+  const notes = []; const pushed = [];
+  Object.assign(p.ctx, { _cuSyncNote: (k) => notes.push(k), _acGetToken: () => 'token', _acFetch: (u, o) => { pushed.push(o); return Promise.resolve({ ok: true, json: () => ({}) }); }, _AC_WORKER_URL: '' });
+  p.run('var _cuCloudTimer = null;\n' + lift(MENU, '_cuCloudPush', 'menu.js'));
+  p.ctx._cuCloudPush('YQM', { theme: 'mist' });
+  assert.deepEqual(notes, ['notAdmin'], 'told plainly');
+  assert.equal(pushed.length, 0, 'and nothing is sent');
+  assert.match(MENU, /notAdmin: \['#fbbf24', '⚠ Only an admin can save the look for the airport\./);
+});
+
+// F8 — a Designer template replaces the whole board
+test('a Designer template applies on a signed-out board only when an editor saved it', () => {
+  const tpl = { id: 'tpl_x', name: 'Visitor', canvas: { w: 1920, h: 1080 }, components: [{ id: 'c1', type: 'text', x: 0, y: 0, w: 10, h: 10, props: {} }] };
+  const run = (local) => {
+    const p = page({ local: Object.assign({ fids_templates: JSON.stringify({ tpl_x: tpl }), 'fids_template_assigned:gids': 'tpl_x' }, local) });
+    const applied = [];
+    p.ctx.whichDisplay = () => 'gids';
+    p.ctx.apply = (t) => applied.push(t.id);
+    p.run((defines(TPL, '_kept') ? lift(TPL, '_kept', 'template-renderer.js') + '\n' : '') + lift(TPL, 'load', 'template-renderer.js'));
+    p.ctx.load();
+    return applied;
+  };
+  assert.deepEqual(run({}), [], 'an assignment nobody signed for (a visitor at designer.html) does not replace the board');
+  assert.deepEqual(run({ fids_signed_in_keys: JSON.stringify({ fids_templates: 1, 'fids_template_assigned:gids': 1 }) }), ['tpl_x'], 'one an editor saved does');
+  // the Designer saves for a signed-in editor only, and signs for what it
+  // writes. designer.html does not load fids-core.js: a page of its own.
+  const dctx = { localStorage: store({}), sessionStorage: store({}), JSON, Date, Number, Array, Object, String, Error,
+    atob: (x) => Buffer.from(x, 'base64').toString('binary') };
+  dctx.window = dctx;
+  vm.createContext(dctx);
+  vm.runInContext(['_dgnSessionRole', '_dgnCanEdit', '_dgnSignKeys'].filter((n) => defines(DESIGNER, n)).map((n) => lift(DESIGNER, n, 'designer.js')).join('\n'), dctx);
+  assert.equal(typeof dctx._dgnCanEdit, 'function', 'designer.js checks the session');
+  assert.equal(dctx._dgnCanEdit(), false, 'signed out');
+  dctx.localStorage.setItem('fids_token', jwt('viewer', 3600));
+  assert.equal(dctx._dgnCanEdit(), false, 'a viewer');
+  dctx.localStorage.setItem('fids_token', OPERATOR);
+  assert.equal(dctx._dgnCanEdit(), true, 'an operator');
+  dctx.localStorage.setItem('fids_signed_out_iat', String(Math.floor(Date.now() / 1000)));
+  assert.equal(dctx._dgnCanEdit(), false, 'not after a Sign out');
+  dctx._dgnSignKeys(['fids_templates'], true);
+  assert.ok(JSON.parse(dctx.localStorage.getItem('fids_signed_in_keys')).fids_templates, 'signed for');
+  for (const fn of ['saveTemplate', 'duplicateTemplate']) {
+    assert.match(lift(DESIGNER, fn, 'designer.js'), /\{\s*if \(!_dgnCanEdit\(\)\) \{ toast\(_DGN_SIGN_IN\); return; \}/, fn + ' refuses anyone else');
+  }
+});
+
+// F9 — no address bar
+test('typing login on a board opens the dialog, for a kiosk without an address bar', () => {
+  const p = page({ local: {} });
+  const modal = p.dom.make('div', 'loginModal'); modal.style.display = 'none';
+  assert.ok(defines(CORE, '_fidsLoginKey'), 'fids-core.js listens for it');
+  p.run('var _fidsLoginTyped = "", _fidsLoginTypedAt = 0;\n' + lift(CORE, 'showLoginModal', 'fids-core.js') + '\n' + lift(CORE, '_fidsLoginKey', 'fids-core.js'));
+  const type = (word, target, mods) => [...word].forEach((key) => p.ctx._fidsLoginKey(Object.assign({ key, target: target || p.dom.body }, mods || {})));
+  type('logi');
+  assert.equal(modal.style.display, 'none', 'nothing shows before the last letter');
+  type('n');
+  assert.equal(modal.style.display, 'flex', 'login: the dialog opens');
+  modal.style.display = 'none';
+  type('login', p.dom.make('input', 'apSearch'));
+  assert.equal(modal.style.display, 'none', 'not while typing in a field');
+  type('login', null, { ctrlKey: true });
+  assert.equal(modal.style.display, 'none', 'not with a modifier held');
+  assert.match(CORE, /document\.addEventListener\('keydown', _fidsLoginKey\)/);
+});
+
+// F10 — what visitors see, and publishing the look
+test('Customize says what visitors do not get, and an admin publishes the look kept here in one step', () => {
+  const look = { theme: 'custom', customColors: { bg: '#102030' }, font: 'ac-nord-display-bold', savedAt: 5 };
+  const p = page({ local: { fids_token: ADMIN, fids_customize_YQM: JSON.stringify(look), fids_ticker_custom: 'Old text', fids_gids_blocks: '{}' } });
+  p.ctx.getAirportConfig = () => ({ theme: 'mist', updatedAt: 9 });
+  const notes = []; const pushed = [];
+  const el = (id) => p.dom.make('div', id);
+  ['cuVisitorNote', 'cuVisitorNoteText'].forEach(el); p.dom.make('button', 'cuPublishLookBtn');
+  Object.assign(p.ctx, { _acCurrentCode: () => 'YQM', _cuSyncNote: (k) => notes.push(k), _cuCloudPush: (c, prefs) => pushed.push(prefs),
+    _cuLoad: () => JSON.parse(p.ctx.localStorage.getItem('fids_customize_YQM') || '{}') });
+  p.run(['_acGetToken', '_menuIsAdmin', '_cuDeviceKeys', '_cuVisitorDiff', '_cuPaintVisitorNote', 'cuPublishLook']
+    .filter((n) => defines(MENU, n)).map((n) => lift(MENU, n, 'menu.js')).join('\n') + '\nvar _CU_VISITOR_LOOK = ' + JSON.stringify(['theme', 'customColors', 'font']) + ';');
+  assert.equal(typeof p.ctx._cuVisitorDiff, 'function', 'menu.js compares what this screen shows with what visitors get');
+  // the ticker was signed for; the gate blocks were not
+  p.ctx.localStorage.setItem('fids_signed_in_keys', JSON.stringify({ fids_ticker_custom: 1 }));
+  const d = p.ctx._cuVisitorDiff('YQM');
+  assert.deepEqual(Array.from(d.look), ['theme', 'customColors', 'font'], 'the look kept here is not the airport look');
+  assert.deepEqual(Array.from(d.keys), ['gate blocks'], 'kept here, not signed for');
+  p.ctx._cuPaintVisitorNote();
+  assert.equal(p.dom.document.getElementById('cuVisitorNote').style.display, '', 'the note shows');
+  assert.match(p.dom.document.getElementById('cuVisitorNoteText').textContent, /gate blocks/);
+  assert.equal(p.dom.document.getElementById('cuPublishLookBtn').style.display, '', 'with the button, for an admin');
+  p.ctx.setTimeout = () => 0;
+  p.ctx.cuPublishLook();
+  assert.deepEqual(JSON.parse(JSON.stringify(pushed)), [{ theme: 'custom', customColors: { bg: '#102030' }, font: 'ac-nord-display-bold' }], 'the whole look kept here, in one step');
+  // an operator cannot: the worker would refuse it
+  p.ctx.localStorage.setItem('fids_token', OPERATOR);
+  p.ctx.cuPublishLook();
+  assert.equal(pushed.length, 1);
+  assert.deepEqual(notes, ['notAdmin']);
+  assert.match(fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8'), /id="cuPublishLookBtn" onclick="cuPublishLook\(\)"/);
 });

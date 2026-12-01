@@ -459,8 +459,23 @@
   function framedNow() {
     try { return window.top !== window.self; } catch (e) { return true; }
   }
+  // v24200 — a token whose own expiry has passed is no session: on a public
+  // screen it stayed in storage and kept the screen from its address. This
+  // runs in the head, before fids-core.js, which then drops such a copy for
+  // good (_fidsSignedInSync). A token this cannot read still counts here.
+  function liveToken(tok) {
+    if (!tok) return false;
+    try {
+      var p = JSON.parse(window.atob(String(tok).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      if (p && typeof p.exp === 'number' && Date.now() / 1000 > p.exp) return false;
+    } catch (e) { /* unreadable: counted, as before */ }
+    return true;
+  }
   function adminNow() {
-    try { return !!(window.localStorage.getItem('fids_token') || window.sessionStorage.getItem('fids_token')); } catch (e) { return false; }
+    var l = null, s = null;
+    try { l = window.localStorage.getItem('fids_token'); } catch (e) {}
+    try { s = window.sessionStorage.getItem('fids_token'); } catch (e) {}
+    return liveToken(l) || liveToken(s);
   }
   /** This page is a registered screen or a kiosk: it keeps its origin. */
   function pinnedNow() {

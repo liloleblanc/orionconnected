@@ -32,11 +32,12 @@
       .forEach(k => localStorage.removeItem(k));
   } catch (e) {}
 
-  // v24200 — where logos load from is a staff setting: changing it needs
-  // someone signed in (fidsSignedIn in fids-core.js), and a signed-out screen
-  // follows only a host staff saved (fidsDeviceValue). Otherwise this site.
-  function signedIn() {
-    try { return typeof window.fidsSignedIn === 'function' && window.fidsSignedIn(); } catch (e) { return false; }
+  // v24200 — where logos load from is an editor setting: changing it needs a
+  // signed-in admin or operator (fidsCanEdit in fids-core.js; a viewer is
+  // read-only), and a signed-out screen follows only a host an editor saved
+  // (fidsDeviceValue). Otherwise this site.
+  function canEdit() {
+    try { return typeof window.fidsCanEdit === 'function' && window.fidsCanEdit() === true; } catch (e) { return false; }
   }
   function stored(key) {
     try { return (typeof window.fidsDeviceValue === 'function') ? window.fidsDeviceValue(key) : null; } catch (e) { return null; }
@@ -94,7 +95,7 @@
     get: base,
     flat: isFlat,
     set: function (url) {
-      if (!signedIn()) return;
+      if (!canEdit()) return;
       try {
         var v = (url || '').trim().replace(/\/+$/, '');
         if (v) { localStorage.setItem('fids_media_base', v); window.fidsDeviceMark('fids_media_base'); }
@@ -103,7 +104,7 @@
       try { if (typeof requestGateRebuild === 'function') requestGateRebuild(); } catch (e) {}
     },
     setFlat: function (on) {
-      if (!signedIn()) return;
+      if (!canEdit()) return;
       try {
         if (on) { localStorage.setItem('fids_media_flat', '1'); window.fidsDeviceMark('fids_media_flat'); }
         else { localStorage.removeItem('fids_media_flat'); window.fidsDeviceUnmark('fids_media_flat'); }

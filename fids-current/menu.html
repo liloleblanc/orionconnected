@@ -190,6 +190,15 @@
            device-local because no one is signed in. Driven by _cuCloudPush. -->
       <div id="cuCloudSyncNote" data-sec="look-basic" style="display:none;margin:-8px 0 14px;font-size:12px;line-height:1.5;"></div>
 
+      <!-- v24200 — what visitors do not get of what this signed-in screen
+           shows: a look kept in this browser, settings not signed for. An
+           admin publishes the look kept here in one step. Driven by
+           _cuPaintVisitorNote / cuPublishLook (menu.js). -->
+      <div id="cuVisitorNote" data-sec="look-basic" style="display:none;margin:-6px 0 14px;font-size:12px;line-height:1.5;color:#fbbf24;">
+        <div id="cuVisitorNoteText"></div>
+        <button type="button" class="sm-btn sm-btn-sm" id="cuPublishLookBtn" onclick="cuPublishLook()" style="display:none;margin-top:6px;">Publish this look to the airport</button>
+      </div>
+
       <!-- ─── 1a. DAY & NIGHT ─── -->
       <div data-sec="look-basic" style="margin-bottom:14px;">
         <div class="sm-label">Day &amp; night</div>
@@ -365,8 +374,9 @@
         <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="cuResetGidsBlocks()">Reset blocks</button>
       </div>
 
-      <!-- ─── 3c. TICKER MESSAGE ─── -->
-      <div class="sm-label" data-sec="look-basic">Ticker Message
+      <!-- ─── 3c. TICKER MESSAGE ─── v24200: shown to visitors on this screen,
+           so it is for editors (operator and admin), like the gate blocks -->
+      <div class="sm-label" data-sec="display-opts">Ticker Message
         <span style="color:#9ca3af;font-weight:400;font-size:10px;">(this screen only)</span>
       </div>
       <textarea id="cuTickerText" rows="3"

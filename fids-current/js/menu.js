@@ -1457,9 +1457,13 @@ function _menuReloadSignedOut() {
     next = u.toString();
   } catch (e) {}
   if (next === here) { window.location.reload(); return; }
+  // One navigation, and nothing after it. The new address has no fragment,
+  // so replace() loads the page again even when only #login or #live was
+  // taken off (only an address that keeps a fragment moves within the page).
+  // A reload() called after it went to the old address, #login still on it,
+  // and cancelled the replace: the screen came back signed out with the
+  // login dialog open.
   window.location.replace(next);
-  // A change of the fragment alone does not load the page again.
-  if (next.split('#')[0] === here.split('#')[0]) window.location.reload();
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -1965,7 +1969,7 @@ function _getCurrentAirportCode() {
 }
 
 function menuSetAirportLogo(url) {
-  if (!_acGetToken()) return;   // v24200 — staff only
+  if (!_acCanEdit()) return;   // v24200 — editors only
   url = (url || '').trim();
   var code = _getCurrentAirportCode();
   try {
@@ -2208,6 +2212,12 @@ function _acGetToken() {
   } catch (e) {}
   return null;
 }
+// v24200 — an editor: admin or operator (fidsCanEdit in fids-core.js). The
+// settings this browser keeps for visitors (logos, airline logos) are theirs
+// to change, never a read-only viewer.
+function _acCanEdit() {
+  try { return typeof fidsCanEdit === 'function' && fidsCanEdit() === true; } catch (e) { return false; }
+}
 
 // ── authFetch wrapper — works whether or not Auth module is loaded ───
 // v22839 — 401 RESCUE
@@ -2246,11 +2256,31 @@ async function _acFetch(url, opts) {
         _expired = !!(_p && _p.exp && (Date.now() / 1000) > _p.exp);
       }
     } catch (e) { _expired = true; }
+    // v24200 — THE WORKER SAYING THE TOKEN ITSELF IS NO GOOD ENDS IT TOO.
+    // The worker answers 'Invalid or expired token' only when the signature
+    // or the expiry of the token fails (fids-proxy.js, the /api gate): a new
+    // signing secret, or a clock on this screen that runs behind. The token
+    // looks good here and will never work again, and the board kept showing
+    // the menu while every write failed, saying the login was still active.
+    // Any other 401 (no header, another credential, a refusal of this one
+    // request) still leaves the session alone, as v23170 decided.
+    if (!_expired && token) {
+      try {
+        var _body = await res.clone().json();
+        if (_body && _body.error === 'Invalid or expired token') _expired = true;
+      } catch (e) {}
+    }
 
     if (_expired) {
-      try { localStorage.removeItem('fids_token'); localStorage.removeItem('fids_user'); } catch (e) {}
-      try { sessionStorage.removeItem('fids_token'); sessionStorage.removeItem('fids_user'); } catch (e) {}
-      try { if (typeof Auth !== 'undefined' && Auth.logout) Auth.logout(); } catch (e) {}
+      // v24200 — through fidsSignOut when the board has it: both stores, and
+      // the other tabs holding the same session end it too.
+      if (typeof fidsSignOut === 'function') {
+        try { fidsSignOut(); } catch (e) {}
+      } else {
+        try { localStorage.removeItem('fids_token'); localStorage.removeItem('fids_user'); } catch (e) {}
+        try { sessionStorage.removeItem('fids_token'); sessionStorage.removeItem('fids_user'); } catch (e) {}
+        try { if (typeof Auth !== 'undefined' && Auth.logout) Auth.logout(); } catch (e) {}
+      }
       try { if (typeof showLoginModal === 'function') showLoginModal(); } catch (e) {}
       try {
         _acFlash('Your login expired — sign in, then hit Save again / Session expirée — reconnectez-vous puis sauvegardez', true);
@@ -2695,7 +2725,10 @@ function _cuSyncNote(kind) {
   var m = {
     local:  ['#fbbf24', '⚠ Not signed in — this look is saved on THIS device only. Sign in (Login) and save again to apply it to every screen at this airport.'],
     saved:  ['#34d399', '✓ Saved to the airport cloud — every screen picks it up within ~10 seconds.'],
-    failed: ['#f87171', '⚠ Cloud save failed — the look is on this device only for now. Check the connection or sign-in and try again.'],
+    // v24200 — a look kept on this device shows only while someone is signed
+    // in here (fidsDeviceLook): a signed-out screen shows the airport look.
+    failed: ['#f87171', '⚠ Cloud save failed — the look is kept on this device only, and shows only while someone is signed in here; visitors see the airport look. Check the connection or sign-in and try again.'],
+    notAdmin: ['#fbbf24', '⚠ Only an admin can save the look for the airport. This look is kept on this device only, and shows only while someone is signed in here; visitors see the airport look.'],
     // v24042 — the save went through but the cloud did not keep the weather
     // icons' look it was sent (see _cuCloudPush)
     wxDropped: ['#f87171', '⚠ Saved to the airport cloud, except the weather icons: the cloud server does not know this look yet and did not keep it. Every screen, this one too, shows Day & night (the default) until the server is updated.'],
@@ -2711,6 +2744,9 @@ var _cuCloudTimer = null;
 function _cuCloudPush(code, prefs) {
   try {
     if (!_acGetToken()) { _cuSizePush = false; _cuSyncNote('local'); return; }   // not signed in → local only
+    // v24200 — the airport look is saved by an admin (the worker refuses any
+    // other role): an operator is told so, and nothing is sent.
+    if (typeof fidsSignedInRole === 'function' && fidsSignedInRole() !== 'admin') { _cuSyncNote('notAdmin'); return; }
     if (_cuCloudTimer) clearTimeout(_cuCloudTimer);
     _cuCloudTimer = setTimeout(function () {
       _cuCloudTimer = null;
@@ -3366,6 +3402,13 @@ function cuApplyAndSave() {
   // has to be told the font is cleared or the boards keep reading the old one.
   if (_cuFontExplicitDefault) { prefs.font = ''; _cuFontExplicitDefault = false; }
   _cuSave(prefs);
+  // v24200 — the Day and night schedule, as the panel shows it, for this
+  // screen when signed out too (see _cuSaveDayNight). Only when the section
+  // was painted: a save from the menu bar with Customize never opened sends
+  // no schedule anyone saw.
+  if (form.dayNight !== undefined && typeof _cuSaveDayNight === 'function') {
+    try { _cuSaveDayNight(_acCurrentCode(), prefs.dayNight); } catch (e) {}
+  }
   // v23214 — and through to the cloud, so every screen of this airport gets
   // the same look (see _cuCloudPush). v24200 — what this save changed only.
   try { _cuCloudPush(_acCurrentCode(), _cuChangedFields(saved, prefs, form)); } catch (e) {}
@@ -3377,6 +3420,29 @@ function cuApplyAndSave() {
     // waiting for the rotation timer or next data fetch.
     if (typeof render === 'function') render();
   } catch (e) {}
+  try { if (typeof _cuPaintVisitorNote === 'function') _cuPaintVisitorNote(); } catch (e) {}
+}
+
+// v24200 — THE DAY AND NIGHT SCHEDULE GOES ON SHOWING WHEN STAFF SIGN OUT.
+// The airport config does not carry the schedule, so it is a setting of this
+// browser, and the Customize copy that holds it shows only while someone is
+// signed in (fidsDeviceLook). It is also kept under fids_daynight_IATA,
+// signed for like the ticker (fidsDeviceMark), and a signed-out screen
+// switches by it (fidsDayNight in fids-core.js). Editors only: a viewer
+// schedule stays in the Customize copy and shows only while signed in.
+function _cuSaveDayNight(code, dn) {
+  if (!code || typeof fidsCanEdit !== 'function' || !fidsCanEdit()) return false;
+  var key = 'fids_daynight_' + String(code).toUpperCase();
+  try {
+    if (dn && typeof dn === 'object') {
+      localStorage.setItem(key, JSON.stringify(dn));
+      if (typeof fidsDeviceMark === 'function') fidsDeviceMark(key);
+    } else {
+      localStorage.removeItem(key);
+      if (typeof fidsDeviceUnmark === 'function') fidsDeviceUnmark(key);
+    }
+  } catch (e) { return false; }
+  return true;
 }
 
 // v24199 — opening Customize paints the saved theme back into its select and
@@ -3400,6 +3466,7 @@ function _cuRestoreOnly(fn) {
 function cuResetAll() {
   if (!_acGetToken()) return;   // v24200 — staff only
   try { localStorage.removeItem(_cuStorageKey()); } catch (e) {}
+  try { _cuSaveDayNight(_acCurrentCode(), null); } catch (e) {}   // and the schedule kept for visitors
   _cuPaintForm({});
   try {
     var code = _acCurrentCode();
@@ -3414,6 +3481,7 @@ function cuResetAll() {
     if (typeof prevSwitch === 'function') prevSwitch(tab);
     if (tab === 'customize') {
       try { _cuPaintForm(_cuLoad()); } catch (e) {}
+      try { _cuPaintVisitorNote(); } catch (e) {}
     }
   };
 })();
@@ -3443,6 +3511,98 @@ window.FIDS_CUSTOMIZE = {
     try { return (typeof fidsDeviceLook === 'function') ? fidsDeviceLook(code) : null; } catch (e) { return null; }
   }
 };
+
+// v24200 — WHAT VISITORS SEE, SAID IN THE PANEL, AND ONE STEP TO PUBLISH THE LOOK.
+// Signed in, this screen shows the look and the settings this browser keeps
+// (fidsDeviceLook, fidsDeviceValue). Signed out, it shows the airport look and
+// only the settings an editor saved while signed in. The note under the Theme
+// picker says where the two part: the fields of the look kept here that the
+// airport look does not have, and the settings kept here that visitors do not
+// get until an editor saves them again. A save sends the airport only what it
+// changed (_cuChangedFields), so an admin publishes the look kept here as a
+// whole with the button in the note: a deliberate act, never a side effect of
+// another save (cuPublishLook).
+var _CU_VISITOR_LOOK = ['theme', 'customColors', 'font', 'logoPosition', 'hideAirlinePrefix',
+  'hideWeather', 'airlineStyle', 'displayMode', 'wxIcons'];
+function _cuDeviceKeys(code) {
+  var c = String(code || '').toUpperCase();
+  var keys = [
+    ['fids_ticker_custom', 'ticker text'], ['fids_gids_blocks', 'gate blocks'],
+    ['fids_local_media', 'middle-screen media'], ['fids_media_base', 'media host'],
+    ['fids_media_flat', 'media host layout'], ['fids_gate_bg_mode', 'background mode'],
+    ['fids_custom_bg_urls', 'custom backgrounds'], ['fids_airport_logo_' + c, 'airport logo']
+  ];
+  try {
+    var pre = 'fids_airline_override_' + c + '_';
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (k && k.indexOf(pre) === 0) keys.push([k, 'airline logo ' + k.slice(pre.length)]);
+    }
+  } catch (e) {}
+  return keys;
+}
+function _cuVisitorDiff(code) {
+  var out = { look: [], keys: [] };
+  var c = String(code || '').toUpperCase();
+  if (!c) return out;
+  var dev = null, cloud = null, marked = null;
+  try { dev = JSON.parse(localStorage.getItem('fids_customize_' + c) || 'null'); } catch (e) {}
+  try { cloud = (typeof getAirportConfig === 'function') ? getAirportConfig(c) : null; } catch (e) {}
+  try { marked = JSON.parse(localStorage.getItem('fids_signed_in_keys') || 'null'); } catch (e) {}
+  if (!marked || typeof marked !== 'object') marked = {};
+  var has = function (k) { return Object.prototype.hasOwnProperty.call(marked, k); };
+  if (dev && typeof dev === 'object') {
+    _CU_VISITOR_LOOK.forEach(function (k) {
+      var v = dev[k];
+      if (v === undefined || v === null || v === '') return;
+      if (JSON.stringify(v) !== JSON.stringify(cloud ? cloud[k] : undefined)) out.look.push(k);
+    });
+    // A schedule in the Customize copy that a signed-out screen does not follow.
+    var dn = dev.dayNight;
+    if (dn && dn.enabled) {
+      var kept = null;
+      try { kept = localStorage.getItem('fids_daynight_' + c); } catch (e) {}
+      if (!kept || !has('fids_daynight_' + c) || kept !== JSON.stringify(dn)) out.keys.push('Day and night schedule');
+    }
+  }
+  _cuDeviceKeys(c).forEach(function (pair) {
+    var v = null;
+    try { v = localStorage.getItem(pair[0]); } catch (e) {}
+    if (v !== null && v !== '' && !has(pair[0])) out.keys.push(pair[1]);
+  });
+  return out;
+}
+function _cuPaintVisitorNote() {
+  var el = document.getElementById('cuVisitorNote');
+  if (!el) return;
+  var code = _acCurrentCode();
+  if (!_acGetToken() || !code) { el.style.display = 'none'; return; }
+  var d = _cuVisitorDiff(code);
+  if (!d.look.length && !d.keys.length) { el.style.display = 'none'; return; }
+  var parts = [];
+  var names = { theme: 'theme', customColors: 'colours', font: 'font', logoPosition: 'logo position',
+    hideAirlinePrefix: 'airline code prefix', hideWeather: 'weather', airlineStyle: 'airline names',
+    displayMode: 'display mode', wxIcons: 'weather icons' };
+  if (d.look.length) parts.push('this browser keeps a look the airport does not have (' + d.look.map(function (k) { return names[k] || k; }).join(', ') + '), and visitors see the airport look');
+  if (d.keys.length) parts.push('kept here but not shown to visitors until an editor saves it again while signed in: ' + d.keys.join(', '));
+  var txt = document.getElementById('cuVisitorNoteText');
+  if (txt) txt.textContent = 'Visitors do not see all you see here: ' + parts.join('. And ') + '.';
+  var btn = document.getElementById('cuPublishLookBtn');
+  if (btn) btn.style.display = (d.look.length && _menuIsAdmin()) ? '' : 'none';
+  el.style.display = '';
+}
+function cuPublishLook() {
+  if (!_acGetToken()) return;
+  if (!_menuIsAdmin()) { _cuSyncNote('notAdmin'); return; }
+  var dev = _cuLoad() || {};
+  var send = {};
+  Object.keys(dev).forEach(function (k) { if (k !== 'savedAt' && k !== 'dayNight') send[k] = dev[k]; });
+  if (!Object.keys(send).length) return;
+  _cuCloudPush(_acCurrentCode(), send);
+  // the note follows once the airport config has been read again (10 s poll)
+  setTimeout(function () { try { _cuPaintVisitorNote(); } catch (e) {} }, 12000);
+}
+window.cuPublishLook = cuPublishLook;
 
 // v218.37: force a re-apply of the airport config NOW that FIDS_CUSTOMIZE
 // is available. Without this, if menu.js loaded after fids-core.js's first
@@ -3868,6 +4028,9 @@ function _cuPresetsApply(base, queue) {
 function _cuPresetsPush(change) {
   try {
     if (!_acGetToken()) return;                 // signed out: nothing leaves this browser
+    // v24200 — the airport library is saved by an admin (the worker refuses
+    // any other role): an operator palette stays in this browser.
+    if (typeof fidsSignedInRole === 'function' && fidsSignedInRole() !== 'admin') return;
     if (!change || !(change.upsert || change.remove)) return;
     var code = _acCurrentCode(); if (!code) return;
     _cuPresetQueue.push(change);
@@ -4459,7 +4622,7 @@ function cuDeleteActivePreset() {
   };
 
   window.luAddAirline = function () {
-    if (!_acGetToken()) return;   // v24200 — staff only
+    if (!_acCanEdit()) return;   // v24200 — editors only
     var al = ((document.getElementById('luAlCode') || {}).value || '').trim().toUpperCase();
     var url = ((document.getElementById('luAlUrl') || {}).value || '').trim();
     if (!al || !url) { _flash('Enter an airline code and a URL.', true); return; }
@@ -4475,7 +4638,7 @@ function cuDeleteActivePreset() {
   };
 
   window.luRemoveAirline = function (al) {
-    if (!_acGetToken()) return;   // v24200 — staff only
+    if (!_acCanEdit()) return;   // v24200 — editors only
     try { localStorage.removeItem('fids_airline_override_' + _ap() + '_' + al); } catch (e) {}
     try { if (typeof fidsDeviceUnmark === 'function') fidsDeviceUnmark('fids_airline_override_' + _ap() + '_' + al); } catch (e) {}
     _rebuild();

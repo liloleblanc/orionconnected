@@ -20,12 +20,12 @@
 
   var KEY = 'fids_local_media';
 
-  // v24200 — middle-screen media is staff only: adding or changing it needs
-  // someone signed in (fidsSignedIn in fids-core.js), and a signed-out screen
-  // plays only what staff saved (fidsDeviceValue). A link a visitor added
-  // before v24200 is no longer played.
-  function signedIn() {
-    try { return typeof window.fidsSignedIn === 'function' && window.fidsSignedIn(); } catch (e) { return false; }
+  // v24200 — middle-screen media is for editors: adding or changing it needs
+  // a signed-in admin or operator (fidsCanEdit in fids-core.js; a viewer is
+  // read-only), and a signed-out screen plays only what an editor saved
+  // (fidsDeviceValue). A link a visitor added before v24200 is no longer played.
+  function canEdit() {
+    try { return typeof window.fidsCanEdit === 'function' && window.fidsCanEdit() === true; } catch (e) { return false; }
   }
   function read() {
     try {
@@ -36,7 +36,7 @@
     } catch (e) { return []; }
   }
   function write(list) {
-    if (!signedIn()) return false;
+    if (!canEdit()) return false;
     try { localStorage.setItem(KEY, JSON.stringify(list || [])); window.fidsDeviceMark(KEY); } catch (e) {}
     reload();
     return true;
@@ -87,7 +87,7 @@
   function list() { return read(); }
   function add(url, opts) {
     opts = opts || {};
-    if (!signedIn()) return { ok: false, error: 'Sign in to add media' };
+    if (!canEdit()) return { ok: false, error: 'Sign in as an operator or admin to add media' };
     if (!parseUrl(url)) return { ok: false, error: 'Unrecognized URL' };
     var l = read();
     l.push({

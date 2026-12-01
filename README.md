@@ -70,22 +70,46 @@ https://yqm.orionconnected.com/gids?gate=4&login
 http://127.0.0.1:8099/gids.html?ap=YQM&gate=4&login
 ```
 
-The older `live` (and `#live`) work the same way. Sign-in belongs to the
-address it was made on, so sign in on the address the screen shows. The entry
-page, `index.html?entry=1`, is the other way in; it continues to the picker.
+The older `live` (and `#live`) work the same way. The dialog opens on a
+screen that is already signed in too, which is how a session the server no
+longer accepts is replaced; once you sign in, the word leaves the address, so
+a reload does not open the dialog again. On a screen with no address bar (a
+kiosk with a keyboard), type the word `login` on the board, outside any
+field. Sign-in belongs to the address it was made on, so sign in on the
+address the screen shows. The entry page, `index.html?entry=1`, is the other
+way in; it continues to the picker. A screen with neither an address bar nor
+a keyboard can only be set up from another browser window on the same address.
 
 Once signed in, move the pointer to the top edge for the menu bar.
-Options → Sign out ends the session in this browser and reloads the screen
-signed out. A session lasts 24 hours.
+Options → Sign out ends the session in every tab of this browser on that
+address and reloads the screen signed out. A session lasts 24 hours. If the
+server refuses a session (for example after its signing secret is replaced),
+the next save signs that screen out and opens the login dialog.
+
+Roles: Operations (Override, Add flight) and every setting a signed-out screen
+shows need an operator or an admin; a viewer account is read-only. Only an
+admin saves the look for the whole airport.
 
 What a signed-out screen shows:
 
-- the airport look saved to the cloud, never a look kept in that browser;
+- the airport look saved to the cloud, never a look kept in that browser
+  (while signed in, Customize says which parts of what you see visitors do
+  not get, and an admin can publish the look kept on that screen to the
+  airport in one step);
 - settings kept in that browser (ticker text, gate blocks, middle-screen
-  media, logo overrides, the media host, custom backgrounds) only when they
-  were saved while someone was signed in;
-- gate overrides and added flights saved while signed in, until the end of
-  the day they were saved on.
+  media, logo overrides, the media host, custom backgrounds, the Day and night
+  schedule, a Designer template) only when an operator or admin saved them
+  while signed in;
+- gate overrides and added flights saved by an operator or admin, for the
+  departure they were saved for, until 12 hours after its time.
+
+Kept in the browser and applied whoever set them, on purpose: the board
+languages (no risk, and the render checks set them), the console theme (the
+menu only), the custom font files (they only register a font), the airport
+override key (nothing writes it), the board font chosen in the old font
+dropdown, the airline background slide, the city-code accent and the last
+screen type (cosmetic or navigation only: no text, media or flight data), and
+the logo size (owned by the one-size logos change).
 
 ## Documentation
 

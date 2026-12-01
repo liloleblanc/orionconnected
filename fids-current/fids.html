@@ -1007,7 +1007,7 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 <script src="js/fids-earth.js?v=24200"></script>
 <script src="js/airport-runways.js?v=23035"></script>
 <script src="js/template-renderer.js?v=24200"></script>
-<script src="js/screen-capture.js?v=1"></script>
+<script src="js/screen-capture.js?v=24200"></script>
 <script src="js/menu.js?v=24200"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="js/menubar.js?v=24200"></script>
@@ -1079,7 +1079,8 @@ window.addEventListener("DOMContentLoaded", function() {
     var _urlView = (_urlMode === 'arr' || _urlMode === 'dep') ? _urlMode : '';
     if (_urlView) _urlMode = null;
     var _signedIn = false;
-    try { _signedIn = !!(localStorage.getItem('fids_token') || sessionStorage.getItem('fids_token')); } catch (e) {}
+    // v24200 — a session (fidsSignedIn in fids-core.js), not any token left in storage
+    try { _signedIn = (typeof fidsSignedIn === 'function') ? fidsSignedIn() : !!(localStorage.getItem('fids_token') || sessionStorage.getItem('fids_token')); } catch (e) {}
     // An explicit view in the URL is a request for the live flights, as an
     // explicit ?mode=live is: a 'demo' this tab remembers does not outrank it.
     var startMode = _urlMode || ((_urlView || _signedIn) ? 'live' : (sessionStorage.getItem('fids_mode') || 'live'));

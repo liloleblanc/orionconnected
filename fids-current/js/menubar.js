@@ -178,6 +178,17 @@
     move('testFlightBtn', gOps.panel);
     move('overrideBtn', gOps.panel);
     link(gOps.panel, 'Refresh live data', function () { if (typeof window.fetchLive === 'function') window.fetchLive(); });
+    // v24200 — Operations changes what visitors see (gate overrides, added
+    // flights), so it is for editors only: admin or operator (fidsCanEdit in
+    // fids-core.js). A viewer account is read-only and does not get it.
+    function syncOps() {
+      var ok = false;
+      try { ok = typeof window.fidsCanEdit === 'function' && window.fidsCanEdit() === true; } catch (e) {}
+      gOps.root.style.display = ok ? '' : 'none';
+      if (!ok) gOps.root.classList.remove('open');
+    }
+    syncOps();
+    window.addEventListener('fids-signed-in-change', syncOps);
 
     var gOptions = group('Options');
     // Theme lives RIGHT HERE — one click, no console detour.

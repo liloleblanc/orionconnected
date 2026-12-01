@@ -5,9 +5,12 @@
 //      secret only to build the address it subscribes, while a comment said
 //      it was gated like its neighbours. It now calls requireOpsSecret.
 //   2. createJwt and verifyJwt took any JWT_SECRET. A missing one was refused
-//      only because WebCrypto will not import a zero-length HMAC key, and a
-//      short one signed and checked tokens anyone could forge. Both refuse a
-//      secret under 32 characters now; sign-in answers 500, every token 401.
+//      only because WebCrypto will not import a zero-length HMAC key. Both
+//      refuse a missing or blank secret now; sign-in answers 500, every token
+//      401. A short secret is still used, with a warning in the log: nothing
+//      in the repository shows the length of the live one, and this worker
+//      deploys by itself when main changes, so refusing it would sign
+//      everyone out at the merge. The floor is raised once it is replaced.
 //   3. GET /ai/destination-info put the caller's own city text and an
 //      unchecked lang into an AI prompt and cached the answer for 30 days
 //      under the airport code, for every later caller. Nothing has called it
@@ -97,8 +100,8 @@ test('POST /subscriptions/create-yqm needs the ops secret, like its neighbours',
 
 // ── 2. the signing secret ────────────────────────────────────────────────────
 
-test('sign-in refuses to sign with a missing, empty or short JWT_SECRET', async () => {
-  for (const secret of [undefined, '', SHORT_SECRET, ' '.repeat(40)]) {
+test('sign-in refuses to sign with a missing, empty or blank JWT_SECRET', async () => {
+  for (const secret of [undefined, '', ' '.repeat(40)]) {
     const r = await login(makeEnv({ JWT_SECRET: secret }));   // must answer, not throw
     assert.equal(r.status, 500, `JWT_SECRET ${JSON.stringify(secret)}: no token is signed`);
     const body = await r.json();
@@ -106,13 +109,28 @@ test('sign-in refuses to sign with a missing, empty or short JWT_SECRET', async 
   }
 });
 
-test('a token is never accepted under a missing, empty or short JWT_SECRET', async () => {
-  for (const secret of [undefined, '', SHORT_SECRET]) {
+test('a token is never accepted under a missing, empty or blank JWT_SECRET', async () => {
+  for (const secret of [undefined, '', '   ']) {
     const env = makeEnv({ JWT_SECRET: secret });
     // a token correctly signed with that very secret: the forger knows it
     const r = await users(env, signedToken(secret || ''));
     assert.equal(r.status, 401, `JWT_SECRET ${JSON.stringify(secret)}: the token is refused`);
   }
+});
+
+test('a short JWT_SECRET still signs everyone in, with a warning, so the merge cannot lock the boards out', async () => {
+  const warned = [];
+  const realWarn = console.warn;
+  console.warn = (...a) => { warned.push(a.join(' ')); };
+  try {
+    const env = makeEnv({ JWT_SECRET: SHORT_SECRET });
+    const r = await login(env);
+    assert.equal(r.status, 200, 'sign-in works with the secret the live worker may hold');
+    const { token } = await r.json();
+    assert.equal((await users(env, token)).status, 200, 'and its tokens are accepted');
+    assert.equal((await users(env, signedToken(LONG_SECRET))).status, 401, 'a token signed with another secret is not');
+  } finally { console.warn = realWarn; }
+  assert.ok(warned.some((w) => /JWT_SECRET is shorter than 32 characters/.test(w)), 'the log says to replace it');
 });
 
 test('with a secret of 32 characters or more, sign-in and the token still work', async () => {

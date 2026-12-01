@@ -26,6 +26,54 @@
   const K_ASSIGN_PREFIX = 'fids_template_assigned:';
   const K_DISPLAY_GATE  = 'fids_display_gate:';
 
+  /* v24200 — SAVING AND ASSIGNING ARE FOR A SIGNED-IN EDITOR.
+   * A template assigned here replaces a whole board, and it is kept in this
+   * browser. A board shows a setting kept here to visitors only when an
+   * editor (admin or operator) saved it while signed in: template-renderer.js
+   * reads these keys through fidsDeviceValue (fids-core.js). So the Designer
+   * saves, copies and assigns only for a signed-in editor, and signs for what
+   * it writes in fids_signed_in_keys, as fidsDeviceMark does on a board. This
+   * page does not load fids-core.js, so the test is the same one, made here:
+   * the first stored copy that is a session (readable, not expired, a role the
+   * server issues, issued after the newest Sign out, fids_signed_out_iat),
+   * and its role admin or operator. The worker still checks every write it
+   * receives; this is a browser-side rule, like the rest of the menu. */
+  function _dgnSessionRole() {
+    if (typeof window.fidsSignedInRole === 'function') {
+      try { return window.fidsSignedInRole(); } catch (e) { return null; }
+    }
+    let ended = 0, l = null, s = null;
+    try { ended = Number(localStorage.getItem('fids_signed_out_iat')) || 0; } catch (e) {}
+    try { l = localStorage.getItem('fids_token'); } catch (e) {}
+    try { s = sessionStorage.getItem('fids_token'); } catch (e) {}
+    for (const tok of [l, s]) {
+      if (!tok) continue;
+      try {
+        const p = JSON.parse(atob(String(tok).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        if (!p || typeof p.exp !== 'number' || Date.now() / 1000 > p.exp) continue;
+        if (['admin', 'operator', 'viewer'].indexOf(p.role) < 0) continue;
+        if (ended && !(typeof p.iat === 'number' && p.iat > ended)) continue;
+        return p.role;
+      } catch (e) { /* not a session */ }
+    }
+    return null;
+  }
+  function _dgnCanEdit() {
+    const r = _dgnSessionRole();
+    return r === 'admin' || r === 'operator';
+  }
+  function _dgnSignKeys(keys, on) {
+    if (on && typeof window.fidsDeviceMark === 'function') { keys.forEach(k => { try { window.fidsDeviceMark(k); } catch (e) {} }); return; }
+    if (!on && typeof window.fidsDeviceUnmark === 'function') { keys.forEach(k => { try { window.fidsDeviceUnmark(k); } catch (e) {} }); return; }
+    try {
+      let m = JSON.parse(localStorage.getItem('fids_signed_in_keys') || 'null');
+      if (!m || typeof m !== 'object' || Array.isArray(m)) m = {};
+      keys.forEach(k => { if (on) m[k] = Date.now(); else delete m[k]; });
+      localStorage.setItem('fids_signed_in_keys', JSON.stringify(m));
+    } catch (e) {}
+  }
+  const _DGN_SIGN_IN = 'Sign in first: add login to the address of a board on this site, sign in there, then save here.';
+
   /* ── Starter templates ───────────────────────────────────────────────────
    * Professionally pre-laid-out templates the user can start from instead
    * of an empty canvas. Each is a complete, working template — copied to
@@ -1107,15 +1155,18 @@
     try { return JSON.parse(localStorage.getItem(K_TEMPLATES) || '{}') || {}; } catch (e) { return {}; }
   }
   function saveTemplate() {
+    if (!_dgnCanEdit()) { toast(_DGN_SIGN_IN); return; }   // v24200
     template.name = (document.getElementById('dgnTplName').value || '').trim() || 'Untitled';
     const all = loadTemplates();
     all[template.id] = template;
     try { localStorage.setItem(K_TEMPLATES, JSON.stringify(all)); }
     catch (e) { toast('Out of local storage — try a smaller template.'); return; }
+    _dgnSignKeys([K_TEMPLATES], true);
     // Persist assignment
     const assign = document.getElementById('dgnAssign').value;
     ['gids','fids','bids'].forEach(d => localStorage.removeItem(K_ASSIGN_PREFIX + d));
-    if (assign) localStorage.setItem(K_ASSIGN_PREFIX + assign, template.id);
+    _dgnSignKeys(['gids','fids','bids'].map(d => K_ASSIGN_PREFIX + d), false);
+    if (assign) { localStorage.setItem(K_ASSIGN_PREFIX + assign, template.id); _dgnSignKeys([K_ASSIGN_PREFIX + assign], true); }
     refreshTemplatesDropdown();
     toast(assign ? ('Template saved & applied to ' + assign + '.') : 'Template saved (not yet applied).');
   }
@@ -1156,6 +1207,7 @@
    * switches to editing the copy. The original is left untouched (still
    * saved, still assigned to whatever display it was on). */
   function duplicateTemplate() {
+    if (!_dgnCanEdit()) { toast(_DGN_SIGN_IN); return; }   // v24200
     const copy = JSON.parse(JSON.stringify(template));
     copy.id = 'tpl_' + _shortId();
     copy.name = (template.name || 'Untitled').replace(/\s*\(copy( \d+)?\)\s*$/i, '') + ' (copy)';
@@ -1165,6 +1217,7 @@
     all[copy.id] = copy;
     try { localStorage.setItem(K_TEMPLATES, JSON.stringify(all)); }
     catch (e) { toast('Out of local storage — could not copy.'); return; }
+    _dgnSignKeys([K_TEMPLATES], true);
     template = copy;
     document.getElementById('dgnTplName').value = copy.name;
     document.getElementById('dgnAssign').value = '';       // the copy isn't assigned
@@ -2060,9 +2113,10 @@
       const d = assignSel.value;
       if (!d) return;
       const v = (gateInp.value || '').trim().toUpperCase();
+      if (!_dgnCanEdit()) return;   // v24200 — read by the board, signed for like the template
       try {
-        if (v) localStorage.setItem(K_DISPLAY_GATE + d, v);
-        else   localStorage.removeItem(K_DISPLAY_GATE + d);
+        if (v) { localStorage.setItem(K_DISPLAY_GATE + d, v); _dgnSignKeys([K_DISPLAY_GATE + d], true); }
+        else   { localStorage.removeItem(K_DISPLAY_GATE + d); _dgnSignKeys([K_DISPLAY_GATE + d], false); }
       } catch (e) {}
     });
     // Alignment + Z-order buttons inside the properties panel

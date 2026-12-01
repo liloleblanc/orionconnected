@@ -22,12 +22,13 @@
   var STORAGE_KEY = 'fids_gids_blocks';
   var KNOWN = ['aircraft', 'media', 'map'];
 
-  // v24200 — the layout is kept in this browser. Changing it is for signed-in
-  // staff (fidsSignedIn in fids-core.js), and a signed-out screen follows it
-  // only when staff saved it (fidsDeviceValue): one a visitor set before
-  // v24200 no longer rearranges the gate. Without fids-core.js, the default.
-  function signedIn() {
-    try { return typeof window.fidsSignedIn === 'function' && window.fidsSignedIn(); } catch (e) { return false; }
+  // v24200 — the layout is kept in this browser. Changing it is for a
+  // signed-in editor, admin or operator (fidsCanEdit in fids-core.js; a viewer
+  // is read-only), and a signed-out screen follows it only when an editor
+  // saved it (fidsDeviceValue): one a visitor set before v24200 no longer
+  // rearranges the gate. Without fids-core.js, the default.
+  function canEdit() {
+    try { return typeof window.fidsCanEdit === 'function' && window.fidsCanEdit() === true; } catch (e) { return false; }
   }
   function stored() {
     try { return (typeof window.fidsDeviceValue === 'function') ? window.fidsDeviceValue(STORAGE_KEY) : null; } catch (e) { return null; }
@@ -72,7 +73,7 @@
   }
 
   function set(cfg) {
-    if (!signedIn()) return;
+    if (!canEdit()) return;
     try {
       var clean = get.call(null); // start from a sane base
       if (cfg && Array.isArray(cfg.order)) clean.order = cfg.order;
@@ -83,7 +84,7 @@
   }
 
   function reset() {
-    if (!signedIn()) return;
+    if (!canEdit()) return;
     try { localStorage.removeItem(STORAGE_KEY); window.fidsDeviceUnmark(STORAGE_KEY); } catch (e) {}
   }
 

@@ -213,19 +213,32 @@ async function verifyPassword(user, password) {
 __name(verifyPassword, "verifyPassword");
 // v24200 — NO SIGNING SECRET, NO TOKEN. JWT_SECRET signs every session token
 // and checks it on every authenticated request. A missing secret was refused
-// only by accident (WebCrypto will not import a zero-length HMAC key), and a
-// short one was accepted, so a worker deployed without the secret, or with a
-// guessable one, would hand out or accept tokens anyone could forge. Both
-// functions now refuse a secret shorter than JWT_SECRET_MIN characters:
-// createJwt throws (handleLogin answers 500 first) and verifyJwt rejects
-// every token, so every authenticated route answers 401.
-const JWT_SECRET_MIN = 32;
+// only by accident (WebCrypto will not import a zero-length HMAC key), so a
+// worker deployed without the secret (or with a blank one) would hand out or
+// accept tokens anyone could forge. Both functions now refuse a missing or
+// blank secret: createJwt throws (handleLogin answers 500 first) and
+// verifyJwt rejects every token, so every authenticated route answers 401.
+//
+// A secret shorter than JWT_SECRET_RECOMMENDED characters is still used, with
+// a warning in the log once per isolate. Nothing in the repository shows the
+// length of the live secret, and this worker deploys by itself when main
+// changes: refusing a short one here would sign everyone out, and stop every
+// sign-in, the moment this merged. Replace the secret with a random value of
+// JWT_SECRET_RECOMMENDED characters or more (that signs everyone out once),
+// and raise the floor in a change of its own after that.
+const JWT_SECRET_RECOMMENDED = 32;
+let _jwtShortWarned = false;
 function jwtSecretOk(secret) {
-  return typeof secret === "string" && secret.trim().length >= JWT_SECRET_MIN;
+  if (typeof secret !== "string" || secret.trim().length === 0) return false;
+  if (secret.trim().length < JWT_SECRET_RECOMMENDED && !_jwtShortWarned) {
+    _jwtShortWarned = true;
+    console.warn("[auth] JWT_SECRET is shorter than " + JWT_SECRET_RECOMMENDED + " characters; replace it with a longer random value");
+  }
+  return true;
 }
 __name(jwtSecretOk, "jwtSecretOk");
 async function createJwt(payload, secret) {
-  if (!jwtSecretOk(secret)) throw new Error("JWT_SECRET is missing or shorter than " + JWT_SECRET_MIN + " characters");
+  if (!jwtSecretOk(secret)) throw new Error("JWT_SECRET is missing or blank");
   const header = { alg: "HS256", typ: "JWT" };
   const now = Math.floor(Date.now() / 1e3);
   const fullPayload = {
@@ -365,9 +378,9 @@ async function handleLogin(request, env, origin) {
       await saveUser(env, username.toLowerCase(), user);
     } catch (e) { /* login still succeeds — the upgrade retries next sign-in */ }
   }
-  // v24200 — a worker without a usable signing secret signs nobody in
+  // v24200 — a worker without a signing secret signs nobody in
   if (!jwtSecretOk(env.JWT_SECRET)) {
-    console.error("[auth] JWT_SECRET is missing or shorter than " + JWT_SECRET_MIN + " characters; sign-in refused");
+    console.error("[auth] JWT_SECRET is missing or blank; sign-in refused");
     return jsonResponse({ error: "Sign-in is not configured" }, 500, origin);
   }
   const token = await createJwt({
