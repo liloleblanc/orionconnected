@@ -22,13 +22,63 @@ position the receiver heard **from the plane itself** in the last 30 seconds.
 Positions worked out by multilateration (MLAT) or rebroadcast from the ground
 (TIS-B, ADS-R) are left out. For each plane only: its ICAO address, flight
 number, position (5 decimals), barometric altitude, ground speed, track,
-climb rate, squawk, emergency state, category and the age of the position,
-plus registration, type and owner once looked up (or `"lookup": "none"` when
-nobody knew the plane, so the map can say so).
+climb rate, squawk (four octal digits, or nothing), emergency state, category
+and the age of the position, plus registration, type and owner once looked up
+(or `"lookup": "none"` when nobody knew the plane, so the map can say so).
+
+With the list go three numbers, and nothing else:
+
+| Field | What it is | On the map |
+|---|---|---|
+| `heard` | the different planes heard directly in the last 24 hours | "Heard, 24 h" |
+| `rate` | the messages the receiver decoded a minute over the last whole 10 minutes of its clock (a block from :00, :10, :20 and so on), rounded to the nearest 100; sent only for a block in which 3 or more planes were heard directly | "Signals/min" |
+| `nopos` | how many other planes it heard directly in the last minute with no position the map may show (no position, or one over 30 s old) | "+ 3 heard without a position" under the list |
+
+`nopos` is a number only: which planes they are is never sent. Planes heard
+only through MLAT, TIS-B or ADS-R are not counted in it, as in `heard`. With
+the receiver off, neither `rate` nor `nopos` is sent.
+
+`rate` is worked out on the PC (`Rate` in `bin/fids-rx-push`); the receiver's
+own message counter is never sent. With one plane heard, the change in that
+counter between two lists 3 seconds apart would be that plane's own message
+count, and how many of a plane's messages are decoded falls with its range
+from the antenna, as its signal strength does. Over 10 minutes (about 140 km
+of a jet's track) and 3 planes or more, rounded, it says how busy the
+receiver was, not where it is.
 
 Never sent: where the receiver is, the range and bearing of a plane from it
-(`r_dst`, `r_dir`), the signal strength (`rssi`), message counts. The map shows
-no range rings; the only distances on it are from Moncton airport (YQM).
+(`r_dst`, `r_dir`), the signal strength (`rssi`), message counts (the
+receiver's counter or a plane's own), MLAT, TIS-B and ADS-R positions. The
+map shows no range rings; the only distances on it are from Moncton airport
+(YQM), or, when a viewer turns on "Near me", rough ones from that viewer.
+
+"Near me" asks the viewer's browser for its location on a click, and only
+then. The location stays in the page: it is never sent and never kept (not
+even whether "Near me" was on: it is off again on every visit), no mark is
+drawn for it and the map is never moved to it. A screenshot or a recording
+of the list must not show where it was made either, and exact distances to
+planes the map also shows would: three rows in whole km with a compass
+point pin it to under a kilometre, and a list sorted by distance, with 25
+planes, to a few hundred metres. So the page measures from the middle of
+the square of the map 0.05 degrees on a side (about 5.5 by 4 km around
+Moncton) that the viewer is in, never from the viewer; shows only bands
+(under 10 km, 10–25, 25–50, 50–100, over 100 km) with no direction; and
+puts the list in order by band, then by height, never by the distance
+itself. For a viewer who stays put, however long the list is watched, it
+tells no more than which square. It moves to the next square only once a
+reading is about 1 km into it, so readings that waver on an edge do not
+show where the edge is. A reading that says it is rougher than 3 km (a
+desktop placed by its internet address can be tens of km out), or does not
+say, is not used: before a good one, "Near me" goes off with a line saying
+why; after one, the last good one stays. While it is on, a line next to the
+button says to turn it off before sharing a screenshot. Used at home, that
+square is the home's: turn "Near me" off before the map is shown to anyone.
+
+The page also draws each plane's path while it is open (a thin line in the
+plane's altitude colour, at most 900 points, gone when the plane leaves the
+list), and puts a plane squawking 7500, 7600 or 7700 at the top of the list
+with a red badge and a red ring on the map. Both come from the list above:
+nothing more is sent for them.
 
 With the stick unplugged or the receiver stopped there is no fresh
 `aircraft.json`: the list goes out empty and the map says the receiver is off.
@@ -80,7 +130,15 @@ not browsers), with `Authorization: Bearer` and the push key:
 | `DELETE /rx/page` | removes both: the takedown |
 
 On both addresses, `/` serves `rx/page.html` and `/now.json` serves
-`rx/now.json` (`workers/home-planes.js`). The page is sent when the program
+`rx/now.json` (`workers/home-planes.js`). Besides what the page loads from
+the site (Leaflet under `/mapcdn/`, the street map under `/tiles/osm/`, the
+font under `/fonts/bricolage/`, the icon), every other path on these
+addresses is a 404, and `fids-current/_headers` gives every page of the site
+served there anyway (the static files, which the asset server answers before
+the Worker runs) `Permissions-Policy: geolocation=()`. A browser grants a
+location to a whole address: a viewer who allows one for "Near me" allows it
+to the map and to nothing else of the site, whose board pages load scripts
+from other hosts. The page is sent when the program
 starts and whenever `/opt/fids-rx-push/planes.html` changes, so it is never in
 the public site folder. The Worker keeps only the SHA-256 of the key
 (`RX_PUSH_SHA256`). A wrong key gets the same answer as an address that does

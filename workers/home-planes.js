@@ -21,8 +21,18 @@
 //                         when there is one, also notes that somebody is
 //                         watching (rx/watch, written at most once a minute
 //                         per isolate)
-//     anything else       the site, exactly as on any host: the page needs
-//                         /mapcdn/leaflet.* and /tiles/osm/* from its origin
+//     /mapcdn/*, /tiles/osm/*, /fonts/bricolage/*, /favicon.ico
+//                         the site, as on any host: what the page needs
+//     anything else       a 404 (no-store, noindex), the site's pages
+//                         included. A browser grants a location to a whole
+//                         address, so once a viewer allows one for the map's
+//                         Near me, any page served at that address could read
+//                         it with no prompt, and the board pages load scripts
+//                         from other hosts. The site's pages that are static
+//                         files never reach this Worker (wrangler.jsonc runs
+//                         it first for /, /credits and /credits/ only), so
+//                         fids-current/_headers gives every one of them on
+//                         these hosts Permissions-Policy: geolocation=().
 //
 //   any host (the PC uses the Worker's workers.dev name, because the
 //   orionconnected.com zone challenges clients that are not browsers):
@@ -33,8 +43,9 @@
 //     DELETE /rx/page     the takedown: the page and the list are deleted
 //   Each needs Authorization: Bearer <push key>. Only the key's SHA-256 is
 //   here. A wrong or missing key, another method or another /rx/ path gets
-//   exactly what an unknown path gets: this module answers null and the
-//   request goes on through the Worker as if the route did not exist.
+//   exactly what an unknown path gets: on any other host this module answers
+//   null and the request goes on through the Worker as if the route did not
+//   exist; on the map's hosts it is the 404 above.
 //
 // Nothing here asks anyone upstream: no flight provider, no proxy route.
 // Changing the key: stream-server/home-pc/rx-push/README.md.
@@ -82,12 +93,17 @@ const RX_DATA_HEADERS = {
   'X-Robots-Tag': 'noindex',
   'X-Content-Type-Options': 'nosniff',
 };
-// The takedown state (no page, no list), and a bucket that cannot answer.
+// The takedown state (no page, no list), a bucket that cannot answer, and
+// every path of the map's hosts that is not the map's.
 const RX_MISSING_HEADERS = {
   'Content-Type': 'text/plain; charset=utf-8',
   'Cache-Control': 'no-store',
   'X-Robots-Tag': 'noindex, nofollow',
 };
+// What the map page loads from the site, on its own address (and nothing else
+// of the site is served there).
+const RX_SITE_PREFIXES = ['/mapcdn/', '/tiles/osm/', '/fonts/bricolage/'];
+const RX_SITE_FILES = ['/favicon.ico'];
 
 // When this isolate last wrote rx/watch.
 let rxMarkedAt = -Infinity;
@@ -97,12 +113,17 @@ let rxMarkedAt = -Infinity;
 export async function homePlanes(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname;
-  if (path.startsWith('/rx/')) return rxPush(request, path, env);
   const host = String(url.hostname || '').toLowerCase().replace(/\.$/, '');
-  if (!RX_HOSTS.includes(host)) return null;
-  if (request.method !== 'GET' && request.method !== 'HEAD') return null;
-  if (path === '/') return rxServe(request, env, RX_PAGE_KEY, RX_PAGE_HEADERS);
-  if (path === '/now.json') {
+  const mapHost = RX_HOSTS.includes(host);
+  if (path.startsWith('/rx/')) {
+    const res = await rxPush(request, path, env);
+    return res || (mapHost ? rxNotFound(request) : null);
+  }
+  if (!mapHost) return null;
+  if (RX_SITE_FILES.includes(path) || RX_SITE_PREFIXES.some((p) => path.startsWith(p))) return null;
+  const read = request.method === 'GET' || request.method === 'HEAD';
+  if (read && path === '/') return rxServe(request, env, RX_PAGE_KEY, RX_PAGE_HEADERS);
+  if (read && path === '/now.json') {
     const res = await rxServe(request, env, RX_NOW_KEY, RX_DATA_HEADERS);
     // Only a list that was served is somebody watching: with no list (taken
     // down, or not sent yet) nothing is written and no pace is sped up.
@@ -112,7 +133,12 @@ export async function homePlanes(request, env, ctx) {
     }
     return res;
   }
-  return null;
+  return rxNotFound(request);
+}
+
+// On the map's hosts, any path that is not the map's.
+function rxNotFound(request) {
+  return new Response(request.method === 'HEAD' ? null : 'Not found', { status: 404, headers: RX_MISSING_HEADERS });
 }
 
 async function rxServe(request, env, key, headers) {

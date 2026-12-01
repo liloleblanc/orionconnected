@@ -9,15 +9,27 @@
 // not indexed. This file guards:
 //   · the Worker serves the page and the list on that host only, with no-store,
 //     noindex and a self-only CSP, and leaves every other host as it was;
+//     on the map's hosts nothing else of the site is served but the files
+//     the page loads, and the site's static pages there may not ask for a
+//     location (fids-current/_headers);
 //   · a push with a wrong or missing key is answered exactly as an unknown
 //     path is, and a right one is stored and told its pace (3 s while watched);
 //   · the takedown leaves nothing to serve;
 //   · the PC sends only the receiver's own direct ADS-B positions and the
-//     whitelisted fields, never the range, bearing or signal of a plane;
+//     whitelisted fields, never the range, bearing or signal of a plane; with
+//     them only signals a minute (worked out on the PC over whole 10-minute
+//     blocks, rounded, with 3 planes or more: never the message counter) and
+//     how many planes it heard with no position to show (the number, never
+//     which);
 //   · its lookups keep the planes map's rules, and an owner goes on the map
 //     only when it cannot be a private person (hexdb's owners included);
 //   · its unit is sandboxed, yields to the streams and needs no receiver;
-//   · the page loads nothing from another host and shows what it is sent.
+//   · the page loads nothing from another host and shows what it is sent:
+//     the planes' paths, signals a minute, squawks (emergencies first and in
+//     red), the count without a position; and with Near me, rough bands from
+//     the middle of the viewer's square (never the spot, never a direction),
+//     so a screenshot shows no more than the square; the location is never
+//     sent, kept or drawn, and Near me is off on every visit.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -256,19 +268,61 @@ test('every other host gets "/" as before, and www and the bare domain keep the 
     assert.equal(await r.text(), 'asset:/home');
     assert.equal(r.headers.get('Cache-Control'), 'no-store, no-cache, must-revalidate, max-age=0');
   }
-  // on the map's host, every other path is the site's own
-  const { env, asked, ctx } = setup();
-  for (const p of ['/credits', '/index.html', '/now.json/', '/now', '/rx', '/fonts/bricolage/x.woff2']) {
-    asked.length = 0;
-    const r = await w.fetch(get(ADSB + p), env, ctx);
-    assert.equal(asked.length, 1, p);
-    await r.text();
+});
+
+// A browser grants a location to a whole address: once a viewer allows one
+// for Near me, any page served at the map's address could read it with no
+// prompt, and the board pages load scripts from other hosts. So the map's
+// hosts serve the map and the files it loads, and nothing else of the site.
+test('on the map hosts only the map and the files it loads are served: every other path, a page of the site included, is a 404', async () => {
+  const w = await site();
+  const mod = await import(pathToFileURL(path.join(ROOT, 'workers', 'home-planes.js')).href);
+  for (const base of ['https://acadiecentre.orionconnected.com', ADSB]) {
+    const { env, asked, ctx, bucket } = setup();
+    await bucket.put('rx/page.html', 'PAGE');
+    await bucket.put('rx/now.json', JSON.stringify(SNAP));
+    bucket.writes.length = 0;
+    // pages of the site, the Worker's own paths, and look-alikes of the map's
+    for (const p of ['/credits', '/credits/', '/index.html', '/home', '/fids', '/gids', '/bids', '/designer', '/app', '/studio/',
+      '/now', '/now.json/', '/rx', '/zz/x', '/mapcdn', '/tiles/osm', '/fonts/bricolage', '/fonts/Possibility-Bold-Web.woff2', '/favicon.ico/x']) {
+      for (const method of ['GET', 'HEAD', 'POST']) {
+        asked.length = 0;
+        const r = await w.fetch(get(base + p, method === 'POST' ? { method, body: 'x' } : { method }), env, ctx);
+        const label = method + ' ' + base + p;
+        assert.equal(r.status, 404, label);
+        assert.equal(r.headers.get('Cache-Control'), 'no-store', label);
+        assert.equal(r.headers.get('X-Robots-Tag'), 'noindex, nofollow', label);
+        assert.equal(await r.text(), method === 'HEAD' ? '' : 'Not found', label);
+        assert.deepEqual(asked, [], label + ': the site is not asked');
+      }
+    }
+    // the map's two paths answer GET and HEAD only
+    for (const p of ['/', '/now.json']) {
+      asked.length = 0;
+      const r = await w.fetch(get(base + p, { method: 'POST', body: 'x' }), env, ctx);
+      assert.equal(r.status, 404, 'POST ' + p);
+      assert.deepEqual(asked, []);
+      await r.text();
+    }
+    // what the page loads from its own address goes on to the site, as on any host
+    for (const p of ['/mapcdn/leaflet.js', '/mapcdn/leaflet.css', '/tiles/osm/7/40/45.png', '/fonts/bricolage/BricolageGrotesque-latin.woff2', '/favicon.ico']) {
+      assert.equal(await mod.homePlanes(get(base + p), env, ctx), null, base + p);
+    }
+    assert.deepEqual(bucket.writes, [], 'no viewer is noted by any of it');
   }
-  asked.length = 0;
-  const post = await w.fetch(get(ADSB + '/', { method: 'POST', body: 'x' }), env, ctx);
-  assert.equal(asked.length, 1, 'POST / is the site as before');
-  assert.equal(asked[0].body, 'x');
-  await post.text();
+});
+
+test('the pages of the site that are static files may not ask for a location on the map hosts: fids-current/_headers', () => {
+  // they are answered before the Worker runs (it runs first for "/" and /credits only)
+  assert.deepEqual(JSON.parse(rd('wrangler.jsonc').replace(/^\s*\/\/.*$/gm, '')).assets.run_worker_first, ['/', '/credits', '/credits/']);
+  const hosts = JSON.parse(MODULE.match(/^export const RX_HOSTS = (\[[^\]]*\]);$/m)[1].replace(/'/g, '"'));
+  assert.deepEqual(hosts, ['acadiecentre.orionconnected.com', 'adsb.orionconnected.com']);
+  const rules = rd('fids-current/_headers').split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
+  assert.deepEqual(rules, hosts.map((h) => 'https://' + h + '/*\n  Permissions-Policy: geolocation=()'),
+    'a rule for each of the map hosts, and for no other host');
+  // the map itself ("/") is the Worker's answer, which _headers does not touch: it keeps the location
+  const pageHeaders = MODULE.match(/const RX_PAGE_HEADERS = \{([^}]*)\};/)[1];
+  assert.doesNotMatch(pageHeaders, /Permissions-Policy/);
 });
 
 // ── the pushes ────────────────────────────────────────────────────────────
@@ -312,8 +366,20 @@ test('another method or another /rx/ path, even with the right key, is the not-f
       ['POST', '/rx/push/', '{}'], ['POST', '/rx/now', '{}'], ['GET', '/rx/now.json'], ['POST', '/rx/', '{}']]) {
       await sameAsUnknown(w, PUSH_HOST, p, () => ({ method, headers, body }), method + ' ' + p);
     }
-    // and on the map's own host too
-    await sameAsUnknown(w, ADSB, '/rx/page', () => ({ method: 'GET', headers }), 'GET /rx/page on the map host');
+    // and on the map's own host too, where an unknown path is the map host's 404
+    for (const [method, p, body] of [['GET', '/rx/page'], ['POST', '/rx/now', '{}'], ['PATCH', '/rx/push', '{}'], ['HEAD', '/rx/page']]) {
+      const a = setup();
+      const b = setup();
+      const got = await w.fetch(get(ADSB + p, { method, headers, body }), a.env, a.ctx);
+      const unknown = await w.fetch(get(ADSB + p.replace(/^\/rx\//, '/zz/'), { method, headers, body }), b.env, b.ctx);
+      const label = method + ' ' + p + ' on the map host';
+      assert.equal(got.status, 404, label);
+      assert.equal(got.status, unknown.status, label);
+      assert.deepEqual(headersOf(got), headersOf(unknown), label);
+      assert.equal(await got.text(), await unknown.text(), label);
+      assert.deepEqual(a.asked, [], label);
+      assert.deepEqual(a.bucket.writes, [], label + ': nothing stored');
+    }
   });
 });
 
@@ -483,8 +549,13 @@ const RX = path.join(ROOT, 'stream-server', 'home-pc', 'rx-push');
 const PUSHER = path.join(RX, 'bin', 'fids-rx-push');
 const PY = spawnSync('python3', ['--version'], { encoding: 'utf8' }).status === 0;
 const NEED_PY = PY ? { timeout: 60000 } : { skip: 'python3 is not installed' };
+// The fields a plane may carry, and the only keys of the list itself.
 const KEEP = new Set(['hex', 'flight', 'lat', 'lon', 'alt_baro', 'gs', 'track', 'baro_rate', 'geom_rate', 'squawk',
   'emergency', 'category', 'seen_pos', 'info', 'lookup']);
+// (rate, signals a minute, goes too once a whole 10-minute block is counted:
+// never from one file, so never from --trim)
+const TOP = ['aircraft', 'heard', 'nopos', 'now', 'receiver'];
+const TOP_OFF = ['aircraft', 'heard', 'now', 'receiver'];
 
 function tmpdir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'rx-push-'));
@@ -551,12 +622,16 @@ test('--trim keeps the direct ADS-B positions and the listed fields, never the r
       'the climb rate from GPS when there is no barometric one; odd squawk, category and emergency values dropped; nobody knew it: no info, and the map is told so');
     for (const a of snap.aircraft) for (const k of Object.keys(a)) assert.ok(KEEP.has(k), 'not on the list: ' + k);
     for (const a of snap.aircraft) assert.ok(a.lookup === undefined || a.lookup === 'none', 'lookup is "none" or absent');
-    assert.deepEqual(Object.keys(snap).sort(), ['aircraft', 'heard', 'now', 'receiver']);
-    for (const word of ['r_dst', 'r_dir', 'rssi', 'messages', 'alt_geom', '"seen"', 'nic', 'mlat', 'tisb']) {
+    assert.deepEqual(Object.keys(snap).sort(), TOP, 'with the planes, these numbers and nothing else');
+    // (messages: the receiver's counter, 4242, and the plane's own, 999)
+    for (const word of ['r_dst', 'r_dir', 'rssi', 'messages', 'alt_geom', '"seen"', 'nic', 'mlat', 'tisb', 'adsr', 'a1b2c']) {
       assert.ok(!raw.includes(word), word + ' is never sent');
     }
     // heard: every plane this receiver heard from the plane itself in the last minute
     assert.equal(snap.heard, 4, 'c0507a, c0007b, c0007c and c0007d');
+    // nopos: those of them with no position the map may show, as a number only
+    assert.equal(snap.nopos, 2, 'c0007b (its position 31 s old) and c0007c (none); never the MLAT, TIS-B or ADS-R planes, or one heard 70 s ago');
+    for (const hx of ['c0007b', 'c0007c', 'c0007e']) assert.ok(!raw.includes(hx), hx + ': which planes have no position is never sent');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -571,6 +646,7 @@ test('--trim says the receiver is off, with no planes, when its file is missing,
       assert.deepEqual(snap.aircraft, []);
       assert.equal(snap.heard, 0);
       assert.ok(Math.abs(snap.now - now) < 30, 'the time of the push');
+      assert.deepEqual(Object.keys(snap).sort(), TOP_OFF, 'no signals a minute and no count without a position');
     };
     off(trim(path.join(dir, 'missing.json')).snap);
     fs.writeFileSync(path.join(dir, 'old.json'), JSON.stringify(FIXTURE(now - 600)));
@@ -579,6 +655,188 @@ test('--trim says the receiver is off, with no planes, when its file is missing,
     off(trim(path.join(dir, 'broken.json')).snap);
     fs.writeFileSync(path.join(dir, 'list.json'), '[]');
     off(trim(path.join(dir, 'list.json')).snap);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a squawk goes only as four octal digits, whole; the message counter never goes, the count without a position as a plain number', NEED_PY, () => {
+  const SQUAWKS = ['7700', '0000', '7103', '8000', '770', '77000', '7700\n', ' 7700', '７７００', 7700, null];
+  const got = python([
+    'now = 1795000000.0',
+    'def at(hx, **kw):',
+    '    a = {"hex": hx, "type": "adsb_icao", "lat": 46.0, "lon": -64.0, "seen_pos": 1, "seen": 1}',
+    '    a.update(kw)',
+    '    return a',
+    'planes = [at("c%05x" % i, squawk=s) for i, s in enumerate(json.loads(sys.argv[2]))]',
+    'planes.append(at("c00100", emergency="general\\n", category="A2\\n"))',
+    'planes.append(at("c00101", emergency="general", category="A2"))',
+    'snap = m.snapshot({"now": now, "aircraft": planes}, now)',
+    'fields = {p["hex"]: [p.get("squawk"), p.get("emergency"), p.get("category")] for p in snap["aircraft"]}',
+    'counts = []',
+    'for v in [4242, 4242.0, 0, -1, "4242", True, None, float("inf")]:',
+    '    d = {"now": now, "aircraft": []}',
+    '    if v is not None:',
+    '        d["messages"] = v',
+    '    s = m.snapshot(d, now)',
+    '    counts.append(s.get("messages", s.get("rate", "absent")))',
+    'np = m.snapshot({"now": now, "aircraft": [',
+    '    {"hex": "c00201", "type": "mode_s", "seen": 5},',
+    '    {"hex": "c00202", "type": "adsb_icao", "lat": 46.1, "lon": -64.1, "seen_pos": 31, "seen": 2},',
+    '    {"hex": "c00203", "type": "adsb_icao", "lat": 46.1, "seen_pos": 1, "seen": 1},',
+    '    {"hex": "c00204"},',
+    '    {"hex": "c00205", "type": "mode_s", "seen": 61},',
+    '    {"hex": "c00206", "type": "mlat", "lat": 46.1, "lon": -64.1, "seen_pos": 1, "seen": 1},',
+    '    {"hex": "c00207", "type": "tisb_icao", "seen": 1},',
+    '    {"hex": "c00208", "type": "adsr_icao", "seen": 1},',
+    '    {"hex": "~c0209", "type": "tisb_other", "seen": 1},',
+    '    {"hex": "c00210", "type": "mode_s", "seen": 1},',
+    '    {"hex": "c00210", "type": "adsb_icao", "lat": 46.2, "lon": -64.2, "seen_pos": 1, "seen": 1},',
+    '    {"hex": "c00211", "type": "mode_s", "seen": 1},',
+    '    {"hex": "C00211", "type": "mode_s", "seen": 2},',
+    ']}, now)',
+    'print(json.dumps({"fields": fields, "counts": counts, "nopos": np["nopos"], "sent": [p["hex"] for p in np["aircraft"]], "keys": sorted(np)}))',
+  ].join('\n'), [JSON.stringify(SQUAWKS)]);
+  assert.deepEqual(got.fields, {
+    c00000: ['7700', null, null], c00001: ['0000', null, null], c00002: ['7103', null, null],
+    c00003: [null, null, null], c00004: [null, null, null], c00005: [null, null, null], c00006: [null, null, null],
+    c00007: [null, null, null], c00008: [null, null, null], c00009: [null, null, null], c0000a: [null, null, null],
+    c00100: [null, null, null], c00101: [null, 'general', 'A2'],
+  }, 'not octal, too short or long, a line end, a space, other digits, a number, nothing: dropped; the same for a state or category with a line end');
+  assert.deepEqual(got.counts, Array(8).fill('absent'), 'the receiver counter is never in a list, whatever it holds');
+  assert.deepEqual(got.sent, ['c00210']);
+  assert.equal(got.nopos, 5, 'c00201 to c00204 and c00211 once: not one heard over a minute ago, MLAT, TIS-B, ADS-R, a ~ address, or one on the map');
+  assert.deepEqual(got.keys, ['aircraft', 'nopos', 'now', 'receiver'], 'no counter in the file, none sent (heard is added by the loop)');
+});
+
+// Signals a minute (Rate), fed aircraft.json frames: [seconds from the start
+// of a block, the receiver counter (null: none), planes heard directly,
+// planes heard through MLAT]. What it would send after each frame.
+function rateAfter(cases) {
+  return python([
+    'T = 1795000200.0  # a block starts here: a multiple of 600 s',
+    'out = []',
+    'for steps in json.loads(sys.argv[2]):',
+    '    r = m.Rate()',
+    '    vals = []',
+    '    for s, count, direct, other in steps:',
+    '        planes = [{"hex": "c%05x" % i, "type": "adsb_icao", "lat": 46.0, "lon": -64.0, "seen_pos": 1, "seen": 1, "messages": 7}',
+    '                  for i in range(direct)]',
+    '        planes += [{"hex": "a%05x" % i, "type": "mlat", "lat": 46.0, "lon": -64.0, "seen_pos": 1, "seen": 1} for i in range(other)]',
+    '        d = {"now": T + s, "aircraft": planes}',
+    '        if count is not None:',
+    '            d["messages"] = count',
+    '        r.update(d)',
+    '        vals.append(r.value)',
+    '    out.append(vals)',
+    'print(json.dumps(out))',
+  ].join('\n'), [JSON.stringify(cases)]);
+}
+// every 30 s from..to, the counter growing perSec10 / 10 a second
+const steady = (from, to, perSec10, direct, other) => {
+  const out = [];
+  for (let s = from; s <= to; s += 30) out.push([s, 1000000 + perSec10 * s / 10, direct, other || 0]);
+  return out;
+};
+// [seconds, value] each time what would be sent changes
+const changes = (steps, vals) => vals.reduce((acc, v, i) => {
+  const before = acc.length ? acc[acc.length - 1][1] : null;
+  if (v !== before) acc.push([steps[i][0], v]);
+  return acc;
+}, []);
+
+test('signals a minute is worked out on the PC: whole 10-minute blocks, rounded to the nearest 100, only with 3 planes or more', NEED_PY, () => {
+  const cases = {
+    // 37.4 a second is 2,244 a minute: 2,200, from the end of the first block on
+    steady: steady(0, 1800, 374, 3),
+    // 2,250 a minute rounds up
+    half: steady(0, 600, 375, 3),
+    // two planes heard directly (and two only through MLAT) is too few: nothing
+    two: steady(0, 1800, 374, 2, 2),
+    // busier half way through the second block: it shows when that block is over, not before
+    busier: steady(0, 870, 400, 3).concat(steady(900, 1200, 800, 3).map(([s, c, d, o]) => [s, c - 800 * 900 / 10 + 400 * 900 / 10, d, o])),
+    // read from half way through a block: that block is not counted
+    late: steady(300, 1200, 374, 3),
+    // a gap with no reading over a whole block: nothing until a block is read through again
+    gap: steady(0, 480, 374, 3).concat(steady(1290, 1830, 374, 3)),
+    // the receiver restarted: its count drops, and the rate goes until a block is read through again
+    restart: steady(0, 990, 374, 3).concat(steady(1020, 1800, 374, 3).map(([s, c, d, o]) => [s, c - 1000000 + 500 - 374 * 1020 / 10, d, o])),
+    // the clock went back
+    back: steady(0, 900, 374, 3).concat([[870, 1000000 + 374 * 90 + 10, 3, 0]], steady(900, 1800, 374, 3).map(([s, c, d, o]) => [s, c + 20, d, o])),
+    // a file with no counter
+    nocount: steady(0, 600, 374, 3).concat([[630, null, 3, 0]], steady(660, 1260, 374, 3)),
+    // the finding: one plane, two lists 3 s apart
+    lone: [[0, 5000000, 1, 0], [3, 5000019, 1, 0]],
+  };
+  const names = Object.keys(cases);
+  const got = rateAfter(names.map((n) => cases[n]));
+  const ch = Object.fromEntries(names.map((n, i) => [n, changes(cases[n], got[i])]));
+  assert.deepEqual(ch.steady, [[600, 2200]], 'none before a whole block; then the same until the next block is over');
+  assert.deepEqual(ch.half, [[600, 2300]]);
+  assert.deepEqual(ch.two, [], 'fewer than 3 planes heard directly in the block: never sent');
+  assert.deepEqual(ch.busier, [[600, 2400], [1200, 3600]], 'the second block: 300 s at 40 and 300 s at 80 a second');
+  assert.deepEqual(ch.late, [[1200, 2200]]);
+  assert.deepEqual(ch.gap, [[1800, 2200]]);
+  assert.deepEqual(ch.restart, [[600, 2200], [1020, null], [1800, 2200]]);
+  assert.deepEqual(ch.back, [[600, 2200], [870, null], [1800, 2200]]);
+  assert.deepEqual(ch.nocount, [[600, 2200], [630, null], [1200, 2200]], 'read again from 660 s: 540 s of that block is enough');
+  assert.deepEqual(got[names.indexOf('lone')], [null, null], 'a lone plane: nothing that gives back its own count');
+  // every value it can send is a multiple of 100
+  for (const vals of got) for (const v of vals) assert.ok(v === null || (Number.isInteger(v) && v % 100 === 0), String(v));
+});
+
+test('the loop sends signals a minute once a whole block is counted, never the counter, and none for a block with a lone plane', NEED_PY, () => {
+  const dir = tmpdir();
+  try {
+    const aircraft = path.join(dir, 'aircraft.json');
+    const page = path.join(dir, 'planes.html');
+    fs.writeFileSync(page, '<!doctype html><title>Planes over Moncton</title>');
+    const got = python([
+      'import contextlib, io',
+      'm.AIRCRAFT, m.PAGE = sys.argv[2], sys.argv[3]',
+      'm.Lookups.run = lambda self: None',
+      'T = 1795000200.0',
+      'clock = [T + 5]',
+      'def write():',
+      '    s = int(clock[0] - T)',
+      '    n = 1 if s < 600 else 3  # one plane alone through the first block, then three',
+      '    planes = [{"hex": "c%05x" % i, "type": "adsb_icao", "lat": 46.0 + i / 10, "lon": -64.0, "seen_pos": 1, "seen": 0.5,',
+      '               "messages": 7 * s} for i in range(n)]',
+      '    with open(m.AIRCRAFT, "w") as f:',
+      '        json.dump({"now": clock[0], "messages": 1000000 + 40 * s, "aircraft": planes}, f)',
+      'write()',
+      'm.time.time = lambda: clock[0]',
+      'def sleep(s):',
+      '    clock[0] += s',
+      '    if clock[0] - T > 1500:',
+      '        raise KeyboardInterrupt',
+      '    write()',
+      'm.time.sleep = sleep',
+      'lists = []',
+      'def send(method, url, key, body=None, ctype=None):',
+      '    if method == "PUT":',
+      '        return 204, b""',
+      '    lists.append(body.decode())',
+      '    return 200, b\'{"pace": 30}\'',
+      'm.send = send',
+      'with contextlib.redirect_stdout(io.StringIO()):',
+      '    try:',
+      '        m.run("https://push.example", "stand-in-key")',
+      '    except KeyboardInterrupt:',
+      '        pass',
+      'print(json.dumps(lists))',
+    ].join('\n'), [aircraft, page]);
+    const lists = got.map((b) => JSON.parse(b));
+    assert.equal(lists.length, 50, 'every 30 s from 5 s to 1,475 s');
+    for (const [i, b] of got.entries()) {
+      assert.doesNotMatch(b, /messages/, 'list ' + i + ': never the counter, never a plane count');
+      assert.ok(Object.keys(lists[i]).every((k) => TOP.includes(k) || k === 'rate'), 'list ' + i + ': ' + Object.keys(lists[i]));
+      for (const a of lists[i].aircraft) for (const k of Object.keys(a)) assert.ok(KEEP.has(k), 'list ' + i + ': ' + k);
+    }
+    const at = (l) => Math.round(l.now - 1795000200);
+    assert.deepEqual(lists.filter((l) => 'rate' in l).map(at), [1205, 1235, 1265, 1295, 1325, 1355, 1385, 1415, 1445, 1475],
+      'the first block (a lone plane) is never sent; the second, from its end on');
+    assert.ok(lists.every((l) => !('rate' in l) || l.rate === 2400), '40 a second');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -641,8 +899,11 @@ test('the sender sends the page, then the list; sleeps the pace it is told; back
     assert.deepEqual(lists[0].aircraft.map((a) => a.hex), ['c0507a', 'c0007d']);
     assert.equal(lists[0].receiver, 'on');
     assert.equal(lists[0].heard, 4);
+    assert.equal(lists[0].nopos, 2);
+    assert.ok(lists.every((l) => !('messages' in l) && !('rate' in l)), 'never the counter; no whole block counted yet, so no rate');
     assert.ok(lists.slice(4).every((l) => l.receiver === 'off' && l.aircraft.length === 0 && l.heard === 4),
       'with the file gone: receiver off, no planes, the day\'s count kept');
+    assert.ok(lists.slice(4).every((l) => !('nopos' in l)), 'and no count without a position');
     const keySha = require('node:crypto').createHash('sha256').update('stand-in-key').digest('hex').slice(0, 8);
     const log = got.log;
     assert.equal(log.length, 10, log.join('\n'));
@@ -1007,6 +1268,19 @@ test('the README says where the map is, that it is public but unlisted, and how 
   assert.match(md, /## Change the push key/);
   assert.match(md, /RX_PUSH_SHA256/);
   assert.match(md, /workers\/home-planes\.js/);
+  // what goes with the list (never a message count), and that a viewer's location stays in the browser
+  assert.match(md, /\| `rate` \| the messages the receiver decoded a minute over the last whole 10 minutes/);
+  assert.doesNotMatch(md, /\| `messages` \|/);
+  assert.match(md, /Never sent:[^]*message counts \(the\s+receiver's counter or a plane's own\)/);
+  assert.match(md, /\| `nopos` \|/);
+  assert.match(md, /`nopos` is a number only/);
+  assert.match(md, /"Near me" asks the viewer's browser for its location on a click, and only\s+then\. The location stays in the page: it is never sent and never kept/);
+  assert.match(md, /measures from the middle of\s+the square of the map 0\.05 degrees on a side/);
+  assert.match(md, /shows only bands\s+\(under 10 km, 10–25, 25–50, 50–100, over 100 km\) with no direction/);
+  assert.match(md, /turn "Near me" off\s+before the map is shown to anyone/);
+  assert.match(md, /A reading that says it is rougher than 3 km[^]*is not used/);
+  // the map's addresses serve the map and nothing else of the site
+  assert.match(md, /every other path on these\s+addresses is a 404, and `fids-current\/_headers` gives every page of the site\s+served there anyway[^]*`Permissions-Policy: geolocation=\(\)`/);
 });
 
 // ── the page (stream-server/home-pc/rx-push/planes.html) ──────────────────
@@ -1043,8 +1317,48 @@ test('the page loads nothing from another host: Leaflet, the map, the font and t
   assert.match(PAGE, /@media \(max-width: 760px\)/);
 });
 
-// The page's own script, run against a stand-in document, Leaflet and fetch.
-function runPage() {
+test('Near me keeps the viewer location in the page by construction: one fixed request, nothing kept, nothing drawn, only bands from a square', () => {
+  const script = PAGE.match(/<script>\n([\s\S]*?)<\/script>/)[1];
+  const code = script.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  assert.equal(code.match(/\bfetch\(/g).length, 1, 'one request in the whole page');
+  assert.match(code, /fetch\('\/now\.json', \{ cache: 'no-store', credentials: 'same-origin' \}\)/, 'to a fixed address, with nothing added');
+  assert.doesNotMatch(code, /sendBeacon|XMLHttpRequest|WebSocket|EventSource|\bhistory\.|\blocation\.|postMessage|\bcaches\b|\bImage\(|navigator\.(?!geolocation\))/,
+    'no other way out');
+  assert.doesNotMatch(code, /localStorage|sessionStorage|indexedDB|document\.cookie/, 'nothing kept, not even whether Near me was on');
+  // the reading goes only into the square, the square only into near.at, and
+  // near.at only into the distance sum and the on/off tests: never to
+  // Leaflet, the map or the list's markup but as a band
+  assert.equal(code.match(/\.latitude\b/g).length, 2, 'read in one place: the fix');
+  assert.equal(code.match(/\.longitude\b/g).length, 2);
+  assert.match(code, /const at = nearSquare\(c\.latitude, c\.longitude\);/);
+  assert.equal(code.match(/\bnearSquare\(/g).length, 2, 'made, and used once');
+  const rest = code
+    .replace(/\bkmBetween\(near\.at, a\.lat, a\.lon\)/g, '')
+    .replace(/near\.at = (?:null|at);/g, '')
+    .replace(/const at = near\.at;/g, '')
+    .replace(/!?near\.at(?= \?| &&|\))/g, '');
+  assert.doesNotMatch(rest, /near\.at\b/);
+  assert.doesNotMatch(code, /\b(?:L|map)\.\w+\([^)]*near/, 'nothing drawn or moved from it');
+  // a square 0.05 degrees on a side; five bands; no direction; in order by band, never by the distance
+  assert.match(code, /const NEAR_GRID = 0\.05;/);
+  assert.match(code, /const NEAR_BANDS = \[\[10, 'under 10 km'\], \[25, '10–25 km'\], \[50, '25–50 km'\], \[100, '50–100 km'\], \[Infinity, 'over 100 km'\]\];/);
+  assert.doesNotMatch(code, /bearing|atan2|COMPASS|of you/i);
+  assert.match(code, /\(near\.at \? x\.band - y\.band : 0\)/);
+  assert.doesNotMatch(code, /\.km\b/, 'no distance kept on a row to sort by');
+  // asked with a rough fix that may be a minute old: enough for bands, kinder
+  // to a battery; but one that says it is rougher than 3 km is not used
+  assert.match(code, /const NEAR_OPTIONS = \{ enableHighAccuracy: false, maximumAge: 60000, timeout: \d+ \};/);
+  assert.match(code, /const NEAR_ROUGH_M = 3000;/);
+  assert.match(code, /if \(!num\(c\.accuracy\) \|\| c\.accuracy < 0 \|\| c\.accuracy > NEAR_ROUGH_M\)/);
+  assert.match(code, /geo\.watchPosition\(nearFix, nearError, NEAR_OPTIONS\)/);
+  assert.match(code, /geo\.clearWatch\(near\.watch\)/);
+});
+
+// The page's own script, run against a stand-in document, Leaflet, fetch, and
+// the browser's location and storage. opts: stored (what localStorage holds),
+// storage ('broken': it throws; 'missing': there is none), noGeolocation.
+function runPage(opts) {
+  const o = opts || {};
   const byId = {};
   const el = (tag, id) => {
     const e = {
@@ -1090,6 +1404,7 @@ function runPage() {
       contains(x) { for (let n = x; n; n = n.parent) if (n === this) return true; return false; },
       focus() {},
       setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
     };
     e.classList = {
       toggle: (c, on) => {
@@ -1102,7 +1417,8 @@ function runPage() {
     };
     return e;
   };
-  for (const id of ['map', 'scale', 'list', 'empty', 'fit', 'status', 'statusText', 'age', 'sNow', 'sHeard', 'sHigh']) byId[id] = el('div', id);
+  for (const id of ['map', 'scale', 'list', 'empty', 'nopos', 'fit', 'near', 'nearNote', 'status', 'statusText', 'age',
+    'sNow', 'sHeard', 'sHigh', 'sRate']) byId[id] = el('div', id);
   const document = {
     hidden: false, activeElement: null, listeners: {},
     getElementById: (id) => byId[id] || null,
@@ -1110,63 +1426,84 @@ function runPage() {
     addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); },
   };
   const layers = new Set();
-  const lf = { tiles: [], markers: [], views: [] };
+  const lf = { tiles: [], markers: [], dots: [], trails: [], views: [], pans: [], fits: [] };
   const layer = (extra) => Object.assign({ addTo() { layers.add(this); return this; }, remove() { layers.delete(this); } }, extra);
   const map = {
     setView(c, z) { lf.views.push({ c, z }); return map; },
     getBoundsZoom: () => 6.5,
     getZoom: () => 6.5,
     hasLayer: (l) => layers.has(l),
-    panTo() {},
-    fitBounds() {},
+    panTo(c) { lf.pans.push(c); },
+    fitBounds(b) { lf.fits.push(b); },
   };
   const L = {
     map: () => map,
     latLngBounds: (pts) => ({ pts, pad() { return this; } }),
     tileLayer: (url, opts) => { const t = layer({ url, opts }); lf.tiles.push(t); return t; },
-    circleMarker: (ll) => layer({ ll, bindTooltip() { return this; } }),
-    polyline: () => layer({ pts: [], addLatLng(p) { this.pts.push(p); }, getLatLngs() { return this.pts; }, setLatLngs(p) { this.pts = p; }, setStyle(s) { this.lineStyle = s; } }),
+    circleMarker: (ll) => { const d = layer({ ll, bindTooltip() { return this; } }); lf.dots.push(d); return d; },
+    polyline: (pts, opts) => {
+      const t = layer({ pts: [], opts, addLatLng(p) { this.pts.push(p); }, getLatLngs() { return this.pts; }, setLatLngs(p) { this.pts = p; }, setStyle(s) { this.lineStyle = s; } });
+      lf.trails.push(t);
+      return t;
+    },
     divIcon: (o) => o,
     marker: (ll) => {
       const elem = el('div');
       const svg = elem.appendChild(el('svg'));
       svg.appendChild(el('path'));
       const mk = layer({
-        ll, tip: '', elem,
+        ll, tip: '', elem, z: 0,
         getElement: () => (layers.has(mk) ? elem : null),
         bindTooltip() { return this; },
         on() { return this; },
         setLatLng(p) { this.ll = p; return this; },
         getLatLng() { return this.ll; },
         setTooltipContent(h) { this.tip = h; return this; },
+        setZIndexOffset(z) { this.z = z; return this; },
       });
       lf.markers.push(mk);
       return mk;
     },
   };
+  // the browser's location (the test calls a watch's ok or fail) and storage
+  const geo = {
+    watches: [], cleared: [],
+    watchPosition(ok, fail, options) { geo.watches.push({ ok, fail, options }); return geo.watches.length; },
+    clearWatch(id) { geo.cleared.push(id); },
+  };
+  const stored = new Map(o.stored || []);
+  const sets = [];
+  const reads = [];
+  const storage = o.storage === 'broken'
+    ? { getItem() { throw new Error('SecurityError'); }, setItem() { throw new Error('SecurityError'); } }
+    : { getItem: (k) => { reads.push(k); return stored.has(k) ? stored.get(k) : null; }, setItem: (k, v) => { sets.push([k, String(v)]); stored.set(k, String(v)); } };
   let clock = Date.now();
   class PageDate extends Date { static now() { return clock; } }
   const answers = [];
   const asked = [];
   const timeouts = [];
   const intervals = [];
+  const inits = [];
   const sandbox = {
     document, L, Date: PageDate, console,
-    fetch: async (u) => { asked.push(u); const a = answers.shift(); if (a instanceof Error) throw a; return a; },
+    navigator: o.noGeolocation ? {} : { geolocation: geo },
+    fetch: async (u, init) => { asked.push(u); inits.push(init); const a = answers.shift(); if (a instanceof Error) throw a; return a; },
     setTimeout: (f, ms) => { timeouts.push({ f, ms }); return timeouts.length; },
     setInterval: (f, ms) => { intervals.push({ f, ms }); return intervals.length; },
   };
+  if (o.storage !== 'missing') sandbox.localStorage = storage;
   const script = PAGE.match(/<script>\n([\s\S]*?)<\/script>/)[1];
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
   return {
-    byId, document, lf, layers, answers, asked, timeouts, intervals, settle,
+    byId, document, lf, layers, answers, asked, inits, timeouts, intervals, settle, geo, stored, sets, reads,
     start: async () => { vm.runInNewContext(script, sandbox); await settle(); },
     next: async () => { const t = timeouts.shift(); t.f(); await settle(); },
     advance: (ms) => { clock += ms; },
     now: () => clock,
+    click: (id) => { for (const f of byId[id].listeners.click || []) f(); },
     rows: () => byId.list.children.map((li) => ({
       name: li.querySelector('.name').textContent, alt: li.querySelector('.alt').textContent,
-      what: li.querySelector('.what').textContent, meta: li.querySelector('.meta').innerHTML,
+      what: li.querySelector('.what').textContent, meta: li.querySelector('.meta').innerHTML, cls: li.className,
     })),
   };
 }
@@ -1202,7 +1539,7 @@ test('the page shows the planes it is sent, on the server clock, and says plainl
   assert.equal(rows[1].what, 'C-FAAA · No details for this one yet', 'a Canadian registration from the address when nothing is known');
   assert.equal(rows[2].what, 'No details for this one yet');
   assert.match(rows[0].meta, /450 kt/);
-  assert.match(rows[0].meta, /<span class="chip alert">Emergency \(7700\)<\/span>/);
+  assert.match(rows[0].meta, /^<span class="badge">7700 emergency<\/span>/);
   assert.match(rows[0].meta, /position 6 s old/);
   assert.match(rows[1].meta, /\d+ km from YQM/);
   assert.match(rows[2].meta, /<span>0 km from YQM<\/span>/);
@@ -1296,4 +1633,561 @@ test('the page and the sender agree on the Canadian registration from the addres
   assert.deepEqual(hexes.map(mark), py);
   assert.equal(mark('c00001'), 'C-FAAA');
   assert.equal(mark('c044a9'), 'C-GAAA');
+});
+
+// ── the page: paths, signals a minute, squawks, the count without a position ─
+test('each plane draws its path while the page is open: a thin line in its altitude colour, 900 points at most, gone with the plane', async () => {
+  const page = runPage();
+  const server = page.now();
+  const at = (lat, lon, alt, extra) => Object.assign({ hex: 'c00001', flight: 'TEST12', lat, lon, alt_baro: alt, seen_pos: 1 }, extra);
+  const send = (aircraft) => page.answers.push(answer({ now: server / 1000, receiver: 'on', aircraft }, server));
+  send([at(46.0, -64.0, 23000)]);
+  await page.start();
+  for (const [lat, lon] of [[46.01, -64.01], [46.01, -64.01], [46.02, -64.02]]) {
+    send([at(lat, lon, 23000)]);
+    await page.next();
+  }
+  assert.equal(page.lf.trails.length, 1, 'one line for the plane');
+  const trail = page.lf.trails[0];
+  assert.deepEqual(JSON.parse(JSON.stringify(trail.pts)), [[46.0, -64.0], [46.01, -64.01], [46.02, -64.02]], 'a point for each new position, none for one heard again');
+  assert.ok(page.layers.has(trail), 'on the map');
+  assert.ok(trail.opts.weight <= 2 && trail.opts.interactive === false, 'thin, and never in the way of a click');
+  assert.equal(trail.lineStyle.color, '#63d98f', 'the colour of 23,000 ft');
+  send([at(46.03, -64.03, 35000)]);
+  await page.next();
+  assert.equal(trail.lineStyle.color, '#5cb3ff', 'the colour follows the altitude');
+  // a long flight: the last 900 points
+  for (let i = 1; i <= 905; i++) {
+    send([at(46.03 + i / 1000, -64.03, 35000)]);
+    await page.next();
+  }
+  assert.equal(trail.pts.length, 900);
+  assert.deepEqual(JSON.parse(JSON.stringify(trail.pts[899])), [46.03 + 905 / 1000, -64.03], 'the newest kept');
+  assert.deepEqual(JSON.parse(JSON.stringify(trail.pts[0])), [46.03 + 6 / 1000, -64.03], 'the oldest dropped');
+  // the plane leaves the list: its line goes with it, and another plane has its own
+  send([at(45.5, -63.5, 10000, { hex: 'c00002', flight: 'TEST34' })]);
+  await page.next();
+  assert.equal(page.layers.has(trail), false, 'its line is gone');
+  assert.equal(page.lf.trails.length, 2);
+  assert.ok(page.layers.has(page.lf.trails[1]));
+  // and when the data is old, every line goes with every plane
+  page.advance(125000);
+  page.intervals[0].f();
+  assert.equal(page.layers.has(page.lf.trails[1]), false);
+});
+
+test('signals a minute: the number the receiver computer sends, shown only while the data is live; a message counter is never turned into one', async () => {
+  const page = runPage();
+  let t = page.now();  // the receiver clock and the server clock, in ms
+  const send = (extra) => page.answers.push(answer(Object.assign({ now: t / 1000, receiver: 'on', aircraft: [] }, extra), t));
+  const rate = () => page.byId.sRate.textContent;
+  send({ messages: 100000 });
+  await page.start();
+  assert.equal(rate(), '–', 'no rate sent: none shown');
+  for (const messages of [100300, 101200, 107800]) {
+    t += 12000; send({ messages }); await page.next();
+    assert.equal(rate(), '–', 'a counter in the list is never worked into a rate on the page');
+  }
+  t += 3000; send({ rate: 2400 }); await page.next();
+  assert.equal(rate(), '2,400');
+  t += 3000; send({ rate: 2400, messages: 999999 }); await page.next();
+  assert.equal(rate(), '2,400', 'as sent, whatever else the list holds');
+  for (const [extra, want] of [[{ rate: 0 }, '0'], [{ rate: 12345.6 }, '12,346'], [{ rate: '2400' }, '–'], [{ rate: -100 }, '–'],
+    [{ rate: null }, '–'], [{}, '–'], [{ rate: 2400, receiver: 'off' }, '–']]) {
+    t += 3000; send(extra); await page.next();
+    assert.equal(rate(), want, JSON.stringify(extra));
+  }
+  t += 3000; send({ rate: 2400 }); await page.next();
+  assert.equal(rate(), '2,400');
+  // data two minutes old is not now
+  page.advance(125000);
+  page.intervals[0].f();
+  assert.equal(rate(), '–');
+  // and the page reads no counter at all
+  const code = PAGE.match(/<script>\n([\s\S]*?)<\/script>/)[1];
+  assert.doesNotMatch(code, /\.messages\b|messages\]/);
+});
+
+test('a squawk shows in its row; 7500, 7600 and 7700 get a red badge, go first, and get a red ring on the map', async () => {
+  const page = runPage();
+  const server = page.now();
+  const plane = (hex, alt, squawk, extra) => Object.assign({ hex, flight: 'T' + hex.slice(-3), lat: 46.2, lon: -64.2, alt_baro: alt, seen_pos: 1 },
+    squawk === undefined ? {} : { squawk }, extra);
+  page.answers.push(answer({ now: server / 1000, receiver: 'on', aircraft: [
+    plane('c00010', 30000, '7103'),
+    plane('c00011', 2000, '7700'),
+    plane('c00012', 1000, '7600'),
+    plane('c00013', 500, '7500'),
+    plane('c00014', 25000, '7A00'),
+    plane('c00015', 20000, 7700),
+    plane('c00016', 15000, '7700\n'),
+    plane('c00017', 12000, '1200', { emergency: 'lifeguard' }),
+    plane('c00018', 11000, undefined, { emergency: 'constructor' }),
+  ] }, server));
+  await page.start();
+  const rows = page.rows();
+  assert.deepEqual(rows.map((r) => r.name), ['T011', 'T012', 'T013', 'T010', 'T014', 'T015', 'T016', 'T017', 'T018'],
+    'the emergencies first (the highest first among them), then the rest, highest first');
+  assert.match(rows[0].meta, /^<span class="badge">7700 emergency<\/span>/);
+  assert.match(rows[1].meta, /^<span class="badge">7600 radio failure<\/span>/);
+  assert.match(rows[2].meta, /^<span class="badge">7500 hijack<\/span>/);
+  for (const r of rows.slice(0, 3)) {
+    assert.match(r.cls, /\balert\b/, r.name);
+    assert.doesNotMatch(r.meta, /squawk/, r.name + ': the badge says the code, once');
+  }
+  for (const r of rows.slice(3)) {
+    assert.doesNotMatch(r.cls, /\balert\b/, r.name);
+    assert.doesNotMatch(r.meta, /badge/, r.name);
+  }
+  assert.match(rows[3].meta, /<span>squawk 7103<\/span>/);
+  for (const r of rows.slice(4, 7)) assert.doesNotMatch(r.meta, /squawk/, r.name + ': not four octal digits, not shown');
+  assert.match(rows[7].meta, /<span>squawk 1200<\/span><span class="chip alert">Medical flight<\/span>/);
+  assert.doesNotMatch(rows[8].meta, /chip|function/, 'a state the page does not know is not shown');
+  // the map: a red ring and the badge in the tag, above the other planes
+  const mk = (name) => page.lf.markers.find((m) => m.tip.startsWith('<b>' + name + '</b>'));
+  for (const [name, text] of [['T011', '7700 emergency'], ['T012', '7600 radio failure'], ['T013', '7500 hijack']]) {
+    assert.match(mk(name).elem.className, /\balert\b/, name);
+    assert.equal(mk(name).z, 1000, name);
+    assert.ok(mk(name).tip.endsWith('<em>' + text + '</em>'), name);
+  }
+  for (const name of ['T010', 'T014', 'T015', 'T016', 'T017', 'T018']) {
+    assert.doesNotMatch(mk(name).elem.className, /\balert\b/, name);
+    assert.equal(mk(name).z, 0, name);
+    assert.doesNotMatch(mk(name).tip, /<em>/, name);
+  }
+  // the squawk changes back: the marks go, and the usual order returns
+  page.answers.push(answer({ now: server / 1000 + 3, receiver: 'on', aircraft: [plane('c00011', 2000, '7103'), plane('c00010', 30000, '7103')] }, server + 3000));
+  await page.next();
+  assert.deepEqual(page.rows().map((r) => r.name), ['T010', 'T011']);
+  assert.doesNotMatch(page.rows()[1].cls, /alert/);
+  assert.match(page.rows()[1].meta, /<span>squawk 7103<\/span>/);
+  assert.doesNotMatch(mk('T011').elem.className, /alert/);
+  assert.equal(mk('T011').z, 0);
+  assert.doesNotMatch(mk('T011').tip, /<em>/);
+});
+
+test('the planes heard without a position are counted under the list, as a number only', async () => {
+  const page = runPage();
+  let server = page.now();
+  const one = [{ hex: 'c00001', flight: 'TEST12', lat: 46.2, lon: -64.2, alt_baro: 23000, seen_pos: 1 }];
+  const send = (extra, aircraft) => page.answers.push(answer(Object.assign({ now: server / 1000, receiver: 'on', aircraft }, extra), server));
+  send({ nopos: 3 }, one);
+  await page.start();
+  assert.equal(page.byId.nopos.hidden, false);
+  assert.equal(page.byId.nopos.textContent, '+ 3 heard without a position');
+  for (const [extra, aircraft, want] of [
+    [{ nopos: 1 }, one, '+ 1 heard without a position'],
+    [{ nopos: 1234 }, one, '+ 1,234 heard without a position'],
+    [{ nopos: 3 }, [], '3 planes heard without a position'],
+    [{ nopos: 1 }, [], '1 plane heard without a position'],
+    [{ nopos: 0 }, one, null],
+    [{}, one, null],
+    [{ nopos: '3' }, one, null],
+    [{ nopos: -2 }, one, null],
+    [{ nopos: 3, receiver: 'off' }, [], null],
+  ]) {
+    server += 3000;
+    send(extra, aircraft);
+    await page.next();
+    const label = JSON.stringify(extra) + ', ' + aircraft.length + ' on the map';
+    assert.equal(page.byId.nopos.hidden, want === null, label);
+    assert.equal(page.byId.nopos.textContent, want === null ? '' : want, label);
+  }
+  // when the data gets old, it goes with the planes
+  server += 3000;
+  send({ nopos: 3 }, one);
+  await page.next();
+  assert.equal(page.byId.nopos.hidden, false);
+  page.advance(125000);
+  page.intervals[0].f();
+  assert.equal(page.byId.nopos.hidden, true);
+  assert.equal(page.byId.sNow.textContent, '0');
+});
+
+// ── Near me ─────────────────────────────────────────────────────────────────
+// A viewer at a spot no plane, airport or view shares, so its digits can be
+// looked for in everything the page sends, keeps and draws. Its square (0.05
+// degrees on a side) runs from 46.30 to 46.35 north and from 64.60 to 64.55
+// west; the page measures from the middle of it, SQ, and never from ME.
+const ME = { latitude: 46.31234, longitude: -64.56789, accuracy: 900 };
+const SQ = [46.325, -64.575];
+const AROUND = (hex, flight, alt, dlat, dlon) => ({ hex, flight, lat: SQ[0] + dlat, lon: SQ[1] + (dlon || 0), alt_baro: alt, seen_pos: 1 });
+const UNAVAILABLE = 'Your location is not available, so distances stay from Moncton airport.';
+const SCREENSHOT = 'Rough distances from where you are. Turn this off before you share a screenshot.';
+const BAND_TEXTS = ['under 10 km', '10–25 km', '25–50 km', '50–100 km', 'over 100 km'];
+const whereOf = (r) => r.meta.match(/<span>([^<]* (?:from YQM|from you|of you))<\/span>/)[1];
+
+test('Near me: on a click, bands from the viewer square, the nearest band first and the highest first in it; off again, from YQM', async () => {
+  const page = runPage();
+  let server = page.now();
+  const aircraft = [
+    AROUND('c00001', 'HIGH1', 37000, 1, 0.0004),     // 111 km
+    AROUND('c00002', 'LOW2', 3000, 0.1, 0.0004),     // 11 km
+    AROUND('c00003', 'MID3', 20000, -0.5, 0.0004),   // 56 km
+    AROUND('c00004', 'NEAR4', 9000, 0.05, 0.0004),   // 5.6 km
+    AROUND('c00005', 'NEAR5', 12000, -0.07, 0.0004), // 7.8 km
+  ];
+  page.answers.push(answer({ now: server / 1000, receiver: 'on', aircraft }, server));
+  await page.start();
+  const names = () => page.rows().map((r) => r.name);
+  const where = () => page.rows().map(whereOf);
+  const fromYqm = () => where().every((w) => / km from YQM$/.test(w));
+  assert.deepEqual(names(), ['HIGH1', 'MID3', 'NEAR5', 'NEAR4', 'LOW2'], 'highest first');
+  assert.ok(fromYqm());
+  assert.equal(page.byId.near.textContent, 'Near me');
+  assert.equal(page.byId.near.getAttribute('aria-pressed'), 'false');
+  assert.equal(page.byId.nearNote.hidden, true);
+  assert.equal(page.geo.watches.length, 0, 'nothing is asked before a click');
+
+  page.click('near');
+  assert.equal(page.geo.watches.length, 1);
+  const w = page.geo.watches[0];
+  assert.equal(w.options.enableHighAccuracy, false, 'a rough location is enough');
+  assert.equal(w.options.maximumAge, 60000, 'a reading up to a minute old will do');
+  assert.equal(page.byId.near.textContent, 'Finding you…');
+  assert.equal(page.byId.near.getAttribute('aria-pressed'), 'true');
+  assert.ok(fromYqm(), 'from YQM until the location comes');
+  assert.equal(page.byId.nearNote.hidden, true);
+
+  w.ok({ coords: ME, timestamp: 1 });
+  assert.equal(page.byId.near.textContent, 'Near me: on');
+  assert.deepEqual(names(), ['NEAR5', 'NEAR4', 'LOW2', 'MID3', 'HIGH1'],
+    'the nearest band first; in a band the highest first, so NEAR5 (7.8 km) goes before NEAR4 (5.6 km)');
+  assert.deepEqual(where(), ['under 10 km from you', 'under 10 km from you', '10–25 km from you', '50–100 km from you', 'over 100 km from you']);
+  // while it is on, one line next to the button says what a screenshot carries
+  assert.equal(page.byId.nearNote.hidden, false);
+  assert.equal(page.byId.nearNote.textContent, SCREENSHOT);
+  // the next list keeps it; a reading elsewhere in the same square changes nothing
+  server += 3000;
+  page.answers.push(answer({ now: server / 1000, receiver: 'on', aircraft }, server));
+  await page.next();
+  const before = JSON.stringify(page.rows());
+  w.ok({ coords: { latitude: ME.latitude + 0.02, longitude: ME.longitude - 0.02, accuracy: 900 } });
+  assert.equal(JSON.stringify(page.rows()), before, 'the same square: the same rows');
+  // well into another square, 0.6 degrees north: its middle is at 46.925
+  w.ok({ coords: { latitude: ME.latitude + 0.6, longitude: ME.longitude, accuracy: 900 } });
+  assert.deepEqual(names(), ['HIGH1', 'NEAR5', 'NEAR4', 'LOW2', 'MID3']);
+  assert.deepEqual(where(), ['25–50 km from you', '50–100 km from you', '50–100 km from you', '50–100 km from you', 'over 100 km from you']);
+  // an emergency still goes first
+  server += 3000;
+  page.answers.push(answer({ now: server / 1000, receiver: 'on', aircraft: aircraft.concat([Object.assign(AROUND('c00006', 'FAR6', 9000, -3, 0.0004), { squawk: '7700' })]) }, server));
+  await page.next();
+  assert.deepEqual(names(), ['FAR6', 'HIGH1', 'NEAR5', 'NEAR4', 'LOW2', 'MID3']);
+
+  // off: from YQM again, in the usual order, the watch stopped, the line gone
+  page.click('near');
+  assert.deepEqual(page.geo.cleared, [1]);
+  assert.deepEqual(names(), ['FAR6', 'HIGH1', 'MID3', 'NEAR5', 'NEAR4', 'LOW2']);
+  assert.ok(fromYqm());
+  assert.equal(page.byId.near.textContent, 'Near me');
+  assert.equal(page.byId.near.getAttribute('aria-pressed'), 'false');
+  assert.equal(page.byId.nearNote.hidden, true);
+  // a reading that still comes in is not used
+  w.ok({ coords: ME });
+  assert.ok(fromYqm());
+  assert.equal(page.byId.near.textContent, 'Near me');
+  // a click while it is still finding the viewer turns it off again
+  page.click('near');
+  page.click('near');
+  assert.deepEqual(page.geo.cleared, [1, 2]);
+  assert.equal(page.byId.near.textContent, 'Near me');
+  assert.deepEqual(page.sets, [], 'nothing kept');
+});
+
+test('Near me: a screenshot shows no more than the square: from anywhere in it, the same rows in the same order, with no direction', async () => {
+  // 40 planes within about 150 km, placed by a fixed sequence
+  let seed = 11;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const aircraft = [];
+  const alt = {};
+  for (let i = 0; i < 40; i++) {
+    const d = 1.35 * Math.sqrt(rnd());
+    const b = 2 * Math.PI * rnd();
+    const a = AROUND('c1' + String(i).padStart(4, '0'), 'P' + i, 1000 + Math.floor(rnd() * 39) * 1000, d * Math.cos(b), d * Math.sin(b) / 0.69);
+    alt[a.flight] = a.alt_baro;
+    aircraft.push(a);
+  }
+  const screenshot = async (latitude, longitude) => {
+    const page = runPage();
+    page.answers.push(answer({ now: page.now() / 1000, receiver: 'on', aircraft }, page.now()));
+    await page.start();
+    page.click('near');
+    page.geo.watches[0].ok({ coords: { latitude, longitude, accuracy: 50 } });
+    assert.equal(page.byId.near.textContent, 'Near me: on');
+    return page.rows().map((r) => [r.name, r.alt, r.what, r.meta].join(' | '));
+  };
+  // the corners, the middle of each edge, the middle, and ME: all in the one square
+  const spots = [[46.3005, -64.5995], [46.3005, -64.5505], [46.3495, -64.5995], [46.3495, -64.5505],
+    [46.3005, -64.575], [46.3495, -64.575], [46.325, -64.5995], [46.325, -64.5505], [46.325, -64.575], [ME.latitude, ME.longitude]];
+  const first = await screenshot(...spots[0]);
+  for (const s of spots.slice(1)) assert.deepEqual(await screenshot(...s), first, String(s));
+  // what it shows: a band each, no direction, the nearest band first and the highest first in a band
+  const rows = first.map((row) => row.split(' | '));
+  const bands = rows.map((r) => BAND_TEXTS.indexOf(r[3].match(/<span>([^<]*) from you<\/span>/)[1]));
+  assert.ok(bands.every((b) => b >= 0), 'every distance is one of the bands');
+  assert.ok(new Set(bands).size >= 4, 'the planes fall in several bands');
+  for (const r of rows) assert.doesNotMatch(r[3], /\b(?:N|NE|E|SE|S|SW|W|NW) of you|of you|<span>\d[\d,]* km from you/, r[0] + ': no direction, no exact distance');
+  for (let i = 1; i < rows.length; i++) {
+    assert.ok(bands[i] >= bands[i - 1], 'nearest band first: ' + rows[i][0]);
+    if (bands[i] === bands[i - 1]) assert.ok(alt[rows[i][0]] <= alt[rows[i - 1][0]], 'the highest first in a band: ' + rows[i][0]);
+  }
+});
+
+test('Near me: readings that waver across the edge of a square do not move it; one well into the next square does', async () => {
+  // a plane 9.5 km south of the middle of the viewer square: under 10 km from
+  // it, and 15 km from the middle of the square north of it
+  const page = runPage();
+  page.answers.push(answer({ now: page.now() / 1000, receiver: 'on', aircraft: [AROUND('c00001', 'TEST12', 23000, -0.085, 0.0004)] }, page.now()));
+  await page.start();
+  page.click('near');
+  const w = page.geo.watches[0];
+  const at = (latitude) => { w.ok({ coords: { latitude, longitude: ME.longitude, accuracy: 50 } }); return whereOf(page.rows()[0]); };
+  assert.equal(at(46.3499), 'under 10 km from you', 'just inside the top edge');
+  for (const lat of [46.3501, 46.3499, 46.3520, 46.3349, 46.3599]) {
+    assert.equal(at(lat), 'under 10 km from you', lat + ': across the edge and back, up to 1 km past it, it stays');
+  }
+  assert.equal(at(46.3610), '10–25 km from you', 'well into the next square: it moves');
+  assert.equal(at(46.3401), '10–25 km from you', 'back across the edge by less than the margin: it stays');
+  assert.equal(at(46.3380), 'under 10 km from you', 'well back: it moves back');
+});
+
+test('Near me: refused or with no location, it says so in one line and stays off; after a fix, only a refusal ends it', async () => {
+  const listOf = (page) => page.answers.push(answer({ now: page.now() / 1000, receiver: 'on', aircraft: [AROUND('c00001', 'TEST12', 23000, 0.1, 0.0004)] }, page.now()));
+  for (const code of [1, 2, 3]) {
+    const page = runPage();
+    listOf(page);
+    await page.start();
+    page.click('near');
+    page.geo.watches[0].fail({ code, message: 'no' });
+    const label = 'error code ' + code;
+    assert.equal(page.byId.nearNote.hidden, false, label);
+    assert.equal(page.byId.nearNote.textContent, UNAVAILABLE, label);
+    assert.equal(page.byId.near.textContent, 'Near me', label);
+    assert.equal(page.byId.near.getAttribute('aria-pressed'), 'false', label);
+    assert.deepEqual(page.geo.cleared, [1], label + ': the watch stopped');
+    assert.match(page.rows()[0].meta, / km from YQM</, label);
+    assert.deepEqual(page.sets, [], label + ': nothing kept');
+    // a click asks again, and the line goes
+    page.click('near');
+    assert.equal(page.geo.watches.length, 2, label);
+    assert.equal(page.byId.nearNote.hidden, true, label);
+    assert.equal(page.byId.nearNote.textContent, '', label);
+  }
+  // a browser with no location at all
+  const none = runPage({ noGeolocation: true });
+  listOf(none);
+  await none.start();
+  none.click('near');
+  assert.equal(none.byId.nearNote.hidden, false);
+  assert.equal(none.byId.nearNote.textContent, UNAVAILABLE);
+  assert.equal(none.byId.near.textContent, 'Near me');
+  assert.match(none.rows()[0].meta, / km from YQM</);
+  // after a first fix: a slow or missing reading keeps the last one, a refusal ends it
+  const on = runPage();
+  listOf(on);
+  await on.start();
+  on.click('near');
+  on.geo.watches[0].ok({ coords: ME });
+  on.geo.watches[0].fail({ code: 3, message: 'timeout' });
+  on.geo.watches[0].fail({ code: 2, message: 'unavailable' });
+  assert.equal(on.byId.near.textContent, 'Near me: on');
+  assert.match(on.rows()[0].meta, /<span>10–25 km from you<\/span>/);
+  assert.equal(on.byId.nearNote.textContent, SCREENSHOT);
+  on.geo.watches[0].fail({ code: 1, message: 'denied' });
+  assert.equal(on.byId.near.textContent, 'Near me');
+  assert.equal(on.byId.nearNote.textContent, UNAVAILABLE);
+  assert.match(on.rows()[0].meta, / km from YQM</);
+  assert.deepEqual(on.sets, []);
+});
+
+test('Near me: a reading rougher than 3 km is not used: before a good one it says so and goes off; after one, the last good one stays', async () => {
+  const ROUGH = 'Your device’s location is too rough (over 3 km), so distances stay from Moncton airport.';
+  const start = async () => {
+    const page = runPage();
+    page.answers.push(answer({ now: page.now() / 1000, receiver: 'on', aircraft: [AROUND('c00001', 'TEST12', 23000, 0.1, 0.0004)] }, page.now()));
+    await page.start();
+    page.click('near');
+    return page;
+  };
+  // rougher than 3 km, or saying nothing of it (a desktop placed by its internet address)
+  for (const accuracy of [3001, 25000, undefined, null, NaN, -1, '50']) {
+    const page = await start();
+    page.geo.watches[0].ok({ coords: { latitude: ME.latitude, longitude: ME.longitude, accuracy } });
+    const label = 'accuracy ' + String(accuracy);
+    assert.equal(page.byId.near.textContent, 'Near me', label);
+    assert.equal(page.byId.near.getAttribute('aria-pressed'), 'false', label);
+    assert.equal(page.byId.nearNote.hidden, false, label);
+    assert.equal(page.byId.nearNote.textContent, ROUGH, label);
+    assert.deepEqual(page.geo.cleared, [1], label + ': the watch stopped');
+    assert.match(page.rows()[0].meta, / km from YQM</, label);
+    // a click asks again, and the line goes
+    page.click('near');
+    assert.equal(page.geo.watches.length, 2, label);
+    assert.equal(page.byId.nearNote.hidden, true, label);
+  }
+  // 3 km or better is used
+  for (const accuracy of [0, 65, 2999, 3000]) {
+    const page = await start();
+    page.geo.watches[0].ok({ coords: { latitude: ME.latitude, longitude: ME.longitude, accuracy } });
+    assert.equal(page.byId.near.textContent, 'Near me: on', 'accuracy ' + accuracy);
+    assert.match(page.rows()[0].meta, /<span>10–25 km from you<\/span>/);
+  }
+  // after a good one: a rough one, even far away, keeps the last good square; a good one moves it
+  const page = await start();
+  const w = page.geo.watches[0];
+  w.ok({ coords: ME });
+  w.ok({ coords: { latitude: ME.latitude + 0.6, longitude: ME.longitude, accuracy: 20000 } });
+  assert.equal(page.byId.near.textContent, 'Near me: on');
+  assert.match(page.rows()[0].meta, /<span>10–25 km from you<\/span>/);
+  assert.equal(page.byId.nearNote.textContent, SCREENSHOT);
+  w.ok({ coords: { latitude: ME.latitude + 0.6, longitude: ME.longitude, accuracy: 100 } });
+  assert.match(page.rows()[0].meta, /<span>50–100 km from you<\/span>/);
+});
+
+test('Near me: nothing is remembered: it starts off on every visit, whatever the storage holds, and never reads or writes it', async () => {
+  const start = async (opts) => {
+    const page = runPage(opts);
+    page.answers.push(answer({ now: page.now() / 1000, receiver: 'on', aircraft: [AROUND('c00001', 'TEST12', 23000, 0.1, 0.0004)] }, page.now()));
+    await page.start();
+    return page;
+  };
+  for (const stored of [[['planes-near-me', 'on']], [['planes-near-me', 'off']], []]) {
+    const page = await start({ stored });
+    const label = JSON.stringify(stored);
+    assert.equal(page.geo.watches.length, 0, label + ': never asked without a click');
+    assert.equal(page.byId.near.textContent, 'Near me', label);
+    page.click('near');
+    page.geo.watches[0].ok({ coords: ME });
+    assert.equal(page.byId.near.textContent, 'Near me: on', label);
+    page.click('near');
+    assert.equal(page.byId.near.textContent, 'Near me', label);
+    assert.deepEqual(page.reads, [], label + ': nothing read');
+    assert.deepEqual(page.sets, [], label + ': nothing written');
+  }
+  // storage that throws, or none at all (a private window): the same
+  for (const storage of ['broken', 'missing']) {
+    const page = await start({ storage });
+    page.click('near');
+    page.geo.watches[0].ok({ coords: ME });
+    assert.equal(page.byId.near.textContent, 'Near me: on', storage);
+    page.click('near');
+    assert.equal(page.byId.near.textContent, 'Near me', storage);
+  }
+});
+
+test('Near me: the viewer location is never sent, kept, drawn or used to move the map', async () => {
+  const page = runPage();
+  let server = page.now();
+  const aircraft = [AROUND('c00001', 'HIGH1', 37000, 1, 0.0004), AROUND('c00002', 'LOW2', 3000, 0.1, 0.0004), AROUND('c00003', 'MID3', 20000, -0.5, 0.0004)];
+  const send = () => page.answers.push(answer({ now: server / 1000, receiver: 'on', rate: 2400, nopos: 2, aircraft }, server));
+  send();
+  await page.start();
+  page.click('near');
+  page.geo.watches[0].ok({ coords: ME });
+  for (let i = 0; i < 5; i++) {
+    server += 3000;
+    send();
+    await page.next();
+  }
+  // everything a viewer can do: pick a plane, show all, off and on again
+  page.byId.list.children[0].listeners.click[0]();
+  page.click('fit');
+  page.click('near');
+  page.click('near');
+  page.geo.watches[1].ok({ coords: ME });
+  server += 3000;
+  send();
+  await page.next();
+  assert.equal(page.byId.near.textContent, 'Near me: on');
+  // sent: the one request, with nothing added
+  assert.ok(page.asked.length >= 7 && page.asked.every((u) => u === '/now.json'), page.asked.join(' '));
+  for (const init of page.inits) assert.deepEqual(Object.keys(init).sort(), ['cache', 'credentials']);
+  // kept: nothing at all
+  assert.deepEqual(page.sets, []);
+  assert.deepEqual(page.reads, []);
+  assert.deepEqual([...page.stored.keys()], []);
+  // drawn: the planes, their paths and the five airports, and nothing at the viewer or its square
+  const drawn = JSON.stringify({
+    markers: page.lf.markers.map((m) => [m.ll, m.tip]), dots: page.lf.dots.map((d) => d.ll), trails: page.lf.trails.map((t) => t.pts),
+    views: page.lf.views, pans: page.lf.pans, fits: page.lf.fits,
+  });
+  for (const digits of ['46.3123', '64.5678', '46.325', '64.575']) assert.ok(!drawn.includes(digits), digits + ' is nowhere on the map');
+  assert.equal(page.lf.markers.length, 3, 'a marker for each plane, and none more');
+  assert.equal(page.lf.dots.length, 5, 'the five airports, and nothing more');
+  assert.equal(page.lf.views.length, 1, 'the first view only: the map is never moved to the viewer');
+  assert.ok(page.lf.pans.length === 1 && page.lf.fits.length === 1, 'moved only to a plane picked, and to show all');
+  // shown: bands only, never the location or the square
+  const shown = page.rows().map((r) => r.name + r.alt + r.what + r.meta).join(' ')
+    + ['sNow', 'sHeard', 'sHigh', 'sRate', 'nopos', 'near', 'nearNote', 'statusText', 'age'].map((id) => page.byId[id].textContent).join(' ');
+  assert.ok(!/46\.3[12]|64\.5[67]/.test(shown), 'the location is never printed');
+  assert.match(shown, /10–25 km from you/);
+});
+
+test('the page fits a 390 px phone, and its alert colours read clearly on its own dark look', () => {
+  const css = PAGE.match(/<style>([\s\S]*?)<\/style>/)[1];
+  const rule = (sel) => {
+    const m = css.match(new RegExp('(?:^|\\n)\\s*' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}'));
+    assert.ok(m, sel);
+    return m[1];
+  };
+  // four numbers two by two; four across only where the panel is 500 px wide or more
+  assert.match(rule('.stats'), /grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+  const four = [...css.matchAll(/@media ([^{]+)\{\s*\.stats \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\); \}\s*\}/g)];
+  assert.equal(four.length, 1);
+  assert.ok(Number((four[0][1].match(/min-width: (\d+)px/) || [])[1]) >= 480, four[0][1]);
+  // the buttons, the row details and long names wrap rather than push the page sideways
+  assert.match(rule('.actions'), /flex-wrap: wrap/);
+  assert.match(rule('.meta'), /flex-wrap: wrap/);
+  assert.match(rule('.name'), /overflow-wrap: anywhere/);
+  assert.match(css, /@media \(max-width: 760px\) \{\n {2}\.app \{ grid-template-columns: 1fr;/, 'one column on a phone');
+  assert.match(css, /\.empty, \.nopos, footer \{ padding-left: 16px; padding-right: 16px; \}/);
+  const rules = css.replace(/@media [^{]+\{/g, '');
+  assert.doesNotMatch(rules, /(?:^|[\s;{])(?:min-)?width: (?:[4-9]\d\d|\d{4,})px/, 'no width of 400 px or more');
+  assert.doesNotMatch(rules, /grid-template-columns:[^;]*\b(?:[4-9]\d\d|\d{4,})px/, 'no grid column of 400 px or more');
+  // contrast, from the page's own colours (WCAG relative luminance)
+  const tokens = Object.fromEntries([...css.match(/:root \{([^}]*)\}/)[1].matchAll(/--(\w+): (#[0-9a-f]{6});/g)].map((m) => [m[1], m[2]]));
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const lum = (c) => {
+    const [r, g, b] = c.map((v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const T = (name) => rgb(tokens[name]);
+  assert.deepEqual(rgb(tokens.bad), [255, 122, 102], 'the red of the alert row tint below');
+  assert.match(rule('.badge'), /background: var\(--bad\); color: var\(--ground\)/);
+  assert.match(rule('.leaflet-tooltip.tag em'), /background: var\(--bad\); color: var\(--ground\)/);
+  assert.ok(contrast(T('ground'), T('bad')) >= 4.5, 'the badge, in the row and on the map');
+  assert.ok(contrast(T('bad'), T('panel')) >= 4.5, 'red words on the panel');
+  for (const sel of ['.note', '.nopos']) assert.match(rule(sel), /color: var\(--muted\)/, sel);
+  assert.ok(contrast(T('muted'), T('panel')) >= 4.5, 'the Near me line and the line under the list');
+  assert.match(rule('#list li.alert'), /background: rgba\(255, 122, 102, 0\.08\); box-shadow: inset 3px 0 0 var\(--bad\)/);
+  const tint = T('panel').map((v, i) => v + (T('bad')[i] - v) * 0.08);
+  assert.ok(contrast(T('ink'), tint) >= 7 && contrast(T('muted'), tint) >= 4.5, 'the words of an alert row on its tint');
+  assert.match(rule('.btn[aria-pressed="true"]'), /color: var\(--select\)/);
+  assert.ok(contrast(T('select'), T('raise')) >= 4.5, 'Near me: on');
+});
+
+test('the panel leaves the list its rows on a laptop: the explanation folds into "About this map", only the credits always show', () => {
+  const footer = PAGE.match(/<footer>([\s\S]*?)<\/footer>/)[1];
+  const folded = footer.match(/<details>\s*<summary>About this map<\/summary>([\s\S]*?)<\/details>/);
+  assert.ok(folded, 'the explanation is in a details, under "About this map"');
+  assert.doesNotMatch(footer, /<details[^>]*\sopen\b/, 'closed until it is asked for');
+  // what always shows: the credits line (about 100 px in all, where the
+  // three paragraphs took about 300 and left a 730 px window two rows)
+  // the text between the tags, for comparing words (split, not a sanitiser)
+  const text = (html) => html.split(/<[^>]*>/).join('').replace(/\s+/g, ' ').trim();
+  const shown = text(footer.replace(folded[0], ''));
+  assert.equal(shown, 'Aircraft details: hexdb.io and Transport Canada’s Canadian Civil Aircraft Register. Map © OpenStreetMap contributors.');
+  // what it holds: where the positions come from, the numbers, the badge, and Near me
+  const about = text(folded[1]);
+  for (const words of ['no MLAT', 'Heard, 24 h', 'Signals/min', '7500, 7600 or 7700', 'Near me', 'never sent, saved or shown on the map',
+    'turn it off before you share']) {
+    assert.ok(about.includes(words), words);
+  }
+  // the summary reads as a control: the muted colour (4.5:1 or more on the panel) and a focus ring
+  const css = PAGE.match(/<style>([\s\S]*?)<\/style>/)[1];
+  assert.match(css, /\nfooter summary \{[^}]*cursor: pointer;[^}]*color: var\(--muted\);/);
+  assert.match(css, /\nfooter summary:focus-visible \{ outline: 2px solid var\(--select\);/);
+  // the list still takes what is left, and scrolls
+  assert.match(css, /\n#list \{[^}]*overflow-y: auto; flex: 1; \}/);
 });
