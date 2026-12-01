@@ -37569,7 +37569,8 @@ function _markInkEm(v) {
   var h = MARK_SIZE.ref * Math.pow(ar / 5, -MARK_SIZE.a) * Math.pow(d / 0.38, -MARK_SIZE.b);
   return Math.max(MARK_SIZE.min, Math.min(MARK_SIZE.max, h));
 }
-// the height of the file box of a lettering file, in em of the text beside it (1 when unknown)
+// the height of the file box of a lettering file, in em of the text beside it (1 when unknown);
+// the box is never taller than max, the most the row holds
 function _markK(src) {
   try {
     var p = String(src || '').split('#')[0].split('?')[0];
@@ -37577,7 +37578,7 @@ function _markK(src) {
     var h = _markInkEm(v);
     if (!(h > 0)) return 1;
     var th = v[2] > 0 ? v[2] : 1;
-    return Math.round(h / th * 10000) / 10000;
+    return Math.round(Math.min(MARK_SIZE.max, h / th) * 10000) / 10000;
   } catch (e) { return 1; }
 }
 function _markKStyle(src) {

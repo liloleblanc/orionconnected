@@ -152,14 +152,15 @@ test('each list draws every logo at one height, its factor written on the list; 
   const MOB = noComments(read('css/mobile-display.css'));
   const HL = noComments(read('css/hotel-list-card.css'));
   const FIDS_CSS = noComments(read('css/fids.css'));
-  // the departures and arrivals rows: 1em, the row text of the cell (which follows the tier), no factor;
-  // the slot of the lettering as wide as the widest mark of the board needs at that height
-  assert.match(DO, /#fidsTable \.td-airline \.fids-airline-wordmark,\s*#fidsTable \.td-airline \.fids-airline-lockup \{[^}]*--wm-w: calc\(max\(var\(--fids-wordmark-slot-w\), var\(--fids-wm-slot-need, 0px\)\) - \(var\(--fids-wordmark-slot-pad-x\) \* 2\)\);[^}]*height: 1em !important;\s*max-height: 1em !important;/);
+  // the departures and arrivals rows: each mark the height its own ink calls for, in em of the row
+  // text of the cell (which follows the tier), written on the img (--mark-em, _markK), no factor;
+  // the slot of the lettering as wide as the widest mark of the board needs at its height
+  assert.match(DO, /#fidsTable \.td-airline \.fids-airline-wordmark,\s*#fidsTable \.td-airline \.fids-airline-lockup \{[^}]*--wm-w: calc\(max\(var\(--fids-wordmark-slot-w\), var\(--fids-wm-slot-need, 0px\)\) - \(var\(--fids-wordmark-slot-pad-x\) \* 2\)\);[^}]*height: calc\(1em \* var\(--mark-em, 1\)\) !important;\s*max-height: calc\(var\(--fids-row-h, 58px\) - 6px\) !important;/);
   assert.match(DO, /#fidsTable \.td-airline \.fids-airline-wordmark-slot \{\s*width: max\(var\(--fids-wordmark-slot-w\), var\(--fids-wm-slot-need, 0px\)\) !important;/);
   // (the ceiling of the rows no longer holds a long mark to 198px: it is the slot)
   assert.match(DO, /max-width: max\(calc\(198px \* var\(--fids-tier-k, 1\)\), calc\(var\(--fids-wm-slot-need, 0px\) - \(var\(--fids-wordmark-slot-pad-x\) \* 2\)\)\) !important;/);
   assert.doesNotMatch(DO, /max-width: calc\(198px \* var\(--fids-tier-k, 1\)\) !important;/);
-  assert.match(FD, /#fidsTable \.td-airline \.fids-airline-wordmark \{\s*height: 1em;/);
+  assert.match(FD, /#fidsTable \.td-airline \.fids-airline-wordmark \{\s*height: calc\(1em \* var\(--mark-em, 1\)\);/);
   // the emblem square beside it: one square for every carrier (the tile box follows the row)
   assert.match(DO, /#fidsTable \.td-airline \.fids-airline-logo \.full-logo,[\s\S]{0,400}?width: calc\(var\(--fids-row-h, 58px\) - 4px\) !important;/);
   // the bars of the belt sign and the rows of the older belt screen
@@ -207,6 +208,7 @@ test('each list draws every logo at one height, its factor written on the list; 
 // ── 2. the factor of a list ────────────────────────────────────────────────
 const B = A.loadBoard(FC);
 const the = (n) => B.__the(n);
+const plainOf = (v) => JSON.parse(JSON.stringify(v));
 
 test('_logoListK: one factor for the whole list, set by its widest logo, never one logo alone, never under the floor', () => {
   const K = the('_logoListK');
@@ -425,7 +427,8 @@ function board(codes) {
     const src = wmSrc(WM[code], 'light');
     const r = ASPECT[src.split('?')[0]];
     assert.ok(r > 0, code + ': the shape of ' + src);
-    const won = cascade(code, 'fids-airline-wordmark', {});
+    // the height the board writes on the img from the file (_markKStyle)
+    const won = cascade(code, 'fids-airline-wordmark', { '--mark-em': { value: String(the('_markK')(src)), important: false } });
     const vars = {
       '--fids-tier-k': '1', '--fids-row-h': ROW_H + 'px', '--fids-wordmark-h': '30px', '--fids-wordmark-w': '245px',
       '--fids-wordmark-slot-w': BASE_SLOT + 'px', '--fids-wordmark-slot-pad-x': PAD + 'px',
@@ -439,60 +442,133 @@ function board(codes) {
     const w = Math.min(get('width', NaN), get('max-width', Infinity), slotW - 2 * PAD);
     // the art inside its box (object-fit: contain)
     const dh = Math.min(h, w / r);
-    return { code, r, box: { h, w }, h: dh, w: dh * r };
+    return { code, src, r, box: { h, w }, h: dh, w: dh * r };
   });
   return { airline, dest, need, slotW, marks, cols };
 }
 
-test('a board in a stand-in page: AIR CANADA, WESTJET and porter all the row text tall; the column makes the room', () => {
+test('a board in a stand-in page: every mark the size its own ink calls for, AIR CANADA no longer across the column', () => {
+  const K = the('_markK');
   const before = board(['WS', 'PD', 'F8']);
   const b = board(['AC', 'WS', 'PD']);
-  // ONE height, and that height is the row text: rule 1, the mark is never smaller than the text
-  for (const m of b.marks) assert.ok(Math.abs(m.h - ROW_TEXT) < 0.01, m.code + ' drawn ' + m.h.toFixed(2) + 'px tall, the row text is ' + ROW_TEXT);
-  // the widest ends inside its slot
-  for (const m of b.marks) assert.ok(m.w <= b.slotW - 2 * PAD + 0.5, m.code + ' ' + m.w.toFixed(1) + ' wide in ' + (b.slotW - 2 * PAD));
-  // the slot asks for AIR CANADA at 28px, and the airline column takes it from Destination, a third at most
-  assert.ok(Math.abs(b.need - (10.9834 * ROW_TEXT + 2 * PAD)) < 0.01, 'the slot needs ' + b.need);
-  assert.ok(b.airline > before.airline + 100, 'the airline column grows: ' + before.airline.toFixed(1) + ' -> ' + b.airline.toFixed(1));
-  assert.ok(before.dest - b.dest <= before.dest / 3 + 0.01, 'Destination gives a third at most: ' + before.dest.toFixed(1) + ' -> ' + b.dest.toFixed(1));
-  assert.ok(b.dest > 250, 'Destination keeps ' + b.dest.toFixed(1) + 'px');
+  const by = Object.fromEntries(b.marks.map((m) => [m.code, m]));
+  for (const m of b.marks) {
+    // drawn at its own height (its file box, so its ink is the height of the rule), whole in its slot
+    assert.ok(Math.abs(m.h - K(m.src) * ROW_TEXT) < 0.01, m.code + ' drawn ' + m.h.toFixed(2) + 'px tall, its rule says ' + (K(m.src) * ROW_TEXT).toFixed(2));
+    assert.ok(m.w <= b.slotW - 2 * PAD + 0.5, m.code + ' ' + m.w.toFixed(1) + ' wide in ' + (b.slotW - 2 * PAD));
+  }
+  // the long mark shorter, the short marks taller: AIR CANADA, then WESTJET, then porter
+  assert.ok(by.AC.h < by.WS.h && by.WS.h < by.PD.h, 'heights ' + [by.AC.h, by.WS.h, by.PD.h].map((h) => h.toFixed(1)).join(' < '));
+  // AIR CANADA is no longer the length of the column: within a fifth of the length of the others
+  assert.ok(by.AC.w < 170, 'AIR CANADA ' + by.AC.w.toFixed(1) + 'px long');
+  assert.ok(by.AC.w < 1.5 * by.WS.w, 'AIR CANADA ' + by.AC.w.toFixed(1) + ' against WESTJET ' + by.WS.w.toFixed(1));
+  // the slot asks for the widest mark at its height; every mark fits the slot the column has, so it keeps its width
+  assert.ok(Math.abs(b.need - (the('_fidsRowMarkRatio')('AC') * ROW_TEXT + 2 * PAD)) < 0.01, 'the slot needs ' + b.need);
+  assert.ok(b.need <= BASE_SLOT, 'AIR CANADA fits the slot as it is: ' + b.need.toFixed(1));
+  assert.equal(+b.airline.toFixed(2), +before.airline.toFixed(2), 'the airline column keeps its width');
+  assert.equal(+b.dest.toFixed(2), +before.dest.toFixed(2), 'Destination keeps its width');
   // nothing is capped on its own: the script sets the widths of the columns and one property of the table
   assert.deepEqual(Object.keys(before.cols[0].style.p).concat(Object.keys(b.cols[0].style.p)).filter((k) => k !== 'width'), []);
 });
 
-test('a board where every mark fits keeps its columns, and every mark the row text tall', () => {
+test('a board where every mark fits keeps its columns, and every mark at its own height', () => {
+  const K = the('_markK');
   const b = board(['WS', 'PD', 'F8']);
-  const hs = b.marks.map((m) => +m.h.toFixed(2));
-  assert.deepEqual(hs, [ROW_TEXT, ROW_TEXT, ROW_TEXT], 'every mark the row text tall: ' + hs.join(', '));
+  for (const m of b.marks) assert.ok(Math.abs(m.h - K(m.src) * ROW_TEXT) < 0.01, m.code + ' ' + m.h.toFixed(2));
   assert.ok(b.slotW <= BASE_SLOT, 'the slot keeps its own width');
 });
 
-test('a mark wider than Destination can make room for is drawn whole as wide as its slot, and takes no other mark down', () => {
+test('a mark longer than the slot (Boliviana) is drawn whole at the floor of the rule, and takes no other mark down', () => {
+  const K = the('_markK'), S = plainOf(the('MARK_SIZE')), INK = plainOf(the('LOGO_INK'));
   const b = board(['OB', 'AC', 'WS']);
   const by = Object.fromEntries(b.marks.map((m) => [m.code, m]));
-  // Boliviana (15.58 wide for 1 tall) needs 436px at 28px; Destination gives a third
-  assert.ok(by.OB.h < ROW_TEXT && by.OB.w <= b.slotW - 2 * PAD + 0.5, 'Boliviana whole in its slot: ' + by.OB.h.toFixed(2) + 'px tall');
-  assert.ok(by.OB.h > 20, 'and still bigger than the capitals of the row text: ' + by.OB.h.toFixed(2));
-  // every other mark keeps the row text
-  assert.ok(Math.abs(by.WS.h - ROW_TEXT) < 0.01, 'WESTJET ' + by.WS.h.toFixed(2));
-  assert.ok(Math.abs(by.AC.h - ROW_TEXT) < 0.01, 'AIR CANADA ' + by.AC.h.toFixed(2));
+  // Boliviana, fifteen and a half times as wide as tall: at the floor of the rule, its ink a little under half the row text
+  const obInk = by.OB.h * INK[by.OB.src.split('?')[0]][2];
+  assert.ok(Math.abs(obInk - S.min * ROW_TEXT) < 0.05, 'Boliviana ink ' + obInk.toFixed(2) + 'px, the floor ' + (S.min * ROW_TEXT).toFixed(2));
+  assert.ok(by.OB.w <= b.slotW - 2 * PAD + 0.5, 'Boliviana whole in its slot: ' + by.OB.w.toFixed(1) + ' in ' + (b.slotW - 2 * PAD));
+  // the column makes the little room it needs, from Destination, a third at most
+  assert.ok(b.need > BASE_SLOT, 'the slot asks for more: ' + b.need.toFixed(1));
+  // every other mark keeps its own height
+  assert.ok(Math.abs(by.WS.h - K(by.WS.src) * ROW_TEXT) < 0.01, 'WESTJET ' + by.WS.h.toFixed(2));
+  assert.ok(Math.abs(by.AC.h - K(by.AC.src) * ROW_TEXT) < 0.01, 'AIR CANADA ' + by.AC.h.toFixed(2));
 });
 
 test('the column follows every row the board can show, both directions, so it keeps its width from page to page', () => {
-  const R = the('_fidsBoardMarkRatio'), D = the('data');
+  const R = the('_fidsBoardMarkRatio'), M = the('_fidsRowMarkRatio'), D = the('data');
   const keep = { dep: D.dep, arr: D.arr };
   try {
     D.dep = [{ airline: 'WS' }, { airline: 'PD' }];
     D.arr = [{ airline: 'AC' }];
-    assert.equal(+R(Date.now()).toFixed(4), 10.9834, 'Air Canada on the arrivals pages sets the departures pages too');
+    assert.equal(R(Date.now()), Math.max(M('WS'), M('PD'), M('AC')), 'Air Canada on the arrivals pages sets the departures pages too');
+    assert.equal(R(Date.now()), M('AC'));
     D.arr = [];
-    assert.equal(+R(Date.now()).toFixed(4), 4.4474, 'WestJet the widest');
+    assert.equal(R(Date.now()), Math.max(M('WS'), M('PD')), 'the wider of WestJet and Porter');
     // a lockup of lettering alone counts (Sunwing); one with a symbol (Encore) never goes in the slot
     D.dep = [{ airline: 'WG' }, { airline: 'WR' }];
-    assert.equal(+R(Date.now()).toFixed(4), 3.9024);
+    assert.ok(M('WG') > 0, 'Sunwing counts');
+    assert.equal(R(Date.now()), M('WG'));
   } finally { D.dep = keep.dep; D.arr = keep.arr; }
+  // the width of a row is the ratio of its file times the height it is drawn at
+  const wm = the('wordmarkSrc'), WM = plainOf(the('IATA_TO_WORDMARK')), asp = the('_logoAspect'), K = the('_markK');
+  const ac = ['light', 'dark'].map((v) => wm(WM.AC, v)).map((u) => asp(u) * K(u));
+  assert.equal(M('AC'), Math.max(...ac));
   // the board asks the widest mark into the key of its columns
   assert.match(CORE, /\+ '\|' \+ markR\.toFixed\(4\);\n {4}if \(cols\[0\]\.__destColKey === key\) return;/);
+});
+
+test('one rule for every carrier: the height of each mark from its own ink, never a size picked for a company', () => {
+  const S = plainOf(the('MARK_SIZE')), INK = plainOf(the('LOGO_INK')), K = the('_markK'), inkEm = the('_markInkEm');
+  // the rule: a mark five times as wide as tall with an ordinary weight of ink is ref tall
+  assert.ok(Math.abs(inkEm([5, 0.38, 1]) - S.ref) < 1e-9);
+  // longer is shorter, heavier is shorter, and it is held between min and max
+  assert.ok(inkEm([10, 0.38, 1]) < inkEm([5, 0.38, 1]) && inkEm([5, 0.38, 1]) < inkEm([3, 0.38, 1]));
+  assert.ok(inkEm([5, 0.6, 1]) < inkEm([5, 0.38, 1]) && inkEm([5, 0.38, 1]) < inkEm([5, 0.2, 1]));
+  assert.equal(inkEm([40, 0.9, 1]), S.min);
+  assert.equal(inkEm([1, 0.1, 1]), S.max);
+  // the floor and the ceiling: never under 13px of a 28px row, never over the 30px the row holds
+  assert.ok(S.min * 28 >= 12.99 && S.max * 28 <= 30.01, 'floor ' + S.min * 28 + ', ceiling ' + S.max * 28);
+  // a file the table does not hold is drawn as before, 1em, and writes nothing
+  assert.equal(K('/logos/nowhere.svg'), 1);
+  assert.equal(the('_markKStyle')('/logos/nowhere.svg'), '');
+  // a file with room above and below its letters is drawn taller, so its letters are the size of the rule
+  const roomy = Object.keys(INK).filter((u) => INK[u][2] < 0.95 && inkEm(INK[u]) / INK[u][2] < S.max);
+  assert.ok(roomy.length > 0, 'a file with room above and below its letters');
+  for (const u of roomy) assert.ok(Math.abs(K(u) * INK[u][2] - inkEm(INK[u])) < 1e-3, u);
+  // and the box itself is never taller than the row holds
+  for (const u of Object.keys(INK)) assert.ok(K(u) <= S.max + 1e-9, u + ' ' + K(u));
+  // the marks of the Moncton board, from the files: AIR CANADA the shortest, porter the tallest
+  const wm = the('wordmarkSrc'), WM = plainOf(the('IATA_TO_WORDMARK'));
+  const ink = (c) => { const u = wm(WM[c], 'light'); return K(u) * INK[u.split('?')[0]][2] * 28; };
+  const hs = Object.fromEntries(['AC', 'PB', 'PD', 'WS', 'TS'].map((c) => [c, ink(c)]));
+  assert.ok(hs.AC < hs.TS && hs.TS < hs.PB && hs.PB < hs.WS && hs.WS < hs.PD, JSON.stringify(hs));
+  assert.ok(hs.AC > 13 && hs.AC < 15.5 && hs.PD > 29 && hs.PD <= 30.01, JSON.stringify(hs));
+  // the rows write it on the img, the lettering lockup too, and the column counts it
+  assert.match(CORE, /const _rowWmSrc = _wordmarkBase \? wordmarkSrc\(_wordmarkBase, _rowWmVariant\) : '';/);
+  assert.match(CORE, /`<img class="fids-airline-wordmark" data-code="\$\{_airlineCodeForLogo\}"\$\{_markKStyle\(_rowWmSrc\)\} alt="\$\{_airlineDisplay\}" src="\$\{_rowWmSrc\}"/);
+  assert.match(the('_fidsRowLockup')(the('mkLogo')('WG', 'Sunwing')), /^<img class="fids-airline-lockup" style="--mark-em:[\d.]+" data-code="WG"/);
+  assert.match(CORE, /var a = _logoAspect\(srcs\[i\]\) \* _markK\(srcs\[i\]\);/);
+  // no stylesheet names a company to size it (the first test of this file) and no hand table: the only
+  // per-file numbers are the ink of LOGO_INK, written by scripts/logo-aspect/ink.mjs
+  assert.match(CORE, /\/\/ logo-ink-table:start \(written by scripts\/logo-aspect\/ink\.mjs from the files, never by hand\)\nconst LOGO_INK = \{\n/);
+});
+
+test('LOGO_INK holds every lettering file the rows can draw, and only those', () => {
+  const INK = plainOf(the('LOGO_INK'));
+  const wm = the('wordmarkSrc'), WM = plainOf(the('IATA_TO_WORDMARK'));
+  const want = new Set();
+  for (const base of new Set(Object.values(WM))) for (const v of ['light', 'dark']) want.add(wm(base, v).split('?')[0]);
+  for (const p of plainOf(the('ROW_LOCKUP_WORDS'))) want.add(p);
+  const drawn = [...want].filter((u) => fs.existsSync(path.join(FC, u)));
+  const missing = drawn.filter((u) => !INK[u]);
+  assert.deepEqual(missing, [], 'run node scripts/logo-aspect/ink.mjs; no ink for:\n' + missing.join('\n'));
+  const extra = Object.keys(INK).filter((u) => !drawn.includes(u));
+  assert.deepEqual(extra, [], 'run node scripts/logo-aspect/ink.mjs; ink of a file the rows no longer draw:\n' + extra.join('\n'));
+  for (const [u, v] of Object.entries(INK)) {
+    assert.equal(v.length, 3, u);
+    assert.ok(v[0] > 0.3 && v[0] < 40, u + ' ratio ' + v[0]);
+    assert.ok(v[1] > 0.02 && v[1] <= 1, u + ' ink ' + v[1]);
+    assert.ok(v[2] > 0.2 && v[2] <= 1, u + ' height ' + v[2]);
+  }
 });
 
 test('a lockup of lettering alone (Sunwing) stands in the slot of the lettering; one with a symbol (Encore) never does', () => {
@@ -500,7 +576,7 @@ test('a lockup of lettering alone (Sunwing) stands in the slot of the lettering;
   assert.equal(words(mk('WG', 'Sunwing')), true, 'sunwing: lettering alone');
   assert.equal(words(mk('WR', 'WestJet Encore')), false, 'WESTJET, the leaf and encore: a symbol in it');
   const lockup = the('_fidsRowLockup')(mk('WG', 'Sunwing'));
-  assert.match(lockup, /^<img class="fids-airline-lockup" data-code="WG"[^>]*data-logo-set="wordmark"/);
+  assert.match(lockup, /^<img class="fids-airline-lockup" style="--mark-em:[\d.]+" data-code="WG"[^>]*data-logo-set="wordmark"/);
   assert.match(CORE, /if \(_airlineStyleForRow !== 'emblem' && !_rowNamesOff && !_wordmarkBase && _logoIsLockup\(_rowMarkHtml\)\) \{\n\s*if \(_fidsLockupIsWords\(_rowMarkHtml\)\) \{\n\s*_rowLabelHtml = _fidsRowLockup\(_rowMarkHtml\);\n\s*_rowMarkHtml = '';\n\s*\} else \{\n\s*_rowMarkHtml = _beltLogo\(_airlineCodeForLogo, f\._airlineName\);\n\s*\}/);
   // Encore: the square mark the belt draws for it (the WestJet leaf), and its name typed beside it
   assert.match(the('_beltLogo')('WR', 'WestJet Encore'), /^<img class="full-logo" data-code="WR" data-logo-set="emblem"[^>]*src="\/logos\/airlines\/canadian\/westjet-2025\/WestJet-leaf-colour\.svg"/);
