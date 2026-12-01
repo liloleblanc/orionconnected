@@ -22,13 +22,26 @@ position the receiver heard **from the plane itself** in the last 30 seconds.
 Positions worked out by multilateration (MLAT) or rebroadcast from the ground
 (TIS-B, ADS-R) are left out. For each plane only: its ICAO address, flight
 number, position (5 decimals), barometric altitude, ground speed, track,
-climb rate, squawk, emergency state, category and the age of the position,
-plus registration, type and owner once looked up (or `"lookup": "none"` when
-nobody knew the plane, so the map can say so).
+climb rate, squawk (four octal digits, or nothing), emergency state, category
+and the age of the position, plus registration, type and owner once looked up
+(or `"lookup": "none"` when nobody knew the plane, so the map can say so).
+
+With the list go three numbers, and nothing else:
+
+| Field | What it is | On the map |
+|---|---|---|
+| `heard` | the different planes heard directly in the last 24 hours | "Heard, 24 h" |
+| `messages` | the receiver's own counter: every message it has decoded since it started | "Signals/min", worked out on the page over the last minute of lists (at least 10 s of them) |
+| `nopos` | how many other planes it heard directly in the last minute with no position the map may show (no position, or one over 30 s old) | "+ 3 heard without a position" under the list |
+
+`nopos` is a number only: which planes they are is never sent. Planes heard
+only through MLAT, TIS-B or ADS-R are not counted in it, as in `heard`. With
+the receiver off, neither `messages` nor `nopos` is sent.
 
 Never sent: where the receiver is, the range and bearing of a plane from it
-(`r_dst`, `r_dir`), the signal strength (`rssi`), message counts. The map shows
-no range rings; the only distances on it are from Moncton airport (YQM).
+(`r_dst`, `r_dir`), the signal strength (`rssi`), a plane's own message count,
+MLAT, TIS-B and ADS-R positions. The map shows no range rings; the only
+distances on it are from Moncton airport (YQM).
 
 With the stick unplugged or the receiver stopped there is no fresh
 `aircraft.json`: the list goes out empty and the map says the receiver is off.

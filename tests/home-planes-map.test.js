@@ -13,7 +13,9 @@
 //     path is, and a right one is stored and told its pace (3 s while watched);
 //   · the takedown leaves nothing to serve;
 //   · the PC sends only the receiver's own direct ADS-B positions and the
-//     whitelisted fields, never the range, bearing or signal of a plane;
+//     whitelisted fields, never the range, bearing or signal of a plane; with
+//     them only the receiver's message counter and how many planes it heard
+//     with no position to show (the number, never which);
 //   · its lookups keep the planes map's rules, and an owner goes on the map
 //     only when it cannot be a private person (hexdb's owners included);
 //   · its unit is sandboxed, yields to the streams and needs no receiver;
@@ -483,8 +485,11 @@ const RX = path.join(ROOT, 'stream-server', 'home-pc', 'rx-push');
 const PUSHER = path.join(RX, 'bin', 'fids-rx-push');
 const PY = spawnSync('python3', ['--version'], { encoding: 'utf8' }).status === 0;
 const NEED_PY = PY ? { timeout: 60000 } : { skip: 'python3 is not installed' };
+// The fields a plane may carry, and the only keys of the list itself.
 const KEEP = new Set(['hex', 'flight', 'lat', 'lon', 'alt_baro', 'gs', 'track', 'baro_rate', 'geom_rate', 'squawk',
   'emergency', 'category', 'seen_pos', 'info', 'lookup']);
+const TOP = ['aircraft', 'heard', 'messages', 'nopos', 'now', 'receiver'];
+const TOP_OFF = ['aircraft', 'heard', 'now', 'receiver'];
 
 function tmpdir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'rx-push-'));
@@ -551,12 +556,18 @@ test('--trim keeps the direct ADS-B positions and the listed fields, never the r
       'the climb rate from GPS when there is no barometric one; odd squawk, category and emergency values dropped; nobody knew it: no info, and the map is told so');
     for (const a of snap.aircraft) for (const k of Object.keys(a)) assert.ok(KEEP.has(k), 'not on the list: ' + k);
     for (const a of snap.aircraft) assert.ok(a.lookup === undefined || a.lookup === 'none', 'lookup is "none" or absent');
-    assert.deepEqual(Object.keys(snap).sort(), ['aircraft', 'heard', 'now', 'receiver']);
-    for (const word of ['r_dst', 'r_dir', 'rssi', 'messages', 'alt_geom', '"seen"', 'nic', 'mlat', 'tisb']) {
+    assert.deepEqual(Object.keys(snap).sort(), TOP, 'with the planes, these numbers and nothing else');
+    for (const word of ['r_dst', 'r_dir', 'rssi', 'alt_geom', '"seen"', 'nic', 'mlat', 'tisb', 'adsr', 'a1b2c']) {
       assert.ok(!raw.includes(word), word + ' is never sent');
     }
+    // the receiver's own message counter goes, once, at the top; a plane's own count (999) never does
+    assert.equal(snap.messages, 4242);
+    assert.equal(raw.match(/"messages":/g).length, 1);
     // heard: every plane this receiver heard from the plane itself in the last minute
     assert.equal(snap.heard, 4, 'c0507a, c0007b, c0007c and c0007d');
+    // nopos: those of them with no position the map may show, as a number only
+    assert.equal(snap.nopos, 2, 'c0007b (its position 31 s old) and c0007c (none); never the MLAT, TIS-B or ADS-R planes, or one heard 70 s ago');
+    for (const hx of ['c0007b', 'c0007c', 'c0007e']) assert.ok(!raw.includes(hx), hx + ': which planes have no position is never sent');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -571,6 +582,7 @@ test('--trim says the receiver is off, with no planes, when its file is missing,
       assert.deepEqual(snap.aircraft, []);
       assert.equal(snap.heard, 0);
       assert.ok(Math.abs(snap.now - now) < 30, 'the time of the push');
+      assert.deepEqual(Object.keys(snap).sort(), TOP_OFF, 'no message counter and no count without a position');
     };
     off(trim(path.join(dir, 'missing.json')).snap);
     fs.writeFileSync(path.join(dir, 'old.json'), JSON.stringify(FIXTURE(now - 600)));
@@ -582,6 +594,54 @@ test('--trim says the receiver is off, with no planes, when its file is missing,
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a squawk goes only as four octal digits, whole; the message counter and the count without a position are plain numbers', NEED_PY, () => {
+  const SQUAWKS = ['7700', '0000', '7103', '8000', '770', '77000', '7700\n', ' 7700', '７７００', 7700, null];
+  const got = python([
+    'now = 1795000000.0',
+    'def at(hx, **kw):',
+    '    a = {"hex": hx, "type": "adsb_icao", "lat": 46.0, "lon": -64.0, "seen_pos": 1, "seen": 1}',
+    '    a.update(kw)',
+    '    return a',
+    'planes = [at("c%05x" % i, squawk=s) for i, s in enumerate(json.loads(sys.argv[2]))]',
+    'planes.append(at("c00100", emergency="general\\n", category="A2\\n"))',
+    'planes.append(at("c00101", emergency="general", category="A2"))',
+    'snap = m.snapshot({"now": now, "aircraft": planes}, now)',
+    'fields = {p["hex"]: [p.get("squawk"), p.get("emergency"), p.get("category")] for p in snap["aircraft"]}',
+    'counts = []',
+    'for v in [4242, 4242.0, 0, -1, "4242", True, None, float("inf")]:',
+    '    d = {"now": now, "aircraft": []}',
+    '    if v is not None:',
+    '        d["messages"] = v',
+    '    counts.append(m.snapshot(d, now).get("messages", "absent"))',
+    'np = m.snapshot({"now": now, "aircraft": [',
+    '    {"hex": "c00201", "type": "mode_s", "seen": 5},',
+    '    {"hex": "c00202", "type": "adsb_icao", "lat": 46.1, "lon": -64.1, "seen_pos": 31, "seen": 2},',
+    '    {"hex": "c00203", "type": "adsb_icao", "lat": 46.1, "seen_pos": 1, "seen": 1},',
+    '    {"hex": "c00204"},',
+    '    {"hex": "c00205", "type": "mode_s", "seen": 61},',
+    '    {"hex": "c00206", "type": "mlat", "lat": 46.1, "lon": -64.1, "seen_pos": 1, "seen": 1},',
+    '    {"hex": "c00207", "type": "tisb_icao", "seen": 1},',
+    '    {"hex": "c00208", "type": "adsr_icao", "seen": 1},',
+    '    {"hex": "~c0209", "type": "tisb_other", "seen": 1},',
+    '    {"hex": "c00210", "type": "mode_s", "seen": 1},',
+    '    {"hex": "c00210", "type": "adsb_icao", "lat": 46.2, "lon": -64.2, "seen_pos": 1, "seen": 1},',
+    '    {"hex": "c00211", "type": "mode_s", "seen": 1},',
+    '    {"hex": "C00211", "type": "mode_s", "seen": 2},',
+    ']}, now)',
+    'print(json.dumps({"fields": fields, "counts": counts, "nopos": np["nopos"], "sent": [p["hex"] for p in np["aircraft"]], "keys": sorted(np)}))',
+  ].join('\n'), [JSON.stringify(SQUAWKS)]);
+  assert.deepEqual(got.fields, {
+    c00000: ['7700', null, null], c00001: ['0000', null, null], c00002: ['7103', null, null],
+    c00003: [null, null, null], c00004: [null, null, null], c00005: [null, null, null], c00006: [null, null, null],
+    c00007: [null, null, null], c00008: [null, null, null], c00009: [null, null, null], c0000a: [null, null, null],
+    c00100: [null, null, null], c00101: [null, 'general', 'A2'],
+  }, 'not octal, too short or long, a line end, a space, other digits, a number, nothing: dropped; the same for a state or category with a line end');
+  assert.deepEqual(got.counts, [4242, 4242, 0, 'absent', 'absent', 'absent', 'absent', 'absent'], 'a whole number, never a string, a negative or true');
+  assert.deepEqual(got.sent, ['c00210']);
+  assert.equal(got.nopos, 5, 'c00201 to c00204 and c00211 once: not one heard over a minute ago, MLAT, TIS-B, ADS-R, a ~ address, or one on the map');
+  assert.deepEqual(got.keys, ['aircraft', 'nopos', 'now', 'receiver'], 'no counter in the file, none sent (heard is added by the loop)');
 });
 
 test('the sender sends the page, then the list; sleeps the pace it is told; backs off to 5 min; logs changes only', NEED_PY, () => {
@@ -641,8 +701,11 @@ test('the sender sends the page, then the list; sleeps the pace it is told; back
     assert.deepEqual(lists[0].aircraft.map((a) => a.hex), ['c0507a', 'c0007d']);
     assert.equal(lists[0].receiver, 'on');
     assert.equal(lists[0].heard, 4);
+    assert.equal(lists[0].messages, 4242);
+    assert.equal(lists[0].nopos, 2);
     assert.ok(lists.slice(4).every((l) => l.receiver === 'off' && l.aircraft.length === 0 && l.heard === 4),
       'with the file gone: receiver off, no planes, the day\'s count kept');
+    assert.ok(lists.slice(4).every((l) => !('messages' in l) && !('nopos' in l)), 'and neither number');
     const keySha = require('node:crypto').createHash('sha256').update('stand-in-key').digest('hex').slice(0, 8);
     const log = got.log;
     assert.equal(log.length, 10, log.join('\n'));
@@ -1007,6 +1070,10 @@ test('the README says where the map is, that it is public but unlisted, and how 
   assert.match(md, /## Change the push key/);
   assert.match(md, /RX_PUSH_SHA256/);
   assert.match(md, /workers\/home-planes\.js/);
+  // what goes with the list
+  assert.match(md, /\| `messages` \|/);
+  assert.match(md, /\| `nopos` \|/);
+  assert.match(md, /`nopos` is a number only/);
 });
 
 // ── the page (stream-server/home-pc/rx-push/planes.html) ──────────────────

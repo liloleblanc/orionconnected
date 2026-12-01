@@ -6,10 +6,13 @@ and not indexed. This reads the receiver's aircraft.json, keeps the planes
 whose position this receiver heard from the plane itself (no MLAT, TIS-B or
 ADS-R) in the last 30 s, with a few fields each, and sends that list to the
 board Worker: every 30 s, or every 3 s while somebody has the map open (the
-Worker says which). The receiver's position, the range and bearing of a plane
-from it and the signal strength are never sent. Each plane is looked up once
-(hexdb.io; Transport Canada for a Canadian plane hexdb does not know), in the
-background, and the answers are kept in lookups.json. An owner goes on the
+Worker says which). With the list go two numbers: the receiver's own message
+counter (for the map's signals a minute) and how many other planes it heard
+from themselves in the last minute with no position the map may show (how
+many only, never which). The receiver's position, the range and bearing of a
+plane from it and the signal strength are never sent. Each plane is looked up
+once (hexdb.io; Transport Canada for a Canadian plane hexdb does not know), in
+the background, and the answers are kept in lookups.json. An owner goes on the
 map only when it cannot be a private person (shown_owner).
 
 Usage:
@@ -44,6 +47,7 @@ PAGE_MAX = 512 * 1024
 MAX_PLANES = 500
 STALE = 60                  # an aircraft.json older than this: the receiver is off
 MAX_SEEN_POS = 30           # a position older than this is not sent
+RECENT = 60                 # heard in the last minute: the Heard count, and nopos
 NOT_DIRECT = ("mlat", "tisb", "adsr")
 HEARD_WINDOW = 24 * 3600
 HEARD_SAVE_EVERY = 600
@@ -316,6 +320,11 @@ def direct(a):
     return not (isinstance(t, str) and t.startswith(NOT_DIRECT))
 
 
+def recent(a):
+    """Heard (any message at all) in the last minute."""
+    return (num(a.get("seen")) or 0) < RECENT
+
+
 def fresh(data, now):
     t = num(data.get("now")) if isinstance(data, dict) else None
     return t is not None and now - t <= STALE
@@ -345,32 +354,47 @@ def plane(a, hx):
         p["baro_rate"] = a["baro_rate"]
     elif num(a.get("geom_rate")) is not None:
         p["geom_rate"] = a["geom_rate"]
+    # The whole value or nothing: "7700\n" is not a squawk (match would let it by).
     for k, pattern in (("squawk", SQUAWK_RE), ("emergency", WORD_RE), ("category", CATEGORY_RE)):
         v = a.get(k)
-        if isinstance(v, str) and pattern.match(v):
+        if isinstance(v, str) and pattern.fullmatch(v):
             p[k] = v
     p["seen_pos"] = round(seen_pos, 1)
     return p
 
 
 def snapshot(data, now, looked_up=None):
-    """{now, receiver, aircraft}. With no fresh aircraft.json (the stick
-    unplugged, the receiver stopped) the receiver is "off" and the list empty.
+    """{now, receiver, aircraft, nopos, messages}. With no fresh aircraft.json
+    (the stick unplugged, the receiver stopped) the receiver is "off", the
+    list empty and neither number sent.
     looked_up(hex) is what a plane carries from its lookup (Lookups.fields):
-    info, or lookup "none", or nothing."""
+    info, or lookup "none", or nothing.
+    nopos: how many planes this receiver heard from themselves (as for the
+    Heard count: not MLAT, TIS-B or ADS-R) in the last minute with no position
+    the map may show. The number only: never which planes.
+    messages: the receiver's own counter of the messages it has decoded since
+    it started, for the map's signals a minute. Never a plane's own count."""
     if not fresh(data, now):
         return {"now": round(now, 1), "receiver": "off", "aircraft": []}
-    out = []
+    out, unplaced = [], set()
     for a in planes_in(data):
         hx = hex_of(a)
-        p = plane(a, hx) if hx and direct(a) else None
-        if not p:
+        if not hx or not direct(a):
             continue
-        if looked_up:
-            p.update(looked_up(hx))
-        out.append(p)
+        p = plane(a, hx)
+        if p:
+            if looked_up:
+                p.update(looked_up(hx))
+            out.append(p)
+        elif recent(a):
+            unplaced.add(hx)
+    unplaced.difference_update(q["hex"] for q in out)
     out.sort(key=lambda p: (p["seen_pos"], p["hex"]))
-    return {"now": data["now"], "receiver": "on", "aircraft": out[:MAX_PLANES]}
+    snap = {"now": data["now"], "receiver": "on", "aircraft": out[:MAX_PLANES], "nopos": len(unplaced)}
+    messages = num(data.get("messages"))
+    if messages is not None and messages >= 0:
+        snap["messages"] = int(messages)
+    return snap
 
 
 class Heard:
@@ -390,7 +414,7 @@ class Heard:
     def update(self, data, now):
         for a in planes_in(data):
             hx = hex_of(a)
-            if hx and direct(a) and (num(a.get("seen")) or 0) < 60:
+            if hx and direct(a) and recent(a):
                 self.last[hx] = now
 
     def count(self, now):
