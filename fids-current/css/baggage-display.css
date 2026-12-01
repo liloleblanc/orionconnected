@@ -552,62 +552,26 @@ body[data-fids-airline-style="emblem"] .bidsv2-airline-name { display: none !imp
 body .bidsv2-col-status.bidsv2-status-early { color: #34d399 !important; }
 
 /* ── Baggage real wordmarks ───────
-   Same artwork and the same calibration as the FIDS board, ~0.66x for the
-   baggage row budget. White variants on the dark rows; the airline tile
-   stays in its white block on the left. */
+   Same artwork as the FIDS board. White variants on the dark rows; the
+   airline tile stays in its block on the left.
+   v24199 — ONE HEIGHT FOR EVERY CARRIER. The per-carrier heights that sat
+   here (11px to 20px by data-code, about 0.66 of the old board table, and
+   their nudges) are gone: every wordmark of a belt page has one height
+   (display-overrides.css: the size of the airline name it stands in for),
+   times --bids-wm-fit, the one factor of the page (_bidsWordmarkFit in
+   fids-core.js). The Small and Large picks of Customize below scale every
+   wordmark the same, as part of its height (--bids-wm-size), so the factor of
+   the page measures what is drawn. */
 .bidsv2-airline-wordmark {
-  height: 15px;
+  height: calc(15px * var(--bids-wm-size, 1) * var(--bids-wm-fit, 1));
   width: auto;
   max-width: 170px;
   object-fit: contain;
   object-position: left center;
   display: block;
 }
-.bidsv2-airline-wordmark[data-code="4Y"],
-.bidsv2-airline-wordmark[data-code="AV"],
-.bidsv2-airline-wordmark[data-code="3H"],
-.bidsv2-airline-wordmark[data-code="WS"] { height: 20px; }
-/* (3H: Air Inuit's two-line lockup, its files now cropped to the art, at
-   WestJet's height. It sat in Air Canada's group, a height for one line of
-   lettering. display-overrides.css has the reason.) */
-.bidsv2-airline-wordmark[data-code="HA"],
-.bidsv2-airline-wordmark[data-code="OO"],
-.bidsv2-airline-wordmark[data-code="P3"],
-.bidsv2-airline-wordmark[data-code="PD"],
-.bidsv2-airline-wordmark[data-code="QK"],
-.bidsv2-airline-wordmark[data-code="VB"] { height: 18px; }
-.bidsv2-airline-wordmark[data-code="AM"],
-.bidsv2-airline-wordmark[data-code="AS"],
-.bidsv2-airline-wordmark[data-code="B6"],
-.bidsv2-airline-wordmark[data-code="G3"],
-.bidsv2-airline-wordmark[data-code="KL"] { height: 17px; }
-.bidsv2-airline-wordmark[data-code="LA"],
-.bidsv2-airline-wordmark[data-code="PB"],
-.bidsv2-airline-wordmark[data-code="TS"],
-.bidsv2-airline-wordmark[data-code="Y4"] { height: 16px; }
-.bidsv2-airline-wordmark[data-code="9X"],
-.bidsv2-airline-wordmark[data-code="AA"],
-.bidsv2-airline-wordmark[data-code="DL"],
-.bidsv2-airline-wordmark[data-code="LO"],
-.bidsv2-airline-wordmark[data-code="MX"],
-.bidsv2-airline-wordmark[data-code="UA"],
-.bidsv2-airline-wordmark[data-code="UP"],
-.bidsv2-airline-wordmark[data-code="VS"],
-.bidsv2-airline-wordmark[data-code="WN"] { height: 15px; }
-.bidsv2-airline-wordmark[data-code="AT"],
-.bidsv2-airline-wordmark[data-code="BA"],
-.bidsv2-airline-wordmark[data-code="CM"],
-.bidsv2-airline-wordmark[data-code="F8"],
-.bidsv2-airline-wordmark[data-code="TP"] { height: 14px; }
-.bidsv2-airline-wordmark[data-code="AF"],
-.bidsv2-airline-wordmark[data-code="F9"] { height: 13px; }
-.bidsv2-airline-wordmark[data-code="AC"],
-.bidsv2-airline-wordmark[data-code="PT"],
-.bidsv2-airline-wordmark[data-code="RV"] { height: 12px; }
-.bidsv2-airline-wordmark[data-code="OB"],
-.bidsv2-airline-wordmark[data-code="YX"] { height: 11px; }
-body[data-fids-logo-size="small"] .bidsv2-airline-wordmark { transform: scale(0.85); transform-origin: left center; }
-body[data-fids-logo-size="large"] .bidsv2-airline-wordmark { transform: scale(1.2); transform-origin: left center; }
+body[data-fids-logo-size="small"] .bidsv2-airline-wordmark { --bids-wm-size: 0.85; }
+body[data-fids-logo-size="large"] .bidsv2-airline-wordmark { --bids-wm-size: 1.2; }
 body[data-fids-airline-style="emblem"] .bidsv2-airline-wordmark { display: none !important; }
 
 /* ══ BAGGAGE FULL-ROW STATE BLOCKS ══════════════════
@@ -623,17 +587,8 @@ body .bidsv2-flight-row.bidsv2-row-diverted:nth-child(n) { background: #A61B2B !
 body .bidsv2-flight-row.bidsv2-row-cancelled, body .bidsv2-flight-row.bidsv2-row-cancelled *,
 body .bidsv2-flight-row.bidsv2-row-diverted, body .bidsv2-flight-row.bidsv2-row-diverted * { color: #ffffff !important; }
 
-/* Sun Country (SY) — Jul 2026 */
-.bidsv2-airline-wordmark[data-code="SY"] { height: 15px; }
-
-/* Height nudges Jul 5 2026 (~0.66x of the FIDS heights) */
-.bidsv2-airline-wordmark[data-code="B6"], .bidsv2-airline-wordmark[data-code="AS"] { height: 18px; }
-.bidsv2-airline-wordmark[data-code="F9"] { height: 15px; }
-.bidsv2-airline-wordmark[data-code="PD"] { height: 20px; }
-.bidsv2-airline-wordmark[data-code="F8"] { height: 19px; }
-.bidsv2-airline-wordmark[data-code="HA"] { height: 15px; }
-.bidsv2-airline-wordmark[data-code="FI"] { height: 13px; }
-.bidsv2-airline-wordmark[data-code="BW"] { height: 14px; }
+/* (v24199: the Sun Country height and the nudges per carrier of Jul 5 2026
+   are gone: one height for every carrier, see Baggage real wordmarks above.) */
 
 /* ── Baggage follows LIGHT boards properly: the old rule
    pinned a dark canvas under the white lettering; Mist now renders as
@@ -859,8 +814,11 @@ html.fids-day #baggageView .b5 .b5-row { box-shadow: 0 1px 0 rgba(13,36,64,.10),
 #baggageView .b5 .b5-l1 { display: flex; align-items: center; gap: .3em; min-width: 0; max-width: 100%; height: var(--b5-city); font-size: var(--b5-city); line-height: 1; }
 #baggageView .b5 .b5-emb { flex: none; height: 1em; display: flex; align-items: center; }
 #baggageView .b5 .b5-emb > *, #baggageView .b5 .b5-temb > * { margin: 0 !important; }
+/* v24199 — every emblem of the hall one height (1em, the line), as wide as its own shape: the cap
+   of 1.6em drew the one wider mark (El Al, 1.99 for 1) at 0.8em, smaller than every other
+   carrier. A line that runs long takes the whole hall down by one step (_b5HallFit). */
 #baggageView .b5 .b5-emb img, #baggageView .b5 .b5-emb .full-logo {
-  height: 1em !important; min-height: 0 !important; max-height: 1em !important; width: auto !important; min-width: 0 !important; max-width: 1.6em !important;
+  height: 1em !important; min-height: 0 !important; max-height: 1em !important; width: auto !important; min-width: 0 !important; max-width: none !important;
   object-fit: contain !important; display: block !important; background: none !important; padding: 0 !important; }
 #baggageView .b5 .b5-wm { display: inline-grid; flex: none; height: 1em; }
 #baggageView .b5 .b5-wm img { grid-area: 1 / 1; height: 1em; width: auto; display: block; opacity: 0; }

@@ -198,7 +198,6 @@ function printed(f) {
 const NOT_FEED_ROWS = {
   'americas-names-v24152.tsv': 'airport codes and the names the boards printed for them at v24152: no feed rows',
   'app-phone-fit-320.json': 'measurements of the phone app',
-  'belt-wordmark-rows.json': 'ink profiles of the wordmark art (rows of pixels)',
   'city-tables-v24066.json': 'the city name tables of v24066 (REX there is Reynosa, an airport)',
   'earth-live-2026-10-19.json': 'floors as drawn: places and counts, no feed rows',
   'earth-places-codes-2026-10-19.txt': 'airport codes',

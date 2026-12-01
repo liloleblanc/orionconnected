@@ -413,20 +413,17 @@
     margin-bottom: 4px;
     height: 18px;
   }
-  /* Jul 2026: wordmarks EXCLUDED from the 14px flattener — the SVGs are now
-     ink-tight and per-carrier heights live in fids.css; forcing one height
-     here reintroduced the optical-size mismatch on phones. Width/row caps
-     kept so wide marks still fit the 18px logo row. */
-  .cc-logo-row .card-logo:not(.card-wordmark),
-  .cc-logo-row img:not(.card-wordmark):not(.card-logo) {
-    height: 14px !important;
-    max-width: 100px !important;
-    width: auto !important;
-    object-fit: contain;
-  }
-  .cc-logo-row .card-logo.card-wordmark {
-    max-height: 18px;
-    max-width: 100px !important;
+  /* v24199 — EVERY LOGO ON THIS LINE IS ONE HEIGHT, the wordmarks and the
+     other logos alike: they were 10px to 19px by carrier (fids.css) and 14px,
+     so some airlines stood bigger than others. As tall as the place under it
+     (17px, rule 1), times --cc-logo-fit, the one factor of the list
+     (_mobileLogoFit in fids-core.js; phone.css draws the same). The files are
+     cut to their ink, so one height is one height of letters. */
+  .cc-logo-row .card-logo,
+  .cc-logo-row img {
+    height: calc(17px * var(--cc-logo-fit, 1)) !important;
+    max-height: none !important;
+    max-width: 100% !important;
     width: auto !important;
     object-fit: contain;
     object-position: left center;

@@ -494,8 +494,9 @@
     // trim: the file's own transparent margin, cut by the view of the image (object-view-box), so
     // a mark drawn small on a big canvas fills its place; the file is shown as it is
     var trim = /^inset\([\d.% ]+\)$/.test(String(h.logo.trim || '')) ? ' style="object-view-box:' + h.logo.trim + '"' : '';
-    // fill: a stacked lockup whose words are small at the common height takes the whole cell
-    return '<span class="hlc-logo"><img class="hlc-img' + (h.logo.opaque ? ' hlc-img--opaque' : '') + (h.logo.fill === true ? ' hlc-img--fill' : '')
+    // v24199: every logo of a card is one height (logos); a stacked lockup (logo.fill in the
+    // data) no longer takes a bigger size of its own
+    return '<span class="hlc-logo"><img class="hlc-img' + (h.logo.opaque ? ' hlc-img--opaque' : '')
       + '" alt="" decoding="async"' + trim + ' src="' + esc(lg) + '"></span>';
   }
   // The address line of a hotel, data read as written (marked so no page translator rewrites a
@@ -877,12 +878,62 @@
       });
     } catch (e) {}
   }
+  // v24199 — ONE HEIGHT FOR EVERY LOGO OF A CARD. Asked: the logos must be one size; a hotel
+  // drawn bigger than the one under it reads as a preference. The lines of an area card drew each
+  // logo as tall as its own shape let it be in its cell (a square mark 62 high, a long one 30), and
+  // a stacked lockup (logo.fill) took the whole cell. Now every logo of a card is ONE height (the
+  // stylesheet: 62 at 1680x1050), times --hlc-logo-fit on the card: one factor, the room of a cell
+  // over the width of the widest logo at that height, so a logo too wide for its cell takes every
+  // logo of the card down with it, never itself alone. The card hotels of a hub page are drawn one
+  // height too: the tallest that every one of them can take inside its cell, its trim counted
+  // (--hlc-hub-logo-h, the height of the picture box crops() places each logo in).
+  function setVar(n, k, v) {
+    try {
+      if (n.style.getPropertyValue(k) === v) return;
+      if (v) n.style.setProperty(k, v); else n.style.removeProperty(k);
+    } catch (e) {}
+  }
+  function logos(el) {
+    try {
+      if (!el || !el.querySelectorAll || typeof root.getComputedStyle !== 'function') return;
+      var pad = function (n, a, b) { var c = root.getComputedStyle(n); return (parseFloat(c[a]) || 0) + (parseFloat(c[b]) || 0); };
+      Array.prototype.forEach.call(el.querySelectorAll('.hlc-view'), function (v) {
+        var cur = parseFloat(v.style.getPropertyValue('--hlc-logo-fit')) || 1, k = 1, seen = 0;
+        Array.prototype.forEach.call(v.querySelectorAll('.hlc-list .hlc-img'), function (im) {
+          var cell = im.parentElement, r = im.getBoundingClientRect();
+          if (!cell || !(r.width > 0) || !(r.height > 0)) return;
+          var room = cell.clientWidth - pad(cell, 'paddingLeft', 'paddingRight');
+          if (!(room > 0)) return;
+          seen++;
+          var need = r.width / cur;
+          if (need > room + 0.5) k = Math.min(k, room / need);
+        });
+        if (seen) { k = Math.max(0.3, Math.floor(k * 1000) / 1000); setVar(v, '--hlc-logo-fit', k < 1 ? String(k) : ''); }
+        var h = Infinity, n = 0;
+        Array.prototype.forEach.call(v.querySelectorAll('.hlc-hub-card .hlc-hub-pic > img'), function (im) {
+          var cell = im.closest ? im.closest('.hlc-logo') : null;
+          if (!cell) return;
+          var W = cell.clientWidth - pad(cell, 'paddingLeft', 'paddingRight'), H = cell.clientHeight - pad(cell, 'paddingTop', 'paddingBottom');
+          var nw = im.naturalWidth, nh = im.naturalHeight;
+          if (im.complete && !(nw > 0 && nh > 0)) { var sz = svgSize(im); nw = sz[0]; nh = sz[1]; }
+          if (!(W > 0) || !(H > 0) || !(nw > 0) || !(nh > 0)) return;
+          var ra = nw / nh, m = TRIM.exec(im.getAttribute('data-trim') || '');
+          if (m) { var fw = 1 - m[2] / 100 - m[4] / 100, fh = 1 - m[1] / 100 - m[3] / 100; if (fw > 0 && fh > 0) ra = ra * fw / fh; }
+          n++;
+          h = Math.min(h, H, W / ra);
+        });
+        if (n && h < Infinity) setVar(v, '--hlc-hub-logo-h', (Math.floor(h * 100) / 100) + 'px');
+      });
+    } catch (e) {}
+  }
   // Fit again when the faces arrive and whenever the stage changes size; draw the scan codes.
   function watch(el) {
     try {
       var art = el.querySelector('.hlc');
       if (!art) return;
-      var again = function () { try { if (art.isConnected) { fit(el); codes(el); crops(el); } } catch (e) {} };
+      var again = function () { try { if (art.isConnected) { fit(el); codes(el); logos(el); crops(el); } } catch (e) {} };
+      // v24199 — a logo that loads after the first pass: every logo of its card again (logos)
+      try { art.addEventListener('load', function (ev) { if (ev && ev.target && ev.target.tagName === 'IMG') again(); }, true); } catch (e5) {}
       if (root.document && root.document.fonts && root.document.fonts.load) {
         try {
           var faces = [root.document.fonts.load('600 30px "HL Playfair Display"'), root.document.fonts.load('500 20px "HL Montserrat"'),
@@ -963,6 +1014,7 @@
       }
       fit(el);
       codes(el);
+      logos(el);
       crops(el);
       // the QR library may arrive after the first paint: draw the codes once it has
       if (typeof root.QRCode === 'undefined' && root.setTimeout) root.setTimeout(function () { codes(el); }, 2500);
@@ -1034,6 +1086,7 @@
     unitPx: unitPx,
     floorPx: floorPx,
     fit: fit,
+    logos: logos,
     crops: crops,
     render: render,
     media: media

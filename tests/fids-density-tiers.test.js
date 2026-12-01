@@ -76,27 +76,31 @@ test('Medium and Large are a slightly bigger Small', () => {
   assert.ok(tiers.small.logo < tiers.medium.logo && tiers.medium.logo < tiers.large.logo);
 });
 
-test('one factor, applied once: the wordmark table stays in Small pixels', () => {
-  assert.ok(DO.includes('height: calc(var(--wm-h) * ' + K + ') !important;'));
-  assert.ok(DO.includes('max-height: calc(var(--wm-h) * ' + K + ') !important;'));
-  const perCarrier = [...DO.matchAll(/--wm-h:\s*([^;]+);/g)].map((m) => m[1].trim());
-  assert.ok(perCarrier.length > 20, 'the per-carrier table is there');
-  for (const v of perCarrier) assert.ok(!/fids-tier-k/.test(v), 'a per-carrier --wm-h scaled twice: ' + v);
-  assert.ok(/--fids-wordmark-optical-h:\s*25px;/.test(DO), 'the default stays 25px');
+test('one factor, applied once: every wordmark is the row text tall, which already follows the tier', () => {
+  // v24199 — ONE HEIGHT FOR EVERY WORDMARK. The per-carrier table of --wm-h (Small pixels, scaled
+  // here by k) is gone: a wordmark is 1em of its cell, the row text, which is clamp(20px, 1.7vw,
+  // 28px) times k already, so it is scaled by the tier exactly once; --fids-wm-fit is the one
+  // factor of the board when its widest mark does not fit its slot (tests/logos-one-height.test.js).
+  assert.ok(DO.includes('height: calc(1em * var(--fids-wm-fit, 1)) !important;'));
+  assert.ok(DO.includes('max-height: calc(1em * var(--fids-wm-fit, 1)) !important;'));
+  const code = DO.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.equal([...code.matchAll(/--wm-h:\s*([^;]+);/g)].length, 0, 'no per-carrier table');
+  assert.ok(!/--fids-wordmark-optical-h:/.test(code), 'no optical height of its own');
   const kDecl = (FD + DO).match(/--fids-tier-k:\s*[0-9.]+/g) || [];
   assert.equal(kDecl.length, 3, 'the factor is declared only by the three tiers');
 });
 
 test('nothing leaves the row on any tier', () => {
-  // the tallest calibrated mark times k, under the row-6 ceiling that still caps it
-  const wm = [...DO.matchAll(/--wm-h:\s*([0-9.]+)px;/g)].map((m) => Number(m[1]));
-  const tallest = Math.max(...wm);
+  // v24199: every wordmark is the row text tall (at most 28px times k), under the row-6
+  // ceiling that still caps it
+  const tallest = 28;
+  assert.ok(FD.includes('font-size: calc(clamp(20px, 1.7vw, 28px) * ' + K + ') !important;'), 'the row text, at most 28px times k');
   assert.ok(DO.includes('max-height: calc(var(--fids-row-h, 58px) - 6px) !important;'), 'the row-6 ceiling');
   assert.ok(DO.includes('html body[data-fids-logo-size] #fidsTable tbody tr td > * {\n  max-height: var(--fids-row-h) !important;'), 'the cell child cap');
   for (const t of Object.keys(tiers)) {
     const { row, k } = tiers[t];
     assert.ok(row - 4 < row, t + ' emblem tile inside the row');
-    assert.ok(Math.min(tallest * k, row - 6) <= row - 6, t + ' wordmark under the ceiling');
+    assert.ok(tallest * k <= row - 6, t + ' wordmark under the ceiling: ' + (tallest * k).toFixed(1) + ' in ' + row);
     // the weather glyph: Small has always drawn 38px in its 36px row (the cell cap and clip hold it); no tier is fuller than that
     assert.ok(38 * (1 + (k - 1) / 2) / row <= 38 / 36 + 1e-9, t + ' weather glyph no fuller than on Small: ' + (38 * (1 + (k - 1) / 2)).toFixed(1) + ' in ' + row);
     // the mark width the column needs: tile + gap + slot, times k
@@ -130,9 +134,10 @@ test('_fidsDestColumn: keyed on the first col and the tier, grows only the airli
   // and render() hands it every rebuilt colgroup, and the columns before the fit
   assert.match(CORE, /_colGroup\.innerHTML = _colHtml;\n\s*_colGroup\.dataset\.lastCols = _colHtml;[\s\S]{0,400}?_fidsDestColumn\(\);/);
   assert.match(CORE, /_fidsDestColumn\(\); \} catch \(eDC\) \{\}[^\n]*\n\s*try \{ boardAutofit\(true\); \} catch \(e\) \{\}/);
-  // the wordmark backstop undoes its own cap before it measures again
-  assert.match(CORE, /if \(img\.dataset\.wmCap\) \{[\s\S]{0,200}?removeProperty\('height'\)/);
-  assert.match(CORE, /img\.dataset\.wmCap = '1';/);
+  // v24199: the wordmark backstop that capped one mark alone is gone; the board takes one factor
+  // for every mark (_fidsWordmarkFit), measured after the columns
+  assert.doesNotMatch(CORE, /dataset\.wmCap/);
+  assert.match(fnSource(CORE, 'boardAutofit'), /_fidsWordmarkFit\(document\.getElementById\('fidsTable'\)\)/);
 });
 
 test('a change of tier rebuilds the rows; the same tier does nothing', () => {

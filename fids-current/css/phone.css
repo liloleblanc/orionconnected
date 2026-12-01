@@ -125,6 +125,15 @@
   html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .mobile-compact .cc-time-arrow { font-size: 12px !important; font-weight: 700 !important; margin-top: 4px !important; color: var(--ph-amb) !important; white-space: nowrap !important; }
   html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .mobile-compact .cc-time-arrow .cc-ap { font-size: 9px !important; }
   html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .mobile-compact .cc-logo-row { height: 24px !important; margin: 0 0 6px !important; }
+  /* v24199 — EVERY LOGO OF THE LIST IS ONE HEIGHT. The wordmarks had a height
+     per carrier (fids.css, 10px to 19px) and the other logos 14px
+     (mobile-display.css), so some airlines stood bigger than others. Every logo
+     on the line of the airline is now as tall as the place under it (17px,
+     rule 1), times --cc-logo-fit, the one factor of the list (_mobileLogoFit in
+     fids-core.js): a logo too wide for its line takes every logo of the list
+     down with it, never itself alone. */
+  html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .mobile-compact .cc-logo-row > img { height: calc(17px * var(--cc-logo-fit, 1)) !important; max-height: none !important;
+    width: auto !important; max-width: 100% !important; flex: none !important; object-fit: contain !important; object-position: left center !important; }
   html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .mobile-compact .card-logo-fb { font-size: 13px !important; font-weight: 800 !important; line-height: 18px !important; color: var(--ph-ink2) !important; white-space: nowrap !important; }
   html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .mobile-compact .cc-city { font-size: 17px !important; font-weight: 700 !important; line-height: 1.15 !important; color: var(--ph-ink) !important;
     white-space: normal !important; overflow: visible !important; text-overflow: clip !important; overflow-wrap: break-word !important; }

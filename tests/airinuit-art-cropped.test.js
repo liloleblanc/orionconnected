@@ -15,7 +15,7 @@
 // everything out.
 //
 // Every Air Inuit file the board names is cropped to its art now, and the row
-// sizes it as the lockup it is: WestJet's height.
+// sizes it as the lockup it is. (v24199: at the one height of every carrier.)
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -116,26 +116,15 @@ test('the colour cut keeps its colours: vermilion syllabics, dark "Air Inuit"', 
   assert.deepEqual([...new Set(fills)].sort(), ['#231F20', '#F1471D']);
 });
 
-test('the row sizes the lockup as the lockup it is: WestJet\'s height on every table', () => {
-  // display-overrides.css governs the board's row (--wm-h); the three tables
-  // that mirror it (desktop board, belts, phone cards) carry 3H in WestJet's
-  // group, not in Air Canada's one-line group it sat in.
-  const ovr = read('css/display-overrides.css');
-  const wmh = (code) => {
-    const m = ovr.match(new RegExp('\\[data-code="' + code + '"\\][^{]*\\{\\s*--wm-h:\\s*(\\d+)px'));
-    return m ? +m[1] : NaN;
-  };
-  assert.equal(wmh('3H'), wmh('WS'), 'Air Inuit at WestJet\'s height on the row');
-  for (const [file, sel] of [['css/flight-display.css', '#fidsTable .td-airline .fids-airline-wordmark'],
-    ['css/baggage-display.css', '.bidsv2-airline-wordmark'], ['css/fids.css', '.card-logo.card-wordmark']]) {
+test('the row sizes Air Inuit as it sizes every carrier: one height, no table of its own', () => {
+  // v24199: the tables that gave 3H WestJet's height (display-overrides.css --wm-h, and the
+  // desktop board, belt and phone card tables that mirrored it) are gone. Every carrier of a
+  // list is drawn one height (tests/logos-one-height.test.js), the lockup of Air Inuit included:
+  // its files are cropped to the art (above), so that height is the height of the lockup.
+  for (const file of ['css/display-overrides.css', 'css/flight-display.css', 'css/baggage-display.css', 'css/fids.css']) {
     const src = read(file).replace(/\/\*[\s\S]*?\*\//g, '');
-    const groupOf = (code) => {
-      const at = src.indexOf(sel + '[data-code="' + code + '"]');
-      assert.ok(at >= 0, file + ' sizes ' + code);
-      const m = src.slice(at).match(/\{\s*height:\s*(\d+)px/);
-      return m ? +m[1] : NaN;
-    };
-    assert.equal(groupOf('3H'), groupOf('WS'), file + ': Air Inuit beside WestJet');
-    assert.notEqual(groupOf('3H'), groupOf('AC'), file + ': not Air Canada\'s one-line height');
+    for (const code of ['3H', 'WS', 'AC']) {
+      assert.equal(src.indexOf('[data-code="' + code + '"]'), -1, file + ' gives ' + code + ' a size of its own');
+    }
   }
 });

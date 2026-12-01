@@ -234,7 +234,9 @@
     el.style.alignItems = 'stretch';
     el.style.justifyContent = 'flex-start';
     el.style.fontFamily = "'Bricolage Grotesque', system-ui, sans-serif";
-    const draw = () => el.innerHTML = _buildFlightListHTML(p, _liveFlights(p.source));
+    // v24199 — and after each draw, every logo of the list at one height
+    const fit = () => { try { if (typeof window._logoListFit === 'function') window._logoListFit(el, '--fl-logo-fit', 'img.fl-logo', null, fit); } catch (e) {} };
+    const draw = () => { el.innerHTML = _buildFlightListHTML(p, _liveFlights(p.source)); fit(); };
     draw();
     // Refresh every 8s so new live data reflects without a full reload.
     clearInterval(el._tick);
@@ -655,8 +657,13 @@
         if (k === 'logo') {
           const src = _airlineLogo(r.airline);
           const lh = Math.round(rowFontPx * 1.4);
+          // v24199 — every logo of the list is ONE height (lh), times the one factor
+          // of the list (--fl-logo-fit, set after the draw by _logoListFit in
+          // fids-core.js): a logo too wide for its column takes every logo of the
+          // list down with it. A max-height alone drew each logo at the size its
+          // own shape allowed, so a square mark stood taller than a long one.
           const inner = src
-            ? '<img src="' + _esc(src) + '" alt="' + _esc(r.airline || '') + '" style="max-height:' + lh + 'px;max-width:100%;object-fit:contain;" onerror="this.style.display=\'none\'">'
+            ? '<img class="fl-logo" src="' + _esc(src) + '" alt="' + _esc(r.airline || '') + '" style="height:calc(' + lh + 'px * var(--fl-logo-fit, 1));width:auto;max-width:100%;object-fit:contain;" onerror="this.style.display=\'none\'">'
             : '<span style="font-size:' + Math.round(rowFontPx * 0.55) + 'px;color:#9ca3af;">' + _esc(r.airline || '') + '</span>';
           html += '<div style="' + colFlex(k) + 'display:flex;align-items:center;justify-content:center;">' + inner + '</div>';
         } else if (k === 'status') {
