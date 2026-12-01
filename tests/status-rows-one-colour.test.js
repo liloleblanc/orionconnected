@@ -369,7 +369,7 @@ function hasOk(el, rel) {
 // writes itself (applyTheme's dynamicTheme, its ${...} values filled in)
 function pageRules(page) {
   const out = [];
-  const html = read(page).replace(/<script\b[\s\S]*?<\/script>|<!--[\s\S]*?-->/gi, (m) => m.replace(/[^\n]/g, ' '));
+  const html = read(page).replace(/<script\b[\s\S]*?<\/script[^>]*>|<!--[\s\S]*?--!?>/gi, (m) => m.replace(/[^\n]/g, ' '));
   for (const m of html.matchAll(/<link\b[^>]*>|<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
     if (m[0].startsWith('<link')) {
       if (!/\brel=["']?stylesheet/i.test(m[0])) continue;
@@ -438,7 +438,7 @@ const val = (w, p) => (w[p] ? w[p].v : 'none');
 // the status rows: FIDS_STATUS_ROW_SEL (fids-core.js), the rows every
 // painter leaves to the status grammar
 const STATUS_SEL = (() => {
-  const m = /var FIDS_STATUS_ROW_SEL = ((?:'[^']*'\s*\+?\s*)+);/.exec(CORE);
+  const m = /var FIDS_STATUS_ROW_SEL = ('[^']*'(?:\s*\+\s*'[^']*')*)\s*;/.exec(CORE);
   assert.ok(m, 'FIDS_STATUS_ROW_SEL must exist');
   return vm.runInNewContext(m[1]);
 })();
@@ -796,7 +796,9 @@ test('no note beside the rules still describes a second stripe of a status row',
     const html = read(page);
     blockNotes(html, page);
     lineNotes(html, page);
-    for (const m of html.replace(/<script\b[\s\S]*?<\/script>|<!--[\s\S]*?-->/gi, '').matchAll(/<link\b[^>]*>/gi)) {
+    // scripts and comments are matched and skipped, so a link inside them is never read
+    for (const m of html.matchAll(/<script\b[\s\S]*?<\/script[^>]*>|<!--[\s\S]*?--!?>|<link\b[^>]*>/gi)) {
+      if (!/^<link\b/i.test(m[0])) continue;
       if (!/\brel=["']?stylesheet/i.test(m[0])) continue;
       const href = (/\bhref=["']([^"']+)["']/.exec(m[0]) || [])[1];
       if (href && !/^(https?:)?\/\//.test(href)) sheets.add(href.replace(/^\//, '').split('?')[0]);
