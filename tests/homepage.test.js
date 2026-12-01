@@ -736,9 +736,12 @@ const CONSTS = ['HOME_HOSTS', 'HOME_PAGES', 'HOME_RUN_FIRST'].map((n) => {
 const homeRoute = new Function(`${CONSTS}\n${lift(WORKER, 'function homeRoute(')}\nreturn homeRoute;`)();
 const route = (u) => homeRoute(new URL(u));
 
-// the whole Worker, with the proxy it bundles stubbed out
+// the whole Worker, with the proxy it bundles stubbed out, and the planes map
+// module (workers/home-planes.js) inlined as it is, so its route runs too
 function worker() {
+  const planes = rd('workers/home-planes.js').replace(/^export /gm, '');
   const src = WORKER.replace('import proxy from "./workers/fids-proxy.js";', 'const proxy = { fetch: async () => new Response("proxy") };')
+    .replace('import { homePlanes } from "./workers/home-planes.js";', () => 'const { homePlanes } = (() => {\n' + planes + '\nreturn { homePlanes };\n})();')
     .replace('export default {', 'return {');
   return new Function(src)();
 }
