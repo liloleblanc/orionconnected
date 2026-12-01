@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark">
+<title>Planes over Moncton</title>
+<!-- Everything comes from this site: Leaflet through /mapcdn/, the map through
+     /tiles/osm/, the font from /fonts/, the planes from /now.json. -->
+<link rel="stylesheet" href="/mapcdn/leaflet.css?v=1.9.4">
+<style>
+@font-face { font-family: 'Bricolage Grotesque'; font-weight: 200 800; font-style: normal; font-display: swap; src: url('/fonts/bricolage/BricolageGrotesque-latin.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Bricolage Grotesque'; font-weight: 200 800; font-style: normal; font-display: swap; src: url('/fonts/bricolage/BricolageGrotesque-latin-ext.woff2') format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+:root {
+  --ground: #0a0f15;
+  --panel: #0e151d;
+  --raise: #15202b;
+  --ink: #e4ebf2;
+  --muted: #8a99ab;
+  --faint: #5c6a7b;
+  --line: #1c2733;
+  --select: #7fd3ff;
+  --live: #46d39a;
+  --warn: #f0b44c;
+  --bad: #ff7a66;
+  --display: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); font-family: var(--display); }
+.app { display: grid; grid-template-columns: minmax(0, 1fr) 340px; height: 100%; }
+.mapwrap { position: relative; min-height: 0; }
+#map { position: absolute; inset: 0; background: var(--ground); }
+
+aside { background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+header { padding: 18px 20px 14px; border-bottom: 1px solid var(--line); display: grid; gap: 12px; }
+h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.015em; text-wrap: balance; }
+.status { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--muted); line-height: 1.35; }
+.dot { width: 9px; height: 9px; margin-top: 4px; border-radius: 50%; background: var(--faint); flex: none; }
+.status.live .dot { background: var(--live); animation: pulse 2.4s ease-out infinite; }
+.status.wait .dot { background: var(--warn); }
+.status.bad .dot { background: var(--bad); }
+.status.bad, .status.wait { color: var(--ink); }
+#age { color: var(--muted); white-space: nowrap; }
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 rgba(70, 211, 154, 0.55); }
+  70% { box-shadow: 0 0 0 9px rgba(70, 211, 154, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(70, 211, 154, 0); }
+}
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.stat { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; line-height: 1.3; }
+.stat b { display: block; font: 600 20px/1.2 var(--mono); color: var(--ink); letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
+.fit { justify-self: start; font: 600 12.5px var(--display); color: var(--ink); background: var(--raise); border: 1px solid var(--line); border-radius: 7px; padding: 6px 11px; cursor: pointer; }
+.fit:hover { border-color: var(--faint); }
+.fit:focus-visible, #list li:focus-visible { outline: 2px solid var(--select); outline-offset: -2px; }
+
+#list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+#list li { padding: 11px 20px 12px; border-bottom: 1px solid var(--line); cursor: pointer; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 3px 10px; align-items: baseline; }
+#list li:hover { background: rgba(127, 211, 255, 0.05); }
+#list li.sel { background: rgba(127, 211, 255, 0.1); box-shadow: inset 3px 0 0 var(--select); }
+.sw { width: 10px; height: 10px; border-radius: 3px; align-self: center; }
+.name { font: 600 15px/1.3 var(--mono); letter-spacing: 0.01em; overflow-wrap: anywhere; }
+.alt { font: 500 14px/1.3 var(--mono); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.what { grid-column: 2 / 4; font-size: 13px; color: var(--ink); opacity: 0.88; line-height: 1.35; }
+.what.pending { color: var(--muted); opacity: 1; font-style: italic; }
+.meta { grid-column: 2 / 4; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font: 400 12px/1.4 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.chip { font: 500 11px/1 var(--display); padding: 3px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.chip.alert { border-color: var(--bad); color: var(--bad); }
+.empty { padding: 26px 20px; color: var(--muted); font-size: 14px; line-height: 1.55; max-width: 34ch; }
+.empty strong { color: var(--ink); font-weight: 600; display: block; margin-bottom: 4px; }
+footer { padding: 10px 20px 12px; border-top: 1px solid var(--line); font-size: 11.5px; line-height: 1.45; color: var(--faint); }
+footer p { margin: 0 0 4px; }
+footer a { color: var(--muted); }
+
+.legend { position: absolute; left: 12px; bottom: 26px; z-index: 500; background: rgba(14, 21, 29, 0.88); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px 7px; font-size: 11px; color: var(--muted); }
+.legend .title { text-transform: uppercase; letter-spacing: 0.07em; font-size: 10px; margin-bottom: 6px; }
+.legend .scale { display: grid; grid-template-columns: repeat(6, 40px); }
+.legend .scale span { height: 6px; }
+.legend .scale span:first-child { border-radius: 3px 0 0 3px; } .legend .scale span:last-child { border-radius: 0 3px 3px 0; }
+.legend .ticks { display: grid; grid-template-columns: repeat(6, 40px); font: 400 10.5px/1 var(--mono); margin-top: 4px; }
+
+.plane { background: none; border: none; }
+.plane svg { width: 30px; height: 30px; display: block; transition: transform 0.9s linear; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.7)); }
+.plane path { stroke: rgba(0, 0, 0, 0.6); stroke-width: 0.7; stroke-linejoin: round; }
+.plane.stale svg { opacity: 0.4; }
+.plane.sel svg { filter: drop-shadow(0 0 3px var(--select)) drop-shadow(0 0 7px var(--select)); }
+.leaflet-tooltip.tag { background: rgba(14, 21, 29, 0.9); color: var(--ink); border: 1px solid var(--line); box-shadow: none; font: 600 12px/1.3 var(--mono); padding: 3px 7px 4px; border-radius: 6px; }
+.leaflet-tooltip.tag span { display: block; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.leaflet-tooltip.tag::before, .leaflet-tooltip.apt::before { display: none; }
+.leaflet-tooltip.apt { background: none; border: none; box-shadow: none; color: #9fb0c2; font: 600 11px var(--mono); letter-spacing: 0.06em; padding: 0 2px; text-shadow: 0 0 3px #000, 0 0 6px #000; }
+.leaflet-container { font-family: var(--display); background: var(--ground); }
+.leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.82) contrast(0.92) saturate(0.55); }
+.leaflet-bar a, .leaflet-bar a:hover { background: var(--raise); color: var(--ink); border-bottom-color: var(--line); }
+.leaflet-bar { border: 1px solid var(--line) !important; box-shadow: none !important; }
+.leaflet-control-attribution { background: rgba(10, 15, 21, 0.75) !important; color: var(--faint) !important; }
+.leaflet-control-attribution a { color: var(--muted) !important; }
+
+@media (max-width: 760px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: 56vh minmax(0, 1fr); height: auto; min-height: 100%; }
+  .mapwrap { height: 56vh; }
+  aside { border-left: none; border-top: 1px solid var(--line); }
+  header { padding: 14px 16px 12px; }
+  #list li { padding: 10px 16px 11px; }
+  .empty, footer { padding-left: 16px; padding-right: 16px; }
+  .legend { bottom: 22px; left: 8px; }
+  .legend .scale, .legend .ticks { grid-template-columns: repeat(6, 32px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .status.live .dot { animation: none; }
+  .plane svg { transition: none; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="mapwrap">
+    <div id="map" role="region" aria-label="Map of the planes heard right now"></div>
+    <div class="legend" aria-hidden="true">
+      <div class="title">Altitude, feet</div>
+      <div class="scale" id="scale"></div>
+      <div class="ticks"><span>0</span><span>10k</span><span>20k</span><span>30k</span><span>40k</span><span>?</span></div>
+    </div>
+  </div>
+  <aside>
+    <header>
+      <h1>Planes over Moncton</h1>
+      <div class="status wait" id="status"><span class="dot"></span><span><span id="statusText" role="status">Connecting…</span> <span id="age"></span></span></div>
+      <div class="stats">
+        <div class="stat">Now<b id="sNow">0</b></div>
+        <div class="stat">Heard, 24 h<b id="sHeard">–</b></div>
+        <div class="stat">Highest<b id="sHigh">–</b></div>
+      </div>
+      <button class="fit" id="fit" type="button">Show all on the map</button>
+    </header>
+    <ul id="list" aria-label="Planes heard right now"></ul>
+    <div class="empty" id="empty"><strong>No planes right now.</strong>A plane shows up here as soon as its position is heard.</div>
+    <footer>
+      <p>Positions heard directly by one ADS-B receiver, from the planes themselves: no MLAT, no network feeds. A position is shown for up to 30 seconds after it was heard. “Heard, 24 h” counts the different planes heard in the last day. Distances are from Moncton airport (YQM).</p>
+      <p>Aircraft details: <a href="https://hexdb.io" target="_blank" rel="noopener noreferrer">hexdb.io</a> and Transport Canada’s <a href="https://wwwapps.tc.gc.ca/saf-sec-sur/2/ccarcs-riacc/RchSimp.aspx" target="_blank" rel="noopener noreferrer">Canadian Civil Aircraft Register</a>. Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors.</p>
+    </footer>
+  </aside>
+</div>
+
+<script src="/mapcdn/leaflet.js?v=1.9.4"></script>
+<script>
+(() => {
+  'use strict';
+
+  const POLL_MS = 3000;
+  const GONE_POLL_MS = 60000;  // no list at all (the map taken down): once a minute
+  const OLD_AFTER_S = 120;
+  const YQM = [46.1122, -64.6786];
+  // The Maritimes, as a box centred on YQM: the first view shows all of it.
+  const MARITIMES = [[YQM[0] - 2.8, YQM[1] - 5.1], [YQM[0] + 2.8, YQM[1] + 5.1]];
+  const AIRPORTS = [
+    ['YQM', 46.1122, -64.6786],
+    ['YYG', 46.2900, -63.1211],
+    ['YFC', 45.8689, -66.5372],
+    ['YSJ', 45.3161, -65.8903],
+    ['YHZ', 44.8808, -63.5086],
+  ];
+  // Altitude colours, low to high, then "unknown".
+  const BINS = [
+    { below: 10000, color: '#ff9b4a' },
+    { below: 20000, color: '#f5d34f' },
+    { below: 30000, color: '#63d98f' },
+    { below: 40000, color: '#5cb3ff' },
+    { below: Infinity, color: '#c39bff' },
+  ];
+  const UNKNOWN = '#7d8a99';
+  const EMERGENCY = { '7500': 'Hijack (7500)', '7600': 'Radio failure (7600)', '7700': 'Emergency (7700)' };
+  const EMERGENCY_STATE = { general: 'Emergency', lifeguard: 'Medical flight', minfuel: 'Minimum fuel', nordo: 'No radio', unlawful: 'Unlawful interference', downed: 'Aircraft down' };
+  const PLANE_PATH = 'M12 1.6c.85 0 1.45 1.15 1.45 2.55v4.8l7.65 4.45c.38.22.6.6.6 1.02v1.12l-8.25-2.55v4.65l2.3 1.72c.2.15.32.38.32.62v1.05l-3.6-1.02-.47.1-.47-.1-3.6 1.02v-1.05c0-.24.12-.47.32-.62l2.3-1.72v-4.65L2.3 16.12V15c0-.42.22-.8.6-1.02l7.65-4.45v-4.8C10.55 2.75 11.15 1.6 12 1.6z';
+  const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+  const $ = (id) => document.getElementById(id);
+  const listEl = $('list'), emptyEl = $('empty');
+
+  const scale = $('scale');
+  for (const c of [...BINS.map((b) => b.color), UNKNOWN]) {
+    const s = document.createElement('span');
+    s.style.background = c;
+    scale.appendChild(s);
+  }
+
+  const map = L.map('map', { zoomSnap: 0.5, worldCopyJump: true, minZoom: 3 });
+  const homeView = () => map.setView(YQM, map.getBoundsZoom(L.latLngBounds(MARITIMES)));
+  homeView();
+  // OpenStreetMap, through this site (the boards' own /tiles/osm route),
+  // darkened in CSS (.leaflet-tile-pane) so the planes stand out.
+  L.tileLayer('/tiles/osm/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
+  }).addTo(map);
+  for (const [code, lat, lon] of AIRPORTS) {
+    L.circleMarker([lat, lon], { radius: 3.5, weight: 1.5, color: '#9fb0c2', fillColor: '#0a0f15', fillOpacity: 1, interactive: false })
+      .addTo(map)
+      .bindTooltip(code, { permanent: true, direction: 'right', offset: [5, 0], className: 'apt' });
+  }
+
+  const planes = new Map();
+  let selected = null;
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (v) => typeof v === 'number' && Number.isFinite(v);
+  const isHex = (h) => typeof h === 'string' && /^[0-9a-f]{6}$/.test(h);
+
+  function colorFor(alt) {
+    if (alt === 'ground') return BINS[0].color;
+    if (!num(alt)) return UNKNOWN;
+    return BINS.find((b) => alt < b.below).color;
+  }
+  // Canada flies flight levels from 18,000 ft up.
+  function altText(alt) {
+    if (alt === 'ground') return 'On the ground';
+    if (!num(alt)) return '—';
+    if (alt >= 18000) return 'FL' + String(Math.round(alt / 100)).padStart(3, '0');
+    return alt.toLocaleString('en-CA') + ' ft';
+  }
+  function trend(rate) {
+    if (!num(rate)) return '';
+    if (rate > 300) return ' ↑';
+    if (rate < -300) return ' ↓';
+    return '';
+  }
+  // Canada numbers its C-F and C-G registrations in order from the 24-bit
+  // address: C-FAAA is C00001, C-GAAA is C044A9, 26 x 26 to each letter.
+  function canadianMark(hex) {
+    if (!isHex(hex)) return '';
+    const n = parseInt(hex, 16);
+    for (const [start, prefix] of [[0xC00001, 'C-F'], [0xC044A9, 'C-G']]) {
+      const o = n - start;
+      if (o >= 0 && o < 26 * 26 * 26) return prefix + LETTERS[Math.floor(o / 676)] + LETTERS[Math.floor(o / 26) % 26] + LETTERS[o % 26];
+    }
+    return '';
+  }
+  function regOf(a) {
+    return (a.info && a.info.reg) || canadianMark(a.hex);
+  }
+  function nameOf(a) {
+    return a.flight || regOf(a) || a.hex.toUpperCase();
+  }
+  // Great-circle distance from YQM, in km.
+  function kmFromYqm(lat, lon) {
+    const r = Math.PI / 180;
+    const h = Math.sin((lat - YQM[0]) * r / 2) ** 2
+      + Math.cos(YQM[0] * r) * Math.cos(lat * r) * Math.sin((lon - YQM[1]) * r / 2) ** 2;
+    return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+
+  function makeRow(hex) {
+    const li = document.createElement('li');
+    li.tabIndex = 0;
+    li.dataset.hex = hex;
+    li.innerHTML = '<span class="sw"></span><span class="name"></span><span class="alt"></span><span class="what"></span><span class="meta"></span>';
+    li.addEventListener('click', () => select(hex, true));
+    li.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(hex, true); }
+    });
+    return li;
+  }
+
+  // Everyday names for the two styles the lookups give: hexdb shorthand
+  // ("777 223ER", "A330 941N") and Transport Canada's certification models
+  // ("Airbus BD-500-1A11", "Dehavilland DHC-8-402"). Anything else shows as given.
+  function everydayType(raw) {
+    const t = String(raw || '').trim();
+    if (!t) return '';
+    const s = t.replace(/^(airbus|boeing|embraer|bombardier|de ?havilland|dehavilland)\s+/i, '');
+    let m;
+    // Airbus A220, born the Bombardier CSeries: BD-500-1A10 is the -100, 1A11 the -300
+    if ((m = s.match(/^BD-500-1A1([01])\b/i))) return 'Airbus A220-' + (m[1] === '0' ? '100' : '300');
+    if ((m = s.match(/^A220[\s-]?(100|300)\b/i))) return 'Airbus A220-' + m[1];
+    // CRJ family: Canadair, as on the boards
+    const CL = { '2B19': '200', '2C10': '700', '2C11': '550', '2D15': '705', '2D24': '900', '2E25': '1000' };
+    if ((m = s.match(/^CL-600-(2B19|2C10|2C11|2D15|2D24|2E25)\b/i))) return 'Canadair CRJ' + CL[m[1].toUpperCase()];
+    if ((m = s.match(/^CRJ[\s-]?(100|200|440|550|700|705|900|1000)\b/i))) return 'Canadair CRJ' + m[1];
+    // De Havilland Dash 8: DHC-8-1xx to 4xx
+    if ((m = s.match(/^DHC-8[\s-]?([1-4])\d\d\b/i))) return 'De Havilland Dash 8-' + m[1] + '00';
+    // Boeing 737 MAX ("737MAX 8", or the register's "737-8")
+    if ((m = s.match(/^737[\s-]?MAX[\s-]?(10|7|8|9)\b/i)) || (m = s.match(/^737-(10|7|8|9)$/i))) return 'Boeing 737 MAX ' + m[1];
+    // Boeing 787 ("787 9", "787-10")
+    if ((m = s.match(/^787[\s-]?(10|8|9)\b/i))) return 'Boeing 787-' + m[1];
+    // Other Boeings with a customer code: "777 223ER", "767 34AF/W", "747 412BCF", "737 8H4"
+    if ((m = s.match(/^(7[3-7]7)[\s-]?(\d)[0-9A-Z]{2}(ER|LR)?/i))) {
+      const series = m[1] === '747' && m[2] === '8' ? '8' : m[2] + '00';
+      const freight = /F\b|SF|BCF|PCF|F\/W/i.test(s.slice(m[0].length)) ? ' freighter' : '';
+      return 'Boeing ' + m[1] + '-' + series + (m[3] ? m[3].toUpperCase() : '') + freight;
+    }
+    if (/^777[\s-]?F/i.test(s)) return 'Boeing 777 freighter';
+    // Airbus with a model code: "A330 941N", "A330 343E", "A350 1041", "A321 271NXSL", "A320 214"
+    if ((m = s.match(/^A(31[89]|32[01]|33[09]|340|350|380)[\s-]?(\d{3,4})([A-Z]*)/i))) {
+      const fam = m[1], code = m[2], tail = (m[3] || '').toUpperCase();
+      if (fam === '350') return 'Airbus A350-' + (code.startsWith('10') ? '1000' : '900');
+      if (fam === '380') return 'Airbus A380';
+      if (fam === '330' && code[0] === '9') return 'Airbus A330-900neo';
+      if (fam === '330' || fam === '340') return 'Airbus A' + fam + '-' + code[0] + '00' + (/F/.test(tail) ? ' freighter' : '');
+      return 'Airbus A' + fam + (tail.startsWith('N') ? 'neo' : '');
+    }
+    // Embraer E-Jets: "EMB-175 SU", "EMB-195 E2", "ERJ 170"
+    if ((m = s.match(/^E(?:MB|RJ)[\s-]?(170|175|190|195)(?:[\s-]?(E2))?/i))) return 'Embraer E' + m[1] + (m[2] ? '-E2' : '');
+    return t;
+  }
+
+  function fillRow(p, a, color) {
+    const li = p.row;
+    const name = nameOf(a);
+    li.querySelector('.sw').style.background = color;
+    li.querySelector('.name').textContent = name;
+    li.querySelector('.alt').textContent = altText(a.alt_baro) + trend(num(a.baro_rate) ? a.baro_rate : a.geom_rate);
+    const what = li.querySelector('.what');
+    const reg = regOf(a);
+    if (a.info) {
+      what.textContent = [reg !== name ? reg : '', everydayType(a.info.type), a.info.owner].filter(Boolean).join(' · ') || 'Unknown aircraft';
+      what.classList.remove('pending');
+    } else {
+      // lookup "none": nobody knew it (asked again the next day); else still being looked up
+      what.textContent = [reg !== name ? reg : '', a.lookup === 'none' ? 'No details found for this one' : 'No details for this one yet'].filter(Boolean).join(' · ');
+      what.classList.add('pending');
+    }
+    let meta = '';
+    if (num(a.gs)) meta += '<span>' + Math.round(a.gs) + ' kt</span>';
+    meta += '<span>' + Math.round(kmFromYqm(a.lat, a.lon)).toLocaleString('en-CA') + ' km from YQM</span>';
+    if (EMERGENCY[a.squawk]) meta += '<span class="chip alert">' + esc(EMERGENCY[a.squawk]) + '</span>';
+    else if (EMERGENCY_STATE[a.emergency]) meta += '<span class="chip alert">' + esc(EMERGENCY_STATE[a.emergency]) + '</span>';
+    if (num(a.seen_pos) && a.seen_pos >= 5) meta += '<span>position ' + Math.round(a.seen_pos) + ' s old</span>';
+    li.querySelector('.meta').innerHTML = meta;
+    li.classList.toggle('sel', selected === a.hex);
+  }
+
+  function upsert(a) {
+    let p = planes.get(a.hex);
+    if (!p) {
+      p = { hex: a.hex, row: makeRow(a.hex), marker: null, trail: L.polyline([], { weight: 2, opacity: 0.55, interactive: false }), last: null };
+      planes.set(a.hex, p);
+    }
+    const color = colorFor(a.alt_baro);
+    p.sortAlt = a.alt_baro === 'ground' ? 0 : num(a.alt_baro) ? a.alt_baro : -1;
+    p.name = nameOf(a);
+    const ll = [a.lat, a.lon];
+    if (!p.marker) {
+      p.marker = L.marker(ll, {
+        icon: L.divIcon({ className: 'plane', iconSize: [30, 30], iconAnchor: [15, 15], html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + PLANE_PATH + '"/></svg>' }),
+        keyboard: false,
+        riseOnHover: true,
+      });
+      p.marker.bindTooltip('', { permanent: true, direction: 'right', offset: [14, 0], className: 'tag' });
+      p.marker.on('click', () => select(a.hex, false));
+    }
+    p.marker.setLatLng(ll);
+    if (!map.hasLayer(p.marker)) { p.trail.addTo(map); p.marker.addTo(map); }
+    if (!p.last || p.last[0] !== ll[0] || p.last[1] !== ll[1]) {
+      p.trail.addLatLng(ll);
+      p.last = ll;
+      const pts = p.trail.getLatLngs();
+      if (pts.length > 900) p.trail.setLatLngs(pts.slice(-900));
+    }
+    p.trail.setStyle({ color });
+    const el = p.marker.getElement();
+    if (el) {
+      const svg = el.querySelector('svg');
+      svg.style.transform = 'rotate(' + (num(a.track) ? a.track : 0) + 'deg)';
+      svg.querySelector('path').setAttribute('fill', color);
+      el.classList.toggle('stale', num(a.seen_pos) && a.seen_pos > 15);
+      el.classList.toggle('sel', selected === a.hex);
+    }
+    p.marker.setTooltipContent('<b>' + esc(p.name) + '</b><span>' + esc(altText(a.alt_baro) + trend(num(a.baro_rate) ? a.baro_rate : a.geom_rate)) + (num(a.gs) ? ' · ' + Math.round(a.gs) + ' kt' : '') + '</span>');
+    fillRow(p, a, color);
+  }
+
+  function drop(hex) {
+    const p = planes.get(hex);
+    if (!p) return;
+    if (p.marker) p.marker.remove();
+    p.trail.remove();
+    p.row.remove();
+    planes.delete(hex);
+    if (selected === hex) selected = null;
+  }
+  function dropAll() {
+    for (const hex of [...planes.keys()]) drop(hex);
+  }
+
+  function select(hex, pan) {
+    selected = selected === hex && !pan ? null : hex;
+    for (const p of planes.values()) {
+      p.row.classList.toggle('sel', p.hex === selected);
+      const el = p.marker && p.marker.getElement();
+      if (el) el.classList.toggle('sel', p.hex === selected);
+    }
+    const p = planes.get(hex);
+    if (pan && p && p.marker) map.panTo(p.marker.getLatLng(), { animate: true });
+  }
+
+  function reorder() {
+    const want = [...planes.values()]
+      .sort((x, y) => (y.sortAlt - x.sortAlt) || x.name.localeCompare(y.name))
+      .map((p) => p.row);
+    const have = [...listEl.children];
+    if (want.length === have.length && want.every((r, i) => r === have[i])) return;
+    const focused = document.activeElement;
+    for (const r of want) listEl.appendChild(r);
+    if (focused && listEl.contains(focused)) focused.focus({ preventScroll: true });
+  }
+
+  $('fit').addEventListener('click', () => {
+    const pts = [...planes.values()].filter((p) => p.marker).map((p) => p.marker.getLatLng());
+    if (pts.length === 0) homeView();
+    else if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom(), 8));
+    else map.fitBounds(L.latLngBounds(pts).pad(0.25), { maxZoom: 10 });
+  });
+
+  // ── the data: /now.json every 3 s while this page is in view ──────────
+  // Ages are read on the server's clock (the Date header), so a phone whose
+  // clock is off still says how old the data really is.
+  const state = { reach: 'wait', receiver: null, now: null, heard: null };
+  let skew = 0;
+  let timer = null;
+
+  function ageS() {
+    return state.now == null ? null : (Date.now() + skew) / 1000 - state.now;
+  }
+  function ageText(s) {
+    if (s < 3) return 'updated just now';
+    if (s < 90) return 'updated ' + Math.round(s) + ' s ago';
+    if (s < 5400) return 'updated ' + Math.round(s / 60) + ' min ago';
+    return 'updated ' + Math.round(s / 3600) + ' h ago';
+  }
+  let shown = '';
+  function showStatus() {
+    const age = ageS();
+    const old = age != null && age > OLD_AFTER_S;
+    if (old && planes.size) { dropAll(); updateStats(); }
+    let kind, text;
+    if (state.reach === 'error') { kind = 'bad'; text = 'Cannot reach the map. Trying again…'; }
+    else if (state.reach === 'missing') { kind = 'bad'; text = 'The map is not publishing right now.'; }
+    else if (state.reach === 'unreadable') { kind = 'bad'; text = 'The data could not be read. Trying again…'; }
+    else if (state.now == null) { kind = 'wait'; text = 'Connecting…'; }
+    else if (old) { kind = 'bad'; text = 'No new data for over 2 minutes: the receiver’s computer may be off or offline.'; }
+    else if (state.receiver === 'off') { kind = 'wait'; text = 'The receiver is off right now (unplugged or stopped).'; }
+    else { kind = 'live'; text = 'Live from the receiver'; }
+    if (shown !== kind + text) {
+      shown = kind + text;
+      $('status').className = 'status ' + kind;
+      $('statusText').textContent = text;
+    }
+    $('age').textContent = age == null ? '' : '· ' + ageText(Math.max(0, age));
+    emptyEl.hidden = planes.size > 0;
+  }
+
+  function updateStats() {
+    $('sNow').textContent = planes.size;
+    $('sHeard').textContent = num(state.heard) ? state.heard.toLocaleString('en-CA') : '–';
+    let high = null;
+    for (const p of planes.values()) if (p.sortAlt > 0 && (high == null || p.sortAlt > high)) high = p.sortAlt;
+    $('sHigh').textContent = high == null ? '–' : altText(high);
+  }
+
+  function apply(d) {
+    state.now = d.now;
+    state.receiver = d.receiver === 'off' ? 'off' : 'on';
+    state.heard = num(d.heard) ? d.heard : null;
+    const old = ageS() > OLD_AFTER_S;
+    const keep = new Set();
+    if (!old) {
+      for (const a of d.aircraft) {
+        if (!a || !isHex(a.hex) || !num(a.lat) || !num(a.lon)) continue;
+        keep.add(a.hex);
+        upsert(a);
+      }
+    }
+    for (const hex of [...planes.keys()]) if (!keep.has(hex)) drop(hex);
+    reorder();
+    updateStats();
+  }
+
+  let busy = false;
+  async function tick() {
+    timer = null;
+    if (busy) return;
+    busy = true;
+    try {
+      const r = await fetch('/now.json', { cache: 'no-store', credentials: 'same-origin' });
+      const date = Date.parse(r.headers.get('Date') || '');
+      if (Number.isFinite(date)) skew = date - Date.now();
+      if (r.status === 404) {
+        state.reach = 'missing';
+        state.now = null;
+        dropAll();
+        updateStats();
+      } else if (!r.ok) {
+        state.reach = 'error';
+      } else {
+        const d = await r.json().catch(() => null);
+        if (d && num(d.now) && Array.isArray(d.aircraft)) {
+          state.reach = 'ok';
+          apply(d);
+        } else {
+          state.reach = 'unreadable';
+        }
+      }
+    } catch (e) {
+      state.reach = 'error';
+    }
+    busy = false;
+    showStatus();
+    if (!document.hidden) timer = setTimeout(tick, state.reach === 'missing' ? GONE_POLL_MS : POLL_MS);
+  }
+
+  // A page out of view asks for nothing (and so does not keep the receiver
+  // sending every 3 s); it catches up as soon as it is looked at again.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !timer && !busy) tick();
+  });
+  setInterval(showStatus, 1000);
+  tick();
+})();
+</script>
+</body>
+</html>

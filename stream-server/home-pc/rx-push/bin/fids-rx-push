@@ -1,0 +1,633 @@
+#!/usr/bin/python3 -I
+"""Sends what the ADS-B receiver hears to the planes map.
+
+The map is https://adsb.orionconnected.com/ : public, but linked from nowhere
+and not indexed. This reads the receiver's aircraft.json, keeps the planes
+whose position this receiver heard from the plane itself (no MLAT, TIS-B or
+ADS-R) in the last 30 s, with a few fields each, and sends that list to the
+board Worker: every 30 s, or every 3 s while somebody has the map open (the
+Worker says which). The receiver's position, the range and bearing of a plane
+from it and the signal strength are never sent. Each plane is looked up once
+(hexdb.io; Transport Canada for a Canadian plane hexdb does not know), in the
+background, and the answers are kept in lookups.json. An owner goes on the
+map only when it cannot be a private person (shown_owner).
+
+Usage:
+  fids-rx-push              run (as the systemd unit fids-rx-push)
+  fids-rx-push --takedown   delete the page and the list from the site, then exit
+  fids-rx-push --trim FILE  print the list that would be sent for FILE (an
+                            aircraft.json) and exit: no network, no lookups
+
+Settings, from the unit: RX_PUSH_URL (the board Worker address, set by
+install.sh --url), the push key in $CREDENTIALS_DIRECTORY/rx-push.key, and
+$STATE_DIRECTORY for lookups.json and heard.json.
+"""
+import hashlib
+import html
+import json
+import math
+import os
+import queue
+import re
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+AIRCRAFT = "/run/fids-receiver/aircraft.json"
+PAGE = "/opt/fids-rx-push/planes.html"
+UA = "fids-rx-push/1"
+TIMEOUT = 10
+PUSH_MAX = 256 * 1024       # the Worker refuses more
+PAGE_MAX = 512 * 1024
+MAX_PLANES = 500
+STALE = 60                  # an aircraft.json older than this: the receiver is off
+MAX_SEEN_POS = 30           # a position older than this is not sent
+NOT_DIRECT = ("mlat", "tisb", "adsr")
+HEARD_WINDOW = 24 * 3600
+HEARD_SAVE_EVERY = 600
+PACE_DEFAULT, PACE_MIN, PACE_MAX = 30, 2, 120
+BACKOFF_FIRST, BACKOFF_MAX = 30, 300
+EX_CONFIG = 78              # no address or no key: the unit does not restart on it
+HEX_RE = re.compile(r"^[0-9a-f]{6}$")
+SQUAWK_RE = re.compile(r"^[0-7]{4}$")
+WORD_RE = re.compile(r"^[a-z]{1,16}$")
+CATEGORY_RE = re.compile(r"^[A-D][0-7]$")
+URL_RE = re.compile(r"^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
+
+
+# ---- small helpers ---------------------------------------------------------
+
+def num(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def write_json(path, data):
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=0, sort_keys=True)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+# ---- lookups: hexdb.io, then Transport Canada (as the planes map on the Mac) ----
+
+LOOKUP_UA = "planes-map/1"
+FAILED_RETRY = 600            # no answer came: ask again in ten minutes
+NEGATIVE_RETRY = 24 * 3600    # nobody knew it: ask again tomorrow
+PRIVATE_OWNER = "Private owner"
+
+
+def hexdb(hx):
+    """The plane's details at hexdb.io, or None when hexdb does not know it."""
+    req = urllib.request.Request("https://hexdb.io/api/v1/aircraft/" + hx,
+                                 headers={"User-Agent": LOOKUP_UA})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            got = json.loads(r.read(65536).decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:  # hexdb's answer for a plane it does not know
+            return None
+        raise
+    if isinstance(got, dict) and (got.get("Registration") or got.get("Type")):
+        return {
+            "reg": str(got.get("Registration") or "")[:16],
+            "type": str(got.get("Type") or got.get("ICAOTypeCode") or "")[:48],
+            "owner": str(got.get("RegisteredOwners") or "")[:64],
+        }
+    return None
+
+
+LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def canadian_mark(hx):
+    """Canada numbers its C-F and C-G registrations in order: C-FAAA is C00001,
+    C-GAAA is C044A9, 26 x 26 marks to each letter after the F or G."""
+    n = int(hx, 16)
+    for start, prefix in ((0xC00001, "C-F"), (0xC044A9, "C-G")):
+        o = n - start
+        if 0 <= o < 26 ** 3:
+            return prefix + LETTERS[o // 676] + LETTERS[o // 26 % 26] + LETTERS[o % 26]
+    return None
+
+
+TC_SEARCH = ("https://wwwapps.tc.gc.ca/saf-sec-sur/2/ccarcs-riacc/RchSimpRes.aspx"
+             "?cn=%7c%7c&mn=%7c%7c&sn=%7c%7c&on=%7c%7c&m=%7c{}%7c&rfr=RchSimp.aspx")
+
+
+def tc_field(page, label):
+    m = re.search(r"<strong>\s*" + re.escape(label) +
+                  r":\s*</strong>\s*</div>\s*<div[^>]*>(.*?)</div>", page, re.S)
+    if not m:
+        return ""
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", m.group(1)))).strip()
+
+
+def tc_register(hx, mark):
+    """Type and operator of a Canadian plane from Transport Canada's register,
+    or None when the page found is not this plane. An owner is named only for a
+    commercial or government registration; a private owner is never named.
+    A person can hold a commercial registration (flying for hire), so without
+    a trade name the register's Name shows only when it reads as a company."""
+    req = urllib.request.Request(TC_SEARCH.format(mark[2:]),
+                                 headers={"User-Agent": LOOKUP_UA})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        page = r.read(1024 * 1024).decode("utf-8", "replace")
+    m = re.search(r"Hex=([0-9A-Fa-f]{6})", tc_field(page, "24 Bit Address"))
+    if not m or m.group(1).lower() != hx:
+        return None  # no match, or a list of several planes
+    kind = tc_field(page, "Type of Registration").lower()
+    if kind.startswith("state"):
+        owner = tc_field(page, "Trade Name") or tc_field(page, "Name")
+    elif kind.startswith("commercial"):
+        owner = tc_field(page, "Trade Name") or company_name(tc_field(page, "Name"))
+    else:
+        owner = PRIVATE_OWNER
+    made = " ".join(x for x in (tc_field(page, "Common Name"), tc_field(page, "Model Name")) if x)
+    return {"type": made[:48], "owner": owner[:64], "owner_src": "tc"}
+
+
+# ---- whose name the map may show ------------------------------------------------
+#
+# hexdb.io gives no type of registration, and the owners it gives include
+# private persons and their family trusts, by name. So an owner goes on the
+# map only when it cannot be a private person:
+#   - an owner from Transport Canada (tc_register, marked owner_src "tc"):
+#     named only for a commercial or state registration, "Private owner"
+#     for a private one; a commercial one with no trade name only when its
+#     Name reads as a company (company_name), since a person can hold one;
+#   - any other owner (hexdb, or a cache from before the mark) only when its
+#     name says it flies for a living or for a government (an airline, an air
+#     force, an aviation company) and says nothing of a trust or an estate.
+#     Any other is left out: a person, a family trust, a holding company with
+#     no flying word in its name.
+# This is decided each time the list is made, from what lookups.json holds,
+# so a cache seeded from the planes map on the Mac (which showed hexdb owners
+# as given) is covered too.
+
+OPERATOR_RE = re.compile(
+    r"\b(?:air|airlines?|airways|aer|aere[oa]|aviation|aviacion|aviacao"
+    r"|cargo|express|parcel|helicopters?|transport"
+    r"|flight (?:college|school|training)|flying club"
+    r"|navy|army|coast guard|police|government|gouvernement|ministry|department"
+    r"|lufthansa|iberia|icelandair|el al|fedex)\b"  # airlines with none of the words
+    r"|\baero|\Bjets?\b",  # AeroMexico, Aerospace; WestJet, NetJets (Jet alone is a first name)
+    re.I)
+HOLDING_RE = re.compile(r"\b(?:trusts?|trustees?|revocable|living|family|estate|et al)\b", re.I)
+# The words a company's registered name carries in Canada (Ltee and Societe
+# with or without the accents).
+COMPANY_RE = re.compile(
+    r"\b(?:inc|incorporated|ltd|limited|lt(?:e|é)e|corp|corporation|company|co|cie"
+    r"|llc|llp|lp|plc|soci(?:e|é)t(?:e|é)|group|groupe|services"
+    r"|enterprises?|entreprises?|holdings?|charters?|leasing)\b",
+    re.I)
+
+
+def company_name(name):
+    """The register's Name for a commercial plane when it reads as a company
+    or an operator, else "": a person can hold a commercial registration."""
+    name = re.sub(r"\s+", " ", name or "").strip()
+    if (COMPANY_RE.search(name) or OPERATOR_RE.search(name)) and not HOLDING_RE.search(name):
+        return name
+    return ""
+
+
+def shown_owner(entry):
+    """The owner the map may show for one lookups.json entry, or ""."""
+    owner = re.sub(r"\s+", " ", str(entry.get("owner") or "")).strip()
+    if not owner:
+        return ""
+    if entry.get("owner_src") == "tc" or owner == PRIVATE_OWNER:
+        return owner
+    if OPERATOR_RE.search(owner) and not HOLDING_RE.search(owner):
+        return owner
+    return ""
+
+
+class Lookups:
+    """Each plane is looked up once, one at a time, at most one a second, in a
+    thread of its own: a slow lookup never holds a push back."""
+
+    def __init__(self, path):
+        self.path = path
+        self.lock = threading.Lock()
+        self.cache = {}
+        self.queue = queue.Queue()
+        self.queued = set()
+        got = read_json(path) if path else None
+        if isinstance(got, dict):
+            self.cache.update((k, v) for k, v in got.items() if isinstance(k, str) and isinstance(v, dict))
+
+    def fields(self, hx):
+        """What the list carries for the plane from its lookup, as the planes
+        map on the Mac did: {"info": {reg, type, owner}} when it is known (the
+        owner "" unless shown_owner lets it through); {"lookup": "none"} when
+        nobody knew it (asked again the next day); {} while it is still being
+        looked up, or again after a lookup that got no answer."""
+        with self.lock:
+            entry = self.cache.get(hx)
+        if not entry:
+            return {}
+        if entry.get("none"):
+            return {} if entry.get("failed") else {"lookup": "none"}
+        return {"info": {"reg": str(entry.get("reg") or "")[:16], "type": str(entry.get("type") or "")[:48],
+                         "owner": shown_owner(entry)[:64]}}
+
+    def info(self, hx):
+        """{reg, type, owner} when the plane is known, else None."""
+        return self.fields(hx).get("info")
+
+    def ask(self, hx, now):
+        with self.lock:
+            if hx in self.queued:
+                return
+            old = self.cache.get(hx)
+            if old:
+                at = num(old.get("at")) or 0
+                if old.get("failed"):
+                    if now - at < FAILED_RETRY:
+                        return
+                elif old.get("none"):
+                    if now - at < NEGATIVE_RETRY:
+                        return
+                else:
+                    return
+            self.queued.add(hx)
+        self.queue.put(hx)
+
+    def run(self):
+        while True:
+            hx = self.queue.get()
+            info = {"at": int(time.time())}
+            try:
+                got = hexdb(hx)
+                if got:
+                    info.update(got)
+                else:
+                    mark = canadian_mark(hx)
+                    if mark:
+                        info["reg"] = mark
+                        info.update(tc_register(hx, mark) or {})
+                    else:
+                        info["none"] = True
+            except Exception:
+                info["failed"] = True
+                if "reg" not in info:
+                    info["none"] = True
+            with self.lock:
+                self.cache[hx] = info
+                self.queued.discard(hx)
+                snapshot = dict(self.cache)
+            if self.path:
+                write_json(self.path, snapshot)
+            time.sleep(1)
+
+
+# ---- the list ----------------------------------------------------------------
+
+def planes_in(data):
+    rows = data.get("aircraft") if isinstance(data, dict) else None
+    return [a for a in rows if isinstance(a, dict)] if isinstance(rows, list) else []
+
+
+def hex_of(a):
+    hx = a.get("hex")
+    hx = hx.strip().lower() if isinstance(hx, str) else ""
+    return hx if HEX_RE.match(hx) else None  # "~" codes are not real aircraft IDs
+
+
+def direct(a):
+    """Heard from the plane itself: not MLAT, TIS-B or ADS-R."""
+    t = a.get("type")
+    return not (isinstance(t, str) and t.startswith(NOT_DIRECT))
+
+
+def fresh(data, now):
+    t = num(data.get("now")) if isinstance(data, dict) else None
+    return t is not None and now - t <= STALE
+
+
+def plane(a, hx):
+    """One plane as the map gets it: these fields and no others. Never the
+    range or bearing from the receiver (r_dst, r_dir) or the signal (rssi)."""
+    lat, lon, seen_pos = num(a.get("lat")), num(a.get("lon")), num(a.get("seen_pos"))
+    if lat is None or lon is None or seen_pos is None:
+        return None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180 and 0 <= seen_pos <= MAX_SEEN_POS):
+        return None
+    p = {"hex": hx}
+    flight = a.get("flight")
+    if isinstance(flight, str) and flight.strip():
+        p["flight"] = flight.strip()[:8]
+    p["lat"] = round(lat, 5)
+    p["lon"] = round(lon, 5)
+    alt = a.get("alt_baro")
+    if alt == "ground" or num(alt) is not None:
+        p["alt_baro"] = alt
+    for k in ("gs", "track"):
+        if num(a.get(k)) is not None:
+            p[k] = a[k]
+    if num(a.get("baro_rate")) is not None:
+        p["baro_rate"] = a["baro_rate"]
+    elif num(a.get("geom_rate")) is not None:
+        p["geom_rate"] = a["geom_rate"]
+    for k, pattern in (("squawk", SQUAWK_RE), ("emergency", WORD_RE), ("category", CATEGORY_RE)):
+        v = a.get(k)
+        if isinstance(v, str) and pattern.match(v):
+            p[k] = v
+    p["seen_pos"] = round(seen_pos, 1)
+    return p
+
+
+def snapshot(data, now, looked_up=None):
+    """{now, receiver, aircraft}. With no fresh aircraft.json (the stick
+    unplugged, the receiver stopped) the receiver is "off" and the list empty.
+    looked_up(hex) is what a plane carries from its lookup (Lookups.fields):
+    info, or lookup "none", or nothing."""
+    if not fresh(data, now):
+        return {"now": round(now, 1), "receiver": "off", "aircraft": []}
+    out = []
+    for a in planes_in(data):
+        hx = hex_of(a)
+        p = plane(a, hx) if hx and direct(a) else None
+        if not p:
+            continue
+        if looked_up:
+            p.update(looked_up(hx))
+        out.append(p)
+    out.sort(key=lambda p: (p["seen_pos"], p["hex"]))
+    return {"now": data["now"], "receiver": "on", "aircraft": out[:MAX_PLANES]}
+
+
+class Heard:
+    """The different planes heard directly in the last 24 hours: the map's
+    Heard count. Kept in heard.json, so a restart does not reset it."""
+
+    def __init__(self, path):
+        self.path = path
+        self.last = {}
+        self.saved = 0.0
+        got = read_json(path) if path else None
+        if isinstance(got, dict):
+            for hx, t in got.items():
+                if isinstance(hx, str) and HEX_RE.match(hx) and num(t) is not None:
+                    self.last[hx] = t
+
+    def update(self, data, now):
+        for a in planes_in(data):
+            hx = hex_of(a)
+            if hx and direct(a) and (num(a.get("seen")) or 0) < 60:
+                self.last[hx] = now
+
+    def count(self, now):
+        for hx in [h for h, t in self.last.items() if t < now - HEARD_WINDOW]:
+            del self.last[hx]
+        return len(self.last)
+
+    def save(self, now):
+        if self.path and now - self.saved >= HEARD_SAVE_EVERY:
+            self.saved = now
+            write_json(self.path, self.last)
+
+
+def encode(snap):
+    body = json.dumps(snap, separators=(",", ":"), allow_nan=False).encode()
+    while len(body) > PUSH_MAX and snap["aircraft"]:
+        snap["aircraft"] = snap["aircraft"][:len(snap["aircraft"]) * 3 // 4]
+        body = json.dumps(snap, separators=(",", ":"), allow_nan=False).encode()
+    return body
+
+
+# ---- the Worker ----------------------------------------------------------------
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is refused: the key goes to the address that was set and
+    nowhere else."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
+
+
+class Refused(Exception):
+    def __init__(self, status):
+        Exception.__init__(self, status)
+        self.status = status
+
+
+def send(method, url, key, body=None, ctype=None):
+    """(status, the first 4 KB of the answer). Raises on a network error."""
+    headers = {"Authorization": "Bearer " + key, "User-Agent": UA}
+    if ctype:
+        headers["Content-Type"] = ctype
+    req = urllib.request.Request(url, data=body, method=method, headers=headers)
+    try:
+        with OPENER.open(req, timeout=TIMEOUT) as r:
+            return r.status, r.read(4096)
+    except urllib.error.HTTPError as e:
+        return e.code, b""
+
+
+def hint(status):
+    if status in (404, 405):
+        return " (a wrong key, or a Worker without the /rx/ routes)"
+    if status == 413:
+        return " (too large)"
+    return ""
+
+
+def reason(e):
+    if isinstance(e, Refused):
+        return "HTTP %d%s" % (e.status, hint(e.status))
+    if isinstance(e, urllib.error.URLError):
+        r = e.reason
+        return str(getattr(r, "strerror", None) or r)
+    return e.__class__.__name__ + (": %s" % e if str(e) else "")
+
+
+def pace_of(answer):
+    try:
+        p = num(json.loads(answer.decode("utf-8")).get("pace"))
+    except (ValueError, AttributeError):
+        return PACE_DEFAULT
+    return PACE_DEFAULT if p is None else min(max(p, PACE_MIN), PACE_MAX)
+
+
+class Log:
+    """One line per change of state, not one per push."""
+
+    def __init__(self):
+        self.last = {}
+
+    def state(self, topic, msg):
+        if self.last.get(topic) != msg:
+            self.last[topic] = msg
+            print(msg, flush=True)
+
+
+class Page:
+    """The map page: sent at start, and again whenever the file changes."""
+
+    def __init__(self, path):
+        self.path = path
+        self.stamp = None
+        self.sent = None
+
+    def check(self, base, key, log):
+        try:
+            st = os.stat(self.path)
+            stamp = (st.st_mtime_ns, st.st_size)
+            if stamp == self.stamp:
+                return
+            with open(self.path, "rb") as f:
+                body = f.read(PAGE_MAX + 1)
+        except OSError as e:
+            log.state("page", "No page to send (%s): the map keeps the page sent last." % (e.strerror or e))
+            return
+        digest = hashlib.sha256(body).hexdigest()
+        if digest == self.sent:
+            self.stamp = stamp
+            return
+        if len(body) > PAGE_MAX:
+            self.stamp = stamp
+            log.state("page", "The page is over %d KB and was not sent." % (PAGE_MAX // 1024))
+            return
+        try:
+            status, _ = send("PUT", base + "/rx/page", key, body, "text/html; charset=utf-8")
+        except Exception as e:
+            log.state("page", "The page could not be sent (%s); trying again." % reason(e))
+            return
+        if status == 204:
+            self.stamp, self.sent = stamp, digest
+            log.state("page", "Page sent (%d bytes, sha256 %s)." % (len(body), digest[:8]))
+        else:
+            log.state("page", "The page was refused: HTTP %d%s." % (status, hint(status)))
+
+
+def state_path(name):
+    d = (os.environ.get("STATE_DIRECTORY") or "").split(":")[0]
+    return os.path.join(d, name) if d else None
+
+
+def run(base, key):
+    lookups = Lookups(state_path("lookups.json"))
+    heard = Heard(state_path("heard.json"))
+    page = Page(PAGE)
+    log = Log()
+    threading.Thread(target=lookups.run, daemon=True).start()
+    print("Sending to %s (key sha256 %s...)." % (base, hashlib.sha256(key.encode()).hexdigest()[:8]), flush=True)
+    backoff = 0
+    while True:
+        try:
+            page.check(base, key, log)
+            now = time.time()
+            data = read_json(AIRCRAFT)
+            if fresh(data, now):
+                heard.update(data, now)
+            snap = snapshot(data, now, lookups.fields)
+            snap["heard"] = heard.count(now)
+            for p in snap["aircraft"]:
+                lookups.ask(p["hex"], now)
+            status, answer = send("POST", base + "/rx/push", key, encode(snap), "application/json")
+            if status != 200:
+                raise Refused(status)
+            wait = pace_of(answer)
+            backoff = 0
+            if snap["receiver"] == "on":
+                what = "the receiver is on"
+            else:
+                what = "the receiver is off (no fresh %s), so the map shows no planes" % AIRCRAFT
+            log.state("push", "Sending every %g s%s; %s." % (
+                wait, " (somebody has the map open)" if wait < PACE_DEFAULT else "", what))
+        except Exception as e:
+            backoff = BACKOFF_FIRST if not backoff else min(backoff * 2, BACKOFF_MAX)
+            wait = backoff
+            log.state("push", "Sending failed: %s. Trying again after a pause that grows to %d min."
+                      % (reason(e), BACKOFF_MAX // 60))
+        heard.save(time.time())
+        time.sleep(wait)
+
+
+def takedown(base, key):
+    try:
+        status, _ = send("DELETE", base + "/rx/page", key)
+    except Exception as e:
+        print("The takedown did not go through: %s." % reason(e), flush=True)
+        return 1
+    if status == 204:
+        print("Taken down: the page and the list are deleted from the site.", flush=True)
+        return 0
+    print("The takedown was refused: HTTP %d%s." % (status, hint(status)), flush=True)
+    return 1
+
+
+def trim(path):
+    """The list for one aircraft.json, read from the lookup cache only."""
+    now = time.time()
+    data = read_json(path)
+    cached = Lookups(state_path("lookups.json"))
+    heard = Heard(None)
+    if fresh(data, now):
+        heard.update(data, now)
+    snap = snapshot(data, now, cached.fields)
+    snap["heard"] = heard.count(now)
+    print(json.dumps(snap, separators=(",", ":"), allow_nan=False, sort_keys=True))
+    return 0
+
+
+def read_key():
+    creds = os.environ.get("CREDENTIALS_DIRECTORY")
+    if not creds:
+        return None
+    try:
+        with open(os.path.join(creds, "rx-push.key"), encoding="utf-8") as f:
+            key = f.read().strip()
+    except (OSError, ValueError):
+        return None
+    if not key or any(not 0x20 <= ord(c) <= 0x7E for c in key):
+        return None
+    return key
+
+
+def main(argv):
+    if len(argv) == 3 and argv[1] == "--trim":
+        return trim(argv[2])
+    if len(argv) > 2 or (len(argv) == 2 and argv[1] != "--takedown"):
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    base = (os.environ.get("RX_PUSH_URL") or "").strip().rstrip("/")
+    if not URL_RE.match(base):
+        print("RX_PUSH_URL is not an https:// address with no path: run install.sh --url.", flush=True)
+        return EX_CONFIG
+    key = read_key()
+    if not key:
+        print("No push key: rx-push.key is missing, empty or not plain text (the unit loads"
+              " it from /etc/fids-home/rx-push.key).", flush=True)
+        return EX_CONFIG
+    if len(argv) == 2:
+        return takedown(base, key)
+    try:
+        run(base, key)
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

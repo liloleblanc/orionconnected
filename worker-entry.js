@@ -1,4 +1,5 @@
 import proxy from "./workers/fids-proxy.js";
+import { homePlanes } from "./workers/home-planes.js";
 
 /**
  * FIDS static-site Worker entry.
@@ -258,6 +259,11 @@ export default {
     // handed back to the asset server exactly as it would have served them.
     const home = homeRoute(url);
     if (home) return homePage(request, url, home, env);
+    // The home receiver's planes map (adsb.orionconnected.com) and its pushes
+    // (workers/home-planes.js). null for every other request, which goes on
+    // exactly as before.
+    const rx = await homePlanes(request, env, ctx);
+    if (rx) return rx;
     if (HOME_RUN_FIRST.indexOf(path) >= 0 && env && env.ASSETS && typeof env.ASSETS.fetch === 'function') {
       return env.ASSETS.fetch(request);
     }

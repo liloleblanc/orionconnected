@@ -1,0 +1,62 @@
+[Unit]
+Description=Planes map: sends what the receiver hears to adsb.orionconnected.com
+# No dependency on fids-receiver: while it is stopped this sends an empty list
+# and the map says the receiver is off.
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/opt/fids-rx-push/bin/fids-rx-push
+# The board Worker address (install.sh --url), and the push key, which only
+# root can read on disk and this unit gets as a credential.
+EnvironmentFile=/etc/fids-home/rx-push.env
+LoadCredential=rx-push.key:/etc/fids-home/rx-push.key
+StateDirectory=fids-rx-push
+StateDirectoryMode=0700
+Restart=always
+RestartSec=30
+# 78: no address or no key. Trying again would not help.
+RestartPreventExitStatus=78
+
+# The streams come first.
+Nice=10
+CPUWeight=20
+IOWeight=20
+MemoryMax=128M
+TasksMax=16
+
+# A throwaway user. It reads the receiver folder, writes only its own state
+# folder, and talks to the internet (the Worker and the two lookup sites).
+DynamicUser=yes
+# The receiver folder, read only; the leading - lets this start while the
+# receiver is stopped and the folder is not there.
+ReadOnlyPaths=-/run/fids-receiver
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+# AF_UNIX: name resolution goes through systemd-resolved.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target
