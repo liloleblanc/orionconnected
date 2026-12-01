@@ -211,15 +211,24 @@ class Lookups:
         if isinstance(got, dict):
             self.cache.update((k, v) for k, v in got.items() if isinstance(k, str) and isinstance(v, dict))
 
-    def info(self, hx):
-        """{reg, type, owner} when the plane is known, else None. The owner is
-        "" unless shown_owner lets it through."""
+    def fields(self, hx):
+        """What the list carries for the plane from its lookup, as the planes
+        map on the Mac did: {"info": {reg, type, owner}} when it is known (the
+        owner "" unless shown_owner lets it through); {"lookup": "none"} when
+        nobody knew it (asked again the next day); {} while it is still being
+        looked up, or again after a lookup that got no answer."""
         with self.lock:
             entry = self.cache.get(hx)
-        if not entry or entry.get("none"):
-            return None
-        return {"reg": str(entry.get("reg") or "")[:16], "type": str(entry.get("type") or "")[:48],
-                "owner": shown_owner(entry)[:64]}
+        if not entry:
+            return {}
+        if entry.get("none"):
+            return {} if entry.get("failed") else {"lookup": "none"}
+        return {"info": {"reg": str(entry.get("reg") or "")[:16], "type": str(entry.get("type") or "")[:48],
+                         "owner": shown_owner(entry)[:64]}}
+
+    def info(self, hx):
+        """{reg, type, owner} when the plane is known, else None."""
+        return self.fields(hx).get("info")
 
     def ask(self, hx, now):
         with self.lock:
@@ -323,9 +332,11 @@ def plane(a, hx):
     return p
 
 
-def snapshot(data, now, info_for=None):
+def snapshot(data, now, looked_up=None):
     """{now, receiver, aircraft}. With no fresh aircraft.json (the stick
-    unplugged, the receiver stopped) the receiver is "off" and the list empty."""
+    unplugged, the receiver stopped) the receiver is "off" and the list empty.
+    looked_up(hex) is what a plane carries from its lookup (Lookups.fields):
+    info, or lookup "none", or nothing."""
     if not fresh(data, now):
         return {"now": round(now, 1), "receiver": "off", "aircraft": []}
     out = []
@@ -334,9 +345,8 @@ def snapshot(data, now, info_for=None):
         p = plane(a, hx) if hx and direct(a) else None
         if not p:
             continue
-        info = info_for(hx) if info_for else None
-        if info:
-            p["info"] = info
+        if looked_up:
+            p.update(looked_up(hx))
         out.append(p)
     out.sort(key=lambda p: (p["seen_pos"], p["hex"]))
     return {"now": data["now"], "receiver": "on", "aircraft": out[:MAX_PLANES]}
@@ -509,7 +519,7 @@ def run(base, key):
             data = read_json(AIRCRAFT)
             if fresh(data, now):
                 heard.update(data, now)
-            snap = snapshot(data, now, lookups.info)
+            snap = snapshot(data, now, lookups.fields)
             snap["heard"] = heard.count(now)
             for p in snap["aircraft"]:
                 lookups.ask(p["hex"], now)
@@ -554,7 +564,7 @@ def trim(path):
     heard = Heard(None)
     if fresh(data, now):
         heard.update(data, now)
-    snap = snapshot(data, now, cached.info)
+    snap = snapshot(data, now, cached.fields)
     snap["heard"] = heard.count(now)
     print(json.dumps(snap, separators=(",", ":"), allow_nan=False, sort_keys=True))
     return 0

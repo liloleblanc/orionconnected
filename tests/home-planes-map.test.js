@@ -481,7 +481,7 @@ const PUSHER = path.join(RX, 'bin', 'fids-rx-push');
 const PY = spawnSync('python3', ['--version'], { encoding: 'utf8' }).status === 0;
 const NEED_PY = PY ? { timeout: 60000 } : { skip: 'python3 is not installed' };
 const KEEP = new Set(['hex', 'flight', 'lat', 'lon', 'alt_baro', 'gs', 'track', 'baro_rate', 'geom_rate', 'squawk',
-  'emergency', 'category', 'seen_pos', 'info']);
+  'emergency', 'category', 'seen_pos', 'info', 'lookup']);
 
 function tmpdir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'rx-push-'));
@@ -544,9 +544,10 @@ test('--trim keeps the direct ADS-B positions and the listed fields, never the r
       hex: 'c0507a', flight: 'TEST12', lat: 46.12346, lon: -64.98765, alt_baro: 23000, gs: 301.4, track: 87.2, baro_rate: -640,
       squawk: '4521', emergency: 'none', category: 'A2', seen_pos: 1.2, info: { reg: 'C-GXYZ', type: 'DHC-8-402', owner: 'Example Air' },
     });
-    assert.deepEqual(snap.aircraft[1], { hex: 'c0007d', lat: 46.1122, lon: -64.6786, alt_baro: 'ground', geom_rate: 64, seen_pos: 30 },
-      'the climb rate from GPS when there is no barometric one; odd squawk, category and emergency values dropped; no lookup, no info');
+    assert.deepEqual(snap.aircraft[1], { hex: 'c0007d', lat: 46.1122, lon: -64.6786, alt_baro: 'ground', geom_rate: 64, seen_pos: 30, lookup: 'none' },
+      'the climb rate from GPS when there is no barometric one; odd squawk, category and emergency values dropped; nobody knew it: no info, and the map is told so');
     for (const a of snap.aircraft) for (const k of Object.keys(a)) assert.ok(KEEP.has(k), 'not on the list: ' + k);
+    for (const a of snap.aircraft) assert.ok(a.lookup === undefined || a.lookup === 'none', 'lookup is "none" or absent');
     assert.deepEqual(Object.keys(snap).sort(), ['aircraft', 'heard', 'now', 'receiver']);
     for (const word of ['r_dst', 'r_dir', 'rssi', 'messages', 'alt_geom', '"seen"', 'nic', 'mlat', 'tisb']) {
       assert.ok(!raw.includes(word), word + ' is never sent');
@@ -837,6 +838,29 @@ test('an owner goes on the map only when it cannot be a private person, a seeded
       c00001: { reg: 'C-FAAA', type: 'CESSNA 172S', owner: 'Private owner' },
     });
     for (const name of ['Jane Q Example', 'Family Trust']) assert.ok(!raw.includes(name), name + ' is never sent');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a plane nobody knew is sent as lookup "none"; one still being asked, or asked with no answer, as nothing', NEED_PY, () => {
+  const dir = tmpdir();
+  try {
+    fs.writeFileSync(path.join(dir, 'lookups.json'), JSON.stringify({
+      a00001: { at: 1, none: true },
+      a00002: { at: 1, none: true, failed: true },
+      c00003: { at: 1, reg: 'C-FAAC', failed: true },
+      a00004: { at: 1, reg: 'N123AB', type: '737 8H4', owner: 'Example Airlines' },
+    }));
+    const got = python('lk = m.Lookups(sys.argv[2])\nprint(json.dumps({hx: lk.fields(hx) for hx in ["a00001", "a00002", "c00003", "a00004", "a00005"]}))',
+      [path.join(dir, 'lookups.json')]);
+    assert.deepEqual(got, {
+      a00001: { lookup: 'none' },
+      a00002: {},
+      c00003: { info: { reg: 'C-FAAC', type: '', owner: '' } },
+      a00004: { info: { reg: 'N123AB', type: '737 8H4', owner: 'Example Airlines' } },
+      a00005: {},
+    }, 'as the planes map on the Mac: "none" only when nobody knew it, not after a lookup that got no answer');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -1235,6 +1259,22 @@ test('the page shows the planes it is sent, on the server clock, and says plainl
   assert.equal(page.asked.length, 8);
   assert.equal(page.byId.statusText.textContent, 'Live from the receiver');
   assert.equal(page.timeouts.length, 1);
+});
+
+test('the page tells a plane nobody knew from one still being looked up', async () => {
+  const page = runPage();
+  const server = page.now();
+  page.answers.push(answer({ now: server / 1000, receiver: 'on', aircraft: [
+    { hex: 'abc123', flight: 'TEST34', lat: 46.2, lon: -64.2, alt_baro: 12000, seen_pos: 1, lookup: 'none' },
+    { hex: 'abc124', flight: 'TEST35', lat: 46.3, lon: -64.3, alt_baro: 11000, seen_pos: 1 },
+    { hex: 'c00002', flight: 'TEST36', lat: 46.4, lon: -64.4, alt_baro: 10000, seen_pos: 1, lookup: 'none' },
+  ] }, server));
+  await page.start();
+  assert.deepEqual(page.rows().map((r) => r.what), [
+    'No details found for this one',
+    'No details for this one yet',
+    'C-FAAB · No details found for this one',
+  ]);
 });
 
 test('the page and the sender agree on the Canadian registration from the address', NEED_PY, () => {

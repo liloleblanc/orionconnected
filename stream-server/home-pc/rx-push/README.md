@@ -20,7 +20,8 @@ Positions worked out by multilateration (MLAT) or rebroadcast from the ground
 (TIS-B, ADS-R) are left out. For each plane only: its ICAO address, flight
 number, position (5 decimals), barometric altitude, ground speed, track,
 climb rate, squawk, emergency state, category and the age of the position,
-plus registration, type and owner once looked up.
+plus registration, type and owner once looked up (or `"lookup": "none"` when
+nobody knew the plane, so the map can say so).
 
 Never sent: where the receiver is, the range and bearing of a plane from it
 (`r_dst`, `r_dir`), the signal strength (`rssi`), message counts. The map shows

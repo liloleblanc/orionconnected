@@ -315,7 +315,8 @@ footer a { color: var(--muted); }
       what.textContent = [reg !== name ? reg : '', everydayType(a.info.type), a.info.owner].filter(Boolean).join(' · ') || 'Unknown aircraft';
       what.classList.remove('pending');
     } else {
-      what.textContent = [reg !== name ? reg : '', 'No details for this one yet'].filter(Boolean).join(' · ');
+      // lookup "none": nobody knew it (asked again the next day); else still being looked up
+      what.textContent = [reg !== name ? reg : '', a.lookup === 'none' ? 'No details found for this one' : 'No details for this one yet'].filter(Boolean).join(' · ');
       what.classList.add('pending');
     }
     let meta = '';
