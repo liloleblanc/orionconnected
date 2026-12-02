@@ -5000,9 +5000,9 @@ let subScreenVal = '';
 // stretches a row to fill a screen. So the only thing that needed changing is
 // which tier an un-customised screen starts on.
 //
-// A saved pref still wins (menu.js only calls _applyLogoSize when
-// fids_customize_<IATA> exists), and per-airport entries here still override
-// the default, so a screen that wants medium or large can have it.
+// This is only the first paint. The size picked for the airport is applied by
+// applyAirportConfigToBoard through _fidsRowSize below (v24199): this device,
+// else the airport config, else the entry here, else the fallback.
 var BOARD_DENSITY_DEFAULTS = {};
 var BOARD_DENSITY_FALLBACK = 'small';   // 36px board rows / 68px BAGS rows (v23502 cut 44 -> 36)
 try {
@@ -5012,6 +5012,24 @@ try {
     document.body.dataset.fidsLogoSize = BOARD_DENSITY_DEFAULTS[_densAp] || BOARD_DENSITY_FALLBACK;
   }
 } catch (e) {}
+
+// v24199 — THE ROW SIZE A BOARD OF THIS AIRPORT SHOWS. Customize, Row size
+// saves logoSize on the device and, for a signed-in admin, in the airport
+// config, the same as the theme and the font. The airport copy was saved but
+// never read, and the newer-wins block of applyAirportConfigToBoard deletes the
+// device copy as soon as the airport config is newer, so a pick reached no other
+// screen and went back to small on its own screen after the next save of
+// anything. It is layered now like every other look: the size picked on this
+// device, else the size of the airport, else the start size above. The menu
+// lights its pills from the same function.
+function _fidsRowSize(iata, userCfg, adminCfg) {
+  var ok = function (v) { return v === 'small' || v === 'medium' || v === 'large'; };
+  if (userCfg && ok(userCfg.logoSize)) return userCfg.logoSize;
+  if (adminCfg && ok(adminCfg.logoSize)) return adminCfg.logoSize;
+  var k = String(iata || '').toUpperCase();
+  return ok(BOARD_DENSITY_DEFAULTS[k]) ? BOARD_DENSITY_DEFAULTS[k] : BOARD_DENSITY_FALLBACK;
+}
+try { if (typeof window !== 'undefined') window._fidsRowSize = _fidsRowSize; } catch (e) {}
 
 let gateControlsHideTimer = null;
 function scheduleGateControlsAutoHide() {
@@ -20785,7 +20803,7 @@ function _buildV2MapCol(ctx, vars) {
         // The clip is re-rendered with cleanplate5.swift: the clouds that pass behind the removed
         // aircraft are carried through from the frames where they show, so they keep moving and keep
         // their texture (the first render's per-frame fill smeared them into a glow).
-        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24198" src="/textures/gate-sky-shelf.mp4?v=24198" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24199" src="/textures/gate-sky-shelf.mp4?v=24199" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
         +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
         +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
         +   (_acImg
@@ -20829,7 +20847,7 @@ function _buildV2MapCol(ctx, vars) {
     _aircraftBlock =
         '<div class="v2-rc-shelf v2-rc-shelf-illus"' + _acSkyDelayStyle() + '>'
       +   '<div id="gateCloudsBg"></div>'
-      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24198" src="/textures/gate-sky-shelf.mp4?v=24198" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24199" src="/textures/gate-sky-shelf.mp4?v=24199" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
       +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
       +   _fallbackHold
@@ -22033,7 +22051,7 @@ function uxgGateHtml(ctx) {
       _bwMid = '<span class="g8-bw-u100" aria-hidden="true"' + _u100T + '></span>'
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
-        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24198" width="212" height="161" alt="">';
+        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24199" width="212" height="161" alt="">';
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
@@ -40473,7 +40491,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24198';
+var FIDS_BUILD_TAG = 'v24199';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -49714,6 +49732,21 @@ function applyAirportConfigToBoard(iata) {
                 || _builtin.layout;
   document.body.dataset.fidsTheme  = _theme;
   document.body.dataset.fidsLayout = _layout;
+  // v24199 — and the row size, layered the same way (_fidsRowSize): the device
+  // copy left by the newer-wins block above, else the airport config, else the
+  // start size. A new tier sets the columns again here, and the rows are drawn
+  // again at the end of this function.
+  // The bag screens keep the size of their own device: their belt rows are
+  // 68, 98 and 132 px, and a size picked for the departures board is no pick
+  // for them.
+  try {
+    var _onBags = !!(document.body && document.body.dataset && document.body.dataset.page === 'bids');
+    var _rowSz = _fidsRowSize(iata, _userCfg, _onBags ? null : _adminCfg);
+    if (document.body.dataset.fidsLogoSize !== _rowSz) {
+      document.body.dataset.fidsLogoSize = _rowSz;
+      if (typeof _fidsDestColumn === 'function') _fidsDestColumn();
+    }
+  } catch (e) {}
   // Diagnostic
   try { console.log('[FIDS Theme APPLY] body.dataset.fidsTheme =', _theme, '(from userCfg=', _userCfg && _userCfg.theme, ', adminCfg=', _adminCfg && _adminCfg.theme, ', builtin=', _builtin.theme, ')'); } catch (e) {}
   // Wordmark ink (color vs white) is chosen at render time from the actual
@@ -72225,7 +72258,7 @@ function _renderHeritageCard(el) {
       // sky. The stage is sized in shelf pixels (1em = one shelf pixel, from the sky's height), so
       // every layer keeps the shelf's proportions and speeds at the card's larger size.
       +     '<video class="hcard-skyclip" autoplay muted loop playsinline preload="auto"'
-      +       ' poster="/textures/gate-sky-model.jpg?v=24198" src="/textures/gate-sky-shelf.mp4?v=24198"'
+      +       ' poster="/textures/gate-sky-model.jpg?v=24199" src="/textures/gate-sky-shelf.mp4?v=24199"'
       +       ' onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +     '<div class="hcard-stage">'
       +       '<i class="hcard-l-mid"></i><i class="hcard-l-back"></i>'
