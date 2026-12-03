@@ -9,26 +9,40 @@
  * This file must load AFTER js/fids-core.js (it wraps engine functions).
  *
  * Options so far:
- *   - Ticker message : overrides the scrolling safety/info ticker text.
+ *   - Ticker message : overrides the scrolling safety/info ticker text, on
+ *                      this screen only (it is kept in this browser).
  * ─────────────────────────────────────────────────────────────────────────── */
 (function () {
   'use strict';
 
   var TICKER_KEY = 'fids_ticker_custom';
 
+  // v24200 — the text is kept in this browser only, so it shows on this screen
+  // only. Saving it is for a signed-in editor, admin or operator (fidsCanEdit
+  // in fids-core.js; a viewer is read-only), and a signed-out screen shows it
+  // only when an editor saved it (fidsDeviceValue): a message typed in by a
+  // visitor before v24200 is not shown to the next one.
+  function canEdit() {
+    try { return typeof window.fidsCanEdit === 'function' && window.fidsCanEdit() === true; } catch (e) { return false; }
+  }
   function getTicker() {
-    try { return (localStorage.getItem(TICKER_KEY) || '').trim(); } catch (e) { return ''; }
+    try {
+      var v = (typeof window.fidsDeviceValue === 'function') ? window.fidsDeviceValue(TICKER_KEY) : null;
+      return (v || '').trim();
+    } catch (e) { return ''; }
   }
   function setTicker(text) {
+    if (!canEdit()) return;
     try {
       var t = (text || '').trim();
-      if (t) localStorage.setItem(TICKER_KEY, t);
-      else localStorage.removeItem(TICKER_KEY);
+      if (t) { localStorage.setItem(TICKER_KEY, t); window.fidsDeviceMark(TICKER_KEY); }
+      else { localStorage.removeItem(TICKER_KEY); window.fidsDeviceUnmark(TICKER_KEY); }
     } catch (e) {}
     applyTicker();
   }
   function resetTicker() {
-    try { localStorage.removeItem(TICKER_KEY); } catch (e) {}
+    if (!canEdit()) return;
+    try { localStorage.removeItem(TICKER_KEY); window.fidsDeviceUnmark(TICKER_KEY); } catch (e) {}
     applyTicker();
   }
 

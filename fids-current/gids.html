@@ -89,11 +89,11 @@
   <!-- v23803 — yqm.orionconnected.com shows Moncton. Loaded FIRST: it fills in
        sessionStorage.fids_airport, which every board reads as its default, and the
        earliest reader is an inline script further down this page. -->
-  <script src="js/host-airport.js?v=24199"></script>
+  <script src="js/host-airport.js?v=24200"></script>
   <!-- The one store for passenger words (board-strings.js). Loaded first, before
        the loader below, so the loader greets in the board's own languages. Its
        ?v= always equals fids-core.js's (tests/board-languages.test.js B14). -->
-  <script src="js/board-strings.js?v=24199"></script>
+  <script src="js/board-strings.js?v=24200"></script>
 
   <script>
   (function () {
@@ -239,15 +239,15 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&family=Noto+Sans+SC:wght@400;700;900&family=Noto+Sans+Arabic:wght@400;700;900&display=swap">
   <link rel="stylesheet" href="css/font.css?v=335">
   <link rel="stylesheet" href="css/leaflet-embed.css?v=311">
-  <link rel="stylesheet" href="css/shared.css?v=24199">
-  <link rel="stylesheet" href="css/menu.css?v=24199">
-  <link rel="stylesheet" href="css/fids.css?v=24199">
-  <link rel="stylesheet" href="css/flight-display.css?v=24199">
-  <link rel="stylesheet" href="css/baggage-display.css?v=24199">
+  <link rel="stylesheet" href="css/shared.css?v=24200">
+  <link rel="stylesheet" href="css/menu.css?v=24200">
+  <link rel="stylesheet" href="css/fids.css?v=24200">
+  <link rel="stylesheet" href="css/flight-display.css?v=24200">
+  <link rel="stylesheet" href="css/baggage-display.css?v=24200">
   <link rel="stylesheet" href="css/mobile.css?v=311">
   <link rel="stylesheet" href="css/mobile-display.css?v=313">
-  <link rel="stylesheet" href="css/display-overrides.css?v=24199">
-  <link rel="stylesheet" href="css/remembrance.css?v=24199">
+  <link rel="stylesheet" href="css/display-overrides.css?v=24200">
+  <link rel="stylesheet" href="css/remembrance.css?v=24200">
   <script>
   /* v23136 — a ?gate= / ?belt= URL is a GATE screen from the first byte, not
      after the feed lands (intermittently the old screen still showed up; a
@@ -272,13 +272,13 @@
     }, 8000);
   } catch (e) {}
   </script>
-  <link rel="stylesheet" href="css/gate-display.css?v=24199">
+  <link rel="stylesheet" href="css/gate-display.css?v=24200">
   <link rel="preload" as="image" href="logos/Backgrounds/PD/porter-pattern-panel.png" data-fids-patch="porter-pattern-bg">
   <link rel="preload" as="image" href="logos/Backgrounds/AC/aircanada-roundel-fade.svg" data-fids-patch="ac-roundel-bg">
 
-<link rel="stylesheet" href="css/hotel-ads.css?v=24199">
-<link rel="stylesheet" href="css/algonquin-card.css?v=24199">
-<link rel="stylesheet" href="css/hotel-list-card.css?v=24199">
+<link rel="stylesheet" href="css/hotel-ads.css?v=24200">
+<link rel="stylesheet" href="css/algonquin-card.css?v=24200">
+<link rel="stylesheet" href="css/hotel-list-card.css?v=24200">
 <link rel="stylesheet" href="css/gids-mobile.css?v=1"><!-- TEMP: mobile gate redesign -->
 <style id="mobile-scroll-unlock">
 /* TEMP: allow mobile gate/baggage pages to scroll (big-display layout locks 100vh) */
@@ -610,25 +610,24 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 
 <!-- ─── FIDS BOARD ────────────────────────────────────────────────── -->
 <div id="fidsBoard">
-<div class="ctrl show" data-operator>
-  <button class="btn btn-toggle" onclick="var p=document.getElementById(&#39;apPanel&#39;);p.classList.toggle(&#39;hidden&#39;);" id="btnAirport">✈ AIRPORT</button>
+<div class="ctrl show">
+  <button class="btn btn-toggle" data-operator onclick="var p=document.getElementById(&#39;apPanel&#39;);p.classList.toggle(&#39;hidden&#39;);" id="btnAirport">✈ AIRPORT</button>
   <div class="screen-type-wrap">
-    <label>DISPLAY:</label>
     <select id="screenTypeSel" onfocus="blockRender()" onmousedown="blockRender()" onchange="changeScreenType(this.value)" style="width:120px;">
-      <option value="main">MAIN BOARD</option>
-      <option value="gate">GATE SCREEN</option>
-      <option value="baggage">BAGGAGE CLAIM</option>
+      <option value="main" data-i18n="barMainBoard" data-i18n-one data-i18n-upper>MAIN BOARD</option>
+      <option value="gate" data-i18n="barGateScreen" data-i18n-one data-i18n-upper>GATE SCREEN</option>
+      <option value="baggage" data-i18n="greetBags" data-i18n-one data-i18n-upper>BAGGAGE CLAIM</option>
     </select>
     <select id="subScreenSel" onfocus="blockRender()" onmousedown="blockRender()" style="display:none; width:130px; min-height:34px; font-size:14px; font-weight:700;" onchange="changeSubScreen(this.value)"></select>
-    <button id="testFlightBtn" style="display: inline-block; background: rgb(30, 111, 80); color: rgb(255, 255, 255); border: 1px solid rgb(16, 185, 129); padding: 4px 10px; font-size: 11px; font-weight: 700; letter-spacing: 1px; cursor: pointer; border-radius: 4px;" onclick="openTestFlight()">✚ ADD FLIGHT</button>
-    <button id="overrideBtn" style="display:none; background:rgba(234,179,8,0.1); color:#eab308; border:1px solid #eab308; padding:4px 10px; font-size:11px; font-weight:700; letter-spacing:1px; cursor:pointer; border-radius:4px;" onclick="toggleOverridePanel()">⚙ OVERRIDE</button>
+    <button id="testFlightBtn" data-operator style="display: inline-block; background: rgb(30, 111, 80); color: rgb(255, 255, 255); border: 1px solid rgb(16, 185, 129); padding: 4px 10px; font-size: 11px; font-weight: 700; letter-spacing: 1px; cursor: pointer; border-radius: 4px;" onclick="openTestFlight()">✚ ADD FLIGHT</button>
+    <button id="overrideBtn" data-operator style="display:none; background:rgba(234,179,8,0.1); color:#eab308; border:1px solid #eab308; padding:4px 10px; font-size:11px; font-weight:700; letter-spacing:1px; cursor:pointer; border-radius:4px;" onclick="toggleOverridePanel()">⚙ OVERRIDE</button>
   </div>
   <div class="search-wrap">
     <span class="search-icon">⌕</span>
-    <input type="text" id="searchInput" placeholder="FLIGHT · CITY · AIRLINE" oninput="onSearch(this.value)" autocomplete="off" autocorrect="off" spellcheck="false">
+    <input type="text" id="searchInput" placeholder="FLIGHT · CITY · AIRLINE" data-i18n="barSearchHint" data-i18n-one data-i18n-upper data-i18n-attr="placeholder" oninput="onSearch(this.value)" autocomplete="off" autocorrect="off" spellcheck="false">
     <button class="search-clear" id="searchClear" onclick="clearSearch()">✕</button>
   </div>
-  <div class="ctrl-bg-group" id="ctrlBgGroup" style="display:none;">
+  <div class="ctrl-bg-group" id="ctrlBgGroup" data-operator style="display:none;">
     <label style="font-size:9px;letter-spacing:1.5px;color:#a1a1aa;font-weight:700;">BG:</label>
     <button class="ctrl-bg-btn active" onclick="setDedicatedBgMode(&#39;photo&#39;)" title="Photo"><span style="display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid rgba(255,255,255,0.2);background:linear-gradient(135deg,#2d6a4f,#95d5b2)"></span></button>
     <button class="ctrl-bg-btn" onclick="setDedicatedBgMode(&#39;airline&#39;)" title="Airline"><span style="display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid rgba(255,255,255,0.2);background:linear-gradient(180deg,#0b1a33,#d8232a)"></span></button>
@@ -636,10 +635,10 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
     <button class="ctrl-bg-btn" onclick="manageCustomBgUrls()" title="Manage Custom URLs" style="padding:0 6px;font-size:11px;">⚙</button>
   </div>
   <div class="ctrl-spacer"></div>
-  <span class="ctrl-info" id="lastUp">LIVE · 11:40 a.m.</span>
-  <span class="ctrl-info" id="apiLabel"></span>
-  <span class="mode-badge live" id="modeBadge">LIVE</span>
-  <div class="live-pill"><div class="live-dot" style="background: rgb(16, 185, 129);"></div><span id="liveLabel">LIVE</span></div>
+  <span class="ctrl-info" id="lastUp" data-operator>LIVE · 11:40 a.m.</span>
+  <span class="ctrl-info" id="apiLabel" data-operator></span>
+  <span class="mode-badge live" id="modeBadge" data-operator>LIVE</span>
+  <div class="live-pill" data-operator><div class="live-dot" style="background: rgb(16, 185, 129);"></div><span id="liveLabel">LIVE</span></div>
 </div>
 <div id="apPanel" class="ap-panel hidden" data-operator>
   <div style="position:relative;display:inline-block;min-width:260px;">
@@ -709,7 +708,7 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
       <div style="flex:1;"></div>
       <button class="gov-btn" style="background:#27272a;color:#a1a1aa;border:1px solid #3f3f46;" onclick="showAllOverrides()">VIEW ALL</button>
     </div>
-    <div class="gov-hint">Overrides persist in this browser. They apply to the specific flight number and take priority over API data.</div>
+    <div class="gov-hint">Overrides are kept in this browser and apply on this screen until the end of today. They apply to the specific flight number and take priority over API data.</div>
   </div>
 </div>
 
@@ -818,7 +817,7 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
       <button onclick="attemptLogin()" style="flex:1;padding:14px;background:#eab308;color:#18181b;border:none;font-size:15px;font-weight:900;letter-spacing:3px;cursor:pointer;">LOGIN</button>
       <button onclick="cancelLogin()" style="flex:1;padding:14px;background:#3f3f46;color:#fff;border:none;font-size:15px;font-weight:700;letter-spacing:2px;cursor:pointer;">CANCEL</button>
     </div>
-    <div style="margin-top:20px;font-size:10px;color:rgba(255,255,255,0.2);letter-spacing:1px;">LIVE DATA UNAVAILABLE — SIGN IN TO CONTINUE</div>
+    <div style="margin-top:20px;font-size:10px;color:rgba(255,255,255,0.2);letter-spacing:1px;">STAFF ONLY — THE MENU OPENS ONCE SIGNED IN · RÉSERVÉ AU PERSONNEL</div>
   </div>
 </div>
 
@@ -885,43 +884,43 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 <script src="/mapcdn/leaflet-arc.js?v=22485"></script>
 <!-- v218.99.25 — QR code generator for hotel ad slides -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="js/gids-layout.js?v=1"></script>
-<script src="js/fids-v2.js?v=24199"></script>
-<script src="data/airline-colors.js?v=24199"></script>
-<script src="js/gate-date-context.js?v=24199"></script>
-<script src="js/feed-router.js?v=24199"></script>
+<script src="js/gids-layout.js?v=24200"></script>
+<script src="js/fids-v2.js?v=24200"></script>
+<script src="data/airline-colors.js?v=24200"></script>
+<script src="js/gate-date-context.js?v=24200"></script>
+<script src="js/feed-router.js?v=24200"></script>
 <!-- v24008 — day and night from the airport's own sun, computed on the screen
      (js/fids-sun.js): sets html.fids-day / html.fids-night. Before the core, so
      the core can call fidsSun from anywhere. -->
-<script src="js/fids-sun.js?v=24199"></script>
+<script src="js/fids-sun.js?v=24200"></script>
 <!-- BOARDING SEQUENCES — each airline's boarding sequence (js/boarding-sequence.js): the
      gate's boarding sign plays its calls one after another. Keys and numbers
      only; before the core, which reads it. -->
-<script src="js/boarding-sequence.js?v=24199"></script>
+<script src="js/boarding-sequence.js?v=24200"></script>
 <!-- THE NAMES OF EVERY OTHER PLACE (js/earth-places.js): the name of each place, anywhere, that
      the board's own tables do not name. Before the core, which reads it through one function. -->
-<script src="js/earth-places.js?v=24199"></script>
-<script src="js/fids-core.js?v=24199"></script>
-<script src="js/remembrance.js?v=24199"></script>
+<script src="js/earth-places.js?v=24200"></script>
+<script src="js/fids-core.js?v=24200"></script>
+<script src="js/remembrance.js?v=24200"></script>
 <!-- THE ALGONQUIN RESORT (js/algonquin-card.js): the page of the resort in the centre deck of a
      gate with a flight to Moncton, and at Moncton. After the core, which calls it by name. -->
-<script src="js/algonquin-card.js?v=24199"></script>
+<script src="js/algonquin-card.js?v=24200"></script>
 <!-- THE HOTEL LISTS (js/hotel-list-card.js): free guest information by area for the city the
      flight goes to, in the centre deck. After the core, which calls it by name. -->
-<script src="js/hotel-list-card.js?v=24199"></script>
-<script src="js/gate-visual-integrity.js?v=24199"></script>
-<script src="js/ui-options.js?v=1"></script>
-<script src="js/local-media.js?v=2"></script>
+<script src="js/hotel-list-card.js?v=24200"></script>
+<script src="js/gate-visual-integrity.js?v=24200"></script>
+<script src="js/ui-options.js?v=24200"></script>
+<script src="js/local-media.js?v=24200"></script>
 <script src="js/media-adjust.js?v=7"></script>
-<script src="js/media-base.js?v=2"></script>
-<script src="js/airport-coords.js?v=24199"></script>
+<script src="js/media-base.js?v=24200"></script>
+<script src="js/airport-coords.js?v=24200"></script>
 <script src="js/airport-runways.js?v=23035"></script>
-<script src="js/template-renderer.js?v=24199"></script>
-<script src="js/screen-capture.js?v=1"></script>
-<script src="js/menu.js?v=24199"></script>
-<script src="js/gids-mobile-nav.js?v=24199"></script><!-- TEMP: mobile gate nav + theme -->
-<script src="js/menubar.js?v=23233"></script>
-<script src="js/editor-roles.js?v=1"></script>
+<script src="js/template-renderer.js?v=24200"></script>
+<script src="js/screen-capture.js?v=24200"></script>
+<script src="js/menu.js?v=24200"></script>
+<script src="js/gids-mobile-nav.js?v=24200"></script><!-- TEMP: mobile gate nav + theme -->
+<script src="js/menubar.js?v=24200"></script>
+<script src="js/editor-roles.js?v=24200"></script>
 <script>
 window.addEventListener("DOMContentLoaded", async function() {
 
@@ -974,7 +973,8 @@ window.addEventListener("DOMContentLoaded", async function() {
     // session.
     var _urlMode = params.get('mode');
     var _signedIn = false;
-    try { _signedIn = !!(localStorage.getItem('fids_token') || sessionStorage.getItem('fids_token')); } catch (e) {}
+    // v24200 — a session (fidsSignedIn in fids-core.js), not any token left in storage
+    try { _signedIn = (typeof fidsSignedIn === 'function') ? fidsSignedIn() : !!(localStorage.getItem('fids_token') || sessionStorage.getItem('fids_token')); } catch (e) {}
     var startMode = _urlMode || (_signedIn ? 'live' : (sessionStorage.getItem('fids_mode') || 'live'));
     // v23759 — a heritage gate is a DEMONSTRATION by definition: every carrier
     // it can show has ceased operating, so there is no live data for it and
@@ -1159,13 +1159,8 @@ window.addEventListener("DOMContentLoaded", async function() {
     }, 300);
 });
 </script>
-<!-- Discreet admin login — fids.orionconnected.com sends visitors straight to
-     the board, so this keeps admin access reachable. Opens the entry/login. -->
-<a href="index.html?entry=1" id="ocAdminLogin" title="Admin login"
-   style="position:fixed;left:14px;bottom:14px;z-index:2147483600;display:inline-flex;align-items:center;gap:7px;padding:8px 13px;border-radius:999px;background:rgba(10,14,22,0.55);color:#fff;font:600 12px/1 system-ui,-apple-system,Segoe UI,sans-serif;letter-spacing:.02em;text-decoration:none;opacity:.32;backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);box-shadow:0 2px 10px rgba(0,0,0,.25);transition:opacity .18s;"
-   onmouseover="this.style.opacity='1'" onmouseout="this.style.opacity='.32'" ontouchstart="this.style.opacity='1'">
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="11" width="15" height="9.5" rx="2.2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>
-  <span data-i18n="login" data-i18n-one></span>
-</a>
+<!-- v24200 — no login button on the boards: the public streams show them, and a
+     visitor has nothing to sign in to. Staff sign in with login in the address
+     of any board (gids.html?ap=YQM&amp;gate=4&amp;login), or at index.html?entry=1. -->
 </body>
 </html>

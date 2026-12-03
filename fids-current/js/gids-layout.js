@@ -22,6 +22,18 @@
   var STORAGE_KEY = 'fids_gids_blocks';
   var KNOWN = ['aircraft', 'media', 'map'];
 
+  // v24200 — the layout is kept in this browser. Changing it is for a
+  // signed-in editor, admin or operator (fidsCanEdit in fids-core.js; a viewer
+  // is read-only), and a signed-out screen follows it only when an editor
+  // saved it (fidsDeviceValue): one a visitor set before v24200 no longer
+  // rearranges the gate. Without fids-core.js, the default.
+  function canEdit() {
+    try { return typeof window.fidsCanEdit === 'function' && window.fidsCanEdit() === true; } catch (e) { return false; }
+  }
+  function stored() {
+    try { return (typeof window.fidsDeviceValue === 'function') ? window.fidsDeviceValue(STORAGE_KEY) : null; } catch (e) { return null; }
+  }
+
   function defaults() {
     return { order: KNOWN.slice(), enabled: { aircraft: true, media: true, map: true } };
   }
@@ -29,7 +41,7 @@
   // Returns a sanitized config. ANY problem → defaults (fail-safe).
   function get() {
     try {
-      var raw = localStorage.getItem(STORAGE_KEY);
+      var raw = stored();
       if (!raw) return defaults();
       var p = JSON.parse(raw);
       if (!p || typeof p !== 'object') return defaults();
@@ -61,16 +73,19 @@
   }
 
   function set(cfg) {
+    if (!canEdit()) return;
     try {
       var clean = get.call(null); // start from a sane base
       if (cfg && Array.isArray(cfg.order)) clean.order = cfg.order;
       if (cfg && cfg.enabled) clean.enabled = cfg.enabled;
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ order: clean.order, enabled: clean.enabled }));
+      window.fidsDeviceMark(STORAGE_KEY);
     } catch (e) { /* storage may be unavailable — non-fatal */ }
   }
 
   function reset() {
-    try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    if (!canEdit()) return;
+    try { localStorage.removeItem(STORAGE_KEY); window.fidsDeviceUnmark(STORAGE_KEY); } catch (e) {}
   }
 
   // Given a map of { blockName: htmlString }, return the column HTML joined

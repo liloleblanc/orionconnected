@@ -30,7 +30,12 @@ const PASSENGER_PAGES = [
   'fids-current/app.html', 'fids-current/studio/player.html',
   // the homepage (www.orionconnected.com) and its Credits & Contact page:
   // passenger pages, every word from the store like the boards'
-  'fids-current/home.html', 'fids-current/credits.html'
+  'fids-current/home.html', 'fids-current/credits.html',
+  // v24200 — the menu fragment menu.js puts on every board: a visitor (nobody
+  // signed in) uses its Show only filters and Find a Flight from the menu
+  // bar, so its words are checked like a page's; the staff parts carry
+  // data-operator
+  'fids-current/menu.html'
 ];
 
 // Scripts whose strings reach a passenger screen. Checked by every check.
@@ -95,7 +100,10 @@ const PASSENGER_STYLES = [
   // the hotel lists (no words drawn by CSS)
   'fids-current/css/hotel-list-card.css',
   // the homepage and the credits page
-  'fids-current/css/home.css'
+  'fids-current/css/home.css',
+  // the menu bar and the menu fragment, which a visitor meets in part (no
+  // words drawn by CSS)
+  'fids-current/css/menu.css'
 ];
 
 // Loaded by passenger pages, and not passenger text: operator UI and vendor
@@ -104,8 +112,8 @@ const PASSENGER_STYLES = [
 // recorded in tests/i18n/approved-exceptions.json (ratcheted against main).
 const NON_PASSENGER = {
   'fids-current/js/host-airport.js': 'code: maps an airport code to the code passengers see',
-  'fids-current/js/menu.js': 'operator: the operator menu',
-  'fids-current/js/menubar.js': 'operator: the operator menu bar',
+  'fids-current/js/menu.js': 'operator: the operator menu (the words a visitor meets in it are the store\'s, bar* keys)',
+  'fids-current/js/menubar.js': 'operator: the operator menu bar (the words a visitor meets in it are the store\'s, bar* keys)',
   'fids-current/js/editor-roles.js': 'operator: editor role checks',
   'fids-current/js/auth.js': 'operator: sign-in',
   'fids-current/js/ui-options.js': 'operator: operator display options',
@@ -114,7 +122,6 @@ const NON_PASSENGER = {
   'fids-current/js/media-base.js': 'operator: media library',
   'fids-current/js/screen-capture.js': 'operator: screen capture tool',
   'fids-current/js/studio-schema.js': 'operator: the Studio document schema and editor labels',
-  'fids-current/css/menu.css': 'operator: the operator menu',
   // loaded only by the Studio editor (studio/index.html) and the board
   // designer (designer.html), operator pages
   'fids-current/js/studio.js': 'operator: the Studio editor',
@@ -446,14 +453,11 @@ const OPERATOR_FUNCTIONS = {
     refreshAirlineBgPicker: 'operator: background picker',
     manageCustomBgUrls: 'operator: custom background manager',
     attemptLogin: 'operator: sign-in',
-    menuSearchFlight: 'operator: the menu\'s flight search',
-    updateSubScreens: 'operator: the screen selector',
     _paintFeedSource: 'operator: the control bar\'s feed-source badge (#apiLabel)',
     openTestFlight: 'operator: the test-flight form',
     submitTestFlight: 'operator: the test-flight form',
     getAirlineBgSlideLabel: 'operator: the background picker\'s slide names (menu dropdown)',
     setCityCodeAccent: 'operator: the menu\'s code-accent switch',
-    changeScreenType: 'operator: the menu\'s screen-type switch',
     showAllOverrides: 'operator: the overrides list',
     vecteezySearchStock: 'operator: the stock-footage search',
     vecteezyImportLibraryItem: 'operator: the stock-footage import'
@@ -524,7 +528,6 @@ const NON_PASSENGER_PAGES = {
   'fids-current/picker.html': 'operator: the airport and screen picker',
   'fids-current/screen.html': 'operator: the pairing screen an unclaimed display shows to its installer',
   'fids-current/designer.html': 'operator: the board designer',
-  'fids-current/menu.html': 'operator: the operator menu page',
   'fids-current/studio/index.html': 'operator: the Studio editor',
   'fids-current/assets/asset-library.html': 'operator: the asset library'
 };

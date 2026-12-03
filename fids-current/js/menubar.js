@@ -5,11 +5,74 @@
    hot-zone at the top edge (or any touch at the top) brings it back.
    Existing controls are re-parented into the dropdowns, so every control
    keeps its original id and handler — no behavior is duplicated here.
+
+   v24200 — FOR SIGNED-IN STAFF; A VISITOR MOVES AROUND AND LOOKS. With
+   nobody signed in (fidsSignedIn in fids-core.js: a valid, unexpired session
+   token) a visitor gets four things of the bar and nothing else: the screen
+   type and the gate or belt (Display), the search box in the bar, Find a
+   Flight (Search) and the Show only filters with Clear Filters (Board). What
+   a visitor may use carries the class mbar-visitor (marked here for the bar,
+   in menu.html for the two sections), and menu.css draws nothing else of the
+   bar, its dropdowns or those sections on a page without html.fids-signed-in.
+   For a visitor the hot zone and a touch at the top bring the bar on a screen
+   over 700 px wide (its sections are built at any width) and it folds as it does for
+   staff; it stays folded at load, and at 700 px and under a visitor gets no
+   bar at all. Only the visitor dropdowns open for a visitor; a staff dropdown
+   never does, and the end of a session shuts every dropdown and folds the
+   bar. A session that starts while the page is up (fids-signed-in-change)
+   shows the staff bar. Sign in with login in the address of the board (see
+   README).
    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 (function () {
   'use strict';
 
   var HIDE_AFTER_MS = 8000;
+  // v24200 — the one class of what a visitor may use, and the width over which
+  // the full sections are built and a visitor gets the bar (menu.css: 700 px)
+  var VISITOR = 'mbar-visitor';
+  var WIDE_PX = 700;
+
+  function signedIn() {
+    try { return typeof window.fidsSignedIn === 'function' && window.fidsSignedIn() === true; } catch (e) { return false; }
+  }
+  function wide() { return (window.innerWidth || 0) > WIDE_PX; }
+  // staff get the bar on any screen, a visitor on a wide one
+  function barAllowed() { return signedIn() || wide(); }
+
+  // v24200 (review) — THE WORDS A VISITOR READS IN THE BAR: the titles of the
+  // visitor dropdowns (Display, Board, Search) and the Screen type label. They
+  // are store words (board-strings.js) in the lead language of the board, the
+  // first of its pair (French first at an airport of Quebec): the language of
+  // the fixed one-language words of the boards (data-i18n-one,
+  // BoardStrings.loaderLine), never the rotation. A change of the languages
+  // paints them again (BoardStrings.onLangs). The staff words stay English.
+  var painted = [];
+  function storeWord(key, en) {
+    try {
+      var B = window.BoardStrings;
+      if (B && typeof B.bs === 'function' && typeof B.bootLangs === 'function') {
+        var l = B.bootLangs()[0] || 'en', w = B.bs(key, l);
+        if (w) return { text: w, lang: l };
+      }
+    } catch (e) {}
+    return { text: en, lang: '' };
+  }
+  function esc(v) {
+    return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/\x22/g, '&quot;').replace(/\x27/g, '&#39;');
+  }
+  function paint(p) {
+    var w = storeWord(p.key, p.en);
+    if (p.title) p.el.innerHTML = esc(w.text) + '<span class="car">▾</span>';
+    else p.el.textContent = w.text;
+    try { if (w.lang && window.BoardStrings.setLang) window.BoardStrings.setLang(p.el, w.lang); } catch (e) {}
+  }
+  function storeLabel(el, key, en, title) {
+    var p = { el: el, key: key, en: en, title: !!title };
+    painted.push(p);
+    paint(p);
+  }
+  function repaint() { painted.forEach(paint); }
 
   function init() {
     var ctrl = document.querySelector('.ctrl');
@@ -85,16 +148,19 @@
     document.head.appendChild(st);
 
     // ── helpers ─────────────────────────────────────────────────────────
-    function group(title) {
+    function group(title, visitor, key) {
       var g = document.createElement('div'); g.className = 'mbar-group';
+      if (visitor) g.classList.add(VISITOR);
       var b = document.createElement('button'); b.className = 'mbar-title';
-      b.innerHTML = title + '<span class="car">▾</span>';
+      if (key) storeLabel(b, key, title, true);   // a visitor title, from the store
+      else b.innerHTML = title + '<span class="car">▾</span>';
       var p = document.createElement('div'); p.className = 'mbar-panel';
       // clicks INSIDE a dropdown must not bubble to the document closer —
       // selects/buttons were vanishing mid-click, closing the dropdown.
       p.addEventListener('click', function (e) { e.stopPropagation(); });
       b.addEventListener('click', function (e) {
         e.stopPropagation();
+        if (!mayOpen(g)) { closeAll(); return; }   // v24200 — a visitor opens only a visitor dropdown
         var was = g.classList.contains('open');
         closeAll();
         if (!was) g.classList.add('open');
@@ -115,11 +181,28 @@
     function closeAll() {
       document.querySelectorAll('.mbar-group.open').forEach(function (x) { x.classList.remove('open'); });
     }
-    function move(id, panel, label) {
+    // v24200 — staff open every dropdown; a visitor only one marked for
+    // visitors, on a wide screen
+    function mayOpen(g) {
+      return signedIn() || (wide() && g.classList.contains(VISITOR));
+    }
+    // v24200 — signed out, no staff dropdown stays open
+    function closeStaff() {
+      document.querySelectorAll('.mbar-group.open').forEach(function (x) {
+        if (!x.classList.contains(VISITOR)) x.classList.remove('open');
+      });
+    }
+    function move(id, panel, label, visitor, key) {
       var el = document.getElementById(id);
       if (!el) return null;
-      if (label) { var s = document.createElement('div'); s.className = 'mbar-sec'; s.textContent = label; panel.appendChild(s); }
+      if (label) {
+        var s = document.createElement('div'); s.className = 'mbar-sec';
+        if (key) storeLabel(s, key, label); else s.textContent = label;
+        if (visitor) s.classList.add(VISITOR);
+        panel.appendChild(s);
+      }
       panel.appendChild(el);
+      if (visitor) el.classList.add(VISITOR);
       // NB: never touch el.style.display — several controls (override,
       // background group) are admin/context-gated by their inline display.
       return el;
@@ -133,9 +216,11 @@
     // ── build the bar ───────────────────────────────────────────────────
     var stw = ctrl.querySelector('.screen-type-wrap');
 
-    var gDisplay = group('Display');
-    move('screenTypeSel', gDisplay.panel, 'Screen type');
-    move('subScreenSel', gDisplay.panel);
+    // v24200 — Display is a visitor dropdown: the screen type and the gate or
+    // belt are for visitors, the rest of it (Airport, Background, Font) is not
+    var gDisplay = group('Display', true, 'barDisplay');
+    move('screenTypeSel', gDisplay.panel, 'Screen type', true, 'barScreenType');
+    move('subScreenSel', gDisplay.panel, '', true);
     var apBtn = document.getElementById('btnAirport');
     if (apBtn) { gDisplay.panel.appendChild(apBtn); }
     move('ctrlBgGroup', gDisplay.panel, 'Background');
@@ -165,6 +250,17 @@
     move('testFlightBtn', gOps.panel);
     move('overrideBtn', gOps.panel);
     link(gOps.panel, 'Refresh live data', function () { if (typeof window.fetchLive === 'function') window.fetchLive(); });
+    // v24200 — Operations changes what visitors see (gate overrides, added
+    // flights), so it is for editors only: admin or operator (fidsCanEdit in
+    // fids-core.js). A viewer account is read-only and does not get it.
+    function syncOps() {
+      var ok = false;
+      try { ok = typeof window.fidsCanEdit === 'function' && window.fidsCanEdit() === true; } catch (e) {}
+      gOps.root.style.display = ok ? '' : 'none';
+      if (!ok) gOps.root.classList.remove('open');
+    }
+    syncOps();
+    window.addEventListener('fids-signed-in-change', syncOps);
 
     var gOptions = group('Options');
     // Theme lives RIGHT HERE — one click, no console detour.
@@ -202,19 +298,37 @@
         for (var i = 0; i < titles.length; i++) {
           if (titles[i].textContent.replace('▾', '').trim() === 'Customize') { titles[i].click(); return; }
         }
-        // mobile / section not built — fall back to the overlay console
-        if (typeof window.openOverlayMenu === 'function') window.openOverlayMenu();
+        // mobile / section not built — fall back to the overlay console,
+        // opened on Customize (its Board and Search parts live in the bar)
+        if (typeof window.openOverlayMenu === 'function') {
+          window.openOverlayMenu();
+          if (typeof window.smSwitchTab === 'function') { try { window.smSwitchTab('customize'); } catch (e) {} }
+        }
       });
     })();
+    // v24200 — signing out, from the bar (the console footer that held Logout
+    // is not shown on a desktop). menuLogout (menu.js) clears the session in
+    // both stores and reloads this screen signed out.
+    link(gOptions.panel, 'Sign out', function () {
+      if (typeof window.menuLogout === 'function') window.menuLogout();
+    });
     // ── FULL MENUS: the console's sections live IN the bar now — the
     // console overlay itself is retired on desktop. The fragment loads async,
     // so poll for it, then re-parent each tab's content into its own wide
     // dropdown. Admin-gated sections appear/disappear with their console
     // tab-button visibility (checked on every open + a slow poll).
-    if (window.innerWidth > 700) (function () {
+    // v24200 — a section whose content carries mbar-visitor in menu.html
+    // (Board, Search) is a visitor dropdown; menu.css shows a visitor only the
+    // parts of it marked the same way.
+    // v24200 (review) — and it is built at any width: a window opened at 700
+    // px or under and made wider then has the whole visitor bar (menu.css
+    // draws none of the bar for a visitor at 700 px and under). A staff
+    // section, which takes its part out of the console, is built on a wide
+    // screen, at load or when the window becomes wide.
+    (function () {
       var SECTIONS = [
-        { title: 'Board',     tab: 'smTab_display' },
-        { title: 'Search',    tab: 'smTab_search' },
+        { title: 'Board',     tab: 'smTab_display', key: 'barBoard' },
+        { title: 'Search',    tab: 'smTab_search',  key: 'barSearch' },
         { title: 'Customize', tab: 'smTab_customize' },
         { title: 'Airport',   tab: 'smTab_airport', gateBtn: 'smTabAirport' },
         { title: 'Media',     tab: 'smTab_media',   gateBtn: 'smTabMedia' },
@@ -226,11 +340,19 @@
           if (made[s.tab]) return;
           var content = document.getElementById(s.tab);
           if (!content) return;
-          var g = group(s.title);
+          var forVisitors = content.classList.contains(VISITOR);
+          if (!forVisitors && !wide()) return;
+          var g = group(s.title, forVisitors, forVisitors ? s.key : '');
           g.panel.classList.add('mbar-wide');
           g.panel.appendChild(content);
           ctrl.insertBefore(g.root, gOptions.root);
           made[s.tab] = g;
+          // the console tab whose content moved into the bar is hidden there,
+          // so the narrow-screen console never shows an empty tab
+          if (forVisitors) {
+            var tb = document.querySelector('.sm-tab[data-tab="' + s.tab.replace('smTab_', '') + '"]');
+            if (tb) tb.style.display = 'none';
+          }
           if (s.gateBtn) g.root.style.display = 'none'; // until the gate says visible
           // The console modules LOAD their data on tab ACTIVATION
           // (smSwitchTab) — which the bar never fired, so Media opened to
@@ -263,9 +385,18 @@
       var poll = setInterval(function () {
         buildSections();
         syncAdminVisibility();
-        if (++tries > 40 && made['smTab_customize']) clearInterval(poll);
+        if (++tries > 40 && (made['smTab_customize'] || !wide())) clearInterval(poll);
       }, 500);
       setInterval(syncAdminVisibility, 3000);
+      // v24200 — and at once when the session changes (after menu.js has
+      // shown or hidden the admin tab buttons this reads)
+      window.addEventListener('fids-signed-in-change', function () { setTimeout(syncAdminVisibility, 0); });
+      // v24200 (review) — a window made wide gets the staff sections then
+      window.addEventListener('resize', function () {
+        if (!wide()) return;
+        buildSections();
+        syncAdminVisibility();
+      });
     })();
 
     // insert groups right after the Menu button
@@ -275,6 +406,9 @@
 
     // search stays inline in the bar (right of the titles); status info stays right.
     if (stw) stw.style.display = 'none'; // now-empty original wrapper
+    // v24200 — the search box is for visitors too (the status info is not)
+    var sw = ctrl.querySelector('.search-wrap');
+    if (sw) sw.classList.add(VISITOR);
 
     document.addEventListener('click', function () { closeAll(); });
 
@@ -283,7 +417,19 @@
     document.body.appendChild(hz);
 
     var hideTimer = null;
+    function fold() {
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      closeAll();
+      document.body.classList.add('mbar-hidden');
+    }
     function armHide() {
+      // v24200 — signed out, a staff dropdown never stays open, and on a
+      // screen of 700 px or less the bar stays folded with every dropdown
+      // shut; on a wider one the visitor bar shows and folds like the staff bar
+      if (!signedIn()) {
+        closeStaff();
+        if (!wide()) { fold(); return; }
+      }
       document.body.classList.remove('mbar-hidden');
       if (hideTimer) clearTimeout(hideTimer);
       hideTimer = setTimeout(function () {
@@ -299,12 +445,26 @@
     // While the pointer is anywhere over the bar, it NEVER hides — the timer
     // only runs once the mouse has left. No more disappearing mid-use.
     ctrl.addEventListener('mouseenter', function () {
+      if (!barAllowed()) { armHide(); return; }
       document.body.classList.remove('mbar-hidden');
       if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
     });
     ctrl.addEventListener('mouseleave', armHide);
-    ctrl.addEventListener('click', function () { document.body.classList.remove('mbar-hidden'); });
-    armHide();
+    ctrl.addEventListener('click', function () { if (barAllowed()) document.body.classList.remove('mbar-hidden'); });
+    // v24200 — a session that starts shows the bar (folding again after the
+    // usual 8 s); one that ends folds it and shuts every dropdown and the
+    // airport panel. A visitor brings the visitor bar back with the hot zone.
+    window.addEventListener('fids-signed-in-change', function () {
+      if (signedIn()) { armHide(); return; }
+      var ap = document.getElementById('apPanel');
+      if (ap) ap.classList.add('hidden');
+      fold();
+    });
+    // a visitor finds the bar folded at load: a public screen never shows it
+    // by itself
+    if (signedIn()) armHide(); else fold();
+    // v24200 (review) — the visitor words again when the languages change
+    try { if (window.BoardStrings && typeof window.BoardStrings.onLangs === 'function') window.BoardStrings.onLangs(repaint); } catch (e) {}
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

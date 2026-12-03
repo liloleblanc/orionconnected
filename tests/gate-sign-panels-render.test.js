@@ -137,6 +137,12 @@ const PAGE = `(function () {
       try {
         window._testFlights = [];
         data.dep = data.dep.filter(function (f) { return !/_test$/.test(f._flightKey || ''); });
+        // (v24200 — the test-flight form is for signed-in staff: the page holds a
+        // stand-in session token, read by this page alone; no worker is asked)
+        try {
+          localStorage.setItem('fids_token', btoa('{}') + '.' + btoa(JSON.stringify({ sub: 'render-test', role: 'operator', exp: Math.floor(Date.now() / 1000) + 3600 })) + '.x');
+          _fidsSignedInSync();
+        } catch (e) {}
         openTestFlight();
         var d = new Date(Date.now() + c.dep * 60000), pad = function (n) { return (n < 10 ? '0' : '') + n; };
         var set = function (id, v) { document.getElementById(id).value = v; };

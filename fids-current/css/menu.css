@@ -1080,3 +1080,55 @@ body:not(.sidebar-open) #fidsBoard {
 #overlayMenu .bf-sub { color: var(--console-text-3); }
 #overlayMenu .bf-box, #overlayMenu .bf-chip { color: var(--console-text); }
 #overlayMenu .bf-head { color: var(--console-text); }
+
+/* ─── v24200 — THE MENU IS FOR SIGNED-IN STAFF; A VISITOR MOVES AROUND ─────
+   fids-core.js puts html.fids-signed-in on the page while a valid, unexpired
+   session token is held (fidsSession). Without it, a visitor may move around
+   the boards and look, and nothing else. Of the menu bar a visitor gets four
+   things: the screen type and the gate or belt (Display), the search box in
+   the bar, Find a Flight (Search), and the Show only filters with Clear
+   Filters (Board). What a visitor may use carries the one class mbar-visitor
+   (menubar.js marks the bar, menu.html the two sections); every other child
+   of the bar, of a dropdown, of a section and of its row of buttons is not
+   drawn: Operations, Options, Customize, Airport, Media and Users, the
+   airport button, Background and Font, the airport search, the languages,
+   the view mode, the orientation, Copy Screen URL, the FIDS/GIDS/BIDS pills
+   and the second gate list (each repeats a visitor control), and the status
+   on the right. The visitor bar is for a screen over 700 px wide (its
+   sections are built at any width, so a window made wider has all of it):
+   at 700 px and under, a signed-out page draws no bar and no hot zone, as
+   before.
+   Nothing else of the menu is drawn for a visitor: the airport panel, the
+   console, the gate override panel, the added-flight dialog and the dialogs
+   the menu opens (media picker, media framing, custom backgrounds). Not drawn
+   means nothing to see, hover, click or reach with the keyboard. The login
+   dialog (#loginModal) is the one exception: login in the address opens it.
+   (0,2,2) and an id, and (0,3,2) and up for the bar, beat the bar's own
+   body .ctrl.show (0,2,1, menubar.js). */
+html:not(.fids-signed-in) body .ap-panel,
+html:not(.fids-signed-in) body #apPanel,
+html:not(.fids-signed-in) body #overlayMenu,
+html:not(.fids-signed-in) body #menuTrigger,
+html:not(.fids-signed-in) body #overridePanel,
+html:not(.fids-signed-in) body #testFlightModal,
+html:not(.fids-signed-in) body #mlPickerModal,
+html:not(.fids-signed-in) body #fmpModal,
+html:not(.fids-signed-in) body #mediaAdjustOverlay,
+html:not(.fids-signed-in) body #customBgManager,
+html:not(.fids-signed-in) body #customBgBackdrop,
+html:not(.fids-signed-in) body .ctrl > :not(.mbar-visitor),
+html:not(.fids-signed-in) body .ctrl .mbar-panel > :not(.mbar-visitor),
+html:not(.fids-signed-in) body .ctrl .mbar-panel > .sm-tab-content > :not(.mbar-visitor),
+html:not(.fids-signed-in) body .ctrl .mbar-panel > .sm-tab-content > .sm-pills > :not(.mbar-visitor) {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+@media (max-width: 700px) {
+  html:not(.fids-signed-in) body .ctrl,
+  html:not(.fids-signed-in) body #mbarHotzone {
+    display: none !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+}

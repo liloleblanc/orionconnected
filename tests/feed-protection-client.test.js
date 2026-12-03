@@ -594,9 +594,11 @@ test('on a phone, one language alone wider than the screen wraps inside itself i
 test('the Login chip and the build tag sit above the fixed strip, never on its words', () => {
   // Both are position:fixed by an inline style (bottom 14px / 1px); only an
   // !important rule moves them, and only while the fixed strip is up.
+  // v24200 — the Login chip is gone from the boards (staff sign in with
+  // login in the address); its rule above the strip is kept, harmless.
   for (const page of ['gids.html', 'bids.html', 'fids.html']) {
     const html = fs.readFileSync(path.join(ROOT, 'fids-current', page), 'utf8');
-    assert.match(html, /id="ocAdminLogin"[\s\S]{0,200}style="position:fixed;left:14px;bottom:14px;/, page);
+    assert.doesNotMatch(html, /id="ocAdminLogin"/, page);
   }
   assert.match(CORE, /d\.style\.cssText = 'position:fixed;left:7px;bottom:1px;/);
   assert.match(CSS, /html body\.fids-feed-notice-fixed-on #ocAdminLogin \{\n  bottom: calc\(var\(--ffn-h, 46px\) \+ 14px\) !important;\n\}/);
