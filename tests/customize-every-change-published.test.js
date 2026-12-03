@@ -208,3 +208,19 @@ test('the direct pushes of menu.js go through the waiting body', () => {
   ]) assert.match(MENU, re, what + ' pushes through _cuCloudPush');
   assert.equal(PUSH.split('_acFetch(').length - 1, 1, 'the push sends one request, the waiting body');
 });
+
+test('a size re-click is sent with the size of its own airport, even when the screen switched airports inside the wait', () => {
+  const s = screen({ device: { logoSize: 'large', savedAt: 100 } });
+  s.ctx.localStorage.setItem('fids_customize_YHZ', JSON.stringify({ logoSize: 'small' }));
+  // a click on the size this YQM screen already holds: the change names no size
+  s.push('YQM', {}, true);
+  // inside the wait the screen moves to YHZ: the device copy shown is now YHZ
+  s.ctx._cuLoad = () => JSON.parse(s.ctx.localStorage.getItem('fids_customize_YHZ'));
+  s.push('YHZ', { font: 'x' });
+  s.advance(1000);
+  const yqm = s.sent.find((p) => p.code === 'YQM');
+  assert.ok(yqm, 'the YQM change was sent');
+  assert.equal(yqm.body.logoSize, 'large', 'YQM gets its own size, never the one of YHZ');
+  const yhz = s.sent.find((p) => p.code === 'YHZ');
+  assert.ok(yhz && yhz.body.font === 'x', 'YHZ gets its own change');
+});

@@ -2800,9 +2800,12 @@ function _cuCloudPush(code, prefs) {
       // v24200 (review) — a click on the size this device already holds (one
       // the airport never got) changes no field, so its save names no size:
       // the size of this device goes with the click.
-      if (sendSize && body.logoSize === undefined && typeof _cuLoad === 'function') {
+      // The device copy read is the one of the airport this save is for
+      // (held.code), not the airport shown now: the screen may have switched
+      // airports inside the wait.
+      if (sendSize && body.logoSize === undefined) {
         try {
-          var _mine = (_cuLoad() || {}).logoSize;
+          var _mine = (JSON.parse(localStorage.getItem('fids_customize_' + code) || 'null') || {}).logoSize;
           if (_mine === 'small' || _mine === 'medium' || _mine === 'large') body.logoSize = _mine;
         } catch (e) {}
       }
@@ -2883,7 +2886,7 @@ function _cuCloudPush(code, prefs) {
           // so this screen shows the airport size (a pick made while signed
           // out gives way at the first signed-in save).
           try {
-            var cur = JSON.parse(localStorage.getItem('fids_customize_' + code) || '{}') || {};
+            var cur = JSON.parse(localStorage.getItem('fids_customize_' + code) || 'null') || {};
             var _sizeGone = false;
             if (body.logoSize === undefined && cur.logoSize !== undefined && cur.logoSize !== out.config.logoSize) {
               delete cur.logoSize;

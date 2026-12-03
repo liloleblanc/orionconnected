@@ -298,8 +298,12 @@
         for (var i = 0; i < titles.length; i++) {
           if (titles[i].textContent.replace('▾', '').trim() === 'Customize') { titles[i].click(); return; }
         }
-        // mobile / section not built — fall back to the overlay console
-        if (typeof window.openOverlayMenu === 'function') window.openOverlayMenu();
+        // mobile / section not built — fall back to the overlay console,
+        // opened on Customize (its Board and Search parts live in the bar)
+        if (typeof window.openOverlayMenu === 'function') {
+          window.openOverlayMenu();
+          if (typeof window.smSwitchTab === 'function') { try { window.smSwitchTab('customize'); } catch (e) {} }
+        }
       });
     })();
     // v24200 — signing out, from the bar (the console footer that held Logout
@@ -343,6 +347,12 @@
           g.panel.appendChild(content);
           ctrl.insertBefore(g.root, gOptions.root);
           made[s.tab] = g;
+          // the console tab whose content moved into the bar is hidden there,
+          // so the narrow-screen console never shows an empty tab
+          if (forVisitors) {
+            var tb = document.querySelector('.sm-tab[data-tab="' + s.tab.replace('smTab_', '') + '"]');
+            if (tb) tb.style.display = 'none';
+          }
           if (s.gateBtn) g.root.style.display = 'none'; // until the gate says visible
           // The console modules LOAD their data on tab ACTIVATION
           // (smSwitchTab) — which the bar never fired, so Media opened to
