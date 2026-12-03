@@ -70,7 +70,12 @@ test('the ADS-B call reads only the flight row, never the schedule response', ()
 
 test('the ADS-B aircraft-type adoption is still downstream and still present', () => {
   const adsb = SRC.indexOf('_adsbTelemetry(inb._reg');
-  const after = SRC.slice(adsb, adsb + 9000);
+  // downstream of the call, inside the same poll function: up to the next
+  // top-level function, not a fixed number of characters (a fixed 9000 broke
+  // when unrelated lines were added between them)
+  const end = SRC.slice(adsb).search(/\n(async )?function /);
+  assert.ok(end > 0, 'the poll function must end somewhere after the ADS-B call');
+  const after = SRC.slice(adsb, adsb + end);
   assert.match(after, /_acResolvedPut\(/,
     'the resolved type must still be persisted outside the row — the feed ' +
     'rebuilds rows every poll, so a type written only onto inb vanishes');
