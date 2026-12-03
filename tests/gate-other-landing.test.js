@@ -793,7 +793,21 @@ test('the big map names the visitor with the small map words, in the same order:
   setup(G, T);
   // the feed own place for it is a bare MONTREAL: never printed
   const v = arrival(G, T, 'AC7994', '4', 4, { origin: 'MONTREAL' });
-  const text = (h) => String(h).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&');
+  // a scan, not a replace: each tag runs from '<' to the next '>' (CodeQL
+  // js/incomplete-multi-character-sanitization, as in bids5-hall.test.js)
+  const text = (h) => {
+    const s = String(h);
+    let out = '', i = 0;
+    while (i < s.length) {
+      const lt = s.indexOf('<', i);
+      if (lt < 0) { out += s.slice(i); break; }
+      out += s.slice(i, lt);
+      const gt = s.indexOf('>', lt + 1);
+      if (gt < 0) break;
+      i = gt + 1;
+    }
+    return out.split('&amp;').join('&');
+  };
   const big = G._gateVisitBigCap(v), small = G._gateVisitCap(v, v._res);
   assert.equal(text(big), 'Arriving From Montréal · Trudeau · AC7994 | Provenant de Montréal · Trudeau · AC7994');
   assert.equal(text(big), text(small), 'the same words on both maps');
