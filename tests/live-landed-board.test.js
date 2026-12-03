@@ -1,0 +1,348 @@
+'use strict';
+
+// WHY THIS EXISTS
+//
+// BD 61, the screens' side (the worker's is tests/live-landed.test.js). When
+// the worker hands a Moncton arrival row the touchdown its own FR24 fixes saw
+// (liveDown), the board's adapter (feed-router.js yqmToAdbFlight) makes it the
+// row cyqm.ca itself sends for "Landed at 11:57 PM": Landed, the touchdown as
+// the revised time, _claimTimed. Board, phone and bags rows say Landed with
+// that time until the airport's own Arrived replaces word and time; the
+// touchdown stays on the row as the hidden _liveDown, which the gate reads for
+// its caption time and, once the worker saw the aeroplane stopped on a stand,
+// for At the gate. The page keeps every note it was given, so a later answer
+// without one (the worker's last good copy, an isolate on an older copy) never
+// steps a Landed row back to "Delayed until 12:01 AM".
+//
+// The case: AC1986 from Toronto, due 11:40 PM on 2026-12-03, cyqm.ca saying
+// "Delayed until 12:01 AM"; FR24's first ground fix at 23:57; the airport's
+// "Arrived at 12:05 AM" later.
+//
+// The code RUNS: functions lifted out of fids-core.js, feed-router.js and
+// app.html by brace matching, as tests/status-evidence.test.js does.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+require('../fids-current/js/board-strings.js');
+
+const root = path.resolve(__dirname, '..');
+const CORE = fs.readFileSync(path.join(root, 'fids-current', 'js', 'fids-core.js'), 'utf8');
+const ROUTER = fs.readFileSync(path.join(root, 'fids-current', 'js', 'feed-router.js'), 'utf8');
+const APP = fs.readFileSync(path.join(root, 'fids-current', 'app.html'), 'utf8');
+const MIN = 60000;
+
+// ── lifting real code ───────────────────────────────────────────────────────
+function braceFrom(SRC, start, what) {
+  assert.ok(start >= 0, what + ' must exist');
+  let i = SRC.indexOf('{', start);
+  let depth = 0;
+  for (; i < SRC.length; i++) {
+    const c = SRC[i];
+    if (c === '/' && SRC[i + 1] === '/') { i = SRC.indexOf('\n', i); if (i < 0) break; continue; }
+    if (c === '/' && SRC[i + 1] === '*') { i = SRC.indexOf('*/', i) + 1; continue; }
+    if (c === '"' || c === "'" || c === '`') {
+      const q = c;
+      for (i++; i < SRC.length; i++) {
+        if (SRC[i] === '\\') { i++; continue; }
+        if (SRC[i] === q) break;
+      }
+      continue;
+    }
+    if (c === '{') depth++;
+    else if (c === '}') { depth--; if (depth === 0) return SRC.slice(start, i + 1); }
+  }
+  throw new Error('could not find the end of ' + what);
+}
+function fnIn(SRC, name) {
+  const m = SRC.match(new RegExp('(^|\\n)(async )?function ' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\('));
+  assert.ok(m, name + ' must be declared');
+  return braceFrom(SRC, m.index + (m[1] ? 1 : 0), name);
+}
+function varLine(SRC, name) {
+  const m = SRC.match(new RegExp('^(?:var|const) ' + name + ' = [^;]+;', 'm'));
+  assert.ok(m, name + ' must be declared');
+  return m[0];
+}
+const fn = (name) => fnIn(CORE, name);
+
+// One clock for every lifted piece: Date.now() is the test's moment.
+const CLOCK = { now: 0 };
+class FakeDate extends Date {
+  constructor(...a) { if (a.length) super(...a); else super(CLOCK.now); }
+  static now() { return CLOCK.now; }
+}
+
+// Moncton wall clock on AST (UTC-4) as an instant, and as cyqm.ca writes it.
+const T = (d, hh, mm, ss) => Date.UTC(2026, 11, d, hh + 4, mm, ss || 0);
+const WALL = (d, hh, mm, ss) => Date.UTC(2026, 11, d, hh, mm, ss || 0) / 1000;
+
+// ── the adapter (feed-router.js) ────────────────────────────────────────────
+function router() {
+  return new Function('Date', [
+    varLine(ROUTER, '_YQM_LIVE_KEPT'),
+    fnIn(ROUTER, 'fidsNeutralWord'), fnIn(ROUTER, 'yqmTimeObj'), fnIn(ROUTER, 'yqmClockToMin'), fnIn(ROUTER, 'yqmStatus'),
+    fnIn(ROUTER, 'yqmToAdbFlight'),
+    'return { yqmToAdbFlight: yqmToAdbFlight, kept: function () { return _YQM_LIVE_KEPT; } };'].join('\n'))(FakeDate);
+}
+// cyqm.ca's AC1986 row; `liveDown` as the worker folds it in.
+const DUE = WALL(3, 23, 40);
+const DOWN = { w: WALL(3, 23, 57), t: T(3, 23, 57) / 1000, up: WALL(3, 23, 55, 30), st: 0, by: 'fr24' };
+function ac1986(status, actual, extra) {
+  return Object.assign({ flightId: 'AC1986', flightNumber: '1986', airlineName: 'Air Canada', airlineCode: 'AC',
+    airportCity: 'Toronto', airportCode: 'YYZ', localTimestamp: DUE, displayDate: 'Dec 3', scheduledTime: '11:40 PM',
+    terminal: '', gate: '4', status, actualTime: actual }, extra || {});
+}
+const DELAYED = () => ac1986('Delayed until 12:01 AM', '12:01 AM');
+const ARRIVED = () => ac1986('Arrived at 12:05 AM', '12:05 AM');
+
+// ── the board (fids-core.js) ────────────────────────────────────────────────
+const CORE_FNS = ['adbTs', 'adbHHMM', '_adbNearestDayTs', '_adbLegUpdateTs', '_adbHappenedWord', '_adbClaimWithheld',
+  'adbStatus', 'adbStatusInferred', '_fidsBoardRowPlace', 'fidsInboundHasArrived', 'fidsInboundOnStand',
+  '_gateLegGone', '_gateRowKey', '_gateRawStatus', '_gateRawLanded', '_gateSeenLand', '_gateLandedInfo', '_gateSeenSlim'];
+function board() {
+  const src = [
+    varLine(CORE, 'DEPART_TRAIL_HRS'), varLine(CORE, 'BOARDING_HOLD_MIN'), varLine(CORE, 'BOARD_TRAIL_MIN'),
+    varLine(CORE, '_ADB_EXPLICIT_STATUS'), varLine(CORE, '_ADB_CLAIM_AHEAD_TIMED_MS'), varLine(CORE, '_ADB_CLAIM_AHEAD_UNTIMED_MS'),
+    varLine(CORE, '_GATE_DOWN_SEEN'), varLine(CORE, '_GATE_ARR_UP'), varLine(CORE, '_GATE_ARR_SEEN'),
+    varLine(CORE, '_GATE_PARKED'), varLine(CORE, '_GATE_SEEN_FIELDS'),
+    ...CORE_FNS.map(fn),
+    'return { ' + CORE_FNS.map((n) => n + ': ' + n).join(', ')
+      + ', _GATE_PARKED: _GATE_PARKED, _GATE_ARR_UP: _GATE_ARR_UP, _GATE_DOWN_SEEN: _GATE_DOWN_SEEN, _GATE_SEEN_FIELDS: _GATE_SEEN_FIELDS,'
+      + ' _ADB_EXPLICIT_STATUS: _ADB_EXPLICIT_STATUS };'
+  ].join('\n');
+  return new Function(src)();
+}
+// mapADB over the fields these rules read (as tests/status-evidence.test.js
+// mapRows does: runway > predicted > revised, upd only past five minutes),
+// with the line mapADB now carries (pinned below).
+function mapRow(B, f, now) {
+  const side = f.arrival || {};
+  const pick = (t) => (t && (t.local || t.utc)) || null;
+  const schedTs = B.adbTs(pick(side.scheduledTime));
+  const revL = pick(side.runwayTime) || pick(side.predictedTime) || pick(side.revisedTime);
+  const revTs = revL ? B._adbNearestDayTs(B.adbTs(revL), schedTs) : null;
+  const st = B.adbStatus(f, 'arr', schedTs, now);
+  const withheld = B._adbClaimWithheld(f, 'arr', st);
+  const row = {
+    flight: f.number, status: st, _stInferred: B.adbStatusInferred(f, st),
+    _stExplicit: B._ADB_EXPLICIT_STATUS.test(String(f.status || '').replace(/[\s_-]+/g, '').toLowerCase()) && !withheld,
+    _sortTs: schedTs, _revTs: revTs || null, time: B.adbHHMM(pick(side.scheduledTime)),
+    upd: (revTs && Math.abs(revTs - schedTs) > 5 * MIN) ? B.adbHHMM(revL) : null,
+    _locIata: 'YYZ', origin: 'TORONTO', _actualArrTime: pick(side.runwayTime), _withheld: withheld
+  };
+  if (f._liveDown) row._liveDown = f._liveDown;
+  return row;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+
+test('the adapter: a note makes Delayed into Landed at the touchdown, timed; a row on its stand is still only Landed', () => {
+  CLOCK.now = T(3, 23, 59);
+  const R = router();
+  const f = R.yqmToAdbFlight(Object.assign(DELAYED(), { liveDown: DOWN }), 'Arrival');
+  assert.equal(f.status, 'landed');
+  assert.equal(f.arrival.revisedTime.local, '2026-12-03 23:57:00-04:00', 'the touchdown, Moncton time');
+  assert.equal(f.arrival.revisedTime.utc, '2026-12-04 03:57:00+00:00');
+  assert.equal(f._claimTimed, true);
+  assert.deepEqual(f._liveDown, { t: T(3, 23, 57), st: false });
+  assert.equal(f.arrival.runwayTime, undefined, 'never a runway time (older code reads that as a gate time)');
+  // Without the note the row is the airport's, as before.
+  const plain = router().yqmToAdbFlight(DELAYED(), 'Arrival');
+  assert.equal(plain.status, 'delayed');
+  assert.equal(plain.arrival.revisedTime.local, '2026-12-04 00:01:00-04:00');
+  assert.equal(plain._liveDown, undefined);
+  // Stopped on a stand: still Landed on the row (never Arrived from us).
+  const st = router().yqmToAdbFlight(Object.assign(DELAYED(), { liveDown: Object.assign({}, DOWN, { st: 1 }) }), 'Arrival');
+  assert.equal(st.status, 'landed');
+  assert.deepEqual(st._liveDown, { t: T(3, 23, 57), st: true });
+});
+
+test('the adapter: the airport\'s Arrived keeps its word and time and carries the touchdown hidden; never Cancelled, Diverted, remembered or a departure', () => {
+  CLOCK.now = T(4, 0, 6);
+  const R = router();
+  const a = R.yqmToAdbFlight(Object.assign(ARRIVED(), { liveDown: Object.assign({}, DOWN, { st: 1 }) }), 'Arrival');
+  assert.equal(a.status, 'arrived', 'the airport\'s word');
+  assert.equal(a.arrival.revisedTime.local, '2026-12-04 00:05:00-04:00', 'and its time');
+  assert.deepEqual(a._liveDown, { t: T(3, 23, 57), st: true }, 'the touchdown rides along');
+  const landedWord = R.yqmToAdbFlight(Object.assign(ac1986('Landed at 11:58 PM', '11:58 PM'), { liveDown: DOWN }), 'Arrival');
+  assert.equal(landedWord.arrival.revisedTime.local, '2026-12-03 23:58:00-04:00', 'the airport\'s own Landed time stands');
+  for (const s of ['Cancelled', 'Diverted']) {
+    const x = router().yqmToAdbFlight(Object.assign(ac1986(s, '11:40 PM'), { liveDown: DOWN }), 'Arrival');
+    assert.equal(x.status, s.toLowerCase()); assert.equal(x._liveDown, undefined, s);
+  }
+  const rem = router().yqmToAdbFlight(Object.assign(ARRIVED(), { remembered: true, liveDown: DOWN }), 'Arrival');
+  assert.equal(rem._liveDown, undefined, 'remembered');
+  const R2 = router();
+  const dep = R2.yqmToAdbFlight(Object.assign(ac1986('OnTime', '11:40 PM'), { liveDown: DOWN }), 'Departure');
+  assert.equal(dep.status, 'ontime'); assert.equal(dep._liveDown, undefined, 'a departure');
+  assert.deepEqual(Object.keys(R2.kept()), [], 'and none of them is kept');
+});
+
+test('the adapter keeps the note for the page: a later answer without it stays Landed (the last good copy, an older isolate)', () => {
+  const R = router();
+  CLOCK.now = T(3, 23, 59);
+  assert.equal(R.yqmToAdbFlight(Object.assign(DELAYED(), { liveDown: DOWN }), 'Arrival').status, 'landed');
+  assert.deepEqual(Object.keys(R.kept()), ['AC1986|' + DUE]);
+  // 00:00: cyqm.ca refused three times, the third try got a copy with no note.
+  CLOCK.now = T(4, 0, 0);
+  const again = R.yqmToAdbFlight(DELAYED(), 'Arrival');
+  assert.equal(again.status, 'landed', 'never back to Delayed until 12:01 AM');
+  assert.equal(again.arrival.revisedTime.local, '2026-12-03 23:57:00-04:00');
+  assert.deepEqual(again._liveDown, { t: T(3, 23, 57), st: false });
+  // The airport's Arrived then takes the word and the time, the note stays hidden.
+  const arr = R.yqmToAdbFlight(ARRIVED(), 'Arrival');
+  assert.equal(arr.status, 'arrived'); assert.equal(arr._liveDown.t, T(3, 23, 57));
+  // Another day's AC1986 (another scheduled time) is another row.
+  assert.equal(R.yqmToAdbFlight(ac1986('OnTime', '11:40 PM', { localTimestamp: DUE + 86400 }), 'Arrival').status, 'ontime');
+  // Kept 30 hours from the touchdown, no longer.
+  CLOCK.now = T(5, 5, 58);
+  assert.equal(R.yqmToAdbFlight(DELAYED(), 'Arrival').status, 'delayed');
+});
+
+test('mapADB carries the note; adbStatus says Landed 2 minutes after the touchdown, not withheld; the row trails 30 minutes from it', () => {
+  const map = fn('mapADB');
+  assert.match(map, /if \(f\._liveDown\) _row\._liveDown = f\._liveDown;\n\s*return _row;/);
+  const B = board();
+  CLOCK.now = T(3, 23, 59);
+  const f = router().yqmToAdbFlight(Object.assign(DELAYED(), { liveDown: DOWN }), 'Arrival');
+  const r = mapRow(B, f, T(3, 23, 59));
+  assert.equal(r.status, 'landed');
+  assert.equal(r._stInferred, false);
+  assert.equal(r._withheld, false, 'its time is past: the word is believed');
+  assert.equal(r._revTs, T(3, 23, 57));
+  assert.equal(r.upd, '23:57', 'the Revised column: the touchdown');
+  assert.deepEqual(r._liveDown, { t: T(3, 23, 57), st: false });
+  assert.equal(B.fidsInboundHasArrived(r, T(3, 23, 59)), true, 'down');
+  // The board keeps it in the recent group 30 minutes from the touchdown.
+  assert.equal(varLine(CORE, 'BOARD_TRAIL_MIN'), 'var BOARD_TRAIL_MIN = 30;');
+  assert.equal(B._fidsBoardRowPlace(r, T(4, 0, 27)), 'past');
+  assert.equal(B._fidsBoardRowPlace(r, T(4, 0, 28)), '');
+  // (without the note the airport's own Delayed stays live)
+  const plain = mapRow(B, router().yqmToAdbFlight(DELAYED(), 'Arrival'), T(3, 23, 59));
+  assert.equal(plain.status, 'delayed');
+  assert.equal(B._fidsBoardRowPlace(plain, T(4, 0, 28)), 'live');
+});
+
+test('the gate: At the gate only once the worker saw it on a stand; the caption keeps the touchdown after the airport\'s Arrived', () => {
+  const B = board();
+  const inb = { flight: 'AC1986', status: 'landed', _sortTs: T(3, 23, 40), _revTs: T(3, 23, 57), _liveDown: { t: T(3, 23, 57), st: false } };
+  assert.equal(B.fidsInboundOnStand(inb), false, 'landed and taxiing');
+  assert.equal(B.fidsInboundOnStand(Object.assign({}, inb, { _liveDown: { t: T(3, 23, 57), st: true } })), true, 'stopped on a stand');
+  assert.equal(B.fidsInboundOnStand({ flight: 'AC1986', status: 'landed', _sortTs: T(3, 23, 40) }), false, 'unchanged without a note');
+  // The gate first sees our Landed at 00:00 ...
+  const at0 = B._gateLandedInfo(inb, T(4, 0, 0));
+  assert.deepEqual(at0, { t: T(3, 23, 57), by: 'live' });
+  // ... and at 00:06 the row says the airport's "Arrived at 12:05 AM".
+  const arrived = { flight: 'AC1986', status: 'arrived', _sortTs: T(3, 23, 40), _revTs: T(4, 0, 5), _liveDown: { t: T(3, 23, 57), st: true } };
+  assert.deepEqual(B._gateLandedInfo(arrived, T(4, 0, 6)), { t: T(3, 23, 57), by: 'live' }, 'the touchdown, not the poll minute');
+  // Without the hidden note, the same rows printed the moment this screen
+  // first saw Landed (00:00), a time that is neither the touchdown nor the
+  // arrival: once the airport's 00:05 replaced our 23:57 on the row, the row's
+  // own time was past the first sighting.
+  const B2 = board();
+  assert.equal(B2._gateLandedInfo({ flight: 'AC1986', status: 'landed', _sortTs: T(3, 23, 40), _revTs: T(3, 23, 57) }, T(4, 0, 0)).t, T(3, 23, 57));
+  assert.deepEqual(B2._gateLandedInfo({ flight: 'AC1986', status: 'arrived', _sortTs: T(3, 23, 40), _revTs: T(4, 0, 5) }, T(4, 0, 6)),
+    { t: T(4, 0, 0), by: 'cold' });
+  // The note and a live fix this screen saw itself: the earlier is the landing.
+  const B4 = board();
+  B4._GATE_DOWN_SEEN[B4._gateRowKey(inb)] = T(3, 23, 58, 30);
+  assert.deepEqual(B4._gateLandedInfo(inb, T(4, 0, 0)), { t: T(3, 23, 57), by: 'live' });
+  const B5 = board();
+  B5._GATE_DOWN_SEEN[B5._gateRowKey(inb)] = T(3, 23, 56, 40);
+  assert.deepEqual(B5._gateLandedInfo(inb, T(4, 0, 0)), { t: T(3, 23, 56, 40), by: 'live' });
+  // A reload keeps it with the remembered row.
+  assert.ok(B._GATE_SEEN_FIELDS.indexOf('_liveDown') >= 0);
+  assert.deepEqual(B._gateSeenSlim(arrived)._liveDown, { t: T(3, 23, 57), st: true });
+});
+
+test('Moncton belt pass: a frozen AC1986 stays frozen when the next list is the kept Landed row', () => {
+  const PASS = [varLine(CORE, 'BIDS_WINDOW_TRAIL_MS'), varLine(CORE, 'YQM_BELT_MAIN'), varLine(CORE, 'YQM_BELT_OVERFLOW'),
+    varLine(CORE, 'YQM_BELT_MEMO_HRS'), fn('adbTs'), fn('fidsLocalDateKey'), fn('_b5LandedTs'),
+    fn('_yqmBagTs'), fn('_yqmLanded'), fn('_yqmFlightDay'), fn('_yqmAssignBelts')].join('\n');
+  const assign = new Function(PASS + '\nreturn _yqmAssignBelts;')();
+  const B = board();
+  const R = router();
+  const ws = { flight: 'WS812', _locIata: 'YYC', origin: 'CALGARY', _sortTs: T(3, 23, 30), _revTs: null, status: 'arrived', _belt: '2', _yqmBelt: 'dom' };
+  const belts = (f, now) => Object.assign(mapRow(B, f, now), { _belt: '2', _yqmBelt: 'dom' });
+  const memo = {};
+  // 23:59: the list with our note: AC1986 Landed 23:57, its bags overlapping WS812's.
+  CLOCK.now = T(3, 23, 59);
+  let rows = assign([Object.assign({}, ws), belts(R.yqmToAdbFlight(Object.assign(DELAYED(), { liveDown: DOWN }), 'Arrival'), T(3, 23, 59))],
+    { now: T(3, 23, 59), memo, tz: 'America/Moncton' });
+  const ac = (list) => list.find((f) => f.flight === 'AC1986');
+  assert.equal(ac(rows)._belt, '1');
+  const key = Object.keys(memo).find((k) => k.indexOf('AC1986|') === 0);
+  assert.ok(key, 'frozen');
+  // 00:00: cyqm.ca refused; the copy the board got has no note. The kept
+  // Landed row keeps the flight down, so the belt stays frozen.
+  CLOCK.now = T(4, 0, 0);
+  const kept = belts(R.yqmToAdbFlight(DELAYED(), 'Arrival'), T(4, 0, 0));
+  assert.equal(kept.status, 'landed');
+  rows = assign([Object.assign({}, ws), kept], { now: T(4, 0, 0), memo, tz: 'America/Moncton' });
+  assert.equal(ac(rows)._belt, '1');
+  assert.ok(memo[key], 'still frozen');
+  // (the unfolded "Delayed until 12:01 AM" row would have thawed it)
+  const memo2 = JSON.parse(JSON.stringify(memo));
+  const old = belts(router().yqmToAdbFlight(DELAYED(), 'Arrival'), T(4, 0, 0));
+  assign([Object.assign({}, ws), old], { now: T(4, 0, 0), memo: memo2, tz: 'America/Moncton' });
+  assert.equal(memo2[key], undefined);
+});
+
+// ── the phone (app.html) ────────────────────────────────────────────────────
+function appFn(name) {
+  const at = APP.search(new RegExp('\\n(async )?function ' + name + '\\('));
+  assert.ok(at >= 0, name + ' must exist');
+  return braceFrom(APP, at + 1, name);
+}
+const appLine = (re) => { const m = APP.match(re); assert.ok(m); return m[0]; };
+
+test('the phone says Landed for every airport, as the boards do: Moncton\'s note and a Sea-Tac row', () => {
+  const card = new Function(['Date', 'REGIONAL_FAM', 'AIRLINE', 'BRAND', 'REGIONAL_OP', 'wmUrls'],
+    appFn('adbHHMM') + appFn('inferOperator') + appFn('adbToCard') + '; return adbToCard;')(FakeDate, {}, {}, {}, {}, () => null);
+  CLOCK.now = T(3, 23, 59);
+  const yqm = card(router().yqmToAdbFlight(Object.assign(DELAYED(), { liveDown: DOWN }), 'Arrival'), 'arr');
+  assert.equal(yqm.state, 'landed');
+  assert.equal(yqm.estTime, '23:57'); assert.equal(yqm.schedTime, '23:40');
+  // Sea-Tac writes Landed and never Arrived.
+  const u = (ms) => new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + 'Z';
+  const sea = { number: 'AS385', airline: { iata: 'AS' }, status: 'Landed',
+    arrival: { scheduledTime: { utc: u(CLOCK.now - 20 * MIN) }, revisedTime: { utc: u(CLOCK.now - 12 * MIN) } },
+    departure: { airport: { iata: 'SFO' } } };
+  assert.equal(card(sea, 'arr').state, 'landed', 'was Arrived');
+  assert.equal(card(Object.assign({}, sea, { status: 'Arrived' }), 'arr').state, 'arrived', 'Arrived is unchanged');
+  // Its word, in all nine languages, from the boards' store.
+  const ST = new Function(appLine(/^const ST_WORD=\{[\s\S]*?\};/m) + '; return ST_WORD;')();
+  assert.deepEqual(ST.landed, ['stLanded', 'ontime']);
+  const KEY = new Function(appLine(/^const APP_KEY=\{[^\n]*\};/m) + '; return APP_KEY;')();
+  assert.equal(KEY.stLanded, 'stLanded');
+  for (const L of BoardStrings.LANGS) assert.ok(BoardStrings.bs('stLanded', L), 'stLanded in ' + L);
+  assert.equal(BoardStrings.LANGS.length, 9);
+  // Down, so in plain ink; its new time beside the struck schedule.
+  const lift = new Function(appFn('isDone') + appFn('movedTime') + '; return { isDone: isDone, movedTime: movedTime };')();
+  assert.equal(lift.isDone({ state: 'landed' }), true);
+  assert.equal(lift.movedTime({ schedTime: '23:40', estTime: '23:57', state: 'landed' }), true);
+  assert.equal(lift.movedTime({ schedTime: '23:40', estTime: '23:42', state: 'landed' }), false);
+});
+
+test('the phone\'s Moncton webhook overlay never replaces a row that carries the touchdown', async () => {
+  const now = Date.now();
+  const iso = (ms) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19) + '+00:00';
+  const mk = (n, extra) => Object.assign({ number: n, status: 'Delayed', arrival: { scheduledTime: { utc: iso(now - 10 * MIN) } } }, extra || {});
+  const ours = mk('AC1986', { status: 'landed', _liveDown: { t: now - 2 * MIN, st: false } });
+  const other = mk('PD2381');
+  const hook = (n) => ({ received_at: new Date(now - MIN).toISOString(), flight: mk(n, { status: 9, _fromHook: true }) });
+  const fetchDir = new Function('adbFetch', 'CACHED_ICAO', 'APP_PROXY', 'fetch', 'claimAheadMs', 'adbToCard', 'cardList', 'TZ',
+    'adbFmt', 'cityCodeOf', 'WH_STATUS_ENUM', 'CURAP',
+    appFn('_rawKey') + appFn('fetchDir') + '; return fetchDir;')(
+    async () => ({ arrivals: [ours, other] }), { YQM: 'CYQM' }, 'https://proxy.invalid',
+    async () => ({ ok: true, async json() { return { flights: [hook('AC1986'), hook('PD2381')] }; } }),
+    () => 0, (x) => ({ flight: x.number, schedTime: '23:40', raw: x }), (all) => all, {}, () => '', () => '',
+    { 9: 'arrived' }, 'YQM');
+  const got = await fetchDir('arr', 'YQM');
+  const by = Object.fromEntries(got.map((c) => [c.flight, c.raw]));
+  assert.equal(by.AC1986, ours, 'kept: the webhook would lose the touchdown');
+  assert.equal(by.PD2381._fromHook, true, 'any other row still takes the webhook record');
+  assert.equal(by.PD2381.status, 'arrived');
+});

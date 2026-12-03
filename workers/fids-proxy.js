@@ -2447,6 +2447,106 @@ async function yqmWithMemory(env, ctx, seg, text, now) {
   }
 }
 __name(yqmWithMemory, "yqmWithMemory");
+// BD 61 — THE LANDING OUR OWN LIVE DATA SAW, ON MONCTON'S ARRIVAL ROWS.
+// The note acTrackAppend keeps (live:v1:YQM:arr, see LIVE_MOVE_AIRPORTS) is
+// handed to the cyqm.ca row it belongs to as
+//   liveDown: { w, t, up, st, by: "fr24" }
+// (w and up: Moncton wall clock written as UTC, the frame of localTimestamp;
+// t: the touchdown fix in UTC epoch seconds; st: 1 once on a stand). The
+// board's adapter (feed-router.js yqmToAdbFlight) makes it the row the airport
+// itself sends for "Landed at 11:57 PM", unless the row already says Arrived
+// or Landed, where it only rides along for the gate's caption time.
+// A row takes a note when:
+//   - it is not a remembered row and is not cancelled or diverted;
+//   - FR24's label for the leg is one of the row's numbers (acMemKeysFor:
+//     AC1986 is also RV1986, an Express number also PB and QK), a revision
+//     letter ignored on both sides, and its callsign fits that label
+//     (acMemObsIsLeg): never the digits alone, so PAL's own PB924 never lands
+//     AC924;
+//   - the touchdown falls between 90 minutes before the earlier of its
+//     scheduled and expected times and 3 hours after the later;
+//   - of several notes, the one nearest the expected time.
+// Runs after yqmWithMemory, so a note is never remembered as the airport's
+// own Arrived, and never on the text the arrival sweep reads.
+const _liveMoveMem = {};
+function liveBaseFlight(s) {
+  const f = String(s || "").toUpperCase().replace(/\s+/g, "");
+  return f.replace(/^((?:[A-Z]{2}|[A-Z]\d|\d[A-Z])\d{1,4})[A-Z]$/, "$1");
+}
+__name(liveBaseFlight, "liveBaseFlight");
+function yqmLiveFold(rows, doc, now) {
+  const notes = [];
+  const kept = (doc && doc.rows && typeof doc.rows === "object") ? doc.rows : {};
+  for (const k of Object.keys(kept)) {
+    const e = kept[k];
+    if (e && typeof e === "object" && e.dn > 0 && e.fl && e.cs) notes.push(e);
+  }
+  if (!notes.length || !Array.isArray(rows)) return { rows, n: 0 };
+  let n = 0;
+  const out = rows.map((r) => {
+    if (!r || typeof r !== "object" || r.remembered === true || typeof r.localTimestamp !== "number") return r;
+    if (/cancel|divert/i.test(String(r.status || ""))) return r;
+    const flight = liveBaseFlight(yqmSeenFlight(r));
+    if (!AC_FLIGHT_RE.test(flight)) return r;
+    const keys = acMemKeysFor(flight);
+    const sched = r.localTimestamp, exp = yqmRowExpS(r);
+    const lo = Math.min(sched, exp) - 90 * 60, hi = Math.max(sched, exp) + 3 * 3600;
+    let best = null, bestD = Infinity;
+    for (const e of notes) {
+      const fl = liveBaseFlight(e.fl);
+      if (keys.indexOf(fl) < 0 || !acMemObsIsLeg({ cs: e.cs }, fl, flight)) continue;
+      const w = yqmMonctonWallS(e.dn * 1000);
+      if (w < lo || w > hi) continue;
+      if (Math.abs(w - exp) < bestD) { best = e; bestD = Math.abs(w - exp); }
+    }
+    if (!best) return r;
+    n++;
+    return Object.assign({}, r, { liveDown: {
+      w: yqmMonctonWallS(best.dn * 1000), t: best.dn,
+      up: best.up > 0 ? yqmMonctonWallS(best.up * 1000) : null,
+      st: best.st > 0 ? 1 : 0, by: "fr24" } });
+  });
+  return { rows: out, n };
+}
+__name(yqmLiveFold, "yqmLiveFold");
+// The note, read at most once per LIVE_READ_MS per isolate (the boards and
+// phones poll every few minutes, so reads do not multiply with screens);
+// null when it could not be read, and not asked again inside the window.
+async function liveMoveLoad(env, ap, now) {
+  const mem = _liveMoveMem[ap];
+  if (mem && now - mem.at < LIVE_READ_MS) return mem.doc;
+  let d = null;
+  try {
+    const got = await env.FIDS_LIVE_FLIGHTS.get(`${LIVE_KEY}${ap}:arr`, { type: "json" });
+    d = (got && typeof got === "object" && got.rows && typeof got.rows === "object") ? got : { v: 1, rows: {} };
+  } catch (e) { d = null; }
+  _liveMoveMem[ap] = { at: now, doc: d };
+  return d;
+}
+__name(liveMoveLoad, "liveMoveLoad");
+// One Moncton arrivals answer in, the same answer with the notes folded in.
+// Returns { text, n }; anything else, or any failure, returns the text as it came.
+async function yqmWithLive(env, seg, text, now) {
+  if (seg !== "arrivals" || !LIVE_MOVE_AIRPORTS.YQM || !env || !env.FIDS_LIVE_FLIGHTS) return { text, n: 0 };
+  let rows;
+  try { rows = JSON.parse(text); } catch (e) { return { text, n: 0 }; }
+  if (!Array.isArray(rows)) return { text, n: 0 };
+  try {
+    const doc = await liveMoveLoad(env, "YQM", now);
+    if (!doc) return { text, n: 0 };
+    const folded = yqmLiveFold(rows, doc, now);
+    if (!folded.n) return { text, n: 0 };
+    return { text: JSON.stringify(folded.rows), n: folded.n };
+  } catch (e) {
+    return { text, n: 0 };
+  }
+}
+__name(yqmWithLive, "yqmWithLive");
+// (tests start each case from a fresh isolate)
+function liveMoveReset() {
+  for (const k of Object.keys(_liveMoveMem)) delete _liveMoveMem[k];
+}
+__name(liveMoveReset, "liveMoveReset");
 // ════════════════════════════════════════════════════════════════════
 // GENERIC AUTHORITY-FEED MACHINERY (2026-09-05 overnight batch)
 // ════════════════════════════════════════════════════════════════════
@@ -3572,6 +3672,84 @@ function farArrKm(a, b) {
   return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 __name(farArrKm, "farArrKm");
+// ── LANDED FROM OUR OWN LIVE DATA (BD 61) ─────────────────────────────────
+// Moncton's own list (cyqm.ca) says Arrived some nine minutes after the
+// aeroplane is down, and until then it can still say "Delayed until 12:01 AM"
+// of a jet already on the ground. The FR24 fixes the screens already pay for
+// see the landing first. When one of them is ON THE GROUND AT OUR FIELD,
+// slow, a few minutes after an airborne fix of the same leg near the field,
+// acTrackAppend notes it once per leg in live:v1:<AP>:arr (liveMoveJudge,
+// liveMoveRecord), and the /yqm/flights/arrivals answer hands the note to the
+// matching row as liveDown (yqmLiveFold); the board's adapter then says
+// Landed with that time until the airport's own Arrived replaces it. No FR24
+// call is added: only fixes already bought are read.
+//
+// THE EVIDENCE, every piece on the one fix (liveMoveJudge):
+//   - the FR24 row is the flight asked for (adsbRowMatches), with FR24's own
+//     fr24_id and timestamp, at most LIVE_FRESH_S old when the worker got it
+//     (the worker's clock tests freshness only and is never printed);
+//   - alt exactly 0, gspeed present and at most LIVE_DOWN_MAX_KT, no vspeed
+//     of LIVE_VS_MAX_FPM or more: every scheduled type flies its final well
+//     above 70 kt (a PC-12 about 85, a Dash 8 about 115), so a fix on short
+//     final that reads 0 ft on a high-pressure day is refused;
+//   - within LIVE_DOWN_NM of an airport in LIVE_MOVE_AIRPORTS, and not within
+//     LIVE_ORIGIN_NM of the leg's origin when it is known;
+//   - the same leg had an airborne fix at most LIVE_APPROACH_S before this
+//     one and within LIVE_APPROACH_NM of the field: an inbound still parked
+//     at its origin, an aeroplane parked overnight or taxiing out has none,
+//     and the time printed is at most 5 minutes after the real touchdown;
+//   - FR24 does not call the position estimated (its `source`, read only
+//     when present), and the leg is not already noted down.
+// The time is that fix's own FR24 time: never before the touchdown. Nothing
+// withdraws it: on the ground at our field below 70 kt after its approach,
+// an aeroplane cannot go around. Only the airport's own word replaces it.
+//
+// ON ITS STAND (st), with or after the landing, either: this fix and the
+// leg's previous one both on the ground, at least LIVE_STOP_S apart and
+// within LIVE_STOP_M, this one under LIVE_STOP_MAX_KT (the gate map's own
+// parked rule); or this fix at 0 kt within LIVE_STAND_M of a stand in
+// LIVE_STANDS. It never changes a row's word or time; it only lets the gate
+// surfaces say At the gate.
+//
+// Switch: LIVE_MOVE_AIRPORTS. Removing YQM stops the notes and the fold.
+const LIVE_MOVE_AIRPORTS = { YQM: true };
+// The stands of fids-current/data/gates/YQM.json ([lat, lon]; OpenStreetMap
+// contributors, ODbL). A test keeps them equal to that file.
+const LIVE_STANDS = {
+  YQM: {
+    "1A": [46.11611, -64.6868], "1B": [46.11637, -64.68709], "2": [46.11635, -64.68705],
+    "5": [46.11529, -64.68813], "6A": [46.1149, -64.68823], "6B": [46.11516, -64.68868],
+    "BR1": [46.115603, -64.687737], "BR2": [46.115927, -64.687325]
+  }
+};
+const LIVE_NM_KM = 1.852;
+const LIVE_DOWN_NM = 3;
+const LIVE_ORIGIN_NM = 5;
+const LIVE_DOWN_MAX_KT = 70;
+const LIVE_VS_MAX_FPM = 200;
+const LIVE_FRESH_S = 180;
+const LIVE_APPROACH_S = 300;
+const LIVE_APPROACH_NM = 15;
+const LIVE_STOP_M = 30;
+const LIVE_STOP_S = 60;
+const LIVE_STOP_MAX_KT = 3;
+const LIVE_STAND_M = 25;
+// The per-airport note: live:v1:<AP>:arr, { v: 1, rows: { <fr24_id>: { fl,
+// cs, o, d, up, dn, st, at } } } in FR24 epoch seconds; kept 31 hours, rows
+// over 30 hours old dropped, at most LIVE_MAX_ROWS.
+const LIVE_KEY = "live:v1:";
+const LIVE_TTL_S = 31 * 3600;
+const LIVE_KEEP_S = 30 * 3600;
+const LIVE_MAX_ROWS = 200;
+const LIVE_READ_MS = 45000;
+// Great-circle kilometres between two points.
+function liveKm(lat1, lon1, lat2, lon2) {
+  const r = Math.PI / 180;
+  const dLat = (lat2 - lat1) * r, dLon = (lon2 - lon1) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+__name(liveKm, "liveKm");
 // The latest scheduled arrival, in ms after our scheduled departure, that can
 // still be our departure's row: 1.6 x the estimate + 90 min, at most 20 hours;
 // 20 hours when either airport has no coordinates (see above).
@@ -3657,7 +3835,120 @@ function acTrackAddPoint(rec, p, now) {
   };
 }
 __name(acTrackAddPoint, "acTrackAddPoint");
-async function acTrackAppend(env, p, now) {
+// BD 61 — IS THIS FIX THE LANDING, OR THE STAND (see LIVE_MOVE_AIRPORTS).
+// `rec` is the leg's track before this fix, `next` the one acTrackAddPoint
+// made with it (it keeps only f, o, d, pts), `ask` what the /adsb/ route was
+// asked ({ kind, subject, match }). The leg's markers (`mv`: ap, dn, up, st)
+// are carried from rec to next on every fix, and set here; /fltrack never
+// serves them. Answers "down", "stop", "down+stop", or "" for nothing new.
+// No KV, no fetch: liveMoveRecord writes the note.
+function liveMoveJudge(rec, next, p, ask, now) {
+  if (!next) return "";
+  const had = (rec && rec.mv && typeof rec.mv === "object") ? rec.mv : null;
+  const mv = had ? Object.assign({}, had) : {};
+  if (had) next.mv = mv;
+  if (!p || !ask || ask.match !== true) return "";
+  if (!String(p.fr24_id || "").replace(/[^A-Za-z0-9]/g, "")) return "";
+  const tms = p.timestamp ? Date.parse(p.timestamp) : NaN;
+  if (!Number.isFinite(tms) || !(now - tms <= LIVE_FRESH_S * 1000)) return "";
+  if (p.source != null && /estim/i.test(String(p.source))) return "";
+  if (p.alt !== 0 || typeof p.lat !== "number" || typeof p.lon !== "number") return "";
+  let ap = "";
+  for (const a of Object.keys(LIVE_MOVE_AIRPORTS)) {
+    const c = FARARR_COORDS[a];
+    if (LIVE_MOVE_AIRPORTS[a] && c && liveKm(p.lat, p.lon, c[0], c[1]) <= LIVE_DOWN_NM * LIVE_NM_KM) { ap = a; break; }
+  }
+  if (!ap) return "";
+  const org = FARARR_COORDS[String((rec && rec.o) || next.o || p.orig_iata || "").toUpperCase()];
+  if (org && liveKm(p.lat, p.lon, org[0], org[1]) <= LIVE_ORIGIN_NM * LIVE_NM_KM) return "";
+  const ts = Math.round(tms / 1000);
+  const gs = (typeof p.gspeed === "number") ? p.gspeed : null;
+  const pts = (rec && Array.isArray(rec.pts)) ? rec.pts : [];
+  let said = "";
+  if (!(mv.dn > 0)) {
+    if (gs === null || gs > LIVE_DOWN_MAX_KT) return "";
+    if (typeof p.vspeed === "number" && Math.abs(p.vspeed) >= LIVE_VS_MAX_FPM) return "";
+    let up = null;
+    for (let i = pts.length - 1; i >= 0; i--) {
+      const q = pts[i];
+      if (q && typeof q[2] === "number" && q[2] > 0 && q[3] < ts) { up = q; break; }
+    }
+    const field = FARARR_COORDS[ap];
+    if (!up || ts - up[3] > LIVE_APPROACH_S) return "";
+    if (liveKm(up[0], up[1], field[0], field[1]) > LIVE_APPROACH_NM * LIVE_NM_KM) return "";
+    mv.ap = ap; mv.dn = ts; mv.up = up[3];
+    said = "down";
+  }
+  if (!(mv.st > 0) && gs !== null) {
+    let stop = false;
+    const last = pts[pts.length - 1];
+    if (gs < LIVE_STOP_MAX_KT && last && last[2] === 0 && ts - last[3] >= LIVE_STOP_S
+        && liveKm(p.lat, p.lon, last[0], last[1]) * 1000 <= LIVE_STOP_M) stop = true;
+    const stands = LIVE_STANDS[ap];
+    if (!stop && gs === 0 && stands) {
+      for (const k of Object.keys(stands)) {
+        if (liveKm(p.lat, p.lon, stands[k][0], stands[k][1]) * 1000 <= LIVE_STAND_M) { stop = true; break; }
+      }
+    }
+    if (stop) { mv.st = ts; said = said ? "down+stop" : "stop"; }
+  }
+  if (said) next.mv = mv;
+  return said;
+}
+__name(liveMoveJudge, "liveMoveJudge");
+// One leg's note merged into the airport's document: the earlier landing (its
+// dn with its up) is kept, and a stand once seen stays, so a marker lost when
+// two answers for one leg race on its trk record can at worst write the note
+// twice, never move its time later. Rows over LIVE_KEEP_S old are dropped,
+// and only the LIVE_MAX_ROWS latest landings kept.
+function liveMoveMerge(doc, id, entry, now) {
+  const nowS = Math.floor(now / 1000);
+  const prev = (doc && doc.rows && typeof doc.rows === "object") ? doc.rows : {};
+  const rows = {};
+  for (const k of Object.keys(prev)) {
+    const r = prev[k];
+    if (!r || typeof r !== "object" || !(r.dn > 0) || nowS - r.dn > LIVE_KEEP_S) continue;
+    rows[k] = r;
+  }
+  const e = Object.assign({}, entry);
+  const old = rows[id];
+  if (old) {
+    if (old.dn > 0 && old.dn <= e.dn) { e.dn = old.dn; e.up = old.up != null ? old.up : e.up; }
+    if (old.st > 0) e.st = old.st;
+    if (!e.fl && old.fl) e.fl = old.fl;
+    if (!e.cs && old.cs) e.cs = old.cs;
+  }
+  rows[id] = e;
+  const keys = Object.keys(rows);
+  if (keys.length > LIVE_MAX_ROWS) {
+    keys.sort((a, b) => rows[b].dn - rows[a].dn).slice(LIVE_MAX_ROWS).forEach((k) => { delete rows[k]; });
+  }
+  return { v: 1, rows };
+}
+__name(liveMoveMerge, "liveMoveMerge");
+// The note for one leg, written only when liveMoveJudge saw something new: one
+// read and one write of live:v1:<AP>:arr. Nothing is written over a document
+// that could not be read (that would drop every other leg's note); false then,
+// so the leg's markers are not kept and a later fix can try again.
+async function liveMoveRecord(env, id, next, p, now) {
+  const kv = env && env.FIDS_LIVE_FLIGHTS;
+  const mv = next && next.mv;
+  if (!kv || !id || !mv || !mv.ap || !(mv.dn > 0)) return false;
+  const key = `${LIVE_KEY}${mv.ap}:arr`;
+  let doc;
+  try { doc = await kv.get(key, { type: "json" }); } catch (e) { return false; }
+  const clean = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "") || null;
+  const entry = {
+    fl: clean(p && p.flight), cs: clean(p && p.callsign),
+    o: next.o || null, d: next.d || null,
+    up: mv.up > 0 ? mv.up : null, dn: mv.dn, st: mv.st > 0 ? mv.st : 0,
+    at: Math.floor(now / 1000)
+  };
+  await kv.put(key, JSON.stringify(liveMoveMerge(doc, id, entry, now)), { expirationTtl: LIVE_TTL_S });
+  return true;
+}
+__name(liveMoveRecord, "liveMoveRecord");
+async function acTrackAppend(env, p, now, ask) {
   try {
     if (!env || !env.FIDS_LIVE_FLIGHTS || !p) return;
     const f = String(p.flight || "").toUpperCase().replace(/\s+/g, "");
@@ -3668,6 +3959,15 @@ async function acTrackAppend(env, p, now) {
     const rec = await env.FIDS_LIVE_FLIGHTS.get(key, { type: "json" });
     const next = acTrackAddPoint(rec, p, now);
     if (!next) return;
+    // BD 61 — a landing or a stand at our field, judged on this fix; the
+    // markers ride in the track's own write below
+    let said = "";
+    try { said = liveMoveJudge(rec, next, p, ask, now); } catch (e) { said = ""; }
+    if (said) {
+      let ok = false;
+      try { ok = await liveMoveRecord(env, id, next, p, now); } catch (e) { ok = false; }
+      if (!ok) { if (rec && rec.mv) next.mv = rec.mv; else delete next.mv; }
+    }
     await env.FIDS_LIVE_FLIGHTS.put(key, JSON.stringify(next), { expirationTtl: TRK_TTL_S });
     await env.FIDS_LIVE_FLIGHTS.put(`trkix:v1:${f}`, id, { expirationTtl: TRK_INDEX_TTL_S });
   } catch (e) {}
@@ -12857,7 +13157,9 @@ async function adsbAnswer(env, ctx, kind, subject, _near, origin, info) {
               }
             }
             // v23906 — and add this position to the flight's flown track.
-            try { ctx.waitUntil(acTrackAppend(env, _p, Date.now())); } catch (e) {}
+            // BD 61 — with what was asked, so a landing at our field is noted
+            // only from a row that is the flight asked for (liveMoveJudge).
+            try { ctx.waitUntil(acTrackAppend(env, _p, Date.now(), { kind, subject, match: _pMatch })); } catch (e) {}
             const _frBody = JSON.stringify({ ac: [_ac], _provider: "fr24" });
             // v24088 — a board's own inbound below 10,000 ft is held 90 s
             const _hold = (_near && typeof _ac.alt_baro === "number" && _ac.alt_baro < 10000) ? ADSB_NEAR_TTL : ADSB_TTL;
@@ -13017,6 +13319,21 @@ function yqmClockMin(t) {
   return h * 60 + Number(m[2]);
 }
 __name(yqmClockMin, "yqmClockMin");
+// A cyqm.ca row's expected time, in the wall-clock frame (s): the revised
+// clock when the row has one (across midnight either way), else its
+// scheduled time. The sweep and the live fold (yqmLiveFold) read the same.
+function yqmRowExpS(f) {
+  let exp = f.localTimestamp;
+  const sm = yqmClockMin(f.scheduledTime), am = yqmClockMin(f.actualTime);
+  if (sm != null && am != null && am !== sm) {
+    let d = am - sm;
+    if (d < -720) d += 1440;
+    else if (d > 720) d -= 1440;
+    exp = f.localTimestamp + d * 60;
+  }
+  return exp;
+}
+__name(yqmRowExpS, "yqmRowExpS");
 // The rows of one cyqm.ca arrivals list the sweep would ask about now:
 // [{ flight, sched, exp, left }] (sched / exp in the wall-clock frame, s;
 // left = seconds to the expected time).
@@ -13028,14 +13345,7 @@ function yqmArrSweepLegs(list, now) {
     if (/cancel|divert|arriv|land/i.test(String(f.status || ""))) continue;
     const flight = yqmSeenFlight(f);
     if (!/^(?:[A-Z]{2}|[A-Z]\d|\d[A-Z])\d{1,4}[A-Z]?$/.test(flight)) continue;
-    let exp = f.localTimestamp;
-    const sm = yqmClockMin(f.scheduledTime), am = yqmClockMin(f.actualTime);
-    if (sm != null && am != null && am !== sm) {
-      let d = am - sm;
-      if (d < -720) d += 1440;
-      else if (d > 720) d -= 1440;
-      exp = f.localTimestamp + d * 60;
-    }
+    const exp = yqmRowExpS(f);
     const left = exp - wall;
     if (left < ARRSWEEP_FROM_S || left > ARRSWEEP_TO_S) continue;
     out.push({ flight, sched: f.localTimestamp, exp, left });
@@ -15385,6 +15695,13 @@ var fids_proxy_default = {
         // A failure there answers exactly what cyqm.ca sent, as before.
         let _mem = { text: _txt, added: 0 };
         try { _mem = await yqmWithMemory(env, ctx, _seg, _txt, Date.now()); } catch (e) { _mem = { text: _txt, added: 0 }; }
+        // BD 61 — an arrival our own live data saw land here carries the
+        // note (yqmWithLive), after the memory, so the note is never kept as
+        // the airport's word; the sweep below still reads cyqm.ca's own text.
+        let _live = { text: _mem.text, n: 0 };
+        if (_seg === "arrivals") {
+          try { _live = await yqmWithLive(env, _seg, _mem.text, Date.now()); } catch (e) { _live = { text: _mem.text, n: 0 }; }
+        }
         // v24169 — the arrival sweep (yqmArrSweep): one FR24 lookup per
         // arriving aircraft for every screen, after the answer, at most about
         // once a minute (its own lock). The rows cyqm.ca sent, never the
@@ -15392,20 +15709,30 @@ var fids_proxy_default = {
         if (_seg === "arrivals" && ctx && typeof ctx.waitUntil === "function") {
           try { ctx.waitUntil(yqmArrSweep(env, ctx, _txt, Date.now()).catch(() => {})); } catch (e) {}
         }
-        return new Response(_mem.text, { headers: {
+        return new Response(_live.text, { headers: {
           "Content-Type": "application/json",
           "Cache-Control": "public, max-age=30",
           "X-Feed-Source": "yqm-cyqm-proxy",
           "X-Feed-Remembered": String(_mem.added || 0),
+          "X-Feed-Live": String(_live.n || 0),
           ...feedHeaders(_g),
           ...corsHeaders(origin)
         } });
       }
       if (_wantLastGood && _g.state === "stale" && typeof _g.payload === "string") {
-        return new Response(_g.payload, { headers: {
+        // BD 61 — the last good copy carries the notes as well: the board's
+        // last try shows it whenever it is newer than the screen's own, and
+        // without them a random refusal put "Delayed until" back on a row
+        // that said Landed (and thawed a frozen Moncton belt).
+        let _lgLive = { text: _g.payload, n: 0 };
+        if (_seg === "arrivals") {
+          try { _lgLive = await yqmWithLive(env, _seg, _g.payload, Date.now()); } catch (e) { _lgLive = { text: _g.payload, n: 0 }; }
+        }
+        return new Response(_lgLive.text, { headers: {
           "Content-Type": "application/json",
           "Cache-Control": "no-store",
           "X-Feed-Source": "yqm-cyqm-lastgood",
+          "X-Feed-Live": String(_lgLive.n || 0),
           ...feedHeaders(_g),
           ...corsHeaders(origin)
         } });
@@ -15942,6 +16269,18 @@ export {
   farArrAnswer,
   acTrackAddPoint,
   acTrackAppend,
+  liveMoveJudge,
+  liveMoveMerge,
+  liveMoveRecord,
+  liveMoveLoad,
+  liveMoveReset,
+  liveBaseFlight,
+  liveKm,
+  yqmLiveFold,
+  yqmWithLive,
+  yqmRowExpS,
+  LIVE_MOVE_AIRPORTS as _liveMoveAirports,
+  LIVE_STANDS as _liveStands,
   _authorityRosterHas,
   BULK_FONT_KEYS as _bulkFontKeys,
   feedClassifyResponse,

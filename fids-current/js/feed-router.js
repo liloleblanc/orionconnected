@@ -549,6 +549,18 @@ function yqmStatus(s) {
   if (t.includes('delay')) return 'delayed';
   return fidsNeutralWord(t);   // v23968 — "OnTime" / "Expected" / "Scheduled" or ""
 }
+// BD 61 — LANDED FROM OUR OWN LIVE DATA (Moncton). The worker hands an arrival
+// row the touchdown its own FR24 fixes saw at the field (liveDown, see
+// yqmLiveFold in workers/fids-proxy.js). yqmToAdbFlight makes it exactly the
+// row cyqm.ca itself sends for "Landed at 11:57 PM": status 'landed', the
+// touchdown as the revised time, _claimTimed; never 'arrived', which stays the
+// airport's own word. A row that already says Arrived or Landed keeps its
+// word and time and carries the touchdown only as the hidden _liveDown (the
+// gate's caption time). This page keeps every note it was given
+// (_YQM_LIVE_KEPT, by flight and scheduled time, 30 hours from the touchdown),
+// so a later answer without it (an isolate on an older copy, a lost KV write,
+// the worker's last good copy) never steps a Landed row back to Delayed.
+var _YQM_LIVE_KEPT = {};
 function yqmToAdbFlight(f, direction) {
   if (!f || typeof f !== 'object') return null;
   const isDep = direction === 'Departure';
@@ -606,6 +618,33 @@ function yqmToAdbFlight(f, direction) {
   // explicit status adbStatusInferred never marks _stInferred — and the flag
   // only says which list it belongs in (see the YQM branch of adbFetch).
   if (f.remembered === true) out._yqmRemembered = true;
+  // BD 61 — the touchdown our own live data saw (see _YQM_LIVE_KEPT above):
+  // arrivals only, never a remembered, cancelled or diverted row.
+  if (!isDep && f.remembered !== true && !/cancel|divert/i.test(String(f.status || ''))) {
+    const okNote = (n) => !!(n && typeof n === 'object' && Number(n.t) > 0 && Number(n.w) > 0);
+    let ld = okNote(f.liveDown) ? f.liveDown : null;
+    const kept = (typeof _YQM_LIVE_KEPT === 'object' && _YQM_LIVE_KEPT) ? _YQM_LIVE_KEPT : null;
+    if (kept) {
+      const kk = number + '|' + f.localTimestamp, nowMs = Date.now();
+      if (ld) {
+        kept[kk] = ld;
+        for (const k in kept) {
+          if (Object.prototype.hasOwnProperty.call(kept, k) && !(nowMs - Number(kept[k].t) * 1000 <= 30 * 3600000)) delete kept[k];
+        }
+      } else if (okNote(kept[kk]) && nowMs - Number(kept[kk].t) * 1000 <= 30 * 3600000) {
+        ld = kept[kk];
+      }
+    }
+    if (ld) {
+      out._liveDown = { t: Number(ld.t) * 1000, st: !!ld.st };
+      const down = yqmTimeObj(Number(ld.w));
+      if (down && !/arriv|land/i.test(String(f.status || ''))) {
+        out.status = 'landed';
+        homeSide.revisedTime = down;
+        out._claimTimed = true;
+      }
+    }
+  }
   return out;
 }
 // v23918 — THE ROWS THE WORKER REMEMBERED ARE EVIDENCE, NOT BOARD ROWS. They

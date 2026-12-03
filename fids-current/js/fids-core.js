@@ -44510,6 +44510,8 @@ function fidsInboundOnStand(inb) {
   if (!inb) return false;
   var s = String(inb.status || '').replace(/[\s_-]+/g, '').toLowerCase();
   if (s === 'landed') {
+    // BD 61 - or the worker saw it stopped on a stand (_liveDown.st, our own live data at Moncton)
+    if (inb._liveDown && inb._liveDown.st) return true;
     try {
       if (typeof _GATE_PARKED !== 'undefined' && typeof _gateRowKey === 'function' && _GATE_PARKED[_gateRowKey(inb)]) return true;
       var tx = (typeof _gateTaxi !== 'undefined') ? _gateTaxi : null;
@@ -49763,6 +49765,8 @@ function mapADB(raw, mode, kept) {
     // v24071 — the airport's own record of the flight (Sea-Tac's, which
     // every seller's row opens): the codeshare pass reads it.
     if (f._csKey) _row._csKey = String(f._csKey);
+    // BD 61 - the touchdown the worker saw on our own live data (Moncton, feed-router.js yqmToAdbFlight), read by the gate.
+    if (f._liveDown) _row._liveDown = f._liveDown;
     return _row;
   }).filter(Boolean).sort((a,b)=>a._sortTs-b._sortTs), mode), mode, _fidsCsEvidence(list, mode, nowTs));
 }
@@ -55937,6 +55941,8 @@ function _gateLandedInfo(inb, now, peek) {
   var cap = seen ? seen.at : Infinity;
   var take = function (t, by) { if (t > 0 && t <= cap && (!best.t || t < best.t)) best = { t: t, by: by }; };
   var live = _GATE_DOWN_SEEN[_gateRowKey(inb)] || 0;
+  // BD 61 - the touchdown the worker saw on our own live data is live evidence too, and stays after the airport word replaces ours on the row
+  if (inb._liveDown && inb._liveDown.t > 0 && (!live || inb._liveDown.t < live)) live = inb._liveDown.t;
   take(live, 'live');
   var act = 0;
   try { act = inb._actualArrTime ? (adbTs(inb._actualArrTime) || 0) : 0; } catch (e) { act = 0; }
@@ -56663,7 +56669,7 @@ var _GATE_SEEN_KEY = 'fids_gate_seen_v1';
 // v23925 — '_doorSaid': the departures' boarding-began record (_gateDepsSeen).
 var _GATE_SEEN_FIELDS = ['flight', 'airline', 'gate', 'status', '_stInferred', '_sortTs', '_revTs',
   '_actualDepTime', '_actualArrTime', '_locIata', '_aircraft', '_aircraftCode', '_reg', '_regSource',
-  '_pushStatus', '_depSchedLocal', '_arrSchedLocal', '_doorSaid', '_seenLandAt', '_seenLandCold'];
+  '_pushStatus', '_depSchedLocal', '_arrSchedLocal', '_doorSaid', '_seenLandAt', '_seenLandCold', '_liveDown'];
 function _gateSeenSlim(row) {
   var o = { _remembered: true };
   for (var i = 0; i < _GATE_SEEN_FIELDS.length; i++) {

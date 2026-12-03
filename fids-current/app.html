@@ -1073,7 +1073,7 @@ function langRes(){
 // v24030 — every word comes from the boards' store, in all nine languages
 // (APP_KEY: the store's key for each of the app's words); I18N, frozen at
 // English, French and Spanish, is only what is left if the store is missing
-const APP_KEY={dep:'appDep',arr:'appArr',findFlight:'appFindFlight',findArr:'appFindArr',liveDep:'appLiveDep',liveArr:'appLiveArr',flightsN:'appFlightsN',noDep:'appNoDep',noArr:'appNoArr',noMatch:'appNoMatch',noArrMatch:'appNoArrMatch',reconn:'appReconn',reconnB:'appReconnB',bagHint:'appBagHint',bagOffline:'appBagOffline',departs:'appDeparts',arrives:'appArrives',arrShort:'appArrShort',depShort:'appDepShort',gate:'gateWord',belt:'appBelt',tbd:'appTbd',terminal:'terminal',via:'appVia',estimated:'estimated',flightTime:'appFlightTime',bagBelt:'appBagBelt',depOrigin:'appDepOrigin',aircraft:'appAircraft',reg:'appReg',operatedBy:'appOperatedBy',details:'appDetails',tabFlights:'appTabFlights',tabExplore:'appTabExplore',tabBag:'appTabBag',tabTrip:'appTabTrip',exploreH:'appExploreH',exploreP:'appExploreP',soon:'appSoon',tripH:'appTripH',tripP:'appTripP',members:'appMembers',stOnTime:'stOnTime',stDelayed:'stDelayed',stEarly:'appStEarly',stCancelled:'stCancelled',stDeparted:'stDeparted',stArrived:'stArrived',stBoarding:'stBoarding',stFinal:'stFinalCall',stClosed:'stGateClosed',stScheduled:'stScheduled',stExpected:'expected',stEnRoute:'stEnRoute',stDiverted:'stDiverted',loading:'appLoading',regionCA:'appRegionCA',regionUS:'appRegionUS',regionINT:'appRegionINT'};
+const APP_KEY={dep:'appDep',arr:'appArr',findFlight:'appFindFlight',findArr:'appFindArr',liveDep:'appLiveDep',liveArr:'appLiveArr',flightsN:'appFlightsN',noDep:'appNoDep',noArr:'appNoArr',noMatch:'appNoMatch',noArrMatch:'appNoArrMatch',reconn:'appReconn',reconnB:'appReconnB',bagHint:'appBagHint',bagOffline:'appBagOffline',departs:'appDeparts',arrives:'appArrives',arrShort:'appArrShort',depShort:'appDepShort',gate:'gateWord',belt:'appBelt',tbd:'appTbd',terminal:'terminal',via:'appVia',estimated:'estimated',flightTime:'appFlightTime',bagBelt:'appBagBelt',depOrigin:'appDepOrigin',aircraft:'appAircraft',reg:'appReg',operatedBy:'appOperatedBy',details:'appDetails',tabFlights:'appTabFlights',tabExplore:'appTabExplore',tabBag:'appTabBag',tabTrip:'appTabTrip',exploreH:'appExploreH',exploreP:'appExploreP',soon:'appSoon',tripH:'appTripH',tripP:'appTripP',members:'appMembers',stOnTime:'stOnTime',stDelayed:'stDelayed',stEarly:'appStEarly',stCancelled:'stCancelled',stDeparted:'stDeparted',stArrived:'stArrived',stLanded:'stLanded',stBoarding:'stBoarding',stFinal:'stFinalCall',stClosed:'stGateClosed',stScheduled:'stScheduled',stExpected:'expected',stEnRoute:'stEnRoute',stDiverted:'stDiverted',loading:'appLoading',regionCA:'appRegionCA',regionUS:'appRegionUS',regionINT:'appRegionINT'};
 function T(k){
   const L=langRes();
   try{if(APP_KEY[k]&&window.BoardStrings){const w=BoardStrings.bs(APP_KEY[k],L);if(w)return w;}}catch(e){}
@@ -1477,8 +1477,10 @@ function fmtDur(m){if(!m||m<=0)return '';const h=Math.floor(m/60),mm=m%60;return
 // neutral word (On time only where it said On time, Expected, or Scheduled).
 // The app used to make Boarding up 45 minutes out, Final call at 12 and
 // Departed 2 minutes after the time, whatever the airport said.
+// BD 61 — Landed is its own word, as on the boards since v24120 (down, not yet
+// on its stand): the app folded it into Arrived for every airport.
 const ST_WORD={cancelled:['stCancelled','cancelled'],diverted:['stDiverted','cancelled'],departed:['stDeparted','ontime'],
-  active:['stEnRoute','ontime'],arrived:['stArrived','ontime'],boarding:['stBoarding','boarding'],final:['stFinal','boarding'],
+  active:['stEnRoute','ontime'],arrived:['stArrived','ontime'],landed:['stLanded','ontime'],boarding:['stBoarding','boarding'],final:['stFinal','boarding'],
   gateclosed:['stClosed','boarding'],delayed:['stDelayed','delayed'],early:['stEarly','early'],ontime:['stOnTime','ontime'],
   expected:['stExpected','neutral'],scheduled:['stScheduled','neutral']};
 function statusOf(f){
@@ -1532,13 +1534,13 @@ function movedTime(f){
   const s=(f.schedTime||'').slice(0,5), e=(f.estTime||'').slice(0,5);
   if(!s||!e||s===e)return false;
   if(f.state==='delayed'||f.state==='early')return true;
-  if(f.state!=='departed'&&f.state!=='arrived'&&f.state!=='active')return false;
+  if(f.state!=='departed'&&f.state!=='arrived'&&f.state!=='landed'&&f.state!=='active')return false;
   const m=(x)=>{const p=x.split(':');return (+p[0])*60+(+p[1]);};
   let d=Math.abs(m(e)-m(s));d=Math.min(d,1440-d);
   return d>=5;
 }
 // A flight that has gone (left this airport, or landed here)
-function isDone(f){return f.state==='departed'||f.state==='arrived';}
+function isDone(f){return f.state==='departed'||f.state==='arrived'||f.state==='landed';}
 // v24043 — amber is for a time still to come; once a flight has gone, the
 // time it went is in the row's plain ink (an amber 02:57 beside a green
 // 'Arrived' read as two different stories)
@@ -2037,7 +2039,9 @@ function adbToCard(f,dir,aheadMs,ap,list){
   let state='scheduled';
   if(/^(cancelled|canceled|cancelleduncertain|canceleduncertain)$/.test(_w))state='cancelled';
   else if(_w==='diverted')state='diverted';
-  else if(!_held&&_arrW)state=dir==='dep'?'departed':'arrived';
+  // BD 61 — an arrival the feed (or our own live data at Moncton) says
+  // Landed reads Landed, as on the boards; Arrived stays the airport's word
+  else if(!_held&&_arrW)state=dir==='dep'?'departed':(_w==='landed'?'landed':'arrived');
   else if(!_held&&(_w==='enroute'||_w==='approaching'||_w==='active'||_w==='departed'))state=dir==='dep'?'departed':'active';
   else if(_w==='boarding')state='boarding';
   else if(_w==='gateclosed')state='gateclosed';
@@ -2182,7 +2186,9 @@ async function fetchDir(dir,ap){
               byKey[_rawKey(cf)]=cf;
             }
           }
-          for(let i=0;i<raw.length;i++){ const k=_rawKey(raw[i]); if(byKey[k]) raw[i]=byKey[k]; }
+          // BD 61 — a row that carries our own touchdown (_liveDown) is kept:
+          // the webhook record would replace the whole row and lose it
+          for(let i=0;i<raw.length;i++){ const k=_rawKey(raw[i]); if(byKey[k]&&!raw[i]._liveDown) raw[i]=byKey[k]; }
         }
       }
     }catch(e){}
