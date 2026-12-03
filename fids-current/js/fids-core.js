@@ -7759,6 +7759,19 @@ function _bidsInWindow(f, nowTs) {
 // starts before the other ends; flights exactly 45 minutes apart do not share
 // the belt (one ends as the next begins).
 //
+// v24202 - THE BELT CHOICE USES A SHORTER WINDOW FOR A DOMESTIC FLIGHT.
+// With the 45 minute window, two domestic flights 40 minutes apart (the
+// late afternoon group, most days) put the second on belt 1, and Moncton
+// almost never opens belt 1 for that: belt 1 comes out only when two flights
+// land at about the same time, or when an international flight has the
+// customs hall belt. So in the belt choice only, a domestic flight holds
+// belt 2 for YQM_BELT_SHARE_MS (20 minutes) from its effective arrival, and
+// an international one still holds it for the full 45 minute window. Two
+// domestic flights share belt 2 unless they are less than 20 minutes apart;
+// a domestic flight landing inside an international window goes to belt 1,
+// as before. The time a flight stays listed on its belt screen does not
+// change (BIDS_WINDOW_TRAIL_MS, 45 minutes).
+//
 // The rule, flight by flight in order of arrival:
 //   - belt 2 when no flight already on belt 2 overlaps it;
 //   - otherwise belt 1 (the later flight is the one that moves, so a flight
@@ -7814,6 +7827,8 @@ function _bidsInWindow(f, nowTs) {
 var YQM_BELT_MAIN = '2';
 var YQM_BELT_OVERFLOW = '1';
 var YQM_BELT_MEMO_HRS = 30;
+// v24202: how long a domestic flight holds belt 2 in the belt choice
+var YQM_BELT_SHARE_MS = 20 * 60000;
 function _yqmBagTs(f) {
   var a = 0;
   try { a = _b5LandedTs(f); } catch (e) { a = 0; }
@@ -7843,6 +7858,10 @@ function _yqmAssignBelts(rows, o) {
     if (!Array.isArray(rows) || !rows.some(function (f) { return f && f._yqmBelt; })) return rows;
     o = o || {};
     var dur = (typeof BIDS_WINDOW_TRAIL_MS === 'number' && BIDS_WINDOW_TRAIL_MS > 0) ? BIDS_WINDOW_TRAIL_MS : 45 * 60000;
+    // v24202: an international flight holds its belt for the whole window, a
+    // domestic one for the shorter share window
+    var share = (typeof YQM_BELT_SHARE_MS === 'number' && YQM_BELT_SHARE_MS > 0) ? Math.min(YQM_BELT_SHARE_MS, dur) : dur;
+    var span = function (intl) { return intl ? dur : share; };
     var now = (typeof o.now === 'number' && o.now > 0) ? o.now : 0;
     var memo = (now && o.memo && typeof o.memo === 'object') ? o.memo : null;
     var isBelt = function (b) { return b === YQM_BELT_MAIN || b === YQM_BELT_OVERFLOW; };
@@ -7851,10 +7870,10 @@ function _yqmAssignBelts(rows, o) {
     held[YQM_BELT_MAIN] = [];
     held[YQM_BELT_OVERFLOW] = [];
     // When a belt is free again for a window starting at t: 0 when nothing on
-    // it overlaps [t, t + dur), else the latest end among those that do.
-    var busyUntil = function (belt, t) {
+    // it overlaps [t, t + len), else the latest end among those that do.
+    var busyUntil = function (belt, t, len) {
       var until = 0;
-      held[belt].forEach(function (w) { if (w[0] < t + dur && w[1] > t && w[1] > until) until = w[1]; });
+      held[belt].forEach(function (w) { if (w[0] < t + len && w[1] > t && w[1] > until) until = w[1]; });
       return until;
     };
     // The pass's flights: every listed row, then each remembered row whose
@@ -7907,24 +7926,26 @@ function _yqmAssignBelts(rows, o) {
       });
       // a frozen flight that has left both lists holds its last window
       Object.keys(memo).forEach(function (k) {
-        if (!seen[k]) held[memo[k].b].push([memo[k].t, memo[k].t + dur]);
+        if (!seen[k]) held[memo[k].b].push([memo[k].t, memo[k].t + span(memo[k].i === 1)]);
       });
     }
     // frozen flights first, as fixed holders; then the customs hall's; then
     // the rest in order of arrival
-    groups.forEach(function (g) { if (g.fixed) { g.belt = g.fixed; held[g.belt].push([g.t, g.t + dur]); } });
+    groups.forEach(function (g) { if (g.fixed) { g.belt = g.fixed; held[g.belt].push([g.t, g.t + span(g.intl)]); } });
     groups.forEach(function (g) { if (!g.fixed && g.intl) { g.belt = YQM_BELT_MAIN; held[g.belt].push([g.t, g.t + dur]); } });
     groups.filter(function (g) { return !g.fixed && !g.intl; })
       .sort(function (a, b) { return a.t - b.t; })
       .forEach(function (g) {
-        var main = busyUntil(YQM_BELT_MAIN, g.t), over = busyUntil(YQM_BELT_OVERFLOW, g.t);
+        var main = busyUntil(YQM_BELT_MAIN, g.t, share), over = busyUntil(YQM_BELT_OVERFLOW, g.t, share);
         g.belt = !main ? YQM_BELT_MAIN : (!over ? YQM_BELT_OVERFLOW : (over < main ? YQM_BELT_OVERFLOW : YQM_BELT_MAIN));
-        held[g.belt].push([g.t, g.t + dur]);
+        held[g.belt].push([g.t, g.t + share]);
       });
     groups.forEach(function (g) {
       g.rows.forEach(function (e) { if (e.listed) e.f._belt = g.belt; });
       if (memo && (g.fixed || g.landed || g.t <= now)) {
-        g.keys.forEach(function (k) { memo[k] = { b: g.belt, t: g.t }; });
+        // i: 1 marks an international flight, which holds its belt for the
+        // whole window once it has left both lists
+        g.keys.forEach(function (k) { memo[k] = g.intl ? { b: g.belt, t: g.t, i: 1 } : { b: g.belt, t: g.t }; });
       }
     });
   } catch (e) {}

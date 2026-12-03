@@ -24,6 +24,15 @@
 // changing belt mid-delivery once their first flight dropped. The pass now
 // runs over the worker's remembered arrivals too, and freezes a flight's belt
 // once its window has begun (kept in the browser's storage across a reload).
+//
+// v24202 — the belt choice uses a shorter window for a domestic flight. With
+// the 45-minute window, two domestic flights 40 minutes apart (the late
+// afternoon group, most days) put the second on belt 1, and Moncton almost
+// never opens belt 1 for that: it does when two flights land at about the
+// same time, or when an international flight has the customs hall's belt. In
+// the belt choice only, a domestic flight now holds belt 2 for 20 minutes
+// (YQM_BELT_SHARE_MS); an international one still holds it for the full 45.
+// The time a flight stays listed on its belt screen is unchanged.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -53,7 +62,7 @@ function constLine(name) {
 }
 
 const PASS_SRC = [constLine('BIDS_WINDOW_TRAIL_MS'), constLine('YQM_BELT_MAIN'), constLine('YQM_BELT_OVERFLOW'),
-  constLine('YQM_BELT_MEMO_HRS'), lift('adbTs'), lift('fidsLocalDateKey'), lift('_b5LandedTs'),
+  constLine('YQM_BELT_MEMO_HRS'), constLine('YQM_BELT_SHARE_MS'), lift('adbTs'), lift('fidsLocalDateKey'), lift('_b5LandedTs'),
   lift('_yqmBagTs'), lift('_yqmLanded'), lift('_yqmFlightDay'), lift('_yqmAssignBelts')].join('\n');
 const assign = new Function(PASS_SRC + '\nreturn _yqmAssignBelts;')();
 
@@ -67,8 +76,9 @@ function arr(flight, from, hh, mm, o = {}) {
 }
 const belts = (rows) => Object.fromEntries(assign(rows).map((f) => [f.flight, f._belt]));
 
-test('the bag window is the belt screens\' own trail, 45 minutes', () => {
+test('the bag window is the belt screens\' own trail, 45 minutes; a domestic flight holds belt 2 for 20 of them', () => {
   assert.equal(constLine('BIDS_WINDOW_TRAIL_MS'), 'var BIDS_WINDOW_TRAIL_MS = 45 * 60000;');
+  assert.equal(constLine('YQM_BELT_SHARE_MS'), 'var YQM_BELT_SHARE_MS = 20 * 60000;');
   assert.equal(constLine('YQM_BELT_MAIN'), "var YQM_BELT_MAIN = '2';");
   assert.equal(constLine('YQM_BELT_OVERFLOW'), "var YQM_BELT_OVERFLOW = '1';");
 });
@@ -84,9 +94,20 @@ test('when two flights\' bags would share the belt, the later one goes to belt 1
   assert.deepEqual(belts([arr('WS812', 'YYC', 17, 20), arr('AC1984', 'YYZ', 17, 23)]), { WS812: '2', AC1984: '1' });
   // the order of the list does not matter, only the times
   assert.deepEqual(belts([arr('AC1984', 'YYZ', 17, 23), arr('WS812', 'YYC', 17, 20)]), { WS812: '2', AC1984: '1' });
-  // 44 minutes apart still overlap; 45 apart do not (one window ends as the next begins)
-  assert.deepEqual(belts([arr('A1', 'YUL', 10, 0), arr('A2', 'YYZ', 10, 44)]), { A1: '2', A2: '1' });
-  assert.deepEqual(belts([arr('A1', 'YUL', 10, 0), arr('A2', 'YYZ', 10, 45)]), { A1: '2', A2: '2' });
+  // two domestic flights: 19 minutes apart still share; 20 apart do not (one
+  // window ends as the next begins)
+  assert.deepEqual(belts([arr('A1', 'YUL', 10, 0), arr('A2', 'YYZ', 10, 19)]), { A1: '2', A2: '1' });
+  assert.deepEqual(belts([arr('A1', 'YUL', 10, 0), arr('A2', 'YYZ', 10, 20)]), { A1: '2', A2: '2' });
+});
+
+test('two domestic flights 20 to 45 minutes apart both use belt 2, the late-afternoon group', () => {
+  // 2026-12-02: PD2371 from Ottawa at 5:17 pm, AC7894 at 5:58 pm. With the
+  // 45-minute window the second went to belt 1 every day.
+  assert.deepEqual(belts([arr('PD2371', 'YOW', 17, 17), arr('AC7894', 'YUL', 17, 58)]), { PD2371: '2', AC7894: '2' });
+  assert.deepEqual(belts([arr('A1', 'YUL', 10, 0), arr('A2', 'YYZ', 10, 44)]), { A1: '2', A2: '2' });
+  // the listing on the belt screen still keeps each flight 45 minutes
+  assert.match(lift('_bidsInWindow'), /BIDS_WINDOW_TRAIL_MS/);
+  assert.doesNotMatch(lift('_bidsInWindow'), /YQM_BELT_SHARE_MS/);
 });
 
 test('the time judged is the best the feed knows: touchdown, then revised, then scheduled', () => {
@@ -112,16 +133,16 @@ test('the time judged is the best the feed knows: touchdown, then revised, then 
 test('a flight already on belt 2 is never moved by one landing after it', () => {
   const first = [arr('AC656', 'YUL', 10, 30)];
   assert.equal(assign(first)[0]._belt, '2');
-  const both = assign([arr('AC656', 'YUL', 10, 30), arr('PB923', 'YDF', 11, 0)]);
+  const both = assign([arr('AC656', 'YUL', 10, 30), arr('PB923', 'YDF', 10, 45)]);
   assert.equal(both[0]._belt, '2', 'the first flight stays where passengers were told');
   assert.equal(both[1]._belt, '1');
 });
 
 test('three at once: the belt that comes free first', () => {
-  // 10:30 on belt 2 (free at 11:15), 11:00 on belt 1 (free at 11:45); the
-  // 11:12 takes belt 2, which comes free three minutes later, not belt 1 for
+  // 10:30 on belt 2 (free at 10:50), 10:40 on belt 1 (free at 11:00); the
+  // 10:47 takes belt 2, which comes free three minutes later, not belt 1 for
   // the whole of its window.
-  assert.deepEqual(belts([arr('AC656', 'YUL', 10, 30), arr('PB923', 'YDF', 11, 0), arr('PD2293', 'YTZ', 11, 12)]),
+  assert.deepEqual(belts([arr('AC656', 'YUL', 10, 30), arr('PB923', 'YDF', 10, 40), arr('PD2293', 'YTZ', 10, 47)]),
     { AC656: '2', PB923: '1', PD2293: '2' });
   // a tie goes to belt 2
   assert.deepEqual(belts([arr('X1', 'YUL', 10, 0), arr('X2', 'YYZ', 10, 0), arr('X3', 'YOW', 10, 10)]),
@@ -131,11 +152,19 @@ test('three at once: the belt that comes free first', () => {
 test('an international flight is always on belt 2, the customs hall\'s belt', () => {
   // the domestic one landed first, but the charter must clear customs: the
   // domestic flight is the one that moves
-  const r = belts([arr('AC1984', 'YYZ', 17, 0), arr('TS123', 'CUN', 17, 30, { _yqmBelt: 'intl' })]);
+  const r = belts([arr('AC1984', 'YYZ', 17, 15), arr('TS123', 'CUN', 17, 30, { _yqmBelt: 'intl' })]);
   assert.deepEqual(r, { AC1984: '1', TS123: '2' });
-  // later domestic overlapping an international: belt 1, as for any overlap
+  // (a domestic flight whose own 20 minutes end before the charter lands keeps belt 2)
+  assert.deepEqual(belts([arr('AC1984', 'YYZ', 17, 0), arr('TS123', 'CUN', 17, 30, { _yqmBelt: 'intl' })]),
+    { AC1984: '2', TS123: '2' });
+  // later domestic landing inside an international window: belt 1, for the
+  // whole 45 minutes the international flight holds the customs hall's belt
   assert.deepEqual(belts([arr('WG500', 'PUJ', 14, 0, { _yqmBelt: 'intl' }), arr('PD2373', 'YOW', 14, 20)]),
     { WG500: '2', PD2373: '1' });
+  assert.deepEqual(belts([arr('WG500', 'PUJ', 14, 0, { _yqmBelt: 'intl' }), arr('PD2373', 'YOW', 14, 40)]),
+    { WG500: '2', PD2373: '1' });
+  assert.deepEqual(belts([arr('WG500', 'PUJ', 14, 0, { _yqmBelt: 'intl' }), arr('PD2373', 'YOW', 14, 45)]),
+    { WG500: '2', PD2373: '2' });
   // two internationals at once are both in the customs hall
   assert.deepEqual(belts([arr('TS1', 'CUN', 14, 0, { _yqmBelt: 'intl' }), arr('WG2', 'PUJ', 14, 10, { _yqmBelt: 'intl' })]),
     { TS1: '2', WG2: '2' });
@@ -200,9 +229,11 @@ test("Monday 2026-10-12's Moncton arrivals, as cyqm.ca listed them, on their bel
     arr('PD2381', 'YHU', 21, 30),
     arr('AC2040', 'YUL', 21, 38)
   ];
+  // (v24202: the 11:00 and the 11:20 now share belt 2 with the flights 20 or
+  // more minutes before them; the 45-minute window had them on belt 1)
   assert.deepEqual(belts(day), {
     AC1986: '2',
-    AC656: '2', PB923: '1', PD2293: '2', AC644: '1', F8670: '2',
+    AC656: '2', PB923: '2', PD2293: '1', AC644: '2', F8670: '2',
     PD2373: '2', WS812: '2', AC1984: '1', PB924: '2',
     AC7754: '2', PD2381: '2', AC2040: '1'
   });
@@ -239,12 +270,14 @@ test('it runs on the board\'s arrivals once the list is one row per flight', () 
 // The review replay that found it: with Monday's schedule, at 11:25 AC656=2,
 // PB923=1, PD2293=2, AC644=1. cyqm.ca drops AC656 about an hour after it
 // lands; recomputed from what was left, PB923=2, PD2293=1, AC644=2: all three
-// inside their 45-minute windows, all three moved.
+// inside their windows, all three moved. (v24202: with the 20-minute domestic
+// window that schedule no longer chains, so the cluster here is drawn
+// closer: 10:30, 10:40, 10:52 and 11:05. The fault is the same.)
 const cluster = () => [
   arr('AC656', 'YUL', 10, 30, { status: 'arrived' }),
-  arr('PB923', 'YDF', 11, 0, { status: 'arrived' }),
-  arr('PD2293', 'YTZ', 11, 12, { status: 'arrived' }),
-  arr('AC644', 'YYZ', 11, 15, { _revTs: at(11, 20), status: 'arrived' })
+  arr('PB923', 'YDF', 10, 40, { status: 'arrived' }),
+  arr('PD2293', 'YTZ', 10, 52, { status: 'arrived' }),
+  arr('AC644', 'YYZ', 11, 0, { _revTs: at(11, 5), status: 'arrived' })
 ];
 const without = (rows, flight) => rows.filter((f) => f.flight !== flight);
 const pick = (rows, flight) => rows.filter((f) => f.flight === flight);
@@ -276,7 +309,7 @@ test('a flight the list dropped is still in the pass, from what the worker remem
     { PB923: '2', PD2293: '1', AC644: '2' });
 });
 
-test('dropping the first flight of the 10:30/11:00/11:12/11:15 cluster leaves the belts with bags on them where they are', () => {
+test('dropping the first flight of the 10:30/10:40/10:52/11:05 cluster leaves the belts with bags on them where they are', () => {
   const memo = {};
   const at1125 = beltsAt(cluster(), { now: at(11, 25), memo, tz: TZ });
   assert.deepEqual(at1125, { AC656: '2', PB923: '1', PD2293: '2', AC644: '1' });
@@ -330,10 +363,10 @@ test('a flight still to land can change belt; one whose time came and went witho
   const first = [arr('WS812', 'YYC', 17, 20), arr('AC1984', 'YYZ', 17, 23), arr('AC7754', 'YOW', 18, 38)];
   assert.deepEqual(beltsAt(first, { now: at(17, 21), memo, tz: TZ }), { WS812: '2', AC1984: '1', AC7754: '2' });
   assert.ok(memo['WS812|2026-10-12'] && !memo['AC1984|2026-10-12'], 'only a flight whose window began is frozen');
-  // 17:22: it has not landed and is now due at 19:14 (Sunday it came in at
-  // 19:14). Its window had not begun after all: it is thawed and placed
+  // 17:22: it has not landed and is now due at 18:45 (Sunday it was revised
+  // to 19:14). Its window had not begun after all: it is thawed and placed
   // again, and does not hold belt 2 over AC7754, which lands first.
-  const later = [arr('WS812', 'YYC', 17, 20, { _revTs: at(19, 14), status: 'Delayed' }), arr('AC1984', 'YYZ', 17, 23), arr('AC7754', 'YOW', 18, 38)];
+  const later = [arr('WS812', 'YYC', 17, 20, { _revTs: at(18, 45), status: 'Delayed' }), arr('AC1984', 'YYZ', 17, 23), arr('AC7754', 'YOW', 18, 38)];
   assert.deepEqual(beltsAt(later, { now: at(17, 22), memo, tz: TZ }), { AC1984: '2', AC7754: '2', WS812: '1' });
   assert.equal(memo['WS812|2026-10-12'], undefined, 'thawed');
 });
@@ -342,8 +375,15 @@ test('a frozen flight that has left both lists still holds its belt for its last
   const memo = {};
   beltsAt([arr('PD2373', 'YOW', 16, 33, { status: 'arrived' })], { now: at(16, 40), memo, tz: TZ });
   assert.deepEqual(memo['PD2373|2026-10-12'], { b: '2', t: at(16, 33) });
-  // gone from the list and from the memory: its bags are still on belt 2 until 17:18
-  assert.deepEqual(beltsAt([arr('WS812', 'YYC', 17, 0)], { now: at(16, 45), memo, tz: TZ }), { WS812: '1' });
+  // gone from the list and from the memory: it still holds belt 2 until 16:53
+  assert.deepEqual(beltsAt([arr('WS812', 'YYC', 16, 45)], { now: at(16, 45), memo, tz: TZ }), { WS812: '1' });
+  assert.deepEqual(beltsAt([arr('WS812', 'YYC', 16, 53)], { now: at(16, 45), memo, tz: TZ }), { WS812: '2' });
+  // an international flight that has left both lists holds belt 2 for its whole 45 minutes
+  const m2 = {};
+  beltsAt([arr('TS123', 'CUN', 14, 0, { _yqmBelt: 'intl', status: 'arrived' })], { now: at(14, 5), memo: m2, tz: TZ });
+  assert.deepEqual(m2['TS123|2026-10-12'], { b: '2', t: at(14, 0), i: 1 });
+  assert.deepEqual(beltsAt([arr('PD2373', 'YOW', 14, 35)], { now: at(14, 30), memo: m2, tz: TZ }), { PD2373: '1' });
+  assert.deepEqual(beltsAt([arr('PD2373', 'YOW', 14, 45)], { now: at(14, 30), memo: m2, tz: TZ }), { PD2373: '2' });
   // and the memory forgets after the worker's 30 hours
   beltsAt([arr('X1', 'YUL', 9, 0)], { now: at(16, 33) + 31 * 3600000, memo, tz: TZ });
   assert.equal(memo['PD2373|2026-10-12'], undefined);
