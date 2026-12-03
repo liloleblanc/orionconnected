@@ -627,6 +627,16 @@ function yqmToAdbFlight(f, direction) {
     if (kept) {
       const kk = number + '|' + f.localTimestamp, nowMs = Date.now();
       if (ld) {
+        // Merged with what the page kept, never replaced by a weaker note: the
+        // same touchdown keeps its stand once seen (a lost KV write can hand
+        // back st 0), and of two touchdowns the earlier stays, whole, as the
+        // worker's liveMoveMerge keeps it.
+        const was = (okNote(kept[kk]) && nowMs - Number(kept[kk].t) * 1000 <= 30 * 3600000) ? kept[kk] : null;
+        if (was && Number(was.t) === Number(ld.t)) {
+          ld = Object.assign({}, ld, { st: (Number(was.st) > 0 || Number(ld.st) > 0) ? 1 : 0 });
+        } else if (was && Number(was.t) < Number(ld.t)) {
+          ld = was;
+        }
         kept[kk] = ld;
         for (const k in kept) {
           if (Object.prototype.hasOwnProperty.call(kept, k) && !(nowMs - Number(kept[k].t) * 1000 <= 30 * 3600000)) delete kept[k];

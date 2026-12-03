@@ -56558,7 +56558,10 @@ function _gateFeedRows(kind) {
 // takes every identity field it leaves blank from the copy this screen held.
 // It is a kept row's own copy (mapped afresh by _gateFeedKept on each poll),
 // so filling it in place touches nothing the boards display.
-var _GATE_SEEN_IDENTITY = ['_aircraft', '_aircraftCode', '_pushStatus', '_actualDepTime', '_actualArrTime'];
+// BD 61 - and the touchdown our own live data saw (_liveDown, the gate caption time). The worker
+// never folds it onto a kept row, so once the airport drops the row the kept copy takes it from the
+// copy this screen held while it was listed, and saves it with the row.
+var _GATE_SEEN_IDENTITY = ['_aircraft', '_aircraftCode', '_pushStatus', '_actualDepTime', '_actualArrTime', '_liveDown'];
 function _gateSeenKeepIdentity(row, was) {
   if (!row || !was || row === was || row._feedKept !== true) return row;
   try {
@@ -56732,6 +56735,11 @@ function _gateArrsSeen(list, ap, now) {
           f._seenLandAt = _sl.at;
           if (_sl.cold) f._seenLandCold = true; else delete f._seenLandCold;
         } catch (eSL) {}
+        // BD 61 - a touchdown note new to this copy (first seen, or now on a stand) is saved with the row at once
+        try {
+          var _ldN = f._liveDown, _ldW = rows[key] && rows[key]._liveDown;
+          if (_ldN && !(_ldW && _ldW.t === _ldN.t && !_ldW.st === !_ldN.st)) changed = true;
+        } catch (eLD) {}
         rows[key] = f;
       } else {
         // v24115 — still to come on this screen: a landing seen soon after is warm

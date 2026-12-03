@@ -100,19 +100,26 @@ const ARRIVED = () => ac1986('Arrived at 12:05 AM', '12:05 AM');
 // ── the board (fids-core.js) ────────────────────────────────────────────────
 const CORE_FNS = ['adbTs', 'adbHHMM', '_adbNearestDayTs', '_adbLegUpdateTs', '_adbHappenedWord', '_adbClaimWithheld',
   'adbStatus', 'adbStatusInferred', '_fidsBoardRowPlace', 'fidsInboundHasArrived', 'fidsInboundOnStand',
-  '_gateLegGone', '_gateRowKey', '_gateRawStatus', '_gateRawLanded', '_gateSeenLand', '_gateLandedInfo', '_gateSeenSlim'];
-function board() {
+  '_gateLegGone', '_gateRowKey', '_gateRawStatus', '_gateRawLanded', '_gateSeenLand', '_gateLandedInfo', '_gateSeenSlim',
+  '_gateSeenKeepIdentity', '_gateSeenLoad', '_gateSeenSave', '_gateArrsSeen'];
+// `store` is this screen's localStorage (the gate's memory of what it saw land).
+function board(store) {
   const src = [
     varLine(CORE, 'DEPART_TRAIL_HRS'), varLine(CORE, 'BOARDING_HOLD_MIN'), varLine(CORE, 'BOARD_TRAIL_MIN'),
     varLine(CORE, '_ADB_EXPLICIT_STATUS'), varLine(CORE, '_ADB_CLAIM_AHEAD_TIMED_MS'), varLine(CORE, '_ADB_CLAIM_AHEAD_UNTIMED_MS'),
     varLine(CORE, '_GATE_DOWN_SEEN'), varLine(CORE, '_GATE_ARR_UP'), varLine(CORE, '_GATE_ARR_SEEN'),
-    varLine(CORE, '_GATE_PARKED'), varLine(CORE, '_GATE_SEEN_FIELDS'),
+    varLine(CORE, '_GATE_PARKED'), varLine(CORE, '_GATE_SEEN_FIELDS'), varLine(CORE, '_GATE_SEEN_IDENTITY'),
+    varLine(CORE, '_GATE_SEEN_KEY'),
     ...CORE_FNS.map(fn),
     'return { ' + CORE_FNS.map((n) => n + ': ' + n).join(', ')
       + ', _GATE_PARKED: _GATE_PARKED, _GATE_ARR_UP: _GATE_ARR_UP, _GATE_DOWN_SEEN: _GATE_DOWN_SEEN, _GATE_SEEN_FIELDS: _GATE_SEEN_FIELDS,'
       + ' _ADB_EXPLICIT_STATUS: _ADB_EXPLICIT_STATUS };'
   ].join('\n');
-  return new Function(src)();
+  return new Function('localStorage', src)(store || fakeStore());
+}
+function fakeStore() {
+  const m = new Map();
+  return { m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); } };
 }
 // mapADB over the fields these rules read (as tests/status-evidence.test.js
 // mapRows does: runway > predicted > revised, upd only past five minutes),
@@ -255,6 +262,98 @@ test('the gate: At the gate only once the worker saw it on a stand; the caption 
   // A reload keeps it with the remembered row.
   assert.ok(B._GATE_SEEN_FIELDS.indexOf('_liveDown') >= 0);
   assert.deepEqual(B._gateSeenSlim(arrived)._liveDown, { t: T(3, 23, 57), st: true });
+});
+
+test('the gate: the touchdown stays after cyqm.ca drops the row (the worker\'s kept copy has no note), and across a reload', () => {
+  // The worker folds a note onto the rows cyqm.ca lists, never onto the copy
+  // it keeps once the airport drops the row, and the gate then reads that
+  // kept copy. Without the screen's own note on it the caption printed the
+  // moment this screen first saw our Landed (00:00), a time that is neither
+  // the touchdown nor the airport's 00:05, for as long as the inbound stayed.
+  const R = router();
+  const listed = (B, src, now) => { CLOCK.now = now; return mapRow(B, R.yqmToAdbFlight(src, 'Arrival'), now); };
+  const keptCopy = (B, now) => {
+    CLOCK.now = now;
+    const r = mapRow(B, router().yqmToAdbFlight(Object.assign(ARRIVED(), { remembered: true }), 'Arrival'), now);
+    assert.equal(r._liveDown, undefined, 'the kept copy carries no note');
+    r._feedKept = true;                  // as _gateFeedKept marks it
+    return r;
+  };
+  const seen = (B, list, now) => B._gateArrsSeen(list, 'YQM', now).find((f) => f.flight === 'AC1986');
+  const stored = (store) => {
+    const all = JSON.parse(store.getItem('fids_gate_seen_v1') || '{}');
+    return ((all.YQM && all.YQM.arr) || {})['AC1986|' + T(3, 23, 40)] || null;
+  };
+  const LIVE = { t: T(3, 23, 57), by: 'live' };
+
+  const store = fakeStore();
+  const B = board(store);
+  seen(B, [listed(B, DELAYED(), T(3, 23, 55))], T(3, 23, 55));                       // still to come
+  const at0 = seen(B, [listed(B, Object.assign(DELAYED(), { liveDown: DOWN }), T(4, 0, 0))], T(4, 0, 0));
+  assert.equal(at0.status, 'landed');
+  assert.deepEqual(B._gateLandedInfo(at0, T(4, 0, 0)), LIVE);
+  const at6 = seen(B, [listed(B, Object.assign(ARRIVED(), { liveDown: Object.assign({}, DOWN, { st: 1 }) }), T(4, 0, 6))], T(4, 0, 6));
+  assert.equal(at6.status, 'arrived');
+  assert.deepEqual(B._gateLandedInfo(at6, T(4, 0, 6)), LIVE);
+  // 01:10: cyqm.ca no longer lists it; the worker's kept copy is the inbound.
+  const gone = seen(B, [keptCopy(B, T(4, 1, 10))], T(4, 1, 10));
+  assert.deepEqual(gone._liveDown, { t: T(3, 23, 57), st: true }, 'taken from the copy this screen held');
+  assert.deepEqual(B._gateLandedInfo(gone, T(4, 1, 10)), LIVE, 'the touchdown, not 00:00');
+  assert.deepEqual(stored(store)._liveDown, { t: T(3, 23, 57), st: true }, 'and saved with the row');
+  // A reload: this screen's memory comes back from storage, the kept copy still has no note.
+  const B2 = board(store);
+  const back = seen(B2, [keptCopy(B2, T(4, 1, 12))], T(4, 1, 12));
+  assert.deepEqual(B2._gateLandedInfo(back, T(4, 1, 12)), LIVE, 'after a reload');
+
+  // A screen that met the airport's Arrived before the note reached it: the
+  // note is saved when it comes, so a reload and the drop still print 23:57
+  // (not the airport's 00:05).
+  const store2 = fakeStore();
+  const C = board(store2);
+  const R2 = router();
+  const listed2 = (src, now) => { CLOCK.now = now; return mapRow(C, R2.yqmToAdbFlight(src, 'Arrival'), now); };
+  seen(C, [listed2(DELAYED(), T(3, 23, 55))], T(3, 23, 55));
+  seen(C, [listed2(ARRIVED(), T(4, 0, 6))], T(4, 0, 6));
+  assert.equal(stored(store2)._liveDown, undefined);
+  seen(C, [listed2(Object.assign(ARRIVED(), { liveDown: DOWN }), T(4, 0, 8))], T(4, 0, 8));
+  assert.deepEqual(stored(store2)._liveDown, { t: T(3, 23, 57), st: false }, 'saved when it came');
+  // ... and saved again when it turns to on a stand.
+  seen(C, [listed2(Object.assign(ARRIVED(), { liveDown: Object.assign({}, DOWN, { st: 1 }) }), T(4, 0, 9))], T(4, 0, 9));
+  assert.deepEqual(stored(store2)._liveDown, { t: T(3, 23, 57), st: true });
+  const C2 = board(store2);
+  const back2 = seen(C2, [keptCopy(C2, T(4, 1, 10))], T(4, 1, 10));
+  assert.deepEqual(C2._gateLandedInfo(back2, T(4, 1, 10)), LIVE, 'not the airport 00:05');
+
+  // A screen started at 00:02 (it met the row already Landed: a cold sighting).
+  const D = board(fakeStore());
+  seen(D, [listed(D, Object.assign(DELAYED(), { liveDown: DOWN }), T(4, 0, 2))], T(4, 0, 2));
+  const goneD = seen(D, [keptCopy(D, T(4, 1, 10))], T(4, 1, 10));
+  assert.deepEqual(D._gateLandedInfo(goneD, T(4, 1, 10)), LIVE, 'not the cold 00:02');
+});
+
+test('the adapter merges the notes it is given: a weaker later one never steps the row back', () => {
+  const R = router();
+  const at = (note, now) => { CLOCK.now = now; return R.yqmToAdbFlight(Object.assign(DELAYED(), { liveDown: note }), 'Arrival'); };
+  const B = board();
+  // 00:03: the worker saw it stopped on its stand.
+  const onStand = at(Object.assign({}, DOWN, { st: 1 }), T(4, 0, 3));
+  assert.deepEqual(onStand._liveDown, { t: T(3, 23, 57), st: true });
+  assert.equal(B.fidsInboundOnStand(mapRow(B, onStand, T(4, 0, 3))), true);
+  // 00:05: a note that lost the stand (a KV write lost to another leg's, an
+  // isolate's 45 s old copy): the same touchdown, so the stand stays.
+  const weak = at(DOWN, T(4, 0, 5));
+  assert.deepEqual(weak._liveDown, { t: T(3, 23, 57), st: true }, 'still on its stand');
+  assert.equal(B.fidsInboundOnStand(mapRow(B, weak, T(4, 0, 5))), true, 'never back to Landed and taxiing');
+  assert.equal(R.kept()['AC1986|' + DUE].st, 1, 'the page keeps the merged note');
+  // A later touchdown for the same row: the earlier stays, time and all.
+  const later = at(Object.assign({}, DOWN, { w: DOWN.w + 60, t: DOWN.t + 60, st: 0 }), T(4, 0, 7));
+  assert.deepEqual(later._liveDown, { t: T(3, 23, 57), st: true });
+  assert.equal(later.arrival.revisedTime.local, '2026-12-03 23:57:00-04:00');
+  // An earlier one replaces it whole, with its own stand flag.
+  const earlier = at(Object.assign({}, DOWN, { w: DOWN.w - 60, t: DOWN.t - 60, st: 0 }), T(4, 0, 9));
+  assert.deepEqual(earlier._liveDown, { t: T(3, 23, 56), st: false });
+  assert.equal(earlier.arrival.revisedTime.local, '2026-12-03 23:56:00-04:00');
+  assert.equal(R.kept()['AC1986|' + DUE].t, DOWN.t - 60);
 });
 
 test('Moncton belt pass: a frozen AC1986 stays frozen when the next list is the kept Landed row', () => {

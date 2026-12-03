@@ -158,6 +158,27 @@ test('refused: the wrong field, an old or far approach, a taxi out, a stale, uns
   assert.ok(doc((await land(W, ground(), { first: airborne({ timestamp: iso(G_TS - 5 * 60000) }) })).kv), 'airborne exactly 5 min before');
 });
 
+test('refused by the origin guard alone: the same approach and roll on a leg filed from Moncton', async () => {
+  const W = await load();
+  const none = (kv, why) => {
+    assert.equal(doc(kv), null, why + ': no note');
+    assert.equal(livePuts(kv), 0, why + ': nothing written');
+    const r = kv.m.has('trk:v1:' + ID) ? trk(kv, ID) : null;
+    assert.ok(r && r.pts.length === 2, why + ': both points still kept on the track');
+    assert.ok(!r.mv, why + ': no marker');
+  };
+  // An airborne fix near the field 100 s before a slow ground fix on the
+  // runway: every other rule takes it, as a leg filed from Toronto shows ...
+  assert.ok(doc((await land(W, ground())).kv), 'filed from YYZ: a landing');
+  // ... but on a leg filed from YQM it is an air return, or a departure whose
+  // pressure altitude read above zero while it taxied: never our landing.
+  const ret = { flight: 'RV1985', callsign: 'ROU1985', orig_iata: 'YQM', dest_iata: 'YYZ' };
+  none((await land(W, ground(ret), { first: airborne(ret) })).kv, 'filed from YQM');
+  // The origin the track already holds is enough when the ground fix names none.
+  const bare = ground(ret); delete bare.orig_iata;
+  none((await land(W, bare, { first: airborne(ret) })).kv, 'origin on the track only');
+});
+
 test('on its stand: two stopped fixes 180 s apart within 30 m (S1); one 0 kt fix by a stand (S2)', async () => {
   const W = await load();
   // S1: down on the roll, then two stopped fixes on the apron 180 s apart.
