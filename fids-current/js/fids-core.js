@@ -9832,6 +9832,31 @@ function updateDedicatedTimeOnly() {
         if (_dw !== _pd.w) { _pd.w = _dw; requestGateRebuild(); }
       }
     } catch (eD) {}
+    // BD 61 - AT THE GATE COMES WHEN THE AEROPLANE STOPS. The stop note from
+    // our live data (_liveDown.st) comes on a new row of the next list, and the
+    // finished taxi changes nothing in the feed, so neither moves a gate key and
+    // the card read Landed and taxiing for minutes with the aeroplane parked.
+    // Each second the painted inbound (window._gateInbound) is looked up in the
+    // current list by its row key and asked fidsInboundOnStand again; when the
+    // answer is not the painted one (window._gatePaintedStand), one rebuild is
+    // asked for. The painted answer is updated first, so it is asked once.
+    try {
+      const _psInb = window._gateInbound;
+      if (_psInb && typeof fidsInboundOnStand === 'function') {
+        const _psK = _gateRowKey(_psInb);
+        let _ps = window._gatePaintedStand;
+        if (!_ps || _ps.k !== _psK) _ps = window._gatePaintedStand = { k: _psK, s: !!fidsInboundOnStand(_psInb) };
+        const _psFl = String(_psInb.flight || '');
+        const _psArr = (data && Array.isArray(data.arr)) ? data.arr : [];
+        let _psRow = _psInb;
+        for (let i = 0; i < _psArr.length; i++) {
+          const r = _psArr[i];
+          if (r && String(r.flight || '') === _psFl && _gateRowKey(r) === _psK) { _psRow = r; break; }
+        }
+        const _psNow = !!fidsInboundOnStand(_psRow);
+        if (_psNow !== _ps.s) { _ps.s = _psNow; requestGateRebuild(); }
+      }
+    } catch (ePs) {}
     // 2026-10-13 — THE COUNTDOWN OPENS AND CLOSES ON ITS INSTANT. "Boarding
     // will begin shortly" opens ten minutes before the boarding time the gate
     // prints and closes at it (_gateSignPhase, to the millisecond), with

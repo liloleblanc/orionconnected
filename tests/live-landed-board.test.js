@@ -445,3 +445,58 @@ test('the phone\'s Moncton webhook overlay never replaces a row that carries the
   assert.equal(by.PD2381._fromHook, true, 'any other row still takes the webhook record');
   assert.equal(by.PD2381.status, 'arrived');
 });
+
+// The pictures found the card did not repaint: the stop note came, the
+// aeroplane stood on its stand, and the side panel still read "Landed at
+// 11:57pm and taxiing" three minutes later. A gate rebuilds only when asked
+// (render does not rebuild a gate on its own), and the note arrives on a new
+// row of the next list while the screen holds the row it painted. The
+// once-a-second pass now looks the painted inbound up in the current list and
+// asks for one rebuild when its on-stand answer changes.
+test('the gate asks for one rebuild when its own inbound comes to a stand: the stop note on a new row, the finished taxi', () => {
+  const at = CORE.indexOf('// BD 61 - AT THE GATE COMES WHEN THE AEROPLANE STOPS.');
+  assert.ok(at >= 0, 'the once-a-second stand check must exist');
+  const fnAt = CORE.lastIndexOf('function updateDedicatedTimeOnly()', at);
+  assert.ok(fnAt >= 0 && CORE.indexOf('\nfunction ', fnAt + 10) > at, 'it runs in the once-a-second pass');
+  const end = CORE.indexOf('} catch (ePs) {}', at);
+  assert.ok(end > at);
+  const block = CORE.slice(at, end + '} catch (ePs) {}'.length);
+
+  const PARKED = {};
+  const taxi = { on: false };
+  const rowKey = (r) => String(r.flight) + '|' + String(r._sortTs);
+  const onStand = new Function('_GATE_PARKED', '_gateRowKey', '_gateTaxi',
+    fnIn(CORE, 'fidsInboundOnStand') + '\nreturn fidsInboundOnStand;')(PARKED, rowKey, taxi);
+  const win = {};
+  let asked = 0;
+  const tick = new Function('window', 'data', '_gateRowKey', 'fidsInboundOnStand', 'requestGateRebuild', block);
+  const run = (data) => tick(win, data, rowKey, onStand, () => { asked++; });
+
+  const painted = { flight: 'AC1986', status: 'landed', _sortTs: 1, _liveDown: { t: 1, st: 0 } };
+  win._gateInbound = painted;
+  run({ arr: [painted] });
+  run({ arr: [painted] });
+  assert.equal(asked, 0, 'Landed and taxiing, nothing new: no rebuild');
+
+  // the next list: a new row for the same leg, now with the stop note
+  const next = { flight: 'AC1986', status: 'landed', _sortTs: 1, _liveDown: { t: 1, st: 1 } };
+  run({ arr: [{ flight: 'PD2293', status: 'landed', _sortTs: 2 }, next] });
+  assert.equal(asked, 1, 'the stop note asks for one rebuild');
+  run({ arr: [next] });
+  assert.equal(asked, 1, 'and only one');
+
+  // the rebuild paints the new row; nothing more is asked
+  win._gateInbound = next;
+  run({ arr: [next] });
+  assert.equal(asked, 1);
+
+  // another leg painted, no note: the finished taxi of the own aeroplane asks once
+  const other = { flight: 'AC7994', status: 'landed', _sortTs: 3 };
+  win._gateInbound = other;
+  run({ arr: [other] });
+  assert.equal(asked, 1);
+  taxi.on = true; taxi.done = true; taxi.fl = 'AC7994';
+  run({ arr: [other] });
+  run({ arr: [other] });
+  assert.equal(asked, 2, 'the finished taxi asks for one rebuild');
+});
