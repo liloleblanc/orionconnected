@@ -4442,6 +4442,10 @@ var FIDS_FIT_RULES = [
   { sel: '.wxc-mon-city', box: '.wxc-mon-info', lines: 2 },
   // the gate maps' empty-stand label ("From Ottawa · 4:33pm | De Ottawa · 16:33")
   { sel: '.gate-map-note', box: '.leaflet-container', lines: 2, units: true, nudge: true },
+  // the big map caption naming another arrival at this door, each language
+  // one whole phrase as on the small map (_gateVisitBigCap), before the rule
+  // of every caption, which would fit it as one run of words
+  { sel: '.bigcraft-flightcap.bigcraft-cap-visit', lines: 2, units: true },
   // the big map's caption (Arriving From | Provenant de · PD2381 · Montréal · Métropolitain | MET)
   { sel: '.bigcraft-flightcap', lines: 2 },
   // the gate's Later-at-this-gate strip: its title, and each slot's
@@ -9223,10 +9227,11 @@ async function _gateNumbersPoll() {
         var _lpEnd = window._gateInboundLivePos;
         if (_lpEnd && (_gateRawLanded(inb) || _gateLegGone(inb)) && (!_lpEnd.fl || _lpEnd.fl === flt)) {
           window._gateInboundLivePos = null;
-          // v24034 — and the map is redrawn from the arrival, once, rather
-          // than left showing the last airborne glide (see TOUCHDOWN above)
-          try { _stopGateMapGlide(); } catch (eSt) {}
-          window._lastMapPosKey = null; window._lastMapProgKey = null;
+          // v24034 — and the map is redrawn from the arrival, once, rather than left showing the last airborne glide (see TOUCHDOWN below; not while it follows another arrival, as there)
+          if (!(typeof _gateMapVisitRow === 'function' && _gateMapVisitRow())) {
+            try { _stopGateMapGlide(); } catch (eSt) {}
+            window._lastMapPosKey = null; window._lastMapProgKey = null;
+          }
         }
       } catch (eEnd) {}
       return;
@@ -9488,7 +9493,14 @@ async function _gateNumbersPoll() {
         // 2026-10-11), while a fresh load drew it on the field. The first
         // ground fix stops the glide and lets the next map tick rebuild the
         // map as a fresh load would.
-        if (inb._liveOnGround !== true) {
+        // (Not while the map follows another arrival at this door,
+        // _gateMapVisitRow: the glide running is that aeroplane, and this
+        // ground fix, at the origin of this screen own inbound, would have
+        // stopped it on its final. The visit end redraws this screen own
+        // map anyway, _gateVisitSwitch.)
+        if (typeof _gateMapVisitRow === 'function' && _gateMapVisitRow()) {
+          // the visitor glide keeps going
+        } else if (inb._liveOnGround !== true) {
           try { _stopGateMapGlide(); } catch (eSt) {}
           window._lastMapPosKey = null; window._lastMapProgKey = null;
         }
@@ -9623,14 +9635,24 @@ try {
             var _mwLL = window._gatePlaneMk.getLatLng();
             var _mwKey = _mwLL.lat.toFixed(5) + ',' + _mwLL.lng.toFixed(5);
             var _mwPrev = window._gateMarkerMotion || null;
-            var _mwOnG = !!(window._gateInboundLivePos && window._gateInboundLivePos.onGround === true)
+            // While the map follows another arrival at this door
+            // (_gateMapVisitRow), only that aeroplane says it is on the
+            // ground: its taxi, its own answer, the glide lines below. The
+            // numbers of this screen own aeroplane (its inbound standing at
+            // its origin, say) never hold a frozen visitor marker.
+            var _mwVr = (typeof _gateMapVisitRow === 'function') ? _gateMapVisitRow() : null;
+            var _mwVl = (_mwVr && typeof _gateMapVisitLive === 'function') ? _gateMapVisitLive() : null;
+            var _mwOwnG = !_mwVr && (!!(window._gateInboundLivePos && window._gateInboundLivePos.onGround === true)
                       || !!(window._gateInbound && window._gateInbound._liveOnGround === true)
+                      || !!(typeof _gateTaxiMine === 'function' && _gateTaxiMine())   // v24105 — taxiing, or at its stand
+                      );
+            var _mwOnG = _mwOwnG
+                      // another arrival this door follows: its taxi, running or at its stand, or its own answer on the ground
+                      || !!(_mwVr && typeof _gateTaxi !== 'undefined' && _gateTaxi.on && _gateTaxi.fl === String(_mwVr.flight || ''))
+                      || !!(_mwVl && _mwVl.onGround === true)
                       // v23915 — a marker held still on purpose is not wedged: the
                       // glide stops dead-reckoning 5 minutes after the last real
                       // fix (_GLIDE_DR_MAX_MS) and waits for the next one.
-                      || !!(typeof _gateTaxiMine === 'function' && _gateTaxiMine())   // v24105 — taxiing, or at its stand
-                      // another arrival this door follows, taxiing or at its stand (_gateVisitWhere)
-                      || !!(typeof _gateMapVisitRow === 'function' && _gateMapVisitRow() && typeof _gateTaxi !== 'undefined' && _gateTaxi.on)
                       || !!(typeof _gateGlide !== 'undefined' && _gateGlide.fixAt > 0
                             && Date.now() - _gateGlide.fixAt > (_gateGlide.drMaxMs || _GLIDE_DR_MAX_MS))
                       // v24088 — nor one the glide holds a mile before the threshold
@@ -55873,7 +55895,16 @@ function _gateLandedInfo(inb, now, peek) {
   try { act = inb._actualArrTime ? (adbTs(inb._actualArrTime) || 0) : 0; } catch (e) { act = 0; }
   if (act > now + 5 * 60000) act = 0;                 // an "actual" still ahead of us is an estimate
   take(act, 'actual');
-  if (!_gateRawLanded(inb)) return best;
+  if (!_gateRawLanded(inb)) {
+    // (and an arrival this door followed on live fixes to the stand its
+    // taxi reached: down when the model landed it, while nothing else says
+    // so, _gateVisitStood)
+    if (!best.t && typeof _gateVisitStood === 'function') {
+      var vs = _gateVisitStood(inb, now);
+      if (vs > 0) best = { t: vs, by: 'visit' };
+    }
+    return best;
+  }
   var own = Number(inb._revTs || inb._sortTs) || 0;
   if (own && own <= now && !(seen && !seen.cold && own < seen.at - 15 * 60000)) take(own, 'own');
   if (seen && !seen.cold) take(seen.at, 'seen');
@@ -56720,7 +56751,10 @@ function _gateAircraftWhereIn(inb, cf, t, ap, deps, arrs, tz) {
   if (cf && !_gateLegGone(cf) && !_gateSeenOnly(cf) && _gateOutboundAtGate(door)) return out('stand', 'boarding');
   if (!inb || !inb._locIata || _gateLegGone(inb)) return out('none', inb ? 'inbound-gone' : 'no-inbound');
   var org = String(inb._locIata).toUpperCase();
-  var land = (inb._actualArrTime || _gateRawLanded(inb)) ? _gateLandedAt(inb, t) : 0;
+  // (or an arrival this door followed on live fixes to its stand: its landing
+  // on the model, _gateVisitStood, so the airborne fix it landed from is history)
+  var land = (inb._actualArrTime || _gateRawLanded(inb)
+              || (typeof _gateVisitStood === 'function' && _gateVisitStood(inb, t) > 0)) ? _gateLandedAt(inb, t) : 0;
   // v24115 — THE PAID LIVE POSITION FIRST, LANDED OR NOT. The airport word
   // used to end the fixes here: once a row said Landed, a fresh Flightradar24
   // or OpenSky position of the aeroplane rolling out was never looked at and
@@ -56817,7 +56851,7 @@ var _GATE_VISIT_DEP_MS = 30 * 60000;    // and the own departure in its last 30 
 var _GATE_VISIT_LEAD_MS = 20 * 60000;   // a visitor is asked for from 20 minutes before its earliest time
 var _GATE_VISIT_TAXI_MS = 15 * 60000;   // and up to 15 minutes after the feed said it landed
 var _gateVisit = { on: false, row: null, key: '', fl: '', since: 0, done: {}, fin: {}, probe: null,
-                   own: false, ownAt: 0, asked: 0, busy: false, back: null };
+                   own: false, ownAt: 0, asked: 0, busy: false, back: null, liveAt: 0, stood: {} };
 // The arrival the map follows instead of this screen own inbound, or null.
 // While an arrival is being weighed (V.probe) the readers answer for it.
 function _gateMapVisitRow() {
@@ -56976,8 +57010,19 @@ function _gateVisitWhere(own, inb, cf, t, ap, deps, arrs, tz) {
   V.own = !!why; V.ownAt = t;
   if (why) { if (V.on) _gateVisitEnd(false); return null; }
   if (V.on && V.row) {
-    var st = _gateTaxi;
-    if ((st.on && st.fl === V.fl && st.done) || _gateOnBlocksWord(V.row)) { _gateVisitEnd(true); return null; }
+    // (the row the feed gives now, by its key: a new list hands the board
+    // new row objects, and the one kept from before never says Arrived)
+    for (var j = 0; j < (arrs || []).length; j++) {
+      if (arrs[j] && arrs[j] !== V.row && _gateRowKey(arrs[j]) === V.key) { V.row = arrs[j]; break; }
+    }
+    var st = _gateTaxi, atStand = !!(st.on && st.fl === V.fl && st.done);
+    if (atStand || _gateOnBlocksWord(V.row)) {
+      // followed in on live fixes to the stand its taxi reached: it stays
+      // drawn there until a word or a fix says so (_gateVisitStood)
+      if (atStand && V.liveAt > 0 && V.key) V.stood[V.key] = { at: st.since || t, fixAt: V.liveAt, fl: V.fl };
+      _gateVisitEnd(true);
+      return null;
+    }
   }
   var list = _gateVisitPick(inb, cf, t, ap, deps, arrs, tz);
   for (var i = 0; i < list.length; i++) {
@@ -56996,6 +57041,8 @@ function _gateVisitWhere(own, inb, cf, t, ap, deps, arrs, tz) {
     }
     if (!V.on || V.key !== c.key) _gateVisitStart(c.row, c.key, t);
     V.row = c.row;
+    // (the newest live fix it is drawn from, the time it was taken)
+    if (c.res && c.res.kind === 'fix' && typeof c.res.at === 'number' && c.res.at > (V.liveAt || 0)) V.liveAt = c.res.at;
     ans.visit = true; ans.vrow = c.row;
     if (ans.base) { ans.base.visit = true; ans.base.vrow = c.row; }
     return ans;
@@ -57006,7 +57053,7 @@ function _gateVisitWhere(own, inb, cf, t, ap, deps, arrs, tz) {
 function _gateVisitStart(row, key, t) {
   var V = _gateVisit;
   _gateVisitSwitch();
-  V.on = true; V.row = row; V.key = key; V.fl = String(row.flight || ''); V.since = t; V.back = null;
+  V.on = true; V.row = row; V.key = key; V.fl = String(row.flight || ''); V.since = t; V.back = null; V.liveAt = 0;
   try { console.log('[VISIT] another arrival at this door,', V.fl, 'from', String(row._locIata || ''), '- the map follows it'); } catch (e) {}
 }
 function _gateVisitEnd(done) {
@@ -57021,7 +57068,7 @@ function _gateVisitEnd(done) {
       V.back = { map: gateMap, lat: c.lat, lng: c.lng, zoom: gateMap.getZoom(), at: now };
     }
   } catch (eB) { V.back = null; }
-  V.on = false; V.row = null; V.key = ''; V.fl = ''; V.since = 0;
+  V.on = false; V.row = null; V.key = ''; V.fl = ''; V.since = 0; V.liveAt = 0;
   _gateVisitSwitch();
   _gateVisitCapSync('');
   _gateVisitPrune(now);
@@ -57055,13 +57102,47 @@ function _gateVisitSwitch() {
 }
 function _gateVisitPrune(now) {
   var V = _gateVisit;
-  [V.done, V.fin].forEach(function (m) {
+  [V.done, V.fin, V.stood].forEach(function (m) {
     for (var k in m) {
       if (!Object.prototype.hasOwnProperty.call(m, k)) continue;
       var at = (typeof m[k] === 'number') ? m[k] : ((m[k] && m[k].at) || 0);
       if (now - at > 24 * 3600000) delete m[k];
     }
   });
+}
+// AN ARRIVAL FOLLOWED IN ON LIVE FIXES STAYS ON THE STAND ITS TAXI REACHED.
+// The map followed it from its final, landed it on the model and taxied it to
+// its stand, then went back to this screen own aeroplane: from there the apron
+// draws it, lighter, as every other aeroplane on the ground, but only on the
+// evidence that it is down (_gateLandedInfo), and a landing on the model is
+// none of the airport words nor a fix on the ground. So it vanished from the
+// stand it had just reached until the airport said Landed. Its landing is now
+// the moment the model put it on the runway, for as long as nothing else says
+// it is down (the airport word or time, a fix on the ground at our field:
+// those take over). Only for an arrival this door followed on live fixes to
+// the end of its taxi (V.stood, made in _gateVisitWhere; in memory, nothing
+// stored). A fix taken after that moment in the air (not slow and low, which
+// is a roll-out whose ground flag lags) or on the ground away from our field
+// says it went around or is somewhere else: the record goes, and so does the
+// aeroplane on the stand. 0 for any other arrival.
+function _gateVisitStood(row, now) {
+  try {
+    var V = (typeof _gateVisit !== 'undefined') ? _gateVisit : null;
+    var key = (V && V.stood && row) ? _gateRowKey(row) : '';
+    var rec = key ? V.stood[key] : null;
+    if (!rec || !(rec.at > 0)) return 0;
+    var lv = _gateVisitLive(row);
+    if (lv && typeof lv.lat === 'number' && typeof lv.lng === 'number' && typeof lv.at === 'number') {
+      var fixAt = lv.at - ((typeof lv.age === 'number' && lv.age > 0) ? lv.age * 1000 : 0);
+      if (fixAt > rec.at) {
+        var h = _lookupAirport(String((typeof window !== 'undefined' && window._gateIata) || '').toUpperCase());
+        var away = !h || !(_gcNm([lv.lat, lv.lng], h) < 6);
+        var rolling = (typeof lv.spd === 'number' && lv.spd < 50) || (typeof lv.alt === 'number' && lv.alt < 200);
+        if (away || (lv.onGround !== true && !rolling)) { delete V.stood[key]; return 0; }
+      }
+    }
+    return rec.at;
+  } catch (e) { return 0; }
 }
 // The word for the visitor, the one both maps print: the arrived word only
 // once the airport says so (_gateInbCaptionKey, the rule of the screen own
@@ -57078,15 +57159,20 @@ function _gateVisitCapKey(row, t) {
 // where it comes from and its flight, in each language of the board pair,
 // each half one whole phrase marked with its language, as the stand label
 // beside it (_gateMapNote):
-// Arriving From Montréal · AC7994 | Provenant de Montréal · AC7994
-function _gateVisitCap(row, res) {
+// Arriving From Montréal · Trudeau · AC7994 | Provenant de Montréal · Trudeau · AC7994
+// THE BIG MAP PRINTS THE SAME WORDS IN THE SAME ORDER (_gateVisitBigCap): it
+// read its own caption order, the word, then the flight, then the raw place of
+// the feed (Arriving From | Provenant de AC7994 · Montréal | YUL), beside a
+// small map reading the word, the city and the flight.
+function _gateVisitCapParts(row) {
+  var parts = [];
   try {
-    if (!row || typeof _GATE_LBL === 'undefined') return '';
+    if (!row || typeof _GATE_LBL === 'undefined') return parts;
     var tbl = _GATE_LBL[_gateVisitCapKey(row, Date.now())];
     var ap = String(window._gateIata || '').toUpperCase();
     var picked = BoardStrings.pairLangs(langs, ap);
     var fl = String(row.flight || '').replace(/\s+/g, ''), org = String(row._locIata || '').toUpperCase();
-    var parts = [], seen = {};
+    var seen = {};
     for (var i = 0; i < picked.length && parts.length < 2; i++) {
       var w = tbl && tbl[picked[i]];
       if (!w) continue;
@@ -57094,9 +57180,34 @@ function _gateVisitCap(row, res) {
       var s = w + (city ? ' ' + city : '') + (fl ? ' · ' + fl : '');
       if (seen[s.toLowerCase()]) continue;
       seen[s.toLowerCase()] = 1;
-      parts.push(BoardStrings.half(picked[i], BoardStrings.esc(s), 'fx-unit'));
+      parts.push({ lg: picked[i], head: w + (city ? ' ' + city : ''), fl: fl, text: s });
     }
-    return parts.join(' <span class="bs-sep fx-brk">|</span> ');
+  } catch (e) { parts = []; }
+  return parts;
+}
+function _gateVisitCap(row, res) {
+  try {
+    return _gateVisitCapParts(row).map(function (p) {
+      return BoardStrings.half(p.lg, BoardStrings.esc(p.text), 'fx-unit');
+    }).join(' <span class="bs-sep fx-brk">|</span> ');
+  } catch (e) { return ''; }
+}
+// The big map chip for the visitor: those halves, each one whole phrase
+// (FIDS_FIT_RULES: .bigcraft-cap-visit, stacked when the pair will not share
+// a line), the flight in the chip own colour, and the chip read in the
+// direction of its first language.
+function _gateVisitBigCap(row) {
+  try {
+    var parts = _gateVisitCapParts(row);
+    if (!parts.length) return '';
+    var esc = BoardStrings.esc;
+    var halves = parts.map(function (p) {
+      return BoardStrings.half(p.lg, esc(p.head) + (p.fl ? (p.head ? ' · ' : '') + '<bdi class="bigcraft-cap-flt">' + esc(p.fl) + '</bdi>' : ''), 'fx-unit');
+    });
+    var lead = BoardStrings.META[parts[0].lg];
+    var rtl = !!(lead && lead.dir === 'rtl');
+    return '<div class="bigcraft-flightcap bigcraft-cap-visit"' + (rtl ? ' dir="rtl"' : '') + '>'
+      + halves.join(' <span class="bigcraft-cap-sep fx-brk">|</span> ') + '</div>';
   } catch (e) { return ''; }
 }
 // Put those words on the small map, at its top over the aeroplanes, or take
@@ -70575,6 +70686,9 @@ function _renderBigCraft(el, ctx) {
     // it; bilingual per the board pair like everything else.
     +     (function () {
             try {
+              // (another arrival landing at this door: the words of the small
+              // map, in its order, word, city, flight: _gateVisitBigCap)
+              if (ctx && ctx.vrow) { var _capV = _gateVisitBigCap(ctx.vrow); if (_capV) return _capV; }
               var _capF = (ctx && ctx.vrow) ? ctx.vrow : (ctx && ctx.out) ? (window._gateCurrentFlight || {}) : (window._gateInbound || {});
               // v23925 — the inbound's verb is the evidence's, not the clock's
               // (_gateInbCaptionKey): "Arrived From" only once the airport or a
