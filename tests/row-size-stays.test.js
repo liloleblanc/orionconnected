@@ -17,6 +17,12 @@
 // rule, opening the menu saves nothing, a save carries only the pick of the device,
 // and the worker keeps only a size the boards know.
 //
+// v24200. The board menu is for signed-in staff, and the Customize copy of a
+// browser layers over the airport look only while someone is signed in
+// (fidsDeviceLook). So a pick of this device shows while staff are signed in
+// here; a signed-out board shows the size of the airport, else the start size,
+// and a click needs a session.
+//
 // Everything here reads the real files and runs the real functions.
 
 const test = require('node:test');
@@ -39,6 +45,21 @@ function fnSource(src, name) {
   let depth = 0, j = src.indexOf('{', i);
   for (; j < src.length; j++) { if (src[j] === '{') depth++; else if (src[j] === '}' && --depth === 0) break; }
   return src.slice(i, j + 1);
+}
+// a function kept in a var (var name = function (...) { ... };)
+function varFnSource(src, name) {
+  const i = src.indexOf('var ' + name + ' = function');
+  assert.ok(i >= 0, name + ' must exist');
+  let depth = 0, j = src.indexOf('{', i);
+  for (; j < src.length; j++) { if (src[j] === '{') depth++; else if (src[j] === '}' && --depth === 0) break; }
+  return src.slice(i, j + 1) + ';';
+}
+
+// a session token as the worker issues it: role and expiry, read by fidsSession
+function token(role) {
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  return b64({ alg: 'HS256', typ: 'JWT' }) + '.' + b64({ sub: 'staff', role, iat: now, exp: now + 3600 }) + '.sig';
 }
 
 // a stand-in object that swallows every read, write and call (as the board loader does)
@@ -87,6 +108,9 @@ function board(page) {
     setCloud(c) { cloud = c; },
     setDevice(v) { if (v) B.localStorage.setItem('fids_customize_YQM', JSON.stringify(v)); else B.localStorage.removeItem('fids_customize_YQM'); },
     device() { return JSON.parse(B.localStorage.getItem('fids_customize_YQM') || 'null'); },
+    // staff sign in on this screen, and out again (v24200: the device copy applies only in between)
+    signIn() { B.localStorage.setItem('fids_token', token('admin')); assert.equal(B.fidsSignedIn(), true); },
+    signOut() { B.localStorage.removeItem('fids_token'); assert.equal(B.fidsSignedIn(), false); },
     apply() { B.applyAirportConfigToBoard('YQM'); return body.dataset.fidsLogoSize; }
   };
 }
@@ -105,6 +129,7 @@ test('the board takes the size of the airport: a TV or a stream with no copy of 
 
 test('a pick on this device stays until the airport has a newer one, then the airport wins', () => {
   const b = board();
+  b.signIn();   // a pick of this device shows while staff are signed in here (v24200)
   b.setDevice({ logoSize: 'medium', savedAt: 5000 });
   b.setCloud({ updatedAt: 5000, logoSize: 'medium' });
   assert.equal(b.apply(), 'medium');
@@ -122,6 +147,7 @@ test('a bag screen keeps its own size: a pick for the departures board is no pic
   const b = board('bids');
   b.setCloud({ updatedAt: 2000, logoSize: 'large' });
   assert.equal(b.apply(), 'small');
+  b.signIn();
   b.setDevice({ logoSize: 'medium', savedAt: 3000 });
   assert.equal(b.apply(), 'medium', 'a pick made on that screen itself still counts');
 });
@@ -141,12 +167,14 @@ function menuSave() {
   const ctx = {
     localStorage: { getItem: () => '{}', setItem() {} },
     _cuStorageKey: () => 'fids_customize_YQM', _acCurrentCode: () => 'YQM',
+    _acGetToken: () => 'tok',   // Customize saves for signed-in staff only (v24200)
     _cuReadForm: () => ({ theme: 'mist' }),
     _cuSave() { calls.save++; }, _cuCloudPush() { calls.push++; },
     applyAirportConfigToBoard() { calls.apply++; }, render() { calls.render++; },
     _cuThemeExplicitDefault: false, _cuFontExplicitDefault: false
   };
-  vm.runInNewContext('var _cuRestoring = false;' + fnSource(MENU, '_cuRestoreOnly') + fnSource(MENU, 'cuApplyAndSave')
+  // the save sends the airport what it changed (v24200), through the real _cuChangedFields
+  vm.runInNewContext('var _cuRestoring = false;' + varFnSource(MENU, '_cuChangedFields') + fnSource(MENU, '_cuRestoreOnly') + fnSource(MENU, 'cuApplyAndSave')
     + ';this.restore = _cuRestoreOnly; this.save = cuApplyAndSave; this.flag = function () { return _cuRestoring; };', ctx);
   return { ctx, calls };
 }
@@ -209,6 +237,7 @@ test('a click is saved with its own save, and only a click sends a size to the a
     const seen = {};
     const ctx = {
       _cuCurrentSize: '', _cuSizeClicked: false, _cuSizePush: false,
+      _acGetToken: () => 'tok',   // signed in: a click needs a session (v24200)
       _cuLightSize() {}, _applyLogoSize() {}, _cuOnBags: () => onBags,
       cuApplyAndSave() { seen.clicked = ctx._cuSizeClicked; seen.push = ctx._cuSizePush; }
     };
@@ -272,6 +301,66 @@ test('a click is saved with its own save, and only a click sends a size to the a
   const out = push('', true, look);
   assert.equal(out.sent.length, 0, 'signed out: nothing goes to the airport');
   assert.equal(out.flag, false, 'and a signed-out click is not sent later by the next signed-in save');
+});
+
+// v24200 — THE ROW SIZE FOLLOWS THE SIGNED-IN RULE. applyAirportConfigToBoard hands
+// _fidsRowSize the device layer of the rest of the look (fidsDeviceLook), which is
+// empty on a signed-out board, so a visitor sees the size of the airport, else the
+// start size. A click needs a session, and a size an operator clicked (the worker
+// refuses the push) is not sent later by an admin save or Publish on that screen.
+test('signed out, the row size is the size of the airport: no copy of this device and no click of this screen sets it', () => {
+  // the real board: the pick of this device waits for staff, and nothing of it is deleted
+  const b = board();
+  b.setDevice({ logoSize: 'large', savedAt: 9000 });
+  b.setCloud({ updatedAt: 5000, logoSize: 'medium' });
+  assert.equal(b.apply(), 'medium', 'signed out: the airport size, though this device holds a newer pick');
+  assert.equal(b.device().logoSize, 'large', 'the pick is kept for staff, not deleted');
+  b.signIn();
+  assert.equal(b.apply(), 'large', 'signed in: the pick of this device');
+  b.signOut();
+  assert.equal(b.apply(), 'medium', 'signed out again: the airport size');
+  b.setCloud({ updatedAt: 5000 });
+  assert.equal(b.apply(), 'small', 'no airport size: the start size, never the device copy');
+  // a bag screen: its own pick while staff are signed in, the start size for visitors
+  const g = board('bids');
+  g.setDevice({ logoSize: 'medium', savedAt: 3000 });
+  g.setCloud({ updatedAt: 2000, logoSize: 'large' });
+  assert.equal(g.apply(), 'small', 'signed out: the start size');
+  g.signIn();
+  assert.equal(g.apply(), 'medium');
+
+  // a click on a signed-out screen sets nothing and leaves nothing waiting to be sent
+  const seen = { applied: [], lit: [], saves: 0 };
+  const c = {
+    _cuCurrentSize: '', _cuSizeClicked: false, _cuSizePush: false, _acGetToken: () => null,
+    _cuLightSize(s) { seen.lit.push(s); }, _applyLogoSize(s) { seen.applied.push(s); }, _cuOnBags: () => false,
+    cuApplyAndSave() { seen.saves++; }
+  };
+  vm.runInNewContext(fnSource(MENU, 'cuSetSize') + ';cuSetSize("large");', c);
+  assert.deepEqual(seen, { applied: [], lit: [], saves: 0 }, 'signed out: the rows keep the airport size');
+  assert.equal(c._cuCurrentSize, '');
+  assert.equal(c._cuSizePush, false, 'no size waits for the next signed-in save');
+
+  // an operator clicks a size: the airport is not sent it, then or later
+  const sent = [], notes = [];
+  const p = {
+    role: 'operator', _acGetToken: () => 'tok', _cuSyncNote: (k) => notes.push(k), _cuSizePush: true,
+    setTimeout: (fn) => { fn(); return 1; }, clearTimeout() {},
+    localStorage: { getItem: () => null, setItem() {} },
+    _AC_WORKER_URL: 'https://worker.test', console: { log() {}, warn() {} },
+    _acFetch: (url, opts) => { sent.push(JSON.parse(opts.body)); return new Promise(() => {}); }
+  };
+  p.fidsSignedInRole = () => p.role;
+  vm.runInNewContext('var _cuCloudTimer = null;' + fnSource(MENU, '_cuCloudPush') + ';this.push = _cuCloudPush;', p);
+  p.push('YQM', { logoSize: 'large' });
+  assert.equal(sent.length, 0, 'the worker refuses an operator: nothing is sent');
+  assert.deepEqual(notes, ['notAdmin']);
+  assert.equal(p._cuSizePush, false, 'and the click is dropped like a signed-out one');
+  p.role = 'admin';   // an admin signs in on this screen and publishes the look kept here
+  p.push('YQM', { theme: 'mist', logoSize: 'large' });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].theme, 'mist');
+  assert.equal('logoSize' in sent[0], false, 'the size the operator clicked is not sent with it');
 });
 
 test('the menu lights the size the board shows and never sets the board by painting', () => {

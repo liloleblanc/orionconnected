@@ -2745,8 +2745,10 @@ function _cuCloudPush(code, prefs) {
   try {
     if (!_acGetToken()) { _cuSizePush = false; _cuSyncNote('local'); return; }   // not signed in → local only
     // v24200 — the airport look is saved by an admin (the worker refuses any
-    // other role): an operator is told so, and nothing is sent.
-    if (typeof fidsSignedInRole === 'function' && fidsSignedInRole() !== 'admin') { _cuSyncNote('notAdmin'); return; }
+    // other role): an operator is told so, and nothing is sent. A size the
+    // operator clicked is dropped like a signed-out one, so a later admin save
+    // or Publish on this screen does not send it (_cuSizePush).
+    if (typeof fidsSignedInRole === 'function' && fidsSignedInRole() !== 'admin') { _cuSizePush = false; _cuSyncNote('notAdmin'); return; }
     if (_cuCloudTimer) clearTimeout(_cuCloudTimer);
     _cuCloudTimer = setTimeout(function () {
       _cuCloudTimer = null;
@@ -3838,6 +3840,11 @@ var _cuSizeClicked = false;   // v24199 — true only while the save of a size c
 var _cuSizePush = false;      // v24199 — a size was clicked since the last push to the airport
 
 function cuSetSize(size) {
+  // v24200 — staff only, like every Customize save (cuApplyAndSave). A
+  // signed-out board takes its row size from the airport, then the start size
+  // (_fidsRowSize), so a click there neither sets the rows nor leaves a size
+  // waiting to be sent (_cuSizePush) by the next signed-in save.
+  if (!_acGetToken()) return;
   _cuCurrentSize = size || '';
   _cuLightSize(_cuCurrentSize);
   _applyLogoSize(_cuCurrentSize);
