@@ -1094,9 +1094,10 @@ body:not(.sidebar-open) #fidsBoard {
    airport button, Background and Font, the airport search, the languages,
    the view mode, the orientation, Copy Screen URL, the FIDS/GIDS/BIDS pills
    and the second gate list (each repeats a visitor control), and the status
-   on the right. The visitor bar is for a screen over 700 px wide, where the
-   sections are built: at 700 px and under, a signed-out page draws no bar
-   and no hot zone, as before.
+   on the right. The visitor bar is for a screen over 700 px wide (its
+   sections are built at any width, so a window made wider has all of it):
+   at 700 px and under, a signed-out page draws no bar and no hot zone, as
+   before.
    Nothing else of the menu is drawn for a visitor: the airport panel, the
    console, the gate override panel, the added-flight dialog and the dialogs
    the menu opens (media picker, media framing, custom backgrounds). Not drawn

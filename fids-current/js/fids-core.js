@@ -764,6 +764,24 @@ function fidsDayNight(iata) {
     return (dn && typeof dn === 'object') ? dn : null;
   } catch (e) { return null; }
 }
+// v24200 (review) — THE BAG SCREENS KEEP THEIR ROW SIZE WHEN STAFF SIGN OUT.
+// A bag screen keeps the size picked on it (its belt rows are 68, 98 and 132
+// px, so a size picked for the departures board is no pick for it). That pick
+// lived in the Customize copy of this browser, which shows only while someone
+// is signed in (fidsDeviceLook), so a wall screen went back to the start size
+// as soon as staff signed out. An editor click on a bag screen is also kept
+// under fids_bag_size_IATA now, signed for like the Day and night schedule
+// (fidsDeviceMark, written by _cuSaveBagSize in menu.js), and the board reads
+// it when the copy shown names no size: signed out, or after a newer airport
+// save took the size out of the copy. A value nobody signed for, or a size the
+// boards do not know, is no size.
+function fidsBagRowSize(iata) {
+  var k = String(iata || '').toUpperCase();
+  if (!k) return null;
+  var v = null;
+  try { v = fidsDeviceValue('fids_bag_size_' + k); } catch (e) { v = null; }
+  return (v === 'small' || v === 'medium' || v === 'large') ? v : null;
+}
 // How long a gate override or an added flight applies: FIDS_FLIGHT_KEEP_MS
 // past the latest time known for its flight, the schedule, a revised time, or
 // now when that is later. An override saved late in the evening for a flight
@@ -1715,8 +1733,26 @@ function returnToLobby() {
 // closes the airport panel, the airport search lists, every open dropdown of
 // the bar and the console together. Only with none of them open does it go
 // back to the picker, as before.
+// v24200 (review) — ESC NEVER TAKES A VISITOR OFF THE BOARD. In the search
+// box of the bar or the Find a Flight field, Esc empties that field and
+// leaves it, and does nothing else. With nobody signed in it closes what is
+// open and stays, also when nothing is: the picker is for staff, who keep
+// the old way. An airport search list counts as open only when a reader can
+// see it: the list of the Board section has no inline display until the
+// first click on the page, and Esc took that for an open list, so the first
+// press after load did nothing.
 function _fidsEscape(e) {
   if (e.key !== 'Escape') return;
+  const t = e.target;
+  if (t && (t.id === 'searchInput' || t.id === 'menuFlightSearch')) {
+    if (t.id === 'searchInput' && typeof clearSearch === 'function') clearSearch();
+    else {
+      t.value = '';
+      if (typeof menuSearchFlight === 'function') menuSearchFlight();
+    }
+    if (typeof t.blur === 'function') t.blur();
+    return;
+  }
   let closed = false;
 
   // 1) Close ctrl airport panel if open
@@ -1725,10 +1761,10 @@ function _fidsEscape(e) {
     apPanel.classList.add('hidden');
     closed = true;
   }
-  // 2) Close any open autocomplete dropdown
+  // 2) Close any open autocomplete dropdown (one that shows: displayed, with a height)
   ['apDropdown','apDropdownCtrl','apDropdownMenu'].forEach(id => {
     const dd = document.getElementById(id);
-    if (dd && dd.style.display !== 'none') { dd.style.display='none'; closed=true; }
+    if (dd && dd.style.display !== 'none' && dd.offsetHeight > 0) { dd.style.display='none'; closed=true; }
   });
   // 3) Close every open dropdown of the menu bar (menubar.js)
   document.querySelectorAll('.mbar-group.open').forEach(g => { g.classList.remove('open'); closed = true; });
@@ -1739,8 +1775,8 @@ function _fidsEscape(e) {
     closed = true;
   }
   if (closed) return;
-  // 5) Nothing was open: go back to picker
-  returnToLobby();
+  // 5) Nothing was open: staff go back to the picker; a visitor stays
+  if (typeof fidsSignedIn === 'function' && fidsSignedIn()) returnToLobby();
 }
 document.addEventListener('keydown', _fidsEscape);
 
@@ -5570,13 +5606,10 @@ function changeScreenType(val) {
   //
   // Fixed where the value changes, not where it is displayed, so any future
   // copy of this state syncs for free.
+  // v24200 (review) — the pills and the console label are staff controls of
+  // the menu, so menu.js paints them (_menuSyncDisplay)
   try {
-    ['main', 'gate', 'baggage'].forEach(function (t) {
-      var _pill = document.getElementById('smDisplay_' + t);
-      if (_pill) _pill.classList.toggle('active', t === val);
-    });
-    var _dLabel = document.getElementById('menuDisplayLabel');
-    if (_dLabel) _dLabel.textContent = ({ main: 'FIDS', gate: 'GIDS', baggage: 'BIDS' })[val] || 'FIDS';
+    if (typeof _menuSyncDisplay === 'function') _menuSyncDisplay(val);
   } catch (e) {}
   // Survive the self-update reloads: a screen put into gate/baggage mode via
   // the MENU (no URL param) was being dumped back to the main board on every
@@ -5690,6 +5723,76 @@ function _fidsPinnedSub(kind) {
   } catch (e) { return null; }
 }
 
+// v24200 (review) — THE WORDS OF THE VISITOR BAR. A visitor (nobody signed
+// in) uses part of the menu bar: the screen type, the gate or belt list, the
+// search box, Find a Flight and the Show only filters. Its words are store
+// words in the language the board leads with, French first at a Quebec
+// airport: the first language of the pair the fixed labels of the board
+// show, the one data-i18n-one fills in the markup and BoardStrings.loaderLine
+// gives the gate number of gids.html. Never the rotation, so a control does
+// not change its words while a visitor uses it. The words are painted again
+// when the languages change (BoardStrings.langsChanged, onLangs below).
+// menu.js and menubar.js take their visitor words from here and from the
+// markup, so the guard reads every one of them.
+function fidsBarLang() {
+  try { return BoardStrings.bootLangs()[0] || 'en'; } catch (e) { return 'en'; }
+}
+// A gate or belt of the list (#subScreenSel): GATE 4, BELT 2, in capitals,
+// as gids.html titles its gate while it loads
+function fidsBarSubName(belt, n) {
+  try {
+    return (belt ? BoardStrings.loaderLine('appBelt', true) : BoardStrings.loaderLine('gateWord', true)) + ' ' + n;
+  } catch (e) { return String(n); }
+}
+// The Show only filters: the first option of a list, or one terminal
+function fidsBarFilterWord(kind, value) {
+  try {
+    var l = fidsBarLang();
+    if (kind === 'terminal') return value ? BoardStrings.bs('terminal', l) + ' ' + value : BoardStrings.bs('barAnyTerminal', l);
+    if (kind === 'airline') return BoardStrings.bs('barAnyAirline', l);
+  } catch (e) {}
+  return '';
+}
+// A Find a Flight result: its direction (DEP, ARR) and where it is (Gate 4,
+// Terminal 1 · Belt 4, Belt 2, or none yet), escaped for markup
+function fidsBarResult(dir, gate, belt) {
+  var out = { tag: '', where: '', none: false };
+  try {
+    var B = BoardStrings, l = fidsBarLang();
+    out.tag = fidsEscHtml((dir === 'dep' ? B.bs('appDepShort', l) : B.bs('appArrShort', l)).toLocaleUpperCase(B.intl(l)));
+    if (dir === 'dep') {
+      if (gate) out.where = fidsEscHtml(B.bs('gateWord', l) + ' ' + gate);
+      else { out.where = fidsEscHtml(B.bs('barNoGateYet', l)); out.none = true; }
+    } else if (belt) {
+      var m = String(belt).match(/^(\w+)-(.+)$/);
+      out.where = fidsEscHtml(m ? B.bs('terminal', l) + ' ' + m[1] + ' · ' + B.bs('appBelt', l) + ' ' + m[2] : B.bs('appBelt', l) + ' ' + belt);
+    } else { out.where = fidsEscHtml(B.bs('barNoBeltYet', l)); out.none = true; }
+  } catch (e) {}
+  return out;
+}
+// Find a Flight finds nothing: the words the board says it with, the query
+// escaped for markup
+function fidsBarNoMatch(q) {
+  try { return BoardStrings.fmt('noResultsFor', fidsBarLang(), { Q: q }); } catch (e) { return ''; }
+}
+// The note a picked flight gives when it has no gate or belt yet (text)
+function fidsBarNotYet(dir, flight, city) {
+  try {
+    var l = fidsBarLang(), f = { FLIGHT: flight, CITY: city };
+    return dir === 'dep' ? BoardStrings.fmt('barNoGateToast', l, f, true) : BoardStrings.fmt('barNoBeltToast', l, f, true);
+  } catch (e) { return ''; }
+}
+// The gate or belt list again in the languages of the board, when they change
+function _fidsSubRelabel() {
+  var sel = document.getElementById('subScreenSel');
+  if (!sel || !sel.options) return;
+  for (var i = 0; i < sel.options.length; i++) {
+    var o = sel.options[i];
+    if (o && o._fidsSubN != null) o.textContent = fidsBarSubName(o._fidsSubBelt, o._fidsSubN);
+  }
+}
+try { if (typeof BoardStrings !== 'undefined' && BoardStrings.onLangs) BoardStrings.onLangs(_fidsSubRelabel); } catch (e) {}
+
 function updateSubScreens() {
   const subSel = document.getElementById('subScreenSel');
   const oldVal = subSel.value;
@@ -5791,7 +5894,7 @@ function updateSubScreens() {
     }
   }
   if (!locations.length) {
-    subSel.innerHTML = '<option value="">N/A</option>';
+    subSel.innerHTML = '<option value="">\u2014</option>';
     subScreenVal = '';
     return;
   }
@@ -5801,11 +5904,14 @@ function updateSubScreens() {
     // Gate screens use "GATE x"; BIDS uses "BELT x".
     // Belt keys may be terminal-composed ("1-4") — strip the prefix for
     // display since BIDS shows flights from one terminal at a time.
+    // v24200 (review) — in the language the board leads with (fidsBarSubName),
+    // painted again when the languages change (_fidsSubRelabel)
     if (isBag) {
       const _m = String(loc).match(/^(\w+)-(.+)$/);
-      opt.textContent = 'BELT ' + (_m ? _m[2] : loc);
+      opt._fidsSubBelt = true; opt._fidsSubN = (_m ? _m[2] : loc);
+      opt.textContent = fidsBarSubName(true, opt._fidsSubN);
     }
-    else if (useGate) opt.textContent = 'GATE ' + loc;
+    else if (useGate) { opt._fidsSubBelt = false; opt._fidsSubN = loc; opt.textContent = fidsBarSubName(false, loc); }
     else if (_byFlight) {
       // v24143 — "AC8215 · Montréal": the flight and its city, from the row
       // and the city names the boards already use (_cityForIata).
@@ -50113,10 +50219,15 @@ function applyAirportConfigToBoard(iata) {
   // again at the end of this function.
   // The bag screens keep the size of their own device: their belt rows are
   // 68, 98 and 132 px, and a size picked for the departures board is no pick
-  // for them.
+  // for them. v24200 (review) — when the copy shown names no size (nobody
+  // signed in, or a newer airport save took it out), the size an editor saved
+  // for this bag screen (fidsBagRowSize), before the start size.
   try {
     var _onBags = !!(document.body && document.body.dataset && document.body.dataset.page === 'bids');
     var _rowSz = _fidsRowSize(iata, _userCfg, _onBags ? null : _adminCfg);
+    if (_onBags && !(_userCfg && /^(small|medium|large)$/.test(String(_userCfg.logoSize || '')))) {
+      _rowSz = fidsBagRowSize(iata) || _rowSz;
+    }
     if (document.body.dataset.fidsLogoSize !== _rowSz) {
       document.body.dataset.fidsLogoSize = _rowSz;
       if (typeof _fidsDestColumn === 'function') _fidsDestColumn();
@@ -68453,66 +68564,6 @@ function buildDestInfoSlide(info, type, cityName) {
       + '</div></div></div>';
   }
   return html;
-}
-
-// ── FLIGHT SEARCH (sidebar menu) ─────────────────────────────────────
-async function menuSearchFlight() {
-  var raw = (document.getElementById('menuFlightSearch') || {}).value;
-  if (!raw) return;
-  var rd = document.getElementById('menuFlightResult');
-  var empty = document.getElementById('menuFlightEmpty');
-  if (!rd) return;
-  if (empty) empty.style.display = 'none';
-  rd.style.display = 'block';
-  rd.innerHTML = '<div style="color:#a1a1aa;font-size:12px;padding:8px 0;">Searching...</div>';
-
-  var match = raw.trim().match(/^([A-Za-z]{2})\s*(\d{1,5})$/);
-  if (!match) {
-    rd.innerHTML = '<div style="color:#a1a1aa;font-size:12px;padding:8px 0;">Enter a valid flight number (e.g. AC 854)</div>';
-    return;
-  }
-  var carrier = match[1].toUpperCase(), num = match[2];
-  var today = new Date().toISOString().split('T')[0];
-  var proxy = typeof FIDS_PROXY !== 'undefined' ? FIDS_PROXY : 'https://fids-proxy.n-leblanc1984.workers.dev';
-
-  try {
-    var res = await fetch(proxy + '/flights/number/' + carrier + '/' + num + '/' + today);
-    if (!res.ok) throw new Error('Not found');
-    var flights = await res.json();
-    if (!flights || flights.length === 0) {
-      rd.innerHTML = '<div style="color:#a1a1aa;font-size:12px;">No results for ' + carrier + ' ' + num + ' today.</div>';
-      return;
-    }
-    var html = '';
-    for (var i = 0; i < flights.length; i++) {
-      var f = flights[i];
-      var dep = f.departure || {}, arr = f.arrival || {};
-      var depTime = dep.scheduledTime ? dep.scheduledTime.substring(11,16) : '--:--';
-      var arrTime = arr.scheduledTime ? arr.scheduledTime.substring(11,16) : '--:--';
-      var origin = dep.airport ? (dep.airport.name || dep.airport.iata || '?') : '?';
-      var dest = arr.airport ? (arr.airport.name || arr.airport.iata || '?') : '?';
-      var st = (f.status || 'Unknown').toLowerCase();
-      var sc = '#71717a', sl = (f.status||'UNKNOWN').toUpperCase();
-      if (st.indexOf('landed') !== -1 || st.indexOf('arrived') !== -1) sc = '#16a34a';
-      else if (st.indexOf('active') !== -1 || st.indexOf('en route') !== -1) sc = '#2563eb';
-      else if (st.indexOf('delayed') !== -1) sc = '#dc2626';
-      // the row tile of the carrier, a file of ours, where it has one: no outside host
-      var lc = (typeof IATA_TO_TILE_ICAO !== 'undefined' && IATA_TO_TILE_ICAO[String(carrier || '').toUpperCase()]) || '';
-      html += '<div class="sm-flight-card">'
-        + (lc ? '<img class="sm-flight-logo" src="/logos/airline-tiles/' + lc + '.svg" onerror="this.style.display=\'none\'">' : '')
-        + '<div class="sm-flight-info">'
-        + '<div class="sm-flight-num">' + carrier + ' ' + num + '</div>'
-        + '<div class="sm-flight-route">' + origin + ' → ' + dest + '</div>'
-        + '</div>'
-        + '<div class="sm-flight-time">'
-        + '<div class="sm-flight-time-val">' + depTime + ' → ' + arrTime + '</div>'
-        + '<div class="sm-flight-status" style="color:' + sc + ';">' + sl + '</div>'
-        + '</div></div>';
-    }
-    rd.innerHTML = html;
-  } catch(e) {
-    rd.innerHTML = '<div style="color:#a1a1aa;font-size:12px;">No results for ' + carrier + ' ' + num + '.</div>';
-  }
 }
 
 

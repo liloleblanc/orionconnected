@@ -2905,10 +2905,12 @@ function staticText(html) {
   const out = [];
   // the real <body>, not the word inside a comment
   const blanked = html.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));
-  const bodyAt = blanked.search(/<body\b/i);
+  let bodyAt = blanked.search(/<body\b/i);
+  // v24200 — a fragment (no <html>, no <body>: menu.html, which menu.js puts
+  // into every board) is body content from its first line
+  if (bodyAt < 0 && !/<html\b/i.test(blanked)) bodyAt = 0;
   if (bodyAt < 0) return out;
   const stack = [];
-  let i = bodyAt;
   const re = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][\w-]*)([^>]*?)(\/?)>|([^<]+)/g;
   re.lastIndex = bodyAt;
   let m;

@@ -1,11 +1,11 @@
 <!-- ═══ MENU TRIGGER ═══ -->
-<button id="menuTrigger" class="menu-trigger show" onclick="openOverlayMenu()" title="Settings (ESC)">⚙</button>
+<button id="menuTrigger" class="menu-trigger show" data-operator onclick="openOverlayMenu()" title="Settings (ESC)">⚙</button>
 
 <!-- ═══ FIDS CONSOLE — Settings Panel v218.99 ═══ -->
 <div id="overlayMenu" class="settings-sidebar">
 
   <!-- Header -->
-  <div class="sm-header">
+  <div class="sm-header" data-operator>
     <div class="sm-header-left">
       <div class="sm-header-title">FIDS Console</div>
       <div id="menuBadge" class="sm-header-badge demo">DEMO</div>
@@ -17,7 +17,7 @@
   </div>
 
   <!-- Status strip -->
-  <div class="sm-status">
+  <div class="sm-status" data-operator>
     <div>
       <span class="sm-status-dot" id="menuDot" style="background:#fbbf24;"></span>
       <span id="menuModeLabel" class="sm-status-val">DEMO</span>
@@ -30,7 +30,7 @@
   <div class="sm-body">
 
     <!-- Nav rail -->
-    <div class="sm-tabs">
+    <div class="sm-tabs" data-operator>
       <div class="sm-section-label">DISPLAY</div>
       <button class="sm-tab active" data-tab="display" onclick="smSwitchTab('display')">Display</button>
       <button class="sm-tab" data-tab="search" onclick="smSwitchTab('search')">Search</button>
@@ -53,8 +53,8 @@
          menubar.js makes a section marked so a visitor dropdown. -->
     <div id="smTab_display" class="sm-tab-content active mbar-visitor">
 
-      <div class="sm-label">Airport</div>
-      <div style="position:relative;margin-bottom:8px;">
+      <div class="sm-label" data-operator>Airport</div>
+      <div data-operator style="position:relative;margin-bottom:8px;">
         <input class="sm-input" id="menuApInput" placeholder="Search airport name or code…"
                autocomplete="off" spellcheck="false"
                oninput="apAutoSearch(this.value,'menu')"
@@ -62,8 +62,8 @@
         <div id="apDropdownMenu" class="sm-dropdown"></div>
       </div>
 
-      <div class="sm-label">Display Type</div>
-      <div class="sm-pills" style="margin-bottom:10px;">
+      <div class="sm-label" data-operator>Display Type</div>
+      <div class="sm-pills" data-operator style="margin-bottom:10px;">
         <button class="sm-pill active" id="smDisplay_main" onclick="menuChangeDisplay('main')">FIDS</button>
         <button class="sm-pill" id="smDisplay_gate" onclick="menuChangeDisplay('gate')">GIDS</button>
         <button class="sm-pill" id="smDisplay_baggage" onclick="menuChangeDisplay('baggage')">BIDS</button>
@@ -77,8 +77,8 @@
            Pick one or two — the second click adds, a third replaces the
            oldest. The cap lives in toggleLang() so it holds however the value
            is set, not just from these buttons. -->
-      <div class="sm-label">Languages <span style="opacity:.6;font-weight:600;">— pick 1 or 2</span></div>
-      <div class="sm-pills" id="smLangPills" style="margin-bottom:10px;flex-wrap:wrap;">
+      <div class="sm-label" data-operator>Languages <span style="opacity:.6;font-weight:600;">— pick 1 or 2</span></div>
+      <div class="sm-pills" id="smLangPills" data-operator style="margin-bottom:10px;flex-wrap:wrap;">
         <button class="sm-pill" id="menuLang_en" onclick="menuToggleLang('en')">EN</button>
         <button class="sm-pill" id="menuLang_fr" onclick="menuToggleLang('fr')">FR</button>
         <button class="sm-pill" id="menuLang_es" onclick="menuToggleLang('es')">ES</button>
@@ -90,13 +90,13 @@
         <button class="sm-pill" id="menuLang_ar" onclick="menuToggleLang('ar')">العربية</button>
       </div>
 
-      <div id="smSubScreenWrap" style="display:none;">
+      <div id="smSubScreenWrap" data-operator style="display:none;">
         <div class="sm-label">Gate / Carousel</div>
         <select class="sm-select" id="menuSubScreen" onchange="menuChangeSubScreen(this.value)"></select>
       </div>
 
-      <div class="sm-label">View Mode</div>
-      <div class="sm-pills">
+      <div class="sm-label" data-operator>View Mode</div>
+      <div class="sm-pills" data-operator>
         <button class="sm-pill" id="menuMode_dep" onclick="menuSetViewMode('dep')">Departures</button>
         <button class="sm-pill" id="menuMode_arr" onclick="menuSetViewMode('arr')">Arrivals</button>
         <button class="sm-pill active" id="menuMode_rotate" onclick="menuSetViewMode('rotate')">Rotate</button>
@@ -108,14 +108,14 @@
            control still WRITES that URL (address bar, via replaceState),
            so 'Copy Screen URL' hands you exactly what to paste into the
            next kiosk. -->
-      <div class="sm-label" style="margin-top:16px;">Orientation</div>
-      <div class="sm-pills" style="margin-bottom:10px;">
+      <div class="sm-label" data-operator style="margin-top:16px;">Orientation</div>
+      <div class="sm-pills" data-operator style="margin-bottom:10px;">
         <button class="sm-pill active" id="menuRot_0"   onclick="menuSetOrientation('0')">Auto</button>
         <button class="sm-pill"        id="menuRot_up"  onclick="menuSetOrientation('up')">Force Upright</button>
         <button class="sm-pill"        id="menuRot_90"  onclick="menuSetOrientation('90')">Turned ↻</button>
         <button class="sm-pill"        id="menuRot_270" onclick="menuSetOrientation('270')">Turned ↺</button>
       </div>
-      <div style="font-size:11px;color:#9ca3af;margin:-4px 0 12px;line-height:1.4;">
+      <div data-operator style="font-size:11px;color:#9ca3af;margin:-4px 0 12px;line-height:1.4;">
         <b>Auto</b> — the board works out its own shape. Right for nearly every screen.<br>
         <b>Force Upright</b> — the screen IS portrait but the board didn't notice. Use this
         if an upright monitor is still showing the wide layout.<br>
@@ -123,7 +123,7 @@
         set to landscape.
       </div>
 
-      <div class="sm-label mbar-visitor">Show Only</div>
+      <div class="sm-label mbar-visitor" data-i18n="barShowOnly" data-i18n-one>Show only</div>
       <div class="sm-field mbar-visitor" style="margin-bottom:8px;">
         <select class="sm-select" id="menuFilterTerminal" onchange="menuSetScreenFilter('terminal', this.value)"></select>
       </div>
@@ -132,18 +132,18 @@
       </div>
       <div class="sm-field mbar-visitor" style="margin-bottom:8px;">
         <select class="sm-select" id="menuFilterRegion" onchange="menuSetScreenFilter('region', this.value)">
-          <option value="">All traffic</option>
-          <option value="dom">Domestic only</option>
-          <option value="trans">Transborder only</option>
-          <option value="intl">International only</option>
-          <option value="dom,trans">Domestic + Transborder</option>
+          <option value="" data-i18n="barAllFlights" data-i18n-one>All flights</option>
+          <option value="dom" data-i18n="barDomOnly" data-i18n-one>Domestic only</option>
+          <option value="trans" data-i18n="barTransOnly" data-i18n-one>Transborder only</option>
+          <option value="intl" data-i18n="barIntlOnly" data-i18n-one>International only</option>
+          <option value="dom,trans" data-i18n="barDomTrans" data-i18n-one>Domestic and transborder</option>
         </select>
       </div>
       <div class="sm-pills mbar-visitor" style="margin-bottom:6px;">
-        <button class="sm-pill" onclick="menuCopyScreenUrl()" id="menuCopyUrlBtn">Copy Screen URL</button>
-        <button class="sm-pill mbar-visitor" onclick="menuClearScreenFilters()">Clear Filters</button>
+        <button class="sm-pill" data-operator onclick="menuCopyScreenUrl()" id="menuCopyUrlBtn">Copy Screen URL</button>
+        <button class="sm-pill mbar-visitor" onclick="menuClearScreenFilters()" data-i18n="barClearFilters" data-i18n-one>Clear filters</button>
       </div>
-      <div style="font-size:11px;color:#9ca3af;line-height:1.4;">
+      <div data-operator style="font-size:11px;color:#9ca3af;line-height:1.4;">
         Filters apply to this screen straight away. Paste the copied URL into another
         kiosk to set it up the same way.
       </div>
@@ -152,22 +152,20 @@
 
     <div id="smTab_search" class="sm-tab-content mbar-visitor">
 
-      <div class="sm-label mbar-visitor">Find a Flight</div>
+      <div class="sm-label mbar-visitor" data-i18n="barFindFlight" data-i18n-one>Find a flight</div>
       <div class="sm-field mbar-visitor" style="margin-bottom:8px;">
-        <input class="sm-input" id="menuFlightSearch" placeholder="Try: AC1606 · 1606 · AC · Toronto · YYZ"
+        <input class="sm-input" id="menuFlightSearch" placeholder="Find your flight — number or city" data-i18n="appFindFlight" data-i18n-one data-i18n-attr="placeholder"
                autocomplete="off" spellcheck="false"
                oninput="menuSearchFlight()" onkeydown="if(event.key==='Enter')menuSearchPickFirst()">
       </div>
-      <div class="mbar-visitor" style="font-size:11px;color:#9ca3af;margin-bottom:8px;line-height:1.4;">
-        Searches today's departures and arrivals. Click a result to jump to its gate or carousel.
-      </div>
+      <div class="mbar-visitor" data-i18n="barFindHelp" data-i18n-one style="font-size:11px;color:#9ca3af;margin-bottom:8px;line-height:1.4;">Searches today’s departures and arrivals. Click a result to open its gate or belt.</div>
 
       <div id="menuFlightResult" class="mbar-visitor" style="margin-top:8px;"></div>
-      <div id="menuFlightEmpty" class="sm-empty mbar-visitor">Start typing to find a flight.</div>
+      <div id="menuFlightEmpty" class="sm-empty mbar-visitor" data-i18n="barFindEmpty" data-i18n-one>Start typing to find a flight.</div>
 
     </div>
 
-    <div id="smTab_customize" class="sm-tab-content">
+    <div id="smTab_customize" class="sm-tab-content" data-operator>
 
       <!-- v24200 — the Access Level lock (what a screen showed when nobody was
            signed in) is gone: signed out, the menu shows nothing at all, and
@@ -553,7 +551,7 @@
 
     </div>
 
-    <div id="smTab_airport" class="sm-tab-content">
+    <div id="smTab_airport" class="sm-tab-content" data-operator>
 
       <!-- ── DRY DOCK ────────────────────────────────────────────────────
            Airports being integrated or repaired. Docked means "not offered":
@@ -726,7 +724,7 @@
       <div id="acFlash" style="display:none;margin-top:12px;padding:8px 10px;border-radius:4px;font-size:12px;"></div>
     </div>
 
-    <div id="smTab_media" class="sm-tab-content">
+    <div id="smTab_media" class="sm-tab-content" data-operator>
 
       <!-- Sub-tab strip -->
       <div style="display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid #374151;padding-bottom:8px;">
@@ -919,7 +917,7 @@
     </div>
 
     <!-- ── USERS (admin only) ──────────────────────────────────────────── -->
-    <div id="smTab_users" class="sm-tab-content">
+    <div id="smTab_users" class="sm-tab-content" data-operator>
       <div class="sm-label">User Accounts</div>
       <div style="font-size:11px;color:#9ca3af;margin-bottom:12px;line-height:1.5;">
         <b style="color:#e5e7eb;">Manager</b> can change look, layout &amp; live-data settings — but not manage users or reset.
@@ -954,7 +952,7 @@
   </div>
 
   <!-- Footer -->
-  <div class="sm-footer">
+  <div class="sm-footer" data-operator>
     <div class="sm-footer-left">
       <button class="sm-back-btn" onclick="closeOverlayMenu()">← Back to Display</button>
       <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="menuGoToPicker()">Picker</button>

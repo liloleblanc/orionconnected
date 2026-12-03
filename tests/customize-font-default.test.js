@@ -58,7 +58,7 @@ function panel({ code = 'ORD', stored = {}, pickerValue = '', formFont } = {}) {
   const picker = { value: pickerValue };
   const names = Object.keys(env);
   const hooks = new Function(...names,
-    'var _AC_WORKER_URL = "https://worker.test"; var _cuCloudTimer = null;\n' +
+    'var _AC_WORKER_URL = "https://worker.test"; var _cuCloudTimer = null, _cuCloudPending = null;\n' +
     'var applyAirportConfigToBoard, render;\n' +
     CLOUD_PUSH + '\n' + APPLY_AND_SAVE + '\n' + FONT_CHANGED + '\n' +
     'return { cuFontChanged: cuFontChanged, cuApplyAndSave: cuApplyAndSave };',

@@ -25,6 +25,11 @@
     container.innerHTML = html;
     // Insert before first child so the menu trigger/sidebar wrap the board
     document.body.insertBefore(container, document.body.firstChild);
+    // v24200 (review) — the words a visitor reads in it (Board, Search) from
+    // the store, in the lead language of the board, as the boards fill their
+    // own markup at load (BoardStrings.applyStatic); a change of the languages
+    // paints them again with the rest of the page (BoardStrings.langsChanged)
+    try { if (typeof BoardStrings !== 'undefined' && BoardStrings.applyStatic) BoardStrings.applyStatic(container); } catch (e) {}
     // Initialize after insertion — menu elements now exist
     if (typeof _syncMenu === 'function') _syncMenu();
     if (typeof smRenderPresets === 'function') smRenderPresets();
@@ -1088,12 +1093,21 @@ function closeOverlayMenu() {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // SYNC MENU STATE WITH BOARD
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function _syncMenu() {
-  // Display type pills
+// v24200 (review) — the display-type pills and the console label of the
+// screen type, staff controls: painted here, for _syncMenu and for
+// changeScreenType (fids-core.js) when the type changes
+function _menuSyncDisplay(val) {
   ['main','gate','baggage'].forEach(function(t) {
     var btn = document.getElementById('smDisplay_' + t);
-    if (btn) btn.classList.toggle('active', (typeof screenType !== 'undefined' ? screenType : 'main') === t);
+    if (btn) btn.classList.toggle('active', val === t);
   });
+  var dLabel = document.getElementById('menuDisplayLabel');
+  if (dLabel) dLabel.textContent = ({ main: 'FIDS', gate: 'GIDS', baggage: 'BIDS' })[val] || 'FIDS';
+}
+
+function _syncMenu() {
+  // Display type pills (and the console label)
+  _menuSyncDisplay(typeof screenType !== 'undefined' ? screenType : 'main');
 
   // Sub-screen selector
   var sub = document.getElementById('menuSubScreen');
@@ -1133,13 +1147,6 @@ function _syncMenu() {
 
   var dot = document.getElementById('menuDot');
   if (dot) dot.style.background = (typeof LIVE_MODE !== 'undefined' && LIVE_MODE) ? '#10b981' : '#eab308';
-
-  // Display label
-  var dLabel = document.getElementById('menuDisplayLabel');
-  if (dLabel) {
-    var labels = {main:'FIDS', gate:'GIDS', baggage:'BIDS'};
-    dLabel.textContent = labels[typeof screenType !== 'undefined' ? screenType : 'main'] || 'FIDS';
-  }
 
   // Header badge
   var badge = document.getElementById('menuBadge');
@@ -1335,6 +1342,11 @@ function _menuOption(value, label) {
   o.textContent = label;
   return o;
 }
+// v24200 (review) — the first entry of a Show only list, or one terminal
+function _menuFilterWord(kind, value) {
+  try { if (typeof fidsBarFilterWord === 'function') return fidsBarFilterWord(kind, value); } catch (e) {}
+  return value ? String(value) : '—';
+}
 function _menuFillScreenFilters() {
   var terms = [], airs = {};
   try {
@@ -1354,11 +1366,14 @@ function _menuFillScreenFilters() {
     var tCur = (typeof filterTerminal !== 'undefined' ? filterTerminal : '')
       .toString().toUpperCase().replace(/^T/, '');
     tSel.textContent = '';
-    tSel.appendChild(_menuOption('', 'All terminals'));
-    terms.forEach(function (t) { tSel.appendChild(_menuOption(t, 'Terminal ' + t)); });
+    // v24200 (review) — a visitor reads these: store words in the lead
+    // language of the board (fidsBarFilterWord in fids-core.js)
+    if (typeof _menuBarLangOn === 'function') _menuBarLangOn(tSel);
+    tSel.appendChild(_menuOption('', _menuFilterWord('terminal', '')));
+    terms.forEach(function (t) { tSel.appendChild(_menuOption(t, _menuFilterWord('terminal', t))); });
     // A terminal filter set from a URL for an airport whose board has no
     // terminal column would vanish from the list and silently reset — keep it.
-    if (tCur && terms.indexOf(tCur) === -1) tSel.appendChild(_menuOption(tCur, 'Terminal ' + tCur));
+    if (tCur && terms.indexOf(tCur) === -1) tSel.appendChild(_menuOption(tCur, _menuFilterWord('terminal', tCur)));
     tSel.value = tCur;
     tSel.parentElement.style.display = (terms.length || tCur) ? '' : 'none';
   }
@@ -1368,7 +1383,9 @@ function _menuFillScreenFilters() {
     var aCur = (typeof filterAirline !== 'undefined' ? filterAirline : '').toString().toUpperCase();
     var codes = Object.keys(airs).sort(function (x, y) { return airs[x].localeCompare(airs[y]); });
     aSel.textContent = '';
-    aSel.appendChild(_menuOption('', 'All airlines'));
+    var _anyAir = _menuOption('', _menuFilterWord('airline'));
+    if (typeof _menuBarLangOn === 'function') _menuBarLangOn(_anyAir);
+    aSel.appendChild(_anyAir);
     codes.forEach(function (c) { aSel.appendChild(_menuOption(c, airs[c])); });
     if (aCur && codes.indexOf(aCur) === -1) aSel.appendChild(_menuOption(aCur, aCur));
     aSel.value = aCur;
@@ -2741,27 +2758,54 @@ function _cuSyncNote(kind) {
 }
 
 var _cuCloudTimer = null;
+// v24200 (review) — EVERY CHANGE IS PUBLISHED. The push waits 900 ms, so a run
+// of clicks reaches the airport as one save, and each call used to start the
+// wait again with its own fields alone: a size and then a font inside the wait
+// sent the font, and the airport never got the size. The changes now wait
+// together in one body (_cuCloudPending): each call adds its fields over the
+// ones waiting (the theme, its preset and its colours are one look and replace
+// each other as a group), a size clicked by any of them is sent, and a call
+// that may not send (signed out, an operator) drops what was waiting with it.
+var _cuCloudPending = null;
 function _cuCloudPush(code, prefs) {
   try {
-    if (!_acGetToken()) { _cuSizePush = false; _cuSyncNote('local'); return; }   // not signed in → local only
+    var _drop = function () {
+      if (_cuCloudTimer) clearTimeout(_cuCloudTimer);
+      _cuCloudTimer = null;
+      _cuCloudPending = null;
+      _cuSizePush = false;
+    };
+    if (!_acGetToken()) { _drop(); _cuSyncNote('local'); return; }   // not signed in → local only
     // v24200 — the airport look is saved by an admin (the worker refuses any
     // other role): an operator is told so, and nothing is sent. A size the
     // operator clicked is dropped like a signed-out one, so a later admin save
     // or Publish on this screen does not send it (_cuSizePush).
-    if (typeof fidsSignedInRole === 'function' && fidsSignedInRole() !== 'admin') { _cuSizePush = false; _cuSyncNote('notAdmin'); return; }
-    if (_cuCloudTimer) clearTimeout(_cuCloudTimer);
-    _cuCloudTimer = setTimeout(function () {
+    if (typeof fidsSignedInRole === 'function' && fidsSignedInRole() !== 'admin') { _drop(); _cuSyncNote('notAdmin'); return; }
+    var _send = function () {
       _cuCloudTimer = null;
+      var held = (typeof _cuCloudPending !== 'undefined' && _cuCloudPending) || null;
+      _cuCloudPending = null;
+      if (!held) return;
+      var code = held.code, prefs = held.prefs;
       // v24199 — the row size goes to the airport only when it was clicked since
       // the last push. Every save sends the whole look of this device, and a
       // browser that has not caught up yet would otherwise send its older size
-      // back with a change of the theme or the font.
-      var sendSize = (typeof _cuSizePush !== 'undefined') && _cuSizePush;
-      _cuSizePush = false;
+      // back with a change of the theme or the font. v24200 (review) — the
+      // click is taken when its save joins the waiting body (held.size).
+      var sendSize = !!held.size;
       var body = {};
       ['theme', 'customColors', 'font', 'logoPosition', 'logoSize',
        'hideAirlinePrefix', 'hideWeather', 'airlineStyle', 'displayMode', 'wxIcons']
         .forEach(function (k) { if (prefs[k] !== undefined && (k !== 'logoSize' || sendSize)) body[k] = prefs[k]; });
+      // v24200 (review) — a click on the size this device already holds (one
+      // the airport never got) changes no field, so its save names no size:
+      // the size of this device goes with the click.
+      if (sendSize && body.logoSize === undefined && typeof _cuLoad === 'function') {
+        try {
+          var _mine = (_cuLoad() || {}).logoSize;
+          if (_mine === 'small' || _mine === 'medium' || _mine === 'large') body.logoSize = _mine;
+        } catch (e) {}
+      }
       // the bottom of the departures and arrivals boards: '' (Earth, now) | 'classic'
       if (prefs.floor !== undefined) body.floor = prefs.floor;
       // A custom theme saved as a preset ID must travel as its colours.
@@ -2852,7 +2896,24 @@ function _cuCloudPush(code, prefs) {
           try { console.log('[FIDS Customize] Saved to cloud for ' + code); } catch (e) {}
         })
         .catch(function (e) { try { console.warn('[FIDS Customize] Cloud save failed:', e && e.message); } catch (e2) {} });
-    }, 900);
+    };
+    // a change for another airport still waiting is sent now, as it stands
+    var held = (typeof _cuCloudPending !== 'undefined' && _cuCloudPending) || null;
+    if (held && held.code !== code) {
+      if (_cuCloudTimer) clearTimeout(_cuCloudTimer);
+      _send();
+      held = null;
+    }
+    if (!held) held = { code: code, prefs: {}, size: false };
+    var inc = prefs || {};
+    var look = ['theme', 'themePresetId', 'presetName', 'customColors'];
+    if (look.some(function (k) { return inc[k] !== undefined; })) look.forEach(function (k) { delete held.prefs[k]; });
+    Object.keys(inc).forEach(function (k) { if (inc[k] !== undefined) held.prefs[k] = inc[k]; });
+    if (typeof _cuSizePush !== 'undefined' && _cuSizePush) held.size = true;
+    _cuSizePush = false;
+    _cuCloudPending = held;
+    if (_cuCloudTimer) clearTimeout(_cuCloudTimer);
+    _cuCloudTimer = setTimeout(_send, 900);
   } catch (e) {}
 }
 
@@ -3469,6 +3530,7 @@ function cuResetAll() {
   if (!_acGetToken()) return;   // v24200 — staff only
   try { localStorage.removeItem(_cuStorageKey()); } catch (e) {}
   try { _cuSaveDayNight(_acCurrentCode(), null); } catch (e) {}   // and the schedule kept for visitors
+  try { _cuSaveBagSize(_acCurrentCode(), null); } catch (e) {}    // and the bag screen size kept for them
   _cuPaintForm({});
   try {
     var code = _acCurrentCode();
@@ -3656,6 +3718,34 @@ window.cuPublishLook = cuPublishLook;
 
 var _searchDebounceTimer = null;
 
+// v24200 (review) — feed and typed text, escaped before it goes into markup
+function _menuEsc(v) {
+  if (typeof fidsEscHtml === 'function') return fidsEscHtml(v);
+  return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/\x22/g, '&quot;').replace(/\x27/g, '&#39;');
+}
+// v24200 (review) — an element of the visitor bar that holds store words is
+// marked with their language (and the direction, for Arabic)
+function _menuBarLangOn(el) {
+  try {
+    if (el && typeof BoardStrings !== 'undefined' && BoardStrings.setLang && typeof fidsBarLang === 'function') BoardStrings.setLang(el, fidsBarLang());
+  } catch (e) {}
+}
+// v24200 (review) — the Show only lists and Find a Flight again in the
+// languages of the board when they change; the words of the markup follow by
+// themselves (BoardStrings.applyStatic)
+try {
+  if (typeof BoardStrings !== 'undefined' && BoardStrings.onLangs) {
+    BoardStrings.onLangs(function () {
+      try { if (document.getElementById('menuFilterTerminal')) _menuFillScreenFilters(); } catch (e) {}
+      try {
+        var _q = document.getElementById('menuFlightSearch');
+        if (_q && _q.value) _searchFlightNow();
+      } catch (e) {}
+    });
+  }
+} catch (e) {}
+
 function menuSearchFlight() {
   // Debounce so we don't filter on every keystroke
   if (_searchDebounceTimer) clearTimeout(_searchDebounceTimer);
@@ -3721,8 +3811,13 @@ function _searchFlightNow() {
   matches = matches.slice(0, 8);
 
   if (emptyEl) emptyEl.style.display = matches.length ? 'none' : '';
+  // v24200 (review) — the words of a result are store words in the lead
+  // language of the board (fidsBarResult, fidsBarNoMatch in fids-core.js),
+  // and what the feed or the visitor typed is escaped before it is markup
+  if (typeof _menuBarLangOn === 'function') _menuBarLangOn(resultEl);
   if (!matches.length) {
-    resultEl.innerHTML = '<div style="font-size:12px;color:#9ca3af;padding:8px;">No matches for "' + (input.value || '') + '"</div>';
+    var _none = (typeof fidsBarNoMatch === 'function') ? fidsBarNoMatch(input.value || '') : '';
+    resultEl.innerHTML = '<div style="font-size:12px;color:#9ca3af;padding:8px;">' + _none + '</div>';
     return;
   }
 
@@ -3737,26 +3832,18 @@ function _searchFlightNow() {
     var gate = f.gate || '';
     var belt = f._belt || '';
     var arrow = dir === 'dep' ? '→' : '←';
-    var dirLabel = dir === 'dep' ? 'DEP' : 'ARR';
     var dirColor = dir === 'dep' ? '#3b82f6' : '#10b981';
     // Departures show their gate; arrivals show their synthesized BIDS belt.
-    // Belt may be terminal-composed ("1-4") — show as "T1 · Belt 4" so the
+    // Belt may be terminal-composed ("1-4"): Terminal 1 · Belt 4, so the
     // passenger knows which terminal to walk to.
-    var gateLabel;
-    if (dir === 'dep') {
-      gateLabel = gate ? 'Gate ' + gate : '<span style="color:#f59e0b;">No gate yet</span>';
-    } else if (belt) {
-      var _bm = String(belt).match(/^(\w+)-(.+)$/);
-      gateLabel = _bm ? ('T' + _bm[1] + ' · Belt ' + _bm[2]) : ('Belt ' + belt);
-    } else {
-      gateLabel = '<span style="color:#f59e0b;">No belt yet</span>';
-    }
+    var _r = (typeof fidsBarResult === 'function') ? fidsBarResult(dir, gate, belt) : { tag: '', where: '', none: false };
+    var gateLabel = _r.none ? '<span style="color:#f59e0b;">' + _r.where + '</span>' : _r.where;
     html += '<div class="menu-search-result" onclick="menuSearchPick(' + idx + ')" data-idx="' + idx + '" '
           + 'style="display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #374151;border-radius:6px;margin-bottom:6px;cursor:pointer;background:#1f2937;transition:background .15s;" '
           + 'onmouseover="this.style.background=\'#2c3a4f\'" onmouseout="this.style.background=\'#1f2937\'">'
-          + '<span style="font-size:10px;font-weight:700;padding:3px 7px;border-radius:3px;background:' + dirColor + ';color:#fff;letter-spacing:.5px;">' + dirLabel + '</span>'
-          + '<span style="font-weight:700;color:#fff;font-variant-numeric:tabular-nums;width:80px;">' + flight + '</span>'
-          + '<span style="flex:1;color:#fff;">' + arrow + ' ' + locDisplay + '</span>'
+          + '<span style="font-size:10px;font-weight:700;padding:3px 7px;border-radius:3px;background:' + dirColor + ';color:#fff;letter-spacing:.5px;">' + _r.tag + '</span>'
+          + '<span style="font-weight:700;color:#fff;font-variant-numeric:tabular-nums;width:80px;">' + _menuEsc(flight) + '</span>'
+          + '<span style="flex:1;color:#fff;">' + arrow + ' ' + _menuEsc(locDisplay) + '</span>'
           + '<span style="font-size:11px;color:#9ca3af;">' + gateLabel + '</span>'
           + '</div>';
   });
@@ -3802,13 +3889,14 @@ function _navigateToFlight(f, dir) {
       return;
     }
     if (!gate || gate === '—') {
-      _flightToast('Flight ' + flight + ' to ' + locDisplay + ' is not currently at a gate.');
+      // v24200 (review) — said in the store words (fidsBarNotYet in fids-core.js)
+      _flightToast(typeof fidsBarNotYet === 'function' ? fidsBarNotYet('dep', flight, locDisplay) : flight);
       return;
     }
     window.location.href = _menuBoardUrl(ap, 'gids', { gate: gate });
   } else {
     if (!belt) {
-      _flightToast('Flight ' + flight + ' from ' + locDisplay + ' has no belt assignment yet.');
+      _flightToast(typeof fidsBarNotYet === 'function' ? fidsBarNotYet('arr', flight, locDisplay) : flight);
       return;
     }
     window.location.href = _menuBoardUrl(ap, 'bids', { belt: belt });
@@ -3823,6 +3911,7 @@ function _flightToast(msg) {
     t.style.cssText = 'position:fixed;top:20px;left:50%;transform:translateX(-50%);background:#1f2937;color:#fff;padding:12px 20px;border-radius:6px;border:1px solid #f59e0b;box-shadow:0 4px 12px rgba(0,0,0,.5);font-size:14px;z-index:99999;max-width:90%;text-align:center;';
     document.body.appendChild(t);
   }
+  if (typeof _menuBarLangOn === 'function') _menuBarLangOn(t);
   t.textContent = msg;
   t.style.display = '';
   setTimeout(function() { if (t) t.style.display = 'none'; }, 4000);
@@ -3853,7 +3942,34 @@ function cuSetSize(size) {
   // (_cuFormSize). Only a click sends a size to the airport (_cuCloudPush).
   _cuSizeClicked = true;
   _cuSizePush = !_cuOnBags();   // a click on a bag screen is for that screen only
+  // v24200 (review) — and on a bag screen it goes on showing when staff sign
+  // out (_cuSaveBagSize)
+  if (_cuOnBags() && typeof _cuSaveBagSize === 'function') {
+    try { _cuSaveBagSize(_acCurrentCode(), _cuCurrentSize); } catch (e) {}
+  }
   try { cuApplyAndSave(); } finally { _cuSizeClicked = false; }
+}
+
+// v24200 (review) — THE ROW SIZE OF A BAG SCREEN GOES ON SHOWING WHEN STAFF
+// SIGN OUT. The size picked on a bag screen is kept in the Customize copy of
+// this browser, which shows only while someone is signed in (fidsDeviceLook).
+// It is also kept under fids_bag_size_IATA, signed for like the Day and night
+// schedule (fidsDeviceMark), and a signed-out bag screen takes it
+// (fidsBagRowSize in fids-core.js). Editors only: a viewer pick stays in the
+// Customize copy and shows only while signed in.
+function _cuSaveBagSize(code, size) {
+  if (!code || typeof fidsCanEdit !== 'function' || !fidsCanEdit()) return false;
+  var key = 'fids_bag_size_' + String(code).toUpperCase();
+  try {
+    if (size === 'small' || size === 'medium' || size === 'large') {
+      localStorage.setItem(key, size);
+      if (typeof fidsDeviceMark === 'function') fidsDeviceMark(key);
+    } else {
+      localStorage.removeItem(key);
+      if (typeof fidsDeviceUnmark === 'function') fidsDeviceUnmark(key);
+    }
+  } catch (e) { return false; }
+  return true;
 }
 
 function _cuLightSize(size) {
@@ -3875,7 +3991,13 @@ function _cuShownSize(prefs) {
     if (typeof _fidsRowSize === 'function') {
       var code = (typeof _acCurrentCode === 'function') ? _acCurrentCode() : '';
       var cloud = (!_cuOnBags() && typeof getAirportConfig === 'function') ? getAirportConfig(code) : null;
-      return _fidsRowSize(code, prefs, cloud);
+      var _sz = _fidsRowSize(code, prefs, cloud);
+      // v24200 (review) — a bag screen whose copy names no size: the size kept for it
+      var _own = prefs && prefs.logoSize;
+      if (_cuOnBags() && !(_own === 'small' || _own === 'medium' || _own === 'large') && typeof fidsBagRowSize === 'function') {
+        _sz = fidsBagRowSize(code) || _sz;
+      }
+      return _sz;
     }
   } catch (e) {}
   var s = prefs && prefs.logoSize;

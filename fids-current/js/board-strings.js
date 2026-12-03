@@ -1668,7 +1668,39 @@
     silenceOneMin: { en: 'One minute of silence', fr: 'Une minute de silence', es: 'Un minuto de silencio', de: 'Eine Schweigeminute', it: 'Un minuto di silenzio', pt: 'Um minuto de silêncio', ja: '1分間の黙祷', zh: '默哀一分钟', ar: 'دقيقة صمت',
       $src: { en: 'careful', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     veteransDay: { en: 'Veterans Day', fr: 'Jour des anciens combattants', es: 'Día de los Veteranos', de: 'Veteranentag', it: 'Giornata dei veterani', pt: 'Dia dos Veteranos', ja: '退役軍人の日', zh: '退伍军人节', ar: 'يوم المحاربين القدامى',
-      $src: { en: 'gov:US', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } }
+      $src: { en: 'gov:US', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    // ── THE VISITOR BAR (v24200) ────────────────────────────────────────
+    // The menu bar of a board as a visitor (nobody signed in) meets it: the
+    // screen type and the gate or belt (Display), the search box, Find a
+    // Flight (Search) and the Show only filters (Board). Every word in the
+    // lead language of the board's pair, French first at a Québec airport, as
+    // the board's fixed labels pick it (fids-core.js fidsBarLang; the bar is
+    // built by menubar.js, menu.js and menu.html). Words the boards already
+    // hold keep their entries: greetBags, gateWord, appBelt, terminal,
+    // appDepShort, appArrShort, appFindFlight and noResultsFor.
+    barDisplay: { en: 'Display', fr: 'Affichage', es: 'Visualización', de: 'Anzeige', it: 'Visualizzazione', pt: 'Exibição', ja: '表示', zh: '显示', ar: 'العرض' },
+    barScreenType: { en: 'Screen type', fr: 'Type d’écran', es: 'Tipo de pantalla', de: 'Bildschirmart', it: 'Tipo di schermo', pt: 'Tipo de tela', ja: '画面の種類', zh: '屏幕类型', ar: 'نوع الشاشة' },
+    barBoard: { en: 'Board', fr: 'Tableau', es: 'Panel', de: 'Anzeigetafel', it: 'Tabellone', pt: 'Painel', ja: '案内表示', zh: '航班屏', ar: 'اللوحة' },
+    barSearch: { en: 'Search', fr: 'Recherche', es: 'Búsqueda', de: 'Suche', it: 'Ricerca', pt: 'Busca', ja: '検索', zh: '搜索', ar: 'البحث' },
+    barMainBoard: { en: 'Main board', fr: 'Tableau principal', es: 'Panel principal', de: 'Hauptanzeige', it: 'Tabellone principale', pt: 'Painel principal', ja: 'メインの案内表示', zh: '主航班屏', ar: 'اللوحة الرئيسية' },
+    barGateScreen: { en: 'Gate screen', fr: 'Écran de porte', es: 'Pantalla de puerta', de: 'Gate-Anzeige', it: 'Schermo del gate', pt: 'Tela de portão', ja: 'ゲート画面', zh: '登机口屏幕', ar: 'شاشة البوابة' },
+    barSearchHint: { en: 'Flight · City · Airline', fr: 'Vol · Ville · Compagnie', es: 'Vuelo · Ciudad · Aerolínea', de: 'Flug · Stadt · Fluggesellschaft', it: 'Volo · Città · Compagnia', pt: 'Voo · Cidade · Companhia', ja: '便名 · 都市 · 航空会社', zh: '航班 · 城市 · 航空公司', ar: 'رحلة · مدينة · شركة طيران' },
+    barShowOnly: { en: 'Show only', fr: 'Afficher seulement', es: 'Mostrar solo', de: 'Nur anzeigen', it: 'Mostra solo', pt: 'Mostrar apenas', ja: '表示を絞り込む', zh: '仅显示', ar: 'عرض فقط' },
+    barAnyTerminal: { en: 'Any terminal', fr: 'Tous les terminaux', es: 'Todas las terminales', de: 'Jedes Terminal', it: 'Tutti i terminal', pt: 'Todos os terminais', ja: 'すべてのターミナル', zh: '所有航站楼', ar: 'جميع المباني' },
+    barAnyAirline: { en: 'Any airline', fr: 'Toutes les compagnies', es: 'Todas las aerolíneas', de: 'Alle Fluggesellschaften', it: 'Tutte le compagnie', pt: 'Todas as companhias', ja: 'すべての航空会社', zh: '所有航空公司', ar: 'جميع شركات الطيران' },
+    barAllFlights: { en: 'All flights', fr: 'Tous les vols', es: 'Todos los vuelos', de: 'Alle Flüge', it: 'Tutti i voli', pt: 'Todos os voos', ja: 'すべての便', zh: '所有航班', ar: 'جميع الرحلات' },
+    barDomOnly: { en: 'Domestic only', fr: 'Vols intérieurs seulement', es: 'Solo vuelos nacionales', de: 'Nur Inlandsflüge', it: 'Solo voli nazionali', pt: 'Somente voos domésticos', ja: '国内線のみ', zh: '仅国内航班', ar: 'الرحلات الداخلية فقط' },
+    barTransOnly: { en: 'Transborder only', fr: 'Vols transfrontaliers seulement', es: 'Solo vuelos transfronterizos', de: 'Nur USA-Flüge', it: 'Solo voli transfrontalieri', pt: 'Somente voos transfronteiriços', ja: '米国線のみ', zh: '仅美国航线', ar: 'الرحلات عبر الحدود فقط' },
+    barIntlOnly: { en: 'International only', fr: 'Vols internationaux seulement', es: 'Solo vuelos internacionales', de: 'Nur Auslandsflüge', it: 'Solo voli internazionali', pt: 'Somente voos internacionais', ja: '国際線のみ', zh: '仅国际航班', ar: 'الرحلات الدولية فقط' },
+    barDomTrans: { en: 'Domestic and transborder', fr: 'Vols intérieurs et transfrontaliers', es: 'Vuelos nacionales y transfronterizos', de: 'Inlands- und USA-Flüge', it: 'Voli nazionali e transfrontalieri', pt: 'Voos domésticos e transfronteiriços', ja: '国内線・米国線', zh: '国内及美国航线', ar: 'الرحلات الداخلية وعبر الحدود' },
+    barClearFilters: { en: 'Clear filters', fr: 'Effacer les filtres', es: 'Quitar los filtros', de: 'Auswahl zurücksetzen', it: 'Rimuovi i filtri', pt: 'Limpar filtros', ja: '絞り込みを解除', zh: '清除筛选', ar: 'إلغاء التصفية' },
+    barFindFlight: { en: 'Find a flight', fr: 'Trouver un vol', es: 'Buscar un vuelo', de: 'Flug finden', it: 'Trova un volo', pt: 'Encontrar um voo', ja: '便を探す', zh: '查找航班', ar: 'ابحث عن رحلة' },
+    barFindHelp: { en: 'Searches today’s departures and arrivals. Click a result to open its gate or belt.', fr: 'Cherche parmi les départs et les arrivées du jour. Cliquez sur un résultat pour ouvrir sa porte ou son carrousel.', es: 'Busca entre las salidas y llegadas de hoy. Haga clic en un resultado para abrir su puerta o su banda.', de: 'Durchsucht die heutigen Abflüge und Ankünfte. Ein Klick auf ein Ergebnis öffnet sein Gate oder Band.', it: 'Cerca tra le partenze e gli arrivi di oggi. Fai clic su un risultato per aprire il suo gate o nastro.', pt: 'Pesquisa as partidas e chegadas de hoje. Clique em um resultado para abrir o portão ou a esteira.', ja: '本日の出発便と到着便を検索します。結果をクリックすると、その便のゲートまたはターンテーブルの画面が開きます。', zh: '搜索今天的出发和到达航班。点击结果即可打开其登机口或行李转盘。', ar: 'يبحث في رحلات المغادرة والوصول لهذا اليوم. انقر على نتيجة لفتح بوابتها أو سير أمتعتها.' },
+    barFindEmpty: { en: 'Start typing to find a flight.', fr: 'Commencez à taper pour trouver un vol.', es: 'Empiece a escribir para buscar un vuelo.', de: 'Zum Suchen einfach lostippen.', it: 'Inizia a digitare per trovare un volo.', pt: 'Comece a digitar para encontrar um voo.', ja: '入力を始めると便を検索します。', zh: '开始输入即可查找航班。', ar: 'ابدأ الكتابة للعثور على رحلة.' },
+    barNoGateYet: { en: 'No gate yet', fr: 'Porte à venir', es: 'Puerta por asignar', de: 'Gate folgt', it: 'Gate da assegnare', pt: 'Portão a definir', ja: 'ゲート未定', zh: '登机口待定', ar: 'لم تُحدَّد البوابة بعد' },
+    barNoBeltYet: { en: 'No belt yet', fr: 'Carrousel à venir', es: 'Banda por asignar', de: 'Band folgt', it: 'Nastro da assegnare', pt: 'Esteira a definir', ja: 'ターンテーブル未定', zh: '转盘待定', ar: 'لم يُحدَّد السير بعد' },
+    barNoGateToast: { en: 'Flight {FLIGHT} to {CITY} has no gate yet.', fr: 'Le vol {FLIGHT} à destination de {CITY} n’a pas encore de porte.', es: 'El vuelo {FLIGHT} a {CITY} aún no tiene puerta.', de: 'Flug {FLIGHT} nach {CITY} hat noch kein Gate.', it: 'Il volo {FLIGHT} per {CITY} non ha ancora un gate.', pt: 'O voo {FLIGHT} para {CITY} ainda não tem portão.', ja: '{CITY}行き{FLIGHT}便のゲートはまだ決まっていません。', zh: '飞往{CITY}的{FLIGHT}航班尚未分配登机口。', ar: 'لم تُحدَّد بعد بوابة الرحلة {FLIGHT} المتجهة إلى {CITY}.' },
+    barNoBeltToast: { en: 'Flight {FLIGHT} from {CITY} has no belt yet.', fr: 'Le vol {FLIGHT} en provenance de {CITY} n’a pas encore de carrousel.', es: 'El vuelo {FLIGHT} procedente de {CITY} aún no tiene banda.', de: 'Flug {FLIGHT} aus {CITY} hat noch kein Band.', it: 'Il volo {FLIGHT} da {CITY} non ha ancora un nastro.', pt: 'O voo {FLIGHT} de {CITY} ainda não tem esteira.', ja: '{CITY}発{FLIGHT}便のターンテーブルはまだ決まっていません。', zh: '来自{CITY}的{FLIGHT}航班尚未分配行李转盘。', ar: 'لم يُحدَّد بعد سير أمتعة الرحلة {FLIGHT} القادمة من {CITY}.' }
   };
 
   // Lists: per language, equal length. Tickers.
@@ -2372,6 +2404,10 @@
   // the store — the board's pair, or with data-i18n-one its first language;
   // data-i18n-upper sets capitals. Run at boot and again whenever the
   // languages change (toggleLang).
+  // v24200 — data-i18n-attr="placeholder" (or title, aria-label, alt) puts
+  // the words in that attribute instead, as plain text: a field's hint is
+  // read by a passenger like any label (the search box of the menu bar).
+  var STATIC_ATTRS = { placeholder: 1, title: 1, 'aria-label': 1, alt: 1 };
   function applyStatic(root) {
     try {
       var doc = root || (typeof document !== 'undefined' ? document : null);
@@ -2381,7 +2417,14 @@
       for (var i = 0; i < els.length; i++) {
         var el = els[i], key = el.getAttribute('data-i18n');
         var upper = el.hasAttribute('data-i18n-upper');
-        if (el.hasAttribute('data-i18n-one')) {
+        var attr = el.getAttribute('data-i18n-attr');
+        if (attr) {
+          if (!STATIC_ATTRS[attr]) continue;
+          var one = el.hasAttribute('data-i18n-one'), l1 = L[0] || 'en';
+          var a = one ? bs(key, l1) : pair(key, { langs: L, upper: upper, plain: true });
+          el.setAttribute(attr, one && upper ? a.toLocaleUpperCase(META[l1].intl) : a);
+          if (one) setLang(el, l1);
+        } else if (el.hasAttribute('data-i18n-one')) {
           var l = L[0] || 'en', w = bs(key, l);
           el.textContent = upper ? w.toLocaleUpperCase(META[l].intl) : w;
           setLang(el, l);

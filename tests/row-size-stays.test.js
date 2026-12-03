@@ -109,9 +109,15 @@ function board(page) {
     setDevice(v) { if (v) B.localStorage.setItem('fids_customize_YQM', JSON.stringify(v)); else B.localStorage.removeItem('fids_customize_YQM'); },
     device() { return JSON.parse(B.localStorage.getItem('fids_customize_YQM') || 'null'); },
     // staff sign in on this screen, and out again (v24200: the device copy applies only in between)
-    signIn() { B.localStorage.setItem('fids_token', token('admin')); assert.equal(B.fidsSignedIn(), true); },
+    signIn(role) { B.localStorage.setItem('fids_token', token(role || 'admin')); assert.equal(B.fidsSignedIn(), true); },
     signOut() { B.localStorage.removeItem('fids_token'); assert.equal(B.fidsSignedIn(), false); },
-    apply() { B.applyAirportConfigToBoard('YQM'); return body.dataset.fidsLogoSize; }
+    apply() { B.applyAirportConfigToBoard('YQM'); return body.dataset.fidsLogoSize; },
+    // v24200 (review) — the real writer of menu.js for a bag screen size, run on this board
+    saveBagSize(size) {
+      if (typeof B._cuSaveBagSize !== 'function') vm.runInContext(fnSource(MENU, '_cuSaveBagSize'), B);
+      return B._cuSaveBagSize('YQM', size);
+    },
+    raw: B.localStorage
   };
 }
 
@@ -321,13 +327,23 @@ test('signed out, the row size is the size of the airport: no copy of this devic
   assert.equal(b.apply(), 'medium', 'signed out again: the airport size');
   b.setCloud({ updatedAt: 5000 });
   assert.equal(b.apply(), 'small', 'no airport size: the start size, never the device copy');
-  // a bag screen: its own pick while staff are signed in, the start size for visitors
+  // a bag screen: its own pick while staff are signed in; for visitors the size an
+  // editor picked on it (v24200 review: fids_bag_size_IATA, signed for), else the
+  // start size, never the size of the airport
   const g = board('bids');
   g.setDevice({ logoSize: 'medium', savedAt: 3000 });
   g.setCloud({ updatedAt: 2000, logoSize: 'large' });
-  assert.equal(g.apply(), 'small', 'signed out: the start size');
+  assert.equal(g.apply(), 'small', 'signed out, no size kept for visitors: the start size');
   g.signIn();
   assert.equal(g.apply(), 'medium');
+  assert.equal(g.saveBagSize('medium'), true, 'an editor click on the bag screen keeps it for visitors too');
+  g.signOut();
+  assert.equal(g.apply(), 'medium', 'signed out: the size picked on this bag screen stays');
+  assert.equal(g.device().logoSize, 'medium', 'and the Customize copy is as it was');
+  g.signIn();
+  assert.equal(g.saveBagSize(null), true, 'Reset takes it away');
+  g.signOut();
+  assert.equal(g.apply(), 'small', 'signed out after a Reset: the start size');
 
   // a click on a signed-out screen sets nothing and leaves nothing waiting to be sent
   const seen = { applied: [], lit: [], saves: 0 };
@@ -361,6 +377,45 @@ test('signed out, the row size is the size of the airport: no copy of this devic
   assert.equal(sent.length, 1);
   assert.equal(sent[0].theme, 'mist');
   assert.equal('logoSize' in sent[0], false, 'the size the operator clicked is not sent with it');
+});
+
+// v24200 (review) — THE BAG SCREENS KEEP THEIR ROW SIZE WHEN NOBODY IS SIGNED IN,
+// and only a size an editor saved there counts: one written by hand, by a viewer,
+// or a size the boards do not know is no size.
+test('a bag screen size nobody signed for, or one the boards do not know, is ignored', () => {
+  const g = board('bids');
+  g.setCloud({ updatedAt: 2000, logoSize: 'large' });
+  g.raw.setItem('fids_bag_size_YQM', 'large');   // put there by hand: nobody signed for it
+  assert.equal(g.apply(), 'small', 'unsigned: the start size');
+  g.signIn('viewer');
+  assert.equal(g.saveBagSize('medium'), false, 'a viewer saves nothing for visitors');
+  g.signOut();
+  assert.equal(g.apply(), 'small', 'still the start size');
+  g.signIn();
+  assert.equal(g.saveBagSize('huge'), true);
+  assert.equal(g.raw.getItem('fids_bag_size_YQM'), null, 'a size the boards do not know is not kept');
+  assert.equal(g.saveBagSize('large'), true);
+  g.raw.setItem('fids_bag_size_YQM', 'gigantic');   // changed by hand after an editor saved it
+  g.signOut();
+  assert.equal(g.apply(), 'small', 'a size the boards do not know is no size');
+  // the departures board never reads it
+  const d = board();
+  d.raw.setItem('fids_bag_size_YQM', 'large');
+  d.signIn();
+  assert.equal(d.saveBagSize('large'), true);
+  d.signOut();
+  d.setCloud({ updatedAt: 2000, logoSize: 'medium' });
+  assert.equal(d.apply(), 'medium', 'the departures board shows the size of the airport');
+});
+
+test('signed in, a bag screen whose copy lost its size to a newer airport save keeps the size picked on it', () => {
+  const g = board('bids');
+  g.signIn();
+  g.setDevice({ logoSize: 'large', savedAt: 1000 });
+  assert.equal(g.saveBagSize('large'), true);
+  g.setCloud({ updatedAt: 5000, logoSize: 'small', font: 'x' });
+  assert.equal(g.apply(), 'large', 'the size picked on this bag screen, not the start size');
+  assert.equal(g.device().logoSize, undefined, 'the copy gave its size up to the newer airport save');
 });
 
 test('the menu lights the size the board shows and never sets the board by painting', () => {
