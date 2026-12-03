@@ -648,10 +648,12 @@ function fidsSignOut() {
   try { _fidsSignedInSync(); } catch (e) {}
 }
 
-// The page carries html.fids-signed-in while someone is signed in, and
-// menu.css draws no part of the menu on a page without it: the menu bar and
-// its hot zone, the console, the airport panel, the override panel, the
-// added-flight dialog and the dialogs the menu opens. The login dialog is the
+// The page carries html.fids-signed-in while someone is signed in, and on a
+// page without it menu.css draws only what a visitor may use of the menu bar
+// (the screen type, the gate or belt, search and the Show only filters, on a
+// screen over 700 px wide, see menubar.js) and nothing else of the menu: no
+// other part of the bar, no console, airport panel or override panel, no
+// added-flight dialog and no dialog the menu opens. The login dialog is the
 // one exception. Checked at load, every two seconds and on every storage
 // change, so a session that ends, in this tab or another, takes the menu with
 // it. A change after load, of the session or of its role, is announced as
@@ -1707,31 +1709,40 @@ function returnToLobby() {
 }
 
 // Escape: close panels/dropdowns; don't try to toggle a lobby that no longer exists
-document.addEventListener('keydown', e => {
+// v24200 — ONE PRESS CLOSES EVERYTHING OPEN, AND STAYS ON THE BOARD. A visitor
+// opens dropdowns of the menu bar now (Display, Search, Board), and Escape with
+// only one of them open went on to the picker, off the board. One press now
+// closes the airport panel, the airport search lists, every open dropdown of
+// the bar and the console together. Only with none of them open does it go
+// back to the picker, as before.
+function _fidsEscape(e) {
   if (e.key !== 'Escape') return;
+  let closed = false;
 
   // 1) Close ctrl airport panel if open
   const apPanel = document.getElementById('apPanel');
   if (apPanel && !apPanel.classList.contains('hidden')) {
     apPanel.classList.add('hidden');
-    return;
+    closed = true;
   }
   // 2) Close any open autocomplete dropdown
-  let ddClosed = false;
   ['apDropdown','apDropdownCtrl','apDropdownMenu'].forEach(id => {
     const dd = document.getElementById(id);
-    if (dd && dd.style.display !== 'none') { dd.style.display='none'; ddClosed=true; }
+    if (dd && dd.style.display !== 'none') { dd.style.display='none'; closed=true; }
   });
-  if (ddClosed) return;
-  // 3) Close sidebar menu if open
+  // 3) Close every open dropdown of the menu bar (menubar.js)
+  document.querySelectorAll('.mbar-group.open').forEach(g => { g.classList.remove('open'); closed = true; });
+  // 4) Close sidebar menu if open
   const menu = document.getElementById('overlayMenu');
   if (menu && menu.classList.contains('open') && typeof closeOverlayMenu === 'function') {
     closeOverlayMenu();
-    return;
+    closed = true;
   }
-  // 4) Nothing else to close — go back to picker
+  if (closed) return;
+  // 5) Nothing was open: go back to picker
   returnToLobby();
-});
+}
+document.addEventListener('keydown', _fidsEscape);
 
 function goLive() {
   showLoginModal();

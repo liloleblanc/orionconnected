@@ -21,6 +21,11 @@
 // valid, unexpired session token, nothing else. The code run here is lifted
 // from the files as written; only the DOM, the storage and the network
 // around it are stand-ins.
+//
+// Later in v24200 a visitor got four things of the menu bar, on a screen over
+// 700 px wide: the screen type, the gate or belt, search, and the Show only
+// filters. Nothing else of the menu changed for visitors (see the visitor
+// tests at the end).
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -128,6 +133,7 @@ function makeDom() {
     set className(v) { this._cls.clear(); String(v).split(/\s+/).filter(Boolean).forEach((c) => this._cls.add(c)); }
     get className() { return [...this._cls].join(' '); }
     get firstChild() { return this.children[0] || null; }
+    get parentElement() { return this.parentNode; }
     get nextSibling() { const p = this.parentNode; if (!p) return null; const i = p.children.indexOf(this); return p.children[i + 1] || null; }
     appendChild(c) { if (c.parentNode) c.parentNode.removeChild(c); c.parentNode = this; this.children.push(c); return c; }
     insertBefore(c, ref) {
@@ -177,12 +183,13 @@ function page(o) {
   const dom = makeDom();
   const winEv = {};
   const timers = [];
+  const intervals = [];
   const ctx = {
     document: dom.document, localStorage: opts.localStore || store(opts.local), sessionStorage: store(opts.session),
     console: { log() {}, warn() {}, error() {} }, JSON, Date, Math, Object, Array, String, Number, Boolean, RegExp, Error, URL, URLSearchParams,
     atob: (s) => Buffer.from(s, 'base64').toString('binary'), btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {},
-    setInterval: () => 0, clearInterval() {},
+    setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; }, clearInterval() {},
     getComputedStyle: (el) => ({ display: (el && el.style && el.style.display) || 'block' }),
     innerWidth: opts.width || 1200,
     CustomEvent: function (t, init) { this.type = t; this.detail = init && init.detail; },
@@ -193,7 +200,7 @@ function page(o) {
   ctx.window = ctx;
   vm.createContext(ctx);
   vm.runInContext(SESSION(), ctx);
-  return { ctx, dom, timers, run: (src) => vm.runInContext(src, ctx) };
+  return { ctx, dom, timers, intervals, run: (src) => vm.runInContext(src, ctx) };
 }
 // The board's menu bar markup, as fids.html, gids.html and bids.html carry it.
 function menuBarMarkup(dom) {
@@ -246,15 +253,23 @@ test('the page carries html.fids-signed-in only while signed in, and says when t
   assert.deepEqual(seen, [false, true, false]);
 });
 
-test('menu.css draws no part of the menu on a page that is not signed in', () => {
-  const at = MENU_CSS.indexOf('html:not(.fids-signed-in) body .ctrl');
+test('menu.css draws no part of the menu on a page that is not signed in, but the visitor bar on a wide screen', () => {
+  const at = MENU_CSS.indexOf('html:not(.fids-signed-in) body .ap-panel');
   assert.ok(at >= 0, 'the gate rule exists');
   const rule = MENU_CSS.slice(at, MENU_CSS.indexOf('}', at) + 1);
-  for (const sel of ['.ctrl', '.ap-panel', '#mbarHotzone', '#overlayMenu', '#overridePanel', '#testFlightModal', '#mlPickerModal', '#mediaAdjustOverlay', '#customBgManager']) {
+  for (const sel of ['.ap-panel', '#apPanel', '#overlayMenu', '#menuTrigger', '#overridePanel', '#testFlightModal', '#mlPickerModal', '#fmpModal', '#mediaAdjustOverlay', '#customBgManager', '#customBgBackdrop']) {
+    assert.ok(rule.includes('html:not(.fids-signed-in) body ' + sel + ',') || rule.includes('html:not(.fids-signed-in) body ' + sel + ' {'), sel + ' is gated');
+  }
+  // v24200 (visitors): of the bar, everything not marked mbar-visitor, at every level a visitor control sits
+  for (const sel of ['.ctrl > :not(.mbar-visitor)', '.ctrl .mbar-panel > :not(.mbar-visitor)',
+    '.ctrl .mbar-panel > .sm-tab-content > :not(.mbar-visitor)', '.ctrl .mbar-panel > .sm-tab-content > .sm-pills > :not(.mbar-visitor)']) {
     assert.ok(rule.includes('html:not(.fids-signed-in) body ' + sel), sel + ' is gated');
   }
   assert.match(rule, /display: none !important;\s*visibility: hidden !important;\s*pointer-events: none !important;/);
   assert.ok(!rule.includes('#loginModal'), 'the login dialog stays reachable');
+  // the bar and its hot zone themselves: not drawn at 700 px and under, as before
+  const narrow = /@media \(max-width: 700px\) \{\s*html:not\(\.fids-signed-in\) body \.ctrl,\s*html:not\(\.fids-signed-in\) body #mbarHotzone \{\s*display: none !important;\s*visibility: hidden !important;\s*pointer-events: none !important;\s*\}\s*\}/;
+  assert.match(MENU_CSS, narrow);
   // (0,2,2) beats the bar's own body .ctrl.show (0,2,1), both !important
   assert.match(MENUBAR, /'body \.ctrl\.show\{display:flex !important;\}'/);
 });
@@ -285,15 +300,17 @@ test('Logout empties the session from both stores and reloads this screen signed
 
 // ═══ the menu bar ═══════════════════════════════════════════════════════════
 
-function menuBarPage(local) {
-  const p = page({ local });
+function menuBarPage(local, width) {
+  const p = page({ local, width });
   menuBarMarkup(p.dom);
   p.run(MENUBAR);
   return p;
 }
 
-test('signed out, the menu bar never opens: no hover reveal, no dropdown', () => {
-  const p = menuBarPage({});
+// v24200 (visitors): at 700 px and under, the width of a phone, nothing
+// changed: a visitor gets no bar. Over it, see the visitor tests below.
+test('signed out at 700 px and under, the menu bar never opens: no hover reveal, no dropdown', () => {
+  const p = menuBarPage({}, 700);
   const body = p.dom.body;
   assert.equal(body.classList.contains('mbar-hidden'), true, 'folded from the start');
   const hz = p.dom.document.getElementById('mbarHotzone');
@@ -305,6 +322,9 @@ test('signed out, the menu bar never opens: no hover reveal, no dropdown', () =>
   assert.ok(ops, 'the bar is built (for staff, later)');
   ops.click();
   assert.equal(ops.parentNode.classList.contains('open'), false, 'Operations does not open');
+  const disp = titleOf(p.dom, 'Display');
+  disp.click();
+  assert.equal(disp.parentNode.classList.contains('open'), false, 'nor Display: the visitor bar is for a wide screen');
   assert.equal(p.dom.document.querySelectorAll('.mbar-group.open').length, 0);
 });
 
@@ -823,4 +843,387 @@ test('Customize says what visitors do not get, and an admin publishes the look k
   assert.equal(pushed.length, 1);
   assert.deepEqual(notes, ['notAdmin']);
   assert.match(fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8'), /id="cuPublishLookBtn" onclick="cuPublishLook\(\)"/);
+});
+
+// ═══ visitors: the screen, the gate, search and filters (v24200) ════════════
+// A visitor (nobody signed in) may move around the boards and look, and
+// nothing else: on a screen over 700 px wide the top edge brings a menu bar
+// with the screen type and the gate or belt (Display), the search box, Find a
+// Flight (Search) and the Show only filters with Clear Filters (Board). Each is
+// checked here the way a browser meets it: the real markup of the boards and
+// of menu.html, the real menubar.js, and menu.css read for the rules that take
+// an element out. A control is drawn when no such rule matches it or one of
+// its ancestors.
+
+const PUB = path.resolve(JS, '..');
+const MENU_HTML = fs.readFileSync(path.join(PUB, 'menu.html'), 'utf8');
+
+// Markup, parsed into the stand-in DOM: tags, ids, classes, attributes, inline
+// styles and text. Script, style and textarea content is skipped, a void tag
+// holds nothing, and a close tag shuts what it closes.
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+function parseHtmlInto(dom, parent, html) {
+  const lower = html.toLowerCase();
+  const stack = [parent];
+  const re = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>|([^<]+)/g;
+  let m;
+  while ((m = re.exec(html))) {
+    if (m[0].startsWith('<!--')) continue;
+    const top = stack[stack.length - 1];
+    if (m[5] != null) {
+      const t = m[5].replace(/\s+/g, ' ').trim();
+      if (t) top.textContent = top.textContent ? top.textContent + ' ' + t : t;
+      continue;
+    }
+    const tag = m[2].toLowerCase();
+    if (m[1]) {
+      for (let k = stack.length - 1; k > 0; k--) if (stack[k].tagName === tag.toUpperCase()) { stack.length = k; break; }
+      continue;
+    }
+    const el = dom.document.createElement(tag);
+    for (const a of m[3].matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+      const k = a[1].toLowerCase(), v = a[2] != null ? a[2] : a[3];
+      el.setAttribute(k, v);
+      if (k === 'class') el.className = v;
+      else if (k === 'value') el.value = v;
+      else if (k === 'style') {
+        v.split(';').forEach((decl) => {
+          const i = decl.indexOf(':');
+          if (i > 0) el.style[decl.slice(0, i).trim().replace(/-([a-z])/g, (x, c) => c.toUpperCase())] = decl.slice(i + 1).trim();
+        });
+      }
+    }
+    top.appendChild(el);
+    if (tag === 'script' || tag === 'style' || tag === 'textarea') {
+      const end = lower.indexOf('</' + tag, re.lastIndex);
+      re.lastIndex = end < 0 ? html.length : end;
+      stack.push(el);
+      continue;
+    }
+    if (!VOID_TAGS.has(tag) && !m[4]) stack.push(el);
+  }
+}
+
+// A board as a visitor or staff meet it: the body of fids.html, gids.html or
+// bids.html with menu.html first in it (as menu.js puts it), html.fids-signed-in
+// as fids-core.js sets it at load, the bar menubar.js builds, and the sections
+// it moves into the bar (its poll, run once).
+function boardPage(o) {
+  const opts = o || {};
+  const p = page({ local: opts.local || {}, width: opts.width });
+  const html = BOARD(opts.file || 'fids.html');
+  const b = /\n<body\b([^>]*)>/.exec(html);
+  assert.ok(b, 'the page has a body');
+  for (const a of b[1].matchAll(/([\w:-]+)\s*=\s*"([^"]*)"/g)) p.dom.body.setAttribute(a[1], a[2]);
+  const end = html.lastIndexOf('</body>');
+  parseHtmlInto(p.dom, p.dom.body, html.slice(b.index + b[0].length, end > 0 ? end : html.length));
+  const box = p.dom.document.createElement('div');
+  p.dom.body.insertBefore(box, p.dom.body.firstChild);
+  parseHtmlInto(p.dom, box, MENU_HTML);
+  // the dialogs the menu makes when it opens them: stand-ins where the markup has none
+  ['mlPickerModal', 'fmpModal', 'mediaAdjustOverlay', 'customBgManager', 'customBgBackdrop']
+    .forEach((id) => { if (!p.dom.document.getElementById(id)) p.dom.make('div', id); });
+  p.ctx._fidsSignedInSync();
+  p.run(MENUBAR);
+  p.intervals.slice().forEach((t) => t.fn());
+  return p;
+}
+
+// menu.css, read for the rules that take an element out (display: none
+// !important) at a screen width: the signed-in gate and the visitor rules, in
+// the selector forms they use (tags, #ids, .classes, :not() of one id or
+// class, descendant and child). Any other form fails here, never silently.
+function hidingSelectors(css, width) {
+  const out = [];
+  const src = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  let i = 0;
+  while (i < src.length) {
+    const open = src.indexOf('{', i);
+    if (open < 0) break;
+    const prelude = src.slice(i, open).trim();
+    if (prelude[0] === '@') {
+      let depth = 1, j = open + 1;
+      for (; j < src.length && depth; j++) { if (src[j] === '{') depth++; else if (src[j] === '}') depth--; }
+      const max = /max-width:\s*(\d+)px/.exec(prelude), min = /min-width:\s*(\d+)px/.exec(prelude);
+      if (/^@media\b/.test(prelude) && (!max || width <= +max[1]) && (!min || width >= +min[1])) out.push(...hidingSelectors(src.slice(open + 1, j - 1), width));
+      i = j;
+      continue;
+    }
+    const close = src.indexOf('}', open);
+    if (/display:\s*none\s*!important/.test(src.slice(open + 1, close))) out.push(...prelude.split(',').map((s) => s.trim()));
+    i = close + 1;
+  }
+  return out.filter((s) => s.startsWith('html:not(.fids-signed-in)') || s.includes('mbar-visitor'));
+}
+function compileSelector(sel) {
+  const steps = [];
+  let comb = ' ';
+  for (const t of sel.replace(/\s*>\s*/g, ' > ').trim().split(/\s+/)) {
+    if (t === '>') { comb = '>'; continue; }
+    const parts = [];
+    const rest = t.replace(/^[a-zA-Z][\w-]*|#[\w-]+|\.[\w-]+|:not\([.#][\w-]+\)/g, (x) => { parts.push(x); return ''; });
+    assert.equal(rest, '', 'menu.css: a selector form this reader does not know, in ' + sel);
+    steps.push({ comb, parts });
+    comb = ' ';
+  }
+  return steps;
+}
+function partMatches(el, x) {
+  if (x[0] === '#') return el.id === x.slice(1);
+  if (x[0] === '.') return el.classList.contains(x.slice(1));
+  if (x.startsWith(':not(')) return !partMatches(el, x.slice(5, -1));
+  return el.tagName === x.toUpperCase();
+}
+function selectorMatches(el, steps, k) {
+  if (k === undefined) k = steps.length - 1;
+  if (!el || !el.classList || !steps[k].parts.every((x) => partMatches(el, x))) return false;
+  if (k === 0) return true;
+  if (steps[k].comb === '>') return selectorMatches(el.parentNode, steps, k - 1);
+  for (let a = el.parentNode; a; a = a.parentNode) if (selectorMatches(a, steps, k - 1)) return true;
+  return false;
+}
+// el => true when menu.css does not draw it (it, or an ancestor, is taken out)
+function cssHides(width) {
+  const sels = hidingSelectors(MENU_CSS, width).map(compileSelector);
+  assert.ok(sels.length > 10, 'menu.css has its signed-in rules');
+  return (el) => { for (let n = el; n; n = n.parentNode) if (sels.some((s) => selectorMatches(n, s))) return true; return false; };
+}
+
+// The four things of a visitor, and what the bar holds for staff only.
+function barControls(p) {
+  const d = p.dom.document;
+  const id = (x) => { const e = d.getElementById(x); assert.ok(e, '#' + x + ' is on the page'); return e; };
+  const title = (t) => { const e = titleOf(p.dom, t); assert.ok(e, 'the ' + t + ' dropdown is built'); return e; };
+  const named = (sel, text) => { const e = d.querySelectorAll(sel).find((x) => x.textContent === text); assert.ok(e, sel + ' ' + text); return e; };
+  const calling = (fn) => { for (const n of p.dom.html.walk()) if (n.getAttribute('onclick') === fn) return n; return assert.fail(fn + ' is on the page'); };
+  const display = title('Display').parentNode;
+  const options = title('Options').parentNode;
+  return {
+    visitor: {
+      'the bar': d.querySelector('.ctrl'), 'its hot zone': id('mbarHotzone'),
+      'Display': title('Display'), 'the Screen type label': named('.mbar-sec', 'Screen type'), 'the screen type': id('screenTypeSel'),
+      'the gate or belt': id('subScreenSel'),
+      'the search box': d.querySelector('.search-wrap'), 'its field': id('searchInput'), 'its clear button': id('searchClear'),
+      'Search': title('Search'), 'the Find a Flight label': named('.sm-label', 'Find a Flight'), 'Find a Flight': id('menuFlightSearch'),
+      'its results': id('menuFlightResult'), 'its empty note': id('menuFlightEmpty'),
+      'Board': title('Board'), 'the Show Only label': named('.sm-label', 'Show Only'), 'the terminal filter': id('menuFilterTerminal'),
+      'the airline filter': id('menuFilterAirline'), 'the traffic filter': id('menuFilterRegion'), 'Clear Filters': calling('menuClearScreenFilters()')
+    },
+    staff: {
+      'Operations': title('Operations'), 'Options': title('Options'), 'Customize': title('Customize'), 'Airport': title('Airport'),
+      'Media': title('Media'), 'Users': title('Users'),
+      'the Airport button': id('btnAirport'), 'the airport panel': id('apPanel'), 'its airport search': id('apSelInput'),
+      'the Background label': named('.mbar-sec', 'Background'), 'Background': id('ctrlBgGroup'), 'the Font label': named('.mbar-sec', 'Font'),
+      'Font': display.querySelector('select.mbar-theme'), 'the theme list': options.querySelector('select.mbar-theme'),
+      'Add flight': id('testFlightBtn'), 'Override': id('overrideBtn'),
+      'Refresh live data': named('.mbar-link', 'Refresh live data'), 'Sign out': named('.mbar-link', 'Sign out'),
+      'the airport search of Board': id('menuApInput'), 'the FIDS pill': id('smDisplay_main'), 'the GIDS pill': id('smDisplay_gate'),
+      'the BIDS pill': id('smDisplay_baggage'), 'Languages': id('smLangPills'), 'the second gate list': id('menuSubScreen'),
+      'View Mode': id('menuMode_dep'), 'Orientation': id('menuRot_0'), 'Copy Screen URL': id('menuCopyUrlBtn'),
+      'the Customize theme': id('cuThemeSelect'),
+      'the time of the last update': id('lastUp'), 'the feed': id('apiLabel'), 'the mode badge': id('modeBadge'), 'the live pill': d.querySelector('.live-pill'),
+      'the console': id('overlayMenu'), 'the override panel': id('overridePanel'), 'the added-flight dialog': id('testFlightModal'),
+      'the media picker': id('mlPickerModal'), 'the media framing': id('mediaAdjustOverlay'), 'the custom backgrounds': id('customBgManager')
+    }
+  };
+}
+const openTitles = (p) => p.dom.document.querySelectorAll('.mbar-group.open').map((g) => String(g.querySelector('.mbar-title').innerHTML).split('<')[0]);
+
+test('signed out, menu.css draws the bar, its hot zone and the four visitor things, and nothing of the staff menu', () => {
+  for (const file of ['fids.html', 'gids.html', 'bids.html']) {
+    const p = boardPage({ file });
+    assert.equal(p.dom.html.classList.contains('fids-signed-in'), false);
+    const hides = cssHides(1200);
+    const c = barControls(p);
+    for (const [what, el] of Object.entries(c.visitor)) assert.equal(hides(el), false, file + ': ' + what + ' is drawn for a visitor');
+    for (const [what, el] of Object.entries(c.staff)) assert.equal(hides(el), true, file + ': ' + what + ' is not drawn for a visitor');
+  }
+});
+
+test('signed in, the visitor rules take nothing out: the staff bar is as it was', () => {
+  const p = boardPage({ local: { fids_token: ADMIN } });
+  assert.equal(p.dom.html.classList.contains('fids-signed-in'), true);
+  const hides = cssHides(1200);
+  const c = barControls(p);
+  for (const [what, el] of Object.entries(Object.assign({}, c.visitor, c.staff))) assert.equal(hides(el), false, what + ' is drawn for staff');
+  for (const t of ['Display', 'Board', 'Search', 'Customize', 'Operations', 'Options']) {
+    titleOf(p.dom, t).click();
+    assert.deepEqual(openTitles(p), [t], t + ' opens for staff');
+  }
+});
+
+test('signed out at 700 px and under, no bar and no hot zone are drawn, as before', () => {
+  const p = boardPage({ width: 700 });
+  const d = p.dom.document;
+  const hides = cssHides(700);
+  for (const el of [d.querySelector('.ctrl'), d.getElementById('mbarHotzone'), d.getElementById('screenTypeSel'), d.getElementById('subScreenSel'), d.querySelector('.search-wrap')]) {
+    assert.equal(hides(el), true, (el.id || el.className) + ' is not drawn');
+  }
+  assert.equal(titleOf(p.dom, 'Board'), undefined, 'the sections are built on a wide screen only, as before');
+  assert.equal(cssHides(701)(d.querySelector('.ctrl')), false, 'over 700 px the bar is drawn');
+});
+
+test('signed out on a wide screen, the top edge brings the visitor bar: Display, Search and Board open, no staff dropdown does', () => {
+  const p = boardPage({});
+  const d = p.dom.document, body = p.dom.body;
+  assert.equal(body.classList.contains('mbar-hidden'), true, 'folded at load: a public screen never shows it by itself');
+  d.getElementById('mbarHotzone').fire('mouseenter');
+  assert.equal(body.classList.contains('mbar-hidden'), false, 'the top edge brings it');
+  body.classList.add('mbar-hidden');
+  d.getElementById('mbarHotzone').fire('touchstart');
+  assert.equal(body.classList.contains('mbar-hidden'), false, 'and so does a touch at the top');
+  for (const t of ['Display', 'Search', 'Board']) {
+    titleOf(p.dom, t).click();
+    assert.deepEqual(openTitles(p), [t], t + ' opens for a visitor');
+  }
+  d.querySelector('.ctrl').fire('mouseleave');
+  assert.deepEqual(openTitles(p), ['Board'], 'and stays open when the pointer leaves the bar');
+  for (const t of ['Operations', 'Options', 'Customize', 'Airport', 'Media', 'Users']) {
+    titleOf(p.dom, t).click();
+    assert.deepEqual(openTitles(p), [], t + ' never opens for a visitor');
+  }
+  // it folds as the staff bar does: 8 s on, never while a dropdown is open
+  const hideTimer = () => p.timers.filter((t) => t.ms === 8000).pop();
+  titleOf(p.dom, 'Search').click();
+  hideTimer().fn();
+  assert.equal(body.classList.contains('mbar-hidden'), false, 'not while Search is open');
+  titleOf(p.dom, 'Search').click();
+  assert.deepEqual(openTitles(p), [], 'a second click shuts it');
+  hideTimer().fn();
+  assert.equal(body.classList.contains('mbar-hidden'), true, 'then it folds');
+});
+
+test('when the session ends every dropdown shuts and the bar folds, and no staff dropdown outlives it', () => {
+  const p = boardPage({ local: { fids_token: ADMIN } });
+  const d = p.dom.document, body = p.dom.body;
+  titleOf(p.dom, 'Customize').click();
+  d.getElementById('apPanel').classList.remove('hidden');
+  assert.deepEqual(openTitles(p), ['Customize']);
+  p.ctx.localStorage.removeItem('fids_token');
+  p.ctx._fidsSignedInSync();   // the two-second check, or a Sign out in another tab
+  assert.deepEqual(openTitles(p), [], 'Customize shut');
+  assert.equal(body.classList.contains('mbar-hidden'), true, 'the bar folded');
+  assert.equal(d.getElementById('apPanel').classList.contains('hidden'), true, 'the airport panel shut');
+  d.getElementById('mbarHotzone').fire('mouseenter');
+  assert.equal(body.classList.contains('mbar-hidden'), false, 'the top edge brings the visitor bar');
+  titleOf(p.dom, 'Customize').click();
+  assert.deepEqual(openTitles(p), [], 'Customize does not open again');
+  // a session that ends between two checks: the next move at the top shuts a staff dropdown
+  const q = boardPage({ local: { fids_token: ADMIN } });
+  titleOf(q.dom, 'Operations').click();
+  assert.deepEqual(openTitles(q), ['Operations']);
+  q.ctx.localStorage.removeItem('fids_token');
+  q.dom.document.getElementById('mbarHotzone').fire('mouseenter');
+  assert.deepEqual(openTitles(q), [], 'Operations shut');
+});
+
+test('what a visitor does changes this screen and its address only: no request to the worker, nothing kept but the last screen type', () => {
+  for (const file of ['fids.html', 'gids.html', 'bids.html']) {
+    // menu.js loads after fids-core.js, so its Find a Flight (the flights
+    // already loaded) is the one the page runs, not the older one of
+    // fids-core.js, which asked the worker
+    const html = BOARD(file);
+    assert.ok(html.indexOf('src="js/menu.js') > html.indexOf('src="js/fids-core.js') && html.indexOf('src="js/fids-core.js') > 0, file + ': menu.js after fids-core.js');
+    const p = boardPage({ file });
+    const S = p.ctx, d = p.dom.document;
+    assert.equal(S.fidsSignedIn(), false, 'nobody signed in');
+    const fetched = [], written = [], addresses = [], went = [];
+    S.fetch = (u) => { fetched.push(String(u)); return Promise.resolve({ ok: true, status: 200, json: async () => ({}) }); };
+    const ls = S.localStorage, set = ls.setItem, rm = ls.removeItem;
+    ls.setItem = (k, v) => { written.push(k); set(k, v); };
+    ls.removeItem = (k) => { written.push(k); rm(k); };
+    ls.clear = () => { written.push('(all)'); };
+    S.history = { state: null, replaceState: (s, t, u) => addresses.push(String(u)) };
+    const loc = { search: '', pathname: '/' + file, hash: '' };
+    Object.defineProperty(loc, 'href', { get: () => 'https://yqm.orionconnected.com/' + file, set: (v) => went.push(String(v)) });
+    S.location = loc;
+    S.self = S; S.top = S;
+    S.BoardStrings = { resolveLangs: () => ({ source: 'default', langs: ['en'] }), langsChanged() {} };
+    p.run([
+      "var screenType = 'main', subScreenVal = '', searchQuery = '', filterAirline = '', filterTerminal = '', filterStatus = '', filterTimeFrom = '', filterTimeTo = '', filterRegion = '';",
+      "var currentPage = 0, mobileCurrentPage = 0, _renderBlocked = false, _renderBlockTimer = null, _gateAdTimer = null, viewMode = 'rotate', langs = ['en', 'fr'], LIVE_MODE = true, _searchDebounceTimer = null, renders = 0;",
+      "var data = { dep: [{ flight: 'AC123', airline: 'AC', dest: 'Toronto', _locIata: 'YYZ', gate: '4', terminal: '1' }, { flight: 'PD456', airline: 'PD', dest: 'Ottawa', _locIata: 'YOW', gate: '', terminal: '1' }],",
+      "  arr: [{ flight: 'WS789', airline: 'WS', origin: 'Calgary', _locIata: 'YYC', _belt: '2', terminal: '1' }] };",
+      "var AIRLINE_NAME = { AC: 'Air Canada', PD: 'Porter', WS: 'WestJet' };",
+      // the board around them, which draws: out of this test
+      'function render() { renders++; } function updateFilterCount() {} function updateSubScreens() {}',
+      'function stopGateAds() {} function startGateAds() {} function _applyScreenChrome() {} function scheduleGateControlsAutoHide() {}',
+      ...['changeScreenType', 'changeSubScreen', 'onSearch', 'clearSearch', '_fidsOwnsScreenState', '_fidsSyncUrl', '_fidsSafeSub', '_restoreApLangs']
+        .map((n) => lift(CORE, n, 'fids-core.js')),
+      ...['menuSetScreenFilter', 'menuClearScreenFilters', '_menuScreenUrl', '_menuSyncUrl', '_syncMenu', '_menuFillScreenFilters', '_menuOption',
+        'menuSearchFlight', '_searchFlightNow', 'menuSearchPickFirst', 'menuSearchPick', '_navigateToFlight', '_menuBoardUrl', '_flightToast', 'closeOverlayMenu']
+        .map((n) => lift(MENU, n, 'menu.js'))
+    ].join('\n'));
+    // 1 and 2: the screen type, the gate or belt
+    S.changeScreenType('gate');
+    S.changeSubScreen('4');
+    assert.deepEqual([S.screenType, S.subScreenVal], ['gate', '4'], file + ': a gate screen, gate 4');
+    S.changeScreenType('baggage');
+    S.changeSubScreen('2');
+    assert.deepEqual([S.screenType, S.subScreenVal], ['baggage', '2'], file + ': the baggage hall, belt 2');
+    S.changeScreenType('main');
+    // 3: the search box, and Find a Flight (the flights already loaded, then the gate or belt page)
+    S.onSearch('AC');
+    assert.equal(S.searchQuery, 'ac');
+    S.clearSearch();
+    assert.equal(S.searchQuery, '');
+    d.getElementById('menuFlightSearch').value = 'AC';
+    S.menuSearchFlight();
+    p.timers.filter((t) => t.ms === 150).pop().fn();
+    assert.match(d.getElementById('menuFlightResult').innerHTML, /AC123/, file + ': Find a Flight lists AC123');
+    S.menuSearchPickFirst();
+    S._navigateToFlight(S.data.arr[0], 'arr');
+    S._navigateToFlight(S.data.dep[1], 'dep');   // no gate yet: it says so and stays
+    assert.deepEqual(went, ['gids.html?ap=YQM&gate=4', 'bids.html?ap=YQM&belt=2'], file + ': to the gate, to the belt');
+    // 4: the Show only filters, and Clear Filters: this view, this address
+    S.menuSetScreenFilter('terminal', '1');
+    S.menuSetScreenFilter('airline', 'ac');
+    S.menuSetScreenFilter('region', 'dom');
+    assert.deepEqual([S.filterTerminal, S.filterAirline, S.filterRegion], ['1', 'AC', 'dom']);
+    assert.match(addresses[addresses.length - 1], /\?ap=YQM&terminal=1&airline=AC&region=dom$/, file + ': the address carries them');
+    S.menuClearScreenFilters();
+    assert.deepEqual([S.filterTerminal, S.filterAirline, S.filterRegion], ['', '', '']);
+    assert.ok(S.renders > 0, 'the board redrew');
+    // nothing went to the worker, and nothing was kept but the last screen type
+    assert.deepEqual(fetched.filter((u) => /\/(api|auth)\//.test(u)), [], file + ': no request to /api/ or /auth/');
+    assert.deepEqual(fetched, [], file + ': no request at all');
+    assert.ok(written.every((k) => k === 'fids_screen_state'), file + ': only fids_screen_state is written: ' + written.join(', '));
+    // the departures board remembers its screen type, as before; gids and bids own theirs from the address
+    assert.equal(written.length > 0, file === 'fids.html', file + ': fids_screen_state written by the departures board only');
+  }
+});
+
+test('Esc shuts every open dropdown and panel of the bar in one press and stays on the board; with nothing open it goes to the picker, as before', () => {
+  assert.match(CORE, /\ndocument\.addEventListener\('keydown', _fidsEscape\);/, 'fids-core.js listens with _fidsEscape');
+  const p = boardPage({});
+  const d = p.dom.document;
+  const picker = [];
+  p.ctx.returnToLobby = () => picker.push('picker.html');
+  p.run(lift(CORE, '_fidsEscape', 'fids-core.js') + '\n' + lift(MENU, 'closeOverlayMenu', 'menu.js'));
+  // a click anywhere on a board shuts the airport search lists (fids-core.js): the state of a board in use
+  for (const x of ['apDropdownCtrl', 'apDropdownMenu']) d.getElementById(x).style.display = 'none';
+  const esc = () => p.ctx._fidsEscape({ key: 'Escape', target: d.body });
+  // a visitor with Find a Flight open
+  d.getElementById('mbarHotzone').fire('mouseenter');
+  titleOf(p.dom, 'Search').click();
+  assert.deepEqual(openTitles(p), ['Search']);
+  esc();
+  assert.deepEqual(openTitles(p), [], 'one press shuts it');
+  assert.deepEqual(picker, [], 'and the board stays');
+  // a dropdown, the airport panel, a search list and the console: one press for all
+  titleOf(p.dom, 'Board').click();
+  d.getElementById('apPanel').classList.remove('hidden');
+  d.getElementById('apDropdownMenu').style.display = 'block';
+  d.getElementById('overlayMenu').classList.add('open');
+  esc();
+  assert.deepEqual(openTitles(p), []);
+  assert.equal(d.getElementById('apPanel').classList.contains('hidden'), true, 'the airport panel shut');
+  assert.equal(d.getElementById('apDropdownMenu').style.display, 'none', 'the search list shut');
+  assert.equal(d.getElementById('overlayMenu').classList.contains('open'), false, 'the console shut');
+  assert.deepEqual(picker, [], 'all in one press, still on the board');
+  // nothing open: to the picker, as before
+  esc();
+  assert.deepEqual(picker, ['picker.html']);
+  p.ctx._fidsEscape({ key: 'Enter', target: d.body });
+  assert.deepEqual(picker, ['picker.html'], 'another key does nothing');
 });

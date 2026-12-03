@@ -57,10 +57,17 @@ npm run assets:build
 
 ## Signing in (staff)
 
-The boards show visitors no menu and no login button: the public streams
-show the boards, and a visitor has nothing to sign in to. Everything in the
-menu (the menu bar, Customize, Operations with Override and Add flight, the
-Airport, Media and Users tabs) is drawn only while someone is signed in.
+The boards show visitors no login button, and of the menu only what moves
+them around the boards and finds a flight. On a screen over 700 px wide, the
+top edge brings a slim menu bar with four things: the screen type and the
+gate or belt (Display), the search box, Find a Flight (Search), and the Show
+only filters with Clear Filters (Board). They change that screen and its
+address only (a board remembers its last screen type in that browser, as
+before); nothing is sent anywhere. Everything else in the menu (the rest of
+the bar, Customize, Operations with Override and Add flight, the Airport,
+Media and Users tabs, the languages, view mode, orientation and Copy Screen
+URL) is drawn only while someone is signed in. At 700 px and under a visitor
+gets no menu bar.
 
 To sign in, add `login` to the address of any board (FIDS, GIDS or BIDS); the
 login dialog opens on that screen:

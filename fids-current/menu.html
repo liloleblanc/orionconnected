@@ -46,7 +46,12 @@
     </div>
 
     <!-- Content area: all six panels stitched in as-is -->
-    <div id="smTab_display" class="sm-tab-content active">
+    <!-- v24200 — mbar-visitor marks what a visitor (nobody signed in) may use
+         in the menu bar: here the Show Only filters and Clear Filters (the
+         Board dropdown), and all of Find a Flight (the Search dropdown).
+         menu.css draws nothing else of these two sections for a visitor;
+         menubar.js makes a section marked so a visitor dropdown. -->
+    <div id="smTab_display" class="sm-tab-content active mbar-visitor">
 
       <div class="sm-label">Airport</div>
       <div style="position:relative;margin-bottom:8px;">
@@ -118,14 +123,14 @@
         set to landscape.
       </div>
 
-      <div class="sm-label">Show Only</div>
-      <div class="sm-field" style="margin-bottom:8px;">
+      <div class="sm-label mbar-visitor">Show Only</div>
+      <div class="sm-field mbar-visitor" style="margin-bottom:8px;">
         <select class="sm-select" id="menuFilterTerminal" onchange="menuSetScreenFilter('terminal', this.value)"></select>
       </div>
-      <div class="sm-field" style="margin-bottom:8px;">
+      <div class="sm-field mbar-visitor" style="margin-bottom:8px;">
         <select class="sm-select" id="menuFilterAirline" onchange="menuSetScreenFilter('airline', this.value)"></select>
       </div>
-      <div class="sm-field" style="margin-bottom:8px;">
+      <div class="sm-field mbar-visitor" style="margin-bottom:8px;">
         <select class="sm-select" id="menuFilterRegion" onchange="menuSetScreenFilter('region', this.value)">
           <option value="">All traffic</option>
           <option value="dom">Domestic only</option>
@@ -134,9 +139,9 @@
           <option value="dom,trans">Domestic + Transborder</option>
         </select>
       </div>
-      <div class="sm-pills" style="margin-bottom:6px;">
+      <div class="sm-pills mbar-visitor" style="margin-bottom:6px;">
         <button class="sm-pill" onclick="menuCopyScreenUrl()" id="menuCopyUrlBtn">Copy Screen URL</button>
-        <button class="sm-pill" onclick="menuClearScreenFilters()">Clear Filters</button>
+        <button class="sm-pill mbar-visitor" onclick="menuClearScreenFilters()">Clear Filters</button>
       </div>
       <div style="font-size:11px;color:#9ca3af;line-height:1.4;">
         Filters apply to this screen straight away. Paste the copied URL into another
@@ -145,20 +150,20 @@
 
     </div>
 
-    <div id="smTab_search" class="sm-tab-content">
+    <div id="smTab_search" class="sm-tab-content mbar-visitor">
 
-      <div class="sm-label">Find a Flight</div>
-      <div class="sm-field" style="margin-bottom:8px;">
+      <div class="sm-label mbar-visitor">Find a Flight</div>
+      <div class="sm-field mbar-visitor" style="margin-bottom:8px;">
         <input class="sm-input" id="menuFlightSearch" placeholder="Try: AC1606 · 1606 · AC · Toronto · YYZ"
                autocomplete="off" spellcheck="false"
                oninput="menuSearchFlight()" onkeydown="if(event.key==='Enter')menuSearchPickFirst()">
       </div>
-      <div style="font-size:11px;color:#9ca3af;margin-bottom:8px;line-height:1.4;">
+      <div class="mbar-visitor" style="font-size:11px;color:#9ca3af;margin-bottom:8px;line-height:1.4;">
         Searches today's departures and arrivals. Click a result to jump to its gate or carousel.
       </div>
 
-      <div id="menuFlightResult" style="margin-top:8px;"></div>
-      <div id="menuFlightEmpty" class="sm-empty">Start typing to find a flight.</div>
+      <div id="menuFlightResult" class="mbar-visitor" style="margin-top:8px;"></div>
+      <div id="menuFlightEmpty" class="sm-empty mbar-visitor">Start typing to find a flight.</div>
 
     </div>
 
