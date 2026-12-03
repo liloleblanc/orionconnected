@@ -56848,7 +56848,8 @@ function _gateAircraftWhereIn(inb, cf, t, ap, deps, arrs, tz) {
 // ═══════════════════════════════════════════════════════════════════════════
 var _GATE_VISIT_NEAR_NM = 40;           // the own inbound in the air this near the field keeps the map
 var _GATE_VISIT_DEP_MS = 30 * 60000;    // and the own departure in its last 30 minutes
-var _GATE_VISIT_LEAD_MS = 20 * 60000;   // a visitor is asked for from 20 minutes before its earliest time
+var _GATE_VISIT_LEAD_MS = 15 * 60000;   // a visitor is asked for from 15 minutes before its best time (revised, else scheduled)
+var _GATE_VISIT_STOOD_MS = 6 * 60000;   // a visitor left on its stand is still asked for 6 minutes after its touchdown (a go-around)
 var _GATE_VISIT_TAXI_MS = 15 * 60000;   // and up to 15 minutes after the feed said it landed
 var _gateVisit = { on: false, row: null, key: '', fl: '', since: 0, done: {}, fin: {}, probe: null,
                    own: false, ownAt: 0, asked: 0, busy: false, back: null, liveAt: 0, stood: {} };
@@ -57279,8 +57280,18 @@ function _gateVisitAsks(t, ap) {
     if (!r || !r.flight || !r._sortTs || _gateLegGone(r) || r._gateNoAdsb === true || _gateOnBlocksWord(r)) continue;
     if (!_gateSameDoor(r.gate, door, ap)) continue;
     var key = _gateRowKey(r);
-    if (ownKeys[key] || V.done[key]) continue;
-    if (t < _gateArrEarliestTs(r) - _GATE_VISIT_LEAD_MS) continue;
+    if (ownKeys[key]) continue;
+    // A visit that ended at the stand is not asked for again, except a visitor
+    // left drawn on its stand with no feed word yet: a few more answers let a
+    // go-around take it off the stand (_gateVisitStood).
+    if (V.done[key]) {
+      var st = V.stood && V.stood[key];
+      if (!(st && st.at > 0 && t - st.at < _GATE_VISIT_STOOD_MS) || _gateRawLanded(r)) continue;
+    }
+    // The lead counts from the best time the feed gives (the revised time, else
+    // the scheduled one), so a late arrival is not asked for through its delay.
+    var bestTs = Number(r._revTs) || Number(r._sortTs);
+    if (t < bestTs - _GATE_VISIT_LEAD_MS) continue;
     if (_gateRawLanded(r)) {
       var li = _gateLandedInfo(r, t, true);
       if (!li.t || t - li.t > _GATE_VISIT_TAXI_MS) continue;

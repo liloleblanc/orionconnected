@@ -83,7 +83,7 @@ const REAL = ['_gateAircraftWhere', '_gateLegGone', '_gateRowKey', '_gateRawStat
   '_rwCommitted', '_rwPlaneSpec', '_gateTaxiMine', '_gateInbCaptionKey', 'fidsInboundHasArrived'];
 const SRC = [
   lineSource('var _GATE_VISIT_NEAR_NM = '), lineSource('var _GATE_VISIT_DEP_MS = '),
-  lineSource('var _GATE_VISIT_LEAD_MS = '), lineSource('var _GATE_VISIT_TAXI_MS = '),
+  lineSource('var _GATE_VISIT_LEAD_MS = '), lineSource('var _GATE_VISIT_STOOD_MS = '), lineSource('var _GATE_VISIT_TAXI_MS = '),
   declSource('var _gateVisit = {'),
   lineSource('var _GATE_APRON_AIRPORTS = '), lineSource('var _GATE_APRON_BY_SIZE = '),
   lineSource('var _GATE_DOOR_SIBLING_M = '), lineSource('var _GATE_TRACK_MAX_AGE_MS = '),
@@ -527,10 +527,23 @@ test('positions are asked only for an arrival at this door, in its landing windo
   let x = mk();
   assert.deepEqual(asked(x.G, T), ['AC7994'], 'due in 10 minutes at this door: asked');
   x = mk({ _sortTs: T + 25 * 60000, _revTs: T + 21 * 60000 });
-  assert.deepEqual(asked(x.G, T), [], 'earliest time 21 minutes away: not yet');
-  assert.deepEqual(asked(x.G, T + 2 * 60000), [], 'nor before the map has drawn again (no verdict in 30 s)');
-  x.G._gateVisit.ownAt = T + 2 * 60000;
-  assert.deepEqual(asked(x.G, T + 2 * 60000), ['AC7994'], '19 minutes before its earliest time: asked');
+  assert.deepEqual(asked(x.G, T), [], 'best time 21 minutes away: not yet');
+  assert.deepEqual(asked(x.G, T + 7 * 60000), [], 'nor before the map has drawn again (no verdict in 30 s)');
+  x.G._gateVisit.ownAt = T + 7 * 60000;
+  assert.deepEqual(asked(x.G, T + 7 * 60000), ['AC7994'], '14 minutes before its best time: asked');
+  // a late arrival is not asked for through its delay: the lead counts from the revised time
+  x = mk({ _sortTs: T + 5 * 60000, _revTs: T + 60 * 60000 });
+  assert.deepEqual(asked(x.G, T), [], 'scheduled in 5 minutes but revised to an hour: not yet');
+  x.G._gateVisit.ownAt = T + 46 * 60000;
+  assert.deepEqual(asked(x.G, T + 46 * 60000), ['AC7994'], '14 minutes before its revised time: asked');
+  // left drawn on its stand with no feed word: a few more answers, for a go-around
+  x = mk({ _sortTs: T - 3 * 60000 });
+  const sk = x.G._gateRowKey(x.r);
+  x.G._gateVisit.done[sk] = T - 60000;
+  x.G._gateVisit.stood[sk] = { at: T - 4 * 60000, fixAt: T - 5 * 60000 };
+  assert.deepEqual(asked(x.G, T), ['AC7994'], 'on its stand 4 minutes after touchdown, no word: still asked');
+  x.G._gateVisit.ownAt = T + 3 * 60000;
+  assert.deepEqual(asked(x.G, T + 3 * 60000), [], '7 minutes after touchdown: no more');
   x = mk({ status: 'landed', _landAt: T - 16 * 60000 });
   assert.deepEqual(asked(x.G, T), [], 'landed 16 minutes ago: parked by now, no more');
   x = mk({ status: 'landed', _landAt: T - 10 * 60000 });
