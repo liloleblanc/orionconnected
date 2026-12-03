@@ -23751,6 +23751,18 @@ img.fids-wx-disc {
   font-size: clamp(var(--fx-floor, 12px), min(1.7vh, 0.95vw), 18px);
   padding: 4px 10px;
 }
+/* Another arrival landing at this door, followed by the small gate map for
+   the minutes it lands and taxis in (_gateVisitCapSync, fids-core.js): the
+   same chip as the stand label, named for that flight ("Arriving From
+   Montréal · AC7994 | Provenant de Montréal · AC7994"), pinned to the top of
+   the map over the aeroplanes (the map panes stack at 400; the attribution
+   and the estimate badge keep the bottom corners) instead of under a stand. */
+.leaflet-container > .gate-map-note.gate-map-visit {
+  left: 50%;
+  top: 8px;
+  transform: translateX(-50%);
+  z-index: 650;
+}
 
 /* ══ v23916 — THE AEROPLANE ON THE GATE MAPS AT ITS REAL SIZE ═══════════════
    The map marker is a 48 px picture; _mapPlaneFit (fids-core.js) sets two
