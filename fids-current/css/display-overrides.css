@@ -473,7 +473,9 @@ body[data-fids-logo-size] {
 #fidsTable .td-airline .fids-airline-wordmark[data-code="AF"],
 #fidsTable .td-airline .fids-airline-wordmark[data-code="F9"] { --wm-h: 20px; }
 #fidsTable .td-airline .fids-airline-wordmark[data-code="PT"] { --wm-h: 18px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="AC"],
+/* v24206 — AIR CANADA one step up (17px to 18px, 24px on Large): beside 37px
+   row type its letters read small; Rouge keeps 17px */
+#fidsTable .td-airline .fids-airline-wordmark[data-code="AC"] { --wm-h: 18px; }
 #fidsTable .td-airline .fids-airline-wordmark[data-code="RV"] { --wm-h: 17px; }
 #fidsTable .td-airline .fids-airline-wordmark[data-code="OB"],
 #fidsTable .td-airline .fids-airline-wordmark[data-code="YX"] { --wm-h: 16px; }

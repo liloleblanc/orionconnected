@@ -106,6 +106,6 @@ test('v24204: the keys run are kept for fids-core.js, and fids-core.js lays the 
   assert.doesNotMatch(laid.FIDS_DAYPLUS_HOST, /position/, 'in Safari the host is not positioned');
   assert.match(laid.FIDS_DAYPLUS_STYLE, /^position:static !important;vertical-align:middle !important;/);
   assert.doesNotMatch(laid.FIDS_DAYPLUS_STYLE, /absolute|left:100%/);
-  for (const s of [hung.FIDS_DAYPLUS_STYLE, laid.FIDS_DAYPLUS_STYLE]) assert.match(s, /font-size:0\.72em !important;[\s\S]*-webkit-text-fill-color:#ffffff !important;[\s\S]*border-radius:999px/, 'the same white pill either way');
+  for (const s of [hung.FIDS_DAYPLUS_STYLE, laid.FIDS_DAYPLUS_STYLE]) assert.match(s, /font-size:0\.6em !important;[\s\S]*-webkit-text-fill-color:#ffffff !important;[\s\S]*border-radius:999px/, 'the same white pill either way');
   assert.match(CORE, /if \(_fidsWkKey\('sep'\)\) sep\.style\.removeProperty\('opacity'\);\s*else sep\.style\.setProperty\('opacity', '0\.45', 'important'\);/);
 });

@@ -1791,6 +1791,16 @@ body[data-fids-theme="cream"] #fidsTable tbody tr.row-delayed td.td-status * {
   white-space: nowrap !important;
   letter-spacing: 0.3px !important;
 }
+/* v24206 — the digits at the row size, the AM or PM smaller beside them
+   (fids-core.js _fidsAmPmSpan): 10:25 AM at the row size was wider than its
+   column, and the one-size time fit took every time on the board down with
+   it (26px beside 37px flight numbers at 1920x1080, Moncton). A class, not an
+   inline size, so the portrait rules that size or hide every part of a
+   time cell still win there. */
+#fidsTable tbody td .fids-ampm {
+  font-size: 0.6em !important;
+  letter-spacing: 0 !important;
+}
 
 /* Status cell — same 28px, weight 700 for emphasis, right-aligned */
 #fidsTable td.td-status {
@@ -2158,6 +2168,16 @@ body[data-fids-airline-style="emblem"] #fidsTable colgroup col.col-airline {
 #fidsTable colgroup col.col-time      { width: clamp(124px, 10vw, 178px) !important; }
 #fidsTable colgroup col.col-time-rev  { width: clamp(124px, 10vw, 178px) !important; }
 #fidsTable colgroup col.col-status    { width: clamp(166px, 13vw, 250px) !important; }
+/* v24206 — THE TIME COLUMNS HOLD A TIME AT THE ROW SIZE. With its AM or PM at
+   0.6em (.fids-ampm) and its next-day mark at 0.6em, 10:25 AM +1 needs 5.36
+   times the row type: 200px at 1920x1080 and 1680x1050 on a Large board,
+   where 178px took every time on the board down to 32px beside 37px flight
+   numbers. Never narrower than before; boards under 1600px wide are left as
+   they were (the fit steps the times down there as before). */
+@media (min-width: 1600px) {
+  #fidsTable colgroup col.col-time,
+  #fidsTable colgroup col.col-time-rev  { width: max(clamp(124px, 10vw, 178px), calc(clamp(20px, 1.7vw, 28px) * var(--fids-tier-k, 1) * 5.36)) !important; }
+}
 /* v23986 — THE DESTINATION TAKES WHAT IS LEFT, AS THE BLOCKS ABOVE MEANT.
    It never did. The header cell carries .col-dest too, fids.css gives
    .col-dest a width of 20%, and a fixed-layout table sizes a column whose

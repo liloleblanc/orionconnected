@@ -4348,7 +4348,7 @@ var FIDS_FIT_RULES = [
   // Fitted one by one, a time with its next-day mark (10:25 AM +1) came down
   // to 26.5px while 1:21 PM +1 and every revised time kept 28px, so a
   // delayed row showed its new time bigger than its old one (Moncton, at
-  // 1920x1080). The mark is 0.72em of its time (FIDS_DAYPLUS_STYLE), so it
+  // 1920x1080). The mark is 0.6em of its time (FIDS_DAYPLUS_STYLE), so it
   // comes down with it. The pass runs after every render, resize and font
   // load (_fidsSchedulePairPass), so the size is found again whenever the
   // rows or the board change. tests/board-time-one-size.test.js
@@ -4589,6 +4589,22 @@ function _fidsBrandGrowPx(have, dest, bw, bw0, k) {
 // and with the key on the table a later pass under the same key returned early
 // and left the rebuilt columns at their unstretched widths (a hidden board in the
 // rotator, Departures then Arrivals then Departures, came back unstretched).
+// v24206 — the width of each col of the board (see _fidsDestColumn): its own
+// computed width where the engine gives one, else the width of the cell of
+// the same column in the first row with one cell per column.
+function _fidsColWidths(tbl, cols) {
+  var cells = null;
+  var rows = tbl.querySelectorAll('thead tr, tbody tr');
+  for (var r = 0; r < rows.length && !cells; r++) {
+    if (rows[r].children.length === cols.length && rows[r].getBoundingClientRect().width > 0) cells = rows[r].children;
+  }
+  return function (c) {
+    var w = parseFloat(getComputedStyle(c).width) || 0;
+    if (w > 0 || !cells) return w;
+    var i = Array.prototype.indexOf.call(cols, c);
+    return i >= 0 && cells[i] ? (cells[i].getBoundingClientRect().width || 0) : 0;
+  };
+}
 function _fidsDestColumn() {
   try {
     var tbl = document.getElementById('fidsTable');
@@ -4609,18 +4625,27 @@ function _fidsDestColumn() {
     var held = tbl.querySelectorAll('colgroup col.col-airline, colgroup col.col-flight, colgroup col.col-status');
     for (var i = 0; i < held.length; i++) held[i].style.removeProperty('width');
     if (de.classList.contains('fids-portrait') || !(W > 0)) return;
+    // v24206 — SAFARI GIVES A COL NO WIDTH. Its computed width is 0px there
+    // (Safari 26 on a Mac, measured on the Moncton board at 1920x1080), so the
+    // sum below was 0 and the pass gave up: in Safari the airline, flight and
+    // status columns kept their unstretched widths (292, 138 and 250 against
+    // 359, 161 and 291 in Chrome) and AIR CANADA, as wide as its column lets
+    // it be, was drawn 18px tall where Chrome draws it 23px. Where a col says
+    // 0, the width is read off the cell of the same column in the first row
+    // that has one cell per column (the header, else the first flight).
+    var colW = _fidsColWidths(tbl, cols);
     var sum = 0, term = false;
     for (var j = 0; j < cols.length; j++) {
       var c = cols[j];
       if (c.classList.contains('col-dest')) continue;
       if (c.classList.contains('col-term')) { term = true; continue; }
-      sum += parseFloat(getComputedStyle(c).width) || 0;
+      sum += colW(c);
     }
     if (!(sum > 0)) return;
     var s = (W * (term ? 0.73 : 0.8)) / sum;
     if (!(s > 1.005)) s = 1;
     var ws = [];
-    for (var k = 0; k < held.length; k++) ws.push((parseFloat(getComputedStyle(held[k]).width) || 0) * s);
+    for (var k = 0; k < held.length; k++) ws.push(colW(held[k]) * s);
     // v24186 — the bigger mark on Medium and Large (_fidsBrandGrowPx), found by
     // its class, and only where a wordmark is drawn at all
     var grow = 0;
@@ -4637,7 +4662,7 @@ function _fidsDestColumn() {
         for (var n = 0; n < cols.length; n++) {
           if (cols[n].classList.contains('col-dest')) continue;
           var hi = Array.prototype.indexOf.call(held, cols[n]);
-          others += hi >= 0 ? ws[hi] : (parseFloat(getComputedStyle(cols[n]).width) || 0);
+          others += hi >= 0 ? ws[hi] : colW(cols[n]);
         }
         grow = _fidsBrandGrowPx(ws[ai] - pad, W - others,
           parseFloat(bs.getPropertyValue('--fids-brand-w')) || 0,
@@ -41651,7 +41676,8 @@ function _tickerHtml(listKey, plane, sep) {
     + (b && b[i] ? '  ·  ' + BoardStrings.half(pair[1], esc(line(pair[1], b, i)), 'tk-h') : '')).join(sep);
 }
 // v23968 — THE DEPARTURES BOARD'S "+1" NEXT-DAY MARKER (render()'s time
-// cell): bold white in a dark pill with a white ring, 0.72em of the time (a
+// cell): bold white in a dark pill with a white ring, 0.72em of the time (v24206:
+// 0.6em, beside digits drawn at the row size, about 22px at 1920x1080) (a
 // "+1" about 20px tall at 1680x1050, where the old superscript was a speck),
 // the same on every row and theme (dark rows, light rows, the yellow Delayed
 // row, a red cancelled row), and never amber, red or green: a day is not a
@@ -41672,6 +41698,13 @@ function _tickerHtml(listKey, plane, sep) {
 // the time in the line, middle-aligned. The time fit (FIDS_FIT_RULES) measures
 // the time with its +1, so the pair still ends inside the cell and the cell
 // clips, never an ellipsis. Every other engine keeps the hanging marker.
+// v24206 — the board rows draw a 12-hour time with its AM or PM in a span
+// of its own, 0.6em of the time (css: .fids-ampm, flight-display.css), so
+// the digits keep the row size. A 24-hour time has none and is left alone.
+// The words read the same (textContent 10:25 AM).
+function _fidsAmPmSpan(t) {
+  return String(t == null ? '' : t).replace(/^(.*\d) (AM|PM)$/, '$1<span class="fids-ampm"> $2</span>');
+}
 function _fidsWkKey(k) {
   try {
     var w = (typeof window !== 'undefined') && window.__fidsWk;
@@ -41685,7 +41718,7 @@ const FIDS_DAYPLUS_HOST = _FIDS_DAYPLUS_FLAT
 const FIDS_DAYPLUS_STYLE = (_FIDS_DAYPLUS_FLAT
     ? 'position:static !important;vertical-align:middle !important;display:inline-block !important;'
     : 'position:absolute !important;left:100% !important;top:0.08em !important;display:inline-block !important;')
-  + 'font-size:0.72em !important;line-height:1 !important;font-weight:900 !important;'
+  + 'font-size:0.6em !important;line-height:1 !important;font-weight:900 !important;'
   + 'color:#ffffff !important;-webkit-text-fill-color:#ffffff !important;background:rgba(10,16,30,0.9) !important;'
   + 'border:0.1em solid #ffffff !important;border-radius:999px !important;padding:0.06em 0.22em 0.04em !important;'
   + 'margin-left:0.18em !important;text-shadow:none !important;letter-spacing:0 !important;'
@@ -42421,7 +42454,11 @@ function render() {
 
     // Time cell — keep the existing +1 day suffix logic so multi-day boards
     // still work. Convert to 12-hour AM/PM at the end via fidsFormatTime12().
-    const fmt12 = (t) => (typeof window.fidsFormatTime12 === 'function') ? window.fidsFormatTime12(t) : t;
+    // v24206 — THE DIGITS AT THE ROW SIZE, THE AM OR PM SMALLER BESIDE THEM
+    // (FIDS_AMPM_SPAN): a time on the board read smaller than the flight
+    // number beside it, because 10:25 AM at the row size was wider than its
+    // column and the one-size fit took every time down with it.
+    const fmt12 = (t) => _fidsAmPmSpan((typeof window.fidsFormatTime12 === 'function') ? window.fidsFormatTime12(t) : t);
     let timeCellHtml = fmt12(f.time);
     if (f._sortTs) {
       const flightDay = new Date(f._sortTs);

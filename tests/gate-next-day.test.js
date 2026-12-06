@@ -263,13 +263,14 @@ test('the departures board\'s "+1" day marker is white and can be seen, never th
   assert.match(style, /border:[^;]*solid #ffffff !important;/);
   assert.match(style, /background:rgba\(10,16,30,0\.9\) !important;/);
   assert.match(style, /position:absolute !important;left:100% !important;/, 'hangs off the time: no width in the line');
-  // Big enough to read (0.72em of the time, the "+1" about 20px at 1680x1050)
+  // Big enough to read (0.6em of the time since v24206, beside digits at the
+  // row size: the "+1" about 22px at 1920x1080 and 1680x1050 on a Large board)
   // and small enough to stay inside the cell at every board size: measured on
   // the Moncton board, the pill's right edge against the cell's was 1237/1255
   // at 1680x1050, 1382/1422 at 1920x1080, 920/938 at 1280x720 and 734/761 at
   // 1024x768, never clipped.
   const fs = parseFloat(style.match(/font-size:([\d.]+)em/)[1]);
-  assert.ok(fs >= 0.7 && fs <= 0.75, 'font-size ' + fs + 'em');
+  assert.ok(fs >= 0.58 && fs <= 0.62, 'font-size ' + fs + 'em');
   // No status colour anywhere in it: not amber, red or green.
   assert.doesNotMatch(style, /#fbbf24|#f59e0b|#b45309|#d82f2e|#dc2626|#d42341|#22c55e|#16a34a|#10b981|#2fd467/i);
   for (const decl of style.split(';').filter(Boolean)) assert.match(decl, /!important$/, decl);
