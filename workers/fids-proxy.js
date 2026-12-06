@@ -3687,6 +3687,7 @@ __name(farArrKm, "farArrKm");
 // THE EVIDENCE, every piece on the one fix (liveMoveJudge):
 //   - the FR24 row is the flight asked for (adsbRowMatches), with FR24's own
 //     fr24_id and timestamp, at most LIVE_FRESH_S old when the worker got it
+//     and not stamped more than LIVE_SKEW_S ahead of the worker's clock
 //     (the worker's clock tests freshness only and is never printed);
 //   - alt exactly 0, gspeed present and at most LIVE_DOWN_MAX_KT, no vspeed
 //     of LIVE_VS_MAX_FPM or more: every scheduled type flies its final well
@@ -3728,6 +3729,7 @@ const LIVE_ORIGIN_NM = 5;
 const LIVE_DOWN_MAX_KT = 70;
 const LIVE_VS_MAX_FPM = 200;
 const LIVE_FRESH_S = 180;
+const LIVE_SKEW_S = 60;
 const LIVE_APPROACH_S = 300;
 const LIVE_APPROACH_NM = 15;
 const LIVE_STOP_M = 30;
@@ -3850,7 +3852,9 @@ function liveMoveJudge(rec, next, p, ask, now) {
   if (!p || !ask || ask.match !== true) return "";
   if (!String(p.fr24_id || "").replace(/[^A-Za-z0-9]/g, "")) return "";
   const tms = p.timestamp ? Date.parse(p.timestamp) : NaN;
-  if (!Number.isFinite(tms) || !(now - tms <= LIVE_FRESH_S * 1000)) return "";
+  // (and never ahead of the worker's clock by more than LIVE_SKEW_S: a fix
+  // stamped in the future would print a landing time still to come)
+  if (!Number.isFinite(tms) || tms - now > LIVE_SKEW_S * 1000 || !(now - tms <= LIVE_FRESH_S * 1000)) return "";
   if (p.source != null && /estim/i.test(String(p.source))) return "";
   if (p.alt !== 0 || typeof p.lat !== "number" || typeof p.lon !== "number") return "";
   let ap = "";

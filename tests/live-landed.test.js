@@ -122,6 +122,9 @@ test('refused: the wrong field, an old or far approach, a taxi out, a stale, uns
   }
   // A ground fix FR24 stamped 5 minutes before the worker got it.
   none((await land(W, ground(), { at: G_TS + 5 * 60000 })).kv, 'stale');
+  // A fix stamped ahead of the worker's clock would print a landing still to come.
+  none((await land(W, ground(), { at: G_TS - 2 * 60000 })).kv, 'stamped 2 min in the future');
+  assert.ok(doc((await land(W, ground(), { at: G_TS - 30000 })).kv), 'stamped 30 s ahead (clock skew) is still taken');
   // No FR24 timestamp: the track stamps it with the worker's clock, never evidence.
   const unstamped = ground(); delete unstamped.timestamp;
   none((await land(W, unstamped, { at: G_TS })).kv, 'no timestamp');
