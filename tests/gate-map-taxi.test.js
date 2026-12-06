@@ -191,14 +191,19 @@ test('Moncton: every runway end reaches gates 1 to 4, a turboprop off sooner tha
   }
 });
 
-// v24207. Moncton's de-icing pad, north of the apron (mapped in OpenStreetMap
-// 2025-09-30), has three drive-through bays and an entry tagged as taxiways.
-// Costed like any taxiway they were a short cut: 24 of 96 arrival routes to
-// gates 1 to 4 went through them, and the map's photo (2021, older than the
-// pad) showed the aeroplane taxiing over grass. scripts/gates/build-taxi.py
-// leaves them out (SKIP_WAYS) and stops if a kept taxiway runs into the area.
-const YQM_PAD = [[46.117300, -64.682800], [46.117691, -64.683377], [46.118610, -64.684808], [46.117535, -64.686181],
-  [46.117078, -64.685840], [46.116850, -64.685450], [46.116900, -64.684550]];
+// v24207. Moncton has two de-icing pads north of the apron, both off taxiway F
+// and both tagged as taxiways in OpenStreetMap: the first pad (two bays, each
+// with a loop round it, a lane between them and an entry off F) and the 2023
+// pad north of it (lanes A, B and C and an entry, mapped 2025-09-30). Costed
+// like any taxiway they were a short cut, and an arrival only goes through a
+// bay when it is being de-iced. scripts/gates/build-taxi.py leaves all eight
+// ways out (SKIP_WAYS) and stops if a kept taxiway runs into or across the
+// area below (both pads and the grass north of the first one, up to F).
+const YQM_PAD = [[46.115640, -64.685640], [46.115470, -64.685170], [46.115980, -64.684500], [46.116308, -64.684077],
+  [46.116893, -64.683308], [46.117597, -64.682372], [46.117780, -64.682600], [46.118030, -64.683200],
+  [46.118610, -64.684808], [46.117535, -64.686181], [46.117357, -64.686241], [46.117000, -64.686000],
+  [46.116391, -64.686553], [46.116213, -64.686271], [46.116070, -64.686005], [46.115940, -64.685900],
+  [46.115800, -64.685910], [46.115690, -64.685880]];
 function _inPoly(p, poly) {
   let hit = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -210,6 +215,16 @@ function _inPoly(p, poly) {
 test('Moncton: no arrival taxis through the de-icing pad', () => {
   const tf = taxiFile('YQM'), gf = gateFile('YQM'), g = G.taxiGraph(tf);
   assert.ok(!tf.nodes.some((n) => _inPoly(n, YQM_PAD)), 'no taxiway point inside the pad');
+  // no line across it either: every mapped edge stays out of the area at its middle too
+  for (const w of tf.ways) {
+    for (let i = 2; i < w.length; i++) {
+      const a = tf.nodes[w[i - 1]], b = tf.nodes[w[i]];
+      for (const f of [0.25, 0.5, 0.75]) {
+        const m = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+        assert.ok(w[0] === 2 || !_inPoly(m, YQM_PAD), 'a taxiway line crosses the pad near ' + m.map((v) => v.toFixed(5)));
+      }
+    }
+  }
   let plans = 0;
   for (const ref of Object.keys(gf.stands)) {
     const st = gf.stands[ref], end = { lat: st[0], lng: st[1], hdg: st[2] };
@@ -225,6 +240,55 @@ test('Moncton: no arrival taxis through the de-icing pad', () => {
     }
   }
   assert.ok(plans >= 48, plans + ' routes planned');
+});
+
+// v24207. Moncton only (nose 1 in its taxi file): a route meets its stand nose
+// first. With the pad gone, on up the apron lane past the 1A lead-in and back
+// along it was 2 m shorter than turning on to it, and the last metres were
+// drawn as a diagonal across the apron that met 1A side on.
+test('Moncton: arrivals meet the stand nose first; the switch is on at Moncton only', () => {
+  const dir = path.join(ROOT, 'fids-current', 'data', 'taxi');
+  const on = fs.readdirSync(dir).filter((n) => n.endsWith('.json') && JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')).nose === 1);
+  assert.deepEqual(on, ['YQM.json']);
+  assert.equal(G.taxiGraph(taxiFile('MCO')).nose, false);
+  const tf = taxiFile('YQM'), gf = gateFile('YQM'), g = G.taxiGraph(tf);
+  assert.equal(g.nose, true);
+  // the way the last 15 m drawn point, against the stand heading
+  const off = (p, hdg) => {
+    const m = p.pts.length;
+    let i = m - 1;
+    while (i > 0 && p.s[m - 1] - p.s[i] < 15) i--;
+    const a = p.pts[i], b = p.pts[m - 1];
+    const h = Math.atan2((b[1] - a[1]) * Math.cos(a[0] * Math.PI / 180), b[0] - a[0]) * 180 / Math.PI;
+    return Math.abs(((h - hdg) % 360 + 540) % 360 - 180);
+  };
+  let plans = 0;
+  for (const ref of Object.keys(gf.stands)) {
+    const st = gf.stands[ref], end = { lat: st[0], lng: st[1], hdg: st[2] };
+    for (const e of ends('YQM')) {
+      for (const o of [{}, { prop: true }]) {
+        const p = G.taxiPlan(g, e, end, o);
+        assert.ok(p, 'stand ' + ref + ' from ' + e.hdg.toFixed(0) + '°');
+        plans++;
+        assert.ok(off(p, st[2]) <= 100, 'stand ' + ref + ' from ' + e.hdg.toFixed(0) + '° ' + JSON.stringify(o) + ' meets it ' + off(p, st[2]).toFixed(0) + '° off its heading');
+      }
+    }
+  }
+  assert.ok(plans >= 48, plans + ' routes planned');
+  // 1A from where the board parks the aeroplane (_gateParkPlace, 1 m off the
+  // lead-in): on the lead line, 37 to 39° off the stand heading; without the
+  // switch every runway end met it 93° off, side on across the apron
+  const park1A = { lat: 46.116184, lng: -64.686616, hdg: gf.stands['1A'][2] };
+  const plain = Object.assign({}, tf);
+  delete plain.nose; delete plain._g;
+  for (const e of ends('YQM')) {
+    for (const o of [{}, { prop: true }]) {
+      const p = G.taxiPlan(g, e, park1A, o), q = G.taxiPlan(G.taxiGraph(plain), e, park1A, o);
+      assert.ok(off(p, park1A.hdg) <= 60, '1A from ' + e.hdg.toFixed(0) + '° meets it ' + off(p, park1A.hdg).toFixed(0) + '° off');
+      assert.ok(off(q, park1A.hdg) > 80, 'without the switch it met 1A side on (' + off(q, park1A.hdg).toFixed(0) + '°)');
+      assert.ok(p.total - q.total < 15, 'nose first costs under 15 m (' + (p.total - q.total).toFixed(1) + ')');
+    }
+  }
 });
 
 test('a fix on the ground on the runway rolls out from there; on a taxiway it taxis from there', () => {

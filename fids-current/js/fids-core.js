@@ -59105,7 +59105,7 @@ function _taxiGraph(f) {
   }
   var big = Math.max.apply(null, clen.concat([0])), main = {};
   for (var m = 0; m < cn; m++) if (clen[m] >= 0.25 * big) main[m] = 1;
-  f._g = { o: o, xy: xy, n: n, adj: adj, edges: edges, rwn: rwn, comp: comp, main: main };
+  f._g = { o: o, xy: xy, n: n, adj: adj, edges: edges, rwn: rwn, comp: comp, main: main, nose: f.nose === 1 };
   return f._g;
 }
 // The nearest point of the network to q (metres): { a, b, f, d, p, mult } —
@@ -59125,7 +59125,15 @@ function _taxiNear(g, q, any) {
 }
 // Shortest ways from one point of the network (an _taxiNear answer) to every
 // node: dist (cost) and prev (the next node towards the point; -2 = the point).
-function _taxiDijkstra(g, at) {
+// `hdg` (optional): the way the aeroplane points on its stand. Where the taxi
+// file says nose 1 (Moncton), the end of the joining edge it would come in
+// from against that heading (past the stand and back along its lead-in, tail
+// first) costs 200 m more, so a route meets its stand nose first unless no
+// other way in is near. Moncton 1A: on up the apron lane past the lead-in and
+// back along it was 2 m shorter than turning on to it from the lane the
+// lead-in starts on. Per airport: at every airport it moved 435 of 8236 test
+// routes, some to another runway exit, and those have not been looked at.
+function _taxiDijkstra(g, at, hdg) {
   var dist = new Array(g.n), prev = new Array(g.n), heap = [];
   for (var i = 0; i < g.n; i++) { dist[i] = Infinity; prev[i] = -1; }
   var push = function (d, v) {
@@ -59151,8 +59159,16 @@ function _taxiDijkstra(g, at) {
     return top;
   };
   var A = g.xy[at.a], B = g.xy[at.b], len = Math.hypot(B[0] - A[0], B[1] - A[1]) * at.mult;
-  dist[at.a] = at.f * len; prev[at.a] = -2; push(dist[at.a], at.a);
-  if ((1 - at.f) * len < dist[at.b]) { dist[at.b] = (1 - at.f) * len; prev[at.b] = -2; push(dist[at.b], at.b); }
+  var da = at.f * len, db = (1 - at.f) * len;
+  if (g.nose && typeof hdg === 'number' && isFinite(hdg)) {
+    var hx = Math.sin(hdg * Math.PI / 180), hy = Math.cos(hdg * Math.PI / 180);
+    var ax = at.p[0] - A[0], ay = at.p[1] - A[1], bx = at.p[0] - B[0], by = at.p[1] - B[1];
+    var la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    if (la > 1 && ax * hx + ay * hy < -0.2 * la) da += 200;
+    if (lb > 1 && bx * hx + by * hy < -0.2 * lb) db += 200;
+  }
+  dist[at.a] = da; prev[at.a] = -2; push(dist[at.a], at.a);
+  if (db < dist[at.b]) { dist[at.b] = db; prev[at.b] = -2; push(dist[at.b], at.b); }
   while (heap.length) {
     var top = pop(), u = top[1];
     if (top[0] > dist[u]) continue;
@@ -59537,7 +59553,7 @@ function _taxiPlan(g, rw, end, opt) {
     if (!dj) {
       var at = _taxiNear(g, E);
       if (!at || at.d > 250) return null;
-      dj = _taxiDijkstra(g, at);
+      dj = _taxiDijkstra(g, at, end.hdg);
     }
     var tail = function (i) {   // node i → … → the stand
       var out = [], guard = 0;
@@ -59798,7 +59814,7 @@ function _gateTaxiRoute(ap, org, rwPref, from, td) {
   var C = _gateTaxi.cache;
   if (!C[sk]) {
     var at = _taxiNear(g, _taxiXY([end.lat, end.lng], g.o));
-    C[sk] = (at && at.d <= 250) ? { dj: _taxiDijkstra(g, at) } : { dj: null };
+    C[sk] = (at && at.d <= 250) ? { dj: _taxiDijkstra(g, at, end.hdg) } : { dj: null };
   }
   if (!C[sk].dj) return null;
   var ends = rwPref ? [rwPref] : _gateTaxiRunwayEnds(ap, org);
