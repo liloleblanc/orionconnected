@@ -20,8 +20,8 @@
    bar at all. Only the visitor dropdowns open for a visitor; a staff dropdown
    never does, and the end of a session shuts every dropdown and folds the
    bar. A session that starts while the page is up (fids-signed-in-change)
-   shows the staff bar. Sign in with login in the address of the board (see
-   README).
+   shows the staff bar. Sign in with the Sign in button at the right end of
+   the bar (v24204), or with login in the address of the board (see README).
    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 (function () {
   'use strict';
@@ -144,7 +144,11 @@
       + '.mbar-link{background:transparent;border:none;color:#cdd6e4;text-align:left;font-size:13px;'
       +   'font-weight:600;padding:7px 9px;border-radius:7px;cursor:pointer;font-family:inherit;}'
       + '.mbar-link:hover{background:rgba(255,255,255,.09);color:#fff;}'
-      + '.mbar-info-wrap{display:flex;align-items:center;gap:10px;margin-left:auto;}';
+      + '.mbar-info-wrap{display:flex;align-items:center;gap:10px;margin-left:auto;}'
+      // v24204 — Sign in: at the right end, outlined, and only while signed out
+      + '.ctrl .mbar-signin{margin-left:auto;border:1px solid rgba(255,255,255,.35);}'
+      + 'body.fids-light-board .ctrl .mbar-signin{border-color:rgba(13,36,64,.35);}'
+      + 'html.fids-signed-in .ctrl .mbar-signin{display:none !important;}';
     document.head.appendChild(st);
 
     // ── helpers ─────────────────────────────────────────────────────────
@@ -409,6 +413,27 @@
     // v24200 — the search box is for visitors too (the status info is not)
     var sw = ctrl.querySelector('.search-wrap');
     if (sw) sw.classList.add(VISITOR);
+
+    // v24204 — SIGN IN, AT THE RIGHT END OF THE BAR. Signed out there was no
+    // way in that could be seen: staff had to know to put login in the
+    // address or type it on the board. The bar a visitor brings down from the
+    // top edge now ends in Sign in, which opens the same login dialog
+    // (showLoginModal in fids-core.js; the dialog still asks for a name and a
+    // password, and the worker checks them). It is a visitor part of the bar
+    // (mbar-visitor) so menu.css draws it signed out, and it is gone while
+    // signed in, where Options holds Sign out. The bar stays folded at load,
+    // so a screen nobody touches (a wall screen, the streams) never shows it.
+    var signIn = document.createElement('button');
+    signIn.type = 'button';
+    signIn.id = 'mbarSignIn';
+    signIn.className = 'mbar-title mbar-signin ' + VISITOR;
+    storeLabel(signIn, 'barSignIn', 'Sign in');
+    signIn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      closeAll();
+      if (typeof window.showLoginModal === 'function') window.showLoginModal();
+    });
+    ctrl.appendChild(signIn);
 
     document.addEventListener('click', function () { closeAll(); });
 

@@ -249,9 +249,13 @@ test('the menu bar titles and the Screen type label follow the languages of the 
   p.ctx.setInterval = (fn) => { every.push(fn); return every.length; };
   p.run(MENUBAR);
   every.forEach((fn) => fn());
-  const titles = () => d.querySelectorAll('.mbar-title').map((b) => String(b.innerHTML).split('<')[0]);
-  assert.deepEqual(titles(), ['Affichage', 'Operations', 'Tableau', 'Recherche', 'Customize', 'Airport', 'Media', 'Users', 'Options'],
-    'the visitor titles lead in French; staff titles stay English');
+  // the dropdown titles carry a caret (innerHTML); Sign in is a plain word (textContent)
+  const titles = () => d.querySelectorAll('.mbar-title').map((b) => String(b.innerHTML || b.textContent).split('<')[0]);
+  assert.deepEqual(titles(), ['Affichage', 'Operations', 'Tableau', 'Recherche', 'Customize', 'Airport', 'Media', 'Users', 'Options', 'Se connecter'],
+    'the visitor titles lead in French; staff titles stay English; Sign in ends the bar (v24204)');
+  const signIn = d.querySelector('#mbarSignIn');
+  assert.ok(signIn && String(signIn.className).includes('mbar-visitor'), 'Sign in is a visitor part of the bar');
+  assert.equal(signIn.getAttribute('lang'), 'fr');
   const sec = d.querySelectorAll('.mbar-sec').map((s) => s.textContent);
   assert.ok(sec.includes('Type d’écran'), 'the Screen type label in French: ' + sec.join(', '));
   assert.ok(sec.includes('Background') && sec.includes('Font'), 'staff labels stay English');
@@ -260,6 +264,7 @@ test('the menu bar titles and the Screen type label follow the languages of the 
   p.set(['en', 'fr']);
   p.ctx.BoardStrings.langsChanged();
   assert.deepEqual(titles().slice(0, 4), ['Display', 'Operations', 'Board', 'Search']);
+  assert.equal(titles()[titles().length - 1], 'Sign in');
   assert.ok(d.querySelectorAll('.mbar-sec').map((s) => s.textContent).includes('Screen type'));
   assert.equal(d.querySelector('.mbar-title').getAttribute('lang'), 'en');
 });

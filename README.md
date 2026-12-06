@@ -57,11 +57,14 @@ npm run assets:build
 
 ## Signing in (staff)
 
-The boards show visitors no login button, and of the menu only what moves
-them around the boards and finds a flight. On a screen over 700 px wide, the
-top edge brings a slim menu bar with four things: the screen type and the
-gate or belt (Display), the search box, Find a Flight (Search), and the Show
-only filters with Clear Filters (Board). They change that screen and its
+The boards show visitors, of the menu, only what moves them around the
+boards and finds a flight, and the way in for staff. On a screen over 700 px
+wide, the top edge brings a slim menu bar with five things: the screen type
+and the gate or belt (Display), the search box, Find a Flight (Search), the
+Show only filters with Clear Filters (Board), and **Sign in** at the right
+end, which opens the login dialog. The bar stays folded until the pointer
+reaches the top edge, so a wall screen or a stream nobody touches never shows
+it. They change that screen and its
 address only (a board remembers its last screen type in that browser, as
 before); nothing is sent anywhere. Everything else in the menu (the rest of
 the bar, Customize, Operations with Override and Add flight, the Airport,
@@ -69,8 +72,9 @@ Media and Users tabs, the languages, view mode, orientation and Copy Screen
 URL) is drawn only while someone is signed in. At 700 px and under a visitor
 gets no menu bar.
 
-To sign in, add `login` to the address of any board (FIDS, GIDS or BIDS); the
-login dialog opens on that screen:
+To sign in, move the pointer to the top edge and click **Sign in** at the
+right end of the bar, or add `login` to the address of any board (FIDS, GIDS
+or BIDS); the login dialog opens on that screen:
 
 ```text
 https://yqm.orionconnected.com/gids?gate=4&login

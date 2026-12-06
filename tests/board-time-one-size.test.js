@@ -175,11 +175,16 @@ test('the next-day mark keeps its proportion to its time', () => {
   // 19.08px at 26.5px, the ratio measured on the board
   const st = /const FIDS_DAYPLUS_STYLE = ([^;]*(?:;[^;]*)*?);\n/.exec(CORE);
   assert.ok(st, 'FIDS_DAYPLUS_STYLE');
-  const style = vm.runInNewContext(st[1]);
-  assert.match(style, /font-size:0\.72em !important;/);
-  assert.doesNotMatch(style, /font-size:[\d.]+px/);
-  const host = vm.runInNewContext(/const FIDS_DAYPLUS_HOST = ('[^']*');/.exec(CORE)[1]);
-  assert.doesNotMatch(host, /font-size/, 'the host takes the cell size');
+  // v24204 — two forms, hung (every engine) and laid out (Safari): the same size either way
+  const hostSrc = /const FIDS_DAYPLUS_HOST = ([^;]*(?:;[^;]*)*?);\n/.exec(CORE);
+  assert.ok(hostSrc, 'FIDS_DAYPLUS_HOST');
+  for (const flat of [false, true]) {
+    const style = vm.runInNewContext(st[1], { _FIDS_DAYPLUS_FLAT: flat });
+    assert.match(style, /font-size:0\.72em !important;/);
+    assert.doesNotMatch(style, /font-size:[\d.]+px/);
+    const host = vm.runInNewContext(hostSrc[1], { _FIDS_DAYPLUS_FLAT: flat });
+    assert.doesNotMatch(host, /font-size/, 'the host takes the cell size');
+  }
   assert.equal(+(0.72 * 26.5).toFixed(2), 19.08);
   assert.equal(+(0.72 * 28).toFixed(2), 20.16);
 });

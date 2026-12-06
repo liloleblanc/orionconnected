@@ -250,12 +250,14 @@ test('the departures board\'s "+1" day marker is white and can be seen, never th
   // text-overflow can never drop it — the first draft's laid-out pill made "12:20 PM"
   // overflow its 185px cell and the ellipsis took the marker.
   assert.match(CORE, /'<span class="fids-dayplus-host" style="' \+ FIDS_DAYPLUS_HOST \+ '">' \+ fmt12\(f\.time\) \+ '<sup class="fids-dayplus" style="' \+ FIDS_DAYPLUS_STYLE \+ '">\+' \+ diffDays \+ '<\/sup><\/span>'/);
-  const h = CORE.match(/const FIDS_DAYPLUS_HOST = ('[^']*');/);
+  // v24204 — every engine but Safari: hung off the time (Safari lays it out,
+  // tests/safari-test-switch.test.js; _FIDS_DAYPLUS_FLAT)
+  const h = CORE.match(/const FIDS_DAYPLUS_HOST = ([^;]*(?:;[^;]*)*?);\n/);
   assert.ok(h, 'FIDS_DAYPLUS_HOST is declared');
-  assert.match(h[1], /position:relative !important;display:inline-block !important;/);
+  assert.match(new Function('_FIDS_DAYPLUS_FLAT', 'return ' + h[1])(false), /position:relative !important;display:inline-block !important;/);
   const m = CORE.match(/const FIDS_DAYPLUS_STYLE = ([^;]*(?:;[^;]*)*?);\n/);
   assert.ok(m, 'FIDS_DAYPLUS_STYLE is declared');
-  const style = new Function('return ' + m[1])();
+  const style = new Function('_FIDS_DAYPLUS_FLAT', 'return ' + m[1])(false);
   assert.match(style, /(^|;)color:#ffffff !important;/);
   assert.match(style, /-webkit-text-fill-color:#ffffff !important;/);
   assert.match(style, /border:[^;]*solid #ffffff !important;/);
