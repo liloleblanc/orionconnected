@@ -21385,7 +21385,7 @@ function _buildV2MapCol(ctx, vars) {
         // The clip is re-rendered with cleanplate5.swift: the clouds that pass behind the removed
         // aircraft are carried through from the frames where they show, so they keep moving and keep
         // their texture (the first render's per-frame fill smeared them into a glow).
-        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24206" src="/textures/gate-sky-shelf.mp4?v=24206" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24207" src="/textures/gate-sky-shelf.mp4?v=24207" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
         +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
         +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
         +   (_acImg
@@ -21429,7 +21429,7 @@ function _buildV2MapCol(ctx, vars) {
     _aircraftBlock =
         '<div class="v2-rc-shelf v2-rc-shelf-illus"' + _acSkyDelayStyle() + '>'
       +   '<div id="gateCloudsBg"></div>'
-      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24206" src="/textures/gate-sky-shelf.mp4?v=24206" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24207" src="/textures/gate-sky-shelf.mp4?v=24207" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
       +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
       +   _fallbackHold
@@ -22633,7 +22633,7 @@ function uxgGateHtml(ctx) {
       _bwMid = '<span class="g8-bw-u100" aria-hidden="true"' + _u100T + '></span>'
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
-        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24206" width="212" height="161" alt="">';
+        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24207" width="212" height="161" alt="">';
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
@@ -41072,7 +41072,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24206';
+var FIDS_BUILD_TAG = 'v24207';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -59105,7 +59105,7 @@ function _taxiGraph(f) {
   }
   var big = Math.max.apply(null, clen.concat([0])), main = {};
   for (var m = 0; m < cn; m++) if (clen[m] >= 0.25 * big) main[m] = 1;
-  f._g = { o: o, xy: xy, n: n, adj: adj, edges: edges, rwn: rwn, comp: comp, main: main };
+  f._g = { o: o, xy: xy, n: n, adj: adj, edges: edges, rwn: rwn, comp: comp, main: main, nose: f.nose === 1 };
   return f._g;
 }
 // The nearest point of the network to q (metres): { a, b, f, d, p, mult } —
@@ -59125,7 +59125,15 @@ function _taxiNear(g, q, any) {
 }
 // Shortest ways from one point of the network (an _taxiNear answer) to every
 // node: dist (cost) and prev (the next node towards the point; -2 = the point).
-function _taxiDijkstra(g, at) {
+// `hdg` (optional): the way the aeroplane points on its stand. Where the taxi
+// file says nose 1 (Moncton), the end of the joining edge it would come in
+// from against that heading (past the stand and back along its lead-in, tail
+// first) costs 200 m more, so a route meets its stand nose first unless no
+// other way in is near. Moncton 1A: on up the apron lane past the lead-in and
+// back along it was 2 m shorter than turning on to it from the lane the
+// lead-in starts on. Per airport: at every airport it moved 435 of 8236 test
+// routes, some to another runway exit, and those have not been looked at.
+function _taxiDijkstra(g, at, hdg) {
   var dist = new Array(g.n), prev = new Array(g.n), heap = [];
   for (var i = 0; i < g.n; i++) { dist[i] = Infinity; prev[i] = -1; }
   var push = function (d, v) {
@@ -59151,8 +59159,16 @@ function _taxiDijkstra(g, at) {
     return top;
   };
   var A = g.xy[at.a], B = g.xy[at.b], len = Math.hypot(B[0] - A[0], B[1] - A[1]) * at.mult;
-  dist[at.a] = at.f * len; prev[at.a] = -2; push(dist[at.a], at.a);
-  if ((1 - at.f) * len < dist[at.b]) { dist[at.b] = (1 - at.f) * len; prev[at.b] = -2; push(dist[at.b], at.b); }
+  var da = at.f * len, db = (1 - at.f) * len;
+  if (g.nose && typeof hdg === 'number' && isFinite(hdg)) {
+    var hx = Math.sin(hdg * Math.PI / 180), hy = Math.cos(hdg * Math.PI / 180);
+    var ax = at.p[0] - A[0], ay = at.p[1] - A[1], bx = at.p[0] - B[0], by = at.p[1] - B[1];
+    var la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    if (la > 1 && ax * hx + ay * hy < -0.2 * la) da += 200;
+    if (lb > 1 && bx * hx + by * hy < -0.2 * lb) db += 200;
+  }
+  dist[at.a] = da; prev[at.a] = -2; push(dist[at.a], at.a);
+  if (db < dist[at.b]) { dist[at.b] = db; prev[at.b] = -2; push(dist[at.b], at.b); }
   while (heap.length) {
     var top = pop(), u = top[1];
     if (top[0] > dist[u]) continue;
@@ -59537,7 +59553,7 @@ function _taxiPlan(g, rw, end, opt) {
     if (!dj) {
       var at = _taxiNear(g, E);
       if (!at || at.d > 250) return null;
-      dj = _taxiDijkstra(g, at);
+      dj = _taxiDijkstra(g, at, end.hdg);
     }
     var tail = function (i) {   // node i → … → the stand
       var out = [], guard = 0;
@@ -59798,7 +59814,7 @@ function _gateTaxiRoute(ap, org, rwPref, from, td) {
   var C = _gateTaxi.cache;
   if (!C[sk]) {
     var at = _taxiNear(g, _taxiXY([end.lat, end.lng], g.o));
-    C[sk] = (at && at.d <= 250) ? { dj: _taxiDijkstra(g, at) } : { dj: null };
+    C[sk] = (at && at.d <= 250) ? { dj: _taxiDijkstra(g, at, end.hdg) } : { dj: null };
   }
   if (!C[sk].dj) return null;
   var ends = rwPref ? [rwPref] : _gateTaxiRunwayEnds(ap, org);
@@ -73434,7 +73450,7 @@ function _renderHeritageCard(el) {
       // sky. The stage is sized in shelf pixels (1em = one shelf pixel, from the sky's height), so
       // every layer keeps the shelf's proportions and speeds at the card's larger size.
       +     '<video class="hcard-skyclip" autoplay muted loop playsinline preload="auto"'
-      +       ' poster="/textures/gate-sky-model.jpg?v=24206" src="/textures/gate-sky-shelf.mp4?v=24206"'
+      +       ' poster="/textures/gate-sky-model.jpg?v=24207" src="/textures/gate-sky-shelf.mp4?v=24207"'
       +       ' onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +     '<div class="hcard-stage">'
       +       '<i class="hcard-l-mid"></i><i class="hcard-l-back"></i>'
