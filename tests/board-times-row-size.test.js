@@ -49,7 +49,7 @@ test('the AM or PM is a span of its own; a 24-hour time and the words are left a
   assert.equal(amPm(null), '');
   assert.equal(amPm(undefined), '');
   // the text a passenger (and every test that reads it) sees is unchanged
-  assert.equal(amPm('9:05 PM').replace(/<[^>]*>/g, ''), '9:05 PM');
+  assert.equal(amPm('9:05 PM').split('<span class="fids-ampm">').join('').split('</span>').join(''), '9:05 PM');
   // a class, never an inline size: the portrait rules that size or hide every
   // part of a time cell (display-overrides.css) must still win there
   assert.doesNotMatch(fnSource('_fidsAmPmSpan'), /style=/);
