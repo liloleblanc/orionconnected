@@ -191,6 +191,42 @@ test('Moncton: every runway end reaches gates 1 to 4, a turboprop off sooner tha
   }
 });
 
+// v24207. Moncton's de-icing pad, north of the apron (mapped in OpenStreetMap
+// 2025-09-30), has three drive-through bays and an entry tagged as taxiways.
+// Costed like any taxiway they were a short cut: 24 of 96 arrival routes to
+// gates 1 to 4 went through them, and the map's photo (2021, older than the
+// pad) showed the aeroplane taxiing over grass. scripts/gates/build-taxi.py
+// leaves them out (SKIP_WAYS) and stops if a kept taxiway runs into the area.
+const YQM_PAD = [[46.117300, -64.682800], [46.117691, -64.683377], [46.118610, -64.684808], [46.117535, -64.686181],
+  [46.117078, -64.685840], [46.116850, -64.685450], [46.116900, -64.684550]];
+function _inPoly(p, poly) {
+  let hit = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [y1, x1] = poly[i], [y2, x2] = poly[j];
+    if ((y1 > p[0]) !== (y2 > p[0]) && p[1] < (x2 - x1) * (p[0] - y1) / (y2 - y1) + x1) hit = !hit;
+  }
+  return hit;
+}
+test('Moncton: no arrival taxis through the de-icing pad', () => {
+  const tf = taxiFile('YQM'), gf = gateFile('YQM'), g = G.taxiGraph(tf);
+  assert.ok(!tf.nodes.some((n) => _inPoly(n, YQM_PAD)), 'no taxiway point inside the pad');
+  let plans = 0;
+  for (const ref of Object.keys(gf.stands)) {
+    const st = gf.stands[ref], end = { lat: st[0], lng: st[1], hdg: st[2] };
+    for (const e of ends('YQM')) {
+      // a jet, a Dash 8, and one already taxiing on taxiway F north of the apron
+      for (const o of [{}, { prop: true }, { from: { ll: [46.1185, -64.6812], v: 8 } }]) {
+        const p = G.taxiPlan(g, e, end, o);
+        if (!p) continue;
+        plans++;
+        const inside = p.pts.findIndex((q) => _inPoly(q, YQM_PAD));
+        assert.equal(inside, -1, 'stand ' + ref + ' from ' + e.hdg.toFixed(0) + '° ' + JSON.stringify(o) + ' crosses the pad');
+      }
+    }
+  }
+  assert.ok(plans >= 48, plans + ' routes planned');
+});
+
 test('a fix on the ground on the runway rolls out from there; on a taxiway it taxis from there', () => {
   const tf = taxiFile('MCO'), gf = gateFile('MCO'), g = G.taxiGraph(tf), st = gf.stands['42'];
   const end = { lat: st[0], lng: st[1], hdg: st[2] };

@@ -52,6 +52,23 @@ ROOT = bg.ROOT
 OUT = os.path.join(ROOT, 'fids-current', 'data', 'taxi')
 GATES = os.path.join(ROOT, 'fids-current', 'data', 'gates')
 KINDS = {'taxiway': 0, 'taxilane': 1, 'parking_position': 2}
+# Ways OpenStreetMap maps as taxiways that an arriving aeroplane never taxis
+# on, by airport, with the area they lie in. Moncton: the drive-through bays
+# of the de-icing pad built north of the apron (mapped 2025-09-30, refs A, B
+# and C, which repeat the real taxiways down at runway 11/29). Costed like any
+# taxiway, every arrival off runway 06 cut through them, 12 to 16 m shorter
+# than staying on taxiway F, and the gate maps' 2021 photo, older than the
+# pad, showed it taxiing over grass. A listed way missing from the answer is
+# an error (it was renamed or split, and its pieces would come back), and so
+# is any kept taxiway with a point inside the area.
+SKIP_WAYS = {
+    'YQM': {1434486977: 'de-icing pad, bay A', 1434486978: 'de-icing pad, bay B',
+            1434486979: 'de-icing pad, entry', 1434486980: 'de-icing pad, bay C'},
+}
+SKIP_AREAS = {
+    'YQM': [(46.117300, -64.682800), (46.117691, -64.683377), (46.118610, -64.684808), (46.117535, -64.686181),
+            (46.117078, -64.685840), (46.116850, -64.685450), (46.116900, -64.684550)],
+}
 JOIN_M = 12.0          # a loose taxiway end this close to another line meets it
 LEAD_JOIN_M = 30.0     # a lead-in line often stops short of its taxilane
 SIMPLIFY_M = 1.0
@@ -163,13 +180,32 @@ def dp(pts, keep_ix, tol, lat0):
     return [i for i in range(len(pts)) if keep[i]]
 
 
+def inside(p, poly):
+    """Is the point (lat, lng) inside the polygon [(lat, lng), ...]"""
+    y, x = p
+    hit = False
+    for i in range(len(poly)):
+        y1, x1 = poly[i]
+        y2, x2 = poly[i - 1]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            hit = not hit
+    return hit
+
+
 def build(iata, coords):
     els = fetch(iata, coords)
+    skip = SKIP_WAYS.get(iata, {})
+    missing = set(skip) - {e.get('id') for e in els if e.get('type') == 'way'}
+    if missing:
+        raise SystemExit('%s: ways to leave out are not in the answer (renamed or split?): %s'
+                         % (iata, ', '.join('%d %s' % (w, skip[w]) for w in sorted(missing))))
     pos = {}
     lines = []          # [kind, [node ids]]
     rw_ids = set()
     for e in els:
         if e.get('type') != 'way':
+            continue
+        if e.get('id') in skip:
             continue
         t = e.get('tags', {})
         ids, geom = e.get('nodes') or [], e.get('geometry') or []
@@ -192,6 +228,12 @@ def build(iata, coords):
         lines.append([KINDS[aw], list(ids)])
     if not lines:
         return None
+    area = SKIP_AREAS.get(iata)
+    if area:
+        bad = sorted({nid for k, ids in lines if k != 2 for nid in ids if inside(pos[nid], area)})
+        if bad:
+            raise SystemExit('%s: a kept taxiway still runs through the area left out (nodes %s)'
+                             % (iata, ', '.join(str(n) for n in bad[:8])))
     lat0 = sum(p[0] for p in pos.values()) / len(pos)
 
     # Loose ends: join each to the nearest point of another line within reach.
