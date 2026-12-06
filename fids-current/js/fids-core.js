@@ -5206,6 +5206,9 @@ if (fidsSignedIn()) {
 // so a reload does not bring the dialog back. On a screen with no address bar
 // (a kiosk), typing the word login on the board opens it (_fidsLoginKey). The
 // other way in is the entry page, index.html?entry=1.
+// v24204 — and a button after all: the visitor bar from the top edge ends in
+// Sign in (menubar.js), which calls showLoginModal. The bar is folded at
+// load, so a screen nobody touches (a stream) still shows no button.
 function _fidsLoginAsked() {
   try {
     var q = new URLSearchParams(location.search);
@@ -6216,7 +6219,11 @@ function applyCodeAccents(root) {
         var sep = el.previousElementSibling;
         if (sep && sep.classList && sep.classList.contains('dest-iata-sep')) {
           sep.style.setProperty('color', css, 'important');
-          sep.style.setProperty('opacity', '0.45', 'important');
+          // v24204 — in Safari the bar is dimmed by its colour (the sep key of
+          // the Safari switch in fids.html), never by opacity, which Safari
+          // left unpainted over the planet floor
+          if (_fidsWkKey('sep')) sep.style.removeProperty('opacity');
+          else sep.style.setProperty('opacity', '0.45', 'important');
         }
       }
     });
@@ -21328,7 +21335,7 @@ function _buildV2MapCol(ctx, vars) {
         // The clip is re-rendered with cleanplate5.swift: the clouds that pass behind the removed
         // aircraft are carried through from the frames where they show, so they keep moving and keep
         // their texture (the first render's per-frame fill smeared them into a glow).
-        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24203" src="/textures/gate-sky-shelf.mp4?v=24203" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24204" src="/textures/gate-sky-shelf.mp4?v=24204" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
         +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
         +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
         +   (_acImg
@@ -21372,7 +21379,7 @@ function _buildV2MapCol(ctx, vars) {
     _aircraftBlock =
         '<div class="v2-rc-shelf v2-rc-shelf-illus"' + _acSkyDelayStyle() + '>'
       +   '<div id="gateCloudsBg"></div>'
-      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24203" src="/textures/gate-sky-shelf.mp4?v=24203" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24204" src="/textures/gate-sky-shelf.mp4?v=24204" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
       +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
       +   _fallbackHold
@@ -22576,7 +22583,7 @@ function uxgGateHtml(ctx) {
       _bwMid = '<span class="g8-bw-u100" aria-hidden="true"' + _u100T + '></span>'
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
-        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24203" width="212" height="161" alt="">';
+        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24204" width="212" height="161" alt="">';
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
@@ -41015,7 +41022,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24203';
+var FIDS_BUILD_TAG = 'v24204';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -41632,8 +41639,27 @@ function _tickerHtml(listKey, plane, sep) {
 // was 1237/1255 at 1680x1050, 1382/1422 at 1920x1080, 920/938 at 1280x720
 // and 734/761 at 1024x768. Inline !important so no row rule can repaint it,
 // and _fidsRowInk leaves it alone (its ground is its own pill, not the row).
-const FIDS_DAYPLUS_HOST = 'position:relative !important;display:inline-block !important;';
-const FIDS_DAYPLUS_STYLE = 'position:absolute !important;left:100% !important;top:0.08em !important;display:inline-block !important;'
+// v24204 — IN SAFARI THE MARKER IS LAID OUT, NOT HUNG. Safari 26.6 on a Mac
+// paints nothing of a positioned part of the table over the planet floor, so
+// the host and its +1 (and the time inside the host) were an empty Time
+// column on every plain row. With the time key of the Safari switch on
+// (fids.html, _fidsWkKey) the host is a plain inline box and the +1 follows
+// the time in the line, middle-aligned. The time fit (FIDS_FIT_RULES) measures
+// the time with its +1, so the pair still ends inside the cell and the cell
+// clips, never an ellipsis. Every other engine keeps the hanging marker.
+function _fidsWkKey(k) {
+  try {
+    var w = (typeof window !== 'undefined') && window.__fidsWk;
+    return !!(w && (w.all || (w.keys && w.keys.indexOf(k) >= 0)));
+  } catch (e) { return false; }
+}
+const _FIDS_DAYPLUS_FLAT = _fidsWkKey('time');
+const FIDS_DAYPLUS_HOST = _FIDS_DAYPLUS_FLAT
+  ? 'display:inline !important;white-space:nowrap !important;'
+  : 'position:relative !important;display:inline-block !important;';
+const FIDS_DAYPLUS_STYLE = (_FIDS_DAYPLUS_FLAT
+    ? 'position:static !important;vertical-align:middle !important;display:inline-block !important;'
+    : 'position:absolute !important;left:100% !important;top:0.08em !important;display:inline-block !important;')
   + 'font-size:0.72em !important;line-height:1 !important;font-weight:900 !important;'
   + 'color:#ffffff !important;-webkit-text-fill-color:#ffffff !important;background:rgba(10,16,30,0.9) !important;'
   + 'border:0.1em solid #ffffff !important;border-radius:999px !important;padding:0.06em 0.22em 0.04em !important;'
@@ -73332,7 +73358,7 @@ function _renderHeritageCard(el) {
       // sky. The stage is sized in shelf pixels (1em = one shelf pixel, from the sky's height), so
       // every layer keeps the shelf's proportions and speeds at the card's larger size.
       +     '<video class="hcard-skyclip" autoplay muted loop playsinline preload="auto"'
-      +       ' poster="/textures/gate-sky-model.jpg?v=24203" src="/textures/gate-sky-shelf.mp4?v=24203"'
+      +       ' poster="/textures/gate-sky-model.jpg?v=24204" src="/textures/gate-sky-shelf.mp4?v=24204"'
       +       ' onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +     '<div class="hcard-stage">'
       +       '<i class="hcard-l-mid"></i><i class="hcard-l-back"></i>'

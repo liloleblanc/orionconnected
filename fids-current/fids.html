@@ -89,11 +89,11 @@ The loader's palette in shared.css is the
   <!-- v23803 — yqm.orionconnected.com shows Moncton. Loaded FIRST: it fills in
        sessionStorage.fids_airport, which every board reads as its default, and the
        earliest reader is an inline script further down this page. -->
-  <script src="js/host-airport.js?v=24203"></script>
+  <script src="js/host-airport.js?v=24204"></script>
   <!-- The one store for passenger words (board-strings.js). Loaded first, before
        the loader below, so the loader greets in the board's own languages. Its
        ?v= always equals fids-core.js's (tests/board-languages.test.js B14). -->
-  <script src="js/board-strings.js?v=24203"></script>
+  <script src="js/board-strings.js?v=24204"></script>
 
   <script>
   (function () {
@@ -269,15 +269,15 @@ s not just start it's all the time now'). ?rotate= navigates with
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&family=Noto+Sans+SC:wght@400;700;900&family=Noto+Sans+Arabic:wght@400;700;900&display=swap">
   <link rel="stylesheet" href="css/font.css?v=335">
   <link rel="stylesheet" href="css/leaflet-embed.css?v=311">
-  <link rel="stylesheet" href="css/shared.css?v=24203">
-  <link rel="stylesheet" href="css/menu.css?v=24203">
-  <link rel="stylesheet" href="css/fids.css?v=24203">
-  <link rel="stylesheet" href="css/flight-display.css?v=24203">
-  <link rel="stylesheet" href="css/baggage-display.css?v=24203">
+  <link rel="stylesheet" href="css/shared.css?v=24204">
+  <link rel="stylesheet" href="css/menu.css?v=24204">
+  <link rel="stylesheet" href="css/fids.css?v=24204">
+  <link rel="stylesheet" href="css/flight-display.css?v=24204">
+  <link rel="stylesheet" href="css/baggage-display.css?v=24204">
   <link rel="stylesheet" href="css/mobile.css?v=311">
   <link rel="stylesheet" href="css/mobile-display.css?v=313">
-  <link rel="stylesheet" href="css/display-overrides.css?v=24203">
-  <link rel="stylesheet" href="css/remembrance.css?v=24203">
+  <link rel="stylesheet" href="css/display-overrides.css?v=24204">
+  <link rel="stylesheet" href="css/remembrance.css?v=24204">
   <style>
     /* v23322 — no banner until the theme is applied (see fids-core.js
        applyAirportConfigToBoard). Opacity, not display: the top-watchdog
@@ -323,8 +323,8 @@ s not just start it's all the time now'). ?rotate= navigates with
     }, 8000);
   } catch (e) {}
   </script>
-  <link rel="stylesheet" href="css/gate-display.css?v=24203">
-  <link rel="stylesheet" href="css/hotel-ads.css?v=24203">
+  <link rel="stylesheet" href="css/gate-display.css?v=24204">
+  <link rel="stylesheet" href="css/hotel-ads.css?v=24204">
   <!-- v24029 — the phone board, last so it decides the phone's look -->
   <link rel="stylesheet" href="css/phone.css?v=3">
   <script>
@@ -390,7 +390,19 @@ s not just start it's all the time now'). ?rotate= navigates with
    ?wk= in the address now runs b, without the corner tag. ?wk=none still
    gives the board as it was, for testing. Other engines are untouched: wall
    screens and the streams run Chrome. Cost in Safari: the logos sit 2 px
-   lower and the header ends are square. */
+   lower and the header ends are square.
+
+   v24204: TWO MORE LAYERS, THE SAME FAULT. In Safari 26.6 on a Mac the Time
+   column came up empty on every plain row and the bar between a city and its
+   code was gone, while the delayed row, the Revised column and Chrome showed
+   them. In the table those were the last parts on layers of their own (read
+   in WebKit, with b on): the next-day host and its +1 (positioned), the dimmed
+   first time of a row with a new one (opacity 0.75) and the bar (opacity
+   0.45 or 0.55). sep and time draw the same things without a layer: the dim
+   is the text colour mixed with transparent, not opacity, and the +1 sits in
+   the line after its time (fids-core.js, _fidsWkKey) instead of hanging off
+   it. b takes these two as well. The keys run are kept in window.__fidsWk for
+   fids-core.js. */
 (function () {
   try {
     var q = new URLSearchParams(location.search).get('wk');
@@ -404,22 +416,32 @@ s not just start it's all the time now'). ?rotate= navigates with
     var keys = q.toLowerCase().split(',');
     var all = keys.indexOf('b') >= 0;
     var P = ':root' + new Array(261).join(':not(#_)') + ' ';
+    // each key: one or more [selectors, declarations] pairs
+    var STATUS = ':not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed)';
     var R = {
-      clip: [['#fidsTable thead th:first-child', '#fidsTable thead th:last-child'], 'clip-path: none !important; -webkit-clip-path: none !important;'],
-      wm: [['#fidsTable .td-airline .fids-airline-wordmark', '#fidsTable .td-airline .fids-airline-wordmark[data-code]'], 'transform: none !important; position: static !important; top: auto !important;'],
-      tile: [['#fidsTable .td-airline .fids-airline-logo', '#fidsTable .td-airline .fids-airline-logo .full-logo', '#fidsTable .td-airline .full-logo'], 'position: static !important; top: auto !important;'],
-      hover: [['#fidsTable tr', '#fidsTable tr:hover', '#fidsTable tr:active'], 'filter: none !important; transform: none !important; transition: none !important;']
+      clip: [[['#fidsTable thead th:first-child', '#fidsTable thead th:last-child'], 'clip-path: none !important; -webkit-clip-path: none !important;']],
+      wm: [[['#fidsTable .td-airline .fids-airline-wordmark', '#fidsTable .td-airline .fids-airline-wordmark[data-code]'], 'transform: none !important; position: static !important; top: auto !important;']],
+      tile: [[['#fidsTable .td-airline .fids-airline-logo', '#fidsTable .td-airline .fids-airline-logo .full-logo', '#fidsTable .td-airline .full-logo'], 'position: static !important; top: auto !important;']],
+      hover: [[['#fidsTable tr', '#fidsTable tr:hover', '#fidsTable tr:active'], 'filter: none !important; transform: none !important; transition: none !important;']],
+      sep: [[['#fidsTable .dest-iata-sep'], 'opacity: 1 !important; -webkit-text-fill-color: color-mix(in srgb, currentColor 50%, transparent) !important;']],
+      time: [
+        [['#fidsTable td.td-time-sched.is-revised'], 'opacity: 1 !important;'],
+        [['#fidsTable tbody tr' + STATUS + ' td.td-time-sched.is-revised'], '-webkit-text-fill-color: color-mix(in srgb, currentColor 75%, transparent) !important;']
+      ]
     };
     var css = '';
     for (var k in R) {
       if (!all && keys.indexOf(k) < 0) continue;
-      css += R[k][0].map(function (x) { return P + x; }).join(',\n') + ' { ' + R[k][1] + ' }\n';
+      for (var j = 0; j < R[k].length; j++) {
+        css += R[k][j][0].map(function (x) { return P + x; }).join(',\n') + ' { ' + R[k][j][1] + ' }\n';
+      }
     }
     var st = document.createElement('style');
     st.id = 'wkTest';
     st.textContent = css;
     var head = document.head || document.documentElement;
     head.appendChild(st);
+    if (typeof window !== 'undefined') window.__fidsWk = { all: all, keys: keys };
     setInterval(function () { if (st.parentNode && st.parentNode.lastElementChild !== st) st.parentNode.appendChild(st); }, 1500);
     var tag = function () {
       if (auto) return;
@@ -979,38 +1001,38 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 
 <script src="/mapcdn/leaflet.js?v=22485"></script>
 <script src="/mapcdn/leaflet-arc.js?v=22485"></script>
-<script src="js/fids-v2.js?v=24203"></script>
-<script src="js/gids-layout.js?v=24203"></script>
-<script src="data/airline-colors.js?v=24203"></script>
-<script src="js/gate-date-context.js?v=24203"></script>
-<script src="js/feed-router.js?v=24203"></script>
+<script src="js/fids-v2.js?v=24204"></script>
+<script src="js/gids-layout.js?v=24204"></script>
+<script src="data/airline-colors.js?v=24204"></script>
+<script src="js/gate-date-context.js?v=24204"></script>
+<script src="js/feed-router.js?v=24204"></script>
 <!-- v24008 — day and night from the airport's own sun, computed on the screen
      (js/fids-sun.js): sets html.fids-day / html.fids-night. Before the core, so
      the core can call fidsSun from anywhere. -->
-<script src="js/fids-sun.js?v=24203"></script>
+<script src="js/fids-sun.js?v=24204"></script>
 <!-- BOARDING SEQUENCES — each airline's boarding sequence (js/boarding-sequence.js): the
      gate's boarding sign plays its calls one after another. Keys and numbers
      only; before the core, which reads it. -->
-<script src="js/boarding-sequence.js?v=24203"></script>
+<script src="js/boarding-sequence.js?v=24204"></script>
 <!-- THE NAMES OF EVERY OTHER PLACE (js/earth-places.js): the name of each place, anywhere, that
      the board's own tables do not name. Before the core, which reads it through one function. -->
-<script src="js/earth-places.js?v=24203"></script>
-<script src="js/fids-core.js?v=24203"></script>
-<script src="js/remembrance.js?v=24203"></script>
-<script src="js/gate-visual-integrity.js?v=24203"></script>
-<script src="js/ui-options.js?v=24203"></script>
-<script src="js/local-media.js?v=24203"></script>
+<script src="js/earth-places.js?v=24204"></script>
+<script src="js/fids-core.js?v=24204"></script>
+<script src="js/remembrance.js?v=24204"></script>
+<script src="js/gate-visual-integrity.js?v=24204"></script>
+<script src="js/ui-options.js?v=24204"></script>
+<script src="js/local-media.js?v=24204"></script>
 <script src="js/media-adjust.js?v=7"></script>
-<script src="js/media-base.js?v=24203"></script>
-<script src="js/airport-coords.js?v=24203"></script>
-<script src="js/fids-earth.js?v=24203"></script>
+<script src="js/media-base.js?v=24204"></script>
+<script src="js/airport-coords.js?v=24204"></script>
+<script src="js/fids-earth.js?v=24204"></script>
 <script src="js/airport-runways.js?v=23035"></script>
-<script src="js/template-renderer.js?v=24203"></script>
-<script src="js/screen-capture.js?v=24203"></script>
-<script src="js/menu.js?v=24203"></script>
+<script src="js/template-renderer.js?v=24204"></script>
+<script src="js/screen-capture.js?v=24204"></script>
+<script src="js/menu.js?v=24204"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="js/menubar.js?v=24203"></script>
-<script src="js/editor-roles.js?v=24203"></script>
+<script src="js/menubar.js?v=24204"></script>
+<script src="js/editor-roles.js?v=24204"></script>
 <script>
 window.addEventListener("DOMContentLoaded", function() {
 
