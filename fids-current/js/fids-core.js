@@ -53467,9 +53467,11 @@ function _fetchAirportCoords(iata) {
   return _airportFetchInFlight[code];
 }
 
-// v24031 — MONCTON'S OWN AERIAL PHOTO under its gate maps: New Brunswick's
-// GeoNB Imagery Basemap (2021, Open Government Licence - New Brunswick), the
-// aircraft parked that day painted out (scripts/geonb-photo/), cut to the web
+// v24031 — MONCTON'S OWN AERIAL PHOTO under its gate maps: New Brunswick
+// GeoNB orthoimagery (v24208: the 2025 flight, 29 September 2025; it was the
+// 2021 Imagery Basemap, flown at the airport in 2020, which showed the 2023
+// de-icing pad as grass), under the Open Government Licence - New Brunswick,
+// the aircraft parked that day painted out (scripts/geonb-photo/), cut to the web
 // map's tiles at zooms 14-18 and served from our storage (worker-entry.js
 // photoTile). It lies over the street map inside the photo's own box only,
 // so the streets still run on past the airfield, and only from zoom 14 in,
