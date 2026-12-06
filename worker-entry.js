@@ -191,7 +191,11 @@ async function privateFont(url, env) {
 // painted out (scripts/geonb-photo/). It replaced the GeoNB Imagery Basemap
 // (2021; flown in 2020 at the airport), which showed the 2023 de-icing pad as
 // grass. The old set, geonb-yqm, stays in R2 to go back to.
-const PHOTO_TILE_SETS = { YQM: 'geonb-yqm-2025' };
+// v24209: gate 3's jet bridge was out for rebuilding the day of the 2025
+// flight, so it is put back from the 2024 flight, with the apron vehicles
+// painted out (scripts/geonb-photo/gate3-yqm-2025.py). New set
+// geonb-yqm-2025b; geonb-yqm-2025 stays in R2 to go back to.
+const PHOTO_TILE_SETS = { YQM: 'geonb-yqm-2025b' };
 async function photoTile(path, env) {
   const m = /^\/tiles\/photo\/([A-Z]{3})\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})$/.exec(path);
   if (!m) return null;

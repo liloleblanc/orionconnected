@@ -1,0 +1,58 @@
+{
+  "about": "Gate 3 at Moncton, put back from the 2024 flight. Mosaic pixel coordinates (grid.json), top-left origin. Read by gate3-yqm-2025.py.",
+  "strip": {
+    "about": "The 2024 flight pasted over the rebuild site: the gate 3 bridge, the ground round it, and no construction vehicles. Colours mapped to 2025 by percentiles over the apron round the strip; the light concrete pad gets its own map.",
+    "poly": [[5236,3912],[5262,3892],[5298,3890],[5338,3904],[5390,3934],[5426,3990],[5426,4042],[5300,4042],[5262,4002],[5244,3980],[5238,3950]],
+    "tone_box": [5150, 3840, 5420, 4080],
+    "window": [5200, 3860, 5440, 4060],
+    "pad": [[5331,3930],[5380,3972],[5339,4015],[5286,3963]],
+    "pad_skip_2025": [[5342,3964,5371,3994], [5308,3980,5340,4018]],
+    "bridge": [[5234,3916],[5243,3906],[5250,3909],[5268,3928],[5270,3950],[5314,3994],[5315,4010],[5308,4014],[5294,4014],[5290,4004],[5256,3966],[5254,3940],[5240,3924]],
+    "shadow_2025": [112, 90, 92],
+    "root": [[5229,3915],[5242,3901],[5249,3907],[5238,3920]],
+    "root_offset": [7, 6]
+  },
+  "protect": [
+    [[5234,3916],[5243,3906],[5250,3909],[5268,3928],[5270,3950],[5314,3994],[5315,4010],[5308,4014],[5294,4014],[5290,4004],[5256,3966],[5254,3940],[5240,3924]],
+    [[5229,3915],[5242,3901],[5249,3907],[5238,3920]],
+    [[5312,3862],[5352,3862],[5352,3906],[5324,3906],[5311,3890]]
+  ],
+  "smooth": {
+    "about": "Baggage carts from the 2024 strip, boxed in between the two bridges and the light pad: no clean ground near enough to copy, so filled smoothly from round the hole with the grain of a plain apron sample. Also the tow bar east of gate 2.",
+    "grain": [5400, 4080, 5450, 4130],
+    "boxes": [
+      {"name": "carts 1", "box": [5279, 3881, 5297, 3909]},
+      {"name": "carts 2", "box": [5290, 3898, 5314, 3916]},
+      {"name": "carts 3", "box": [5284, 3907, 5306, 3930]},
+      {"name": "cart at the bridge root", "box": [5243, 3904, 5252, 3913]},
+      {"name": "cart on the bridge shadow", "box": [5253, 3912, 5262, 3923]},
+      {"name": "cart 5", "box": [5261, 3909, 5272, 3926]},
+      {"name": "carts 6", "box": [5270, 3916, 5286, 3934]},
+      {"name": "tow bar", "box": [5421, 3827, 5446, 3848]}
+    ]
+  },
+  "clones": {
+    "about": "Ground vehicles and carts on the gate 2 and 3 apron: each box takes the plain ground at offset, never painting over the protected bridges. Box = the hole, offset = where its ground is copied from.",
+    "feather": 2,
+    "fixes": [
+      {"name": "van SW of the bridge", "box": [5216, 3999, 5237, 4020], "offset": [-40, 40]},
+      {"name": "dark unit", "box": [5247, 3997, 5260, 4011], "offset": [-20, 0]},
+      {"name": "cart south of the cab", "box": [5255, 4026, 5274, 4047], "offset": [50, 21]},
+      {"name": "tug 1", "box": [5212, 4061, 5232, 4084], "offset": [49, 20]},
+      {"name": "tug 2", "box": [5222, 4071, 5242, 4093], "offset": [35, 35]},
+      {"name": "tug 2 shadow", "box": [5233, 4064, 5246, 4078], "offset": [-20, 0]},
+      {"name": "gate 2 carts west", "box": [5348, 3789, 5385, 3837], "offset": [59, -59]},
+      {"name": "gate 2 carts east", "box": [5378, 3789, 5417, 3837], "offset": [24, -58]},
+      {"name": "truck", "box": [5366, 4036, 5397, 4066], "offset": [-55, 0]},
+      {"name": "carts by the truck", "box": [5354, 4050, 5382, 4074], "offset": [-42, -18]},
+      {"name": "car at the terminal face", "box": [5135, 3991, 5158, 4013], "offset": [16, 38]},
+      {"name": "cart between the bridges", "box": [5304, 3911, 5319, 3925], "offset": [21, 0]},
+      {"name": "small unit 1", "box": [5246, 3957, 5259, 3972], "offset": [32, -32]},
+      {"name": "small unit 2", "box": [5249, 3970, 5262, 3985], "offset": [-11, 28]}
+    ]
+  },
+  "shadow_band": {
+    "about": "Where 2024 carts sat half on the bridge's shadow: the band is LO <= x - y <= HI along the first leg, from x + y = end. Light pixels inside go back to plum, cart pixels just outside to the apron beside them.",
+    "lo": 1328, "hi": 1334, "y0": 3905, "y1": 3929, "end": 9151
+  }
+}

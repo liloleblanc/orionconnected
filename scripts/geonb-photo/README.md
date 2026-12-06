@@ -29,11 +29,12 @@ swift mosaic.swift stitch chunks2024 grid.json mosaic2024.png
 swiftc -O inpaint.swift -o inpaint
 cp fixes-yqm-2025.json mosaic2024.png <workdir>/     # "from" names sit beside the fixes file
 ./inpaint mosaic.png fixes-yqm-2025.json clean.png review   # before/after crops in review/
+python3 gate3-yqm-2025.py clean.png mosaic2024.png gate3-yqm-2025.json clean.png   # needs Pillow
 swift mosaic.swift tiles clean.png grid.json tiles 14
 ```
 
 Then upload `tiles/<z>/<x>/<y>.(jpg|png)` to the `fids-assets` bucket as
-`maptiles/geonb-yqm-2025/<z>/<x>/<y>` (no extension, content type set per file;
+`maptiles/geonb-yqm-2025b/<z>/<x>/<y>` (no extension, content type set per file;
 a new photo goes under a new set name, and `PHOTO_TILE_SETS` in
 `worker-entry.js` switches to it in the same change).
 The worker serves them at `/tiles/photo/YQM/<z>/<x>/<y>` (`photoTile`).
@@ -75,3 +76,33 @@ than `feather` and come after it in the list, or a strip of the aircraft
 stays along the seam.
 
 Look at every before/after crop in `review/` at 4× before shipping.
+
+## Gate 3
+
+The day of the 2025 flight, the gate 3 jet bridge was out for rebuilding:
+the photo shows only its frame on the ground, with construction vehicles
+round it. `gate3-yqm-2025.py` puts it back from the 2024 flight, after the
+inpainting, using the shapes and boxes in `gate3-yqm-2025.json`:
+
+1. **The strip.** A strip of the 2024 flight covers the rebuild site: the
+   bridge and the ground round it. Its colours are mapped to the 2025 photo
+   by percentiles taken over the apron round the strip. The light concrete
+   pad gets its own map. The 2024 bridge casts a hard black shadow; it
+   becomes the soft plum of the 2025 shadows. The two flights lean the roof
+   differently, so the bridge's first arm is carried on to the 2025 roof edge.
+2. **Smooth fills.** The 2024 strip brings in baggage carts between the two
+   bridges. No clean ground there is near enough to copy (only the lighter
+   pad), so those holes are filled smoothly from the ground round them, with
+   the fine grain of a plain apron sample laid over.
+3. **Clones.** The other vehicles on the gate 2 and 3 apron take plain ground
+   from `offset` away, as in the fixes file.
+4. **The shadow band.** Where carts sat half on the bridge's shadow, the light
+   pixels in the band go back to plum and those just outside go to the apron.
+
+The jet bridges (`protect`) are never painted over by steps 2 and 3, and
+never copied from. The row of equipment parked on the dark service strip by
+the fence, south-west of the terminal, stays: every fill there came out
+blotchy.
+The 2025 set without this patch, `maptiles/geonb-yqm-2025/`, is kept in R2 to
+go back to.
+
