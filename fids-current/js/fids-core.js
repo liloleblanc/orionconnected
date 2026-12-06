@@ -9832,6 +9832,31 @@ function updateDedicatedTimeOnly() {
         if (_dw !== _pd.w) { _pd.w = _dw; requestGateRebuild(); }
       }
     } catch (eD) {}
+    // BD 61 - AT THE GATE COMES WHEN THE AEROPLANE STOPS. The stop note from
+    // our live data (_liveDown.st) comes on a new row of the next list, and the
+    // finished taxi changes nothing in the feed, so neither moves a gate key and
+    // the card read Landed and taxiing for minutes with the aeroplane parked.
+    // Each second the painted inbound (window._gateInbound) is looked up in the
+    // current list by its row key and asked fidsInboundOnStand again; when the
+    // answer is not the painted one (window._gatePaintedStand), one rebuild is
+    // asked for. The painted answer is updated first, so it is asked once.
+    try {
+      const _psInb = window._gateInbound;
+      if (_psInb && typeof fidsInboundOnStand === 'function') {
+        const _psK = _gateRowKey(_psInb);
+        let _ps = window._gatePaintedStand;
+        if (!_ps || _ps.k !== _psK) _ps = window._gatePaintedStand = { k: _psK, s: !!fidsInboundOnStand(_psInb) };
+        const _psFl = String(_psInb.flight || '');
+        const _psArr = (data && Array.isArray(data.arr)) ? data.arr : [];
+        let _psRow = _psInb;
+        for (let i = 0; i < _psArr.length; i++) {
+          const r = _psArr[i];
+          if (r && String(r.flight || '') === _psFl && _gateRowKey(r) === _psK) { _psRow = r; break; }
+        }
+        const _psNow = !!fidsInboundOnStand(_psRow);
+        if (_psNow !== _ps.s) { _ps.s = _psNow; requestGateRebuild(); }
+      }
+    } catch (ePs) {}
     // 2026-10-13 — THE COUNTDOWN OPENS AND CLOSES ON ITS INSTANT. "Boarding
     // will begin shortly" opens ten minutes before the boarding time the gate
     // prints and closes at it (_gateSignPhase, to the millisecond), with
@@ -21335,7 +21360,7 @@ function _buildV2MapCol(ctx, vars) {
         // The clip is re-rendered with cleanplate5.swift: the clouds that pass behind the removed
         // aircraft are carried through from the frames where they show, so they keep moving and keep
         // their texture (the first render's per-frame fill smeared them into a glow).
-        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24204" src="/textures/gate-sky-shelf.mp4?v=24204" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24205" src="/textures/gate-sky-shelf.mp4?v=24205" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
         +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
         +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
         +   (_acImg
@@ -21379,7 +21404,7 @@ function _buildV2MapCol(ctx, vars) {
     _aircraftBlock =
         '<div class="v2-rc-shelf v2-rc-shelf-illus"' + _acSkyDelayStyle() + '>'
       +   '<div id="gateCloudsBg"></div>'
-      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24204" src="/textures/gate-sky-shelf.mp4?v=24204" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24205" src="/textures/gate-sky-shelf.mp4?v=24205" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
       +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
       +   _fallbackHold
@@ -22583,7 +22608,7 @@ function uxgGateHtml(ctx) {
       _bwMid = '<span class="g8-bw-u100" aria-hidden="true"' + _u100T + '></span>'
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
-        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24204" width="212" height="161" alt="">';
+        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24205" width="212" height="161" alt="">';
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
@@ -41022,7 +41047,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24204';
+var FIDS_BUILD_TAG = 'v24205';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -44510,6 +44535,8 @@ function fidsInboundOnStand(inb) {
   if (!inb) return false;
   var s = String(inb.status || '').replace(/[\s_-]+/g, '').toLowerCase();
   if (s === 'landed') {
+    // BD 61 - or the worker saw it stopped on a stand (_liveDown.st, our own live data at Moncton)
+    if (inb._liveDown && inb._liveDown.st) return true;
     try {
       if (typeof _GATE_PARKED !== 'undefined' && typeof _gateRowKey === 'function' && _GATE_PARKED[_gateRowKey(inb)]) return true;
       var tx = (typeof _gateTaxi !== 'undefined') ? _gateTaxi : null;
@@ -49763,6 +49790,8 @@ function mapADB(raw, mode, kept) {
     // v24071 — the airport's own record of the flight (Sea-Tac's, which
     // every seller's row opens): the codeshare pass reads it.
     if (f._csKey) _row._csKey = String(f._csKey);
+    // BD 61 - the touchdown the worker saw on our own live data (Moncton, feed-router.js yqmToAdbFlight), read by the gate.
+    if (f._liveDown) _row._liveDown = f._liveDown;
     return _row;
   }).filter(Boolean).sort((a,b)=>a._sortTs-b._sortTs), mode), mode, _fidsCsEvidence(list, mode, nowTs));
 }
@@ -55937,6 +55966,8 @@ function _gateLandedInfo(inb, now, peek) {
   var cap = seen ? seen.at : Infinity;
   var take = function (t, by) { if (t > 0 && t <= cap && (!best.t || t < best.t)) best = { t: t, by: by }; };
   var live = _GATE_DOWN_SEEN[_gateRowKey(inb)] || 0;
+  // BD 61 - the touchdown the worker saw on our own live data is live evidence too, and stays after the airport word replaces ours on the row
+  if (inb._liveDown && inb._liveDown.t > 0 && (!live || inb._liveDown.t < live)) live = inb._liveDown.t;
   take(live, 'live');
   var act = 0;
   try { act = inb._actualArrTime ? (adbTs(inb._actualArrTime) || 0) : 0; } catch (e) { act = 0; }
@@ -56552,7 +56583,10 @@ function _gateFeedRows(kind) {
 // takes every identity field it leaves blank from the copy this screen held.
 // It is a kept row's own copy (mapped afresh by _gateFeedKept on each poll),
 // so filling it in place touches nothing the boards display.
-var _GATE_SEEN_IDENTITY = ['_aircraft', '_aircraftCode', '_pushStatus', '_actualDepTime', '_actualArrTime'];
+// BD 61 - and the touchdown our own live data saw (_liveDown, the gate caption time). The worker
+// never folds it onto a kept row, so once the airport drops the row the kept copy takes it from the
+// copy this screen held while it was listed, and saves it with the row.
+var _GATE_SEEN_IDENTITY = ['_aircraft', '_aircraftCode', '_pushStatus', '_actualDepTime', '_actualArrTime', '_liveDown'];
 function _gateSeenKeepIdentity(row, was) {
   if (!row || !was || row === was || row._feedKept !== true) return row;
   try {
@@ -56663,7 +56697,7 @@ var _GATE_SEEN_KEY = 'fids_gate_seen_v1';
 // v23925 — '_doorSaid': the departures' boarding-began record (_gateDepsSeen).
 var _GATE_SEEN_FIELDS = ['flight', 'airline', 'gate', 'status', '_stInferred', '_sortTs', '_revTs',
   '_actualDepTime', '_actualArrTime', '_locIata', '_aircraft', '_aircraftCode', '_reg', '_regSource',
-  '_pushStatus', '_depSchedLocal', '_arrSchedLocal', '_doorSaid', '_seenLandAt', '_seenLandCold'];
+  '_pushStatus', '_depSchedLocal', '_arrSchedLocal', '_doorSaid', '_seenLandAt', '_seenLandCold', '_liveDown'];
 function _gateSeenSlim(row) {
   var o = { _remembered: true };
   for (var i = 0; i < _GATE_SEEN_FIELDS.length; i++) {
@@ -56726,6 +56760,11 @@ function _gateArrsSeen(list, ap, now) {
           f._seenLandAt = _sl.at;
           if (_sl.cold) f._seenLandCold = true; else delete f._seenLandCold;
         } catch (eSL) {}
+        // BD 61 - a touchdown note new to this copy (first seen, or now on a stand) is saved with the row at once
+        try {
+          var _ldN = f._liveDown, _ldW = rows[key] && rows[key]._liveDown;
+          if (_ldN && !(_ldW && _ldW.t === _ldN.t && !_ldW.st === !_ldN.st)) changed = true;
+        } catch (eLD) {}
         rows[key] = f;
       } else {
         // v24115 — still to come on this screen: a landing seen soon after is warm
@@ -73358,7 +73397,7 @@ function _renderHeritageCard(el) {
       // sky. The stage is sized in shelf pixels (1em = one shelf pixel, from the sky's height), so
       // every layer keeps the shelf's proportions and speeds at the card's larger size.
       +     '<video class="hcard-skyclip" autoplay muted loop playsinline preload="auto"'
-      +       ' poster="/textures/gate-sky-model.jpg?v=24204" src="/textures/gate-sky-shelf.mp4?v=24204"'
+      +       ' poster="/textures/gate-sky-model.jpg?v=24205" src="/textures/gate-sky-shelf.mp4?v=24205"'
       +       ' onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +     '<div class="hcard-stage">'
       +       '<i class="hcard-l-mid"></i><i class="hcard-l-back"></i>'
