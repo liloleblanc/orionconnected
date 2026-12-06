@@ -183,12 +183,15 @@ async function privateFont(url, env) {
 }
 
 // v24031 — an airport's own aerial photo under its gate maps, from our own
-// storage. Moncton's is New Brunswick's GeoNB Imagery Basemap (2021, Open
-// Government Licence - New Brunswick) with the aircraft parked that day
-// painted out (scripts/geonb-photo/), cut to the web map's tiles at zooms
-// 14-18 and kept in R2 under maptiles/<set>/<z>/<x>/<y>. A tile the photo
-// does not reach is a 404 and the street map under it shows through.
-const PHOTO_TILE_SETS = { YQM: 'geonb-yqm' };
+// storage, kept in R2 under maptiles/<set>/<z>/<x>/<y>, cut to the web map's
+// tiles at zooms 14-18. A tile the photo does not reach is a 404 and the
+// street map under it shows through.
+// Moncton (v24208): GeoNB's 2025 orthoimagery, flown 29 September 2025 (Open
+// Government Licence - New Brunswick), with the aircraft parked that day
+// painted out (scripts/geonb-photo/). It replaced the GeoNB Imagery Basemap
+// (2021; flown in 2020 at the airport), which showed the 2023 de-icing pad as
+// grass. The old set, geonb-yqm, stays in R2 to go back to.
+const PHOTO_TILE_SETS = { YQM: 'geonb-yqm-2025' };
 async function photoTile(path, env) {
   const m = /^\/tiles\/photo\/([A-Z]{3})\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})$/.exec(path);
   if (!m) return null;

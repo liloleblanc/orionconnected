@@ -12,6 +12,12 @@
 // lays it over the street map inside the photo's box from zoom 14 in, and
 // shows the licence's line whenever it is in view (v24032: off the map, in
 // the strip under the centre panel, one language at a time).
+//
+// v24208 — THE 2025 FLIGHT. The basemap was flown at the airport in 2020, so
+// it showed the de-icing pad built in 2023 north of stands 1A/1B as grass.
+// The photo is now GeoNB's 2025 orthoimagery (flown 29 September 2025, same
+// licence), with that day's aircraft painted out, in its own tile set
+// (geonb-yqm-2025), and the 2021 set kept in R2 to go back to.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -46,7 +52,7 @@ const serve = new Function('NO_STORE', 'DAY', 'Response',
 const bucket = (keys) => ({ FIDS_ASSETS: { get: async (k) => keys[k] ? { body: 'IMG', httpEtag: '"e1"', httpMetadata: { contentType: keys[k] } } : null } });
 
 test('the worker serves Moncton\'s photo tiles from R2, with the type each was stored as', async () => {
-  const env = bucket({ 'maptiles/geonb-yqm/18/83967/93139': 'image/jpeg', 'maptiles/geonb-yqm/14/5247/5820': 'image/png' });
+  const env = bucket({ 'maptiles/geonb-yqm-2025/18/83967/93139': 'image/jpeg', 'maptiles/geonb-yqm-2025/14/5247/5820': 'image/png' });
   let r = await serve('/tiles/photo/YQM/18/83967/93139', env);
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('Content-Type'), 'image/jpeg');
@@ -86,7 +92,28 @@ test('the photo\'s box is the tile grid it was cut to, and Moncton airport is in
   assert.ok(Math.abs(s - se[0]) < 1e-5 && Math.abs(e - se[1]) < 1e-5, 'south-east corner');
   const yqm = [46.1122, -64.6786];
   assert.ok(yqm[0] > s && yqm[0] < n && yqm[1] > w && yqm[1] < e);
-  assert.equal(GRID.z, 18, 'GeoNB\'s 2021 photo is cut at z18, its own resolution');
+  assert.equal(GRID.z, 18, 'the photo is cut at z18, the grid the gate maps ask for (maxNativeZoom 18)');
+});
+
+test('Moncton shows the 2025 flight, with its own painted-out aircraft, and says so in all nine languages', () => {
+  assert.match(WORKER, /^const PHOTO_TILE_SETS = \{ YQM: 'geonb-yqm-2025' \};$/m);
+  const fixes = JSON.parse(rd(TOOLS + 'fixes-yqm-2025.json'));
+  assert.ok(Array.isArray(fixes) && fixes.length > 0);
+  const W = GRID.nx * 256, H = GRID.ny * 256;
+  const names = new Set();
+  for (const f of fixes) {
+    assert.ok(f.name && !names.has(f.name), 'one name per aircraft: ' + f.name); names.add(f.name);
+    assert.ok(f.poly.length >= 3, f.name);
+    for (const [x, y] of f.poly) assert.ok(x >= 0 && y >= 0 && x <= W && y <= H, f.name + ' inside the photo');
+    if (f.from) assert.ok(fs.existsSync(path.join(ROOT, TOOLS)) && /^[\w.-]+\.png$/.test(f.from), f.name + ': another year of the same box, by file name');
+  }
+  assert.match(rd(TOOLS + 'fetch.py'), /'imagery2025': 'https:\/\/geonb\.snb\.ca\/image\/rest\/services\/Imagery\/Imagery2025\/ImageServer\/exportImage'/);
+  const cred = BS.STR.credGeonb;
+  for (const l of ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar']) {
+    assert.match(cred[l], /2025/, l);
+    assert.doesNotMatch(cred[l], /2021/, l);
+  }
+  assert.match(rd('fids-current/credits.html'), /GeoNB’s 2025 imagery of New&nbsp;Brunswick/);
 });
 
 test('every gate map gets the photo over its street map, bounded, from zoom 14 in', () => {
