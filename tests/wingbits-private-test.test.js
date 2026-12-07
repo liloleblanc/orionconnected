@@ -11,6 +11,12 @@
 // on 401 / 402 / 403, the pause on 429, and the record it keeps. Nothing
 // here reaches the network: fetch answers only the Wingbits URL (anything
 // else throws), KV is an in-memory map, and the clock is pinned.
+//
+// The KV map keeps Cloudflare's limit of one write a second to the same key:
+// a second put to a key within 1000 ms throws, as KV does ("KV PUT failed:
+// 429 Too Many Requests"), and is not stored. A 401 or 403 answers well
+// inside a second of the claim, so a stop written to the counter just
+// claimed would be lost; these tests would see that.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -44,9 +50,12 @@ const WB_ANSWER = [
   { h: 'a1b2c3', f: 'N123AB', la: 46.9, lo: -64.6, ab: 4000, og: false },
 ];
 
+const KV_SAME_KEY_GAP_MS = 1000;
+
 function world() {
   const store = new Map();
   const ops = [];
+  const lastPut = new Map();
   const kv = {
     async get(k, o) {
       if (w.kvGetThrows && w.kvGetThrows(k)) throw new Error('KV read failed (fixture)');
@@ -54,7 +63,16 @@ function world() {
       const v = store.has(k) ? store.get(k) : null;
       return (v != null && o && o.type === 'json') ? JSON.parse(v) : v;
     },
-    async put(k, v, o) { ops.push(['put', k, o && o.expirationTtl]); store.set(k, String(v)); },
+    async put(k, v, o) {
+      const t = Date.now();
+      if (lastPut.has(k) && t - lastPut.get(k) < KV_SAME_KEY_GAP_MS) {
+        ops.push(['put-429', k]);
+        throw new Error('KV PUT failed: 429 Too Many Requests');
+      }
+      lastPut.set(k, t);
+      ops.push(['put', k, o && o.expirationTtl]);
+      store.set(k, String(v));
+    },
   };
   const calls = [];
   const w = { answer: { status: 200, body: WB_ANSWER } };
@@ -109,6 +127,7 @@ async function withWorld(fn) {
   };
   console.log = (...a) => { w.logs.push(a.join(' ')); };
   w.at = (min) => { now = T0 + min * 60000; return now; };
+  w.atMs = (ms) => { now = T0 + ms; return now; };
   try {
     const mod = await load();
     mod.wingbitsTestReset();   // each case starts as a fresh isolate
@@ -233,8 +252,7 @@ test('inside an arrival window: one request, and the record keeps the Wingbits f
     assert.equal(w.calls[0].init.headers['x-api-key'], KEY);
     assert.equal(w.calls[0].counter.req, 1, 'the call was claimed before it was made');
 
-    const n = w.json(N_KEY);
-    assert.deepEqual({ req: n.req, ok: n.ok, err: n.err, last: n.last }, { req: 1, ok: 1, err: 0, last: Math.floor(T0 / 60000) });
+    assert.deepEqual(w.json(N_KEY), { req: 1, last: Math.floor(T0 / 60000) });
     const puts = w.ops.filter((o) => o[0] === 'put');
     assert.deepEqual(puts.map((o) => o[1]), [N_KEY, 'wingbits-test/log/2026-12-08T15'], 'two writes: the claim and the hour log');
     assert.ok(puts.every((o) => o[2] === 45 * 86400), 'kept 45 days');
@@ -322,7 +340,7 @@ test('one call per cron minute, and the daily cap holds', async () => {
     await w.tick(0);
     await w.tick(0);   // the same minute again
     assert.equal(w.calls.length, 1, 'a minute is asked once');
-    w.store.set(N_KEY, JSON.stringify({ req: 550, ok: 550, err: 0, last: 0 }));
+    w.store.set(N_KEY, JSON.stringify({ req: 550, last: 0 }));
     await w.tick(1);
     assert.equal(w.calls.length, 1, 'at the cap: no call');
     assert.equal(w.json(N_KEY).req, 550, 'and no claim');
@@ -331,7 +349,7 @@ test('one call per cron minute, and the daily cap holds', async () => {
     assert.equal(w.calls.length, 2);
     // whatever the var says, never above 640 a day
     w.env.WINGBITS_DAILY_CAP = '100000';
-    w.store.set(N_KEY, JSON.stringify({ req: 640, ok: 640, err: 0, last: 0 }));
+    w.store.set(N_KEY, JSON.stringify({ req: 640, last: 0 }));
     await w.tick(3);
     assert.equal(w.calls.length, 2);
     // a missing or unreadable cap is no calls
@@ -348,7 +366,7 @@ test('one call per cron minute, and the daily cap holds', async () => {
     assert.equal(w.calls.length, 2);
     // a new UTC day starts a new count
     w.kvGetThrows = null;
-    w.store.set(N_KEY, JSON.stringify({ req: 550, ok: 550, err: 0, last: 0 }));
+    w.store.set(N_KEY, JSON.stringify({ req: 550, last: 0 }));
     putList(w, 'arrivals', [row(w.wall, 'AC8699', 9 * 60 + 10)], T0 + 9 * 3600000);
     await w.tick(9 * 60);   // 00:00 UTC on the 9th
     assert.equal(w.calls.length, 3);
@@ -357,28 +375,84 @@ test('one call per cron minute, and the daily cap holds', async () => {
 });
 
 test('401, 402 and 403 stop the day', async () => {
+  const MIDNIGHT = Date.UTC(2026, 11, 9);
   for (const status of [401, 402, 403]) {
-    await withWorld(async (w) => {
+    await withWorld(async (w, mod) => {
       putList(w, 'arrivals', [row(w.wall, 'AC8602', 10)]);
       w.answer = { status, body: { statusCode: status, error: 'Unauthorized', message: 'Invalid API key' } };
       await w.tick(0);
       assert.equal(w.calls.length, 1);
-      const n = w.json(N_KEY);
-      assert.deepEqual({ req: n.req, ok: n.ok, err: n.err, stop: n.stop, http: n.http },
-        { req: 1, ok: 0, err: 1, stop: status, http: { [status]: 1 } });
+      // the counter keeps the claim only; the stop is in the pause key
+      assert.deepEqual(w.json(N_KEY), { req: 1, last: Math.floor(T0 / 60000) });
+      assert.deepEqual(w.json('wingbits-test/pause'), { at: T0, until: MIDNIGHT, stop: status });
+      assert.equal(w.ops.find((o) => o[0] === 'put' && o[1] === 'wingbits-test/pause')[2], (MIDNIGHT - T0) / 1000,
+        'the stop key expires at 00:00 UTC');
+      assert.deepEqual(w.ops.filter((o) => o[0] === 'put-429'), [], 'no key written twice inside a second');
       assert.ok(w.logs.some((l) => l === `[WINGBITS] no answer: ${status}`));
       w.answer = { status: 200, body: WB_ANSWER };
       await w.tick(1);
       await w.tick(30);
       assert.equal(w.calls.length, 1, `nothing more after a ${status} that day`);
+      assert.equal((await mod.wingbitsTestCron({ scheduledTime: w.at(20) }, w.env)).why, 'stopped');
       // the minute it failed is still logged, with its status and no aircraft
       const log = w.json('wingbits-test/log/2026-12-08T15');
       assert.equal(log.s.length, 1);
       assert.equal(log.s[0].st, status);
       assert.equal(log.s[0].n, null);
       assert.deepEqual(log.s[0].ac, []);
+      // the next UTC day asks again
+      putList(w, 'arrivals', [row(w.wall, 'AC8699', 9 * 60 + 10)], T0 + 9 * 3600000);
+      await w.tick(9 * 60);
+      assert.equal(w.calls.length, 2);
     });
   }
+});
+
+test('one write a second per KV key: a 401 answered at once still stops the next minute', async () => {
+  await withWorld(async (w) => {
+    // the fixture keeps the KV limit: a second write to one key inside a second throws
+    await w.kv.put('fixture/probe', '1');
+    await assert.rejects(w.kv.put('fixture/probe', '2'), /429 Too Many Requests/);
+    w.atMs(999);
+    await assert.rejects(w.kv.put('fixture/probe', '3'), /429 Too Many Requests/);
+    w.atMs(1000);
+    await w.kv.put('fixture/probe', '4');
+    assert.equal(w.store.get('fixture/probe'), '4');
+
+    putList(w, 'arrivals', [row(w.wall, 'AC8602', 10)]);
+    // the 401 comes back in the same instant the claim was written
+    w.answer = { status: 401, body: { statusCode: 401, error: 'Unauthorized', message: 'Invalid API key' } };
+    w.ops.length = 0;
+    await w.tick(1);
+    assert.equal(w.calls.length, 1);
+    assert.deepEqual(w.ops.filter((o) => o[0] === 'put-429'), [], 'every write landed');
+    const puts = w.ops.filter((o) => o[0] === 'put').map((o) => o[1]);
+    assert.equal(new Set(puts).size, puts.length, 'no key written twice in the run: ' + puts.join(', '));
+    w.answer = { status: 200, body: WB_ANSWER };
+    await w.tick(2);
+    assert.equal(w.calls.length, 1, 'the next minute is stopped');
+  });
+  // and no outcome writes one key twice in a run
+  for (const answer of [{ status: 200, body: WB_ANSWER }, { status: 429, body: '{}' }, { status: 500, body: 'x' },
+    { status: 200, body: 'not json' }, 'throw']) {
+    await withWorld(async (w) => {
+      putList(w, 'arrivals', [row(w.wall, 'AC8602', 10)]);
+      w.answer = answer;
+      await w.tick(0);
+      assert.equal(w.calls.length, 1);
+      assert.deepEqual(w.ops.filter((o) => o[0] === 'put-429'), [], JSON.stringify(answer).slice(0, 40));
+    });
+  }
+});
+
+test('a pause key that cannot be read is no call', async () => {
+  await withWorld(async (w, mod) => {
+    putList(w, 'arrivals', [row(w.wall, 'AC8602', 10)]);
+    w.kvGetThrows = (k) => k === 'wingbits-test/pause';
+    assert.equal((await mod.wingbitsTestCron({ scheduledTime: w.at(0) }, w.env)).why, 'kv');
+    assert.equal(w.calls.length, 0);
+    assert.equal(w.json(N_KEY), null, 'nothing claimed');
+  });
 });
 
 test('429 pauses until its Retry-After, or an hour without one', async () => {
@@ -390,8 +464,8 @@ test('429 pauses until its Retry-After, or an hour without one', async () => {
     const p = w.json('wingbits-test/pause');
     assert.equal(p.until, T0 + 120000);
     assert.equal(w.ops.find((o) => o[0] === 'put' && o[1] === 'wingbits-test/pause')[2], 120, 'the pause key expires with it');
-    assert.equal(w.json(N_KEY).http['429'], 1);
-    assert.ok(!w.json(N_KEY).stop, 'a 429 is not a stop');
+    assert.equal(p.stop, undefined, 'a 429 is not a stop');
+    assert.equal(w.json('wingbits-test/log/2026-12-08T15').s[0].st, 429);
     w.answer = { status: 200, body: WB_ANSWER };
     await w.tick(1);
     assert.equal(w.calls.length, 1, 'paused');
@@ -424,10 +498,12 @@ test('a failed or unreadable answer is an error, counted, and the next minute as
     w.answer = { status: 200, body: WB_ANSWER };
     await w.tick(3);
     assert.equal(w.calls.length, 4);
-    const n = w.json(N_KEY);
-    assert.deepEqual({ req: n.req, ok: n.ok, err: n.err, http: n.http, stop: n.stop },
-      { req: 4, ok: 1, err: 3, http: { fetch: 1, 500: 1, 200: 1 }, stop: undefined });
-    assert.equal(w.json('wingbits-test/log/2026-12-08T15').s.length, 4);
+    assert.deepEqual(w.json(N_KEY), { req: 4, last: Math.floor(T0 / 60000) + 3 });
+    assert.equal(w.json('wingbits-test/pause'), null, 'neither a pause nor a stop');
+    // each sample keeps its status, and n null when no usable answer came back
+    const s = w.json('wingbits-test/log/2026-12-08T15').s;
+    assert.deepEqual(s.map((x) => [x.st, x.n]), [[0, null], [500, null], [200, null], [200, 5]]);
+    assert.ok(w.logs.includes('[WINGBITS] no answer: fetch'));
   });
 });
 

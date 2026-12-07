@@ -205,17 +205,22 @@ trigger in `workers/wrangler.fids-proxy.jsonc`):
 - one request per such minute: `GET /v1/flights?by=radius&la=46.1122&lo=-64.6786&rad=40&unit=km`;
 - capped at `WINGBITS_DAILY_CAP` (550) a UTC day, never above 640 whatever the
   var says (640 x 31 = 19,840, inside 20,000 a month), each call claimed in KV
-  before it is made; a 401, 402 or 403 stops the day, a 429 pauses until its
-  `Retry-After` (an hour without one);
+  before it is made; a 401, 402 or 403 stops the day (to 00:00 UTC), a 429
+  pauses until its `Retry-After` (an hour without one). Both are kept in
+  `wingbits-test/pause`, never in the counter: KV takes one write a second to
+  the same key, and a 401 or 403 answers well under a second after the claim;
 - it makes **no Flightradar24 call**. Beside each sample it copies only the
   FR24 answers the worker already stored for its own lookups (the last
   `/adsb/` answer, the Moncton landing note, the flown-track points near the
   field).
 
 Where the log is: KV `FIDS_LIVE_FLIGHTS`, keys under `wingbits-test/` (kept 45
-days): `wingbits-test/n/<UTC day>` is the day's counter (requests, answers,
-errors by status, stop), `wingbits-test/log/<UTC day>T<hour>` one object per
-UTC hour. No route serves them; read them with
+days): `wingbits-test/n/<UTC day>` is the day's counter (calls claimed, last
+minute claimed), `wingbits-test/pause` the current pause or the day's stop,
+`wingbits-test/log/<UTC day>T<hour>` one object per UTC hour. Each sample in
+the hour log carries its own HTTP status (`st`, 0 when the request itself
+failed) and `n` null when no usable answer came back, so answers and errors
+are counted from the samples. No route serves them; read them with
 `wrangler kv key list/get --namespace-id <FIDS_LIVE_FLIGHTS id> --remote`.
 
 Ending it: it stops by itself at `WINGBITS_TEST_UNTIL`. To remove the trigger,

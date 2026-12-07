@@ -13516,19 +13516,32 @@ __name(arrSweepRun, "arrSweepRun");
 // WBT_CAP_CEIL whatever the var says (640 x 31 = 19,840, inside 20,000 a
 // month); a missing or unreadable cap is 0, so nothing is asked. Each call is
 // claimed in wingbits-test/n/<day> BEFORE it is made. A 401, 402 or 403
-// stops the day; a 429 pauses until its Retry-After (60 minutes without
-// one) in wingbits-test/pause. One run per isolate at a time and one call
+// stops the day (to the next 00:00 UTC) and a 429 pauses until its
+// Retry-After (60 minutes without one), both in wingbits-test/pause, which
+// is read before the counter. One run per isolate at a time and one call
 // per cron minute (the counter keeps the last minute claimed). KV is
 // eventually consistent between locations, so the cap holds to within a
 // call or two; over the plan limit Wingbits answers 429, which costs nothing.
 //
+// ONE WRITE PER KEY PER RUN. KV takes one write a second to the same key and
+// throws on a second one (429), and a 401 or 403 comes back well inside a
+// second of the claim. So the counter is written once, by the claim, and
+// never again in the same run: the stop goes to the pause key, and each
+// sample's own st (with n null when nothing usable came back) is the record
+// of how the call went.
+//
 // WHAT IT KEEPS (KV FIDS_LIVE_FLIGHTS, 45 days, prefix wingbits-test/: no
 // four-letter upper-case prefix, so /flights/cached/ cannot list it):
-//   wingbits-test/n/<YYYY-MM-DD>   { req, ok, err, http: { <status>: n },
-//                                    stop, last }
+//   wingbits-test/n/<YYYY-MM-DD>   { req, last }: calls claimed that UTC
+//                                    day, and the last cron minute claimed
+//   wingbits-test/pause   { at, until, stop } (stop: the 401, 402 or 403 that
+//                         ended the day; absent on a 429 pause)
 //   wingbits-test/log/<YYYY-MM-DDTHH>   one per UTC hour:
 //     { v, h, s: [one sample per gated minute], legs: { <A|D>:<FLIGHT>:<sched s>:
 //       { the movement as cyqm.ca lists it, and what FR24 already answered } } }
+// A sample: { m cron minute (ms), at, st HTTP status (0 when the request
+// itself failed), n items returned (null when no usable answer came back:
+// an error), far, hi, legs, ac }.
 // A sample keeps every aircraft Wingbits returned within 40 km and below
 // WBT_ALT_CEIL_FT or on the ground (higher ones only counted, as hi), with
 // its own fields (h hex, f callsign, la, lo, ab baro ft, ag GNSS ft, og on
@@ -13547,8 +13560,8 @@ __name(arrSweepRun, "arrSweepRun");
 // COST IN KV. Every minute with the key bound and before the end date: the
 // two list copies (read). A gated minute: the
 // pause key, the counter, the FR24 copies and the hour log (read); the
-// claim and the hour log (written). A failed call adds one counter write
-// (and the pause on a 429).
+// claim and the hour log (written). A 401, 402, 403 or 429 adds the pause
+// write. No key is written more than once in a run.
 const WBT_PREFIX = "wingbits-test/";
 const WBT_URL = "https://customer-api.wingbits.com/v1/flights?by=radius&la=46.1122&lo=-64.6786&rad=40&unit=km";
 const WBT_ARP = [46.1122, -64.6786];
@@ -13840,8 +13853,10 @@ async function wbtRun(event, env, kv, key, now, out) {
     wbtListRows(await get("fg:v1:YQM:cyqm:departures"), now), now);
   out.legs = legs.length;
   if (!legs.length) { out.why = "nowindow"; return out; }
-  const pause = await get(WBT_PREFIX + "pause");
-  if (pause && Number(pause.until) > now) { out.why = "paused"; return out; }
+  // a pause key that cannot be read may hold a stop: no call
+  let pause;
+  try { pause = await read(WBT_PREFIX + "pause"); } catch (e) { out.why = "kv"; return out; }
+  if (pause && Number(pause.until) > now) { out.why = pause.stop ? "stopped" : "paused"; return out; }
   // the cron minute names the day, the hour and the sample
   const minute = Math.floor(Number((event && event.scheduledTime) || now) / 60000);
   const day = new Date(minute * 60000).toISOString().slice(0, 10);
@@ -13852,13 +13867,11 @@ async function wbtRun(event, env, kv, key, now, out) {
   n = (n && typeof n === "object") ? n : {};
   const cap = Math.min(WBT_CAP_CEIL, Math.max(0, Math.floor(Number(env.WINGBITS_DAILY_CAP)) || 0));
   const req = Number(n.req) || 0;
-  if (n.stop) { out.why = "stopped"; return out; }
   if (req >= cap) { out.why = "cap"; return out; }
   if (Number(n.last) >= minute) { out.why = "minute"; return out; }
-  // CLAIM FIRST: the call is counted before it is made, and counted as
-  // answered, so a clean answer needs no second write; any other outcome
-  // moves it from ok to err below.
-  const claim = Object.assign({}, n, { req: req + 1, ok: (Number(n.ok) || 0) + 1, err: Number(n.err) || 0, last: minute });
+  // CLAIM FIRST: the call is counted before it is made. This is the only
+  // write to the counter in this run (KV: one write a second per key).
+  const claim = { req: req + 1, last: minute };
   try { await kv.put(nKey, JSON.stringify(claim), { expirationTtl: WBT_TTL_S }); } catch (e) { out.why = "kv"; return out; }
   out.ran = true;
   let status = 0, list = null, retry = null;
@@ -13878,17 +13891,20 @@ async function wbtRun(event, env, kv, key, now, out) {
   } catch (e) { status = 0; }
   out.status = status;
   if (!list) {
-    const http = Object.assign({}, n.http);
-    const sk = String(status || "fetch");
-    http[sk] = (Number(http[sk]) || 0) + 1;
-    const fix = Object.assign({}, claim, { ok: claim.ok - 1, err: claim.err + 1, http });
-    if (status === 401 || status === 402 || status === 403) fix.stop = status;
-    try { await kv.put(nKey, JSON.stringify(fix), { expirationTtl: WBT_TTL_S }); } catch (e) {}
-    if (status === 429) {
+    // the stop and the pause go to the pause key, never to the counter just
+    // claimed (a second write to it inside a second throws and is lost)
+    let p = null;
+    if (status === 401 || status === 402 || status === 403) {
+      const end = Date.parse(day + "T00:00:00Z") + 86400000;
+      p = { body: { at: now, until: end, stop: status }, ttl: Math.max(60, Math.ceil((end - now) / 1000)) };
+    } else if (status === 429) {
       const s = wbtRetryAfterS(retry, now);
-      try { await kv.put(WBT_PREFIX + "pause", JSON.stringify({ at: now, until: now + s * 1000 }), { expirationTtl: s }); } catch (e) {}
+      p = { body: { at: now, until: now + s * 1000 }, ttl: s };
     }
-    console.log(`[WINGBITS] no answer: ${sk}`);
+    if (p) {
+      try { await kv.put(WBT_PREFIX + "pause", JSON.stringify(p.body), { expirationTtl: p.ttl }); } catch (e) {}
+    }
+    console.log(`[WINGBITS] no answer: ${status || "fetch"}`);
   }
   // FR24, read only, once the Wingbits answer is in (the same minute)
   const liveDoc = legs.some((l) => l.dir === "A") ? await get(`${LIVE_KEY}YQM:arr`) : null;
