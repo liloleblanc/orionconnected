@@ -47,6 +47,10 @@
 //   null and the request goes on through the Worker as if the route did not
 //   exist; on the map's hosts it is the 404 above.
 //
+//   every host but the map's:
+//     GET|HEAD /traffic/<IATA>  the planes near that airport, for the boards'
+//                         air traffic screen (rxTraffic, at the end)
+//
 // Nothing here asks anyone upstream: no flight provider, no proxy route.
 // Changing the key: stream-server/home-pc/rx-push/README.md.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -66,6 +70,9 @@ const RX_WATCHED_MS = 180 * 1000;
 const RX_MARK_EVERY_MS = 60 * 1000;
 const RX_PACE_WATCHED = 3;
 const RX_PACE_IDLE = 30;
+// A board's air traffic screen is watching (rx/watch written by rxTraffic,
+// below, with customMetadata by: traffic): one push every 5 s is enough there.
+const RX_PACE_TRAFFIC = 5;
 
 const RX_CSP = [
   "default-src 'self'",
@@ -119,7 +126,10 @@ export async function homePlanes(request, env, ctx) {
     const res = await rxPush(request, path, env);
     return res || (mapHost ? rxNotFound(request) : null);
   }
-  if (!mapHost) return null;
+  if (!mapHost) {
+    const t = RX_TRAFFIC_PATH.exec(path);
+    return t ? rxTraffic(request, url, env, ctx, t[1]) : null;
+  }
   if (RX_SITE_FILES.includes(path) || RX_SITE_PREFIXES.some((p) => path.startsWith(p))) return null;
   const read = request.method === 'GET' || request.method === 'HEAD';
   if (read && path === '/') return rxServe(request, env, RX_PAGE_KEY, RX_PAGE_HEADERS);
@@ -205,11 +215,14 @@ async function rxPush(request, path, env) {
     if (!ok) return rxReply(400, 'Bad snapshot');
     await bucket.put(RX_NOW_KEY, text, { httpMetadata: { contentType: 'application/json' } });
     let watchedAt = NaN;
+    let watch = null;
     try {
-      const watch = await bucket.head(RX_WATCH_KEY);
+      watch = await bucket.head(RX_WATCH_KEY);
       if (watch && watch.uploaded) watchedAt = new Date(watch.uploaded).getTime();
     } catch (e) { /* no answer: the slow pace */ }
-    const pace = Date.now() - watchedAt <= RX_WATCHED_MS ? RX_PACE_WATCHED : RX_PACE_IDLE;
+    const watched = Date.now() - watchedAt <= RX_WATCHED_MS;
+    const byTraffic = !!(watch && watch.customMetadata && watch.customMetadata.by === 'traffic');
+    const pace = watched ? (byTraffic ? RX_PACE_TRAFFIC : RX_PACE_WATCHED) : RX_PACE_IDLE;
     return new Response(JSON.stringify({ pace }), {
       status: 200,
       headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -266,4 +279,251 @@ async function rxBody(request, max) {
     at += p.byteLength;
   }
   return out;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// THE AIR TRAFFIC SCREEN: GET|HEAD /traffic/<IATA>, on every host but the
+// map's (the boards' own addresses)
+//
+// The boards' air traffic screen (fids-current/traffic.html, js/traffic.js)
+// asks here, and only here, for the planes near its airport. The answer is
+// made from the same list the map shows (rx/now.json) and from nothing else:
+// the receiver's own direct ADS-B positions. It is never mixed with any other
+// source, and nothing is stored from it.
+//
+// Only an airport in RX_TRAFFIC has the route (the same list as
+// _TRAFFIC_AIRPORTS in fids-current/js/fids-core.js); any other code is a 404
+// before storage is read. Everything is measured from the AIRPORT reference
+// point: distance, bearing and the filter below. A plane is kept when it is
+// arriving, departing or flying near the airport (low traffic is left off),
+// or when the screen already draws it (?keep=). What goes out per plane: a
+// short id, position, height, speed, track, climb rate, how old the position
+// is, the phase, and for an airline flight only its callsign and type. Never
+// the aircraft address, registration, owner, squawk, emergency, signal or
+// anything else the list holds.
+//
+// The id is the first 8 hex of an HMAC of the address under a private key
+// (rx/traffic-key, made here the first time), and of the day: ids change
+// every day at 08:00 UTC.
+//
+// A live answer with a plane to show (or a screen that says a movement is
+// due, ?w=1) notes in rx/watch, at most once a minute per isolate, that the
+// screen is watching: the next pushes then come every 5 s (RX_PACE_TRAFFIC).
+// A HEAD never notes it.
+// ═══════════════════════════════════════════════════════════════════════════
+const RX_TRAFFIC_PATH = /^\/traffic\/([A-Z]{3})$/;
+export const RX_TRAFFIC = { YQM: { lat: 46.1122, lon: -64.6786 } };
+const RX_TRAFFIC_KEY = 'rx/traffic-key';
+const RX_TRAFFIC_KEY_MS = 10 * 60 * 1000;
+const RX_TRAFFIC_STALE_S = 75;
+const RX_TRAFFIC_SHOW_S = 30;
+const RX_TRAFFIC_CANDIDATE_S = 60;
+const RX_TRAFFIC_KEEP_MAX = 20;
+const RX_EARTH_KM = 6371.0;
+
+// When this isolate last noted a traffic screen in rx/watch, and the HMAC key
+// it read last ({ key, at }).
+let rxTrafficMarkedAt = -Infinity;
+let rxTrafficKeyCache = null;
+
+async function rxTraffic(request, url, env, ctx, iata) {
+  const head = request.method === 'HEAD';
+  const ref = Object.prototype.hasOwnProperty.call(RX_TRAFFIC, iata) ? RX_TRAFFIC[iata] : null;
+  if (!ref) return new Response(head ? null : 'Not found', { status: 404, headers: RX_MISSING_HEADERS });
+  if (!head && request.method !== 'GET') {
+    return new Response('Method not allowed', { status: 405, headers: Object.assign({ Allow: 'GET, HEAD' }, RX_MISSING_HEADERS) });
+  }
+  const bucket = env && env.FIDS_PRIVATE;
+  let built = null;
+  try {
+    if (!bucket) throw new Error('no storage');
+    built = await rxTrafficBuild(await bucket.get(RX_NOW_KEY), url, iata, ref, bucket);
+  } catch (e) {
+    return rxTrafficReply(head, 503, { ap: iata, st: 'err', next: 30, planes: [] });
+  }
+  const body = built.body;
+  if (!head && body.st === 'live' && (built.candidates > 0 || url.searchParams.get('w') === '1')) {
+    const marking = rxTrafficMark(bucket, ctx);
+    if (marking) await marking;
+  }
+  return rxTrafficReply(head, 200, body);
+}
+
+function rxTrafficReply(head, status, body) {
+  return new Response(head ? null : JSON.stringify(body), { status, headers: RX_DATA_HEADERS });
+}
+
+function rxTrafficMark(bucket, ctx) {
+  const now = Date.now();
+  if (now - rxTrafficMarkedAt < RX_MARK_EVERY_MS) return null;
+  rxTrafficMarkedAt = now;
+  const write = Promise.resolve()
+    .then(() => bucket.put(RX_WATCH_KEY, new Date(now).toISOString(), { customMetadata: { by: 'traffic' } }))
+    .catch(() => {});
+  if (ctx && typeof ctx.waitUntil === 'function') {
+    ctx.waitUntil(write);
+    return null;
+  }
+  return write;
+}
+
+async function rxTrafficBuild(obj, url, iata, ref, bucket) {
+  const none = { body: { ap: iata, st: 'none', next: 60, planes: [] }, candidates: 0 };
+  if (!obj) return none;
+  let snap = null;
+  try {
+    snap = JSON.parse(typeof obj.text === 'function' ? await obj.text() : await new Response(obj.body).text());
+  } catch (e) {
+    return none;
+  }
+  if (!snap || typeof snap !== 'object' || Array.isArray(snap) || !Array.isArray(snap.aircraft)) return none;
+  const uploaded = obj.uploaded ? new Date(obj.uploaded).getTime() : NaN;
+  const pushAge = Math.max(0, (Date.now() - uploaded) / 1000);
+  const age = Number.isFinite(pushAge) ? Math.round(pushAge) : null;
+  if (snap.receiver === 'off') return { body: { ap: iata, st: 'off', age, next: 30, planes: [] }, candidates: 0 };
+  if (!(pushAge <= RX_TRAFFIC_STALE_S)) return { body: { ap: iata, st: 'stale', age, next: 30, planes: [] }, candidates: 0 };
+
+  const keep = rxTrafficKeepSet(url.searchParams.get('keep'));
+  const found = [];
+  for (const p of snap.aircraft) {
+    const f = rxTrafficSort(p, pushAge, ref);
+    if (f && (f.ph || keep.size)) found.push(f);
+  }
+  let candidates = 0;
+  const planes = [];
+  if (found.length) {
+    const key = await rxTrafficKey(bucket);
+    const day = Math.floor((Date.now() / 1000 - 28800) / 86400);
+    for (const f of found) {
+      const id = await rxTrafficId(key, day, f.p.hex);
+      const ph = f.ph || (keep.has(id) ? 'keep' : null);
+      if (!ph) continue;
+      candidates++;
+      if (f.ago <= RX_TRAFFIC_SHOW_S) planes.push(rxTrafficOut(f, id, ph));
+    }
+  }
+  planes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return { body: { ap: iata, st: 'live', age, next: planes.length ? 5 : 10, planes }, candidates };
+}
+
+function rxTrafficKeepSet(raw) {
+  const out = new Set();
+  for (const id of String(raw || '').split(',')) {
+    if (out.size >= RX_TRAFFIC_KEEP_MAX) break;
+    if (/^[0-9a-f]{8}$/.test(id)) out.add(id);
+  }
+  return out;
+}
+
+const rxNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const rxFilled = (v) => (Array.isArray(v) || typeof v === 'string' ? v.length > 0 : !!v);
+
+// One plane of the list: null when it may not be shown at all, else where it
+// is from the airport and its phase (null: shown only if the screen keeps it).
+function rxTrafficSort(p, pushAge, ref) {
+  if (!p || typeof p !== 'object') return null;
+  if (typeof p.hex !== 'string' || !/^[0-9a-f]{6}$/.test(p.hex)) return null;
+  // direct ADS-B only: never a position from MLAT, TIS-B or a rebroadcast
+  if (p.type != null && p.type !== 'adsb_icao' && p.type !== 'adsb_icao_nt') return null;
+  if (rxFilled(p.mlat) || rxFilled(p.tisb)) return null;
+  if (!rxNum(p.lat) || !rxNum(p.lon) || !rxNum(p.alt_baro)) return null;
+  if (!rxNum(p.gs) || !rxNum(p.track)) return null;
+  if (!rxNum(p.seen_pos) || p.seen_pos < 0) return null;
+  const ago = pushAge + p.seen_pos;
+  if (!(ago <= RX_TRAFFIC_CANDIDATE_S)) return null;
+  if (p.category != null && !/^A[0-6]$/.test(String(p.category))) return null;
+
+  const d = rxKm(ref.lat, ref.lon, p.lat, p.lon);
+  const brg = rxBearing(ref.lat, ref.lon, p.lat, p.lon);
+  const vs = rxNum(p.baro_rate) ? p.baro_rate : rxNum(p.geom_rate) ? p.geom_rate : 0;
+  const alt = p.alt_baro;
+  if (d > 60 || alt > 18000) return null;
+  // low traffic is left off: the lowest height shown rises with distance,
+  // and is higher for a plane climbing away
+  let floor = d <= 10 ? 1000 : d <= 30 ? 1000 + 60 * (d - 10) : 3000;
+  if (vs >= 300) floor = Math.max(floor, 2000);
+  if (alt < floor) return null;
+  const toAp = rxAngle(p.track, brg + 180);
+  const fromAp = rxAngle(p.track, brg);
+  let ph = null;
+  if (toAp <= 60 && alt <= 1500 + 330 * d && (alt <= 10000 || vs <= -500)) ph = 'arr';
+  else if (fromAp <= 60 && d * Math.sin(fromAp * Math.PI / 180) <= 12 && alt <= 2500 + 600 * d && !(vs <= -500)) ph = 'dep';
+  else if (d <= 30 && alt <= Math.min(10000, 2000 + 330 * d)) ph = 'loc';
+  return { p, d, vs, ago, ph };
+}
+
+function rxTrafficOut(f, id, ph) {
+  const p = f.p;
+  const o = {
+    id,
+    lat: Math.round(p.lat * 1e5) / 1e5,
+    lon: Math.round(p.lon * 1e5) / 1e5,
+    alt: Math.round(p.alt_baro),
+    gs: Math.round(p.gs),
+    trk: Math.round(p.track * 10) / 10,
+    vs: Math.round(f.vs),
+    ago: Math.round(f.ago),
+    ph,
+  };
+  const info = p.info && typeof p.info === 'object' ? p.info : {};
+  const flight = typeof p.flight === 'string' ? p.flight.trim() : '';
+  const reg = typeof info.reg === 'string' ? info.reg.replace(/[^A-Za-z0-9]/g, '').toUpperCase() : '';
+  // an airline flight only: a callsign that is the registration, or any
+  // plane of a private owner, sends none (and so no type either)
+  if (/^[A-Z]{3}\d{1,4}[A-Z]{0,2}$/.test(flight) && flight !== reg && info.owner !== 'Private owner') {
+    o.cs = flight;
+    if (typeof info.type === 'string' && info.type.trim()) o.ty = info.type.trim().slice(0, 48);
+  }
+  if (typeof p.category === 'string' && /^A[0-6]$/.test(p.category)) o.cat = p.category;
+  return o;
+}
+
+function rxAngle(a, b) {
+  return Math.abs((((a - b) % 360) + 540) % 360 - 180);
+}
+
+function rxKm(la1, lo1, la2, lo2) {
+  const r = Math.PI / 180;
+  const dLa = (la2 - la1) * r;
+  const dLo = (lo2 - lo1) * r;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(la1 * r) * Math.cos(la2 * r) * Math.sin(dLo / 2) ** 2;
+  return 2 * RX_EARTH_KM * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function rxBearing(la1, lo1, la2, lo2) {
+  const r = Math.PI / 180;
+  const y = Math.sin((lo2 - lo1) * r) * Math.cos(la2 * r);
+  const x = Math.cos(la1 * r) * Math.sin(la2 * r) - Math.sin(la1 * r) * Math.cos(la2 * r) * Math.cos((lo2 - lo1) * r);
+  return ((Math.atan2(y, x) / r) + 360) % 360;
+}
+
+// The HMAC key: 32 random bytes kept at rx/traffic-key. Made the first time
+// and read back, so two isolates that make one at once end on the same key.
+async function rxTrafficKey(bucket) {
+  const now = Date.now();
+  if (rxTrafficKeyCache && now - rxTrafficKeyCache.at < RX_TRAFFIC_KEY_MS) return rxTrafficKeyCache.key;
+  let raw = await rxTrafficKeyRead(bucket);
+  if (!raw) {
+    await bucket.put(RX_TRAFFIC_KEY, crypto.getRandomValues(new Uint8Array(32)));
+    raw = await rxTrafficKeyRead(bucket);
+  }
+  if (!raw) throw new Error('no key');
+  const key = await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  rxTrafficKeyCache = { key, at: now };
+  return key;
+}
+
+async function rxTrafficKeyRead(bucket) {
+  const obj = await bucket.get(RX_TRAFFIC_KEY);
+  if (!obj) return null;
+  const buf = typeof obj.arrayBuffer === 'function' ? await obj.arrayBuffer() : await new Response(obj.body).arrayBuffer();
+  const raw = new Uint8Array(buf);
+  return raw.byteLength >= 32 ? raw.slice(0, 32) : null;
+}
+
+async function rxTrafficId(key, day, hex) {
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(day + ':' + hex)));
+  let s = '';
+  for (let i = 0; i < 4; i++) s += (sig[i] < 16 ? '0' : '') + sig[i].toString(16);
+  return s;
 }

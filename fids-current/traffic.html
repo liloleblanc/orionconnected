@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script>
+  /* v24145 — THE VIEWPORT IS DECIDED BEFORE ANYTHING ELSE, ONCE.
+     This script makes the page one viewport meta, first in the head, with
+     its final content. It used to come after a static device-width meta and
+     rewrite it to width=1280, so for a moment the page had the phone
+     viewport at scale 1. On a first visit the document arrives in pieces
+     from the network, and a layout between the meta and the rewrite is the
+     likely way iPhone Safari kept the scale 1 zoom on the 1280 board (a
+     reload, served whole from cache, never has that moment; WebKit here
+     could not reproduce it, so the fix removes the moment). Now no phone
+     viewport ever exists on a page that shows the wall board, and nothing
+     loads before the decision. Without scripts, the noscript meta below
+     stands in.
+
+     v24134 — STAY ON THE REGULAR SITE MEANS THE REGULAR SITE.
+     A phone that asked for the board (?nomobile=1 from the opener, or a tap
+     inside a board it chose in this tab) is laid out at a desktop width, the
+     way the desktop-site mode of a browser does it: the width queries stop
+     matching, the wall board paints, and the phone zooms. The test for a
+     phone is the one the handoff uses (bare Android is a television); a
+     frame in the rotator and every display are untouched.
+     v24145 — "in this tab" is sessionStorage oc_board_tab (host-airport.js);
+     the answer is no longer remembered across visits (oc_mobile_pref). */
+  (function () {
+    var wide = false;
+    try {
+      if (window.self !== window.top) throw 0;
+      var ua = navigator.userAgent || '';
+      var phone = /iPhone|iPod|iPad|Windows Phone/i.test(ua) || (/Android/i.test(ua) && /Mobile/i.test(ua));
+      /* v24139 — A PHONE THAT ASKED ITS BROWSER FOR THE DESKTOP SITE. Safari
+         and Chrome on an iPhone then send a Mac user agent (Chrome on Android
+         a Linux one), the test above misses it, and the board was laid out at
+         the width of the phone: the card list upright, a squeezed board with
+         columns cut off sideways. A desktop user agent on a touch screen whose
+         short side is under 600px is that phone (an iPad, which asks for the
+         desktop site by default, is 744 or more; a Mac has no touch points),
+         and the request is its answer. */
+      var asksDesktop = !phone && /Macintosh|X11; Linux/.test(ua) && (navigator.maxTouchPoints || 0) > 1
+        && Math.min(screen.width || 0, screen.height || 0) > 0 && Math.min(screen.width, screen.height) < 600;
+      if (phone || asksDesktop) {
+        var q = location.search || '';
+        var inTab = false;
+        try { inTab = sessionStorage.getItem('oc_board_tab') === '1' && !/[?&]mobile=ask(&|$)/.test(q); } catch (e) {}
+        wide = asksDesktop || /[?&]nomobile=1(&|$)/.test(q) || (inTab && !/[?&](stream|yt|compact)([=&]|$)/.test(q));
+      }
+    } catch (e) {}
+    try {
+      var m = document.createElement('meta');
+      m.setAttribute('name', 'viewport');
+      m.setAttribute('content', wide ? 'width=1280' : 'width=device-width, initial-scale=1.0');
+      (document.head || document.documentElement).appendChild(m);
+    } catch (e) {}
+    if (!wide) return;
+    try {
+      document.documentElement.classList.add('fids-desktop-site');
+      /* v24139 — THE PAGE SIZE IS THE PAGE, NOT THE ZOOM. Safari reports
+         innerWidth and innerHeight as the part of the page on screen (WebKit
+         bug 174362, still open), so a phone zoomed in on this 1280 board read
+         as a page a few hundred pixels wide: the map stepped aside for the old
+         skyline (it needs 800) and the board code took its phone layouts
+         (under 700). Here the two read the page itself, the larger of what
+         Safari says and the layout size, exactly as the rot kiosks already
+         fix their axes. Only on a phone in this mode. */
+      var de = document.documentElement;
+      var own = function (k) { return Object.getOwnPropertyDescriptor(window, k) || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(window), k); };
+      var nW = own('innerWidth'), nH = own('innerHeight');
+      if (nW && nW.get && nH && nH.get) {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, get: function () { return Math.max(nW.get.call(window) || 0, de.clientWidth || 0); } });
+        Object.defineProperty(window, 'innerHeight', { configurable: true, get: function () { return Math.max(nH.get.call(window) || 0, de.clientHeight || 0); } });
+      }
+    } catch (e2) {}
+  })();
+  </script>
+  <noscript><meta name="viewport" content="width=device-width, initial-scale=1.0"></noscript>
+  <!-- v23159 — BOOT THEME RESOLVES BEFORE FIRST PAINT
+The loader's palette in shared.css is the
+       LIGHT one by default and only flips on [data-theme="dark"]. The script
+       that set that attribute lived further down, inside <body>, ABOVE the
+       #fidsLoader markup — so getElementById() returned null, the attribute
+       only landed on DOMContentLoaded, and the screen painted white first and
+       snapped to dark a beat later. Overnight (19:00-06:00, when the theme
+       resolves to dark) that flash happened on every single boot.
+       Resolving it here, in <head>, on <html>, means the very first painted
+       frame is already the right colour. The old in-body script is kept as a
+       no-op safety net for any cached page that still has it. -->
+  <!-- v23803 — yqm.orionconnected.com shows Moncton. Loaded FIRST: it fills in
+       sessionStorage.fids_airport, which every board reads as its default, and the
+       earliest reader is an inline script further down this page. -->
+  <script src="js/host-airport.js?v=24210"></script>
+  <!-- The one store for passenger words (board-strings.js). Loaded first, before
+       the loader below, so the loader greets in the board's own languages. Its
+       ?v= always equals fids-core.js's (tests/board-languages.test.js B14). -->
+  <script src="js/board-strings.js?v=24210"></script>
+
+  <script>
+  (function () {
+    try {
+      var t = localStorage.getItem('fids_console_theme');
+      if (t !== 'light' && t !== 'dark') {
+        var h = new Date().getHours();
+        t = (h >= 6 && h < 19) ? 'light' : 'dark';
+      }
+      var r = document.documentElement;
+      /* v23163 — A SCREEN WITH NO MEMORY MUST NOT GUESS WHITE. The theme above
+         is the CONSOLE preference, and with nothing saved it falls back to the
+         hour: light between 06:00 and 19:00. The board it is about to cover is
+         rgb(13,77,139) at every hour of the day, so on a display booting cold
+         in daylight that guess put a full white screen up for the ten seconds
+         the board takes to fill, then cut to blue. Measured on production:
+         brightness 201 held from 3.7s to 14.0s.
+         The board's ground is knowable, so it is the fallback now rather than
+         the clock. fids_boot_ground still overrides it the moment a real board
+         has reported its own colour, which is what makes this correct for a
+         light board too. */
+      var _learned = null;
+      try {
+        var _g = localStorage.getItem('fids_boot_ground');
+        if (_g && /\d+\s*,\s*\d+\s*,\s*\d+/.test(_g)) _learned = _g;
+      } catch (e) {}
+      if (!_learned) t = 'dark';
+      r.setAttribute('data-theme', t);
+      /* Paint the ground immediately too: stylesheets below still have to load,
+         and a white flash before they arrive is the same defect by another
+         route. Matches --ld-bg-1 for each theme in css/shared.css. */
+      r.style.background = _learned || 'rgb(13,77,139)';
+      /* v23159 — A ROTATION HOP IS NOT A COLD BOOT
+s not just start it's all the time now'). ?rotate= navigates with
+         location.href, so every dwell period the display throws the page away
+         and replays the whole boot — welcome screen included. Measured: the
+         board needs ~11s to populate, so a 30s dwell spends roughly a third of
+         every cycle showing the loader instead of flights, and travellers see
+         it. The screen is already awake on a hop; it does not need welcoming
+         again. The flag is set by the rotate script immediately before it
+         navigates, and consumed here on arrival. */
+      try {
+        if (sessionStorage.getItem('fids_rot_hop') === '1') {
+          sessionStorage.removeItem('fids_rot_hop');
+          r.setAttribute('data-boot-hop', '1');
+        }
+      } catch (e) {}
+      /* v23159 — THE BOOT GROUND IS LEARNED FROM THE BOARD, NOT GUESSED.
+         The loader's palette came from fids_console_theme, which is a separate
+         setting from the board's own theme — so a light console preference put
+         a WHITE screen in front of a board whose real ground is rgb(13,77,139).
+         No amount of painting it sooner fixes a colour that is simply wrong.
+         The board records its ground when it finishes painting (see
+         _fidsHideLoader below); this reads it back on the next load so the very
+         first frame is already the board's own colour. First-ever boot on a
+         fresh display falls back to the theme guess above and is correct from
+         the second boot onward. */
+      try {
+        var g = localStorage.getItem('fids_boot_ground');
+        var m = g && g.match(/(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+        if (m) {
+          r.style.background = g;
+          r.style.setProperty('--boot-ground', g);
+          r.setAttribute('data-boot-ground', '1');
+          /* Text on the loader has to survive whatever that colour is, so the
+             theme follows the ground's luminance rather than the clock. */
+          var lum = (0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3]) / 255;
+          r.setAttribute('data-theme', lum > 0.55 ? 'light' : 'dark');
+        }
+      } catch (e) {}
+    } catch (e) {}
+  })();
+  </script>
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <meta charset="UTF-8">
+  <title>Air traffic — Orion</title>
+  <script>
+  /* Orion stream/kiosk mode: add ?stream=1 (or compact=1 / yt=1) for the
+     clean YouTube capture layout (hides the menu bar + login chip). */
+  (function(){
+    try {
+      var p = new URLSearchParams(window.location.search);
+      if (p.get('stream') === '1' || p.get('compact') === '1' || p.get('yt') === '1') {
+        document.documentElement.classList.add('fids-stream');
+      }
+    } catch (e) {}
+  })();
+  </script>
+  <script>
+  /* v22867 — PORTRAIT / ROTATED KIOSK MODE (upright monitors are used for
+     FIDS and BAGS). Two paths, both landing on html.fids-portrait:
+     · true portrait (OS rotated): auto-detected, width >= 800 so phones
+       keep their own mobile layout;
+     · ?rot=90 / ?rot=270 (monitor physically turned, OS untouched): the
+       whole page is laid out portrait and painted rotated via CSS. */
+  (function () {
+    try {
+      var q = new URLSearchParams(location.search);
+      var rot = q.get('rot');
+      var de = document.documentElement;
+      if (rot === '90' || rot === '270') {
+        de.classList.add('fids-rot' + rot, 'fids-portrait');
+        // v22868 — the layout code sizes from window.innerWidth/Height,
+        // which still report the LANDSCAPE viewport in rot mode. The page
+        // is laid out portrait (100vh x 100vw), so the reported axes swap:
+        // kiosks never resize, so fixed getters are safe.
+        var w0 = window.innerWidth, h0 = window.innerHeight;
+        try {
+          Object.defineProperty(window, 'innerWidth',  { get: function () { return h0; } });
+          Object.defineProperty(window, 'innerHeight', { get: function () { return w0; } });
+        } catch (e2) {}
+      } else if (q.get('orient') === 'portrait'
+                 || (window.innerHeight > window.innerWidth && window.innerWidth >= 800)) {
+        de.classList.add('fids-portrait');
+      }
+    } catch (e) {}
+  })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- v23970 — Japanese, Chinese and Arabic, so those board languages render on
+       a host with no fonts of its own. The browser fetches only the slices a
+       screen uses. -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&family=Noto+Sans+SC:wght@400;700;900&family=Noto+Sans+Arabic:wght@400;700;900&display=swap">
+  <link rel="stylesheet" href="css/font.css?v=335">
+  <link rel="stylesheet" href="css/leaflet-embed.css?v=311">
+  <link rel="stylesheet" href="css/shared.css?v=24210">
+  <link rel="stylesheet" href="css/menu.css?v=24210">
+  <link rel="stylesheet" href="css/fids.css?v=24210">
+  <link rel="stylesheet" href="css/flight-display.css?v=24210">
+  <link rel="stylesheet" href="css/baggage-display.css?v=24210">
+  <link rel="stylesheet" href="css/mobile.css?v=311">
+  <link rel="stylesheet" href="css/mobile-display.css?v=313">
+  <link rel="stylesheet" href="css/display-overrides.css?v=24210">
+  <style>
+    /* v23322 — no banner until the theme is applied (see fids-core.js
+       applyAirportConfigToBoard). Opacity, not display: the top-watchdog
+       heals display-collapsed banners and must not fight this. */
+    html:not([data-fids-chrome-ready]) .fids-banner,
+    body:not([data-fids-banner]) .fids-banner { opacity: 0 !important; }
+    .fids-banner { transition: opacity .3s; }
+  </style>
+  <script>
+    /* v23324 — safety: if the board never reaches its painted state (fatal
+       boot error), show the banner after 20s rather than leaving the top
+       empty forever. 20s clears the ~11s a rotation-hop populate takes. */
+    setTimeout(function () {
+      try { document.documentElement.setAttribute('data-fids-chrome-ready', '1'); } catch (e) {}
+    }, 20000);
+  </script>
+  <script>
+  /* v23136 — a ?gate= / ?belt= URL is a GATE screen from the first byte, not
+ after the feed lands (
+     with a shot of a gate URL showing the Departures banner over an empty
+     body). The boot restore can only switch screenType once data arrives —
+     seconds on a big airport — so this stamps the intent NOW and the CSS
+     below keeps the board chrome off screen until the gate view takes over.
+     No timing dependency, nothing to race. */
+  try {
+    var _q = new URLSearchParams(window.location.search);
+    var _s = (_q.get('screen') || '').trim().toLowerCase();
+    if (_s !== 'main') {
+      if (_s === 'gate' || _q.get('gate')) document.documentElement.setAttribute('data-fids-url-screen', 'gate');
+      else if (_s === 'baggage' || _q.get('belt') || _q.get('carousel')) document.documentElement.setAttribute('data-fids-url-screen', 'baggage');
+    }
+    /* HARD FAILSAFE: whatever happens, this hold releases. Nothing on a
+       display may stay hidden because a boot path did not complete —
+       'the logos cannot be hidden'. 8s is far longer than any measured
+       first paint (~2s on a 546-flight airport). */
+    setTimeout(function () {
+      try { document.documentElement.removeAttribute('data-fids-url-screen'); } catch (e) {}
+    }, 8000);
+  } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="css/hotel-ads.css?v=24210">
+  <link rel="stylesheet" href="css/traffic.css?v=24210">
+  <!-- v24145: the gate backdrops (Porter panel, Air Canada roundel) are not fetched early here: a baggage screen never draws them. -->
+<style id="mobile-scroll-unlock">
+/* TEMP: allow mobile gate/baggage pages to scroll (big-display layout locks 100vh) */
+@media (max-width: 700px){
+  html { height:auto !important; overflow-y:auto !important; overflow-x:hidden !important; -webkit-overflow-scrolling:touch; }
+  body { height:auto !important; min-height:100% !important; max-height:none !important; overflow:visible !important; position:static !important; }
+  #gateView, #baggageView { display:block !important; height:auto !important; min-height:0 !important; max-height:none !important; overflow:visible !important; position:static !important; }
+  #gateView > div, #baggageView > div { min-height:0 !important; height:auto !important; }
+}
+</style>
+<style id="fids-preflash-guard">
+/* v23172 — DO NOT PAINT THE MAIN-BOARD CHROME ON A GATE/BAGGAGE SCREEN.
+
+
+
+   This page ships the FULL main-board markup — the departures banner, the
+   column headers and the baggage ticker — because one page serves every screen
+   type. Those elements are visible in the markup, and script hides them once it
+   knows this is a gate/baggage screen. So on every single load they PAINT FIRST
+   and are removed a frame or two later: the "Time in Moncton" banner and the
+   Airline/Flight#/Gate header row appearing over the gate screen at boot.
+
+   Hiding them outright is not an option — the screen type can be switched to
+   the main board from the console, and then they are wanted.
+
+   So they are suppressed only for the window in which the answer is not known
+   yet. The moment script has applied the screen type it stamps
+   data-screen-ready on <html> and this rule stops applying, leaving whatever
+   was decided. Inline in <head> so it binds before any stylesheet arrives —
+   an external rule can itself be late enough to flash. */
+html:not([data-screen-ready]) #fidsBanner,
+html:not([data-screen-ready]) .ticker,
+html:not([data-screen-ready]) .content-area { display: none !important; }
+/* The air traffic screen: the board under it never paints, from the first
+   frame, before css/traffic.css has arrived. */
+body[data-page="traffic"] #fidsBanner,
+body[data-page="traffic"] .ticker,
+body[data-page="traffic"] .content-area,
+body[data-page="traffic"] #gateView,
+body[data-page="traffic"] #baggageView,
+body[data-page="traffic"] #mobileView { display: none !important; }
+</style>
+</head>
+<body data-page="traffic">
+<!--
+v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
+ ( / 'they just keep building on
+   top of everything and taking easy shortcuts'.)
+
+   What stood here read `fids_console_theme` — the CONSOLE's light/dark
+   preference, which has nothing to do with the board's own theme — fell back to
+   the hour of day, and stamped the result onto #fidsLoader as data-theme.
+
+   The <head> script above had ALREADY decided this correctly, and by a much
+   better rule: it reads the ground colour the board itself recorded on its last
+   paint (fids_boot_ground) and derives the loader theme from that colour's
+   luminance. This ran afterwards and overwrote that answer on the loader
+   element with the console guess. On a board pinned to a light theme, a dark
+   console preference — or simply any boot after 19:00 — put a DARK loader in
+   front of a light board, which is a full-screen inversion at every boot, and
+   the kiosks boot on every deploy.
+
+   Nothing replaces it: the head script covers this case properly and on its
+   own. Its comment claiming this block was a harmless no-op was wrong.
+-->
+<!-- Transition loader -->
+<!-- ══════════════════════════════════════════════════════════════════
+     OrionConnected boot loader — B.A.G.S. (Baggage Arrival Gateway Screen)
+     Drop-in replacement for the old <div id="fidsLoader">…</div> block.
+     • Keeps id="fidsLoader" + a hidden #fidsLoaderStatus so the existing
+       _fidsHideLoader() / .is-hidden / .is-gone fade + data-theme hooks
+       in this page's init script keep working, untouched.
+     • Rotates ONE language at a time (English default) and counts a live %.
+     • Consumes the --ld-* theme vars already defined in css/shared.css,
+       so light + dark night mode both work with no extra CSS.
+     ══════════════════════════════════════════════════════════════════ -->
+<div id="fidsLoader" data-screen="B.A.G.S.">
+  <!-- Kept so the page's init JS can set status text + fade the loader. -->
+  <span id="fidsLoaderStatus" style="display:none;"></span>
+
+  <div class="ocb">
+    <!-- Brand rail (fixed identity, English — the letters spell the name) -->
+    <div class="ocb-rail">
+      <div class="ocb-brand">
+        <img class="ocb-logo" src="/logos/brand/orion-connected-on-dark.svg" alt="Orion Connected">
+        <div class="ocb-lockup">Connecting Beyond</div>
+      </div>
+      <div class="ocb-id">
+        <div class="ocb-code">B.A.G.S.</div>
+        <div class="ocb-name">Baggage Arrival Gateway Screen</div>
+      </div>
+      <div class="ocb-boot"><span class="ocb-dot"></span></div>
+    </div>
+
+    <!-- Stage: rotating localized greeting + live % + language ticker -->
+    <div class="ocb-stage">
+      <div class="ocb-hero" id="ocbHero"></div>
+      <div class="ocb-pct"><span id="ocbPct">0</span><i>%</i></div>
+      <div class="ocb-track"><div class="ocb-fill" id="ocbFill"></div></div>
+      <div class="ocb-langs" id="ocbLangs"></div>
+    </div>
+  </div>
+
+  <style>
+    /* Override the legacy centred flex layout for the split panel. */
+    #fidsLoader .ocb{ position:absolute; inset:0; display:flex; z-index:1; }
+    /* ── Brand rail ─────────────────────────────────────────── */
+    #fidsLoader .ocb-rail{
+      flex:0 0 clamp(240px, 20vw, 340px); box-sizing:border-box;
+      background:linear-gradient(165deg,#313130 0%,#1c1c1b 100%);
+      display:flex; flex-direction:column; justify-content:center;
+      gap:clamp(24px,3.4vh,44px); padding:clamp(30px,4vh,56px) clamp(26px,2.2vw,40px);
+    }
+    #fidsLoader .ocb-brand{ display:flex; flex-direction:column; gap:14px; align-items:flex-start; }
+    /* v24042 — THE LOGO IN COLOUR, AND THE WIDTH OF THE RAIL. This was the
+       charcoal mark (orion-connected-white.svg carries charcoal ink, whatever
+       its name says) forced flat white by a filter, inside a square 1024 box
+       that is mostly empty, so the artwork drew about 90px wide in a 262px
+       rail. orion-connected-on-dark.svg is the official colour logo for a
+       dark ground: white lettering, the gold planets and stars as drawn, no
+       backing shape, cropped to the artwork, so the rail's width is the
+       logo's width. No filter: one would turn the gold white. */
+    #fidsLoader .ocb-logo{
+      display:block; width:100%; height:auto; aspect-ratio:3975/2410; object-fit:contain;
+      filter:none; animation:none !important; max-height:none !important; margin:0 !important;
+    }
+    #fidsLoader .ocb-lockup{
+      font-family:'AC Nord Text','AC Nord Display',system-ui,sans-serif;
+      font-size:clamp(13px,1.15vw,19px); font-weight:600; letter-spacing:.01em; color:rgba(255,255,255,.62);
+    }
+    #fidsLoader .ocb-code{
+      font-family:'AC Nord Display','AC Nord Text',system-ui,sans-serif;
+      font-size:clamp(34px,3.1vw,58px); font-weight:800; letter-spacing:.01em; color:#fff; line-height:1;
+    }
+    #fidsLoader .ocb-name{
+      margin-top:10px; font-family:'AC Nord Text',system-ui,sans-serif;
+      font-size:max(12px,1.3vmin,clamp(11px,.92vw,16px)); font-weight:400; line-height:1.4; color:rgba(255,255,255,.55); max-width:15em;
+    }
+    #fidsLoader .ocb-boot{
+      display:flex; align-items:center; gap:8px;
+      font-family:'AC Nord Text',system-ui,sans-serif;
+      font-size:max(12px,1.3vmin,clamp(9px,.75vw,13px)); font-weight:700; letter-spacing:.22em; color:rgba(255,255,255,.5);
+    }
+    #fidsLoader .ocb-dot{
+      width:7px; height:7px; border-radius:50%; background:#eab308;
+      box-shadow:0 0 10px rgba(234,179,8,.7);
+      /* v23933 — still. It pulsed (fids-loader-pulse, 2s); an amber light
+         that pulses reads as a status, and loading is not one. */
+      animation:none;
+    }
+    /* ── Stage ──────────────────────────────────────────────── */
+    #fidsLoader .ocb-stage{
+      flex:1 1 auto; display:flex; flex-direction:column; align-items:flex-start; justify-content:center;
+      padding:0 clamp(40px,4.2vw,88px); position:relative; color:var(--ld-text);
+    }
+    #fidsLoader .ocb-hero{
+      font-family:'AC Nord Display','AC Nord Text',system-ui,sans-serif;
+      font-size:clamp(40px,5vw,92px); font-weight:800; letter-spacing:-.03em; line-height:1;
+      color:var(--ld-text); max-width:100%;
+      transition:opacity .5s var(--ease-out,ease), transform .5s var(--ease-out,ease);
+    }
+    #fidsLoader .ocb-hero.is-swap{ opacity:0; transform:translateY(10px); }
+    #fidsLoader .ocb-pct{
+      margin-top:clamp(20px,2.6vh,34px); display:flex; align-items:baseline; gap:5px;
+      font-family:'AC Nord Display','AC Nord Text',system-ui,sans-serif;
+    }
+    #fidsLoader .ocb-pct span{ font-size:clamp(30px,2.7vw,50px); font-weight:800; color:var(--ld-text); font-variant-numeric:tabular-nums; line-height:1; }
+    #fidsLoader .ocb-pct i{ font-style:normal; font-size:clamp(14px,1.1vw,20px); font-weight:700; color:var(--ld-accent); }
+    #fidsLoader .ocb-track{
+      margin-top:14px; width:min(280px,60%); height:3px; border-radius:3px;
+      background:var(--ld-border); overflow:hidden;
+    }
+    #fidsLoader .ocb-fill{ height:100%; width:0%; border-radius:3px; background:var(--ld-accent); transition:width .18s linear; }
+    #fidsLoader .ocb-langs{ margin-top:clamp(18px,2.4vh,30px); display:flex; align-items:center; gap:clamp(10px,1vw,16px); }
+    #fidsLoader .ocb-lang{
+      font-family:'AC Nord Text',system-ui,sans-serif; font-size:max(12px,1.3vmin,clamp(10px,.85vw,14px));
+      letter-spacing:.1em; font-weight:500; color:var(--ld-text-muted); transition:color .3s, font-weight .3s;
+    }
+    /* v23933 — the labels are a still row: the languages this screen
+       greets in. An amber highlight used to step along them with the
+       greeting every 2.8s; a travelling amber light reads as a status, and
+       the greeting word already says which language is showing. */
+    /* Narrow / portrait screens: stack the rail on top. */
+    @media (max-aspect-ratio:1/1){
+      #fidsLoader .ocb{ flex-direction:column; }
+      #fidsLoader .ocb-rail{ flex-basis:auto; }
+      /* v24042 — stacked, the rail is the screen's whole width, so a
+         1080px portrait display would draw the logo over 1000px wide.
+         At most 360px, which fills the rail of a 390px phone, and at
+         most 40% of the screen's height, so a short phone keeps the
+         rest of the screen in view. */
+      #fidsLoader .ocb-logo{ width:min(100%,360px,40vh); }
+      #fidsLoader .ocb-stage{ align-items:center; text-align:center; padding-top:clamp(24px,4vh,48px); }
+      #fidsLoader .ocb-track{ width:min(280px,80%); }
+    }
+  </style>
+
+  <script>
+  /* Self-contained: language rotation (the board's first language first) +
+     live %. Guards against double-init and stops itself when the loader is
+     hidden. */
+  (function(){
+    var root = document.currentScript.closest('#fidsLoader');
+    if(!root || root._ocbInit) return; root._ocbInit = true;
+
+    /* Sub-label from the page's real context (?ap=), not a demo value. */
+    var ap = '';
+    try {
+      var q = new URLSearchParams(window.location.search);
+      ap = (q.get('ap') || sessionStorage.getItem('fids_airport') || '').toUpperCase();
+      // The code as passengers see it (host-airport.js: MET for YHU).
+      if (ap && window.fidsDisplayIata) ap = String(window.fidsDisplayIata(ap));
+    } catch(e) {}
+
+    var bootEl = root.querySelector('.ocb-boot');
+    var heroEl = root.querySelector('#ocbHero');
+    var langsEl = root.querySelector('#ocbLangs');
+    var pctEl = root.querySelector('#ocbPct');
+    var fillEl = root.querySelector('#ocbFill');
+
+    // v23970 — the status line in the board's first language and the
+    // greeting in the board's own languages, from the store (board-strings.js);
+    // the greeting was a fixed list of six (no Italian, Japanese or Arabic)
+    // whatever the board spoke.
+    // v23995 — and they FOLLOW the board's languages. They were written once,
+    // from the languages known when this script ran; the airport's config, a
+    // saved choice or a phone's one language lands a moment later, so a
+    // Spanish gate's loader read 'GATE 4 · LOADING' and greeted in French as
+    // it faded, and a phone set to English greeted in French. words() paints
+    // them again whenever the board's languages change (BoardStrings.onLangs),
+    // through the fade, until the loader is gone.
+    var GREET = [], shown = '', i = 0, swapT = 0;
+    function words(){
+      var L = BoardStrings.bootLangs();
+      if (!L.length || L.join(',') === shown) return;
+      shown = L.join(',');
+      try {
+        var _lbl = (ap ? ap + ' · ' : '') + BoardStrings.loaderLine('loading', true);
+        if (bootEl) {
+          while (bootEl.childNodes.length > 1) bootEl.removeChild(bootEl.lastChild);
+          bootEl.appendChild(document.createTextNode(_lbl));
+          BoardStrings.setLang(bootEl, BoardStrings.bootLangs()[0]);
+        }
+      } catch(e) {}
+      GREET = L.map(function (l) {
+        var M = BoardStrings.META[l];
+        return [M.script === 'latin' ? l.toUpperCase() : M.name, BoardStrings.bs('greetBags', l), l];
+      });
+      /* The language ticker chips: the languages this screen greets in. */
+      while (langsEl.firstChild) langsEl.removeChild(langsEl.firstChild);
+      GREET.forEach(function(g){
+        var s = document.createElement('span');
+        s.className = 'ocb-lang'; s.textContent = g[0];
+        BoardStrings.setLang(s, g[2]);
+        langsEl.appendChild(s);
+      });
+      /* The greeting starts again from the first language, whole: a swap
+         caught half way would leave the outgoing word on screen. */
+      clearTimeout(swapT);
+      i = 0;
+      heroEl.textContent = GREET[0][1];
+      BoardStrings.setLang(heroEl, GREET[0][2]);
+      heroEl.classList.remove('is-swap');
+    }
+    function paint(){
+      heroEl.classList.add('is-swap');
+      clearTimeout(swapT);
+      swapT = setTimeout(function(){
+        heroEl.textContent = GREET[i][1];
+        BoardStrings.setLang(heroEl, GREET[i][2]);
+        heroEl.classList.remove('is-swap');
+      }, 260);
+    }
+    /* First paint (the board's first language) immediately, no fade. */
+    words();
+    var offLangs = BoardStrings.onLangs(words);
+
+    var langTimer = setInterval(function(){ i=(i+1)%GREET.length; paint(); }, 2800);
+
+    /* Percentage — ease toward 100, hold near the top until the real
+       load finishes and the page fades the loader out. */
+    var pct = 0;
+    var pctTimer = setInterval(function(){
+      var step = pct < 80 ? 2 : (pct < 95 ? 0.6 : 0.15);
+      pct = Math.min(99, pct + step);
+      pctEl.textContent = Math.round(pct);
+      fillEl.style.width = pct + '%';
+    }, 60);
+
+    /* When the page adds .is-hidden (data loaded), snap to 100 and stop.
+       The words keep following the board's languages while the loader
+       fades, and stop once it is gone (.is-gone, display:none). */
+    var obs = new MutationObserver(function(){
+      if(root.classList.contains('is-hidden') || root.classList.contains('is-gone')){
+        pctEl.textContent = '100'; fillEl.style.width = '100%';
+        clearInterval(langTimer); clearInterval(pctTimer);
+      }
+      if(root.classList.contains('is-gone')){ offLangs(); obs.disconnect(); }
+    });
+    obs.observe(root, {attributes:true, attributeFilter:['class']});
+  })();
+  </script>
+</div>
+
+<!-- ─── FIDS BOARD ────────────────────────────────────────────────── -->
+<div id="fidsBoard">
+<div class="ctrl show">
+  <button class="btn btn-toggle" data-operator onclick="var p=document.getElementById(&#39;apPanel&#39;);p.classList.toggle(&#39;hidden&#39;);" id="btnAirport">✈ AIRPORT</button>
+  <div class="screen-type-wrap">
+    <select id="screenTypeSel" onfocus="blockRender()" onmousedown="blockRender()" onchange="changeScreenType(this.value)" style="width:120px;">
+      <option value="main" data-i18n="barMainBoard" data-i18n-one data-i18n-upper>MAIN BOARD</option>
+      <option value="gate" data-i18n="barGateScreen" data-i18n-one data-i18n-upper>GATE SCREEN</option>
+      <option value="baggage" data-i18n="greetBags" data-i18n-one data-i18n-upper>BAGGAGE CLAIM</option>
+    </select>
+    <select id="subScreenSel" onfocus="blockRender()" onmousedown="blockRender()" style="display:none; width:130px; min-height:34px; font-size:14px; font-weight:700;" onchange="changeSubScreen(this.value)"></select>
+    <button id="testFlightBtn" data-operator style="display: inline-block; background: rgb(30, 111, 80); color: rgb(255, 255, 255); border: 1px solid rgb(16, 185, 129); padding: 4px 10px; font-size: 11px; font-weight: 700; letter-spacing: 1px; cursor: pointer; border-radius: 4px;" onclick="openTestFlight()">✚ ADD FLIGHT</button>
+    <button id="overrideBtn" data-operator style="display:none; background:rgba(234,179,8,0.1); color:#eab308; border:1px solid #eab308; padding:4px 10px; font-size:11px; font-weight:700; letter-spacing:1px; cursor:pointer; border-radius:4px;" onclick="toggleOverridePanel()">⚙ OVERRIDE</button>
+  </div>
+  <div class="search-wrap">
+    <span class="search-icon">⌕</span>
+    <input type="text" id="searchInput" placeholder="FLIGHT · CITY · AIRLINE" data-i18n="barSearchHint" data-i18n-one data-i18n-upper data-i18n-attr="placeholder" oninput="onSearch(this.value)" autocomplete="off" autocorrect="off" spellcheck="false">
+    <button class="search-clear" id="searchClear" onclick="clearSearch()">✕</button>
+  </div>
+  <div class="ctrl-bg-group" id="ctrlBgGroup" data-operator style="display:none;">
+    <label style="font-size:9px;letter-spacing:1.5px;color:#a1a1aa;font-weight:700;">BG:</label>
+    <button class="ctrl-bg-btn active" onclick="setDedicatedBgMode(&#39;photo&#39;)" title="Photo"><span style="display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid rgba(255,255,255,0.2);background:linear-gradient(135deg,#2d6a4f,#95d5b2)"></span></button>
+    <button class="ctrl-bg-btn" onclick="setDedicatedBgMode(&#39;airline&#39;)" title="Airline"><span style="display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid rgba(255,255,255,0.2);background:linear-gradient(180deg,#0b1a33,#d8232a)"></span></button>
+    <button class="ctrl-bg-btn" onclick="setDedicatedBgMode(&#39;custom&#39;)" title="Custom (saved URLs)"><span style="display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid rgba(255,255,255,0.2);background:linear-gradient(135deg,#7c3aed,#a78bfa)"></span></button>
+    <button class="ctrl-bg-btn" onclick="manageCustomBgUrls()" title="Manage Custom URLs" style="padding:0 6px;font-size:11px;">⚙</button>
+  </div>
+  <div class="ctrl-spacer"></div>
+  <span class="ctrl-info" id="lastUp" data-operator>LIVE · 11:40 a.m.</span>
+  <span class="ctrl-info" id="apiLabel" data-operator></span>
+  <span class="mode-badge live" id="modeBadge" data-operator>LIVE</span>
+  <div class="live-pill" data-operator><div class="live-dot" style="background: rgb(16, 185, 129);"></div><span id="liveLabel">LIVE</span></div>
+</div>
+<div id="apPanel" class="ap-panel hidden" data-operator>
+  <div style="position:relative;display:inline-block;min-width:260px;">
+    <input id="apSelInput" type="text" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Search airport…" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 10px;
+             font-size:13px;border-radius:4px;outline:none;width:100%;" oninput="apAutoSearch(this.value,&#39;ctrl&#39;)" onkeydown="apAutoKey(event,&#39;ctrl&#39;)" onfocus="this.select()">
+    <div id="apDropdownCtrl" style="display:none;position:absolute;top:100%;left:0;right:0;z-index:999;
+      background:#1c1c1f;border:1px solid #52525b;border-top:none;border-radius:0 0 6px 6px;
+      max-height:200px;overflow-y:auto;min-width:280px;"></div>
+  </div>
+  <input type="hidden" id="apSel" value="YQM">
+  <button class="btn" onclick="fetchLive()" style="display:none">⟳ LOAD LIVE</button>
+  <button class="btn btn-demo" onclick="loadDemo()" style="display:none">DEMO</button>
+  <button onclick="document.getElementById(&#39;apPanel&#39;).classList.add(&#39;hidden&#39;)" style="background:#dc2626;border:none;color:#fff;padding:6px 14px;border-radius:4px;cursor:pointer;font-size:13px;font-weight:700;">✕ CLOSE</button>
+</div>
+
+<!-- ── GATE OVERRIDE PANEL ──────────────────────────────────── -->
+<div id="overridePanel" class="gate-override-panel" data-operator>
+  <div class="gov-inner">
+    <div style="display:flex;align-items:center;justify-content:space-between;">
+      <span class="gov-title">⚙ Gate Screen Overrides <span id="govFlightTag" style="color:#fff;font-weight:700;"></span></span>
+      <button onclick="toggleOverridePanel()" style="background:none;border:none;color:#71717a;font-size:18px;cursor:pointer;">✕</button>
+    </div>
+    <div class="gov-grid">
+      <div class="gov-field">
+        <label class="gov-label">Gate Number</label>
+        <input id="govGate" class="gov-input" placeholder="e.g. C17" autocomplete="off">
+      </div>
+      <div class="gov-field">
+        <label class="gov-label">Aircraft Type</label>
+        <input id="govAircraft" class="gov-input" placeholder="e.g. Boeing 737 MAX 8" autocomplete="off">
+      </div>
+      <div class="gov-field">
+        <label class="gov-label">Registration</label>
+        <input id="govReg" class="gov-input" placeholder="e.g. C-FSNQ" autocomplete="off">
+      </div>
+      <div class="gov-field">
+        <label class="gov-label">Equipment Code</label>
+        <input id="govEquipCode" class="gov-input" placeholder="e.g. 7M8" autocomplete="off">
+      </div>
+      <div class="gov-field">
+        <label class="gov-label">Status Override</label>
+        <select id="govStatus" class="gov-input" style="cursor:pointer;">
+          <option value="">— No override —</option>
+          <option value="scheduled">Scheduled</option>
+          <option value="ontime">On Time</option>
+          <option value="delayed">Delayed</option>
+          <option value="boarding">Boarding</option>
+          <option value="finalcall">Final Call</option>
+          <option value="gateclosed">Gate Closed</option>
+          <option value="departed">Departed</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </div>
+      <div class="gov-field">
+        <label class="gov-label">Revised Time (HH:MM)</label>
+        <input id="govRevisedTime" class="gov-input" type="time" autocomplete="off">
+      </div>
+      <div class="gov-field full">
+        <label class="gov-label">Custom Message (shown in row 3 message area)</label>
+        <input id="govMessage" class="gov-input" placeholder="e.g. Gate change — now boarding at C22" autocomplete="off" style="width:100%;">
+      </div>
+    </div>
+    <div class="gov-actions">
+      <button class="gov-btn gov-save" onclick="saveOverride()">SAVE OVERRIDE</button>
+      <button class="gov-btn gov-clear" onclick="clearOverride()">CLEAR</button>
+      <span class="gov-status" id="govStatusMsg">Saved!</span>
+      <div style="flex:1;"></div>
+      <button class="gov-btn" style="background:#27272a;color:#a1a1aa;border:1px solid #3f3f46;" onclick="showAllOverrides()">VIEW ALL</button>
+    </div>
+    <div class="gov-hint">Overrides are kept in this browser and apply on this screen until the end of today. They apply to the specific flight number and take priority over API data.</div>
+  </div>
+</div>
+
+<!-- v23167 — the retired .hdr header block is removed. It was still shipped on
+     every load but permanently invisible: flight-display.css:484 sets
+     `.hdr { display: none !important; }`. The chevron banner replaced it. -->
+
+<div class="fids-banner" id="fidsBanner">
+  <div class="fids-banner-chevrons" aria-hidden="true"></div>
+
+  <!-- Time + date, top-right corner. Analog clock (left) + 3-line digital
+       block matching the gate banner: label / big time / bilingual date
+ -->
+  <div class="fids-banner-time-block">
+    <div class="fids-banner-time-text">
+      <div class="fids-banner-digirow">
+        <div class="fids-banner-time" id="clock">--:--</div>
+      </div>
+      <div class="fids-banner-date" id="clockDate"></div>
+    </div>
+  </div>
+
+  <!-- Center pill: airport identity (logo + IATA + name) -->
+  <div class="fids-airport-pill" id="fidsAirportPill">
+    <img class="fids-airport-logo-img" id="fidsAirportLogoImg" alt="" style="display:none;">
+    <div class="fids-airport-text">
+      <div class="fids-airport-iata" id="fidsAirportIata">YQM</div>
+      <div class="fids-airport-name" id="hdrApName"></div>
+    </div>
+  </div>
+
+  <!-- Right side: board name (Departures / Arrivals) + plane icon -->
+  <div class="fids-banner-board">
+    <div class="fids-board-icon" id="fidsBoardIcon" aria-hidden="true">
+      <!-- Default: departure (plane lifting off). For arrivals, the icon
+           is swapped at runtime by fids-core.js to a separate landing icon. -->
+      <svg class="fids-icon-dep" viewBox="0 0 24 24"><path d="M2.5 19h19v2h-19zM22.07 9.64c-.21-.8-.94-1.28-1.73-1.28-.2 0-.4.03-.59.09L14.76 10 8 3.57 6.55 4.04l4.15 7.18-4.76 1.64L4.16 11.3l-1.06.36 2.23 3.87.04.06 1.11-.38L22.07 9.64z"/></svg>
+      <svg class="fids-icon-arr" viewBox="0 0 24 24"><path d="M2.5 19h19v2h-19zM9.68 13.27l4.27 1.14 5.89 1.58c.94.25 1.96-.31 2.16-1.27.21-.97-.41-1.92-1.36-2.18l-5.89-1.58-3.21-7.21-1.93-.51v6.92L4.81 8.84l-.5-1.86-1.45-.39v5.17l1.45.39 1.93.51 3.44.61z"/></svg>
+    </div>
+    <div class="fids-board-label" id="hdrBoard"></div>
+  </div>
+
+  <!-- Hidden — kept for fids-core.js code paths that reference these IDs.
+       The data is not displayed; banner shows airport name via the pill. -->
+  <div style="display:none">
+    <img id="hdrAirlineLogo" alt="">
+    <div id="hdrTemp"></div>
+  </div>
+</div>
+
+<div class="content-area">
+<table id="fidsTable" style="">
+  <colgroup>
+    <col class="col-date">
+    <col class="col-time">
+    <col class="col-wx">
+    <col class="col-dest">
+    <col class="col-logo">
+    <col class="col-flight">
+    <col class="col-term">
+    <col class="col-gate">
+    <col class="col-status">
+  </colgroup>
+  <thead>
+    <tr>
+      <th id="hDate"></th>
+      <th id="hTime"></th>
+      <th id="hWx"></th>
+      <th id="hDest"></th>
+      <th class="col-logo" id="hAirline"></th>
+      <th id="hFlight"></th>
+      <th class="col-term" id="hTerm"></th>
+      <th class="col-gate" id="hGate"></th>
+      <th id="hStatus"></th>
+    </tr>
+  </thead>
+  <tbody id="tbody"></tbody>
+</table>
+
+<div id="panelEmpty" class="status-msg" style="display:none"></div>
+<!-- v24074 — the loading notice, drawn by fids-core.js (_fidsLoadingPanel) while the first list is coming -->
+<div id="panelLoading" class="status-msg" style="display:none"></div>
+<div id="panelError" class="status-msg" style="display:none;color:#dc2626"></div>
+</div>
+
+<div id="gateView" style="display: none;"></div>
+<div id="baggageView" style="display: none;"></div>
+<div id="trafficView" class="trf-view"></div>
+
+<!-- Login Modal -->
+<div id="loginModal" data-operator style="display: none; position: fixed; inset: 0px; z-index: 9500; background: rgba(0, 0, 0, 0.85); align-items: center; justify-content: center;">
+  <div style="background:#1e1e21;border:2px solid #eab308;border-radius:0;padding:40px;width:420px;max-width:94vw;color:#fff;text-align:center;">
+    <div style="font-size:13px;font-weight:700;letter-spacing:6px;color:rgba(255,255,255,0.25);margin-bottom:12px;">✈ FIDS</div>
+    <div style="font-size:24px;font-weight:900;letter-spacing:4px;color:#eab308;margin-bottom:6px;">LIVE ACCESS</div>
+    <div style="font-size:12px;font-weight:600;letter-spacing:2px;color:rgba(255,255,255,0.35);margin-bottom:32px;">ACCÈS EN DIRECT</div>
+    <div style="width:80px;height:3px;background:#eab308;margin:0 auto 32px;"></div>
+    <div style="text-align:left;margin-bottom:16px;">
+      <label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:6px;">USERNAME · NOM D'UTILISATEUR</label>
+      <input id="loginUser" type="text" autocomplete="username" style="width: 100%; background: rgb(39, 39, 42); color: rgb(255, 255, 255); border: 1px solid rgb(82, 82, 91); padding: 12px 16px; font-size: 16px; font-weight: 600; border-radius: 0px; outline: none;" onfocus="this.style.borderColor=&#39;#eab308&#39;" onblur="this.style.borderColor=&#39;#52525b&#39;" onkeydown="if(event.key===&#39;Enter&#39;)document.getElementById(&#39;loginPass&#39;).focus()">
+    </div>
+    <div style="text-align:left;margin-bottom:24px;">
+      <label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:6px;">PASSWORD · MOT DE PASSE</label>
+      <input id="loginPass" type="password" autocomplete="current-password" style="width: 100%; background: rgb(39, 39, 42); color: rgb(255, 255, 255); border: 1px solid rgb(82, 82, 91); padding: 12px 16px; font-size: 16px; font-weight: 600; border-radius: 0px; outline: none;" onfocus="this.style.borderColor=&#39;#eab308&#39;" onblur="this.style.borderColor=&#39;#52525b&#39;" onkeydown="if(event.key===&#39;Enter&#39;)attemptLogin()">
+    </div>
+    <div id="loginError" style="display:none;color:#dc2626;font-size:13px;font-weight:700;letter-spacing:1px;margin-bottom:16px;"></div>
+    <div style="display:flex;gap:10px;">
+      <button onclick="attemptLogin()" style="flex:1;padding:14px;background:#eab308;color:#18181b;border:none;font-size:15px;font-weight:900;letter-spacing:3px;cursor:pointer;">LOGIN</button>
+      <button onclick="cancelLogin()" style="flex:1;padding:14px;background:#3f3f46;color:#fff;border:none;font-size:15px;font-weight:700;letter-spacing:2px;cursor:pointer;">CANCEL</button>
+    </div>
+    <div style="margin-top:20px;font-size:10px;color:rgba(255,255,255,0.2);letter-spacing:1px;">STAFF ONLY — THE MENU OPENS ONCE SIGNED IN · RÉSERVÉ AU PERSONNEL</div>
+  </div>
+</div>
+
+<!-- Test Flight Modal -->
+<div id="testFlightModal" data-operator style="display:none;position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,0.7);align-items:center;justify-content:center;">
+  <div style="background:#1e1e21;border:1px solid #3f3f46;border-radius:8px;padding:32px;width:480px;max-width:94vw;color:#fff;">
+    <div style="font-size:18px;font-weight:900;letter-spacing:3px;color:#eab308;margin-bottom:20px;">✚ TEST FLIGHT / VOL TEST</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+      <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">GATE</label>
+        <input id="tfGate" value="A3" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
+      <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">AIRLINE (IATA)</label>
+        <input id="tfAirline" value="AC" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
+      <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">FLIGHT #</label>
+        <input id="tfFlight" value="AC 1234" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
+      <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">DESTINATION</label>
+        <input id="tfDest" value="TORONTO" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
+      <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">DEST IATA CODE</label>
+        <input id="tfDestIata" value="YYZ" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
+      <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">TIME (HH:MM)</label>
+        <input id="tfTime" type="time" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
+      <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">EQUIPMENT</label>
+        <select id="tfEquip" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;">
+          <option value="" selected>Auto / None</option><option value="7M8">737 MAX 8</option><option value="7M9">737 MAX 9</option><option value="738">737-800</option><option value="739">737-900</option><option value="73H">737-800 (73H)</option><option value="319">A319</option><option value="320">A320</option><option value="321">A321</option><option value="32N">A320neo</option><option value="223">A220-300</option><option value="333">A330-300</option><option value="339">A330-900</option><option value="359">A350-900</option><option value="77W">777-300ER</option><option value="789">787-9</option><option value="788">787-8</option><option value="DH4">Dash 8-Q400</option><option value="CR9">CRJ-900</option><option value="E75">E175</option><option value="E95">E195</option>
+        </select></div>
+      <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">OPERATED BY</label>
+        <select id="tfOperator" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;">
+          <option value="" selected>None (marketing carrier only)</option><option value="RV">Air Canada Rouge (RV)</option><option value="QK">Jazz Aviation (QK)</option><option value="WR">WestJet Encore (WR)</option><option value="9X">WestJet Link (9X)</option><option value="MQ">Envoy Air (MQ)</option><option value="OO">SkyWest (OO)</option><option value="YV">Mesa Airlines (YV)</option><option value="G7">GoJet (G7)</option><option value="YX">Republic Airways (YX)</option><option value="OH">PSA Airlines (OH)</option><option value="PT">Piedmont (PT)</option><option value="9E">Endeavor Air (9E)</option>
+        </select></div>
+      <div style="grid-column:span 2;"><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">STATUS</label>
+        <select id="tfStatus" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;">
+          <option value="ontime">On Time</option>
+          <option value="boarding">Boarding</option>
+          <option value="final">Final Call</option>
+          <option value="delayed">Delayed</option>
+          <option value="scheduled">Scheduled</option>
+          <option value="cancelled">Cancelled</option>
+          <option value="gateclosed">Gate Closed</option>
+        </select></div>
+    </div>
+    <div style="display:flex;gap:10px;margin-top:20px;">
+      <button onclick="submitTestFlight()" style="flex:1;padding:12px;background:#eab308;color:#18181b;border:none;font-size:14px;font-weight:900;letter-spacing:2px;cursor:pointer;">ADD FLIGHT</button>
+      <button onclick="closeTestFlight()" style="flex:1;padding:12px;background:#3f3f46;color:#fff;border:none;font-size:14px;font-weight:700;letter-spacing:2px;cursor:pointer;">CANCEL</button>
+    </div>
+  </div>
+</div>
+
+<!-- ─── MOBILE VIEW (cards only — hidden on desktop) ─────────────────── -->
+<div id="mobileView">
+  <div class="mobile-cards-scroll" id="mobileCardsScroll">
+    <div id="mobileCards"></div>
+  </div>
+  <div class="mobile-pager" id="mobilePager" style="display: none;">
+    <button class="mobile-pager-btn" id="mPagerPrev" onclick="mobilePagePrev()" disabled="">‹</button>
+    <span class="mobile-pager-info" id="mPagerInfo"></span>
+    <button class="mobile-pager-btn" id="mPagerNext" onclick="mobilePageNext()">›</button>
+  </div>
+</div>
+
+<div class="ticker"><span></span></div>
+</div>
+
+
+<script src="/mapcdn/leaflet.js?v=22485"></script>
+<script src="/mapcdn/leaflet-arc.js?v=22485"></script>
+<script src="js/gids-layout.js?v=24210"></script>
+<script src="js/fids-v2.js?v=24210"></script>
+<script src="data/airline-colors.js?v=24210"></script>
+<script src="js/gate-date-context.js?v=24210"></script>
+<script src="js/feed-router.js?v=24210"></script>
+<!-- v24008 — day and night from the airport's own sun, computed on the screen
+     (js/fids-sun.js): sets html.fids-day / html.fids-night. Before the core, so
+     the core can call fidsSun from anywhere. -->
+<script src="js/fids-sun.js?v=24210"></script>
+<!-- BOARDING SEQUENCES — each airline's boarding sequence (js/boarding-sequence.js): the
+     gate's boarding sign plays its calls one after another. Keys and numbers
+     only; before the core, which reads it. -->
+<script src="js/boarding-sequence.js?v=24210"></script>
+<!-- THE NAMES OF EVERY OTHER PLACE (js/earth-places.js): the name of each place, anywhere, that
+     the board's own tables do not name. Before the core, which reads it through one function. -->
+<script src="js/earth-places.js?v=24210"></script>
+<script src="js/fids-core.js?v=24210"></script>
+<script>
+  /* The air traffic screen in the demo asks for no flight list at all. The
+     board starts in live mode until the boot below reads the mode, and its
+     first airport change (fids-core.js) would fetch the live list first; here
+     the mode is read as the boot reads it, before that change runs. */
+  (function () {
+    try {
+      var m = new URLSearchParams(location.search).get('mode') || '';
+      var signed = typeof fidsSignedIn === 'function' && fidsSignedIn() === true;
+      if (m ? m === 'demo' : (!signed && sessionStorage.getItem('fids_mode') === 'demo')) LIVE_MODE = false;
+    } catch (e) {}
+  })();
+</script>
+<script src="js/ui-options.js?v=24210"></script>
+<script src="js/local-media.js?v=24210"></script>
+<script src="js/media-adjust.js?v=7"></script>
+<script src="js/media-base.js?v=24210"></script>
+<script src="js/airport-coords.js?v=24210"></script>
+<script src="js/airport-runways.js?v=23035"></script>
+<script src="js/template-renderer.js?v=24210"></script>
+<script src="js/screen-capture.js?v=24210"></script>
+<script src="js/menu.js?v=24210"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="js/menubar.js?v=24210"></script>
+<script src="js/editor-roles.js?v=24210"></script>
+<script src="js/traffic.js?v=24210"></script>
+<script>
+window.addEventListener("DOMContentLoaded", async function() {
+
+    try { if (typeof restoreFontChoice === 'function') restoreFontChoice(); else changeFont(''); } catch(e) {}
+    if (typeof initApInputs === 'function') initApInputs();
+
+    // Loader helpers (defined early so we can update status text as we go)
+    function _fidsSetLoaderStatus(t) {
+      var el = document.getElementById('fidsLoaderStatus');
+      if (el) el.textContent = t;
+    }
+    function _fidsHideLoader() {
+      var el = document.getElementById('fidsLoader');
+      if (!el) return;
+      // Wait two animation frames so the board has had a chance to paint,
+      // then fade. (One rAF schedules after render; two guarantees paint.)
+      requestAnimationFrame(function() {
+        requestAnimationFrame(function() {
+          /* v23159 — the board has painted, so two things are true and worth
+             recording. Its ground colour is now knowable, and the screen is
+             genuinely ready. The first is stored for the next boot to paint
+             into; the second is announced so the rotation timer can start its
+             dwell from a full screen instead of from a loading one. */
+          try {
+            var bg = getComputedStyle(document.body).backgroundColor;
+            if (bg && !/rgba\(0,\s*0,\s*0,\s*0\)|transparent/.test(bg)) {
+              localStorage.setItem('fids_boot_ground', bg);
+            }
+          } catch (e) {}
+          /* v23324 — ONLY NOW may the banner paint (v23322 gated it on the theme
+             apply, which is too early: the local theme lands before the cloud
+             config and before any flight rows, so the stale default banner
+             still flashed over an empty board on every rotation hop). The
+             board has painted real content here — reveal the chrome. */
+          try { document.documentElement.setAttribute('data-fids-chrome-ready', '1'); } catch (e) {}
+          try { window.dispatchEvent(new Event('fids:ready')); } catch (e) {}
+          el.classList.add('is-hidden');
+          // Remove from layout after fade finishes (CSS transition is 0.5s + 0.1s delay)
+          setTimeout(function() { el.classList.add('is-gone'); }, 1500);  /* v23159 — matches the 0.1s delay + 1.2s fade in shared.css */
+        });
+      });
+    }
+    // Failsafe: even if something throws, hide the loader after 8 seconds
+    setTimeout(_fidsHideLoader, 8000);
+
+    var params = new URLSearchParams(window.location.search);
+    var ap = params.get('ap') || sessionStorage.getItem('fids_airport') || 'YQM';
+    // v22832 — never silently demo; ?mode=demo is the only door.
+    // v23170 — AND BEING SIGNED IN IMPLIES LIVE. fids_mode is written once by
+    // the entry page (enterDemo() stamps 'demo') and then remembered for the
+    // life of that TAB, so a single visit to the demo could outrank a later
+    // admin login and quietly serve sample flights to someone who had signed in
+    //
+    // An explicit ?mode= in the URL still wins — that is a
+    // deliberate request — but a stored 'demo' no longer outranks a real
+    // session.
+    var _urlMode = params.get('mode');
+    var _signedIn = false;
+    // v24200 — a session (fidsSignedIn in fids-core.js), not any token left in storage
+    try { _signedIn = (typeof fidsSignedIn === 'function') ? fidsSignedIn() : !!(localStorage.getItem('fids_token') || sessionStorage.getItem('fids_token')); } catch (e) {}
+    var startMode = _urlMode || (_signedIn ? 'live' : (sessionStorage.getItem('fids_mode') || 'live'));
+
+    var apSel = document.getElementById('apSel');
+    if (apSel) apSel.value = ap;
+
+    // Apply airport theme + user customize prefs IMMEDIATELY on page load.
+    try {
+      if (typeof applyAirportConfigToBoard === 'function') {
+        applyAirportConfigToBoard(ap);
+      }
+    } catch(e) { console.error('[init] applyAirportConfigToBoard failed:', e); }
+
+    // v23330 — THE BANNER IS STYLED FROM THE FIRST FRAME (same as fids.html
+    // v23328). body[data-fids-banner] used to be set only by the dedicated
+    // renderer, after the first fetch; the loader's 8 s failsafe and the 20 s
+    // watchdog reveal the chrome regardless, so a slow first fetch showed the
+    // base 'tabs' banner until data arrived. The head gate above also keeps
+    // .fids-banner hidden until this attribute exists.
+    try {
+      if (typeof _applyBannerStyle === 'function') _applyBannerStyle(ap, 'bids');
+    } catch(e) { console.error('[init] _applyBannerStyle failed:', e); }
+
+    // The screen type is settled by this point — release the pre-flash
+    // guard in <head> so anything genuinely wanted can paint (v23172).
+    try { document.documentElement.setAttribute('data-screen-ready', '1'); } catch (e) {}
+    // v23289 — stamp the SETTLED screen type in the same breath, so the
+    // chrome lock is in force from the first painted frame. Releasing
+    // data-screen-ready alone let the board banner paint in the frames
+    // before the gate rendered
+    // 
+    try { if (typeof _applyScreenChrome === 'function') _applyScreenChrome(); } catch (e) {}
+
+    // THE AIR TRAFFIC SCREEN (js/traffic.js). Only an airport with one
+    // (window.FIDS_TRAFFIC_AIRPORTS, fids-core.js) shows it; any other opens
+    // its departures board instead.
+    var tap = (typeof _pageAirport === 'function' ? _pageAirport() : '') || String(ap || '').toUpperCase();
+    if (!(window.FIDS_TRAFFIC_AIRPORTS || {})[tap]) {
+      var away = (typeof window.fidsBoardUrl === 'function')
+        ? window.fidsBoardUrl(tap, 'fids', startMode === 'demo' ? { mode: 'demo' } : {})
+        : 'fids.html?ap=' + encodeURIComponent(tap) + (startMode === 'demo' ? '&mode=demo' : '');
+      location.replace(away);
+      return;
+    }
+    // The board under it is never drawn (render and renderDedicatedScreen
+    // stand down for this screen type); its flights are still read, to name
+    // the planes.
+    screenType = 'traffic';
+    try { if (typeof _restoreApLangs === 'function') _restoreApLangs(); } catch (e) {}
+    try { if (typeof _menuSyncDisplay === 'function') _menuSyncDisplay('traffic'); } catch (e) {}
+
+    if (startMode === 'live') {
+      LIVE_MODE = true;
+      _fidsSetLoaderStatus(BoardStrings.loaderLine('fetchingLive'));
+      try { await fetchLive(); } catch(e) { console.error('[init] fetchLive failed:', e); }
+    } else {
+      _fidsSetLoaderStatus(BoardStrings.loaderLine('loadingDemo'));
+      try { await Promise.resolve(loadDemo()); } catch(e) { console.error('[init] loadDemo failed:', e); }
+    }
+
+    try { if (window.FidsTraffic) window.FidsTraffic.start(tap, { demo: startMode === 'demo' }); } catch (e) { console.error('[init] traffic screen failed:', e); }
+    _fidsHideLoader();
+});
+</script>
+<!-- v24200 — no login button on the boards: the public streams show them, and a
+     visitor has nothing to sign in to. Staff sign in with login in the address
+     of any board (gids.html?ap=YQM&amp;gate=4&amp;login), or at index.html?entry=1. -->
+</body>
+</html>

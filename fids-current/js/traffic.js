@@ -1,0 +1,1052 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   THE AIR TRAFFIC SCREEN (traffic.html)
+
+   The planes arriving at, leaving and flying near one airport, on a map of it,
+   with a list beside the map. Only an airport in window.FIDS_TRAFFIC_AIRPORTS
+   (fids-core.js; the same list as RX_TRAFFIC in workers/home-planes.js) has
+   one: Moncton first.
+
+   WHERE THE PLANES COME FROM: one same-origin route, /traffic/<IATA>
+   (workers/home-planes.js rxTraffic), and nothing else. It answers with the
+   airport receiver's own direct ADS-B positions, already filtered to the
+   traffic of this airport and measured from the airport: an id that changes
+   every day, position, height, speed, track, climb rate, how old the position
+   is and the phase. An airline flight also carries its callsign and type.
+   This screen asks no other source for a position, a type or a registration,
+   and keeps nothing.
+
+   EVIDENCE ONLY. A plane is drawn where its last position puts it, carried on
+   along its track for at most 25 s (30 s while it lands) and then faded out,
+   never frozen in place. A plane that is landing is carried down the runway
+   course and faded before it is within 400 m of the threshold: it is never
+   drawn on the ground. A plane is named only when a flight on the board
+   matches its callsign, or by its airline when the callsign is one of a known
+   airline; any other is a plane, or a small plane, with no number.
+
+   THRIFT. One request at a time, only while the page is on screen, every 5 s
+   while a plane is shown, every 10 s when nothing is shown but a flight is
+   due, else every 30 s (60 s in the small hours), never faster than the
+   route asks (its next).
+
+   The pure parts (the type, the size of the picture, the carry along the
+   track, the landing, the state words, the camera, the pace, the matching and
+   the names) are plain functions on FidsTraffic, tested in
+   tests/traffic-screen.test.js.
+   ═══════════════════════════════════════════════════════════════════════════ */
+(function (root, factory) {
+  var api = factory(root);
+  try { root.FidsTraffic = api; } catch (e) {}
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function (root) {
+  'use strict';
+
+  // ── constants ──────────────────────────────────────────────────────────
+  var RAD = Math.PI / 180;
+  // metres a picture pixel stands for, for every type: the pictures keep the
+  // sizes of the types against each other at every zoom
+  var MPP_T = 0.8795;
+  var DR_CAP_S = 25, DR_CAP_LANDING_S = 30;
+  var TURN_MAX_DPS = 3, TURN_FOR_S = 10;
+  var FADE_IN_S = 0.8, FADE_OUT_S = 1.5, FRESH_S = 15;
+  var BLEND_S = 3, SNAP_KM = 2;
+  var SLEW_DPS = 60;
+  var BANK_MAX = 25, BANK_EASE_S = 0.8;
+  var LIST_MAX = 6, KEEP_MAX = 20;
+  var IDLE_Z = 15, AREA_ZMIN = 9, AREA_ZMAX = 13, FINAL_Z = 14;
+  var FINAL_OUT_KM = 3.0, FINAL_NEAR_KM = 9;
+  var FINAL_ENTER_MS = 4000, FINAL_HOLD_MS = 12000, SHOT_STABLE_MS = 20000;
+  var LAND_STOP_M = 400, LAND_FADE_BY_S = 28.5;
+  var STATE_ORDER = { landing: 0, takingoff: 1, arriving: 2, departing: 3, nearby: 4 };
+  var STATE_KEY = { landing: 'trafficLanding', takingoff: 'trafficTakingOff', arriving: 'trafficArriving', departing: 'trafficDeparting', nearby: 'trafficNearby' };
+  // the type codes of the register that name the series in their second
+  // group (the E-jets): ERJ 170-200 is the E175, ERJ 190-300 the E190-E2
+  var ERJ_PRE = { '1701': 'E70', '1702': 'E75', '1901': 'E90', '1902': 'E95', '1903': '290', '1904': '295' };
+  var CL600 = { '2B19': 'CR2', '2C10': 'CR7', '2C11': 'CR5', '2D15': 'CR9', '2D24': 'CR9', '2E25': 'CRK' };
+  var CRJ = { '100': 'CR1', '200': 'CR2', '440': 'CR2', '550': 'CR5', '700': 'CR7', '705': 'CR9', '900': 'CR9', '1000': 'CRK' };
+  var B737 = { '2': '732', '3': '733', '4': '734', '5': '735', '6': '736', '7': '73G', '8': '738', '9': '739' };
+  var MAX737 = { '7': '7M7', '8': '7M8', '9': '7M9', '10': '7MJ' };
+  var B787 = { '8': '788', '9': '789', '10': '78J' };
+  var A330 = { '2': '332', '3': '333', '8': '338', '9': '339' };
+  var A340 = { '2': '342', '3': '343', '5': '345', '6': '346' };
+  var EJET = { '170': 'E70', '175': 'E75', '190': 'E90', '195': 'E95' };
+  var EJET2 = { '175': '297', '190': '290', '195': '295' };
+  // the picture and the size of a plane whose type is not known, by its
+  // emitter category (A1 light, A2 small, A3 large, A4 757-sized, A5 heavy,
+  // A6 high performance; A0 or none: no information)
+  var CAT_FALLBACK = {
+    A1: { art: 'prop', dims: [8.5, 11] },
+    A2: { art: 'prop', dims: [17.6, 17.7] },
+    A3: { art: 'jet', dims: [38, 35] },
+    A4: { art: 'jet', dims: [47.3, 41.1] },
+    A5: { art: 'jet', dims: [63.7, 60.3] },
+    A6: { art: 'jet', dims: [17, 11] }
+  };
+  var CAT_NONE = { art: 'prop', dims: [17.6, 17.7] };
+
+  // ── small helpers ──────────────────────────────────────────────────────
+  function num(v) { return typeof v === 'number' && isFinite(v); }
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function norm360(d) { return ((d % 360) + 360) % 360; }
+  function angSigned(d) { return ((d % 360) + 540) % 360 - 180; }
+  function angDiff(a, b) { return Math.abs(angSigned(a - b)); }
+  function own(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+  function kmBetween(a, b) {
+    var dLa = (b[0] - a[0]) * RAD, dLo = (b[1] - a[1]) * RAD;
+    var h = Math.sin(dLa / 2) * Math.sin(dLa / 2) + Math.cos(a[0] * RAD) * Math.cos(b[0] * RAD) * Math.sin(dLo / 2) * Math.sin(dLo / 2);
+    return 2 * 6371.0 * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  function bearing(a, b) {
+    var y = Math.sin((b[1] - a[1]) * RAD) * Math.cos(b[0] * RAD);
+    var x = Math.cos(a[0] * RAD) * Math.sin(b[0] * RAD) - Math.sin(a[0] * RAD) * Math.cos(b[0] * RAD) * Math.cos((b[1] - a[1]) * RAD);
+    return norm360(Math.atan2(y, x) / RAD);
+  }
+  // A point nm away on a bearing (the gate maps own _gcDestPt when loaded).
+  function destNm(a, brg, nm) {
+    if (typeof _gcDestPt === 'function') return _gcDestPt(a, brg, nm);
+    var R = 3440.065, dr = nm / R, br = brg * RAD, la1 = a[0] * RAD, lo1 = a[1] * RAD;
+    var la2 = Math.asin(Math.sin(la1) * Math.cos(dr) + Math.cos(la1) * Math.sin(dr) * Math.cos(br));
+    var lo2 = lo1 + Math.atan2(Math.sin(br) * Math.sin(dr) * Math.cos(la1), Math.cos(dr) - Math.sin(la1) * Math.sin(la2));
+    return [la2 / RAD, ((lo2 / RAD + 540) % 360) - 180];
+  }
+  function destKm(a, brg, km) { return destNm(a, brg, km / 1.852); }
+  // Web Mercator pixels of the 256 px tiles at zoom z
+  function worldPx(ll, z) {
+    var s = 256 * Math.pow(2, z), la = clamp(ll[0], -85, 85) * RAD;
+    return { x: (ll[1] + 180) / 360 * s, y: (1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * s };
+  }
+  function fitsAt(points, center, z, w, h, frac) {
+    var c = worldPx(center, z);
+    for (var i = 0; i < points.length; i++) {
+      var q = worldPx(points[i], z);
+      if (Math.abs(q.x - c.x) > w * frac / 2 || Math.abs(q.y - c.y) > h * frac / 2) return false;
+    }
+    return true;
+  }
+  function esc(v) {
+    if (typeof fidsEscHtml === 'function') return fidsEscHtml(v);
+    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\x22/g, '&quot;').replace(/\x27/g, '&#39;');
+  }
+
+  // ── the type and its picture ───────────────────────────────────────────
+  // The register names a type its own way (DHC-8 402 NG, A321 271NXSL,
+  // ERJ 170-200 SU, CL-600-2D24, 737 8H4). The forms the boards do not read
+  // are turned into a type code here; every other goes to aircraftCodeToIata.
+  // Only a code whose size the map knows (_MAP_PLANE_DIMS) is kept.
+  function typeCodeOf(raw) {
+    var t = String(raw == null ? '' : raw).trim();
+    if (!t) return '';
+    var s = t.replace(/^(airbus|boeing|embraer|bombardier|de ?havilland|dehavilland)\s+/i, '');
+    var m;
+    if ((m = /^ERJ[\s-]?(170|190)[\s-]?([1-4])00/i.exec(s))) return ERJ_PRE[m[1] + m[2]] || '';
+    if ((m = /^BD-?500-?1A1([01])/i.exec(s))) return m[1] === '0' ? '221' : '223';
+    if ((m = /^A220[\s-]?(100|300)/i.exec(s))) return m[1] === '100' ? '221' : '223';
+    if ((m = /^CL-?600-?(2B19|2C10|2C11|2D15|2D24|2E25)/i.exec(s))) return CL600[m[1].toUpperCase()];
+    if ((m = /^CRJ[\s-]?(1000|100|200|440|550|700|705|900)/i.exec(s))) return CRJ[m[1]];
+    if ((m = /^DHC-?8[\s-]?([1-4])\d\d/i.exec(s))) return 'DH' + m[1];
+    if ((m = /^737[\s-]?MAX[\s-]?(10|7|8|9)/i.exec(s)) || (m = /^737-(10|7|8|9)$/i.exec(s))) return MAX737[m[1]];
+    if ((m = /^787[\s-]?(10|8|9)/i.exec(s))) return B787[m[1]];
+    if ((m = /^(7[3-7]7)[\s-]?(\d)[0-9A-Z]{2}(ER|LR)?/i.exec(s))) {
+      var fam = m[1], d = m[2], x = String(m[3] || '').toUpperCase();
+      if (fam === '737') return B737[d] || '';
+      if (fam === '747') return d === '4' ? '744' : d === '8' ? '748' : '';
+      if (fam === '757') return d === '2' ? '752' : d === '3' ? '753' : '';
+      if (fam === '767') return (d === '2' || d === '3' || d === '4') ? '76' + d : '';
+      if (fam === '777') return d === '2' ? (x === 'LR' ? '77L' : '772') : d === '3' ? (x === 'ER' ? '77W' : '773') : '';
+    }
+    if (/^777[\s-]?F/i.test(s)) return '77L';
+    if ((m = /^A-?(31[89]|32[01]|33[0-9]|340|350|380)(?:[\s-]?(\d{3,4}))?([A-Z]*)/i.exec(s))) {
+      var f = m[1], code = m[2] || '', tail = String(m[3] || '').toUpperCase();
+      if (f === '350') return code.indexOf('10') === 0 ? '351' : '359';
+      if (f === '380') return '388';
+      if (f.charAt(1) === '3') return A330[code.charAt(0)] || (f === '330' ? '333' : '');
+      if (f === '340') return A340[code.charAt(0)] || '';
+      var neo = tail.charAt(0) === 'N';
+      if (f === '318') return '318';
+      if (f === '319') return neo ? '31N' : '319';
+      if (f === '320') return neo ? '32N' : '320';
+      return neo ? '32Q' : '321';
+    }
+    if ((m = /^E(?:MB|RJ)?[\s-]?(170|175|190|195)(?:[\s-]?(E2))?/i.exec(s))) return (m[2] ? EJET2[m[1]] : EJET[m[1]]) || '';
+    try { return typeof aircraftCodeToIata === 'function' ? String(aircraftCodeToIata(t) || '') : ''; } catch (e) { return ''; }
+  }
+  function trafficTypeCode(ty) {
+    var c = String(typeCodeOf(ty) || '').toUpperCase();
+    if (!c || typeof _MAP_PLANE_DIMS === 'undefined' || !own(_MAP_PLANE_DIMS, c)) return null;
+    return c;
+  }
+  function catFallback(cat) {
+    var c = String(cat == null ? '' : cat).toUpperCase();
+    var f = own(CAT_FALLBACK, c) ? CAT_FALLBACK[c] : CAT_NONE;
+    return { art: f.art, dims: f.dims.slice() };
+  }
+  // ky from the length, kx from the span, within 0.8 to 1.2 of ky
+  function trafficScale(spec) {
+    var art = spec && spec.art;
+    if (!art || !(art.len > 0) || !(spec.len > 0)) return { kx: 1, ky: 1 };
+    var ky = clamp((spec.len / MPP_T) / art.len, 0.5, 2.0);
+    var kx = (art.span > 0 && spec.span > 0) ? clamp((spec.span / MPP_T) / art.span, 0.8 * ky, 1.2 * ky) : ky;
+    return { kx: kx, ky: ky };
+  }
+
+  // ── where a plane is now ───────────────────────────────────────────────
+  // The turn the last two positions show, at most 3 degrees a second.
+  function turnRate(fix) {
+    if (!fix || !num(fix.trkPrev) || !num(fix.tPrev) || !(fix.t > fix.tPrev) || fix.t - fix.tPrev > 60) return 0;
+    return clamp(angSigned(fix.trk - fix.trkPrev) / (fix.t - fix.tPrev), -TURN_MAX_DPS, TURN_MAX_DPS);
+  }
+  // The last position carried along its track at its speed, turning as it
+  // was for at most 10 s, for at most capS seconds (25 s; 30 s landing).
+  function drPos(fix, nowS, capS) {
+    var cap = num(capS) ? capS : DR_CAP_S;
+    var dt = clamp(nowS - fix.t, 0, cap);
+    var rate = turnRate(fix);
+    var tau = Math.min(dt, TURN_FOR_S);
+    var v = (num(fix.gs) ? fix.gs : 0) / 3600;   // nm a second
+    var h0 = (num(fix.trk) ? fix.trk : 0) * RAD, w = rate * RAD;
+    var e, n;
+    if (Math.abs(w) < 1e-5) {
+      e = v * dt * Math.sin(h0); n = v * dt * Math.cos(h0);
+    } else {
+      var h1 = h0 + w * tau;
+      e = v * (Math.cos(h0) - Math.cos(h1)) / w + v * (dt - tau) * Math.sin(h1);
+      n = v * (Math.sin(h1) - Math.sin(h0)) / w + v * (dt - tau) * Math.cos(h1);
+    }
+    var nm = Math.sqrt(e * e + n * n);
+    var p = nm > 1e-9 ? destNm([fix.lat, fix.lon], norm360(Math.atan2(e, n) / RAD), nm) : [fix.lat, fix.lon];
+    return { lat: p[0], lon: p[1], hdg: norm360((num(fix.trk) ? fix.trk : 0) + rate * tau) };
+  }
+
+  // ── the runways and the landing ────────────────────────────────────────
+  // Both ends of each runway: landing on an end means flying from its
+  // threshold toward the far end.
+  function runwayEnds(rws) {
+    var out = [];
+    (rws || []).forEach(function (r, i) {
+      if (!r || r.length < 4 || !num(r[0]) || !num(r[1]) || !num(r[2]) || !num(r[3])) return;
+      var a = [r[0], r[1]], b = [r[2], r[3]];
+      out.push({ key: i + 'a', thr: a, far: b, course: bearing(a, b) });
+      out.push({ key: i + 'b', thr: b, far: a, course: bearing(b, a) });
+    });
+    return out;
+  }
+  // An arrival on the final of one runway end (_gateOnFinal: within 12 nm,
+  // half a nautical mile of the centreline, not above 3,000 ft), on its
+  // course within 15 degrees and not climbing: the end, else null.
+  function isLanding(pl, ends) {
+    if (!pl || pl.ph !== 'arr' || !num(pl.lat) || !num(pl.lon)) return null;
+    if (num(pl.vs) && pl.vs > 300) return null;
+    if (typeof _gateOnFinal !== 'function') return null;
+    var best = null, bestKm = Infinity;
+    for (var i = 0; i < (ends || []).length; i++) {
+      var e = ends[i];
+      if (!num(pl.trk) || angDiff(pl.trk, e.course) > 15) continue;
+      if (!_gateOnFinal([pl.lat, pl.lon], e.thr, e.far, pl.alt)) continue;
+      var d = kmBetween([pl.lat, pl.lon], e.thr);
+      if (d < bestKm) { bestKm = d; best = e; }
+    }
+    return best;
+  }
+  // From its last position a landing plane goes on down the runway course at
+  // its own speed (100 to 170 kt; 120 kt when none was heard). It is faded
+  // out by 28.5 s after that position, and always before it is within 400 m
+  // of the threshold, where it stops: never on the ground.
+  function landingPath(fix, end, nowS) {
+    var kt = num(fix.gs) && fix.gs > 0 ? clamp(fix.gs, 100, 170) : 120;
+    var mps = kt * 1852 / 3600;
+    var dN = (end.thr[0] - fix.lat) * 111195;
+    var dE = (end.thr[1] - fix.lon) * 111195 * Math.cos(fix.lat * RAD);
+    var along = dE * Math.sin(end.course * RAD) + dN * Math.cos(end.course * RAD);
+    var tStop = fix.t + Math.max(0, along - LAND_STOP_M) / mps;
+    var fadeStart = Math.min(fix.t + LAND_FADE_BY_S, tStop - FADE_OUT_S);
+    var dt = clamp(Math.min(nowS, tStop) - fix.t, 0, DR_CAP_LANDING_S);
+    var p = dt > 0 ? destNm([fix.lat, fix.lon], end.course, mps * dt / 1852) : [fix.lat, fix.lon];
+    var op = nowS <= fadeStart ? 1 : clamp(1 - (nowS - fadeStart) / FADE_OUT_S, 0, 1);
+    return { lat: p[0], lon: p[1], hdg: end.course, op: op, done: op <= 0, fadeStart: fadeStart, tStop: tStop };
+  }
+
+  // ── the state words ────────────────────────────────────────────────────
+  // ctx: { ref, ends, nowS }. hist (one per plane) holds what was said, so a
+  // new word shows only once it is the answer twice in a row; a plane that
+  // climbs away from a landing reads Nearby for five minutes.
+  function stateWord(pl, hist, ctx) {
+    ctx = ctx || {};
+    var nowS = num(ctx.nowS) ? ctx.nowS : Date.now() / 1000;
+    var raw;
+    var end = isLanding(pl, ctx.ends);
+    if (end) raw = 'landing';
+    else if (pl.ph === 'arr') raw = 'arriving';
+    else if (pl.ph === 'dep') {
+      var d = ctx.ref ? kmBetween(ctx.ref, [pl.lat, pl.lon]) : Infinity;
+      raw = (d <= 12 && pl.alt <= 4000 && num(pl.vs) && pl.vs >= 300 && !hist.sawArr) ? 'takingoff' : 'departing';
+    } else raw = 'nearby';
+    if (hist.last === 'landing' && num(pl.vs) && pl.vs > 500) hist.goUntil = nowS + 300;
+    if (hist.goUntil && nowS < hist.goUntil) { raw = 'nearby'; end = null; }
+    if (raw === 'arriving' || raw === 'landing') hist.sawArr = true;
+    if (!hist.last) { hist.last = raw; hist.cand = null; hist.n = 0; }
+    else if (raw !== hist.last) {
+      if (hist.cand === raw) hist.n++;
+      else { hist.cand = raw; hist.n = 1; }
+      if (hist.n >= 2) { hist.last = raw; hist.cand = null; hist.n = 0; }
+    } else { hist.cand = null; hist.n = 0; }
+    hist.end = hist.last === 'landing' ? (end || hist.end || null) : null;
+    return hist.last;
+  }
+
+  // ── the camera ─────────────────────────────────────────────────────────
+  // planes: [{ lat, lon, state, d, end }]; view: { w, h, ref, idle }.
+  // idle: the airport photo at zoom 15; area: the airport at the closest
+  // whole zoom (9 to 13) with every plane in the middle 80%; final: zoom 14,
+  // 3 km out on the centreline of the one runway end that every landing
+  // plane within 9 km is on, when every plane fits the middle 90%, entered
+  // after 4 s and held 12 s after the landing plane is gone. A zoom out, or
+  // a plane about to leave the picture, moves at once; any other move waits
+  // until it has been the answer for 20 s and the last move is 20 s old.
+  function sameShot(a, b) {
+    return !!a && !!b && a.kind === b.kind && a.zoom === b.zoom && kmBetween(a.center, b.center) < 0.01;
+  }
+  function pickShot(planes, nowMs, prev, view) {
+    var st = {};
+    var k;
+    if (prev) for (k in prev) if (own(prev, k)) st[k] = prev[k];
+    st.moved = false;
+    if (!st.kind) { st.kind = ''; st.movedAt = -Infinity; st.finalSince = null; st.finalLast = -Infinity; }
+    var w = view.w, h = view.h;
+    var pts = (planes || []).map(function (p) { return [p.lat, p.lon]; });
+    var landing = (planes || []).filter(function (p) { return p.state === 'landing' && p.end && p.d <= FINAL_NEAR_KM; });
+    var fin = null;
+    if (landing.length && landing.every(function (p) { return p.end.key === landing[0].end.key; })) {
+      var e = landing[0].end;
+      var c = destKm(e.thr, e.course + 180, FINAL_OUT_KM);
+      if (fitsAt(pts, c, FINAL_Z, w, h, 0.9)) fin = { kind: 'final', center: c, zoom: FINAL_Z, end: e.key };
+    }
+    if (fin) { if (st.finalSince == null) st.finalSince = nowMs; st.finalLast = nowMs; st.finalShot = fin; }
+    else st.finalSince = null;
+    var want;
+    if (fin && nowMs - st.finalSince >= FINAL_ENTER_MS) want = fin;
+    else if (st.kind === 'final' && nowMs - st.finalLast < FINAL_HOLD_MS && fitsAt(pts, st.center, st.zoom, w, h, 0.9)) want = { kind: 'final', center: st.center, zoom: st.zoom };
+    else if (!pts.length) want = { kind: 'idle', center: view.idle, zoom: IDLE_Z };
+    else {
+      var z = AREA_ZMIN;
+      for (var zz = AREA_ZMAX; zz >= AREA_ZMIN; zz--) if (fitsAt(pts, view.ref, zz, w, h, 0.8)) { z = zz; break; }
+      want = { kind: 'area', center: view.ref, zoom: z };
+    }
+    var cur = st.kind ? { kind: st.kind, center: st.center, zoom: st.zoom } : null;
+    if (cur && sameShot(cur, want)) { st.want = null; return st; }
+    var leaving = !!cur && pts.length > 0 && !fitsAt(pts, cur.center, cur.zoom, w, h, 0.9);
+    var now = !cur || want.zoom < cur.zoom || leaving || (want.kind === 'final' && cur.kind !== 'final');
+    if (!now) {
+      if (!sameShot(st.want, want)) { st.want = want; st.wantSince = nowMs; }
+      now = nowMs - st.wantSince >= SHOT_STABLE_MS && nowMs - st.movedAt >= SHOT_STABLE_MS;
+    }
+    if (now) {
+      st.kind = want.kind; st.center = want.center; st.zoom = want.zoom;
+      st.movedAt = nowMs; st.moved = true; st.want = null;
+    }
+    return st;
+  }
+
+  // ── the pace ───────────────────────────────────────────────────────────
+  // o: { shown, due, live, localMin, errors, next } -> { ms, w }
+  function pollDelay(o) {
+    o = o || {};
+    var s, w = 0;
+    if (o.errors > 0) s = o.errors >= 3 ? 60 : o.errors === 2 ? 30 : 15;
+    else if (o.shown > 0) { s = 5; w = 1; }
+    else if (o.due && o.live) { s = 10; w = 1; }
+    else s = 30;
+    var night = num(o.localMin) && o.localMin >= 30 && o.localMin < 330;
+    if (!(o.shown > 0) && night) { s = Math.max(s, 60); w = 0; }
+    if (num(o.next) && o.next > s) s = o.next;
+    return { ms: s * 1000, w: w };
+  }
+  // A flight of the board is due to move: an arrival from 10 minutes past its
+  // time to 20 ahead, a departure from 10 past to 5 ahead.
+  function movementDue(arr, dep, nowMs) {
+    function inWin(rows, lo, hi) {
+      for (var i = 0; i < (rows || []).length; i++) {
+        var r = rows[i], t = r ? Number(r._revTs || r._sortTs) || 0 : 0;
+        if (t && t >= nowMs - lo * 60000 && t <= nowMs + hi * 60000) return true;
+      }
+      return false;
+    }
+    return inWin(arr, 10, 20) || inWin(dep, 10, 5);
+  }
+
+  // ── which flight of the board it is ────────────────────────────────────
+  // Every callsign a row may fly under: the operator name of its number
+  // (_operatorCallsigns, for its operator and for every regional operator
+  // of its airline), the callsign its feed heard, and the airline own name.
+  function rowCallsigns(r) {
+    var out = [];
+    function add(c) { c = String(c || '').toUpperCase().replace(/\s+/g, ''); if (c && out.indexOf(c) < 0) out.push(c); }
+    try {
+      var fl = String(r.flight || '').toUpperCase().replace(/\s+/g, '');
+      var ops = [];
+      var op = own(r, '_opCode') ? r._opCode : (typeof _gateOpOf === 'function' ? _gateOpOf(r) : '');
+      if (op) ops.push(op);
+      if (typeof _CS_REGIONAL_FAM !== 'undefined') {
+        for (var k in _CS_REGIONAL_FAM) if (own(_CS_REGIONAL_FAM, k) && _CS_REGIONAL_FAM[k] === r.airline) ops.push(k);
+      }
+      if (typeof _operatorCallsigns === 'function') ops.forEach(function (o) { (_operatorCallsigns(o, fl) || []).forEach(add); });
+      add(r._callSign);
+      if (typeof _icaoCallsign === 'function') add(_icaoCallsign(fl));
+    } catch (e) {}
+    return out;
+  }
+  // The one row of the board this callsign flies, else null (two rows, or
+  // none, or the demo: no name from the board).
+  function matchRow(cs, ph, rows, nowMs, demo) {
+    var c = String(cs || '').toUpperCase().replace(/\s+/g, '');
+    if (demo || !c) return null;
+    var lists = ph === 'arr' ? ['arr'] : ph === 'dep' ? ['dep'] : ['arr', 'dep'];
+    var hit = null, n = 0;
+    lists.forEach(function (kind) {
+      var lo = kind === 'arr' ? 30 : 60, hi = kind === 'arr' ? 75 : 20;
+      var list = (rows && rows[kind]) || [];
+      for (var i = 0; i < list.length; i++) {
+        var r = list[i];
+        if (!r || !r.flight) continue;
+        var t = Number(r._revTs || r._sortTs) || 0;
+        if (!t || t < nowMs - lo * 60000 || t > nowMs + hi * 60000) continue;
+        if (rowCallsigns(r).indexOf(c) >= 0) { n++; hit = { row: r, kind: kind }; }
+      }
+    });
+    return n === 1 ? hit : null;
+  }
+  // The airline a callsign names, by its three letters (CALLSIGN_TO_IATA):
+  // its code, its regional family code, and its name, or none.
+  function airlineOf(cs) {
+    var c = String(cs || '').toUpperCase();
+    if (!/^[A-Z]{3}\d/.test(c)) return null;
+    var code = '';
+    try { code = typeof callsignToIata === 'function' ? String(callsignToIata(c) || '') : ''; } catch (e) { code = ''; }
+    if (!code) return null;
+    var fam = (typeof _CS_REGIONAL_FAM !== 'undefined' && _CS_REGIONAL_FAM[code]) || '';
+    var names = typeof AIRLINE_NAME !== 'undefined' ? AIRLINE_NAME : {};
+    var name = names[code] || (fam && names[fam]) || '';
+    return name ? { code: code, fam: fam, name: name } : null;
+  }
+  // A name the row or the tables hold, never a bare code.
+  function rowAirlineName(row) {
+    var n = String((row && row._airlineName) || '').trim();
+    var code = String((row && row.airline) || '').trim().toUpperCase();
+    if (n && n.toUpperCase() !== code && !/^[A-Z0-9]{2,3}$/.test(n)) return n;
+    var names = typeof AIRLINE_NAME !== 'undefined' ? AIRLINE_NAME : {};
+    return code && names[code] ? names[code] : '';
+  }
+  // What the screen says a plane is: { name, flight, kind, city, iata } for
+  // a matched flight, { name } for an airline, { word } for any other.
+  function labelFor(pl, match) {
+    if (match && match.row) {
+      var r = match.row;
+      return { name: rowAirlineName(r), flight: String(r.flight || '').replace(/\s+/g, ''), kind: match.kind, city: r.dest || '', iata: r._locIata || '' };
+    }
+    var a = pl && pl.cs ? airlineOf(pl.cs) : null;
+    if (a) return { name: a.name };
+    return { word: String((pl && pl.cat) || '').toUpperCase() === 'A1' ? 'trafficSmallPlane' : 'trafficPlane' };
+  }
+  // The rows the picture of an airline plane is chosen from (its colours:
+  // _mapPlaneAcArt, _mapPlaneWsArt): its own flight, or one made from its
+  // callsign. A plane with no airline has none.
+  function artRows(pl, match) {
+    var cs = String((pl && pl.cs) || '').toUpperCase();
+    if (match && match.row) {
+      var r = match.row;
+      var op = own(r, '_opCode') ? r._opCode : (typeof _gateOpOf === 'function' ? _gateOpOf(r) : '');
+      return [{ airline: r.airline, flight: r.flight, _opCode: op || '', _feedCs: cs || r._feedCs || '' }];
+    }
+    var a = airlineOf(cs);
+    if (!a) return null;
+    var pre = cs.slice(0, 3), digits = (/^[A-Z]{3}(\d{1,4})/.exec(cs) || [])[1] || '';
+    var airline = (pre === 'JZA' || pre === 'ROU') ? 'AC' : a.code;
+    var opc = pre === 'JZA' ? 'QK' : pre === 'ROU' ? 'RV' : '';
+    return [{ airline: airline, flight: airline + digits, _opCode: opc, _feedCs: cs }];
+  }
+  function planeSpec(pl, match) {
+    var rows = artRows(pl, match);
+    var code = trafficTypeCode(pl && pl.ty);
+    try {
+      if (code && typeof _mapPlaneSpecFor === 'function') return _mapPlaneSpecFor(code, rows);
+      if (match && match.row && typeof _mapPlaneSpecFor === 'function') {
+        var raw = match.row._aircraftCode || match.row._aircraft;
+        if (raw) { var s = _mapPlaneSpecFor(raw, rows); if (s && s.known) return s; }
+      }
+    } catch (e) {}
+    var fb = catFallback(pl && pl.cat);
+    var art = (typeof _MAP_PLANE_ART !== 'undefined' && _MAP_PLANE_ART[fb.art]) || { src: '/logos/map-plane-' + fb.art + '.png', len: 42.75, span: 35.63 };
+    return { code: '', prop: fb.art === 'prop', known: false, len: fb.dims[0], span: fb.dims[1], art: art, key: fb.art };
+  }
+  // The list order: Landing, Taking off, Arriving, Departing, Nearby, then
+  // the nearest first; at most six.
+  function listOrder(items) {
+    return items.slice().sort(function (a, b) {
+      var sa = STATE_ORDER[a.state], sb = STATE_ORDER[b.state];
+      if (sa !== sb) return (sa == null ? 9 : sa) - (sb == null ? 9 : sb);
+      return (a.d || 0) - (b.d || 0);
+    }).slice(0, LIST_MAX);
+  }
+
+  // ═══ THE PAGE ══════════════════════════════════════════════════════════
+  var S = null;
+
+  function boardLang() {
+    var l = '';
+    try { l = typeof lang !== 'undefined' ? lang : ''; } catch (e) { l = ''; }
+    try { if (!BoardStrings.isLang(l)) l = BoardStrings.bootLangs()[0]; } catch (e2) {}
+    return l || 'en';
+  }
+  function word(key, l) {
+    try { return BoardStrings.bs(key, l || boardLang()); } catch (e) { return ''; }
+  }
+  function boardLangs() {
+    try { return typeof langs !== 'undefined' ? langs : BoardStrings.bootLangs(); } catch (e) { return ['en']; }
+  }
+  function apInfo(ap) {
+    try { return (typeof AP !== 'undefined' && AP[ap]) || {}; } catch (e) { return {}; }
+  }
+
+  function titleHtml(ap) {
+    var picked = BoardStrings.pairLangs(boardLangs(), ap), out = [], seen = {};
+    for (var i = 0; i < picked.length; i++) {
+      var w = BoardStrings.bs('trafficTitle', picked[i]);
+      if (!w || seen[w]) continue;
+      seen[w] = 1;
+      out.push(BoardStrings.markHalf('<span class="' + (out.length ? 'fbl-fr' : 'fbl-en') + '">' + esc(w) + '</span>', picked[i]));
+    }
+    return out.join('');
+  }
+  function bannerHtml(ap) {
+    var lg = '';
+    try { lg = root._fidsResolvedAirportLogo || (typeof fidsDeviceValue === 'function' ? fidsDeviceValue('fids_airport_logo_' + ap) : '') || ''; } catch (e) { lg = ''; }
+    var tz = apInfo(ap).tz || null, now = new Date();
+    var clock = '', date = '', iata = ap, name = '';
+    try { clock = _ocClockTime1(now, tz); } catch (e) {}
+    try { date = _ocClockDate(now, tz); } catch (e) {}
+    try { iata = _dispIata(ap); } catch (e) {}
+    try { name = _apHeaderNameHtml(ap) || esc(apInfo(ap).name || ap); } catch (e) { name = esc(ap); }
+    return '<div class="fids-banner bidsv2-fids-banner trf-banner">'
+      + '<div class="fids-banner-chevrons" aria-hidden="true"></div>'
+      + '<div class="fids-banner-time-block"><div class="fids-banner-time-text">'
+      +   '<div class="fids-banner-digirow"><div class="fids-banner-time" id="dedicatedBannerClock">' + esc(clock) + '</div></div>'
+      +   '<div class="fids-banner-date" id="bidsBannerDate">' + date + '</div>'
+      + '</div></div>'
+      + '<div class="fids-airport-pill' + (lg ? ' has-logo' : '') + '">'
+      +   (lg ? '<img class="fids-airport-logo-img" src="' + esc(lg) + '" alt="">' : '')
+      +   '<div class="fids-airport-text"><div class="fids-airport-iata">' + esc(iata) + '</div>'
+      +   '<div class="fids-airport-name">' + name + '</div></div>'
+      + '</div>'
+      + '<div class="fids-banner-board">'
+      +   '<div class="fids-board-icon" aria-hidden="true"><span class="ac-ico ac-ico-landing"></span></div>'
+      +   '<div class="fids-board-label">' + titleHtml(ap) + '</div>'
+      + '</div>'
+      + '</div>';
+  }
+
+  // A narrow screen (a phone) has a header of its own: the board banner is
+  // laid out for a wall screen. The mark, the title in the language on
+  // screen, the airport, and the clock of the banner.
+  function miniHtml(ap) {
+    var iata = ap;
+    try { iata = _dispIata(ap); } catch (e) {}
+    return '<div class="trf-mini">'
+      + '<span class="ac-ico ac-ico-landing trf-mini-ico" aria-hidden="true"></span>'
+      + '<div class="trf-mini-text"><div class="trf-mini-title"></div>'
+      + '<div class="trf-mini-ap"><span class="trf-mini-iata">' + esc(iata) + '</span>'
+      + (apInfo(ap).name ? '<span class="trf-dot"> · </span>' + esc(apInfo(ap).name) : '') + '</div></div>'
+      + '<div class="trf-mini-clock"></div>'
+      + '</div>';
+  }
+  function paintMini() {
+    if (!S.miniTitle) return;
+    var l = boardLang();
+    var t = word('trafficTitle', l);
+    if (S.miniTitle.textContent !== t) { S.miniTitle.textContent = t; try { BoardStrings.setLang(S.miniTitle, l); } catch (e) {} }
+  }
+
+  function build(ap) {
+    var view = document.getElementById('trafficView');
+    if (!view) return false;
+    view.innerHTML = '<div class="bidsv2-screen trf-screen"><div class="trf-top">' + bannerHtml(ap) + '</div>' + miniHtml(ap)
+      + '<div class="trf-body"><div id="trafficMap" class="trf-map"></div>'
+      + '<div class="trf-side"><div class="trf-list"></div><div class="trf-note" hidden></div></div></div></div>';
+    var img = view.querySelector('.fids-airport-logo-img');
+    if (img) img.onerror = function () { this.style.display = 'none'; };
+    S.list = view.querySelector('.trf-list');
+    S.note = view.querySelector('.trf-note');
+    S.miniTitle = view.querySelector('.trf-mini-title');
+    S.miniClock = view.querySelector('.trf-mini-clock');
+    S.titleLangs = '';
+    return true;
+  }
+
+  function makeMap(ap) {
+    if (typeof L === 'undefined') return null;
+    var m = L.map('trafficMap', {
+      zoomControl: false, attributionControl: false, dragging: false, scrollWheelZoom: false,
+      doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false, tap: false,
+      fadeAnimation: false, zoomAnimation: false
+    });
+    m.setView(S.idle, IDLE_Z, { animate: false });
+    L.tileLayer('/tiles/osm/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '', zIndex: 1 }).addTo(m);
+    try { if (typeof _gatePhotoAdd === 'function') _gatePhotoAdd(m); } catch (e) {}
+    try {
+      if (typeof ResizeObserver === 'function') {
+        new ResizeObserver(function () { try { m.invalidateSize({ animate: false }); } catch (e) {} }).observe(m.getContainer());
+      }
+    } catch (e) {}
+    return m;
+  }
+
+  // ── one plane on the map ───────────────────────────────────────────────
+  function newPlane(q, fix, nowS) {
+    var p = { id: q.id, fix: fix, q: q, hist: {}, state: '', match: null, born: nowS, out: 0, misses: 0,
+      hdg: null, bank: 0, err: null, drawn: null, landing: null, spec: null, specKey: '' };
+    return p;
+  }
+  function ensureMarker(p) {
+    if (p.marker || !S.map) return;
+    var icon = L.divIcon({ className: 'trf-plane', iconSize: [48, 48], iconAnchor: [24, 24], html: '' });
+    p.marker = L.marker([p.fix.lat, p.fix.lon], { icon: icon, interactive: false, keyboard: false }).addTo(S.map);
+    var host = p.marker.getElement ? p.marker.getElement() : p.marker._icon;
+    var inner = document.createElement('div');
+    inner.className = 'trf-plane-in trf-fade';
+    var img = document.createElement('img');
+    img.width = 48; img.height = 48; img.alt = '';
+    img.onerror = function () {
+      var jet = (typeof _MAP_PLANE_ART !== 'undefined' && _MAP_PLANE_ART.jet && _MAP_PLANE_ART.jet.src) || '/logos/map-plane-jet.png';
+      if (this.getAttribute('src') !== jet) this.setAttribute('src', jet);
+    };
+    inner.appendChild(img);
+    if (host) host.appendChild(inner);
+    p.inner = inner; p.img = img;
+    var tagIcon = L.divIcon({ className: 'gate-apron-tag', iconSize: [0, 0], iconAnchor: [0, 0], html: '' });
+    p.tag = L.marker([p.fix.lat, p.fix.lon], { icon: tagIcon, interactive: false, keyboard: false }).addTo(S.map);
+    var th = p.tag.getElement ? p.tag.getElement() : p.tag._icon;
+    var tin = document.createElement('div');
+    tin.className = 'gate-apron-tag-in trf-fade';
+    var l1 = document.createElement('span'); l1.className = 'gat-l1'; l1.setAttribute('dir', 'ltr');
+    var l2 = document.createElement('span'); l2.className = 'gat-l2';
+    tin.appendChild(l1); tin.appendChild(l2);
+    if (th) th.appendChild(tin);
+    p.tagIn = tin; p.l1 = l1; p.l2 = l2;
+    inner.style.opacity = '0'; tin.style.opacity = '0';
+  }
+  function dropPlane(p) {
+    try { if (p.marker) S.map.removeLayer(p.marker); } catch (e) {}
+    try { if (p.tag) S.map.removeLayer(p.tag); } catch (e) {}
+    delete S.planes[p.id];
+  }
+  function paintSpec(p) {
+    var spec = planeSpec(p.q, p.match);
+    var key = (spec.art && spec.art.src) + '|' + spec.len + '|' + spec.span;
+    if (key === p.specKey) return;
+    p.spec = spec; p.specKey = key;
+    var k = trafficScale(spec);
+    p.inner.style.setProperty('--fids-plane-kx', k.kx.toFixed(4));
+    p.inner.style.setProperty('--fids-plane-ky', k.ky.toFixed(4));
+    if (spec.art && spec.art.src && p.img.getAttribute('src') !== spec.art.src) p.img.setAttribute('src', spec.art.src);
+  }
+  function paintTag(p, l) {
+    var lab = labelFor(p.q, p.match);
+    var t1 = lab.flight || (lab.name ? String(lab.name).toLocaleUpperCase() : '') || word(lab.word, l);
+    var t2 = word(STATE_KEY[p.state] || 'trafficNearby', l);
+    if (p.l1.textContent !== t1) p.l1.textContent = t1;
+    if (p.l2.textContent !== t2) { p.l2.textContent = t2; try { BoardStrings.setLang(p.l2, l); } catch (e) {} }
+    if (lab.word) { try { BoardStrings.setLang(p.l1, l); } catch (e) {} }
+  }
+
+  // ── a poll answer ──────────────────────────────────────────────────────
+  function onAnswer(j, recvS) {
+    S.st = j && j.st;
+    S.next = j && num(j.next) ? j.next : null;
+    if (!j || j.st !== 'live') { S.fails++; return; }
+    S.fails = 0;
+    var seen = {};
+    var ends = S.ends, ref = S.ref, nowMs = recvS * 1000;
+    var rows = null;
+    if (!S.demo) {
+      try { rows = { arr: _gateFeedRows('arr'), dep: _gateFeedRows('dep') }; } catch (e) { rows = null; }
+    }
+    (j.planes || []).forEach(function (q) {
+      if (!q || typeof q.id !== 'string' || !num(q.lat) || !num(q.lon)) return;
+      seen[q.id] = 1;
+      var t = recvS - (num(q.ago) ? q.ago : 0);
+      var p = S.planes[q.id];
+      if (!p) {
+        if (!(q.ago <= FRESH_S)) return;
+        p = S.planes[q.id] = newPlane(q, { lat: q.lat, lon: q.lon, trk: q.trk, gs: q.gs, alt: q.alt, vs: q.vs, t: t }, recvS);
+        ensureMarker(p);
+      } else {
+        p.misses = 0;
+        if (p.fix.lat === q.lat && p.fix.lon === q.lon) return;   // the same position again
+        var was = drawnPos(p, recvS);
+        p.fix = { lat: q.lat, lon: q.lon, trk: q.trk, gs: q.gs, alt: q.alt, vs: q.vs, t: t, trkPrev: p.fix.trk, tPrev: p.fix.t };
+        p.q = q;
+        p.out = 0;
+        var tgt = drPos(p.fix, recvS);
+        var errKm = was ? kmBetween([was.lat, was.lon], [tgt.lat, tgt.lon]) : 0;
+        p.err = (was && errKm <= SNAP_KM) ? { dLat: was.lat - tgt.lat, dLon: was.lon - tgt.lon, at: recvS } : null;
+      }
+      p.q = q;
+      var sticky = p.match;
+      var m = rows ? matchRow(q.cs, q.ph, rows, nowMs, S.demo) : null;
+      if (m) p.match = m;
+      else if (!(sticky && (q.ph === 'loc' || q.ph === 'keep'))) p.match = null;
+      p.state = stateWord(q, p.hist, { ref: ref, ends: ends, nowS: recvS });
+      p.landing = p.state === 'landing' ? (p.hist.end || null) : null;
+      paintSpec(p);
+    });
+    Object.keys(S.planes).forEach(function (id) {
+      if (!seen[id]) S.planes[id].misses++;
+    });
+  }
+
+  // where the plane is drawn now (with what is left of a correction)
+  function targetPos(p, nowS) {
+    if (p.landing) return landingPath(p.fix, p.landing, nowS);
+    return drPos(p.fix, nowS, DR_CAP_S + FADE_OUT_S);
+  }
+  function drawnPos(p, nowS) {
+    var t = targetPos(p, nowS);
+    if (p.err) {
+      var u = clamp((nowS - p.err.at) / BLEND_S, 0, 1);
+      var k = 1 - u * u * (3 - 2 * u);
+      if (k <= 0) p.err = null;
+      else { t = { lat: t.lat + p.err.dLat * k, lon: t.lon + p.err.dLon * k, hdg: t.hdg, op: t.op }; }
+    }
+    return t;
+  }
+
+  // ── every frame ────────────────────────────────────────────────────────
+  function frame(ts) {
+    S.raf = 0;
+    if (!S.map || document.hidden) return;
+    var nowS = Date.now() / 1000;
+    var dts = S.lastTs ? clamp((ts - S.lastTs) / 1000, 0, 0.25) : 0;
+    S.lastTs = ts;
+    var z = S.map.getZoom();
+    Object.keys(S.planes).forEach(function (id) {
+      var p = S.planes[id];
+      if (!p.marker) return;
+      var pos = drawnPos(p, nowS);
+      // fade out at the end of the carry, or after two answers without it;
+      // a landing plane fades on its own path
+      if (!p.landing && !p.out && (nowS - p.fix.t >= DR_CAP_S || p.misses >= 2)) p.out = nowS;
+      var op = clamp((nowS - p.born) / FADE_IN_S, 0, 1);
+      if (p.out) op *= clamp(1 - (nowS - p.out) / FADE_OUT_S, 0, 1);
+      if (p.landing) op *= num(pos.op) ? pos.op : 1;
+      if ((p.out && nowS - p.out >= FADE_OUT_S) || (p.landing && pos.done)) { dropPlane(p); S.listDirty = true; return; }
+      // the nose: set at once when the plane is first drawn, then turned at
+      // most 60 degrees a second
+      var turned = 0;
+      if (p.hdg === null) p.hdg = pos.hdg;
+      else {
+        var lim = SLEW_DPS * dts;
+        var dh = clamp(angSigned(pos.hdg - p.hdg), -lim, lim);
+        p.hdg = norm360(p.hdg + dh);
+        turned = dh;
+      }
+      var bankTgt = dts > 0 ? clamp((turned / dts) * BANK_MAX / TURN_MAX_DPS, -BANK_MAX, BANK_MAX) : 0;
+      p.bank = p.bank + (bankTgt - p.bank) * Math.min(1, dts / BANK_EASE_S);
+      p.drawn = pos;
+      p.marker.setLatLng([pos.lat, pos.lon]);
+      p.tag.setLatLng([pos.lat, pos.lon]);
+      var sx = 0, sy = 0;
+      try { var pp = S.map.project([pos.lat, pos.lon], z); sx = pp.x - Math.round(pp.x); sy = pp.y - Math.round(pp.y); } catch (e) {}
+      p.inner.style.transform = 'translate(' + sx.toFixed(3) + 'px,' + sy.toFixed(3) + 'px) rotate(' + p.hdg.toFixed(2) + 'deg)'
+        + (Math.abs(p.bank) > 0.2 ? ' scaleX(' + Math.cos(Math.min(40, Math.abs(p.bank) * 1.5) * RAD).toFixed(3) + ')' : '');
+      var o = op.toFixed(3);
+      if (p.inner.style.opacity !== o) { p.inner.style.opacity = o; p.tagIn.style.opacity = o; }
+    });
+    // the words follow the language on screen
+    var l = boardLang();
+    if (l !== S.paintedLang) { S.paintedLang = l; S.listDirty = true; }
+    var tl = boardLangs().join(',');
+    if (tl !== S.titleLangs) { S.titleLangs = tl; repaintTitle(); }
+    if (S.listDirty) { S.listDirty = false; paintList(); }
+    if (ts - (S.tagPlacedAt || 0) > 1000) {
+      S.tagPlacedAt = ts;
+      try { _gateApronTagPlace(S.map); } catch (e) {}
+      // the clock of the narrow header is the banner clock
+      var bc = document.getElementById('dedicatedBannerClock');
+      if (S.miniClock && bc && S.miniClock.textContent !== bc.textContent) S.miniClock.textContent = bc.textContent;
+    }
+    camera(Date.now());
+    loop();
+  }
+  function loop() {
+    if (!S.raf && !document.hidden) S.raf = requestAnimationFrame(frame);
+  }
+
+  function repaintTitle() {
+    var el = document.querySelector('#trafficView .fids-board-label');
+    if (el) el.innerHTML = titleHtml(S.ap);
+  }
+
+  function camera(nowMs) {
+    var size = S.map.getSize();
+    if (!size || !(size.x > 40) || !(size.y > 40)) return;
+    var planes = [];
+    Object.keys(S.planes).forEach(function (id) {
+      var p = S.planes[id];
+      if (!p.drawn) return;
+      planes.push({ lat: p.drawn.lat, lon: p.drawn.lon, state: p.state, end: p.landing, d: kmBetween(S.ref, [p.drawn.lat, p.drawn.lon]) });
+    });
+    var st = pickShot(planes, nowMs, S.shot, { w: size.x, h: size.y, ref: S.ref, idle: S.idle });
+    S.shot = st;
+    if (st.moved) {
+      var dz = Math.abs(st.zoom - S.map.getZoom());
+      var c = S.map.getCenter();
+      if (dz < 0.01 && kmBetween([c.lat, c.lng], st.center) < 0.005) return;
+      var dur = Math.min(3, 1.6 + 0.25 * dz);
+      try {
+        if (typeof _gateCamFly === 'function') _gateCamFly(S.map, st.center, st.zoom, dur);
+        else S.map.setView(st.center, st.zoom, { animate: false });
+      } catch (e) {}
+      clearTimeout(S.snapT);
+      S.snapT = setTimeout(function () { try { if (typeof _gateCamSnap === 'function') _gateCamSnap(S.map); } catch (e) {} }, dur * 1000 + 400);
+    }
+  }
+
+  // ── the list beside the map ────────────────────────────────────────────
+  function logoHtml(p) {
+    var code = '';
+    if (p.match && p.match.row) code = String(p.match.row.airline || '');
+    else { var a = airlineOf(p.q.cs); if (a) code = a.code; }
+    if (!code || typeof _beltLogo !== 'function') return '';
+    var h = '';
+    try { h = _beltLogo(code, '') || ''; } catch (e) { h = ''; }
+    if (/logo-monogram/.test(h)) {
+      var fam = (typeof _CS_REGIONAL_FAM !== 'undefined' && _CS_REGIONAL_FAM[code]) || '';
+      h = '';
+      if (fam) { try { h = _beltLogo(fam, '') || ''; } catch (e) { h = ''; } }
+      if (/logo-monogram/.test(h)) h = '';
+    }
+    return h;
+  }
+  function cityHtml(lab, l) {
+    if (!lab.city && !lab.iata) return '';
+    var disp = '';
+    try { disp = formatCityIata(lab.city, lab.iata, l); } catch (e) { disp = lab.city || ''; }
+    var h = '';
+    try { h = cityCodeSplitHtml(disp); } catch (e) { h = esc(disp); }
+    var head = word(lab.kind === 'dep' ? 'colTo' : 'colFrom', l);
+    return '<span class="trf-dir">' + esc(head) + '</span> ' + h;
+  }
+  function typeName(p) {
+    var c = p.spec && p.spec.code;
+    try { return c && typeof IATA_AIRCRAFT !== 'undefined' && IATA_AIRCRAFT[c] ? String(IATA_AIRCRAFT[c]) : ''; } catch (e) { return ''; }
+  }
+  function heightHtml(p, l) {
+    var a = p.fix && num(p.fix.alt) ? Math.round(p.fix.alt / 100) * 100 : null;
+    if (a === null) return '';
+    var unit = '';
+    try { unit = (_lblEntry('feetUnit') || {})[l] || ''; } catch (e) { unit = ''; }
+    var n = '';
+    try { n = BoardStrings.num(a, l); } catch (e) { n = String(a); }
+    return '<span class="trf-alt">' + esc(n) + '</span>' + (unit ? ' <span class="trf-unit">' + esc(unit) + '</span>' : '');
+  }
+  function paintList() {
+    if (!S.list) return;
+    paintMini();
+    var l = boardLang();
+    var items = [];
+    Object.keys(S.planes).forEach(function (id) {
+      var p = S.planes[id];
+      if (!p.drawn || !p.marker) return;
+      items.push({ p: p, state: p.state || 'nearby', d: kmBetween(S.ref, [p.drawn.lat, p.drawn.lon]) });
+    });
+    Object.keys(S.planes).forEach(function (id) { var p = S.planes[id]; if (p.marker) paintTag(p, l); });
+    var html = listOrder(items).map(function (it) {
+      var p = it.p, lab = labelFor(p.q, p.match);
+      var name = lab.name ? String(lab.name).toLocaleUpperCase() : word(lab.word || 'trafficPlane', l);
+      // the airline mark, else a plain plane mark (never an empty box)
+      var logo = (lab.word ? '' : logoHtml(p)) || '<span class="ac-ico ac-ico-dest trf-glyph" aria-hidden="true"></span>';
+      var line2 = [];
+      if (lab.flight) line2.push('<span class="trf-flight" dir="ltr">' + esc(lab.flight) + '</span>');
+      var ch = cityHtml(lab, l);
+      if (ch) line2.push('<span class="trf-city">' + ch + '</span>');
+      var line3 = [];
+      var tn = typeName(p);
+      if (tn) line3.push('<span class="trf-type">' + esc(tn) + '</span>');
+      var hh = heightHtml(p, l);
+      if (hh) line3.push('<span class="trf-height">' + hh + '</span>');
+      // the name and the state on the first line; the flight and the place,
+      // then the type and the height, each on a line of the full width
+      return '<div class="trf-item trf-st-' + esc(it.state) + '">'
+        + '<div class="trf-logo">' + logo + '</div>'
+        + '<div class="trf-main">'
+        +   '<div class="trf-head"><div class="trf-name">' + esc(name) + '</div>'
+        +   '<div class="trf-chip">' + esc(word(STATE_KEY[it.state] || 'trafficNearby', l)) + '</div></div>'
+        +   (line2.length ? '<div class="trf-line">' + line2.join('<span class="trf-dot"> · </span>') + '</div>' : '')
+        +   (line3.length ? '<div class="trf-line trf-sub">' + line3.join('<span class="trf-dot"> · </span>') + '</div>' : '')
+        + '</div>'
+        + '</div>';
+    }).join('');
+    if (S.listHtml !== html) {
+      S.listHtml = html;
+      S.list.innerHTML = html;
+      try { Array.prototype.forEach.call(S.list.querySelectorAll('.trf-name, .trf-chip, .trf-dir, .trf-unit'), function (e) { BoardStrings.setLang(e, l); }); } catch (e) {}
+    }
+    paintNote(items.length, l);
+  }
+  function paintNote(shown, l) {
+    if (!S.note) return;
+    var key = '';
+    var down = S.st === 'off' || S.st === 'stale' || S.st === 'none' || S.st === 'err' || S.fails >= 2;
+    if (!shown && down) key = 'trafficNoData';
+    else if (!shown && S.st === 'live') key = 'trafficEmpty';
+    var txt = key ? word(key, l) : '';
+    S.note.hidden = !txt;
+    if (S.note.textContent !== txt) { S.note.textContent = txt; try { BoardStrings.setLang(S.note, l); } catch (e) {} }
+  }
+
+  // ── asking the route ───────────────────────────────────────────────────
+  function localMinutes() {
+    try {
+      var tz = apInfo(S.ap).tz;
+      var h = typeof _gateLocalHour === 'function' ? _gateLocalHour(Date.now(), tz) : -1;
+      return h >= 0 ? h * 60 + new Date().getUTCMinutes() : null;
+    } catch (e) { return null; }
+  }
+  function shownCount() {
+    var n = 0;
+    Object.keys(S.planes).forEach(function (id) { if (S.planes[id].marker) n++; });
+    return n;
+  }
+  function due() {
+    if (S.demo) return false;
+    try { return movementDue(_gateFeedRows('arr'), _gateFeedRows('dep'), Date.now()); } catch (e) { return false; }
+  }
+  function schedule(ms) {
+    clearTimeout(S.pollT);
+    S.pollT = setTimeout(poll, ms);
+  }
+  function paused() {
+    try { return document.hidden || (typeof root._ocIdle === 'function' && root._ocIdle()); } catch (e) { return false; }
+  }
+  function poll() {
+    S.pollT = 0;
+    if (S.busy) return;
+    if (paused()) return;   // asked again when the page is back on screen
+    if (watchAirport()) return;
+    var pace = pollDelay({ shown: shownCount(), due: due(), live: !S.demo, localMin: localMinutes(), errors: 0, next: null });
+    var keep = Object.keys(S.planes).slice(0, KEEP_MAX).join(',');
+    var url = '/traffic/' + encodeURIComponent(S.ap) + '?w=' + pace.w + (keep ? '&keep=' + keep : '');
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    var to = setTimeout(function () { try { if (ctl) ctl.abort(); } catch (e) {} }, 10000);
+    S.busy = true;
+    fetch(url, { cache: 'no-store', credentials: 'same-origin', signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.json().catch(function () { return null; }); })
+      .then(function (j) {
+        S.errors = (j && j.st && j.st !== 'err') ? 0 : S.errors + 1;
+        onAnswer(j, Date.now() / 1000);
+      })
+      .catch(function () { S.errors++; S.fails++; S.st = 'err'; })
+      .then(function () {
+        clearTimeout(to);
+        S.busy = false;
+        S.listDirty = true;
+        loop();
+        var next = pollDelay({ shown: shownCount(), due: due(), live: !S.demo, localMin: localMinutes(), errors: S.errors, next: S.next });
+        schedule(next.ms);
+      });
+  }
+  function onVisible() {
+    if (!S) return;
+    if (document.hidden) { if (S.raf) { cancelAnimationFrame(S.raf); S.raf = 0; } return; }
+    S.lastTs = 0;
+    loop();
+    if (!S.busy) { clearTimeout(S.pollT); poll(); }
+  }
+
+  // ── the airport and the screen type ────────────────────────────────────
+  function modeParams() { return S.demo ? { mode: 'demo' } : {}; }
+  function boardUrl(ap, page) {
+    try { if (typeof root.fidsBoardUrl === 'function') return root.fidsBoardUrl(ap, page, modeParams()); } catch (e) {}
+    return page + '.html?ap=' + encodeURIComponent(ap) + (S.demo ? '&mode=demo' : '');
+  }
+  // The airport picker changed the airport: another screen of the list is
+  // opened afresh, any other airport opens its board.
+  function watchAirport() {
+    var ap = '';
+    try { ap = typeof _pageAirport === 'function' ? _pageAirport() : ''; } catch (e) { ap = ''; }
+    if (!ap || ap === S.ap) return false;
+    var list = root.FIDS_TRAFFIC_AIRPORTS || {};
+    location.replace(boardUrl(ap, own(list, ap) ? 'traffic' : 'fids'));
+    return true;
+  }
+  // The board screen type selector: this screen is one of its choices here,
+  // and picking another opens that board.
+  function wireSelector() {
+    var sel = document.getElementById('screenTypeSel');
+    if (!sel) return;
+    if (!sel.querySelector('option[value="traffic"]')) {
+      var o = document.createElement('option');
+      o.value = 'traffic';
+      o.setAttribute('data-i18n', 'trafficTitle');
+      o.setAttribute('data-i18n-one', '');
+      o.setAttribute('data-i18n-upper', '');
+      sel.appendChild(o);
+      try { BoardStrings.applyStatic(sel); } catch (e) {}
+    }
+    sel.value = 'traffic';
+    sel.onchange = function () {
+      var v = sel.value;
+      if (v === 'traffic') return;
+      var page = { main: 'fids', gate: 'gids', baggage: 'bids' }[v] || 'fids';
+      location.href = boardUrl(S.ap, page);
+    };
+  }
+
+  function start(ap, opts) {
+    opts = opts || {};
+    if (S) return S;
+    var code = String(ap || '').toUpperCase();
+    var list = root.FIDS_TRAFFIC_AIRPORTS || {};
+    if (!own(list, code)) return null;
+    var photo = (typeof _GATE_PHOTO !== 'undefined' && _GATE_PHOTO[code]) || null;
+    var idle = list[code].ref;
+    if (photo && photo.bounds) idle = [(photo.bounds[0][0] + photo.bounds[1][0]) / 2, (photo.bounds[0][1] + photo.bounds[1][1]) / 2];
+    S = { ap: code, demo: !!opts.demo, ref: list[code].ref, idle: idle, planes: {}, fails: 0, errors: 0, st: '', next: null,
+      ends: runwayEnds(typeof AIRPORT_RUNWAYS !== 'undefined' ? AIRPORT_RUNWAYS[code] : (root.AIRPORT_RUNWAYS || {})[code]),
+      shot: null, raf: 0, busy: false, pollT: 0, listDirty: true };
+    if (!build(code)) return null;
+    S.map = makeMap(code);
+    if (S.map) S.shot = pickShot([], Date.now(), null, { w: 1, h: 1, ref: S.ref, idle: S.idle });
+    wireSelector();
+    try { BoardStrings.onLangs(function () { if (S) { S.listDirty = true; S.titleLangs = ''; } }); } catch (e) {}
+    document.addEventListener('visibilitychange', onVisible);
+    try { if (typeof root._ocOnShow === 'function') root._ocOnShow(onVisible); } catch (e) {}
+    loop();
+    poll();
+    return S;
+  }
+
+  return {
+    start: start,
+    // the pure parts, for tests/traffic-screen.test.js
+    trafficTypeCode: trafficTypeCode,
+    catFallback: catFallback,
+    trafficScale: trafficScale,
+    turnRate: turnRate,
+    drPos: drPos,
+    runwayEnds: runwayEnds,
+    isLanding: isLanding,
+    landingPath: landingPath,
+    stateWord: stateWord,
+    pickShot: pickShot,
+    pollDelay: pollDelay,
+    movementDue: movementDue,
+    rowCallsigns: rowCallsigns,
+    matchRow: matchRow,
+    airlineOf: airlineOf,
+    labelFor: labelFor,
+    artRows: artRows,
+    planeSpec: planeSpec,
+    listOrder: listOrder,
+    worldPx: worldPx,
+    MPP_T: MPP_T,
+    SLEW_DPS: SLEW_DPS
+  };
+});

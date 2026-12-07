@@ -1097,12 +1097,29 @@ function closeOverlayMenu() {
 // screen type, staff controls: painted here, for _syncMenu and for
 // changeScreenType (fids-core.js) when the type changes
 function _menuSyncDisplay(val) {
-  ['main','gate','baggage'].forEach(function(t) {
+  ['main','gate','baggage','traffic'].forEach(function(t) {
     var btn = document.getElementById('smDisplay_' + t);
     if (btn) btn.classList.toggle('active', val === t);
   });
+  // The air traffic screen (traffic.html) is offered only at an airport that
+  // has one (window.FIDS_TRAFFIC_AIRPORTS, fids-core.js): its pill here and
+  // its button on the visitor bar (menubar.js).
+  var tAp = String((document.getElementById('apSel') || {}).value || '').toUpperCase();
+  var tHas = !!(window.FIDS_TRAFFIC_AIRPORTS || {})[tAp];
+  ['smDisplay_traffic', 'mbarTraffic'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.style.display = tHas ? '' : 'none';
+  });
   var dLabel = document.getElementById('menuDisplayLabel');
-  if (dLabel) dLabel.textContent = ({ main: 'FIDS', gate: 'GIDS', baggage: 'BIDS' })[val] || 'FIDS';
+  if (dLabel) {
+    if (val === 'traffic') {
+      var tWord = '';
+      try { tWord = BoardStrings.bs('trafficTitle', BoardStrings.bootLangs()[0] || 'en'); } catch (e) {}
+      dLabel.textContent = String(tWord || '').toUpperCase();
+    } else {
+      dLabel.textContent = ({ main: 'FIDS', gate: 'GIDS', baggage: 'BIDS' })[val] || 'FIDS';
+    }
+  }
 }
 
 function _syncMenu() {
@@ -1190,9 +1207,14 @@ function _menuHostAirport() {
 
 function menuChangeDisplay(type) {
   var currentPage = window.location.pathname.split('/').pop().replace('.html','');
-  var targetMap = { main: 'fids', gate: 'gids', baggage: 'bids' };
+  var targetMap = { main: 'fids', gate: 'gids', baggage: 'bids', traffic: 'traffic' };
   var target = targetMap[type] || 'fids';
 
+  // the air traffic screen is a page of its own, with no screen type to switch to here
+  if (currentPage === 'traffic' && target === 'traffic') {
+    closeOverlayMenu();
+    return;
+  }
   if (currentPage === target) {
     var sel = document.getElementById('screenTypeSel');
     if (sel) sel.value = type;

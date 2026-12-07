@@ -200,6 +200,10 @@
     'proxy', 'edge', 'ns', 'mx', 'vpn', 'git', 'docs', 'blog', 'shop', 'go'
   ];
   var BOARD_PATH = /^\/(fids|gids|bids)(\.html)?\/?$/;
+  // The air traffic screen (traffic.html) moves to the address of its airport
+  // like a board, but it is no board: no phone question, no tab memory, and
+  // nothing of it on .app.
+  var TRAFFIC_PATH = /^\/(traffic)(\.html)?\/?$/;
   // The screen registry id, exactly as fids-core.js (_fidsScreenId) reads it.
   var REGISTRY_ID = /^[A-HJ-NP-Z2-9]{6}$/;
   var KIOSK_KEYS = ['stream', 'yt', 'compact'];
@@ -252,6 +256,10 @@
     var m = BOARD_PATH.exec(String(pathname || ''));
     return m ? m[1] : '';
   }
+  /** A page that moves to the address of its airport: a board, or the air traffic screen. */
+  function movePageOf(pathname) {
+    return pageOf(pathname) || (TRAFFIC_PATH.test(String(pathname || '')) ? 'traffic' : '');
+  }
   function hostCode(z, hostAirport) {
     if (!z || SITE_LABELS.indexOf(z.label) !== -1) return '';
     try { return typeof hostAirport === 'function' ? String(hostAirport(z.label + '.' + z.zone) || '') : ''; } catch (e) { return ''; }
@@ -274,7 +282,7 @@
     if (!loc || ctx.framed || ctx.admin) return '';
     var z = zoneOf(loc.hostname);
     if (!z || z.zone === APP_ZONE) return '';
-    var page = pageOf(loc.pathname);
+    var page = movePageOf(loc.pathname);
     if (!page) return '';
     var here = '';
     if (SITE_LABELS.indexOf(z.label) === -1) {
@@ -368,7 +376,11 @@
     var z = zoneOf(loc.hostname);
     if (z && z.zone === APP_ZONE) return none;    // anything else on .app is left alone
     var page = pageOf(loc.pathname);
-    if (!page) return none;
+    if (!page) {
+      // the air traffic screen: to the address of its airport, and nothing else
+      if (movePageOf(loc.pathname) !== 'traffic') return none;
+      return { to: airportAddress(loc, { admin: ctx.admin, fallback: ctx.fallback, demo: ctx.demo }, hostAirport, realIata), mark: false, phoneBoard: false };
+    }
     var search = String(loc.search || '');
     // The same reading as the viewport script of the page: nomobile=1 is the
     // board answer wherever it is; the tab memory is one too, except on a
@@ -418,7 +430,7 @@
    */
   function boardUrlFor(code, page, params, env, realIata) {
     env = env || {};
-    var p = pageOf('/' + String(page || '').replace(/^\//, '')) || 'fids';
+    var p = movePageOf('/' + String(page || '').replace(/^\//, '')) || 'fids';
     var c = codeOf(code, realIata);
     var q = [];
     try {

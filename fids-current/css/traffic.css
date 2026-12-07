@@ -1,0 +1,292 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   THE AIR TRAFFIC SCREEN (traffic.html, js/traffic.js)
+   The page is the baggage page with its board hidden: the banner of the
+   baggage screen on top, then the map and, beside it, the list of the planes.
+   Every rule here is scoped to this page.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* the board this page is built on never shows here */
+body[data-page="traffic"] .content-area,
+body[data-page="traffic"] .ticker,
+body[data-page="traffic"] #fidsBanner,
+body[data-page="traffic"] #gateView,
+body[data-page="traffic"] #baggageView,
+body[data-page="traffic"] #mobileView {
+  display: none !important;
+}
+
+body[data-page="traffic"] #trafficView {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+}
+body[data-page="traffic"] .trf-screen {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+}
+body[data-page="traffic"] .trf-screen > .trf-top {
+  grid-row: 1;
+  min-width: 0;
+}
+/* the header of a narrow screen, shown only there (below) */
+body[data-page="traffic"] .trf-mini {
+  display: none;
+}
+body[data-page="traffic"] .trf-body {
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(360px, 28.6vw, 520px);
+  min-height: 0;
+}
+
+/* the banner icon: the landing mark, sized as the baggage screen sizes its own */
+body[data-page="traffic"] .trf-banner .fids-board-icon .ac-ico-landing {
+  display: inline-block;
+  font-size: clamp(60px, 6vh, 96px);
+  line-height: 1;
+  color: #14263f;
+}
+
+/* ── the map ─────────────────────────────────────────────────────────── */
+body[data-page="traffic"] #trafficMap {
+  position: relative;
+  overflow: hidden;
+  min-height: 0;
+  background: #0b1a2c;
+}
+body[data-page="traffic"] #trafficMap::before {
+  content: '\00A9  OpenStreetMap';
+  position: absolute;
+  right: 4px;
+  bottom: 3px;
+  z-index: 10000;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.62);
+  color: rgba(20, 24, 32, 0.8);
+  font-family: system-ui, -apple-system, 'Segoe UI', var(--fids-script-fonts, 'Noto Sans JP', 'Noto Sans SC', 'Noto Sans Arabic'), sans-serif;
+  font-weight: 600;
+  font-size: clamp(9px, min(1.1vh, 0.62vw), 13px);
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+}
+
+/* a plane: no box of its own; the picture is scaled by the same two custom
+   properties as on the gate maps (display-overrides.css) */
+body[data-page="traffic"] .leaflet-marker-icon.trf-plane {
+  background: none;
+  border: 0;
+  pointer-events: none;
+}
+body[data-page="traffic"] .trf-plane-in {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: 50% 50%;
+  /* a thin dark edge, so a white picture stands out on the light street map */
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.75)) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
+  will-change: transform, opacity;
+}
+body[data-page="traffic"] .trf-plane-in img {
+  width: 48px;
+  height: 48px;
+  display: block;
+}
+body[data-page="traffic"] .trf-fade { transition: opacity .8s; }
+body[data-page="traffic"] .trf-out { opacity: 0; transition: opacity 1.5s; }
+body[data-page="traffic"] .gate-apron-tag-in {
+  font-size: clamp(11px, min(1.3vh, 0.75vw), 15px);
+}
+
+/* ── the list ────────────────────────────────────────────────────────── */
+body[data-page="traffic"] .trf-side {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: rgba(6, 16, 30, 0.92);
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+body[data-page="traffic"] .trf-list {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.1vh, 14px);
+  padding: clamp(10px, 1.6vh, 20px) clamp(10px, 1vw, 18px);
+}
+body[data-page="traffic"] .trf-item {
+  display: grid;
+  grid-template-columns: clamp(44px, 3.6vw, 64px) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(8px, 0.8vw, 14px);
+  padding: clamp(10px, 1.3vh, 16px) clamp(10px, 0.9vw, 16px);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+body[data-page="traffic"] .trf-logo {
+  width: clamp(44px, 3.6vw, 64px);
+  height: clamp(44px, 3.6vw, 64px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* the board rule for .full-logo (fids.css) asks for at least 54 px high and
+   80 px wide, more than the box of a narrow screen: the box is the limit here */
+body[data-page="traffic"] .trf-logo img,
+body[data-page="traffic"] .trf-logo .full-logo {
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+/* the plain plane mark of a plane with no airline mark */
+body[data-page="traffic"] .trf-logo .trf-glyph {
+  font-size: clamp(28px, 2.4vw, 40px) !important;
+  color: rgba(255, 255, 255, 0.55);
+}
+body[data-page="traffic"] .trf-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+body[data-page="traffic"] .trf-head {
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 0.6vw, 12px);
+  min-width: 0;
+}
+body[data-page="traffic"] .trf-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 800;
+  font-size: clamp(15px, 1.9vh, 24px);
+  line-height: 1.15;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body[data-page="traffic"] .trf-line {
+  font-size: clamp(13px, 1.6vh, 20px);
+  line-height: 1.2;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body[data-page="traffic"] .trf-sub {
+  font-size: clamp(12px, 1.4vh, 17px);
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.72);
+}
+body[data-page="traffic"] .trf-flight { font-weight: 800; }
+body[data-page="traffic"] .trf-dir { color: rgba(255, 255, 255, 0.6); font-weight: 500; }
+body[data-page="traffic"] .trf-dot { color: rgba(255, 255, 255, 0.4); }
+body[data-page="traffic"] .trf-city .dest-iata-sep { color: rgba(255, 255, 255, 0.4); }
+body[data-page="traffic"] .trf-city .dest-iata { font-weight: 800; }
+/* the state: neutral and still, so the eye goes to the planes */
+body[data-page="traffic"] .trf-chip {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.1);
+  font-weight: 700;
+  font-size: clamp(12px, 1.4vh, 17px);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+body[data-page="traffic"] .trf-note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 clamp(16px, 2vw, 36px);
+  text-align: center;
+  text-wrap: balance;
+  font-weight: 700;
+  font-size: clamp(16px, 2.2vh, 28px);
+  line-height: 1.3;
+  color: rgba(255, 255, 255, 0.86);
+}
+body[data-page="traffic"] .trf-note[hidden] { display: none; }
+
+/* ── a narrow screen: the map over the list ──────────────────────────── */
+@media (max-width: 700px) {
+  /* the wall banner gives way to a header made for the width */
+  body[data-page="traffic"] .trf-top {
+    display: none;
+  }
+  body[data-page="traffic"] .trf-mini {
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    background: #0b1a2c;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    color: #fff;
+  }
+  body[data-page="traffic"] .trf-mini-ico {
+    font-size: 30px !important;
+    color: #fff;
+    flex: none;
+  }
+  body[data-page="traffic"] .trf-mini-text {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  body[data-page="traffic"] .trf-mini-title {
+    font-weight: 800;
+    font-size: 20px;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  body[data-page="traffic"] .trf-mini-ap {
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.72);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  body[data-page="traffic"] .trf-mini-iata {
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: #fff;
+  }
+  body[data-page="traffic"] .trf-mini-clock {
+    flex: none;
+    font-weight: 800;
+    font-size: 20px;
+    font-variant-numeric: tabular-nums;
+  }
+  body[data-page="traffic"] .trf-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(260px, 58vh) auto;
+  }
+  body[data-page="traffic"] #trafficView { overflow-y: auto; }
+  body[data-page="traffic"] .trf-screen { height: auto; min-height: 100%; }
+  body[data-page="traffic"] .trf-side {
+    border-left: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    min-height: 140px;
+  }
+  body[data-page="traffic"] .trf-item { grid-template-columns: 40px minmax(0, 1fr); }
+  body[data-page="traffic"] .trf-logo { width: 40px; height: 40px; }
+}

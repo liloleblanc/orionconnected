@@ -225,6 +225,21 @@
     var gDisplay = group('Display', true, 'barDisplay');
     move('screenTypeSel', gDisplay.panel, 'Screen type', true, 'barScreenType');
     move('subScreenSel', gDisplay.panel, '', true);
+    // The air traffic screen (traffic.html): a visitor button, shown only at
+    // an airport that has one (_menuSyncDisplay in menu.js), and never on
+    // that screen itself.
+    if (document.body.getAttribute('data-page') !== 'traffic') {
+      var tb = document.createElement('button');
+      tb.className = 'mbar-link ' + VISITOR;
+      tb.id = 'mbarTraffic';
+      tb.style.display = 'none';
+      storeLabel(tb, 'trafficTitle', 'Air traffic');
+      tb.addEventListener('click', function () {
+        closeAll();
+        try { if (typeof window.menuChangeDisplay === 'function') window.menuChangeDisplay('traffic'); } catch (e) {}
+      });
+      gDisplay.panel.appendChild(tb);
+    }
     var apBtn = document.getElementById('btnAirport');
     if (apBtn) { gDisplay.panel.appendChild(apBtn); }
     move('ctrlBgGroup', gDisplay.panel, 'Background');

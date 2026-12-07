@@ -30315,6 +30315,8 @@ function _bannerSeasonKeeper() {
 try { _ocEvery(_bannerSeasonKeeper, 60000); } catch (e) {}
 
 function renderDedicatedScreen() {
+  // The air traffic screen has no gate or belt view of its own here.
+  if (screenType === 'traffic') return;
   if (screenType === 'gate') {
     document.body.classList.add('uxg-gate-mode');
     // Also here, not only on the switch above: a board loaded straight into
@@ -42133,6 +42135,9 @@ try {
 
 function render() {
   if (_renderBlocked) return;
+  // The air traffic screen (traffic.html, js/traffic.js) draws its own view:
+  // the board table is never built there.
+  if (screenType === 'traffic') return;
   // Reset diagnostic flag so we get fresh hidePrefix log each render
   window._fidsLoggedHidePrefix = false;
   window._fidsLogCount = 0;
@@ -47794,6 +47799,8 @@ function _oskyWantNames(rows, now, lo, hi, out) {
 }
 function _oskyWantBoard() {
   try {
+    // The air traffic screen shows only the airport receiver: it never asks.
+    if (typeof document !== 'undefined' && document.body && document.body.getAttribute && document.body.getAttribute('data-page') === 'traffic') return;
     if (typeof window === 'undefined' || typeof fetch !== 'function') return;
     var now = Date.now();
     if (now - _oskyWantAt < 120000 || now < _oskyOffUntil) return;
@@ -53488,6 +53495,9 @@ var _GATE_PHOTO = {
   YQM: { bounds: [[46.094186, -64.716339], [46.130363, -64.649048]] }
 };
 var _GATE_PHOTO_MINZ = 14;
+// Airports with an air traffic screen. Same list as RX_TRAFFIC in workers/home-planes.js.
+var _TRAFFIC_AIRPORTS = { YQM: { ref: [46.1122, -64.6786] } };
+window.FIDS_TRAFFIC_AIRPORTS = _TRAFFIC_AIRPORTS;
 function _gatePhotoAdd(m) {
   if (!m || m._fidsPhoto || !window.L) return;
   m._fidsPhoto = [];
