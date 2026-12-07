@@ -285,13 +285,14 @@ test('nothing in this path purchases anything', () => {
     .split('\n').map(l => l.replace(/\/\/.*$/, '')).join('\n');
   assert.doesNotMatch(around, /\b(purchase|topUp|top_up|buyCredits|creditBalance)\b/i,
     'this path must never buy credits — that is what emptied the quota before');
-  // And the removed cron must stay removed.
+  // And the removed cron must stay removed: the one schedule on this worker
+  // is the private Wingbits sample (tests/provider-ban.test.js), never FR24.
   const W = fs.readFileSync(
     path.resolve(__dirname, '..', 'workers', 'wrangler.fids-proxy.jsonc'), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
     .split('\n').map(l => l.replace(/\/\/.*$/, '')).join('\n');
-  assert.doesNotMatch(W, /"crons"\s*:/,
-    'no cron on this worker — an unattended schedule is what spent the money');
+  assert.deepEqual(W.match(/"crons"\s*:\s*\[[^\]]*\]/g), ['"crons": ["* * * * *"]'],
+    'no other cron on this worker — an unattended schedule is what spent the money');
 });
 
 

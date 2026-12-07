@@ -591,8 +591,10 @@ test('the protection is wired into every own-feed route and the registry, and no
   assert.match(win, /const g = await feedGuard\(env, ctx, code, dir, "win", \(\) => h\.list\(dir, env\)\);/);
   assert.match(win, /if \(!g\.payload\) return feedDownResponse\(code, g, origin\);/, 'a failed registry feed no longer falls through');
   assert.match(WORKER_SRC, /const g = await feedGuard\(env, ctx, "YHZ", kind, "win"/);
-  // provider-ban: no scheduled trigger came back with this.
-  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'workers', 'wrangler.fids-proxy.jsonc'), 'utf8'), /"crons"/);
+  // provider-ban: no scheduled trigger came back with this. The one schedule
+  // in the config is the private Wingbits sample (tests/provider-ban.test.js).
+  const _cfg = fs.readFileSync(path.join(ROOT, 'workers', 'wrangler.fids-proxy.jsonc'), 'utf8');
+  assert.deepEqual(_cfg.match(/"crons"\s*:\s*\[[^\]]*\]/g), ['"crons": ["* * * * *"]']);
 });
 
 // ── 5. what the first review of this branch found ────────────────────────────

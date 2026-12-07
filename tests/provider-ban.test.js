@@ -76,9 +76,61 @@ test('the credit-buying cron is disabled in the worker', () => {
     'the early return must come BEFORE the refill call — that call SPENDS money');
 });
 
-test('the cron trigger is removed from the wrangler config', () => {
-  assert.doesNotMatch(WRANGLER, /"crons"\s*:\s*\[[^\]]*"[^"]+"/,
-    'no cron may be scheduled: the only job it ever had was buying AeroDataBox credits twice a day');
+// ── 2026-12-07: ONE SCHEDULE, AND IT RUNS ONLY THE WINGBITS SAMPLE ────────
+// The proxy config schedules one trigger, every minute, for the private
+// Moncton Wingbits trial (wingbitsTestCron). These hold the shape that makes
+// that safe: the one schedule, scheduled() calling the sampler and nothing
+// else before its return, and the sampler reaching no host but Wingbits.
+
+// The crons lists a config schedules, read with the comments stripped.
+function cronsIn(cfg) {
+  const code = cfg.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map(l => l.replace(/(^|[^:"])\/\/.*$/, '$1')).join('\n');
+  return [...code.matchAll(/"crons"\s*:\s*\[([^\]]*)\]/g)].map(m => [...m[1].matchAll(/"([^"]*)"/g)].map(x => x[1]));
+}
+
+test('the proxy config schedules one trigger, every minute, and nothing else', () => {
+  assert.deepEqual(cronsIn(WRANGLER), [['* * * * *']],
+    'the only schedule is the one-minute Wingbits sample: the job the old cron had was buying AeroDataBox credits twice a day');
+  assert.match(WRANGLER, /"WINGBITS_TEST_UNTIL": "\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"/, 'the trial stops by itself');
+  assert.match(WRANGLER, /"WINGBITS_DAILY_CAP": "\d{1,3}"/, 'the trial is capped per day');
+});
+
+test('scheduled() runs the Wingbits sampler and nothing else before its return', () => {
+  const at = CODE.indexOf('async scheduled(event, env, ctx) {');
+  assert.ok(at >= 0, 'scheduled() must exist');
+  const head = CODE.slice(at + 'async scheduled(event, env, ctx) {'.length, CODE.indexOf('return;', at)).replace(/\s+/g, ' ').trim();
+  assert.equal(head,
+    'try { await wingbitsTestCron(event, env); } catch (e) { console.log(`[WINGBITS] error: ${e && e.message}`); }',
+    'before its return scheduled() may only call the sampler, with its errors caught');
+});
+
+test('the Wingbits sampler calls Wingbits and no other host, and no lookup that can', () => {
+  const a = WORKER.indexOf('// 2026-12-07 — PRIVATE WINGBITS TRIAL AT MONCTON');
+  const b = WORKER.indexOf('__name(wbtRun, "wbtRun");');
+  assert.ok(a > 0 && b > a, 'the sampler section is where scheduled() expects it');
+  const code = WORKER.slice(a, b).replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n').map(l => l.replace(/(^|[^:])\/\/.*$/, '$1')).join('\n');
+  // one fetch, to the one Wingbits URL
+  assert.equal((code.match(/\bfetch\s*\(/g) || []).length, 1, 'one outbound call');
+  assert.match(code, /await fetch\(WBT_URL, \{ headers: \{ "x-api-key": key, "Accept": "application\/json" \}, signal \}\)/);
+  assert.match(code, /const WBT_URL = "https:\/\/customer-api\.wingbits\.com\/v1\/flights\?by=radius&la=46\.1122&lo=-64\.6786&rad=40&unit=km";/);
+  assert.doesNotMatch(code, /flightradar24|aerodatabox|rapidapi|cyqm\.ca|adbFetch|caches\./i);
+  // every function it calls is its own, a builtin, or a pure helper
+  const own = new Set([...code.matchAll(/function ([A-Za-z_$][\w$]*)\s*\(/g)].map(m => m[1]));
+  const pure = ['acMemKeysFor', 'adsbRowMatches', 'liveKm', 'yqmMonctonWallS', 'yqmRowExpS', 'yqmSeenFlight'];
+  const allowed = new Set([...own, ...pure, 'add', 'get', 'read', 'clean', 'r2', 'ok',
+    'Date', 'Number', 'String', 'Set', 'isFinite', 'isNaN', '__name', 'fetch',
+    'if', 'for', 'of', 'catch', 'async', 'while', 'switch', 'return']);
+  const called = new Set([...code.matchAll(/(^|[^.\w$])([A-Za-z_$][\w$]*)\s*\(/g)].map(m => m[2]));
+  assert.deepEqual([...called].filter(n => !allowed.has(n)), [],
+    'the sampler may call only its own functions and the pure helpers named here');
+  // and those helpers reach nothing
+  for (const name of pure) {
+    const at = WORKER.indexOf(`function ${name}(`);
+    assert.ok(at > 0, name);
+    const body = WORKER.slice(at, WORKER.indexOf(`__name(${name},`, at));
+    assert.doesNotMatch(body, /\bfetch\s*\(|adbFetch|FIDS_LIVE_FLIGHTS|caches\.|\benv\b/, `${name} must stay pure`);
+  }
 });
 
 test('a purchase is never made without asking — no refill path stays reachable', () => {
@@ -224,22 +276,20 @@ test('the settled decisions are documented where a human will find them', () => 
 
 const ROOT_WRANGLER = fs.readFileSync(path.join(ROOT, 'wrangler.jsonc'), 'utf8');
 
-test('NEITHER wrangler config schedules a cron', () => {
-  for (const [name, cfg] of [
-    ['workers/wrangler.fids-proxy.jsonc', WRANGLER],
-    ['wrangler.jsonc (the deployed board Worker)', ROOT_WRANGLER]
-  ]) {
-    assert.doesNotMatch(cfg, /"crons"\s*:\s*\[[^\]]*"[^"]+"/,
-      `${name} schedules a cron. The only scheduled handler in this repo is the ` +
-      'AeroDataBox credit top-up, disabled 2026-09-10 for unapproved spend. No ' +
-      'config may schedule anything until there is a handler worth scheduling.');
-  }
+test('the board Worker config schedules nothing, and the proxy config only the Wingbits minute', () => {
+  assert.doesNotMatch(ROOT_WRANGLER, /"crons"\s*:\s*\[[^\]]*"[^"]+"/,
+    'wrangler.jsonc (the deployed board Worker) schedules a cron. It forwards ' +
+    'scheduled() to the proxy, and has no WINGBITS_KEY: it has nothing to schedule.');
+  assert.deepEqual(cronsIn(WRANGLER), [['* * * * *']],
+    'workers/wrangler.fids-proxy.jsonc may schedule only the one-minute Wingbits sample. The ' +
+    'AeroDataBox credit top-up, disabled 2026-09-10 for unapproved spend, stays unscheduled.');
 });
 
 test('the board Worker cannot reach the disabled handler on a schedule', () => {
-  // Belt and braces: worker-entry forwards scheduled() to the proxy. With no
-  // trigger in either config nothing invokes it, but the forwarding is what
-  // made a trigger in the "wrong" config matter, so it is worth naming.
+  // Belt and braces: worker-entry forwards scheduled() to the proxy. Its own
+  // config has no trigger, and without WINGBITS_KEY the sampler does nothing,
+  // but the forwarding is what made a trigger in the "wrong" config matter,
+  // so it is worth naming.
   const entry = fs.readFileSync(path.join(ROOT, 'worker-entry.js'), 'utf8');
   const at = entry.search(/async scheduled\s*\(/);
   assert.ok(at >= 0, 'worker-entry must still declare scheduled()');

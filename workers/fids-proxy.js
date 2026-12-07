@@ -109,6 +109,11 @@ __name(adbFetch, "adbFetch");
 //   TIO_KEY                — Tomorrow.io API key (weather)
 //   VECTEEZY_TOKEN         — optional, Vecteezy API bearer token (stock search/import)
 //   VECTEEZY_ACCOUNT_ID    — optional, Vecteezy account id (V2 URL path segment)
+//   WINGBITS_KEY           — optional, Wingbits Flight Data API key (x-api-key,
+//                            customer-api.wingbits.com), read ONLY by the private
+//                            Moncton trial on the one-minute schedule
+//                            (wingbitsTestCron). Capped by WINGBITS_DAILY_CAP,
+//                            stops at WINGBITS_TEST_UNTIL; without it nothing runs.
 //
 // REQUIRED bindings (CORRECTED 2026-08-15 — see docs/OPERATIONS-BRIEF.md):
 //   FIDS_USERS         KV — users, airport config, airline overrides, media
@@ -4109,7 +4114,8 @@ __name(acTrackAppend, "acTrackAppend");
 //    held polls between them must still see one outage.
 //    Moncton's fast path (FEED_FAST) is outside this, as it is outside the
 //    shared backoff.
-// No cron: tests/provider-ban.test.js forbids one in this worker, and the
+// No cron of its own: the one schedule in this worker runs only the private
+// Wingbits sample (wingbitsTestCron, tests/provider-ban.test.js), and the
 // dock poll every board already makes is the clock.
 // ════════════════════════════════════════════════════════════════════════════
 const FEED_ALS = new AsyncLocalStorage();
@@ -13478,6 +13484,450 @@ async function arrSweepRun(env, ctx, kv, legs, now, out) {
 }
 __name(arrSweepRun, "arrSweepRun");
 // ═══════════════════════════════════════════════════════════════════════════
+// 2026-12-07 — PRIVATE WINGBITS TRIAL AT MONCTON (wingbitsTestCron).
+// ═══════════════════════════════════════════════════════════════════════════
+// A side-by-side test of the Wingbits Flight Data API (Starter trial from
+// 2026-12-07: 20,000 requests a month, 12 a minute, HTTP 429 over the limit,
+// no overage billing) against what Flightradar24 already answered, for
+// Moncton arrivals and departures only. It is the ONLY work the one-minute
+// trigger in wrangler.fids-proxy.jsonc runs (scheduled(), at the end of the
+// file). Nothing it records reaches a board, the stream or a route: no route
+// reads or lists the wingbits-test/ keys, and /feeds/status does not count it.
+//
+// WHEN IT ASKS. Only with the WINGBITS_KEY secret bound (the board Worker,
+// which forwards scheduled() here, has none), only before
+// WINGBITS_TEST_UNTIL (a missing or unreadable date is a stop), and only in
+// a minute when a Moncton movement is in its window:
+//   - an arrival from 25 minutes before its expected time to 15 minutes
+//     after (expected = the revised clock when the row has one, else the
+//     scheduled time: yqmRowExpS);
+//   - a departure from 10 minutes before its scheduled time to 20 minutes
+//     after, and the same span around a revised time when the row has one
+//     (a delayed departure moves on its revised time).
+// The lists are the last-good copies feedGuard already keeps in KV
+// (fg:v1:YQM:cyqm:arrivals / departures, written while a board or the stream
+// polls Moncton); a copy older than FEED_LASTGOOD_MAX_MS is not used. Nothing
+// here asks cyqm.ca, and nothing here can reach Flightradar24.
+//
+// WHAT IT ASKS. One request per gated minute: GET /v1/flights by radius,
+// 40 km around the field, header x-api-key. The key is never logged.
+//
+// THE CAP. WINGBITS_DAILY_CAP requests per UTC day, never more than
+// WBT_CAP_CEIL whatever the var says (640 x 31 = 19,840, inside 20,000 a
+// month); a missing or unreadable cap is 0, so nothing is asked. Each call is
+// claimed in wingbits-test/n/<day> BEFORE it is made. A 401, 402 or 403
+// stops the day; a 429 pauses until its Retry-After (60 minutes without
+// one) in wingbits-test/pause. One run per isolate at a time and one call
+// per cron minute (the counter keeps the last minute claimed). KV is
+// eventually consistent between locations, so the cap holds to within a
+// call or two; over the plan limit Wingbits answers 429, which costs nothing.
+//
+// WHAT IT KEEPS (KV FIDS_LIVE_FLIGHTS, 45 days, prefix wingbits-test/: no
+// four-letter upper-case prefix, so /flights/cached/ cannot list it):
+//   wingbits-test/n/<YYYY-MM-DD>   { req, ok, err, http: { <status>: n },
+//                                    stop, last }
+//   wingbits-test/log/<YYYY-MM-DDTHH>   one per UTC hour:
+//     { v, h, s: [one sample per gated minute], legs: { <A|D>:<FLIGHT>:<sched s>:
+//       { the movement as cyqm.ca lists it, and what FR24 already answered } } }
+// A sample keeps every aircraft Wingbits returned within 40 km and below
+// WBT_ALT_CEIL_FT or on the ground (higher ones only counted, as hi), with
+// its own fields (h hex, f callsign, la, lo, ab baro ft, ag GNSS ft, og on
+// ground, gs kt, th heading, sq, c category, t source, ra last report, and a
+// vertical rate or track if the answer ever carries one), plus km from the
+// field, km to the nearer runway end and which end (rw, re), and km off the
+// extended 06/24 centreline (xt). An aircraft matched to a movement carries
+// its key (m) and how it matched (mb: hex, cs, or num for the digits only).
+// Per movement, FR24 answers the worker ALREADY stored for its own lookups,
+// read only: the last /adsb/ answer (adsbans), the Moncton landing note
+// (live:v1:YQM:arr) and the flown-track points within 40 km (trk:v1 through
+// trkix:v1). An hour log that cannot be read, or that lacks the minute
+// claimed before (a stale copy from another location), is not written over:
+// that minute goes to a key of its own, log/<hour>-<minute>.
+//
+// COST IN KV. Every minute with the key bound and before the end date: the
+// two list copies (read). A gated minute: the
+// pause key, the counter, the FR24 copies and the hour log (read); the
+// claim and the hour log (written). A failed call adds one counter write
+// (and the pause on a 429).
+const WBT_PREFIX = "wingbits-test/";
+const WBT_URL = "https://customer-api.wingbits.com/v1/flights?by=radius&la=46.1122&lo=-64.6786&rad=40&unit=km";
+const WBT_ARP = [46.1122, -64.6786];
+const WBT_RADIUS_KM = 40;
+// Runway ends from fids-current/js/airport-runways.js (YQM), copied: 06/24,
+// then 11/29, each as [end, lat, lon, other end, lat, lon].
+const WBT_RUNWAYS = [["06", 46.10599, -64.6943, "24", 46.1262, -64.66766],
+  ["11", 46.10684, -64.69436, "29", 46.1078, -64.66285]];
+const WBT_TTL_S = 45 * 86400;
+const WBT_CAP_CEIL = 640;
+const WBT_ALT_CEIL_FT = 25000;
+const WBT_ARR_BEFORE_S = 25 * 60;
+const WBT_ARR_AFTER_S = 15 * 60;
+const WBT_DEP_BEFORE_S = 10 * 60;
+const WBT_DEP_AFTER_S = 20 * 60;
+const WBT_PAUSE_S = 3600;
+const WBT_PAUSE_MAX_S = 31 * 86400;
+const WBT_TIMEOUT_MS = 15000;
+const WBT_READ_TTL_S = 30;
+const WBT_MAX_ANS = 120;
+const WBT_MAX_PTS = 600;
+let _wbtBusy = false;
+// (tests start each case from a fresh isolate)
+function wingbitsTestReset() {
+  _wbtBusy = false;
+}
+__name(wingbitsTestReset, "wingbitsTestReset");
+// The rows of a feedGuard last-good copy, or null when it is missing, too old
+// or unreadable.
+function wbtListRows(doc, now) {
+  if (!doc || typeof doc !== "object" || !(now - Number(doc.at) <= FEED_LASTGOOD_MAX_MS)) return null;
+  try {
+    const j = typeof doc.p === "string" ? JSON.parse(doc.p) : doc.p;
+    return Array.isArray(j) ? j : (j && Array.isArray(j.flights) ? j.flights : null);
+  } catch (e) { return null; }
+}
+__name(wbtListRows, "wbtListRows");
+// The Moncton movements in their window now: [{ key, dir, fl, sch, exp, from,
+// st, gate, far }]. cyqm.ca times are Moncton wall clock written as UTC
+// (yqmMonctonWallS); sch, exp and from are turned into real UTC seconds.
+function wbtLegs(arrRows, depRows, now) {
+  const wall = yqmMonctonWallS(now);
+  const off = wall - Math.floor(now / 1000);
+  const out = [];
+  const add = (rows, dir) => {
+    for (const f of (Array.isArray(rows) ? rows : [])) {
+      if (!f || typeof f.localTimestamp !== "number" || f.remembered === true) continue;
+      if (/cancel|divert/i.test(String(f.status || ""))) continue;
+      const fl = yqmSeenFlight(f);
+      if (!AC_FLIGHT_RE.test(fl)) continue;
+      const sch = f.localTimestamp, exp = yqmRowExpS(f);
+      const spans = dir === "A"
+        ? [[exp - WBT_ARR_BEFORE_S, exp + WBT_ARR_AFTER_S]]
+        : [[sch - WBT_DEP_BEFORE_S, sch + WBT_DEP_AFTER_S], [exp - WBT_DEP_BEFORE_S, exp + WBT_DEP_AFTER_S]];
+      if (!spans.some((s) => wall >= s[0] && wall <= s[1])) continue;
+      const key = `${dir}:${fl}:${sch - off}`;
+      if (out.some((l) => l.key === key)) continue;
+      out.push({ key, dir, fl, sch: sch - off, exp: exp - off,
+        from: Math.min(...spans.map((s) => s[0])) - off,
+        st: String(f.status || "").slice(0, 40), gate: String(f.gate || "").slice(0, 8),
+        far: String(f.airportCode || "").slice(0, 4) });
+    }
+  };
+  add(arrRows, "A");
+  add(depRows, "D");
+  return out;
+}
+__name(wbtLegs, "wbtLegs");
+// km east and north of the field (flat: well under 0.1% off within 40 km).
+function wbtXY(la, lo) {
+  const k = 6371 * Math.PI / 180;
+  return [(lo - WBT_ARP[1]) * k * Math.cos(WBT_ARP[0] * Math.PI / 180), (la - WBT_ARP[0]) * k];
+}
+__name(wbtXY, "wbtXY");
+// A point against the field: km from it, km to the nearer runway end and
+// which end (06 and 11 are the west ends), km off the extended 06/24 line.
+function wbtGeo(la, lo) {
+  let rw = Infinity, re = "";
+  for (const r of WBT_RUNWAYS) {
+    for (const e of [[r[0], r[1], r[2]], [r[3], r[4], r[5]]]) {
+      const d = liveKm(la, lo, e[1], e[2]);
+      if (d < rw) { rw = d; re = e[0]; }
+    }
+  }
+  const p = wbtXY(la, lo), a = wbtXY(WBT_RUNWAYS[0][1], WBT_RUNWAYS[0][2]), b = wbtXY(WBT_RUNWAYS[0][4], WBT_RUNWAYS[0][5]);
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const xt = Math.abs((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / Math.hypot(dx, dy);
+  const r2 = (v) => Math.round(v * 100) / 100;
+  return { km: r2(liveKm(la, lo, WBT_ARP[0], WBT_ARP[1])), rw: r2(rw), re, xt: r2(xt) };
+}
+__name(wbtGeo, "wbtGeo");
+function wbtNum(v) {
+  if (typeof v === "number") return isFinite(v) ? v : null;
+  if (typeof v === "string" && v.trim() !== "" && isFinite(Number(v))) return Number(v);
+  return null;
+}
+__name(wbtNum, "wbtNum");
+// og has no type in the published schema: true, 1 and "true" are on the
+// ground, false, 0 and "false" are not, anything else is unknown (null).
+function wbtGround(v) {
+  if (v === true || v === 1) return 1;
+  if (v === false || v === 0) return 0;
+  const s = String(v == null ? "" : v).trim().toLowerCase();
+  if (s === "true" || s === "1" || s === "ground") return 1;
+  if (s === "false" || s === "0") return 0;
+  return null;
+}
+__name(wbtGround, "wbtGround");
+// One Wingbits radius item, kept with its own short field names.
+function wbtAircraft(a) {
+  if (!a || typeof a !== "object") return null;
+  const la = wbtNum(a.la), lo = wbtNum(a.lo);
+  if (la == null || lo == null || Math.abs(la) > 90 || Math.abs(lo) > 180) return null;
+  const out = { h: String(a.h || "").trim().toLowerCase().slice(0, 8),
+    la: Math.round(la * 1e5) / 1e5, lo: Math.round(lo * 1e5) / 1e5 };
+  const f = String(a.f || "").trim().toUpperCase().slice(0, 10);
+  if (f) out.f = f;
+  // a barometric altitude may come as the word "ground" (readsb style)
+  if (typeof a.ab === "string" && a.ab.trim().toLowerCase() === "ground") out.ab = "ground";
+  for (const k of ["ab", "ag", "gs", "th", "br", "gr", "tr"]) {
+    if (out[k] != null) continue;
+    const v = wbtNum(a[k]);
+    if (v != null) out[k] = Math.round(v * 10) / 10;
+  }
+  const og = wbtGround(a.og);
+  out.og = og != null ? og : (out.ab === "ground" ? 1 : null);
+  for (const k of ["sq", "c", "t", "ra"]) {
+    if (a[k] != null && a[k] !== "") out[k] = String(a[k]).slice(0, 32);
+  }
+  return Object.assign(out, wbtGeo(la, lo));
+}
+__name(wbtAircraft, "wbtAircraft");
+// Seconds to pause after a 429: its Retry-After (seconds or a date), at
+// least a minute, else WBT_PAUSE_S.
+function wbtRetryAfterS(v, now) {
+  const s = String(v == null ? "" : v).trim();
+  let n = NaN;
+  if (/^\d+$/.test(s)) n = Number(s);
+  else if (s) { const t = Date.parse(s); if (!isNaN(t)) n = Math.ceil((t - now) / 1000); }
+  if (!isFinite(n)) return WBT_PAUSE_S;
+  return Math.min(WBT_PAUSE_MAX_S, Math.max(60, n));
+}
+__name(wbtRetryAfterS, "wbtRetryAfterS");
+// What FR24 already answered for one movement, from the copies the worker
+// keeps for its own lookups (read only, no FR24 call): { hex, cs, r, ans,
+// live, trk }.
+async function wbtFr24For(kv, leg, liveDoc, now) {
+  const get = async (k, type) => {
+    try { return await kv.get(k, type ? { type } : undefined); } catch (e) { return null; }
+  };
+  const out = { hex: [], cs: [] };
+  const add = (list, v) => { if (v && list.indexOf(v) < 0) list.push(v); };
+  const clean = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  // AC7664 is filed by FR24 as PB7664 or QK7664 too (acMemKeysFor)
+  const names = acMemKeysFor(leg.fl);
+  // the callsign and tail the /adsb/ answers kept for this number, within 12 h
+  const mem = await get(`acmem:v1:${leg.fl}`, "json");
+  let obs = null;
+  for (const o of (mem && Array.isArray(mem.obs) ? mem.obs : [])) {
+    if (o && typeof o.ts === "number" && Math.abs(o.ts - now) <= 12 * 3600000 && (!obs || o.ts > obs.ts)) obs = o;
+  }
+  if (obs) { add(out.cs, clean(obs.cs)); if (obs.r) out.r = clean(obs.r); }
+  // the last /adsb/ answer under each name and that callsign: the newest
+  let best = null;
+  for (const s of names.map((n) => "flight:" + n).concat(out.cs.map((c) => "callsign:" + c))) {
+    const g = await get(`adsbans:v1:${s}`, "json");
+    if (g && typeof g.at === "number" && typeof g.body === "string" && (!best || g.at > best.g.at)) best = { g, s };
+  }
+  if (best) {
+    let row = null;
+    try {
+      const j = JSON.parse(best.g.body);
+      row = (j && Array.isArray(j.ac) ? j.ac : []).find((r) => r && typeof r.lat === "number" && typeof r.lon === "number"
+        && adsbRowMatches("flight", leg.fl, { flight: r.flight, callsign: r.flight, reg: r.r })) || null;
+    } catch (e) { row = null; }
+    const a = { at: best.g.at, by: best.s };
+    if (!row) a.q = 1;
+    else {
+      const pos = wbtNum(row.seen_pos);
+      Object.assign(a, { hex: String(row.hex || "").toLowerCase().slice(0, 8), cs: clean(row.flight), r: clean(row.r),
+        ty: String(row.t || "").slice(0, 4), la: row.lat, lo: row.lon,
+        alt: row.alt_baro === "ground" ? "ground" : wbtNum(row.alt_baro),
+        gs: wbtNum(row.gs), trk: wbtNum(row.track), vr: wbtNum(row.baro_rate),
+        pt: pos != null ? best.g.at - Math.round(pos * 1000) : null }, wbtGeo(row.lat, row.lon));
+      add(out.hex, a.hex);
+      add(out.cs, a.cs);
+    }
+    out.ans = a;
+  }
+  // the Moncton landing note (arrivals): the row for this number nearest the
+  // expected time, within 3 hours
+  if (leg.dir === "A" && liveDoc && liveDoc.rows && typeof liveDoc.rows === "object") {
+    let pick = null;
+    for (const id of Object.keys(liveDoc.rows)) {
+      const r = liveDoc.rows[id];
+      if (!r || !(r.dn > 0)) continue;
+      if (names.indexOf(clean(r.fl)) < 0 && out.cs.indexOf(clean(r.cs)) < 0) continue;
+      const d = Math.abs(r.dn - leg.exp);
+      if (d <= 3 * 3600 && (!pick || d < pick.d)) pick = { d, id, r };
+    }
+    if (pick) {
+      out.live = { id: pick.id, fl: pick.r.fl || null, cs: pick.r.cs || null,
+        up: pick.r.up || null, dn: pick.r.dn, st: pick.r.st || 0 };
+      add(out.cs, clean(pick.r.cs));
+    }
+  }
+  // the flown track: points within 40 km from 30 minutes before the window
+  const ids = [];
+  for (const n of names) {
+    const id = await get(`trkix:v1:${n}`);
+    if (id && typeof id === "string") add(ids, id);
+  }
+  if (out.live) add(ids, String(out.live.id || "").replace(/[^A-Za-z0-9]/g, ""));
+  for (const id of ids.slice(0, 3)) {
+    const t = await get(`trk:v1:${id}`, "json");
+    if (!t || !Array.isArray(t.pts)) continue;
+    const pts = t.pts.filter((p) => Array.isArray(p) && p.length >= 4 && typeof p[0] === "number" && typeof p[1] === "number"
+      && p[3] >= leg.from - 1800 && liveKm(p[0], p[1], WBT_ARP[0], WBT_ARP[1]) <= WBT_RADIUS_KM);
+    if (!pts.length) continue;
+    out.trk = { id, f: t.f || null, pts, mv: t.mv || null };
+    break;
+  }
+  return out;
+}
+__name(wbtFr24For, "wbtFr24For");
+// Which movement a Wingbits aircraft is: the FR24 hex first, then a callsign
+// FR24 or the acmem record gave, then the digits of the number alone.
+function wbtTag(a, legs, fr) {
+  const tries = [
+    ["hex", (L, F) => !!a.h && F.hex.indexOf(a.h) >= 0],
+    ["cs", (L, F) => !!a.f && F.cs.indexOf(a.f) >= 0],
+    ["num", (L) => !!a.f && /^[A-Z]{3}\d/.test(a.f) && adsbRowMatches("flight", L.fl, { callsign: a.f })]
+  ];
+  for (const [mb, ok] of tries) {
+    for (let i = 0; i < legs.length; i++) {
+      if (ok(legs[i], fr[i] || { hex: [], cs: [] })) { a.m = legs[i].key; a.mb = mb; return a; }
+    }
+  }
+  return a;
+}
+__name(wbtTag, "wbtTag");
+// One hour of the log with this minute added. One sample per minute; per
+// movement the latest listing, every distinct FR24 answer, the latest
+// landing note and the track points by time.
+function wbtLogMerge(doc, hour, sample, legs, fr) {
+  const d = (doc && doc.v === 1 && Array.isArray(doc.s) && doc.legs && typeof doc.legs === "object")
+    ? doc : { v: 1, h: hour, s: [], legs: {} };
+  if (!d.s.some((s) => s && s.m === sample.m)) d.s.push(sample);
+  legs.forEach((L, i) => {
+    const F = fr[i] || {};
+    const cur = d.legs[L.key] || { dir: L.dir, fl: L.fl, sch: L.sch };
+    if (!Array.isArray(cur.ans)) cur.ans = [];
+    if (!cur.trk || typeof cur.trk !== "object") cur.trk = {};
+    Object.assign(cur, { exp: L.exp, st: L.st, gate: L.gate, far: L.far, seen: sample.at });
+    if (F.r) cur.r = F.r;
+    cur.hex = Array.from(new Set((cur.hex || []).concat(F.hex || [])));
+    cur.cs = Array.from(new Set((cur.cs || []).concat(F.cs || [])));
+    if (F.ans && !cur.ans.some((a) => a && a.at === F.ans.at)) cur.ans = cur.ans.concat([F.ans]).slice(-WBT_MAX_ANS);
+    if (F.live) cur.live = F.live;
+    if (F.trk) {
+      const t = cur.trk[F.trk.id] || { f: F.trk.f, pts: [] };
+      const have = new Set(t.pts.map((p) => p[3]));
+      t.pts = t.pts.concat(F.trk.pts.filter((p) => !have.has(p[3]))).sort((x, y) => x[3] - y[3]).slice(-WBT_MAX_PTS);
+      if (F.trk.mv) t.mv = F.trk.mv;
+      cur.trk[F.trk.id] = t;
+    }
+    d.legs[L.key] = cur;
+  });
+  return d;
+}
+__name(wbtLogMerge, "wbtLogMerge");
+async function wingbitsTestCron(event, env) {
+  const out = { ran: false, why: "" };
+  const now = Date.now();
+  const key = env && env.WINGBITS_KEY;
+  if (!key) { out.why = "nokey"; return out; }
+  if (!(now < Date.parse(String(env.WINGBITS_TEST_UNTIL || "")))) { out.why = "ended"; return out; }
+  const kv = env.FIDS_LIVE_FLIGHTS;
+  if (!kv) { out.why = "nokv"; return out; }
+  if (_wbtBusy) { out.why = "busy"; return out; }
+  _wbtBusy = true;
+  try { return await wbtRun(event, env, kv, key, now, out); } finally { _wbtBusy = false; }
+}
+__name(wingbitsTestCron, "wingbitsTestCron");
+async function wbtRun(event, env, kv, key, now, out) {
+  const read = (k) => kv.get(k, { type: "json", cacheTtl: WBT_READ_TTL_S });
+  const get = async (k) => { try { return await read(k); } catch (e) { return null; } };
+  const legs = wbtLegs(wbtListRows(await get("fg:v1:YQM:cyqm:arrivals"), now),
+    wbtListRows(await get("fg:v1:YQM:cyqm:departures"), now), now);
+  out.legs = legs.length;
+  if (!legs.length) { out.why = "nowindow"; return out; }
+  const pause = await get(WBT_PREFIX + "pause");
+  if (pause && Number(pause.until) > now) { out.why = "paused"; return out; }
+  // the cron minute names the day, the hour and the sample
+  const minute = Math.floor(Number((event && event.scheduledTime) || now) / 60000);
+  const day = new Date(minute * 60000).toISOString().slice(0, 10);
+  const nKey = `${WBT_PREFIX}n/${day}`;
+  let n;
+  // a counter that cannot be read is not zero: no call
+  try { n = await read(nKey); } catch (e) { out.why = "kv"; return out; }
+  n = (n && typeof n === "object") ? n : {};
+  const cap = Math.min(WBT_CAP_CEIL, Math.max(0, Math.floor(Number(env.WINGBITS_DAILY_CAP)) || 0));
+  const req = Number(n.req) || 0;
+  if (n.stop) { out.why = "stopped"; return out; }
+  if (req >= cap) { out.why = "cap"; return out; }
+  if (Number(n.last) >= minute) { out.why = "minute"; return out; }
+  // CLAIM FIRST: the call is counted before it is made, and counted as
+  // answered, so a clean answer needs no second write; any other outcome
+  // moves it from ok to err below.
+  const claim = Object.assign({}, n, { req: req + 1, ok: (Number(n.ok) || 0) + 1, err: Number(n.err) || 0, last: minute });
+  try { await kv.put(nKey, JSON.stringify(claim), { expirationTtl: WBT_TTL_S }); } catch (e) { out.why = "kv"; return out; }
+  out.ran = true;
+  let status = 0, list = null, retry = null;
+  try {
+    let signal;
+    try { signal = AbortSignal.timeout(WBT_TIMEOUT_MS); } catch (e) { signal = undefined; }
+    const r = await fetch(WBT_URL, { headers: { "x-api-key": key, "Accept": "application/json" }, signal });
+    status = r.status;
+    retry = r.headers.get("Retry-After");
+    const text = await r.text();
+    if (r.ok) {
+      try {
+        const j = JSON.parse(text);
+        list = Array.isArray(j) ? j : (j && Array.isArray(j.data) ? j.data : null);
+      } catch (e) { list = null; }
+    }
+  } catch (e) { status = 0; }
+  out.status = status;
+  if (!list) {
+    const http = Object.assign({}, n.http);
+    const sk = String(status || "fetch");
+    http[sk] = (Number(http[sk]) || 0) + 1;
+    const fix = Object.assign({}, claim, { ok: claim.ok - 1, err: claim.err + 1, http });
+    if (status === 401 || status === 402 || status === 403) fix.stop = status;
+    try { await kv.put(nKey, JSON.stringify(fix), { expirationTtl: WBT_TTL_S }); } catch (e) {}
+    if (status === 429) {
+      const s = wbtRetryAfterS(retry, now);
+      try { await kv.put(WBT_PREFIX + "pause", JSON.stringify({ at: now, until: now + s * 1000 }), { expirationTtl: s }); } catch (e) {}
+    }
+    console.log(`[WINGBITS] no answer: ${sk}`);
+  }
+  // FR24, read only, once the Wingbits answer is in (the same minute)
+  const liveDoc = legs.some((l) => l.dir === "A") ? await get(`${LIVE_KEY}YQM:arr`) : null;
+  const fr = [];
+  for (const L of legs) {
+    let F = null;
+    try { F = await wbtFr24For(kv, L, liveDoc, now); } catch (e) { F = null; }
+    fr.push(F || { hex: [], cs: [] });
+  }
+  const ac = [];
+  let hi = 0, far = 0;
+  for (const raw of (list || [])) {
+    const a = wbtAircraft(raw);
+    if (!a) continue;
+    if (a.km > WBT_RADIUS_KM) { far++; continue; }
+    const alt = typeof a.ab === "number" ? a.ab : a.ag;
+    if (a.og !== 1 && typeof alt === "number" && alt >= WBT_ALT_CEIL_FT) { hi++; continue; }
+    ac.push(wbtTag(a, legs, fr));
+  }
+  const sample = { m: minute * 60000, at: now, st: status, n: list ? list.length : null, far, hi,
+    legs: legs.map((l) => l.key), ac };
+  out.ac = ac.length;
+  // the hour log: read, add this minute, write once. A copy that cannot be
+  // read, or that lacks the minute claimed before this one in the same hour
+  // (a stale copy from another location, or a run that did not finish), is
+  // not written over: this minute goes to a key of its own.
+  const hour = new Date(minute * 60000).toISOString().slice(0, 13);
+  const lKey = `${WBT_PREFIX}log/${hour}`;
+  let doc, own = false;
+  try { doc = await read(lKey); } catch (e) { doc = null; own = true; }
+  const prev = (Number(n.last) || 0) * 60000;
+  if (!own && prev >= Date.parse(hour + ":00:00Z") && !(doc && Array.isArray(doc.s) && doc.s.some((x) => x && x.m === prev))) own = true;
+  const next = wbtLogMerge(own ? null : doc, hour, sample, legs, fr);
+  out.log = own ? `${lKey}-${minute}` : lKey;
+  try { await kv.put(out.log, JSON.stringify(next), { expirationTtl: WBT_TTL_S }); } catch (e) {}
+  return out;
+}
+__name(wbtRun, "wbtRun");
+// ═══════════════════════════════════════════════════════════════════════════
 // /osky/* — THE OPENSKY RELAY'S ROUTES (the "pull" design).
 //
 // OpenSky whitelists the one address its licensed account calls from, and a
@@ -16013,6 +16463,16 @@ var fids_proxy_default = {
   // Deliberately conservative: it only ever tops up to CEILING, never beyond,
   // so a bug here cannot drain the quota. Credits convert 1:1 from the plan's
   // API units, so the standing cost is a few thousand units a month.
+  //
+  // 2026-12-07 — THE ONE-MINUTE TRIGGER RUNS ONLY THE PRIVATE WINGBITS SAMPLE.
+  // wrangler.fids-proxy.jsonc schedules this every minute for one job:
+  // wingbitsTestCron (after arrSweepRun), the Moncton side-by-side test of the
+  // Wingbits API against stored FR24 answers. It is hard-capped
+  // (WINGBITS_DAILY_CAP a UTC day, never more than WBT_CAP_CEIL), stops by
+  // itself at WINGBITS_TEST_UNTIL, does nothing without the WINGBITS_KEY
+  // secret, and calls no other provider. The AeroDataBox routine below stays
+  // unreachable: the return right after the sampler comes first.
+  // tests/provider-ban.test.js holds both.
   async scheduled(event, env, ctx) {
     // ┌───────────────────────────────────────────────────────────────────────┐
     // │ DISABLED 2026-09-10 — THIS CRON WAS SPENDING MONEY ON AN UNAPPROVED   │
@@ -16035,7 +16495,11 @@ var fids_proxy_default = {
     // for RapidAPI under any circumstances. If flight-alert webhooks are ever
     // wanted again they have to be built on an APPROVED provider — today that
     // is Flightradar24 (FR24_KEY) — and with an agreed spend cap first.
-    console.log("[BALANCE] cron disabled 2026-09-10 — RapidAPI/AeroDataBox is not an approved provider");
+    //
+    // 2026-12-07 — the one-minute trigger runs ONLY the private Wingbits
+    // sample now. Its errors are caught here, and the return after it keeps
+    // everything below unreachable.
+    try { await wingbitsTestCron(event, env); } catch (e) { console.log(`[WINGBITS] error: ${e && e.message}`); }
     return;
     /* eslint-disable no-unreachable */
     const ADB = "https://aerodatabox.p.rapidapi.com";
@@ -16236,6 +16700,12 @@ export {
   yqmArrSweep,
   yqmArrSweepLegs,
   yqmArrSweepReset,
+  wingbitsTestCron,
+  wingbitsTestReset,
+  wbtLegs,
+  wbtGeo,
+  wbtAircraft,
+  wbtRetryAfterS,
   yqmMonctonWallS,
   acFeedIndexRows,
   acFeedPick,
