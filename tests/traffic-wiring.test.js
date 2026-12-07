@@ -240,3 +240,19 @@ test('a narrow screen gets a header made for its width; the wall banner is kept 
   // mark ran into the name, so the box is the limit
   assert.ok(CSS.includes('body[data-page="traffic"] .trf-logo .full-logo {\n  min-width: 0;\n  min-height: 0;\n  max-width: 100%;\n  max-height: 100%;'));
 });
+
+test('a plane fades from the end of its carry, so one last heard while the page was hidden is not shown again', () => {
+  assert.ok(JS.includes('if (nowS - p.fix.t >= capS) p.out = Math.min(nowS, p.fix.t + capS);'));
+  assert.ok(JS.includes('var capS = num(p.capS) ? Math.min(Math.max(p.capS, LOW_HOLD_S), DR_CAP_S) : DR_CAP_S;'));
+});
+
+test('a dropped plane leaves its memo; a new plane of the same id starts from it', () => {
+  assert.ok(/function dropPlane\(p\) \{\s+var nowS = Date\.now\(\) \/ 1000;\s+var memo = histMemo\(p, nowS, S\.ref\);\s+if \(memo\) S\.recent\[p\.id\] = memo;/.test(JS));
+  assert.ok(JS.includes('hist: histFromMemo(memo, nowS)'));
+  assert.ok(JS.includes('if (!(recvS < S.recent[id].until)) delete S.recent[id];'), 'old memos are pruned');
+});
+
+test('the banner clock of the traffic screen is the baggage banner clock, at boot and on every tick', () => {
+  const body = fnBody('updateDedicatedTimeOnly');
+  assert.ok(body.includes("if (screenType === 'baggage' || screenType === 'traffic') {"));
+});

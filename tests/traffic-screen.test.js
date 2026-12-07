@@ -220,6 +220,50 @@ test('a plane that climbs away from a landing reads Nearby for five minutes', ()
   assert.equal(h.end, null);
 });
 
+test('a plane dropped on a final and back within ten minutes is the same flight: Nearby while it climbs away, never Taking off', () => {
+  const ctx = (s) => ({ ref: REF, ends: ENDS, nowS: s });
+  const h = {};
+  T.stateWord(onFinal24(5), h, ctx(0));
+  assert.equal(h.last, 'landing');
+  const fin = onFinal24(3);
+  const memo = T.histMemo({ hist: h, state: 'landing', fix: { lat: fin.lat, lon: fin.lon, alt: fin.alt } }, 10, REF);
+  assert.ok(memo && memo.wasLanding && memo.sawArr);
+  // the go-around is heard again 100 s later, climbing straight out over the
+  // field as the route calls a departure
+  const up = { lat: RWY24.thr[0] - 0.012, lon: RWY24.thr[1] - 0.016, trk: RWY24.course, alt: 2200, vs: 1500, ph: 'dep' };
+  assert.equal(T.stateWord(up, T.histFromMemo(memo, 110), ctx(110)), 'nearby');
+  assert.equal(T.stateWord(up, {}, ctx(110)), 'takingoff', 'with nothing kept it would read as a take-off');
+  // back descending instead: its own word, not held to Nearby
+  assert.equal(T.stateWord(onFinal24(4), T.histFromMemo(memo, 60), ctx(60)), 'landing');
+  // ten minutes on, the memo is not used
+  assert.deepEqual(plain(T.histFromMemo(memo, 10 + 601)), {});
+  // an arriving plane dropped low near the field counts as a final too
+  const low = T.histMemo({ hist: { sawArr: true }, state: 'arriving', fix: { lat: fin.lat, lon: fin.lon, alt: 1500 } }, 0, REF);
+  assert.equal(low.wasLanding, true);
+  // a plane that only passed by leaves nothing
+  assert.equal(T.histMemo({ hist: {}, state: 'nearby', fix: { lat: REF[0], lon: REF[1], alt: 5000 } }, 0, REF), null);
+  assert.equal(T.histMemo(null, 0, REF), null);
+});
+
+test('a low plane that is not landing is carried no closer than 400 m to the runway end it flies toward', () => {
+  const p = onFinal24(2);
+  const fix = { lat: p.lat, lon: p.lon, trk: RWY24.course, gs: 130, alt: 1200, vs: -600, t: 0 };
+  const s = T.lowCarryS(fix, ENDS);
+  assert.ok(Math.abs(s - 1600 / (130 * 1852 / 3600)) < 1.5, 'about 1.6 km at 130 kt: ' + s);
+  const at = T.drPos(fix, 60, s);
+  assert.ok(km([at.lat, at.lon], RWY24.thr) * 1000 >= 395, 'held 400 m out');
+  assert.equal(T.lowCarryS(Object.assign({}, fix, { alt: 2500 }), ENDS), null, 'higher up: the usual carry');
+  assert.equal(T.lowCarryS(Object.assign({}, fix, { vs: 900 }), ENDS), null, 'climbing away');
+  const far = dest(RWY24.thr, RWY24.course + 180, 8);
+  assert.equal(T.lowCarryS(Object.assign({}, fix, { lat: far[0], lon: far[1] }), ENDS), null, 'far from every end');
+  const inside = T.lowCarryS(Object.assign({}, fix, { lat: RWY24.thr[0], lon: RWY24.thr[1] }), ENDS);
+  assert.equal(inside, 0, 'over the end itself: not carried at all');
+  const mid = dest(RWY24.thr, RWY24.course, 0.8);
+  assert.equal(T.lowCarryS(Object.assign({}, fix, { lat: mid[0], lon: mid[1] }), ENDS), 0, 'over the runway: not carried along it');
+  const short = dest(RWY24.thr, RWY24.course + 180, 0.3);
+  assert.equal(T.lowCarryS(Object.assign({}, fix, { lat: short[0], lon: short[1] }), ENDS), 0, '300 m before the end');
+});
+
 test('taking off: a departure near the airport, low and climbing, that never arrived; else departing', () => {
   const ctx = { ref: REF, ends: ENDS, nowS: 0 };
   const up = (o) => Object.assign({ lat: REF[0] + 0.02, lon: REF[1] + 0.02, trk: 42, alt: 1500, vs: 1800, ph: 'dep' }, o);
@@ -358,7 +402,7 @@ test('a flight is due: an arrival from 10 minutes past to 20 ahead, a departure 
 
 test('a callsign names the one flight of the board it flies, near its time, and never in the demo', () => {
   const now = Date.UTC(2026, 11, 7, 15, 0);
-  const pb = { flight: 'PB923', airline: 'PB', dest: 'Halifax', _locIata: 'YHZ', _sortTs: now + 10 * 60000 };
+  const pb = { flight: 'PB923', airline: 'PB', origin: 'Halifax', _locIata: 'YHZ', _sortTs: now + 10 * 60000 };
   assert.ok(T.rowCallsigns(pb).includes('PVL923'));
   const rows = { arr: [pb], dep: [] };
   const m = T.matchRow('PVL923', 'arr', rows, now, false);
@@ -381,12 +425,17 @@ test('what a plane is called: its flight when matched, its airline by name, else
   assert.equal(T.airlineOf('JZA7995').fam, 'AC');
   for (const cs of ['N123AB', 'CGABC', 'C-GABC', 'XYZ123', '', null, 'ACA']) assert.equal(T.airlineOf(cs), null, String(cs));
   const now = Date.now();
-  const row = { flight: 'PB 923', airline: 'PB', dest: 'Halifax', _locIata: 'YHZ', _sortTs: now };
+  // an arrival row holds its place in origin, a departure row in dest (mapADB)
+  const row = { flight: 'PB 923', airline: 'PB', origin: 'Halifax', _locIata: 'YHZ', _sortTs: now };
   const lab = T.labelFor({ cs: 'PVL923' }, { row, kind: 'arr' });
   assert.equal(lab.flight, 'PB923');
   assert.equal(lab.kind, 'arr');
   assert.equal(lab.city, 'Halifax');
   assert.equal(lab.iata, 'YHZ');
+  const noCode = T.labelFor({ cs: 'PVL923' }, { row: { flight: 'PB923', airline: 'PB', origin: 'Deer Lake', _sortTs: now }, kind: 'arr' });
+  assert.equal(noCode.city, 'Deer Lake', 'a place with no code still says where from');
+  const dep = T.labelFor({ cs: 'JZA7995' }, { row: { flight: 'AC7995', airline: 'AC', dest: 'Montreal', origin: 'Moncton', _locIata: 'YUL', _sortTs: now }, kind: 'dep' });
+  assert.equal(dep.city, 'Montreal', 'a departure: where to');
   assert.ok(lab.name && !/^[A-Z0-9]{2,3}$/.test(lab.name), 'a name, not a code: ' + lab.name);
   assert.deepEqual(plain(T.labelFor({ cs: 'UAL934' }, null)), { name: T.airlineOf('UAL934').name });
   assert.deepEqual(plain(T.labelFor({ cat: 'A1' }, null)), { word: 'trafficSmallPlane' });

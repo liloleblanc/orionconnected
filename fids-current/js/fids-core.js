@@ -9807,10 +9807,12 @@ function updateDedicatedTimeOnly() {
   }
   const banClock = document.getElementById('dedicatedBannerClock');
   const bidsDate = document.getElementById('bidsBannerDate');
-  if (screenType === 'baggage') {
+  if (screenType === 'baggage' || screenType === 'traffic') {
     // BIDS banner clock matches the FIDS board
     // — shared helpers for label / dual time /
     // bilingual date, plus the analog hands.
+    // v24212 — the air traffic screen wears the same banner, so the same
+    // clock: it read 9:41AM at boot and 09:41 AM from the first tick.
     if (banClock) banClock.textContent = _ocClockTime1(now, tz);
     if (bidsDate) bidsDate.innerHTML = _ocClockDate(now, tz);
   } else {

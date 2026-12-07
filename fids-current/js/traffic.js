@@ -63,6 +63,15 @@
   var FINAL_OUT_KM = 3.0, FINAL_NEAR_KM = 9;
   var FINAL_ENTER_MS = 4000, FINAL_HOLD_MS = 12000, SHOT_STABLE_MS = 20000;
   var LAND_STOP_M = 400, LAND_FADE_BY_S = 28.5;
+  // a plane that is not landing, low and near a runway end, is carried no
+  // closer than 400 m to that end (the same stop as a landing): never along
+  // the runway
+  var LOW_ALT_FT = 1500, LOW_NEAR_KM = 5;
+  // such a plane is held there and faded once its last position is 12 s old
+  // (never sooner: positions come every 5 to 10 s, and a plane must not blink)
+  var LOW_HOLD_S = 12;
+  // what a dropped plane leaves behind for ten minutes (histMemo)
+  var MEMO_S = 600;
   var STATE_ORDER = { landing: 0, takingoff: 1, arriving: 2, departing: 3, nearby: 4 };
   var STATE_KEY = { landing: 'trafficLanding', takingoff: 'trafficTakingOff', arriving: 'trafficArriving', departing: 'trafficDeparting', nearby: 'trafficNearby' };
   // the type codes of the register that name the series in their second
@@ -286,7 +295,8 @@
       var d = ctx.ref ? kmBetween(ctx.ref, [pl.lat, pl.lon]) : Infinity;
       raw = (d <= 12 && pl.alt <= 4000 && num(pl.vs) && pl.vs >= 300 && !hist.sawArr) ? 'takingoff' : 'departing';
     } else raw = 'nearby';
-    if (hist.last === 'landing' && num(pl.vs) && pl.vs > 500) hist.goUntil = nowS + 300;
+    var wasLanding = hist.last === 'landing' || (num(hist.landedUntil) && nowS < hist.landedUntil);
+    if (wasLanding && num(pl.vs) && pl.vs > 500) hist.goUntil = nowS + 300;
     if (hist.goUntil && nowS < hist.goUntil) { raw = 'nearby'; end = null; }
     if (raw === 'arriving' || raw === 'landing') hist.sawArr = true;
     if (!hist.last) { hist.last = raw; hist.cand = null; hist.n = 0; }
@@ -297,6 +307,61 @@
     } else { hist.cand = null; hist.n = 0; }
     hist.end = hist.last === 'landing' ? (end || hist.end || null) : null;
     return hist.last;
+  }
+
+  // A plane is dropped when it fades. If the same plane is back within ten
+  // minutes (a go-around climbs back above the height floor of the route
+  // a minute or two later), it is read as the same flight: no Taking off for
+  // a plane that was arriving, and Nearby while it climbs away from a final.
+  // ref: the airport. Returns null when there is nothing to keep.
+  function histMemo(p, nowS, ref) {
+    var h = (p && p.hist) || {};
+    var f = (p && p.fix) || {};
+    var low = num(f.alt) && f.alt <= 3000 && num(f.lat) && num(f.lon) && !!ref && kmBetween(ref, [f.lat, f.lon]) <= 15;
+    var wasLanding = !!p && (p.state === 'landing' || (p.state === 'arriving' && low));
+    if (!h.sawArr && !wasLanding) return null;
+    return { sawArr: true, wasLanding: wasLanding, until: nowS + MEMO_S };
+  }
+  function histFromMemo(m, nowS) {
+    var h = {};
+    if (!m || !(nowS < m.until)) return h;
+    if (m.sawArr) h.sawArr = true;
+    if (m.wasLanding) h.landedUntil = m.until;
+    return h;
+  }
+  // Within 300 m of the centreline of a runway end, from 400 m before it to
+  // 400 m past its far end.
+  function overRunway(fix, e) {
+    var dN = (fix.lat - e.thr[0]) * 111195;
+    var dE = (fix.lon - e.thr[1]) * 111195 * Math.cos(e.thr[0] * RAD);
+    var c = e.course * RAD;
+    var along = dE * Math.sin(c) + dN * Math.cos(c);
+    var cross = Math.abs(dE * Math.cos(c) - dN * Math.sin(c));
+    var len = kmBetween(e.thr, e.far) * 1000;
+    return cross <= 300 && along >= -LAND_STOP_M && along <= len + LAND_STOP_M;
+  }
+  // How long a plane that is not landing may be carried from its last
+  // position before it would come within 400 m of a runway end it is low and
+  // flying toward; null when there is no such end. ends: runwayEnds.
+  function lowCarryS(fix, ends) {
+    if (!fix || !num(fix.alt) || fix.alt > LOW_ALT_FT || !num(fix.lat) || !num(fix.lon)) return null;
+    if (num(fix.vs) && fix.vs > 300) return null;   // climbing away: a departure
+    var kt = num(fix.gs) && fix.gs > 0 ? fix.gs : 120;
+    var best = null;
+    // over a runway, or within 400 m of an end of it: not carried at all
+    for (var j = 0; j < (ends || []).length; j++) {
+      if (ends[j] && ends[j].thr && ends[j].far && overRunway(fix, ends[j])) return 0;
+    }
+    for (var i = 0; i < (ends || []).length; i++) {
+      var e = ends[i];
+      if (!e || !e.thr) continue;
+      var d = kmBetween([fix.lat, fix.lon], e.thr);
+      if (d > LOW_NEAR_KM) continue;
+      if (num(fix.trk) && angDiff(fix.trk, bearing([fix.lat, fix.lon], e.thr)) > 90) continue;   // flying away from it
+      var s = Math.max(0, d * 1000 - LAND_STOP_M) / (kt * 1852 / 3600);
+      if (best === null || s < best) best = s;
+    }
+    return best;
   }
 
   // ── the camera ─────────────────────────────────────────────────────────
@@ -450,7 +515,10 @@
   function labelFor(pl, match) {
     if (match && match.row) {
       var r = match.row;
-      return { name: rowAirlineName(r), flight: String(r.flight || '').replace(/\s+/g, ''), kind: match.kind, city: r.dest || '', iata: r._locIata || '' };
+      // the place is the origin on an arrival row and the destination on a
+      // departure row (mapADB)
+      var city = match.kind === 'arr' ? (r.origin || '') : (r.dest || '');
+      return { name: rowAirlineName(r), flight: String(r.flight || '').replace(/\s+/g, ''), kind: match.kind, city: city, iata: r._locIata || '' };
     }
     var a = pl && pl.cs ? airlineOf(pl.cs) : null;
     if (a) return { name: a.name };
@@ -639,8 +707,11 @@
 
   // ── one plane on the map ───────────────────────────────────────────────
   function newPlane(q, fix, nowS) {
-    var p = { id: q.id, fix: fix, q: q, hist: {}, state: '', match: null, born: nowS, out: 0, misses: 0,
-      hdg: null, bank: 0, err: null, drawn: null, landing: null, spec: null, specKey: '' };
+    var memo = S && S.recent ? S.recent[q.id] : null;
+    if (memo && S) delete S.recent[q.id];
+    var p = { id: q.id, fix: fix, q: q, hist: histFromMemo(memo, nowS), state: '', match: null, born: nowS, out: 0, misses: 0,
+      hdg: null, bank: 0, err: null, drawn: null, landing: null, spec: null, specKey: '', capS: null };
+    p.capS = lowCarryS(fix, S ? S.ends : null);
     return p;
   }
   function ensureMarker(p) {
@@ -672,6 +743,9 @@
     inner.style.opacity = '0'; tin.style.opacity = '0';
   }
   function dropPlane(p) {
+    var nowS = Date.now() / 1000;
+    var memo = histMemo(p, nowS, S.ref);
+    if (memo) S.recent[p.id] = memo;
     try { if (p.marker) S.map.removeLayer(p.marker); } catch (e) {}
     try { if (p.tag) S.map.removeLayer(p.tag); } catch (e) {}
     delete S.planes[p.id];
@@ -723,6 +797,7 @@
         p.fix = { lat: q.lat, lon: q.lon, trk: q.trk, gs: q.gs, alt: q.alt, vs: q.vs, t: t, trkPrev: p.fix.trk, tPrev: p.fix.t };
         p.q = q;
         p.out = 0;
+        p.capS = lowCarryS(p.fix, S.ends);
         var tgt = drPos(p.fix, recvS);
         var errKm = was ? kmBetween([was.lat, was.lon], [tgt.lat, tgt.lon]) : 0;
         p.err = (was && errKm <= SNAP_KM) ? { dLat: was.lat - tgt.lat, dLon: was.lon - tgt.lon, at: recvS } : null;
@@ -739,12 +814,15 @@
     Object.keys(S.planes).forEach(function (id) {
       if (!seen[id]) S.planes[id].misses++;
     });
+    Object.keys(S.recent).forEach(function (id) {
+      if (!(recvS < S.recent[id].until)) delete S.recent[id];
+    });
   }
 
   // where the plane is drawn now (with what is left of a correction)
   function targetPos(p, nowS) {
     if (p.landing) return landingPath(p.fix, p.landing, nowS);
-    return drPos(p.fix, nowS, DR_CAP_S + FADE_OUT_S);
+    return drPos(p.fix, nowS, num(p.capS) ? Math.min(p.capS, DR_CAP_S + FADE_OUT_S) : DR_CAP_S + FADE_OUT_S);
   }
   function drawnPos(p, nowS) {
     var t = targetPos(p, nowS);
@@ -771,7 +849,13 @@
       var pos = drawnPos(p, nowS);
       // fade out at the end of the carry, or after two answers without it;
       // a landing plane fades on its own path
-      if (!p.landing && !p.out && (nowS - p.fix.t >= DR_CAP_S || p.misses >= 2)) p.out = nowS;
+      // (timed from the end of the carry, so a plane last heard while the
+      // page was hidden is gone at once, not shown again at full strength)
+      if (!p.landing && !p.out) {
+        var capS = num(p.capS) ? Math.min(Math.max(p.capS, LOW_HOLD_S), DR_CAP_S) : DR_CAP_S;
+        if (nowS - p.fix.t >= capS) p.out = Math.min(nowS, p.fix.t + capS);
+        else if (p.misses >= 2) p.out = nowS;
+      }
       var op = clamp((nowS - p.born) / FADE_IN_S, 0, 1);
       if (p.out) op *= clamp(1 - (nowS - p.out) / FADE_OUT_S, 0, 1);
       if (p.landing) op *= num(pos.op) ? pos.op : 1;
@@ -1050,7 +1134,7 @@
     if (photo && photo.bounds) idle = [(photo.bounds[0][0] + photo.bounds[1][0]) / 2, (photo.bounds[0][1] + photo.bounds[1][1]) / 2];
     S = { ap: code, demo: !!opts.demo, ref: list[code].ref, idle: idle, planes: {}, fails: 0, errors: 0, st: '', next: null,
       ends: runwayEnds(typeof AIRPORT_RUNWAYS !== 'undefined' ? AIRPORT_RUNWAYS[code] : (root.AIRPORT_RUNWAYS || {})[code]),
-      shot: null, raf: 0, busy: false, pollT: 0, listDirty: true,
+      shot: null, raf: 0, busy: false, pollT: 0, listDirty: true, recent: {},
       onReady: typeof opts.onReady === 'function' ? opts.onReady : null, readyDone: false, readyT: 0 };
     if (!build(code)) { S = null; return null; }
     // the loader never stays more than a few seconds for the tiles
@@ -1080,6 +1164,9 @@
     isLanding: isLanding,
     landingPath: landingPath,
     stateWord: stateWord,
+    histMemo: histMemo,
+    histFromMemo: histFromMemo,
+    lowCarryS: lowCarryS,
     pickShot: pickShot,
     pollDelay: pollDelay,
     movementDue: movementDue,

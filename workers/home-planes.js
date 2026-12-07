@@ -64,14 +64,17 @@ export const RX_PUSH_SHA256 = '2bfdb52a84cdc8ab09aa45678873b3164b5f817ebc497ffa3
 const RX_PAGE_KEY = 'rx/page.html';
 const RX_NOW_KEY = 'rx/now.json';
 const RX_WATCH_KEY = 'rx/watch';
+// The air traffic screen notes itself in its own key, so it never hides the
+// map: the map asks for the fast pace and must keep it while both are open.
+const RX_WATCH_TRAFFIC_KEY = 'rx/watch-traffic';
 const RX_PUSH_MAX = 256 * 1024;
 const RX_PAGE_MAX = 512 * 1024;
 const RX_WATCHED_MS = 180 * 1000;
 const RX_MARK_EVERY_MS = 60 * 1000;
 const RX_PACE_WATCHED = 3;
 const RX_PACE_IDLE = 30;
-// A board's air traffic screen is watching (rx/watch written by rxTraffic,
-// below, with customMetadata by: traffic): one push every 5 s is enough there.
+// A board's air traffic screen is watching (rx/watch-traffic written by
+// rxTraffic, below) and the map is not: one push every 5 s is enough there.
 const RX_PACE_TRAFFIC = 5;
 
 const RX_CSP = [
@@ -192,7 +195,7 @@ async function rxPush(request, path, env) {
   if (!bucket) return rxReply(503, 'No storage');
   try {
     if (method === 'DELETE') {
-      await bucket.delete([RX_PAGE_KEY, RX_NOW_KEY, RX_WATCH_KEY]);
+      await bucket.delete([RX_PAGE_KEY, RX_NOW_KEY, RX_WATCH_KEY, RX_WATCH_TRAFFIC_KEY]);
       return rxReply(204);
     }
     const body = await rxBody(request, isPush ? RX_PUSH_MAX : RX_PAGE_MAX);
@@ -214,15 +217,16 @@ async function rxPush(request, path, env) {
       && typeof snap.now === 'number' && Number.isFinite(snap.now) && Array.isArray(snap.aircraft);
     if (!ok) return rxReply(400, 'Bad snapshot');
     await bucket.put(RX_NOW_KEY, text, { httpMetadata: { contentType: 'application/json' } });
-    let watchedAt = NaN;
-    let watch = null;
-    try {
-      watch = await bucket.head(RX_WATCH_KEY);
-      if (watch && watch.uploaded) watchedAt = new Date(watch.uploaded).getTime();
-    } catch (e) { /* no answer: the slow pace */ }
-    const watched = Date.now() - watchedAt <= RX_WATCHED_MS;
-    const byTraffic = !!(watch && watch.customMetadata && watch.customMetadata.by === 'traffic');
-    const pace = watched ? (byTraffic ? RX_PACE_TRAFFIC : RX_PACE_WATCHED) : RX_PACE_IDLE;
+    // The map first (the fast pace); the air traffic screen is asked only
+    // when the map is not watching.
+    const fresh = async (key) => {
+      try {
+        const o = await bucket.head(key);
+        return !!(o && o.uploaded) && Date.now() - new Date(o.uploaded).getTime() <= RX_WATCHED_MS;
+      } catch (e) { return false; }   // no answer: as if not watched
+    };
+    const pace = (await fresh(RX_WATCH_KEY)) ? RX_PACE_WATCHED
+      : (await fresh(RX_WATCH_TRAFFIC_KEY)) ? RX_PACE_TRAFFIC : RX_PACE_IDLE;
     return new Response(JSON.stringify({ pace }), {
       status: 200,
       headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -307,7 +311,7 @@ async function rxBody(request, max) {
 // every day at 08:00 UTC.
 //
 // A live answer with a plane to show (or a screen that says a movement is
-// due, ?w=1) notes in rx/watch, at most once a minute per isolate, that the
+// due, ?w=1) notes in rx/watch-traffic, at most once a minute per isolate, that the
 // screen is watching: the next pushes then come every 5 s (RX_PACE_TRAFFIC).
 // A HEAD never notes it.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -358,7 +362,7 @@ function rxTrafficMark(bucket, ctx) {
   if (now - rxTrafficMarkedAt < RX_MARK_EVERY_MS) return null;
   rxTrafficMarkedAt = now;
   const write = Promise.resolve()
-    .then(() => bucket.put(RX_WATCH_KEY, new Date(now).toISOString(), { customMetadata: { by: 'traffic' } }))
+    .then(() => bucket.put(RX_WATCH_TRAFFIC_KEY, new Date(now).toISOString()))
     .catch(() => {});
   if (ctx && typeof ctx.waitUntil === 'function') {
     ctx.waitUntil(write);

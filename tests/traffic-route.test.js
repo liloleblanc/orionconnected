@@ -271,11 +271,11 @@ test('HEAD answers the same status and headers with no body, and never notes a w
     assert.equal(r.headers.get('Cache-Control'), 'no-store');
     assert.equal(await r.text(), '');
     await settle();
-    assert.equal(bucket.count('put', 'rx/watch'), 0);
+    assert.equal(bucket.count('put', 'rx/watch-traffic'), 0);
     const g = await ask(env, ctx, '?w=1');
     assert.equal(g.status, 200);
     await settle();
-    assert.equal(bucket.count('put', 'rx/watch'), 1, 'the GET after it does');
+    assert.equal(bucket.count('put', 'rx/watch-traffic'), 1, 'the GET after it does');
   });
 });
 
@@ -421,13 +421,13 @@ test('a position up to 30 s old is shown and 31 s is not; up to 60 s it still co
     assert.deepEqual(j.planes, []);
     assert.equal(j.next, 10);
     await s.settle();
-    assert.equal(s.bucket.count('put', 'rx/watch'), 1, '60 s: a candidate, so the watch note');
+    assert.equal(s.bucket.count('put', 'rx/watch-traffic'), 1, '60 s: a candidate, so the watch note');
     clock.add(61000);
     s = setup();
     s.bucket.seed(snap([inbound(8, 240, 2500, { seen: 61 })]));
     await ask(s.env, s.ctx);
     await s.settle();
-    assert.equal(s.bucket.count('put', 'rx/watch'), 0, '61 s: nothing at all');
+    assert.equal(s.bucket.count('put', 'rx/watch-traffic'), 0, '61 s: nothing at all');
     const p = (await shown([inbound(8, 240, 2500, { seen: 12.4 })], '', 3))[0];
     assert.equal(p.ago, 15);
   });
@@ -545,32 +545,31 @@ test('the key: 32 random bytes made once at rx/traffic-key and read back, then k
 });
 
 // ── the watch note and the push pace ──────────────────────────────────────
-test('the watch note: by traffic, only for a live list with traffic near or w=1, at most once a minute', async () => {
+test('the watch note: its own key, only for a live list with traffic near or w=1, at most once a minute', async () => {
   await onClock(async (clock) => {
     const { env, bucket, ctx, settle } = setup();
     // nothing near and no w=1: no note
     bucket.seed(snap([plane({ km: 50, brg: 90, alt: 37000, trk: 270 })]));
     await ask(env, ctx);
     await settle();
-    assert.equal(bucket.count('put', 'rx/watch'), 0);
+    assert.equal(bucket.count('put', 'rx/watch-traffic'), 0);
     // nothing near but a movement is due
     await ask(env, ctx, '?w=1');
     await settle();
-    assert.equal(bucket.count('put', 'rx/watch'), 1);
-    const put = bucket.calls.find((c) => c[0] === 'put' && c[1] === 'rx/watch');
-    assert.deepEqual(put[2], { customMetadata: { by: 'traffic' } });
-    assert.equal(new TextDecoder().decode(bucket.store.get('rx/watch').bytes), new Date(clock.now()).toISOString());
+    assert.equal(bucket.count('put', 'rx/watch-traffic'), 1);
+    assert.equal(bucket.count('put', 'rx/watch'), 0, 'never the map key');
+    assert.equal(new TextDecoder().decode(bucket.store.get('rx/watch-traffic').bytes), new Date(clock.now()).toISOString());
     // a minute holds the next one back
     clock.add(59000);
     bucket.seed(snap([inbound(8, 240, 2500)]));
     await ask(env, ctx);
     await settle();
-    assert.equal(bucket.count('put', 'rx/watch'), 1);
+    assert.equal(bucket.count('put', 'rx/watch-traffic'), 1);
     clock.add(1000);
     bucket.seed(snap([inbound(8, 240, 2500)]));
     await ask(env, ctx);
     await settle();
-    assert.equal(bucket.count('put', 'rx/watch'), 2);
+    assert.equal(bucket.count('put', 'rx/watch-traffic'), 2);
     // stale, off, none: never
     clock.add(61000);
     bucket.seed(snap([inbound(8, 240, 2500)]), 80);
@@ -580,7 +579,7 @@ test('the watch note: by traffic, only for a live list with traffic near or w=1,
     bucket.store.delete('rx/now.json');
     await ask(env, ctx, '?w=1');
     await settle();
-    assert.equal(bucket.count('put', 'rx/watch'), 2);
+    assert.equal(bucket.count('put', 'rx/watch-traffic'), 2);
   });
 });
 
@@ -604,6 +603,34 @@ test('the push pace: 5 s while a traffic screen watched, 3 s while the map did, 
     assert.deepEqual(await pushIt(), { pace: 3 }, 'the map, after it');
     clock.add(181000);
     assert.deepEqual(await pushIt(), { pace: 30 });
+  }));
+});
+
+test('the push pace: the map keeps 3 s when a traffic screen notes itself after it', async () => {
+  const w = await site();
+  await withStandIn(() => onClock(async (clock) => {
+    const { env, bucket, ctx, settle } = setup();
+    const key = 'Bearer ' + STAND_IN;
+    const pushIt = async () => (await w.fetch(new Request('https://fids.example.workers.dev/rx/push', {
+      method: 'POST', headers: { Authorization: key, 'Content-Type': 'application/json' }, body: JSON.stringify(snap([inbound(8, 240, 2500)])),
+    }), env, ctx)).json();
+    assert.deepEqual(await pushIt(), { pace: 30 }, 'a list to show, nobody watching');
+    // the map first, then the traffic screen a few seconds later
+    await w.fetch(new Request('https://adsb.orionconnected.com/now.json'), env, ctx);
+    await settle();
+    clock.add(5000);
+    await ask(env, ctx);
+    await settle();
+    assert.equal(bucket.count('put', 'rx/watch-traffic'), 1, 'the traffic screen noted itself');
+    clock.add(2000);
+    assert.deepEqual(await pushIt(), { pace: 3 }, 'still the map pace');
+    // the map closes: once its note is old, the traffic pace
+    clock.add(60000);
+    assert.deepEqual(await pushIt(), { pace: 3 }, 'the map note is a minute old');
+    await ask(env, ctx);
+    await settle();
+    clock.add(120000);
+    assert.deepEqual(await pushIt(), { pace: 5 }, 'the traffic screen alone');
   }));
 });
 
