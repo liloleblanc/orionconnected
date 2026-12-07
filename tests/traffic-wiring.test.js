@@ -61,21 +61,45 @@ test('the page: the baggage page with its board hidden, the screen stylesheet an
   }
   // the head hides the board before any stylesheet arrives
   assert.ok(PAGE.includes('body[data-page="traffic"] #mobileView { display: none !important; }'));
-  // its own boot: the airport list, the screen type, the menu, the live or demo flights, then the screen
+  // its own boot: the airport list, the screen type, the menu, then the screen (which takes the
+  // loader down when its map is drawn), and only then the live or demo flights, which name the planes
   const boot = PAGE.slice(PAGE.indexOf('THE AIR TRAFFIC SCREEN (js/traffic.js)'));
   const order = ["window.FIDS_TRAFFIC_AIRPORTS || {})[tap]", "screenType = 'traffic';", '_restoreApLangs()', "_menuSyncDisplay('traffic')",
-    'await fetchLive()', 'loadDemo()', 'window.FidsTraffic.start(tap, { demo: startMode === \'demo\' })', '_fidsHideLoader()'];
+    "window.FidsTraffic.start(tap, { demo: startMode === 'demo', onReady: _fidsHideLoader })", 'if (!_trf) _fidsHideLoader();',
+    'await fetchLive()', 'loadDemo()', 'window.FidsTraffic.refreshBanner()'];
   let last = -1;
   for (const s of order) {
     const i = boot.indexOf(s);
     assert.ok(i > last, s + ' in order');
     last = i;
   }
+  // the screen calls the page back once, when the first tiles are in, or after 3 s at the latest
+  assert.ok(JS.includes("osm.once('load', ready);"));
+  assert.ok(JS.includes('S.readyT = setTimeout(ready, 3000);'));
   assert.ok(boot.includes("window.fidsBoardUrl(tap, 'fids'"), 'an airport with no screen opens its departures board');
   // nothing copied from the baggage page that this page does not use, and no new language exception
   for (const s of ['requestedBelt', 'subScreenVal', 'i18n-ok', 'translate="no"', 'data-i18n-all', 'data-i18n-feed']) {
     assert.ok(!PAGE.includes(s), 'traffic.html: ' + s);
   }
+});
+
+test('the loader belongs to the air traffic screen: no baggage name, its greeting the screen name from the store', () => {
+  const loader = PAGE.slice(PAGE.indexOf('<div id="fidsLoader"'), PAGE.indexOf('<!-- ─── FIDS BOARD'));
+  assert.ok(loader.length > 1000, 'the loader block');
+  for (const s of ['B.A.G.S.', 'Baggage Arrival Gateway Screen', 'greetBags']) assert.ok(!loader.includes(s), 'the loader: ' + s);
+  assert.ok(loader.includes('<div id="fidsLoader" data-screen="traffic">'));
+  assert.ok(loader.includes('<div class="ocb-code ocb-word" id="ocbCode"></div>'));
+  assert.ok(loader.includes('<div class="ocb-name" id="ocbName"></div>'));
+  assert.ok(loader.includes("BoardStrings.bs('trafficTitle', l)"), 'the greeting and the rail are the store word');
+});
+
+test('the airport code in the list is white: the accent pass skips the list, and the sheet holds it', () => {
+  assert.ok(fnBody('applyCodeAccents').includes("if (el.closest && el.closest('.trf-item')) return;"));
+  assert.ok(fnBody('applyCodeAccents').indexOf(".trf-item')) return;") < fnBody('applyCodeAccents').indexOf('_caScreenAccent('), 'before any paint');
+  assert.ok(CSS.includes('body[data-page="traffic"] .trf-city .dest-iata { color: #fff !important; font-weight: 800; }'));
+  assert.ok(CSS.includes('body[data-page="traffic"] .trf-city .dest-iata-sep { color: rgba(255, 255, 255, 0.4) !important; opacity: 1 !important; }'));
+  assert.ok(JS.includes(`'<span class="trf-city">'`), 'the codes sit in .trf-city, in a .trf-item');
+  assert.ok(JS.includes('trf-item'));
 });
 
 test('the board under the screen never draws: the three guards of fids-core.js', () => {

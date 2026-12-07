@@ -194,8 +194,11 @@ body[data-page="traffic"] .trf-sub {
 body[data-page="traffic"] .trf-flight { font-weight: 800; }
 body[data-page="traffic"] .trf-dir { color: rgba(255, 255, 255, 0.6); font-weight: 500; }
 body[data-page="traffic"] .trf-dot { color: rgba(255, 255, 255, 0.4); }
-body[data-page="traffic"] .trf-city .dest-iata-sep { color: rgba(255, 255, 255, 0.4); }
-body[data-page="traffic"] .trf-city .dest-iata { font-weight: 800; }
+/* the airport code after the city: white on the card, like the city. The
+   board paints codes with the airport accent (applyCodeAccents), which
+   skips this list; the important here holds against any other paint. */
+body[data-page="traffic"] .trf-city .dest-iata-sep { color: rgba(255, 255, 255, 0.4) !important; opacity: 1 !important; }
+body[data-page="traffic"] .trf-city .dest-iata { color: #fff !important; font-weight: 800; }
 /* the state: neutral and still, so the eye goes to the planes */
 body[data-page="traffic"] .trf-chip {
   flex: 0 0 auto;

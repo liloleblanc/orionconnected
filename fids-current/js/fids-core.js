@@ -6207,6 +6207,9 @@ function applyCodeAccents(root) {
     if (!nodes.length) return;
     var screenAccent = null, boardAccent = null;
     nodes.forEach(function (el) {
+      // The air traffic list paints its codes white in its own sheet
+      // (traffic.css): an accent fitted there came out near black on the card.
+      if (el.closest && el.closest('.trf-item')) return;
       // v23967 — the board and belt lists: the airport's accent only, and no
       // paint at all on a status row (see FIDS_STATUS_ROW_SEL). A row is a
       // fresh element after every rebuild, so a status row normally carries

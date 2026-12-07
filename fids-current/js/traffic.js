@@ -52,7 +52,11 @@
   var SLEW_DPS = 60;
   var BANK_MAX = 25, BANK_EASE_S = 0.8;
   var LIST_MAX = 6, KEEP_MAX = 20;
-  var IDLE_Z = 15, AREA_ZMIN = 9, AREA_ZMAX = 13, FINAL_Z = 14;
+  // the final is framed one zoom under the airport photo (it starts at
+  // zoom 14, _GATE_PHOTO_MINZ): at 14 the photo showed only as a square in
+  // a corner of the frame, the rest of it forest; at 13 the whole frame is
+  // the street map, the runway and the final on it
+  var IDLE_Z = 15, AREA_ZMIN = 9, AREA_ZMAX = 13, FINAL_Z = 13;
   var FINAL_OUT_KM = 3.0, FINAL_NEAR_KM = 9;
   var FINAL_ENTER_MS = 4000, FINAL_HOLD_MS = 12000, SHOT_STABLE_MS = 20000;
   var LAND_STOP_M = 400, LAND_FADE_BY_S = 28.5;
@@ -295,12 +299,15 @@
   // ── the camera ─────────────────────────────────────────────────────────
   // planes: [{ lat, lon, state, d, end }]; view: { w, h, ref, idle }.
   // idle: the airport photo at zoom 15; area: the airport at the closest
-  // whole zoom (9 to 13) with every plane in the middle 80%; final: zoom 14,
+  // whole zoom (9 to 13) with every plane in the middle 80%; final: zoom 13,
   // 3 km out on the centreline of the one runway end that every landing
   // plane within 9 km is on, when every plane fits the middle 90%, entered
-  // after 4 s and held 12 s after the landing plane is gone. A zoom out, or
-  // a plane about to leave the picture, moves at once; any other move waits
-  // until it has been the answer for 20 s and the last move is 20 s old.
+  // after 4 s. It is held up to 12 s while a landing plane is still drawn
+  // (another plane can break the frame for a moment), and left at once
+  // when no landing plane is: the airport photo comes back as the plane
+  // fades. A zoom out, a plane about to leave the picture, or the way out
+  // of the final moves at once; any other move waits until it has been the
+  // answer for 20 s and the last move is 20 s old.
   function sameShot(a, b) {
     return !!a && !!b && a.kind === b.kind && a.zoom === b.zoom && kmBetween(a.center, b.center) < 0.01;
   }
@@ -312,6 +319,7 @@
     if (!st.kind) { st.kind = ''; st.movedAt = -Infinity; st.finalSince = null; st.finalLast = -Infinity; }
     var w = view.w, h = view.h;
     var pts = (planes || []).map(function (p) { return [p.lat, p.lon]; });
+    var landingAny = (planes || []).some(function (p) { return p.state === 'landing'; });
     var landing = (planes || []).filter(function (p) { return p.state === 'landing' && p.end && p.d <= FINAL_NEAR_KM; });
     var fin = null;
     if (landing.length && landing.every(function (p) { return p.end.key === landing[0].end.key; })) {
@@ -323,7 +331,7 @@
     else st.finalSince = null;
     var want;
     if (fin && nowMs - st.finalSince >= FINAL_ENTER_MS) want = fin;
-    else if (st.kind === 'final' && nowMs - st.finalLast < FINAL_HOLD_MS && fitsAt(pts, st.center, st.zoom, w, h, 0.9)) want = { kind: 'final', center: st.center, zoom: st.zoom };
+    else if (st.kind === 'final' && landingAny && nowMs - st.finalLast < FINAL_HOLD_MS && fitsAt(pts, st.center, st.zoom, w, h, 0.9)) want = { kind: 'final', center: st.center, zoom: st.zoom };
     else if (!pts.length) want = { kind: 'idle', center: view.idle, zoom: IDLE_Z };
     else {
       var z = AREA_ZMIN;
@@ -333,7 +341,7 @@
     var cur = st.kind ? { kind: st.kind, center: st.center, zoom: st.zoom } : null;
     if (cur && sameShot(cur, want)) { st.want = null; return st; }
     var leaving = !!cur && pts.length > 0 && !fitsAt(pts, cur.center, cur.zoom, w, h, 0.9);
-    var now = !cur || want.zoom < cur.zoom || leaving || (want.kind === 'final' && cur.kind !== 'final');
+    var now = !cur || want.zoom < cur.zoom || leaving || (want.kind === 'final' && cur.kind !== 'final') || (cur.kind === 'final' && want.kind !== 'final');
     if (!now) {
       if (!sameShot(st.want, want)) { st.want = want; st.wantSince = nowMs; }
       now = nowMs - st.wantSince >= SHOT_STABLE_MS && nowMs - st.movedAt >= SHOT_STABLE_MS;
@@ -579,6 +587,32 @@
     return true;
   }
 
+  // once: the map has its first tiles (or the wait is over)
+  function ready() {
+    if (!S || S.readyDone) return;
+    S.readyDone = true;
+    clearTimeout(S.readyT);
+    var cb = S.onReady;
+    S.onReady = null;
+    if (typeof cb === 'function') { try { cb(); } catch (e) {} }
+  }
+
+  // the airport pill of the banner again: the airport logo and name can
+  // land with the flight list, after the start. Only the pill, and only
+  // when it changed: the clock beside it keeps ticking as it was.
+  function refreshBanner() {
+    if (!S) return;
+    var pill = document.querySelector('#trafficView .trf-top .fids-airport-pill');
+    if (!pill) return;
+    var tmp = document.createElement('div');
+    tmp.innerHTML = bannerHtml(S.ap);
+    var fresh = tmp.querySelector('.fids-airport-pill');
+    if (!fresh || fresh.outerHTML === pill.outerHTML) return;
+    pill.parentNode.replaceChild(fresh, pill);
+    var img = fresh.querySelector('.fids-airport-logo-img');
+    if (img) img.onerror = function () { this.style.display = 'none'; };
+  }
+
   function makeMap(ap) {
     if (typeof L === 'undefined') return null;
     var m = L.map('trafficMap', {
@@ -587,7 +621,10 @@
       fadeAnimation: false, zoomAnimation: false
     });
     m.setView(S.idle, IDLE_Z, { animate: false });
-    L.tileLayer('/tiles/osm/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '', zIndex: 1 }).addTo(m);
+    var osm = L.tileLayer('/tiles/osm/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '', zIndex: 1 });
+    // the page takes its loader down when the first map is drawn
+    osm.once('load', ready);
+    osm.addTo(m);
     try { if (typeof _gatePhotoAdd === 'function') _gatePhotoAdd(m); } catch (e) {}
     try {
       if (typeof ResizeObserver === 'function') {
@@ -1010,9 +1047,13 @@
     if (photo && photo.bounds) idle = [(photo.bounds[0][0] + photo.bounds[1][0]) / 2, (photo.bounds[0][1] + photo.bounds[1][1]) / 2];
     S = { ap: code, demo: !!opts.demo, ref: list[code].ref, idle: idle, planes: {}, fails: 0, errors: 0, st: '', next: null,
       ends: runwayEnds(typeof AIRPORT_RUNWAYS !== 'undefined' ? AIRPORT_RUNWAYS[code] : (root.AIRPORT_RUNWAYS || {})[code]),
-      shot: null, raf: 0, busy: false, pollT: 0, listDirty: true };
-    if (!build(code)) return null;
+      shot: null, raf: 0, busy: false, pollT: 0, listDirty: true,
+      onReady: typeof opts.onReady === 'function' ? opts.onReady : null, readyDone: false, readyT: 0 };
+    if (!build(code)) { S = null; return null; }
+    // the loader never stays more than a few seconds for the tiles
+    S.readyT = setTimeout(ready, 3000);
     S.map = makeMap(code);
+    if (!S.map) ready();
     if (S.map) S.shot = pickShot([], Date.now(), null, { w: 1, h: 1, ref: S.ref, idle: S.idle });
     wireSelector();
     try { BoardStrings.onLangs(function () { if (S) { S.listDirty = true; S.titleLangs = ''; } }); } catch (e) {}
@@ -1025,6 +1066,7 @@
 
   return {
     start: start,
+    refreshBanner: refreshBanner,
     // the pure parts, for tests/traffic-screen.test.js
     trafficTypeCode: trafficTypeCode,
     catFallback: catFallback,

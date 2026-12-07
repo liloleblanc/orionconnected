@@ -308,7 +308,7 @@ test('every one of them the map can draw has a name: the board\'s (CITY, CITY_FR
 // more: by the lookup the weather is asked through, in the board and in the
 // app, after the board's own three tables of positions, so that a place this
 // table alone holds has its weather: tests/weather-every-place.test.js.)
-test('the floor and, for the names and the positions the weather is asked at, the three board pages, the board\'s one naming function and position lookup and the app\'s read js/earth-places.js, and nothing else; the floor writes to no table of the board\'s', () => {
+test('the floor and, for the names and the positions the weather is asked at, the three board pages and the air traffic page, the board\'s one naming function and position lookup and the app\'s read js/earth-places.js, and nothing else; the floor writes to no table of the board\'s', () => {
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((x) => (x.isDirectory() ? walk(path.join(d, x.name)) : [path.join(d, x.name)]));
   const readers = [];
   for (const f of walk(path.join(ROOT, 'fids-current')).concat(walk(path.join(ROOT, 'workers')), [path.join(ROOT, 'worker-entry.js')])) {
@@ -316,13 +316,13 @@ test('the floor and, for the names and the positions the weather is asked at, th
     if (/\/fids-current\/js\/(fids-earth|earth-places)\.js$/.test(f)) continue;
     if (/earth-places|FIDS_EARTH_PLACES/.test(fs.readFileSync(f, 'utf8'))) readers.push(path.relative(ROOT, f));
   }
-  assert.deepEqual(readers.sort(), ['fids-current/app.html', 'fids-current/bids.html', 'fids-current/fids.html', 'fids-current/gids.html', 'fids-current/js/fids-core.js'],
-    'the floor, the three board pages, the board\'s script and the app read the table, and nothing else');
+  assert.deepEqual(readers.sort(), ['fids-current/app.html', 'fids-current/bids.html', 'fids-current/fids.html', 'fids-current/gids.html', 'fids-current/js/fids-core.js', 'fids-current/traffic.html'],
+    'the floor, the three board pages, the air traffic page (it names the cities of the flights it matches as the belt does), the board\'s script and the app read the table, and nothing else');
   const tag = /var FIDS_BUILD_TAG = 'v(\d+)';/.exec(CORE)[1];
   const count = (src, re) => (src.match(re) || []).length;
   // the pages load it once, on the build's token: the boards before the
   // core, the app after its shared names; and no page reads it by itself
-  for (const page of ['fids.html', 'gids.html', 'bids.html', 'app.html']) {
+  for (const page of ['fids.html', 'gids.html', 'bids.html', 'traffic.html', 'app.html']) {
     const html = fs.readFileSync(path.join(ROOT, 'fids-current', page), 'utf8');
     assert.equal(count(html, /<script src="js\/earth-places\.js\?v=\d+"><\/script>/g), 1, page + ' loads the table once');
     assert.equal(/<script src="js\/earth-places\.js\?v=(\d+)"><\/script>/.exec(html)[1], tag, page + ': on the build\'s token');

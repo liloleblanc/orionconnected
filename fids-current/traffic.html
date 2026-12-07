@@ -339,7 +339,10 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 -->
 <!-- Transition loader -->
 <!-- ══════════════════════════════════════════════════════════════════
-     OrionConnected boot loader — B.A.G.S. (Baggage Arrival Gateway Screen)
+     OrionConnected boot loader — the air traffic screen. The other boards
+     carry a code in their rail (F.I.D.S., G.A.T.E., B.A.G.S.); this one
+     carries the screen's own name, in the board's languages from the store
+     (trafficTitle), and greets with it.
      Drop-in replacement for the old <div id="fidsLoader">…</div> block.
      • Keeps id="fidsLoader" + a hidden #fidsLoaderStatus so the existing
        _fidsHideLoader() / .is-hidden / .is-gone fade + data-theme hooks
@@ -348,20 +351,21 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
      • Consumes the --ld-* theme vars already defined in css/shared.css,
        so light + dark night mode both work with no extra CSS.
      ══════════════════════════════════════════════════════════════════ -->
-<div id="fidsLoader" data-screen="B.A.G.S.">
+<div id="fidsLoader" data-screen="traffic">
   <!-- Kept so the page's init JS can set status text + fade the loader. -->
   <span id="fidsLoaderStatus" style="display:none;"></span>
 
   <div class="ocb">
-    <!-- Brand rail (fixed identity, English — the letters spell the name) -->
+    <!-- Brand rail: the logo, then the screen's name in the board's first
+         language (code) and its other languages (name), painted below -->
     <div class="ocb-rail">
       <div class="ocb-brand">
         <img class="ocb-logo" src="/logos/brand/orion-connected-on-dark.svg" alt="Orion Connected">
         <div class="ocb-lockup">Connecting Beyond</div>
       </div>
       <div class="ocb-id">
-        <div class="ocb-code">B.A.G.S.</div>
-        <div class="ocb-name">Baggage Arrival Gateway Screen</div>
+        <div class="ocb-code ocb-word" id="ocbCode"></div>
+        <div class="ocb-name" id="ocbName"></div>
       </div>
       <div class="ocb-boot"><span class="ocb-dot"></span></div>
     </div>
@@ -467,6 +471,10 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
       #fidsLoader .ocb-stage{ align-items:center; text-align:center; padding-top:clamp(24px,4vh,48px); }
       #fidsLoader .ocb-track{ width:min(280px,80%); }
     }
+    /* The rail holds a whole word here, not four letters: a size that fits
+       the longest of the nine (FLUGVERKEHR) in the rail. */
+    #fidsLoader .ocb-code.ocb-word{ font-size:clamp(24px,1.9vw,36px); line-height:1.1; overflow-wrap:break-word; }
+    #fidsLoader .ocb-name:empty{ display:none; }
   </style>
 
   <script>
@@ -487,6 +495,8 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
     } catch(e) {}
 
     var bootEl = root.querySelector('.ocb-boot');
+    var codeEl = root.querySelector('#ocbCode');
+    var nameEl = root.querySelector('#ocbName');
     var heroEl = root.querySelector('#ocbHero');
     var langsEl = root.querySelector('#ocbLangs');
     var pctEl = root.querySelector('#ocbPct');
@@ -518,8 +528,27 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
       } catch(e) {}
       GREET = L.map(function (l) {
         var M = BoardStrings.META[l];
-        return [M.script === 'latin' ? l.toUpperCase() : M.name, BoardStrings.bs('greetBags', l), l];
+        return [M.script === 'latin' ? l.toUpperCase() : M.name, BoardStrings.bs('trafficTitle', l), l];
       });
+      /* The rail: the name of the screen in the first language, upper case
+         where the script has one, and in the others below it. */
+      try {
+        var M0 = BoardStrings.META[L[0]] || {};
+        var w0 = GREET[0][1];
+        codeEl.textContent = M0.script === 'latin' ? w0.toLocaleUpperCase(L[0]) : w0;
+        BoardStrings.setLang(codeEl, L[0]);
+        while (nameEl.firstChild) nameEl.removeChild(nameEl.firstChild);
+        var said = [w0];
+        GREET.slice(1).forEach(function (g) {
+          if (!g[1] || said.indexOf(g[1]) >= 0) return;
+          if (said.length > 1) nameEl.appendChild(document.createTextNode(' · '));
+          said.push(g[1]);
+          var sp = document.createElement('span');
+          sp.textContent = g[1];
+          BoardStrings.setLang(sp, g[2]);
+          nameEl.appendChild(sp);
+        });
+      } catch (e) {}
       /* The language ticker chips: the languages this screen greets in. */
       while (langsEl.firstChild) langsEl.removeChild(langsEl.firstChild);
       GREET.forEach(function(g){
@@ -1004,6 +1033,17 @@ window.addEventListener("DOMContentLoaded", async function() {
     try { if (typeof _restoreApLangs === 'function') _restoreApLangs(); } catch (e) {}
     try { if (typeof _menuSyncDisplay === 'function') _menuSyncDisplay('traffic'); } catch (e) {}
 
+    // The screen first: the map, the banner and its clock, and the first ask
+    // for the planes. The loader goes as soon as the map has its first tiles
+    // (FidsTraffic calls onReady once, at the latest a few seconds in); it
+    // never waits for the flight list, which only names the planes and is
+    // read on every answer once it is there.
+    var _trf = null;
+    try {
+      if (window.FidsTraffic) _trf = window.FidsTraffic.start(tap, { demo: startMode === 'demo', onReady: _fidsHideLoader });
+    } catch (e) { console.error('[init] traffic screen failed:', e); }
+    if (!_trf) _fidsHideLoader();
+
     if (startMode === 'live') {
       LIVE_MODE = true;
       _fidsSetLoaderStatus(BoardStrings.loaderLine('fetchingLive'));
@@ -1012,9 +1052,8 @@ window.addEventListener("DOMContentLoaded", async function() {
       _fidsSetLoaderStatus(BoardStrings.loaderLine('loadingDemo'));
       try { await Promise.resolve(loadDemo()); } catch(e) { console.error('[init] loadDemo failed:', e); }
     }
-
-    try { if (window.FidsTraffic) window.FidsTraffic.start(tap, { demo: startMode === 'demo' }); } catch (e) { console.error('[init] traffic screen failed:', e); }
-    _fidsHideLoader();
+    // the airport's settings may have landed with the flights: the banner again
+    try { if (_trf && window.FidsTraffic.refreshBanner) window.FidsTraffic.refreshBanner(); } catch (e) {}
 });
 </script>
 <!-- v24200 — no login button on the boards: the public streams show them, and a

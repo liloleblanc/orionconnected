@@ -272,7 +272,7 @@ test('the camera: the airport photo with nothing near; the airport with every pl
   assert.ok(st.zoom <= 10 && st.moved, 'a plane about to leave the picture moves it at once');
 });
 
-test('the camera: the final of the runway a plane is landing on, after 4 s, held 12 s after it has gone', () => {
+test('the camera: the final of the runway a plane is landing on, after 4 s, under the photo zoom; the airport photo again as the plane fades', () => {
   const pl = (dkm) => { const p = onFinal24(dkm); return [{ lat: p.lat, lon: p.lon, state: 'landing', end: RWY24, d: km(REF, [p.lat, p.lon]) }]; };
   let st = T.pickShot(pl(5), 0, null, VIEW);
   assert.equal(st.kind, 'area', 'not at once');
@@ -280,20 +280,43 @@ test('the camera: the final of the runway a plane is landing on, after 4 s, held
   assert.equal(st.kind, 'area');
   st = T.pickShot(pl(4.5), 4000, st, VIEW);
   assert.equal(st.kind, 'final');
-  assert.equal(st.zoom, 14);
+  assert.equal(st.zoom, 13, 'the street map only: the photo starts at zoom 14');
+  assert.ok(st.zoom < the('_GATE_PHOTO_MINZ'), 'under the zoom of the airport photo');
   assert.ok(Math.abs(km(st.center, RWY24.thr) - 3) < 0.01, '3 km out on the centreline');
+  // a plane 9 km out on the final is in the frame too
+  const far = pl(8.5);
+  assert.ok(T.pickShot(far, 4500, st, VIEW).kind === 'final', 'the whole final in the frame');
+  // the plane fades: the airport photo at once, not after a hold
   st = T.pickShot([], 5000, st, VIEW);
-  assert.equal(st.kind, 'final', 'held');
-  st = T.pickShot([], 15900, st, VIEW);
-  assert.equal(st.kind, 'final', 'held 12 s');
-  st = T.pickShot([], 16100, st, VIEW);
-  assert.equal(st.kind, 'final', 'then the airport photo is a zoom in, which waits');
-  st = T.pickShot([], 36200, st, VIEW);
-  assert.equal(st.kind, 'idle');
-  // two planes landing on two runways: no final
+  assert.equal(st.kind, 'idle', 'the airport photo as soon as the landing plane is gone');
+  assert.equal(st.zoom, 15);
+  assert.equal(st.moved, true);
+  // the frame is held a moment while a landing plane is still drawn, and left at once after
+  st = T.pickShot(pl(5), 10000, null, VIEW);
+  st = T.pickShot(pl(4.5), 14000, st, VIEW);
+  assert.equal(st.kind, 'final');
+  const dep = dest(REF, 200, 4);
+  const withDep = (dkm) => pl(dkm).concat([{ lat: dep[0], lon: dep[1], state: 'departing', d: 4 }]);
+  const notLanding = (dkm) => pl(dkm).map((p) => Object.assign({}, p, { state: 'arriving' })).concat(withDep(dkm).slice(1));
+  st = T.pickShot(notLanding(4), 15000, st, VIEW);
+  assert.notEqual(st.kind, 'final', 'no landing plane drawn: out of the final at once');
+  assert.equal(st.moved, true);
+  // a second landing plane on the other runway breaks the final: held while they are drawn, up to 12 s
   const other = ENDS.find((e) => Math.abs(e.course - 267.5) < 3);
-  const q = dest(other.thr, other.course + 180, 4);
-  const two = pl(5).concat([{ lat: q[0], lon: q[1], state: 'landing', end: other, d: km(REF, q) }]);
+  const q = dest(other.thr, other.course + 180, 3);
+  const both = (dkm) => pl(dkm).concat([{ lat: q[0], lon: q[1], state: 'landing', end: other, d: km(REF, q) }]);
+  st = T.pickShot(pl(5), 20000, null, VIEW);
+  st = T.pickShot(pl(4.5), 24000, st, VIEW);
+  assert.equal(st.kind, 'final');
+  st = T.pickShot(both(4), 25000, st, VIEW);
+  assert.equal(st.kind, 'final', 'held');
+  st = T.pickShot(both(3.5), 35900, st, VIEW);
+  assert.equal(st.kind, 'final', 'held up to 12 s');
+  st = T.pickShot(both(3), 36100, st, VIEW);
+  assert.equal(st.kind, 'area', 'then the airport, at once');
+  // two planes landing on two runways: no final
+  const q4 = dest(other.thr, other.course + 180, 4);
+  const two = pl(5).concat([{ lat: q4[0], lon: q4[1], state: 'landing', end: other, d: km(REF, q4) }]);
   st = T.pickShot(two, 0, null, VIEW);
   st = T.pickShot(two, 5000, st, VIEW);
   assert.notEqual(st.kind, 'final');
