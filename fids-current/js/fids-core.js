@@ -9303,9 +9303,10 @@ async function _gateNumbersPoll() {
       var _arrDue = (inb._revTs || inb._sortTs) || 0;
       if (_arrDue && Date.now() >= _arrDue + ARR_CONFIRM_MIN * 60000) return;
     }
-    // v23915 — an inbound only the new pairing rules found (a through flight,
-    // a tail at another gate) is not this poll's to look up: the gate-match
-    // never handed it one before, and FR24 bills per row (_gateMatchIsNew).
+    // v23915 — an inbound only the new pairing rules found (a tail at another
+    // gate) is not for this poll to look up: the gate-match never handed it
+    // one before, and FR24 bills per row (_gateMatchIsNew). v24210 — a through
+    // flight at its own door no longer counts as one.
     if (inb._gateNoAdsb === true) return;
     var iata = '';
     try { iata = (document.getElementById('apSel') || {}).value || ''; } catch (e) {}
@@ -21385,7 +21386,7 @@ function _buildV2MapCol(ctx, vars) {
         // The clip is re-rendered with cleanplate5.swift: the clouds that pass behind the removed
         // aircraft are carried through from the frames where they show, so they keep moving and keep
         // their texture (the first render's per-frame fill smeared them into a glow).
-        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24209" src="/textures/gate-sky-shelf.mp4?v=24209" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24210" src="/textures/gate-sky-shelf.mp4?v=24210" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
         +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
         +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
         +   (_acImg
@@ -21429,7 +21430,7 @@ function _buildV2MapCol(ctx, vars) {
     _aircraftBlock =
         '<div class="v2-rc-shelf v2-rc-shelf-illus"' + _acSkyDelayStyle() + '>'
       +   '<div id="gateCloudsBg"></div>'
-      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24209" src="/textures/gate-sky-shelf.mp4?v=24209" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24210" src="/textures/gate-sky-shelf.mp4?v=24210" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
       +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
       +   _fallbackHold
@@ -22633,7 +22634,7 @@ function uxgGateHtml(ctx) {
       _bwMid = '<span class="g8-bw-u100" aria-hidden="true"' + _u100T + '></span>'
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
-        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24209" width="212" height="161" alt="">';
+        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24210" width="212" height="161" alt="">';
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
@@ -30544,8 +30545,8 @@ const gView = document.getElementById('gateView');
       const _gmAp = String(window._gateIata || iata || '').toUpperCase();
       const _gateMatchFallback = _gateInboundForDeparture(currentFlight, _gateVal,
         _gateArrsSeen(_gateFeedRows('arr'), _gmAp, Date.now()), _gateDepsSeen(_gateFeedRows('dep'), _gmAp, Date.now()));
-      // An inbound the pre-v23915 gate-match could not have found (a through
-      // flight, a tail at another gate) is never looked up on FR24 (_gateMatchIsNew).
+      // An inbound at another door (a tail at another gate) is never looked up
+      // on FR24 (_gateMatchIsNew). v24210 — a through flight at its own door is.
       try { if (_gateMatchFallback) _gateMatchFallback._gateNoAdsb = _gateMatchIsNew(_gateMatchFallback, currentFlight, _gateVal); } catch (eNA) {}
       // v24130 — THE ARRIVAL AT THE DOOR WHEN THE PAIRING NAMES NONE. A
       // departure can have no inbound the rules will pair (another family at
@@ -41072,7 +41073,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24209';
+var FIDS_BUILD_TAG = 'v24210';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -47421,7 +47422,8 @@ function _gateLegWindowOpen(row, apIata) {
   try {
     if (!row) return false;
     // v23915 — never open for an inbound only the new pairing rules found
-    // (_gateMatchIsNew): no FR24 request that did not exist before.
+    // (_gateMatchIsNew): no FR24 request that did not exist before. v24210 —
+    // a through flight at its own door is not one of them any more.
     if (row._gateNoAdsb === true) return false;
     var arr = Math.max(row._revTs || 0, row._sortTs || 0);
     if (!arr) return true;                                   // no times → cannot judge; the render's own guards decide
@@ -56564,9 +56566,19 @@ function _gateTurnedByPattern(a, cf, deps, arrs) {
 // the door, shown as Aircraft From beside a departure the pairing could not
 // serve) IS marked: that is a lookup no gate made before, and the decision
 // does not cover it; it is placed by the feed own words until it does.
+// v24210 — A THROUGH FLIGHT AT ITS OWN DOOR IS LOOKED UP. PB923 (Deer Lake to
+// Moncton to Mont-Joli) and PB924 (the reverse, every evening) keep one number
+// and one aircraft, and gate 2 pairs them right, but the same number alone
+// marked the inbound _gateNoAdsb: the map showed the empty stand while the
+// aeroplane was on final (heard at 575 ft, 2026-12-07). The 500 credits a day
+// above were an estimate on the 60,000 a month plan; the account now has
+// 333,000, and the worker shares each answer across screens, so both PAL legs
+// together cost about 75 a day at most. Decision of 2026-12-07: track them.
+// Only the door decides now (_gateSameDoor): a same-number arrival filed at
+// another door, and a tail matched at another gate, stay unlooked-up.
 function _gateMatchIsNew(inb, cf, gateVal) {
   if (!inb || !cf) return false;
-  return inb.flight === cf.flight || !_gateSameDoor(inb.gate, gateVal);
+  return !_gateSameDoor(inb.gate, gateVal);
 }
 // v23918 — WHAT THE WORKER REMEMBERED FOR EVERY SCREEN. Moncton's worker keeps
 // each row cyqm.ca said arrived or departed for 30 hours after the feed drops
@@ -73452,7 +73464,7 @@ function _renderHeritageCard(el) {
       // sky. The stage is sized in shelf pixels (1em = one shelf pixel, from the sky's height), so
       // every layer keeps the shelf's proportions and speeds at the card's larger size.
       +     '<video class="hcard-skyclip" autoplay muted loop playsinline preload="auto"'
-      +       ' poster="/textures/gate-sky-model.jpg?v=24209" src="/textures/gate-sky-shelf.mp4?v=24209"'
+      +       ' poster="/textures/gate-sky-model.jpg?v=24210" src="/textures/gate-sky-shelf.mp4?v=24210"'
       +       ' onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +     '<div class="hcard-stage">'
       +       '<i class="hcard-l-mid"></i><i class="hcard-l-back"></i>'
