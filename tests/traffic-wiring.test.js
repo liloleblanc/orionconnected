@@ -31,6 +31,8 @@ const PAGE = rd('traffic.html');
 const JS = rd('js/traffic.js');
 const CSS = rd('css/traffic.css');
 const CORE = rd('js/fids-core.js');
+/** The build the boards ship in, read from the core, so a build bump never breaks this file. */
+const BUILD = (CORE.match(/FIDS_BUILD_TAG = 'v(\d+)'/) || [])[1];
 
 /** A function of fids-core.js, by its name: the last declaration, the one that runs. */
 function fnBody(name) {
@@ -49,12 +51,12 @@ test('the page: the baggage page with its board hidden, the screen stylesheet an
   assert.ok(PAGE.includes('<div id="trafficView" class="trf-view"></div>'));
   // stylesheets: traffic.css is the last one linked
   const links = [...PAGE.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(links[links.length - 1], 'css/traffic.css?v=24210');
+  assert.equal(links[links.length - 1], 'css/traffic.css?v=' + BUILD);
   // scripts: host-airport.js first, then the store; fids-core.js before menu.js, menubar.js and traffic.js; traffic.js last
   const srcs = [...PAGE.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(srcs[0], 'js/host-airport.js?v=24210');
-  assert.equal(srcs[1], 'js/board-strings.js?v=24210');
-  assert.equal(srcs[srcs.length - 1], 'js/traffic.js?v=24210');
+  assert.equal(srcs[0], 'js/host-airport.js?v=' + BUILD);
+  assert.equal(srcs[1], 'js/board-strings.js?v=' + BUILD);
+  assert.equal(srcs[srcs.length - 1], 'js/traffic.js?v=' + BUILD);
   const at = (s) => srcs.findIndex((x) => x.startsWith(s));
   for (const s of ['/mapcdn/leaflet.js', 'js/fids-core.js', 'js/airport-runways.js', 'js/menu.js', 'js/menubar.js']) {
     assert.ok(at(s) >= 0 && at(s) < at('js/traffic.js'), s + ' before traffic.js');
@@ -216,14 +218,15 @@ test('the words of the screen are store words in the nine languages, and the scr
 });
 
 test('every new address of the screen carries the build it ships in', () => {
-  for (const m of PAGE.matchAll(/(traffic\.(?:js|css))\?v=(\d+)/g)) assert.equal(m[2], '24210', m[1]);
+  assert.ok(BUILD, 'the build tag is read from fids-core.js');
+  for (const m of PAGE.matchAll(/(traffic\.(?:js|css))\?v=(\d+)/g)) assert.equal(m[2], BUILD, m[1]);
 });
 
 test('the demo asks for no flight list: the mode is read before the first airport change of the board', () => {
-  const core = PAGE.indexOf('<script src="js/fids-core.js?v=24210"></script>');
+  const core = PAGE.indexOf('<script src="js/fids-core.js?v=' + BUILD + '"></script>');
   const pre = PAGE.indexOf("if (m ? m === 'demo' : (!signed && sessionStorage.getItem('fids_mode') === 'demo')) LIVE_MODE = false;");
   assert.ok(core > 0 && pre > core, 'right after fids-core.js');
-  assert.ok(pre < PAGE.indexOf('<script src="js/menu.js?v=24210"></script>'), 'before menu.js, whose arrival starts the first airport change');
+  assert.ok(pre < PAGE.indexOf('<script src="js/menu.js?v=' + BUILD + '"></script>'), 'before menu.js, whose arrival starts the first airport change');
 });
 
 test('a narrow screen gets a header made for its width; the wall banner is kept for the wall', () => {
