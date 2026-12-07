@@ -148,7 +148,7 @@ async function withWorld(fn) {
   assert.ok(!w.logs.some((l) => l.includes(KEY)), 'the key is never logged');
 }
 
-test('the windows: arrivals from 25 minutes before the expected time to 15 after, departures 10 before to 20 after', async () => {
+test('the windows: arrivals from 15 minutes before the expected time to 15 after, departures 10 before to 20 after', async () => {
   const mod = await load();
   const RealDate = globalThis.Date;
   globalThis.Date = class extends RealDate { static now() { return T0; } };
@@ -156,9 +156,9 @@ test('the windows: arrivals from 25 minutes before the expected time to 15 after
     const wall = mod.yqmMonctonWallS(T0);
     assert.equal(wall - T0S, -4 * 3600, 'Moncton wall clock in December is UTC-4 (AST)');
     const arr = [
-      row(wall, 'AC8601', 26), row(wall, 'AC8602', 25), row(wall, 'AC8603', -15, 'Arrived at 10:45 AM'),
+      row(wall, 'AC8601', 16), row(wall, 'AC8602', 15), row(wall, 'AC8603', -15, 'Arrived at 10:45 AM'),
       row(wall, 'AC8604', -16, 'Arrived at 10:44 AM'),
-      row(wall, 'AC8605', 60, 'Early at 11:20 AM', -40),       // scheduled 60 out, expected 20 out: in
+      row(wall, 'AC8605', 60, 'Early at 11:15 AM', -45),       // scheduled 60 out, expected 15 out: in
       row(wall, 'AC8606', 10, 'Delayed', 30),                  // scheduled 10 out, expected 40 out: out
       row(wall, 'AC8607', 5, 'Cancelled'), row(wall, 'AC8608', 5, 'Diverted'),
     ];
@@ -173,9 +173,9 @@ test('the windows: arrivals from 25 minutes before the expected time to 15 after
       ['A:AC8602', 'A:AC8603', 'A:AC8605', 'D:AC8612', 'D:AC8613', 'D:AC8615']);
     const a = legs.find((l) => l.fl === 'AC8605');
     assert.equal(a.sch, arr[4].localTimestamp + 4 * 3600, 'kept in real UTC seconds');
-    assert.equal(a.exp, a.sch - 40 * 60, 'the revised clock is the expected time');
+    assert.equal(a.exp, a.sch - 45 * 60, 'the revised clock is the expected time');
     assert.equal(a.key, `A:AC8605:${a.sch}`);
-    assert.equal(a.from, a.exp - 25 * 60);
+    assert.equal(a.from, a.exp - 15 * 60);
     assert.deepEqual(mod.wbtLegs(null, undefined, T0), []);
   } finally {
     globalThis.Date = RealDate;
@@ -457,7 +457,7 @@ test('a pause key that cannot be read is no call', async () => {
 
 test('429 pauses until its Retry-After, or an hour without one', async () => {
   await withWorld(async (w) => {
-    putList(w, 'arrivals', [row(w.wall, 'AC8602', 20)]);
+    putList(w, 'arrivals', [row(w.wall, 'AC8602', 15)]);
     w.answer = { status: 429, body: { statusCode: 429, error: 'Too Many Requests', message: 'Rate limit exceeded' }, headers: { 'Retry-After': '120' } };
     await w.tick(0);
     assert.equal(w.calls.length, 1);
@@ -475,7 +475,7 @@ test('429 pauses until its Retry-After, or an hour without one', async () => {
     w.answer = { status: 429, body: '{}' };
     await w.tick(4);
     assert.equal(w.json('wingbits-test/pause').until, T0 + 4 * 60000 + 3600000);
-    await w.tick(30);
+    await w.tick(20);
     assert.equal(w.calls.length, 3);
   });
   await withWorld(async (w, mod) => {
@@ -545,7 +545,7 @@ test('an hour log that cannot be read, or is stale, is not written over: the min
 
 test('one hour log holds the hour when every read is current', async () => {
   await withWorld(async (w) => {
-    putList(w, 'arrivals', [row(w.wall, 'AC8602', 20)]);
+    putList(w, 'arrivals', [row(w.wall, 'AC8602', 15)]);
     for (let m = 0; m < 5; m++) await w.tick(m);
     assert.equal(w.json('wingbits-test/log/2026-12-08T15').s.length, 5);
     assert.equal([...w.store.keys()].filter((k) => k.startsWith('wingbits-test/log/')).length, 1);

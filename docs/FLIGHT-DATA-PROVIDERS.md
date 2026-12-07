@@ -199,11 +199,11 @@ trigger in `workers/wrangler.fids-proxy.jsonc`):
 - only with `WINGBITS_KEY` bound, and only before `WINGBITS_TEST_UNTIL`
   (`2027-01-06T04:00:00Z`, the end of the trial);
 - only in a minute when a Moncton movement is in its window: an arrival from
-  25 minutes before its expected time to 15 after, a departure from 10 minutes
+  15 minutes before its expected time to 15 after, a departure from 10 minutes
   before its scheduled (or revised) time to 20 after. The lists are the
   last-good copies the worker already keeps in KV; it never asks cyqm.ca;
 - one request per such minute: `GET /v1/flights?by=radius&la=46.1122&lo=-64.6786&rad=40&unit=km`;
-- capped at `WINGBITS_DAILY_CAP` (550) a UTC day, never above 640 whatever the
+- capped at `WINGBITS_DAILY_CAP` (640) a UTC day, never above 640 whatever the
   var says (640 x 31 = 19,840, inside 20,000 a month), each call claimed in KV
   before it is made; a 401, 402 or 403 stops the day (to 00:00 UTC), a 429
   pauses until its `Retry-After` (an hour without one). Both are kept in

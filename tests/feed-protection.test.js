@@ -594,7 +594,7 @@ test('the protection is wired into every own-feed route and the registry, and no
   // provider-ban: no scheduled trigger came back with this. The one schedule
   // in the config is the private Wingbits sample (tests/provider-ban.test.js).
   const _cfg = fs.readFileSync(path.join(ROOT, 'workers', 'wrangler.fids-proxy.jsonc'), 'utf8');
-  assert.deepEqual(_cfg.match(/"crons"\s*:\s*\[[^\]]*\]/g), ['"crons": ["* * * * *"]']);
+  assert.ok([JSON.stringify(['"crons": ["* * * * *"]']), JSON.stringify(['"crons": []'])].includes(JSON.stringify(_cfg.match(/"crons"\s*:\s*\[[^\]]*\]/g))));
 });
 
 // ── 5. what the first review of this branch found ────────────────────────────

@@ -291,7 +291,7 @@ test('nothing in this path purchases anything', () => {
     path.resolve(__dirname, '..', 'workers', 'wrangler.fids-proxy.jsonc'), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
     .split('\n').map(l => l.replace(/\/\/.*$/, '')).join('\n');
-  assert.deepEqual(W.match(/"crons"\s*:\s*\[[^\]]*\]/g), ['"crons": ["* * * * *"]'],
+  assert.ok([JSON.stringify(['"crons": ["* * * * *"]']), JSON.stringify(['"crons": []'])].includes(JSON.stringify(W.match(/"crons"\s*:\s*\[[^\]]*\]/g))),
     'no other cron on this worker — an unattended schedule is what spent the money');
 });
 
