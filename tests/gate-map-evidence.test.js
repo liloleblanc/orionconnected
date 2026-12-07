@@ -639,11 +639,13 @@ test('a late aeroplane still on the ground at its origin is drawn there, whateve
 test('no new Flightradar24 lookups: an inbound only the new pairing rules found is never asked about', () => {
   const data = DATA();
   const E = engine({ data });
-  // Gate 2's through flight: the pre-v23915 gate-match threw a same-number arrival away.
+  // Gate 2's through flight at its own door is looked up since v24210 (the
+  // test below); the same number filed at another door is still never asked about.
   const pb = find(data.dep, 'PB923');
   const pbIn = E._gateInboundForDeparture(pb, '2', data.arr, data.dep);
   assert.equal(pbIn.flight, 'PB923');
-  assert.equal(E._gateMatchIsNew(pbIn, pb, '2'), true);
+  assert.equal(E._gateMatchIsNew(pbIn, pb, '2'), false);
+  assert.equal(E._gateMatchIsNew(Object.assign({}, pbIn, { gate: '4' }), pb, '2'), true);
   // Gate 4's same-gate turn is one the old rule could find: looked up as before.
   const ac = find(data.dep, 'AC7995');
   assert.equal(E._gateMatchIsNew(E._gateInboundForDeparture(ac, '4', data.arr, data.dep), ac, '4'), false);
@@ -674,6 +676,29 @@ test('no new Flightradar24 lookups: an inbound only the new pairing rules found 
   for (const call of ['_gateNumPollBusy = true', 'fidsFlightPlan(', 'loadFlight(', '_adsbTelemetry(']) {
     assert.ok(quiet < poll.indexOf(call), 'before ' + call);
   }
+});
+
+test('v24210 — a through flight at its own door is looked up, and its fix on final is drawn', () => {
+  // Reported 2026-12-07: PB923 (Deer Lake, Moncton, Mont-Joli) never showed on
+  // gate 2 while the owner's receiver heard PVL923 at 575 ft on final for 24.
+  const data = DATA();
+  const E = engine({ data });
+  const pb = find(data.dep, 'PB923');
+  const pbIn = E._gateInboundForDeparture(pb, '2', data.arr, data.dep);
+  assert.equal(pbIn.flight, 'PB923', 'the through flight is still the match');
+  assert.equal(E._gateMatchIsNew(pbIn, pb, '2'), false, 'same number, same door: looked up like any turn at the gate');
+  assert.equal(E._gateMatchIsNew(Object.assign({}, pbIn, { gate: '4' }), pb, '2'), true, 'the same number at another door is not');
+  const pb924 = find(data.dep, 'PB924');
+  assert.equal(E._gateMatchIsNew(E._gateInboundForDeparture(pb924, '2', data.arr, data.dep), pb924, '2'), false, 'nor is the evening PB924');
+  // The render writes the tag from the rule, so the poll and the window open for it.
+  const due = Object.assign({}, pbIn, { _sortTs: Date.now() + 14 * MIN, _revTs: Date.now() + 8 * MIN });
+  due._gateNoAdsb = E._gateMatchIsNew(due, pb, '2');
+  assert.equal(E._gateLegWindowOpen(due, 'YQM'), true, 'in its window and asked about');
+  // What the answer looks like: 3.9 km NE of the field at 575 ft, a minute old.
+  const now = T(29, 10, 46);
+  const fix = { lat: 46.1370, lng: -64.6428, altitude: 575, speed: 121, onGround: false, fl: 'PB923', via: 'flight', cs: 'PVL923', at: now - MIN };
+  const w = engine({ data, window: { _gateInboundLivePos: fix } })._gateAircraftWhere(pbIn, pb, now);
+  assert.equal(w.kind, 'fix', 'drawn where it is, on final');
 });
 
 test('a departure takes another gate\'s aeroplane only on a night stop, and only when the types agree', () => {

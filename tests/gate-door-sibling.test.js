@@ -230,7 +230,7 @@ test('the own gate for the parked view: a 15B screen with no departure stands at
 });
 
 test('the lookup guard reads the same door, and the v23915 header records the new rule', () => {
-  assert.match(fnSource('_gateMatchIsNew'), /return inb\.flight === cf\.flight \|\| !_gateSameDoor\(inb\.gate, gateVal\);/);
+  assert.match(fnSource('_gateMatchIsNew'), /return !_gateSameDoor\(inb\.gate, gateVal\);/);
   const head = CORE.slice(CORE.indexOf('// v23915 — NO NEW FLIGHTRADAR24 LOOKUPS FROM THE NEW PAIRING'), CORE.indexOf('function _gateMatchIsNew('));
   assert.ok(head.indexOf('// v24130 — AND THE SAME DOOR UNDER TWO SPELLINGS IS THE SAME GATE') > 0, 'the header records the new rule under the old one');
   const added = head.slice(head.indexOf('// v24130'));
