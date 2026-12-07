@@ -536,8 +536,12 @@ test('Moncton keeps its fast path, and the rule adds no schedule', async () => {
     await env.FIDS_LIVE_FLIGHTS.put(FEED_REFUSED_PREFIX + 'MAN', JSON.stringify({ v: 1, at: W.now + 5 * MIN, why: 'HTTP 403' }));
     assert.equal(await feedRefusedHold(env, 'MAN', W.now), null, 'a record dated ahead of the clock holds nothing');
   });
-  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'workers', 'wrangler.fids-proxy.jsonc'), 'utf8'), /"crons"/);
-  // (tests/provider-ban.test.js holds the rest: no cron, no scheduled work.)
+  // The one schedule in the config is the private Wingbits sample; the rule
+  // added none (tests/provider-ban.test.js holds the rest).
+  // (an empty list, the way the trial is ended, also passes)
+  const _crons = JSON.stringify(fs.readFileSync(path.join(ROOT, 'workers', 'wrangler.fids-proxy.jsonc'), 'utf8')
+    .match(/"crons"\s*:\s*\[[^\]]*\]/g));
+  assert.ok([JSON.stringify(['"crons": ["* * * * *"]']), JSON.stringify(['"crons": []'])].includes(_crons), _crons);
   // Every road to an airport goes through the hold: the guard, the far-end lookups, the dock probe.
   assert.match(WORKER_SRC, /const hold = held7 \? await feedRefusedHold\(env, code, now, dir\) : null;/);
   assert.match(WORKER_SRC, /if \(!h\.farShared\) return feedFarAsk\(env, code, \(\) => h\.list\(dir, env\), dir\);/);
