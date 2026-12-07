@@ -45,6 +45,9 @@
   // metres a picture pixel stands for, for every type: the pictures keep the
   // sizes of the types against each other at every zoom
   var MPP_T = 0.8795;
+  // the picture box of a plane, in screen pixels: bigger than on the gate
+  // maps, because this map is zoomed far out and the plane is the point
+  var PLANE_BOX = 76;
   var DR_CAP_S = 25, DR_CAP_LANDING_S = 30;
   var TURN_MAX_DPS = 3, TURN_FOR_S = 10;
   var FADE_IN_S = 0.8, FADE_OUT_S = 1.5, FRESH_S = 15;
@@ -642,13 +645,13 @@
   }
   function ensureMarker(p) {
     if (p.marker || !S.map) return;
-    var icon = L.divIcon({ className: 'trf-plane', iconSize: [48, 48], iconAnchor: [24, 24], html: '' });
+    var icon = L.divIcon({ className: 'trf-plane', iconSize: [PLANE_BOX, PLANE_BOX], iconAnchor: [PLANE_BOX / 2, PLANE_BOX / 2], html: '' });
     p.marker = L.marker([p.fix.lat, p.fix.lon], { icon: icon, interactive: false, keyboard: false }).addTo(S.map);
     var host = p.marker.getElement ? p.marker.getElement() : p.marker._icon;
     var inner = document.createElement('div');
     inner.className = 'trf-plane-in trf-fade';
     var img = document.createElement('img');
-    img.width = 48; img.height = 48; img.alt = '';
+    img.width = PLANE_BOX; img.height = PLANE_BOX; img.alt = '';
     img.onerror = function () {
       var jet = (typeof _MAP_PLANE_ART !== 'undefined' && _MAP_PLANE_ART.jet && _MAP_PLANE_ART.jet.src) || '/logos/map-plane-jet.png';
       if (this.getAttribute('src') !== jet) this.setAttribute('src', jet);
@@ -1089,6 +1092,7 @@
     listOrder: listOrder,
     worldPx: worldPx,
     MPP_T: MPP_T,
+    PLANE_BOX: PLANE_BOX,
     SLEW_DPS: SLEW_DPS
   };
 });

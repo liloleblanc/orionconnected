@@ -84,26 +84,29 @@ body[data-page="traffic"] .leaflet-marker-icon.trf-plane {
   pointer-events: none;
 }
 body[data-page="traffic"] .trf-plane-in {
-  width: 48px;
-  height: 48px;
+  width: 76px;
+  height: 76px;
   display: flex;
   align-items: center;
   justify-content: center;
   transform-origin: 50% 50%;
   /* a thin dark edge, so a white picture stands out on the light street map */
-  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.75)) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.95)) drop-shadow(0 0 1px rgba(0, 0, 0, 0.95)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.55));
   will-change: transform, opacity;
 }
 body[data-page="traffic"] .trf-plane-in img {
-  width: 48px;
-  height: 48px;
+  width: 76px;
+  height: 76px;
   display: block;
 }
 body[data-page="traffic"] .trf-fade { transition: opacity .8s; }
 body[data-page="traffic"] .trf-out { opacity: 0; transition: opacity 1.5s; }
 body[data-page="traffic"] .gate-apron-tag-in {
-  font-size: clamp(11px, min(1.3vh, 0.75vw), 15px);
+  font-size: clamp(12px, min(1.5vh, 0.85vw), 17px);
+  transform: translate(-50%, calc(-100% - 34px));
 }
+/* the planes here are bigger than on the gate maps, so the tag sits further off */
+body[data-page="traffic"] .gate-apron-tag-in.gat-below { transform: translate(-50%, 34px); }
 
 /* ── the list ────────────────────────────────────────────────────────── */
 body[data-page="traffic"] .trf-side {
