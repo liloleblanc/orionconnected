@@ -50,6 +50,8 @@ const FNS = [
   '_gateTurnedByPattern', '_gateInboundForDeparture', '_gateDepSchedTs', 'adbTs', '_gcNm',
   '_gateDoorBase', '_gateDoorOwn', '_gateSameDoor', '_gateDoorFold', '_gateOwnGateRef',
   'acOperatorBand', '_opLadderName', '_opEvLegId', '_opEvFarGet', 'fidsResolveOperator', '_gateOpOf', '_gateOpClash',
+  // v24211 — the turn across two doors (Moncton), so the pairing here is the one production runs
+  '_gateSplitDoorTurn', '_gateSplitDoorAirport', '_gateRowKey',
 ];
 
 function engine() {

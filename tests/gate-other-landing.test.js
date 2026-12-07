@@ -80,7 +80,9 @@ const REAL = ['_gateAircraftWhere', '_gateLegGone', '_gateRowKey', '_gateRawStat
   '_gateOutboundAtGate', '_gateTodayReg', '_gatePushLeft', '_gateRawAirborne', '_gateArrEarliestTs',
   '_gateRefNorm', '_gateDoorBase', '_gateDoorOwn', '_gateSameDoor', '_gateDoorFold', '_gateOwnGateRef', '_gateApronOn',
   '_gcNm', '_gcBrgDeg', '_gcDestPt', '_gcFullRoute', '_runwayFinalPath', '_gateOnFinal', '_gateLands', '_gateHeading',
-  '_rwCommitted', '_rwPlaneSpec', '_gateTaxiMine', '_gateInbCaptionKey', 'fidsInboundHasArrived'];
+  '_rwCommitted', '_rwPlaneSpec', '_gateTaxiMine', '_gateInbCaptionKey', 'fidsInboundHasArrived',
+  // v24211 — the turn across two doors (Moncton)
+  '_gateSplitDoorTurn', '_gateSplitDoorAirport'];
 const SRC = [
   lineSource('var _GATE_VISIT_NEAR_NM = '), lineSource('var _GATE_VISIT_DEP_MS = '),
   lineSource('var _GATE_VISIT_LEAD_MS = '), lineSource('var _GATE_VISIT_STOOD_MS = '), lineSource('var _GATE_VISIT_TAXI_MS = '),

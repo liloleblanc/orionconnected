@@ -54,6 +54,8 @@ const FNS = [
   '_gateHereTz', '_gateLocalHour', '_gateNightStop', '_gateCouldTurn', '_gateDepOwnInbound', '_gateArrivalClaimed',
   '_gateTurnedByPattern', '_gateInboundForDeparture', '_gateOpOf', '_gateOpClash', '_gateMatchIsNew', '_gateDepSchedTs', 'adbTs', '_gcNm',
   '_gateDoorBase', '_gateDoorOwn', '_gateSameDoor', '_gateDoorFold', '_gateOwnGateRef',
+  // v24211 — the turn across two doors (Moncton) and its lookup guard
+  '_gateSplitDoorTurn', '_gateSplitDoorAirport', '_gateRowKey',
 ];
 
 // The surveyed gate files, as the page holds them once loaded (_apGatesFor's

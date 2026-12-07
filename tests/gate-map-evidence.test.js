@@ -84,6 +84,8 @@ const FNS = [
   // v24130 — one door, two spellings (15B is door 15): the pairing, the claim
   // rules and the lookup guard read these
   '_gateDoorBase', '_gateDoorOwn', '_gateSameDoor', '_gateDoorFold',
+  // v24211 — the turn across two doors (Moncton) and its lookup guard
+  '_gateSplitDoorTurn', '_gateSplitDoorAirport',
 ];
 const EXPORTS = FNS.map((n) => n + ': ' + n).join(', ');
 
@@ -640,19 +642,24 @@ test('no new Flightradar24 lookups: an inbound only the new pairing rules found 
   const data = DATA();
   const E = engine({ data });
   // Gate 2's through flight at its own door is looked up since v24210 (the
-  // test below); the same number filed at another door is still never asked about.
+  // test below); the same number filed at another door is never asked about,
+  // except at Moncton since v24211 (tests/gate-split-door.test.js).
   const pb = find(data.dep, 'PB923');
   const pbIn = E._gateInboundForDeparture(pb, '2', data.arr, data.dep);
   assert.equal(pbIn.flight, 'PB923');
   assert.equal(E._gateMatchIsNew(pbIn, pb, '2'), false);
-  assert.equal(E._gateMatchIsNew(Object.assign({}, pbIn, { gate: '4' }), pb, '2'), true);
+  const EH = engine({ data, ap: 'YHZ' });
+  assert.equal(EH._gateMatchIsNew(Object.assign({}, pbIn, { gate: '4' }), pb, '2'), true, 'another airport: never asked about');
+  assert.equal(E._gateMatchIsNew(Object.assign({}, pbIn, { gate: '4' }), pb, '2'), false, 'Moncton since v24211: asked about');
   // Gate 4's same-gate turn is one the old rule could find: looked up as before.
   const ac = find(data.dep, 'AC7995');
   assert.equal(E._gateMatchIsNew(E._gateInboundForDeparture(ac, '4', data.arr, data.dep), ac, '4'), false);
   // A tail matched at another gate (in at gate 4, out from gate 1).
   const cf = Object.assign(find(data.dep, 'AC1983'), { _reg: 'C-FYKW' });
   const tail = arr('AC1986', 'YYZ', '4', 29, 0, 3, { _reg: 'C-FYKW', status: 'delayed', _revTs: T(29, 0, 18) });
-  assert.equal(E._gateMatchIsNew(tail, cf, '1'), true);
+  assert.equal(EH._gateMatchIsNew(tail, cf, '1'), true, 'another airport: never asked about');
+  assert.equal(E._gateMatchIsNew(tail, cf, '1'), false, 'Moncton since v24211: the same tail today is asked about');
+  assert.equal(E._gateMatchIsNew(Object.assign({}, tail, { _reg: 'C-FYKV' }), cf, '1'), true, 'a tail that differs is not');
   // The door every FR24 lookup for the gate's inbound goes through (the poll,
   // the panel's cache read, the sticky fix) stays shut for it.
   const due = { flight: 'PB923', _locIata: 'YDF', _sortTs: Date.now() + 30 * MIN };
@@ -687,7 +694,8 @@ test('v24210 — a through flight at its own door is looked up, and its fix on f
   const pbIn = E._gateInboundForDeparture(pb, '2', data.arr, data.dep);
   assert.equal(pbIn.flight, 'PB923', 'the through flight is still the match');
   assert.equal(E._gateMatchIsNew(pbIn, pb, '2'), false, 'same number, same door: looked up like any turn at the gate');
-  assert.equal(E._gateMatchIsNew(Object.assign({}, pbIn, { gate: '4' }), pb, '2'), true, 'the same number at another door is not');
+  assert.equal(engine({ data, ap: 'YHZ' })._gateMatchIsNew(Object.assign({}, pbIn, { gate: '4' }), pb, '2'), true, 'the same number at another door is not');
+  assert.equal(E._gateMatchIsNew(Object.assign({}, pbIn, { gate: '4' }), pb, '2'), false, 'except at Moncton since v24211');
   const pb924 = find(data.dep, 'PB924');
   assert.equal(E._gateMatchIsNew(E._gateInboundForDeparture(pb924, '2', data.arr, data.dep), pb924, '2'), false, 'nor is the evening PB924');
   // The render writes the tag from the rule, so the poll and the window open for it.

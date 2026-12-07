@@ -20226,8 +20226,13 @@ function _buildV2MapCol(ctx, vars) {
       var _mcEvtHtml = _mcEvtStr
         ? '<span class="v2-rc-fi-evt">' + _railT(_mcEvtStr) + '</span>'
         : '';
+      // v24211 — a turn across two doors (_gateSplitDoorTurn) arrived at the
+      // door the airport filed it at, not at this one: the sentence names no
+      // gate (acArrived, the long form every language already carries).
+      var _mcSplitPick = false;
+      try { _mcSplitPick = !!(_ib && _ib._gateSplitFor && _ib._gateSplitFor === _gateRowKey(vars.currentFlight)); } catch (eSP) { _mcSplitPick = false; }
       var _mcSentKey = _mcOnStand
-        ? 'acArrivedGateShort'
+        ? (_mcSplitPick ? 'acArrived' : 'acArrivedGateShort')
         : (_mcEvtHtml ? 'acLandedTaxi' : 'acLandedTaxiNoTime');
       var _mcArrLine = _gateLbl(_mcSentKey, _frF, function (w, i2) {
         var _body = String(w).indexOf('{t}') >= 0
@@ -21386,7 +21391,7 @@ function _buildV2MapCol(ctx, vars) {
         // The clip is re-rendered with cleanplate5.swift: the clouds that pass behind the removed
         // aircraft are carried through from the frames where they show, so they keep moving and keep
         // their texture (the first render's per-frame fill smeared them into a glow).
-        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24210" src="/textures/gate-sky-shelf.mp4?v=24210" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24211" src="/textures/gate-sky-shelf.mp4?v=24211" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
         +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
         +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
         +   (_acImg
@@ -21430,7 +21435,7 @@ function _buildV2MapCol(ctx, vars) {
     _aircraftBlock =
         '<div class="v2-rc-shelf v2-rc-shelf-illus"' + _acSkyDelayStyle() + '>'
       +   '<div id="gateCloudsBg"></div>'
-      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24210" src="/textures/gate-sky-shelf.mp4?v=24210" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24211" src="/textures/gate-sky-shelf.mp4?v=24211" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
       +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
       +   _fallbackHold
@@ -22634,7 +22639,7 @@ function uxgGateHtml(ctx) {
       _bwMid = '<span class="g8-bw-u100" aria-hidden="true"' + _u100T + '></span>'
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
-        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24210" width="212" height="161" alt="">';
+        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24211" width="212" height="161" alt="">';
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
@@ -41073,7 +41078,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24210';
+var FIDS_BUILD_TAG = 'v24211';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -56480,7 +56485,7 @@ function _gateTailAskOpen(inb, now) {
     return t >= dep - 30 * 60000 && t <= arr + 20 * 60000;
   } catch (e) { return false; }
 }
-function _gateInboundForDeparture(cf, gateVal, arrs, deps) {
+function _gateInboundForDeparture(cf, gateVal, arrs, deps, doorOnly) {
   if (!cf) return null;
   var depTs = cf._sortTs || Date.now();
   var lookback = depTs - 20 * 3600000;
@@ -56491,7 +56496,7 @@ function _gateInboundForDeparture(cf, gateVal, arrs, deps) {
   var rank = function (f) { return f.flight === cf.flight ? 3 : (outReg && _gateTodayReg(f) === outReg ? 2 : (_gateRefNorm(f.gate) === _gateRefNorm(gateVal) ? 1 : 0)); };
   var outOp = _gateOpOf(cf);
   var typeOk = function (f) { var fa = acFamily(f._aircraft || f._aircraftCode); return (outAc && fa && fa !== outAc) ? 0 : 1; };
-  return (arrs || []).filter(function (f) {
+  var best = (arrs || []).filter(function (f) {
     if (!f || f.status === 'departed' || _gateLegGone(f)) return false;
     if (!f._sortTs || f._sortTs >= depTs || f._sortTs < lookback) return false;
     if (_gateFamily(f.airline) !== depFamily) return false;
@@ -56506,6 +56511,106 @@ function _gateInboundForDeparture(cf, gateVal, arrs, deps) {
     if (_gateTurnedByPattern(f, cf, deps, arrs)) return false;
     return !_gateArrivalClaimed(f, cf, deps, arrs);
   }).sort(function (a, b) { return (rank(b) - rank(a)) || (typeOk(b) - typeOk(a)) || (b._sortTs - a._sortTs); })[0] || null;
+  // v24211 — what the door rule finds is never a turn across two doors, so an
+  // old mark comes off it; `doorOnly` asks the door rule alone (the split rule
+  // asks it about other departures, and must not ask itself).
+  if (best || doorOnly) {
+    if (best && best._gateSplitFor) best._gateSplitFor = '';
+    return best;
+  }
+  return (typeof _gateSplitDoorTurn === 'function') ? _gateSplitDoorTurn(cf, gateVal, arrs, deps) : null;
+}
+// v24211 — ONE AEROPLANE, TWO DOORS. Moncton, 2026-12-07: between 10:46 and
+// 13:24 cyqm.ca moved PD2370 (14:00) and PD2294 (18:00) from gate 3 to gate 1
+// and left the arrivals that bring their aeroplane, PD2293 (13:21) and PD2371
+// (17:17), at gate 3. The door rule above crosses doors only on a shared tail
+// or the same number, and no Moncton row carries a tail, so gate 1 showed no
+// aircraft, made no lookup, and PD2293 landed on no map. At the airports of
+// _gateSplitDoorAirport only, an arrival at another door is the departure
+// aeroplane when the schedule allows that turn and no other:
+//   (a) no arrival of the family at our own door in the 3 hours before;
+//   (b) exactly one arrival of the family at another door in those 3 hours
+//       that fits the operator and the type and lands at least 25 minutes
+//       before (the shortest believable turn, so a rival is never missed),
+//       and that one meets the minimum turn of the pair (_gateMinTurnMs);
+//   (c) every other arrival of the family from 20 hours to 3 hours before is
+//       taken by a departure of its own before ours, else that aeroplane may
+//       be the one flying ours (a night stop, a long sit, one out of service);
+//   (d) no other departure of the family that could take the pick in its 3
+//       hours, and none in its 20 hours whose own door rule takes it (the 20
+//       hour edge included, as the door rule includes it); and the feed must
+//       already list those 20 hours (LOOKAHEAD_HRS), else no answer yet.
+// Never a night stop at another door (that is _gateCouldTurn), never a turn
+// the door rule finds, never on the schedule alone at any other airport. The
+// pick carries _gateSplitFor, the key of the departure it was proven for: the
+// lookup guard (_gateMatchIsNew), the apron and the arrival caption read it.
+function _gateSplitDoorAirport(ap) {
+  var on = { YQM: true };
+  var k = String(ap || (typeof window !== 'undefined' && window._gateIata) || '').toUpperCase();
+  return on[k] === true;
+}
+function _gateSplitDoorTurn(cf, gateVal, arrs, deps) {
+  var W = 3 * 3600000, LOOK = 20 * 3600000, SHORTEST = 25 * 60000;
+  if (!cf || !cf._sortTs || _gateLegGone(cf) || !_gateSplitDoorAirport()) return null;
+  var known = function (g) { return !!g && /[A-Z0-9]/.test(g); };
+  var dG = _gateRefNorm(gateVal || cf.gate);
+  if (!known(dG)) return null;
+  var D = cf._sortTs, fam = _gateFamily(cf.airline);
+  var fits = function (d, a) {
+    if (_gateOpClash(_gateOpOf(d), _gateOpOf(a))) return false;
+    var dT = String(d._aircraft || d._aircraftCode || ''), aT = String(a._aircraft || a._aircraftCode || '');
+    if (dT && aT) {
+      if (_gateIsProp(d) !== _gateIsProp(a)) return false;
+      var dF = _gateAcFamily(dT), aF = _gateAcFamily(aT);
+      if (dF && aF && dF !== aF) return false;
+    }
+    return true;
+  };
+  var isCf = function (x) { return x === cf || (!!x && x.flight === cf.flight && x._sortTs === D); };
+  var list = arrs || [], outs = deps || [];
+  var pick = null, n = 0, i, j, x, y;
+  // (a) and (b): the arrivals of the family in the 3 hours before
+  for (i = 0; i < list.length; i++) {
+    x = list[i];
+    if (!x || !x._sortTs || x.status === 'departed' || _gateLegGone(x) || _gateFamily(x.airline) !== fam) continue;
+    if (x._sortTs >= D || x._sortTs < D - W) continue;
+    if (_gateSameDoor(x.gate, dG)) return null;
+    if (D - x._sortTs < SHORTEST || !fits(cf, x)) continue;
+    pick = x; n++;
+  }
+  if (n !== 1 || D - pick._sortTs < _gateMinTurnMs(cf, pick)) return null;
+  var A = pick._sortTs, aG = _gateRefNorm(pick.gate), aReg = _gateTodayReg(pick);
+  if (!known(aG) || pick.flight === cf.flight || (aReg && _gateTodayReg(cf))) return null;
+  // (d) the 20 hours after the pick must be on the feed already
+  var ahead = ((typeof LOOKAHEAD_HRS === 'number' && LOOKAHEAD_HRS > 0) ? LOOKAHEAD_HRS : 24) * 3600000;
+  if (A + LOOK > Date.now() + ahead) return null;
+  // (c) every aeroplane of the family already down is flown away before ours
+  for (i = 0; i < list.length; i++) {
+    y = list[i];
+    if (!y || y === pick || !y._sortTs || _gateLegGone(y) || _gateFamily(y.airline) !== fam) continue;
+    if (y._sortTs >= D - W || y._sortTs < D - LOOK) continue;
+    var away = false;
+    for (j = 0; j < outs.length && !away; j++) {
+      x = outs[j];
+      if (!x || !x._sortTs || isCf(x) || _gateLegGone(x) || _gateFamily(x.airline) !== fam) continue;
+      if (x._sortTs < y._sortTs + _gateMinTurnMs(x, y) || x._sortTs > D) continue;
+      away = fits(x, y);
+    }
+    if (!away) return null;
+  }
+  // (d) no other departure takes the pick
+  var mine = false;
+  for (i = 0; i < outs.length; i++) {
+    x = outs[i];
+    if (!x || !x._sortTs || _gateLegGone(x) || _gateFamily(x.airline) !== fam || x._sortTs <= A) continue;
+    if (isCf(x)) { mine = true; continue; }
+    if (x._sortTs - A <= W && (_gateSameDoor(x.gate, aG) || (x._sortTs - A >= SHORTEST && fits(x, pick)))) return null;
+    if (x._sortTs - A <= LOOK && (_gateSameDoor(x.gate, aG) || x.flight === pick.flight || (aReg && _gateTodayReg(x) === aReg))
+        && _gateInboundForDeparture(x, x.gate, list, outs, true) === pick) return null;
+  }
+  if (!mine) return null;
+  pick._gateSplitFor = _gateRowKey(cf);
+  return pick;
 }
 // v24018 — AN ARRIVAL FROM THE DAY BEFORE THAT THE DAILY PATTERN TURNS.
 // Moncton, Oct 7 at 10:18: gate 3's PD2370 (11:55) named yesterday's PD2373
@@ -56575,9 +56680,31 @@ function _gateTurnedByPattern(a, cf, deps, arrs) {
 // 333,000, and the worker shares each answer across screens, so both PAL legs
 // together cost about 75 a day at most. Decision of 2026-12-07: track them.
 // Only the door decides now (_gateSameDoor): a same-number arrival filed at
-// another door, and a tail matched at another gate, stay unlooked-up.
+// another door, and a tail matched at another gate, stay unlooked-up (but
+// not at Moncton since v24211, below).
+// v24211 — AT MONCTON A TURN ACROSS TWO DOORS IS LOOKED UP. Moncton,
+// 2026-12-07: cyqm.ca moved PD2370 and PD2294 to gate 1 and left the arrivals
+// that bring their aeroplane, PD2293 and PD2371, at gate 3. Gate 1 showed no
+// aircraft and PD2293 landed on no map. The sentence above, only the door
+// decides, still holds at every airport but those of _gateSplitDoorAirport,
+// Moncton alone today. There three pairs at another door are looked up like
+// a turn at the door: the pick _gateSplitDoorTurn proved for this very
+// departure (its _gateSplitFor is the departure row key), an arrival that
+// carries the departure tail today, and one that carries the departure
+// number (PB924 moved to another door). Everywhere else a tail or a number
+// at another door stays unlooked-up, as before. Cost: about 650 to 750 FR24
+// credits on a day Moncton files a turn across two doors (the 90 s answer
+// below 10,000 ft and the 250 kt leg span of a Dash 8 counted), nothing
+// extra on any other day: the rule runs only when the door rule finds no
+// inbound, and the worker shares each answer across screens.
+// Decision of 2026-12-07: track it at Moncton.
 function _gateMatchIsNew(inb, cf, gateVal) {
   if (!inb || !cf) return false;
+  // v24211 — the turn across two doors proven for this departure
+  if (inb._gateSplitFor && typeof _gateRowKey === 'function' && inb._gateSplitFor === _gateRowKey(cf)) return false;
+  // v24211 — at Moncton, the same tail today or the same number at another door
+  if (typeof _gateSplitDoorAirport === 'function' && _gateSplitDoorAirport()
+      && ((_gateTodayReg(inb) && _gateTodayReg(inb) === _gateTodayReg(cf)) || (!!inb.flight && inb.flight === cf.flight))) return false;
   return !_gateSameDoor(inb.gate, gateVal);
 }
 // v23918 — WHAT THE WORKER REMEMBERED FOR EVERY SCREEN. Moncton's worker keeps
@@ -58049,11 +58176,13 @@ function _gateApronCollect(ap, now, arrs, deps, tz) {
   arrs = arrs || [];
   // Each departure still to leave, and the aeroplane the gate-match gives it.
   // One aeroplane flies its earliest departure first.
-  var inbOf = [], firstFor = {};
+  var inbOf = [], splitOf = [], firstFor = {};
   for (var i = 0; i < open.length; i++) {
     var ib = null;
     try { ib = _gateInboundForDeparture(open[i], open[i].gate, arrs, all); } catch (e) { ib = null; }
     inbOf.push(ib);
+    // v24211 — a turn across two doors (_gateSplitDoorTurn), read while its mark is fresh
+    splitOf.push(!!(ib && ib._gateSplitFor && ib._gateSplitFor === _gateRowKey(open[i])));
     if (ib && !firstFor[_gateRowKey(ib)]) firstFor[_gateRowKey(ib)] = open[i];
   }
   for (var j = 0; j < open.length; j++) {
@@ -58066,7 +58195,11 @@ function _gateApronCollect(ap, now, arrs, deps, tz) {
     if (!res || res.kind !== 'stand') continue;
     var k = inb ? _gateRowKey(inb) : 'dep|' + _gateRowKey(d);
     if (byKey[k]) continue;
-    byKey[k] = { id: k, inb: inb, dep: d, door: _gateApronDoor(d.gate, inb && inb.gate), why: res.why,
+    // v24211 — a turn across two doors stands at the door the airport filed
+    // its arrival at until the departure own Boarding word, then at the
+    // departure door: one airframe, one stand, the same on every screen.
+    var dr = (splitOf[j] && res.why !== 'boarding') ? _gateApronDoor(inb.gate, d.gate) : _gateApronDoor(d.gate, inb && inb.gate);
+    byKey[k] = { id: k, inb: inb, dep: d, door: dr, why: res.why,
                  since: _gateApronSince(inb, d, now, all, arrs, tz) };
     out.push(byKey[k]);
   }
@@ -73464,7 +73597,7 @@ function _renderHeritageCard(el) {
       // sky. The stage is sized in shelf pixels (1em = one shelf pixel, from the sky's height), so
       // every layer keeps the shelf's proportions and speeds at the card's larger size.
       +     '<video class="hcard-skyclip" autoplay muted loop playsinline preload="auto"'
-      +       ' poster="/textures/gate-sky-model.jpg?v=24210" src="/textures/gate-sky-shelf.mp4?v=24210"'
+      +       ' poster="/textures/gate-sky-model.jpg?v=24211" src="/textures/gate-sky-shelf.mp4?v=24211"'
       +       ' onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +     '<div class="hcard-stage">'
       +       '<i class="hcard-l-mid"></i><i class="hcard-l-back"></i>'

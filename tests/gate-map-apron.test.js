@@ -124,6 +124,8 @@ const FNS = [
   // v24130 — one door, two spellings (15B is door 15): the pairing, the claim
   // rules, the lookup guard and the own-gate reference read these
   '_gateDoorBase', '_gateDoorOwn', '_gateSameDoor', '_gateDoorFold',
+  // v24211 — the turn across two doors (Moncton), so the apron runs the pairing production runs
+  '_gateSplitDoorTurn', '_gateSplitDoorAirport',
 ];
 const EXPORTS = FNS.map((n) => n + ': ' + n).join(', ');
 // The board's own table of airport points (GATE_AP) rounds Moncton to two decimals.
