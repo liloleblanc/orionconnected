@@ -679,8 +679,8 @@ test('no new Flightradar24 lookups: an inbound only the new pairing rules found 
 });
 
 test('v24210 — a through flight at its own door is looked up, and its fix on final is drawn', () => {
-  // Reported 2026-12-07: PB923 (Deer Lake, Moncton, Mont-Joli) never showed on
-  // gate 2 while the owner's receiver heard PVL923 at 575 ft on final for 24.
+  // 2026-12-07: PB923 (Deer Lake, Moncton, Mont-Joli) never showed on gate 2
+  // while a ground receiver heard PVL923 at 575 ft on final for 24.
   const data = DATA();
   const E = engine({ data });
   const pb = find(data.dep, 'PB923');
