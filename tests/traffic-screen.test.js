@@ -467,3 +467,18 @@ test('worldPx: the web map pixels of the 256 px tiles', () => {
   const c = T.worldPx([46.1122, -64.6786 + 0.01], 14);
   assert.ok(c.x > b.x);
 });
+
+test('a plane is drawn smaller as the camera closes in: 56 px over the area, 38 px on a final', () => {
+  // At 76 px at every zoom, a plane on a final (zoom 13) was drawn longer
+  // than a quarter of the runway: a mother ship over the field.
+  assert.equal(T.planeBoxFor(9), 56);
+  assert.equal(T.planeBoxFor(11), 56);
+  assert.equal(T.planeBoxFor(12), 47);
+  assert.equal(T.planeBoxFor(13), 38);
+  assert.equal(T.planeBoxFor(15), 38);
+  assert.equal(T.planeBoxFor(undefined), T.PLANE_BOX);
+  for (let z = 9; z < 15; z += 0.25) assert.ok(T.planeBoxFor(z + 0.25) <= T.planeBoxFor(z), 'never larger closer in, at ' + z);
+  // on a final, a 737 is about 30 px long against a runway of about 230 px
+  const mpp = 156543.03392 * Math.cos(46.1122 * RAD) / Math.pow(2, 13);
+  assert.ok(T.planeBoxFor(13) * mpp < 3000 / 5, 'the plane box is under a fifth of the 3 km runway on a final');
+});

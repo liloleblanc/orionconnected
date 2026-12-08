@@ -256,3 +256,13 @@ test('the banner clock of the traffic screen is the baggage banner clock, at boo
   const body = fnBody('updateDedicatedTimeOnly');
   assert.ok(body.includes("if (screenType === 'baggage' || screenType === 'traffic') {"));
 });
+
+test('the plane picture takes its size from the zoom, and the tag sits just off it', () => {
+  assert.match(CSS, /\.trf-plane-in \{[^}]*width: var\(--trf-box, 56px\);[^}]*height: var\(--trf-box, 56px\);/);
+  assert.match(CSS, /\.trf-plane-in img \{[^}]*width: 100%;[^}]*height: 100%;/);
+  assert.match(CSS, /\.leaflet-marker-icon\.trf-plane \{[^}]*display: flex;[^}]*align-items: center;[^}]*justify-content: center;/);
+  assert.doesNotMatch(CSS, /76px|34px/, 'no fixed plane size or tag offset left');
+  assert.match(CSS, /calc\(-100% - var\(--trf-box, 56px\) \* 0\.45\)/);
+  const js = rd('js/traffic.js');
+  assert.match(js, /setProperty\('--trf-box', box \+ 'px'\)/);
+});
