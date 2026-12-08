@@ -80,9 +80,10 @@ body[data-page="traffic"] #trafficMap::before {
    Top left of the map, over the tiles: Follow and Wide view, then + and -.
    Never at the bottom: the photo credit (the New Brunswick licence) and the
    OpenStreetMap credit sit there, across the whole width on a phone, and
-   must stay readable. They fade 8 s after the last touch, move or key, and
-   stay while the camera is stopped by hand or a plane is followed (no
-   is-hidden then). On a phone they never go away. */
+   must stay readable. Hidden at load, they come with a touch, move or key
+   and fade 8 s after the last one; they stay while the camera is stopped by
+   hand or a plane is followed (no is-hidden then). On a phone they always
+   show. */
 body[data-page="traffic"] .trf-cam {
   position: absolute;
   left: clamp(10px, 1vw, 18px);

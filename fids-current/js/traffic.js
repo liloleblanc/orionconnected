@@ -137,9 +137,10 @@
   // (cam=follow or cam=wide). A zoom or a drag by hand stops the camera until
   // Follow or Wide view is tapped again. A plane followed by a tap is framed
   // at 12 in the air, at 13 on its final, and on the ground as any other.
-  // The buttons go away 8 s after the last touch, move or key (a wall screen
-  // nobody touches shows only the map), and stay while the camera is stopped
-  // or a plane is followed.
+  // The buttons are hidden at load and come with a touch, move or key; they
+  // go away 8 s after the last one (a wall screen or a stream nobody touches
+  // never shows them), and stay while the camera is stopped or a plane is
+  // followed. On a phone they always show (traffic.css).
   var CAM_MODES = ['follow', 'wide'], CAM_STORE = 'trafficCam:';
   var WIDE_ZMAX = 12, PIN_Z = 12, ZOOM_MIN = 8, ZOOM_MAX = 18, CTL_HIDE_MS = 8000;
   var STATE_ORDER = { landing: 0, landed: 1, takingoff: 2, arriving: 3, departing: 4, nearby: 5 };
@@ -1673,7 +1674,6 @@
         if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(ev); }
       });
     }
-    wake();
   }
 
   // ── the list beside the map ────────────────────────────────────────────
@@ -1883,7 +1883,7 @@
       ends: runwayEnds(typeof AIRPORT_RUNWAYS !== 'undefined' ? AIRPORT_RUNWAYS[code] : (root.AIRPORT_RUNWAYS || {})[code]),
       shot: null, raf: 0, busy: false, pollT: 0, listDirty: true, recent: {},
       land: {}, landAt: 0, landBusy: false, skew: 0, dj: {}, camAt: 0,
-      cam: 'follow', pin: null, ctl: null, ctlHidden: false, ctlT: 0, ctlDirty: false,
+      cam: 'follow', pin: null, ctl: null, ctlHidden: true, ctlT: 0, ctlDirty: false,
       onReady: typeof opts.onReady === 'function' ? opts.onReady : null, readyDone: false, readyT: 0 };
     if (!build(code)) { S = null; return null; }
     // the taxi model and the stands of the gate maps (two static files,

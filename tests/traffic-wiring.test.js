@@ -30,6 +30,15 @@ const ROOT = path.resolve(__dirname, '..');
 const FC = path.join(ROOT, 'fids-current');
 const rd = (rel) => fs.readFileSync(path.join(FC, rel), 'utf8');
 const PAGE = rd('traffic.html');
+// the body of a function of a source text, up to the next function at the same indent
+function fnBodyIn(src, name) {
+  const i = src.indexOf('function ' + name + '(');
+  if (i < 0) return '';
+  const ind = src.lastIndexOf('\n', i);
+  const pad = src.slice(ind + 1, i);
+  const j = src.indexOf('\n' + pad + 'function ', i + 1);
+  return src.slice(i, j < 0 ? undefined : j);
+}
 const JS = rd('js/traffic.js');
 const CSS = rd('css/traffic.css');
 const CORE = rd('js/fids-core.js');
@@ -321,6 +330,9 @@ test('the camera buttons: Follow and Wide view kept per screen, + and -, a hand 
   assert.match(js, /if \(S\.pin === p\.id\) \{ S\.pin = null; S\.ctlDirty = true; \}/);
   // the buttons go after 8 s, never while stopped by hand or following a plane, never on a phone
   assert.match(js, /var shown = !S\.ctlHidden \|\| S\.cam === 'free' \|\| !!S\.pin;/);
+  // hidden at load: a wall screen or a stream nobody touches never shows them
+  assert.match(js, /ctl: null, ctlHidden: true,/);
+  assert.doesNotMatch(fnBodyIn(js, 'wireCam'), /\bwake\(\);/);
   assert.match(CSS, /\.trf-cam\.is-hidden \{\s*opacity: 0;\s*pointer-events: none;/);
   assert.match(CSS, /@media \(max-width: 700px\) \{[\s\S]*\.trf-cam\.is-hidden \{ opacity: 1; pointer-events: auto; \}/);
   // the words are store words in the lead language; the + and - are named
