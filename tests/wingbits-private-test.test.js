@@ -250,6 +250,10 @@ test('inside an arrival window: one request, and the record keeps the Wingbits f
     assert.equal(w.calls.length, 1, 'one request');
     assert.equal(w.calls[0].u, WB_URL);
     assert.equal(w.calls[0].init.headers['x-api-key'], KEY);
+    // Wingbits refuses a request with no User-Agent at its edge (an HTML 403,
+    // the key never read), and a Workers fetch sends none of its own
+    assert.equal(w.calls[0].init.headers['User-Agent'],
+      'OrionConnected-FIDS/1.0 (Cloudflare Worker; +https://fids.orionconnected.com)');
     assert.equal(w.calls[0].counter.req, 1, 'the call was claimed before it was made');
 
     assert.deepEqual(w.json(N_KEY), { req: 1, last: Math.floor(T0 / 60000) });
@@ -400,12 +404,49 @@ test('401, 402 and 403 stop the day', async () => {
       assert.equal(log.s[0].st, status);
       assert.equal(log.s[0].n, null);
       assert.deepEqual(log.s[0].ac, []);
+      // what the refusal said is kept, so an API answer (JSON) and an edge
+      // block (HTML) can be told apart
+      assert.equal(log.s[0].err.ct, 'application/json');
+      assert.match(log.s[0].err.b, /Invalid API key/);
       // the next UTC day asks again
       putList(w, 'arrivals', [row(w.wall, 'AC8699', 9 * 60 + 10)], T0 + 9 * 3600000);
       await w.tick(9 * 60);
       assert.equal(w.calls.length, 2);
     });
   }
+});
+
+test('a refusal at the edge (HTML, no JSON) is recorded as such, and a key echoed back is cut out', async () => {
+  await withWorld(async (w) => {
+    putList(w, 'arrivals', [row(w.wall, 'AC8602', 10)]);
+    w.answer = { status: 403, headers: { 'Content-Type': 'text/html' },
+      body: '<html>\n<head><title>403 Forbidden</title></head>\n<body>\n<center><h1>403 Forbidden</h1></center>\n</body>\n</html>\n' };
+    await w.tick(0);
+    const s0 = w.json('wingbits-test/log/2026-12-08T15').s[0];
+    assert.equal(s0.st, 403);
+    assert.equal(s0.err.ct, 'text/html');
+    assert.equal(s0.err.b, '<html> <head><title>403 Forbidden</title></head> <body> <center><h1>403 Forbidden</h1></center> </body> </html>');
+  });
+  await withWorld(async (w) => {
+    putList(w, 'arrivals', [row(w.wall, 'AC8602', 10)]);
+    w.answer = { status: 401, body: { statusCode: 401, error: 'Unauthorized', message: 'Invalid API key ' + KEY + ' ' + 'x'.repeat(400) } };
+    await w.tick(0);
+    const s0 = w.json('wingbits-test/log/2026-12-08T15').s[0];
+    assert.ok(!s0.err.b.includes(KEY), 'the key never reaches the log');
+    assert.match(s0.err.b, /Invalid API key \[key\]/);
+    assert.ok(s0.err.b.length <= 160);
+    assert.ok(!JSON.stringify(w.json('wingbits-test/log/2026-12-08T15')).includes(KEY));
+  });
+});
+
+test('a good answer carries no err note', async () => {
+  await withWorld(async (w) => {
+    putList(w, 'arrivals', [row(w.wall, 'AC8602', 10)]);
+    await w.tick(0);
+    const s0 = w.json('wingbits-test/log/2026-12-08T15').s[0];
+    assert.equal(s0.st, 200);
+    assert.equal('err' in s0, false);
+  });
 });
 
 test('one write a second per KV key: a 401 answered at once still stops the next minute', async () => {
