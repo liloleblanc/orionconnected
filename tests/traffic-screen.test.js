@@ -368,6 +368,86 @@ test('the camera: the final of the runway a plane is landing on, after 4 s, unde
   assert.notEqual(st.kind, 'final');
 });
 
+test('the camera mode: cam= in the address, else the one kept on this screen, else Follow; stopped by hand is never a mode', () => {
+  assert.equal(T.camModeFrom('', null), 'follow');
+  assert.equal(T.camModeFrom('?ap=YQM', 'wide'), 'wide', 'kept on this screen');
+  assert.equal(T.camModeFrom('?ap=YQM&cam=follow', 'wide'), 'follow', 'the address first');
+  assert.equal(T.camModeFrom('?cam=WIDE', ''), 'wide');
+  assert.equal(T.camModeFrom('?cam=free', 'free'), 'follow');
+  assert.equal(T.camModeFrom('?xcam=wide', 'nonsense'), 'follow');
+});
+
+test('Wide view: every plane in sight, never closer than 12, no final and no ground shot; the airport at 12 with an empty sky', () => {
+  const W = Object.assign({}, VIEW, { mode: 'wide' });
+  let st = T.pickShot([], 0, null, W);
+  assert.equal(st.kind, 'area');
+  assert.equal(st.zoom, T.WIDE_ZMAX);
+  assert.equal(T.WIDE_ZMAX, 12);
+  assert.deepEqual(st.center, REF);
+  // a plane on the final, for a long time: no final shot
+  const pl = (dkm) => { const p = onFinal24(dkm); return [{ lat: p.lat, lon: p.lon, state: 'landing', end: RWY24, d: km(REF, [p.lat, p.lon]) }]; };
+  st = T.pickShot(pl(5), 1000, st, W);
+  st = T.pickShot(pl(4), 30000, st, W);
+  assert.equal(st.kind, 'area');
+  assert.equal(st.zoom, 12, 'a plane near the airport: still 12, never 13');
+  // a plane on the ground: no ground shot
+  const g = onFinal24(0.5);
+  st = T.pickShot([{ lat: g.lat, lon: g.lon, state: 'landed', d: 1, gnd: { left: 100, hdg: 220, at: 1 } }], 60000, st, W);
+  assert.equal(st.kind, 'area');
+  assert.equal(st.follow, null);
+  // a plane 40 km out: zoomed out to hold it, at once
+  const east40 = dest(REF, 90, 40);
+  st = T.pickShot([{ lat: east40[0], lon: east40[1], state: 'arriving', d: 40 }], 61000, st, W);
+  assert.ok(st.zoom <= 10 && st.moved);
+  // the same planes in Follow do close in
+  let f = T.pickShot(pl(5), 0, null, VIEW);
+  f = T.pickShot(pl(4.5), 4000, f, VIEW);
+  assert.equal(f.kind, 'final');
+});
+
+test('a plane tapped in the list is followed: at 12 in the air, 13 on its final, on the ground before any other plane; gone, the camera picks again', () => {
+  const east20 = dest(REF, 90, 20), west8 = dest(REF, 270, 8);
+  const a = { lat: east20[0], lon: east20[1], state: 'arriving', d: 20, hdg: 270 };
+  const b = { lat: west8[0], lon: west8[1], state: 'departing', d: 8, hdg: 270 };
+  let st = T.pickShot([a, b], 0, null, VIEW);
+  assert.equal(st.kind, 'area');
+  st = T.pickShot([a, Object.assign({}, b, { pin: true })], 1000, st, VIEW);
+  assert.equal(st.kind, 'pin');
+  assert.equal(st.zoom, T.PIN_Z);
+  assert.equal(st.moved, true, 'at once');
+  assert.deepEqual(plain(st.follow.ll), [b.lat, b.lon]);
+  assert.equal(st.follow.hdg, 270);
+  // it moves on: the same shot (the follower keeps it in the picture), no new flight
+  const west9 = dest(REF, 270, 9);
+  st = T.pickShot([a, Object.assign({}, b, { lat: west9[0], lon: west9[1], d: 9, pin: true })], 2000, st, VIEW);
+  assert.equal(st.kind, 'pin');
+  assert.equal(st.moved, false);
+  assert.deepEqual(plain(st.follow.ll), [west9[0], west9[1]]);
+  // on its final: 13 at once
+  const f = onFinal24(5);
+  const fin = { lat: f.lat, lon: f.lon, state: 'landing', end: RWY24, d: km(REF, [f.lat, f.lon]), hdg: RWY24.course, pin: true };
+  st = T.pickShot([a, fin], 3000, st, VIEW);
+  assert.equal(st.kind, 'pin');
+  assert.equal(st.zoom, 13);
+  assert.equal(st.moved, true);
+  // two planes on the ground: the one followed, not the first handed off
+  const g1 = onFinal24(0.2), g2 = onFinal24(-1);
+  const early = { lat: g1.lat, lon: g1.lon, state: 'landed', d: 1, gnd: { left: 900, hdg: 200, at: 1 } };
+  const late = { lat: g2.lat, lon: g2.lon, state: 'landing', d: 1, gnd: { left: 150, hdg: 222, at: 5 }, pin: true };
+  st = T.pickShot([early, late], 4000, st, VIEW);
+  assert.equal(st.kind, 'ground');
+  assert.deepEqual(plain(st.follow.ll), [late.lat, late.lon]);
+  assert.equal(st.zoom, 17, 'its own ladder: 150 m to its stand');
+  // gone: the camera picks again (the earliest on the ground)
+  st = T.pickShot([early], 5000, st, VIEW);
+  assert.equal(st.kind, 'ground');
+  assert.deepEqual(plain(st.follow.ll), [early.lat, early.lon]);
+  assert.equal(st.zoom, 15);
+  // in Wide view a pin means nothing
+  const w = T.pickShot([a, Object.assign({}, b, { pin: true })], 0, null, Object.assign({}, VIEW, { mode: 'wide' }));
+  assert.equal(w.kind, 'area');
+});
+
 // ── the pace ───────────────────────────────────────────────────────────────
 
 test('the pace: 5 s with a plane shown, 10 s with a flight due, else 30 s; 60 s in the small hours; never faster than the route asks', () => {

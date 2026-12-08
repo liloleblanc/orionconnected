@@ -130,6 +130,18 @@
   // the camera on the ground: the gate maps' ladder by what is left to the
   // stand, zoom 15, 16 under 700 m, 17 under 220 m
   var GROUND_Z16_M = 700, GROUND_Z17_M = 220;
+  // THE CAMERA BUTTONS: Follow (the camera picks its shot, and a tap on a
+  // plane of the list follows that plane) or Wide view (every plane in
+  // sight, never closer than zoom 12, the airport at 12 when the sky is
+  // empty). The choice is kept on this screen and can be set in the address
+  // (cam=follow or cam=wide). A zoom or a drag by hand stops the camera until
+  // Follow or Wide view is tapped again. A plane followed by a tap is framed
+  // at 12 in the air, at 13 on its final, and on the ground as any other.
+  // The buttons go away 8 s after the last touch, move or key (a wall screen
+  // nobody touches shows only the map), and stay while the camera is stopped
+  // or a plane is followed.
+  var CAM_MODES = ['follow', 'wide'], CAM_STORE = 'trafficCam:';
+  var WIDE_ZMAX = 12, PIN_Z = 12, ZOOM_MIN = 8, ZOOM_MAX = 18, CTL_HIDE_MS = 8000;
   var STATE_ORDER = { landing: 0, landed: 1, takingoff: 2, arriving: 3, departing: 4, nearby: 5 };
   var STATE_KEY = { landing: 'trafficLanding', landed: 'stLanded', takingoff: 'trafficTakingOff', arriving: 'trafficArriving', departing: 'trafficDeparting', nearby: 'trafficNearby' };
   // the type codes of the register that name the series in their second
@@ -798,9 +810,25 @@
   // the ladder move at once, and so does the way out of it; between steps
   // the camera follows the plane (st.follow, for _gateCamFollow), so two
   // ground shots are the same shot when their zoom is.
+  // view.mode 'wide' (the Wide view button): only the area shot, from zoom
+  // 12 down, and the airport at 12 when no plane is near; no final, no
+  // ground. A plane with pin (followed by a tap, mode Follow): on the ground
+  // its ground shot, before any other plane; in the air the pin shot, the
+  // camera following it at 12, at 13 on its final. Entering, leaving and
+  // each zoom of a pin shot move at once.
   function sameShot(a, b) {
     if (!a || !b || a.kind !== b.kind || a.zoom !== b.zoom) return false;
-    return a.kind === 'ground' || kmBetween(a.center, b.center) < 0.01;
+    return a.kind === 'ground' || a.kind === 'pin' || kmBetween(a.center, b.center) < 0.01;
+  }
+  // The camera mode of this screen: cam= in the address, else the one kept
+  // on this screen, else Follow.
+  function camModeFrom(search, kept) {
+    var m = '';
+    try { m = (String(search || '').match(/[?&]cam=([a-z]+)/i) || [])[1] || ''; } catch (e) { m = ''; }
+    m = String(m).toLowerCase();
+    if (CAM_MODES.indexOf(m) >= 0) return m;
+    kept = String(kept || '').toLowerCase();
+    return CAM_MODES.indexOf(kept) >= 0 ? kept : 'follow';
   }
   function pickShot(planes, nowMs, prev, view) {
     var st = {};
@@ -809,35 +837,45 @@
     st.moved = false;
     if (!st.kind) { st.kind = ''; st.movedAt = -Infinity; st.finalSince = null; st.finalLast = -Infinity; }
     var w = view.w, h = view.h;
+    var wide = view.mode === 'wide';
     var pts = (planes || []).map(function (p) { return [p.lat, p.lon]; });
     var landingAny = (planes || []).some(function (p) { return p.state === 'landing'; });
     var landing = (planes || []).filter(function (p) { return p.state === 'landing' && p.end && p.d <= FINAL_NEAR_KM; });
     var fin = null;
-    if (landing.length && landing.every(function (p) { return p.end.key === landing[0].end.key; })) {
+    if (!wide && landing.length && landing.every(function (p) { return p.end.key === landing[0].end.key; })) {
       var e = landing[0].end;
       var c = destKm(e.thr, e.course + 180, FINAL_OUT_KM);
       if (fitsAt(pts, c, FINAL_Z, w, h, 0.9)) fin = { kind: 'final', center: c, zoom: FINAL_Z, end: e.key };
     }
     if (fin) { if (st.finalSince == null) st.finalSince = nowMs; st.finalLast = nowMs; st.finalShot = fin; }
     else st.finalSince = null;
-    var gp = null;
-    (planes || []).forEach(function (p) { if (p.gnd && (!gp || p.gnd.at < gp.gnd.at)) gp = p; });
+    var gp = null, pin = null;
+    if (!wide) {
+      (planes || []).forEach(function (p) { if (p.pin && !pin) pin = p; });
+      if (pin && pin.gnd) gp = pin;
+      else if (!pin) (planes || []).forEach(function (p) { if (p.gnd && (!gp || p.gnd.at < gp.gnd.at)) gp = p; });
+    }
     st.follow = gp ? { ll: [gp.lat, gp.lon], hdg: gp.gnd.hdg } : null;
     var want;
     if (gp) want = { kind: 'ground', center: [gp.lat, gp.lon], zoom: gp.gnd.left < GROUND_Z17_M ? 17 : gp.gnd.left < GROUND_Z16_M ? 16 : 15 };
+    else if (pin) {
+      st.follow = { ll: [pin.lat, pin.lon], hdg: num(pin.hdg) ? pin.hdg : null };
+      want = { kind: 'pin', center: [pin.lat, pin.lon], zoom: pin.state === 'landing' && pin.d <= FINAL_NEAR_KM ? FINAL_Z : PIN_Z };
+    }
     else if (fin && nowMs - st.finalSince >= FINAL_ENTER_MS) want = fin;
     else if (st.kind === 'final' && landingAny && nowMs - st.finalLast < FINAL_HOLD_MS && fitsAt(pts, st.center, st.zoom, w, h, 0.9)) want = { kind: 'final', center: st.center, zoom: st.zoom };
-    else if (!pts.length) want = { kind: 'idle', center: view.idle, zoom: IDLE_Z };
+    else if (!pts.length) want = wide ? { kind: 'area', center: view.ref, zoom: WIDE_ZMAX } : { kind: 'idle', center: view.idle, zoom: IDLE_Z };
     else {
+      var zTop = wide ? WIDE_ZMAX : AREA_ZMAX;
       var z = AREA_ZMIN;
-      for (var zz = AREA_ZMAX; zz >= AREA_ZMIN; zz--) if (fitsAt(pts, view.ref, zz, w, h, 0.8)) { z = zz; break; }
+      for (var zz = zTop; zz >= AREA_ZMIN; zz--) if (fitsAt(pts, view.ref, zz, w, h, 0.8)) { z = zz; break; }
       want = { kind: 'area', center: view.ref, zoom: z };
     }
     var cur = st.kind ? { kind: st.kind, center: st.center, zoom: st.zoom } : null;
     if (cur && sameShot(cur, want)) { st.want = null; return st; }
     var leaving = !!cur && pts.length > 0 && !fitsAt(pts, cur.center, cur.zoom, w, h, 0.9);
     var now = !cur || want.zoom < cur.zoom || leaving || (want.kind === 'final' && cur.kind !== 'final') || (cur.kind === 'final' && want.kind !== 'final')
-      || want.kind === 'ground' || cur.kind === 'ground';
+      || want.kind === 'ground' || cur.kind === 'ground' || want.kind === 'pin' || cur.kind === 'pin';
     if (!now) {
       if (!sameShot(st.want, want)) { st.want = want; st.wantSince = nowMs; }
       now = nowMs - st.wantSince >= SHOT_STABLE_MS && nowMs - st.movedAt >= SHOT_STABLE_MS;
@@ -1114,10 +1152,12 @@
 
   function makeMap(ap) {
     if (typeof L === 'undefined') return null;
+    // a drag, the wheel, a pinch or a double tap moves the map by hand (and
+    // stops the camera: wireCam); whole zooms only, 8 to 18
     var m = L.map('trafficMap', {
-      zoomControl: false, attributionControl: false, dragging: false, scrollWheelZoom: false,
-      doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false, tap: false,
-      fadeAnimation: false, zoomAnimation: false
+      zoomControl: false, attributionControl: false, dragging: true, scrollWheelZoom: true,
+      doubleClickZoom: true, boxZoom: false, keyboard: false, touchZoom: true, tap: false,
+      fadeAnimation: false, zoomAnimation: false, zoomSnap: 1, zoomDelta: 1, minZoom: ZOOM_MIN, maxZoom: ZOOM_MAX
     });
     m.setView(S.idle, IDLE_Z, { animate: false });
     var osm = L.tileLayer('/tiles/osm/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '', zIndex: 1 });
@@ -1177,6 +1217,7 @@
     try { if (p.marker) S.map.removeLayer(p.marker); } catch (e) {}
     try { if (p.tag) S.map.removeLayer(p.tag); } catch (e) {}
     delete S.planes[p.id];
+    if (S.pin === p.id) { S.pin = null; S.ctlDirty = true; }
   }
   function paintSpec(p) {
     var spec = planeSpec(p.q, p.match);
@@ -1388,6 +1429,8 @@
       // on the ground: Landing, then Landed, then held at the stand and
       // faded (groundState)
       if (p.gnd) {
+        // at touchdown the list drops the height at once
+        if (!p.gnd.downShown && nowS > p.gnd.t0) { p.gnd.downShown = true; S.listDirty = true; }
         var gs = groundState(p.gnd, nowS);
         if (gs.state !== p.state) { p.state = gs.state; S.listDirty = true; }
         if (!p.out && nowS >= gs.outAt) p.out = Math.min(nowS, gs.outAt);
@@ -1434,6 +1477,7 @@
     var tl = boardLangs().join(',');
     if (tl !== S.titleLangs) { S.titleLangs = tl; repaintTitle(); }
     if (S.listDirty) { S.listDirty = false; paintList(); }
+    if (S.ctlDirty) { S.ctlDirty = false; paintCam(); }
     if (ts - (S.tagPlacedAt || 0) > 1000) {
       S.tagPlacedAt = ts;
       try { _gateApronTagPlace(S.map); } catch (e) {}
@@ -1454,6 +1498,7 @@
   }
 
   function camera(nowMs) {
+    if (S.cam === 'free') return;   // moved by hand: the map is left alone
     var size = S.map.getSize();
     if (!size || !(size.x > 40) || !(size.y > 40)) return;
     var dtMs = S.camAt ? clamp(nowMs - S.camAt, 0, 250) : 0;
@@ -1464,25 +1509,27 @@
       if (!p.drawn) return;
       // a plane fading at its stand is not framed: the camera goes on at once
       if (p.gnd && p.out) return;
-      var o = { lat: p.drawn.lat, lon: p.drawn.lon, state: p.state, end: p.landing, d: kmBetween(S.ref, [p.drawn.lat, p.drawn.lon]) };
+      var o = { lat: p.drawn.lat, lon: p.drawn.lon, state: p.state, end: p.landing, d: kmBetween(S.ref, [p.drawn.lat, p.drawn.lon]),
+        hdg: num(p.hdg) ? p.hdg : p.drawn.hdg, pin: S.pin === id };
       // a plane on the ground: what is left to its stand
       if (p.gnd) o.gnd = { left: Math.max(0, p.gnd.plan.total - p.gnd.s), hdg: num(p.hdg) ? p.hdg : p.drawn.hdg, at: p.gnd.start };
       planes.push(o);
     });
-    var st = pickShot(planes, nowMs, S.shot, { w: size.x, h: size.y, ref: S.ref, idle: S.idle });
+    var st = pickShot(planes, nowMs, S.shot, { w: size.x, h: size.y, ref: S.ref, idle: S.idle, mode: S.cam });
     S.shot = st;
-    if (st.moved && st.kind === 'ground' && st.follow) {
+    var lead = st.kind === 'pin' ? 0.15 : 0.2;
+    if (st.moved && (st.kind === 'ground' || st.kind === 'pin') && st.follow) {
       // onto the plane on the ground: at the follow spot, the way ahead in view
       try {
-        if (typeof _gateCamFly === 'function') _gateCamFly(S.map, _gateCamSpot(S.map, st.follow.ll, st.follow.hdg, st.zoom, 0.2), st.zoom, 2.0);
+        if (typeof _gateCamFly === 'function') _gateCamFly(S.map, _gateCamSpot(S.map, st.follow.ll, st.follow.hdg, st.zoom, lead), st.zoom, 2.0);
         else S.map.setView(st.follow.ll, st.zoom, { animate: false });
       } catch (e) {}
       clearTimeout(S.snapT);
       S.snapT = setTimeout(function () { try { if (typeof _gateCamSnap === 'function') _gateCamSnap(S.map); } catch (e) {} }, 2400);
       return;
     }
-    if (st.kind === 'ground' && st.follow) {
-      try { if (typeof _gateCamFollow === 'function') _gateCamFollow(S.map, st.follow.ll, dtMs, st.follow.hdg, 0.2); } catch (e) {}
+    if ((st.kind === 'ground' || st.kind === 'pin') && st.follow) {
+      try { if (typeof _gateCamFollow === 'function') _gateCamFollow(S.map, st.follow.ll, dtMs, st.follow.hdg, lead); } catch (e) {}
       return;
     }
     if (st.moved) {
@@ -1497,6 +1544,136 @@
       clearTimeout(S.snapT);
       S.snapT = setTimeout(function () { try { if (typeof _gateCamSnap === 'function') _gateCamSnap(S.map); } catch (e) {} }, dur * 1000 + 400);
     }
+  }
+
+  // ── the camera buttons ─────────────────────────────────────────────────
+  // Follow and Wide view (the camera picks), + and - (by hand). Their words
+  // are in the lead language of the board, as the menu bar words are: a
+  // button that changed language every few seconds would be hard to find.
+  var ICON_FOLLOW = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  var ICON_WIDE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var ICON_IN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
+  var ICON_OUT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
+  function leadLang() {
+    try { return BoardStrings.bootLangs()[0] || 'en'; } catch (e) { return 'en'; }
+  }
+  function camKept() {
+    try { return root.localStorage ? root.localStorage.getItem(CAM_STORE + S.ap) : ''; } catch (e) { return ''; }
+  }
+  function camKeep(m) {
+    try { if (root.localStorage) root.localStorage.setItem(CAM_STORE + S.ap, m); } catch (e) {}
+  }
+  function buildCam() {
+    var host = S.map && S.map.getContainer ? S.map.getContainer() : null;
+    if (!host) return;
+    var box = document.createElement('div');
+    box.className = 'trf-cam';
+    box.innerHTML = '<div class="trf-cam-group">'
+      + '<button type="button" class="trf-cam-btn trf-cam-mode" data-cam="follow">' + ICON_FOLLOW + '<span class="trf-cam-word"></span></button>'
+      + '<button type="button" class="trf-cam-btn trf-cam-mode" data-cam="wide">' + ICON_WIDE + '<span class="trf-cam-word"></span></button>'
+      + '</div><div class="trf-cam-group">'
+      + '<button type="button" class="trf-cam-btn trf-cam-z" data-zoom="1">' + ICON_IN + '</button>'
+      + '<button type="button" class="trf-cam-btn trf-cam-z" data-zoom="-1">' + ICON_OUT + '</button>'
+      + '</div>';
+    host.appendChild(box);
+    try { L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box); } catch (e) {}
+    box.addEventListener('click', function (ev) {
+      var b = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+      if (!b) return;
+      if (b.getAttribute('data-cam')) setCam(b.getAttribute('data-cam'), null);
+      else zoomBy(parseInt(b.getAttribute('data-zoom'), 10) || 0);
+    });
+    S.ctl = box;
+    paintCam();
+  }
+  function paintCam() {
+    if (!S.ctl) return;
+    var l = leadLang();
+    var shown = !S.ctlHidden || S.cam === 'free' || !!S.pin;
+    S.ctl.classList.toggle('is-hidden', !shown);
+    Array.prototype.forEach.call(S.ctl.querySelectorAll('.trf-cam-mode'), function (b) {
+      var m = b.getAttribute('data-cam');
+      var on = S.cam === m;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      var w = word(m === 'wide' ? 'trafficCamWide' : 'trafficCamFollow', l);
+      var sp = b.querySelector('.trf-cam-word');
+      if (sp && sp.textContent !== w) { sp.textContent = w; try { BoardStrings.setLang(sp, l); } catch (e) {} }
+    });
+    Array.prototype.forEach.call(S.ctl.querySelectorAll('.trf-cam-z'), function (b) {
+      var a = word(b.getAttribute('data-zoom') === '1' ? 'trafficZoomIn' : 'trafficZoomOut', l);
+      if (b.getAttribute('aria-label') !== a) b.setAttribute('aria-label', a);
+      b.title = a;
+    });
+  }
+  // Follow or Wide view: the camera takes the map again, from where it is.
+  // pin: the plane to follow (a tap on the list), or null.
+  function setCam(m, pin) {
+    if (CAM_MODES.indexOf(m) < 0) return;
+    S.cam = m;
+    S.pin = m === 'follow' ? pin : null;
+    camKeep(m);
+    S.shot = null;
+    S.listDirty = true;
+    wake();
+    paintCam();
+  }
+  // by hand: the camera stops until Follow or Wide view is tapped again
+  function handMove() {
+    if (S.cam === 'free') return;
+    S.cam = 'free';
+    S.pin = null;
+    clearTimeout(S.snapT);
+    try { if (S.map._fidsCam) S.map._fidsCam.gl = null; S.map._fidsCamFly = 0; } catch (e) {}
+    S.listDirty = true;
+    paintCam();
+  }
+  function zoomBy(d) {
+    if (!d || !S.map) return;
+    handMove();
+    var z = clamp(Math.round(S.map.getZoom()) + d, ZOOM_MIN, ZOOM_MAX);
+    if (z === S.map.getZoom()) return;
+    try {
+      var c = S.map.getCenter();
+      if (typeof _gateCamFly === 'function') _gateCamFly(S.map, [c.lat, c.lng], z, 0.5);
+      else S.map.setZoom(z);
+    } catch (e) {}
+    clearTimeout(S.snapT);
+    S.snapT = setTimeout(function () { try { if (typeof _gateCamSnap === 'function') _gateCamSnap(S.map); } catch (e) {} }, 900);
+  }
+  // the buttons come with any touch, move or key, and go 8 s later
+  function wake() {
+    if (!S || !S.ctl) return;
+    clearTimeout(S.ctlT);
+    if (S.ctlHidden) { S.ctlHidden = false; paintCam(); }
+    S.ctlT = setTimeout(function () { if (S) { S.ctlHidden = true; paintCam(); } }, CTL_HIDE_MS);
+  }
+  function wireCam() {
+    var m = S.map;
+    if (!m) return;
+    try { m.on('dragstart', handMove); m.on('dblclick', handMove); } catch (e) {}
+    var el = m.getContainer();
+    el.addEventListener('wheel', handMove, { passive: true });
+    el.addEventListener('touchstart', function (ev) { if (ev.touches && ev.touches.length > 1) handMove(); }, { passive: true });
+    ['pointermove', 'pointerdown', 'touchstart', 'keydown', 'wheel'].forEach(function (t) {
+      document.addEventListener(t, wake, { passive: true });
+    });
+    // a tap on a plane of the list follows it; a tap on the plane followed
+    // lets the camera pick again
+    if (S.list) {
+      var pick = function (ev) {
+        var it = ev.target && ev.target.closest ? ev.target.closest('.trf-item') : null;
+        if (!it) return;
+        var id = it.getAttribute('data-id');
+        if (!id || !own(S.planes, id)) return;
+        setCam('follow', S.pin === id ? null : id);
+      };
+      S.list.addEventListener('click', pick);
+      S.list.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(ev); }
+      });
+    }
+    wake();
   }
 
   // ── the list beside the map ────────────────────────────────────────────
@@ -1565,7 +1742,8 @@
       if (hh) line3.push('<span class="trf-height">' + hh + '</span>');
       // the name and the state on the first line; the flight and the place,
       // then the type and the height, each on a line of the full width
-      return '<div class="trf-item trf-st-' + esc(it.state) + '">'
+      var pinned = S.pin === p.id;
+      return '<div class="trf-item trf-st-' + esc(it.state) + (pinned ? ' trf-pinned' : '') + '" data-id="' + esc(p.id) + '" role="button" tabindex="0" aria-pressed="' + (pinned ? 'true' : 'false') + '">'
         + '<div class="trf-logo">' + logo + '</div>'
         + '<div class="trf-main">'
         +   '<div class="trf-head"><div class="trf-name">' + esc(name) + '</div>'
@@ -1705,6 +1883,7 @@
       ends: runwayEnds(typeof AIRPORT_RUNWAYS !== 'undefined' ? AIRPORT_RUNWAYS[code] : (root.AIRPORT_RUNWAYS || {})[code]),
       shot: null, raf: 0, busy: false, pollT: 0, listDirty: true, recent: {},
       land: {}, landAt: 0, landBusy: false, skew: 0, dj: {}, camAt: 0,
+      cam: 'follow', pin: null, ctl: null, ctlHidden: false, ctlT: 0, ctlDirty: false,
       onReady: typeof opts.onReady === 'function' ? opts.onReady : null, readyDone: false, readyT: 0 };
     if (!build(code)) { S = null; return null; }
     // the taxi model and the stands of the gate maps (two static files,
@@ -1717,9 +1896,13 @@
     S.readyT = setTimeout(ready, 3000);
     S.map = makeMap(code);
     if (!S.map) ready();
-    if (S.map) S.shot = pickShot([], Date.now(), null, { w: 1, h: 1, ref: S.ref, idle: S.idle });
+    S.cam = camModeFrom(root.location ? root.location.search : '', camKept());
+    // Wide view starts on the airport at 12, not on the photo
+    if (S.map && S.cam === 'wide') { try { S.map.setView(S.ref, WIDE_ZMAX, { animate: false }); } catch (e) {} }
+    if (S.map) S.shot = pickShot([], Date.now(), null, { w: 1, h: 1, ref: S.ref, idle: S.idle, mode: S.cam });
+    if (S.map) { buildCam(); wireCam(); }
     wireSelector();
-    try { BoardStrings.onLangs(function () { if (S) { S.listDirty = true; S.titleLangs = ''; } }); } catch (e) {}
+    try { BoardStrings.onLangs(function () { if (S) { S.listDirty = true; S.ctlDirty = true; S.titleLangs = ''; } }); } catch (e) {}
     document.addEventListener('visibilitychange', onVisible);
     try { if (typeof root._ocOnShow === 'function') root._ocOnShow(onVisible); } catch (e) {}
     loop();
@@ -1744,6 +1927,9 @@
     histFromMemo: histFromMemo,
     lowCarryS: lowCarryS,
     pickShot: pickShot,
+    camModeFrom: camModeFrom,
+    WIDE_ZMAX: WIDE_ZMAX,
+    PIN_Z: PIN_Z,
     pollDelay: pollDelay,
     movementDue: movementDue,
     rowCallsigns: rowCallsigns,

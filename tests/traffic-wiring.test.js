@@ -223,7 +223,8 @@ test('the words of the screen are store words in the nine languages, and the scr
   vm.runInContext(rd('js/board-strings.js'), ctx);
   const B = ctx.window.BoardStrings || ctx.BoardStrings;
   const KEYS = ['trafficTitle', 'trafficArriving', 'trafficLanding', 'trafficTakingOff', 'trafficDeparting', 'trafficNearby',
-    'trafficSmallPlane', 'trafficPlane', 'trafficEmpty', 'trafficNoData', 'stLanded'];
+    'trafficSmallPlane', 'trafficPlane', 'trafficEmpty', 'trafficNoData', 'stLanded',
+    'trafficCamFollow', 'trafficCamWide', 'trafficZoomIn', 'trafficZoomOut'];
   for (const k of KEYS) {
     assert.ok(JS.includes("'" + k + "'"), 'traffic.js uses ' + k);
     const seen = new Set();
@@ -296,4 +297,35 @@ test('the plane picture takes its size from the zoom, and the tag sits just off 
   assert.match(CSS, /calc\(-100% - var\(--trf-box, 56px\) \* 0\.45\)/);
   const js = rd('js/traffic.js');
   assert.match(js, /setProperty\('--trf-box', box \+ 'px'\)/);
+});
+
+test('the camera buttons: Follow and Wide view kept per screen, + and -, a hand move stops the camera until a mode is tapped', () => {
+  const js = rd('js/traffic.js');
+  // the map can be moved by hand: drag, wheel, pinch, double tap; whole zooms 8 to 18
+  assert.match(js, /dragging: true, scrollWheelZoom: true,/);
+  assert.match(js, /doubleClickZoom: true, boxZoom: false, keyboard: false, touchZoom: true,/);
+  assert.match(js, /zoomSnap: 1, zoomDelta: 1, minZoom: ZOOM_MIN, maxZoom: ZOOM_MAX/);
+  // a hand move stops the camera; the camera then leaves the map alone
+  assert.match(js, /m\.on\('dragstart', handMove\); m\.on\('dblclick', handMove\);/);
+  assert.match(js, /el\.addEventListener\('wheel', handMove, \{ passive: true \}\);/);
+  assert.match(js, /ev\.touches && ev\.touches\.length > 1\) handMove\(\);/);
+  assert.match(js, /function camera\(nowMs\) \{\n    if \(S\.cam === 'free'\) return;/);
+  // only Follow or Wide view is kept, under the airport, and read with the address
+  assert.match(js, /var CAM_MODES = \['follow', 'wide'\], CAM_STORE = 'trafficCam:';/);
+  assert.match(js, /localStorage\.setItem\(CAM_STORE \+ S\.ap, m\)/);
+  assert.match(js, /S\.cam = camModeFrom\(root\.location \? root\.location\.search : '', camKept\(\)\);/);
+  assert.match(js, /mode: S\.cam \}\);/);
+  // a tap on the list follows a plane; the rows say which one
+  assert.match(js, /data-id="' \+ esc\(p\.id\) \+ '" role="button" tabindex="0" aria-pressed="/);
+  assert.match(js, /setCam\('follow', S\.pin === id \? null : id\);/);
+  assert.match(js, /if \(S\.pin === p\.id\) \{ S\.pin = null; S\.ctlDirty = true; \}/);
+  // the buttons go after 8 s, never while stopped by hand or following a plane, never on a phone
+  assert.match(js, /var shown = !S\.ctlHidden \|\| S\.cam === 'free' \|\| !!S\.pin;/);
+  assert.match(CSS, /\.trf-cam\.is-hidden \{\s*opacity: 0;\s*pointer-events: none;/);
+  assert.match(CSS, /@media \(max-width: 700px\) \{[\s\S]*\.trf-cam\.is-hidden \{ opacity: 1; pointer-events: auto; \}/);
+  // the words are store words in the lead language; the + and - are named
+  assert.match(js, /var l = leadLang\(\);/);
+  assert.match(js, /b\.setAttribute\('aria-label', a\)/);
+  // big enough to touch
+  assert.match(CSS, /\.trf-cam-btn \{[^}]*min-width: clamp\(44px,[^}]*min-height: clamp\(44px,/);
 });

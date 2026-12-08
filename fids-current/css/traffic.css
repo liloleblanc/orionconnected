@@ -76,6 +76,82 @@ body[data-page="traffic"] #trafficMap::before {
   pointer-events: none;
 }
 
+/* ── the camera buttons (traffic.js buildCam) ────────────────────────────
+   Bottom left of the map, over the tiles: Follow and Wide view, then + and -.
+   They fade 8 s after the last touch, move or key, and stay while the camera
+   is stopped by hand or a plane is followed (no is-hidden then). On a phone
+   they never go away. */
+body[data-page="traffic"] .trf-cam {
+  position: absolute;
+  left: clamp(10px, 1vw, 18px);
+  bottom: clamp(12px, 1.6vh, 22px);
+  z-index: 10001;
+  display: flex;
+  align-items: stretch;
+  gap: clamp(8px, 0.7vw, 12px);
+  transition: opacity 0.4s ease;
+}
+body[data-page="traffic"] .trf-cam.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+body[data-page="traffic"] .trf-cam-group {
+  display: flex;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(6, 16, 30, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+body[data-page="traffic"] .trf-cam-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: clamp(44px, 3.2vw, 56px);
+  min-height: clamp(44px, 4.6vh, 56px);
+  padding: 0 clamp(12px, 0.9vw, 18px);
+  border: 0;
+  margin: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  font-family: system-ui, -apple-system, 'Segoe UI', var(--fids-script-fonts, 'Noto Sans JP', 'Noto Sans SC', 'Noto Sans Arabic'), sans-serif;
+  font-weight: 700;
+  font-size: clamp(14px, 1.6vh, 19px);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+body[data-page="traffic"] .trf-cam-btn + .trf-cam-btn {
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+}
+body[data-page="traffic"] .trf-cam-z { padding: 0; }
+body[data-page="traffic"] .trf-cam-btn svg {
+  width: clamp(20px, 2.2vh, 26px);
+  height: clamp(20px, 2.2vh, 26px);
+  flex: none;
+}
+body[data-page="traffic"] .trf-cam-btn:hover { background: rgba(255, 255, 255, 0.1); }
+body[data-page="traffic"] .trf-cam-btn:focus-visible {
+  outline: 3px solid #8ec5ff;
+  outline-offset: -3px;
+}
+body[data-page="traffic"] .trf-cam-btn.is-on {
+  background: #fff;
+  color: #0b1a2c;
+}
+/* a plane of the list can be tapped to follow it; the one followed is marked */
+body[data-page="traffic"] .trf-item { cursor: pointer; }
+body[data-page="traffic"] .trf-item:focus-visible {
+  outline: 3px solid #8ec5ff;
+  outline-offset: 2px;
+}
+body[data-page="traffic"] .trf-item.trf-pinned {
+  border-color: #fff;
+  box-shadow: inset 0 0 0 1px #fff;
+  background: rgba(255, 255, 255, 0.14);
+}
+
 /* a plane: no box of its own; the picture is scaled by the same two custom
    properties as on the gate maps (display-overrides.css) */
 body[data-page="traffic"] .leaflet-marker-icon.trf-plane {
@@ -300,5 +376,7 @@ body[data-page="traffic"] .trf-note[hidden] { display: none; }
     min-height: 140px;
   }
   body[data-page="traffic"] .trf-item { grid-template-columns: 40px minmax(0, 1fr); }
+  body[data-page="traffic"] .trf-cam.is-hidden { opacity: 1; pointer-events: auto; }
+
   body[data-page="traffic"] .trf-logo { width: 40px; height: 40px; }
 }

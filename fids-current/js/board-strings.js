@@ -1714,7 +1714,14 @@
     trafficSmallPlane: { en: 'Small plane', fr: 'Petit avion', es: 'Avioneta', de: 'Kleinflugzeug', it: 'Aereo leggero', pt: 'Avião de pequeno porte', ja: '小型機', zh: '小型飞机', ar: 'طائرة صغيرة' },
     trafficPlane: { en: 'Plane', fr: 'Avion', es: 'Avión', de: 'Flugzeug', it: 'Aereo', pt: 'Avião', ja: '飛行機', zh: '飞机', ar: 'طائرة' },
     trafficEmpty: { en: 'No aircraft near the airport right now', fr: 'Aucun avion près de l’aéroport en ce moment', es: 'Ningún avión cerca del aeropuerto en este momento', de: 'Derzeit kein Flugzeug in Flughafennähe', it: 'Nessun aereo vicino all’aeroporto in questo momento', pt: 'Nenhuma aeronave perto do aeroporto agora', ja: '現在、空港付近に航空機はありません', zh: '目前机场附近没有飞机', ar: 'لا توجد طائرات قرب المطار الآن' },
-    trafficNoData: { en: 'Live positions are not available right now', fr: 'Les positions en direct ne sont pas disponibles pour le moment', es: 'Las posiciones en tiempo real no están disponibles en este momento', de: 'Live-Positionen sind derzeit nicht verfügbar', it: 'Le posizioni in tempo reale non sono disponibili al momento', pt: 'As posições em tempo real não estão disponíveis no momento', ja: '現在、リアルタイムの位置情報はご利用いただけません', zh: '目前无法提供实时位置', ar: 'المواقع المباشرة غير متاحة حاليًا' }
+    trafficNoData: { en: 'Live positions are not available right now', fr: 'Les positions en direct ne sont pas disponibles pour le moment', es: 'Las posiciones en tiempo real no están disponibles en este momento', de: 'Live-Positionen sind derzeit nicht verfügbar', it: 'Le posizioni in tempo reale non sono disponibili al momento', pt: 'As posições em tempo real não estão disponíveis no momento', ja: '現在、リアルタイムの位置情報はご利用いただけません', zh: '目前无法提供实时位置', ar: 'المواقع المباشرة غير متاحة حاليًا' },
+    // the camera buttons of the air traffic screen: Follow (the camera picks
+    // its shot, or follows the plane tapped in the list), Wide view (every
+    // plane in sight), and the names of the + and - buttons
+    trafficCamFollow: { en: 'Follow', fr: 'Suivre', es: 'Seguir', de: 'Folgen', it: 'Segui', pt: 'Acompanhar', ja: '追跡', zh: '跟随', ar: 'متابعة' },
+    trafficCamWide: { en: 'Wide view', fr: 'Vue d’ensemble', es: 'Vista amplia', de: 'Übersicht', it: 'Vista ampia', pt: 'Visão ampla', ja: '広域表示', zh: '全景', ar: 'عرض واسع' },
+    trafficZoomIn: { en: 'Zoom in', fr: 'Zoom avant', es: 'Acercar', de: 'Vergrößern', it: 'Ingrandisci', pt: 'Aproximar', ja: '拡大', zh: '放大', ar: 'تكبير' },
+    trafficZoomOut: { en: 'Zoom out', fr: 'Zoom arrière', es: 'Alejar', de: 'Verkleinern', it: 'Riduci', pt: 'Afastar', ja: '縮小', zh: '缩小', ar: 'تصغير' }
   };
 
   // Lists: per language, equal length. Tickers.
