@@ -328,4 +328,8 @@ test('the camera buttons: Follow and Wide view kept per screen, + and -, a hand 
   assert.match(js, /b\.setAttribute\('aria-label', a\)/);
   // big enough to touch
   assert.match(CSS, /\.trf-cam-btn \{[^}]*min-width: clamp\(44px,[^}]*min-height: clamp\(44px,/);
+  // at the top of the map: the photo credit and the map credit at the bottom stay readable
+  const box = CSS.match(/body\[data-page="traffic"\] \.trf-cam \{[^}]*\}/)[0];
+  assert.match(box, /top: clamp\(/);
+  assert.doesNotMatch(box, /bottom:/);
 });

@@ -77,14 +77,16 @@ body[data-page="traffic"] #trafficMap::before {
 }
 
 /* ── the camera buttons (traffic.js buildCam) ────────────────────────────
-   Bottom left of the map, over the tiles: Follow and Wide view, then + and -.
-   They fade 8 s after the last touch, move or key, and stay while the camera
-   is stopped by hand or a plane is followed (no is-hidden then). On a phone
-   they never go away. */
+   Top left of the map, over the tiles: Follow and Wide view, then + and -.
+   Never at the bottom: the photo credit (the New Brunswick licence) and the
+   OpenStreetMap credit sit there, across the whole width on a phone, and
+   must stay readable. They fade 8 s after the last touch, move or key, and
+   stay while the camera is stopped by hand or a plane is followed (no
+   is-hidden then). On a phone they never go away. */
 body[data-page="traffic"] .trf-cam {
   position: absolute;
   left: clamp(10px, 1vw, 18px);
-  bottom: clamp(12px, 1.6vh, 22px);
+  top: clamp(10px, 1.4vh, 18px);
   z-index: 10001;
   display: flex;
   align-items: stretch;
