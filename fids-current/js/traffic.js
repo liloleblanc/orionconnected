@@ -6,32 +6,55 @@
    (fids-core.js; the same list as RX_TRAFFIC in workers/home-planes.js) has
    one: Moncton first.
 
-   WHERE THE PLANES COME FROM: one same-origin route, /traffic/<IATA>
-   (workers/home-planes.js rxTraffic), and nothing else. It answers with the
+   WHERE THE PLANES COME FROM: two same-origin routes, and nothing else.
+   /traffic/<IATA> (workers/home-planes.js rxTraffic) answers with the
    airport receiver's own direct ADS-B positions, already filtered to the
    traffic of this airport and measured from the airport: an id that changes
    every day, position, height, speed, track, climb rate, how old the position
    is and the phase. An airline flight also carries its callsign and type.
-   This screen asks no other source for a position, a type or a registration,
-   and keeps nothing.
+   /traffic/<IATA>/landings (workers/traffic-landings.js) answers, for at most
+   two arrivals of the board that this screen draws near the field, with the
+   FR24 fixes of that leg the boards have ALREADY paid for, read from what the
+   Worker keeps: never asked for, so no credit is spent. The two never meet in
+   a store; they meet only here, where one plane changes where its drawn
+   position comes from. This screen asks no other source for a position, a
+   type or a registration, and keeps nothing.
 
    EVIDENCE ONLY. A plane is drawn where its last position puts it, carried on
    along its track for at most 25 s (30 s while it lands) and then faded out,
    never frozen in place. A plane that is landing is carried down the runway
-   course and faded before it is within 400 m of the threshold: it is never
-   drawn on the ground. A plane is named only when a flight on the board
-   matches its callsign, or by its airline when the callsign is one of a known
-   airline; any other is a plane, or a small plane, with no number.
+   course and faded before it is within 400 m of the threshold, with one
+   exception, THE FULL LANDING: an arrival that matches one flight of the
+   board, that has a gate on the board, whose last position is on an
+   established final within 7 km of the threshold, and whose leg FR24 is
+   watching (an airborne fix of it within 15 nm no more than 300 s before the
+   receiver's last position, or a touchdown it noted in the last 10 minutes).
+   At the moment it would start to fade, that plane is drawn on instead, on
+   the gate maps' own taxi model (fids-core.js _taxiPlan, on the airport's
+   taxiways in /data/taxi/<IATA>.json, the de-icing pads left out): touchdown
+   450 m in, the roll-out down the runway centreline, off at a real exit,
+   along the taxiways to the stand the gate maps give its gate, held there a
+   minute and faded. FR24 fixes on the ground re-time it (or send it to the
+   stand they show), FR24 on its stand or the board's Arrived fade it sooner,
+   the receiver hearing it again still on its way in re-times it, and a
+   go-around (the receiver hears it climbing again, or FR24 has it in the air
+   again) or the receiver hearing it anywhere else (off its final: a circle
+   to another runway) ends it at once. No other plane is ever drawn on the
+   ground.
+   A plane is named only when a flight on the board matches its callsign, or
+   by its airline when the callsign is one of a known airline; any other is a
+   plane, or a small plane, with no number.
 
    THRIFT. One request at a time, only while the page is on screen, every 5 s
    while a plane is shown, every 10 s when nothing is shown but a flight is
    due, else every 30 s (60 s in the small hours), never faster than the
-   route asks (its next).
+   route asks (its next). The landings are asked at most every 10 s, and only
+   while a matched arrival is near, landing or on the ground.
 
    The pure parts (the type, the size of the picture, the carry along the
-   track, the landing, the state words, the camera, the pace, the matching and
-   the names) are plain functions on FidsTraffic, tested in
-   tests/traffic-screen.test.js.
+   track, the landing, the ground phase, the state words, the camera, the
+   pace, the matching and the names) are plain functions on FidsTraffic,
+   tested in tests/traffic-screen.test.js.
    ═══════════════════════════════════════════════════════════════════════════ */
 (function (root, factory) {
   var api = factory(root);
@@ -76,8 +99,54 @@
   var LOW_HOLD_S = 12;
   // what a dropped plane leaves behind for ten minutes (histMemo)
   var MEMO_S = 600;
-  var STATE_ORDER = { landing: 0, takingoff: 1, arriving: 2, departing: 3, nearby: 4 };
-  var STATE_KEY = { landing: 'trafficLanding', takingoff: 'trafficTakingOff', arriving: 'trafficArriving', departing: 'trafficDeparting', nearby: 'trafficNearby' };
+  // THE FULL LANDING (the ground phase): the landings asked at most every
+  // 10 s; FR24 watching the leg means an airborne fix within 15 nm no more
+  // than 300 s before the last receiver position, or a touchdown noted in the
+  // last 10 minutes; the handoff only from within 7 km of the threshold; a
+  // re-time of more than 180 s is not believed; at the stand a minute, 15 s
+  // once FR24 or the board says it is on its stand, and never more than five
+  // minutes past the plan; a go-around is a climb of 300 ft/min, or 150 ft
+  // over the height it was handed off or last timed at; the landings are
+  // asked for an arriving plane once it is within 30 km; no handoff 15 s or
+  // more after the moment it was due (a page that was off screen)
+  var LAND_ASK_S = 10, WATCH_S = 300, WATCH_KM = 27.8, HANDOFF_KM = 7, RETIME_MAX_S = 180;
+  var STAND_HOLD_S = 60, STAND_DONE_S = 15, GROUND_MAX_S = 300, GA_FT = 150, GA_FPM = 300;
+  var DN_RECENT_S = 600, LAND_NEAR_KM = 30, HANDOFF_LATE_S = 15;
+  // FR24 on the ground: on the route within 60 m; at another stand within
+  // 25 m of it and at least 15 m nearer to it than to ours (the Moncton
+  // stands are 33 to 50 m apart: one stand over is a stand mismatch to put
+  // right, half way between two is not); in the air more than 30 s after
+  // the model touched down
+  var GND_ROUTE_M = 60, GND_STAND_M = 25, GND_STAND_GAP_M = 15, GND_AIR_AFTER_S = 30;
+  // ON THE WAY IN (wayIn): within half a nautical mile of the extended
+  // centreline, from 6 nm out to the far end of the runway, and at most
+  // 500 ft (an FR24 fix) or 300 ft (a receiver position) over a 3-degree
+  // path drawn through the receiver height it was handed off or last timed
+  // at. Both heights are the transponder own pressure height, so a
+  // low-pressure day and the field elevation shift both alike. With no such
+  // height, the path is drawn from the threshold with 1,500 ft more.
+  var WAYIN_SIDE_M = 926, WAYIN_OUT_M = 11100, PATH_FT_M = 0.172, AIR_PATH_FT = 500, RX_PATH_FT = 300, PRESS_ALLOW_FT = 1500;
+  var WAYIN_TRK = 15;
+  // the camera on the ground: the gate maps' ladder by what is left to the
+  // stand, zoom 15, 16 under 700 m, 17 under 220 m
+  var GROUND_Z16_M = 700, GROUND_Z17_M = 220;
+  // THE CAMERA BUTTONS: Follow (the camera picks its shot, and a tap on a
+  // plane of the list follows that plane) or Wide view (every plane in
+  // sight, never closer than zoom 12, the airport at 12 when the sky is
+  // empty). The choice is kept on this screen and can be set in the address
+  // (cam=follow or cam=wide). A zoom or a drag by hand stops the camera until
+  // Follow or Wide view is tapped again. A plane followed by a tap is framed
+  // at 12 in the air, at 13 on its final, and on the ground as any other.
+  // The buttons are hidden at load and come with a touch, move or key; they
+  // go away 8 s after the last one (a wall screen or a stream nobody touches
+  // never shows them), and stay while the camera is stopped or a plane is
+  // followed. On a phone they always show (traffic.css).
+  var CAM_MODES = ['follow', 'wide'], CAM_STORE = 'trafficCam:';
+  var WIDE_ZMAX = 12, PIN_Z = 12, ZOOM_MIN = 8, ZOOM_MAX = 18, CTL_HIDE_MS = 8000;
+  // a press on the list holds its repaint at most 1.5 s
+  var LIST_HOLD_MS = 1500;
+  var STATE_ORDER = { landing: 0, landed: 1, takingoff: 2, arriving: 3, departing: 4, nearby: 5 };
+  var STATE_KEY = { landing: 'trafficLanding', landed: 'stLanded', takingoff: 'trafficTakingOff', arriving: 'trafficArriving', departing: 'trafficDeparting', nearby: 'trafficNearby' };
   // the type codes of the register that name the series in their second
   // group (the E-jets): ERJ 170-200 is the E175, ERJ 190-300 the E190-E2
   var ERJ_PRE = { '1701': 'E70', '1702': 'E75', '1901': 'E90', '1902': 'E95', '1903': '290', '1904': '295' };
@@ -275,9 +344,12 @@
   // its own speed (100 to 170 kt; 120 kt when none was heard). It is faded
   // out by 28.5 s after that position, and always before it is within 400 m
   // of the threshold, where it stops: never on the ground.
+  function landMps(fix) {
+    var kt = fix && num(fix.gs) && fix.gs > 0 ? clamp(fix.gs, 100, 170) : 120;
+    return kt * 1852 / 3600;
+  }
   function landingPath(fix, end, nowS) {
-    var kt = num(fix.gs) && fix.gs > 0 ? clamp(fix.gs, 100, 170) : 120;
-    var mps = kt * 1852 / 3600;
+    var mps = landMps(fix);
     var dN = (end.thr[0] - fix.lat) * 111195;
     var dE = (end.thr[1] - fix.lon) * 111195 * Math.cos(fix.lat * RAD);
     var along = dE * Math.sin(end.course * RAD) + dN * Math.cos(end.course * RAD);
@@ -327,7 +399,7 @@
     var h = (p && p.hist) || {};
     var f = (p && p.fix) || {};
     var low = num(f.alt) && f.alt <= 3000 && num(f.lat) && num(f.lon) && !!ref && kmBetween(ref, [f.lat, f.lon]) <= 15;
-    var wasLanding = !!p && (p.state === 'landing' || (p.state === 'arriving' && low));
+    var wasLanding = !!p && (p.state === 'landing' || p.state === 'landed' || (p.state === 'arriving' && low));
     if (!h.sawArr && !wasLanding) return null;
     return { sawArr: true, wasLanding: wasLanding, until: nowS + MEMO_S };
   }
@@ -373,6 +445,354 @@
     return best;
   }
 
+  // ── the full landing: the ground phase ─────────────────────────────────
+  // The gate maps' own taxi model does the drawing (fids-core.js: _taxiPlan
+  // and its helpers, the YQM taxi graph without the de-icing pads, the stand
+  // of _gateParkSpot and _gateParkPlace). None of the gate screen's own taxi
+  // or glide functions is called: those drive the one plane of a gate screen.
+  // Each plane here keeps its own ground state, p.gnd:
+  //   plan     the route from where the plane was drawn at the handoff, via
+  //            the touchdown, to its stand (_taxiPrefix of a _taxiPlan)
+  //   t0       the screen time (epoch s) of the plan time 0, the touchdown
+  //   s        how far along the plan the plane is drawn (metres)
+  //   anchor   what t0 last came from: the model, or an FR24 fix
+  //   parkedAt when it reached the stand; endAt when FR24 un-landed it
+  // FR24 times come on the Worker clock: t - skew is the screen clock.
+
+  // Where a point is against a runway end, in metres: along its landing
+  // direction from the threshold (negative before it), and to one side.
+  function alongSide(ll, e) {
+    var dN = (ll[0] - e.thr[0]) * 111195;
+    var dE = (ll[1] - e.thr[1]) * 111195 * Math.cos(e.thr[0] * RAD);
+    var c = e.course * RAD;
+    return { along: dE * Math.sin(c) + dN * Math.cos(c), side: Math.abs(dE * Math.cos(c) - dN * Math.sin(c)) };
+  }
+  // A flight number of a row, as the landings route is asked for it.
+  function rowFlight(r) {
+    return String((r && r.flight) || '').toUpperCase().replace(/\s+/g, '');
+  }
+  // Is FR24 watching this leg? leg: one leg of the landings answer. An
+  // airborne fix no more than 300 s before the receiver last position fixT
+  // (the route sends one only within 15 nm; ref, when given, checks it
+  // again), or a touchdown it noted within the last 10 minutes.
+  function landWatch(leg, fixT, skew, nowS, ref) {
+    if (!leg || typeof leg !== 'object') return false;
+    var k = num(skew) ? skew : 0;
+    var air = leg.air;
+    if (air && num(air[0]) && num(air[1]) && num(air[3]) && num(fixT) && fixT - (air[3] - k) <= WATCH_S
+        && (!ref || kmBetween(ref, [air[0], air[1]]) <= WATCH_KM)) return true;
+    if (num(leg.dn) && leg.dn > 0) {
+      var dn = leg.dn - k;
+      if (nowS - dn <= DN_RECENT_S && nowS - dn >= -60) return true;
+    }
+    return false;
+  }
+  // The full landing this landing plane may have, or null (it then fades
+  // before the runway, as every other plane does). ctx: { ap, ref, taxi (the
+  // taxi file), leg (its landings leg), skew, nowS, demo, dj (a cache kept
+  // by the page: one Dijkstra per stand and one plan per end and stand) }.
+  // -> { plan, place, standRef, end, prop, dj, ap }
+  function groundReady(p, ctx) {
+    ctx = ctx || {};
+    if (ctx.demo || !p || !p.landing || !p.fix || !p.match || p.match.kind !== 'arr' || !p.match.row) return null;
+    var nowS = num(ctx.nowS) ? ctx.nowS : Date.now() / 1000;
+    if (p.hist && p.hist.goUntil && nowS < p.hist.goUntil) return null;
+    var end = p.landing, f = p.fix;
+    if (!end.thr || !end.far || !num(f.lat) || !num(f.lon)) return null;
+    if (kmBetween([f.lat, f.lon], end.thr) > HANDOFF_KM) return null;
+    // the last position itself on that final, and not climbing: the state
+    // word keeps Landing (and its runway end) for one answer after a plane
+    // has left its final (to circle, or a slow go-around), and that answer
+    // must never hand it off
+    if (num(f.vs) && f.vs >= GA_FPM) return null;
+    if (!isLanding({ lat: f.lat, lon: f.lon, trk: f.trk, alt: f.alt, vs: f.vs, ph: 'arr' }, [end])) return null;
+    var row = p.match.row;
+    if (!row.gate) return null;
+    if (!landWatch(ctx.leg, p.fix.t, ctx.skew, nowS, ctx.ref)) return null;
+    if (typeof _taxiPlan !== 'function' || typeof _taxiGraph !== 'function' || typeof _gateParkSpot !== 'function') return null;
+    try {
+      var g = _taxiGraph(ctx.taxi);
+      if (!g) return null;
+      // the stand the gate maps give this gate and this type: a jet the
+      // bridge, a turboprop a walk-out (_gateStandAlloc)
+      var spot = _gateParkSpot(ctx.ap, ctx.ref, row.gate, p.spec || null);
+      if (!spot || (spot.src !== 'stand' && spot.src !== 'gate')) return null;
+      var place = _gateParkPlace(spot, null);
+      if (!place || !num(place.lat) || !num(place.lng)) return null;
+      var C = ctx.dj || {};
+      var sk = place.lat.toFixed(6) + ',' + place.lng.toFixed(6);
+      if (!own(C, sk)) {
+        var at = _taxiNear(g, _taxiXY([place.lat, place.lng], g.o));
+        C[sk] = (at && at.d <= 250) ? _taxiDijkstra(g, at, place.hdg) : null;
+      }
+      if (!C[sk]) return null;
+      var prop = !!(p.spec && p.spec.prop);
+      var pk = 'plan|' + end.key + '|' + sk + '|' + (prop ? 1 : 0);
+      if (!own(C, pk)) C[pk] = _taxiPlan(g, { t: end.thr, f: end.far }, place, { dj: C[sk], prop: prop });
+      if (!C[pk]) return null;
+      return { plan: C[pk], place: place, standRef: spot.ref || '', end: end, prop: prop, dj: C, ap: ctx.ap };
+    } catch (e) { return null; }
+  }
+  // THE HANDOFF, at the moment landingPath would start its fade: the same
+  // plane goes on along the ground plan instead, from where it is drawn
+  // (p.drawn), through a point on the centreline 300 m short of the
+  // threshold while it is still more than 600 m out, to the touchdown and
+  // on, at its own landing speed (_taxiPrefix). Its touchdown is then as far
+  // ahead in time as that way is long, so at this frame the model is
+  // exactly where the plane is drawn. -> p.gnd, or null.
+  function startGround(p, nowS) {
+    var r = p && p.gndReady;
+    if (!r || !p.drawn || typeof _taxiPrefix !== 'function') return null;
+    var here = [p.drawn.lat, p.drawn.lon];
+    var pre = [here];
+    if (alongSide(here, r.end).along < -600) pre.push(destKm(r.end.thr, r.end.course + 180, 0.3));
+    var v = landMps(p.fix);
+    var plan = _taxiPrefix(r.plan, pre, v);
+    var acc = Math.max(0, plan.rollEnd - r.plan.rollEnd);
+    var key = '';
+    try { key = typeof _gateRowKey === 'function' ? _gateRowKey(p.match.row) : ''; } catch (e) { key = ''; }
+    // altAt and altAlong: the receiver height it was handed off at and where
+    // (wayIn draws its path through them); tdAlong: the touchdown point
+    p.gnd = { plan: plan, t0: nowS + acc / v, s: 0, v: v, pre: acc, anchor: 'model', anchorAt: p.fix.t, start: nowS,
+      altAt: p.fix.alt, altAlong: alongSide([p.fix.lat, p.fix.lon], r.end).along, tdAlong: alongSide(r.plan.pts[0], r.end).along,
+      end: r.end, place: r.place, standRef: r.standRef, prop: r.prop, dj: r.dj, ap: r.ap, rowKey: key,
+      parkedAt: 0, endAt: 0, confirmed: false, airSeen: 0, gndSeen: 0, pos: null };
+    p.landing = null; p.err = null; p.out = 0;
+    groundStep(p, nowS, 0);
+    return p.gnd;
+  }
+  // One frame on the ground: the drawn distance chases the time target at
+  // 0.35 to 1.6 times the model speed, as the gate maps taxi their plane,
+  // so it never jumps and never runs backwards. -> { lat, lon, hdg, op }
+  function groundStep(p, nowS, dts) {
+    var g = p.gnd, plan = g.plan;
+    var tgt = _taxiSAtT(plan, nowS - g.t0);
+    var vm = Math.max(0.8, _taxiVAtS(plan, g.s));
+    var k = clamp(1 + (tgt - g.s) / Math.max(20, vm * 10), 0.35, 1.6);
+    if (dts > 0) g.s = Math.min(plan.total, g.s + vm * k * dts);
+    var at = _taxiAtS(plan, g.s);
+    g.pos = { lat: at.ll[0], lon: at.ll[1], hdg: at.hdg, op: 1 };
+    return g.pos;
+  }
+  // The word and the end of the ground phase: Landing until the exit off the
+  // runway, then Landed; it fades a minute after it reaches its stand (15 s
+  // once FR24 or the board has it on its stand), five minutes past the
+  // plan at the latest, or at once when FR24 un-landed it.
+  // -> { state, outAt (when the fade starts) }
+  function groundState(g, nowS) {
+    var plan = g.plan;
+    if (!g.parkedAt && g.s >= plan.total - 0.3) g.parkedAt = nowS;
+    var outAt = g.t0 + plan.tEnd + GROUND_MAX_S;
+    if (g.parkedAt) outAt = Math.min(outAt, g.parkedAt + (g.confirmed ? STAND_DONE_S : STAND_HOLD_S));
+    if (g.endAt) outAt = Math.min(outAt, g.endAt);
+    return { state: g.s < plan.rollEnd ? 'landing' : 'landed', outAt: outAt };
+  }
+  // Is a point (ll, its height alt in ft) on the way in to the touchdown of
+  // the ground phase g (see WAYIN_SIDE_M)? marginFt over the 3-degree path.
+  // -> alongSide of it, else null.
+  function wayIn(g, ll, alt, marginFt) {
+    var as = alongSide(ll, g.end);
+    var lenM = kmBetween(g.end.thr, g.end.far) * 1000;
+    if (!(as.side <= WAYIN_SIDE_M && as.along >= -WAYIN_OUT_M && as.along <= lenM)) return null;
+    if (num(alt)) {
+      var ceil = num(g.altAt) && num(g.altAlong)
+        ? g.altAt - PATH_FT_M * (Math.min(as.along, 0) - Math.min(g.altAlong, 0)) + marginFt
+        : PATH_FT_M * Math.max(0, -as.along) + marginFt + PRESS_ALLOW_FT;
+      if (alt > ceil) return null;
+    }
+    return as;
+  }
+  // A receiver position of a plane on the ground phase. The route sends a
+  // plane only while it is in the air, so every new position says it is
+  // still flying: 'climb' (a go-around: climbing 300 ft/min, or 150 ft over
+  // the height it was handed off or last timed at), 'final' (still on its
+  // way in on its own runway end, on its course: the handoff came early, or
+  // the plane floats over the runway; groundRefix times it again), else
+  // 'end' (anywhere else: off its final to circle, on the final of another
+  // runway, or too high over its path: it did not land here and now).
+  function groundFix(p, q) {
+    var g = p && p.gnd;
+    if (!g || !q || !num(q.lat) || !num(q.lon)) return 'ignore';
+    if ((num(q.vs) && q.vs >= GA_FPM) || (num(q.alt) && num(g.altAt) && q.alt >= g.altAt + GA_FT)) return 'climb';
+    if (num(q.trk) && angDiff(q.trk, g.end.course) > WAYIN_TRK) return 'end';
+    return wayIn(g, [q.lat, q.lon], q.alt, RX_PATH_FT) ? 'final' : 'end';
+  }
+  // A receiver position on the way in (groundFix 'final'): the touchdown is
+  // timed again from it, as far ahead as the way from it to the touchdown
+  // point is long at the landing speed (at once when it is past that point,
+  // still in the air). Only t0 moves: the drawn plane is never moved and
+  // never sent back up the final, it slows down or catches up as for any
+  // re-time, and the camera stays on it. Not taken: one of more than 180 s,
+  // or after a re-route (no way back to the runway). -> true when taken
+  function groundRefix(p, q, t) {
+    var g = p && p.gnd;
+    if (!g || !q || !num(t) || !num(g.tdAlong) || !num(q.lat) || !num(q.lon)) return false;
+    // a position no newer than what last timed it says nothing new
+    if (num(g.anchorAt) && t <= g.anchorAt) return true;
+    var as = alongSide([q.lat, q.lon], g.end);
+    var t0n = t + Math.max(0, g.tdAlong - as.along) / (g.v || 70);
+    if (Math.abs(t0n - g.t0) > RETIME_MAX_S) return false;
+    g.t0 = t0n; g.anchor = 'rx'; g.anchorAt = t;
+    if (num(q.alt)) { g.altAt = q.alt; g.altAlong = as.along; }
+    return true;
+  }
+  // The ground phase ends at once. A go-around ('climb') reads Nearby for
+  // five minutes, from now; a plane heard off its final ('end') takes the
+  // word of that position at once (not Landing one answer more).
+  function endGround(p, why, nowS) {
+    if (!p || !p.gnd) return;
+    p.gnd = null;
+    p.gndReady = null;
+    p.landing = null;
+    var h = p.hist || (p.hist = {});
+    if (why === 'climb') {
+      h.goUntil = nowS + 300; h.last = 'nearby'; h.cand = null; h.n = 0; h.end = null;
+      p.state = 'nearby';
+    } else if (why === 'end') {
+      h.last = ''; h.cand = null; h.n = 0; h.end = null;
+    }
+  }
+  // The nearest point of a plan to ll within maxM metres: its index, or -1.
+  function nearestOnPlan(plan, ll, maxM) {
+    var bi = -1, bd = maxM;
+    for (var i = 0; i < plan.pts.length; i++) {
+      var d = kmBetween(plan.pts[i], ll) * 1000;
+      if (d < bd) { bd = d; bi = i; }
+    }
+    return bi;
+  }
+  // What the FR24 fixes of the leg say about a plane on the ground phase
+  // (one answer of the landings route). Every re-time moves only t0, never
+  // the marker; one of more than 180 s is not believed.
+  //   - newer than 30 s after the model touchdown and in the air: not on the
+  //     way in (wayIn: off its approach, or over it but more than 500 ft
+  //     over the 3-degree path through the receiver height), the landing did
+  //     not happen: it fades at once ('end'); still on the way in, the
+  //     touchdown is later ('retime')
+  //   - its newest fix on the ground: within 25 m of another stand and at
+  //     least 15 m nearer to it than to ours, on from where it is drawn to
+  //     that stand ('reroute'); else on the route within 60 m, by where it is
+  //     on it; else by when that fix own way reaches the stand ('retime')
+  //   - on its stand (st): its arrival only ever earlier, and the fade
+  //     sooner
+  // ctx (optional): { taxi, gates } files; else the page caches.
+  function groundEvidence(p, leg, skew, nowS, ctx) {
+    var g = p && p.gnd;
+    if (!g || !leg || typeof leg !== 'object' || g.endAt) return '';
+    ctx = ctx || {};
+    var k = num(skew) ? skew : 0, said = '';
+    var air = leg.air;
+    if (air && num(air[0]) && num(air[1]) && num(air[3]) && air[3] !== g.airSeen && air[3] - k > g.t0 + GND_AIR_AFTER_S) {
+      g.airSeen = air[3];
+      var as = wayIn(g, [air[0], air[1]], air[2], AIR_PATH_FT);
+      if (!as) { g.endAt = nowS; return 'end'; }
+      var td = num(g.tdAlong) ? g.tdAlong : Math.min(450, 0.18 * kmBetween(g.end.thr, g.end.far) * 1000);
+      var t0a = (air[3] - k) + (td - as.along) / (g.v || 70);
+      if (t0a > g.t0 && t0a - g.t0 <= RETIME_MAX_S) { g.t0 = t0a; g.anchor = 'air'; g.anchorAt = air[3] - k; said = 'retime'; }
+    }
+    var pts = Array.isArray(leg.gnd) ? leg.gnd.filter(function (q) { return q && num(q[0]) && num(q[1]) && num(q[2]); }) : [];
+    var last = pts.length ? pts[pts.length - 1] : null;
+    if (last && last[2] > g.gndSeen) {
+      g.gndSeen = last[2];
+      var t = last[2] - k, ll = [last[0], last[1]];
+      var other = otherStand(g, ll, ctx.gates || (typeof _apGatesFor === 'function' ? _apGatesFor(g.ap) : null));
+      if (other) {
+        var re = rerouteTo(p, other, ctx.taxi || (typeof _apTaxiFor === 'function' ? _apTaxiFor(g.ap) : null), nowS);
+        if (re) return 'reroute';
+      }
+      var plan = g.plan, t0n = null;
+      var bi = nearestOnPlan(plan, ll, GND_ROUTE_M);
+      if (bi >= 0) t0n = t - plan.t[bi];
+      else {
+        var fp = fixPlan(g, ll, ctx.taxi || (typeof _apTaxiFor === 'function' ? _apTaxiFor(g.ap) : null));
+        if (fp) t0n = t + fp.tEnd - plan.tEnd;
+      }
+      if (t0n !== null && Math.abs(t0n - g.t0) <= RETIME_MAX_S) { g.t0 = t0n; g.anchor = 'fix'; g.anchorAt = t; said = 'retime'; }
+    }
+    if (num(leg.st) && leg.st > 0) {
+      g.confirmed = true;
+      var stS = leg.st - k, arr = g.t0 + g.plan.tEnd;
+      if (stS < arr && arr - stS <= RETIME_MAX_S) { g.t0 = stS - g.plan.tEnd; g.anchor = 'stand'; g.anchorAt = stS; said = 'retime'; }
+    }
+    return said;
+  }
+  // The stand (of the gate file) FR24 has the plane on when it is not ours:
+  // the nearest within 25 m of ll that is at least 15 m nearer to ll than
+  // ours is. Neighbouring stands are only 33 to 50 m apart at Moncton (BR1
+  // and 5, BR2 and 1A), so a fix one stand over is put right, and one half
+  // way between two stands is not believed. -> { ref, p, kind }, else null.
+  function otherStand(g, ll, gf) {
+    var st = gf && gf.stands;
+    if (!st) return null;
+    var ours = g.standRef && st[g.standRef] ? st[g.standRef] : [g.place.lat, g.place.lng];
+    var dOurs = kmBetween(ours, ll) * 1000;
+    var best = null, bd = GND_STAND_M;
+    for (var ref in st) {
+      if (!own(st, ref) || ref === g.standRef || !st[ref] || !num(st[ref][0])) continue;
+      var d = kmBetween(st[ref], ll) * 1000;
+      if (d <= bd && dOurs - d >= GND_STAND_GAP_M) { bd = d; best = { ref: ref, p: st[ref], kind: (gf.stand_kind && gf.stand_kind[ref] === 'pad') ? 'pad' : 'stop' }; }
+    }
+    return best;
+  }
+  // The route from a fix on the ground to the stand (the fix own way), at
+  // taxi speed.
+  function fixPlan(g, ll, taxi) {
+    try {
+      var G = _taxiGraph(taxi);
+      if (!G) return null;
+      var dj = g.dj && g.dj[g.place.lat.toFixed(6) + ',' + g.place.lng.toFixed(6)];
+      return _taxiPlan(G, { t: g.end.thr, f: g.end.far }, g.place, { dj: dj || null, from: { ll: ll, v: 8 }, prop: !!g.prop });
+    } catch (e) { return null; }
+  }
+  // On from where the plane is drawn to another stand: a new plan from the
+  // drawn spot, its time 0 now. The marker is never moved.
+  function rerouteTo(p, other, taxi, nowS) {
+    var g = p.gnd;
+    try {
+      var G = _taxiGraph(taxi);
+      if (!G || !g.pos) return false;
+      var spot = { lat: other.p[0], lng: other.p[1], zoom: 17, src: 'stand', ref: other.ref, kind: other.kind };
+      if (num(other.p[2])) spot.hdg = other.p[2];
+      if (p.spec) spot.ac = p.spec;
+      var place = _gateParkPlace(spot, null);
+      if (!place || !num(place.lat)) return false;
+      var C = g.dj || {};
+      var sk = place.lat.toFixed(6) + ',' + place.lng.toFixed(6);
+      if (!own(C, sk)) {
+        var at = _taxiNear(G, _taxiXY([place.lat, place.lng], G.o));
+        C[sk] = (at && at.d <= 250) ? _taxiDijkstra(G, at, place.hdg) : null;
+      }
+      if (!C[sk]) return false;
+      var v = Math.max(2, _taxiVAtS(g.plan, g.s));
+      var plan = _taxiPlan(G, { t: g.end.thr, f: g.end.far }, place, { dj: C[sk], from: { ll: [g.pos.lat, g.pos.lon], v: v, trk: g.pos.hdg }, prop: !!g.prop });
+      if (!plan) return false;
+      g.plan = plan; g.t0 = nowS; g.s = 0; g.pre = 0; g.place = place; g.standRef = other.ref; g.parkedAt = 0; g.tdAlong = null;
+      g.anchor = 'stand'; g.anchorAt = nowS;
+      groundStep(p, nowS, 0);
+      return true;
+    } catch (e) { return false; }
+  }
+  // The flights to ask the landings route for: the flight numbers of the
+  // arrivals of the board this screen draws on the ground, then landing,
+  // then arriving within 30 km (nearest first); at most two.
+  function landFlights(planes, ref) {
+    var gnd = [], land = [], arr = [];
+    (planes || []).forEach(function (p) {
+      if (!p || !p.match || p.match.kind !== 'arr' || !p.match.row) return;
+      var f = rowFlight(p.match.row);
+      if (!f) return;
+      var at = p.drawn || p.fix;
+      var d = at && ref && num(at.lat) && num(at.lon) ? kmBetween(ref, [at.lat, at.lon]) : Infinity;
+      if (p.gnd) gnd.push({ f: f, k: p.gnd.start });
+      else if (p.state === 'landing') land.push({ f: f, k: d });
+      else if (p.state === 'arriving' && d <= LAND_NEAR_KM) arr.push({ f: f, k: d });
+    });
+    var by = function (a, b) { return a.k - b.k; };
+    var out = [];
+    gnd.sort(by).concat(land.sort(by), arr.sort(by)).forEach(function (x) { if (out.indexOf(x.f) < 0) out.push(x.f); });
+    return out.slice(0, 2);
+  }
+
   // ── the camera ─────────────────────────────────────────────────────────
   // planes: [{ lat, lon, state, d, end }]; view: { w, h, ref, idle }.
   // idle: the airport photo at zoom 15; area: the airport at the closest
@@ -385,8 +805,33 @@
   // fades. A zoom out, a plane about to leave the picture, or the way out
   // of the final moves at once; any other move waits until it has been the
   // answer for 20 s and the last move is 20 s old.
+  // ground: a plane on its ground phase (planes[].gnd: { left, hdg, at }, the
+  // metres left to its stand, the way its nose points and when it was handed
+  // off) comes before every other shot: the airport photo on that plane (the
+  // earliest handed off of two), at the gate maps' zoom ladder by what is
+  // left (15, 16 under 700 m, 17 under 220 m). Entering it and each step of
+  // the ladder move at once, and so does the way out of it; between steps
+  // the camera follows the plane (st.follow, for _gateCamFollow), so two
+  // ground shots are the same shot when their zoom is.
+  // view.mode 'wide' (the Wide view button): only the area shot, from zoom
+  // 12 down, and the airport at 12 when no plane is near; no final, no
+  // ground. A plane with pin (followed by a tap, mode Follow): on the ground
+  // its ground shot, before any other plane; in the air the pin shot, the
+  // camera following it at 12, at 13 on its final. Entering, leaving and
+  // each zoom of a pin shot move at once.
   function sameShot(a, b) {
-    return !!a && !!b && a.kind === b.kind && a.zoom === b.zoom && kmBetween(a.center, b.center) < 0.01;
+    if (!a || !b || a.kind !== b.kind || a.zoom !== b.zoom) return false;
+    return a.kind === 'ground' || a.kind === 'pin' || kmBetween(a.center, b.center) < 0.01;
+  }
+  // The camera mode of this screen: cam= in the address, else the one kept
+  // on this screen, else Follow.
+  function camModeFrom(search, kept) {
+    var m = '';
+    try { m = (String(search || '').match(/[?&]cam=([a-z]+)/i) || [])[1] || ''; } catch (e) { m = ''; }
+    m = String(m).toLowerCase();
+    if (CAM_MODES.indexOf(m) >= 0) return m;
+    kept = String(kept || '').toLowerCase();
+    return CAM_MODES.indexOf(kept) >= 0 ? kept : 'follow';
   }
   function pickShot(planes, nowMs, prev, view) {
     var st = {};
@@ -395,30 +840,45 @@
     st.moved = false;
     if (!st.kind) { st.kind = ''; st.movedAt = -Infinity; st.finalSince = null; st.finalLast = -Infinity; }
     var w = view.w, h = view.h;
+    var wide = view.mode === 'wide';
     var pts = (planes || []).map(function (p) { return [p.lat, p.lon]; });
     var landingAny = (planes || []).some(function (p) { return p.state === 'landing'; });
     var landing = (planes || []).filter(function (p) { return p.state === 'landing' && p.end && p.d <= FINAL_NEAR_KM; });
     var fin = null;
-    if (landing.length && landing.every(function (p) { return p.end.key === landing[0].end.key; })) {
+    if (!wide && landing.length && landing.every(function (p) { return p.end.key === landing[0].end.key; })) {
       var e = landing[0].end;
       var c = destKm(e.thr, e.course + 180, FINAL_OUT_KM);
       if (fitsAt(pts, c, FINAL_Z, w, h, 0.9)) fin = { kind: 'final', center: c, zoom: FINAL_Z, end: e.key };
     }
     if (fin) { if (st.finalSince == null) st.finalSince = nowMs; st.finalLast = nowMs; st.finalShot = fin; }
     else st.finalSince = null;
+    var gp = null, pin = null;
+    if (!wide) {
+      (planes || []).forEach(function (p) { if (p.pin && !pin) pin = p; });
+      if (pin && pin.gnd) gp = pin;
+      else if (!pin) (planes || []).forEach(function (p) { if (p.gnd && (!gp || p.gnd.at < gp.gnd.at)) gp = p; });
+    }
+    st.follow = gp ? { ll: [gp.lat, gp.lon], hdg: gp.gnd.hdg } : null;
     var want;
-    if (fin && nowMs - st.finalSince >= FINAL_ENTER_MS) want = fin;
+    if (gp) want = { kind: 'ground', center: [gp.lat, gp.lon], zoom: gp.gnd.left < GROUND_Z17_M ? 17 : gp.gnd.left < GROUND_Z16_M ? 16 : 15 };
+    else if (pin) {
+      st.follow = { ll: [pin.lat, pin.lon], hdg: num(pin.hdg) ? pin.hdg : null };
+      want = { kind: 'pin', center: [pin.lat, pin.lon], zoom: pin.state === 'landing' && pin.d <= FINAL_NEAR_KM ? FINAL_Z : PIN_Z };
+    }
+    else if (fin && nowMs - st.finalSince >= FINAL_ENTER_MS) want = fin;
     else if (st.kind === 'final' && landingAny && nowMs - st.finalLast < FINAL_HOLD_MS && fitsAt(pts, st.center, st.zoom, w, h, 0.9)) want = { kind: 'final', center: st.center, zoom: st.zoom };
-    else if (!pts.length) want = { kind: 'idle', center: view.idle, zoom: IDLE_Z };
+    else if (!pts.length) want = wide ? { kind: 'area', center: view.ref, zoom: WIDE_ZMAX } : { kind: 'idle', center: view.idle, zoom: IDLE_Z };
     else {
+      var zTop = wide ? WIDE_ZMAX : AREA_ZMAX;
       var z = AREA_ZMIN;
-      for (var zz = AREA_ZMAX; zz >= AREA_ZMIN; zz--) if (fitsAt(pts, view.ref, zz, w, h, 0.8)) { z = zz; break; }
+      for (var zz = zTop; zz >= AREA_ZMIN; zz--) if (fitsAt(pts, view.ref, zz, w, h, 0.8)) { z = zz; break; }
       want = { kind: 'area', center: view.ref, zoom: z };
     }
     var cur = st.kind ? { kind: st.kind, center: st.center, zoom: st.zoom } : null;
     if (cur && sameShot(cur, want)) { st.want = null; return st; }
     var leaving = !!cur && pts.length > 0 && !fitsAt(pts, cur.center, cur.zoom, w, h, 0.9);
-    var now = !cur || want.zoom < cur.zoom || leaving || (want.kind === 'final' && cur.kind !== 'final') || (cur.kind === 'final' && want.kind !== 'final');
+    var now = !cur || want.zoom < cur.zoom || leaving || (want.kind === 'final' && cur.kind !== 'final') || (cur.kind === 'final' && want.kind !== 'final')
+      || want.kind === 'ground' || cur.kind === 'ground' || want.kind === 'pin' || cur.kind === 'pin';
     if (!now) {
       if (!sameShot(st.want, want)) { st.want = want; st.wantSince = nowMs; }
       now = nowMs - st.wantSince >= SHOT_STABLE_MS && nowMs - st.movedAt >= SHOT_STABLE_MS;
@@ -695,10 +1155,12 @@
 
   function makeMap(ap) {
     if (typeof L === 'undefined') return null;
+    // a drag, the wheel, a pinch or a double tap moves the map by hand (and
+    // stops the camera: wireCam); whole zooms only, 8 to 18
     var m = L.map('trafficMap', {
-      zoomControl: false, attributionControl: false, dragging: false, scrollWheelZoom: false,
-      doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false, tap: false,
-      fadeAnimation: false, zoomAnimation: false
+      zoomControl: false, attributionControl: false, dragging: true, scrollWheelZoom: true,
+      doubleClickZoom: true, boxZoom: false, keyboard: false, touchZoom: true, tap: false,
+      fadeAnimation: false, zoomAnimation: false, zoomSnap: 1, zoomDelta: 1, minZoom: ZOOM_MIN, maxZoom: ZOOM_MAX
     });
     m.setView(S.idle, IDLE_Z, { animate: false });
     var osm = L.tileLayer('/tiles/osm/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '', zIndex: 1 });
@@ -719,7 +1181,7 @@
     var memo = S && S.recent ? S.recent[q.id] : null;
     if (memo && S) delete S.recent[q.id];
     var p = { id: q.id, fix: fix, q: q, hist: histFromMemo(memo, nowS), state: '', match: null, born: nowS, out: 0, misses: 0,
-      hdg: null, bank: 0, err: null, drawn: null, landing: null, spec: null, specKey: '', capS: null };
+      hdg: null, bank: 0, err: null, drawn: null, landing: null, spec: null, specKey: '', capS: null, gnd: null, gndReady: null };
     p.capS = lowCarryS(fix, S ? S.ends : null);
     return p;
   }
@@ -758,6 +1220,7 @@
     try { if (p.marker) S.map.removeLayer(p.marker); } catch (e) {}
     try { if (p.tag) S.map.removeLayer(p.tag); } catch (e) {}
     delete S.planes[p.id];
+    if (S.pin === p.id) { S.pin = null; S.ctlDirty = true; }
   }
   function paintSpec(p) {
     var spec = planeSpec(p.q, p.match);
@@ -802,7 +1265,26 @@
       } else {
         p.misses = 0;
         if (p.fix.lat === q.lat && p.fix.lon === q.lon) return;   // the same position again
-        var was = drawnPos(p, recvS);
+        // a plane on its ground phase heard again (a new position, so still
+        // in the air): one still on its way in times its touchdown again and
+        // is drawn on (the handoff came early, or the receiver lost it for
+        // a while), with the camera still on it; a go-around, or a position
+        // anywhere else (off its final), ends it
+        var onGround = null;
+        if (p.gnd) {
+          var gf = groundFix(p, q);
+          if (gf === 'ignore') return;
+          if (gf === 'final' && groundRefix(p, q, t)) {
+            p.fix = { lat: q.lat, lon: q.lon, trk: q.trk, gs: q.gs, alt: q.alt, vs: q.vs, t: t, trkPrev: p.fix.trk, tPrev: p.fix.t };
+            p.q = q;
+            S.listDirty = true;
+            return;
+          }
+          onGround = p.drawn;
+          endGround(p, gf, recvS);
+          S.listDirty = true;
+        }
+        var was = onGround || drawnPos(p, recvS);
         p.fix = { lat: q.lat, lon: q.lon, trk: q.trk, gs: q.gs, alt: q.alt, vs: q.vs, t: t, trkPrev: p.fix.trk, tPrev: p.fix.t };
         p.q = q;
         p.out = 0;
@@ -819,17 +1301,96 @@
       p.state = stateWord(q, p.hist, { ref: ref, ends: ends, nowS: recvS });
       p.landing = p.state === 'landing' ? (p.hist.end || null) : null;
       paintSpec(p);
+      p.gndReady = readyFor(p, recvS);
     });
     Object.keys(S.planes).forEach(function (id) {
-      if (!seen[id]) S.planes[id].misses++;
+      var p = S.planes[id];
+      if (!seen[id]) p.misses++;
+      // a plane on the ground keeps its row: the board copy of it, found
+      // again, and the board Arrived (the row own word) fades it sooner
+      if (p.gnd && rows) {
+        var r = findRow(rows.arr, p.gnd.rowKey);
+        if (r) {
+          p.match = { row: r, kind: 'arr' };
+          try { if (typeof _gateOnBlocksWord === 'function' && _gateOnBlocksWord(r)) p.gnd.confirmed = true; } catch (e) {}
+        }
+      }
     });
     Object.keys(S.recent).forEach(function (id) {
       if (!(recvS < S.recent[id].until)) delete S.recent[id];
     });
   }
 
+  // The board row of a plane on the ground, found again by its key.
+  function findRow(arr, key) {
+    if (!key || !arr) return null;
+    for (var i = 0; i < arr.length; i++) {
+      try { if (_gateRowKey(arr[i]) === key) return arr[i]; } catch (e) { return null; }
+    }
+    return null;
+  }
+  // The full landing this plane may have now (groundReady with what the
+  // page holds), else null.
+  function readyFor(p, nowS) {
+    if (!p.landing || p.gnd || S.demo) return null;
+    var f = p.match && p.match.kind === 'arr' ? rowFlight(p.match.row) : '';
+    var got = f ? S.land[f] : null;
+    if (!got) return null;
+    var taxi = null;
+    try { taxi = typeof _apTaxiFor === 'function' ? _apTaxiFor(S.ap) : null; } catch (e) { taxi = null; }
+    if (!taxi) return null;
+    return groundReady(p, { ap: S.ap, ref: S.ref, taxi: taxi, leg: got.leg, skew: S.skew, nowS: nowS, demo: S.demo, dj: S.dj });
+  }
+  // An answer of the landings route: the FR24 clock against this one, the
+  // legs by flight, then each plane: the evidence for one on the ground,
+  // else whether it may have its full landing.
+  function onLand(j, recvS) {
+    if (!j || j.st !== 'ok' || !Array.isArray(j.legs)) return;
+    if (num(j.now)) S.skew = j.now - recvS;
+    j.legs.forEach(function (leg) {
+      if (leg && typeof leg.f === 'string') S.land[leg.f] = { leg: leg, at: recvS };
+    });
+    Object.keys(S.land).forEach(function (f) { if (recvS - S.land[f].at > 600) delete S.land[f]; });
+    var taxi = null, gates = null;
+    try { taxi = typeof _apTaxiFor === 'function' ? _apTaxiFor(S.ap) : null; } catch (e) { taxi = null; }
+    try { gates = typeof _apGatesFor === 'function' ? _apGatesFor(S.ap) : null; } catch (e) { gates = null; }
+    Object.keys(S.planes).forEach(function (id) {
+      var p = S.planes[id];
+      var f = p.match && p.match.kind === 'arr' ? rowFlight(p.match.row) : '';
+      var got = f ? S.land[f] : null;
+      if (p.gnd) {
+        if (got && got.at === recvS) {
+          var said = groundEvidence(p, got.leg, S.skew, recvS, { taxi: taxi, gates: gates });
+          if (said) S.listDirty = true;
+        }
+      } else p.gndReady = readyFor(p, recvS);
+    });
+  }
+  // Ask the landings route, at most every 10 s, one request at a time, for
+  // the arrivals near, landing or on the ground (landFlights).
+  function landAsk() {
+    if (!S || S.demo || S.landBusy || paused()) return;
+    var nowS = Date.now() / 1000;
+    if (nowS - S.landAt < LAND_ASK_S) return;
+    var list = [];
+    Object.keys(S.planes).forEach(function (id) { list.push(S.planes[id]); });
+    var fl = landFlights(list, S.ref);
+    if (!fl.length) return;
+    S.landAt = nowS;
+    S.landBusy = true;
+    var lurl = '/traffic/' + encodeURIComponent(S.ap) + '/landings?f=' + fl.map(encodeURIComponent).join(',');
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    var to = setTimeout(function () { try { if (ctl) ctl.abort(); } catch (e) {} }, 10000);
+    fetch(lurl, { cache: 'no-store', credentials: 'same-origin', signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.json().catch(function () { return null; }); })
+      .then(function (j) { onLand(j, Date.now() / 1000); })
+      .catch(function () {})
+      .then(function () { clearTimeout(to); S.landBusy = false; });
+  }
+
   // where the plane is drawn now (with what is left of a correction)
   function targetPos(p, nowS) {
+    if (p.gnd) return p.gnd.pos || groundStep(p, nowS, 0);
     if (p.landing) return landingPath(p.fix, p.landing, nowS);
     return drPos(p.fix, nowS, num(p.capS) ? Math.min(p.capS, DR_CAP_S + FADE_OUT_S) : DR_CAP_S + FADE_OUT_S);
   }
@@ -839,7 +1400,7 @@
       var u = clamp((nowS - p.err.at) / BLEND_S, 0, 1);
       var k = 1 - u * u * (3 - 2 * u);
       if (k <= 0) p.err = null;
-      else { t = { lat: t.lat + p.err.dLat * k, lon: t.lon + p.err.dLon * k, hdg: t.hdg, op: t.op }; }
+      else { t = { lat: t.lat + p.err.dLat * k, lon: t.lon + p.err.dLon * k, hdg: t.hdg, op: t.op, done: t.done, fadeStart: t.fadeStart }; }
     }
     return t;
   }
@@ -861,12 +1422,27 @@
     Object.keys(S.planes).forEach(function (id) {
       var p = S.planes[id];
       if (!p.marker) return;
-      var pos = drawnPos(p, nowS);
+      var pos = p.gnd ? groundStep(p, nowS, dts) : drawnPos(p, nowS);
+      // THE HANDOFF: a landing plane with its full landing ready goes on to
+      // the ground at the moment its fade would start (not when that moment
+      // is long gone: a page back on screen fades it as before)
+      if (p.landing && !p.gnd && p.gndReady && p.drawn && num(pos.fadeStart) && nowS >= pos.fadeStart && nowS - pos.fadeStart < HANDOFF_LATE_S) {
+        if (startGround(p, nowS)) { pos = p.gnd.pos; S.listDirty = true; }
+      }
+      // on the ground: Landing, then Landed, then held at the stand and
+      // faded (groundState)
+      if (p.gnd) {
+        // at touchdown the list drops the height at once
+        if (!p.gnd.downShown && nowS > p.gnd.t0) { p.gnd.downShown = true; S.listDirty = true; }
+        var gs = groundState(p.gnd, nowS);
+        if (gs.state !== p.state) { p.state = gs.state; S.listDirty = true; }
+        if (!p.out && nowS >= gs.outAt) p.out = Math.min(nowS, gs.outAt);
+      }
       // fade out at the end of the carry, or after two answers without it;
       // a landing plane fades on its own path
       // (timed from the end of the carry, so a plane last heard while the
       // page was hidden is gone at once, not shown again at full strength)
-      if (!p.landing && !p.out) {
+      if (!p.landing && !p.gnd && !p.out) {
         var capS = num(p.capS) ? Math.min(Math.max(p.capS, LOW_HOLD_S), DR_CAP_S) : DR_CAP_S;
         if (nowS - p.fix.t >= capS) p.out = Math.min(nowS, p.fix.t + capS);
         else if (p.misses >= 2) p.out = nowS;
@@ -886,6 +1462,7 @@
         turned = dh;
       }
       var bankTgt = dts > 0 ? clamp((turned / dts) * BANK_MAX / TURN_MAX_DPS, -BANK_MAX, BANK_MAX) : 0;
+      if (p.gnd && nowS > p.gnd.t0) bankTgt = 0;   // wheels on the ground
       p.bank = p.bank + (bankTgt - p.bank) * Math.min(1, dts / BANK_EASE_S);
       p.drawn = pos;
       p.marker.setLatLng([pos.lat, pos.lon]);
@@ -903,6 +1480,7 @@
     var tl = boardLangs().join(',');
     if (tl !== S.titleLangs) { S.titleLangs = tl; repaintTitle(); }
     if (S.listDirty) { S.listDirty = false; paintList(); }
+    if (S.ctlDirty) { S.ctlDirty = false; paintCam(); }
     if (ts - (S.tagPlacedAt || 0) > 1000) {
       S.tagPlacedAt = ts;
       try { _gateApronTagPlace(S.map); } catch (e) {}
@@ -923,16 +1501,40 @@
   }
 
   function camera(nowMs) {
+    if (S.cam === 'free') return;   // moved by hand: the map is left alone
     var size = S.map.getSize();
     if (!size || !(size.x > 40) || !(size.y > 40)) return;
+    var dtMs = S.camAt ? clamp(nowMs - S.camAt, 0, 250) : 0;
+    S.camAt = nowMs;
     var planes = [];
     Object.keys(S.planes).forEach(function (id) {
       var p = S.planes[id];
       if (!p.drawn) return;
-      planes.push({ lat: p.drawn.lat, lon: p.drawn.lon, state: p.state, end: p.landing, d: kmBetween(S.ref, [p.drawn.lat, p.drawn.lon]) });
+      // a plane fading at its stand is not framed: the camera goes on at once
+      if (p.gnd && p.out) return;
+      var o = { lat: p.drawn.lat, lon: p.drawn.lon, state: p.state, end: p.landing, d: kmBetween(S.ref, [p.drawn.lat, p.drawn.lon]),
+        hdg: num(p.hdg) ? p.hdg : p.drawn.hdg, pin: S.pin === id };
+      // a plane on the ground: what is left to its stand
+      if (p.gnd) o.gnd = { left: Math.max(0, p.gnd.plan.total - p.gnd.s), hdg: num(p.hdg) ? p.hdg : p.drawn.hdg, at: p.gnd.start };
+      planes.push(o);
     });
-    var st = pickShot(planes, nowMs, S.shot, { w: size.x, h: size.y, ref: S.ref, idle: S.idle });
+    var st = pickShot(planes, nowMs, S.shot, { w: size.x, h: size.y, ref: S.ref, idle: S.idle, mode: S.cam });
     S.shot = st;
+    var lead = st.kind === 'pin' ? 0.15 : 0.2;
+    if (st.moved && (st.kind === 'ground' || st.kind === 'pin') && st.follow) {
+      // onto the plane on the ground: at the follow spot, the way ahead in view
+      try {
+        if (typeof _gateCamFly === 'function') _gateCamFly(S.map, _gateCamSpot(S.map, st.follow.ll, st.follow.hdg, st.zoom, lead), st.zoom, 2.0);
+        else S.map.setView(st.follow.ll, st.zoom, { animate: false });
+      } catch (e) {}
+      clearTimeout(S.snapT);
+      S.snapT = setTimeout(function () { try { if (typeof _gateCamSnap === 'function') _gateCamSnap(S.map); } catch (e) {} }, 2400);
+      return;
+    }
+    if ((st.kind === 'ground' || st.kind === 'pin') && st.follow) {
+      try { if (typeof _gateCamFollow === 'function') _gateCamFollow(S.map, st.follow.ll, dtMs, st.follow.hdg, lead); } catch (e) {}
+      return;
+    }
     if (st.moved) {
       var dz = Math.abs(st.zoom - S.map.getZoom());
       var c = S.map.getCenter();
@@ -944,6 +1546,170 @@
       } catch (e) {}
       clearTimeout(S.snapT);
       S.snapT = setTimeout(function () { try { if (typeof _gateCamSnap === 'function') _gateCamSnap(S.map); } catch (e) {} }, dur * 1000 + 400);
+    }
+  }
+
+  // ── the camera buttons ─────────────────────────────────────────────────
+  // Follow and Wide view (the camera picks), + and - (by hand). Their words
+  // are in the lead language of the board, as the menu bar words are: a
+  // button that changed language every few seconds would be hard to find.
+  var ICON_FOLLOW = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  var ICON_WIDE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var ICON_IN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
+  var ICON_OUT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
+  function leadLang() {
+    try { return BoardStrings.bootLangs()[0] || 'en'; } catch (e) { return 'en'; }
+  }
+  function camKept() {
+    try { return root.localStorage ? root.localStorage.getItem(CAM_STORE + S.ap) : ''; } catch (e) { return ''; }
+  }
+  function camKeep(m) {
+    try { if (root.localStorage) root.localStorage.setItem(CAM_STORE + S.ap, m); } catch (e) {}
+  }
+  function buildCam() {
+    var host = S.map && S.map.getContainer ? S.map.getContainer() : null;
+    if (!host) return;
+    var box = document.createElement('div');
+    box.className = 'trf-cam';
+    box.innerHTML = '<div class="trf-cam-group">'
+      + '<button type="button" class="trf-cam-btn trf-cam-mode" data-cam="follow">' + ICON_FOLLOW + '<span class="trf-cam-word"></span></button>'
+      + '<button type="button" class="trf-cam-btn trf-cam-mode" data-cam="wide">' + ICON_WIDE + '<span class="trf-cam-word"></span></button>'
+      + '</div><div class="trf-cam-group">'
+      + '<button type="button" class="trf-cam-btn trf-cam-z" data-zoom="1">' + ICON_IN + '</button>'
+      + '<button type="button" class="trf-cam-btn trf-cam-z" data-zoom="-1">' + ICON_OUT + '</button>'
+      + '</div>';
+    host.appendChild(box);
+    try { L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box); } catch (e) {}
+    box.addEventListener('click', function (ev) {
+      var b = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+      if (!b) return;
+      if (b.getAttribute('data-cam')) setCam(b.getAttribute('data-cam'), null);
+      else zoomBy(parseInt(b.getAttribute('data-zoom'), 10) || 0);
+    });
+    S.ctl = box;
+    paintCam();
+  }
+  function paintCam() {
+    if (!S.ctl) return;
+    var l = leadLang();
+    var shown = !S.ctlHidden || S.cam === 'free' || !!S.pin;
+    S.ctl.classList.toggle('is-hidden', !shown);
+    Array.prototype.forEach.call(S.ctl.querySelectorAll('.trf-cam-mode'), function (b) {
+      var m = b.getAttribute('data-cam');
+      var on = S.cam === m;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      var w = word(m === 'wide' ? 'trafficCamWide' : 'trafficCamFollow', l);
+      var sp = b.querySelector('.trf-cam-word');
+      if (sp && sp.textContent !== w) { sp.textContent = w; try { BoardStrings.setLang(sp, l); } catch (e) {} }
+    });
+    Array.prototype.forEach.call(S.ctl.querySelectorAll('.trf-cam-z'), function (b) {
+      var a = word(b.getAttribute('data-zoom') === '1' ? 'trafficZoomIn' : 'trafficZoomOut', l);
+      if (b.getAttribute('aria-label') !== a) { b.setAttribute('aria-label', a); try { BoardStrings.setLang(b, l); } catch (e) {} }
+      b.title = a;
+    });
+  }
+  // Follow or Wide view: the camera takes the map again, from where it is.
+  // pin: the plane to follow (a tap on the list), or null.
+  function setCam(m, pin) {
+    if (CAM_MODES.indexOf(m) < 0) return;
+    pin = m === 'follow' ? (pin || null) : null;
+    // the mode on screen tapped again: nothing moves (a new shot would fly
+    // the camera out of a final and back)
+    if (S.cam === m && S.pin === pin) { wake(); paintCam(); return; }
+    S.zoomTo = null;
+    S.cam = m;
+    S.pin = pin;
+    camKeep(m);
+    S.shot = null;
+    S.listDirty = true;
+    wake();
+    paintCam();
+  }
+  // by hand: the camera stops until Follow or Wide view is tapped again
+  function handMove() {
+    if (S.cam === 'free') return;
+    S.cam = 'free';
+    S.pin = null;
+    S.zoomTo = null;
+    clearTimeout(S.snapT);
+    try { if (S.map._fidsCam) S.map._fidsCam.gl = null; S.map._fidsCamFly = 0; } catch (e) {}
+    S.listDirty = true;
+    paintCam();
+  }
+  function zoomBy(d) {
+    if (!d || !S.map) return;
+    handMove();
+    // taps in quick succession step on from the zoom still being flown to,
+    // never from the zoom part way there
+    var base = (S.zoomTo != null && S.map._fidsCamFly > Date.now()) ? S.zoomTo : Math.round(S.map.getZoom());
+    var z = clamp(base + d, ZOOM_MIN, ZOOM_MAX);
+    if (z === base && z === S.map.getZoom()) return;
+    S.zoomTo = z;
+    try {
+      var c = S.map.getCenter();
+      if (typeof _gateCamFly === 'function') _gateCamFly(S.map, [c.lat, c.lng], z, 0.5);
+      else S.map.setZoom(z);
+    } catch (e) {}
+    clearTimeout(S.snapT);
+    S.snapT = setTimeout(function () { try { if (typeof _gateCamSnap === 'function') _gateCamSnap(S.map); } catch (e) {} }, 900);
+  }
+  // the buttons come with any touch, move or key, and go 8 s later
+  function wake() {
+    if (!S || !S.ctl) return;
+    clearTimeout(S.ctlT);
+    if (S.ctlHidden) { S.ctlHidden = false; paintCam(); }
+    S.ctlT = setTimeout(function () { if (S) { S.ctlHidden = true; paintCam(); } }, CTL_HIDE_MS);
+  }
+  function wireCam() {
+    var m = S.map;
+    if (!m) return;
+    try { m.on('dragstart', handMove); m.on('dblclick', handMove); } catch (e) {}
+    // stopped by hand: when a drag (or its glide) ends, the map goes back to
+    // a whole zoom and whole pixels, where it is drawn sharp (a drag that cut
+    // a camera flight short leaves it part way between two zooms)
+    try {
+      m.on('moveend', function () {
+        if (!S || S.cam !== 'free' || S.map._fidsCamFly > Date.now()) return;
+        var z = S.map.getZoom();
+        if (Math.abs(z - Math.round(z)) > 1e-6) S.map.setView(S.map.getCenter(), Math.round(z), { animate: false });
+        else if (typeof _gateCamSnap === 'function') _gateCamSnap(S.map);
+      });
+    } catch (e) {}
+    // on a phone one finger scrolls the page down to the list: no drag
+    // there (two fingers still pinch and move the map, and + and - zoom)
+    try {
+      var mq = typeof root.matchMedia === 'function' ? root.matchMedia('(max-width: 700px)') : null;
+      var fitDrag = function () { try { if (mq && mq.matches) m.dragging.disable(); else m.dragging.enable(); } catch (e) {} };
+      fitDrag();
+      if (mq) { if (mq.addEventListener) mq.addEventListener('change', fitDrag); else if (mq.addListener) mq.addListener(fitDrag); }
+    } catch (e) {}
+    var el = m.getContainer();
+    el.addEventListener('wheel', handMove, { passive: true });
+    el.addEventListener('touchstart', function (ev) { if (ev.touches && ev.touches.length > 1) handMove(); }, { passive: true });
+    ['pointermove', 'pointerdown', 'touchstart', 'keydown', 'wheel'].forEach(function (t) {
+      document.addEventListener(t, wake, { passive: true });
+    });
+    // a tap on a plane of the list follows it; a tap on the plane followed
+    // lets the camera pick again
+    if (S.list) {
+      var pick = function (ev) {
+        var it = ev.target && ev.target.closest ? ev.target.closest('.trf-item') : null;
+        if (!it) return;
+        var id = it.getAttribute('data-id');
+        if (!id || !own(S.planes, id)) return;
+        setCam('follow', S.pin === id ? null : id);
+      };
+      S.list.addEventListener('click', pick);
+      // a press on the list holds its repaint until it is let go, so the tap
+      // lands on the row it started on
+      S.list.addEventListener('pointerdown', function () { S.listDownAt = Date.now(); }, { passive: true });
+      ['pointerup', 'pointercancel'].forEach(function (t) {
+        document.addEventListener(t, function () { if (S) S.listDownAt = 0; }, { passive: true });
+      });
+      S.list.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(ev); }
+      });
     }
   }
 
@@ -977,6 +1743,7 @@
     try { return c && typeof IATA_AIRCRAFT !== 'undefined' && IATA_AIRCRAFT[c] ? String(IATA_AIRCRAFT[c]) : ''; } catch (e) { return ''; }
   }
   function heightHtml(p, l) {
+    if (p.gnd && Date.now() / 1000 > p.gnd.t0) return '';   // on the ground: no height
     var a = p.fix && num(p.fix.alt) ? Math.round(p.fix.alt / 100) * 100 : null;
     if (a === null) return '';
     var unit = '';
@@ -1012,7 +1779,8 @@
       if (hh) line3.push('<span class="trf-height">' + hh + '</span>');
       // the name and the state on the first line; the flight and the place,
       // then the type and the height, each on a line of the full width
-      return '<div class="trf-item trf-st-' + esc(it.state) + '">'
+      var pinned = S.pin === p.id;
+      return '<div class="trf-item trf-st-' + esc(it.state) + (pinned ? ' trf-pinned' : '') + '" data-id="' + esc(p.id) + '" role="button" tabindex="0" aria-pressed="' + (pinned ? 'true' : 'false') + '">'
         + '<div class="trf-logo">' + logo + '</div>'
         + '<div class="trf-main">'
         +   '<div class="trf-head"><div class="trf-name">' + esc(name) + '</div>'
@@ -1022,9 +1790,19 @@
         + '</div>'
         + '</div>';
     }).join('');
-    if (S.listHtml !== html) {
+    if (S.listHtml !== html && S.listDownAt && Date.now() - S.listDownAt < LIST_HOLD_MS) {
+      S.listDirty = true;   // painted on a later frame, once the press is over
+    } else if (S.listHtml !== html) {
+      // the row with the keyboard focus keeps it across the repaint
+      var ae = document.activeElement;
+      var keepId = ae && ae !== S.list && S.list.contains(ae) && ae.getAttribute ? ae.getAttribute('data-id') : null;
       S.listHtml = html;
       S.list.innerHTML = html;
+      if (keepId) {
+        var back = null;
+        Array.prototype.forEach.call(S.list.querySelectorAll('.trf-item[data-id]'), function (e) { if (e.getAttribute('data-id') === keepId) back = e; });
+        if (back) { try { back.focus({ preventScroll: true }); } catch (e) {} }
+      }
       try { Array.prototype.forEach.call(S.list.querySelectorAll('.trf-name, .trf-chip, .trf-dir, .trf-unit'), function (e) { BoardStrings.setLang(e, l); }); } catch (e) {}
     }
     paintNote(items.length, l);
@@ -1087,6 +1865,7 @@
         S.busy = false;
         S.listDirty = true;
         loop();
+        landAsk();
         var next = pollDelay({ shown: shownCount(), due: due(), live: !S.demo, localMin: localMinutes(), errors: S.errors, next: S.next });
         schedule(next.ms);
       });
@@ -1150,15 +1929,27 @@
     S = { ap: code, demo: !!opts.demo, ref: list[code].ref, idle: idle, planes: {}, fails: 0, errors: 0, st: '', next: null,
       ends: runwayEnds(typeof AIRPORT_RUNWAYS !== 'undefined' ? AIRPORT_RUNWAYS[code] : (root.AIRPORT_RUNWAYS || {})[code]),
       shot: null, raf: 0, busy: false, pollT: 0, listDirty: true, recent: {},
+      land: {}, landAt: 0, landBusy: false, skew: 0, dj: {}, camAt: 0,
+      cam: 'follow', pin: null, ctl: null, ctlHidden: true, ctlT: 0, ctlDirty: false, zoomTo: null, listDownAt: 0,
       onReady: typeof opts.onReady === 'function' ? opts.onReady : null, readyDone: false, readyT: 0 };
     if (!build(code)) { S = null; return null; }
+    // the taxi model and the stands of the gate maps (two static files,
+    // fetched once by fids-core.js and kept there)
+    if (!S.demo) {
+      try { if (typeof _apTaxiFor === 'function') _apTaxiFor(code); } catch (e) {}
+      try { if (typeof _apGatesFor === 'function') _apGatesFor(code); } catch (e) {}
+    }
     // the loader never stays more than a few seconds for the tiles
     S.readyT = setTimeout(ready, 3000);
     S.map = makeMap(code);
     if (!S.map) ready();
-    if (S.map) S.shot = pickShot([], Date.now(), null, { w: 1, h: 1, ref: S.ref, idle: S.idle });
+    S.cam = camModeFrom(root.location ? root.location.search : '', camKept());
+    // Wide view starts on the airport at 12, not on the photo
+    if (S.map && S.cam === 'wide') { try { S.map.setView(S.ref, WIDE_ZMAX, { animate: false }); } catch (e) {} }
+    if (S.map) S.shot = pickShot([], Date.now(), null, { w: 1, h: 1, ref: S.ref, idle: S.idle, mode: S.cam });
+    if (S.map) { buildCam(); wireCam(); }
     wireSelector();
-    try { BoardStrings.onLangs(function () { if (S) { S.listDirty = true; S.titleLangs = ''; } }); } catch (e) {}
+    try { BoardStrings.onLangs(function () { if (S) { S.listDirty = true; S.ctlDirty = true; S.titleLangs = ''; } }); } catch (e) {}
     document.addEventListener('visibilitychange', onVisible);
     try { if (typeof root._ocOnShow === 'function') root._ocOnShow(onVisible); } catch (e) {}
     loop();
@@ -1183,6 +1974,9 @@
     histFromMemo: histFromMemo,
     lowCarryS: lowCarryS,
     pickShot: pickShot,
+    camModeFrom: camModeFrom,
+    WIDE_ZMAX: WIDE_ZMAX,
+    PIN_Z: PIN_Z,
     pollDelay: pollDelay,
     movementDue: movementDue,
     rowCallsigns: rowCallsigns,
@@ -1197,6 +1991,23 @@
     PLANE_BOX: PLANE_BOX,
     PLANE_BOX_FINAL: PLANE_BOX_FINAL,
     planeBoxFor: planeBoxFor,
-    SLEW_DPS: SLEW_DPS
+    SLEW_DPS: SLEW_DPS,
+    // the full landing
+    alongSide: alongSide,
+    landWatch: landWatch,
+    groundReady: groundReady,
+    startGround: startGround,
+    groundStep: groundStep,
+    groundState: groundState,
+    groundFix: groundFix,
+    groundRefix: groundRefix,
+    endGround: endGround,
+    groundEvidence: groundEvidence,
+    landFlights: landFlights,
+    sameShot: sameShot,
+    STAND_HOLD_S: STAND_HOLD_S,
+    STAND_DONE_S: STAND_DONE_S,
+    GROUND_Z16_M: GROUND_Z16_M,
+    GROUND_Z17_M: GROUND_Z17_M
   };
 });

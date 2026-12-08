@@ -538,7 +538,9 @@ test('the route runs right after the homepage and before the "/" hand-back to th
   const rx = WORKER.indexOf('const rx = await homePlanes(request, env, ctx);', fetchAt);
   const back = WORKER.indexOf('if (HOME_RUN_FIRST.indexOf(path) >= 0', fetchAt);
   assert.ok(fetchAt > 0 && home > fetchAt && rx > home && back > rx, 'homeRoute, then the map, then the hand-back');
-  assert.match(WORKER.slice(rx, back), /^const rx = await homePlanes\(request, env, ctx\);\n\s+if \(rx\) return rx;\n\s+$/);
+  // between them only the air traffic screen's landings (workers/traffic-landings.js),
+  // which answers null on the planes map's hosts
+  assert.match(WORKER.slice(rx, back), /^const rx = await homePlanes\(request, env, ctx\);\n\s+if \(rx\) return rx;\n(\s+\/\/[^\n]*\n)*\s+const tl = await trafficLandings\(request, env, ctx\);\n\s+if \(tl\) return tl;\n\s+$/);
   // wrangler already sends "/" to the Worker first, and the bucket is bound
   assert.deepEqual(JSON.parse(rd('wrangler.jsonc').replace(/^\s*\/\/.*$/gm, '')).assets.run_worker_first, ['/', '/credits', '/credits/']);
   assert.match(rd('wrangler.jsonc'), /"binding": "FIDS_PRIVATE", "bucket_name": "fids-private"/);

@@ -307,6 +307,92 @@ test('the lowest height shown: 1,000 ft to 10 km, rising 60 ft a km to 30 km, th
   });
 });
 
+// A point against runway 24 at Moncton (06/24, landing toward the south-west):
+// along metres from its threshold (negative before it, on the final) and side
+// metres to the right of the landing direction; flat, as the route measures.
+const RW0624 = [46.10599, -64.6943, 46.1262, -64.66766];
+function onRw24(along, side) {
+  const thr = [RW0624[2], RW0624[3]];
+  const far = [RW0624[0], RW0624[1]];
+  const m = 111195;
+  const c = Math.cos(thr[0] * Math.PI / 180);
+  const fx = (far[1] - thr[1]) * m * c;
+  const fy = (far[0] - thr[0]) * m;
+  const len = Math.hypot(fx, fy);
+  const ux = fx / len;
+  const uy = fy / len;
+  const x = along * ux + side * uy;
+  const y = along * uy - side * ux;
+  return { lat: thr[0] + y / m, lon: thr[1] + x / (m * c), course: (Math.atan2(ux, uy) * 180 / Math.PI + 360) % 360 };
+}
+// A plane at that point, flying the landing course (off: degrees off it).
+const at24 = (along, side, alt, o) => {
+  const q = onRw24(along, side);
+  o = o || {};
+  return plane(Object.assign({ km: 1, brg: 0, alt, trk: q.course + (o.off || 0), vs: o.vs === undefined ? -700 : o.vs, gs: 140 }, o, { extra: Object.assign({ lat: q.lat, lon: q.lon }, o.extra || {}) }));
+};
+
+test('under the lowest height, two exceptions: an airline flight on a final to the threshold, and a kept plane climbing off a runway', async () => {
+  await onClock(async () => {
+    // on the final of runway 24, 3 km out at 600 ft, on course and descending: arriving
+    assert.equal(await phaseOf(at24(-3000, 0, 600)), 'arr');
+    assert.equal(await phaseOf(at24(-3000, 0, 600, { vs: 299 })), 'arr', 'not climbing 300 ft/min');
+    assert.equal(await phaseOf(at24(-3000, 900, 600)), 'arr', 'within 926 m of the centreline');
+    assert.equal(await phaseOf(at24(-8000, 0, 600)), 'arr', '8 km out, 9.7 km from the airport');
+    assert.equal(await phaseOf(at24(-3000, 0, 600, { off: 29 })), 'arr', 'on the course within 30 degrees');
+    // and not: off the centreline, off the course, too slow, climbing, too far out
+    assert.equal(await phaseOf(at24(-3000, 1500, 600)), null, '1.5 km off the centreline');
+    assert.equal(await phaseOf(at24(-3000, 0, 600, { off: 31 })), null, 'off the course');
+    assert.equal(await phaseOf(at24(-3000, 0, 600, { gs: 59 })), null, 'under 60 kt');
+    assert.equal(await phaseOf(at24(-3000, 0, 600, { vs: 300 })), null, 'climbing 300 ft/min, no keep');
+    // no airline callsign: a plane with no number, its registration, a private owner
+    assert.equal(await phaseOf(at24(-3000, 0, 600, { flight: '' })), null, 'no callsign');
+    assert.equal(await phaseOf(at24(-3000, 0, 600, { flight: 'CFPAL', info: { reg: 'C-FPAL', type: 'DHC-8 402 NG', owner: 'An Airline' } })), null, 'the registration');
+    assert.equal(await phaseOf(at24(-3000, 0, 600, { info: { reg: 'C-GXYZ', type: 'PC-12', owner: 'Private owner' } })), null, 'a private owner');
+    // never past the threshold, never on the ground
+    assert.equal(await phaseOf(at24(200, 0, 300)), null, 'just past the threshold');
+    assert.equal(await phaseOf(at24(1500, 0, 50)), null, 'over the runway');
+    assert.equal(await phaseOf(at24(-3000, 0, 'ground')), null, 'on the ground');
+    // over 10 km from the airport the line holds for every plane (the final of
+    // 24 passes 10 km from the airport some 8.3 km out)
+    assert.equal(await phaseOf(at24(-8400, 0, 600)), null, '8.4 km out, 10.1 km from the airport');
+  });
+  await onClock(async () => {
+    const { env, bucket, ctx } = setup();
+    // learn its id while it is arriving at 2,500 ft
+    bucket.seed(snap([at24(-6000, 0, 2500, { hex: 'c0cccc' })]));
+    let j = await (await ask(env, ctx)).json();
+    assert.equal(j.planes.length, 1);
+    const kid = j.planes[0].id;
+    // a go-around: 800 ft over runway 24, climbing 1,200 ft/min; only while the screen draws it
+    const ga = at24(1000, 0, 800, { hex: 'c0cccc', vs: 1200 });
+    bucket.seed(snap([ga]));
+    j = await (await ask(env, ctx, '?keep=' + kid)).json();
+    assert.deepEqual(j.planes.map((p) => [p.id, p.ph]), [[kid, 'keep']]);
+    j = await (await ask(env, ctx)).json();
+    assert.deepEqual(j.planes, [], 'not kept: not shown');
+    // the same climb 3 km to the side of the runway is not a go-around
+    bucket.seed(snap([at24(1000, 3000, 800, { hex: 'c0cccc', vs: 1200 })]));
+    j = await (await ask(env, ctx, '?keep=' + kid)).json();
+    assert.deepEqual(j.planes, []);
+    // climbing 299 ft/min over the runway is no climb
+    bucket.seed(snap([at24(1000, 0, 800, { hex: 'c0cccc', vs: 299, extra: {} })]));
+    j = await (await ask(env, ctx, '?keep=' + kid)).json();
+    assert.deepEqual(j.planes, []);
+  });
+});
+
+test('the runways of the lowest height are the runways of the boards (AIRPORT_RUNWAYS)', async () => {
+  const { RX_TRAFFIC } = await import(pathToFileURL(path.join(ROOT, 'workers', 'home-planes.js')).href);
+  const vm = require('node:vm');
+  const ctx = { window: {} };
+  vm.createContext(ctx);
+  vm.runInContext(rd('fids-current/js/airport-runways.js'), ctx);
+  for (const ap of Object.keys(RX_TRAFFIC)) {
+    assert.deepEqual(JSON.parse(JSON.stringify(RX_TRAFFIC[ap].rw)), JSON.parse(JSON.stringify(ctx.window.AIRPORT_RUNWAYS[ap])), ap);
+  }
+});
+
 test('arriving: toward the airport within 60 degrees, under 1,500 ft + 330 ft a km, and under 10,000 ft or descending 500 ft/min', async () => {
   await onClock(async () => {
     const at = (off, alt, vs, km) => plane({ km: km || 40, brg: 240, alt, trk: 240 + 180 + off, vs: vs === undefined ? -700 : vs });
@@ -683,6 +769,9 @@ test('replay: the PAL arrival, the departures, a light aircraft and the overflig
     for (const f of ['JZA7995', 'PVL9231', 'POE2370']) assert.ok(seen[f] && seen[f].has('dep'), f + ' departing');
     for (const f of ['VIR26Q', 'DLH408', 'UAL934', 'POE2366', 'JZA21']) assert.ok(!names.includes(f), f + ' never shown');
     assert.ok(names.some((n) => n.startsWith('GA:')), 'the light aircraft is shown, with no callsign');
-    for (const f of names) assert.ok(lows[f] >= 1000, f + ' never under 1,000 ft');
+    // the recording holds no fix under 1,000 ft, so none goes out; a fix under
+    // it would go out only on a final, as an arrival with its callsign (the
+    // two exceptions, tested above)
+    for (const f of names) assert.ok(lows[f] >= 1000 || (!f.startsWith('GA:') && seen[f].has('arr')), f + ' never under 1,000 ft');
   });
 });
