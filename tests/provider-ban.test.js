@@ -112,7 +112,10 @@ test('the Wingbits sampler calls Wingbits and no other host, and no lookup that 
     .split('\n').map(l => l.replace(/(^|[^:])\/\/.*$/, '$1')).join('\n');
   // one fetch, to the one Wingbits URL
   assert.equal((code.match(/\bfetch\s*\(/g) || []).length, 1, 'one outbound call');
-  assert.match(code, /await fetch\(WBT_URL, \{ headers: \{ "x-api-key": key, "Accept": "application\/json" \}, signal \}\)/);
+  assert.match(code, /await fetch\(WBT_URL, \{ headers: \{ "x-api-key": key, "Accept": "application\/json", "User-Agent": WBT_UA \}, signal \}\)/);
+  // the User-Agent names the boards and nobody else (Wingbits refuses a
+  // request with none at its edge, and a Workers fetch sends none)
+  assert.match(code, /const WBT_UA = "OrionConnected-FIDS\/1\.0 \(Cloudflare Worker; \+https:\/\/fids\.orionconnected\.com\)";/);
   assert.match(code, /const WBT_URL = "https:\/\/customer-api\.wingbits\.com\/v1\/flights\?by=radius&la=46\.1122&lo=-64\.6786&rad=40&unit=km";/);
   assert.doesNotMatch(code, /flightradar24|aerodatabox|rapidapi|cyqm\.ca|adbFetch|caches\./i);
   // every function it calls is its own, a builtin, or a pure helper

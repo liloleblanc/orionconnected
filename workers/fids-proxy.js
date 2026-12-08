@@ -13511,6 +13511,10 @@ __name(arrSweepRun, "arrSweepRun");
 //
 // WHAT IT ASKS. One request per gated minute: GET /v1/flights by radius,
 // 40 km around the field, header x-api-key. The key is never logged.
+// It also sends a User-Agent (WBT_UA). A Workers fetch sends none of its
+// own, and Wingbits refuses a request without one at its edge, with an
+// HTML 403, before the key is even read. That is why the first two calls
+// on 2026-12-07 stopped the day with a 403 although the key was good.
 //
 // THE CAP. WINGBITS_DAILY_CAP requests per UTC day, never more than
 // WBT_CAP_CEIL whatever the var says (640 x 31 = 19,840, inside 20,000 a
@@ -13541,7 +13545,10 @@ __name(arrSweepRun, "arrSweepRun");
 //       { the movement as cyqm.ca lists it, and what FR24 already answered } } }
 // A sample: { m cron minute (ms), at, st HTTP status (0 when the request
 // itself failed), n items returned (null when no usable answer came back:
-// an error), far, hi, legs, ac }.
+// an error), far, hi, legs, ac }, plus err { ct, b } on an answer that was
+// not 2xx: its content type and the first 160 characters of its body
+// (whitespace folded, the key cut out if it were ever echoed), so a refusal
+// at the edge (text/html) and one from the API (JSON) can be told apart.
 // A sample keeps every aircraft Wingbits returned within 40 km and below
 // WBT_ALT_CEIL_FT or on the ground (higher ones only counted, as hi), with
 // its own fields (h hex, f callsign, la, lo, ab baro ft, ag GNSS ft, og on
@@ -13580,6 +13587,18 @@ const WBT_DEP_AFTER_S = 20 * 60;
 const WBT_PAUSE_S = 3600;
 const WBT_PAUSE_MAX_S = 31 * 86400;
 const WBT_TIMEOUT_MS = 15000;
+// The same User-Agent the worker sends elsewhere (no personal details).
+const WBT_UA = "OrionConnected-FIDS/1.0 (Cloudflare Worker; +https://fids.orionconnected.com)";
+
+// What a refused answer said, for the hour log: content type and the start of
+// the body, whitespace folded, the key cut out if it were ever echoed back.
+function wbtErrNote(r, text, key) {
+  let b = String(text || "");
+  if (key) b = b.split(String(key)).join("[key]");
+  b = b.replace(/\s+/g, " ").trim().slice(0, 160);
+  const ct = String((r && r.headers && r.headers.get("Content-Type")) || "").slice(0, 60);
+  return { ct, b };
+}
 const WBT_READ_TTL_S = 30;
 const WBT_MAX_ANS = 120;
 const WBT_MAX_PTS = 600;
@@ -13874,14 +13893,15 @@ async function wbtRun(event, env, kv, key, now, out) {
   const claim = { req: req + 1, last: minute };
   try { await kv.put(nKey, JSON.stringify(claim), { expirationTtl: WBT_TTL_S }); } catch (e) { out.why = "kv"; return out; }
   out.ran = true;
-  let status = 0, list = null, retry = null;
+  let status = 0, list = null, retry = null, err = null;
   try {
     let signal;
     try { signal = AbortSignal.timeout(WBT_TIMEOUT_MS); } catch (e) { signal = undefined; }
-    const r = await fetch(WBT_URL, { headers: { "x-api-key": key, "Accept": "application/json" }, signal });
+    const r = await fetch(WBT_URL, { headers: { "x-api-key": key, "Accept": "application/json", "User-Agent": WBT_UA }, signal });
     status = r.status;
     retry = r.headers.get("Retry-After");
     const text = await r.text();
+    if (!r.ok) err = wbtErrNote(r, text, key);
     if (r.ok) {
       try {
         const j = JSON.parse(text);
@@ -13926,6 +13946,7 @@ async function wbtRun(event, env, kv, key, now, out) {
   }
   const sample = { m: minute * 60000, at: now, st: status, n: list ? list.length : null, far, hi,
     legs: legs.map((l) => l.key), ac };
+  if (err) sample.err = err;
   out.ac = ac.length;
   // the hour log: read, add this minute, write once. A copy that cannot be
   // read, or that lacks the minute claimed before this one in the same hour
