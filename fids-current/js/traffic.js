@@ -143,6 +143,8 @@
   // followed. On a phone they always show (traffic.css).
   var CAM_MODES = ['follow', 'wide'], CAM_STORE = 'trafficCam:';
   var WIDE_ZMAX = 12, PIN_Z = 12, ZOOM_MIN = 8, ZOOM_MAX = 18, CTL_HIDE_MS = 8000;
+  // a press on the list holds its repaint at most 1.5 s
+  var LIST_HOLD_MS = 1500;
   var STATE_ORDER = { landing: 0, landed: 1, takingoff: 2, arriving: 3, departing: 4, nearby: 5 };
   var STATE_KEY = { landing: 'trafficLanding', landed: 'stLanded', takingoff: 'trafficTakingOff', arriving: 'trafficArriving', departing: 'trafficDeparting', nearby: 'trafficNearby' };
   // the type codes of the register that name the series in their second
@@ -1603,7 +1605,7 @@
     });
     Array.prototype.forEach.call(S.ctl.querySelectorAll('.trf-cam-z'), function (b) {
       var a = word(b.getAttribute('data-zoom') === '1' ? 'trafficZoomIn' : 'trafficZoomOut', l);
-      if (b.getAttribute('aria-label') !== a) b.setAttribute('aria-label', a);
+      if (b.getAttribute('aria-label') !== a) { b.setAttribute('aria-label', a); try { BoardStrings.setLang(b, l); } catch (e) {} }
       b.title = a;
     });
   }
@@ -1611,8 +1613,13 @@
   // pin: the plane to follow (a tap on the list), or null.
   function setCam(m, pin) {
     if (CAM_MODES.indexOf(m) < 0) return;
+    pin = m === 'follow' ? (pin || null) : null;
+    // the mode on screen tapped again: nothing moves (a new shot would fly
+    // the camera out of a final and back)
+    if (S.cam === m && S.pin === pin) { wake(); paintCam(); return; }
+    S.zoomTo = null;
     S.cam = m;
-    S.pin = m === 'follow' ? pin : null;
+    S.pin = pin;
     camKeep(m);
     S.shot = null;
     S.listDirty = true;
@@ -1624,6 +1631,7 @@
     if (S.cam === 'free') return;
     S.cam = 'free';
     S.pin = null;
+    S.zoomTo = null;
     clearTimeout(S.snapT);
     try { if (S.map._fidsCam) S.map._fidsCam.gl = null; S.map._fidsCamFly = 0; } catch (e) {}
     S.listDirty = true;
@@ -1632,8 +1640,12 @@
   function zoomBy(d) {
     if (!d || !S.map) return;
     handMove();
-    var z = clamp(Math.round(S.map.getZoom()) + d, ZOOM_MIN, ZOOM_MAX);
-    if (z === S.map.getZoom()) return;
+    // taps in quick succession step on from the zoom still being flown to,
+    // never from the zoom part way there
+    var base = (S.zoomTo != null && S.map._fidsCamFly > Date.now()) ? S.zoomTo : Math.round(S.map.getZoom());
+    var z = clamp(base + d, ZOOM_MIN, ZOOM_MAX);
+    if (z === base && z === S.map.getZoom()) return;
+    S.zoomTo = z;
     try {
       var c = S.map.getCenter();
       if (typeof _gateCamFly === 'function') _gateCamFly(S.map, [c.lat, c.lng], z, 0.5);
@@ -1653,6 +1665,25 @@
     var m = S.map;
     if (!m) return;
     try { m.on('dragstart', handMove); m.on('dblclick', handMove); } catch (e) {}
+    // stopped by hand: when a drag (or its glide) ends, the map goes back to
+    // a whole zoom and whole pixels, where it is drawn sharp (a drag that cut
+    // a camera flight short leaves it part way between two zooms)
+    try {
+      m.on('moveend', function () {
+        if (!S || S.cam !== 'free' || S.map._fidsCamFly > Date.now()) return;
+        var z = S.map.getZoom();
+        if (Math.abs(z - Math.round(z)) > 1e-6) S.map.setView(S.map.getCenter(), Math.round(z), { animate: false });
+        else if (typeof _gateCamSnap === 'function') _gateCamSnap(S.map);
+      });
+    } catch (e) {}
+    // on a phone one finger scrolls the page down to the list: no drag
+    // there (two fingers still pinch and move the map, and + and - zoom)
+    try {
+      var mq = typeof root.matchMedia === 'function' ? root.matchMedia('(max-width: 700px)') : null;
+      var fitDrag = function () { try { if (mq && mq.matches) m.dragging.disable(); else m.dragging.enable(); } catch (e) {} };
+      fitDrag();
+      if (mq) { if (mq.addEventListener) mq.addEventListener('change', fitDrag); else if (mq.addListener) mq.addListener(fitDrag); }
+    } catch (e) {}
     var el = m.getContainer();
     el.addEventListener('wheel', handMove, { passive: true });
     el.addEventListener('touchstart', function (ev) { if (ev.touches && ev.touches.length > 1) handMove(); }, { passive: true });
@@ -1670,6 +1701,12 @@
         setCam('follow', S.pin === id ? null : id);
       };
       S.list.addEventListener('click', pick);
+      // a press on the list holds its repaint until it is let go, so the tap
+      // lands on the row it started on
+      S.list.addEventListener('pointerdown', function () { S.listDownAt = Date.now(); }, { passive: true });
+      ['pointerup', 'pointercancel'].forEach(function (t) {
+        document.addEventListener(t, function () { if (S) S.listDownAt = 0; }, { passive: true });
+      });
       S.list.addEventListener('keydown', function (ev) {
         if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(ev); }
       });
@@ -1753,9 +1790,19 @@
         + '</div>'
         + '</div>';
     }).join('');
-    if (S.listHtml !== html) {
+    if (S.listHtml !== html && S.listDownAt && Date.now() - S.listDownAt < LIST_HOLD_MS) {
+      S.listDirty = true;   // painted on a later frame, once the press is over
+    } else if (S.listHtml !== html) {
+      // the row with the keyboard focus keeps it across the repaint
+      var ae = document.activeElement;
+      var keepId = ae && ae !== S.list && S.list.contains(ae) && ae.getAttribute ? ae.getAttribute('data-id') : null;
       S.listHtml = html;
       S.list.innerHTML = html;
+      if (keepId) {
+        var back = null;
+        Array.prototype.forEach.call(S.list.querySelectorAll('.trf-item[data-id]'), function (e) { if (e.getAttribute('data-id') === keepId) back = e; });
+        if (back) { try { back.focus({ preventScroll: true }); } catch (e) {} }
+      }
       try { Array.prototype.forEach.call(S.list.querySelectorAll('.trf-name, .trf-chip, .trf-dir, .trf-unit'), function (e) { BoardStrings.setLang(e, l); }); } catch (e) {}
     }
     paintNote(items.length, l);
@@ -1883,7 +1930,7 @@
       ends: runwayEnds(typeof AIRPORT_RUNWAYS !== 'undefined' ? AIRPORT_RUNWAYS[code] : (root.AIRPORT_RUNWAYS || {})[code]),
       shot: null, raf: 0, busy: false, pollT: 0, listDirty: true, recent: {},
       land: {}, landAt: 0, landBusy: false, skew: 0, dj: {}, camAt: 0,
-      cam: 'follow', pin: null, ctl: null, ctlHidden: true, ctlT: 0, ctlDirty: false,
+      cam: 'follow', pin: null, ctl: null, ctlHidden: true, ctlT: 0, ctlDirty: false, zoomTo: null, listDownAt: 0,
       onReady: typeof opts.onReady === 'function' ? opts.onReady : null, readyDone: false, readyT: 0 };
     if (!build(code)) { S = null; return null; }
     // the taxi model and the stands of the gate maps (two static files,

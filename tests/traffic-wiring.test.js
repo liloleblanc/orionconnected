@@ -345,3 +345,32 @@ test('the camera buttons: Follow and Wide view kept per screen, + and -, a hand 
   assert.match(box, /top: clamp\(/);
   assert.doesNotMatch(box, /bottom:/);
 });
+
+test('the camera buttons after review: no jump on a mode tapped again, quick zoom taps add up, a drag ends sharp, a phone scrolls, the list keeps a press and the focus', () => {
+  const js = rd('js/traffic.js');
+  const setCam = fnBodyIn(js, 'setCam');
+  // the mode on screen tapped again moves nothing (no new shot)
+  assert.match(setCam, /if \(S\.cam === m && S\.pin === pin\) \{ wake\(\); paintCam\(\); return; \}/);
+  assert.ok(setCam.indexOf('return; }') < setCam.indexOf('S.shot = null;'), 'the early return comes before the new shot');
+  // quick taps step on from the zoom being flown to
+  const zb = fnBodyIn(js, 'zoomBy');
+  assert.match(zb, /var base = \(S\.zoomTo != null && S\.map\._fidsCamFly > Date\.now\(\)\) \? S\.zoomTo : Math\.round\(S\.map\.getZoom\(\)\);/);
+  assert.match(zb, /S\.zoomTo = z;/);
+  assert.match(fnBodyIn(js, 'handMove'), /S\.zoomTo = null;/);
+  // stopped by hand, a drag that ends between two zooms goes to a whole one
+  const wc = fnBodyIn(js, 'wireCam');
+  assert.match(wc, /m\.on\('moveend', function \(\) \{\s*if \(!S \|\| S\.cam !== 'free' \|\| S\.map\._fidsCamFly > Date\.now\(\)\) return;/);
+  assert.match(wc, /S\.map\.setView\(S\.map\.getCenter\(\), Math\.round\(z\), \{ animate: false \}\)/);
+  // a phone: one finger scrolls the page, no drag of the map
+  assert.match(wc, /root\.matchMedia\('\(max-width: 700px\)'\)/);
+  assert.match(wc, /if \(mq && mq\.matches\) m\.dragging\.disable\(\); else m\.dragging\.enable\(\);/);
+  // the list: a press holds the repaint (at most 1.5 s), the focused row keeps the focus
+  const pl = fnBodyIn(js, 'paintList');
+  assert.match(js, /var LIST_HOLD_MS = 1500;/);
+  assert.match(pl, /S\.listDownAt && Date\.now\(\) - S\.listDownAt < LIST_HOLD_MS\) \{\s*S\.listDirty = true;/);
+  assert.match(pl, /back\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(wc, /S\.list\.addEventListener\('pointerdown', function \(\) \{ S\.listDownAt = Date\.now\(\); \}/);
+  // the names of + and - carry their language
+  assert.match(fnBodyIn(js, 'paintCam'), /b\.setAttribute\('aria-label', a\); try \{ BoardStrings\.setLang\(b, l\); \} catch \(e\) \{\} \}/);
+});
+
