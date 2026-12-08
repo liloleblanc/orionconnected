@@ -293,14 +293,36 @@ async function rxBody(request, max) {
 // asks here, and only here, for the planes near its airport. The answer is
 // made from the same list the map shows (rx/now.json) and from nothing else:
 // the receiver's own direct ADS-B positions. It is never mixed with any other
-// source, and nothing is stored from it.
+// source, and nothing is stored from it. (What the screen knows of the landing
+// of an arrival it already draws comes from another route of the Worker,
+// /traffic/<IATA>/landings in workers/traffic-landings.js; the two answers
+// meet only on the screen, never here and never in a store.)
 //
 // Only an airport in RX_TRAFFIC has the route (the same list as
 // _TRAFFIC_AIRPORTS in fids-current/js/fids-core.js); any other code is a 404
 // before storage is read. Everything is measured from the AIRPORT reference
 // point: distance, bearing and the filter below. A plane is kept when it is
 // arriving, departing or flying near the airport (low traffic is left off),
-// or when the screen already draws it (?keep=). What goes out per plane: a
+// or when the screen already draws it (?keep=).
+//
+// THE LOWEST HEIGHT (rxTrafficSort): within 10 km of the airport nothing
+// under 1,000 ft is sent (2,000 ft for a plane climbing 300 ft/min or more;
+// the line rises further out), and nothing on the ground at all, with two
+// exceptions, both for a numeric height within 10 km only:
+//   1. ON A FINAL. An airline flight (the same callsign test as what goes
+//      out, below: three letters and a number, not its own registration, not
+//      a private owner) within 926 m of the extended centreline of a runway
+//      end (RX_TRAFFIC rw, the two runways of AIRPORT_RUNWAYS in
+//      fids-current/js/airport-runways.js), from 11.1 km out to that
+//      threshold and never past it, on the end course within 30 degrees, at
+//      60 kt or more and not climbing 300 ft/min: phase arr, so the screen
+//      follows it down to the threshold.
+//   2. CLIMBING OFF A RUNWAY. Within 926 m of a runway centreline, from
+//      11.1 km before either end to 11.1 km past the other, climbing
+//      300 ft/min or more: no phase of its own, so it goes out only when the
+//      screen already draws it (?keep=). That is the go-around of a plane
+//      the screen is landing.
+// Every other plane under the line stays off. What goes out per plane: a
 // short id, position, height, speed, track, climb rate, how old the position
 // is, the phase, and for an airline flight only its callsign and type. Never
 // the aircraft address, registration, owner, squawk, emergency, signal or
@@ -316,7 +338,11 @@ async function rxBody(request, max) {
 // A HEAD never notes it.
 // ═══════════════════════════════════════════════════════════════════════════
 const RX_TRAFFIC_PATH = /^\/traffic\/([A-Z]{3})$/;
-export const RX_TRAFFIC = { YQM: { lat: 46.1122, lon: -64.6786 } };
+// lat, lon: the airport reference point. rw: its runways as AIRPORT_RUNWAYS
+// has them ([lat, lon] of one end, then of the other), for the lowest height.
+export const RX_TRAFFIC = {
+  YQM: { lat: 46.1122, lon: -64.6786, rw: [[46.10599, -64.6943, 46.1262, -64.66766], [46.10684, -64.69436, 46.1078, -64.66285]] },
+};
 const RX_TRAFFIC_KEY = 'rx/traffic-key';
 const RX_TRAFFIC_KEY_MS = 10 * 60 * 1000;
 const RX_TRAFFIC_STALE_S = 75;
@@ -446,7 +472,13 @@ function rxTrafficSort(p, pushAge, ref) {
   // and is higher for a plane climbing away
   let floor = d <= 10 ? 1000 : d <= 30 ? 1000 + 60 * (d - 10) : 3000;
   if (vs >= 300) floor = Math.max(floor, 2000);
-  if (alt < floor) return null;
+  if (alt < floor) {
+    // the two exceptions (see the comment at the top of this part)
+    if (d > 10) return null;
+    if (rxOnFinal(p, vs, ref.rw)) return { p, d, vs, ago, ph: 'arr' };
+    if (vs >= RX_LOW_CLIMB_FPM && rxOverRunway(p, ref.rw)) return { p, d, vs, ago, ph: null };
+    return null;
+  }
   const toAp = rxAngle(p.track, brg + 180);
   const fromAp = rxAngle(p.track, brg);
   let ph = null;
@@ -470,16 +502,80 @@ function rxTrafficOut(f, id, ph) {
     ph,
   };
   const info = p.info && typeof p.info === 'object' ? p.info : {};
-  const flight = typeof p.flight === 'string' ? p.flight.trim() : '';
-  const reg = typeof info.reg === 'string' ? info.reg.replace(/[^A-Za-z0-9]/g, '').toUpperCase() : '';
   // an airline flight only: a callsign that is the registration, or any
   // plane of a private owner, sends none (and so no type either)
-  if (/^[A-Z]{3}\d{1,4}[A-Z]{0,2}$/.test(flight) && flight !== reg && info.owner !== 'Private owner') {
-    o.cs = flight;
+  const cs = rxAirlineCs(p);
+  if (cs) {
+    o.cs = cs;
     if (typeof info.type === 'string' && info.type.trim()) o.ty = info.type.trim().slice(0, 48);
   }
   if (typeof p.category === 'string' && /^A[0-6]$/.test(p.category)) o.cat = p.category;
   return o;
+}
+
+// The callsign of an airline flight, else '': three letters and a number,
+// not the plane's own registration, not a plane of a private owner.
+function rxAirlineCs(p) {
+  const info = p.info && typeof p.info === 'object' ? p.info : {};
+  const flight = typeof p.flight === 'string' ? p.flight.trim() : '';
+  const reg = typeof info.reg === 'string' ? info.reg.replace(/[^A-Za-z0-9]/g, '').toUpperCase() : '';
+  return /^[A-Z]{3}\d{1,4}[A-Z]{0,2}$/.test(flight) && flight !== reg && info.owner !== 'Private owner' ? flight : '';
+}
+
+// The lowest height, its two exceptions (rxTrafficSort): half a nautical
+// mile either side of a centreline, 6 nm (11.1 km) of final, the course
+// within 30 degrees, at least 60 kt, and the climb that is no landing.
+const RX_LOW_SIDE_M = 926;
+const RX_LOW_OUT_M = 11100;
+const RX_LOW_TRK_DEG = 30;
+const RX_LOW_GS_KT = 60;
+const RX_LOW_CLIMB_FPM = 300;
+
+// Where a plane is against one end of a runway [lat1, lon1, lat2, lon2]
+// (end 0 lands from the first point toward the second, end 1 the other way),
+// in metres, flat across an airport: along the landing direction from the
+// threshold (negative before it) and across the centreline, with the
+// runway length and the end course.
+function rxRunwayAt(p, rw, end) {
+  const t = end ? [rw[2], rw[3]] : [rw[0], rw[1]];
+  const f = end ? [rw[0], rw[1]] : [rw[2], rw[3]];
+  const m = 111195;
+  const c = Math.cos(t[0] * Math.PI / 180);
+  const fx = (f[1] - t[1]) * m * c;
+  const fy = (f[0] - t[0]) * m;
+  const len = Math.hypot(fx, fy);
+  const ux = fx / len;
+  const uy = fy / len;
+  const px = (p.lon - t[1]) * m * c;
+  const py = (p.lat - t[0]) * m;
+  return { along: px * ux + py * uy, side: Math.abs(px * uy - py * ux), len, course: (Math.atan2(ux, uy) * 180 / Math.PI + 360) % 360 };
+}
+
+function rxRunways(rws) {
+  return (Array.isArray(rws) ? rws : []).filter((r) => Array.isArray(r) && r.length === 4 && r.every(rxNum));
+}
+
+// Exception 1: an airline flight on the final of a runway end, short of its
+// threshold, on its course, flying and not climbing.
+function rxOnFinal(p, vs, rws) {
+  if (!rxAirlineCs(p) || !(p.gs >= RX_LOW_GS_KT) || !(vs < RX_LOW_CLIMB_FPM)) return false;
+  for (const rw of rxRunways(rws)) {
+    for (const end of [0, 1]) {
+      const at = rxRunwayAt(p, rw, end);
+      if (at.side <= RX_LOW_SIDE_M && at.along <= 0 && at.along >= -RX_LOW_OUT_M && rxAngle(p.track, at.course) <= RX_LOW_TRK_DEG) return true;
+    }
+  }
+  return false;
+}
+
+// Exception 2: over a runway or its extended centreline, 11.1 km out either
+// way (the climb itself is tested by the caller).
+function rxOverRunway(p, rws) {
+  for (const rw of rxRunways(rws)) {
+    const at = rxRunwayAt(p, rw, 0);
+    if (at.side <= RX_LOW_SIDE_M && at.along >= -RX_LOW_OUT_M && at.along <= at.len + RX_LOW_OUT_M) return true;
+  }
+  return false;
 }
 
 function rxAngle(a, b) {

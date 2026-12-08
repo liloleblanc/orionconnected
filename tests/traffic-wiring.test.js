@@ -10,8 +10,10 @@
 //   the airports  FIDS_TRAFFIC_AIRPORTS (fids-core.js) is the list of the
 //                 route (RX_TRAFFIC, workers/home-planes.js), with the same
 //                 reference point
-//   the sources   one same-origin route and the two map tile routes; no other
-//                 position source, no receiver field, no outside tile host
+//   the sources   two same-origin routes (the receiver, and the landings: the
+//                 FR24 fixes the boards already paid for, read from KV) and
+//                 the two map tile routes; no other position source, no
+//                 receiver field, no outside tile host, no gate-screen taxi
 //   the menu      a pill in menu.html, a visitor button in menubar.js, the
 //                 address in host-airport.js
 //   the words     the store, in the nine languages
@@ -141,17 +143,36 @@ test('Moncton has its two runways, both ends usable for the landing', () => {
   }
 });
 
-test('the sources: one same-origin route and our two tile routes; no other position source, no receiver field, no outside tile host', () => {
-  const FORBIDDEN = ['rssi', 'r_dst', 'r_dir', '/adsb/', 'fr24', 'flightradar', 'adsb.fi', 'adsb.lol', 'airplanes.live', 'opensky', 'wingbits',
+test('the sources: two same-origin routes and our two tile routes; no other position source, no receiver field, no outside tile host', () => {
+  // THE CONTRACT CHANGED (the full landing): the screen now also reads the
+  // FR24 fixes of a matched arrival, from the landings route of its own
+  // Worker (workers/traffic-landings.js, read from KV, no credit spent). So
+  // FR24 may be NAMED in a comment, never in code; every other source, and
+  // the paid position routes themselves, stay banned everywhere.
+  const FORBIDDEN = ['rssi', 'r_dst', 'r_dir', '/adsb/', 'flightradar', 'adsb.fi', 'adsb.lol', 'airplanes.live', 'opensky', 'wingbits',
     'carto', ':has(', '.fids-ap-YQM', '/fltrack/', '/acinfo', '/oskywant', '/oskypos', 'mlat', 'tisb'];
+  const code = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
   for (const [name, src] of [['traffic.js', JS], ['traffic.css', CSS]]) {
     const low = src.toLowerCase();
     for (const f of FORBIDDEN) assert.ok(!low.includes(f.toLowerCase()), name + ' names ' + f);
+    assert.ok(!code(src).toLowerCase().includes('fr24'), name + ': fr24 only in comments');
   }
-  // one fetch, to the route, with no cache and only this origin
-  assert.equal(JS.split('fetch(').length - 1, 1, 'one fetch');
+  // two fetches, each to a route of this Worker, with no cache and only this origin
+  assert.equal(JS.split('fetch(').length - 1, 2, 'two fetches');
   assert.ok(JS.includes("var url = '/traffic/' + encodeURIComponent(S.ap) + '?w=' + pace.w + (keep ? '&keep=' + keep : '');"));
   assert.ok(JS.includes("fetch(url, { cache: 'no-store', credentials: 'same-origin', signal: ctl ? ctl.signal : undefined })"));
+  assert.ok(JS.includes("var lurl = '/traffic/' + encodeURIComponent(S.ap) + '/landings?f=' + fl.map(encodeURIComponent).join(',');"));
+  assert.ok(JS.includes("fetch(lurl, { cache: 'no-store', credentials: 'same-origin', signal: ctl ? ctl.signal : undefined })"));
+  // the landings are asked at most every 10 s, one at a time, never in the demo
+  assert.ok(JS.includes('var LAND_ASK_S = 10,'));
+  assert.ok(JS.includes('if (!S || S.demo || S.landBusy || paused()) return;'));
+  assert.ok(JS.includes('if (nowS - S.landAt < LAND_ASK_S) return;'));
+  // the gate screen's own plane is never driven from here: none of its
+  // live-position, glide or taxi functions is named
+  for (const n of ['_adsbTelemetry', '_adsbFetchOne', '_adsbPublish', '_adsbLast', '_gateTaxiApply', '_gateTaxiRun', '_gateTaxiFromGlide',
+    '_gateTaxiWhere', '_gateTaxiEnd', '_gateGlide', '_startGateMapGlide', '_gateVisit']) {
+    assert.ok(!JS.includes(n), 'traffic.js names ' + n);
+  }
   // the tiles: the street map of our tile route, the airport photo through _gatePhotoAdd
   assert.ok(JS.includes("L.tileLayer('/tiles/osm/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '', zIndex: 1 })"));
   assert.equal(JS.split('L.tileLayer(').length - 1, 1, 'one tile layer of its own');
@@ -202,7 +223,7 @@ test('the words of the screen are store words in the nine languages, and the scr
   vm.runInContext(rd('js/board-strings.js'), ctx);
   const B = ctx.window.BoardStrings || ctx.BoardStrings;
   const KEYS = ['trafficTitle', 'trafficArriving', 'trafficLanding', 'trafficTakingOff', 'trafficDeparting', 'trafficNearby',
-    'trafficSmallPlane', 'trafficPlane', 'trafficEmpty', 'trafficNoData'];
+    'trafficSmallPlane', 'trafficPlane', 'trafficEmpty', 'trafficNoData', 'stLanded'];
   for (const k of KEYS) {
     assert.ok(JS.includes("'" + k + "'"), 'traffic.js uses ' + k);
     const seen = new Set();
@@ -244,6 +265,12 @@ test('a narrow screen gets a header made for its width; the wall banner is kept 
 test('a plane fades from the end of its carry, so one last heard while the page was hidden is not shown again', () => {
   assert.ok(JS.includes('if (nowS - p.fix.t >= capS) p.out = Math.min(nowS, p.fix.t + capS);'));
   assert.ok(JS.includes('var capS = num(p.capS) ? Math.min(Math.max(p.capS, LOW_HOLD_S), DR_CAP_S) : DR_CAP_S;'));
+  // the carry fade is for a plane not on the ground phase (that one fades at its stand)
+  assert.ok(JS.includes('if (!p.landing && !p.gnd && !p.out) {'));
+  // and a landing plane with no full landing still fades on its own path, before the runway
+  assert.ok(JS.includes('if ((p.out && nowS - p.out >= FADE_OUT_S) || (p.landing && pos.done)) { dropPlane(p); S.listDirty = true; return; }'));
+  assert.ok(JS.includes('if (p.landing && !p.gnd && p.gndReady && p.drawn && num(pos.fadeStart) && nowS >= pos.fadeStart && nowS - pos.fadeStart < HANDOFF_LATE_S) {'),
+    'the handoff only for a plane whose full landing is ready');
 });
 
 test('a dropped plane leaves its memo; a new plane of the same id starts from it', () => {

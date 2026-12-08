@@ -1,5 +1,6 @@
 import proxy from "./workers/fids-proxy.js";
 import { homePlanes } from "./workers/home-planes.js";
+import { trafficLandings } from "./workers/traffic-landings.js";
 
 /**
  * FIDS static-site Worker entry.
@@ -272,6 +273,11 @@ export default {
     // exactly as before.
     const rx = await homePlanes(request, env, ctx);
     if (rx) return rx;
+    // The air traffic screen's landings (workers/traffic-landings.js): the
+    // FR24 fixes the boards already paid for, read from KV and nothing else.
+    // null for every other request.
+    const tl = await trafficLandings(request, env, ctx);
+    if (tl) return tl;
     if (HOME_RUN_FIRST.indexOf(path) >= 0 && env && env.ASSETS && typeof env.ASSETS.fetch === 'function') {
       return env.ASSETS.fetch(request);
     }
