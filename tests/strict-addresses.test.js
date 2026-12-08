@@ -481,6 +481,29 @@ test('fidsBoardUrl builds the airport address on .com and .ca, and .com from .ap
   assert.equal(link('YHZ', 'nonsense', null, on('yqm.orionconnected.com')), 'https://yhz.orionconnected.com/fids', 'an unknown page is the departures board');
 });
 
+// ── the air traffic screen: an address like a board, and no board ────────
+
+test('the air traffic screen moves to the address of its airport, and is never asked, marked or sent to the app', () => {
+  assert.equal(addr('https://fids.orionconnected.com/traffic?ap=YQM'), 'https://yqm.orionconnected.com/traffic');
+  assert.equal(addr('https://fids.orionconnected.com/traffic.html?ap=yqm&mode=demo'), 'https://yqm.orionconnected.com/traffic?mode=demo');
+  assert.equal(addr('https://www.orionconnected.com/traffic/'), 'https://yqm.orionconnected.com/traffic', 'the fallback airport');
+  assert.equal(addr('https://yqm.orionconnected.com/traffic'), '', 'on its own address it stays');
+  assert.equal(addr('https://yqm.orionconnected.com/traffic/YQM'), '', 'the data route of the screen is no page');
+  for (const ctx of [{}, { phone: true }, { phone: true, inBoard: true }]) {
+    assert.deepEqual(arrive('https://fids.orionconnected.com/traffic?ap=YQM', ctx),
+      { to: 'https://yqm.orionconnected.com/traffic', mark: false, phoneBoard: false }, JSON.stringify(ctx));
+    assert.deepEqual(arrive('https://yqm.orionconnected.com/traffic.html', ctx), { to: '', mark: false, phoneBoard: false }, JSON.stringify(ctx));
+  }
+  assert.deepEqual(arrive('https://fids.orionconnected.com/traffic?ap=YQM', { admin: true }), { to: '', mark: false, phoneBoard: false },
+    'an admin keeps the sign-in');
+  assert.deepEqual(arrive('https://yqm.orionconnected.app/traffic', { phone: true }), { to: '', mark: false, phoneBoard: false },
+    'nothing of it on .app');
+  assert.equal(app('https://yqm.orionconnected.app/traffic'), '');
+  assert.equal(link('YQM', 'traffic', { mode: 'demo' }, { hostname: 'www.orionconnected.com', pathname: '/' }), 'https://yqm.orionconnected.com/traffic?mode=demo');
+  assert.equal(link('YQM', 'traffic.html', null, { hostname: 'localhost' }), 'traffic.html?ap=YQM');
+  assert.equal(link('YQM', 'trafficx', null, { hostname: 'yqm.orionconnected.com' }), 'https://yqm.orionconnected.com/fids', 'an unknown page is still the departures board');
+});
+
 test('fidsBoardUrl keeps the old relative link where a page cannot leave its origin', () => {
   assert.equal(link('YHZ', 'gids', { gate: '3' }, { hostname: 'localhost' }), 'gids.html?ap=YHZ&gate=3');
   assert.equal(link('YHZ', 'gids', { gate: '3' }, { hostname: 'strict-addresses-fids.n-leblanc1984.workers.dev' }), 'gids.html?ap=YHZ&gate=3');

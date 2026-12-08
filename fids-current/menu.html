@@ -67,6 +67,8 @@
         <button class="sm-pill active" id="smDisplay_main" onclick="menuChangeDisplay('main')">FIDS</button>
         <button class="sm-pill" id="smDisplay_gate" onclick="menuChangeDisplay('gate')">GIDS</button>
         <button class="sm-pill" id="smDisplay_baggage" onclick="menuChangeDisplay('baggage')">BIDS</button>
+        <!-- the air traffic screen (traffic.html): shown only at an airport that has one -->
+        <button class="sm-pill" id="smDisplay_traffic" data-i18n="trafficTitle" data-i18n-one data-i18n-upper style="display:none" onclick="menuChangeDisplay('traffic')"></button>
       </div>
 
       <!-- v22946 — LANGUAGES. This block was missing entirely: _syncMenu() has

@@ -152,7 +152,7 @@ function page(langs, lang) {
 const MARKUP_KEYS = (html) => [...html.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]);
 const CTRL = (() => { const h = read('fids.html'); const a = h.indexOf('<div class="ctrl show"'); return h.slice(a, h.indexOf('<div class="ctrl-spacer">', a)); })();
 const VISITOR_SECTIONS = MENU_HTML.slice(MENU_HTML.indexOf('<div id="smTab_display"'), MENU_HTML.indexOf('<div id="smTab_customize"'));
-const BAR_KEYS = ['barDisplay', 'barScreenType', 'barBoard', 'barSearch'];
+const BAR_KEYS = ['barDisplay', 'barScreenType', 'barBoard', 'barSearch', 'trafficTitle'];
 const HELPER_KEYS = ['gateWord', 'appBelt', 'terminal', 'barAnyTerminal', 'barAnyAirline', 'appDepShort', 'appArrShort', 'barNoGateYet', 'barNoBeltYet', 'noResultsFor', 'barNoGateToast', 'barNoBeltToast'];
 
 test('every word of the visitor bar is in the store in the nine languages', () => {

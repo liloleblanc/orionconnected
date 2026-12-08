@@ -99,6 +99,10 @@ test('only supported production pages sit at the public root', () => {
     // ever loads, often over an airport network, and it must work when the
     // registry does not answer.
     'screen.html',
+    // The air traffic screen: the planes the airport receiver hears around
+    // the airport, on a map beside their list (js/traffic.js), for an
+    // airport listed in FIDS_TRAFFIC_AIRPORTS (fids-core.js).
+    'traffic.html',
     // v23265 — the multi-airport tour: rotate.html's scene rotation plus an
     // airport layer and an arrival card between them.
     'tour.html'

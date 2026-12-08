@@ -31,6 +31,9 @@ const PASSENGER_PAGES = [
   // the homepage (www.orionconnected.com) and its Credits & Contact page:
   // passenger pages, every word from the store like the boards'
   'fids-current/home.html', 'fids-current/credits.html',
+  // the air traffic screen: the planes the airport receiver hears, on a map
+  // with their list (js/traffic.js)
+  'fids-current/traffic.html',
   // v24200 — the menu fragment menu.js puts on every board: a visitor (nobody
   // signed in) uses its Show only filters and Find a Flight from the menu
   // bar, so its words are checked like a page's; the staff parts carry
@@ -71,6 +74,8 @@ const PASSENGER_SCRIPTS = [
   'fids-current/js/heritage-index.js',
   // the homepage and the credits page: their words, switch and airport index
   'fids-current/js/home.js',
+  // the air traffic screen: its words are the store's
+  'fids-current/js/traffic.js',
   // Data files: scanned like every other script, so a label cannot hide in
   // one; their tables are registered in DATA_TABLES below.
   'fids-current/js/shared-names.js',
@@ -101,6 +106,8 @@ const PASSENGER_STYLES = [
   'fids-current/css/hotel-list-card.css',
   // the homepage and the credits page
   'fids-current/css/home.css',
+  // the air traffic screen (no words drawn by CSS but the map credit)
+  'fids-current/css/traffic.css',
   // the menu bar and the menu fragment, which a visitor meets in part (no
   // words drawn by CSS)
   'fids-current/css/menu.css'

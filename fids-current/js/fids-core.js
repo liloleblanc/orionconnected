@@ -6207,6 +6207,9 @@ function applyCodeAccents(root) {
     if (!nodes.length) return;
     var screenAccent = null, boardAccent = null;
     nodes.forEach(function (el) {
+      // The air traffic list paints its codes white in its own sheet
+      // (traffic.css): an accent fitted there came out near black on the card.
+      if (el.closest && el.closest('.trf-item')) return;
       // v23967 — the board and belt lists: the airport's accent only, and no
       // paint at all on a status row (see FIDS_STATUS_ROW_SEL). A row is a
       // fresh element after every rebuild, so a status row normally carries
@@ -9804,10 +9807,12 @@ function updateDedicatedTimeOnly() {
   }
   const banClock = document.getElementById('dedicatedBannerClock');
   const bidsDate = document.getElementById('bidsBannerDate');
-  if (screenType === 'baggage') {
+  if (screenType === 'baggage' || screenType === 'traffic') {
     // BIDS banner clock matches the FIDS board
     // — shared helpers for label / dual time /
     // bilingual date, plus the analog hands.
+    // v24212 — the air traffic screen wears the same banner, so the same
+    // clock: it read 9:41AM at boot and 09:41 AM from the first tick.
     if (banClock) banClock.textContent = _ocClockTime1(now, tz);
     if (bidsDate) bidsDate.innerHTML = _ocClockDate(now, tz);
   } else {
@@ -21391,7 +21396,7 @@ function _buildV2MapCol(ctx, vars) {
         // The clip is re-rendered with cleanplate5.swift: the clouds that pass behind the removed
         // aircraft are carried through from the frames where they show, so they keep moving and keep
         // their texture (the first render's per-frame fill smeared them into a glow).
-        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24211" src="/textures/gate-sky-shelf.mp4?v=24211" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24212" src="/textures/gate-sky-shelf.mp4?v=24212" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
         +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
         +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
         +   (_acImg
@@ -21435,7 +21440,7 @@ function _buildV2MapCol(ctx, vars) {
     _aircraftBlock =
         '<div class="v2-rc-shelf v2-rc-shelf-illus"' + _acSkyDelayStyle() + '>'
       +   '<div id="gateCloudsBg"></div>'
-      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24211" src="/textures/gate-sky-shelf.mp4?v=24211" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24212" src="/textures/gate-sky-shelf.mp4?v=24212" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
       +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
       +   _fallbackHold
@@ -22639,7 +22644,7 @@ function uxgGateHtml(ctx) {
       _bwMid = '<span class="g8-bw-u100" aria-hidden="true"' + _u100T + '></span>'
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
-        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24211" width="212" height="161" alt="">';
+        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24212" width="212" height="161" alt="">';
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
@@ -30315,6 +30320,8 @@ function _bannerSeasonKeeper() {
 try { _ocEvery(_bannerSeasonKeeper, 60000); } catch (e) {}
 
 function renderDedicatedScreen() {
+  // The air traffic screen has no gate or belt view of its own here.
+  if (screenType === 'traffic') return;
   if (screenType === 'gate') {
     document.body.classList.add('uxg-gate-mode');
     // Also here, not only on the switch above: a board loaded straight into
@@ -41078,7 +41085,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24211';
+var FIDS_BUILD_TAG = 'v24212';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -42133,6 +42140,9 @@ try {
 
 function render() {
   if (_renderBlocked) return;
+  // The air traffic screen (traffic.html, js/traffic.js) draws its own view:
+  // the board table is never built there.
+  if (screenType === 'traffic') return;
   // Reset diagnostic flag so we get fresh hidePrefix log each render
   window._fidsLoggedHidePrefix = false;
   window._fidsLogCount = 0;
@@ -47794,6 +47804,8 @@ function _oskyWantNames(rows, now, lo, hi, out) {
 }
 function _oskyWantBoard() {
   try {
+    // The air traffic screen shows only the airport receiver: it never asks.
+    if (typeof document !== 'undefined' && document.body && document.body.getAttribute && document.body.getAttribute('data-page') === 'traffic') return;
     if (typeof window === 'undefined' || typeof fetch !== 'function') return;
     var now = Date.now();
     if (now - _oskyWantAt < 120000 || now < _oskyOffUntil) return;
@@ -53488,6 +53500,9 @@ var _GATE_PHOTO = {
   YQM: { bounds: [[46.094186, -64.716339], [46.130363, -64.649048]] }
 };
 var _GATE_PHOTO_MINZ = 14;
+// Airports with an air traffic screen. Same list as RX_TRAFFIC in workers/home-planes.js.
+var _TRAFFIC_AIRPORTS = { YQM: { ref: [46.1122, -64.6786] } };
+window.FIDS_TRAFFIC_AIRPORTS = _TRAFFIC_AIRPORTS;
 function _gatePhotoAdd(m) {
   if (!m || m._fidsPhoto || !window.L) return;
   m._fidsPhoto = [];
@@ -73597,7 +73612,7 @@ function _renderHeritageCard(el) {
       // sky. The stage is sized in shelf pixels (1em = one shelf pixel, from the sky's height), so
       // every layer keeps the shelf's proportions and speeds at the card's larger size.
       +     '<video class="hcard-skyclip" autoplay muted loop playsinline preload="auto"'
-      +       ' poster="/textures/gate-sky-model.jpg?v=24211" src="/textures/gate-sky-shelf.mp4?v=24211"'
+      +       ' poster="/textures/gate-sky-model.jpg?v=24212" src="/textures/gate-sky-shelf.mp4?v=24212"'
       +       ' onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +     '<div class="hcard-stage">'
       +       '<i class="hcard-l-mid"></i><i class="hcard-l-back"></i>'
