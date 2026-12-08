@@ -36,8 +36,11 @@
    along the taxiways to the stand the gate maps give its gate, held there a
    minute and faded. FR24 fixes on the ground re-time it (or send it to the
    stand they show), FR24 on its stand or the board's Arrived fade it sooner,
-   and a go-around (the receiver hears it climbing again, or FR24 has it in
-   the air again) ends it at once. No other plane is ever drawn on the ground.
+   the receiver hearing it again still on its way in re-times it, and a
+   go-around (the receiver hears it climbing again, or FR24 has it in the air
+   again) or the receiver hearing it anywhere else (off its final: a circle
+   to another runway) ends it at once. No other plane is ever drawn on the
+   ground.
    A plane is named only when a flight on the board matches its callsign, or
    by its airline when the callsign is one of a known airline; any other is a
    plane, or a small plane, with no number.
@@ -103,16 +106,27 @@
   // re-time of more than 180 s is not believed; at the stand a minute, 15 s
   // once FR24 or the board says it is on its stand, and never more than five
   // minutes past the plan; a go-around is a climb of 300 ft/min, or 150 ft
-  // over the height it was handed off at; the landings are asked for an
-  // arriving plane once it is within 30 km; no handoff 15 s or more after the
-  // moment it was due (a page that was off screen)
+  // over the height it was handed off or last timed at; the landings are
+  // asked for an arriving plane once it is within 30 km; no handoff 15 s or
+  // more after the moment it was due (a page that was off screen)
   var LAND_ASK_S = 10, WATCH_S = 300, WATCH_KM = 27.8, HANDOFF_KM = 7, RETIME_MAX_S = 180;
   var STAND_HOLD_S = 60, STAND_DONE_S = 15, GROUND_MAX_S = 300, GA_FT = 150, GA_FPM = 300;
   var DN_RECENT_S = 600, LAND_NEAR_KM = 30, HANDOFF_LATE_S = 15;
   // FR24 on the ground: on the route within 60 m; at another stand within
-  // 25 m of it and more than 60 m from ours; in the air more than 30 s after
+  // 25 m of it and at least 15 m nearer to it than to ours (the Moncton
+  // stands are 33 to 50 m apart: one stand over is a stand mismatch to put
+  // right, half way between two is not); in the air more than 30 s after
   // the model touched down
-  var GND_ROUTE_M = 60, GND_STAND_M = 25, GND_AIR_AFTER_S = 30;
+  var GND_ROUTE_M = 60, GND_STAND_M = 25, GND_STAND_GAP_M = 15, GND_AIR_AFTER_S = 30;
+  // ON THE WAY IN (wayIn): within half a nautical mile of the extended
+  // centreline, from 6 nm out to the far end of the runway, and at most
+  // 500 ft (an FR24 fix) or 300 ft (a receiver position) over a 3-degree
+  // path drawn through the receiver height it was handed off or last timed
+  // at. Both heights are the transponder own pressure height, so a
+  // low-pressure day and the field elevation shift both alike. With no such
+  // height, the path is drawn from the threshold with 1,500 ft more.
+  var WAYIN_SIDE_M = 926, WAYIN_OUT_M = 11100, PATH_FT_M = 0.172, AIR_PATH_FT = 500, RX_PATH_FT = 300, PRESS_ALLOW_FT = 1500;
+  var WAYIN_TRK = 15;
   // the camera on the ground: the gate maps' ladder by what is left to the
   // stand, zoom 15, 16 under 700 m, 17 under 220 m
   var GROUND_Z16_M = 700, GROUND_Z17_M = 220;
@@ -468,9 +482,15 @@
     if (ctx.demo || !p || !p.landing || !p.fix || !p.match || p.match.kind !== 'arr' || !p.match.row) return null;
     var nowS = num(ctx.nowS) ? ctx.nowS : Date.now() / 1000;
     if (p.hist && p.hist.goUntil && nowS < p.hist.goUntil) return null;
-    var end = p.landing;
-    if (!end.thr || !end.far || !num(p.fix.lat) || !num(p.fix.lon)) return null;
-    if (kmBetween([p.fix.lat, p.fix.lon], end.thr) > HANDOFF_KM) return null;
+    var end = p.landing, f = p.fix;
+    if (!end.thr || !end.far || !num(f.lat) || !num(f.lon)) return null;
+    if (kmBetween([f.lat, f.lon], end.thr) > HANDOFF_KM) return null;
+    // the last position itself on that final, and not climbing: the state
+    // word keeps Landing (and its runway end) for one answer after a plane
+    // has left its final (to circle, or a slow go-around), and that answer
+    // must never hand it off
+    if (num(f.vs) && f.vs >= GA_FPM) return null;
+    if (!isLanding({ lat: f.lat, lon: f.lon, trk: f.trk, alt: f.alt, vs: f.vs, ph: 'arr' }, [end])) return null;
     var row = p.match.row;
     if (!row.gate) return null;
     if (!landWatch(ctx.leg, p.fix.t, ctx.skew, nowS, ctx.ref)) return null;
@@ -516,7 +536,10 @@
     var acc = Math.max(0, plan.rollEnd - r.plan.rollEnd);
     var key = '';
     try { key = typeof _gateRowKey === 'function' ? _gateRowKey(p.match.row) : ''; } catch (e) { key = ''; }
-    p.gnd = { plan: plan, t0: nowS + acc / v, s: 0, v: v, pre: acc, anchor: 'model', anchorAt: p.fix.t, start: nowS, altAt: p.fix.alt,
+    // altAt and altAlong: the receiver height it was handed off at and where
+    // (wayIn draws its path through them); tdAlong: the touchdown point
+    p.gnd = { plan: plan, t0: nowS + acc / v, s: 0, v: v, pre: acc, anchor: 'model', anchorAt: p.fix.t, start: nowS,
+      altAt: p.fix.alt, altAlong: alongSide([p.fix.lat, p.fix.lon], r.end).along, tdAlong: alongSide(r.plan.pts[0], r.end).along,
       end: r.end, place: r.place, standRef: r.standRef, prop: r.prop, dj: r.dj, ap: r.ap, rowKey: key,
       parkedAt: 0, endAt: 0, confirmed: false, airSeen: 0, gndSeen: 0, pos: null };
     p.landing = null; p.err = null; p.out = 0;
@@ -549,30 +572,69 @@
     if (g.endAt) outAt = Math.min(outAt, g.endAt);
     return { state: g.s < plan.rollEnd ? 'landing' : 'landed', outAt: outAt };
   }
-  // A receiver position of a plane on the ground phase: 'climb' (a
-  // go-around: climbing 300 ft/min, or 150 ft over the height it was handed
-  // off at), 'final' (back on its final short of the threshold while the
-  // drawn plane has not touched down yet: the handoff came early), else
-  // 'ignore' (a drawn plane already on the runway is never sent back up it).
-  function groundFix(p, q, ends) {
+  // Is a point (ll, its height alt in ft) on the way in to the touchdown of
+  // the ground phase g (see WAYIN_SIDE_M)? marginFt over the 3-degree path.
+  // -> alongSide of it, else null.
+  function wayIn(g, ll, alt, marginFt) {
+    var as = alongSide(ll, g.end);
+    var lenM = kmBetween(g.end.thr, g.end.far) * 1000;
+    if (!(as.side <= WAYIN_SIDE_M && as.along >= -WAYIN_OUT_M && as.along <= lenM)) return null;
+    if (num(alt)) {
+      var ceil = num(g.altAt) && num(g.altAlong)
+        ? g.altAt - PATH_FT_M * (Math.min(as.along, 0) - Math.min(g.altAlong, 0)) + marginFt
+        : PATH_FT_M * Math.max(0, -as.along) + marginFt + PRESS_ALLOW_FT;
+      if (alt > ceil) return null;
+    }
+    return as;
+  }
+  // A receiver position of a plane on the ground phase. The route sends a
+  // plane only while it is in the air, so every new position says it is
+  // still flying: 'climb' (a go-around: climbing 300 ft/min, or 150 ft over
+  // the height it was handed off or last timed at), 'final' (still on its
+  // way in on its own runway end, on its course: the handoff came early, or
+  // the plane floats over the runway; groundRefix times it again), else
+  // 'end' (anywhere else: off its final to circle, on the final of another
+  // runway, or too high over its path: it did not land here and now).
+  function groundFix(p, q) {
     var g = p && p.gnd;
-    if (!g || !q) return 'ignore';
+    if (!g || !q || !num(q.lat) || !num(q.lon)) return 'ignore';
     if ((num(q.vs) && q.vs >= GA_FPM) || (num(q.alt) && num(g.altAt) && q.alt >= g.altAt + GA_FT)) return 'climb';
-    var e = isLanding(q, ends);
-    if (e && e.key === g.end.key && g.s < (g.pre || 0) && alongSide([q.lat, q.lon], e).along < 0) return 'final';
-    return 'ignore';
+    if (num(q.trk) && angDiff(q.trk, g.end.course) > WAYIN_TRK) return 'end';
+    return wayIn(g, [q.lat, q.lon], q.alt, RX_PATH_FT) ? 'final' : 'end';
+  }
+  // A receiver position on the way in (groundFix 'final'): the touchdown is
+  // timed again from it, as far ahead as the way from it to the touchdown
+  // point is long at the landing speed (at once when it is past that point,
+  // still in the air). Only t0 moves: the drawn plane is never moved and
+  // never sent back up the final, it slows down or catches up as for any
+  // re-time, and the camera stays on it. Not taken: one of more than 180 s,
+  // or after a re-route (no way back to the runway). -> true when taken
+  function groundRefix(p, q, t) {
+    var g = p && p.gnd;
+    if (!g || !q || !num(t) || !num(g.tdAlong) || !num(q.lat) || !num(q.lon)) return false;
+    // a position no newer than what last timed it says nothing new
+    if (num(g.anchorAt) && t <= g.anchorAt) return true;
+    var as = alongSide([q.lat, q.lon], g.end);
+    var t0n = t + Math.max(0, g.tdAlong - as.along) / (g.v || 70);
+    if (Math.abs(t0n - g.t0) > RETIME_MAX_S) return false;
+    g.t0 = t0n; g.anchor = 'rx'; g.anchorAt = t;
+    if (num(q.alt)) { g.altAt = q.alt; g.altAlong = as.along; }
+    return true;
   }
   // The ground phase ends at once. A go-around ('climb') reads Nearby for
-  // five minutes, from now.
+  // five minutes, from now; a plane heard off its final ('end') takes the
+  // word of that position at once (not Landing one answer more).
   function endGround(p, why, nowS) {
     if (!p || !p.gnd) return;
     p.gnd = null;
     p.gndReady = null;
     p.landing = null;
+    var h = p.hist || (p.hist = {});
     if (why === 'climb') {
-      var h = p.hist || (p.hist = {});
       h.goUntil = nowS + 300; h.last = 'nearby'; h.cand = null; h.n = 0; h.end = null;
       p.state = 'nearby';
+    } else if (why === 'end') {
+      h.last = ''; h.cand = null; h.n = 0; h.end = null;
     }
   }
   // The nearest point of a plan to ll within maxM metres: its index, or -1.
@@ -587,14 +649,15 @@
   // What the FR24 fixes of the leg say about a plane on the ground phase
   // (one answer of the landings route). Every re-time moves only t0, never
   // the marker; one of more than 180 s is not believed.
-  //   - newer than 30 s after the model touchdown and in the air: off its
-  //     approach (or over it, but above a 3-degree path plus 500 ft), the
-  //     landing did not happen: it fades at once ('end'); still on the way
-  //     in, the touchdown is later ('retime')
-  //   - its newest fix on the ground: within 25 m of another stand (and more
-  //     than 60 m from ours), on from where it is drawn to that stand
-  //     ('reroute'); else on the route within 60 m, by where it is on it;
-  //     else by when that fix own way reaches the stand ('retime')
+  //   - newer than 30 s after the model touchdown and in the air: not on the
+  //     way in (wayIn: off its approach, or over it but more than 500 ft
+  //     over the 3-degree path through the receiver height), the landing did
+  //     not happen: it fades at once ('end'); still on the way in, the
+  //     touchdown is later ('retime')
+  //   - its newest fix on the ground: within 25 m of another stand and at
+  //     least 15 m nearer to it than to ours, on from where it is drawn to
+  //     that stand ('reroute'); else on the route within 60 m, by where it is
+  //     on it; else by when that fix own way reaches the stand ('retime')
   //   - on its stand (st): its arrival only ever earlier, and the fade
   //     sooner
   // ctx (optional): { taxi, gates } files; else the page caches.
@@ -606,12 +669,9 @@
     var air = leg.air;
     if (air && num(air[0]) && num(air[1]) && num(air[3]) && air[3] !== g.airSeen && air[3] - k > g.t0 + GND_AIR_AFTER_S) {
       g.airSeen = air[3];
-      var as = alongSide([air[0], air[1]], g.end);
-      var lenM = kmBetween(g.end.thr, g.end.far) * 1000;
-      var path = Math.max(0, -as.along) * 0.172 + 500;
-      var onWay = as.side <= 926 && as.along >= -11100 && as.along <= lenM && (!num(air[2]) || air[2] <= path);
-      if (!onWay) { g.endAt = nowS; return 'end'; }
-      var td = Math.min(450, 0.18 * lenM);
+      var as = wayIn(g, [air[0], air[1]], air[2], AIR_PATH_FT);
+      if (!as) { g.endAt = nowS; return 'end'; }
+      var td = num(g.tdAlong) ? g.tdAlong : Math.min(450, 0.18 * kmBetween(g.end.thr, g.end.far) * 1000);
       var t0a = (air[3] - k) + (td - as.along) / (g.v || 70);
       if (t0a > g.t0 && t0a - g.t0 <= RETIME_MAX_S) { g.t0 = t0a; g.anchor = 'air'; g.anchorAt = air[3] - k; said = 'retime'; }
     }
@@ -641,18 +701,21 @@
     }
     return said;
   }
-  // The stand (of the gate file) within 25 m of ll when it is not ours and
-  // ours is more than 60 m off: { ref, p }, else null.
+  // The stand (of the gate file) FR24 has the plane on when it is not ours:
+  // the nearest within 25 m of ll that is at least 15 m nearer to ll than
+  // ours is. Neighbouring stands are only 33 to 50 m apart at Moncton (BR1
+  // and 5, BR2 and 1A), so a fix one stand over is put right, and one half
+  // way between two stands is not believed. -> { ref, p, kind }, else null.
   function otherStand(g, ll, gf) {
     var st = gf && gf.stands;
     if (!st) return null;
     var ours = g.standRef && st[g.standRef] ? st[g.standRef] : [g.place.lat, g.place.lng];
-    if (kmBetween(ours, ll) * 1000 <= GND_ROUTE_M) return null;
+    var dOurs = kmBetween(ours, ll) * 1000;
     var best = null, bd = GND_STAND_M;
     for (var ref in st) {
       if (!own(st, ref) || ref === g.standRef || !st[ref] || !num(st[ref][0])) continue;
       var d = kmBetween(st[ref], ll) * 1000;
-      if (d <= bd) { bd = d; best = { ref: ref, p: st[ref], kind: (gf.stand_kind && gf.stand_kind[ref] === 'pad') ? 'pad' : 'stop' }; }
+      if (d <= bd && dOurs - d >= GND_STAND_GAP_M) { bd = d; best = { ref: ref, p: st[ref], kind: (gf.stand_kind && gf.stand_kind[ref] === 'pad') ? 'pad' : 'stop' }; }
     }
     return best;
   }
@@ -688,7 +751,7 @@
       var v = Math.max(2, _taxiVAtS(g.plan, g.s));
       var plan = _taxiPlan(G, { t: g.end.thr, f: g.end.far }, place, { dj: C[sk], from: { ll: [g.pos.lat, g.pos.lon], v: v, trk: g.pos.hdg }, prop: !!g.prop });
       if (!plan) return false;
-      g.plan = plan; g.t0 = nowS; g.s = 0; g.pre = 0; g.place = place; g.standRef = other.ref; g.parkedAt = 0;
+      g.plan = plan; g.t0 = nowS; g.s = 0; g.pre = 0; g.place = place; g.standRef = other.ref; g.parkedAt = 0; g.tdAlong = null;
       g.anchor = 'stand'; g.anchorAt = nowS;
       groundStep(p, nowS, 0);
       return true;
@@ -1158,13 +1221,21 @@
       } else {
         p.misses = 0;
         if (p.fix.lat === q.lat && p.fix.lon === q.lon) return;   // the same position again
-        // a plane on its ground phase heard again (a new position): a
-        // go-around ends it, and so does a position still on the final (the
-        // handoff came early); any other is let be
+        // a plane on its ground phase heard again (a new position, so still
+        // in the air): one still on its way in times its touchdown again and
+        // is drawn on (the handoff came early, or the receiver lost it for
+        // a while), with the camera still on it; a go-around, or a position
+        // anywhere else (off its final), ends it
         var onGround = null;
         if (p.gnd) {
-          var gf = groundFix(p, q, S.ends);
+          var gf = groundFix(p, q);
           if (gf === 'ignore') return;
+          if (gf === 'final' && groundRefix(p, q, t)) {
+            p.fix = { lat: q.lat, lon: q.lon, trk: q.trk, gs: q.gs, alt: q.alt, vs: q.vs, t: t, trkPrev: p.fix.trk, tPrev: p.fix.t };
+            p.q = q;
+            S.listDirty = true;
+            return;
+          }
           onGround = p.drawn;
           endGround(p, gf, recvS);
           S.listDirty = true;
@@ -1696,6 +1767,7 @@
     groundStep: groundStep,
     groundState: groundState,
     groundFix: groundFix,
+    groundRefix: groundRefix,
     endGround: endGround,
     groundEvidence: groundEvidence,
     landFlights: landFlights,

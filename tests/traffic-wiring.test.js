@@ -271,6 +271,10 @@ test('a plane fades from the end of its carry, so one last heard while the page 
   assert.ok(JS.includes('if ((p.out && nowS - p.out >= FADE_OUT_S) || (p.landing && pos.done)) { dropPlane(p); S.listDirty = true; return; }'));
   assert.ok(JS.includes('if (p.landing && !p.gnd && p.gndReady && p.drawn && num(pos.fadeStart) && nowS >= pos.fadeStart && nowS - pos.fadeStart < HANDOFF_LATE_S) {'),
     'the handoff only for a plane whose full landing is ready');
+  // a plane on the ground phase heard again on its way in is timed again and kept on the ground (the
+  // camera stays on it); only a go-around or a position off its way in ends it
+  const ans = JS.slice(JS.indexOf('function onAnswer(j, recvS) {'), JS.indexOf('function findRow(arr, key) {'));
+  assert.ok(/var gf = groundFix\(p, q\);\s+if \(gf === 'ignore'\) return;\s+if \(gf === 'final' && groundRefix\(p, q, t\)\) \{\s+p\.fix = \{[^}]*\};\s+p\.q = q;\s+S\.listDirty = true;\s+return;\s+\}\s+onGround = p\.drawn;\s+endGround\(p, gf, recvS\);/.test(ans));
 });
 
 test('a dropped plane leaves its memo; a new plane of the same id starts from it', () => {
