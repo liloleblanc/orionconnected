@@ -45,9 +45,13 @@
   // metres a picture pixel stands for, for every type: the pictures keep the
   // sizes of the types against each other at every zoom
   var MPP_T = 0.8795;
-  // the picture box of a plane, in screen pixels: bigger than on the gate
-  // maps, because this map is zoomed far out and the plane is the point
-  var PLANE_BOX = 76;
+  // the picture box of a plane, in screen pixels, by the zoom of the map:
+  // 56 px while the map shows the area (zoom 11 and out), down to 38 px on
+  // a final (zoom 13 and in). At 76 px at every zoom, a plane on a final
+  // was drawn longer than a quarter of the runway: a mother ship over the
+  // field. The icon box keeps the largest size; the picture is centred in it.
+  var PLANE_BOX = 56, PLANE_BOX_FINAL = 38;
+  var PLANE_BOX_ZFAR = 11, PLANE_BOX_ZNEAR = 13;
   var DR_CAP_S = 25, DR_CAP_LANDING_S = 30;
   var TURN_MAX_DPS = 3, TURN_FOR_S = 10;
   var FADE_IN_S = 0.8, FADE_OUT_S = 1.5, FRESH_S = 15;
@@ -196,6 +200,11 @@
     return { art: f.art, dims: f.dims.slice() };
   }
   // ky from the length, kx from the span, within 0.8 to 1.2 of ky
+  function planeBoxFor(z) {
+    if (!num(z)) return PLANE_BOX;
+    var t = clamp((z - PLANE_BOX_ZFAR) / (PLANE_BOX_ZNEAR - PLANE_BOX_ZFAR), 0, 1);
+    return PLANE_BOX + (PLANE_BOX_FINAL - PLANE_BOX) * t;
+  }
   function trafficScale(spec) {
     var art = spec && spec.art;
     if (!art || !(art.len > 0) || !(spec.len > 0)) return { kx: 1, ky: 1 };
@@ -843,6 +852,12 @@
     var dts = S.lastTs ? clamp((ts - S.lastTs) / 1000, 0, 0.25) : 0;
     S.lastTs = ts;
     var z = S.map.getZoom();
+    // the size of the planes follows the zoom, also while the camera moves
+    var box = Math.round(planeBoxFor(z) * 2) / 2;
+    if (box !== S.box) {
+      S.box = box;
+      try { S.map.getContainer().style.setProperty('--trf-box', box + 'px'); } catch (e) {}
+    }
     Object.keys(S.planes).forEach(function (id) {
       var p = S.planes[id];
       if (!p.marker) return;
@@ -1180,6 +1195,8 @@
     worldPx: worldPx,
     MPP_T: MPP_T,
     PLANE_BOX: PLANE_BOX,
+    PLANE_BOX_FINAL: PLANE_BOX_FINAL,
+    planeBoxFor: planeBoxFor,
     SLEW_DPS: SLEW_DPS
   };
 });

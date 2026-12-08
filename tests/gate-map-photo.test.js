@@ -163,7 +163,7 @@ test('gate 3 is put back from the 2024 flight, never painting over a jet bridge'
 
 test('every gate map gets the photo over its street map, bounded, from zoom 14 in', () => {
   const add = lift(CORE, 'function _gatePhotoAdd(');
-  assert.match(add, /L\.tileLayer\('\/tiles\/photo\/' \+ ap \+ '\/\{z\}\/\{x\}\/\{y\}'/);
+  assert.match(add, /L\.tileLayer\('\/tiles\/photo\/' \+ ap \+ '\/\{z\}\/\{x\}\/\{y\}\?s=' \+ encodeURIComponent\(_GATE_PHOTO\[ap\]\.set/);
   assert.match(add, /minZoom: _GATE_PHOTO_MINZ, maxNativeZoom: 18, maxZoom: 19, bounds: b, zIndex: 2/, 'over the street map (zIndex 1), inside its box only');
   assert.match(CORE, /var _GATE_PHOTO_MINZ = 14;/);
   assert.match(add, /if \(!m \|\| m\._fidsPhoto/, 'once per map');
@@ -310,4 +310,21 @@ test('the tools that cleaned the photo are kept, with every aircraft that was pa
   }
   for (const f of ['README.md', 'fetch.py', 'mosaic.swift', 'inpaint.swift']) assert.ok(fs.existsSync(path.join(ROOT, TOOLS, f)), f);
   assert.match(rd(TOOLS + 'README.md'), /Open Government Licence – New Brunswick/);
+});
+
+test('each photo tile address names the set the worker serves, so a new photo is never mixed with the old one', () => {
+  // The tiles are kept 30 days by the browser. On one address for every set,
+  // a board that had loaded some tiles of the old photo went on showing them
+  // beside tiles of the new one.
+  const sets = new Function('return ' + SETS[1])();
+  const block = CORE.match(/var _GATE_PHOTO = \{([\s\S]*?)\n\};/);
+  assert.ok(block, '_GATE_PHOTO');
+  for (const ap of Object.keys(sets)) {
+    const m = new RegExp(ap + ": \\{[^\\n]*set: '([^']+)'").exec(block[1]);
+    assert.ok(m, ap + ' names its set on the board');
+    assert.equal(m[1], sets[ap], ap + ': the board and the worker name the same set');
+  }
+  assert.match(CORE, /L\.tileLayer\('\/tiles\/photo\/' \+ ap \+ '\/\{z\}\/\{x\}\/\{y\}\?s=' \+ encodeURIComponent\(_GATE_PHOTO\[ap\]\.set \|\| ''\)/);
+  // the worker reads the path only: the set on the address changes nothing it serves
+  assert.match(WORKER, /const path = url\.pathname;/);
 });

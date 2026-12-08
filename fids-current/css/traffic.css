@@ -82,10 +82,16 @@ body[data-page="traffic"] .leaflet-marker-icon.trf-plane {
   background: none;
   border: 0;
   pointer-events: none;
+  /* the icon box keeps the largest size (PLANE_BOX); the picture, sized by
+     the zoom (--trf-box, set by traffic.js), sits in its centre */
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 body[data-page="traffic"] .trf-plane-in {
-  width: 76px;
-  height: 76px;
+  flex: none;
+  width: var(--trf-box, 56px);
+  height: var(--trf-box, 56px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -95,18 +101,18 @@ body[data-page="traffic"] .trf-plane-in {
   will-change: transform, opacity;
 }
 body[data-page="traffic"] .trf-plane-in img {
-  width: 76px;
-  height: 76px;
+  width: 100%;
+  height: 100%;
   display: block;
 }
 body[data-page="traffic"] .trf-fade { transition: opacity .8s; }
 body[data-page="traffic"] .trf-out { opacity: 0; transition: opacity 1.5s; }
 body[data-page="traffic"] .gate-apron-tag-in {
   font-size: clamp(12px, min(1.5vh, 0.85vw), 17px);
-  transform: translate(-50%, calc(-100% - 34px));
+  transform: translate(-50%, calc(-100% - var(--trf-box, 56px) * 0.45));
 }
-/* the planes here are bigger than on the gate maps, so the tag sits further off */
-body[data-page="traffic"] .gate-apron-tag-in.gat-below { transform: translate(-50%, 34px); }
+/* the tag sits just off the plane, whatever its size at this zoom */
+body[data-page="traffic"] .gate-apron-tag-in.gat-below { transform: translate(-50%, calc(var(--trf-box, 56px) * 0.45)); }
 
 /* ── the list ────────────────────────────────────────────────────────── */
 body[data-page="traffic"] .trf-side {
