@@ -101,6 +101,7 @@ LOOKUP_UA = "orionconnected-planes-map/2"
 HEXDB_FREE = "https://hexdb.io/api/v1/aircraft/"   # no key: the free tier
 HEXDB_PLAN = "https://hexdb.io/api/v2/aircraft/"   # with the Standard plan key
 HEXDB_KEY = None                                   # read in main() from hexdb.key
+HEXDB_ODD = [False]                                # an odd v2 answer was reported once
 FAILED_RETRY = 600            # no answer came: ask again in ten minutes
 NEGATIVE_RETRY = 24 * 3600    # nobody knew it: ask again tomorrow
 PRIVATE_OWNER = "Private owner"
@@ -111,16 +112,22 @@ def hexdb(hx):
 
     With the Standard plan key the v2 address is asked, with the key in the
     X-API-Key header (hexdb's terms: a public map needs the plan). Without one,
-    or once hexdb has refused the key, the free v1 address as before."""
+    or once hexdb has refused the key, the free v1 address as before.
+
+    The keyed request goes through OPENER, which follows no redirect: urllib
+    would copy the X-API-Key header onto a redirect to any host (http too).
+    A redirect is then an error like any other, retried after FAILED_RETRY."""
     global HEXDB_KEY
     plan = HEXDB_KEY
     if plan:
         req = urllib.request.Request(HEXDB_PLAN + hx,
                                      headers={"User-Agent": LOOKUP_UA, "X-API-Key": plan})
+        fetch = OPENER.open
     else:
         req = urllib.request.Request(HEXDB_FREE + hx, headers={"User-Agent": LOOKUP_UA})
+        fetch = urllib.request.urlopen
     try:
-        with urllib.request.urlopen(req, timeout=8) as r:
+        with fetch(req, timeout=8) as r:
             got = json.loads(r.read(65536).decode("utf-8", "replace"))
     except urllib.error.HTTPError as e:
         if e.code == 404:  # hexdb's answer for a plane it does not know
@@ -146,6 +153,13 @@ def hexdb(hx):
             "type": str(kind or "")[:48],
             "owner": str(owner or "")[:64],
         }
+    if plan and not HEXDB_ODD[0]:
+        # A 200 without any name this reads would mark every new plane unknown
+        # for a day without a word; say it once, with the field names only.
+        HEXDB_ODD[0] = True
+        print("hexdb.io v2 answered without a registration or a type (fields: %s); if every new"
+              " plane shows no details, the v2 answer has changed shape."
+              % (", ".join(sorted(str(k)[:24] for k in got)[:12]) or "none"), flush=True)
     return None
 
 

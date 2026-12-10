@@ -213,9 +213,15 @@ sudo set-hexdb-key
 On the machine that runs the unit, it asks for the key hidden (paste, then Enter) and keeps it in
 `/etc/credstore/hexdb.key`, root only. The unit imports it as the credential
 `hexdb.key` (`ImportCredential=`), so it is never in a command line, the
-environment or the journal. Then `sudo systemctl restart fids-rx-push`: the
-program says at start whether the key is set. A new key: run it again, then
-restart.
+environment or the journal. The unit reads it only at start, so the helper
+restarts `fids-rx-push` when it runs; the program then says whether the key is
+set. A new key: run it again. It refuses an empty paste and a key with an
+invisible character in it (the program accepts printable ASCII only).
+
+With the key, lookups go through an opener that follows no redirect: urllib
+would copy the `X-API-Key` header onto a redirect to any host. A v2 answer
+without a registration or a type is reported once in the journal, with its
+field names, in case the v2 answer changes shape.
 
 ## Files
 
