@@ -1,0 +1,21 @@
+#!/bin/bash
+# Saves the hexdb.io API key (Standard plan) for the planes pusher, fids-rx-push.
+# Usage: sudo set-hexdb-key   (the key is read hidden and never echoed)
+# The unit imports it as the systemd credential hexdb.key (ImportCredential=),
+# so the file lives in the system credential store, root only.
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Run it with sudo: sudo set-hexdb-key"; exit 1; }
+read -rsp "Paste the hexdb key, then press Enter (nothing shows while you paste): " K
+echo
+K="$(tr -d '[:space:]' <<< "$K")"
+if [ "${#K}" -lt 8 ]; then
+  echo "That looks too short (${#K} characters). Nothing was saved."
+  exit 1
+fi
+install -d -m 700 /etc/credstore
+umask 077
+printf '%s' "$K" > /etc/credstore/hexdb.key.new
+mv -f /etc/credstore/hexdb.key.new /etc/credstore/hexdb.key
+chmod 600 /etc/credstore/hexdb.key
+unset K
+echo "Saved ($(wc -c < /etc/credstore/hexdb.key) characters). You can close this tab."

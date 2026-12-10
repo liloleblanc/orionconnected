@@ -95,8 +95,10 @@ background (a lookup never holds a push back): at hexdb.io by its ICAO address
 (nothing else is sent), and, for a Canadian C-F or C-G address that hexdb does
 not know, in Transport Canada's Canadian Civil Aircraft Register by the
 registration Canada derives from the address (the register's own `Hex=` must
-match). A plane nobody knows is asked about again the next day, a lookup that
-got no answer after 10 minutes. The answers are kept in `lookups.json`. The
+match). With the hexdb.io API key set (below), hexdb is asked at its v2
+address with the key in the `X-API-Key` header; without it, or once hexdb
+refuses the key (logged once), at the free v1 address. A plane nobody knows is
+asked about again the next day, a lookup that got no answer after 10 minutes. The answers are kept in `lookups.json`. The
 planes map on the Mac looks planes up the same way, so its `lookups.json` can
 be a starting point (`--seed`, below).
 
@@ -198,6 +200,23 @@ file stays (`sudo rm /etc/fids-home/rx-push.key`).
 The program logs the first 8 characters of its key's SHA-256 when it starts
 (`journalctl -u fids-rx-push`), to compare with `RX_PUSH_SHA256`.
 
+## hexdb.io API key
+
+Since its terms of 30 Nov 2026, hexdb.io requires its Standard plan ($29 a year)
+of any public-facing use, this map and the boards' Traffic screen included
+(apps already using it had until 1 Jan 2027). The plan comes with an API key:
+
+```bash
+sudo set-hexdb-key
+```
+
+On the machine that runs the unit, it asks for the key hidden (paste, then Enter) and keeps it in
+`/etc/credstore/hexdb.key`, root only. The unit imports it as the credential
+`hexdb.key` (`ImportCredential=`), so it is never in a command line, the
+environment or the journal. Then `sudo systemctl restart fids-rx-push`: the
+program says at start whether the key is set. A new key: run it again, then
+restart.
+
 ## Files
 
 | Path on the PC | From |
@@ -207,6 +226,8 @@ The program logs the first 8 characters of its key's SHA-256 when it starts
 | `/etc/systemd/system/fids-rx-push.service` | `systemd/` |
 | `/etc/fids-home/rx-push.key` | the push key, root only (made by hand, above) |
 | `/etc/fids-home/rx-push.env` | `RX_PUSH_URL`, written by `install.sh --url` |
+| `/usr/local/sbin/set-hexdb-key` | `bin/set-hexdb-key` |
+| `/etc/credstore/hexdb.key` | the hexdb.io API key, root only (`sudo set-hexdb-key`) |
 | `/var/lib/fids-rx-push/` | `lookups.json`, `heard.json` |
 
 The unit runs as a throwaway user with `Nice=10`, a low CPU weight and 128 MB at

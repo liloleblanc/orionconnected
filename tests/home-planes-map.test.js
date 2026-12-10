@@ -1138,6 +1138,77 @@ test('a plane nobody knew is sent as lookup "none"; one still being asked, or as
   }
 });
 
+test('with the hexdb.io plan key the v2 address is asked with X-API-Key; a refused key falls back to the free address, once', NEED_PY, () => {
+  const got = python([
+    'import urllib.error',
+    'asked = []',
+    'V2 = {"hex": "4010EE", "registration": "G-EZBZ", "manufacturer": "Airbus", "type": "A319 111", "icao_type_code": "A319", "registered_owner": "easyJet UK"}',
+    'V1 = {"ModeS": "4010EE", "Registration": "G-EZBZ", "Type": "A319 111", "ICAOTypeCode": "A319", "RegisteredOwners": "easyJet UK"}',
+    'refuse = [False]',
+    'class Resp:',
+    '    def __init__(self, body):',
+    '        self.body = body.encode()',
+    '    def read(self, n=-1):',
+    '        return self.body',
+    '    def __enter__(self):',
+    '        return self',
+    '    def __exit__(self, *a):',
+    '        return False',
+    'def urlopen(req, timeout=None):',
+    '    asked.append({"url": req.full_url, "key": req.get_header("X-api-key"), "ua": req.get_header("User-agent")})',
+    '    hx = req.full_url.rsplit("/", 1)[1]',
+    '    if req.full_url.startswith("https://hexdb.io/api/v2/aircraft/"):',
+    '        if refuse[0]:',
+    '            raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, None)',
+    '        if hx == "4010ee":',
+    '            return Resp(json.dumps(V2))',
+    '        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)',
+    '    if hx == "4010ee":',
+    '        return Resp(json.dumps(V1))',
+    '    raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)',
+    'm.urllib.request.urlopen = urlopen',
+    'import io, contextlib',
+    'out = io.StringIO()',
+    'm.HEXDB_KEY = "stand-in-hexdb-key"',
+    'with contextlib.redirect_stdout(out):',
+    '    a = m.hexdb("4010ee")',
+    '    b = m.hexdb("abcdef")',
+    '    refuse[0] = True',
+    '    c = m.hexdb("4010ee")',
+    '    d = m.hexdb("4010ee")',
+    'print(json.dumps({"a": a, "b": b, "c": c, "d": d, "asked": asked, "log": out.getvalue(), "left": m.HEXDB_KEY}))',
+  ].join('\n'));
+  const want = { reg: 'G-EZBZ', type: 'A319 111', owner: 'easyJet UK' };
+  assert.deepEqual(got.a, want, 'v2 names read as the v1 ones were');
+  assert.equal(got.b, null, 'not known: none');
+  assert.deepEqual(got.c, want, 'refused: the same answer from the free address');
+  assert.deepEqual(got.d, want);
+  assert.deepEqual(got.asked.map((q) => [q.url, q.key]), [
+    ['https://hexdb.io/api/v2/aircraft/4010ee', 'stand-in-hexdb-key'],
+    ['https://hexdb.io/api/v2/aircraft/abcdef', 'stand-in-hexdb-key'],
+    ['https://hexdb.io/api/v2/aircraft/4010ee', 'stand-in-hexdb-key'],
+    ['https://hexdb.io/api/v1/aircraft/4010ee', null],
+    ['https://hexdb.io/api/v1/aircraft/4010ee', null],
+  ], 'the key goes only in the header, only to v2, and not again once refused');
+  for (const q of got.asked) assert.equal(q.ua, 'orionconnected-planes-map/2', 'a User-Agent that names the project');
+  assert.equal(got.left, null);
+  assert.equal(got.log.split('\n').filter(Boolean).length, 1, 'the refusal is said once');
+  assert.match(got.log, /hexdb\.io refused the API key \(HTTP 401\)/);
+  assert.ok(!got.log.includes('stand-in-hexdb-key'), 'the key is never printed');
+});
+
+test('the hexdb key helper reads the key hidden and keeps it root only in the credential store', () => {
+  const sh = fs.readFileSync(path.join(RX, 'bin', 'set-hexdb-key'), 'utf8');
+  assert.match(sh, /^set -euo pipefail$/m);
+  assert.match(sh, /read -rsp "[^"]*" K\n/);
+  assert.match(sh, /umask 077/);
+  assert.match(sh, /mv -f \/etc\/credstore\/hexdb\.key\.new \/etc\/credstore\/hexdb\.key/);
+  assert.match(sh, /chmod 600 \/etc\/credstore\/hexdb\.key/);
+  assert.doesNotMatch(sh.split('\n').filter((l) => /\becho\b/.test(l)).join('\n'), /\$K\b|\$\{K\}/, 'the key is never echoed');
+  const ins = fs.readFileSync(path.join(RX, 'install.sh'), 'utf8');
+  assert.match(ins, /install -m 0755 "\$SRC\/bin\/set-hexdb-key" \/usr\/local\/sbin\/set-hexdb-key/);
+});
+
 test('the sender asks only the Worker, hexdb.io and the Canadian register: no flight provider, no proxy route', () => {
   const src = fs.readFileSync(PUSHER, 'utf8');
   assert.match(src.split('\n')[0], /^#!\/usr\/bin\/python3 -I$/);
@@ -1162,6 +1233,7 @@ test('the unit is sandboxed, yields to the streams and runs whether the receiver
   one('ExecStart', '/opt/fids-rx-push/bin/fids-rx-push');
   one('DynamicUser', 'yes');
   one('LoadCredential', 'rx-push.key:/etc/fids-home/rx-push.key');
+  one('ImportCredential', 'hexdb.key');
   one('EnvironmentFile', '/etc/fids-home/rx-push.env');
   one('StateDirectory', 'fids-rx-push');
   one('ReadOnlyPaths', '-/run/fids-receiver');

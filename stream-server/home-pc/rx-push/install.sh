@@ -52,10 +52,11 @@ if [ "$REMOVE" = 1 ]; then
     echo "Nothing here to take the map down with (no program, key or address). If the map" >&2
     echo "is still up, delete rx/page.html and rx/now.json in the R2 bucket fids-private." >&2
   fi
-  rm -f "$UNIT" "$ENVFILE"
+  rm -f "$UNIT" "$ENVFILE" /usr/local/sbin/set-hexdb-key
   rm -rf "$APP" "$STATE" /var/lib/fids-rx-push
   systemctl daemon-reload
   echo "Removed. The push key stays in $KEYFILE (sudo rm $KEYFILE deletes it)."
+  echo "A hexdb.io API key stays in /etc/credstore/hexdb.key (sudo rm deletes it)."
   exit 0
 fi
 
@@ -119,6 +120,8 @@ install -d -m 0755 "$APP" "$APP/bin"
 install -m 0755 "$SRC/bin/fids-rx-push" "$APP/bin/fids-rx-push"
 install -m 0644 "$SRC/planes.html" "$APP/planes.html"
 install -m 0644 "$SRC/systemd/fids-rx-push.service" "$UNIT"
+# sudo set-hexdb-key: the hexdb.io API key, asked hidden (README.md, "hexdb.io API key")
+install -m 0755 "$SRC/bin/set-hexdb-key" /usr/local/sbin/set-hexdb-key
 systemctl daemon-reload
 
 # ---- 4. a lookup cache to start from (optional) -------------------------------------
