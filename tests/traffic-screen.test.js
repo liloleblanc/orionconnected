@@ -845,6 +845,42 @@ test('after a handoff with no FR24 leg, with or without a stand, a climb or a po
   assert.equal(T.groundState(g, tH + 5).outAt, tH + 5);
 });
 
+test('only a plane coming down is handed off: one holding its height on a final (circling, a circuit, an overflight) fades before the runway as before', () => {
+  for (const ctx of [{ leg: null }, {}]) {
+    for (const o of [{}, { row: { gate: '' } }, { match: null }]) {
+      const what = JSON.stringify(o) + (ctx.leg === null ? ' no FR24' : ' FR24 watching');
+      for (const vs of [0, -100, -199, null, undefined]) {
+        const p = lander(RWY24, 2.5, o);
+        p.fix.vs = vs;
+        assert.equal(T.groundReady(p, ctxFor(RWY24, ctx)), null, what + ' vs ' + vs);
+      }
+      // level at the circling height on the 06 final, 3 km out
+      const c = lander(RWY06, 3, o);
+      c.fix.alt = 1100; c.fix.vs = 0;
+      assert.equal(T.groundReady(c, ctxFor(RWY06, ctx)), null, what + ' circling');
+      for (const vs of [-200, -700, -1100]) {
+        const p = lander(RWY24, 2.5, o);
+        p.fix.vs = vs;
+        assert.ok(T.groundReady(p, ctxFor(RWY24, ctx)), what + ' vs ' + vs);
+      }
+    }
+  }
+});
+
+test('after a handoff, the receiver hearing it over the runway no lower than it was handed off at ends it at once; lower, it is the flare', () => {
+  for (const o of [{ ctx: { leg: null } }, { row: { gate: '' }, ctx: { leg: null } }, { match: null, ctx: { leg: null } }]) {
+    const { p, g } = grounded(RWY24, o);
+    for (const d of [0.05, 0.6, 1.5]) {
+      const over = dest(RWY24.thr, RWY24.course, d);
+      const q = (alt, vs) => ({ lat: over[0], lon: over[1], trk: RWY24.course, gs: 110, alt, vs, ph: 'arr' });
+      assert.equal(T.groundFix(p, q(g.altAt, 0)), 'end', d + ' km in, level');
+      assert.equal(T.groundFix(p, q(g.altAt + 100, -200)), 'end', d + ' km in, higher');
+      assert.equal(T.groundFix(p, q(null, -300)), 'end', d + ' km in, no height');
+      assert.equal(T.groundFix(p, q(g.altAt - 300, -300)), 'final', d + ' km in, coming down');
+    }
+  }
+});
+
 test('the handoff: the ground phase starts exactly where the plane is drawn, and never jumps or runs backwards', () => {
   for (const [e, dkm, spec] of [[RWY24, 2.5, JET], [RWY24, 4, JET], [RWY06, 3, DASH8], [RWY06, 1.2, JET]]) {
     const { p, g, tH } = grounded(e, { dkm, spec });

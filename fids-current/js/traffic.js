@@ -28,7 +28,9 @@
    700 ft, 30 to 60 s before it touches down, so the receiver's own
    established final is the evidence that it lands: its last position on the
    final of one runway end, within 7 km of the threshold, on that course and
-   not climbing (not 300 ft/min, and not within five minutes of a go-around).
+   coming down (at least 200 ft/min: one holding its height there is circling,
+   flying a circuit or passing over, and fades as before; never climbing, and
+   not within five minutes of a go-around).
    At the moment that plane would start to fade, it is drawn on instead, on
    the gate maps' own taxi model (fids-core.js _taxiPlan, on the airport's
    taxiways in /data/taxi/<IATA>.json, the de-icing pads left out): touchdown
@@ -40,11 +42,13 @@
    not carry) slows to taxi speed on the runway and is faded there: never
    drawn off the runway, on the apron or at a stand. FR24 fixes of the leg,
    when the boards already have them, re-time it: in the air, on the ground
-   (or, with a gate, send it to the stand they show), and FR24 on its stand
-   or the board's Arrived fade it sooner. The receiver hearing it again still
-   on its way in re-times it, and a go-around (the receiver hears it climbing
-   again, or FR24 has it in the air again) or the receiver hearing it
-   anywhere else (off its final: a circle to another runway) ends it at once.
+   (with a gate, they may send it to the stand they show; with none, only a
+   fix on its roll-out counts), and, with a stand, FR24 on its stand or the
+   board's Arrived fade it sooner. The receiver hearing it again still on its
+   way in re-times it, and a go-around (the receiver hears it climbing again,
+   or FR24 has it in the air again) or the receiver hearing it anywhere else
+   (off its final: a circle to another runway, or over the runway no lower
+   than it was handed off at) ends it at once.
    No other plane is ever drawn on the ground, and the board's own words
    (Landed, Arrived) never come from this drawing.
    A plane is named only when a flight on the board matches its callsign, or
@@ -119,6 +123,12 @@
   // screen)
   var LAND_ASK_S = 10, WATCH_S = 300, WATCH_KM = 27.8, HANDOFF_KM = 7, RETIME_MAX_S = 180;
   var STAND_HOLD_S = 60, STAND_DONE_S = 15, GROUND_MAX_S = 300, GA_FT = 150, GA_FPM = 300;
+  // a plane handed off is coming down: at least 200 ft/min at its last
+  // position (a final is flown at 500 to 900). One holding its height on a
+  // final is not landing there: a circle to the other runway at the circling
+  // height, a circuit or an overflight along the runway; it fades before the
+  // runway as any other plane
+  var DESC_FPM = -200;
   var DN_RECENT_S = 600, LAND_NEAR_KM = 30, HANDOFF_LATE_S = 15;
   // THE RUNWAY ONLY (rollPlan), for a plane with no stand to go to: it
   // slows to the taxi speed of the gate maps (10.3 m/s, 20 kt), rolls 15 m
@@ -529,6 +539,7 @@
     // has left its final (to circle, or a slow go-around), and that answer
     // must never hand it off
     if (num(f.vs) && f.vs >= GA_FPM) return null;
+    if (!(num(f.vs) && f.vs <= DESC_FPM)) return null;
     if (!isLanding({ lat: f.lat, lon: f.lon, trk: f.trk, alt: f.alt, vs: f.vs, ph: 'arr' }, [end])) return null;
     if (typeof _taxiPlan !== 'function' || typeof _taxiGraph !== 'function' || typeof _taxiRunway !== 'function') return null;
     var row = p.match && p.match.kind === 'arr' && p.match.row ? p.match.row : null;
@@ -683,6 +694,10 @@
     if (!g || !q || !num(q.lat) || !num(q.lon)) return 'ignore';
     if ((num(q.vs) && q.vs >= GA_FPM) || (num(q.alt) && num(g.altAt) && q.alt >= g.altAt + GA_FT)) return 'climb';
     if (num(q.trk) && angDiff(q.trk, g.end.course) > WAYIN_TRK) return 'end';
+    // over the runway and no lower than it was handed off at: an overflight
+    // or a low pass, not a landing (the route sends no landing plane past its
+    // threshold under its height floor)
+    if (alongSide([q.lat, q.lon], g.end).along > 0 && !(num(q.alt) && num(g.altAt) && q.alt < g.altAt)) return 'end';
     return wayIn(g, [q.lat, q.lon], q.alt, RX_PATH_FT) ? 'final' : 'end';
   }
   // A receiver position on the way in (groundFix 'final'): the touchdown is
@@ -1587,7 +1602,9 @@
       var o = { lat: p.drawn.lat, lon: p.drawn.lon, state: p.state, end: p.landing, d: kmBetween(S.ref, [p.drawn.lat, p.drawn.lon]),
         hdg: num(p.hdg) ? p.hdg : p.drawn.hdg, pin: S.pin === id };
       // a plane on the ground: what is left to its stand
-      if (p.gnd) o.gnd = { left: Math.max(0, p.gnd.plan.total - p.gnd.s), hdg: num(p.hdg) ? p.hdg : p.drawn.hdg, at: p.gnd.start };
+      // with no stand the plan ends where it fades on the runway: the camera
+      // follows the roll-out at one zoom and leaves once, as it fades
+      if (p.gnd) o.gnd = { left: p.gnd.place ? Math.max(0, p.gnd.plan.total - p.gnd.s) : Math.max(GROUND_Z16_M - 1, p.gnd.plan.total - p.gnd.s), hdg: num(p.hdg) ? p.hdg : p.drawn.hdg, at: p.gnd.start };
       planes.push(o);
     });
     var st = pickShot(planes, nowMs, S.shot, { w: size.x, h: size.y, ref: S.ref, idle: S.idle, mode: S.cam });
