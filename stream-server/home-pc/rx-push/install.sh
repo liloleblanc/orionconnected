@@ -6,6 +6,9 @@
 # the streams or of the receiver. It runs whether the receiver runs or not.
 # usage (from this directory):
 #   sudo bash install.sh --url ADDRESS          first time: the board Worker address
+#   sudo bash install.sh --board-url ADDRESS    the address the boards read flights from
+#                                               (the fids-proxy Worker): the Moncton board
+#                                               routes; optional, off without it
 #   sudo bash install.sh                        again, after pulling changes
 #   sudo bash install.sh --seed lookups.json    start from a lookup cache
 # Undo: sudo bash install.sh --remove   (takes the map down first)
@@ -19,12 +22,14 @@ ENVFILE=/etc/fids-home/rx-push.env
 STATE=/var/lib/private/fids-rx-push
 
 URL=""
+BOARD_URL=""
 SEED=""
 REMOVE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --remove) REMOVE=1; shift ;;
     --url) [ $# -ge 2 ] || { echo "--url needs the address" >&2; exit 1; }; URL="$2"; shift 2 ;;
+    --board-url) [ $# -ge 2 ] || { echo "--board-url needs the address" >&2; exit 1; }; BOARD_URL="$2"; shift 2 ;;
     --seed) [ $# -ge 2 ] || { echo "--seed needs a lookups.json file" >&2; exit 1; }; SEED="$2"; shift 2 ;;
     *) echo "unknown option: $1 (see the top of install.sh)" >&2; exit 1 ;;
   esac
@@ -68,18 +73,35 @@ fi
 # in one go.
 MISSING=0
 
-# ---- 1. the board Worker address ---------------------------------------------------
-# Kept on the PC, not in the repository. It is the address of the Worker that ends
-# in workers.dev: the orionconnected.com addresses challenge programs that are not
-# browsers.
+# ---- 1. the addresses ----------------------------------------------------------------
+# Kept on the PC, not in the repository. RX_PUSH_URL is the address of the board
+# Worker that ends in workers.dev: the orionconnected.com addresses challenge
+# programs that are not browsers. RX_BOARD_URL (optional) is the address the boards
+# read flights from (the fids-proxy Worker, the one that ends in workers.dev too):
+# the Moncton board the routes come from. Each is https with no path, no query and
+# no credentials; one given keeps the other as the file has it.
 if [ -n "$URL" ]; then
   URL="${URL%/}"
   [[ "$URL" =~ ^https://[A-Za-z0-9.-]+$ ]] || { echo "--url takes an https:// address with no path" >&2; exit 1; }
-  install -d -m 0755 /etc/fids-home
-  printf 'RX_PUSH_URL=%s\n' "$URL" > "$ENVFILE.new"
+fi
+if [ -n "$BOARD_URL" ]; then
+  BOARD_URL="${BOARD_URL%/}"
+  [[ "$BOARD_URL" =~ ^https://[A-Za-z0-9.-]+$ ]] || { echo "--board-url takes an https:// address with no path" >&2; exit 1; }
+fi
+if [ -n "$URL" ] || [ -n "$BOARD_URL" ]; then
+  if [ -f "$ENVFILE" ]; then
+    [ -n "$URL" ] || URL="$(sed -n 's/^RX_PUSH_URL=//p' "$ENVFILE" | tail -n 1)"
+    [ -n "$BOARD_URL" ] || BOARD_URL="$(sed -n 's/^RX_BOARD_URL=//p' "$ENVFILE" | tail -n 1)"
+  fi
+  install -d -m 0755 "${ENVFILE%/*}"
+  {
+    if [ -n "$URL" ]; then printf 'RX_PUSH_URL=%s\n' "$URL"; fi
+    if [ -n "$BOARD_URL" ]; then printf 'RX_BOARD_URL=%s\n' "$BOARD_URL"; fi
+  } > "$ENVFILE.new"
   chmod 0644 "$ENVFILE.new"
   mv -f "$ENVFILE.new" "$ENVFILE"
-elif [ ! -s "$ENVFILE" ]; then
+fi
+if ! grep -q '^RX_PUSH_URL=https://' "$ENVFILE" 2>/dev/null; then
   cat >&2 <<'ADDRESS'
 The push address is not set. Give it once, with the address of the board Worker
 that ends in workers.dev (Cloudflare dashboard: Workers & Pages, fids, Settings,
@@ -147,3 +169,11 @@ Installed and running. The map: https://acadiecentre.orionconnected.com/
   Stop sending:   sudo systemctl disable --now fids-rx-push   (the map stays up and says its data is old)
   Take it down:   sudo bash install.sh --remove
 NEXT
+if ! grep -q '^RX_BOARD_URL=https://' "$ENVFILE"; then
+  cat <<'BOARD'
+  The Moncton board is off, so no flight shows a route to or from Moncton. To
+  turn it on, give the address the boards read flights from (the fids-proxy
+  Worker that ends in workers.dev):
+                  sudo bash install.sh --board-url https://THE-PROXY-WORKERS-DEV-ADDRESS
+BOARD
+fi

@@ -9,8 +9,10 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 ExecStart=/opt/fids-rx-push/bin/fids-rx-push
-# The board Worker address (install.sh --url), and the push key, which only
-# root can read on disk and this unit gets as a credential.
+# The board Worker address (install.sh --url), the address the boards read
+# flights from for the Moncton board routes (install.sh --board-url, optional),
+# and the push key, which only root can read on disk and this unit gets as a
+# credential.
 EnvironmentFile=/etc/fids-home/rx-push.env
 LoadCredential=rx-push.key:/etc/fids-home/rx-push.key
 # The hexdb.io API key (Standard plan, which hexdb requires of a public map),

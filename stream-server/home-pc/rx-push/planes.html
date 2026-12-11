@@ -70,6 +70,10 @@ h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.015em; tex
 .sw { width: 10px; height: 10px; border-radius: 3px; align-self: center; }
 .name { font: 600 15px/1.3 var(--mono); letter-spacing: 0.01em; overflow-wrap: anywhere; }
 .alt { font: 500 14px/1.3 var(--mono); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Where an airline flight comes from and where it is going, under its name. */
+.route { grid-column: 2 / 4; font-size: 13px; font-weight: 500; color: var(--ink); line-height: 1.35; overflow-wrap: anywhere; }
+.route:empty { display: none; }
+.rtag { margin-left: 7px; font: 500 10.5px/1 var(--display); padding: 2px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; vertical-align: 1px; }
 .what { grid-column: 2 / 4; font-size: 13px; color: var(--ink); opacity: 0.88; line-height: 1.35; }
 .what.pending { color: var(--muted); opacity: 1; font-style: italic; }
 .meta { grid-column: 2 / 4; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font: 400 12px/1.4 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -121,6 +125,7 @@ footer details p { margin: 4px 0 0; }
 .leaflet-tooltip.tag span { display: block; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 .leaflet-tooltip.tag em { display: block; margin-top: 3px; padding: 1px 6px 2px; border-radius: 4px; background: var(--bad); color: var(--ground); font: 700 11px/1.3 var(--display); }
 .leaflet-tooltip.tag::before, .leaflet-tooltip.apt::before { display: none; }
+.leaflet-tooltip.apt.city { color: #c9d4df; letter-spacing: 0.02em; }
 .leaflet-tooltip.apt { background: none; border: none; box-shadow: none; color: #9fb0c2; font: 600 11px var(--mono); letter-spacing: 0.06em; padding: 0 2px; text-shadow: 0 0 3px #000, 0 0 6px #000; }
 .leaflet-container { font-family: var(--display); background: var(--ground); }
 .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.82) contrast(0.92) saturate(0.55); }
@@ -191,9 +196,10 @@ footer details p { margin: 4px 0 0; }
       <details>
         <summary>About this map</summary>
         <p>Positions heard directly by one ADS-B receiver, from the planes themselves: no MLAT, no network feeds. A position is shown for up to 30 seconds after it was heard, and the line behind a plane is its path since this page was opened. “Heard, 24 h” counts the different planes heard in the last day, “Signals/min” the messages the receiver decodes in a minute, over 10 minutes. A red badge is a plane squawking 7500, 7600 or 7700.</p>
+        <p>Under an airline flight, where it comes from and where it is going: from the Moncton airport board for a flight to or from Moncton, else the usual route of its flight number (marked “usual route”), shown only when the plane’s position, height and heading fit that route. Pick a plane to see its route drawn on the map. Business jets, private and military planes get none.</p>
         <p>Distances are from Moncton airport (YQM). With “Near me” on, they are rough: measured from the middle of a square about 5 km across that your device says you are in, never from your exact spot, and shown in bands with no direction. Your location stays on your device: it is never sent, saved or shown on the map, and “Near me” is off again on your next visit. A screenshot or a recording of the list with it on still shows which square you are in, so turn it off before you share one.</p>
       </details>
-      <p>Aircraft details: <a href="https://hexdb.io" target="_blank" rel="noopener noreferrer">hexdb.io</a> and Transport Canada’s <a href="https://wwwapps.tc.gc.ca/saf-sec-sur/2/ccarcs-riacc/RchSimp.aspx" target="_blank" rel="noopener noreferrer">Canadian Civil Aircraft Register</a>. Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors.</p>
+      <p>Aircraft details: <a href="https://hexdb.io" target="_blank" rel="noopener noreferrer">hexdb.io</a> and Transport Canada’s <a href="https://wwwapps.tc.gc.ca/saf-sec-sur/2/ccarcs-riacc/RchSimp.aspx" target="_blank" rel="noopener noreferrer">Canadian Civil Aircraft Register</a>. Routes: <a href="https://github.com/vradarserver/standing-data" target="_blank" rel="noopener noreferrer">VRS standing data</a> (CC0). Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors.</p>
     </footer>
   </aside>
 </div>
@@ -279,6 +285,8 @@ footer details p { margin: 4px 0 0; }
 
   const planes = new Map();
   let selected = null;
+  // The airports the routes of this list use: code -> { city, at: [lat, lon] or null }.
+  let airports = new Map();
   // Near me. at: the middle of the viewer's square, [lat, lon], while it is
   // on, in this page only (never the reading itself). failed: why it went
   // off by itself ('none': no location; 'rough': too rough to use), or ''.
@@ -343,11 +351,107 @@ footer details p { margin: 4px 0 0; }
     return NEAR_BANDS[p.band][1] + ' from you';
   }
 
+  // ── routes: where an airline flight comes from and where it is going ──
+  // a.rt is [from, to, kind] (airport codes; kind 'b': the Moncton airport
+  // board, 'u': the usual route of the flight number), the list's airports
+  // give the cities and where they are (the private view's planes carry
+  // their cities in rtc). Shown as sent: the receiver's computer decides.
+  const CODE_RE = /^[A-Z0-9]{3,4}$/;
+  function readAirports(list) {
+    const out = new Map();
+    if (!list || typeof list !== 'object' || Array.isArray(list)) return out;
+    for (const [code, v] of Object.entries(list)) {
+      if (!CODE_RE.test(code) || !Array.isArray(v) || typeof v[0] !== 'string' || !v[0].trim()) continue;
+      const at = num(v[1]) && num(v[2]) && Math.abs(v[1]) <= 90 && Math.abs(v[2]) <= 180 ? [v[1], v[2]] : null;
+      out.set(code, { city: v[0].trim().slice(0, 60), at });
+    }
+    return out;
+  }
+  function routeOf(a) {
+    const rt = a && a.rt;
+    if (!Array.isArray(rt) || rt.length !== 3 || (rt[2] !== 'b' && rt[2] !== 'u')) return null;
+    if (typeof rt[0] !== 'string' || typeof rt[1] !== 'string' || !CODE_RE.test(rt[0]) || !CODE_RE.test(rt[1]) || rt[0] === rt[1]) return null;
+    const end = (code, i) => {
+      const ap = airports.get(code);
+      const named = Array.isArray(a.rtc) && typeof a.rtc[i] === 'string' && a.rtc[i].trim() ? a.rtc[i].trim().slice(0, 60) : '';
+      return { code, city: ap ? ap.city : named || code, at: ap ? ap.at : null };
+    };
+    return { from: end(rt[0], 0), to: end(rt[1], 1), kind: rt[2] };
+  }
+  const routeText = (r) => r.from.city + ' → ' + r.to.city;
+  // The route line of a row (escaped), with its codes in the title.
+  function fillRoute(el, a) {
+    const r = routeOf(a);
+    el.innerHTML = r ? esc(routeText(r)) + (r.kind === 'u' ? '<span class="rtag">usual route</span>' : '') : '';
+    el.title = r ? r.from.code + ' → ' + r.to.code + (r.kind === 'u' ? ': the usual route of this flight number' : ': from the Moncton airport board') : '';
+  }
+
+  // The route of the plane picked, drawn thin and dashed along the great
+  // circles from where it comes from to the plane and from the plane to where
+  // it is going, with a dot and the city at each end that has a place. The
+  // map never moves for it. Gone when the plane is no longer picked, is no
+  // longer heard, or its route goes or changes.
+  const ROUTE_LINE = { color: '#c9d4df', weight: 1.5, opacity: 0.75, dashArray: '4 6', interactive: false };
+  const route = { key: '', layers: [], back: null, ahead: null };
+  function clearRoute() {
+    for (const l of route.layers) l.remove();
+    route.layers = [];
+    route.key = '';
+    route.back = route.ahead = null;
+  }
+  // Points along the great circle from one place to another ([lat, lon]):
+  // one every 2 degrees or so, the longitudes kept from jumping across 180.
+  function arc(from, to) {
+    const r = Math.PI / 180;
+    const v = (p) => [Math.cos(p[0] * r) * Math.cos(p[1] * r), Math.cos(p[0] * r) * Math.sin(p[1] * r), Math.sin(p[0] * r)];
+    const a = v(from), b = v(to);
+    const d = Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
+    if (!(d > 1e-4) || d > Math.PI - 1e-4) return [from, to];
+    const n = Math.max(2, Math.min(90, Math.ceil(d / r / 2)));
+    const pts = [];
+    let last = from[1];
+    for (let i = 0; i <= n; i++) {
+      const f = i / n, A = Math.sin((1 - f) * d) / Math.sin(d), B = Math.sin(f * d) / Math.sin(d);
+      const x = A * a[0] + B * b[0], y = A * a[1] + B * b[1], z = A * a[2] + B * b[2];
+      const h = Math.hypot(x, y);
+      let lon = h ? Math.acos(Math.max(-1, Math.min(1, x / h))) / r * (y < 0 ? -1 : 1) : last;
+      while (lon - last > 180) lon -= 360;
+      while (lon - last < -180) lon += 360;
+      last = lon;
+      pts.push([Math.asin(Math.max(-1, Math.min(1, z / Math.hypot(h, z)))) / r, lon]);
+    }
+    return pts;
+  }
+  function drawRoute() {
+    const p = selected ? planes.get(selected) : null;
+    const r = p ? routeOf(p.a) : null;
+    const key = r ? [p.hex, r.from.code, r.to.code, r.kind, String(r.from.at), String(r.to.at)].join('|') : '';
+    if (key !== route.key) {
+      clearRoute();
+      route.key = key;
+      if (!r) return;
+      for (const end of [r.from, r.to]) {
+        // An airport the map already marks (YQM, YHZ...) keeps its own mark:
+        // a second dot and its city would sit on the plane labels near it.
+        if (!end.at || AIRPORTS.some((a) => a[0] === end.code)) continue;
+        route.layers.push(L.circleMarker(end.at, { radius: 3, weight: 1.5, color: '#c9d4df', fillColor: '#0a0f15', fillOpacity: 1, interactive: false })
+          .addTo(map)
+          .bindTooltip(esc(end.city), { permanent: true, direction: 'bottom', offset: [0, 4], className: 'apt city' }));
+      }
+      if (r.from.at) route.layers.push(route.back = L.polyline([], ROUTE_LINE).addTo(map));
+      if (r.to.at) route.layers.push(route.ahead = L.polyline([], ROUTE_LINE).addTo(map));
+    }
+    if (!r) return;
+    const here = [p.a.lat, p.a.lon];
+    if (route.back) route.back.setLatLngs(arc(r.from.at, here));
+    if (route.ahead) route.ahead.setLatLngs(arc(here, r.to.at));
+  }
+
   function makeRow(hex) {
     const li = document.createElement('li');
     li.tabIndex = 0;
     li.dataset.hex = hex;
-    li.innerHTML = '<span class="sw"></span><span class="name"></span><span class="alt"></span><span class="what"></span><span class="meta"></span>';
+    li.innerHTML = '<span class="sw"></span><span class="name"></span><span class="alt"></span><span class="route"></span><span class="what"></span><span class="meta"></span>';
     li.addEventListener('click', () => select(hex, true));
     li.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(hex, true); }
@@ -405,6 +509,7 @@ footer details p { margin: 4px 0 0; }
     li.querySelector('.sw').style.background = p.color;
     li.querySelector('.name').textContent = name;
     li.querySelector('.alt').textContent = altText(a.alt_baro) + trend(num(a.baro_rate) ? a.baro_rate : a.geom_rate);
+    fillRoute(li.querySelector('.route'), a);
     const what = li.querySelector('.what');
     const reg = regOf(a);
     if (a.info) {
@@ -474,7 +579,9 @@ footer details p { margin: 4px 0 0; }
       el.classList.toggle('sel', selected === a.hex);
       el.classList.toggle('alert', alert === 1);
     }
+    const r = routeOf(a);
     p.marker.setTooltipContent('<b>' + esc(p.name) + '</b><span>' + esc(altText(a.alt_baro) + trend(num(a.baro_rate) ? a.baro_rate : a.geom_rate)) + (num(a.gs) ? ' · ' + Math.round(a.gs) + ' kt' : '') + '</span>'
+      + (r ? '<span>' + esc(routeText(r)) + (r.kind === 'u' ? ' · usual route' : '') + '</span>' : '')
       + (alert ? '<em>' + esc(EMERGENCY[sq]) + '</em>' : ''));
     fillRow(p);
   }
@@ -486,7 +593,7 @@ footer details p { margin: 4px 0 0; }
     p.trail.remove();
     p.row.remove();
     planes.delete(hex);
-    if (selected === hex) selected = null;
+    if (selected === hex) { selected = null; clearRoute(); }
   }
   function dropAll() {
     for (const hex of [...planes.keys()]) drop(hex);
@@ -499,6 +606,7 @@ footer details p { margin: 4px 0 0; }
       const el = p.marker && p.marker.getElement();
       if (el) el.classList.toggle('sel', p.hex === selected);
     }
+    drawRoute();
     const p = planes.get(hex);
     if (pan && p && p.marker) map.panTo(p.marker.getLatLng(), { animate: true });
   }
@@ -635,7 +743,7 @@ footer details p { margin: 4px 0 0; }
     const li = document.createElement('li');
     li.tabIndex = 0;
     li.dataset.hex = hex;
-    li.innerHTML = '<span class="sw ring"></span><span class="name"></span><span class="alt"></span><span class="what"></span><span class="meta"></span>';
+    li.innerHTML = '<span class="sw ring"></span><span class="name"></span><span class="alt"></span><span class="route"></span><span class="what"></span><span class="meta"></span>';
     li.addEventListener('click', () => uSelect(hex));
     li.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); uSelect(hex); }
@@ -648,6 +756,7 @@ footer details p { margin: 4px 0 0; }
     const reg = regOf(a);
     li.querySelector('.name').textContent = name;
     li.querySelector('.alt').textContent = altText(a.alt_baro);
+    fillRoute(li.querySelector('.route'), a);
     const what = li.querySelector('.what');
     if (a.info) {
       what.textContent = [reg !== name ? reg : '', everydayType(a.info.type), a.info.owner].filter(Boolean).join(' · ') || 'Unknown aircraft';
@@ -807,6 +916,7 @@ footer details p { margin: 4px 0 0; }
     state.rate = live && num(d.rate) && d.rate >= 0 ? Math.round(d.rate) : null;
     state.nopos = live && num(d.nopos) && d.nopos >= 0 ? Math.round(d.nopos) : null;
     state.me = d.me === true;
+    airports = readAirports(d.airports);
     applyUnplaced(state.me, live && Array.isArray(d.unplaced) ? d.unplaced : null);
     const keep = new Set();
     if (!old) {
@@ -817,6 +927,7 @@ footer details p { margin: 4px 0 0; }
       }
     }
     for (const hex of [...planes.keys()]) if (!keep.has(hex)) drop(hex);
+    drawRoute();
     reorder();
     updateStats();
   }
