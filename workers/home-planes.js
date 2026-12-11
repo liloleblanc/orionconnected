@@ -169,7 +169,6 @@ const RX_ME_PAGE = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="dark">
 <title>Planes over Moncton</title>
 <style>
@@ -371,9 +370,13 @@ async function rxMe(request, env) {
   const headers = Object.assign({}, RX_ME_HEADERS);
   // Only the page at /me posts here: a post from another site is refused
   // before its body is read.
+  // The browser own Sec-Fetch-Site decides when it is sent (no page can set
+  // it); only a browser without it is judged by Origin. A page with the
+  // referrer policy no-referrer sends Origin null even to itself, so Origin
+  // is never read when Sec-Fetch-Site says same-origin.
   const site = request.headers.get('Sec-Fetch-Site');
   const origin = request.headers.get('Origin');
-  if ((site && site !== 'same-origin') || (origin && origin !== new URL(request.url).origin)) {
+  if (site ? site !== 'same-origin' : (origin && origin !== new URL(request.url).origin)) {
     return new Response(RX_ME_ANSWER('Open your private link itself, not from another page.'), { status: 403, headers });
   }
   const body = await rxBody(request, 512);
