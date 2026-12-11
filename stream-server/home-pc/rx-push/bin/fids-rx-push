@@ -24,7 +24,9 @@ Usage:
                             aircraft.json) and exit: no network, no lookups
 
 Settings, from the unit: RX_PUSH_URL (the board Worker address, set by
-install.sh --url), the push key in $CREDENTIALS_DIRECTORY/rx-push.key, and
+install.sh --url), the push key in $CREDENTIALS_DIRECTORY/rx-push.key, the
+hexdb.io API key (Standard plan, needed for a public map since 1 Jan 2027) in
+$CREDENTIALS_DIRECTORY/hexdb.key when set (sudo set-hexdb-key), and
 $STATE_DIRECTORY for lookups.json and heard.json.
 """
 import hashlib
@@ -95,29 +97,69 @@ def write_json(path, data):
 
 # ---- lookups: hexdb.io, then Transport Canada (as the planes map on the Mac) ----
 
-LOOKUP_UA = "planes-map/1"
+LOOKUP_UA = "orionconnected-planes-map/2"
+HEXDB_FREE = "https://hexdb.io/api/v1/aircraft/"   # no key: the free tier
+HEXDB_PLAN = "https://hexdb.io/api/v2/aircraft/"   # with the Standard plan key
+HEXDB_KEY = None                                   # read in main() from hexdb.key
+HEXDB_ODD = [False]                                # an odd v2 answer was reported once
 FAILED_RETRY = 600            # no answer came: ask again in ten minutes
 NEGATIVE_RETRY = 24 * 3600    # nobody knew it: ask again tomorrow
 PRIVATE_OWNER = "Private owner"
 
 
 def hexdb(hx):
-    """The plane's details at hexdb.io, or None when hexdb does not know it."""
-    req = urllib.request.Request("https://hexdb.io/api/v1/aircraft/" + hx,
-                                 headers={"User-Agent": LOOKUP_UA})
+    """The plane's details at hexdb.io, or None when hexdb does not know it.
+
+    With the Standard plan key the v2 address is asked, with the key in the
+    X-API-Key header (hexdb's terms: a public map needs the plan). Without one,
+    or once hexdb has refused the key, the free v1 address as before.
+
+    The keyed request goes through OPENER, which follows no redirect: urllib
+    would copy the X-API-Key header onto a redirect to any host (http too).
+    A redirect is then an error like any other, retried after FAILED_RETRY."""
+    global HEXDB_KEY
+    plan = HEXDB_KEY
+    if plan:
+        req = urllib.request.Request(HEXDB_PLAN + hx,
+                                     headers={"User-Agent": LOOKUP_UA, "X-API-Key": plan})
+        fetch = OPENER.open
+    else:
+        req = urllib.request.Request(HEXDB_FREE + hx, headers={"User-Agent": LOOKUP_UA})
+        fetch = urllib.request.urlopen
     try:
-        with urllib.request.urlopen(req, timeout=8) as r:
+        with fetch(req, timeout=8) as r:
             got = json.loads(r.read(65536).decode("utf-8", "replace"))
     except urllib.error.HTTPError as e:
         if e.code == 404:  # hexdb's answer for a plane it does not know
             return None
+        if plan and e.code in (401, 403):
+            # A wrong or lapsed key: say so once, and keep the map going on the
+            # free address until the key is fixed and the unit restarted.
+            HEXDB_KEY = None
+            print("hexdb.io refused the API key (HTTP %d): lookups use the free address"
+                  " until it is fixed (sudo set-hexdb-key, then restart)." % e.code, flush=True)
+            return hexdb(hx)
         raise
-    if isinstance(got, dict) and (got.get("Registration") or got.get("Type")):
+    if not isinstance(got, dict):
+        return None
+    # v2 names (registration, type, ...) or the v1 ones (Registration, Type, ...)
+    reg = got.get("registration") or got.get("Registration")
+    kind = (got.get("type") or got.get("Type")
+            or got.get("icao_type_code") or got.get("ICAOTypeCode"))
+    owner = got.get("registered_owner") or got.get("RegisteredOwners")
+    if reg or kind:
         return {
-            "reg": str(got.get("Registration") or "")[:16],
-            "type": str(got.get("Type") or got.get("ICAOTypeCode") or "")[:48],
-            "owner": str(got.get("RegisteredOwners") or "")[:64],
+            "reg": str(reg or "")[:16],
+            "type": str(kind or "")[:48],
+            "owner": str(owner or "")[:64],
         }
+    if plan and not HEXDB_ODD[0]:
+        # A 200 without any name this reads would mark every new plane unknown
+        # for a day without a word; say it once, with the field names only.
+        HEXDB_ODD[0] = True
+        print("hexdb.io v2 answered without a registration or a type (fields: %s); if every new"
+              " plane shows no details, the v2 answer has changed shape."
+              % (", ".join(sorted(str(k)[:24] for k in got)[:12]) or "none"), flush=True)
     return None
 
 
@@ -677,18 +719,24 @@ def trim(path):
     return 0
 
 
-def read_key():
+def read_credential(name):
+    """A credential the unit hands over (LoadCredential or ImportCredential), as
+    plain printable text, or None when it is missing, empty or not text."""
     creds = os.environ.get("CREDENTIALS_DIRECTORY")
     if not creds:
         return None
     try:
-        with open(os.path.join(creds, "rx-push.key"), encoding="utf-8") as f:
-            key = f.read().strip()
+        with open(os.path.join(creds, name), encoding="utf-8") as f:
+            text = f.read().strip()
     except (OSError, ValueError):
         return None
-    if not key or any(not 0x20 <= ord(c) <= 0x7E for c in key):
+    if not text or any(not 0x20 <= ord(c) <= 0x7E for c in text):
         return None
-    return key
+    return text
+
+
+def read_key():
+    return read_credential("rx-push.key")
 
 
 def main(argv):
@@ -708,6 +756,12 @@ def main(argv):
         return EX_CONFIG
     if len(argv) == 2:
         return takedown(base, key)
+    global HEXDB_KEY
+    HEXDB_KEY = read_credential("hexdb.key")
+    if HEXDB_KEY:
+        print("hexdb.io: the Standard plan key is set; lookups use the v2 address.", flush=True)
+    else:
+        print("hexdb.io: no API key (sudo set-hexdb-key); lookups use the free address.", flush=True)
     try:
         run(base, key)
     except KeyboardInterrupt:

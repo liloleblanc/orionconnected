@@ -443,7 +443,11 @@ test('/acinfo for AC1986 at 00:09 answers C-FFIQ from the KV FR24 kept, with no 
   globalThis.fetch = async () => { upstream++; throw new Error('no upstream'); };
   try {
     const mod = await import(workerPath);
-    store.set('acmem:v1:AC1986', JSON.stringify({ obs: [{ d: '2026-11-17', t: 'B38M' },
+    // The usual type counts only days inside the 29-day kept window measured
+    // from the real clock, so the plain day is dated yesterday; the sighting
+    // keeps its fixed day, which the leg lookup reads by its own timestamp.
+    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    store.set('acmem:v1:AC1986', JSON.stringify({ obs: [{ d: yesterday, t: 'B38M' },
       { d: '2026-11-20', t: 'B38M', cs: 'ROU1986', r: 'CFFIQ', ts: SEEN_AC1986 }] }));
     const reads = [];
     const ask = (f, ts) => mod.default.fetch(new Request(`https://fids-proxy.example/acinfo?f=${f}&at=dep&ts=${ts}`), kvEnv(store, reads), { waitUntil() {} });
@@ -459,7 +463,8 @@ test('/acinfo for AC1986 at 00:09 answers C-FFIQ from the KV FR24 kept, with no 
     assert.deepEqual([j2.type, j2.reg, j2.basis], ['B38M', null, 'usual']);
     assert.match(r2.headers.get('Cache-Control'), /max-age=600/, 'a type-only answer outside the leg window');
     // Inside the window (our arrival due in an hour), FR24 may yet see the tail: 2 minutes.
-    store.set('acmem:v1:AC1984', JSON.stringify({ obs: [{ d: '2026-11-10', t: 'B38M' }] }));
+    // Dated yesterday too: a fixed date here aged out of the window on 9 Dec.
+    store.set('acmem:v1:AC1984', JSON.stringify({ obs: [{ d: yesterday, t: 'B38M' }] }));
     const r2b = await ask('AC1984', Date.now() + 3600000);
     assert.equal((await r2b.json()).basis, 'usual');
     assert.match(r2b.headers.get('Cache-Control'), /max-age=120/, 'the leg window');

@@ -456,9 +456,13 @@ test('a plane the screen already draws (?keep=) stays while the filter has no ph
     bucket.seed(snap([near, passing]));
     j = await (await ask(env, ctx, '?keep=' + kid)).json();
     assert.deepEqual(j.planes.map((p) => [p.id, p.ph]).sort(), [[id, 'arr'], [kid, 'keep']].sort());
-    // not a keep: a bad id, the 21st id, an upper-case id
+    // not a keep: a bad id, the 21st id, an upper-case id (only when the id has
+    // a letter to raise: about one day in 40 it is all digits, and its upper
+    // case is the same id)
     const filler = Array.from({ length: 20 }, (_, i) => (0x10000000 + i).toString(16));
-    for (const q of ['?keep=' + kid.toUpperCase(), '?keep=' + filler.join(',') + ',' + kid, '?keep=zz' + kid.slice(2)]) {
+    const notKeeps = ['?keep=' + filler.join(',') + ',' + kid, '?keep=zz' + kid.slice(2)];
+    if (/[a-f]/.test(kid)) notKeeps.push('?keep=' + kid.toUpperCase());
+    for (const q of notKeeps) {
       j = await (await ask(env, ctx, q)).json();
       assert.deepEqual(j.planes.map((p) => p.id), [id], q);
     }
