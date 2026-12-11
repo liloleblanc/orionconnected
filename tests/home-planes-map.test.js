@@ -542,7 +542,9 @@ test('the private link: /me turns the key into a cookie only for the current lin
     assert.match(html, /<form id="f" method="post" action="\/me" hidden>/);
     assert.match(html, /const m = \/\^#k=\(\[0-9a-f\]\{64\}\)\$\/\.exec\(location\.hash\);\n\s+history\.replaceState\(null, '', '\/me'\);/,
       'the key is read from after the #, and taken out of the address bar first');
-    assert.match(html, /<meta name="referrer" content="no-referrer">/);
+    // the key is only ever after the #, which no Referer carries; and no
+    // no-referrer policy here: with it the form post says Origin null
+    assert.doesNotMatch(html, /no-referrer/);
     // no link yet: refused, and a cookie already there is left alone (an old
     // link opened again, or another site posting here, never clears it)
     r = await w.fetch(postMe(k1), env, ctx);
@@ -562,7 +564,15 @@ test('the private link: /me turns the key into a cookie only for the current lin
     // posted from the page itself: taken; from another site: refused before the key is read
     const from = (h) => w.fetch(new Request(ADSB + '/me', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/x-www-form-urlencoded' }, h), body: 'k=' + k1 }), env, ctx);
     assert.equal((await from({ 'Sec-Fetch-Site': 'same-origin', Origin: ADSB })).status, 303);
-    for (const h of [{ 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'same-site' }, { Origin: 'https://evil.example' }, { Origin: 'https://www.orionconnected.com' }]) {
+    // Origin null with Sec-Fetch-Site same-origin is the page itself (a page
+    // with a no-referrer policy posts Origin null): taken; with no
+    // Sec-Fetch-Site (an older browser), Origin decides
+    assert.equal((await from({ 'Sec-Fetch-Site': 'same-origin', Origin: 'null' })).status, 303);
+    assert.equal((await from({ 'Sec-Fetch-Site': 'same-origin' })).status, 303);
+    assert.equal((await from({ Origin: ADSB })).status, 303);
+    assert.equal((await from({})).status, 303);
+    for (const h of [{ 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'same-site' }, { 'Sec-Fetch-Site': 'none' }, { 'Sec-Fetch-Site': 'cross-site', Origin: ADSB },
+      { Origin: 'https://evil.example' }, { Origin: 'https://www.orionconnected.com' }, { Origin: 'null' }]) {
       r = await from(h);
       assert.equal(r.status, 403, JSON.stringify(h));
       assert.equal(r.headers.get('Set-Cookie'), null, JSON.stringify(h));
