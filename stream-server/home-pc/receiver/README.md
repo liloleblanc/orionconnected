@@ -16,6 +16,8 @@ separate unit (`../rx-push/`).
 * **A fixed gain (48.0 dB).** Automatic gain changed the tuner gain hundreds of
   times a day, and on this stick about one change in three failed (the tuner
   stalled its I2C writes, libusb `-9`); one failed switch left it nearly deaf.
+* **Back within seconds when the USB link drops.** A run that held is started
+  again at once; see below.
 * **A watchdog wakes it when the stick goes quiet.** See below.
 
 ## Install
@@ -38,11 +40,12 @@ when it switches. A passive USB extension should stay under about 3 m.
 | Path on the PC | From |
 |---|---|
 | `/opt/fids-receiver/bin/readsb` | built by `bin/receiver-build` |
-| `/opt/fids-receiver/bin/receiver-build`, `fids-planes`, `fids-receiver-watchdog` | `bin/` |
+| `/opt/fids-receiver/bin/receiver-build`, `fids-planes`, `fids-receiver-watchdog`, `fids-receiver-wait` | `bin/` |
 | `/etc/systemd/system/fids-receiver.service`, `fids-receiver-watchdog.service`, `fids-receiver-watchdog.timer` | `systemd/` |
 | `/var/lib/fids-receiver-watchdog/state.json` | when the watchdog last woke the receiver |
 | `/etc/modprobe.d/adsb-stick.conf` | `config/` |
 | `/run/fids-receiver/` | `aircraft.json` every second, `stats.json` every 10 seconds |
+| `/var/cache/fids-receiver/started` | the time of the last start, for the wait before readsb |
 | `/usr/local/bin/fids-planes` | symlink |
 
 ## Day to day
@@ -54,7 +57,29 @@ when it switches. A passive USB extension should stay under about 3 m.
 | Is it running | `systemctl status fids-receiver` |
 | When the watchdog woke it | `journalctl -u fids-receiver-watchdog` |
 
-With the stick unplugged the unit ends and tries again every 30 seconds.
+## When the stick drops off the USB bus
+
+readsb ends when it loses the stick, and systemd starts it again after 3
+seconds. Before readsb, `fids-receiver-wait` runs:
+
+* After a run that lasted a minute or more (the usual case: the USB link
+  dropped for a moment and the stick came straight back), readsb starts at
+  once, and the map has planes again within seconds.
+* After a run that ended by itself within a minute of its start, it waits
+  until 30 seconds have passed since that start, so a stick that keeps
+  failing is tried twice a minute and the log stays small.
+* With the stick unplugged, it waits a minute for it, says so in one line and
+  lets readsb try, which ends at once; systemd tries again 3 seconds later:
+  about once a minute.
+
+A stop or restart that someone asked for never makes the next start wait, and
+the program never keeps readsb from starting: if it cannot run, readsb starts
+as before.
+
+Each drop shows in `journalctl -k` as `usb ... USB disconnect`. When the whole
+USB hub of a long active extension drops with the stick (two lines, the hub and
+the stick behind it), the cause is the cable or its power: a damp or frosted
+joint, or too little power at the far end of a long cable.
 
 ## The watchdog
 

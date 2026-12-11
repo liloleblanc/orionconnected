@@ -152,7 +152,9 @@ def main():
     except OSError as e:
         n = 0
         print("could not switch the stick off and on on the USB bus (%s)" % e.strerror)
-    subprocess.run([SYSTEMCTL, "start", UNIT], timeout=60)
+    # --no-block: a start waits up to a minute for a stick that is not back
+    # (fids-receiver-wait); the watchdog does not wait with it.
+    subprocess.run([SYSTEMCTL, "start", "--no-block", UNIT], timeout=60)
     recent.append(now)
     save(STATE, {"restarts": recent})
     print("Woke fids-receiver: %s. %s; %d of %d this hour." % (
