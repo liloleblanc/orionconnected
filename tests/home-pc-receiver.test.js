@@ -10,7 +10,9 @@
 //   · it is built from one pinned, checked download;
 //   · the installer brings no web server and restarts nothing of the streams;
 //   · fids-planes reads what readsb writes, and says so when there is nothing;
-//   · the recorder hands over power keys only and the rule ignores one key only.
+//   · the recorder hands over power keys only and the rule ignores one key only;
+//   · the gain is fixed, and a watchdog wakes the receiver when the stick goes
+//     quiet, without ever starting one stopped on purpose or cycling all day.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -41,6 +43,8 @@ test('the receiver unit has no network and one device', () => {
   assert.doesNotMatch(start[0], /--net|--lat|--lon|--uuid|bias|--dump-beast|--write-globe|--write-state/);
   assert.doesNotMatch(start[0], /--stats/, 'it would print a full statistics block on every retry without a stick');
   assert.match(start[0], /--json-location-accuracy 0/);
+  assert.match(start[0], /--gain 48\.0 /, 'a fixed gain: automatic gain changes stalled the tuner');
+  assert.doesNotMatch(start[0], /--gain auto/);
 });
 
 test('the receiver yields to the streams', () => {
@@ -146,4 +150,127 @@ test('the recorder hands over power keys only, and only one key is ignored', () 
   const inst = code(read(HOME, 'install.sh'));
   assert.equal((inst.match(/\$\{POWER_KEY:-0\}/g) || []).length, 2, 'opt in, both times');
   assert.ok(inst.indexOf('logind-60-power-key') > inst.indexOf('${POWER_KEY:-0}'));
+});
+
+// ---- the watchdog --------------------------------------------------------------
+
+const WATCHDOG = path.join(RX, 'bin', 'fids-receiver-watchdog');
+
+test('the watchdog has no network, runs once a minute and touches only the receiver and the stick', () => {
+  const unit = read(RX, 'systemd', 'fids-receiver-watchdog.service');
+  assert.deepEqual(value(unit, 'Type'), ['oneshot']);
+  assert.deepEqual(value(unit, 'ExecStart'), ['/opt/fids-receiver/bin/fids-receiver-watchdog']);
+  assert.deepEqual(value(unit, 'PrivateNetwork'), ['yes']);
+  assert.deepEqual(value(unit, 'RestrictAddressFamilies'), ['AF_UNIX']);
+  assert.deepEqual(value(unit, 'ProtectSystem'), ['strict']);
+  assert.deepEqual(value(unit, 'StateDirectory'), ['fids-receiver-watchdog']);
+  assert.deepEqual(value(unit, 'ProtectKernelTunables'), [], 'it writes the stick authorized switch in /sys');
+  const timer = read(RX, 'systemd', 'fids-receiver-watchdog.timer');
+  assert.deepEqual(value(timer, 'OnUnitActiveSec'), ['1min']);
+  assert.deepEqual(value(timer, 'WantedBy'), ['timers.target']);
+  const src = read(WATCHDOG);
+  assert.doesNotMatch(src, /https?:\/\/|urllib|socket/);
+  assert.match(src, /^UNIT = "fids-receiver\.service"$/m);
+  assert.match(src, /^STICK = "0bda:2838"$/m);
+  const units = [...code(src).matchAll(/\[SYSTEMCTL, "(\w+)"/g)].map(m => m[1]);
+  assert.deepEqual([...new Set(units)].sort(), ['show', 'start', 'stop']);
+  const inst = code(read(RX, 'install.sh'));
+  assert.match(inst, /systemctl enable --now fids-receiver-watchdog\.timer/);
+  assert.match(inst, /systemctl disable --now fids-receiver-watchdog\.timer/, '--remove takes it away too');
+});
+
+function watchdog({ state = 'active', upFor = 600, aircraft, stats, history, usb = true, keep } = {}) {
+  const dir = keep || fs.mkdtempSync(path.join(os.tmpdir(), 'fids-watchdog-'));
+  const now = Math.floor(Date.now() / 1000);
+  const json = path.join(dir, 'json'), dev = path.join(dir, 'usb');
+  const log = path.join(dir, 'calls.log'), statePath = path.join(dir, 'state.json');
+  const fake = path.join(dir, 'systemctl');
+  if (!keep) {
+    fs.mkdirSync(json); fs.mkdirSync(dev);
+    fs.writeFileSync(fake, '#!/bin/sh\necho "$*" >> "$FAKE_LOG"\nif [ "$1" = show ]; then echo "ActiveState=$FAKE_STATE"; echo "ActiveEnterTimestamp=@$FAKE_ENTER"; fi\n', { mode: 0o755 });
+    if (usb) {
+      for (const [name, v, p] of [['1-3.1.4', '0bda', '2838'], ['1-2', '046d', 'c52b']]) {
+        fs.mkdirSync(path.join(dev, name));
+        fs.writeFileSync(path.join(dev, name, 'idVendor'), v + '\n');
+        fs.writeFileSync(path.join(dev, name, 'idProduct'), p + '\n');
+        fs.writeFileSync(path.join(dev, name, 'authorized'), '1\n');
+        fs.utimesSync(path.join(dev, name, 'authorized'), 946684800, 946684800);
+      }
+    }
+  }
+  fs.writeFileSync(log, '');
+  if (aircraft !== undefined) fs.writeFileSync(path.join(json, 'aircraft.json'), JSON.stringify(aircraft(now)));
+  if (stats !== undefined) fs.writeFileSync(path.join(json, 'stats.json'), JSON.stringify(stats(now)));
+  if (history !== undefined) fs.writeFileSync(statePath, JSON.stringify(history(now)));
+  const r = spawnSync('python3', ['-I', WATCHDOG, json, statePath, dev], {
+    encoding: 'utf8',
+    env: { ...process.env, FIDS_WATCHDOG_SYSTEMCTL: fake, FAKE_LOG: log, FAKE_STATE: state, FAKE_ENTER: String(now - upFor) },
+  });
+  assert.equal(r.stderr, '', r.stderr);
+  assert.equal(r.status, 0);
+  const calls = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).filter(l => !l.startsWith('show '));
+  const stamp = n => fs.statSync(path.join(dev, n, 'authorized')).mtimeMs;
+  const out = {
+    dir, out: r.stdout, calls,
+    stickTouched: usb && stamp('1-3.1.4') > 946684800000,
+    otherTouched: usb && stamp('1-2') > 946684800000,
+    stickOn: usb && fs.readFileSync(path.join(dev, '1-3.1.4', 'authorized'), 'utf8').trim() === '1',
+    saved: fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, 'utf8')) : null,
+  };
+  return out;
+}
+
+const fresh = now => ({ now: now - 1, messages: 900, aircraft: [] });
+const minute = samples => now => ({ last1min: { start: now - 65, end: now - 5, local: { samples_processed: samples } } });
+const done = r => fs.rmSync(r.dir, { recursive: true, force: true });
+
+test('the watchdog leaves a working, a young or a stopped receiver alone', () => {
+  let r = watchdog({ aircraft: fresh, stats: minute(144000000) });
+  assert.deepEqual(r.calls, []); assert.equal(r.out, ''); assert.equal(r.stickTouched, false); done(r);
+  r = watchdog({ upFor: 60, aircraft: fresh, stats: minute(0) });
+  assert.deepEqual(r.calls, [], 'the first minutes after a start are not judged'); done(r);
+  for (const state of ['inactive', 'failed', 'activating']) {
+    r = watchdog({ state, aircraft: fresh, stats: minute(0) });
+    assert.deepEqual(r.calls, [], state + ': never started by the watchdog'); done(r);
+  }
+  r = watchdog({ upFor: 200, aircraft: fresh, stats: now => ({ last1min: { start: now - 260, end: now - 200, local: { samples_processed: 0 } } }) });
+  assert.deepEqual(r.calls, [], 'a quiet minute from before this start is not this start'); done(r);
+  r = watchdog({ aircraft: fresh, stats: now => ({ last1min: { start: now - 400, end: now - 340, local: { samples_processed: 0 } } }) });
+  assert.deepEqual(r.calls, [], 'an old statistics window is not judged'); done(r);
+  r = watchdog({ aircraft: fresh, stats: () => ({}) });
+  assert.deepEqual(r.calls, [], 'no statistics yet'); done(r);
+});
+
+test('a minute without samples: stop, the stick off and on, start', () => {
+  const r = watchdog({ aircraft: fresh, stats: minute(0) });
+  assert.deepEqual(r.calls, ['stop fids-receiver.service', 'start fids-receiver.service']);
+  assert.match(r.out, /^Woke fids-receiver: the stick sent no samples in the last minute \(USB stream stalled\)\. Stick reconnected on the USB bus; 1 of 4 this hour\.\n$/);
+  assert.equal(r.stickTouched, true, 'the stick authorized switch was written');
+  assert.equal(r.stickOn, true, 'and left on');
+  assert.equal(r.otherTouched, false, 'no other USB device is touched');
+  assert.equal(r.saved.restarts.length, 1);
+  done(r);
+});
+
+test('readsb no longer writing is a stall too, and a missing stick still gets a restart', () => {
+  const r = watchdog({ usb: false, aircraft: now => ({ now: now - 300, messages: 5, aircraft: [] }), stats: minute(144000000) });
+  assert.deepEqual(r.calls, ['stop fids-receiver.service', 'start fids-receiver.service']);
+  assert.match(r.out, /readsb has stopped writing \(aircraft\.json last written 30\d s ago\)\. Stick not found on the USB bus/);
+  done(r);
+});
+
+test('at most four wakes an hour, then it holds off and says so once', () => {
+  const four = now => ({ restarts: [now - 3000, now - 2000, now - 1000, now - 100] });
+  let r = watchdog({ aircraft: fresh, stats: minute(0), history: four });
+  assert.deepEqual(r.calls, []);
+  assert.match(r.out, /already woken 4 times in the last hour; holding off\. Look at the stick and its USB cable\./);
+  assert.equal(r.stickTouched, false);
+  const again = watchdog({ keep: r.dir, aircraft: fresh, stats: minute(0) });
+  assert.deepEqual(again.calls, []);
+  assert.equal(again.out, '', 'said once, not every minute');
+  done(r);
+  r = watchdog({ aircraft: fresh, stats: minute(0), history: now => ({ restarts: [now - 7200, now - 5000, now - 4000, now - 3700] }) });
+  assert.deepEqual(r.calls, ['stop fids-receiver.service', 'start fids-receiver.service'], 'wakes older than an hour do not count');
+  assert.equal(r.saved.restarts.length, 1);
+  done(r);
 });

@@ -1,0 +1,165 @@
+#!/usr/bin/python3 -I
+"""Wakes the ADS-B receiver when the stick has stopped sending samples.
+
+Run once a minute by fids-receiver-watchdog.timer, as root (it restarts a unit
+and resets one USB device). Asks no network and reads only local files.
+
+Why: when the USB stream from the stick stalls, readsb keeps running and keeps
+writing an empty aircraft.json, so systemd sees nothing wrong and the map shows
+no planes until someone looks. readsb counts the samples it processed in each
+minute (samples_processed in the last1min block of stats.json); a working stick gives
+about 2.4 million a second, so a whole minute with none means the stream has
+stopped. A restart alone did not always hold: the stick ran 36 seconds and
+stalled again. Re-connecting the stick in software first (its USB "authorized"
+switch, the same as unplugging it and plugging it back) did.
+
+What it does on a stall: stop fids-receiver, switch the stick off and on again
+on the USB bus, start fids-receiver. Also when readsb stops writing for two
+minutes. Never when fids-receiver was stopped on purpose (only an active unit
+is judged), never in the first minutes after a start, and at most four times in
+an hour, so a stick that is dead or unplugged does not cycle all day; the log
+says when it holds off.
+
+Usage: fids-receiver-watchdog [json-folder] [state-file] [usb-devices-folder]
+"""
+import json, os, re, subprocess, sys, time
+
+UNIT = "fids-receiver.service"
+STICK = "0bda:2838"
+DIR = sys.argv[1] if len(sys.argv) > 1 else "/run/fids-receiver"
+STATE = sys.argv[2] if len(sys.argv) > 2 else "/var/lib/fids-receiver-watchdog/state.json"
+USB = sys.argv[3] if len(sys.argv) > 3 else "/sys/bus/usb/devices"
+SYSTEMCTL = os.environ.get("FIDS_WATCHDOG_SYSTEMCTL", "/usr/bin/systemctl")
+
+GRACE = 150         # seconds after a start before judging: stats need one whole minute
+STALE = 120         # aircraft.json not rewritten for this long: readsb has stopped
+STATS_FRESH = 90    # a last1min window that ended longer ago than this is not judged
+HOUR = 3600
+MAX_PER_HOUR = 4
+
+
+def num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def load(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def save(path, data):
+    tmp = path + ".new"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    os.replace(tmp, path)
+
+
+def unit_state():
+    """(ActiveState, start time in unix seconds or None)."""
+    r = subprocess.run([SYSTEMCTL, "show", "--timestamp=unix", "-p", "ActiveState",
+                        "-p", "ActiveEnterTimestamp", UNIT],
+                       capture_output=True, text=True, timeout=30)
+    props = dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l)
+    m = re.match(r"@(\d+)$", props.get("ActiveEnterTimestamp", "").strip())
+    return props.get("ActiveState", "").strip(), (int(m.group(1)) if m else None)
+
+
+def stall_reason(now, started):
+    """Why the receiver needs waking, or None."""
+    ac = load(os.path.join(DIR, "aircraft.json"))
+    written = num(ac.get("now")) if ac else None
+    if written is None or now - written > STALE:
+        age = "never" if written is None else "%d s ago" % (now - written)
+        return "readsb has stopped writing (aircraft.json last written %s)" % age
+    st = load(os.path.join(DIR, "stats.json")) or {}
+    last = st.get("last1min") if isinstance(st.get("last1min"), dict) else {}
+    start, end = num(last.get("start")), num(last.get("end"))
+    local = last.get("local") if isinstance(last.get("local"), dict) else {}
+    done = num(local.get("samples_processed"))
+    if start is None or end is None or done is None:
+        return None
+    if now - end > STATS_FRESH or start < started:
+        return None   # an old window, or one that began before this start
+    if done == 0:
+        return "the stick sent no samples in the last minute (USB stream stalled)"
+    return None
+
+
+def stick_paths():
+    out = []
+    try:
+        names = sorted(os.listdir(USB))
+    except OSError:
+        return out
+    for n in names:
+        d = os.path.join(USB, n)
+        try:
+            with open(os.path.join(d, "idVendor")) as f:
+                v = f.read().strip()
+            with open(os.path.join(d, "idProduct")) as f:
+                p = f.read().strip()
+        except OSError:
+            continue
+        if "%s:%s" % (v, p) == STICK and os.path.exists(os.path.join(d, "authorized")):
+            out.append(d)
+    return out
+
+
+def reconnect_stick():
+    """Switch the stick off and on on the USB bus. Returns how many were reset."""
+    paths = stick_paths()
+    for d in paths:
+        with open(os.path.join(d, "authorized"), "w") as f:
+            f.write("0")
+    if paths:
+        time.sleep(2)
+    for d in paths:
+        with open(os.path.join(d, "authorized"), "w") as f:
+            f.write("1")
+    if paths:
+        time.sleep(3)
+    return len(paths)
+
+
+def main():
+    active, started = unit_state()
+    if active != "active" or started is None:
+        return 0      # stopped on purpose, starting, or failed: systemd and people decide
+    now = time.time()
+    if now - started < GRACE:
+        return 0
+    reason = stall_reason(now, started)
+    if not reason:
+        return 0
+    state = load(STATE) or {}
+    recent = [t for t in state.get("restarts", []) if num(t) is not None and now - t < HOUR]
+    if len(recent) >= MAX_PER_HOUR:
+        held = num(state.get("held"))
+        if held is None or now - held >= HOUR:
+            print("fids-receiver still needs waking (%s), but it was already woken %d times in the "
+                  "last hour; holding off. Look at the stick and its USB cable." % (reason, len(recent)))
+            state["held"] = now
+            state["restarts"] = recent
+            save(STATE, state)
+        return 0
+    subprocess.run([SYSTEMCTL, "stop", UNIT], timeout=60)
+    try:
+        n = reconnect_stick()
+    except OSError as e:
+        n = 0
+        print("could not switch the stick off and on on the USB bus (%s)" % e.strerror)
+    subprocess.run([SYSTEMCTL, "start", UNIT], timeout=60)
+    recent.append(now)
+    save(STATE, {"restarts": recent})
+    print("Woke fids-receiver: %s. %s; %d of %d this hour." % (
+        reason, "Stick reconnected on the USB bus" if n else "Stick not found on the USB bus",
+        len(recent), MAX_PER_HOUR))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

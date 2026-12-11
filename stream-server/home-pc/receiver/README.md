@@ -13,6 +13,10 @@ separate unit (`../rx-push/`).
 * **The streams come first.** Low CPU and disk weight, 512 MB at most, a
   throwaway user, one device.
 * **No power on the antenna socket.** The bias-tee code is not compiled in.
+* **A fixed gain (48.0 dB).** Automatic gain changed the tuner gain hundreds of
+  times a day, and on this stick about one change in three failed (the tuner
+  stalled its I2C writes, libusb `-9`); one failed switch left it nearly deaf.
+* **A watchdog wakes it when the stick goes quiet.** See below.
 
 ## Install
 
@@ -34,8 +38,9 @@ when it switches. A passive USB extension should stay under about 3 m.
 | Path on the PC | From |
 |---|---|
 | `/opt/fids-receiver/bin/readsb` | built by `bin/receiver-build` |
-| `/opt/fids-receiver/bin/receiver-build`, `fids-planes` | `bin/` |
-| `/etc/systemd/system/fids-receiver.service` | `systemd/` |
+| `/opt/fids-receiver/bin/receiver-build`, `fids-planes`, `fids-receiver-watchdog` | `bin/` |
+| `/etc/systemd/system/fids-receiver.service`, `fids-receiver-watchdog.service`, `fids-receiver-watchdog.timer` | `systemd/` |
+| `/var/lib/fids-receiver-watchdog/state.json` | when the watchdog last woke the receiver |
 | `/etc/modprobe.d/adsb-stick.conf` | `config/` |
 | `/run/fids-receiver/` | `aircraft.json` every second, `stats.json` every 10 seconds |
 | `/usr/local/bin/fids-planes` | symlink |
@@ -47,8 +52,27 @@ when it switches. A passive USB extension should stay under about 3 m.
 | What it hears now, and the last 15 minutes | `fids-planes` |
 | Its messages | `journalctl -u fids-receiver` |
 | Is it running | `systemctl status fids-receiver` |
+| When the watchdog woke it | `journalctl -u fids-receiver-watchdog` |
 
 With the stick unplugged the unit ends and tries again every 30 seconds.
+
+## The watchdog
+
+When the USB stream from the stick stalls (a disturbed or damp USB joint, the
+cold, a long active extension), readsb keeps running and writes an empty list,
+so systemd sees nothing wrong and the map shows no planes. `fids-receiver-watchdog`
+runs once a minute from `fids-receiver-watchdog.timer` and reads readsb's own
+`stats.json`: a minute in which the stick sent no samples at all (a working
+stick sends about 2.4 million a second), or two minutes without a new
+`aircraft.json`, is a stall. It then stops `fids-receiver`, switches the stick
+off and on through its USB `authorized` switch (the same as unplugging it and
+plugging it back), and starts `fids-receiver` again. A plain restart was not
+enough once: the stick stalled again after 36 seconds.
+
+It never starts a receiver that was stopped on purpose, waits two and a half
+minutes after every start, and wakes it at most four times an hour; after that
+it holds off and says so in its log, because a stick that keeps stalling needs
+someone to look at its cable.
 
 ## A new readsb version
 

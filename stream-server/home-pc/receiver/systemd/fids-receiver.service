@@ -8,7 +8,12 @@ StartLimitIntervalSec=0
 Type=simple
 # No receiver position is given: positions come from pairs of airborne
 # messages, and nothing on disk says where the antenna is.
-ExecStart=/opt/fids-receiver/bin/readsb --device-type rtlsdr --gain auto --quiet --no-interactive --write-json /run/fids-receiver --write-json-every 1 --json-location-accuracy 0
+# A fixed gain, set once at start-up. Automatic gain changed the tuner gain
+# hundreds of times a day, and on this stick about one change in three failed
+# (the tuner stalled its I2C writes, libusb -9); one failed switch left the
+# tuner nearly deaf while readsb believed it was at full gain. 48.0 dB was the
+# night-time choice of automatic gain on the roof antenna.
+ExecStart=/opt/fids-receiver/bin/readsb --device-type rtlsdr --gain 48.0 --quiet --no-interactive --write-json /run/fids-receiver --write-json-every 1 --json-location-accuracy 0
 RuntimeDirectory=fids-receiver
 RuntimeDirectoryMode=0755
 Restart=always

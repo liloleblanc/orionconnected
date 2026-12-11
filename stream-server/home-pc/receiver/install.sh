@@ -3,7 +3,8 @@
 # radio receiver, readsb is built from a pinned commit, and one unit runs it.
 # Safe to run again. It opens no port, adds no web server, feeds no network and
 # touches nothing of the streams. The unit starts at once and at every boot, and
-# keeps trying while the stick is unplugged.
+# keeps trying while the stick is unplugged. A watchdog timer wakes it when the
+# stick stops sending samples.
 # usage (from this directory): sudo bash install.sh
 # Undo: sudo bash install.sh --remove   (keeps the Ubuntu packages)
 set -euo pipefail
@@ -12,11 +13,13 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP=/opt/fids-receiver
 UNIT=/etc/systemd/system/fids-receiver.service
 MODPROBE=/etc/modprobe.d/adsb-stick.conf
+WATCH=/etc/systemd/system/fids-receiver-watchdog
 
 if [ "${1:-}" = --remove ]; then
+  systemctl disable --now fids-receiver-watchdog.timer 2>/dev/null || true
   systemctl disable --now fids-receiver.service 2>/dev/null || true
-  rm -f "$UNIT" "$MODPROBE" /usr/local/bin/fids-planes
-  rm -rf "$APP"
+  rm -f "$UNIT" "$MODPROBE" /usr/local/bin/fids-planes "$WATCH.service" "$WATCH.timer"
+  rm -rf "$APP" /var/lib/fids-receiver-watchdog
   systemctl daemon-reload
   echo "Removed. The stick is a TV tuner again after it is plugged in anew."
   exit 0
@@ -47,18 +50,23 @@ done
 
 # ---- 3. program and unit -----------------------------------------------------------
 install -d -m 0755 "$APP" "$APP/bin"
-install -m 0755 "$SRC/bin/receiver-build" "$SRC/bin/fids-planes" "$APP/bin/"
+install -m 0755 "$SRC/bin/receiver-build" "$SRC/bin/fids-planes" "$SRC/bin/fids-receiver-watchdog" "$APP/bin/"
 "$APP/bin/receiver-build"
 install -m 0644 "$SRC/systemd/fids-receiver.service" "$UNIT"
+install -m 0644 "$SRC/systemd/fids-receiver-watchdog.service" "$WATCH.service"
+install -m 0644 "$SRC/systemd/fids-receiver-watchdog.timer" "$WATCH.timer"
 ln -sfn "$APP/bin/fids-planes" /usr/local/bin/fids-planes
 systemctl daemon-reload
 systemctl enable fids-receiver.service >/dev/null
 systemctl restart fids-receiver.service
+# Once a minute: wakes the receiver when the stick stops sending (see the program).
+systemctl enable --now fids-receiver-watchdog.timer >/dev/null
 
 cat <<'NEXT'
 
 Installed and running.
   What it hears now:  fids-planes
   Its messages:       journalctl -u fids-receiver
+  Watchdog messages:  journalctl -u fids-receiver-watchdog
   Stop:               sudo systemctl disable --now fids-receiver
 NEXT
