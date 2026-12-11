@@ -73,6 +73,13 @@
 // while the Worker says the private view is open (rx/watch-me, "me" in the
 // push answer), and the Worker keeps it only then.
 //
+// ROUTES. An airline flight in the list may carry rt (where it comes from
+// and where it is going, two airport codes) and the list then carries
+// airports (the city and place of each code used): the PC works them out
+// from the Moncton board and the VRS standing data (rx-push README,
+// "Routes"). They are stored and served as sent, for the map; the air
+// traffic screen (rxTraffic) builds its own fields and never carries them.
+//
 // Nothing here asks anyone upstream: no flight provider, no proxy route.
 // Changing the key: stream-server/home-pc/rx-push/README.md.
 // ═══════════════════════════════════════════════════════════════════════════

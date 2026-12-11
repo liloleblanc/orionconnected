@@ -25,8 +25,14 @@ number, position (5 decimals), barometric altitude, ground speed, track,
 climb rate, squawk (four octal digits, or nothing), emergency state, category
 and the age of the position, plus registration, type and owner once looked up
 (or `"lookup": "none"` when nobody knew the plane, so the map can say so).
+An airline flight may also carry `rt`, where it comes from and where it is
+going: `["YYZ", "YQM", "b"]`, two airport codes (IATA, or ICAO for an airport
+with none) and where the route came from (`b` the Moncton airport board, `u`
+the usual route of the flight number; see "Routes" below).
 
-With the list go three numbers, and nothing else:
+With the list go three numbers, `airports` (for each airport code the routes
+use, and no other: its city and its place to 2 decimals, as
+`{"YYZ": ["Toronto", 43.68, -79.63]}`), and nothing else:
 
 | Field | What it is | On the map |
 |---|---|---|
@@ -121,6 +127,72 @@ An owner goes on the map only when it cannot be a private person
 This is decided each time the list is made, from what `lookups.json` holds, so
 a seeded cache is covered too: the Mac map showed hexdb owners as given.
 
+## Routes
+
+Under an airline flight the map says where it comes from and where it is
+going ("Toronto → Moncton", the codes in its title), in the plane's label
+too, and, when the plane is picked, draws it: thin dashed great-circle lines
+from the origin to the plane and from the plane to the destination, with a
+dot and the city at each end. The map is never moved for it. A route comes
+from one of two places, in this order (`Routes` in `bin/fids-rx-push`), and
+never from anything the receiver measures:
+
+1. **The Moncton airport board** (`b`). At most once every 5 minutes, and only
+   while an airline flight was heard in the last 10, the program reads the
+   boards' own Moncton arrivals and departures, `/yqm/flights/arrivals` and
+   `/yqm/flights/departures`, from the board Worker at the address it pushes
+   to: the answer the YQM boards read, kept at the edge, asked for with no
+   key. No other airport, and nothing else of the Worker. A callsign names a
+   row as the boards' air traffic screen names one (`rowCallsigns` and
+   `matchRow` in `fids-current/js/traffic.js`, with the callsign tables of
+   `fids-core.js`, which tests keep the same): the flight number under the
+   name of each operator of the row's airline (AC1986 flies as Rouge
+   `ROU1986`, Jazz `JZA1986` or `JZA986`, PAL `PVL1986`) or the airline's own
+   (`ACA1986`); an arrival from 30 minutes before now to 75 after, a departure
+   from 60 minutes before to 20 after (the revised time when the board has
+   one); and only when exactly one row fits. An arrival gives its origin to
+   Moncton, a departure Moncton to its destination. When the Worker at that
+   address does not answer for the board (a 404, say), the journal says so
+   once and the routes come from the standing data alone.
+2. **The usual route** of the flight number (`u`, shown with a "usual route"
+   tag), from the [VRS standing data](https://github.com/vradarserver/standing-data)
+   (CC0 1.0), only when the plane's own position, height, track and climb
+   rate fit one leg of it (`route_fit`): its position between the two ends
+   along the leg and off it by at most 12 % of its length (15 to 40 nautical
+   miles), its track within 45 degrees of the direction to the leg's
+   destination; and within 250 km of an end, on its way down to the
+   destination (no higher than 3,500 ft plus 320 ft for each nautical mile
+   from it, not climbing more than 500 ft/min, its track within 35 degrees of
+   the direction to it) or up from the origin (the same height, not coming
+   down more than 500 ft/min, its track within 50 degrees of the direction
+   away from it), and no lower than 250 ft for each nautical mile past 40
+   from that field (14,000 ft at most). That last rule is what keeps a
+   Toronto to Moncton number off a plane that flies it to Fredericton, which
+   lies on the same line: Halifax, Saint John and Charlottetown fail the
+   others. On the ground, with no track or height, or near an end with no
+   climb rate: no route. When no leg fits, or legs with different airports
+   do: none either. A wrong route is worse than none.
+
+No route at all for a plane with no callsign, a callsign that is not an
+airline's (three letters, then 1 to 4 digits and one letter at most), a
+business jet, charter jet or military operator (`NO_ROUTE_OPERATORS`), an
+operator the standing data has no routes file for, a plane whose callsign is
+its registration, a plane of a private owner (`shown_owner` gives "Private
+owner"), or a plane whose lookup has not answered yet. A private plane's
+owner is still never shown.
+
+The standing data comes from `raw.githubusercontent.com/vradarserver/standing-data`
+and nowhere else, and only what the planes heard need: the routes file of
+each airline heard (`routes/schema-01/A/ACA-all.csv`) and the airports files
+of the airports on its routes (`airports/schema-01/C/CY.csv`). At most one
+download every 10 seconds; a file is fetched again after a week while it is
+still needed, and 30 minutes after a download that failed (the copy before it
+is kept). An airline whose file GitHub does not have is asked about again
+after a week. The files are kept in `/var/lib/fids-rx-push/vrs/`, with
+`index.json` saying when each was fetched. The board and the downloads run
+in a thread of their own, so neither ever holds a push back. A list over the
+256 KB the Worker takes leaves the routes out first.
+
 ## Where it goes
 
 The PC sends to the board Worker at the address of it that ends in
@@ -214,7 +286,10 @@ How it stays private:
 - **What is in it:** for each plane its ICAO address, flight number, altitude,
   squawk, emergency state, category, seconds since it was last heard, the
   lookup, and `within` (the radius in km). Never the signal itself, a range or
-  a bearing from the receiver.
+  a bearing from the receiver. An airline flight the Moncton board names also
+  carries `rt` and `rtc` (the two cities, so the public `airports` never
+  names an airport for a plane only this view lists); never a usual route,
+  which with no position could not be checked.
 
 ## Day to day
 
@@ -283,10 +358,19 @@ field names, in case the v2 answer changes shape.
 | `/usr/local/sbin/new-map-link` | `bin/new-map-link` (makes the private link) |
 | `/etc/credstore/hexdb.key` | the hexdb.io API key, root only (`sudo set-hexdb-key`) |
 | `/var/lib/fids-rx-push/` | `lookups.json`, `heard.json`, `reach.json` |
+| `/var/lib/fids-rx-push/vrs/` | the VRS standing data files the routes come from (`routes-ACA.csv`, `airports-CY.csv` and so on) and `index.json` (when each was fetched) |
 
 The unit runs as a throwaway user with `Nice=10`, a low CPU weight and 128 MB at
 most, reads `/run/fids-receiver/` and can write only its own state folder. It
 has no dependency on the receiver unit.
 
 `/opt/fids-rx-push/bin/fids-rx-push --trim /run/fids-receiver/aircraft.json`
-prints the list it would send now, without any network or lookup.
+prints the list it would send now, without any network, lookup or route.
+
+## Credits
+
+The page says where what it shows comes from: aircraft details from
+[hexdb.io](https://hexdb.io) and Transport Canada's Canadian Civil Aircraft
+Register; routes from the [VRS standing data](https://github.com/vradarserver/standing-data)
+(CC0 1.0, which asks for no credit; given anyway); the map from
+OpenStreetMap contributors.

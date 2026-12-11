@@ -23,6 +23,11 @@ once (hexdb.io; Transport Canada for a Canadian plane hexdb does not know), in
 the background, and the answers are kept in lookups.json. An owner goes on the
 map only when it cannot be a private person (shown_owner).
 
+An airline flight also carries where it comes from and where it is going
+(Routes): from the Moncton board for a flight to or from Moncton, else the
+flight number's usual route in the VRS standing data (CC0), sent only when the
+plane's own position, height, track and climb rate fit it (route_fit).
+
 Usage:
   fids-rx-push              run (as the systemd unit fids-rx-push)
   fids-rx-push --takedown   delete the page and the list from the site, then exit
@@ -37,10 +42,15 @@ Settings, from the unit: RX_PUSH_URL (the board Worker address, set by
 install.sh --url), the push key in $CREDENTIALS_DIRECTORY/rx-push.key, the
 hexdb.io API key (Standard plan, needed for a public map since 1 Jan 2027) in
 $CREDENTIALS_DIRECTORY/hexdb.key when set (sudo set-hexdb-key), and
-$STATE_DIRECTORY for lookups.json, heard.json and reach.json.
+$STATE_DIRECTORY for lookups.json, heard.json, reach.json and vrs/ (the
+standing data files the routes come from).
 """
+import collections
+import csv
+import datetime
 import hashlib
 import html
+import io
 import json
 import math
 import os
@@ -52,6 +62,10 @@ import threading
 import time
 import urllib.error
 import urllib.request
+try:
+    import zoneinfo
+except ImportError:   # Python before 3.9: the summer time rule in atlantic_summer
+    zoneinfo = None
 
 AIRCRAFT = "/run/fids-receiver/aircraft.json"
 PAGE = "/opt/fids-rx-push/planes.html"
@@ -678,8 +692,807 @@ class Heard:
             write_json(self.path, self.last)
 
 
+# ---- routes: where an airline flight comes from and where it is going ---------
+#
+# Each airline flight in the list may carry rt: [from, to, "b" or "u"] (airport
+# codes: IATA, or ICAO when the airport has none), and the list then carries
+# airports: {code: [city, lat, lon]} for the codes it uses. Two sources, in
+# this order, and nothing else:
+#   "b"  the Moncton board: the boards' own YQM arrivals and departures, read
+#        from the board Worker at the address the list goes to (BOARD_PATHS),
+#        at most once every 5 minutes and only while an airline flight was
+#        heard in the last 10. A callsign names a row as the boards' air
+#        traffic screen names one (fids-current/js/traffic.js rowCallsigns
+#        and matchRow, with fids-core.js CALLSIGN_TO_IATA and
+#        _operatorCallsigns): the number in the name of each operator of the
+#        row's airline (Rouge ROU1986 for AC1986, Jazz JZA806 for AC8806,
+#        the Jazz short form), or the airline's own (ACA1986), an arrival
+#        from 30 minutes before now to 75 after, a departure from 60 before
+#        to 20 after, and only when exactly one row fits. An arrival gives
+#        its origin to Moncton, a departure Moncton to its destination.
+#   "u"  the usual route of the flight number in the VRS standing data
+#        (vradarserver/standing-data on GitHub, CC0 1.0), only when the
+#        plane's own position, height, track and climb rate fit one leg of it
+#        (route_fit, below), else none: a wrong route is worse than none.
+# Never for a plane with no callsign, a callsign that is not an airline's
+# (three letters, one to four digits, one letter at most), a business jet,
+# charter jet or military operator (NO_ROUTE_OPERATORS, or any operator the
+# standing data has no routes file for), a plane whose callsign is its
+# registration, or a plane of a private owner (shown_owner). A private
+# plane's owner is still never shown.
+# The planes heard without a position (the private view) get a route from
+# the Moncton board only: with no position, a usual route cannot be checked.
+# Nothing measured from the receiver goes with a route.
+
+ROUTES_SRC = "https://raw.githubusercontent.com/vradarserver/standing-data/main/"
+VRS_REFRESH = 7 * 24 * 3600    # a file is fetched again after a week, while it is needed
+VRS_RETRY = 1800               # a download that failed: tried again after 30 minutes
+VRS_SPACING = 10               # one download every 10 s at most
+VRS_MAX = 1024 * 1024          # the largest routes file is about 250 KB
+VRS_KEEP_AIRLINES = 24         # routes files kept read in memory (the latest used),
+VRS_KEEP_ROUTES = 40000        # and their routes all told (about 10 MB)
+VRS_KEEP_AIRPORTS = 64         # airports files kept read
+BOARD_PATHS = (("arr", "/yqm/flights/arrivals"), ("dep", "/yqm/flights/departures"))
+BOARD_EVERY = 300              # the Moncton board: one read every 5 minutes at most,
+BOARD_WANT = 600               # only while an airline flight was heard in the last 10,
+BOARD_FRESH = 900              # and its rows are used for 15 minutes after a read
+BOARD_MAX = 512 * 1024
+BOARD_ROWS_MAX = 400
+BOARD_WINDOWS = {"arr": (30 * 60, 75 * 60), "dep": (60 * 60, 20 * 60)}   # (before now, after now), s
+HOME = ("YQM", "Moncton", CENTRE[0], CENTRE[1])
+AIRLINE_CS_RE = re.compile(r"([A-Z]{3})(\d{1,4})([A-Z]?)")
+NO_ROUTE_OPERATORS = frozenset((
+    # business and charter jets
+    "EJA", "NJE", "EJM", "LXJ", "XOJ", "JTL", "TWY", "VJT",
+    # air forces, navies, armies
+    "CFC", "RCH", "CNV", "PAT", "RRR", "CTM", "GAF", "NAF", "FAF", "ASY", "BOX",
+))
+ROUTE_CODE_RE = re.compile(r"[A-Z0-9]{3,4}")
+CITY_MAX = 40
+
+# The callsign tables of the boards (fids-core.js), as they are there: the
+# three letters an airline flies under, to its two-letter code; tests check
+# that the two stay the same.
+CALLSIGN_TO_IATA = {
+    "ACA": "AC", "ROU": "RV", "JZA": "QK",
+    "WJA": "WS", "WEN": "WR",
+    "POE": "PD", "TSC": "TS", "FLE": "F8", "PVL": "PB",
+    "CAV": "MO", "PAG": "YP", "AIE": "3H", "PSC": "BQ",
+    "PCO": "8P",
+    "UAL": "UA", "AAL": "AA", "DAL": "DL", "SWA": "WN",
+    "JBU": "B6", "ASA": "AS", "FFT": "F9",
+    "AAY": "G4", "HAL": "HA", "SCX": "SY",
+    "SKW": "OO", "ENY": "MQ", "JIA": "OH", "PDT": "PT", "EDV": "9E",
+    "ASH": "YV", "GJS": "G7", "RPA": "YX", "QXE": "QX", "UCA": "C5",
+    "AWI": "ZW", "CPZ": "CP",
+    "WAL": "WL",
+    "TAM": "JJ", "TUI": "X3",
+    "MHO": "9X", "FDY": "9X",
+    "DLH": "LH", "BAW": "BA", "AFR": "AF", "KLM": "KL",
+    "VIR": "VS", "ITY": "AZ", "BEL": "SN", "SWR": "LX",
+    "AUA": "OS", "SAS": "SK", "FIN": "AY", "IBE": "IB",
+    "TAP": "TP", "EIN": "EI", "ICE": "FI", "NOZ": "DY",
+    "EZY": "U2", "RYR": "FR", "WZZ": "W6", "VLG": "VY",
+    "AEE": "A3", "CTN": "OU", "ASL": "JU", "THY": "TK",
+    "UAE": "EK", "QTR": "QR", "ETD": "EY", "GFA": "GF",
+    "OMA": "WY", "SVA": "SV", "MEA": "ME", "RJA": "RJ",
+    "FJI": "FJ",
+    "SAA": "SA", "ETH": "ET", "MSR": "MS", "RAM": "AT",
+}
+IATA_TO_CALLSIGN = {}
+for _icao, _iata in CALLSIGN_TO_IATA.items():
+    IATA_TO_CALLSIGN.setdefault(_iata, _icao)   # the first wins: the table lists mainline first
+# The regional operators of an airline (_CS_REGIONAL_FAM), and the operator
+# whose crews drop the first digit of a four-digit number (_OP_SHORT_CS).
+CS_REGIONAL_FAM = {
+    "QK": "AC", "RV": "AC", "ACEX": "AC", "ZX": "AC", "PB": "AC", "WR": "WS", "P3": "PD", "SP": "PB",
+    "MQ": "AA", "OH": "AA", "PT": "AA", "9E": "DL", "OO": "UA", "YV": "UA", "G7": "UA", "YX": "UA", "QX": "AS",
+}
+OP_SHORT_CS = frozenset(("JZA",))
+
+
+def _bare(s):
+    return re.sub(r"\s+", "", str(s or "")).upper()
+
+
+def icao_callsign(flight):
+    """"WS812" -> "WJA812" (fids-core.js _icaoCallsign)."""
+    t = re.sub(r"[\s-]+", "", str(flight or "").strip().upper())
+    m = re.fullmatch(r"([A-Z]{2}|[A-Z]\d|\d[A-Z])(\d{1,4}[A-Z]{0,2})", t)
+    if not m:
+        return ""
+    icao = IATA_TO_CALLSIGN.get(m.group(1))
+    return icao + m.group(2) if icao else ""
+
+
+def operator_callsigns(op, flight):
+    """The callsigns an operator flies a flight number under (fids-core.js
+    _operatorCallsigns): Jazz, for AC8806, JZA806 then JZA8806."""
+    op = str(op or "").strip().upper()
+    fn = re.sub(r"[\s-]+", "", str(flight or "").strip().upper())
+    m = re.fullmatch(r"([A-Z]{2}|[A-Z]\d|\d[A-Z])(\d{1,4})", fn)
+    if not op or not m:
+        return []
+    icao = op if re.fullmatch(r"[A-Z]{3}", op) else IATA_TO_CALLSIGN.get(op, "")
+    seller = IATA_TO_CALLSIGN.get(m.group(1), "")
+    if not icao or icao == seller:
+        return []
+    digits = m.group(2)
+    short = icao + digits[1:] if icao in OP_SHORT_CS and len(digits) == 4 and digits[1] != "0" else ""
+    out = []
+    if short and digits[0] == "8":
+        out.append(short)
+    out.append(icao + digits)
+    if short and digits[0] != "8":
+        out.append(short)
+    return out
+
+
+def row_callsigns(row):
+    """Every callsign a board row may fly under (traffic.js rowCallsigns):
+    the number in the name of each regional operator of its airline, and the
+    airline's own. (The screen adds the operator the board resolved for the
+    row and a callsign a feed heard; the Moncton list names neither, and every
+    operator of its airlines is one of the regional ones.)"""
+    out = []
+    fl = _bare(row.get("flight"))
+    for op, fam in CS_REGIONAL_FAM.items():
+        if fam == row.get("airline"):
+            for c in operator_callsigns(op, fl):
+                if c not in out:
+                    out.append(c)
+    c = icao_callsign(fl)
+    if c and c not in out:
+        out.append(c)
+    return out
+
+
+def board_match(cs, rows, now):
+    """(kind, row) of the one board row this callsign flies near its time, or
+    None: no row, or more than one (traffic.js matchRow, either list)."""
+    c = _bare(cs)
+    if not c or not isinstance(rows, dict):
+        return None
+    hit, n = None, 0
+    for kind in ("arr", "dep"):
+        before, after = BOARD_WINDOWS[kind]
+        for r in rows.get(kind) or ():
+            t = r.get("t")
+            if not r.get("flight") or not t or t < now - before or t > now + after:
+                continue
+            if c in r.get("cs", ()):
+                n += 1
+                hit = (kind, r)
+    return hit if n == 1 else None
+
+
+def clock_minutes(s):
+    """"5:07 PM" -> minutes since midnight, or None."""
+    m = re.search(r"(\d{1,2}):(\d{2})\s*(AM|PM)?", str(s or ""), re.I)
+    if not m:
+        return None
+    h, mi, ap = int(m.group(1)), int(m.group(2)), (m.group(3) or "").upper()
+    if ap == "PM" and h != 12:
+        h += 12
+    if ap == "AM" and h == 12:
+        h = 0
+    return h * 60 + mi
+
+
+def atlantic_summer(wall):
+    """Is a Moncton wall clock time (written as a UTC epoch) in summer time:
+    from 2 AM on the second Sunday of March to 2 AM on the first Sunday of
+    November."""
+    d = datetime.datetime.fromtimestamp(wall, datetime.timezone.utc).replace(tzinfo=None)
+
+    def sunday(month, nth):
+        first = datetime.date(d.year, month, 1).weekday()   # Monday 0, Sunday 6
+        return datetime.datetime(d.year, month, 1 + (6 - first) % 7 + 7 * (nth - 1), 2)
+
+    return sunday(3, 2) <= d < sunday(11, 1)
+
+
+def moncton_epoch(wall):
+    """The Moncton list writes Moncton wall clock time as if it were UTC
+    (feed-router.js yqmTimeObj): the real time, as a UTC epoch."""
+    try:
+        d = datetime.datetime.fromtimestamp(wall, datetime.timezone.utc)
+        return d.replace(tzinfo=zoneinfo.ZoneInfo("America/Moncton")).timestamp()
+    except Exception:   # no time zone data on the machine
+        return wall + 3600 * (3 if atlantic_summer(wall) else 4)
+
+
+def clean_city(v):
+    """A place name from a file of someone else's, as plain short text."""
+    s = re.sub(r"[\x00-\x1f\x7f]+", " ", str(v or ""))
+    return re.sub(r"\s+", " ", s).strip()[:CITY_MAX]
+
+
+def board_rows(text):
+    """The rows of one Moncton list (the board Worker's /yqm/flights/ answer,
+    the airport's own rows as the boards read them), or None when it is not
+    such a list: {flight, airline, t (the revised time, else the scheduled
+    one, a UTC epoch), other (the IATA code of the far end), city, cs}.
+    A row the Worker only remembered (dropped by the airport after it left or
+    landed) is evidence for the gate maps, not a board row: left out."""
+    try:
+        got = json.loads(text)
+    except ValueError:
+        return None
+    rows = got if isinstance(got, list) else got.get("flights") if isinstance(got, dict) else None
+    if not isinstance(rows, list):
+        return None
+    out = []
+    for f in rows[:BOARD_ROWS_MAX]:
+        if not isinstance(f, dict) or f.get("remembered") is True:
+            continue
+        airline = str(f.get("airlineCode") or "").strip().upper()
+        flight = _bare(f.get("flightId") or (airline + str(f.get("flightNumber") or "")))
+        wall = num(f.get("localTimestamp"))
+        other = str(f.get("airportCode") or "").strip().upper()
+        if not re.fullmatch(r"[A-Z0-9]{2,8}", flight) or not wall or not re.fullmatch(r"[A-Z]{3}", other) or other == HOME[0]:
+            continue
+        delta = 0
+        sched, actual = clock_minutes(f.get("scheduledTime")), clock_minutes(f.get("actualTime"))
+        if sched is not None and actual is not None and actual != sched:
+            delta = actual - sched
+            if delta < -720:
+                delta += 1440   # across midnight
+            elif delta > 720:
+                delta -= 1440
+        r = {"flight": flight, "airline": airline, "t": moncton_epoch(wall + delta * 60),
+             "other": other, "city": clean_city(f.get("airportCity"))}
+        r["cs"] = row_callsigns(r)
+        out.append(r)
+    return out
+
+
+def board_get(base, path):
+    """(status, body) of one Moncton list, from the board Worker at the
+    address the list goes to: the answer the YQM boards read, kept at the
+    edge, asked for as the boards ask, with no credentials. Raises on a
+    network error."""
+    req = urllib.request.Request(base + path, headers={"User-Agent": UA, "Accept": "application/json"})
+    try:
+        with OPENER.open(req, timeout=TIMEOUT) as r:
+            return r.status, r.read(BOARD_MAX + 1)
+    except urllib.error.HTTPError as e:
+        return e.code, b""
+
+
+def vrs_get(path):
+    """(status, body) of one file of the VRS standing data, from GitHub: the
+    one repository, never another. Raises on a network error."""
+    req = urllib.request.Request(ROUTES_SRC + path, headers={"User-Agent": LOOKUP_UA})
+    try:
+        with OPENER.open(req, timeout=20) as r:
+            return r.status, r.read(VRS_MAX + 1)
+    except urllib.error.HTTPError as e:
+        return e.code, b""
+
+
+def vrs_path(name):
+    """routes/ACA -> routes/schema-01/A/ACA-all.csv; airports/CY ->
+    airports/schema-01/C/CY.csv."""
+    kind, code = name.split("/", 1)
+    if kind == "routes":
+        return "routes/schema-01/%s/%s-all.csv" % (code[0], code)
+    return "airports/schema-01/%s/%s.csv" % (code[0], code)
+
+
+def csv_rows(text, first):
+    """The rows of a standing data file after its heading row, or None when
+    the heading is not the one expected."""
+    rows = csv.reader(io.StringIO(text.lstrip("﻿")))
+    head = next(rows, None)
+    if not head or head[0].strip() != first:
+        return None
+    return rows
+
+
+def parse_routes(text, code):
+    """{callsign: (ICAO codes in the order flown)} of one routes file."""
+    rows = csv_rows(text, "Callsign")
+    if rows is None:
+        return None
+    out = {}
+    for row in rows:
+        if len(row) < 5:
+            continue
+        cs, codes = row[0].strip().upper(), row[4].strip().upper().split("-")
+        if not cs.startswith(code) or not 2 <= len(codes) <= 8:
+            continue
+        if all(ROUTE_CODE_RE.fullmatch(c) for c in codes):
+            out[cs] = tuple(sys.intern(c) for c in codes)
+    return out
+
+
+def parse_airports(text):
+    """{code: (shown code, city, lat, lon)} of one airports file: the code
+    shown is the IATA one, else the ICAO one; the city is the place the file
+    names (Location), else the airport's name."""
+    rows = csv_rows(text, "Code")
+    if rows is None:
+        return None
+    out = {}
+    for row in rows:
+        if len(row) < 8:
+            continue
+        code, iata = row[0].strip().upper(), row[3].strip().upper()
+        try:
+            lat, lon = float(row[6]), float(row[7])
+        except ValueError:
+            continue
+        if not ROUTE_CODE_RE.fullmatch(code) or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            continue
+        shown = iata if re.fullmatch(r"[A-Z]{3}", iata) else code
+        out[code] = (shown, clean_city(row[4]) or clean_city(row[1]) or shown, lat, lon)
+    return out
+
+
+def vrs_callsign(cs):
+    """The callsign as the standing data files it: the leading zeros of the
+    number dropped (ACA0648 is ACA648)."""
+    m = AIRLINE_CS_RE.fullmatch(cs)
+    return m.group(1) + str(int(m.group(2))) + m.group(3) if m else ""
+
+
+def airline_callsign(p):
+    """The callsign of an airline flight a route may be shown for, else "".
+    Only once its lookup has answered: until then it is not known whether a
+    private owner flies it."""
+    flight = _bare(p.get("flight"))
+    if not AIRLINE_CS_RE.fullmatch(flight) or flight[:3] in NO_ROUTE_OPERATORS:
+        return ""
+    info = p.get("info")
+    if not isinstance(info, dict):
+        if p.get("lookup") != "none":
+            return ""
+        info = {}
+    if info.get("owner") == PRIVATE_OWNER:
+        return ""
+    reg = re.sub(r"[^A-Za-z0-9]", "", str(info.get("reg") or "")).upper()
+    return "" if reg and flight == reg else flight
+
+
+# ---- the check a usual route must pass (route_fit) -------------------------
+#
+# The standing data says what a flight number usually flies, not what this
+# plane flies today, and Halifax, Saint John, Fredericton and Charlottetown
+# all lie near the line from Toronto to Moncton. So a usual route is shown
+# only when the plane's own position, track, height and climb rate fit one
+# leg of it (A-B-C is A-B and B-C):
+#   - its position is between the two ends along the leg (an airport's size
+#     either side), and off the leg by at most 12 % of its length, within
+#     15 to 40 nautical miles;
+#   - its track is within 45 degrees of the direction from it to the leg's
+#     destination;
+#   - within 250 km of an end it must be on its way down to the destination
+#     or up from the origin: no higher than 3,500 ft plus 320 ft for each
+#     nautical mile from that field, and no lower than 250 ft for each one
+#     past 40 (14,000 ft at most: far out and that low, it is bound for or
+#     from another field near the line, Fredericton on the way from Toronto
+#     to Moncton); towards the destination not climbing more than
+#     500 ft/min, with its track within 35 degrees of the direction to it;
+#     from the origin not coming down more than 500 ft/min, with its track
+#     within 50 degrees of the direction away from it. Near both ends of a
+#     short leg, either will do. Near an end, the climb rate must be known.
+# On the ground, or with no track or height: none. When no leg fits, or legs
+# with different airports do: none.
+
+R_KM = 6371.0
+NM_KM = 1.852
+FIT_XT_SHARE, FIT_XT_MIN_NM, FIT_XT_MAX_NM = 0.12, 15, 40
+FIT_TRACK = 45
+FIT_NEAR_KM = 250
+FIT_CEIL_FT, FIT_CEIL_PER_NM = 3500, 320
+FIT_FLOOR_FROM_NM, FIT_FLOOR_PER_NM, FIT_FLOOR_TOP = 40, 250, 14000
+FIT_VS = 500
+FIT_IN_TRACK, FIT_OUT_TRACK = 35, 50
+FIT_ENDS_KM = 5      # along the leg: the size of an airport either side
+FIT_OVER_KM = 2      # nearer than this to a field, the direction to it says nothing
+FIT_LEG_MIN_KM = 20
+
+
+def gc_km(lat1, lon1, lat2, lon2):
+    r = math.pi / 180
+    h = (math.sin((lat2 - lat1) * r / 2) ** 2
+         + math.cos(lat1 * r) * math.cos(lat2 * r) * math.sin((lon2 - lon1) * r / 2) ** 2)
+    return 2 * R_KM * math.asin(min(1.0, math.sqrt(h)))
+
+
+def course(lat1, lon1, lat2, lon2):
+    """The initial great-circle course from one point to another, degrees."""
+    r = math.pi / 180
+    y = math.sin((lon2 - lon1) * r) * math.cos(lat2 * r)
+    x = math.cos(lat1 * r) * math.sin(lat2 * r) - math.sin(lat1 * r) * math.cos(lat2 * r) * math.cos((lon2 - lon1) * r)
+    return math.degrees(math.atan2(y, x)) % 360
+
+
+def angle_off(a, b):
+    return abs((a - b + 180) % 360 - 180)
+
+
+def _alt_fits(alt, nm):
+    floor = min(FIT_FLOOR_PER_NM * (nm - FIT_FLOOR_FROM_NM), FIT_FLOOR_TOP) if nm > FIT_FLOOR_FROM_NM else 0
+    return floor <= alt <= FIT_CEIL_FT + FIT_CEIL_PER_NM * nm
+
+
+def leg_fits(lat, lon, track, alt, vs, o, d):
+    """Does the plane fit the leg from o to d ((code, city, lat, lon) each)?"""
+    leg = gc_km(o[2], o[3], d[2], d[3])
+    if leg < FIT_LEG_MIN_KM:
+        return False
+    from_o = gc_km(o[2], o[3], lat, lon)
+    to_d = gc_km(lat, lon, d[2], d[3])
+    # off the leg (cross-track) and along it (along-track), km
+    off = math.radians(course(o[2], o[3], lat, lon) - course(o[2], o[3], d[2], d[3]))
+    xt = math.asin(max(-1.0, min(1.0, math.sin(from_o / R_KM) * math.sin(off)))) * R_KM
+    along = math.acos(max(-1.0, min(1.0, math.cos(from_o / R_KM) / max(1e-9, math.cos(xt / R_KM))))) * R_KM
+    if math.cos(off) < 0:
+        along = -along
+    if not -FIT_ENDS_KM <= along <= leg + FIT_ENDS_KM:
+        return False
+    if abs(xt) > max(FIT_XT_MIN_NM, min(FIT_XT_MAX_NM, FIT_XT_SHARE * leg / NM_KM)) * NM_KM:
+        return False
+    if to_d > FIT_OVER_KM and angle_off(track, course(lat, lon, d[2], d[3])) > FIT_TRACK:
+        return False
+    near_d, near_o = to_d <= FIT_NEAR_KM, from_o <= FIT_NEAR_KM
+    if not (near_d or near_o):
+        return True
+    if vs is None:
+        return False
+    if near_d and vs <= FIT_VS and _alt_fits(alt, to_d / NM_KM) and (
+            to_d <= FIT_OVER_KM or angle_off(track, course(lat, lon, d[2], d[3])) <= FIT_IN_TRACK):
+        return True   # on its way down to the destination
+    if near_o and vs >= -FIT_VS and _alt_fits(alt, from_o / NM_KM) and (
+            from_o <= FIT_OVER_KM or angle_off(track, (course(lat, lon, o[2], o[3]) + 180) % 360) <= FIT_OUT_TRACK):
+        return True   # on its way up from the origin
+    return False
+
+
+def route_fit(p, places):
+    """The leg (origin, destination) of a route (its airports in order, each
+    (code, city, lat, lon)) the plane fits, or None (route_fit, above)."""
+    lat, lon, track, alt = num(p.get("lat")), num(p.get("lon")), num(p.get("track")), num(p.get("alt_baro"))
+    if lat is None or lon is None or track is None or alt is None:
+        return None
+    vs = num(p.get("baro_rate"))
+    if vs is None:
+        vs = num(p.get("geom_rate"))
+    fits = [(places[i], places[i + 1]) for i in range(len(places) - 1)
+            if places[i][0] != places[i + 1][0] and leg_fits(lat, lon, track, alt, vs, places[i], places[i + 1])]
+    if len({(o[0], d[0]) for o, d in fits}) != 1:
+        return None
+    return fits[0]
+
+
+class Routes:
+    """Where each airline flight comes from and where it is going (see the
+    section above). The list asks attach(), which reads only what is in
+    memory; a thread of its own (run) reads the Moncton board and fetches
+    the standing data files, so neither ever holds a push back.
+
+    The files are kept in folder (vrs/ in the state folder) with index.json,
+    which says when each was fetched: a file is fetched only while a plane
+    heard needs it (the routes file of an airline heard, the airports file of
+    an airport on its route), at most one download every 10 s, again after a
+    week, and after 30 minutes when a download failed (the copy before it is
+    kept). A routes file GitHub does not have (404) means the operator has no
+    routes: none is shown, and it is asked about again after a week."""
+
+    def __init__(self, folder, base=None, log=None):
+        self.folder = folder
+        self.base = base
+        self.log = log
+        self.lock = threading.Lock()
+        self.wake = threading.Event()
+        self.index = {}
+        self.routes = collections.OrderedDict()     # airline -> {callsign: codes}, None: no file
+        self.airports = collections.OrderedDict()   # prefix -> {code: (shown, city, lat, lon)}
+        self.iata = {}                              # IATA code -> [(prefix, code)]
+        self.need = []
+        self.board = None
+        self.board_at = None
+        self.board_tried = -math.inf
+        self.heard_at = -math.inf
+        self.last_download = -math.inf
+        if folder:
+            try:
+                os.makedirs(folder, exist_ok=True)
+            except OSError:
+                self.folder = None
+            got = read_json(os.path.join(folder, "index.json")) if self.folder else None
+            if isinstance(got, dict):
+                for name, e in got.items():
+                    if isinstance(name, str) and re.fullmatch(r"(routes/[A-Z]{3}|airports/[A-Z0-9]{2})", name) and isinstance(e, dict):
+                        self.index[name] = {"got": e.get("got") if e.get("got") in ("ok", "none") else None,
+                                            "at": num(e.get("at")) or 0, "fail": num(e.get("fail")) or 0}
+
+    def say(self, topic, msg):
+        if self.log:
+            self.log.state(topic, msg)
+
+    # -- what the list asks (the push loop: memory only, never the network) --
+
+    def place(self, code):
+        """(shown code, city, lat, lon) of an airport by its standing data
+        code, None while its file is not read, False when nobody has it."""
+        prefix = code[:2]
+        with self.lock:
+            table = self.airports.get(prefix)
+            if table is not None:
+                self.airports.move_to_end(prefix)
+                return table.get(code, False)
+        return False if (self.index.get("airports/" + prefix) or {}).get("got") == "none" else None
+
+    def place_iata(self, iata, city):
+        """(code, city, lat, lon) of an airport the Moncton board names by its
+        IATA code: from the standing data files read, else the board's own
+        city with no position."""
+        with self.lock:
+            found = self.iata.get(iata) or []
+        if len(found) == 1:
+            prefix, code = found[0]
+            with self.lock:
+                row = (self.airports.get(prefix) or {}).get(code)
+            if row:
+                return (iata, row[1], row[2], row[3])
+        return (iata, city or iata, None, None)
+
+    def board_route(self, cs, now, need):
+        with self.lock:
+            rows = self.board if self.board_at is not None and now - self.board_at <= BOARD_FRESH else None
+        hit = board_match(cs, rows, now) if rows else None
+        if not hit:
+            return None
+        kind, r = hit
+        other = self.place_iata(r["other"], r["city"])
+        if r["other"].startswith("Y"):
+            need.append("airports/CY")   # a Canadian airport: Yxx is CYxx
+        return (other, HOME, "b") if kind == "arr" else (HOME, other, "b")
+
+    def usual_route(self, p, cs, need):
+        airline = cs[:3]
+        need.append("routes/" + airline)
+        with self.lock:
+            table = self.routes.get(airline, False)
+            if table:
+                self.routes.move_to_end(airline)
+        codes = table.get(vrs_callsign(cs)) if table else None
+        if not codes:
+            return None
+        places = []
+        for code in codes:
+            need.append("airports/" + code[:2])   # read, or fetched again after a week
+            places.append(self.place(code))
+        if any(x is None for x in places):
+            return None   # not all of its airports known yet
+        if any(x is False for x in places):
+            return None   # an airport nobody has: the route cannot be checked
+        leg = route_fit(p, places)
+        return (leg[0], leg[1], "u") if leg else None
+
+    def attach(self, snap, now):
+        """Adds rt to the airline flights of the list that have a route, and
+        the airports they use; rt and rtc (the cities) to the planes heard
+        without a position, from the Moncton board only."""
+        need, used, heard = [], {}, False
+        for p in snap.get("aircraft") or []:
+            cs = airline_callsign(p)
+            if not cs:
+                continue
+            heard = True
+            got = self.board_route(cs, now, need) or self.usual_route(p, cs, need)
+            if got:
+                o, d, kind = got
+                p["rt"] = [o[0], d[0], kind]
+                for x in (o, d):
+                    used[x[0]] = [x[1]] if x[2] is None else [x[1], round(x[2], 2), round(x[3], 2)]
+        for p in snap.get("unplaced") or []:
+            cs = airline_callsign(p)
+            if not cs:
+                continue
+            heard = True
+            got = self.board_route(cs, now, need)
+            if got:
+                o, d, kind = got
+                p["rt"] = [o[0], d[0], kind]
+                p["rtc"] = [o[1], d[1]]
+        if used:
+            snap["airports"] = used
+        order = [n for n in need if n.startswith("routes/")] + [n for n in need if n.startswith("airports/")]
+        with self.lock:
+            self.need = list(dict.fromkeys(order))
+            if heard:
+                self.heard_at = now
+        if self.need or heard:
+            self.wake.set()
+
+    # -- the thread: the Moncton board and the standing data files ------------
+
+    def run(self):
+        while True:
+            try:
+                self.step(time.time())
+            except Exception:
+                pass
+            self.wake.wait(1.0)
+            self.wake.clear()
+
+    def step(self, now):
+        """One round of the thread: the board when it is due, the files on
+        disk that are needed and not read, and one download at most. Returns
+        what it did (for tests)."""
+        did = []
+        with self.lock:
+            need, heard = list(self.need), self.heard_at
+        if self.base and now - heard <= BOARD_WANT and now - self.board_tried >= BOARD_EVERY:
+            self.board_tried = now
+            self.read_board(now)
+            did.append("board")
+        for name in need:
+            if not self.loaded(name) and (self.index.get(name) or {}).get("got"):
+                self.load(name)
+        if now - self.last_download >= VRS_SPACING:
+            for name in need:
+                if self.due(name, now):
+                    self.last_download = now
+                    self.download(name, now)
+                    did.append(name)
+                    break
+        return did
+
+    def read_board(self, now):
+        got, why = {}, ""
+        for kind, path in BOARD_PATHS:
+            try:
+                status, body = board_get(self.base, path)
+            except Exception as e:
+                why = reason(e)
+                break
+            if status != 200:
+                why = "HTTP %d%s" % (status, " at " + path if status == 404 else "")
+                break
+            rows = board_rows(body.decode("utf-8", "replace")) if len(body) <= BOARD_MAX else None
+            if rows is None:
+                why = "not a list of flights"
+                break
+            got[kind] = rows
+        if len(got) == 2:
+            with self.lock:
+                self.board, self.board_at = got, now
+            self.say("board", "Moncton board: read; flights to and from Moncton take their route from it.")
+        else:
+            self.say("board", "Moncton board: not read (%s); routes come from the usual routes until it is,"
+                     " tried again in 5 min." % why)
+
+    def file_of(self, name):
+        return os.path.join(self.folder, name.replace("/", "-") + ".csv") if self.folder else None
+
+    def loaded(self, name):
+        kind, code = name.split("/", 1)
+        with self.lock:
+            return code in (self.routes if kind == "routes" else self.airports)
+
+    def due(self, name, now):
+        """Is a needed file to be downloaded now: never fetched, a week old,
+        or its copy gone; not within 30 minutes of a failed download."""
+        e = self.index.get(name) or {}
+        if e.get("fail") and now - e["fail"] < VRS_RETRY:
+            return False
+        if not e.get("got") or now - e.get("at", 0) >= VRS_REFRESH:
+            return True
+        if e["got"] == "ok":
+            return not os.path.exists(self.file_of(name)) if self.folder else not self.loaded(name)
+        return False
+
+    def keep(self, name, parsed):
+        kind, code = name.split("/", 1)
+        with self.lock:
+            if kind == "routes":
+                self.routes[code] = parsed
+                self.routes.move_to_end(code)
+                while self.folder and len(self.routes) > 1 and (
+                        len(self.routes) > VRS_KEEP_AIRLINES
+                        or sum(len(t or ()) for t in self.routes.values()) > VRS_KEEP_ROUTES):
+                    self.routes.popitem(last=False)   # read again from disk when needed
+            else:
+                self.airports[code] = parsed or {}
+                self.airports.move_to_end(code)
+                while self.folder and len(self.airports) > VRS_KEEP_AIRPORTS:
+                    self.airports.popitem(last=False)
+                iata = {}
+                for prefix, table in self.airports.items():
+                    for c, row in table.items():
+                        if row[0] != c:
+                            iata.setdefault(row[0], []).append((prefix, c))
+                self.iata = iata
+
+    def parse(self, name, text):
+        kind, code = name.split("/", 1)
+        return parse_routes(text, code) if kind == "routes" else parse_airports(text)
+
+    def load(self, name):
+        """A needed file from disk into memory (no network)."""
+        if (self.index.get(name) or {}).get("got") == "none":
+            self.keep(name, None)
+            return
+        path = self.file_of(name)
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf-8") as f:
+                parsed = self.parse(name, f.read(VRS_MAX + 1))
+        except (OSError, ValueError):
+            parsed = None
+        if parsed is None:
+            self.index.pop(name, None)   # gone or spoilt: fetched again
+        else:
+            self.keep(name, parsed)
+
+    def save_index(self):
+        if self.folder:
+            write_json(os.path.join(self.folder, "index.json"), self.index)
+
+    def download(self, name, now):
+        path = vrs_path(name)
+        e = self.index.setdefault(name, {"got": None, "at": 0, "fail": 0})
+        try:
+            status, body = vrs_get(path)
+        except Exception as x:
+            status, body, why = None, b"", reason(x)
+        else:
+            why = "HTTP %d" % status
+        if status == 404:
+            e.update(got="none", at=now, fail=0)
+            if self.folder:
+                try:
+                    os.remove(self.file_of(name))
+                except OSError:
+                    pass
+            self.keep(name, None)
+            self.save_index()
+            return
+        if status == 200:
+            text = body.decode("utf-8", "replace") if len(body) <= VRS_MAX else ""
+            parsed = self.parse(name, text) if text else None
+            if parsed is not None:
+                if self.folder:
+                    tmp = self.file_of(name) + ".tmp"
+                    try:
+                        with open(tmp, "w", encoding="utf-8") as f:
+                            f.write(text)
+                        os.replace(tmp, self.file_of(name))
+                    except OSError:
+                        pass
+                e.update(got="ok", at=now, fail=0)
+                self.keep(name, parsed)
+                self.save_index()
+                self.say("vrs", "Routes: %s fetched from the VRS standing data." % path)
+                return
+            why = "too large" if len(body) > VRS_MAX else "not the file expected"
+        e["fail"] = now
+        self.save_index()
+        self.say("vrs", "Routes: %s could not be fetched (%s); tried again in 30 min." % (path, why))
+
+
+def drop_routes(snap):
+    """The routes out of a list (the first thing left out of one too large)."""
+    snap.pop("airports", None)
+    for p in (snap.get("aircraft") or []) + (snap.get("unplaced") or []):
+        p.pop("rt", None)
+        p.pop("rtc", None)
+
+
 def encode(snap):
+    """The list as sent, under PUSH_MAX: when it is over, the routes are
+    left out first, then the planes with no position, then planes."""
     body = json.dumps(snap, separators=(",", ":"), allow_nan=False).encode()
+    if len(body) > PUSH_MAX and ("airports" in snap or any(
+            "rt" in p for p in snap.get("aircraft", []) + snap.get("unplaced", []))):
+        drop_routes(snap)
+        body = json.dumps(snap, separators=(",", ":"), allow_nan=False).encode()
     if len(body) > PUSH_MAX and "unplaced" in snap:
         del snap["unplaced"]
         body = json.dumps(snap, separators=(",", ":"), allow_nan=False).encode()
@@ -818,7 +1631,9 @@ def run(base, key):
     rate = Rate()
     page = Page(PAGE)
     log = Log()
+    routes = Routes(state_path("vrs"), base, log)
     threading.Thread(target=lookups.run, daemon=True).start()
+    threading.Thread(target=routes.run, daemon=True).start()
     print("Sending to %s (key sha256 %s...)." % (base, hashlib.sha256(key.encode()).hexdigest()[:8]), flush=True)
     backoff = 0
     me = False
@@ -841,6 +1656,10 @@ def run(base, key):
                 snap["unplaced"] = unplaced(data, now, [p["hex"] for p in snap["aircraft"]], lookups.fields, reach)
             for p in snap["aircraft"] + snap.get("unplaced", []):
                 lookups.ask(p["hex"], now)
+            try:
+                routes.attach(snap, now)
+            except Exception:
+                drop_routes(snap)   # a route is never worth a list
             status, answer = send("POST", base + "/rx/push", key, encode(snap), "application/json")
             if status != 200:
                 raise Refused(status)

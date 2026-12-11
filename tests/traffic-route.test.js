@@ -528,19 +528,21 @@ test('privacy: never the address, registration, owner, squawk, emergency, signal
   await onClock(async () => {
     const p = inbound(8, 240, 2500, {
       hex: 'abc123', flight: 'PVL923', info: { reg: 'C-GPVX', type: 'DHC-8 402 NG', owner: 'Some Airline Owner Ltd' },
-      extra: { squawk: '7700', emergency: 'general', rssi: -21.4, r_dst: 12.345, r_dir: 211.2, messages: 4242, seen: 0.2 },
+      extra: { squawk: '7700', emergency: 'general', rssi: -21.4, r_dst: 12.345, r_dir: 211.2, messages: 4242, seen: 0.2, rt: ['YYZ', 'YQM', 'u'] },
     });
     const gaPlane = plane({ km: 15, brg: 100, alt: 3500, trk: 190, hex: 'abc124', flight: 'CGQQZ', cat: 'A1',
       info: { reg: 'C-GQQZ', type: 'Cessna 172S', owner: 'Private owner' } });
     const { env, bucket, ctx } = setup();
-    bucket.seed(snap([p, gaPlane], { receiver: 'on', lat: 46.0001, lon: -64.0001, heard: 9, nopos: 3, rate: 31.5 }));
+    // (with the routes the map is sent: the screen never carries them)
+    bucket.seed(snap([p, gaPlane], { receiver: 'on', lat: 46.0001, lon: -64.0001, heard: 9, nopos: 3, rate: 31.5,
+      airports: { YYZ: ['Toronto', 43.68, -79.63], YQM: ['Moncton', 46.11, -64.68] } }));
     const r = await ask(env, ctx);
     const text = await r.text();
     const j = JSON.parse(text);
     assert.equal(j.planes.length, 2);
     for (const bad of ['abc123', 'abc124', 'C-GPVX', 'CGPVX', 'C-GQQZ', 'CGQQZ', 'Some Airline', 'Private', 'owner', 'general',
       'squawk', 'emergency', 'rssi', 'r_dst', 'r_dir', '12.345', '211.2', 'messages', 'receiver', 'heard', 'nopos', 'rate', 'reg', 'hex',
-      'Cessna', '46.0001', '-64.0001', 'seen', '"7700"']) {
+      'Cessna', '46.0001', '-64.0001', 'seen', '"7700"', '"rt"', 'airports', 'Toronto', 'YYZ', '43.68']) {
       assert.ok(!text.includes(bad), 'leaks ' + bad);
     }
     assert.deepEqual(Object.keys(j).sort(), ['age', 'ap', 'next', 'planes', 'st']);

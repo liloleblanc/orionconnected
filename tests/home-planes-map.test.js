@@ -716,9 +716,10 @@ const RX = path.join(ROOT, 'stream-server', 'home-pc', 'rx-push');
 const PUSHER = path.join(RX, 'bin', 'fids-rx-push');
 const PY = spawnSync('python3', ['--version'], { encoding: 'utf8' }).status === 0;
 const NEED_PY = PY ? { timeout: 60000 } : { skip: 'python3 is not installed' };
-// The fields a plane may carry, and the only keys of the list itself.
+// The fields a plane may carry (rt: its route, for an airline flight), and
+// the only keys of the list itself (airports goes with routes only).
 const KEEP = new Set(['hex', 'flight', 'lat', 'lon', 'alt_baro', 'gs', 'track', 'baro_rate', 'geom_rate', 'squawk',
-  'emergency', 'category', 'seen_pos', 'info', 'lookup']);
+  'emergency', 'category', 'seen_pos', 'info', 'lookup', 'rt']);
 // (rate, signals a minute, goes too once a whole 10-minute block is counted:
 // never from one file, so never from --trim)
 const TOP = ['aircraft', 'heard', 'nopos', 'now', 'receiver'];
@@ -962,6 +963,7 @@ test('the loop sends signals a minute once a whole block is counted, never the c
       'import contextlib, io',
       'm.AIRCRAFT, m.PAGE = sys.argv[2], sys.argv[3]',
       'm.Lookups.run = lambda self: None',
+      'm.Routes.run = lambda self: None',
       'T = 1795000200.0',
       'clock = [T + 5]',
       'def write():',
@@ -997,7 +999,7 @@ test('the loop sends signals a minute once a whole block is counted, never the c
     assert.equal(lists.length, 50, 'every 30 s from 5 s to 1,475 s');
     for (const [i, b] of got.entries()) {
       assert.doesNotMatch(b, /messages/, 'list ' + i + ': never the counter, never a plane count');
-      assert.ok(Object.keys(lists[i]).every((k) => TOP.includes(k) || k === 'rate'), 'list ' + i + ': ' + Object.keys(lists[i]));
+      assert.ok(Object.keys(lists[i]).every((k) => TOP.includes(k) || k === 'rate' || k === 'airports'), 'list ' + i + ': ' + Object.keys(lists[i]));
       for (const a of lists[i].aircraft) for (const k of Object.keys(a)) assert.ok(KEEP.has(k), 'list ' + i + ': ' + k);
     }
     const at = (l) => Math.round(l.now - 1795000200);
@@ -1020,6 +1022,7 @@ test('the sender sends the page, then the list; sleeps the pace it is told; back
       'import contextlib, io, urllib.error',
       'm.AIRCRAFT, m.PAGE = sys.argv[2], sys.argv[3]',
       'm.Lookups.run = lambda self: None',
+      'm.Routes.run = lambda self: None',
       'answers = [(204, b""), (200, b\'{"pace": 3}\'), (200, b\'{"pace": 999}\'), (204, b""), (200, b"nope"), (200, b\'{"pace": 30}\'),',
       '           (503, b""), (503, b""), urllib.error.URLError("down"), (503, b""), (503, b""), (200, b\'{"pace": 0.5}\')]',
       'calls = []',
@@ -1475,6 +1478,7 @@ test('the sender adds the planes without a position only after the Worker says t
       'import contextlib, io',
       'm.AIRCRAFT, m.PAGE = sys.argv[2], sys.argv[3]',
       'm.Lookups.run = lambda self: None',
+      'm.Routes.run = lambda self: None',
       'answers = [(204, b""), (200, b\'{"pace": 3}\'), (200, b\'{"pace": 3, "me": true}\'), (200, b\'{"pace": 3, "me": true}\'),',
       '           (200, b\'{"pace": 3, "me": "yes"}\'), (200, b\'{"pace": 3, "me": true}\'), (503, b""), (200, b\'{"pace": 3}\')]',
       'calls = []',
@@ -1500,6 +1504,509 @@ test('the sender adds the planes without a position only after the Worker says t
     for (const l of got.lists.filter((x) => x.unplaced)) {
       assert.deepEqual(l.unplaced.map((p) => p.hex).sort(), ['c0007b', 'c0007c', 'c039a0']);
       assert.doesNotMatch(JSON.stringify(l.unplaced), /rssi|r_dst|r_dir|messages|"lat"|"lon"/);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ── routes: where an airline flight comes from and where it is going ──────
+// The standing data from trimmed copies of the real files (CC0), the Moncton
+// board from two recordings of the board Worker answer.
+const VRS_FX = path.join(ROOT, 'tests', 'fixtures', 'vrs-standing-data');
+const YQM_ARR = path.join(ROOT, 'tests', 'fixtures', 'yqm-worker-2026-12-07-1324-arrivals.json');
+const YQM_DEP = path.join(ROOT, 'tests', 'fixtures', 'yqm-worker-2026-12-07-1324-departures.json');
+// Python after the sender: vrs_get reads the fixture folder (sys.argv[2]; a
+// file it lacks is a 404, as on GitHub), the board is never asked unless a
+// test says so, and planes are put by distance (km) and course from an airport.
+const ROUTES_PY = [
+  'import calendar, math',
+  'FX = sys.argv[2]',
+  'got_paths = []',
+  'def vrs_get(path):',
+  '    got_paths.append(path)',
+  '    f = os.path.join(FX, *path.split("/"))',
+  '    if not os.path.isfile(f):',
+  '        return 404, b""',
+  '    with open(f, "rb") as h:',
+  '        return 200, h.read()',
+  'm.vrs_get = vrs_get',
+  'def no_board(base, path):',
+  '    raise AssertionError("the board is not asked here")',
+  'm.board_get = no_board',
+  'AP = {"YQM": (46.112202, -64.678596), "YYZ": (43.6772, -79.6306), "YHZ": (44.880798, -63.508598), "YFC": (45.8689, -66.537201),',
+  '      "YYC": (51.113899, -114.019997), "LHR": (51.4706, -0.461941), "YOW": (45.322498, -75.669197), "YYT": (47.618599, -52.7519),',
+  '      "YTZ": (43.627499, -79.396202), "BOS": (42.3643, -71.005203)}',
+  'def dest(lat, lon, km, crs):',
+  '    r = math.pi / 180',
+  '    d = km / 6371.0',
+  '    la1, lo1, b = lat * r, lon * r, crs * r',
+  '    la2 = math.asin(math.sin(la1) * math.cos(d) + math.cos(la1) * math.sin(d) * math.cos(b))',
+  '    lo2 = lo1 + math.atan2(math.sin(b) * math.sin(d) * math.cos(la1), math.cos(d) - math.sin(la1) * math.sin(la2))',
+  '    return la2 / r, lo2 / r',
+  'AIRLINE = {"reg": "C-FABC", "type": "A220-300", "owner": "Air Canada"}',
+  'def at_point(cs, lat, lon, alt, vs, trk, info=True, **extra):',
+  '    p = {"hex": "c0beef", "lat": round(lat, 5), "lon": round(lon, 5), "alt_baro": alt, "gs": 280, "track": round(trk, 1),',
+  '         "baro_rate": vs, "seen_pos": 0.4}',
+  '    if cs is not None:',
+  '        p["flight"] = cs',
+  '    if info is True:',
+  '        p["info"] = dict(AIRLINE)',
+  '    elif info:',
+  '        p["info"] = info',
+  '    p.update(extra)',
+  '    return p',
+  'def plane(cs, at, km, crs, alt, vs, to=None, trk=None, **kw):',
+  '    lat, lon = dest(AP[at][0], AP[at][1], km, crs)',
+  '    return at_point(cs, lat, lon, alt, vs, m.course(lat, lon, *AP[to]) if trk is None else trk, **kw)',
+  'def ready(rt, cs_list, t=1000.0):',
+  '    for i in range(60):   # heard every 10 s: one download each time, until all it needs is read',
+  '        rt.attach({"aircraft": [plane(cs, "YQM", 300, 270, 35000, 0, trk=90) for cs in cs_list]}, t)',
+  '        rt.step(t)',
+  '        t += 10',
+  '    return t',
+  'def route(rt, p, t):',
+  '    snap = {"aircraft": [p]}',
+  '    rt.attach(snap, t)',
+  '    return [p.get("rt"), snap.get("airports")]',
+].join('\n');
+const routesPy = (code, args) => python(ROUTES_PY + '\n' + code, [VRS_FX].concat(args || []));
+
+test('routes: the sender names a board row by the callsigns the boards use (fids-core.js tables and rules, traffic.js windows)', NEED_PY, () => {
+  const core = rd('fids-current/js/fids-core.js');
+  const at = core.indexOf('const CALLSIGN_TO_IATA = {');
+  const table = core.slice(at, core.indexOf('\n};', at) + 3).replace('const CALLSIGN_TO_IATA', 'var CALLSIGN_TO_IATA');
+  const fam = core.match(/^var _CS_REGIONAL_FAM = \{[^\n]*\};$/m)[0];
+  const from = core.indexOf('var _IATA_TO_CALLSIGN = (function');
+  const fns = core.slice(from, core.indexOf('\n// Is a callsign heard by a feed this flight', from));
+  assert.match(fns, /function _icaoCallsign\(s\)[\s\S]*var _OP_SHORT_CS = \{[^}]*\};\nfunction _operatorCallsigns\(opCode, flightNo\)/);
+  const J = {};
+  vm.runInNewContext(table + '\n' + fam + '\n' + fns, J);
+  const plain = (o) => JSON.parse(JSON.stringify(o));
+  const OPS = [['QK', 'AC8806'], ['QK', 'AC7894'], ['QK', 'AC1986'], ['QK', 'AC806'], ['QK', 'AC8006'], ['RV', 'AC1986'], ['AC', 'AC1986'],
+    ['JZA', 'AC8542'], ['PB', 'AC923'], ['WR', 'WS3101'], ['P3', 'PD2293'], ['', 'AC1'], ['QK', 'ACX1'], ['QK', 'AC12345'], ['QK', 'ac 8806']];
+  const ICAO = ['WS812', 'ac 648', 'B61234', 'PD2293', 'XX123', 'AC1986A', 'PB923', '9E3301', ''];
+  const ROWS = [['AC1986', 'AC'], ['AC8806', 'AC'], ['AC7894', 'AC'], ['PB923', 'PB'], ['PD2293', 'PD'], ['WS812', 'WS'], ['TS5013', 'TS'],
+    ['UA1234', 'UA'], ['AA4567', 'AA'], ['DL5001', 'DL']];
+  // traffic.js rowCallsigns, for a row with no operator resolved for it and no callsign heard by a feed (as every Moncton row)
+  const jsRow = ([flight, airline]) => {
+    const out = [];
+    const add = (c) => { c = String(c || '').toUpperCase().replace(/\s+/g, ''); if (c && !out.includes(c)) out.push(c); };
+    for (const k in J._CS_REGIONAL_FAM) if (J._CS_REGIONAL_FAM[k] === airline) J._operatorCallsigns(k, flight).forEach(add);
+    add(J._icaoCallsign(flight));
+    return out;
+  };
+  const got = python([
+    'cases = json.loads(sys.argv[2])',
+    'print(json.dumps({"table": m.CALLSIGN_TO_IATA, "back": m.IATA_TO_CALLSIGN, "fam": m.CS_REGIONAL_FAM, "short": sorted(m.OP_SHORT_CS),',
+    '    "ops": [m.operator_callsigns(o, f) for o, f in cases["ops"]], "icao": [m.icao_callsign(f) for f in cases["icao"]],',
+    '    "rows": [m.row_callsigns({"flight": f, "airline": a}) for f, a in cases["rows"]], "windows": m.BOARD_WINDOWS}))',
+  ].join('\n'), [JSON.stringify({ ops: OPS, icao: ICAO, rows: ROWS })]);
+  assert.deepEqual(got.table, plain(J.CALLSIGN_TO_IATA), 'CALLSIGN_TO_IATA, as on the boards');
+  assert.deepEqual(got.back, plain(J._IATA_TO_CALLSIGN), 'the first callsign of each code wins, as there');
+  assert.deepEqual(Object.entries(got.fam), Object.entries(plain(J._CS_REGIONAL_FAM)), 'the regional operators, in the same order');
+  assert.deepEqual(got.short, Object.keys(J._OP_SHORT_CS));
+  assert.deepEqual(got.ops, OPS.map(([o, f]) => plain(J._operatorCallsigns(o, f))));
+  assert.deepEqual(got.icao, ICAO.map((f) => J._icaoCallsign(f)));
+  assert.deepEqual(got.rows, ROWS.map(jsRow));
+  assert.deepEqual(got.rows[0], ['JZA1986', 'JZA986', 'ROU1986', 'PVL1986', 'ACA1986'], 'AC1986: Jazz whole and short, Rouge, PAL, Air Canada');
+  assert.deepEqual(got.rows[1].slice(0, 2), ['JZA806', 'JZA8806'], 'an 8000 number: the Jazz short form first');
+  // the windows of traffic.js matchRow: an arrival 30 min before to 75 after, a departure 60 before to 20 after
+  assert.match(rd('fids-current/js/traffic.js'), /var lo = kind === 'arr' \? 30 : 60, hi = kind === 'arr' \? 75 : 20;/);
+  assert.deepEqual(got.windows, { arr: [1800, 4500], dep: [3600, 1200] });
+});
+
+test('routes from the Moncton board: the one row a callsign flies near its time, the revised time first, never a remembered row', NEED_PY, () => {
+  const CASES = [
+    ['POE2293', [7, 13, 24], ['arr', 'PD2293', 'YTZ', 'Toronto City'], 'an arrival: its origin'],
+    ['POE2293', [7, 12, 5], null, '76 min ahead'],
+    ['POE2293', [7, 12, 7], ['arr', 'PD2293', 'YTZ', 'Toronto City'], '74 min ahead'],
+    ['POE2293', [7, 13, 50], ['arr', 'PD2293', 'YTZ', 'Toronto City'], '29 min ago'],
+    ['POE2293', [7, 13, 52], null, '31 min ago'],
+    ['POE2370', [7, 13, 24], null, 'a departure 36 min ahead'],
+    ['POE2370', [7, 13, 41], ['dep', 'PD2370', 'YOW', 'Ottawa'], 'a departure 19 min ahead: its destination'],
+    ['POE2370', [7, 14, 59], ['dep', 'PD2370', 'YOW', 'Ottawa'], '59 min ago'],
+    ['POE2370', [7, 15, 1], null, '61 min ago'],
+    ['ROU1986', [7, 23, 40], ['arr', 'AC1986', 'YYZ', 'Toronto'], 'Rouge flies AC1986'],
+    ['JZA1986', [7, 23, 40], ['arr', 'AC1986', 'YYZ', 'Toronto'], 'Jazz, whole'],
+    ['JZA986', [7, 23, 40], ['arr', 'AC1986', 'YYZ', 'Toronto'], 'Jazz, the short form'],
+    ['ACA1986', [7, 23, 40], ['arr', 'AC1986', 'YYZ', 'Toronto'], 'Air Canada itself'],
+    ['JZA894', [7, 17, 30], ['arr', 'AC7894', 'YYZ', 'Toronto'], 'AC7894 as Jazz says it'],
+    ['JZA7894', [7, 17, 30], ['arr', 'AC7894', 'YYZ', 'Toronto'], 'and whole'],
+    ['PVL923', [7, 11, 5], ['arr', 'PB923', 'YDF', 'Deer Lake'], 'landed 15 min ago, leaves in 25'],
+    ['PVL923', [7, 11, 15], null, 'its arrival and its departure both fit: two rows, no route'],
+    ['PVL923', [7, 11, 21], ['dep', 'PB923', 'YYY', 'Mont Joli'], 'landed at 10:50 (scheduled 11:00): 31 min ago, so only the departure'],
+    ['pvl 923', [7, 11, 5], ['arr', 'PB923', 'YDF', 'Deer Lake'], 'spaces and lower case'],
+    ['JZA7992', [7, 10, 15], null, 'the Dec 7 row is one the Worker only remembered'],
+    ['WJA812', [7, 13, 24], null, 'tomorrow'],
+    ['ACA648', [8, 17, 30], ['arr', 'AC648', 'YYZ', 'Toronto'], 'the next day'],
+    ['', [7, 11, 5], null, 'no callsign'],
+  ];
+  const got = python([
+    'import calendar',
+    'with open(sys.argv[2]) as f: arr = m.board_rows(f.read())',
+    'with open(sys.argv[3]) as f: dep = m.board_rows(f.read())',
+    'rows = {"arr": arr, "dep": dep}',
+    'def at(d, h, mi):',
+    '    return m.moncton_epoch(calendar.timegm((2026, 12, d, h, mi, 0)))',
+    'def hit(cs, now):',
+    '    h = m.board_match(cs, rows, now)',
+    '    return h and [h[0], h[1]["flight"], h[1]["other"], h[1]["city"]]',
+    'out = {"n": [len(arr), len(dep)], "hits": [hit(c[0], at(*c[1])) for c in json.loads(sys.argv[4])]}',
+    'pd = [r for r in arr if r["flight"] == "PD2293"][0]',
+    'out["pd"] = [pd["airline"], pd["other"], pd["cs"], pd["t"] == at(7, 13, 21)]',
+    'w = [calendar.timegm(t) for t in [(2026, 12, 7, 13, 24, 0), (2026, 7, 7, 13, 24, 0), (2026, 3, 8, 1, 59, 0), (2026, 3, 8, 3, 0, 0),',
+    '                                  (2026, 11, 1, 0, 30, 0), (2026, 11, 1, 2, 30, 0)]]',
+    'out["offset"] = [(m.moncton_epoch(x) - x) / 3600 for x in w]',
+    'out["summer"] = [m.atlantic_summer(x) for x in w]',
+    'out["bad"] = [m.board_rows(t) for t in ("", "nope", "{}", "[1, 2]", json.dumps({"flights": "x"}))]',
+    'print(json.dumps(out))',
+  ].join('\n'), [YQM_ARR, YQM_DEP, JSON.stringify(CASES)]);
+  assert.deepEqual(got.n, [18, 18], 'the listed rows; the remembered ones are left out, as the boards leave them out of the board');
+  CASES.forEach((c, i) => assert.deepEqual(got.hits[i], c[2], c[0] + ' at ' + c[1].join(':') + ': ' + c[3]));
+  assert.deepEqual(got.pd, ['PD', 'YTZ', ['POE2293'], true], 'the time is Moncton wall clock time, made real');
+  assert.deepEqual(got.offset, [4, 3, 4, 3, 3, 4], 'Atlantic time, summer time from the second Sunday of March to the first of November');
+  assert.deepEqual(got.summer, [false, true, false, true, true, false], 'the same rule with no time zone data on the machine');
+  assert.deepEqual(got.bad, [null, null, null, [], null]);
+});
+
+test('routes from the Moncton board: read from the Worker the list goes to, both lists, every 5 min at most, only while an airline flight is heard', NEED_PY, () => {
+  const got = routesPy([
+    'import contextlib, io, urllib.error',
+    'with open(sys.argv[3], "rb") as f: ARR = f.read()',
+    'with open(sys.argv[4], "rb") as f: DEP = f.read()',
+    'answers = {"/yqm/flights/arrivals": (200, ARR), "/yqm/flights/departures": (200, DEP)}',
+    'calls = []',
+    'def board_get(base, path):',
+    '    calls.append([round(clock[0] - T), base, path])',
+    '    a = answers[path]',
+    '    if isinstance(a, Exception):',
+    '        raise a',
+    '    return a',
+    'm.board_get = board_get',
+    'T = m.moncton_epoch(calendar.timegm((2026, 12, 7, 13, 15, 0)))',
+    'clock = [T]',
+    'out = io.StringIO()',
+    'rt = m.Routes(None, "https://push.example", m.Log())',
+    'res = {}',
+    'def go(s, cs="POE2293"):',
+    '    clock[0] = T + s',
+    '    p = plane(cs, "YQM", 30, 250, 5000, -800, "YQM") if cs else None',
+    '    snap = {"aircraft": [p] if p else []}',
+    '    rt.attach(snap, clock[0])',
+    '    rt.step(clock[0])',
+    '    rt.attach(snap, clock[0])',
+    '    return [p.get("rt"), snap.get("airports")] if p else None',
+    'with contextlib.redirect_stdout(out):',
+    '    res["first"] = go(0)',
+    '    res["later"] = go(100)',
+    '    go(300, None)',
+    '    go(710, None)',
+    '    res["quiet"] = list(calls)',
+    '    answers["/yqm/flights/arrivals"] = (404, b"")',
+    '    res["refused"] = go(1300)[0]',
+    '    go(1600)',
+    '    answers["/yqm/flights/arrivals"] = urllib.error.URLError("down")',
+    '    go(1900)',
+    '    answers["/yqm/flights/arrivals"] = (200, b"<html>")',
+    '    go(2200)',
+    '    answers["/yqm/flights/arrivals"] = (200, ARR)',
+    '    res["back"] = go(2500, "POE2370")',
+    'res["calls"] = calls',
+    'res["log"] = out.getvalue().splitlines()',
+    'print(json.dumps(res))',
+  ].join('\n'), [YQM_ARR, YQM_DEP]);
+  const both = (s) => [[s, 'https://push.example', '/yqm/flights/arrivals'], [s, 'https://push.example', '/yqm/flights/departures']];
+  assert.deepEqual(got.quiet, [...both(0), ...both(300)],
+    'both lists, from the address the list goes to; not again within 5 min; not once no airline flight was heard for 10 min');
+  assert.deepEqual(got.first, [['YTZ', 'YQM', 'b'], { YTZ: ['Toronto City'], YQM: ['Moncton', 46.11, -64.68] }],
+    'PD2293, landing at 13:21: Toronto City to Moncton (no place for it until the airports file is read)');
+  assert.deepEqual(got.later, [['YTZ', 'YQM', 'b'], { YTZ: ['Toronto', 43.63, -79.4], YQM: ['Moncton', 46.11, -64.68] }],
+    'the rows read at the start, 100 s on; placed once the airports file is read (the city as the standing data names it)');
+  assert.deepEqual(got.refused, ['YTZ', 'YQM', 'u'], 'a board not read: rows read 1,000 s before are not used, and the usual route of POE2293 fits');
+  assert.deepEqual(got.calls.map((c) => c[0]), [0, 0, 300, 300, 1300, 1600, 1900, 2200, 2500, 2500],
+    'a list that fails stops the round (the departures are not asked)');
+  assert.ok(got.calls.every((c) => c[1] === 'https://push.example'));
+  assert.deepEqual(got.back, [['YQM', 'YOW', 'b'], { YQM: ['Moncton', 46.11, -64.68], YOW: ['Ottawa', 45.32, -75.67] }], 'read again: PD2370 to Ottawa');
+  assert.deepEqual(got.log.filter((l) => l.startsWith('Moncton board')), [
+    'Moncton board: read; flights to and from Moncton take their route from it.',
+    'Moncton board: not read (HTTP 404 at /yqm/flights/arrivals); routes come from the usual routes until it is, tried again in 5 min.',
+    'Moncton board: not read (down); routes come from the usual routes until it is, tried again in 5 min.',
+    'Moncton board: not read (not a list of flights); routes come from the usual routes until it is, tried again in 5 min.',
+    'Moncton board: read; flights to and from Moncton take their route from it.',
+  ], 'a line when it changes, not one a read');
+});
+
+test('routes: a usual route only when the plane fits it; a stale "Toronto to Moncton" on a plane bound for Halifax or Fredericton gets none', NEED_PY, () => {
+  const got = routesPy([
+    'rt = m.Routes(None)',
+    't = ready(rt, ["ACA648", "ACA850", "ACA649", "PVL923", "JZA542"])',
+    'def case(cs, at, km, crs, alt, vs, to=None, trk=None):',
+    '    return route(rt, plane(cs, at, km, crs, alt, vs, to, trk), t)',
+    'd = m.gc_km(*AP["YYC"], *AP["LHR"])',
+    'la, lo = dest(*AP["YYC"], d * 0.4, m.course(*AP["YYC"], *AP["LHR"]))',
+    'mid = m.gc_km(*AP["YTZ"], *AP["BOS"]) / 2',
+    'lb, ob = dest(*AP["YTZ"], mid, m.course(*AP["YTZ"], *AP["BOS"]))',
+    'out = {',
+    '    "final": case("ACA648", "YQM", 60, 255, 9000, -1200, "YQM"),',
+    '    "far": case("ACA648", "YQM", 400, 262, 35000, 0, "YQM"),',
+    '    "halifax": case("ACA648", "YHZ", 50, 315, 8000, -1200, "YHZ"),',
+    '    "fredericton": case("ACA648", "YFC", 20, 262, 5000, -1000, "YFC"),',
+    '    "climbing": case("ACA648", "YQM", 60, 255, 9000, 2500, "YQM"),',
+    '    "high": case("ACA648", "YQM", 40, 255, 21000, -1500, "YQM"),',
+    '    "astray": case("ACA648", "YQM", 60, 255, 9000, -1200, trk=170),',
+    '    "past": case("ACA648", "YQM", 40, 75, 6000, -800, trk=75),',
+    '    "ground": case("ACA648", "YQM", 1, 240, "ground", 0, trk=240),',
+    '    "norate": case("ACA648", "YQM", 60, 255, 9000, None, "YQM"),',
+    '    "atlantic": route(rt, at_point("ACA850", la, lo, 37000, 0, m.course(la, lo, *AP["LHR"])), t),',
+    '    "nb": route(rt, at_point("ACA850", 46.5, -66.0, 37000, 0, 60), t),',
+    '    "climbout": case("ACA649", "YQM", 30, 262, 7000, 2000, "YYZ"),',
+    '    "pvl_in": case("PVL923", "YQM", 40, 70, 7000, -900, "YQM"),',
+    '    "pvl_out": case("PVL923", "YQM", 40, 265, 7000, 1500, "YOW"),',
+    '    "pvl_over": case("PVL923", "YQM", 1, 265, 2500, 0, trk=265),',
+    '    "border": route(rt, at_point("JZA542", lb, ob, 25000, 0, m.course(lb, ob, *AP["BOS"])), t),',
+    '}',
+    'print(json.dumps(out))',
+  ].join('\n'));
+  const TO_YQM = [['YYZ', 'YQM', 'u'], { YYZ: ['Toronto', 43.68, -79.63], YQM: ['Moncton', 46.11, -64.68] }];
+  assert.deepEqual(got.final, TO_YQM, 'ACA648 60 km out, coming down to Moncton: Toronto to Moncton');
+  assert.deepEqual(got.far, TO_YQM, 'at FL350, 400 km out');
+  assert.deepEqual(got.halifax, [null, null], 'the same number coming down to Halifax: none');
+  assert.deepEqual(got.fredericton, [null, null], 'coming down to Fredericton, on the line from Toronto: too low that far from Moncton');
+  assert.deepEqual(got.climbing, [null, null], 'climbing near its destination');
+  assert.deepEqual(got.high, [null, null], 'too high to land at Moncton from there');
+  assert.deepEqual(got.astray, [null, null], 'flying away from it');
+  assert.deepEqual(got.past, [null, null], 'past the end of the leg');
+  assert.deepEqual(got.ground, [null, null], 'on the ground');
+  assert.deepEqual(got.norate, [null, null], 'near an end with no climb rate');
+  assert.deepEqual(got.atlantic, [['YYC', 'LHR', 'u'], { YYC: ['Calgary', 51.11, -114.02], LHR: ['London', 51.47, -0.46] }],
+    'ACA850 cruising on its great circle: Calgary to London');
+  assert.deepEqual(got.nb, [null, null], 'ACA850 over New Brunswick is some 1,190 nautical miles off that great circle: not ACA850 on that route');
+  assert.deepEqual(got.climbout, [['YQM', 'YYZ', 'u'], { YQM: ['Moncton', 46.11, -64.68], YYZ: ['Toronto', 43.68, -79.63] }], 'climbing out of Moncton');
+  assert.deepEqual(got.pvl_in, [['YYT', 'YQM', 'u'], { YYT: ["St. John's", 47.62, -52.75], YQM: ['Moncton', 46.11, -64.68] }],
+    'PVL923 (St. John\'s, Moncton, Ottawa) coming down from the east: its first leg');
+  assert.deepEqual(got.pvl_out, [['YQM', 'YOW', 'u'], { YQM: ['Moncton', 46.11, -64.68], YOW: ['Ottawa', 45.32, -75.67] }], 'climbing out west: its second');
+  assert.deepEqual(got.pvl_over, [null, null], 'low over Moncton, both legs fit: none');
+  assert.deepEqual(got.border, [['YTZ', 'BOS', 'u'], { YTZ: ['Toronto', 43.63, -79.4], BOS: ['Boston', 42.36, -71.01] }], 'an ICAO file of another country');
+});
+
+test('routes: none without an airline callsign, for a business jet or military operator, an operator with no routes, a private owner or a lookup not answered', NEED_PY, () => {
+  const got = routesPy([
+    'rt = m.Routes(None)',
+    't = ready(rt, ["ACA648", "EJA648", "RCH648", "CFC648", "LXJ648", "XOJ12", "XYZ648"])',
+    'def fit(cs, **kw):',
+    '    return route(rt, plane(cs, "YQM", 60, 255, 9000, -1200, "YQM", **kw), t)[0]',
+    'out = {k: fit(cs) for k, cs in [("airline", "ACA648"), ("zeros", "ACA0648"), ("padded", "ACA648  "), ("none", None), ("mark", "CGABC"),',
+    '       ("n", "N648AC"), ("bare", "ACA"), ("long", "ACA12345"), ("iata", "AC648"), ("eja", "EJA648"), ("rch", "RCH648"),',
+    '       ("cfc", "CFC648"), ("lxj", "LXJ648"), ("xoj", "XOJ12"), ("nofile", "XYZ648")]}',
+    'out["private"] = fit("ACA648", info={"reg": "C-GQQZ", "type": "A220-300", "owner": "Private owner"})',
+    'out["pending"] = fit("ACA648", info=False)',
+    'out["unknown"] = fit("ACA648", info=False, lookup="none")',
+    'out["ownreg"] = fit("ACA648", info={"reg": "ACA-648", "type": "A220-300", "owner": ""})',
+    'out["paths"] = list(got_paths)',
+    'for i in range(100):',
+    '    rt.attach({"aircraft": [plane("XYZ648", "YQM", 60, 255, 9000, -1200, "YQM")]}, t + 30 * i)',
+    '    rt.step(t + 30 * i)',
+    'out["again"] = got_paths.count("routes/schema-01/X/XYZ-all.csv")',
+    'for i in range(3):',
+    '    w = t + 7 * 86400 + 10 * i',
+    '    rt.attach({"aircraft": [plane("XYZ648", "YQM", 60, 255, 9000, -1200, "YQM")]}, w)',
+    '    rt.step(w)',
+    'out["week"] = got_paths.count("routes/schema-01/X/XYZ-all.csv")',
+    'out["deny"] = sorted(m.NO_ROUTE_OPERATORS)',
+    'print(json.dumps(out))',
+  ].join('\n'));
+  const R = ['YYZ', 'YQM', 'u'];
+  assert.deepEqual([got.airline, got.zeros, got.padded], [R, R, R], 'an airline flight, its number with leading zeros, padded');
+  for (const k of ['none', 'mark', 'n', 'bare', 'long', 'iata']) assert.equal(got[k], null, k + ': not an airline callsign');
+  for (const k of ['eja', 'rch', 'cfc', 'lxj', 'xoj']) assert.equal(got[k], null, k + ': business jets, charter jets and air forces');
+  assert.equal(got.nofile, null, 'an operator the standing data has no routes file for');
+  assert.equal(got.private, null, 'a plane of a private owner');
+  assert.equal(got.pending, null, 'a lookup not answered yet: it could be a private owner');
+  assert.deepEqual(got.unknown, R, 'nobody knew it: an airline callsign all the same');
+  assert.equal(got.ownreg, null, 'a callsign that is its registration');
+  assert.deepEqual(got.paths.filter((p) => p.startsWith('routes/')).sort(),
+    ['routes/schema-01/A/ACA-all.csv', 'routes/schema-01/X/XYZ-all.csv'], 'the deny-listed operators are never even asked for');
+  assert.ok(got.paths.every((p) => /^(routes\/schema-01\/[A-Z]\/[A-Z]{3}-all\.csv|airports\/schema-01\/[A-Z0-9]\/[A-Z0-9]{2}\.csv)$/.test(p)), got.paths.join(' '));
+  assert.equal(got.again, 1, 'no routes file: asked once, not again within the week');
+  assert.equal(got.week, 2, 'asked again a week on');
+  for (const code of ['EJA', 'LXJ', 'XOJ', 'JTL', 'TWY', 'VJT', 'CFC', 'RCH', 'CNV', 'PAT', 'RRR', 'CTM', 'GAF', 'NAF', 'FAF', 'ASY', 'BOX']) {
+    assert.ok(got.deny.includes(code), code);
+  }
+});
+
+test('routes: the standing data files, one download every 10 s at most, kept on disk, again after a week, 30 min after a failure', NEED_PY, () => {
+  const got = routesPy([
+    'import tempfile',
+    'folder = os.path.join(tempfile.mkdtemp(), "vrs")',
+    'asked = []',
+    'fail = {}',
+    'def vrs_get2(path):',
+    '    asked.append([clock[0], path])',
+    '    how = fail.get(path)',
+    '    if how == "503":',
+    '        return 503, b""',
+    '    if how == "raise":',
+    '        raise OSError("no network")',
+    '    return vrs_get(path)',
+    'm.vrs_get = vrs_get2',
+    'clock = [5000.0]',
+    'def run(rt, secs, cs_list):',
+    '    end = clock[0] + secs',
+    '    while True:',
+    '        snap = {"aircraft": [plane(cs, "YQM", 60, 255, 9000, -1200, "YQM") for cs in cs_list]}',
+    '        rt.attach(snap, clock[0])',
+    '        if clock[0] >= end:',
+    '            return [p.get("rt") for p in snap["aircraft"]]',
+    '        rt.step(clock[0])',
+    '        clock[0] += 1',
+    'def took(since):',
+    '    return [[round(a - since), p] for a, p in asked]',
+    'out = {}',
+    'rt = m.Routes(folder)',
+    'out["first"] = run(rt, 60, ["ACA648", "ROU1986"])',
+    'out["asked"] = took(5000)',
+    'out["files"] = sorted(os.listdir(folder))',
+    'with open(os.path.join(folder, "index.json")) as f:',
+    '    out["index"] = json.load(f)',
+    'asked.clear()',
+    'out["restart"] = run(m.Routes(folder), 30, ["ACA648", "ROU1986"])',
+    'out["restart_asked"] = len(asked)',
+    'with open(os.path.join(folder, "routes-ROU.csv"), "w") as f:',
+    '    f.write("not,the,file\\n")',
+    'asked.clear()',
+    'rt = m.Routes(folder)',
+    'out["spoilt"] = run(rt, 30, ["ROU1986"])',
+    'out["spoilt_asked"] = [p for a, p in asked]',
+    'asked.clear()',
+    'clock[0] = 5000 + 7 * 86400 + 100',
+    'start = clock[0]',
+    'out["week"] = run(rt, 60, ["ACA648"])',
+    'out["week_asked"] = took(start)',
+    'asked.clear()',
+    'clock[0] += 7 * 86400',
+    'start = clock[0]',
+    'fail["routes/schema-01/A/ACA-all.csv"] = "503"',
+    'out["failing"] = run(rt, 1900, ["ACA648"])',
+    'fail["routes/schema-01/A/ACA-all.csv"] = "raise"',
+    'run(rt, 1800, ["ACA648"])',
+    'fail.clear()',
+    'out["mended"] = run(rt, 1900, ["ACA648"])',
+    'out["fail_asked"] = took(start)',
+    'with open(os.path.join(folder, "index.json")) as f:',
+    '    out["index_after"] = json.load(f)["routes/ACA"]',
+    'out["start"] = start',
+    'asked.clear()',
+    'run(rt, 600, ["TEST12"])',
+    'out["unheard"] = len(asked)',
+    'print(json.dumps(out))',
+  ].join('\n'));
+  const R = ['YYZ', 'YQM', 'u'];
+  assert.deepEqual(got.first, [R, R], 'ACA648 and ROU1986, Toronto to Moncton, within a minute');
+  assert.deepEqual(got.asked, [[0, 'routes/schema-01/A/ACA-all.csv'], [10, 'routes/schema-01/R/ROU-all.csv'], [20, 'airports/schema-01/C/CY.csv']],
+    'the routes files of the airlines heard, then the airports file of their airports: one every 10 s');
+  assert.deepEqual(got.files, ['airports-CY.csv', 'index.json', 'routes-ACA.csv', 'routes-ROU.csv']);
+  assert.deepEqual(got.index, { 'routes/ACA': { got: 'ok', at: 5000, fail: 0 }, 'routes/ROU': { got: 'ok', at: 5010, fail: 0 },
+    'airports/CY': { got: 'ok', at: 5020, fail: 0 } });
+  assert.deepEqual(got.restart, [R, R], 'after a restart, from the disk');
+  assert.equal(got.restart_asked, 0, 'with no download');
+  assert.deepEqual(got.spoilt, [R]);
+  assert.deepEqual(got.spoilt_asked, ['routes/schema-01/R/ROU-all.csv'], 'a spoilt copy is fetched again');
+  assert.deepEqual(got.week, [R]);
+  assert.deepEqual(got.week_asked, [[0, 'routes/schema-01/A/ACA-all.csv'], [10, 'airports/schema-01/C/CY.csv']],
+    'a week on, the files still needed, one every 10 s (ROU, not heard, is left as it is)');
+  assert.deepEqual(got.failing, [R], 'a failed refresh keeps the copy before it');
+  assert.deepEqual(got.fail_asked.filter((a) => a[1] === 'routes/schema-01/A/ACA-all.csv').map((a) => a[0]), [0, 1800, 3600, 5400],
+    'tried again 30 min after each failure (an HTTP error, an HTTP error, no network), then fetched');
+  assert.deepEqual(got.fail_asked.filter((a) => a[1] !== 'routes/schema-01/A/ACA-all.csv'), [[10, 'airports/schema-01/C/CY.csv']]);
+  assert.deepEqual(got.mended, [R]);
+  assert.deepEqual(got.index_after, { got: 'ok', at: got.start + 5400, fail: 0 });
+  assert.equal(got.unheard, 0, 'nothing is fetched while no airline flight is heard');
+});
+
+test('routes: a list over 256 KB leaves the routes out first, then the planes with no position, then planes', NEED_PY, () => {
+  const got = python([
+    'out = {}',
+    'def snap(n, airports, extra=""):',
+    '    s = {"now": 1.0, "receiver": "on", "nopos": 1, "heard": 1, "aircraft": [], "unplaced": [',
+    '        {"hex": "c0aaaa", "flight": "ACA1986", "rt": ["YYZ", "YQM", "b"], "rtc": ["Toronto", "Moncton"]}]}',
+    '    for i in range(n):',
+    '        s["aircraft"].append({"hex": "%06x" % i, "flight": "ACA%d" % i, "lat": 46.0, "lon": -64.0, "seen_pos": 1.0,',
+    '                              "rt": ["YYZ", "YQM", "u"], "info": {"reg": "C-F" + extra, "type": "", "owner": ""}})',
+    '    s["airports"] = {"%04d" % i: ["x" * 40, 45.0, -64.0] for i in range(airports)}',
+    '    return s',
+    'for name, s in [("small", snap(10, 2)), ("routes", snap(300, 4000)), ("all", snap(2500, 10, "x" * 60))]:',
+    '    body = m.encode(s)',
+    '    d = json.loads(body)',
+    '    out[name] = {"size": len(body), "airports": "airports" in d, "rt": sum("rt" in a for a in d["aircraft"] + d.get("unplaced", [])),',
+    '                 "rtc": sum("rtc" in a for a in d.get("unplaced", [])), "unplaced": "unplaced" in d, "planes": len(d["aircraft"])}',
+    'out["max"] = m.PUSH_MAX',
+    'print(json.dumps(out))',
+  ].join('\n'));
+  assert.equal(got.max, 256 * 1024);
+  assert.deepEqual(got.small, Object.assign({}, got.small, { airports: true, rt: 11, rtc: 1, unplaced: true, planes: 10 }), 'under the cap: as it is');
+  assert.ok(got.routes.size <= got.max);
+  assert.deepEqual(Object.assign({}, got.routes, { size: 0 }), { size: 0, airports: false, rt: 0, rtc: 0, unplaced: true, planes: 300 },
+    'over it with the routes: the routes go, and nothing else');
+  assert.ok(got.all.size <= got.max);
+  assert.equal(got.all.airports || got.all.rt || got.all.unplaced, false, 'over it without them: the routes, then the private list');
+  assert.ok(got.all.planes < 2500 && got.all.planes > 1000, 'then planes, a quarter at a time');
+});
+
+test('routes: the push never waits for the board or a download (a thread of their own); the list keeps its fields', NEED_PY, () => {
+  const dir = tmpdir();
+  try {
+    const aircraft = path.join(dir, 'aircraft.json');
+    const page = path.join(dir, 'planes.html');
+    const data = FIXTURE(Date.now() / 1000);
+    data.aircraft.push({ hex: 'c0beef', type: 'adsb_icao', flight: 'ACA648  ', lat: 46.2, lon: -65.4, alt_baro: 9000, gs: 250, track: 75,
+      baro_rate: -1200, seen_pos: 0.5, seen: 0.2, rssi: -12 });
+    fs.writeFileSync(aircraft, JSON.stringify(data));
+    fs.writeFileSync(page, '<!doctype html><title>Planes over Moncton</title>');
+    const got = python([
+      'import contextlib, io, threading',
+      'm.AIRCRAFT, m.PAGE = sys.argv[2], sys.argv[3]',
+      'm.Lookups.run = lambda self: None',
+      'm.Lookups.fields = lambda self, hx: {"info": {"reg": "C-FABC", "type": "A220-300", "owner": "Air Canada"}}',
+      'entered = threading.Event()',
+      'hold = threading.Event()',
+      'asked = []',
+      'def stuck(*a):',
+      '    asked.append(list(a))',
+      '    entered.set()',
+      '    hold.wait()',
+      '    return 404, b""',
+      'm.vrs_get = stuck',
+      'm.board_get = stuck',
+      'lists = []',
+      'def send(method, url, key, body=None, ctype=None):',
+      '    if method == "PUT":',
+      '        return 204, b""',
+      '    lists.append(json.loads(body))',
+      '    return 200, b\'{"pace": 30}\'',
+      'm.send = send',
+      'sleeps = []',
+      'def sleep(s):',
+      '    sleeps.append(s)',
+      '    if len(sleeps) == 1:',
+      '        entered.wait(10)',
+      '    if len(sleeps) == 6:',
+      '        raise KeyboardInterrupt',
+      'm.time.sleep = sleep',
+      'with contextlib.redirect_stdout(io.StringIO()):',
+      '    try:',
+      '        m.run("https://push.example", "stand-in-key")',
+      '    except KeyboardInterrupt:',
+      '        pass',
+      'print(json.dumps({"lists": lists, "entered": entered.is_set(), "asked": asked}))',
+    ].join('\n'), [aircraft, page]);
+    assert.equal(got.entered, true, 'the routes thread went to the board, and is still waiting for it');
+    assert.deepEqual(got.asked, [['https://push.example', '/yqm/flights/arrivals']], 'the board of the Worker the list goes to');
+    assert.equal(got.lists.length, 6, 'every push went out meanwhile');
+    for (const l of got.lists) {
+      assert.ok(Object.keys(l).every((k) => TOP.includes(k) || k === 'airports'), Object.keys(l).join());
+      for (const a of l.aircraft) for (const k of Object.keys(a)) assert.ok(KEEP.has(k), k);
+      assert.ok(l.aircraft.some((a) => a.flight === 'ACA648' && !('rt' in a)), 'no route yet: nothing read');
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -1568,11 +2075,23 @@ test('the hexdb key helper reads the key hidden and keeps it root only in the cr
   assert.match(ins, /install -m 0755 "\$SRC\/bin\/set-hexdb-key" \/usr\/local\/sbin\/set-hexdb-key/);
 });
 
-test('the sender asks only the Worker, hexdb.io and the Canadian register: no flight provider, no proxy route', () => {
+test('the sender asks only the Worker, hexdb.io, the Canadian register and the VRS standing data: no flight provider, no proxy route', () => {
   const src = fs.readFileSync(PUSHER, 'utf8');
   assert.match(src.split('\n')[0], /^#!\/usr\/bin\/python3 -I$/);
   const hosts = [...src.matchAll(/https:\/\/([a-z0-9.-]+)/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(hosts)].sort(), ['acadiecentre.orionconnected.com', 'hexdb.io', 'wwwapps.tc.gc.ca']);
+  assert.deepEqual([...new Set(hosts)].sort(), ['acadiecentre.orionconnected.com', 'hexdb.io', 'raw.githubusercontent.com', 'wwwapps.tc.gc.ca']);
+  // the two reads the routes add: the standing data, from its one repository...
+  assert.deepEqual(src.match(/https:\/\/raw\.githubusercontent\.com[^"]*/g), ['https://raw.githubusercontent.com/vradarserver/standing-data/main/']);
+  assert.match(src, /^ROUTES_SRC = "https:\/\/raw\.githubusercontent\.com\/vradarserver\/standing-data\/main\/"$/m);
+  assert.equal(src.match(/\bROUTES_SRC\b/g).length, 2, 'set once, read once (vrs_get)');
+  assert.match(src, /req = urllib\.request\.Request\(ROUTES_SRC \+ path, headers=\{"User-Agent": LOOKUP_UA\}\)/);
+  // ...and the Moncton board from the Worker the list goes to, with no key
+  assert.match(src, /^BOARD_PATHS = \(\("arr", "\/yqm\/flights\/arrivals"\), \("dep", "\/yqm\/flights\/departures"\)\)$/m);
+  assert.match(src, /req = urllib\.request\.Request\(base \+ path, headers=\{"User-Agent": UA, "Accept": "application\/json"\}\)/);
+  assert.equal(src.match(/\bboard_get\(/g).length, 2, 'defined once, called once (read_board)');
+  assert.match(src, /routes = Routes\(state_path\("vrs"\), base, log\)/, 'the address the list goes to, never another');
+  assert.doesNotMatch(src.slice(src.indexOf('def board_get('), src.indexOf('def vrs_get(')), /Authorization|key/i);
+  assert.doesNotMatch(src.slice(src.indexOf('def vrs_get('), src.indexOf('def vrs_path(')), /Authorization|X-API-Key/);
   assert.doesNotMatch(src, /fr24|flightradar|\/adsb\/|workers\.dev\//i);
   assert.doesNotMatch(src, /\br_d(?:st|ir)\b[^\n]*[:=]|'rssi'/, 'the receiver-relative fields are named in comments only');
   // the signal is read for the private view's circles (Reach), and never put in anything sent
@@ -1722,7 +2241,8 @@ test('the README says where the map is, that it is public but unlisted, and how 
 
 // ── the page (stream-server/home-pc/rx-push/planes.html) ──────────────────
 const PAGE = fs.readFileSync(path.join(RX, 'planes.html'), 'utf8');
-const CREDITS = ['https://hexdb.io', 'https://wwwapps.tc.gc.ca/saf-sec-sur/2/ccarcs-riacc/RchSimp.aspx', 'https://www.openstreetmap.org/copyright'];
+const CREDITS = ['https://hexdb.io', 'https://wwwapps.tc.gc.ca/saf-sec-sur/2/ccarcs-riacc/RchSimp.aspx', 'https://github.com/vradarserver/standing-data',
+  'https://www.openstreetmap.org/copyright'];
 
 test('the page loads nothing from another host: Leaflet, the map, the font and the planes come from the site', () => {
   assert.match(PAGE, /<title>Planes over Moncton<\/title>/);
@@ -1880,7 +2400,7 @@ function runPage(opts) {
     map: () => map,
     latLngBounds: (pts) => ({ pts, pad() { return this; } }),
     tileLayer: (url, opts) => { const t = layer({ url, opts }); lf.tiles.push(t); return t; },
-    circleMarker: (ll) => { const d = layer({ ll, bindTooltip() { return this; } }); lf.dots.push(d); return d; },
+    circleMarker: (ll, opts) => { const d = layer({ ll, opts, label: null, bindTooltip(h, o) { this.label = { html: h, opts: o }; return this; } }); lf.dots.push(d); return d; },
     polyline: (pts, opts) => {
       const t = layer({ pts: [], opts, addLatLng(p) { this.pts.push(p); }, getLatLngs() { return this.pts; }, setLatLngs(p) { this.pts = p; }, setStyle(s) { this.lineStyle = s; } });
       lf.trails.push(t);
@@ -1897,7 +2417,7 @@ function runPage(opts) {
         ll, tip: '', elem, z: 0,
         getElement: () => (layers.has(mk) ? elem : null),
         bindTooltip() { return this; },
-        on() { return this; },
+        on(t, f) { (this.handlers = this.handlers || {})[t] = f; return this; },
         setLatLng(p) { this.ll = p; return this; },
         getLatLng() { return this.ll; },
         setTooltipContent(h) { this.tip = h; return this; },
@@ -2728,11 +3248,11 @@ test('the panel leaves the list its rows on a laptop: the explanation folds into
   // the text between the tags, for comparing words (split, not a sanitiser)
   const text = (html) => html.split(/<[^>]*>/).join('').replace(/\s+/g, ' ').trim();
   const shown = text(footer.replace(folded[0], ''));
-  assert.equal(shown, 'Aircraft details: hexdb.io and Transport Canada’s Canadian Civil Aircraft Register. Map © OpenStreetMap contributors.');
+  assert.equal(shown, 'Aircraft details: hexdb.io and Transport Canada’s Canadian Civil Aircraft Register. Routes: VRS standing data (CC0). Map © OpenStreetMap contributors.');
   // what it holds: where the positions come from, the numbers, the badge, and Near me
   const about = text(folded[1]);
   for (const words of ['no MLAT', 'Heard, 24 h', 'Signals/min', '7500, 7600 or 7700', 'Near me', 'never sent, saved or shown on the map',
-    'turn it off before you share']) {
+    'turn it off before you share', 'from the Moncton airport board', 'usual route', 'Business jets, private and military planes get none']) {
     assert.ok(about.includes(words), words);
   }
   // the summary reads as a control: the muted colour (4.5:1 or more on the panel) and a focus ring
@@ -2741,4 +3261,161 @@ test('the panel leaves the list its rows on a laptop: the explanation folds into
   assert.match(css, /\nfooter summary:focus-visible \{ outline: 2px solid var\(--select\);/);
   // the list still takes what is left, and scrolls
   assert.match(css, /\n#list \{[^}]*overflow-y: auto; flex: 1; \}/);
+});
+
+// ── routes on the page ────────────────────────────────────────────────────
+const ROUTE_AIRPORTS = { YYZ: ['Toronto', 43.68, -79.63], YQM: ['Moncton', 46.11, -64.68], YTZ: ['Toronto City'] };
+const rowOf = (page, name) => page.byId.list.children.find((li) => li.querySelector('.name').textContent === name);
+const tipOf = (page, name) => page.lf.markers.find((m) => m.tip.startsWith('<b>' + name + '</b>')).tip;
+
+test('routes on the page: a line "Toronto → Moncton" under the name, the codes in its title, a tag for a usual route, the same in the label', async () => {
+  const page = runPage();
+  let server = page.now();
+  const send = (aircraft, airports) => page.answers.push(answer({ now: server / 1000, receiver: 'on', aircraft, airports }, server));
+  send([
+    { hex: 'c00001', flight: 'ACA648', lat: 46.3, lon: -65.2, alt_baro: 9000, track: 70, seen_pos: 0.5, rt: ['YYZ', 'YQM', 'u'] },
+    { hex: 'c00002', flight: 'POE2293', lat: 46.0, lon: -64.3, alt_baro: 5000, track: 250, seen_pos: 0.5, rt: ['YTZ', 'YQM', 'b'] },
+    { hex: 'c00003', flight: 'XSS1', lat: 46.1, lon: -64.1, alt_baro: 30000, seen_pos: 0.5, rt: ['ABC', 'YQM', 'u'] },
+    { hex: 'c00004', flight: 'BAD1', lat: 46.1, lon: -64.2, alt_baro: 31000, seen_pos: 0.5, rt: ['YYZ', 'YQM', 'x'] },
+    { hex: 'c00005', flight: 'BAD2', lat: 46.1, lon: -64.3, alt_baro: 32000, seen_pos: 0.5, rt: '<b>' },
+    { hex: 'c00006', flight: 'BAD3', lat: 46.1, lon: -64.4, alt_baro: 33000, seen_pos: 0.5, rt: ['<b>', 'YQM', 'u'] },
+    { hex: 'c00007', flight: 'NONE1', lat: 46.1, lon: -64.5, alt_baro: 34000, seen_pos: 0.5 },
+    { hex: 'c00008', flight: 'GONE1', lat: 46.1, lon: -64.6, alt_baro: 35000, seen_pos: 0.5, rt: ['YYZ', 'YHZ', 'u'] },
+  ], Object.assign({ ABC: ['St. John\'s & "<Co>"', 47.62, -52.75], abc: ['lower case'], XYZ: 'not a place' }, ROUTE_AIRPORTS));
+  await page.start();
+  assert.match(PAGE, /<span class="alt"><\/span><span class="route"><\/span><span class="what"><\/span>/, 'the second line of a row, as in the private view');
+  const route = (name) => rowOf(page, name).querySelector('.route');
+  assert.equal(route('ACA648').innerHTML, 'Toronto → Moncton<span class="rtag">usual route</span>');
+  assert.equal(route('ACA648').title, 'YYZ → YQM: the usual route of this flight number');
+  assert.equal(route('POE2293').innerHTML, 'Toronto City → Moncton', 'from the Moncton board: no tag');
+  assert.equal(route('POE2293').title, 'YTZ → YQM: from the Moncton airport board');
+  assert.equal(route('XSS1').innerHTML, 'St. John&#39;s &amp; &quot;&lt;Co&gt;&quot; → Moncton<span class="rtag">usual route</span>', 'a city is text, never markup');
+  for (const name of ['BAD1', 'BAD2', 'BAD3', 'NONE1']) {
+    assert.equal(route(name).innerHTML, '', name);
+    assert.equal(route(name).title, '', name);
+  }
+  assert.equal(route('GONE1').innerHTML, 'Toronto → YHZ<span class="rtag">usual route</span>', 'an airport the list does not name: its code');
+  // the label on the map: the same line
+  assert.match(tipOf(page, 'ACA648'), /<span>Toronto → Moncton · usual route<\/span>$/);
+  assert.match(tipOf(page, 'POE2293'), /<span>Toronto City → Moncton<\/span>$/);
+  assert.match(tipOf(page, 'XSS1'), /<span>St\. John&#39;s &amp; &quot;&lt;Co&gt;&quot; → Moncton · usual route<\/span>/);
+  for (const name of ['BAD1', 'NONE1']) assert.doesNotMatch(tipOf(page, name), /→/, name);
+  // the next list: a route that goes, goes from the row and the label
+  server += 3000;
+  send([{ hex: 'c00001', flight: 'ACA648', lat: 46.3, lon: -65.1, alt_baro: 8500, track: 70, seen_pos: 0.5 }]);
+  await page.next();
+  assert.equal(route('ACA648').innerHTML, '');
+  assert.doesNotMatch(tipOf(page, 'ACA648'), /→/);
+  // with an emergency, the route line before the red badge
+  server += 3000;
+  send([{ hex: 'c00001', flight: 'ACA648', lat: 46.3, lon: -65.0, alt_baro: 8000, track: 70, seen_pos: 0.5, squawk: '7700', rt: ['YYZ', 'YQM', 'b'] }],
+    ROUTE_AIRPORTS);
+  await page.next();
+  assert.match(tipOf(page, 'ACA648'), /<span>Toronto → Moncton<\/span><em>7700 emergency<\/em>$/);
+});
+
+test('routes in the private view: a plane with no position shows the route the board gave it, with the cities it was sent', async () => {
+  const page = runPage();
+  const server = page.now();
+  page.answers.push(answer({ now: server / 1000, receiver: 'on', me: true, aircraft: [], unplaced: [
+    { hex: 'c0aaaa', flight: 'ACA1986', alt_baro: 20000, seen: 2, rt: ['YYZ', 'YQM', 'b'], rtc: ['Toronto', '<Moncton>'] },
+    { hex: 'c0aaab', flight: 'POE2293', alt_baro: 12000, seen: 2, rt: ['YTZ', 'YQM', 'b'] },
+    { hex: 'c0aaac', flight: 'TEST1', alt_baro: 9000, seen: 2 },
+  ] }, server));
+  await page.start();
+  const li = (hex) => page.byId.uList.children.find((x) => x.dataset.hex === hex);
+  assert.equal(li('c0aaaa').querySelector('.route').innerHTML, 'Toronto → &lt;Moncton&gt;');
+  assert.equal(li('c0aaab').querySelector('.route').innerHTML, 'YTZ → YQM', 'no cities sent: the codes');
+  assert.equal(li('c0aaac').querySelector('.route').innerHTML, '');
+  assert.equal(page.lf.trails.filter((t) => t.opts && t.opts.dashArray).length, 0, 'nothing drawn: its position is not known');
+});
+
+test('routes on the map: a plane picked gets thin dashed great-circle lines from its origin and on to its destination, with the cities; the map never moves for them', async () => {
+  const page = runPage();
+  let server = page.now();
+  const send = (aircraft, airports) => page.answers.push(answer({ now: server / 1000, receiver: 'on', aircraft, airports: airports || ROUTE_AIRPORTS }, server));
+  const A = (extra) => Object.assign({ hex: 'c00001', flight: 'ACA648', lat: 46.3, lon: -65.2, alt_baro: 9000, track: 70, seen_pos: 0.5, rt: ['YYZ', 'YQM', 'u'] }, extra || {});
+  const B = { hex: 'c00002', flight: 'POE2293', lat: 46.0, lon: -64.3, alt_baro: 5000, track: 250, seen_pos: 0.5, rt: ['YTZ', 'YQM', 'b'] };
+  const next = async (aircraft, airports) => { server += 3000; send(aircraft, airports); await page.next(); };
+  send([A(), B]);
+  await page.start();
+  const dashed = () => page.lf.trails.filter((t) => t.opts && t.opts.dashArray && page.layers.has(t));
+  const cities = () => page.lf.dots.filter((d) => d.label && d.label.opts.className === 'apt city' && page.layers.has(d)).map((d) => d.label.html);
+  const pick = (name) => page.lf.markers.find((m) => m.tip.startsWith('<b>' + name + '</b>')).handlers.click();
+  const moved = () => [page.lf.views.length, page.lf.pans.length, page.lf.fits.length];
+  const near = (p, q) => Math.abs(p[0] - q[0]) < 1e-6 && Math.abs(p[1] - q[1]) < 1e-6;
+  assert.equal(dashed().length, 0, 'nothing until a plane is picked');
+  const still = moved();
+  pick('ACA648');
+  let [back, ahead] = dashed();
+  assert.equal(dashed().length, 2);
+  assert.ok(near(back.pts[0], [43.68, -79.63]) && near(back.pts[back.pts.length - 1], [46.3, -65.2]), 'Toronto to the plane');
+  assert.ok(near(ahead.pts[0], [46.3, -65.2]) && near(ahead.pts[ahead.pts.length - 1], [46.11, -64.68]), 'the plane to Moncton');
+  assert.ok(back.pts.length > 4, 'a curve, not a straight line');
+  const mid = back.pts[Math.floor(back.pts.length / 2)];
+  assert.ok(mid[0] > (43.68 + 46.3) / 2 + 0.1, 'bowed north, as a great circle from Toronto is');
+  for (const l of [back, ahead]) {
+    assert.ok(l.opts.weight <= 2 && l.opts.interactive === false && /\d/.test(l.opts.dashArray), 'thin, dashed, not in the way');
+  }
+  assert.deepEqual(cities(), ['Toronto', 'Moncton']);
+  const dot = page.lf.dots.find((d) => d.label && d.label.html === 'Toronto');
+  assert.deepEqual(JSON.parse(JSON.stringify(dot.ll)), [43.68, -79.63]);
+  assert.equal(dot.label.opts.className, 'apt city');
+  assert.equal(dot.label.opts.permanent, true);
+  assert.deepEqual(moved(), still, 'the map is not moved or zoomed for a route');
+  // the plane moves: the lines follow it, and nothing new is drawn
+  const layers = page.lf.trails.length + page.lf.dots.length;
+  await next([A({ lat: 46.25, lon: -65.0 }), B]);
+  [back, ahead] = dashed();
+  assert.ok(near(back.pts[back.pts.length - 1], [46.25, -65.0]) && near(ahead.pts[0], [46.25, -65.0]));
+  assert.equal(page.lf.trails.length + page.lf.dots.length, layers);
+  // its route changes: drawn anew; an end with no place gets no line and no dot
+  await next([A({ rt: ['YTZ', 'YQM', 'b'] }), B]);
+  assert.equal(dashed().length, 1, 'no line from Toronto City: the list gave no place for it');
+  assert.ok(near(dashed()[0].pts[dashed()[0].pts.length - 1], [46.11, -64.68]));
+  assert.deepEqual(cities(), ['Moncton']);
+  // its route goes: so do the lines
+  await next([A({ rt: undefined }), B]);
+  assert.deepEqual([dashed().length, cities().length], [0, 0]);
+  await next([A(), B]);
+  assert.equal(dashed().length, 2, 'and come back with it');
+  // picked again: unpicked, and the lines go
+  pick('ACA648');
+  assert.deepEqual([dashed().length, cities().length], [0, 0]);
+  // another plane: its own route only
+  pick('POE2293');
+  assert.equal(dashed().length, 1);
+  assert.deepEqual(cities(), ['Moncton']);
+  pick('ACA648');
+  assert.equal(dashed().length, 2, 'one route at a time');
+  // the plane goes: so does its route
+  await next([B]);
+  assert.deepEqual([dashed().length, cities().length], [0, 0]);
+  // a city is text in its label
+  await next([A(), B], { YYZ: ['<i>Toronto</i>', 43.68, -79.63], YQM: ['Moncton', 46.11, -64.68] });
+  pick('ACA648');
+  assert.deepEqual(cities(), ['&lt;i&gt;Toronto&lt;/i&gt;', 'Moncton']);
+  assert.deepEqual(moved(), still, 'never moved, all along');
+  // the five airports of the map are still there
+  assert.deepEqual(page.lf.dots.filter((d) => d.label.opts.className === 'apt' && page.layers.has(d)).map((d) => d.label.html),
+    ['YQM', 'YYG', 'YFC', 'YSJ', 'YHZ']);
+});
+
+test('routes go to the public map as sent, and never to the boards air traffic screen', async () => {
+  const w = await site();
+  await withStandIn(() => onClock(async () => {
+    const { env, ctx } = setup();
+    const auth = 'Bearer ' + STAND_IN;
+    const plane = { hex: 'c0507a', flight: 'ACA648', lat: 46.2, lon: -64.9, alt_baro: 6000, gs: 220, track: 75, baro_rate: -900, seen_pos: 0.5,
+      info: { reg: 'C-FABC', type: 'A220-300', owner: 'Air Canada' }, rt: ['YYZ', 'YQM', 'u'] };
+    const snap = Object.assign({}, SNAP, { now: Date.now() / 1000, aircraft: [plane],
+      airports: { YYZ: ['Toronto', 43.68, -79.63], YQM: ['Moncton', 46.11, -64.68] } });
+    let r = await w.fetch(push(snap, auth), env, ctx);
+    assert.equal(r.status, 200);
+    await r.text();
+    r = await w.fetch(get(ADSB + '/now.json'), env, ctx);
+    assert.deepEqual(await r.json(), snap, 'stored and served as sent');
+    r = await w.fetch(get('https://fids.orionconnected.com/traffic/YQM'), env, ctx);
+    assert.doesNotMatch(await r.text(), /Toronto|YYZ|"rt"|airports/);
+  }));
 });
