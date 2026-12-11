@@ -112,7 +112,7 @@ footer details p { margin: 4px 0 0; }
 .legend .ticks { display: grid; grid-template-columns: repeat(6, 40px); font: 400 10.5px/1 var(--mono); margin-top: 4px; }
 
 .plane { background: none; border: none; }
-.plane svg { width: 30px; height: 30px; display: block; transition: transform 0.9s linear; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.7)); }
+.plane svg { width: 100%; height: 100%; display: block; transition: transform 0.9s linear; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.7)); }
 .plane path { stroke: rgba(0, 0, 0, 0.6); stroke-width: 0.7; stroke-linejoin: round; }
 .plane.stale svg { opacity: 0.4; }
 .plane.sel svg { filter: drop-shadow(0 0 3px var(--select)) drop-shadow(0 0 7px var(--select)); }
@@ -129,6 +129,13 @@ footer details p { margin: 4px 0 0; }
 .leaflet-tooltip.apt { background: none; border: none; box-shadow: none; color: #9fb0c2; font: 600 11px var(--mono); letter-spacing: 0.06em; padding: 0 2px; text-shadow: 0 0 3px #000, 0 0 6px #000; }
 .leaflet-container { font-family: var(--display); background: var(--ground); }
 .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.82) contrast(0.92) saturate(0.55); }
+/* From sunrise to sunset at Moncton: the street map in its own light colours,
+   a little quieter, so the planes in their colours still stand out. */
+.day #map, .day .leaflet-container { background: #e9e6df; }
+.day .leaflet-tile-pane { filter: saturate(0.6) contrast(0.95); }
+.day .plane:not(.sel):not(.alert) svg { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.35)); }
+.day .leaflet-tooltip.apt { color: #34465a; text-shadow: 0 0 3px #fff, 0 0 6px #fff; }
+.day .leaflet-tooltip.apt.city { color: #1d2b3a; }
 .leaflet-bar a, .leaflet-bar a:hover { background: var(--raise); color: var(--ink); border-bottom-color: var(--line); }
 .leaflet-bar { border: 1px solid var(--line) !important; box-shadow: none !important; }
 .leaflet-control-attribution { background: rgba(10, 15, 21, 0.75) !important; color: var(--faint) !important; }
@@ -197,6 +204,7 @@ footer details p { margin: 4px 0 0; }
         <summary>About this map</summary>
         <p>Positions heard directly by one ADS-B receiver, from the planes themselves: no MLAT, no network feeds. A position is shown for up to 30 seconds after it was heard, and the line behind a plane is its path since this page was opened. “Heard, 24 h” counts the different planes heard in the last day, “Signals/min” the messages the receiver decodes in a minute, over 10 minutes. A red badge is a plane squawking 7500, 7600 or 7700.</p>
         <p>Under an airline flight, where it comes from and where it is going: from the Moncton airport board for a flight to or from Moncton, else the usual route of its flight number (marked “usual route”), shown only when the plane’s position, height and heading fit that route. Pick a plane to see its route drawn on the map. Business jets, private and military planes get none.</p>
+        <p>Each plane is drawn at the size of its class, as it sends it: light, small, large or heavy. The map is light from sunrise to sunset at Moncton, and dark the rest of the time.</p>
         <p>Distances are from Moncton airport (YQM). With “Near me” on, they are rough: measured from the middle of a square about 5 km across that your device says you are in, never from your exact spot, and shown in bands with no direction. Your location stays on your device: it is never sent, saved or shown on the map, and “Near me” is off again on your next visit. A screenshot or a recording of the list with it on still shows which square you are in, so turn it off before you share one.</p>
       </details>
       <p>Aircraft details: <a href="https://hexdb.io" target="_blank" rel="noopener noreferrer">hexdb.io</a> and Transport Canada’s <a href="https://wwwapps.tc.gc.ca/saf-sec-sur/2/ccarcs-riacc/RchSimp.aspx" target="_blank" rel="noopener noreferrer">Canadian Civil Aircraft Register</a>. Routes: <a href="https://github.com/vradarserver/standing-data" target="_blank" rel="noopener noreferrer">VRS standing data</a> (CC0). Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors.</p>
@@ -222,15 +230,26 @@ footer details p { margin: 4px 0 0; }
     ['YSJ', 45.3161, -65.8903],
     ['YHZ', 44.8808, -63.5086],
   ];
-  // Altitude colours, low to high, then "unknown".
+  // Altitude colours, low to high, then "unknown": the same colours a shade
+  // deeper on the light map of the day (3:1 at least against it), where the
+  // night ones would fade.
   const BINS = [
-    { below: 10000, color: '#ff9b4a' },
-    { below: 20000, color: '#f5d34f' },
-    { below: 30000, color: '#63d98f' },
-    { below: 40000, color: '#5cb3ff' },
-    { below: Infinity, color: '#c39bff' },
+    { below: 10000, color: '#ff9b4a', day: '#c9560f' },
+    { below: 20000, color: '#f5d34f', day: '#9c7a00' },
+    { below: 30000, color: '#63d98f', day: '#178a4d' },
+    { below: 40000, color: '#5cb3ff', day: '#2a78d4' },
+    { below: Infinity, color: '#c39bff', day: '#8b55d9' },
   ];
-  const UNKNOWN = '#7d8a99';
+  const UNKNOWN = '#7d8a99', UNKNOWN_DAY = '#67768a';
+  // Day or night: the sun above the horizon at Moncton (the height of its
+  // middle at sunrise and sunset, refraction and its own size counted).
+  const SUNRISE_DEG = -0.833;
+  // Each plane drawn at the size of its class (px), from the category it
+  // sends itself: A1 light, A2 small, A3 large, A4 a 757, A5 heavy, A6 fast,
+  // A7 a helicopter, B gliders, balloons, ultralights and drones. With none,
+  // from its type; with neither, the middle size.
+  const SIZE_BY_CATEGORY = { A1: 20, A2: 26, A3: 32, A4: 34, A5: 38, A6: 28, A7: 22, B1: 18, B2: 18, B4: 18, B6: 18 };
+  const SIZE_MID = 28;
   // The three squawk codes that mean trouble. Such a plane goes to the top of
   // the list with a red badge, and gets a red ring on the map.
   const EMERGENCY = { '7500': '7500 hijack', '7600': '7600 radio failure', '7700': '7700 emergency' };
@@ -262,11 +281,16 @@ footer details p { margin: 4px 0 0; }
   const uEl = $('unplaced'), uList = $('uList'), uSub = $('uSub');
 
   const scale = $('scale');
-  for (const c of [...BINS.map((b) => b.color), UNKNOWN]) {
-    const s = document.createElement('span');
-    s.style.background = c;
-    scale.appendChild(s);
+  let day = false;
+  function paintScale() {
+    scale.textContent = '';
+    for (const c of [...BINS.map((b) => (day ? b.day : b.color)), day ? UNKNOWN_DAY : UNKNOWN]) {
+      const s = document.createElement('span');
+      s.style.background = c;
+      scale.appendChild(s);
+    }
   }
+  paintScale();
 
   const map = L.map('map', { zoomSnap: 0.5, worldCopyJump: true, minZoom: 3 });
   const homeView = () => map.setView(YQM, map.getBoundsZoom(L.latLngBounds(MARITIMES)));
@@ -277,11 +301,12 @@ footer details p { margin: 4px 0 0; }
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
   }).addTo(map);
-  for (const [code, lat, lon] of AIRPORTS) {
-    L.circleMarker([lat, lon], { radius: 3.5, weight: 1.5, color: '#9fb0c2', fillColor: '#0a0f15', fillOpacity: 1, interactive: false })
-      .addTo(map)
-      .bindTooltip(code, { permanent: true, direction: 'right', offset: [5, 0], className: 'apt' });
-  }
+  // The marks of the airports and of the ends of a route: light on the dark
+  // map, dark on the light one.
+  const dotLook = () => (day ? { color: '#3d5063', fillColor: '#ffffff' } : { color: '#9fb0c2', fillColor: '#0a0f15' });
+  const aptDots = AIRPORTS.map(([code, lat, lon]) => L.circleMarker([lat, lon], Object.assign({ radius: 3.5, weight: 1.5, fillOpacity: 1, interactive: false }, dotLook()))
+    .addTo(map)
+    .bindTooltip(code, { permanent: true, direction: 'right', offset: [5, 0], className: 'apt' }));
 
   const planes = new Map();
   let selected = null;
@@ -300,10 +325,35 @@ footer details p { margin: 4px 0 0; }
   const stateOf = (a) => (typeof a.emergency === 'string' && Object.prototype.hasOwnProperty.call(EMERGENCY_STATE, a.emergency) ? EMERGENCY_STATE[a.emergency] : '');
 
   function colorFor(alt) {
-    if (alt === 'ground') return BINS[0].color;
-    if (!num(alt)) return UNKNOWN;
-    return BINS.find((b) => alt < b.below).color;
+    const bin = alt === 'ground' ? BINS[0] : num(alt) ? BINS.find((b) => alt < b.below) : null;
+    return bin ? (day ? bin.day : bin.color) : day ? UNKNOWN_DAY : UNKNOWN;
   }
+  // How high the sun is at a place (degrees), at a time (ms): the short
+  // NOAA formulas from the day of the year, good to a minute or two of
+  // sunrise and sunset.
+  function sunHeight(ms, at) {
+    const r = Math.PI / 180;
+    const days = (ms - Date.UTC(new Date(ms).getUTCFullYear(), 0, 1)) / 86400000;
+    const y = 2 * Math.PI / 365 * (days - 0.5);
+    const eqMin = 229.18 * (0.000075 + 0.001868 * Math.cos(y) - 0.032077 * Math.sin(y) - 0.014615 * Math.cos(2 * y) - 0.040849 * Math.sin(2 * y));
+    const dec = 0.006918 - 0.399912 * Math.cos(y) + 0.070257 * Math.sin(y) - 0.006758 * Math.cos(2 * y) + 0.000907 * Math.sin(2 * y)
+      - 0.002697 * Math.cos(3 * y) + 0.00148 * Math.sin(3 * y);
+    const solarMin = (days % 1) * 1440 + eqMin + 4 * at[1];
+    const hour = (solarMin / 4 - 180) * r;
+    return Math.asin(Math.sin(at[0] * r) * Math.sin(dec) + Math.cos(at[0] * r) * Math.cos(dec) * Math.cos(hour)) / r;
+  }
+  function sizeOf(a) {
+    if (typeof a.category === 'string' && Object.prototype.hasOwnProperty.call(SIZE_BY_CATEGORY, a.category)) return SIZE_BY_CATEGORY[a.category];
+    const t = everydayType(a.info && a.info.type);
+    if (/\b(?:747|767|777|787|A3[345]0|A380|MD-11|DC-10|L-1011)(?!\d)/i.test(t)) return SIZE_BY_CATEGORY.A5;
+    if (/\b(?:737|757|A31[89]|A32[01]|A220|E19[05])(?!\d)/i.test(t)) return SIZE_BY_CATEGORY.A3;
+    if (/\bCRJ|\bDash 8|\bE17[05](?!\d)|\bATR\b|\bSaab\b|\bEMB-?120\b|\b1900\b/i.test(t)) return SIZE_BY_CATEGORY.A2;
+    return SIZE_MID;
+  }
+  const planeIcon = (size, track) => L.divIcon({
+    className: 'plane', iconSize: [size, size], iconAnchor: [size / 2, size / 2],
+    html: '<svg viewBox="0 0 24 24" aria-hidden="true" style="transform: rotate(' + (num(track) ? track : 0) + 'deg)"><path d="' + PLANE_PATH + '"/></svg>',
+  });
   // Canada flies flight levels from 18,000 ft up.
   function altText(alt) {
     if (alt === 'ground') return 'On the ground';
@@ -391,7 +441,7 @@ footer details p { margin: 4px 0 0; }
   // it is going, with a dot and the city at each end that has a place. The
   // map never moves for it. Gone when the plane is no longer picked, is no
   // longer heard, or its route goes or changes.
-  const ROUTE_LINE = { color: '#c9d4df', weight: 1.5, opacity: 0.75, dashArray: '4 6', interactive: false };
+  const routeLine = () => ({ color: day ? '#2f4357' : '#c9d4df', weight: 1.5, opacity: day ? 0.8 : 0.75, dashArray: '4 6', interactive: false });
   const route = { key: '', layers: [], back: null, ahead: null };
   function clearRoute() {
     for (const l of route.layers) l.remove();
@@ -434,12 +484,12 @@ footer details p { margin: 4px 0 0; }
         // An airport the map already marks (YQM, YHZ...) keeps its own mark:
         // a second dot and its city would sit on the plane labels near it.
         if (!end.at || AIRPORTS.some((a) => a[0] === end.code)) continue;
-        route.layers.push(L.circleMarker(end.at, { radius: 3, weight: 1.5, color: '#c9d4df', fillColor: '#0a0f15', fillOpacity: 1, interactive: false })
+        route.layers.push(L.circleMarker(end.at, Object.assign({ radius: 3, weight: 1.5, fillOpacity: 1, interactive: false }, dotLook(), day ? {} : { color: '#c9d4df' }))
           .addTo(map)
           .bindTooltip(esc(end.city), { permanent: true, direction: 'bottom', offset: [0, 4], className: 'apt city' }));
       }
-      if (r.from.at) route.layers.push(route.back = L.polyline([], ROUTE_LINE).addTo(map));
-      if (r.to.at) route.layers.push(route.ahead = L.polyline([], ROUTE_LINE).addTo(map));
+      if (r.from.at) route.layers.push(route.back = L.polyline([], routeLine()).addTo(map));
+      if (r.to.at) route.layers.push(route.ahead = L.polyline([], routeLine()).addTo(map));
     }
     if (!r) return;
     const here = [p.a.lat, p.a.lon];
@@ -547,14 +597,22 @@ footer details p { margin: 4px 0 0; }
     p.sortAlt = a.alt_baro === 'ground' ? 0 : num(a.alt_baro) ? a.alt_baro : -1;
     p.name = nameOf(a);
     const ll = [a.lat, a.lon];
+    const size = sizeOf(a);
     if (!p.marker) {
+      p.size = size;
       p.marker = L.marker(ll, {
-        icon: L.divIcon({ className: 'plane', iconSize: [30, 30], iconAnchor: [15, 15], html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + PLANE_PATH + '"/></svg>' }),
+        icon: planeIcon(size, a.track),
         keyboard: false,
         riseOnHover: true,
       });
-      p.marker.bindTooltip('', { permanent: true, direction: 'right', offset: [14, 0], className: 'tag' });
+      p.marker.bindTooltip('', { permanent: true, direction: 'right', offset: [size / 2 - 1, 0], className: 'tag' });
       p.marker.on('click', () => select(a.hex, false));
+    } else if (size !== p.size) {
+      // its type known only now (a lookup come back): its own size from here on
+      p.size = size;
+      p.marker.setIcon(planeIcon(size, a.track));
+      const tip = p.marker.getTooltip();
+      if (tip) { tip.options.offset = [size / 2 - 1, 0]; tip.update(); }
     }
     // an emergency above the other planes
     if (alert !== p.alert) p.marker.setZIndexOffset(alert ? 1000 : 0);
@@ -569,7 +627,7 @@ footer details p { margin: 4px 0 0; }
       const pts = p.trail.getLatLngs();
       if (pts.length > TRAIL_MAX) p.trail.setLatLngs(pts.slice(-TRAIL_MAX));
     }
-    p.trail.setStyle({ color });
+    p.trail.setStyle({ color, opacity: day ? 0.8 : 0.55 });
     const el = p.marker.getElement();
     if (el) {
       const svg = el.querySelector('svg');
@@ -973,6 +1031,21 @@ footer details p { margin: 4px 0 0; }
   // Near me starts off on every visit, whatever was chosen before.
   showNear();
   setInterval(showStatus, 1000);
+  // Day or night at Moncton, looked at once a minute: at sunrise and sunset
+  // the map, its marks, the colours of the planes and the scale change over.
+  function look() {
+    const now = sunHeight(Date.now(), YQM) > SUNRISE_DEG;
+    if (now === day) return;
+    day = now;
+    document.documentElement.classList.toggle('day', day);
+    paintScale();
+    for (const d of aptDots) d.setStyle(dotLook());
+    for (const p of planes.values()) if (p.a) upsert(p.a);
+    clearRoute();
+    drawRoute();
+  }
+  look();
+  setInterval(look, 60000);
   tick();
 })();
 </script>
