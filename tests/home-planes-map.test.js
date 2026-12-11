@@ -521,7 +521,7 @@ test('the right key with no bucket, or a bucket that fails, is a 503 that is nev
   });
 });
 
-// ── the owner's private view (the planes heard without a position) ───────
+// ── the private view (the planes heard without a position) ─────────────
 const viewerReq = (method, body) => new Request(PUSH_HOST + '/rx/viewer', { method, headers: { Authorization: 'Bearer ' + STAND_IN }, body });
 const postMe = (k) => new Request(ADSB + '/me', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'k=' + k });
 

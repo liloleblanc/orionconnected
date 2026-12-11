@@ -280,7 +280,7 @@ field names, in case the v2 answer changes shape.
 | `/etc/fids-home/rx-push.key` | the push key, root only (made by hand, above) |
 | `/etc/fids-home/rx-push.env` | `RX_PUSH_URL`, written by `install.sh --url` |
 | `/usr/local/sbin/set-hexdb-key` | `bin/set-hexdb-key` |
-| `/usr/local/sbin/new-map-link` | `bin/new-map-link` (the owner's private link) |
+| `/usr/local/sbin/new-map-link` | `bin/new-map-link` (makes the private link) |
 | `/etc/credstore/hexdb.key` | the hexdb.io API key, root only (`sudo set-hexdb-key`) |
 | `/var/lib/fids-rx-push/` | `lookups.json`, `heard.json`, `reach.json` |
 

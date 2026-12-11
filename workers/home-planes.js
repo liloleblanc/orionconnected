@@ -63,7 +63,7 @@
 //     GET|HEAD /traffic/<IATA>  the planes near that airport, for the boards'
 //                         air traffic screen (rxTraffic, at the end)
 //
-// THE OWNER'S PRIVATE VIEW. With the cookie of the private link (above),
+// THE PRIVATE VIEW. With the cookie of the private link (above),
 // /now.json carries two more fields: me (true) and, while the PC sends it,
 // unplaced: the planes heard with no position, each with a rough radius from
 // Moncton airport. Without the cookie, or with one that is not the private
@@ -89,7 +89,7 @@ const RX_WATCH_KEY = 'rx/watch';
 // The air traffic screen notes itself in its own key, so it never hides the
 // map: the map asks for the fast pace and must keep it while both are open.
 const RX_WATCH_TRAFFIC_KEY = 'rx/watch-traffic';
-// The owner's private view: the planes heard with no position (rx/near.json),
+// The private view: the planes heard with no position (rx/near.json),
 // the SHA-256 of the private link's key (rx/viewer), and the note that the
 // private view is open (rx/watch-me). None of it is ever in rx/now.json.
 const RX_NEAR_KEY = 'rx/near.json';

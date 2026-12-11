@@ -14,7 +14,7 @@ the map may show (how many only, never which). The receiver's position, the
 range and bearing of a plane from it, the signal strength and message counts
 (the receiver's counter or a plane's own) are never sent.
 
-Only while the map owner's private view is open (the Worker says "me" in its
+Only while the private view is open (the Worker says "me" in its
 answer), the list also carries those planes with no position (unplaced): who
 they are, how high, and a rough radius from Moncton airport worked out here
 from how loud they come in (Reach). The Worker keeps that part apart from the
@@ -78,7 +78,7 @@ SQUAWK_RE = re.compile(r"^[0-7]{4}$")
 WORD_RE = re.compile(r"^[a-z]{1,16}$")
 CATEGORY_RE = re.compile(r"^[A-D][0-7]$")
 URL_RE = re.compile(r"^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
-# The map owner's private view: the planes heard with no position.
+# The private view: the planes heard with no position.
 MAP_URL = "https://acadiecentre.orionconnected.com"
 CENTRE = (46.1122, -64.6786)   # Moncton airport (YQM): every estimate is a circle around it
 UNPLACED_MAX = 60
@@ -739,7 +739,7 @@ def reason(e):
 
 
 def me_of(answer):
-    """True when the Worker says the map owner's private view is open: only
+    """True when the Worker says the private view is open: only
     then does the next list carry the planes with no position."""
     try:
         return json.loads(answer.decode("utf-8")).get("me") is True
