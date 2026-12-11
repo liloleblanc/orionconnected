@@ -40,6 +40,8 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { pathToFileURL } = require('node:url');
+const nodeCrypto = require('node:crypto');
+const sha256 = (t) => nodeCrypto.createHash('sha256').update(t).digest('hex');
 
 const ROOT = path.resolve(__dirname, '..');
 const rd = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
@@ -517,6 +519,159 @@ test('the right key with no bucket, or a bucket that fails, is a 503 that is nev
     assert.equal(r.status, 503);
     assert.equal(r.headers.get('Cache-Control'), 'no-store');
   });
+});
+
+// ── the private view (the planes heard without a position) ─────────────
+const viewerReq = (method, body) => new Request(PUSH_HOST + '/rx/viewer', { method, headers: { Authorization: 'Bearer ' + STAND_IN }, body });
+const postMe = (k) => new Request(ADSB + '/me', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'k=' + k });
+
+test('the private link: /me turns the key into a cookie only for the current link; a newer link or --forget ends it', async () => {
+  const w = await site();
+  await withStandIn(() => onClock(async () => {
+    const { env, bucket, ctx } = setup();
+    const k1 = nodeCrypto.randomBytes(32).toString('hex');
+    const k2 = nodeCrypto.randomBytes(32).toString('hex');
+    // the page a link opens: noindex, no referrer, a CSP of this origin that lets its one form post
+    let r = await w.fetch(get(ADSB + '/me'), env, ctx);
+    assert.equal(r.status, 200);
+    const html = await r.text();
+    assert.equal(r.headers.get('Cache-Control'), 'no-store');
+    assert.equal(r.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+    assert.match(r.headers.get('Content-Security-Policy'), /form-action 'self'/);
+    assert.match(r.headers.get('Content-Security-Policy'), /connect-src 'self'/);
+    assert.match(html, /<form id="f" method="post" action="\/me" hidden>/);
+    assert.match(html, /const m = \/\^#k=\(\[0-9a-f\]\{64\}\)\$\/\.exec\(location\.hash\);\n\s+history\.replaceState\(null, '', '\/me'\);/,
+      'the key is read from after the #, and taken out of the address bar first');
+    assert.match(html, /<meta name="referrer" content="no-referrer">/);
+    // no link yet: refused, and a cookie already there is left alone (an old
+    // link opened again, or another site posting here, never clears it)
+    r = await w.fetch(postMe(k1), env, ctx);
+    assert.equal(r.status, 403);
+    assert.equal(r.headers.get('Set-Cookie'), null);
+    assert.match(await r.text(), /This private link no longer works/);
+    // a new link: only a SHA-256, as 64 lower-case hex digits
+    for (const bad of ['', 'xyz', sha256(k1).toUpperCase(), sha256(k1) + '0']) assert.equal((await w.fetch(viewerReq('PUT', bad), env, ctx)).status, 400, bad);
+    assert.equal(bucket.store.has('rx/viewer'), false);
+    assert.equal((await w.fetch(viewerReq('PUT', sha256(k1)), env, ctx)).status, 204);
+    assert.equal(bucket.text('rx/viewer'), sha256(k1));
+    r = await w.fetch(postMe(k1), env, ctx);
+    assert.equal(r.status, 303);
+    assert.equal(r.headers.get('Location'), '/');
+    assert.equal(r.headers.get('Cache-Control'), 'no-store');
+    assert.equal(r.headers.get('Set-Cookie'), '__Host-rxme=' + k1 + '; Max-Age=31536000; Path=/; Secure; HttpOnly; SameSite=Strict');
+    // posted from the page itself: taken; from another site: refused before the key is read
+    const from = (h) => w.fetch(new Request(ADSB + '/me', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/x-www-form-urlencoded' }, h), body: 'k=' + k1 }), env, ctx);
+    assert.equal((await from({ 'Sec-Fetch-Site': 'same-origin', Origin: ADSB })).status, 303);
+    for (const h of [{ 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'same-site' }, { Origin: 'https://evil.example' }, { Origin: 'https://www.orionconnected.com' }]) {
+      r = await from(h);
+      assert.equal(r.status, 403, JSON.stringify(h));
+      assert.equal(r.headers.get('Set-Cookie'), null, JSON.stringify(h));
+    }
+    // the whole key and nothing else; never from the address
+    for (const k of [k2, k1.slice(1), k1.toUpperCase(), k1 + '0']) assert.equal((await w.fetch(postMe(k), env, ctx)).status, 403, k);
+    r = await w.fetch(new Request(ADSB + '/me?k=' + k1, { method: 'POST', body: '' }), env, ctx);
+    assert.equal(r.status, 403, 'a key in the address is not read');
+    // a newer link: the old key stops at once, the new one works at once
+    assert.equal((await w.fetch(viewerReq('PUT', sha256(k2)), env, ctx)).status, 204);
+    assert.equal((await w.fetch(postMe(k1), env, ctx)).status, 403);
+    assert.equal((await w.fetch(postMe(k2), env, ctx)).status, 303);
+    // --forget: no link works
+    assert.equal((await w.fetch(viewerReq('DELETE'), env, ctx)).status, 204);
+    assert.equal(bucket.store.has('rx/viewer'), false);
+    assert.equal((await w.fetch(postMe(k2), env, ctx)).status, 403);
+    // other methods on /me are the map host's 404
+    for (const method of ['PUT', 'DELETE', 'PATCH']) assert.equal((await w.fetch(new Request(ADSB + '/me', { method, body: 'k=' + k2 }), env, ctx)).status, 404, method);
+    // a storage that does not answer: 503, and the cookie is left alone
+    r = await w.fetch(postMe(k2), { FIDS_PRIVATE: { get: async () => { throw new Error('R2 down'); } } }, ctx);
+    assert.equal(r.status, 503);
+    assert.equal(r.headers.get('Set-Cookie'), null);
+    await r.text();
+  }));
+  // without the push key, or by another method, /rx/viewer is an unknown path
+  await withStandIn(async () => {
+    await sameAsUnknown(w, PUSH_HOST, '/rx/viewer', () => ({ method: 'PUT', headers: { Authorization: 'Bearer not-the-key' }, body: sha256('x') }), 'PUT /rx/viewer, wrong key');
+    await sameAsUnknown(w, PUSH_HOST, '/rx/viewer', () => ({ method: 'GET', headers: { Authorization: 'Bearer ' + STAND_IN } }), 'GET /rx/viewer');
+    await sameAsUnknown(w, PUSH_HOST, '/rx/viewer', () => ({ method: 'POST', headers: { Authorization: 'Bearer ' + STAND_IN }, body: sha256('x') }), 'POST /rx/viewer');
+  });
+});
+
+test('the private list is kept apart, given to the current link only, and sent and kept only while the private view is open', async () => {
+  const w = await site();
+  await withStandIn(() => onClock(async (clock) => {
+    const { env, bucket, ctx, settle } = setup();
+    const auth = 'Bearer ' + STAND_IN;
+    const k = nodeCrypto.randomBytes(32).toString('hex');
+    await (await w.fetch(viewerReq('PUT', sha256(k)), env, ctx)).text();
+    const U = [{ hex: 'c039a0', alt_baro: 5600, squawk: '5153', seen: 1, within: 20, info: { reg: 'C-FVVJ', type: 'Diamond DA 20-C1', owner: '' } }];
+    const withU = (now) => Object.assign({}, SNAP, { now, unplaced: U });
+    const mine = () => get(ADSB + '/now.json', { headers: { Cookie: 'theme=dark; __Host-rxme=' + k } });
+    // nobody has the private view open: stored without it, nothing kept apart, no "me"
+    let r = await w.fetch(push(withU(SNAP.now), auth), env, ctx);
+    assert.deepEqual(await r.json(), { pace: 30 });
+    assert.deepEqual(JSON.parse(bucket.text('rx/now.json')), SNAP);
+    assert.equal(bucket.store.has('rx/near.json'), false);
+    r = await w.fetch(get(ADSB + '/now.json'), env, ctx);
+    assert.deepEqual(await r.json(), SNAP, 'the public map as before');
+    // the private link opens the map: me, no list yet, and the private view is noted
+    r = await w.fetch(mine(), env, ctx);
+    assert.deepEqual(await r.json(), Object.assign({}, SNAP, { me: true }));
+    assert.equal(r.headers.get('Cache-Control'), 'no-store');
+    await settle();
+    assert.ok(bucket.store.has('rx/watch-me'));
+    // the next push is told "me"; the one after carries the list, which is kept apart
+    clock.add(1000);
+    r = await w.fetch(push(SNAP, auth), env, ctx);
+    assert.deepEqual(await r.json(), { pace: 3, me: true });
+    clock.add(3000);
+    r = await w.fetch(push(withU(SNAP.now + 3), auth), env, ctx);
+    assert.deepEqual(await r.json(), { pace: 3, me: true });
+    assert.deepEqual(JSON.parse(bucket.text('rx/now.json')), Object.assign({}, SNAP, { now: SNAP.now + 3 }), 'never in the public list');
+    assert.doesNotMatch(bucket.text('rx/now.json'), /c039a0|unplaced|within/);
+    assert.deepEqual(JSON.parse(bucket.text('rx/near.json')), { now: SNAP.now + 3, unplaced: U });
+    // the current link gets it; anybody else does not, whatever cookie they send
+    r = await w.fetch(mine(), env, ctx);
+    assert.deepEqual(await r.json(), Object.assign({}, SNAP, { now: SNAP.now + 3, me: true, unplaced: U }));
+    for (const cookie of [null, 'rxme=' + k, '__Host-rxme=' + k.slice(1), '__Host-rxme=' + k.toUpperCase(), 'x__Host-rxme=' + k,
+      '__Host-rxme=' + k + 'a', '__Host-rxme=' + sha256(k)]) {
+      r = await w.fetch(get(ADSB + '/now.json', cookie ? { headers: { Cookie: cookie } } : {}), env, ctx);
+      const d = await r.json();
+      assert.ok(!('unplaced' in d) && !('me' in d), String(cookie));
+    }
+    // and the boards' air traffic screen reads the public list only
+    r = await w.fetch(get('https://fids.orionconnected.com/traffic/YQM'), env, ctx);
+    assert.doesNotMatch(await r.text(), /c039a0|C-FVVJ|within/);
+    // a private list sent with an older public list is not served with a newer one
+    clock.add(3000);
+    await (await w.fetch(push(Object.assign({}, SNAP, { now: SNAP.now + 70 }), auth), env, ctx)).text();
+    r = await w.fetch(mine(), env, ctx);
+    assert.ok(!('unplaced' in (await r.json())), 'over 60 s apart');
+    // a newer link: the old cookie gets the public list, and is cleared
+    await (await w.fetch(viewerReq('PUT', sha256(nodeCrypto.randomBytes(32).toString('hex'))), env, ctx)).text();
+    r = await w.fetch(mine(), env, ctx);
+    assert.ok(!('me' in (await r.json())));
+    assert.match(r.headers.get('Set-Cookie'), /^__Host-rxme=; Max-Age=0; Path=\/; Secure; HttpOnly; SameSite=Strict$/);
+    // three quiet minutes on: no "me", and a list that still comes is not kept
+    clock.add(181000);
+    bucket.store.delete('rx/near.json');
+    r = await w.fetch(push(withU(SNAP.now + 250), auth), env, ctx);
+    assert.deepEqual(await r.json(), { pace: 30 });
+    assert.equal(bucket.store.has('rx/near.json'), false);
+    assert.ok(!('unplaced' in JSON.parse(bucket.text('rx/now.json'))));
+    // a list that is not a list of planes is dropped, the public list kept
+    for (const bad of [{ unplaced: 'x' }, { unplaced: [1] }, { unplaced: [[]] }, { unplaced: Array.from({ length: 101 }, () => ({ hex: 'c00001' })) }]) {
+      r = await w.fetch(push(Object.assign({}, SNAP, bad), auth), env, ctx);
+      assert.equal(r.status, 200);
+      await r.text();
+      assert.deepEqual(JSON.parse(bucket.text('rx/now.json')), SNAP);
+    }
+    // the takedown removes the private parts too
+    await bucket.put('rx/near.json', '{}');
+    await bucket.put('rx/watch-me', 'x');
+    await (await w.fetch(viewerReq('PUT', sha256(k)), env, ctx)).text();
+    r = await w.fetch(new Request(PUSH_HOST + '/rx/page', { method: 'DELETE', headers: { Authorization: auth } }), env, ctx);
+    assert.equal(r.status, 204);
+    for (const key of ['rx/near.json', 'rx/viewer', 'rx/watch-me', 'rx/now.json']) assert.equal(bucket.store.has(key), false, key);
+  }));
 });
 
 // ── the code itself ───────────────────────────────────────────────────────
@@ -1228,6 +1383,166 @@ test('with the hexdb.io plan key the v2 address is asked with X-API-Key; a refus
   assert.ok(!got.log.includes('stand-in-hexdb-key'), 'the key is never printed');
 });
 
+// ── the private view, on the PC: Reach, unplaced, --new-link ─────────────
+test('Reach: the radius around the airport that held 9 in 10 of the placed planes as loud, rounded up; none with too few', NEED_PY, () => {
+  const got = python([
+    'import tempfile',
+    'r = m.Reach(None)',
+    'out = {"empty": r.within(-12.2)}',
+    'def at(hx, km, rssi, seen_pos=1, typ="adsb_icao"):',
+    '    return {"hex": hx, "type": typ, "lat": m.CENTRE[0] + km / 111.195, "lon": m.CENTRE[1], "seen_pos": seen_pos, "seen": 0.5, "rssi": rssi}',
+    'data = {"now": 1000, "aircraft": [at("c%05x" % i, i + 1, -12.0) for i in range(39)]}',
+    'r.update(data, 1000)',
+    'out["thirtynine"] = r.within(-12.2)',
+    'r.update(data, 1030)',
+    'out["again"] = r.within(-12.2)',
+    'r.update({"now": 1000, "aircraft": [at("d00001", 40, -11.6), at("d00002", 5, -12, seen_pos=6), at("d00003", 5, -12, typ="mlat"),',
+    '          at("d00004", 600, -12), {"hex": "d00005", "type": "adsb_icao", "seen": 1, "rssi": -12}, at("d00006", 5, None)]}, 1000)',
+    'out["forty"] = r.within(-12.2)',
+    'out["bins"] = {str(k): len(v) for k, v in r.bins.items()}',
+    'out["borrowed"] = r.within(-10.6)',
+    'out["far"] = r.within(-16)',
+    'out["none"] = [r.within(v) for v in (None, "x", float("nan"))]',
+    'p = os.path.join(tempfile.mkdtemp(), "reach.json")',
+    'r.path = p',
+    'r.save(5000)',
+    'out["reloaded"] = m.Reach(p).within(-12.2)',
+    'text = open(p).read()',
+    'out["file"] = {"keys": sorted(json.loads(text)), "hex": "c00001" in text or "d00001" in text}',
+    'print(json.dumps(out))',
+  ].join('\n'));
+  assert.equal(got.empty, null);
+  assert.equal(got.thirtynine, null, '39 distances are too few');
+  assert.equal(got.again, null, 'one distance a plane a minute');
+  assert.equal(got.forty, 40, '1 to 40 km: 9 in 10 within 36 km, rounded up to 40');
+  assert.deepEqual(got.bins, { '-12': 40 }, 'not from a position over 5 s old, MLAT, one over 500 km, no position or no signal');
+  assert.equal(got.borrowed, 40, 'from the bins either side');
+  assert.equal(got.far, null);
+  assert.deepEqual(got.none, [null, null, null]);
+  assert.equal(got.reloaded, 40, 'kept over a restart');
+  assert.deepEqual(got.file, { keys: ['bins'], hex: false }, 'distances only: no plane named');
+});
+
+test('unplaced: the planes the count is of, with the listed fields and a radius only; never the signal, a range or a bearing', NEED_PY, () => {
+  const now = Date.now() / 1000;
+  const data = FIXTURE(now);
+  data.aircraft.push(
+    { hex: 'c039a0', type: 'mode_s', alt_baro: 5600, squawk: '5153', seen: 0.8, rssi: -9.4, r_dst: 3.2, r_dir: 40, messages: 964 },
+    { hex: 'c0007f', type: 'adsb_icao', flight: 'ACA123 ', alt_baro: 31000, seen: 3.6, rssi: -30, emergency: 'none', category: 'A3' },
+  );
+  const got = python([
+    'now = float(sys.argv[2])',
+    'data = json.loads(sys.argv[3])',
+    'r = m.Reach(None)',
+    'r.within = lambda rssi: 20 if m.num(rssi) is not None and rssi > -15 else None',
+    'snap = m.snapshot(data, now, lambda hx: {})',
+    'info = {"info": {"reg": "C-FVVJ", "type": "Diamond DA 20-C1", "owner": ""}}',
+    'u = m.unplaced(data, now, [p["hex"] for p in snap["aircraft"]], lambda hx: info if hx == "c039a0" else {}, r)',
+    'old = m.unplaced(dict(data, now=now - 120), now, [], None, r)',
+    'print(json.dumps({"nopos": snap["nopos"], "u": u, "old": old}))',
+  ].join('\n'), [String(now), JSON.stringify(data)]);
+  assert.equal(got.nopos, got.u.length, 'the same planes the count is of');
+  assert.deepEqual(got.u.map((p) => p.hex), ['c039a0', 'c0007b', 'c0007c', 'c0007f'], 'the smallest circle first, then the latest heard');
+  assert.deepEqual(got.u[0], { hex: 'c039a0', alt_baro: 5600, squawk: '5153', seen: 1, within: 20, info: { reg: 'C-FVVJ', type: 'Diamond DA 20-C1', owner: '' } });
+  assert.deepEqual(got.u[3], { hex: 'c0007f', flight: 'ACA123', alt_baro: 31000, emergency: 'none', category: 'A3', seen: 4 });
+  const ALLOWED = new Set(['hex', 'flight', 'alt_baro', 'squawk', 'emergency', 'category', 'seen', 'within', 'info', 'lookup']);
+  for (const p of got.u) for (const k of Object.keys(p)) assert.ok(ALLOWED.has(k), p.hex + ': ' + k);
+  assert.ok(!got.u.some((p) => p.hex === 'c0507a' || p.hex === 'c0007d' || p.hex === 'a1b2c3' || p.hex === 'c0007e'),
+    'not a plane on the map, MLAT, or one not heard in the last minute');
+  assert.deepEqual(got.old, [], 'none from an old file');
+});
+
+test('the sender adds the planes without a position only after the Worker says the private view is open', NEED_PY, () => {
+  const dir = tmpdir();
+  try {
+    const aircraft = path.join(dir, 'aircraft.json');
+    const page = path.join(dir, 'planes.html');
+    const data = FIXTURE(Date.now() / 1000);
+    data.aircraft.push({ hex: 'c039a0', type: 'mode_s', alt_baro: 5600, seen: 0.8, rssi: -9.4 });
+    fs.writeFileSync(aircraft, JSON.stringify(data));
+    fs.writeFileSync(page, '<!doctype html><title>Planes over Moncton</title>');
+    const got = python([
+      'import contextlib, io',
+      'm.AIRCRAFT, m.PAGE = sys.argv[2], sys.argv[3]',
+      'm.Lookups.run = lambda self: None',
+      'answers = [(204, b""), (200, b\'{"pace": 3}\'), (200, b\'{"pace": 3, "me": true}\'), (200, b\'{"pace": 3, "me": true}\'),',
+      '           (200, b\'{"pace": 3, "me": "yes"}\'), (200, b\'{"pace": 3, "me": true}\'), (503, b""), (200, b\'{"pace": 3}\')]',
+      'calls = []',
+      'def send(method, url, key, body=None, ctype=None):',
+      '    calls.append({"method": method, "body": body.decode() if body else None})',
+      '    return answers.pop(0)',
+      'm.send = send',
+      'sleeps = []',
+      'def sleep(s):',
+      '    sleeps.append(s)',
+      '    if len(sleeps) == 7:',
+      '        raise KeyboardInterrupt',
+      'm.time.sleep = sleep',
+      'with contextlib.redirect_stdout(io.StringIO()):',
+      '    try:',
+      '        m.run("https://push.example", "stand-in-key")',
+      '    except KeyboardInterrupt:',
+      '        pass',
+      'print(json.dumps({"lists": [json.loads(c["body"]) for c in calls if c["method"] == "POST"]}))',
+    ].join('\n'), [aircraft, page]);
+    assert.deepEqual(got.lists.map((l) => 'unplaced' in l), [false, false, true, true, false, true, false],
+      'only after an answer with "me": true (not "yes"), and never right after a failed push');
+    for (const l of got.lists.filter((x) => x.unplaced)) {
+      assert.deepEqual(l.unplaced.map((p) => p.hex).sort(), ['c0007b', 'c0007c', 'c039a0']);
+      assert.doesNotMatch(JSON.stringify(l.unplaced), /rssi|r_dst|r_dir|messages|"lat"|"lon"/);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('--new-link sends only the SHA-256 of a new key and prints the link once, on standard output; --forget-link ends it', NEED_PY, () => {
+  const got = python([
+    'import contextlib, io',
+    'calls = []',
+    'answers = [(204, b""), (204, b""), (404, b""), (404, b"")]',
+    'def send(method, url, key, body=None, ctype=None):',
+    '    calls.append({"method": method, "url": url, "key": key, "ctype": ctype, "body": body.decode() if body else None})',
+    '    return answers.pop(0)',
+    'm.send = send',
+    'res = []',
+    'for f in (m.new_link, m.forget_link, m.new_link, m.forget_link):',
+    '    out, err = io.StringIO(), io.StringIO()',
+    '    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):',
+    '        rc = f("https://push.example", "stand-in-key")',
+    '    res.append({"rc": rc, "out": out.getvalue(), "err": err.getvalue()})',
+    'print(json.dumps({"res": res, "calls": calls}))',
+  ].join('\n'));
+  const [made, forgot, refused, notForgot] = got.res;
+  assert.equal(made.rc, 0);
+  const m = /^https:\/\/acadiecentre\.orionconnected\.com\/me#k=([0-9a-f]{64})\n$/.exec(made.out);
+  assert.ok(m, made.out);
+  assert.deepEqual(got.calls[0], { method: 'PUT', url: 'https://push.example/rx/viewer', key: 'stand-in-key', ctype: 'text/plain', body: sha256(m[1]) });
+  assert.ok(!made.err.includes(m[1]) && !JSON.stringify(got.calls).includes(m[1]), 'the key itself only on standard output');
+  assert.match(made.err, /any older one no longer works/);
+  assert.deepEqual(got.calls[1], { method: 'DELETE', url: 'https://push.example/rx/viewer', key: 'stand-in-key', ctype: null, body: null });
+  assert.deepEqual([forgot.rc, forgot.out], [0, '']);
+  assert.deepEqual([refused.rc, refused.out], [1, ''], 'refused: no link printed');
+  assert.match(refused.err, /No new link: HTTP 404/);
+  assert.equal(notForgot.rc, 1);
+});
+
+test('sudo new-map-link runs the sender once, in the unit sandbox with its own key; the installer adds and removes it', () => {
+  const sh = fs.readFileSync(path.join(RX, 'bin', 'new-map-link'), 'utf8');
+  const code = sh.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  assert.match(sh, /^#!\/bin\/bash\n/);
+  assert.match(code, /^set -euo pipefail$/m);
+  assert.match(code, /\[ "\$\(id -u\)" = 0 \]/);
+  assert.match(code, /-p DynamicUser=yes -p "LoadCredential=rx-push\.key:\$KEYFILE" -p "EnvironmentFile=\$ENVFILE"/);
+  assert.match(code, /"\$APP\/bin\/fids-rx-push" "\$MODE"\n?$/);
+  assert.match(code, /--forget\) MODE=--forget-link ;;/);
+  assert.doesNotMatch(code, /\b(cat|source|head|tail|less|more|xxd|od|tee)\b|>\s*\//, 'never reads the key, never writes the link to a file');
+  assert.doesNotMatch(sh.split('\n').filter((l) => /^\s*#/.test(l)).join('\n'), /'/, 'no apostrophes in stream-server shell comments');
+  const inst = fs.readFileSync(path.join(RX, 'install.sh'), 'utf8');
+  assert.match(inst, /^install -m 0755 "\$SRC\/bin\/new-map-link" \/usr\/local\/sbin\/new-map-link$/m);
+  assert.match(inst, /^ {2}rm -f "\$UNIT" "\$ENVFILE" \/usr\/local\/sbin\/set-hexdb-key \/usr\/local\/sbin\/new-map-link$/m);
+});
+
 test('the hexdb key helper reads the key hidden and keeps it root only in the credential store', () => {
   const sh = fs.readFileSync(path.join(RX, 'bin', 'set-hexdb-key'), 'utf8');
   assert.match(sh, /^set -euo pipefail$/m);
@@ -1249,7 +1564,11 @@ test('the sender asks only the Worker, hexdb.io and the Canadian register: no fl
   const hosts = [...src.matchAll(/https:\/\/([a-z0-9.-]+)/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(hosts)].sort(), ['acadiecentre.orionconnected.com', 'hexdb.io', 'wwwapps.tc.gc.ca']);
   assert.doesNotMatch(src, /fr24|flightradar|\/adsb\/|workers\.dev\//i);
-  assert.doesNotMatch(src, /\br_dst\b[^\n]*[:=]|"rssi"|'rssi'/, 'the receiver-relative fields are named in comments only');
+  assert.doesNotMatch(src, /\br_d(?:st|ir)\b[^\n]*[:=]|'rssi'/, 'the receiver-relative fields are named in comments only');
+  // the signal is read for the private view's circles (Reach), and never put in anything sent
+  assert.deepEqual(src.match(/"rssi"/g), ['"rssi"', '"rssi"']);
+  assert.equal(src.match(/a\.get\("rssi"\)/g).length, 2);
+  assert.doesNotMatch(src, /\["rssi"\]|"rssi":/);
   assert.match(src, /^NOT_DIRECT = \("mlat", "tisb", "adsr"\)$/m);
   assert.match(src, /^MAX_SEEN_POS = 30 /m);
   assert.match(src, /class NoRedirect\(urllib\.request\.HTTPRedirectHandler\)/);
@@ -1421,7 +1740,10 @@ test('the page loads nothing from another host: Leaflet, the map, the font and t
   assert.match(PAGE, /const POLL_MS = 3000;/);
   assert.match(PAGE, /const OLD_AFTER_S = 120;/);
   assert.match(PAGE, /const YQM = \[46\.1122, -64\.6786\];/);
-  assert.doesNotMatch(PAGE, /r_dst|r_dir|rssi|L\.circle\(|range ring/i);
+  assert.doesNotMatch(PAGE, /r_dst|r_dir|rssi|range ring/i);
+  // one circle, the private view's estimate, and always around the airport: never a ring around the receiver
+  assert.deepEqual(PAGE.match(/L\.circle\(/g), ['L.circle(']);
+  assert.match(PAGE, /uShape = L\.circle\(YQM, \{ radius: km \* 1000,/);
   assert.match(PAGE, /@media \(max-width: 760px\)/);
 });
 
@@ -1526,7 +1848,7 @@ function runPage(opts) {
     return e;
   };
   for (const id of ['map', 'scale', 'list', 'empty', 'nopos', 'fit', 'near', 'nearNote', 'status', 'statusText', 'age',
-    'sNow', 'sHeard', 'sHigh', 'sRate']) byId[id] = el('div', id);
+    'sNow', 'sHeard', 'sHigh', 'sRate', 'unplaced', 'uList', 'uSub']) byId[id] = el('div', id);
   const document = {
     hidden: false, activeElement: null, listeners: {},
     getElementById: (id) => byId[id] || null,
@@ -1534,7 +1856,7 @@ function runPage(opts) {
     addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); },
   };
   const layers = new Set();
-  const lf = { tiles: [], markers: [], dots: [], trails: [], views: [], pans: [], fits: [] };
+  const lf = { tiles: [], markers: [], dots: [], trails: [], views: [], pans: [], fits: [], circles: [], tips: [] };
   const layer = (extra) => Object.assign({ addTo() { layers.add(this); return this; }, remove() { layers.delete(this); } }, extra);
   const map = {
     setView(c, z) { lf.views.push({ c, z }); return map; },
@@ -1555,6 +1877,8 @@ function runPage(opts) {
       return t;
     },
     divIcon: (o) => o,
+    circle: (c, opts) => { const s = layer({ c, opts, getBounds() { return { c, r: opts.radius, pad() { return this; } }; } }); lf.circles.push(s); return s; },
+    tooltip: (opts) => { const t = layer({ opts, ll: null, html: '', setLatLng(p) { this.ll = p; return this; }, setContent(h) { this.html = h; return this; } }); lf.tips.push(t); return t; },
     marker: (ll) => {
       const elem = el('div');
       const svg = elem.appendChild(el('svg'));
@@ -1910,6 +2234,115 @@ test('the planes heard without a position are counted under the list, as a numbe
   page.intervals[0].f();
   assert.equal(page.byId.nopos.hidden, true);
   assert.equal(page.byId.sNow.textContent, '0');
+});
+
+test('the private view: under the list for the private link only; a tap draws a dashed circle around the airport, said to be an estimate', async () => {
+  const page = runPage();
+  let server = page.now();
+  const one = [{ hex: 'c00001', flight: 'TEST12', lat: 46.2, lon: -64.2, alt_baro: 23000, seen_pos: 1 }];
+  const U = [
+    { hex: 'c039a0', alt_baro: 5600, squawk: '5153', seen: 1, within: 20, info: { reg: 'C-FVVJ', type: 'Diamond DA 20-C1', owner: '' } },
+    { hex: 'c0007f', flight: 'ACA123', alt_baro: 31000, seen: 12, lookup: 'none' },
+    { hex: 'c0abcd', alt_baro: 9000, squawk: '7700', seen: 2, within: 125 },
+    { hex: 'c0abce', alt_baro: 4000, emergency: 'lifeguard', seen: 3, within: 125 },
+  ];
+  const send = (extra) => page.answers.push(answer(Object.assign({ now: server / 1000, receiver: 'on', aircraft: one, nopos: 3 }, extra), server));
+  const rows = () => page.byId.uList.children.map((li) => ({
+    name: li.querySelector('.name').textContent, alt: li.querySelector('.alt').textContent,
+    what: li.querySelector('.what').textContent, meta: li.querySelector('.meta').innerHTML, cls: li.className,
+  }));
+  const tap = (i) => { for (const f of page.byId.uList.children[i].listeners.click) f(); };
+  const drawn = () => page.lf.circles.filter((c) => page.layers.has(c));
+  // anybody: hidden, the count under the list as before
+  send({});
+  await page.start();
+  assert.equal(page.byId.unplaced.hidden, true);
+  assert.equal(page.byId.nopos.hidden, false);
+  // a list without "me" opens nothing
+  server += 3000;
+  send({ unplaced: U });
+  await page.next();
+  assert.equal(page.byId.unplaced.hidden, true);
+  assert.equal(page.byId.uList.children.length, 0);
+  // the private link, before the receiver computer sent them: the section, instead of the count
+  server += 3000;
+  send({ me: true });
+  await page.next();
+  assert.equal(page.byId.unplaced.hidden, false);
+  assert.equal(page.byId.nopos.hidden, true);
+  assert.equal(page.byId.uSub.textContent, 'Waiting for the receiver…');
+  // with them, in the order sent
+  server += 3000;
+  send({ me: true, unplaced: U });
+  await page.next();
+  assert.match(page.byId.uSub.textContent, /^Only you see this\. Tap one for the circle it is most likely in: an estimate from how loud it is\.$/);
+  assert.deepEqual(rows().map((r) => [r.name, r.alt, r.what, r.meta]), [
+    ['C-FVVJ', '5,600 ft', 'Diamond DA 20-C1', '<span>within about 20 km of YQM (estimate)</span><span>squawk 5153</span>'],
+    ['ACA123', 'FL310', 'C-FAEW · No details found for this one', '<span>too few planes heard yet to estimate</span><span>heard 12 s ago</span>'],
+    ['C0ABCD', '9,000 ft', 'No details for this one yet', '<span class="badge">7700 emergency</span><span>within about 125 km of YQM (estimate)</span>'],
+    ['C0ABCE', '4,000 ft', 'No details for this one yet', '<span>within about 125 km of YQM (estimate)</span><span class="chip alert">Medical flight</span>'],
+  ]);
+  assert.match(rows()[2].cls, /\balert\b/);
+  assert.match(rows()[3].cls, /\balert\b/);
+  // a row with keyboard focus keeps it when the list is put in a new order
+  let focusedAgain = 0;
+  const kept = page.byId.uList.children[1];
+  kept.focus = () => { focusedAgain += 1; };
+  page.document.activeElement = kept;
+  server += 3000;
+  send({ me: true, unplaced: [U[1], U[0], U[2], U[3]] });
+  await page.next();
+  assert.deepEqual(rows().map((r) => r.name), ['ACA123', 'C-FVVJ', 'C0ABCD', 'C0ABCE']);
+  assert.equal(focusedAgain, 1);
+  page.document.activeElement = null;
+  server += 3000;
+  send({ me: true, unplaced: U });
+  await page.next();
+  assert.equal(drawn().length, 0, 'nothing drawn before a tap');
+  // a tap: a dashed circle around Moncton airport, the whole of it in view, with a label that says estimate
+  tap(0);
+  assert.equal(drawn().length, 1);
+  const c = drawn()[0];
+  assert.deepEqual([...c.c], [46.1122, -64.6786]);
+  assert.equal(c.opts.radius, 20000);
+  assert.equal(c.opts.dashArray, '6 6');
+  assert.equal(c.opts.interactive, false);
+  assert.equal(page.lf.fits.length, 1);
+  const tip = page.lf.tips.find((t) => page.layers.has(t));
+  assert.match(tip.html, /^<b>C-FVVJ · position not known<\/b><span>An estimate, from how loud it is: most likely somewhere in this circle, within about 20 km of YQM\.<\/span>$/);
+  assert.ok(Math.abs(tip.ll[0] - (46.1122 + 20 / 111.2)) < 1e-9 && tip.ll[1] === -64.6786, 'on the top edge of the circle');
+  assert.match(rows()[0].cls, /\bsel\b/);
+  // the next list keeps it, at the size it is sent
+  server += 3000;
+  send({ me: true, unplaced: [Object.assign({}, U[0], { within: 25 }), U[1]] });
+  await page.next();
+  assert.equal(drawn().length, 1);
+  assert.equal(drawn()[0].opts.radius, 25000);
+  assert.equal(page.lf.fits.length, 1, 'the map is not moved again by itself');
+  // tapped again: gone
+  tap(0);
+  assert.equal(drawn().length, 0);
+  assert.equal(page.lf.tips.filter((t) => page.layers.has(t)).length, 0);
+  // no estimate: no circle
+  tap(1);
+  assert.equal(drawn().length, 0);
+  // the plane picked is heard no more: its circle goes with it
+  tap(0);
+  assert.equal(drawn().length, 1);
+  server += 3000;
+  send({ me: true, unplaced: [U[1]] });
+  await page.next();
+  assert.deepEqual(rows().map((r) => r.name), ['ACA123']);
+  assert.equal(drawn().length, 0);
+  // the private view ends (a newer link): hidden and emptied, the count back
+  server += 3000;
+  send({});
+  await page.next();
+  assert.equal(page.byId.unplaced.hidden, true);
+  assert.equal(page.byId.uList.children.length, 0);
+  assert.equal(page.byId.nopos.hidden, false);
+  // every circle ever drawn was around the airport
+  assert.ok(page.lf.circles.every((x) => x.c[0] === 46.1122 && x.c[1] === -64.6786));
 });
 
 // ── Near me ─────────────────────────────────────────────────────────────────

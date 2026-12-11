@@ -23,6 +23,15 @@
 //                         per isolate)
 //     /mapcdn/*, /tiles/osm/*, /fonts/bricolage/*, /favicon.ico
 //                         the site, as on any host: what the page needs
+//     GET|HEAD /me        the page a private link opens (/me#k=<key>): it
+//                         hands the key, from the part of the address that
+//                         never leaves the browser, to POST /me
+//     POST     /me        a key that is the private link's sets the cookie
+//                         __Host-rxme (HttpOnly, Secure, SameSite=Strict, a
+//                         year) and goes on to /; any other key: 403, and the
+//                         cookie already there is left alone (an old link
+//                         opened again, or another site posting here, never
+//                         clears it); a post from another site: 403
 //     anything else       a 404 (no-store, noindex), the site's pages
 //                         included. A browser grants a location to a whole
 //                         address, so once a viewer allows one for the map's
@@ -41,6 +50,9 @@
 //                         somebody watched in the last 3 minutes, else 30 s
 //     PUT    /rx/page     the page, at most 512 KB -> rx/page.html
 //     DELETE /rx/page     the takedown: the page and the list are deleted
+//     PUT    /rx/viewer  the SHA-256 of a new private link's key -> rx/viewer
+//                         (the link made before stops working)
+//     DELETE /rx/viewer   no private link any more
 //   Each needs Authorization: Bearer <push key>. Only the key's SHA-256 is
 //   here. A wrong or missing key, another method or another /rx/ path gets
 //   exactly what an unknown path gets: on any other host this module answers
@@ -50,6 +62,16 @@
 //   every host but the map's:
 //     GET|HEAD /traffic/<IATA>  the planes near that airport, for the boards'
 //                         air traffic screen (rxTraffic, at the end)
+//
+// THE PRIVATE VIEW. With the cookie of the private link (above),
+// /now.json carries two more fields: me (true) and, while the PC sends it,
+// unplaced: the planes heard with no position, each with a rough radius from
+// Moncton airport. Without the cookie, or with one that is not the private
+// link's, the answer is the public list and nothing else. The private list
+// is stored apart (rx/near.json), never in rx/now.json: the air traffic
+// screen and every other viewer read only that one. The PC sends it only
+// while the Worker says the private view is open (rx/watch-me, "me" in the
+// push answer), and the Worker keeps it only then.
 //
 // Nothing here asks anyone upstream: no flight provider, no proxy route.
 // Changing the key: stream-server/home-pc/rx-push/README.md.
@@ -67,6 +89,20 @@ const RX_WATCH_KEY = 'rx/watch';
 // The air traffic screen notes itself in its own key, so it never hides the
 // map: the map asks for the fast pace and must keep it while both are open.
 const RX_WATCH_TRAFFIC_KEY = 'rx/watch-traffic';
+// The private view: the planes heard with no position (rx/near.json),
+// the SHA-256 of the private link's key (rx/viewer), and the note that the
+// private view is open (rx/watch-me). None of it is ever in rx/now.json.
+const RX_NEAR_KEY = 'rx/near.json';
+const RX_VIEWER_KEY = 'rx/viewer';
+const RX_WATCH_ME_KEY = 'rx/watch-me';
+// __Host-: a browser takes it only from this very host, Secure and Path=/,
+// so no other orionconnected.com address can set one in its way.
+const RX_ME_COOKIE = '__Host-rxme';
+const RX_ME_MAX_AGE_S = 365 * 24 * 3600;
+const RX_NEAR_SKEW_S = 60;       // the private list goes with the public list it came with
+const RX_UNPLACED_MAX = 100;
+const RX_VIEWER_CACHE_MS = 60 * 1000;
+const RX_HEX64 = /^[0-9a-f]{64}$/;
 const RX_PUSH_MAX = 256 * 1024;
 const RX_PAGE_MAX = 512 * 1024;
 const RX_WATCHED_MS = 180 * 1000;
@@ -89,6 +125,8 @@ const RX_CSP = [
   "base-uri 'none'",
   "form-action 'none'",
 ].join('; ');
+// The page a private link opens posts one form to its own address.
+const RX_ME_CSP = RX_CSP.replace("form-action 'none'", "form-action 'self'");
 const RX_PAGE_HEADERS = {
   'Content-Type': 'text/html; charset=utf-8',
   'Cache-Control': 'no-store',
@@ -115,8 +153,55 @@ const RX_MISSING_HEADERS = {
 const RX_SITE_PREFIXES = ['/mapcdn/', '/tiles/osm/', '/fonts/bricolage/'];
 const RX_SITE_FILES = ['/favicon.ico'];
 
-// When this isolate last wrote rx/watch.
+// When this isolate last wrote rx/watch, and rx/watch-me.
 let rxMarkedAt = -Infinity;
+let rxMeMarkedAt = -Infinity;
+// The private link's SHA-256 as this isolate last read it ({ at, hex }).
+let rxViewerSeen = null;
+
+// The page a private link opens: https://<map>/me#k=<key>. The key is in the
+// part of the address after #, which the browser never sends; this page moves
+// it into a form posted to /me (so it is in no address any server logs), and
+// takes it out of the address bar and the history first.
+const RX_ME_PAGE = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>Planes over Moncton</title>
+<style>
+html, body { margin: 0; min-height: 100%; background: #0a0f15; color: #e4ebf2; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 34ch; margin: 18vh auto 0; padding: 0 20px; }
+a { color: #7fd3ff; }
+</style>
+</head>
+<body>
+<main>
+<p id="m">Opening your private view of the map…</p>
+<form id="f" method="post" action="/me" hidden><input type="hidden" name="k" value=""></form>
+<noscript><p>This link needs JavaScript. <a href="/">Open the map</a></p></noscript>
+</main>
+<script>
+(() => {
+  const m = /^#k=([0-9a-f]{64})$/.exec(location.hash);
+  history.replaceState(null, '', '/me');
+  if (!m) {
+    document.getElementById('m').innerHTML = 'This link is not complete: copy the whole of it. <a href="/">Open the map</a>';
+    return;
+  }
+  const f = document.getElementById('f');
+  f.elements.k.value = m[1];
+  f.submit();
+})();
+</script>
+</body>
+</html>
+`;
+const RX_ME_HEADERS = Object.assign({}, RX_PAGE_HEADERS, { 'Content-Security-Policy': RX_ME_CSP });
+const RX_ME_ANSWER = (text) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="color-scheme" content="dark"><title>Planes over Moncton</title><style>html, body { margin: 0; background: #0a0f15; color: #e4ebf2; font: 16px/1.5 system-ui, -apple-system, sans-serif; } main { max-width: 34ch; margin: 18vh auto 0; padding: 0 20px; } a { color: #7fd3ff; }</style></head><body><main><p>${text} <a href="/">Open the map</a></p></main></body></html>`;
 
 // The route. Returns a Response, or null for a request that is not this
 // module's (the Worker then answers it as it always did).
@@ -137,15 +222,26 @@ export async function homePlanes(request, env, ctx) {
   const read = request.method === 'GET' || request.method === 'HEAD';
   if (read && path === '/') return rxServe(request, env, RX_PAGE_KEY, RX_PAGE_HEADERS);
   if (read && path === '/now.json') {
-    const res = await rxServe(request, env, RX_NOW_KEY, RX_DATA_HEADERS);
+    // The cookie of the private link: its list too. A cookie that is not the
+    // link's (a newer link replaced it) is cleared; with no answer from the
+    // storage it is kept, and the public list is served.
+    const key = rxMeCookie(request);
+    const me = key ? await rxViewerOk(env, key) : null;
+    const res = me === true ? await rxServeMe(request, env) : await rxServe(request, env, RX_NOW_KEY, RX_DATA_HEADERS);
     // Only a list that was served is somebody watching: with no list (taken
     // down, or not sent yet) nothing is written and no pace is sped up.
     if (res.status === 200) {
       const marking = rxMarkWatch(env, ctx);
       if (marking) await marking;
+      if (me === true) {
+        const markingMe = rxMarkMe(env, ctx);
+        if (markingMe) await markingMe;
+      }
     }
+    if (me === false) res.headers.append('Set-Cookie', rxMeCookieLine(''));
     return res;
   }
+  if (path === '/me') return rxMe(request, env);
   return rxNotFound(request);
 }
 
@@ -183,19 +279,145 @@ function rxMarkWatch(env, ctx) {
   return write;
 }
 
+// The private view is open: the PC is told to send the planes heard with no
+// position. At most one write a minute per isolate, as above.
+function rxMarkMe(env, ctx) {
+  const bucket = env && env.FIDS_PRIVATE;
+  const now = Date.now();
+  if (!bucket || now - rxMeMarkedAt < RX_MARK_EVERY_MS) return null;
+  rxMeMarkedAt = now;
+  const write = Promise.resolve()
+    .then(() => bucket.put(RX_WATCH_ME_KEY, new Date(now).toISOString()))
+    .catch(() => {});
+  if (ctx && typeof ctx.waitUntil === 'function') {
+    ctx.waitUntil(write);
+    return null;
+  }
+  return write;
+}
+
+// The key in the cookie __Host-rxme, or ''.
+function rxMeCookie(request) {
+  const m = /(?:^|;\s*)__Host-rxme=([0-9a-f]{64})(?:\s*;|\s*$)/.exec(request.headers.get('Cookie') || '');
+  return m ? m[1] : '';
+}
+
+// The Set-Cookie line: the key for a year, or '' to clear it.
+function rxMeCookieLine(key) {
+  return RX_ME_COOKIE + '=' + key + '; Max-Age=' + (key ? RX_ME_MAX_AGE_S : 0) + '; Path=/; Secure; HttpOnly; SameSite=Strict';
+}
+
+// true: the key is the private link's. false: it is not, or there is no
+// private link. null: the storage did not answer. A match is remembered a
+// minute; anything else is read again, so a new link works at once.
+async function rxViewerOk(env, key) {
+  const bucket = env && env.FIDS_PRIVATE;
+  if (!RX_HEX64.test(key)) return false;
+  if (!bucket) return null;
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)));
+  let hex = '';
+  for (const b of digest) hex += (b < 16 ? '0' : '') + b.toString(16);
+  const same = (want) => {
+    if (!RX_HEX64.test(want)) return false;
+    let diff = 0;
+    for (let i = 0; i < want.length; i++) diff |= hex.charCodeAt(i) ^ want.charCodeAt(i);
+    return diff === 0;
+  };
+  const now = Date.now();
+  if (rxViewerSeen && now - rxViewerSeen.at < RX_VIEWER_CACHE_MS && same(rxViewerSeen.hex)) return true;
+  let want = '';
+  try {
+    const obj = await bucket.get(RX_VIEWER_KEY);
+    if (obj) want = (typeof obj.text === 'function' ? await obj.text() : await new Response(obj.body).text()).trim();
+  } catch (e) {
+    return null;
+  }
+  rxViewerSeen = { at: now, hex: want };
+  return same(want);
+}
+
+// The public list with the private one: me, and unplaced when the PC sent it
+// with this very list.
+async function rxServeMe(request, env) {
+  const head = request.method === 'HEAD';
+  const bucket = env.FIDS_PRIVATE;
+  const textOf = async (obj) => (typeof obj.text === 'function' ? obj.text() : new Response(obj.body).text());
+  try {
+    const [nowObj, nearObj] = await Promise.all([bucket.get(RX_NOW_KEY), bucket.get(RX_NEAR_KEY)]);
+    if (!nowObj) return new Response(head ? null : 'Not found', { status: 404, headers: RX_MISSING_HEADERS });
+    const snap = JSON.parse(await textOf(nowObj));
+    let near = null;
+    if (nearObj) {
+      try { near = JSON.parse(await textOf(nearObj)); } catch (e) { near = null; }
+    }
+    snap.me = true;
+    if (near && typeof near.now === 'number' && typeof snap.now === 'number'
+      && Math.abs(near.now - snap.now) <= RX_NEAR_SKEW_S && Array.isArray(near.unplaced)) {
+      snap.unplaced = near.unplaced;
+    }
+    return new Response(head ? null : JSON.stringify(snap), { status: 200, headers: RX_DATA_HEADERS });
+  } catch (e) {
+    return new Response(head ? null : 'Unavailable', { status: 503, headers: RX_MISSING_HEADERS });
+  }
+}
+
+// /me: the page a private link opens (GET, HEAD), and the form it posts.
+async function rxMe(request, env) {
+  const method = request.method;
+  if (method === 'GET' || method === 'HEAD') {
+    return new Response(method === 'HEAD' ? null : RX_ME_PAGE, { status: 200, headers: RX_ME_HEADERS });
+  }
+  if (method !== 'POST') return rxNotFound(request);
+  const headers = Object.assign({}, RX_ME_HEADERS);
+  // Only the page at /me posts here: a post from another site is refused
+  // before its body is read.
+  const site = request.headers.get('Sec-Fetch-Site');
+  const origin = request.headers.get('Origin');
+  if ((site && site !== 'same-origin') || (origin && origin !== new URL(request.url).origin)) {
+    return new Response(RX_ME_ANSWER('Open your private link itself, not from another page.'), { status: 403, headers });
+  }
+  const body = await rxBody(request, 512);
+  let key = '';
+  try {
+    key = String(new URLSearchParams(new TextDecoder('utf-8', { fatal: true }).decode(body || new Uint8Array(0))).get('k') || '');
+  } catch (e) {
+    key = '';
+  }
+  const ok = body ? await rxViewerOk(env, key) : false;
+  if (ok === true) {
+    return new Response(null, { status: 303, headers: { Location: '/', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Set-Cookie': rxMeCookieLine(key) } });
+  }
+  if (ok === null) return new Response(RX_ME_ANSWER('The map could not check the link just now. Try it again in a minute.'), { status: 503, headers });
+  return new Response(RX_ME_ANSWER('This private link no longer works: a newer one replaced it.'), { status: 403, headers });
+}
+
 async function rxPush(request, path, env) {
   const method = request.method;
   const isPush = path === '/rx/push' && method === 'POST';
   const isPage = path === '/rx/page' && (method === 'PUT' || method === 'DELETE');
-  if (!isPush && !isPage) return null;
+  const isViewer = path === '/rx/viewer' && (method === 'PUT' || method === 'DELETE');
+  if (!isPush && !isPage && !isViewer) return null;
   // Only the headers are read before the key is known to be right: a refused
   // request goes on untouched, body included.
   if (!(await rxKeyOk(request.headers.get('Authorization')))) return null;
   const bucket = env && env.FIDS_PRIVATE;
   if (!bucket) return rxReply(503, 'No storage');
   try {
+    if (isViewer) {
+      rxViewerSeen = null;
+      if (method === 'DELETE') {
+        await bucket.delete([RX_VIEWER_KEY, RX_NEAR_KEY, RX_WATCH_ME_KEY]);
+        return rxReply(204);
+      }
+      const got = await rxBody(request, 256);
+      const hex = got ? new TextDecoder().decode(got).trim() : '';
+      if (!RX_HEX64.test(hex)) return rxReply(400, 'Bad viewer');
+      await bucket.put(RX_VIEWER_KEY, hex, { httpMetadata: { contentType: 'text/plain' } });
+      return rxReply(204);
+    }
     if (method === 'DELETE') {
-      await bucket.delete([RX_PAGE_KEY, RX_NOW_KEY, RX_WATCH_KEY, RX_WATCH_TRAFFIC_KEY]);
+      rxViewerSeen = null;
+      await bucket.delete([RX_PAGE_KEY, RX_NOW_KEY, RX_WATCH_KEY, RX_WATCH_TRAFFIC_KEY, RX_NEAR_KEY, RX_VIEWER_KEY, RX_WATCH_ME_KEY]);
       return rxReply(204);
     }
     const body = await rxBody(request, isPush ? RX_PUSH_MAX : RX_PAGE_MAX);
@@ -216,6 +438,17 @@ async function rxPush(request, path, env) {
     const ok = snap && typeof snap === 'object' && !Array.isArray(snap)
       && typeof snap.now === 'number' && Number.isFinite(snap.now) && Array.isArray(snap.aircraft);
     if (!ok) return rxReply(400, 'Bad snapshot');
+    // The planes with no position are taken out before the list is stored:
+    // they are kept apart, and only while the private view is open.
+    let near = null;
+    if (Object.prototype.hasOwnProperty.call(snap, 'unplaced')) {
+      const u = snap.unplaced;
+      delete snap.unplaced;
+      text = JSON.stringify(snap);
+      if (Array.isArray(u) && u.length <= RX_UNPLACED_MAX && u.every((x) => x && typeof x === 'object' && !Array.isArray(x))) {
+        near = JSON.stringify({ now: snap.now, unplaced: u });
+      }
+    }
     await bucket.put(RX_NOW_KEY, text, { httpMetadata: { contentType: 'application/json' } });
     // The map first (the fast pace); the air traffic screen is asked only
     // when the map is not watching.
@@ -227,7 +460,11 @@ async function rxPush(request, path, env) {
     };
     const pace = (await fresh(RX_WATCH_KEY)) ? RX_PACE_WATCHED
       : (await fresh(RX_WATCH_TRAFFIC_KEY)) ? RX_PACE_TRAFFIC : RX_PACE_IDLE;
-    return new Response(JSON.stringify({ pace }), {
+    // "me": the private view is open, so the PC sends the planes with no
+    // position with its next list.
+    const me = await fresh(RX_WATCH_ME_KEY);
+    if (near && me) await bucket.put(RX_NEAR_KEY, near, { httpMetadata: { contentType: 'application/json' } });
+    return new Response(JSON.stringify(me ? { pace, me: true } : { pace }), {
       status: 200,
       headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
     });

@@ -12,7 +12,13 @@ only for a block in which 3 or more planes were heard (Rate), and how many
 other planes it heard from themselves in the last minute with no position
 the map may show (how many only, never which). The receiver's position, the
 range and bearing of a plane from it, the signal strength and message counts
-(the receiver's counter or a plane's own) are never sent. Each plane is looked up
+(the receiver's counter or a plane's own) are never sent.
+
+Only while the private view is open (the Worker says "me" in its
+answer), the list also carries those planes with no position (unplaced): who
+they are, how high, and a rough radius from Moncton airport worked out here
+from how loud they come in (Reach). The Worker keeps that part apart from the
+public list and shows it to the private link only. Each plane is looked up
 once (hexdb.io; Transport Canada for a Canadian plane hexdb does not know), in
 the background, and the answers are kept in lookups.json. An owner goes on the
 map only when it cannot be a private person (shown_owner).
@@ -20,6 +26,10 @@ map only when it cannot be a private person (shown_owner).
 Usage:
   fids-rx-push              run (as the systemd unit fids-rx-push)
   fids-rx-push --takedown   delete the page and the list from the site, then exit
+  fids-rx-push --new-link   make a new private link for the map owner, print it
+                            (standard output, once) and exit; an older link
+                            stops working (sudo new-map-link runs this)
+  fids-rx-push --forget-link  no private link any more, then exit
   fids-rx-push --trim FILE  print the list that would be sent for FILE (an
                             aircraft.json) and exit: no network, no lookups
 
@@ -27,7 +37,7 @@ Settings, from the unit: RX_PUSH_URL (the board Worker address, set by
 install.sh --url), the push key in $CREDENTIALS_DIRECTORY/rx-push.key, the
 hexdb.io API key (Standard plan, needed for a public map since 1 Jan 2027) in
 $CREDENTIALS_DIRECTORY/hexdb.key when set (sudo set-hexdb-key), and
-$STATE_DIRECTORY for lookups.json and heard.json.
+$STATE_DIRECTORY for lookups.json, heard.json and reach.json.
 """
 import hashlib
 import html
@@ -36,6 +46,7 @@ import math
 import os
 import queue
 import re
+import secrets
 import sys
 import threading
 import time
@@ -67,6 +78,20 @@ SQUAWK_RE = re.compile(r"^[0-7]{4}$")
 WORD_RE = re.compile(r"^[a-z]{1,16}$")
 CATEGORY_RE = re.compile(r"^[A-D][0-7]$")
 URL_RE = re.compile(r"^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
+# The private view: the planes heard with no position.
+MAP_URL = "https://acadiecentre.orionconnected.com"
+CENTRE = (46.1122, -64.6786)   # Moncton airport (YQM): every estimate is a circle around it
+UNPLACED_MAX = 60
+REACH_LOW, REACH_HIGH = -50, 0  # signal bins, whole dB (readsb rssi, dBFS)
+REACH_KEEP = 400               # distances kept in a bin, the latest
+REACH_EVERY = 60               # a plane gives one distance a minute at most
+REACH_FRESH = 5                # from a position at most this old (s)
+REACH_MIN = 40                 # distances behind an estimate
+REACH_WIDEN = 3                # bins either side an estimate may borrow from
+REACH_SHARE = 0.9              # the circle held 9 in 10 of the placed planes as loud
+REACH_FAR = 500                # a position farther from the airport is not used (km)
+REACH_STEPS = (5, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100, 125, 150, 200, 250, 300, 400, 500)
+REACH_SAVE_EVERY = 600
 
 
 # ---- small helpers ---------------------------------------------------------
@@ -495,6 +520,133 @@ class Rate:
                 self.planes.add(hx)
 
 
+def km_from_centre(lat, lon):
+    """Great-circle km from Moncton airport."""
+    r = math.pi / 180
+    h = (math.sin((lat - CENTRE[0]) * r / 2) ** 2
+         + math.cos(CENTRE[0] * r) * math.cos(lat * r) * math.sin((lon - CENTRE[1]) * r / 2) ** 2)
+    return 6371.0 * 2 * math.asin(min(1.0, math.sqrt(h)))
+
+
+class Reach:
+    """How far from Moncton airport the planes this receiver can place are,
+    by how loud they come in. For a plane heard with no position, within()
+    is the radius of the circle around the airport that held 9 in 10 of the
+    placed planes heard about as loud: where it most likely is, never where
+    it is. Learned here from this receiver's own direct ADS-B positions, one
+    distance a plane a minute at most, kept in reach.json. Every distance is
+    from the airport: the receiver's position is not known here and is never
+    worked out."""
+
+    def __init__(self, path):
+        self.path = path
+        self.bins = {}
+        self.taken = {}
+        self.saved = 0.0
+        got = read_json(path) if path else None
+        bins = got.get("bins") if isinstance(got, dict) else None
+        if isinstance(bins, dict):
+            for k, v in bins.items():
+                try:
+                    b = int(k)
+                except (TypeError, ValueError):
+                    continue
+                if REACH_LOW <= b <= REACH_HIGH and isinstance(v, list):
+                    kept = [d for d in v if num(d) is not None and 0 <= d <= REACH_FAR]
+                    if kept:
+                        self.bins[b] = kept[-REACH_KEEP:]
+
+    @staticmethod
+    def bin_of(rssi):
+        r = num(rssi)
+        if r is None or not -100 <= r <= 10:
+            return None
+        return min(max(int(math.floor(r + 0.5)), REACH_LOW), REACH_HIGH)
+
+    def update(self, data, now):
+        for a in planes_in(data):
+            hx = hex_of(a)
+            if not hx or not direct(a) or now - self.taken.get(hx, -REACH_EVERY) < REACH_EVERY:
+                continue
+            lat, lon, seen_pos = num(a.get("lat")), num(a.get("lon")), num(a.get("seen_pos"))
+            b = self.bin_of(a.get("rssi"))
+            if b is None or lat is None or lon is None or seen_pos is None or not 0 <= seen_pos <= REACH_FRESH:
+                continue
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                continue
+            km = km_from_centre(lat, lon)
+            if km > REACH_FAR:
+                continue
+            self.taken[hx] = now
+            kept = self.bins.setdefault(b, [])
+            kept.append(round(km, 1))
+            if len(kept) > REACH_KEEP:
+                del kept[:len(kept) - REACH_KEEP]
+        for hx in [h for h, t in self.taken.items() if now - t > 3600]:
+            del self.taken[hx]
+
+    def within(self, rssi):
+        """The radius in km (one of REACH_STEPS), or None while too few placed
+        planes were heard about as loud."""
+        b = self.bin_of(rssi)
+        if b is None:
+            return None
+        got = list(self.bins.get(b, ()))
+        w = 0
+        while len(got) < REACH_MIN and w < REACH_WIDEN:
+            w += 1
+            got.extend(self.bins.get(b - w, ()))
+            got.extend(self.bins.get(b + w, ()))
+        if len(got) < REACH_MIN:
+            return None
+        got.sort()
+        far = got[max(0, int(math.ceil(REACH_SHARE * len(got))) - 1)]
+        return next((step for step in REACH_STEPS if far <= step), REACH_STEPS[-1])
+
+    def save(self, now):
+        if self.path and now - self.saved >= REACH_SAVE_EVERY:
+            self.saved = now
+            write_json(self.path, {"bins": {str(b): d for b, d in sorted(self.bins.items())}})
+
+
+def unplaced(data, now, placed, looked_up=None, reach=None):
+    """The planes nopos counts (heard from themselves in the last minute, with
+    no position the map may show; placed: the hexes of the list), for the
+    private view only: who they are, how high, the squawk, when last heard
+    (seen, s) and within, the radius in km of the circle around Moncton
+    airport where it most likely is (Reach; none until enough placed planes
+    were heard). Never the signal itself, never a range or bearing from the
+    receiver. The nearest circles first."""
+    if not fresh(data, now):
+        return []
+    out, done = [], set(placed)
+    for a in planes_in(data):
+        hx = hex_of(a)
+        if not hx or hx in done or not direct(a) or not recent(a) or plane(a, hx):
+            continue
+        done.add(hx)
+        p = {"hex": hx}
+        flight = a.get("flight")
+        if isinstance(flight, str) and flight.strip():
+            p["flight"] = flight.strip()[:8]
+        alt = a.get("alt_baro")
+        if alt == "ground" or num(alt) is not None:
+            p["alt_baro"] = alt
+        for k, pattern in (("squawk", SQUAWK_RE), ("emergency", WORD_RE), ("category", CATEGORY_RE)):
+            v = a.get(k)
+            if isinstance(v, str) and pattern.fullmatch(v):
+                p[k] = v
+        p["seen"] = int(round(max(0, num(a.get("seen")) or 0)))
+        km = reach.within(a.get("rssi")) if reach else None
+        if km:
+            p["within"] = km
+        if looked_up:
+            p.update(looked_up(hx))
+        out.append(p)
+    out.sort(key=lambda p: (p.get("within", REACH_STEPS[-1] + 1), p["seen"], p["hex"]))
+    return out[:UNPLACED_MAX]
+
+
 class Heard:
     """The different planes heard directly in the last 24 hours: the map's
     Heard count. Kept in heard.json, so a restart does not reset it."""
@@ -528,6 +680,9 @@ class Heard:
 
 def encode(snap):
     body = json.dumps(snap, separators=(",", ":"), allow_nan=False).encode()
+    if len(body) > PUSH_MAX and "unplaced" in snap:
+        del snap["unplaced"]
+        body = json.dumps(snap, separators=(",", ":"), allow_nan=False).encode()
     while len(body) > PUSH_MAX and snap["aircraft"]:
         snap["aircraft"] = snap["aircraft"][:len(snap["aircraft"]) * 3 // 4]
         body = json.dumps(snap, separators=(",", ":"), allow_nan=False).encode()
@@ -581,6 +736,15 @@ def reason(e):
         r = e.reason
         return str(getattr(r, "strerror", None) or r)
     return e.__class__.__name__ + (": %s" % e if str(e) else "")
+
+
+def me_of(answer):
+    """True when the Worker says the private view is open: only
+    then does the next list carry the planes with no position."""
+    try:
+        return json.loads(answer.decode("utf-8")).get("me") is True
+    except (ValueError, AttributeError):
+        return False
 
 
 def pace_of(answer):
@@ -650,12 +814,14 @@ def state_path(name):
 def run(base, key):
     lookups = Lookups(state_path("lookups.json"))
     heard = Heard(state_path("heard.json"))
+    reach = Reach(state_path("reach.json"))
     rate = Rate()
     page = Page(PAGE)
     log = Log()
     threading.Thread(target=lookups.run, daemon=True).start()
     print("Sending to %s (key sha256 %s...)." % (base, hashlib.sha256(key.encode()).hexdigest()[:8]), flush=True)
     backoff = 0
+    me = False
     while True:
         try:
             page.check(base, key, log)
@@ -664,18 +830,22 @@ def run(base, key):
             if fresh(data, now):
                 heard.update(data, now)
                 rate.update(data)
+                reach.update(data, now)
             else:
                 rate = Rate()
             snap = snapshot(data, now, lookups.fields)
             snap["heard"] = heard.count(now)
             if snap["receiver"] == "on" and rate.value is not None:
                 snap["rate"] = rate.value
-            for p in snap["aircraft"]:
+            if me and snap["receiver"] == "on":
+                snap["unplaced"] = unplaced(data, now, [p["hex"] for p in snap["aircraft"]], lookups.fields, reach)
+            for p in snap["aircraft"] + snap.get("unplaced", []):
                 lookups.ask(p["hex"], now)
             status, answer = send("POST", base + "/rx/push", key, encode(snap), "application/json")
             if status != 200:
                 raise Refused(status)
             wait = pace_of(answer)
+            me = me_of(answer)
             backoff = 0
             if snap["receiver"] == "on":
                 what = "the receiver is on"
@@ -686,9 +856,11 @@ def run(base, key):
         except Exception as e:
             backoff = BACKOFF_FIRST if not backoff else min(backoff * 2, BACKOFF_MAX)
             wait = backoff
+            me = False
             log.state("push", "Sending failed: %s. Trying again after a pause that grows to %d min."
                       % (reason(e), BACKOFF_MAX // 60))
         heard.save(time.time())
+        reach.save(time.time())
         time.sleep(wait)
 
 
@@ -702,6 +874,39 @@ def takedown(base, key):
         print("Taken down: the page and the list are deleted from the site.", flush=True)
         return 0
     print("The takedown was refused: HTTP %d%s." % (status, hint(status)), flush=True)
+    return 1
+
+
+def new_link(base, key):
+    """A new private link: a random key, of which only the SHA-256 goes to the
+    Worker. The link goes to standard output, once, and is kept nowhere here;
+    the words around it go to standard error. Any older link stops working."""
+    me = secrets.token_hex(32)
+    digest = hashlib.sha256(me.encode()).hexdigest().encode()
+    try:
+        status, _ = send("PUT", base + "/rx/viewer", key, digest, "text/plain")
+    except Exception as e:
+        print("No new link: %s." % reason(e), file=sys.stderr, flush=True)
+        return 1
+    if status != 204:
+        print("No new link: HTTP %d%s." % (status, hint(status)), file=sys.stderr, flush=True)
+        return 1
+    print("The new private link is below; any older one no longer works. Keep it to"
+          " yourself: whoever opens it sees the planes heard without a position.", file=sys.stderr, flush=True)
+    print(MAP_URL + "/me#k=" + me, flush=True)
+    return 0
+
+
+def forget_link(base, key):
+    try:
+        status, _ = send("DELETE", base + "/rx/viewer", key)
+    except Exception as e:
+        print("Not done: %s." % reason(e), file=sys.stderr, flush=True)
+        return 1
+    if status == 204:
+        print("Done: no private link works any more.", file=sys.stderr, flush=True)
+        return 0
+    print("Refused: HTTP %d%s." % (status, hint(status)), file=sys.stderr, flush=True)
     return 1
 
 
@@ -742,7 +947,7 @@ def read_key():
 def main(argv):
     if len(argv) == 3 and argv[1] == "--trim":
         return trim(argv[2])
-    if len(argv) > 2 or (len(argv) == 2 and argv[1] != "--takedown"):
+    if len(argv) > 2 or (len(argv) == 2 and argv[1] not in ("--takedown", "--new-link", "--forget-link")):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     base = (os.environ.get("RX_PUSH_URL") or "").strip().rstrip("/")
@@ -755,7 +960,7 @@ def main(argv):
               " it from /etc/fids-home/rx-push.key).", flush=True)
         return EX_CONFIG
     if len(argv) == 2:
-        return takedown(base, key)
+        return {"--takedown": takedown, "--new-link": new_link, "--forget-link": forget_link}[argv[1]](base, key)
     global HEXDB_KEY
     HEXDB_KEY = read_credential("hexdb.key")
     if HEXDB_KEY:

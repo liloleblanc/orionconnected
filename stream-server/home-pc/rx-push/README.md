@@ -52,6 +52,8 @@ receiver's counter or a plane's own), MLAT, TIS-B and ADS-R positions. The
 map shows no range rings; the only distances on it are from Moncton airport
 (YQM), or, when a viewer turns on "Near me", rough ones from that viewer.
 
+One more list goes, to the map owner only: see "The private view" below.
+
 "Near me" asks the viewer's browser for its location on a click, and only
 then. The location stays in the page: it is never sent and never kept (not
 even whether "Near me" was on: it is off again on every visit), no mark is
@@ -169,6 +171,51 @@ pulling changes) are just `sudo bash install.sh`. `--seed lookups.json` copies
 a lookup cache in before the start. Without the key file the installer installs
 nothing and prints the two commands above.
 
+## The private view
+
+For the map's owner only, and nobody else who opens the map: the planes the
+receiver hears **without a position** (no ADS-B position: an older transponder
+that sends only its altitude and squawk, many light planes, helicopters and
+military aircraft), listed under the map's own list. Tapping one draws a dashed
+circle around Moncton airport with a label saying it is an estimate: the plane
+is most likely somewhere in it. Its real position is not known.
+
+The circle comes from how loud the plane is heard. `Reach` in
+`bin/fids-rx-push` keeps, for each whole dB of signal (`rssi`, -50 to 0), the
+distances from Moncton airport of the last 400 planes the receiver could place
+heard that loud (one a plane a minute, from its own direct ADS-B position). A
+plane with no position heard at -12 dB gets the radius that held 9 in 10 of the
+placed planes heard at about -12 dB (borrowing from the bins either side when
+one has fewer than 40), rounded up to 5, 10, 15, 20, 25, 30, 40, 50 km and so
+on. Until enough planes are placed (an hour or two after a first start), the
+row says so and no circle is drawn. Every distance is from the airport: the
+receiver's own position is not known on the PC and is never worked out.
+`reach.json` keeps the distances over a restart.
+
+How it stays private:
+
+- **The link.** `sudo new-map-link` (on the machine that runs the unit) makes a
+  random key, sends only its SHA-256 to the site (`PUT /rx/viewer`, with the
+  push key) and prints the link once:
+  `https://acadiecentre.orionconnected.com/me#k=<key>`. The key is after `#`,
+  which a browser never sends; the page at `/me` posts it in a form to `/me`,
+  which sets an `HttpOnly`, `Secure`, `SameSite=Strict` cookie
+  (`__Host-rxme`) for a year and goes on to the map. A wrong or old key, or a
+  post from another site, is refused and leaves the cookie alone. The link is kept nowhere on the PC. A new link makes the
+  old one stop working, on every device; `sudo new-map-link --forget` ends
+  the private view everywhere. Open the same link on each device to use.
+- **The list.** The PC sends it only while the Worker says the private view is
+  open (`"me": true` in the push answer, from `rx/watch-me`, written when the
+  cookie fetches `/now.json`). The Worker takes it out of the list before
+  storing that (`rx/now.json` never holds it: the public map and the boards'
+  Traffic screen read only that) and keeps it apart in `rx/near.json`, only
+  while the private view is open. `/now.json` adds it (`me`, `unplaced`) only
+  for the cookie of the current link.
+- **What is in it:** for each plane its ICAO address, flight number, altitude,
+  squawk, emergency state, category, seconds since it was last heard, the
+  lookup, and `within` (the radius in km). Never the signal itself, a range or
+  a bearing from the receiver.
+
 ## Day to day
 
 | | |
@@ -233,8 +280,9 @@ field names, in case the v2 answer changes shape.
 | `/etc/fids-home/rx-push.key` | the push key, root only (made by hand, above) |
 | `/etc/fids-home/rx-push.env` | `RX_PUSH_URL`, written by `install.sh --url` |
 | `/usr/local/sbin/set-hexdb-key` | `bin/set-hexdb-key` |
+| `/usr/local/sbin/new-map-link` | `bin/new-map-link` (makes the private link) |
 | `/etc/credstore/hexdb.key` | the hexdb.io API key, root only (`sudo set-hexdb-key`) |
-| `/var/lib/fids-rx-push/` | `lookups.json`, `heard.json` |
+| `/var/lib/fids-rx-push/` | `lookups.json`, `heard.json`, `reach.json` |
 
 The unit runs as a throwaway user with `Nice=10`, a low CPU weight and 128 MB at
 most, reads `/run/fids-receiver/` and can write only its own state folder. It
