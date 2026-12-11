@@ -215,6 +215,7 @@ const NOT_FEED_ROWS = {
   'sun-usno-2026.json': 'sunrise tables',
   'syd-capture-headers.txt': 'the headers of a capture',
   'traffic/yqm-approach-1207.tsv': 'our own ADS-B positions on the approaches and departures of a morning (km and bearing from YQM, height, track, climb rate) for the air traffic route replay: no feed rows',
+  'traffic/yqm-approach-1210.tsv': 'our own ADS-B positions of two arrivals on the 24 final, their last three minutes (km and bearing from YQM, height, track, climb rate) for the air traffic screen landing replay: no feed rows',
   'ymm-empty-sample.json': 'an empty answer: no rows',
   'yyj-page-sample.html': 'the page that carries the feed nonce: no rows'
 };

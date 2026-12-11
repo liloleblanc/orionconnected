@@ -23,24 +23,34 @@
    EVIDENCE ONLY. A plane is drawn where its last position puts it, carried on
    along its track for at most 25 s (30 s while it lands) and then faded out,
    never frozen in place. A plane that is landing is carried down the runway
-   course and faded before it is within 400 m of the threshold, with one
-   exception, THE FULL LANDING: an arrival that matches one flight of the
-   board, that has a gate on the board, whose last position is on an
-   established final within 7 km of the threshold, and whose leg FR24 is
-   watching (an airborne fix of it within 15 nm no more than 300 s before the
-   receiver's last position, or a touchdown it noted in the last 10 minutes).
-   At the moment it would start to fade, that plane is drawn on instead, on
+   course and faded before it is within 400 m of the threshold, unless it has
+   THE FULL LANDING. The receiver loses an arrival somewhere between 350 and
+   700 ft, 30 to 60 s before it touches down, so the receiver's own
+   established final is the evidence that it lands: its last position on the
+   final of one runway end, within 7 km of the threshold, on that course and
+   coming down (at least 200 ft/min: one holding its height there is circling,
+   flying a circuit or passing over, and fades as before; never climbing, and
+   not within five minutes of a go-around).
+   At the moment that plane would start to fade, it is drawn on instead, on
    the gate maps' own taxi model (fids-core.js _taxiPlan, on the airport's
    taxiways in /data/taxi/<IATA>.json, the de-icing pads left out): touchdown
-   450 m in, the roll-out down the runway centreline, off at a real exit,
-   along the taxiways to the stand the gate maps give its gate, held there a
-   minute and faded. FR24 fixes on the ground re-time it (or send it to the
-   stand they show), FR24 on its stand or the board's Arrived fade it sooner,
-   the receiver hearing it again still on its way in re-times it, and a
-   go-around (the receiver hears it climbing again, or FR24 has it in the air
-   again) or the receiver hearing it anywhere else (off its final: a circle
-   to another runway) ends it at once. No other plane is ever drawn on the
-   ground.
+   450 m in and the roll-out down the runway centreline. An arrival that
+   matches one flight of the board with a gate on the board then goes off at
+   a real exit, along the taxiways to the stand the gate maps give its gate,
+   is held there a minute and faded. Any other (no gate on its row, or no
+   flight of the board: a private plane, a medevac, a flight the board does
+   not carry) slows to taxi speed on the runway and is faded there: never
+   drawn off the runway, on the apron or at a stand. FR24 fixes of the leg,
+   when the boards already have them, re-time it: in the air, on the ground
+   (with a gate, they may send it to the stand they show; with none, only a
+   fix on its roll-out counts), and, with a stand, FR24 on its stand or the
+   board's Arrived fade it sooner. The receiver hearing it again still on its
+   way in re-times it, and a go-around (the receiver hears it climbing again,
+   or FR24 has it in the air again) or the receiver hearing it anywhere else
+   (off its final: a circle to another runway, or over the runway no lower
+   than it was handed off at) ends it at once.
+   No other plane is ever drawn on the ground, and the board's own words
+   (Landed, Arrived) never come from this drawing.
    A plane is named only when a flight on the board matches its callsign, or
    by its airline when the callsign is one of a known airline; any other is a
    plane, or a small plane, with no number.
@@ -100,18 +110,31 @@
   // what a dropped plane leaves behind for ten minutes (histMemo)
   var MEMO_S = 600;
   // THE FULL LANDING (the ground phase): the landings asked at most every
-  // 10 s; FR24 watching the leg means an airborne fix within 15 nm no more
-  // than 300 s before the last receiver position, or a touchdown noted in the
-  // last 10 minutes; the handoff only from within 7 km of the threshold; a
-  // re-time of more than 180 s is not believed; at the stand a minute, 15 s
-  // once FR24 or the board says it is on its stand, and never more than five
-  // minutes past the plan; a go-around is a climb of 300 ft/min, or 150 ft
-  // over the height it was handed off or last timed at; the landings are
-  // asked for an arriving plane once it is within 30 km; no handoff 15 s or
-  // more after the moment it was due (a page that was off screen)
+  // 10 s; FR24 watching the leg (landWatch: its fixes will confirm and re-time
+  // it, it is not needed for the handoff) means an airborne fix within 15 nm
+  // no more than 300 s before the last receiver position, or a touchdown
+  // noted in the last 10 minutes; the handoff only from within 7 km of the
+  // threshold; a re-time of more than 180 s is not believed; at the stand a
+  // minute, 15 s once FR24 or the board says it is on its stand, and never
+  // more than five minutes past the plan; a go-around is a climb of 300
+  // ft/min, or 150 ft over the height it was handed off or last timed at;
+  // the landings are asked for an arriving plane once it is within 30 km; no
+  // handoff 15 s or more after the moment it was due (a page that was off
+  // screen)
   var LAND_ASK_S = 10, WATCH_S = 300, WATCH_KM = 27.8, HANDOFF_KM = 7, RETIME_MAX_S = 180;
   var STAND_HOLD_S = 60, STAND_DONE_S = 15, GROUND_MAX_S = 300, GA_FT = 150, GA_FPM = 300;
+  // a plane handed off is coming down: at least 200 ft/min at its last
+  // position (a final is flown at 500 to 900). One holding its height on a
+  // final is not landing there: a circle to the other runway at the circling
+  // height, a circuit or an overflight along the runway; it fades before the
+  // runway as any other plane
+  var DESC_FPM = -200;
   var DN_RECENT_S = 600, LAND_NEAR_KM = 30, HANDOFF_LATE_S = 15;
+  // THE RUNWAY ONLY (rollPlan), for a plane with no stand to go to: it
+  // slows to the taxi speed of the gate maps (10.3 m/s, 20 kt), rolls 15 m
+  // more at that speed and is faded over them (1.5 s), never closer than
+  // 60 m to the far end of the runway: still on it
+  var TAXI_MPS = 10.3, ROLL_FAR_M = 60, ROLL_FADE_M = 15;
   // FR24 on the ground: on the route within 60 m; at another stand within
   // 25 m of it and at least 15 m nearer to it than to ours (the Moncton
   // stands are 33 to 50 m apart: one stand over is a stand mismatch to put
@@ -452,11 +475,14 @@
   // or glide functions is called: those drive the one plane of a gate screen.
   // Each plane here keeps its own ground state, p.gnd:
   //   plan     the route from where the plane was drawn at the handoff, via
-  //            the touchdown, to its stand (_taxiPrefix of a _taxiPlan)
+  //            the touchdown, to its stand (_taxiPrefix of a _taxiPlan), or
+  //            with no stand to go to (place null) to the end of its
+  //            roll-out on the runway (_taxiPrefix of a rollPlan)
   //   t0       the screen time (epoch s) of the plan time 0, the touchdown
   //   s        how far along the plan the plane is drawn (metres)
   //   anchor   what t0 last came from: the model, or an FR24 fix
-  //   parkedAt when it reached the stand; endAt when FR24 un-landed it
+  //   parkedAt when it reached the stand (with no stand: where its fade on
+  //            the runway starts); endAt when FR24 un-landed it
   // FR24 times come on the Worker clock: t - skew is the screen clock.
 
   // Where a point is against a runway end, in metres: along its landing
@@ -474,7 +500,9 @@
   // Is FR24 watching this leg? leg: one leg of the landings answer. An
   // airborne fix no more than 300 s before the receiver last position fixT
   // (the route sends one only within 15 nm; ref, when given, checks it
-  // again), or a touchdown it noted within the last 10 minutes.
+  // again), or a touchdown it noted within the last 10 minutes. Not needed
+  // for the handoff (the receiver's own final is the evidence): it says
+  // only that the fixes of the leg will confirm and re-time the plane.
   function landWatch(leg, fixT, skew, nowS, ref) {
     if (!leg || typeof leg !== 'object') return false;
     var k = num(skew) ? skew : 0;
@@ -488,13 +516,19 @@
     return false;
   }
   // The full landing this landing plane may have, or null (it then fades
-  // before the runway, as every other plane does). ctx: { ap, ref, taxi (the
-  // taxi file), leg (its landings leg), skew, nowS, demo, dj (a cache kept
-  // by the page: one Dijkstra per stand and one plan per end and stand) }.
-  // -> { plan, place, standRef, end, prop, dj, ap }
+  // before the runway, as before). The evidence is the receiver's own final:
+  // its last position on the final of that runway end, within 7 km of the
+  // threshold, not climbing, and not within five minutes of a go-around.
+  // FR24 watching the leg is not needed (watched says only that it is).
+  // A matched arrival with a gate goes to its stand (standPlan); any other
+  // plane, or one whose stand has no way to it, rolls out on the runway and
+  // is faded there (rollPlan). ctx: { ap, ref, taxi (the taxi file), leg (its
+  // landings leg, or none), skew, nowS, demo, dj (a cache kept by the page:
+  // one Dijkstra per stand and one plan per end and stand) }.
+  // -> { plan, place (null: the runway only), standRef, end, prop, dj, ap, watched }
   function groundReady(p, ctx) {
     ctx = ctx || {};
-    if (ctx.demo || !p || !p.landing || !p.fix || !p.match || p.match.kind !== 'arr' || !p.match.row) return null;
+    if (ctx.demo || !p || !p.landing || !p.fix) return null;
     var nowS = num(ctx.nowS) ? ctx.nowS : Date.now() / 1000;
     if (p.hist && p.hist.goUntil && nowS < p.hist.goUntil) return null;
     var end = p.landing, f = p.fix;
@@ -505,33 +539,74 @@
     // has left its final (to circle, or a slow go-around), and that answer
     // must never hand it off
     if (num(f.vs) && f.vs >= GA_FPM) return null;
+    if (!(num(f.vs) && f.vs <= DESC_FPM)) return null;
     if (!isLanding({ lat: f.lat, lon: f.lon, trk: f.trk, alt: f.alt, vs: f.vs, ph: 'arr' }, [end])) return null;
-    var row = p.match.row;
-    if (!row.gate) return null;
-    if (!landWatch(ctx.leg, p.fix.t, ctx.skew, nowS, ctx.ref)) return null;
-    if (typeof _taxiPlan !== 'function' || typeof _taxiGraph !== 'function' || typeof _gateParkSpot !== 'function') return null;
+    if (typeof _taxiPlan !== 'function' || typeof _taxiGraph !== 'function' || typeof _taxiRunway !== 'function') return null;
+    var row = p.match && p.match.kind === 'arr' && p.match.row ? p.match.row : null;
+    var watched = !!row && landWatch(ctx.leg, f.t, ctx.skew, nowS, ctx.ref);
+    var prop = !!(p.spec && p.spec.prop);
     try {
       var g = _taxiGraph(ctx.taxi);
       if (!g) return null;
-      // the stand the gate maps give this gate and this type: a jet the
-      // bridge, a turboprop a walk-out (_gateStandAlloc)
-      var spot = _gateParkSpot(ctx.ap, ctx.ref, row.gate, p.spec || null);
-      if (!spot || (spot.src !== 'stand' && spot.src !== 'gate')) return null;
-      var place = _gateParkPlace(spot, null);
-      if (!place || !num(place.lat) || !num(place.lng)) return null;
       var C = ctx.dj || {};
-      var sk = place.lat.toFixed(6) + ',' + place.lng.toFixed(6);
-      if (!own(C, sk)) {
-        var at = _taxiNear(g, _taxiXY([place.lat, place.lng], g.o));
-        C[sk] = (at && at.d <= 250) ? _taxiDijkstra(g, at, place.hdg) : null;
+      var r = row && row.gate ? standPlan(g, C, ctx, row.gate, p.spec, end, prop) : null;
+      if (!r) {
+        var plan = rollPlan(g, end, prop, landMps(f));
+        if (!plan) return null;
+        r = { plan: plan, place: null, standRef: '' };
       }
-      if (!C[sk]) return null;
-      var prop = !!(p.spec && p.spec.prop);
-      var pk = 'plan|' + end.key + '|' + sk + '|' + (prop ? 1 : 0);
-      if (!own(C, pk)) C[pk] = _taxiPlan(g, { t: end.thr, f: end.far }, place, { dj: C[sk], prop: prop });
-      if (!C[pk]) return null;
-      return { plan: C[pk], place: place, standRef: spot.ref || '', end: end, prop: prop, dj: C, ap: ctx.ap };
+      return { plan: r.plan, place: r.place, standRef: r.standRef, end: end, prop: prop, dj: C, ap: ctx.ap, watched: watched };
     } catch (e) { return null; }
+  }
+  // The way to the stand the gate maps give this gate and this type (a jet
+  // the bridge, a turboprop a walk-out: _gateStandAlloc), from the touchdown
+  // on runway end `end`: one Dijkstra per stand and one plan per end and
+  // stand, kept in C. -> { plan, place, standRef }, else null.
+  function standPlan(g, C, ctx, gate, spec, end, prop) {
+    if (typeof _gateParkSpot !== 'function') return null;
+    var spot = _gateParkSpot(ctx.ap, ctx.ref, gate, spec || null);
+    if (!spot || (spot.src !== 'stand' && spot.src !== 'gate')) return null;
+    var place = _gateParkPlace(spot, null);
+    if (!place || !num(place.lat) || !num(place.lng)) return null;
+    var sk = place.lat.toFixed(6) + ',' + place.lng.toFixed(6);
+    if (!own(C, sk)) {
+      var at = _taxiNear(g, _taxiXY([place.lat, place.lng], g.o));
+      C[sk] = (at && at.d <= 250) ? _taxiDijkstra(g, at, place.hdg) : null;
+    }
+    if (!C[sk]) return null;
+    var pk = 'plan|' + end.key + '|' + sk + '|' + (prop ? 1 : 0);
+    if (!own(C, pk)) C[pk] = _taxiPlan(g, { t: end.thr, f: end.far }, place, { dj: C[sk], prop: prop });
+    if (!C[pk]) return null;
+    return { plan: C[pk], place: place, standRef: spot.ref || '' };
+  }
+  // THE RUNWAY ONLY: the touchdown where the gate maps put it (450 m in, or
+  // 18% of a shorter runway), then the roll-out straight down the runway
+  // centreline as the taxi graph draws it (_taxiRunway), slowing evenly from
+  // its landing speed v0 (m/s) to taxi speed over the roll the gate maps
+  // give a jet (half of what is left, 600 to 1,400 m) or a turboprop (a
+  // third, 400 to 800 m), braking 0.9 to 2.6 m/s2 as theirs do, then 15 m
+  // more at taxi speed (where it fades), never closer than 60 m to the far
+  // end. The plan ends there, on the runway, in the shape _taxiPlan gives
+  // (its time 0 the touchdown). -> plan, else null.
+  function rollPlan(g, end, prop, v0) {
+    var R = _taxiRunway(g, { t: end.thr, f: end.far });
+    if (!R) return null;
+    var s0 = Math.min(450, 0.18 * R.L);
+    var room = R.L - ROLL_FAR_M - s0 - ROLL_FADE_M;
+    var want = prop ? clamp(0.35 * (R.L - s0), 400, 800) : clamp(0.5 * (R.L - s0), 600, 1400);
+    var vT = TAXI_MPS, dv2 = v0 * v0 - vT * vT;
+    if (!(dv2 > 0) || !(room > 100)) return null;
+    var a = clamp(dv2 / (2 * want), 0.9, 2.6);
+    var len = Math.min(dv2 / (2 * a), room);
+    a = dv2 / (2 * len);
+    var total = len + ROLL_FADE_M, tTaxi = (v0 - vT) / a;
+    var n = Math.ceil(total / 3), pts = [], s = [], v = [], t = [];
+    for (var i = 0; i <= n; i++) {
+      var si = Math.min(total, i * 3), vi = si < len ? Math.sqrt(Math.max(vT * vT, v0 * v0 - 2 * a * si)) : vT;
+      pts.push(_taxiLL([R.T[0] + R.u[0] * (s0 + si), R.T[1] + R.u[1] * (s0 + si)], g.o));
+      s.push(si); v.push(vi); t.push(si < len ? (v0 - vi) / a : tTaxi + (si - len) / vT);
+    }
+    return { pts: pts, s: s, v: v, t: t, total: total, tStart: 0, tEnd: t[n], hdg: null, rollEnd: total, cost: t[n] };
   }
   // THE HANDOFF, at the moment landingPath would start its fade: the same
   // plane goes on along the ground plan instead, from where it is drawn
@@ -549,13 +624,15 @@
     var v = landMps(p.fix);
     var plan = _taxiPrefix(r.plan, pre, v);
     var acc = Math.max(0, plan.rollEnd - r.plan.rollEnd);
+    // the board row it is kept to (an arrival only; none for a plane no
+    // flight of the board matches)
     var key = '';
-    try { key = typeof _gateRowKey === 'function' ? _gateRowKey(p.match.row) : ''; } catch (e) { key = ''; }
+    try { key = typeof _gateRowKey === 'function' && p.match && p.match.kind === 'arr' && p.match.row ? _gateRowKey(p.match.row) : ''; } catch (e) { key = ''; }
     // altAt and altAlong: the receiver height it was handed off at and where
     // (wayIn draws its path through them); tdAlong: the touchdown point
     p.gnd = { plan: plan, t0: nowS + acc / v, s: 0, v: v, pre: acc, anchor: 'model', anchorAt: p.fix.t, start: nowS,
       altAt: p.fix.alt, altAlong: alongSide([p.fix.lat, p.fix.lon], r.end).along, tdAlong: alongSide(r.plan.pts[0], r.end).along,
-      end: r.end, place: r.place, standRef: r.standRef, prop: r.prop, dj: r.dj, ap: r.ap, rowKey: key,
+      end: r.end, place: r.place, standRef: r.standRef, prop: r.prop, dj: r.dj, ap: r.ap, rowKey: key, watched: !!r.watched,
       parkedAt: 0, endAt: 0, confirmed: false, airSeen: 0, gndSeen: 0, pos: null };
     p.landing = null; p.err = null; p.out = 0;
     groundStep(p, nowS, 0);
@@ -577,15 +654,17 @@
   // The word and the end of the ground phase: Landing until the exit off the
   // runway, then Landed; it fades a minute after it reaches its stand (15 s
   // once FR24 or the board has it on its stand), five minutes past the
-  // plan at the latest, or at once when FR24 un-landed it.
+  // plan at the latest, or at once when FR24 un-landed it. With no stand
+  // (the runway only) it is Landing all the way and fades over the last
+  // 15 m of its roll-out, at taxi speed, on the runway.
   // -> { state, outAt (when the fade starts) }
   function groundState(g, nowS) {
-    var plan = g.plan;
-    if (!g.parkedAt && g.s >= plan.total - 0.3) g.parkedAt = nowS;
+    var plan = g.plan, rw = !g.place;
+    if (!g.parkedAt && g.s >= plan.total - (rw ? ROLL_FADE_M : 0.3)) g.parkedAt = nowS;
     var outAt = g.t0 + plan.tEnd + GROUND_MAX_S;
-    if (g.parkedAt) outAt = Math.min(outAt, g.parkedAt + (g.confirmed ? STAND_DONE_S : STAND_HOLD_S));
+    if (g.parkedAt) outAt = Math.min(outAt, g.parkedAt + (rw ? 0 : g.confirmed ? STAND_DONE_S : STAND_HOLD_S));
     if (g.endAt) outAt = Math.min(outAt, g.endAt);
-    return { state: g.s < plan.rollEnd ? 'landing' : 'landed', outAt: outAt };
+    return { state: rw || g.s < plan.rollEnd ? 'landing' : 'landed', outAt: outAt };
   }
   // Is a point (ll, its height alt in ft) on the way in to the touchdown of
   // the ground phase g (see WAYIN_SIDE_M)? marginFt over the 3-degree path.
@@ -615,6 +694,10 @@
     if (!g || !q || !num(q.lat) || !num(q.lon)) return 'ignore';
     if ((num(q.vs) && q.vs >= GA_FPM) || (num(q.alt) && num(g.altAt) && q.alt >= g.altAt + GA_FT)) return 'climb';
     if (num(q.trk) && angDiff(q.trk, g.end.course) > WAYIN_TRK) return 'end';
+    // over the runway and no lower than it was handed off at: an overflight
+    // or a low pass, not a landing (the route sends no landing plane past its
+    // threshold under its height floor)
+    if (alongSide([q.lat, q.lon], g.end).along > 0 && !(num(q.alt) && num(g.altAt) && q.alt < g.altAt)) return 'end';
     return wayIn(g, [q.lat, q.lon], q.alt, RX_PATH_FT) ? 'final' : 'end';
   }
   // A receiver position on the way in (groundFix 'final'): the touchdown is
@@ -675,12 +758,15 @@
   //     on it; else by when that fix own way reaches the stand ('retime')
   //   - on its stand (st): its arrival only ever earlier, and the fade
   //     sooner
+  // With no stand (the runway only), a fix on the ground re-times it only
+  // when it is on its roll-out (it is never sent off the runway, nor to a
+  // stand), and its stand only confirms it: it fades at the end of the roll.
   // ctx (optional): { taxi, gates } files; else the page caches.
   function groundEvidence(p, leg, skew, nowS, ctx) {
     var g = p && p.gnd;
     if (!g || !leg || typeof leg !== 'object' || g.endAt) return '';
     ctx = ctx || {};
-    var k = num(skew) ? skew : 0, said = '';
+    var k = num(skew) ? skew : 0, said = '', rw = !g.place;
     var air = leg.air;
     if (air && num(air[0]) && num(air[1]) && num(air[3]) && air[3] !== g.airSeen && air[3] - k > g.t0 + GND_AIR_AFTER_S) {
       g.airSeen = air[3];
@@ -695,7 +781,7 @@
     if (last && last[2] > g.gndSeen) {
       g.gndSeen = last[2];
       var t = last[2] - k, ll = [last[0], last[1]];
-      var other = otherStand(g, ll, ctx.gates || (typeof _apGatesFor === 'function' ? _apGatesFor(g.ap) : null));
+      var other = rw ? null : otherStand(g, ll, ctx.gates || (typeof _apGatesFor === 'function' ? _apGatesFor(g.ap) : null));
       if (other) {
         var re = rerouteTo(p, other, ctx.taxi || (typeof _apTaxiFor === 'function' ? _apTaxiFor(g.ap) : null), nowS);
         if (re) return 'reroute';
@@ -703,7 +789,7 @@
       var plan = g.plan, t0n = null;
       var bi = nearestOnPlan(plan, ll, GND_ROUTE_M);
       if (bi >= 0) t0n = t - plan.t[bi];
-      else {
+      else if (!rw) {
         var fp = fixPlan(g, ll, ctx.taxi || (typeof _apTaxiFor === 'function' ? _apTaxiFor(g.ap) : null));
         if (fp) t0n = t + fp.tEnd - plan.tEnd;
       }
@@ -712,7 +798,7 @@
     if (num(leg.st) && leg.st > 0) {
       g.confirmed = true;
       var stS = leg.st - k, arr = g.t0 + g.plan.tEnd;
-      if (stS < arr && arr - stS <= RETIME_MAX_S) { g.t0 = stS - g.plan.tEnd; g.anchor = 'stand'; g.anchorAt = stS; said = 'retime'; }
+      if (!rw && stS < arr && arr - stS <= RETIME_MAX_S) { g.t0 = stS - g.plan.tEnd; g.anchor = 'stand'; g.anchorAt = stS; said = 'retime'; }
     }
     return said;
   }
@@ -1330,16 +1416,17 @@
     return null;
   }
   // The full landing this plane may have now (groundReady with what the
-  // page holds), else null.
+  // page holds: the taxi file fetched at the start, and the FR24 leg of its
+  // flight when the landings route has answered for it, else none), else
+  // null.
   function readyFor(p, nowS) {
     if (!p.landing || p.gnd || S.demo) return null;
     var f = p.match && p.match.kind === 'arr' ? rowFlight(p.match.row) : '';
     var got = f ? S.land[f] : null;
-    if (!got) return null;
     var taxi = null;
     try { taxi = typeof _apTaxiFor === 'function' ? _apTaxiFor(S.ap) : null; } catch (e) { taxi = null; }
     if (!taxi) return null;
-    return groundReady(p, { ap: S.ap, ref: S.ref, taxi: taxi, leg: got.leg, skew: S.skew, nowS: nowS, demo: S.demo, dj: S.dj });
+    return groundReady(p, { ap: S.ap, ref: S.ref, taxi: taxi, leg: got ? got.leg : null, skew: S.skew, nowS: nowS, demo: S.demo, dj: S.dj });
   }
   // An answer of the landings route: the FR24 clock against this one, the
   // legs by flight, then each plane: the evidence for one on the ground,
@@ -1515,7 +1602,9 @@
       var o = { lat: p.drawn.lat, lon: p.drawn.lon, state: p.state, end: p.landing, d: kmBetween(S.ref, [p.drawn.lat, p.drawn.lon]),
         hdg: num(p.hdg) ? p.hdg : p.drawn.hdg, pin: S.pin === id };
       // a plane on the ground: what is left to its stand
-      if (p.gnd) o.gnd = { left: Math.max(0, p.gnd.plan.total - p.gnd.s), hdg: num(p.hdg) ? p.hdg : p.drawn.hdg, at: p.gnd.start };
+      // with no stand the plan ends where it fades on the runway: the camera
+      // follows the roll-out at one zoom and leaves once, as it fades
+      if (p.gnd) o.gnd = { left: p.gnd.place ? Math.max(0, p.gnd.plan.total - p.gnd.s) : Math.max(GROUND_Z16_M - 1, p.gnd.plan.total - p.gnd.s), hdg: num(p.hdg) ? p.hdg : p.drawn.hdg, at: p.gnd.start };
       planes.push(o);
     });
     var st = pickShot(planes, nowMs, S.shot, { w: size.x, h: size.y, ref: S.ref, idle: S.idle, mode: S.cam });

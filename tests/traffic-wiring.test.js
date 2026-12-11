@@ -374,3 +374,12 @@ test('the camera buttons after review: no jump on a mode tapped again, quick zoo
   assert.match(fnBodyIn(js, 'paintCam'), /b\.setAttribute\('aria-label', a\); try \{ BoardStrings\.setLang\(b, l\); \} catch \(e\) \{\} \}/);
 });
 
+
+test('the page hands a landing plane off with no landings answer, and the camera follows a runway-only roll-out at one zoom', () => {
+  // readyFor: the FR24 leg when the landings route has answered, else none, and never waits for it
+  const rf = fnBodyIn(JS, 'readyFor');
+  assert.match(rf, /leg: got \? got\.leg : null/);
+  assert.doesNotMatch(rf, /if \(!got\) return null/);
+  // camera: with no stand, what is left never drops under the zoom 16 step, so it never closes in to 17 before the fade
+  assert.match(fnBodyIn(JS, 'camera'), /left: p\.gnd\.place \? Math\.max\(0, p\.gnd\.plan\.total - p\.gnd\.s\) : Math\.max\(GROUND_Z16_M - 1, p\.gnd\.plan\.total - p\.gnd\.s\)/);
+});
