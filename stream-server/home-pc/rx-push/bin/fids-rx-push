@@ -759,6 +759,9 @@ BOARD_WINDOWS = {"arr": (30 * 60, 75 * 60), "dep": (60 * 60, 20 * 60)}   # (befo
 BOARD_SKIP_RE = re.compile(r"cancel|divert", re.I)   # rows never used (feed-router.js)
 BOARD_GROUND_KM = 5            # on the ground this near Moncton airport: at it
 BOARD_TRACK = 90               # in the air: its track within this of the course to (or away from) it
+BOARD_NEAR_KM = 40             # in the air this near Moncton airport and
+BOARD_NEAR_FT = 10000          # this low, the climb or descent decides, not the track (a circuit or a
+BOARD_VS = 500                 # base leg flies away from the field): ft/min, see near_rate
 AMBIGUOUS = "ambiguous"        # board_match: more than one row, not settled
 HOME = ("YQM", "Moncton", CENTRE[0], CENTRE[1])
 HOME_CODES = frozenset(("YQM", "CYQM"))   # never an end of a usual route
@@ -895,11 +898,36 @@ def board_hits(cs, rows, now):
     return hits
 
 
+def vrate(p):
+    """The climb (+) or descent (-) in ft/min, barometric first, or None."""
+    vs = num(p.get("baro_rate"))
+    return num(p.get("geom_rate")) if vs is None else vs
+
+
+def near_rate(p):
+    """The climb or descent of a plane in the air within BOARD_NEAR_KM of
+    Moncton airport and below BOARD_NEAR_FT, or None (farther, higher, on the
+    ground, or no rate). Near the field the track says little: an arrival
+    flies a downwind or base leg away from it, a departure turns back over it."""
+    lat, lon, alt = num(p.get("lat")), num(p.get("lon")), num(p.get("alt_baro"))
+    if lat is None or lon is None or alt is None or alt >= BOARD_NEAR_FT:
+        return None
+    if km_from_centre(lat, lon) > BOARD_NEAR_KM:
+        return None
+    return vrate(p)
+
+
 def heading_home(p):
-    """In the air, with its track within BOARD_TRACK degrees of the course from
-    it to Moncton airport."""
+    """In the air and coming to Moncton airport: near it (near_rate), not
+    climbing more than BOARD_VS ft/min; farther out, its track within
+    BOARD_TRACK degrees of the course from it to the field."""
     lat, lon, track, alt = num(p.get("lat")), num(p.get("lon")), num(p.get("track")), num(p.get("alt_baro"))
-    if lat is None or lon is None or track is None or alt is None:
+    if lat is None or lon is None or alt is None:
+        return False
+    vs = near_rate(p)
+    if vs is not None:
+        return vs <= BOARD_VS
+    if track is None:
         return False
     return angle_off(track, course(lat, lon, HOME[2], HOME[3])) <= BOARD_TRACK
 
@@ -908,13 +936,19 @@ def board_agrees(p, kind):
     """Does the plane agree with a board row of this kind: an arrival on the
     ground within BOARD_GROUND_KM of Moncton airport or in the air flying
     towards it, a departure on the ground there or in the air flying away from
-    it. With no position (the planes heard without one), no height, or in the
-    air with no track: no."""
+    it. Near the field (near_rate) the climb or descent decides instead: an
+    arrival unless it climbs more than BOARD_VS ft/min, a departure unless it
+    comes down more than that. With no position (the planes heard without one,
+    which only the attach pass for them takes without this), no height, or in
+    the air with no track and no rate near the field: no."""
     lat, lon = num(p.get("lat")), num(p.get("lon"))
     if lat is None or lon is None:
         return False
     if p.get("alt_baro") == "ground":
         return km_from_centre(lat, lon) <= BOARD_GROUND_KM
+    vs = near_rate(p)
+    if vs is not None:
+        return vs <= BOARD_VS if kind == "arr" else vs >= -BOARD_VS
     track = num(p.get("track"))
     if num(p.get("alt_baro")) is None or track is None:
         return False
@@ -1370,11 +1404,12 @@ class Routes:
     def board_leg(self, hit, p, need):
         """(origin, destination, "b") of the board row picked for a plane
         (board_pick), or None: no row, more than one (AMBIGUOUS), or one the
-        plane does not agree with (board_agrees)."""
+        plane does not agree with (board_agrees; p None for a plane heard
+        without a position, which cannot be checked and takes a single row)."""
         if not hit or hit is AMBIGUOUS:
             return None
         kind, r = hit
-        if not board_agrees(p, kind):
+        if p is not None and not board_agrees(p, kind):
             return None
         other = self.place_iata(r["other"], r["city"])
         if r["other"].startswith("Y"):
@@ -1422,7 +1457,10 @@ class Routes:
         another plane of the list flies too, or a row the plane does not agree
         with), never the usual route instead; the usual route only for a
         flight no board row names. The planes heard without a position
-        (unplaced) get none: they cannot be checked (board_agrees)."""
+        (unplaced, the private view only) get a board route only, from a
+        single row no other plane flies (with no position nothing settles a
+        through flight), as rt plus rtc (the two cities), so the public
+        airports map never names a place only they use."""
         need, used, flights = [], {}, []
         rows = self.board_now(now)
         flown = collections.Counter()   # a board row (its id): how many planes of the list its callsigns name
@@ -1433,6 +1471,22 @@ class Routes:
             hits = board_hits(cs, rows, now) if rows else []
             flown.update(id(r) for _, r in hits)
             flights.append((p, cs, hits))
+        blind = []
+        for p in snap.get("unplaced") or []:
+            cs = airline_callsign(p)
+            if not cs:
+                continue
+            hits = board_hits(cs, rows, now) if rows else []
+            flown.update(id(r) for _, r in hits)
+            blind.append((p, cs, hits))
+        for p, cs, hits in blind:
+            if not hits or any(flown[id(r)] > 1 for _, r in hits):
+                continue
+            got = self.board_leg(board_pick(hits), None, need)
+            if got:
+                o, d, kind = got
+                p["rt"] = [o[0], d[0], kind]
+                p["rtc"] = [o[1], d[1]]
         for p, cs, hits in flights:
             if not hits:
                 got = self.usual_route(p, cs, need)
@@ -1450,9 +1504,9 @@ class Routes:
         order = [n for n in need if n.startswith("routes/")] + [n for n in need if n.startswith("airports/")]
         with self.lock:
             self.need = list(dict.fromkeys(order))
-            if flights:
+            if flights or blind:
                 self.heard_at = now
-        if self.need or flights:
+        if self.need or flights or blind:
             self.wake.set()
 
     # -- the thread: the Moncton board and the standing data files ------------

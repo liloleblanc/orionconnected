@@ -1879,6 +1879,20 @@ test('routes from the Moncton board: never a cancelled or diverted row, only whe
     '    "noposition": one({"hex": "c0beef", "flight": "POE2293", "alt_baro": 5000, "info": dict(AIRLINE)}, T),',
     '    "noheight": one(plane("POE2293", "YQM", 30, 250, None, -800, "YQM"), T),',
     '}',
+    '# near the field (40 km, under 10,000 ft) the climb or descent decides, not the track: the Dec 7',
+    '# PD2293 approach flew east 20 km north of the field (track 076) before turning onto the 24 final',
+    'far_notrack = plane("POE2293", "YQM", 60, 250, 8000, -800, "YQM")',
+    'del far_notrack["track"]',
+    'res["near"] = {',
+    '    "base_leg": one(plane("POE2293", "YQM", 20, 0, 6000, -1000, trk=76), T),',
+    '    "downwind_level": one(plane("POE2293", "YQM", 12, 330, 3000, 0, trk=60), T),',
+    '    "climbing_away": one(plane("POE2293", "YQM", 12, 240, 3000, 1500, trk=240), T),',
+    '    "far_astray": one(plane("POE2293", "YQM", 60, 250, 8000, 0, trk=200), T),',
+    '    "far_notrack": one(far_notrack, T),',
+    '    "high_astray": one(plane("POE2293", "YQM", 30, 250, 12000, -800, trk=200), T),',
+    '    "dep_turning_back": one(plane("POE2370", "YQM", 10, 262, 5000, 1800, trk=80), D),',
+    '    "dep_coming_down": one(plane("POE2370", "YQM", 10, 262, 3000, -900, trk=262), D),',
+    '}',
     'res["dep"] = {',
     '    "ground_at": one(ground("POE2370", 0.5, 90), D),',
     '    "away": one(plane("POE2370", "YQM", 15, 262, 4000, 2000, trk=262), D),',
@@ -1896,8 +1910,11 @@ test('routes from the Moncton board: never a cancelled or diverted row, only whe
   assert.deepEqual(got.kept_dep, { OnTime: 2, Cancelled: 1 });
   const IN = ['YTZ', 'YQM', 'b'];
   const OUT = ['YQM', 'YOW', 'b'];
-  assert.deepEqual(got.arr, { toward: IN, away: null, astray: null, ground_at: IN, ground_far: null, notrack: null, noposition: null, noheight: null },
-    'an arrival: in the air heading for Moncton, or on the ground at it; nothing else, and never the usual route instead');
+  assert.deepEqual(got.arr, { toward: IN, away: null, astray: IN, ground_at: IN, ground_far: null, notrack: IN, noposition: null, noheight: null },
+    'an arrival: in the air coming to Moncton (30 km out, not climbing: its track does not matter there), or on the ground at it; nothing else, and never the usual route instead');
+  assert.deepEqual(got.near, { base_leg: IN, downwind_level: IN, climbing_away: null, far_astray: null, far_notrack: null, high_astray: null,
+    dep_turning_back: OUT, dep_coming_down: null },
+    'within 40 km and under 10,000 ft the climb or descent decides (a base leg or downwind flies away from the field and keeps its route); farther or higher, the track');
   assert.deepEqual(got.dep, { ground_at: OUT, away: OUT, toward: null, ground_far: null },
     'a departure: on the ground at Moncton, or in the air heading away from it');
   assert.deepEqual(got.two, [null, null], 'two planes fly POE2293: neither gets PD2293, nor the usual route');
@@ -1935,6 +1952,25 @@ test('routes from the Moncton board: a through flight is picked by where the pla
     '    "ground_far": one(ground("PVL923", 30, 60), P),',
     '    "pick_in": m.board_match("PVL923", rows, P, plane("PVL923", "YQM", 40, 60, 6000, -900, "YQM"))[1]["other"],',
     '    "pick_out": m.board_match("PVL923", rows, P, ground("PVL923", 0.3, 0))[1]["other"],',
+    '    "past_field": one(plane("PVL923", "YQM", 12, 222, 3000, -800, trk=222), P),',
+    '    "past_field_climbing": one(plane("PVL923", "YQM", 12, 222, 3000, 1500, trk=222), P),',
+    '}',
+    '# the planes heard without a position (the private view): a board route only, from a single row no',
+    '# other plane flies; a through flight cannot be settled with no position',
+    'def blind(cs):',
+    '    return {"hex": "c0beef", "flight": cs, "alt_baro": 5000, "info": dict(AIRLINE)}',
+    'def unplaced(ps, blinds, now):',
+    '    rt = m.Routes(None)',
+    '    rt.board, rt.board_at = rows, now',
+    '    rt.usual_route = lambda p, cs, need: SENTINEL',
+    '    snap = {"aircraft": ps, "unplaced": blinds}',
+    '    rt.attach(snap, now)',
+    '    return [[b.get("rt"), b.get("rtc")] for b in blinds] + [sorted(snap.get("airports") or {})]',
+    'res["blind"] = {',
+    '    "one_row": unplaced([], [blind("POE2293")], at(13, 15)),',
+    '    "through": unplaced([], [blind("PVL923")], P),',
+    '    "placed_too": unplaced([plane("POE2293", "YQM", 30, 250, 5000, -800, "YQM")], [blind("POE2293")], at(13, 15)),',
+    '    "no_row": unplaced([], [blind("POE2293")], at(9, 0)),',
     '}',
     'twice = list(arr) + [dict([r for r in arr if r["flight"] == "PD2293"][0], t=[r for r in arr if r["flight"] == "PD2293"][0]["t"] + 600)]',
     'res["two_arrivals"] = [m.board_match("POE2293", {"arr": twice, "dep": dep}, at(13, 15), plane("POE2293", "YQM", 30, 250, 5000, -800, "YQM")),',
@@ -1951,8 +1987,15 @@ test('routes from the Moncton board: a through flight is picked by where the pla
   assert.deepEqual(got.match, ['ambiguous', null], 'two rows is "ambiguous", no row is None');
   assert.equal(got.distinct, true);
   assert.deepEqual(got.pvl, { inbound: ['YDF', 'YQM', 'b'], at_gate: ['YQM', 'YYY', 'b'], outbound: ['YQM', 'YYY', 'b'], notrack: null, ground_far: null,
-    pick_in: 'YDF', pick_out: 'YYY' },
-    'PB923 Deer Lake, Moncton, Mont Joli at 11:15: in the air heading in, the arrival; at the gate or heading out, the departure; else none, not the usual route');
+    pick_in: 'YDF', pick_out: 'YYY', past_field: ['YDF', 'YQM', 'b'], past_field_climbing: ['YQM', 'YYY', 'b'] },
+    'PB923 Deer Lake, Moncton, Mont Joli at 11:15: in the air coming in (near the field: not climbing, whatever its track), the arrival; at the gate or climbing out, the departure; else none (40 km out with no track is past the near zone), not the usual route');
+  assert.equal(got.blind.one_row[0][0].join(), 'YTZ,YQM,b', 'a plane with no position: the single board row that names it');
+  assert.equal(got.blind.one_row[0][1].length, 2);
+  assert.equal(got.blind.one_row[0][1][1], 'Moncton');
+  assert.deepEqual(got.blind.one_row[1], [], 'its airports never go into the public airports map');
+  assert.deepEqual(got.blind.through[0], [null, null], 'a through flight with no position: no route (nothing settles it)');
+  assert.deepEqual(got.blind.placed_too.slice(0, 1), [[null, null]], 'a row a placed plane flies too: neither');
+  assert.deepEqual(got.blind.no_row[0], [null, null], 'no row: none, never a usual route');
   assert.deepEqual(got.two_arrivals, ['ambiguous', null], 'two arrivals of one callsign: ambiguous, and no route');
   assert.equal(got.turned_down, null, 'a row the plane does not agree with: none, not the usual route');
   assert.deepEqual(got.no_row, ['XXX', 'ZZZ', 'u'], 'no row names it: then, and only then, the usual route');

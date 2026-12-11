@@ -161,7 +161,12 @@ is not sure, the map shows no route.
    board has one). The plane must agree with the row: an arrival only on the
    ground within 5 km of Moncton airport or in the air with its track within
    90 degrees of the course to it, a departure only on the ground there or in
-   the air with its track within 90 degrees of the course away from it. When
+   the air with its track within 90 degrees of the course away from it.
+   Within 40 km of the field and below 10,000 ft the climb or descent decides
+   instead (a circuit or base leg flies away from the field): an arrival
+   unless it climbs more than 500 ft/min, a departure unless it comes down
+   more than 500 ft/min. A through flight there is the arrival unless it
+   climbs more than 500 ft/min. When
    the callsign names two rows that are the arrival and the departure of one
    through flight (PB923 Deer Lake, Moncton, Mont Joli), the arrival is taken
    while the plane is in the air heading for Moncton and the departure
@@ -323,8 +328,10 @@ How it stays private:
 - **What is in it:** for each plane its ICAO address, flight number, altitude,
   squawk, emergency state, category, seconds since it was last heard, the
   lookup, and `within` (the radius in km). Never the signal itself, a range or
-  a bearing from the receiver. Never a route: with no position, a plane
-  cannot be checked against a board row or a usual route.
+  a bearing from the receiver. A route only from the Moncton board, and only
+  when a single row names the flight and no other plane flies it: with no
+  position, nothing can be checked against a usual route or settle a through
+  flight. Its two cities go with it (`rtc`), never into the public airports.
 
 ## Day to day
 
