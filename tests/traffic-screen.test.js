@@ -6,10 +6,11 @@
 // The screen draws the planes the airport receiver hears around the airport
 // (the route is tested in tests/traffic-route.test.js). Here: the type and the
 // size of its picture, the carry along the track (at most 25 s, then faded),
-// the landing (carried down the runway course and faded before the runway:
-// never drawn on the ground), THE FULL LANDING (the one exception: a matched
-// arrival with a gate, on a final, whose leg FR24 is watching, drawn on the
-// gate maps' taxi model to its stand, held there and faded), the state words,
+// the landing (carried down the runway course and faded before the runway),
+// THE FULL LANDING (a plane whose last receiver position is on an established
+// final, FR24 watching its leg or not, drawn on the gate maps' taxi model: a
+// matched arrival with a gate to its stand, held there and faded; any other
+// rolled out and faded on the runway, never on the apron), the state words,
 // the camera, the pace, which flight of the board a plane is, and what the
 // screen calls it (never a bare code, never a registration).
 //
@@ -616,7 +617,7 @@ function run(p, t, secs) {
 }
 const mAt = (a, b) => km(a, b) * 1000;
 
-test('the full landing is ready for a matched arrival with a gate on a final FR24 is watching: to the stand the gate maps give its type', () => {
+test('the full landing is ready for a matched arrival with a gate on its final: to the stand the gate maps give its type', () => {
   const r = T.groundReady(lander(RWY24, 2.5), ctxFor(RWY24));
   assert.ok(r, 'a jet at gate 3, on the 24 final 2.5 km out, FR24 100 s before');
   assert.equal(r.standRef, 'BR1', 'a jet at gate 3: the bridge');
@@ -626,33 +627,222 @@ test('the full landing is ready for a matched arrival with a gate on a final FR2
   assert.ok(mAt(endPt, GATES.stands.BR1) < 40);
   assert.equal(r.end.key, RWY24.key);
   assert.ok(r.plan.rollEnd > 400 && r.plan.rollEnd < r.plan.total, 'a roll-out, then the taxi');
+  assert.equal(r.watched, true, 'FR24 watching the leg: its fixes will re-time it');
   const d8 = T.groundReady(lander(RWY24, 2.5, { spec: DASH8 }), ctxFor(RWY24));
   assert.equal(d8.standRef, '5', 'a Dash 8 at gate 3: a walk-out stand');
   assert.equal(d8.prop, true);
   // FR24 noted its touchdown a minute ago: watched too
-  assert.ok(T.groundReady(lander(RWY24, 2.5), ctxFor(RWY24, { leg: legOf({ dn: NOW - 60 }) })));
+  assert.equal(T.groundReady(lander(RWY24, 2.5), ctxFor(RWY24, { leg: legOf({ dn: NOW - 60 }) })).watched, true);
   // the gate maps' plan is made once per end and stand
   const dj = {};
   const a = T.groundReady(lander(RWY24, 2.5), ctxFor(RWY24, { dj }));
   const b = T.groundReady(lander(RWY24, 2.0), ctxFor(RWY24, { dj }));
   assert.equal(a.plan, b.plan);
-  // and never: no gate, no leg, FR24 last seen 400 s before, a go-around just now, the demo,
-  // an unmatched plane, a departure row, 8 km out, not landing
+  // THE RECEIVER'S OWN FINAL IS THE EVIDENCE (until v24214 these four were no full landing): FR24 not
+  // watching the leg at all, or no longer, changes nothing but watched; the same stand, the same plan
+  const unwatched = {
+    'no leg': ctxFor(RWY24, { leg: null, dj }),
+    'an empty leg': ctxFor(RWY24, { leg: legOf(), dj }),
+    'FR24 400 s before': ctxFor(RWY24, { leg: legOf({ air: airAt(RWY24, 8, 2600, NOW - 400) }), dj }),
+    'FR24 touchdown 11 minutes ago': ctxFor(RWY24, { leg: legOf({ dn: NOW - 660 }), dj })
+  };
+  for (const [why, c] of Object.entries(unwatched)) {
+    const u = T.groundReady(lander(RWY24, 2.5), c);
+    assert.ok(u, why + ': ready');
+    assert.equal(u.standRef, 'BR1', why);
+    assert.equal(u.plan, a.plan, why + ': the same plan');
+    assert.equal(u.watched, false, why);
+  }
+  // and never: a go-around just now, the demo, 8 km out, not landing, no taxi file (no gate, an
+  // unmatched plane and a departure row have the runway only: tested below)
   const nulls = {
-    'no gate': [lander(RWY24, 2.5, { row: { gate: '' } }), ctxFor(RWY24)],
-    'no leg': [lander(RWY24, 2.5), ctxFor(RWY24, { leg: null })],
-    'an empty leg': [lander(RWY24, 2.5), ctxFor(RWY24, { leg: legOf() })],
-    'FR24 400 s before': [lander(RWY24, 2.5), ctxFor(RWY24, { leg: legOf({ air: airAt(RWY24, 8, 2600, NOW - 400) }) })],
-    'FR24 touchdown 11 minutes ago': [lander(RWY24, 2.5), ctxFor(RWY24, { leg: legOf({ dn: NOW - 660 }) })],
     'a go-around': [lander(RWY24, 2.5, { hist: { last: 'nearby', goUntil: NOW + 200 } }), ctxFor(RWY24)],
+    'a go-around, no leg': [lander(RWY24, 2.5, { hist: { last: 'nearby', goUntil: NOW + 200 }, match: null }), ctxFor(RWY24, { leg: null })],
     'the demo': [lander(RWY24, 2.5), ctxFor(RWY24, { demo: true })],
-    'unmatched': [lander(RWY24, 2.5, { match: null }), ctxFor(RWY24)],
-    'a departure row': [Object.assign(lander(RWY24, 2.5), { match: { row: rowOf(), kind: 'dep' } }), ctxFor(RWY24)],
     '8 km out': [lander(RWY24, 8), ctxFor(RWY24)],
+    '8 km out, unmatched': [lander(RWY24, 8, { match: null }), ctxFor(RWY24, { leg: null })],
     'not landing': [Object.assign(lander(RWY24, 2.5), { landing: null }), ctxFor(RWY24)],
+    'not landing, unmatched': [Object.assign(lander(RWY24, 2.5, { match: null }), { landing: null }), ctxFor(RWY24, { leg: null })],
     'no taxi file': [lander(RWY24, 2.5), ctxFor(RWY24, { taxi: null })]
   };
   for (const [why, [p, c]] of Object.entries(nulls)) assert.equal(T.groundReady(p, c), null, why);
+});
+
+// The full landing with no FR24 leg at all (the receiver loses most arrivals between 350 and 700 ft,
+// 30 to 60 s before they touch down, and FR24 watches only some of them): the screen hands it off
+// from its own final.
+test('with no FR24 leg at all, a matched arrival with a gate is handed off on its final, lands and taxis to its stand', () => {
+  for (const [e, dkm, spec, gate, stand] of [[RWY24, 2.5, JET, '3', 'BR1'], [RWY24, 1.6, DASH8, '3', '5'], [RWY06, 3, JET, '1', 'BR2'], [RWY06, 0.9, DASH8, '1', '1A']]) {
+    const what = e.key + ' ' + spec.code + ' gate ' + gate;
+    const { p, g, tH } = grounded(e, { dkm, spec, row: { gate }, ctx: { leg: null } });
+    assert.equal(g.standRef, stand, what);
+    assert.equal(g.watched, false, what + ': FR24 not watching');
+    assert.ok(g.place, what + ': a stand to go to');
+    let t = tH, words = new Set(), touched = false;
+    while (!g.parkedAt && t < tH + 900) {
+      t = run(p, t, 0.5);
+      if (t > g.t0 && g.s >= g.pre) touched = true;
+      words.add(T.groundState(g, t).state);
+    }
+    assert.ok(touched, what + ': the touchdown');
+    assert.ok(g.s >= g.plan.total - 0.3 && g.parkedAt, what + ': at its stand');
+    assert.ok(mAt([g.pos.lat, g.pos.lon], GATES.stands[stand]) < 40, what + ': at ' + stand);
+    assert.deepEqual([...words], ['landing', 'landed'], what + ': Landing, then Landed');
+    assert.equal(T.groundState(g, t).outAt, g.parkedAt + T.STAND_HOLD_S, what + ': held a minute');
+  }
+});
+
+// THE RUNWAY ONLY: a plane with no gate on its row, or no flight of the board (a private plane, a
+// medevac, a flight the board does not carry): the touchdown, the roll-out down the centreline
+// slowing to taxi speed, and the fade, on the runway; never on the apron or at a stand.
+const ON_RW_SIDE_M = 25;
+function rollsOutOnRunway(what, p, g, tH, e) {
+  const R = the('_taxiRunway')(G, { t: e.thr, f: e.far });
+  const lenM = mAt(e.thr, e.far);
+  assert.equal(g.place, null, what + ': no stand');
+  assert.equal(g.standRef, '', what);
+  let t = tH, s = g.s, touched = false, out = null;
+  const dt = 1 / 30;
+  while (t < tH + 300) {
+    t += dt;
+    const q = T.groundStep(p, t, dt);
+    assert.ok(g.s >= s, what + ': never backwards');
+    s = g.s;
+    const gs = T.groundState(g, t);
+    assert.equal(gs.state, 'landing', what + ': Landing all the way');
+    if (t > g.t0 && g.s >= g.pre) {
+      touched = true;
+      // on the drawn runway centreline, within the runway, never near a stand or the de-icing pads
+      const xy = the('_taxiXY')([q.lat, q.lon], G.o);
+      const vx = xy[0] - R.T[0], vy = xy[1] - R.T[1];
+      assert.ok(Math.abs(vx * R.u[1] - vy * R.u[0]) < 1, what + ': on the drawn centreline');
+      const as = T.alongSide([q.lat, q.lon], e);
+      assert.ok(as.side < ON_RW_SIDE_M && as.along > 0 && as.along <= lenM - 60 + 1, what + ': on the runway at ' + as.along.toFixed(0) + ' m, ' + as.side.toFixed(0) + ' m off');
+      for (const k of Object.keys(GATES.stands)) assert.ok(mAt([q.lat, q.lon], GATES.stands[k]) > 150, what + ': near stand ' + k);
+      assert.ok(!inPoly([q.lat, q.lon], YQM_PAD), what + ': on the de-icing pad');
+    }
+    if (t >= gs.outAt) { out = { t, s: g.s, at: [q.lat, q.lon] }; break; }
+  }
+  assert.ok(touched, what + ': the touchdown');
+  assert.ok(out, what + ': faded');
+  assert.ok(out.s >= g.plan.total - 15.5 && out.s <= g.plan.total, what + ': the fade starts over the last 15 m of the roll-out');
+  assert.ok(Math.abs(the('_taxiVAtS')(g.plan, g.plan.total) - 10.3) < 0.01, what + ': at taxi speed');
+  assert.ok(the('_taxiVAtS')(g.plan, g.pre + 1) > 45, what + ': at landing speed on the touchdown');
+  assert.ok(out.t - g.t0 < 60, what + ': gone within a minute of the touchdown');
+  return out;
+}
+
+test('a plane with no gate, an unmatched plane and one matched to a departure land, roll out on the runway to taxi speed and fade there, never on the apron', () => {
+  const RWY11 = ENDS.find((e) => Math.abs(e.course - 87.5) < 3);
+  const RWY29 = ENDS.find((e) => Math.abs(e.course - 267.5) < 3);
+  const LIGHT = T.planeSpec({ cs: '', ty: '', cat: 'A1' }, null);
+  const cases = [];
+  for (const e of [RWY24, RWY06, RWY11, RWY29]) {
+    for (const spec of [JET, DASH8, LIGHT]) {
+      cases.push([e, spec, 'no gate', { row: { gate: '' } }]);
+      cases.push([e, spec, 'unmatched', { match: null }]);
+    }
+  }
+  cases.push([RWY24, JET, 'a departure row', { match: { row: rowOf(), kind: 'dep' } }]);
+  for (const [e, spec, kind, o] of cases) {
+    const what = e.key + ' ' + (spec.code || spec.key) + ' ' + kind;
+    for (const leg of [null, legOf({ air: airAt(e, 8, 2600, NOW - 100) })]) {
+      const { p, g, tH } = grounded(e, Object.assign({ dkm: 2.5, spec, ctx: { leg } }, o));
+      rollsOutOnRunway(what + (leg ? ', FR24 watching' : ''), p, g, tH, e);
+    }
+  }
+  // the handoff is the same as with a stand: where the plane is drawn, the touchdown ahead
+  const { p, g, tH } = grounded(RWY24, { match: null, ctx: { leg: null } });
+  assert.ok(mAt([g.pos.lat, g.pos.lon], [p.drawn.lat, p.drawn.lon]) <= 1);
+  assert.ok(g.t0 > tH && Math.abs((g.t0 - tH) * g.v - g.pre) < 0.5);
+  assert.equal(g.rowKey, '', 'no board row');
+  // a jet rolls further than a turboprop, as on the gate maps
+  const jet = T.groundReady(lander(RWY24, 2.5, { match: null }), ctxFor(RWY24, { leg: null }));
+  const d8 = T.groundReady(lander(RWY24, 2.5, { match: null, spec: DASH8 }), ctxFor(RWY24, { leg: null }));
+  assert.ok(jet.plan.total > d8.plan.total);
+  assert.ok(Math.abs(T.alongSide(jet.plan.pts[0], RWY24).along - 450) < 15, 'the touchdown 450 m in');
+});
+
+test('FR24 on the runway only: a fix on its roll-out re-times it; one at a stand never sends it off the runway; its stand only confirms it', () => {
+  const leg = legOf({ air: airAt(RWY24, 8, 2600, NOW - 100) });
+  // a fix on its roll-out, 10 s earlier than the model
+  {
+    const { p, g, tH } = grounded(RWY24, { match: { row: rowOf({ gate: '' }), kind: 'arr' }, ctx: { leg } });
+    const t = run(p, tH, 15);
+    const i = g.plan.t.findIndex((x) => x >= 8);
+    const t0 = g.t0;
+    assert.equal(T.groundEvidence(p, legOf({ gnd: [[g.plan.pts[i][0], g.plan.pts[i][1], g.t0 + g.plan.t[i] - 10]] }), 0, t, { taxi: TAXI, gates: GATES }), 'retime');
+    assert.ok(Math.abs(g.t0 - (t0 - 10)) < 1e-6);
+  }
+  // FR24 on stand 6A and then on its stand: no re-route, no new plan, never off the runway
+  {
+    const { p, g, tH } = grounded(RWY24, { match: { row: rowOf({ gate: '' }), kind: 'arr' }, ctx: { leg } });
+    const t = run(p, tH, 20);
+    const plan = g.plan, t0 = g.t0;
+    const st6A = GATES.stands['6A'];
+    assert.equal(T.groundEvidence(p, legOf({ gnd: [[st6A[0], st6A[1], t - 2]] }), 0, t, { taxi: TAXI, gates: GATES }), '');
+    assert.equal(T.groundEvidence(p, legOf({ st: t - 1 }), 0, t + 1, { taxi: TAXI, gates: GATES }), '');
+    assert.equal(g.plan, plan);
+    assert.equal(g.t0, t0);
+    assert.equal(g.place, null);
+    assert.equal(g.confirmed, true);
+    rollsOutOnRunway('confirmed', p, g, t + 1, RWY24);
+  }
+});
+
+// Safety is the same for every handoff: the receiver hearing it climb again, or anywhere off its
+// final, or FR24 having it in the air again, ends the ground phase at once.
+test('after a handoff with no FR24 leg, with or without a stand, a climb or a position off its final ends it at once', () => {
+  const kinds = {
+    'a gate, no FR24': { ctx: { leg: null } },
+    'no gate': { row: { gate: '' }, ctx: { leg: null } },
+    'unmatched': { match: null, ctx: { leg: null } }
+  };
+  for (const [kind, o] of Object.entries(kinds)) {
+    // the receiver hears it climbing 1,200 ft/min over the runway: a go-around, Nearby for five minutes
+    {
+      const { p, g, tH } = grounded(RWY24, o);
+      run(p, tH, 20);
+      const over = dest(RWY24.thr, RWY24.course, 1.5);
+      const q = { lat: over[0], lon: over[1], trk: RWY24.course, gs: 140, alt: 800, vs: 1200, ph: 'keep' };
+      assert.equal(T.groundFix(p, q), 'climb', kind);
+      T.endGround(p, 'climb', tH + 21);
+      assert.equal(p.gnd, null, kind);
+      assert.equal(p.state, 'nearby', kind);
+      assert.ok(p.hist.goUntil >= tH + 300, kind);
+      // and no other full landing while it climbs away
+      assert.equal(T.groundReady(Object.assign(lander(RWY24, 2.5, o), { hist: p.hist }), ctxFor(RWY24, Object.assign({ nowS: tH + 60 }, o.ctx))), null, kind);
+      // 150 ft over the height it was handed off at is a climb too
+      const fin = onFinal24(0.3, { alt: g.altAt + 150, vs: 0 });
+      assert.equal(T.groundFix({ gnd: g }, fin), 'climb', kind + ': 150 ft up');
+    }
+    // heard circling to another runway, or on another final: it did not land here and now
+    {
+      const { p } = grounded(RWY24, Object.assign({ dkm: 4 }, o));
+      const c = dest(RWY24.thr, RWY24.course + 90, 2);
+      assert.equal(T.groundFix(p, { lat: c[0], lon: c[1], trk: RWY24.course + 90, gs: 140, alt: 1050, vs: 0, ph: 'arr' }), 'end', kind + ': circling');
+      for (const e of ENDS.filter((x) => x.key !== RWY24.key)) {
+        const f = dest(e.thr, e.course + 180, 3);
+        assert.equal(T.groundFix(p, { lat: f[0], lon: f[1], trk: e.course, gs: 140, alt: 900, vs: -500, ph: 'arr' }), 'end', kind + ': the final of ' + e.key);
+      }
+      T.endGround(p, 'end', NOW + 60);
+      assert.equal(p.gnd, null);
+      assert.equal(p.landing, null);
+    }
+    // still on its way in: timed again, kept on the ground phase
+    {
+      const { p, g } = grounded(RWY24, Object.assign({ dkm: 4 }, o));
+      const q = onFinal24(1.5, { alt: 300 + 1.5 * 172 });
+      assert.equal(T.groundFix(p, q), 'final', kind);
+      assert.equal(T.groundRefix(p, q, g.anchorAt + 5), true, kind);
+      assert.equal(p.gnd, g);
+    }
+  }
+  // FR24 has a matched plane with no gate in the air again over the runway: it fades at once
+  const { p, g, tH } = grounded(RWY24, { row: { gate: '' }, ctx: { leg: null } });
+  const over = dest(RWY24.thr, RWY24.course, 1);
+  assert.equal(T.groundEvidence(p, legOf({ air: [over[0], over[1], 1500, g.t0 + 31] }), 0, tH + 5), 'end');
+  assert.equal(T.groundState(g, tH + 5).outAt, tH + 5);
 });
 
 test('the handoff: the ground phase starts exactly where the plane is drawn, and never jumps or runs backwards', () => {
@@ -1101,6 +1291,126 @@ test('no full landing for a plane that left its final; after the handoff, a posi
   assert.equal(q.gnd, null);
   assert.equal(q.landing, null);
   assert.equal(T.stateWord(off, q.hist, ctx(60)), 'arriving');
+});
+
+// ── a real evening, replayed ──────────────────────────────────────────────
+// tests/fixtures/traffic/yqm-approach-1210.tsv: the last three minutes the receiver heard of two
+// arrivals on the 24 final, written as distance and bearing from the airport (as
+// yqm-approach-1207.tsv for the route replay). JZA7994 was last heard at 625 ft, 3.37 km from the
+// airport reference (1.6 km short of the threshold); VAL791 at 550 ft, 2.7 km from it, then once
+// more 16 s later at 350 ft, 1.85 km from it (80 m short of the threshold). Neither had an FR24 leg. Each position is given to the screen at its own time, as the route would, and the screen
+// runs a frame every 0.1 s between them: the landing path, the handoff at its fade, the ground phase
+// (a receiver position after the handoff timed again or ending it, as onAnswer does).
+function approach1210() {
+  const rows = fs.readFileSync(path.join(__dirname, 'fixtures', 'traffic', 'yqm-approach-1210.tsv'), 'utf8').trim().split('\n');
+  assert.deepEqual(rows[0].split('\t'), ['time', 'flight', 'alt_ft', 'km_from_YQM', 'bearing_from_YQM', 'track', 'vs_fpm']);
+  const by = {};
+  for (const l of rows.slice(1)) {
+    const c = l.split('\t');
+    const [h, m, s] = c[0].split(':').map(Number);
+    const ll = dest(REF, +c[4], +c[3]);
+    (by[c[1]] = by[c[1]] || []).push({ t: NOW + h * 3600 + m * 60 + s, lat: ll[0], lon: ll[1], alt: +c[2], trk: +c[5], vs: +c[6] });
+  }
+  // the speed its own positions give over the last 20 s (the recording has none)
+  for (const f of Object.keys(by)) {
+    by[f].forEach((r, i) => {
+      const back = by[f].slice(0, i).reverse().find((x) => r.t - x.t >= 20);
+      if (back) r.gs = km([back.lat, back.lon], [r.lat, r.lon]) / (r.t - back.t) * 3600 / 1.852;
+    });
+  }
+  return by;
+}
+function replay(rows, o) {
+  const hist = {};
+  let p = null, i = 0, t = rows[0].t;
+  const seen = { handoff: 0, touchdown: 0, rolledOut: 0, parked: 0, faded: 0, dropped: 0, refix: 0, ended: '', maxAlong: -Infinity };
+  const dt = 0.1;
+  while (t < rows[rows.length - 1].t + 600) {
+    while (i < rows.length && rows[i].t <= t) {
+      const r = rows[i++];
+      const q = { lat: r.lat, lon: r.lon, trk: r.trk, gs: r.gs, alt: r.alt, vs: r.vs, ph: 'arr' };
+      const fix = Object.assign({}, q, { t: r.t });
+      if (!p) p = { id: 'c0ffee', fix, q, hist, state: '', landing: null, match: o.match, spec: o.spec, gnd: null, gndReady: null, drawn: null, out: 0 };
+      else if (p.fix.lat === q.lat && p.fix.lon === q.lon) continue;   // the same position again (onAnswer)
+      else if (p.gnd) {
+        const gf = T.groundFix(p, q);
+        if (gf === 'final' && T.groundRefix(p, q, r.t)) { p.fix = fix; seen.refix++; continue; }
+        seen.ended = gf;
+        T.endGround(p, gf, r.t);
+      }
+      p.fix = fix;
+      p.state = T.stateWord(q, hist, { ref: REF, ends: ENDS, nowS: r.t });
+      p.landing = p.state === 'landing' ? (hist.end || null) : null;
+      p.gndReady = p.landing && !p.gnd ? T.groundReady(p, { ap: 'YQM', ref: REF, taxi: TAXI, leg: null, skew: 0, nowS: r.t, demo: false, dj: {} }) : null;
+    }
+    if (p.gnd) {
+      const g = p.gnd;
+      const q = T.groundStep(p, t, dt);
+      if (t > g.t0 && g.s >= g.pre && !seen.touchdown) seen.touchdown = t;
+      // the roll-out: off the runway at its exit, or (the runway only) down to taxi speed where its fade starts
+      if (g.s >= g.plan.rollEnd - (g.place ? 0 : 15.5) && !seen.rolledOut) { seen.rolledOut = t; seen.vOut = the('_taxiVAtS')(g.plan, g.s); }
+      seen.maxAlong = Math.max(seen.maxAlong, T.alongSide([q.lat, q.lon], g.end).along);
+      const gs = T.groundState(g, t);
+      if (g.parkedAt && g.place && !seen.parked) seen.parked = t;
+      if (t >= gs.outAt) { seen.faded = t; seen.end = g.end; seen.at = [q.lat, q.lon]; seen.place = g.place; break; }
+    } else if (p.landing) {
+      const lp = T.landingPath(p.fix, p.landing, t);
+      if (p.gndReady && p.drawn && t >= lp.fadeStart && t - lp.fadeStart < 15 && T.startGround(p, t)) seen.handoff = t;
+      else if (lp.done) { seen.dropped = t; break; }
+      else p.drawn = { lat: lp.lat, lon: lp.lon, hdg: lp.hdg, op: lp.op };
+    }
+    t += dt;
+  }
+  seen.last = rows[rows.length - 1];
+  return seen;
+}
+
+test('replay, Dec 10: JZA7994 and VAL791, lost at 625 and 350 ft with no FR24 leg, both touch down and roll out; with a gate to the stand, with none faded on the runway', () => {
+  const by = approach1210();
+  assert.deepEqual(Object.keys(by).sort(), ['JZA7994', 'VAL791']);
+  for (const f of ['JZA7994', 'VAL791']) assert.ok(by[f][by[f].length - 1].t - by[f][0].t <= 180, f + ': the last three minutes');
+  const UNKNOWN = T.planeSpec({ cs: 'VAL791', ty: '', cat: 'A2' }, null);
+  for (const [f, spec] of [['JZA7994', DASH8], ['VAL791', UNKNOWN]]) {
+    // with a gate on the board (gate 3: a turboprop to the walk-out stand 5)
+    {
+      const s = replay(by[f], { match: { row: rowOf({ flight: 'AC' + f.slice(3), gate: '3' }), kind: 'arr' }, spec });
+      assert.ok(s.handoff, f + ' with a gate: handed off with no FR24 leg');
+      assert.equal(s.dropped, 0, f + ': never faded before the runway');
+      assert.equal(s.ended, '', f + ': the receiver never ended it');
+      assert.ok(s.handoff - s.last.t < 30, f + ': handed off within 30 s of its last position');
+      assert.ok(s.touchdown > s.handoff, f + ': the touchdown');
+      assert.ok(s.rolledOut > s.touchdown, f + ': the roll-out');
+      assert.ok(s.parked > s.rolledOut, f + ': taxied to its stand');
+      assert.ok(mAt(s.at, GATES.stands['5']) < 40, f + ': at stand 5');
+      assert.equal(s.end.key, RWY24.key, f + ': on runway 24');
+    }
+    // with no flight of the board: the runway only
+    {
+      const s = replay(by[f], { match: null, spec });
+      assert.ok(s.handoff, f + ' unmatched: handed off');
+      assert.equal(s.dropped, 0, f + ' unmatched: never faded before the runway');
+      assert.equal(s.ended, '', f + ' unmatched: the receiver never ended it');
+      assert.ok(s.touchdown > s.handoff, f + ' unmatched: the touchdown');
+      assert.ok(s.rolledOut > s.touchdown, f + ' unmatched: the roll-out');
+      assert.ok(s.vOut < 11, f + ' unmatched: at taxi speed');
+      assert.equal(s.parked, 0, f + ' unmatched: no stand');
+      assert.equal(s.place, null);
+      const as = T.alongSide(s.at, RWY24);
+      assert.ok(as.side < ON_RW_SIDE_M && as.along > 450 && as.along < mAt(RWY24.thr, RWY24.far) - 60, f + ' unmatched: faded on the runway, ' + as.along.toFixed(0) + ' m down it');
+      assert.ok(s.maxAlong <= as.along + 1, f + ' unmatched: never past where it faded');
+      assert.ok(s.faded - s.touchdown < 60, f + ' unmatched: gone within a minute of the touchdown');
+    }
+  }
+  // VAL791 heard once more after its handoff, 16 s after the position before (350 ft, 1.85 km out):
+  // the touchdown timed again, the plane kept on the ground
+  const v = replay(by.VAL791, { match: null, spec: UNKNOWN });
+  assert.ok(v.handoff < v.last.t, 'VAL791 handed off before its last position');
+  assert.equal(v.refix, 1, 'VAL791 timed again by it');
+  // FR24 watched neither leg: until v24214 that was no full landing, and both faded before the runway
+  for (const f of ['JZA7994', 'VAL791']) {
+    const last = by[f][by[f].length - 1];
+    assert.equal(T.landWatch(null, last.t, 0, last.t, REF), false, f);
+  }
 });
 
 test('the landings asked for: the arrivals on the ground first, then landing, then arriving within 30 km; at most two, no departure', () => {
