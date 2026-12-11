@@ -2908,7 +2908,7 @@ function runPage(opts) {
   for (const id of ['map', 'scale', 'list', 'empty', 'nopos', 'fit', 'near', 'nearNote', 'status', 'statusText', 'age',
     'sNow', 'sHeard', 'sHigh', 'sRate', 'unplaced', 'uList', 'uSub']) byId[id] = el('div', id);
   const document = {
-    hidden: false, activeElement: null, listeners: {},
+    hidden: false, activeElement: null, listeners: {}, documentElement: el('html'),
     getElementById: (id) => byId[id] || null,
     createElement: (t) => el(t),
     addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); },
@@ -2928,7 +2928,7 @@ function runPage(opts) {
     map: () => map,
     latLngBounds: (pts) => ({ pts, pad() { return this; } }),
     tileLayer: (url, opts) => { const t = layer({ url, opts }); lf.tiles.push(t); return t; },
-    circleMarker: (ll, opts) => { const d = layer({ ll, opts, label: null, bindTooltip(h, o) { this.label = { html: h, opts: o }; return this; } }); lf.dots.push(d); return d; },
+    circleMarker: (ll, opts) => { const d = layer({ ll, opts, label: null, bindTooltip(h, o) { this.label = { html: h, opts: o }; return this; }, setStyle(st) { this.opts = Object.assign({}, this.opts, st); return this; } }); lf.dots.push(d); return d; },
     polyline: (pts, opts) => {
       const t = layer({ pts: [], opts, addLatLng(p) { this.pts.push(p); }, getLatLngs() { return this.pts; }, setLatLngs(p) { this.pts = p; }, setStyle(s) { this.lineStyle = s; } });
       lf.trails.push(t);
@@ -2937,14 +2937,16 @@ function runPage(opts) {
     divIcon: (o) => o,
     circle: (c, opts) => { const s = layer({ c, opts, getBounds() { return { c, r: opts.radius, pad() { return this; } }; } }); lf.circles.push(s); return s; },
     tooltip: (opts) => { const t = layer({ opts, ll: null, html: '', setLatLng(p) { this.ll = p; return this; }, setContent(h) { this.html = h; return this; } }); lf.tips.push(t); return t; },
-    marker: (ll) => {
+    marker: (ll, mo) => {
       const elem = el('div');
       const svg = elem.appendChild(el('svg'));
       svg.appendChild(el('path'));
       const mk = layer({
-        ll, tip: '', elem, z: 0,
+        ll, tip: '', elem, z: 0, icon: mo && mo.icon, tipOpts: null, tipUpdates: 0,
         getElement: () => (layers.has(mk) ? elem : null),
-        bindTooltip() { return this; },
+        bindTooltip(h, to) { this.tipOpts = to; return this; },
+        getTooltip() { const m = this; return { options: m.tipOpts, update() { m.tipUpdates++; } }; },
+        setIcon(i) { this.icon = i; return this; },
         on(t, f) { (this.handlers = this.handlers || {})[t] = f; return this; },
         setLatLng(p) { this.ll = p; return this; },
         getLatLng() { return this.ll; },
@@ -2967,7 +2969,7 @@ function runPage(opts) {
   const storage = o.storage === 'broken'
     ? { getItem() { throw new Error('SecurityError'); }, setItem() { throw new Error('SecurityError'); } }
     : { getItem: (k) => { reads.push(k); return stored.has(k) ? stored.get(k) : null; }, setItem: (k, v) => { sets.push([k, String(v)]); stored.set(k, String(v)); } };
-  let clock = Date.now();
+  let clock = o.clock || Date.now();
   class PageDate extends Date { static now() { return clock; } }
   const answers = [];
   const asked = [];
@@ -3126,8 +3128,12 @@ test('the page and the sender agree on the Canadian registration from the addres
 });
 
 // ── the page: paths, signals a minute, squawks, the count without a position ─
+// Moncton, 11 December 2026: midnight (the dark map) and noon (the light one)
+const NIGHT = Date.UTC(2026, 11, 11, 4, 0, 0);
+const NOON = Date.UTC(2026, 11, 11, 16, 0, 0);
+
 test('each plane draws its path while the page is open: a thin line in its altitude colour, 900 points at most, gone with the plane', async () => {
-  const page = runPage();
+  const page = runPage({ clock: NIGHT });
   const server = page.now();
   const at = (lat, lon, alt, extra) => Object.assign({ hex: 'c00001', flight: 'TEST12', lat, lon, alt_baro: alt, seen_pos: 1 }, extra);
   const send = (aircraft) => page.answers.push(answer({ now: server / 1000, receiver: 'on', aircraft }, server));
@@ -3720,6 +3726,113 @@ test('Near me: the viewer location is never sent, kept, drawn or used to move th
     + ['sNow', 'sHeard', 'sHigh', 'sRate', 'nopos', 'near', 'nearNote', 'statusText', 'age'].map((id) => page.byId[id].textContent).join(' ');
   assert.ok(!/46\.3[12]|64\.5[67]/.test(shown), 'the location is never printed');
   assert.match(shown, /10–25 km from you/);
+});
+
+test('the map is light from sunrise to sunset at Moncton and dark the rest of the time: planes, scale and marks change over with it', async () => {
+  const css = PAGE.match(/<style>([\s\S]*?)<\/style>/)[1];
+  assert.match(css, /\n\.leaflet-tile-pane \{ filter: invert\(1\)/, 'night: the street map turned dark');
+  const dayTiles = css.match(/\n\.day \.leaflet-tile-pane \{ filter: ([^;]*); \}/);
+  assert.ok(dayTiles && !/invert/.test(dayTiles[1]), 'day: the street map in its own colours');
+  assert.match(css, /\n\.day #map, \.day \.leaflet-container \{ background: #e9e6df; \}/);
+  // the glow of a plane picked or in trouble is never covered by the day shadow
+  assert.match(css, /\n\.day \.plane:not\(\.sel\):not\(\.alert\) svg \{/);
+  const NIGHT_COLOURS = ['#ff9b4a', '#f5d34f', '#63d98f', '#5cb3ff', '#c39bff', '#7d8a99'];
+  const DAY_COLOURS = ['#c9560f', '#9c7a00', '#178a4d', '#2a78d4', '#8b55d9', '#67768a'];
+  // each day colour stands out from the light map as a shape should (3:1)
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const lum = (c) => {
+    const [r, g, b] = c.map((v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => { const [x, y] = [lum(rgb(a)), lum(rgb(b))].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  for (const c of DAY_COLOURS) assert.ok(contrast(c, '#e9e6df') >= 3, c);
+  const plane = (alt) => ({ hex: 'c00001', flight: 'TEST12', lat: 46.0, lon: -64.0, alt_baro: alt, seen_pos: 1 });
+  const scaleOf = (page) => page.byId.scale.children.map((c) => c.style.background);
+  const isDay = (page) => page.document.documentElement.className.split(/\s+/).includes('day');
+
+  // midnight: dark
+  let page = runPage({ clock: NIGHT });
+  page.answers.push(answer({ now: page.now() / 1000, receiver: 'on', aircraft: [plane(23000)] }, page.now()));
+  await page.start();
+  assert.equal(isDay(page), false);
+  assert.deepEqual(scaleOf(page), NIGHT_COLOURS);
+  assert.equal(page.lf.trails[0].lineStyle.color, '#63d98f');
+  assert.equal(page.lf.dots[0].opts.color, '#9fb0c2');
+  assert.equal(page.lf.dots[0].opts.fillColor, '#0a0f15');
+
+  // noon: light
+  page = runPage({ clock: NOON });
+  page.answers.push(answer({ now: page.now() / 1000, receiver: 'on', aircraft: [plane(23000)] }, page.now()));
+  await page.start();
+  assert.equal(isDay(page), true);
+  assert.deepEqual(scaleOf(page), DAY_COLOURS);
+  assert.equal(page.lf.trails[0].lineStyle.color, '#178a4d');
+  assert.equal(page.lf.dots[0].opts.color, '#3d5063');
+  assert.equal(page.lf.dots[0].opts.fillColor, '#ffffff');
+
+  // sunset (16:34 that day): looked at once a minute, everything changes over
+  page = runPage({ clock: Date.UTC(2026, 11, 11, 20, 28, 0) });
+  page.answers.push(answer({ now: page.now() / 1000, receiver: 'on', aircraft: [plane(23000)] }, page.now()));
+  await page.start();
+  assert.equal(isDay(page), true, '16:28: still day');
+  const look = page.intervals[1];
+  assert.equal(look.ms, 60000);
+  assert.equal(page.intervals[0].ms, 1000, 'the status line keeps its own interval');
+  page.advance(4 * 60000);
+  look.f();
+  assert.equal(isDay(page), true, '16:32: still day');
+  page.advance(4 * 60000);
+  look.f();
+  assert.equal(isDay(page), false, '16:36: night');
+  assert.deepEqual(scaleOf(page), NIGHT_COLOURS);
+  assert.equal(page.lf.trails[0].lineStyle.color, '#63d98f', 'the plane on the map takes its night colour at once');
+  for (const d of page.lf.dots) assert.equal(d.opts.color, '#9fb0c2');
+});
+
+test('each plane is drawn at the size of its class: from the category it sends, else from its type, else the middle size', async () => {
+  const page = runPage({ clock: NIGHT });
+  const at = (hex, extra) => Object.assign({ hex, flight: 'T' + hex.slice(-3), lat: 46.0, lon: -64.0, alt_baro: 20000, seen_pos: 1 }, extra);
+  const list = [
+    at('c00001', { category: 'A1' }),
+    at('c00002', { category: 'A2' }),
+    at('c00003', { category: 'A3' }),
+    at('c00004', { category: 'A5', track: 90 }),
+    at('c00005', { category: 'A7' }),
+    at('c00006', { info: { type: '777 300ER' } }),
+    at('c00007', { info: { type: 'DHC-8 402' } }),
+    at('c00008', { info: { type: 'Airbus A321-211' } }),
+    at('c00009', {}),
+    at('c0000a', { category: 'A0', info: { type: 'Cessna 172' } }),
+    at('c0000b', { category: 'toString' }),
+  ];
+  page.answers.push(answer({ now: page.now() / 1000, receiver: 'on', aircraft: list }, page.now()));
+  await page.start();
+  const plain = (v) => JSON.parse(JSON.stringify(v));
+  const sizes = page.lf.markers.map((m) => m.icon.iconSize[0]);
+  assert.deepEqual(sizes, [20, 26, 32, 38, 22, 38, 26, 32, 28, 28, 28]);
+  for (const m of page.lf.markers) {
+    const s = m.icon.iconSize[0];
+    assert.deepEqual(plain(m.icon.iconSize), [s, s]);
+    assert.deepEqual(plain(m.icon.iconAnchor), [s / 2, s / 2], 'the plane sits on its position');
+    assert.deepEqual(plain(m.tipOpts.offset), [s / 2 - 1, 0], 'its label just past its wing');
+    assert.equal(m.icon.className, 'plane');
+  }
+  assert.match(page.lf.markers[3].icon.html, /style="transform: rotate\(90deg\)"/, 'drawn on its heading from the start');
+  // a plane that sends no category, its type known only later: its size then
+  const late = runPage({ clock: NIGHT });
+  late.answers.push(answer({ now: late.now() / 1000, receiver: 'on', aircraft: [at('c00001', {})] }, late.now()));
+  await late.start();
+  const mk = late.lf.markers[0];
+  assert.equal(mk.icon.iconSize[0], 28);
+  late.answers.push(answer({ now: late.now() / 1000, receiver: 'on', aircraft: [at('c00001', { info: { type: '737 8H4' } })] }, late.now()));
+  await late.next();
+  assert.equal(late.lf.markers.length, 1, 'the same marker');
+  assert.equal(mk.icon.iconSize[0], 32);
+  assert.deepEqual(plain(mk.tipOpts.offset), [15, 0]);
+  assert.equal(mk.tipUpdates, 1);
+  late.answers.push(answer({ now: late.now() / 1000, receiver: 'on', aircraft: [at('c00001', { info: { type: '737 8H4' } })] }, late.now()));
+  await late.next();
+  assert.equal(mk.tipUpdates, 1, 'nothing redone when the size stays');
 });
 
 test('the page fits a 390 px phone, and its alert colours read clearly on its own dark look', () => {
