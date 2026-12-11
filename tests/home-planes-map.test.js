@@ -3885,7 +3885,7 @@ test('routes on the map: a plane picked gets thin dashed great-circle lines from
   for (const l of [back, ahead]) {
     assert.ok(l.opts.weight <= 2 && l.opts.interactive === false && /\d/.test(l.opts.dashArray), 'thin, dashed, not in the way');
   }
-  assert.deepEqual(cities(), ['Toronto', 'Moncton']);
+  assert.deepEqual(cities(), ['Toronto'], 'Moncton keeps the mark the map already has (YQM): no second dot and city on the plane labels near it');
   const dot = page.lf.dots.find((d) => d.label && d.label.html === 'Toronto');
   assert.deepEqual(JSON.parse(JSON.stringify(dot.ll)), [43.68, -79.63]);
   assert.equal(dot.label.opts.className, 'apt city');
@@ -3901,7 +3901,7 @@ test('routes on the map: a plane picked gets thin dashed great-circle lines from
   await next([A({ rt: ['YTZ', 'YQM', 'b'] }), B]);
   assert.equal(dashed().length, 1, 'no line from Toronto City: the list gave no place for it');
   assert.ok(near(dashed()[0].pts[dashed()[0].pts.length - 1], [46.11, -64.68]));
-  assert.deepEqual(cities(), ['Moncton']);
+  assert.deepEqual(cities(), []);
   // its route goes: so do the lines
   await next([A({ rt: undefined }), B]);
   assert.deepEqual([dashed().length, cities().length], [0, 0]);
@@ -3913,7 +3913,7 @@ test('routes on the map: a plane picked gets thin dashed great-circle lines from
   // another plane: its own route only
   pick('POE2293');
   assert.equal(dashed().length, 1);
-  assert.deepEqual(cities(), ['Moncton']);
+  assert.deepEqual(cities(), []);
   pick('ACA648');
   assert.equal(dashed().length, 2, 'one route at a time');
   // the plane goes: so does its route
@@ -3922,7 +3922,7 @@ test('routes on the map: a plane picked gets thin dashed great-circle lines from
   // a city is text in its label
   await next([A(), B], { YYZ: ['<i>Toronto</i>', 43.68, -79.63], YQM: ['Moncton', 46.11, -64.68] });
   pick('ACA648');
-  assert.deepEqual(cities(), ['&lt;i&gt;Toronto&lt;/i&gt;', 'Moncton']);
+  assert.deepEqual(cities(), ['&lt;i&gt;Toronto&lt;/i&gt;']);
   assert.deepEqual(moved(), still, 'never moved, all along');
   // the five airports of the map are still there
   assert.deepEqual(page.lf.dots.filter((d) => d.label.opts.className === 'apt' && page.layers.has(d)).map((d) => d.label.html),

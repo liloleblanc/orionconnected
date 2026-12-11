@@ -431,7 +431,9 @@ footer details p { margin: 4px 0 0; }
       route.key = key;
       if (!r) return;
       for (const end of [r.from, r.to]) {
-        if (!end.at) continue;
+        // An airport the map already marks (YQM, YHZ...) keeps its own mark:
+        // a second dot and its city would sit on the plane labels near it.
+        if (!end.at || AIRPORTS.some((a) => a[0] === end.code)) continue;
         route.layers.push(L.circleMarker(end.at, { radius: 3, weight: 1.5, color: '#c9d4df', fillColor: '#0a0f15', fillOpacity: 1, interactive: false })
           .addTo(map)
           .bindTooltip(esc(end.city), { permanent: true, direction: 'bottom', offset: [0, 4], className: 'apt city' }));
