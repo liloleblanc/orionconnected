@@ -199,8 +199,9 @@ How it stays private:
   push key) and prints the link once:
   `https://acadiecentre.orionconnected.com/me#k=<key>`. The key is after `#`,
   which a browser never sends; the page at `/me` posts it in a form to `/me`,
-  which sets an `HttpOnly`, `Secure`, `SameSite=Strict` cookie for a year and
-  goes on to the map. The link is kept nowhere on the PC. A new link makes the
+  which sets an `HttpOnly`, `Secure`, `SameSite=Strict` cookie
+  (`__Host-rxme`) for a year and goes on to the map. A wrong or old key, or a
+  post from another site, is refused and leaves the cookie alone. The link is kept nowhere on the PC. A new link makes the
   old one stop working, on every device; `sudo new-map-link --forget` ends
   the private view everywhere. Open the same link on each device to use.
 - **The list.** The PC sends it only while the Worker says the private view is

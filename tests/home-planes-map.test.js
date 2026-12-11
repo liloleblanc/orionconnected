@@ -543,10 +543,11 @@ test('the private link: /me turns the key into a cookie only for the current lin
     assert.match(html, /const m = \/\^#k=\(\[0-9a-f\]\{64\}\)\$\/\.exec\(location\.hash\);\n\s+history\.replaceState\(null, '', '\/me'\);/,
       'the key is read from after the #, and taken out of the address bar first');
     assert.match(html, /<meta name="referrer" content="no-referrer">/);
-    // no link yet: refused, and any cookie cleared
+    // no link yet: refused, and a cookie already there is left alone (an old
+    // link opened again, or another site posting here, never clears it)
     r = await w.fetch(postMe(k1), env, ctx);
     assert.equal(r.status, 403);
-    assert.match(r.headers.get('Set-Cookie'), /^rxme=; Max-Age=0; Path=\/; Secure; HttpOnly; SameSite=Strict$/);
+    assert.equal(r.headers.get('Set-Cookie'), null);
     assert.match(await r.text(), /This private link no longer works/);
     // a new link: only a SHA-256, as 64 lower-case hex digits
     for (const bad of ['', 'xyz', sha256(k1).toUpperCase(), sha256(k1) + '0']) assert.equal((await w.fetch(viewerReq('PUT', bad), env, ctx)).status, 400, bad);
@@ -557,7 +558,15 @@ test('the private link: /me turns the key into a cookie only for the current lin
     assert.equal(r.status, 303);
     assert.equal(r.headers.get('Location'), '/');
     assert.equal(r.headers.get('Cache-Control'), 'no-store');
-    assert.equal(r.headers.get('Set-Cookie'), 'rxme=' + k1 + '; Max-Age=31536000; Path=/; Secure; HttpOnly; SameSite=Strict');
+    assert.equal(r.headers.get('Set-Cookie'), '__Host-rxme=' + k1 + '; Max-Age=31536000; Path=/; Secure; HttpOnly; SameSite=Strict');
+    // posted from the page itself: taken; from another site: refused before the key is read
+    const from = (h) => w.fetch(new Request(ADSB + '/me', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/x-www-form-urlencoded' }, h), body: 'k=' + k1 }), env, ctx);
+    assert.equal((await from({ 'Sec-Fetch-Site': 'same-origin', Origin: ADSB })).status, 303);
+    for (const h of [{ 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'same-site' }, { Origin: 'https://evil.example' }, { Origin: 'https://www.orionconnected.com' }]) {
+      r = await from(h);
+      assert.equal(r.status, 403, JSON.stringify(h));
+      assert.equal(r.headers.get('Set-Cookie'), null, JSON.stringify(h));
+    }
     // the whole key and nothing else; never from the address
     for (const k of [k2, k1.slice(1), k1.toUpperCase(), k1 + '0']) assert.equal((await w.fetch(postMe(k), env, ctx)).status, 403, k);
     r = await w.fetch(new Request(ADSB + '/me?k=' + k1, { method: 'POST', body: '' }), env, ctx);
@@ -595,7 +604,7 @@ test('the private list is kept apart, given to the current link only, and sent a
     await (await w.fetch(viewerReq('PUT', sha256(k)), env, ctx)).text();
     const U = [{ hex: 'c039a0', alt_baro: 5600, squawk: '5153', seen: 1, within: 20, info: { reg: 'C-FVVJ', type: 'Diamond DA 20-C1', owner: '' } }];
     const withU = (now) => Object.assign({}, SNAP, { now, unplaced: U });
-    const mine = () => get(ADSB + '/now.json', { headers: { Cookie: 'theme=dark; rxme=' + k } });
+    const mine = () => get(ADSB + '/now.json', { headers: { Cookie: 'theme=dark; __Host-rxme=' + k } });
     // nobody has the private view open: stored without it, nothing kept apart, no "me"
     let r = await w.fetch(push(withU(SNAP.now), auth), env, ctx);
     assert.deepEqual(await r.json(), { pace: 30 });
@@ -622,7 +631,8 @@ test('the private list is kept apart, given to the current link only, and sent a
     // the current link gets it; anybody else does not, whatever cookie they send
     r = await w.fetch(mine(), env, ctx);
     assert.deepEqual(await r.json(), Object.assign({}, SNAP, { now: SNAP.now + 3, me: true, unplaced: U }));
-    for (const cookie of [null, 'rxme=' + k.slice(1), 'rxme=' + k.toUpperCase(), 'xrxme=' + k, 'rxme=' + k + 'a', 'rxme=' + sha256(k)]) {
+    for (const cookie of [null, 'rxme=' + k, '__Host-rxme=' + k.slice(1), '__Host-rxme=' + k.toUpperCase(), 'x__Host-rxme=' + k,
+      '__Host-rxme=' + k + 'a', '__Host-rxme=' + sha256(k)]) {
       r = await w.fetch(get(ADSB + '/now.json', cookie ? { headers: { Cookie: cookie } } : {}), env, ctx);
       const d = await r.json();
       assert.ok(!('unplaced' in d) && !('me' in d), String(cookie));
@@ -639,7 +649,7 @@ test('the private list is kept apart, given to the current link only, and sent a
     await (await w.fetch(viewerReq('PUT', sha256(nodeCrypto.randomBytes(32).toString('hex'))), env, ctx)).text();
     r = await w.fetch(mine(), env, ctx);
     assert.ok(!('me' in (await r.json())));
-    assert.match(r.headers.get('Set-Cookie'), /^rxme=; Max-Age=0;/);
+    assert.match(r.headers.get('Set-Cookie'), /^__Host-rxme=; Max-Age=0; Path=\/; Secure; HttpOnly; SameSite=Strict$/);
     // three quiet minutes on: no "me", and a list that still comes is not kept
     clock.add(181000);
     bucket.store.delete('rx/near.json');
@@ -2234,6 +2244,7 @@ test('the private view: under the list for the private link only; a tap draws a 
     { hex: 'c039a0', alt_baro: 5600, squawk: '5153', seen: 1, within: 20, info: { reg: 'C-FVVJ', type: 'Diamond DA 20-C1', owner: '' } },
     { hex: 'c0007f', flight: 'ACA123', alt_baro: 31000, seen: 12, lookup: 'none' },
     { hex: 'c0abcd', alt_baro: 9000, squawk: '7700', seen: 2, within: 125 },
+    { hex: 'c0abce', alt_baro: 4000, emergency: 'lifeguard', seen: 3, within: 125 },
   ];
   const send = (extra) => page.answers.push(answer(Object.assign({ now: server / 1000, receiver: 'on', aircraft: one, nopos: 3 }, extra), server));
   const rows = () => page.byId.uList.children.map((li) => ({
@@ -2269,8 +2280,24 @@ test('the private view: under the list for the private link only; a tap draws a 
     ['C-FVVJ', '5,600 ft', 'Diamond DA 20-C1', '<span>within about 20 km of YQM (estimate)</span><span>squawk 5153</span>'],
     ['ACA123', 'FL310', 'C-FAEW · No details found for this one', '<span>too few planes heard yet to estimate</span><span>heard 12 s ago</span>'],
     ['C0ABCD', '9,000 ft', 'No details for this one yet', '<span class="badge">7700 emergency</span><span>within about 125 km of YQM (estimate)</span>'],
+    ['C0ABCE', '4,000 ft', 'No details for this one yet', '<span>within about 125 km of YQM (estimate)</span><span class="chip alert">Medical flight</span>'],
   ]);
   assert.match(rows()[2].cls, /\balert\b/);
+  assert.match(rows()[3].cls, /\balert\b/);
+  // a row with keyboard focus keeps it when the list is put in a new order
+  let focusedAgain = 0;
+  const kept = page.byId.uList.children[1];
+  kept.focus = () => { focusedAgain += 1; };
+  page.document.activeElement = kept;
+  server += 3000;
+  send({ me: true, unplaced: [U[1], U[0], U[2], U[3]] });
+  await page.next();
+  assert.deepEqual(rows().map((r) => r.name), ['ACA123', 'C-FVVJ', 'C0ABCD', 'C0ABCE']);
+  assert.equal(focusedAgain, 1);
+  page.document.activeElement = null;
+  server += 3000;
+  send({ me: true, unplaced: U });
+  await page.next();
   assert.equal(drawn().length, 0, 'nothing drawn before a tap');
   // a tap: a dashed circle around Moncton airport, the whole of it in view, with a label that says estimate
   tap(0);

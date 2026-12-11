@@ -27,8 +27,11 @@
 //                         hands the key, from the part of the address that
 //                         never leaves the browser, to POST /me
 //     POST     /me        a key that is the private link's sets the cookie
-//                         rxme (HttpOnly, Secure, SameSite=Strict, a year)
-//                         and goes on to /; any other key: 403 and no cookie
+//                         __Host-rxme (HttpOnly, Secure, SameSite=Strict, a
+//                         year) and goes on to /; any other key: 403, and the
+//                         cookie already there is left alone (an old link
+//                         opened again, or another site posting here, never
+//                         clears it); a post from another site: 403
 //     anything else       a 404 (no-store, noindex), the site's pages
 //                         included. A browser grants a location to a whole
 //                         address, so once a viewer allows one for the map's
@@ -92,7 +95,9 @@ const RX_WATCH_TRAFFIC_KEY = 'rx/watch-traffic';
 const RX_NEAR_KEY = 'rx/near.json';
 const RX_VIEWER_KEY = 'rx/viewer';
 const RX_WATCH_ME_KEY = 'rx/watch-me';
-const RX_ME_COOKIE = 'rxme';
+// __Host-: a browser takes it only from this very host, Secure and Path=/,
+// so no other orionconnected.com address can set one in its way.
+const RX_ME_COOKIE = '__Host-rxme';
 const RX_ME_MAX_AGE_S = 365 * 24 * 3600;
 const RX_NEAR_SKEW_S = 60;       // the private list goes with the public list it came with
 const RX_UNPLACED_MAX = 100;
@@ -291,9 +296,9 @@ function rxMarkMe(env, ctx) {
   return write;
 }
 
-// The key in the cookie rxme, or ''.
+// The key in the cookie __Host-rxme, or ''.
 function rxMeCookie(request) {
-  const m = /(?:^|;\s*)rxme=([0-9a-f]{64})(?:\s*;|\s*$)/.exec(request.headers.get('Cookie') || '');
+  const m = /(?:^|;\s*)__Host-rxme=([0-9a-f]{64})(?:\s*;|\s*$)/.exec(request.headers.get('Cookie') || '');
   return m ? m[1] : '';
 }
 
@@ -363,6 +368,14 @@ async function rxMe(request, env) {
     return new Response(method === 'HEAD' ? null : RX_ME_PAGE, { status: 200, headers: RX_ME_HEADERS });
   }
   if (method !== 'POST') return rxNotFound(request);
+  const headers = Object.assign({}, RX_ME_HEADERS);
+  // Only the page at /me posts here: a post from another site is refused
+  // before its body is read.
+  const site = request.headers.get('Sec-Fetch-Site');
+  const origin = request.headers.get('Origin');
+  if ((site && site !== 'same-origin') || (origin && origin !== new URL(request.url).origin)) {
+    return new Response(RX_ME_ANSWER('Open your private link itself, not from another page.'), { status: 403, headers });
+  }
   const body = await rxBody(request, 512);
   let key = '';
   try {
@@ -371,12 +384,10 @@ async function rxMe(request, env) {
     key = '';
   }
   const ok = body ? await rxViewerOk(env, key) : false;
-  const headers = Object.assign({}, RX_ME_HEADERS);
   if (ok === true) {
     return new Response(null, { status: 303, headers: { Location: '/', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Set-Cookie': rxMeCookieLine(key) } });
   }
   if (ok === null) return new Response(RX_ME_ANSWER('The map could not check the link just now. Try it again in a minute.'), { status: 503, headers });
-  headers['Set-Cookie'] = rxMeCookieLine('');
   return new Response(RX_ME_ANSWER('This private link no longer works: a newer one replaced it.'), { status: 403, headers });
 }
 

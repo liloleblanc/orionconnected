@@ -136,6 +136,9 @@ footer details p { margin: 4px 0 0; }
   header { padding: 14px 16px 12px; }
   #list li { padding: 10px 16px 11px; }
   .empty, .nopos, footer { padding-left: 16px; padding-right: 16px; }
+  /* the page scrolls here: the private list grows with its rows, as the list does */
+  .unplaced { max-height: none; overflow: visible; }
+  .unplaced h2, .unplaced .sub, #uList li { padding-left: 16px; padding-right: 16px; }
   .legend { bottom: 22px; left: 8px; }
   .legend .scale, .legend .ticks { grid-template-columns: repeat(6, 32px); }
 }
@@ -657,13 +660,15 @@ footer details p { margin: 4px 0 0; }
     let meta = EMERGENCY[sq] ? '<span class="badge">' + esc(EMERGENCY[sq]) + '</span>' : '';
     meta += '<span>' + esc(uWithinText(a)) + (uWithin(a) ? ' (estimate)' : '') + '</span>';
     if (sq && !EMERGENCY[sq]) meta += '<span>squawk ' + sq + '</span>';
+    if (!EMERGENCY[sq] && stateOf(a)) meta += '<span class="chip alert">' + esc(stateOf(a)) + '</span>';
     if (num(a.seen) && a.seen >= 5) meta += '<span>heard ' + Math.round(a.seen) + ' s ago</span>';
     li.querySelector('.meta').innerHTML = meta;
-    li.classList.toggle('alert', !!EMERGENCY[sq]);
+    li.classList.toggle('alert', !!EMERGENCY[sq] || !!stateOf(a));
     li.classList.toggle('sel', uSel === a.hex);
   }
   // The circle of the plane picked in the list: around Moncton airport, with a
-  // label on its top edge saying that it is an estimate.
+  // label just inside its top edge (inside, so a map fitted to the circle
+  // never cuts it off) saying that it is an estimate.
   function uDraw(fit) {
     if (uShape) { uShape.remove(); uShape = null; }
     if (uTip) { uTip.remove(); uTip = null; }
@@ -671,7 +676,7 @@ footer details p { margin: 4px 0 0; }
     const km = u ? uWithin(u.a) : null;
     if (!km) return;
     uShape = L.circle(YQM, { radius: km * 1000, color: '#f0b44c', weight: 1.5, dashArray: '6 6', fillColor: '#f0b44c', fillOpacity: 0.07, interactive: false }).addTo(map);
-    uTip = L.tooltip({ permanent: true, direction: 'top', className: 'tag guess', offset: [0, -2] })
+    uTip = L.tooltip({ permanent: true, direction: 'bottom', className: 'tag guess', offset: [0, 4] })
       .setLatLng([YQM[0] + km / KM_PER_DEG, YQM[1]])
       .setContent('<b>' + esc(nameOf(u.a)) + ' · position not known</b><span>An estimate, from how loud it is: most likely somewhere in this circle, ' + esc(uWithinText(u.a)) + '.</span>')
       .addTo(map);
@@ -715,7 +720,11 @@ footer details p { margin: 4px 0 0; }
     // in the order sent: the smallest circles first
     const want = list.filter((a) => a && unplaced.has(a.hex)).map((a) => unplaced.get(a.hex).row).filter((r, i, all) => all.indexOf(r) === i);
     const have = [...uList.children];
-    if (!(want.length === have.length && want.every((r, i) => r === have[i]))) for (const r of want) uList.appendChild(r);
+    if (!(want.length === have.length && want.every((r, i) => r === have[i]))) {
+      const focused = document.activeElement;
+      for (const r of want) uList.appendChild(r);
+      if (focused && uList.contains(focused)) focused.focus({ preventScroll: true });
+    }
     uSub.textContent = unplaced.size
       ? 'Only you see this. Tap one for the circle it is most likely in: an estimate from how loud it is.'
       : 'None right now: every plane heard has a position.';
