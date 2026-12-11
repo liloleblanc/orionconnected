@@ -79,6 +79,18 @@ h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.015em; tex
 .empty { padding: 26px 20px; color: var(--muted); font-size: 14px; line-height: 1.55; max-width: 34ch; }
 .empty strong { color: var(--ink); font-weight: 600; display: block; margin-bottom: 4px; }
 .nopos { margin: 0; padding: 10px 20px; border-top: 1px solid var(--line); font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+/* The owner's private view only: the planes heard without a position. */
+.unplaced { flex: none; max-height: 45%; overflow-y: auto; border-top: 1px solid var(--line); }
+.unplaced h2 { margin: 0; padding: 12px 20px 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--warn); }
+.unplaced .sub { margin: 0; padding: 0 20px 8px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+#uList { list-style: none; margin: 0; padding: 0; }
+#uList li { padding: 9px 20px 10px; border-top: 1px solid var(--line); cursor: pointer; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 3px 10px; align-items: baseline; }
+#uList li:hover { background: rgba(240, 180, 76, 0.06); }
+#uList li.sel { background: rgba(240, 180, 76, 0.12); box-shadow: inset 3px 0 0 var(--warn); }
+#uList li.alert { box-shadow: inset 3px 0 0 var(--bad); }
+#uList li:focus-visible { outline: 2px solid var(--select); outline-offset: -2px; }
+.sw.ring { background: none; border: 1.5px dashed var(--warn); border-radius: 50%; }
+.leaflet-tooltip.tag.guess { border-color: var(--warn); max-width: 220px; white-space: normal; }
 footer { padding: 10px 20px 12px; border-top: 1px solid var(--line); font-size: 11.5px; line-height: 1.45; color: var(--faint); }
 footer p { margin: 0 0 4px; }
 footer a { color: var(--muted); }
@@ -167,6 +179,11 @@ footer details p { margin: 4px 0 0; }
     <ul id="list" aria-label="Planes heard right now"></ul>
     <div class="empty" id="empty"><strong>No planes right now.</strong>A plane shows up here as soon as its position is heard.</div>
     <p class="nopos" id="nopos" hidden></p>
+    <section class="unplaced" id="unplaced" aria-labelledby="uTitle" hidden>
+      <h2 id="uTitle">Heard, position not known</h2>
+      <p class="sub" id="uSub"></p>
+      <ul id="uList" aria-label="Planes heard without a position"></ul>
+    </section>
     <footer>
       <details>
         <summary>About this map</summary>
@@ -233,6 +250,7 @@ footer details p { margin: 4px 0 0; }
 
   const $ = (id) => document.getElementById(id);
   const listEl = $('list'), emptyEl = $('empty'), noposEl = $('nopos'), nearEl = $('near'), nearNote = $('nearNote');
+  const uEl = $('unplaced'), uList = $('uList'), uSub = $('uSub');
 
   const scale = $('scale');
   for (const c of [...BINS.map((b) => b.color), UNKNOWN]) {
@@ -590,10 +608,124 @@ footer details p { margin: 4px 0 0; }
     else nearOn();
   });
 
+  // ── Only for the map owner: the planes heard without a position ──────
+  // The answer carries me (true) and unplaced only for the owner's private
+  // link: a cookie the server set, which this page never reads or keeps. For
+  // anybody else the section stays hidden. Each plane may carry within: the
+  // radius in km of the circle around Moncton airport that held 9 in 10 of
+  // the planes the receiver could place heard about as loud. Where the plane
+  // really is, nobody here knows: the circle is an estimate, and says so.
+  const unplaced = new Map();
+  let uSel = null;
+  let uShape = null;
+  let uTip = null;
+  const KM_PER_DEG = 111.2;
+
+  function uWithin(a) {
+    return num(a.within) && a.within > 0 ? a.within : null;
+  }
+  function uWithinText(a) {
+    const km = uWithin(a);
+    return km ? 'within about ' + km.toLocaleString('en-CA') + ' km of YQM' : 'too few planes heard yet to estimate';
+  }
+  function uRow(hex) {
+    const li = document.createElement('li');
+    li.tabIndex = 0;
+    li.dataset.hex = hex;
+    li.innerHTML = '<span class="sw ring"></span><span class="name"></span><span class="alt"></span><span class="what"></span><span class="meta"></span>';
+    li.addEventListener('click', () => uSelect(hex));
+    li.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); uSelect(hex); }
+    });
+    return li;
+  }
+  function uFill(u) {
+    const a = u.a, li = u.row;
+    const name = nameOf(a);
+    const reg = regOf(a);
+    li.querySelector('.name').textContent = name;
+    li.querySelector('.alt').textContent = altText(a.alt_baro);
+    const what = li.querySelector('.what');
+    if (a.info) {
+      what.textContent = [reg !== name ? reg : '', everydayType(a.info.type), a.info.owner].filter(Boolean).join(' · ') || 'Unknown aircraft';
+      what.classList.remove('pending');
+    } else {
+      what.textContent = [reg !== name ? reg : '', a.lookup === 'none' ? 'No details found for this one' : 'No details for this one yet'].filter(Boolean).join(' · ');
+      what.classList.add('pending');
+    }
+    const sq = squawkOf(a);
+    let meta = EMERGENCY[sq] ? '<span class="badge">' + esc(EMERGENCY[sq]) + '</span>' : '';
+    meta += '<span>' + esc(uWithinText(a)) + (uWithin(a) ? ' (estimate)' : '') + '</span>';
+    if (sq && !EMERGENCY[sq]) meta += '<span>squawk ' + sq + '</span>';
+    if (num(a.seen) && a.seen >= 5) meta += '<span>heard ' + Math.round(a.seen) + ' s ago</span>';
+    li.querySelector('.meta').innerHTML = meta;
+    li.classList.toggle('alert', !!EMERGENCY[sq]);
+    li.classList.toggle('sel', uSel === a.hex);
+  }
+  // The circle of the plane picked in the list: around Moncton airport, with a
+  // label on its top edge saying that it is an estimate.
+  function uDraw(fit) {
+    if (uShape) { uShape.remove(); uShape = null; }
+    if (uTip) { uTip.remove(); uTip = null; }
+    const u = uSel ? unplaced.get(uSel) : null;
+    const km = u ? uWithin(u.a) : null;
+    if (!km) return;
+    uShape = L.circle(YQM, { radius: km * 1000, color: '#f0b44c', weight: 1.5, dashArray: '6 6', fillColor: '#f0b44c', fillOpacity: 0.07, interactive: false }).addTo(map);
+    uTip = L.tooltip({ permanent: true, direction: 'top', className: 'tag guess', offset: [0, -2] })
+      .setLatLng([YQM[0] + km / KM_PER_DEG, YQM[1]])
+      .setContent('<b>' + esc(nameOf(u.a)) + ' · position not known</b><span>An estimate, from how loud it is: most likely somewhere in this circle, ' + esc(uWithinText(u.a)) + '.</span>')
+      .addTo(map);
+    if (fit) map.fitBounds(uShape.getBounds().pad(0.08));
+  }
+  function uSelect(hex) {
+    uSel = uSel === hex ? null : hex;
+    for (const u of unplaced.values()) u.row.classList.toggle('sel', u.a.hex === uSel);
+    uDraw(true);
+  }
+  function uClear() {
+    for (const u of unplaced.values()) u.row.remove();
+    unplaced.clear();
+    uSel = null;
+    uDraw(false);
+  }
+  // me: the private view (or not); list: the planes, or null while the
+  // receiver computer has not sent them yet.
+  function applyUnplaced(me, list) {
+    uEl.hidden = !me;
+    if (!me || !list) {
+      uClear();
+      uSub.textContent = me ? 'Waiting for the receiver…' : '';
+      return;
+    }
+    const keep = new Set();
+    for (const a of list) {
+      if (!a || !isHex(a.hex) || keep.has(a.hex)) continue;
+      keep.add(a.hex);
+      let u = unplaced.get(a.hex);
+      if (!u) { u = { row: uRow(a.hex) }; unplaced.set(a.hex, u); }
+      u.a = a;
+      uFill(u);
+    }
+    for (const [hex, u] of [...unplaced]) {
+      if (keep.has(hex)) continue;
+      u.row.remove();
+      unplaced.delete(hex);
+      if (uSel === hex) uSel = null;
+    }
+    // in the order sent: the smallest circles first
+    const want = list.filter((a) => a && unplaced.has(a.hex)).map((a) => unplaced.get(a.hex).row).filter((r, i, all) => all.indexOf(r) === i);
+    const have = [...uList.children];
+    if (!(want.length === have.length && want.every((r, i) => r === have[i]))) for (const r of want) uList.appendChild(r);
+    uSub.textContent = unplaced.size
+      ? 'Only you see this. Tap one for the circle it is most likely in: an estimate from how loud it is.'
+      : 'None right now: every plane heard has a position.';
+    uDraw(false);
+  }
+
   // ── the data: /now.json every 3 s while this page is in view ──────────
   // Ages are read on the server's clock (the Date header), so a phone whose
   // clock is off still says how old the data really is.
-  const state = { reach: 'wait', receiver: null, now: null, heard: null, rate: null, nopos: null };
+  const state = { reach: 'wait', receiver: null, now: null, heard: null, rate: null, nopos: null, me: false };
   let skew = 0;
   let timer = null;
 
@@ -613,6 +745,7 @@ footer details p { margin: 4px 0 0; }
     dropAll();
     state.rate = null;
     state.nopos = null;
+    applyUnplaced(state.me, null);
     updateStats();
   }
 
@@ -620,7 +753,7 @@ footer details p { margin: 4px 0 0; }
   function showStatus() {
     const age = ageS();
     const old = age != null && age > OLD_AFTER_S;
-    if (old && (planes.size || state.rate != null || state.nopos != null)) clearLive();
+    if (old && (planes.size || state.rate != null || state.nopos != null || unplaced.size)) clearLive();
     let kind, text;
     if (state.reach === 'error') { kind = 'bad'; text = 'Cannot reach the map. Trying again…'; }
     else if (state.reach === 'missing') { kind = 'bad'; text = 'The map is not publishing right now.'; }
@@ -649,7 +782,8 @@ footer details p { margin: 4px 0 0; }
     $('sRate').textContent = state.rate == null ? '–' : state.rate.toLocaleString('en-CA');
     // Under the list: the planes heard in the last minute with no position to show.
     const n = state.nopos;
-    noposEl.hidden = !(n > 0);
+    // (the private view lists them instead)
+    noposEl.hidden = !(n > 0) || state.me;
     if (!(n > 0)) noposEl.textContent = '';
     else if (planes.size) noposEl.textContent = '+ ' + n.toLocaleString('en-CA') + ' heard without a position';
     else noposEl.textContent = n.toLocaleString('en-CA') + (n === 1 ? ' plane' : ' planes') + ' heard without a position';
@@ -663,6 +797,8 @@ footer details p { margin: 4px 0 0; }
     const live = !old && state.receiver === 'on';
     state.rate = live && num(d.rate) && d.rate >= 0 ? Math.round(d.rate) : null;
     state.nopos = live && num(d.nopos) && d.nopos >= 0 ? Math.round(d.nopos) : null;
+    state.me = d.me === true;
+    applyUnplaced(state.me, live && Array.isArray(d.unplaced) ? d.unplaced : null);
     const keep = new Set();
     if (!old) {
       for (const a of d.aircraft) {
@@ -688,6 +824,7 @@ footer details p { margin: 4px 0 0; }
       if (r.status === 404) {
         state.reach = 'missing';
         state.now = null;
+        state.me = false;
         clearLive();
       } else if (!r.ok) {
         state.reach = 'error';
