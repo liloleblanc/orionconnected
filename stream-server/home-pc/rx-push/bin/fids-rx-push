@@ -24,9 +24,10 @@ the background, and the answers are kept in lookups.json. An owner goes on the
 map only when it cannot be a private person (shown_owner).
 
 An airline flight also carries where it comes from and where it is going
-(Routes): from the Moncton board for a flight to or from Moncton, else the
-flight number's usual route in the VRS standing data (CC0), sent only when the
-plane's own position, height, track and climb rate fit it (route_fit).
+(Routes): from the Moncton board for a flight to or from Moncton, when the
+plane agrees with the row (board_agrees), else the flight number's usual route
+in the VRS standing data (CC0), sent only when the plane's own position,
+height, track and climb rate fit it (route_fit) and never naming Moncton.
 
 Usage:
   fids-rx-push              run (as the systemd unit fids-rx-push)
@@ -39,7 +40,9 @@ Usage:
                             aircraft.json) and exit: no network, no lookups
 
 Settings, from the unit: RX_PUSH_URL (the board Worker address, set by
-install.sh --url), the push key in $CREDENTIALS_DIRECTORY/rx-push.key, the
+install.sh --url), RX_BOARD_URL (optional: the address the boards read flights
+from, the fids-proxy Worker, set by install.sh --board-url; without it the
+Moncton board is off), the push key in $CREDENTIALS_DIRECTORY/rx-push.key, the
 hexdb.io API key (Standard plan, needed for a public map since 1 Jan 2027) in
 $CREDENTIALS_DIRECTORY/hexdb.key when set (sudo set-hexdb-key), and
 $STATE_DIRECTORY for lookups.json, heard.json, reach.json and vrs/ (the
@@ -699,29 +702,42 @@ class Heard:
 # airports: {code: [city, lat, lon]} for the codes it uses. Two sources, in
 # this order, and nothing else:
 #   "b"  the Moncton board: the boards' own YQM arrivals and departures, read
-#        from the board Worker at the address the list goes to (BOARD_PATHS),
-#        at most once every 5 minutes and only while an airline flight was
-#        heard in the last 10. A callsign names a row as the boards' air
-#        traffic screen names one (fids-current/js/traffic.js rowCallsigns
-#        and matchRow, with fids-core.js CALLSIGN_TO_IATA and
-#        _operatorCallsigns): the number in the name of each operator of the
-#        row's airline (Rouge ROU1986 for AC1986, Jazz JZA806 for AC8806,
-#        the Jazz short form), or the airline's own (ACA1986), an arrival
-#        from 30 minutes before now to 75 after, a departure from 60 before
-#        to 20 after, and only when exactly one row fits. An arrival gives
-#        its origin to Moncton, a departure Moncton to its destination.
+#        from the address the boards read flights from (RX_BOARD_URL, the
+#        fids-proxy Worker; BOARD_PATHS), at most once every 5 minutes and
+#        only while an airline flight was heard in the last 10. Without
+#        RX_BOARD_URL the board is off, and no flight gets a route to or from
+#        Moncton. A cancelled or diverted row is never used. A callsign names
+#        a row as the boards' air traffic screen names one
+#        (fids-current/js/traffic.js rowCallsigns and matchRow, with
+#        fids-core.js CALLSIGN_TO_IATA and _operatorCallsigns): the number in
+#        the name of each operator of the row's airline (Rouge ROU1986 for
+#        AC1986, Jazz JZA806 for AC8806, the Jazz short form), or the
+#        airline's own (ACA1986), an arrival from 30 minutes before now to 75
+#        after, a departure from 60 before to 20 after. One row (or, for a
+#        through flight, its arrival and its departure, picked by where the
+#        plane is heading: board_pick), and only when the plane agrees with
+#        it (board_agrees): an arrival on the ground at Moncton or flying
+#        towards it, a departure on the ground at Moncton or flying away from
+#        it. An arrival gives its origin to Moncton, a departure Moncton to
+#        its destination. A row two planes of the list fly the callsign of
+#        goes to neither. Once a board row names the callsign (one, several,
+#        or one the plane does not agree with) the board is the answer: never
+#        the usual route instead.
 #   "u"  the usual route of the flight number in the VRS standing data
-#        (vradarserver/standing-data on GitHub, CC0 1.0), only when the
-#        plane's own position, height, track and climb rate fit one leg of it
-#        (route_fit, below), else none: a wrong route is worse than none.
+#        (vradarserver/standing-data on GitHub, CC0 1.0), for a flight no
+#        board row names, only when the plane's own position, height, track
+#        and climb rate fit one leg of it (route_fit, below), else none: a
+#        wrong route is worse than none. Never a leg to or from Moncton: only
+#        the Moncton board speaks for Moncton.
 # Never for a plane with no callsign, a callsign that is not an airline's
-# (three letters, one to four digits, one letter at most), a business jet,
-# charter jet or military operator (NO_ROUTE_OPERATORS, or any operator the
-# standing data has no routes file for), a plane whose callsign is its
-# registration, or a plane of a private owner (shown_owner). A private
-# plane's owner is still never shown.
-# The planes heard without a position (the private view) get a route from
-# the Moncton board only: with no position, a usual route cannot be checked.
+# (three letters, one to four digits, one letter at most) or not of an airline
+# the boards name (CALLSIGN_TO_IATA), a business jet, charter jet or military
+# operator (NO_ROUTE_OPERATORS, a business jet type or a state owner:
+# airline_callsign), an operator the standing data has no routes for, a plane
+# whose callsign is its registration, or a plane of a private owner
+# (shown_owner). A private plane's owner is still never shown.
+# The planes heard without a position (the private view) get none: with no
+# position, the plane cannot be checked against a board row or a usual route.
 # Nothing measured from the receiver goes with a route.
 
 ROUTES_SRC = "https://raw.githubusercontent.com/vradarserver/standing-data/main/"
@@ -729,9 +745,10 @@ VRS_REFRESH = 7 * 24 * 3600    # a file is fetched again after a week, while it 
 VRS_RETRY = 1800               # a download that failed: tried again after 30 minutes
 VRS_SPACING = 10               # one download every 10 s at most
 VRS_MAX = 1024 * 1024          # the largest routes file is about 250 KB
-VRS_KEEP_AIRLINES = 24         # routes files kept read in memory (the latest used),
-VRS_KEEP_ROUTES = 40000        # and their routes all told (about 10 MB)
-VRS_KEEP_AIRPORTS = 64         # airports files kept read
+VRS_KEEP_AIRLINES = 24         # routes files kept read in memory past what the list needs now,
+VRS_KEEP_ROUTES = 40000        # and their routes all told (about 10 MB): a file it needs is never let go
+VRS_KEEP_AIRPORTS = 64         # airports files kept read, the same way
+VRS_NAME_RE = re.compile(r"routes/[A-Z]{3}(?:-[0-9])?|airports/[A-Z0-9]{2}")   # index.json names
 BOARD_PATHS = (("arr", "/yqm/flights/arrivals"), ("dep", "/yqm/flights/departures"))
 BOARD_EVERY = 300              # the Moncton board: one read every 5 minutes at most,
 BOARD_WANT = 600               # only while an airline flight was heard in the last 10,
@@ -739,14 +756,27 @@ BOARD_FRESH = 900              # and its rows are used for 15 minutes after a re
 BOARD_MAX = 512 * 1024
 BOARD_ROWS_MAX = 400
 BOARD_WINDOWS = {"arr": (30 * 60, 75 * 60), "dep": (60 * 60, 20 * 60)}   # (before now, after now), s
+BOARD_SKIP_RE = re.compile(r"cancel|divert", re.I)   # rows never used (feed-router.js)
+BOARD_GROUND_KM = 5            # on the ground this near Moncton airport: at it
+BOARD_TRACK = 90               # in the air: its track within this of the course to (or away from) it
+AMBIGUOUS = "ambiguous"        # board_match: more than one row, not settled
 HOME = ("YQM", "Moncton", CENTRE[0], CENTRE[1])
+HOME_CODES = frozenset(("YQM", "CYQM"))   # never an end of a usual route
 AIRLINE_CS_RE = re.compile(r"([A-Z]{3})(\d{1,4})([A-Z]?)")
 NO_ROUTE_OPERATORS = frozenset((
     # business and charter jets
-    "EJA", "NJE", "EJM", "LXJ", "XOJ", "JTL", "TWY", "VJT",
-    # air forces, navies, armies
-    "CFC", "RCH", "CNV", "PAT", "RRR", "CTM", "GAF", "NAF", "FAF", "ASY", "BOX",
+    "EJA", "NJE", "EJM", "LXJ", "XOJ", "JTL", "TWY", "VJT", "ASP", "GTH", "CNK",
+    # air forces, navies, armies, governments
+    "CFC", "RCH", "CNV", "PAT", "RRR", "CTM", "GAF", "NAF", "FAF", "ASY", "BOX", "RFR", "SAM",
 ))
+# A business jet or an executive type (hexdb.io and the register name the family),
+# and an owner that is a state: no route, whatever the callsign says.
+BIZJET_RE = re.compile(
+    r"\b(?:challenger|global|citation|learjet|lear jet|gulfstream|falcon|phenom|praetor|legacy|hawker"
+    r"|honda ?jet|pc-?12|king ?air)\b", re.I)
+STATE_OWNER_RE = re.compile(
+    r"\b(?:air force|force a[eé]rienne|arm[eé]e|navy|naval|army|military|defen[cs]e"
+    r"|government|gouvernement|police|gendarmerie)\b", re.I)
 ROUTE_CODE_RE = re.compile(r"[A-Z0-9]{3,4}")
 CITY_MAX = 40
 
@@ -847,13 +877,13 @@ def row_callsigns(row):
     return out
 
 
-def board_match(cs, rows, now):
-    """(kind, row) of the one board row this callsign flies near its time, or
-    None: no row, or more than one (traffic.js matchRow, either list)."""
+def board_hits(cs, rows, now):
+    """[(kind, row)] of every board row this callsign flies near its time
+    (traffic.js matchRow, either list)."""
     c = _bare(cs)
     if not c or not isinstance(rows, dict):
-        return None
-    hit, n = None, 0
+        return []
+    hits = []
     for kind in ("arr", "dep"):
         before, after = BOARD_WINDOWS[kind]
         for r in rows.get(kind) or ():
@@ -861,9 +891,60 @@ def board_match(cs, rows, now):
             if not r.get("flight") or not t or t < now - before or t > now + after:
                 continue
             if c in r.get("cs", ()):
-                n += 1
-                hit = (kind, r)
-    return hit if n == 1 else None
+                hits.append((kind, r))
+    return hits
+
+
+def heading_home(p):
+    """In the air, with its track within BOARD_TRACK degrees of the course from
+    it to Moncton airport."""
+    lat, lon, track, alt = num(p.get("lat")), num(p.get("lon")), num(p.get("track")), num(p.get("alt_baro"))
+    if lat is None or lon is None or track is None or alt is None:
+        return False
+    return angle_off(track, course(lat, lon, HOME[2], HOME[3])) <= BOARD_TRACK
+
+
+def board_agrees(p, kind):
+    """Does the plane agree with a board row of this kind: an arrival on the
+    ground within BOARD_GROUND_KM of Moncton airport or in the air flying
+    towards it, a departure on the ground there or in the air flying away from
+    it. With no position (the planes heard without one), no height, or in the
+    air with no track: no."""
+    lat, lon = num(p.get("lat")), num(p.get("lon"))
+    if lat is None or lon is None:
+        return False
+    if p.get("alt_baro") == "ground":
+        return km_from_centre(lat, lon) <= BOARD_GROUND_KM
+    track = num(p.get("track"))
+    if num(p.get("alt_baro")) is None or track is None:
+        return False
+    to_home = course(lat, lon, HOME[2], HOME[3])
+    return angle_off(track, to_home if kind == "arr" else (to_home + 180) % 360) <= BOARD_TRACK
+
+
+def board_pick(hits, p=None):
+    """The row a plane flies out of the rows its callsign names (board_hits):
+    None when there is none, the one when there is one, AMBIGUOUS when there
+    are more. A through flight (one arrival and one departure of the same
+    flight, as PB923 Deer Lake, Moncton, Mont Joli) is picked by the plane: the
+    arrival while it is in the air heading for Moncton, the departure
+    otherwise (board_agrees then still has to agree)."""
+    if not hits:
+        return None
+    if len(hits) == 1:
+        return hits[0]
+    if (p is not None and len(hits) == 2 and {k for k, _ in hits} == {"arr", "dep"}
+            and hits[0][1].get("flight") == hits[1][1].get("flight")):
+        want = "arr" if heading_home(p) else "dep"
+        return next(h for h in hits if h[0] == want)
+    return AMBIGUOUS
+
+
+def board_match(cs, rows, now, p=None):
+    """(kind, row) of the board row this callsign flies near its time; None
+    when no row names it; AMBIGUOUS when more than one does and the plane p
+    (when given) does not settle it (board_pick)."""
+    return board_pick(board_hits(cs, rows, now), p)
 
 
 def clock_minutes(s):
@@ -914,7 +995,9 @@ def board_rows(text):
     such a list: {flight, airline, t (the revised time, else the scheduled
     one, a UTC epoch), other (the IATA code of the far end), city, cs}.
     A row the Worker only remembered (dropped by the airport after it left or
-    landed) is evidence for the gate maps, not a board row: left out."""
+    landed) is evidence for the gate maps, not a board row: left out. So is a
+    cancelled or diverted one (as feed-router.js leaves them out): that plane
+    is not flying that route to or from Moncton."""
     try:
         got = json.loads(text)
     except ValueError:
@@ -924,7 +1007,7 @@ def board_rows(text):
         return None
     out = []
     for f in rows[:BOARD_ROWS_MAX]:
-        if not isinstance(f, dict) or f.get("remembered") is True:
+        if not isinstance(f, dict) or f.get("remembered") is True or BOARD_SKIP_RE.search(str(f.get("status") or "")):
             continue
         airline = str(f.get("airlineCode") or "").strip().upper()
         flight = _bare(f.get("flightId") or (airline + str(f.get("flightNumber") or "")))
@@ -948,10 +1031,11 @@ def board_rows(text):
 
 
 def board_get(base, path):
-    """(status, body) of one Moncton list, from the board Worker at the
-    address the list goes to: the answer the YQM boards read, kept at the
-    edge, asked for as the boards ask, with no credentials. Raises on a
-    network error."""
+    """(status, body) of one Moncton list, from the address the boards read
+    flights from (base: RX_BOARD_URL, the fids-proxy Worker, never the address
+    the list goes to, which has no such route): the answer the YQM boards
+    read, kept at the edge, asked for as the boards ask, with no credentials
+    and no redirect followed. Raises on a network error."""
     req = urllib.request.Request(base + path, headers={"User-Agent": UA, "Accept": "application/json"})
     try:
         with OPENER.open(req, timeout=TIMEOUT) as r:
@@ -972,12 +1056,22 @@ def vrs_get(path):
 
 
 def vrs_path(name):
-    """routes/ACA -> routes/schema-01/A/ACA-all.csv; airports/CY ->
+    """routes/ACA -> routes/schema-01/A/ACA-all.csv; routes/AFR-3 (an airline
+    with no -all file: its routes are split by the first digit of the flight
+    number) -> routes/schema-01/A/AFR-3.csv; airports/CY ->
     airports/schema-01/C/CY.csv."""
     kind, code = name.split("/", 1)
     if kind == "routes":
-        return "routes/schema-01/%s/%s-all.csv" % (code[0], code)
+        return "routes/schema-01/%s/%s.csv" % (code[0], code if "-" in code else code + "-all")
     return "airports/schema-01/%s/%s.csv" % (code[0], code)
+
+
+def split_name(cs):
+    """routes/AFR-3 for AFR342: the routes file of a split airline that holds
+    this flight number (the first digit of the number as the standing data
+    files it, its leading zeros dropped)."""
+    v = vrs_callsign(cs)
+    return "routes/%s-%s" % (v[:3], v[3]) if v else ""
 
 
 def csv_rows(text, first):
@@ -1039,10 +1133,15 @@ def vrs_callsign(cs):
 
 def airline_callsign(p):
     """The callsign of an airline flight a route may be shown for, else "".
-    Only once its lookup has answered: until then it is not known whether a
-    private owner flies it."""
+    Only an airline the boards name (its three letters in CALLSIGN_TO_IATA: an
+    airline is named or left off), never one of NO_ROUTE_OPERATORS, and only
+    once its lookup has answered: until then it is not known whether a
+    private owner flies it. Never a business jet or executive type (BIZJET_RE)
+    or a plane a state owns (STATE_OWNER_RE: an air force, a navy, an army, a
+    government, the police), whatever its callsign."""
     flight = _bare(p.get("flight"))
-    if not AIRLINE_CS_RE.fullmatch(flight) or flight[:3] in NO_ROUTE_OPERATORS:
+    if (not AIRLINE_CS_RE.fullmatch(flight) or flight[:3] not in CALLSIGN_TO_IATA
+            or flight[:3] in NO_ROUTE_OPERATORS):
         return ""
     info = p.get("info")
     if not isinstance(info, dict):
@@ -1050,6 +1149,8 @@ def airline_callsign(p):
             return ""
         info = {}
     if info.get("owner") == PRIVATE_OWNER:
+        return ""
+    if BIZJET_RE.search(str(info.get("type") or "")) or STATE_OWNER_RE.search(str(info.get("owner") or "")):
         return ""
     reg = re.sub(r"[^A-Za-z0-9]", "", str(info.get("reg") or "")).upper()
     return "" if reg and flight == reg else flight
@@ -1079,6 +1180,11 @@ def airline_callsign(p):
 #     short leg, either will do. Near an end, the climb rate must be known.
 # On the ground, or with no track or height: none. When no leg fits, or legs
 # with different airports do: none.
+# And never a leg with Moncton (CYQM) at either end, however well it fits: at
+# cruise or early in the descent a plane bound for Moncton cannot be told from
+# one bound for Fredericton, Saint John, Charlottetown or Sydney, and a stale
+# Toronto to Moncton number flown to one of those would fit. Only the Moncton
+# board says a flight comes to or goes from Moncton.
 
 R_KM = 6371.0
 NM_KM = 1.852
@@ -1164,6 +1270,8 @@ def route_fit(p, places):
             if places[i][0] != places[i + 1][0] and leg_fits(lat, lon, track, alt, vs, places[i], places[i + 1])]
     if len({(o[0], d[0]) for o, d in fits}) != 1:
         return None
+    if fits[0][0][0] in HOME_CODES or fits[0][1][0] in HOME_CODES:
+        return None   # only the Moncton board speaks for Moncton
     return fits[0]
 
 
@@ -1173,22 +1281,36 @@ class Routes:
     memory; a thread of its own (run) reads the Moncton board and fetches
     the standing data files, so neither ever holds a push back.
 
+    board: the address the Moncton board is read from (RX_BOARD_URL, the
+    fids-proxy Worker), or None: the board is off, and no flight gets a route
+    to or from Moncton.
+
     The files are kept in folder (vrs/ in the state folder) with index.json,
     which says when each was fetched: a file is fetched only while a plane
     heard needs it (the routes file of an airline heard, the airports file of
     an airport on its route), at most one download every 10 s, again after a
     week, and after 30 minutes when a download failed (the copy before it is
-    kept). A routes file GitHub does not have (404) means the operator has no
-    routes: none is shown, and it is asked about again after a week."""
+    kept) or could not be saved (the copy fetched is used from memory).
+    The routes of an airline are in <ICAO>-all.csv, or, for the large ones
+    with no such file (404: Air France, Turkish, Ryanair, easyJet), split by
+    the first digit of the flight number (<ICAO>-3.csv holds AFR342): then
+    the one file that holds a flight heard is fetched, under its own name
+    (routes/AFR-3). The operator has no routes only when both are missing:
+    none is shown, and both are asked about again after a week.
 
-    def __init__(self, folder, base=None, log=None):
+    The files read stay in memory, up to 24 routes files or 40,000 routes and
+    64 airports files (the least lately used let go first, to be read from
+    disk again), but a file the list needs now is never let go: past the cap
+    while every file kept is needed, so no file is read again each second."""
+
+    def __init__(self, folder, board=None, log=None):
         self.folder = folder
-        self.base = base
+        self.board_base = board
         self.log = log
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.index = {}
-        self.routes = collections.OrderedDict()     # airline -> {callsign: codes}, None: no file
+        self.routes = collections.OrderedDict()     # ACA or AFR-3 -> {callsign: codes}, None: no file
         self.airports = collections.OrderedDict()   # prefix -> {code: (shown, city, lat, lon)}
         self.iata = {}                              # IATA code -> [(prefix, code)]
         self.need = []
@@ -1205,7 +1327,7 @@ class Routes:
             got = read_json(os.path.join(folder, "index.json")) if self.folder else None
             if isinstance(got, dict):
                 for name, e in got.items():
-                    if isinstance(name, str) and re.fullmatch(r"(routes/[A-Z]{3}|airports/[A-Z0-9]{2})", name) and isinstance(e, dict):
+                    if isinstance(name, str) and VRS_NAME_RE.fullmatch(name) and isinstance(e, dict):
                         self.index[name] = {"got": e.get("got") if e.get("got") in ("ok", "none") else None,
                                             "at": num(e.get("at")) or 0, "fail": num(e.get("fail")) or 0}
 
@@ -1240,28 +1362,48 @@ class Routes:
                 return (iata, row[1], row[2], row[3])
         return (iata, city or iata, None, None)
 
-    def board_route(self, cs, now, need):
+    def board_now(self, now):
+        """The board rows while fresh (read in the last 15 minutes), else None."""
         with self.lock:
-            rows = self.board if self.board_at is not None and now - self.board_at <= BOARD_FRESH else None
-        hit = board_match(cs, rows, now) if rows else None
-        if not hit:
+            return self.board if self.board_at is not None and now - self.board_at <= BOARD_FRESH else None
+
+    def board_leg(self, hit, p, need):
+        """(origin, destination, "b") of the board row picked for a plane
+        (board_pick), or None: no row, more than one (AMBIGUOUS), or one the
+        plane does not agree with (board_agrees)."""
+        if not hit or hit is AMBIGUOUS:
             return None
         kind, r = hit
+        if not board_agrees(p, kind):
+            return None
         other = self.place_iata(r["other"], r["city"])
         if r["other"].startswith("Y"):
             need.append("airports/CY")   # a Canadian airport: Yxx is CYxx
         return (other, HOME, "b") if kind == "arr" else (HOME, other, "b")
 
-    def usual_route(self, p, cs, need):
-        airline = cs[:3]
-        need.append("routes/" + airline)
+    def table_of(self, code):
+        """The routes of a routes file (ACA, AFR-3) when read, None when it
+        does not exist, False while it is not read."""
         with self.lock:
-            table = self.routes.get(airline, False)
+            table = self.routes.get(code, False)
             if table:
-                self.routes.move_to_end(airline)
-        codes = table.get(vrs_callsign(cs)) if table else None
+                self.routes.move_to_end(code)
+        return table
+
+    def usual_route(self, p, cs, need):
+        airline, number = cs[:3], vrs_callsign(cs)
+        need.append("routes/" + airline)
+        table = self.table_of(airline)
+        if table is None:
+            # no -all file: the routes of a large airline, split by the first digit of the number
+            split = split_name(cs)
+            need.append(split)
+            table = self.table_of(split.split("/", 1)[1])
+        codes = table.get(number) if table else None
         if not codes:
             return None
+        if all(codes[i] in HOME_CODES or codes[i + 1] in HOME_CODES for i in range(len(codes) - 1)):
+            return None   # every leg is to or from Moncton: only the Moncton board says that
         places = []
         for code in codes:
             need.append("airports/" + code[:2])   # read, or fetched again after a week
@@ -1275,38 +1417,42 @@ class Routes:
 
     def attach(self, snap, now):
         """Adds rt to the airline flights of the list that have a route, and
-        the airports they use; rt and rtc (the cities) to the planes heard
-        without a position, from the Moncton board only."""
-        need, used, heard = [], {}, False
+        the airports they use. The board first: a flight a board row names
+        takes its route from the board or has none (more than one row, a row
+        another plane of the list flies too, or a row the plane does not agree
+        with), never the usual route instead; the usual route only for a
+        flight no board row names. The planes heard without a position
+        (unplaced) get none: they cannot be checked (board_agrees)."""
+        need, used, flights = [], {}, []
+        rows = self.board_now(now)
+        flown = collections.Counter()   # a board row (its id): how many planes of the list its callsigns name
         for p in snap.get("aircraft") or []:
             cs = airline_callsign(p)
             if not cs:
                 continue
-            heard = True
-            got = self.board_route(cs, now, need) or self.usual_route(p, cs, need)
+            hits = board_hits(cs, rows, now) if rows else []
+            flown.update(id(r) for _, r in hits)
+            flights.append((p, cs, hits))
+        for p, cs, hits in flights:
+            if not hits:
+                got = self.usual_route(p, cs, need)
+            elif any(flown[id(r)] > 1 for _, r in hits):
+                got = None   # two planes fly the callsign of this row: neither gets it
+            else:
+                got = self.board_leg(board_pick(hits, p), p, need)
             if got:
                 o, d, kind = got
                 p["rt"] = [o[0], d[0], kind]
                 for x in (o, d):
                     used[x[0]] = [x[1]] if x[2] is None else [x[1], round(x[2], 2), round(x[3], 2)]
-        for p in snap.get("unplaced") or []:
-            cs = airline_callsign(p)
-            if not cs:
-                continue
-            heard = True
-            got = self.board_route(cs, now, need)
-            if got:
-                o, d, kind = got
-                p["rt"] = [o[0], d[0], kind]
-                p["rtc"] = [o[1], d[1]]
         if used:
             snap["airports"] = used
         order = [n for n in need if n.startswith("routes/")] + [n for n in need if n.startswith("airports/")]
         with self.lock:
             self.need = list(dict.fromkeys(order))
-            if heard:
+            if flights:
                 self.heard_at = now
-        if self.need or heard:
+        if self.need or flights:
             self.wake.set()
 
     # -- the thread: the Moncton board and the standing data files ------------
@@ -1327,7 +1473,7 @@ class Routes:
         did = []
         with self.lock:
             need, heard = list(self.need), self.heard_at
-        if self.base and now - heard <= BOARD_WANT and now - self.board_tried >= BOARD_EVERY:
+        if self.board_base and now - heard <= BOARD_WANT and now - self.board_tried >= BOARD_EVERY:
             self.board_tried = now
             self.read_board(now)
             did.append("board")
@@ -1347,7 +1493,7 @@ class Routes:
         got, why = {}, ""
         for kind, path in BOARD_PATHS:
             try:
-                status, body = board_get(self.base, path)
+                status, body = board_get(self.board_base, path)
             except Exception as e:
                 why = reason(e)
                 break
@@ -1364,8 +1510,8 @@ class Routes:
                 self.board, self.board_at = got, now
             self.say("board", "Moncton board: read; flights to and from Moncton take their route from it.")
         else:
-            self.say("board", "Moncton board: not read (%s); routes come from the usual routes until it is,"
-                     " tried again in 5 min." % why)
+            self.say("board", "Moncton board: not read (%s); flights to and from Moncton get no route until it"
+                     " is, tried again in 5 min." % why)
 
     def file_of(self, name):
         return os.path.join(self.folder, name.replace("/", "-") + ".csv") if self.folder else None
@@ -1388,20 +1534,31 @@ class Routes:
         return False
 
     def keep(self, name, parsed):
+        """A file read into memory. Past the caps, the least lately used file
+        the list does not need now is let go (read again from disk when it is
+        needed); one it needs, never: with every file kept needed, the cap
+        waits (else each second would read a needed file and let another go)."""
         kind, code = name.split("/", 1)
         with self.lock:
+            needed = set(self.need)
+            needed.add(name)
             if kind == "routes":
                 self.routes[code] = parsed
                 self.routes.move_to_end(code)
-                while self.folder and len(self.routes) > 1 and (
-                        len(self.routes) > VRS_KEEP_AIRLINES
-                        or sum(len(t or ()) for t in self.routes.values()) > VRS_KEEP_ROUTES):
-                    self.routes.popitem(last=False)   # read again from disk when needed
+                while self.folder and (len(self.routes) > VRS_KEEP_AIRLINES
+                                       or sum(len(t or ()) for t in self.routes.values()) > VRS_KEEP_ROUTES):
+                    spare = next((c for c in self.routes if "routes/" + c not in needed), None)
+                    if spare is None:
+                        break
+                    del self.routes[spare]
             else:
                 self.airports[code] = parsed or {}
                 self.airports.move_to_end(code)
                 while self.folder and len(self.airports) > VRS_KEEP_AIRPORTS:
-                    self.airports.popitem(last=False)
+                    spare = next((c for c in self.airports if "airports/" + c not in needed), None)
+                    if spare is None:
+                        break
+                    del self.airports[spare]
                 iata = {}
                 for prefix, table in self.airports.items():
                     for c, row in table.items():
@@ -1411,7 +1568,7 @@ class Routes:
 
     def parse(self, name, text):
         kind, code = name.split("/", 1)
-        return parse_routes(text, code) if kind == "routes" else parse_airports(text)
+        return parse_routes(text, code[:3]) if kind == "routes" else parse_airports(text)
 
     def load(self, name):
         """A needed file from disk into memory (no network)."""
@@ -1464,8 +1621,20 @@ class Routes:
                         with open(tmp, "w", encoding="utf-8") as f:
                             f.write(text)
                         os.replace(tmp, self.file_of(name))
-                    except OSError:
-                        pass
+                    except OSError as x:
+                        # Not on disk: used from memory, and like a failed download
+                        # fetched again only after 30 minutes (due() would else find
+                        # no copy and fetch it again every 10 s, for ever).
+                        try:
+                            os.remove(tmp)
+                        except OSError:
+                            pass
+                        e["fail"] = now
+                        self.keep(name, parsed)
+                        self.save_index()
+                        self.say("vrs", "Routes: %s fetched but not saved (%s); used from memory, fetched again"
+                                 " in 30 min." % (path, x.strerror or x.__class__.__name__))
+                        return
                 e.update(got="ok", at=now, fail=0)
                 self.keep(name, parsed)
                 self.save_index()
@@ -1624,14 +1793,16 @@ def state_path(name):
     return os.path.join(d, name) if d else None
 
 
-def run(base, key):
+def run(base, key, board=None):
+    """The loop: a list to base (RX_PUSH_URL) every round. board: where the
+    Moncton board is read (RX_BOARD_URL), or None: off."""
     lookups = Lookups(state_path("lookups.json"))
     heard = Heard(state_path("heard.json"))
     reach = Reach(state_path("reach.json"))
     rate = Rate()
     page = Page(PAGE)
     log = Log()
-    routes = Routes(state_path("vrs"), base, log)
+    routes = Routes(state_path("vrs"), board, log)
     threading.Thread(target=lookups.run, daemon=True).start()
     threading.Thread(target=routes.run, daemon=True).start()
     print("Sending to %s (key sha256 %s...)." % (base, hashlib.sha256(key.encode()).hexdigest()[:8]), flush=True)
@@ -1763,6 +1934,24 @@ def read_key():
     return read_credential("rx-push.key")
 
 
+def board_address(value):
+    """The address the Moncton board is read from: RX_BOARD_URL (install.sh
+    --board-url), the address the boards read flights from (the fids-proxy
+    Worker: the Worker the list goes to has no /yqm/flights/ route), held to
+    what --url is held to (https, no path, no credentials). None when it is
+    not set or not such an address: the board is off, and that is said once."""
+    board = (value or "").strip().rstrip("/")
+    if not board:
+        print("Moncton board: off (no RX_BOARD_URL); flights to and from Moncton get no route.", flush=True)
+        return None
+    if not URL_RE.match(board):
+        print("Moncton board: off (RX_BOARD_URL is not an https:// address with no path: install.sh"
+              " --board-url); flights to and from Moncton get no route.", flush=True)
+        return None
+    print("Moncton board: read from %s, every 5 min at most while an airline flight is heard." % board, flush=True)
+    return board
+
+
 def main(argv):
     if len(argv) == 3 and argv[1] == "--trim":
         return trim(argv[2])
@@ -1780,6 +1969,7 @@ def main(argv):
         return EX_CONFIG
     if len(argv) == 2:
         return {"--takedown": takedown, "--new-link": new_link, "--forget-link": forget_link}[argv[1]](base, key)
+    board = board_address(os.environ.get("RX_BOARD_URL"))
     global HEXDB_KEY
     HEXDB_KEY = read_credential("hexdb.key")
     if HEXDB_KEY:
@@ -1787,7 +1977,7 @@ def main(argv):
     else:
         print("hexdb.io: no API key (sudo set-hexdb-key); lookups use the free address.", flush=True)
     try:
-        run(base, key)
+        run(base, key, board)
     except KeyboardInterrupt:
         pass
     return 0

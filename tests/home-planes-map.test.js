@@ -1536,7 +1536,8 @@ const ROUTES_PY = [
   'm.board_get = no_board',
   'AP = {"YQM": (46.112202, -64.678596), "YYZ": (43.6772, -79.6306), "YHZ": (44.880798, -63.508598), "YFC": (45.8689, -66.537201),',
   '      "YYC": (51.113899, -114.019997), "LHR": (51.4706, -0.461941), "YOW": (45.322498, -75.669197), "YYT": (47.618599, -52.7519),',
-  '      "YTZ": (43.627499, -79.396202), "BOS": (42.3643, -71.005203)}',
+  '      "YTZ": (43.627499, -79.396202), "BOS": (42.3643, -71.005203), "YSJ": (45.316101, -65.890297), "CDG": (49.012798, 2.55),',
+  '      "YUL": (45.4706, -73.740799), "YYJ": (48.6469, -123.426003), "BZZ": (51.75, -1.58362)}',
   'def dest(lat, lon, km, crs):',
   '    r = math.pi / 180',
   '    d = km / 6371.0',
@@ -1559,6 +1560,22 @@ const ROUTES_PY = [
   'def plane(cs, at, km, crs, alt, vs, to=None, trk=None, **kw):',
   '    lat, lon = dest(AP[at][0], AP[at][1], km, crs)',
   '    return at_point(cs, lat, lon, alt, vs, m.course(lat, lon, *AP[to]) if trk is None else trk, **kw)',
+  '# at cruise, a share f of the way along the great circle from a to b, heading for b',
+  'def cruise(cs, a, b, f, alt, **kw):',
+  '    lat, lon = dest(AP[a][0], AP[a][1], m.gc_km(*AP[a], *AP[b]) * f, m.course(*AP[a], *AP[b]))',
+  '    return at_point(cs, lat, lon, alt, 0, m.course(lat, lon, *AP[b]), **kw)',
+  '# km out of the airport to, on the line from frm, heading for it',
+  'def inbound(cs, to, frm, km, alt, vs, **kw):',
+  '    lat, lon = dest(AP[to][0], AP[to][1], km, m.course(*AP[to], *AP[frm]))',
+  '    return at_point(cs, lat, lon, alt, vs, m.course(lat, lon, *AP[to]), **kw)',
+  '# the leg rules alone (leg_fits), with no Moncton rule: does the plane fit the leg a-b?',
+  'def geom(p, a, b):',
+  '    alt, trk = m.num(p.get("alt_baro")), m.num(p.get("track"))',
+  '    if alt is None or trk is None:',
+  '        return False',
+  '    return m.leg_fits(p["lat"], p["lon"], trk, alt, m.num(p.get("baro_rate")), (a, "", AP[a][0], AP[a][1]), (b, "", AP[b][0], AP[b][1]))',
+  '# a usual route any plane would get, to tell "no route" from "the usual route instead"',
+  'SENTINEL = (("XXX", "Nowhere", None, None), ("ZZZ", "Elsewhere", None, None), "u")',
   'def ready(rt, cs_list, t=1000.0):',
   '    for i in range(60):   # heard every 10 s: one download each time, until all it needs is read',
   '        rt.attach({"aircraft": [plane(cs, "YQM", 300, 270, 35000, 0, trk=90) for cs in cs_list]}, t)',
@@ -1571,6 +1588,8 @@ const ROUTES_PY = [
   '    return [p.get("rt"), snap.get("airports")]',
 ].join('\n');
 const routesPy = (code, args) => python(ROUTES_PY + '\n' + code, [VRS_FX].concat(args || []));
+const ATLANTIC = [['YYC', 'LHR', 'u'], { YYC: ['Calgary', 51.11, -114.02], LHR: ['London', 51.47, -0.46] }];
+const BORDER = [['YTZ', 'BOS', 'u'], { YTZ: ['Toronto', 43.63, -79.4], BOS: ['Boston', 42.36, -71.01] }];
 
 test('routes: the sender names a board row by the callsigns the boards use (fids-core.js tables and rules, traffic.js windows)', NEED_PY, () => {
   const core = rd('fids-current/js/fids-core.js');
@@ -1616,7 +1635,7 @@ test('routes: the sender names a board row by the callsigns the boards use (fids
   assert.deepEqual(got.windows, { arr: [1800, 4500], dep: [3600, 1200] });
 });
 
-test('routes from the Moncton board: the one row a callsign flies near its time, the revised time first, never a remembered row', NEED_PY, () => {
+test('routes from the Moncton board: the row a callsign flies near its time, the revised time first, never a remembered row; more than one is "ambiguous", not "none"', NEED_PY, () => {
   const CASES = [
     ['POE2293', [7, 13, 24], ['arr', 'PD2293', 'YTZ', 'Toronto City'], 'an arrival: its origin'],
     ['POE2293', [7, 12, 5], null, '76 min ahead'],
@@ -1634,7 +1653,7 @@ test('routes from the Moncton board: the one row a callsign flies near its time,
     ['JZA894', [7, 17, 30], ['arr', 'AC7894', 'YYZ', 'Toronto'], 'AC7894 as Jazz says it'],
     ['JZA7894', [7, 17, 30], ['arr', 'AC7894', 'YYZ', 'Toronto'], 'and whole'],
     ['PVL923', [7, 11, 5], ['arr', 'PB923', 'YDF', 'Deer Lake'], 'landed 15 min ago, leaves in 25'],
-    ['PVL923', [7, 11, 15], null, 'its arrival and its departure both fit: two rows, no route'],
+    ['PVL923', [7, 11, 15], 'ambiguous', 'its arrival and its departure both fit: two rows, ambiguous with no plane to pick by'],
     ['PVL923', [7, 11, 21], ['dep', 'PB923', 'YYY', 'Mont Joli'], 'landed at 10:50 (scheduled 11:00): 31 min ago, so only the departure'],
     ['pvl 923', [7, 11, 5], ['arr', 'PB923', 'YDF', 'Deer Lake'], 'spaces and lower case'],
     ['JZA7992', [7, 10, 15], null, 'the Dec 7 row is one the Worker only remembered'],
@@ -1651,7 +1670,7 @@ test('routes from the Moncton board: the one row a callsign flies near its time,
     '    return m.moncton_epoch(calendar.timegm((2026, 12, d, h, mi, 0)))',
     'def hit(cs, now):',
     '    h = m.board_match(cs, rows, now)',
-    '    return h and [h[0], h[1]["flight"], h[1]["other"], h[1]["city"]]',
+    '    return h if h is None or h is m.AMBIGUOUS else [h[0], h[1]["flight"], h[1]["other"], h[1]["city"]]',
     'out = {"n": [len(arr), len(dep)], "hits": [hit(c[0], at(*c[1])) for c in json.loads(sys.argv[4])]}',
     'pd = [r for r in arr if r["flight"] == "PD2293"][0]',
     'out["pd"] = [pd["airline"], pd["other"], pd["cs"], pd["t"] == at(7, 13, 21)]',
@@ -1670,7 +1689,7 @@ test('routes from the Moncton board: the one row a callsign flies near its time,
   assert.deepEqual(got.bad, [null, null, null, [], null]);
 });
 
-test('routes from the Moncton board: read from the Worker the list goes to, both lists, every 5 min at most, only while an airline flight is heard', NEED_PY, () => {
+test('routes from the Moncton board: read from RX_BOARD_URL (the address the boards read flights from), both lists, every 5 min at most, only while an airline flight is heard', NEED_PY, () => {
   const got = routesPy([
     'import contextlib, io, urllib.error',
     'with open(sys.argv[3], "rb") as f: ARR = f.read()',
@@ -1687,11 +1706,16 @@ test('routes from the Moncton board: read from the Worker the list goes to, both
     'T = m.moncton_epoch(calendar.timegm((2026, 12, 7, 13, 15, 0)))',
     'clock = [T]',
     'out = io.StringIO()',
-    'rt = m.Routes(None, "https://push.example", m.Log())',
+    'rt = m.Routes(None, "https://board.example", m.Log())',
     'res = {}',
-    'def go(s, cs="POE2293"):',
+    'def go(s, cs="POE2293", away=False):',
     '    clock[0] = T + s',
-    '    p = plane(cs, "YQM", 30, 250, 5000, -800, "YQM") if cs else None',
+    '    if not cs:',
+    '        p = None',
+    '    elif away:   # climbing out to the west',
+    '        p = plane(cs, "YQM", 15, 262, 4000, 2000, trk=262)',
+    '    else:        # coming down to Moncton from the west',
+    '        p = plane(cs, "YQM", 30, 250, 5000, -800, "YQM")',
     '    snap = {"aircraft": [p] if p else []}',
     '    rt.attach(snap, clock[0])',
     '    rt.step(clock[0])',
@@ -1704,45 +1728,248 @@ test('routes from the Moncton board: read from the Worker the list goes to, both
     '    go(710, None)',
     '    res["quiet"] = list(calls)',
     '    answers["/yqm/flights/arrivals"] = (404, b"")',
-    '    res["refused"] = go(1300)[0]',
+    '    res["refused"] = go(1300)',
     '    go(1600)',
     '    answers["/yqm/flights/arrivals"] = urllib.error.URLError("down")',
     '    go(1900)',
     '    answers["/yqm/flights/arrivals"] = (200, b"<html>")',
     '    go(2200)',
     '    answers["/yqm/flights/arrivals"] = (200, ARR)',
-    '    res["back"] = go(2500, "POE2370")',
+    '    res["back"] = go(2500, "POE2370", away=True)',
     'res["calls"] = calls',
     'res["log"] = out.getvalue().splitlines()',
     'print(json.dumps(res))',
   ].join('\n'), [YQM_ARR, YQM_DEP]);
-  const both = (s) => [[s, 'https://push.example', '/yqm/flights/arrivals'], [s, 'https://push.example', '/yqm/flights/departures']];
+  const both = (s) => [[s, 'https://board.example', '/yqm/flights/arrivals'], [s, 'https://board.example', '/yqm/flights/departures']];
   assert.deepEqual(got.quiet, [...both(0), ...both(300)],
-    'both lists, from the address the list goes to; not again within 5 min; not once no airline flight was heard for 10 min');
+    'both lists, from the board address; not again within 5 min; not once no airline flight was heard for 10 min');
   assert.deepEqual(got.first, [['YTZ', 'YQM', 'b'], { YTZ: ['Toronto City'], YQM: ['Moncton', 46.11, -64.68] }],
-    'PD2293, landing at 13:21: Toronto City to Moncton (no place for it until the airports file is read)');
+    'PD2293, landing at 13:21 and coming down to Moncton: Toronto City to Moncton (no place for it until the airports file is read)');
   assert.deepEqual(got.later, [['YTZ', 'YQM', 'b'], { YTZ: ['Toronto', 43.63, -79.4], YQM: ['Moncton', 46.11, -64.68] }],
     'the rows read at the start, 100 s on; placed once the airports file is read (the city as the standing data names it)');
-  assert.deepEqual(got.refused, ['YTZ', 'YQM', 'u'], 'a board not read: rows read 1,000 s before are not used, and the usual route of POE2293 fits');
+  assert.deepEqual(got.refused, [null, null],
+    'a board not read: rows read 1,000 s before are not used, and the usual route (Toronto City to Moncton) never names Moncton: no route');
   assert.deepEqual(got.calls.map((c) => c[0]), [0, 0, 300, 300, 1300, 1600, 1900, 2200, 2500, 2500],
     'a list that fails stops the round (the departures are not asked)');
-  assert.ok(got.calls.every((c) => c[1] === 'https://push.example'));
-  assert.deepEqual(got.back, [['YQM', 'YOW', 'b'], { YQM: ['Moncton', 46.11, -64.68], YOW: ['Ottawa', 45.32, -75.67] }], 'read again: PD2370 to Ottawa');
+  assert.ok(got.calls.every((c) => c[1] === 'https://board.example'));
+  assert.deepEqual(got.back, [['YQM', 'YOW', 'b'], { YQM: ['Moncton', 46.11, -64.68], YOW: ['Ottawa', 45.32, -75.67] }],
+    'read again: PD2370, climbing out to the west, to Ottawa');
   assert.deepEqual(got.log.filter((l) => l.startsWith('Moncton board')), [
     'Moncton board: read; flights to and from Moncton take their route from it.',
-    'Moncton board: not read (HTTP 404 at /yqm/flights/arrivals); routes come from the usual routes until it is, tried again in 5 min.',
-    'Moncton board: not read (down); routes come from the usual routes until it is, tried again in 5 min.',
-    'Moncton board: not read (not a list of flights); routes come from the usual routes until it is, tried again in 5 min.',
+    'Moncton board: not read (HTTP 404 at /yqm/flights/arrivals); flights to and from Moncton get no route until it is, tried again in 5 min.',
+    'Moncton board: not read (down); flights to and from Moncton get no route until it is, tried again in 5 min.',
+    'Moncton board: not read (not a list of flights); flights to and from Moncton get no route until it is, tried again in 5 min.',
     'Moncton board: read; flights to and from Moncton take their route from it.',
   ], 'a line when it changes, not one a read');
 });
 
-test('routes: a usual route only when the plane fits it; a stale "Toronto to Moncton" on a plane bound for Halifax or Fredericton gets none', NEED_PY, () => {
+test('routes: the Moncton board comes from RX_BOARD_URL, never from the address the list goes to (it has no /yqm/flights/ route); unset or not an https address, it is off and said once', NEED_PY, () => {
+  const dir = tmpdir();
+  try {
+    fs.writeFileSync(path.join(dir, 'rx-push.key'), 'stand-in-key\n');
+    const main = (board) => python([
+      'import contextlib, io',
+      'got = []',
+      'm.run = lambda base, key, board=None: got.append([base, board])',
+      'out = io.StringIO()',
+      'with contextlib.redirect_stdout(out):',
+      '    rc = m.main(["fids-rx-push"])',
+      'print(json.dumps({"rc": rc, "got": got, "log": [l for l in out.getvalue().splitlines() if l.startswith("Moncton board")]}))',
+    ].join('\n'), [], Object.assign({ CREDENTIALS_DIRECTORY: dir, RX_PUSH_URL: 'https://push.example' },
+      board === undefined ? {} : { RX_BOARD_URL: board }));
+    const OFF = 'Moncton board: off (no RX_BOARD_URL); flights to and from Moncton get no route.';
+    const BAD = 'Moncton board: off (RX_BOARD_URL is not an https:// address with no path: install.sh --board-url); flights to and from Moncton get no route.';
+    for (const [board, want, log] of [
+      [undefined, null, OFF], ['', null, OFF], ['  ', null, OFF],
+      ['https://board.example', 'https://board.example', 'Moncton board: read from https://board.example, every 5 min at most while an airline flight is heard.'],
+      ['https://board.example/', 'https://board.example', null],
+      ['http://board.example', null, BAD], ['https://board.example/yqm', null, BAD], ['https://user:pw@board.example', null, BAD],
+      ['https://board.example?x=1', null, BAD], ['board.example', null, BAD],
+    ]) {
+      const r = main(board);
+      assert.equal(r.rc, 0, String(board));
+      assert.deepEqual(r.got, [['https://push.example', want]], String(board) + ': the list still goes to RX_PUSH_URL');
+      assert.equal(r.log.length, 1, String(board) + ': said once: ' + r.log.join(' | '));
+      if (log) assert.equal(r.log[0], log, String(board));
+    }
+    // run() hands the board address, and only it, to the routes; with none, the board is never asked
+    const got = routesPy([
+      'import contextlib, io',
+      'made = []',
+      'Base = m.Routes',
+      'class Seen(Base):',
+      '    def __init__(self, folder, board=None, log=None):',
+      '        made.append(board)',
+      '        Base.__init__(self, None, board, log)',
+      '    def run(self):',
+      '        pass',
+      'm.Routes = Seen',
+      'm.Lookups.run = lambda self: None',
+      'm.AIRCRAFT, m.PAGE = "/nonexistent/aircraft.json", "/nonexistent/planes.html"',
+      'm.send = lambda method, url, key, body=None, ctype=None: (200, b\'{"pace": 30}\')',
+      'def stop(s):',
+      '    raise KeyboardInterrupt',
+      'm.time.sleep = stop',
+      'for args in (("https://push.example", "k"), ("https://push.example", "k", "https://board.example")):',
+      '    with contextlib.redirect_stdout(io.StringIO()):',
+      '        try:',
+      '            m.run(*args)',
+      '        except KeyboardInterrupt:',
+      '            pass',
+      'm.Routes = Base',
+      'asked = []',
+      'm.board_get = lambda base, path: asked.append([base, path]) or (404, b"")',
+      'res = {"made": list(made)}',
+      'for board in (None, "https://board.example"):',
+      '    rt = m.Routes(None, board, m.Log())',
+      '    with contextlib.redirect_stdout(io.StringIO()):',
+      '        for s in range(0, 900, 10):',
+      '            rt.attach({"aircraft": [plane("POE2293", "YQM", 30, 250, 5000, -800, "YQM")]}, 5000.0 + s)',
+      '            rt.step(5000.0 + s)',
+      '    res[str(board)] = list(asked)',
+      '    asked.clear()',
+      'print(json.dumps(res))',
+    ].join('\n'));
+    assert.deepEqual(got.made, [null, 'https://board.example'], 'the routes get RX_BOARD_URL, never RX_PUSH_URL');
+    assert.deepEqual(got.None, [], 'no board address: the board is never asked');
+    assert.deepEqual(got['https://board.example'], [['https://board.example', '/yqm/flights/arrivals'], ['https://board.example', '/yqm/flights/arrivals'],
+      ['https://board.example', '/yqm/flights/arrivals']], 'with one, every 5 min while an airline flight is heard (a 404 stops each round)');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('routes from the Moncton board: never a cancelled or diverted row, only when the plane agrees with the row, and a row two planes fly goes to neither', NEED_PY, () => {
+  const got = routesPy([
+    'with open(sys.argv[3]) as f: ARR = json.load(f)',
+    'with open(sys.argv[4]) as f: DEP = json.load(f)',
+    'def with_status(lst, stamp, status):   # a copy of a list with the listed row of that time given a status',
+    '    out = json.loads(json.dumps(lst))',
+    '    for r in out:',
+    '        if r.get("localTimestamp") == stamp and not r.get("remembered"):',
+    '            r["status"] = status',
+    '    return m.board_rows(json.dumps(out))',
+    'res = {}',
+    'res["kept"] = {s: [r["flight"] for r in with_status(ARR, 1796649660, s)].count("PD2293") for s in',
+    '               ["OnTime", "Arrived at 1:19 PM", "Cancelled", "CANCELED", "Diverted to YHZ", "diverted"]}',
+    'res["kept_dep"] = {s: [r["flight"] for r in with_status(DEP, 1796652000, s)].count("PD2370") for s in ["OnTime", "Cancelled"]}',
+    'arr, dep = m.board_rows(json.dumps(ARR)), m.board_rows(json.dumps(DEP))',
+    'def at(h, mi):',
+    '    return m.moncton_epoch(calendar.timegm((2026, 12, 7, h, mi, 0)))',
+    'def board_rt(ps, now, a=arr, d=dep):',
+    '    rt = m.Routes(None)',
+    '    rt.board, rt.board_at = {"arr": a, "dep": d}, now',
+    '    rt.usual_route = lambda p, cs, need: SENTINEL',
+    '    rt.attach({"aircraft": ps}, now)',
+    '    return [p.get("rt") for p in ps]',
+    'def one(p, now):',
+    '    return board_rt([p], now)[0]',
+    'def ground(cs, km, crs):',
+    '    return plane(cs, "YQM", km, crs, "ground", 0, trk=240)',
+    'T, D = at(13, 15), at(13, 50)',
+    'notrack = plane("POE2293", "YQM", 30, 250, 5000, -800, "YQM")',
+    'del notrack["track"]',
+    'res["arr"] = {',
+    '    "toward": one(plane("POE2293", "YQM", 30, 250, 5000, -800, "YQM"), T),',
+    '    "away": one(plane("POE2293", "YQM", 30, 250, 5000, 1500, trk=250), T),',
+    '    "astray": one(plane("POE2293", "YQM", 30, 250, 5000, 0, trk=200), T),',
+    '    "ground_at": one(ground("POE2293", 1.5, 60), T),',
+    '    "ground_far": one(ground("POE2293", 20, 250), T),',
+    '    "notrack": one(notrack, T),',
+    '    "noposition": one({"hex": "c0beef", "flight": "POE2293", "alt_baro": 5000, "info": dict(AIRLINE)}, T),',
+    '    "noheight": one(plane("POE2293", "YQM", 30, 250, None, -800, "YQM"), T),',
+    '}',
+    'res["dep"] = {',
+    '    "ground_at": one(ground("POE2370", 0.5, 90), D),',
+    '    "away": one(plane("POE2370", "YQM", 15, 262, 4000, 2000, trk=262), D),',
+    '    "toward": one(plane("POE2370", "YQM", 15, 262, 4000, -800, "YQM"), D),',
+    '    "ground_far": one(ground("POE2370", 12, 262), D),',
+    '}',
+    'res["two"] = board_rt([plane("POE2293", "YQM", 30, 250, 5000, -800, "YQM"), plane("POE2293", "YQM", 45, 240, 7000, -900, "YQM")], T)',
+    'res["two_names"] = board_rt([plane("JZA986", "YQM", 30, 250, 5000, -800, "YQM"), plane("ROU1986", "YQM", 45, 240, 7000, -900, "YQM")], at(23, 40))',
+    'res["two_rows"] = board_rt([plane("POE2293", "YQM", 30, 250, 5000, -800, "YQM"), plane("POE2370", "YQM", 15, 262, 4000, 2000, trk=262)], D)',
+    'res["cancelled"] = board_rt([plane("POE2293", "YQM", 30, 250, 5000, -800, "YQM")], T, a=with_status(ARR, 1796649660, "Cancelled"))[0]',
+    'print(json.dumps(res))',
+  ].join('\n'), [YQM_ARR, YQM_DEP]);
+  assert.deepEqual(got.kept, { OnTime: 2, 'Arrived at 1:19 PM': 2, Cancelled: 1, CANCELED: 1, 'Diverted to YHZ': 1, diverted: 1 },
+    'the Dec 7 PD2293 row is left out once cancelled or diverted (the Dec 8 one stays)');
+  assert.deepEqual(got.kept_dep, { OnTime: 2, Cancelled: 1 });
+  const IN = ['YTZ', 'YQM', 'b'];
+  const OUT = ['YQM', 'YOW', 'b'];
+  assert.deepEqual(got.arr, { toward: IN, away: null, astray: null, ground_at: IN, ground_far: null, notrack: null, noposition: null, noheight: null },
+    'an arrival: in the air heading for Moncton, or on the ground at it; nothing else, and never the usual route instead');
+  assert.deepEqual(got.dep, { ground_at: OUT, away: OUT, toward: null, ground_far: null },
+    'a departure: on the ground at Moncton, or in the air heading away from it');
+  assert.deepEqual(got.two, [null, null], 'two planes fly POE2293: neither gets PD2293, nor the usual route');
+  assert.deepEqual(got.two_names, [null, null], 'JZA986 and ROU1986 both name AC1986: neither');
+  assert.deepEqual(got.two_rows, [IN, OUT], 'two planes, two rows: each its own');
+  assert.equal(got.cancelled[0], 'XXX', 'PD2293 cancelled: no board row names POE2293 any more, so only the usual route is asked');
+});
+
+test('routes from the Moncton board: a through flight is picked by where the plane is heading; more rows, or a row turned down, give no route, never the usual route instead', NEED_PY, () => {
+  const got = routesPy([
+    'with open(sys.argv[3]) as f: arr = m.board_rows(f.read())',
+    'with open(sys.argv[4]) as f: dep = m.board_rows(f.read())',
+    'def at(h, mi):',
+    '    return m.moncton_epoch(calendar.timegm((2026, 12, 7, h, mi, 0)))',
+    'P = at(11, 15)',
+    'rows = {"arr": arr, "dep": dep}',
+    'res = {"match": [m.board_match("PVL923", rows, P), m.board_match("XYZ1", rows, P)], "distinct": m.AMBIGUOUS is not None}',
+    'def one(p, now, a=arr, usual=SENTINEL):',
+    '    rt = m.Routes(None)',
+    '    rt.board, rt.board_at = {"arr": a, "dep": dep}, now',
+    '    if usual:',
+    '        rt.usual_route = lambda p, cs, need: usual',
+    '    snap = {"aircraft": [p]}',
+    '    rt.attach(snap, now)',
+    '    return p.get("rt")',
+    'def ground(cs, km, crs):',
+    '    return plane(cs, "YQM", km, crs, "ground", 0, trk=240)',
+    'notrack = plane("PVL923", "YQM", 40, 60, 6000, -900, "YQM")',
+    'del notrack["track"]',
+    'res["pvl"] = {',
+    '    "inbound": one(plane("PVL923", "YQM", 40, 60, 6000, -900, "YQM"), P),',
+    '    "at_gate": one(ground("PVL923", 0.3, 0), P),',
+    '    "outbound": one(plane("PVL923", "YQM", 20, 290, 5000, 1800, trk=290), P),',
+    '    "notrack": one(notrack, P),',
+    '    "ground_far": one(ground("PVL923", 30, 60), P),',
+    '    "pick_in": m.board_match("PVL923", rows, P, plane("PVL923", "YQM", 40, 60, 6000, -900, "YQM"))[1]["other"],',
+    '    "pick_out": m.board_match("PVL923", rows, P, ground("PVL923", 0.3, 0))[1]["other"],',
+    '}',
+    'twice = list(arr) + [dict([r for r in arr if r["flight"] == "PD2293"][0], t=[r for r in arr if r["flight"] == "PD2293"][0]["t"] + 600)]',
+    'res["two_arrivals"] = [m.board_match("POE2293", {"arr": twice, "dep": dep}, at(13, 15), plane("POE2293", "YQM", 30, 250, 5000, -800, "YQM")),',
+    '                       one(plane("POE2293", "YQM", 30, 250, 5000, -800, "YQM"), at(13, 15), a=twice)]',
+    'res["turned_down"] = one(plane("POE2293", "YQM", 30, 250, 5000, 1500, trk=250), at(13, 15))',
+    'res["no_row"] = one(plane("POE2293", "YQM", 30, 250, 5000, -800, "YQM"), at(9, 0))',
+    '# the case seen: PVL923 in the air with no track, its usual route (St. John\'s, Moncton, Ottawa) read',
+    'rt = m.Routes(None)',
+    't = ready(rt, ["PVL923"])',
+    'rt.board, rt.board_at = rows, P',
+    'res["seen"] = route(rt, notrack, P)',
+    'print(json.dumps(res))',
+  ].join('\n'), [YQM_ARR, YQM_DEP]);
+  assert.deepEqual(got.match, ['ambiguous', null], 'two rows is "ambiguous", no row is None');
+  assert.equal(got.distinct, true);
+  assert.deepEqual(got.pvl, { inbound: ['YDF', 'YQM', 'b'], at_gate: ['YQM', 'YYY', 'b'], outbound: ['YQM', 'YYY', 'b'], notrack: null, ground_far: null,
+    pick_in: 'YDF', pick_out: 'YYY' },
+    'PB923 Deer Lake, Moncton, Mont Joli at 11:15: in the air heading in, the arrival; at the gate or heading out, the departure; else none, not the usual route');
+  assert.deepEqual(got.two_arrivals, ['ambiguous', null], 'two arrivals of one callsign: ambiguous, and no route');
+  assert.equal(got.turned_down, null, 'a row the plane does not agree with: none, not the usual route');
+  assert.deepEqual(got.no_row, ['XXX', 'ZZZ', 'u'], 'no row names it: then, and only then, the usual route');
+  assert.deepEqual(got.seen, [null, null], 'not "St. John\'s to Moncton, usual route"');
+});
+
+test('routes: a usual route only when the plane fits it, and never one to or from Moncton: a stale "Toronto to Moncton" on a plane bound for Fredericton or Saint John gets none', NEED_PY, () => {
   const got = routesPy([
     'rt = m.Routes(None)',
     't = ready(rt, ["ACA648", "ACA850", "ACA649", "PVL923", "JZA542"])',
-    'def case(cs, at, km, crs, alt, vs, to=None, trk=None):',
-    '    return route(rt, plane(cs, at, km, crs, alt, vs, to, trk), t)',
+    '# [the route sent, the airports sent, does the plane fit the leg by the leg rules alone]',
+    'def case(cs, at, km, crs, alt, vs, to=None, trk=None, leg=("YYZ", "YQM")):',
+    '    p = plane(cs, at, km, crs, alt, vs, to, trk)',
+    '    return route(rt, p, t) + [geom(p, *leg)]',
+    'def toward(cs, to, frm, km, alt, vs):',
+    '    p = inbound(cs, to, frm, km, alt, vs)',
+    '    return route(rt, p, t) + [geom(p, "YYZ", "YQM")]',
     'd = m.gc_km(*AP["YYC"], *AP["LHR"])',
     'la, lo = dest(*AP["YYC"], d * 0.4, m.course(*AP["YYC"], *AP["LHR"]))',
     'mid = m.gc_km(*AP["YTZ"], *AP["BOS"]) / 2',
@@ -1750,6 +1977,13 @@ test('routes: a usual route only when the plane fits it; a stale "Toronto to Mon
     'out = {',
     '    "final": case("ACA648", "YQM", 60, 255, 9000, -1200, "YQM"),',
     '    "far": case("ACA648", "YQM", 400, 262, 35000, 0, "YQM"),',
+    '    "yfc_cruise": toward("ACA648", "YFC", "YYZ", 250, 36000, 0),',
+    '    "yfc_cruise_far": toward("ACA648", "YFC", "YYZ", 350, 36000, 0),',
+    '    "ysj_cruise": toward("ACA648", "YSJ", "YYZ", 300, 34000, 0),',
+    '    "ysj_descent": toward("ACA648", "YSJ", "YYZ", 200, 24000, -1800),',
+    '    "km60": toward("ACA648", "YQM", "YYZ", 60, 12000, -1500),',
+    '    "km80": toward("ACA648", "YQM", "YYZ", 80, 13000, -1500),',
+    '    "km100": toward("ACA648", "YQM", "YYZ", 100, 14000, -1500),',
     '    "halifax": case("ACA648", "YHZ", 50, 315, 8000, -1200, "YHZ"),',
     '    "fredericton": case("ACA648", "YFC", 20, 262, 5000, -1000, "YFC"),',
     '    "climbing": case("ACA648", "YQM", 60, 255, 9000, 2500, "YQM"),',
@@ -1758,81 +1992,147 @@ test('routes: a usual route only when the plane fits it; a stale "Toronto to Mon
     '    "past": case("ACA648", "YQM", 40, 75, 6000, -800, trk=75),',
     '    "ground": case("ACA648", "YQM", 1, 240, "ground", 0, trk=240),',
     '    "norate": case("ACA648", "YQM", 60, 255, 9000, None, "YQM"),',
+    '    "climbout": case("ACA649", "YQM", 30, 262, 7000, 2000, "YYZ", leg=("YQM", "YYZ")),',
+    '    "pvl_in": case("PVL923", "YQM", 40, 70, 7000, -900, "YQM", leg=("YYT", "YQM")),',
+    '    "pvl_out": case("PVL923", "YQM", 40, 265, 7000, 1500, "YOW", leg=("YQM", "YOW")),',
+    '    "pvl_over": case("PVL923", "YQM", 1, 265, 2500, 0, trk=265),',
     '    "atlantic": route(rt, at_point("ACA850", la, lo, 37000, 0, m.course(la, lo, *AP["LHR"])), t),',
     '    "nb": route(rt, at_point("ACA850", 46.5, -66.0, 37000, 0, 60), t),',
-    '    "climbout": case("ACA649", "YQM", 30, 262, 7000, 2000, "YYZ"),',
-    '    "pvl_in": case("PVL923", "YQM", 40, 70, 7000, -900, "YQM"),',
-    '    "pvl_out": case("PVL923", "YQM", 40, 265, 7000, 1500, "YOW"),',
-    '    "pvl_over": case("PVL923", "YQM", 1, 265, 2500, 0, trk=265),',
     '    "border": route(rt, at_point("JZA542", lb, ob, 25000, 0, m.course(lb, ob, *AP["BOS"])), t),',
     '}',
+    'places = [m.Routes.place(rt, c) for c in ("CYYZ", "CYQM", "CYOW")]',
+    'p = inbound("ACA648", "YQM", "YYZ", 80, 13000, -1500)',
+    'out["route_fit"] = [m.route_fit(p, places[:2]), m.leg_fits(p["lat"], p["lon"], p["track"], 13000, -1500, *places[:2])]',
     'print(json.dumps(out))',
   ].join('\n'));
-  const TO_YQM = [['YYZ', 'YQM', 'u'], { YYZ: ['Toronto', 43.68, -79.63], YQM: ['Moncton', 46.11, -64.68] }];
-  assert.deepEqual(got.final, TO_YQM, 'ACA648 60 km out, coming down to Moncton: Toronto to Moncton');
-  assert.deepEqual(got.far, TO_YQM, 'at FL350, 400 km out');
-  assert.deepEqual(got.halifax, [null, null], 'the same number coming down to Halifax: none');
-  assert.deepEqual(got.fredericton, [null, null], 'coming down to Fredericton, on the line from Toronto: too low that far from Moncton');
-  assert.deepEqual(got.climbing, [null, null], 'climbing near its destination');
-  assert.deepEqual(got.high, [null, null], 'too high to land at Moncton from there');
-  assert.deepEqual(got.astray, [null, null], 'flying away from it');
-  assert.deepEqual(got.past, [null, null], 'past the end of the leg');
-  assert.deepEqual(got.ground, [null, null], 'on the ground');
-  assert.deepEqual(got.norate, [null, null], 'near an end with no climb rate');
-  assert.deepEqual(got.atlantic, [['YYC', 'LHR', 'u'], { YYC: ['Calgary', 51.11, -114.02], LHR: ['London', 51.47, -0.46] }],
-    'ACA850 cruising on its great circle: Calgary to London');
+  // The Moncton rule: whatever the leg rules say, a usual route never names Moncton.
+  for (const k of ['final', 'far', 'yfc_cruise', 'yfc_cruise_far', 'ysj_cruise', 'ysj_descent', 'km60', 'km80', 'km100']) {
+    assert.deepEqual(got[k], [null, null, true], k + ': ACA648 fits the stale CYYZ-CYQM leg by the leg rules alone, and gets no route');
+  }
+  assert.deepEqual(got.route_fit, [null, true], 'route_fit itself turns a Moncton leg down');
+  for (const k of ['climbout', 'pvl_in', 'pvl_out']) {
+    assert.deepEqual(got[k], [null, null, true], k + ': climbing out of Moncton, or coming down to it: fits its leg, and gets no route');
+  }
+  // The leg rules, which stand for every other airport.
+  for (const [k, why] of [['halifax', 'the same number coming down to Halifax'],
+    ['fredericton', 'coming down to Fredericton, on the line from Toronto: too low that far from Moncton'],
+    ['climbing', 'climbing near its destination'], ['high', 'too high to land at Moncton from there'], ['astray', 'flying away from it'],
+    ['past', 'past the end of the leg'], ['ground', 'on the ground'], ['norate', 'near an end with no climb rate']]) {
+    assert.deepEqual(got[k], [null, null, false], k + ': ' + why);
+  }
+  assert.deepEqual(got.pvl_over.slice(0, 2), [null, null], 'low over Moncton: none');
+  assert.deepEqual(got.atlantic, ATLANTIC, 'ACA850 cruising on its great circle: Calgary to London');
   assert.deepEqual(got.nb, [null, null], 'ACA850 over New Brunswick is some 1,190 nautical miles off that great circle: not ACA850 on that route');
-  assert.deepEqual(got.climbout, [['YQM', 'YYZ', 'u'], { YQM: ['Moncton', 46.11, -64.68], YYZ: ['Toronto', 43.68, -79.63] }], 'climbing out of Moncton');
-  assert.deepEqual(got.pvl_in, [['YYT', 'YQM', 'u'], { YYT: ["St. John's", 47.62, -52.75], YQM: ['Moncton', 46.11, -64.68] }],
-    'PVL923 (St. John\'s, Moncton, Ottawa) coming down from the east: its first leg');
-  assert.deepEqual(got.pvl_out, [['YQM', 'YOW', 'u'], { YQM: ['Moncton', 46.11, -64.68], YOW: ['Ottawa', 45.32, -75.67] }], 'climbing out west: its second');
-  assert.deepEqual(got.pvl_over, [null, null], 'low over Moncton, both legs fit: none');
-  assert.deepEqual(got.border, [['YTZ', 'BOS', 'u'], { YTZ: ['Toronto', 43.63, -79.4], BOS: ['Boston', 42.36, -71.01] }], 'an ICAO file of another country');
+  assert.deepEqual(got.border, BORDER, 'an ICAO file of another country');
 });
 
 test('routes: none without an airline callsign, for a business jet or military operator, an operator with no routes, a private owner or a lookup not answered', NEED_PY, () => {
   const got = routesPy([
     'rt = m.Routes(None)',
-    't = ready(rt, ["ACA648", "EJA648", "RCH648", "CFC648", "LXJ648", "XOJ12", "XYZ648"])',
+    't = ready(rt, ["ACA850", "EJA850", "RCH850", "CFC850", "LXJ850", "XOJ12", "SWA850", "XYZ850"])',
+    'd = m.gc_km(*AP["YYC"], *AP["LHR"])',
+    'la, lo = dest(*AP["YYC"], d * 0.4, m.course(*AP["YYC"], *AP["LHR"]))',
+    'trk = m.course(la, lo, *AP["LHR"])',
     'def fit(cs, **kw):',
-    '    return route(rt, plane(cs, "YQM", 60, 255, 9000, -1200, "YQM", **kw), t)[0]',
-    'out = {k: fit(cs) for k, cs in [("airline", "ACA648"), ("zeros", "ACA0648"), ("padded", "ACA648  "), ("none", None), ("mark", "CGABC"),',
-    '       ("n", "N648AC"), ("bare", "ACA"), ("long", "ACA12345"), ("iata", "AC648"), ("eja", "EJA648"), ("rch", "RCH648"),',
-    '       ("cfc", "CFC648"), ("lxj", "LXJ648"), ("xoj", "XOJ12"), ("nofile", "XYZ648")]}',
-    'out["private"] = fit("ACA648", info={"reg": "C-GQQZ", "type": "A220-300", "owner": "Private owner"})',
-    'out["pending"] = fit("ACA648", info=False)',
-    'out["unknown"] = fit("ACA648", info=False, lookup="none")',
-    'out["ownreg"] = fit("ACA648", info={"reg": "ACA-648", "type": "A220-300", "owner": ""})',
+    '    return route(rt, at_point(cs, la, lo, 37000, 0, trk, **kw), t)[0]',
+    'out = {k: fit(cs) for k, cs in [("airline", "ACA850"), ("zeros", "ACA0850"), ("padded", "ACA850  "), ("none", None), ("mark", "CGABC"),',
+    '       ("n", "N850AC"), ("bare", "ACA"), ("long", "ACA12345"), ("iata", "AC850"), ("eja", "EJA850"), ("rch", "RCH850"),',
+    '       ("cfc", "CFC850"), ("lxj", "LXJ850"), ("xoj", "XOJ12"), ("nofile", "SWA850"), ("unnamed", "XYZ850")]}',
+    'out["private"] = fit("ACA850", info={"reg": "C-GQQZ", "type": "A330-343", "owner": "Private owner"})',
+    'out["pending"] = fit("ACA850", info=False)',
+    'out["unknown"] = fit("ACA850", info=False, lookup="none")',
+    'out["ownreg"] = fit("ACA850", info={"reg": "ACA-850", "type": "A330-343", "owner": ""})',
     'out["paths"] = list(got_paths)',
+    'SWA = ["routes/schema-01/S/SWA-all.csv", "routes/schema-01/S/SWA-8.csv"]',
     'for i in range(100):',
-    '    rt.attach({"aircraft": [plane("XYZ648", "YQM", 60, 255, 9000, -1200, "YQM")]}, t + 30 * i)',
+    '    rt.attach({"aircraft": [at_point("SWA850", la, lo, 37000, 0, trk)]}, t + 30 * i)',
     '    rt.step(t + 30 * i)',
-    'out["again"] = got_paths.count("routes/schema-01/X/XYZ-all.csv")',
+    'out["again"] = [got_paths.count(x) for x in SWA]',
     'for i in range(3):',
     '    w = t + 7 * 86400 + 10 * i',
-    '    rt.attach({"aircraft": [plane("XYZ648", "YQM", 60, 255, 9000, -1200, "YQM")]}, w)',
+    '    rt.attach({"aircraft": [at_point("SWA850", la, lo, 37000, 0, trk)]}, w)',
     '    rt.step(w)',
-    'out["week"] = got_paths.count("routes/schema-01/X/XYZ-all.csv")',
+    'out["week"] = [got_paths.count(x) for x in SWA]',
     'out["deny"] = sorted(m.NO_ROUTE_OPERATORS)',
     'print(json.dumps(out))',
   ].join('\n'));
-  const R = ['YYZ', 'YQM', 'u'];
+  const R = ATLANTIC[0];
   assert.deepEqual([got.airline, got.zeros, got.padded], [R, R, R], 'an airline flight, its number with leading zeros, padded');
   for (const k of ['none', 'mark', 'n', 'bare', 'long', 'iata']) assert.equal(got[k], null, k + ': not an airline callsign');
   for (const k of ['eja', 'rch', 'cfc', 'lxj', 'xoj']) assert.equal(got[k], null, k + ': business jets, charter jets and air forces');
-  assert.equal(got.nofile, null, 'an operator the standing data has no routes file for');
+  assert.equal(got.nofile, null, 'an airline the standing data has no routes file for (neither -all nor the -8 of its number)');
+  assert.equal(got.unnamed, null, 'an operator the boards do not name');
   assert.equal(got.private, null, 'a plane of a private owner');
   assert.equal(got.pending, null, 'a lookup not answered yet: it could be a private owner');
   assert.deepEqual(got.unknown, R, 'nobody knew it: an airline callsign all the same');
   assert.equal(got.ownreg, null, 'a callsign that is its registration');
   assert.deepEqual(got.paths.filter((p) => p.startsWith('routes/')).sort(),
-    ['routes/schema-01/A/ACA-all.csv', 'routes/schema-01/X/XYZ-all.csv'], 'the deny-listed operators are never even asked for');
-  assert.ok(got.paths.every((p) => /^(routes\/schema-01\/[A-Z]\/[A-Z]{3}-all\.csv|airports\/schema-01\/[A-Z0-9]\/[A-Z0-9]{2}\.csv)$/.test(p)), got.paths.join(' '));
-  assert.equal(got.again, 1, 'no routes file: asked once, not again within the week');
-  assert.equal(got.week, 2, 'asked again a week on');
-  for (const code of ['EJA', 'LXJ', 'XOJ', 'JTL', 'TWY', 'VJT', 'CFC', 'RCH', 'CNV', 'PAT', 'RRR', 'CTM', 'GAF', 'NAF', 'FAF', 'ASY', 'BOX']) {
+    ['routes/schema-01/A/ACA-all.csv', 'routes/schema-01/S/SWA-8.csv', 'routes/schema-01/S/SWA-all.csv'],
+    'the deny-listed operators, and one the boards do not name, are never even asked for');
+  assert.ok(got.paths.every((p) => /^(routes\/schema-01\/[A-Z]\/[A-Z]{3}-(all|[0-9])\.csv|airports\/schema-01\/[A-Z0-9]\/[A-Z0-9]{2}\.csv)$/.test(p)), got.paths.join(' '));
+  assert.deepEqual(got.again, [1, 1], 'no routes file: each asked once, not again within the week');
+  assert.deepEqual(got.week, [2, 2], 'asked again a week on');
+  for (const code of ['EJA', 'LXJ', 'XOJ', 'JTL', 'TWY', 'VJT', 'ASP', 'GTH', 'CNK', 'CFC', 'RCH', 'CNV', 'PAT', 'RRR', 'CTM', 'GAF', 'NAF', 'FAF',
+    'ASY', 'BOX', 'RFR', 'SAM']) {
     assert.ok(got.deny.includes(code), code);
   }
+});
+
+test('routes: only for an airline the boards name, never a business jet, a military operator or a plane a state owns (AirSprint ASP508, RAF RFR2609)', NEED_PY, () => {
+  const got = routesPy([
+    'ASP = {"reg": "C-GASL", "type": "Bombardier Challenger 605", "owner": "AirSprint Inc."}',
+    'RFR = {"reg": "ZZ336", "type": "Airbus Voyager KC2", "owner": "Royal Air Force"}',
+    'def asp():',
+    '    return cruise("ASP508", "YYJ", "YYC", 0.5, 41000, info=dict(ASP))',
+    'def rfr():',
+    '    return cruise("RFR2609", "YYC", "BZZ", 0.4, 35000, info=dict(RFR))',
+    'res = {}',
+    '# what the standing data would give them, the rules set aside: both have a routes file, and both planes fit it',
+    'keep_rule = m.airline_callsign',
+    'm.airline_callsign = lambda p: m._bare(p.get("flight"))',
+    'free = m.Routes(None)',
+    'tf = ready(free, ["ASP508", "RFR2609"])',
+    'res["lifted"] = [route(free, asp(), tf)[0], route(free, rfr(), tf)[0]]',
+    'm.airline_callsign = keep_rule',
+    'got_paths.clear()',
+    'rt = m.Routes(None)',
+    't = 1000.0',
+    'for i in range(60):',
+    '    rt.attach({"aircraft": [asp(), rfr()]}, t)',
+    '    rt.step(t)',
+    '    t += 10',
+    'res["kept"] = [route(rt, asp(), t)[0], route(rt, rfr(), t)[0]]',
+    'res["asked"] = list(got_paths)',
+    'def ac(flight, **info):',
+    '    return m.airline_callsign({"flight": flight, "info": dict(AIRLINE, **info)})',
+    'res["types"] = {k: ac("ACA850", type=k) for k in ["Bombardier Challenger 605", "BD-700-1A10 Global 6000", "Cessna 560XL Citation XLS",',
+    '    "Learjet 45", "Gulfstream G550", "Dassault Falcon 2000EX", "Embraer Phenom 300", "Embraer Praetor 600", "Embraer Legacy 500",',
+    '    "Hawker 800XP", "HondaJet HA-420", "Pilatus PC-12/47E", "Beech King Air 350", "Airbus A330-343", "A220-300", "DHC-8-402",',
+    '    "CL-600-2D24", "Boeing 737 MAX 8"]}',
+    'res["owners"] = {k: ac("ACA850", owner=k) for k in ["Royal Air Force", "Royal Canadian Air Force", "United States Navy", "US Army",',
+    '    "Government of Canada", "Royal Canadian Mounted Police", "Department of National Defence", "Air Canada", "WestJet", "Porter Airlines", ""]}',
+    'deny = m.NO_ROUTE_OPERATORS',
+    'm.NO_ROUTE_OPERATORS = frozenset()',
+    'res["unnamed"] = [m.airline_callsign({"flight": f, "lookup": "none"}) for f in ["ASP508", "RFR2609", "XYZ648", "ACA850"]]',
+    'm.NO_ROUTE_OPERATORS = deny',
+    'm.CALLSIGN_TO_IATA["ASP"] = "ZZ"',
+    'res["denied"] = [m.airline_callsign({"flight": f, "lookup": "none"}) for f in ["ASP508", "ACA850"]]',
+    'print(json.dumps(res))',
+  ].join('\n'));
+  assert.deepEqual(got.lifted, [['YYJ', 'YYC', 'u'], ['YYC', 'BZZ', 'u']],
+    'set aside, the rules would show Victoria to Calgary for the Challenger and Calgary to Brize Norton for the Voyager');
+  assert.deepEqual(got.kept, [null, null], 'with them: no route for either');
+  assert.deepEqual(got.asked.filter((p) => /ASP|RFR/.test(p)), [], 'and their routes files are never even asked for');
+  for (const [type, cs] of Object.entries(got.types)) {
+    const jet = !/A330|A220|DHC-8|CL-600-2D24|737/.test(type);
+    assert.equal(cs, jet ? '' : 'ACA850', type + (jet ? ': a business jet or executive type' : ': an airliner (a CRJ is a CL-600 too)'));
+  }
+  for (const [owner, cs] of Object.entries(got.owners)) {
+    const state = /Force|Navy|Army|Government|Police|Defence/.test(owner);
+    assert.equal(cs, state ? '' : 'ACA850', JSON.stringify(owner));
+  }
+  assert.deepEqual(got.unnamed, ['', '', '', 'ACA850'], 'with no deny-list at all, an operator the boards do not name still gets none');
+  assert.deepEqual(got.denied, ['', 'ACA850'], 'named by the boards, but on the deny-list: none');
 });
 
 test('routes: the standing data files, one download every 10 s at most, kept on disk, again after a week, 30 min after a failure', NEED_PY, () => {
@@ -1851,10 +2151,13 @@ test('routes: the standing data files, one download every 10 s at most, kept on 
     '    return vrs_get(path)',
     'm.vrs_get = vrs_get2',
     'clock = [5000.0]',
+    'AT = {"ACA850": lambda: cruise("ACA850", "YYC", "LHR", 0.4, 37000), "JZA542": lambda: cruise("JZA542", "YTZ", "BOS", 0.5, 25000)}',
+    'def at(cs):',
+    '    return AT[cs]() if cs in AT else plane(cs, "YQM", 60, 255, 9000, -1200, "YQM")',
     'def run(rt, secs, cs_list):',
     '    end = clock[0] + secs',
     '    while True:',
-    '        snap = {"aircraft": [plane(cs, "YQM", 60, 255, 9000, -1200, "YQM") for cs in cs_list]}',
+    '        snap = {"aircraft": [at(cs) for cs in cs_list]}',
     '        rt.attach(snap, clock[0])',
     '        if clock[0] >= end:',
     '            return [p.get("rt") for p in snap["aircraft"]]',
@@ -1864,34 +2167,34 @@ test('routes: the standing data files, one download every 10 s at most, kept on 
     '    return [[round(a - since), p] for a, p in asked]',
     'out = {}',
     'rt = m.Routes(folder)',
-    'out["first"] = run(rt, 60, ["ACA648", "ROU1986"])',
+    'out["first"] = run(rt, 60, ["ACA850", "JZA542"])',
     'out["asked"] = took(5000)',
     'out["files"] = sorted(os.listdir(folder))',
     'with open(os.path.join(folder, "index.json")) as f:',
     '    out["index"] = json.load(f)',
     'asked.clear()',
-    'out["restart"] = run(m.Routes(folder), 30, ["ACA648", "ROU1986"])',
+    'out["restart"] = run(m.Routes(folder), 30, ["ACA850", "JZA542"])',
     'out["restart_asked"] = len(asked)',
-    'with open(os.path.join(folder, "routes-ROU.csv"), "w") as f:',
+    'with open(os.path.join(folder, "routes-JZA.csv"), "w") as f:',
     '    f.write("not,the,file\\n")',
     'asked.clear()',
     'rt = m.Routes(folder)',
-    'out["spoilt"] = run(rt, 30, ["ROU1986"])',
+    'out["spoilt"] = run(rt, 30, ["JZA542"])',
     'out["spoilt_asked"] = [p for a, p in asked]',
     'asked.clear()',
     'clock[0] = 5000 + 7 * 86400 + 100',
     'start = clock[0]',
-    'out["week"] = run(rt, 60, ["ACA648"])',
+    'out["week"] = run(rt, 60, ["ACA850"])',
     'out["week_asked"] = took(start)',
     'asked.clear()',
     'clock[0] += 7 * 86400',
     'start = clock[0]',
     'fail["routes/schema-01/A/ACA-all.csv"] = "503"',
-    'out["failing"] = run(rt, 1900, ["ACA648"])',
+    'out["failing"] = run(rt, 1900, ["ACA850"])',
     'fail["routes/schema-01/A/ACA-all.csv"] = "raise"',
-    'run(rt, 1800, ["ACA648"])',
+    'run(rt, 1800, ["ACA850"])',
     'fail.clear()',
-    'out["mended"] = run(rt, 1900, ["ACA648"])',
+    'out["mended"] = run(rt, 1900, ["ACA850"])',
     'out["fail_asked"] = took(start)',
     'with open(os.path.join(folder, "index.json")) as f:',
     '    out["index_after"] = json.load(f)["routes/ACA"]',
@@ -1901,27 +2204,166 @@ test('routes: the standing data files, one download every 10 s at most, kept on 
     'out["unheard"] = len(asked)',
     'print(json.dumps(out))',
   ].join('\n'));
-  const R = ['YYZ', 'YQM', 'u'];
-  assert.deepEqual(got.first, [R, R], 'ACA648 and ROU1986, Toronto to Moncton, within a minute');
-  assert.deepEqual(got.asked, [[0, 'routes/schema-01/A/ACA-all.csv'], [10, 'routes/schema-01/R/ROU-all.csv'], [20, 'airports/schema-01/C/CY.csv']],
-    'the routes files of the airlines heard, then the airports file of their airports: one every 10 s');
-  assert.deepEqual(got.files, ['airports-CY.csv', 'index.json', 'routes-ACA.csv', 'routes-ROU.csv']);
-  assert.deepEqual(got.index, { 'routes/ACA': { got: 'ok', at: 5000, fail: 0 }, 'routes/ROU': { got: 'ok', at: 5010, fail: 0 },
-    'airports/CY': { got: 'ok', at: 5020, fail: 0 } });
-  assert.deepEqual(got.restart, [R, R], 'after a restart, from the disk');
+  const A = ATLANTIC[0];
+  const J = BORDER[0];
+  assert.deepEqual(got.first, [A, J], 'ACA850 Calgary to London and JZA542 Toronto City to Boston, within a minute');
+  assert.deepEqual(got.asked, [[0, 'routes/schema-01/A/ACA-all.csv'], [10, 'routes/schema-01/J/JZA-all.csv'], [20, 'airports/schema-01/C/CY.csv'],
+    [30, 'airports/schema-01/E/EG.csv'], [40, 'airports/schema-01/K/KB.csv']],
+    'the routes files of the airlines heard, then the airports files of their airports: one every 10 s');
+  assert.deepEqual(got.files, ['airports-CY.csv', 'airports-EG.csv', 'airports-KB.csv', 'index.json', 'routes-ACA.csv', 'routes-JZA.csv']);
+  assert.deepEqual(got.index, { 'routes/ACA': { got: 'ok', at: 5000, fail: 0 }, 'routes/JZA': { got: 'ok', at: 5010, fail: 0 },
+    'airports/CY': { got: 'ok', at: 5020, fail: 0 }, 'airports/EG': { got: 'ok', at: 5030, fail: 0 }, 'airports/KB': { got: 'ok', at: 5040, fail: 0 } });
+  assert.deepEqual(got.restart, [A, J], 'after a restart, from the disk');
   assert.equal(got.restart_asked, 0, 'with no download');
-  assert.deepEqual(got.spoilt, [R]);
-  assert.deepEqual(got.spoilt_asked, ['routes/schema-01/R/ROU-all.csv'], 'a spoilt copy is fetched again');
-  assert.deepEqual(got.week, [R]);
-  assert.deepEqual(got.week_asked, [[0, 'routes/schema-01/A/ACA-all.csv'], [10, 'airports/schema-01/C/CY.csv']],
-    'a week on, the files still needed, one every 10 s (ROU, not heard, is left as it is)');
-  assert.deepEqual(got.failing, [R], 'a failed refresh keeps the copy before it');
+  assert.deepEqual(got.spoilt, [J]);
+  assert.deepEqual(got.spoilt_asked, ['routes/schema-01/J/JZA-all.csv'], 'a spoilt copy is fetched again');
+  assert.deepEqual(got.week, [A]);
+  assert.deepEqual(got.week_asked, [[0, 'routes/schema-01/A/ACA-all.csv'], [10, 'airports/schema-01/C/CY.csv'], [20, 'airports/schema-01/E/EG.csv']],
+    'a week on, the files still needed, one every 10 s (JZA and Boston, not heard, are left as they are)');
+  assert.deepEqual(got.failing, [A], 'a failed refresh keeps the copy before it');
   assert.deepEqual(got.fail_asked.filter((a) => a[1] === 'routes/schema-01/A/ACA-all.csv').map((a) => a[0]), [0, 1800, 3600, 5400],
     'tried again 30 min after each failure (an HTTP error, an HTTP error, no network), then fetched');
-  assert.deepEqual(got.fail_asked.filter((a) => a[1] !== 'routes/schema-01/A/ACA-all.csv'), [[10, 'airports/schema-01/C/CY.csv']]);
-  assert.deepEqual(got.mended, [R]);
+  assert.deepEqual(got.fail_asked.filter((a) => a[1] !== 'routes/schema-01/A/ACA-all.csv'),
+    [[10, 'airports/schema-01/C/CY.csv'], [20, 'airports/schema-01/E/EG.csv']]);
+  assert.deepEqual(got.mended, [A]);
   assert.deepEqual(got.index_after, { got: 'ok', at: got.start + 5400, fail: 0 });
   assert.equal(got.unheard, 0, 'nothing is fetched while no airline flight is heard');
+});
+
+test('routes: a file the list needs is never let go: ten large airlines heard at once are each read from disk once, past the cap, which holds again once they are gone', NEED_PY, () => {
+  const got = routesPy([
+    'import tempfile',
+    'folder = os.path.join(tempfile.mkdtemp(), "vrs")',
+    'os.makedirs(folder)',
+    '# ten airlines the boards name, each with a routes file of 5,000 routes (DLH has 7,988, UAL 7,012): 50,000 past the 40,000 cap',
+    'BIG = ["ACA", "ROU", "JZA", "WJA", "POE", "DLH", "BAW", "UAL", "AAL", "DAL"]',
+    'index = {}',
+    'for c in BIG + ["SWA"]:',
+    '    with open(os.path.join(folder, "routes-%s.csv" % c), "w") as f:',
+    '        f.write("Callsign,Code,Number,AirlineCode,AirportCodes\\n")',
+    '        f.write("".join("%s%d,%s,%d,%s,CYYZ-CYUL\\n" % (c, i, c, i, c) for i in range(1, 5001)))',
+    '    index["routes/" + c] = {"got": "ok", "at": 1000.0, "fail": 0}',
+    'with open(os.path.join(folder, "index.json"), "w") as f:',
+    '    json.dump(index, f)',
+    'reads = {}',
+    'real = m.parse_routes',
+    'def counting(text, code):',
+    '    reads[code] = reads.get(code, 0) + 1',
+    '    return real(text, code)',
+    'm.parse_routes = counting',
+    'rt = m.Routes(folder)',
+    'def heard(codes, now):',
+    '    rt.attach({"aircraft": [plane(c + "1", "YQM", 300, 270, 35000, 0, trk=90) for c in codes]}, now)',
+    '    rt.step(now)',
+    'for s in range(120):',
+    '    heard(BIG, 1000.0 + s)',
+    'res = {"reads": dict(reads), "kept": sorted(rt.routes), "total": sum(len(x or ()) for x in rt.routes.values()),',
+    '       "caps": [m.VRS_KEEP_AIRLINES, m.VRS_KEEP_ROUTES, m.VRS_KEEP_AIRPORTS]}',
+    'heard(["ACA", "SWA"], 1200.0)',
+    'heard(["ACA", "SWA"], 1201.0)',
+    'res["after"] = sorted(rt.routes)',
+    'res["reads_after"] = dict(reads)',
+    '# airports files the same way: 70 prefixes needed at once are all kept, past the 64',
+    'ap = m.Routes(folder)',
+    'P = ["%s%d" % (a, d) for a in "ABCDEFGH" for d in range(10)][:70]',
+    'ap.need = ["airports/" + x for x in P]',
+    'for x in P:',
+    '    ap.keep("airports/" + x, {})',
+    'res["airports_needed"] = len(ap.airports)',
+    'ap.need = ["airports/" + x for x in P[:3]] + ["airports/Z9"]',
+    'ap.keep("airports/Z9", {})',
+    'res["airports_after"] = [len(ap.airports), all(x in ap.airports for x in P[:3] + ["Z9"])]',
+    'print(json.dumps(res))',
+  ].join('\n'));
+  const BIG = ['ACA', 'ROU', 'JZA', 'WJA', 'POE', 'DLH', 'BAW', 'UAL', 'AAL', 'DAL'];
+  assert.deepEqual(got.caps, [24, 40000, 64]);
+  assert.deepEqual(got.reads, Object.fromEntries(BIG.map((c) => [c, 1])), 'two minutes of all ten heard: each read once, not once a second');
+  assert.deepEqual(got.kept, [...BIG].sort());
+  assert.equal(got.total, 50000, 'past the cap while every file kept is needed');
+  assert.deepEqual(got.after, ['AAL', 'ACA', 'BAW', 'DAL', 'DLH', 'POE', 'SWA', 'UAL'],
+    'once only ACA and SWA are heard, SWA read in lets the least lately used go (ROU, JZA, WJA) until the cap holds');
+  assert.deepEqual(got.reads_after, Object.assign(Object.fromEntries(BIG.map((c) => [c, 1])), { SWA: 1 }));
+  assert.equal(got.airports_needed, 70, 'airports files: all 70 needed are kept');
+  assert.deepEqual(got.airports_after, [64, true], 'and down to 64 once fewer are needed, never one that is');
+});
+
+test('routes: a large airline with no -all file has its routes split by the first digit of the number: AFR342 from AFR-3.csv', NEED_PY, () => {
+  const got = routesPy([
+    'import tempfile',
+    'folder = os.path.join(tempfile.mkdtemp(), "vrs")',
+    'rt = m.Routes(folder)',
+    'def afr(cs="AFR342", hx="c0beef"):',
+    '    return cruise(cs, "CDG", "YUL", 0.5, 37000, hex=hx)',
+    't = 5000.0',
+    'for i in range(60):',
+    '    rt.attach({"aircraft": [afr(), afr("AFR712", "c0beee")]}, t)',
+    '    rt.step(t)',
+    '    t += 10',
+    'res = {"afr": route(rt, afr(), t), "zeros": route(rt, afr("AFR0342"), t)[0], "other": route(rt, afr("AFR712"), t)[0],',
+    '       "paths": list(got_paths)}',
+    'with open(os.path.join(folder, "index.json")) as f:',
+    '    res["index"] = {k: v["got"] for k, v in json.load(f).items() if k.startswith("routes/")}',
+    'res["files"] = sorted(os.listdir(folder))',
+    'got_paths.clear()',
+    'again = m.Routes(folder)',
+    'for i in range(6):',
+    '    again.attach({"aircraft": [afr()]}, t)',
+    '    again.step(t)',
+    '    t += 1',
+    'res["restart"] = [route(again, afr(), t)[0], list(got_paths)]',
+    'res["split"] = [m.split_name(c) for c in ["AFR342", "AFR0342", "AFR3", "AFR342G", "ACA850"]]',
+    'res["path"] = [m.vrs_path(n) for n in ["routes/AFR", "routes/AFR-3", "airports/LF"]]',
+    'print(json.dumps(res))',
+  ].join('\n'));
+  assert.deepEqual(got.afr, [['CDG', 'YUL', 'u'], { CDG: ['Paris', 49.01, 2.55], YUL: ['Montréal', 45.47, -73.74] }],
+    'AFR342 over the Atlantic: Paris to Montreal, from AFR-3.csv');
+  assert.deepEqual(got.zeros, ['CDG', 'YUL', 'u'], 'AFR0342 is AFR342');
+  assert.equal(got.other, null, 'AFR712: AFR-7.csv is not there either, so no routes');
+  assert.deepEqual(got.paths, ['routes/schema-01/A/AFR-all.csv', 'routes/schema-01/A/AFR-3.csv', 'routes/schema-01/A/AFR-7.csv',
+    'airports/schema-01/L/LF.csv', 'airports/schema-01/C/CY.csv'], '-all first (a 404), then the file of the first digit of each number heard');
+  assert.deepEqual(got.index, { 'routes/AFR': 'none', 'routes/AFR-3': 'ok', 'routes/AFR-7': 'none' }, 'each under its own name');
+  assert.deepEqual(got.files, ['airports-CY.csv', 'airports-LF.csv', 'index.json', 'routes-AFR-3.csv']);
+  assert.deepEqual(got.restart, [['CDG', 'YUL', 'u'], []], 'after a restart, AFR-3 is read from the disk with no download');
+  assert.deepEqual(got.split, ['routes/AFR-3', 'routes/AFR-3', 'routes/AFR-3', 'routes/AFR-3', 'routes/ACA-8']);
+  assert.deepEqual(got.path, ['routes/schema-01/A/AFR-all.csv', 'routes/schema-01/A/AFR-3.csv', 'airports/schema-01/L/LF.csv']);
+});
+
+test('routes: a file that cannot be saved is used from memory and fetched again after 30 minutes, not every 10 s', NEED_PY, () => {
+  const got = routesPy([
+    'import contextlib, io, tempfile',
+    'folder = os.path.join(tempfile.mkdtemp(), "vrs")',
+    'rt = m.Routes(folder, None, m.Log())',
+    '# each file goes to a folder that is not there: every save fails (the index, in vrs/, is still written)',
+    'rt.file_of = lambda name: os.path.join(folder, "gone", name.replace("/", "-") + ".csv")',
+    'clock = [5000.0]',
+    'asked = []',
+    'def vrs_get2(path):',
+    '    asked.append([round(clock[0] - 5000), path])',
+    '    return vrs_get(path)',
+    'm.vrs_get = vrs_get2',
+    'shown = []',
+    'out = io.StringIO()',
+    'with contextlib.redirect_stdout(out):',
+    '    while clock[0] < 5000 + 2000:',
+    '        snap = {"aircraft": [cruise("ACA850", "YYC", "LHR", 0.4, 37000)]}',
+    '        rt.attach(snap, clock[0])',
+    '        shown.append(snap["aircraft"][0].get("rt"))',
+    '        rt.step(clock[0])',
+    '        clock[0] += 1',
+    'res = {"asked": asked, "shown": [shown[100], shown[1000], shown[-1]], "log": out.getvalue().splitlines()}',
+    'with open(os.path.join(folder, "index.json")) as f:',
+    '    res["index"] = json.load(f)',
+    'res["files"] = sorted(os.listdir(folder))',
+    'print(json.dumps(res))',
+  ].join('\n'));
+  assert.deepEqual(got.asked, [[0, 'routes/schema-01/A/ACA-all.csv'], [10, 'airports/schema-01/C/CY.csv'], [20, 'airports/schema-01/E/EG.csv'],
+    [1800, 'routes/schema-01/A/ACA-all.csv'], [1810, 'airports/schema-01/C/CY.csv'], [1820, 'airports/schema-01/E/EG.csv']],
+    'each file once, then again 30 min on: never every 10 s');
+  assert.deepEqual(got.shown, [ATLANTIC[0], ATLANTIC[0], ATLANTIC[0]], 'the route shows all along, from memory');
+  assert.equal(got.log.length, 6, got.log.join('\n'));
+  assert.equal(got.log[0], 'Routes: routes/schema-01/A/ACA-all.csv fetched but not saved (No such file or directory); used from memory, fetched again in 30 min.');
+  assert.deepEqual(got.index['routes/ACA'], { got: null, at: 0, fail: 6800 }, 'marked as a failure, so the 30-minute wait holds over a restart too');
+  assert.deepEqual(got.files, ['index.json'], 'no half-written file left');
 });
 
 test('routes: a list over 256 KB leaves the routes out first, then the planes with no position, then planes', NEED_PY, () => {
@@ -1995,13 +2437,13 @@ test('routes: the push never waits for the board or a download (a thread of thei
       'm.time.sleep = sleep',
       'with contextlib.redirect_stdout(io.StringIO()):',
       '    try:',
-      '        m.run("https://push.example", "stand-in-key")',
+      '        m.run("https://push.example", "stand-in-key", "https://board.example")',
       '    except KeyboardInterrupt:',
       '        pass',
       'print(json.dumps({"lists": lists, "entered": entered.is_set(), "asked": asked}))',
     ].join('\n'), [aircraft, page]);
     assert.equal(got.entered, true, 'the routes thread went to the board, and is still waiting for it');
-    assert.deepEqual(got.asked, [['https://push.example', '/yqm/flights/arrivals']], 'the board of the Worker the list goes to');
+    assert.deepEqual(got.asked, [['https://board.example', '/yqm/flights/arrivals']], 'the board, from the board address (RX_BOARD_URL)');
     assert.equal(got.lists.length, 6, 'every push went out meanwhile');
     for (const l of got.lists) {
       assert.ok(Object.keys(l).every((k) => TOP.includes(k) || k === 'airports'), Object.keys(l).join());
@@ -2075,7 +2517,7 @@ test('the hexdb key helper reads the key hidden and keeps it root only in the cr
   assert.match(ins, /install -m 0755 "\$SRC\/bin\/set-hexdb-key" \/usr\/local\/sbin\/set-hexdb-key/);
 });
 
-test('the sender asks only the Worker, hexdb.io, the Canadian register and the VRS standing data: no flight provider, no proxy route', () => {
+test('the sender asks only the Worker, the Moncton board at RX_BOARD_URL, hexdb.io, the Canadian register and the VRS standing data: no flight provider, no other proxy route', () => {
   const src = fs.readFileSync(PUSHER, 'utf8');
   assert.match(src.split('\n')[0], /^#!\/usr\/bin\/python3 -I$/);
   const hosts = [...src.matchAll(/https:\/\/([a-z0-9.-]+)/g)].map((m) => m[1]);
@@ -2085,11 +2527,21 @@ test('the sender asks only the Worker, hexdb.io, the Canadian register and the V
   assert.match(src, /^ROUTES_SRC = "https:\/\/raw\.githubusercontent\.com\/vradarserver\/standing-data\/main\/"$/m);
   assert.equal(src.match(/\bROUTES_SRC\b/g).length, 2, 'set once, read once (vrs_get)');
   assert.match(src, /req = urllib\.request\.Request\(ROUTES_SRC \+ path, headers=\{"User-Agent": LOOKUP_UA\}\)/);
-  // ...and the Moncton board from the Worker the list goes to, with no key
+  // ...and the Moncton board from the address the boards read flights from
+  // (RX_BOARD_URL: the fids-proxy Worker; the Worker the list goes to has no
+  // /yqm/flights/ route), never named here, with no key and no redirect
   assert.match(src, /^BOARD_PATHS = \(\("arr", "\/yqm\/flights\/arrivals"\), \("dep", "\/yqm\/flights\/departures"\)\)$/m);
   assert.match(src, /req = urllib\.request\.Request\(base \+ path, headers=\{"User-Agent": UA, "Accept": "application\/json"\}\)/);
+  assert.match(src.slice(src.indexOf('def board_get('), src.indexOf('def vrs_get(')), /with OPENER\.open\(req, timeout=TIMEOUT\) as r:/);
   assert.equal(src.match(/\bboard_get\(/g).length, 2, 'defined once, called once (read_board)');
-  assert.match(src, /routes = Routes\(state_path\("vrs"\), base, log\)/, 'the address the list goes to, never another');
+  assert.match(src, /status, body = board_get\(self\.board_base, path\)/);
+  assert.match(src, /routes = Routes\(state_path\("vrs"\), board, log\)/, 'the board address, never the address the list goes to');
+  assert.doesNotMatch(src, /Routes\([^)]*\bbase\b/, 'the push address never reaches the routes');
+  assert.match(src, /^ {4}board = board_address\(os\.environ\.get\("RX_BOARD_URL"\)\)$/m);
+  assert.match(src, /^ {8}run\(base, key, board\)$/m);
+  const boardAddress = src.slice(src.indexOf('def board_address('), src.indexOf('def main('));
+  assert.match(boardAddress, /if not URL_RE\.match\(board\):\n\s+print\("Moncton board: off/, 'held to what RX_PUSH_URL is held to: https, no path, no credentials');
+  assert.match(src, /^URL_RE = re\.compile\(r"\^https:\/\/\[A-Za-z0-9\.-\]\+\(:\[0-9\]\{1,5\}\)\?\$"\)$/m);
   assert.doesNotMatch(src.slice(src.indexOf('def board_get('), src.indexOf('def vrs_get(')), /Authorization|key/i);
   assert.doesNotMatch(src.slice(src.indexOf('def vrs_get('), src.indexOf('def vrs_path(')), /Authorization|X-API-Key/);
   assert.doesNotMatch(src, /fr24|flightradar|\/adsb\/|workers\.dev\//i);
@@ -2166,13 +2618,16 @@ test('the installer refuses without the key, never reads it, touches only its ow
   const checks = sh.slice(sh.indexOf('MISSING=0'), sh.indexOf('chown root:root "$KEYFILE"'));
   const dir = tmpdir();
   try {
-    const run = (url, haveEnv, haveKey) => {
-      for (const [f, on, v] of [['rx-push.env', haveEnv, 'RX_PUSH_URL=https://push.example\n'], ['rx-push.key', haveKey, 'not-a-real-key\n']]) {
+    const envFile = path.join(dir, 'rx-push.env');
+    const run = (url, haveEnv, haveKey, board = '') => {
+      for (const [f, on, v] of [['rx-push.env', haveEnv, typeof haveEnv === 'string' ? haveEnv : 'RX_PUSH_URL=https://push.example\n'],
+        ['rx-push.key', haveKey, 'not-a-real-key\n']]) {
         if (on) fs.writeFileSync(path.join(dir, f), v); else fs.rmSync(path.join(dir, f), { force: true });
       }
-      return spawnSync('bash', ['-c', 'set -euo pipefail; URL="$1"; KEYFILE="$2"; ENVFILE="$3"\n' + checks + '\necho reached', 'checks',
-        url, path.join(dir, 'rx-push.key'), path.join(dir, 'rx-push.env')], { encoding: 'utf8' });
+      return spawnSync('bash', ['-c', 'set -euo pipefail; URL="$1"; KEYFILE="$2"; ENVFILE="$3"; BOARD_URL="$4"\n' + checks + '\necho reached', 'checks',
+        url, path.join(dir, 'rx-push.key'), envFile, board], { encoding: 'utf8' });
     };
+    const env = () => (fs.existsSync(envFile) ? fs.readFileSync(envFile, 'utf8') : null);
     let r = run('', false, false);
     assert.equal(r.status, 1);
     assert.match(r.stderr, /The push address is not set[\s\S]*No push key[\s\S]*Nothing was installed/, 'both said at once');
@@ -2193,6 +2648,27 @@ test('the installer refuses without the key, never reads it, touches only its ow
       assert.equal(r.status, 1, bad);
       assert.match(r.stderr, /--url takes an https:\/\/ address with no path/, bad);
     }
+    // --board-url: the address the boards read flights from, kept beside RX_PUSH_URL, each kept when only the other is given
+    r = run('', true, true, 'https://board.example/');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(env(), 'RX_PUSH_URL=https://push.example\nRX_BOARD_URL=https://board.example\n');
+    r = run('https://push2.example', 'RX_PUSH_URL=https://push.example\nRX_BOARD_URL=https://board.example\n', true);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(env(), 'RX_PUSH_URL=https://push2.example\nRX_BOARD_URL=https://board.example\n', '--url keeps the board address');
+    r = run('https://push.example', false, true, 'https://board.example');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(env(), 'RX_PUSH_URL=https://push.example\nRX_BOARD_URL=https://board.example\n', 'both at once');
+    r = run('', false, true, 'https://board.example');
+    assert.equal(r.status, 1, 'the board address alone is not the push address');
+    assert.match(r.stderr, /The push address is not set/);
+    assert.equal(env(), 'RX_BOARD_URL=https://board.example\n');
+    for (const bad of ['http://board.example', 'https://board.example/yqm', 'https://board.example?x=1', 'https://user:pw@board.example',
+      'https://board.example#x', 'board.example']) {
+      r = run('', 'RX_PUSH_URL=https://push.example\n', true, bad);
+      assert.equal(r.status, 1, bad);
+      assert.match(r.stderr, /--board-url takes an https:\/\/ address with no path/, bad);
+      assert.equal(env(), 'RX_PUSH_URL=https://push.example\n', bad + ': nothing written');
+    }
     assert.ok(!(r.stdout + r.stderr).includes('not-a-real-key'), 'the key is never printed');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -2212,6 +2688,7 @@ test('the installer refuses without the key, never reads it, touches only its ow
   assert.match(code, /-p "LoadCredential=rx-push\.key:\$KEYFILE"/);
   assert.doesNotMatch(code, /nginx|lighttpd|apache|ufw|iptables|fids-receiver\.service|fids-home-/);
   assert.match(code, /--seed\)/);
+  assert.match(code, /--board-url\) \[ \$# -ge 2 \]/);
 });
 
 test('the README says where the map is, that it is public but unlisted, and how to stop it, take it down and change the key', () => {
@@ -2235,6 +2712,14 @@ test('the README says where the map is, that it is public but unlisted, and how 
   assert.match(md, /shows only bands\s+\(under 10 km, 10–25, 25–50, 50–100, over 100 km\) with no direction/);
   assert.match(md, /turn "Near me" off\s+before the map is shown to anyone/);
   assert.match(md, /A reading that says it is rougher than 3 km[^]*is not used/);
+  // the Moncton board: from the address the boards read flights from, and never a usual route to or from Moncton
+  assert.match(md, /`--board-url`:\s+the address the boards read flights from \(the fids-proxy Worker\)/);
+  assert.match(md, /sudo bash install\.sh --url https:\/\/THE-WORKERS-DEV-ADDRESS --board-url https:\/\/THE-PROXY-WORKERS-DEV-ADDRESS/);
+  assert.match(md, /`RX_BOARD_URL`, the fids-proxy Worker, set by `install\.sh --board-url`/);
+  assert.match(md, /Without `RX_BOARD_URL` the board is off/);
+  assert.match(md, /\*\*A\s+usual route never names Moncton\*\*/);
+  assert.doesNotMatch(md, /from the board Worker at the address it pushes\s+to/);
+  assert.match(md, /`routes\/schema-01\/A\/AFR-3\.csv` for AFR342/);
   // the map's addresses serve the map and nothing else of the site
   assert.match(md, /every other path on these\s+addresses is a 404, and `fids-current\/_headers` gives every page of the site\s+served there anyway[^]*`Permissions-Policy: geolocation=\(\)`/);
 });
