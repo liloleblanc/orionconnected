@@ -6,6 +6,13 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
+# Waits for the stick, and spaces out starts that do not hold (see the
+# program). A run that held is started again at once: when the USB link drops
+# for a moment, the map is back within seconds instead of half a minute.
+# The dash: if the program cannot run at all, readsb starts anyway.
+ExecStartPre=-/opt/fids-receiver/bin/fids-receiver-wait
+# A stop or restart that someone asked for never makes the next start wait.
+ExecStopPost=-/opt/fids-receiver/bin/fids-receiver-wait --stopped
 # No receiver position is given: positions come from pairs of airborne
 # messages, and nothing on disk says where the antenna is.
 # A fixed gain, set once at start-up. Automatic gain changed the tuner gain
@@ -14,10 +21,18 @@ Type=simple
 # tuner nearly deaf while readsb believed it was at full gain. 48.0 dB was the
 # night-time choice of automatic gain on the roof antenna.
 ExecStart=/opt/fids-receiver/bin/readsb --device-type rtlsdr --gain 48.0 --quiet --no-interactive --write-json /run/fids-receiver --write-json-every 1 --json-location-accuracy 0
+# Read by fids-rx-push as another user. Never kept across restarts
+# (RuntimeDirectoryPreserve): with DynamicUser that moves it behind a folder
+# only root can enter, and the map would show no planes.
 RuntimeDirectory=fids-receiver
 RuntimeDirectoryMode=0755
+# The time of the last start, for the wait before readsb. Only this unit reads it.
+CacheDirectory=fids-receiver
+CacheDirectoryMode=0700
 Restart=always
-RestartSec=30
+RestartSec=3
+# The wait before a start: up to 30 s of spacing and a minute for the stick.
+TimeoutStartSec=150
 
 # The streams come first.
 Nice=10

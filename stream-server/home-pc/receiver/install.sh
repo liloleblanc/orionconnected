@@ -19,7 +19,7 @@ if [ "${1:-}" = --remove ]; then
   systemctl disable --now fids-receiver-watchdog.timer 2>/dev/null || true
   systemctl disable --now fids-receiver.service 2>/dev/null || true
   rm -f "$UNIT" "$MODPROBE" /usr/local/bin/fids-planes "$WATCH.service" "$WATCH.timer"
-  rm -rf "$APP" /var/lib/fids-receiver-watchdog
+  rm -rf "$APP" /var/lib/fids-receiver-watchdog /var/cache/private/fids-receiver /var/cache/fids-receiver
   systemctl daemon-reload
   echo "Removed. The stick is a TV tuner again after it is plugged in anew."
   exit 0
@@ -50,7 +50,8 @@ done
 
 # ---- 3. program and unit -----------------------------------------------------------
 install -d -m 0755 "$APP" "$APP/bin"
-install -m 0755 "$SRC/bin/receiver-build" "$SRC/bin/fids-planes" "$SRC/bin/fids-receiver-watchdog" "$APP/bin/"
+install -m 0755 "$SRC/bin/receiver-build" "$SRC/bin/fids-planes" "$SRC/bin/fids-receiver-watchdog" \
+  "$SRC/bin/fids-receiver-wait" "$APP/bin/"
 "$APP/bin/receiver-build"
 install -m 0644 "$SRC/systemd/fids-receiver.service" "$UNIT"
 install -m 0644 "$SRC/systemd/fids-receiver-watchdog.service" "$WATCH.service"
@@ -58,7 +59,9 @@ install -m 0644 "$SRC/systemd/fids-receiver-watchdog.timer" "$WATCH.timer"
 ln -sfn "$APP/bin/fids-planes" /usr/local/bin/fids-planes
 systemctl daemon-reload
 systemctl enable fids-receiver.service >/dev/null
-systemctl restart fids-receiver.service
+# --no-block: without a stick the start waits for it for a minute, and this
+# install goes on meanwhile.
+systemctl restart --no-block fids-receiver.service
 # Once a minute: wakes the receiver when the stick stops sending (see the program).
 systemctl enable --now fids-receiver-watchdog.timer >/dev/null
 
