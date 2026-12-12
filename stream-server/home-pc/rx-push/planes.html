@@ -125,6 +125,10 @@ footer details p { margin: 4px 0 0; }
 .leaflet-tooltip.tag span { display: block; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 .leaflet-tooltip.tag em { display: block; margin-top: 3px; padding: 1px 6px 2px; border-radius: 4px; background: var(--bad); color: var(--ground); font: 700 11px/1.3 var(--display); }
 .leaflet-tooltip.tag::before, .leaflet-tooltip.apt::before { display: none; }
+/* the short line on every plane: its flight and its height, no box */
+.leaflet-tooltip.tag.mini { background: none; border: none; padding: 0 2px; font: 600 11px/1.2 var(--mono); color: #e6edf3; text-shadow: 0 0 2px #000, 0 0 4px #000, 0 0 6px #000; white-space: nowrap; }
+.leaflet-tooltip.tag.mini b { font-weight: 700; }
+.day .leaflet-tooltip.tag.mini { color: #142131; text-shadow: 0 0 2px #fff, 0 0 4px #fff, 0 0 6px #fff; }
 .leaflet-tooltip.apt.city { color: #c9d4df; letter-spacing: 0.02em; }
 .leaflet-tooltip.apt { background: none; border: none; box-shadow: none; color: #9fb0c2; font: 600 11px var(--mono); letter-spacing: 0.06em; padding: 0 2px; text-shadow: 0 0 3px #000, 0 0 6px #000; }
 .leaflet-container { font-family: var(--display); background: var(--ground); }
@@ -203,7 +207,7 @@ footer details p { margin: 4px 0 0; }
       <details>
         <summary>About this map</summary>
         <p>Positions heard directly by one ADS-B receiver, from the planes themselves: no MLAT, no network feeds. A position is shown for up to 30 seconds after it was heard, and the line behind a plane is its path since this page was opened. “Heard, 24 h” counts the different planes heard in the last day, “Signals/min” the messages the receiver decodes in a minute, over 10 minutes. A red badge is a plane squawking 7500, 7600 or 7700.</p>
-        <p>Under an airline flight, where it comes from and where it is going: from the Moncton airport board for a flight to or from Moncton, else the usual route of its flight number (marked “usual route”), shown only when the plane’s position, height and heading fit that route. Pick a plane to see its route drawn on the map. Business jets, private and military planes get none.</p>
+        <p>Under an airline flight, where it comes from and where it is going: from the Moncton airport board for a flight to or from Moncton, else the usual route of its flight number (marked “usual route”), shown only when the plane’s position, height and heading fit that route. Beside each plane, its flight and its height; click or tap a plane, or its line in the list, for its speed and its route on the map, and click the map to close them. Business jets, private and military planes get none.</p>
         <p>Each plane is drawn at the size of its class, as it sends it: light, small, large or heavy. The map is light from sunrise to sunset at Moncton, and dark the rest of the time.</p>
         <p>Distances are from Moncton airport (YQM). With “Near me” on, they are rough: measured from the middle of a square about 5 km across that your device says you are in, never from your exact spot, and shown in bands with no direction. Your location stays on your device: it is never sent, saved or shown on the map, and “Near me” is off again on your next visit. A screenshot or a recording of the list with it on still shows which square you are in, so turn it off before you share one.</p>
       </details>
@@ -605,7 +609,7 @@ footer details p { margin: 4px 0 0; }
         keyboard: false,
         riseOnHover: true,
       });
-      p.marker.bindTooltip('', { permanent: true, direction: 'right', offset: [size / 2 - 1, 0], className: 'tag' });
+      p.marker.bindTooltip('', { permanent: true, direction: 'right', offset: [size / 2 - 1, 0], className: 'tag mini' });
       p.marker.on('click', () => select(a.hex, false));
     } else if (size !== p.size) {
       // its type known only now (a lookup come back): its own size from here on
@@ -637,11 +641,30 @@ footer details p { margin: 4px 0 0; }
       el.classList.toggle('sel', selected === a.hex);
       el.classList.toggle('alert', alert === 1);
     }
-    const r = routeOf(a);
-    p.marker.setTooltipContent('<b>' + esc(p.name) + '</b><span>' + esc(altText(a.alt_baro) + trend(num(a.baro_rate) ? a.baro_rate : a.geom_rate)) + (num(a.gs) ? ' · ' + Math.round(a.gs) + ' kt' : '') + '</span>'
-      + (r ? '<span>' + esc(routeText(r)) + (r.kind === 'u' ? ' · usual route' : '') + '</span>' : '')
-      + (alert ? '<em>' + esc(EMERGENCY[sq]) + '</em>' : ''));
+    paintTag(p);
     fillRow(p);
+  }
+
+  // The label beside a plane: one short line, its flight and its height, on
+  // every plane; the whole box (speed, route) only on the plane picked, on the
+  // map or in the list, and on a plane in an emergency. A box on every plane
+  // covered the map near Moncton in a block of boxes.
+  function paintTag(p) {
+    if (!p.marker) return;
+    const a = p.a;
+    const full = selected === p.hex || p.alert === 1;
+    if (full) {
+      const r = routeOf(a);
+      const sq = squawkOf(a);
+      p.marker.setTooltipContent('<b>' + esc(p.name) + '</b><span>' + esc(altText(a.alt_baro) + trend(num(a.baro_rate) ? a.baro_rate : a.geom_rate)) + (num(a.gs) ? ' · ' + Math.round(a.gs) + ' kt' : '') + '</span>'
+        + (r ? '<span>' + esc(routeText(r)) + (r.kind === 'u' ? ' · usual route' : '') + '</span>' : '')
+        + (EMERGENCY[sq] ? '<em>' + esc(EMERGENCY[sq]) + '</em>' : ''));
+    } else {
+      p.marker.setTooltipContent('<b>' + esc(p.name) + '</b> ' + esc(altText(a.alt_baro)));
+    }
+    const tip = p.marker.getTooltip();
+    const el = tip && tip.getElement ? tip.getElement() : null;
+    if (el) el.classList.toggle('mini', !full);
   }
 
   function drop(hex) {
@@ -663,6 +686,7 @@ footer details p { margin: 4px 0 0; }
       p.row.classList.toggle('sel', p.hex === selected);
       const el = p.marker && p.marker.getElement();
       if (el) el.classList.toggle('sel', p.hex === selected);
+      paintTag(p);
     }
     drawRoute();
     const p = planes.get(hex);
@@ -682,6 +706,9 @@ footer details p { margin: 4px 0 0; }
     for (const r of want) listEl.appendChild(r);
     if (focused && listEl.contains(focused)) focused.focus({ preventScroll: true });
   }
+
+  // A click on the map itself (not on a plane) puts the picked plane down.
+  map.on('click', () => { if (selected) select(selected, false); });
 
   $('fit').addEventListener('click', () => {
     const pts = [...planes.values()].filter((p) => p.marker).map((p) => p.marker.getLatLng());
