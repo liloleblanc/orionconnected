@@ -2923,6 +2923,7 @@ function runPage(opts) {
     hasLayer: (l) => layers.has(l),
     panTo(c) { lf.pans.push(c); },
     fitBounds(b) { lf.fits.push(b); },
+    on(t, f) { (map.handlers = map.handlers || {})[t] = f; return map; },
   };
   const L = {
     map: () => map,
@@ -2942,10 +2943,10 @@ function runPage(opts) {
       const svg = elem.appendChild(el('svg'));
       svg.appendChild(el('path'));
       const mk = layer({
-        ll, tip: '', elem, z: 0, icon: mo && mo.icon, tipOpts: null, tipUpdates: 0,
+        ll, tip: '', elem, z: 0, icon: mo && mo.icon, tipOpts: null, tipUpdates: 0, tipEl: el('div'),
         getElement: () => (layers.has(mk) ? elem : null),
         bindTooltip(h, to) { this.tipOpts = to; return this; },
-        getTooltip() { const m = this; return { options: m.tipOpts, update() { m.tipUpdates++; } }; },
+        getTooltip() { const m = this; return { options: m.tipOpts, update() { m.tipUpdates++; }, getElement: () => m.tipEl }; },
         setIcon(i) { this.icon = i; return this; },
         on(t, f) { (this.handlers = this.handlers || {})[t] = f; return this; },
         setLatLng(p) { this.ll = p; return this; },
@@ -2993,6 +2994,7 @@ function runPage(opts) {
     advance: (ms) => { clock += ms; },
     now: () => clock,
     click: (id) => { for (const f of byId[id].listeners.click || []) f(); },
+    clickMap: () => { map.handlers.click(); },
     rows: () => byId.list.children.map((li) => ({
       name: li.querySelector('.name').textContent, alt: li.querySelector('.alt').textContent,
       what: li.querySelector('.what').textContent, meta: li.querySelector('.meta').innerHTML, cls: li.className,
@@ -3936,23 +3938,79 @@ test('routes on the page: a line "Toronto → Moncton" under the name, the codes
     assert.equal(route(name).title, '', name);
   }
   assert.equal(route('GONE1').innerHTML, 'Toronto → YHZ<span class="rtag">usual route</span>', 'an airport the list does not name: its code');
-  // the label on the map: the same line
-  assert.match(tipOf(page, 'ACA648'), /<span>Toronto → Moncton · usual route<\/span>$/);
-  assert.match(tipOf(page, 'POE2293'), /<span>Toronto City → Moncton<\/span>$/);
-  assert.match(tipOf(page, 'XSS1'), /<span>St\. John&#39;s &amp; &quot;&lt;Co&gt;&quot; → Moncton · usual route<\/span>/);
-  for (const name of ['BAD1', 'NONE1']) assert.doesNotMatch(tipOf(page, name), /→/, name);
+  // the label on the map: the same line, once the plane is clicked
+  const pickTag = (name) => { page.lf.markers.find((m) => m.tip.startsWith('<b>' + name + '</b>')).handlers.click(); return tipOf(page, name); };
+  assert.match(pickTag('ACA648'), /<span>Toronto → Moncton · usual route<\/span>$/);
+  assert.match(pickTag('POE2293'), /<span>Toronto City → Moncton<\/span>$/);
+  assert.match(pickTag('XSS1'), /<span>St\. John&#39;s &amp; &quot;&lt;Co&gt;&quot; → Moncton · usual route<\/span>/);
+  for (const name of ['BAD1', 'NONE1']) assert.doesNotMatch(pickTag(name), /→/, name);
+  pickTag('ACA648');
   // the next list: a route that goes, goes from the row and the label
   server += 3000;
   send([{ hex: 'c00001', flight: 'ACA648', lat: 46.3, lon: -65.1, alt_baro: 8500, track: 70, seen_pos: 0.5 }]);
   await page.next();
   assert.equal(route('ACA648').innerHTML, '');
   assert.doesNotMatch(tipOf(page, 'ACA648'), /→/);
+  assert.match(tipOf(page, 'ACA648'), /^<b>ACA648<\/b><span>/, 'still clicked: the whole box');
   // with an emergency, the route line before the red badge
   server += 3000;
   send([{ hex: 'c00001', flight: 'ACA648', lat: 46.3, lon: -65.0, alt_baro: 8000, track: 70, seen_pos: 0.5, squawk: '7700', rt: ['YYZ', 'YQM', 'b'] }],
     ROUTE_AIRPORTS);
   await page.next();
   assert.match(tipOf(page, 'ACA648'), /<span>Toronto → Moncton<\/span><em>7700 emergency<\/em>$/);
+});
+
+test('labels: every plane has one short line, its flight and its height; the whole box only on the plane clicked and on an emergency; a click on the map closes it', async () => {
+  const page = runPage();
+  let server = page.now();
+  const send = (aircraft) => page.answers.push(answer({ now: server / 1000, receiver: 'on', aircraft, airports: ROUTE_AIRPORTS }, server));
+  const A = { hex: 'c00001', flight: 'ACA648', lat: 46.3, lon: -65.2, alt_baro: 9000, gs: 250, track: 70, seen_pos: 0.5, rt: ['YYZ', 'YQM', 'u'] };
+  const B = { hex: 'c00002', flight: 'BAW5CA', lat: 47.3, lon: -63.2, alt_baro: 39000, gs: 510, track: 70, seen_pos: 0.5 };
+  const C = { hex: 'c00003', flight: 'POE2293', lat: 46.0, lon: -64.3, alt_baro: 'ground', seen_pos: 0.5 };
+  const E = { hex: 'c00004', flight: 'JZA8888', lat: 46.5, lon: -64.0, alt_baro: 12000, gs: 300, track: 70, seen_pos: 0.5, squawk: '7700' };
+  send([A, B, C, E]);
+  await page.start();
+  const mk = (name) => page.lf.markers.find((m) => m.tip.startsWith('<b>' + name + '</b>'));
+  const mini = (name) => /\bmini\b/.test(mk(name).tipEl.className);
+  assert.equal(mk('ACA648').tipOpts.className, 'tag mini', 'short from the start');
+  assert.equal(mk('ACA648').tip, '<b>ACA648</b> 9,000 ft');
+  assert.equal(mk('BAW5CA').tip, '<b>BAW5CA</b> FL390');
+  assert.equal(mk('POE2293').tip, '<b>POE2293</b> On the ground');
+  for (const name of ['ACA648', 'BAW5CA', 'POE2293']) {
+    assert.ok(mini(name), name);
+    assert.doesNotMatch(mk(name).tip, /kt|→|<span>/, name + ': no speed, no route, no box');
+  }
+  // an emergency: the whole box, red badge and all, with nothing clicked
+  assert.match(mk('JZA8888').tip, /^<b>JZA8888<\/b><span>12,000 ft · 300 kt<\/span><em>7700 emergency<\/em>$/);
+  assert.ok(!mini('JZA8888'));
+  // clicked: the whole box on that plane only
+  mk('ACA648').handlers.click();
+  assert.equal(mk('ACA648').tip, '<b>ACA648</b><span>9,000 ft · 250 kt</span><span>Toronto → Moncton · usual route</span>');
+  assert.ok(!mini('ACA648'));
+  assert.ok(mini('BAW5CA') && mini('POE2293'));
+  // and it stays open as the plane moves
+  server += 3000;
+  send([Object.assign({}, A, { lat: 46.31 }), B, C, E]);
+  await page.next();
+  assert.match(mk('ACA648').tip, /<span>Toronto → Moncton · usual route<\/span>$/);
+  // another plane clicked: the first goes back to its short line
+  mk('BAW5CA').handlers.click();
+  assert.equal(mk('ACA648').tip, '<b>ACA648</b> 9,000 ft');
+  assert.ok(mini('ACA648') && !mini('BAW5CA'));
+  assert.equal(mk('BAW5CA').tip, '<b>BAW5CA</b><span>FL390 · 510 kt</span>');
+  // a click on the map closes it; the emergency keeps its box
+  page.clickMap();
+  assert.equal(mk('BAW5CA').tip, '<b>BAW5CA</b> FL390');
+  assert.ok(mini('BAW5CA'));
+  assert.match(mk('JZA8888').tip, /<em>7700 emergency<\/em>$/);
+  // a click on the map with nothing picked picks nothing
+  page.clickMap();
+  for (const name of ['ACA648', 'BAW5CA', 'POE2293']) assert.ok(mini(name), name);
+  // a click on its line in the list opens it too
+  page.byId.list.children.find((li) => li.querySelector('.name').textContent === 'POE2293').listeners.click[0]();
+  assert.ok(!mini('POE2293'));
+  assert.match(mk('POE2293').tip, /^<b>POE2293<\/b><span>On the ground<\/span>/);
+  assert.match(PAGE, /\.leaflet-tooltip\.tag\.mini \{ background: none; border: none;/, 'the short line has no box');
 });
 
 test('routes in the private view: a plane with no position shows the route the board gave it, with the cities it was sent', async () => {
