@@ -84,15 +84,15 @@ const WALL = (d, hh, mm, ss) => Date.UTC(2026, 11, d, hh, mm, ss || 0) / 1000;
 // `env` gives the page's location and fetch for yqmTakeoffNotes.
 function router(env) {
   const e = env || {};
-  return new Function('Date', 'location', 'fetch', 'setTimeout', 'clearTimeout', [
+  return new Function('Date', 'location', 'fetch', 'setTimeout', 'clearTimeout', 'Intl', [
     varLine(ROUTER, '_YQM_LIVE_KEPT'), varLine(ROUTER, '_YQM_LIVE_UP_KEPT'), varLine(ROUTER, '_yqmTakeoffsAsked'),
-    fnIn(ROUTER, 'fidsNeutralWord'), fnIn(ROUTER, 'yqmTimeObj'), fnIn(ROUTER, 'yqmClockToMin'), fnIn(ROUTER, 'yqmStatus'),
+    fnIn(ROUTER, 'fidsNeutralWord'), fnIn(ROUTER, 'yqmMonctonOffsetMin'), fnIn(ROUTER, 'yqmTimeObj'), fnIn(ROUTER, 'yqmClockToMin'), fnIn(ROUTER, 'yqmStatus'),
     fnIn(ROUTER, 'yqmToAdbFlight'), fnIn(ROUTER, 'yqmSplitRemembered'),
     fnIn(ROUTER, 'yqmWallS'), fnIn(ROUTER, 'yqmTakeoffNotes'), fnIn(ROUTER, 'yqmFoldTakeoffs'),
     'return { yqmToAdbFlight: yqmToAdbFlight, yqmSplitRemembered: yqmSplitRemembered, yqmWallS: yqmWallS,'
     + ' yqmTakeoffNotes: yqmTakeoffNotes, yqmFoldTakeoffs: yqmFoldTakeoffs,'
     + ' kept: function () { return _YQM_LIVE_KEPT; }, keptUp: function () { return _YQM_LIVE_UP_KEPT; } };'
-  ].join('\n'))(FakeDate, e.location, e.fetch, e.setTimeout || setTimeout, e.clearTimeout || clearTimeout);
+  ].join('\n'))(FakeDate, e.location, e.fetch, e.setTimeout || setTimeout, e.clearTimeout || clearTimeout, e.Intl || Intl);
 }
 
 const rows = () => FEED.map((r) => Object.assign({}, r));
@@ -151,6 +151,33 @@ test('the fold refuses another destination, other digits, and a time out of the 
   assert.equal(hit.length, 1);
   assert.equal(hit[0].liveUp.cs, 'JZA7995');
   assert.equal(hit[0].liveUp.w, WALL(13, 11, 20));
+});
+
+test('no Moncton offset (no time-zone data, or a browser without shortOffset): no wall clock, no note on any row, and yqmTimeObj keeps its AST guess', () => {
+  // An old browser refuses shortOffset (RangeError); another answers with a
+  // name and no offset. Either way the offset is unknown.
+  const throwing = { DateTimeFormat: function () { throw new RangeError('timeZoneName must be short or long'); } };
+  const named = { DateTimeFormat: function () { return { formatToParts: () => [{ type: 'timeZoneName', value: 'ADT' }] }; } };
+  for (const [label, fake] of [['throws', throwing], ['a name only', named]]) {
+    const R = router({ Intl: fake });
+    assert.equal(R.yqmWallS(UP), null, label + ': no guess of the wall clock');
+    // in daylight time too, where an AST guess would be an hour early
+    assert.equal(R.yqmWallS(Date.UTC(2026, 6, 13, 14, 36) / 1000), null, label + ': July');
+    const list = rows();
+    const out = R.yqmFoldTakeoffs(list, [NOTE]);
+    assert.equal(out.filter((f) => f.liveUp).length, 0, label + ': the note fits no row');
+    assert.equal(out, list, label + ': the same list back');
+    // the row stays the airport's own Delayed
+    CLOCK.now = T(13, 11, 40);
+    const f = R.yqmToAdbFlight(R.yqmFoldTakeoffs([DELAYED()], [NOTE])[0], 'Departure');
+    assert.notEqual(f.status, 'departed', label);
+    assert.equal(f._liveUp, undefined, label);
+    // yqmTimeObj: unchanged, the -04:00 it always fell back to
+    assert.equal(f.departure.scheduledTime.local, '2026-12-13 11:10:00-04:00', label);
+  }
+  // With the browser's own data, the same note is the 11:36 wall clock (and
+  // daylight time is UTC-3).
+  assert.equal(router().yqmWallS(Date.UTC(2026, 6, 13, 14, 36) / 1000), Date.UTC(2026, 6, 13, 11, 36) / 1000);
 });
 
 test('the adapter: Delayed until 11:18 AM with the note is Departed at the takeoff, timed; never a runway time', () => {

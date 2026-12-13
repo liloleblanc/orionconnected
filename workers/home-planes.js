@@ -48,11 +48,12 @@
 //     POST   /rx/push     the list, JSON, at most 256 KB -> rx/now.json; the
 //                         reply {"pace": 3} asks for one every 3 s while
 //                         somebody watched in the last 3 minutes, else 30 s;
-//                         a Moncton departure heard climbing away also makes
-//                         a takeoff note in rx/takeoffs.json (TAKEOFFS, at
-//                         the end)
+//                         a Moncton departure heard climbing away, or an
+//                         airline plane coming in to land there, also
+//                         updates rx/takeoffs.json (TAKEOFFS, at the end)
 //     PUT    /rx/page     the page, at most 512 KB -> rx/page.html
-//     DELETE /rx/page     the takedown: the page and the list are deleted
+//     DELETE /rx/page     the takedown: the page, the list and the takeoff
+//                         notes (rx/takeoffs.json) are deleted
 //     PUT    /rx/viewer  the SHA-256 of a new private link's key -> rx/viewer
 //                         (the link made before stops working)
 //     DELETE /rx/viewer   no private link any more
@@ -88,12 +89,19 @@
 // traffic screen (rxTraffic) builds its own fields and never carries them.
 //
 // THE TAKEOFF NOTES (v24216). The one thing kept from the list besides the
-// list itself: when a push holds a Moncton departure climbing away, the
-// Worker writes its callsign, its destination (from the PC's board route)
-// and the time it was first heard climbing, in rx/takeoffs.json, for 30
-// hours. No address, position, registration or owner is kept, and every
-// distance is measured from the airport reference point, never from the
-// receiver.
+// list itself, rx/takeoffs.json (TAKEOFFS, at the end), which holds three
+// things and nothing else:
+//   - the notes: for a Moncton departure heard climbing away, its callsign,
+//     its destination (from the PC's board route) and its takeoff time; kept
+//     30 hours, at most 200, and the only part ever served (the last 4
+//     hours, /traffic/<IATA>/takeoffs);
+//   - the candidates: a callsign and the time it was first heard climbing out
+//     low; kept at most 30 minutes, never served;
+//   - the arrival marks: a callsign and the time it was last heard coming in
+//     to land; kept 60 minutes, never served.
+// No address, position, height, registration, owner or signal strength is
+// kept, nor where the receiver is: every distance is measured from the
+// airport reference point, never from the receiver.
 //
 // Nothing here asks anyone upstream: no flight provider, no proxy route.
 // Changing the key: stream-server/home-pc/rx-push/README.md.
@@ -444,7 +452,10 @@ async function rxPush(request, path, env) {
     }
     if (method === 'DELETE') {
       rxViewerSeen = null;
-      await bucket.delete([RX_PAGE_KEY, RX_NOW_KEY, RX_WATCH_KEY, RX_WATCH_TRAFFIC_KEY, RX_NEAR_KEY, RX_VIEWER_KEY, RX_WATCH_ME_KEY]);
+      // v24216 — the takeoff notes go with the list they were made from, and
+      // this isolate forgets the answer it built from them.
+      rxTakeoffsSeen = {};
+      await bucket.delete([RX_PAGE_KEY, RX_NOW_KEY, RX_WATCH_KEY, RX_WATCH_TRAFFIC_KEY, RX_NEAR_KEY, RX_VIEWER_KEY, RX_WATCH_ME_KEY, RX_TAKEOFFS_KEY]);
       return rxReply(204);
     }
     const body = await rxBody(request, isPush ? RX_PUSH_MAX : RX_PAGE_MAX);
@@ -925,9 +936,16 @@ async function rxTrafficId(key, day, hex) {
 //     6-hex address, a direct ADS-B position (no MLAT, no TIS-B), a category
 //     A0 to A6 if it sends one, a numeric position and height (never
 //     "ground"), and a position at most 30 s old.
+//   - ARRIVING (an arrival mark): within 40 km, below 10,000 ft, and coming
+//     down 300 ft/min or more or on a PC route to this airport (rt[1] is
+//     <IATA>). The mark is the time of the latest arriving fix, rewritten only
+//     when the stored one is 2 minutes or more older (fewer writes), kept 60
+//     minutes and never served.
 //   - CLIMBING OUT (a candidate): within 15 km, above the ground and at most
-//     6,000 ft, climbing 300 ft/min or more. The first time is kept for 20
-//     minutes; a candidate is forgotten after 30 and is never served.
+//     6,000 ft, climbing 300 ft/min or more, and not heard arriving in the
+//     15 minutes before (a go-around or a touch and go is not a takeoff).
+//     The first time is kept for 20 minutes; a candidate is forgotten after
+//     30 and is never served.
 //   - GONE (the note): 5,000 ft or more, 8 km or more out, not coming down
 //     300 ft/min or more, flying away from the airport (track within 60
 //     degrees of the bearing from the airport to the plane), and a board
@@ -935,12 +953,16 @@ async function rxTrafficId(key, day, hex) {
 //     'b']: the PC matched the plane to exactly one departure row, the plane
 //     agrees with it, and no other plane flies that row's callsigns). The
 //     note's time is the candidate's, if one is 0 to 20 minutes older and
-//     the plane is within 120 km; else the fix's own time, within 30 km
-//     only; else no note.
+//     the plane is within 120 km, unless it was heard arriving after the
+//     candidate; else the fix's own time, within 30 km only and only for a
+//     callsign with no arrival mark in the last 60 minutes (a through flight
+//     whose takeoff was not heard, or a go-around, has none to give); else
+//     no note.
 //   - One note per callsign in 6 hours, the earliest kept; notes are kept 30
 //     hours, at most 200.
-// A push with no plane that could count reads and writes nothing more. A note
-// file that cannot be read is never written over. Any failure is dropped: the
+// A push with no plane that could count (climbing out, gone or arriving)
+// reads and writes nothing more. A note file that cannot be read is never
+// written over. Any failure is dropped: the
 // push answer is the same.
 //
 // THE ROUTE answers {ap, now, takeoffs: [{cs, to, up}]} with the notes of the
@@ -965,6 +987,11 @@ const RX_TO_GONE_SOLO_KM = 30;
 const RX_TO_AWAY_DEG = 60;
 const RX_TO_CAND_S = 20 * 60;
 const RX_TO_CAND_DROP_S = 30 * 60;
+const RX_TO_ARR_KM = 40;
+const RX_TO_ARR_FT = 10000;
+const RX_TO_ARR_EVERY_S = 2 * 60;
+const RX_TO_ARR_BLOCK_S = 15 * 60;
+const RX_TO_ARR_KEEP_S = 60 * 60;
 const RX_TO_SKEW_S = 60;
 const RX_TO_FRESH_S = 30;
 const RX_TO_ONCE_S = 6 * 3600;
@@ -984,7 +1011,7 @@ const RX_TO_HEADERS = {
 let rxTakeoffsSeen = {};
 
 // One plane of a push: null, or what it tells about a takeoff from this
-// airport ({ cs, tf, d, low, gone, to }).
+// airport ({ cs, tf, d, low, gone, arr, to }).
 function rxTakeoffFix(p, nowS, iata, ref) {
   if (!p || typeof p !== 'object') return null;
   const cs = rxAirlineCs(p);
@@ -1005,12 +1032,16 @@ function rxTakeoffFix(p, nowS, iata, ref) {
     && rt[1] !== iata && rt[2] === 'b';
   const gone = routed && alt >= RX_TO_GONE_FT && d >= RX_TO_GONE_MIN_KM && d <= RX_TO_GONE_KM && vs > -RX_TO_CLIMB_FPM
     && rxNum(p.track) && rxAngle(p.track, rxBearing(ref.lat, ref.lon, p.lat, p.lon)) <= RX_TO_AWAY_DEG;
-  if (!low && !gone) return null;
-  return { cs, tf, d, low, gone, to: gone ? rt[1] : null };
+  // ARRIVING: near and low, and coming down or on a route to this airport.
+  const arr = d <= RX_TO_ARR_KM && alt < RX_TO_ARR_FT
+    && (vs <= -RX_TO_CLIMB_FPM || (Array.isArray(rt) && rt[1] === iata));
+  if (!low && !gone && !arr) return null;
+  return { cs, tf, d, low, gone, arr, to: gone ? rt[1] : null };
 }
 
-// The notes file as read, cleaned: candidates at most 30 minutes old, notes
-// at most 30 hours old, nothing that is not a callsign, a code or a time.
+// The notes file as read, cleaned: candidates at most 30 minutes old,
+// arrival marks at most 60 minutes old, notes at most 30 hours old, nothing
+// that is not a callsign, a code or a time.
 function rxTakeoffClean(doc, nowS, iata) {
   const src = doc && typeof doc === 'object' && !Array.isArray(doc) && (doc.ap == null || doc.ap === iata) ? doc : {};
   const cand = {};
@@ -1019,11 +1050,17 @@ function rxTakeoffClean(doc, nowS, iata) {
     const t = c0[cs];
     if (RX_TO_CS.test(cs) && rxNum(t) && nowS - t <= RX_TO_CAND_DROP_S && t <= nowS + RX_TO_SKEW_S) cand[cs] = t;
   }
+  const arr = {};
+  const a0 = src.arr && typeof src.arr === 'object' && !Array.isArray(src.arr) ? src.arr : {};
+  for (const cs of Object.keys(a0)) {
+    const t = a0[cs];
+    if (RX_TO_CS.test(cs) && rxNum(t) && nowS - t <= RX_TO_ARR_KEEP_S && t <= nowS + RX_TO_SKEW_S) arr[cs] = t;
+  }
   const takeoffs = (Array.isArray(src.takeoffs) ? src.takeoffs : []).filter((n) => n && typeof n === 'object'
     && typeof n.cs === 'string' && RX_TO_CS.test(n.cs) && typeof n.to === 'string' && /^[A-Z]{3}$/.test(n.to)
     && rxNum(n.up) && nowS - n.up <= RX_TO_KEEP_S && n.up <= nowS + RX_TO_SKEW_S)
     .map((n) => ({ cs: n.cs, to: n.to, up: n.up, at: rxNum(n.at) ? n.at : n.up }));
-  return { ap: iata, cand, takeoffs };
+  return { ap: iata, cand, arr, takeoffs };
 }
 
 // Does any plane of this push count (and is its clock right)? Read before the
@@ -1047,10 +1084,30 @@ export function rxTakeoffJudge(snap, nowMs, doc, iata) {
   }
   let changed = false;
   const noted = (cs, t) => out.takeoffs.some((n) => n.cs === cs && Math.abs(t - n.up) <= RX_TO_ONCE_S);
+  // The latest arriving fix of each callsign: the stored mark, or this push's
+  // own fix to the second when it is later (the mark itself is rewritten only
+  // every 2 minutes).
+  const arrSeen = {};
+  const lastArr = (cs) => {
+    const a = [out.arr[cs], arrSeen[cs]].filter(rxNum);
+    return a.length ? Math.max(...a) : null;
+  };
   for (const p of snap.aircraft) {
     const f = rxTakeoffFix(p, nowS, ap, ref);
-    if (!f || noted(f.cs, f.tf)) continue;
-    if (f.low) {
+    if (!f) continue;
+    if (f.arr) {
+      if (!(rxNum(arrSeen[f.cs]) && arrSeen[f.cs] >= f.tf)) arrSeen[f.cs] = f.tf;
+      const was = out.arr[f.cs];
+      if (!(rxNum(was) && f.tf - was < RX_TO_ARR_EVERY_S)) {
+        out.arr[f.cs] = Math.round(f.tf);
+        changed = true;
+      }
+    }
+    if (noted(f.cs, f.tf)) continue;
+    const a = lastArr(f.cs);
+    // (a) no candidate while the callsign came in to land less than 15
+    // minutes before this fix (a go-around, a touch and go)
+    if (f.low && !(a != null && f.tf - a < RX_TO_ARR_BLOCK_S)) {
       const was = out.cand[f.cs];
       if (!(rxNum(was) && was <= f.tf && f.tf - was <= RX_TO_CAND_S)) {
         out.cand[f.cs] = Math.round(f.tf);
@@ -1062,8 +1119,14 @@ export function rxTakeoffJudge(snap, nowMs, doc, iata) {
       let up = null;
       // (-1: a candidate is kept to the whole second, so one set by this very
       // fix may sit half a second after it)
-      if (rxNum(c) && f.tf - c >= -1 && f.tf - c <= RX_TO_CAND_S && f.d <= RX_TO_GONE_KM) up = c;
-      else if (f.d <= RX_TO_GONE_SOLO_KM) up = Math.round(f.tf);
+      if (rxNum(c) && f.tf - c >= -1 && f.tf - c <= RX_TO_CAND_S && f.d <= RX_TO_GONE_KM) {
+        // (c) not when it was heard coming in to land after the candidate
+        if (!(a != null && a > c)) up = c;
+      } else if (f.d <= RX_TO_GONE_SOLO_KM && a == null) {
+        // (b) no time of its own for a callsign that came in to land in the
+        // last 60 minutes: its takeoff was not heard
+        up = Math.round(f.tf);
+      }
       if (up != null) {
         out.takeoffs.push({ cs: f.cs, to: f.to, up, at: Math.round(nowS) });
         delete out.cand[f.cs];

@@ -471,6 +471,19 @@ function mcoTerminal(gate) {
 // the board (a real browser sails past the site's Imperva CDN, and WP REST
 // echoes CORS), map it into the ADB-native shape the rest of the pipeline
 // expects, and skip AeroDataBox entirely for YQM.
+// v24216 — Moncton's offset from UTC in minutes at the instant d (a Date), as
+// the browser's own time-zone data gives it: -240 on AST, -180 on ADT. null
+// when it cannot be read (no time-zone data, a browser without shortOffset):
+// yqmTimeObj then keeps its AST guess, yqmWallS gives no time at all.
+function yqmMonctonOffsetMin(d) {
+  try {
+    const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Moncton', timeZoneName: 'shortOffset' }).formatToParts(d); // i18n-ok: code
+    const tz = (p.find((x) => x.type === 'timeZoneName') || {}).value || '';
+    const m = tz.match(/GMT([+-])(\d{1,2})(?::?(\d{2}))?/);
+    if (m) return (m[1] === '-' ? -1 : 1) * (parseInt(m[2], 10) * 60 + parseInt(m[3] || '0', 10));
+  } catch (e) {}
+  return null;
+}
 function yqmTimeObj(tsSeconds) {
   if (!tsSeconds || typeof tsSeconds !== 'number') return null;
   const d = new Date(tsSeconds * 1000);
@@ -482,12 +495,11 @@ function yqmTimeObj(tsSeconds) {
   const Y = d.getUTCFullYear(), Mo = String(d.getUTCMonth() + 1).padStart(2, '0'), Da = String(d.getUTCDate()).padStart(2, '0');
   const H = String(d.getUTCHours()).padStart(2, '0'), Mi = String(d.getUTCMinutes()).padStart(2, '0'), S = String(d.getUTCSeconds()).padStart(2, '0');
   let off = '-04:00';
-  try {
-    const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Moncton', timeZoneName: 'shortOffset' }).formatToParts(d); // i18n-ok: code
-    const tz = (p.find((x) => x.type === 'timeZoneName') || {}).value || '';
-    const m = tz.match(/GMT([+-])(\d{1,2})(?::?(\d{2}))?/);
-    if (m) off = `${m[1]}${m[2].padStart(2, '0')}:${(m[3] || '00')}`;
-  } catch (e) {}
+  const offMin = yqmMonctonOffsetMin(d);
+  if (offMin != null) {
+    const a = Math.abs(offMin);
+    off = `${offMin < 0 ? '-' : '+'}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
+  }
   const local = `${Y}-${Mo}-${Da} ${H}:${Mi}:${S}${off}`;
   let utc = local;
   try { utc = new Date(`${Y}-${Mo}-${Da}T${H}:${Mi}:${S}${off}`).toISOString().slice(0, 19).replace('T', ' ') + '+00:00'; } catch (e) {}
@@ -728,16 +740,13 @@ function yqmSplitRemembered(rows, direction) {
 }
 // v24216 — THE TAKEOFF NOTES OF THE SITE WORKER (see _YQM_LIVE_UP_KEPT above).
 // A UTC instant in seconds as the Moncton wall clock written as UTC, the way
-// cyqm.ca writes localTimestamp (the offset as yqmTimeObj finds it).
+// cyqm.ca writes localTimestamp (yqmMonctonOffsetMin, as yqmTimeObj reads
+// it). null when the offset cannot be read: no guess, since an AST guess in
+// daylight time would print the takeoff an hour early; the note is then not
+// used (yqmFoldTakeoffs).
 function yqmWallS(utcS) {
-  let offMin = -240;
-  try {
-    const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Moncton', timeZoneName: 'shortOffset' }).formatToParts(new Date(utcS * 1000)); // i18n-ok: code
-    const tz = (p.find((x) => x.type === 'timeZoneName') || {}).value || '';
-    const m = tz.match(/GMT([+-])(\d{1,2})(?::?(\d{2}))?/);
-    if (m) offMin = (m[1] === '-' ? -1 : 1) * (parseInt(m[2], 10) * 60 + parseInt(m[3] || '0', 10));
-  } catch (e) {}
-  return utcS + offMin * 60;
+  const offMin = yqmMonctonOffsetMin(new Date(utcS * 1000));
+  return offMin == null ? null : utcS + offMin * 60;
 }
 // The notes, from the page's own site (the Worker that serves it), for the
 // departures list only: http(s) pages only, 3 s at most, asked once a minute
@@ -770,8 +779,9 @@ function yqmTakeoffNotes() {
 // or a Jazz JZA callsign that drops the first of four digits: JZA995 is
 // AC7995, as adsbRowMatches in workers/fids-proxy.js reads it), and when the
 // takeoff falls between 30 minutes before the row's expected time and 3 hours
-// after its schedule (DEPART_TRAIL_HRS in fids-core.js). Several notes for one
-// row: the nearest the expected time; each note goes to one row only. Pure.
+// after its schedule (DEPART_TRAIL_HRS in fids-core.js). A note whose Moncton
+// time cannot be read (yqmWallS null) fits no row. Several notes for one row:
+// the nearest the expected time; each note goes to one row only. Pure.
 function yqmFoldTakeoffs(rows, notes) {
   const list = Array.isArray(rows) ? rows : [];
   const ns = (Array.isArray(notes) ? notes : []).filter((n) => n && typeof n.cs === 'string' && /^[A-Z]{3}\d{1,4}[A-Z]{0,2}$/.test(n.cs)
@@ -797,6 +807,7 @@ function yqmFoldTakeoffs(rows, notes) {
       const jazzShort = n.cs.slice(0, 3) === 'JZA' && num.length === 4 && digits === num.slice(1);
       if (digits !== num && !jazzShort) return;
       const w = yqmWallS(n.up);
+      if (w == null) return;
       if (w < exp - 1800 || w > f.localTimestamp + 3 * 3600) return;
       pairs.push({ i, j, w, gap: Math.abs(w - exp) });
     });

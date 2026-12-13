@@ -165,7 +165,7 @@ function engine(opts) {
 const E0 = engine();
 
 const router = new Function([
-  fnIn(ROUTER, 'fidsNeutralWord'), fnIn(ROUTER, 'yqmTimeObj'), fnIn(ROUTER, 'yqmClockToMin'), fnIn(ROUTER, 'yqmStatus'),
+  fnIn(ROUTER, 'fidsNeutralWord'), fnIn(ROUTER, 'yqmMonctonOffsetMin'), fnIn(ROUTER, 'yqmTimeObj'), fnIn(ROUTER, 'yqmClockToMin'), fnIn(ROUTER, 'yqmStatus'),
   fnIn(ROUTER, 'yqmToAdbFlight'), fnIn(ROUTER, 'tpaStatus'), fnIn(ROUTER, 'yyzStatus'),
   'return { yqmToAdbFlight, yqmStatus, tpaStatus, yyzStatus };'].join('\n'))();
 

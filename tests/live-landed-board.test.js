@@ -82,7 +82,7 @@ const WALL = (d, hh, mm, ss) => Date.UTC(2026, 11, d, hh, mm, ss || 0) / 1000;
 function router() {
   return new Function('Date', [
     varLine(ROUTER, '_YQM_LIVE_KEPT'),
-    fnIn(ROUTER, 'fidsNeutralWord'), fnIn(ROUTER, 'yqmTimeObj'), fnIn(ROUTER, 'yqmClockToMin'), fnIn(ROUTER, 'yqmStatus'),
+    fnIn(ROUTER, 'fidsNeutralWord'), fnIn(ROUTER, 'yqmMonctonOffsetMin'), fnIn(ROUTER, 'yqmTimeObj'), fnIn(ROUTER, 'yqmClockToMin'), fnIn(ROUTER, 'yqmStatus'),
     fnIn(ROUTER, 'yqmToAdbFlight'),
     'return { yqmToAdbFlight: yqmToAdbFlight, kept: function () { return _YQM_LIVE_KEPT; } };'].join('\n'))(FakeDate);
 }

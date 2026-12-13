@@ -91,7 +91,7 @@ function core(localStorage) {
 }
 const C = core();
 const R = new Function([
-  fnIn(ROUTER, 'fidsNeutralWord'), fnIn(ROUTER, 'yqmTimeObj'), fnIn(ROUTER, 'yqmClockToMin'), fnIn(ROUTER, 'yqmStatus'),
+  fnIn(ROUTER, 'fidsNeutralWord'), fnIn(ROUTER, 'yqmMonctonOffsetMin'), fnIn(ROUTER, 'yqmTimeObj'), fnIn(ROUTER, 'yqmClockToMin'), fnIn(ROUTER, 'yqmStatus'),
   fnIn(ROUTER, 'yqmToAdbFlight'), fnIn(ROUTER, 'yyzIataFromId2'), fnIn(ROUTER, 'yyzStatus'), fnIn(ROUTER, 'yyzToAdbFlight'),
   'return { yqmToAdbFlight, yyzToAdbFlight };'].join('\n'))();
 

@@ -236,9 +236,9 @@ not browsers), with `Authorization: Bearer` and the push key:
 
 | Request | Stored in the private R2 bucket `fids-private` |
 |---|---|
-| `POST /rx/push` (the list, at most 256 KB) | `rx/now.json` |
+| `POST /rx/push` (the list, at most 256 KB) | `rx/now.json`, and `rx/takeoffs.json` when the list holds a Moncton departure climbing away or an airline plane coming in to land there (callsigns and times only: the takeoff notes of the departures board, `TAKEOFFS` in `workers/home-planes.js`) |
 | `PUT /rx/page` (this `planes.html`, at most 512 KB) | `rx/page.html` |
-| `DELETE /rx/page` | removes both: the takedown |
+| `DELETE /rx/page` | removes `rx/page.html`, `rx/now.json` and `rx/takeoffs.json`: the takedown |
 
 On both addresses, `/` serves `rx/page.html` and `/now.json` serves
 `rx/now.json` (`workers/home-planes.js`). Besides what the page loads from
@@ -343,8 +343,8 @@ How it stays private:
 | Start again | `sudo systemctl enable --now fids-rx-push` |
 | Take the map down and remove everything | `sudo bash install.sh --remove` |
 
-`--remove` first stops the sender and deletes the page and the list from the
-site (`fids-rx-push --takedown`, run with the unit's own key), then removes the
+`--remove` first stops the sender and deletes the page, the list and the
+takeoff notes from the site (`fids-rx-push --takedown`, run with the unit's own key), then removes the
 program, the unit, the address file and the lookup cache. When the takedown does
 not go through (no internet) it stops there, so it can be run again. The key
 file stays (`sudo rm /etc/fids-home/rx-push.key`).
