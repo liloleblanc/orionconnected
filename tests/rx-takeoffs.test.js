@@ -164,7 +164,7 @@ test('the day\'s replay: JZA7995 heard climbing at 11:36 is a candidate only; go
     assert.deepEqual(await r.json(), { ap: 'YQM', now: S(T(13, 11, 39, 0)), takeoffs: [{ cs: 'JZA7995', to: 'YUL', up }] });
 
     // What is kept and served: a callsign, a code and times. Never the
-    // address, a position, a height, the registration, the type or the owner.
+    // address, a position, a height, the registration, the type or who owns the aircraft.
     const kept = bucket.text('rx/takeoffs.json');
     const served = await (await takeoffs(env, ctx)).text();
     for (const [label, text] of [['kept', kept], ['served', served]]) {
