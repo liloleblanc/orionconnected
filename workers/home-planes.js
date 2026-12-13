@@ -47,7 +47,10 @@
 //   orionconnected.com zone challenges clients that are not browsers):
 //     POST   /rx/push     the list, JSON, at most 256 KB -> rx/now.json; the
 //                         reply {"pace": 3} asks for one every 3 s while
-//                         somebody watched in the last 3 minutes, else 30 s
+//                         somebody watched in the last 3 minutes, else 30 s;
+//                         a Moncton departure heard climbing away also makes
+//                         a takeoff note in rx/takeoffs.json (TAKEOFFS, at
+//                         the end)
 //     PUT    /rx/page     the page, at most 512 KB -> rx/page.html
 //     DELETE /rx/page     the takedown: the page and the list are deleted
 //     PUT    /rx/viewer  the SHA-256 of a new private link's key -> rx/viewer
@@ -61,7 +64,11 @@
 //
 //   every host but the map's:
 //     GET|HEAD /traffic/<IATA>  the planes near that airport, for the boards'
-//                         air traffic screen (rxTraffic, at the end)
+//                         air traffic screen (rxTraffic, below)
+//     GET|HEAD /traffic/<IATA>/takeoffs  the departures heard taking off in
+//                         the last 4 hours: callsign, destination and time
+//                         only, for the departures board (rxTakeoffs, at the
+//                         end)
 //
 // THE PRIVATE VIEW. With the cookie of the private link (above),
 // /now.json carries two more fields: me (true) and, while the PC sends it,
@@ -79,6 +86,14 @@
 // from the Moncton board and the VRS standing data (rx-push README,
 // "Routes"). They are stored and served as sent, for the map; the air
 // traffic screen (rxTraffic) builds its own fields and never carries them.
+//
+// THE TAKEOFF NOTES (v24216). The one thing kept from the list besides the
+// list itself: when a push holds a Moncton departure climbing away, the
+// Worker writes its callsign, its destination (from the PC's board route)
+// and the time it was first heard climbing, in rx/takeoffs.json, for 30
+// hours. No address, position, registration or owner is kept, and every
+// distance is measured from the airport reference point, never from the
+// receiver.
 //
 // Nothing here asks anyone upstream: no flight provider, no proxy route.
 // Changing the key: stream-server/home-pc/rx-push/README.md.
@@ -221,6 +236,8 @@ export async function homePlanes(request, env, ctx) {
     return res || (mapHost ? rxNotFound(request) : null);
   }
   if (!mapHost) {
+    const up = RX_TAKEOFFS_PATH.exec(path);
+    if (up) return rxTakeoffs(request, env, up[1]);
     const t = RX_TRAFFIC_PATH.exec(path);
     return t ? rxTraffic(request, url, env, ctx, t[1]) : null;
   }
@@ -460,6 +477,9 @@ async function rxPush(request, path, env) {
       }
     }
     await bucket.put(RX_NOW_KEY, text, { httpMetadata: { contentType: 'application/json' } });
+    // v24216 — a Moncton departure climbing away: its takeoff note. Never
+    // throws, so the answer below is the same with or without it.
+    await rxTakeoffNote(bucket, snap);
     // The map first (the fast pace); the air traffic screen is asked only
     // when the map is not watching.
     const fresh = async (key) => {
@@ -540,7 +560,9 @@ async function rxBody(request, max) {
 // asks here, and only here, for the planes near its airport. The answer is
 // made from the same list the map shows (rx/now.json) and from nothing else:
 // the receiver's own direct ADS-B positions. It is never mixed with any other
-// source, and nothing is stored from it. (What the screen knows of the landing
+// source, and this route stores nothing from it (the takeoff notes of the
+// departures board are written at the push, TAKEOFFS below, and carry no
+// position). (What the screen knows of the landing
 // of an arrival it already draws comes from another route of the Worker,
 // /traffic/<IATA>/landings in workers/traffic-landings.js; the two answers
 // meet only on the screen, never here and never in a store.)
@@ -879,4 +901,241 @@ async function rxTrafficId(key, day, hex) {
   let s = '';
   for (let i = 0; i < 4; i++) s += (sig[i] < 16 ? '0' : '') + sig[i].toString(16);
   return s;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// TAKEOFFS (v24216): rx/takeoffs.json, written at the push, and
+// GET|HEAD /traffic/<IATA>/takeoffs on every host but the map's
+//
+// Why: the departures board takes a Moncton row off only on the airport's own
+// word. cyqm.ca can still say "Delayed until 11:18 AM" long after the flight
+// left (AC7995 on 2026-12-13, heard climbing out at 11:36, still Delayed on
+// the board at 13:10), and the board keeps the airport's own Delayed until its
+// three-hour stop. The receiver heard the takeoff; this is how the board
+// learns it, with nothing but the callsign, the destination and the time.
+//
+// THE RULE (rxTakeoffJudge). Every distance and bearing is from the airport
+// reference point (RX_TRAFFIC), never from the receiver.
+//   - The whole push is skipped when its own clock (snap.now) is more than
+//     60 s from the Worker's: a replayed or skewed list makes no note. The
+//     time of a fix is the Worker's clock less the age of the position, so it
+//     is never ahead of the Worker and never before the fix.
+//   - A plane counts only as an airline flight (rxAirlineCs: three letters
+//     and a number, not its own registration, not a private owner), with a
+//     6-hex address, a direct ADS-B position (no MLAT, no TIS-B), a category
+//     A0 to A6 if it sends one, a numeric position and height (never
+//     "ground"), and a position at most 30 s old.
+//   - CLIMBING OUT (a candidate): within 15 km, above the ground and at most
+//     6,000 ft, climbing 300 ft/min or more. The first time is kept for 20
+//     minutes; a candidate is forgotten after 30 and is never served.
+//   - GONE (the note): 5,000 ft or more, 8 km or more out, not coming down
+//     300 ft/min or more, flying away from the airport (track within 60
+//     degrees of the bearing from the airport to the plane), and a board
+//     route from the PC that starts at this airport (rt [<IATA>, <dest>,
+//     'b']: the PC matched the plane to exactly one departure row, the plane
+//     agrees with it, and no other plane flies that row's callsigns). The
+//     note's time is the candidate's, if one is 0 to 20 minutes older and
+//     the plane is within 120 km; else the fix's own time, within 30 km
+//     only; else no note.
+//   - One note per callsign in 6 hours, the earliest kept; notes are kept 30
+//     hours, at most 200.
+// A push with no plane that could count reads and writes nothing more. A note
+// file that cannot be read is never written over. Any failure is dropped: the
+// push answer is the same.
+//
+// THE ROUTE answers {ap, now, takeoffs: [{cs, to, up}]} with the notes of the
+// last 4 hours (up: seconds, UTC), public for 30 s; an airport not in
+// RX_TRAFFIC is a 404 before storage is read, and the map's hosts never have
+// it. The board matches a note to its row (feed-router.js yqmFoldTakeoffs).
+//
+// Known gap, accepted: the PC gives a departure its board route only from an
+// hour before to 20 minutes after the row's (revised) time, so a flight that
+// leaves more than an hour after the airport's last time gets no note, and
+// the board stays as it was (the airport's word until its stop).
+// ═══════════════════════════════════════════════════════════════════════════
+const RX_TAKEOFFS_KEY = 'rx/takeoffs.json';
+const RX_TAKEOFFS_PATH = /^\/traffic\/([A-Z]{3})\/takeoffs$/;
+const RX_TO_LOW_KM = 15;
+const RX_TO_LOW_FT = 6000;
+const RX_TO_CLIMB_FPM = 300;
+const RX_TO_GONE_FT = 5000;
+const RX_TO_GONE_MIN_KM = 8;
+const RX_TO_GONE_KM = 120;
+const RX_TO_GONE_SOLO_KM = 30;
+const RX_TO_AWAY_DEG = 60;
+const RX_TO_CAND_S = 20 * 60;
+const RX_TO_CAND_DROP_S = 30 * 60;
+const RX_TO_SKEW_S = 60;
+const RX_TO_FRESH_S = 30;
+const RX_TO_ONCE_S = 6 * 3600;
+const RX_TO_KEEP_S = 30 * 3600;
+const RX_TO_SERVE_S = 4 * 3600;
+const RX_TO_MAX = 200;
+const RX_TO_CACHE_MS = 30 * 1000;
+const RX_TO_CS = /^[A-Z]{3}\d{1,4}[A-Z]{0,2}$/;
+const RX_TO_HEADERS = {
+  'Content-Type': 'application/json',
+  'Cache-Control': 'public, max-age=30',
+  'X-Robots-Tag': 'noindex',
+  'X-Content-Type-Options': 'nosniff',
+};
+
+// The answer this isolate built last, per airport ({ at, body }).
+let rxTakeoffsSeen = {};
+
+// One plane of a push: null, or what it tells about a takeoff from this
+// airport ({ cs, tf, d, low, gone, to }).
+function rxTakeoffFix(p, nowS, iata, ref) {
+  if (!p || typeof p !== 'object') return null;
+  const cs = rxAirlineCs(p);
+  if (!cs) return null;
+  if (typeof p.hex !== 'string' || !/^[0-9a-f]{6}$/.test(p.hex)) return null;
+  if (p.type != null && p.type !== 'adsb_icao' && p.type !== 'adsb_icao_nt') return null;
+  if (rxFilled(p.mlat) || rxFilled(p.tisb)) return null;
+  if (p.category != null && !/^A[0-6]$/.test(String(p.category))) return null;
+  if (!rxNum(p.lat) || !rxNum(p.lon) || !rxNum(p.alt_baro)) return null;
+  if (!rxNum(p.seen_pos) || p.seen_pos < 0 || p.seen_pos > RX_TO_FRESH_S) return null;
+  const tf = nowS - p.seen_pos;
+  const d = rxKm(ref.lat, ref.lon, p.lat, p.lon);
+  const alt = p.alt_baro;
+  const vs = rxNum(p.baro_rate) ? p.baro_rate : rxNum(p.geom_rate) ? p.geom_rate : 0;
+  const low = d <= RX_TO_LOW_KM && alt > 0 && alt <= RX_TO_LOW_FT && vs >= RX_TO_CLIMB_FPM;
+  const rt = p.rt;
+  const routed = Array.isArray(rt) && rt[0] === iata && typeof rt[1] === 'string' && /^[A-Z]{3}$/.test(rt[1])
+    && rt[1] !== iata && rt[2] === 'b';
+  const gone = routed && alt >= RX_TO_GONE_FT && d >= RX_TO_GONE_MIN_KM && d <= RX_TO_GONE_KM && vs > -RX_TO_CLIMB_FPM
+    && rxNum(p.track) && rxAngle(p.track, rxBearing(ref.lat, ref.lon, p.lat, p.lon)) <= RX_TO_AWAY_DEG;
+  if (!low && !gone) return null;
+  return { cs, tf, d, low, gone, to: gone ? rt[1] : null };
+}
+
+// The notes file as read, cleaned: candidates at most 30 minutes old, notes
+// at most 30 hours old, nothing that is not a callsign, a code or a time.
+function rxTakeoffClean(doc, nowS, iata) {
+  const src = doc && typeof doc === 'object' && !Array.isArray(doc) && (doc.ap == null || doc.ap === iata) ? doc : {};
+  const cand = {};
+  const c0 = src.cand && typeof src.cand === 'object' && !Array.isArray(src.cand) ? src.cand : {};
+  for (const cs of Object.keys(c0)) {
+    const t = c0[cs];
+    if (RX_TO_CS.test(cs) && rxNum(t) && nowS - t <= RX_TO_CAND_DROP_S && t <= nowS + RX_TO_SKEW_S) cand[cs] = t;
+  }
+  const takeoffs = (Array.isArray(src.takeoffs) ? src.takeoffs : []).filter((n) => n && typeof n === 'object'
+    && typeof n.cs === 'string' && RX_TO_CS.test(n.cs) && typeof n.to === 'string' && /^[A-Z]{3}$/.test(n.to)
+    && rxNum(n.up) && nowS - n.up <= RX_TO_KEEP_S && n.up <= nowS + RX_TO_SKEW_S)
+    .map((n) => ({ cs: n.cs, to: n.to, up: n.up, at: rxNum(n.at) ? n.at : n.up }));
+  return { ap: iata, cand, takeoffs };
+}
+
+// Does any plane of this push count (and is its clock right)? Read before the
+// notes file is, so a push with nothing to say reads nothing more.
+function rxTakeoffAny(snap, nowMs, iata) {
+  const ref = RX_TRAFFIC[iata];
+  const nowS = nowMs / 1000;
+  if (!ref || !snap || !rxNum(snap.now) || Math.abs(snap.now - nowS) > RX_TO_SKEW_S || !Array.isArray(snap.aircraft)) return false;
+  return snap.aircraft.some((p) => !!rxTakeoffFix(p, nowS, iata, ref));
+}
+
+// THE RULE (see the top of this part): the notes file after this push, and
+// whether it changed. Pure: the clock is passed in.
+export function rxTakeoffJudge(snap, nowMs, doc, iata) {
+  const ap = iata || 'YQM';
+  const ref = RX_TRAFFIC[ap];
+  const nowS = nowMs / 1000;
+  const out = rxTakeoffClean(doc, nowS, ap);
+  if (!ref || !snap || !rxNum(snap.now) || Math.abs(snap.now - nowS) > RX_TO_SKEW_S || !Array.isArray(snap.aircraft)) {
+    return { doc: out, changed: false };
+  }
+  let changed = false;
+  const noted = (cs, t) => out.takeoffs.some((n) => n.cs === cs && Math.abs(t - n.up) <= RX_TO_ONCE_S);
+  for (const p of snap.aircraft) {
+    const f = rxTakeoffFix(p, nowS, ap, ref);
+    if (!f || noted(f.cs, f.tf)) continue;
+    if (f.low) {
+      const was = out.cand[f.cs];
+      if (!(rxNum(was) && was <= f.tf && f.tf - was <= RX_TO_CAND_S)) {
+        out.cand[f.cs] = Math.round(f.tf);
+        changed = true;
+      }
+    }
+    if (f.gone) {
+      const c = out.cand[f.cs];
+      let up = null;
+      // (-1: a candidate is kept to the whole second, so one set by this very
+      // fix may sit half a second after it)
+      if (rxNum(c) && f.tf - c >= -1 && f.tf - c <= RX_TO_CAND_S && f.d <= RX_TO_GONE_KM) up = c;
+      else if (f.d <= RX_TO_GONE_SOLO_KM) up = Math.round(f.tf);
+      if (up != null) {
+        out.takeoffs.push({ cs: f.cs, to: f.to, up, at: Math.round(nowS) });
+        delete out.cand[f.cs];
+        changed = true;
+      }
+    }
+  }
+  if (changed) {
+    out.takeoffs.sort((a, b) => a.up - b.up);
+    if (out.takeoffs.length > RX_TO_MAX) out.takeoffs = out.takeoffs.slice(-RX_TO_MAX);
+  }
+  return { doc: out, changed };
+}
+
+// At the push: read the notes file only when a plane counts, judge, write only
+// when it changed. A file that is there but cannot be read is left alone (it
+// may hold notes this isolate cannot see). Never throws.
+async function rxTakeoffNote(bucket, snap) {
+  try {
+    const iata = 'YQM';
+    const nowMs = Date.now();
+    if (!rxTakeoffAny(snap, nowMs, iata)) return;
+    let doc = null;
+    const obj = await bucket.get(RX_TAKEOFFS_KEY);
+    if (obj) {
+      try {
+        doc = JSON.parse(typeof obj.text === 'function' ? await obj.text() : await new Response(obj.body).text());
+      } catch (e) {
+        return;
+      }
+      if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return;
+    }
+    const judged = rxTakeoffJudge(snap, nowMs, doc, iata);
+    if (!judged.changed) return;
+    await bucket.put(RX_TAKEOFFS_KEY, JSON.stringify(judged.doc), { httpMetadata: { contentType: 'application/json' } });
+    rxTakeoffsSeen = {};
+  } catch (e) {
+    // dropped: the push answer does not change
+  }
+}
+
+async function rxTakeoffs(request, env, iata) {
+  const head = request.method === 'HEAD';
+  const ref = Object.prototype.hasOwnProperty.call(RX_TRAFFIC, iata) ? RX_TRAFFIC[iata] : null;
+  if (!ref) return new Response(head ? null : 'Not found', { status: 404, headers: RX_MISSING_HEADERS });
+  if (!head && request.method !== 'GET') {
+    return new Response('Method not allowed', { status: 405, headers: Object.assign({ Allow: 'GET, HEAD' }, RX_MISSING_HEADERS) });
+  }
+  const nowMs = Date.now();
+  const seen = Object.prototype.hasOwnProperty.call(rxTakeoffsSeen, iata) ? rxTakeoffsSeen[iata] : null;
+  let body = seen && nowMs - seen.at >= 0 && nowMs - seen.at < RX_TO_CACHE_MS ? seen.body : null;
+  if (!body) {
+    const bucket = env && env.FIDS_PRIVATE;
+    let doc = null;
+    try {
+      if (!bucket) throw new Error('no storage');
+      const obj = await bucket.get(RX_TAKEOFFS_KEY);
+      if (obj) {
+        try {
+          doc = JSON.parse(typeof obj.text === 'function' ? await obj.text() : await new Response(obj.body).text());
+        } catch (e) {
+          doc = null;
+        }
+      }
+    } catch (e) {
+      return new Response(head ? null : 'Unavailable', { status: 503, headers: RX_MISSING_HEADERS });
+    }
+    const nowS = nowMs / 1000;
+    const clean = rxTakeoffClean(doc, nowS, iata);
+    const takeoffs = clean.takeoffs.filter((n) => nowS - n.up <= RX_TO_SERVE_S).map((n) => ({ cs: n.cs, to: n.to, up: n.up }));
+    body = JSON.stringify({ ap: iata, now: Math.round(nowS), takeoffs });
+    rxTakeoffsSeen[iata] = { at: nowMs, body };
+  }
+  return new Response(head ? null : body, { status: 200, headers: RX_TO_HEADERS });
 }
