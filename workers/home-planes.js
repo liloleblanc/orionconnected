@@ -550,7 +550,9 @@ async function rxBody(request, max) {
 // before storage is read. Everything is measured from the AIRPORT reference
 // point: distance, bearing and the filter below. A plane is kept when it is
 // arriving, departing or flying near the airport (low traffic is left off),
-// or when the screen already draws it (?keep=).
+// or when the screen already draws it (?keep=). Arriving: toward the airport
+// under its height line, or within 30 km under 10,000 ft and coming down
+// 500 ft/min or more on any track.
 //
 // THE LOWEST HEIGHT (rxTrafficSort): within 10 km of the airport nothing
 // under 1,000 ft is sent (2,000 ft for a plane climbing 300 ft/min or more;
@@ -730,6 +732,10 @@ function rxTrafficSort(p, pushAge, ref) {
   const fromAp = rxAngle(p.track, brg);
   let ph = null;
   if (toAp <= 60 && alt <= 1500 + 330 * d && (alt <= 10000 || vs <= -500)) ph = 'arr';
+  // coming down near the airport is arriving, whatever the track: a plane
+  // flying its downwind or a wide pass to an end, still high, is not pointed
+  // at the airport (an arrival from the west passed 10 km south at 7,000 ft)
+  else if (d <= 30 && alt <= 10000 && vs <= -500) ph = 'arr';
   else if (fromAp <= 60 && d * Math.sin(fromAp * Math.PI / 180) <= 12 && alt <= 2500 + 600 * d && !(vs <= -500)) ph = 'dep';
   else if (d <= 30 && alt <= Math.min(10000, 2000 + 330 * d)) ph = 'loc';
   return { p, d, vs, ago, ph };
