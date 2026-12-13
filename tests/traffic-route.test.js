@@ -400,12 +400,35 @@ test('arriving: toward the airport within 60 degrees, under 1,500 ft + 330 ft a 
     assert.equal(await phaseOf(at(-59.9, 8000)), 'arr');
     assert.equal(await phaseOf(at(60.1, 8000)), null);
     assert.equal(await phaseOf(at(-60.1, 8000)), null);
-    // the height line, inside 30 km: over it the plane is only near the airport
-    assert.equal(await phaseOf(at(0, 8090, -700, 20)), 'arr');
-    assert.equal(await phaseOf(at(0, 8110, -700, 20)), 'loc');
+    // the height line, inside 30 km: over it a plane that is not coming down
+    // is only near the airport
+    assert.equal(await phaseOf(at(0, 8090, -400, 20)), 'arr');
+    assert.equal(await phaseOf(at(0, 8110, -400, 20)), 'loc');
     // over 10,000 ft it must be coming down
     assert.equal(await phaseOf(at(0, 12000, -500, 45)), 'arr');
     assert.equal(await phaseOf(at(0, 12000, -499, 45)), null);
+  });
+});
+
+test('arriving: within 30 km, under 10,000 ft and coming down 500 ft/min is arriving on any track', async () => {
+  await onClock(async () => {
+    // an arrival from the west passing south of the field, high, toward an end
+    // flown from the east (logged at the real airport): never pointed at it
+    const pass = (km, brg, alt, vs) => plane({ km, brg, alt, trk: 87, vs });
+    assert.equal(await phaseOf(pass(22.5, 241, 9500, -1728)), 'arr');
+    assert.equal(await phaseOf(pass(13.48, 219, 7550, -1152)), 'arr');
+    assert.equal(await phaseOf(pass(10.11, 186, 6575, -1024)), 'arr');
+    assert.equal(await phaseOf(pass(11.33, 149, 5350, -1280)), 'arr');
+    // flying away from the airport while coming down is no departure either
+    assert.equal(await phaseOf(plane({ km: 12, brg: 60, alt: 6500, trk: 60, vs: -800 })), 'arr');
+    // the edges: 500 ft/min, 30 km, 10,000 ft (south of the field, 81 degrees
+    // off the way to it, so only this rule can make it arriving)
+    assert.equal(await phaseOf(pass(13.48, 186, 7550, -499)), null);
+    assert.equal(await phaseOf(pass(29.9, 186, 9900, -500)), 'arr');
+    assert.equal(await phaseOf(pass(30.1, 186, 9900, -500)), null);
+    assert.equal(await phaseOf(pass(20, 186, 10010, -900)), null);
+    // still never under the lowest height
+    assert.equal(await phaseOf(pass(9, 186, 900, -900)), null);
   });
 });
 
@@ -421,9 +444,9 @@ test('departing: away within 60 degrees, within 12 km of the line out, under 2,5
     // the height line at 20 km is 14,500 ft
     assert.equal(await phaseOf(at(0, 14490, 1200, 20)), 'dep');
     assert.equal(await phaseOf(at(0, 14510, 1200, 20)), null);
-    // coming down hard is not a departure
-    assert.equal(await phaseOf(at(0, 6500, -499)), 'dep');
-    assert.equal(await phaseOf(at(0, 6500, -500)), null);
+    // coming down hard is not a departure (40 km out: nearer, it is arriving)
+    assert.equal(await phaseOf(at(0, 6500, -499, 40)), 'dep');
+    assert.equal(await phaseOf(at(0, 6500, -500, 40)), null);
   });
 });
 
