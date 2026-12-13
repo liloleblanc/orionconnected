@@ -400,8 +400,8 @@ test('arriving: toward the airport within 60 degrees, under 1,500 ft + 330 ft a 
     assert.equal(await phaseOf(at(-59.9, 8000)), 'arr');
     assert.equal(await phaseOf(at(60.1, 8000)), null);
     assert.equal(await phaseOf(at(-60.1, 8000)), null);
-    // the height line, inside 30 km: over it a plane that is not coming down
-    // is only near the airport
+    // the height line, inside 30 km: over it a plane not coming down
+    // 500 ft/min is only near the airport
     assert.equal(await phaseOf(at(0, 8090, -400, 20)), 'arr');
     assert.equal(await phaseOf(at(0, 8110, -400, 20)), 'loc');
     // over 10,000 ft it must be coming down
@@ -412,8 +412,9 @@ test('arriving: toward the airport within 60 degrees, under 1,500 ft + 330 ft a 
 
 test('arriving: within 30 km, under 10,000 ft and coming down 500 ft/min is arriving on any track', async () => {
   await onClock(async () => {
-    // an arrival from the west passing south of the field, high, toward an end
-    // flown from the east (logged at the real airport): never pointed at it
+    // an arrival from the west passing south of the field toward an end flown
+    // from the east (logged at the real airport): too high for the height
+    // line, or not pointed at the airport
     const pass = (km, brg, alt, vs) => plane({ km, brg, alt, trk: 87, vs });
     assert.equal(await phaseOf(pass(22.5, 241, 9500, -1728)), 'arr');
     assert.equal(await phaseOf(pass(13.48, 219, 7550, -1152)), 'arr');
