@@ -2187,8 +2187,9 @@ async function fetchDir(dir,ap){
             }
           }
           // BD 61 — a row that carries our own touchdown (_liveDown) is kept:
-          // the webhook record would replace the whole row and lose it
-          for(let i=0;i<raw.length;i++){ const k=_rawKey(raw[i]); if(byKey[k]&&!raw[i]._liveDown) raw[i]=byKey[k]; }
+          // the webhook record would replace the whole row and lose it.
+          // v24216 — and so is one that carries our own takeoff (_liveUp).
+          for(let i=0;i<raw.length;i++){ const k=_rawKey(raw[i]); if(byKey[k]&&!raw[i]._liveDown&&!raw[i]._liveUp) raw[i]=byKey[k]; }
         }
       }
     }catch(e){}

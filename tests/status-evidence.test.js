@@ -416,6 +416,17 @@ test('(A) Moncton\'s rows on the boards: early, delayed and arrived leave on the
     assert.equal(r.status, 'delayed');
     assert.equal(E._fidsBoardRowPlace(r, T(9, 30, hh, mm)), 'live', `PD2382 at ${hh}:${mm}`);
   }
+  // v24216 — the same row with a takeoff our own receiver heard at 18:04
+  // (liveUp, see tests/live-departed-board.test.js): Departed, in the recent
+  // group 30 minutes from the takeoff, then gone.
+  const up = { w: Date.UTC(2026, 8, 30, 18, 4) / 1000, t: T(9, 30, 18, 4) / 1000, cs: 'POE2382', by: 'rx' };
+  const pdUp = pd.map((r) => (r.flightId === 'PD2382' && r.displayDate === 'Sep 30' ? Object.assign({}, r, { liveUp: up }) : r));
+  for (const [hh, mm, want] of [[18, 10, 'past'], [18, 34, 'past'], [18, 35, ''], [18, 45, '']]) {
+    const r = find(deps(E, pdUp, T(9, 30, hh, mm)), 'PD2382', 30);
+    assert.equal(r.status, 'departed', `PD2382 with the takeoff at ${hh}:${mm}`);
+    assert.equal(r.upd, '18:04');
+    assert.equal(E._fidsBoardRowPlace(r, T(9, 30, hh, mm)), want, `PD2382 with the takeoff at ${hh}:${mm}`);
+  }
   // PD2381 Arrived at 9:47: the top group until 22:17.
   const p = (now) => find(arrs(E, YQM.arr28, now), 'PD2381', 28);
   assert.equal(E._fidsBoardRowPlace(p(T(9, 28, 22, 16)), T(9, 28, 22, 16)), 'past');

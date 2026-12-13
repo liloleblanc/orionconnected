@@ -166,7 +166,7 @@ test('the adapter: a note makes Delayed into Landed at the touchdown, timed; a r
   assert.deepEqual(st._liveDown, { t: T(3, 23, 57), st: true });
 });
 
-test('the adapter: the airport\'s Arrived keeps its word and time and carries the touchdown hidden; never Cancelled, Diverted, remembered or a departure', () => {
+test('the adapter: the airport\'s Arrived keeps its word and time and carries the touchdown hidden; never Cancelled, Diverted, remembered or a departure (departures have their own note)', () => {
   CLOCK.now = T(4, 0, 6);
   const R = router();
   const a = R.yqmToAdbFlight(Object.assign(ARRIVED(), { liveDown: Object.assign({}, DOWN, { st: 1 }) }), 'Arrival');
@@ -181,6 +181,9 @@ test('the adapter: the airport\'s Arrived keeps its word and time and carries th
   }
   const rem = router().yqmToAdbFlight(Object.assign(ARRIVED(), { remembered: true, liveDown: DOWN }), 'Arrival');
   assert.equal(rem._liveDown, undefined, 'remembered');
+  // A departure never takes a touchdown: since v24216 it has its own note,
+  // the takeoff (liveUp, its own page memory _YQM_LIVE_UP_KEPT), in
+  // tests/live-departed-board.test.js.
   const R2 = router();
   const dep = R2.yqmToAdbFlight(Object.assign(ac1986('OnTime', '11:40 PM'), { liveDown: DOWN }), 'Departure');
   assert.equal(dep.status, 'ontime'); assert.equal(dep._liveDown, undefined, 'a departure');
