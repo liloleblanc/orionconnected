@@ -405,7 +405,8 @@ async function recorded() {
     ['yqm-cyqm-2026-09-30-0908-arrivals.json', 'arr'], ['yqm-cyqm-2026-09-30-0908-departures.json', 'dep'],
     ['yqm-worker-2026-10-02-1935-arrivals.json', 'arr'], ['yqm-worker-2026-10-02-1935-departures.json', 'dep'],
     ['yqm-worker-2026-12-07-1046-arrivals.json', 'arr'], ['yqm-worker-2026-12-07-1046-departures.json', 'dep'],
-    ['yqm-worker-2026-12-07-1324-arrivals.json', 'arr'], ['yqm-worker-2026-12-07-1324-departures.json', 'dep']]) {
+    ['yqm-worker-2026-12-07-1324-arrivals.json', 'arr'], ['yqm-worker-2026-12-07-1324-departures.json', 'dep'],
+    ['yqm-worker-2026-12-13-1312-departures.json', 'dep']]) {
     add(file, dir, json(file).map((x) => yqm(x, dir === 'dep' ? 'Departure' : 'Arrival')));
   }
   add('fararr-2026-10-04/yqm-arr.json', 'arr', json('fararr-2026-10-04/yqm-arr.json').list.map((x) => yqm(x, 'Arrival')));

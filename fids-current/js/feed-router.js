@@ -471,6 +471,19 @@ function mcoTerminal(gate) {
 // the board (a real browser sails past the site's Imperva CDN, and WP REST
 // echoes CORS), map it into the ADB-native shape the rest of the pipeline
 // expects, and skip AeroDataBox entirely for YQM.
+// v24216 — Moncton's offset from UTC in minutes at the instant d (a Date), as
+// the browser's own time-zone data gives it: -240 on AST, -180 on ADT. null
+// when it cannot be read (no time-zone data, a browser without shortOffset):
+// yqmTimeObj then keeps its AST guess, yqmWallS gives no time at all.
+function yqmMonctonOffsetMin(d) {
+  try {
+    const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Moncton', timeZoneName: 'shortOffset' }).formatToParts(d); // i18n-ok: code
+    const tz = (p.find((x) => x.type === 'timeZoneName') || {}).value || '';
+    const m = tz.match(/GMT([+-])(\d{1,2})(?::?(\d{2}))?/);
+    if (m) return (m[1] === '-' ? -1 : 1) * (parseInt(m[2], 10) * 60 + parseInt(m[3] || '0', 10));
+  } catch (e) {}
+  return null;
+}
 function yqmTimeObj(tsSeconds) {
   if (!tsSeconds || typeof tsSeconds !== 'number') return null;
   const d = new Date(tsSeconds * 1000);
@@ -482,12 +495,11 @@ function yqmTimeObj(tsSeconds) {
   const Y = d.getUTCFullYear(), Mo = String(d.getUTCMonth() + 1).padStart(2, '0'), Da = String(d.getUTCDate()).padStart(2, '0');
   const H = String(d.getUTCHours()).padStart(2, '0'), Mi = String(d.getUTCMinutes()).padStart(2, '0'), S = String(d.getUTCSeconds()).padStart(2, '0');
   let off = '-04:00';
-  try {
-    const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Moncton', timeZoneName: 'shortOffset' }).formatToParts(d); // i18n-ok: code
-    const tz = (p.find((x) => x.type === 'timeZoneName') || {}).value || '';
-    const m = tz.match(/GMT([+-])(\d{1,2})(?::?(\d{2}))?/);
-    if (m) off = `${m[1]}${m[2].padStart(2, '0')}:${(m[3] || '00')}`;
-  } catch (e) {}
+  const offMin = yqmMonctonOffsetMin(d);
+  if (offMin != null) {
+    const a = Math.abs(offMin);
+    off = `${offMin < 0 ? '-' : '+'}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
+  }
   const local = `${Y}-${Mo}-${Da} ${H}:${Mi}:${S}${off}`;
   let utc = local;
   try { utc = new Date(`${Y}-${Mo}-${Da}T${H}:${Mi}:${S}${off}`).toISOString().slice(0, 19).replace('T', ' ') + '+00:00'; } catch (e) {}
@@ -561,6 +573,22 @@ function yqmStatus(s) {
 // so a later answer without it (an isolate on an older copy, a lost KV write,
 // the worker's last good copy) never steps a Landed row back to Delayed.
 var _YQM_LIVE_KEPT = {};
+// v24216 — DEPARTED FROM OUR OWN RECEIVER (Moncton). The departures side of BD
+// 61. AC7995 on 2026-12-13, due 11:10, cyqm.ca still saying "Delayed until
+// 11:18 AM": the receiver heard it climb out at 11:36, and the board kept the
+// airport's own Delayed until its three-hour stop. The site Worker now keeps a
+// note of each Moncton departure heard taking off (/traffic/YQM/takeoffs, see
+// TAKEOFFS in workers/home-planes.js), yqmFoldTakeoffs hands it to the one row
+// it fits (liveUp), and yqmToAdbFlight makes that row exactly the row cyqm.ca
+// itself sends for "Departed at 11:36 AM": status 'departed', the takeoff as
+// the revised time, _claimTimed. The airport's own Departed keeps its word and
+// time; Cancelled and Diverted win. This page keeps every note it used
+// (_YQM_LIVE_UP_KEPT, by flight and scheduled time, 30 hours from the
+// takeoff), so a later answer without it never steps the row back to Delayed,
+// and each use checks the note against the row's times again: a flight the
+// airport re-times past the takeoff (an air return) goes back to the
+// airport's word.
+var _YQM_LIVE_UP_KEPT = {};
 function yqmToAdbFlight(f, direction) {
   if (!f || typeof f !== 'object') return null;
   const isDep = direction === 'Departure';
@@ -570,6 +598,7 @@ function yqmToAdbFlight(f, direction) {
   // Revised time: derive from the actualTime string when it differs from
   // scheduled (delta in minutes off the scheduled unix ts).
   let revised = null;
+  let revDelta = 0;   // v24216 — minutes off the schedule, for the takeoff window below
   const schedMin = yqmClockToMin(f.scheduledTime);
   const actMin = yqmClockToMin(f.actualTime);
   if (sched && f.localTimestamp && schedMin != null && actMin != null && actMin !== schedMin) {
@@ -579,6 +608,7 @@ function yqmToAdbFlight(f, direction) {
     // due 12:08 AM, "Arrived at 11:48 PM" the evening before, is 20 minutes
     // early, not a day late.
     else if (delta > 720) delta -= 1440;
+    revDelta = delta;
     revised = yqmTimeObj(f.localTimestamp + delta * 60);
   }
   const airline = { iata: (f.airlineCode || '').toUpperCase() || null, icao: null, name: f.airlineName || null };
@@ -655,6 +685,42 @@ function yqmToAdbFlight(f, direction) {
       }
     }
   }
+  // v24216 — the takeoff our own receiver heard (see _YQM_LIVE_UP_KEPT above):
+  // departures only, never a remembered, cancelled or diverted row. The note
+  // must fall between 30 minutes before the row's expected time and 3 hours
+  // after its schedule (DEPART_TRAIL_HRS in fids-core.js), checked here every
+  // time, for a kept note too. Only yqmTimeObj is called, and the page memory
+  // is reached through typeof, so the harnesses that lift this function alone
+  // keep running.
+  if (isDep && f.remembered !== true && typeof f.localTimestamp === 'number' && !/cancel|divert/i.test(String(f.status || ''))) {
+    const okUp = (n) => !!(n && typeof n === 'object' && Number(n.t) > 0 && Number(n.w) > 0);
+    const inWin = (n) => Number(n.w) >= f.localTimestamp + revDelta * 60 - 1800 && Number(n.w) <= f.localTimestamp + 3 * 3600;
+    let lu = (okUp(f.liveUp) && inWin(f.liveUp)) ? f.liveUp : null;
+    const keptUp = (typeof _YQM_LIVE_UP_KEPT === 'object' && _YQM_LIVE_UP_KEPT) ? _YQM_LIVE_UP_KEPT : null;
+    if (keptUp) {
+      const kk = number + '|' + f.localTimestamp, nowMs = Date.now();
+      const fresh = (n) => okUp(n) && nowMs - Number(n.t) * 1000 <= 30 * 3600000;
+      for (const k in keptUp) {
+        if (Object.prototype.hasOwnProperty.call(keptUp, k) && !fresh(keptUp[k])) delete keptUp[k];
+      }
+      const was = keptUp[kk] || null;
+      // Of two takeoffs for the same row the earlier stays, as the Worker
+      // keeps the earliest.
+      if (lu && !(was && Number(was.t) <= Number(lu.t))) keptUp[kk] = { w: Number(lu.w), t: Number(lu.t) };
+      // the earliest of this answer's note and the kept one that still fits
+      const best = [lu, keptUp[kk] || null].filter((n) => n && inWin(n)).sort((a, b) => Number(a.t) - Number(b.t))[0];
+      lu = best || null;
+    }
+    if (lu) {
+      out._liveUp = { t: Number(lu.t) * 1000 };
+      const up = yqmTimeObj(Number(lu.w));
+      if (up && !/depart/i.test(String(f.status || ''))) {
+        out.status = 'departed';
+        homeSide.revisedTime = up;
+        out._claimTimed = true;
+      }
+    }
+  }
   return out;
 }
 // v23918 — THE ROWS THE WORKER REMEMBERED ARE EVIDENCE, NOT BOARD ROWS. They
@@ -671,6 +737,90 @@ function yqmSplitRemembered(rows, direction) {
     if (f.remembered === true) kept.push(m); else list.push(m);
   }
   return { list, kept };
+}
+// v24216 — THE TAKEOFF NOTES OF THE SITE WORKER (see _YQM_LIVE_UP_KEPT above).
+// A UTC instant in seconds as the Moncton wall clock written as UTC, the way
+// cyqm.ca writes localTimestamp (yqmMonctonOffsetMin, as yqmTimeObj reads
+// it). null when the offset cannot be read: no guess, since an AST guess in
+// daylight time would print the takeoff an hour early; the note is then not
+// used (yqmFoldTakeoffs).
+function yqmWallS(utcS) {
+  const offMin = yqmMonctonOffsetMin(new Date(utcS * 1000));
+  return offMin == null ? null : utcS + offMin * 60;
+}
+// The notes, from the page's own site (the Worker that serves it), for the
+// departures list only: http(s) pages only, 3 s at most, asked once a minute
+// at most; anything that goes wrong is no notes, and the board is as before.
+var _yqmTakeoffsAsked = null;
+function yqmTakeoffNotes() {
+  try {
+    if (typeof location === 'undefined' || !/^https?:$/.test(String(location.protocol || ''))) return Promise.resolve([]);
+    if (typeof fetch !== 'function') return Promise.resolve([]);
+    const nowMs = Date.now();
+    if (_yqmTakeoffsAsked && nowMs - _yqmTakeoffsAsked.at >= 0 && nowMs - _yqmTakeoffsAsked.at < 60000) return _yqmTakeoffsAsked.p;
+    const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+    let timer = null;
+    const late = new Promise((rs) => { timer = setTimeout(() => { try { if (ctl) ctl.abort(); } catch (eA) {} rs(null); }, 3000); });
+    const ask = fetch('/traffic/YQM/takeoffs', Object.assign({ headers: { 'Accept': 'application/json' }, credentials: 'same-origin' }, ctl ? { signal: ctl.signal } : {}))
+      .then((r) => (r && r.ok ? r.json() : null));
+    const p = Promise.race([ask, late])
+      .then((j) => (j && j.ap === 'YQM' && Array.isArray(j.takeoffs) ? j.takeoffs : []))
+      .catch(() => [])
+      .then((list) => { try { clearTimeout(timer); } catch (eT) {} return list; });
+    _yqmTakeoffsAsked = { at: nowMs, p };
+    return p;
+  } catch (e) {
+    return Promise.resolve([]);
+  }
+}
+// Each note to the one cyqm.ca departure row it fits, as liveUp {w, t, cs,
+// by}. A note fits a row that is not remembered, cancelled or diverted, flies
+// to the note's destination, carries the callsign's number (the same digits,
+// or a Jazz JZA callsign that drops the first of four digits: JZA995 is
+// AC7995, as adsbRowMatches in workers/fids-proxy.js reads it), and when the
+// takeoff falls between 30 minutes before the row's expected time and 3 hours
+// after its schedule (DEPART_TRAIL_HRS in fids-core.js). A note whose Moncton
+// time cannot be read (yqmWallS null) fits no row. Several notes for one row:
+// the nearest the expected time; each note goes to one row only. Pure.
+function yqmFoldTakeoffs(rows, notes) {
+  const list = Array.isArray(rows) ? rows : [];
+  const ns = (Array.isArray(notes) ? notes : []).filter((n) => n && typeof n.cs === 'string' && /^[A-Z]{3}\d{1,4}[A-Z]{0,2}$/.test(n.cs)
+    && typeof n.to === 'string' && /^[A-Z]{3}$/.test(n.to) && typeof n.up === 'number' && n.up > 0);
+  if (!ns.length || !list.length) return list;
+  const pairs = [];
+  list.forEach((f, i) => {
+    if (!f || typeof f !== 'object' || f.remembered === true || typeof f.localTimestamp !== 'number') return;
+    if (/cancel|divert/i.test(String(f.status || ''))) return;
+    const num = String(f.flightNumber || String(f.flightId || '').replace(/^[A-Z0-9]{2}(?=\d)/i, '')).replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+    if (!num) return;
+    const dest = String(f.airportCode || '').toUpperCase();
+    let exp = f.localTimestamp;
+    const sM = yqmClockToMin(f.scheduledTime), aM = yqmClockToMin(f.actualTime);
+    if (sM != null && aM != null && aM !== sM) {
+      let delta = aM - sM;
+      if (delta < -720) delta += 1440; else if (delta > 720) delta -= 1440;
+      exp = f.localTimestamp + delta * 60;
+    }
+    ns.forEach((n, j) => {
+      if (n.to !== dest) return;
+      const digits = n.cs.slice(3).replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+      const jazzShort = n.cs.slice(0, 3) === 'JZA' && num.length === 4 && digits === num.slice(1);
+      if (digits !== num && !jazzShort) return;
+      const w = yqmWallS(n.up);
+      if (w == null) return;
+      if (w < exp - 1800 || w > f.localTimestamp + 3 * 3600) return;
+      pairs.push({ i, j, w, gap: Math.abs(w - exp) });
+    });
+  });
+  if (!pairs.length) return list;
+  pairs.sort((a, b) => a.gap - b.gap);
+  const rowTaken = {}, noteTaken = {}, got = {};
+  for (const pr of pairs) {
+    if (rowTaken[pr.i] || noteTaken[pr.j]) continue;
+    rowTaken[pr.i] = noteTaken[pr.j] = true;
+    got[pr.i] = { w: pr.w, t: ns[pr.j].up, cs: ns[pr.j].cs, by: 'rx' };
+  }
+  return list.map((f, i) => (got[i] ? Object.assign({}, f, { liveUp: got[i] }) : f));
 }
 // ── TPA (Tampa) native feed — tampaairport.../api/flight-status ────────
 // One endpoint returns BOTH directions (adi: "D"/"A"), with airside
@@ -2016,6 +2166,9 @@ async function _adbFetchRaw(iata, direction) {
     let _lastWhy = '';
     // What the worker called the last refusal ("blocked" or "error").
     let _yqmFail = '';
+    // v24216 — the takeoffs our own receiver heard, asked beside the list
+    // (departures only; never fails, see yqmTakeoffNotes).
+    const _yqmUpNotes = direction === 'Departure' ? yqmTakeoffNotes() : null;
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
         // v23996 — a refusal still answers 503, so these three tries run as
@@ -2041,7 +2194,10 @@ async function _adbFetchRaw(iata, direction) {
             }
           }
           const _yqmAsOf = (_yqmNote && _yqmNote.state === 'stale' && _yqmNote.asOf) ? _yqmNote.asOf : Date.now();
-          const rowsAll = Array.isArray(raw) ? raw : (Array.isArray(raw && raw.flights) ? raw.flights : []);
+          const rowsFeed = Array.isArray(raw) ? raw : (Array.isArray(raw && raw.flights) ? raw.flights : []);
+          // v24216 — each takeoff note to the departure row it fits
+          // (yqmFoldTakeoffs), before the rows are mapped.
+          const rowsAll = _yqmUpNotes ? yqmFoldTakeoffs(rowsFeed, await _yqmUpNotes) : rowsFeed;
           // v23918 — the rows the worker remembered go to the gate maps'
           // evidence only (yqmSplitRemembered); the board lists the rest.
           const _split = yqmSplitRemembered(rowsAll, direction);
