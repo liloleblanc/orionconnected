@@ -4016,7 +4016,8 @@ __name(acTrackAppend, "acTrackAppend");
 //    FEED_FAIL_GAP_MS starts the run again, so two blips half an hour apart
 //    are two blips, not an outage, and one refused request (Moncton's firewall
 //    refuses about a third at random) costs nothing. GET /api/dry-dock adds
-//    auto: [codes blocked for 30 min or more]; the boards, the menu and the
+//    auto: [codes blocked for 30 min or more, or down for 3 h or more (see
+//    FEED_AUTODOCK_ERROR_MS)]; the boards, the menu and the
 //    rotator treat the manual list plus auto as docked. While an airport is
 //    auto-docked, that same poll re-probes its feed at most every 10 minutes
 //    (the probe's time is its own small key, "fp:v1:<IATA>", never the health
@@ -4173,6 +4174,17 @@ function feedFailGapMs(code) {
 }
 __name(feedFailGapMs, "feedFailGapMs");
 const FEED_AUTODOCK_MS = 30 * 60000;
+// v24217 — AN OUTAGE DOCKS TOO, ONCE THE LAST GOOD LIST HAS RUN OUT. Until
+// then a failing feed ("error": the airport's server answers 503, times out,
+// or stopped writing its list) still had its last good list on every board,
+// marked stale, so it was only watched. But it was never docked at all: on
+// 2026-12-15 Reykjavik's flight server had answered "Service Unavailable"
+// since 2026-11-18, and the airport tour still stopped there and put "Live
+// data unavailable" on air. After FEED_LASTGOOD_MAX_MS the boards have
+// nothing left to show but that message, so that is when an outage docks.
+// It undocks exactly as a block does: re-probed every 10 minutes, two good
+// answers in a row.
+const FEED_AUTODOCK_ERROR_MS = 3 * 3600 * 1000;   // = FEED_LASTGOOD_MAX_MS
 const FEED_PROBE_EVERY_MS = 10 * 60000;
 const FEED_UNDOCK_OKS = 2;
 const FEED_OK_SPACING_MS = 60000;       // two screens asking at once are not "two in a row"
@@ -5405,7 +5417,8 @@ function feedHealthNote(env, ctx, code, kind, now, notes, lastGoodAt, info, dir)
 __name(feedHealthNote, "feedHealthNote");
 
 /**
- * Airports blocked for 30 minutes or more, from a health document. Pure.
+ * Airports blocked for 30 minutes or more, or down (error) for 3 hours or
+ * more (FEED_AUTODOCK_ERROR_MS), from a health document. Pure.
  * `watch` lists the feeds failing but not docked; v24002 — `partial` lists,
  * apart, the airports whose today is live with a later day missing (feed
  * health "partial"): never docked, and never read as failing by an older menu.
@@ -5433,11 +5446,13 @@ function feedAutoDocked(doc, now) {
       continue;
     }
     const entry = { state: e.state, since: new Date(e.since).toISOString() };
-    if (e.state === "blocked" && now - e.since >= FEED_AUTODOCK_MS && !FEED_NO_AUTODOCK[code]) {
+    const dockAfter = e.state === "blocked" ? FEED_AUTODOCK_MS : e.state === "error" ? FEED_AUTODOCK_ERROR_MS : Infinity;
+    if (now - e.since >= dockAfter && !FEED_NO_AUTODOCK[code]) {
       out.push(code);
       // v23998 — when it was docked, not only when the block began: the menu
-      // says "auto-docked since" the first, which is 30 minutes after the second.
-      entry.dockedAt = new Date(e.since + FEED_AUTODOCK_MS).toISOString();
+      // says "auto-docked since" the first, which is 30 minutes after the second
+      // (3 hours for an outage, v24217).
+      entry.dockedAt = new Date(e.since + dockAfter).toISOString();
       info[code] = entry;
     } else {
       if (FEED_NO_AUTODOCK[code]) entry.noAuto = FEED_NO_AUTODOCK[code];
@@ -16822,6 +16837,7 @@ export {
   _feedResetMemory,
   FEED_LASTGOOD_MAX_MS,
   FEED_AUTODOCK_MS,
+  FEED_AUTODOCK_ERROR_MS,
   FEED_PROBE_EVERY_MS,
   FEED_FAIL_CONFIRM_MS,
   FEED_FAIL_PREFIX,

@@ -31,7 +31,7 @@ import { fileURLToPath } from 'node:url';
 import worker, {
   feedClassifyResponse, feedClassifyBody, feedJsonEmpty, feedVerdict, feedPartial, feedHealthNext, feedAutoDocked,
   feedBodyComplete, feedBackoffS, feedFailGapMs,
-  _feedResetMemory, FEED_LASTGOOD_MAX_MS, FEED_AUTODOCK_MS, FEED_PROBE_EVERY_MS, FEED_FAIL_CONFIRM_MS, FEED_FAIL_PREFIX,
+  _feedResetMemory, FEED_LASTGOOD_MAX_MS, FEED_AUTODOCK_MS, FEED_AUTODOCK_ERROR_MS, FEED_PROBE_EVERY_MS, FEED_FAIL_CONFIRM_MS, FEED_FAIL_PREFIX,
   feedFailedResult, feedHeldResult
 } from '../workers/fids-proxy.js';
 
@@ -484,19 +484,26 @@ test('feed health: written only on a change, one refused request costs nothing, 
   assert.equal(feedHealthNext(one, 'ok', t + 40 * MIN + 30000, { since: t }), undefined);
 });
 
-test('auto-dock: blocked for 30 minutes or more; an error never; Moncton never automatically', () => {
+test('auto-dock: blocked for 30 minutes or more; down (error) for 3 hours or more; Moncton never automatically', () => {
   const now = 1e12;
   const doc = { feeds: {
     YYZ: { state: 'blocked', since: now - FEED_AUTODOCK_MS },
     YOW: { state: 'blocked', since: now - FEED_AUTODOCK_MS + MIN },
-    PHL: { state: 'error', since: now - 5 * 3600e3 },
+    PHL: { state: 'error', since: now - 2 * 3600e3 },
+    KEF: { state: 'error', since: now - FEED_AUTODOCK_ERROR_MS },
     YQM: { state: 'blocked', since: now - 5 * 3600e3 }
   } };
   const r = feedAutoDocked(doc, now);
-  assert.deepEqual(r.auto, ['YYZ']);
+  assert.deepEqual(r.auto, ['KEF', 'YYZ']);
   assert.deepEqual(Object.keys(r.watch).sort(), ['PHL', 'YOW', 'YQM']);
   assert.ok(r.watch.YQM.noAuto, 'its health is shown, with the reason it stays on air');
   assert.equal(r.autoInfo.YYZ.state, 'blocked');
+  assert.equal(r.autoInfo.YYZ.dockedAt, new Date(now).toISOString());
+  assert.equal(r.autoInfo.KEF.state, 'error', 'the menu can say the feed is down, not blocked');
+  assert.equal(r.autoInfo.KEF.dockedAt, new Date(now).toISOString(), 'docked when the last good list ran out');
+  assert.equal(FEED_AUTODOCK_ERROR_MS, FEED_LASTGOOD_MAX_MS, 'an outage docks exactly when the boards have nothing left to show');
+  // Moncton stays on air through an outage too.
+  assert.deepEqual(feedAutoDocked({ feeds: { YQM: { state: 'error', since: now - 9 * 3600e3 } } }, now).auto, []);
   assert.deepEqual(feedAutoDocked(null, now).auto, []);
 });
 
@@ -1540,7 +1547,10 @@ test('the menu says when an airport was docked, not when its block began', () =>
   const block = MENU.slice(MENU.indexOf('html += (_ddAuto || [])'), MENU.indexOf('html += Object.keys(_ddWatch'));
   assert.match(block, /var dockedIso = info\.dockedAt/);
   assert.match(block, /var since = _ddHhmm\(dockedIso\);/);
-  assert.match(block, /Date\.parse\(info\.since\) \+ 30 \* 60000/, 'an older worker without dockedAt reads the same');
+  assert.match(block, /Date\.parse\(info\.since\) \+ \(down \? 3 \* 3600000 : 30 \* 60000\)/, 'an older worker without dockedAt reads the same');
+  // v24217 — an outage is dated 3 hours after it began.
+  const e = feedAutoDocked({ v: 1, feeds: { KEF: { state: 'error', since: t0, oks: 0 } } }, t0 + 4 * 3600e3);
+  assert.equal(Date.parse(e.autoInfo.KEF.dockedAt), t0 + FEED_AUTODOCK_ERROR_MS);
 });
 
 // ── v24002 — a partial answer is visible, and /fararr reads the same rule ────
@@ -1938,7 +1948,7 @@ test('New Orleans: a list the airport stopped writing is live only while it is s
   }, Date.parse('2026-11-18T06:20:00Z'));
 });
 
-test('New Orleans: the frozen list is written to feed health as an error (never a block, never docked), and is live again the moment the airport writes it', async () => {
+test('New Orleans: the frozen list is written to feed health as an error (never a block; docked only after 3 hours), and is live again the moment the airport writes it', async () => {
   await world(async (W) => {
     const { env, writes } = makeEnv();
     const st = { body: MSY_BODY };
@@ -1952,9 +1962,11 @@ test('New Orleans: the frozen list is written to feed health as an error (never 
     const health = JSON.parse(env.FIDS_USERS.m.get('feed-health').v).feeds.MSY;
     assert.equal(health.state, 'error');
     assert.match(health.why, /has not written its list since 2026-11-18T06:15:00\.000Z/);
-    const dock = feedAutoDocked({ feeds: { MSY: { ...health, since: W.now - 6 * 3600000 } } }, W.now);
-    assert.deepEqual(dock.auto, [], 'an error never docks an airport');
+    const dock = feedAutoDocked({ feeds: { MSY: { ...health, since: W.now - 2 * 3600000 } } }, W.now);
+    assert.deepEqual(dock.auto, [], 'an outage under 3 hours does not dock: its last good list is still on the boards');
     assert.equal(dock.watch.MSY.state, 'error', 'it is on the watch list the menu shows');
+    assert.deepEqual(feedAutoDocked({ feeds: { MSY: { ...health, since: W.now - 6 * 3600000 } } }, W.now).auto, ['MSY'],
+      'after 3 hours it docks (v24217)');
     // The shared failure remembers the stamp, so a colo that only honours the hold says the same time.
     const fail = JSON.parse(env.FIDS_LIVE_FLIGHTS.m.get(FEED_FAIL_PREFIX + 'MSY:win:dep').v);
     assert.equal(fail.state, 'error');

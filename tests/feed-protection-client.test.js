@@ -284,7 +284,9 @@ test('the boards treat the admin\'s list plus the automatic one as docked', () =
 });
 
 test('the menu shows the automatic dock and never saves it', () => {
-  assert.match(MENU, /auto-docked' \+ \(since \? ' since ' \+ since : ''\) \+ ' — feed blocked/, '"auto-docked since 12:20 — feed blocked"');
+  assert.match(MENU, /auto-docked' \+ \(since \? ' since ' \+ since : ''\) \+ ' — feed ' \+ \(down \? 'down' : 'blocked'\)/,
+    '"auto-docked since 12:20 — feed blocked", or "— feed down" for an outage (v24217)');
+  assert.match(MENU, /var down = info\.state === 'error';/);
   for (const fn of ['_ddSave', 'ddDock', 'ddUndock']) {
     const at = MENU.indexOf('function ' + fn + '(');
     const body = MENU.slice(at, MENU.indexOf('\n}\n', at));

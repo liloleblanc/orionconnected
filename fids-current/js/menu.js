@@ -125,14 +125,18 @@ function _ddRender() {
     // v23998 — the time it was DOCKED (dockedAt), not the time the block began
     // (since), which is 30 minutes earlier; an older worker without dockedAt
     // is read the same way.
+    // v24217 — an outage docks too (after 3 hours, when the last good list
+    // has run out), and says so: "feed down", not "feed blocked".
+    var down = info.state === 'error';
     var dockedIso = info.dockedAt
-      || (Date.parse(info.since || '') ? new Date(Date.parse(info.since) + 30 * 60000).toISOString() : '');
+      || (Date.parse(info.since || '') ? new Date(Date.parse(info.since) + (down ? 3 * 3600000 : 30 * 60000)).toISOString() : '');
     var since = _ddHhmm(dockedIso);
-    return '<span title="Docked automatically: this airport\'s own feed has been blocked for 30 minutes or more. '
+    return '<span title="Docked automatically: this airport\'s own feed has been '
+         + (down ? 'down for 3 hours or more' : 'blocked for 30 minutes or more') + '. '
          + 'It is re-checked every 10 minutes and undocks itself after two good answers." '
          + 'style="display:inline-flex;align-items:center;gap:6px;background:#1f2933;border:1px dashed #6b7280;'
          + 'border-radius:12px;padding:3px 10px;font-size:12px;color:#e5e7eb;letter-spacing:.5px;">' + c
-         + '<span style="color:#9ca3af;letter-spacing:0;">auto-docked' + (since ? ' since ' + since : '') + ' — feed blocked</span></span>';
+         + '<span style="color:#9ca3af;letter-spacing:0;">auto-docked' + (since ? ' since ' + since : '') + ' — feed ' + (down ? 'down' : 'blocked') + '</span></span>';
   }).join('');
   html += Object.keys(_ddWatch || {}).map(function (c) {
     c = _ddCodeSafe(c);
