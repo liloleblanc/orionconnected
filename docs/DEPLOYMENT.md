@@ -5,8 +5,8 @@
 > Several comments in the source contradict reality; the brief says which.
 
 
-The repository contains two distinct Cloudflare Workers. Deploying one does
-not deploy the other.
+The repository contains three distinct Cloudflare Workers. Deploying one does
+not deploy the others.
 
 ## Before any deployment
 
@@ -36,6 +36,34 @@ npx wrangler deploy
 Because `fids-current/` is the asset directory, every file inside it becomes a
 public production asset. Documentation, tests, scripts, and private source
 material must stay outside that directory.
+
+## Settings page
+
+`settings-site/wrangler.jsonc` configures `fids-settings`, the Settings page
+staff sign in to:
+
+- No Worker code: plain files from `settings-site/public/`
+- Address: `https://settings.orionconnected.com` (a custom domain; no
+  workers.dev address and no preview addresses)
+
+It is a Worker of its own on purpose. Every file in `fids-current/` is served
+on every board address, and a staff sign-in must never share an address with
+the board code. Its `_headers` file locks the page down: no inline script, the
+flight-data Worker as the only server it may talk to, never framed, never
+cached, never indexed. All changes are decided by the flight-data Worker,
+which checks the sign-in on every request.
+
+Deploy from its own folder:
+
+```bash
+cd settings-site
+npx wrangler deploy
+```
+
+The deploy button (`.github/workflows/deploy.yml`) ships it in a second job,
+after the display site, so a failure there leaves the boards as they were. To
+ship it on every merge instead, connect a second Workers Build to this
+repository with the root directory `settings-site`.
 
 ## Flight-data Worker
 

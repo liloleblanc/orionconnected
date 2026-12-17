@@ -1,0 +1,27 @@
+// The Settings page: a Worker of its own, with files and nothing else.
+//
+// It is kept apart from the display site on purpose. Every file in
+// fids-current/ is served on every board address, and a staff sign-in must
+// never share an address with the board code. Here the only address is
+// settings.orionconnected.com, and the only files are the ones in public/.
+//
+// There is no `main`: no code runs on the server. The page talks to the
+// flight-data Worker, which decides on every save who may change what.
+//
+// Deploy from this folder:  npx wrangler deploy
+// (Workers Builds: a second Worker on this repository, root directory
+// "settings-site".) See docs/DEPLOYMENT.md.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "fids-settings",
+  "compatibility_date": "2026-05-27",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "public",
+    "not_found_handling": "none"
+  },
+  "routes": [
+    { "pattern": "settings.orionconnected.com", "custom_domain": true }
+  ]
+}
