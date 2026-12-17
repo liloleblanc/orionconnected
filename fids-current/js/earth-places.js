@@ -60,7 +60,7 @@
           read yet; and MET, which
           OurAirports gives to Moreton in Queensland, is not read at all: the
           boards print MET for Montréal Saint-Hubert, YHU, host-airport.js).
-   ZONE   the clock of each of 7705 places with no zone in AP or ZONE_LIST
+   ZONE   the clock of each of 7702 places with no zone in AP or ZONE_LIST
           (IANA tz database 2026e, zone.tab: the zone of the airport's
           country, and of its state, province or region where the country has
           more than one, by OurAirports' iso_region; the lines inside a state
@@ -1305,7 +1305,7 @@
     'Asia/Atyrau': 'GUW',
     'Asia/Baghdad': 'BGW BMN BSR EBL IQA ISU KIK NJF OSM RQW TQD XNH',
     'Asia/Baku': 'FZL GBB GNJ LHL LLK NAJ YLV ZTU ZXT ZZE',
-    'Asia/Bangkok': 'BFV BTZ CEI CJM CNX DMK HDY HGN HHQ KBV KDT KKC KKM KOP LOE LPT MAQ NAK NAW NNT NST PAN PHS PHY ' +
+    'Asia/Bangkok': 'BFV BTZ CEI CJM CNX HDY HGN HHQ KBV KDT KKC KKM KOP LOE LPT MAQ NAK NAW NNT NST PAN PHS PHY ' +
                     'PRH PXR PYY ROI SGZ SNO TDX THS TKH TKT TST UBP UNN URT USM UTH UTP',
     'Asia/Barnaul': 'BAX RGK',
     'Asia/Beirut': 'KYE',
@@ -1390,7 +1390,7 @@
                      'JXA JZH KCA KGT KHG KHN KJH KJI KMG KOW KRL KRY KWE KWL LCS LCT LCX LDS LFH LFQ LGZ LHK LHW LIA ' +
                      'LIJ LJG LLB LLF LLV LNJ LNL LPF LSG LUM LXA LYA LYG LYI LZG LZH LZO LZY MDG MIG MXZ NAO NAY NBS ' +
                      'NDG NGB NGQ NJJ NLH NLT NNG NNY NTG NZH NZL OHE OTO OTQ PFA PNJ PZI QSZ RHT RIZ RKZ RLK RQA RUG ' +
-                     'SHA SHE SHF SHS SIA SJW SQD SQJ SWA SXJ SYM SYX SZH SZV SZX TCG TCZ TEN TGO THQ TLQ TNA TNH TSN ' +
+                     'SHE SHF SHS SIA SJW SQD SQJ SWA SXJ SYM SYX SZH SZV SZX TCG TCZ TEN TGO THQ TLQ TNA TNH TSN ' +
                      'TVS TWC TXN TYC TYN UCB URC UYN WDS WEF WEH WGN WHA WHN WHU WMT WNH WNZ WRH WSK WUA WUS WUT WUX ' +
                      'WUZ WXN WZQ XAI XEN XFN XIC XIL XIN XIY XNN XNT XRQ XUZ YBP YCU YEH YGA YHJ YIC YIE YIH YIN YIW ' +
                      'YKH YLX YNJ YNT YNZ YSQ YTW YTY YUA YUS YYA YZY ZAT ZFL ZGN ZHA ZHY ZKL ZQZ ZUH ZYI',
@@ -1405,7 +1405,7 @@
                    'THR XBJ YES ZAH ZBR',
     'Asia/Thimphu': 'BUT GLU PBH YON',
     'Asia/Tokyo': 'AGJ AKJ AOJ ASJ AXJ AXT CTS DNA FKJ FKS FSZ FUJ FUK GAJ HAC HHE HIJ HIW HKD HNA HSG HTR IBR IEJ ' +
-                  'IKI ISG ITM IWJ IWK IWO IZO KCZ KIJ KJP KKJ KKX KMI KMJ KMQ KOJ KTD KUH KUM MBE MMB MMD MMJ MMY ' +
+                  'IKI ISG IWJ IWK IWO IZO KCZ KIJ KJP KKJ KKX KMI KMJ KMQ KOJ KTD KUH KUM MBE MMB MMD MMJ MMY ' +
                   'MSJ MUS MYE MYJ NGO NGS NJA NKM NTQ OBO OGN OIM OIR OIT OKA OKD OKE OKI OKJ OKO OMJ ONJ QGU RBJ ' +
                   'RIS RNJ SDJ SDS SHB SHI SHM SYO TAK TJH TKN TKS TNE TOY TRA TSJ TTJ UBJ UEO UKB WKJ YGJ',
     'Asia/Tomsk': 'SWT TOF',
