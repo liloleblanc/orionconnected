@@ -32,6 +32,9 @@ const root = path.join(__dirname, '..');
 const CORE = fs.readFileSync(path.join(root, 'fids-current', 'js', 'fids-core.js'), 'utf8');
 const ROUTER = fs.readFileSync(path.join(root, 'fids-current', 'js', 'feed-router.js'), 'utf8');
 const APP = fs.readFileSync(path.join(root, 'fids-current', 'app.html'), 'utf8');
+// the word's margins and its nearest day, which adbToCard and claimAheadMs
+// read (app.html copies them from the boards: tests/phone-same-as-boards)
+const APP_CLAIM = (APP.match(/\nconst CLAIM_AHEAD_TIMED_MS = [^\n]*\nconst CLAIM_AHEAD_UNTIMED_MS = [^\n]*\n/) || [''])[0];
 const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
 const MIN = 60000;
 
@@ -285,8 +288,8 @@ function appFn(name) {
   return braceFrom(APP, at + 1, name);
 }
 const card = new Function(['REGIONAL_FAM', 'AIRLINE', 'BRAND', 'REGIONAL_OP', 'wmUrls'],
-  appFn('adbHHMM') + appFn('inferOperator') + appFn('adbToCard') + '; return adbToCard;')({}, {}, {}, {}, () => null);
-const claimAheadMs = new Function(appFn('claimAheadMs') + '; return claimAheadMs;')();
+  appFn('adbHHMM') + appFn('inferOperator') + appFn('nearestDayTs') + APP_CLAIM + appFn('adbToCard') + '; return adbToCard;')({}, {}, {}, {}, () => null);
+const claimAheadMs = new Function(appFn('nearestDayTs') + APP_CLAIM + appFn('claimAheadMs') + '; return claimAheadMs;')();
 
 test('the companion app holds back the same words', () => {
   const now = Date.now();

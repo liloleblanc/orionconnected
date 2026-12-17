@@ -25,6 +25,11 @@ const BS = require('../fids-current/js/board-strings.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const APP = fs.readFileSync(path.join(ROOT, 'fids-current/app.html'), 'utf8');
+// the word's margins and its nearest day, which adbToCard and claimAheadMs
+// read (app.html copies them from the boards: tests/phone-same-as-boards)
+const APP_CLAIM = (APP.match(/\nconst CLAIM_AHEAD_TIMED_MS = [^\n]*\nconst CLAIM_AHEAD_UNTIMED_MS = [^\n]*\n/) || [''])[0];
+// mapADB's trail behind, which cardList cuts by
+const APP_TRAIL = (APP.match(/\nconst DEPART_TRAIL_HRS = \d+;\n/) || [''])[0];
 
 function fn(name) {
   const at = APP.search(new RegExp('\\nfunction ' + name + '\\('));
@@ -42,7 +47,7 @@ const line = (re) => { const m = APP.match(re); assert.ok(m, String(re)); return
 
 // adbToCard with the tables it reads stubbed
 const card = new Function(['REGIONAL_FAM', 'AIRLINE', 'BRAND', 'REGIONAL_OP', 'wmUrls'],
-  fn('adbHHMM') + fn('inferOperator') + fn('adbToCard') + '; return adbToCard;')({}, {}, {}, {}, () => null);
+  fn('adbHHMM') + fn('inferOperator') + fn('nearestDayTs') + APP_CLAIM + fn('adbToCard') + '; return adbToCard;')({}, {}, {}, {}, () => null);
 const MIN = 60000;
 const iso = (ms) => new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + 'Z';
 const loc = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
@@ -304,7 +309,7 @@ test('a carrier code is never cut to one letter, and the feed\'s airline name co
     assert.equal(card(r(num), 'dep').airline, code, num);
   }
   const known = new Function(['REGIONAL_FAM', 'AIRLINE', 'BRAND', 'REGIONAL_OP', 'wmUrls'],
-    fn('adbHHMM') + fn('inferOperator') + fn('adbToCard') + '; return adbToCard;')({}, { F9: 'Frontier' }, {}, {}, () => null);
+    fn('adbHHMM') + fn('inferOperator') + fn('nearestDayTs') + APP_CLAIM + fn('adbToCard') + '; return adbToCard;')({}, { F9: 'Frontier' }, {}, {}, () => null);
   assert.equal(known(r('F91204', 'F'), 'dep').airline, 'F9', 'MIA\'s split F + 91204 is still Frontier');
   const c = card(r('TK 18', 'TK', 'Turkish Airlines'), 'dep');
   assert.equal(c.alName, 'Turkish Airlines');
@@ -552,7 +557,7 @@ test('the cutoff runs first, and a duplicate is the same flight on the same day'
   // with it (YUL departures: 224 of 439 shown). At 22:30 Moncton showed no
   // departures while the feed carried 9 for the morning.
   // (with the codeshare pass it hands its rows to: tests/companion-app-rows.test.js)
-  const cardList = new Function(fn('_cityKey') + fn('_fltNum') + fn('sameFlight') + fn('oneRowPerFlight') + fn('rowPlace') + fn('dedupeRows') + fn('collapseRevisions') + fn('adbFmt') + fn('localDateKey') + fn('cardList') + '; return cardList;')();
+  const cardList = new Function(APP_TRAIL + fn('_cityKey') + fn('_fltNum') + fn('sameFlight') + fn('oneRowPerFlight') + fn('rowPlace') + fn('dedupeRows') + fn('collapseRevisions') + fn('adbFmt') + fn('localDateKey') + fn('cardList') + '; return cardList;')();
   const now = Date.parse('2026-10-12T22:30:00-03:00');
   const H = 3600000;
   const mk = (flight, date, time, ts) => ({ flight, schedDate: date, schedTime: time, _ts: ts, _effTs: ts });

@@ -21,6 +21,9 @@ const ROOT = path.resolve(__dirname, '..');
 const JS = path.join(ROOT, 'fids-current', 'js');
 const CORE = fs.readFileSync(path.join(JS, 'fids-core.js'), 'utf8');
 const APP = fs.readFileSync(path.join(ROOT, 'fids-current', 'app.html'), 'utf8');
+// the word's margins and its nearest day, which adbToCard and claimAheadMs
+// read (app.html copies them from the boards: tests/phone-same-as-boards)
+const APP_CLAIM = (APP.match(/\nconst CLAIM_AHEAD_TIMED_MS = [^\n]*\nconst CLAIM_AHEAD_UNTIMED_MS = [^\n]*\n/) || [''])[0];
 const LIST = require(path.join(ROOT, 'scripts', 'names', 'airport-list.js'));
 const BS = require(path.join(JS, 'board-strings.js'));
 
@@ -167,7 +170,7 @@ function app(places) {
   // in the language of the moment; and its search (matches, the airline's
   // name left out)
   vm.runInContext('var REGIONAL_FAM={},AIRLINE={},BRAND={},REGIONAL_OP={};var wmUrls=function(){return null;};var I18N={en:{}};'
-    + ln(/^const APP_KEY=\{[^\n]*\};/m).replace('const APP_KEY', 'var APP_KEY') + fn('T') + ln(/^function esc\(s\)[^\n]*/m) + fn('adbHHMM') + fn('inferOperator') + fn('adbToCard')
+    + ln(/^const APP_KEY=\{[^\n]*\};/m).replace('const APP_KEY', 'var APP_KEY') + fn('T') + ln(/^function esc\(s\)[^\n]*/m) + fn('adbHHMM') + fn('inferOperator') + fn('nearestDayTs') + APP_CLAIM + fn('adbToCard')
     + fn('wxCodeOf') + fn('rowSubParts') + fn('placeHtml') + 'var airlineName=function(){return \'\';};' + fn('matches'), ctx);
   return ctx;
 }

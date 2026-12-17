@@ -33,6 +33,9 @@ const root = path.resolve(__dirname, '..');
 const CORE = fs.readFileSync(path.join(root, 'fids-current', 'js', 'fids-core.js'), 'utf8');
 const ROUTER = fs.readFileSync(path.join(root, 'fids-current', 'js', 'feed-router.js'), 'utf8');
 const APP = fs.readFileSync(path.join(root, 'fids-current', 'app.html'), 'utf8');
+// the word's margins and its nearest day, which adbToCard and claimAheadMs
+// read (app.html copies them from the boards: tests/phone-same-as-boards)
+const APP_CLAIM = (APP.match(/\nconst CLAIM_AHEAD_TIMED_MS = [^\n]*\nconst CLAIM_AHEAD_UNTIMED_MS = [^\n]*\n/) || [''])[0];
 const FEED = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'yqm-worker-2026-12-13-1312-departures.json'), 'utf8'));
 const MIN = 60000;
 
@@ -401,7 +404,7 @@ const appLine = (re) => { const m = APP.match(re); assert.ok(m); return m[0]; };
 
 test('the phone says Departed at 11:36, the boards\' word in all nine languages; its webhook overlay keeps a row with our takeoff', async () => {
   const card = new Function(['Date', 'REGIONAL_FAM', 'AIRLINE', 'BRAND', 'REGIONAL_OP', 'wmUrls'],
-    appFn('adbHHMM') + appFn('inferOperator') + appFn('adbToCard') + '; return adbToCard;')(FakeDate, {}, {}, {}, {}, () => null);
+    appFn('adbHHMM') + appFn('inferOperator') + appFn('nearestDayTs') + APP_CLAIM + appFn('adbToCard') + '; return adbToCard;')(FakeDate, {}, {}, {}, {}, () => null);
   CLOCK.now = T(13, 11, 40);
   const c = card(router().yqmToAdbFlight(Object.assign(DELAYED(), { liveUp: LIVEUP }), 'Departure'), 'dep');
   assert.equal(c.state, 'departed');

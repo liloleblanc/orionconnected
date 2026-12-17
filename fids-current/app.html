@@ -1734,28 +1734,33 @@ function acSane(mktCode, opCode, reg, acStr){
 // order), then, as on the boards, the same file without its engine suffix,
 // else nothing. op is the card's opCode; a caller with the operator's name
 // only still gets Rouge's paint for an Air Canada flight Rouge flies.
-// RT 2 — a file that failed to load once is not asked again while the page
-// is open (APP_IMG_MISS, as the boards keep AIRCRAFT_IMG_MISSING): Air
-// Canada's Dash 8-300 names AC/DH3.png first, which the art does not hold,
-// and every refresh asked it again (a 404 each time). data-ac holds the
-// whole list, so a page drawn again knows its picture has not changed.
+// A file that failed is remembered while the page is open (APP_IMG_MISS) by
+// the boards' own rule (aircraftImgTag's _markMiss, which fills
+// AIRCRAFT_IMG_MISSING): only a file with an engine suffix (77W-ge.png), a
+// name made up from the type that may have no drawing. A real file is never
+// remembered: a page cannot tell a missing file from a dropped connection,
+// and a phone that lost its signal for a moment while a Dash 8-300 was drawn
+// remembered both of its files (AC/DH3.png, DH3.png) and drew that type for
+// no flight again until the app was reloaded. A file the art does not hold
+// (AC/DH3.png) is asked again when the page is drawn anew, as on the boards;
+// a page drawn again for a refresh keeps its picture (openFlight), so it is
+// not asked on every refresh. data-ac holds the whole list, so a page drawn
+// again knows its picture has not changed.
+const IMG_MISS_RE=/-(ge|rr|pw|cfm|iae|leap|gtf)\.png$/i;
 function liveryImg(airline,raw,operatedBy,reg,op){
   const o=op||((String(airline||'').toUpperCase()==='AC'&&/rouge/i.test(operatedBy||''))?'RV':'');
   const p=acPlane(airline,o,raw), r=(reg&&acSane(airline,o,reg,''))?reg:'';
   const all=p.eq?acPaths(p.al,p.eq,{rawModel:p.nm||p.cd||'',reg:r}):[];
   const miss=(typeof window!=='undefined'&&window.APP_IMG_MISS)||{};
   const list=all.filter(x=>!miss[x]);
-  // (the last file failed before: the file without its engine suffix, which
-  // came after it, is still asked)
-  const last=all.length?all[all.length-1]:'', gen=last.replace(/-[a-z]{2,4}\.png$/i,'.png');
-  if(last&&miss[last]&&gen!==last&&!miss[gen]&&list.indexOf(gen)<0)list.push(gen);
   if(!list.length)return '';
   return '<img class="dt-illus" src="'+list[0]+'" data-fb="'+list.slice(1).join(' ')+'" data-ac="'+all.join(' ')+'" alt="" '
-    +'onerror="var m=window.APP_IMG_MISS=window.APP_IMG_MISS||{};m[this.getAttribute(\'src\')]=1;'
+    +'onerror="var p=this.getAttribute(\'src\');'
+    +'if(IMG_MISS_RE.test(p)){(window.APP_IMG_MISS=window.APP_IMG_MISS||{})[p]=1;}'
     +'var f=(this.dataset.fb||\'\').split(\' \').filter(Boolean);'
     +'if(f.length){this.dataset.fb=f.slice(1).join(\' \');this.src=f[0];}'
-    +'else if(!this.dataset.gfb){this.dataset.gfb=\'1\';var p=this.getAttribute(\'src\'),g=p.replace(/-[a-z]{2,4}\\.png$/i,\'.png\');'
-    +'if(g!==p&&!m[g])this.src=g;else this.style.display=\'none\';}'
+    +'else if(!this.dataset.gfb){this.dataset.gfb=\'1\';var g=p.replace(/-[a-z]{2,4}\\.png$/i,\'.png\');'
+    +'if(g!==p)this.src=g;else this.style.display=\'none\';}'
     +'else{this.style.display=\'none\';}">';
 }
 function fmtDur(m){if(!m||m<=0)return '';const h=Math.floor(m/60),mm=m%60;return (h?h+'h':'')+(h&&mm?' ':'')+(mm?mm+'m':'');}
@@ -2359,6 +2364,17 @@ function inferOperator(code,num,x){
 // 20 minutes where at least three in four such words carry a time of their own
 // (eight or more of them), so the airport writes the event's time on the row;
 // otherwise 90, because an honest early landing keeps its schedule there.
+// G2 — the margins and the nearest day are the boards' own, copied
+// (_ADB_CLAIM_AHEAD_TIMED_MS, _ADB_CLAIM_AHEAD_UNTIMED_MS, _adbNearestDayTs),
+// and tests/phone-same-as-boards holds each copy to fids-core.js.
+const CLAIM_AHEAD_TIMED_MS = 20 * 60000;
+const CLAIM_AHEAD_UNTIMED_MS = 90 * 60000;
+function nearestDayTs(ts, refTs) {
+  if (!ts || !refTs) return ts;
+  var d = ts - refTs;
+  if (Math.abs(d) <= 12 * 3600000) return ts;
+  return ts - Math.round(d / 86400000) * 86400000;
+}
 function claimAheadMs(list,dir){
   const _ms=(t)=>{const v=new Date(String(t).replace(' ','T')).getTime();return isFinite(v)?v:0;};
   const _t=(o)=>(o&&(o.utc||o.local))||'';
@@ -2370,11 +2386,552 @@ function claimAheadMs(list,dir){
     const sc=_ms(_t(leg.scheduledTime));
     if(!sc)continue;
     n++;
-    let u=_ms(_t(leg.runwayTime)||_t(leg.predictedTime)||_t(leg.revisedTime));
-    if(u&&Math.abs(u-sc)>12*3600000)u-=Math.round((u-sc)/86400000)*86400000;   // the nearest day, as the boards
+    const u=nearestDayTs(_ms(_t(leg.runwayTime)||_t(leg.predictedTime)||_t(leg.revisedTime)),sc);   // the nearest day, as the boards
     if(u&&Math.abs(u-sc)>=60000)timed++;
   }
-  return (n>=8&&timed>=0.75*n)?20*60000:90*60000;
+  return (n>=8&&timed>=0.75*n)?CLAIM_AHEAD_TIMED_MS:CLAIM_AHEAD_UNTIMED_MS;
+}
+// PA 1 — THE FAR END BY ITS NAME, AS THE BOARDS READ IT. A row whose far
+// end came with no code, or with four letters no table reads (TNCA, EDDF),
+// has its code read from its airport name by mapADB (fids-core.js): the
+// cities as its rows read them (CITY, with the names of v24066 where they
+// changed), the airport names (AP), then its name index (CITY, CITY_FR and
+// AP_LIST). The app measured such a leg to nowhere, so every partner of Air
+// Canada passed: an Air Canada A321 to Cancun sent as a name only read
+// "Operated by PAL Airlines" with PAL's Dash 8 drawn, where the boards read
+// CUN and name nobody. The tables and the functions below are the boards'
+// (the board's names renamed), held to fids-core.js by
+// tests/phone-same-as-boards; they give the code the leg is measured to and
+// the code a flight sent twice is matched by (dedupeRows), never a word on
+// screen (placeOf names the place, as before).
+// The boards read every name in these tables only folded (_fold: capitals,
+// no accents, no closing "International Airport"; _normCityKey: the
+// letters alone), so the copies hold them folded, as lookup keys that are
+// never shown, at half the size: FAR_CITY is the page's own
+// FIDS_SHARED_CITY (the boards' CITY, with FAR_CITY_FIRST put first, where
+// two codes share a name and the boards read the other one first: TENERIFE
+// is TFN on the boards); FAR_AP_FOLDED holds each airport's name of AP as
+// _fold reads it, in small letters, a low line for each space (FAR_AP puts
+// the spaces back); FAR_CITY_FRENCH (CITY_FR) and FAR_AP_LIST hold the
+// letters of each name, a slash between a name and its second name, as
+// _normCityKey reads them.
+const FAR_CITY_FIRST=['TFN'];
+const FAR_CITY=(function(){
+  const S=(typeof window!=='undefined'&&window.FIDS_SHARED_CITY)||{}, o={};
+  for(const c of FAR_CITY_FIRST)if(Object.prototype.hasOwnProperty.call(S,c))o[c]=S[c];
+  for(const c of Object.keys(S))if(!Object.prototype.hasOwnProperty.call(o,c))o[c]=S[c];
+  return o;
+})();
+const FAR_CITY_FRENCH={
+  YYZ:'toronto', YUL:'montreal', YVR:'vancouver', YHU:'montreal', YYC:'calgary', YEG:'edmonton', YOW:'ottawa', YQM:'moncton', YHZ:'halifax', YQB:'quebec',
+  YWG:'winnipeg', YXE:'saskatoon', YYJ:'victoria', YXX:'abbotsford', YDF:'deerlake', YYR:'goosebay', YQX:'gander', YSJ:'saintjohn', YYT:'stjohns', YZR:'sarnia',
+  YQG:'windsor', YXU:'london', YYG:'charlottetown', YFC:'fredericton', YQY:'sydney', YBG:'bagotville', YGP:'gaspe', YUY:'rouynnoranda', YMT:'chibougamau', YZT:'porthardy',
+  YYF:'penticton', YXT:'terrace', YPR:'princerupert', YYD:'smithers', YDQ:'dawsoncreek', YXS:'princegeorge', YKA:'kamloops', YLW:'kelowna', YBL:'campbellriver', YCD:'nanaimo',
+  YAZ:'tofino', YZF:'yellowknife', YXY:'whitehorse', YFB:'iqaluit', YMM:'fortmcmurray', YQR:'regina', YTH:'thompson', YQL:'lethbridge', YQF:'reddeer', YAM:'saultsaintemarie',
+  YSB:'sudbury', YYB:'northbay', YTS:'timmins', YVO:'valdor', YGL:'lagrande', YPX:'puvirnituq', YVP:'kuujjuaq', YZG:'salluit', YKU:'chisasibi', YGR:'ilesdelamadeleine',
+  YBC:'baiecomeau', YRI:'riviereduloup', YTZ:'toronto', YHM:'hamilton', YKF:'kitchener', YGK:'kingston', YPQ:'peterborough', YQK:'kenora', YAG:'fortfrances', YMU:'musselwhite',
+  KM8:'musselwhite', YXL:'siouxlookout', YNS:'nemiscau', YKQ:'waskaganish', YSY:'sachsharbour', YQC:'quaqtaq', YPH:'inukjuak', YLC:'kimmirut', YWB:'kangiqsujuaq', YUD:'umiujaq',
+  YMX:'mirabel', YYN:'swiftcurrent', YXH:'medicinehat', JFK:'newyork', LGA:'newyork', EWR:'newark', BOS:'boston', LAX:'losangeles', ORD:'chicago', ATL:'atlanta',
+  MIA:'miami', DFW:'dallas/fortworth', DEN:'denver', SEA:'seattle', LAS:'lasvegas', PHX:'phoenix', SFO:'sanfrancisco', IAD:'washington', DCA:'washington', DTW:'detroit',
+  MSP:'minneapolis', CLT:'charlotte', IAH:'houston', MCO:'orlando', TPA:'tampa', FLL:'fortlauderdale', PBI:'westpalmbeach', DJT:'westpalmbeach', PHL:'philadelphie', BWI:'baltimore',
+  RDU:'raleigh', BNA:'nashville', AUS:'austin', SAN:'sandiego', PDX:'portland', SLC:'saltlakecity', HNL:'honolulu', OGG:'maui', MSY:'lanouvelleorleans', BUF:'buffalo',
+  ROC:'rochester', PWM:'portland', BGR:'bangor', BTV:'burlington', PLS:'providenciales', MEX:'mexico', CUN:'cancun', PVR:'puertovallarta', SJD:'loscabos', GDL:'guadalajara',
+  ZIH:'ixtapa', HUX:'huatulco', MZT:'mazatlan', MID:'merida', PUJ:'puntacana', MBJ:'montegobay', NAS:'nassau', GCM:'grandcaiman', AUA:'aruba', CUR:'curacao',
+  SXM:'saintmartin', SJU:'sanjuan', STT:'saintthomas', BGI:'barbade', UVF:'saintelucie', POS:'portofspain', GND:'grenada', ANU:'antigua', TAB:'tobago', HAV:'lahavane',
+  VRA:'varadero', HOG:'holguin', CCC:'cayococo', BDA:'bermudes', KIN:'kingston', SDQ:'saintdomingue', FDF:'fortdefrance', PTP:'pointeapitre', SBH:'saintbarth', SKB:'saintkitts',
+  DOM:'dominique', GEO:'georgetown', RTB:'roatan', GUA:'guatemala', SAP:'sanpedrosula', SJO:'sanjose', LIR:'liberia', BZE:'belize', PTY:'panamacity', GRU:'saopaulo',
+  GIG:'riodejaneiro', EZE:'buenosaires', SCL:'santiago', BOG:'bogota', LIM:'lima', LPB:'lapaz', UIO:'quito', MVD:'montevideo', CTG:'carthagene', MDE:'medellin',
+  GYE:'guayaquil', LHR:'londres', LGW:'londres', STN:'londres', LTN:'londres', CDG:'paris', ORY:'paris', FRA:'frankfurt', MUC:'munich', AMS:'amsterdam',
+  DUB:'dublin', MAD:'madrid', BCN:'barcelone', FCO:'rome', MXP:'milan', LIN:'milan', VCE:'venise', IST:'istanbul', VIE:'vienne', ZRH:'zurich',
+  CPH:'copenhague', ARN:'stockholm', OSL:'oslo', HEL:'helsinki', WAW:'varsovie', PRG:'prague', BUD:'budapest', BRU:'bruxelles', LIS:'lisbonne', OPO:'porto',
+  ATH:'athenes', EDI:'edimbourg', GLA:'glasgow', MAN:'manchester', BHX:'birmingham', NCE:'nice', LYS:'lyon', TLS:'toulouse', GVA:'geneve', BSL:'bale',
+  DUS:'dusseldorf', HAM:'hamburg', BER:'berlin', KEF:'reykjavik', SNN:'shannon', BFS:'belfast', AGP:'malaga', PMI:'palma', TFS:'tenerife', LPA:'laspalmas',
+  FAO:'faro', SPU:'split', DBV:'dubrovnik', CFU:'corfu', HER:'heraklion', RHO:'rhodes', SKG:'thessalonique', DXB:'dubai', DOH:'doha', AUH:'abudhabi',
+  BAH:'bahrein', RUH:'riyad', JED:'djeddah', AMM:'amman', TLV:'telaviv', CAI:'lecaire', CMN:'casablanca', ADD:'addisabeba', NBO:'nairobi', JNB:'johannesburg',
+  CPT:'lecap', LOS:'lagos', ACC:'accra', ALG:'alger', TUN:'tunis', NRT:'tokyo', HND:'tokyo', ICN:'seoul', HKG:'hongkong', SIN:'singapour',
+  BKK:'bangkok', SYD:'sydney', MEL:'melbourne', BNE:'brisbane', AKL:'auckland', PEK:'beijing', PVG:'shanghai', TPE:'taipei', MNL:'manille', KUL:'kualalumpur',
+  CGK:'jakarta', DEL:'newdelhi', BOM:'mumbai', BLR:'bangalore', MAA:'chennai', CEB:'cebu', DPS:'bali', KIX:'osaka', KWI:'koweit', LCY:'londres',
+  SAW:'istanbul', TIJ:'tijuana', MTY:'monterrey', CZM:'cozumel', YQT:'thunderbay', YQU:'grandeprairie', YEV:'inuvik', YRT:'rankininlet', YCB:'baiedecambridge', YDA:'dawsoncity',
+  YOC:'oldcrow', YHY:'hayriver', YSM:'fortsmith', ABE:'allentown', ABI:'abilene', ABL:'ambler', ABQ:'albuquerque', ABR:'aberdeen', ABY:'albany', ACK:'nantucket',
+  ACT:'waco', ACV:'arcata', ACY:'atlanticcity', ADK:'adak', ADQ:'kodiak', AET:'allakaket', AEX:'alexandria', AGN:'angoon', AGS:'augusta', AIA:'alliance',
+  AIN:'wainwright', AKB:'atka', AKI:'akiak', AKK:'akhiok', AKN:'kingsalmon', AKP:'anaktuvukpass', ALB:'albany', ALO:'waterloo', ALS:'alamosa', ALW:'wallawalla',
+  ALZ:'lazybay', AMA:'amarillo', ANC:'anchorage', ANI:'aniak', ANV:'anvik', AOO:'altoona', AOS:'amookbay', APN:'alpena', ARC:'arcticvillage', ART:'watertown',
+  ASE:'aspen', ATK:'atqasuk', ATT:'atmautluak', ATW:'appleton', ATY:'watertown', AUG:'augusta', AUK:'alakanuk', AVL:'asheville', AVP:'wilkesbarre', AZA:'phoenix',
+  AZO:'kalamazoo', BDL:'hartford', BED:'bedford', BET:'bethel', BFD:'bradford', BFF:'scottsbluff', BFI:'seattle', BFL:'bakersfield', BGM:'binghamton', BHB:'barharbor',
+  BHM:'birmingham', BID:'blockisland', BIH:'bishop', BIL:'billings', BIS:'bismarck', BJC:'denver', BKC:'buckland', BKF:'katmainationalpark', BKG:'branson', BKW:'beckley',
+  BLD:'bouldercity', BLI:'bellingham', BLV:'belleville', BMI:'bloomington', BOI:'boise', BPT:'beaumont', BQK:'brunswick', BRD:'brainerd', BRL:'burlington', BRO:'brownsville',
+  BRW:'utqiagvik', BTI:'barterisland', BTM:'butte', BTR:'batonrouge', BTT:'bettles', BUR:'burbank', BYW:'blakelyisland', BZN:'bozeman', CAE:'columbia', CAK:'akron',
+  CCR:'concord', CDB:'coldbay', CDC:'cedarcity', CDR:'chadron', CDV:'cordova', CEC:'crescentcity', CEM:'central', CEZ:'cortez', CGA:'craig', CGI:'capegirardeau',
+  CHA:'chattanooga', CHO:'charlottesville', CHS:'charleston', CHU:'chuathbaluk', CID:'cedarrapids', CIK:'chalkyitsik', CIU:'saultstemariemi', CKB:'bridgeport', CKD:'crookedcreek', CKX:'chicken',
+  CLD:'carlsbad', CLE:'cleveland', CLL:'collegestation', CLP:'clarkspoint', CMH:'columbus', CMI:'champaign', CMX:'hancock', CNM:'carlsbad', CNY:'moab', COD:'cody',
+  COS:'coloradosprings', COU:'columbia', CPR:'casper', CRP:'corpuschristi', CRW:'charleston', CSG:'columbus', CVG:'cincinnati', CVN:'clovis', CWA:'mosinee', CWS:'centerisland',
+  CYF:'chefornak', CYM:'chatham', CYS:'cheyenne', CYT:'yakataga', DAB:'daytonabeach', DAL:'dallas', DAY:'dayton', DBQ:'dubuque', DDC:'dodgecity', DEC:'decatur',
+  DHB:'deerharbor', DHN:'dothan', DIK:'dickinson', DIO:'diomede', DLG:'dillingham', DLH:'duluth', DOV:'dover', DRG:'deering', DRO:'durango', DSI:'destin',
+  DSM:'desmoines', DTR:'decatur', DUJ:'dubois', DUT:'unalaska', DVL:'devilslake', EAA:'eagle', EAR:'kearney', EAT:'wenatchee', EAU:'eauclaire', ECP:'panamacitybeach',
+  EDA:'ednabay', EEK:'eek', EGE:'eaglevail', EGX:'egegik', EKO:'elko', ELD:'eldorado', ELI:'elim', ELM:'elmira', ELP:'elpaso', ELV:'elfincove',
+  EMK:'emmonak', ENA:'kenai', ERI:'erie', ESC:'escanaba', ESD:'eastsound', EUG:'eugene', EVV:'evansville', EWB:'newbedford', EWN:'newbern', EXI:'excursioninlet',
+  EYW:'keywest', FAI:'fairbanks', FAR:'fargo', FAT:'fresno', FAY:'fayetteville', FBS:'fridayharbor', FCA:'kalispell', FLG:'flagstaff', FLO:'florence', FNR:'funterbay',
+  FNT:'flint', FOD:'fortdodge', FRD:'fridayharbor', FSD:'siouxfalls', FSM:'fortsmith', FTW:'fortworth', FWA:'fortwayne', FYU:'fortyukon', GAL:'galena', GAM:'gambell',
+  GCC:'gillette', GCK:'gardencity', GCN:'grandcanyon', GDV:'glendive', GEG:'spokane', GFK:'grandforks', GGG:'longview', GGW:'glasgow', GJT:'grandjunction', GKN:'gulkana',
+  GLH:'greenville', GLV:'golovin', GNU:'goodnews', GNV:'gainesville', GPT:'gulfport', GRB:'greenbay', GRI:'grandisland', GRK:'fortcavazos', GRR:'grandrapids', GSO:'greensboro',
+  GSP:'greenville', GST:'gustavus', GTF:'greatfalls', GTR:'columbus', GUC:'gunnison', GUP:'gallup', GYY:'gary', HCR:'holycross', HDN:'hayden', HGR:'hagerstown',
+  HHH:'hiltonheadisland', HHR:'hawthorne', HIB:'hibbing', HII:'lakehavasucity', HLN:'helena', HNH:'hoonah', HNM:'hana', HNS:'haines', HOB:'hobbs', HOM:'homer',
+  HOT:'hotsprings', HOU:'houston', HPB:'hooperbay', HPN:'whiteplains', HRL:'harlingen', HRO:'harrison', HSL:'huslia', HSV:'huntsville', HTS:'huntington', HUS:'hughes',
+  HVN:'newhaven', HVR:'havre', HYA:'hyannis', HYG:'hydaburg', HYL:'hollis', HYS:'hays', IAG:'niagarafalls', IAN:'kiana', ICT:'wichita', IDA:'idahofalls',
+  IGG:'igiugig', IKO:'nikolski', ILG:'wilmington', ILI:'iliamna', ILM:'wilmington', IMT:'ironmountain', IND:'indianapolis', INL:'internationalfalls', IPL:'imperial', IPT:'williamsport',
+  IRC:'circle', IRK:'kirksville', ISP:'longisland', ITH:'ithaca', ITO:'hilo', IWD:'ironwood', JAC:'jacksonhole', JAN:'jackson', JAX:'jacksonville', JBR:'jonesboro',
+  JHM:'lahaina', JLN:'joplin', JMS:'jamestown', JNU:'juneau', JRA:'newyork', JST:'johnstown', KAE:'kake', KAL:'kaltag', KBC:'birchcreek', KCC:'coffmancove',
+  KCG:'chignik', KCQ:'chigniklake', KEB:'nanwalek', KEH:'kenmore', KFP:'falsepass', KGK:'koliganek', KGX:'grayling', KKA:'koyuk', KKB:'kitoibay', KKH:'kongiganak',
+  KKI:'akiachak', KLG:'kalskag', KLN:'larsenbay', KLW:'klawock', KMO:'manokotak', KMY:'moserbay', KNK:'kokhanok', KNW:'newstuyahok', KOA:'kona', KOT:'kotlik',
+  KOY:'olgabay', KOZ:'ouzinkie', KPB:'pointbaker', KPN:'kipnuk', KPR:'portwilliams', KPV:'perryville', KPY:'portbailey', KQA:'akutan', KSM:'stmarys', KTB:'thornebay',
+  KTN:'ketchikan', KTS:'brevigmission', KUK:'kasigluk', KVC:'kingcove', KVL:'kivalina', KWK:'kwigillingok', KWN:'quinhagak', KWP:'westpoint', KWT:'kwethluk', KXA:'kasaan',
+  KYK:'karluk', KYU:'koyukuk', KZB:'zacharbay', LAF:'westlafayette', LAL:'lakeland', LAN:'lansing', LAR:'laramie', LAW:'lawton', LBB:'lubbock', LBE:'latrobe',
+  LBF:'northplatte', LBL:'liberal', LCH:'lakecharles', LCK:'columbus', LEB:'lebanon', LEX:'lexington', LFT:'lafayette', LGB:'longbeach', LIH:'lihue', LIT:'littlerock',
+  LKE:'seattle', LMA:'minchumina', LNK:'lincoln', LNS:'lancaster', LNY:'lanaicity', LPS:'lopez', LRD:'laredo', LRU:'lascruces', LSE:'lacrosse', LUK:'cincinnati',
+  LUP:'kalaupapa', LUR:'capelisburne', LWB:'lewisburg', LWS:'lewiston', LYH:'lynchburg', MAF:'midland', MBL:'manistee', MBS:'saginaw', MCE:'merced', MCG:'mcgrath',
+  MCI:'kansascity', MCK:'mccook', MCN:'macon', MCW:'masoncity', MDT:'harrisburg', MDW:'chicago', MEI:'meridian', MEM:'memphis', MFE:'mcallen', MFR:'medford',
+  MGC:'michigancity', MGM:'montgomery', MGW:'morgantown', MHK:'manhattan', MHT:'manchester', MKE:'milwaukee', MKG:'muskegon', MKK:'kaunakakai', MKL:'jackson', MLB:'melbourne',
+  MLI:'moline', MLL:'marshall', MLU:'monroe', MLY:'manleyhotsprings', MMH:'mammothlakes', MNT:'minto', MOB:'mobile', MOT:'minot', MOU:'mountainvillage', MQT:'marquette',
+  MRI:'anchorage', MRY:'monterey', MSL:'muscleshoals', MSN:'madison', MSO:'missoula', MSS:'massena', MTJ:'montrose', MTM:'metlakatla', MTP:'montauk', MUE:'waimea',
+  MVY:'marthasvineyard', MWA:'marion', MWL:'mineralwells', MYK:'maycreek', MYL:'mccall', MYR:'myrtlebeach', MYU:'mekoryuk', NCN:'chenega', NIB:'nikolai', NKI:'tuxekanisland',
+  NLG:'nelsonlagoon', NME:'nightmute', NPT:'newport', NUI:'nuiqsut', NUL:'nulato', NUP:'nunapitchuk', NYS:'newyork', OAJ:'richlands', OAK:'oakland', OBU:'kobuk',
+  OCE:'oceancity', OGD:'ogden', OGS:'ogdensburg', OKC:'oklahomacity', OLF:'wolfpoint', OLH:'oldharbor', OLM:'olympia', OMA:'omaha', OME:'nome', ONT:'ontario',
+  OOK:'toksookbay', OPF:'miami', ORF:'norfolk', ORH:'worcester', ORI:'portlions', ORT:'northway', ORV:'noorvik', OTH:'northbend', OTS:'anacortes', OTZ:'kotzebue',
+  OWB:'owensboro', PAE:'everett', PAH:'paducah', PBG:'plattsburgh', PDB:'pedrobay', PDK:'atlanta', PDT:'pendleton', PEC:'pelican', PGA:'page', PGD:'puntagorda',
+  PGM:'portgraham', PGV:'greenville', PHF:'newportnews', PHO:'pointhope', PIA:'peoria', PIB:'hattiesburg', PIE:'stpete', PIH:'pocatello', PIP:'pilotpoint', PIR:'pierre',
+  PIT:'pittsburgh', PIZ:'pointlay', PKA:'napaskiak', PKB:'parkersburg', PLN:'pellston', PNS:'pensacola', PPV:'portprotection', PQI:'presqueisle', PQS:'pilotstation', PRC:'prescott',
+  PSC:'tricities', PSG:'petersburg', PSM:'portsmouth', PSP:'palmsprings', PTA:'portalsworth', PTD:'portalexander', PTH:'portheiden', PTU:'platinum', PUB:'pueblo', PUW:'pullman',
+  PVD:'providence', PVU:'provo', RAP:'rapidcity', RBY:'ruby', RCE:'rocheharbor', RDD:'redding', RDM:'redmond', RDV:'reddevil', RFD:'rockford', RHI:'rhinelander',
+  RIC:'richmond', RIW:'riverton', RKD:'rockland', RKS:'rocksprings', RMP:'rampart', RNO:'reno', ROA:'roanoke', ROW:'roswell', RSH:'russianmission', RSJ:'rosario',
+  RST:'rochester', RSW:'fortmyers', RUT:'rutland', SAF:'santafe', SAT:'sanantonio', SAV:'savannah', SBA:'santabarbara', SBD:'sanbernardino', SBN:'southbend', SBP:'sanluisobispo',
+  SBY:'salisbury', SCC:'deadhorse', SCE:'statecollege', SCK:'stockton', SCM:'scammonbay', SDF:'louisville', SDP:'sandpoint', SDY:'sidney', SFB:'orlando', SGF:'springfield',
+  SGU:'stgeorge', SGY:'skagway', SHD:'weyerscave', SHG:'shungnak', SHH:'shishmaref', SHR:'sheridan', SHV:'shreveport', SIT:'sitka', SJC:'sanjose', SJT:'sanangelo',
+  SKK:'shaktoolik', SLE:'salem', SLK:'saranaclake', SLN:'salina', SLQ:'sleetmute', SMF:'sacramento', SMK:'stmichael', SMN:'salmon', SMX:'santamaria', SNA:'orangecounty',
+  SNP:'stpaulisland', SOV:'seldovia', SOW:'showlow', SPI:'springfield', SPS:'wichitafalls', SQL:'sancarlos', SRQ:'sarasota', SRV:'stonyriver', SSW:'fridayharbor', STC:'saintcloud',
+  STG:'stgeorge', STL:'stlouis', STS:'santarosa', SUN:'sunvalley', SUX:'siouxcity', SVA:'savoonga', SVC:'silvercity', SVS:'stevensvillage', SWF:'newburgh', SWO:'stillwater',
+  SXP:'nunamiqua', SYB:'sealbay', SYR:'syracuse', TAL:'tanana', TBN:'fortleonardwood', TCT:'takotna', TEB:'teterboro', TEK:'tatitlek', TEX:'telluride', TIW:'tacoma',
+  TKE:'tenakeesprings', TKF:'truckee', TKJ:'tok', TLA:'teller', TLH:'tallahassee', TLT:'tuluksak', TNC:'tincity', TNK:'tununak', TOG:'togiakvillage', TOL:'toledo',
+  TRI:'tricities', TSM:'taos', TSS:'newyork', TTN:'trenton', TUL:'tulsa', TUP:'tupelo', TUS:'tucson', TVC:'traversecity', TVF:'thiefriverfalls', TWA:'twinhills',
+  TWF:'twinfalls', TXK:'texarkana', TYR:'tyler', TYS:'knoxville', UGI:'sanjuan', UIN:'quincy', UNK:'unalakleet', USA:'concord', UST:'staugustine', UTO:'utopiacreek',
+  VAK:'chevak', VCT:'victoria', VDZ:'valdez', VEE:'venetie', VEL:'vernal', VLD:'valdosta', VPS:'destin', VRB:'verobeach', WAA:'wales', WBB:'stebbins',
+  WBQ:'beaver', WDN:'eastsound', WFB:'ketchikan', WHD:'hyder', WKK:'aleknagik', WLK:'selawik', WMO:'whitemountain', WNA:'napakiak', WRG:'wrangell', WSN:'southnaknek',
+  WST:'westerly', WSX:'westsound', WTK:'noatak', WTL:'tuntutuliak', WWP:'whalepass', WWT:'mertarvik', WYS:'westyellowstone', XNA:'bentonville', XWA:'williston', YAK:'yakutat',
+  YKM:'yakima', YUM:'yuma', BQN:'aguadilla', STI:'santiago', AAC:'elarish', AAL:'aalborg', AAN:'alain', AAR:'aarhus', AAT:'altay', AAX:'araxa',
+  ABS:'abusimbel', ABT:'albaha', ABX:'albury', ABZ:'aberdeen', ACA:'acapulco', ACE:'lanzarote', ACH:'stgallen', ACX:'xingyi', ADA:'seyhan', ADB:'izmir',
+  ADF:'adiyaman', ADL:'adelaide', ADZ:'sanandres', AEB:'baise', AEP:'buenosaires', AES:'alesund', AEY:'akureyri', AFA:'sanrafael', AFL:'altafloresta', AGA:'agadir',
+  AGH:'angelholm', AGR:'agra', AGU:'aguascalientes', AGX:'agatti', AHA:'ambikapur', AHB:'abha', AHO:'alghero', AJA:'ajaccio', AJF:'aljawf', AJI:'agri',
+  AJL:'aizawl', AJR:'arvidsjaur', AJU:'aracaju', AKJ:'asahikawa', AKU:'aksu', ALC:'alicante', ALF:'alta', ALH:'albany', AMD:'ahmedabad', ANF:'antofagasta',
+  ANR:'antwerp', ANX:'andenes', AOE:'eskisehir', AOG:'anshan', AOI:'falconaramarittima', AOJ:'aomori', AOK:'karpathosisland', APO:'carepa', AQA:'araraquara', AQG:'anqing',
+  AQI:'qaisumah', AQP:'arequipa', ARI:'arica', ARM:'armidale', ARU:'aracatuba', ASD:'androstown', ASJ:'amami', ASP:'alicesprings', ASR:'kayseri', ASW:'aswan',
+  ATC:'arthurstown', ATM:'altamira', ATQ:'amritsar', ATZ:'asyut', AUC:'arauca', AUR:'aurillac', AUX:'araguaina', AVA:'anshun', AVN:'avignon', AVV:'geelong',
+  AXD:'alexandroupolis', AXF:'bayanhot', AXJ:'amakusa', AXM:'armenia', AXP:'springpoint', AXT:'akita', AYJ:'faizabad', AYP:'ayacucho', AYQ:'yulara', AYT:'antalya',
+  AZS:'samana', BAL:'batman', BAQ:'barranquilla', BAR:'qionghai', BAV:'baotou', BBA:'balmaceda', BBI:'bhubaneswar', BCA:'baracoa', BCI:'barcaldine', BDB:'bundaberg',
+  BDQ:'vadodara', BDS:'brindisi', BDU:'malselv', BEB:'benbecula', BEK:'bareilly', BEL:'belem', BEM:'benimellal', BES:'brest', BEU:'bedourie', BFJ:'bijie',
+  BFN:'bloemfontein', BFV:'buriram', BFY:'bengbu', BGA:'bucaramanga', BGC:'braganca', BGO:'bergen', BGY:'bergame', BHD:'belfast', BHE:'blenheim', BHH:'bisha',
+  BHI:'bahiablanca', BHJ:'bhuj', BHO:'bhopal', BHQ:'brokenhill', BHS:'bathurst', BHU:'bhavnagar', BHY:'beihai', BIA:'bastia', BIM:'southbimini', BIO:'bilbao',
+  BIQ:'biarritz', BJF:'batsfjord', BJV:'bodrum', BJX:'silao', BJZ:'badajoz', BKQ:'blackall', BLE:'borlange', BLL:'billund', BLQ:'bologna', BMA:'stockholm',
+  BME:'broome', BNK:'ballina', BNN:'brnny', BOC:'islacolon', BOD:'bordeaux', BOH:'bournemouth', BOO:'bod', BPE:'qinhuangdao', BPL:'bole', BPS:'portoseguro',
+  BPX:'bangda', BQL:'boulia', BRC:'sancarlosdebariloche', BRE:'bremen', BRI:'bari', BRK:'bourke', BRN:'bern', BRQ:'brno', BRR:'barra', BRS:'bristol',
+  BRX:'barahona', BSB:'brasilia', BSC:'bahiasolano', BSD:'baoshan', BUN:'buenaventura', BVA:'beauvais', BVB:'boavista', BVE:'brive', BVG:'berlevag', BVH:'vilhena',
+  BVI:'birdsville', BWT:'burnie', BYM:'bayamo', BZG:'bydgoszcz', BZI:'balikesir', BZO:'bolzano', BZR:'beziers', BZX:'bazhong', CAC:'cascavel', CAG:'cagliari',
+  CAL:'campbeltown', CAN:'guangzhou', CAT:'cascais', CAW:'camposdosgoytacazes', CAZ:'cobar', CBR:'canberra', CCE:'newcairo', CCF:'carcassonne', CCJ:'calicut', CCM:'criciuma',
+  CCP:'concepcion', CCU:'kolkata', CCZ:'chubcay', CDE:'chengde', CDP:'kadapa', CDT:'castellondelaplana', CED:'ceduna', CEI:'chiangrai', CEN:'ciudadobregon', CFE:'clermontferrand',
+  CFG:'cienfuegos', CFN:'donegal', CFR:'caen', CFS:'coffsharbour', CGB:'cuiaba', CGD:'changde', CGH:'saopaulo', CGN:'cologne', CGO:'zhengzhou', CGQ:'changchun',
+  CGR:'campogrande', CHC:'christchurch', CHG:'chaoyang', CHH:'chachapoyas', CHM:'chimbote', CHQ:'lacanee', CHT:'chathamislands', CHX:'changuinola', CIA:'rome', CIF:'chifeng',
+  CIX:'chiclayo', CIY:'comiso', CJA:'cajamarca', CJB:'coimbatore', CJC:'calama', CJJ:'cheongju', CJM:'chumphon', CJS:'ciudadjuarez', CJU:'jejucity', CKG:'chongqing',
+  CKS:'parauapebas', CKZ:'canakkale', CLO:'cali', CLQ:'colima', CLY:'calvi', CMA:'cunnamulla', CME:'ciudaddelcarmen', CMF:'chambery', CMG:'corumba', CMW:'camaguey',
+  CNB:'coonamble', CNF:'belohorizonte', CNJ:'cloncurry', CNN:'kannur', CNQ:'corrientes', CNS:'cairns', CNX:'chiangmai', COK:'kochi', COR:'cordoba', COV:'tarsus',
+  CPC:'sanmartindelosandes', CPD:'cooberpedy', CPE:'campeche', CPO:'copiapo', CPV:'campinagrande', CPX:'culebra', CQW:'wulong', CRD:'comodororivadavia', CRI:'colonelhill', CRL:'charleroi',
+  CRV:'isoladicaporizzuto', CSW:'cabosanlucas', CSX:'changsha', CTA:'catania', CTC:'catamarca', CTD:'chitre', CTL:'charleville', CTM:'chetumal', CTN:'cooktown', CTS:'sapporo',
+  CTU:'chengdu', CUC:'cucuta', CUF:'levaldigi', CUL:'culiacan', CUQ:'coen', CUU:'chihuahua', CUZ:'cusco', CVM:'ciudadvictoria', CVQ:'carnarvon', CWB:'curitiba',
+  CWJ:'lincang', CWL:'cardiff', CXJ:'caxiasdosul', CYB:'caymanbrac', CYO:'cayolargodelsur', CZS:'cruzeirodosul', CZU:'corozal', CZX:'changzhou', DAT:'datong', DAV:'david',
+  DBB:'elalamein', DBC:'baicheng', DBO:'dubbo', DBR:'darbhanga', DCM:'castres', DCY:'garze', DDG:'dandong', DDR:'xigaze', DEB:'debrecen', DED:'dehradun',
+  DGO:'durango', DHM:'kangra', DIA:'doha', DIB:'dibrugarh', DIG:'diqing', DIJ:'dijon', DIY:'diyarbakir', DLC:'dalian', DLE:'dole', DLM:'dalaman',
+  DLU:'dali', DMK:'bangkok', DMM:'addammam', DMU:'dimapur', DND:'dundee', DNH:'dunhuang', DNR:'dinard', DNZ:'denizli', DOL:'deauville', DOY:'dongying',
+  DPO:'devonport', DRS:'dresden', DRW:'darwin', DSN:'ordos', DTM:'dortmund', DTU:'heihe', DUD:'dunedin', DUR:'durban', DWC:'dubai', DWD:'dawadmi',
+  DYG:'zhangjiajie', DZH:'dazhou', EAM:'najran', EAS:'saintsebastien', EBA:'camponellelba', EBJ:'esbjerg', EDO:'edremit', EFL:'kefalliniaisland', EGC:'bergerac', EGS:'egilsstair',
+  EHU:'ezhou', EIN:'eindhoven', EJA:'barrancabermeja', EJH:'alwajh', ELC:'elchoisland', ELH:'eleuthera', ELQ:'qassim', ELS:'eastlondon', EMA:'eastmidlands', EMD:'emerald',
+  ENF:'enontekio', ENH:'enshi', ENY:'yanan', EOH:'medellin', EOI:'eday', EPR:'esperance', EQS:'esquel', ERC:'erzincan', ERF:'erfurt', ERH:'errachidia',
+  ERL:'erenhot', ERZ:'erzurum', ESB:'ankara', ESR:'elsalvador', ESU:'essaouira', ETM:'eilat', ETZ:'metz', EVE:'evenes', EXT:'exeter', EYP:'yopal',
+  EZS:'elazig', FCN:'cuxhaven', FDH:'friedrichshafen', FEC:'feiradesantana', FEN:'fernandodenoronha', FEZ:'saiss', FIZ:'fitzroycrossing', FJR:'fujairah', FKB:'karlsruhe', FKS:'sukagawa',
+  FLA:'florencia', FLN:'florianopolis', FLR:'firenze', FLW:'santacruzdasflores', FMA:'formosa', FMM:'memmingen', FMO:'munster', FNC:'funchal', FNI:'nimes', FOC:'fuzhou',
+  FOG:'foggia', FON:'lafortuna', FOR:'fortaleza', FPO:'freeport', FRL:'forli', FRO:'flor', FRS:'sanbenito', FSC:'figari', FSZ:'shizuoka', FTE:'elcalafate',
+  FUE:'fuerteventura', FUG:'fuyang', FUJ:'goto', FUK:'fukuoka', FUO:'foshan', FYJ:'fuyuan', FYN:'fuyun', GAJ:'yamagata', GAU:'guwahati', GAY:'gaya',
+  GDB:'gondia', GDN:'gdansk', GEL:'santoangelo', GER:'nuevagerona', GET:'geraldton', GEV:'gallivare', GFF:'griffith', GGT:'exuma', GHB:'governorsharbour', GIS:'gisborne',
+  GIZ:'jizan', GLF:'golfito', GLT:'gladstone', GMP:'seoul', GMQ:'golog', GNB:'grenoble', GNY:'sanliurfa', GOA:'genova', GOI:'vascodagama', GOP:'gorakhpur',
+  GOQ:'golmud', GOT:'goteborg', GOV:'nhulunbuy', GOX:'mopa', GPA:'patras', GPI:'guapi', GRJ:'george', GRO:'girona', GRQ:'groningen', GRW:'santacruzdagraciosa',
+  GRX:'granada', GRY:'grimsey', GRZ:'graz', GTE:'grooteeylandt', GVR:'governadorvaladares', GWL:'gwalior', GWT:'sylt', GXH:'gannan', GYM:'guaymas', GYN:'goiania',
+  GYS:'guangyuan', GYU:'guyuan', GZP:'gazipasa', GZT:'gaziantep', HAC:'hachijojima', HAD:'halmstad', HAJ:'hannover', HAK:'haikou', HAS:'hail', HAU:'karmy',
+  HBA:'hobart', HBE:'alexandria', HBX:'hubballi', HCJ:'hechi', HCZ:'chenzhou', HDF:'heringsdorf', HDG:'handan', HDS:'hoedspruit', HDY:'hatyai', HEK:'heihe',
+  HET:'hohhot', HFA:'haifa', HFE:'hefei', HFN:'hofn', HFT:'hammerfest', HGH:'hangzhou', HGI:'hollongi', HGN:'maehongson', HHN:'frankfurtammain', HHQ:'huahin',
+  HIA:'huaian', HID:'horn', HIJ:'hiroshima', HIN:'sacheon', HJJ:'huaihua', HJR:'khajuraho', HKD:'hakodate', HKK:'hokitika', HKT:'phuket', HLA:'johannesburg',
+  HLD:'hailar', HLZ:'hamilton', HMB:'suhaj', HMI:'hami', HMO:'hermosillo', HNA:'hanamaki', HOF:'hofuf', HOR:'horta', HOV:'rsta', HPG:'shennongjia',
+  HQL:'tashikuergan', HRB:'harbin', HRG:'hurghada', HSC:'shaoguan', HSG:'saga', HSN:'zhoushan', HSR:'rajkot', HSS:'hisar', HTI:'hamiltonisland', HTN:'hotan',
+  HTT:'mengnai', HTY:'antakya', HUO:'holingol', HUU:'huanuco', HUY:'grimsby', HUZ:'huizhou', HVB:'herveybay', HVG:'honningsvag', HWR:'halwara', HXD:'delingha',
+  HYD:'hyderabad', HYN:'taizhou', HZA:'heze', HZG:'hanzhong', HZH:'liping', IBE:'ibague', IBR:'omitama', IBZ:'ibiza', IDR:'indore', IEG:'zielonagora',
+  IFJ:'isafjorur', IGA:'matthewtown', IGD:'igdir', IGR:'puertoiguazu', IGU:'fozdoiguacu', IKI:'iki', ILD:'lleida', ILQ:'ilo', ILY:'islay', IMF:'imphal',
+  IMP:'imperatriz', INC:'yinchuan', INN:'innsbruck', INV:'inverness', IOA:'ioannina', IOS:'ilheus', IPC:'isladepascua', IPI:'ipiales', IPN:'ipatinga', IQM:'qiemo',
+  IQN:'qingyang', IQQ:'iquique', IQT:'iquitos', IRG:'lockhartriver', IRJ:'larioja', ISA:'mountisa', ISE:'isparta', ISG:'ishigaki', ISK:'nashik', ITB:'itaituba',
+  ITM:'osaka', IVC:'invercargill', IVL:'ivalo', IWJ:'masuda', IWK:'iwakuni', IXA:'agartala', IXB:'siliguri', IXC:'chandigarh', IXD:'allahabad', IXE:'mangaluru',
+  IXG:'belgaum', IXI:'lilabari', IXJ:'jammu', IXK:'keshod', IXL:'leh', IXM:'madurai', IXP:'pathankot', IXR:'ranchi', IXS:'silchar', IXU:'aurangabad',
+  IXY:'kandla', IXZ:'portblair', IZA:'juizdefora', IZO:'izumo', IZT:'ixtepec', JAE:'jaen', JAI:'jaipur', JAU:'jauja', JBQ:'laisabela', JCL:'ceskebudejovice',
+  JDF:'juizdefora', JDH:'jodhpur', JDZ:'jingdezhen', JGA:'jamnagar', JGD:'jiagedaqi', JGN:'jiayuguan', JGS:'jian', JHG:'jinghong', JIC:'jinchang', JIQ:'qianjiang',
+  JJD:'cruz', JJN:'quanzhou', JKG:'jonkoping', JKH:'chiosisland', JLR:'jabalpur', JMJ:'puer', JMK:'mykonos', JMU:'jiamusi', JNG:'jining', JNH:'jiaxing',
+  JNZ:'jinzhou', JOE:'joensuu', JOI:'joinville', JPA:'joaopessoa', JRH:'jorhat', JSA:'jaisalmer', JSH:'sitia', JSI:'skiathos', JSJ:'jiansanjiang', JSO:'sobral',
+  JTC:'bauru', JTR:'santoriniisland', JUJ:'sansalvadordejujuy', JUL:'juliaca', JUZ:'quzhou', JXA:'jixi', JYV:'jyvaskyla', JZH:'ngawa', KAJ:'kajaani', KAO:'kuusamo',
+  KAT:'kaitaia', KBV:'krabi', KCM:'kahramanmaras', KCZ:'nankoku', KEM:'kemi', KGC:'kingscote', KGI:'kalgoorlie', KGS:'kosisland', KGT:'garze', KHG:'kashgar',
+  KHN:'nanchang', KIJ:'niigata', KIM:'kimberley', KIR:'kerry', KJB:'kurnool', KJH:'kaili', KJI:'burqin', KKC:'khonkaen', KKE:'kerikeri', KKJ:'kitakyushu',
+  KKN:'kirkenes', KKX:'kikai', KLH:'kolhapur', KLR:'kalmar', KLU:'klagenfurtamworthersee', KLV:'karlovyvary', KLX:'kalamata', KMC:'kingkhaledmilitarycity', KMG:'kunming', KMI:'miyazaki',
+  KMJ:'kumamoto', KMQ:'kanazawa', KNS:'kingisland', KNU:'kanpur', KNX:'kununurra', KOI:'kirkwall', KOJ:'kagoshima', KOK:'kokkola', KOP:'nakhonphanom', KPO:'pohang',
+  KQH:'ajmer', KRF:'kramfors', KRK:'cracovie', KRL:'korla', KRN:'kiruna', KRP:'karup', KRS:'kristiansand', KSD:'karlstad', KSF:'cassel', KSU:'kvernberget',
+  KSY:'kars', KTA:'karratha', KTD:'kitadaitojima', KTP:'tinsonpen', KTT:'kittila', KTW:'katowice', KUH:'kushiro', KUM:'yakushima', KUO:'kuopio', KUU:'kullu',
+  KUV:'gunsan', KVA:'kavala', KWE:'guiyang', KWJ:'gwangju', KWL:'guilin', KWM:'kowanyama', KYA:'konya', KZI:'kozani', LAJ:'lages', LAP:'lapaz',
+  LBA:'leeds', LBC:'lubeck', LBG:'paris', LCG:'lacorogne', LCJ:'odz', LCX:'longyan', LDB:'londrina', LDE:'tarbes', LDS:'yichun', LDY:'derry',
+  LEA:'exmouth', LEI:'almeria', LEJ:'leipzig', LEN:'leon', LER:'leinster', LET:'leticia', LEU:'laseudurgell', LFQ:'linfen', LGG:'liege', LGI:'deadmanscay',
+  LHG:'lightningridge', LHS:'lasheras', LHW:'lanzhou', LIG:'limoges', LIL:'lille', LIO:'limon', LJG:'lijiang', LKL:'lakselv', LKN:'leknes', LKO:'lucknow',
+  LLA:'lulea', LLF:'yongzhou', LLV:'luliang', LME:'lemans', LMM:'losmochis', LMP:'lampedusa', LNJ:'lincang', LNL:'longnan', LNO:'leonora', LNZ:'linz',
+  LOE:'loei', LPF:'liupanshui', LPI:'linkoping', LPL:'liverpool', LPP:'lappeenranta', LPT:'lampang', LRE:'longreach', LRH:'larochelle', LRM:'laromana', LRT:'lorient',
+  LSC:'laserena', LSI:'lerwick', LST:'launceston', LSY:'lismore', LTO:'loreto', LTU:'latur', LUG:'lugano', LUM:'dehong', LUQ:'sanluis', LUZ:'lublin',
+  LXA:'shannan', LXR:'luxor', LYA:'luoyang', LYC:'lycksele', LYG:'lianyungang', LYI:'linyi', LYR:'longyearbyen', LZG:'nanchong', LZH:'liuzhou', LZO:'luzhou',
+  LZY:'nyingchi', MAB:'maraba', MAH:'mahon', MAM:'matamoros', MAO:'manaus', MAQ:'maesot', MAZ:'mayaguez', MBD:'mafeking', MBE:'monbetsu', MBW:'melbourne',
+  MCP:'macapa', MCY:'maroochydore', MCZ:'maceio', MDG:'mudanjiang', MDQ:'mardelplata', MDZ:'mendoza', MEB:'essendonfields', MED:'medina', MEH:'mehamn', MGB:'mountgambier',
+  MGF:'maringa', MGH:'margate', MHG:'mannheim', MHH:'marshharbour', MHQ:'mariehamn', MHU:'mounthotham', MIG:'mianyang', MII:'marilia', MIM:'merimbula', MJF:'mosjen',
+  MJK:'denham', MJT:'mytilene', MKR:'meekatharra', MKY:'mackay', MLM:'morelia', MLN:'melilla', MLX:'malatya', MMB:'ozora', MMD:'minamidaito', MME:'darlington',
+  MMG:'mountmagnet', MMJ:'matsumoto', MMX:'malmo', MMY:'miyakojima', MNG:'maningrida', MNX:'manicore', MOC:'montesclaros', MOL:'ar', MOV:'moranbah', MPL:'montpellier',
+  MQL:'mildura', MQM:'mardin', MQN:'moirana', MQP:'mbombela', MRS:'marseille', MRZ:'moree', MSJ:'misawa', MSR:'mus', MST:'maastricht', MTR:'monteria',
+  MTT:'minatitlan', MUH:'marsamatruh', MVF:'mossoro', MVP:'mitu', MWX:'muan', MXL:'mexicali', MXX:'mora', MYA:'moruya', MYE:'miyakejima', MYG:'mayaguana',
+  MYJ:'matsuyama', MYQ:'mysore', MZL:'manizales', MZO:'manzanillo', MZQ:'mkuze', MZS:'moradabad', NAA:'narrabri', NAG:'nagpur', NAP:'napoli', NAT:'natal',
+  NAV:'nevsehir', NAW:'narathiwat', NBS:'baishan', NCL:'newcastle', NCY:'annecy', NDC:'nanded', NDG:'qiqihar', NDR:'alaaroui', NEC:'necochea', NGB:'ningbo',
+  NGO:'nagoya', NGQ:'shiquanhe', NGS:'nagasaki', NKG:'nanjing', NKM:'nagoya', NKT:'sirnak', NLD:'nuevolaredo', NLH:'ninglang', NLT:'xinyuan', NLU:'mexicocity',
+  NMI:'navimumbai', NNG:'nanning', NNT:'nan', NOB:'nicoya', NOC:'knock', NOP:'sinop', NPE:'napier', NPL:'newplymouth', NQN:'neuquen', NQY:'newquay',
+  NRA:'narrandera', NRK:'norrkoping', NRN:'weeze', NRR:'ceiba', NSN:'nelson', NST:'nakhonsithammarat', NTE:'nantes', NTG:'nantong', NTL:'williamtown', NTN:'normanton',
+  NTQ:'wajima', NUE:'nuremberg', NUM:'sharma', NVA:'neiva', NVT:'navegantes', NWI:'norwich', NYO:'nykoping', NZC:'nazca', NZH:'manzhouli', NZL:'zhalantun',
+  OAX:'oaxaca', OBO:'obihiro', OCJ:'boscobel', ODE:'odense', OER:'ornskoldsvik', OGN:'yonaguni', OGU:'ordu', OHE:'mohe', OIM:'izuoshima', OIR:'okushiriisland',
+  OIT:'oita', OKA:'naha', OKD:'sapporo', OKE:'okinoerabu', OKI:'okinoshima', OKJ:'okayama', OKY:'oakey', OLA:'rland', OLB:'olbia', ONJ:'kitaakita',
+  ONQ:'zonguldak', ONX:'colon', OOL:'goldcoast', OOM:'cooma', ORB:'orebro', ORK:'cork', OSD:'ostersund', OSR:'ostrava', OST:'oostende', OUD:'oujda',
+  OUL:'oulu', OVD:'oviedo', OZG:'zagora', OZZ:'ouarzazate', PAB:'bilaspur', PAC:'albrook', PAD:'paderborn', PAT:'patna', PAV:'pauloafonso', PAZ:'pozarica',
+  PBC:'puebla', PBD:'porbandar', PBO:'paraburdoo', PBR:'puertobarrios', PCL:'pucallpa', PCR:'puertocarreno', PDA:'puertoinirida', PDL:'pontadelgada', PDS:'piedrasnegras', PED:'pardubice',
+  PEG:'perugia', PEI:'pereira', PEM:'puertomaldonado', PER:'perth', PET:'pelotas', PEV:'pecs', PFB:'passofundo', PGF:'perpignan', PGH:'pantnagar', PGZ:'pontagrossa',
+  PHB:'parnaiba', PHE:'porthedland', PHS:'phitsanulok', PHW:'phalaborwa', PHY:'phetchabun', PIK:'prestwick', PIS:'poitiers', PIU:'piura', PIX:'picoisland', PJM:'puertojimenez',
+  PKE:'parkes', PKX:'beijing', PLO:'portlincoln', PLZ:'gqeberha', PMC:'puertomontt', PMF:'parma', PMG:'pontapora', PMO:'palermo', PMQ:'peritomoreno', PMR:'palmerstonnorth',
+  PMW:'palmas', PMY:'puertomadryn', PNA:'pamplona', PNL:'pantelleria', PNQ:'pune', PNT:'puertonatales', PNY:'puducherry', PNZ:'petrolina', POA:'portoalegre', POR:'pori',
+  POZ:'poznan', PPB:'presidenteprudente', PPN:'popayan', PPP:'proserpine', PQQ:'portmacquarie', PRA:'parana', PRM:'portimao', PSA:'pisa', PSD:'portsaid', PSE:'ponce',
+  PSO:'pasto', PSR:'pescara', PSS:'posadas', PTG:'polokwane', PTJ:'portland', PUD:'puertodeseado', PUF:'paupyrenees', PUG:'portaugusta', PUQ:'puntaarenas', PUS:'busan',
+  PUU:'puertoasis', PVA:'providencia', PVH:'portovelho', PVK:'preveza', PXM:'puertoescondido', PXO:'vilabaleira', PXR:'surin', PZB:'pietermaritzburg', PZI:'panzhihua', QRO:'queretaro',
+  QSR:'salerno', QSZ:'shache', RAE:'arar', RAH:'rafha', RAK:'marrakech', RAO:'ribeiraopreto', RBA:'rabat', RBR:'riobranco', RCB:'richardsbay', RCH:'riohacha',
+  RDO:'radom', RDP:'durgapur', RDZ:'rodez', REC:'recife', REG:'reggiocalabria', REL:'rawson', RER:'retalhuleu', RES:'resistencia', REU:'reus', REW:'rewa',
+  REX:'reynosa', RGA:'riogrande', RGL:'riogallegos', RHD:'termasderiohondo', RIA:'santamaria', RIS:'rishiri', RIZ:'rizhao', RJA:'rajahmundry', RKE:'roskilde', RKT:'rasalkhaimah',
+  RKV:'reykjavik', RKZ:'xigaze', RLG:'laage', RLK:'bayannur', RMA:'roma', RMF:'marsaalam', RMI:'rimini', RMU:'murcie', RNB:'ronneby', RNJ:'yoron',
+  RNN:'rnne', RNS:'rennes', ROI:'roiet', ROK:'rockhampton', ROO:'rondonopolis', ROS:'rosario', ROT:'rotorua', RPR:'raipur', RQA:'ruoqiangtown', RRJ:'riodejaneiro',
+  RRS:'rros', RSA:'santarosa', RSD:'rocksound', RSI:'hanak', RSU:'yeosu', RTM:'rotterdam', RVK:'rrvik', RVN:'rovaniemi', RZE:'jasionka', RZV:'rize',
+  SAG:'shirdi', SAQ:'androsisland', SCN:'saarbrucken', SCQ:'santiagodecompostela', SCR:'malungsalen', SCU:'santiagodecuba', SDE:'santiagodelestero', SDJ:'sendai', SDL:'sundsvall', SDR:'santander',
+  SDS:'sado', SDU:'riodejaneiro', SDW:'sindhudurg', SEN:'southendonsea', SFN:'santafe', SFT:'skelleftea', SGD:'snderborg', SHA:'shanghai', SHB:'nakashibetsu', SHE:'shenyang',
+  SHI:'miyakojima', SHJ:'sharjah', SHL:'shillong', SHM:'shirahama', SHS:'jingzhou', SHW:'sharurah', SIG:'sanjuan', SIS:'sishen', SJE:'sanjosedelguaviare', SJK:'saojosedoscampos',
+  SJL:'saogabrieldacachoeira', SJP:'saojosedoriopreto', SJW:'shijiazhuang', SJZ:'velas', SKN:'stokmarknes', SLA:'salta', SLM:'salamanca', SLP:'sanluispotosi', SLU:'castries', SLW:'saltillo',
+  SLZ:'saoluis', SMA:'viladoporto', SMI:'samosisland', SML:'stellamaris', SMR:'santamarta', SNB:'milikapiti', SNO:'sakonnakhon', SNR:'saintnazaire', SNU:'santaclara', SOB:'sarmellek',
+  SOJ:'srkjosen', SOU:'southampton', SPC:'lapalma', SPX:'aljiza', SQD:'shangrao', SQJ:'sanming', SRP:'stord', SSA:'salvador', SSH:'sharmelsheikh', SSJ:'sandnessjen',
+  SST:'santateresita', STM:'santarem', STR:'stuttgart', STV:'surat', SUF:'lameziaterme', SVG:'stavanger', SVI:'sanvicentedelcaguan', SVJ:'svolvr', SVL:'savonlinna', SVQ:'seville',
+  SWA:'jieyang', SXB:'strasbourg', SXR:'srinagar', SYO:'shonai', SYQ:'sanjose', SYX:'sanya', SYY:'stornoway', SZF:'samsun', SZG:'salzburg', SZH:'shuozhou',
+  SZK:'skukuza', SZX:'shenzhen', SZY:'olsztyn', SZZ:'szczecin', TAE:'daegu', TAK:'takamatsu', TAM:'ciudadmadero', TAO:'qingdao', TAP:'tapachula', TBI:'catisland',
+  TBP:'tumbes', TBT:'tabatinga', TCA:'tennantcreek', TCB:'treasurecay', TCO:'tumaco', TCP:'taba', TCQ:'tacna', TCZ:'baoshan', TDX:'trat', TEN:'tongren',
+  TEQ:'corlu', TER:'praiadavitoria', TEZ:'tezpur', TFF:'tefe', TFN:'tenerife', TFU:'chengdu', TGO:'tongliao', TGZ:'tuxtlagutierrez', THE:'teresina', THG:'biloela',
+  THN:'trollhattan', THQ:'tianshui', THS:'sukhothai', TIF:'taif', TIR:'tirupati', TIU:'timaru', TJH:'toyooka', TJK:'tokat', TKN:'tokunoshima', TKS:'tokushima',
+  TKU:'turku', TLC:'toluca', TLN:'toulon', TLQ:'turpan', TME:'tame', TMP:'tampere', TMT:'oriximina', TMW:'tamworth', TNA:'jinan', TND:'trinidad',
+  TNE:'tanegashima', TNG:'tangier', TNH:'tonghua', TOS:'troms', TOY:'toyama', TPP:'tarapoto', TPQ:'tepic', TPS:'trapani', TQO:'tulum', TRA:'tarama',
+  TRC:'torreon', TRD:'trondheim', TRE:'tiree', TRF:'sandefjord', TRG:'tauranga', TRN:'turin', TRS:'trieste', TRU:'trujillo', TRV:'thiruvananthapuram', TRZ:'tiruchirappalli',
+  TSF:'treviso', TSJ:'tsushima', TSN:'tianjin', TST:'trang', TSV:'townsville', TTA:'tantan', TTJ:'tottori', TTU:'tetouan', TUC:'sanmigueldetucuman', TUF:'tours',
+  TUI:'turaif', TUO:'taupo', TUR:'tucurui', TUU:'tabuk', TXN:'huangshan', TYF:'torsby', TYL:'talara', TYN:'taiyuan', TZN:'andros', TZX:'trabzon',
+  UAQ:'sanjuan', UBA:'uberaba', UBJ:'ube', UBP:'ubonratchathani', UCB:'ulanqab', UDI:'uberlandia', UDR:'udaipur', UEO:'kumejima', UIB:'quibdo', UKB:'kobe',
+  UKE:'bhawanipatna', ULH:'alula', ULP:'quilpie', UME:'umea', UNN:'ranong', UPN:'uruapan', URC:'urumqi', URG:'uruguaiana', URT:'suratthani', URY:'gurayat',
+  USH:'ushuaia', USM:'nathon', USN:'ulsan', UTH:'udonthani', UTN:'upington', UTP:'rayong', UTT:'mthatha', UYN:'yulin', VAA:'vaasa', VAN:'van',
+  VAW:'vard', VBS:'montichiari', VBY:'visby', VCP:'campinas', VDC:'vitoriadaconquista', VDE:'elhierroisland', VDM:'viedma', VDS:'vads', VER:'veracruz', VGA:'vijayawada',
+  VGO:'vigo', VHM:'vilhelmina', VIT:'vitoriagasteiz', VIX:'vitoria', VLC:'valencia', VLL:'valladolid', VNS:'varanasi', VOL:'neaanchialos', VPN:'vopnafjorur', VQS:'vieques',
+  VRL:'vilareal', VRN:'verone', VSA:'villahermosa', VSE:'viseu', VST:'vasteras', VTU:'lastunas', VTZ:'visakhapatnam', VUP:'valledupar', VVC:'villavicencio', VXO:'vaxjo',
+  WAE:'wadialdawasir', WAG:'wanganui', WDS:'shiyan', WEF:'weifang', WEH:'weihai', WEI:'weipa', WGA:'waggawagga', WGE:'walgett', WGN:'shaoyang', WHA:'wuhu',
+  WHK:'whakatane', WIC:'wick', WIN:'winton', WJU:'wonju', WKA:'wanaka', WKJ:'wakkanai', WLG:'wellington', WMI:'nowydwormazowiecki', WMT:'zunyi', WNR:'windorah',
+  WNZ:'wenzhou', WOL:'shellharbour', WRE:'whangarei', WRO:'wrocaw', WSI:'sydney', WSZ:'westport', WTB:'toowoomba', WUA:'wuhai', WUH:'wuhan', WUN:'wiluna',
+  WUS:'wuyishan', WUX:'wuxi', WUZ:'wuzhou', WYA:'whyalla', XAI:'xinyang', XAP:'chapeco', XCR:'chalonsenchampagne', XFN:'xiangyang', XIC:'liangshan', XIL:'xilinhot',
+  XIY:'xian', XMN:'xiamen', XNN:'haidong', XQP:'quepos', XRY:'jerezdelafrontera', XSP:'seletar', XTG:'thargomindah', XUZ:'xuzhou', YBP:'yibin', YCU:'yuncheng',
+  YEI:'yenisehir', YGJ:'yonago', YIC:'yichun', YIE:'arxan', YIH:'yichang', YIN:'ili', YIW:'yiwu', YKH:'yingkou', YKO:'hakkari', YLX:'yulin',
+  YMS:'yurimaguas', YNB:'yanbu', YNJ:'yanji', YNT:'yantai', YNY:'yangyang', YNZ:'yancheng', YSQ:'songyuan', YTY:'yangzhou', YUS:'yushu', YYA:'yueyang',
+  YZY:'zhangye', ZAL:'valdivia', ZAZ:'zaragoza', ZCL:'zacatecas', ZCO:'temuco', ZHA:'zhanjiang', ZHY:'zhongwei', ZLO:'manzanillo', ZNE:'newman', ZOS:'osorno',
+  ZQN:'queenstown', ZQZ:'zhangjiakou', ZSA:'sansalvador', ZTH:'zakynthos', ZUH:'zhuhai', ZYI:'zunyi', AKV:'akulivik', ALP:'alep', BCM:'bacau', BEG:'belgrade',
+  BEY:'beyrouth', BGW:'bagdad', BKH:'kekaha', BOJ:'bourgas', BON:'bonaire', BSR:'bassorah', BTS:'bratislava', BVL:'baures', CAP:'caphaitien', CBB:'cochabamba',
+  CCS:'caracas', CIJ:'cobija', CLJ:'clujnapoca', CYA:'lescayes', CZL:'constantine', DAM:'damas', DAR:'daressalam', EBB:'entebbe', EBL:'erbil', EIS:'tortola',
+  FAE:'ilesferoe', FMN:'farmington', FSP:'saintpierre', GBE:'gaborone', GCI:'guernesey', GIB:'gibraltar', GUM:'guam', GYA:'guayaramerin', GYD:'bakou', HAN:'hanoi',
+  HDH:'mokuleia', HRE:'harare', IOM:'iledeman', JER:'jersey', JRF:'kapolei', KGL:'kigali', KSC:'kosice', LAD:'luanda', LCA:'larnaca', LHE:'lahore',
+  LJU:'ljubljana', LUN:'lusaka', LUX:'luxembourg', MAR:'maracaibo', MBA:'mombasa', MCT:'mascate', MGA:'managua', MLA:'malte', MLE:'male', MPM:'maputo',
+  MRU:'maurice', NAN:'nadi', NOU:'noumea', OAG:'orange', ORN:'oran', OTP:'bucarest', PAK:'hanapepe', PFO:'paphos', POI:'potosi', POM:'portmoresby',
+  POP:'puertoplata', PPG:'pagopago', PPT:'papeete', PRN:'pristina', PVC:'provincetown', RIB:'riberalta', RIX:'riga', RMO:'chisinau', RUN:'lareunion', SAH:'sanaa',
+  SAL:'sansalvador', SEZ:'seychelles', SFJ:'kangerlussuaq', SGN:'hochiminhville', SJJ:'sarajevo', SKP:'skopje', SOF:'sofia', SPN:'saipan', SRE:'sucre', SRZ:'santacruz',
+  STX:'saintecroix', SVD:'saintvincent', TCI:'tenerife', TDD:'trinidad', TGD:'podgorica', TIA:'tirana', TIV:'tivat', TJA:'tarija', TLL:'tallinn', TNR:'antananarivo',
+  UPP:'hawi', UYU:'uyuni', VNO:'vilnius', VVI:'santacruzdelasierra', WDH:'windhoek', XGR:'kangiqsualujjuaq', XPL:'tegucigalpa', XQU:'qualicumbeach', YAA:'anahimlake', YBR:'brandon',
+  YCG:'castlegar', YCH:'miramichi', YCO:'kugluktuk', YEK:'arviat', YFI:'firebag', YFS:'fortsimpson', YGW:'kuujjuarapik', YHR:'chevery', YIK:'ivujivik', YKG:'kangirsuk',
+  YKL:'schefferville', YKZ:'buttonville', YLL:'lloydminster', YMJ:'moosejaw', YMO:'moosonee', YNA:'natashquan', YOJ:'highlevel', YPA:'princealbert', YPE:'peaceriver', YPW:'powellriver',
+  YQI:'yarmouth', YQQ:'comox', YRJ:'roberval', YTF:'alma', YVQ:'normanwells', YWK:'wabush', YWL:'williamslake', YXC:'cranbrook', YXJ:'fortstjohn', YYE:'fortnelson',
+  YYH:'taloyoak', YYY:'montjoli', YZP:'sandspit', YZV:'septiles', YZZ:'trail', ZAG:'zagreb', ZEL:'bellabella', ZFD:'fonddulac', ZMT:'masset', ZNZ:'zanzibar'
+};
+const FAR_CITY_V24066={
+  ABX:'eastalbury', AKJ:'higashikagura', AKV:'', ALP:'', AVV:'geelongmelbourne', BEB:'balivanich', BEM:'ouladyaich', BEY:'',
+  BGW:'', BKH:'', BKW:'beaver', BON:'', BQL:'bouliaairport', BRK:'bourkeairport', BRR:'eoligarry', BSR:'',
+  BTS:'', BVI:'birdsvilleairport', BVL:'', CAP:'', CAZ:'cobarairport', CED:'cedunaairport', CHG:'shuangtachaoyang', CHQ:'souda',
+  CHT:'teone', CMA:'cunnamullaairport', CMI:'savoy', CNB:'coonambleairport', CPC:'chapelcosanmartindelosandes', CTN:'cooktownairport', CYA:'', CYB:'westend',
+  CZL:'', DAM:'', DAR:'', DJT:'', EAS:'hondarribia', EBB:'', EBL:'', ETZ:'goin',
+  FCN:'wursternordseekuste', FIZ:'fitzroycrossingairport', FKB:'rheinmunster', FMO:'greven', FNI:'nimesgarons', FSZ:'makinoharashimada', FUE:'elmatorral', FUG:'yingzhoufuyang',
+  GAJ:'higashine', GBE:'', GCN:'grandcanyontusayan', GET:'moonyoonooka', GGT:'mosstown', GRY:'grimseysandvik', GRZ:'feldkirchenbeigraz', GUM:'',
+  GYD:'', HDF:'zirchow', HDH:'', HKK:'hokitikaairfield', HRE:'', HUY:'grimsbylincolnshire', IEG:'nowekramsko', ILY:'isleofislayargyllandbute',
+  IMT:'kingsford', JER:'', JNH:'xiuzhouhangzhou', JRF:'', JSA:'jaisalmerairport', JSH:'creteisland', JYV:'jyvaskylanmaalaiskunta', KAT:'awanui',
+  KEM:'kemitornio', KGC:'kingscoteairport', KGI:'broadwood', KJB:'orvakal', KNS:'kingislandairport', KOI:'kirkwallorkneyislands', KOK:'kokkolakruunupyy', KRF:'nyland',
+  KSF:'calden', KUO:'kuopiosiilinjarvi', KUU:'bhuntar', LAD:'', LCA:'', LCG:'culleredo', LDE:'tarbeslourdespyrenees', LDY:'derryderryandstrabane',
+  LEJ:'schkeuditz', LEN:'lavirgendelcamino', LER:'leinsterairport', LEU:'laseudurgellpyreneesandandorra', LGG:'gracehollogne', LHG:'lightningridgeairport', LIG:'limogesbellegarde', LIL:'lesquin',
+  LME:'lemanssarthe', LOE:'loeiairport', LPT:'lampangairport', LRT:'lorientlannbihoue', LSC:'laserenacoquimbo', LSI:'lerwickshetland', LUG:'agno', LUN:'',
+  MAQ:'maesotairport', MAR:'', MBA:'', MGA:'', MKR:'meekatharraairport', MLE:'', MME:'darlingtondurham', MMG:'mountmagnetairport',
+  MPL:'montpelliermediterranee', MPM:'', MQT:'gwinn', MRU:'', MTT:'cosoleacaque', MYG:'abrahambaysettlement', NAN:'', NAW:'narathiwatairport',
+  NNT:'nanairport', NOC:'charlestown', NOU:'', NWI:'norwichnorfolk', OAG:'', OKE:'wadomari', OKY:'oakeyarmyaviationcentre', ORN:'',
+  OSR:'mosnov', OUD:'ahlangad', OUL:'ouluoulunsalo', OVD:'ranon', PAD:'buren', PAK:'', PGF:'perpignanrivesaltes', PHY:'phetchabunairport',
+  PIB:'moselle', PIK:'prestwicksouthayrshire', PIS:'poitiersbiard', POM:'', PPG:'', PRN:'', PSO:'chachagui', PTJ:'portlandairport',
+  PUG:'portaugustaairport', RDZ:'rodezmarcillac', RJA:'madhurapudi', RNS:'saintjacquesdelalandeilleetvilaine', RUN:'', SAG:'kakadi', SAH:'', SDJ:'natori',
+  SDL:'sundsvallharnosand', SDW:'chipi', SEN:'southendonseaessex', SEZ:'', SFJ:'', SGN:'', SJJ:'', SKN:'hadsel',
+  SKP:'', SNO:'sakonnakhonairport', SNR:'saintnazairemontoir', SPC:'stacruzdelapalmalapalmaisland', SPN:'', SRP:'leirvik', SSJ:'alstahaug', SVD:'',
+  SYY:'stornowaywesternisles', SZY:'szymany', TCI:'', TDX:'laemngop', TEZ:'tezpurairport', TGD:'', THS:'sukhothaiairport', TIU:'timaruairport',
+  TIV:'', TKN:'amagi', TLL:'', TLN:'hyeresvar', TMP:'tamperepirkkala', TNR:'', TRE:'balemartineargyllandbute', TRN:'caselletorinese',
+  TRS:'ronchideilegionaritrieste', TTN:'ewingtownship', TUF:'toursindreetloire', TUN:'', ULP:'quilpieairport', UPP:'', VDM:'viedmacarmendepatagones', VIT:'alava',
+  VNO:'', VST:'stockholmvasteras', WDH:'', WGA:'foresthill', WGE:'walgettairport', WIN:'wintonairport', WOL:'albionparkrail', WUN:'wilunaairport',
+  WUZ:'tangbu', XCR:'chalonsenchampagne', XGR:'', XPL:'', XQU:'', YAA:'', YCO:'', YFI:'',
+  YGW:'chisasibi', YIK:'', YIW:'yiwujinhua', YKG:'', YNY:'gonghangro', YPW:'', YSQ:'qiangorlosmongolautonomouscounty', YTF:'',
+  YVQ:'', YWL:'', YYE:'', YYH:'', YZZ:'', ZAG:'', ZEL:'', ZFD:'',
+  ZMT:'', ZNZ:''
+};
+const FAR_CITY_FR_V24066={
+  ABE:'allentownbethlehem', ABX:'eastalbury', ACE:'sanbartolome', ADB:'gaziemir', AKJ:'higashikagura', AKV:'', ALP:'', AVV:'geelongmelbourne',
+  BCM:'', BEB:'balivanich', BEG:'', BEM:'ouladyaich', BEY:'', BGW:'', BGY:'orioalserio', BKH:'',
+  BKW:'beaver', BOJ:'', BON:'', BQL:'bouliaairport', BRK:'bourkeairport', BRR:'eoligarry', BSR:'', BTS:'',
+  BVI:'birdsvilleairport', BVL:'', CAP:'', CAZ:'cobarairport', CBB:'', CCC:'caycoco', CCS:'', CED:'cedunaairport',
+  CHG:'shuangtachaoyang', CHQ:'souda', CHT:'teone', CIJ:'', CIU:'kincheloe', CLJ:'', CMA:'cunnamullaairport', CMI:'savoy',
+  CNB:'coonambleairport', CPC:'chapelcosanmartindelosandes', CTN:'cooktownairport', CYA:'', CYB:'westend', CZL:'', DAM:'', DAR:'',
+  DJT:'', EAS:'hondarribia', EBB:'', EBL:'', EGE:'eagle', EI:'aerlingus', EIS:'', EMA:'nottinghamleicestershire',
+  ETZ:'goin', EXT:'exeterdevon', FAE:'', FCN:'wursternordseekuste', FIZ:'fitzroycrossingairport', FKB:'rheinmunster', FMN:'', FMO:'greven',
+  FNI:'nimesgarons', FSP:'', FSZ:'makinoharashimada', FUE:'elmatorral', FUG:'yingzhoufuyang', GAJ:'higashine', GBE:'', GCI:'',
+  GCN:'grandcanyontusayan', GET:'moonyoonooka', GGT:'mosstown', GIB:'', GRY:'grimseysandvik', GRZ:'feldkirchenbeigraz', GUM:'', GYA:'',
+  GYD:'', HAN:'', HDF:'zirchow', HDH:'', HKK:'hokitikaairfield', HRE:'', HUY:'grimsbylincolnshire', IEG:'nowekramsko',
+  ILY:'isleofislayargyllandbute', IMT:'kingsford', IOM:'', ISP:'islip', JAC:'jackson', JER:'', JNH:'xiuzhouhangzhou', JRF:'',
+  JSA:'jaisalmerairport', JSH:'creteisland', JYV:'jyvaskylanmaalaiskunta', KAT:'awanui', KEM:'kemitornio', KGC:'kingscoteairport', KGI:'broadwood', KGL:'',
+  KIR:'farranfore', KJB:'orvakal', KNS:'kingislandairport', KOA:'kailuakona', KOI:'kirkwallorkneyislands', KOK:'kokkolakruunupyy', KRF:'nyland', KRK:'balice',
+  KSC:'', KSF:'calden', KUO:'kuopiosiilinjarvi', KUU:'bhuntar', LAD:'', LBA:'leedswestyorkshire', LCA:'', LCG:'culleredo',
+  LDE:'tarbeslourdespyrenees', LDY:'derryderryandstrabane', LEJ:'schkeuditz', LEN:'lavirgendelcamino', LER:'leinsterairport', LEU:'laseudurgellpyreneesandandorra', LGG:'gracehollogne', LHE:'',
+  LHG:'lightningridgeairport', LIG:'limogesbellegarde', LIH:'lihuekauai', LIL:'lesquin', LJU:'', LME:'lemanssarthe', LOE:'loeiairport', LPT:'lampangairport',
+  LRT:'lorientlannbihoue', LSC:'laserenacoquimbo', LSI:'lerwickshetland', LUG:'agno', LUN:'', LUX:'', MAQ:'maesotairport', MAR:'',
+  MBA:'', MBS:'freeland', MCT:'', MGA:'', MKR:'meekatharraairport', MLA:'', MLE:'', MME:'darlingtondurham',
+  MMG:'mountmagnetairport', MPL:'montpelliermediterranee', MPM:'', MQT:'gwinn', MRU:'', MTT:'cosoleacaque', MYG:'abrahambaysettlement', NAN:'',
+  NAW:'narathiwatairport', NCL:'newcastleupontynetyneandwear', NNT:'nanairport', NOC:'charlestown', NOU:'', NWI:'norwichnorfolk', OAG:'', OKE:'wadomari',
+  OKY:'oakeyarmyaviationcentre', ORN:'', OSR:'mosnov', OTP:'', OUD:'ahlangad', OUL:'ouluoulunsalo', OVD:'ranon', PAD:'buren',
+  PAK:'', PFO:'', PGF:'perpignanrivesaltes', PHY:'phetchabunairport', PIB:'moselle', PIE:'pinellaspark', PIK:'prestwicksouthayrshire', PIS:'poitiersbiard',
+  POI:'', POM:'', POP:'', PPG:'', PPT:'', PRN:'', PSO:'chachagui', PTJ:'portlandairport',
+  PUG:'portaugustaairport', PVC:'', PVD:'providencewarwick', RDZ:'rodezmarcillac', RIB:'', RIX:'', RJA:'madhurapudi', RMO:'',
+  RMU:'corvera', RNS:'saintjacquesdelalandeilleetvilaine', RUN:'', SAG:'kakadi', SAH:'', SAL:'', SDJ:'natori', SDL:'sundsvallharnosand',
+  SDW:'chipi', SEN:'southendonseaessex', SEZ:'', SFJ:'', SGN:'', SJJ:'', SKN:'hadsel', SKP:'',
+  SNO:'sakonnakhonairport', SNR:'saintnazairemontoir', SOF:'', SPC:'stacruzdelapalmalapalmaisland', SPN:'', SRE:'', SRP:'leirvik', SRQ:'sarasotabradenton',
+  SRZ:'', SSJ:'alstahaug', STX:'', SUN:'hailey', SVD:'', SYY:'stornowaywesternisles', SZY:'szymany', TCI:'',
+  TDD:'', TDX:'laemngop', TEZ:'tezpurairport', TGD:'', THS:'sukhothaiairport', TIA:'', TIU:'timaruairport', TIV:'',
+  TJA:'', TKN:'amagi', TLL:'', TLN:'hyeresvar', TMP:'tamperepirkkala', TNR:'', TRE:'balemartineargyllandbute', TRN:'caselletorinese',
+  TRS:'ronchideilegionaritrieste', TTN:'ewingtownship', TUF:'toursindreetloire', TYS:'knoxvillemaryville', ULP:'quilpieairport', UPP:'', UYU:'', VDM:'viedmacarmendepatagones',
+  VIT:'alava', VNO:'', VPS:'valparaiso', VRN:'caselle', VST:'stockholmvasteras', VVI:'', WDH:'', WGA:'foresthill',
+  WGE:'walgettairport', WIN:'wintonairport', WOL:'albionparkrail', WUN:'wilunaairport', WUZ:'tangbu', XCR:'chalonsenchampagne', XGR:'', XPL:'',
+  XQU:'', YAA:'', YBR:'', YCG:'', YCH:'', YCO:'', YEK:'', YFI:'',
+  YFS:'', YGW:'', YHR:'', YIK:'', YIW:'yiwujinhua', YKG:'', YKL:'', YKZ:'',
+  YLL:'', YMJ:'', YMO:'', YNA:'', YNY:'gonghangro', YOJ:'', YPA:'', YPE:'',
+  YPW:'', YQI:'', YQQ:'', YRJ:'', YSQ:'qiangorlosmongolautonomouscounty', YTF:'', YVQ:'', YWK:'',
+  YWL:'', YXC:'', YXJ:'', YYE:'', YYH:'', YYY:'', YZP:'', YZV:'',
+  YZZ:'', ZAG:'', ZEL:'', ZFD:'', ZMT:'', ZNZ:''
+};
+const FAR_AP_FOLDED={
+  YYZ:'toronto_pearson', YTZ:'billy_bishop_toronto_city', YHU:'montreal_metropolitan_airport_(met)', YUL:'montreal-trudeau', YVR:'vancouver', YYC:'calgary',
+  YEG:'edmonton', YOW:'ottawa_macdonald-cartier', YQM:'greater_moncton_romeo_leblanc', YHZ:'halifax_stanfield', YQB:'quebec_city_jean_lesage', YWG:'winnipeg_james_armstrong_richardson_international',
+  YXX:'abbotsford', JFK:'john_f._kennedy', LGA:'new_york_laguardia', EWR:'newark_liberty', LAX:'los_angeles', ORD:'chicago_o\'hare',
+  ATL:'hartsfield-jackson_atlanta', MIA:'miami', MCO:'orlando', PSE:'mercedita', BOS:'boston_logan', DFW:'dallas/fort_worth',
+  LHR:'london_heathrow', LGW:'london_gatwick', CDG:'paris_charles_de_gaulle', FRA:'frankfurt', AMS:'amsterdam_airport_schiphol', DUB:'dublin',
+  EDI:'edinburgh', YHM:'john_c._munro_hamilton', YLW:'kelowna', YQR:'regina', MCI:'kansas_city', MSY:'louis_armstrong_new_orleans',
+  DXB:'dubai', DOH:'hamad', NRT:'tokyo_narita', SYD:'sydney_kingsford_smith', YYJ:'victoria', DCA:'ronald_reagan_washington_national',
+  IAD:'washington_dulles', CLT:'charlotte_douglas', TPA:'tampa', FLL:'fort_lauderdale-hollywood', PHL:'philadelphia', DTW:'detroit_metropolitan',
+  MSP:'minneapolis-saint_paul', SFO:'san_francisco', SEA:'seattle-tacoma', DEN:'denver', PHX:'phoenix_sky_harbor', LAS:'harry_reid',
+  SAN:'san_diego', HNL:'daniel_k._inouye', OGG:'kahului_airport_—_maui', CUN:'cancun', PUJ:'punta_cana', NAS:'lynden_pindling_international_airport_—_nassau',
+  MBJ:'sangster_international_airport_—_montego_bay', SJU:'luis_munoz_marin', AUA:'queen_beatrix_international_airport_—_aruba', MAD:'adolfo_suarez_madrid-barajas', BCN:'josep_tarradellas_barcelona-el_prat', FCO:'leonardo_da_vinci-fiumicino',
+  IST:'istanbul', KEF:'keflavik', HND:'tokyo_haneda', SIN:'singapore_changi', HKG:'hong_kong', BKK:'suvarnabhumi_airport_—_bangkok',
+  PIT:'pittsburgh', RDU:'raleigh-durham', BDL:'bradley', BWI:'baltimore/washington', MDW:'chicago_midway', IAH:'houston_george_bush_intercontinental',
+  HOU:'houston_william_p._hobby', AUS:'austin-bergstrom', SLC:'salt_lake_city', PDX:'portland', LCY:'london_city', ORY:'paris_orly',
+  MXP:'milan_malpensa', ARN:'stockholm_arlanda', CPH:'copenhagen', OSL:'oslo_gardermoen', HEL:'helsinki_vantaa', VIE:'vienna',
+  ZRH:'zurich', BRU:'brussels', LIS:'lisbon_humberto_delgado', ATH:'athens_eleftherios_venizelos', WAW:'warsaw_chopin', AUH:'abu_dhabi',
+  TLV:'ben_gurion', RUH:'king_khalid', KWI:'kuwait', KIX:'kansai', ICN:'seoul_incheon', PEK:'beijing_capital',
+  PVG:'shanghai_pudong', DEL:'indira_gandhi', BOM:'chhatrapati_shivaji_maharaj', CGK:'soekarno-hatta', KUL:'kuala_lumpur', MEL:'melbourne',
+  HBA:'hobart', AKL:'auckland', MNL:'ninoy_aquino', GCM:'owen_roberts_international_airport_—_grand_cayman', SXM:'princess_juliana_international_airport_—_st._maarten', VRA:'juan_gualberto_gomez_airport_—_varadero',
+  PVR:'licenciado_gustavo_diaz_ordaz', SJD:'los_cabos', GRU:'sao_paulo_guarulhos', BOG:'el_dorado_international_airport_—_bogota', LIM:'jorge_chavez_international_airport_—_lima', LPB:'el_alto_international_airport_—_la_paz',
+  EZE:'ministro_pistarini_international_airport_—_buenos_aires', YFC:'fredericton', YRJ:'roberval', YXE:'saskatoon_john_g._diefenbaker', YYG:'charlottetown', YYT:'st._john\'s',
+  YQT:'thunder_bay', YSJ:'saint_john', YYR:'goose_bay', YDF:'deer_lake', YQX:'gander', YQY:'sydney_/_j.a._douglas_mccurdy',
+  YZF:'yellowknife', YKA:'kamloops', YXS:'prince_george', YMM:'fort_mcmurray', BHX:'birmingham', BRS:'bristol',
+  CWL:'cardiff', EMA:'east_midlands', EXT:'exeter', GLA:'glasgow', INV:'inverness', LBA:'leeds_bradford',
+  LPL:'liverpool_john_lennon', LTN:'london_luton', MAN:'manchester', NCL:'newcastle', SOU:'southampton', STN:'london_stansted',
+  IOM:'isle_of_man', CFN:'donegal', KIR:'kerry', ACE:'lanzarote', AGP:'malaga-costa_del_sol', ALC:'alicante-elche',
+  BIO:'bilbao', GRO:'girona-costa_brava', IBZ:'ibiza', PMI:'palma_de_mallorca', REU:'reus', RMU:'region_de_murcia',
+  SCQ:'santiago-rosalia_de_castro', SVQ:'seville', VLC:'valencia', FAO:'faro', OPO:'porto_francisco_sa_carneiro', BVA:'paris_beauvais-tille',
+  LYS:'lyon-saint_exupery', MRS:'marseille_provence', NCE:'nice_cote_d\'azur', TLS:'toulouse-blagnac', BDS:'brindisi', BGY:'milan_bergamo',
+  NAP:'naples', PSA:'pisa', TRS:'trieste', VCE:'venice_marco_polo', VRN:'verona_villafranca', BER:'berlin_brandenburg',
+  MUC:'munich', STR:'stuttgart', LUX:'luxembourg_findel', BCM:'bacau_george_enescu', CLJ:'cluj-napoca', OTP:'bucharest_henri_coanda',
+  BOJ:'burgas', CFU:'corfu_ioannis_kapodistrias', KRK:'krakow_john_paul_ii', LCJ:'łodz_władysław_reymont', MLA:'malta', RIX:'riga',
+  RMO:'chisinau', SPU:'split', TIA:'tirana_international_airport_nene_tereza', ADB:'izmir_adnan_menderes', DAL:'dallas_love_field', CIA:'rome_ciampino',
+  LIN:'milan_linate', BMA:'stockholm_bromma', GMP:'seoul_gimpo', ITM:'osaka_itami', DMK:'bangkok_don_mueang', PKX:'beijing_daxing',
+  SHA:'shanghai_hongqiao', AEP:'buenos_aires_aeroparque_jorge_newbery', GIG:'rio_de_janeiro_galeao', SDU:'rio_de_janeiro_santos_dumont', CGH:'sao_paulo_congonhas', SAW:'istanbul_sabiha_gokcen',
+  BFS:'belfast', BHD:'george_best_belfast_city', DWC:'dubai_al_maktoum', BFI:'seattle_boeing_field_(king_county_international_airport)', LBG:'paris_le_bourget', YYY:'mont-joli',
+  YGR:'iles-de-la-madeleine', YPX:'puvirnituq', YBG:'saguenay-bagotville', YVO:'val-d\'or', YWK:'wabush', YAM:'sault_ste._marie',
+  YSB:'greater_sudbury', YXU:'london_international_airport_(ontario)', YTS:'timmins_victor_m._power', YQG:'windsor', CLE:'cleveland_hopkins', CVG:'cincinnati/northern_kentucky',
+  CMH:'john_glenn_columbus', IND:'indianapolis', STL:'st._louis_lambert', BNA:'nashville', SAT:'san_antonio', MEX:'mexico_city',
+  GUA:'la_aurora', SAL:'monsenor_oscar_arnulfo_romero', SJO:'juan_santamaria', KIN:'norman_manley', POS:'piarco', SCL:'arturo_merino_benitez',
+  PDL:'joao_paulo_ii', ABZ:'aberdeen', LDY:'city_of_derry', DND:'dundee', GCI:'guernsey', JER:'jersey',
+  ORK:'cork', SNN:'shannon', NTE:'nantes_atlantique', GVA:'geneva', BSL:'euroairport_basel_mulhouse_freiburg', DUS:'dusseldorf',
+  HAJ:'hannover', HAM:'hamburg', BLL:'billund', FLR:'florence_peretola', BLQ:'bologna_guglielmo_marconi', PRG:'vaclav_havel_airport_prague',
+  BUD:'budapest_ferenc_liszt', ZAG:'zagreb_franjo_tuđman', SOF:'sofia', LCA:'larnaca', CMN:'mohammed_v', ALG:'houari_boumediene',
+  TUN:'tunis–carthage', CAI:'cairo', LXR:'luxor', ADD:'addis_ababa_bole', NBO:'jomo_kenyatta', KGL:'kigali',
+  JNB:'o._r._tambo', CPT:'cape_town', ABV:'nnamdi_azikiwe', LOS:'murtala_muhammed', AMM:'queen_alia', BAH:'bahrain',
+  DMM:'king_fahd', MCT:'muscat', ISB:'islamabad', BLR:'kempegowda_international_airport_bengaluru', CMB:'bandaranaike', HAN:'noi_bai',
+  CAN:'guangzhou_baiyun', TAO:'qingdao_jiaodong', TPE:'taiwan_taoyuan', BNE:'brisbane', CBR:'canberra', LST:'launceston'
+};
+const FAR_AP={};
+for(const c of Object.keys(FAR_AP_FOLDED))FAR_AP[c]={name:FAR_AP_FOLDED[c].replace(/_/g,' ')};
+const FAR_AP_LIST=[
+  {c:'YYZ',n:'torontopearson'}, {c:'YTZ',n:'torontobillybishop'}, {c:'YUL',n:'montrealtrudeau'}, {c:'YHU',n:'montrealmetropolitainmet'}, {c:'YVR',n:'vancouver'}, {c:'YYC',n:'calgary'},
+  {c:'YEG',n:'edmonton'}, {c:'YOW',n:'ottawa'}, {c:'YQM',n:'moncton'}, {c:'YHZ',n:'halifax'}, {c:'YQB',n:'quebeccity'}, {c:'YWG',n:'winnipeg'},
+  {c:'YYJ',n:'victoria'}, {c:'YSJ',n:'saintjohnnb'}, {c:'YYT',n:'stjohnsnl'}, {c:'YQT',n:'thunderbay'}, {c:'YFC',n:'fredericton'}, {c:'YYG',n:'charlottetown'},
+  {c:'YQY',n:'sydneyns'}, {c:'YXE',n:'saskatoon'}, {c:'YRJ',n:'roberval'}, {c:'YZF',n:'yellowknife'}, {c:'YXX',n:'abbotsford'}, {c:'JFK',n:'newyorkkennedy'},
+  {c:'LGA',n:'newyorklaguardia'}, {c:'EWR',n:'newark'}, {c:'ATL',n:'atlanta'}, {c:'MIA',n:'miami'}, {c:'MCO',n:'orlando'}, {c:'BOS',n:'boston'},
+  {c:'DCA',n:'washingtonreagan'}, {c:'IAD',n:'washingtondulles'}, {c:'CLT',n:'charlotte'}, {c:'TPA',n:'tampa'}, {c:'FLL',n:'fortlauderdale'}, {c:'PHL',n:'philadelphia'},
+  {c:'DTW',n:'detroit'}, {c:'MSP',n:'minneapolis'}, {c:'PIT',n:'pittsburgh'}, {c:'RDU',n:'raleighdurham'}, {c:'BDL',n:'hartford'}, {c:'BWI',n:'baltimore'},
+  {c:'GPT',n:'gulfportbiloxi'}, {c:'XNA',n:'northwestarkansas'}, {c:'PNS',n:'pensacola'}, {c:'SYR',n:'syracuse'}, {c:'LAX',n:'losangeles'}, {c:'SFO',n:'sanfrancisco'},
+  {c:'SEA',n:'seattle'}, {c:'ORD',n:'chicagoohare'}, {c:'MDW',n:'chicagomidway'}, {c:'DFW',n:'dallas/fortworth'}, {c:'DEN',n:'denver'}, {c:'PHX',n:'phoenix'},
+  {c:'LAS',n:'lasvegas'}, {c:'SAN',n:'sandiego'}, {c:'HNL',n:'honolulu'}, {c:'OGG',n:'maui'}, {c:'PDX',n:'portland'}, {c:'SLC',n:'saltlakecity'},
+  {c:'AUS',n:'austin'}, {c:'IAH',n:'houstonintercontinental'}, {c:'HOU',n:'houstonhobby'}, {c:'CUN',n:'cancun'}, {c:'PUJ',n:'puntacana'}, {c:'NAS',n:'nassau'},
+  {c:'MBJ',n:'montegobay'}, {c:'SJU',n:'sanjuan'}, {c:'AUA',n:'aruba'}, {c:'VRA',n:'varadero'}, {c:'PVR',n:'puertovallarta'}, {c:'SJD',n:'loscabos'},
+  {c:'GCM',n:'grandcayman'}, {c:'SXM',n:'stmaarten'}, {c:'LHR',n:'londonheathrow'}, {c:'LGW',n:'londongatwick'}, {c:'LCY',n:'londoncity'}, {c:'CDG',n:'pariscdg'},
+  {c:'ORY',n:'parisorly'}, {c:'FRA',n:'frankfurt'}, {c:'AMS',n:'amsterdam'}, {c:'DUB',n:'dublin'}, {c:'MAD',n:'madrid'}, {c:'BCN',n:'barcelona'},
+  {c:'FCO',n:'rome'}, {c:'MXP',n:'milanmalpensa'}, {c:'IST',n:'istanbul'}, {c:'KEF',n:'reykjavik'}, {c:'ARN',n:'stockholm'}, {c:'CPH',n:'copenhagen'},
+  {c:'OSL',n:'oslo'}, {c:'HEL',n:'helsinki'}, {c:'VIE',n:'vienna'}, {c:'ZRH',n:'zurich'}, {c:'BRU',n:'brussels'}, {c:'LIS',n:'lisbon'},
+  {c:'ATH',n:'athens'}, {c:'WAW',n:'warsaw'}, {c:'DXB',n:'dubai'}, {c:'DOH',n:'doha'}, {c:'AUH',n:'abudhabi'}, {c:'TLV',n:'telaviv'},
+  {c:'RUH',n:'riyadh'}, {c:'KWI',n:'kuwait'}, {c:'NRT',n:'tokyonarita'}, {c:'HND',n:'tokyohaneda'}, {c:'KIX',n:'osaka'}, {c:'SIN',n:'singapore'},
+  {c:'HKG',n:'hongkong'}, {c:'SYD',n:'sydney'}, {c:'MEL',n:'melbourne'}, {c:'BKK',n:'bangkok'}, {c:'KUL',n:'kualalumpur'}, {c:'ICN',n:'seoulincheon'},
+  {c:'PEK',n:'beijing'}, {c:'PVG',n:'shanghai'}, {c:'DEL',n:'delhi'}, {c:'BOM',n:'mumbai'}, {c:'CGK',n:'jakarta'}, {c:'MNL',n:'manila'},
+  {c:'AKL',n:'auckland'}, {c:'GRU',n:'saopaulo'}, {c:'EZE',n:'buenosaires'}, {c:'BOG',n:'bogota'}, {c:'LIM',n:'lima'}, {c:'LPB',n:'lapaz'}
+];
+const FAR_NAME_ALIAS={
+  gulfportbiloxi:'GPT', gulfport:'GPT', bentonvillefayetteville:'XNA', northwestarkansas:'XNA',
+  pensacola:'PNS', syracuse:'SYR', raleighdurham:'RDU', raleighdurhamnc:'RDU'
+};
+const FAR_RENAMED={
+  DJT:'PBI'
+};
+let FAR_NAME_INDEX=null, FAR_ROWS=null, FAR_ROWS_FR=null, FAR_SECOND=null;
+function farAsRowsRead(T, W) {
+  var out = {}, own = Object.prototype.hasOwnProperty;
+  Object.keys(T || {}).forEach(function (c) { var n = own.call(W, c) ? W[c] : T[c]; if (n) out[c] = n; });
+  Object.keys(W).forEach(function (c) { if (W[c] && !own.call(out, c)) out[c] = W[c]; });
+  return out;
+}
+function farRowsCity() {
+  if (!FAR_ROWS) FAR_ROWS = farAsRowsRead(typeof FAR_CITY !== 'undefined' ? FAR_CITY : {}, FAR_CITY_V24066);
+  return FAR_ROWS;
+}
+function farRowsCityFr() {
+  if (!FAR_ROWS_FR) FAR_ROWS_FR = farAsRowsRead(typeof FAR_CITY_FRENCH !== 'undefined' ? FAR_CITY_FRENCH : {}, FAR_CITY_FR_V24066);
+  return FAR_ROWS_FR;
+}
+function farNameKey(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+}
+function farNameIndex(tables, seconds) {
+  var I = {};
+  var each = function (f) {
+    try { if (typeof FAR_AP_LIST !== 'undefined' && FAR_AP_LIST.forEach) FAR_AP_LIST.forEach(function (a) { if (a && a.c && a.n) f(a.c, a.n); }); } catch (e) {}
+    tables.forEach(function (T) { Object.keys(T || {}).forEach(function (c) { f(c, T[c]); }); });
+  };
+  each(function (code, nm) {
+    var kk = farNameKey(nm), c = String(code).toUpperCase();
+    if (!kk || kk.length < 3 || FAR_RENAMED[c]) return;
+    if (!I[kk]) I[kk] = c;
+    else if (I[kk] !== c) I[kk] = '!';
+  });
+  each(function (code, nm) {
+    var c = String(code).toUpperCase();
+    if (FAR_RENAMED[c]) return;
+    String(nm || '').split(/\s*\/\s*/).slice(1).forEach(function (part) {
+      var kk = farNameKey(part);
+      if (kk.length >= 3 && I[kk] && I[kk] !== c) { I[kk] = '!'; if (seconds) seconds[kk] = 1; }
+    });
+  });
+  return I;
+}
+function farIataFromName(name) {
+  var k = farNameKey(name);
+  if (k.length < 3) return '';
+  if (!FAR_NAME_INDEX) { FAR_SECOND = {}; FAR_NAME_INDEX = farNameIndex([farRowsCity(), farRowsCityFr()], FAR_SECOND); }
+  if (FAR_NAME_ALIAS[k]) return FAR_NAME_ALIAS[k];
+  var hit = FAR_NAME_INDEX[k];
+  return (hit && hit !== '!') ? hit : '';
+}
+function farIsSecondName(nm) {
+  if (!FAR_NAME_INDEX) farIataFromName('xxx');
+  return !!(FAR_SECOND && FAR_SECOND[farNameKey(nm)]);
+}
+function farRowsCityIs(code, name, cn, fold) {
+  if (!Object.prototype.hasOwnProperty.call(FAR_CITY_V24066, code)) return fold(name) === cn && !farIsSecondName(name);
+  var full = FAR_CITY_V24066[code], w = String(full || '').replace(/(international|regional)?airport$/, '');
+  if (!w || farNameKey(cn) !== w) return false;
+  if (full !== w) return cn === fold((typeof FAR_CITY !== 'undefined' && FAR_CITY[code]) || '');
+  if (!FAR_NAME_INDEX) farIataFromName('xxx');
+  return FAR_NAME_INDEX[full] === code || cn === w.toUpperCase();
+}
+function farOfName(cityName) {
+  let locIata = '';
+  if (!locIata && cityName) {
+    const _fold = s => String(s || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/['\u2019\u02bc]/g, "'")
+      .replace(/\s+(INTERNATIONAL\s+|REGIONAL\s+)?AIRPORT$/,'').replace(/\s+/g, ' ').trim();
+    const _lookup = (cn) => {
+      if (!cn) return '';
+      for (const [k, v] of Object.entries(farRowsCity())) { if (farRowsCityIs(k, v, cn, _fold)) return k; }
+      if (typeof FAR_AP !== 'undefined') {
+        for (const k of Object.keys(FAR_AP)) { if (_fold(FAR_AP[k].name) === cn) return k; }
+      }
+      return '';
+    };
+    const _cn = _fold(cityName);
+    locIata = _lookup(_cn);
+    if (!locIata && /\s-\s/.test(String(cityName))) {
+      const _parts = String(cityName).split(/\s-\s/);
+      locIata = _lookup(_fold(_parts.join(' ')));
+      if (!locIata) {
+        const _citySeg = _fold(_parts[0]);
+        const _qualSeg = _fold(_parts.slice(1).join(' '));
+        const _cands = [];
+        for (const [k, v] of Object.entries(farRowsCity())) { if (farRowsCityIs(k, v, _citySeg, _fold)) _cands.push(k); }
+        if (typeof FAR_AP !== 'undefined') {
+          for (const k of Object.keys(FAR_AP)) {
+            if (_fold(FAR_AP[k].name).indexOf(_citySeg) === 0 && _cands.indexOf(k) === -1) _cands.push(k);
+          }
+        }
+        if (_cands.length === 1) locIata = _cands[0];
+        else if (_cands.length > 1 && _qualSeg && typeof FAR_AP !== 'undefined') {
+          const _conf = _cands.filter(k => FAR_AP[k] && _fold(FAR_AP[k].name).indexOf(_qualSeg) !== -1);
+          if (_conf.length === 1) locIata = _conf[0];
+        }
+      }
+    }
+    if (!locIata && typeof farIataFromName === 'function') locIata = farIataFromName(cityName) || '';
+  }
+  return locIata;
+}
+// (one answer per name: the tables do not change while the page is open)
+const FAR_SEEN=new Map();
+function farCode(name){
+  const k=String(name||''); if(!k)return '';
+  if(!FAR_SEEN.has(k))FAR_SEEN.set(k,farOfName(k));
+  return FAR_SEEN.get(k);
 }
 // f: the row; dir: 'dep' or 'arr'; aheadMs: the margin of claimAheadMs;
 // ap: the airport the list was asked for; list: that list, as it came (the
@@ -2466,11 +3023,10 @@ function adbToCard(f,dir,aheadMs,ap,list){
   // app said Early, where the boards say Delayed.
   const _arrW=_w==='arrived'||_w==='landed';
   const _scMs=_ms(sc);
-  const _near=(t)=>(t&&_scMs&&Math.abs(t-_scMs)>12*3600000)?t-Math.round((t-_scMs)/86400000)*86400000:t;
-  const _actMs=_near(_ms(_act)), _updMs=_near(_ms(_upd));
+  const _actMs=nearestDayTs(_ms(_act),_scMs), _updMs=nearestDayTs(_ms(_upd),_scMs);
   const _own=_updMs||_scMs;
   const _held=!!_own&&(_arrW||(dir==='dep'&&/^(enroute|approaching|active|departed)$/.test(_w)))
-    &&_own>Date.now()+((dir==='dep'&&_arrW)?-15*60000:(f._claimTimed?20*60000:(aheadMs||90*60000)));
+    &&_own>Date.now()+((dir==='dep'&&_arrW)?-15*60000:(f._claimTimed?CLAIM_AHEAD_TIMED_MS:(aheadMs||CLAIM_AHEAD_UNTIMED_MS)));
   let state='scheduled';
   if(/^(cancelled|canceled|cancelleduncertain|canceleduncertain)$/.test(_w))state='cancelled';
   else if(_w==='diverted')state='diverted';
@@ -2547,15 +3103,25 @@ function adbToCard(f,dir,aheadMs,ap,list){
   // field alone, so a row that sent CYVR, or only an ICAO code, had no far
   // end: nothing could be measured, and the 7600 band named PAL, with PAL's
   // Dash 8 picture, on an Air Canada A321 from Toronto to Vancouver, a leg
-  // of 3,350 km where PAL flies 1,900 at most.
+  // of 3,350 km where PAL flies 1,900 at most. A far end with no code, or
+  // with four letters no table reads, is read from its airport name, as
+  // mapADB reads it (farCode, above; the name it reads is the airport's name,
+  // else its city's): Cancun is CUN, TNCA with the name Aruba is AUA.
   let _far=String((other.airport&&(other.airport.iata||String(other.airport.icao||'').slice(1)))||'').trim().toUpperCase();
   if(/^[A-Z]{4}$/.test(_far))_far=typeof icaoIata==='function'?icaoIata(_far):'';
   if(_far.indexOf(',')>=0){const _fs=_far.split(',').map(s=>s.trim()).filter(s=>/^[A-Z]{3}$/.test(s));if(_fs.length)_far=_fs[0];}
+  const _farNm=String((other.airport&&(other.airport.name||other.airport.municipalityName))||'');
+  if(!_far&&_farNm&&typeof farCode==='function')_far=farCode(_farNm);
+  // and a far end the boards still cannot read, with no name (or the name
+  // Unknown), is no row on the boards (mapADB: no resolvable place): a code
+  // sent as CPBI reads as no code (no Canadian airport is PBI), and the app
+  // listed the flight to nowhere that the boards leave off
+  if (!_far && (!_farNm || /^unknown$/i.test(String(_farNm).trim()))) return null;
   const _legIata=String((here.airline&&here.airline.iata)||'').trim().toUpperCase(), _legName=String((here.airline&&here.airline.name)||'').trim();
   const _opR=inferOperator(code,num,{ev:f._opEv,own:f._opCode,
     leg:(_legIata&&_legIata!==code&&_legIata!==opCode)?_legIata:'',legName:_legName,
     top:opCode!==code?opCode:'',topName:String(_top.name||'').trim(),cs:f.callSign,type:_acRaw,
-    home:ap,far:_far,
+    home:(here.airport&&here.airport.iata)||ap,far:_far,
     mktName:String(AIRLINE[code]||'').trim().toUpperCase()});
   const op=_opR.name||(_opR.op?((_legIata===_opR.op&&_legName)||REGIONAL_OP[_opR.op]||''):'');
   // Other-end time (destination arrival for a departure, origin departure for an
@@ -2586,6 +3152,9 @@ function adbToCard(f,dir,aheadMs,ap,list){
   return{
     airline:code, flight:num, dir:dir,
     cityIata:(_stops.length?_stops[0]:((other.airport&&(other.airport.iata||(other.airport.icao||'').slice(1)))||'')).toUpperCase(), cityCut:cityCut,
+    // RW 4 — the far end as the boards key the row by (mapADB's _locIata,
+    // _far above): one flight sent to YYZ and again to CYYZ is one row
+    _loc:_far,
     stops:_stops.length>1?_stops:null,
     // v23232 — the feed's own airport name backs the CITY map, so a code the
     // map lacks shows its real place name instead of a bare code or "—".
@@ -2735,7 +3304,8 @@ function rowPlace(f,now){
 function cardList(all,dir,now,o){
   o=o||{};
   const MAX_DEPARTED=5, la=(o.la>0?o.la:24)*3600000;
-  const rows=collapseRevisions(oneRowPerFlight(dedupeRows(all.filter(f=>!f._ts||(now-f._ts<=3*3600000&&f._ts-now<=la))
+  // (mapADB's own cut: DEPART_TRAIL_HRS behind, the lookahead ahead)
+  const rows=collapseRevisions(oneRowPerFlight(dedupeRows(all.filter(f=>!f._ts||(now-f._ts<=DEPART_TRAIL_HRS*3600000&&f._ts-now<=la))
     .sort((a,b)=>a._ts-b._ts),dir),all),o.tz);
   const gone=rows.filter(f=>rowPlace(f,now)==='past').sort((a,b)=>b._ts-a._ts).slice(0,MAX_DEPARTED).reverse();
   return gone.concat(rows.filter(f=>!f._ts||(rowPlace(f,now)==='live'&&f._ts-now<=la)));
@@ -2749,14 +3319,26 @@ function cardList(all,dir,now,o){
 // aircraft, belt). The app kept whichever came first: of two copies of one
 // departure, Scheduled and Departed, the phone said Scheduled and the boards
 // Departed.
+// RW 4 — the place in the key is the far end's code as the boards read it
+// (_loc, mapADB's _locIata), else its name: the app keyed on the code as
+// sent, so one flight sent to YYZ and again to CYYZ stood as two rows.
+// G 4 — FILL is the boards' _FILL by the card's names (_reg is reg,
+// _aircraft and _aircraftCode are aircraft, _belt is belt; the rest are
+// not on the card), held to fids-core.js by tests/phone-same-as-boards.
+// mapADB writes a dash for a gate or terminal the feed did not send, so on
+// the boards those two are never filled from the other copy: measured on
+// the board's own mapADB, AC129 Scheduled with no gate, then Departed at
+// gate 12, is one row, Departed, with no gate. The card holds '' for none;
+// NONE_IS is what the boards hold there, and the fill reads that.
 function dedupeRows(rows,dir){
   const RANK={scheduled:0,ontime:0,expected:0,early:1,delayed:1,boarding:2,
     gateclosed:3,finalcall:3,final:3,active:4,departed:5,landed:5,arrived:6,diverted:7,cancelled:8};
   const rank=(s)=>{const k=String(s||'').toLowerCase().replace(/[\s_-]+/g,'');return RANK[k]!=null?RANK[k]:0;};
   const FILL=['gate','terminal','reg','aircraft','belt'];
+  const NONE_IS={gate:'\u2014',terminal:'\u2014'};
   const out=[], by=Object.create(null);
   for(const r of rows){
-    const key=String(r.flight||'').toUpperCase()+'|'+String(r.cityIata||r.cityName||'').toUpperCase();
+    const key=String(r.flight||'').toUpperCase()+'|'+String(r._loc||r.cityName||'').toUpperCase();
     const prev=by[key];
     if(prev&&Math.abs((r._ts||0)-(prev._ts||0))<=10*60000){
       if(rank(r.state)>rank(prev.state)){
@@ -2764,7 +3346,10 @@ function dedupeRows(rows,dir){
         if(r.estTime&&r.estTime!==r.schedTime)prev.estTime=r.estTime;
         if(r._revTs)prev._revTs=r._revTs;
       }
-      for(const k of FILL)if((prev[k]===null||prev[k]===undefined||prev[k]==='')&&r[k])prev[k]=r[k];
+      for(const k of FILL){
+        const pv=(prev[k]===''&&NONE_IS[k])?NONE_IS[k]:prev[k];
+        if((pv===null||pv===undefined||pv==='')&&r[k])prev[k]=r[k];
+      }
       continue;
     }
     by[key]=r;out.push(r);
@@ -2828,9 +3413,12 @@ function localDateKey(ts, timeZone) {
 // directions due from 3 hours ago to 12 hours ahead, counted off the feed as
 // it came; under 20 the list reaches 24 hours ahead, under 50 18, else 12.
 // The page asks one direction at a time and asks nothing more for this: it
-// counts each direction's list as it last came (BUSY_RAW), so until the
-// other one has been shown once its flights are not counted, and the list
-// can only reach further than the boards', never less far.
+// counts each direction's list as it last came (BUSY_RAW). Until the other
+// direction has been shown once, its list is the one the feed router keeps
+// from its last answer (feed-router.js _feedLgLoad: this page's or a
+// board's on this device, in memory or local storage, three hours at most;
+// read, never fetched). With neither, the other direction is not counted,
+// and the list can only reach further than the boards', never less far.
 const DEPART_TRAIL_HRS = 3;
 function adbTs(str) { if(!str)return null; return new Date(str.replace(' ','T')).getTime(); }
 function busyCount(depRaw, arrRaw) {
@@ -2856,7 +3444,16 @@ function lookaheadHrs(n){return n<20?24:n<50?18:12;}
 const BUSY_RAW={};
 function lookaheadFor(ap,dir,raw){
   BUSY_RAW[ap+'|'+dir]=raw||[];
-  return lookaheadHrs(busyCount({departures:BUSY_RAW[ap+'|dep']},{arrivals:BUSY_RAW[ap+'|arr']}));
+  const od=dir==='dep'?'arr':'dep';
+  let other=BUSY_RAW[ap+'|'+od];
+  if(!other){
+    try{
+      const lg=typeof _feedLgLoad==='function'?_feedLgLoad(ap,od,Date.now()):null;
+      const l=lg&&lg.out&&lg.out[od==='dep'?'departures':'arrivals'];
+      if(Array.isArray(l))other=l;
+    }catch(e){}
+  }
+  return lookaheadHrs(busyCount({departures:dir==='dep'?BUSY_RAW[ap+'|dep']:other},{arrivals:dir==='arr'?BUSY_RAW[ap+'|arr']:other}));
 }
 // v24044 — A CODESHARE IS ONE FLIGHT, LISTED ONCE: the operator's row, as the
 // boards choose it where a feed lists every seller (feed-router.js for the
@@ -3286,11 +3883,22 @@ function openFlight(i){
   const epOther='<div class="ep"><div class="code">'+esc(dispIata(f.cityIata||''))+'</div><div class="city">'+placeHtml(cardPlace(f))+'</div>'
     +(WX_ON?'<span class="wx ep-wx" data-wx="'+esc(oc)+'">'+(wxTemp(oc)?'<bdi>'+esc(wxTemp(oc))+'</bdi>':'')+'</span>':'')+'</div>';
   const when=f.schedDate?dayLabel(f.schedDate):'';
+  // RT 2 / N1 — the same flight drawn again (a refresh, a language, an
+  // /acinfo answer) keeps the picture on screen when its candidate files
+  // (data-ac) are the same and it has not failed: no new picture is made, so
+  // no file is asked again, and the page keeps its height. A picture that
+  // failed (hidden, or loaded with no size) is drawn anew, so one that a
+  // dropped connection took away comes back with the next refresh.
+  let illus=liveryImg(f.airline,acRaw,f.operatedBy,reg,f.opCode);
+  const illusAc=(illus.split(' data-ac="')[1]||'').split('"')[0];
+  const keepImg=!!(oldImg&&illus&&oldImg.getAttribute('data-ac')===illusAc
+    &&oldImg.style.display!=='none'&&!(oldImg.complete&&!oldImg.naturalWidth));
+  if(keepImg)illus='<i class="dt-illus-keep"></i>';
   document.getElementById('detailBody').innerHTML=
     '<div class="dt-hero" style="--hero:'+esc(hc.bg)+';--hero-ink:'+esc(hc.ink)+(hc.night?';--hero-n:'+esc(hc.night)+';--hero-ink-n:#ffffff':'')+'">'+heroBrand(f.airline,name,hc.light,[hc.bg].concat(hc.night?[hc.night]:[]))
     +'<div class="flt">'+esc(f.flight)+'</div>'
     +(opLine?'<div class="al-op">'+esc(T('operatedBy'))+' '+(opLogoHtml(f.operatedBy,hc.light)||esc(f.operatedBy))+'</div>':'')
-    +liveryImg(f.airline,acRaw,f.operatedBy,reg,f.opCode)+'</div>'
+    +illus+'</div>'
     +'<div class="dt-route">'+(isArr?epOther:epHere)
     +'<span class="pl"><span class="tic pln" aria-hidden="true"></span></span>'
     +(isArr?epHere:epOther)+'</div>'
@@ -3303,13 +3911,10 @@ function openFlight(i){
   // of its list: one the art does not hold (AC/DH3.png) was asked again and
   // failed again each time, the picture stood 0 px high until the next file
   // came, the page grew shorter and the reader was thrown up the page. The
-  // same picture now stays as it is (its candidate files, data-ac, unchanged),
-  // and the reader stays where they were.
-  if(again){
-    const ni=document.querySelector('#detailBody img.dt-illus');
-    if(oldImg&&ni&&oldImg.getAttribute('data-ac')===ni.getAttribute('data-ac'))ni.replaceWith(oldImg);
-    d.scrollTop=top;
-  }
+  // picture kept above goes back in its place, and the reader stays where
+  // they were.
+  if(keepImg){const ph=document.querySelector('#detailBody .dt-illus-keep');if(ph)ph.replaceWith(oldImg);}
+  if(again)d.scrollTop=top;
   if(!wasOpen)d.scrollTop=0;
   d.classList.add('show');d.setAttribute('aria-hidden','false');
   // the phone's own Back closes the flight, not the app

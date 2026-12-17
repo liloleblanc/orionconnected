@@ -160,7 +160,7 @@ test('the companion app draws C-GNBN in its TCA paint, every other A220 in the o
 });
 
 test('the companion app hands the flight detail picture the registration it prints', () => {
-  const m = /\+liveryImg\(([^)]*)\)\+/.exec(APP);
+  const m = /(?:\+|let illus=)liveryImg\(([^)]*)\)[+;]/.exec(APP);
   assert.ok(m, 'the flight detail draws the livery');
   const args = m[1].split(',').map((x) => x.trim());
   assert.equal(args[3], 'reg', 'the fourth argument is the printed registration');
