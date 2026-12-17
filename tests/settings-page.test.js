@@ -1124,10 +1124,10 @@ test('airports taken away while picks are not saved: the picks go, so nothing as
   assert.equal(ui.store.has('settings_session'), false, 'signed out at once: no question about picks that cannot be saved');
 });
 
-test('the five sections, Moncton first, and no control for anything that does not work', async () => {
+test('the six sections, Moncton first, and no control for anything that does not work', async () => {
   const ui = await open();
   const list = [...walk(ui.$('nav'))].filter((n) => n instanceof Element && /^nav-(?!open)/.test(n.id)).map((n) => n.id.slice(4));
-  assert.deepEqual(list, ['screens', 'look', 'airport', 'media', 'people']);
+  assert.deepEqual(list, ['screens', 'look', 'airport', 'media', 'design', 'people']);
   assert.equal(ui.$('airport').value, 'Moncton (YQM)');
   for (const s of list) {
     ui.click('nav-' + s); await ui.until(() => !/Reading /.test(ui.words()), s);
@@ -1400,4 +1400,17 @@ test('this page ships in a workflow of its own, and the boards\' deploy does not
   assert.match(live, /<title>Settings<\/title>/); assert.match(live, /src="settings\.js"/); assert.match(live, /! grep -q 'FIDS — '/);
   assert.match(read('fids-current', 'index.html'), /<title>FIDS — /, 'what the board page is told apart by');
   assert.match(HTML, /<title>Settings<\/title>/); assert.match(HTML, /src="settings\.js"/);
+});
+
+test('Design links both design tools, for every role, in a new tab', async () => {
+  for (const who of [undefined, 'desk', 'lobby']) {
+    const ui = await open(who ? { who } : {});
+    ui.click('nav-design'); await ui.settled(40);
+    const links = {};
+    for (const n of walk(ui.$('main'))) if (n instanceof Element && n.tagName === 'a') links[n.id] = n;
+    assert.equal(links['open-studio'].getAttribute('href'), 'https://fids.orionconnected.com/studio/', String(who));
+    assert.equal(links['open-designer'].getAttribute('href'), 'https://fids.orionconnected.com/designer', String(who));
+    for (const a of Object.values(links)) { assert.equal(a.getAttribute('target'), '_blank'); assert.match(a.getAttribute('rel'), /noopener/); }
+    assert.deepEqual(ui.api.writes(), []);
+  }
 });

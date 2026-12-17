@@ -632,6 +632,7 @@
     look: ['M12 3a9 9 0 1 0 0 18c1.6 0 2-1 1.4-2.1-.7-1.3.2-2.4 1.6-2.4H17a4 4 0 0 0 4-4C21 7 17 3 12 3z', 'M7.5 12h.01', 'M9.5 7.8h.01', 'M14.5 7.8h.01'],
     airport: ['M4 21V9l8-5 8 5v12', 'M9 21v-6h6v6', 'M3 21h18'],
     media: ['M3 5h18v14H3z', 'M3 16l5-5 4 4 3-3 6 6', 'M15.5 9.5h.01'],
+    design: ['M4 20h4L19 9l-4-4L4 16z', 'M13.5 6.5l4 4'],
     people: ['M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', 'M2.5 20c.6-4 3-6 6.5-6s5.900 2 6.500 6', 'M16 4.500a3.500 3.500 0 0 1 0 6.200', 'M18 14.500c2 .8 3.200 2.600 3.500 5.500'],
     search: ['M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z', 'M20 20l-4-4'],
     tick: ['M5 12.500l4.500 4.500L19 7.500'],
@@ -914,6 +915,7 @@
     { id: 'look', label: 'Look', sub: 'Colours, font, row size', view: lookView },
     { id: 'airport', label: 'Airport', sub: 'Name, logo, dry dock', view: airportView },
     { id: 'media', label: 'Media', sub: 'Library and gate screen ads', view: mediaView },
+    { id: 'design', label: 'Design', sub: 'Display Studio, Template Designer', view: designView },
     { id: 'people', label: 'People', sub: 'Who can sign in', view: peopleView }
   ];
   function sectionOf(id) {
@@ -1448,6 +1450,24 @@
       f ? null : el('p', { class: 'hint strong' }, 'The font stored now is not one this page can draw.'),
       logoRows ? el('p', { class: 'hint strong' }, 'The rows in the airport logo\'s colours are not drawn here. The link below shows them on a board.') : null,
       el('p', { class: 'hint' }, el('a', { href: BOARDS + 'fids?ap=' + state.airport + rowsTry, target: '_blank', rel: 'noopener noreferrer' }, 'Open the departures board in a new tab')));
+  }
+
+  // ── DESIGN ────────────────────────────────────────────────────────────────
+  // The two design tools are pages of the boards site. The old board menu,
+  // their only way in until now, shows only to someone signed in on that
+  // board, so they are linked here for everyone signed in. Nothing here saves.
+  function designView() {
+    function tool(id, title, words, href, label) {
+      return card(title, null, [
+        el('p', {}, words),
+        el('p', { class: 'hint' }, el('a', { id: id, href: href, target: '_blank', rel: 'noopener noreferrer' }, label))
+      ], 'card-' + id);
+    }
+    return [el('h1', {}, 'Design'),
+      el('p', { class: 'lede' }, 'The tools that build what a screen shows. Each opens in a new tab.'),
+      el('div', { class: 'cards single' },
+        tool('open-studio', 'Display Studio', 'The newer designer: departures, gate, baggage claim, check-in and baggage office screens, with states, rules and nine languages.', BOARDS + 'studio/', 'Open the Display Studio in a new tab'),
+        tool('open-designer', 'Template Designer', 'The older designer: a blank canvas or a starting template (gate boarding, departures, baggage claim, welcome screen).', BOARDS + 'designer', 'Open the Template Designer in a new tab'))];
   }
 
   // ── AIRPORT ───────────────────────────────────────────────────────────────

@@ -3,7 +3,8 @@
 // v24220 — the airport logo in the departures band shrank 4px every 5 seconds,
 // without end, under the Christmas snow: the logo fit counted the snow panels
 // as neighbours, and the snow panels are placed from the logo itself. The fit
-// now passes over every holiday layer of the band (xs-, tg-, rem-).
+// now passes over every holiday layer of the band (xs-, tg-, rem-, and from
+// v24224 the New Year ny-art and ny-ribbon).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -42,12 +43,18 @@ function band(classes, body) {
     if (c === 'right') kids.push(box('xs-flakes-b', () => { const p = img.getBoundingClientRect(); return { left: p.right + 24, right: 1476, top: 0, bottom: 121, width: 1452 - p.right, height: 121 }; }, 'absolute'));
     if (c === 'tg') kids.push(box('tg-fall-a', () => { const p = img.getBoundingClientRect(); return { left: p.left - 120, right: p.left - 10, top: 0, bottom: 128, width: 110, height: 128 }; }, 'absolute'));
     if (c === 'rem') kids.push(box('rem-pin', () => { const p = img.getBoundingClientRect(); return { left: p.right + 6, right: p.right + 60, top: 10, bottom: 70, width: 54, height: 60 }; }, 'absolute'));
+    // v24224 — New Year: the year and its bursts in the gap left of the logo
+    // and the ball with its countdown in the gap right of it, both placed 24px
+    // off the logo (_fidsNewYearLayers); the gold line along the foot of the band
+    if (c === 'ny-left') kids.push(box('ny-art', () => { const p = img.getBoundingClientRect(); return { left: 524, right: p.left - 24, top: 0, bottom: 121, width: p.left - 548, height: 121 }; }, 'absolute'));
+    if (c === 'ny-right') kids.push(box('ny-art', () => { const p = img.getBoundingClientRect(); return { left: p.right + 24, right: 1476, top: 0, bottom: 121, width: 1452 - p.right, height: 121 }; }, 'absolute'));
+    if (c === 'ny-ribbon') kids.push(box('ny-ribbon', R(0, 1920), 'absolute'));
   }
   const banner = { children: kids, getBoundingClientRect: R(0, 1920) };
   const document = { body, querySelector: (s) => (s.indexOf('logo-img') >= 0 ? img : banner) };
   const getComputedStyle = (el) => ({ display: 'block', visibility: 'visible', position: el._pos });
   const fit = new Function('document', 'getComputedStyle', fn('_fidsLogoFitDecor') + fn('_fidsApLogoScale') + fn('_fidsAirportLogoFit') + 'return _fidsAirportLogoFit;')(document, getComputedStyle);
-  return { fit, img, style };
+  return { fit, img, style, banner };
 }
 
 test('the airport logo keeps its size under the Christmas snow, pass after pass', () => {
@@ -55,7 +62,8 @@ test('the airport logo keeps its size under the Christmas snow, pass after pass'
   plain.fit();
   const size = plain.img.h();
   assert.equal(size, 100, 'the band less 14px above and below');
-  for (const layers of [['left'], ['right'], ['left', 'right'], ['tg'], ['rem'], ['left', 'right', 'tg', 'rem']]) {
+  for (const layers of [['left'], ['right'], ['left', 'right'], ['tg'], ['rem'], ['left', 'right', 'tg', 'rem'],
+    ['ny-left'], ['ny-right'], ['ny-left', 'ny-right'], ['ny-left', 'ny-right', 'ny-ribbon']]) {
     const b = band(layers);
     const seen = [];
     for (let i = 0; i < 40; i++) { b.fit(); seen.push(b.img.h()); }
@@ -72,8 +80,8 @@ test('the real neighbours of the logo still bound it', () => {
 
 test('only the holiday layers are passed over', () => {
   const decor = new Function(fn('_fidsLogoFitDecor') + 'return _fidsLogoFitDecor;')();
-  for (const c of ['xs-flakes-a', 'xs-flakes-b', 'xs-ribbon', 'tg-fall-a', 'tg-grade', 'rem-pin']) assert.equal(decor({ className: c }), true, c);
-  for (const c of ['fids-banner-time-block', 'fids-banner-board', 'fids-banner-chevrons', 'fids-airport-pill', 'boxes-left', '']) assert.equal(decor({ className: c }), false, c);
+  for (const c of ['xs-flakes-a', 'xs-flakes-b', 'xs-ribbon', 'tg-fall-a', 'tg-grade', 'rem-pin', 'ny-art', 'ny-ribbon', 'ny-art ny-light']) assert.equal(decor({ className: c }), true, c);
+  for (const c of ['fids-banner-time-block', 'fids-banner-board', 'fids-banner-chevrons', 'fids-airport-pill', 'boxes-left', 'tiny-mark', 'sunny-x', '']) assert.equal(decor({ className: c }), false, c);
   assert.equal(decor({ className: { baseVal: 'xs-x' } }), false, 'an SVG child is measured as before');
 });
 
@@ -202,4 +210,21 @@ test('a pick from the library in the old menu keeps the logo size and position',
   assert.match(pick, /_acLogoForLibraryPick\(oldCfg && oldCfg\.logo, item\)/, 'sends the merged logo');
   assert.ok(pick.indexOf("cache: 'no-cache'") < pick.indexOf("method: 'PUT'"), 'reads the record before it writes');
   assert.match(pick, /!oldRes\.ok && oldRes\.status !== 404\) throw/, 'a failed read saves nothing');
+});
+
+test('New Year: the year and the ball are placed from the logo, so without the skip the logo would shrink every pass', () => {
+  // the same fit with the skip taken out: proof that the New Year layers are
+  // laid out from the logo and would feed back into its size
+  const noSkip = fn('_fidsAirportLogoFit').replace('if (_fidsLogoFitDecor(el)) continue;', '');
+  assert.notEqual(noSkip, fn('_fidsAirportLogoFit'), 'the fit skips the holiday layers by _fidsLogoFitDecor');
+  const b = band(['ny-left', 'ny-right']);
+  const fit = new Function('document', 'getComputedStyle', fn('_fidsApLogoScale') + noSkip + 'return _fidsAirportLogoFit;')(
+    { querySelector: (q) => (q.indexOf('logo-img') >= 0 ? b.img : b.banner) },
+    (el) => ({ display: 'block', visibility: 'visible', position: el._pos }));
+  const seen = [];
+  for (let i = 0; i < 6; i++) { fit(); seen.push(b.img.h()); }
+  assert.ok(seen[5] < seen[0], 'without the skip it shrinks: ' + seen.join(','));
+  const held = band(['ny-left', 'ny-right']);
+  for (let i = 0; i < 6; i++) held.fit();
+  assert.equal(held.img.h(), 100, 'with it, it holds');
 });
