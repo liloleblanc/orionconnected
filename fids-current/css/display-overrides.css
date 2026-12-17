@@ -26453,6 +26453,63 @@ html body[data-fids-holiday="thanksgiving-ca"]:not(#_):not(#_):not(#_):not(#_):n
 html body[data-fids-holiday="thanksgiving-ca"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap > .tg-bq.tg-bq-l { transform-origin: 0 0; }
 html body[data-fids-holiday="thanksgiving-ca"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap > .tg-bq.tg-bq-l::before { transform: scaleX(-1); }
 
+/* ══ v24219 — A HOLIDAY LOOK: CHRISTMAS, "WINTER SNOW" ═══════════════════════
+   1 to 30 December, on the airport's own calendar day, at airports in the
+   countries where Christmas Day is a public holiday, keyed on
+   body[data-fids-holiday="christmas-snow"] (fids-core.js _fidsHolidayFor and
+   _fidsChristmasOn); gone on 31 December, which New Year Eve takes. No words,
+   so nothing to translate. The silk band runs midnight blue under the title
+   to winter blue, into a near-white centre where the airport's logo sits as
+   always, and back out to midnight blue under the clock; its colours go in
+   through the band's palette hook (HOLIDAY_BAND), so white text still clears
+   the silk. Ice-white snowflakes fill the banner's two free gaps, title to
+   logo and logo to clock, their edges fading into the silk, and an ice
+   ribbon runs along the banner's bottom edge. On the gate the band keeps the
+   airline's colour (cream for Air Canada and Porter): one panel of winter-blue
+   flakes fills the free span between the airline's artwork and the airport's
+   mark, and a blue-to-ice ribbon sits on the date bar's top edge, under the
+   airline's artwork (a lockup drawn to the band's foot sits over it). On baggage,
+   ice flakes in the free space above the welcome line and the ice ribbon on
+   the band's bottom edge. Each panel is placed by measuring the free space it
+   sits in (_fidsXmasLayers), 24px clear of every word, logo, clock and date,
+   and is hidden where it does not fit; boards under 701px wide get no panel
+   and no ribbon. The flakes are still, like everything else on the boards.
+   They are our own drawing, stand-in art (holidays/christmas/, drawn by
+   scripts/holiday/snowflakes.js), replaced one-for-one by the licensed file
+   (docs/licenses/holiday-snowflakes.md). */
+@media (min-width: 701px) {
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner.fids-banner {
+    background: linear-gradient(100deg,
+      var(--fids-band-1) 0%, var(--fids-band-1) var(--fids-band-s1, 11%),
+      var(--fids-band-2) var(--fids-band-m1, 24%),
+      #F5FAFF var(--fids-band-w1, 39%), #F5FAFF var(--fids-band-w2, 54%),
+      var(--fids-band-3) var(--fids-band-m2, 62%),
+      var(--fids-band-4) var(--fids-band-s2, 68%), var(--fids-band-4) 100%) !important;
+  }
+}
+html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsBanner > .xs-flakes-a, html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsBanner > .xs-flakes-b, html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsBanner > .xs-ribbon,
+html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > .xs-flakes, html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > .xs-ribbon,
+html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .b5-band > .xs-flakes, html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .b5-band > .xs-ribbon { display: none; position: absolute; pointer-events: none; }
+@media (min-width: 701px) {
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > .xs-flakes-a, html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > .xs-flakes-b {
+    display: block; z-index: 1; opacity: .85;
+    background: url("/holidays/christmas/snowflakes-ice.svg?v=24219") 30% 45% / 640px auto repeat;
+    -webkit-mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > .xs-flakes-b { background-position: 72% 40%; }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > .xs-ribbon { display: block; z-index: 2; left: 0; right: 0; bottom: 0; height: 7px;
+    background: linear-gradient(90deg, #9FC4E8, #FFFFFF 35%, #C9DDF0 60%, #7FA9D4); }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > .xs-flakes { display: block; z-index: 1; opacity: .7;
+    background: url("/holidays/christmas/snowflakes-blue.svg?v=24219") 30% 45% / 640px auto repeat;
+    -webkit-mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > .xs-ribbon { display: block; z-index: 0; left: 0; bottom: 27px; height: 7px;
+    background: linear-gradient(90deg, #1D4C86, #9FC4E8 45%, #FFFFFF 60%, #5E93C6); }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #baggageView .b5 .b5-band > .xs-flakes { display: block; z-index: 1; opacity: .9;
+    background: url("/holidays/christmas/snowflakes-ice.svg?v=24219") 30% 45% / 512px auto repeat;
+    -webkit-mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #baggageView .b5 .b5-band > .xs-ribbon { display: block; z-index: 2; left: 0; right: 0; bottom: 0; height: 7px;
+    background: linear-gradient(90deg, #9FC4E8, #FFFFFF 35%, #C9DDF0 60%, #7FA9D4); }
+}
+
 /* ══ BOARDING SEQUENCES — THE LANE LINE SITS AT THE FOOT OF EVERY PANEL ═════
    A panel with no big number (pre-boarding with its list, an airline's own
    family or courtesy call, a pre-boarding lane once the call is made) had
