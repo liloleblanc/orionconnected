@@ -850,7 +850,9 @@ test('the links go where they should', () => {
   assert.ok(rule(core) && rule(JS), 'the same user-agent rule as the boards');
   for (const html of Object.values(PAGES)) {
     assert.match(html, /href="https:\/\/orionconnected\.app"/);
-    assert.match(html, /href="https:\/\/www\.youtube\.com\/watch\?v=5BUvFGF7AT4"/);
+    // the channel's live address, never one broadcast: a broadcast ends and its link dies with it
+    assert.match(html, /href="https:\/\/www\.youtube\.com\/@orionconnected\/live"/);
+    assert.doesNotMatch(html, /youtube\.com\/(?:watch|embed|live\/)|youtu\.be/);
     assert.match(html, /href="\/credits"/);
     assert.match(html, /href="mailto:contact@orionconnected\.com"/);
   }
