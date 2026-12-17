@@ -515,6 +515,43 @@ test('Row colours: in the Colours card, the theme\'s or the airport logo\'s, sav
   assert.equal(ui.$('row-colours-0').checked, true);
 });
 
+// The hint says what the board does with a logo colour (_fidsRowPalRefusal
+// and _fidsRowPalPlan in fids-core.js, checked colour by colour in
+// tests/rows-airport-colours.test.js): an admin with an orange, plum or grey
+// logo must not press Save and see nothing change with no word why.
+test('Row colours: the hint names every logo colour the rows never take, and what the board does then', async () => {
+  const ui = await open();
+  const card = ui.text('card-colours');
+  assert.match(card, /The airport logo's: the rows take a colour of the logo, made dark so the words read\./);
+  assert.match(card, /Red, orange, yellow, brown, olive, wine and plum are never used for the rows, because they read as a flight status \(red means Cancelled\)\./);
+  assert.match(card, /When the logo has no other colour, the rows keep the theme's colours and only the column titles take the logo colour\./);
+  assert.match(card, /A black, white or grey logo leaves the board as it is\./);
+  assert.doesNotMatch(card, /main colour of the logo/, 'the rows take the first colour that may paint, not always the main one');
+  // and the board does what it says: its planner, lifted out of fids-core.js
+  const lift = (src) => src.slice(src.indexOf('function '), src.indexOf('\n}\n', src.indexOf('function ')) + 2);
+  const fnOf = (name) => { const at = CORE.indexOf('function ' + name + '('); assert.ok(at >= 0, name); return lift(CORE.slice(at)); };
+  const varOf = (name) => { const m = new RegExp('var ' + name + ' = [^;]+;').exec(CORE); assert.ok(m, name); return m[0]; };
+  const board = new Function([
+    fnOf('_relLum'), fnOf('_hex'), fnOf('_rgbToHsl'), varOf('_FIDS_BAND_END_CR'), varOf('_FIDS_SILK_LIFT'), fnOf('_fidsSilkPainted'),
+    fnOf('_fidsBandEnd'), fnOf('_rc2Rgb'), fnOf('_rc2Lin'), fnOf('_rc2DeltaE'), fnOf('_fidsRelLum'), fnOf('_fidsContrast'), fnOf('_fidsInk'),
+    fnOf('_fidsStatusInk'), varOf('FIDS_ROWPAL_L'), varOf('FIDS_ROWPAL_STEP'), varOf('FIDS_ROWPAL_MIN_C'), varOf('FIDS_ROWPAL_MIN_RED_DE'),
+    varOf('FIDS_ROWPAL_SLATE'), varOf('FIDS_ROWPAL_MIN_SLATE_DE'), varOf('FIDS_ROWPAL_INK'), varOf('FIDS_ROWPAL_REDS'),
+    fnOf('_fidsRowPalLab'), fnOf('_fidsRowPalShade'), fnOf('_fidsRowPalRefusal'), fnOf('_fidsRowPalHead'), fnOf('_fidsRowPalPlan')
+  ].join('\n') + '\nreturn { refusal: _fidsRowPalRefusal, plan: _fidsRowPalPlan };')();
+  const named = { red: '#c8102e', orange: '#ef7d00', yellow: '#fbca00', brown: '#812a00', olive: '#76bd21', wine: '#8b1a4a', plum: '#650054' };
+  for (const [what, c] of Object.entries(named)) assert.notEqual(board.refusal(c), '', what + ' ' + c + ' never paints a row');
+  const blue = '#00426f';
+  assert.equal(board.refusal(blue), '', 'a blue paints');
+  // a red logo with a blue in it: the rows take the blue
+  assert.equal(board.plan([named.red, '#ffffff', blue, named.red]).main, blue);
+  // no other colour: the theme rows, the column titles alone in the logo colour
+  const red = board.plan([named.red, '#ffffff', '#000000', named.red]);
+  assert.equal(red.rows, false);
+  assert.ok(red.head, 'the column titles take the red');
+  // black, white and grey: nothing changes
+  assert.equal(board.plan(['#000000', '#ffffff', '#808080', '#c0c0c0']), null);
+});
+
 test('Row colours: an airport with no logo is told the rows keep the theme', async () => {
   const ui = await open();
   send(ui.$('airport'), 'click'); ui.type('airport', 'YHZ'); ui.key('Enter', ui.$('airport'));

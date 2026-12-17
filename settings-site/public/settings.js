@@ -1131,7 +1131,12 @@
           admin ? button('Remove a set', { id: 'remove-sets', on: { click: openSets } }) : null)) : null,
       el('h3', {}, 'Row colours'),
       choice({ id: 'row-colours', label: 'Row colours', options: ROW_COLOURS, value: now('rowPalette'), disabled: !admin, pick: function (v) { clear(); pickLook('rowPalette', v); } }),
-      el('p', { class: 'hint' }, 'The airport logo\'s: the rows take the main colour of the logo, made dark so the words read. A red logo is not used for the rows, because red means Cancelled: only the column titles take it.'),
+      // What the board does (_fidsRowPalRefusal, _fidsRowPalPlan in
+      // fids-core.js): a colour that reads as a flight status or as a past
+      // flight never paints a row; with only those, the column titles alone
+      // take a status colour, and a logo of greys changes nothing.
+      el('p', { class: 'hint' }, 'The airport logo\'s: the rows take a colour of the logo, made dark so the words read.'),
+      el('p', { class: 'hint' }, 'Red, orange, yellow, brown, olive, wine and plum are never used for the rows, because they read as a flight status (red means Cancelled). When the logo has no other colour, the rows keep the theme\'s colours and only the column titles take the logo colour. A black, white or grey logo leaves the board as it is.'),
       now('rowPalette') === 'airport' && !logoUrl() ? el('p', { class: 'hint strong' }, airportName(state.airport) + ' has no logo now, so the rows keep the theme\'s colours.') : null,
       el('p', { class: 'hint' }, 'The band across the top takes its colours from the airport\'s logo. Gate and baggage screens keep their own look.'),
       saveBar('colours', ['theme', 'customColors', 'rowPalette'], function () {
