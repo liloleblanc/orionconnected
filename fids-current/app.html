@@ -442,7 +442,10 @@
   .dt-hero .flt{font-size:30px;font-weight:800;letter-spacing:-.02em;margin-top:10px;direction:ltr;unicode-bidi:isolate;}
   .dt-hero .al-op{font-size:13px;font-weight:550;margin-top:4px;opacity:.88;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;}
   .dt-hero .al-op img{height:22px;width:auto;max-width:170px;object-fit:contain;}
-  .dt-illus{display:block;width:250px;max-width:86%;margin:10px auto 0;}
+  /* RT 2: the box a picture takes before its file has come (the art runs
+     2.5 to 5.9 times as wide as high), so a picture loading never stands
+     0 px high and pulls the page up under the reader */
+  .dt-illus{display:block;width:250px;max-width:86%;margin:10px auto 0;aspect-ratio:auto 7 / 2;}
   .dt-route{display:grid;grid-template-columns:minmax(0,1fr) 54px minmax(0,1fr);align-items:start;gap:6px;margin:14px 12px 0;padding:16px 14px;
     background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);}
   .dt-route .ep{text-align:center;min-width:0;}
@@ -948,7 +951,7 @@ const CACHE={};
 // v24043 — the list is drawn PAGE rows at a time as it scrolls into view;
 // O'Hare's 1,333 cards were 225,000 px and 27,000 nodes in one pass
 const PAGE=50;
-let SHOWN=PAGE,DETAIL_I=-1,DETAIL_K='';
+let SHOWN=PAGE,DETAIL_F=null,DETAIL_K='';
 // Shown only when live data is unavailable (e.g. OAG trial over quota), so the
 // app still demonstrates fully instead of going blank. Clearly labelled.
 const SAMPLE=[
@@ -1045,7 +1048,10 @@ function applyLang(){
   try{paintHeader();}catch(e){}
   try{paintHint();}catch(e){}
   try{render({keep:true});}catch(e){}
-  try{if(DETAIL_I>=0&&document.getElementById('detail').classList.contains('show'))openFlight(DETAIL_I);}catch(e){}
+  // RT 3 — the open flight in the new language, found again by its key in
+  // the newest list (detailNow); the list index it was opened at may now be
+  // another flight's. A flight the list no longer holds is drawn as it was.
+  try{if(DETAIL_K&&document.getElementById('detail').classList.contains('show')){const g=detailNow()||DETAIL_F;if(g)openFlight(g);}}catch(e){}
   try{if(HL_CITY&&document.getElementById('hotels').classList.contains('show'))renderHotels();}catch(e){}
   try{measureHeader();}catch(e){}
 }
@@ -1728,16 +1734,28 @@ function acSane(mktCode, opCode, reg, acStr){
 // order), then, as on the boards, the same file without its engine suffix,
 // else nothing. op is the card's opCode; a caller with the operator's name
 // only still gets Rouge's paint for an Air Canada flight Rouge flies.
+// RT 2 — a file that failed to load once is not asked again while the page
+// is open (APP_IMG_MISS, as the boards keep AIRCRAFT_IMG_MISSING): Air
+// Canada's Dash 8-300 names AC/DH3.png first, which the art does not hold,
+// and every refresh asked it again (a 404 each time). data-ac holds the
+// whole list, so a page drawn again knows its picture has not changed.
 function liveryImg(airline,raw,operatedBy,reg,op){
   const o=op||((String(airline||'').toUpperCase()==='AC'&&/rouge/i.test(operatedBy||''))?'RV':'');
   const p=acPlane(airline,o,raw), r=(reg&&acSane(airline,o,reg,''))?reg:'';
-  const list=p.eq?acPaths(p.al,p.eq,{rawModel:p.nm||p.cd||'',reg:r}):[];
+  const all=p.eq?acPaths(p.al,p.eq,{rawModel:p.nm||p.cd||'',reg:r}):[];
+  const miss=(typeof window!=='undefined'&&window.APP_IMG_MISS)||{};
+  const list=all.filter(x=>!miss[x]);
+  // (the last file failed before: the file without its engine suffix, which
+  // came after it, is still asked)
+  const last=all.length?all[all.length-1]:'', gen=last.replace(/-[a-z]{2,4}\.png$/i,'.png');
+  if(last&&miss[last]&&gen!==last&&!miss[gen]&&list.indexOf(gen)<0)list.push(gen);
   if(!list.length)return '';
-  return '<img class="dt-illus" src="'+list[0]+'" data-fb="'+list.slice(1).join(' ')+'" alt="" '
-    +'onerror="var f=(this.dataset.fb||\'\').split(\' \').filter(Boolean);'
+  return '<img class="dt-illus" src="'+list[0]+'" data-fb="'+list.slice(1).join(' ')+'" data-ac="'+all.join(' ')+'" alt="" '
+    +'onerror="var m=window.APP_IMG_MISS=window.APP_IMG_MISS||{};m[this.getAttribute(\'src\')]=1;'
+    +'var f=(this.dataset.fb||\'\').split(\' \').filter(Boolean);'
     +'if(f.length){this.dataset.fb=f.slice(1).join(\' \');this.src=f[0];}'
     +'else if(!this.dataset.gfb){this.dataset.gfb=\'1\';var p=this.getAttribute(\'src\'),g=p.replace(/-[a-z]{2,4}\\.png$/i,\'.png\');'
-    +'if(g!==p)this.src=g;else this.style.display=\'none\';}'
+    +'if(g!==p&&!m[g])this.src=g;else this.style.display=\'none\';}'
     +'else{this.style.display=\'none\';}">';
 }
 function fmtDur(m){if(!m||m<=0)return '';const h=Math.floor(m/60),mm=m%60;return (h?h+'h':'')+(h&&mm?' ':'')+(mm?mm+'m':'');}
@@ -2141,7 +2159,7 @@ function acKick(f){
       if(!j||!j.type)return;
       ACI[k]={type:String(j.type),reg:j.basis==='feed'?String(j.reg||''):''};
       const d=document.getElementById('detail');
-      if(DETAIL_I>=0&&d&&d.classList.contains('show')&&RENDERED[DETAIL_I]&&flightKey(RENDERED[DETAIL_I])===k)openFlight(DETAIL_I);
+      if(DETAIL_K===k&&d&&d.classList.contains('show')){const g=detailNow()||DETAIL_F;if(g)openFlight(g);}
     }).catch(function(){});
 }
 // ── LIVE FLIGHTS ──────────────────────────────────────────────────────
@@ -2181,6 +2199,74 @@ function adbFmt(d,tz){
   }catch(e){return d.toISOString().slice(0,16);}
 }
 function adbHHMM(s){if(!s)return '';const m=String(s).match(/(\d{2}:\d{2})/);return m?m[1]:'';}
+// THE FAR END OF A ROW WHOSE CODE IS FOUR LETTERS (the boards' _icaoIata,
+// copied with its tables: FIDS_ICAO_EXCEPTIONS, and the Canadian and American
+// codes of their country table _IATA_CC_GROUPS). A code of four letters in a
+// feed's field for the IATA code is an ICAO code: CYVR is YVR, KJFK is JFK,
+// and anything else no table reads (TNCA, Aruba) is no code at all, never
+// three letters cut from it. adbToCard reads the far end so for the ladder
+// below, as the boards' mapADB reads it (_feedIata). The copies are held to
+// the boards' own by tests/phone-same-as-boards.
+const ICAO_EXC = { SYD: 'YSSY', HBA: 'YMHB', LHR: 'EGLL', DUB: 'EIDW', EDI: 'EGPH', KEF: 'BIKF', ZRH: 'LSZH' };
+const ICAO_CC_GROUPS = {
+  CA:
+    'AKV CXH KEW KIF LAK MSA QBC SUR WNN WPL XBE XDS XEF XEG XGR XKS YAA YAB YAC YAM YAT YAX YAY YAZ ' +
+    'YBB YBC YBE YBG YBK YBL YBR YBX YCB YCD YCG YCK YCO YCS YCY YDA YDF YDP YEG YEK YER YEV YFA YFB ' +
+    'YFC YFH YFJ YFO YFS YGG YGH YGL YGP YGR YGT YGV YGW YGX YGZ YHH YHI YHK YHM YHO YHP YHR YHS YHU ' +
+    'YHY YHZ YIF YIK YIO YKA YKF YKG YKL YKQ YKU YLC YLH YLW YMM YMN YMO YMT YNA YNC YND YNL YNO YNP ' +
+    'YNS YOC YOG YOJ YOW YPA YPH YPJ YPL YPM YPN YPO YPR YPW YPX YPY YQB YQC YQD YQG YQL YQM YQQ YQR ' +
+    'YQT YQU YQX YQY YQZ YRA YRB YRG YRL YRT YSB YSF YSG YSJ YSK YSM YSO YTE YTH YTL YTP YTQ YTS YTZ ' +
+    'YUD YUL YUT YUX YUY YVB YVC YVM YVO YVP YVQ YVR YVZ YWB YWG YWH YWJ YWK YWL YWP YWS YXC YXE YXH ' +
+    'YXJ YXL YXN YXP YXS YXT YXU YXX YXY YYB YYC YYD YYE YYF YYG YYH YYJ YYQ YYR YYT YYY YYZ YZF YZG ' +
+    'YZP YZS YZT YZV YZZ ZBF ZEL ZEM ZFD ZFN ZGS ZKE ZLT ZMT ZNA ZPB ZRJ ZSJ ZTB ZUM ZWL',
+  US:
+    'ABE ABI ABL ABQ ABR ABY ACK ACT ACV ACY ADK ADQ AET AEX AGN AGS AIA AIN AKB AKK AKN AKP ALB ALO ' +
+    'ALS ALW ALZ AMA ANC ANI ANV AOO AOS APC APN ARC ART ASE ATK ATL ATT ATW ATY AUG AUK AUS AVL AVP ' +
+    'AXX AZA AZO BDL BED BET BFD BFF BFI BFL BGM BGR BHB BHM BIH BIL BIS BJI BKC BKW BLD BLI BLV BMI ' +
+    'BNA BOI BOS BPT BQK BRD BRL BRO BRW BTI BTM BTR BTT BTV BUF BUR BWI BZN CAE CAK CDB CDC CDR CDV ' +
+    'CDW CEC CEZ CGA CGI CHA CHO CHS CHU CID CIK CIU CKB CKD CKX CLD CLE CLL CLP CLT CMH CMI CMX CNM ' +
+    'CNY COD COS COU CPR CRP CRW CSG CVG CVN CWA CYF CYS CZN DAB DAL DAY DBQ DCA DDC DEC DEN DFW DHN ' +
+    'DIK DJT DLG DLH DRG DRO DSM DTW DUJ DUT DVL EAA EAR EAT EAU ECP EDA EEK EGE EGX EKO ELD ELI ELM ' +
+    'ELP ELV EMK ENA ERI ESC ESD EUG EVV EWB EWN EWR EYW FAI FAR FAT FAY FCA FLG FLL FLO FMN FNT FOD ' +
+    'FRD FSD FSM FWA FYU GAL GAM GCC GCK GCN GCW GDV GEG GFK GGG GGW GJT GLH GLV GNV GON GPT GRB GRI ' +
+    'GRK GRR GSO GSP GST GTF GTR GUC GUF GUP HCR HDN HEZ HGR HHH HHR HIB HKB HLN HNH HNL HNM HNS HOB ' +
+    'HOM HOT HOU HPB HPN HRL HRO HSL HSV HTS HUS HVN HVR HYA HYG HYL HYS IAD IAG IAH IAN ICT IDA IKO ' +
+    'ILG ILI ILM IMT IND INL IPL IPT IRK ISP ITH ITO IWD JAC JAN JAX JBR JFK JHM JLN JMS JNU JST KAE ' +
+    'KAL KBC KCC KFP KGX KKA KKB KKH KLG KLL KLN KLW KMO KNK KNW KOA KOT KOZ KPB KPN KPR KPY KQA KSM ' +
+    'KTB KTN KTS KVC KVL KWK KWN KWP KXA KYK KYU KZB LAF LAL LAN LAR LAS LAW LAX LBB LBE LBF LBL LCH ' +
+    'LCK LEB LEX LFT LGA LGB LIH LIT LKE LMA LNK LNS LNY LPS LRD LRU LSE LUP LUR LWB LWS LYH MAF MBL ' +
+    'MBS MCE MCI MCK MCN MCO MCW MDT MDW MEI MEM MFE MFR MGM MGW MHK MHT MIA MKE MKG MKK MKL MLB MLI ' +
+    'MLL MLU MMH MOB MOT MOU MQT MRY MSL MSN MSO MSP MSS MSY MTJ MTM MUE MVY MWA MYR MYU NKI NLG NNL ' +
+    'NUI NUL OAJ OAK OBU OGD OGG OGS OKC OLF OLH OMA OME ONT OOK OPF ORD ORF ORH ORI ORT ORV OTH OTZ ' +
+    'OWB OWD PAE PAH PBG PBI PDB PDT PDX PEC PGA PGD PGV PHF PHL PHO PHX PIA PIB PIE PIH PIR PIT PIZ ' +
+    'PKB PLN PNS PPV PQI PQS PRC PSC PSG PSM PSP PTA PTH PUB PUW PVC PVD PVU PWM RAP RBY RDD RDM RDU ' +
+    'RDV RFD RHI RIC RIW RKD RKS RNO ROA ROC ROW RSH RST RSW RUT SAF SAN SAT SAV SBA SBD SBN SBP SBY ' +
+    'SCC SCE SCK SCM SDF SDP SDY SEA SFB SFO SGF SGU SGY SHD SHG SHH SHR SHV SHX SIT SJC SJT SKK SLC ' +
+    'SLK SLN SLQ SMF SMK SMX SNA SNP SOW SPI SPS SRQ SRV STC STG STL STS SUA SUN SUX SVA SVC SWF SWO ' +
+    'SXP SYB SYR TAL TBN TEB TEX TKE TKJ TLA TLH TNC TOL TPA TRI TRM TSM TTN TUL TUP TUS TVC TVF TWF ' +
+    'TXK TYR TYS UGI UIN UNK USA VAK VCT VEE VEL VLD VNY VPS VRB WAA WBB WFB WLK WMK WMO WRG WSN WTK ' +
+    'WTL WWP WYS XNA XWA YAK YKM YUM ZFV',
+};
+const ICAO_CC = (function () {
+  const m = Object.create(null);
+  for (const cc in ICAO_CC_GROUPS) {
+    const codes = ICAO_CC_GROUPS[cc].split(' ');
+    for (let i = 0; i < codes.length; i++) if (codes[i]) m[codes[i]] = cc;
+  }
+  return m;
+})();
+function icaoIata(code) {
+  var c = String(code == null ? '' : code).trim().toUpperCase();
+  if (!/^[A-Z]{4}$/.test(c)) return '';
+  var own = Object.prototype.hasOwnProperty;
+  try {
+    for (var k in ICAO_EXC) { if (own.call(ICAO_EXC, k) && ICAO_EXC[k] === c) return k; }
+  } catch (e) {}
+  var t = c.slice(1), cc = '';
+  try { cc = own.call(ICAO_CC, t) ? ICAO_CC[t] : ''; } catch (e2) { cc = ''; }
+  if ((c.charAt(0) === 'K' && cc === 'US') || (c.charAt(0) === 'C' && cc === 'CA')) return t;
+  return '';
+}
 // WHO FLIES IT: the boards' ladder (fids-core.js fidsResolveOperator), on
 // what the app has of the row, first answer wins: the row's own record (the
 // operator Montreal's feed names, _opEv; the worker's operator field, _opCode;
@@ -2190,28 +2276,52 @@ function adbHHMM(s){if(!s)return '';const m=String(s).match(/(\d{2}:\d{2})/);ret
 // the number (Air Canada 1600-2099 Rouge, 7600-7699 PAL, 7700-7799 Express,
 // 7800-8999 Jazz; WestJet 3000-3999 Encore). An Air Canada partner from the
 // record or the number must be able to fly the leg (_REGIONAL_MAX_KM: PAL
-// and Encore 1,900 km, Jazz 2,900), measured where the app knows both ends
-// (wxPlaceAt: js/airport-coords.js, then js/earth-places.js).
+// and Encore 1,900 km, Jazz 2,900), measured where the boards know both ends
+// (their _apLatLngFor: js/airport-coords.js, which holds the gate map's
+// places too). The app measured by js/earth-places.js as well, which the
+// boards do not: a leg to North Caicos, a place only that file holds, was
+// too long for PAL on the phone and PAL's on the boards.
 // The app ran bands of its own: 7000-7599 and 7700-7799 read Jazz and
 // 2200-2299 PAL, where the boards name nobody and Air Canada Express, and it
 // printed Jazz where they print Jazz Aviation. Not asked here: the boards'
-// far-end and live answers (/opinfo, a route this page does not use) and the
-// callsigns of carriers outside these two families (their CALLSIGN_ICAO).
+// far-end and live answers (/opinfo, a route this page does not use).
+// The callsigns are the boards' two whole tables: CS_ICAO, a callsign's
+// three letters to the carrier that flies it (CALLSIGN_ICAO: SKW is SkyWest,
+// so United's UA5123 flown as SKW5123 is OO; ENY is Envoy), and CS_IATA, a
+// record's three-letter operator to its code (CALLSIGN_TO_IATA). The app knew
+// seven callsigns, all of Air Canada, WestJet and Porter, and named nobody
+// for the rest. The tables and the limits below are held to the boards' own
+// by tests/phone-same-as-boards.
 // x: {ev, own, leg, legName, top, topName, cs, type, home, far, mktName}.
 // Returns {op, name}: name only for the five the boards name themselves
 // (_OP_LADDER_NAMES); adbToCard names any other operator from its row.
 function inferOperator(code,num,x){
   x=x||{};
   const NAMES={QK:'Jazz Aviation',PB:'PAL Airlines',RV:'Air Canada Rouge',WR:'WestJet Encore',ACEX:'Air Canada Express'};
-  const AC_OWN={QK:1,PB:1,RV:1,ACEX:1}, CS={JZA:'QK',PVL:'PB',ROU:'RV',WEN:'WR',ACA:'AC',WJA:'WS',POE:'PD'};
+  const AC_OWN={QK:1,PB:1,RV:1,ACEX:1};
+  const CS_ICAO={AAL:'AA',ACA:'AC',AFR:'AF',ANA:'NH',ASA:'AS',AWI:'ZW',BAW:'BA',CCA:'CA',CES:'MU',CPZ:'CP',CSN:'CZ',DAL:'DL',
+    DLH:'LH',EDV:'9E',EIN:'EI',ENY:'MQ',ETH:'ET',FFT:'F9',FLE:'F8',GIA:'GA',GJS:'G7',JAL:'JL',JBU:'B6',JZA:'QK',KAL:'KE',KLM:'KL',
+    MAS:'MH',MPE:'5T',PIA:'PK',PAL:'PR',PVL:'PB',PDT:'PT',POE:'PD',JIA:'OH',QFA:'QF',QTR:'QR',QXE:'QX',ROU:'RV',RPA:'YX',SIA:'SQ',
+    SKW:'OO',SCX:'SY',SWA:'WN',THA:'TG',TSC:'TS',UAE:'EK',UAL:'UA',WEN:'WR',WJA:'WS',ANT:'4N',PTR:'PD'};
+  const CS_IATA={ACA:'AC',ROU:'RV',JZA:'QK',WJA:'WS',WEN:'WR',POE:'PD',TSC:'TS',FLE:'F8',PVL:'PB',CAV:'MO',PAG:'YP',AIE:'3H',
+    PSC:'BQ',PCO:'8P',UAL:'UA',AAL:'AA',DAL:'DL',SWA:'WN',JBU:'B6',ASA:'AS',FFT:'F9',AAY:'G4',HAL:'HA',SCX:'SY',SKW:'OO',ENY:'MQ',
+    JIA:'OH',PDT:'PT',EDV:'9E',ASH:'YV',GJS:'G7',RPA:'YX',QXE:'QX',UCA:'C5',AWI:'ZW',CPZ:'CP',WAL:'WL',TAM:'JJ',TUI:'X3',MHO:'9X',
+    FDY:'9X',DLH:'LH',BAW:'BA',AFR:'AF',KLM:'KL',VIR:'VS',ITY:'AZ',BEL:'SN',SWR:'LX',AUA:'OS',SAS:'SK',FIN:'AY',IBE:'IB',TAP:'TP',
+    EIN:'EI',ICE:'FI',NOZ:'DY',EZY:'U2',RYR:'FR',WZZ:'W6',VLG:'VY',AEE:'A3',CTN:'OU',ASL:'JU',THY:'TK',UAE:'EK',QTR:'QR',ETD:'EY',
+    GFA:'GF',OMA:'WY',SVA:'SV',MEA:'ME',RJA:'RJ',FJI:'FJ',SAA:'SA',ETH:'ET',MSR:'MS',RAM:'AT'};
   const MAX_KM={PB:1900,WR:1900,QK:2900,'9M':1900};
   const AC_BANDS={RV:[1600,2099],PB:[7600,7699],ACEX:[7700,7799],QK:[7800,8999]};
   const mkt=String(code||'').trim().toUpperCase();
   const nm=String(num||'').replace(/\s+/g,'').toUpperCase().match(/^(?:[A-Z]{2}|[A-Z]\d|\d[A-Z])(\d{1,4})/);
   const fn=nm?parseInt(nm[1],10):NaN;
   const W=typeof window!=='undefined'?window:{};
-  // (a place's position by the app's one lookup, wxPlaceAt)
-  const pos=(c)=>typeof wxPlaceAt==='function'?wxPlaceAt(W.AIRPORT_COORDS,c):null;
+  // (a place's position as the boards' _apLatLngFor reads it: three letters,
+  // or four read as an ICAO code)
+  const pos=(raw)=>{
+    let c=String(raw||'').replace(/[^A-Za-z]/g,'').toUpperCase().slice(0,3);
+    if(/^[A-Za-z]{4}$/.test(String(raw||'').trim()))c=typeof icaoIata==='function'?icaoIata(raw):'';
+    const t=W.AIRPORT_COORDS;
+    return (c&&t&&Object.prototype.hasOwnProperty.call(t,c)&&t[c])?t[c]:null;};
   const fits=(op)=>{
     const lim=MAX_KM[op]; if(!lim)return true;
     const A=pos(x.home), B=pos(x.far); if(!A||!B)return true;
@@ -2220,7 +2330,7 @@ function inferOperator(code,num,x){
     const km=6371*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
     return !isFinite(km)||km<=0||km<=lim;};
   const hit=(op,basis)=>{
-    op=String(op||'').trim().toUpperCase(); if(op.length===3&&CS[op])op=CS[op];
+    op=String(op||'').trim().toUpperCase(); if(op.length===3&&CS_IATA[op])op=CS_IATA[op];
     if(!op||op===mkt)return null;
     if(mkt==='AC'&&!AC_OWN[op]){
       if(x.mktName&&String(basis||'').trim().toUpperCase()===x.mktName)return null;
@@ -2232,7 +2342,7 @@ function inferOperator(code,num,x){
     :x.leg?{op:x.leg,basis:x.legName||''}:x.top?{op:x.top,basis:x.topName||''}:null;
   if(own&&(r=hit(own.op,own.basis)))return r;
   const csP=(String(x.cs||'').replace(/\s+/g,'').toUpperCase().match(/^([A-Z]{3})\d/)||[])[1];
-  if(csP&&CS[csP]&&(r=hit(CS[csP],x.cs)))return r;
+  if(csP&&CS_ICAO[csP]&&(r=hit(CS_ICAO[csP],x.cs)))return r;
   const ty=String(x.type||'').toUpperCase();
   if(ty){
     if(mkt==='AC'&&/\b(CRJ|CR[279]|E75|E7W|E175|E-?175|ERJ.?175|EMBRAER.?175)\b/.test(ty)&&(r=hit('QK',ty)))return r;
@@ -2349,10 +2459,16 @@ function adbToCard(f,dir,aheadMs,ap,list){
   // puts it. A departure that reached its destination left a flight's length
   // ago, so its word waits until its own departure time is 15 minutes past
   // (Las Vegas's "Arrived" is the aeroplane come in for the departure).
+  // RW 2 — and every time the word is read by below is on that day too: the
+  // runway time, and the new time Delayed or Early is read from. A feed
+  // stamps a new time with the day of its schedule, so a flight due at 23:50
+  // and now leaving at 00:40 read 00:40 the same morning, 23 hours early: the
+  // app said Early, where the boards say Delayed.
   const _arrW=_w==='arrived'||_w==='landed';
   const _scMs=_ms(sc);
-  let _own=_ms(_upd||sc);
-  if(_own&&_scMs&&Math.abs(_own-_scMs)>12*3600000)_own-=Math.round((_own-_scMs)/86400000)*86400000;
+  const _near=(t)=>(t&&_scMs&&Math.abs(t-_scMs)>12*3600000)?t-Math.round((t-_scMs)/86400000)*86400000:t;
+  const _actMs=_near(_ms(_act)), _updMs=_near(_ms(_upd));
+  const _own=_updMs||_scMs;
   const _held=!!_own&&(_arrW||(dir==='dep'&&/^(enroute|approaching|active|departed)$/.test(_w)))
     &&_own>Date.now()+((dir==='dep'&&_arrW)?-15*60000:(f._claimTimed?20*60000:(aheadMs||90*60000)));
   let state='scheduled';
@@ -2367,9 +2483,9 @@ function adbToCard(f,dir,aheadMs,ap,list){
   else if(_w==='final'||_w==='finalcall')state='final';
   else if(_w==='delayed')state='delayed';
   else if(_w==='early')state='early';
-  else if(_act&&_ms(_act)&&_ms(_act)<=Date.now())state=dir==='dep'?'departed':'arrived';
-  else if(_upd&&sc&&_ms(_upd)>_ms(sc)+5*60000)state='delayed';
-  else if(_upd&&sc&&_ms(_upd)<_ms(sc)-5*60000)state='early';
+  else if(_actMs&&_actMs<=Date.now())state=dir==='dep'?'departed':'arrived';
+  else if(_updMs&&_scMs&&_updMs>_scMs+5*60000)state='delayed';
+  else if(_updMs&&_scMs&&_updMs<_scMs-5*60000)state='early';
   else if(_w==='ontime')state='ontime';
   else if(_w==='expected')state='expected';
   const timeliness=state==='delayed'?'delayed':state==='early'?'early':'onTime';
@@ -2424,11 +2540,22 @@ function adbToCard(f,dir,aheadMs,ap,list){
   // Who flies it (inferOperator, the boards' ladder), named as the boards
   // name the partners of Air Canada and WestJet, any other carrier by the
   // row: the name on its leg, else REGIONAL_OP.
+  // PA 1 — the far end it measures the leg to is the boards' (mapADB's
+  // _locIata): the code the feed sent, else the last three letters of the
+  // ICAO code; four letters in the field for the IATA code are an ICAO code
+  // (icaoIata, above); of several stops, the first. The app read the IATA
+  // field alone, so a row that sent CYVR, or only an ICAO code, had no far
+  // end: nothing could be measured, and the 7600 band named PAL, with PAL's
+  // Dash 8 picture, on an Air Canada A321 from Toronto to Vancouver, a leg
+  // of 3,350 km where PAL flies 1,900 at most.
+  let _far=String((other.airport&&(other.airport.iata||String(other.airport.icao||'').slice(1)))||'').trim().toUpperCase();
+  if(/^[A-Z]{4}$/.test(_far))_far=typeof icaoIata==='function'?icaoIata(_far):'';
+  if(_far.indexOf(',')>=0){const _fs=_far.split(',').map(s=>s.trim()).filter(s=>/^[A-Z]{3}$/.test(s));if(_fs.length)_far=_fs[0];}
   const _legIata=String((here.airline&&here.airline.iata)||'').trim().toUpperCase(), _legName=String((here.airline&&here.airline.name)||'').trim();
   const _opR=inferOperator(code,num,{ev:f._opEv,own:f._opCode,
     leg:(_legIata&&_legIata!==code&&_legIata!==opCode)?_legIata:'',legName:_legName,
     top:opCode!==code?opCode:'',topName:String(_top.name||'').trim(),cs:f.callSign,type:_acRaw,
-    home:ap,far:String((other.airport&&other.airport.iata)||'').split(',')[0].trim().toUpperCase(),
+    home:ap,far:_far,
     mktName:String(AIRLINE[code]||'').trim().toUpperCase()});
   const op=_opR.name||(_opR.op?((_legIata===_opR.op&&_legName)||REGIONAL_OP[_opR.op]||''):'');
   // Other-end time (destination arrival for a departure, origin departure for an
@@ -2480,7 +2607,7 @@ function adbToCard(f,dir,aheadMs,ap,list){
     // seller's row opens; fids-proxy.js seaParsePage), read by sameFlight
     csKey:String((f&&f._csKey)||''),
     _ts:new Date(String(sc).replace(' ','T')).getTime()||0,
-    _revTs:_upd?(_own||null):null, _stExplicit:_stExplicit,
+    _revTs:_upd?(_updMs||null):null, _stExplicit:_stExplicit,
     _effTs:((rv?new Date(rv.replace(' ','T')).getTime():0)||new Date(String(sc).replace(' ','T')).getTime())||0
   };
 }
@@ -2513,9 +2640,15 @@ async function fetchDir(dir,ap){
   const res=await adbFetch(ap,apiDir);
   let raw=(dir==='arr'?(res&&res.arrivals):(res&&res.departures))||[];
   if(!raw.length&&!res)throw new Error('feed router returned nothing');
-  // De-dupe raw rows before overlay.
-  const seenR=new Set();
-  raw=raw.filter(f=>{const k=_rawKey(f);if(seenR.has(k))return false;seenR.add(k);return true;});
+  // RW 5 — how far ahead the list reaches, counted off the list as it came
+  // (lookaheadFor), as the boards count it before they cut
+  const _la=typeof lookaheadFor==='function'?lookaheadFor(ap,dir,raw):24;
+  // RW 4 — no rows are dropped here by number and time any more: of two
+  // copies of one flight the first stood, so a feed that sent AC129 as
+  // Scheduled and then as Departed read Scheduled on the phone. Both go on to
+  // dedupeRows, which keeps the copy whose word knows the most, as the boards
+  // do (feed-router.js already merges the two ADB windows by this key, for
+  // both).
   // ── WEBHOOK OVERLAY (real-time, more direct) for YQM ──
   const icao=CACHED_ICAO[ap];
   if(icao && raw.length){
@@ -2551,7 +2684,7 @@ async function fetchDir(dir,ap){
   // v24044 — a far end the feed named without its code: the code from the
   // boards' city table (cityCodeOf), as the boards fill it
   for(const f of all){ if(!f.cityIata&&f.cityName) f.cityIata=cityCodeOf(f.cityName); }
-  return cardList(all,dir,Date.now());
+  return cardList(all,dir,Date.now(),{la:_la,tz:TZ[ap]});
 }
 // v24043 — THE CUTOFF FIRST, THEN ONE ROW PER FLIGHT PER DAY.
 // The duplicate check used to match the flight number and the time only, and
@@ -2559,9 +2692,9 @@ async function fetchDir(dir,ap){
 // three days, so yesterday's copy won the check and was then cut as gone, and
 // today's flight vanished with it (YUL departures showed 224 of 439 flights;
 // at 22:30 Moncton showed no departures while the feed carried 9 for the
-// morning). A duplicate is now the same flight on the same date at the same
-// time, among the flights still listed — the board's own key (number and
-// scheduled time, which carries the date).
+// morning). A duplicate is now the boards' own (dedupeRows, below): the
+// same flight to the same place within ten minutes, among the rows inside
+// the boards' hours.
 // BD 6 — HOW LONG A ROW STAYS: the boards' own rule (fids-core.js
 // _fidsBoardRowPlace, which their departures and arrivals lists and their
 // phone list keep rows by). The app cut a departure 25 minutes after its time
@@ -2586,14 +2719,144 @@ function rowPlace(f,now){
   if((st==='delayed'||st==='early')&&f._stExplicit===true)return 'live';
   return past<=30*60000?'live':'';
 }
-// ...and, as the boards list them, the five latest that have gone (their
-// MAX_DEPARTED), never more.
-function cardList(all,dir,now){
-  const seen=new Set();
-  const rows=oneRowPerFlight(all.filter(f=>rowPlace(f,now)!=='')
-            .filter(f=>{const k=f.flight+'|'+(f.schedDate||'')+'|'+f.schedTime;if(seen.has(k))return false;seen.add(k);return true;}),all);
-  const gone=rows.filter(f=>rowPlace(f,now)==='past').sort((a,b)=>b._ts-a._ts).slice(5);
-  return rows.filter(f=>gone.indexOf(f)<0).sort((a,b)=>a._ts-b._ts);
+// THE LIST, IN THE BOARDS' STEPS (fids-core.js fetchLive, mapADB and
+// render): the rows inside the boards' hours (3 hours back, as mapADB cuts
+// them, and the airport's lookahead ahead, o.la: lookaheadFor), in time
+// order; one row per flight (dedupeRows, then the codeshare pass
+// oneRowPerFlight, then a revised number folded onto its flight:
+// collapseRevisions, by the airport's day, o.tz); then, as render() and
+// renderMobile() list them, the newest five that have gone (MAX_DEPARTED),
+// oldest first, above the rows still to come in time order.
+// PA 5 / RW 3 — the gone rows sat among the others by time, where the boards
+// put them on top: an arrival that had landed stood under one still Delayed,
+// due ten minutes before it, on the phone, and above it on the boards.
+// RW 5 — and a row past the lookahead stayed: a large airport's boards list
+// 12 hours ahead, and the phone listed everything the feed sent.
+function cardList(all,dir,now,o){
+  o=o||{};
+  const MAX_DEPARTED=5, la=(o.la>0?o.la:24)*3600000;
+  const rows=collapseRevisions(oneRowPerFlight(dedupeRows(all.filter(f=>!f._ts||(now-f._ts<=3*3600000&&f._ts-now<=la))
+    .sort((a,b)=>a._ts-b._ts),dir),all),o.tz);
+  const gone=rows.filter(f=>rowPlace(f,now)==='past').sort((a,b)=>b._ts-a._ts).slice(0,MAX_DEPARTED).reverse();
+  return gone.concat(rows.filter(f=>!f._ts||(rowPlace(f,now)==='live'&&f._ts-now<=la)));
+}
+// RW 4 — ONE FLIGHT LISTED TWICE IS ONE ROW, as the boards keep it
+// (fids-core.js _fidsDedupeRows): the same number to (or from) the same place
+// within ten minutes, a rotation sent once per leg or a time written two
+// ways. The copy whose word knows the most stands (the boards'
+// _ROW_STATUS_RANK: Departed outranks Scheduled), with its new time, and
+// takes what the other carries and it lacks (gate, terminal, registration,
+// aircraft, belt). The app kept whichever came first: of two copies of one
+// departure, Scheduled and Departed, the phone said Scheduled and the boards
+// Departed.
+function dedupeRows(rows,dir){
+  const RANK={scheduled:0,ontime:0,expected:0,early:1,delayed:1,boarding:2,
+    gateclosed:3,finalcall:3,final:3,active:4,departed:5,landed:5,arrived:6,diverted:7,cancelled:8};
+  const rank=(s)=>{const k=String(s||'').toLowerCase().replace(/[\s_-]+/g,'');return RANK[k]!=null?RANK[k]:0;};
+  const FILL=['gate','terminal','reg','aircraft','belt'];
+  const out=[], by=Object.create(null);
+  for(const r of rows){
+    const key=String(r.flight||'').toUpperCase()+'|'+String(r.cityIata||r.cityName||'').toUpperCase();
+    const prev=by[key];
+    if(prev&&Math.abs((r._ts||0)-(prev._ts||0))<=10*60000){
+      if(rank(r.state)>rank(prev.state)){
+        prev.state=r.state;prev.timeliness=r.timeliness;prev._stExplicit=r._stExplicit;
+        if(r.estTime&&r.estTime!==r.schedTime)prev.estTime=r.estTime;
+        if(r._revTs)prev._revTs=r._revTs;
+      }
+      for(const k of FILL)if((prev[k]===null||prev[k]===undefined||prev[k]==='')&&r[k])prev[k]=r[k];
+      continue;
+    }
+    by[key]=r;out.push(r);
+  }
+  return out;
+}
+// RW 4 — A REVISED NUMBER IS ITS FLIGHT (the boards' _fidsCollapseRevisions,
+// copied, with _sortTs read as the card's _ts and fidsLocalDateKey as
+// localDateKey): a feed writes a revision as a letter after the number,
+// AC2040Z after AC2040, and on one day of the airport the highest letter is
+// the flight, under its own number. The app listed AC2040 and AC2040Z as
+// two rows, the one Scheduled and the other Delayed, for one aeroplane.
+function collapseRevisions(list, tz) {
+  try {
+    if (!Array.isArray(list) || list.length < 2) return list;
+    var groups = Object.create(null), order = [], i;
+    for (i = 0; i < list.length; i++) {
+      var f = list[i];
+      var m = String((f && f.flight) || '').match(/^([A-Z]{2,3})\s?(\d{1,4})([A-Z])?$/);
+      if (!m) { order.push({ solo: f }); continue; }
+      var day = '';
+      try {
+        day = (typeof localDateKey === 'function' && f._ts)
+          ? localDateKey(f._ts, tz || 'UTC') : String(f._ts || i);
+      } catch (e) { day = String(f._ts || i); }
+      var key = m[1] + '|' + m[2] + '|' + day;
+      if (!groups[key]) { groups[key] = []; order.push({ key: key }); }
+      groups[key].push({ f: f, base: m[1] + m[2], suffix: m[3] || '' });
+    }
+    var out = [];
+    for (i = 0; i < order.length; i++) {
+      if (order[i].solo) { out.push(order[i].solo); continue; }
+      var g = groups[order[i].key];
+      if (!g) continue;
+      groups[order[i].key] = null;
+      if (g.length === 1) { out.push(g[0].f); continue; }
+      var suffixed = false;
+      for (var k = 0; k < g.length; k++) if (g[k].suffix) { suffixed = true; break; }
+      if (!suffixed) { for (k = 0; k < g.length; k++) out.push(g[k].f); continue; }
+      g.sort(function (a, b) { return (b.suffix || '').localeCompare(a.suffix || ''); });
+      var win = g[0];
+      try {
+        win.f._revisionRaw = win.f.flight;
+        win.f._revision = win.suffix;
+        win.f._revisionsCollapsed = g.length - 1;
+        win.f.flight = win.base;
+      } catch (e) {}
+      out.push(win.f);
+    }
+    return out;
+  } catch (e) { return list; }
+}
+// the airport's day of a time, YYYY-MM-DD, as the boards' fidsLocalDateKey
+// gives it (by the app's own clock of a zone, adbFmt; held to the boards' by
+// tests/phone-same-as-boards)
+function localDateKey(ts, timeZone) {
+  return adbFmt(new Date(ts || Date.now()), timeZone || 'UTC').slice(0, 10);
+}
+// RW 5 — HOW FAR AHEAD THE LIST REACHES, as the boards decide it
+// (fids-core.js _fidsBusyCount and _fidsSetLookahead): the flights of both
+// directions due from 3 hours ago to 12 hours ahead, counted off the feed as
+// it came; under 20 the list reaches 24 hours ahead, under 50 18, else 12.
+// The page asks one direction at a time and asks nothing more for this: it
+// counts each direction's list as it last came (BUSY_RAW), so until the
+// other one has been shown once its flights are not counted, and the list
+// can only reach further than the boards', never less far.
+const DEPART_TRAIL_HRS = 3;
+function adbTs(str) { if(!str)return null; return new Date(str.replace(' ','T')).getTime(); }
+function busyCount(depRaw, arrRaw) {
+  var nowTs = Date.now(), horizon = 12 * 3600000, n = 0;
+  function scan(list, mode) {
+    for (var i = 0; i < (list || []).length; i++) {
+      var f = list[i] || {};
+      var side = mode === 'dep' ? f.departure : f.arrival;
+      var sL = side && side.scheduledTime && (side.scheduledTime.local || side.scheduledTime.utc);
+      if (!sL) continue;
+      var ts = adbTs(sL);
+      if (!ts) continue;
+      if (nowTs - ts > DEPART_TRAIL_HRS * 3600000) continue;
+      if (ts - nowTs > horizon) continue;
+      n++;
+    }
+  }
+  scan(depRaw && depRaw.departures, 'dep');
+  scan(arrRaw && arrRaw.arrivals, 'arr');
+  return n;
+}
+function lookaheadHrs(n){return n<20?24:n<50?18:12;}
+const BUSY_RAW={};
+function lookaheadFor(ap,dir,raw){
+  BUSY_RAW[ap+'|'+dir]=raw||[];
+  return lookaheadHrs(busyCount({departures:BUSY_RAW[ap+'|dep']},{arrivals:BUSY_RAW[ap+'|arr']}));
 }
 // v24044 — A CODESHARE IS ONE FLIGHT, LISTED ONCE: the operator's row, as the
 // boards choose it where a feed lists every seller (feed-router.js for the
@@ -2723,9 +2986,21 @@ function showList(ap,dir,list,feed,o){
   // (type, registration, who flies it), the status and the gate. It stayed as
   // it was when opened. /acinfo is still asked once per flight (acKick): the
   // boards ask it again every 10 minutes, and the app adds no such call.
+  // RT 1 — found in the whole new list (FLIGHTS, detailNow), not in the rows
+  // drawn: a departure that has gone is folded out of the drawn rows while
+  // the Departed fold is closed, and its open page kept saying Boarding.
+  // A flight the feed no longer sends keeps its page as last drawn.
   try{const d=document.getElementById('detail');
-    if(DETAIL_K&&d&&d.classList.contains('show')){const j=RENDERED.findIndex(x=>flightKey(x)===DETAIL_K);if(j>=0)openFlight(j);}}catch(e){}
+    if(DETAIL_K&&d&&d.classList.contains('show')){const g=detailNow();if(g)openFlight(g);}}catch(e){}
   return true;
+}
+// The open flight as the newest list has it: the row of FLIGHTS with its key
+// (number, date and time); of two, the one to the same place.
+function detailNow(){
+  if(!DETAIL_K)return null;
+  const hits=(FLIGHTS||[]).filter(x=>flightKey(x)===DETAIL_K);
+  if(hits.length>1&&DETAIL_F){const same=hits.filter(x=>x.cityIata===DETAIL_F.cityIata);if(same.length)return same[0];}
+  return hits[0]||null;
 }
 async function load(o){
   if(document.hidden)return;
@@ -2962,11 +3237,17 @@ function opLogoHtml(name,lightGround){
 // aircraft before it flies (the gate screens' /acinfo: the far end's own
 // feed, else the type this number usually flies — no FR24 call, no credit),
 // with its livery art.
+// i: the row's place in the rows drawn (RENDERED), or the flight itself
+// (a page drawn again from the newest list: detailNow).
 function openFlight(i){
-  const f=RENDERED[i]; if(!f)return;
-  DETAIL_I=i;
+  const f=typeof i==='number'?RENDERED[i]:i; if(!f)return;
   const s=statusOf(f), name=airlineName(f), key=flightKey(f);
-  DETAIL_K=key;
+  // RT 2 — the same flight drawn again (a refresh, a language, an /acinfo
+  // answer) keeps where the reader is and the picture already on screen
+  const d=document.getElementById('detail'), wasOpen=d.classList.contains('show');
+  const again=wasOpen&&DETAIL_K===key, top=d.scrollTop;
+  const oldImg=again?document.querySelector('#detailBody img.dt-illus'):null;
+  DETAIL_F=f;DETAIL_K=key;
   const sched=(f.schedTime||'').slice(0,5), est=(f.estTime||'').slice(0,5);
   const isArr=f.dir==='arr', cx=f.state==='cancelled', done=isDone(f);
   const moved=!cx&&movedTime(f);
@@ -3018,7 +3299,17 @@ function openFlight(i){
     +'<div class="dt-grid">'+cells+'</div>'+plane
     +'<div class="dt-credit" data-wxc="'+esc(oc)+'">'+(WX_ON&&wxTemp(oc)?esc(BoardStrings.bs('wxCredit',langRes())):'')+'</div>';
   if(WX_ON&&oc)wxKick([oc]);
-  const d=document.getElementById('detail'), wasOpen=d.classList.contains('show');
+  // RT 2 — the picture was drawn anew on every refresh, from the first file
+  // of its list: one the art does not hold (AC/DH3.png) was asked again and
+  // failed again each time, the picture stood 0 px high until the next file
+  // came, the page grew shorter and the reader was thrown up the page. The
+  // same picture now stays as it is (its candidate files, data-ac, unchanged),
+  // and the reader stays where they were.
+  if(again){
+    const ni=document.querySelector('#detailBody img.dt-illus');
+    if(oldImg&&ni&&oldImg.getAttribute('data-ac')===ni.getAttribute('data-ac'))ni.replaceWith(oldImg);
+    d.scrollTop=top;
+  }
   if(!wasOpen)d.scrollTop=0;
   d.classList.add('show');d.setAttribute('aria-hidden','false');
   // the phone's own Back closes the flight, not the app
@@ -3026,7 +3317,7 @@ function openFlight(i){
 }
 function closeFlight(fromHistory){
   const d=document.getElementById('detail'); if(!d||!d.classList.contains('show'))return;
-  d.classList.remove('show');d.setAttribute('aria-hidden','true');DETAIL_I=-1;DETAIL_K='';
+  d.classList.remove('show');d.setAttribute('aria-hidden','true');DETAIL_F=null;DETAIL_K='';
   if(!fromHistory){try{if(history.state&&history.state.appDetail)history.back();}catch(e){}}
 }
 // ── THE HOTEL LISTS (2026-11-16) ─────────────────────────────────────────

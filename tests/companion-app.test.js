@@ -552,7 +552,7 @@ test('the cutoff runs first, and a duplicate is the same flight on the same day'
   // with it (YUL departures: 224 of 439 shown). At 22:30 Moncton showed no
   // departures while the feed carried 9 for the morning.
   // (with the codeshare pass it hands its rows to: tests/companion-app-rows.test.js)
-  const cardList = new Function(fn('_cityKey') + fn('_fltNum') + fn('sameFlight') + fn('oneRowPerFlight') + fn('rowPlace') + fn('cardList') + '; return cardList;')();
+  const cardList = new Function(fn('_cityKey') + fn('_fltNum') + fn('sameFlight') + fn('oneRowPerFlight') + fn('rowPlace') + fn('dedupeRows') + fn('collapseRevisions') + fn('adbFmt') + fn('localDateKey') + fn('cardList') + '; return cardList;')();
   const now = Date.parse('2026-10-12T22:30:00-03:00');
   const H = 3600000;
   const mk = (flight, date, time, ts) => ({ flight, schedDate: date, schedTime: time, _ts: ts, _effTs: ts });
@@ -572,7 +572,7 @@ test('the cutoff runs first, and a duplicate is the same flight on the same day'
   assert.equal(eve.length, 1);
   assert.equal(eve[0].schedDate, '2026-10-13');
   // fetchDir hands its rows to it; the old key is gone
-  assert.match(src('fetchDir'), /return cardList\(all,dir,Date\.now\(\)\);/);
+  assert.match(src('fetchDir'), /return cardList\(all,dir,Date\.now\(\),\{la:_la,tz:TZ\[ap\]\}\);/);
   assert.doesNotMatch(APP, /const k=f\.flight\+'\|'\+f\.schedTime;/);
 });
 

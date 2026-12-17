@@ -185,9 +185,13 @@ test('a name with no code reads on the app as it did in v24066, every name of ei
 
 // ── 2. CODESHARES ──────────────────────────────────────────────────────────
 
-const cardList = new Function(fn('_cityKey') + fn('_fltNum') + fn('sameFlight') + fn('_appCsLearn') + fn('oneRowPerFlight') + fn('rowPlace') + fn('cardList') + '; return cardList;')();
+const cardList = new Function(fn('_cityKey') + fn('_fltNum') + fn('sameFlight') + fn('_appCsLearn') + fn('oneRowPerFlight') + fn('rowPlace') + fn('dedupeRows') + fn('collapseRevisions') + fn('adbFmt') + fn('localDateKey') + fn('cardList') + '; return cardList;')();
 const NOW = Date.parse('2026-10-12T11:05:00-07:00');
-const list = (rows, dir) => cardList(rows.map((r) => card(r, dir || 'dep')).filter(Boolean), dir || 'dep', NOW);
+// (these rows are about the codeshare pass, some days ahead of NOW: the list
+// is let reach them. How far ahead it reaches on the phone is the boards'
+// lookahead, held in tests/phone-same-as-boards.)
+const WIDE = { la: 24 * 365 };
+const list = (rows, dir) => cardList(rows.map((r) => card(r, dir || 'dep')).filter(Boolean), dir || 'dep', NOW, WIDE);
 const flights = (out) => out.map((f) => f.schedTime + ' ' + f.flight);
 
 // Sea-Tac's departures to Amsterdam on 2026-10-12, as the worker served them
@@ -323,9 +327,10 @@ test('arrivals: one belt and one minute from one city is one flight, two belts a
 
 test('the list keeps its other rules: the cutoff, one row per flight per day, in time order', () => {
   const cl = fn('cardList');
-  // (BD 6: the cutoff is the boards' own, rowPlace: tests/phone-same-as-boards)
-  assert.match(cl, /const rows=oneRowPerFlight\(all\.filter\(f=>rowPlace\(f,now\)!==''\)/);
-  assert.match(cl, /\.sort\(\(a,b\)=>a\._ts-b\._ts\);/);
+  // (BD 6: the cutoff, the order and the duplicates are the boards' own:
+  // tests/phone-same-as-boards)
+  assert.match(cl, /oneRowPerFlight\(dedupeRows\(all\.filter\(/);
+  assert.match(cl, /\.sort\(\(a,b\)=>a\._ts-b\._ts\),dir\),all\)/);
   // a row with no far end at all is never grouped
   const out = list([feedRow({ number: 'XY1', code: 'XY', gate: '1', to: null, toName: null }), feedRow({ number: 'ZQ2', code: 'ZQ', gate: '1', to: null, toName: null })]);
   assert.equal(out.length, 2);
