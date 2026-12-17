@@ -893,6 +893,60 @@ async function loadMediaAssignments(force) {
 }
 function getMediaAssignments() { return _mediaAssignCache; }
 
+// v24225 — THE GATE SCREENS READ THE ADS AGAIN EVERY 5 MINUTES.
+// A gate screen read the airline ads (assignments and library) once, when its
+// page opened, so a change made in the menu or on the settings page reached a
+// screen only after its next reload, which on a TV can be days. Every
+// FIDS_MEDIA_POLL_MS a page that shows the ad deck (gateAdCarousel) reads both
+// again: two public reads, no sign-in, no paid source. A list that changed is
+// held (_mediaPending) and handed to the deck at its next turn
+// (_fidsMediaApplyPending, called by the rotation tick), so the slide that is
+// up is never swapped or cut mid-turn. A page with no deck running takes it at
+// once. A page with no deck at all (departures, baggage) reads nothing.
+var FIDS_MEDIA_POLL_MS = 5 * 60000;
+var _mediaPending = null;
+function _fidsMediaApplyPending() {
+  var p = _mediaPending;
+  if (!p) return false;
+  _mediaPending = null;
+  if (p.lib) _mediaLibCache = p.lib;
+  if (p.assign) _mediaAssignCache = p.assign;
+  return true;
+}
+async function _fidsMediaPoll() {
+  try {
+    if (typeof document === 'undefined' || !document.getElementById('gateAdCarousel')) return false;
+    var both = await Promise.all([
+      fetch(FIDS_API_BASE + '/api/media-library', { cache: 'no-cache' }),
+      fetch(FIDS_API_BASE + '/api/media-assignments', { cache: 'no-cache' })
+    ]);
+    if (!both[0].ok || !both[1].ok) return false;
+    var lib = await both[0].json();
+    var assign = await both[1].json();
+    if (!lib || !Array.isArray(lib.items) || !assign || typeof assign.airlines !== 'object') return false;
+    // the stamps the server writes on every save are left out of the comparison
+    var same = function (a, b) {
+      try {
+        var strip = function (o) { var c = {}; for (var k in (o || {})) { if (k !== 'updatedAt' && k !== 'updatedBy') c[k] = o[k]; } return JSON.stringify(c); };
+        return strip(a) === strip(b);
+      } catch (e) { return false; }
+    };
+    var held = _mediaPending || {};
+    var nowLib = held.lib || _mediaLibCache, nowAssign = held.assign || _mediaAssignCache;
+    if (same(lib, nowLib) && same(assign, nowAssign)) return false;
+    _mediaPending = { lib: lib, assign: assign };
+    if (typeof _gateAdTimer === 'undefined' || !_gateAdTimer) _fidsMediaApplyPending();
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+try {
+  if (typeof window !== 'undefined') {
+    setInterval(function () { try { _fidsMediaPoll(); } catch (e) {} }, FIDS_MEDIA_POLL_MS);
+  }
+} catch (e) {}
+
 // ── DRY DOCK ──────────────────────────────────────────────────────────────
 // Airports being integrated or repaired. Docked means "do not OFFER this" —
 // it is not "this has no feed", which is a different fact that drives the
@@ -1109,6 +1163,7 @@ async function addYouTubeLibraryItem(ytType, ytId, label) {
   }
   var json = await res.json();
   _mediaLibCache = json.library;
+  _mediaPending = null;
   return json.item;
 }
 
@@ -1134,6 +1189,7 @@ async function uploadLibraryFile(file, label, category) {
   }
   var json = await res.json();
   _mediaLibCache = json.library;
+  _mediaPending = null;
   return json.item;
 }
 
@@ -1191,6 +1247,7 @@ async function vecteezyImportLibraryItem(resourceId, label, category, contentTyp
     throw new Error(msg);
   }
   _mediaLibCache = json.library;
+  _mediaPending = null;
   return json.item;
 }
 
@@ -1213,6 +1270,7 @@ async function updateLibraryItem(itemId, patch) {
   }
   var json = await res.json();
   _mediaLibCache = json.library;
+  _mediaPending = null;
   return json.item;
 }
 
@@ -1233,6 +1291,7 @@ async function deleteLibraryItem(itemId) {
   }
   var json = await res.json();
   _mediaLibCache = json.library;
+  _mediaPending = null;
   return json;
 }
 
@@ -1252,6 +1311,7 @@ async function saveMediaAssignments(cfg) {
   }
   var json = await res.json();
   _mediaAssignCache = json.config;
+  _mediaPending = null;
   return json;
 }
 
@@ -41305,7 +41365,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24221';
+var FIDS_BUILD_TAG = 'v24225';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -61689,6 +61749,15 @@ var _gateAdExtN = 0;
 // own chain): the standby lists take the centre on their minute
 // (updateDedicatedTimeOnly), not at the turn of the slide that is up.
 var _gateAdTurnNow = null;
+// v24225 — the turn ended now by a video played once that has reached its end
+// (_gateAdEnded), set by _restartGateAdsTimer for its own chain; and the count
+// of turns, so a video played once is painted fresh on each of its turns.
+var _gateAdEndNow = null;
+// v24225 — the slot the pending turn was timed for (null while a turn is being
+// taken), and the call that times it again for an ad of its own time that a
+// skip brought up in the middle of a turn (_gateAdRetime).
+var _gateAdDueSlot = null;
+var _gateAdRetimeNow = null;
 
 // ═══════════════════════════════════════════════════════════════════════
 // AIR CANADA "BIEN VOYAGER" DESTINATION VIDEOS
@@ -67626,6 +67695,12 @@ function renderGateAd(index) {
     slide = slides[slot] || slide;
   }
   if (_skipN >= totalSlots) return;
+  // v24225 — an ad of its own time brought up outside a turn: by a skip, or
+  // by the big map giving way when its tiles do not come (the tick itself
+  // is refused by _gateAdRetimeNow while it takes the turn)
+  if (slide && slide.type === 'custom') {
+    try { _gateAdRetime(slot, slide); } catch (eRt) {}
+  }
 
   // ── Custom theme slide (image or video uploaded via Media Library) ──
   if (slide && slide.type === 'custom' && slide.item) {
@@ -67646,14 +67721,17 @@ function renderGateAd(index) {
     var posStr = posX + '% ' + posY + '%';
     _setGateStaticAdArt(el, item.type === 'image' && fit === 'contain');
     var customHtml = '';
+    // v24225 — loop off: the video plays once and its end ends the turn
+    // (data-gad-end, _gateAdWatchEnd); loop on, or unset: it replays
+    var _loops = fidsAdLoops(item);
+    var _endAttr = _loops ? '' : ' data-gad-end="' + (item.ytType === 'playlist' ? 'list' : '1') + '"';
     if (item.type === 'video' && item.source === 'youtube') {
-      // YouTube embed — looped, muted, no controls. Single-video only;
-      // playlists are best handled in the existing video pipeline.
-      var ytId = (item.ytId || '').replace(/[^A-Za-z0-9_-]/g, '');
-      if (ytId) {
-        customHtml = '<iframe src="https://www.youtube.com/embed/' + ytId
-          + '?autoplay=1&mute=1&controls=0&loop=1&playlist=' + ytId
-          + '&modestbranding=1&playsinline=1&rel=0"'
+      // YouTube embed — muted, no controls; a video or a whole playlist
+      // (videoseries), looped or played once (fidsAdYouTubeSrc)
+      var _ytSrc = '';
+      try { _ytSrc = fidsAdYouTubeSrc(item, location.origin); } catch (eYt) { _ytSrc = ''; }
+      if (_ytSrc) {
+        customHtml = '<iframe src="' + _ytSrc + '"' + _endAttr
           + ' style="position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;"'
           + ' allow="autoplay; encrypted-media" allowfullscreen></iframe>';
       }
@@ -67673,11 +67751,11 @@ function renderGateAd(index) {
           ? 'position:absolute;left:' + Math.round(_vv.left - _vv.elLeft) + 'px;top:' + Math.round(_vv.top - _vv.elTop) + 'px;width:' + Math.round(_vv.width) + 'px;height:' + Math.round(_vv.height) + 'px;overflow:hidden;'
           : 'position:absolute;inset:0;overflow:hidden;';
         customHtml = '<div style="' + _wrapStyle + '">' + _adBackdropHtml('')
-          + '<video src="' + item.url + '" autoplay muted loop playsinline'
+          + '<video src="' + item.url + '" autoplay muted' + (_loops ? ' loop' : '') + ' playsinline' + _endAttr
           + ' class="ad-tech-media" style="z-index:1;position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;object-position:' + posStr + ';filter:drop-shadow(0 14px 40px rgba(5,10,20,0.45));"></video>' + _adTechFrameHtml()
           + '</div>';
       } else {
-        customHtml = '<video src="' + item.url + '" autoplay muted loop playsinline'
+        customHtml = '<video src="' + item.url + '" autoplay muted' + (_loops ? ' loop' : '') + ' playsinline' + _endAttr
           + ' style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:' + posStr + ';transform:scale(' + zoom + ');"></video>';
       }
     } else if (item.type === 'image' && item.url) {
@@ -67703,6 +67781,9 @@ function renderGateAd(index) {
     // include framing controls in the dedupe key so adjustments re-render live
     var _frameKey = fit + zoom + posX + posY;
     var customKey = 'custom|' + slot + '|' + (item.id || '') + '|' + _frameKey;
+    // v24225 — a video played once starts again on its next turn, even where it
+    // is the only slide: each turn of the deck (_gateAdTurnSeq) is a new paint
+    if (!_loops && item.type === 'video') customKey += '|t' + (window._gateAdTurnSeq || 0);
     // `|| !el.firstChild` — same hazard as the standard path below: a matching
     // memo on an EMPTIED element would skip the paint and leave the slot blank.
     if (el._lastKey !== customKey || !el.firstChild) {
@@ -67714,6 +67795,7 @@ function renderGateAd(index) {
         || ('<div style="position:absolute;inset:0;background:#0b1020;"></div>' + _adGlobeBackdrop());
       // what this painter put up, under its key (the deck's turn reads both)
       el.__gadNode = el.firstChild;
+      try { _gateAdWatchEnd(el); } catch (eW) {}
       el.style.opacity = '1';
       // Clear the logo rail for custom slides — they're meant to be full-bleed
       var logoEl0 = document.getElementById('gateAdLogo');
@@ -68182,6 +68264,9 @@ function _getGateAdDwellMs(slide) {
   // freeze the carousel on a single slide for the rest of the day, while
   // still allowing a long (full-length) video to play without being cut off.
   if (slide.type === 'custom') {
+    // v24225 — the time on screen chosen for a library ad comes first
+    var _own = fidsAdSeconds(slide.item);
+    if (_own) return _own * 1000;
     // Per-item dwell (set in the Media Library Adjust panel) takes priority,
     // then any theme-editor durationMs, then a sensible default.
     var d = parseInt((slide.item && slide.item.dwellMs) || slide.durationMs, 10);
@@ -68818,6 +68903,163 @@ try {
   });
 } catch (e) {}
 
+// ════════════════════════════════════════════════════════════════════════
+// v24225 — THE AIRLINE AD CHOICES, HONOURED BY THE DECK.
+//
+// Each airline has two lists of ads (videos, pictures), each with a way of
+// playing (mode) and a main ad (primaryId, the star), and each library item
+// has a time on screen (playback.duration) and a loop switch (playback.loop).
+// The only code that read any of it was the destination video break, dead
+// since v23168 (15 Aug 2026). The deck below played every ad of both lists in
+// list order, 22 s each, looping, and took a playlist id for a video id.
+//
+// What each choice means now:
+//   One ad only (mode single): the list puts its main ad in the deck, alone,
+//     every pass. No main ad set, or one no longer in the list: the first.
+//   Take turns (mode rotate, and anything that is not single): every ad of the
+//     list in the deck, in list order, starting from the main ad.
+//   Time on screen: seconds, 3 to 600 (fidsAdSeconds). A picture stays that
+//     long; a video stays that long at most. Unset: the deck default, 22 s.
+//   Loop: on (the default when unset) replays a video until its time on
+//     screen ends; off plays it once and the deck moves on at its end, or at
+//     its time on screen if that comes first.
+//   A YouTube playlist plays as a playlist (embed videoseries), looping over
+//     the whole list when loop is on.
+// Links pasted on one screen (local-media.js, marked local) are not part of
+// the airline lists: they keep their turn after them, as before.
+// ════════════════════════════════════════════════════════════════════════
+var FIDS_AD_SECONDS_MIN = 3;
+var FIDS_AD_SECONDS_MAX = 600;
+
+/** The items of one airline list, in the order the deck plays them. */
+function fidsAdSlotPlan(entries) {
+  var list = [], local = [];
+  (entries || []).forEach(function (e) {
+    if (!e || !e.item) return;
+    if (e.local) local.push(e.item); else list.push(e);
+  });
+  var items = list.map(function (e) { return e.item; });
+  if (items.length) {
+    var head = list[0];
+    var main = -1;
+    for (var i = 0; i < items.length; i++) { if (head.primaryId && items[i].id === head.primaryId) { main = i; break; } }
+    if (head.mode === 'single') items = [items[main >= 0 ? main : 0]];
+    else if (main > 0) items = items.slice(main).concat(items.slice(0, main));
+  }
+  return items.concat(local);
+}
+
+/** An item time on screen in whole seconds, or 0 when it has none of its own. */
+function fidsAdSeconds(item) {
+  var pb = item && item.playback;
+  if (!pb || pb.duration === undefined || pb.duration === null || pb.duration === '') return 0;
+  var d = pb.duration, s = NaN;
+  if (typeof d === 'number') s = d;
+  else if (typeof d === 'string') {
+    var t = d.trim().toLowerCase();
+    // the old menu wrote indefinite for stay until the next flight: the deck
+    // keeps turning, so it is the longest time on screen
+    if (t === 'indefinite') s = FIDS_AD_SECONDS_MAX;
+    else if (/^\d+(\.\d+)?s?$/.test(t)) s = parseFloat(t);
+  }
+  if (!isFinite(s) || s <= 0) return 0;
+  return Math.round(Math.max(FIDS_AD_SECONDS_MIN, Math.min(FIDS_AD_SECONDS_MAX, s)));
+}
+
+/** Whether a video replays until its time is up: yes unless loop is set off. */
+function fidsAdLoops(item) {
+  var pb = item && item.playback;
+  return !(pb && pb.loop === false);
+}
+
+/** The YouTube embed address for a library video or playlist, or empty when it cannot play. */
+function fidsAdYouTubeSrc(item, origin) {
+  if (!item || item.source !== 'youtube') return '';
+  var id = String(item.ytId || '').replace(/[^A-Za-z0-9_-]/g, '');
+  if (!id) return '';
+  var loop = fidsAdLoops(item);
+  var base = '&autoplay=1&mute=1&controls=0&modestbranding=1&playsinline=1&rel=0';
+  // with loop off the deck listens for the end (enablejsapi), from this page only
+  var listen = loop ? '' : '&enablejsapi=1' + (origin ? '&origin=' + encodeURIComponent(origin) : '');
+  if (item.ytType === 'playlist') {
+    return 'https://www.youtube.com/embed/videoseries?list=' + id + base + (loop ? '&loop=1' : '') + listen;
+  }
+  if (id.length !== 11) return '';
+  return 'https://www.youtube.com/embed/' + id + '?' + base.slice(1) + (loop ? '&loop=1&playlist=' + id : '') + listen;
+}
+
+// The end of a video played once ends the turn of its slide (_gateAdEndNow),
+// while that slide is the one up: never from the copy dissolving away, never
+// twice for one paint.
+function _gateAdEnded(node) {
+  try {
+    if (!node || node._gadDone || !node.isConnected) return false;
+    if (node.closest && node.closest('[data-ad-fading]')) return false;
+    var a = document.getElementById('gateAdCarousel'), b = document.getElementById('gateAdCurrentCarousel');
+    if (!((a && a.contains(node)) || (b && b.contains(node)))) return false;
+    node._gadDone = true;
+    return (typeof _gateAdEndNow === 'function') ? _gateAdEndNow() : false;
+  } catch (e) { return false; }
+}
+// An uploaded video says so itself (ended). A YouTube frame says so through
+// its player messages once asked to (enablejsapi, the listening message):
+// state 0 is the end, and for a playlist only at its last video.
+function _gateAdWatchEnd(el) {
+  var n = el && el.querySelector ? el.querySelector('[data-gad-end]') : null;
+  if (!n) return;
+  if (n.tagName === 'VIDEO') {
+    n.addEventListener('ended', function () { _gateAdEnded(n); });
+    return;
+  }
+  if (n.tagName !== 'IFRAME') return;
+  // asked three times, as the player may not be listening yet at its load;
+  // a message the player sends of its own accord is no sign it heard us
+  var ask = function () {
+    try {
+      var w = n.contentWindow, to = new URL(n.src).origin;
+      if (!w || !n.isConnected) return;
+      // only to the player the frame was given (its own address), never to anything else
+      w.postMessage(JSON.stringify({ event: 'listening', id: 'gad', channel: 'widget' }), to);
+      w.postMessage(JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onStateChange'], id: 'gad', channel: 'widget' }), to);
+    } catch (e) {}
+  };
+  n.addEventListener('load', function () { ask(); setTimeout(ask, 1500); setTimeout(ask, 4000); });
+}
+function _gateAdYouTubeMessage(e) {
+  try {
+    if (!/^https:\/\/www\.youtube(-nocookie)?\.com$/.test(String(e.origin || ''))) return;
+    var d = e.data;
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch (x) { return; } }
+    if (!d || typeof d !== 'object') return;
+    var frames = document.querySelectorAll('iframe[data-gad-end]'), f = null;
+    for (var i = 0; i < frames.length; i++) { if (frames[i].contentWindow === e.source) { f = frames[i]; break; } }
+    if (!f) return;
+    var info = d.info, state = null;
+    if (d.event === 'onStateChange' && typeof info === 'number') state = info;
+    else if ((d.event === 'infoDelivery' || d.event === 'initialDelivery') && info && typeof info === 'object') {
+      if (Array.isArray(info.playlist)) f._gadListN = info.playlist.length;
+      if (typeof info.playlistIndex === 'number') f._gadListAt = info.playlistIndex;
+      if (typeof info.playerState === 'number') state = info.playerState;
+    }
+    if (state !== 0) return;
+    if (f.getAttribute('data-gad-end') === 'list' && !(f._gadListN > 0 && f._gadListAt >= f._gadListN - 1)) return;
+    _gateAdEnded(f);
+  } catch (err) {}
+}
+try { if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('message', _gateAdYouTubeMessage); } catch (e) {}
+
+// An ad with a time on screen of its own keeps it, shorter or longer than
+// the 22 s every other slide is held: 0 for any other slide.
+function _gateAdRetime(slot, slide) {
+  var ms = _gateAdOwnMs(slide);
+  if (!ms || typeof _gateAdRetimeNow !== 'function') return false;
+  return _gateAdRetimeNow(slot, ms);
+}
+function _gateAdOwnMs(slide) {
+  if (!slide || slide.type !== 'custom') return 0;
+  return fidsAdSeconds(slide.item) * 1000;
+}
+
 // Build the current slide list (mirrors the logic inside renderGateAd) so
 // the timer can look up the type of the slide it's about to leave.
 //
@@ -68847,11 +69089,13 @@ function _buildGateAdSlideList() {
     if (M) {
       var vids = (typeof M.getAssignedVideosForAirline === 'function' ? M.getAssignedVideosForAirline(code) : []) || [];
       var imgs = (typeof M.getAssignedImagesForAirline === 'function' ? M.getAssignedImagesForAirline(code) : []) || [];
-      (_noVideo ? imgs : [].concat(vids, imgs)).forEach(function (entry) {
-        var it = entry && entry.item ? entry.item : entry;
-        if (it && (it.url || it.ytId)) {
-          mediaSlides.push({ type: 'custom', item: it, fit: (entry && entry.fit) || 'cover' });
-        }
+      // v24225 — each list as its way of playing says (fidsAdSlotPlan): one
+      // ad only, or every ad in turn from the main ad
+      (_noVideo ? fidsAdSlotPlan(imgs) : [].concat(fidsAdSlotPlan(vids), fidsAdSlotPlan(imgs))).forEach(function (it) {
+        if (!it || !(it.url || it.ytId)) return;
+        // a YouTube item with no address that plays is left out, never a broken frame
+        if (it.source === 'youtube' && !fidsAdYouTubeSrc(it, '')) return;
+        mediaSlides.push({ type: 'custom', item: it, fit: 'cover' });
       });
     }
   } catch (e) {}
@@ -69222,6 +69466,7 @@ function _restartGateAdsTimer() {
     // is lifted into an overlay, the next slide renders at FULL opacity
     // underneath, and the overlay dissolves over it — one smooth change,
     // zero dark gap, exactly like the pre-July-7 switch but softened.
+    _gateAdDueSlot = null;
     _gateAdFadeTimer = setTimeout(function() {
       if (gen !== _gateAdGen) return; // superseded — abandon
       var el3 = document.getElementById('gateAdCurrentCarousel') || document.getElementById('gateAdCarousel');
@@ -69229,6 +69474,10 @@ function _restartGateAdsTimer() {
         _gateAdTimer = setTimeout(_tick, 1000);
         return;
       }
+      // v24225 — ad lists read again since the last turn (_fidsMediaPoll) are
+      // taken now, at the turn, so the deck plays them from this slide on
+      try { _fidsMediaApplyPending(); } catch (eMp) {}
+      window._gateAdTurnSeq = (window._gateAdTurnSeq || 0) + 1;
       var totalSlots = 1;
       try { totalSlots = _getGateAdTotalSlots(); } catch (e) { totalSlots = ((getGateAds() || []).length + 1); }
       // 2026-10-12 — THE LISTS STAY PUT. While the lists are up the deck is
@@ -69441,9 +69690,12 @@ function _restartGateAdsTimer() {
         dwell = _getGateAdDwellMs(nowSlide);
       } catch (e) {}
       dwell = Math.max(22000, dwell);   // slides were flicking by every 5-10s — hold each ≥22s
+      // v24225 — but an ad with its own time on screen keeps that time
+      try { if (_gateAdOwnMs(nowSlide)) dwell = _gateAdOwnMs(nowSlide); } catch (e) {}
       // Pre-warm the media for the slide that comes NEXT, during this slide's
       // dwell, so its background lands in sync (no late-pop, no load bump).
       try { _preloadGateAdMediaForSlide(_getGateAdSlideAt((_gateAdIndex + 1) % totalSlots)); } catch (e) {}
+      _gateAdDueSlot = _gateAdIndex;
       _gateAdTimer = setTimeout(_tick, dwell);
     }, 10);
   };
@@ -69462,6 +69714,29 @@ function _restartGateAdsTimer() {
     _tick(true);
     return true;
   };
+  // v24225 — THE TURN ENDED BY ITS VIDEO (_gateAdEnded): a video played once
+  // has reached its end before its time on screen. The turn is taken as a
+  // timed one is, and posts its boundary as one does: the slide is done.
+  _gateAdEndNow = function () {
+    if (gen !== _gateAdGen) return false;
+    try { clearTimeout(_gateAdTimer); } catch (e) {}
+    try { clearTimeout(_gateAdFadeTimer); } catch (e) {}
+    _tick();
+    return true;
+  };
+  // v24225 — AN AD BROUGHT UP IN THE MIDDLE OF A TURN KEEPS ITS OWN TIME. A
+  // slide that has nothing to show when it is repainted (the big map, a card
+  // no longer due) is skipped onto the next one, and that one stood for what
+  // was left of the turn of the slide it replaced: a picture of 12 s stood
+  // 37 s. Its own time is counted from now, once per slot (_gateAdDueSlot),
+  // and never while a turn is being taken (the fade timer is in flight).
+  _gateAdRetimeNow = function (slot, ms) {
+    if (gen !== _gateAdGen || _gateAdDueSlot === null || _gateAdDueSlot === slot || !(ms > 0)) return false;
+    try { clearTimeout(_gateAdTimer); } catch (e) {}
+    _gateAdDueSlot = slot;
+    _gateAdTimer = setTimeout(_tick, ms);
+    return true;
+  };
   // Kick off — use the dwell of the FIRST slide on initial run.
   var initDwell = 15000;
   try {
@@ -69469,6 +69744,7 @@ function _restartGateAdsTimer() {
     initDwell = _getGateAdDwellMs(firstSlide);
   } catch (e) {}
   initDwell = Math.max(22000, initDwell);   // ≥22s per slide
+  try { if (_gateAdOwnMs(firstSlide)) initDwell = _gateAdOwnMs(firstSlide); } catch (e) {}
   // Warm the FIRST slide's media (and the one after) before the opening tick,
   // so the very first rotation is already in sync.
   try {
@@ -69476,6 +69752,7 @@ function _restartGateAdsTimer() {
     _preloadGateAdMediaForSlide(_getGateAdSlideAt(_gateAdIndex));
     _preloadGateAdMediaForSlide(_getGateAdSlideAt((_gateAdIndex + 1) % _tot0));
   } catch (e) {}
+  _gateAdDueSlot = _gateAdIndex;
   _gateAdTimer = setTimeout(_tick, initDwell);
 }
 

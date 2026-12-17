@@ -1159,6 +1159,32 @@ async function handleAddYouTubeLibraryItem(request, env, payload, origin) {
 }
 __name(handleAddYouTubeLibraryItem, "handleAddYouTubeLibraryItem");
 
+// v24225 — what a gate screen can play from a library item's playback, gently:
+//   duration  seconds on screen, 3 to 600: a number, or a string of digits
+//             with or without "s" ("30s", as the staff menu writes it), or
+//             "indefinite" (the menu's longest); null or "" takes it off
+//   loop      true or false; null takes it off (the screens then loop)
+// Anything else is refused with the reason; nothing already stored is touched.
+const MEDIA_SECONDS_MIN = 3, MEDIA_SECONDS_MAX = 600;
+function mediaPlaybackProblem(pb) {
+  if ("loop" in pb && pb.loop !== null && typeof pb.loop !== "boolean") return "loop must be true or false";
+  if (!("duration" in pb)) return "";
+  const d = pb.duration;
+  if (d === null || d === "" || d === undefined) return "";
+  let s = NaN;
+  if (typeof d === "number") s = d;
+  else if (typeof d === "string") {
+    const t = d.trim().toLowerCase();
+    if (t === "indefinite") return "";
+    if (/^\d+(\.\d+)?s?$/.test(t)) s = parseFloat(t);
+  }
+  if (!Number.isFinite(s) || s < MEDIA_SECONDS_MIN || s > MEDIA_SECONDS_MAX) {
+    return `duration must be ${MEDIA_SECONDS_MIN} to ${MEDIA_SECONDS_MAX} seconds`;
+  }
+  return "";
+}
+__name(mediaPlaybackProblem, "mediaPlaybackProblem");
+
 // Admin-only — update a library item's editable fields (label, playback
 // settings). Body keys: { label?, playback?: { loop, duration } }.
 // Source/type/id can't be changed; delete + re-add for that.
@@ -1181,11 +1207,16 @@ async function handlePatchLibraryItem(request, env, payload, origin, itemId) {
     if (ALLOWED.includes(body.category)) item.category = body.category;
   }
   if (body.playback && typeof body.playback === "object") {
-    if (!item.playback) item.playback = {};
+    // v24225 — the gate screens play these now (time on screen, loop), so
+    // only what they can read is kept: see mediaPlaybackProblem.
+    const problem = mediaPlaybackProblem(body.playback);
+    if (problem) return jsonResponse({ error: problem }, 400, origin);
+    if (!item.playback || typeof item.playback !== "object") item.playback = {};
     if (typeof body.playback.loop === "boolean") item.playback.loop = body.playback.loop;
-    if (typeof body.playback.duration === "string" || typeof body.playback.duration === "number") {
-      item.playback.duration = body.playback.duration;
-    }
+    else if (body.playback.loop === null) delete item.playback.loop;
+    const dur = body.playback.duration;
+    if (dur === null || dur === "") delete item.playback.duration;
+    else if (dur !== undefined) item.playback.duration = typeof dur === "string" ? dur.trim().toLowerCase() : dur;
   }
   item.updatedAt = Date.now();
   lib.updatedAt = Date.now();
@@ -1487,8 +1518,25 @@ async function handlePutMediaAssignments(request, env, payload, origin) {
   if (typeof body !== "object" || body === null) {
     return jsonResponse({ error: "Body must be an object" }, 400, origin);
   }
+  const airlines = body.airlines && typeof body.airlines === "object" && !Array.isArray(body.airlines) ? body.airlines : {};
+  // v24225 — the gate screens play each list as its way says, so the two
+  // fields they read are kept to what they understand: mode is "single" (one
+  // ad only) or "rotate" (take turns, also for anything else sent), and
+  // itemIds is a list of ids. primaryId (the main ad) and every other field
+  // pass through as sent.
+  for (const code of Object.keys(airlines)) {
+    const entry = airlines[code];
+    if (!entry || typeof entry !== "object") continue;
+    for (const slot of ["videos", "images"]) {
+      const s = entry[slot];
+      if (!s || typeof s !== "object" || Array.isArray(s)) continue;
+      s.mode = s.mode === "single" ? "single" : "rotate";
+      s.itemIds = Array.isArray(s.itemIds) ? s.itemIds.filter((x) => typeof x === "string" && x) : [];
+      if (s.primaryId !== undefined && s.primaryId !== null && typeof s.primaryId !== "string") s.primaryId = null;
+    }
+  }
   const cfg = {
-    airlines: body.airlines && typeof body.airlines === "object" ? body.airlines : {},
+    airlines,
     updatedAt: Date.now(),
     updatedBy: payload.sub || "admin"
   };
