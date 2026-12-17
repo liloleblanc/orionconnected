@@ -735,6 +735,9 @@ async function handleGetAirport(env, origin, code) {
 }
 __name(handleGetAirport, "handleGetAirport");
 
+// v24221 — the sizes of the airport logo in the band: large is the whole fit,
+// medium 85% and small 70% of it (fids-core.js _fidsAirportLogoFit).
+const AIRPORT_LOGO_SIZES = ["small", "medium", "large"];
 async function handlePutAirport(request, env, payload, origin, code) {
   if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
   const body = await request.json();
@@ -765,6 +768,7 @@ async function handlePutAirport(request, env, payload, origin, code) {
     "displayMode",    // auto | light | dark
     "wxIcons",        // v24035 — weather icons: '' nothing chosen (Day & night) | classic | daynight | colour | solid
     "floor",          // the bottom of the departures and arrivals: '' nothing chosen (Earth, now) | earth | classic
+    "rowPalette",     // the rows of the departures and arrivals: '' nothing chosen (the theme) | airport (the airport logo colours)
     "gateBlocks",     // order + on/off of the gate screen blocks
     "tickerMessage"
   ];
@@ -776,6 +780,13 @@ async function handlePutAirport(request, env, payload, origin, code) {
   if (cfg.floor !== undefined && !["", "earth", "classic"].includes(cfg.floor)) delete cfg.floor;
   // v24199 — only a row size the boards know is stored ('' is nothing chosen: the start size)
   if (cfg.logoSize !== undefined && !["", "small", "medium", "large"].includes(cfg.logoSize)) delete cfg.logoSize;
+  // only a row look the boards know is stored
+  if (cfg.rowPalette !== undefined && !["", "airport"].includes(cfg.rowPalette)) delete cfg.rowPalette;
+  // v24221 — the size of the airport logo in the band of the boards
+  // (logo.size, not the row size above): only a size the boards know is
+  // stored; nothing stored is large, the whole fit. The other logo fields are
+  // kept as they were sent.
+  if (cfg.logo && typeof cfg.logo === "object" && cfg.logo.size !== undefined && !AIRPORT_LOGO_SIZES.includes(cfg.logo.size)) delete cfg.logo.size;
   cfg.updatedAt = Date.now();
   cfg.updatedBy = payload.sub;
   await env.FIDS_USERS.put(`airport:${norm}`, JSON.stringify(cfg));
@@ -1746,6 +1757,7 @@ async function handleUploadAirportLogo(request, env, payload, origin, code) {
     const publicUrl = `${R2_PUBLIC_BASE}/${r2Key}?v=${Date.now()}`;
     const existing = await env.FIDS_USERS.get(`airport:${norm}`);
     let cfg = existing ? JSON.parse(existing) : {};
+    const prevLogoSize = cfg.logo && AIRPORT_LOGO_SIZES.includes(cfg.logo.size) ? cfg.logo.size : "";
     cfg.logo = {
       url: publicUrl,
       r2Key: r2Key,
@@ -1753,6 +1765,8 @@ async function handleUploadAirportLogo(request, env, payload, origin, code) {
       maxHeight: (cfg.logo && cfg.logo.maxHeight) || 64,
       uploadedAt: Date.now()
     };
+    // a new picture keeps the size picked for the logo in the band
+    if (prevLogoSize) cfg.logo.size = prevLogoSize;
     cfg.updatedAt = Date.now();
     cfg.updatedBy = payload.sub;
     await env.FIDS_USERS.put(`airport:${norm}`, JSON.stringify(cfg));

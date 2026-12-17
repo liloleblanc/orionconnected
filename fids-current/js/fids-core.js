@@ -28722,6 +28722,17 @@ function _fidsBoardInk() {
 }
 if (typeof window !== 'undefined') window._fidsBoardInk = _fidsBoardInk;
 
+// a holiday layer of the band: Christmas (xs-), Thanksgiving (tg-) or
+// Remembrance (rem-), all drawn over the band and never beside the logo
+function _fidsLogoFitDecor(el) {
+  var c = el && typeof el.className === 'string' ? el.className : '';
+  return /(^|\s)(xs|tg|rem)-/.test(c);
+}
+// v24221 — the airport logo sizes in the band, as parts of the whole fit;
+// 0 for a word that is not a size
+function _fidsApLogoScale(size) {
+  return size === 'large' ? 1 : size === 'medium' ? 0.85 : size === 'small' ? 0.7 : 0;
+}
 function _fidsAirportLogoFit() {
   try {
     var img = document.querySelector('.fids-airport-pill .fids-airport-logo-img');
@@ -28748,6 +28759,11 @@ function _fidsAirportLogoFit() {
     for (var i = 0; i < kids.length; i++) {
       var el = kids[i];
       if (el.contains(img)) continue;
+      // v24220 — the holiday layers laid over the band (snow, ribbon,
+      // leaves, the poppy pin) take no room in it. Their panels are placed
+      // from the logo itself, so counting them as neighbours shrank the
+      // logo a step on every pass, without end (Christmas snow, Dec 17).
+      if (_fidsLogoFitDecor(el)) continue;
       var s = getComputedStyle(el);
       if (s.display === 'none' || s.visibility === 'hidden') continue;
       var r = el.getBoundingClientRect();
@@ -28760,10 +28776,16 @@ function _fidsAirportLogoFit() {
     var availH = Math.max(24, br.height - VPAD * 2);
     var ratio = img.naturalWidth / img.naturalHeight;
     var h = Math.min(availH, availW / ratio);
-    h = Math.floor(h);
+    // v24221 — the size picked for the logo in Settings (Airport logo),
+    // stamped on the body by applyAirportConfigToBoard: large is the whole
+    // fit, medium 85 and small 70 percent of it. Never above the fit, and
+    // the size is in the key, so a new pick refits on the next pass.
+    var size = 'large';
+    try { size = document.body.getAttribute('data-fids-ap-logo-size') || 'large'; } catch (eS) {}
+    h = Math.floor(h * (_fidsApLogoScale(size) || 1));
     if (!(h > 0)) return;
 
-    var key = h + '|' + Math.round(availW) + '|' + img.naturalWidth + 'x' + img.naturalHeight;
+    var key = h + '|' + size + '|' + Math.round(availW) + '|' + img.naturalWidth + 'x' + img.naturalHeight;
     if (img.dataset.logoFitKey === key) return;
     img.dataset.logoFitKey = key;
     img.style.setProperty('height', h + 'px', 'important');
@@ -29646,9 +29668,7 @@ function _autoBandPalette(ap, _tries) {
     // and that config arrives asynchronously — on a cold load the banner is
     // styled before it lands. So when there is no logo yet, come back for it
     // rather than concluding the airport has none.
-    var cfg = (typeof getAirportConfig === 'function') ? getAirportConfig(ap) : null;
-    var logo = (cfg && cfg.logo && cfg.logo.url) ? cfg.logo.url : '';
-    if (!logo) { try { logo = fidsDeviceValue('fids_airport_logo_' + ap) || ''; } catch (e) {} }
+    var logo = _fidsAirportLogoUrl(ap);
     if (!logo) {
       var t = _tries || 0;
       if (t < 12) { setTimeout(function () { _autoBandPalette(ap, t + 1); }, 700); return; }
@@ -29664,23 +29684,295 @@ function _autoBandPalette(ap, _tries) {
     // is wrong now. Re-keying discards them without a migration step —
     // otherwise a screen that has already been up keeps painting the muddy
     // sampled colours forever and only a cleared cache would ever fix it.
-    var ck = 'fids_logo_palette3_' + ap;
-    try {
-      var cached = JSON.parse(localStorage.getItem(ck) || 'null');
-      if (cached && cached.url === logo && cached.pal && cached.pal.length === 4) {
-        _applyBandPalette(cached.pal);
-        return;
-      }
-    } catch (e2) {}
+    var cachedPal = _fidsLogoPaletteCached(ap, logo);
+    if (cachedPal) { _applyBandPalette(cachedPal); return; }
     if (_bandPaletteBusy[ap]) return;
-    _bandPaletteBusy[ap] = 1;
-    _extractLogoPalette(logo, function (pal) {
-      _bandPaletteBusy[ap] = 0;
+    _fidsLogoPaletteRead(ap, logo, function (pal) {
       if (!pal) { _clearBandPalette(); return; }
-      try { localStorage.setItem(ck, JSON.stringify({ url: logo, pal: pal })); } catch (e3) {}
       _applyBandPalette(pal);
     });
   } catch (e) { _clearBandPalette(); }
+}
+// ONE READER FOR THE LOGO PALETTE. The banner (above) and the rows in the
+// airport logo colours (below) read the same four colours: the logo the
+// airport config names, the palette cached against exactly that logo URL
+// (the v3 key above), and one read of the logo at a time per airport,
+// whichever of the two asked first. Every caller waiting on that read is
+// handed its result, null when the logo gave no palette.
+function _fidsAirportLogoUrl(ap) {
+  var cfg = (typeof getAirportConfig === 'function') ? getAirportConfig(ap) : null;
+  var logo = (cfg && cfg.logo && cfg.logo.url) ? cfg.logo.url : '';
+  if (!logo) { try { logo = fidsDeviceValue('fids_airport_logo_' + ap) || ''; } catch (e) {} }
+  return logo;
+}
+function _fidsLogoPaletteCached(ap, logo) {
+  try {
+    var cached = JSON.parse(localStorage.getItem('fids_logo_palette3_' + ap) || 'null');
+    if (cached && cached.url === logo && cached.pal && cached.pal.length === 4) return cached.pal;
+  } catch (e) {}
+  return null;
+}
+var _bandPaletteWaiting = {};
+function _fidsLogoPaletteRead(ap, logo, cb) {
+  (_bandPaletteWaiting[ap] = _bandPaletteWaiting[ap] || []).push(cb);
+  if (_bandPaletteBusy[ap]) return;
+  _bandPaletteBusy[ap] = 1;
+  _extractLogoPalette(logo, function (pal) {
+    _bandPaletteBusy[ap] = 0;
+    if (pal) { try { localStorage.setItem('fids_logo_palette3_' + ap, JSON.stringify({ url: logo, pal: pal })); } catch (e3) {} }
+    var waiting = _bandPaletteWaiting[ap] || [];
+    _bandPaletteWaiting[ap] = [];
+    for (var i = 0; i < waiting.length; i++) { try { waiting[i](pal, logo); } catch (e4) {} }
+  });
+}
+// ── ROWS IN THE AIRPORT LOGO COLOURS (settings: Row colours) ──────────────
+// v24222 - an airport choice only, off by default, like the bottom of the
+// board, picked on the settings page (Look, Colours, Row colours):
+// rowPalette in the airport config (never a copy on a screen, see
+// _fidsAirportRowPal), empty for nothing chosen (the theme rows), airport
+// for the colours of the airport logo, the palette the banner wears.
+// applyAirportConfigToBoard stamps the choice on the body as
+// data-fids-row-palette="airport"; ?rowpal=on or ?rowpal=off decides it for
+// one load, for review. render() then runs _fidsRowPalPaint, which writes
+// the grounds and inks below as variables on the body. The rules that read
+// them are in display-overrides.css (ROWS IN THE AIRPORT LOGO COLOURS) and
+// leave the seven state rows to the status grammar.
+//
+// THE ROWS. One band colour paints both stripes: the first that may, in
+// band order 1, 4, 2, 3 (the anchor the banner starts on, then its other
+// end). It is moved along its own hue, every channel scaled by one factor,
+// to L* 23.7 for the even rows (luminance 0.04: white reads at 11.7 to 1),
+// and 9 L* below that for the odd rows (about 1.3 to 1 between the two), so
+// a navy logo, a bright blue one and a near black one all land on the same
+// two depths. The light art of the airline marks keeps the dark ground it
+// was drawn for, and the board stays a dark board.
+//
+// WHAT MAY NOT PAINT A ROW, judged on the two shades that would paint:
+//   grey  less than C* 12 in the logo or in the lighter shade, or a darker
+//         shade within dE76 6 of the slate the Departed, Arrived and Gate
+//         closed rows are painted in (FIDS_ROWPAL_SLATE, #262D36): a grey
+//         row reads as a past flight and hides the dark airline tiles. The
+//         darker shade is held off that slate, not to C* 12: darkened that
+//         far, a turquoise, a mid teal or a sky blue falls under C* 12 and
+//         still reads as its own colour, while a muted steel blue lands on
+//         the slate
+//   warm  an HSL hue from 340 round to 95: a red reads as Cancelled, an
+//         orange or an amber darkens into brown, a yellow green into olive
+//   red   any other colour within dE76 60 of a red a Cancelled or Diverted
+//         row is painted in (wines, plums)
+// A deep true green may paint: no state row on this board has a green
+// ground, and the Early word keeps its own green at 7 to 1 on it. When no
+// band colour may paint, the rows keep the theme and the column titles alone
+// take the first colour held back as a status colour (band 1 of an all red
+// logo: the titles are not a row), and data-fids-row-palette-why on the
+// body says why. A logo of greys only changes nothing.
+//
+// THE INKS. Every word on the rows reads at 7 to 1 on the lighter of the two
+// grounds: white, and the status grammar colours (Boarding amber, Early
+// green, the revised time) moved toward white in small steps, hue kept, where
+// they fall short.
+// The column titles are the band end the banner wears, deepened until white
+// reads at 7 to 1 on them too.
+var FIDS_ROWPAL_L = 23.7;
+var FIDS_ROWPAL_STEP = 9;
+var FIDS_ROWPAL_MIN_C = 12;
+var FIDS_ROWPAL_MIN_RED_DE = 60;
+// the slate of the Departed, Arrived and Gate closed rows, and how far from
+// it the darker shade must stay
+var FIDS_ROWPAL_SLATE = '#262D36';
+var FIDS_ROWPAL_MIN_SLATE_DE = 6;
+var FIDS_ROWPAL_INK = 7;
+// the reds a Cancelled or Diverted row is painted in, odd and even
+var FIDS_ROWPAL_REDS = ['#A50D24', '#D42341', '#A61B2B', '#DA3544', '#C8102E'];
+var FIDS_ROWPAL_VARS = ['--fids-rowpal-odd', '--fids-rowpal-even', '--fids-rowpal-head',
+  '--fids-rowpal-amber', '--fids-rowpal-green', '--fids-rowpal-rev'];
+// CIE L*, a*, b* and the chroma C* of a colour (sRGB, D65)
+function _fidsRowPalLab(hex) {
+  var c = _rc2Rgb(hex);
+  if (!c) return null;
+  c = c.map(_rc2Lin);
+  var X = (0.4124 * c[0] + 0.3576 * c[1] + 0.1805 * c[2]) / 0.95047;
+  var Y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  var Z = (0.0193 * c[0] + 0.1192 * c[1] + 0.9505 * c[2]) / 1.08883;
+  var f = function (t) { return t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116; };
+  var L = 116 * f(Y) - 16, a = 500 * (f(X) - f(Y)), b = 200 * (f(Y) - f(Z));
+  return [L, a, b, Math.sqrt(a * a + b * b)];
+}
+// The colour moved along its own hue to lightness L: every channel scaled by
+// one factor, so hue and saturation are kept. A colour with no light in it
+// at all has no hue to keep and gives an empty string.
+function _fidsRowPalShade(hex, L) {
+  var c = _rc2Rgb(hex);
+  if (!c) return '';
+  var mx = Math.max(c[0], c[1], c[2]);
+  if (!mx) return '';
+  var lo = 0, hi = 255 / mx;
+  for (var i = 0; i < 30; i++) {
+    var k = (lo + hi) / 2;
+    var t = _fidsRowPalLab(_hex(c[0] * k, c[1] * k, c[2] * k));
+    if (t && t[0] > L) hi = k; else lo = k;
+  }
+  return _hex(c[0] * lo, c[1] * lo, c[2] * lo);
+}
+// Why a band colour may not paint a row (grey, warm or red), or an empty
+// string when it may. See WHAT MAY NOT PAINT A ROW above.
+function _fidsRowPalRefusal(hex) {
+  var hi = _fidsRowPalShade(hex, FIDS_ROWPAL_L);
+  var lo = _fidsRowPalShade(hex, FIDS_ROWPAL_L - FIDS_ROWPAL_STEP);
+  var src = _fidsRowPalLab(hex), a = _fidsRowPalLab(hi), b = _fidsRowPalLab(lo);
+  if (!src || !a || !b) return 'grey';
+  // C* 12 in the logo colour and on the lighter stripe
+  if (src[3] < FIDS_ROWPAL_MIN_C || a[3] < FIDS_ROWPAL_MIN_C) return 'grey';
+  // the darker stripe off the slate of a past flight: a muted steel blue
+  // lands on it, a turquoise or a teal keeps its colour there though its
+  // chroma falls under C* 12
+  if (_rc2DeltaE(lo, FIDS_ROWPAL_SLATE) < FIDS_ROWPAL_MIN_SLATE_DE) return 'grey';
+  var rgb = _rc2Rgb(hi);
+  var h = _rgbToHsl(rgb[0], rgb[1], rgb[2])[0];
+  if (h >= 340 || h < 95) return 'warm';
+  for (var i = 0; i < FIDS_ROWPAL_REDS.length; i++) {
+    if (_rc2DeltaE(hi, FIDS_ROWPAL_REDS[i]) < FIDS_ROWPAL_MIN_RED_DE
+        || _rc2DeltaE(lo, FIDS_ROWPAL_REDS[i]) < FIDS_ROWPAL_MIN_RED_DE) return 'red';
+  }
+  return '';
+}
+// The column titles: the band end the banner wears for this colour,
+// deepened along its hue until white reads at FIDS_ROWPAL_INK on it.
+function _fidsRowPalHead(hex) {
+  var c = _rc2Rgb(_fidsBandEnd(hex));
+  if (!c) return '';
+  var r = c[0], g = c[1], b = c[2];
+  for (var i = 0; i < 80 && _fidsContrast('#ffffff', _hex(r, g, b)) < FIDS_ROWPAL_INK; i++) {
+    r *= 0.95; g *= 0.95; b *= 0.95;
+  }
+  return _hex(r, g, b);
+}
+// The plan for one band palette (four colours): rows true with the two
+// grounds, the column titles and the inks; or rows false with the column
+// titles alone, in the first band colour held back as a status colour, when
+// no band colour may paint a row. why is status when a colour was held back
+// as a status colour (warm or red), grey when only greys were. null when
+// nothing may be painted at all: not four colours, or greys only.
+function _fidsRowPalPlan(pal) {
+  if (!pal || pal.length < 4) return null;
+  var order = [0, 3, 1, 2], main = '', held = '', why = '';
+  for (var i = 0; i < order.length && !main; i++) {
+    var r = _fidsRowPalRefusal(pal[order[i]]);
+    if (!r) main = String(pal[order[i]]).toLowerCase();
+    else if (r !== 'grey') { why = 'status'; if (!held) held = String(pal[order[i]]).toLowerCase(); }
+    else if (!why) why = 'grey';
+  }
+  if (!main) {
+    var head0 = held ? _fidsRowPalHead(held) : '';
+    return head0 ? { rows: false, main: '', held: held, head: head0, why: why } : null;
+  }
+  var even = _fidsRowPalShade(main, FIDS_ROWPAL_L);
+  var odd = _fidsRowPalShade(main, FIDS_ROWPAL_L - FIDS_ROWPAL_STEP);
+  var head = _fidsRowPalHead(main);
+  // the light inks have the least room on the lighter ground
+  var g = (_fidsRelLum(even) >= _fidsRelLum(odd)) ? even : odd;
+  return {
+    rows: true, main: main, why: why, odd: odd, even: even, head: head,
+    amber: _fidsStatusInk('#FFB000', g, FIDS_ROWPAL_INK),
+    green: _fidsStatusInk('#2FD467', g, FIDS_ROWPAL_INK),
+    rev: _fidsStatusInk('#ffae42', g, FIDS_ROWPAL_INK)
+  };
+}
+// The palette the rows take, found the way the banner finds its own with
+// the holiday looks left out: a palette stored for the banner on this
+// screen, the registry (BANNER_PALETTE), then the palette read out of the
+// airport logo, from the cache when it was read from the same logo URL.
+// A holiday recolours the banner for one day; the rows keep the airport
+// colours under it. Returns pal (four colours or null) and wait (true while
+// the logo is being read; the rows are painted once it is in).
+var _fidsRowPalRead = {};
+function _fidsRowPalSource(ap) {
+  var own = null;
+  try { own = JSON.parse(localStorage.getItem('fids_banner_palette_' + ap) || 'null'); } catch (e) {}
+  if (!(own && own.length >= 4)) own = BANNER_PALETTE[ap] || null;
+  if (own && own.length >= 4) return { pal: own.slice(0, 4), wait: false };
+  var logo = _fidsAirportLogoUrl(ap);
+  if (!logo) return { pal: null, wait: false };
+  var key = ap + '|' + logo;
+  var cached = _fidsLogoPaletteCached(ap, logo) || (_fidsRowPalRead[key] && _fidsRowPalRead[key].pal) || null;
+  if (cached) return { pal: cached, wait: false };
+  if (_fidsRowPalRead[key]) return { pal: null, wait: !_fidsRowPalRead[key].done };
+  _fidsRowPalRead[key] = { done: false, pal: null };
+  _fidsLogoPaletteRead(ap, logo, function (pal, from) {
+    // a read of another logo of this airport answered first: ask again
+    if (from !== logo) delete _fidsRowPalRead[key];
+    else _fidsRowPalRead[key] = { done: true, pal: pal || null };
+    setTimeout(function () { try { render(); } catch (e2) {} }, 0);
+  });
+  return { pal: null, wait: true };
+}
+// ?rowpal=on or ?rowpal=off, for review; an empty string otherwise
+function _fidsRowPalUrl() {
+  try {
+    var v = String(new URLSearchParams(location.search).get('rowpal') || '').toLowerCase();
+    return (v === 'on' || v === 'off') ? v : '';
+  } catch (e) { return ''; }
+}
+// THE AIRPORT CHOICE, as the bottom of the board is (_fidsAirportFloor):
+// airport only when the airport config itself, the cloud copy an admin saves
+// from the settings page, says airport; anything else is empty (the theme
+// rows). Neither the Customize copy of a screen nor a per-browser
+// fids_airport_override_ is read. Both live on one origin of one browser,
+// and with the screen copy read first, a screen holding nothing chosen fell
+// through to the airport choice: it could turn the rows on but never off.
+function _fidsAirportRowPalOf(cfg) {
+  return (cfg && cfg.rowPalette === 'airport') ? 'airport' : '';
+}
+function _fidsAirportRowPal(code) {
+  var norm = _normAirportCode(code);
+  return norm ? _fidsAirportRowPalOf(_airportConfigCache[norm]) : '';
+}
+// Stamps the choice on the body. pref is the airport choice
+// (_fidsAirportRowPal, read by applyAirportConfigToBoard).
+function _fidsRowPalSetting(pref) {
+  var u = _fidsRowPalUrl();
+  var on = u ? (u === 'on') : (pref === 'airport');
+  if (on) document.body.setAttribute('data-fids-row-palette', 'airport');
+  else document.body.removeAttribute('data-fids-row-palette');
+  return on;
+}
+// Paints the choice on the board and says what it painted in
+// body[data-fids-row-palette-state]: rows (the rows and the column titles),
+// head (the column titles only), wait (the logo is being read) or none (no
+// palette: nothing changes, the theme rows stay). render() runs it before
+// it measures the rows for the light board flag and the wordmark art. When
+// the answer changes the rows are rebuilt in that same pass, so every ink a
+// painter measured off the old ground is measured again. Returns true when
+// it changed anything.
+var _fidsRowPalLast = '';
+function _fidsRowPalPaint() {
+  var b = document.body;
+  if (!b) return false;
+  var on = b.getAttribute('data-fids-row-palette') === 'airport';
+  var ap = on ? String(((document.getElementById('apSel') || {}).value) || '').toUpperCase() : '';
+  var src = (on && ap) ? _fidsRowPalSource(ap) : null;
+  var plan = (src && src.pal) ? _fidsRowPalPlan(src.pal) : null;
+  var state = !on ? '' : (plan ? (plan.rows ? 'rows' : 'head') : ((src && src.wait) ? 'wait' : 'none'));
+  var vals = plan ? [plan.odd, plan.even, plan.head, plan.amber, plan.green, plan.rev] : [];
+  // off is the empty key the board starts with, so a board that never
+  // chose the logo colours is never touched here
+  var key = state ? (state + '|' + ap + '|' + vals.join(',') + '|' + (plan ? plan.why : '')) : '';
+  if (key === _fidsRowPalLast) return false;
+  _fidsRowPalLast = key;
+  for (var i = 0; i < FIDS_ROWPAL_VARS.length; i++) {
+    if (vals[i]) b.style.setProperty(FIDS_ROWPAL_VARS[i], vals[i]);
+    else b.style.removeProperty(FIDS_ROWPAL_VARS[i]);
+  }
+  if (state) b.setAttribute('data-fids-row-palette-state', state);
+  else b.removeAttribute('data-fids-row-palette-state');
+  var colour = plan ? (plan.main || plan.held || '') : '';
+  if (colour) b.setAttribute('data-fids-row-palette-colour', colour);
+  else b.removeAttribute('data-fids-row-palette-colour');
+  if (plan && plan.why) b.setAttribute('data-fids-row-palette-why', plan.why);
+  else b.removeAttribute('data-fids-row-palette-why');
+  try { _lastTbodyHtml = ''; } catch (e) {}
+  try { window.dispatchEvent(new CustomEvent('fids-row-palette', { detail: { state: state, ap: ap } })); } catch (e2) {}
+  return true;
 }
 // v24041 — A HOLIDAY LOOK, ON THE AIRPORT'S OWN HOLIDAY. Canadian
 // Thanksgiving (the second Monday of October) gives Canadian airports'
@@ -29694,11 +29986,44 @@ function _autoBandPalette(ap, _tries) {
 // decided by js/remembrance.js (FidsRemembrance.lookFor): 'remembrance-ca',
 // 'remembrance-gb', 'remembrance-au' or 'veterans-us', each by the
 // airport's country and that country's switch.
+// v24219 — Christmas, the winter snow look (christmas-snow): 1 to 30
+// December on the calendar day of the airport, wherever Christmas Day is a public
+// holiday (_fidsChristmasOn). 31 December belongs to New Year Eve
+// (_fidsNewYearEveLook, no look yet).
 function _fidsAirportYmd(iata, now) {
   var tz = ((typeof AP !== 'undefined' && AP[iata]) || {}).tz || '';
   // the airport's own calendar day, as YYYY-MM-DD (fidsLocalDateKey)
   var k = String(fidsLocalDateKey(+now, tz)).split('-');
   return { y: +k[0], m: +k[1], d: +k[2] };
+}
+// The winter snow is shown only where 25 December is a public holiday.
+// Every country of the airports on the roster was checked against its own
+// public holiday list; these are the ones where Christmas Day is not a
+// public holiday, so their boards keep no look:
+//   AE BH KW OM QA SA  the Gulf states
+//   DZ MA TN           Algeria, Morocco, Tunisia
+//   EG ET              Egypt and Ethiopia keep Christmas on 7 January
+//   IL TR              Israel, Turkey
+//   CN                 mainland China (Hong Kong and Macau keep it: there
+//                      Christmas Day is a public holiday)
+//   JP TH VN           Japan, Thailand, Vietnam
+//   TW                 Taiwan: 25 December is Constitution Day there, not
+//                      Christmas
+// and, should an airport there join the roster: IR AF LY MV YE.
+// Pakistan keeps the look: its 25 December holiday is gazetted as Quaid-e-
+// Azam Day and Christmas. An airport whose country is unknown keeps no look.
+function _fidsChristmasOn(cc) {
+  var OFF = { AE: 1, BH: 1, KW: 1, OM: 1, QA: 1, SA: 1, DZ: 1, MA: 1, TN: 1, EG: 1, ET: 1, IL: 1, TR: 1,
+    CN: 1, JP: 1, TH: 1, VN: 1, TW: 1, IR: 1, AF: 1, LY: 1, MV: 1, YE: 1 };
+  var c = String(cc || '').trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(c) && !OFF[c];
+}
+// 31 DECEMBER: THE NEW YEAR EVE HOOK. A New Year Eve look takes this day;
+// until it is built the day keeps no look, so the winter snow, which ends
+// on the 30th, is gone at midnight in the airport time zone. Return the id
+// of the new look here (for the countries that keep it) once it exists.
+function _fidsNewYearEveLook(cc, t) {
+  return '';
 }
 function _fidsHolidayFor(iata, now) {
   var ap = String(iata || '').toUpperCase();
@@ -29729,6 +30054,12 @@ function _fidsHolidayFor(iata, now) {
       if (rem) return rem;
     }
   } catch (eR) {}
+  // December: the winter snow from the 1st to the 30th where Christmas Day
+  // is a public holiday; the 31st is New Year Eve
+  if (t.m === 12) {
+    if (t.d <= 30) return _fidsChristmasOn(cc) ? 'christmas-snow' : '';
+    return _fidsNewYearEveLook(cc, t) || '';
+  }
   if (cc !== 'CA') return '';
   // the second Monday of October: the first Monday falls on day 1..7
   if (t.m === 10) {
@@ -29741,7 +30072,10 @@ function _fidsHolidayFor(iata, now) {
 // cognac for Thanksgiving (the harvest), read by the palette pick in
 // _applyBannerStyle.
 var HOLIDAY_BAND = {
-  'thanksgiving-ca': ['#9E2A1B', '#D4561F', '#E8A93A', '#8F4A12']
+  'thanksgiving-ca': ['#9E2A1B', '#D4561F', '#E8A93A', '#8F4A12'],
+  // the winter snow: midnight blue to winter blue, into a near-white centre
+  // (#F5FAFF, display-overrides.css) behind the airport logo, and back
+  'christmas-snow': ['#071B3C', '#1D4C86', '#1D4C86', '#071B3C']
 };
 // The few layers a look adds outside the band (display-overrides.css,
 // "A HOLIDAY LOOK"). Every leaf is real artwork, trimmed out of two licensed
@@ -30228,6 +30562,151 @@ function _fidsHolidayLayers() {
   } catch (e) {}
 }
 try { _ocEvery(_fidsHolidayLayers, 2000); } catch (e) {}
+// v24219 — THE WINTER SNOW LAYERS (christmas-snow only; display-overrides.css,
+// "A HOLIDAY LOOK: CHRISTMAS, WINTER SNOW"). Still snowflakes, licensed art
+// (holidays/christmas/, Vecteezy 51570906, docs/licenses/holiday-snowflakes.md),
+// in panels whose edges fade into the band, and an ice ribbon on a band edge:
+// - Silk banner (fids): an ice panel in each free gap, the title to the
+//   airport logo and the logo to the clock; the ice ribbon along the bottom
+//   edge of the banner.
+// - Gate: one panel of blue flakes in the free span between the artwork of
+//   the airline (and its name, where it is typed) and the mark of the
+//   airport (or the clock), and a ribbon on
+//   the bottom edge of the band, the top edge of the date bar. The colour of
+//   the airline band stays as it is.
+// - Baggage: one ice panel in the free space above the welcome line, right
+//   of the Baggage claim line and left of the clock glass; the ice ribbon on
+//   the bottom edge of the band.
+// The gate ribbon goes in before the artwork of the airline, under it: a
+// lockup drawn to the foot of the band (Air Canada, to 106px of 113 at
+// 1080p) sits over the ribbon, never under it.
+// Each panel is placed by measuring its free space, kept 24px (at 1080p,
+// scaled with the band) clear of every word, logo, clock and date, and is
+// hidden where it does not fit; a band under 700px wide (a phone) gets no
+// panel. The layers exist only while body[data-fids-holiday] is
+// christmas-snow and are removed the moment it is not, so a board running
+// past midnight into 31 December goes back to itself without a reload.
+var _XMAS_LAYERS = [
+  ['#fidsBanner', 'xs-flakes-a', null], ['#fidsBanner', 'xs-flakes-b', null], ['#fidsBanner', 'xs-ribbon', null],
+  ['.g8-r1', 'xs-flakes', null], ['.g8-r1', 'xs-ribbon', '.g8-r1-logoslot'],
+  ['#baggageView .b5 .b5-band', 'xs-flakes', '.b5-bin'], ['#baggageView .b5 .b5-band', 'xs-ribbon', '.b5-bin']
+];
+// one flake panel over the box [x0, x1] by [y0, y1] of its host, with the
+// tile drawn at 640px wide times k; shown only when it is at least minW
+// wide and 36px times k tall, never squeezed in
+function _xsPanel(el, x0, x1, y0, y1, k, minW) {
+  if (!el) return false;
+  var w = x1 - x0, h = y1 - y0;
+  var ok = isFinite(w) && isFinite(h) && w >= minW && h >= 36 * k;
+  el.style.display = ok ? '' : 'none';
+  if (!ok) return false;
+  el.style.left = Math.round(x0) + 'px';
+  el.style.top = Math.round(y0) + 'px';
+  el.style.width = Math.round(w) + 'px';
+  el.style.height = Math.round(h) + 'px';
+  el.style.backgroundSize = Math.round(640 * k) + 'px';
+  return true;
+}
+// a ribbon along a band edge: from x0 to x1, its bottom at y, h tall
+function _xsRibbon(el, x0, x1, y, h) {
+  if (!el) return;
+  var ok = x1 - x0 > 0 && y - h >= 0;
+  el.style.display = ok ? '' : 'none';
+  if (!ok) return;
+  el.style.left = Math.round(x0) + 'px';
+  el.style.width = Math.round(x1 - x0) + 'px';
+  el.style.top = Math.round(y - h) + 'px';
+  el.style.height = Math.round(h) + 'px';
+}
+function _fidsXmasLayers() {
+  try {
+    var on = document.body.dataset.fidsHoliday === 'christmas-snow';
+    for (var i = 0; i < _XMAS_LAYERS.length; i++) {
+      var L = _XMAS_LAYERS[i], hosts = document.querySelectorAll(L[0]);
+      for (var j = 0; j < hosts.length; j++) {
+        var h = hosts[j], el = h.querySelector(':scope > .' + L[1]);
+        if (!on) { if (el) el.parentNode.removeChild(el); continue; }
+        if (el) continue;
+        el = document.createElement('div');
+        el.className = L[1];
+        el.setAttribute('aria-hidden', 'true');
+        var ref = L[2] ? h.querySelector(':scope > ' + L[2]) : null;
+        if (ref) h.insertBefore(el, ref); else h.appendChild(el);
+      }
+    }
+    if (!on) return;
+    // the silk banner: 128px tall on a 1080p screen; both gaps measured from
+    // the title, the airport logo and the clock with its date
+    var fb = document.getElementById('fidsBanner');
+    var fa = fb ? fb.querySelector(':scope > .xs-flakes-a') : null;
+    if (fa) {
+      var fbx = fb.querySelector(':scope > .xs-flakes-b'), frb = fb.querySelector(':scope > .xs-ribbon');
+      var fr = fb.getBoundingClientRect(), H = fr.height, s = H / 128, pad = 24 * s, rh = Math.max(4, Math.round(7 * s));
+      _xsRibbon(frb, 0, fr.width, H, rh);
+      var tR = _tgEdges(fb, '#hdrBoard > *, .fids-board-label > *, .fids-board-icon', fr, 'right');
+      var pL = _tgEdges(fb, '#fidsAirportPill', fr, 'left'), pR = _tgEdges(fb, '#fidsAirportPill', fr, 'right');
+      var cL = _tgEdges(fb, '#clock, #clockDate > *, .fids-banner-time', fr, 'left');
+      if (fr.width < 700 || H < 48 || tR == null || cL == null) {
+        fa.style.display = 'none'; if (fbx) fbx.style.display = 'none';
+      } else {
+        if (pL == null || pR == null) { pL = pR = fr.width / 2; }
+        _xsPanel(fa, tR + pad, pL - pad, 0, H - rh, s, 120 * s);
+        _xsPanel(fbx, pR + pad, cL - pad, 0, H - rh, s, 120 * s);
+      }
+    }
+    // the gate: the free span runs from the artwork of the airline to the
+    // mark of the airport (its logo, or its code in letters where it has
+    // none), the clock and the words of the date bar; the ribbon sits on
+    // the top edge of the date bar, left of the gate number panel
+    var bands = document.querySelectorAll('.g8-r1');
+    for (var k = 0; k < bands.length; k++) {
+      var band = bands[k], gf = band.querySelector(':scope > .xs-flakes'), gr = band.querySelector(':scope > .xs-ribbon');
+      if (!gf) continue;
+      var hr = band.getBoundingClientRect();
+      var kc = Math.max(0.6, Math.min(1.6, hr.height / 140));
+      // the date bar is the band::after, pinned to its foot (25px of 140 at
+      // 1080p): the ribbon ends where the band colour ends, on its top edge
+      var cream = hr.height - 27 * kc;
+      try {
+        var dcs = getComputedStyle(band, '::after'), dT = parseFloat(dcs.top);
+        if (dcs.position === 'absolute' && isFinite(dT) && dT > hr.height / 2 && dT < hr.height) cream = band.clientTop + dT;
+      } catch (eD) {}
+      var gp = band.querySelector(':scope > .g8-r1-right');
+      var gpL = gp ? gp.getBoundingClientRect().left - hr.left : hr.width;
+      var grh = Math.max(4, Math.round(7 * kc));
+      _xsRibbon(gr, 0, gpL > 0 ? gpL : hr.width, cream, grh);
+      // the airline: its artwork and its name where the name is typed (a
+      // lettering that did not load beside the emblem, g8LogoFail, or a
+      // oneworld member with no lettering file after the ball), so the
+      // panel starts 24px past the last of them and never covers the name
+      var a = _tgEdges(band, '.g8-r1-logoslot img, .g8-r1-logoslot svg, .g8-r1-logoslot canvas, .g8-r1-logoslot span.g8-r1-airline', hr, 'right');
+      var bx = _tgEdges(band, '.octb-apmark, .octb-ap, .octb-apsep, .octb-clock, .octb-date > *', hr, 'left');
+      if (bx == null) bx = _tgEdges(band, '.octb-clockrow, .g8-r1-timebox', hr, 'left');
+      if (hr.width < 700 || a == null || bx == null) { gf.style.display = 'none'; continue; }
+      _xsPanel(gf, a + 24 * kc, bx - 24 * kc, 0, cream - grh, kc, 150 * kc);
+    }
+    // baggage: the free space above the welcome line, right of the Baggage
+    // claim line and left of the clock and weather glass; 24px clear of each
+    var bb = document.querySelector('#baggageView .b5 .b5-band');
+    var bf = bb ? bb.querySelector(':scope > .xs-flakes') : null;
+    if (bf) {
+      var br = bb.getBoundingClientRect(), ks = Math.max(0.6, Math.min(1.6, br.height / 176));
+      var brh = Math.max(4, Math.round(7 * ks));
+      _xsRibbon(bb.querySelector(':scope > .xs-ribbon'), 0, br.width, br.height, brh);
+      var kR = _tgEdges(bb, '.b5-kick > *, .b5-kico', br, 'right');
+      var wT = null, wels = bb.querySelectorAll('.b5-welcome, .b5-welcome > *');
+      for (var w = 0; w < wels.length; w++) {
+        var wr = wels[w].getBoundingClientRect();
+        if (wr.width > 0 && wr.height > 0) wT = wT == null ? wr.top - br.top : Math.min(wT, wr.top - br.top);
+      }
+      var cwL = _tgEdges(bb, '.b5-clockwx', br, 'left');
+      if (cwL == null) cwL = br.width;
+      if (br.width < 700 || kR == null || wT == null) bf.style.display = 'none';
+      else _xsPanel(bf, kR + 24 * ks, cwL - 24 * ks, 0, wT - 24 * ks, ks * 0.8, 150 * ks);
+    }
+  } catch (e) {}
+}
+try { _ocEvery(_fidsXmasLayers, 2000); } catch (e) {}
 function _applyBannerStyle(iata, screen) {
   try {
     var ap = String(iata || '').toUpperCase();
@@ -30315,7 +30794,13 @@ function _bannerSeasonKeeper() {
       || localStorage.getItem('fids_banner_style_' + ap) || '';
   } catch (e) {}
   var res = _bannerStyleFor(ap, L.screen, new Date(), ovr);
-  if (res.style !== L.style || res.acadian !== L.acadian) _applyBannerStyle(L.iata, L.screen);
+  // v24219 — and the holiday look: one that starts or ends at midnight (the
+  // winter snow ends with 30 December) turns over here too, band colours
+  // and all, on a board that does not render (no flight listed, a quiet
+  // feed) and on the baggage board, which has no other keeper
+  var hol = document.body.dataset.fidsHoliday || '';
+  try { hol = _fidsHolidayFor(ap, new Date()) || ''; } catch (eH) {}
+  if (res.style !== L.style || res.acadian !== L.acadian || hol !== (document.body.dataset.fidsHoliday || '')) _applyBannerStyle(L.iata, L.screen);
 }
 try { _ocEvery(_bannerSeasonKeeper, 60000); } catch (e) {}
 
@@ -33013,19 +33498,24 @@ const AP = {
   // (_fidsAirportYmd, UTC with no zone) and the clock the silence reads (the
   // machine's with no zone) must be the airport's own, and the same
   // (tests/remembrance.test.js holds every such airport to a zone).
+  // Ciampino, Bromma, Gimpo, Aeroparque, Galeao, Santos Dumont and
+  // Congonhas carry theirs for the winter snow (christmas-snow): their
+  // countries keep Christmas Day, and the look runs from 1 to 30 December
+  // on the calendar day of the airport, never the UTC one
+  // (tests/holiday-christmas.test.js holds every such airport to a zone).
   DAL:{ name:'Dallas Love Field',                                   sub:'Love Field', tz:'America/Chicago' },
-  CIA:{ name:'Rome Ciampino Airport',                               sub:'Ciampino' },
+  CIA:{ name:'Rome Ciampino Airport',                               sub:'Ciampino', tz:'Europe/Rome' },
   LIN:{ name:'Milan Linate Airport',                                sub:'Linate', tz:'Europe/Rome' },
-  BMA:{ name:'Stockholm Bromma Airport',                            sub:'Bromma' },
-  GMP:{ name:'Seoul Gimpo International Airport',                   sub:'Gimpo' },
+  BMA:{ name:'Stockholm Bromma Airport',                            sub:'Bromma', tz:'Europe/Stockholm' },
+  GMP:{ name:'Seoul Gimpo International Airport',                   sub:'Gimpo', tz:'Asia/Seoul' },
   ITM:{ name:'Osaka Itami International Airport',                   sub:'Itami' },
   DMK:{ name:'Bangkok Don Mueang International Airport',            sub:'Don Mueang' },
   PKX:{ name:'Beijing Daxing International Airport',                sub:'Daxing', tz:'Asia/Shanghai' },
   SHA:{ name:'Shanghai Hongqiao International Airport',             sub:'Hongqiao' },
-  AEP:{ name:'Buenos Aires Aeroparque Jorge Newbery',               sub:'Aeroparque' },
-  GIG:{ name:'Rio de Janeiro Galeão International Airport',         sub:'Galeão' },
-  SDU:{ name:'Rio de Janeiro Santos Dumont Airport',                sub:'Santos Dumont' },
-  CGH:{ name:'São Paulo Congonhas Airport',                         sub:'Congonhas' },
+  AEP:{ name:'Buenos Aires Aeroparque Jorge Newbery',               sub:'Aeroparque', tz:'America/Argentina/Buenos_Aires' },
+  GIG:{ name:'Rio de Janeiro Galeão International Airport',         sub:'Galeão', tz:'America/Sao_Paulo' },
+  SDU:{ name:'Rio de Janeiro Santos Dumont Airport',                sub:'Santos Dumont', tz:'America/Sao_Paulo' },
+  CGH:{ name:'São Paulo Congonhas Airport',                         sub:'Congonhas', tz:'America/Sao_Paulo' },
   SAW:{ name:'Istanbul Sabiha Gökçen International Airport',        sub:'Sabiha Gökçen' },
   BFS:{ name:'Belfast International Airport',                       subKey:'apIntl', tz:'Europe/London' },
   BHD:{ name:'George Best Belfast City Airport',                    sub:'City', tz:'Europe/London' },
@@ -41085,7 +41575,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24216';
+var FIDS_BUILD_TAG = 'v24223';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -42333,6 +42823,11 @@ function render() {
   tbl.style.display = allFiltered.length ? '' : 'none';
   if (!allFiltered.length) return;
 
+  // The rows in the airport logo colours (settings: Row colours), painted
+  // before the rows are measured below for the light board flag, the
+  // wordmark art and the typed airline names.
+  try { _fidsRowPalPaint(); } catch (eRp) {}
+
   // Light/dark board flag — same luminance measurement as the wordmark ink.
   // CSS keys off body.fids-light-board so headers (and anything else that
   // must flip with the background) adapt on EVERY theme automatically.
@@ -42420,6 +42915,9 @@ function render() {
   //   - 12-hour AM/PM time format throughout
   //   - Inline weather icon comes from the fidsWxIcon() helper in fids-v2.js
   //     (the animated set, or the Solid / Colour looks)
+  // the rows in the airport logo colours hold every word at 7 to 1, typed
+  // airline names in their own colour included (see the floor below)
+  const _nameFloor = (document.body.getAttribute('data-fids-row-palette-state') === 'rows') ? FIDS_ROWPAL_INK : 4.5;
   // the stripes the typed airline names sit on (_boardRowGrounds), read once for the page
   const _nameGrounds = _boardRowGrounds();
   const _newHtml = pageFlights.map(f => {
@@ -42580,6 +43078,12 @@ function render() {
       if (_brandColor && _nameGrounds.length === 2) {
         if (!_nameGrounds.every(function (g) { var c = _fidsContrast(_brandColor, g); return c !== null && c >= 4.5; })) _brandColor = '';
       } else if (_brandColor && wordmarkVariant() === 'light' && _hexLum(_brandColor) < 0.30) _brandColor = '';
+    } catch (e) {}
+    // On the rows in the airport logo colours the accent types the name only
+    // where it reads at 7 to 1 on both stripes, like every other word there.
+    try {
+      if (_brandColor && _nameFloor > 4.5 && _nameGrounds.length === 2
+          && !_nameGrounds.every(function (g) { var c = _fidsContrast(_brandColor, g); return c !== null && c >= _nameFloor; })) _brandColor = '';
     } catch (e) {}
     // State-tinted rows (yellow DELAYED / orange FINAL) keep the row ink —
     // brand colours clash there (TAP green/red on yellow) and the
@@ -50731,6 +51235,14 @@ function applyAirportConfigToBoard(iata) {
     var _fl = _flUrl !== null ? _flUrl : _fidsAirportFloor(iata);
     document.documentElement.setAttribute('data-fids-floor-pref', _fl === 'classic' ? 'classic' : 'earth');
   } catch (eFl) {}
+  // v24222 - the rows of the departures and arrivals boards (settings page,
+  // Look, Colours, Row colours): empty (nothing chosen) keeps the theme rows,
+  // airport paints them in the airport logo colours (_fidsRowPalPaint, run by
+  // the render below). THE AIRPORT CHOICE ONLY (_fidsAirportRowPal), like the
+  // bottom of the board: read with _pref, a device holding an empty choice
+  // would fall through to the airport choice, so a screen could turn the rows
+  // on but never off. ?rowpal=on or off decides it for one load, for review.
+  try { _fidsRowPalSetting(_fidsAirportRowPal(iata)); } catch (eRp) {}
   var _aStyle = _toggleVal('airlineStyle');
   if (_aStyle && _aStyle !== 'full') {
     document.body.dataset.fidsAirlineStyle = _aStyle;
@@ -50761,6 +51273,16 @@ function applyAirportConfigToBoard(iata) {
   // Stash the resolved logo for renderers that build their own banner (the
   // baggage screen) — localStorage alone missed admin-KV-configured logos.
   try { window._fidsResolvedAirportLogo = _logoUrl || ''; } catch (e) {}
+  // v24221 — the size of the logo in the band, from the airport record
+  // (Settings, Airport logo): small, medium or large. Nothing chosen, or a
+  // word the boards do not know, is large, the whole fit. Always stamped, so
+  // the page says which size it is running; the fit reads it.
+  try {
+    var _apLogoSize = (_adminCfg && _adminCfg.logo && _adminCfg.logo.size) || '';
+    if (!_fidsApLogoScale(_apLogoSize)) _apLogoSize = 'large';
+    document.body.setAttribute('data-fids-ap-logo-size', _apLogoSize);
+    _fidsAirportLogoFit();
+  } catch (eLs) {}
   if (_logoImg && _pill) {
     if (_logoUrl) {
       _logoImg.src = _logoUrl;

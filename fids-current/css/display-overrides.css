@@ -3655,6 +3655,26 @@ html body .bidsv2-flight-row.bidsv2-row-cancelled * { color: #ffffff !important;
   }
   body[data-fids-banner="silk"] .fids-airport-pill > *,
   body[data-fids-banner="silk-acadian"] .fids-airport-pill > * { transform: none !important; }
+  /* v24221 — the logo SIZE picked in Settings (Airport logo) on the baggage
+     and air traffic screens. Their band (.bidsv2-fids-banner) is drawn by
+     its own renderer, and the measured fit of the departures band
+     (_fidsAirportLogoFit) never sees it: the main #fidsBanner is hidden on
+     those screens. The body stamp (data-fids-ap-logo-size, set by
+     applyAirportConfigToBoard) takes the 104px x 420px box above to 85%
+     (medium) or 70% (small), the same parts as _fidsApLogoScale; large, or
+     nothing chosen, keeps the box above. Fixed numbers, never measured, so
+     nothing here can shrink pass after pass. The width cap shrinks with
+     the height, or a wide logo held by the width would not change at all. */
+  html body:is([data-fids-banner="silk"], [data-fids-banner="silk-acadian"])[data-fids-ap-logo-size="medium"]:not(#_) .bidsv2-fids-banner .fids-airport-pill .fids-airport-logo-img {
+    height: calc(104px * 0.85) !important;
+    max-height: calc(104px * 0.85) !important;
+    max-width: calc(420px * 0.85) !important;
+  }
+  html body:is([data-fids-banner="silk"], [data-fids-banner="silk-acadian"])[data-fids-ap-logo-size="small"]:not(#_) .bidsv2-fids-banner .fids-airport-pill .fids-airport-logo-img {
+    height: calc(104px * 0.7) !important;
+    max-height: calc(104px * 0.7) !important;
+    max-width: calc(420px * 0.7) !important;
+  }
   /* no-logo fallback: IATA + name text may show again (three-tab hides it) */
   body[data-fids-banner="silk"] .fids-airport-pill:not(.has-logo) .fids-airport-text,
   body[data-fids-banner="silk-acadian"] .fids-airport-pill:not(.has-logo) .fids-airport-text {
@@ -7662,6 +7682,69 @@ html:not(#_):not(#_) body.fids-light-board:not(#_) #fidsTable tbody tr:not(.row-
 }
 html:not(#_):not(#_) body.fids-light-board:not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed):nth-child(even) {
   background-color: #DDD7D0 !important;
+}
+
+/* ══ ROWS IN THE AIRPORT LOGO COLOURS (settings: Row colours) ════════════
+   v24222 - an airport choice, off by default, picked on the settings page
+   (Look, Colours, Row colours). With it on, the body carries
+   data-fids-row-palette="airport", and fids-core (_fidsRowPalPaint) derives
+   the grounds from the palette the banner reads out of the airport logo,
+   with the inks that read on them, and writes them on the body:
+     --fids-rowpal-odd, --fids-rowpal-even   the two stripes, in one hue
+     --fids-rowpal-head                      the column titles
+     --fids-rowpal-amber, -green, -rev       Boarding, Early and the revised
+                                             time, held at 7 to 1
+   It says what it painted in data-fids-row-palette-state: rows (the rows and
+   the column titles) or head (the column titles alone, when the logo colours
+   read as status colours). With no palette there is no such state and none
+   of this applies: the theme rows stay.
+   The grounds carry six id levels, one more than the custom palette painter,
+   and set background-color only, so the rail and the Orlando pattern stay
+   on them. The words take white at six, and the status words and times their
+   own inks at seven, which outranks that white whatever the class count. The
+   seven state rows (Delayed, Final call, Cancelled, Diverted, Departed,
+   Arrived, Gate closed) are left to the status grammar, and the NEW GATE
+   badge, the airport code and the weather icons keep their own painters. */
+html:not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) {
+  background-color: var(--fids-rowpal-odd) !important;
+  --fids-text: #ffffff !important;
+}
+html:not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed):nth-child(even) {
+  background-color: var(--fids-rowpal-even) !important;
+}
+html:not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td,
+html:not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td *:not(.gate-changed-badge):not(.dest-iata):not(.dest-iata-sep):not(.fids-wx-cell) {
+  color: #ffffff !important;
+}
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-status:is(.fids-status-boarding, .fids-status-final, .fids-status-now, .fids-status-delayed),
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-status:is(.fids-status-boarding, .fids-status-final, .fids-status-now, .fids-status-delayed) * {
+  color: var(--fids-rowpal-amber) !important;
+}
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-time-rev.has-rev,
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-time-rev.has-rev * {
+  color: var(--fids-rowpal-rev) !important;
+}
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-status.fids-status-early,
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-status.fids-status-early *,
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr.row-early:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-time-rev.has-rev,
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr.row-early:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-time-rev.has-rev * {
+  color: var(--fids-rowpal-green) !important;
+}
+/* the superseded time stays dimmer than the revised one at 8 to 1, and the
+   time inside a portrait status cell is not dimmed at all */
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-time-sched.is-revised {
+  opacity: 0.85 !important;
+}
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-status .fids-status-rev {
+  opacity: 1 !important;
+}
+/* the column titles: the band colour at full strength under the gloss of
+   the gunmetal bar, white at 7 to 1 or better */
+html:not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable thead th,
+html:not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="head"]:not(#_):not(#_) #fidsTable thead th {
+  background-color: var(--fids-rowpal-head) !important;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.16) 100%) !important;
+  color: #ffffff !important;
 }
 
 
@@ -26452,6 +26535,62 @@ html body[data-fids-holiday="thanksgiving-ca"]:not(#_):not(#_):not(#_):not(#_):n
   background: url("/logos/holiday/thanksgiving/maple-bouquet.svg") center / contain no-repeat; }
 html body[data-fids-holiday="thanksgiving-ca"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap > .tg-bq.tg-bq-l { transform-origin: 0 0; }
 html body[data-fids-holiday="thanksgiving-ca"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap > .tg-bq.tg-bq-l::before { transform: scaleX(-1); }
+
+/* ══ v24219 — A HOLIDAY LOOK: CHRISTMAS, "WINTER SNOW" ═══════════════════════
+   1 to 30 December, on the airport's own calendar day, at airports in the
+   countries where Christmas Day is a public holiday, keyed on
+   body[data-fids-holiday="christmas-snow"] (fids-core.js _fidsHolidayFor and
+   _fidsChristmasOn); gone on 31 December, which New Year Eve takes. No words,
+   so nothing to translate. The silk band runs midnight blue under the title
+   to winter blue, into a near-white centre where the airport's logo sits as
+   always, and back out to midnight blue under the clock; its colours go in
+   through the band's palette hook (HOLIDAY_BAND), so white text still clears
+   the silk. Ice-white snowflakes fill the banner's two free gaps, title to
+   logo and logo to clock, their edges fading into the silk, and an ice
+   ribbon runs along the banner's bottom edge. On the gate the band keeps the
+   airline's colour (cream for Air Canada and Porter): one panel of winter-blue
+   flakes fills the free span between the airline's artwork and the airport's
+   mark, and a blue-to-ice ribbon sits on the date bar's top edge, under the
+   airline's artwork (a lockup drawn to the band's foot sits over it). On baggage,
+   ice flakes in the free space above the welcome line and the ice ribbon on
+   the band's bottom edge. Each panel is placed by measuring the free space it
+   sits in (_fidsXmasLayers), 24px clear of every word, logo, clock and date,
+   and is hidden where it does not fit; boards under 701px wide get no panel
+   and no ribbon. The flakes are still, like everything else on the boards.
+   They are licensed artwork, Vecteezy item 51570906, recoloured ice white and
+   winter blue (holidays/christmas/, docs/licenses/holiday-snowflakes.md). */
+@media (min-width: 701px) {
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner.fids-banner {
+    background: linear-gradient(100deg,
+      var(--fids-band-1) 0%, var(--fids-band-1) var(--fids-band-s1, 11%),
+      var(--fids-band-2) var(--fids-band-m1, 24%),
+      #F5FAFF var(--fids-band-w1, 39%), #F5FAFF var(--fids-band-w2, 54%),
+      var(--fids-band-3) var(--fids-band-m2, 62%),
+      var(--fids-band-4) var(--fids-band-s2, 68%), var(--fids-band-4) 100%) !important;
+  }
+}
+html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsBanner > .xs-flakes-a, html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsBanner > .xs-flakes-b, html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsBanner > .xs-ribbon,
+html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > .xs-flakes, html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > .xs-ribbon,
+html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .b5-band > .xs-flakes, html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .b5-band > .xs-ribbon { display: none; position: absolute; pointer-events: none; }
+@media (min-width: 701px) {
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > .xs-flakes-a, html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > .xs-flakes-b {
+    display: block; z-index: 1; opacity: .85;
+    background: url("/holidays/christmas/snowflakes-ice.webp?v=24219") 30% 45% / 640px auto repeat;
+    -webkit-mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > .xs-flakes-b { background-position: 72% 40%; }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > .xs-ribbon { display: block; z-index: 2; left: 0; right: 0; bottom: 0; height: 7px;
+    background: linear-gradient(90deg, #9FC4E8, #FFFFFF 35%, #C9DDF0 60%, #7FA9D4); }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > .xs-flakes { display: block; z-index: 1; opacity: .7;
+    background: url("/holidays/christmas/snowflakes-blue.webp?v=24219") 30% 45% / 640px auto repeat;
+    -webkit-mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > .xs-ribbon { display: block; z-index: 0; left: 0; bottom: 27px; height: 7px;
+    background: linear-gradient(90deg, #1D4C86, #9FC4E8 45%, #FFFFFF 60%, #5E93C6); }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #baggageView .b5 .b5-band > .xs-flakes { display: block; z-index: 1; opacity: .9;
+    background: url("/holidays/christmas/snowflakes-ice.webp?v=24219") 30% 45% / 512px auto repeat;
+    -webkit-mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #baggageView .b5 .b5-band > .xs-ribbon { display: block; z-index: 2; left: 0; right: 0; bottom: 0; height: 7px;
+    background: linear-gradient(90deg, #9FC4E8, #FFFFFF 35%, #C9DDF0 60%, #7FA9D4); }
+}
 
 /* ══ BOARDING SEQUENCES — THE LANE LINE SITS AT THE FOOT OF EVERY PANEL ═════
    A panel with no big number (pre-boarding with its list, an airline's own

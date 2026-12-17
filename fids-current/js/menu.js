@@ -1061,6 +1061,8 @@ function _smInitTheme() {
 // that picks up a transform/filter/will-change. Cheap: the node moves once.
 function _fidsDetachModal(modal) {
   try { if (modal && modal.parentElement !== document.body) document.body.appendChild(modal); } catch (e) {}
+  // v24223 — a click inside it must not shut the menu bar dropdown it came from
+  try { if (modal) modal.setAttribute('data-mbar-keep', ''); } catch (e) {}
   return modal;
 }
 
@@ -2418,6 +2420,21 @@ function _acSetLogoPreview(url, label) {
   }
 }
 
+// v24221 — the logo saved for a pick from the library: the new picture, with
+// the rest of the logo as it was (its size in the band, its position). A PUT
+// replaces the whole logo, so sending the picture alone reset a size picked
+// in Settings to Large. The file of an uploaded logo is not this one any
+// more, so its r2Key and uploadedAt go, as in Settings (pickedLogo).
+function _acLogoForLibraryPick(old, item) {
+  var logo = {};
+  if (old && typeof old === 'object' && !Array.isArray(old)) {
+    Object.keys(old).forEach(function(k) { if (k !== 'r2Key' && k !== 'uploadedAt') logo[k] = old[k]; });
+  }
+  logo.url = item.url;
+  logo.library_id = item.id;
+  return logo;
+}
+
 // v218.99.14 — pick airport logo from the Media Library (replaces the old
 // direct-upload dropzone). The picker filters to category 'airport-logo'.
 function acPickLogoFromLibrary() {
@@ -2431,10 +2448,16 @@ function acPickLogoFromLibrary() {
       var code = _acCurrentCode();
       _acFlash('Saving logo…', false);
       try {
+        // v24221 — the logo as stored now, so its other fields are kept. No
+        // record yet (404) is no logo; any other failed read saves nothing
+        // rather than wipe the size.
+        var oldRes = await fetch(_AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code), { cache: 'no-cache' });
+        if (!oldRes.ok && oldRes.status !== 404) throw new Error('could not read the airport (HTTP ' + oldRes.status + ')');
+        var oldCfg = oldRes.ok ? await oldRes.json() : {};
         var res = await _acFetch(_AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code), {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ logo: { url: item.url, library_id: item.id } })
+          body: JSON.stringify({ logo: _acLogoForLibraryPick(oldCfg && oldCfg.logo, item) })
         });
         if (!res.ok) {
           var err = await res.json().catch(function() { return {}; });
@@ -4899,18 +4922,39 @@ function cuDeleteActivePreset() {
     if (tabId === 'media') _onMediaTabOpen();
   };
 
+  // v24223 — changes made to the airline lists and not saved yet. Opening
+  // Media again (the menu bar fires this every time its dropdown opens) used
+  // to reload the saved lists over them, so picks vanished before Save.
+  var _assignDirty = false;
+  function _assignTouched() {
+    _assignDirty = true;
+  }
+
   async function _onMediaTabOpen() {
+    var keep = _assignDirty && _assignWorking && _assignWorking.airlines;
     try {
       _libCache = await window.FIDS_MEDIA.loadLibrary(true);
-      var assigns = await window.FIDS_MEDIA.loadAssignments(true);
-      _assignWorking = JSON.parse(JSON.stringify(assigns || { airlines: {} }));
-      if (!_assignWorking.airlines) _assignWorking.airlines = {};
+      if (!keep) {
+        var assigns = await window.FIDS_MEDIA.loadAssignments(true);
+        _assignWorking = JSON.parse(JSON.stringify(assigns || { airlines: {} }));
+        if (!_assignWorking.airlines) _assignWorking.airlines = {};
+      }
     } catch (e) {
       console.error('[media v2 open]', e);
-      _libCache = { items: [] };
-      _assignWorking = { airlines: {} };
+      if (!_libCache) _libCache = { items: [] };
+      if (!keep) _assignWorking = { airlines: {} };
     }
     _renderLibrary();
+    if (keep && _currentAirline && _assignWorking.airlines[_currentAirline]) {
+      // the airline being edited stays on screen with its unsaved changes
+      var sel0 = document.getElementById('mlAssignAirline');
+      if (sel0 && sel0.querySelector('option[value="' + _currentAirline + '"]')) sel0.value = _currentAirline;
+      var ed0 = document.getElementById('mlAssignEditor');
+      if (ed0) ed0.style.display = '';
+      _renderAssignEditor();
+      _assignFlash('Not saved yet. Press Save Assignments to keep it.', 'info');
+      return;
+    }
     // Reset assignments side
     var sel = document.getElementById('mlAssignAirline');
     if (sel) sel.value = '';
@@ -5468,6 +5512,10 @@ function cuDeleteActivePreset() {
   function _selectAirline(code) {
     var c = String(code || '').toUpperCase().trim();
     if (!c) return;
+    // picked before the saved lists have loaded: start from an empty set
+    // rather than failing (the lists load when Media opens)
+    if (!_assignWorking) _assignWorking = { airlines: {} };
+    if (!_assignWorking.airlines) _assignWorking.airlines = {};
     _currentAirline = c;
     if (!_assignWorking.airlines[c]) {
       _assignWorking.airlines[c] = {
@@ -5558,6 +5606,7 @@ function cuDeleteActivePreset() {
   window.mediaAssignSetMode = function(slot, mode) {
     if (!_currentAirline) return;
     _assignWorking.airlines[_currentAirline][slot].mode = mode;
+    _assignTouched();
     _renderModePills(slot, mode);
   };
 
@@ -5567,6 +5616,7 @@ function cuDeleteActivePreset() {
     var ni = idx + delta;
     if (ni < 0 || ni >= ids.length) return;
     var tmp = ids[idx]; ids[idx] = ids[ni]; ids[ni] = tmp;
+    _assignTouched();
     _renderAssignList(slot);
   };
 
@@ -5575,6 +5625,7 @@ function cuDeleteActivePreset() {
     var entry = _assignWorking.airlines[_currentAirline][slot];
     var removedId = entry.itemIds[idx];
     entry.itemIds.splice(idx, 1);
+    _assignTouched();
     if (entry.primaryId === removedId) entry.primaryId = entry.itemIds[0] || null;
     _renderAssignList(slot);
   };
@@ -5582,6 +5633,7 @@ function cuDeleteActivePreset() {
   window.mediaAssignSetPrimary = function(slot, itemId) {
     if (!_currentAirline) return;
     _assignWorking.airlines[_currentAirline][slot].primaryId = itemId;
+    _assignTouched();
     _renderAssignList(slot);
   };
 
@@ -5693,6 +5745,7 @@ function cuDeleteActivePreset() {
         return _pickerFlash('Nothing new was ticked — those items are already assigned.');
       }
       if (!entry.primaryId && entry.itemIds.length) entry.primaryId = entry.itemIds[0];
+      _assignTouched();
       _renderAssignList(slot);
       mediaPickerClose();
       _assignFlash('Added ' + added + ' item' + (added === 1 ? '' : 's') +
@@ -5749,7 +5802,8 @@ function cuDeleteActivePreset() {
     try {
       _assignFlash('Saving…', 'info');
       await window.FIDS_MEDIA.saveAssignments(_assignWorking);
-      _assignFlash('Saved. Changes apply to all gate displays within a few minutes.', 'success');
+      _assignDirty = false;
+      _assignFlash('Saved. A gate screen picks it up the next time its page opens.', 'success');
     } catch (e) {
       _assignFlash('Save failed: ' + e.message, 'error');
     }
@@ -5824,6 +5878,7 @@ window.FIDS_MEDIA_PICKER = (function() {
       +     '<div id="fmpUploadFlash" style="font-size:11px;margin-top:6px;min-height:14px;color:var(--console-text-3);"></div>'
       +   '</div>'
       + '</div>';
+    modal.setAttribute('data-mbar-keep', '');   // v24223 — see _fidsDetachModal
     document.body.appendChild(modal);
     modal.addEventListener('click', function(e) {
       if (e.target === modal) close();
