@@ -1436,6 +1436,32 @@
     appReg: { en: 'Reg', fr: 'Imm.', es: 'Mat.', de: 'Kennz.', it: 'Immatr.', pt: 'Matr.', ja: '登録記号', zh: '注册号', ar: 'التسجيل' },
     appOperatedBy: { en: 'Operated by', fr: 'Exploité par', es: 'Operado por', de: 'Durchgeführt von', it: 'Operato da', pt: 'Operado por', ja: '運航', zh: '执飞', ar: 'تُشغّل بواسطة' },
     appDetails: { en: 'Flight details', fr: 'Détails du vol', es: 'Detalles del vuelo', de: 'Flugdetails', it: 'Dettagli del volo', pt: 'Detalhes do voo', ja: 'フライト詳細', zh: '航班详情', ar: 'تفاصيل الرحلة' },
+    // v24229 — PHONE: TAP A FLIGHT TO FOLLOW IT (app.html followSteps and
+    // trkMapHtml): the steps of one flight under its map, and the line under
+    // the map that says where the plane on it is. Departed, Landed, Gate and
+    // Belt are the store's own words above. {H} and {M} are the hours and
+    // the minutes still to fly, {G} a gate, {N} a number of minutes.
+    // At the gate is fids-core.js atGateLbl, word for word. In flight (the
+    // look said In the air): the store's English never writes air in lower
+    // case, which would make the guard read the airline name Air Canada
+    // Express as a label.
+    appTrkInAir: { en: 'In flight', fr: 'En vol', es: 'En vuelo', de: 'In der Luft', it: 'In volo', pt: 'Em voo', ja: '飛行中', zh: '飞行中', ar: 'في الجو' },
+    appTrkLeftM: { en: '{M} min left', fr: 'encore {M} min', es: 'faltan {M} min', de: 'noch {M} Min.', it: 'mancano {M} min', pt: 'faltam {M} min', ja: 'あと{M}分', zh: '还剩{M}分钟', ar: 'يتبقى {M} د' },
+    appTrkLeftHM: { en: '{H} h {M} min left', fr: 'encore {H} h {M}', es: 'faltan {H} h {M} min', de: 'noch {H} Std. {M} Min.', it: 'mancano {H} h {M} min', pt: 'faltam {H} h {M} min', ja: 'あと{H}時間{M}分', zh: '还剩{H}小时{M}分钟', ar: 'يتبقى {H} س {M} د' },
+    appTrkAtGate: { en: 'At the gate', fr: 'À la porte', es: 'En la puerta', de: 'Am Gate', it: 'Al gate', pt: 'No portão', ja: '到着済み', zh: '已到登机口', ar: 'عند البوابة' },
+    appTrkAtGateN: { en: 'At gate {G}', fr: 'À la porte {G}', es: 'En la puerta {G}', de: 'Am Gate {G}', it: 'Al gate {G}', pt: 'No portão {G}', ja: '{G}番ゲートに到着', zh: '已到{G}号登机口', ar: 'عند البوابة {G}' },
+    appTrkBags: { en: 'Bags on belt', fr: 'Bagages au carrousel', es: 'Equipaje en la cinta', de: 'Gepäck auf dem Band', it: 'Bagagli sul nastro', pt: 'Bagagem na esteira', ja: 'ターンテーブルに手荷物', zh: '行李已上转盘', ar: 'الأمتعة على السير' },
+    appTrkTaxiGate: { en: 'Taxiing to gate {G}', fr: 'Roule vers la porte {G}', es: 'Rodando hacia la puerta {G}', de: 'Rollt zum Gate {G}', it: 'In rullaggio verso il gate {G}', pt: 'Taxiando para o portão {G}', ja: '{G}番ゲートへ地上走行中', zh: '正滑行至{G}号登机口', ar: 'تسير إلى البوابة {G}' },
+    appTrkTaxi: { en: 'Taxiing', fr: 'Roule au sol', es: 'Rodando', de: 'Rollt', it: 'In rullaggio', pt: 'Taxiando', ja: '地上走行中', zh: '滑行中', ar: 'تسير على الأرض' },
+    appTrkPosAgo: { en: 'Position {N} min ago', fr: 'Position il y a {N} min', es: 'Posición hace {N} min', de: 'Position vor {N} Min.', it: 'Posizione {N} min fa', pt: 'Posição há {N} min', ja: '{N}分前の位置', zh: '{N}分钟前的位置', ar: 'الموقع قبل {N} د' },
+    appTrkPosNow: { en: 'Position just now', fr: 'Position à l’instant', es: 'Posición ahora mismo', de: 'Position gerade eben', it: 'Posizione adesso', pt: 'Posição agora mesmo', ja: '現在の位置', zh: '刚刚的位置', ar: 'الموقع الآن' },
+    appTrkParkedGate: { en: 'Parked at gate {G}', fr: 'Stationné à la porte {G}', es: 'Estacionado en la puerta {G}', de: 'Geparkt am Gate {G}', it: 'Parcheggiato al gate {G}', pt: 'Estacionado no portão {G}', ja: '{G}番ゲートに駐機中', zh: '停靠在{G}号登机口', ar: 'متوقفة عند البوابة {G}' },
+    appTrkOnGround: { en: 'On the ground', fr: 'Au sol', es: 'En tierra', de: 'Am Boden', it: 'A terra', pt: 'Em solo', ja: '地上', zh: '在地面', ar: 'على الأرض' },
+    appTrkNoPos: { en: 'Position not available yet', fr: 'Position pas encore disponible', es: 'Posición aún no disponible', de: 'Position noch nicht verfügbar', it: 'Posizione non ancora disponibile', pt: 'Posição ainda não disponível', ja: '位置情報はまだありません', zh: '暂无位置信息', ar: 'الموقع غير متاح بعد' },
+    appTrkRoute: { en: 'Route', fr: 'Trajet', es: 'Ruta', de: 'Flugstrecke', it: 'Rotta', pt: 'Rota', ja: '経路', zh: '航线', ar: 'المسار' },
+    // the map's credit for a position the Flightradar24 fixes gave, the
+    // maps' own credFr24Line word for word (app.html names no FR24 key)
+    appTrkCredPos: { en: 'Flight positions: Flightradar24', fr: 'Positions des vols : Flightradar24', es: 'Posiciones de los vuelos: Flightradar24', de: 'Flugpositionen: Flightradar24', it: 'Posizioni dei voli: Flightradar24', pt: 'Posições dos voos: Flightradar24', ja: '航空機の位置：Flightradar24', zh: '航班位置：Flightradar24', ar: 'مواقع الرحلات: Flightradar24' },
     appTabFlights: { $ctx: 'the tab bar: the flights screen', en: 'Flights', fr: 'Vols', es: 'Vuelos', de: 'Flüge', it: 'Voli', pt: 'Voos', ja: 'フライト', zh: '航班', ar: 'الرحلات' },
     appTabExplore: { en: 'Explore', fr: 'Explorer', es: 'Explorar', de: 'Entdecken', it: 'Esplora', pt: 'Descobrir', ja: '探す', zh: '探索', ar: 'استكشاف' },
     appTabBag: { en: 'Baggage', fr: 'Bagages', es: 'Equipaje', de: 'Gepäck', it: 'Bagagli', pt: 'Bagagem', ja: '手荷物', zh: '行李', ar: 'الأمتعة' },

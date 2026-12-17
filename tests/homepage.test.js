@@ -740,12 +740,15 @@ const route = (u) => homeRoute(new URL(u));
 // module (workers/home-planes.js) inlined as it is, so its route runs too.
 // The air traffic screen's landings route (workers/traffic-landings.js, which
 // imports the proxy) is stubbed to answer nothing, as it does for every path
-// of these tests (tests/traffic-landings.test.js tests it).
+// of these tests (tests/traffic-landings.test.js tests it), and so is the
+// phone's follow-a-flight route (workers/phone-follow.js, the same:
+// tests/phone-follow-a-flight.test.js tests it).
 function worker() {
   const planes = rd('workers/home-planes.js').replace(/^export /gm, '');
   const src = WORKER.replace('import proxy from "./workers/fids-proxy.js";', 'const proxy = { fetch: async () => new Response("proxy") };')
     .replace('import { homePlanes } from "./workers/home-planes.js";', () => 'const { homePlanes } = (() => {\n' + planes + '\nreturn { homePlanes };\n})();')
     .replace('import { trafficLandings } from "./workers/traffic-landings.js";', 'const trafficLandings = async () => null;')
+    .replace('import { phoneFollow } from "./workers/phone-follow.js";', 'const phoneFollow = async () => null;')
     .replace('export default {', 'return {');
   return new Function(src)();
 }
