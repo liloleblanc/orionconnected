@@ -372,6 +372,30 @@ async function seedAdmin(env) {
   console.log("[FIDS] Seeded default admin user");
 }
 __name(seedAdmin, "seedAdmin");
+// The way back in when no admin account is left (two admins moved each other
+// down at the same moment, say: KV cannot check and change in one step). Only
+// the name "admin", only with the seed password the worker was set up with
+// (SEED_ADMIN_PASSWORD), and only while no account at all is an admin. It makes
+// "admin" an admin again with that password and ends its older sign-ins.
+async function recoverAdmin(env, username, password) {
+  if (username !== "admin" || !env.SEED_ADMIN_PASSWORD) return;
+  if (!safeEqual(password, env.SEED_ADMIN_PASSWORD)) return;
+  const users = await listAllUsers(env);
+  if (!users.length || users.some((u) => u.role === "admin")) return;
+  const old = (await getUser(env, "admin")) || {};
+  const next = {
+    ...old,
+    password: await makePasswordRecord(env.SEED_ADMIN_PASSWORD),
+    role: "admin",
+    displayName: old.displayName || "Administrator",
+    createdAt: old.createdAt || (/* @__PURE__ */ new Date()).toISOString(),
+    sessionsFrom: Math.floor(Date.now() / 1e3)
+  };
+  delete next.passwordHash;
+  await saveUser(env, "admin", next);
+  console.log("[FIDS] No admin account was left; admin restored with the seed password");
+}
+__name(recoverAdmin, "recoverAdmin");
 
 // ── ACCOUNT RULES ─────────────────────────────────────────────────────────
 const USER_ROLES = ["admin", "operator", "viewer"];
@@ -384,8 +408,16 @@ const normUser = /* @__PURE__ */ __name((v) => String(v == null ? "" : v).trim()
 function passwordProblem(v) {
   if (typeof v !== "string" || v.length < PASSWORD_MIN) return "short";
   if (v.length > 200) return "long";
+  // the boards trim what is typed at their sign-in, so a password that starts
+  // or ends with a space could never be used there
+  if (v !== v.trim()) return "spaces";
   return "";
 }
+const PASSWORD_WORDS = {
+  short: "The password needs 10 characters or more",
+  long: "The password is too long",
+  spaces: "A password cannot start or end with a space"
+};
 __name(passwordProblem, "passwordProblem");
 // True when `username` is the only admin account left.
 async function isLastAdmin(env, username) {
@@ -407,10 +439,23 @@ __name(readJsonBody, "readJsonBody");
 // Sign-in tries, counted per address by Cloudflare's rate limiter
 // (LOGIN_LIMIT in wrangler.fids-proxy.jsonc). Where the binding is missing or
 // fails, sign-in still works: a counter that breaks must not lock staff out.
+// An IPv6 address is counted by its first four groups (its /64): one machine
+// normally holds a whole /64, and a fresh address for every try would
+// otherwise start a fresh count every time.
+function loginKey(ip) {
+  const a = String(ip || "").trim().toLowerCase();
+  if (!a.includes(":")) return a || "unknown";
+  const [head, tail] = a.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail === undefined ? [] : (tail ? tail.split(":") : []);
+  const groups = tail === undefined ? h : h.concat(Array(Math.max(0, 8 - h.length - t.length)).fill("0"), t);
+  return groups.slice(0, 4).map((g) => (g || "0").replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
+__name(loginKey, "loginKey");
 async function loginTooOften(request, env) {
   if (!env.LOGIN_LIMIT || typeof env.LOGIN_LIMIT.limit !== "function") return false;
   try {
-    const { success } = await env.LOGIN_LIMIT.limit({ key: "login:" + (request.headers.get("CF-Connecting-IP") || "unknown") });
+    const { success } = await env.LOGIN_LIMIT.limit({ key: "login:" + loginKey(request.headers.get("CF-Connecting-IP")) });
     return success === false;
   } catch (e) { return false; }
 }
@@ -423,6 +468,8 @@ async function accountOf(env, payload) {
   if (!name) return null;
   const user = await getUser(env, name);
   if (!user || !USER_ROLES.includes(user.role)) return null;
+  // a new password ends every sign-in made before it
+  if (user.sessionsFrom && !((payload.iat || 0) >= user.sessionsFrom)) return null;
   return { ...payload, sub: name, role: user.role, name: user.displayName };
 }
 __name(accountOf, "accountOf");
@@ -437,8 +484,12 @@ async function handleLogin(request, env, origin) {
     return jsonResponse({ error: "Too many tries. Wait a minute, then try again." }, 429, origin);
   }
   await seedAdmin(env);
+  await recoverAdmin(env, username, password);
   const user = await getUser(env, username);
   if (!user) {
+    // the same work as a real check, so a wrong name answers no faster than a
+    // wrong password and the time taken never tells which names exist
+    try { await makePasswordRecord(password); } catch (e) { /* the answer is 401 either way */ }
     return jsonResponse({ error: "Invalid credentials" }, 401, origin);
   }
   const verdict = await verifyPassword(user, password);
@@ -499,7 +550,7 @@ async function handleCreateUser(request, env, payload, origin) {
     return jsonResponse({ error: `Invalid role. Must be: ${USER_ROLES.join(", ")}` }, 400, origin);
   }
   const bad = passwordProblem(body.password);
-  if (bad) return jsonResponse({ error: bad === "long" ? "The password is too long" : "The password needs 10 characters or more", problem: "password-" + bad }, 400, origin);
+  if (bad) return jsonResponse({ error: PASSWORD_WORDS[bad], problem: "password-" + bad }, 400, origin);
   if (await getUser(env, username)) {
     return jsonResponse({ error: "User already exists" }, 409, origin);
   }
@@ -526,7 +577,7 @@ async function handleUpdateUser(request, env, payload, origin, username) {
   // every check comes before the first change, so a refused save changes nothing
   if (updates.password) {
     const bad = passwordProblem(updates.password);
-    if (bad) return jsonResponse({ error: bad === "long" ? "The password is too long" : "The password needs 10 characters or more", problem: "password-" + bad }, 400, origin);
+    if (bad) return jsonResponse({ error: PASSWORD_WORDS[bad], problem: "password-" + bad }, 400, origin);
   }
   if (updates.role) {
     if (!USER_ROLES.includes(updates.role)) {
@@ -539,10 +590,18 @@ async function handleUpdateUser(request, env, payload, origin, username) {
   if (updates.password) {
     user.password = await makePasswordRecord(updates.password);
     delete user.passwordHash;   // v23169 — never leave the weak hash behind
+    // every sign-in made with the old password ends here (see accountOf)
+    user.sessionsFrom = Math.floor(Date.now() / 1e3);
   }
   if (updates.role) user.role = updates.role;
   if (updates.displayName) user.displayName = String(updates.displayName).trim().slice(0, 60) || user.displayName;
   await saveUser(env, username, user);
+  // A person who changes their own password stays signed in where they are:
+  // the answer carries a new sign-in for the page that asked.
+  if (updates.password && username === payload.sub && jwtSecretOk(env.JWT_SECRET)) {
+    const token = await createJwt({ sub: username, role: user.role, name: user.displayName }, env.JWT_SECRET);
+    return jsonResponse({ success: true, token }, 200, origin);
+  }
   return jsonResponse({ success: true }, 200, origin);
 }
 __name(handleUpdateUser, "handleUpdateUser");

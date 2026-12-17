@@ -181,3 +181,91 @@ test('public reads never carry an account name', async () => {
   assert.deepEqual((await w.call('GET', '/api/media-library')).json.items[0].label, 'Clip');
   assert.match(w.kv.m.get('airport:YQM'), /marie/, 'the stored record keeps it');
 });
+
+// ── after the review (Dec 17) ─────────────────────────────────────────────
+test('a new password cannot start or end with a space (the boards trim what is typed)', async () => {
+  const w = await world();
+  const t = await w.token('admin');
+  for (const pw of [' ' + crypto.randomBytes(8).toString('hex'), crypto.randomBytes(8).toString('hex') + ' ']) {
+    const add = await w.call('POST', '/auth/users', { username: 'gate.crew', password: pw, role: 'viewer' }, t);
+    assert.equal(add.status, 400);
+    assert.equal(add.json.problem, 'password-spaces');
+    const upd = await w.call('PUT', '/auth/users/wall', { password: pw }, t);
+    assert.equal(upd.status, 400);
+    assert.equal(upd.json.problem, 'password-spaces');
+  }
+  assert.equal(w.kv.m.has('user:gate.crew'), false);
+  const inner = 'two words ' + crypto.randomBytes(4).toString('hex');
+  assert.equal((await w.call('POST', '/auth/users', { username: 'gate.crew', password: inner, role: 'viewer' }, t)).status, 201, 'a space inside is fine');
+});
+
+test('a new password ends the sign-ins made before it; the person who changed their own stays signed in', async () => {
+  const w = await world();
+  const adminOld = await w.token('admin');
+  const wallOld = await w.token('wall');
+  await new Promise((r) => setTimeout(r, 1100));          // the next whole second
+  const theirs = crypto.randomBytes(8).toString('hex');
+  assert.equal((await w.call('PUT', '/auth/users/wall', { password: theirs }, adminOld)).status, 200);
+  assert.equal((await w.call('GET', '/api/me', undefined, wallOld)).status, 401, 'the old sign-in of the person whose password changed ends');
+  assert.equal((await w.signIn('wall', theirs)).status, 200, 'and the new password signs in');
+  const mine = crypto.randomBytes(8).toString('hex');
+  const own = await w.call('PUT', '/auth/users/admin', { password: mine }, adminOld);
+  assert.equal(own.status, 200);
+  assert.ok(own.json.token, 'changing your own password hands back a new sign-in');
+  assert.equal((await w.call('GET', '/api/me', undefined, adminOld)).status, 401, 'the older admin sign-in ends too');
+  const me = await w.call('GET', '/api/me', undefined, own.json.token);
+  assert.equal(me.status, 200);
+  assert.equal(me.json.role, 'admin');
+  const list = await w.call('GET', '/auth/users', undefined, own.json.token);
+  assert.ok(list.json.users.every((u) => !('sessionsFrom' in u) && !('password' in u)), 'the list never shows it');
+});
+
+test('with no admin left, the seed password brings "admin" back, and only then', async () => {
+  const SEED = crypto.randomBytes(12).toString('hex');
+  const none = await world({ marie: 'operator', wall: 'viewer' }, { SEED_ADMIN_PASSWORD: SEED });
+  const back = await none.signIn('admin', SEED);
+  assert.equal(back.status, 200, JSON.stringify(back.json));
+  assert.equal(back.json.user.role, 'admin');
+  assert.equal(JSON.parse(none.kv.m.get('user:admin')).role, 'admin');
+  // an "admin" account moved down to viewer is moved back up, with the seed password
+  const down = await world({ admin: 'viewer', wall: 'viewer' }, { SEED_ADMIN_PASSWORD: SEED });
+  assert.equal((await down.signIn('admin', SEED)).json.user.role, 'admin');
+  // an admin still exists: the seed password is just a wrong password
+  const fine = await world({ boss: 'admin', wall: 'viewer' }, { SEED_ADMIN_PASSWORD: SEED });
+  assert.equal((await fine.signIn('admin', SEED)).status, 401);
+  assert.equal(fine.kv.m.has('user:admin'), false);
+  // a wrong password, another name, or no seed set: nothing changes
+  assert.equal((await none.signIn('wall', SEED)).status, 401);
+  const noSeed = await world({ marie: 'operator' });
+  assert.equal((await noSeed.signIn('admin', SEED)).status, 401);
+  assert.equal(noSeed.kv.m.has('user:admin'), false);
+  const wrong = await world({ marie: 'operator' }, { SEED_ADMIN_PASSWORD: SEED });
+  assert.equal((await wrong.signIn('admin', SEED + 'x')).status, 401);
+  assert.equal(wrong.kv.m.has('user:admin'), false);
+});
+
+test('sign-in tries from one IPv6 /64 share one count', async () => {
+  const keys = [];
+  const w = await world(undefined, { LOGIN_LIMIT: { async limit({ key }) { keys.push(key); return { success: true }; } } });
+  const mod = await import(workerPath);
+  for (const ip of ['2001:db8:12:34::1', '2001:0db8:0012:0034:ffff:1:2:3', '2001:db8:12:34:abcd::9', '203.0.113.7']) {
+    await mod.default.fetch(new Request('https://fids-proxy.test/auth/login', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify({ username: 'wall', password: 'nope-nope-nope' }) }), w.env, { waitUntil() {} });
+  }
+  assert.equal(keys[0], keys[1]);
+  assert.equal(keys[1], keys[2]);
+  assert.equal(keys[0], 'login:2001:db8:12:34::/64');
+  assert.equal(keys[3], 'login:203.0.113.7');
+});
+
+test('a name that does not exist costs the same hashing as one that does', async () => {
+  const w = await world();
+  const real = crypto.webcrypto.subtle.deriveBits;
+  let n = 0;
+  crypto.webcrypto.subtle.deriveBits = function (a, k, b) { if (a && a.name === 'PBKDF2') n++; return real.call(this, a, k, b); };
+  try {
+    assert.equal((await w.signIn('zz-nobody', 'wrong-wrong-wrong')).status, 401);
+  } finally { crypto.webcrypto.subtle.deriveBits = real; }
+  assert.ok(n >= 1, 'the unknown name still runs the password hash');
+});
