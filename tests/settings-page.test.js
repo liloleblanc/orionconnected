@@ -160,7 +160,7 @@ async function server(password) {
     { id: 'list', type: 'video', category: 'ads', source: 'youtube', ytType: 'playlist', ytId: 'PL123', label: 'A playlist', uploadedAt: 3 },
     { id: 'bad', type: 'image', category: 'ads', source: 'upload', url: 'javascript:alert(1)', label: 'Elsewhere', uploadedAt: 2 },
     { id: 'logo', type: 'image', category: 'airport-logo', source: 'upload', r2Key: 'media-library/logo.png', url: pic('logo.png'), label: 'Moncton', uploadedAt: 1 }] });
-  put('media-assignments', { airlines: { AC: { videos: { mode: 'rotate', itemIds: ['film'], primaryId: 'film' }, images: { mode: 'primary', itemIds: ['pic'], primaryId: 'pic' } }, PD: { videos: { mode: 'rotate', itemIds: [], primaryId: null }, images: { mode: 'rotate', itemIds: ['pic'], primaryId: 'pic' } } } });
+  put('media-assignments', { airlines: { AC: { videos: { mode: 'rotate', itemIds: ['film'], primaryId: 'film' }, images: { mode: 'single', itemIds: ['pic'], primaryId: 'pic' } }, PD: { videos: { mode: 'rotate', itemIds: [], primaryId: null }, images: { mode: 'rotate', itemIds: ['pic'], primaryId: 'pic' } } } });
   put('screens', { v: 1, screens: { GATE44: { name: NASTY, airport: 'YQM', board: 'gids', gate: '4' } } });
   put('dry-dock', { v: 1, docked: ['SYD'] });
 
@@ -720,18 +720,30 @@ test('Screens: add, change and remove one; the others stay', async () => {
   assert.deepEqual(Object.keys(ui.api.kept('screens').screens), ['GATE44']);
 });
 
-test('Media: rename, upload, a YouTube video, and delete', async () => {
+test('Media: rename, upload, a YouTube video and a playlist, and delete', async () => {
   const ui = await open({ section: 'media' });
   ui.click('item-film'); ui.type('item-name', 'Cabin tour'); ui.click('save-item');
   await ui.line('item', /^Saved: it is called "Cabin tour" now\.$/);
   assert.deepEqual(ui.api.writes().pop(), { ...ui.api.writes().pop(), method: 'PATCH', path: '/api/media-library/film', body: { label: 'Cabin tour' } });
   ui.key('Escape');
 
+  const sentBefore = ui.api.writes().length;
   ui.click('add-youtube'); ui.type('youtube-address', 'https://www.youtube.com/playlist?list=PL123'); ui.type('youtube-name', 'Talk'); ui.click('add-it');
-  assert.match(ui.text('line-youtube'), /not the address of one YouTube video/);
+  assert.match(ui.text('line-youtube'), /not the address of a YouTube video or playlist/);
+  // a mix is made for one viewer: no gate screen can play it, and the page says so
+  ui.type('youtube-address', 'https://www.youtube.com/watch?list=RDabcDEF12345xyzQQ'); ui.click('add-it');
+  assert.match(ui.text('line-youtube'), /a gate screen cannot play it/);
+  await ui.settled();
+  assert.equal(ui.api.writes().length, sentBefore, 'nothing was sent for either');
   ui.type('youtube-address', 'https://youtu.be/abcDEF12345?t=3'); ui.click('add-it');
   await ui.line('library', /^Added "Talk"/);
   assert.deepEqual(ui.api.writes().pop().body, { ytType: 'video', ytId: 'abcDEF12345', label: 'Talk' });
+  // a whole playlist now plays on the gate screens, so it can be added
+  ui.click('add-youtube'); ui.type('youtube-address', 'https://www.youtube.com/playlist?list=PLabcdefghij0123456789'); ui.type('youtube-name', 'Tour');
+  ui.click('add-it');
+  await ui.line('library', /^Added "Tour"/);
+  assert.deepEqual(ui.api.writes().pop().body, { ytType: 'playlist', ytId: 'PLabcdefghij0123456789', label: 'Tour' });
+  assert.ok(ui.api.kept('media-library').items.some((i) => i.ytType === 'playlist' && i.ytId === 'PLabcdefghij0123456789'));
 
   ui.click('add-file');
   const n = ui.$('file'); n.files = [new File(['picture'], 'winter_sale.png', { type: 'image/png' })]; send(n, 'change');
@@ -749,10 +761,10 @@ test('Media: an ad goes on one airline, the others and their ways of playing sta
   const ui = await open({ section: 'media' });
   const before = ui.api.kept('media-assignments').airlines;
   ui.click('ads-PD'); ui.click('add-ads');
-  assert.ok(!ui.has('ad-list'), 'a playlist is not offered: a gate screen cannot play one');
+  assert.ok(ui.has('ad-list'), 'a playlist is offered: the gate screens play it as a playlist');
   assert.ok(!ui.has('ad-pic'), 'what plays already is not offered again');
   ui.choose('ad-film'); ui.click('ads-go');
-  assert.match(await ui.line('ads', /^Saved/), /^Saved for the gate screens of Porter \(PD\) at every airport\. A gate screen shows it the next time its page opens/);
+  assert.match(await ui.line('ads', /^Saved/), /^Saved for the gate screens of Porter \(PD\) at every airport\. The gate screens take the change within about 5 minutes\.$/);
   const now = ui.api.kept('media-assignments').airlines;
   assert.deepEqual(now.AC, before.AC);
   assert.deepEqual(now.PD.videos, { mode: 'rotate', itemIds: ['film'], primaryId: 'film' });
@@ -760,6 +772,176 @@ test('Media: an ad goes on one airline, the others and their ways of playing sta
   ui.click('ads-PD'); ui.click('ads-AC'); ui.click('ad-off-0'); ui.click('answer-yes');
   await ui.line('ads', /^Taken off/);
   assert.deepEqual(ui.api.kept('media-assignments').airlines.AC, { videos: { mode: 'rotate', itemIds: [], primaryId: null }, images: before.AC.images });
+});
+
+test('Media: one ad only, the main ad and the order are saved for one list of one airline, and nothing else', async () => {
+  const ui = await open({ section: 'media' });
+  // Porter: two videos (a file and a playlist), one picture
+  ui.click('ads-PD'); ui.click('add-ads'); ui.choose('ad-film'); ui.choose('ad-list'); ui.click('ads-go');
+  await ui.line('ads', /^Saved/);
+  const before = ui.api.kept('media-assignments').airlines;
+  assert.deepEqual(before.PD.videos, { mode: 'rotate', itemIds: ['film', 'list'], primaryId: 'film' });
+  assert.match(ui.words(), /Each takes its turn, in this order, starting from the main ad/);
+  assert.ok(!ui.has('ad-main-0') && ui.has('ad-main-1'), 'the first is the main ad, the other can be made it');
+  assert.ok(!ui.has('ad-up-0') && ui.has('ad-down-0') && ui.has('ad-up-1') && !ui.has('ad-down-1'), 'moves only where there is somewhere to go');
+
+  // one ad only, for the videos alone
+  ui.choose('ads-mode-videos-1');
+  assert.match(await ui.line('ads', /^One ad only/), /^One ad only for the videos of Porter \(PD\)\. The gate screens take the change within about 5 minutes\.$/);
+  let now = ui.api.kept('media-assignments').airlines;
+  assert.deepEqual(now.PD.videos, { mode: 'single', itemIds: ['film', 'list'], primaryId: 'film' });
+  assert.deepEqual(now.PD.images, before.PD.images, 'the pictures keep their way');
+  assert.deepEqual(now.AC, before.AC, 'another airline is untouched');
+  assert.equal(ui.$('ads-mode-videos-1').checked, true, 'the page shows what was kept');
+  assert.match(ui.words(), /Only the main ad plays, every time the videos come round/);
+
+  // the playlist becomes the main ad
+  ui.click('ad-main-1');
+  assert.match(await ui.line('ads', /main ad/), /^"A playlist" is the main ad of Porter \(PD\)\./);
+  now = ui.api.kept('media-assignments').airlines;
+  assert.deepEqual(now.PD.videos, { mode: 'single', itemIds: ['film', 'list'], primaryId: 'list' });
+  assert.ok(ui.has('ad-main-0') && !ui.has('ad-main-1'));
+
+  // and moves up: the order is the list itself
+  ui.click('ad-up-1');
+  assert.match(await ui.line('ads', /^Moved/), /^Moved "A playlist" up for Porter \(PD\)\./);
+  now = ui.api.kept('media-assignments').airlines;
+  assert.deepEqual(now.PD.videos, { mode: 'single', itemIds: ['list', 'film'], primaryId: 'list' });
+  ui.click('ad-down-0');
+  await ui.line('ads', /^Moved "A playlist" down/);
+  assert.deepEqual(ui.api.kept('media-assignments').airlines.PD.videos.itemIds, ['film', 'list']);
+
+  // every one of these read the list first and sent the whole of it
+  for (const w of ui.api.writes().filter((x) => x.path === '/api/media-assignments')) {
+    assert.equal(w.method, 'PUT');
+    assert.deepEqual(Object.keys(w.body.airlines).sort(), ['AC', 'PD']);
+  }
+});
+
+test('Media: a way of playing that is not saved goes back to the one the server has', async () => {
+  const ui = await open({ section: 'media' });
+  ui.click('ads-AC');
+  assert.equal(ui.$('ads-mode-videos-0').checked, true, 'Air Canada videos take turns');
+  ui.api.breaks((m, p) => (m === 'PUT' && p === '/api/media-assignments' ? { status: 500, error: 'x' } : null));
+  ui.choose('ads-mode-videos-1');
+  assert.match(await ui.line('ads', /^Not saved/), /^Not saved: something went wrong on the server/);
+  assert.equal(ui.$('ads-mode-videos-0').checked, true, 'back to Take turns');
+  assert.equal(ui.$('ads-mode-videos-1').checked, false);
+  assert.equal(ui.api.kept('media-assignments').airlines.AC.videos.mode, 'rotate', 'and the server still has it');
+  // a main ad or a move that fails leaves the list as it was
+  ui.api.breaks(null);
+  ui.click('ads-PD'); ui.click('add-ads'); ui.choose('ad-film'); ui.choose('ad-list'); ui.click('ads-go');
+  await ui.line('ads', /^Saved/);
+  ui.api.breaks((m, p) => (m === 'PUT' && p === '/api/media-assignments' ? 'offline' : null));
+  ui.click('ad-up-1');
+  assert.match(await ui.line('ads', /^Not saved/), /^Not saved: cannot reach the server/);
+  ui.click('ad-main-1');
+  assert.match(await ui.line('ads', /^Not saved/), /^Not saved: cannot reach the server/);
+  assert.deepEqual(ui.api.kept('media-assignments').airlines.PD.videos, { mode: 'rotate', itemIds: ['film', 'list'], primaryId: 'film' });
+  assert.ok(ui.has('ad-up-1') && ui.has('ad-main-1') && !ui.has('ad-main-0'), 'the page still shows the film first, as the main ad');
+});
+
+test('Media: time on screen and loop are saved on the item, checked first, and an empty time is the usual', async () => {
+  const ui = await open({ section: 'media' });
+  ui.click('item-film');
+  assert.equal(ui.$('item-seconds').value, '', 'no time of its own yet');
+  assert.equal(ui.$('item-loop-0').checked, true, 'a video loops unless told not to');
+  // a time out of range is refused here, and nothing is sent
+  const sent = ui.api.writes().length;
+  for (const bad of ['2', '601', 'ten', '8.5']) {
+    ui.type('item-seconds', bad); ui.click('save-playback');
+    assert.match(ui.text('line-playback'), /^Give a number of seconds from 3 to 600/, bad);
+  }
+  await ui.settled();
+  assert.equal(ui.api.writes().length, sent);
+  ui.type('item-seconds', '8'); ui.choose('item-loop-1'); ui.click('save-playback');
+  assert.match(await ui.line('playback', /^Saved/), /^Saved\. On screen 8 seconds, played once\. The gate screens take the change within about 5 minutes\.$/);
+  assert.deepEqual(ui.api.writes().pop().body, { playback: { duration: 8, loop: false } });
+  let film = ui.api.kept('media-library').items.find((i) => i.id === 'film');
+  assert.deepEqual(film.playback, { duration: 8, loop: false });
+  assert.equal(film.label, 'Film', 'the name is untouched');
+  // back to the usual time, looping
+  ui.type('item-seconds', ''); ui.choose('item-loop-0'); ui.click('save-playback');
+  await ui.line('playback', /^Saved\. On screen the usual 22 seconds, looping/);
+  assert.deepEqual(ui.api.writes().pop().body, { playback: { duration: null, loop: true } });
+  film = ui.api.kept('media-library').items.find((i) => i.id === 'film');
+  assert.deepEqual(film.playback, { loop: true });
+  ui.key('Escape');
+  // a picture has a time and no loop; the time the old menu wrote ("30s") reads as 30
+  ui.api.env.FIDS_USERS.m.set('media-library', JSON.stringify({ ...ui.api.kept('media-library'), items: ui.api.kept('media-library').items.map((i) => (i.id === 'pic' ? { ...i, playback: { duration: '30s' } } : i)) }));
+  ui.page.tuning.writeGapMs = 0;
+  ui.click('nav-look'); ui.click('nav-media'); await ui.until(() => ui.has('item-pic'), 'the library');
+  ui.click('item-pic');
+  assert.ok(!ui.has('item-loop-0'), 'no loop for a picture');
+  ui.type('item-seconds', '12'); ui.click('save-playback');
+  await ui.line('playback', /^Saved\. On screen 12 seconds\./);
+  assert.deepEqual(ui.api.writes().pop().body, { playback: { duration: 12 } });
+  // a save the server refuses leaves the item as it was
+  ui.api.breaks((m) => (m === 'PATCH' ? { status: 400, error: 'duration must be 3 to 600 seconds' } : null));
+  ui.type('item-seconds', '20'); ui.click('save-playback');
+  assert.match(await ui.line('playback', /not saved/i), /^Not saved: the server refused it \(duration must be 3 to 600 seconds\)/);
+  assert.equal(ui.api.kept('media-library').items.find((i) => i.id === 'pic').playback.duration, 12);
+});
+
+test('Media: "indefinite", the old menu\'s stay until the next flight, is the usual 22 seconds, as on the gate screens', () => {
+  const { words } = make({});
+  const t = (duration) => words.adSeconds({ playback: { duration } });
+  assert.equal(t('indefinite'), 0, 'an Air Canada picture still carries it: the usual, never 10 minutes');
+  assert.equal(t('Indefinite'), 0);
+  assert.equal(t('30s'), 30); assert.equal(t(600), 600); assert.equal(t('600s'), 600); assert.equal(t(''), 0);
+});
+
+test('Media: the star sits where the gate screens play from, never on an ad gone from the library', async () => {
+  const ui = await open({ section: 'look' });
+  ui.api.env.FIDS_USERS.m.set('media-assignments', JSON.stringify({ airlines: { PD: { videos: { mode: 'single', itemIds: ['gone', 'film'], primaryId: 'gone' }, images: { mode: 'rotate', itemIds: [] } } } }));
+  ui.click('nav-media'); await ui.until(() => ui.has('ads-PD'), 'the ads');
+  ui.click('ads-PD');
+  assert.match(ui.words(), /Not in the library any more/);
+  assert.match(ui.words(), /Film\s*★ Main ad/, 'the gate screens play Film, so Film has the star');
+  assert.ok(!ui.has('ad-main-0'), 'an ad gone from the library cannot be made the main ad');
+  assert.ok(!ui.has('ad-main-1'), 'Film is the main ad already');
+  await ui.settled();
+});
+
+test('Media: only an Admin has the ad controls', async () => {
+  const ui = await open({ who: 'desk', section: 'media' });
+  ui.click('ads-AC');
+  for (const id of ['add-ads', 'ad-off-0', 'ad-main-0', 'ad-up-1', 'ad-down-0']) assert.ok(!ui.has(id), id);
+  assert.equal(ui.$('ads-mode-videos-0').disabled, true, 'the way of playing is shown, not offered');
+  assert.equal(ui.$('ads-mode-images-1').checked, true, 'Air Canada pictures: one ad only');
+  assert.match(ui.words(), /★ Main ad/);
+  ui.click('item-film');
+  assert.equal(ui.$('item-seconds').disabled, true);
+  assert.ok(!ui.has('save-playback'));
+  await ui.settled();
+  assert.deepEqual(ui.api.writes(), []);
+});
+
+test('Media: the server keeps only what a gate screen can play', async () => {
+  const ui = await open({ section: 'media' });
+  const token = await ui.api.login('admin', ui.password);
+  const { addresses } = make({});
+  const at = (p) => addresses.API + p;
+  const patch = async (body) => { const r = await ui.api.fetch(at('/api/media-library/film'), { method: 'PATCH', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, json: await r.json() }; };
+  for (const bad of [{ duration: 2 }, { duration: 601 }, { duration: 'ten' }, { duration: '1000s' }, { duration: true }, { loop: 'yes' }, { loop: 1 }]) {
+    const r = await patch({ playback: bad });
+    assert.equal(r.status, 400, JSON.stringify(bad));
+    assert.match(r.json.error, /seconds|true or false/);
+  }
+  assert.equal(ui.api.kept('media-library').items.find((i) => i.id === 'film').playback, undefined, 'nothing refused was kept');
+  for (const [sent, kept] of [[{ duration: '30s' }, { duration: '30s' }], [{ duration: 'Indefinite' }, { duration: 'indefinite' }], [{ duration: 45, loop: false }, { duration: 45, loop: false }], [{ duration: '', loop: null }, {}]]) {
+    const r = await patch({ playback: sent });
+    assert.equal(r.status, 200, JSON.stringify(sent));
+    assert.deepEqual(ui.api.kept('media-library').items.find((i) => i.id === 'film').playback, kept, JSON.stringify(sent));
+  }
+  // the lists: a way of playing is single or rotate, the ids are ids
+  const put = async (airlines) => { const r = await ui.api.fetch(at('/api/media-assignments'), { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ airlines }) }); return { status: r.status, json: await r.json() }; };
+  const r = await put({ AC: { videos: { mode: 'primary', itemIds: ['film', 7, null, 'list'], primaryId: 'list', note: 'kept' }, images: { mode: 'single', itemIds: ['pic'], primaryId: 9 } }, WS: 'left alone' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(ui.api.kept('media-assignments').airlines, {
+    AC: { videos: { mode: 'rotate', itemIds: ['film', 'list'], primaryId: 'list', note: 'kept' }, images: { mode: 'single', itemIds: ['pic'], primaryId: null } },
+    WS: 'left alone'
+  });
 });
 
 test('People: a role and a removal are read back before the page says so; your own row has no controls', async () => {
@@ -1261,12 +1443,14 @@ test('nothing on the page is under 14 pixels, and every font file it names is th
   assert.ok(!there.some((f) => /possibility/i.test(f)), 'its licence does not allow passing it on');
 });
 
-test('this page ships in a workflow of its own, and the boards\' deploy does not know it', () => {
+test('this page ships in a workflow of its own, by hand only, and the boards\' deploy does not know it', () => {
   const boards = read('.github', 'workflows', 'deploy.yml');
   assert.doesNotMatch(boards.replace(/^\s*#.*$/gm, ''), /settings/i, 'the boards\' deploy is untouched');
   const yml = read('.github', 'workflows', 'deploy-settings.yml');
   const live = yml.split('\n').filter((l) => l.trim() && !l.trim().startsWith('#')).join('\n');
-  assert.match(live, /\non:\n  push:\n    branches: \[main\]\n    paths:\n      - 'settings-site\/\*\*'\n      - 'tests\/settings-page\.test\.js'\n  workflow_dispatch:/);
+  // by hand only: a merge to main never ships this page by itself
+  assert.match(live, /\non:\n  workflow_dispatch:\n/);
+  assert.doesNotMatch(live, /^\s*(push|pull_request|pull_request_target|schedule|workflow_run):/m);
   assert.match(live, /concurrency:\n  group: deploy-settings\n/);
   assert.notEqual(/group: (\S+)/.exec(boards)[1], 'deploy-settings');
   assert.match(live, /ref: main/);

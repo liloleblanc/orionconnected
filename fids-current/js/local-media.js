@@ -139,7 +139,9 @@
       if (!it) return;
       if (kind === 'image' && it.type !== 'image') return;
       if (kind === 'video' && it.type === 'image') return;
-      out.push({ item: it, mode: 'rotate', primaryId: null });
+      // local: not part of the airline lists, so the airline ways of playing
+      // (one ad only, the main ad) leave it alone (fidsAdSlotPlan, v24225)
+      out.push({ item: it, mode: 'rotate', primaryId: null, local: true });
     });
     return out;
   }

@@ -278,6 +278,10 @@ img.broken { visibility: hidden; }
 .pill .n { min-width: 22px; padding: 1px 6px; border-radius: 999px; background: var(--ground); font-size: 14px; font-weight: 600; text-align: center; }
 .ads { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--rule); }
 .ads h3 { margin: 0; }
+.ads h4 { margin: 18px 0 8px; font-size: 16px; font-weight: 600; }
+.ad-list .hint { margin-top: 8px; }
+.main-mark { color: var(--warn); font-weight: 600; }
+.field.short { width: 7em; flex: none; }
 
 /* ── What opens on top ──────────────────────────────────────────────────── */
 .shade { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; background: var(--shade); overflow: auto; overscroll-behavior: contain; }
