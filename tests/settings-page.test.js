@@ -510,6 +510,88 @@ test('Airport: a logo file goes up as it is, and the wrong kind never leaves the
   assert.ok(ui.api.kept('airport:YQM').logo.url.startsWith(ui.page.addresses.PICTURES));
 });
 
+test('Airport: the logo size is sent with the rest of the logo as it is, and a new logo keeps it', async () => {
+  const ui = await open({ section: 'airport' });
+  const { addresses } = ui.page;
+  assert.equal(ui.$('logo-size-0').checked, true, 'nothing chosen is Large');
+  assert.deepEqual(['logo-size-0', 'logo-size-1', 'logo-size-2'].map((id) => ui.$(id).parentNode.textContent), ['Large', 'Medium', 'Small']);
+  const cfg = ui.api.kept('airport:YQM');
+  cfg.logo = { url: addresses.PICTURES + 'airports/yqm/logo.png?v=1', r2Key: 'airports/yqm/logo.png', position: 'center', maxHeight: 80, uploadedAt: 5 };
+  ui.api.env.FIDS_USERS.m.set('airport:YQM', JSON.stringify(cfg));
+  ui.choose('logo-size-2');
+  assert.equal(await ui.line('logo-size', /^Saved/), 'Saved for the departures, arrivals, baggage and air traffic boards at Moncton (YQM). Screens change within 2 minutes.');
+  const small = { ...cfg.logo, size: 'small' };
+  const w = ui.api.writes().pop();
+  assert.deepEqual([w.method, w.path, w.body], ['PUT', '/api/airport-config/YQM', { logo: small }], 'the logo as it is, with the size');
+  const kept = ui.api.kept('airport:YQM');
+  assert.deepEqual(kept.logo, small);
+  assert.equal(kept.tickerMessage, 'stays', 'everything else the airport has is untouched');
+  assert.equal(kept.logoSize, 'small', 'the row size is another thing');
+  assert.equal(ui.$('logo-size-2').checked, true);
+  ui.choose('logo-size-1');
+  await ui.line('logo-size', /^Saved/);
+  assert.equal(ui.api.kept('airport:YQM').logo.size, 'medium');
+  // a logo from the library, or a file, keeps the size picked
+  ui.click('logo-pick'); ui.click('logo-0');
+  await ui.line('logo', /^Saved/);
+  assert.equal(ui.api.writes().pop().body.logo.size, 'medium');
+  const n = ui.$('logo-file'); n.files = [new File(['picture'], 'new.png', { type: 'image/png' })]; send(n, 'change');
+  await ui.until(() => ui.api.writes().at(-1).method === 'POST', 'the upload');
+  await ui.line('logo', /^Saved/);
+  assert.equal(ui.api.kept('airport:YQM').logo.size, 'medium');
+  assert.equal(ui.$('logo-size-1').checked, true);
+  // no logo, no size to pick
+  ui.click('logo-remove'); ui.click('answer-yes');
+  await ui.line('logo', /^Removed/);
+  assert.ok(!ui.has('logo-size-0'), 'no size without a logo');
+});
+
+test('Airport: a logo size that is not kept says so, and the choice shows what is kept', async () => {
+  const ui = await open({ section: 'airport' });
+  ui.api.breaks((m) => (m === 'PUT' ? { status: 500, error: 'x' } : null));
+  ui.choose('logo-size-2');
+  assert.equal(await ui.line('logo-size', /^Not saved/), 'Not saved: something went wrong on the server. Try again in a minute.');
+  assert.equal(ui.$('logo-size-0').checked, true, 'still Large');
+  assert.equal(ui.$('logo-size-2').checked, false);
+  ui.api.breaks(null);
+  // the logo was taken off in another tab: nothing is sent
+  const cfg = ui.api.kept('airport:YQM'); delete cfg.logo;
+  ui.api.env.FIDS_USERS.m.set('airport:YQM', JSON.stringify(cfg));
+  const before = ui.api.writes().length;
+  ui.choose('logo-size-1');
+  assert.equal(await ui.line('logo-size', /^Not saved/), 'Not saved: it is not there any more. Reload the page.');
+  assert.equal(ui.api.writes().length, before);
+  assert.equal(ui.api.kept('airport:YQM').logo, undefined);
+});
+
+test('the server keeps only a logo size the boards know, and the rest of the logo as sent', async () => {
+  const password = crypto.randomBytes(9).toString('hex');
+  const api = await server(password);
+  const { addresses } = make({});
+  const token = await api.login('admin');
+  const put = async (body) => {
+    const r = await api.fetch(addresses.API + '/api/airport-config/YQM', { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal(r.status, 200);
+    return api.kept('airport:YQM').logo;
+  };
+  const url = addresses.PICTURES + 'media-library/logo.png';
+  for (const size of ['small', 'medium', 'large']) assert.deepEqual(await put({ logo: { url, position: 'center', size } }), { url, position: 'center', size });
+  for (const size of ['huge', '', 'SMALL', 70, null, { a: 1 }, ['small']]) assert.deepEqual(await put({ logo: { url, position: 'center', size } }), { url, position: 'center' }, JSON.stringify(size));
+  assert.deepEqual(await put({ logo: { url, size: 'medium' } }), { url, size: 'medium' });
+  assert.deepEqual(await put({ displayName: 'Moncton' }), { url, size: 'medium' }, 'a change to something else leaves the logo alone');
+  assert.equal(await put({ logo: null }), null, 'and the logo still comes off');
+  // a new file keeps the size, and only a size the boards know
+  const upload = async () => {
+    const r = await api.fetch(addresses.API + '/api/airport-config/YQM/logo', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'image/png' }, body: 'picture' });
+    assert.equal(r.status, 200);
+    return api.kept('airport:YQM').logo;
+  };
+  await put({ logo: { url, size: 'small' } });
+  assert.equal((await upload()).size, 'small');
+  const cfg = api.kept('airport:YQM'); cfg.logo.size = 'huge'; api.env.FIDS_USERS.m.set('airport:YQM', JSON.stringify(cfg));
+  assert.ok(!('size' in (await upload())), 'a stored word that is not a size is not carried');
+});
+
 test('Airport: the four kinds of trouble are told apart, and only staff\'s own can be undone here', () => {
   const { words } = make({});
   const since = Date.parse('2026-12-01T10:00:00Z');
@@ -790,7 +872,7 @@ test('a Manager or a User sees the settings, one line why they cannot change the
         if (!(n instanceof Element)) continue;
         if (n.tagName === 'button') assert.doesNotMatch(n.textContent, /^(Save|Add|Remove|Delete|Put|Take|Upload|Pick|Change|Keep)/, who + ' in ' + s + ': a button that changes something');
         if (n.tagName === 'input' && n.getAttribute('type') === 'file') assert.fail('a file can be sent');
-        if (n.tagName === 'input' && /^(size|theme|set|floor|numbers|airline|weather|icons)-/.test(n.id)) assert.equal(n.disabled, true, n.id);
+        if (n.tagName === 'input' && /^(size|theme|set|floor|numbers|airline|weather|icons|logo-size)-/.test(n.id)) assert.equal(n.disabled, true, n.id);
       }
     }
     assert.deepEqual(ui.api.writes(), []);
@@ -948,6 +1030,13 @@ test('fonts, row sizes, icons and bottoms are the server\'s own lists', () => {
   assert.deepEqual(values(lists.ROW_SIZES), [...field('logoSize')].sort());
   assert.deepEqual(values(lists.WEATHER_ICONS), [...field('wxIcons')].sort());
   assert.deepEqual(values(lists.FLOORS), [...field('floor')].sort());
+  // the airport logo sizes: what the page sends is what the server keeps and the boards draw
+  const sizes = listOf(WORKER, /const AIRPORT_LOGO_SIZES = (\[[^\]]*\])/, 'the airport logo sizes');
+  assert.deepEqual(lists.LOGO_SIZES.map((o) => o.value).sort(), [...sizes].sort());
+  const at = CORE.indexOf('function _fidsApLogoScale(');
+  const scale = new Function(CORE.slice(at, CORE.indexOf('\n}\n', at) + 2) + 'return _fidsApLogoScale;')();
+  for (const s of sizes) assert.ok(scale(s) > 0 && scale(s) <= 1, s);
+  assert.equal(lists.LOGO_SIZES.find((o) => (o.same || []).includes('')).value, 'large', 'nothing stored is Large, as on the boards');
 });
 
 test('looks, airline column, boards, roles, media kinds and limits are theirs too', () => {
