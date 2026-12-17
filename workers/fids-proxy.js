@@ -250,10 +250,13 @@ function jwtSecretOk(secret) {
   return true;
 }
 __name(jwtSecretOk, "jwtSecretOk");
-async function createJwt(payload, secret) {
+// `notBefore` (v24227): the account's sessionsFrom. A sign-in is never dated
+// before it, so a sign-in made in the same second as a change that ended the
+// older ones (a lower role, a new account under an old name) still counts.
+async function createJwt(payload, secret, notBefore) {
   if (!jwtSecretOk(secret)) throw new Error("JWT_SECRET is missing or blank");
   const header = { alg: "HS256", typ: "JWT" };
-  const now = Math.floor(Date.now() / 1e3);
+  const now = Math.max(Math.floor(Date.now() / 1e3), Number(notBefore) > 0 ? Math.floor(Number(notBefore)) : 0);
   const fullPayload = {
     ...payload,
     iat: now,
@@ -348,7 +351,9 @@ async function listAllUsers(env) {
         username: key.name.replace("user:", ""),
         role: user.role,
         displayName: user.displayName,
-        createdAt: user.createdAt
+        createdAt: user.createdAt,
+        // v24227 — the airports a Manager may change (see canChangeAirport)
+        airports: airportList(user.airports) || []
       });
     }
   }
@@ -419,6 +424,54 @@ const PASSWORD_WORDS = {
   spaces: "A password cannot start or end with a space"
 };
 __name(passwordProblem, "passwordProblem");
+// ── WHO MAY CHANGE WHAT (v24227) ──────────────────────────────────────────
+// Admin: everything. Manager ("operator"): the look and the screens of the
+// airports named in their account (user.airports, set by an Admin on the
+// settings page), and nothing else; a Manager with no airport changes
+// nothing. User ("viewer"): signs in and looks, and changes nothing.
+// Decided here, on every request, from the account as it is now (accountOf),
+// never from what a token says.
+//
+//   the look of an airport    PUT  /api/airport-config/{code}
+//   (name, logo, colours,     POST /api/airport-config/{code}/logo
+//    font, rows, ticker...)
+//   the screens of an airport GET  /api/screens (only theirs)
+//                             PUT, DELETE /api/screens/{id}
+//
+// Everything else that writes stays with an Admin: people, deleting an
+// airport's settings, a font for many airports, the dry dock, the media
+// library and the airline ads, airline logo swaps, stock pictures.
+const RANK_OF_ROLE = { viewer: 1, operator: 2, admin: 3 };
+const AIRPORTS_MAX = 100;
+const AIRPORT_CODE_RE = /^[A-Z0-9]{3,4}$/;
+// A list of airport codes as stored: upper case, each once. null when the
+// value is not a list of codes at all (a request that sends one is refused).
+function airportList(v) {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > AIRPORTS_MAX) return null;
+  const out = [];
+  for (const raw of v) {
+    if (typeof raw !== "string") return null;
+    const c = raw.trim().toUpperCase();
+    if (!AIRPORT_CODE_RE.test(c)) return null;
+    if (out.indexOf(c) === -1) out.push(c);
+  }
+  return out;
+}
+__name(airportList, "airportList");
+// May this account change the look and the screens of this airport?
+function canChangeAirport(account, code) {
+  if (!account) return false;
+  if (account.role === "admin") return true;
+  if (account.role !== "operator") return false;
+  const c = String(code || "").toUpperCase();
+  return Array.isArray(account.airports) && AIRPORT_CODE_RE.test(c) && account.airports.indexOf(c) !== -1;
+}
+__name(canChangeAirport, "canChangeAirport");
+function airportRefused(origin) {
+  return jsonResponse({ error: "Only an Admin, or a Manager of this airport, can change this" }, 403, origin);
+}
+__name(airportRefused, "airportRefused");
 // True when `username` is the only admin account left.
 async function isLastAdmin(env, username) {
   const admins = (await listAllUsers(env)).filter((u) => u.role === "admin").map((u) => u.username);
@@ -468,9 +521,11 @@ async function accountOf(env, payload) {
   if (!name) return null;
   const user = await getUser(env, name);
   if (!user || !USER_ROLES.includes(user.role)) return null;
-  // a new password ends every sign-in made before it
+  // a new password, a lower role, or a new account under this name ends every
+  // sign-in made before it
   if (user.sessionsFrom && !((payload.iat || 0) >= user.sessionsFrom)) return null;
-  return { ...payload, sub: name, role: user.role, name: user.displayName };
+  // the role and the airports are the account's, whatever the token says
+  return { ...payload, sub: name, role: user.role, name: user.displayName, airports: airportList(user.airports) || [] };
 }
 __name(accountOf, "accountOf");
 async function handleLogin(request, env, origin) {
@@ -511,17 +566,23 @@ async function handleLogin(request, env, origin) {
     console.error("[auth] JWT_SECRET is missing or blank; sign-in refused");
     return jsonResponse({ error: "Sign-in is not configured" }, 500, origin);
   }
+  // v24227 — the airports go in the token and the answer for the pages to
+  // show the right controls at once; the worker itself never reads them
+  // from a token (accountOf).
+  const airports = airportList(user.airports) || [];
   const token = await createJwt({
     sub: username,
     role: user.role,
-    name: user.displayName
-  }, env.JWT_SECRET);
+    name: user.displayName,
+    airports
+  }, env.JWT_SECRET, user.sessionsFrom);
   return jsonResponse({
     token,
     user: {
       username,
       role: user.role,
-      displayName: user.displayName
+      displayName: user.displayName,
+      airports
     }
   }, 200, origin);
 }
@@ -554,14 +615,20 @@ async function handleCreateUser(request, env, payload, origin) {
   if (await getUser(env, username)) {
     return jsonResponse({ error: "User already exists" }, 409, origin);
   }
+  const airports = airportList(body.airports);
+  if (!airports) return jsonResponse({ error: "airports must be a list of airport codes, like YQM" }, 400, origin);
   const displayName = String(body.displayName || body.username).trim().slice(0, 60);
   await saveUser(env, username, {
     password: await makePasswordRecord(body.password),
     role: body.role,
     displayName,
-    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    airports,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    // v24227 — a sign-in kept from an older account that had this name (and
+    // was removed) is not one of this account's
+    sessionsFrom: Math.floor(Date.now() / 1e3) + 1
   });
-  return jsonResponse({ success: true, user: { username, role: body.role, displayName } }, 201, origin);
+  return jsonResponse({ success: true, user: { username, role: body.role, displayName, airports } }, 201, origin);
 }
 __name(handleCreateUser, "handleCreateUser");
 async function handleUpdateUser(request, env, payload, origin, username) {
@@ -587,19 +654,32 @@ async function handleUpdateUser(request, env, payload, origin, username) {
       return jsonResponse({ error: "This is the last admin account, so it has to stay an admin" }, 409, origin);
     }
   }
+  let airports = null;
+  if (updates.airports !== undefined) {
+    airports = airportList(updates.airports);
+    if (!airports) return jsonResponse({ error: "airports must be a list of airport codes, like YQM" }, 400, origin);
+  }
+  const nowSec = Math.floor(Date.now() / 1e3);
   if (updates.password) {
     user.password = await makePasswordRecord(updates.password);
     delete user.passwordHash;   // v23169 — never leave the weak hash behind
     // every sign-in made with the old password ends here (see accountOf)
-    user.sessionsFrom = Math.floor(Date.now() / 1e3);
+    user.sessionsFrom = Math.max(Number(user.sessionsFrom) || 0, nowSec);
+  }
+  // v24227 — a lower role signs the person out of every screen at once: every
+  // sign-in made before this second ends (see accountOf). A higher role, or
+  // other airports, take effect on the next request, with no sign-out.
+  if (updates.role && RANK_OF_ROLE[updates.role] < (RANK_OF_ROLE[user.role] || 0)) {
+    user.sessionsFrom = Math.max(Number(user.sessionsFrom) || 0, nowSec + 1);
   }
   if (updates.role) user.role = updates.role;
+  if (airports) user.airports = airports;
   if (updates.displayName) user.displayName = String(updates.displayName).trim().slice(0, 60) || user.displayName;
   await saveUser(env, username, user);
   // A person who changes their own password stays signed in where they are:
   // the answer carries a new sign-in for the page that asked.
-  if (updates.password && username === payload.sub && jwtSecretOk(env.JWT_SECRET)) {
-    const token = await createJwt({ sub: username, role: user.role, name: user.displayName }, env.JWT_SECRET);
+  if (updates.password && username === payload.sub && jwtSecretOk(env.JWT_SECRET) && !(RANK_OF_ROLE[user.role] < (RANK_OF_ROLE[payload.role] || 0))) {
+    const token = await createJwt({ sub: username, role: user.role, name: user.displayName, airports: airportList(user.airports) || [] }, env.JWT_SECRET, user.sessionsFrom);
     return jsonResponse({ success: true, token }, 200, origin);
   }
   return jsonResponse({ success: true }, 200, origin);
@@ -739,11 +819,34 @@ __name(handleGetAirport, "handleGetAirport");
 // medium 85% and small 70% of it (fids-core.js _fidsAirportLogoFit).
 const AIRPORT_LOGO_SIZES = ["small", "medium", "large"];
 async function handlePutAirport(request, env, payload, origin, code) {
-  if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
-  const body = await request.json();
   const norm = normIata(code);
+  // v24227 — an Admin, or a Manager of this airport (canChangeAirport)
+  if (!canChangeAirport(payload, norm)) return airportRefused(origin);
+  const body = await request.json();
   const existing = await env.FIDS_USERS.get(`airport:${norm}`);
   let cfg = existing ? JSON.parse(existing) : {};
+  if (!isAdmin(payload) && body && typeof body === "object") {
+    // A Manager: the logo is a picture of ours (the media library, or one
+    // uploaded for this airport), or the one the airport has now (its size
+    // changed), or none; never an address anywhere else.
+    if (body.logo !== undefined && body.logo !== null) {
+      const had = cfg.logo && typeof cfg.logo === "object" ? cfg.logo.url : null;
+      const url = body.logo && typeof body.logo === "object" && !Array.isArray(body.logo) ? String(body.logo.url || "") : null;
+      if (url === null || !(url.startsWith(R2_PUBLIC_BASE + "/") || (had && url === had))) {
+        return jsonResponse({ error: "The logo must be a picture of the media library, or one uploaded for this airport" }, 400, origin);
+      }
+      // The stored file of the logo (logo.r2Key) is removed with the airport
+      // settings (handleDeleteAirport). Only a file of this airport may be
+      // named there: one of another airport, or of the media library, is
+      // left out of what is kept.
+      if (body.logo.r2Key !== undefined && !String(body.logo.r2Key || "").startsWith(`airports/${norm.toLowerCase()}/`)) {
+        body.logo = { ...body.logo };
+        delete body.logo.r2Key;
+      }
+    }
+    // fonts from other addresses: an Admin only
+    delete body.customFonts;
+  }
   // v23174 additions — the rest of the customise surface. This list matches
   // the worker deployed by hand on 2026-08-18 (read back from the dashboard);
   // dropping any of these silently loses operator customizations on save.
@@ -801,7 +904,9 @@ async function handleDeleteAirport(env, payload, origin, code) {
     const existing = await env.FIDS_USERS.get(`airport:${norm}`);
     if (existing) {
       const cfg = JSON.parse(existing);
-      if (cfg.logo && cfg.logo.r2Key) {
+      // only this airport's own logo file (v24227): never one a record names
+      // from another airport or from the media library
+      if (cfg.logo && cfg.logo.r2Key && String(cfg.logo.r2Key).startsWith(`airports/${norm.toLowerCase()}/`)) {
         try { await env.FIDS_ASSETS.delete(cfg.logo.r2Key); } catch (e) {}
       }
     }
@@ -1383,17 +1488,26 @@ async function handleGetScreen(env, origin, id) {
 }
 __name(handleGetScreen, "handleGetScreen");
 
-// ADMIN. The whole estate — what is where and showing what.
+// The whole estate, what is where and showing what, for an Admin. A Manager
+// (v24227) gets the screens of their own airports, and no other.
 async function handleListScreens(env, payload, origin) {
-  if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
+  if (!isAdmin(payload) && !(payload && payload.role === "operator")) return jsonResponse({ error: "Only an Admin or a Manager can see the screens" }, 403, origin);
   const doc = await _screensDoc(env);
   if (!doc) return jsonResponse({ error: "Corrupt registry" }, 500, origin);
-  return jsonResponse(doc, 200, origin);
+  if (isAdmin(payload)) return jsonResponse(doc, 200, origin);
+  const mine = {};
+  for (const id of Object.keys(doc.screens)) {
+    const scr = doc.screens[id];
+    if (scr && canChangeAirport(payload, scr.airport)) mine[id] = scr;
+  }
+  return jsonResponse({ ...doc, screens: mine }, 200, origin);
 }
 __name(handleListScreens, "handleListScreens");
 
+// An Admin, or a Manager of the airport the screen is given (v24227). A screen
+// another airport has is not theirs to take: it stays where it is.
 async function handlePutScreen(request, env, payload, origin, id) {
-  if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
+  if (!isAdmin(payload) && !(payload && payload.role === "operator" && payload.airports && payload.airports.length)) return airportRefused(origin);
   if (!SCREEN_ID_RE.test(id)) return jsonResponse({ error: "Bad screen id" }, 400, origin);
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") return jsonResponse({ error: "Body must be an object" }, 400, origin);
@@ -1420,12 +1534,15 @@ async function handlePutScreen(request, env, payload, origin, id) {
     return jsonResponse({ error: "only a gate board has a gate" }, 400, origin);
   }
 
+  if (!canChangeAirport(payload, airport)) return airportRefused(origin);
+
   const doc = await _screensDoc(env);
   // A corrupt registry must NOT be replaced by a fresh one holding a single
   // screen — that silently unclaims every other TV in the building.
   if (!doc) return jsonResponse({ error: "Registry unreadable — refusing to overwrite it" }, 500, origin);
 
   const was = doc.screens[id];
+  if (was && !canChangeAirport(payload, was.airport)) return airportRefused(origin);
   doc.screens[id] = {
     name, airport, board, gate,
     claimedAt: (was && was.claimedAt) || Date.now(),
@@ -1440,11 +1557,13 @@ async function handlePutScreen(request, env, payload, origin, id) {
 __name(handlePutScreen, "handlePutScreen");
 
 async function handleDeleteScreen(env, payload, origin, id) {
-  if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
+  if (!isAdmin(payload) && !(payload && payload.role === "operator" && payload.airports && payload.airports.length)) return airportRefused(origin);
   if (!SCREEN_ID_RE.test(id)) return jsonResponse({ error: "Bad screen id" }, 400, origin);
   const doc = await _screensDoc(env);
   if (!doc) return jsonResponse({ error: "Registry unreadable — refusing to overwrite it" }, 500, origin);
   if (!doc.screens[id]) return jsonResponse({ success: true, id, removed: false }, 200, origin);
+  // v24227 — an Admin, or a Manager of the airport the screen has
+  if (!canChangeAirport(payload, doc.screens[id].airport)) return airportRefused(origin);
   delete doc.screens[id];
   doc.updatedAt = Date.now();
   await env.FIDS_USERS.put("screens", JSON.stringify(doc));
@@ -1744,8 +1863,9 @@ async function handleVecteezyImport(request, env, payload, origin) {
 __name(handleVecteezyImport, "handleVecteezyImport");
 
 async function handleUploadAirportLogo(request, env, payload, origin, code) {
-  if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
   const norm = normIata(code);
+  // v24227 — an Admin, or a Manager of this airport (canChangeAirport)
+  if (!canChangeAirport(payload, norm)) return airportRefused(origin);
   const ct = request.headers.get("Content-Type") || "";
   const fileExt = extFromContentType(ct);
   const r2Key = `airports/${norm.toLowerCase()}/logo.${fileExt}`;
@@ -15088,7 +15208,8 @@ var fids_proxy_default = {
       }
       // A screen reads its OWN assignment with no credentials — it has never
       // had a token and never will. Only the single-screen form is public; the
-      // list of every screen is admin, below the gate.
+      // list of the screens is below the gate (an Admin sees every screen, a
+      // Manager those of their own airports).
       {
         const ms = path.match(/^\/api\/screens\/([A-Za-z0-9]+)$/);
         if (ms && request.method === "GET") return handleGetScreen(env, origin, ms[1].toUpperCase());
@@ -15108,13 +15229,17 @@ var fids_proxy_default = {
       }
       const token = authHeader.replace("Bearer ", "");
       const claims = await verifyJwt(token, env.JWT_SECRET);
+      // v24227 — every route below is handed the ACCOUNT as it is now, never
+      // the token: a removed account, or a sign-in older than a new password
+      // or a lower role, stops here (401); the role and the airports each
+      // handler checks are the account's (canChangeAirport, isAdmin).
       const payload = claims && await accountOf(env, claims);
       if (!payload) {
         return jsonResponse({ error: "Invalid or expired token" }, 401, origin);
       }
       // who is signed in, and as what, read from the account itself
       if (path === "/api/me" && request.method === "GET") {
-        return jsonResponse({ username: payload.sub, role: payload.role, displayName: payload.name || payload.sub, expiresAt: payload.exp ? payload.exp * 1000 : null }, 200, origin);
+        return jsonResponse({ username: payload.sub, role: payload.role, displayName: payload.name || payload.sub, airports: payload.airports, expiresAt: payload.exp ? payload.exp * 1000 : null }, 200, origin);
       }
       if (path === "/auth/users" && request.method === "GET") {
         return handleListUsers(request, env, payload, origin);

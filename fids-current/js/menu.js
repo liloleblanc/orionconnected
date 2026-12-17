@@ -2100,6 +2100,16 @@ function _loadAirportLogoForCode(code) {
 function _menuIsAdmin() {
   try { return typeof fidsSignedInRole === 'function' && fidsSignedInRole() === 'admin'; } catch (e) { return false; }
 }
+// v24227 — the look of an airport is saved by an Admin, or by a Manager of
+// that airport (the airports of their account, fidsCanChangeAirport in
+// fids-core.js). The worker decides each save from the account itself.
+function _menuMayPublish(code) {
+  try {
+    if (_menuIsAdmin()) return true;
+    return typeof fidsSignedInRole === 'function' && fidsSignedInRole() === 'operator' &&
+      typeof fidsCanChangeAirport === 'function' && fidsCanChangeAirport(code);
+  } catch (e) { return false; }
+}
 function _menuSyncAdminTabs() {
   var admin = _menuIsAdmin();
   ['smTabAirport', 'smTabMedia', 'smTabUsers', 'smSectionAdmin'].forEach(function (id) {
@@ -2794,7 +2804,7 @@ function _cuSyncNote(kind) {
     // v24200 — a look kept on this device shows only while someone is signed
     // in here (fidsDeviceLook): a signed-out screen shows the airport look.
     failed: ['#f87171', '⚠ Cloud save failed — the look is kept on this device only, and shows only while someone is signed in here; visitors see the airport look. Check the connection or sign-in and try again.'],
-    notAdmin: ['#fbbf24', '⚠ Only an admin can save the look for the airport. This look is kept on this device only, and shows only while someone is signed in here; visitors see the airport look.'],
+    notAdmin: ['#fbbf24', '⚠ Only an admin, or a manager of this airport, can save the look for the airport. This look is kept on this device only, and shows only while someone is signed in here; visitors see the airport look.'],
     // v24042 — the save went through but the cloud did not keep the weather
     // icons' look it was sent (see _cuCloudPush)
     wxDropped: ['#f87171', '⚠ Saved to the airport cloud, except the weather icons: the cloud server does not know this look yet and did not keep it. Every screen, this one too, shows Day & night (the default) until the server is updated.'],
@@ -2829,7 +2839,10 @@ function _cuCloudPush(code, prefs) {
     // other role): an operator is told so, and nothing is sent. A size the
     // operator clicked is dropped like a signed-out one, so a later admin save
     // or Publish on this screen does not send it (_cuSizePush).
-    if (typeof fidsSignedInRole === 'function' && fidsSignedInRole() !== 'admin') { _drop(); _cuSyncNote('notAdmin'); return; }
+    // v24227 — or by a manager (operator) of this airport: the airports of
+    // their account (fidsCanChangeAirport). Any other airport stays local.
+    if (typeof fidsSignedInRole === 'function' && fidsSignedInRole() !== 'admin' &&
+        !(fidsSignedInRole() === 'operator' && typeof fidsCanChangeAirport === 'function' && fidsCanChangeAirport(code))) { _drop(); _cuSyncNote('notAdmin'); return; }
     var _send = function () {
       _cuCloudTimer = null;
       var held = (typeof _cuCloudPending !== 'undefined' && _cuCloudPending) || null;
@@ -3704,12 +3717,12 @@ function _cuPaintVisitorNote() {
   var txt = document.getElementById('cuVisitorNoteText');
   if (txt) txt.textContent = 'Visitors do not see all you see here: ' + parts.join('. And ') + '.';
   var btn = document.getElementById('cuPublishLookBtn');
-  if (btn) btn.style.display = (d.look.length && _menuIsAdmin()) ? '' : 'none';
+  if (btn) btn.style.display = (d.look.length && _menuMayPublish(code)) ? '' : 'none';
   el.style.display = '';
 }
 function cuPublishLook() {
   if (!_acGetToken()) return;
-  if (!_menuIsAdmin()) { _cuSyncNote('notAdmin'); return; }
+  if (!_menuMayPublish(_acCurrentCode())) { _cuSyncNote('notAdmin'); return; }
   var dev = _cuLoad() || {};
   var send = {};
   Object.keys(dev).forEach(function (k) { if (k !== 'savedAt' && k !== 'dayNight') send[k] = dev[k]; });
@@ -4211,9 +4224,11 @@ function _cuPresetsPush(change) {
     if (!_acGetToken()) return;                 // signed out: nothing leaves this browser
     // v24200 — the airport library is saved by an admin (the worker refuses
     // any other role): an operator palette stays in this browser.
-    if (typeof fidsSignedInRole === 'function' && fidsSignedInRole() !== 'admin') return;
+    // v24227 — or by a manager (operator) of this airport.
     if (!change || !(change.upsert || change.remove)) return;
     var code = _acCurrentCode(); if (!code) return;
+    if (typeof fidsSignedInRole === 'function' && fidsSignedInRole() !== 'admin' &&
+        !(fidsSignedInRole() === 'operator' && typeof fidsCanChangeAirport === 'function' && fidsCanChangeAirport(code))) return;
     _cuPresetQueue.push(change);
     if (_cuPresetPushTimer) clearTimeout(_cuPresetPushTimer);
     _cuPresetPushTimer = setTimeout(function () {

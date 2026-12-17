@@ -80,9 +80,12 @@ function SESSION() {
     optional(/var FIDS_EDITOR_ROLES = \[[^\]]*\];/),
     optional(/var FIDS_SIGNED_OUT_KEY = '[^']+';/),
     optional(/var FIDS_FLIGHT_KEEP_MS = [^;]+;/),
+    optional(/var FIDS_ACCOUNT_CHECK_MS = [^;]+;/),
+    optional(/var _fidsAccount = null;/), optional(/var _fidsAccountBusy = false;/), optional(/var _fidsAccountAt = 0;/),
     'var _fidsSignedInWas = null;',
-    ...['_fidsTokenExpired', '_fidsTokenPayload', '_fidsSignedOutIat', '_fidsTokenEndedBy', '_fidsTokenSession',
-      'fidsSession', 'fidsSignedIn', 'fidsSignedInRole', 'fidsCanEdit', '_fidsTokenDead', '_fidsPruneDeadTokens',
+    ...['_fidsTokenExpired', '_fidsTokenPayload', '_fidsSignedOutIat', '_fidsTokenEndedBy', '_fidsTokenSession', '_fidsAirportList',
+      'fidsSession', 'fidsSignedIn', 'fidsSignedInRole', 'fidsSignedInAirports', 'fidsCanEdit', 'fidsCanChangeAirport',
+      '_fidsAccountFor', '_fidsAccountCheck', '_fidsTokenDead', '_fidsPruneDeadTokens',
       'fidsSignOut', '_fidsSignedInSync', '_fidsSignedInRepaint', '_fidsSignedKeys', 'fidsDeviceMark', 'fidsDeviceUnmark',
       'fidsDeviceApplies', 'fidsDeviceValue', 'fidsDeviceLook', 'fidsDayNight', 'fidsFlightExpiry', 'fidsEndOfDay']
       .filter((n) => defines(CORE, n)).map((n) => lift(CORE, n, 'fids-core.js'))
@@ -109,6 +112,13 @@ function jwt(role, expSecondsFromNow, iatSecondsFromNow) {
   const body = { sub: 'staff', role, exp: now + expSecondsFromNow };
   if (typeof iatSecondsFromNow === 'number') body.iat = now + iatSecondsFromNow;
   return b64({ alg: 'HS256', typ: 'JWT' }) + '.' + b64(body) + '.sig';
+}
+// a token as the worker makes it since v24227: issued at a time, with the
+// airports of a Manager (only what the menu shows: the worker decides)
+function jwtWith(claims) {
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  return b64({ alg: 'HS256', typ: 'JWT' }) + '.' + b64({ sub: 'staff', iat: now - 10, exp: now + 3600, ...claims }) + '.sig';
 }
 const ADMIN = jwt('admin', 3600);
 const OPERATOR = jwt('operator', 3600);
@@ -762,7 +772,88 @@ test('an operator look is not sent to the airport (the worker refuses it) and th
   p.ctx._cuCloudPush('YQM', { theme: 'mist' });
   assert.deepEqual(notes, ['notAdmin'], 'told plainly');
   assert.equal(pushed.length, 0, 'and nothing is sent');
-  assert.match(MENU, /notAdmin: \['#fbbf24', '⚠ Only an admin can save the look for the airport\./);
+  assert.match(MENU, /notAdmin: \['#fbbf24', '⚠ Only an admin, or a manager of this airport, can save the look for the airport\./);
+});
+
+// v24227 — a Manager saves the look of their own airports, and no other
+test('a Manager of Moncton saves the look of Moncton to the airport, and not the look of Halifax', () => {
+  const MANAGER = jwtWith({ role: 'operator', airports: ['YQM'] });
+  for (const [code, sent] of [['YQM', true], ['YHZ', false]]) {
+    const p = page({ local: { fids_token: MANAGER } });
+    const notes = []; const pushed = [];
+    Object.assign(p.ctx, { _cuSyncNote: (k) => notes.push(k), _acGetToken: () => 'token', _acFetch: (u, o) => { pushed.push({ u, o }); return Promise.resolve({ ok: true, json: () => ({}) }); }, _AC_WORKER_URL: 'https://worker.test' });
+    p.run('var _cuCloudTimer = null, _cuCloudPending = null, _cuSizePush = false;\n' + lift(MENU, '_cuCloudPush', 'menu.js'));
+    assert.equal(p.ctx.fidsCanChangeAirport(code), sent, code);
+    p.ctx._cuCloudPush(code, { theme: 'mist' });
+    p.timers.splice(0).forEach((t) => t.fn());
+    if (sent) {
+      assert.deepEqual(notes.filter((n) => n === 'notAdmin'), [], code + ': not refused');
+      assert.equal(pushed.length, 1, code + ': sent to the airport');
+      assert.match(pushed[0].u, /\/api\/airport-config\/YQM$/);
+    } else {
+      assert.deepEqual(notes, ['notAdmin'], code + ': told plainly');
+      assert.equal(pushed.length, 0, code + ': nothing is sent');
+    }
+  }
+  // a Manager with no airport, and a viewer, change nothing; an Admin every airport
+  const none = page({ local: { fids_token: jwtWith({ role: 'operator', airports: [] }) } });
+  assert.equal(none.ctx.fidsCanChangeAirport('YQM'), false);
+  const viewer = page({ local: { fids_token: jwtWith({ role: 'viewer', airports: ['YQM'] }) } });
+  assert.equal(viewer.ctx.fidsCanChangeAirport('YQM'), false, 'a viewer, whatever the token lists');
+  const admin = page({ local: { fids_token: jwtWith({ role: 'admin' }) } });
+  assert.equal(admin.ctx.fidsCanChangeAirport('YHZ'), true);
+  // the colour sets of the airport too
+  const body = lift(MENU, '_cuPresetsPush', 'menu.js');
+  assert.match(body, /fidsSignedInRole\(\) === 'operator' && typeof fidsCanChangeAirport === 'function' && fidsCanChangeAirport\(code\)/);
+});
+
+test('once a minute, a signed-in screen asks the worker who it is: a 401 signs it out, a new role or airports show', async () => {
+  const MANAGER = jwtWith({ role: 'operator', airports: ['YQM'] });
+  const make = (answer) => {
+    const p = page({ local: { fids_token: MANAGER } });
+    const asked = [];
+    p.ctx.FIDS_API_BASE = 'https://worker.test';
+    p.ctx.Promise = Promise;
+    p.ctx.fetch = (u, o) => { asked.push({ u, auth: o.headers.Authorization }); return answer === 'offline' ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve({ status: answer.status, ok: answer.status === 200, json: () => Promise.resolve(answer.body) }); };
+    p.ctx._fidsSignedInSync();
+    return { p, asked };
+  };
+  const settle = () => new Promise((r) => setImmediate(r));
+  // removed, or a lower role: the worker answers 401
+  let { p, asked } = make({ status: 401, body: { error: 'Invalid or expired token' } });
+  assert.equal(p.ctx._fidsAccountCheck(), true);
+  await settle(); await settle();
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].u, 'https://worker.test/api/me');
+  assert.equal(asked[0].auth, 'Bearer ' + MANAGER);
+  assert.equal(p.ctx.fidsSignedIn(), false, 'signed out');
+  assert.equal(p.ctx.localStorage.getItem('fids_token'), null);
+  assert.equal(p.dom.html.classList.contains('fids-signed-in'), false, 'the menu goes; the board stays');
+  assert.equal(p.ctx._fidsAccountCheck(), false, 'signed out: nothing is asked');
+  // other airports, a higher role: kept for this token, announced, no sign-out
+  ({ p, asked } = make({ status: 200, body: { role: 'operator', airports: ['YHZ'] } }));
+  const seen = [];
+  p.ctx.addEventListener('fids-signed-in-change', (e) => seen.push(e.detail.role));
+  p.ctx._fidsAccountCheck();
+  await settle(); await settle();
+  assert.equal(p.ctx.fidsSignedIn(), true);
+  assert.equal(p.ctx.fidsCanChangeAirport('YQM'), false);
+  assert.equal(p.ctx.fidsCanChangeAirport('YHZ'), true);
+  assert.deepEqual(seen, ['operator'], 'announced');
+  assert.equal(p.ctx._fidsAccountCheck(), false, 'not again inside the minute');
+  // no answer: nothing changes
+  ({ p, asked } = make('offline'));
+  p.ctx._fidsAccountCheck();
+  await settle(); await settle();
+  assert.equal(p.ctx.fidsSignedIn(), true, 'offline is not signed out');
+  assert.equal(p.ctx.fidsSignedInRole(), 'operator');
+  // a token the worker did not issue at a time (no iat) is not asked about
+  const q = page({ local: { fids_token: OPERATOR } });
+  q.ctx.FIDS_API_BASE = 'https://worker.test'; q.ctx.fetch = () => assert.fail('asked');
+  assert.equal(q.ctx._fidsAccountCheck(), false);
+  // once a minute, only while the page is in view (_ocEvery skips a hidden page)
+  assert.match(CORE, /var FIDS_ACCOUNT_CHECK_MS = 60000;/);
+  assert.match(CORE, /_ocEvery\(_fidsAccountCheck, FIDS_ACCOUNT_CHECK_MS\)/);
 });
 
 // F8 — a Designer template replaces the whole board
@@ -830,7 +921,7 @@ test('Customize says what visitors do not get, and an admin publishes the look k
   ['cuVisitorNote', 'cuVisitorNoteText'].forEach(el); p.dom.make('button', 'cuPublishLookBtn');
   Object.assign(p.ctx, { _acCurrentCode: () => 'YQM', _cuSyncNote: (k) => notes.push(k), _cuCloudPush: (c, prefs) => pushed.push(prefs),
     _cuLoad: () => JSON.parse(p.ctx.localStorage.getItem('fids_customize_YQM') || '{}') });
-  p.run(['_acGetToken', '_menuIsAdmin', '_cuDeviceKeys', '_cuVisitorDiff', '_cuPaintVisitorNote', 'cuPublishLook']
+  p.run(['_acGetToken', '_menuIsAdmin', '_menuMayPublish', '_cuDeviceKeys', '_cuVisitorDiff', '_cuPaintVisitorNote', 'cuPublishLook']
     .filter((n) => defines(MENU, n)).map((n) => lift(MENU, n, 'menu.js')).join('\n') + '\nvar _CU_VISITOR_LOOK = ' + JSON.stringify(['theme', 'customColors', 'font']) + ';');
   assert.equal(typeof p.ctx._cuVisitorDiff, 'function', 'menu.js compares what this screen shows with what visitors get');
   // the ticker was signed for; the gate blocks were not
