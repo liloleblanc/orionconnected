@@ -29694,11 +29694,44 @@ function _autoBandPalette(ap, _tries) {
 // decided by js/remembrance.js (FidsRemembrance.lookFor): 'remembrance-ca',
 // 'remembrance-gb', 'remembrance-au' or 'veterans-us', each by the
 // airport's country and that country's switch.
+// v24219 — Christmas, the winter snow look (christmas-snow): 1 to 30
+// December on the calendar day of the airport, wherever Christmas Day is a public
+// holiday (_fidsChristmasOn). 31 December belongs to New Year Eve
+// (_fidsNewYearEveLook, no look yet).
 function _fidsAirportYmd(iata, now) {
   var tz = ((typeof AP !== 'undefined' && AP[iata]) || {}).tz || '';
   // the airport's own calendar day, as YYYY-MM-DD (fidsLocalDateKey)
   var k = String(fidsLocalDateKey(+now, tz)).split('-');
   return { y: +k[0], m: +k[1], d: +k[2] };
+}
+// The winter snow is shown only where 25 December is a public holiday.
+// Every country of the airports on the roster was checked against its own
+// public holiday list; these are the ones where Christmas Day is not a
+// public holiday, so their boards keep no look:
+//   AE BH KW OM QA SA  the Gulf states
+//   DZ MA TN           Algeria, Morocco, Tunisia
+//   EG ET              Egypt and Ethiopia keep Christmas on 7 January
+//   IL TR              Israel, Turkey
+//   CN                 mainland China (Hong Kong and Macau keep it: there
+//                      Christmas Day is a public holiday)
+//   JP TH VN           Japan, Thailand, Vietnam
+//   TW                 Taiwan: 25 December is Constitution Day there, not
+//                      Christmas
+// and, should an airport there join the roster: IR AF LY MV YE.
+// Pakistan keeps the look: its 25 December holiday is gazetted as Quaid-e-
+// Azam Day and Christmas. An airport whose country is unknown keeps no look.
+function _fidsChristmasOn(cc) {
+  var OFF = { AE: 1, BH: 1, KW: 1, OM: 1, QA: 1, SA: 1, DZ: 1, MA: 1, TN: 1, EG: 1, ET: 1, IL: 1, TR: 1,
+    CN: 1, JP: 1, TH: 1, VN: 1, TW: 1, IR: 1, AF: 1, LY: 1, MV: 1, YE: 1 };
+  var c = String(cc || '').trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(c) && !OFF[c];
+}
+// 31 DECEMBER: THE NEW YEAR EVE HOOK. A New Year Eve look takes this day;
+// until it is built the day keeps no look, so the winter snow, which ends
+// on the 30th, is gone at midnight in the airport time zone. Return the id
+// of the new look here (for the countries that keep it) once it exists.
+function _fidsNewYearEveLook(cc, t) {
+  return '';
 }
 function _fidsHolidayFor(iata, now) {
   var ap = String(iata || '').toUpperCase();
@@ -29729,6 +29762,12 @@ function _fidsHolidayFor(iata, now) {
       if (rem) return rem;
     }
   } catch (eR) {}
+  // December: the winter snow from the 1st to the 30th where Christmas Day
+  // is a public holiday; the 31st is New Year Eve
+  if (t.m === 12) {
+    if (t.d <= 30) return _fidsChristmasOn(cc) ? 'christmas-snow' : '';
+    return _fidsNewYearEveLook(cc, t) || '';
+  }
   if (cc !== 'CA') return '';
   // the second Monday of October: the first Monday falls on day 1..7
   if (t.m === 10) {
@@ -29741,7 +29780,10 @@ function _fidsHolidayFor(iata, now) {
 // cognac for Thanksgiving (the harvest), read by the palette pick in
 // _applyBannerStyle.
 var HOLIDAY_BAND = {
-  'thanksgiving-ca': ['#9E2A1B', '#D4561F', '#E8A93A', '#8F4A12']
+  'thanksgiving-ca': ['#9E2A1B', '#D4561F', '#E8A93A', '#8F4A12'],
+  // the winter snow: midnight blue to winter blue, into a near-white centre
+  // (#F5FAFF, display-overrides.css) behind the airport logo, and back
+  'christmas-snow': ['#071B3C', '#1D4C86', '#1D4C86', '#071B3C']
 };
 // The few layers a look adds outside the band (display-overrides.css,
 // "A HOLIDAY LOOK"). Every leaf is real artwork, trimmed out of two licensed
@@ -30228,6 +30270,151 @@ function _fidsHolidayLayers() {
   } catch (e) {}
 }
 try { _ocEvery(_fidsHolidayLayers, 2000); } catch (e) {}
+// v24219 — THE WINTER SNOW LAYERS (christmas-snow only; display-overrides.css,
+// "A HOLIDAY LOOK: CHRISTMAS, WINTER SNOW"). Still snowflakes, licensed art
+// (holidays/christmas/, Vecteezy 51570906, docs/licenses/holiday-snowflakes.md),
+// in panels whose edges fade into the band, and an ice ribbon on a band edge:
+// - Silk banner (fids): an ice panel in each free gap, the title to the
+//   airport logo and the logo to the clock; the ice ribbon along the bottom
+//   edge of the banner.
+// - Gate: one panel of blue flakes in the free span between the artwork of
+//   the airline (and its name, where it is typed) and the mark of the
+//   airport (or the clock), and a ribbon on
+//   the bottom edge of the band, the top edge of the date bar. The colour of
+//   the airline band stays as it is.
+// - Baggage: one ice panel in the free space above the welcome line, right
+//   of the Baggage claim line and left of the clock glass; the ice ribbon on
+//   the bottom edge of the band.
+// The gate ribbon goes in before the artwork of the airline, under it: a
+// lockup drawn to the foot of the band (Air Canada, to 106px of 113 at
+// 1080p) sits over the ribbon, never under it.
+// Each panel is placed by measuring its free space, kept 24px (at 1080p,
+// scaled with the band) clear of every word, logo, clock and date, and is
+// hidden where it does not fit; a band under 700px wide (a phone) gets no
+// panel. The layers exist only while body[data-fids-holiday] is
+// christmas-snow and are removed the moment it is not, so a board running
+// past midnight into 31 December goes back to itself without a reload.
+var _XMAS_LAYERS = [
+  ['#fidsBanner', 'xs-flakes-a', null], ['#fidsBanner', 'xs-flakes-b', null], ['#fidsBanner', 'xs-ribbon', null],
+  ['.g8-r1', 'xs-flakes', null], ['.g8-r1', 'xs-ribbon', '.g8-r1-logoslot'],
+  ['#baggageView .b5 .b5-band', 'xs-flakes', '.b5-bin'], ['#baggageView .b5 .b5-band', 'xs-ribbon', '.b5-bin']
+];
+// one flake panel over the box [x0, x1] by [y0, y1] of its host, with the
+// tile drawn at 640px wide times k; shown only when it is at least minW
+// wide and 36px times k tall, never squeezed in
+function _xsPanel(el, x0, x1, y0, y1, k, minW) {
+  if (!el) return false;
+  var w = x1 - x0, h = y1 - y0;
+  var ok = isFinite(w) && isFinite(h) && w >= minW && h >= 36 * k;
+  el.style.display = ok ? '' : 'none';
+  if (!ok) return false;
+  el.style.left = Math.round(x0) + 'px';
+  el.style.top = Math.round(y0) + 'px';
+  el.style.width = Math.round(w) + 'px';
+  el.style.height = Math.round(h) + 'px';
+  el.style.backgroundSize = Math.round(640 * k) + 'px';
+  return true;
+}
+// a ribbon along a band edge: from x0 to x1, its bottom at y, h tall
+function _xsRibbon(el, x0, x1, y, h) {
+  if (!el) return;
+  var ok = x1 - x0 > 0 && y - h >= 0;
+  el.style.display = ok ? '' : 'none';
+  if (!ok) return;
+  el.style.left = Math.round(x0) + 'px';
+  el.style.width = Math.round(x1 - x0) + 'px';
+  el.style.top = Math.round(y - h) + 'px';
+  el.style.height = Math.round(h) + 'px';
+}
+function _fidsXmasLayers() {
+  try {
+    var on = document.body.dataset.fidsHoliday === 'christmas-snow';
+    for (var i = 0; i < _XMAS_LAYERS.length; i++) {
+      var L = _XMAS_LAYERS[i], hosts = document.querySelectorAll(L[0]);
+      for (var j = 0; j < hosts.length; j++) {
+        var h = hosts[j], el = h.querySelector(':scope > .' + L[1]);
+        if (!on) { if (el) el.parentNode.removeChild(el); continue; }
+        if (el) continue;
+        el = document.createElement('div');
+        el.className = L[1];
+        el.setAttribute('aria-hidden', 'true');
+        var ref = L[2] ? h.querySelector(':scope > ' + L[2]) : null;
+        if (ref) h.insertBefore(el, ref); else h.appendChild(el);
+      }
+    }
+    if (!on) return;
+    // the silk banner: 128px tall on a 1080p screen; both gaps measured from
+    // the title, the airport logo and the clock with its date
+    var fb = document.getElementById('fidsBanner');
+    var fa = fb ? fb.querySelector(':scope > .xs-flakes-a') : null;
+    if (fa) {
+      var fbx = fb.querySelector(':scope > .xs-flakes-b'), frb = fb.querySelector(':scope > .xs-ribbon');
+      var fr = fb.getBoundingClientRect(), H = fr.height, s = H / 128, pad = 24 * s, rh = Math.max(4, Math.round(7 * s));
+      _xsRibbon(frb, 0, fr.width, H, rh);
+      var tR = _tgEdges(fb, '#hdrBoard > *, .fids-board-label > *, .fids-board-icon', fr, 'right');
+      var pL = _tgEdges(fb, '#fidsAirportPill', fr, 'left'), pR = _tgEdges(fb, '#fidsAirportPill', fr, 'right');
+      var cL = _tgEdges(fb, '#clock, #clockDate > *, .fids-banner-time', fr, 'left');
+      if (fr.width < 700 || H < 48 || tR == null || cL == null) {
+        fa.style.display = 'none'; if (fbx) fbx.style.display = 'none';
+      } else {
+        if (pL == null || pR == null) { pL = pR = fr.width / 2; }
+        _xsPanel(fa, tR + pad, pL - pad, 0, H - rh, s, 120 * s);
+        _xsPanel(fbx, pR + pad, cL - pad, 0, H - rh, s, 120 * s);
+      }
+    }
+    // the gate: the free span runs from the artwork of the airline to the
+    // mark of the airport (its logo, or its code in letters where it has
+    // none), the clock and the words of the date bar; the ribbon sits on
+    // the top edge of the date bar, left of the gate number panel
+    var bands = document.querySelectorAll('.g8-r1');
+    for (var k = 0; k < bands.length; k++) {
+      var band = bands[k], gf = band.querySelector(':scope > .xs-flakes'), gr = band.querySelector(':scope > .xs-ribbon');
+      if (!gf) continue;
+      var hr = band.getBoundingClientRect();
+      var kc = Math.max(0.6, Math.min(1.6, hr.height / 140));
+      // the date bar is the band::after, pinned to its foot (25px of 140 at
+      // 1080p): the ribbon ends where the band colour ends, on its top edge
+      var cream = hr.height - 27 * kc;
+      try {
+        var dcs = getComputedStyle(band, '::after'), dT = parseFloat(dcs.top);
+        if (dcs.position === 'absolute' && isFinite(dT) && dT > hr.height / 2 && dT < hr.height) cream = band.clientTop + dT;
+      } catch (eD) {}
+      var gp = band.querySelector(':scope > .g8-r1-right');
+      var gpL = gp ? gp.getBoundingClientRect().left - hr.left : hr.width;
+      var grh = Math.max(4, Math.round(7 * kc));
+      _xsRibbon(gr, 0, gpL > 0 ? gpL : hr.width, cream, grh);
+      // the airline: its artwork and its name where the name is typed (a
+      // lettering that did not load beside the emblem, g8LogoFail, or a
+      // oneworld member with no lettering file after the ball), so the
+      // panel starts 24px past the last of them and never covers the name
+      var a = _tgEdges(band, '.g8-r1-logoslot img, .g8-r1-logoslot svg, .g8-r1-logoslot canvas, .g8-r1-logoslot span.g8-r1-airline', hr, 'right');
+      var bx = _tgEdges(band, '.octb-apmark, .octb-ap, .octb-apsep, .octb-clock, .octb-date > *', hr, 'left');
+      if (bx == null) bx = _tgEdges(band, '.octb-clockrow, .g8-r1-timebox', hr, 'left');
+      if (hr.width < 700 || a == null || bx == null) { gf.style.display = 'none'; continue; }
+      _xsPanel(gf, a + 24 * kc, bx - 24 * kc, 0, cream - grh, kc, 150 * kc);
+    }
+    // baggage: the free space above the welcome line, right of the Baggage
+    // claim line and left of the clock and weather glass; 24px clear of each
+    var bb = document.querySelector('#baggageView .b5 .b5-band');
+    var bf = bb ? bb.querySelector(':scope > .xs-flakes') : null;
+    if (bf) {
+      var br = bb.getBoundingClientRect(), ks = Math.max(0.6, Math.min(1.6, br.height / 176));
+      var brh = Math.max(4, Math.round(7 * ks));
+      _xsRibbon(bb.querySelector(':scope > .xs-ribbon'), 0, br.width, br.height, brh);
+      var kR = _tgEdges(bb, '.b5-kick > *, .b5-kico', br, 'right');
+      var wT = null, wels = bb.querySelectorAll('.b5-welcome, .b5-welcome > *');
+      for (var w = 0; w < wels.length; w++) {
+        var wr = wels[w].getBoundingClientRect();
+        if (wr.width > 0 && wr.height > 0) wT = wT == null ? wr.top - br.top : Math.min(wT, wr.top - br.top);
+      }
+      var cwL = _tgEdges(bb, '.b5-clockwx', br, 'left');
+      if (cwL == null) cwL = br.width;
+      if (br.width < 700 || kR == null || wT == null) bf.style.display = 'none';
+      else _xsPanel(bf, kR + 24 * ks, cwL - 24 * ks, 0, wT - 24 * ks, ks * 0.8, 150 * ks);
+    }
+  } catch (e) {}
+}
+try { _ocEvery(_fidsXmasLayers, 2000); } catch (e) {}
 function _applyBannerStyle(iata, screen) {
   try {
     var ap = String(iata || '').toUpperCase();
@@ -30315,7 +30502,13 @@ function _bannerSeasonKeeper() {
       || localStorage.getItem('fids_banner_style_' + ap) || '';
   } catch (e) {}
   var res = _bannerStyleFor(ap, L.screen, new Date(), ovr);
-  if (res.style !== L.style || res.acadian !== L.acadian) _applyBannerStyle(L.iata, L.screen);
+  // v24219 — and the holiday look: one that starts or ends at midnight (the
+  // winter snow ends with 30 December) turns over here too, band colours
+  // and all, on a board that does not render (no flight listed, a quiet
+  // feed) and on the baggage board, which has no other keeper
+  var hol = document.body.dataset.fidsHoliday || '';
+  try { hol = _fidsHolidayFor(ap, new Date()) || ''; } catch (eH) {}
+  if (res.style !== L.style || res.acadian !== L.acadian || hol !== (document.body.dataset.fidsHoliday || '')) _applyBannerStyle(L.iata, L.screen);
 }
 try { _ocEvery(_bannerSeasonKeeper, 60000); } catch (e) {}
 
@@ -33013,19 +33206,24 @@ const AP = {
   // (_fidsAirportYmd, UTC with no zone) and the clock the silence reads (the
   // machine's with no zone) must be the airport's own, and the same
   // (tests/remembrance.test.js holds every such airport to a zone).
+  // Ciampino, Bromma, Gimpo, Aeroparque, Galeao, Santos Dumont and
+  // Congonhas carry theirs for the winter snow (christmas-snow): their
+  // countries keep Christmas Day, and the look runs from 1 to 30 December
+  // on the calendar day of the airport, never the UTC one
+  // (tests/holiday-christmas.test.js holds every such airport to a zone).
   DAL:{ name:'Dallas Love Field',                                   sub:'Love Field', tz:'America/Chicago' },
-  CIA:{ name:'Rome Ciampino Airport',                               sub:'Ciampino' },
+  CIA:{ name:'Rome Ciampino Airport',                               sub:'Ciampino', tz:'Europe/Rome' },
   LIN:{ name:'Milan Linate Airport',                                sub:'Linate', tz:'Europe/Rome' },
-  BMA:{ name:'Stockholm Bromma Airport',                            sub:'Bromma' },
-  GMP:{ name:'Seoul Gimpo International Airport',                   sub:'Gimpo' },
+  BMA:{ name:'Stockholm Bromma Airport',                            sub:'Bromma', tz:'Europe/Stockholm' },
+  GMP:{ name:'Seoul Gimpo International Airport',                   sub:'Gimpo', tz:'Asia/Seoul' },
   ITM:{ name:'Osaka Itami International Airport',                   sub:'Itami' },
   DMK:{ name:'Bangkok Don Mueang International Airport',            sub:'Don Mueang' },
   PKX:{ name:'Beijing Daxing International Airport',                sub:'Daxing', tz:'Asia/Shanghai' },
   SHA:{ name:'Shanghai Hongqiao International Airport',             sub:'Hongqiao' },
-  AEP:{ name:'Buenos Aires Aeroparque Jorge Newbery',               sub:'Aeroparque' },
-  GIG:{ name:'Rio de Janeiro Galeão International Airport',         sub:'Galeão' },
-  SDU:{ name:'Rio de Janeiro Santos Dumont Airport',                sub:'Santos Dumont' },
-  CGH:{ name:'São Paulo Congonhas Airport',                         sub:'Congonhas' },
+  AEP:{ name:'Buenos Aires Aeroparque Jorge Newbery',               sub:'Aeroparque', tz:'America/Argentina/Buenos_Aires' },
+  GIG:{ name:'Rio de Janeiro Galeão International Airport',         sub:'Galeão', tz:'America/Sao_Paulo' },
+  SDU:{ name:'Rio de Janeiro Santos Dumont Airport',                sub:'Santos Dumont', tz:'America/Sao_Paulo' },
+  CGH:{ name:'São Paulo Congonhas Airport',                         sub:'Congonhas', tz:'America/Sao_Paulo' },
   SAW:{ name:'Istanbul Sabiha Gökçen International Airport',        sub:'Sabiha Gökçen' },
   BFS:{ name:'Belfast International Airport',                       subKey:'apIntl', tz:'Europe/London' },
   BHD:{ name:'George Best Belfast City Airport',                    sub:'City', tz:'Europe/London' },
@@ -41085,7 +41283,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24216';
+var FIDS_BUILD_TAG = 'v24219';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had

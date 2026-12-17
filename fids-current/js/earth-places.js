@@ -60,7 +60,7 @@
           read yet; and MET, which
           OurAirports gives to Moreton in Queensland, is not read at all: the
           boards print MET for Montréal Saint-Hubert, YHU, host-airport.js).
-   ZONE   the clock of each of 7710 places with no zone in AP or ZONE_LIST
+   ZONE   the clock of each of 7705 places with no zone in AP or ZONE_LIST
           (IANA tz database 2026e, zone.tab: the zone of the airport's
           country, and of its state, province or region where the country has
           more than one, by OurAirports' iso_region; the lines inside a state
@@ -1105,7 +1105,7 @@
     'America/Anguilla': 'AXA',
     'America/Antigua': 'BBQ',
     'America/Araguaina': 'AAI AUX DNO GRP IDO PMW PNB',
-    'America/Argentina/Buenos_Aires': 'AEP BHI CPG CSZ EPA LPG MDQ MJR NEC OVR OYO PEH QRF SST TDL VGS VLG',
+    'America/Argentina/Buenos_Aires': 'BHI CPG CSZ EPA LPG MDQ MJR NEC OVR OYO PEH QRF SST TDL VGS VLG',
     'America/Argentina/Catamarca': 'ARR CRD CTC EMX EQS JSM OLN PMY REL ROY',
     'America/Argentina/Cordoba': 'AOL CLX CNQ CNT COC COR CRR ELO FMA GHU IGR LCM LLS MCS MDX NCJ OYA PRA PRQ PSS RAF RCQ RCU RES ' +
                                  'RHD ROS SDE SFN UZU VDR',
@@ -1265,11 +1265,11 @@
                         'WAP WCA WCH YAI ZAL ZCO ZIC ZLR ZOS ZPC ZUD',
     'America/Santo_Domingo': 'BRX CBJ COZ JBQ LRM',
     'America/Sao_Paulo': 'AAX AIF AIY ALQ AMJ APS APU APX AQA ARS ARU AXE BAT BFH BGV BGX BJP BNU BZC CAC CAW CBW CCI CCM ' +
-                         'CDI CEL CFB CFC CGH CKO CLV CNF CSU CTQ CWB CXJ CZB DIQ DTI EEA ERM FBE FLN FRC GCV GDR GEL GGH ' +
+                         'CDI CEL CFB CFC CKO CLV CNF CSU CTQ CWB CXJ CZB DIQ DTI EEA ERM FBE FLN FRC GCV GDR GEL GGH ' +
                          'GGJ GPB GUJ GUZ GVR GYN HRZ IAL IGU IJU IPN ITI ITJ ITP ITQ ITR IZA JBS JCB JDF JDR JHF JJG JLS ' +
                          'JMA JMR JNA JOI JPY JTC JTI JTN LAJ LDB LEP LHN LIP LOI MEA MGF MII MOC MQH NNU NQL NVT OUS PET ' +
                          'PFB PGZ PIV PLU PNG POA POJ POO PPB PPY PSW PTO PVI PYT QCH QDB QDV QGF QHV QSC RAO REZ RIA RIG ' +
-                         'RRJ RTE RVD SBJ SDU SFV SJK SJP SNZ SOD SQM SQX SQY SRA SSO SSZ TEC TFL TLZ TOW TSQ UBA UBT UDI ' +
+                         'RRJ RTE RVD SBJ SFV SJK SJP SNZ SOD SQM SQX SQY SRA SSO SSZ TEC TFL TLZ TOW TSQ UBA UBT UDI ' +
                          'UMU URG UVI VAG VCC VCP VIA VIX VOT VRZ XAP ZFU',
     'America/Scoresbysund': 'CNP OBY',
     'America/Sitka': 'SIT',
@@ -1379,7 +1379,7 @@
                    'TUI TUU ULH URY WAE YNB ZUL',
     'Asia/Sakhalin': 'BVV DEE EKS ITU NGK OHH UHS UUS ZZO',
     'Asia/Samarkand': 'AFS BHK KSQ MOK NCU NVI OMN RBZ SKD TMJ UGC',
-    'Asia/Seoul': 'CHF CHN CJJ CJU GMP HIN HMY JCJ JDG JWO KAG KPO KUV KWJ MWX OSN PUS QJP RSU SSN SWU TAE UJN USN ' +
+    'Asia/Seoul': 'CHF CHN CJJ CJU HIN HMY JCJ JDG JWO KAG KPO KUV KWJ MWX OSN PUS QJP RSU SSN SWU TAE UJN USN ' +
                   'WJU YEC YNY',
     'Asia/Shanghai': 'AAT ACF ACX AEB AEQ AHJ AKA AKU AOG APJ AQG AVA AXF AYN AZJ BAR BAV BCJ BFJ BFU BFY BHY BKV BPE ' +
                      'BPL BPX BSD BZJ BZX CBZ CDE CGD CGQ CHG CIF CIH CKG CNI CQW CSX CTU CWJ CZX DAT DAX DBC DCY DDG ' +
@@ -1512,7 +1512,7 @@
     'Europe/Simferopol': 'KHC SIP UKS',
     'Europe/Skopje': 'OHD',
     'Europe/Sofia': 'GOZ JAM PDV ROU VAR',
-    'Europe/Stockholm': 'AGH AJR BLE BMA EKT EVG GEV GSE GVX HAD HFS HLF HMV HUV IDB JKG KID KLR KRF KRN KSD KSK KVB LDK ' +
+    'Europe/Stockholm': 'AGH AJR BLE EKT EVG GEV GSE GVX HAD HFS HLF HMV HUV IDB JKG KID KLR KRF KRN KSD KSK KVB LDK ' +
                         'LLA LPI LYC MMX MXX NRK NYO OER ORB OSD OSK PJA RNB SCR SDL SFT SOO SQO THN TYF UME VBY VHM VST ' +
                         'VVK VXO',
     'Europe/Tallinn': 'CHE EPU KDL TAY URE',
