@@ -28722,6 +28722,12 @@ function _fidsBoardInk() {
 }
 if (typeof window !== 'undefined') window._fidsBoardInk = _fidsBoardInk;
 
+// a holiday layer of the band: Christmas (xs-), Thanksgiving (tg-) or
+// Remembrance (rem-), all drawn over the band and never beside the logo
+function _fidsLogoFitDecor(el) {
+  var c = el && typeof el.className === 'string' ? el.className : '';
+  return /(^|\s)(xs|tg|rem)-/.test(c);
+}
 function _fidsAirportLogoFit() {
   try {
     var img = document.querySelector('.fids-airport-pill .fids-airport-logo-img');
@@ -28748,6 +28754,11 @@ function _fidsAirportLogoFit() {
     for (var i = 0; i < kids.length; i++) {
       var el = kids[i];
       if (el.contains(img)) continue;
+      // v24220 — the holiday layers laid over the band (snow, ribbon,
+      // leaves, the poppy pin) take no room in it. Their panels are placed
+      // from the logo itself, so counting them as neighbours shrank the
+      // logo a step on every pass, without end (Christmas snow, Dec 17).
+      if (_fidsLogoFitDecor(el)) continue;
       var s = getComputedStyle(el);
       if (s.display === 'none' || s.visibility === 'hidden') continue;
       var r = el.getBoundingClientRect();
@@ -41283,7 +41294,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24219';
+var FIDS_BUILD_TAG = 'v24220';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
