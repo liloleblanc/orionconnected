@@ -1445,7 +1445,8 @@
   /** The logo kept as it is (its picture, place and the rest), at this size. */
   function pickLogoSize(code, size) {
     if (size === logoSize()) return Promise.resolve(true);
-    var change = airportChange('logo-size', code, {}, TABLE_BOARDS + ' at ' + place(code));
+    // the baggage and air traffic bands follow the size too (display-overrides.css)
+    var change = airportChange('logo-size', code, {}, 'the departures, arrivals, baggage and air traffic boards at ' + place(code));
     change.send = function () {
       return readAirport(code).then(function (cfg) {
         var old = plainObject(cfg.logo), logo = {};

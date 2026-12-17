@@ -779,7 +779,7 @@ async function handlePutAirport(request, env, payload, origin, code) {
   if (cfg.floor !== undefined && !["", "earth", "classic"].includes(cfg.floor)) delete cfg.floor;
   // v24199 — only a row size the boards know is stored ('' is nothing chosen: the start size)
   if (cfg.logoSize !== undefined && !["", "small", "medium", "large"].includes(cfg.logoSize)) delete cfg.logoSize;
-  // v24221 — the size of the airport logo in the departures and arrivals band
+  // v24221 — the size of the airport logo in the band of the boards
   // (logo.size, not the row size above): only a size the boards know is
   // stored; nothing stored is large, the whole fit. The other logo fields are
   // kept as they were sent.

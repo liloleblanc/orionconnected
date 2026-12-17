@@ -519,7 +519,7 @@ test('Airport: the logo size is sent with the rest of the logo as it is, and a n
   cfg.logo = { url: addresses.PICTURES + 'airports/yqm/logo.png?v=1', r2Key: 'airports/yqm/logo.png', position: 'center', maxHeight: 80, uploadedAt: 5 };
   ui.api.env.FIDS_USERS.m.set('airport:YQM', JSON.stringify(cfg));
   ui.choose('logo-size-2');
-  assert.equal(await ui.line('logo-size', /^Saved/), 'Saved for the departures and arrivals boards at Moncton (YQM). Screens change within 2 minutes.');
+  assert.equal(await ui.line('logo-size', /^Saved/), 'Saved for the departures, arrivals, baggage and air traffic boards at Moncton (YQM). Screens change within 2 minutes.');
   const small = { ...cfg.logo, size: 'small' };
   const w = ui.api.writes().pop();
   assert.deepEqual([w.method, w.path, w.body], ['PUT', '/api/airport-config/YQM', { logo: small }], 'the logo as it is, with the size');

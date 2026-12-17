@@ -132,3 +132,74 @@ test('the boards stamp the size from the airport record, large when there is non
   assert.match(apply, /if \(!_fidsApLogoScale\(_apLogoSize\)\) _apLogoSize = 'large';/);
   assert.match(apply, /_fidsAirportLogoFit\(\);/, 'and refits at once');
 });
+
+// v24221 — the baggage and air traffic screens draw their own band
+// (.bidsv2-fids-banner) and the measured fit never sees it (the main band is
+// hidden there). A stylesheet rule keyed on the same body stamp takes that
+// band's 104px x 420px logo box to the same parts.
+const CSS = fs.readFileSync(path.join(__dirname, '..', 'fids-current/css/display-overrides.css'), 'utf8');
+function silkBlock() {
+  const at = CSS.indexOf("BANNER STYLE 'silk'");
+  assert.ok(at >= 0, 'the silk banner block');
+  const open = CSS.indexOf('@media (min-width: 701px) {', at);
+  let depth = 0;
+  for (let i = CSS.indexOf('{', open); i < CSS.length; i++) {
+    if (CSS[i] === '{') depth++;
+    else if (CSS[i] === '}' && --depth === 0) return CSS.slice(open, i + 1);
+  }
+  throw new Error('the silk block never closes');
+}
+function ruleFor(block, needle) {
+  const at = block.indexOf(needle);
+  if (at < 0) return null;
+  const from = block.lastIndexOf('}', at) + 1;
+  return { selector: block.slice(from, block.indexOf('{', at)).replace(/\/\*[\s\S]*?\*\//g, '').trim(), body: block.slice(block.indexOf('{', at) + 1, block.indexOf('}', at)) };
+}
+
+test('the baggage and air traffic band follow the logo size, at the same parts', () => {
+  const block = silkBlock();
+  const base = ruleFor(block, 'body[data-fids-banner="silk"] .fids-airport-pill .fids-airport-logo-img');
+  assert.ok(base, 'the silk logo box');
+  assert.match(base.body, /height: 104px !important;/);
+  assert.match(base.body, /max-width: 420px !important;/);
+  const scale = new Function(fn('_fidsApLogoScale') + 'return _fidsApLogoScale;')();
+  for (const size of ['medium', 'small']) {
+    const r = ruleFor(block, '[data-fids-ap-logo-size="' + size + '"]');
+    assert.ok(r, size + ': a rule inside the silk block (wall screens only)');
+    assert.match(r.selector, /\.bidsv2-fids-banner \.fids-airport-pill \.fids-airport-logo-img$/, size + ': the band of the baggage and traffic screens only');
+    assert.match(r.selector, /\[data-fids-banner="silk"\]/);
+    assert.match(r.selector, /\[data-fids-banner="silk-acadian"\]/);
+    assert.match(r.selector, /:not\(#_\)/, size + ': outranks the silk box, which has no id');
+    const k = String(scale(size));
+    for (const [prop, px] of [['height', 104], ['max-height', 104], ['max-width', 420]]) {
+      assert.ok(r.body.includes(prop + ': calc(' + px + 'px * ' + k + ') !important;'), size + ' ' + prop + ' at ' + k);
+    }
+  }
+  assert.equal(ruleFor(block, '[data-fids-ap-logo-size="large"]'), null, 'large keeps the box as it is');
+  // both bands that carry the class: the baggage screen and the traffic screen
+  assert.ok(CORE.includes("return '<div class=\"fids-banner bidsv2-fids-banner\">'"), 'the baggage band');
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'fids-current/js/traffic.js'), 'utf8'), /'<div class="fids-banner bidsv2-fids-banner trf-banner">'/);
+});
+
+// v24221 — the old staff menu (Airport, Pick from Library) sent the picture
+// alone, and a PUT replaces the whole logo: a size picked in Settings went
+// back to Large. It now keeps the rest of the logo, as Settings does.
+const MENU = fs.readFileSync(path.join(__dirname, '..', 'fids-current/js/menu.js'), 'utf8');
+function menuFn(name) {
+  const at = MENU.indexOf('function ' + name + '(');
+  assert.ok(at >= 0, name);
+  return MENU.slice(at, MENU.indexOf('\n}\n', at) + 2);
+}
+
+test('a pick from the library in the old menu keeps the logo size and position', () => {
+  const merge = new Function(menuFn('_acLogoForLibraryPick') + 'return _acLogoForLibraryPick;')();
+  const item = { url: 'https://media.example/new.svg', id: 'lib-9' };
+  assert.deepEqual(
+    merge({ url: 'https://r2.example/old.png', r2Key: 'airport-logos/YQM.png', uploadedAt: 5, contentType: 'image/png', maxHeight: 64, size: 'small', position: 'center' }, item),
+    { url: item.url, library_id: 'lib-9', contentType: 'image/png', maxHeight: 64, size: 'small', position: 'center' });
+  for (const none of [undefined, null, 'x', []]) assert.deepEqual(merge(none, item), { url: item.url, library_id: 'lib-9' }, String(none));
+  const pick = menuFn('acPickLogoFromLibrary');
+  assert.match(pick, /_acLogoForLibraryPick\(oldCfg && oldCfg\.logo, item\)/, 'sends the merged logo');
+  assert.ok(pick.indexOf("cache: 'no-cache'") < pick.indexOf("method: 'PUT'"), 'reads the record before it writes');
+  assert.match(pick, /!oldRes\.ok && oldRes\.status !== 404\) throw/, 'a failed read saves nothing');
+});
