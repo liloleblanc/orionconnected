@@ -1410,12 +1410,14 @@ test('nothing on the page is under 14 pixels, and every font file it names is th
   assert.ok(!there.some((f) => /possibility/i.test(f)), 'its licence does not allow passing it on');
 });
 
-test('this page ships in a workflow of its own, and the boards\' deploy does not know it', () => {
+test('this page ships in a workflow of its own, by hand only, and the boards\' deploy does not know it', () => {
   const boards = read('.github', 'workflows', 'deploy.yml');
   assert.doesNotMatch(boards.replace(/^\s*#.*$/gm, ''), /settings/i, 'the boards\' deploy is untouched');
   const yml = read('.github', 'workflows', 'deploy-settings.yml');
   const live = yml.split('\n').filter((l) => l.trim() && !l.trim().startsWith('#')).join('\n');
-  assert.match(live, /\non:\n  push:\n    branches: \[main\]\n    paths:\n      - 'settings-site\/\*\*'\n      - 'tests\/settings-page\.test\.js'\n  workflow_dispatch:/);
+  // by hand only: a merge to main never ships this page by itself
+  assert.match(live, /\non:\n  workflow_dispatch:\n/);
+  assert.doesNotMatch(live, /^\s*(push|pull_request|pull_request_target|schedule|workflow_run):/m);
   assert.match(live, /concurrency:\n  group: deploy-settings\n/);
   assert.notEqual(/group: (\S+)/.exec(boards)[1], 'deploy-settings');
   assert.match(live, /ref: main/);
