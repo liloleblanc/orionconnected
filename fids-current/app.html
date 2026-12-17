@@ -3592,12 +3592,26 @@ function showList(ap,dir,list,feed,o){
   return true;
 }
 // The open flight as the newest list has it: the row of FLIGHTS with its key
-// (number, date and time); of two, the one to the same place.
+// (number, date and time); of two, the one to the same place. When the list
+// has folded the open row with another copy of it (a revised number, as
+// AC8800Z, or a second copy a few minutes off), the row it was folded into
+// carries the other copy's time, so its key is new: it is still this flight
+// (sameOpen), and the page follows it rather than staying as last drawn.
+function sameOpen(a,b){
+  return !!(a&&b&&a.flight===b.flight&&a.dir===b.dir
+    &&(a.schedDate===b.schedDate||(a._ts&&b._ts&&Math.abs(a._ts-b._ts)<=600000)));
+}
 function detailNow(){
   if(!DETAIL_K)return null;
   const hits=(FLIGHTS||[]).filter(x=>flightKey(x)===DETAIL_K);
   if(hits.length>1&&DETAIL_F){const same=hits.filter(x=>x.cityIata===DETAIL_F.cityIata);if(same.length)return same[0];}
-  return hits[0]||null;
+  if(hits.length)return hits[0];
+  if(!DETAIL_F)return null;
+  const near=(FLIGHTS||[]).filter(x=>sameOpen(x,DETAIL_F));
+  if(!near.length)return null;
+  const same=near.filter(x=>x.cityIata===DETAIL_F.cityIata), pool=same.length?same:near;
+  const t=DETAIL_F._ts||0;
+  return pool.slice().sort((a,b)=>Math.abs((a._ts||0)-t)-Math.abs((b._ts||0)-t))[0];
 }
 async function load(o){
   if(document.hidden)return;
@@ -3842,8 +3856,10 @@ function openFlight(i){
   // RT 2 — the same flight drawn again (a refresh, a language, an /acinfo
   // answer) keeps where the reader is and the picture already on screen
   const d=document.getElementById('detail'), wasOpen=d.classList.contains('show');
-  const again=wasOpen&&DETAIL_K===key, top=d.scrollTop;
+  const again=wasOpen&&(DETAIL_K===key||sameOpen(DETAIL_F,f)), top=d.scrollTop;
   const oldImg=again?document.querySelector('#detailBody img.dt-illus'):null;
+  // a row folded under a new key keeps the aircraft already found for it
+  if(again&&DETAIL_K&&DETAIL_K!==key&&ACI[DETAIL_K]&&!Object.prototype.hasOwnProperty.call(ACI,key))ACI[key]=ACI[DETAIL_K];
   DETAIL_F=f;DETAIL_K=key;
   const sched=(f.schedTime||'').slice(0,5), est=(f.estTime||'').slice(0,5);
   const isArr=f.dir==='arr', cx=f.state==='cancelled', done=isDone(f);
@@ -3894,6 +3910,12 @@ function openFlight(i){
   const keepImg=!!(oldImg&&illus&&oldImg.getAttribute('data-ac')===illusAc
     &&oldImg.style.display!=='none'&&!(oldImg.complete&&!oldImg.naturalWidth));
   if(keepImg)illus='<i class="dt-illus-keep"></i>';
+  // The same picture drawn anew because the one on screen failed: the new one
+  // stays hidden until a file of it loads, so a type with no drawing (every
+  // file missing) does not open an empty box and throw the page down and up
+  // again on every refresh; one a dropped connection took away still comes
+  // back when its file loads.
+  const hideNew=!keepImg&&!!(oldImg&&illus&&oldImg.getAttribute('data-ac')===illusAc);
   document.getElementById('detailBody').innerHTML=
     '<div class="dt-hero" style="--hero:'+esc(hc.bg)+';--hero-ink:'+esc(hc.ink)+(hc.night?';--hero-n:'+esc(hc.night)+';--hero-ink-n:#ffffff':'')+'">'+heroBrand(f.airline,name,hc.light,[hc.bg].concat(hc.night?[hc.night]:[]))
     +'<div class="flt">'+esc(f.flight)+'</div>'
@@ -3914,6 +3936,8 @@ function openFlight(i){
   // picture kept above goes back in its place, and the reader stays where
   // they were.
   if(keepImg){const ph=document.querySelector('#detailBody .dt-illus-keep');if(ph)ph.replaceWith(oldImg);}
+  if(hideNew){const ni=document.querySelector('#detailBody img.dt-illus');
+    if(ni){ni.style.display='none';ni.addEventListener('load',function(){ni.style.display='';},{once:true});}}
   if(again)d.scrollTop=top;
   if(!wasOpen)d.scrollTop=0;
   d.classList.add('show');d.setAttribute('aria-hidden','false');

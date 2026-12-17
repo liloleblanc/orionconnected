@@ -1008,8 +1008,29 @@ test('the app lists the rows the boards list, in their order, from the same feed
   assert.match(fd, /for\(const f of all\)\{ if\(!f\.schedDate&&f\._ts&&TZ\[ap\]\) f\.schedDate=adbFmt\(new Date\(f\._ts\),TZ\[ap\]\)\.slice\(0,10\); \}/);
   // (the boards' fetchLive: the lookahead from both lists, then mapADB and
   // the revised numbers folded by the airport's day)
-  assert.match(CORE, /_fidsSetLookahead\(depRaw, arrRaw\)/);
-  assert.match(CORE, /_fidsCollapseRevisions\(mapADB\([^)]*\), [^)]*\)/);
+  // These are fetchLive's own lines, once each and in this order (the
+  // lookahead before the cut, both lists folded by the airport's day). The
+  // list test above runs the same steps itself, so a change to these lines
+  // on the board side must fail here, then be made on the page too.
+  const live = topFn(CORE, 'async function fetchLive() {');
+  const steps = [
+    "_fidsSetLookahead(depRaw, arrRaw);",
+    "var _revTz = '';",
+    "try { _revTz = (AP[(document.getElementById('apSel') || {}).value] || {}).tz || ''; } catch (e) {}",
+    "if (depRaw) data.dep = _fidsCollapseRevisions(mapADB(depRaw, 'dep'), _revTz);",
+    "if (arrRaw) data.arr = _fidsCollapseRevisions(mapADB(arrRaw, 'arr'), _revTz);",
+  ];
+  let last = -1;
+  for (const line of steps) {
+    const at = live.indexOf(line);
+    assert.ok(at >= 0, "fetchLive's step has changed: change the page's with it: " + line);
+    assert.equal(live.indexOf(line, at + 1), -1, 'fetchLive has this step twice: ' + line);
+    assert.ok(at > last, 'fetchLive has its steps in another order: ' + line);
+    last = at;
+  }
+  assert.equal((live.match(/_fidsSetLookahead\(/g) || []).length, 1, 'fetchLive sets the lookahead once');
+  assert.equal((live.match(/_fidsCollapseRevisions\(/g) || []).length, 2, 'fetchLive folds the two lists, and nothing else');
+  assert.equal((live.match(/_revTz\s*=/g) || []).length, 2, 'fetchLive sets the airport day only as above');
 });
 
 test('the app keeps one row of one flight, as the boards do', () => {
