@@ -972,10 +972,10 @@ test('a Manager or a User sees the settings, one line why they cannot change the
   }
 });
 
-test('the five sections, Moncton first, and no control for anything that does not work', async () => {
+test('the six sections, Moncton first, and no control for anything that does not work', async () => {
   const ui = await open();
   const list = [...walk(ui.$('nav'))].filter((n) => n instanceof Element && /^nav-(?!open)/.test(n.id)).map((n) => n.id.slice(4));
-  assert.deepEqual(list, ['screens', 'look', 'airport', 'media', 'people']);
+  assert.deepEqual(list, ['screens', 'look', 'airport', 'media', 'design', 'people']);
   assert.equal(ui.$('airport').value, 'Moncton (YQM)');
   for (const s of list) {
     ui.click('nav-' + s); await ui.until(() => !/Reading /.test(ui.words()), s);
@@ -1008,8 +1008,8 @@ test('the old staff menu is linked at the top and under the sections, for the ai
   assert.ok(ui.$('nav').contains(ui.$('old-menu')), 'one under the sections');
   assert.equal(ui.text('old-menu-note'), 'Some choices still live in the old staff menu on the boards while things move.');
   assert.ok(ui.$('nav').contains(ui.$('old-menu-note')));
-  // it is not a section: the five sections are still the five
-  assert.deepEqual([...walk(ui.$('nav'))].filter((n) => n instanceof Element && /^nav-(?!open)/.test(n.id)).map((n) => n.id), ['nav-screens', 'nav-look', 'nav-airport', 'nav-media', 'nav-people']);
+  // it is not a section: the six sections are still the six
+  assert.deepEqual([...walk(ui.$('nav'))].filter((n) => n instanceof Element && /^nav-(?!open)/.test(n.id)).map((n) => n.id), ['nav-screens', 'nav-look', 'nav-airport', 'nav-media', 'nav-design', 'nav-people']);
   // another airport: both links follow it
   send(ui.$('airport'), 'click'); ui.type('airport', 'yhz'); ui.key('Enter', ui.$('airport'));
   await ui.until(() => ui.$('airport').value.endsWith('(YHZ)'), 'Halifax');
@@ -1281,4 +1281,17 @@ test('this page ships in a workflow of its own, and the boards\' deploy does not
   assert.match(live, /<title>Settings<\/title>/); assert.match(live, /src="settings\.js"/); assert.match(live, /! grep -q 'FIDS — '/);
   assert.match(read('fids-current', 'index.html'), /<title>FIDS — /, 'what the board page is told apart by');
   assert.match(HTML, /<title>Settings<\/title>/); assert.match(HTML, /src="settings\.js"/);
+});
+
+test('Design links both design tools, for every role, in a new tab', async () => {
+  for (const who of [undefined, 'desk', 'lobby']) {
+    const ui = await open(who ? { who } : {});
+    ui.click('nav-design'); await ui.settled(40);
+    const links = {};
+    for (const n of walk(ui.$('main'))) if (n instanceof Element && n.tagName === 'a') links[n.id] = n;
+    assert.equal(links['open-studio'].getAttribute('href'), 'https://fids.orionconnected.com/studio/', String(who));
+    assert.equal(links['open-designer'].getAttribute('href'), 'https://fids.orionconnected.com/designer', String(who));
+    for (const a of Object.values(links)) { assert.equal(a.getAttribute('target'), '_blank'); assert.match(a.getAttribute('rel'), /noopener/); }
+    assert.deepEqual(ui.api.writes(), []);
+  }
 });

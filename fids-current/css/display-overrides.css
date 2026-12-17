@@ -26592,6 +26592,86 @@ html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):no
     background: linear-gradient(90deg, #9FC4E8, #FFFFFF 35%, #C9DDF0 60%, #7FA9D4); }
 }
 
+/* ══ v24224 — A HOLIDAY LOOK: NEW YEAR, "THE BALL DROP" ═════════════════════
+   31 December and 1 January, on the airport's own calendar day and clock, at
+   airports in the countries where 1 January is a public holiday, keyed on
+   body[data-fids-holiday="new-year"] (fids-core.js _fidsHolidayFor and
+   _fidsNewYearOn). No words, so nothing to translate: the year is drawn
+   from pictures of digits, and the countdown is digits beside an hourglass.
+   The silk band goes midnight navy, ivory only behind the airport's logo, its
+   colours through the band's palette hook (HOLIDAY_BAND), and a fine gold
+   line runs along its bottom edge. On 31 December a glitter-gold year sits
+   between the title and the logo, and between the logo and the clock a gold
+   ball on a short gold mast with a small star, over a dark capsule with a
+   gold outline holding an hourglass and the countdown to the airport's
+   midnight (H:MM:SS, about 18px, weight 500, gold, in the board font). The
+   ball slides down the mast over the last minute and reaches its foot at
+   00:00:00; the last ten seconds the capsule shows the seconds alone, bigger
+   and brighter. At midnight the digits that change flip, the timer goes, the
+   ball lights and the bursts open one after another; on 1 January the lit
+   ball stays a minute and fades by 00:01:02, a large burst in its place,
+   and the rest of the day keeps the new year and its bursts. On the gate the
+   band keeps the airline's colour; the year, a smaller ball and the timer sit
+   between the airline's artwork and the airport's mark, and a gold line on
+   the date bar's top edge, under the artwork. Nothing red, so nothing red
+   beside Air Canada's maple. On baggage, the year and the timer above the
+   welcome line, the gold line on the band's bottom edge. Every piece is
+   placed and moved by _fidsNewYearLayers, measured 24px clear of every word,
+   logo, clock and date, and left out where it does not fit; boards under
+   701px wide get none of it. The pictures are licensed artwork
+   (holidays/new-year/: ball, burst, digit-0 to digit-9). */
+@media (min-width: 701px) {
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner.fids-banner {
+    background: linear-gradient(100deg,
+      var(--fids-band-1) 0%, var(--fids-band-1) var(--fids-band-s1, 11%),
+      var(--fids-band-2) var(--fids-band-m1, 24%),
+      #FFF8E8 var(--fids-band-w1, 39%), #FFF8E8 var(--fids-band-w2, 54%),
+      var(--fids-band-3) var(--fids-band-m2, 62%),
+      var(--fids-band-4) var(--fids-band-s2, 68%), var(--fids-band-4) 100%) !important;
+  }
+}
+html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsBanner > div.ny-art, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsBanner > div.ny-ribbon,
+html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > div.ny-art, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > div.ny-ribbon,
+html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .b5-band > div.ny-art, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .b5-band > div.ny-ribbon { display: none; position: absolute; pointer-events: none; }
+@media (min-width: 701px) {
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > div.ny-art, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > div.ny-art, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #baggageView .b5 .b5-band > div.ny-art {
+    display: block; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 3; }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > div.ny-ribbon { display: block; z-index: 2; left: 0; right: 0; bottom: 0; height: 7px;
+    background: linear-gradient(90deg, #6E4F10 0%, #B8862B 18%, #F3D98A 45%, #FFF4CF 55%, #D7AE4E 75%, #7A5A12 100%); box-shadow: 0 -1px 0 rgba(0, 0, 0, .25); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > div.ny-ribbon { display: block; z-index: 0; left: 0; bottom: 27px; height: 7px;
+    background: linear-gradient(90deg, #6E4F10 0%, #B8862B 18%, #F3D98A 45%, #FFF4CF 55%, #D7AE4E 75%, #7A5A12 100%); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #baggageView .b5 .b5-band > div.ny-ribbon { display: block; z-index: 2; left: 0; right: 0; bottom: 0; height: 7px;
+    background: linear-gradient(90deg, #6E4F10 0%, #B8862B 18%, #F3D98A 45%, #FFF4CF 55%, #D7AE4E 75%, #7A5A12 100%); box-shadow: 0 -1px 0 rgba(0, 0, 0, .25); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div { position: absolute; box-sizing: border-box; margin: 0; border: 0; }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-cap > div { position: relative; flex: none; }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-dg, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-ball, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-burst { background-position: 50% 100%; background-size: 100%; background-repeat: no-repeat; }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-dg { transform-origin: 50% 50%; backface-visibility: hidden; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .45)); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-ball { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-burst { background-position: 50% 50%; filter: drop-shadow(0 0 6px rgba(255, 214, 120, .55)); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art.ny-light div.ny-burst { filter: saturate(1.7) drop-shadow(0 0 .7px rgba(96, 66, 10, .95)) drop-shadow(0 0 2px rgba(140, 100, 24, .5)); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-glow { border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 222, 140, .75) 0%, rgba(255, 206, 110, .28) 38%, rgba(255, 200, 100, 0) 70%); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-mast { border-radius: 2px; background: linear-gradient(90deg, #7A5A12, #F3D98A 45%, #FFF4CF 55%, #B8862B);
+    box-shadow: 0 0 3px rgba(255, 214, 120, .35); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-base { border-radius: 2px; background: linear-gradient(90deg, #6E4F10 0%, #B8862B 18%, #F3D98A 45%, #FFF4CF 55%, #D7AE4E 75%, #7A5A12 100%); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art.ny-light div.ny-mast, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art.ny-light div.ny-base { box-shadow: 0 0 0 .6px rgba(90, 62, 12, .55); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-fin, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-glint { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 20 20'%3E%3Cpath d='M0-10L1.5-1.5 10 0 1.5 1.5 0 10-1.5 1.5-10 0-1.5-1.5Z' fill='%23FFF8E2'/%3E%3C/svg%3E") 50% 50% / 100% no-repeat; }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-cap { display: flex; align-items: center; white-space: nowrap; border-radius: 999px;
+    background: linear-gradient(180deg, rgba(14, 24, 46, .94), rgba(4, 9, 22, .94));
+    box-shadow: inset 0 0 0 1px rgba(232, 196, 110, .62), 0 1px 3px rgba(0, 0, 0, .45); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-cap.ny-big { box-shadow: inset 0 0 0 1.5px rgba(255, 220, 140, .9), 0 0 10px rgba(255, 200, 100, .45); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-hg {
+    /* the hourglass: its gradient stroke is written url%28%23g%29, which the picture reads as url(#g),
+       so the check of local references never takes #g for a file (tests/static-references.test.js) */
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 16'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1'%3E%3Cstop offset='0' stop-color='%23B8862B'/%3E%3Cstop offset='.5' stop-color='%23FFF1C4'/%3E%3Cstop offset='1' stop-color='%23C99A3A'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M2 1.2h8M2 14.8h8M3 1.2c0 4.2 6 4.6 6 6.8s-6 2.6-6 6.8M9 1.2c0 4.2-6 4.6-6 6.8s6 2.6 6 6.8' stroke='url%28%23g%29' fill='none' stroke-width='1.3' stroke-linecap='round'/%3E%3Cpath d='M4.1 13.9h3.8L6 11.2z' fill='%23E9C46A'/%3E%3Cpath d='M4.6 4.6h2.8L6 6.6z' fill='%23E9C46A' opacity='.8'/%3E%3C/svg%3E") 50% 50% / 100% no-repeat; }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-num { font-family: var(--font-primary); font-variant-numeric: tabular-nums lining-nums; line-height: 1;
+    font-weight: 500; letter-spacing: .05em; color: transparent;
+    background: linear-gradient(180deg, #FFF3CC 0%, #F2D27E 45%, #C9962F 100%); -webkit-background-clip: text; background-clip: text; }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-cap.ny-big div.ny-num { font-weight: 650; letter-spacing: .02em;
+    background: linear-gradient(180deg, #FFFBEA 0%, #FFE08A 50%, #E7B347 100%); -webkit-background-clip: text; background-clip: text;
+    filter: drop-shadow(0 0 5px rgba(255, 214, 120, .95)); }
+}
+
 /* ══ BOARDING SEQUENCES — THE LANE LINE SITS AT THE FOOT OF EVERY PANEL ═════
    A panel with no big number (pre-boarding with its list, an airline's own
    family or courtesy call, a pre-boarding lane once the call is made) had
