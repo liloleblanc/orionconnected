@@ -130,12 +130,52 @@ test('each carrier carries its own branding, inside the heritage area', () => {
   for (const [code, c] of Object.entries(coreCarriers())) {
     assert.match(c.accent, /^#[0-9a-f]{6}$/i, `${code} needs its own accent`);
     assert.ok(c.name, `${code} needs its own name`);
-    assert.match(c.mark, /^\/logos\/airlines\/canadian\/heritage\//,
-      `${code}'s mark must come from the archive folder`);
+    assert.match(c.mark, /^\/logos\/past\//,
+      `${code}'s mark must come from the past logos folder (logos/past/, by carrier)`);
     assert.ok(c.bannerH > 0 && c.bannerW > 0,
       `${code} must state its own banner box — these are wordmarks of very ` +
       'different proportions and one shared default clips them');
   }
+});
+
+test('Air Nova: the 1986 mark over the Connector lockup on the card and the chooser, the same mark on the gate', () => {
+  // 2026-11-29 — the period evidence is the Air Nova timetable cover in effect
+  // 26 April 1987: the AirNova mark at its head, the AIR CANADA / LIAISON •
+  // CONNECTOR lockup at its foot. The archive card and the chooser draw that
+  // pair. The gate draws one mark and never the endorsement, and it is the same
+  // drawing, with the two-tone red leaf the cover prints. The supplied form
+  // with the Connector line under the wordmark fills its leaf white, which
+  // reads as an empty outline on the pale band; it is kept, not drawn.
+  const MARK = '/logos/past/air-nova/air-nova-1986.svg';
+  const LOCKUP = '/logos/past/air-canada/air-canada-connector.svg';
+  const KEPT = '/logos/past/air-nova/air-nova-1986-connector.svg';
+  const anv = coreCarriers().ANV;
+  assert.equal(anv.mark, MARK, 'the gate banner: the mark of the cover, the leaf in two reds');
+  assert.equal(anv.endorsement, LOCKUP, 'its endorsement (data only on the gate) is the lockup of the cover');
+  assert.equal(anv.accent, '#d8232a', 'the accent is kept');
+  const idx = indexCarriers().find((c) => c.code === 'ANV');
+  assert.deepEqual([idx.mark, idx.endorsement], [MARK, LOCKUP], 'the chooser: the mark of the cover over its lockup');
+  const set = /var HERITAGE_MARKS = (\[[\s\S]*?\n\]);/.exec(SRC);
+  assert.ok(set, 'the archive set is declared');
+  const card = new Function('return ' + set[1] + ';')().find((m) => m.key === 'air-nova');
+  assert.deepEqual([card.file, card.endorsement], [MARK, LOCKUP], 'the card: the same pair');
+  // the banner box is the mark at its own proportions, at the height it states
+  const read = (f) => fs.readFileSync(path.join(ROOT, 'fids-current', f.replace(/^\//, '')), 'utf8');
+  const vb = /<svg[^>]*\bviewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(read(MARK));
+  assert.ok(vb, 'the mark has a frame');
+  assert.equal(anv.bannerW, Math.round(anv.bannerH * vb[1] / vb[2]), 'bannerW is bannerH times the ratio of the mark (' + (vb[1] / vb[2]).toFixed(4) + ')');
+  for (const [f, frame] of [[MARK, '0 0 3724.28 1109.31'], [KEPT, '0 0 1441.61 474.51'], [LOCKUP, '0 0 672.62 320.66']]) {
+    const svgTag = /<svg[^>]*>/.exec(read(f));
+    assert.ok(svgTag && svgTag[0].includes('viewBox="' + frame + '"'), f + ' is the supplied drawing, in its own frame');
+  }
+  // the white-leaf form is kept in the archive and drawn nowhere
+  assert.ok(!SRC.includes("'" + KEPT + "'"), 'the form with the white leaf is drawn nowhere on the board');
+  // the note gives the evidence and the reason the gate takes this form
+  const block = /var HERITAGE_CARRIERS = \{[\s\S]*?\n\};/.exec(SRC)[0];
+  const note = block.slice(block.indexOf("'ANV': {"), block.indexOf("'CDX': {")).replace(/\s*\/\/\s*/g, ' ');
+  assert.match(note, /timetable cover in effect 26 April 1987/, 'the period evidence');
+  assert.match(note, /The gate draws one mark only and never the endorsement, and it is the same drawing/, 'and why the gate takes the same mark');
+  assert.match(note, /reads as an empty red outline/, 'and why the white-leaf form is not drawn');
 });
 
 test('the chooser says what it is withholding, rather than quietly omitting it', () => {

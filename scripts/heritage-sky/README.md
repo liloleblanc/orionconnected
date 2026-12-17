@@ -281,6 +281,28 @@ mirrored. It comes out at 2272 x 511:
 
     python3 scripts/heritage-sky/card-cutout.py 1727AC87.png fids-current/aircraft/heritage/air-canada-727-ac87.png 2272 10 3
 
+The Boeing 737-200 of Canadian Airlines (C-GMPW, fleet 750, in the 1987
+livery) came on its page, a white page with every pixel opaque, at 6848 x
+2496, three times the card width; its outline is smoothed over four to five
+of its pixels against the page (along the belly 243, 209, 156, 114 and 84
+before the paint at 72). It needs a depth of five. By the four counts of
+`tests/heritage-727-87-card.test.js` at depths 2, 3, 4 and 5: light pixels on
+the outline of the dark paint 103, 12, 5 and 5; pale pixels 98, 86, 75 and
+73; outline pixels 40 or more brighter than the paint inside them 489, 86, 72
+and 51; belly columns 12 or more brighter than the paint 3 pixels above 1403,
+806, 514 and 332. At two the page stays as a pale line along the navy belly
+over a dark sky, at three a fainter one; near-white outline pixels beside dark
+paint, away from the fin, are 19, 20, 21 and 3. The last three counts never
+reach the limits of the 727 tests at any depth: what they find from five on
+is drawn (the white stripes and the light leading edge of the fin where they
+meet the outline, the mauve light reflected along the bottom of the navy
+belly, the grey tail cone under its shadow line), and deeper the tool starts
+to take that drawn light for page, leaving body pixels see-through (184 at
+two, 316 at five, 742 at six, 3294 at ten). It faces nose left, so nothing is
+mirrored. It comes out at 2272 x 742:
+
+    python3 scripts/heritage-sky/card-cutout.py Canadian-732.png fids-current/aircraft/heritage/canadian-airlines-737.png 2272 10 5
+
 A corner of the picture that is not clear stops the tool when it is solid or
 has the colour of the page, as page left in would be. A drawing cropped to its
 own edges can put a point of its own paint, partly clear, in a corner: the top

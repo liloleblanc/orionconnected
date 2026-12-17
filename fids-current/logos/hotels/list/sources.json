@@ -1,5 +1,5 @@
 {
- "about": "Hotel logos of the free hotel list cards (cream logo column) and the tourism marks of their foot. Each file is copied unaltered from the official source named here (the hotel, its chain, the tourism body, or Wikimedia Commons). Load through <img> only, never inline (some SVGs carry generic <style> class names). Trademarks of their owners, used to name the hotel in a guest-information list.",
+ "about": "Hotel logos of the free hotel list cards (cream logo column) and the tourism marks of their foot. Each file is copied unaltered from the official source named here (the hotel, its chain or its press room, the tourism body, or Wikimedia Commons); a one-colour or light-ground version of a hotel’s own logo (supplied for the cards, or made here by switching the colour of the hotel’s own white file, shapes unchanged) says so in its origin. Load through <img> only, never inline (some SVGs carry generic <style> class names). Trademarks of their owners, used to name the hotel in a guest-information list.",
  "files": {
   "amsterdam-inn.svg": {
    "source": "https://amsterdaminns.com/wp-content/uploads/2025/12/group-8.svg",
@@ -369,9 +369,399 @@
    "ground": "light",
    "type": "png",
    "made_from": "great-george.png"
+  },
+  "hfx-airport-hotel.svg": {
+   "source": "https://airporthotelhalifax.com/wp-content/uploads/2024/12/hah_logo.png",
+   "origin": "light-ground drawing of the official HFX Airport Hotel logo, supplied 21 Nov 2026 (the hotel's own logo, on its site, is white lettering on a blue panel); the logo's official source is the hotel's own site",
+   "licence": "Trademark of the HFX Airport Hotel. Drawn in the hotel's own lettering and planes, blue and navy for the cream column, to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "svg",
+   "viewBox": "0 0 177.99 49.69",
+   "has_style_block": true,
+   "note": "Navy planes (#152d49) and blue lettering (#1a68c4). The editor's metadata block was removed; the drawing is as supplied. Generic class names (.cls-1, .cls-2): <img> only."
+  },
+  "halliburton.png": {
+   "source": "https://thehalliburton.wpengine.com/wp-content/uploads/2020/06/brown.png",
+   "origin": "official site: thehalliburton.com (its header logo, served from the site host thehalliburton.wpengine.com)",
+   "licence": "Trademark of The Halliburton. Official file from the hotel site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "250x63",
+   "transparent_background": true,
+   "note": "Dark brown, one colour. Only 250 px wide: about 1x in the cell, soft on a 2x screen; the site has no larger dark file and no SVG. Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "atlantica-hotel-halifax.png": {
+   "source": "https://image-tc.galaxy.tf/wipng-b49yo74ju0iiqm09d0jo0jf5w/logo-transparent.png",
+   "origin": "official site: atlanticahotelhalifax.com (its header logo, on the site image host)",
+   "licence": "Trademark of the Atlantica Hotel Halifax. Official file from the hotel site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "1868x805",
+   "transparent_background": true,
+   "note": "Deep red, one colour. Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "future-inns.png": {
+   "source": "https://static.wixstatic.com/media/ba2cd3_b8bc35ad4ab748f385f79ab749a46204~mv2.png",
+   "origin": "official site: futureinns.com (its logo, on the site image host)",
+   "licence": "Trademark of Future Inns. Official file from the hotel site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "216x216",
+   "transparent_background": false,
+   "note": "Navy and slate blue on its own opaque white plate: multiplied into the cream (opaque). The light grey chevron is part of the mark. A stacked square lockup: takes the whole cell (fill). Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "muir-hotel.svg": {
+   "source": "https://muirhotel.com/",
+   "origin": "official site: muirhotel.com (the header logo, an inline <svg> of 199x70 in the page, saved byte for byte on 2026-11-21)",
+   "licence": "Trademark of the Muir hotel. Official logo from the hotel site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "svg",
+   "viewBox": "0 0 199 70",
+   "has_style_block": false,
+   "note": "Sage, one colour (about 2.4:1 on the cream: light, as on the hotel’s own site). The hotel’s own mark, not the Autograph Collection mark. Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "sutton-place-halifax.svg": {
+   "source": "https://image-tc.galaxy.tf/wisvg-4actc2jrr5jl1atueldx13jjj/hal-sutton-halifax.svg",
+   "origin": "official site: suttonplace.com/halifax (its header logo, on the site image host)",
+   "licence": "Trademark of The Sutton Place Hotels. Official file from the hotel site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "svg",
+   "has_style_block": false,
+   "note": "Navy, one colour. Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "cambridge-suites-halifax.svg": {
+   "source": "https://www.cambridgesuiteshalifax.com/wp-content/uploads/2026/03/logo-header-cssh.svg",
+   "origin": "official site: cambridgesuiteshalifax.com",
+   "licence": "Trademark of the Cambridge Suites Hotel Halifax. Official file from the hotel site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "svg",
+   "viewBox": "0 0 716.45 80.3",
+   "has_style_block": true,
+   "note": "Near-black lettering and a cyan map pin (a small white dot inside the pin). Generic class names (.cls-1 to .cls-3): <img> only. Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "lord-nelson-hotel.png": {
+   "source": "https://immediac.blob.core.windows.net/lordnelson2023/images/topLogo.png",
+   "origin": "official site: lordnelsonhotel.ca (its header logo, served from the site vendor store)",
+   "licence": "Trademark of the Lord Nelson Hotel & Suites. Official file from the hotel site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "420x97",
+   "transparent_background": true,
+   "note": "Steel blue, one colour (about 3.9:1 on the cream). Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "rodd-crowbush.svg": {
+   "source": "https://image-tc.galaxy.tf/wisvg-722o9w32rx60tnlh7dggb03hc/official-logo-of-rodd-crowbush-golf-beach-resort.svg",
+   "origin": "official site: roddvacations.com (the resort logo, on the site image host, as the other Rodd marks)",
+   "licence": "Trademark of Rodd Hotels & Resorts. Official file from the chain site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "svg",
+   "viewBox": "0 0 153.85 100",
+   "has_style_block": true,
+   "note": "Black lettering, gold sunburst and rule. A stacked lockup: takes the whole cell (fill). Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "rodd-brudenell.svg": {
+   "source": "https://image-tc.galaxy.tf/wisvg-cgi2rvjmsu36aefx21zb7ibjz/official-logo-of-rodd-brudenell-river-resort.svg",
+   "origin": "official site: roddvacations.com (the resort logo, on the site image host, as the other Rodd marks)",
+   "licence": "Trademark of Rodd Hotels & Resorts. Official file from the chain site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "svg",
+   "viewBox": "0 0 200.8 100",
+   "has_style_block": true,
+   "note": "Black lettering, gold sunburst and rule. The RODD HOTELS & RESORTS line is small at the cell width; the resort name reads. Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "stanley-bridge-resort.png": {
+   "source": "https://stanleybridgeresort.com/wp-content/uploads/2018/04/web-logo.png",
+   "origin": "official site: stanleybridgeresort.com",
+   "licence": "Trademark of the Stanley Bridge Country Resort. Official file from the resort site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "999x130",
+   "transparent_background": true,
+   "note": "Deep red lettering, navy and amber swooshes. A wide lockup (7.7:1): small at the cell width, legible. Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "mysa.png": {
+   "source": "https://mysanordicspa.com/wp-content/uploads/2021/11/logo-lg.png",
+   "origin": "official site: mysanordicspa.com",
+   "licence": "Trademark of Mysa Nordic Spa & Resort. Official file from the resort site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "1000x225",
+   "transparent_background": true,
+   "note": "Near-black, one colour. Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "inn-at-bay-fortune.png": {
+   "source": "https://innatbayfortune.com/wp-content/uploads/2019/03/IABF-logo-wide.png",
+   "origin": "official site: innatbayfortune.com",
+   "licence": "Trademark of The Inn at Bay Fortune. Official file from the inn site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "1035x267",
+   "transparent_background": true,
+   "note": "Near-black, one colour. The tagline under the name is too small to read at the cell size; the name reads. Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "mill-river.svg": {
+   "source": "https://millriver.ca/wp-content/uploads/2022/04/MillRiver-1.svg",
+   "origin": "official site: millriver.ca",
+   "licence": "Trademark of Mill River Resort. Official file from the resort site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "svg",
+   "viewBox": "0 0 792 612",
+   "has_style_block": true,
+   "note": "Near-black, one colour. A stacked mark: takes the whole cell (fill). Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "courtyard-by-marriott.svg": {
+   "source": "https://upload.wikimedia.org/wikipedia/commons/3/34/Courtyard_by_Marriott_logo.svg",
+   "origin": "Wikimedia Commons",
+   "licence": "Wikimedia Commons: Public domain (text logo), tagged trademarked. Trademark of Marriott International. Commons credit: Courtyard by Marriott web.",
+   "ground": "light",
+   "type": "svg",
+   "viewBox": "0 0 76.076 11.909",
+   "has_style_block": false,
+   "note": "Current lockup (matches the Marriott News Center file and the marriott.com brand tile). Gold COURTYARD and grey BY MARRIOTT, the colours of the brand’s own stylesheet (brand-config.CY.css): the gold is light on the cream (about 2.1:1). Both Halifax Courtyards use it. Replaces the older tree mark in logos/hotels/marriott/. Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "moxy-hotels.png": {
+   "source": "https://news.marriott.com/static-assets/component-resources/newscenter/brands/images/logo-moxy-hotels.png",
+   "origin": "chain press room: Marriott News Center (news.marriott.com), brand logos",
+   "licence": "Trademark of Marriott International. Official press file, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "150x150",
+   "transparent_background": false,
+   "note": "Black on an opaque white ground: multiplied into the cream (opaque). Small file (150 px): the wordmark reads. Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "homewood-suites.png": {
+   "source": "https://stories-editor.hilton.com/wp-content/uploads/2022/04/HMWD-Logo-Dusk-e1649516585800.png",
+   "origin": "chain press room: Hilton Stories (stories.hilton.com)",
+   "licence": "Trademark of Hilton. Official press file, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "736x204",
+   "transparent_background": true,
+   "note": "Hilton Dusk slate blue, one colour; thin strokes, the lightest of the Halifax marks. Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "doubletree-by-hilton.png": {
+   "source": "https://stories-editor.hilton.com/wp-content/uploads/2022/05/DTWide.png",
+   "origin": "chain press room: Hilton Stories (stories.hilton.com)",
+   "licence": "Trademark of Hilton. Official press file, used unaltered to name the hotel (a DoubleTree Suites by Hilton) in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "2840x711",
+   "transparent_background": true,
+   "note": "Navy, one colour. Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "sandman-signature-dartmouth.svg": {
+   "source": "https://image-tc.galaxy.tf/wisvg-ea69260fhmvjedt06259paqa/sandman-signature-dartmouth-v6.svg",
+   "origin": "official site: sandmanhotels.com/signature-dartmouth (its header logo, on the site image host)",
+   "licence": "Trademark of the Sandman Hotel Group. Official file from the hotel site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "svg",
+   "has_style_block": false,
+   "note": "Taupe, one colour. Has width/height (184x65) but no viewBox, like the Four Points file. The seal and SANDMAN carry it; the small lines under them are too small to read at the cell size. Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "trademark-collection-by-wyndham.svg": {
+   "source": "https://corporate.wyndhamhotels.com/wp-content/uploads/2018/05/logo-trademark-dark.svg",
+   "origin": "chain site: corporate.wyndhamhotels.com (the brand bar)",
+   "licence": "Trademark of Wyndham Hotels & Resorts. Official file from the chain site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "svg",
+   "viewBox": "0 0 504 211",
+   "has_style_block": false,
+   "note": "Dark grey, one colour. Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "marriott-hotels.png": {
+   "source": "https://news.marriott.com/static-assets/component-resources/newscenter/brands/images/logo-marriott-hotels.png",
+   "origin": "chain press room: Marriott News Center (news.marriott.com), brand logos",
+   "licence": "Trademark of Marriott International. Official press file, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "150x150",
+   "transparent_background": false,
+   "note": "Black M over MARRIOTT on an opaque white ground: multiplied into the cream (opaque). Small file (150 px), a little soft, reads. The Commons SVG was not used: a third-party redraw, stretched about 5 percent against Marriott’s own artwork. Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "westin.png": {
+   "source": "https://news.marriott.com/static-assets/component-resources/newscenter/brands/images/logo-westin-hotels.png",
+   "origin": "chain press room: Marriott News Center (news.marriott.com), brand logos",
+   "licence": "Trademark of Marriott International. Official press file, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "150x150",
+   "transparent_background": false,
+   "note": "Black, on an opaque white ground: multiplied into the cream (opaque). The Commons SVG was not used: it is in the former Starwood taupe, not the current Westin grey. Checked 2026-11-21 against the current mark on the hotel’s or brand’s own pages, and re-checked by a second reader."
+  },
+  "alt-hotels.svg": {
+   "source": "https://assets.germainhotels.com/germain-website-assets-production/website-assets/Icons/Brand-and-city-Icons/logo-alt-icon.svg",
+   "origin": "drawing of the Alt Hotels by Le Germain logo, supplied 21 Nov 2026; the brand's own site (germainhotels.com) publishes the colour grid as a file and shows the full lockup only as an inline header image that cannot be saved as a working file",
+   "licence": "Trademark of Germain Hotels. The colour grid matches the official file colour for colour (two white squares included, as in the official file); the alt and HOTELS wordmark matches the brand's site header, with the BY LE GERMAIN line of the brand name. Used to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "svg",
+   "viewBox": "0 0 4780.2 1325.89",
+   "has_style_block": true,
+   "note": "Black wordmark, the sixteen-square colour grid. Generic class names (.cls-1 to .cls-15): <img> only. The BY LE GERMAIN line is small at the cell size; the grid and alt HOTELS carry it."
+  },
+  "barrington-hotel.svg": {
+   "source": "https://image-tc.galaxy.tf/wisvg-e7dim8gso1xcme3hc1hsi3qm8/logo-white.svg",
+   "origin": "one-colour version of the hotel’s own logo (thebarringtonhotel.ca header, published only in white): the colour switched to the hotel’s burgundy #57251E (the header of its own booking page and its favicon) for the cream card, shapes unchanged, 21 Nov 2026",
+   "licence": "Trademark of The Barrington Hotel. The hotel’s own lettering, one colour, to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "svg",
+   "viewBox": "0 0 270 69",
+   "has_style_block": false,
+   "note": "A very wide one-line name (about 20 to 1): small at the cell width. The site, its booking page and the tourism listings publish no dark version. Checked 2026-11-21 against the hotel’s own pages and re-checked by a second reader."
+  },
+  "prince-george-hotel.svg": {
+   "source": "https://www.princegeorgehotel.com/images/logo-header-prince-george-hotel.svg",
+   "origin": "one-colour version of the hotel’s own header logo (published in white): the colour switched to the hotel’s own warm grey #6A615E, the colour of the same logo in its catering menu PDF (princegeorgehotel.com, October 2026), shapes unchanged, 21 Nov 2026",
+   "licence": "Trademark of The Prince George Hotel. The hotel’s own logo in its own dark colour, to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "svg",
+   "viewBox": "0 0 401.68 147.71",
+   "has_style_block": true,
+   "note": "PG monogram, the name and HALIFAX, stacked. Generic class name (.cls-1): <img> only. Checked 2026-11-21 against the hotel’s own pages and re-checked by a second reader."
+  },
+  "inn-on-the-lake.jpg": {
+   "source": "https://www.innonthelake.com/s/2027-brunch-menu.pdf",
+   "origin": "official site: the logo image in the inn’s own 2027 brunch menu PDF, linked from innonthelake.com/menus (the same bytes are in its catering menu PDF); the JPEG stream taken byte for byte",
+   "licence": "Trademark of Inn on the Lake. Official file from the inn’s own PDF, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "jpg",
+   "px": "548x115",
+   "transparent_background": false,
+   "note": "Burgundy on a white plate: multiplied into the cream (opaque). The site header publishes the same logo only in white. Checked 2026-11-21 against the hotel’s own pages and re-checked by a second reader."
+  },
+  "hotel-on-pownal.png": {
+   "source": "https://thehotelonpownal.com/wp-content/uploads/2021/08/thop-logo.png",
+   "origin": "one-colour version of the hotel’s own logo (its HP monogram in black on a white panel over white lettering): the lettering switched to the monogram’s near-black #231F20 and the white panel taken away, shapes unchanged, 21 Nov 2026",
+   "licence": "Trademark of The Hotel on Pownal. The hotel’s own logo, one colour, to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "376x200",
+   "transparent_background": true,
+   "note": "The only dark official file is the HP monogram alone (the site favicon, no name), so the full logo is used in one colour. Checked 2026-11-21 against the hotel’s own pages and re-checked by a second reader."
+  },
+  "suites-of-euston.png": {
+   "source": "https://book.suitesofeuston.ca/cdn/shop/files/IMG_9488_430x_webp.png?v=1744899801",
+   "origin": "official site: the header logo of the hotel’s own booking site (book.suitesofeuston.ca, linked from suitesofeuston.ca)",
+   "licence": "Trademark of Suites of Euston. Official file from the hotel’s own site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "430x430",
+   "transparent_background": true,
+   "note": "Gold gate over Suites of Euston, stacked: takes the whole cell (fill). Checked 2026-11-21 against the hotel’s own pages and re-checked by a second reader."
+  },
+  "canadas-best-value-inn.png": {
+   "source": "https://franchise.sonesta.com/wp-content/uploads/2023/03/CanadasBestValueInn_BySonesta_Logo_FullColor_RGB-1.png",
+   "origin": "chain site: franchise.sonesta.com, the Canadas Best Value Inn brand page (Sonesta)",
+   "licence": "Trademark of Sonesta International Hotels. Official brand file, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "2000x892",
+   "transparent_background": true,
+   "note": "Red badge, the white leaf and band inside its red outline. The brand mark (CANADAS BEST VALUE INN BY SONESTA); the hotel’s own site shows the older badge with a white place-name line under it that cannot read on the cream. Checked 2026-11-21 against the hotel’s own pages and re-checked by a second reader."
+  },
+  "st-james-gate.png": {
+   "source": "https://www.st-jamesgate.ca/s/SJG-Event-Menu-2025.pdf",
+   "origin": "official site: the monogram in its own 2025 Special Event Menu PDF (linked from st-jamesgate.ca/events-meetings-moncton), the PDF’s own image with its own soft mask, pixels unchanged",
+   "licence": "Trademark of St. James’ Gate (the St. James Gate Group of Companies). Its own mark, to name it in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "901x638",
+   "transparent_background": true,
+   "note": "Black SJG monogram, its only mark (no name in it); the name is on the card beside it. Checked 2026-11-21 against the hotel’s own pages and re-checked by a second reader."
+  },
+  "delta-beausejour.svg": {
+   "source": "https://www.marriott.com/en-us/hotels/yqmdr-delta-hotels-beausejour/overview/",
+   "origin": "drawing of the hotel’s own property logo (the Delta Hotels lockup with BEAUSÉJOUR under it, its black file YQMDR_Logo_blk, YQMDR being the hotel’s Marriott code), supplied 21 Nov 2026; the logo’s official home is the hotel’s Marriott page",
+   "licence": "Trademark of Marriott International (Delta Hotels). The hotel’s own property lockup, drawn line for line from its black file in one blue (#11149A) for the cream column, to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "svg",
+   "viewBox": "0 0 584.01 869.31",
+   "has_style_block": false,
+   "note": "The D, DELTA HOTELS, the rule, MARRIOTT and BEAUSÉJOUR, stacked: takes the whole cell (fill). The drawing is as supplied (only paths, no metadata block). The plain Delta Hotels mark (delta-hotels.svg) stays on the other Delta hotels."
+  },
+  "commons-inn.svg": {
+   "source": "https://commonsinn.ca/",
+   "origin": "drawing of the inn’s own header logo (COMMONS INN over five gold stars; the site sets the name in white on its dark header, with the stars as its file logo-e1705285239585.png), in dark grey #343334 with the stars in their own gold #B29873, supplied 21 Nov 2026",
+   "licence": "Trademark of the Commons Inn. The inn’s own header logo, drawn for the cream column (the lettering dark instead of white, the stars in their own gold), to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "svg",
+   "viewBox": "0 0 255.9 50.09",
+   "has_style_block": true,
+   "note": "The name in one line over five gold stars (about 5 to 1). Generic class names (.cls-1, .cls-2): <img> only. The drawing is as supplied (no metadata block). Its stars file is at commonsinn.ca/wp-content/uploads/2023/08/logo-e1705285239585.png (checked 21 Nov 2026)."
+  },
+  "halifax-tower-hotel.svg": {
+   "source": "https://www.halifaxtowerhotel.com/",
+   "origin": "drawing of the hotel’s own logo (the tower monogram over the water, HALIFAX TOWER HOTEL, A DELUXE BOUTIQUE HOTEL), supplied 21 Nov 2026; the logo’s official home is the hotel’s site",
+   "licence": "Trademark of the Halifax Tower Hotel & Conference Centre. The hotel’s own logo, drawn in black for the cream column, to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "svg",
+   "viewBox": "0 0 213.73 213.13",
+   "has_style_block": false,
+   "note": "Monogram, name and line under it, stacked: takes the whole cell (fill). The drawing is as supplied (only paths and rectangles, no metadata block, default black fill) with one repair: the I of BOUTIQUE carried a second, inner box that drew the letter hollow; that box is removed, so the I is solid as in the hotel’s logo. The thin rule the hotel sets between the name and the line under it is not in the drawing. The hotel’s site refuses automated reads (not worked around), so the drawing was compared with a 256 px copy of the logo supplied with it, not with the site’s own file."
+  },
+  "comfort-hotel.svg": {
+   "source": "https://www.choicehotels.com/comfort",
+   "origin": "the current Comfort Hotel brand logo (Choice Hotels: the C mark over Comfort and HOTEL), supplied 21 Nov 2026; its official home is the Comfort brand page on choicehotels.com",
+   "licence": "Trademark of Choice Hotels International. The brand’s own logo, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "svg",
+   "viewBox": "0 0 43 44",
+   "has_style_block": true,
+   "note": "Stacked (the C mark over the name): takes the whole cell (fill). Navy #00145F lettering, the C in its oranges and yellow. Generic class names (.j, .k, .l, .m): <img> only. The file as supplied, unaltered (no metadata block). Choice lists the Bayer’s Lake hotel among its Comfort properties (media.choicehotels.com, 2025), so the current brand mark is shown, not the older blue Comfort Hotel sign in the tourism photo."
+  },
+  "prince-street-suites.svg": {
+   "source": "https://www.princestreetsuites.ca/",
+   "origin": "the hotel’s name typeset for the cards, not a logo of its own: the hotel publishes no logo (its site, its booking page and the tourism listings were searched twice, 21 Nov 2026), so its name as its own site writes it is set in the card face, Montserrat SemiBold, in the card navy #14203C (PRINCE STREET over SUITES), 21 Nov 2026",
+   "licence": "The hotel’s name. Montserrat, SIL Open Font License 1.1 (fonts/montserrat/OFL.txt): the glyph outlines drawn as paths by scripts/hotels/typeset-name.py, no kerning, letterspacing only.",
+   "ground": "light",
+   "type": "svg",
+   "viewBox": "9.44 -0.99 925.53 162.1",
+   "has_style_block": false,
+   "note": "Made with: python3 scripts/hotels/typeset-name.py fids-current/fonts/montserrat/Montserrat-latin.woff2 600 \"#14203c\" <out.svg> \"PRINCE STREET\" \"SUITES\" (needs fontTools and brotli). No ornament, no colour of its own and nothing invented: only the name, so it cannot be read as the hotel’s branding."
+  },
+  "banbridge-inn.svg": {
+   "source": "https://www.banbridgeinn.com/",
+   "origin": "drawing of the inn’s own logo (Banbridge in its script over INN, with the swash), supplied 21 Nov 2026; the logo’s official home is the inn’s site",
+   "licence": "Trademark of the Banbridge Inn. The inn’s own logo, drawn in its own rose, to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "svg",
+   "viewBox": "0 0 130.82 64.56",
+   "has_style_block": true,
+   "note": "One rose (#AF5F78, traced as ten near-identical shades). Generic class names (.cls-1 to .cls-10): <img> only. The drawing as supplied, with only its Adobe metadata block (XMP and C2PA provenance) taken out."
+  },
+  "fredericton-inn.png": {
+   "source": "https://frederictoninn.nb.ca/wp-content/uploads/2015/02/fred-inn-logo-grayb.png",
+   "origin": "official site: frederictoninn.nb.ca (its header logo; the page links the http address, which forwards to this one)",
+   "licence": "Trademark of the Fredericton Inn. Official file from the hotel site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "283x59",
+   "transparent_background": true,
+   "note": "Dark grey (#363636), one colour. The hotel's line \"A Breath of Maritime Hospitality.\" is part of the file, very small at the logo height. Only 283 px wide: about 1x in the cell, soft on a 2x screen; the site has no larger file. Checked 2026-11-22 against the hotel's own page."
+  },
+  "ramada-by-wyndham.png": {
+   "source": "https://ramadafredericton.com/wp-content/uploads/2022/04/Logo-Ramada.png",
+   "origin": "official site: ramadafredericton.com (the hotel's own header logo)",
+   "licence": "Trademark of Wyndham Hotels & Resorts (Ramada by Wyndham). Official file from the hotel's own site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "921x265",
+   "transparent_background": true,
+   "note": "Ramada red (#D11242), one colour: RAMADA over BY WYNDHAM. Checked 2026-11-22 against the hotel's own page."
+  },
+  "riverside-resort.png": {
+   "source": "https://static.wixstatic.com/media/0c3bab_0b8458c9014e490a9c117ec5a1d15026~mv2.png",
+   "origin": "official site: riversideresort.ca (its logo, on the site image host)",
+   "licence": "Trademark of Riverside Resort. Official file from the hotel site, used unaltered to name the hotel in a guest-information list.",
+   "ground": "light",
+   "type": "png",
+   "px": "600x400",
+   "transparent_background": false,
+   "note": "Blue and black on its own opaque white plate: multiplied into the cream (opaque). A stacked lockup (two chairs before the sun over the river, RIVERSIDE RESORT, Resort & Conference Centre): takes the whole cell (fill). Checked 2026-11-22 against the hotel's own page."
   }
  },
  "already_in_repo": [
+  "/logos/hotels/accor-luxury/fairmont-royal-york.svg",
+  "/logos/hotels/accor-midscale/novotel.svg",
   "/logos/hotels/choice-le-meridien/comfort-inn.png",
   "/logos/hotels/choice-le-meridien/quality-inn.png",
   "/logos/hotels/hyatt/hyatt-place.png",

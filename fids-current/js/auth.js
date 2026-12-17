@@ -91,22 +91,47 @@ const Auth = (() => {
     } catch (e) { /* storage unavailable — session lasts this page only */ }
   }
 
+  // v24200 — AN ENDED SESSION IS NEVER COPIED BACK.
+  // Sign out on a board (fidsSignOut in fids-core.js) records the issue time
+  // of the session it ends, in seconds of the worker clock, under
+  // fids_signed_out_iat; a token issued at or before it has ended, in every
+  // tab. This page used to promote whatever per-tab copy a tab still held into
+  // the durable store, which signed every tab in again after a Sign out made
+  // in another tab. A copy is now checked (expired, or ended by a Sign out)
+  // BEFORE it is promoted or mirrored, and an ended one is cleared instead.
+  const SIGNED_OUT_KEY = 'fids_signed_out_iat';
+  function sessionEnded(payload) {
+    if (payload && payload.exp && Date.now() / 1000 > payload.exp) return true;
+    let endedIat = 0;
+    try { endedIat = Number(localStorage.getItem(SIGNED_OUT_KEY)) || 0; } catch (e) {}
+    return !!(endedIat && !(payload && typeof payload.iat === 'number' && payload.iat > endedIat));
+  }
+
   function loadToken() {
     try {
       // localStorage first; fall back to a sessionStorage token left by a
       // pre-v23170 login so an in-flight session is not dropped on upgrade.
       let stored = localStorage.getItem(TOKEN_KEY);
       let storedUser = localStorage.getItem(USER_KEY);
+      let fromTab = false;
       if (!stored || !storedUser) {
         // Pre-v23170 session, or this tab has only the old per-tab copy.
         stored = sessionStorage.getItem(TOKEN_KEY);
         storedUser = sessionStorage.getItem(USER_KEY);
-        if (stored && storedUser) {
-          try {   // promote it to the durable copy
-            localStorage.setItem(TOKEN_KEY, stored);
-            localStorage.setItem(USER_KEY, storedUser);
-          } catch (e) {}
-        }
+        fromTab = true;
+      }
+      if (!stored || !storedUser) return false;
+      // Validate the token (expiry, and a Sign out since it was issued)
+      // before it is copied anywhere.
+      if (sessionEnded(parseJwt(stored))) {
+        clearToken();
+        return false;
+      }
+      if (fromTab) {
+        try {   // promote it to the durable copy
+          localStorage.setItem(TOKEN_KEY, stored);
+          localStorage.setItem(USER_KEY, storedUser);
+        } catch (e) {}
       } else {
         // Durable copy exists but this TAB has no mirror — e.g. a new tab, or
         // the browser was restarted. Rehydrate it so the thirteen direct
@@ -118,18 +143,10 @@ const Auth = (() => {
           }
         } catch (e) {}
       }
-      if (stored && storedUser) {
-        token = stored;
-        currentUser = JSON.parse(storedUser);
-        currentRole = currentUser.role || ROLES.VIEWER;
-        // Validate token hasn't expired (check payload)
-        const payload = parseJwt(stored);
-        if (payload && payload.exp && Date.now() / 1000 > payload.exp) {
-          clearToken();
-          return false;
-        }
-        return true;
-      }
+      token = stored;
+      currentUser = JSON.parse(storedUser);
+      currentRole = currentUser.role || ROLES.VIEWER;
+      return true;
     } catch (e) { /* ignore */ }
     return false;
   }
@@ -181,7 +198,25 @@ const Auth = (() => {
   }
 
   // ── Logout ────────────────────────────────────────────────────────────
+  // v24200 — a sign-out here ends the session in every tab, like Sign out on
+  // a board (fidsSignOut in fids-core.js): the issue time of the session it
+  // ends is recorded first (fids_signed_out_iat, see sessionEnded).
+  function recordSignOut() {
+    try {
+      let ended = Number(localStorage.getItem(SIGNED_OUT_KEY)) || 0;
+      let l = null, s = null;
+      try { l = localStorage.getItem(TOKEN_KEY); } catch (e) {}
+      try { s = sessionStorage.getItem(TOKEN_KEY); } catch (e) {}
+      [l, s, token].forEach((t) => {
+        const p = t ? parseJwt(t) : null;
+        if (p && typeof p.iat === 'number' && p.iat > ended) ended = p.iat;
+      });
+      if (ended) localStorage.setItem(SIGNED_OUT_KEY, String(ended));
+    } catch (e) { /* storage unavailable */ }
+  }
+
   function logout() {
+    recordSignOut();
     clearToken();
     if (onAuthChange) onAuthChange(false, null);
   }

@@ -200,6 +200,10 @@
     'proxy', 'edge', 'ns', 'mx', 'vpn', 'git', 'docs', 'blog', 'shop', 'go'
   ];
   var BOARD_PATH = /^\/(fids|gids|bids)(\.html)?\/?$/;
+  // The air traffic screen (traffic.html) moves to the address of its airport
+  // like a board, but it is no board: no phone question, no tab memory, and
+  // nothing of it on .app.
+  var TRAFFIC_PATH = /^\/(traffic)(\.html)?\/?$/;
   // The screen registry id, exactly as fids-core.js (_fidsScreenId) reads it.
   var REGISTRY_ID = /^[A-HJ-NP-Z2-9]{6}$/;
   var KIOSK_KEYS = ['stream', 'yt', 'compact'];
@@ -252,6 +256,10 @@
     var m = BOARD_PATH.exec(String(pathname || ''));
     return m ? m[1] : '';
   }
+  /** A page that moves to the address of its airport: a board, or the air traffic screen. */
+  function movePageOf(pathname) {
+    return pageOf(pathname) || (TRAFFIC_PATH.test(String(pathname || '')) ? 'traffic' : '');
+  }
   function hostCode(z, hostAirport) {
     if (!z || SITE_LABELS.indexOf(z.label) !== -1) return '';
     try { return typeof hostAirport === 'function' ? String(hostAirport(z.label + '.' + z.zone) || '') : ''; } catch (e) { return ''; }
@@ -274,7 +282,7 @@
     if (!loc || ctx.framed || ctx.admin) return '';
     var z = zoneOf(loc.hostname);
     if (!z || z.zone === APP_ZONE) return '';
-    var page = pageOf(loc.pathname);
+    var page = movePageOf(loc.pathname);
     if (!page) return '';
     var here = '';
     if (SITE_LABELS.indexOf(z.label) === -1) {
@@ -368,7 +376,11 @@
     var z = zoneOf(loc.hostname);
     if (z && z.zone === APP_ZONE) return none;    // anything else on .app is left alone
     var page = pageOf(loc.pathname);
-    if (!page) return none;
+    if (!page) {
+      // the air traffic screen: to the address of its airport, and nothing else
+      if (movePageOf(loc.pathname) !== 'traffic') return none;
+      return { to: airportAddress(loc, { admin: ctx.admin, fallback: ctx.fallback, demo: ctx.demo }, hostAirport, realIata), mark: false, phoneBoard: false };
+    }
     var search = String(loc.search || '');
     // The same reading as the viewport script of the page: nomobile=1 is the
     // board answer wherever it is; the tab memory is one too, except on a
@@ -418,7 +430,7 @@
    */
   function boardUrlFor(code, page, params, env, realIata) {
     env = env || {};
-    var p = pageOf('/' + String(page || '').replace(/^\//, '')) || 'fids';
+    var p = movePageOf('/' + String(page || '').replace(/^\//, '')) || 'fids';
     var c = codeOf(code, realIata);
     var q = [];
     try {
@@ -459,8 +471,23 @@
   function framedNow() {
     try { return window.top !== window.self; } catch (e) { return true; }
   }
+  // v24200 — a token whose own expiry has passed is no session: on a public
+  // screen it stayed in storage and kept the screen from its address. This
+  // runs in the head, before fids-core.js, which then drops such a copy for
+  // good (_fidsSignedInSync). A token this cannot read still counts here.
+  function liveToken(tok) {
+    if (!tok) return false;
+    try {
+      var p = JSON.parse(window.atob(String(tok).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      if (p && typeof p.exp === 'number' && Date.now() / 1000 > p.exp) return false;
+    } catch (e) { /* unreadable: counted, as before */ }
+    return true;
+  }
   function adminNow() {
-    try { return !!(window.localStorage.getItem('fids_token') || window.sessionStorage.getItem('fids_token')); } catch (e) { return false; }
+    var l = null, s = null;
+    try { l = window.localStorage.getItem('fids_token'); } catch (e) {}
+    try { s = window.sessionStorage.getItem('fids_token'); } catch (e) {}
+    return liveToken(l) || liveToken(s);
   }
   /** This page is a registered screen or a kiosk: it keeps its origin. */
   function pinnedNow() {

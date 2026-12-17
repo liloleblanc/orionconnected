@@ -8,12 +8,23 @@
 // (confidence x strength of the line crossing it), so markings carry through.
 // "tight": true keeps only the aircraft's own pixels inside the outline;
 // "offset": [dx, dy] copies the patch that far away instead (clone mode).
+// "from": "<other.png>" takes the patch from another photo of the same box
+// (same size, same web-map pixels: another year's flight) at `offset`
+// (default none), its colours matched to this photo's on the ground round
+// the hole; for a stand that was empty that year. "matchbox": [x0, y0, x1,
+// y1] matches the colours on that box of plain ground instead, where the
+// ring round the hole takes in a building or a jet bridge. "match": true
+// matches the colours the same way on a clone from this photo, where the
+// plain ground next door is a shade lighter or darker.
+// Pieces that meet: each blends into its edges over `feather` pixels, so a
+// piece that borders another must overlap it by more than that, and run
+// after it, or a strip of the aircraft stays along the seam.
 import Foundation
 import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
 
-struct Fix: Codable { let name: String; let poly: [[Double]]; let grow: Int?; let margin: Int?; let offset: [Int]?; let feather: Int?; let tight: Bool? }
+struct Fix: Codable { let name: String; let poly: [[Double]]; let grow: Int?; let margin: Int?; let offset: [Int]?; let feather: Int?; let tight: Bool?; let from: String?; let matchbox: [Int]?; let match: Bool? }
 
 func load(_ p: String) -> CGImage {
     let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: p) as CFURL, nil)!
@@ -36,6 +47,21 @@ ctx.draw(base, in: CGRect(x: 0, y: 0, width: W, height: H))
 let buf = ctx.data!.bindMemory(to: UInt8.self, capacity: W * H * 4)   // row 0 = top in memory for CGBitmapContext
 let fixes = try! JSONDecoder().decode([Fix].self, from: Data(contentsOf: URL(fileURLWithPath: args[2])))
 let review = args[4]
+// other years' photos, loaded once each
+var others: [String: UnsafeMutablePointer<UInt8>] = [:]
+func other(_ p: String) -> UnsafeMutablePointer<UInt8> {
+    if let b = others[p] { return b }
+    let path = p.hasPrefix("/") ? p : (URL(fileURLWithPath: args[2]).deletingLastPathComponent().path + "/" + p)
+    let im = load(path)
+    precondition(im.width == W && im.height == H, "from: " + p + " is not the same size as the photo")
+    let c = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W * 4, space: cs,
+                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    c.draw(im, in: CGRect(x: 0, y: 0, width: W, height: H))
+    let raw = UnsafeMutablePointer<UInt8>.allocate(capacity: W * H * 4)
+    raw.update(from: c.data!.bindMemory(to: UInt8.self, capacity: W * H * 4), count: W * H * 4)
+    others[p] = raw
+    return raw
+}
 try? FileManager.default.createDirectory(atPath: review, withIntermediateDirectories: true)
 
 func inside(_ x: Double, _ y: Double, _ poly: [[Double]]) -> Bool {
@@ -91,8 +117,52 @@ for f in fixes {
     }
     // CLONE MODE: the hole takes the pixels `offset` away (a matching place
     // on the airfield), blended into its surroundings over `feather` pixels
-    if let off = f.offset {
+    if f.offset != nil || f.from != nil {
+        let off = f.offset ?? [0, 0]
         let fe = f.feather ?? 4
+        let sbuf = f.from != nil ? other(f.from!) : buf
+        // another year's colours, matched to this photo on a ring of kept
+        // ground round the hole (up to 12 px out) or on the matchbox: per
+        // channel the median and a trimmed spread, so a building or a
+        // vehicle at the edge of the ring does not pull the whole patch
+        var gain = [1.0, 1.0, 1.0], bias = [0.0, 0.0, 0.0]
+        if f.from != nil || f.match == true {
+            var ring = hole
+            var near = [Bool](repeating: false, count: w * h)
+            for _ in 0..<12 {
+                var g2 = ring
+                for y in 1..<(h - 1) { for x in 1..<(w - 1) where !ring[y * w + x] {
+                    if ring[y * w + x - 1] || ring[y * w + x + 1] || ring[(y - 1) * w + x] || ring[(y + 1) * w + x] { g2[y * w + x] = true; near[y * w + x] = true }
+                } }
+                ring = g2
+            }
+            var vt: [[Double]] = [[], [], []], vs: [[Double]] = [[], [], []]
+            if let mb = f.matchbox {
+                for y in max(0, mb[1])..<min(H, mb[3]) { for x in max(0, mb[0])..<min(W, mb[2]) where !anyHole(Double(x) + 0.5, Double(y) + 0.5) {
+                    let sx = x + off[0], sy = y + off[1]
+                    if sx < 0 || sy < 0 || sx >= W || sy >= H { continue }
+                    let o = (y * W + x) * 4, q = (sy * W + sx) * 4
+                    for k in 0..<3 { vt[k].append(Double(buf[o + k])); vs[k].append(Double(sbuf[q + k])) }
+                } }
+            } else {
+                for y in 0..<h { for x in 0..<w where near[y * w + x] && !anyHole(Double(bx0 + x) + 0.5, Double(by0 + y) + 0.5) {
+                    let sx = bx0 + x + off[0], sy = by0 + y + off[1]
+                    if sx < 0 || sy < 0 || sx >= W || sy >= H { continue }
+                    let o = ((by0 + y) * W + (bx0 + x)) * 4, q = (sy * W + sx) * 4
+                    for k in 0..<3 { vt[k].append(Double(buf[o + k])); vs[k].append(Double(sbuf[q + k])) }
+                } }
+            }
+            func spread(_ v: [Double]) -> Double {
+                let t = Array(v[(v.count / 10)..<(v.count * 9 / 10)])
+                let m = t.reduce(0, +) / Double(t.count)
+                return max(1, (t.reduce(0) { $0 + ($1 - m) * ($1 - m) } / Double(t.count)).squareRoot())
+            }
+            if vt[0].count > 50 { for k in 0..<3 {
+                let a = vt[k].sorted(), b = vs[k].sorted(), n = a.count
+                let mt = a[n / 2], ms = b[n / 2]
+                gain[k] = min(1.4, max(0.7, spread(a) / spread(b))); bias[k] = mt - gain[k] * ms
+            } }
+        }
         // distance (in steps) from each hole pixel to the nearest kept pixel
         var dist = hole.map { $0 ? Int.max : 0 }
         for _ in 0..<fe { var d2 = dist
@@ -105,14 +175,14 @@ for f in fixes {
             if sx < 0 || sy < 0 || sx >= W || sy >= H { continue }
             let o = (sy * W + sx) * 4
             let t = dist[y * w + x] == Int.max ? 1.0 : min(1.0, Double(dist[y * w + x]) / Double(fe + 1))
-            for k in 0..<3 { img[(y * w + x) * 3 + k] = img[(y * w + x) * 3 + k] * (1 - t) + Double(buf[o + k]) * t }
+            for k in 0..<3 { img[(y * w + x) * 3 + k] = img[(y * w + x) * 3 + k] * (1 - t) + (gain[k] * Double(sbuf[o + k]) + bias[k]) * t }
         } }
         for y in 0..<h { for x in 0..<w {
             let o = ((by0 + y) * W + (bx0 + x)) * 4
             for k in 0..<3 { buf[o + k] = UInt8(max(0, min(255, img[(y * w + x) * 3 + k]))) }
         } }
         crop(bx0, by0, w, h, f.name + "-after")
-        print(f.name, "cloned from", off)
+        print(f.name, f.from != nil ? "taken from " + f.from! : "cloned from", off, (f.from != nil || f.match == true) ? gain.map { String(format: "%.2f", $0) } : [])
         continue
     }
     var conf = hole.map { $0 ? 0.0 : 1.0 }

@@ -128,6 +128,8 @@ const FNS = [
   '_gateDoorBase', '_gateDoorOwn', '_gateSameDoor', '_gateDoorFold',
   // v24130 — the arrivals-only list and what it reads
   '_gateArrivalsAt', 'fidsInboundHasArrived', '_fidsBoardRowPlace', '_gateCsPick',
+  // v24211 — the turn across two doors (Moncton) and its lookup guard
+  '_gateSplitDoorTurn', '_gateSplitDoorAirport',
 ];
 const EXPORTS = FNS.map((n) => n + ': ' + n).join(', ');
 const COORDS = { YHZ: [44.8808, -63.5086], YUL: [45.4706, -73.7408], YOW: [45.3225, -75.6692], LHR: [51.47, -0.4543], YYZ: [43.6772, -79.6306] };

@@ -1,0 +1,40 @@
+#!/bin/bash
+# Saves the hexdb.io API key (Standard plan) for the planes pusher, fids-rx-push,
+# and restarts the pusher if it runs, so the key is used at once.
+# Usage: sudo set-hexdb-key   (the key is read hidden and never echoed)
+# The unit imports it as the systemd credential hexdb.key (ImportCredential=),
+# so the file lives in the system credential store, root only. The unit reads
+# the credential only at start, hence the restart.
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Run it with sudo: sudo set-hexdb-key"; exit 1; }
+read -rsp "Paste the hexdb key, then press Enter (nothing shows while you paste): " K
+echo
+K="$(tr -d '[:space:]' <<< "$K")"
+if [ "${#K}" -eq 0 ]; then
+  echo "Nothing arrived. Copy the key first, then run this again. Nothing was saved."
+  exit 1
+fi
+if [ "${#K}" -lt 8 ]; then
+  echo "That looks too short (${#K} characters). Nothing was saved."
+  exit 1
+fi
+# The pusher accepts plain printable ASCII only; a key copied from a web page
+# can carry an invisible character that would make it ignore the key.
+if printf '%s' "$K" | LC_ALL=C grep -q '[^!-~]'; then
+  echo "The key has an invisible or unusual character in it (copied from a web page?)."
+  echo "Copy it again, from plain text if you can. Nothing was saved."
+  exit 1
+fi
+install -d -m 700 /etc/credstore
+umask 077
+printf '%s' "$K" > /etc/credstore/hexdb.key.new
+mv -f /etc/credstore/hexdb.key.new /etc/credstore/hexdb.key
+chmod 600 /etc/credstore/hexdb.key
+unset K
+echo "Saved ($(wc -c < /etc/credstore/hexdb.key) characters)."
+if systemctl is-active --quiet fids-rx-push.service; then
+  systemctl restart fids-rx-push.service
+  echo "The planes pusher was restarted and now uses the key. You can close this tab."
+else
+  echo "The planes pusher is not running; it will use the key when it starts. You can close this tab."
+fi

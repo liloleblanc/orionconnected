@@ -257,8 +257,8 @@ test('a file of ours that does not load: asked once more, then the monogram or t
 
 test('no line of code names a host that serves airline logos', () => {
   const HOSTS = /img\.wway\.io|wway\.io\/pics|pics\.avs\.io|avs\.io\/|gstatic\.com\/flights|airline_logos|logo\.clearbit\.com|content\.airhex\.com|images\.kiwi\.com\/airlines|daisycon\.io\/images\/airline/i;
-  const files = ['js/fids-core.js', 'js/shared-names.js', 'js/template-renderer.js', 'js/designer.js', 'js/menu.js', 'js/boarding-sequence.js', 'js/feed-router.js',
-    'app.html', 'fids.html', 'gids.html', 'bids.html', 'screen.html', 'rotate.html', 'menu.html', 'designer.html', 'data/airline-colors.js'];
+  const files = ['js/fids-core.js', 'js/shared-names.js', 'js/template-renderer.js', 'js/designer.js', 'js/menu.js', 'js/boarding-sequence.js', 'js/feed-router.js', 'js/traffic.js',
+    'app.html', 'fids.html', 'gids.html', 'bids.html', 'traffic.html', 'screen.html', 'rotate.html', 'menu.html', 'designer.html', 'data/airline-colors.js'];
   const found = [];
   for (const rel of files) {
     const file = path.join(FC, rel);
@@ -369,8 +369,6 @@ const NOT_LOGO_HOSTS = {
   // feeds the boards read themselves
   'tampaairportwebprod.prod.acquia-sites.com': { why: 'the flight feed of Tampa', at: ['/api/flight-status?'] },
   'raw.githubusercontent.com': { why: 'the open list of airports (their places), when the board has none: that one file of that one repository', at: ['/mwgg/Airports/master/airports.json'] },
-  // maps
-  'basemaps.cartocdn.com': { why: 'the map tiles of the Studio', at: ['/rastertiles/voyager/'] },
   // fonts and script libraries
   'fonts.googleapis.com': { why: 'the fonts of the boards', at: ['', '/css2?'] },
   'fonts.gstatic.com': { why: 'the font files those fonts load', at: [''] },
@@ -467,8 +465,8 @@ function addressesNamed(line) {
 // THE SWEEP, over the files of a site folder: every line of code, the hosts and paths it names
 // against the list, and every address joined from a scheme and a value. Run on the real folder by
 // the test below, and on a copy with a line added by the test after it.
-const SWEPT = ['js/fids-core.js', 'js/shared-names.js', 'js/template-renderer.js', 'js/designer.js', 'js/menu.js', 'js/boarding-sequence.js', 'js/feed-router.js',
-  'app.html', 'fids.html', 'gids.html', 'bids.html', 'screen.html', 'rotate.html', 'menu.html', 'designer.html', 'data/airline-colors.js'];
+const SWEPT = ['js/fids-core.js', 'js/shared-names.js', 'js/template-renderer.js', 'js/designer.js', 'js/menu.js', 'js/boarding-sequence.js', 'js/feed-router.js', 'js/traffic.js',
+  'app.html', 'fids.html', 'gids.html', 'bids.html', 'traffic.html', 'screen.html', 'rotate.html', 'menu.html', 'designer.html', 'data/airline-colors.js'];
 function sweep(site) {
   const found = [], seen = {}, seenAt = {};
   let lines = 0, read = 0, cited = 0, given = 0, images = 0;

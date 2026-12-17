@@ -42,6 +42,8 @@ RULES = [
     ("logos/airlines/alliances",       "airline", "alliance",        "Airline alliances"),
     ("logos/airlines/other",           "airline", "other",           "Airlines — other"),
     ("logos/airlines",                 "airline", "misc",            "Airlines — misc"),
+    # past carriers and past marks, by carrier (the archive cards and heritage gates)
+    ("logos/past",                     "airline", "past",            "Airlines — past (archive)"),
     ("logos/tails-modern",             "livery",  "tail-modern",     "Aircraft tails (modern)"),
     ("logos/hotels/accor-luxury",      "hotel",   "accor-luxury",    "Hotels — Accor Luxury"),
     ("logos/hotels/accor-premium",     "hotel",   "accor-premium",   "Hotels — Accor Premium"),

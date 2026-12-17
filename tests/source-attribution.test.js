@@ -39,8 +39,10 @@ test('the source badge ships empty and is filled in by the board', () => {
     // Empty in the markup on purpose: a name baked into the HTML is on screen
     // before any code runs, and stays there if the paint never happens. That is
     // how a wrong one survived for so long.
+    // v24200: the badge sits in the staff part of the bar (data-operator);
+    // it still ships empty.
     assert.match(
-      html, /<span class="ctrl-info" id="apiLabel"><\/span>/,
+      html, /<span class="ctrl-info" id="apiLabel"(?: data-operator)?><\/span>/,
       `${file} must ship #apiLabel empty`
     );
   }

@@ -338,13 +338,19 @@ test('the overview prints the gate\'s own times and a status word only where its
   assert.equal(rowOf(E._gateCardHtml('ovcard', m, now, { flight: 'AC1986', ts: 0, st: 'ontime' }), 'inbound'), '', 'no time: no row');
   // tomorrow's times say so, each in its own row; today's say nothing
   // (the day is the board's own today, as every gate time's day line)
-  // (24 hours on is tomorrow except in the first hour of the 25-hour day the
-  // clocks go back: then it is still today, and it is an hour more)
+  // (24 hours on is tomorrow except around the clock changes: in the first
+  // hour of the 25-hour day the clocks go back it is still today, and in the
+  // last hour before the 23-hour day the clocks go forward it is already the
+  // day after tomorrow; so step an hour at a time onto the board day after today)
   const dayIn = (ts) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ts));
-  let T = Date.now() + 24 * 60 * MIN;
-  if (dayIn(T) === dayIn(Date.now())) T += 60 * MIN;
+  const now0 = Date.now();
+  const [ty, tmo, td] = dayIn(now0).split('-').map(Number);
+  const tomorrow = new Date(Date.UTC(ty, tmo - 1, td + 1)).toISOString().slice(0, 10);
+  let T = now0 + 24 * 60 * MIN;
+  for (let i = 0; i < 3 && dayIn(T) !== tomorrow; i++) T += (dayIn(T) < tomorrow ? 60 : -60) * MIN;
+  assert.equal(dayIn(T), tomorrow);
   const tm = E._gateCardsBuild(facts({ depTs: T, boardTs: T - 35 * MIN, close: null, arr: null }));
-  const tt = textOf(rowOf(E._gateCardHtml('ovcard', tm, Date.now(), null), 'departure'));
+  const tt = textOf(rowOf(E._gateCardHtml('ovcard', tm, now0, null), 'departure'));
   assert.match(tt, /^Departure \| Départ \d{1,2}:\d\d[ap]m Tomorrow \| Demain$/);
   // the status colours are on status words only
   for (const kind of ['boarding', 'close', 'arrival']) assert.doesNotMatch(rowOf(html, kind), /gc-st-/, kind);

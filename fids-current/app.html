@@ -6,7 +6,7 @@
 <!-- v24145 — host-airport.js first: the desktop request below builds its
      board link with fidsBoardUrl, and the note above the title says why the
      app loads this file at all. -->
-<script src="js/host-airport.js?v=24169"></script>
+<script src="js/host-airport.js?v=24216"></script>
 <script>
 /* v24139 — A PHONE THAT ASKS ITS BROWSER FOR THE DESKTOP SITE GETS THE BOARD.
    Request desktop site on the app only reloaded the app: the browser asks
@@ -52,7 +52,7 @@
      before the app resolves its airport, hence the head. -->
 <title>Airport Companion</title>
 <!-- the two faces of the hotel lists (Playfair Display, Montserrat: SIL OFL), shared with the cards of the gates -->
-<link rel="stylesheet" href="css/hotel-list-card.css?v=24169">
+<link rel="stylesheet" href="css/hotel-list-card.css?v=24216">
 <style>
   /* v24030 — the boards' own face, Bricolage Grotesque (SIL OFL), from this
      site's own files (the boards' font.css faces), not Inter from Google */
@@ -393,7 +393,21 @@
   @media (prefers-reduced-motion: reduce){.sk i{animation:none;}}
   .empty{padding:56px 28px;text-align:center;color:var(--muted);}
   .empty .ic{width:36px;height:36px;color:var(--faint);margin:0 auto 14px;}
-  .empty .h{font-size:16px;font-weight:750;color:var(--txt);}
+  .empty .h{font-size:16px;font-weight:750;color:var(--txt);text-wrap:balance;}
+  /* the airport name in a feed notice: one piece on a line of the heading
+     wherever it fits there, in its own direction; it wraps inside itself
+     only on a screen narrower than the name */
+  .empty .h .keep{display:inline-block;max-width:100%;}
+  /* a feed notice takes a little more of the width, so that a long name
+     and its colon ("Aeropuerto Internacional de Vancouver:") stay on one
+     line of a 390 px phone; they were 3 px too wide for it */
+  .empty:has(.h .keep){padding-left:20px;padding-right:20px;}
+  /* Japanese has no spaces: where the browser can, its lines break between
+     phrases and never inside a word, as on the boards (shared.css) */
+  :lang(ja) .empty .h,:lang(ja) .hint{word-break:auto-phrase;line-break:strict;}
+  /* Chinese lines break at its punctuation and never inside a word ("参与"
+     was cut in two); a run too long for the phone still wraps anywhere */
+  :lang(zh) .empty .h,:lang(zh) .hint{word-break:keep-all;overflow-wrap:anywhere;}
   .empty .p{font-size:13px;font-weight:550;margin-top:6px;}
 
   /* ── Flight detail ───────────────────────────────── */
@@ -519,6 +533,14 @@
   .hl-foot img{display:block;height:34px;width:auto;}
   .hl-foot .hl-cred{flex:1 1 100%;font-size:11.5px;font-weight:550;}
   .hl-foot .hl-cred:empty{display:none;}
+  /* v24176 — a city without a checked list (app.html?hotels=YOW, the scan code of its card on a
+     gate): the heading above, and big buttons, a search in Google Maps and, on an Apple device,
+     one in Apple Maps */
+  .hl-find{display:flex;flex-direction:column;gap:12px;margin:18px 12px 0;}
+  .hl-map{display:flex;align-items:center;gap:12px;min-height:64px;padding:14px 18px;border-radius:16px;border:1px solid var(--line);
+    background:var(--card);box-shadow:var(--shadow);color:var(--txt);font-size:17px;font-weight:650;line-height:1.25;text-decoration:none;}
+  .hl-map .hl-ico{flex:none;width:28px;height:28px;color:#b8862f;}
+  .hl-map span{flex:1 1 auto;min-width:0;}
 
   /* ── Full-page ad ────────────────────────────────── */
   .ad-full{position:fixed;inset:0;z-index:100;display:none;flex-direction:column;
@@ -617,15 +639,15 @@
 </div>
 
 <!-- v24030 — the boards' store: the clock rule (boardTime) and their words -->
-<script src="js/board-strings.js?v=24169"></script>
-<script src="js/shared-names.js?v=24169"></script>
-<!-- the names of the places of the Americas that the shared names do not have (placeOf) -->
-<script src="js/earth-places.js?v=24169"></script>
-<script src="data/airline-colors.js?v=24169"></script>
-<script src="js/feed-router.js?v=24169"></script>
+<script src="js/board-strings.js?v=24216"></script>
+<script src="js/shared-names.js?v=24216"></script>
+<!-- the names of the places, anywhere, that the shared names do not have (placeOf) -->
+<script src="js/earth-places.js?v=24216"></script>
+<script src="data/airline-colors.js?v=24216"></script>
+<script src="js/feed-router.js?v=24216"></script>
 <!-- the hotel lists: the lists of a city and their rules (season, areas), shared with the
      cards of the gates -->
-<script src="js/hotel-list-card.js?v=24169"></script>
+<script src="js/hotel-list-card.js?v=24216"></script>
 <script>
 const PROXY='https://fids-proxy.n-leblanc1984.workers.dev';
 const SVG={
@@ -805,11 +827,13 @@ function apSub(code,langOnly){
 }
 // A place as its two parts: the city (CITY, then the feed's own name, then
 // the code) and the airport's own name where its city has two of ours
-// A PLACE OF THE AMERICAS THAT CITY DOES NOT NAME. A flight to Río Hato read
-// 'Rih' on the gate: 1,055 places of the Americas had a name only the map
-// under the boards' rows could read (js/earth-places.js NAME, OurAirports).
-// The boards now print those names where their tables have none, and so
-// does the app, here and nowhere else: after CITY, before the feed's own
+// A PLACE THAT CITY DOES NOT NAME. A flight to Río Hato read 'Rih' on the
+// gate, and one to St. Louis Downtown 'CPS': thousands of places had a name
+// only the map under the boards' rows could read (js/earth-places.js NAME,
+// OurAirports), or none at all. The boards now print those names, for every
+// place of the world the table names (v24196; the Americas alone from
+// v24152), where their tables have none, and so does the app, here and
+// nowhere else: after CITY, before the feed's own
 // words, as the table gives it (label: with its state, province or country
 // where the name is another place's too, 'London, KY', the country in the
 // app's language). Never merged into CITY, so a name with no code reads as
@@ -817,7 +841,7 @@ function apSub(code,langOnly){
 // table: a row with no IATA code is read by the last three letters of its
 // ICAO code (adbToCard), which is often another place's (Belgrade's LYBE
 // reads YBE, Uranium City). Such a code is noted in _CODE_CUT, as the boards
-// note it (fids-core.js _placeAmCut), and prints as before.
+// note it (fids-core.js _placeCut), and prints as before.
 // A CODE THE FEED HAS ITSELF SENT OUTRANKS THAT NOTE (_CODE_SENT), as on the
 // boards: the note alone lasted as long as the page, and one row with CYHI
 // and no IATA code took the name away from every row the feed codes YHI. A
@@ -833,7 +857,11 @@ function placeOf(code,feedName,cut){
     const off=cut===true||(typeof _CODE_CUT!=='undefined'&&_CODE_CUT[c]&&!(typeof _CODE_SENT!=='undefined'&&_CODE_SENT[c]));
     if(P&&P.label&&!CITY[c]&&!off)am=String(P.label(c,langRes(),null,function(cc,l){return new Intl.DisplayNames([BoardStrings.intl(l)],{type:'region'}).of(cc)||'';})||'');
   }catch(e){am='';}
-  const city=CITY[c]||am||(feedName?_tcCity(feedName):'')||c||'—';
+  // (v24196: the code passengers see for one of our own airports, MET for
+  // YHU, is that airport: host-airport.js)
+  let own='';
+  try{const r=window.fidsRealIata?String(window.fidsRealIata(c)||c).toUpperCase():c;if(r!==c&&CITY[r])own=CITY[r];}catch(e){own='';}
+  const city=CITY[c]||own||am||(feedName?_tcCity(feedName):'')||c||'—';
   return {c:city,q:(city!==c&&city!=='—')?apSub(c):''};
 }
 // v24044 — A PLACE THE FEED NAMED BUT DID NOT CODE. Victoria's page prints
@@ -869,11 +897,25 @@ function cityCodeOf(name){
   const hit=_CITY_CODE[k];
   return (hit&&hit!=='!')?hit:'';
 }
-// Display name for a flight's other end, as one line of text (search, via)
-function cityOf(f){const p=placeOf(f.cityIata,f.cityName,f.cityCut===true);return p.q?p.c+' · '+p.q:p.c;}
+// A card's place, where its city line, its detail and the search read it:
+// the one place of its code (placeOf), or, on a card of several stops
+// (Ottawa's Canadian North fields, adbToCard), every stop by name in the
+// field's order, as the boards flip them (fids-core.js _destFlipStops).
+// A stop is named bare: the table of places adds a state or country to a
+// name two places share, and in a list of stops a comma reads as one more
+// stop (the boards' _viaAm).
+function stopName(c){const n=placeOf(c).c;return CITY[c]?n:String(n).replace(/,.*$/,'');}
+function cardPlace(f){
+  if(f&&Array.isArray(f.stops)&&f.stops.length>1){const n=f.stops.map(stopName);return {c:n.join(', '),q:'',stops:n};}
+  return placeOf(f.cityIata,f.cityName,f.cityCut===true);
+}
+// Display name for a flight's other end, as one line of text (search)
+function cityOf(f){const p=cardPlace(f);return p.q?p.c+' · '+p.q:p.c;}
 // The same as markup: the city and the airport's name as two units that a
-// line can break between and never inside (see .pl-in in the stylesheet)
-function placeHtml(p){return '<span class="pl-in"><span class="pl-c">'+esc(p.c)+'</span>'+(p.q?'<span class="pl-q"><span>'+esc(p.q)+'</span></span>':'')+'</span>';}
+// line can break between and never inside (see .pl-in in the stylesheet);
+// a list of stops breaks between two stops, never inside a name
+function placeHtml(p){if(p.stops)return '<span class="pl-in"><span class="pl-c">'+p.stops.map(n=>esc(n).replace(/ /g,'&nbsp;')).join(', ')+'</span></span>';
+  return '<span class="pl-in"><span class="pl-c">'+esc(p.c)+'</span>'+(p.q?'<span class="pl-q"><span>'+esc(p.q)+'</span></span>':'')+'</span>';}
 const AIRLINE={AC:'Air Canada',PD:'Porter',WS:'WestJet',TS:'Air Transat',PB:'PAL Airlines',F8:'Flair',
   B6:'jetBlue',DL:'Delta',AA:'American',UA:'United',WN:'Southwest',F9:'Frontier',MX:'Breeze',
   JV:'Bearskin',WT:'Wasaya',NSA:'North Star Air',UX:'Air Europa'};
@@ -893,7 +935,12 @@ const ACTYPE={'319':'Airbus A319','320':'Airbus A320','321':'Airbus A321','32N':
   // v24043 — the ICAO forms /acinfo answers with (the usual type a number flies)
   'DH8C':'De Havilland Dash 8-300','DH8B':'De Havilland Dash 8-200','DH8A':'De Havilland Dash 8-100',
   'BCS1':'Airbus A220-100','BCS3':'Airbus A220-300',
-  'CR9':'Mitsubishi CRJ-900','CR7':'Mitsubishi CRJ-700','CR2':'Bombardier CRJ-200','CR5':'Mitsubishi CRJ-550',
+  // The CRJ family is named Canadair, as on the boards (IATA_AIRCRAFT): CRJ
+  // stands for Canadair Regional Jet, the name the family was born with. CRK
+  // and CRJ (the IATA codes for the CRJ-1000 and a CRJ of no series) are named
+  // here too; the app printed them as bare codes.
+  'CR9':'Canadair CRJ-900','CR7':'Canadair CRJ-700','CR2':'Canadair CRJ-200','CR5':'Canadair CRJ-550',
+  'CRK':'Canadair CRJ-1000','CRJ':'Canadair CRJ',
   'E75':'Embraer E175','E90':'Embraer E190','E95':'Embraer E195',
   'B190':'Beech 1900','AT7':'ATR 72','TRN':'Turboprop',
   // v23233 — ICAO-style codes the MIA WebFIDS feed sends raw (B38M on the AC1649
@@ -909,12 +956,12 @@ const ACTYPE={'319':'Airbus A319','320':'Airbus A320','321':'Airbus A321','32N':
   'B788':'Boeing 787-8','B789':'Boeing 787-9','B78X':'Boeing 787-10',
   'E170':'Embraer E170','E175':'Embraer E175','E75L':'Embraer E175','E75S':'Embraer E175',
   'E190':'Embraer E190','E195':'Embraer E195','E290':'Embraer E190-E2','E295':'Embraer E195-E2',
-  'CRJ2':'Bombardier CRJ-200','CRJ7':'Mitsubishi CRJ-700','CRJ9':'Mitsubishi CRJ-900','CRJX':'Mitsubishi CRJ-1000',
+  'CRJ2':'Canadair CRJ-200','CRJ7':'Canadair CRJ-700','CRJ9':'Canadair CRJ-900','CRJX':'Canadair CRJ-1000',
   'AT72':'ATR 72','AT76':'ATR 72-600','AT45':'ATR 42','AT46':'ATR 42-600'};
 // Display name for an aircraft. Handles both our short codes (from SAMPLE) AND
 // the raw model strings the live AeroDataBox feed returns (e.g. "Bombardier
 // CRJ-900", "De Havilland Canada DHC-8-400"), normalising the two families the
-// fleet actually flies to current manufacturer naming — matching the big board.
+// fleet actually flies to the names the big board prints.
 function acName(code){
   if(!code)return '—';
   if(ACTYPE[code])return ACTYPE[code];
@@ -927,10 +974,14 @@ function acName(code){
   // same shorthand the big board normalises.
   m=t.match(/DHC[\s-]*([1-4])(?![0-9])/i);
   if(m)return 'De Havilland Dash 8-'+m[1]+'00';
-  // CRJ family → "Mitsubishi CRJ-NNN" (Mitsubishi acquired the CRJ program in 2020;
-  // CRJ-200 predates the deal so stays Bombardier).
-  m=t.match(/CRJ[\s-]*(1000|900|700|550|200)/i);
-  if(m)return (m[1]==='200'?'Bombardier':'Mitsubishi')+' CRJ-'+m[1];
+  // CRJ family → "Canadair CRJ-NNN", whatever maker the feed puts in front of
+  // it (Bombardier, Mitsubishi), and from the long form "Canadair Regional Jet
+  // 900" too. CRJ stands for Canadair Regional Jet: the boards use the name the
+  // family was born with, and the short maker keeps the gate caption on one
+  // row. A CRJ of another series keeps its words under the Canadair name.
+  m=t.match(/(?:CRJ|(?:CANADAIR|BOMBARDIER)\s+(?:REGIONAL\s+JET|RJ))[\s-]*(1000|900|700|550|200)/i);
+  if(m)return 'Canadair CRJ-'+m[1];
+  t=t.replace(/^\s*(?:Bombardier\s+(?=CRJ|Regional\s+Jet)|Mitsubishi\s+(?=CRJ))/i,'Canadair ');
   // 737 family: bare "Boeing 737" in the feed is the MAX 8 our carriers fly
   // (matches the big board); name the MAX variants explicitly.
   var bt=t.trim();
@@ -1022,7 +1073,7 @@ function langRes(){
 // v24030 — every word comes from the boards' store, in all nine languages
 // (APP_KEY: the store's key for each of the app's words); I18N, frozen at
 // English, French and Spanish, is only what is left if the store is missing
-const APP_KEY={dep:'appDep',arr:'appArr',findFlight:'appFindFlight',findArr:'appFindArr',liveDep:'appLiveDep',liveArr:'appLiveArr',flightsN:'appFlightsN',noDep:'appNoDep',noArr:'appNoArr',noMatch:'appNoMatch',noArrMatch:'appNoArrMatch',reconn:'appReconn',reconnB:'appReconnB',bagHint:'appBagHint',bagOffline:'appBagOffline',departs:'appDeparts',arrives:'appArrives',arrShort:'appArrShort',depShort:'appDepShort',gate:'gateWord',belt:'appBelt',tbd:'appTbd',terminal:'terminal',via:'appVia',estimated:'estimated',flightTime:'appFlightTime',bagBelt:'appBagBelt',depOrigin:'appDepOrigin',aircraft:'appAircraft',reg:'appReg',operatedBy:'appOperatedBy',details:'appDetails',tabFlights:'appTabFlights',tabExplore:'appTabExplore',tabBag:'appTabBag',tabTrip:'appTabTrip',exploreH:'appExploreH',exploreP:'appExploreP',soon:'appSoon',tripH:'appTripH',tripP:'appTripP',members:'appMembers',stOnTime:'stOnTime',stDelayed:'stDelayed',stEarly:'appStEarly',stCancelled:'stCancelled',stDeparted:'stDeparted',stArrived:'stArrived',stBoarding:'stBoarding',stFinal:'stFinalCall',stClosed:'stGateClosed',stScheduled:'stScheduled',stExpected:'expected',stEnRoute:'stEnRoute',stDiverted:'stDiverted',loading:'appLoading',regionCA:'appRegionCA',regionUS:'appRegionUS',regionINT:'appRegionINT'};
+const APP_KEY={dep:'appDep',arr:'appArr',findFlight:'appFindFlight',findArr:'appFindArr',liveDep:'appLiveDep',liveArr:'appLiveArr',flightsN:'appFlightsN',noDep:'appNoDep',noArr:'appNoArr',noMatch:'appNoMatch',noArrMatch:'appNoArrMatch',reconn:'appReconn',reconnB:'appReconnB',bagHint:'appBagHint',bagOffline:'appBagOffline',departs:'appDeparts',arrives:'appArrives',arrShort:'appArrShort',depShort:'appDepShort',gate:'gateWord',belt:'appBelt',tbd:'appTbd',terminal:'terminal',via:'appVia',estimated:'estimated',flightTime:'appFlightTime',bagBelt:'appBagBelt',depOrigin:'appDepOrigin',aircraft:'appAircraft',reg:'appReg',operatedBy:'appOperatedBy',details:'appDetails',tabFlights:'appTabFlights',tabExplore:'appTabExplore',tabBag:'appTabBag',tabTrip:'appTabTrip',exploreH:'appExploreH',exploreP:'appExploreP',soon:'appSoon',tripH:'appTripH',tripP:'appTripP',members:'appMembers',stOnTime:'stOnTime',stDelayed:'stDelayed',stEarly:'appStEarly',stCancelled:'stCancelled',stDeparted:'stDeparted',stArrived:'stArrived',stLanded:'stLanded',stBoarding:'stBoarding',stFinal:'stFinalCall',stClosed:'stGateClosed',stScheduled:'stScheduled',stExpected:'expected',stEnRoute:'stEnRoute',stDiverted:'stDiverted',loading:'appLoading',regionCA:'appRegionCA',regionUS:'appRegionUS',regionINT:'appRegionINT'};
 function T(k){
   const L=langRes();
   try{if(APP_KEY[k]&&window.BoardStrings){const w=BoardStrings.bs(APP_KEY[k],L);if(w)return w;}}catch(e){}
@@ -1426,8 +1477,10 @@ function fmtDur(m){if(!m||m<=0)return '';const h=Math.floor(m/60),mm=m%60;return
 // neutral word (On time only where it said On time, Expected, or Scheduled).
 // The app used to make Boarding up 45 minutes out, Final call at 12 and
 // Departed 2 minutes after the time, whatever the airport said.
+// BD 61 — Landed is its own word, as on the boards since v24120 (down, not yet
+// on its stand): the app folded it into Arrived for every airport.
 const ST_WORD={cancelled:['stCancelled','cancelled'],diverted:['stDiverted','cancelled'],departed:['stDeparted','ontime'],
-  active:['stEnRoute','ontime'],arrived:['stArrived','ontime'],boarding:['stBoarding','boarding'],final:['stFinal','boarding'],
+  active:['stEnRoute','ontime'],arrived:['stArrived','ontime'],landed:['stLanded','ontime'],boarding:['stBoarding','boarding'],final:['stFinal','boarding'],
   gateclosed:['stClosed','boarding'],delayed:['stDelayed','delayed'],early:['stEarly','early'],ontime:['stOnTime','ontime'],
   expected:['stExpected','neutral'],scheduled:['stScheduled','neutral']};
 function statusOf(f){
@@ -1481,13 +1534,13 @@ function movedTime(f){
   const s=(f.schedTime||'').slice(0,5), e=(f.estTime||'').slice(0,5);
   if(!s||!e||s===e)return false;
   if(f.state==='delayed'||f.state==='early')return true;
-  if(f.state!=='departed'&&f.state!=='arrived'&&f.state!=='active')return false;
+  if(f.state!=='departed'&&f.state!=='arrived'&&f.state!=='landed'&&f.state!=='active')return false;
   const m=(x)=>{const p=x.split(':');return (+p[0])*60+(+p[1]);};
   let d=Math.abs(m(e)-m(s));d=Math.min(d,1440-d);
   return d>=5;
 }
 // A flight that has gone (left this airport, or landed here)
-function isDone(f){return f.state==='departed'||f.state==='arrived';}
+function isDone(f){return f.state==='departed'||f.state==='arrived'||f.state==='landed';}
 // v24043 — amber is for a time still to come; once a flight has gone, the
 // time it went is in the row's plain ink (an amber 02:57 beside a green
 // 'Arrived' read as two different stories)
@@ -1527,8 +1580,8 @@ function rowHtml(f,i,isArr){
     +'" role="button" tabindex="0" data-k="'+esc(flightKey(f))+'" onclick="openFlight('+i+')" onkeydown="if(event.key===\'Enter\')openFlight('+i+')">'
     +timeHtml(f)
     +'<div class="l1"><span class="al">'+tileHtml(f.airline)+wmHtml(f.airline,name)+'</span>'+pill+'</div>'
-    +'<div class="city">'+placeHtml(placeOf(f.cityIata,f.cityName,f.cityCut===true))+'</div>'
-    +'<div class="sub"><span class="sx">'+rowSubParts(f)+wxHtml(f.cityIata)+'</span>'+pill+'</div>'
+    +'<div class="city">'+placeHtml(cardPlace(f))+'</div>'
+    +'<div class="sub"><span class="sx">'+rowSubParts(f)+wxHtml(wxCodeOf(f))+'</span>'+pill+'</div>'
     +slotHtml(f,isArr)+'</div>';
 }
 // Rows from..to, with a day line wherever the date changes (the first row's
@@ -1556,12 +1609,36 @@ function goneHtml(n){
 }
 function showGone(){SHOW_GONE=true;render({keep:true});}
 function skeletonHtml(){let h='';for(let i=0;i<6;i++)h+='<div class="sk" aria-hidden="true"><i class="a"></i><div class="m"><i></i><i></i><i></i></div><i class="s"></i></div>';return h;}
-function emptyHtml(ic,h,p){return '<div class="empty">'+svg(ic)+'<div class="h">'+esc(h)+'</div>'+(p?'<div class="p">'+esc(p)+'</div>':'')+'</div>';}
+// keep: a part of the heading that is not to be cut in two across lines
+// (the airport name in a feed notice); the heading is text either way.
+function emptyHtml(ic,h,p,keep){
+  h=String(h==null?'':h);
+  const at=keep?h.indexOf(keep):-1;
+  // the mark that belongs to the name is kept with it: the colon that sets
+  // the name off (after a no-break space in French) and the Japanese topic
+  // particle. Left outside, it opened the next line by itself.
+  let end=at<0?-1:at+keep.length;
+  if(at>=0){const m=/^(?:\u00A0?[:：]|は)/.exec(h.slice(end));if(m)end+=m[0].length;}
+  const hh=at<0?esc(h):esc(h.slice(0,at))+'<bdi class="keep">'+esc(h.slice(at,end))+'</bdi>'+esc(h.slice(end));
+  return '<div class="empty">'+svg(ic)+'<div class="h">'+hh+'</div>'+(p?'<div class="p">'+esc(p)+'</div>':'')+'</div>';
+}
+// What the app says when the airport's feed is down: the boards' own helper
+// (feed-router.js fidsFeedDownText), so the app and the boards say the same
+// thing — "Live data unavailable", or the airport's own sentence when it has
+// said it will not share its flight list (AIRPORT_FEED_NOTICE, empty until
+// an airport has answered). time: the clock time of the list on screen.
+function feedDownText(L,time){return fidsFeedDownText(CURAP,L,{time:time||'',name:pickerName(CURAP)});}
+// The airport's name as that sentence prints it, to hold it together on the
+// empty list ('' when the airport has no notice: the general words name none).
+function feedDownName(L){return fidsFeedNoticeState(CURAP)?fidsFeedNoticeName(CURAP,L,pickerName(CURAP)):'';}
+// (a card of several stops is found by every stop: by name through cityOf,
+// which names them all, and by code here)
 function matches(f,q){
   const city=(cityOf(f)||'').toLowerCase();
   return (f.flight||'').toLowerCase().includes(q)||(f.codeshares||[]).some(n=>String(n).toLowerCase().includes(q))
     ||city.includes(q)||(f.cityIata||'').toLowerCase().includes(q)
-    ||String(dispIata(f.cityIata||'')).toLowerCase().includes(q)||airlineName(f).toLowerCase().includes(q);
+    ||String(dispIata(f.cityIata||'')).toLowerCase().includes(q)||airlineName(f).toLowerCase().includes(q)
+    ||(f.stops||[]).some(c=>String(dispIata(c)).toLowerCase().includes(q));
 }
 // o.keep: same list, same length shown (a language change);
 // o.keepScroll: a refresh — the row under the reader's finger stays put
@@ -1577,7 +1654,7 @@ function render(o){
   if(!list.length){
     RENDERED=[];
     if(q) cards.innerHTML=emptyHtml(IC_SEARCH,(isArr?T('noArrMatch'):T('noMatch'))+' “'+q+'”');
-    else if(FEED&&FEED.state==='unavailable') cards.innerHTML=emptyHtml(IC_OFF,BoardStrings.bs('feedUnavailable',langRes()));
+    else if(FEED&&FEED.state==='unavailable') cards.innerHTML=emptyHtml(IC_OFF,feedDownText(langRes()),'',feedDownName(langRes()));
     else cards.innerHTML=emptyHtml(IC_PLANE,isArr?T('noArr'):T('noDep'));
     wxCredit();
     return;
@@ -1593,12 +1670,12 @@ function render(o){
   watchMore();
   if(anchor)anchorSet(anchor);
   wxCredit();
-  wxKick(list.slice(0,n).map(f=>f.cityIata));
+  wxKick(list.slice(0,n).map(wxCodeOf));
 }
 function showMore(){
   const s=document.getElementById('more'); if(!s)return;
   const from=SHOWN, to=Math.min(RENDERED.length,SHOWN+PAGE);
-  if(to>from){SHOWN=to;s.insertAdjacentHTML('beforebegin',rowsHtml(RENDERED,from,to,DIR==='arr'));fitRows(false);wxKick(RENDERED.slice(from,to).map(f=>f.cityIata));}
+  if(to>from){SHOWN=to;s.insertAdjacentHTML('beforebegin',rowsHtml(RENDERED,from,to,DIR==='arr'));fitRows(false);wxKick(RENDERED.slice(from,to).map(wxCodeOf));}
   if(SHOWN>=RENDERED.length){s.remove();return;}
   if(_io){_io.unobserve(s);_io.observe(s);}
 }
@@ -1647,8 +1724,8 @@ function paintHint(){
   if(!LOADED){cls='wait';txt=(!LOADED?BoardStrings.bs('appLoading',langRes()):'');}
   // v24043 — with nothing to show, the list itself says the data is
   // unavailable; the line above it does not say it a second time
-  else if(FEED&&FEED.state==='unavailable'){cls='down';txt=FLIGHTS.length?BoardStrings.bs('feedUnavailable',L):'';}
-  else if(FEED&&FEED.state==='stale'){cls='stale';txt=FEED.asOf?BoardStrings.fmt('feedStale',L,{TIME:timeAt(FEED.asOf)},true):BoardStrings.bs('feedUnavailable',L);}
+  else if(FEED&&FEED.state==='unavailable'){cls='down';txt=FLIGHTS.length?feedDownText(L):'';}
+  else if(FEED&&FEED.state==='stale'){cls='stale';txt=feedDownText(L,FEED.asOf?timeAt(FEED.asOf):'');}
   else if(FLIGHTS.length){let n=String(FLIGHTS.length);try{n=BoardStrings.num(FLIGHTS.length,L)||n;}catch(e){}txt=(isArr?T('liveArr'):T('liveDep'))+' · '+n+' '+T('flightsN');}
   else txt='';
   dot.className='live'+(cls?' '+cls:'');
@@ -1683,8 +1760,8 @@ function measureHeader(){const tb=document.getElementById('topbar');if(tb)docume
 // ('AC1983 Gate 4 11°C'); the app now does too, on the row and on the
 // flight's route card. Same source as the boards (fids-core.js _fetchMetWx):
 // the site's own /wxcurrent, MET Norway behind the Worker's half-hour cache,
-// asked by the airport's position (js/airport-coords.js, the boards' COORDS,
-// loaded when first needed). Only for rows on screen, four at a time. MET's
+// asked by the position of the place (wxPlaceAt, below; js/airport-coords.js
+// is loaded when first needed). Only for rows on screen, four at a time. MET's
 // licence asks for its credit, which shows wherever a temperature does
 // (wxCredit, the weather card's own words).
 // v24069 — in the unit of the airport the app is showing, as its boards print
@@ -1699,22 +1776,62 @@ function wxHtml(code){if(!WX_ON||!code)return '';const t=wxTemp(code);return '<s
 function _coords(){
   if(window.AIRPORT_COORDS)return Promise.resolve(window.AIRPORT_COORDS);
   if(!_coordsP)_coordsP=new Promise(function(ok){
-    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24169';
+    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24216';
     sc.onload=function(){ok(window.AIRPORT_COORDS||{});};sc.onerror=function(){_coordsP=null;ok({});};
     document.head.appendChild(sc);
   });
   return _coordsP;
 }
+// THE POSITION THE WEATHER IS ASKED AT, for every place the app can name.
+// A row to St. Thomas, Tortola or Guayaquil had its name and no temperature:
+// the app read js/airport-coords.js alone, which held 2,349 of the 2,485
+// places it names and none of the places only js/earth-places.js names.
+// This is the one lookup of the boards (fids-core.js _placeLatLon: COORDS, then
+// AIRPORT_COORDS, then GATE_AP, then AT of js/earth-places.js) over the two
+// of those tables the app loads, in the same order: AIRPORT_COORDS, then AT.
+// js/airport-coords.js now carries every place COORDS and GATE_AP hold, so
+// the app and a board ask for a place at the same spot and share the one
+// reading the Worker keeps for it (all but Abbotsford, which the two tables
+// hold 0.6 km apart: the test names it). Only one code of three characters
+// is a place: anything else has no position and nothing is asked
+// (tests/weather-every-place.test.js).
+function wxPlaceAt(co,code){
+  const c=String(code==null?'':code).toUpperCase();
+  if(!/^[A-Z0-9]{3}$/.test(c))return null;
+  const has=Object.prototype.hasOwnProperty, P=window.FIDS_EARTH_PLACES;
+  for(const t of [co,P&&P.AT]){
+    const v=(t&&has.call(t,c))?t[c]:null; if(!v)continue;
+    const la=Number(v[0]), lo=Number(v[1]);
+    if(isFinite(la)&&isFinite(lo)&&Math.abs(la)<=90&&Math.abs(lo)<=180)return [la,lo];
+  }
+  return null;
+}
+// THE CODE A CARD HAS ITS WEATHER BY, or none. A card with no IATA code is
+// read by the last three letters of its ICAO code (adbToCard), which is often
+// the code of another place: Belgrade, LYBE, reads YBE, Uranium City. Its
+// name already refuses that code (placeOf: cityCut, _CODE_CUT, _CODE_SENT)
+// and prints the words of the feed. With AT read above, the card printed
+// Belgrade and the temperature of Uranium City. So the weather follows the
+// name, by the same test: a card that was cut, or a code that was cut and
+// never sent, has no weather unless CITY names the code; where CITY does,
+// that is the name the card prints, and the weather is of the place printed,
+// as before. Every row, the route card and what is asked go through here.
+function wxCodeOf(f){
+  const raw=(f&&f.cityIata)||'', c=String(raw).toUpperCase();
+  if(!c)return '';
+  const off=f.cityCut===true||(!!_CODE_CUT[c]&&!_CODE_SENT[c]);
+  return (off&&!CITY[c])?'':raw;
+}
 function wxKick(codes){
   if(!WX_ON||!codes||!codes.length)return;
   const now=Date.now();
-  for(const c0 of codes){const c=String(c0||'').toUpperCase();if(!/^[A-Z]{3}$/.test(c)||(WX_TRY[c]&&now-WX_TRY[c]<30*60000))continue;WX_TRY[c]=now;WX_Q.push(c);}
+  for(const c0 of codes){const c=String(c0||'').toUpperCase();if(!/^[A-Z0-9]{3}$/.test(c)||(WX_TRY[c]&&now-WX_TRY[c]<30*60000))continue;WX_TRY[c]=now;WX_Q.push(c);}
   if(WX_Q.length)_wxPump();
 }
 async function _wxPump(){
   const co=await _coords();
   while(WX_RUN<4&&WX_Q.length){
-    const c=WX_Q.shift(), p=co[c]; if(!p)continue;
+    const c=WX_Q.shift(), p=wxPlaceAt(co,c); if(!p)continue;
     WX_RUN++;
     fetch('/wxcurrent?location='+p[0]+','+p[1]).then(function(r){return r.ok?r.json():null;}).then(function(d){
       if(d&&!d.error&&d.current&&typeof d.current.temperature_2m==='number'){WX[c]={t:d.current.temperature_2m,at:Date.now()};wxPaint(c);}
@@ -1830,7 +1947,10 @@ function claimAheadMs(list,dir){
   }
   return (n>=8&&timed>=0.75*n)?20*60000:90*60000;
 }
-function adbToCard(f,dir,aheadMs){
+// f: the row; dir: 'dep' or 'arr'; aheadMs: the margin of claimAheadMs;
+// ap: the airport the list was asked for; list: that list, as it came (the
+// last two are for fidsRowOffBoard, below).
+function adbToCard(f,dir,aheadMs,ap,list){
   // v23230 — the boards drop codeshare duplicates and keep the operating
   // flight (fids-core's rule, verbatim); the router feed includes them now,
   // so the app applies the same filter or every AA flight shows three times.
@@ -1879,6 +1999,17 @@ function adbToCard(f,dir,aheadMs){
     const _p3=(num.match(/^([A-Z]{3})[0-9]/)||[])[1];
     opCode=(_p2&&(AIRLINE[_p2]||BRAND[_p2]||REGIONAL_FAM[_p2]||wmUrls(_p2)))?_p2:(_p3||((_p2&&/[A-Z]/.test(_p2))?_p2:opCode));
   }
+  // A code at the top that AIRLINE cannot name (itself, or the airline it
+  // folds into), on a flight number whose carrier it can (PTR is Porter):
+  // the card is the carrier's of the number, as the boards brand a row by
+  // its flight number first (fids-core.js mapADB). The card printed the
+  // unknown code bare, and the two screens disagreed on whether anybody
+  // names the row (fidsRowOffBoard below): the board kept the row, as
+  // American or GlobalX, and the app dropped it when it had no gate. With
+  // this, AIRLINE[code] below is the answer the board gives from its own
+  // table. No row of an airport's own feed carries a code at the top; the
+  // webhook rows of Moncton do.
+  else if(_fp&&_fp!==opCode&&(AIRLINE[_fp]||AIRLINE[REGIONAL_FAM[_fp]])&&!(AIRLINE[opCode]||AIRLINE[REGIONAL_FAM[opCode]]))opCode=_fp;
   // v23232 — single-mainline feeders brand as their mainline (board rule);
   // the operating carrier's name moves to the "Operated by" line instead.
   const code=REGIONAL_FAM[opCode]||opCode;
@@ -1908,7 +2039,9 @@ function adbToCard(f,dir,aheadMs){
   let state='scheduled';
   if(/^(cancelled|canceled|cancelleduncertain|canceleduncertain)$/.test(_w))state='cancelled';
   else if(_w==='diverted')state='diverted';
-  else if(!_held&&_arrW)state=dir==='dep'?'departed':'arrived';
+  // BD 61 — an arrival the feed (or our own live data at Moncton) says
+  // Landed reads Landed, as on the boards; Arrived stays the airport's word
+  else if(!_held&&_arrW)state=dir==='dep'?'departed':(_w==='landed'?'landed':'arrived');
   else if(!_held&&(_w==='enroute'||_w==='approaching'||_w==='active'||_w==='departed'))state=dir==='dep'?'departed':'active';
   else if(_w==='boarding')state='boarding';
   else if(_w==='gateclosed')state='gateclosed';
@@ -1932,6 +2065,26 @@ function adbToCard(f,dir,aheadMs){
   // the carriers it names print exactly as they did.
   let _alName=String(_top.name||'').trim();
   if(!_alName&&!AIRLINE[code]&&_ownLeg)_alName=String(_hl.name||'').trim();
+  // A ROW NO PASSENGER LOOKS FOR, BY WHAT THE ROW ITSELF SAYS. The codes and
+  // name words above take an operator off whole; they cannot take off one
+  // flight of an airline that also carries passengers. On 2026-11-18 the app
+  // listed BBQ 2211A, an arrival from Miami at Miami, and G6 6175, which
+  // Miami files under terminal NO with no gate, as the boards did. The rule
+  // is the boards' own function, not a copy: fidsRowOffBoard of
+  // js/feed-router.js, which this page loads and where the rule is written
+  // (the other airport is this one; the other end has no code and no name;
+  // no public terminal and no gate; a tail number; a callsign on a row with
+  // no place; an airline nobody names on a row with no place). Named, as the
+  // boards judge it: the app's table names the airline of the card (the code
+  // at the top, or the carrier of the number when the table cannot name that
+  // code: above), or the feed does in words that are not the code again.
+  // The airport is the one the list was asked for (ap, from fetchDir; CURAP
+  // may be another airport by the time the list is back), and the list goes
+  // with the row: a row with one letter after its number leaves only as a
+  // second listing of a flight on that list.
+  const _rowOff=_W.fidsRowOffBoard;
+  if(typeof _rowOff==='function'&&_rowOff(f,dir,ap||(typeof CURAP!=='undefined'?CURAP:''),
+    !!AIRLINE[code]||(!!_alName&&[code,opCode,_fp,_feedCode].indexOf(_alName.toUpperCase())<0),list))return null;
   let op=(here.airline&&here.airline.iata&&here.airline.iata.toUpperCase()!==code)?(here.airline.name||''):'';
   if(!op&&opCode!==code) op=REGIONAL_OP[opCode]||'';
   if(!op) op=inferOperator(code,num);
@@ -1941,18 +2094,32 @@ function adbToCard(f,dir,aheadMs){
   const depU=(dep.scheduledTime&&dep.scheduledTime.utc)||'', arrU=(arr.scheduledTime&&arr.scheduledTime.utc)||'';
   let durMin=0;
   if(depU&&arrU){const d=(new Date(arrU.replace(' ','T'))-new Date(depU.replace(' ','T')))/60000; if(d>0&&d<24*60)durMin=Math.round(d);}
+  // SEVERAL STOPS IN ONE CODE FIELD, read as the boards read it (fids-core.js
+  // mapADB, v24196): Ottawa sends a Canadian North flight with YVP,YFB in its
+  // IATA field and Kuujjuaq,Iqaluit as its name. The card took the whole
+  // field: it printed 'Kuujjuaq,iqaluit' with no weather, where the board
+  // printed Kuujjuaq. The first code is the card's code, its weather and the
+  // code noted as sent. The card keeps every stop in the field's order
+  // (stops) and names them all where it names its place (cardPlace), as the
+  // boards flip them. Never after Via: Via names the stops before a place,
+  // and on a departure these come after the first (YFB,YRT,YZF is a flight
+  // to Iqaluit, Rankin Inlet and Yellowknife). The field's name, a list, is
+  // no name of one place.
+  const _stops=String((other.airport&&other.airport.iata)||'').indexOf(',')<0?[]
+    :String(other.airport.iata).split(',').map(s=>s.trim().toUpperCase()).filter(s=>/^[A-Z]{3}$/.test(s));
   // (a code the feed did not send, cut from its ICAO code below, takes no
-  // name from the table of the Americas; a code it sent is noted as its own
+  // name from the table of places; a code it sent is noted as its own
   // and outranks that; the card that was cut carries it, cityCut: placeOf)
   const cityCut=!!(other.airport&&!other.airport.iata&&other.airport.icao);
   if(cityCut)_CODE_CUT[String(other.airport.icao).slice(1).toUpperCase()]=1;
-  else if(typeof _CODE_SENT!=='undefined'&&other.airport&&other.airport.iata)_CODE_SENT[String(other.airport.iata).trim().toUpperCase()]=1;
+  else if(typeof _CODE_SENT!=='undefined'&&other.airport&&other.airport.iata)_CODE_SENT[_stops.length?_stops[0]:String(other.airport.iata).trim().toUpperCase()]=1;
   return{
     airline:code, flight:num, dir:dir,
-    cityIata:(((other.airport&&(other.airport.iata||(other.airport.icao||'').slice(1)))||'')).toUpperCase(), cityCut:cityCut,
+    cityIata:(_stops.length?_stops[0]:((other.airport&&(other.airport.iata||(other.airport.icao||'').slice(1)))||'')).toUpperCase(), cityCut:cityCut,
+    stops:_stops.length>1?_stops:null,
     // v23232 — the feed's own airport name backs the CITY map, so a code the
     // map lacks shows its real place name instead of a bare code or "—".
-    cityName:(other.airport&&(other.airport.municipalityName||other.airport.shortName||other.airport.name))||'',
+    cityName:_stops.length?'':((other.airport&&(other.airport.municipalityName||other.airport.shortName||other.airport.name))||''),
     schedTime:adbHHMM(here.scheduledTime&&here.scheduledTime.local),
     // v24043 — the airport's own date for the row (the list marks where the day
     // changes), and the feed's own airline name (a fuller spelling of the
@@ -2019,14 +2186,17 @@ async function fetchDir(dir,ap){
               byKey[_rawKey(cf)]=cf;
             }
           }
-          for(let i=0;i<raw.length;i++){ const k=_rawKey(raw[i]); if(byKey[k]) raw[i]=byKey[k]; }
+          // BD 61 — a row that carries our own touchdown (_liveDown) is kept:
+          // the webhook record would replace the whole row and lose it.
+          // v24216 — and so is one that carries our own takeoff (_liveUp).
+          for(let i=0;i<raw.length;i++){ const k=_rawKey(raw[i]); if(byKey[k]&&!raw[i]._liveDown&&!raw[i]._liveUp) raw[i]=byKey[k]; }
         }
       }
     }catch(e){}
   }
   // Map → drop stale departed/arrived → dedupe → sort.
   const _aheadMs=claimAheadMs(raw,dir);   // v24107
-  let all=raw.map(x=>adbToCard(x,dir,_aheadMs)).filter(f=>f&&f.flight&&f.schedTime);
+  let all=raw.map(x=>adbToCard(x,dir,_aheadMs,ap,raw)).filter(f=>f&&f.flight&&f.schedTime);
   // a feed that wrote no local date: the date of its UTC time at the airport
   for(const f of all){ if(!f.schedDate&&f._ts&&TZ[ap]) f.schedDate=adbFmt(new Date(f._ts),TZ[ap]).slice(0,10); }
   // v24044 — a far end the feed named without its code: the code from the
@@ -2343,8 +2513,8 @@ async function loadBrand(code){
 }
 // An airport the picker does not list (a link to one with no feed of ours)
 // is still shown as itself, with no live data — never as Moncton
-// (named as the header names it, through placeOf: a place of the Americas
-// the app's own list does not name read as its bare code here, 'RIH', under
+// (named as the header names it, through placeOf: a place the app's own
+// list does not name read as its bare code here, 'RIH', under
 // a header that read 'Río Hato')
 function ensureOption(code){
   const sel=document.getElementById('apSelect');
@@ -2419,7 +2589,7 @@ function openFlight(i){
   const aci=ACI[key]||null, acRaw=f.aircraft||(aci&&aci.type)||'', reg=f.reg||(aci&&aci.reg)||'';
   // the far end's real code, for the weather lookups only (what is printed
   // goes through dispIata)
-  const oc=String(f.cityIata||'');
+  const oc=String(wxCodeOf(f)||'');
   if(!acRaw&&!cx)acKick(f);
   const opLine=!!(f.operatedBy&&f.operatedBy.toUpperCase()!==name.toUpperCase()&&f.operatedBy.toUpperCase()!==String(AIRLINE[f.airline]||'').toUpperCase());
   function cell(k,v,o){o=o||{};
@@ -2444,8 +2614,8 @@ function openFlight(i){
     +(reg?'<div class="sub">'+esc(T('reg'))+' '+esc(reg)+'</div>':'')+'</div></div>'):'';
   // Route endpoints: for an arrival, origin → here; for a departure, here → destination.
   const epHere='<div class="ep"><div class="code">'+esc(dispIata(CURAP))+'</div><div class="city">'+placeHtml(placeOf(CURAP))+'</div></div>';
-  const epOther='<div class="ep"><div class="code">'+esc(dispIata(f.cityIata||''))+'</div><div class="city">'+placeHtml(placeOf(f.cityIata,f.cityName,f.cityCut===true))+'</div>'
-    +(WX_ON?'<span class="wx ep-wx" data-wx="'+esc(oc)+'">'+(wxTemp(f.cityIata)?'<bdi>'+esc(wxTemp(f.cityIata))+'</bdi>':'')+'</span>':'')+'</div>';
+  const epOther='<div class="ep"><div class="code">'+esc(dispIata(f.cityIata||''))+'</div><div class="city">'+placeHtml(cardPlace(f))+'</div>'
+    +(WX_ON?'<span class="wx ep-wx" data-wx="'+esc(oc)+'">'+(wxTemp(oc)?'<bdi>'+esc(wxTemp(oc))+'</bdi>':'')+'</span>':'')+'</div>';
   const when=f.schedDate?dayLabel(f.schedDate):'';
   document.getElementById('detailBody').innerHTML=
     '<div class="dt-hero" style="--hero:'+esc(hc.bg)+';--hero-ink:'+esc(hc.ink)+(hc.night?';--hero-n:'+esc(hc.night)+';--hero-ink-n:#ffffff':'')+'">'+heroBrand(f.airline,name,hc.light,[hc.bg].concat(hc.night?[hc.night]:[]))
@@ -2458,8 +2628,8 @@ function openFlight(i){
     +(cx?'<div class="dt-cx">'+esc(capFirst(s.t))+'</div>'+(when?'<div class="dt-status"><span class="when">'+esc(when)+'</span></div>':'')
         :'<div class="dt-status"><span class="st '+s.c+'"><span class="d"></span>'+esc(capFirst(s.t))+'</span>'+(when?'<span class="when">'+esc(when)+'</span>':'')+'</div>')
     +'<div class="dt-grid">'+cells+'</div>'+plane
-    +'<div class="dt-credit" data-wxc="'+esc(oc)+'">'+(WX_ON&&wxTemp(f.cityIata)?esc(BoardStrings.bs('wxCredit',langRes())):'')+'</div>';
-  if(WX_ON&&f.cityIata)wxKick([f.cityIata]);
+    +'<div class="dt-credit" data-wxc="'+esc(oc)+'">'+(WX_ON&&wxTemp(oc)?esc(BoardStrings.bs('wxCredit',langRes())):'')+'</div>';
+  if(WX_ON&&oc)wxKick([oc]);
   const d=document.getElementById('detail'), wasOpen=d.classList.contains('show');
   if(!wasOpen)d.scrollTop=0;
   d.classList.add('show');d.setAttribute('aria-hidden','false');
@@ -2478,7 +2648,20 @@ function closeFlight(fromHistory){
 // area, each with its logo on the cream column where an official one reads
 // there, its address, a button that calls it and one for its website. The
 // lists and their rules are js/hotel-list-card.js; the words are the store's.
-let HL_CITY='',HL_AREA='';
+// v24176 — a city WITHOUT a checked list (the scan code of its "Hotels in
+// {CITY}" card on a gate) opens a page of big buttons instead: a search in
+// Google Maps, and on an Apple device (an iPhone, an iPad, a Mac) one in
+// Apple Maps (HotelListCard.mapLinks, which names the documentation of each
+// form), for the city the app has a name for. Elsewhere Apple's link opens
+// its map on the web, which is not promised to every phone's browser, so an
+// Android phone is offered Google's alone. The search is the page's own
+// heading in the phone's language, its city with where it is (&in= of the
+// scan code, the board's tables: 'Sydney, NS, Canada', so Google, which
+// takes no point, never searches the other Sydney; HotelListCard.searchPlace);
+// Apple's is asked around the city's airport too (js/airport-coords.js, the
+// point the app has for every city: the boards' table of city centres is
+// not loaded here).
+let HL_CITY='',HL_AREA='',HL_FIND=false,HL_WHERE='';
 function hlIco(k){const s=(window.HotelListCard&&HotelListCard.ICON&&HotelListCard.ICON[k])||'';return s?'<i class="hl-ico">'+s+'</i>':'';}
 const HL_GLOBE='<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"/></svg>';
 // tel: digits only, a North American number with its country code
@@ -2493,6 +2676,7 @@ function renderHotels(){
   const cityName=placeOf(city).c;
   const ttl=document.getElementById('hlTtl');
   if(ttl)ttl.textContent=BS?BS.fmt('hotelsInCity',L,{CITY:cityName},true):'';
+  if(HL_FIND){body.innerHTML=hlFindHtml(city,cityName,L,HL_WHERE);return;}
   if(!doc){body.innerHTML='<div class="empty"><div class="p">'+esc(BS?BS.bs('appLoading',L):'')+'</div></div>';return;}
   const tz=(AIRPORTS[city]&&AIRPORTS[city].tz)||'';
   const cards=H.cards(doc,null,tz);
@@ -2524,10 +2708,37 @@ function renderHotels(){
   html+='<div class="hl-foot">'+marks+(osm?'<div class="hl-cred">'+esc(BS.bs('credOsmLine',L))+'</div>':'')+'</div>';
   body.innerHTML=html;
 }
-function openHotels(city,area){
+// The map searches of a city without a list: big buttons, each opening its
+// map in a new tab (the phone hands it to its Maps app); Apple's on an Apple
+// device only (an iPad asking for the desktop site says Macintosh)
+function hlFindHtml(city,cityName,L,where){
+  const BS=window.BoardStrings,H=window.HotelListCard; if(!BS||!H)return '';
+  const p=window.AIRPORT_COORDS&&AIRPORT_COORDS[city];
+  const m=H.mapLinks(BS.fmt('hotelsInCity',L,{CITY:H.searchPlace(cityName,where,L)},true),p?{lat:p[0],lng:p[1]}:null);
+  const apple=/iPhone|iPad|iPod|Macintosh/.test(String((window.navigator&&window.navigator.userAgent)||''));
+  const btn=function(u,k){return u?'<a class="hl-map" href="'+esc(u)+'" target="_blank" rel="noopener">'+hlIco('pin')+'<span>'+esc(BS.bs(k,L))+'</span></a>':'';};
+  return '<section class="hl-find">'+btn(m.google,'hotelsMapGoogle')+(apple?btn(m.apple,'hotelsMapApple'):'')+'</section>';
+}
+// A city the app has a name for, without a checked list; where it is: the
+// scan code's (&in=, 'CA-NS'), else the country of one of the app's own
+// airports (AIRPORTS r, Canada or the United States)
+function openHotelSearch(c,where){
+  const nm=placeOf(c).c;
+  if(!/^[A-Z0-9]{3}$/.test(c)||!nm||nm===c||nm==='—')return;
+  const w=String(where||'').toUpperCase(),own=AIRPORTS[c]&&/^(CA|US)$/.test(AIRPORTS[c].r)?AIRPORTS[c].r:'';
+  HL_CITY=c; HL_AREA=''; HL_FIND=true; HL_WHERE=/^[A-Z]{2}(-[A-Z]{2})?$/.test(w)?w:own;
+  const d=document.getElementById('hotels'),wasOpen=d.classList.contains('show');
+  renderHotels();
+  d.classList.add('show');d.setAttribute('aria-hidden','false');
+  if(!wasOpen){try{history.pushState({appHotels:1},'');}catch(e){}}
+  // the point Apple's search is asked around arrives with the airports' positions
+  _coords().then(function(){if(HL_CITY===c&&HL_FIND)renderHotels();});
+}
+function openHotels(city,area,where){
   const H=window.HotelListCard; if(!H)return;
-  const c=String(city||'').toUpperCase(); if(H.CITIES.indexOf(c)<0)return;
-  HL_CITY=c; HL_AREA=H.AREAS.indexOf(String(area||''))>=0?String(area):'';
+  const c=String(city||'').toUpperCase();
+  if(H.CITIES.indexOf(c)<0){openHotelSearch(c,where);return;}
+  HL_CITY=c; HL_FIND=false; HL_WHERE=''; HL_AREA=H.AREAS.indexOf(String(area||''))>=0?String(area):'';
   const d=document.getElementById('hotels'),wasOpen=d.classList.contains('show');
   renderHotels();
   d.classList.add('show');d.setAttribute('aria-hidden','false');
@@ -2540,7 +2751,7 @@ function openHotels(city,area){
 }
 function closeHotels(fromHistory){
   const d=document.getElementById('hotels'); if(!d||!d.classList.contains('show'))return;
-  d.classList.remove('show');d.setAttribute('aria-hidden','true');HL_CITY='';
+  d.classList.remove('show');d.setAttribute('aria-hidden','true');HL_CITY='';HL_FIND=false;HL_WHERE='';
   if(!fromHistory){try{if(history.state&&history.state.appHotels)history.back();}catch(e){}}
 }
 window.addEventListener('popstate',function(){closeFlight(true);closeHotels(true);});
@@ -2677,7 +2888,7 @@ let BOOT_GATE='';
   }catch(e){ap='YQM';}
   setAirport(ap||'YQM',true);
   // the scan code of a hotel card: the list of that city, at that card's area
-  try{const q=new URLSearchParams(location.search),hl=(q.get('hotels')||'').toUpperCase();if(hl)openHotels(hl,q.get('area')||'');}catch(e){}
+  try{const q=new URLSearchParams(location.search),hl=(q.get('hotels')||'').toUpperCase();if(hl)openHotels(hl,q.get('area')||'',q.get('in')||'');}catch(e){}
 })();
 // Refresh the list (every 3 min), holding the reader's place; the clock every 15 s.
 setInterval(()=>{ refresh(); },180000);

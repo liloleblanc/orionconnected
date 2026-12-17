@@ -40,6 +40,13 @@ Secrets (persist across deploys, never in config):
 `JWT_SECRET`, `SEED_ADMIN_PASSWORD`, `ADB_KEY`, `ADB_WEBHOOK_SECRET`,
 `AEROAPI_KEY`, `ACCOR_KEY`, `NINJAS_KEY`, `MCO_FEED_KEY`.
 
+`JWT_SECRET` signs every session. Since v24200 the worker refuses to sign in,
+and refuses every token, when it is missing or blank, and logs a warning when
+it is shorter than 32 characters. Make it a random value of 32 characters or
+more; replacing it signs everyone out once (a signed-in board signs out and
+opens its login dialog at its next save from the menu). Once the live secret
+is that long, the floor can be raised in the worker.
+
 > ⚠️ The comment at the top of `fids-proxy.js` lists `FIDS_AIRPORT_CONFIG` and
 > `FIDS_MEDIA` — **neither exists**; the code never touches them. It also omits
 > `FIDS_LIVE_FLIGHTS`, which it does use. Deploying from that comment binds two

@@ -1,0 +1,147 @@
+#!/usr/bin/python3 -I
+"""Runs before readsb at every start of fids-receiver (its ExecStartPre), and
+after every stop (its ExecStopPost, with --stopped).
+
+Why: when the USB link to the stick drops for a moment (the hub chip in a long
+active extension resets, and the stick is back on the bus within a second),
+readsb ends at once and systemd starts it again. A fixed pause of 30 seconds
+left the map without planes for half a minute every time. The pause now
+depends on what happened before:
+
+* The last run lasted a minute or more (the usual drop): start at once, as
+  soon as the stick is on the USB bus again.
+* The last run ended by itself within a minute of its start (a stick that
+  refuses to open, a driver holding it): wait until 30 seconds have passed
+  since that start, so a stick that keeps failing is still tried twice a
+  minute and the log stays small, as before.
+* No stick on the USB bus: wait for it, quietly, for up to a minute, then say
+  so in one line and let readsb try (it ends at once without a stick);
+  systemd starts it again a few seconds later. An unplugged stick is tried
+  about once a minute.
+
+The time of the last start is kept in the cache folder of the unit
+(CacheDirectory), which only this unit reads and which outlives a restart.
+Not in /run/fids-receiver: keeping that folder across restarts would make
+systemd move it where fids-rx-push can no longer read it. A stop or restart
+that someone asked for (the run ends with SERVICE_RESULT=success) clears the
+time, so it never makes the next start wait.
+
+Reads only local files and writes one. Asks no network. Never fails a start:
+the unit also runs it with a dash, so even a program that cannot run at all
+lets readsb start.
+
+Usage: fids-receiver-wait [start-time-file] [usb-devices-folder]
+       fids-receiver-wait --stopped [start-time-file]
+"""
+import os, sys, time
+
+ARGS = [a for a in sys.argv[1:] if a != "--stopped"]
+STOPPED = "--stopped" in sys.argv[1:]
+STICK = ("0bda", "2838")
+STAMP = ARGS[0] if len(ARGS) > 0 else "/var/cache/fids-receiver/started"
+USB = ARGS[1] if len(ARGS) > 1 else "/sys/bus/usb/devices"
+
+SHORT = 60      # a run that ended sooner than this after its start did not hold
+SPACING = 30    # seconds from one start to the next after such a run
+WAIT = 60       # seconds to wait for a stick that is not on the USB bus
+SETTLE = 2      # after a stick comes back: time for udev to set its permissions
+
+# For the tests: sleeps are written to this file instead of slept, and the
+# clock moves on by as much.
+FAKE_SLEEP = os.environ.get("FIDS_RX_FAKE_SLEEP")
+_slept = 0.0
+
+
+def clock():
+    return time.time() + _slept
+
+
+def sleep(s):
+    global _slept
+    if FAKE_SLEEP:
+        with open(FAKE_SLEEP, "a", encoding="utf-8") as f:
+            f.write("%g\n" % s)
+        _slept += s
+    else:
+        time.sleep(s)
+
+
+def stick_present():
+    try:
+        names = os.listdir(USB)
+    except OSError:
+        return False
+    for n in names:
+        d = os.path.join(USB, n)
+        try:
+            with open(os.path.join(d, "idVendor"), encoding="ascii") as f:
+                v = f.read().strip()
+            with open(os.path.join(d, "idProduct"), encoding="ascii") as f:
+                p = f.read().strip()
+        except (OSError, ValueError):
+            continue
+        if (v, p) == STICK:
+            return True
+    return False
+
+
+def last_start():
+    try:
+        with open(STAMP, encoding="ascii") as f:
+            t = float(f.read().strip())
+    except (OSError, ValueError):
+        return None
+    return t if t == t and t not in (float("inf"), float("-inf")) else None
+
+
+def stopped():
+    """ExecStopPost: a stop that someone asked for forgets the last start."""
+    if os.environ.get("SERVICE_RESULT") == "success":
+        try:
+            os.unlink(STAMP)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            print("Could not clear the time of the last start (%s)." % e.strerror)
+    return 0
+
+
+def main():
+    last = last_start()
+    since = None if last is None else clock() - last
+    # since < 0: the clock was set back; nothing is known about the last run.
+    if since is not None and 0 <= since < SHORT and SPACING - since >= 1:
+        pause = int(SPACING - since + 0.999)
+        print("The last start was %d s ago and did not hold; waiting %d s before the next." % (since, pause))
+        sleep(pause)
+    waited = 0
+    while not stick_present():
+        if waited >= WAIT:
+            print("No ADS-B stick (USB id %s:%s) on the USB bus for %d s; readsb tries anyway." % (STICK + (WAIT,)))
+            return 0
+        sleep(1)
+        waited += 1
+    if waited:
+        print("The stick is on the USB bus again after %d s." % waited)
+        sleep(SETTLE)
+    try:
+        tmp = STAMP + ".new"
+        with open(tmp, "w", encoding="ascii") as f:
+            f.write("%.3f\n" % clock())
+        os.replace(tmp, STAMP)
+    except OSError as e:
+        print("Could not keep the time of this start (%s); the next start will not be spaced." % e.strerror)
+    return 0
+
+
+if __name__ == "__main__":
+    # This must never keep readsb from starting: anything unexpected here lets
+    # readsb start as it did before this program existed.
+    try:
+        # Each line reaches the journal when it is said, not at the end.
+        sys.stdout.reconfigure(line_buffering=True)
+        code = stopped() if STOPPED else main()
+    except Exception as e:  # noqa: BLE001
+        print("fids-receiver-wait failed (%s: %s); starting readsb anyway." % (type(e).__name__, e))
+        code = 0
+    sys.exit(code)

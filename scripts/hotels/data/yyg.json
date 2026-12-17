@@ -442,8 +442,13 @@
     "evidence": "Charlottetown Airport ground-transportation page: \"At this time, there are no operating hotel shuttles.\"",
     "checked": "2026-11-16"
    },
-   "logo": null,
-   "logo_missing": "The only official file (sonesta.com footer, white) now answers 404.",
+   "logo": {
+    "file": "/logos/hotels/list/canadas-best-value-inn.png",
+    "opaque": false,
+    "source": "https://franchise.sonesta.com/wp-content/uploads/2023/03/CanadasBestValueInn_BySonesta_Logo_FullColor_RGB-1.png",
+    "origin": "chain site: franchise.sonesta.com, the Canadas Best Value Inn brand page (Sonesta)"
+   },
+   "logo_missing": null,
    "listed": true,
    "not_listed_reason": null,
    "verified": {
@@ -555,8 +560,13 @@
     "evidence": "Charlottetown Airport ground-transportation page: \"At this time, there are no operating hotel shuttles.\"",
     "checked": "2026-11-16"
    },
-   "logo": null,
-   "logo_missing": "No official logo (only a photo-like tile).",
+   "logo": {
+    "file": "/logos/hotels/list/banbridge-inn.svg",
+    "opaque": false,
+    "source": "https://www.banbridgeinn.com/",
+    "origin": "drawing of the inn’s own logo, supplied 21 Nov 2026"
+   },
+   "logo_missing": null,
    "listed": true,
    "not_listed_reason": null,
    "verified": {
@@ -1115,8 +1125,14 @@
     "evidence": "Charlottetown Airport ground-transportation page: \"At this time, there are no operating hotel shuttles.\"",
     "checked": "2026-11-16"
    },
-   "logo": null,
-   "logo_missing": "White-lettering files only: nothing reads on the cream column.",
+   "logo": {
+    "file": "/logos/hotels/list/hotel-on-pownal.png",
+    "opaque": false,
+    "source": "https://thehotelonpownal.com/wp-content/uploads/2021/08/thop-logo.png",
+    "origin": "one-colour version of the hotel’s own logo (its HP monogram in black on a white panel over white lettering): the lettering switched to the monogram’s near-black #231F20 and the white panel taken away, shapes unchanged, 21 Nov 2026",
+    "trim": "inset(8.5% 0% 8.5% 0.3%)"
+   },
+   "logo_missing": null,
    "listed": true,
    "not_listed_reason": null,
    "verified": {
@@ -1672,8 +1688,13 @@
     "evidence": "Charlottetown Airport ground-transportation page: \"At this time, there are no operating hotel shuttles.\"",
     "checked": "2026-11-16"
    },
-   "logo": null,
-   "logo_missing": "No official file that reads on the cream column.",
+   "logo": {
+    "file": "/logos/hotels/list/prince-street-suites.svg",
+    "opaque": false,
+    "source": "https://www.princestreetsuites.ca/",
+    "origin": "the hotel’s name typeset in the card face (the hotel publishes no logo), 21 Nov 2026"
+   },
+   "logo_missing": null,
    "listed": true,
    "not_listed_reason": null,
    "verified": {
@@ -1780,8 +1801,15 @@
     "evidence": "Charlottetown Airport ground-transportation page: \"At this time, there are no operating hotel shuttles.\"",
     "checked": "2026-11-16"
    },
-   "logo": null,
-   "logo_missing": "No official file that reads on the cream column.",
+   "logo": {
+    "file": "/logos/hotels/list/suites-of-euston.png",
+    "opaque": false,
+    "fill": true,
+    "source": "https://book.suitesofeuston.ca/cdn/shop/files/IMG_9488_430x_webp.png?v=1744899801",
+    "origin": "official site: the header logo of the hotel’s own booking site (book.suitesofeuston.ca, linked from suitesofeuston.ca)",
+    "trim": "inset(1.6% 10.9% 1.6% 12.3%)"
+   },
+   "logo_missing": null,
    "listed": true,
    "not_listed_reason": null,
    "verified": {
@@ -3034,8 +3062,15 @@
     "evidence": "Charlottetown Airport ground-transportation page: \"At this time, there are no operating hotel shuttles.\"",
     "checked": "2026-11-16"
    },
-   "logo": null,
-   "logo_missing": "No official file that reads on the cream column.",
+   "logo": {
+    "file": "/logos/hotels/list/rodd-crowbush.svg",
+    "opaque": false,
+    "fill": true,
+    "source": "https://image-tc.galaxy.tf/wisvg-722o9w32rx60tnlh7dggb03hc/official-logo-of-rodd-crowbush-golf-beach-resort.svg",
+    "origin": "official site: roddvacations.com (the resort logo, on the site image host, as the other Rodd marks)",
+    "trim": "inset(10.1% 0% 10% 0%)"
+   },
+   "logo_missing": null,
    "listed": true,
    "not_listed_reason": null,
    "verified": {
@@ -3156,8 +3191,13 @@
     "evidence": "Charlottetown Airport ground-transportation page: \"At this time, there are no operating hotel shuttles.\"",
     "checked": "2026-11-16"
    },
-   "logo": null,
-   "logo_missing": "No official file that reads on the cream column.",
+   "logo": {
+    "file": "/logos/hotels/list/stanley-bridge-resort.png",
+    "opaque": false,
+    "source": "https://stanleybridgeresort.com/wp-content/uploads/2018/04/web-logo.png",
+    "origin": "official site: stanleybridgeresort.com"
+   },
+   "logo_missing": null,
    "listed": true,
    "not_listed_reason": null,
    "verified": {
@@ -3274,8 +3314,14 @@
     "evidence": "Charlottetown Airport ground-transportation page: \"At this time, there are no operating hotel shuttles.\"",
     "checked": "2026-11-16"
    },
-   "logo": null,
-   "logo_missing": "No official file that reads on the cream column.",
+   "logo": {
+    "file": "/logos/hotels/list/rodd-brudenell.svg",
+    "opaque": false,
+    "source": "https://image-tc.galaxy.tf/wisvg-cgi2rvjmsu36aefx21zb7ibjz/official-logo-of-rodd-brudenell-river-resort.svg",
+    "origin": "official site: roddvacations.com (the resort logo, on the site image host, as the other Rodd marks)",
+    "trim": "inset(10% 0% 10% 0%)"
+   },
+   "logo_missing": null,
    "listed": true,
    "not_listed_reason": null,
    "verified": {
@@ -3392,8 +3438,14 @@
     "evidence": "Charlottetown Airport ground-transportation page: \"At this time, there are no operating hotel shuttles.\"",
     "checked": "2026-11-16"
    },
-   "logo": null,
-   "logo_missing": "No official file that reads on the cream column.",
+   "logo": {
+    "file": "/logos/hotels/list/mysa.png",
+    "opaque": false,
+    "source": "https://mysanordicspa.com/wp-content/uploads/2021/11/logo-lg.png",
+    "origin": "official site: mysanordicspa.com",
+    "trim": "inset(6.2% 7.8% 6.2% 10.8%)"
+   },
+   "logo_missing": null,
    "listed": true,
    "not_listed_reason": null,
    "verified": {
@@ -3514,8 +3566,14 @@
     "evidence": "Charlottetown Airport ground-transportation page: \"At this time, there are no operating hotel shuttles.\"",
     "checked": "2026-11-16"
    },
-   "logo": null,
-   "logo_missing": "No official file that reads on the cream column.",
+   "logo": {
+    "file": "/logos/hotels/list/inn-at-bay-fortune.png",
+    "opaque": false,
+    "source": "https://innatbayfortune.com/wp-content/uploads/2019/03/IABF-logo-wide.png",
+    "origin": "official site: innatbayfortune.com",
+    "trim": "inset(1.9% 0.5% 1.9% 0.5%)"
+   },
+   "logo_missing": null,
    "listed": true,
    "not_listed_reason": null,
    "verified": {
@@ -3631,8 +3689,15 @@
     "evidence": "Charlottetown Airport ground-transportation page: \"At this time, there are no operating hotel shuttles.\"",
     "checked": "2026-11-16"
    },
-   "logo": null,
-   "logo_missing": "No official file that reads on the cream column.",
+   "logo": {
+    "file": "/logos/hotels/list/mill-river.svg",
+    "opaque": false,
+    "fill": true,
+    "source": "https://millriver.ca/wp-content/uploads/2022/04/MillRiver-1.svg",
+    "origin": "official site: millriver.ca",
+    "trim": "inset(5.2% 7.1% 10.2% 6.8%)"
+   },
+   "logo_missing": null,
    "listed": true,
    "not_listed_reason": null,
    "verified": {

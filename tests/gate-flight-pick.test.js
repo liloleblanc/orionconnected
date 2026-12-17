@@ -84,12 +84,13 @@ function runUpdateSubScreens({ dep, search = '', inRotator = false, now }) {
   const CITY = { YUL: 'Montréal', YYZ: 'Toronto', YOW: 'Ottawa' };
   const body = 'let subScreenVal = ""; const subSelForTest = document.getElementById("subScreenSel");\n'
     + [fnSource('_fidsSafeSub'), fnSource('_fidsPinnedSub'), fnSource('_gateWalkActive'), chain(),
-      'function _cityForIata(c) { return CITY[c] || c; }', fnSource('updateSubScreens'), 'updateSubScreens();',
+      'function _cityForIata(c) { return CITY[c] || c; }', fnSource('fidsBarSubName'), fnSource('updateSubScreens'), 'updateSubScreens();',
       'return { chosen: subScreenVal, options: subSelForTest.options.map(function (o) { return [o.value, o.textContent]; }) };'].join('\n');
-  const fn = new Function('document', 'URLSearchParams', 'Date', 'screenType', 'data', 'window', 'CITY', body);
+  // v24200 (review) — GATE x is a store word in the lead language of the board (fidsBarSubName)
+  const fn = new Function('document', 'URLSearchParams', 'Date', 'screenType', 'data', 'window', 'CITY', 'BoardStrings', body);
   const realNow = Date.now;
   Date.now = () => now;
-  try { return fn(doc, URLSearchParams, Date, 'gate', { dep, arr: [] }, win, CITY); } finally { Date.now = realNow; }
+  try { return fn(doc, URLSearchParams, Date, 'gate', { dep, arr: [] }, win, CITY, require('../fids-current/js/board-strings.js')); } finally { Date.now = realNow; }
 }
 
 const MIN = 60000;

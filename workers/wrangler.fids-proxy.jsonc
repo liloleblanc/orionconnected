@@ -14,7 +14,9 @@
   // ADB_WEBHOOK_SECRET, AEROAPI_KEY, ACCOR_KEY, NINJAS_KEY, MCO_FEED_KEY,
   // VECTEEZY_TOKEN and VECTEEZY_ACCOUNT_ID are Worker secrets, and so are
   // OPENSKY_CLIENT_ID, OPENSKY_CLIENT_SECRET and OSKY_RELAY_IPV4 (the OpenSky
-  // client and the relay server's pinned address; see the vars below). They
+  // client and the relay server's pinned address; see the vars below), and
+  // WINGBITS_KEY (the Wingbits trial key, read only by the private Moncton
+  // sample on the one-minute trigger; see the triggers below). They
   // persist across deploys and must never be committed. The two VECTEEZY_* secrets are
   // optional — without them /api/vecteezy/* answers 503 and the rest of the
   // worker is unaffected. (A VECTEEZY_RAPIDAPI_KEY secret may linger from a
@@ -152,32 +154,52 @@
     // and how often the relay asks each of their boxes, in seconds (30..120),
     // once the relay runs the code that takes it (oskyRefreshS): three boxes
     // every 30 s is 8,640 calls a day, inside the relay 12,000
-    "OSKY_FOCUS_REFRESH_S": "30"
+    "OSKY_FOCUS_REFRESH_S": "30",
+    // ── WINGBITS TRIAL (wingbitsTestCron in fids-proxy.js) ─────────────────
+    // The private Moncton side-by-side test stops by itself at this time, the
+    // end of the 30-day Starter trial (midnight Atlantic, 6 Jan 2027). A
+    // missing or unreadable date is a stop.
+    "WINGBITS_TEST_UNTIL": "2027-01-06T04:00:00Z",
+    // Wingbits requests a UTC day, claimed before each call. The worker never
+    // goes above 640 whatever this says (640 x 31 = 19,840, inside the
+    // Starter plan 20,000 a month); missing or unreadable is 0, no calls.
+    "WINGBITS_DAILY_CAP": "550"
   },
 
-  // ── CRON REMOVED 2026-09-10 ─────────────────────────────────────────────
-  // It used to read "17 5,17 * * *" — 05:17 and 17:17 UTC daily. Its ONLY job
-  // was AeroDataBox work: top up flight-alert credits by BUYING them out of
-  // the plan's API units (1:1), and check webhook subscription status.
+  // ── THE ONE SCHEDULE: THE PRIVATE WINGBITS SAMPLE, EVERY MINUTE ─────────
+  // Added 2026-12-07. Its ONLY job is wingbitsTestCron in fids-proxy.js: in a
+  // minute when a Moncton arrival or departure is in its window, one request
+  // to the Wingbits radius endpoint (40 km around the field), logged with the
+  // FR24 answers the worker already stored, to private KV keys under
+  // wingbits-test/. Hard-capped by WINGBITS_DAILY_CAP (never above 640 a UTC
+  // day), stopped for the day by a 401, 402 or 403, paused by a 429, off
+  // without the WINGBITS_KEY secret, and off by itself after
+  // WINGBITS_TEST_UNTIL. It makes no Flightradar24 call and no cyqm.ca call.
+  // To end it sooner, set the crons list below to an empty list: wrangler
+  // deploy replaces the schedules only when the list is present, so a
+  // removed triggers key leaves the deployed schedule running.
   //
-  // Decision, 2026-09-10: RapidAPI is not an approved provider, on cost, and
-  // this spend was never authorised.
+  // HISTORY: THE CRON REMOVED 2026-09-10. A schedule of 05:17 and 17:17 UTC
+  // ran an AeroDataBox routine: it topped up flight-alert credits by BUYING
+  // them out of the plan API units (1:1), and checked webhook subscription
+  // status. RapidAPI is not an approved provider, on cost, and that spend was
+  // never authorised: it fired twice a day, unattended, and is the largest
+  // identified consumer of the monthly quota that later ran out and took
+  // aircraft type and registration off every board. It was added by a Claude
+  // session (49665d92, 2026-08-26), which read approval to USE that service
+  // as authorisation to BUY from it.
   //
-  // So this fired twice a day, unattended, spending on an unapproved provider,
-  // and is the largest identified consumer of the monthly quota that later ran
-  // out and took aircraft type + registration off every board with it. It was
-  // added by a Claude session (49665d92, 2026-08-26) on the strength of the
-  // owner approving USE of that service the day before — which is not
-  // authorisation to BUY from it.
+  // That routine is still in scheduled() and still unreachable: scheduled()
+  // calls the Wingbits sample and returns before it. tests/
+  // provider-ban.test.js fails if the return moves, if scheduled() calls
+  // anything else, if this list holds any other schedule, or if the board
+  // Worker config (the root wrangler.jsonc) schedules anything.
   //
-  // `scheduled()` in fids-proxy.js now returns immediately as well; the trigger
-  // is removed here so Cloudflare does not invoke it at all. tests/
-  // provider-ban.test.js fails if either protection is undone.
-  //
-  // DO NOT restore this trigger for RapidAPI. If flight-alert webhooks are
+  // DO NOT schedule anything for RapidAPI. If flight-alert webhooks are
   // wanted again, rebuild them on an approved provider (Flightradar24) with an
   // agreed spend cap first. See docs/FLIGHT-DATA-PROVIDERS.md.
   // ─────────────────────────────────────────────────────────────────────────
+  "triggers": { "crons": ["* * * * *"] },
 
   "observability": { "enabled": true }
 }
