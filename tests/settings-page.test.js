@@ -1,0 +1,1067 @@
+'use strict';
+
+// ═══════════════════════════════════════════════════════════════════════════
+// THE SETTINGS PAGE (settings-site/), a site of its own that asks the
+// flight-data Worker to change what every screen at an airport shows.
+//
+// Most cases here run the page itself, in a small stand-in for a browser,
+// against the REAL server code (workers/fids-proxy.js) over a store in memory.
+// So a case that says "only this field is sent" looks at the request the
+// server got, and one that says "saved" looks at what the server kept.
+// Nothing reaches the network, and the only sign-ins are made up per run.
+//
+// The rest hold the page to the server's and the boards' own source: every
+// value it offers is one they take, and the folder stays apart from the boards.
+// ═══════════════════════════════════════════════════════════════════════════
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.resolve(__dirname, '..');
+const SITE = path.join(ROOT, 'settings-site');
+const PUBLIC = path.join(SITE, 'public');
+const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
+const PAGE = read('settings-site', 'public', 'settings.js');
+const CSS = read('settings-site', 'public', 'settings.css');
+const HTML = read('settings-site', 'public', 'index.html');
+const HEADERS = read('settings-site', 'public', '_headers');
+const WORKER = read('workers', 'fids-proxy.js');
+const CORE = read('fids-current', 'js', 'fids-core.js');
+
+const make = (window) => {
+  // The file is a plain browser script: run it with this window, as a <script>
+  // would, and take what it hands to a test instead of starting by itself.
+  const module = { exports: {} };
+  new Function('window', 'module', PAGE)(window, module);
+  return module.exports;
+};
+
+// ── A SMALL STAND-IN FOR A BROWSER ────────────────────────────────────────
+class Node {
+  constructor(doc, tag) { this.ownerDocument = doc; this.tagName = tag; this.childNodes = []; this.parentNode = null; }
+  get firstChild() { return this.childNodes[0] || null; }
+  appendChild(n) { if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = this; this.childNodes.push(n); return n; }
+  removeChild(n) { const i = this.childNodes.indexOf(n); assert.notEqual(i, -1, 'removing a node that is not there'); this.childNodes.splice(i, 1); n.parentNode = null; return n; }
+  contains(n) { for (let x = n; x; x = x.parentNode) if (x === this) return true; return false; }
+  get textContent() { return this.childNodes.map((c) => c.textContent).join(''); }
+  set textContent(v) { this.childNodes.slice().forEach((c) => this.removeChild(c)); if (v !== '') this.appendChild(this.ownerDocument.createTextNode(v)); }
+}
+class Text extends Node {
+  constructor(doc, text) { super(doc, '#text'); this.data = text; }
+  get textContent() { return this.data; }
+  set textContent(v) { this.data = String(v); }
+}
+class Element extends Node {
+  constructor(doc, tag) {
+    super(doc, String(tag).toLowerCase());
+    this.attributes = new Map(); this.listeners = {}; this.hidden = false; this.disabled = false; this.checked = false;
+    this.style = { set: {}, setProperty: (k, v) => { this.style.set[k] = v; } };
+    this.classList = { toggle: () => {} };
+    this._value = '';
+  }
+  get id() { return this.attributes.get('id') || ''; }
+  get className() { return this.attributes.get('class') || ''; }
+  set className(v) { this.attributes.set('class', String(v)); }
+  get value() { return this._value; }
+  set value(v) { this._value = String(v); }
+  setAttribute(k, v) { this.attributes.set(k, String(v)); }
+  getAttribute(k) { return this.attributes.has(k) ? this.attributes.get(k) : null; }
+  removeAttribute(k) { this.attributes.delete(k); }
+  addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }
+  focus() { this.ownerDocument.activeElement = this; }
+  scrollIntoView() {}
+  // Writing markup is what a page must never do with a name from the server.
+  set innerHTML(v) { throw new Error('innerHTML was used: ' + v); }
+  set outerHTML(v) { throw new Error('outerHTML was used: ' + v); }
+  insertAdjacentHTML() { throw new Error('insertAdjacentHTML was used'); }
+}
+function* walk(n) { yield n; for (const c of n.childNodes) yield* walk(c); }
+
+function browser({ fetch, storage = {}, hash = '' }) {
+  const doc = new Node(null, '#document');
+  doc.ownerDocument = doc; doc.listeners = {}; doc.hidden = false; doc.title = '';
+  doc.addEventListener = (t, f) => { (doc.listeners[t] = doc.listeners[t] || []).push(f); };
+  doc.createElement = (t) => new Element(doc, t);
+  doc.createElementNS = (ns, t) => new Element(doc, t);
+  doc.createTextNode = (t) => new Text(doc, String(t));
+  doc.getElementById = (id) => { for (const n of walk(doc)) if (n instanceof Element && n.id === id) return n; return null; };
+  const body = doc.createElement('body'); doc.body = body; doc.activeElement = body; doc.appendChild(body);
+  for (const id of ['signin', 'app', 'layers', 'announcer']) { const d = doc.createElement('div'); d.setAttribute('id', id); body.appendChild(d); }
+  const store = new Map(Object.entries(storage));
+  const steps = [{ state: null, hash }]; let at = 0;
+  const listeners = {};
+  const fire = (t, e) => (listeners[t] || []).forEach((f) => f(e || {}));
+  const win = {
+    document: doc, setTimeout, clearTimeout, atob, scrollTo() {}, crypto: globalThis.crypto,
+    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); } },
+    get location() { return { hash: steps[at].hash }; },
+    history: {
+      get state() { return steps[at].state; },
+      pushState(s) { steps.splice(at + 1); steps.push({ state: s, hash: steps[at].hash }); at++; },
+      replaceState(s, t, url) { steps[at] = { state: s, hash: url || steps[at].hash }; },
+      back() { setTimeout(() => { if (at > 0) { at--; fire('popstate'); } else win.left = true; }, 0); }
+    },
+    addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); },
+    fetch, left: false
+  };
+  return { win, doc, store, fire, steps, where: () => at };
+}
+
+/** An event that starts at `node` and climbs, as a browser's does. */
+function send(node, type, extra = {}) {
+  const e = { type, target: node, defaultPrevented: false, stopped: false, preventDefault() { e.defaultPrevented = true; }, stopPropagation() { e.stopped = true; }, ...extra };
+  for (let n = node; n; n = n.parentNode) {
+    for (const f of (n.listeners && n.listeners[type]) || []) f(e);
+    if (e.stopped) break;
+  }
+  return e;
+}
+
+// ── THE REAL SERVER, OVER A STORE IN MEMORY ───────────────────────────────
+function memory() {
+  const m = new Map();
+  return {
+    m,
+    async get(k, o) { if (!m.has(k)) return null; const v = m.get(k); return (o === 'json' || (o && o.type === 'json')) ? JSON.parse(v) : v; },
+    async put(k, v) { m.set(k, String(v)); },
+    async delete(k) { m.delete(k); },
+    async list(o) { const p = (o && o.prefix) || ''; return { keys: [...m.keys()].filter((k) => k.startsWith(p)).map((name) => ({ name })), list_complete: true }; }
+  };
+}
+const NASTY = '<img src=x onerror=alert(1)>';
+const COLOURS = { accent: '#010203', hdr: '#040506', hdrText: '#ffd200', bg: '#002b7f', rowOdd: '#0b3c9b', rowEven: '#1a4fb5', text: '#ffffff' };
+
+async function server(password) {
+  const { default: worker } = await import(path.join(ROOT, 'workers', 'fids-proxy.js'));
+  const { addresses } = make({});
+  const person = (role, displayName) => {
+    const salt = crypto.randomBytes(16);
+    const hash = crypto.pbkdf2Sync(password, salt, 1000, 32, 'sha256');
+    return JSON.stringify({ password: { alg: 'pbkdf2-sha256', salt: salt.toString('base64'), iterations: 1000, hash: hash.toString('base64') }, role, displayName, createdAt: '2026-01-01T00:00:00.000Z' });
+  };
+  const files = new Map();
+  const env = {
+    FIDS_USERS: memory(), FIDS_LIVE_FLIGHTS: memory(), CITY_BG_CACHE: memory(), JWT_SECRET: crypto.randomBytes(24).toString('hex'),
+    FIDS_ASSETS: { async put(k, b) { files.set(k, b); }, async delete(k) { files.delete(k); } }
+  };
+  const put = (k, v) => env.FIDS_USERS.m.set(k, typeof v === 'string' ? v : JSON.stringify(v));
+  const pic = (n) => addresses.PICTURES + 'media-library/' + n;
+  put('user:admin', person('admin', 'Admin ' + NASTY)); put('user:desk', person('operator', 'Desk')); put('user:lobby', person('viewer', NASTY));
+  put('airport:YQM', {
+    displayName: NASTY, theme: 'custom', customColors: COLOURS, font: 'ac-nord-display-bold', logoSize: 'small', tickerMessage: 'stays',
+    logo: { url: pic('old.png'), library_id: 'old' }, presets: [{ id: 'p_1_aaaa', name: NASTY, colors: COLOURS }, { id: 'p_2_bbbb', name: 'Night', colors: COLOURS }]
+  });
+  put('media-library', { items: [
+    { id: 'pic', type: 'image', category: 'ads', source: 'upload', r2Key: 'media-library/pic.png', url: pic('pic.png'), sizeBytes: 5000, label: NASTY, uploadedAt: 5 },
+    { id: 'film', type: 'video', category: 'ads', source: 'upload', r2Key: 'media-library/film.mp4', url: pic('film.mp4'), sizeBytes: 5000, label: 'Film', uploadedAt: 4 },
+    { id: 'list', type: 'video', category: 'ads', source: 'youtube', ytType: 'playlist', ytId: 'PL123', label: 'A playlist', uploadedAt: 3 },
+    { id: 'bad', type: 'image', category: 'ads', source: 'upload', url: 'javascript:alert(1)', label: 'Elsewhere', uploadedAt: 2 },
+    { id: 'logo', type: 'image', category: 'airport-logo', source: 'upload', r2Key: 'media-library/logo.png', url: pic('logo.png'), label: 'Moncton', uploadedAt: 1 }] });
+  put('media-assignments', { airlines: { AC: { videos: { mode: 'rotate', itemIds: ['film'], primaryId: 'film' }, images: { mode: 'primary', itemIds: ['pic'], primaryId: 'pic' } }, PD: { videos: { mode: 'rotate', itemIds: [], primaryId: null }, images: { mode: 'rotate', itemIds: ['pic'], primaryId: 'pic' } } } });
+  put('screens', { v: 1, screens: { GATE44: { name: NASTY, airport: 'YQM', board: 'gids', gate: '4' } } });
+  put('dry-dock', { v: 1, docked: ['SYD'] });
+
+  const sent = [];
+  let fault = null;
+  const fetch = async (url, o = {}) => {
+    assert.ok(url.startsWith(addresses.API + '/'), 'a request to another address: ' + url);
+    const p = url.slice(addresses.API.length), method = o.method || 'GET';
+    let body; try { body = typeof o.body === 'string' ? JSON.parse(o.body) : o.body; } catch (e) { body = o.body; }
+    sent.push({ method, path: p, body, auth: (o.headers || {}).Authorization || '' });
+    const f = fault && fault(method, p);
+    if (f === 'offline') throw new TypeError('Failed to fetch');
+    if (f) return new Response(JSON.stringify(f.body || { error: f.error }), { status: f.status });
+    return worker.fetch(new Request(url, { method, headers: o.headers, body: method === 'GET' ? undefined : o.body }), env, { waitUntil() {}, passThroughOnException() {} });
+  };
+  return {
+    fetch, sent, files, env,
+    kept: (k) => JSON.parse(env.FIDS_USERS.m.get(k) || 'null'),
+    // a sign-in made straight at the server, as another tab or TV would
+    login: async (username, pass = password) => (await (await fetch(addresses.API + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password: pass }) })).json()).token,
+    me: async (token) => (await fetch(addresses.API + '/api/me', { headers: { Authorization: 'Bearer ' + token } })).status,
+    writes: () => sent.filter((s) => s.method !== 'GET' && s.path !== '/auth/login'),
+    breaks: (f) => { fault = f; }
+  };
+}
+
+async function open({ who = 'admin', section = 'look', signIn = true } = {}) {
+  const password = crypto.randomBytes(9).toString('hex');
+  const api = await server(password);
+  const b = browser({ fetch: api.fetch, hash: '#' + section });
+  const page = make(b.win);
+  page.tuning.writeGapMs = 0; page.tuning.againMs = 0;
+  page.start();
+  const $ = (id) => { const n = b.doc.getElementById(id); assert.ok(n, 'nothing on the page is called #' + id); return n; };
+  const ui = {
+    ...b, page, api, $, password,
+    has: (id) => !!b.doc.getElementById(id),
+    text: (id) => $(id).textContent,
+    settled: async (ms = 25) => { await new Promise((r) => setTimeout(r, ms)); },
+    until: async (f, what) => { for (let i = 0; i < 300; i++) { if (f()) return; await new Promise((r) => setTimeout(r, 10)); } assert.fail('waited too long for ' + what); },
+    click: (id) => { const n = $(id); assert.ok(!n.disabled, '#' + id + ' is switched off'); return send(n, 'click'); },
+    choose: (id) => { const n = $(id); assert.ok(!n.disabled, '#' + id + ' is switched off'); n.checked = true; return send(n, 'change'); },
+    type: (id, text) => { const n = $(id); n.value = text; return send(n, 'input'); },
+    key: (k, node) => send(node || b.doc.activeElement || b.doc.body, 'keydown', { key: k }),
+    line: async (id, start) => { await ui.until(() => ui.has('line-' + id) && start.test(ui.text('line-' + id)), 'line ' + id + ' to read ' + start + ', it reads: ' + (ui.has('line-' + id) ? ui.text('line-' + id) : '(gone)')); return ui.text('line-' + id); },
+    panels: () => $('layers').childNodes.length,
+    words: () => $('main').textContent,
+    async signIn(name = who, pass = password) {
+      ui.type('signin-name', name); ui.type('signin-pass', pass);
+      send($('signin-go').parentNode, 'submit');
+      await ui.settled(60);
+    }
+  };
+  if (signIn) { await ui.signIn(); await ui.until(() => !/Reading /.test(ui.words()), 'the section to load'); }
+  return ui;
+}
+
+// ═══ SAVING ═══════════════════════════════════════════════════════════════
+
+test('what a save says: saved, refused, signed out, not an Admin, broken, unreachable', () => {
+  const { words } = make({});
+  assert.equal(words.savedLine('every screen at Moncton (YQM)'), 'Saved for every screen at Moncton (YQM). Screens change within 2 minutes.');
+  assert.equal(words.notSavedLine(400, 'name is required'), 'Not saved: the server refused it (name is required).');
+  assert.equal(words.notSavedLine(400), 'Not saved: the server refused it.');
+  assert.equal(words.notSavedLine(401), 'Not saved: you were signed out. Sign in again; your change is kept and sent again.');
+  assert.equal(words.notSavedLine(403), 'Not saved: only an Admin can change this.');
+  assert.equal(words.notSavedLine(500), 'Not saved: something went wrong on the server. Try again in a minute.');
+  assert.equal(words.notSavedLine(0), 'Not saved: cannot reach the server. Check the connection, then press Save again.');
+  assert.match(words.notSavedLine(413, 'File too large (max 5MB)'), /^Not saved: the file is too big/);
+  for (const status of [0, 200, 400, 401, 403, 404, 413, 500, 503]) assert.match(words.notSavedLine(status, 'x'), /^Not saved: /, 'status ' + status);
+});
+
+test('a pick changes the sample, sends nothing, and Save sends that one field', async () => {
+  const ui = await open();
+  ui.choose('size-2');
+  assert.match(ui.words(), /With your picks, not saved yet/);
+  await ui.settled();
+  assert.deepEqual(ui.api.writes(), [], 'nothing is sent before Save');
+  ui.click('save-size');
+  assert.equal(await ui.line('size', /^Saved/), 'Saved for the departures and arrivals boards at Moncton (YQM). Screens change within 2 minutes.');
+  assert.deepEqual(ui.api.writes().map((w) => [w.method, w.path, w.body]), [['PUT', '/api/airport-config/YQM', { logoSize: 'large' }]]);
+  const kept = ui.api.kept('airport:YQM');
+  assert.equal(kept.logoSize, 'large');
+  assert.equal(kept.tickerMessage, 'stays', 'everything else the airport has is untouched');
+  assert.equal(kept.font, 'ac-nord-display-bold');
+  assert.ok(!ui.has('save-size'), 'nothing is left to save');
+});
+
+test('every Look control sends its own field and no other', async () => {
+  const ui = await open();
+  const one = async (id, key, body, act) => {
+    const before = ui.api.writes().length;
+    act ? act() : ui.choose(id);
+    ui.click('save-' + key);
+    await ui.line(key, /^Saved/);
+    const now = ui.api.writes().slice(before);
+    assert.deepEqual(now.map((w) => w.body), [body], key);
+  };
+  await one('theme-mist', 'colours', { theme: 'mist' });
+  await one('', 'font', { font: 'cabinet-bold' }, () => { const f = ui.$('font'); f.value = 'cabinet-bold'; send(f, 'change'); });
+  await one('numbers-1', 'numbers', { hideAirlinePrefix: true });
+  await one('airline-1', 'airline', { airlineStyle: 'emblem' });
+  await one('weather-1', 'weather', { hideWeather: true });
+  await one('icons-1', 'icons', { wxIcons: 'classic' });
+  await one('floor-1', 'floor', { floor: 'classic' });
+  // Own colours: the look and its colours together, and the two parts no board
+  // draws go back as they were stored.
+  await one('', 'colours', { theme: 'custom', customColors: { ...COLOURS, rowOdd: '#123456' } }, () => {
+    ui.choose('theme-custom');
+    const f = ui.$('colour-rowOdd'); f.value = '#123456'; send(f, 'change');
+  });
+});
+
+test('refused, not an Admin, broken and unreachable: the line says why and the pick is still there', async () => {
+  for (const [fault, line] of [
+    [{ status: 400, error: 'logoSize must be small, medium, large or empty' }, /^Not saved: the server refused it \(logoSize must be small, medium, large or empty\)\.$/],
+    [{ status: 403, error: 'Admin access required' }, /^Not saved: only an Admin can change this\.$/],
+    [{ status: 500, error: 'x' }, /^Not saved: something went wrong on the server/],
+    ['offline', /^Not saved: cannot reach the server/]]) {
+    const ui = await open();
+    ui.api.breaks((m) => (m === 'PUT' ? fault : null));
+    ui.choose('size-2'); ui.click('save-size');
+    await ui.line('size', line);
+    assert.ok(ui.has('save-size'), 'the pick is kept, with Save to try again');
+    assert.equal(ui.api.kept('airport:YQM').logoSize, 'small');
+  }
+});
+
+test('"Saved" needs the server to have kept it: an answer without the change is not a save', async () => {
+  const ui = await open();
+  ui.api.breaks((m) => (m === 'PUT' ? { status: 200, body: { success: true, config: { logoSize: 'small' } } } : null));
+  ui.choose('size-2'); ui.click('save-size');
+  assert.equal(await ui.line('size', /^Not saved/), 'Not saved: the server answered, but it did not keep this change. Try again.');
+});
+
+test('a 401 shows the sign-in box, and the same change goes again after signing in', async () => {
+  const ui = await open();
+  ui.choose('size-1');
+  ui.api.breaks((m) => (m === 'PUT' ? { status: 401, error: 'Invalid or expired token' } : null));
+  ui.click('save-size');
+  await ui.until(() => !ui.$('signin').hidden, 'the sign-in box');
+  assert.equal(ui.$('app').hidden, true, 'nothing but the sign-in box shows');
+  assert.equal(ui.store.has('settings_session'), false, 'the dead sign-in is thrown away');
+  ui.api.breaks(null);
+  await ui.signIn('admin');
+  assert.match(await ui.line('size', /^Saved/), /^Saved for the departures and arrivals boards at Moncton/);
+  assert.equal(ui.api.kept('airport:YQM').logoSize, 'medium');
+});
+
+test('after a 401, someone else signing in does not send the change', async () => {
+  const ui = await open();
+  ui.choose('size-1');
+  ui.api.breaks((m) => (m === 'PUT' ? { status: 401, error: 'x' } : null));
+  ui.click('save-size');
+  await ui.until(() => !ui.$('signin').hidden, 'the sign-in box');
+  ui.api.breaks(null);
+  await ui.signIn('desk');
+  await ui.until(() => ui.has('line-size'), 'the page');
+  assert.equal(ui.text('line-size'), 'Not sent: someone else signed in. Sign in, then press Save again.');
+  assert.equal(ui.api.kept('airport:YQM').logoSize, 'small');
+});
+
+test('every change refused while signed out waits, in order; none goes without a sign-in', async () => {
+  const ui = await open();
+  ui.choose('size-1'); ui.choose('numbers-1');
+  ui.api.breaks((m) => (m === 'PUT' ? { status: 401, error: 'Invalid or expired token' } : null));
+  ui.click('save-size'); ui.click('save-numbers');
+  await ui.until(() => !ui.$('signin').hidden && ui.has('signin-again') && /2 changes/.test(ui.text('signin-again-box')), 'both changes waiting');
+  assert.equal(ui.text('signin-again-box'), 'Send my 2 changes again, in order');
+  const puts = () => ui.api.sent.filter((s) => s.method === 'PUT');
+  assert.equal(puts().length, 1, 'the second waited its turn and was never sent signed out');
+  assert.ok(ui.api.sent.every((s) => s.auth || s.path === '/auth/login' || s.method === 'GET'), 'no change goes without a sign-in');
+  ui.api.breaks(null);
+  const before = puts().length;
+  await ui.signIn('admin');
+  await ui.line('numbers', /^Saved/);
+  await ui.line('size', /^Saved/);
+  assert.deepEqual(puts().slice(before).map((w) => w.body), [{ logoSize: 'medium' }, { hideAirlinePrefix: true }], 'in the order they were made');
+  const kept = ui.api.kept('airport:YQM');
+  assert.equal(kept.logoSize, 'medium'); assert.equal(kept.hideAirlinePrefix, true);
+});
+
+test('changes not sent again after a sign-in say so', async () => {
+  const ui = await open();
+  ui.choose('size-1');
+  ui.api.breaks((m) => (m === 'PUT' ? { status: 401, error: 'x' } : null));
+  ui.click('save-size');
+  await ui.until(() => ui.has('signin-again'), 'the tick');
+  ui.$('signin-again').checked = false;
+  ui.api.breaks(null);
+  await ui.signIn('admin');
+  assert.equal(await ui.line('size', /^Not sent/), 'Not sent: sign in, then press Save again.');
+  assert.equal(ui.api.kept('airport:YQM').logoSize, 'small');
+});
+
+test('a 401 to anything signs out: a removed account stops at once', async () => {
+  const ui = await open();
+  ui.api.env.FIDS_USERS.m.delete('user:admin');
+  ui.click('nav-people');
+  await ui.until(() => !ui.$('signin').hidden, 'the sign-in box');
+  assert.equal(ui.$('app').hidden, true);
+  assert.equal(ui.store.has('settings_session'), false);
+});
+
+test('signed out in another tab, or someone else signed in there: this tab signs out too', async () => {
+  const ui = await open();
+  // the same person with a new pass in the other tab: this tab goes on with it
+  await ui.settled(1100);
+  const fresh = await ui.api.login('admin');
+  const kept = JSON.parse(ui.store.get('settings_session'));
+  ui.store.set('settings_session', JSON.stringify({ ...kept, token: fresh }));
+  ui.fire('storage', { key: 'settings_session' });
+  assert.equal(ui.$('app').hidden, false);
+  ui.choose('size-2'); ui.click('save-size');
+  await ui.line('size', /^Saved/);
+  assert.equal(ui.api.writes().pop().auth, 'Bearer ' + fresh);
+  // signed out there
+  ui.choose('size-0');
+  ui.store.delete('settings_session');
+  ui.fire('storage', { key: 'settings_session', newValue: null });
+  assert.equal(ui.$('signin').hidden, false);
+  assert.equal(ui.$('app').hidden, true);
+  assert.equal(ui.$('app').childNodes.length, 0, 'nothing of the page is left behind the box');
+  assert.equal(ui.text('signin-line'), 'You signed out in another tab.');
+  // someone else signed in there
+  await ui.signIn('admin');
+  const desk = await ui.api.login('desk');
+  ui.store.set('settings_session', JSON.stringify({ token: desk, ends: Date.now() + 3600e3, user: { name: 'desk', shown: 'Desk', role: 'operator' } }));
+  ui.fire('storage', { key: 'settings_session' });
+  assert.equal(ui.$('signin').hidden, false);
+  assert.match(ui.text('signin-line'), /^Someone else signed in on this browser/);
+  assert.equal(JSON.parse(ui.store.get('settings_session')).token, desk, 'their sign-in is theirs: it stays');
+});
+
+test('lists the server replaces whole are read first, and only one thing in them changes', async () => {
+  const ui = await open();
+  // colour sets
+  ui.choose('theme-custom');
+  ui.type('set-name', 'Evening'); ui.click('keep-set');
+  await ui.line('sets', /^Kept as "Evening"/);
+  let w = ui.api.writes().pop();
+  assert.deepEqual(Object.keys(w.body), ['presets']);
+  assert.deepEqual(w.body.presets.slice(0, 2), [{ id: 'p_1_aaaa', name: NASTY, colors: COLOURS }, { id: 'p_2_bbbb', name: 'Night', colors: COLOURS }]);
+  assert.equal(w.body.presets.length, 3);
+  ui.click('remove-sets'); ui.click('drop-1'); ui.click('answer-yes');
+  await ui.line('drop-set', /^Removed "Night"/);
+  assert.deepEqual(ui.api.kept('airport:YQM').presets.map((p) => p.name), [NASTY, 'Evening']);
+  ui.key('Escape');
+  // dry dock: another airport put in by someone else in the meantime stays
+  ui.click('nav-airport'); await ui.until(() => ui.has('dock'), 'the dry dock');
+  ui.api.env.FIDS_USERS.m.set('dry-dock', JSON.stringify({ v: 1, docked: ['SYD', 'KEF'] }));
+  ui.click('dock'); ui.click('answer-yes');
+  assert.equal(await ui.line('dock', /dry dock\. /), 'Moncton (YQM) is in dry dock. Screens change within 2 minutes.');
+  assert.deepEqual(ui.api.kept('dry-dock').docked, ['SYD', 'KEF', 'YQM']);
+  ui.click('undock');
+  await ui.line('dock', /is out of dry dock/);
+  assert.deepEqual(ui.api.kept('dry-dock').docked, ['SYD', 'KEF']);
+});
+
+// ═══ EACH SECTION, END TO END ═════════════════════════════════════════════
+
+test('Airport: the name, a logo from the library, and taking the logo off', async () => {
+  const ui = await open({ section: 'airport' });
+  ui.type('name', '  Greater   Moncton '); ui.click('save-name');
+  await ui.line('name', /^Saved/);
+  assert.deepEqual(ui.api.writes().pop().body, { displayName: 'Greater Moncton' });
+  ui.click('logo-pick'); ui.click('logo-0');
+  await ui.line('logo', /^Saved/);
+  const { addresses } = ui.page;
+  assert.deepEqual(ui.api.writes().pop().body, { logo: { url: addresses.PICTURES + 'media-library/logo.png', library_id: 'logo' } });
+  ui.click('logo-remove');
+  assert.equal(ui.api.writes().length, 2, 'it asks first');
+  ui.click('answer-yes');
+  await ui.line('logo', /^Removed/);
+  assert.deepEqual(ui.api.writes().pop().body, { logo: null });
+  assert.equal(ui.api.kept('airport:YQM').logo, null);
+});
+
+test('Airport: a logo from the library keeps its place and size in the band', async () => {
+  const ui = await open({ section: 'airport' });
+  const { addresses } = ui.page;
+  const cfg = ui.api.kept('airport:YQM');
+  cfg.logo = { url: addresses.PICTURES + 'airports/yqm/logo.png?v=1', r2Key: 'airports/yqm/logo.png', position: 'center', maxHeight: 80, uploadedAt: 5 };
+  ui.api.env.FIDS_USERS.m.set('airport:YQM', JSON.stringify(cfg));
+  ui.click('logo-pick'); ui.click('logo-0');
+  await ui.line('logo', /^Saved/);
+  assert.deepEqual(ui.api.writes().pop().body, { logo: { url: addresses.PICTURES + 'media-library/logo.png', library_id: 'logo', position: 'center', maxHeight: 80 } });
+  ui.click('logo-remove');
+  assert.match([...walk(ui.$('layers'))].map((n) => (n instanceof Text ? n.data : '')).join(' '), /The band at the top goes back to the airport's usual layout\./);
+});
+
+test('a built-in look drops a colour picked for own colours, so nothing is left unsaved', async () => {
+  const ui = await open();
+  const f = ui.$('colour-rowOdd-code'); f.value = '#123456'; send(f, 'change');
+  assert.ok(ui.has('save-colours'));
+  ui.choose('theme-mist'); ui.choose('theme-custom');
+  assert.ok(!ui.has('save-colours'), 'back on own colours, as they are kept: the earlier pick went with Mist');
+  assert.equal(ui.$('colour-rowOdd-code').value, '#0b3c9b');
+  ui.$('colour-rowOdd-code').value = '#123456'; send(ui.$('colour-rowOdd-code'), 'change');
+  ui.choose('theme-mist');
+  ui.click('save-colours');
+  await ui.line('colours', /^Saved/);
+  assert.deepEqual(ui.api.writes().pop().body, { theme: 'mist' });
+  assert.ok(!ui.has('save-colours'), 'nothing is waiting to be saved');
+  assert.match(ui.words(), /As it is now/);
+  assert.doesNotMatch(ui.words(), /not saved yet/i);
+});
+
+test('a save that fails after its panel closed says so on the section\'s own line', async () => {
+  const ui = await open({ section: 'screens' });
+  ui.api.breaks((m, p) => (m === 'PUT' && p.startsWith('/api/screens/') ? { status: 500, error: 'x' } : null));
+  ui.click('add-screen'); ui.type('screen-code', 'abc234'); ui.type('screen-name', 'Gate 9'); ui.click('save-screen');
+  ui.key('Escape');
+  assert.equal(ui.panels(), 0);
+  assert.equal(await ui.line('screens', /not saved/), 'Screen Gate 9 (ABC234): not saved: something went wrong on the server. Try again in a minute.');
+  ui.click('nav-media'); await ui.until(() => ui.has('item-pic'), 'the library');
+  ui.api.breaks((m) => (m === 'PATCH' ? 'offline' : m === 'PUT' ? { status: 400, error: 'no' } : null));
+  ui.click('item-pic'); ui.type('item-name', 'Spring'); ui.click('save-item'); ui.key('Escape');
+  assert.match(await ui.line('library', /not saved/), /^The new name "Spring": not saved: cannot reach the server/);
+  ui.click('ads-PD'); ui.click('add-ads'); ui.choose('ad-film'); ui.click('ads-go'); ui.key('Escape');
+  assert.match(await ui.line('ads', /not saved/), /^The ads of Porter \(PD\): not saved: the server refused it/);
+});
+
+test('Flight numbers and the airline column say baggage too, as the baggage board reads them', async () => {
+  // the fields the belt screen reads from the airport's settings
+  const bids = new Set([...CORE.matchAll(/hasOwnProperty\.call\(_cfg, '(\w+)'\)\) _bids\w+ =/g)].map((m) => m[1]));
+  assert.deepEqual([...bids].sort(), ['airlineStyle', 'hideAirlinePrefix']);
+  const ui = await open();
+  for (const [card, field] of [['numbers', 'hideAirlinePrefix'], ['airline', 'airlineStyle'], ['size', 'logoSize'], ['weather', 'hideWeather'], ['floor', 'floor']]) {
+    assert.equal(/baggage/.test(ui.text('card-' + card)), bids.has(field), card);
+  }
+  ui.choose('numbers-1'); ui.click('save-numbers');
+  assert.equal(await ui.line('numbers', /^Saved/), 'Saved for the departures, arrivals and baggage boards at Moncton (YQM). Screens change within 2 minutes.');
+});
+
+test('Airport: a logo file goes up as it is, and the wrong kind never leaves the page', async () => {
+  const ui = await open({ section: 'airport' });
+  const pickFile = (f) => { const n = ui.$('logo-file'); n.files = [f]; send(n, 'change'); };
+  pickFile(new File(['x'], 'notes.pdf', { type: 'application/pdf' }));
+  await ui.line('logo', /^Not saved: a logo must be a PNG, JPEG, SVG or WebP picture/);
+  assert.equal(ui.api.writes().length, 0);
+  pickFile(new File(['picture'], 'new.png', { type: 'image/png' }));
+  await ui.line('logo', /^Saved/);
+  const w = ui.api.writes().pop();
+  assert.deepEqual([w.method, w.path], ['POST', '/api/airport-config/YQM/logo']);
+  assert.equal(ui.api.files.size, 1);
+  assert.ok(ui.api.kept('airport:YQM').logo.url.startsWith(ui.page.addresses.PICTURES));
+});
+
+test('Airport: the four kinds of trouble are told apart, and only staff\'s own can be undone here', () => {
+  const { words } = make({});
+  const since = Date.parse('2026-12-01T10:00:00Z');
+  const l = words.dockLists({ docked: ['SYD'], auto: ['KEF', 'YYZ'], autoInfo: { KEF: { state: 'error', since }, YYZ: { state: 'blocked', since } },
+    watch: { DUB: { state: 'error', since }, YQM: { state: 'blocked', since, noAuto: 'second source' } }, partial: { LHR: { since, dirs: { arr: 1 } }, ZRH: { since } } });
+  assert.deepEqual(l.staff.map((x) => x.code), ['SYD']);
+  assert.deepEqual(l.itself.map((x) => x.code), ['KEF', 'YYZ']);
+  assert.match(l.itself[0].words, /^Its own flight list is down since .*It comes back by itself/);
+  assert.match(l.itself[1].words, /^Its own flight list is refusing us since /);
+  assert.match(l.trouble[0].words, /goes into dry dock by itself\.$/);
+  assert.match(l.trouble[1].words, /It stays on the boards: second source\.$/);
+  assert.match(l.today[0].words, /Tomorrow's arrivals are missing/);
+  assert.match(l.today[1].words, /Tomorrow's are missing/);
+  // `partial`, `watch` and `autoInfo` are the server's own words.
+  for (const word of ['partial', 'watch', 'autoInfo', 'noAuto']) assert.match(WORKER, new RegExp('\\b' + word + '\\b'));
+});
+
+test('Screens: add, change and remove one; the others stay', async () => {
+  const ui = await open({ section: 'screens' });
+  ui.click('add-screen');
+  ui.click('save-screen');
+  assert.match(ui.text('line-screen'), /six letters and numbers/);
+  ui.type('screen-code', 'abc234'); ui.type('screen-name', 'Arrivals hall'); ui.click('save-screen');
+  await ui.line('screens', /^Saved for screen Arrivals hall \(ABC234\)\. The TV changes within 2 minutes\.$/);
+  assert.equal(ui.panels(), 0, 'the panel closes once it is saved');
+  assert.deepEqual(ui.api.writes().pop().body, { name: 'Arrivals hall', airport: 'YQM', board: 'fids', gate: '' });
+  ui.click('change-GATE44'); ui.type('screen-gate', 'b12'); ui.type('screen-name', 'Gate B12'); ui.click('save-screen');
+  await ui.line('screens', /^Saved for screen Gate B12/);
+  assert.equal(ui.api.kept('screens').screens.GATE44.gate, 'B12');
+  ui.click('remove-ABC234');
+  assert.equal(ui.api.writes().length, 2, 'it asks first');
+  ui.click('answer-yes');
+  await ui.line('screens', /^Removed Arrivals hall/);
+  assert.deepEqual(Object.keys(ui.api.kept('screens').screens), ['GATE44']);
+});
+
+test('Media: rename, upload, a YouTube video, and delete', async () => {
+  const ui = await open({ section: 'media' });
+  ui.click('item-film'); ui.type('item-name', 'Cabin tour'); ui.click('save-item');
+  await ui.line('item', /^Saved: it is called "Cabin tour" now\.$/);
+  assert.deepEqual(ui.api.writes().pop(), { ...ui.api.writes().pop(), method: 'PATCH', path: '/api/media-library/film', body: { label: 'Cabin tour' } });
+  ui.key('Escape');
+
+  ui.click('add-youtube'); ui.type('youtube-address', 'https://www.youtube.com/playlist?list=PL123'); ui.type('youtube-name', 'Talk'); ui.click('add-it');
+  assert.match(ui.text('line-youtube'), /not the address of one YouTube video/);
+  ui.type('youtube-address', 'https://youtu.be/abcDEF12345?t=3'); ui.click('add-it');
+  await ui.line('library', /^Added "Talk"/);
+  assert.deepEqual(ui.api.writes().pop().body, { ytType: 'video', ytId: 'abcDEF12345', label: 'Talk' });
+
+  ui.click('add-file');
+  const n = ui.$('file'); n.files = [new File(['picture'], 'winter_sale.png', { type: 'image/png' })]; send(n, 'change');
+  ui.click('upload');
+  await ui.line('library', /^Added "winter sale"/);
+  assert.equal(ui.api.writes().pop().path, '/api/media-library/upload?label=winter%20sale&category=ads');
+
+  ui.click('item-pic'); ui.click('delete-item'); ui.click('answer-yes');
+  await ui.line('library', /^Deleted/);
+  assert.ok(!ui.api.kept('media-library').items.some((i) => i.id === 'pic'));
+  assert.deepEqual(ui.api.kept('media-assignments').airlines.PD.images.itemIds, [], 'it stops playing too');
+});
+
+test('Media: an ad goes on one airline, the others and their ways of playing stay', async () => {
+  const ui = await open({ section: 'media' });
+  const before = ui.api.kept('media-assignments').airlines;
+  ui.click('ads-PD'); ui.click('add-ads');
+  assert.ok(!ui.has('ad-list'), 'a playlist is not offered: a gate screen cannot play one');
+  assert.ok(!ui.has('ad-pic'), 'what plays already is not offered again');
+  ui.choose('ad-film'); ui.click('ads-go');
+  assert.match(await ui.line('ads', /^Saved/), /^Saved for the gate screens of Porter \(PD\) at every airport\. A gate screen shows it the next time its page opens/);
+  const now = ui.api.kept('media-assignments').airlines;
+  assert.deepEqual(now.AC, before.AC);
+  assert.deepEqual(now.PD.videos, { mode: 'rotate', itemIds: ['film'], primaryId: 'film' });
+  assert.deepEqual(now.PD.images, before.PD.images);
+  ui.click('ads-PD'); ui.click('ads-AC'); ui.click('ad-off-0'); ui.click('answer-yes');
+  await ui.line('ads', /^Taken off/);
+  assert.deepEqual(ui.api.kept('media-assignments').airlines.AC, { videos: { mode: 'rotate', itemIds: [], primaryId: null }, images: before.AC.images });
+});
+
+test('People: a role and a removal are read back before the page says so; your own row has no controls', async () => {
+  const ui = await open({ section: 'people' });
+  for (const id of ['role-admin-0', 'remove-person-admin']) assert.ok(!ui.has(id), id);
+  ui.choose('role-lobby-1'); ui.click('save-role-lobby');
+  await ui.line('people', /^Saved: .* is a Manager/);
+  assert.deepEqual(ui.api.writes().pop().body, { role: 'operator' });
+  assert.equal(ui.api.kept('user:lobby').role, 'operator');
+  ui.click('remove-person-desk'); ui.click('answer-yes');
+  await ui.line('people', /^Removed Desk/);
+  assert.equal(ui.api.kept('user:desk'), null);
+  // The server says "done" whether or not it was: the list decides.
+  ui.api.breaks((m) => (m === 'DELETE' ? { status: 200, body: { success: true } } : null));
+  ui.click('remove-person-lobby'); ui.click('answer-yes');
+  await ui.line('people', /^Not saved/);
+});
+
+test('People: the words say what the server does now, and a Manager is not a User', async () => {
+  const ui = await open({ section: 'people' });
+  assert.match(ui.words(), /A Manager can change the screen they are signed in on, such as its gate or the status of a flight, but none of these settings\. A User can only look\./);
+  ui.choose('role-lobby-1'); ui.click('save-role-lobby');
+  assert.equal(await ui.line('people', /^Saved/), 'Saved: ' + NASTY + ' is a Manager. It applies from the next thing they do, within about a minute.');
+  ui.click('remove-person-desk');
+  assert.match([...walk(ui.$('layers'))].map((n) => (n instanceof Text ? n.data : '')).join(' '), /a sign-in they have open stops at once/);
+  ui.click('answer-yes');
+  assert.equal(await ui.line('people', /^Removed/), 'Removed Desk. If they were signed in, that has stopped.');
+  assert.doesNotMatch(PAGE, /24 hours/);
+  // the last Admin
+  ui.api.breaks((m) => (m === 'DELETE' ? { status: 409, error: 'last admin' } : null));
+  ui.click('remove-person-lobby'); ui.click('answer-yes');
+  assert.equal(await ui.line('people', /^Not saved/), 'Not saved: this is the last Admin, so it cannot be removed.');
+});
+
+test('People: adding someone, checked before it is sent, refused words in plain words', async () => {
+  const ui = await open({ section: 'people' });
+  ui.click('add-person');
+  ui.type('person-name', 'Gate.Desk');
+  assert.equal(ui.$('person-name').value, 'gate.desk', 'small letters as it is typed');
+  ui.type('person-shown', 'Gate desk');
+  assert.ok(ui.$('person-role-2').checked, 'a User unless picked');
+  for (const [a, b, line] of [['short', 'short', /10 characters or more/], [' with an edge ', ' with an edge ', /cannot start or end with a space/], ['long enough 1', 'long enough 2', /are not the same/]]) {
+    ui.type('pass-1', a); ui.type('pass-2', b); ui.click('save-person');
+    assert.match(ui.text('line-person'), line);
+  }
+  ui.type('person-name', 'no spaces here'); ui.click('save-person');
+  assert.match(ui.text('line-person'), /^A user name is/);
+  assert.deepEqual(ui.api.writes(), [], 'nothing is sent before it is right');
+  // Show, and Make one for me
+  ui.type('person-name', 'gate.desk');
+  assert.equal(ui.$('pass-1').getAttribute('type'), 'password');
+  ui.click('pass-make');
+  const made = ui.$('pass-1').value;
+  assert.match(made, /^[a-km-zA-HJ-NP-Z2-9]{4}(-[a-km-zA-HJ-NP-Z2-9]{4}){3}$/);
+  assert.equal(ui.$('pass-2').value, made);
+  assert.equal(ui.$('pass-1').getAttribute('type'), 'text', 'a password made here is shown, to be copied');
+  ui.click('save-person');
+  assert.equal(await ui.line('people', /^Added/), 'Added Gate desk as a User. They sign in as gate.desk.');
+  assert.equal(ui.panels(), 0);
+  assert.deepEqual(ui.api.writes().pop().body, { username: 'gate.desk', displayName: 'Gate desk', role: 'viewer', password: made });
+  assert.equal(ui.api.kept('user:gate.desk').role, 'viewer');
+  assert.ok(await ui.api.login('gate.desk', made), 'the new person can sign in');
+  // a name taken since the list was read: the server's 409
+  ui.api.env.FIDS_USERS.m.set('user:taken', ui.api.env.FIDS_USERS.m.get('user:desk'));
+  ui.click('add-person'); ui.type('person-name', 'taken'); ui.type('pass-1', 'long enough pass'); ui.type('pass-2', 'long enough pass'); ui.click('save-person');
+  assert.equal(await ui.line('person', /^Not saved/), 'Not saved: that user name is taken. Pick another.');
+  assert.equal(ui.$('pass-1').value, '', 'a password is not kept after it was sent');
+  // the server's own refusals
+  ui.api.breaks((m) => (m === 'POST' ? { status: 400, body: { error: 'x', problem: 'password-spaces' } } : null));
+  ui.type('person-name', 'another'); ui.type('pass-1', 'long enough pass'); ui.type('pass-2', 'long enough pass'); ui.click('save-person');
+  assert.equal(await ui.line('person', /^Not saved/), 'Not saved: a password cannot start or end with a space.');
+  // Esc forgets what was typed
+  ui.type('pass-1', 'typed then left'); ui.key('Escape');
+  ui.click('add-person');
+  assert.equal(ui.$('pass-1').value, '');
+  for (const v of ui.store.values()) assert.doesNotMatch(v, /long enough pass|typed then left/);
+});
+
+test('People: the server\'s password problems all have words', () => {
+  const { words } = make({});
+  const codes = /const PASSWORD_WORDS = \{([^}]*)\}/.exec(WORKER)[1].match(/^\s*(\w+):/gm).map((k) => 'password-' + k.trim().slice(0, -1));
+  assert.deepEqual(Object.keys(words.PASSWORD_REFUSED).sort(), codes.sort());
+  assert.equal(String(words.USER_NAME), String(/^[a-z0-9][a-z0-9._-]{1,31}$/));
+  assert.ok(WORKER.includes('const USER_NAME_RE = ' + String(words.USER_NAME) + ';'), 'the server\'s own rule');
+});
+
+test('People: a new password; yours keeps you signed in, theirs ends their other sign-ins', async () => {
+  const ui = await open({ section: 'people' });
+  // signed out in the middle: a password is never kept to send again
+  ui.api.breaks((m, p) => (m === 'PUT' && p.startsWith('/auth/users/') ? { status: 401, error: 'x' } : null));
+  ui.click('password-desk'); ui.type('pass-1', 'never kept 12'); ui.type('pass-2', 'never kept 12'); ui.click('save-password');
+  await ui.until(() => !ui.$('signin').hidden, 'the sign-in box');
+  assert.equal(ui.text('line-password'), 'Not sent: sign in, then press Save again.');
+  assert.ok(!ui.has('signin-again'), 'nothing waits to be sent');
+  ui.api.breaks(null);
+  const tries = ui.api.writes().length;
+  await ui.signIn('admin'); await ui.settled(60);
+  assert.equal(ui.api.writes().length, tries, 'and nothing is sent again');
+  assert.equal(ui.$('pass-1').value, '', 'nor left in the field');
+  ui.key('Escape');
+  const desk = await ui.api.login('desk');
+  const mine = JSON.parse(ui.store.get('settings_session')).token;
+  await ui.settled(1100);   // a sign-in made in an earlier second than the new password
+  ui.click('password-desk');
+  ui.type('pass-1', 'a new one for desk'); ui.type('pass-2', 'a new one for desk'); ui.click('save-password');
+  assert.equal(await ui.line('people', /^Saved/), 'Saved: Desk has a new password. Their other sign-ins end now.');
+  assert.equal(await ui.api.me(desk), 401, 'their old sign-in ended');
+  assert.equal(await ui.api.me(mine), 200, 'not mine');
+  ui.click('password-admin');
+  ui.type('pass-1', 'my own new one 1'); ui.type('pass-2', 'my own new one 1'); ui.click('save-password');
+  assert.equal(await ui.line('people', /^Saved: your/), 'Saved: your new password works now. Your other sign-ins have ended; this one goes on.');
+  const now = JSON.parse(ui.store.get('settings_session')).token;
+  assert.notEqual(now, mine);
+  assert.equal(await ui.api.me(mine), 401, 'the old pass is dead');
+  assert.equal(await ui.api.me(now), 200, 'the new one works');
+  assert.equal(ui.$('app').hidden, false, 'still signed in here');
+  ui.click('nav-look'); await ui.until(() => ui.has('size-2'), 'the look');
+  ui.choose('size-2'); ui.click('save-size');
+  await ui.line('size', /^Saved/);
+  for (const v of ui.store.values()) assert.doesNotMatch(v, /a new one for desk|my own new one/);
+});
+
+test('one font at many airports, and the way back', async () => {
+  const ui = await open();
+  ui.click('many-fonts');
+  await ui.until(() => ui.has('tick-YHZ'), 'the airports');
+  ui.choose('tick-YHZ'); ui.choose('tick-YUL');
+  const f = ui.$('many-font'); f.value = 'cabinet'; send(f, 'change');
+  ui.click('put-fonts');
+  assert.equal(ui.api.writes().length, 0, 'it asks first');
+  ui.click('answer-yes');
+  await ui.line('many', /^Saved for every screen at 3 airports/);
+  assert.deepEqual(ui.api.writes().pop().body, { font: 'cabinet', airports: ['YHZ', 'YQM', 'YUL'] });
+  assert.equal(ui.api.kept('airport:YQM').font, 'cabinet');
+  ui.click('undo-fonts'); ui.click('answer-yes');
+  await ui.line('many', /^Undone/);
+  assert.equal(ui.api.kept('airport:YQM').font, 'ac-nord-display-bold');
+  assert.equal(ui.$('font').value, 'ac-nord-display-bold', 'and the page behind shows it');
+});
+
+test('one font at many airports: a part done is told as a part, and only the rest can go again', async () => {
+  const ui = await open();
+  const kv = ui.api.env.FIDS_USERS, put = kv.put.bind(kv);
+  let broken = true;
+  kv.put = async (k, v) => { if (broken && k === 'airport:YUL') throw new Error('store full'); return put(k, v); };
+  ui.click('many-fonts');
+  await ui.until(() => ui.has('tick-YHZ'), 'the airports');
+  ui.choose('tick-YHZ'); ui.choose('tick-YUL');
+  const f = ui.$('many-font'); f.value = 'cabinet'; send(f, 'change');
+  ui.click('put-fonts'); ui.click('answer-yes');
+  const said = await ui.line('many', /^Changed/);
+  assert.match(said, /^Changed at 2 of 3: YHZ, YQM\. Screens change within 2 minutes\. Not changed: YUL \(Write failed: store full\)\.$/);
+  assert.equal(ui.$('font').value, 'cabinet', 'the ones that changed show it');
+  assert.equal(ui.$('put-fonts').disabled, true, 'nothing stays ticked: the whole set cannot go again by a slip');
+  assert.equal(ui.api.kept('airport:YQM').font, 'cabinet');
+  const undo = ui.api.kept('font-bulk-last');
+  assert.deepEqual(undo.changes.map((a) => a.code).sort(), ['YHZ', 'YQM', 'YUL'], 'the first try\'s undo record');
+  broken = false;
+  ui.click('retry-fonts');
+  assert.match([...walk(ui.$('layers'))].map((n) => (n instanceof Text ? n.data : '')).join(' '), /Undo will then cover this airport only, not the ones changed before/);
+  ui.click('answer-yes');
+  await ui.line('many', /^Saved/);
+  assert.deepEqual(ui.api.writes().pop().body, { font: 'cabinet', airports: ['YUL'] }, 'only the one that failed');
+  assert.ok(!ui.has('retry-fonts'));
+});
+
+// ═══ WHO SEES WHAT ════════════════════════════════════════════════════════
+
+test('signed out, there is the sign-in box and nothing else; a wrong password says so', async () => {
+  const ui = await open({ signIn: false });
+  assert.equal(ui.$('app').hidden, true);
+  assert.equal(ui.$('app').childNodes.length, 0);
+  assert.deepEqual(ui.api.sent, [], 'nothing is asked of the server before signing in');
+  await ui.signIn('admin', 'wrong');
+  await ui.until(() => ui.text('signin-line'), 'the answer');
+  assert.equal(ui.text('signin-line'), 'Wrong name or password.');
+  assert.equal(ui.store.has('settings_session'), false);
+});
+
+test('the sign-in is remembered with its end, and an ended one is not used', async () => {
+  const ui = await open();
+  const kept = JSON.parse(ui.store.get('settings_session'));
+  assert.ok(kept.ends > Date.now() + 23 * 3600e3 && kept.ends <= Date.now() + 24 * 3600e3 + 5000, 'the server\'s own end time');
+  for (const [ends, inside] of [[kept.ends, true], [Date.now() - 1, false]]) {
+    const b = browser({ fetch: ui.api.fetch, storage: { settings_session: JSON.stringify({ ...kept, ends }) } });
+    make(b.win).start();
+    assert.equal(b.doc.getElementById('app').hidden, !inside);
+    assert.equal(b.doc.getElementById('signin').hidden, inside);
+  }
+  ui.click('sign-out');
+  assert.equal(ui.store.has('settings_session'), false);
+  assert.equal(ui.$('app').childNodes.length, 0);
+});
+
+test('a Manager or a User sees the settings, one line why they cannot change them, and no way to', async () => {
+  for (const who of ['desk', 'lobby']) {
+    const ui = await open({ who });
+    for (const s of ['look', 'airport', 'media', 'screens', 'people']) {
+      ui.click('nav-' + s); await ui.settled(40);
+      assert.equal(ui.words().split('You can look here, but not change anything: only an Admin can.').length, 2, who + ' in ' + s);
+      for (const n of walk(ui.$('main'))) {
+        if (!(n instanceof Element)) continue;
+        if (n.tagName === 'button') assert.doesNotMatch(n.textContent, /^(Save|Add|Remove|Delete|Put|Take|Upload|Pick|Change|Keep)/, who + ' in ' + s + ': a button that changes something');
+        if (n.tagName === 'input' && n.getAttribute('type') === 'file') assert.fail('a file can be sent');
+        if (n.tagName === 'input' && /^(size|theme|set|floor|numbers|airline|weather|icons)-/.test(n.id)) assert.equal(n.disabled, true, n.id);
+      }
+    }
+    assert.deepEqual(ui.api.writes(), []);
+    assert.ok(!ui.api.sent.some((s) => ['/api/screens', '/auth/users', '/api/bulk-font'].includes(s.path)), 'lists only an Admin may read are not asked for');
+  }
+});
+
+test('the five sections, Moncton first, and no control for anything that does not work', async () => {
+  const ui = await open();
+  const list = [...walk(ui.$('nav'))].filter((n) => n instanceof Element && /^nav-(?!open)/.test(n.id)).map((n) => n.id.slice(4));
+  assert.deepEqual(list, ['screens', 'look', 'airport', 'media', 'people']);
+  assert.equal(ui.$('airport').value, 'Moncton (YQM)');
+  for (const s of list) {
+    ui.click('nav-' + s); await ui.until(() => !/Reading /.test(ui.words()), s);
+    for (const n of walk(ui.$('main'))) {
+      if (!(n instanceof Element) || !['button', 'input', 'select'].includes(n.tagName)) continue;
+      assert.equal(n.disabled, false, `${s}: #${n.id} "${n.textContent}" is shown to an Admin but does nothing`);
+      if (n.tagName === 'button') assert.ok(n.listeners.click, `${s}: "${n.textContent}" has nothing behind it`);
+      else assert.ok(n.listeners.change || n.listeners.input, `${s}: #${n.id} has nothing behind it`);
+    }
+  }
+  assert.doesNotMatch(PAGE.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ''), /coming soon|not available yet|logoPosition|tickerMessage|displayMode|airline-override/i);
+});
+
+test('another airport is found by name, accents or not, or by code, and is remembered', async () => {
+  const ui = await open();
+  for (const [typed, code] of [['montreal-t', 'YUL'], ['yhz', 'YHZ'], ['reykjavik', 'KEF'], ['Québec', 'YQB']]) {
+    send(ui.$('airport'), 'click'); ui.type('airport', typed); ui.key('Enter', ui.$('airport'));
+    await ui.until(() => ui.$('airport').value.endsWith('(' + code + ')'), typed);
+    assert.equal(ui.store.get('settings_airport'), code);
+  }
+  await ui.until(() => ui.has('size-1'), 'the look of Québec City');
+  ui.choose('size-1');
+  send(ui.$('airport'), 'click'); ui.type('airport', 'yqm'); ui.key('Enter', ui.$('airport'));
+  assert.equal(ui.panels(), 1, 'a pick that is not saved is not dropped without asking');
+  ui.click('answer-no');
+  assert.equal(ui.$('airport').value, 'Québec City (YQB)');
+});
+
+// ═══ ESC, BACK, AND OUTSIDE ═══════════════════════════════════════════════
+
+test('one press of Esc closes everything that is open, and leaves the page where it was', async () => {
+  const ui = await open({ section: 'media' });
+  const start = ui.where();
+  ui.click('item-pic'); ui.click('delete-item');
+  assert.equal(ui.panels(), 2, 'a question on top of a panel');
+  const e = ui.key('Escape');
+  assert.equal(ui.panels(), 0, 'one press, both closed');
+  assert.equal(e.defaultPrevented, true);
+  await ui.settled();
+  assert.equal(ui.where(), start, 'and the browser is back on its own step');
+  assert.ok(!ui.$('app').getAttribute('inert') && ui.$('app').getAttribute('inert') !== '', 'the page behind can be used again');
+  ui.key('Escape'); ui.key('Escape'); await ui.settled();
+  assert.equal(ui.win.left, false, 'with nothing open, Esc does nothing');
+  assert.equal(ui.win.location.hash, '#media');
+  assert.deepEqual(ui.api.writes(), [], 'and it never counts as a yes');
+
+  // a panel with a list dropped down in it
+  ui.click('nav-screens'); await ui.until(() => ui.has('add-screen'), 'the screens');
+  ui.click('add-screen'); send(ui.$('screen-airport'), 'click');
+  assert.equal(ui.$('screen-airport-list').hidden, false);
+  ui.key('Escape');
+  assert.equal(ui.panels(), 0);
+  assert.ok(!ui.has('screen-airport-list'));
+  // the airport list at the top
+  send(ui.$('airport'), 'click'); ui.key('Escape', ui.$('airport'));
+  assert.equal(ui.$('airport-list').hidden, true);
+  assert.equal(ui.$('airport').value, 'Moncton (YQM)');
+});
+
+test('Back on a phone closes what is open, all of it, and stays on the page', async () => {
+  const ui = await open({ section: 'media' });
+  const start = ui.where();
+  for (let i = 0; i < 3; i++) {
+    ui.click('item-pic'); ui.click('delete-item'); await ui.settled();
+    assert.equal(ui.where(), start + 1, 'one step for Back to use up, however much is open');
+    ui.win.history.back(); await ui.settled();
+    assert.equal(ui.panels(), 0);
+    assert.equal(ui.where(), start);
+  }
+  // closing one thing and opening the next in the same press keeps the step
+  ui.click('item-pic'); ui.key('Escape'); ui.click('item-film'); await ui.settled();
+  assert.equal(ui.panels(), 1);
+  ui.win.history.back(); await ui.settled();
+  assert.equal(ui.panels(), 0);
+  assert.equal(ui.win.left, false);
+});
+
+test('every panel has an X, and a press outside closes it', async () => {
+  const ui = await open({ section: 'media' });
+  ui.click('item-pic');
+  const x = [...walk(ui.$('layers'))].find((n) => n instanceof Element && n.getAttribute('aria-label') === 'Close');
+  send(x, 'click');
+  assert.equal(ui.panels(), 0);
+  ui.click('item-pic');
+  const shade = ui.$('layers').childNodes[0];
+  send(ui.$('item-name'), 'pointerdown');
+  assert.equal(ui.panels(), 1, 'a press inside does not');
+  send(shade, 'pointerdown');
+  assert.equal(ui.panels(), 0);
+});
+
+// ═══ NOTHING FROM THE SERVER IS TRUSTED ═══════════════════════════════════
+
+test('names from the server are drawn as words, never as markup', async () => {
+  const ui = await open();
+  const look = (where) => {
+    let seen = 0;
+    for (const n of walk(ui.doc)) {
+      if (n instanceof Text && n.data.includes(NASTY)) seen++;
+      if (!(n instanceof Element)) continue;
+      assert.ok(!(n.tagName === 'img' && n.getAttribute('src') === 'x'), where);
+      for (const [k, v] of n.attributes) {
+        assert.doesNotMatch(k, /^on|^style$/i, where + ': ' + k);
+        if (/^(src|href)$/.test(k)) assert.match(v, /^(https:\/\/pub-[0-9a-f]+\.r2\.dev\/|https:\/\/fids\.orionconnected\.com\/)/, where + ': ' + v);
+      }
+      if (n.tagName === 'a') assert.equal(n.getAttribute('rel'), 'noopener noreferrer');
+    }
+    return seen;
+  };
+  let seen = look('look');
+  for (const s of ['screens', 'airport', 'media', 'people']) {
+    ui.click('nav-' + s); await ui.until(() => !/Reading /.test(ui.words()), s); await ui.settled();
+    seen += look(s);
+  }
+  ui.click('nav-media'); ui.click('item-pic'); seen += look('an item');
+  assert.ok(seen >= 6, 'the hostile name really was on the page (' + seen + ')');
+});
+
+test('the source never writes HTML, runs text as code or sets a style attribute', () => {
+  const code = PAGE.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+  for (const bad of [/innerHTML/, /outerHTML/, /insertAdjacentHTML/, /document\.write/, /\beval\(/, /new Function/, /setAttribute\('style'/, /srcdoc/, /DOMParser/, /javascript:/]) assert.doesNotMatch(code, bad);
+});
+
+test('only a six-digit colour reaches a style, and only our own picture store a src', async () => {
+  const ui = await open({ section: 'media' });
+  ui.click('item-bad');
+  assert.match(ui.$('layers').textContent, /This page cannot show it/);
+  ui.key('Escape');
+  ui.api.env.FIDS_USERS.m.set('airport:YHZ', JSON.stringify({ theme: 'custom', customColors: { bg: 'red;background:url(//x)', rowOdd: '#12345', text: '#ABCDEF' }, presets: [null, 7, { id: 'p', name: {}, colors: { bg: 'url(x)' } }] }));
+  ui.click('nav-look'); send(ui.$('airport'), 'click'); ui.type('airport', 'YHZ'); ui.key('Enter', ui.$('airport'));
+  await ui.until(() => ui.has('theme-mist'), 'the look of Halifax');
+  for (const n of walk(ui.$('main'))) if (n instanceof Element) for (const [k, v] of Object.entries(n.style.set)) if (k !== '--board-font') assert.match(v, /^#[0-9a-f]{6}$/, k);
+});
+
+// ═══ EVERY CHOICE IS ONE THE SERVER AND THE BOARDS TAKE ═══════════════════
+
+const listOf = (src, re, what) => { const m = re.exec(src); assert.ok(m, 'cannot find ' + what + ' in its source'); return new Function('return ' + m[1])(); };
+const values = (list) => list.flatMap((o) => [o.value, ...(o.same || [])]).sort();
+
+test('fonts, row sizes, icons and bottoms are the server\'s own lists', () => {
+  const { lists } = make({});
+  assert.deepEqual(lists.FONTS.flatMap((g) => g.items.map((f) => f.value)).sort(), [...listOf(WORKER, /const BULK_FONT_KEYS = (?:new Set\()?(\[[^\]]*\])/, 'the fonts')].filter(Boolean).sort());
+  const field = (name) => listOf(WORKER, new RegExp('(\\[[^\\]]*\\])\\.(?:includes|indexOf)\\([^)]*\\b' + name + '\\b'), name);
+  assert.deepEqual(values(lists.ROW_SIZES), [...field('logoSize')].sort());
+  assert.deepEqual(values(lists.WEATHER_ICONS), [...field('wxIcons')].sort());
+  assert.deepEqual(values(lists.FLOORS), [...field('floor')].sort());
+});
+
+test('looks, airline column, boards, roles, media kinds and limits are theirs too', () => {
+  const { lists } = make({});
+  const all = (l) => l.map((o) => o.value).sort();
+  assert.deepEqual(all(lists.THEMES), Object.keys(listOf(CORE, /_ALLOWED_THEMES\s*=\s*(\{[^}]*\})/, 'the looks')).sort());
+  assert.match(CORE, /airlineStyle === 'emblem'/);
+  assert.deepEqual(all(lists.AIRLINE_COLUMN), ['emblem', 'full']);
+  assert.deepEqual(all(lists.SCREEN_BOARDS), [...listOf(WORKER, /(\["fids", ?"gids", ?"bids"\])\.indexOf\(board\)/, 'the boards')].sort());
+  assert.deepEqual(all(lists.ROLES), ['admin', 'operator', 'viewer']);
+  for (const r of all(lists.ROLES)) assert.match(WORKER, new RegExp('["\']' + r + '["\']'));
+  const kinds = listOf(WORKER, /ALLOWED_CATEGORIES = (\[[^\]]*\])/, 'the media kinds');
+  assert.deepEqual(all(lists.MEDIA_KINDS), [...kinds].sort());
+  for (const k of all(lists.UPLOAD_KINDS)) assert.ok(kinds.includes(k), k);
+  assert.ok(WORKER.includes(`isVideo ? ${lists.LIMITS.video} * 1024 * 1024 : ${lists.LIMITS.image} * 1024 * 1024`));
+  assert.ok(WORKER.includes('SCREEN_ID_RE = ' + lists.SCREEN_CODE), 'the code on a TV');
+  assert.ok(WORKER.includes(String(lists.GATE) + '.test(gate)'), 'a gate');
+});
+
+test('the airports are the ones whose boards run, each once and named', () => {
+  const { lists } = make({});
+  const from = CORE.indexOf('const FIDS_LIVE_AIRPORTS = new Set([');
+  const body = CORE.slice(CORE.indexOf('[', from), CORE.indexOf(']);', from) + 1).replace(/\/\/.*$/gm, '');
+  const live = new Function('return ' + body)();
+  assert.ok(live.length > 50);
+  const codes = lists.AIRPORTS.map((a) => a[0]);
+  assert.deepEqual([...codes].sort(), [...live].sort());
+  assert.equal(new Set(lists.AIRPORTS.map((a) => a[1])).size, codes.length, 'two airports share a name');
+  for (const [code, name] of lists.AIRPORTS) assert.ok(name && name !== code, code);
+});
+
+test('the sample paints each look as the boards do', () => {
+  const { lists, colours } = make({});
+  const sheet = read('fids-current', 'css', 'flight-display.css').toLowerCase() + read('fids-current', 'css', 'display-overrides.css').toLowerCase();
+  for (const t of lists.THEMES.filter((x) => x.paint)) for (const c of Object.values(t.paint)) assert.ok(sheet.includes(c) || c === '#ffffff', t.value + ' ' + c);
+  // and keeps the boards' rule for words that cannot be read (_fidsInk)
+  const from = CORE.indexOf('function _fidsRelLum('), to = CORE.indexOf('function _fidsStatusInk(');
+  const ink = new Function(CORE.slice(from, to) + '\nreturn _fidsInk;')();
+  for (const a of ['#ffffff', '#111111', '#d8e2ec', '#ffd200', '#16283c', '#7f7f7f']) for (const b of ['#f2f5f8', '#0b3c9b', '#2da4c4', '#e7e3dd', '#767676']) assert.equal(colours.readable(a, b), ink(a, b), a + ' on ' + b);
+  // every font the sample names is one this page carries
+  for (const f of lists.FONTS.flatMap((g) => g.items)) assert.ok(CSS.includes('font-family: ' + f.family + ';'), f.family);
+});
+
+// ═══ THE FOLDER, THE HEADERS, THE DEPLOY ══════════════════════════════════
+
+test('the page is a site of its own: not among the boards\' files, and with no server code', () => {
+  assert.ok(!fs.existsSync(path.join(ROOT, 'fids-current', 'settings-site')));
+  const cfg = JSON.parse(read('settings-site', 'wrangler.jsonc').replace(/^\s*\/\/.*$/gm, ''));
+  assert.equal(cfg.name, 'fids-settings');
+  assert.equal(cfg.main, undefined, 'files only');
+  assert.equal(cfg.assets.directory, 'public');
+  // a route, more specific than the boards' wildcard route: a custom domain
+  // would lose to that wildcard and the board page would answer here
+  assert.deepEqual(cfg.routes, [{ pattern: 'settings.orionconnected.com/*', zone_name: 'orionconnected.com' }]);
+  assert.equal(cfg.workers_dev, false); assert.equal(cfg.preview_urls, false);
+  assert.deepEqual(fs.readdirSync(SITE).sort(), ['public', 'wrangler.jsonc']);
+  assert.deepEqual(fs.readdirSync(PUBLIC).sort(), ['_headers', 'fonts', 'icon.svg', 'index.html', 'settings.css', 'settings.js']);
+  const site = JSON.parse(read('wrangler.jsonc').replace(/^\s*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1'));
+  assert.notEqual(site.name, cfg.name);
+});
+
+test('the headers: no inline script, one server to talk to, never framed, kept or indexed', () => {
+  const { addresses } = make({});
+  const head = (name) => { const m = new RegExp('^  ' + name + ': (.*)$', 'm').exec(HEADERS); assert.ok(m, name); return m[1]; };
+  const csp = Object.fromEntries(head('Content-Security-Policy').split(';').map((d) => { const [k, ...v] = d.trim().split(/\s+/); return [k, v.join(' ')]; }));
+  assert.equal(csp['default-src'], "'none'");
+  assert.equal(csp['script-src'], "'self'");
+  assert.equal(csp['style-src'], "'self'");
+  assert.doesNotMatch(HEADERS, /unsafe-|\*\.|data:|blob:/);
+  assert.equal(csp['connect-src'], addresses.API);
+  assert.equal(addresses.API, /FIDS_API_BASE\s*=\s*[^;]*?'(https:[^']+)'/.exec(CORE)[1], 'the server the boards use');
+  assert.equal(csp['img-src'], "'self' " + addresses.PICTURES.replace(/\/$/, ''));
+  assert.equal(csp['media-src'], addresses.PICTURES.replace(/\/$/, ''));
+  assert.ok(WORKER.includes(addresses.PICTURES.replace(/\/$/, '')), 'the store the server writes to');
+  for (const none of ['form-action', 'base-uri', 'frame-ancestors', 'trusted-types']) assert.equal(csp[none], "'none'", none);
+  assert.equal(csp['require-trusted-types-for'], "'script'");
+  assert.equal(head('Cache-Control'), 'no-store');
+  assert.equal(head('Referrer-Policy'), 'no-referrer');
+  assert.match(head('X-Robots-Tag'), /noindex/);
+  assert.equal(head('X-Content-Type-Options'), 'nosniff');
+  // and the page keeps to them
+  assert.doesNotMatch(HTML, /<script(?![^>]*\bsrc=)|\son\w+=|\sstyle=|<style/i);
+  assert.match(HTML, /<meta name="robots" content="noindex, nofollow">/);
+  assert.doesNotMatch(CSS, /url\((?!['"]fonts\/)/);
+});
+
+test('nothing on the page is under 14 pixels, and every font file it names is there', () => {
+  for (const m of CSS.matchAll(/font(?:-size)?:[^;{}]*?([\d.]+)px/g)) assert.ok(Number(m[1]) >= 14, m[0]);
+  for (const m of CSS.matchAll(/--text: ([\d.]+)px/g)) assert.ok(Number(m[1]) >= 14, m[0]);
+  const named = new Set([...CSS.matchAll(/fonts\/([\w-]+\.woff2)/g)].map((m) => m[1]));
+  const there = fs.readdirSync(path.join(PUBLIC, 'fonts'));
+  assert.deepEqual([...named].sort(), there.filter((f) => f.endsWith('.woff2')).sort());
+  assert.ok(there.includes('BricolageGrotesque-OFL.txt'), 'its licence asks to travel with it');
+  assert.ok(!there.some((f) => /possibility/i.test(f)), 'its licence does not allow passing it on');
+});
+
+test('this page ships in a workflow of its own, and the boards\' deploy does not know it', () => {
+  const boards = read('.github', 'workflows', 'deploy.yml');
+  assert.doesNotMatch(boards.replace(/^\s*#.*$/gm, ''), /settings/i, 'the boards\' deploy is untouched');
+  const yml = read('.github', 'workflows', 'deploy-settings.yml');
+  const live = yml.split('\n').filter((l) => l.trim() && !l.trim().startsWith('#')).join('\n');
+  assert.match(live, /\non:\n  push:\n    branches: \[main\]\n    paths:\n      - 'settings-site\/\*\*'\n      - 'tests\/settings-page\.test\.js'\n  workflow_dispatch:/);
+  assert.match(live, /concurrency:\n  group: deploy-settings\n/);
+  assert.notEqual(/group: (\S+)/.exec(boards)[1], 'deploy-settings');
+  assert.match(live, /ref: main/);
+  const order = live.split('\n').filter((l) => /^\s*(-\s*)?(run|uses):/.test(l)).join('\n');
+  assert.ok(order.indexOf('settings-page.test.js') >= 0 && order.indexOf('settings-page.test.js') < order.indexOf('wrangler-action'), 'the test before the deploy');
+  assert.match(live, /wranglerVersion: '4\.144\.0'\n          workingDirectory: settings-site\n/);
+  assert.match(live, /apiToken: \$\{\{ secrets\.CLOUDFLARE_API_TOKEN \}\}/);
+  for (const l of live.split('\n')) if (/^\s*(-\s*)?run:/.test(l)) assert.doesNotMatch(l, /secrets\./);
+  assert.doesNotMatch(live, /fids-proxy|--config/);
+  // the check fails on a board page: the wildcard route answers 200 too
+  assert.match(live, /seq 1 20/); assert.match(live, /sleep 15/);
+  assert.match(live, /<title>Settings<\/title>/); assert.match(live, /src="settings\.js"/); assert.match(live, /! grep -q 'FIDS — '/);
+  assert.match(read('fids-current', 'index.html'), /<title>FIDS — /, 'what the board page is told apart by');
+  assert.match(HTML, /<title>Settings<\/title>/); assert.match(HTML, /src="settings\.js"/);
+});

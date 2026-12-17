@@ -5,8 +5,8 @@
 > Several comments in the source contradict reality; the brief says which.
 
 
-The repository contains two distinct Cloudflare Workers. Deploying one does
-not deploy the other.
+The repository contains three distinct Cloudflare Workers. Deploying one does
+not deploy the others.
 
 ## Before any deployment
 
@@ -36,6 +36,49 @@ npx wrangler deploy
 Because `fids-current/` is the asset directory, every file inside it becomes a
 public production asset. Documentation, tests, scripts, and private source
 material must stay outside that directory.
+
+## Settings page
+
+`settings-site/wrangler.jsonc` configures `fids-settings`, the Settings page
+staff sign in to:
+
+- No Worker code: plain files from `settings-site/public/`
+- Address: `https://settings.orionconnected.com`, on a route
+  (`settings.orionconnected.com/*`), with no workers.dev address and no
+  preview addresses
+
+It is a Worker of its own on purpose. Every file in `fids-current/` is served
+on every board address, and a staff sign-in must never share an address with
+the board code. Its `_headers` file locks the page down: no inline script, the
+flight-data Worker as the only server it may talk to, never framed, never
+cached, never indexed. All changes are decided by the flight-data Worker,
+which checks the sign-in on every request.
+
+The address is a route and not a custom domain because the display site has a
+wildcard route for every name under orionconnected.com, and a wildcard DNS
+record already sends this name to it. A route beats a custom domain, so a
+custom domain would leave the board page answering here. The Settings route is
+more specific than the wildcard, so it wins.
+
+**Merges to main ship the page by themselves.**
+`.github/workflows/deploy-settings.yml` runs when a merge changes
+`settings-site/` or `tests/settings-page.test.js` (and from the Actions tab):
+the page's test, then `wrangler deploy` from `settings-site/`, then a check
+that the address answers with this page and its headers, not a board page. It
+is a workflow of its own: a failure there leaves the boards as they were.
+
+The `CLOUDFLARE_API_TOKEN` secret needs **Zone > Workers Routes > Edit** on
+orionconnected.com, besides what the site deploy already uses. If the first run
+fails on permissions, the route can be added once by hand: Workers & Pages >
+fids-settings > Settings > Domains & Routes > Add route,
+`settings.orionconnected.com/*` on the orionconnected.com zone.
+
+By hand, from its own folder:
+
+```bash
+cd settings-site
+npx wrangler deploy
+```
 
 ## Flight-data Worker
 
