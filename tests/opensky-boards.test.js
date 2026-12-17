@@ -51,7 +51,6 @@ const WORKER_PATH = path.join(ROOT, 'workers', 'fids-proxy.js');
 const WORKER_SRC = rd('workers/fids-proxy.js');
 const CORE = rd('fids-current/js/fids-core.js');
 const CREDITS = rd('fids-current/credits.html');
-const HOME_JS = rd('fids-current/js/home.js');
 const BS = require(path.join(ROOT, 'fids-current/js/board-strings.js'));
 const LANGS = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'];
 
@@ -626,31 +625,27 @@ test('the credit is drawn again whenever it is not up (the first position can co
   assert.equal(f.on(), true);
 });
 
-test('the credit, the credits page and its citation, in all nine languages', () => {
-  for (const k of ['mapCreditOsky', 'credFlightsH', 'credOsky', 'credOskyCite']) {
+test('the credits page names who gives the flight positions now, in all nine languages', () => {
+  for (const k of ['mapCreditOsky', 'credFlightsH', 'credFr24', 'credFr24Line']) {
     for (const l of LANGS) assert.ok(typeof BS.STR[k][l] === 'string' && BS.STR[k][l].trim(), `${k}.${l}`);
   }
-  // the name never breaks across lines (the display rule)
-  for (const l of LANGS) assert.match(BS.STR.mapCreditOsky[l], /OpenSky Network$/, l);
+  // the boards' own OpenSky line (shown only while a position it gave is up)
+  // never breaks its name across lines (the display rule)
+  for (const l of LANGS) assert.match(BS.STR.mapCreditOsky[l], /OpenSky\u00a0Network$/, l);
   assert.equal(BS.STR.mapCreditOsky.en, 'Flight positions: The OpenSky Network');
-  // the credits page: its own section, the boards' line quoted, the paper cited as published
+  // the credits page: Flightradar24, in words and with its link, never its logo
   const sec = CREDITS.slice(CREDITS.indexOf('aria-labelledby="c-flights"'), CREDITS.indexOf('aria-labelledby="c-earth"'));
   assert.match(sec, /data-i18n="credFlightsH"/);
-  assert.match(sec, /<blockquote data-i18n="mapCreditOsky" data-i18n-one>/);
-  assert.match(sec, /data-i18n="credOskyCite" data-i18n-one data-i18n-fill/);
-  assert.match(sec, /data-cite-authors="Matthias Schäfer, Martin Strohmeier, Vincent Lenders, Ivan Martinovic, Matthias Wilhelm"/);
-  assert.match(sec, /data-cite-paper="Bringing Up OpenSky: A Large-scale ADS-B Sensor Network for Research"/);
-  assert.match(sec, /data-cite-venue="Proceedings of the 13th IEEE\/ACM International Symposium on Information Processing in Sensor Networks \(IPSN\)"/);
-  assert.match(sec, /href="https:\/\/opensky-network\.org"/);
-  assert.match(HOME_JS, /el\.hasAttribute\('data-cite-paper'\)/, 'home.js fills the record in');
-  // filled, in every language: the authors, the title and the proceedings as published, pages 83-94, 2014
-  const f = { AUTHORS: 'Matthias Schäfer, Martin Strohmeier, Vincent Lenders, Ivan Martinovic, Matthias Wilhelm',
-    PAPER: 'Bringing Up OpenSky: A Large-scale ADS-B Sensor Network for Research', VENUE: 'Proceedings of the 13th IEEE/ACM International Symposium on Information Processing in Sensor Networks (IPSN)' };
+  assert.match(sec, /<p data-i18n="credFr24" data-i18n-one>/);
+  assert.match(sec, /<blockquote data-i18n="credFr24Line" data-i18n-one>/);
+  assert.match(sec, /href="https:\/\/www\.flightradar24\.com"/);
+  assert.doesNotMatch(sec, /<img|<svg/, 'the name in text, never the logo');
   for (const l of LANGS) {
-    const s = BS.fmt('credOskyCite', l, f, true);
-    assert.ok(s.includes(f.AUTHORS) && s.includes(f.PAPER) && s.includes(f.VENUE) && /83/.test(s) && /94/.test(s) && /2014/.test(s), l + ': ' + s);
-    assert.doesNotMatch(s, /\{[A-Z]+\}/, l);
+    assert.match(BS.STR.credFr24[l], /Flightradar24/, l);
+    assert.match(BS.STR.credFr24Line[l], /Flightradar24$/, l);
   }
+  // OpenSky gives nothing since its licence ended on 2026-11-12
+  assert.doesNotMatch(CREDITS, /opensky/i);
   // the page's lead names flight positions among the credits
   const lead = { en: 'flight positions', fr: 'positions des vols', es: 'las posiciones de los vuelos', de: 'Flugpositionen', it: 'posizioni dei voli',
     pt: 'posições dos voos', ja: '航空機の位置', zh: '航班位置', ar: 'ومواقع الرحلات' };
