@@ -1477,6 +1477,16 @@
     nowGate:     { en:'now Gate', fr:'maintenant porte', es:'ahora puerta', de:'jetzt Gate', it:'ora gate', pt:'agora portão', ja:'変更後のゲート', zh:'现登机口', ar:'البوابة الجديدة' },
     gateChange:  { en:'Gate change', fr:'Changement de porte', es:'Cambio de puerta', de:'Gate-Wechsel', it:'Cambio gate', pt:'Mudança de portão', ja:'ゲート変更', zh:'登机口变更', ar:'تغيير البوابة' },
     gateMovedProceed: { en:'Please proceed to Gate {GATE}', fr:'Veuillez vous diriger vers la porte {GATE}', es:'Diríjase a la puerta {GATE}', de:'Bitte begeben Sie sich zu Gate {GATE}', it:'Procedere al gate {GATE}', pt:'Dirija-se ao portão {GATE}', ja:'ゲート {GATE} へお進みください', zh:'请前往 {GATE} 登机口', ar:'يرجى التوجه إلى البوابة {GATE}' },
+    // v24230 — THE READY-MADE GATE MESSAGES (fids-core.js FIDS_OPS_MESSAGES).
+    // Staff pick one in the Override panel for a departure, and every gate
+    // screen of the airport shows it in its message strip, in the languages of
+    // the board, in place of the free text that showed in one language only.
+    // Three are said elsewhere already and their keys are used as they are
+    // (seatedUntilZone, docsPassOnly, gateChange); these three are new.
+    // General and factual: nothing about a particular airline or rule.
+    opsMsgFull: { en: 'This flight is full', fr: 'Ce vol est complet', es: 'Este vuelo está completo', de: 'Dieser Flug ist ausgebucht', it: 'Questo volo è al completo', pt: 'Este voo está lotado', ja: 'この便は満席です', zh: '本航班已满座', ar: 'هذه الرحلة ممتلئة' },
+    opsMsgCarryOn: { en: 'Cabin space is limited. Carry-on bags may be checked at the gate.', fr: 'L’espace en cabine est limité. Les bagages de cabine pourraient être enregistrés à la porte.', es: 'El espacio en cabina es limitado. El equipaje de mano podría facturarse en la puerta.', de: 'Der Platz in der Kabine ist begrenzt. Handgepäck kann am Gate aufgegeben werden.', it: 'Lo spazio in cabina è limitato. Il bagaglio a mano potrebbe essere imbarcato in stiva al gate.', pt: 'O espaço na cabine é limitado. A bagagem de mão pode ser despachada no portão.', ja: '機内の収納スペースには限りがあります。機内持ち込み手荷物はゲートでお預かりする場合があります。', zh: '客舱空间有限，随身行李可能需在登机口托运。', ar: 'المساحة في المقصورة محدودة. قد تُشحن حقائب اليد عند البوابة.' },
+    opsMsgDeicing: { en: 'This flight is delayed for de-icing', fr: 'Ce vol est retardé pour le dégivrage', es: 'Este vuelo se retrasa por el deshielo de la aeronave', de: 'Dieser Flug verspätet sich wegen der Enteisung', it: 'Questo volo è in ritardo per lo sghiacciamento', pt: 'Este voo está atrasado devido ao degelo da aeronave', ja: 'この便は除氷作業のため遅れています', zh: '本航班因除冰作业延误', ar: 'تأخرت هذه الرحلة بسبب إزالة الجليد' },
     // ── THE HOMEPAGE AND ITS CREDITS PAGE (www.orionconnected.com) ────────
     // home.html and credits.html, through js/home.js. Not a board: a page in
     // ONE language at a time, the reader's (BoardStrings.pageLang). Placeholders

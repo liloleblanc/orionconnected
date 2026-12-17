@@ -6,7 +6,7 @@
 <!-- v24145 — host-airport.js first: the desktop request below builds its
      board link with fidsBoardUrl, and the note above the title says why the
      app loads this file at all. -->
-<script src="js/host-airport.js?v=24227"></script>
+<script src="js/host-airport.js?v=24230"></script>
 <script>
 /* v24139 — A PHONE THAT ASKS ITS BROWSER FOR THE DESKTOP SITE GETS THE BOARD.
    Request desktop site on the app only reloaded the app: the browser asks
@@ -52,7 +52,7 @@
      before the app resolves its airport, hence the head. -->
 <title>Airport Companion</title>
 <!-- the two faces of the hotel lists (Playfair Display, Montserrat: SIL OFL), shared with the cards of the gates -->
-<link rel="stylesheet" href="css/hotel-list-card.css?v=24227">
+<link rel="stylesheet" href="css/hotel-list-card.css?v=24230">
 <style>
   /* v24030 — the boards' own face, Bricolage Grotesque (SIL OFL), from this
      site's own files (the boards' font.css faces), not Inter from Google */
@@ -642,15 +642,15 @@
 </div>
 
 <!-- v24030 — the boards' store: the clock rule (boardTime) and their words -->
-<script src="js/board-strings.js?v=24227"></script>
-<script src="js/shared-names.js?v=24227"></script>
+<script src="js/board-strings.js?v=24230"></script>
+<script src="js/shared-names.js?v=24230"></script>
 <!-- the names of the places, anywhere, that the shared names do not have (placeOf) -->
-<script src="js/earth-places.js?v=24227"></script>
-<script src="data/airline-colors.js?v=24227"></script>
-<script src="js/feed-router.js?v=24227"></script>
+<script src="js/earth-places.js?v=24230"></script>
+<script src="data/airline-colors.js?v=24230"></script>
+<script src="js/feed-router.js?v=24230"></script>
 <!-- the hotel lists: the lists of a city and their rules (season, areas), shared with the
      cards of the gates -->
-<script src="js/hotel-list-card.js?v=24227"></script>
+<script src="js/hotel-list-card.js?v=24230"></script>
 <script>
 const PROXY='https://fids-proxy.n-leblanc1984.workers.dev';
 const SVG={
@@ -2069,7 +2069,7 @@ function wxHtml(code){if(!WX_ON||!code)return '';const t=wxTemp(code);return '<s
 function _coords(){
   if(window.AIRPORT_COORDS)return Promise.resolve(window.AIRPORT_COORDS);
   if(!_coordsP)_coordsP=new Promise(function(ok){
-    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24227';
+    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24230';
     sc.onload=function(){ok(window.AIRPORT_COORDS||{});};sc.onerror=function(){_coordsP=null;ok({});};
     document.head.appendChild(sc);
   });
@@ -3613,6 +3613,63 @@ function detailNow(){
   const t=DETAIL_F._ts||0;
   return pool.slice().sort((a,b)=>Math.abs((a._ts||0)-t)-Math.abs((b._ts||0)-t))[0];
 }
+// v24230 — THE GATE CORRECTIONS OF THE AIRPORT, as the boards apply them
+// (fids-core.js fidsOpsFixFor and fidsOpsApplyFix). Staff of the airport
+// correct a departure from the Override panel of a gate screen (its gate,
+// status, new time, aircraft, registration); the worker keeps the correction
+// for the airport and serves it inside the public airport settings (ops), so
+// the phone reads them once per refresh, beside the feed, and shows the
+// departure as every board of the airport does. A correction applies to the
+// same flight number scheduled within 12 hours of the schedule it was saved
+// with, until it ends. Test flights are never shown on phones.
+const OPS={};
+async function fetchOps(ap){
+  try{
+    const r=await fetch(PROXY+'/api/airport-config/'+encodeURIComponent(ap),{cache:'no-cache'});
+    if(r.status===404){OPS[ap]=null;return;}
+    if(!r.ok)return;
+    const c=await r.json();
+    OPS[ap]=(c&&c.ops&&typeof c.ops==='object'&&!Array.isArray(c.ops))?c.ops:null;
+  }catch(e){}
+}
+const OPS_STATE={scheduled:'scheduled',ontime:'ontime',delayed:'delayed',boarding:'boarding',finalcall:'final',gateclosed:'gateclosed',departed:'departed',cancelled:'cancelled'};
+function opsFixFor(c,ops,now){
+  if(!c||!c.flight||!ops||!ops.fixes||typeof ops.fixes!=='object')return null;
+  const num=String(c.flight).toUpperCase(), at=c._ts||0;
+  let best=null,bestGap=Infinity;
+  for(const k of Object.keys(ops.fixes)){
+    const fx=ops.fixes[k];
+    if(!fx||fx.flight!==num||!(typeof fx.expires==='number'&&fx.expires>now))continue;
+    const gap=(at&&typeof fx.sched==='number')?Math.abs(at-fx.sched):0;
+    if(gap>=12*3600000)continue;
+    if(gap<bestGap){best=fx;bestGap=gap;}
+  }
+  return best;
+}
+function applyOps(list,ap,dir){
+  const ops=OPS[ap];
+  if(dir!=='dep'||!ops||!ops.fixes||!Array.isArray(list))return list;
+  const now=Date.now();
+  return list.map(c=>{
+    const fx=opsFixFor(c,ops,now);
+    if(!fx)return c;
+    const o=Object.assign({},c);
+    if(fx.gate)o.gate=fx.gate;
+    if(fx.aircraft)o.aircraft=fx.aircraft;
+    else if(fx.equip)o.aircraft=fx.equip;
+    if(fx.reg)o.reg=fx.reg;
+    if(fx.revised&&typeof fx.revTs==='number'&&isFinite(fx.revTs)){
+      o.estTime=fx.revised;o._revTs=fx.revTs;o._effTs=fx.revTs;
+      // a new time five minutes past the schedule reads Delayed, as a new time of the feed does (adbToCard)
+      if(!fx.status&&(o.state==='scheduled'||o.state==='ontime'||o.state==='expected')&&o._ts&&fx.revTs>o._ts+5*60000){o.state='delayed';o.timeliness='delayed';}
+    }
+    if(fx.status&&OPS_STATE[fx.status]){
+      o.state=OPS_STATE[fx.status];o._stExplicit=true;
+      o.timeliness=o.state==='delayed'?'delayed':'onTime';
+    }
+    return o;
+  });
+}
 async function load(o){
   if(document.hidden)return;
   window._appLastLoadAt=Date.now();   // v23230 — staleness stamp for the resume watchdog
@@ -3621,6 +3678,8 @@ async function load(o){
   // and that is what the app says (it used to fall back to Moncton instead)
   if(!APP_LIVE_AIRPORTS.has(ap)){APPLIED=seq;showList(ap,dir,[],{state:'unavailable',asOf:null});return;}
   let mapped=null;
+  // v24230 — the corrections of the airport, asked for beside the feed
+  const opsP=dir==='dep'?fetchOps(ap):null;
   try{ mapped=await fetchDir(dir,ap); }
   catch(e){
     // Transient failure (e.g. a redeploy or network blip): keep whatever was
@@ -3636,6 +3695,9 @@ async function load(o){
   // v24043 — an answer for another airport or direction, or older than the one
   // on screen, is dropped here (stamped with what it was asked for)
   if(ap!==CURAP||dir!==DIR||seq<APPLIED)return;
+  if(opsP){try{await opsP;}catch(e){}}
+  if(ap!==CURAP||dir!==DIR||seq<APPLIED)return;
+  mapped=applyOps(mapped,ap,dir);
   APPLIED=seq;
   const feed=feedState(ap,dir);
   CACHE[ap+'|'+dir]={list:mapped,feed:feed,at:Date.now()};

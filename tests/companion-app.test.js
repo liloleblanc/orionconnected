@@ -210,6 +210,9 @@ function harness() {
     function T(k){return k;}
     function openFlight(){}
     function fetchDir(dir,ap){ return new Promise(r=>pending.push({dir,ap,r})); }
+    // v24230 — the corrections of the airport, asked for beside the feed (none here)
+    function fetchOps(){ return Promise.resolve(); }
+    function applyOps(list){ return list; }
     ${src('feedState')}${src('showList')}${src('load')}
     return { load, pending, drawn, set(ap,dir){CURAP=ap;DIR=dir;}, get FLIGHTS(){return FLIGHTS;}, get FEED(){return FEED;} };`;
   return new Function('document', 'window', code)(
