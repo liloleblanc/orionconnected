@@ -314,8 +314,10 @@
         </div>
         <!-- v24226 — the Accent swatch taken out: no part of the departures,
              gate or baggage boards shows the accent (checked against a second
-             accent, screen by screen). A saved accent is kept as it is and
-             saved again unchanged (menu.js _cuEditorAccent). -->
+             accent, screen by screen), apart from the faint banner chevrons on
+             a gate or baggage screen 641 to 700 px wide. A saved accent is kept
+             as it is and saved again unchanged (menu.js _cuEditorAccent), so
+             those chevrons draw as before. -->
         <div class="sm-color-row">
           <label>Header BG</label>
           <input type="color" class="sm-color-input" id="cuColHdr" value="#27272a" oninput="cuColorChanged('cuColHdr','cuColHdrHex')">

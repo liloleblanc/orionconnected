@@ -50998,9 +50998,10 @@ function applyAirportConfigToBoard(iata) {
   // menu. It set body[data-fids-mode] here, and render() (called at the end of
   // this function) turns that attribute to the direction of the rows (dep or
   // arr) at once, so Light and Dark never reached a board. The air traffic
-  // screen draws no rows and kept the attribute, but nothing there reads it
-  // (its screenshots are the same byte for byte either way). A stored
-  // displayMode is left in the config and read by nothing.
+  // screen draws no rows and kept the attribute. The two phone-width rules in
+  // mobile-display.css that matched it there (640 px and below) are gone too,
+  // and its screenshots were the same byte for byte with or without them. A
+  // stored displayMode is left in the config and read by nothing.
 
   // ── CUSTOM COLORS ──
   // When theme is 'custom', restore the saved color values to CSS variables

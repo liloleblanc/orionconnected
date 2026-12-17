@@ -4299,7 +4299,8 @@ function cuThemeChanged() {
   cuApplyAndSave();
 }
 
-// v24226 — the Accent swatch is gone (no board shows the accent). The accent
+// v24226 — the Accent swatch is gone (no board shows the accent, apart from
+// faint banner chevrons on a gate or baggage screen 641 to 700 px wide). The accent
 // of the palette loaded last is held here and saved again unchanged, so a
 // stored palette keeps its accent; a new palette gets the swatch's old
 // starting value.

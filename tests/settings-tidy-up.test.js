@@ -57,7 +57,10 @@ function lift(src, name) {
   }
   throw new Error('unterminated ' + name);
 }
-const noComments = (src) => src.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"])\/\/.*$/gm, '$1');
+// HTML comments are stripped until none is left, so a marker split around a
+// comment cannot join into a new one.
+const noHtmlComments = (s) => { let prev; do { prev = s; s = s.replace(/<!--[\s\S]*?-->/g, ''); } while (s !== prev); return s; };
+const noComments = (src) => noHtmlComments(src).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"])\/\/.*$/gm, '$1');
 
 // every page and script of the boards, for the ids that must be gone everywhere
 function boardFiles() {
@@ -157,6 +160,7 @@ test('the worker refuses to delete an airport config, for an Admin too, and dele
   }
   const res = await s.call('/api/airport-config/YQM', { method: 'DELETE', headers: { Authorization: 'Bearer ' + admin } });
   assert.equal(res.status, 405);
+  assert.equal(res.headers.get('Allow'), 'GET, PUT', 'the 405 names the methods still taken');
   assert.match((await res.json()).error, /settings page/, 'the refusal says where each setting is changed');
   assert.deepEqual(s.deleted, [], 'and the logo file is still there');
   // the rest of the airport config still works: the boards read it, an Admin saves it

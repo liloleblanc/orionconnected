@@ -799,9 +799,12 @@ __name(handlePutAirport, "handlePutAirport");
 // one click wiped the airport's whole look (theme, colours, font, row size,
 // weather, gate blocks, ticker, logo and its file) while its warning spoke of
 // the name, logo and position only. Nothing is read, written or deleted here;
-// each setting is changed on the settings page.
+// each setting is changed on the settings page. A 405 names the methods the
+// address still takes (Allow): GET (public read) and PUT (save).
 function refuseDeleteAirport(origin) {
-  return jsonResponse({ error: "Deleting an airport's whole config is not offered any more. Change each setting on the settings page." }, 405, origin);
+  const res = jsonResponse({ error: "Deleting an airport's whole config is not offered any more. Change each setting on the settings page." }, 405, origin);
+  res.headers.set("Allow", "GET, PUT");
+  return res;
 }
 __name(refuseDeleteAirport, "refuseDeleteAirport");
 
