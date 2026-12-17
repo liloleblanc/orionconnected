@@ -2999,22 +2999,10 @@ function _cuReadForm() {
   // Without this, theme='custom' was saved with no color data, and the next
   // applyAirportConfigToBoard() call fell back to navy/default because no
   // CSS variables were set.
-  // Day & night scheduling — only persist once the section has been PAINTED
-  // (the quick-theme proxy in the menu bar calls this with the Customize tab
-  // never opened; reading unpainted controls would erase saved scheduling —
-  // same merge rule as the theme/font fields).
-  var _dnEn = document.getElementById('cuDnEnabled');
-  if (_dnEn && _dnEn.dataset.painted === '1') {
-    p.dayNight = {
-      enabled: !!_dnEn.checked,
-      day: (document.getElementById('cuDnDay') || {}).value || '',
-      night: (document.getElementById('cuDnNight') || {}).value || '',
-      dayStart: (document.getElementById('cuDnDayStart') || {}).value || '07:00',
-      nightStart: (document.getElementById('cuDnNightStart') || {}).value || '19:00'
-    };
-  }
-  if (p.theme === 'custom'
-      || (p.dayNight && (p.dayNight.day === 'custom' || p.dayNight.night === 'custom'))) {
+  // v24228 — no Day & night schedule is read here any more: it is the
+  // airport's, chosen on the settings page (fids-core.js fidsDayNight), and
+  // this panel only shows it (_cuPaintDayNight).
+  if (p.theme === 'custom') {
     try {
       // ONLY read the editor once it has been PAINTED with the saved palette
       // — same rule the Day & night block already follows. Every control in
@@ -3045,7 +3033,7 @@ function _cuReadForm() {
   // writing the checkboxes' default states over the device's real settings.
   // airlineStyle:'emblem' hides the airline names, so a stray save on one
   // device erased the names there while another device kept them. Unpainted →
-  // carry the stored values forward, exactly like dayNight and the colours.
+  // carry the stored values forward, exactly like the colours.
   var hp = document.getElementById('cuHidePrefix');
   if (hp && hp.dataset.painted === '1') p.hideAirlinePrefix = !!hp.checked;
   else { var _pv0 = _cuLoad(); if (_pv0 && _pv0.hideAirlinePrefix !== undefined) p.hideAirlinePrefix = _pv0.hideAirlinePrefix; }
@@ -3151,41 +3139,29 @@ function _cuPaintForm(prefs) {
   // Font picker
   var fontSel = document.getElementById('cuFontSelect');
   if (fontSel) fontSel.value = prefs.font || '';
-  // Day & night scheduling
-  var dnEn = document.getElementById('cuDnEnabled');
-  if (dnEn) {
-    var dn = prefs.dayNight || {};
-    dnEn.checked = !!dn.enabled;
-    dnEn.dataset.painted = '1';
-    var dnW = document.getElementById('cuDnWrap');
-    if (dnW) dnW.style.display = dn.enabled ? '' : 'none';
-    var _e;
-    if ((_e = document.getElementById('cuDnDay')))        _e.value = dn.day || '';
-    if ((_e = document.getElementById('cuDnNight')))      _e.value = dn.night || 'tus-teal-deep';
-    if ((_e = document.getElementById('cuDnDayStart')))   _e.value = dn.dayStart || '07:00';
-    if ((_e = document.getElementById('cuDnNightStart'))) _e.value = dn.nightStart || '19:00';
-  }
+  // Day & night: the airport's, shown (v24228)
+  try { _cuPaintDayNight(); } catch (e) {}
   // Display mode pill UI
   cuSetDisplayModeUI(prefs.displayMode || 'auto');
 }
 
-// ── Day & night scheduling
-// — toggle reveals the schedule; any change saves through the
-// canonical merge path. Picking Custom for either period reveals the colour
-// editor so there's something to edit.
-function cuDayNightChanged() {
-  var en = document.getElementById('cuDnEnabled');
-  var wrap = document.getElementById('cuDnWrap');
-  if (wrap && en) wrap.style.display = en.checked ? '' : 'none';
-  try {
-    var d = (document.getElementById('cuDnDay') || {}).value;
-    var n = (document.getElementById('cuDnNight') || {}).value;
-    if (d === 'custom' || n === 'custom') {
-      var cw = document.getElementById('cuColorsWrap');
-      if (cw) cw.style.display = '';
-    }
-  } catch (e) {}
-  cuApplyAndSave();
+// v24228 — THE NIGHT LOOK OF THE AIRPORT, SHOWN HERE AND CHOSEN ON THE
+// SETTINGS PAGE. Until v24228 this panel kept a Day & night schedule in this
+// browser only (Customize copy, fids_daynight_IATA), so no other screen had it
+// and a TV holding one ignored the colours saved for the airport. The schedule
+// is the airport record now (dayNight, read by fids-core.js fidsDayNight on
+// every board), and this line says what it is, with the settings page linked
+// beside it (menu.html).
+var _CU_DN_LOOK_NAMES = { '': 'the look chosen for the airport', 'tus-teal': 'Teal', 'tus-teal-deep': 'Deep teal', 'mist': 'Mist (light)', 'custom': 'its own colours' };
+function _cuPaintDayNight() {
+  var el = document.getElementById('cuDnSummary');
+  if (!el) return;
+  var code = (typeof _acCurrentCode === 'function') ? _acCurrentCode() : '';
+  var dn = (code && typeof fidsDayNight === 'function') ? fidsDayNight(code) : null;
+  var name = function (v) { return _CU_DN_LOOK_NAMES[v] || _CU_DN_LOOK_NAMES['']; };
+  el.textContent = dn
+    ? 'On at ' + code + ': ' + name(dn.day) + ' from ' + dn.dayStart + ', ' + name(dn.night) + ' from ' + dn.nightStart + ', airport time.'
+    : 'Off at ' + (code || 'this airport') + ': the boards keep one look all day.';
 }
 
 // Logo position toggle (Customize)
@@ -3530,13 +3506,8 @@ function cuApplyAndSave() {
   // has to be told the font is cleared or the boards keep reading the old one.
   if (_cuFontExplicitDefault) { prefs.font = ''; _cuFontExplicitDefault = false; }
   _cuSave(prefs);
-  // v24200 — the Day and night schedule, as the panel shows it, for this
-  // screen when signed out too (see _cuSaveDayNight). Only when the section
-  // was painted: a save from the menu bar with Customize never opened sends
-  // no schedule anyone saw.
-  if (form.dayNight !== undefined && typeof _cuSaveDayNight === 'function') {
-    try { _cuSaveDayNight(_acCurrentCode(), prefs.dayNight); } catch (e) {}
-  }
+  // v24228 — no Day and night schedule is kept here any more: it is the
+  // airport's (the settings page), not this browser's.
   // v23214 — and through to the cloud, so every screen of this airport gets
   // the same look (see _cuCloudPush). v24200 — what this save changed only.
   try { _cuCloudPush(_acCurrentCode(), _cuChangedFields(saved, prefs, form)); } catch (e) {}
@@ -3551,27 +3522,6 @@ function cuApplyAndSave() {
   try { if (typeof _cuPaintVisitorNote === 'function') _cuPaintVisitorNote(); } catch (e) {}
 }
 
-// v24200 — THE DAY AND NIGHT SCHEDULE GOES ON SHOWING WHEN STAFF SIGN OUT.
-// The airport config does not carry the schedule, so it is a setting of this
-// browser, and the Customize copy that holds it shows only while someone is
-// signed in (fidsDeviceLook). It is also kept under fids_daynight_IATA,
-// signed for like the ticker (fidsDeviceMark), and a signed-out screen
-// switches by it (fidsDayNight in fids-core.js). Editors only: a viewer
-// schedule stays in the Customize copy and shows only while signed in.
-function _cuSaveDayNight(code, dn) {
-  if (!code || typeof fidsCanEdit !== 'function' || !fidsCanEdit()) return false;
-  var key = 'fids_daynight_' + String(code).toUpperCase();
-  try {
-    if (dn && typeof dn === 'object') {
-      localStorage.setItem(key, JSON.stringify(dn));
-      if (typeof fidsDeviceMark === 'function') fidsDeviceMark(key);
-    } else {
-      localStorage.removeItem(key);
-      if (typeof fidsDeviceUnmark === 'function') fidsDeviceUnmark(key);
-    }
-  } catch (e) { return false; }
-  return true;
-}
 
 // v24199 — opening Customize paints the saved theme back into its select and
 // runs cuThemeChanged to show it. That also SAVED: a new time stamp on this
@@ -3594,7 +3544,6 @@ function _cuRestoreOnly(fn) {
 function cuResetAll() {
   if (!_acGetToken()) return;   // v24200 — staff only
   try { localStorage.removeItem(_cuStorageKey()); } catch (e) {}
-  try { _cuSaveDayNight(_acCurrentCode(), null); } catch (e) {}   // and the schedule kept for visitors
   try { _cuSaveBagSize(_acCurrentCode(), null); } catch (e) {}    // and the bag screen size kept for them
   _cuPaintForm({});
   try {
@@ -3656,7 +3605,8 @@ var _CU_VISITOR_LOOK = ['theme', 'customColors', 'font', 'logoPosition', 'hideAi
 function _cuDeviceKeys(code) {
   var c = String(code || '').toUpperCase();
   var keys = [
-    ['fids_ticker_custom', 'ticker text'], ['fids_gids_blocks', 'gate blocks'],
+    // v24228 — no ticker text: one typed here before is shown nowhere now
+    ['fids_gids_blocks', 'gate blocks'],
     ['fids_local_media', 'middle-screen media'], ['fids_media_base', 'media host'],
     ['fids_media_flat', 'media host layout'], ['fids_gate_bg_mode', 'background mode'],
     ['fids_custom_bg_urls', 'custom backgrounds'], ['fids_airport_logo_' + c, 'airport logo']
@@ -3686,13 +3636,8 @@ function _cuVisitorDiff(code) {
       if (v === undefined || v === null || v === '') return;
       if (JSON.stringify(v) !== JSON.stringify(cloud ? cloud[k] : undefined)) out.look.push(k);
     });
-    // A schedule in the Customize copy that a signed-out screen does not follow.
-    var dn = dev.dayNight;
-    if (dn && dn.enabled) {
-      var kept = null;
-      try { kept = localStorage.getItem('fids_daynight_' + c); } catch (e) {}
-      if (!kept || !has('fids_daynight_' + c) || kept !== JSON.stringify(dn)) out.keys.push('Day and night schedule');
-    }
+    // (v24228 — a Day and night schedule in the Customize copy is followed
+    // by no screen, signed in or not: the airport has its own.)
   }
   _cuDeviceKeys(c).forEach(function (pair) {
     var v = null;
@@ -4619,6 +4564,7 @@ function cuDeleteActivePreset() {
         }
         if (typeof cuRenderGidsBlocks === 'function') cuRenderGidsBlocks();
         if (typeof cuRenderTicker === 'function') cuRenderTicker();
+        if (typeof _cuPaintDayNight === 'function') _cuPaintDayNight();
         if (typeof lmRenderList === 'function') lmRenderList();
         if (typeof luRender === 'function') luRender();
         if (typeof mbRender === 'function') mbRender();
@@ -4696,33 +4642,28 @@ function cuDeleteActivePreset() {
   };
 })();
 
-// ─── TICKER MESSAGE UI (decoration layer, this screen only) ───────────────
-// Thin UI over window.UIOptions.ticker. Edits the scrolling bar text from
-// the Console. Empty = the engine's default multilingual safety messages.
-// v24200 — the text is kept in this browser (fids_ticker_custom), so it shows
-// on this screen only, and on a signed-out screen only when staff saved it.
-(function _cuTickerUI() {
-  function _ui() { return window.UIOptions && window.UIOptions.ticker; }
-
-  window.cuRenderTicker = function () {
-    var ta = document.getElementById('cuTickerText');
-    var t = _ui();
-    if (ta && t) ta.value = t.get() || '';
-  };
-
-  window.cuSaveTicker = function () {
-    var ta = document.getElementById('cuTickerText');
-    var t = _ui();
-    if (ta && t) t.set(ta.value);
-  };
-
-  window.cuResetTicker = function () {
-    var ta = document.getElementById('cuTickerText');
-    var t = _ui();
-    if (t) t.reset();
-    if (ta) ta.value = '';
-  };
-})();
+// ─── TICKER MESSAGES (v24228: the airport record, shown here) ─────────────
+// Until v24228 this panel let staff type one message for the scrolling bar,
+// kept in this browser (fids_ticker_custom) in one language. The messages of
+// an airport are picked on the settings page now, from ready-made ones in all
+// nine board languages (tickerMessages in the airport record, fids-core.js
+// _fidsTickerPicks), and this line says how many are on. A message typed
+// before is left where it was kept, and shown nowhere.
+var _CU_TICKER_NAMES = {
+  'winter-delays': 'Winter weather may cause delays', 'de-icing': 'De-icing may delay departures',
+  'flight-delays': 'Some flights may be delayed', 'welcome-city': 'Welcome to the city',
+  'security-time': 'Allow extra time for security', 'belongings-check': 'Check you have your belongings',
+  'thanks-patience': 'Thank you for your patience', 'pleasant-journey': 'Have a pleasant journey'
+};
+window.cuRenderTicker = function () {
+  var el = document.getElementById('cuTickerSummary');
+  if (!el) return;
+  var code = (typeof _acCurrentCode === 'function') ? _acCurrentCode() : '';
+  var ids = (code && typeof _fidsTickerPicks === 'function') ? _fidsTickerPicks(code) : [];
+  el.textContent = ids.length
+    ? 'On at ' + code + ': ' + ids.map(function (id) { return _CU_TICKER_NAMES[id] || id; }).join('; ') + '.'
+    : 'None at ' + (code || 'this airport') + ': the boards show the standard lines only.';
+};
 
 // ─── MIDDLE-SCREEN MEDIA UI (decoration layer, admin) ─────────────────────
 // Thin UI over window.LocalMedia — paste YouTube / video / image URLs that

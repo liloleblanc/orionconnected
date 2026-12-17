@@ -832,6 +832,51 @@ const LOGO_URL_UNSAFE_RE = /["'<>\\`\s]/;
 // What a Manager may send to the settings of an airport, at most (the
 // colour sets of an airport are a few hundred bytes each).
 const AIRPORT_BODY_MAX = 256 * 1024;
+// v24228 — THE READY-MADE MESSAGES OF THE SCROLLING BAR. An airport picks
+// none, one or several of these on the settings page, and they are kept in
+// its record by id (tickerMessages), never as words: the boards hold the
+// words of each one in all nine board languages (board-strings.js, the
+// tickerPick* entries, named per id by TICKER_PICK_KEYS in fids-core.js) and
+// show them on the departures and arrivals boards of that airport, in the
+// languages of each board. The settings page offers the same ids
+// (TICKER_MESSAGES in settings-site/public/settings.js); a test holds the
+// three lists to each other. The free text slot (tickerMessage) is not kept
+// any more: a message in one language never reaches passengers.
+const TICKER_MESSAGE_IDS = ["winter-delays", "de-icing", "flight-delays", "welcome-city", "security-time", "belongings-check", "thanks-patience", "pleasant-journey"];
+// A list of message ids as kept: known ones only, each once, in the order
+// sent. null when the value is not such a list (the request is refused).
+function tickerMessagesOf(v) {
+  if (!Array.isArray(v) || v.length > TICKER_MESSAGE_IDS.length) return null;
+  const out = [];
+  for (const id of v) {
+    if (typeof id !== "string" || TICKER_MESSAGE_IDS.indexOf(id) === -1 || out.indexOf(id) !== -1) return null;
+    out.push(id);
+  }
+  return out;
+}
+__name(tickerMessagesOf, "tickerMessagesOf");
+// v24228 — THE NIGHT LOOK AT A SET TIME, FOR THE WHOLE AIRPORT (dayNight).
+// On or off, the look by day and the look by night, and the time each one
+// starts, in the local time of the airport (the boards read the time zone of
+// the airport, never the clock of the TV: _fidsDayNightPeriod in fids-core.js).
+// A look is one the boards draw (_ALLOWED_THEMES in fids-core.js), or ''
+// for the look chosen for the airport. It used to be kept in one browser
+// only (the old menu); it is the record of the airport now.
+const DAY_NIGHT_LOOKS = ["", "tus-teal", "tus-teal-deep", "mist", "custom"];
+const DAY_NIGHT_TIME_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+const DAY_NIGHT_KEYS = ["enabled", "day", "night", "dayStart", "nightStart"];
+// The schedule as kept, or a reason it is refused ({ error }).
+function dayNightOf(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return { error: "dayNight must be { enabled, day, night, dayStart, nightStart }, or null to remove it" };
+  for (const k of Object.keys(v)) if (DAY_NIGHT_KEYS.indexOf(k) === -1) return { error: "dayNight has no " + k };
+  if (typeof v.enabled !== "boolean") return { error: "dayNight.enabled must be true or false" };
+  const day = v.day === undefined ? "" : v.day, night = v.night === undefined ? "" : v.night;
+  if (DAY_NIGHT_LOOKS.indexOf(day) === -1 || DAY_NIGHT_LOOKS.indexOf(night) === -1) return { error: "The day and night looks must be one of: the airport look, tus-teal, tus-teal-deep, mist, custom" };
+  if (!DAY_NIGHT_TIME_RE.test(String(v.dayStart)) || !DAY_NIGHT_TIME_RE.test(String(v.nightStart))) return { error: "The day and the night each start at a time like 07:00 (00:00 to 23:59)" };
+  if (v.dayStart === v.nightStart) return { error: "The day and the night cannot start at the same time" };
+  return { value: { enabled: v.enabled, day, night, dayStart: v.dayStart, nightStart: v.nightStart } };
+}
+__name(dayNightOf, "dayNightOf");
 async function handlePutAirport(request, env, payload, origin, code) {
   const norm = normIata(code);
   // v24227 — an Admin, or a Manager of this airport (canChangeAirport)
@@ -843,6 +888,20 @@ async function handlePutAirport(request, env, payload, origin, code) {
     const raw = await request.text();
     if (raw.length > AIRPORT_BODY_MAX) return jsonResponse({ error: "Too much at once (at most 256 KB)" }, 413, origin);
     try { body = JSON.parse(raw); } catch (e) { return jsonResponse({ error: "Body must be JSON" }, 400, origin); }
+  }
+  // v24228 — the messages of the scrolling bar, by id only, and the night
+  // look: checked before anything is kept, for an Admin and a Manager alike
+  if (body && typeof body === "object") {
+    if (body.tickerMessages !== undefined) {
+      const ids = tickerMessagesOf(body.tickerMessages);
+      if (!ids) return jsonResponse({ error: "tickerMessages must be a list of the ready-made messages, each once: " + TICKER_MESSAGE_IDS.join(", ") }, 400, origin);
+      body.tickerMessages = ids;
+    }
+    if (body.dayNight !== undefined && body.dayNight !== null) {
+      const dn = dayNightOf(body.dayNight);
+      if (dn.error) return jsonResponse({ error: dn.error }, 400, origin);
+      body.dayNight = dn.value;
+    }
   }
   const existing = await env.FIDS_USERS.get(`airport:${norm}`);
   let cfg = existing ? JSON.parse(existing) : {};
@@ -900,9 +959,14 @@ async function handlePutAirport(request, env, payload, origin, code) {
     "floor",          // the bottom of the departures and arrivals: '' nothing chosen (Earth, now) | earth | classic
     "rowPalette",     // the rows of the departures and arrivals: '' nothing chosen (the theme) | airport (the airport logo colours)
     "gateBlocks",     // order + on/off of the gate screen blocks
-    "tickerMessage"
+    // v24228 — the ready-made messages of the scrolling bar, by id (checked
+    // above), in place of the free text slot tickerMessage, which nothing
+    // filled or read and which is not kept any more (one stored stays as it is)
+    "tickerMessages",
+    "dayNight"        // v24228 — the night look at a set time (checked above); null removes it
   ];
   for (const f of fields) { if (body[f] !== undefined) cfg[f] = body[f]; }
+  if (cfg.dayNight === null) delete cfg.dayNight;
   // v24035 — only a look the boards know is stored
   // vNEXT — 'classic' is its own value now that Day & night is the default
   if (cfg.wxIcons !== undefined && !["", "classic", "daynight", "colour", "solid"].includes(cfg.wxIcons)) delete cfg.wxIcons;

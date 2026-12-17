@@ -366,6 +366,7 @@ const NOT_LOGO_HOSTS = {
   // our own
   [OWN_WORKER]: { why: 'the worker of the boards: the flight feeds, the lookups of an aircraft and an operator, the sign-in of the menu', at: ['/'] },
   'media.orionconnected.com': { why: 'an example typed as the hint of the media address field in the menu', at: [''] },
+  'settings.orionconnected.com': { why: 'the settings page of the staff, a link of the menu that opens it in a new tab (a page, never an image)', at: ['/'] },
   // feeds the boards read themselves
   'tampaairportwebprod.prod.acquia-sites.com': { why: 'the flight feed of Tampa', at: ['/api/flight-status?'] },
   'raw.githubusercontent.com': { why: 'the open list of airports (their places), when the board has none: that one file of that one repository', at: ['/mwgg/Airports/master/airports.json'] },

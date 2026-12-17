@@ -1041,6 +1041,99 @@ test('a Manager of Halifax only looks at Moncton, and the server refuses a chang
   assert.ok(!ui.has('change-GATE44'));
 });
 
+// ═══ v24228: THE NIGHT LOOK AND THE MESSAGES ON THE SCROLLING BAR ═════════
+
+test('Night look: on, the two looks and the two times go as one field, and off keeps the times', async () => {
+  const ui = await open();
+  assert.ok(ui.has('card-night'));
+  assert.match(ui.text('card-night'), /The boards keep the look chosen in Colours, day and night\./);
+  assert.ok(!ui.has('day-start'), 'no times while it is off');
+  ui.choose('night-on-1');
+  assert.match(ui.text('card-night'), /The times are the time at Moncton \(YQM\), whatever the clock of the TV says\./);
+  ui.choose('night-look-3');
+  const t = (id, v) => { const n = ui.$(id); n.value = v; send(n, 'change'); };
+  t('day-start', '06:30'); t('night-start', '20:15');
+  await ui.settled();
+  assert.deepEqual(ui.api.writes(), [], 'nothing is sent before Save');
+  ui.click('save-night');
+  assert.equal(await ui.line('night', /^Saved/), 'Saved for the departures and arrivals boards at Moncton (YQM). Screens change within 2 minutes.');
+  const on = { enabled: true, day: '', night: 'mist', dayStart: '06:30', nightStart: '20:15' };
+  assert.deepEqual(ui.api.writes().map((w) => [w.method, w.path, w.body]), [['PUT', '/api/airport-config/YQM', { dayNight: on }]]);
+  const kept = ui.api.kept('airport:YQM');
+  assert.deepEqual(kept.dayNight, on);
+  assert.equal(kept.tickerMessage, 'stays', 'everything else the airport has is untouched');
+  assert.equal(kept.logoSize, 'small');
+  assert.ok(!ui.has('save-night'), 'nothing is left to save');
+  // a time that is no time, and two the same: said, and nothing sent
+  t('night-start', '25:00');
+  assert.match(await ui.line('night', /^A time/), /^A time is hours and minutes, like 07:00\.$/);
+  t('night-start', '06:30');
+  assert.match(ui.text('card-night'), /The day and the night start at the same time\. Change one of them\./);
+  ui.click('save-night');
+  assert.match(await ui.line('night', /^The day/), /^The day and the night cannot start at the same time\.$/);
+  assert.equal(ui.api.writes().length, 1, 'not sent');
+  t('night-start', '20:15');
+  // off: the times and looks stay for next time
+  ui.choose('night-on-0');
+  ui.click('save-night');
+  await ui.line('night', /^Saved/);
+  assert.deepEqual(ui.api.writes().slice(1).map((w) => w.body), [{ dayNight: { ...on, enabled: false } }]);
+  assert.deepEqual(ui.api.kept('airport:YQM').dayNight, { ...on, enabled: false });
+});
+
+test('Messages on the scrolling bar: ticked from the list, saved by id in the order of the list, never typed', async () => {
+  const ui = await open();
+  assert.ok(ui.has('card-ticker'));
+  assert.equal([...walk(ui.$('card-ticker'))].filter((n) => n instanceof Element && (n.tagName === 'textarea' || (n.tagName === 'input' && n.getAttribute('type') === 'text'))).length, 0, 'nothing to type in');
+  assert.match(ui.text('card-ticker'), /None ticked: the bar shows the usual lines only\./);
+  assert.match(ui.text('card-ticker'), /Each message is written in all nine languages of the boards\./);
+  ui.choose('tick-msg-de-icing');
+  ui.choose('tick-msg-welcome-city');
+  assert.match(ui.text('card-ticker'), /2 messages ticked\./);
+  ui.click('save-ticker');
+  assert.equal(await ui.line('ticker', /^Saved/), 'Saved for the departures and arrivals boards at Moncton (YQM). Screens change within 2 minutes.');
+  assert.deepEqual(ui.api.writes().map((w) => w.body), [{ tickerMessages: ['welcome-city', 'de-icing'] }]);
+  assert.deepEqual(ui.api.kept('airport:YQM').tickerMessages, ['welcome-city', 'de-icing']);
+  assert.equal(ui.api.kept('airport:YQM').tickerMessage, 'stays', 'the old slot is not touched by the page');
+  // none: an empty list, which the boards read as none
+  for (const id of ['tick-msg-de-icing', 'tick-msg-welcome-city']) { const n = ui.$(id); n.checked = false; send(n, 'change'); }
+  ui.click('save-ticker');
+  await ui.until(() => ui.api.writes().length === 2 && /^Saved/.test(ui.text('line-ticker')), 'the second save');
+  assert.deepEqual(ui.api.writes()[1].body, { tickerMessages: [] });
+  assert.deepEqual(ui.api.kept('airport:YQM').tickerMessages, []);
+  // sent straight at the server: words, an unknown id or one twice are refused; the old slot is kept no more
+  const token = JSON.parse(ui.store.get('settings_session')).token;
+  const put = async (body) => (await ui.api.fetch(ui.page.addresses.API + '/api/airport-config/YQM', { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).status;
+  for (const bad of [{ tickerMessages: ['Free upgrades at the desk'] }, { tickerMessages: ['de-icing', 'de-icing'] }, { tickerMessages: 'de-icing' }, { tickerMessages: [{ en: 'x' }] }]) assert.equal(await put(bad), 400, JSON.stringify(bad));
+  assert.equal(await put({ tickerMessage: 'Typed words' }), 200);
+  assert.equal(ui.api.kept('airport:YQM').tickerMessage, 'stays', 'typed words are not kept');
+  assert.deepEqual(ui.api.kept('airport:YQM').tickerMessages, []);
+});
+
+test('the night look and the messages follow who can do what: a Manager of the airport yes, another airport no', async () => {
+  const mine = await open({ who: 'yqm.manager', more: MANAGERS });
+  mine.choose('tick-msg-winter-delays'); mine.click('save-ticker');
+  await mine.line('ticker', /^Saved/);
+  mine.choose('night-on-1'); mine.click('save-night');
+  await mine.line('night', /^Saved/);
+  assert.deepEqual(mine.api.kept('airport:YQM').tickerMessages, ['winter-delays']);
+  assert.equal(mine.api.kept('airport:YQM').dayNight.enabled, true);
+  assert.equal(mine.api.kept('airport:YQM').updatedBy, 'yqm.manager');
+  const other = await open({ who: 'yhz.manager', more: MANAGERS });
+  for (const n of walk(other.$('main'))) if (n instanceof Element && n.tagName === 'input' && /^(tick-msg|night-on)-/.test(n.id)) assert.equal(n.disabled, true, n.id);
+  assert.ok(!other.has('save-ticker') && !other.has('save-night'));
+  const token = JSON.parse(other.store.get('settings_session')).token;
+  for (const body of [{ tickerMessages: ['de-icing'] }, { dayNight: { enabled: true, day: '', night: 'mist', dayStart: '07:00', nightStart: '19:00' } }]) {
+    const answer = await other.api.fetch(other.page.addresses.API + '/api/airport-config/YQM', { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal(answer.status, 403, JSON.stringify(body));
+  }
+  assert.equal(other.api.kept('airport:YQM').tickerMessages, undefined);
+  assert.equal(other.api.kept('airport:YQM').dayNight, undefined);
+  // a User sees them and changes nothing
+  const user = await open({ who: 'lobby' });
+  for (const n of walk(user.$('main'))) if (n instanceof Element && n.tagName === 'input' && /^(tick-msg|night-on)-/.test(n.id)) assert.equal(n.disabled, true, n.id);
+});
+
 test('an Admin gives a Manager their airports on the People card', async () => {
   const ui = await open({ section: 'people', more: MANAGERS });
   assert.equal(ui.text('airports-of-desk'), 'No airport yet, so they can change nothing.');
@@ -1138,7 +1231,9 @@ test('the six sections, Moncton first, and no control for anything that does not
       else assert.ok(n.listeners.change || n.listeners.input, `${s}: #${n.id} has nothing behind it`);
     }
   }
-  assert.doesNotMatch(PAGE.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ''), /coming soon|not available yet|logoPosition|tickerMessage|displayMode|airline-override/i);
+  // v24228 — the ticked messages (tickerMessages) work; the free text slot
+  // (tickerMessage) is still never offered
+  assert.doesNotMatch(PAGE.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ''), /coming soon|not available yet|logoPosition|tickerMessage(?!s)|displayMode|airline-override/i);
 });
 
 test('another airport is found by name, accents or not, or by code, and is remembered', async () => {
@@ -1290,6 +1385,11 @@ test('looks, airline column, boards, roles, media kinds and limits are theirs to
   const { lists } = make({});
   const all = (l) => l.map((o) => o.value).sort();
   assert.deepEqual(all(lists.THEMES), Object.keys(listOf(CORE, /_ALLOWED_THEMES\s*=\s*(\{[^}]*\})/, 'the looks')).sort());
+  // v24228 — the looks of the night look: the server's and the boards' own
+  assert.deepEqual(all(lists.DAY_NIGHT_LOOKS), [...listOf(WORKER, /const DAY_NIGHT_LOOKS = (\[[^\]]*\])/, 'the night looks')].sort());
+  assert.deepEqual(all(lists.DAY_NIGHT_LOOKS), [...listOf(CORE, /var FIDS_DN_LOOKS = (\[[^\]]*\])/, 'the night looks of the boards')].sort());
+  // and the messages for the scrolling bar: the server's ids, each with its words on the boards
+  assert.deepEqual(all(lists.TICKER_MESSAGES), [...listOf(WORKER, /const TICKER_MESSAGE_IDS = (\[[^\]]*\])/, 'the messages')].sort());
   assert.match(CORE, /airlineStyle === 'emblem'/);
   assert.deepEqual(all(lists.AIRLINE_COLUMN), ['emblem', 'full']);
   assert.deepEqual(all(lists.SCREEN_BOARDS), [...listOf(WORKER, /(\["fids", ?"gids", ?"bids"\])\.indexOf\(board\)/, 'the boards')].sort());
