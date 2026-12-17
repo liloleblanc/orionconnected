@@ -55,7 +55,10 @@ const BOARD = new Function([
 ].join('\n'))();
 const PHONE = new Function([
   (APP.match(/^const ACTYPE=\{[\s\S]*?\};/m) || [''])[0],
-  topFn(APP, 'function acName(code){'),
+  // (BD 6: acName is the boards' formatAircraft, which reads an ICAO code
+  // through aircraftCodeToIata, the app's acType)
+  topFn(APP, 'function acType(raw){'),
+  topFn(APP, 'function acName(raw){'),
   'return { ACTYPE, acName };',
 ].join('\n'))();
 
@@ -108,11 +111,12 @@ test('a CRJ no table names keeps its wording, under the Canadair name', () => {
     assert.equal(acName(s), want, s);
     assert.match(caption(s), /^Canadair CRJ|^Canadair Regional Jet$/, s);
   }
-  // a suffix after a series the table names: the board keeps the feed wording,
-  // the caption and the phone app keep their own short forms, as before
+  // a suffix after a series the table names: the board and the phone app
+  // (BD 6: the boards' own formatAircraft) keep the feed wording, the
+  // caption its own short form
   assert.equal(formatAircraft('Bombardier CRJ-900LR'), 'Canadair CRJ-900LR');
   assert.equal(caption('Bombardier CRJ-900LR'), 'Canadair CRJ900');
-  assert.equal(acName('Bombardier CRJ-900LR'), 'Canadair CRJ-900');
+  assert.equal(acName('Bombardier CRJ-900LR'), 'Canadair CRJ-900LR');
   // and the other makers are left as they were
   for (const s of ['Bombardier Dash 8 Q400', 'De Havilland Dash 8-400', 'Embraer E175', 'Boeing 737-800', 'Airbus A220-300']) {
     assert.doesNotMatch(caption(formatAircraft(s)), /Canadair/, s);

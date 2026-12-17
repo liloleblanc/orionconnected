@@ -298,7 +298,7 @@ test('no line of code names a host that serves airline logos', () => {
 // data/airline-colors.js).
 function app() {
   const page = fs.readFileSync(path.join(FC, 'app.html'), 'utf8');
-  const from = page.indexOf('function esc(s){'), to = page.indexOf('// Normalise an aircraft code/model to the livery file code');
+  const from = page.indexOf('function esc(s){'), to = page.indexOf('// ── THE AIRCRAFT, AS THE BOARDS NAME AND DRAW IT');
   assert.ok(from > 0 && to > from, 'the stretch of app.html that builds an airline mark');
   const ctx = {};
   ctx.window = ctx; ctx.globalThis = ctx;

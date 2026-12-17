@@ -68,6 +68,9 @@ const P = (s) => Date.parse(s);
 
 const CORE = read('fids-current/js/fids-core.js');
 const APP = read('fids-current/app.html');
+// the word's margins and its nearest day, which adbToCard and claimAheadMs
+// read (app.html copies them from the boards: tests/phone-same-as-boards)
+const APP_CLAIM = (APP.match(/\nconst CLAIM_AHEAD_TIMED_MS = [^\n]*\nconst CLAIM_AHEAD_UNTIMED_MS = [^\n]*\n/) || [''])[0];
 const WORKER_PATH = path.join(ROOT, 'workers', 'fids-proxy.js');
 const WORKER = fs.readFileSync(WORKER_PATH, 'utf8');
 
@@ -748,7 +751,7 @@ test('the phone app reads the name off the leg by the same rule', () => {
   assert.match(APP, /if\(window\.FIDS_SHARED_AIRLINE\)\{for\(var _sa in FIDS_SHARED_AIRLINE\)\{if\(!AIRLINE\[_sa\]\)AIRLINE\[_sa\]=FIDS_SHARED_AIRLINE\[_sa\];\}\}/, 'the page fills AIRLINE the same way');
   assert.ok(!own(AIRLINE, NOBODY));
   const app = new Function(['REGIONAL_FAM', 'AIRLINE', 'BRAND', 'REGIONAL_OP', 'wmUrls'],
-    alCaseTable[0] + appFn('adbHHMM') + appFn('inferOperator') + appFn('adbToCard') + appFn('alCase') + appFn('airlineName')
+    alCaseTable[0] + appFn('adbHHMM') + appFn('inferOperator') + appFn('nearestDayTs') + APP_CLAIM + appFn('adbToCard') + appFn('alCase') + appFn('airlineName')
     + '; return { adbToCard: adbToCard, airlineName: airlineName };')({ MQ: 'AA' }, AIRLINE, {}, {}, () => null);
   const card = (o, dir) => app.adbToCard(feedRow(o), dir || 'dep');
   // named only on its leg
@@ -805,7 +808,7 @@ function theApp() {
     + ownTable + cut(/\nif\(window\.FIDS_SHARED_AIRLINE\)[^\n]*/)
     + cut(/\nconst WORDMARK=\{[\s\S]*?\};/) + cut(/\nconst BRAND=\{[\s\S]*?\};/)
     + cut(/\nconst REGIONAL_FAM=\{[^\n]*\};/) + cut(/\nconst REGIONAL_OP=\{[^\n]*\};/) + cut(/\nconst AL_CASE=\{[\s\S]*?\};/) + '\n'
-    + appFn('wmUrls') + appFn('adbHHMM') + appFn('inferOperator') + appFn('adbToCard') + appFn('alCase') + appFn('airlineName')
+    + appFn('wmUrls') + appFn('adbHHMM') + appFn('inferOperator') + appFn('nearestDayTs') + APP_CLAIM + appFn('adbToCard') + appFn('alCase') + appFn('airlineName')
     + '; return { adbToCard: adbToCard, airlineName: airlineName, AIRLINE: AIRLINE, REGIONAL_FAM: REGIONAL_FAM };';
   // (the page loads js/feed-router.js before its own script: the rule of the
   // rows is that file's fidsRowOffBoard, the very function the board asks)
@@ -906,7 +909,7 @@ test('the phone app takes off what the board takes off, by the same rule', () =>
   assert.ok(!own(app.OWN, 'W8'), 'the app\'s own table does not name Cargojet');
   assert.ok(the('FILTER_OUT').has('W8'));
   // a page that could not load the lists shows what it showed before: the rule reads the boards' lists, it holds none of its own
-  const bare = new Function(['REGIONAL_FAM', 'AIRLINE', 'BRAND', 'REGIONAL_OP', 'wmUrls'], appFn('adbHHMM') + appFn('inferOperator') + appFn('adbToCard') + '; return adbToCard;')({}, {}, {}, {}, () => null);
+  const bare = new Function(['REGIONAL_FAM', 'AIRLINE', 'BRAND', 'REGIONAL_OP', 'wmUrls'], appFn('adbHHMM') + appFn('inferOperator') + appFn('nearestDayTs') + APP_CLAIM + appFn('adbToCard') + '; return adbToCard;')({}, {}, {}, {}, () => null);
   assert.ok(bare(feedRow({ number: '5Y8242', leg: { iata: '5Y', name: 'Atlas Air' } }), 'dep'));
 });
 

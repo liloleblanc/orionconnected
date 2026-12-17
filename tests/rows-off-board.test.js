@@ -63,6 +63,9 @@ const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 const CORE = read('fids-current/js/fids-core.js');
 const APP = read('fids-current/app.html');
+// the word's margins and its nearest day, which adbToCard and claimAheadMs
+// read (app.html copies them from the boards: tests/phone-same-as-boards)
+const APP_CLAIM = (APP.match(/\nconst CLAIM_AHEAD_TIMED_MS = [^\n]*\nconst CLAIM_AHEAD_UNTIMED_MS = [^\n]*\n/) || [''])[0];
 const ROUTER = read('fids-current/js/feed-router.js');
 const SHARED = read('fids-current/js/shared-names.js');
 const STUDIO = read('fids-current/js/studio-data.js');
@@ -164,7 +167,7 @@ function buildApp(win, pageVars) {
     + cut(/\nconst AIRLINE=\{[\s\S]*?\};/) + cut(/\nif\(window\.FIDS_SHARED_AIRLINE\)[^\n]*/)
     + cut(/\nconst WORDMARK=\{[\s\S]*?\};/) + cut(/\nconst BRAND=\{[\s\S]*?\};/)
     + cut(/\nconst REGIONAL_FAM=\{[^\n]*\};/) + cut(/\nconst REGIONAL_OP=\{[^\n]*\};/) + cut(/\nconst AL_CASE=\{[\s\S]*?\};/) + '\n'
-    + appFn('wmUrls') + appFn('adbHHMM') + appFn('inferOperator') + appFn('adbToCard') + appFn('alCase') + appFn('airlineName')
+    + appFn('wmUrls') + appFn('adbHHMM') + appFn('inferOperator') + appFn('nearestDayTs') + APP_CLAIM + appFn('adbToCard') + appFn('alCase') + appFn('airlineName')
     + '; return { adbToCard: adbToCard, airlineName: airlineName };';
   return new Function('window', src)(win);
 }
