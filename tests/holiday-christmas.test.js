@@ -6,7 +6,7 @@
 // 31 December (the New Year Eve hook). Snowflake panels placed by measuring
 // the free space of each band, and a ribbon on a band edge, only while the
 // look is set. Thanksgiving's layers stay Thanksgiving's.
-// v24220: the hook now answers New Year (new-year, tests/holiday-newyear.test.js),
+// v24224: the hook now answers New Year (new-year, tests/holiday-newyear.test.js),
 // so 31 December and 1 January read 'new-year' here where they read '' (no
 // look) before; each such line still holds that the winter snow is gone.
 

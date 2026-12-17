@@ -1,6 +1,6 @@
 'use strict';
 
-// v24220 — New Year, "the ball drop": body[data-fids-holiday="new-year"] on
+// v24224 — New Year, "the ball drop": body[data-fids-holiday="new-year"] on
 // 31 December and 1 January, by the airport's own calendar day and clock, at
 // airports in the countries where 1 January is a public holiday. A gold
 // year drawn from pictures of digits, a gold ball on a mast and a countdown
@@ -44,7 +44,7 @@ function countryOf(ap) {
 }
 
 // the module, from its header to the line that starts it
-const MOD_AT = CORE.indexOf('// v24220 — NEW YEAR: THE BALL DROP');
+const MOD_AT = CORE.indexOf('// v24224 — NEW YEAR: THE BALL DROP');
 const MOD_END = CORE.indexOf('try { _ocEvery(_fidsNewYearLayers, 2000); } catch (e) {}');
 const MOD = CORE.slice(MOD_AT, MOD_END);
 
@@ -388,7 +388,7 @@ test('no words: digits, an hourglass and pictures only', () => {
   for (let left = 0; left <= 86400; left += 7.3) assert.match(N.timer(left).text, /^(\d{1,2}|\d{1,2}:\d\d:\d\d)$/, String(left));
   // every layer is hidden from screen readers; the year is pictures of digits
   assert.match(fn('_fidsNewYearLayers'), /el\.setAttribute\('aria-hidden', 'true'\)/);
-  assert.match(fn('_nyArt'), /return _NY_ART \+ name \+ '\.webp\?v=24220';/);
+  assert.match(fn('_nyArt'), /return _NY_ART \+ name \+ '\.webp\?v=24224';/);
 });
 
 function nyBlock() {
@@ -643,16 +643,16 @@ test('a banner that is not silk is neither measured nor painted', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────
-// ART PENDING — THIS TEST FAILS UNTIL THE LICENSED ART IS INSTALLED.
-// The look is coded against fids-current/holidays/new-year/ ball.webp,
-// burst.webp and digit-0.webp to digit-9.webp (WebP with transparency). Until
-// they are downloaded and installed this test fails on purpose, so the look
-// cannot ship without them.
+// THE ART. The look is coded against fids-current/holidays/new-year/
+// ball.webp, burst.webp and digit-0.webp to digit-9.webp (WebP with
+// transparency), cut from the licensed downloads (v24224,
+// docs/licenses/holiday-new-year.md). This test fails if any is missing, so
+// the look cannot ship without them.
 // ─────────────────────────────────────────────────────────────────────────
 const ART = path.join(ROOT, 'fids-current/holidays/new-year');
 const ART_FILES = ['ball.webp', 'burst.webp'].concat([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => 'digit-' + d + '.webp')).sort();
 
-test('ART PENDING (fails until installed): the ball, the burst and the ten digits, WebP pictures with transparency', () => {
+test('ART PENDING (fails until installed), now installed: the ball, the burst and the ten digits, WebP pictures with transparency', () => {
   const have = fs.existsSync(ART) ? fs.readdirSync(ART).filter((f) => !f.startsWith('.')).sort() : [];
   const missing = ART_FILES.filter((f) => !have.includes(f));
   assert.deepEqual(missing, [], 'ART PENDING: install the licensed New Year art in fids-current/holidays/new-year/');
@@ -668,4 +668,58 @@ test('ART PENDING (fails until installed): the ball, the burst and the ten digit
     if (form === 'VP8X') assert.ok(b[20] & 0x10, f + ' carries transparency');
     else { assert.equal(b[20], 0x2f, f + ' is a lossless WebP'); assert.ok((b.readUInt32LE(21) >>> 28) & 1, f + ' carries transparency'); }
   }
+});
+
+// the width and height of a WebP picture, from its header
+function webpSize(b) {
+  const form = b.toString('latin1', 12, 16);
+  if (form === 'VP8X') return [1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)];
+  if (form === 'VP8L') { const v = b.readUInt32LE(21); return [(v & 0x3fff) + 1, ((v >>> 14) & 0x3fff) + 1]; }
+  if (form === 'VP8 ') return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+  return null;
+}
+
+test('the art is cut to fit the code: a square ball and burst, ten digits of one height, each at most about twice the size the board draws it', () => {
+  const size = {}, bytes = {};
+  for (const f of ART_FILES) {
+    const b = fs.readFileSync(path.join(ART, f));
+    size[f.replace('.webp', '')] = webpSize(b);
+    bytes[f] = b.length;
+  }
+  // the largest each piece is drawn on a 1080p board: the departures band
+  // (121px under its gold line), the gate band (106px) and the baggage band
+  // (92px), with all the room they could have
+  let D = 0, nh = 0, burst = 0;
+  for (const [kind, h, gaps] of [['dep', 121, [[200, 900], [1000, 1700]]], ['gate', 106, [[200, 1700]]], ['bags', 92, [[200, 1700]]]]) {
+    const P = N.plan(kind, gaps, 0, h, 2026, 2027);
+    if (P.col && !P.col.noBall) D = Math.max(D, P.col.D);
+    if (P.year) nh = Math.max(nh, P.year.nh);
+    for (const s of P.bursts) burst = Math.max(burst, s.w, s.h);
+  }
+  assert.ok(D >= 30 && nh >= 60 && burst >= 90, 'the plan draws them: ball ' + D + ', year ' + nh + ', burst ' + burst);
+  // the ball fills its square (the glints and the glow are placed by its centre)
+  assert.equal(size.ball[0], size.ball[1], 'the ball is square');
+  // the burst is turned (0, 38, -24, 61 or -47 degrees): square, so its box never changes
+  assert.equal(size.burst[0], size.burst[1], 'the burst is square');
+  // one height for the ten digits, so a year sits on one line
+  const hs = [...new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => size['digit-' + d][1]))];
+  assert.equal(hs.length, 1, 'one height for all ten digits: ' + hs.join(', '));
+  for (let d = 0; d < 10; d++) assert.ok(size['digit-' + d][0] < size['digit-' + d][1], 'digit-' + d + ' is upright, trimmed to its own width');
+  // never drawn bigger than the picture, and never more than 2.5 times smaller
+  for (const [name, px, drawn] of [['ball', size.ball[0], D], ['burst', size.burst[0], burst], ['digits', hs[0], nh]]) {
+    assert.ok(px >= drawn, name + ': ' + px + 'px is not drawn bigger (' + drawn + 'px)');
+    assert.ok(px <= drawn * 2.5, name + ': ' + px + 'px stays near twice ' + drawn + 'px');
+  }
+  // small files: each under 120 KB, all twelve under 600 KB
+  for (const f of ART_FILES) assert.ok(bytes[f] < 120000, f + ' ' + bytes[f] + ' bytes');
+  const total = Object.values(bytes).reduce((a, b) => a + b, 0);
+  assert.ok(total < 600000, 'all twelve ' + total + ' bytes');
+});
+
+test('the art has its licence note, with the three licensed items', () => {
+  const note = fs.readFileSync(path.join(ROOT, 'docs/licenses/holiday-new-year.md'), 'utf8');
+  for (const u of ['https://www.vecteezy.com/vector-art/2508355-golden-mirrors-sphere-disco-hanging',
+    'https://www.vecteezy.com/vector-art/1312404-golden-fireworks-vector-illustration-icon-set',
+    'https://www.vecteezy.com/vector-art/20597170-golden-metal-numbers-realistic-with-sparkles']) assert.ok(note.includes(u), u);
+  for (const f of ART_FILES) assert.ok(note.includes(f.replace(/digit-\d/, 'digit-0')) || note.includes(f), f + ' in the note');
 });

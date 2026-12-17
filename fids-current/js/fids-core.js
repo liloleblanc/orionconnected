@@ -28722,11 +28722,12 @@ function _fidsBoardInk() {
 }
 if (typeof window !== 'undefined') window._fidsBoardInk = _fidsBoardInk;
 
-// a holiday layer of the band: Christmas (xs-), Thanksgiving (tg-) or
-// Remembrance (rem-), all drawn over the band and never beside the logo
+// a holiday layer of the band: Christmas (xs-), Thanksgiving (tg-),
+// Remembrance (rem-) or New Year (ny-, the year, the ball and the gold
+// line, v24224), all drawn over the band and never beside the logo
 function _fidsLogoFitDecor(el) {
   var c = el && typeof el.className === 'string' ? el.className : '';
-  return /(^|\s)(xs|tg|rem)-/.test(c);
+  return /(^|\s)(xs|tg|rem|ny)-/.test(c);
 }
 function _fidsAirportLogoFit() {
   try {
@@ -29709,7 +29710,7 @@ function _autoBandPalette(ap, _tries) {
 // December on the calendar day of the airport, wherever Christmas Day is a public
 // holiday (_fidsChristmasOn). 31 December belongs to New Year Eve
 // (_fidsNewYearEveLook).
-// v24220 — New Year, the ball drop (new-year): 31 December and 1 January on
+// v24224 — New Year, the ball drop (new-year): 31 December and 1 January on
 // the calendar day of the airport, wherever 1 January is a public holiday
 // (_fidsNewYearOn); the layers are _fidsNewYearLayers.
 function _fidsAirportYmd(iata, now) {
@@ -30458,7 +30459,7 @@ function _fidsXmasLayers() {
   } catch (e) {}
 }
 try { _ocEvery(_fidsXmasLayers, 2000); } catch (e) {}
-// v24220 — NEW YEAR: THE BALL DROP (new-year only; display-overrides.css,
+// v24224 — NEW YEAR: THE BALL DROP (new-year only; display-overrides.css,
 // "A HOLIDAY LOOK: NEW YEAR, THE BALL DROP"). 31 December and 1 January, on
 // the calendar day and the clock of the airport (its zone in AP, as the
 // board clock reads it, BoardStrings.clockNow), wherever 1 January is a
@@ -30502,7 +30503,7 @@ var _NY_LAYERS = [
 ];
 // the pictures, by name: ball, burst, digit-0 .. digit-9
 var _NY_ART = '/holidays/new-year/';
-function _nyArt(name) { return _NY_ART + name + '.webp?v=24220'; }
+function _nyArt(name) { return _NY_ART + name + '.webp?v=24224'; }
 // the natural size of each picture once it has loaded; until then (and if
 // it never loads) the proportions of the approved mock
 var _NY_SIZE = {}, _nyArtGen = 0;
@@ -33896,7 +33897,7 @@ const AP = {
   // on the calendar day of the airport, never the UTC one
   // (tests/holiday-christmas.test.js holds every such airport to a zone).
   // Itami, Don Mueang, Hongqiao, Sabiha Gokcen and Al Maktoum carry theirs
-  // for New Year (new-year, v24220): their countries keep 1 January, and the
+  // for New Year (new-year, v24224): their countries keep 1 January, and the
   // ball drops at the midnight of the airport, never the UTC one
   // (tests/holiday-newyear.test.js holds every such airport to a zone).
   DAL:{ name:'Dallas Love Field',                                   sub:'Love Field', tz:'America/Chicago' },
@@ -41971,7 +41972,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24220';
+var FIDS_BUILD_TAG = 'v24224';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -70967,7 +70968,7 @@ window.ALLIANCE_SIZE_OVERRIDE_V21864 = {
       } catch (e) {}
     }
   }
-  // v24220 — the New Year look runs this once a second over the two minutes
+  // v24224 — the New Year look runs this once a second over the two minutes
   // around midnight (_nyClocks), so a gate clock and date turn with the year
   window._ocShelfClockTick = _tick;
   setInterval(_tick, 5000);
