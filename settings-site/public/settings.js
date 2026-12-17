@@ -126,6 +126,12 @@
     { value: '', label: 'Earth, now', same: ['earth'] },
     { value: 'classic', label: 'Classic' }
   ];
+  // The airport logo in the band: Large is the whole room the band has for it.
+  var LOGO_SIZES = [
+    { value: 'large', label: 'Large', same: [''] },
+    { value: 'medium', label: 'Medium' },
+    { value: 'small', label: 'Small' }
+  ];
   var AIRLINE_COLUMN = [
     { value: 'full', label: 'Logo and name' },
     { value: 'emblem', label: 'Logo only' }
@@ -1426,8 +1432,35 @@
         uploadButton('logo-file', 'Upload a logo', IMAGE_TYPES, function (file) { uploadLogo(code, file); }),
         url ? button('Remove the logo', { id: 'logo-remove', on: { click: function () { removeLogo(code); } } }, 'quiet-danger') : null) : null,
       admin ? el('p', { class: 'hint' }, 'A PNG, JPEG, SVG or WebP picture, 5 MB at most.') : null,
-      line('logo')
+      line('logo'),
+      url ? [
+        el('h3', {}, 'Logo size'),
+        choice({ id: 'logo-size', label: 'Logo size', options: LOGO_SIZES, value: logoSize(), disabled: !admin, pick: function (v) { pickLogoSize(code, v); } }),
+        el('p', { class: 'hint' }, 'Large fills the band. Medium and Small leave more white around the logo.'),
+        line('logo-size')
+      ] : null
     ]);
+  }
+  function logoSize() { return pick(LOGO_SIZES, plainObject(stored().logo).size || ''); }
+  /** The logo kept as it is (its picture, place and the rest), at this size. */
+  function pickLogoSize(code, size) {
+    if (size === logoSize()) return Promise.resolve(true);
+    // the baggage and air traffic bands follow the size too (display-overrides.css)
+    var change = airportChange('logo-size', code, {}, 'the departures, arrivals, baggage and air traffic boards at ' + place(code));
+    change.send = function () {
+      return readAirport(code).then(function (cfg) {
+        var old = plainObject(cfg.logo), logo = {};
+        // the logo was taken off since this page read it
+        if (!old.url) throw new Trouble(404);
+        Object.keys(old).forEach(function (k) { logo[k] = old[k]; });
+        logo.size = size;
+        change.sent = logo;
+        return { method: 'PUT', path: '/api/airport-config/' + code, body: { logo: logo } };
+      });
+    };
+    change.kept = function (a) { return sameThing(plainObject(a.config).logo, change.sent); };
+    // the choice shows what is kept, whether this was or not
+    return save(change).then(function (ok) { draw(); return ok; });
   }
   function picture(url, words) {
     return el('img', { src: url, alt: words || '', loading: 'lazy', decoding: 'async', on: { error: function (e) { e.target.className = 'broken'; } } });
@@ -2251,7 +2284,7 @@
   return {
     start: start, tuning: tuning,
     lists: {
-      AIRPORTS: AIRPORTS, THEMES: THEMES, FONTS: FONTS, ROW_SIZES: ROW_SIZES, WEATHER_ICONS: WEATHER_ICONS, FLOORS: FLOORS, AIRLINE_COLUMN: AIRLINE_COLUMN,
+      AIRPORTS: AIRPORTS, THEMES: THEMES, FONTS: FONTS, ROW_SIZES: ROW_SIZES, LOGO_SIZES: LOGO_SIZES, WEATHER_ICONS: WEATHER_ICONS, FLOORS: FLOORS, AIRLINE_COLUMN: AIRLINE_COLUMN,
       SCREEN_BOARDS: SCREEN_BOARDS, ROLES: ROLES, MEDIA_KINDS: MEDIA_KINDS, UPLOAD_KINDS: UPLOAD_KINDS, LIMITS: LIMITS, SCREEN_CODE: SCREEN_CODE, GATE: GATE,
       COLOUR_KEYS: COLOUR_KEYS, COLOUR_PARTS: COLOUR_PARTS, AIRLINES: AIRLINES
     },
