@@ -1165,7 +1165,8 @@ __name(handleAddYouTubeLibraryItem, "handleAddYouTubeLibraryItem");
 // v24225 — what a gate screen can play from a library item's playback, gently:
 //   duration  seconds on screen, 3 to 600: a number, or a string of digits
 //             with or without "s" ("30s", as the staff menu writes it), or
-//             "indefinite" (the menu's longest); null or "" takes it off
+//             "indefinite" (the old "stay until next flight", still on saved
+//             ads: the screens give it the usual time); null or "" takes it off
 //   loop      true or false; null takes it off (the screens then loop)
 // Anything else is refused with the reason; nothing already stored is touched.
 const MEDIA_SECONDS_MIN = 3, MEDIA_SECONDS_MAX = 600;

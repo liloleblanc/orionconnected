@@ -764,7 +764,7 @@ test('Media: an ad goes on one airline, the others and their ways of playing sta
   assert.ok(ui.has('ad-list'), 'a playlist is offered: the gate screens play it as a playlist');
   assert.ok(!ui.has('ad-pic'), 'what plays already is not offered again');
   ui.choose('ad-film'); ui.click('ads-go');
-  assert.match(await ui.line('ads', /^Saved/), /^Saved for the gate screens of Porter \(PD\) at every airport\. The gate screens play it within about 5 minutes\.$/);
+  assert.match(await ui.line('ads', /^Saved/), /^Saved for the gate screens of Porter \(PD\) at every airport\. The gate screens take the change within about 5 minutes\.$/);
   const now = ui.api.kept('media-assignments').airlines;
   assert.deepEqual(now.AC, before.AC);
   assert.deepEqual(now.PD.videos, { mode: 'rotate', itemIds: ['film'], primaryId: 'film' });
@@ -787,7 +787,7 @@ test('Media: one ad only, the main ad and the order are saved for one list of on
 
   // one ad only, for the videos alone
   ui.choose('ads-mode-videos-1');
-  assert.match(await ui.line('ads', /^One ad only/), /^One ad only for the videos of Porter \(PD\)\. The gate screens play it within about 5 minutes\.$/);
+  assert.match(await ui.line('ads', /^One ad only/), /^One ad only for the videos of Porter \(PD\)\. The gate screens take the change within about 5 minutes\.$/);
   let now = ui.api.kept('media-assignments').airlines;
   assert.deepEqual(now.PD.videos, { mode: 'single', itemIds: ['film', 'list'], primaryId: 'film' });
   assert.deepEqual(now.PD.images, before.PD.images, 'the pictures keep their way');
@@ -855,7 +855,7 @@ test('Media: time on screen and loop are saved on the item, checked first, and a
   await ui.settled();
   assert.equal(ui.api.writes().length, sent);
   ui.type('item-seconds', '8'); ui.choose('item-loop-1'); ui.click('save-playback');
-  assert.match(await ui.line('playback', /^Saved/), /^Saved\. On screen 8 seconds, played once\. The gate screens play it within about 5 minutes\.$/);
+  assert.match(await ui.line('playback', /^Saved/), /^Saved\. On screen 8 seconds, played once\. The gate screens take the change within about 5 minutes\.$/);
   assert.deepEqual(ui.api.writes().pop().body, { playback: { duration: 8, loop: false } });
   let film = ui.api.kept('media-library').items.find((i) => i.id === 'film');
   assert.deepEqual(film.playback, { duration: 8, loop: false });
@@ -881,6 +881,26 @@ test('Media: time on screen and loop are saved on the item, checked first, and a
   ui.type('item-seconds', '20'); ui.click('save-playback');
   assert.match(await ui.line('playback', /not saved/i), /^Not saved: the server refused it \(duration must be 3 to 600 seconds\)/);
   assert.equal(ui.api.kept('media-library').items.find((i) => i.id === 'pic').playback.duration, 12);
+});
+
+test('Media: "indefinite", the old menu\'s stay until the next flight, is the usual 22 seconds, as on the gate screens', () => {
+  const { words } = make({});
+  const t = (duration) => words.adSeconds({ playback: { duration } });
+  assert.equal(t('indefinite'), 0, 'an Air Canada picture still carries it: the usual, never 10 minutes');
+  assert.equal(t('Indefinite'), 0);
+  assert.equal(t('30s'), 30); assert.equal(t(600), 600); assert.equal(t('600s'), 600); assert.equal(t(''), 0);
+});
+
+test('Media: the star sits where the gate screens play from, never on an ad gone from the library', async () => {
+  const ui = await open({ section: 'look' });
+  ui.api.env.FIDS_USERS.m.set('media-assignments', JSON.stringify({ airlines: { PD: { videos: { mode: 'single', itemIds: ['gone', 'film'], primaryId: 'gone' }, images: { mode: 'rotate', itemIds: [] } } } }));
+  ui.click('nav-media'); await ui.until(() => ui.has('ads-PD'), 'the ads');
+  ui.click('ads-PD');
+  assert.match(ui.words(), /Not in the library any more/);
+  assert.match(ui.words(), /Film\s*★ Main ad/, 'the gate screens play Film, so Film has the star');
+  assert.ok(!ui.has('ad-main-0'), 'an ad gone from the library cannot be made the main ad');
+  assert.ok(!ui.has('ad-main-1'), 'Film is the main ad already');
+  await ui.settled();
 });
 
 test('Media: only an Admin has the ad controls', async () => {

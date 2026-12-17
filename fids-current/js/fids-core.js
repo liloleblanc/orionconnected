@@ -863,6 +863,8 @@ async function loadMediaLibrary(force) {
       var res = await fetch(FIDS_API_BASE + '/api/media-library', { cache: 'no-cache' });
       if (!res.ok) return { items: [] };
       _mediaLibCache = await res.json();
+      // v24225 — a fresh read wins over a library held by the 5-minute read
+      try { if (_mediaPending) _mediaPending.lib = null; } catch (eP) {}
       try { window.dispatchEvent(new CustomEvent('fids-media-library-ready', { detail: _mediaLibCache })); } catch (e) {}
       return _mediaLibCache;
     } catch (e) {
@@ -882,6 +884,8 @@ async function loadMediaAssignments(force) {
       var res = await fetch(FIDS_API_BASE + '/api/media-assignments', { cache: 'no-cache' });
       if (!res.ok) return { airlines: {} };
       _mediaAssignCache = await res.json();
+      // v24225 — a fresh read wins over lists held by the 5-minute read
+      try { if (_mediaPending) _mediaPending.assign = null; } catch (eP) {}
       try { window.dispatchEvent(new CustomEvent('fids-media-assignments-ready', { detail: _mediaAssignCache })); } catch (e) {}
       return _mediaAssignCache;
     } catch (e) {
@@ -911,7 +915,7 @@ function _fidsMediaApplyPending() {
   _mediaPending = null;
   if (p.lib) _mediaLibCache = p.lib;
   if (p.assign) _mediaAssignCache = p.assign;
-  return true;
+  return !!(p.lib || p.assign);
 }
 async function _fidsMediaPoll() {
   try {
@@ -69249,9 +69253,10 @@ function fidsAdSeconds(item) {
   if (typeof d === 'number') s = d;
   else if (typeof d === 'string') {
     var t = d.trim().toLowerCase();
-    // the old menu wrote indefinite for stay until the next flight: the deck
-    // keeps turning, so it is the longest time on screen
-    if (t === 'indefinite') s = FIDS_AD_SECONDS_MAX;
+    // the old menu wrote indefinite for stay until the next flight. The deck
+    // never honoured it: such an ad stood the usual 22 s, and a saved ad still
+    // carries it (an Air Canada picture), so it stays the usual, never 10 min
+    if (t === 'indefinite') s = 0;
     else if (/^\d+(\.\d+)?s?$/.test(t)) s = parseFloat(t);
   }
   if (!isFinite(s) || s <= 0) return 0;
@@ -69381,6 +69386,16 @@ function _buildGateAdSlideList() {
     if (M) {
       var vids = (typeof M.getAssignedVideosForAirline === 'function' ? M.getAssignedVideosForAirline(code) : []) || [];
       var imgs = (typeof M.getAssignedImagesForAirline === 'function' ? M.getAssignedImagesForAirline(code) : []) || [];
+      // v24225 — an ad that cannot play (no address, or a YouTube id that
+      // plays nothing) is left out before the plan, so one ad only never
+      // picks a main ad that cannot play and shows nothing: the first ad
+      // that plays takes its place
+      var _plays = function (e) {
+        var it = e && e.item;
+        return !!(it && (it.url || it.ytId) && !(it.source === 'youtube' && !fidsAdYouTubeSrc(it, '')));
+      };
+      vids = Array.isArray(vids) ? vids.filter(_plays) : [];
+      imgs = Array.isArray(imgs) ? imgs.filter(_plays) : [];
       // v24225 — each list as its way of playing says (fidsAdSlotPlan): one
       // ad only, or every ad in turn from the main ad
       (_noVideo ? fidsAdSlotPlan(imgs) : [].concat(fidsAdSlotPlan(vids), fidsAdSlotPlan(imgs))).forEach(function (it) {

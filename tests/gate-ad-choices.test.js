@@ -109,7 +109,8 @@ test('the time on screen: seconds, 3 to 600, also as the old menu wrote it; 0 wh
   const t = (duration) => fidsAdSeconds({ playback: { duration } });
   assert.equal(t(5), 5); assert.equal(t(8), 8); assert.equal(t(12), 12); assert.equal(t(600), 600);
   assert.equal(t('30s'), 30); assert.equal(t('15s'), 15); assert.equal(t('60s'), 60); assert.equal(t(' 45 '), 45); assert.equal(t('7.6s'), 8);
-  assert.equal(t('indefinite'), 600, 'stay until the next flight: the deck keeps turning, so the longest');
+  assert.equal(t('indefinite'), 0, 'stay until the next flight (old menu, still on a live Air Canada picture): the usual, as before, never 10 minutes');
+  assert.equal(t('Indefinite '), 0);
   assert.equal(t(1), 3, 'never a flicker'); assert.equal(t(5000), 600, 'never frozen');
   for (const none of [undefined, null, '', 0, -4, 'abc', true, {}, NaN]) assert.equal(t(none), 0, String(none));
   assert.equal(fidsAdSeconds({}), 0); assert.equal(fidsAdSeconds(null), 0); assert.equal(fidsAdSeconds({ playback: null }), 0);
@@ -217,6 +218,9 @@ test('the deck: the stream drops videos as before, a playlist saved as a video i
   assert.deepEqual(deckFor({ assign, stream: true }), ['p2'], 'pictures only on the YouTube streams');
   assert.deepEqual(deckFor({ assign, local: ['loc_a'] }), ['v1', 'pl', 'p2', 'loc_a']);
   assert.deepEqual(deckFor({ assign: { videos: { mode: 'rotate', itemIds: [] }, images: { mode: 'rotate', itemIds: [] } } }), ['ad'], 'no ads of its own: the Welcome card, as before');
+  // one ad only whose main ad cannot play: the first ad that plays, never an empty list
+  assert.deepEqual(deckFor({ assign: { videos: { mode: 'single', itemIds: ['bad', 'pl', 'v1'], primaryId: 'bad' }, images: { mode: 'rotate', itemIds: [] } } }), ['pl']);
+  assert.deepEqual(deckFor({ assign: { videos: { mode: 'rotate', itemIds: ['v1', 'bad', 'pl'], primaryId: 'bad' }, images: { mode: 'rotate', itemIds: [] } } }), ['v1', 'pl'], 'take turns from a main ad that cannot play: from the first');
 });
 
 // ── READ AGAIN EVERY 5 MINUTES, TAKEN AT THE NEXT TURN ─────────────────────
@@ -283,6 +287,26 @@ test('the turn takes the held lists first; the poll never repaints the slide up;
   for (const fn of ['addYouTubeLibraryItem', 'uploadLibraryFile', 'vecteezyImportLibraryItem', 'updateLibraryItem', 'deleteLibraryItem', 'saveMediaAssignments']) {
     assert.match(fnSource(fn), /_media(Lib|Assign)Cache = json\.(library|config);\n\s*_mediaPending = null;/, fn);
   }
+  // a fresh read (the menu reloads the lists) drops the held copy of the same list only
+  assert.match(fnSource('loadMediaLibrary'), /_mediaLibCache = await res\.json\(\);\n.*\n\s*try \{ if \(_mediaPending\) _mediaPending\.lib = null; \} catch/);
+  assert.match(fnSource('loadMediaAssignments'), /_mediaAssignCache = await res\.json\(\);\n.*\n\s*try \{ if \(_mediaPending\) _mediaPending\.assign = null; \} catch/);
+});
+
+test('a fresh read of one list wins over the held copy of it; the other held list still comes at the turn', async () => {
+  const oldLib = { items: [item('p1')] }, oldAssign = { airlines: { AC: { images: { mode: 'rotate', itemIds: ['p1'] } } } };
+  const polledLib = { items: [item('p1'), item('p2')] }, polledAssign = { airlines: { AC: { images: { mode: 'single', itemIds: ['p1'], primaryId: 'p1' } } } };
+  const freshLib = { items: [item('p1'), item('p2'), item('p3')] };
+  const { ctx } = pollBox({ timer: 7, lib: polledLib, assign: polledAssign });
+  ctx._mediaLibCache = oldLib; ctx._mediaAssignCache = oldAssign;
+  assert.equal(await ctx._fidsMediaPoll(), true);
+  // the menu reloads the library (loadMediaLibrary(true)): fresher than the held one
+  ctx.fetch = async () => ({ ok: true, json: async () => JSON.parse(JSON.stringify(freshLib)) });
+  ctx.window = { dispatchEvent() {} }; ctx.CustomEvent = function () {};
+  vm.runInContext('var _mediaLibInflight = null;\n' + fnSource('loadMediaLibrary'), ctx);
+  await ctx.loadMediaLibrary(true);
+  assert.equal(ctx._fidsMediaApplyPending(), true);
+  assert.equal(ctx._mediaLibCache.items.length, 3, 'the fresh library stays, never the older held one');
+  assert.equal(ctx._mediaAssignCache.airlines.AC.images.mode, 'single', 'the held lists still come');
 });
 
 // ── A VIDEO PLAYED ONCE ENDS ITS TURN ──────────────────────────────────────
@@ -375,10 +399,16 @@ test('an ad that a skip brings up in the middle of a turn keeps its own time, on
 // ── THE WORDS THAT PROMISED IT ─────────────────────────────────────────────
 test('the save messages say what now happens: within about 5 minutes', () => {
   assert.doesNotMatch(MENU, /within a few minutes/);
-  assert.match(MENU, /_assignFlash\('Saved\. The gate screens play it within about 5 minutes\.', 'success'\);/);
+  assert.match(MENU, /_assignFlash\('Saved\. The gate screens take the change within about 5 minutes\.', 'success'\);/);
   assert.doesNotMatch(MENU, /always plays the first item|Loop is not applicable|Stay until next flight/);
   assert.match(MENU, /'<input id="mlEditLoop" type="checkbox"' \+ \(pb\.loop !== false \? ' checked' : ''\)/, 'the menu shows a video looping, as it plays, when loop was never set');
   assert.match(MENU, /'<option value=""' \+ \(!dur \? ' selected' : ''\) \+ '>Usual \(22 seconds\)<\/option>'/, 'and a picture with no time of its own at the usual 22 s');
-  assert.match(PAGE, /var GATE_LATER = 'The gate screens play it within about 5 minutes\.';/);
+  // indefinite (still on a live Air Canada picture) is the usual: the menu shows and keeps it so
+  assert.match(MENU, /if \(dur === 'indefinite'\) dur = '';/, 'the edit dialog opens it on Usual');
+  assert.match(MENU, /\(!dur \|\| dur === 'indefinite'\) \? 'Usual \(22s\)'/, 'the list says Usual');
+  assert.doesNotMatch(MENU, /<option value="indefinite"/, 'the menu no longer writes indefinite');
+  assert.match(MENU, /'<option value="600s"' \+ \(dur === '600s' \? ' selected' : ''\) \+ '>10 minutes \(the longest\)<\/option>'/);
+  assert.match(MENU, /\+ durOther\n\s*\+ '<\/select>'/, 'a time set on the settings page is kept by a save here');
+  assert.match(PAGE, /var GATE_LATER = 'The gate screens take the change within about 5 minutes\.';/);
   assert.doesNotMatch(PAGE, /next time its page opens|cannot play a whole playlist/);
 });

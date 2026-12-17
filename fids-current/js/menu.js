@@ -5052,8 +5052,9 @@ function cuDeleteActivePreset() {
         pbSummary = pb.loop === false ? 'Plays once' : '🔁 Loop';
       } else {
         // Image
+        // 'indefinite' (the old menu choice to stay until the next flight) is the usual 22 s
         var dur = pb.duration || '';
-        pbSummary = '⏱ ' + (!dur ? 'Usual (22s)' : dur === 'indefinite' ? '10 min' : dur);
+        pbSummary = '⏱ ' + ((!dur || dur === 'indefinite') ? 'Usual (22s)' : dur === '600s' ? '10 min' : String(dur).replace(/s$/, '') + 's');
       }
       return '<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;background:#1f2937;border-radius:4px;margin-bottom:4px;">'
         + (_bulkMode
@@ -5256,8 +5257,16 @@ function cuDeleteActivePreset() {
            + '<span style="font-size:12px;color:#e5e7eb;">' + (isPlaylist ? 'Loop the playlist (start it again after its last video)' : 'Loop video (replay from beginning when it ends)') + '</span>'
            + '</label>';
     } else {
-      // Image — offer duration choices (v24225: unset is the usual 22 s)
+      // Image — offer duration choices (v24225: unset is the usual 22 s, and so
+      // is 'indefinite', the old menu choice to stay until the next flight,
+      // still on saved ads)
       var dur = pb.duration || '';
+      if (dur === 'indefinite') dur = '';
+      dur = String(dur);
+      // a time set on the settings page (any 3 to 600 s) is shown as it is,
+      // so saving here never puts it back to the usual by accident
+      var durOther = (dur && ['5s', '10s', '15s', '30s', '60s', '600s'].indexOf(dur) === -1)
+        ? '<option value="' + _esc(dur) + '" selected>' + _esc(dur.replace(/s$/, '')) + ' seconds</option>' : '';
       html += '<label style="display:block;margin-bottom:10px;">'
            + '<div style="font-size:11px;color:#9ca3af;margin-bottom:4px;">Display duration</div>'
            + '<select id="mlEditDuration" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:12px;width:100%;">'
@@ -5267,7 +5276,8 @@ function cuDeleteActivePreset() {
            + '<option value="15s"' + (dur === '15s' ? ' selected' : '') + '>15 seconds</option>'
            + '<option value="30s"' + (dur === '30s' ? ' selected' : '') + '>30 seconds</option>'
            + '<option value="60s"' + (dur === '60s' ? ' selected' : '') + '>1 minute</option>'
-           + '<option value="indefinite"' + (dur === 'indefinite' ? ' selected' : '') + '>10 minutes (the longest)</option>'
+           + '<option value="600s"' + (dur === '600s' ? ' selected' : '') + '>10 minutes (the longest)</option>'
+           + durOther
            + '</select>'
            + '</label>';
     }
@@ -5519,7 +5529,7 @@ function cuDeleteActivePreset() {
       if (mode === 'single') {
         rotateBtn.style.background = '#27272a'; rotateBtn.style.color = '#9ca3af';
         singleBtn.style.background = '#3b82f6'; singleBtn.style.color = '#fff';
-        if (hint) hint.textContent = '— plays only the starred (★) item';
+        if (hint) hint.textContent = '— plays only the starred (★) item, or the first when none is starred';
       } else {
         rotateBtn.style.background = '#3b82f6'; rotateBtn.style.color = '#fff';
         singleBtn.style.background = '#27272a'; singleBtn.style.color = '#9ca3af';
@@ -5767,7 +5777,7 @@ function cuDeleteActivePreset() {
     try {
       _assignFlash('Saving…', 'info');
       await window.FIDS_MEDIA.saveAssignments(_assignWorking);
-      _assignFlash('Saved. The gate screens play it within about 5 minutes.', 'success');
+      _assignFlash('Saved. The gate screens take the change within about 5 minutes.', 'success');
     } catch (e) {
       _assignFlash('Save failed: ' + e.message, 'error');
     }

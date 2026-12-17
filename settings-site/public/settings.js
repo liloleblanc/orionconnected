@@ -360,11 +360,13 @@
     if (/^(?:RD|WL|LL)/.test(id)) return { problem: 'mix' };
     return /^[A-Za-z0-9_-]{12,64}$/.test(id) ? { ytType: 'playlist', ytId: id } : null;
   }
-  /** An item's own time on screen in seconds, as the gate screens read it; 0 for the usual. */
+  /** An item's own time on screen in seconds, as the gate screens read it; 0 for the usual.
+   *  'indefinite' (the old menu's "stay until the next flight") is the usual too: the
+   *  gate screens never held an ad longer for it, and a saved ad still carries it. */
   function adSeconds(i) {
     var d = plainObject(i && i.playback).duration, n = NaN;
     if (typeof d === 'number') n = d;
-    else if (typeof d === 'string') { var t = d.trim().toLowerCase(); n = t === 'indefinite' ? AD_SECONDS.most : (/^\d+(\.\d+)?s?$/.test(t) ? parseFloat(t) : NaN); }
+    else if (typeof d === 'string') { var t = d.trim().toLowerCase(); n = /^\d+(\.\d+)?s?$/.test(t) ? parseFloat(t) : NaN; }
     return n > 0 ? Math.round(Math.max(AD_SECONDS.least, Math.min(AD_SECONDS.most, n))) : 0;
   }
   function adLoops(i) { return plainObject(i && i.playback).loop !== false; }
@@ -1764,7 +1766,7 @@
   // The library and the ads belong to every airport. A gate screen reads them
   // again every 5 minutes and plays the new lists from its next turn
   // (_fidsMediaPoll, fids-core.js).
-  var GATE_LATER = 'The gate screens play it within about 5 minutes.';
+  var GATE_LATER = 'The gate screens take the change within about 5 minutes.';
 
   function mediaView() {
     var top = heading('Media', 'The pictures and videos you can use, and which airline\'s gate screens play them. The same at every airport.');
@@ -1996,7 +1998,10 @@
     // the number of each row runs on across both lists, as adIds has them
     var from = slot === 'videos' ? 0 : all.length - list.length;
     var mode = state.adModes[code + '/' + slot] || (entry.mode === 'single' ? 'single' : 'rotate');
-    var main = list.indexOf(entry.primaryId) !== -1 ? entry.primaryId : list[0];
+    // the star goes where the gate screens play from: an ad no longer in the
+    // library is skipped there, so the first one still in it takes the star
+    var inLibrary = function (x) { return !!itemById(x); };
+    var main = list.indexOf(entry.primaryId) !== -1 && inLibrary(entry.primaryId) ? entry.primaryId : (list.filter(inLibrary)[0] || list[0]);
     var what = slot === 'videos' ? 'videos' : 'pictures';
     return el('div', { class: 'ad-list' },
       el('h4', {}, slot === 'videos' ? 'Videos' : 'Pictures'),
@@ -2009,7 +2014,7 @@
             el('b', {}, i ? itemName(i) : 'Not in the library any more', isMain ? el('span', { class: 'main-mark' }, ' ★ Main ad') : null),
             el('span', {}, i ? itemWords(i) + '. ' + playWords(i) + '.' : 'It does not play.')),
           admin ? el('span', { class: 'actions' },
-            isMain ? null : button('Make it the main ad', { id: 'ad-main-' + n, 'aria-label': 'Make ' + name + ' the main ad of ' + airlineName(code), on: { click: function () { adsMain(code, slot, id, name); } } }),
+            isMain || !i ? null : button('Make it the main ad', { id: 'ad-main-' + n, 'aria-label': 'Make ' + name + ' the main ad of ' + airlineName(code), on: { click: function () { adsMain(code, slot, id, name); } } }),
             k > 0 ? button('Up', { id: 'ad-up-' + n, 'aria-label': 'Move ' + name + ' up', on: { click: function () { adsMove(code, slot, id, -1, name); } } }) : null,
             k < list.length - 1 ? button('Down', { id: 'ad-down-' + n, 'aria-label': 'Move ' + name + ' down', on: { click: function () { adsMove(code, slot, id, 1, name); } } }) : null,
             button('Take off', { id: 'ad-off-' + n, 'aria-label': 'Take ' + (i ? itemName(i) : 'it') + ' off ' + airlineName(code), on: { click: function () { takeOff(code, id, i); } } }, 'quiet-danger')) : null);
@@ -2022,7 +2027,7 @@
     return adsChange(code, (mode === 'single' ? 'One ad only' : 'Take turns') + ' for the ' + what + ' of ' + airlineName(code) + '. ' + GATE_LATER,
       function (mine) { mine[slot].mode = mode; },
       function (ids, l) { return plainObject(l[slot]).mode === mode; })
-      .then(function (ok) { delete state.adModes[key]; draw(); return ok; });
+      .then(function (ok) { delete state.adModes[key]; draw(); return ok; }, function () { delete state.adModes[key]; draw(); return false; });
   }
   function adsMain(code, slot, id, name) {
     return adsChange(code, '"' + name + '" is the main ad of ' + airlineName(code) + '. ' + GATE_LATER,
