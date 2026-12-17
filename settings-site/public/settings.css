@@ -210,9 +210,12 @@ select.field { padding-right: 8px; }
 .band { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; height: 54px; padding: 0 16px; font-size: 18px; background: linear-gradient(90deg, #1e2531 0%, #24344d 34%, #fff 46%, #fff 54%, #24344d 66%, #1e2531 100%); }
 .band b:last-child { text-align: right; }
 .band-mid { padding: 0 10px; color: #10233a; font-weight: 700; }
-.flight { display: grid; grid-template-columns: var(--c0) var(--c1) var(--c2) minmax(0, 1fr) var(--c4) var(--c5); align-items: center; gap: 7px; height: var(--row); padding: 0 10px; font-size: var(--text); border-bottom: 1px solid rgba(255, 255, 255, .45); }
-/* One set of widths for the titles and the rows, though their type differs. */
-.board { --c0: calc(var(--text) * 7.5); --c1: calc(var(--text) * 4.25); --c2: 58px; --c4: calc(var(--text) * 3); --c5: calc(var(--text) * 4.4); }
+.flight { display: grid; grid-template-columns: var(--c0) var(--c1) var(--c2) minmax(0, 1fr) var(--c4) var(--c5); align-items: center; gap: 10px; height: var(--row); padding: 0 10px; font-size: var(--text); border-bottom: 1px solid rgba(255, 255, 255, .45); }
+/* One set of widths for the titles and the rows, though their type differs.
+   Measured with every font the page offers, at every row size and at 390,
+   1024 and 1440 pixels: no word is cut and no two words come closer than
+   8 pixels. The Weather title (14px) sets the width of its column. */
+.board { --c0: calc(var(--text) * 7.5); --c1: calc(var(--text) * 4.25); --c2: 64px; --c4: calc(var(--text) * 3); --c5: calc(var(--text) * 4.4); }
 .board.logos { --c0: 52px; }
 .no-weather .flight { grid-template-columns: var(--c0) var(--c1) minmax(0, 1fr) var(--c4) var(--c5); }
 /* Child 1 is the band and child 2 the titles, so the first flight is an odd one. */
@@ -227,7 +230,7 @@ select.field { padding-right: 8px; }
 @container (max-width: 440px) {
   /* Narrow: the words keep one size, the rows still grow with the row size. */
   .flight, .size-medium .flight, .size-large .flight { --text: 14px; }
-  .flight { --c0: calc(var(--text) * 7.4); --c1: calc(var(--text) * 4.15); --c2: 58px; padding: 0 6px; gap: 4px; grid-template-columns: var(--c0) var(--c1) var(--c2) minmax(0, 1fr); }
+  .flight { --c0: calc(var(--text) * 7.15); --c1: calc(var(--text) * 4); --c2: 60px; padding: 0 5px; gap: 8px; grid-template-columns: var(--c0) var(--c1) var(--c2) minmax(0, 1fr); }
   .logos .flight { --c0: 52px; }
   .no-weather .flight { grid-template-columns: var(--c0) var(--c1) minmax(0, 1fr); }
   .flight .c4, .flight .c5 { display: none; }
@@ -283,7 +286,10 @@ img.broken { visibility: hidden; }
 .x:hover { background: var(--ground); color: var(--ink); }
 .panel-body { --pad: 22px; padding: 18px var(--pad) var(--pad); overflow: auto; overscroll-behavior: contain; }
 /* Under a long list the buttons stay in sight. */
-.panel-body > .actions.foot { position: sticky; bottom: calc(var(--pad) * -1); z-index: 2; margin: 16px calc(var(--pad) * -1) calc(var(--pad) * -1); padding: 12px var(--pad); border-top: 1px solid var(--rule); background: var(--paper); }
+/* A panel with passwords is one form, so Enter saves and a password manager
+   knows the fields; it lays out as if it were not there. */
+.stack-form { display: contents; }
+.panel-body > .actions.foot, .stack-form > .actions.foot { position: sticky; bottom: calc(var(--pad) * -1); z-index: 2; margin: 16px calc(var(--pad) * -1) calc(var(--pad) * -1); padding: 12px var(--pad); border-top: 1px solid var(--rule); background: var(--paper); }
 .panel-body > :first-child { margin-top: 0; }
 .panel-body > p + p { margin-top: 10px; }
 .panel-body > .actions:last-child { margin-top: 20px; }

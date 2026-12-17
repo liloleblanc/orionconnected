@@ -95,7 +95,7 @@ function browser({ fetch, storage = {}, hash = '' }) {
   const listeners = {};
   const fire = (t, e) => (listeners[t] || []).forEach((f) => f(e || {}));
   const win = {
-    document: doc, setTimeout, clearTimeout, atob, scrollTo() {},
+    document: doc, setTimeout, clearTimeout, atob, scrollTo() {}, crypto: globalThis.crypto,
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); } },
     get location() { return { hash: steps[at].hash }; },
     history: {
@@ -179,6 +179,9 @@ async function server(password) {
   return {
     fetch, sent, files, env,
     kept: (k) => JSON.parse(env.FIDS_USERS.m.get(k) || 'null'),
+    // a sign-in made straight at the server, as another tab or TV would
+    login: async (username, pass = password) => (await (await fetch(addresses.API + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password: pass }) })).json()).token,
+    me: async (token) => (await fetch(addresses.API + '/api/me', { headers: { Authorization: 'Bearer ' + token } })).status,
     writes: () => sent.filter((s) => s.method !== 'GET' && s.path !== '/auth/login'),
     breaks: (f) => { fault = f; }
   };
@@ -316,8 +319,80 @@ test('after a 401, someone else signing in does not send the change', async () =
   ui.api.breaks(null);
   await ui.signIn('desk');
   await ui.until(() => ui.has('line-size'), 'the page');
-  assert.match(ui.text('line-size'), /^Not saved: you signed in as someone else/);
+  assert.equal(ui.text('line-size'), 'Not sent: someone else signed in. Sign in, then press Save again.');
   assert.equal(ui.api.kept('airport:YQM').logoSize, 'small');
+});
+
+test('every change refused while signed out waits, in order; none goes without a sign-in', async () => {
+  const ui = await open();
+  ui.choose('size-1'); ui.choose('numbers-1');
+  ui.api.breaks((m) => (m === 'PUT' ? { status: 401, error: 'Invalid or expired token' } : null));
+  ui.click('save-size'); ui.click('save-numbers');
+  await ui.until(() => !ui.$('signin').hidden && ui.has('signin-again') && /2 changes/.test(ui.text('signin-again-box')), 'both changes waiting');
+  assert.equal(ui.text('signin-again-box'), 'Send my 2 changes again, in order');
+  const puts = () => ui.api.sent.filter((s) => s.method === 'PUT');
+  assert.equal(puts().length, 1, 'the second waited its turn and was never sent signed out');
+  assert.ok(ui.api.sent.every((s) => s.auth || s.path === '/auth/login' || s.method === 'GET'), 'no change goes without a sign-in');
+  ui.api.breaks(null);
+  const before = puts().length;
+  await ui.signIn('admin');
+  await ui.line('numbers', /^Saved/);
+  await ui.line('size', /^Saved/);
+  assert.deepEqual(puts().slice(before).map((w) => w.body), [{ logoSize: 'medium' }, { hideAirlinePrefix: true }], 'in the order they were made');
+  const kept = ui.api.kept('airport:YQM');
+  assert.equal(kept.logoSize, 'medium'); assert.equal(kept.hideAirlinePrefix, true);
+});
+
+test('changes not sent again after a sign-in say so', async () => {
+  const ui = await open();
+  ui.choose('size-1');
+  ui.api.breaks((m) => (m === 'PUT' ? { status: 401, error: 'x' } : null));
+  ui.click('save-size');
+  await ui.until(() => ui.has('signin-again'), 'the tick');
+  ui.$('signin-again').checked = false;
+  ui.api.breaks(null);
+  await ui.signIn('admin');
+  assert.equal(await ui.line('size', /^Not sent/), 'Not sent: sign in, then press Save again.');
+  assert.equal(ui.api.kept('airport:YQM').logoSize, 'small');
+});
+
+test('a 401 to anything signs out: a removed account stops at once', async () => {
+  const ui = await open();
+  ui.api.env.FIDS_USERS.m.delete('user:admin');
+  ui.click('nav-people');
+  await ui.until(() => !ui.$('signin').hidden, 'the sign-in box');
+  assert.equal(ui.$('app').hidden, true);
+  assert.equal(ui.store.has('settings_session'), false);
+});
+
+test('signed out in another tab, or someone else signed in there: this tab signs out too', async () => {
+  const ui = await open();
+  // the same person with a new pass in the other tab: this tab goes on with it
+  await ui.settled(1100);
+  const fresh = await ui.api.login('admin');
+  const kept = JSON.parse(ui.store.get('settings_session'));
+  ui.store.set('settings_session', JSON.stringify({ ...kept, token: fresh }));
+  ui.fire('storage', { key: 'settings_session' });
+  assert.equal(ui.$('app').hidden, false);
+  ui.choose('size-2'); ui.click('save-size');
+  await ui.line('size', /^Saved/);
+  assert.equal(ui.api.writes().pop().auth, 'Bearer ' + fresh);
+  // signed out there
+  ui.choose('size-0');
+  ui.store.delete('settings_session');
+  ui.fire('storage', { key: 'settings_session', newValue: null });
+  assert.equal(ui.$('signin').hidden, false);
+  assert.equal(ui.$('app').hidden, true);
+  assert.equal(ui.$('app').childNodes.length, 0, 'nothing of the page is left behind the box');
+  assert.equal(ui.text('signin-line'), 'You signed out in another tab.');
+  // someone else signed in there
+  await ui.signIn('admin');
+  const desk = await ui.api.login('desk');
+  ui.store.set('settings_session', JSON.stringify({ token: desk, ends: Date.now() + 3600e3, user: { name: 'desk', shown: 'Desk', role: 'operator' } }));
+  ui.fire('storage', { key: 'settings_session' });
+  assert.equal(ui.$('signin').hidden, false);
+  assert.match(ui.text('signin-line'), /^Someone else signed in on this browser/);
+  assert.equal(JSON.parse(ui.store.get('settings_session')).token, desk, 'their sign-in is theirs: it stays');
 });
 
 test('lists the server replaces whole are read first, and only one thing in them changes', async () => {
@@ -362,6 +437,63 @@ test('Airport: the name, a logo from the library, and taking the logo off', asyn
   await ui.line('logo', /^Removed/);
   assert.deepEqual(ui.api.writes().pop().body, { logo: null });
   assert.equal(ui.api.kept('airport:YQM').logo, null);
+});
+
+test('Airport: a logo from the library keeps its place and size in the band', async () => {
+  const ui = await open({ section: 'airport' });
+  const { addresses } = ui.page;
+  const cfg = ui.api.kept('airport:YQM');
+  cfg.logo = { url: addresses.PICTURES + 'airports/yqm/logo.png?v=1', r2Key: 'airports/yqm/logo.png', position: 'center', maxHeight: 80, uploadedAt: 5 };
+  ui.api.env.FIDS_USERS.m.set('airport:YQM', JSON.stringify(cfg));
+  ui.click('logo-pick'); ui.click('logo-0');
+  await ui.line('logo', /^Saved/);
+  assert.deepEqual(ui.api.writes().pop().body, { logo: { url: addresses.PICTURES + 'media-library/logo.png', library_id: 'logo', position: 'center', maxHeight: 80 } });
+  ui.click('logo-remove');
+  assert.match([...walk(ui.$('layers'))].map((n) => (n instanceof Text ? n.data : '')).join(' '), /The band at the top goes back to the airport's usual layout\./);
+});
+
+test('a built-in look drops a colour picked for own colours, so nothing is left unsaved', async () => {
+  const ui = await open();
+  const f = ui.$('colour-rowOdd-code'); f.value = '#123456'; send(f, 'change');
+  assert.ok(ui.has('save-colours'));
+  ui.choose('theme-mist'); ui.choose('theme-custom');
+  assert.ok(!ui.has('save-colours'), 'back on own colours, as they are kept: the earlier pick went with Mist');
+  assert.equal(ui.$('colour-rowOdd-code').value, '#0b3c9b');
+  ui.$('colour-rowOdd-code').value = '#123456'; send(ui.$('colour-rowOdd-code'), 'change');
+  ui.choose('theme-mist');
+  ui.click('save-colours');
+  await ui.line('colours', /^Saved/);
+  assert.deepEqual(ui.api.writes().pop().body, { theme: 'mist' });
+  assert.ok(!ui.has('save-colours'), 'nothing is waiting to be saved');
+  assert.match(ui.words(), /As it is now/);
+  assert.doesNotMatch(ui.words(), /not saved yet/i);
+});
+
+test('a save that fails after its panel closed says so on the section\'s own line', async () => {
+  const ui = await open({ section: 'screens' });
+  ui.api.breaks((m, p) => (m === 'PUT' && p.startsWith('/api/screens/') ? { status: 500, error: 'x' } : null));
+  ui.click('add-screen'); ui.type('screen-code', 'abc234'); ui.type('screen-name', 'Gate 9'); ui.click('save-screen');
+  ui.key('Escape');
+  assert.equal(ui.panels(), 0);
+  assert.equal(await ui.line('screens', /not saved/), 'Screen Gate 9 (ABC234): not saved: something went wrong on the server. Try again in a minute.');
+  ui.click('nav-media'); await ui.until(() => ui.has('item-pic'), 'the library');
+  ui.api.breaks((m) => (m === 'PATCH' ? 'offline' : m === 'PUT' ? { status: 400, error: 'no' } : null));
+  ui.click('item-pic'); ui.type('item-name', 'Spring'); ui.click('save-item'); ui.key('Escape');
+  assert.match(await ui.line('library', /not saved/), /^The new name "Spring": not saved: cannot reach the server/);
+  ui.click('ads-PD'); ui.click('add-ads'); ui.choose('ad-film'); ui.click('ads-go'); ui.key('Escape');
+  assert.match(await ui.line('ads', /not saved/), /^The ads of Porter \(PD\): not saved: the server refused it/);
+});
+
+test('Flight numbers and the airline column say baggage too, as the baggage board reads them', async () => {
+  // the fields the belt screen reads from the airport's settings
+  const bids = new Set([...CORE.matchAll(/hasOwnProperty\.call\(_cfg, '(\w+)'\)\) _bids\w+ =/g)].map((m) => m[1]));
+  assert.deepEqual([...bids].sort(), ['airlineStyle', 'hideAirlinePrefix']);
+  const ui = await open();
+  for (const [card, field] of [['numbers', 'hideAirlinePrefix'], ['airline', 'airlineStyle'], ['size', 'logoSize'], ['weather', 'hideWeather'], ['floor', 'floor']]) {
+    assert.equal(/baggage/.test(ui.text('card-' + card)), bids.has(field), card);
+  }
+  ui.choose('numbers-1'); ui.click('save-numbers');
+  assert.equal(await ui.line('numbers', /^Saved/), 'Saved for the departures, arrivals and baggage boards at Moncton (YQM). Screens change within 2 minutes.');
 });
 
 test('Airport: a logo file goes up as it is, and the wrong kind never leaves the page', async () => {
@@ -472,6 +604,110 @@ test('People: a role and a removal are read back before the page says so; your o
   await ui.line('people', /^Not saved/);
 });
 
+test('People: the words say what the server does now, and a Manager is not a User', async () => {
+  const ui = await open({ section: 'people' });
+  assert.match(ui.words(), /A Manager can change the screen they are signed in on, such as its gate or the status of a flight, but none of these settings\. A User can only look\./);
+  ui.choose('role-lobby-1'); ui.click('save-role-lobby');
+  assert.equal(await ui.line('people', /^Saved/), 'Saved: ' + NASTY + ' is a Manager. It applies from the next thing they do, within about a minute.');
+  ui.click('remove-person-desk');
+  assert.match([...walk(ui.$('layers'))].map((n) => (n instanceof Text ? n.data : '')).join(' '), /a sign-in they have open stops at once/);
+  ui.click('answer-yes');
+  assert.equal(await ui.line('people', /^Removed/), 'Removed Desk. If they were signed in, that has stopped.');
+  assert.doesNotMatch(PAGE, /24 hours/);
+  // the last Admin
+  ui.api.breaks((m) => (m === 'DELETE' ? { status: 409, error: 'last admin' } : null));
+  ui.click('remove-person-lobby'); ui.click('answer-yes');
+  assert.equal(await ui.line('people', /^Not saved/), 'Not saved: this is the last Admin, so it cannot be removed.');
+});
+
+test('People: adding someone, checked before it is sent, refused words in plain words', async () => {
+  const ui = await open({ section: 'people' });
+  ui.click('add-person');
+  ui.type('person-name', 'Gate.Desk');
+  assert.equal(ui.$('person-name').value, 'gate.desk', 'small letters as it is typed');
+  ui.type('person-shown', 'Gate desk');
+  assert.ok(ui.$('person-role-2').checked, 'a User unless picked');
+  for (const [a, b, line] of [['short', 'short', /10 characters or more/], [' with an edge ', ' with an edge ', /cannot start or end with a space/], ['long enough 1', 'long enough 2', /are not the same/]]) {
+    ui.type('pass-1', a); ui.type('pass-2', b); ui.click('save-person');
+    assert.match(ui.text('line-person'), line);
+  }
+  ui.type('person-name', 'no spaces here'); ui.click('save-person');
+  assert.match(ui.text('line-person'), /^A user name is/);
+  assert.deepEqual(ui.api.writes(), [], 'nothing is sent before it is right');
+  // Show, and Make one for me
+  ui.type('person-name', 'gate.desk');
+  assert.equal(ui.$('pass-1').getAttribute('type'), 'password');
+  ui.click('pass-make');
+  const made = ui.$('pass-1').value;
+  assert.match(made, /^[a-km-zA-HJ-NP-Z2-9]{4}(-[a-km-zA-HJ-NP-Z2-9]{4}){3}$/);
+  assert.equal(ui.$('pass-2').value, made);
+  assert.equal(ui.$('pass-1').getAttribute('type'), 'text', 'a password made here is shown, to be copied');
+  ui.click('save-person');
+  assert.equal(await ui.line('people', /^Added/), 'Added Gate desk as a User. They sign in as gate.desk.');
+  assert.equal(ui.panels(), 0);
+  assert.deepEqual(ui.api.writes().pop().body, { username: 'gate.desk', displayName: 'Gate desk', role: 'viewer', password: made });
+  assert.equal(ui.api.kept('user:gate.desk').role, 'viewer');
+  assert.ok(await ui.api.login('gate.desk', made), 'the new person can sign in');
+  // a name taken since the list was read: the server's 409
+  ui.api.env.FIDS_USERS.m.set('user:taken', ui.api.env.FIDS_USERS.m.get('user:desk'));
+  ui.click('add-person'); ui.type('person-name', 'taken'); ui.type('pass-1', 'long enough pass'); ui.type('pass-2', 'long enough pass'); ui.click('save-person');
+  assert.equal(await ui.line('person', /^Not saved/), 'Not saved: that user name is taken. Pick another.');
+  assert.equal(ui.$('pass-1').value, '', 'a password is not kept after it was sent');
+  // the server's own refusals
+  ui.api.breaks((m) => (m === 'POST' ? { status: 400, body: { error: 'x', problem: 'password-spaces' } } : null));
+  ui.type('person-name', 'another'); ui.type('pass-1', 'long enough pass'); ui.type('pass-2', 'long enough pass'); ui.click('save-person');
+  assert.equal(await ui.line('person', /^Not saved/), 'Not saved: a password cannot start or end with a space.');
+  // Esc forgets what was typed
+  ui.type('pass-1', 'typed then left'); ui.key('Escape');
+  ui.click('add-person');
+  assert.equal(ui.$('pass-1').value, '');
+  for (const v of ui.store.values()) assert.doesNotMatch(v, /long enough pass|typed then left/);
+});
+
+test('People: the server\'s password problems all have words', () => {
+  const { words } = make({});
+  const codes = /const PASSWORD_WORDS = \{([^}]*)\}/.exec(WORKER)[1].match(/^\s*(\w+):/gm).map((k) => 'password-' + k.trim().slice(0, -1));
+  assert.deepEqual(Object.keys(words.PASSWORD_REFUSED).sort(), codes.sort());
+  assert.equal(String(words.USER_NAME), String(/^[a-z0-9][a-z0-9._-]{1,31}$/));
+  assert.ok(WORKER.includes('const USER_NAME_RE = ' + String(words.USER_NAME) + ';'), 'the server\'s own rule');
+});
+
+test('People: a new password; yours keeps you signed in, theirs ends their other sign-ins', async () => {
+  const ui = await open({ section: 'people' });
+  // signed out in the middle: a password is never kept to send again
+  ui.api.breaks((m, p) => (m === 'PUT' && p.startsWith('/auth/users/') ? { status: 401, error: 'x' } : null));
+  ui.click('password-desk'); ui.type('pass-1', 'never kept 12'); ui.type('pass-2', 'never kept 12'); ui.click('save-password');
+  await ui.until(() => !ui.$('signin').hidden, 'the sign-in box');
+  assert.equal(ui.text('line-password'), 'Not sent: sign in, then press Save again.');
+  assert.ok(!ui.has('signin-again'), 'nothing waits to be sent');
+  ui.api.breaks(null);
+  const tries = ui.api.writes().length;
+  await ui.signIn('admin'); await ui.settled(60);
+  assert.equal(ui.api.writes().length, tries, 'and nothing is sent again');
+  assert.equal(ui.$('pass-1').value, '', 'nor left in the field');
+  ui.key('Escape');
+  const desk = await ui.api.login('desk');
+  const mine = JSON.parse(ui.store.get('settings_session')).token;
+  await ui.settled(1100);   // a sign-in made in an earlier second than the new password
+  ui.click('password-desk');
+  ui.type('pass-1', 'a new one for desk'); ui.type('pass-2', 'a new one for desk'); ui.click('save-password');
+  assert.equal(await ui.line('people', /^Saved/), 'Saved: Desk has a new password. Their other sign-ins end now.');
+  assert.equal(await ui.api.me(desk), 401, 'their old sign-in ended');
+  assert.equal(await ui.api.me(mine), 200, 'not mine');
+  ui.click('password-admin');
+  ui.type('pass-1', 'my own new one 1'); ui.type('pass-2', 'my own new one 1'); ui.click('save-password');
+  assert.equal(await ui.line('people', /^Saved: your/), 'Saved: your new password works now. Your other sign-ins have ended; this one goes on.');
+  const now = JSON.parse(ui.store.get('settings_session')).token;
+  assert.notEqual(now, mine);
+  assert.equal(await ui.api.me(mine), 401, 'the old pass is dead');
+  assert.equal(await ui.api.me(now), 200, 'the new one works');
+  assert.equal(ui.$('app').hidden, false, 'still signed in here');
+  ui.click('nav-look'); await ui.until(() => ui.has('size-2'), 'the look');
+  ui.choose('size-2'); ui.click('save-size');
+  await ui.line('size', /^Saved/);
+  for (const v of ui.store.values()) assert.doesNotMatch(v, /a new one for desk|my own new one/);
+});
+
 test('one font at many airports, and the way back', async () => {
   const ui = await open();
   ui.click('many-fonts');
@@ -488,6 +724,32 @@ test('one font at many airports, and the way back', async () => {
   await ui.line('many', /^Undone/);
   assert.equal(ui.api.kept('airport:YQM').font, 'ac-nord-display-bold');
   assert.equal(ui.$('font').value, 'ac-nord-display-bold', 'and the page behind shows it');
+});
+
+test('one font at many airports: a part done is told as a part, and only the rest can go again', async () => {
+  const ui = await open();
+  const kv = ui.api.env.FIDS_USERS, put = kv.put.bind(kv);
+  let broken = true;
+  kv.put = async (k, v) => { if (broken && k === 'airport:YUL') throw new Error('store full'); return put(k, v); };
+  ui.click('many-fonts');
+  await ui.until(() => ui.has('tick-YHZ'), 'the airports');
+  ui.choose('tick-YHZ'); ui.choose('tick-YUL');
+  const f = ui.$('many-font'); f.value = 'cabinet'; send(f, 'change');
+  ui.click('put-fonts'); ui.click('answer-yes');
+  const said = await ui.line('many', /^Changed/);
+  assert.match(said, /^Changed at 2 of 3: YHZ, YQM\. Screens change within 2 minutes\. Not changed: YUL \(Write failed: store full\)\.$/);
+  assert.equal(ui.$('font').value, 'cabinet', 'the ones that changed show it');
+  assert.equal(ui.$('put-fonts').disabled, true, 'nothing stays ticked: the whole set cannot go again by a slip');
+  assert.equal(ui.api.kept('airport:YQM').font, 'cabinet');
+  const undo = ui.api.kept('font-bulk-last');
+  assert.deepEqual(undo.changes.map((a) => a.code).sort(), ['YHZ', 'YQM', 'YUL'], 'the first try\'s undo record');
+  broken = false;
+  ui.click('retry-fonts');
+  assert.match([...walk(ui.$('layers'))].map((n) => (n instanceof Text ? n.data : '')).join(' '), /Undo will then cover this airport only, not the ones changed before/);
+  ui.click('answer-yes');
+  await ui.line('many', /^Saved/);
+  assert.deepEqual(ui.api.writes().pop().body, { font: 'cabinet', airports: ['YUL'] }, 'only the one that failed');
+  assert.ok(!ui.has('retry-fonts'));
 });
 
 // ═══ WHO SEES WHAT ════════════════════════════════════════════════════════
@@ -737,7 +999,9 @@ test('the page is a site of its own: not among the boards\' files, and with no s
   assert.equal(cfg.name, 'fids-settings');
   assert.equal(cfg.main, undefined, 'files only');
   assert.equal(cfg.assets.directory, 'public');
-  assert.deepEqual(cfg.routes, [{ pattern: 'settings.orionconnected.com', custom_domain: true }]);
+  // a route, more specific than the boards' wildcard route: a custom domain
+  // would lose to that wildcard and the board page would answer here
+  assert.deepEqual(cfg.routes, [{ pattern: 'settings.orionconnected.com/*', zone_name: 'orionconnected.com' }]);
   assert.equal(cfg.workers_dev, false); assert.equal(cfg.preview_urls, false);
   assert.deepEqual(fs.readdirSync(SITE).sort(), ['public', 'wrangler.jsonc']);
   assert.deepEqual(fs.readdirSync(PUBLIC).sort(), ['_headers', 'fonts', 'icon.svg', 'index.html', 'settings.css', 'settings.js']);
@@ -780,13 +1044,24 @@ test('nothing on the page is under 14 pixels, and every font file it names is th
   assert.ok(!there.some((f) => /possibility/i.test(f)), 'its licence does not allow passing it on');
 });
 
-test('the deploy button sends the boards first, and this page in a job of its own', () => {
-  const yml = read('.github', 'workflows', 'deploy.yml');
-  const at = yml.indexOf('\n  settings:');
-  assert.ok(at > yml.indexOf('\n  deploy:'), 'a second job, after the boards\'');
-  const boards = yml.slice(0, at), mine = yml.slice(at);
-  assert.doesNotMatch(boards.replace(/^\s*#.*$/gm, ''), /settings-site/, 'the boards\' job does not know this page');
-  assert.match(mine, /\n    needs: deploy\n/);
-  assert.match(mine, /workingDirectory: settings-site\n/);
-  assert.match(mine, /settings-page\.test\.js/);
+test('this page ships in a workflow of its own, and the boards\' deploy does not know it', () => {
+  const boards = read('.github', 'workflows', 'deploy.yml');
+  assert.doesNotMatch(boards.replace(/^\s*#.*$/gm, ''), /settings/i, 'the boards\' deploy is untouched');
+  const yml = read('.github', 'workflows', 'deploy-settings.yml');
+  const live = yml.split('\n').filter((l) => l.trim() && !l.trim().startsWith('#')).join('\n');
+  assert.match(live, /\non:\n  push:\n    branches: \[main\]\n    paths:\n      - 'settings-site\/\*\*'\n      - 'tests\/settings-page\.test\.js'\n  workflow_dispatch:/);
+  assert.match(live, /concurrency:\n  group: deploy-settings\n/);
+  assert.notEqual(/group: (\S+)/.exec(boards)[1], 'deploy-settings');
+  assert.match(live, /ref: main/);
+  const order = live.split('\n').filter((l) => /^\s*(-\s*)?(run|uses):/.test(l)).join('\n');
+  assert.ok(order.indexOf('settings-page.test.js') >= 0 && order.indexOf('settings-page.test.js') < order.indexOf('wrangler-action'), 'the test before the deploy');
+  assert.match(live, /wranglerVersion: '4\.144\.0'\n          workingDirectory: settings-site\n/);
+  assert.match(live, /apiToken: \$\{\{ secrets\.CLOUDFLARE_API_TOKEN \}\}/);
+  for (const l of live.split('\n')) if (/^\s*(-\s*)?run:/.test(l)) assert.doesNotMatch(l, /secrets\./);
+  assert.doesNotMatch(live, /fids-proxy|--config/);
+  // the check fails on a board page: the wildcard route answers 200 too
+  assert.match(live, /seq 1 20/); assert.match(live, /sleep 15/);
+  assert.match(live, /<title>Settings<\/title>/); assert.match(live, /src="settings\.js"/); assert.match(live, /! grep -q 'FIDS — '/);
+  assert.match(read('fids-current', 'index.html'), /<title>FIDS — /, 'what the board page is told apart by');
+  assert.match(HTML, /<title>Settings<\/title>/); assert.match(HTML, /src="settings\.js"/);
 });

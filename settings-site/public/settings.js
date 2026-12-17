@@ -189,6 +189,7 @@
   // ── WORDS ─────────────────────────────────────────────────────────────────
   var SOON = 'Screens change within 2 minutes.';
   var TABLE_BOARDS = 'the departures and arrivals boards';
+  var BAGGAGE_TOO = 'departures, arrivals and baggage';
 
   function airportName(code) {
     for (var i = 0; i < AIRPORTS.length; i++) if (AIRPORTS[i][0] === code) return AIRPORTS[i][1];
@@ -377,7 +378,7 @@
       config: {}, drafts: {}, lines: {},
       screens: {}, dock: {}, library: {}, ads: {}, people: {}, fonts: {},
       allSets: false, filter: { kind: 'ads', words: '', shown: 24 }, airline: '', roleDrafts: {},
-      resend: null
+      resend: null, fontRetry: null
     };
   }
   var state = fresh();
@@ -386,13 +387,16 @@
   function Trouble(status, reason) { this.status = status; this.reason = reason || ''; }
 
   function ask(method, path, body, type) {
-    var headers = {};
-    if (state.session) headers.Authorization = 'Bearer ' + state.session.token;
+    var headers = {}, used = state.session ? state.session.token : '';
+    if (used) headers.Authorization = 'Bearer ' + used;
     if (body !== undefined) headers['Content-Type'] = type || 'application/json';
     var options = { method: method, headers: headers, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' };
     if (body !== undefined) options.body = type ? body : JSON.stringify(body);
     return root.fetch(API + path, options).then(function (res) {
       return res.json().then(null, function () { return null; }).then(function (data) {
+        // The server ends a sign-in at once (a new password, a removed
+        // account), so a 401 to anything means this person is signed out.
+        if (res.status === 401 && used && state.session && state.session.token === used) signedOut(null);
         return { status: res.status, data: data };
       });
     }, function () { return { status: 0, data: null }; });
@@ -439,15 +443,24 @@
    *   done(answer)  puts the server's copy on the page
    *   words   the printed line, when "Saved for ..." does not fit
    *   after() what closes or empties once it is saved, however late that is
+   *   why(answer)  the line for a refusal, when the usual one says too little
+   *   told(answer) [kind, line] for an answer that did only part of it
+   *   what    a few words naming it, for the section's line when the panel
+   *           it was started in has closed
+   *   keep    false: never kept to send again after a sign-in (a password)
    * Answers true when the change was confirmed.
    */
   function save(change) {
-    if (!isAdmin()) { say(change.line, 'bad', notSavedLine(403)); return Promise.resolve(false); }
+    if (!state.session) { signedOut(change); return Promise.resolve(false); }
+    if (!isAdmin()) { report(change, 'bad', notSavedLine(403)); return Promise.resolve(false); }
     if (state.session.ends <= Date.now()) { signedOut(change); return Promise.resolve(false); }
-    say(change.line, 'busy', change.busy || 'Saving...');
+    report(change, 'busy', change.busy || 'Saving...');
     return inTurn(change.record, function () { return attempt(change, true); });
   }
   function attempt(change, mayRepeat) {
+    // Nothing goes without a sign-in: a change that waited its turn while the
+    // person was signed out waits for the sign-in instead.
+    if (!state.session) { signedOut(change); return Promise.resolve(false); }
     var request;
     return Promise.resolve().then(change.send).then(function (r) {
       request = r;
@@ -463,18 +476,19 @@
       if ((kind === 'network' || kind === 'server') && mayRepeat && request && /^(PUT|PATCH)$/.test(request.method)) {
         return pause(tuning.againMs).then(function () { return attempt(change, false); });
       }
-      if (kind !== 'ok') { say(change.line, 'bad', notSavedLine(answer.status, answer.data && answer.data.error)); return false; }
+      if (kind !== 'ok') { report(change, 'bad', (change.why && change.why(answer)) || notSavedLine(answer.status, answer.data && answer.data.error)); return false; }
       return Promise.resolve(change.kept(answer.data || {})).then(function (kept) {
-        if (!kept) { say(change.line, 'bad', notSavedLine(200)); return false; }
+        if (!kept) { report(change, 'bad', notSavedLine(200)); return false; }
         if (change.done) change.done(answer.data || {});
-        say(change.line, 'ok', change.words || savedLine(change.where, change.when));
+        var part = change.told ? change.told(answer.data || {}) : null;
+        report(change, part ? part[0] : 'ok', part ? part[1] : change.words || savedLine(change.where, change.when));
         if (change.after) change.after();
         draw();
         return true;
       }, function (e) {
         var s = e instanceof Trouble ? e.status : 0;
         if (outcome(s) === 'signed-out') { signedOut(change); return false; }
-        say(change.line, 'bad', 'The server took the change, but this page could not read it back. Reload the page to check.');
+        report(change, 'bad', 'The server took the change, but this page could not read it back. Reload the page to check.');
         return false;
       });
     });
@@ -626,6 +640,17 @@
     if (!now) { fill(node, []); return; }
     var mark = now.kind === 'ok' ? icon('tick') : now.kind === 'bad' ? icon('warn') : null;
     fill(node, [mark ? el('span', { class: 'mark' }, mark) : null, el('span', {}, now.text)]);
+  }
+  // A panel's line, and the line of the section it was opened from.
+  var HOMES = { screen: 'screens', item: 'library', file: 'library', youtube: 'library', 'ads-add': 'ads', 'drop-set': 'colours', many: 'font', person: 'people', password: 'people' };
+  /** The result of a save, under its control; when that is in a panel that
+   *  has closed since (Esc, Back, Cancel), on the section's own line too. */
+  function report(change, kind, text) {
+    say(change.line, kind, text);
+    var home = HOMES[change.line];
+    if (!home || kind === 'busy' || byId('line-' + change.line)) return;
+    if (kind === 'bad' && change.what && /^Not (saved|sent): /.test(text)) text = change.what + ': ' + text.charAt(0).toLowerCase() + text.slice(1);
+    say(home, kind, text);
   }
   function say(key, kind, text) {
     if (!key) return;
@@ -945,7 +970,7 @@
     return [
       el('h1', {}, title),
       words ? el('p', { class: 'lede' }, words) : null,
-      isAdmin() ? null : el('p', { class: 'notice' }, 'You can look here, but not change anything: only an Admin can. You are signed in as a ' + roleLabel(state.session.user.role) + '.')
+      isAdmin() ? null : el('p', { class: 'notice' }, 'You can look here, but not change anything: only an Admin can. You are signed in as ' + aRole(state.session.user.role) + '.' + (state.session.user.role === 'operator' ? ' On a screen you are signed in on, you can still change its gate and the status of a flight.' : ''))
     ];
   }
   /** Loading, or why it could not be read, with a way to try again. */
@@ -1001,6 +1026,8 @@
       if (state.airport !== code) return;
       // A newer pick made while this one was being sent stays a draft.
       fields.forEach(function (f) { if (f in state.drafts && sameThing(state.drafts[f], LOOK[f](stored()))) delete state.drafts[f]; });
+      // a built-in look saved: an own-colours pick under it is not waiting to be saved
+      if (body.theme && body.theme !== 'custom' && !body.customColors && LOOK.theme(stored()) === body.theme) delete state.drafts.customColors;
     };
     return save(change);
   }
@@ -1032,8 +1059,8 @@
       el('div', { class: 'cards' },
         coloursCard(), fontCard(),
         simpleCard({ key: 'size', title: 'Row size', boards: 'departures and arrivals', field: 'logoSize', options: ROW_SIZES, hint: 'Bigger rows are easier to read from far away, and fewer flights fit.' }),
-        simpleCard({ key: 'numbers', title: 'Flight numbers', boards: 'departures and arrivals', field: 'hideAirlinePrefix', options: FLIGHT_NUMBERS }),
-        simpleCard({ key: 'airline', title: 'Airline column', boards: 'departures and arrivals', field: 'airlineStyle', options: AIRLINE_COLUMN }),
+        simpleCard({ key: 'numbers', title: 'Flight numbers', boards: BAGGAGE_TOO, field: 'hideAirlinePrefix', options: FLIGHT_NUMBERS, where: 'the departures, arrivals and baggage boards' }),
+        simpleCard({ key: 'airline', title: 'Airline column', boards: BAGGAGE_TOO, field: 'airlineStyle', options: AIRLINE_COLUMN, where: 'the departures, arrivals and baggage boards' }),
         simpleCard({ key: 'weather', title: 'Weather column', boards: 'departures and arrivals', field: 'hideWeather', options: WEATHER_COLUMN }),
         simpleCard({
           key: 'icons', title: 'Weather icons', boards: 'gate screens, departures and arrivals', field: 'wxIcons', options: WEATHER_ICONS, where: 'the gate, departures and arrivals boards',
@@ -1066,7 +1093,12 @@
       el('div', { class: 'chips' }, THEMES.map(function (t) {
         return chip({
           id: 'theme-' + t.value, label: t.label, paint: t.paint || colours, on: theme === t.value && !match,
-          pick: function () { clear(); pickLook('theme', t.value); }
+          pick: function () {
+            clear();
+            // a built-in look has its own colours: an own-colours pick no longer applies
+            if (t.value !== 'custom') delete state.drafts.customColors;
+            pickLook('theme', t.value);
+          }
         });
       })),
       theme === 'custom' ? el('div', { class: 'own' },
@@ -1124,10 +1156,10 @@
     return el('div', { class: 'own-name' }, el('div', { class: 'together' }, field, button('Keep these as a set', { id: 'keep-set', on: { click: press } })), line('sets'));
   }
   /** The sets are one list on the server, replaced whole: read it, change one. */
-  function setsChange(line, words, edit, kept, after) {
+  function setsChange(line, words, edit, kept, after, what) {
     var code = state.airport;
     return save({
-      line: line, record: 'airport:' + code, words: words,
+      line: line, record: 'airport:' + code, words: words, what: what,
       send: function () {
         return readAirport(code).then(function (cfg) {
           return { method: 'PUT', path: '/api/airport-config/' + code, body: { presets: edit(Array.isArray(cfg.presets) ? cfg.presets : []) } };
@@ -1168,7 +1200,7 @@
       run: function () {
         setsChange('drop-set', 'Removed "' + name + '" from ' + place(state.airport) + '.',
           function (list) { return list.filter(function (x) { return !x || x.id !== p.id; }); },
-          function (list) { return !list.some(function (x) { return x.id === p.id; }); });
+          function (list) { return !list.some(function (x) { return x.id === p.id; }); }, null, 'Removing the set "' + name + '"');
       }
     });
   }
@@ -1211,6 +1243,9 @@
         var have = plainObject(box.data.airports), last = box.data.last && !box.data.last.corrupt ? box.data.last : null;
         var codes = AIRPORTS.filter(function (a) { return chosen[a[0]]; }).map(function (a) { return a[0]; });
         var all = function (on) { AIRPORTS.forEach(function (a) { if (on) chosen[a[0]] = true; else delete chosen[a[0]]; }); panel.draw(); };
+        // once sent, nothing stays ticked: pressing again would send the
+        // whole set again, over the undo of the ones that changed
+        var untick = function () { Object.keys(chosen).forEach(function (c) { delete chosen[c]; }); };
         return [
           el('p', { class: 'quiet' }, 'Changes every board at the airports you tick: departures, arrivals, gates and baggage.'),
           el('label', { class: 'over', for: 'many-font' }, 'Font'),
@@ -1224,30 +1259,50 @@
           })),
           last ? el('p', { class: 'hint' }, 'Last time: ' + fontLabel(last.font) + ' at ' + count(Number(last.count) || 0, 'airport', 'airports') + ', ' + when(last.at) + (last.undone ? '. It was undone.' : '.')) : null,
           line('many'),
+          state.fontRetry ? el('div', { class: 'actions left' }, button('Try again at ' + state.fontRetry.codes.join(', '), { id: 'retry-fonts', on: { click: function () { putFonts(state.fontRetry.font, state.fontRetry.codes, true); } } })) : null,
           el('div', { class: 'actions foot' },
             last && !last.undone ? button('Undo the last one', { id: 'undo-fonts', on: { click: function () { undoFonts(last); } } }) : null,
-            button('Put this font at ' + count(codes.length, 'airport', 'airports'), { id: 'put-fonts', disabled: !codes.length, on: { click: function () { putFonts(font, codes); } } }, 'primary'))
+            button('Put this font at ' + count(codes.length, 'airport', 'airports'), { id: 'put-fonts', disabled: !codes.length, on: { click: function () { putFonts(font, codes, false, untick); } } }, 'primary'))
         ];
       }
     });
   }
-  function putFonts(font, codes) {
+  /** What the server did at each airport asked for. A missing answer is a failure. */
+  function fontResults(a, font, codes) {
+    var by = {};
+    (Array.isArray(a.results) ? a.results : []).forEach(function (r) { if (r && typeof r.code === 'string') by[r.code] = r; });
+    var changed = [], failed = [];
+    codes.forEach(function (c) {
+      var r = by[c];
+      if (r && r.ok && r.to === font) changed.push(c);
+      else failed.push({ code: c, why: r ? tidy(r.error).slice(0, 60) : 'no answer' });
+    });
+    return { changed: changed, failed: failed };
+  }
+  function putFonts(font, codes, retry, sent) {
     question({
-      title: 'Change the font at ' + count(codes.length, 'airport', 'airports') + '?', plain: true, keepOthers: true,
-      body: ['Font: ' + fontLabel(font) + '.', 'At: ' + codes.map(airportName).join(', ') + '.', 'You can undo it here afterwards.'],
-      yes: 'Change the font',
+      title: (retry ? 'Try again at ' : 'Change the font at ') + count(codes.length, 'airport', 'airports') + '?', plain: true, keepOthers: true,
+      body: ['Font: ' + fontLabel(font) + '.', 'At: ' + codes.map(airportName).join(', ') + '.',
+        retry ? 'Undo will then cover ' + (codes.length === 1 ? 'this airport' : 'these ' + codes.length + ' airports') + ' only, not the ones changed before.' : 'You can undo it here afterwards.'],
+      yes: retry ? 'Try again' : 'Change the font',
       run: function () {
         save({
-          line: 'many', record: 'fonts', where: 'every screen at ' + count(codes.length, 'airport', 'airports'),
-          send: function () { return { method: 'POST', path: '/api/bulk-font', body: { font: font, airports: codes } }; },
-          kept: function (a) {
-            var done = {};
-            (Array.isArray(a.results) ? a.results : []).forEach(function (r) { if (r && r.ok && r.to === font) done[r.code] = true; });
-            return codes.every(function (c) { return done[c]; });
-          },
+          line: 'many', record: 'fonts', what: 'The font at many airports', where: 'every screen at ' + count(codes.length, 'airport', 'airports'),
+          send: function () { if (sent) sent(); return { method: 'POST', path: '/api/bulk-font', body: { font: font, airports: codes } }; },
+          // an answer for each airport, even when some did not change
+          kept: function (a) { return Array.isArray(a.results) && a.results.length > 0; },
           done: function (a) {
-            var u = plainObject(a.undo);
-            takeFonts(codes.map(function (c) { return [c, font]; }), u.id ? { id: u.id, at: u.at, count: u.count, font: font } : null);
+            var r = fontResults(a, font, codes), u = plainObject(a.undo);
+            if (r.changed.length) takeFonts(r.changed.map(function (c) { return [c, font]; }), u.id ? { id: u.id, at: u.at, count: u.count, font: font } : null);
+            // only the ones that failed may go again: sending the whole set
+            // again would write over the undo of the ones that changed
+            state.fontRetry = r.failed.length ? { font: font, codes: r.failed.map(function (f) { return f.code; }) } : null;
+          },
+          told: function (a) {
+            var r = fontResults(a, font, codes);
+            if (!r.failed.length) return null;
+            var not = 'Not changed: ' + r.failed.map(function (f) { return f.code + (f.why ? ' (' + f.why + ')' : ''); }).join(', ') + '.';
+            return ['bad', (r.changed.length ? 'Changed at ' + r.changed.length + ' of ' + codes.length + ': ' + r.changed.join(', ') + '. ' + SOON + ' ' : 'Changed at none of the ' + codes.length + '. ') + not];
           }
         }).then(function (ok) { if (!ok) loadFonts(true); });
       }
@@ -1394,9 +1449,25 @@
   }
   function removeLogo(code) {
     question({
-      title: 'Remove the logo of ' + airportName(code) + '?', body: 'The boards go back to the airport code and its name.', yes: 'Remove the logo',
+      title: 'Remove the logo of ' + airportName(code) + '?', body: ['The boards go back to the airport code and its name.', 'The band at the top goes back to the airport\'s usual layout.'], yes: 'Remove the logo',
       run: function () { save(airportChange('logo', code, { logo: null }, TABLE_BOARDS + ' at ' + place(code), { words: 'Removed from ' + TABLE_BOARDS + ' at ' + place(code) + '. ' + SOON })); }
     });
+  }
+  /** The logo kept as it is (its place and size in the band), with this picture. */
+  function pickedLogo(code, item) {
+    var change = airportChange('logo', code, {}, TABLE_BOARDS + ' at ' + place(code));
+    change.send = function () {
+      return readAirport(code).then(function (cfg) {
+        var old = plainObject(cfg.logo), logo = {};
+        // the file of an uploaded logo is not this one any more
+        Object.keys(old).forEach(function (k) { if (k !== 'r2Key' && k !== 'uploadedAt') logo[k] = old[k]; });
+        logo.url = item.url; logo.library_id = item.id;
+        change.sent = logo;
+        return { method: 'PUT', path: '/api/airport-config/' + code, body: { logo: logo } };
+      });
+    };
+    change.kept = function (a) { return sameThing(plainObject(a.config).logo, change.sent); };
+    return save(change);
   }
   function pickLogo(code) {
     var words = '', shown = 24;
@@ -1410,7 +1481,7 @@
           items.length ? el('ul', { class: 'grid' }, items.slice(0, shown).map(function (i, n) {
             return el('li', {}, el('button', { type: 'button', class: 'tile-button', id: 'logo-' + n, on: { click: function () {
               closeAll();
-              save(airportChange('logo', code, { logo: { url: i.url, library_id: i.id } }, TABLE_BOARDS + ' at ' + place(code)));
+              pickedLogo(code, i);
             } } }, el('span', { class: 'thumb' }, picture(i.url)), el('span', { class: 'thumb-name' }, tidy(i.label) || 'No name')));
           })) : el('p', { class: 'quiet' }, 'No airport logo by that name in the library.'),
           items.length > shown ? el('div', { class: 'actions left' }, button('Show more (' + (items.length - shown) + ')', { id: 'more-logos', on: { click: function () { shown += 24; panel.draw(); } } })) : null
@@ -1559,7 +1630,7 @@
       if (problem) { say('screen', 'bad', problem); return; }
       var body = { name: send.name, airport: send.airport, board: send.board, gate: send.gate };
       save({
-        line: 'screen', record: 'screens', where: 'screen ' + send.name + ' (' + send.code + ')', when: 'The TV changes within 2 minutes.',
+        line: 'screen', record: 'screens', what: 'Screen ' + send.name + ' (' + send.code + ')', where: 'screen ' + send.name + ' (' + send.code + ')', when: 'The TV changes within 2 minutes.',
         send: function () { return { method: 'PUT', path: '/api/screens/' + send.code, body: body }; },
         kept: function (a) { var k = plainObject(a.screen); return Object.keys(body).every(function (n) { return k[n] === body[n]; }); },
         done: function (a) { state.screens.data[send.code] = a.screen; state.screens = fresher(state.screens.data); },
@@ -1660,7 +1731,7 @@
       var label = tidy(name).slice(0, 80);
       if (!label) { say('item', 'bad', 'Give it a name.'); return; }
       save({
-        line: 'item', record: 'library', words: 'Saved: it is called "' + label + '" now.',
+        line: 'item', record: 'library', what: 'The new name "' + label + '"', words: 'Saved: it is called "' + label + '" now.',
         send: function () { return { method: 'PATCH', path: '/api/media-library/' + encodeURIComponent(id), body: { label: label } }; },
         kept: function (a) { return plainObject(a.item).label === label; }, done: takeLibrary
       });
@@ -1724,7 +1795,7 @@
       if (problem) { say('file', 'bad', problem); return; }
       var label = tidy(name).slice(0, 80), sent = file, forWhat = kind;
       save({
-        line: 'file', record: 'library', words: 'Added "' + label + '" to the library.' + (forWhat === 'ads' ? ' Pick an airline above to play it.' : ''), busy: 'Uploading... Keep this page open.',
+        line: 'file', record: 'library', what: 'The file "' + label + '"', words: 'Added "' + label + '" to the library.' + (forWhat === 'ads' ? ' Pick an airline above to play it.' : ''), busy: 'Uploading... Keep this page open.',
         send: function () { return { method: 'POST', path: '/api/media-library/upload?label=' + encodeURIComponent(label) + '&category=' + forWhat, raw: sent, type: sent.type }; },
         kept: function (a) { var i = plainObject(a.item); return !!i.id && i.category === forWhat && hasItem(a, i.id); }, done: takeLibrary,
         after: function () {
@@ -1742,7 +1813,7 @@
       if (!id) { say('youtube', 'bad', 'That is not the address of one YouTube video. Copy it from the video\'s own page.'); return; }
       if (!label) { say('youtube', 'bad', 'Give it a name.'); return; }
       save({
-        line: 'youtube', record: 'library', words: 'Added "' + label + '" to the library. Pick an airline above to play it.',
+        line: 'youtube', record: 'library', what: 'The video "' + label + '"', words: 'Added "' + label + '" to the library. Pick an airline above to play it.',
         send: function () { return { method: 'POST', path: '/api/media-library/youtube', body: { ytType: 'video', ytId: id, label: label } }; },
         kept: function (a) { var i = plainObject(a.item); return i.ytId === id && hasItem(a, i.id); }, done: takeLibrary,
         after: function () {
@@ -1791,7 +1862,7 @@
   /** The ads are one list for every airline, replaced whole: read, change one. */
   function adsChange(code, words, edit, kept, line, after) {
     return save({
-      line: line || 'ads', record: 'ads', words: words,
+      line: line || 'ads', record: 'ads', words: words, what: 'The ads of ' + airlineName(code),
       send: function () {
         return read('/api/media-assignments').then(function (d) {
           var all = {}, have = plainObject(d.airlines);
@@ -1856,6 +1927,15 @@
   }
 
   // ── PEOPLE ────────────────────────────────────────────────────────────────
+  var ROLE_WORDS = 'An Admin can change everything here. A Manager can change the screen they are signed in on, such as its gate or the status of a flight, but none of these settings. A User can only look.';
+  var USER_NAME = /^[a-z0-9][a-z0-9._-]{1,31}$/;
+  var PASSWORD_REFUSED = {
+    'password-short': 'Not saved: the password needs 10 characters or more.',
+    'password-long': 'Not saved: the password is too long. 200 characters at most.',
+    'password-spaces': 'Not saved: a password cannot start or end with a space.'
+  };
+  function aRole(role) { return (role === 'admin' ? 'an ' : 'a ') + roleLabel(role); }
+  function passwordRefusal(a) { return (a.status === 400 && a.data && PASSWORD_REFUSED[a.data.problem]) || ''; }
   function peopleView() {
     var top = heading('People', 'Who can sign in, and what they may do.');
     if (!isAdmin()) return [top, el('div', { class: 'card' }, el('p', { class: 'quiet' }, notReadLine('the list of people', 403)))];
@@ -1863,19 +1943,20 @@
     var me = state.session.user.name;
     var list = state.people.data.filter(function (u) { return u && u.username; }).sort(function (a, b) { return String(a.username).localeCompare(String(b.username)); });
     return [top, el('div', { class: 'cards single' }, line('people'), el('section', { class: 'card', 'aria-label': 'People' },
-      el('h2', {}, count(list.length, 'person', 'people')),
-      el('p', { class: 'hint' }, 'An Admin can change everything. A Manager or a User can look, but not change anything. Adding someone or giving a new password is not done on this page.'),
+      el('div', { class: 'between' }, el('h2', {}, count(list.length, 'person', 'people')), button('Add a person', { id: 'add-person', on: { click: personPanel } }, 'primary')),
+      el('p', { class: 'hint' }, ROLE_WORDS),
       el('ul', { class: 'rows people' }, list.map(function (u) {
         var name = String(u.username), role = String(u.role || ''), draft = state.roleDrafts[name], mine = name === me, shown = tidy(u.displayName) || name;
         return el('li', {},
           el('span', { class: 'row-words' }, el('b', {}, shown), el('span', {}, 'Signs in as ' + name + (mine ? '. This is you.' : '.'))),
           mine ? el('span', { class: 'quiet' }, roleLabel(role)) : choice({ id: 'role-' + name, label: 'Role of ' + shown, options: ROLES, value: draft || role, pick: function (v) { if (v === role) delete state.roleDrafts[name]; else state.roleDrafts[name] = v; draw(); } }),
-          mine ? null : el('span', { class: 'actions' },
-            draft ? button('Save', { id: 'save-role-' + name, on: { click: function () { saveRole(name, shown, draft); } } }, 'primary') : null,
-            button('Remove', { id: 'remove-person-' + name, 'aria-label': 'Remove ' + shown, on: { click: function () { removePerson(name, shown); } } }, 'quiet-danger')));
+          el('span', { class: 'actions' },
+            draft && !mine ? button('Save', { id: 'save-role-' + name, on: { click: function () { saveRole(name, shown, draft); } } }, 'primary') : null,
+            button('New password', { id: 'password-' + name, 'aria-label': mine ? 'A new password for you' : 'A new password for ' + shown, on: { click: function () { passwordPanel(name, shown); } } }),
+            mine ? null : button('Remove', { id: 'remove-person-' + name, 'aria-label': 'Remove ' + shown, on: { click: function () { removePerson(name, shown); } } }, 'quiet-danger')));
       }))))];
   }
-  // The server answers these two with "done" and nothing else, so the list is
+  // The server answers these with "done" and nothing else, so the list is
   // read again before this page says so.
   function peopleNow(test) {
     var tries = 0;
@@ -1888,9 +1969,11 @@
     };
     return look();
   }
+  function lastAdmin(words) { return function (a) { return a.status === 409 ? 'Not saved: this is the last Admin, so it ' + words + '.' : ''; }; }
   function saveRole(name, shown, role) {
     save({
-      line: 'people', record: 'person:' + name, words: 'Saved: ' + shown + ' is ' + (role === 'admin' ? 'an ' : 'a ') + roleLabel(role) + ' from the next sign-in. A sign-in they have open now lasts 24 hours at most.',
+      line: 'people', record: 'person:' + name, why: lastAdmin('has to stay an Admin'),
+      words: 'Saved: ' + shown + ' is ' + aRole(role) + '. It applies from the next thing they do, within about a minute.',
       send: function () { return { method: 'PUT', path: '/auth/users/' + encodeURIComponent(name), body: { role: role } }; },
       kept: function (a) { return a.success === true && peopleNow(function (l) { return l.some(function (u) { return u.username === name && u.role === role; }); }); },
       done: function () { delete state.roleDrafts[name]; }
@@ -1898,22 +1981,134 @@
   }
   function removePerson(name, shown) {
     question({
-      title: 'Remove ' + shown + '?', body: ['They cannot sign in again. If they are signed in now, that ends within 24 hours.', 'It cannot be undone here.'], yes: 'Remove them',
+      title: 'Remove ' + shown + '?', body: ['They cannot sign in again, and a sign-in they have open stops at once.', 'It cannot be undone here.'], yes: 'Remove them',
       run: function () {
         save({
-          line: 'people', record: 'person:' + name, words: 'Removed ' + shown + '. A sign-in they have open now ends within 24 hours.', busy: 'Removing...',
+          line: 'people', record: 'person:' + name, words: 'Removed ' + shown + '. If they were signed in, that has stopped.', busy: 'Removing...', why: lastAdmin('cannot be removed'),
           send: function () { return { method: 'DELETE', path: '/auth/users/' + encodeURIComponent(name) }; },
           kept: function (a) { return a.success === true && peopleNow(function (l) { return !l.some(function (u) { return u.username === name; }); }); }
         });
       }
     });
   }
+  // Enter in a field presses the panel's submit button, as a click: its click
+  // stops the form from going anywhere and saves through the one helper.
+  // A password is typed here, sent once, and kept nowhere: not in the page's
+  // state, not in this browser, not to send again after a sign-in.
+  var PASS_LETTERS = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  function madePassword() {
+    var out = '', b = new Uint8Array(1), top = 256 - 256 % PASS_LETTERS.length;
+    while (out.length < 16) {
+      root.crypto.getRandomValues(b);
+      if (b[0] < top) out += PASS_LETTERS.charAt(b[0] % PASS_LETTERS.length);
+    }
+    return out.replace(/(.{4})(?=.)/g, '$1-');
+  }
+  function passwordProblem(f) {
+    if (f.pass.length < 10) return 'The password needs 10 characters or more.';
+    if (f.pass.length > 200) return 'The password is too long. 200 characters at most.';
+    if (f.pass !== f.pass.trim()) return 'A password cannot start or end with a space.';
+    if (f.pass !== f.again) return 'The two passwords are not the same.';
+    return '';
+  }
+  /** Two password fields, Show, and Make one for me. f holds them while the panel is open. */
+  function passwordFields(f, panel, label) {
+    var field = function (id, words, key) {
+      return el('div', { class: 'ask' }, el('label', { for: id }, words),
+        el('input', { type: f.show ? 'text' : 'password', id: id, class: 'field', value: f[key], maxlength: '200', autocomplete: 'new-password', autocapitalize: 'none', spellcheck: 'false', on: { input: function (e) { f[key] = e.target.value; } } }));
+    };
+    return [
+      field('pass-1', label, 'pass'), field('pass-2', 'The same password again', 'again'),
+      el('p', { class: 'hint' }, '10 characters or more, with no space at the start or the end.'),
+      el('div', { class: 'actions left' },
+        button(f.show ? 'Hide' : 'Show', { id: 'pass-show', 'aria-pressed': f.show ? 'true' : 'false', on: { click: function () { f.show = !f.show; panel.draw(); } } }),
+        button('Make one for me', { id: 'pass-make', on: { click: function () { f.pass = f.again = madePassword(); f.show = true; panel.draw(); } } }))
+    ];
+  }
+  function forget(f) { f.pass = ''; f.again = ''; f.show = false; }
+  function personPanel() {
+    var f = { name: '', shown: '', role: 'viewer', pass: '', again: '', show: false };
+    state.lines.person = null;
+    var press = function () {
+      var name = tidy(f.name).toLowerCase(), shown = tidy(f.shown).slice(0, 60) || name, role = f.role;
+      var taken = ready(state.people) && state.people.data.some(function (u) { return u && u.username === name; });
+      var problem = !USER_NAME.test(name) ? 'A user name is 2 to 32 small letters, numbers, dots, dashes or underscores, with no spaces, and starts with a letter or a number.'
+        : taken ? 'That user name is taken. Pick another.' : passwordProblem(f);
+      if (problem) { say('person', 'bad', problem); return; }
+      var secret = f.pass;
+      save({
+        line: 'person', record: 'person:' + name, what: 'Adding ' + shown, keep: false, busy: 'Adding...',
+        words: 'Added ' + shown + ' as ' + aRole(role) + '. They sign in as ' + name + '.',
+        send: function () { return { method: 'POST', path: '/auth/users', body: { username: name, displayName: shown, role: role, password: secret } }; },
+        why: function (a) { return a.status === 409 ? 'Not saved: that user name is taken. Pick another.' : passwordRefusal(a); },
+        kept: function (a) { return a.success === true && peopleNow(function (l) { return l.some(function (u) { return u.username === name && u.role === role; }); }); },
+        after: function () { state.lines.people = state.lines.person; state.lines.person = null; panel.close(); }
+      }).then(function () { secret = ''; forget(f); if (layers.indexOf(panel) !== -1) panel.draw(); });
+    };
+    var panel = openPanel({
+      title: 'Add a person', focus: 'person-name', closed: function () { forget(f); },
+      draw: function (layer) {
+        return el('form', { class: 'stack-form', 'aria-label': 'Add a person', on: { submit: function (e) { e.preventDefault(); press(); } } },
+          el('div', { class: 'ask' }, el('label', { for: 'person-name' }, 'User name'),
+            el('input', { type: 'text', id: 'person-name', class: 'field', value: f.name, maxlength: '32', autocomplete: 'off', name: 'username', autocapitalize: 'none', spellcheck: 'false', on: { input: function (e) {
+              var t = e.target, at = t.selectionStart, low = t.value.toLowerCase();
+              if (low !== t.value) { t.value = low; try { t.setSelectionRange(at, at); } catch (x) {} }
+              f.name = low;
+            } } }),
+            el('p', { class: 'hint' }, 'What they type to sign in: 2 to 32 small letters, numbers, dots, dashes or underscores, with no spaces.')),
+          el('div', { class: 'ask' }, el('label', { for: 'person-shown' }, 'Name shown on this page'),
+            el('input', { type: 'text', id: 'person-shown', class: 'field', value: f.shown, maxlength: '60', autocomplete: 'off', placeholder: 'Gate desk', on: { input: function (e) { f.shown = e.target.value; } } })),
+          el('div', { class: 'ask' }, el('span', { class: 'over' }, 'Role'), choice({ id: 'person-role', label: 'Role', options: ROLES, value: f.role, pick: function (v) { f.role = v; panel.draw(); } })),
+          passwordFields(f, layer, 'Password'),
+          line('person'),
+          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Add', { id: 'save-person', type: 'submit', on: { click: function (e) { if (e && e.preventDefault) e.preventDefault(); press(); } } }, 'primary')));
+      }
+    });
+  }
+  /** A new pass from the server, for the person signed in here. */
+  function takeToken(token) {
+    state.session = { token: token, ends: passEnds(token) || Date.now() + 86400000, user: state.session.user };
+    keepSession(state.session);
+  }
+  function passwordPanel(name, shown) {
+    var mine = name === state.session.user.name, f = { pass: '', again: '', show: false };
+    state.lines.password = null;
+    var press = function () {
+      var problem = passwordProblem(f);
+      if (problem) { say('password', 'bad', problem); return; }
+      var secret = f.pass;
+      save({
+        line: 'password', record: 'person:' + name, what: mine ? 'Your new password' : 'The new password of ' + shown, keep: false,
+        words: mine ? 'Saved: your new password works now. Your other sign-ins have ended; this one goes on.' : 'Saved: ' + shown + ' has a new password. Their other sign-ins end now.',
+        send: function () { return { method: 'PUT', path: '/auth/users/' + encodeURIComponent(name), body: { password: secret } }; },
+        why: passwordRefusal,
+        kept: function (a) {
+          if (a.success !== true) return false;
+          // the old pass ended with the old password: this page goes on with the new one
+          if (mine) { if (typeof a.token !== 'string' || !passEnds(a.token)) return false; takeToken(a.token); }
+          return peopleNow(function (l) { return l.some(function (u) { return u.username === name; }); });
+        },
+        after: function () { state.lines.people = state.lines.password; state.lines.password = null; panel.close(); }
+      }).then(function () { secret = ''; forget(f); if (layers.indexOf(panel) !== -1) panel.draw(); });
+    };
+    var panel = openPanel({
+      title: mine ? 'A new password for you' : 'A new password for ' + shown, focus: 'pass-1', closed: function () { forget(f); },
+      draw: function (layer) {
+        return el('form', { class: 'stack-form', 'aria-label': mine ? 'A new password for you' : 'A new password for ' + shown, on: { submit: function (e) { e.preventDefault(); press(); } } },
+          el('p', { class: 'quiet' }, mine ? 'Your other sign-ins end when it is saved. This one goes on.' : 'Their other sign-ins end when it is saved. Tell them the new password yourself.'),
+          passwordFields(f, layer, 'New password'),
+          line('password'),
+          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Save', { id: 'save-password', type: 'submit', on: { click: function (e) { if (e && e.preventDefault) e.preventDefault(); press(); } } }, 'primary')));
+      }
+    });
+  }
 
   // ── SIGNING IN AND OUT ────────────────────────────────────────────────────
+  var NOT_SENT = 'Not sent: sign in, then press Save again.';
   function showSignIn(why) {
     byId('app').hidden = true;
     byId('layers').hidden = true;
-    var name, pass, go, again, said = el('p', { class: 'line' + (why ? ' bad' : ''), id: 'signin-line', role: 'alert' }, why || '');
+    var name, pass, go, said = el('p', { class: 'line' + (why ? ' bad' : ''), id: 'signin-line', role: 'alert' }, why || '');
     var press = function (e) {
       if (e && e.preventDefault) e.preventDefault();
       var who = name.value.trim(), secret = pass.value;
@@ -1923,67 +2118,102 @@
         go.disabled = false;
         var user = a.data && a.data.user;
         if (outcome(a.status) !== 'ok' || !a.data || !a.data.token || !user) {
-          tell(a.status === 401 ? 'Wrong name or password.' : a.status === 0 ? 'Cannot reach the server. Check the connection and try again.' : 'Signing in does not work right now. Try again in a minute.');
+          tell(a.status === 401 ? 'Wrong name or password.' : a.status === 429 ? 'Too many tries. Wait a minute, then try again.' : a.status === 0 ? 'Cannot reach the server. Check the connection and try again.' : 'Signing in does not work right now. Try again in a minute.');
           pass.value = ''; pass.focus();
           return;
         }
         pass.value = '';
-        if (again && !again.checked && state.resend) { say(state.resend.change.line, 'bad', 'Not saved: the change was not sent again.'); state.resend.change = null; }
+        var again = byId('signin-again');
+        if (again && !again.checked && state.resend) { state.resend.changes.forEach(function (c) { report(c, 'bad', NOT_SENT); }); state.resend.changes = []; }
         signedIn({ token: String(a.data.token), ends: passEnds(a.data.token) || Date.now() + 86400000, user: { name: String(user.username || who.toLowerCase()), shown: String(user.displayName || ''), role: String(user.role || '') } });
       });
     };
     var tell = function (text) { said.className = 'line' + (text ? ' bad' : ''); said.textContent = text; };
     name = el('input', { type: 'text', id: 'signin-name', class: 'field', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', value: state.resend ? state.resend.user : '' });
     pass = el('input', { type: 'password', id: 'signin-pass', class: 'field', autocomplete: 'current-password' });
-    again = state.resend && state.resend.change ? el('input', { type: 'checkbox', id: 'signin-again', checked: true }) : null;
     go = button('Sign in', { type: 'submit', id: 'signin-go' }, 'primary');
     fill(byId('signin'), el('form', { class: 'signin', 'aria-label': 'Sign in', on: { submit: press } },
       el('div', { class: 'brand' }, el('span', { class: 'brand-mark' }, icon('brand')), el('span', { class: 'brand-word' }, 'Settings')),
       el('div', { class: 'ask' }, el('label', { for: 'signin-name' }, 'Name'), name),
       el('div', { class: 'ask' }, el('label', { for: 'signin-pass' }, 'Password'), pass),
-      again ? el('label', { class: 'tick', for: 'signin-again' }, again, el('span', {}, 'Send my last change again')) : null,
+      el('div', { id: 'signin-again-box' }),
       said, go));
+    paintAgain();
     byId('signin').hidden = false;
     doc.title = 'Sign in - Settings';
     (state.resend ? pass : name).focus();
+  }
+  /** The tick for the changes that wait, however many came in since. */
+  function paintAgain() {
+    var box = byId('signin-again-box');
+    if (!box) return;
+    var n = state.resend ? state.resend.changes.length : 0, was = byId('signin-again');
+    fill(box, n ? el('label', { class: 'tick', for: 'signin-again' },
+      el('input', { type: 'checkbox', id: 'signin-again', checked: was ? was.checked : true }),
+      el('span', {}, n === 1 ? 'Send my change again' : 'Send my ' + n + ' changes again, in order')) : []);
   }
   function hideSignIn() {
     byId('signin').hidden = true; fill(byId('signin'), []);
     byId('app').hidden = false; byId('layers').hidden = false;
   }
+  /** A change refused while signed out waits for the sign-in, after the ones before it. */
+  function hold(change) {
+    if (change.keep === false) { report(change, 'bad', NOT_SENT); return; }
+    if (state.resend.changes.indexOf(change) === -1) state.resend.changes.push(change);
+    report(change, 'bad', notSavedLine(401));
+    paintAgain();
+  }
   /** The server no longer takes our pass. The page waits behind the sign-in box. */
   function signedOut(change) {
-    if (change) say(change.line, 'bad', notSavedLine(401));
-    if (!state.session) return;
-    state.resend = { user: state.session.user.name, change: change || null };
-    state.session = null; keepSession(null);
-    showSignIn(change ? 'You were signed out before the change was saved. Sign in again.' : 'You were signed out. Sign in again.');
+    if (state.session) {
+      state.resend = { user: state.session.user.name, changes: state.resend ? state.resend.changes : [] };
+      state.session = null; keepSession(null);
+      if (change) hold(change);
+      showSignIn(change ? 'You were signed out before the change was saved. Sign in again.' : 'You were signed out. Sign in again.');
+      return;
+    }
+    if (!change) return;
+    // signed out by hand: nothing waits for a sign-in
+    if (!state.resend) { report(change, 'bad', NOT_SENT); return; }
+    hold(change);
   }
   function signedIn(session) {
     var before = state.resend;
     if (before && before.user === session.user.name) {
       state.session = session; state.resend = null; keepSession(session);
       hideSignIn(); buildApp(); loadSection(false);
-      if (before.change) save(before.change);
+      // each in the order it was made, after the one before it
+      before.changes.reduce(function (p, c) { return p.then(function () { return save(c); }); }, Promise.resolve());
       return;
     }
     closeAll();
     var airport = state.airport, section = state.section;
     state = fresh(); state.airport = airport; state.section = section; state.session = session;
     keepSession(session);
-    if (before && before.change && before.change.line) state.lines[before.change.line] = { kind: 'bad', text: 'Not saved: you signed in as someone else, so the last change was dropped.' };
+    if (before) before.changes.forEach(function (c) { state.lines[HOMES[c.line] || c.line] = { kind: 'bad', text: 'Not sent: someone else signed in. Sign in, then press Save again.' }; });
     hideSignIn(); buildApp(); loadSection(false); draw();
   }
+  /** Back to the sign-in box with nothing kept: by hand, or from another tab. */
+  function leave(why, keepStorage) {
+    var airport = state.airport, section = state.section;
+    closeAll();
+    if (!keepStorage) keepSession(null);
+    state = fresh(); state.airport = airport; state.section = section;
+    fill(byId('app'), []);
+    showSignIn(why || '');
+  }
   function signOut() {
-    var go = function () {
-      var airport = state.airport, section = state.section;
-      closeAll(); keepSession(null);
-      state = fresh(); state.airport = airport; state.section = section;
-      fill(byId('app'), []);
-      showSignIn('');
-    };
-    if (!unsaved()) { go(); return; }
-    question({ title: 'Sign out without saving?', plain: true, body: 'You picked something and did not press Save. It is lost if you sign out now.', no: 'Stay here', yes: 'Sign out', run: go });
+    if (!unsaved()) { leave(''); return; }
+    question({ title: 'Sign out without saving?', plain: true, body: 'You picked something and did not press Save. It is lost if you sign out now.', no: 'Stay here', yes: 'Sign out', run: function () { leave(''); } });
+  }
+  /** Another tab of this browser signed out, or someone else signed in there. */
+  function otherTab(e) {
+    if (e.key !== SESSION_KEY && e.key !== null) return;
+    if (!state.session) return;
+    var next = readSession();
+    // the same person with a new pass (a new password, in that tab): use it
+    if (next && next.user.name === state.session.user.name) { state.session = next; return; }
+    leave(next ? 'Someone else signed in on this browser, in another tab. Sign in again.' : 'You signed out in another tab.', true);
   }
 
   // ── START ─────────────────────────────────────────────────────────────────
@@ -2000,6 +2230,7 @@
       if (top && !top.modal && top.within && !top.within.contains(e.target)) closeLayer(top);
     });
     root.addEventListener('popstate', wentBack);
+    root.addEventListener('storage', otherTab);
     root.addEventListener('beforeunload', function (e) { if (state.session && unsaved()) { e.preventDefault(); e.returnValue = ''; } });
     doc.addEventListener('visibilitychange', function () {
       if (doc.hidden || !state.session || layers.length || unsaved()) return;
@@ -2024,7 +2255,7 @@
       SCREEN_BOARDS: SCREEN_BOARDS, ROLES: ROLES, MEDIA_KINDS: MEDIA_KINDS, UPLOAD_KINDS: UPLOAD_KINDS, LIMITS: LIMITS, SCREEN_CODE: SCREEN_CODE, GATE: GATE,
       COLOUR_KEYS: COLOUR_KEYS, COLOUR_PARTS: COLOUR_PARTS, AIRLINES: AIRLINES
     },
-    words: { savedLine: savedLine, notSavedLine: notSavedLine, outcome: outcome, place: place, dockLists: dockLists, screenProblem: screenProblem, fileProblem: fileProblem, youtubeId: youtubeId },
+    words: { savedLine: savedLine, notSavedLine: notSavedLine, outcome: outcome, place: place, dockLists: dockLists, screenProblem: screenProblem, fileProblem: fileProblem, youtubeId: youtubeId, PASSWORD_REFUSED: PASSWORD_REFUSED, USER_NAME: USER_NAME, madePassword: madePassword, NOT_SENT: NOT_SENT },
     colours: { readable: readable, contrast: contrast },
     addresses: { API: API, PICTURES: PICTURES }
   };

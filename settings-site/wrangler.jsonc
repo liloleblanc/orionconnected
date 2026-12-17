@@ -8,9 +8,14 @@
 // There is no `main`: no code runs on the server. The page talks to the
 // flight-data Worker, which decides on every save who may change what.
 //
-// Deploy from this folder:  npx wrangler deploy
-// (Workers Builds: a second Worker on this repository, root directory
-// "settings-site".) See docs/DEPLOYMENT.md.
+// THE ADDRESS IS A ROUTE, NOT A CUSTOM DOMAIN. The display site has a
+// wildcard route for every name under orionconnected.com, and a wildcard DNS
+// record already sends settings.orionconnected.com to it. A route beats a
+// custom domain, so with a custom domain the board page would keep answering
+// here. This route is more specific than the wildcard, so it wins.
+//
+// Shipped by .github/workflows/deploy-settings.yml on a merge to main that
+// changes this folder; by hand: npx wrangler deploy. See docs/DEPLOYMENT.md.
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "fids-settings",
@@ -22,6 +27,6 @@
     "not_found_handling": "none"
   },
   "routes": [
-    { "pattern": "settings.orionconnected.com", "custom_domain": true }
+    { "pattern": "settings.orionconnected.com/*", "zone_name": "orionconnected.com" }
   ]
 }

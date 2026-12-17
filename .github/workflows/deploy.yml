@@ -14,13 +14,9 @@
 # point: a local checkout drifts behind, carries half-finished work, and needs
 # wrangler installed before it can do anything. None of that applies here.
 #
-# THE SITE WORKER, THEN THE SETTINGS PAGE. The root wrangler.jsonc configures
-# `fids`, the static display site. The second job ships settings-site/, the
-# Settings page (`fids-settings`, plain files on settings.orionconnected.com),
-# only after the boards have shipped, and in a job of its own so a failure
-# there leaves the boards' deploy as it was. workers/fids-proxy.js is a
-# separate Worker with its own bindings and secrets and is NOT deployed by
-# this — see docs/DEPLOYMENT.md.
+# ONLY THE SITE WORKER. The root wrangler.jsonc configures `fids`, the static
+# display site. workers/fids-proxy.js is a separate Worker with its own
+# bindings and secrets and is NOT deployed by this — see docs/DEPLOYMENT.md.
 name: Deploy display site
 
 on:
@@ -108,48 +104,4 @@ jobs:
             sleep 10
           done
           echo "::error::the site did not answer correctly after the deploy"
-          exit 1
-
-  # The Settings page. Its own job: when it fails, the boards above are
-  # already out and stay out. Only its own test runs here, because the whole
-  # suite already passed in the job before this one could start.
-  settings:
-    needs: deploy
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Settings page test
-        run: node --test tests/settings-page.test.js
-
-      - name: Deploy the Settings page
-        uses: cloudflare/wrangler-action@v3
-        with:
-          wranglerVersion: '4.132.0'
-          workingDirectory: settings-site
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-
-      # The page answers, with its locked-down headers.
-      - name: Smoke check the Settings page
-        run: |
-          set -euo pipefail
-          for i in 1 2 3 4 5 6; do
-            code=$(curl -s -D /tmp/settings.head -o /tmp/settings.html -w '%{http_code}' \
-              https://settings.orionconnected.com/ || echo 000)
-            if [ "$code" = "200" ] && grep -q 'settings.js' /tmp/settings.html \
-              && grep -qi '^content-security-policy:.*frame-ancestors' /tmp/settings.head; then
-              echo "the Settings page answered 200 with its headers"
-              exit 0
-            fi
-            echo "attempt $i: got $code, waiting for the edge to settle"
-            sleep 10
-          done
-          echo "::error::the Settings page did not answer correctly after the deploy"
           exit 1
