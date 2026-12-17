@@ -128,12 +128,12 @@ function liftFrom(src, name) {
   }
   throw new Error('unterminated ' + name);
 }
+// (BD 6: the app's aircraft block, the boards' code copied: ACTYPE to liveryImg)
 function appApi() {
-  const at = APP.indexOf('const LIVERY_BY_REG={');
-  assert.ok(at >= 0, 'app.html must declare LIVERY_BY_REG');
-  const table = APP.slice(at, APP.indexOf('\n};', at) + 3);
-  const code = [table, liftFrom(APP, 'acType'), liftFrom(APP, 'liveryByReg'), liftFrom(APP, 'liveryImg')].join('\n');
-  return new Function(code + '\nreturn { img: liveryImg, table: LIVERY_BY_REG };')();
+  const at = APP.indexOf('// ── THE AIRCRAFT, AS THE BOARDS NAME AND DRAW IT');
+  assert.ok(at >= 0, 'app.html must hold its aircraft block');
+  assert.ok(APP.indexOf('const LIVERY_BY_REG={', at) > at, 'app.html must declare LIVERY_BY_REG');
+  return new Function(APP.slice(at, APP.indexOf('\nfunction fmtDur', at)) + '\nreturn { img: liveryImg, table: LIVERY_BY_REG };')();
 }
 const attrOf = (html, a) => (new RegExp('\\s' + a + '="([^"]*)"').exec(html) || [])[1] || '';
 
@@ -147,7 +147,7 @@ test('the companion app draws C-GNBN in its TCA paint, every other A220 in the o
     for (const raw of ['223', 'BCS3', 'Airbus A220-300', 'CS300']) {
       const h = img('AC', raw, '', reg);
       assert.equal(attrOf(h, 'src'), '/aircraft/AC/223-tca.png', reg + ' / ' + raw);
-      assert.equal(attrOf(h, 'data-fb'), '/aircraft/AC/223.png', 'a failed load steps to the ordinary A220');
+      assert.equal(attrOf(h, 'data-fb').split(' ')[0], '/aircraft/AC/223.png', 'a failed load steps to the ordinary A220');
     }
   }
   assert.equal(attrOf(img('AC', '223', '', 'C-GUPG'), 'src'), '/aircraft/AC/223.png', 'C-GUPG');
