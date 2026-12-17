@@ -809,13 +809,15 @@ function rxAirlineCs(p) {
 }
 
 // v24229 — THE PHONE'S FOLLOW-A-FLIGHT (workers/phone-follow.js). The planes
-// of the receiver's last push that the air traffic screen may show, by its own
-// rules (rxTrafficSort: direct ADS-B, within 60 km and 18,000 ft, the lowest
+// of the receiver's last push inside the air traffic screen's limits
+// (rxTrafficSort: direct ADS-B, within 60 km and 18,000 ft, the lowest
 // heights left off), seen in the last 30 s, airline callsigns only
-// (rxAirlineCs: never a registration, never a plane of a private owner). Each
-// is where it is and nothing else of the list: no address, registration,
-// owner, type or squawk. The callsign is for the match there and never leaves
-// the Worker. -> { st: 'live' | 'none' | 'off' | 'stale', planes }
+// (rxAirlineCs: never a registration, never a plane of a private owner),
+// each with its phase ('arr', 'dep', 'loc', or null for a plane with none,
+// which the screen draws only once it follows it). Each is where it is and
+// nothing else of the list: no address, registration, owner, type or squawk.
+// The callsign and the phase are for the match there and never leave the
+// Worker. -> { st: 'live' | 'none' | 'off' | 'stale', planes }
 export async function rxFollowPlanes(obj, ref) {
   const none = { st: 'none', planes: [] };
   if (!obj || !ref) return none;
@@ -844,6 +846,7 @@ export async function rxFollowPlanes(obj, ref) {
       gs: Math.round(p.gs),
       hdg: Math.round(p.track),
       ago: Math.round(f.ago),
+      ph: f.ph || null,
     });
   }
   return { st: 'live', planes };

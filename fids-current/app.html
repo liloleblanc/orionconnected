@@ -512,7 +512,7 @@
   .trk-map .tl img{position:absolute;display:block;max-width:none;user-select:none;-webkit-user-select:none;}
   :root[data-theme="dark"] .trk-map .tl{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.7);}
   @media(prefers-color-scheme:dark){:root[data-theme="auto"] .trk-map .tl{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.7);}}
-  .trk-map svg.lines{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;}
+  .trk-map svg.lines{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;}
   .trk-map .halo{fill:none;stroke:var(--trk-halo);stroke-width:6.5;stroke-linecap:round;stroke-linejoin:round;opacity:.85;}
   .trk-map .halo.dot{stroke-width:5.5;stroke-dasharray:2 7;}
   .trk-map .flown{fill:none;stroke:var(--trk-ink);stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round;}
@@ -4496,10 +4496,11 @@ const TRK_FRESH_MS=15*60000;    // a fix older than this is no position
 const TRK_WINDOW_MS=6*3600000;  // asked only within six hours of its time
 const TRK_TAXI_MS=20*60000;     // Taxiing, for 20 minutes after touchdown
 const TRK_MAP_H=172;
-let TRK={k:'',pos:null,timer:0,busy:false,seq:0}, TRK_CO_ASKED=false;
+let TRK={k:'',pos:null,timer:0,busy:false,seq:0,got:false}, TRK_CO_ASKED=false;
 // The card's times, as epoch ms: the far end's runway time and its own new
 // or scheduled time; the touchdown this leg's feed gives (b5LandedTs).
-function followSteps(f,pos,now){
+// here: this airport's [lat, lon], when the places have loaded.
+function followSteps(f,pos,now,here){
   if(!f||f.state==='cancelled'||f.state==='diverted')return null;
   now=now||Date.now();
   const st=f.state;
@@ -4520,7 +4521,7 @@ function followSteps(f,pos,now){
     const taxi=landed&&!onStand&&((landAt>0&&now-landAt<=TRK_TAXI_MS)||(fresh&&pos.gnd));
     const bagFrom=landAt||dueAt;
     const bagsDone=onStand&&bagFrom>0&&now-bagFrom>BIDS_WINDOW_TRAIL_MS;
-    return {dir:'arr',departed:departed,landed:landed,onStand:onStand,air:air,steps:[
+    return {dir:'arr',departed:departed,landed:landed,onStand:onStand,air:air,landAt:landAt,steps:[
       mk('dep',departed?'done':'wait',{t:departed?(f.offAct||''):''}),
       mk('air',landed?'done':departed?'now':'wait',{
         dur:(landed&&depAt&&landAt>depAt&&landAt-depAt<24*3600000)?Math.round((landAt-depAt)/60000):0,
@@ -4531,13 +4532,19 @@ function followSteps(f,pos,now){
     ]};
   }
   // a departure: it leaves here as its word says (the boards' Departed,
-  // Moncton's takeoff heard by the receiver included), and lands at the far end
+  // Moncton's takeoff heard by the receiver included), and lands at the far
+  // end on evidence only: the far end's runway time, or a fresh fix on the
+  // ground more than 30 km from here, taken 10 minutes or more after it left.
+  // Departed is often the pushback: a plane still taxiing out or de-icing
+  // here (0 ft, long after its Departed) has not landed anywhere.
   const departed=st==='departed';
   const depAt=departed?(f._revTs||f._ts||0):0;
   const dueAt=f._offEst||(depAt&&f.durMin>0?depAt+f.durMin*60000:0);
-  const downAway=departed&&((f._offAct>0&&f._offAct<=now)||(fresh&&pos.gnd&&depAt>0&&pos.t*1000>depAt+10*60000));
-  const landAt=downAway?((f._offAct>0&&f._offAct<=now)?f._offAct:pos.t*1000):0;
-  return {dir:'dep',departed:departed,landed:downAway,onStand:false,air:air,steps:[
+  const offDown=f._offAct>0&&f._offAct<=now;
+  const awayKm=(fresh&&pos.gnd&&here&&isFinite(pos.lat)&&isFinite(pos.lon))?trkKm(here,[pos.lat,pos.lon]):0;
+  const downAway=departed&&(offDown||(awayKm>30&&depAt>0&&pos.t*1000>depAt+10*60000));
+  const landAt=downAway?(offDown?f._offAct:pos.t*1000):0;
+  return {dir:'dep',departed:departed,landed:downAway,onStand:false,air:air,landAt:landAt,steps:[
     mk('dep',departed?'done':'wait',{t:departed?(f.estTime||''):''}),
     mk('air',downAway?'done':departed?'now':'wait',{
       dur:(downAway&&depAt&&landAt>depAt&&landAt-depAt<24*3600000)?Math.round((landAt-depAt)/60000):0,
@@ -4594,6 +4601,12 @@ function trkArc(a,b,n){
   }
   return out;
 }
+// The distance from a to b ([lat, lon]), km.
+function trkKm(a,b){
+  const r=Math.PI/180, dLa=(b[0]-a[0])*r, dLo=(b[1]-a[1])*r;
+  const h=Math.sin(dLa/2)*Math.sin(dLa/2)+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dLo/2)*Math.sin(dLo/2);
+  return 6371*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));
+}
 function trkBearing(a,b){
   const r=Math.PI/180, y=Math.sin((b[1]-a[1])*r)*Math.cos(b[0]*r);
   const x=Math.cos(a[0]*r)*Math.sin(b[0]*r)-Math.sin(a[0]*r)*Math.cos(b[0]*r)*Math.cos((b[1]-a[1])*r);
@@ -4635,7 +4648,7 @@ function trkPath(v,pts){return pts.map((p,i)=>{const q=trkPx(v,p[0],p[1]);return
 function trkPlane(v,f,p,hdg){
   const key=flightKey(f), aci=ACI[key]||null, raw=f.aircraft||(aci&&aci.type)||'';
   let spec=null;
-  try{spec=mapPlaneSpecFor(raw,[{flight:f.flight,airline:f.airline,_opCode:f.opCode||'',_reg:f.reg||''}]);}catch(e){spec=null;}
+  try{spec=mapPlaneSpecFor(raw,[{flight:f.flight,airline:f.airline,_opCode:f.opCode||'',_reg:f.reg||(aci&&aci.reg)||''}]);}catch(e){spec=null;}
   const art=(spec&&spec.art)||MAP_PLANE_ART.jet;
   const sc=mapPlaneScale(spec,art,p[0],v.z+Math.log2(v.s));
   const q=trkPx(v,p[0],p[1]);
@@ -4643,7 +4656,9 @@ function trkPlane(v,f,p,hdg){
   return '<div class="plane" style="left:'+q[0].toFixed(1)+'px;top:'+q[1].toFixed(1)+'px;transform:rotate('+Math.round(hdg||0)+'deg)">'
     +'<img alt="" draggable="false" src="'+esc(art.src)+'" style="transform:scale('+sc.kx.toFixed(3)+','+sc.ky.toFixed(3)+')'+(prop?' translateX(7.3px)':'')+'"></div>';
 }
-function trkMapHtml(f,fs,pos,now){
+// waiting: the flight is asked about and no answer has come yet (the route
+// is drawn, and nothing is said about a position)
+function trkMapHtml(f,fs,pos,now,waiting){
   const co=window.AIRPORT_COORDS||null;
   // (the places load once, as the weather loads them; the map is drawn again when they come)
   if(!co&&!TRK_CO_ASKED&&typeof _coords==='function'){TRK_CO_ASKED=true;_coords().then(function(){if(window.AIRPORT_COORDS)trkPaint();});}
@@ -4651,8 +4666,12 @@ function trkMapHtml(f,fs,pos,now){
   const from=f.dir==='arr'?far:here, to=f.dir==='arr'?here:far;
   const fromC=f.dir==='arr'?(f.cityIata||''):CURAP, toC=f.dir==='arr'?CURAP:(f.cityIata||'');
   const box=document.getElementById('detail');
-  const W=Math.max(240,Math.min(640,((box&&box.clientWidth)||window.innerWidth||390)-26)), H=TRK_MAP_H;
-  const fresh=!!(pos&&typeof pos.t==='number'&&now-pos.t*1000<=TRK_FRESH_MS&&isFinite(pos.lat)&&isFinite(pos.lon));
+  // (the box's own width, phone or tablet, upright or on its side: the
+  // tiles, the lines, the places and the plane share its pixels)
+  const W=Math.max(240,((box&&box.clientWidth)||window.innerWidth||390)-26), H=TRK_MAP_H;
+  // a fix in the air from before the plane landed is not where it is now
+  const before=!!(fs.landed&&pos&&!pos.gnd&&fs.landAt>0&&pos.t*1000<=fs.landAt);
+  const fresh=!!(pos&&typeof pos.t==='number'&&now-pos.t*1000<=TRK_FRESH_MS&&isFinite(pos.lat)&&isFinite(pos.lon))&&!before;
   const p=fresh?[pos.lat,pos.lon]:null;
   let v=null, lines='', marks='', plane='', none='', cap='', live=false;
   if(p&&pos.gnd){
@@ -4672,7 +4691,7 @@ function trkMapHtml(f,fs,pos,now){
     const all=(from?[from]:[]).concat(to?[to]:[]);
     if(all.length)v=trkView(all,W,H,all.length===1?7:0);
     if(from&&to)lines+='<path class="halo dot" d="'+trkPath(v,trkArc(from,to,32))+'"/><path class="route" d="'+trkPath(v,trkArc(from,to,32))+'"/>';
-    none='<div class="none" role="status"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1.8v3.4M12 18.8v3.4M1.8 12h3.4M18.8 12h3.4"/><path d="M10.3 10.2a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1v.3" stroke-width="1.7"/><circle cx="12" cy="15.4" r=".35" stroke-width="1.6"/></svg><span>'+esc(BoardStrings.bs('appTrkNoPos',langRes()))+'</span></div>';
+    if(!waiting)none='<div class="none" role="status"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1.8v3.4M12 18.8v3.4M1.8 12h3.4M18.8 12h3.4"/><path d="M10.3 10.2a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1v.3" stroke-width="1.7"/><circle cx="12" cy="15.4" r=".35" stroke-width="1.6"/></svg><span>'+esc(BoardStrings.bs('appTrkNoPos',langRes()))+'</span></div>';
   }
   if(v&&!(p&&pos.gnd)){
     const ap=(c,ll,cls)=>{if(!ll)return '';const q=trkPx(v,ll[0],ll[1]);if(q[0]<-8||q[0]>W+8||q[1]<-8||q[1]>H+8)return '';
@@ -4688,22 +4707,28 @@ function trkMapHtml(f,fs,pos,now){
   if(!live)cap=esc(BoardStrings.bs('appTrkRoute',langRes()));
   const credits=[BoardStrings.bs('credOsmLine',langRes())].concat(live&&pos.src&&pos.src!=='rx'?[BoardStrings.bs('appTrkCredPos',langRes())]:[]);
   return '<div class="trk-map"><div class="mv" role="img" aria-label="'+esc(BoardStrings.bs('map',langRes()))+'" style="height:'+H+'px">'
-    +(v?'<div class="tl">'+trkTiles(v)+'</div>':'')
-    +(lines?'<svg class="lines" viewBox="0 0 '+W+' '+H+'" aria-hidden="true">'+lines+'</svg>':'')
+    +(v?'<div class="tl" data-v="'+v.z+'/'+v.cx.toFixed(1)+'/'+v.cy.toFixed(1)+'/'+v.s.toFixed(4)+'/'+W+'x'+H+'">'+trkTiles(v)+'</div>':'')
+    +(lines?'<svg class="lines" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" aria-hidden="true">'+lines+'</svg>':'')
     +marks+plane+none+'</div>'
     +'<div class="foot"><span class="'+(live?'live':'leg')+'" aria-hidden="true"></span><span class="cap">'+cap+'</span></div>'
     +'<div class="attr">'+credits.map(esc).join(' · ')+'</div></div>';
 }
 function trkHtml(f){
-  const now=Date.now(), pos=(TRK.k===flightKey(f))?TRK.pos:null;
-  const fs=followSteps(f,pos,now);
+  const now=Date.now(), mine=TRK.k===flightKey(f), pos=mine?TRK.pos:null;
+  const co=window.AIRPORT_COORDS||null, here=co?wxPlaceAt(co,CURAP):null;
+  const fs=followSteps(f,pos,now,here);
   if(!fs)return '';
-  return trkMapHtml(f,fs,pos,now)+trkStepsHtml(fs);
+  return trkMapHtml(f,fs,pos,now,!(mine&&TRK.got)&&trkWanted(f))+trkStepsHtml(fs);
 }
+// The tracker drawn again. Its tiles stay on screen when the view is the
+// same (a plane parked, the route alone): no picture is made anew.
 function trkPaint(){
   const el=document.getElementById('trk');
   if(!el||!DETAIL_F)return;
+  const old=el.querySelector('.tl');
   el.innerHTML=trkHtml(DETAIL_F);
+  const nu=el.querySelector('.tl');
+  if(old&&nu&&old.getAttribute('data-v')===nu.getAttribute('data-v'))nu.replaceWith(old);
 }
 // Is this flight one to ask about now: not cancelled or diverted, within
 // six hours of its time, from the site itself (never a file opened alone).
@@ -4712,38 +4737,48 @@ function trkWanted(f){
   const t=f._revTs||f._ts||0;
   return t>0&&Math.abs(Date.now()-t)<=TRK_WINDOW_MS&&/^https?:$/.test(location.protocol);
 }
+// ts: its new time here, else its scheduled time (the row time the air
+// traffic screen names a plane by, traffic.js matchRow)
 function trkUrl(f){
-  const far=String(f._loc||f.cityIata||'').toUpperCase();
+  const far=String(f._loc||f.cityIata||'').toUpperCase(), t=f._revTs||f._ts||0;
   return '/follow/'+encodeURIComponent(String(f.flight||'').toUpperCase())+'?ap='+encodeURIComponent(String(CURAP||'').toUpperCase())
-    +'&dir='+(f.dir==='arr'?'arr':'dep')+(/^[A-Z]{3}$/.test(far)?'&far='+far:'')+(f._ts>0?'&ts='+Math.round(f._ts):'');
+    +'&dir='+(f.dir==='arr'?'arr':'dep')+(/^[A-Z]{3}$/.test(far)?'&far='+far:'')+(t>0?'&ts='+Math.round(t):'');
 }
 function trkStop(){clearTimeout(TRK.timer);TRK.timer=0;TRK.busy=false;TRK.seq++;}
 // The flight on screen, asked about now and again at the pace the answer
 // gives. A new flight forgets the last one's position.
 function trkStart(f){
   const k=flightKey(f);
-  if(TRK.k!==k){trkStop();TRK={k:k,pos:null,timer:0,busy:false,seq:TRK.seq+1};}
+  if(TRK.k!==k){trkStop();TRK={k:k,pos:null,timer:0,busy:false,seq:TRK.seq+1,got:false};}
   if(!TRK.timer&&!TRK.busy)trkPoll();
 }
 function trkPoll(){
   clearTimeout(TRK.timer);TRK.timer=0;
   const f=DETAIL_F;
-  if(!f||flightKey(f)!==TRK.k||document.hidden||!trkWanted(f))return;
+  if(!f||flightKey(f)!==TRK.k||TRK.off||document.hidden||!trkWanted(f))return;
   const seq=TRK.seq, k=TRK.k;
   TRK.busy=true;
-  fetch(trkUrl(f)).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;}).then(function(j){
+  // (a question the route does not answer, 4xx, is not asked again)
+  fetch(trkUrl(f)).then(function(r){return (r.status>=400&&r.status<500)?{st:'no'}:r.ok?r.json():null;}).catch(function(){return null;}).then(function(j){
     if(seq!==TRK.seq||k!==TRK.k)return;
     TRK.busy=false;
+    const was=TRK.got;
+    TRK.got=true;
     let next=30;
+    if(j&&j.st==='no'){TRK.off=true;trkPaint();return;}
     if(j&&j.st==='ok'){
       const p=j.pos;
       TRK.pos=(p&&isFinite(p.lat)&&isFinite(p.lon)&&typeof p.t==='number')?p:null;
       next=Math.max(10,Math.min(120,Number(j.next)||30));
       trkPaint();
-    }
+    }else if(!was)trkPaint();
     TRK.timer=setTimeout(trkPoll,next*1000);
   });
 }
+// the map is drawn to the box's width: drawn again when it changes (a phone
+// turned on its side, a tablet window resized)
+let _trkRz=0;
+window.addEventListener('resize',function(){clearTimeout(_trkRz);_trkRz=setTimeout(trkPaint,150);});
 document.addEventListener('visibilitychange',function(){
   if(document.hidden){clearTimeout(TRK.timer);TRK.timer=0;return;}
   const d=document.getElementById('detail');

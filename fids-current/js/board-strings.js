@@ -1447,7 +1447,7 @@
     // Express as a label.
     appTrkInAir: { en: 'In flight', fr: 'En vol', es: 'En vuelo', de: 'In der Luft', it: 'In volo', pt: 'Em voo', ja: '飛行中', zh: '飞行中', ar: 'في الجو' },
     appTrkLeftM: { en: '{M} min left', fr: 'encore {M} min', es: 'faltan {M} min', de: 'noch {M} Min.', it: 'mancano {M} min', pt: 'faltam {M} min', ja: 'あと{M}分', zh: '还剩{M}分钟', ar: 'يتبقى {M} د' },
-    appTrkLeftHM: { en: '{H} h {M} min left', fr: 'encore {H} h {M}', es: 'faltan {H} h {M} min', de: 'noch {H} Std. {M} Min.', it: 'mancano {H} h {M} min', pt: 'faltam {H} h {M} min', ja: 'あと{H}時間{M}分', zh: '还剩{H}小时{M}分钟', ar: 'يتبقى {H} س {M} د' },
+    appTrkLeftHM: { en: '{H} h {M} min left', fr: 'encore {H} h {M} min', es: 'faltan {H} h {M} min', de: 'noch {H} Std. {M} Min.', it: 'mancano {H} h {M} min', pt: 'faltam {H} h {M} min', ja: 'あと{H}時間{M}分', zh: '还剩{H}小时{M}分钟', ar: 'يتبقى {H} س {M} د' },
     appTrkAtGate: { en: 'At the gate', fr: 'À la porte', es: 'En la puerta', de: 'Am Gate', it: 'Al gate', pt: 'No portão', ja: '到着済み', zh: '已到登机口', ar: 'عند البوابة' },
     appTrkAtGateN: { en: 'At gate {G}', fr: 'À la porte {G}', es: 'En la puerta {G}', de: 'Am Gate {G}', it: 'Al gate {G}', pt: 'No portão {G}', ja: '{G}番ゲートに到着', zh: '已到{G}号登机口', ar: 'عند البوابة {G}' },
     appTrkBags: { en: 'Bags on belt', fr: 'Bagages au carrousel', es: 'Equipaje en la cinta', de: 'Gepäck auf dem Band', it: 'Bagagli sul nastro', pt: 'Bagagem na esteira', ja: 'ターンテーブルに手荷物', zh: '行李已上转盘', ar: 'الأمتعة على السير' },
@@ -1456,7 +1456,6 @@
     appTrkPosAgo: { en: 'Position {N} min ago', fr: 'Position il y a {N} min', es: 'Posición hace {N} min', de: 'Position vor {N} Min.', it: 'Posizione {N} min fa', pt: 'Posição há {N} min', ja: '{N}分前の位置', zh: '{N}分钟前的位置', ar: 'الموقع قبل {N} د' },
     appTrkPosNow: { en: 'Position just now', fr: 'Position à l’instant', es: 'Posición ahora mismo', de: 'Position gerade eben', it: 'Posizione adesso', pt: 'Posição agora mesmo', ja: '現在の位置', zh: '刚刚的位置', ar: 'الموقع الآن' },
     appTrkParkedGate: { en: 'Parked at gate {G}', fr: 'Stationné à la porte {G}', es: 'Estacionado en la puerta {G}', de: 'Geparkt am Gate {G}', it: 'Parcheggiato al gate {G}', pt: 'Estacionado no portão {G}', ja: '{G}番ゲートに駐機中', zh: '停靠在{G}号登机口', ar: 'متوقفة عند البوابة {G}' },
-    appTrkOnGround: { en: 'On the ground', fr: 'Au sol', es: 'En tierra', de: 'Am Boden', it: 'A terra', pt: 'Em solo', ja: '地上', zh: '在地面', ar: 'على الأرض' },
     appTrkNoPos: { en: 'Position not available yet', fr: 'Position pas encore disponible', es: 'Posición aún no disponible', de: 'Position noch nicht verfügbar', it: 'Posizione non ancora disponibile', pt: 'Posição ainda não disponível', ja: '位置情報はまだありません', zh: '暂无位置信息', ar: 'الموقع غير متاح بعد' },
     appTrkRoute: { en: 'Route', fr: 'Trajet', es: 'Ruta', de: 'Flugstrecke', it: 'Rotta', pt: 'Rota', ja: '経路', zh: '航线', ar: 'المسار' },
     // the map's credit for a position the Flightradar24 fixes gave, the

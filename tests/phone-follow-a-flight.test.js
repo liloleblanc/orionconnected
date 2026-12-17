@@ -60,8 +60,8 @@ const TRACKER = APP.slice(TRK_AT, TRK_END);
 const STEPS = new Function([
   line(/^const TRK_FRESH_MS=[^\n]*/m), line(/^const TRK_WINDOW_MS=[^\n]*/m), line(/^const TRK_TAXI_MS=[^\n]*/m),
   line(/^var BIDS_WINDOW_TRAIL_MS = [^\n]*/m),
-  fnOf('adbTs'), fnOf('b5LandedTs'), fnOf('inboundHasArrived'), fnOf('inboundOnStand'), fnOf('trkBoardRow'), fnOf('followSteps'),
-].join('\n') + '\nreturn { followSteps, inboundHasArrived, inboundOnStand, trkBoardRow };')();
+  fnOf('adbTs'), fnOf('b5LandedTs'), fnOf('inboundHasArrived'), fnOf('inboundOnStand'), fnOf('trkBoardRow'), fnOf('trkKm'), fnOf('followSteps'),
+].join('\n') + '\nreturn { followSteps, inboundHasArrived, inboundOnStand, trkBoardRow, trkKm };')();
 const followSteps = STEPS.followSteps;
 // the boards' own two rules, run from fids-core.js
 const BOARD = new Function('adbTs', coreFn('function fidsInboundHasArrived(inboundFlight, nowTs) {')
@@ -190,6 +190,43 @@ test('a departure: Departed by its own word, In flight to the far end, Landed th
   assert.equal(at(down, 'air').dur, 25);
 });
 
+// Moncton (as js/airport-coords.js holds it) and Montreal-Trudeau
+const YQM_LL = [46.1122, -64.6786];
+const YUL_LL = [45.4706, -73.7408];
+const ground = (ago, ll, extra) => air(ago, Object.assign({ lat: ll[0], lon: ll[1], alt: 0, gs: 8, gnd: true }, extra || {}));
+test('a departure still here long after its Departed (taxiing out, de-icing) has not landed at the far end', () => {
+  // Departed 15 minutes ago (often the pushback), a fresh fix at 0 ft on the apron here
+  const dep = departure({ state: 'departed', _stExplicit: true, _revTs: NOW - 15 * MIN, estTime: '17:45', _offEst: NOW + 60 * MIN });
+  let fs = followSteps(dep, ground(30000, [46.1105, -64.6871]), NOW, YQM_LL);
+  assert.equal(states(fs), 'dep:done air:now land:wait');
+  assert.equal(fs.landed, false);
+  assert.equal(fs.landAt, 0);
+  assert.equal(at(fs, 'air').dur, 0);
+  // still here 40 minutes on, de-icing a few km out on the field
+  fs = followSteps(Object.assign({}, dep, { _revTs: NOW - 40 * MIN }), ground(20000, [46.125, -64.70]), NOW, YQM_LL);
+  assert.equal(states(fs), 'dep:done air:now land:wait');
+  // the places not loaded yet: no distance, so no landing on a fix alone
+  assert.equal(states(followSteps(dep, ground(30000, YUL_LL), NOW)), 'dep:done air:now land:wait');
+  // on the ground at the far end, 74 minutes after it left: landed there
+  const far = departure({ state: 'departed', _stExplicit: true, _revTs: NOW - 75 * MIN, estTime: '16:45', _offEst: NOW - 2 * MIN });
+  fs = followSteps(far, ground(60000, YUL_LL), NOW, YQM_LL);
+  assert.equal(states(fs), 'dep:done air:done land:done');
+  assert.equal(fs.landAt, NOW - 60000);
+  assert.equal(at(fs, 'air').dur, 74);
+  // ... but not on a fix there older than 15 minutes, nor one taken in the
+  // first 10 minutes after it left
+  assert.equal(states(followSteps(far, ground(20 * MIN, YUL_LL), NOW, YQM_LL)), 'dep:done air:now land:wait');
+  const soon = departure({ state: 'departed', _stExplicit: true, _revTs: NOW - 5 * MIN });
+  assert.equal(states(followSteps(soon, ground(30000, YUL_LL), NOW, YQM_LL)), 'dep:done air:now land:wait');
+  // the far end's runway time is evidence on its own, wherever the last fix was
+  const off = followSteps(Object.assign({}, dep, { _offAct: NOW - MIN, offAct: '18:59' }), ground(30000, [46.1105, -64.6871]), NOW, YQM_LL);
+  assert.equal(states(off), 'dep:done air:done land:done');
+  assert.equal(off.landAt, NOW - MIN);
+  // the distance itself: Moncton to Montreal-Trudeau is about 706 km
+  const km = STEPS.trkKm(YQM_LL, YUL_LL);
+  assert.ok(km > 695 && km < 715, String(km));
+});
+
 // ── 2. NO PAID CALL FROM THE PHONE ───────────────────────────────────────
 test('the phone never asks a paid route: the tracker asks the site\'s own /follow and nothing else', () => {
   // no position or provider route in any string of the app's code (its notes
@@ -210,6 +247,9 @@ test('the phone never asks a paid route: the tracker asks the site\'s own /follo
   const trkUrl = new Function('CURAP', fnOf('trkUrl') + '\nreturn trkUrl;')('YQM');
   const u = trkUrl({ flight: 'AC7754', dir: 'arr', _loc: 'YUL', _ts: NOW + 25 * MIN });
   assert.equal(u, '/follow/AC7754?ap=YQM&dir=arr&far=YUL&ts=' + (NOW + 25 * MIN));
+  // a new time here is the one asked (the row time the traffic screen names a plane by)
+  assert.equal(trkUrl({ flight: 'PB923', dir: 'dep', _loc: 'YYG', _ts: NOW - 20 * MIN, _revTs: NOW - 15 * MIN }),
+    '/follow/PB923?ap=YQM&dir=dep&far=YYG&ts=' + (NOW - 15 * MIN));
   assert.match(u, /^\/follow\/[A-Z0-9]+\?/, 'same origin, the site\'s own route');
   // asked only for a flight near its time, never one cancelled or diverted,
   // never from a file opened alone; and stopped when the flight closes
@@ -222,6 +262,10 @@ test('the phone never asks a paid route: the tracker asks the site\'s own /follo
   assert.match(fnOf('closeFlight'), /trkStop\(\);/);
   assert.match(fnOf('trkPoll'), /document\.hidden/);
   assert.match(fnOf('trkPoll'), /Math\.max\(10,/, 'never faster than every 10 s');
+  // a question the route does not answer (4xx) is not asked again
+  assert.match(fnOf('trkPoll'), /\(r\.status>=400&&r\.status<500\)\?\{st:'no'\}/);
+  assert.match(fnOf('trkPoll'), /if\(j&&j\.st==='no'\)\{TRK\.off=true;trkPaint\(\);return;\}/);
+  assert.match(fnOf('trkPoll'), /if\(!f\|\|flightKey\(f\)!==TRK\.k\|\|TRK\.off\|\|document\.hidden/);
 });
 
 test('the map: the site\'s own tiles, the boards\' plane art, its credits, light and dark, no motion asked', () => {
@@ -235,6 +279,96 @@ test('the map: the site\'s own tiles, the boards\' plane art, its credits, light
   assert.match(APP, /:root\[data-theme="dark"\] \.trk-map \.tl\{filter:/);
   assert.match(APP, /@media \(prefers-reduced-motion: reduce\)\{\.trk-map \.foot \.live\{animation:none;\}\}/);
   assert.match(fnOf('openFlight'), /if\(trk\)trkStart\(f\);else trkStop\(\);/);
+  // the livery is checked by the /acinfo registration too, as openFlight does
+  assert.match(fnOf('trkPlane'), /_reg:f\.reg\|\|\(aci&&aci\.reg\)\|\|''/);
+});
+
+// trkMapHtml lifted out of app.html, with the page around it made up: the
+// places, the box it is drawn in, and the plane (its art is the boards')
+const escH = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function mapAt(width) {
+  const page = {
+    window: { AIRPORT_COORDS: { YQM: YQM_LL, YUL: YUL_LL }, innerWidth: width },
+    document: { getElementById: (id) => (id === 'detail' ? { clientWidth: width } : null) },
+    CURAP: 'YQM', BoardStrings: BS, langRes: () => 'en', esc: escH, dispIata: (c) => c,
+    wxPlaceAt: (co, c) => (co && co[c]) || null, _coords: () => Promise.resolve({}), trkPaint: () => {},
+    trkPlane: (v, f, p) => { const q = trkPxOf(v, p); return '<div class="plane" style="left:' + q[0].toFixed(1) + 'px;top:' + q[1].toFixed(1) + 'px"></div>'; },
+  };
+  let trkPxOf = null;
+  const src = [line(/^const TRK_FRESH_MS=[^\n]*/m), line(/^const TRK_MAP_H=[^\n]*/m), 'let TRK_CO_ASKED=false;',
+    fnOf('trkW'), fnOf('trkArc'), fnOf('trkBearing'), fnOf('trkView'), fnOf('trkPx'), fnOf('trkTiles'), fnOf('trkPath'), fnOf('trkFill'), fnOf('trkMapHtml')]
+    .join('\n') + '\nreturn { trkMapHtml, trkPx: (v, p) => trkPx(v, p[0], p[1]) };';
+  const kit = new Function(...Object.keys(page), src)(...Object.values(page));
+  trkPxOf = kit.trkPx;
+  return kit.trkMapHtml;
+}
+const num2 = (s) => s.split(/[ ,]/).map(Number);
+const pathEnds = (html, cls) => {
+  const d = new RegExp('<path class="' + cls + '" d="([^"]+)"').exec(html)[1];
+  const pts = d.replace(/[ML]/g, '|').split('|').map((x) => x.trim()).filter(Boolean).map(num2);
+  return [pts[0], pts[pts.length - 1]];
+};
+const dotAt = (html, cls) => num2(new RegExp('<span class="ap ' + cls + '" style="left:([-\\d.]+)px;top:([-\\d.]+)px"').exec(html).slice(1).join(' '));
+test('the map is drawn to the width of its box, phone or tablet, upright or on its side: lines, places and plane in the same pixels', () => {
+  const card = arrival({ state: 'active', _stExplicit: true, _revTs: NOW + 25 * MIN, _offAct: NOW - 60 * MIN });
+  const pos = air(60000, { lat: 47.05, lon: -65.6, hdg: 149 });
+  const fs = followSteps(card, pos, NOW, YQM_LL);
+  for (const width of [390, 844, 768, 1024]) {
+    const html = mapAt(width)(card, fs, pos, NOW, false);
+    const W = width - 26;
+    // the drawing is the box's width (no cap), and the SVG is never scaled to fit
+    assert.match(html, new RegExp('<svg class="lines" width="' + W + '" height="172" viewBox="0 0 ' + W + ' 172"'), String(width));
+    // the line flown starts on the origin's dot and the line to go ends on this airport's
+    const [from0] = pathEnds(html, 'flown'), [, to1] = pathEnds(html, 'togo');
+    const fromDot = dotAt(html, 'from'), toDot = dotAt(html, 'to');
+    assert.ok(Math.abs(from0[0] - fromDot[0]) < 0.2 && Math.abs(from0[1] - fromDot[1]) < 0.2, width + ': ' + from0 + ' vs ' + fromDot);
+    assert.ok(Math.abs(to1[0] - toDot[0]) < 0.2 && Math.abs(to1[1] - toDot[1]) < 0.2, width + ': ' + to1 + ' vs ' + toDot);
+    // both places inside the drawing, and the tiles cover all of it
+    for (const q of [fromDot, toDot]) assert.ok(q[0] >= 0 && q[0] <= W && q[1] >= 0 && q[1] <= 172, width + ': ' + q);
+    const tiles = [...html.matchAll(/<img alt="" draggable="false" decoding="async" src="\/tiles\/osm\/[^"]+" style="left:([-\d.]+)px;top:([-\d.]+)px;width:([\d.]+)px;height:([\d.]+)px">/g)].map((m) => m.slice(1).map(Number));
+    assert.ok(tiles.length > 0);
+    assert.ok(Math.min(...tiles.map((t) => t[0])) <= 0 && Math.max(...tiles.map((t) => t[0] + t[2])) >= W, width + ': tiles to the right edge');
+  }
+  // the SVG takes no size from the box in the page's style
+  assert.match(APP, /\.trk-map svg\.lines\{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;\}/);
+  assert.doesNotMatch(fnOf('trkMapHtml'), /Math\.min\(640/);
+  // drawn again when the box changes (a phone turned on its side)
+  assert.match(TRACKER, /window\.addEventListener\('resize',function\(\)\{clearTimeout\(_trkRz\);_trkRz=setTimeout\(trkPaint,150\);\}\);/);
+  // a paint with the same view keeps the tiles on screen
+  assert.match(fnOf('trkPaint'), /if\(old&&nu&&old\.getAttribute\('data-v'\)===nu\.getAttribute\('data-v'\)\)nu\.replaceWith\(old\);/);
+});
+
+test('the map: a landed plane is never drawn at a fix in the air from before it landed; nothing said of a position before the first answer', () => {
+  const map = mapAt(390);
+  const card = arrival({ state: 'landed', _stExplicit: true, estTime: '18:35', _revTs: NOW - 4 * MIN, _offAct: NOW - 95 * MIN,
+    _liveDown: { t: NOW - 4 * MIN, st: false } });
+  // the last fix in the air, 6 minutes old: the plane has landed since
+  let pos = air(6 * MIN, { lat: 46.2, lon: -64.4, alt: 2500 });
+  let fs = followSteps(card, pos, NOW, YQM_LL);
+  assert.equal(fs.landed, true);
+  assert.equal(fs.landAt, NOW - 4 * MIN);
+  let html = map(card, fs, pos, NOW, false);
+  assert.doesNotMatch(html, /class="plane"/);
+  assert.doesNotMatch(html, /class="flown"/);
+  // a fix on the ground since: drawn where it is
+  pos = ground(30000, [46.1139, -64.6863]);
+  html = map(card, followSteps(card, pos, NOW, YQM_LL), pos, NOW, false);
+  assert.match(html, /class="plane"/);
+  // in the air: drawn
+  const up = arrival({ state: 'active', _stExplicit: true, _revTs: NOW + 25 * MIN, _offAct: NOW - 60 * MIN });
+  pos = air(60000, { lat: 47.05, lon: -65.6 });
+  assert.match(map(up, followSteps(up, pos, NOW, YQM_LL), pos, NOW, false), /class="plane"/);
+  // no position: the route and the plain words, once the route has answered...
+  fs = followSteps(up, null, NOW, YQM_LL);
+  html = map(up, fs, null, NOW, false);
+  assert.match(html, /<div class="none" role="status">/);
+  assert.match(html, /Position not available yet/);
+  // ... and before its first answer, the route alone
+  html = map(up, fs, null, NOW, true);
+  assert.doesNotMatch(html, /class="none"/);
+  assert.match(html, /<path class="route"/);
+  assert.match(html, /<span class="cap">Route<\/span>/);
+  assert.match(fnOf('trkHtml'), /trkMapHtml\(f,fs,pos,now,!\(mine&&TRK\.got\)&&trkWanted\(f\)\)/);
 });
 
 // ── 3. /follow/<flight>: READ FROM WHAT THE WORKER HOLDS ─────────────────
@@ -281,8 +415,10 @@ function track(nowS, extra) {
     pts: [[47.30, -68.55, 21000, nowS - 400], [46.95, -66.40, 15000, nowS - 90], [46.90, -66.10, 13000, nowS - 30]] }, extra || {});
 }
 const BOARD_HOST = 'https://fids.example.com';
+// an arrival due here in 10 minutes
+const TS_NEAR = Date.now() + 10 * MIN;
 async function ask(m, f, q, env, init, host) {
-  return m.phoneFollow(new Request((host || BOARD_HOST) + '/follow/' + f + (q == null ? '?ap=YQM&dir=arr&far=YUL' : q), init), env, {});
+  return m.phoneFollow(new Request((host || BOARD_HOST) + '/follow/' + f + (q == null ? '?ap=YQM&dir=arr&far=YUL&ts=' + TS_NEAR : q), init), env, {});
 }
 // a plane of the receiver's list (readsb), 15 km out on final for 24
 function rxPlane(extra) {
@@ -350,7 +486,7 @@ test('only this flight\'s leg, only a recent fix', async () => {
   assert.equal(j.pos.alt, 0);
 });
 
-test('Moncton\'s receiver: its airline flight by callsign, by the traffic screen\'s own rules, never a private plane', async () => {
+test('Moncton\'s receiver: its airline flight by callsign, inside the traffic screen\'s limits, never a private plane', async () => {
   const m = await follow();
   const snap = { now: Date.now() / 1000, aircraft: [rxPlane()] };
   let r = await noFetch(() => ask(m, 'AC7754', null, { FIDS_PRIVATE: bucket(snap) }));
@@ -376,7 +512,7 @@ test('Moncton\'s receiver: its airline flight by callsign, by the traffic screen
   assert.equal(await none(rxPlane({ alt_baro: 25000 })), null, 'above the traffic screen\'s ceiling');
   // Jazz's short callsign for an Express number
   m._phoneFollowReset();
-  j = await (await ask(m, 'AC8542', '?ap=YQM&dir=arr', { FIDS_PRIVATE: bucket({ aircraft: [rxPlane({ flight: 'JZA542' })] }) })).json();
+  j = await (await ask(m, 'AC8542', '?ap=YQM&dir=arr&ts=' + TS_NEAR, { FIDS_PRIVATE: bucket({ aircraft: [rxPlane({ flight: 'JZA542' })] }) })).json();
   assert.equal(j.pos.src, 'rx');
   // two planes that could be it: neither
   m._phoneFollowReset();
@@ -392,6 +528,46 @@ test('Moncton\'s receiver: its airline flight by callsign, by the traffic screen
   const b2 = bucket(snap);
   await ask(m, 'AC7754', null, { FIDS_PRIVATE: b2 });
   assert.deepEqual(b2.reads, ['rx/now.json']);
+  // no time asked: the receiver cannot say it is this flight, and is not read
+  m._phoneFollowReset();
+  const b3 = bucket(snap);
+  assert.equal((await (await ask(m, 'AC7754', '?ap=YQM&dir=arr&far=YUL', { FIDS_PRIVATE: b3 })).json()).pos, null);
+  assert.deepEqual(b3.reads, []);
+});
+
+test('Moncton\'s receiver and a same-number through flight (PB923 in, PB923 out): only near the flight\'s time, never the plane going the other way', async () => {
+  const m = await follow();
+  // PVL923 climbing out of Moncton to the north-east, and PVL923 on its way in from the north-east
+  const out = rxPlane({ flight: 'PVL923', lat: 46.13, lon: -64.62, alt_baro: 4000, gs: 190, track: 60, baro_rate: 1800, info: { reg: 'C-GPAL', type: 'DH8C', owner: 'PAL Airlines' } });
+  const inb = rxPlane({ flight: 'PVL923', lat: 46.16, lon: -64.5, alt_baro: 4000, gs: 190, track: 240, baro_rate: -900, info: { reg: 'C-GPAL', type: 'DH8C', owner: 'PAL Airlines' } });
+  const pos = async (q, plane) => {
+    m._phoneFollowReset();
+    return (await (await noFetch(() => ask(m, 'PB923', q, { FIDS_PRIVATE: bucket({ aircraft: [plane] }) }))).json()).pos;
+  };
+  const t = (min) => Date.now() + min * MIN;
+  // the arrival that landed 50 minutes ago: not the outbound climbing out
+  assert.equal(await pos('?ap=YQM&dir=arr&far=YUL&ts=' + t(-50), out), null, 'past the arrival window');
+  // an arrival due in 10 minutes: not a plane climbing away from here
+  assert.equal(await pos('?ap=YQM&dir=arr&far=YUL&ts=' + t(10), out), null, 'the other way');
+  // ... the plane on its way in is
+  assert.equal((await pos('?ap=YQM&dir=arr&far=YUL&ts=' + t(10), inb)).src, 'rx');
+  // the departure due in 3 hours: not the inbound on approach
+  assert.equal(await pos('?ap=YQM&dir=dep&far=YYG&ts=' + t(180), inb), null, 'ahead of the departure window');
+  // a departure due in 10 minutes: not the inbound either
+  assert.equal(await pos('?ap=YQM&dir=dep&far=YYG&ts=' + t(10), inb), null, 'the other way');
+  // the departure that left 5 minutes ago: the plane climbing out is
+  const p = await pos('?ap=YQM&dir=dep&far=YYG&ts=' + t(-5), out);
+  assert.equal(p.src, 'rx');
+  assert.deepEqual([p.lat, p.lon, p.alt, p.hdg], [46.13, -64.62, 4000, 60]);
+  // the phase is for the match only: it never leaves the Worker
+  m._phoneFollowReset();
+  const j = await (await ask(m, 'PB923', '?ap=YQM&dir=dep&far=YYG&ts=' + t(-5), { FIDS_PRIVATE: bucket({ aircraft: [out] }) })).json();
+  assert.deepEqual(Object.keys(j.pos).sort(), ['alt', 'gnd', 'gs', 'hdg', 'lat', 'lon', 'src', 't']);
+  assert.ok(!JSON.stringify(j).includes('"ph"'));
+  // the windows are the traffic screen's (traffic.js matchRow)
+  const TRAFFIC = rd('fids-current/js/traffic.js');
+  assert.match(TRAFFIC, /var lo = kind === 'arr' \? 30 : 60, hi = kind === 'arr' \? 75 : 20;/);
+  assert.match(MODULE, /const FW_RX_WIN = \{ arr: \{ lo: 1800, hi: 4500 \}, dep: \{ lo: 3600, hi: 1200 \} \};/);
 });
 
 test('of the two, the newer fix is drawn', async () => {
@@ -422,7 +598,10 @@ test('the route: its questions, its answers, its hosts', async () => {
   assert.equal(await m.phoneFollow(new Request(BOARD_HOST + '/follow/AC7754/x'), env, {}), null);
   // questions it does not answer
   for (const [f, q] of [['XX', null], ['AC77545', null], ['AC7754', '?ap=YQ&dir=arr'], ['AC7754', '?ap=YQM&dir=up'],
-    ['AC7754', '?ap=YQM'], ['AC7754', '?ap=YQM&dir=arr&far=Y1'], ['AC7754', '?ap=YQM&dir=arr&ts=soon']]) {
+    ['AC7754', '?ap=YQM'], ['AC7754', '?ap=YQM&dir=arr&far=Y1'], ['AC7754', '?ap=YQM&dir=arr&ts=soon'],
+    // a time in seconds, not ms; a time 40 hours away
+    ['AC7754', '?ap=YQM&dir=arr&ts=' + Math.floor(Date.now() / 1000)], ['AC7754', '?ap=YQM&dir=arr&ts=' + (Date.now() + 40 * 3600000)],
+    ['AC7754', '?ap=YQM&dir=arr&ts=' + (Date.now() - 40 * 3600000)]]) {
     assert.equal((await ask(m, f, q, env)).status, 400, f + (q || ''));
   }
   assert.equal((await ask(m, 'AC7754', null, env, { method: 'POST' })).status, 405);
@@ -440,6 +619,14 @@ test('the route: its questions, its answers, its hosts', async () => {
   await ask(m, 'AC7754', null, env);
   assert.ok(n1 > n0);
   assert.equal(store.reads.length, n1, 'the second answer came from the memo');
+  // the store is read once per flight number, whatever the far end or the time asked
+  for (const q of ['?ap=YQM&dir=arr', '?ap=YQM&dir=arr&far=YYZ', '?ap=YQM&dir=arr&far=YUL&ts=' + (TS_NEAR + 7 * MIN)]) {
+    assert.equal((await ask(m, 'AC7754', q, env)).status, 200, q);
+  }
+  assert.equal(store.reads.length, n1, 'one read of the store for the flight');
+  // and each answer is still the question's own: from YYZ there is no such leg
+  m._phoneFollowReset();
+  assert.equal((await (await ask(m, 'AC7754', '?ap=YQM&dir=arr&far=YYZ', env)).json()).pos, null);
   // nothing bound: none; the store down: a 503 that is never cached
   m._phoneFollowReset();
   assert.equal((await (await ask(m, 'AC7754', null, {})).json()).st, 'none');
@@ -473,7 +660,7 @@ test('the module only reads: no request, no write, no provider, and it is wired 
 
 // ── 4. EVERY NEW WORD IN ALL NINE LANGUAGES ──────────────────────────────
 const NEW_KEYS = ['appTrkInAir', 'appTrkLeftM', 'appTrkLeftHM', 'appTrkAtGate', 'appTrkAtGateN', 'appTrkBags', 'appTrkTaxiGate', 'appTrkTaxi',
-  'appTrkPosAgo', 'appTrkPosNow', 'appTrkParkedGate', 'appTrkOnGround', 'appTrkNoPos', 'appTrkRoute', 'appTrkCredPos'];
+  'appTrkPosAgo', 'appTrkPosNow', 'appTrkParkedGate', 'appTrkNoPos', 'appTrkRoute', 'appTrkCredPos'];
 test('every word of the tracker is in the store, in all nine languages', () => {
   assert.deepEqual(BS.LANGS, ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar']);
   const ph = (s) => (String(s).match(/\{[A-Z]+\}/g) || []).sort().join(',');
