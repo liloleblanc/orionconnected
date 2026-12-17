@@ -652,10 +652,10 @@ test('a banner that is not silk is neither measured nor painted', () => {
 const ART = path.join(ROOT, 'fids-current/holidays/new-year');
 const ART_FILES = ['ball.webp', 'burst.webp'].concat([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => 'digit-' + d + '.webp')).sort();
 
-test('ART PENDING (fails until installed), now installed: the ball, the burst and the ten digits, WebP pictures with transparency', () => {
+test('the art is installed: the ball, the burst and the ten digits, each a small WebP picture with transparency', () => {
   const have = fs.existsSync(ART) ? fs.readdirSync(ART).filter((f) => !f.startsWith('.')).sort() : [];
   const missing = ART_FILES.filter((f) => !have.includes(f));
-  assert.deepEqual(missing, [], 'ART PENDING: install the licensed New Year art in fids-current/holidays/new-year/');
+  assert.deepEqual(missing, [], 'missing art: install the licensed New Year art in fids-current/holidays/new-year/');
   for (const f of ART_FILES) {
     const b = fs.readFileSync(path.join(ART, f));
     assert.ok(b.length < 200000, f + ' stays small (' + b.length + ' bytes)');
