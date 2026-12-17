@@ -198,13 +198,22 @@ test('a departure still here long after its Departed (taxiing out, de-icing) has
   // Departed 15 minutes ago (often the pushback), a fresh fix at 0 ft on the apron here
   const dep = departure({ state: 'departed', _stExplicit: true, _revTs: NOW - 15 * MIN, estTime: '17:45', _offEst: NOW + 60 * MIN });
   let fs = followSteps(dep, ground(30000, [46.1105, -64.6871]), NOW, YQM_LL);
-  assert.equal(states(fs), 'dep:done air:now land:wait');
+  // still here: Departed is the step it is on, not In flight, and no time left is shown
+  assert.equal(states(fs), 'dep:now air:wait land:wait');
+  assert.equal(at(fs, 'dep').t, '17:45');
+  assert.equal(at(fs, 'air').left, 0);
   assert.equal(fs.landed, false);
   assert.equal(fs.landAt, 0);
   assert.equal(at(fs, 'air').dur, 0);
   // still here 40 minutes on, de-icing a few km out on the field
   fs = followSteps(Object.assign({}, dep, { _revTs: NOW - 40 * MIN }), ground(20000, [46.125, -64.70]), NOW, YQM_LL);
+  assert.equal(states(fs), 'dep:now air:wait land:wait');
+  // once a fix shows it in the air: In flight, with the time left
+  fs = followSteps(dep, air(30000, { lat: 46.3, lon: -65.2 }), NOW, YQM_LL);
   assert.equal(states(fs), 'dep:done air:now land:wait');
+  assert.equal(at(fs, 'air').left, 60);
+  // an old ground fix here (over 15 minutes) proves nothing: In flight as the word says
+  assert.equal(states(followSteps(dep, ground(20 * MIN, [46.1105, -64.6871]), NOW, YQM_LL)), 'dep:done air:now land:wait');
   // the places not loaded yet: no distance, so no landing on a fix alone
   assert.equal(states(followSteps(dep, ground(30000, YUL_LL), NOW)), 'dep:done air:now land:wait');
   // on the ground at the far end, 74 minutes after it left: landed there

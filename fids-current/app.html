@@ -4536,19 +4536,22 @@ function followSteps(f,pos,now,here){
   // end on evidence only: the far end's runway time, or a fresh fix on the
   // ground more than 30 km from here, taken 10 minutes or more after it left.
   // Departed is often the pushback: a plane still taxiing out or de-icing
-  // here (0 ft, long after its Departed) has not landed anywhere.
+  // here (0 ft, long after its Departed) has not landed anywhere, and is not
+  // in flight yet either: Departed stays the step it is on until it is up.
   const departed=st==='departed';
   const depAt=departed?(f._revTs||f._ts||0):0;
   const dueAt=f._offEst||(depAt&&f.durMin>0?depAt+f.durMin*60000:0);
   const offDown=f._offAct>0&&f._offAct<=now;
-  const awayKm=(fresh&&pos.gnd&&here&&isFinite(pos.lat)&&isFinite(pos.lon))?trkKm(here,[pos.lat,pos.lon]):0;
+  const gndKm=(fresh&&pos.gnd&&here&&isFinite(pos.lat)&&isFinite(pos.lon))?trkKm(here,[pos.lat,pos.lon]):-1;
+  const awayKm=gndKm>0?gndKm:0;
   const downAway=departed&&(offDown||(awayKm>30&&depAt>0&&pos.t*1000>depAt+10*60000));
+  const stillHere=departed&&!downAway&&gndKm>=0&&gndKm<=30;
   const landAt=downAway?(offDown?f._offAct:pos.t*1000):0;
   return {dir:'dep',departed:departed,landed:downAway,onStand:false,air:air,landAt:landAt,steps:[
-    mk('dep',departed?'done':'wait',{t:departed?(f.estTime||''):''}),
-    mk('air',downAway?'done':departed?'now':'wait',{
+    mk('dep',departed?(stillHere?'now':'done'):'wait',{t:departed?(f.estTime||''):''}),
+    mk('air',downAway?'done':(departed&&!stillHere)?'now':'wait',{
       dur:(downAway&&depAt&&landAt>depAt&&landAt-depAt<24*3600000)?Math.round((landAt-depAt)/60000):0,
-      left:(!downAway&&departed&&dueAt>now)?mins(dueAt-now):0}),
+      left:(!downAway&&departed&&!stillHere&&dueAt>now)?mins(dueAt-now):0}),
     mk('land',downAway?'done':'wait',{t:downAway?(f.offAct||''):''})
   ]};
 }
