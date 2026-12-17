@@ -77,6 +77,25 @@ test('the date is the airport\'s, not UTC\'s: Vancouver and Halifax at the same 
   assert.equal(h('AKL', new Date('2026-11-30T12:00:00Z')), XS, '1 December in Auckland');
 });
 
+// _fidsAirportYmd reads the day in the airport's zone, and in UTC where it
+// has none: every airport that keeps the look carries its zone, so the look
+// starts and ends at its own midnight (Buenos Aires is UTC-3, Seoul UTC+9).
+test('every airport that keeps the winter snow carries its own zone', () => {
+  const at = new Date('2026-12-20T12:00:00Z');
+  const missing = Object.keys(AP).filter((ap) => h(ap, at) === XS && !AP[ap].tz);
+  assert.deepEqual(missing, []);
+  for (const [ap, tz] of [['AEP', 'America/Argentina/Buenos_Aires'], ['GIG', 'America/Sao_Paulo'], ['SDU', 'America/Sao_Paulo'],
+    ['CGH', 'America/Sao_Paulo'], ['CIA', 'Europe/Rome'], ['BMA', 'Europe/Stockholm'], ['GMP', 'Asia/Seoul']]) assert.equal(AP[ap].tz, tz, ap);
+  // Aeroparque: 21:00 on 30 November there is not December yet, and 21:00
+  // on 30 December is still the 30th
+  assert.equal(h('AEP', new Date('2026-12-01T00:30:00Z')), '', '21:30 on 30 November in Buenos Aires');
+  assert.equal(h('AEP', new Date('2026-12-01T03:00:00Z')), XS, '00:00 on 1 December in Buenos Aires');
+  assert.equal(h('AEP', new Date('2026-12-31T00:30:00Z')), XS, '21:30 on 30 December in Buenos Aires');
+  // Gimpo: 09:00 on 31 December there is New Year Eve, not the 30th
+  assert.equal(h('GMP', new Date('2026-12-31T00:00:00Z')), '', '09:00 on 31 December in Seoul');
+  assert.equal(h('GMP', new Date('2026-11-30T15:00:00Z')), XS, '00:00 on 1 December in Seoul');
+});
+
 // Every country of the airports on the roster, decided: these are the ones
 // where Christmas Day is not a public holiday.
 const OFF_ON_ROSTER = ['AE', 'BH', 'CN', 'DZ', 'EG', 'ET', 'IL', 'JP', 'KW', 'MA', 'OM', 'QA', 'SA', 'TH', 'TN', 'TR', 'TW', 'VN'];
@@ -204,7 +223,7 @@ function el(cls, rect, opts = {}) {
 }
 // the 1080p boards as measured on the real pages (departures banner, Air
 // Canada gate 4, baggage band)
-function page(width = 1920) {
+function page(width = 1920, slotSel) {
   const k = width / 1920;
   const box = (l, t, w, h) => el('', [l * k, t, w * k, h]);
   const banner = el('fids-banner', [0, 0, 1920 * k, 128], { sel: {
@@ -213,8 +232,10 @@ function page(width = 1920) {
   } });
   const slot = el('g8-r1-logoslot', [38 * k, 7, 478 * k, 100]);
   const right = el('g8-r1-right', [1478 * k, 0, 442 * k, 138]);
+  const slotIn = slotSel ? Object.fromEntries(Object.entries(slotSel).map(([q, list]) => [q, list.map((b) => box(...b))]))
+    : { '.g8-r1-logoslot img': [box(38, 7, 416, 100)] };
   const band = el('g8-r1 g8-r1-silk', [0, 0, 1920 * k, 140], { sel: {
-    '.g8-r1-logoslot img': [box(38, 7, 416, 100)], '.octb-apmark': [box(1083, 10, 89, 99)], '.octb-apsep': [box(1176, 27, 14, 64)],
+    ...slotIn, '.octb-apmark': [box(1083, 10, 89, 99)], '.octb-apsep': [box(1176, 27, 14, 64)],
     '.octb-clock': [box(1194, 23, 273, 64)], '.octb-date > *': [box(1025, 117, 218, 22), box(1287, 117, 173, 22)]
   }, after: { position: 'absolute', top: '113px' } });
   band.appendChild(slot); band.appendChild(right);
@@ -288,6 +309,32 @@ test('each panel sits in its free gap, 24px clear of every word, logo, clock and
     assert.ok(f.l >= 534 * k + 24 - 1 && f.l + f.w <= 982 * k - 24 + 1 && f.t + f.h <= 84 - 24 + 1, JSON.stringify(f));
     assert.deepEqual(box(pick(P.bags, 'xs-ribbon')), { l: 0, t: 169, w: Math.round(1920 * k), h: 7 });
   }
+});
+
+test('the gate panel never covers a typed airline name beside the artwork', () => {
+  // the name typed where a lettering did not load beside the emblem
+  // (g8LogoFail in pair mode), the name after a oneworld ball and its
+  // divider, and a name typed alone: the panel starts 24px past the name
+  const cases = {
+    'pair mode, the lettering did not load': { '.g8-r1-logoslot img': [[38, 25, 64, 64]], '.g8-r1-logoslot .g8-r1-airline': [[118, 33, 352, 48]] },
+    'oneworld, no lettering file': { '.g8-r1-logoslot img': [[38, 30, 58, 58]], '.g8-r1-logoslot .g8-r1-airline': [[130, 33, 410, 48]] },
+    'the name alone': { '.g8-r1-logoslot .g8-r1-airline': [[38, 33, 380, 48]] }
+  };
+  for (const width of [1920, 1680]) {
+    const k = width / 1920;
+    for (const [name, sel] of Object.entries(cases)) {
+      const P = page(width, sel);
+      P.body.dataset.fidsHoliday = XS;
+      P.run();
+      const g = P.band.children.find((x) => x.className === 'xs-flakes');
+      const words = sel['.g8-r1-logoslot .g8-r1-airline'][0], end = (words[0] + words[2]) * k;
+      assert.equal(g.style.display, '', name + ' at ' + width + ': the panel still fits');
+      const b = box(g);
+      assert.ok(b.l >= end + 24 - 1, name + ' at ' + width + ': ' + JSON.stringify(b) + ' starts past the name (' + end + ')');
+      assert.ok(b.l + b.w <= 1025 * k - 24 + 1, name + ' at ' + width + ': and ends before the date');
+    }
+  }
+  assert.match(fn('_fidsXmasLayers'), /_tgEdges\(band, '\.g8-r1-logoslot img, \.g8-r1-logoslot svg, \.g8-r1-logoslot canvas, \.g8-r1-logoslot \.g8-r1-airline', hr, 'right'\)/);
 });
 
 test('a panel that does not fit is hidden, never squeezed in; a phone gets none', () => {

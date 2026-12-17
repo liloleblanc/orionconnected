@@ -30278,7 +30278,8 @@ try { _ocEvery(_fidsHolidayLayers, 2000); } catch (e) {}
 //   airport logo and the logo to the clock; the ice ribbon along the bottom
 //   edge of the banner.
 // - Gate: one panel of blue flakes in the free span between the artwork of
-//   the airline and the mark of the airport (or the clock), and a ribbon on
+//   the airline (and its name, where it is typed) and the mark of the
+//   airport (or the clock), and a ribbon on
 //   the bottom edge of the band, the top edge of the date bar. The colour of
 //   the airline band stays as it is.
 // - Baggage: one ice panel in the free space above the welcome line, right
@@ -30382,7 +30383,11 @@ function _fidsXmasLayers() {
       var gpL = gp ? gp.getBoundingClientRect().left - hr.left : hr.width;
       var grh = Math.max(4, Math.round(7 * kc));
       _xsRibbon(gr, 0, gpL > 0 ? gpL : hr.width, cream, grh);
-      var a = _tgEdges(band, '.g8-r1-logoslot img, .g8-r1-logoslot svg, .g8-r1-logoslot canvas', hr, 'right');
+      // the airline: its artwork and its name where the name is typed (a
+      // lettering that did not load beside the emblem, g8LogoFail, or a
+      // oneworld member with no lettering file after the ball), so the
+      // panel starts 24px past the last of them and never covers the name
+      var a = _tgEdges(band, '.g8-r1-logoslot img, .g8-r1-logoslot svg, .g8-r1-logoslot canvas, .g8-r1-logoslot .g8-r1-airline', hr, 'right');
       var bx = _tgEdges(band, '.octb-apmark, .octb-ap, .octb-apsep, .octb-clock, .octb-date > *', hr, 'left');
       if (bx == null) bx = _tgEdges(band, '.octb-clockrow, .g8-r1-timebox', hr, 'left');
       if (hr.width < 700 || a == null || bx == null) { gf.style.display = 'none'; continue; }
@@ -33201,19 +33206,24 @@ const AP = {
   // (_fidsAirportYmd, UTC with no zone) and the clock the silence reads (the
   // machine's with no zone) must be the airport's own, and the same
   // (tests/remembrance.test.js holds every such airport to a zone).
+  // Ciampino, Bromma, Gimpo, Aeroparque, Galeao, Santos Dumont and
+  // Congonhas carry theirs for the winter snow (christmas-snow): their
+  // countries keep Christmas Day, and the look runs from 1 to 30 December
+  // on the calendar day of the airport, never the UTC one
+  // (tests/holiday-christmas.test.js holds every such airport to a zone).
   DAL:{ name:'Dallas Love Field',                                   sub:'Love Field', tz:'America/Chicago' },
-  CIA:{ name:'Rome Ciampino Airport',                               sub:'Ciampino' },
+  CIA:{ name:'Rome Ciampino Airport',                               sub:'Ciampino', tz:'Europe/Rome' },
   LIN:{ name:'Milan Linate Airport',                                sub:'Linate', tz:'Europe/Rome' },
-  BMA:{ name:'Stockholm Bromma Airport',                            sub:'Bromma' },
-  GMP:{ name:'Seoul Gimpo International Airport',                   sub:'Gimpo' },
+  BMA:{ name:'Stockholm Bromma Airport',                            sub:'Bromma', tz:'Europe/Stockholm' },
+  GMP:{ name:'Seoul Gimpo International Airport',                   sub:'Gimpo', tz:'Asia/Seoul' },
   ITM:{ name:'Osaka Itami International Airport',                   sub:'Itami' },
   DMK:{ name:'Bangkok Don Mueang International Airport',            sub:'Don Mueang' },
   PKX:{ name:'Beijing Daxing International Airport',                sub:'Daxing', tz:'Asia/Shanghai' },
   SHA:{ name:'Shanghai Hongqiao International Airport',             sub:'Hongqiao' },
-  AEP:{ name:'Buenos Aires Aeroparque Jorge Newbery',               sub:'Aeroparque' },
-  GIG:{ name:'Rio de Janeiro Galeão International Airport',         sub:'Galeão' },
-  SDU:{ name:'Rio de Janeiro Santos Dumont Airport',                sub:'Santos Dumont' },
-  CGH:{ name:'São Paulo Congonhas Airport',                         sub:'Congonhas' },
+  AEP:{ name:'Buenos Aires Aeroparque Jorge Newbery',               sub:'Aeroparque', tz:'America/Argentina/Buenos_Aires' },
+  GIG:{ name:'Rio de Janeiro Galeão International Airport',         sub:'Galeão', tz:'America/Sao_Paulo' },
+  SDU:{ name:'Rio de Janeiro Santos Dumont Airport',                sub:'Santos Dumont', tz:'America/Sao_Paulo' },
+  CGH:{ name:'São Paulo Congonhas Airport',                         sub:'Congonhas', tz:'America/Sao_Paulo' },
   SAW:{ name:'Istanbul Sabiha Gökçen International Airport',        sub:'Sabiha Gökçen' },
   BFS:{ name:'Belfast International Airport',                       subKey:'apIntl', tz:'Europe/London' },
   BHD:{ name:'George Best Belfast City Airport',                    sub:'City', tz:'Europe/London' },
