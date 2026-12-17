@@ -266,6 +266,8 @@ test('every Look control sends its own field and no other', async () => {
   await one('weather-1', 'weather', { hideWeather: true });
   await one('icons-1', 'icons', { wxIcons: 'classic' });
   await one('floor-1', 'floor', { floor: 'classic' });
+  await one('row-colours-1', 'colours', { rowPalette: 'airport' });
+  await one('row-colours-0', 'colours', { rowPalette: '' });
   // Own colours: the look and its colours together, and the two parts no board
   // draws go back as they were stored.
   await one('', 'colours', { theme: 'custom', customColors: { ...COLOURS, rowOdd: '#123456' } }, () => {
@@ -467,6 +469,59 @@ test('a built-in look drops a colour picked for own colours, so nothing is left 
   assert.ok(!ui.has('save-colours'), 'nothing is waiting to be saved');
   assert.match(ui.words(), /As it is now/);
   assert.doesNotMatch(ui.words(), /not saved yet/i);
+});
+
+test('Row colours: in the Colours card, the theme\'s or the airport logo\'s, saved with the usual line for the field the boards read', async () => {
+  const ui = await open();
+  const card = ui.text('card-colours');
+  assert.match(card, /Row colours/);
+  assert.match(card, /The theme's \(usual\)/);
+  assert.match(card, /The airport logo's/);
+  assert.equal(ui.$('row-colours-0').checked, true, 'nothing chosen: the theme rows, as the boards draw them');
+  assert.doesNotMatch(ui.words(), /are not drawn here/);
+  // a pick: the sample says it is not drawn there, and the board link shows it for one load
+  ui.choose('row-colours-1');
+  assert.match(ui.words(), /With your picks, not saved yet/);
+  assert.match(ui.words(), /The rows in the airport logo's colours are not drawn here\./);
+  const link = [...walk(ui.$('main'))].find((n) => n instanceof Element && n.tagName === 'a' && /Open the departures board/.test(n.textContent));
+  assert.equal(link.getAttribute('href'), 'https://fids.orionconnected.com/fids?ap=YQM&rowpal=on');
+  await ui.settled();
+  assert.deepEqual(ui.api.writes(), [], 'nothing is sent before Save');
+  ui.click('save-colours');
+  assert.equal(await ui.line('colours', /^Saved/), 'Saved for the departures and arrivals boards at Moncton (YQM). Screens change within 2 minutes.');
+  assert.deepEqual(ui.api.writes().map((w) => [w.method, w.path, w.body]), [['PUT', '/api/airport-config/YQM', { rowPalette: 'airport' }]]);
+  const kept = ui.api.kept('airport:YQM');
+  assert.equal(kept.rowPalette, 'airport', 'the server keeps it');
+  assert.equal(kept.theme, 'custom', 'and the look under it is untouched');
+  assert.deepEqual(kept.customColors, COLOURS);
+  assert.ok(!ui.has('save-colours'), 'nothing is left to save');
+  assert.equal(ui.$('row-colours-1').checked, true, 'the page shows what is kept');
+  const saved = [...walk(ui.$('main'))].find((n) => n instanceof Element && n.tagName === 'a' && /Open the departures board/.test(n.textContent));
+  assert.equal(saved.getAttribute('href'), 'https://fids.orionconnected.com/fids?ap=YQM', 'saved: the board shows it as it is');
+  // the same field the boards read, with the value they paint for
+  const of = new Function(CORE.slice(CORE.indexOf('function _fidsAirportRowPalOf('), CORE.indexOf('\n}\n', CORE.indexOf('function _fidsAirportRowPalOf(')) + 2) + '\nreturn _fidsAirportRowPalOf;')();
+  assert.equal(of(kept), 'airport');
+  // a look and the rows picked together go in one save, and only those two
+  ui.choose('theme-mist'); ui.choose('row-colours-0');
+  ui.click('save-colours');
+  await ui.line('colours', /^Saved/);
+  assert.deepEqual(ui.api.writes().pop().body, { theme: 'mist', rowPalette: '' });
+  assert.equal(of(ui.api.kept('airport:YQM')), '', 'the theme rows again');
+  // Put it back drops the pick
+  ui.choose('row-colours-1');
+  assert.ok(ui.has('save-colours'));
+  ui.click('back-colours');
+  assert.ok(!ui.has('save-colours'));
+  assert.equal(ui.$('row-colours-0').checked, true);
+});
+
+test('Row colours: an airport with no logo is told the rows keep the theme', async () => {
+  const ui = await open();
+  send(ui.$('airport'), 'click'); ui.type('airport', 'YHZ'); ui.key('Enter', ui.$('airport'));
+  await ui.until(() => ui.has('row-colours-1'), 'the look of Halifax');
+  assert.doesNotMatch(ui.words(), /has no logo now/);
+  ui.choose('row-colours-1');
+  assert.match(ui.words(), /Halifax has no logo now, so the rows keep the theme's colours\./);
 });
 
 test('a save that fails after its panel closed says so on the section\'s own line', async () => {
@@ -790,7 +845,7 @@ test('a Manager or a User sees the settings, one line why they cannot change the
         if (!(n instanceof Element)) continue;
         if (n.tagName === 'button') assert.doesNotMatch(n.textContent, /^(Save|Add|Remove|Delete|Put|Take|Upload|Pick|Change|Keep)/, who + ' in ' + s + ': a button that changes something');
         if (n.tagName === 'input' && n.getAttribute('type') === 'file') assert.fail('a file can be sent');
-        if (n.tagName === 'input' && /^(size|theme|set|floor|numbers|airline|weather|icons)-/.test(n.id)) assert.equal(n.disabled, true, n.id);
+        if (n.tagName === 'input' && /^(size|theme|set|floor|row-colours|numbers|airline|weather|icons)-/.test(n.id)) assert.equal(n.disabled, true, n.id);
       }
     }
     assert.deepEqual(ui.api.writes(), []);
@@ -948,6 +1003,9 @@ test('fonts, row sizes, icons and bottoms are the server\'s own lists', () => {
   assert.deepEqual(values(lists.ROW_SIZES), [...field('logoSize')].sort());
   assert.deepEqual(values(lists.WEATHER_ICONS), [...field('wxIcons')].sort());
   assert.deepEqual(values(lists.FLOORS), [...field('floor')].sort());
+  assert.deepEqual(values(lists.ROW_COLOURS), [...field('rowPalette')].sort());
+  // and the boards paint the logo colours for that one word (_fidsAirportRowPalOf)
+  assert.match(CORE, /function _fidsAirportRowPalOf\(cfg\) \{\n  return \(cfg && cfg\.rowPalette === 'airport'\) \? 'airport' : '';/);
 });
 
 test('looks, airline column, boards, roles, media kinds and limits are theirs too', () => {
