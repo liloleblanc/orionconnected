@@ -75,8 +75,11 @@ async function world(seed = {}) {
   const viewer = signToken(env.JWT_SECRET, { sub: 'wall', role: 'viewer', name: 'Wall' });
   // What a browser can make on its own: an admin claim it cannot sign.
   const forged = signToken(crypto.randomBytes(24).toString('hex'), { sub: 'admin', role: 'admin', name: 'Admin' });
-  // The worker seeds its default admin user on its first request. Make that
-  // request here, a read, so the cases below count only their own writes.
+  // The accounts those tokens speak for: the worker reads the role from the
+  // account on every request, never from the token.
+  kv.m.set('user:admin', JSON.stringify({ role: 'admin', displayName: 'Admin' }));
+  kv.m.set('user:wall', JSON.stringify({ role: 'viewer', displayName: 'Wall' }));
+  // One read first, so the cases below count only their own writes.
   const first = await call('GET', '/api/bulk-font', undefined, admin);
   assert.equal(first.status, 200, 'a token signed with the worker\'s secret is accepted');
   for (const [code, cfg] of Object.entries(seed)) {
