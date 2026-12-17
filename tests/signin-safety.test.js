@@ -251,7 +251,7 @@ test('sign-in tries from one IPv6 /64 share one count', async () => {
   for (const ip of ['2001:db8:12:34::1', '2001:0db8:0012:0034:ffff:1:2:3', '2001:db8:12:34:abcd::9', '203.0.113.7']) {
     await mod.default.fetch(new Request('https://fids-proxy.test/auth/login', { method: 'POST',
       headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
-      body: JSON.stringify({ username: 'wall', password: 'nope-nope-nope' }) }), w.env, { waitUntil() {} });
+      body: JSON.stringify({ username: 'wall', password: crypto.randomBytes(8).toString('hex') }) }), w.env, { waitUntil() {} });
   }
   assert.equal(keys[0], keys[1]);
   assert.equal(keys[1], keys[2]);
@@ -265,7 +265,7 @@ test('a name that does not exist costs the same hashing as one that does', async
   let n = 0;
   crypto.webcrypto.subtle.deriveBits = function (a, k, b) { if (a && a.name === 'PBKDF2') n++; return real.call(this, a, k, b); };
   try {
-    assert.equal((await w.signIn('zz-nobody', 'wrong-wrong-wrong')).status, 401);
+    assert.equal((await w.signIn('zz-nobody', crypto.randomBytes(8).toString('hex'))).status, 401);
   } finally { crypto.webcrypto.subtle.deriveBits = real; }
   assert.ok(n >= 1, 'the unknown name still runs the password hash');
 });
