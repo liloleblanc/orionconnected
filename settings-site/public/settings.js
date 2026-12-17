@@ -28,6 +28,12 @@
   var PICTURES = 'https://pub-e392224bda1a4096843ed05df504ca91.r2.dev/';
   var BOARDS = 'https://fids.orionconnected.com/';
 
+  // The old staff menu lives on the boards. While settings move here, staff
+  // open it from this page on a departures board of the airport picked, with
+  // login in the address: the board opens its own sign-in box (the sign-in of
+  // this page does not carry over to the boards).
+  function oldMenuAddress(code) { return BOARDS + 'fids?ap=' + encodeURIComponent(code) + '&login'; }
+
   var SESSION_KEY = 'settings_session';
   var AIRPORT_KEY = 'settings_airport';
 
@@ -964,6 +970,7 @@
         }),
         el('div', { class: 'top-right' },
           el('span', { class: 'esc' }, el('kbd', {}, 'Esc'), ' closes everything'),
+          el('a', { id: 'old-menu-top', class: 'old-menu', href: oldMenuAddress(state.airport), target: '_blank', rel: 'noopener noreferrer', title: 'Opens a departures board of ' + place(state.airport) + ' in a new tab, where you sign in again' }, 'Old staff menu'),
           el('span', { class: 'who' }, el('span', { class: 'who-words' }, 'Signed in as '), el('b', {}, who.shown || who.name), ' (' + roleLabel(who.role) + ')'),
           button('Sign out', { id: 'sign-out', on: { click: signOut } }, 'on-navy'))),
       el('div', { class: 'under' },
@@ -984,7 +991,9 @@
           type: 'button', id: 'nav-' + s.id, class: on ? 'on' : '', 'aria-current': on ? 'page' : null,
           on: { click: function () { goTo(s.id); } }
         }, el('span', { class: 'tile' }, icon(s.id)), el('span', { class: 'nav-words' }, el('b', {}, s.label), el('span', {}, s.sub))));
-      }))
+      }).concat(el('li', { class: 'nav-old' },
+        el('p', { id: 'old-menu-note' }, 'Some choices still live in the old staff menu on the boards while things move.'),
+        el('p', {}, el('a', { id: 'old-menu', href: oldMenuAddress(state.airport), target: '_blank', rel: 'noopener noreferrer' }, 'Open the old staff menu'), ' on a board of ' + place(state.airport) + '. You sign in again there.'))))
     ]);
   }
   var navLayer = null;

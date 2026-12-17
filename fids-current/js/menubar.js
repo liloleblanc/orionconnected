@@ -31,6 +31,8 @@
   // the full sections are built and a visitor gets the bar (menu.css: 700 px)
   var VISITOR = 'mbar-visitor';
   var WIDE_PX = 700;
+  // v24226 — the settings page, linked first in the bar for staff
+  var SETTINGS_PAGE = 'https://settings.orionconnected.com/';
 
   function signedIn() {
     try { return typeof window.fidsSignedIn === 'function' && window.fidsSignedIn() === true; } catch (e) { return false; }
@@ -148,7 +150,17 @@
       // v24204 — Sign in: at the right end, outlined, and only while signed out
       + '.ctrl .mbar-signin{margin-left:auto;border:1px solid rgba(255,255,255,.35);}'
       + 'body.fids-light-board .ctrl .mbar-signin{border-color:rgba(13,36,64,.35);}'
-      + 'html.fids-signed-in .ctrl .mbar-signin{display:none !important;}';
+      + 'html.fids-signed-in .ctrl .mbar-signin{display:none !important;}'
+      // v24226 — the Settings page link: a plain link that looks like a title
+      // of the bar (it is not one: the code that walks .mbar-title, and its
+      // language, are for the dropdowns)
+      + '.ctrl a.mbar-settings-page{display:inline-flex;align-items:center;text-decoration:none;color:#e6e9ee;'
+      +   'font-weight:700;font-size:13px;letter-spacing:.6px;padding:4px 11px;border-radius:7px;font-family:inherit;white-space:nowrap;}'
+      + '.ctrl a.mbar-settings-page:hover{background:rgba(255,255,255,.1);color:#fff;}'
+      + '.ctrl a.mbar-settings-page .car{opacity:.55;font-size:10px;margin-left:5px;}'
+      + 'body.fids-light-board .ctrl a.mbar-settings-page{color:#16283C;}'
+      + 'body.fids-light-board .ctrl a.mbar-settings-page:hover{background:rgba(13,36,64,.08);}'
+      + 'html:not(.fids-signed-in) .ctrl .mbar-settings-page{display:none !important;}';
     document.head.appendChild(st);
 
     // ── helpers ─────────────────────────────────────────────────────────
@@ -422,6 +434,26 @@
     ctrl.insertBefore(gDisplay.root, ctrl.firstChild);
     ctrl.insertBefore(gOps.root, gDisplay.root.nextSibling);
     ctrl.insertBefore(gOptions.root, gOps.root.nextSibling);
+
+    // v24226 — THE SETTINGS PAGE, FIRST IN THE BAR, FOR STAFF ONLY.
+    // While settings move from this menu to the settings page, staff reach
+    // the page from here in one click: a plain link, in a new tab. It is a
+    // staff part of the bar (no mbar-visitor), so menu.css draws none of it
+    // signed out, and the rule above says the same on its own.
+    var settingsPage = document.createElement('a');
+    settingsPage.id = 'mbarSettingsPage';
+    settingsPage.className = 'mbar-settings-page';
+    settingsPage.href = SETTINGS_PAGE;
+    settingsPage.target = '_blank';
+    settingsPage.rel = 'noopener noreferrer';
+    settingsPage.title = 'Opens the settings page in a new tab';
+    settingsPage.textContent = 'Settings page';
+    var settingsArrow = document.createElement('span');
+    settingsArrow.className = 'car';
+    settingsArrow.textContent = '↗';
+    settingsPage.appendChild(settingsArrow);
+    settingsPage.addEventListener('click', function () { closeAll(); });
+    ctrl.insertBefore(settingsPage, gDisplay.root);
 
     // search stays inline in the bar (right of the titles); status info stays right.
     if (stw) stw.style.display = 'none'; // now-empty original wrapper

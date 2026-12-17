@@ -860,9 +860,9 @@ async function handlePutAirport(request, env, payload, origin, code) {
     if (!(ours || same || none)) {
       return jsonResponse({ error: "The logo must be a picture of the media library, or one uploaded for this airport" }, 400, origin);
     }
-    // The stored file of the logo (logo.r2Key) is removed with the airport
-    // settings (handleDeleteAirport). A Manager names only the file of this
-    // airport there, or the one kept now: another is left out of what is kept.
+    // The stored file of the logo (logo.r2Key) is the file the record holds
+    // for this airport. A Manager names only the file of this airport there,
+    // or the one kept now: another is left out of what is kept.
     const hadKey = cfg.logo && typeof cfg.logo === "object" ? cfg.logo.r2Key : undefined;
     const ownKey = new RegExp("^airports/" + norm.toLowerCase().replace(/[^a-z0-9]/g, "") + "/logo\\.(png|jpg|webp|gif|svg)$");
     if (!admin && body.logo.r2Key !== undefined && !(ownKey.test(String(body.logo.r2Key || "")) || (hadKey !== undefined && body.logo.r2Key === hadKey))) {
@@ -925,24 +925,19 @@ async function handlePutAirport(request, env, payload, origin, code) {
 }
 __name(handlePutAirport, "handlePutAirport");
 
-async function handleDeleteAirport(env, payload, origin, code) {
-  if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
-  const norm = normIata(code);
-  try {
-    const existing = await env.FIDS_USERS.get(`airport:${norm}`);
-    if (existing) {
-      const cfg = JSON.parse(existing);
-      // only this airport's own logo file (v24227): never one a record names
-      // from another airport or from the media library
-      if (cfg.logo && cfg.logo.r2Key && String(cfg.logo.r2Key).startsWith(`airports/${norm.toLowerCase()}/`)) {
-        try { await env.FIDS_ASSETS.delete(cfg.logo.r2Key); } catch (e) {}
-      }
-    }
-  } catch (e) {}
-  await env.FIDS_USERS.delete(`airport:${norm}`);
-  return jsonResponse({ success: true }, 200, origin);
+// v24226 — DELETING AN AIRPORT'S WHOLE CONFIG IS REFUSED, FOR EVERY ROLE.
+// The old board menu's Delete config was its only caller, and it is gone:
+// one click wiped the airport's whole look (theme, colours, font, row size,
+// weather, gate blocks, ticker, logo and its file) while its warning spoke of
+// the name, logo and position only. Nothing is read, written or deleted here;
+// each setting is changed on the settings page. A 405 names the methods the
+// address still takes (Allow): GET (public read) and PUT (save).
+function refuseDeleteAirport(origin) {
+  const res = jsonResponse({ error: "Deleting an airport's whole config is not offered any more. Change each setting on the settings page." }, 405, origin);
+  res.headers.set("Allow", "GET, PUT");
+  return res;
 }
-__name(handleDeleteAirport, "handleDeleteAirport");
+__name(refuseDeleteAirport, "refuseDeleteAirport");
 
 // ── ONE FONT FOR MANY AIRPORTS (v23985) ───────────────────────────────────
 // Sets the board font for a list of airports in one request. It writes the
@@ -15346,7 +15341,7 @@ var fids_proxy_default = {
       if (path === "/api/airport-config" && request.method === "GET") return handleListAirports(env, origin);
       const apMatch = path.match(/^\/api\/airport-config\/([A-Za-z0-9]+)$/);
       if (apMatch && request.method === "PUT") return handlePutAirport(request, env, payload, origin, apMatch[1]);
-      if (apMatch && request.method === "DELETE") return handleDeleteAirport(env, payload, origin, apMatch[1]);
+      if (apMatch && request.method === "DELETE") return refuseDeleteAirport(origin);
       // ── One font for many airports (v23985) — admin only, enforced in each
       // handler; see handlePostBulkFont.
       if (path === "/api/bulk-font" && request.method === "GET") return handleGetBulkFont(env, payload, origin);

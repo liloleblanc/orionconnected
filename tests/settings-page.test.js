@@ -1323,6 +1323,39 @@ test('the six sections, Moncton first, and no control for anything that does not
   assert.doesNotMatch(PAGE.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ''), /coming soon|not available yet|logoPosition|tickerMessage|displayMode|airline-override/i);
 });
 
+// v24226 — WHILE SETTINGS MOVE: the old staff menu lives on the boards, and
+// some choices are still only there. The page says so in one plain line and
+// links to it twice (the bar across the top, and under the sections): a
+// departures board of the airport picked, in a new tab, with login in the
+// address, the route by which a board opens its own sign-in box.
+test('the old staff menu is linked at the top and under the sections, for the airport picked, with login in the address', async () => {
+  const ui = await open();
+  const board = (code) => 'https://fids.orionconnected.com/fids?ap=' + code + '&login';
+  for (const id of ['old-menu-top', 'old-menu']) {
+    const a = ui.$(id);
+    assert.equal(a.tagName, 'a', '#' + id + ' is a plain link');
+    assert.equal(a.getAttribute('href'), board('YQM'), '#' + id + ' opens a board of Moncton');
+    assert.equal(a.getAttribute('target'), '_blank', '#' + id + ' opens in a new tab');
+    assert.equal(a.getAttribute('rel'), 'noopener noreferrer', '#' + id + ' gives the new tab no hold on this one');
+  }
+  assert.equal(ui.text('old-menu-top'), 'Old staff menu');
+  assert.ok(ui.$('nav').contains(ui.$('old-menu')), 'one under the sections');
+  assert.equal(ui.text('old-menu-note'), 'Some choices still live in the old staff menu on the boards while things move.');
+  assert.ok(ui.$('nav').contains(ui.$('old-menu-note')));
+  // it is not a section: the six sections are still the six
+  assert.deepEqual([...walk(ui.$('nav'))].filter((n) => n instanceof Element && /^nav-(?!open)/.test(n.id)).map((n) => n.id), ['nav-screens', 'nav-look', 'nav-airport', 'nav-media', 'nav-design', 'nav-people']);
+  // another airport: both links follow it
+  send(ui.$('airport'), 'click'); ui.type('airport', 'yhz'); ui.key('Enter', ui.$('airport'));
+  await ui.until(() => ui.$('airport').value.endsWith('(YHZ)'), 'Halifax');
+  for (const id of ['old-menu-top', 'old-menu']) assert.equal(ui.$(id).getAttribute('href'), board('YHZ'), '#' + id + ' follows the airport');
+  // and the route is the one the boards take: login in the address opens their sign-in box
+  assert.match(CORE, /function _fidsLoginAsked\(\) \{\s*try \{\s*var q = new URLSearchParams\(location\.search\);\s*return q\.has\('login'\)/);
+  assert.match(CORE, /\nif \(_fidsLoginAsked\(\)\) showLoginModal\(\);/);
+  // signed out, there is nothing of it
+  const out = await open({ signIn: false });
+  assert.equal(out.has('old-menu-top') || out.has('old-menu') || out.has('old-menu-note'), false, 'signed out: no link');
+});
+
 test('another airport is found by name, accents or not, or by code, and is remembered', async () => {
   const ui = await open();
   for (const [typed, code] of [['montreal-t', 'YUL'], ['yhz', 'YHZ'], ['reykjavik', 'KEF'], ['Québec', 'YQB']]) {

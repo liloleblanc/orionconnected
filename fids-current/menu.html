@@ -11,6 +11,9 @@
       <div id="menuBadge" class="sm-header-badge demo">DEMO</div>
     </div>
     <div class="sm-header-right">
+      <!-- v24226 — the settings page, in a new tab (menu.css draws none of the
+           console for a visitor) -->
+      <a class="sm-close-btn sm-settings-page" id="smSettingsPage" href="https://settings.orionconnected.com/" target="_blank" rel="noopener noreferrer" title="Opens the settings page in a new tab" style="white-space:nowrap;text-decoration:none;">Settings page ↗</a>
       <button class="sm-close-btn sm-theme-toggle" id="smThemeToggle" onclick="smToggleTheme()" title="Toggle light/dark"><span id="smThemeToggleIcon">☾</span></button>
       <button class="sm-close-btn" onclick="closeOverlayMenu()">✕ Close</button>
     </div>
@@ -298,13 +301,10 @@
         <div id="cuFontUploadFlash" style="font-size:11px;margin-top:8px;min-height:14px;"></div>
       </div>
 
-      <!-- ─── 1c. DISPLAY MODE (mobile / browser theme override) ─── -->
-      <div class="sm-label" data-sec="look-basic">Display Mode <span style="color:#9ca3af;font-weight:400;font-size:10px;">(mobile + light/dark)</span></div>
-      <div class="sm-pills" style="margin-bottom:14px;">
-        <button class="sm-pill" id="cuModeAuto"  onclick="cuSetDisplayMode('auto')">Auto</button>
-        <button class="sm-pill" id="cuModeLight" onclick="cuSetDisplayMode('light')">Light</button>
-        <button class="sm-pill" id="cuModeDark"  onclick="cuSetDisplayMode('dark')">Dark</button>
-      </div>
+      <!-- v24226 — Display Mode (Auto / Light / Dark) taken out: it never
+           changed a screen (the board turns the same attribute to the
+           direction of its rows at every draw). A saved value stays stored
+           and is read by nothing. -->
 
       <!-- ─── 2. CUSTOM COLORS (only when Theme = Custom or editing a preset) ─── -->
       <div id="cuColorsWrap" data-sec="look-adv" style="display:none;border-top:1px solid #374151;padding-top:14px;margin-bottom:14px;">
@@ -312,11 +312,12 @@
           Custom Colors
           <input class="sm-input" id="cuPresetName" placeholder="Preset name (optional)" style="flex:1;font-size:12px;height:28px;">
         </div>
-        <div class="sm-color-row">
-          <label>Accent</label>
-          <input type="color" class="sm-color-input" id="cuColAccent" value="#eab308" oninput="cuColorChanged('cuColAccent','cuColAccentHex')">
-          <input class="sm-color-hex" id="cuColAccentHex" value="#eab308" oninput="cuColorChanged('cuColAccentHex','cuColAccent')">
-        </div>
+        <!-- v24226 — the Accent swatch taken out: no part of the departures,
+             gate or baggage boards shows the accent (checked against a second
+             accent, screen by screen), apart from the faint banner chevrons on
+             a gate or baggage screen 641 to 700 px wide. A saved accent is kept
+             as it is and saved again unchanged (menu.js _cuEditorAccent), so
+             those chevrons draw as before. -->
         <div class="sm-color-row">
           <label>Header BG</label>
           <input type="color" class="sm-color-input" id="cuColHdr" value="#27272a" oninput="cuColorChanged('cuColHdr','cuColHdrHex')">
@@ -354,11 +355,12 @@
       </div>
 
       <!-- ─── 3. LAYOUT ─── -->
+      <!-- v24226 — Center taken out: it always drew as Left. An airport that
+           saved it still draws as Left, and Left is shown lit for it. -->
       <div class="sm-label" data-sec="look-adv">Logo Position</div>
       <div class="sm-pills" style="margin-bottom:14px;">
         <button class="sm-pill" id="cuPosDefault" onclick="cuSetPosition('')">Default</button>
         <button class="sm-pill" id="cuPosLeft"    onclick="cuSetPosition('left')">Left</button>
-        <button class="sm-pill" id="cuPosCenter"  onclick="cuSetPosition('center')">Center</button>
         <button class="sm-pill" id="cuPosRight"   onclick="cuSetPosition('right')">Right</button>
       </div>
 
@@ -494,22 +496,17 @@
       <!-- ─── 4. DISPLAY OPTIONS ─── -->
       <div class="sm-label" data-sec="display-opts">Display Options</div>
       <div class="sm-field" style="margin-bottom:14px;">
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-          <input type="checkbox" id="cuHidePrefix" style="width:16px;height:16px;cursor:pointer;" onchange="cuApplyAndSave()">
-          <span style="font-size:13px;">Hide airline code in flight # ("1606" not "AC1606")</span>
-        </label>
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:8px;">
-          <input type="checkbox" id="cuHideWeather" style="width:16px;height:16px;cursor:pointer;" onchange="cuApplyAndSave()">
-          <span style="font-size:13px;">Hide weather column</span>
-        </label>
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:8px;">
-          <input type="checkbox" id="cuAirlineEmblem" style="width:16px;height:16px;cursor:pointer;" onchange="cuApplyAndSave()">
-          <span style="font-size:13px;">Airline column: emblem only (no name)</span>
-        </label>
+        <!-- v24226 — the three tick boxes (Hide airline code in flight #, Hide
+             weather column, Airline column: emblem only) taken out. They showed
+             unticked on a fresh browser, and one click sent all three as shown,
+             switching the airport's other two off on every screen. Flight
+             numbers, the airline column and the weather column are set on the
+             settings page. -->
+        <div style="font-size:11px;line-height:1.5;color:#9ca3af;">Flight numbers, the airline column and the weather column are set on the <a href="https://settings.orionconnected.com/" target="_blank" rel="noopener noreferrer" style="color:#f0b429;">settings page</a>.</div>
         <!-- v24035 — the weather icons' look (fids-v2.js wxIconHtml, fids-core.js _wxCardIconDir).
              v24042 — Day & night is the default, so it is the "nothing chosen" entry (value "");
              Classic is a choice of its own (value "classic"). -->
-        <label for="cuWxIcons" style="display:block;font-size:13px;margin-top:12px;margin-bottom:4px;">Weather icons</label>
+        <label for="cuWxIcons" style="display:block;font-size:13px;margin-top:10px;margin-bottom:4px;">Weather icons</label>
         <select class="sm-select" id="cuWxIcons" onchange="cuApplyAndSave()">
           <option value="">Day &amp; night (default): Colour by day, Solid at night</option>
           <option value="classic">Classic (the original icons)</option>
@@ -669,16 +666,12 @@
         <div style="font-size:11px;color:#9ca3af;margin-top:4px;">Switch airport from the Display tab to configure a different one.</div>
       </div>
 
-      <div class="sm-label">Display Names</div>
-      <div class="sm-grid-2" style="margin-bottom:14px;">
-        <div class="sm-field">
-          <label>Short name</label>
-          <input class="sm-input" id="acDisplayName" placeholder="Greater Moncton" maxlength="60">
-        </div>
-        <div class="sm-field">
-          <label>Long name</label>
-          <input class="sm-input" id="acLongName" placeholder="Greater Moncton Roméo-LeBlanc Intl" maxlength="120">
-        </div>
+      <!-- v24226 — Long name taken out: no board or page shows it. A saved one
+           stays stored. -->
+      <div class="sm-label">Display Name</div>
+      <div class="sm-field" style="margin-bottom:14px;">
+        <label>Short name</label>
+        <input class="sm-input" id="acDisplayName" placeholder="Greater Moncton" maxlength="60">
       </div>
 
       <div class="sm-label">Airport Logo</div>
@@ -700,13 +693,15 @@
       </div>
 
       <div style="font-size:11px;color:#9ca3af;margin-bottom:14px;line-height:1.4;padding:10px;background:#1f2937;border-radius:4px;">
-        💡 Theme, colors, logo position, hide-options and emblem-only mode all live in the
-        <strong>Customize</strong> tab. This tab is for airport-wide identity (name, logo, airline overrides) saved to the cloud.
+        💡 Theme, colors and logo position live in the <strong>Customize</strong> tab; flight numbers,
+        the airline column and the weather column are on the settings page. This tab is for airport-wide identity (name, logo, airline overrides) saved to the cloud.
       </div>
 
       <div class="sm-row" style="margin-bottom:18px;gap:6px;">
         <button class="sm-btn sm-btn-primary sm-btn-sm" onclick="acSaveAirportConfig()">Save airport config</button>
-        <button class="sm-btn sm-btn-danger sm-btn-sm"  onclick="acDeleteAirportConfig()">Delete config</button>
+        <!-- v24226 — Delete config taken out: one click wiped the airport's
+             whole look while its warning spoke of the name, logo and position
+             only. The server refuses the request too (fids-proxy.js). -->
       </div>
 
       <div style="border-top:1px solid #374151;padding-top:14px;"></div>
