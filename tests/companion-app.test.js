@@ -256,10 +256,14 @@ test('switching airport or direction clears the old list, it does not linger und
 function hint(state) {
   const els = { hint: { textContent: '' }, liveDot: { className: '' } };
   const keys = new Function(line(/^const APP_KEY=\{[^\n]*\};/m) + '; return APP_KEY;')();
-  const f = new Function('document', 'BoardStrings', 'langRes', 'T', 'timeAt', 'LOADED', 'FEED', 'FLIGHTS', 'DIR',
+  // 2026-11-18: the words for a down feed come from the boards' one helper
+  // (feed-router.js fidsFeedDownText, through the app's feedDownText). Here
+  // it is the store's own words, as with no airport in AIRPORT_FEED_NOTICE.
+  const feedDownText = (L, time) => (time ? BS.fmt('feedStale', L, { TIME: time }, true) : BS.bs('feedUnavailable', L));
+  const f = new Function('document', 'BoardStrings', 'langRes', 'T', 'timeAt', 'LOADED', 'FEED', 'FLIGHTS', 'DIR', 'feedDownText',
     src('paintHint') + '; paintHint();')(
     { getElementById: (id) => els[id] }, BS, () => 'en', (k) => BS.bs(keys[k], 'en'), () => '3:01 AM',
-    state.loaded, state.feed, state.flights || [], state.dir || 'dep');
+    state.loaded, state.feed, state.flights || [], state.dir || 'dep', feedDownText);
   return { dot: els.liveDot.className, text: els.hint.textContent };
 }
 
@@ -288,7 +292,8 @@ test('the feed line is green and says Live only when the feed is live', () => {
   assert.match(src('render'), /else cards\.innerHTML=emptyHtml\(IC_PLANE,isArr\?T\('noArr'\):T\('noDep'\)\);/);
   for (const s of [loading, down, stale]) assert.doesNotMatch(s.text, /^Live (departures|arrivals)/);
   // and the list reads the same word: an unavailable feed is never "no flights"
-  assert.match(src('render'), /else if\(FEED&&FEED\.state==='unavailable'\) cards\.innerHTML=emptyHtml\(IC_OFF,BoardStrings\.bs\('feedUnavailable',langRes\(\)\)\)/);
+  assert.match(src('render'), /else if\(FEED&&FEED\.state==='unavailable'\) cards\.innerHTML=emptyHtml\(IC_OFF,feedDownText\(langRes\(\)\),'',feedDownName\(langRes\(\)\)\)/);
+  assert.match(src('feedDownText'), /return fidsFeedDownText\(CURAP,L,\{time:time\|\|'',name:pickerName\(CURAP\)\}\);/, 'the boards\' own helper');
   assert.match(src('load'), /const feed=feedState\(ap,dir\);/);
 });
 
@@ -634,7 +639,7 @@ test('a place is never cut inside its name', () => {
   ctx.window = ctx;   // as in a page: window's properties are globals
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'fids-current/js/shared-names.js'), 'utf8'), ctx);
   vm.runInNewContext('var langRes=function(){return LANG;};' + fn('esc') + line(/^const CITY=\{[\s\S]*?\};/m).replace('const CITY', 'var CITY')
-    + fn('_tcCity') + line(/^if\(window\.FIDS_SHARED_CITY\)[^\n]*/m) + fn('apSub') + fn('placeOf') + fn('cityOf') + fn('placeHtml'), ctx);
+    + fn('_tcCity') + line(/^if\(window\.FIDS_SHARED_CITY\)[^\n]*/m) + fn('apSub') + fn('placeOf') + fn('stopName') + fn('cardPlace') + fn('cityOf') + fn('placeHtml'), ctx);
   assert.equal(ctx.placeHtml(ctx.placeOf('YTZ')), '<span class="pl-in"><span class="pl-c">Toronto</span><span class="pl-q"><span>Billy Bishop</span></span></span>');
   assert.equal(ctx.placeHtml(ctx.placeOf('YOW')), '<span class="pl-in"><span class="pl-c">Ottawa</span></span>');
   assert.equal(ctx.cityOf({ cityIata: 'LGA' }), 'New York · LaGuardia', 'the board\'s name, not the catalogue\'s');
@@ -650,9 +655,15 @@ test('a place is never cut inside its name', () => {
   assert.match(APP, /\.pl-in\{display:block;margin-inline-start:-\.8em;\}/);
   // (v24152: with the card's own note that its code was cut from an ICAO
   // code, which the feed did not send: placeOf then reads the app's own
-  // names alone for it; tests/americas-airport-names.test.js)
-  assert.match(src('rowHtml'), /placeHtml\(placeOf\(f\.cityIata,f\.cityName,f\.cityCut===true\)\)/);
-  assert.match(src('openFlight'), /placeHtml\(placeOf\(f\.cityIata,f\.cityName,f\.cityCut===true\)\)/);
+  // names alone for it; tests/airport-names.test.js)
+  // (both read the card's place, cardPlace: that note, or every stop of a
+  // card of several stops, Ottawa's Canadian North fields, in the field's
+  // order, a line breaking between two stops and never inside a name;
+  // tests/airport-names-guard.test.js)
+  assert.match(src('rowHtml'), /placeHtml\(cardPlace\(f\)\)/);
+  assert.match(src('openFlight'), /placeHtml\(cardPlace\(f\)\)/);
+  assert.match(src('cardPlace'), /return placeOf\(f\.cityIata,f\.cityName,f\.cityCut===true\);/);
+  assert.equal(ctx.placeHtml(ctx.cardPlace({ cityIata: 'YFB', stops: ['YFB', 'YRT', 'YZF'] })), '<span class="pl-in"><span class="pl-c">Iqaluit, Rankin&nbsp;Inlet, Yellowknife</span></span>');
   // no city in the app's own table carries an airport's name any more
   for (const [k, v] of Object.entries(ctx.CITY)) assert.doesNotMatch(String(v), / · /, k);
 });
@@ -776,7 +787,7 @@ test('the detail carries what the boards show: the weather there, the aircraft b
   // MET's credit wherever a temperature shows
   assert.match(src('wxPaint'), /BoardStrings\.bs\('wxCredit',langRes\(\)\)/);
   assert.match(src('openFlight'), /BoardStrings\.bs\('wxCredit',langRes\(\)\)/);
-  assert.match(src('rowHtml'), /wxHtml\(f\.cityIata\)/);
+  assert.match(src('rowHtml'), /wxHtml\(wxCodeOf\(f\)\)/);
   // an airport whose boards hide the weather hides it here
   assert.match(APP, /\.no-wx \.wx,\.no-wx #wxCredit,\.no-wx \.dt-credit\{display:none !important;\}/);
   assert.match(src('applyBrand'), /WX_ON=!\(b&&b\.hw\); root\.classList\.toggle\('no-wx',!WX_ON\);/);

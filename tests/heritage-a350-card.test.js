@@ -87,8 +87,12 @@ function board() {
         if (html == null) { out.push(null); continue; }
         const pic = /class="hcard-plane" src="([^"]+)"/.exec(html);
         const mark = /class="hcard-mark" src="([^"]+)"/.exec(html);
-        const m = MARKS.find((k) => pic && k.aircraft === pic[1] && mark && k.file === mark[1])
-          || MARKS.find((k) => !k.aircraft && mark && k.file === mark[1]);
+        // a card that shows a poster in place of the sky (the 1987 Air Nova timetable) is known by
+        // it; it shares its mark with the Air Nova card, so a card with no poster is never taken for it
+        const poster = /class="hcard-poster-img" src="([^"]+)"/.exec(html);
+        const m = MARKS.find((k) => poster && k.poster === poster[1] && mark && k.file === mark[1])
+          || MARKS.find((k) => pic && k.aircraft === pic[1] && mark && k.file === mark[1])
+          || MARKS.find((k) => !k.aircraft && !k.poster && mark && k.file === mark[1]);
         out.push(m ? m.key : 'unknown');
       }
       return out;
@@ -134,10 +138,11 @@ test('its place in the rotation: no two Air Canada widebodies back to back where
   // Atlantic pool (with Air Atlantic and Air Nova) the Air Canada widebodies
   // of the set (the 767s, the TriStars, the three 747s and this one) come
   // every other card. Elsewhere nine widebodies, the Canadian Airlines DC-10
-  // counted, share seventeen cards with eight narrowbodies, so one pair must
-  // meet (two, with sixteen cards, until the 1987 727 came on 2026-11-15):
-  // tests/heritage-747-305-card.test.js holds where it falls. This card is
-  // never in one.
+  // counted, share eighteen cards with nine narrowbodies since the Canadian
+  // 737 came on 2026-11-29, so none need meet, and none does (one pair with
+  // seventeen cards until then, two with sixteen until the 1987 727 came on
+  // 2026-11-15): tests/heritage-747-305-card.test.js holds the pairs. This
+  // card is never in one.
   const WIDE = ['air-canada-767', 'air-canada-767-87', 'air-canada-l1011-87', 'air-canada-l1011-93', 'air-canada-747-305-2017', 'air-canada-747-305-80', 'air-canada-747-305-93', KEY];
   const keys = MARKS.map((k) => k.key);
   assert.equal(keys.indexOf(KEY), keys.indexOf('air-canada-dc9-93') + 1, 'after the 1993 DC-9');

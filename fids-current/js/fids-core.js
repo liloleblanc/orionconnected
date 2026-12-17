@@ -32,8 +32,9 @@ console.log('%c[FIDS BUILD ' + FIDS_BUILD + '] loaded ' + new Date().toISOString
 // not anyone can see the result.
 //
 // So: those janitors skip while the board is hidden, and every one of them runs
-// a single catch-up pass the moment it comes back — well inside rotate.html's
-// 0.45s cross-fade, so a board is never seen mid-repair. DATA polling is NOT
+// a single catch-up pass the moment it comes back. v24186: rotate.html tells the
+// next board it is next when the outgoing board starts to fade out, so the pass
+// runs while it is still invisible and a board is never seen mid-repair. DATA polling is NOT
 // paused: flights, gates and weather keep refreshing while hidden, so a board
 // fades in current, not stale.
 //
@@ -43,8 +44,14 @@ console.log('%c[FIDS BUILD ' + FIDS_BUILD + '] loaded ' + new Date().toISOString
 (function () {
   var visible = true;
   var onShow = [];
+  var afterShow = [];
   window._ocIdle = function () { return !visible; };
   window._ocOnShow = function (fn) { try { if (typeof fn === 'function') onShow.push(fn); } catch (e) {} };
+  // v24188 — work that must see the whole catch-up first (_ocAfterShow) runs once
+  // every onShow job has, in the same wake. A gate rebuild the catch-up asked for
+  // is drawn there, while the board is still faded out (_gateRebuildOnWake),
+  // instead of 800 ms later, which is the moment the fade-in begins.
+  window._ocAfterShow = function (fn) { try { if (typeof fn === 'function') afterShow.push(fn); } catch (e) {} };
   // Drop-in for setInterval on work that only matters when pixels are on
   // screen: skips while hidden, and registers the SAME function for the
   // catch-up pass so nothing is left un-repaired when the board returns.
@@ -63,6 +70,7 @@ console.log('%c[FIDS BUILD ' + FIDS_BUILD + '] loaded ' + new Date().toISOString
     visible = next;
     if (!visible) return;
     for (var i = 0; i < onShow.length; i++) { try { onShow[i](); } catch (e) {} }
+    for (var j = 0; j < afterShow.length; j++) { try { afterShow[j](); } catch (e) {} }
   });
 })();
 
@@ -266,9 +274,9 @@ function getAirlineLogoOverride(airportCode, airlineCode) {
   const ap = _normAirportCode(airportCode);
   const al = _normAirportCode(airlineCode);
   if (!ap || !al) return null;
-  // Per-browser override first
+  // Per-browser override first (v24200 — one staff saved, or any while signed in: fidsDeviceValue)
   try {
-    const localRaw = localStorage.getItem('fids_airline_override_' + ap + '_' + al);
+    const localRaw = fidsDeviceValue('fids_airline_override_' + ap + '_' + al);
     if (localRaw) {
       const parsed = JSON.parse(localRaw);
       if (parsed && parsed.url) return parsed.url;
@@ -530,6 +538,264 @@ function _fidsAuthToken() {
   }
   return tok;
 }
+
+// v24200 — SIGNED IN IS ASKED IN ONE PLACE, AND A VISITOR SEES NO MENU.
+//
+// The board menu is for the people who run the screens. Every part of it, and
+// every setting it keeps in this browser, asks fidsSession whether someone is
+// signed in on this screen and with which role. The answer comes from the
+// session token alone: present, readable, carrying an expiry that has not
+// passed, naming a role the server issues (admin, operator, viewer), and not
+// ended by a Sign out on this address (fidsSignOut). The fids_user copy is
+// never read, because anyone can type a role into it. A forged token can
+// still show the menu to its forger, but the worker checks the signature of
+// every write and refuses it.
+//
+// Both stored copies are judged, the durable one first. A durable copy that
+// is no session (expired, unreadable, ended) does not hide a good per-tab
+// one, which is what a sign-in leaves when the storage of this browser is
+// full and the durable write fails.
+//
+// It never opens the login dialog, so asking it every two seconds on a public
+// screen shows nothing there. _fidsSignedInSync quietly drops a stored copy
+// that can never be a session again, with no dialog, so the checks that only
+// look for a token stop treating a public screen as staff once its last
+// session has ended. _fidsAuthToken above stays the token reader of the
+// admin writes, and it alone prompts, when an operator acts.
+var FIDS_ROLES = ['admin', 'operator', 'viewer'];
+// The roles that may change what visitors see: Operations (gate overrides,
+// added flights) and every setting kept in this browser that a signed-out
+// screen shows. A viewer account is read-only (fidsCanEdit).
+var FIDS_EDITOR_ROLES = ['admin', 'operator'];
+// The issue time (iat, in seconds of the worker clock) of the newest session
+// ended by Sign out on this address. A token issued at or before it is no
+// session in any tab: Sign out in one tab ends the copy every other tab holds
+// of that session, or of an older one, and a sign-in made after it is not
+// touched. Both times come from the worker clock, so a screen whose own clock
+// is wrong cannot get it wrong.
+var FIDS_SIGNED_OUT_KEY = 'fids_signed_out_iat';
+function _fidsTokenPayload(tok) {
+  try {
+    var p = JSON.parse(atob(String(tok).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return (p && typeof p === 'object') ? p : null;
+  } catch (e) { return null; }
+}
+function _fidsSignedOutIat() {
+  try {
+    var v = Number(localStorage.getItem(FIDS_SIGNED_OUT_KEY));
+    return (isFinite(v) && v > 0) ? v : 0;
+  } catch (e) { return 0; }
+}
+// Ended by a Sign out: issued at or before the newest session signed out here.
+function _fidsTokenEndedBy(p, endedIat) {
+  return !!(endedIat && !(p && typeof p.iat === 'number' && p.iat > endedIat));
+}
+// One stored copy, as a session, or null.
+function _fidsTokenSession(tok, endedIat) {
+  if (!tok) return null;
+  var p = _fidsTokenPayload(tok);
+  if (!p || typeof p.exp !== 'number' || _fidsTokenExpired(tok)) return null;
+  if (FIDS_ROLES.indexOf(p.role) < 0) return null;
+  if (_fidsTokenEndedBy(p, endedIat)) return null;
+  return { token: String(tok), role: p.role, exp: p.exp, iat: (typeof p.iat === 'number') ? p.iat : 0 };
+}
+function fidsSession() {
+  var l = null, s = null;
+  try { l = localStorage.getItem('fids_token'); } catch (e) {} try { s = sessionStorage.getItem('fids_token'); } catch (e) {}
+  var ended = _fidsSignedOutIat();
+  return _fidsTokenSession(l, ended) || _fidsTokenSession(s, ended);
+}
+function fidsSignedIn() { return !!fidsSession(); }
+function fidsSignedInRole() { var s = fidsSession(); return s ? s.role : null; }
+function fidsCanEdit() { return FIDS_EDITOR_ROLES.indexOf(fidsSignedInRole()) >= 0; }
+
+// A stored copy that can never be a session again: unreadable, expired, or
+// ended by a Sign out. _fidsSignedInSync drops it, with its fids_user.
+function _fidsTokenDead(tok, endedIat) {
+  if (!tok) return false;
+  var p = _fidsTokenPayload(tok);
+  if (!p) return true;
+  if (typeof p.exp === 'number' && Date.now() / 1000 > p.exp) return true;
+  return _fidsTokenEndedBy(p, endedIat);
+}
+function _fidsPruneDeadTokens() {
+  var ended = _fidsSignedOutIat();
+  var l = null, s = null;
+  try { l = localStorage.getItem('fids_token'); } catch (e) {} try { s = sessionStorage.getItem('fids_token'); } catch (e) {}
+  if (_fidsTokenDead(l, ended)) { try { localStorage.removeItem('fids_token'); localStorage.removeItem('fids_user'); } catch (e) {} }
+  if (_fidsTokenDead(s, ended)) { try { sessionStorage.removeItem('fids_token'); sessionStorage.removeItem('fids_user'); } catch (e) {} }
+}
+
+// Signing out ends the session in both stores of this tab: the four keys
+// clearToken in auth.js clears. It also records the issue time of the
+// sessions it ends (FIDS_SIGNED_OUT_KEY), so the copy another tab holds ends
+// too: at the next check of that tab, and in auth.js loadToken, which no
+// longer copies an ended per-tab session back into the durable store. The
+// menu Logout used to clear the per-tab copy only, while every reader looks
+// at the durable copy first, so the next load was signed in again.
+function fidsSignOut() {
+  var ended = _fidsSignedOutIat();
+  var l = null, s = null;
+  try { l = localStorage.getItem('fids_token'); } catch (e) {} try { s = sessionStorage.getItem('fids_token'); } catch (e) {}
+  [l, s].forEach(function (t) {
+    var p = t ? _fidsTokenPayload(t) : null;
+    if (p && typeof p.iat === 'number' && p.iat > ended) ended = p.iat;
+  });
+  if (ended) { try { localStorage.setItem(FIDS_SIGNED_OUT_KEY, String(ended)); } catch (e) {} }
+  try { localStorage.removeItem('fids_token'); localStorage.removeItem('fids_user'); } catch (e) {}
+  try { sessionStorage.removeItem('fids_token'); sessionStorage.removeItem('fids_user'); } catch (e) {}
+  try { if (typeof Auth !== 'undefined' && Auth.logout) Auth.logout(); } catch (e) {}
+  try { _fidsSignedInSync(); } catch (e) {}
+}
+
+// The page carries html.fids-signed-in while someone is signed in, and on a
+// page without it menu.css draws only what a visitor may use of the menu bar
+// (the screen type, the gate or belt, search and the Show only filters, on a
+// screen over 700 px wide, see menubar.js) and nothing else of the menu: no
+// other part of the bar, no console, airport panel or override panel, no
+// added-flight dialog and no dialog the menu opens. The login dialog is the
+// one exception. Checked at load, every two seconds and on every storage
+// change, so a session that ends, in this tab or another, takes the menu with
+// it. A change after load, of the session or of its role, is announced as
+// fids-signed-in-change. A session that starts or ends also repaints the
+// board, because what this device keeps applies only while signed in.
+var _fidsSignedInWas = null;
+function _fidsSignedInSync() {
+  try { _fidsPruneDeadTokens(); } catch (e) {}
+  var s = fidsSession();
+  var on = !!s;
+  var state = s ? s.role : '';
+  try { document.documentElement.classList.toggle('fids-signed-in', on); } catch (e) {}
+  if (state === _fidsSignedInWas) return on;
+  var first = (_fidsSignedInWas === null);
+  var wasOn = !!_fidsSignedInWas;
+  _fidsSignedInWas = state;
+  try { window.dispatchEvent(new CustomEvent('fids-signed-in-change', { detail: { signedIn: on, role: s ? s.role : null, first: first } })); } catch (e) {}
+  if (!first && wasOn !== on) { try { _fidsSignedInRepaint(on); } catch (e) {} }
+  return on;
+}
+function _fidsSignedInRepaint(on) {
+  if (!on) {
+    try { var ov = document.getElementById('overridePanel'); if (ov) ov.classList.remove('open'); } catch (e) {}
+    try { var tf = document.getElementById('testFlightModal'); if (tf) tf.style.display = 'none'; } catch (e) {}
+    try { if (typeof closeOverlayMenu === 'function') closeOverlayMenu(); } catch (e) {}
+  }
+  try {
+    var ia = String(((document.getElementById('apSel') || {}).value || window._gateIata || '')).toUpperCase();
+    if (ia && typeof applyAirportConfigToBoard === 'function') applyAirportConfigToBoard(ia);
+  } catch (e) {}
+  try { if (window.UIOptions && typeof window.UIOptions.applyTicker === 'function') window.UIOptions.applyTicker(); } catch (e) {}
+  try { if (typeof requestGateRebuild === 'function') requestGateRebuild(); } catch (e) {}
+}
+
+// v24200 — WHAT THIS BROWSER KEEPS APPLIES FOR STAFF, NOT FOR VISITORS.
+//
+// The menu kept some settings in this browser only: the ticker text, the gate
+// blocks, middle-screen media, the logo overrides, the media host, the custom
+// backgrounds, the Day and night schedule, a Designer template. Until v24200
+// anyone could set them, and they came back on every load. A setting kept
+// here now applies on a signed-out screen only when an editor (admin or
+// operator, fidsCanEdit) saved it while signed in: fidsDeviceMark records the
+// key, with the time, in fids_signed_in_keys, and every writer of such a key
+// refuses anyone else, so a later write by a visitor or a viewer cannot ride
+// on an earlier mark. One saved before v24200 cannot say who made it, so a
+// signed-out screen ignores it until staff save it again. Nothing is deleted,
+// and a signed-in screen shows every one of them, so staff see what the
+// browser holds (the Customize panel lists what visitors do not get). The
+// look itself follows the airport on a signed-out screen, whoever saved it
+// (fidsDeviceLook).
+var FIDS_SIGNED_KEYS = 'fids_signed_in_keys';
+function _fidsSignedKeys() {
+  try {
+    var m = JSON.parse(localStorage.getItem(FIDS_SIGNED_KEYS) || 'null');
+    return (m && typeof m === 'object' && !Array.isArray(m)) ? m : Object.create(null);
+  } catch (e) { return Object.create(null); }
+}
+function fidsDeviceMark(key) {
+  if (!key || !fidsCanEdit()) return false;
+  var m = _fidsSignedKeys();
+  m[key] = Date.now();
+  try { localStorage.setItem(FIDS_SIGNED_KEYS, JSON.stringify(m)); } catch (e) { return false; }
+  return true;
+}
+function fidsDeviceUnmark(key) {
+  var m = _fidsSignedKeys();
+  if (!key || !Object.prototype.hasOwnProperty.call(m, key)) return;
+  delete m[key];
+  try { localStorage.setItem(FIDS_SIGNED_KEYS, JSON.stringify(m)); } catch (e) {}
+}
+function fidsDeviceApplies(key) {
+  if (fidsSignedIn()) return true;
+  return !!(key && Object.prototype.hasOwnProperty.call(_fidsSignedKeys(), key));
+}
+function fidsDeviceValue(key) {
+  if (!fidsDeviceApplies(key)) return null;
+  try { return localStorage.getItem(key); } catch (e) { return null; }
+}
+// The Customize copy of this browser (fids_customize_IATA) layers over the
+// airport config only while someone is signed in. On a signed-out screen the
+// airport look, the cloud copy, is the look.
+function fidsDeviceLook(iata) {
+  var k = String(iata || '').toUpperCase();
+  if (!k || !fidsSignedIn()) return null;
+  try {
+    var raw = localStorage.getItem('fids_customize_' + k);
+    var p = raw ? JSON.parse(raw) : null;
+    return (p && typeof p === 'object') ? p : null;
+  } catch (e) { return null; }
+}
+// The Day and night schedule of this screen (Customize, Switch theme
+// automatically by time of day). The airport config does not carry it, so it
+// is a setting of this browser like the ticker. Signed in, the one in the
+// Customize copy, as the panel shows it. Signed out, the one an editor saved
+// here (fids_daynight_IATA, written with every Customize save of an editor
+// and signed for), so a wall screen keeps switching after staff sign out. A
+// schedule saved before v24200, or by a viewer, waits for an editor save.
+function fidsDayNight(iata) {
+  var k = String(iata || '').toUpperCase();
+  if (!k) return null;
+  if (fidsSignedIn()) {
+    var look = fidsDeviceLook(k);
+    return (look && look.dayNight && typeof look.dayNight === 'object') ? look.dayNight : null;
+  }
+  try {
+    var raw = fidsDeviceValue('fids_daynight_' + k);
+    var dn = raw ? JSON.parse(raw) : null;
+    return (dn && typeof dn === 'object') ? dn : null;
+  } catch (e) { return null; }
+}
+// v24200 (review) — THE BAG SCREENS KEEP THEIR ROW SIZE WHEN STAFF SIGN OUT.
+// A bag screen keeps the size picked on it (its belt rows are 68, 98 and 132
+// px, so a size picked for the departures board is no pick for it). That pick
+// lived in the Customize copy of this browser, which shows only while someone
+// is signed in (fidsDeviceLook), so a wall screen went back to the start size
+// as soon as staff signed out. An editor click on a bag screen is also kept
+// under fids_bag_size_IATA now, signed for like the Day and night schedule
+// (fidsDeviceMark, written by _cuSaveBagSize in menu.js), and the board reads
+// it when the copy shown names no size: signed out, or after a newer airport
+// save took the size out of the copy. A value nobody signed for, or a size the
+// boards do not know, is no size.
+function fidsBagRowSize(iata) {
+  var k = String(iata || '').toUpperCase();
+  if (!k) return null;
+  var v = null;
+  try { v = fidsDeviceValue('fids_bag_size_' + k); } catch (e) { v = null; }
+  return (v === 'small' || v === 'medium' || v === 'large') ? v : null;
+}
+// How long a gate override or an added flight applies: FIDS_FLIGHT_KEEP_MS
+// past the latest time known for its flight, the schedule, a revised time, or
+// now when that is later. An override saved late in the evening for a flight
+// around midnight stays with its flight past midnight. The same flight number
+// the next day is told apart by its own schedule (_gateOverrideFits).
+var FIDS_FLIGHT_KEEP_MS = 12 * 3600000;
+function fidsFlightExpiry(flightTs, nowTs) {
+  var now = (typeof nowTs === 'number') ? nowTs : Date.now();
+  var t = (typeof flightTs === 'number' && isFinite(flightTs)) ? Math.max(now, flightTs) : now;
+  return t + FIDS_FLIGHT_KEEP_MS;
+}
+try { _fidsSignedInSync(); } catch (e) {}
+try { if (typeof _ocEvery === 'function') _ocEvery(_fidsSignedInSync, 2000); else setInterval(_fidsSignedInSync, 2000); } catch (e) {}
+try { window.addEventListener('storage', function () { try { _fidsSignedInSync(); } catch (e) {} }); } catch (e) {}
 
 // Admin-only write — caller must have a valid Bearer token in
 // sessionStorage.fids_token. Returns { success, config } on success.
@@ -1025,17 +1291,57 @@ try {
 } catch (e) {}
 
 // ── GATE OVERRIDE SYSTEM (localStorage-backed) ────────────────────────
+// v24200 — AN OVERRIDE IS SIGNED FOR AND ENDS WITH ITS FLIGHT.
+// Overrides are keyed by flight number, and the number flies again the next
+// day, so an override with no end came back every day on that screen: a gate,
+// a status, a time or a message nobody had set for that flight. And until
+// v24200 any visitor could save one. An override now applies only when an
+// editor saved it while signed in (_signedIn), to the departure it was saved
+// for (_for, its schedule, see _gateOverrideFits), and until
+// FIDS_FLIGHT_KEEP_MS past the latest time known for that flight
+// (_expires, fidsFlightExpiry), so one saved at 23:30 for a departure at
+// 00:20 is still there at 00:20. Anything else is left out here, on every
+// screen, and the next signed-in save drops it from the store.
 var _GATE_OVERRIDES_KEY = 'fids_gate_overrides';
+function _gateOverrideLive(ov, now) {
+  return !!(ov && typeof ov === 'object' && ov._signedIn === true
+    && typeof ov._expires === 'number' && ov._expires > now);
+}
+// The departure an override was saved for: a row with the same schedule,
+// within FIDS_FLIGHT_KEEP_MS. The same number the next day is another
+// departure. An entry without _for, or a row without a schedule, is matched
+// on the number alone.
+function _gateOverrideFits(ov, row) {
+  if (!ov) return false;
+  if (typeof ov._for !== 'number' || !row || typeof row._sortTs !== 'number' || !row._sortTs) return true;
+  return Math.abs(row._sortTs - ov._for) < FIDS_FLIGHT_KEEP_MS;
+}
+// The latest time known for a flight: its schedule or its revised time.
+function _gateFlightLatestTs(f) {
+  var t = 0;
+  if (f && typeof f._sortTs === 'number' && isFinite(f._sortTs)) t = Math.max(t, f._sortTs);
+  if (f && typeof f._revTs === 'number' && isFinite(f._revTs)) t = Math.max(t, f._revTs);
+  return t || null;
+}
 function getGateOverrides() {
-  try { return JSON.parse(localStorage.getItem(_GATE_OVERRIDES_KEY) || '{}'); } catch(e) { return {}; }
+  var all = null;
+  try { all = JSON.parse(localStorage.getItem(_GATE_OVERRIDES_KEY) || 'null'); } catch (e) { all = null; }
+  var out = Object.create(null);
+  if (!all || typeof all !== 'object') return out;
+  var now = Date.now();
+  for (var k in all) {
+    if (Object.prototype.hasOwnProperty.call(all, k) && _gateOverrideLive(all[k], now)) out[k] = all[k];
+  }
+  return out;
 }
 function setGateOverrides(obj) {
   try { localStorage.setItem(_GATE_OVERRIDES_KEY, JSON.stringify(obj)); } catch(e) {}
 }
-function getOverrideForFlight(flightNum) {
+function getOverrideForFlight(flightNum, row) {
   if (!flightNum) return null;
   var all = getGateOverrides();
-  return all[flightNum.toUpperCase()] || null;
+  var ov = all[String(flightNum).toUpperCase()] || null;
+  return (ov && _gateOverrideFits(ov, row)) ? ov : null;
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -1229,7 +1535,7 @@ function scheduleAircraftPendingRetry(flightNumber, airportIata) {
 
 function applyOverrideToFlight(flight) {
   if (!flight || !flight.flight) return;
-  var ov = getOverrideForFlight(flight.flight);
+  var ov = getOverrideForFlight(flight.flight, flight);
   if (!ov) return;
   if (ov.gate) flight.gate = ov.gate;
   if (ov.aircraft) flight._aircraft = ov.aircraft;
@@ -1254,6 +1560,9 @@ function applyOverrideToFlight(flight) {
 }
 function toggleOverridePanel() {
   var panel = document.getElementById('overridePanel');
+  // v24200 — the override panel is for editors only (admin or operator,
+  // fidsCanEdit): signed out, or as a read-only viewer, it stays shut.
+  if (!fidsCanEdit()) { if (panel) panel.classList.remove('open'); return; }
   panel.classList.toggle('open');
   if (panel.classList.contains('open')) {
     loadOverrideFields();
@@ -1264,7 +1573,7 @@ function loadOverrideFields() {
   if (!cf) return;
   var tag = document.getElementById('govFlightTag');
   tag.textContent = ' — ' + cf.flight;
-  var ov = getOverrideForFlight(cf.flight) || {};
+  var ov = getOverrideForFlight(cf.flight, cf) || {};
   document.getElementById('govGate').value = ov.gate || '';
   document.getElementById('govAircraft').value = ov.aircraft || '';
   document.getElementById('govReg').value = ov.reg || '';
@@ -1278,6 +1587,7 @@ function loadOverrideFields() {
   });
 }
 function saveOverride() {
+  if (!fidsCanEdit()) return;
   var cf = window._gateCurrentFlight;
   if (!cf) return;
   var key = cf.flight.toUpperCase();
@@ -1297,8 +1607,12 @@ function saveOverride() {
   if (status) ov.status = status;
   if (revisedTime) ov.revisedTime = revisedTime;
   if (message) ov.message = message;
+  var _ovAny = Object.keys(ov).length > 0;
   ov._savedAt = new Date().toISOString();
-  if (Object.keys(ov).length > 1) {
+  ov._signedIn = true;               // v24200 — saved by an editor, see getGateOverrides
+  if (typeof cf._sortTs === 'number' && cf._sortTs) ov._for = cf._sortTs;   // this departure
+  ov._expires = fidsFlightExpiry(_gateFlightLatestTs(cf));                  // and until it has gone
+  if (_ovAny) {
     all[key] = ov;
   } else {
     delete all[key];
@@ -1317,6 +1631,7 @@ function saveOverride() {
   updateOverrideBtn();
 }
 function clearOverride() {
+  if (!fidsCanEdit()) return;
   var cf = window._gateCurrentFlight;
   if (!cf) return;
   var key = cf.flight.toUpperCase();
@@ -1340,6 +1655,7 @@ function clearOverride() {
   updateOverrideBtn();
 }
 function showAllOverrides() {
+  if (!fidsCanEdit()) return;
   var all = getGateOverrides();
   var keys = Object.keys(all);
   if (!keys.length) { alert('No saved overrides.'); return; }
@@ -1359,7 +1675,7 @@ function updateOverrideBtn() {
   var btn = document.getElementById('overrideBtn');
   if (!btn) return;
   var cf = window._gateCurrentFlight;
-  var ov = cf ? getOverrideForFlight(cf.flight) : null;
+  var ov = cf ? getOverrideForFlight(cf.flight, cf) : null;
   // Remove existing badge
   var existing = btn.querySelector('.gov-active-badge');
   if (existing) existing.remove();
@@ -1367,8 +1683,8 @@ function updateOverrideBtn() {
     btn.insertAdjacentHTML('beforeend', '<span class="gov-active-badge">ACTIVE</span>');
   }
 }
-function getOverrideMessage(flightNum) {
-  var ov = getOverrideForFlight(flightNum);
+function getOverrideMessage(flightNum, row) {
+  var ov = getOverrideForFlight(flightNum, row);
   return (ov && ov.message) ? ov.message : null;
 }
 
@@ -1411,31 +1727,58 @@ function returnToLobby() {
 }
 
 // Escape: close panels/dropdowns; don't try to toggle a lobby that no longer exists
-document.addEventListener('keydown', e => {
+// v24200 — ONE PRESS CLOSES EVERYTHING OPEN, AND STAYS ON THE BOARD. A visitor
+// opens dropdowns of the menu bar now (Display, Search, Board), and Escape with
+// only one of them open went on to the picker, off the board. One press now
+// closes the airport panel, the airport search lists, every open dropdown of
+// the bar and the console together. Only with none of them open does it go
+// back to the picker, as before.
+// v24200 (review) — ESC NEVER TAKES A VISITOR OFF THE BOARD. In the search
+// box of the bar or the Find a Flight field, Esc empties that field and
+// leaves it, and does nothing else. With nobody signed in it closes what is
+// open and stays, also when nothing is: the picker is for staff, who keep
+// the old way. An airport search list counts as open only when a reader can
+// see it: the list of the Board section has no inline display until the
+// first click on the page, and Esc took that for an open list, so the first
+// press after load did nothing.
+function _fidsEscape(e) {
   if (e.key !== 'Escape') return;
+  const t = e.target;
+  if (t && (t.id === 'searchInput' || t.id === 'menuFlightSearch')) {
+    if (t.id === 'searchInput' && typeof clearSearch === 'function') clearSearch();
+    else {
+      t.value = '';
+      if (typeof menuSearchFlight === 'function') menuSearchFlight();
+    }
+    if (typeof t.blur === 'function') t.blur();
+    return;
+  }
+  let closed = false;
 
   // 1) Close ctrl airport panel if open
   const apPanel = document.getElementById('apPanel');
   if (apPanel && !apPanel.classList.contains('hidden')) {
     apPanel.classList.add('hidden');
-    return;
+    closed = true;
   }
-  // 2) Close any open autocomplete dropdown
-  let ddClosed = false;
+  // 2) Close any open autocomplete dropdown (one that shows: displayed, with a height)
   ['apDropdown','apDropdownCtrl','apDropdownMenu'].forEach(id => {
     const dd = document.getElementById(id);
-    if (dd && dd.style.display !== 'none') { dd.style.display='none'; ddClosed=true; }
+    if (dd && dd.style.display !== 'none' && dd.offsetHeight > 0) { dd.style.display='none'; closed=true; }
   });
-  if (ddClosed) return;
-  // 3) Close sidebar menu if open
+  // 3) Close every open dropdown of the menu bar (menubar.js)
+  document.querySelectorAll('.mbar-group.open').forEach(g => { g.classList.remove('open'); closed = true; });
+  // 4) Close sidebar menu if open
   const menu = document.getElementById('overlayMenu');
   if (menu && menu.classList.contains('open') && typeof closeOverlayMenu === 'function') {
     closeOverlayMenu();
-    return;
+    closed = true;
   }
-  // 4) Nothing else to close — go back to picker
-  returnToLobby();
-});
+  if (closed) return;
+  // 5) Nothing was open: staff go back to the picker; a visitor stays
+  if (typeof fidsSignedIn === 'function' && fidsSignedIn()) returnToLobby();
+}
+document.addEventListener('keydown', _fidsEscape);
 
 function goLive() {
   showLoginModal();
@@ -1460,8 +1803,9 @@ let LIVE_MODE = true;
 // airline scenes do not go in the back of the GIDS panel).
 let GATE_BG_MODE = 'photo';
 // Restore last-used mode from localStorage so the pill stays sticky across reloads.
+// v24200 — only a mode staff saved applies on a signed-out screen (fidsDeviceValue).
 try {
-  var _savedBgMode = localStorage.getItem('fids_gate_bg_mode');
+  var _savedBgMode = fidsDeviceValue('fids_gate_bg_mode');
   if (_savedBgMode && ['photo','airline','custom'].indexOf(_savedBgMode) !== -1) {
     GATE_BG_MODE = _savedBgMode;
   }
@@ -1624,8 +1968,8 @@ function restoreFontChoice(defaultFont) {
     try { _urlFont = String(new URLSearchParams(location.search).get('font') || '').toLowerCase(); } catch (eU) {}
     if (_urlFont && !FIDS_FONT_STACKS[_urlFont]) _urlFont = '';
     if (_iata || _urlFont) {
-      var _cfgRaw = _iata ? localStorage.getItem('fids_customize_' + _iata) : null;
-      var _cfg = _cfgRaw ? JSON.parse(_cfgRaw) : null;
+      // v24200 — the device copy only while signed in (fidsDeviceLook)
+      var _cfg = _iata ? fidsDeviceLook(_iata) : null;
       var _stack = null;
       if (_urlFont) {
         _stack = FIDS_FONT_STACKS[_urlFont];
@@ -1818,8 +2162,9 @@ if (typeof window !== 'undefined') {
 
 function setGateBgMode(m) {
   if (['photo','airline','custom'].indexOf(m) === -1) return;
+  if (!fidsCanEdit()) return;   // v24200 — a menu control: editors only
   GATE_BG_MODE = m;
-  try { localStorage.setItem('fids_gate_bg_mode', m); } catch(e) {}
+  try { localStorage.setItem('fids_gate_bg_mode', m); fidsDeviceMark('fids_gate_bg_mode'); } catch(e) {}
   const ids = {bgLight:'light',bgDark:'dark',bgSky:'sky',bgAirline:'airline',bgPhoto:'photo',bgCustom:'custom'};
   for (const [id, mode] of Object.entries(ids)) {
     const el = document.getElementById(id);
@@ -1861,14 +2206,15 @@ var _customBgIndex = 0;  // rotating index — global so all panels sync
 
 function _loadCustomBgUrls() {
   try {
-    var raw = localStorage.getItem('fids_custom_bg_urls');
+    var raw = fidsDeviceValue('fids_custom_bg_urls');
     var arr = raw ? JSON.parse(raw) : [];
     return Array.isArray(arr) ? arr : [];
   } catch(e) { return []; }
 }
 
 function _saveCustomBgUrls(arr) {
-  try { localStorage.setItem('fids_custom_bg_urls', JSON.stringify(arr)); } catch(e) {}
+  if (!fidsCanEdit()) return;
+  try { localStorage.setItem('fids_custom_bg_urls', JSON.stringify(arr)); fidsDeviceMark('fids_custom_bg_urls'); } catch(e) {}
 }
 
 
@@ -3997,7 +4343,16 @@ var FIDS_FIT_RULES = [
   // own line, and every header of a portrait YHZ or YUL board was reported)
   { sel: '#fidsTable thead th', lines: 2, pad: true, h: function (el) { var tr = el.closest('tr'); return tr ? Math.max(0, tr.clientHeight - 2) : 0; } },
   { sel: '#fidsTable tbody td.td-wx .fids-cell-weather span:not(.fids-wx-cell)', box: 'td', lines: 1 },
-  { sel: '#fidsTable tbody td.td-time, #fidsTable tbody td.td-time-rev', lines: 1 },
+  // v24198 — THE TIMES ARE ONE SIZE. Every scheduled and revised time on
+  // the board is drawn at one size, the smallest any of them needs (group).
+  // Fitted one by one, a time with its next-day mark (10:25 AM +1) came down
+  // to 26.5px while 1:21 PM +1 and every revised time kept 28px, so a
+  // delayed row showed its new time bigger than its old one (Moncton, at
+  // 1920x1080). The mark is 0.6em of its time (FIDS_DAYPLUS_STYLE), so it
+  // comes down with it. The pass runs after every render, resize and font
+  // load (_fidsSchedulePairPass), so the size is found again whenever the
+  // rows or the board change. tests/board-time-one-size.test.js
+  { sel: '#fidsTable tbody td.td-time, #fidsTable tbody td.td-time-rev', lines: 1, group: '#fidsTable' },
   // v23997 — and the gate: a four-letter gate in a 1280 board's 90px column
   // ended in an ellipsis (MCO 'NHGR', the same on main)
   { sel: '#fidsTable tbody td.td-gate', lines: 1 },
@@ -4087,6 +4442,10 @@ var FIDS_FIT_RULES = [
   { sel: '.wxc-mon-city', box: '.wxc-mon-info', lines: 2 },
   // the gate maps' empty-stand label ("From Ottawa · 4:33pm | De Ottawa · 16:33")
   { sel: '.gate-map-note', box: '.leaflet-container', lines: 2, units: true, nudge: true },
+  // the big map caption naming another arrival at this door, each language
+  // one whole phrase as on the small map (_gateVisitBigCap), before the rule
+  // of every caption, which would fit it as one run of words
+  { sel: '.bigcraft-flightcap.bigcraft-cap-visit', lines: 2, units: true },
   // the big map's caption (Arriving From | Provenant de · PD2381 · Montréal · Métropolitain | MET)
   { sel: '.bigcraft-flightcap', lines: 2 },
   // the gate's Later-at-this-gate strip: its title, and each slot's
@@ -4214,6 +4573,38 @@ var FIDS_FIT_RULES = [
 // 7% Terminal column) left after Destination, over the columns' own widths.
 // Keyed on what decides the widths, so it runs once per board and size;
 // portrait boards are laid out by the stylesheet alone.
+// v24186 — THE MARK GROWS WITH THE TIER. On Medium and Large the wordmark is drawn
+// k times its Small size (--fids-tier-k), so the airline column asks Destination
+// for the width the bigger mark needs: the share of its need the mark has on Small
+// at this screen width, never more than a seventh (Medium) or a quarter (Large) of
+// Destination, so the fixed table cannot overflow. Small asks for nothing.
+function _fidsBrandGrowPx(have, dest, bw, bw0, k) {
+  if (!(bw > bw0 && bw0 > 0 && have > 0 && dest > 0 && k > 1)) return 0;
+  var want = bw * Math.min(1, have / bw0) - have;
+  var g = Math.min(want, dest * (1 - 1 / k));
+  return g > 0.5 ? g : 0;
+}
+// v24186 — the key lives on the first col, not on the table: render() rebuilds
+// the colgroup on every Departures and Arrivals change, which drops the widths,
+// and with the key on the table a later pass under the same key returned early
+// and left the rebuilt columns at their unstretched widths (a hidden board in the
+// rotator, Departures then Arrivals then Departures, came back unstretched).
+// v24206 — the width of each col of the board (see _fidsDestColumn): its own
+// computed width where the engine gives one, else the width of the cell of
+// the same column in the first row with one cell per column.
+function _fidsColWidths(tbl, cols) {
+  var cells = null;
+  var rows = tbl.querySelectorAll('thead tr, tbody tr');
+  for (var r = 0; r < rows.length && !cells; r++) {
+    if (rows[r].children.length === cols.length && rows[r].getBoundingClientRect().width > 0) cells = rows[r].children;
+  }
+  return function (c) {
+    var w = parseFloat(getComputedStyle(c).width) || 0;
+    if (w > 0 || !cells) return w;
+    var i = Array.prototype.indexOf.call(cols, c);
+    return i >= 0 && cells[i] ? (cells[i].getBoundingClientRect().width || 0) : 0;
+  };
+}
 function _fidsDestColumn() {
   try {
     var tbl = document.getElementById('fidsTable');
@@ -4223,9 +4614,10 @@ function _fidsDestColumn() {
     var W = tbl.clientWidth || 0;
     var de = document.documentElement, bd = document.body;
     var key = W + 'x' + (window.innerHeight || 0) + '|' + Array.prototype.map.call(cols, function (c) { return c.className; }).join(',')
-      + '|' + de.className + '|' + (bd ? bd.className + '|' + (bd.getAttribute('data-fids-theme') || '') + '|' + (bd.getAttribute('data-fids-airline-style') || '') : '');
-    if (tbl.__destColKey === key) return;
-    tbl.__destColKey = key;
+      + '|' + de.className + '|' + (bd ? bd.className + '|' + (bd.getAttribute('data-fids-theme') || '') + '|' + (bd.getAttribute('data-fids-airline-style') || '')
+      + '|' + (bd.getAttribute('data-fids-logo-size') || '') + '|' + (bd.getAttribute('data-fids-airline-name') || '') : '');
+    if (cols[0].__destColKey === key) return;
+    cols[0].__destColKey = key;
     // v23998 — and the flight number keeps its stretched width too: at the
     // narrower width the rest give up, a six-character number at 28px ran
     // past its cell and ended in an ellipsis on the ZRH board at 1920x1080
@@ -4233,18 +4625,53 @@ function _fidsDestColumn() {
     var held = tbl.querySelectorAll('colgroup col.col-airline, colgroup col.col-flight, colgroup col.col-status');
     for (var i = 0; i < held.length; i++) held[i].style.removeProperty('width');
     if (de.classList.contains('fids-portrait') || !(W > 0)) return;
+    // v24206 — SAFARI GIVES A COL NO WIDTH. Its computed width is 0px there
+    // (Safari 26 on a Mac, measured on the Moncton board at 1920x1080), so the
+    // sum below was 0 and the pass gave up: in Safari the airline, flight and
+    // status columns kept their unstretched widths (292, 138 and 250 against
+    // 359, 161 and 291 in Chrome) and AIR CANADA, as wide as its column lets
+    // it be, was drawn 18px tall where Chrome draws it 23px. Where a col says
+    // 0, the width is read off the cell of the same column in the first row
+    // that has one cell per column (the header, else the first flight).
+    var colW = _fidsColWidths(tbl, cols);
     var sum = 0, term = false;
     for (var j = 0; j < cols.length; j++) {
       var c = cols[j];
       if (c.classList.contains('col-dest')) continue;
       if (c.classList.contains('col-term')) { term = true; continue; }
-      sum += parseFloat(getComputedStyle(c).width) || 0;
+      sum += colW(c);
     }
     if (!(sum > 0)) return;
     var s = (W * (term ? 0.73 : 0.8)) / sum;
-    if (!(s > 1.005)) return;
+    if (!(s > 1.005)) s = 1;
     var ws = [];
-    for (var k = 0; k < held.length; k++) ws.push((parseFloat(getComputedStyle(held[k]).width) || 0) * s);
+    for (var k = 0; k < held.length; k++) ws.push(colW(held[k]) * s);
+    // v24186 — the bigger mark on Medium and Large (_fidsBrandGrowPx), found by
+    // its class, and only where a wordmark is drawn at all
+    var grow = 0;
+    try {
+      var ai = -1;
+      for (var q = 0; q < held.length; q++) if (held[q].classList.contains('col-airline')) ai = q;
+      var cell = tbl.querySelector('td.td-airline');
+      var style = bd ? (bd.getAttribute('data-fids-airline-style') || '') : '';
+      var names = bd ? (bd.getAttribute('data-fids-airline-name') || '') : '';
+      if (bd && ai >= 0 && cell && style !== 'emblem' && names !== 'off') {
+        var bs = getComputedStyle(bd), ccs = getComputedStyle(cell);
+        var pad = (parseFloat(ccs.paddingLeft) || 0) + (parseFloat(ccs.paddingRight) || 0);
+        var others = 0;
+        for (var n = 0; n < cols.length; n++) {
+          if (cols[n].classList.contains('col-dest')) continue;
+          var hi = Array.prototype.indexOf.call(held, cols[n]);
+          others += hi >= 0 ? ws[hi] : colW(cols[n]);
+        }
+        grow = _fidsBrandGrowPx(ws[ai] - pad, W - others,
+          parseFloat(bs.getPropertyValue('--fids-brand-w')) || 0,
+          parseFloat(bs.getPropertyValue('--fids-brand-w0')) || 0,
+          parseFloat(bs.getPropertyValue('--fids-tier-k')) || 1);
+        ws[ai] += grow;
+      }
+    } catch (eG) { grow = 0; }
+    if (s === 1 && !grow) return;
     for (var m = 0; m < held.length; m++) if (ws[m] > 0) held[m].style.setProperty('width', ws[m].toFixed(2) + 'px', 'important');
   } catch (e) {}
 }
@@ -4644,6 +5071,7 @@ function manageCustomBgUrls() {
   // Remove any existing dialog first
   var existing = document.getElementById('customBgManager');
   if (existing) { existing.remove(); return; }
+  if (!fidsCanEdit()) return;   // v24200 — a menu dialog: editors only
 
   var urls = _loadCustomBgUrls();
   var dlg = document.createElement('div');
@@ -4765,7 +5193,10 @@ function render() {
 // If we already have a valid session token, restore LIVE_MODE=true BEFORE
 // the demo rebuild timer would start. Without this, every page refresh
 // knocks you back to DEMO data until you log in again.
-if (_fidsAuthToken()) {
+// v24200 — asked of fidsSession, which has no side effects: _fidsAuthToken
+// here opened the login dialog at load on any screen holding an expired
+// token, a public screen included, once a day after its last sign-in.
+if (fidsSignedIn()) {
   LIVE_MODE = true;
   // Defer UI updates until DOM is ready
   document.addEventListener('DOMContentLoaded', () => {
@@ -4780,17 +5211,68 @@ if (_fidsAuthToken()) {
       try { _paintFeedSource(typeof _apNow !== 'undefined' ? _apNow : (document.getElementById('apSel') || {}).value); } catch (e) {}
       const ld = document.querySelector('.live-dot');
       if (ld) ld.style.background = '#10b981';
+      // v24200 — unless the address asks for the dialog: see _fidsLoginAsked
       const lm = document.getElementById('loginModal');
-      if (lm) lm.style.display = 'none';
+      if (lm && !_fidsLoginAsked()) lm.style.display = 'none';
     } catch(e) {}
   });
   console.log('[FIDS] Session restored from token — LIVE mode active');
 }
 
-if (/[?&]live/.test(location.search) || location.hash === '#live') {
-  // Show login modal
-  showLoginModal();
+// v24200 — SIGNING IN WITHOUT A BUTTON ON THE SCREEN.
+// The boards carry no login button any more: the public streams show them,
+// and a visitor has nothing to sign in to. Staff add login to the address of
+// any board (fids, gids or bids), for example gids.html?ap=YQM&gate=4&login,
+// and the login dialog opens on that screen, on that origin. The older live
+// and #live still work. It opens on a screen already signed in as well: that
+// is how a session the worker no longer accepts (a new signing secret, a
+// clock gone wrong) is replaced without first finding Sign out. A sign-in from
+// the dialog takes the word out of the address again (_fidsLoginWordsDrop),
+// so a reload does not bring the dialog back. On a screen with no address bar
+// (a kiosk), typing the word login on the board opens it (_fidsLoginKey). The
+// other way in is the entry page, index.html?entry=1.
+// v24204 — and a button after all: the visitor bar from the top edge ends in
+// Sign in (menubar.js), which calls showLoginModal. The bar is folded at
+// load, so a screen nobody touches (a stream) still shows no button.
+function _fidsLoginAsked() {
+  try {
+    var q = new URLSearchParams(location.search);
+    return q.has('login') || q.has('live') || location.hash === '#login' || location.hash === '#live';
+  } catch (e) { return false; }
 }
+function _fidsLoginWordsDrop() {
+  try {
+    if (!_fidsLoginAsked() || !window.history || typeof history.replaceState !== 'function') return;
+    var u = new URL(String(location.href));
+    u.searchParams.delete('login');
+    u.searchParams.delete('live');
+    if (u.hash === '#login' || u.hash === '#live') u.hash = '';
+    history.replaceState(history.state, '', u.toString());
+  } catch (e) {}
+}
+// The word login typed on the board, five keys with no more than three
+// seconds between two of them, outside any field, with no modifier key held.
+// Nothing shows until the fifth key, so a visitor sees nothing, and the
+// dialog still asks for a name and a password.
+var _fidsLoginTyped = '';
+var _fidsLoginTypedAt = 0;
+function _fidsLoginKey(e) {
+  try {
+    if (!e || e.ctrlKey || e.metaKey || e.altKey) return;
+    var k = String(e.key || '');
+    if (k.length !== 1) return;
+    var t = e.target;
+    var tag = (t && t.tagName) ? String(t.tagName).toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+    var now = Date.now();
+    if (now - _fidsLoginTypedAt > 3000) _fidsLoginTyped = '';
+    _fidsLoginTypedAt = now;
+    _fidsLoginTyped = (_fidsLoginTyped + k.toLowerCase()).slice(-5);
+    if (_fidsLoginTyped === 'login') { _fidsLoginTyped = ''; showLoginModal(); }
+  } catch (err) {}
+}
+try { document.addEventListener('keydown', _fidsLoginKey); } catch (e) {}
+if (_fidsLoginAsked()) showLoginModal();
 
 function showLoginModal() {
   const m = document.getElementById('loginModal');
@@ -4826,13 +5308,23 @@ async function attemptLogin() {
       // auth.js saveToken() has written both since v23170; this is the same
       // thing for the login that lives on the boards themselves.
       var _userJson = JSON.stringify(data.user || { username: u });
+      // v24200 — the old durable copy goes first, which also makes room in a
+      // full storage. When the new one still cannot be written, no stale
+      // copy is left to answer for this browser, and fidsSession reads the
+      // per-tab copy below.
       try {
+        localStorage.removeItem('fids_token');
+        localStorage.removeItem('fids_user');
         localStorage.setItem('fids_token', data.token);
         localStorage.setItem('fids_user', _userJson);
       } catch (e) { /* storage unavailable — the session lasts this tab only */ }
       sessionStorage.setItem('fids_token', data.token);
       sessionStorage.setItem('fids_user', _userJson);
       LIVE_MODE = true;
+      // v24200 — the menu appears now, not at the next two-second check, and
+      // the address no longer asks for the dialog (_fidsLoginWordsDrop)
+      try { _fidsSignedInSync(); } catch (e) {}
+      try { _fidsLoginWordsDrop(); } catch (e) {}
       if (typeof demoRebuildTimer !== 'undefined' && demoRebuildTimer) {
         clearInterval(demoRebuildTimer); demoRebuildTimer = null;
       }
@@ -4846,6 +5338,7 @@ async function attemptLogin() {
       onApChange();
     } else {
       err.textContent = (data.error || 'Invalid credentials') + ' / Identifiants invalides';
+      err.style.display = 'block';   // v24200 — the dialog is the way in now: say why it refused
     }
   } catch(e) {
     err.textContent = 'Connection error / Erreur de connexion';
@@ -4933,16 +5426,16 @@ let subScreenVal = '';
 // Only Orlando was listed, so
 // every other airport fell through to 'medium' — 66px board rows / 98px BAGS
 // rows, which is the rows-are-much-bigger report. The tiers themselves are
-// already absolute heights, not a fit: flight-display.css pins 44/66/90 on the board
+// already absolute heights, not a fit: flight-display.css pins 36/42/48 on the board (v24186)
 // and baggage-display.css pins 68/98/132 on the bags screen, each with height,
 // min-height and max-height locked, and boardAutofit treats --fids-row-h as
 // the authority rather than measuring a row it may have grown. Nothing
 // stretches a row to fill a screen. So the only thing that needed changing is
 // which tier an un-customised screen starts on.
 //
-// A saved pref still wins (menu.js only calls _applyLogoSize when
-// fids_customize_<IATA> exists), and per-airport entries here still override
-// the default, so a screen that wants medium or large can have it.
+// This is only the first paint. The size picked for the airport is applied by
+// applyAirportConfigToBoard through _fidsRowSize below (v24199): this device,
+// else the airport config, else the entry here, else the fallback.
 var BOARD_DENSITY_DEFAULTS = {};
 var BOARD_DENSITY_FALLBACK = 'small';   // 36px board rows / 68px BAGS rows (v23502 cut 44 -> 36)
 try {
@@ -4952,6 +5445,24 @@ try {
     document.body.dataset.fidsLogoSize = BOARD_DENSITY_DEFAULTS[_densAp] || BOARD_DENSITY_FALLBACK;
   }
 } catch (e) {}
+
+// v24199 — THE ROW SIZE A BOARD OF THIS AIRPORT SHOWS. Customize, Row size
+// saves logoSize on the device and, for a signed-in admin, in the airport
+// config, the same as the theme and the font. The airport copy was saved but
+// never read, and the newer-wins block of applyAirportConfigToBoard deletes the
+// device copy as soon as the airport config is newer, so a pick reached no other
+// screen and went back to small on its own screen after the next save of
+// anything. It is layered now like every other look: the size picked on this
+// device, else the size of the airport, else the start size above. The menu
+// lights its pills from the same function.
+function _fidsRowSize(iata, userCfg, adminCfg) {
+  var ok = function (v) { return v === 'small' || v === 'medium' || v === 'large'; };
+  if (userCfg && ok(userCfg.logoSize)) return userCfg.logoSize;
+  if (adminCfg && ok(adminCfg.logoSize)) return adminCfg.logoSize;
+  var k = String(iata || '').toUpperCase();
+  return ok(BOARD_DENSITY_DEFAULTS[k]) ? BOARD_DENSITY_DEFAULTS[k] : BOARD_DENSITY_FALLBACK;
+}
+try { if (typeof window !== 'undefined') window._fidsRowSize = _fidsRowSize; } catch (e) {}
 
 let gateControlsHideTimer = null;
 function scheduleGateControlsAutoHide() {
@@ -5127,13 +5638,10 @@ function changeScreenType(val) {
   //
   // Fixed where the value changes, not where it is displayed, so any future
   // copy of this state syncs for free.
+  // v24200 (review) — the pills and the console label are staff controls of
+  // the menu, so menu.js paints them (_menuSyncDisplay)
   try {
-    ['main', 'gate', 'baggage'].forEach(function (t) {
-      var _pill = document.getElementById('smDisplay_' + t);
-      if (_pill) _pill.classList.toggle('active', t === val);
-    });
-    var _dLabel = document.getElementById('menuDisplayLabel');
-    if (_dLabel) _dLabel.textContent = ({ main: 'FIDS', gate: 'GIDS', baggage: 'BIDS' })[val] || 'FIDS';
+    if (typeof _menuSyncDisplay === 'function') _menuSyncDisplay(val);
   } catch (e) {}
   // Survive the self-update reloads: a screen put into gate/baggage mode via
   // the MENU (no URL param) was being dumped back to the main board on every
@@ -5247,6 +5755,76 @@ function _fidsPinnedSub(kind) {
   } catch (e) { return null; }
 }
 
+// v24200 (review) — THE WORDS OF THE VISITOR BAR. A visitor (nobody signed
+// in) uses part of the menu bar: the screen type, the gate or belt list, the
+// search box, Find a Flight and the Show only filters. Its words are store
+// words in the language the board leads with, French first at a Quebec
+// airport: the first language of the pair the fixed labels of the board
+// show, the one data-i18n-one fills in the markup and BoardStrings.loaderLine
+// gives the gate number of gids.html. Never the rotation, so a control does
+// not change its words while a visitor uses it. The words are painted again
+// when the languages change (BoardStrings.langsChanged, onLangs below).
+// menu.js and menubar.js take their visitor words from here and from the
+// markup, so the guard reads every one of them.
+function fidsBarLang() {
+  try { return BoardStrings.bootLangs()[0] || 'en'; } catch (e) { return 'en'; }
+}
+// A gate or belt of the list (#subScreenSel): GATE 4, BELT 2, in capitals,
+// as gids.html titles its gate while it loads
+function fidsBarSubName(belt, n) {
+  try {
+    return (belt ? BoardStrings.loaderLine('appBelt', true) : BoardStrings.loaderLine('gateWord', true)) + ' ' + n;
+  } catch (e) { return String(n); }
+}
+// The Show only filters: the first option of a list, or one terminal
+function fidsBarFilterWord(kind, value) {
+  try {
+    var l = fidsBarLang();
+    if (kind === 'terminal') return value ? BoardStrings.bs('terminal', l) + ' ' + value : BoardStrings.bs('barAnyTerminal', l);
+    if (kind === 'airline') return BoardStrings.bs('barAnyAirline', l);
+  } catch (e) {}
+  return '';
+}
+// A Find a Flight result: its direction (DEP, ARR) and where it is (Gate 4,
+// Terminal 1 · Belt 4, Belt 2, or none yet), escaped for markup
+function fidsBarResult(dir, gate, belt) {
+  var out = { tag: '', where: '', none: false };
+  try {
+    var B = BoardStrings, l = fidsBarLang();
+    out.tag = fidsEscHtml((dir === 'dep' ? B.bs('appDepShort', l) : B.bs('appArrShort', l)).toLocaleUpperCase(B.intl(l)));
+    if (dir === 'dep') {
+      if (gate) out.where = fidsEscHtml(B.bs('gateWord', l) + ' ' + gate);
+      else { out.where = fidsEscHtml(B.bs('barNoGateYet', l)); out.none = true; }
+    } else if (belt) {
+      var m = String(belt).match(/^(\w+)-(.+)$/);
+      out.where = fidsEscHtml(m ? B.bs('terminal', l) + ' ' + m[1] + ' · ' + B.bs('appBelt', l) + ' ' + m[2] : B.bs('appBelt', l) + ' ' + belt);
+    } else { out.where = fidsEscHtml(B.bs('barNoBeltYet', l)); out.none = true; }
+  } catch (e) {}
+  return out;
+}
+// Find a Flight finds nothing: the words the board says it with, the query
+// escaped for markup
+function fidsBarNoMatch(q) {
+  try { return BoardStrings.fmt('noResultsFor', fidsBarLang(), { Q: q }); } catch (e) { return ''; }
+}
+// The note a picked flight gives when it has no gate or belt yet (text)
+function fidsBarNotYet(dir, flight, city) {
+  try {
+    var l = fidsBarLang(), f = { FLIGHT: flight, CITY: city };
+    return dir === 'dep' ? BoardStrings.fmt('barNoGateToast', l, f, true) : BoardStrings.fmt('barNoBeltToast', l, f, true);
+  } catch (e) { return ''; }
+}
+// The gate or belt list again in the languages of the board, when they change
+function _fidsSubRelabel() {
+  var sel = document.getElementById('subScreenSel');
+  if (!sel || !sel.options) return;
+  for (var i = 0; i < sel.options.length; i++) {
+    var o = sel.options[i];
+    if (o && o._fidsSubN != null) o.textContent = fidsBarSubName(o._fidsSubBelt, o._fidsSubN);
+  }
+}
+try { if (typeof BoardStrings !== 'undefined' && BoardStrings.onLangs) BoardStrings.onLangs(_fidsSubRelabel); } catch (e) {}
+
 function updateSubScreens() {
   const subSel = document.getElementById('subScreenSel');
   const oldVal = subSel.value;
@@ -5348,7 +5926,7 @@ function updateSubScreens() {
     }
   }
   if (!locations.length) {
-    subSel.innerHTML = '<option value="">N/A</option>';
+    subSel.innerHTML = '<option value="">\u2014</option>';
     subScreenVal = '';
     return;
   }
@@ -5358,11 +5936,14 @@ function updateSubScreens() {
     // Gate screens use "GATE x"; BIDS uses "BELT x".
     // Belt keys may be terminal-composed ("1-4") — strip the prefix for
     // display since BIDS shows flights from one terminal at a time.
+    // v24200 (review) — in the language the board leads with (fidsBarSubName),
+    // painted again when the languages change (_fidsSubRelabel)
     if (isBag) {
       const _m = String(loc).match(/^(\w+)-(.+)$/);
-      opt.textContent = 'BELT ' + (_m ? _m[2] : loc);
+      opt._fidsSubBelt = true; opt._fidsSubN = (_m ? _m[2] : loc);
+      opt.textContent = fidsBarSubName(true, opt._fidsSubN);
     }
-    else if (useGate) opt.textContent = 'GATE ' + loc;
+    else if (useGate) { opt._fidsSubBelt = false; opt._fidsSubN = loc; opt.textContent = fidsBarSubName(false, loc); }
     else if (_byFlight) {
       // v24143 — "AC8215 · Montréal": the flight and its city, from the row
       // and the city names the boards already use (_cityForIata).
@@ -5626,6 +6207,9 @@ function applyCodeAccents(root) {
     if (!nodes.length) return;
     var screenAccent = null, boardAccent = null;
     nodes.forEach(function (el) {
+      // The air traffic list paints its codes white in its own sheet
+      // (traffic.css): an accent fitted there came out near black on the card.
+      if (el.closest && el.closest('.trf-item')) return;
       // v23967 — the board and belt lists: the airport's accent only, and no
       // paint at all on a status row (see FIDS_STATUS_ROW_SEL). A row is a
       // fresh element after every rebuild, so a status row normally carries
@@ -5663,7 +6247,11 @@ function applyCodeAccents(root) {
         var sep = el.previousElementSibling;
         if (sep && sep.classList && sep.classList.contains('dest-iata-sep')) {
           sep.style.setProperty('color', css, 'important');
-          sep.style.setProperty('opacity', '0.45', 'important');
+          // v24204 — in Safari the bar is dimmed by its colour (the sep key of
+          // the Safari switch in fids.html), never by opacity, which Safari
+          // left unpainted over the planet floor
+          if (_fidsWkKey('sep')) sep.style.removeProperty('opacity');
+          else sep.style.setProperty('opacity', '0.45', 'important');
         }
       }
     });
@@ -6006,7 +6594,7 @@ function _gateBoardingBeganHere(f) {
 function _gateOverrideWord(f) {
   try {
     if (!f || !f.flight || typeof getOverrideForFlight !== 'function') return '';
-    var ov = getOverrideForFlight(f.flight);
+    var ov = getOverrideForFlight(f.flight, f);
     return (ov && ov.status) ? String(ov.status).replace(/[\s_-]+/g, '').toLowerCase() : '';
   } catch (e) { return ''; }
 }
@@ -6233,7 +6821,11 @@ function _fidsBoardRowPlace(f, nowTs) {
 }
 
 // ── TEST FLIGHT ENTRY ─────────────────────────────────────────────────────
+// v24200 — editors only (fidsCanEdit), like the rest of Operations, and an
+// added flight lasts until FIDS_FLIGHT_KEEP_MS past its own time (_expires,
+// fidsFlightExpiry), see _fidsTestFlightsLive.
 function openTestFlight() {
+  if (!fidsCanEdit()) return;
   const modal = document.getElementById('testFlightModal');
   modal.style.display = 'flex';
   // Pre-fill time with current time + 1 hour
@@ -6251,6 +6843,7 @@ function closeTestFlight() {
 }
 
 function submitTestFlight() {
+  if (!fidsCanEdit()) return;
   const gate = document.getElementById('tfGate').value.trim().toUpperCase();
   const airline = document.getElementById('tfAirline').value.trim().toUpperCase();
   const flight = document.getElementById('tfFlight').value.trim().toUpperCase();
@@ -6294,6 +6887,8 @@ function submitTestFlight() {
     _flightKey: flight + '_test',
     _locIata: destIata,
     _airlineName: AIRLINE_NAME[airline.slice(0,2)] || airline,
+    _signedIn: true,
+    _expires: fidsFlightExpiry(schedDate.getTime()),
   };
   // Attach equipment + operator if the user selected them. These feed the
   // gate screen's aircraft mock/livery picker (e.g. AC + RV + 7M8 → Rouge
@@ -6338,7 +6933,7 @@ function submitTestFlight() {
   render();
 
   // Fetch weather for destination via Tomorrow.io
-  if (destIata && COORDS[destIata]) fetchTomorrowWeather(destIata);
+  if (destIata && _placeLatLon(destIata)) fetchTomorrowWeather(destIata);
 }
 
 // ── CITY BACKGROUNDS — Wikipedia first, Unsplash fallback, gradient last ─
@@ -6676,7 +7271,7 @@ async function setGateBg(bgDiv, locIata) {
     bgDiv.style.backgroundImage = '';
     var savedUrls = [];
     try {
-      var raw = localStorage.getItem('fids_custom_bg_urls');
+      var raw = fidsDeviceValue('fids_custom_bg_urls');
       if (raw) savedUrls = JSON.parse(raw) || [];
     } catch(e) {}
     if (savedUrls.length === 0) {
@@ -6865,8 +7460,8 @@ async function setGateBg(bgDiv, locIata) {
 
   // 3. Openverse — city photo fallback, credited (v24037: the Wikipedia
   // step that stood before it is gone — no licence or author to credit)
-  // (the tables alone, as before: a name of the table of the Americas is
-  // never searched for a picture, _placeNameAm)
+  // (the tables alone, as before: a name of the table of places is
+  // never searched for a picture, _placeName)
   var cityName = CITY[locIata] || _cityForIata(locIata, true) || '';
   if (cityName) {
     var ov = await fetchOpenversePhoto(cityName);
@@ -6981,6 +7576,25 @@ function _gateRebuildAbsorb() {
   _gateRebuildFirstReq = 0;
   return true;
 }
+// v24188 — A REBUILD THE WAKE ASKED FOR IS DRAWN IN THE WAKE. The rotator tells the
+// next board it is next as the outgoing one begins to fade out (v24186), and its
+// catch-up runs then, unseen. Part of that catch-up is the clock check of the gate
+// (tick, updateDedicatedTimeOnly), which asks for a rebuild when a stage, a
+// countdown, a door or the Later list came due while the board was hidden. The ask
+// is batched and drawn 800 ms after the last one, and 800 ms is the fade-out and
+// the rest on black exactly: the whole gate was rebuilt as it began to fade in, and
+// the follow-ups of that rebuild (the column measure, the map, the fits) landed on
+// screen. Run after every catch-up job (_ocAfterShow), this draws a rebuild still
+// pending at once, while the board is unseen. Gate screens only: elsewhere the
+// batch only clears the render keys, and its timer is left to do that.
+function _gateRebuildOnWake() {
+  if (!_gateKeyResetTimer) return false;
+  if (typeof screenType === 'undefined' || screenType !== 'gate') return false;
+  clearTimeout(_gateKeyResetTimer);
+  _gateRebuildFire();
+  return true;
+}
+try { if (typeof window !== 'undefined' && typeof window._ocAfterShow === 'function') window._ocAfterShow(_gateRebuildOnWake); } catch (e) {}
 // ── Codeshare guard for GATE screens (a Qantas codeshare number must
 // never brand an American flight). The same physical departure can appear
 // under several marketing numbers; keep the row whose marketing carrier
@@ -7180,6 +7794,19 @@ function _bidsInWindow(f, nowTs) {
 // starts before the other ends; flights exactly 45 minutes apart do not share
 // the belt (one ends as the next begins).
 //
+// v24202 - THE BELT CHOICE USES A SHORTER WINDOW FOR A DOMESTIC FLIGHT.
+// With the 45 minute window, two domestic flights 40 minutes apart (the
+// late afternoon group, most days) put the second on belt 1, and Moncton
+// almost never opens belt 1 for that: belt 1 comes out only when two flights
+// land at about the same time, or when an international flight has the
+// customs hall belt. So in the belt choice only, a domestic flight holds
+// belt 2 for YQM_BELT_SHARE_MS (20 minutes) from its effective arrival, and
+// an international one still holds it for the full 45 minute window. Two
+// domestic flights share belt 2 unless they are less than 20 minutes apart;
+// a domestic flight landing inside an international window goes to belt 1,
+// as before. The time a flight stays listed on its belt screen does not
+// change (BIDS_WINDOW_TRAIL_MS, 45 minutes).
+//
 // The rule, flight by flight in order of arrival:
 //   - belt 2 when no flight already on belt 2 overlaps it;
 //   - otherwise belt 1 (the later flight is the one that moves, so a flight
@@ -7235,6 +7862,8 @@ function _bidsInWindow(f, nowTs) {
 var YQM_BELT_MAIN = '2';
 var YQM_BELT_OVERFLOW = '1';
 var YQM_BELT_MEMO_HRS = 30;
+// v24202: how long a domestic flight holds belt 2 in the belt choice
+var YQM_BELT_SHARE_MS = 20 * 60000;
 function _yqmBagTs(f) {
   var a = 0;
   try { a = _b5LandedTs(f); } catch (e) { a = 0; }
@@ -7264,6 +7893,10 @@ function _yqmAssignBelts(rows, o) {
     if (!Array.isArray(rows) || !rows.some(function (f) { return f && f._yqmBelt; })) return rows;
     o = o || {};
     var dur = (typeof BIDS_WINDOW_TRAIL_MS === 'number' && BIDS_WINDOW_TRAIL_MS > 0) ? BIDS_WINDOW_TRAIL_MS : 45 * 60000;
+    // v24202: an international flight holds its belt for the whole window, a
+    // domestic one for the shorter share window
+    var share = (typeof YQM_BELT_SHARE_MS === 'number' && YQM_BELT_SHARE_MS > 0) ? Math.min(YQM_BELT_SHARE_MS, dur) : dur;
+    var span = function (intl) { return intl ? dur : share; };
     var now = (typeof o.now === 'number' && o.now > 0) ? o.now : 0;
     var memo = (now && o.memo && typeof o.memo === 'object') ? o.memo : null;
     var isBelt = function (b) { return b === YQM_BELT_MAIN || b === YQM_BELT_OVERFLOW; };
@@ -7272,10 +7905,10 @@ function _yqmAssignBelts(rows, o) {
     held[YQM_BELT_MAIN] = [];
     held[YQM_BELT_OVERFLOW] = [];
     // When a belt is free again for a window starting at t: 0 when nothing on
-    // it overlaps [t, t + dur), else the latest end among those that do.
-    var busyUntil = function (belt, t) {
+    // it overlaps [t, t + len), else the latest end among those that do.
+    var busyUntil = function (belt, t, len) {
       var until = 0;
-      held[belt].forEach(function (w) { if (w[0] < t + dur && w[1] > t && w[1] > until) until = w[1]; });
+      held[belt].forEach(function (w) { if (w[0] < t + len && w[1] > t && w[1] > until) until = w[1]; });
       return until;
     };
     // The pass's flights: every listed row, then each remembered row whose
@@ -7328,24 +7961,26 @@ function _yqmAssignBelts(rows, o) {
       });
       // a frozen flight that has left both lists holds its last window
       Object.keys(memo).forEach(function (k) {
-        if (!seen[k]) held[memo[k].b].push([memo[k].t, memo[k].t + dur]);
+        if (!seen[k]) held[memo[k].b].push([memo[k].t, memo[k].t + span(memo[k].i === 1)]);
       });
     }
     // frozen flights first, as fixed holders; then the customs hall's; then
     // the rest in order of arrival
-    groups.forEach(function (g) { if (g.fixed) { g.belt = g.fixed; held[g.belt].push([g.t, g.t + dur]); } });
+    groups.forEach(function (g) { if (g.fixed) { g.belt = g.fixed; held[g.belt].push([g.t, g.t + span(g.intl)]); } });
     groups.forEach(function (g) { if (!g.fixed && g.intl) { g.belt = YQM_BELT_MAIN; held[g.belt].push([g.t, g.t + dur]); } });
     groups.filter(function (g) { return !g.fixed && !g.intl; })
       .sort(function (a, b) { return a.t - b.t; })
       .forEach(function (g) {
-        var main = busyUntil(YQM_BELT_MAIN, g.t), over = busyUntil(YQM_BELT_OVERFLOW, g.t);
+        var main = busyUntil(YQM_BELT_MAIN, g.t, share), over = busyUntil(YQM_BELT_OVERFLOW, g.t, share);
         g.belt = !main ? YQM_BELT_MAIN : (!over ? YQM_BELT_OVERFLOW : (over < main ? YQM_BELT_OVERFLOW : YQM_BELT_MAIN));
-        held[g.belt].push([g.t, g.t + dur]);
+        held[g.belt].push([g.t, g.t + share]);
       });
     groups.forEach(function (g) {
       g.rows.forEach(function (e) { if (e.listed) e.f._belt = g.belt; });
       if (memo && (g.fixed || g.landed || g.t <= now)) {
-        g.keys.forEach(function (k) { memo[k] = { b: g.belt, t: g.t }; });
+        // i: 1 marks an international flight, which holds its belt for the
+        // whole window once it has left both lists
+        g.keys.forEach(function (k) { memo[k] = g.intl ? { b: g.belt, t: g.t, i: 1 } : { b: g.belt, t: g.t }; });
       }
     });
   } catch (e) {}
@@ -7672,15 +8307,43 @@ function _b5Airline(f) {
   var name = String(f._airlineName || (typeof AIRLINE_NAME !== 'undefined' && AIRLINE_NAME[code]) || code).toUpperCase();
   var safe = fidsEscHtml(name);
   var base = (typeof IATA_TO_WORDMARK !== 'undefined') ? IATA_TO_WORDMARK[code] : '';
-  // the square mark of the belt, never a lockup (_beltLogo), and the name beside it always
-  var logo = _beltLogo(f.airline, f._airlineName);
+  // the square mark of the belt, never a lockup (_beltLogo), and the name beside it always;
+  // v24188 — with the shape of its file before the file has loaded (_b5EmbBox)
+  var logo = _b5EmbBox(_beltLogo(f.airline, f._airlineName));
+  // v24188 — each cut of the lettering has its width before its file has loaded
+  // (_b5BoxAttr), so the flight number after it stays put when the picture lands
+  var srcN = base ? wordmarkSrc(base, 'light') : '', srcD = base ? wordmarkSrc(base, 'dark') : '';
   var mark = base
     ? '<span class="b5-wm" data-name="' + safe + '">'
-      + '<img class="b5-wm-n" alt="' + safe + '" src="' + fidsEscHtml(wordmarkSrc(base, 'light')) + '" onload="_b5WmFit(this)" onerror="_b5WmFail(this)">'
-      + '<img class="b5-wm-d" alt="" src="' + fidsEscHtml(wordmarkSrc(base, 'dark')) + '" onload="_b5WmFit(this)" onerror="_b5WmFail(this)">'
+      + '<img class="b5-wm-n" alt="' + safe + '" src="' + fidsEscHtml(srcN) + '"' + _b5BoxAttr(srcN) + ' onload="_b5WmFit(this)" onerror="_b5WmFail(this)">'
+      + '<img class="b5-wm-d" alt="" src="' + fidsEscHtml(srcD) + '"' + _b5BoxAttr(srcD) + ' onload="_b5WmFit(this)" onerror="_b5WmFail(this)">'
       + '</span>'
     : '<span class="b5-aname">' + safe + '</span>';
   return '<span class="b5-emb">' + logo + '</span>' + mark;
+}
+// The shape of a lettering file as the style of its img (_logoBoxStyle), or nothing
+// for a file the table does not hold, which is then sized when it loads, as before.
+function _b5BoxAttr(src) {
+  var s = (typeof _logoBoxStyle === 'function') ? _logoBoxStyle(src) : '';
+  return s ? ' style="' + s + '"' : '';
+}
+// v24188 — THE EMBLEM HAS THE SHAPE OF ITS FILE BEFORE THE FILE HAS LOADED. The line
+// sizes it as it always did (one line high, as wide as the picture up to 1.6 of that,
+// baggage-display.css); an img with no size of its own was no wider than nothing
+// until its file had loaded, then pushed the lettering and the flight number after it
+// to the right. The img takes aspect-ratio auto R from LOGO_ASPECT, R until the picture
+// is in and the picture itself after, so its box is that size from the first frame:
+// El Al, a mark twice as wide as it is tall, 1.6 em; the WestJet leaf of Encore 1.19 em;
+// Avelo 0.55 em; a square tile 1 em. A picture the table does not hold is a square until
+// it loads, never a box of no width. A monogram is type, sized at once, and kept as is.
+function _b5EmbBox(html) {
+  var s = String(html || '');
+  var m = /^<img\b[^>]*?\ssrc="([^"]*)"/.exec(s);
+  if (!m) return s;
+  var r = (typeof _logoAspect === 'function') ? _logoAspect(m[1].replace(/&amp;/g, '&')) : 0;
+  var box = 'aspect-ratio:auto ' + (r > 0 ? r : 1) + ';';
+  if (/^<img\b[^>]*?\sstyle="/.test(s)) return s.replace(/^(<img\b[^>]*?\sstyle=")/, '$1' + box);
+  return s.replace(/^<img\b/, '<img style="' + box + '"');
 }
 function _b5Tag(f) {
   return '<span class="b5-tag"><span class="b5-temb">' + _beltLogo(f.airline, f._airlineName) + '</span><span class="b5-tfn" dir="ltr">' + fidsEscHtml(f.flight || '') + '</span></span>';
@@ -7919,11 +8582,13 @@ function _b5WmFail(img) {
 // A wide wordmark that would run past its cell takes the city and the flight
 // number down with it, by the same step, so the mark stays at the city's size
 // (rule 1) and nothing runs over the time beside it.
-function _b5WmFit(img) {
+// v24188 — one line at a time (_b5RowFit): _b5Render fits every line as it is
+// drawn, and the load of each lettering fits its line again (_b5WmFit), which
+// changes nothing where the box had its shape already.
+function _b5RowFit(row) {
   try {
-    var row = img && img.closest('.b5-row');
     var main = row && row.querySelector('.b5-main'), l1 = row && row.querySelector('.b5-l1');
-    if (!main || !l1) return;
+    if (!main || !l1) return false;
     var k = parseFloat(row.style.getPropertyValue('--b5-k')) || 1;
     var need = l1.scrollWidth, room = main.clientWidth;
     if (need > room + 1 && room > 0) {
@@ -7931,8 +8596,13 @@ function _b5WmFit(img) {
       var fx = row.querySelectorAll('.fx-fit');
       for (var i = 0; i < fx.length; i++) fx[i].__fxKey = null;
       if (typeof _fidsSchedulePairPass === 'function') _fidsSchedulePairPass();
+      return true;
     }
   } catch (e) {}
+  return false;
+}
+function _b5WmFit(img) {
+  try { _b5RowFit(img && img.closest('.b5-row')); } catch (e) {}
 }
 try { if (typeof window !== 'undefined') { window._b5WmFail = _b5WmFail; window._b5WmFit = _b5WmFit; } } catch (e) {}
 // The strip keeps the later flights that fit whole, and drops the rest whole.
@@ -7954,7 +8624,7 @@ function _b5AskWx(view, iata) {
     if (typeof TOMORROW_WX === 'undefined' || typeof fetchTomorrowWeather !== 'function') return;
     var have = TOMORROW_WX[iata];
     if (have && have.current && (Date.now() - (have.ts || 0)) < TOMORROW_TTL) return;
-    if (typeof COORDS === 'undefined' || !COORDS[iata]) return;
+    if (!_placeLatLon(iata)) return;
     if (view._b5WxAt && Date.now() - view._b5WxAt < 300000) return;
     view._b5WxAt = Date.now();
     fetchTomorrowWeather(iata).then(function (r) {
@@ -8003,9 +8673,18 @@ function _b5Render(view, iata, now) {
   view.innerHTML = _b5Html(c);
   if (!view._b5Tick) view._b5Tick = setInterval(function () { try { _b5Turn(view); } catch (e) {} }, BIDS5_PAGE_MS);
   _b5StripFit(view);
-  // a wordmark already in the cache has its size now: fitted at once, the
-  // rest as each one loads (_b5WmFit, onload)
-  try { var wms = view.querySelectorAll('.b5-wm img'); for (var wi = 0; wi < wms.length; wi++) if (wms[wi].complete && wms[wi].naturalWidth) _b5WmFit(wms[wi]); } catch (eW) {}
+  // v24188 — every line is fitted now, before any of its pictures has loaded:
+  // the emblem (_b5EmbBox) and each cut of the lettering (_b5BoxAttr) have the
+  // shape of their files, so the line already measures at its final width and
+  // --b5-k is right in the first frame. A line with the name typed, where the
+  // carrier has no lettering, is fitted the same way: a long name takes the
+  // line down with it, so the flight number never runs over the time beside
+  // it (the fit of the name alone tested its own right edge only, and left the
+  // flight number over the time). It used to wait for each lettering to
+  // load (only one already in the cache was fitted here), so the line was first
+  // drawn too wide and then taken down. The load still fits its line again
+  // (_b5WmFit, onload): the backstop for a file the table does not hold.
+  try { var b5rows = view.querySelectorAll('.b5-row'); for (var ri = 0; ri < b5rows.length; ri++) _b5RowFit(b5rows[ri]); } catch (eW) {}
   _b5AskWx(view, iata);
   if (!view._b5Resize) {
     view._b5Resize = true;
@@ -8542,16 +9221,22 @@ function _fidsNoStatusClip(tbl) {
   // an English '12:07 PM' read '12:07 PM…'. These columns step down
   // TOGETHER, one pixel at a time, until every cell fits, so the rows keep
   // one size; a code or a time cut short is a wrong one.
+  // v24198 — and the scheduled and the revised times step as ONE column:
+  // every time on the board steps from the smallest size any of them has,
+  // so a cut time never leaves two rows, or the two columns, at two sizes
+  // (the fit pass gives them one size too: FIDS_FIT_RULES, group).
   try {
-    ['td-flight', 'td-time', 'td-time-rev', 'td-gate'].forEach(function (c) {
-      var tds = Array.prototype.slice.call(tbl.querySelectorAll('tbody td.' + c));
+    [['td-flight'], ['td-time', 'td-time-rev'], ['td-gate']].forEach(function (cls) {
+      var tds = Array.prototype.slice.call(tbl.querySelectorAll(cls.map(function (c) { return 'tbody td.' + c; }).join(', ')));
       if (!tds.length) return;
+      var one = cls.length > 1;
       var over = function () { return tds.some(function (td) { return td.scrollWidth > td.clientWidth + 1; }); };
       var guard = 26;
       while (guard-- > 0 && over()) {
-        var smaller = false;
+        var smaller = false, low = Infinity;
+        if (one) tds.forEach(function (td) { low = Math.min(low, parseFloat(getComputedStyle(td).fontSize) || 16); });
         tds.forEach(function (td) {
-          var f = parseFloat(getComputedStyle(td).fontSize) || 16;
+          var f = one ? low : (parseFloat(getComputedStyle(td).fontSize) || 16);
           if (f > 9) { td.style.setProperty('font-size', (f - 1) + 'px', 'important'); smaller = true; }
         });
         if (!smaller) break;
@@ -8598,10 +9283,11 @@ async function _gateNumbersPoll() {
         var _lpEnd = window._gateInboundLivePos;
         if (_lpEnd && (_gateRawLanded(inb) || _gateLegGone(inb)) && (!_lpEnd.fl || _lpEnd.fl === flt)) {
           window._gateInboundLivePos = null;
-          // v24034 — and the map is redrawn from the arrival, once, rather
-          // than left showing the last airborne glide (see TOUCHDOWN above)
-          try { _stopGateMapGlide(); } catch (eSt) {}
-          window._lastMapPosKey = null; window._lastMapProgKey = null;
+          // v24034 — and the map is redrawn from the arrival, once, rather than left showing the last airborne glide (see TOUCHDOWN below; not while it follows another arrival, as there)
+          if (!(typeof _gateMapVisitRow === 'function' && _gateMapVisitRow())) {
+            try { _stopGateMapGlide(); } catch (eSt) {}
+            window._lastMapPosKey = null; window._lastMapProgKey = null;
+          }
         }
       } catch (eEnd) {}
       return;
@@ -8620,9 +9306,10 @@ async function _gateNumbersPoll() {
       var _arrDue = (inb._revTs || inb._sortTs) || 0;
       if (_arrDue && Date.now() >= _arrDue + ARR_CONFIRM_MIN * 60000) return;
     }
-    // v23915 — an inbound only the new pairing rules found (a through flight,
-    // a tail at another gate) is not this poll's to look up: the gate-match
-    // never handed it one before, and FR24 bills per row (_gateMatchIsNew).
+    // v23915 — an inbound only the new pairing rules found (a tail at another
+    // gate) is not for this poll to look up: the gate-match never handed it
+    // one before, and FR24 bills per row (_gateMatchIsNew). v24210 — a through
+    // flight at its own door no longer counts as one.
     if (inb._gateNoAdsb === true) return;
     var iata = '';
     try { iata = (document.getElementById('apSel') || {}).value || ''; } catch (e) {}
@@ -8863,7 +9550,14 @@ async function _gateNumbersPoll() {
         // 2026-10-11), while a fresh load drew it on the field. The first
         // ground fix stops the glide and lets the next map tick rebuild the
         // map as a fresh load would.
-        if (inb._liveOnGround !== true) {
+        // (Not while the map follows another arrival at this door,
+        // _gateMapVisitRow: the glide running is that aeroplane, and this
+        // ground fix, at the origin of this screen own inbound, would have
+        // stopped it on its final. The visit end redraws this screen own
+        // map anyway, _gateVisitSwitch.)
+        if (typeof _gateMapVisitRow === 'function' && _gateMapVisitRow()) {
+          // the visitor glide keeps going
+        } else if (inb._liveOnGround !== true) {
           try { _stopGateMapGlide(); } catch (eSt) {}
           window._lastMapPosKey = null; window._lastMapProgKey = null;
         }
@@ -8958,7 +9652,9 @@ async function _gateNumbersPoll() {
 function _gateNumbersPollLoop() {
   var ms = 60000;
   try { var r = Number(window._oskyRefreshS) || 0; if (r >= 10 && r < 60) ms = r * 1000; } catch (e) {}
-  setTimeout(function () { try { _gateNumbersPoll(); } catch (e) {} _gateNumbersPollLoop(); }, ms);
+  // (and the positions of another arrival landing at this door, at most once
+  // a minute, only where the apron is on: _gateVisitPoll)
+  setTimeout(function () { try { _gateNumbersPoll(); } catch (e) {} try { _gateVisitPoll(); } catch (eV) {} _gateNumbersPollLoop(); }, ms);
 }
 try { setTimeout(_gateNumbersPoll, 2000); _gateNumbersPollLoop(); } catch (e) {}
 // MAP TICK — re-evaluates the gate map every 10 s against the latest state
@@ -8996,12 +9692,24 @@ try {
             var _mwLL = window._gatePlaneMk.getLatLng();
             var _mwKey = _mwLL.lat.toFixed(5) + ',' + _mwLL.lng.toFixed(5);
             var _mwPrev = window._gateMarkerMotion || null;
-            var _mwOnG = !!(window._gateInboundLivePos && window._gateInboundLivePos.onGround === true)
+            // While the map follows another arrival at this door
+            // (_gateMapVisitRow), only that aeroplane says it is on the
+            // ground: its taxi, its own answer, the glide lines below. The
+            // numbers of this screen own aeroplane (its inbound standing at
+            // its origin, say) never hold a frozen visitor marker.
+            var _mwVr = (typeof _gateMapVisitRow === 'function') ? _gateMapVisitRow() : null;
+            var _mwVl = (_mwVr && typeof _gateMapVisitLive === 'function') ? _gateMapVisitLive() : null;
+            var _mwOwnG = !_mwVr && (!!(window._gateInboundLivePos && window._gateInboundLivePos.onGround === true)
                       || !!(window._gateInbound && window._gateInbound._liveOnGround === true)
+                      || !!(typeof _gateTaxiMine === 'function' && _gateTaxiMine())   // v24105 — taxiing, or at its stand
+                      );
+            var _mwOnG = _mwOwnG
+                      // another arrival this door follows: its taxi, running or at its stand, or its own answer on the ground
+                      || !!(_mwVr && typeof _gateTaxi !== 'undefined' && _gateTaxi.on && _gateTaxi.fl === String(_mwVr.flight || ''))
+                      || !!(_mwVl && _mwVl.onGround === true)
                       // v23915 — a marker held still on purpose is not wedged: the
                       // glide stops dead-reckoning 5 minutes after the last real
                       // fix (_GLIDE_DR_MAX_MS) and waits for the next one.
-                      || !!(typeof _gateTaxiMine === 'function' && _gateTaxiMine())   // v24105 — taxiing, or at its stand
                       || !!(typeof _gateGlide !== 'undefined' && _gateGlide.fixAt > 0
                             && Date.now() - _gateGlide.fixAt > (_gateGlide.drMaxMs || _GLIDE_DR_MAX_MS))
                       // v24088 — nor one the glide holds a mile before the threshold
@@ -9099,10 +9807,12 @@ function updateDedicatedTimeOnly() {
   }
   const banClock = document.getElementById('dedicatedBannerClock');
   const bidsDate = document.getElementById('bidsBannerDate');
-  if (screenType === 'baggage') {
+  if (screenType === 'baggage' || screenType === 'traffic') {
     // BIDS banner clock matches the FIDS board
     // — shared helpers for label / dual time /
     // bilingual date, plus the analog hands.
+    // v24212 — the air traffic screen wears the same banner, so the same
+    // clock: it read 9:41AM at boot and 09:41 AM from the first tick.
     if (banClock) banClock.textContent = _ocClockTime1(now, tz);
     if (bidsDate) bidsDate.innerHTML = _ocClockDate(now, tz);
   } else {
@@ -9153,6 +9863,31 @@ function updateDedicatedTimeOnly() {
         if (_dw !== _pd.w) { _pd.w = _dw; requestGateRebuild(); }
       }
     } catch (eD) {}
+    // BD 61 - AT THE GATE COMES WHEN THE AEROPLANE STOPS. The stop note from
+    // our live data (_liveDown.st) comes on a new row of the next list, and the
+    // finished taxi changes nothing in the feed, so neither moves a gate key and
+    // the card read Landed and taxiing for minutes with the aeroplane parked.
+    // Each second the painted inbound (window._gateInbound) is looked up in the
+    // current list by its row key and asked fidsInboundOnStand again; when the
+    // answer is not the painted one (window._gatePaintedStand), one rebuild is
+    // asked for. The painted answer is updated first, so it is asked once.
+    try {
+      const _psInb = window._gateInbound;
+      if (_psInb && typeof fidsInboundOnStand === 'function') {
+        const _psK = _gateRowKey(_psInb);
+        let _ps = window._gatePaintedStand;
+        if (!_ps || _ps.k !== _psK) _ps = window._gatePaintedStand = { k: _psK, s: !!fidsInboundOnStand(_psInb) };
+        const _psFl = String(_psInb.flight || '');
+        const _psArr = (data && Array.isArray(data.arr)) ? data.arr : [];
+        let _psRow = _psInb;
+        for (let i = 0; i < _psArr.length; i++) {
+          const r = _psArr[i];
+          if (r && String(r.flight || '') === _psFl && _gateRowKey(r) === _psK) { _psRow = r; break; }
+        }
+        const _psNow = !!fidsInboundOnStand(_psRow);
+        if (_psNow !== _ps.s) { _ps.s = _psNow; requestGateRebuild(); }
+      }
+    } catch (ePs) {}
     // 2026-10-13 — THE COUNTDOWN OPENS AND CLOSES ON ITS INSTANT. "Boarding
     // will begin shortly" opens ten minutes before the boarding time the gate
     // prints and closes at it (_gateSignPhase, to the millisecond), with
@@ -9367,6 +10102,9 @@ function _destFlipStops(stops, kind, cls) {
     if (!Array.isArray(stops) || stops.length < 2) return null;
     var items = stops.map(function (s) {
       var ia = String((s && s.iata) || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+      // (v24195: four letters are an ICAO code, never cut: _icaoIata. A stop
+      // coded TNCA would flip to Tin City.)
+      if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String((s && s.iata) || '').trim())) ia = _icaoIata(s.iata);
       // Feeds that NAME a via-stop without its code (TPA name-only legs,
       // YYZ routes[] without .code) left ia = '' here — and because the
       // chip is all-or-nothing, ONE such leg hid the (XXX) chip on the
@@ -12355,6 +13093,9 @@ function _opEvRefresh(home, rows) {
 var _REGIONAL_MAX_KM = { 'PB': 1900, 'WR': 1900, 'QK': 2900, '9M': 1900 };
 function _apLatLngFor(iata) {
   var c = String(iata || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+  // (v24195: four letters are an ICAO code, never cut: _icaoIata. TNCA
+  // would measure a route from Aruba as one from Tin City.)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) c = _icaoIata(iata);
   if (!c) return null;
   try { if (typeof GATE_AP !== 'undefined' && GATE_AP[c]) return GATE_AP[c]; } catch (e) {}
   try { if (typeof AIRPORT_COORDS !== 'undefined' && AIRPORT_COORDS[c]) return AIRPORT_COORDS[c]; } catch (e) {}
@@ -12653,14 +13394,18 @@ const IATA_AIRCRAFT = {
   'DC9':'McDonnell Douglas DC-9','D9S':'McDonnell Douglas DC-9',
   'D93':'McDonnell Douglas DC-9-30','D95':'McDonnell Douglas DC-9-50',
   '787':'Boeing 787','788':'Boeing 787-8','789':'Boeing 787-9','78J':'Boeing 787-10',
-  'AT7':'ATR 72-600','CR9':'Mitsubishi CRJ-900','CR7':'Mitsubishi CRJ-700','CR2':'Bombardier CRJ-200','CR5':'Mitsubishi CRJ-550','CRJ':'Mitsubishi CRJ','CRK':'Mitsubishi CRJ-1000',
-  // v218.99.60 — Long-form CRJ keys so when API returns "Bombardier CRJ-900"
-  // (stripped to "CRJ-900" / "CRJ900"), it hits our Mitsubishi rebrand:
-  'CRJ-900':'Mitsubishi CRJ-900','CRJ900':'Mitsubishi CRJ-900',
-  'CRJ-700':'Mitsubishi CRJ-700','CRJ700':'Mitsubishi CRJ-700',
-  'CRJ-550':'Mitsubishi CRJ-550','CRJ550':'Mitsubishi CRJ-550',
-  'CRJ-1000':'Mitsubishi CRJ-1000','CRJ1000':'Mitsubishi CRJ-1000',
-  'CRJ-200':'Bombardier CRJ-200','CRJ200':'Bombardier CRJ-200',
+  // The CRJ family is named Canadair on every board, whoever built the airframe
+  // and whatever maker a feed puts in front of it (Bombardier, Mitsubishi):
+  // CRJ stands for Canadair Regional Jet, the boards use the name the family
+  // was born with, and the short maker keeps the gate caption on one row.
+  'AT7':'ATR 72-600','CR9':'Canadair CRJ-900','CR7':'Canadair CRJ-700','CR2':'Canadair CRJ-200','CR5':'Canadair CRJ-550','CRJ':'Canadair CRJ','CRK':'Canadair CRJ-1000',
+  // v218.99.60 — Long-form CRJ keys, so a feed name such as "Bombardier CRJ-900"
+  // (stripped to "CRJ-900" / "CRJ900") is named from this table too:
+  'CRJ-900':'Canadair CRJ-900','CRJ900':'Canadair CRJ-900',
+  'CRJ-700':'Canadair CRJ-700','CRJ700':'Canadair CRJ-700',
+  'CRJ-550':'Canadair CRJ-550','CRJ550':'Canadair CRJ-550',
+  'CRJ-1000':'Canadair CRJ-1000','CRJ1000':'Canadair CRJ-1000',
+  'CRJ-200':'Canadair CRJ-200','CRJ200':'Canadair CRJ-200',
   'DH4':'De Havilland Dash 8-400','DH3':'De Havilland Dash 8-300','DH8':'Dash 8','DH8C':'De Havilland Dash 8-300','DH8D':'De Havilland Dash 8-400','DH8A':'De Havilland Dash 8-100','DH8B':'De Havilland Dash 8-200','DHC':'De Havilland Dash 8','DH1':'De Havilland Dash 8-100','DHT':'DHC-6 Twin Otter','DH2':'De Havilland Dash 8-200','DHC3':'De Havilland Dash 8-300',
   'E75':'Embraer E175','E7W':'Embraer E175','E90':'Embraer E190','E95':'Embraer E195',
   'E70':'Embraer E170','E4W':'Embraer E190-E2',
@@ -12693,15 +13438,17 @@ const IATA_AIRCRAFT = {
  *   "De Havilland Dash 8-400" → "De Havilland Dash 8-400"
  *   "De Havilland Canada DHC-8-400" → "De Havilland Dash 8-400"
  *   "DHC-8-400" → "De Havilland Dash 8-400"
- *   "Bombardier CRJ-900" / "CRJ-900" → "Mitsubishi CRJ900"
- *   "Mitsubishi CRJ900"  → "Mitsubishi CRJ900"
+ *   "Bombardier CRJ-900" / "CRJ-900" → "Canadair CRJ900"
+ *   "Mitsubishi CRJ900"  → "Canadair CRJ900"
+ *   "Canadair Regional Jet 900" → "Canadair CRJ900"
  *   "Embraer E195-E2"    → "Embraer E195-E2"   (kept)
  *   "Airbus A220-300"    → "Airbus A220-300"   (kept)
  *   "Boeing 737-800"     → "Boeing 737-800"    (kept)
  *
- * Why Mitsubishi for CRJ: Bombardier sold the CRJ program to Mitsubishi
- * Heavy Industries in 2020. Modern airline boards now reference these as
- * Mitsubishi CRJ900 (etc.).
+ * Why Canadair for CRJ: CRJ stands for Canadair Regional Jet. The boards
+ * use the name the family was born with, whatever maker a feed puts in
+ * front of it (Bombardier, Mitsubishi), and the short maker keeps the gate
+ * caption on one row.
  *
  * The output line still gets white-space:nowrap + ellipsis as a safety
  * net in case any unexpected long string slips through.
@@ -12714,9 +13461,12 @@ function gateAircraftShortname(s) {
   //    "Bombardier Dash 8 Q400", "DHC-8-400", etc.
   var dashM = t.match(/(?:dash[\s-]*8|dhc[\s-]*8)[\s-]*(?:Q[\s-]*)?(\d{3})/i);
   if (dashM) return 'De Havilland Dash 8-' + dashM[1];
-  // 2. CRJ family → "Mitsubishi CRJNNN" (no hyphen, current naming)
-  var crjM = t.match(/CRJ[\s-]*(\d{3,4})/i);
-  if (crjM) return 'Mitsubishi CRJ' + crjM[1];
+  // 2. CRJ family → "Canadair CRJNNN" (no hyphen), from the CRJ token or the
+  //    long form "Canadair Regional Jet 900", whatever maker is in front.
+  //    A CRJ named with no series keeps its words and takes the Canadair name.
+  var crjM = t.match(/(?:CRJ|(?:Canadair|Bombardier)\s+(?:Regional\s+Jet|RJ))[\s-]*(\d{3,4})/i);
+  if (crjM) return 'Canadair CRJ' + crjM[1];
+  t = t.replace(/^(?:Bombardier\s+(?=CRJ|Regional\s+Jet)|Mitsubishi\s+(?=CRJ))/i, 'Canadair ');
   // 3. Other manufacturers — keep as-is (already named correctly)
   return t;
 }
@@ -12740,6 +13490,13 @@ function formatAircraft(raw) {
     const viaIcao = aircraftCodeToIata(upper);
     if (viaIcao && viaIcao !== upper && IATA_AIRCRAFT[viaIcao]) return IATA_AIRCRAFT[viaIcao];
   }
+  // 1d. The CRJ family under any maker name: "Mitsubishi CRJ900", "Bombardier
+  //     CRJ-900", "Canadair CRJ 900" and "Canadair Regional Jet 900" are one
+  //     aircraft, named from the table (Canadair CRJ-900). A series the table
+  //     does not name (CRJ-701ER, CRJ-900LR) keeps the feed wording and takes
+  //     only the Canadair name, at the end of step 6.
+  const crjM = upper.match(/(?:CRJ|(?:CANADAIR|BOMBARDIER)\s+(?:REGIONAL\s+JET|RJ))[\s-]*(\d{3,4})(?![0-9A-Z])/);
+  if (crjM && IATA_AIRCRAFT['CRJ-' + crjM[1]]) return IATA_AIRCRAFT['CRJ-' + crjM[1]];
   // 2. Strip manufacturer prefix, try the remainder as IATA
   //    "Boeing 737" → "737", "Airbus A320" → "A320"
   const stripped = upper.replace(/^(BOEING|AIRBUS|EMBRAER|BOMBARDIER|ATR|DASH|DE HAVILLAND CANADA|DE HAVILLAND)\s*/i, '').trim();
@@ -12802,10 +13559,11 @@ function formatAircraft(raw) {
   out = out.replace(/([a-z])(\d)/g, '$1 $2');
   out = out.replace(/A319-1\d{2}$/i, 'A319').replace(/A320-2\d{2}$/i, 'A320').replace(/A321-2\d{2}$/i, 'A321');
   if (/^[a-z]/.test(out)) out = out.charAt(0).toUpperCase() + out.slice(1);
-  // v218.99.60 — Mitsubishi rebrand: CRJ-700/900/550/1000 production moved
-  // to Mitsubishi Heavy Industries in 2020. CRJ-200 production ended pre-2006
-  // so stays Bombardier. Catches any remaining Bombardier CRJ strings.
-  out = out.replace(/^Bombardier\s+CRJ[\s-]*(700|900|550|1000)\b/i, function(m, n) { return 'Mitsubishi CRJ-' + n; });
+  // A CRJ still under another maker name takes the Canadair name, the model
+  // in the feed wording: Bombardier CRJ-701ER reads Canadair CRJ-701ER. CRJ
+  // stands for Canadair Regional Jet, the name the family was born with, and
+  // the short maker keeps the gate caption on one row.
+  out = out.replace(/^(?:Bombardier\s+(?=CRJ|Regional\s+Jet)|Mitsubishi\s+(?=CRJ))/i, 'Canadair ');
   return out;
 }
 
@@ -13090,6 +13848,13 @@ function aircraftCodeToIata(raw) {
   if (/^297\b/.test(s)) return '297';
 
   // ── CRJ family ──
+  // The CRJ token and its series first: the boards name the family Canadair
+  // (IATA_AIRCRAFT), and a Canadair CRJ-701ER is a CRJ-700, which the Canadair
+  // test below, reading 700, 705 or 550 only, would have called a CRJ-900.
+  if (/CRJ[\s-]*9/i.test(s)) return 'CR9';
+  if (/CRJ[\s-]*7/i.test(s)) return 'CR7';
+  if (/CRJ[\s-]*2/i.test(s)) return 'CR2';
+  if (/CRJ[\s-]*1000/i.test(s)) return 'CRK';
   // Some feeds spell it "Canadair Regional Jet 700/900" with NO "CRJ" token,
   // which otherwise fell through to a junk 3-letter code ("CAN"). Map by series.
   if (/CANADAIR|REGIONAL\s*JET/i.test(s)) {
@@ -13098,10 +13863,6 @@ function aircraftCodeToIata(raw) {
     if (/200|100|440/.test(s)) return 'CR2';
     return 'CR9'; // 900 or unspecified Canadair RJ
   }
-  if (/CRJ[\s-]*9/i.test(s)) return 'CR9';
-  if (/CRJ[\s-]*7/i.test(s)) return 'CR7';
-  if (/CRJ[\s-]*2/i.test(s)) return 'CR2';
-  if (/CRJ[\s-]*1000/i.test(s)) return 'CRK';
 
   // ── DHC-3 (PAL uses this code for Dash 8-300) ──
   if (/DHC[\s-]*3(?:\s|$|[\s-]*O)/i.test(s)) return 'DH3';
@@ -13326,7 +14087,12 @@ function aircraftImgTag(airlineCode, equipRawOrCode, opts) {
   var src = paths[0];
   // Build a chained-fallback onerror that walks through the remaining paths
   var fbList = paths.slice(1);
-  var _imgCacheBuster = '?v=208';
+  // v24184 — 209: the Rouge A320 (AC/320r.png) was cleaned, the ragged halo its
+  // cut-out left cleared and its body made solid, so every screen fetches it again
+  // v24185 — 210: the WestJet 737-700 (WS/73G.png, WS/73W.png) and the Air Canada
+  // A220-300 (AC/223.png, C-GROV fin 101) are new supplied drawings, each sized to
+  // the old one on the shelf and cleared of the cast of its render
+  var _imgCacheBuster = '?v=210';
   var srcWithBust = src + _imgCacheBuster;
   var cls = opts.className || 'g8-aircraft-img';
   var style = opts.style || '';
@@ -13873,9 +14639,9 @@ function renderMobileGateHtml(ctx) {
 
   // Home airport (origin for a departure) + destination — cleaned of trailing "(code)" and cased
   function _cleanCity(s){
-    // (a second argument, true: the text is a name of the table of the
-    // Americas with where the place is after a comma, LONDON, KY, and
-    // keeps it: _placeNameAm)
+    // (a second argument, true: the text is a name of the table of places
+    // with where the place is after a comma, LONDON, KY, and keeps it:
+    // _placeName)
     var _keepWhere = arguments.length > 1 && arguments[1] === true;
     s = String(s || '').trim();
     // v23938 — our own labels end ' | CODE' (formatCityIata), and tc() above
@@ -13912,7 +14678,7 @@ function renderMobileGateHtml(ctx) {
   var _homeRaw = (typeof CITY !== 'undefined' && CITY[_homeIata]) ? CITY[_homeIata] : (_cityForIata(_homeIata) || _homeIata);
   var _homeCity = _cleanCity(_homeRaw) || _homeIata;
   var _destAmWhere = false;
-  try { _destAmWhere = !!destIata && typeof _placeNameAm === 'function' && /,/.test(_placeNameAm(destIata, 'en')); } catch (eAm) { _destAmWhere = false; }
+  try { _destAmWhere = !!destIata && typeof _placeName === 'function' && /,/.test(_placeName(destIata, 'en')); } catch (eAm) { _destAmWhere = false; }
   var _destCity = _cleanCity(dest, _destAmWhere) || destIata || '—';
 
   // Status as plain coloured text (no pill)
@@ -13960,8 +14726,8 @@ function renderMobileGateHtml(ctx) {
       var _fromCity = '', _fromAm = '';
       if (_fromIata && typeof CITY !== 'undefined' && CITY[_fromIata]) _fromCity = CITY[_fromIata];
       else if (_fromIata && AP[_fromIata] && AP[_fromIata].city) _fromCity = AP[_fromIata].city;
-      // (a place of the Americas that neither table names: _placeNameAm)
-      else if (_fromIata && typeof _placeNameAm === 'function' && (_fromAm = _placeNameAm(_fromIata, 'en'))) _fromCity = _fromAm;
+      // (a place that neither table names: _placeName)
+      else if (_fromIata && typeof _placeName === 'function' && (_fromAm = _placeName(_fromIata, 'en'))) _fromCity = _fromAm;
       else _fromCity = _inb.origin || '';
       _fromCity = _cleanCity(_fromCity, !!_fromAm);
       // v23962 — with the airport's name where the city has two of ours
@@ -18161,8 +18927,8 @@ function _buildV2AircraftCol(ctx, vars) {
     try {
       if (_fromIata && typeof CITY !== 'undefined' && CITY[_fromIata]) _fromCity = CITY[_fromIata];
       else if (_fromIata && typeof AP !== 'undefined' && AP[_fromIata] && AP[_fromIata].city) _fromCity = AP[_fromIata].city;
-      // (a place of the Americas that neither table names: _placeNameAm)
-      else if (_fromIata && typeof _placeNameAm === 'function' && _placeNameAm(_fromIata, 'en')) _fromCity = _placeNameAm(_fromIata, 'en');
+      // (a place that neither table names: _placeName)
+      else if (_fromIata && typeof _placeName === 'function' && _placeName(_fromIata, 'en')) _fromCity = _placeName(_fromIata, 'en');
       else _fromCity = inboundFlight.origin || '';
       if (typeof tc === 'function') _fromCity = tc(_fromCity);
       // v23962 — with the airport's name where the city has two of ours
@@ -18670,7 +19436,7 @@ function _buildV2AircraftCol(ctx, vars) {
         // to the bare code. _cityForIata does the whole chain properly.
         // (a row with no code, whose words stand in for one here, reads the
         // tables alone, as the rows do: this shelf prints it as it did before
-        // the table of the Americas was read, _placeNameAm)
+        // the table of places was read, _placeName)
         _destCityName = _cityForIata(_dIata, !locIata);
         if (typeof normalizeDisplayCity === 'function') _destCityName = normalizeDisplayCity(_destCityName, _dIata, !locIata);
         // v23962 — 'Toronto · Billy Bishop' where the city has two of ours,
@@ -19163,7 +19929,7 @@ function _buildV2MapCol(ctx, vars) {
         if (_ocFeedCity) _origCity = _ocFeedCity;
         else if (_origIata && typeof CITY !== 'undefined' && CITY[_origIata]) _origCity = CITY[_origIata];
         else if (_origIata && typeof AP !== 'undefined' && AP[_origIata] && AP[_origIata].city) _origCity = AP[_origIata].city;
-        else if (_origIata && typeof _placeNameAm === 'function' && _placeNameAm(_origIata, 'en')) _origCity = _placeNameAm(_origIata, 'en');
+        else if (_origIata && typeof _placeName === 'function' && _placeName(_origIata, 'en')) _origCity = _placeName(_origIata, 'en');
         else _origCity = _ib.origin || '';
         if (typeof tc === 'function') _origCity = tc(_origCity);
         // v23962 — the airport's name where the city has two of ours (the
@@ -19465,8 +20231,13 @@ function _buildV2MapCol(ctx, vars) {
       var _mcEvtHtml = _mcEvtStr
         ? '<span class="v2-rc-fi-evt">' + _railT(_mcEvtStr) + '</span>'
         : '';
+      // v24211 — a turn across two doors (_gateSplitDoorTurn) arrived at the
+      // door the airport filed it at, not at this one: the sentence names no
+      // gate (acArrived, the long form every language already carries).
+      var _mcSplitPick = false;
+      try { _mcSplitPick = !!(_ib && _ib._gateSplitFor && _ib._gateSplitFor === _gateRowKey(vars.currentFlight)); } catch (eSP) { _mcSplitPick = false; }
       var _mcSentKey = _mcOnStand
-        ? 'acArrivedGateShort'
+        ? (_mcSplitPick ? 'acArrived' : 'acArrivedGateShort')
         : (_mcEvtHtml ? 'acLandedTaxi' : 'acLandedTaxiNoTime');
       var _mcArrLine = _gateLbl(_mcSentKey, _frF, function (w, i2) {
         var _body = String(w).indexOf('{t}') >= 0
@@ -20364,12 +21135,14 @@ function _buildV2MapCol(ctx, vars) {
       // shrinks the line if it runs long.
       // v23168 — THE TYPE IS PRINTED UNDER ITS CURRENT NAME.
       // gateAircraftShortname() has been in this file the whole time, turning
-      // "Bombardier Dash 8 Q400" into "De Havilland Dash 8-400" and "CRJ900"
-      // into "Mitsubishi CRJ900" — the manufacturers those programmes actually
-      // belong to now. Nothing called it: it was only ever wired into the V1
-      // layout, so when V2 replaced V1 the boards quietly went back to printing
-      // the raw feed string. Retiring V1 made that orphan obvious, so it goes
-      // back to work rather than being deleted with the rest.
+      // "Bombardier Dash 8 Q400" into "De Havilland Dash 8-400", the maker the
+      // programme belongs to now, and "CRJ900" into "Canadair CRJ900": CRJ
+      // stands for Canadair Regional Jet, the name the family was born with,
+      // and the short maker keeps this caption on one row. Nothing called it:
+      // it was only ever wired into the V1 layout, so when V2 replaced V1 the
+      // boards quietly went back to printing the raw feed string. Retiring V1
+      // made that orphan obvious, so it goes back to work rather than being
+      // deleted with the rest.
       var _acModel = gateAircraftShortname(String(_equipNm || _equipCd || ''));
       // The REG is a specific airframe — its true type (ADB lookup, cached)
       // beats the scheduled equipment, which lies on swaps (MAX 8 vs the
@@ -20623,7 +21396,7 @@ function _buildV2MapCol(ctx, vars) {
         // The clip is re-rendered with cleanplate5.swift: the clouds that pass behind the removed
         // aircraft are carried through from the frames where they show, so they keep moving and keep
         // their texture (the first render's per-frame fill smeared them into a glow).
-        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24170" src="/textures/gate-sky-shelf.mp4?v=24170" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+        +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24215" src="/textures/gate-sky-shelf.mp4?v=24215" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
         +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
         +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
         +   (_acImg
@@ -20667,7 +21440,7 @@ function _buildV2MapCol(ctx, vars) {
     _aircraftBlock =
         '<div class="v2-rc-shelf v2-rc-shelf-illus"' + _acSkyDelayStyle() + '>'
       +   '<div id="gateCloudsBg"></div>'
-      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24170" src="/textures/gate-sky-shelf.mp4?v=24170" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
+      +   '<video id="gateSkyVid" autoplay muted loop playsinline aria-hidden="true" preload="auto" poster="/textures/gate-sky-model.jpg?v=24215" src="/textures/gate-sky-shelf.mp4?v=24215" onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +   '<i id="gateCloudsMid" aria-hidden="true"></i>'
       +   '<i id="gateCloudsVeil" aria-hidden="true"></i>'
       +   _fallbackHold
@@ -21330,7 +22103,7 @@ function uxgGateHtml(ctx) {
   var r3Left = '';
   var r3Right = '';
   // Check for user override message first
-  var _ovMsg = getOverrideMessage(currentFlight.flight);
+  var _ovMsg = getOverrideMessage(currentFlight.flight, currentFlight);
   // ONE BOARDING CLOCK
   // The Boarding
   // FIELD above runs through the honesty floor (can't board before the inbound
@@ -21871,7 +22644,7 @@ function uxgGateHtml(ctx) {
       _bwMid = '<span class="g8-bw-u100" aria-hidden="true"' + _u100T + '></span>'
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
-        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24170" width="212" height="161" alt="">';
+        + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24215" width="212" height="161" alt="">';
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
@@ -24210,7 +24983,10 @@ function uxgGateHtml(ctx) {
     // carrier's symbol again, so a single failed wordmark fetch put TWO
     // emblems in the banner. data-pairmode makes
     // g8LogoFail go straight to the text name instead.
-    r1LogoHtml = '<img class="g8-r1-logo" src="' + r1LogoSrc + '" alt="' + airlineName + '" style="' + _logoStyle + '" onerror="g8LogoFail(this)" data-name="' + airlineName + '" data-code="' + airlineCode + '"' + (_bannerEmblemHtml ? ' data-pairmode="1"' : '') + '>';
+    // v24188 — the img has the shape of its file before the file has loaded
+    // (_logoBoxStyle), so the alliance badge after it is never pushed along when
+    // the wordmark lands.
+    r1LogoHtml = '<img class="g8-r1-logo" src="' + r1LogoSrc + '" alt="' + airlineName + '" style="' + _logoStyle + (typeof _logoBoxStyle === 'function' ? _logoBoxStyle(r1LogoSrc) : '') + '" onerror="g8LogoFail(this)" data-name="' + airlineName + '" data-code="' + airlineCode + '"' + (_bannerEmblemHtml ? ' data-pairmode="1"' : '') + '>';
     if (_bannerEmblemHtml) {
       r1LogoHtml = '<span class="g8-r1-brandpair" style="display:inline-flex;align-items:center;gap:16px;">' + _bannerEmblemHtml + r1LogoHtml + '</span>';
     }
@@ -24361,7 +25137,7 @@ function uxgGateHtml(ctx) {
   try {
     var _apCfgTop = (typeof getAirportConfig === 'function') ? getAirportConfig(iata) : null;
     _apLogoTop = (_apCfgTop && _apCfgTop.logo && _apCfgTop.logo.url) ? _apCfgTop.logo.url : null;
-    if (!_apLogoTop) { try { _apLogoTop = localStorage.getItem('fids_airport_logo_' + iata); } catch (e) {} }
+    if (!_apLogoTop) { try { _apLogoTop = fidsDeviceValue('fids_airport_logo_' + iata); } catch (e) {} }
   } catch (e) {}
   // Original band structure (top:15%, solid frosted-white, rounded top-left),
   // with two fixes as specified:
@@ -24473,7 +25249,9 @@ function uxgGateHtml(ctx) {
     return '<img class="g8-r1-logo g8-r1-lockup" src="' + src + '" alt="' + airlineName + '"'
       + ' style="height:' + h + ' !important;max-height:100% !important;width:auto !important;max-width:100% !important;'
       + 'min-width:0 !important;object-fit:contain !important;object-position:left center !important;filter:none !important;'
-      + 'flex:0 1 auto !important;display:block !important;"'
+      + 'flex:0 1 auto !important;display:block !important;'
+      // v24188 — its shape before the file loads, as the wordmark (_logoBoxStyle)
+      + (typeof _logoBoxStyle === 'function' ? _logoBoxStyle(src) : '') + '"'
       + ' onerror="g8LogoFail(this)" data-pairmode="1" data-name="' + airlineName + '" data-code="' + airlineCode + '">';
   }
   // Flow: dark (airline + time) → white centre (airport logo) → accent (into the
@@ -24809,7 +25587,7 @@ function uxgGateHtml(ctx) {
             // tab with CSS on .g8-wrap.g8-takeover instead.
             var _tbL = ['', ''];
             _gateLbl('timeIn', false, function(w,i){ _tbL[i?1:0] = '<span class="octb-'+(i?'fr':'en')+'">'+w+' '+_e(_tbCity)+'</span>'; return ''; }, '');
-            return '<div class="g8-r1-timebox g8-r1-timebox-silk octb-wrap octb-attached" style="position:absolute;top:0;right:var(--gate-rcw, 25%);bottom:0;box-sizing:border-box;display:flex;align-items:stretch;z-index:4;">'
+            return '<div class="g8-r1-timebox g8-r1-timebox-silk octb-wrap octb-attached" style="position:absolute;top:0;right:var(--gate-rcw, 23%);bottom:0;box-sizing:border-box;display:flex;align-items:stretch;z-index:4;">'
               // v23181 — A SIMPLE CLOCK. The tab stacked four lines: 'Time in
               // <City>', the clock, 'Heure à <City>', then the date. The standing
               // request is just the time and the date, and the mockup
@@ -24845,9 +25623,9 @@ function uxgGateHtml(ctx) {
               + '</div>';
           }
           var _tbRight = _apLogoTop
-            ? 'calc(var(--gate-rcw, 25%) + var(--g8-tab-w, var(--gate-rcw, 25%)) - 54px)'
-            : 'calc(var(--gate-rcw, 25%) - 30px)';
-          return '<div class="g8-r1-timebox" style="position:absolute !important;top:0 !important;right:' + _tbRight + ' !important;bottom:0 !important;width:calc(var(--g8-tab-w, var(--gate-rcw, 25%)) + 30px) !important;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:0 26px !important;background:' + _tbBg + ' !important;transform:skewX(-24deg) !important;transform-origin:bottom right;border-radius:30px 0 0 0 !important;box-shadow:0 6px 14px rgba(0,0,0,0.16);overflow:hidden;z-index:1;">'
+            ? 'calc(var(--gate-rcw, 23%) + var(--g8-tab-w, var(--gate-rcw, 23%)) - 54px)'
+            : 'calc(var(--gate-rcw, 23%) - 30px)';
+          return '<div class="g8-r1-timebox" style="position:absolute !important;top:0 !important;right:' + _tbRight + ' !important;bottom:0 !important;width:calc(var(--g8-tab-w, var(--gate-rcw, 23%)) + 30px) !important;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:0 26px !important;background:' + _tbBg + ' !important;transform:skewX(-24deg) !important;transform-origin:bottom right;border-radius:30px 0 0 0 !important;box-shadow:0 6px 14px rgba(0,0,0,0.16);overflow:hidden;z-index:1;">'
             // v23287 — 'YHZ | 11:00PM'. The stacked 'Time | Heure'
             // caption is gone: the row now reads as the airport's local clock
             // because the airport code is standing right beside the time.
@@ -24863,7 +25641,7 @@ function uxgGateHtml(ctx) {
     // separation like a border. Flush to the right edge; the top-LEFT corner
     // is rounded and a white left border + shadow separate it from the banner
     // field. No skew, so inner spans no longer counter-skew.
-    +   '<div class="g8-r1-right" style="position:absolute !important;top:0 !important;right:0 !important;bottom:0 !important;width:var(--gate-rcw, 25%) !important;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:18px;padding:0 30px !important;clip-path:none !important;background:var(--airline-accent,#1aa) !important;border-radius:26px 0 0 0 !important;border-left:5px solid rgba(255,255,255,0.92) !important;box-shadow:-12px 0 26px rgba(0,0,0,0.32) !important;overflow:hidden;z-index:5;' + (function(){ var i = String(iata || '').toUpperCase(); var ic = /^Y/.test(i) ? ('C' + i) : (i.length === 3 ? ('K' + i) : i); return '--ap-mark:url(/logos/airports/' + ic + '-white.svg);'; })() + '">'
+    +   '<div class="g8-r1-right" style="position:absolute !important;top:0 !important;right:0 !important;bottom:0 !important;width:var(--gate-rcw, 23%) !important;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:18px;padding:0 30px !important;clip-path:none !important;background:var(--airline-accent,#1aa) !important;border-radius:26px 0 0 0 !important;border-left:5px solid rgba(255,255,255,0.92) !important;box-shadow:-12px 0 26px rgba(0,0,0,0.32) !important;overflow:hidden;z-index:5;' + (function(){ var i = String(iata || '').toUpperCase(); var ic = /^Y/.test(i) ? ('C' + i) : (i.length === 3 ? ('K' + i) : i); return '--ap-mark:url(/logos/airports/' + ic + '-white.svg);'; })() + '">'
     +     (function () {
             // Airport identity ahead of the gate number
             //
@@ -24970,7 +25748,7 @@ function uxgGateHtml(ctx) {
               var _cfg = (typeof getAirportConfig === 'function') ? getAirportConfig(iata) : null;
               var u = (_cfg && _cfg.logo && _cfg.logo.url) ? _cfg.logo.url : null;
               if (!u) {
-                try { u = localStorage.getItem('fids_airport_logo_' + iata); } catch(e) {}
+                try { u = fidsDeviceValue('fids_airport_logo_' + iata); } catch(e) {}
               }
               if (u) {
                 // Logo present: render image, hide text fallback. If the image fails to
@@ -26122,7 +26900,7 @@ function gateAutofit(root) {
         // Below that the v23904 steps take over, with one change: an operator's
         // mark comes down WITH the model, keeping its proportion, because a
         // wordmark the row cannot hold leaves the model no room at all (Jazz
-        // beside 'Mitsubishi CRJ900' cut it to 'Mitsubishi CR' on v23924).
+        // beside a CRJ900 cut its name to the maker and CR on v23924).
         // The mark is never set smaller than the model's own type (a carrier's
         // mark is never smaller than the text beside it). A model holds at
         // 1.25x its label on one line; with a registration it may take the
@@ -27580,7 +28358,7 @@ function _fidsRowInk(root) {
 //     the WCAG 2.2 floor for a graphic that must be made out, SC 1.4.11) the
 //     white set would vanish and the row calls for the colour set, whatever
 //     its text is inked: every ground lighter than a relative luminance of
-//     0.30 (both yellow Delayed stripes, orange Final call, every light or
+//     0.30 (the yellow of a Delayed row, orange Final call, every light or
 //     mid-light row, an airline's yellow, orange, lime or teal);
 //  2. otherwise the side the row's ink took: where the temperature beside the
 //     icon is darker than the ground (the board judged the ground light) the
@@ -28274,6 +29052,14 @@ function boardAutofit(full) {
       document.querySelectorAll('#fidsTable .fids-airline-wordmark').forEach(function (img) {
         if (!img.naturalWidth || !img.naturalHeight) return;
         var slot = img.closest('.fids-airline-wordmark-slot'); if (!slot) return;
+        // v24186 — undo this backstop own earlier cap first: it only ever shrank,
+        // so a mark capped against a narrower column (before the stretch, or on a
+        // smaller tier) stayed small until the rows were rebuilt
+        if (img.dataset.wmCap) {
+          img.style.removeProperty('height');
+          img.style.removeProperty('max-height');
+          delete img.dataset.wmCap;
+        }
         var scs = getComputedStyle(slot);
         var availW = slot.clientWidth - (parseFloat(scs.paddingLeft) || 0) - (parseFloat(scs.paddingRight) || 0);
         if (availW < 20) return;
@@ -28281,6 +29067,7 @@ function boardAutofit(full) {
         if (img.clientHeight > maxH) {
           img.style.setProperty('height', maxH + 'px', 'important');
           img.style.setProperty('max-height', maxH + 'px', 'important');
+          img.dataset.wmCap = '1';
         }
       });
     } catch (e) {}
@@ -28861,7 +29648,7 @@ function _autoBandPalette(ap, _tries) {
     // rather than concluding the airport has none.
     var cfg = (typeof getAirportConfig === 'function') ? getAirportConfig(ap) : null;
     var logo = (cfg && cfg.logo && cfg.logo.url) ? cfg.logo.url : '';
-    if (!logo) { try { logo = localStorage.getItem('fids_airport_logo_' + ap) || ''; } catch (e) {} }
+    if (!logo) { try { logo = fidsDeviceValue('fids_airport_logo_' + ap) || ''; } catch (e) {} }
     if (!logo) {
       var t = _tries || 0;
       if (t < 12) { setTimeout(function () { _autoBandPalette(ap, t + 1); }, 700); return; }
@@ -29533,6 +30320,8 @@ function _bannerSeasonKeeper() {
 try { _ocEvery(_bannerSeasonKeeper, 60000); } catch (e) {}
 
 function renderDedicatedScreen() {
+  // The air traffic screen has no gate or belt view of its own here.
+  if (screenType === 'traffic') return;
   if (screenType === 'gate') {
     document.body.classList.add('uxg-gate-mode');
     // Also here, not only on the switch above: a board loaded straight into
@@ -29768,8 +30557,8 @@ const gView = document.getElementById('gateView');
       const _gmAp = String(window._gateIata || iata || '').toUpperCase();
       const _gateMatchFallback = _gateInboundForDeparture(currentFlight, _gateVal,
         _gateArrsSeen(_gateFeedRows('arr'), _gmAp, Date.now()), _gateDepsSeen(_gateFeedRows('dep'), _gmAp, Date.now()));
-      // An inbound the pre-v23915 gate-match could not have found (a through
-      // flight, a tail at another gate) is never looked up on FR24 (_gateMatchIsNew).
+      // An inbound at another door (a tail at another gate) is never looked up
+      // on FR24 (_gateMatchIsNew). v24210 — a through flight at its own door is.
       try { if (_gateMatchFallback) _gateMatchFallback._gateNoAdsb = _gateMatchIsNew(_gateMatchFallback, currentFlight, _gateVal); } catch (eNA) {}
       // v24130 — THE ARRIVAL AT THE DOOR WHEN THE PAIRING NAMES NONE. A
       // departure can have no inbound the rules will pair (another family at
@@ -29809,7 +30598,7 @@ const gView = document.getElementById('gateView');
       // recent arrival at this gate, which is fine for showing that something
       // is inbound — but it was also supplying the aircraft IDENTITY, and the
       // two are unrelated. Measured on that gate: the departure AC7995 carries
-      // _aircraft 'Mitsubishi CRJ-900' / CR9, while the gate-matched arrival
+      // a CRJ-900 (_aircraftCode CR9), while the gate-matched arrival
       // AC7992 is reg C-FUJA, which ADS-B confirms is an E75S flown as
       // JZA7992 — genuinely a Jazz E175. The panel showed AC7995 in its header
       // and that other aeroplane's type and operator underneath.
@@ -30224,6 +31013,13 @@ const gView = document.getElementById('gateView');
             if (typeof window._ocEvery === 'function') window._ocEvery(window._alignGateWm, 2000);
             else setInterval(window._alignGateWm, 2000);
           }
+          // v24188 — AND AT ONCE, IN THE TASK THAT DREW THE GATE. Until its first write
+          // the time tab and the gate tab stood on the fallback of --gate-rcw, and moved
+          // to the measured column 60 ms later, on screen whenever that first paint was
+          // in view: both tabs, with the airport mark in the time tab, jumped right by
+          // about 2% of the band. The read here lays the new gate out and the write lands
+          // before it is painted. The two timers stay, for a layout that settles later.
+          window._alignGateWm();
           setTimeout(window._alignGateWm, 60);
           setTimeout(window._alignGateWm, 600);
         } catch (e) {}
@@ -30634,7 +31430,7 @@ const gView = document.getElementById('gateView');
   if (typeof updateOverrideBtn === 'function') updateOverrideBtn();
 
       // Fetch Tomorrow.io weather for destination
-      if (!TOMORROW_WX[locIata] && COORDS[locIata]) {
+      if (!TOMORROW_WX[locIata] && _placeLatLon(locIata)) {
         fetchTomorrowWeather(locIata).then(() => { dedicatedRenderKey = ''; });
       }
 
@@ -31151,7 +31947,7 @@ const gView = document.getElementById('gateView');
           + '<div style="font-size:15px;font-weight:600;color:rgba(255,255,255,0.6);">' + tioLabel(localTio.current.code) + '</div>'
           + '</div></div>';
       }
-      if (!localTio && COORDS[iata]) fetchTomorrowWeather(iata);
+      if (!localTio && _placeLatLon(iata)) fetchTomorrowWeather(iata);
       // v23998 — with the departures feed down, the empty gate does not say
       // "Awaiting Next Flight": it says the live data is unavailable.
       const _gateFeedDown = _fidsFeedDownInView(iata, 'dep');
@@ -31172,11 +31968,11 @@ const gView = document.getElementById('gateView');
             </div>
             <div style="flex:1;"></div>
             ${emptyWxHtml ? '<div style="align-self:flex-start;margin-bottom:clamp(8px,2vw,20px);">' + emptyWxHtml + '</div>' : ''}
-            <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;">
-              <div>
+            <div class="ffn-foot" style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;">
+              <div class="ffn-foot-name">
                 <div style="font-size:max(var(--fx-floor,12px),clamp(11px,1.5vw,16px));font-weight:700;color:rgba(255,255,255,0.35);letter-spacing:3px;">${apName}</div>
               </div>
-              <div style="text-align:right;">
+              <div class="ffn-foot-clock" style="text-align:right;">
                 <div id="dedicatedEmptyTime" style="font-size:clamp(36px,9vw,72px);font-weight:900;color:#fff;font-variant-numeric:tabular-nums;line-height:1;text-shadow:0 4px 20px rgba(0,0,0,0.4);">${timeStr}</div>
                 ${_gateFeedDown ? `<div class="ffn-inview ffn-inview--gate" role="status">${_gateFeedDown}</div>` : `<div${_screenLangAttrs()} style="font-size:max(var(--fx-floor,12px),clamp(12px,2vw,20px));font-weight:700;color:rgba(255,255,255,0.25);letter-spacing:clamp(1px,0.3vw,3px);margin-top:8px;">${TL('awaitingNextFlight')}</div>`}
               </div>
@@ -31227,8 +32023,7 @@ const gView = document.getElementById('gateView');
     let _bidsHidePrefix = false;
     let _bidsEmblemOnly = false;
     try {
-      const _stored = localStorage.getItem('fids_customize_' + iata);
-      const _p = _stored ? JSON.parse(_stored) : null;
+      const _p = fidsDeviceLook(iata);   // v24200 — the device copy only while signed in
       const _cfg = (typeof getAirportConfig === 'function') ? getAirportConfig(iata) : null;
       if (_p && Object.prototype.hasOwnProperty.call(_p, 'hideAirlinePrefix')) _bidsHidePrefix = (_p.hideAirlinePrefix === true);
       else if (_cfg && Object.prototype.hasOwnProperty.call(_cfg, 'hideAirlinePrefix')) _bidsHidePrefix = (_cfg.hideAirlinePrefix === true);
@@ -31506,7 +32301,7 @@ const gView = document.getElementById('gateView');
              theme (including custom) styles it exactly like the board. -->
         ${(function () {
           var _lg = '';
-          try { _lg = window._fidsResolvedAirportLogo || localStorage.getItem('fids_airport_logo_' + iata) || ''; } catch (e) {}
+          try { _lg = window._fidsResolvedAirportLogo || fidsDeviceValue('fids_airport_logo_' + iata) || ''; } catch (e) {}
           // Clock matches the GATE exactly
           // : the time over
           // the bilingual date, via the shared helpers.
@@ -32350,8 +33145,8 @@ try { if (typeof window !== 'undefined') window.AP = AP; } catch (e) {}
 // chain lives in one place: the curated city name, else the airport's own name
 // with the boilerplate trimmed off ('Dublin Airport' -> 'Dublin'), else the
 // code itself so a label is never empty.
-// (tablesOnly: the tables alone, as it was before the table of the Americas
-// was read here. The photo search asks so: _placeNameAm below.)
+// (tablesOnly: the tables alone, as it was before the table of places
+// was read here. The photo search asks so: _placeName below.)
 function _cityForIata(iata, tablesOnly) {
   var code = String(iata || '').toUpperCase();
   if (!code) return '';
@@ -32365,43 +33160,70 @@ function _cityForIata(iata, tablesOnly) {
         .trim() || code;
     }
   } catch (e2) {}
-  // a place of the Americas that neither table names, in English as CITY is
+  // a place that neither table names, in English as CITY is
   if (tablesOnly !== true) {
-    try { var am = (typeof _placeNameAm === 'function') ? _placeNameAm(code, 'en') : ''; if (am) return am; } catch (e3) {}
+    try { var am = (typeof _placeName === 'function') ? _placeName(code, 'en') : ''; if (am) return am; } catch (e3) {}
   }
   return code;
 }
 try { if (typeof window !== 'undefined') window._cityForIata = _cityForIata; } catch (e) {}
 
-// ── A PLACE OF THE AMERICAS THAT CITY AND CITY_FR DO NOT NAME ─────────────
+// ── A PLACE THAT CITY AND CITY_FR DO NOT NAME, ANYWHERE ───────────────────
 // A gate to Rio Hato in Panama printed Rih as its destination and To RIH on
 // its map: the code itself, because neither table names RIH. The map under
 // the rows has had a name for it since v24070 (js/earth-places.js NAME, from
-// OurAirports), with the names of 1,055 places of North, Central and South
-// America and the Caribbean that the tables do not name, and no other screen
-// could read them. Every board page now loads that file before this one, and
-// this function is the one place that reads it: the name of a code of the
-// Americas that CITY and CITY_FR do not name, in capitals as CITY writes its
-// names, or an empty string.
+// OurAirports), and v24152 let every screen read the names of the 1,055
+// places of the Americas there. Elsewhere the code was still printed: Apia
+// read Apw on the gates at Sydney, Abidjan Abj at JFK, and a gate at Orlando
+// to St. Louis Downtown (CPS), an airfield no table named at all, read CPS.
+// Since v24196 the table names every airport OurAirports gives an IATA code
+// to (6,572 places the tables do not name), and this function answers for
+// every one of them, worldwide. Every board page loads that file before this
+// one, and this function is the one place that reads it: the name of a code
+// that CITY and CITY_FR do not name, in capitals as CITY writes its names,
+// or an empty string.
 // The table gives the name itself (its label): where the name is another
 // place too, with its state, province or country after a comma, as the map
 // prints it (LONDON, KY for LOZ, the country in the language asked for);
 // where the place is a second airport of a city CITY names, the name
-// CITY_FR gives that city in French (DET is DÉTROIT on a French board).
+// CITY_FR gives that city in French (DET is DÉTROIT on a French board, BQH
+// LONDRES).
 // It is read last, after CITY, CITY_FR and AP: by airportCityNameSafe_v21877
 // in the language asked for, by _cityForIata in English as CITY is, and by
 // the few lines that read CITY directly to print a place (the feed mapper,
 // the inbound lines of the gate, the gate map, the weather card, the ads).
 // NOTHING IS COPIED INTO CITY. The name indexes that find the code of a row
 // with no code, the reading of a last word as a code, the photo search and
-// the weather query read the tables alone, as before; a page that has not
-// loaded the file prints as before; and a place outside the Americas is
-// never answered here, so it prints as before too.
+// the weather query read the tables alone, as before; and a page that has
+// not loaded the file prints as before.
+// THE FEED WORDS, LAST. A code no table names at all (one OurAirports gives
+// no airport, a city code, a railway station or a new airport) takes the
+// place the feed row itself gave it, in the airport name it sent with its
+// code: the longest run of its first words that names a place the tables
+// already name for another code (CITY, CITY_FR, the table of places), read
+// as the tables are, without accents, case, punctuation or St and Saint
+// (New York for New York JFK, Tulum for Tulum Intl, Alexandria for
+// ALEXANDRIA INTL, Abidjan for Abidjan Felix Houphouet-Boigny). Words that
+// name no such place are left alone, so an airport named for a person
+// never prints as a place (Queen Alia, Benazir Bhutto, Wiley Post, Bob
+// Hope), nor do the short forms of the airport words the feeds send (Intl,
+// Fld, Natl and their kin): those are no place. Never a code (ISL, in
+// capitals), never a word of an airport (Field, Base, AFB, Heliport ...),
+// never a list (a comma, a slash). Noted as the feed mapper reads the row
+// (_placeFeedName), for a code the feed sent in its IATA field and never
+// one cut from an ICAO code.
+// A CARD WHOSE SCAN CODE OPENS THE PHONE APP NAMES A CODE BY THE TABLES
+// ALONE. The hotel card (js/hotel-list-card.js) asks with noFeed, the third
+// argument here and the fourth of airportCityNameSafe_v21877: its scan code
+// opens the phone app, which names a code by its own tables and the table
+// of places and never sees the words of a feed row, so a card named from
+// those words alone opened nothing there (Hotels in Ottawa for XDS, sent as
+// Ottawa Train Station). The rows and the gate keep the words.
 // A CODE THE FEED NEVER SENT takes no name here. The feed mapper reads a row
 // with no IATA code by the last three letters of its ICAO code, which
 // outside the United States and Canada is often the code of another place
 // (Belgrade, LYBE, reads YBE, Uranium City; Geneva, LSGG, reads SGG,
-// Sermiligaaq). Such a code is noted (_placeAmCut) and prints as it did
+// Sermiligaaq). Such a code is noted (_placeCut) and prints as it did
 // before.
 // A CODE THE FEED HAS ITSELF SENT OUTRANKS THAT NOTE. The note alone lasted
 // as long as the page, and a page lives for weeks: one row with CYHI and no
@@ -32418,24 +33240,74 @@ try { if (typeof window !== 'undefined') window._cityForIata = _cityForIata; } c
 // WHERE NO NAME OF A COUNTRY CAN BE HAD (a browser with no
 // Intl.DisplayNames) the name prints bare, never with the two letters of
 // the country: the table decides (label).
-// (tests/americas-airport-names.test.js, tests/earth-places.test.js; the
-// list of them all: docs/airport-names-americas.md)
-var _PLACE_AM_CUT = {}, _PLACE_AM_SENT = {};
-function _placeAmCut(code, sent) {
+// (tests/airport-names.test.js, tests/airport-names-guard.test.js,
+// tests/earth-places.test.js; the list of them all: docs/airport-names.md)
+var _PLACE_CUT = {}, _PLACE_SENT = {}, _PLACE_FEED = {};
+function _placeCut(code, sent) {
   var c = String(code || '').toUpperCase();
-  if (/^[A-Z]{3}$/.test(c)) (sent === true ? _PLACE_AM_SENT : _PLACE_AM_CUT)[c] = true;
+  if (/^[A-Z]{3}$/.test(c)) (sent === true ? _PLACE_SENT : _PLACE_CUT)[c] = true;
 }
-function _placeNameAm(code, langOverride) {
+// a name as the tables are compared: no accents, case, apostrophes or
+// other punctuation, and St for Saint
+function _placeFold(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u0027\u2019\u02bc]/g, '')
+    .toUpperCase().replace(/[^A-Z0-9]+/g, ' ').replace(/\b(SAINTE?|STE?)\b/g, 'ST').trim();
+}
+// the places CITY, CITY_FR and the names of the table of places (names,
+// handed in by _placeName, the one reader of that table) name, folded
+var _PLACE_KNOWN = null, _PLACE_KNOWN_OF = null;
+function _placeKnown(k, names) {
+  if (!_PLACE_KNOWN || _PLACE_KNOWN_OF !== names) {
+    var o = {};
+    [CITY, CITY_FR, names || {}].forEach(function (t) { Object.keys(t).forEach(function (c) { var f = _placeFold(t[c]); if (f) o[f] = true; }); });
+    _PLACE_KNOWN = o; _PLACE_KNOWN_OF = names;
+  }
+  return Object.prototype.hasOwnProperty.call(_PLACE_KNOWN, k);
+}
+// the place in the airport name a feed sent with a code, or an empty string
+function _placeFeedWords(words, names) {
+  var s = String(words || '').replace(/\s+/g, ' ').trim();
+  if (!s || s.length > 80 || /[,\/\\;|()]/.test(s) || /^[A-Z]{2,4}$/.test(s)) return '';
+  var w = s.split(' ');
+  for (var k = Math.min(w.length, 6); k >= 1; k--) {
+    var run = w.slice(0, k).join(' ').replace(/[.\u2019\u0027-]+$/, '');
+    if (run.length < 3 || run.length > 40 || /^[A-Z]{2,4}$/.test(run)) continue;
+    if (!/^[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u017e][A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u017e .\u2019\u0027-]*$/.test(run)) continue;
+    if (/\b(?:Airport|Airfield|Aerodrome|Airstrip|Arpt|Intl|International|Regional|Municipal|Field|Base|AFB|Heliport|Helipad|Seaplane|Terminal|Station)\b/i.test(run)) continue;
+    if (_placeKnown(_placeFold(run), names)) return run;
+  }
+  return '';
+}
+// (the words are kept as the feed sent them, the first four kinds of them
+// for a code, and read when a name is asked: the first that names a place)
+function _placeFeedName(code, words) {
+  var c = String(code || '').toUpperCase(), w = String(words || '').trim();
+  if (!/^[A-Z]{3}$/.test(c) || !w) return;
+  var a = Object.prototype.hasOwnProperty.call(_PLACE_FEED, c) ? _PLACE_FEED[c] : (_PLACE_FEED[c] = []);
+  if (a.length < 4 && a.indexOf(w) < 0) a.push(w);
+}
+function _placeName(code, langOverride, noFeed) {
   var c = String(code || '').toUpperCase();
-  if (!/^[A-Z]{3}$/.test(c) || (_PLACE_AM_CUT[c] === true && _PLACE_AM_SENT[c] !== true)) return '';
+  if (!/^[A-Z]{3}$/.test(c) || (_PLACE_CUT[c] === true && _PLACE_SENT[c] !== true)) return '';
   try {
     var P = (typeof window !== 'undefined') ? window.FIDS_EARTH_PLACES : null;
     if (!P || typeof P.label !== 'function') return '';
     if ((typeof CITY !== 'undefined' && CITY[c]) || (typeof CITY_FR !== 'undefined' && CITY_FR[c])) return '';
     var lg = langOverride || (typeof getLang === 'function' ? getLang() : (typeof lang !== 'undefined' ? lang : 'en'));
+    // (v24196: the code the boards print for one of their own airports, MET
+    // for YHU, host-airport.js, is that airport; OurAirports gives MET to
+    // Moreton in Queensland, which the table does not name for that reason)
+    var real = (typeof _realIata === 'function') ? String(_realIata(c)).toUpperCase() : c;
+    if (real !== c && typeof CITY !== 'undefined' && CITY[real]) return String(airportCityNameSafe_v21877(real, lg) || CITY[real]).toUpperCase();
     var n = P.label(c, lg,
       function (city, l) { return (typeof airportCityNameSafe_v21877 === 'function') ? airportCityNameSafe_v21877(city, l) : ''; },
       function (cc, l) { return new Intl.DisplayNames([BoardStrings.intl(l)], { type: 'region' }).of(cc) || ''; });
+    if (!n && noFeed !== true && Object.prototype.hasOwnProperty.call(_PLACE_FEED, c)) {
+      for (var fi = 0; fi < _PLACE_FEED[c].length && !n; fi++) {
+        n = _placeFeedWords(_PLACE_FEED[c][fi], P.NAME);
+        if (n && n.replace(/[^A-Za-z]/g, '').toUpperCase() === c) n = '';
+      }
+    }
     return n ? String(n).toUpperCase() : '';
   } catch (e) { return ''; }
 }
@@ -34871,6 +35743,8 @@ const COORDS = {
   //    fetchTomorrowWeather bails on one thing and one thing only —
   //    `if (!COORDS[iata]) return null` — so a missing lat/lon is the whole
   //    blocker, and a missing AP.tz only affects which HOUR gets picked.
+  //    (That check is now _placeLatLon: a position in any of the four tables
+  //    of positions will do, not in this one alone.)
   //
   //    Enumerated off the live Dublin board rather than guessed: of its 92
   //    destinations, 81 already had coordinates and these eleven did not.
@@ -34962,6 +35836,9 @@ function _flightWxCodes(f) {
     if (f && Array.isArray(f._stops)) {
       f._stops.forEach(function (s) {
         var ia = String((s && s.iata) || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+        // (v24195: four letters are an ICAO code, never cut: _icaoIata. A
+        // stop coded TNCA would ask for the weather of Tin City.)
+        if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String((s && s.iata) || '').trim())) ia = _icaoIata(s.iata);
         if (!ia && typeof _iataFromCityName === 'function') ia = _iataFromCityName((s && s.city) || '');
         if (ia) out.push(ia);
       });
@@ -35074,10 +35951,88 @@ function tioLabel(weatherCode) {
 // carry advertising, so those routes are gone (workers/fids-proxy.js).
 // The body is MET's forecast in the field names the boards already read.
 // MET publishes no visibility; a surface that has none omits it.
+//
+// ── THE WEATHER OF EVERY PLACE THE BOARD CAN PLACE ─────────────────────────
+// A row to St. Thomas, Tortola, Guayaquil or Anguilla printed the place by
+// name and a dash where its weather goes. The weather read ONE table of
+// positions, COORDS, and a place can stand in any of four: COORDS (this
+// file), AIRPORT_COORDS (js/airport-coords.js), GATE_AP (the gate map, this
+// file) and AT of js/earth-places.js (OurAirports: the places no other table
+// holds). Of the places CITY names, 63 stood in GATE_AP alone and 26 in AT
+// alone; so did every one of the 3,193 places only earth-places.js names.
+// 3,282 of the 5,677 places the boards had a name for were never asked for.
+// (Since v24196 that file names every airport OurAirports gives an IATA
+// code, 6,572 places the tables do not name, and each of them is asked for:
+// 9,056 places with a name, 9,053 of them with a position.)
+//
+// _placeLatLon(code) is the one lookup, and every question the weather asks
+// goes through it: the reading (_fetchMetWx), each check in front of it (the
+// rows, the gate, the belt sign, the example board, the test flight), the
+// week and the sun of the weather card, its arrival hour and its season.
+// It answers [lat, lon], or null.
+//   THE ORDER IS FIXED: COORDS, then AIRPORT_COORDS, then GATE_AP, then AT.
+//   COORDS stays first: COORDS and GATE_AP differ in the second decimal for
+//   83 airports, and the site worker keeps one reading per position rounded
+//   to two decimals. A place asked at two positions is two calls upstream,
+//   and can be two temperatures on two screens.
+//   GATE_AP IS READ AS THIS FILE WROTE IT (_GATE_AP_OWN, taken beside the
+//   table): the gate map adds to GATE_AP while it runs, from the airports
+//   this browser has looked up before, and a position that depends on what
+//   one screen has kept is again a second position for the same place.
+//   ONLY ONE CODE OF THREE CHARACTERS IS A PLACE. Feeds have sent a
+//   four-letter code and two codes in one field; those have no position, and
+//   nothing is asked for them.
+//   A CODE THE FEED NEVER SENT IS NOT A PLACE EITHER, unless CITY names it.
+//   The feed mapper reads a row with no IATA code by the last three letters
+//   of its ICAO code, which outside the United States and Canada is often
+//   the code of another place (Belgrade, LYBE, reads YBE, Uranium City). The
+//   names already refuse such a code (_placeCut, _placeName): the row
+//   prints the words of the feed. With AT read here, that row printed
+//   Belgrade and the temperature of Uranium City, and so did the gate, the
+//   weather card and the sun on the icon. So a code that was cut and never
+//   sent has no position, by the same two notes the names read
+//   (_PLACE_CUT, _PLACE_SENT). Where CITY names the code the row
+//   prints that name, and its weather is the weather of the place printed,
+//   as it always was: every position outside AT is of a place CITY names.
+//   What is left is what is left for the names: on a page whose feed has
+//   sent YBE itself, a Belgrade row cut to YBE reads the YBE weather.
+//   THREE PLACES HAVE A NAME AND NO POSITION, and so no weather: El Borma
+//   (EBM), on purpose, whose code once stood on Pamplona in the gate table;
+//   and KUB and KRV, Seria in Brunei and Kimwarer in Kenya, left off the map
+//   since v24070, when the country table of this file put them in Korea and
+//   Russia and a position was a guess either way. That table agrees with
+//   OurAirports since v24196 (_IATA_CC_GROUPS); their positions have not
+//   been read since. js/earth-places.js names them and leaves them out of
+//   AT, and the weather of a guess is the weather of another place. The row
+//   prints the name and the dash it prints for any place with no reading.
+//   The test names the three, and no fourth may join them.
+// It reads tables only. The gate map network lookup (_fetchAirportCoords) is
+// never part of it.
+// tests/weather-every-place.test.js asks for every place with a name, and
+// holds the order.
+function _placeLatLon(code) {
+  var c = String(code == null ? '' : code).toUpperCase();
+  if (!/^[A-Z0-9]{3}$/.test(c)) return null;
+  var has = Object.prototype.hasOwnProperty, tables = [];
+  try { if (_PLACE_CUT[c] === true && _PLACE_SENT[c] !== true && !has.call(CITY, c)) return null; } catch (eC) {}
+  try { tables.push(COORDS); } catch (e0) {}
+  try { tables.push(window.AIRPORT_COORDS); } catch (e1) {}
+  try { tables.push(_GATE_AP_OWN); } catch (e2) {}
+  try { var P = window.FIDS_EARTH_PLACES; tables.push(P && P.AT); } catch (e3) {}
+  for (var i = 0; i < tables.length; i++) {
+    var t = tables[i], v = (t && has.call(t, c)) ? t[c] : null;
+    if (!v) continue;
+    var lat = Number(v.lat != null ? v.lat : v[0]);
+    var lon = Number(v.lon != null ? v.lon : (v.lng != null ? v.lng : v[1]));
+    if (isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return [lat, lon];
+  }
+  return null;
+}
 async function _fetchMetWx(iata) {
   try {
-    if (!COORDS[iata]) return null;
-    var lat = COORDS[iata][0], lon = COORDS[iata][1];
+    var pos = _placeLatLon(iata);
+    if (!pos) return null;
+    var lat = pos[0], lon = pos[1];
     var r = await fetch('/wxcurrent?location=' + lat + ',' + lon);
     if (!r.ok) return null;
     var d = await r.json();
@@ -35122,7 +36077,7 @@ async function _fetchMetWx(iata) {
 }
 
 async function fetchTomorrowWeather(iata) {
-  if (!COORDS[iata]) { console.warn('[WX] No coords for', iata); return null; }
+  if (!_placeLatLon(iata)) { console.warn('[WX] No coords for', iata); return null; }
   const now = Date.now();
   const cached = TOMORROW_WX[iata];
   if (cached && (now - cached.ts < TOMORROW_TTL)) return cached;
@@ -35370,10 +36325,25 @@ function tcAirline(name, code) {
   // Generic fallback: convert ALL CAPS to title case using the same tc()
   // function we already have for cities. Only do it if the input looks all-caps.
   if (name === name.toUpperCase() && /[A-Z]{3,}/.test(name)) {
+    // A NAME ONLY THE AIRPORT GAVE KEEPS ITS SHORT WORDS IN CAPITALS. mapADB
+    // stores a feed name in capitals, and the casing made Ibc Air of IBC AIR
+    // on a Miami row while the phone app printed IBC Air: its alCase keeps a
+    // word of two or three letters as written unless it is an everyday word.
+    // The same here, only for a code no table names; a name from the tables
+    // is cased exactly as before.
+    if (code && typeof AIRLINE_NAME !== 'undefined' && !AIRLINE_NAME[code]) {
+      return tc(name).replace(/[A-Za-z]+/g, function (w) {
+        var u = w.toUpperCase();
+        return (u.length >= 2 && u.length <= 3 && !_TC_AIRLINE_WORDS.test(u)) ? u : w;
+      });
+    }
     return tc(name);
   }
   return name;
 }
+// Words of two or three letters that are words, not initials (the list of
+// the phone app, app.html alCase, and a few more a name can hold).
+const _TC_AIRLINE_WORDS = /^(AIR|AER|SKY|SUN|JET|FLY|BAY|NEW|THE|AND|BIG|ONE|SEA|VIA|DEL|DE|LA|LE|EL|AL|OF|DU|DA|DI|DO|DOS|DAS|LOS|LAS|DES|LES|SAN|RED|LTD|INC|CO)$/;
 if (typeof window !== 'undefined') window.fidsTcAirline = tcAirline;
 
 
@@ -36301,16 +37271,18 @@ function _rowStateTypesName(stKey, base) {
 function _logoIsLockup(html) {
   return /data-logo-set="wordmark"/.test(String(html || ''));
 }
-// THE BELT HAS NO WIDE SLOT, SO IT DRAWS NO LOCKUP. Its mark slots are squares: the emblem
-// of the hall belt is one line of text high and 1.6 of it wide at most, its tags are squares,
-// and the tile of a belt row is a square. A lockup four times as wide as it is tall came out
-// a quarter of the height of the flight number beside it, and with the typed name taken away
-// that miniature was the only name on the line. On every belt surface the mark of such a
-// carrier is the square mark the boarding strip already draws for it, where a table names one
-// (window._gateMarkPick on the table of the strip: the WestJet leaf for WestJet Encore, whose
-// lockup is all the row has), and else the monogram, as for any carrier with no square mark.
-// A symbol the strip would only guess at by code is not taken: where it is missing the strip
-// hides it, and the belt would show an empty square. The name is typed beside it either way.
+// THE BELT HAS NO WIDE SLOT, SO IT DRAWS NO LOCKUP. Its mark slots are narrow: the emblem of
+// the hall belt is one line of text high and as wide as its picture up to 1.6 of that, its box
+// reserved from the shape of the file before the picture loads (_b5EmbBox, LOGO_ASPECT), its
+// tags are squares, and the tile of a belt row is a square. A lockup four times as wide as it
+// is tall came out a quarter of the height of the flight number beside it, and with the typed
+// name taken away that miniature was the only name on the line. On every belt surface the mark
+// of such a carrier is the square mark the boarding strip already draws for it, where a table
+// names one (window._gateMarkPick on the table of the strip: the WestJet leaf for WestJet
+// Encore, whose lockup is all the row has), and else the monogram, as for any carrier with no
+// square mark. A symbol the strip would only guess at by code is not taken: where it is missing
+// the strip hides it, and the belt would show an empty square. The name is typed beside it
+// either way.
 function _beltLogo(code, faName) {
   var logo = mkLogo(code, faName);
   if (!_logoIsLockup(logo)) return logo;
@@ -36369,6 +37341,446 @@ function wordmarkSrc(base, forceVariant) {
   // deploy mint fresh URLs, so poisoned caches self-heal.
   return logoPath(fname) + '?v=' + (typeof FIDS_BUILD_TAG !== 'undefined' ? encodeURIComponent(FIDS_BUILD_TAG) : (typeof FIDS_BUILD !== 'undefined' ? encodeURIComponent(FIDS_BUILD) : '1'));
 }
+
+// v24188 — A LOGO TAKES ITS PLACE BEFORE ITS PICTURE ARRIVES.
+//
+// Reported: on the rotation the logos move left to right as a board first
+// comes up. An img with no size of its own is no wider than nothing until its
+// file has loaded, and then as wide as the picture, so whatever stands after
+// it on the line moves along when the art lands: the lettering and the flight
+// number after the emblem of a hall line on the bags board, the flight number
+// after its lettering, the alliance badge after the wordmark of the gate band.
+// LOGO_ASPECT holds the width-to-height ratio of every file of ours those can
+// draw (the hall emblem, both cuts of the hall lettering, the wordmark slot of
+// the band), read from the file itself (scripts/logo-aspect/aspect.js says
+// which files and how), and _logoBoxStyle(src) turns it into an aspect-ratio
+// for the img, so its box has its final shape from the first frame. The value
+// is auto R: until the picture is in, the box takes R; once it is, the picture
+// keeps its own shape, which R equals (tests/logo-boxes-reserved.test.js holds
+// the two to each other). A lettering or wordmark file that is not in the
+// table, or a picture of another shape that a fallback swaps in, is sized as
+// before; a hall emblem that is not in it is a square until it loads
+// (_b5EmbBox). node scripts/logo-aspect/build.js rewrites the table after a
+// logo file, or a table that names or builds one, changes.
+// logo-aspect-table:start (written by scripts/logo-aspect/build.js from the files, never by hand)
+const LOGO_ASPECT = {
+  '/logos/airline-tiles/AAL.svg': 1,
+  '/logos/airline-tiles/AAR.svg': 1,
+  '/logos/airline-tiles/AAY.svg': 1,
+  '/logos/airline-tiles/ACA-black.svg': 1,
+  '/logos/airline-tiles/ACI.svg': 1,
+  '/logos/airline-tiles/AEA.svg': 1,
+  '/logos/airline-tiles/AEE.svg': 1,
+  '/logos/airline-tiles/AFR.svg': 1,
+  '/logos/airline-tiles/AIC.svg': 1,
+  '/logos/airline-tiles/AIE.svg': 1,
+  '/logos/airline-tiles/ALK.svg': 1,
+  '/logos/airline-tiles/AMX.svg': 1,
+  '/logos/airline-tiles/ANA.svg': 1,
+  '/logos/airline-tiles/ANG.svg': 1,
+  '/logos/airline-tiles/ANZ.svg': 1,
+  '/logos/airline-tiles/ARG.svg': 1,
+  '/logos/airline-tiles/ASA.svg': 1,
+  '/logos/airline-tiles/ASH.svg': 1,
+  '/logos/airline-tiles/ASL.svg': 1,
+  '/logos/airline-tiles/AUA.svg': 1,
+  '/logos/airline-tiles/AVA.svg': 1,
+  '/logos/airline-tiles/AXM.svg': 1,
+  '/logos/airline-tiles/AZU.svg': 1,
+  '/logos/airline-tiles/AirNorth-Emblem.svg': 1,
+  '/logos/airline-tiles/BAW.svg': 1,
+  '/logos/airline-tiles/BBC.svg': 1,
+  '/logos/airline-tiles/BEL.svg': 1,
+  '/logos/airline-tiles/BHS.svg': 1,
+  '/logos/airline-tiles/BLS.svg': 1,
+  '/logos/airline-tiles/BOV.svg': 1,
+  '/logos/airline-tiles/BTI.svg': 1,
+  '/logos/airline-tiles/CAI.svg': 1,
+  '/logos/airline-tiles/CAL.svg': 1,
+  '/logos/airline-tiles/CAV.svg': 1,
+  '/logos/airline-tiles/CAY.svg': 1,
+  '/logos/airline-tiles/CBJ.svg': 1,
+  '/logos/airline-tiles/CCA.svg': 1,
+  '/logos/airline-tiles/CEB.svg': 1,
+  '/logos/airline-tiles/CES.svg': 1,
+  '/logos/airline-tiles/CFG.svg': 1,
+  '/logos/airline-tiles/CHH.svg': 1,
+  '/logos/airline-tiles/CMP.svg': 1,
+  '/logos/airline-tiles/CPA.svg': 1,
+  '/logos/airline-tiles/CRK.svg': 1,
+  '/logos/airline-tiles/CRQ.svg': 1,
+  '/logos/airline-tiles/CSN.svg': 1,
+  '/logos/airline-tiles/CSZ.svg': 1,
+  '/logos/airline-tiles/CTN.svg': 1,
+  '/logos/airline-tiles/CXA.svg': 1,
+  '/logos/airline-tiles/CanadianNorth-Emblem.svg': 1,
+  '/logos/airline-tiles/DAH.svg': 1,
+  '/logos/airline-tiles/DAL-red.svg': 1,
+  '/logos/airline-tiles/DLH.svg': 1,
+  '/logos/airline-tiles/DWI.svg': 1,
+  '/logos/airline-tiles/EDW.svg': 1,
+  '/logos/airline-tiles/EIN.svg': 1,
+  '/logos/airline-tiles/ETD.svg': 1,
+  '/logos/airline-tiles/ETH.svg': 1,
+  '/logos/airline-tiles/EVA.svg': 1,
+  '/logos/airline-tiles/EWG.svg': 1,
+  '/logos/airline-tiles/EXS.svg': 1,
+  '/logos/airline-tiles/EZY.svg': 1,
+  '/logos/airline-tiles/FBU.svg': 1,
+  '/logos/airline-tiles/FFT.svg': 1,
+  '/logos/airline-tiles/FIN.svg': 1,
+  '/logos/airline-tiles/FJI.svg': 1,
+  '/logos/airline-tiles/FLE.svg': 1,
+  '/logos/airline-tiles/GCR.svg': 1,
+  '/logos/airline-tiles/GFA.svg': 1,
+  '/logos/airline-tiles/GIA.svg': 1,
+  '/logos/airline-tiles/GLO.svg': 1,
+  '/logos/airline-tiles/HAL.svg': 1,
+  '/logos/airline-tiles/HVN.svg': 1,
+  '/logos/airline-tiles/IBE.svg': 1,
+  '/logos/airline-tiles/ICE.svg': 1,
+  '/logos/airline-tiles/IGO.svg': 1,
+  '/logos/airline-tiles/ITY.svg': 1,
+  '/logos/airline-tiles/JAL.svg': 1,
+  '/logos/airline-tiles/JBU.svg': 1,
+  '/logos/airline-tiles/JST.svg': 1,
+  '/logos/airline-tiles/JZA.svg': 1,
+  '/logos/airline-tiles/KAC.svg': 1,
+  '/logos/airline-tiles/KAL.svg': 1,
+  '/logos/airline-tiles/KLM.svg': 1,
+  '/logos/airline-tiles/KMM.svg': 1,
+  '/logos/airline-tiles/KNE.svg': 1,
+  '/logos/airline-tiles/KQA.svg': 1,
+  '/logos/airline-tiles/KZR.svg': 1,
+  '/logos/airline-tiles/LAN.svg': 1,
+  '/logos/airline-tiles/LOG.svg': 1,
+  '/logos/airline-tiles/LOT.svg': 1,
+  '/logos/airline-tiles/LZB.svg': 1,
+  '/logos/airline-tiles/MAS.svg': 1,
+  '/logos/airline-tiles/MEA.svg': 1,
+  '/logos/airline-tiles/MGL.svg': 1,
+  '/logos/airline-tiles/MSR.svg': 1,
+  '/logos/airline-tiles/MXY.svg': 1,
+  '/logos/airline-tiles/NAX.svg': 1,
+  '/logos/airline-tiles/NBT.svg': 1,
+  '/logos/airline-tiles/NOS.svg': 1,
+  '/logos/airline-tiles/NSA.svg': 1,
+  '/logos/airline-tiles/OMA.svg': 1,
+  '/logos/airline-tiles/PAL.svg': 1,
+  '/logos/airline-tiles/PB.svg': 1,
+  '/logos/airline-tiles/PCM.svg': 1,
+  '/logos/airline-tiles/PCO.svg': 1,
+  '/logos/airline-tiles/PGT.svg': 1,
+  '/logos/airline-tiles/PIA.svg': 1,
+  '/logos/airline-tiles/PSC.svg': 1,
+  '/logos/airline-tiles/PTR.svg': 1,
+  '/logos/airline-tiles/QFA.svg': 1,
+  '/logos/airline-tiles/QTR.svg': 1,
+  '/logos/airline-tiles/RAM.svg': 1,
+  '/logos/airline-tiles/RJA.svg': 1,
+  '/logos/airline-tiles/ROT.svg': 1,
+  '/logos/airline-tiles/RWD.svg': 1,
+  '/logos/airline-tiles/RXA.svg': 1,
+  '/logos/airline-tiles/RYR.svg': 1,
+  '/logos/airline-tiles/RZO.svg': 1,
+  '/logos/airline-tiles/SAA.svg': 1,
+  '/logos/airline-tiles/SAS.svg': 1,
+  '/logos/airline-tiles/SCX.svg': 1,
+  '/logos/airline-tiles/SEJ.svg': 1,
+  '/logos/airline-tiles/SIA.svg': 1,
+  '/logos/airline-tiles/SJX.svg': 1,
+  '/logos/airline-tiles/SKU.svg': 1,
+  '/logos/airline-tiles/SKW.svg': 1,
+  '/logos/airline-tiles/SVA.svg': 1,
+  '/logos/airline-tiles/SWA.svg': 1,
+  '/logos/airline-tiles/SWR.svg': 1,
+  '/logos/airline-tiles/SXS.svg': 1,
+  '/logos/airline-tiles/TAP.svg': 1,
+  '/logos/airline-tiles/TGW.svg': 1,
+  '/logos/airline-tiles/THA.svg': 1,
+  '/logos/airline-tiles/THT.svg': 1,
+  '/logos/airline-tiles/THY.svg': 1,
+  '/logos/airline-tiles/TOM.svg': 1,
+  '/logos/airline-tiles/TRA.svg': 1,
+  '/logos/airline-tiles/TSC.svg': 1,
+  '/logos/airline-tiles/TVS.svg': 1,
+  '/logos/airline-tiles/UAE.svg': 1,
+  '/logos/airline-tiles/UAL-sq.svg': 1,
+  '/logos/airline-tiles/UZB.svg': 1,
+  '/logos/airline-tiles/VIR.svg': 1,
+  '/logos/airline-tiles/VLG.svg': 1,
+  '/logos/airline-tiles/VOI.svg': 1,
+  '/logos/airline-tiles/VOZ.svg': 1,
+  '/logos/airline-tiles/WJA.svg': 1,
+  '/logos/airline-tiles/WSG.svg': 1,
+  '/logos/airline-tiles/WZZ.svg': 1,
+  '/logos/airlines/asian-other/NZ-wordmark-dark.svg': 12.986,
+  '/logos/airlines/asian-other/NZ-wordmark-light.svg': 12.986,
+  '/logos/airlines/asian-other/aeromexico-wordmark-color.svg': 9.0488,
+  '/logos/airlines/asian-other/aeromexico-wordmark-light.svg': 9.0488,
+  '/logos/airlines/asian-other/arajet-wordmark-dark.svg': 1.8991,
+  '/logos/airlines/asian-other/arajet-wordmark-light.svg': 1.8991,
+  '/logos/airlines/asian-other/arajet.svg': 2.6759,
+  '/logos/airlines/asian-other/avianca-wordmark-color.svg': 4.398,
+  '/logos/airlines/asian-other/avianca-wordmark-light.svg': 4.398,
+  '/logos/airlines/asian-other/avianca.svg': 3.9362,
+  '/logos/airlines/asian-other/bahamasair-wordmark-dark.svg': 6.9217,
+  '/logos/airlines/asian-other/bahamasair-wordmark-light.svg': 6.9217,
+  '/logos/airlines/asian-other/boliviana-light.svg': 1.6972,
+  '/logos/airlines/asian-other/boliviana-wordmark-color.svg': 15.5769,
+  '/logos/airlines/asian-other/boliviana-wordmark-light.svg': 15.5769,
+  '/logos/airlines/asian-other/boliviana.svg': 2.0471,
+  '/logos/airlines/asian-other/caribbean-emblem.png': 0.6972,
+  '/logos/airlines/asian-other/caribbean-wordmark-color.png': 8.3654,
+  '/logos/airlines/asian-other/caribbean-wordmark-light.png': 8.3654,
+  '/logos/airlines/asian-other/copa-wordmark-color.svg': 8.0101,
+  '/logos/airlines/asian-other/copa-wordmark-light.svg': 8.0101,
+  '/logos/airlines/asian-other/emirates-wordmark-dark.svg': 4.9233,
+  '/logos/airlines/asian-other/emirates-wordmark-light.svg': 4.9233,
+  '/logos/airlines/asian-other/etihad-wordmark-dark.svg': 7.8651,
+  '/logos/airlines/asian-other/etihad-wordmark-light.svg': 7.8651,
+  '/logos/airlines/asian-other/gol-wordmark-color.svg': 1.8801,
+  '/logos/airlines/asian-other/gol-wordmark-light.svg': 1.8801,
+  '/logos/airlines/asian-other/latam-wordmark-color.svg': 6.579,
+  '/logos/airlines/asian-other/latam-wordmark-light.svg': 6.579,
+  '/logos/airlines/asian-other/qantas.png': 2.1865,
+  '/logos/airlines/asian-other/qatar-airways-wordmark-dark.svg': 3.1062,
+  '/logos/airlines/asian-other/qatar-airways-wordmark-light.svg': 3.1062,
+  '/logos/airlines/asian-other/vivaaerobus-emblem.webp': 1,
+  '/logos/airlines/asian-other/vivaaerobus-wordmark-color.svg': 2.6328,
+  '/logos/airlines/asian-other/vivaaerobus-wordmark-light.svg': 2.6328,
+  '/logos/airlines/asian-other/volaris-wordmark-color.svg': 4.157,
+  '/logos/airlines/asian-other/volaris-wordmark-light.svg': 4.157,
+  '/logos/airlines/canadian-regional/PAL-Airlines.svg': 3.4788,
+  '/logos/airlines/canadian-regional/Perimeter_Aviation_Logo.svg': 1.5,
+  '/logos/airlines/canadian-regional/air-creebec-wordmark-dark.svg': 6.754,
+  '/logos/airlines/canadian-regional/air-creebec-wordmark-light.svg': 6.754,
+  '/logos/airlines/canadian-regional/airinuit-monochrome-white.svg': 2.1314,
+  '/logos/airlines/canadian-regional/airinuit.svg': 2.1314,
+  '/logos/airlines/canadian-regional/airnorth-monochrome-white.svg': 1.7391,
+  '/logos/airlines/canadian-regional/airnorth-wordmark-dark.svg': 3.7932,
+  '/logos/airlines/canadian-regional/airnorth-wordmark-light.svg': 3.7932,
+  '/logos/airlines/canadian-regional/airnorth.svg': 1.7391,
+  '/logos/airlines/canadian-regional/bearskin-wordmark-light.svg': 5.9836,
+  '/logos/airlines/canadian-regional/bearskin.svg': 5.9836,
+  '/logos/airlines/canadian-regional/calmair-monochrome-white.svg': 3,
+  '/logos/airlines/canadian-regional/calmair.svg': 3,
+  '/logos/airlines/canadian-regional/canadian-north-monochrome-white.svg': 5.268,
+  '/logos/airlines/canadian-regional/canadian-north-wordmark-dark.svg': 9.207,
+  '/logos/airlines/canadian-regional/canadian-north-wordmark-light.svg': 9.207,
+  '/logos/airlines/canadian-regional/canadian-north.svg': 5.268,
+  '/logos/airlines/canadian-regional/jazz-wordmark-color.svg': 2.8463,
+  '/logos/airlines/canadian-regional/jazz-wordmark-light.svg': 2.8451,
+  '/logos/airlines/canadian-regional/jazz.svg': 2.8846,
+  '/logos/airlines/canadian-regional/north-star-air.svg': 2.3775,
+  '/logos/airlines/canadian-regional/north-star-wordmark-light.svg': 2.3775,
+  '/logos/airlines/canadian-regional/pacific-coastal-wordmark-dark.svg': 3.7313,
+  '/logos/airlines/canadian-regional/pacific-coastal-wordmark-light.svg': 3.7313,
+  '/logos/airlines/canadian-regional/pal-airlines-wordmark-color.svg': 6.1796,
+  '/logos/airlines/canadian-regional/pal-airlines-wordmark-light.svg': 6.1796,
+  '/logos/airlines/canadian-regional/pascan-wordmark-color.svg': 2.4627,
+  '/logos/airlines/canadian-regional/pascan-wordmark-light.svg': 2.4627,
+  '/logos/airlines/canadian-regional/perimeter-aviation-logo-monochrome-white.svg': 1.5,
+  '/logos/airlines/canadian-regional/wasaya-wordmark-light.svg': 2.5109,
+  '/logos/airlines/canadian-regional/wasaya.svg': 2.5109,
+  '/logos/airlines/canadian/air-canada-wordmark-dark.svg': 10.9834,
+  '/logos/airlines/canadian/air-canada-wordmark-light.svg': 10.9834,
+  '/logos/airlines/canadian/air-canada.svg': 7.6514,
+  '/logos/airlines/canadian/encore.png': 4.1579,
+  '/logos/airlines/canadian/flair-mark-black.png': 3.6709,
+  '/logos/airlines/canadian/flair-mark-white.png': 3.6709,
+  '/logos/airlines/canadian/flair-wordmark-color.svg': 2.4426,
+  '/logos/airlines/canadian/flair-wordmark-light.svg': 2.4426,
+  '/logos/airlines/canadian/flair.svg': 2.3553,
+  '/logos/airlines/canadian/porter-wordmark-color.svg': 3.035,
+  '/logos/airlines/canadian/porter-wordmark-light.svg': 3.035,
+  '/logos/airlines/canadian/porter.svg': 3.0829,
+  '/logos/airlines/canadian/rouge.svg': 1.76,
+  '/logos/airlines/canadian/sunwing/Sunwing-Logo-Colour.png': 3.9024,
+  '/logos/airlines/canadian/transat-wordmark-color.svg': 6.0331,
+  '/logos/airlines/canadian/transat-wordmark-light.svg': 6.0286,
+  '/logos/airlines/canadian/transat.svg': 3.2148,
+  '/logos/airlines/canadian/westjet-2025/WestJet-Encore-logo-colour.svg': 4.2518,
+  '/logos/airlines/canadian/westjet-2025/WestJet-Encore-logo-white.svg': 4.2518,
+  '/logos/airlines/canadian/westjet-2025/WestJet-leaf-colour.svg': 1.1875,
+  '/logos/airlines/canadian/westjet-2025/WestJet-logo-colour.png': 5.2174,
+  '/logos/airlines/canadian/westjet-wordmark-color.svg': 4.4474,
+  '/logos/airlines/canadian/westjet-wordmark-light.svg': 4.4474,
+  '/logos/airlines/european/BA-long.svg': 6.3964,
+  '/logos/airlines/european/KLM_Logo_2024.svg': 1.7196,
+  '/logos/airlines/european/Lufthansa_Logo_2018.svg': 5.6758,
+  '/logos/airlines/european/aegean-wordmark-dark.svg': 7.5562,
+  '/logos/airlines/european/aegean-wordmark-light.svg': 7.5562,
+  '/logos/airlines/european/air-france-wordmark-color.svg': 10.4773,
+  '/logos/airlines/european/air-france-wordmark-light.svg': 10.4578,
+  '/logos/airlines/european/air-france.svg': 9.2593,
+  '/logos/airlines/european/austrian-wordmark-dark.svg': 5.0183,
+  '/logos/airlines/european/austrian-wordmark-light.svg': 5.0183,
+  '/logos/airlines/european/british-airways-stacked-white.svg': 2.472,
+  '/logos/airlines/european/british-airways-stacked.svg': 2.472,
+  '/logos/airlines/european/british-airways-wordmark-color.svg': 11.0457,
+  '/logos/airlines/european/british-airways-wordmark-light.svg': 11.0457,
+  '/logos/airlines/european/chair-wordmark-dark.svg': 3.1184,
+  '/logos/airlines/european/chair-wordmark-light.svg': 3.1184,
+  '/logos/airlines/european/condor-wordmark-dark.svg': 4.5288,
+  '/logos/airlines/european/condor-wordmark-light.svg': 4.5288,
+  '/logos/airlines/european/discover-airlines-emblem.svg': 1,
+  '/logos/airlines/european/discover-airlines-wordmark-color.svg': 2.8958,
+  '/logos/airlines/european/discover-airlines-wordmark-light.svg': 2.8958,
+  '/logos/airlines/european/discover-airlines.svg': 1,
+  '/logos/airlines/european/easyjet-wordmark-dark.svg': 4.4602,
+  '/logos/airlines/european/easyjet-wordmark-light.svg': 4.4602,
+  '/logos/airlines/european/edelweiss-wordmark-dark.svg': 8.4851,
+  '/logos/airlines/european/edelweiss-wordmark-light.svg': 8.4851,
+  '/logos/airlines/european/elal-wordmark-dark.svg': 6.8801,
+  '/logos/airlines/european/elal-wordmark-light.svg': 6.8801,
+  '/logos/airlines/european/eurowings-wordmark-dark.svg': 4.8467,
+  '/logos/airlines/european/eurowings-wordmark-light.svg': 4.8467,
+  '/logos/airlines/european/helvetic-emblem-tile.svg': 1.0039,
+  '/logos/airlines/european/helvetic-wordmark-dark.svg': 3.9442,
+  '/logos/airlines/european/helvetic-wordmark-light.svg': 3.9442,
+  '/logos/airlines/european/iberia-wordmark-dark.svg': 5.3323,
+  '/logos/airlines/european/iberia-wordmark-light.svg': 5.3323,
+  '/logos/airlines/european/icelandair-wordmark-color.svg': 10.3529,
+  '/logos/airlines/european/icelandair-wordmark-light.svg': 10.3529,
+  '/logos/airlines/european/ita-airways-wordmark-dark.svg': 2.3946,
+  '/logos/airlines/european/ita-airways-wordmark-light.svg': 2.3946,
+  '/logos/airlines/european/klm-wordmark-color.svg': 3.9141,
+  '/logos/airlines/european/klm-wordmark-light.svg': 3.91,
+  '/logos/airlines/european/level-emblem.svg': 0.994,
+  '/logos/airlines/european/level-wordmark-dark.svg': 3.4068,
+  '/logos/airlines/european/level-wordmark-light.svg': 3.4068,
+  '/logos/airlines/european/level.svg': 5.528,
+  '/logos/airlines/european/lufthansa-wordmark-dark.svg': 6.0345,
+  '/logos/airlines/european/lufthansa-wordmark-light.svg': 6.0345,
+  '/logos/airlines/european/pegasus-wordmark-dark.svg': 5.6704,
+  '/logos/airlines/european/pegasus-wordmark-light.svg': 5.6704,
+  '/logos/airlines/european/sas-wordmark-dark.svg': 2.849,
+  '/logos/airlines/european/sas-wordmark-light.svg': 2.849,
+  '/logos/airlines/european/swiss-wordmark-dark.svg': 4.3011,
+  '/logos/airlines/european/swiss-wordmark-light.svg': 4.3011,
+  '/logos/airlines/european/transavia-wordmark-dark.svg': 7.2012,
+  '/logos/airlines/european/transavia-wordmark-light.svg': 7.2012,
+  '/logos/airlines/european/virgin-atlantic-wordmark-color.svg': 5.2285,
+  '/logos/airlines/european/virgin-atlantic-wordmark-light.svg': 5.2285,
+  '/logos/airlines/split/aer-lingus-wordmark-dark.svg': 4.9086,
+  '/logos/airlines/split/aer-lingus-wordmark-light.svg': 4.9086,
+  '/logos/airlines/split/air-algerie-wordmark-dark.svg': 4.3011,
+  '/logos/airlines/split/air-algerie-wordmark-light.svg': 4.3011,
+  '/logos/airlines/split/air-europa-wordmark-dark.svg': 4.6924,
+  '/logos/airlines/split/air-europa-wordmark-light.svg': 4.6924,
+  '/logos/airlines/split/brussels-airlines-wordmark-dark.svg': 3.2762,
+  '/logos/airlines/split/brussels-airlines-wordmark-light.svg': 3.2762,
+  '/logos/airlines/split/cathay-wordmark-dark.svg': 5.6707,
+  '/logos/airlines/split/cathay-wordmark-light.svg': 5.6707,
+  '/logos/airlines/split/indigo-wordmark-dark.svg': 3.6301,
+  '/logos/airlines/split/indigo-wordmark-light.svg': 3.6301,
+  '/logos/airlines/split/korean-air-wordmark-dark.svg': 8.8241,
+  '/logos/airlines/split/korean-air-wordmark-light.svg': 8.8241,
+  '/logos/airlines/split/kuwait-airways-wordmark-dark.svg': 1.2255,
+  '/logos/airlines/split/kuwait-airways-wordmark-light.svg': 1.2255,
+  '/logos/airlines/split/oman-air-wordmark-dark.svg': 3.3839,
+  '/logos/airlines/split/oman-air-wordmark-light.svg': 3.3839,
+  '/logos/airlines/split/singapore-airlines-wordmark-dark.svg': 3.1124,
+  '/logos/airlines/split/singapore-airlines-wordmark-light.svg': 3.1124,
+  '/logos/airlines/split/turkish-airlines-wordmark-dark.svg': 12.6457,
+  '/logos/airlines/split/turkish-airlines-wordmark-light.svg': 12.6457,
+  '/logos/airlines/star-lockups/9L-white.svg': 5.0181,
+  '/logos/airlines/star-lockups/9L.svg': 5.0181,
+  '/logos/airlines/star-lockups/A3-white.svg': 4.1769,
+  '/logos/airlines/star-lockups/A3.svg': 3.6617,
+  '/logos/airlines/star-lockups/AC-white.svg': 4.1431,
+  '/logos/airlines/star-lockups/AC.svg': 4.1431,
+  '/logos/airlines/star-lockups/CM-white.svg': 4.3081,
+  '/logos/airlines/star-lockups/CM.svg': 3.6617,
+  '/logos/airlines/star-lockups/LH-white.svg': 3.6617,
+  '/logos/airlines/star-lockups/LH.svg': 3.6617,
+  '/logos/airlines/star-lockups/LX-white.svg': 3.4776,
+  '/logos/airlines/star-lockups/LX.svg': 3.4776,
+  '/logos/airlines/star-lockups/MS-white.svg': 3.3382,
+  '/logos/airlines/star-lockups/MS.svg': 3.3382,
+  '/logos/airlines/star-lockups/NZ-white.svg': 5.3869,
+  '/logos/airlines/star-lockups/NZ.svg': 3.6617,
+  '/logos/airlines/star-lockups/OS-white.svg': 3.6617,
+  '/logos/airlines/star-lockups/OS.svg': 3.6617,
+  '/logos/airlines/star-lockups/RV-white.svg': 5.0181,
+  '/logos/airlines/star-lockups/RV.svg': 5.0181,
+  '/logos/airlines/star-lockups/SK-white.svg': 2.8493,
+  '/logos/airlines/star-lockups/SK.svg': 2.8493,
+  '/logos/airlines/star-lockups/SN-white.svg': 3.0485,
+  '/logos/airlines/star-lockups/SN.svg': 3.0485,
+  '/logos/airlines/star-lockups/SQ-white.svg': 2.9714,
+  '/logos/airlines/star-lockups/SQ.svg': 2.9714,
+  '/logos/airlines/star-lockups/TK-white.svg': 3.6617,
+  '/logos/airlines/star-lockups/TK.svg': 3.6617,
+  '/logos/airlines/star-lockups/UA-white.svg': 3.6617,
+  '/logos/airlines/star-lockups/UA.svg': 3.6617,
+  '/logos/airlines/star-lockups/ZX-white.svg': 5.0181,
+  '/logos/airlines/star-lockups/ZX.svg': 5.0181,
+  '/logos/airlines/us-major/Hawaiian.svg': 3.6392,
+  '/logos/airlines/us-major/alaska-airlines-wordmark-color.svg': 3.3135,
+  '/logos/airlines/us-major/alaska-airlines-wordmark-light.svg': 3.3143,
+  '/logos/airlines/us-major/alaska-airlines.svg': 3.3647,
+  '/logos/airlines/us-major/american-airlines-wordmark-color.svg': 2.603,
+  '/logos/airlines/us-major/american-airlines-wordmark-light.svg': 2.6125,
+  '/logos/airlines/us-major/american-airlines.svg': 2.7322,
+  '/logos/airlines/us-major/american-wordmark-color.svg': 5.584,
+  '/logos/airlines/us-major/american-wordmark-light.svg': 5.6198,
+  '/logos/airlines/us-major/avelo-emblem.svg': 0.5547,
+  '/logos/airlines/us-major/avelo-wordmark-color.svg': 3.2778,
+  '/logos/airlines/us-major/avelo-wordmark-light.svg': 3.2778,
+  '/logos/airlines/us-major/avelo.svg': 2.623,
+  '/logos/airlines/us-major/breeze-airways-wordmark-dark.svg': 7.5937,
+  '/logos/airlines/us-major/breeze-airways-wordmark-light.svg': 7.5937,
+  '/logos/airlines/us-major/breeze-airways.svg': 3.1579,
+  '/logos/airlines/us-major/delta-wordmark-color.svg': 5.8338,
+  '/logos/airlines/us-major/delta-wordmark-light.svg': 5.8381,
+  '/logos/airlines/us-major/delta.svg': 6.4935,
+  '/logos/airlines/us-major/frontier-wordmark-color.svg': 7.4469,
+  '/logos/airlines/us-major/frontier-wordmark-light.svg': 7.4469,
+  '/logos/airlines/us-major/frontier.svg': 7.4469,
+  '/logos/airlines/us-major/hawaiian-wordmark-color.svg': 6.834,
+  '/logos/airlines/us-major/hawaiian-wordmark-light.svg': 6.834,
+  '/logos/airlines/us-major/jetblue-wordmark-color.svg': 3.0446,
+  '/logos/airlines/us-major/jetblue-wordmark-light.svg': 3.0446,
+  '/logos/airlines/us-major/jetblue.svg': 3.0347,
+  '/logos/airlines/us-major/mokulele-emblem.svg': 0.9929,
+  '/logos/airlines/us-major/mokulele-wordmark-dark.svg': 7.6623,
+  '/logos/airlines/us-major/mokulele-wordmark-light.svg': 7.6623,
+  '/logos/airlines/us-major/southwest-wordmark-color.svg': 8.1002,
+  '/logos/airlines/us-major/southwest-wordmark-light.svg': 8.097,
+  '/logos/airlines/us-major/southwest.svg': 2.4414,
+  '/logos/airlines/us-major/spirit-wordmark-dark.svg': 3.0238,
+  '/logos/airlines/us-major/spirit-wordmark-light.svg': 3.0238,
+  '/logos/airlines/us-major/sun-country-wordmark-color.svg': 7.4505,
+  '/logos/airlines/us-major/sun-country-wordmark-light.svg': 7.4505,
+  '/logos/airlines/us-major/united-wordmark-color.svg': 7.7482,
+  '/logos/airlines/us-major/united-wordmark-light.svg': 7.705,
+  '/logos/airlines/us-major/united.svg': 5.416,
+  '/logos/airlines/us-regional/piedmont-wordmark-dark.svg': 10.1351,
+  '/logos/airlines/us-regional/piedmont-wordmark-light.svg': 10.1351,
+  '/logos/airlines/us-regional/skywest-airlines-wordmark-dark.svg': 4.2854,
+  '/logos/airlines/us-regional/skywest-airlines-wordmark-light.svg': 4.2873,
+  '/logos/airlines/us-regional/world-atlantic-wordmark-color.png': 5.751,
+  '/logos/airlines/us-regional/world-atlantic-wordmark-light.png': 5.751,
+  '/logos/past/air-atlantic/air-atlantic.svg': 4.8466,
+  '/logos/past/air-nova/air-nova-1986.svg': 3.3573,
+  '/logos/past/canadian/canadian-airlines.svg': 4.6664,
+  '/logos/symbols/airlines/CS.png': 1,
+  '/logos/symbols/airlines/LY.svg': 1.9882
+};
+// logo-aspect-table:end
+function _logoAspect(src) {
+  try {
+    var p = String(src || '').split('#')[0].split('?')[0];
+    return Object.prototype.hasOwnProperty.call(LOGO_ASPECT, p) ? LOGO_ASPECT[p] : 0;
+  } catch (e) { return 0; }
+}
+function _logoBoxStyle(src) {
+  var r = _logoAspect(src);
+  return r > 0 ? 'aspect-ratio:auto ' + r + ';' : '';
+}
+try { if (typeof window !== 'undefined') { window._logoAspect = _logoAspect; window._logoBoxStyle = _logoBoxStyle; } } catch (e) {}
 
 // v24003 — A LOCKUP SET ON TWO LINES GETS A TALLER SLOT ON THE BELT.
 //
@@ -36676,7 +38088,7 @@ var TILE_SKIP_WORDMARK_ONLY = new Set([]);
 // THE SQUARE NEVER SINKS INTO ITS ROW. That colour is where the square starts, on the board and in
 // the app. Where it would sink into the colour it actually sits on (CIEDE2000 under 20: the blues of
 // Juneyao, Arkia, AJet and five more on the blue rows of the teal themes, the blues and purples on
-// the slate of a closed gate, the reds on either stripe of a cancelled or diverted row), it is
+// the slate of a closed gate, the red of a cancelled row and the red of a diverted row), it is
 // stepped (_monoStep): its lightness first, away from the ground (lighter first on a dark ground,
 // darker first on a light one) and then the other way, 4 hundredths at a time, to the first that
 // stands clear by 20 with its white letters at 3 to 1 or better; where no lightness does, its hue
@@ -37323,7 +38735,9 @@ function tc(s) {
   // (the casing above made them 'Saint-Pierre-Et-Miquelon', 'Val-D'or').
   // (v24067: and English and French ones like them: Southend-on-Sea,
   // Stratford-upon-Avon, Pointe-à-Pitre, which read 'Southend-On-Sea')
-  r = r.replace(/-(De|Du|Des|La|Le|Les|Et|Sur|En|Au|Aux|Sous|On|Upon|À|A)(?=-)/g, function (m, w) { return '-' + w.toLowerCase(); });
+  // (v24196: and the i of Mazar-i-Sharif, Qala-i-Naw and Ono-i-Lau, which
+  // read Mazar-I-Sharif)
+  r = r.replace(/-(De|Du|Des|La|Le|Les|Et|Sur|En|Au|Aux|Sous|On|Upon|À|A|I)(?=-)/g, function (m, w) { return '-' + w.toLowerCase(); });
   r = r.replace(/-D'(\S)/g, function (m, c) { return "-d'" + c.toUpperCase(); });
   // v23972 — and between spaces, inside a name, never as its first or last
   // word: Rio de Janeiro, Santa Cruz de la Sierra, Foz do Iguaçu, São José
@@ -37337,7 +38751,9 @@ function tc(s) {
   // Sharm El Sheikh; and a first word is never small: Los Angeles, Las
   // Vegas, Le Havre, El Paso, Den Haag, Al Ain, and 'On' alone.)
   // (and Truth or Consequences, New Mexico, which read Truth Or Consequences)
-  r = r.replace(/(\s)(De|Da|Do|Dos|Das|Del|Di|Du|Des|La|Of|And|Or|Upon|Et|Es|Am|En|I)(?=\s)/g, function (m, sp, w) { return sp + w.toLowerCase(); });
+  // (v24196: and the y and the e of Treinta y Tres and Pontes e Lacerda,
+  // which read Treinta Y Tres and Pontes E Lacerda)
+  r = r.replace(/(\s)(De|Da|Do|Dos|Das|Del|Di|Du|Des|La|Of|And|Or|Upon|Et|Es|Am|En|I|Y|E)(?=\s)/g, function (m, sp, w) { return sp + w.toLowerCase(); });
   r = r.replace(/(\sde\s)(Los|Las)(?=\s)/g, function (m, de, w) { return de + w.toLowerCase(); });
   // and the word after an elided D', L' or O' is a name too: La Seu d'Urgell
   // reads 'D'Urgell', L'Anse-au-Loup 'L'Anse' (the casing above stops at the
@@ -37356,8 +38772,8 @@ function tc(s) {
   // Louisiana, as the city itself writes it (it read Deridder on the gate
   // and wherever a name is cased again). The whole word and no other, so
   // Denver, Derby and Des Moines are as they were: tc over every name of
-  // CITY, CITY_FR, AP and the table of the Americas changes this one alone
-  // (tests/americas-airport-names.test.js). Another such town is one more
+  // CITY, CITY_FR, AP and the table of places changes this one alone
+  // (tests/airport-names.test.js). Another such town is one more
   // line like this one.
   r = r.replace(/\bDeridder\b/g, 'DeRidder');
   // Preserve trailing region/state/province codes as uppercase
@@ -37367,11 +38783,57 @@ function tc(s) {
   return r;
 }
 
+// v24195 — A CODE OF FOUR LETTERS IS AN ICAO CODE, NEVER CUT TO THREE.
+// Ottawa lists the Porter flight from Aruba, PD740, with TNCA in the field
+// for the IATA code: the ICAO code of Aruba, whose IATA code is AUA. Every
+// lookup of a name cut a code to its first three letters, and TNC is Tin
+// City, Alaska: the gate map read From Tin City and the row wore the code
+// TNC. A stop of a through flight so coded would flip to Tin City and take
+// its weather, and Belgrade sent as LYBE would read Little Cayman.
+// A code of four letters is read here as the ICAO code it is, by the tables
+// of the board and nothing else:
+//   · the airports the board serves by an ICAO code of their own
+//     (FIDS_ICAO_EXCEPTIONS: EGLL is LHR, YSSY is SYD);
+//   · K before an airport the table of countries puts in the United States
+//     (KJFK is JFK), and C before one it puts in Canada (CYUL is YUL). The
+//     table itself (_IATA_CC), never the rule airportCountry adds for the
+//     codes it lacks: that rule sorts a row into domestic or international,
+//     where a guess is harmless, and a name is not a guess;
+//   · any other code of four letters names no airport here. The answer is
+//     nothing, and a screen prints the words the feed sent for the place
+//     (Oranjestad, Aruba), never three letters cut from the code.
+// The repository holds no table of ICAO codes (js/earth-places.js keeps
+// OurAirports by the IATA code alone), so TNCA is read as no code: its row
+// prints the name Ottawa sent with it. Anything but four letters is read as
+// it always was. (tests/four-letter-airport-codes.test.js)
+function _icaoIata(code) {
+  var c = String(code == null ? '' : code).trim().toUpperCase();
+  if (!/^[A-Z]{4}$/.test(c)) return '';
+  var own = Object.prototype.hasOwnProperty;
+  try {
+    for (var k in FIDS_ICAO_EXCEPTIONS) { if (own.call(FIDS_ICAO_EXCEPTIONS, k) && FIDS_ICAO_EXCEPTIONS[k] === c) return k; }
+  } catch (e) {}
+  var t = c.slice(1), cc = '';
+  try { cc = own.call(_IATA_CC, t) ? _IATA_CC[t] : ''; } catch (e2) { cc = ''; }
+  if ((c.charAt(0) === 'K' && cc === 'US') || (c.charAt(0) === 'C' && cc === 'CA')) return t;
+  return '';
+}
+// A code as a feed sends it in its field for the IATA code: four letters are
+// the ICAO code (_icaoIata, nothing where no table reads it); any other code
+// is as it came. The feed mapper and the inbound lookups read it so.
+function _feedIata(code) {
+  var c = String(code == null ? '' : code).trim().toUpperCase();
+  return /^[A-Z]{4}$/.test(c) ? _icaoIata(c) : c;
+}
+
 // normalizeDisplayCity(raw, [iata]) — cleans data-source city strings so UI labels
 // don't show ugly duplicates like "Toronto-YYZ" or "Atlanta (ATL) ATL".
 
 function airportCityNameSafe_v21877(code, langOverride) {
   var c = String(code || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+  // (v24195: four letters are an ICAO code, read as one and never cut to
+  // their first three, TNCA to TNC, Tin City: _icaoIata)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(code || '').trim())) c = _icaoIata(code);
   // v24067 — A CODE WITH A DIGIT IN IT. Musselwhite's feed code is KM8 (a
   // Transport Canada identifier; it has no IATA code), and the tables hold
   // it as it is. Every lookup here cut it to its letters, 'KM', which names
@@ -37388,10 +38850,13 @@ function airportCityNameSafe_v21877(code, langOverride) {
   if (!city && langX === 'es' && typeof CITY_ES !== 'undefined' && CITY_ES[c]) city = CITY_ES[c];
   if (!city && typeof CITY !== 'undefined' && CITY[c]) city = CITY[c];
   if (!city && typeof AP !== 'undefined' && AP[c] && AP[c].city) city = AP[c].city;
-  // (a place of the Americas that neither table names: _placeNameAm. A
+  // (a place that neither table names: _placeName. A
   // third argument of true reads the tables alone, as before: the caller
-  // read the code from the words of a row that has none.)
-  if (!city && !(arguments.length > 2 && arguments[2] === true) && typeof _placeNameAm === 'function') city = _placeNameAm(c, langX);
+  // read the code from the words of a row that has none. A fourth of true
+  // reads the table of places too, never the words a feed sent with the
+  // code: the hotel card asks so, as its scan code opens the phone app,
+  // which has no such words.)
+  if (!city && !(arguments.length > 2 && arguments[2] === true) && typeof _placeName === 'function') city = _placeName(c, langX, arguments.length > 3 && arguments[3] === true);
   return city || '';
 }
 
@@ -37456,12 +38921,14 @@ function normalizeDisplayCity(raw, iata) {
   s = s.replace(/\s*\|\s*([A-Za-z]{2,4}|[A-Za-z]{2}[0-9])\s*$/, ' ($1)');
 
   var code = String(iata || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+  // (v24195: four letters are an ICAO code, never cut: _icaoIata)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) code = _icaoIata(iata);
   // (v24067: a code with a digit that the tables hold stays whole: KM8;
   // airportCityNameSafe_v21877)
   var _c8 = String(iata || '').trim().toUpperCase();
   if (/^[A-Z]{2}[0-9]$/.test(_c8) && typeof CITY !== 'undefined' && CITY[_c8]) code = _c8;
-  // A CODE THAT WAS NOT GIVEN takes no name from the table of the Americas
-  // (_placeNameAm): where no code came with the text, any code below is read
+  // A CODE THAT WAS NOT GIVEN takes no name from the table of places
+  // (_placeName): where no code came with the text, any code below is read
   // from the words, and the text prints as it did before that table was
   // read. A caller that read its code so says so, with a third argument of
   // true (formatCityIata).
@@ -37508,6 +38975,10 @@ function normalizeDisplayCity(raw, iata) {
     var _ndCodes = [code];
     var _ndShown = String(_dispIata(code)).toUpperCase();
     if (_ndShown && _ndShown !== code) _ndCodes.push(_ndShown);
+    // (v24196: nor the last word of the name the table of places gives that
+    // code itself: New Ulm at ULM read New, Lab Lab at LAB read Lab)
+    var _ndOwn = '';
+    try { _ndOwn = (!_amOff && typeof _placeName === 'function') ? String(_placeName(code, 'en') || '') : ''; } catch (eOwn) { _ndOwn = ''; }
     var changed = true;
     while (changed) {
       var before = s;
@@ -37517,7 +38988,7 @@ function normalizeDisplayCity(raw, iata) {
         // (v24067: a bare last word only when it is the code, not a word of
         // the name: 'Mount Isa' at ISA read 'Mount'; _cityWordIsCode)
         var _ndBare = new RegExp('[\\s\\-/,]+(' + esc + ')\\s*$', 'i').exec(s);
-        if (_ndBare && (typeof _cityWordIsCode !== 'function' || _cityWordIsCode(s, [null, s.slice(0, _ndBare.index), _ndBare[1]]))) s = s.slice(0, _ndBare.index).trim();
+        if (_ndBare && !(_ndOwn && s.toUpperCase() === _ndOwn) && (typeof _cityWordIsCode !== 'function' || _cityWordIsCode(s, [null, s.slice(0, _ndBare.index), _ndBare[1]]))) s = s.slice(0, _ndBare.index).trim();
       }
       changed = s !== before;
     }
@@ -38055,13 +39526,16 @@ function formatCityIata(raw, iata, langOverride) {
   // normalizeDisplayCity does; it came out as 'Montreal | | MET'.
   rawStr = rawStr.replace(/\s*\|\s*([A-Za-z]{2,4}|[A-Za-z]{2}[0-9])\s*$/, ' ($1)');
   var code = String(iata || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+  // (v24195: four letters are an ICAO code, never cut: _icaoIata. One that
+  // no table reads is no code, and the row prints the words of the feed.)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) code = _icaoIata(iata);
   // (v24067: a code with a digit that the tables hold stays whole: KM8;
   // airportCityNameSafe_v21877)
   var _c8 = String(iata || '').trim().toUpperCase();
   if (/^[A-Z]{2}[0-9]$/.test(_c8) && typeof CITY !== 'undefined' && CITY[_c8]) code = _c8;
 
-  // A CODE THAT WAS NOT GIVEN takes no name from the table of the Americas
-  // (_placeNameAm): a row with no code, whose words are read as a code
+  // A CODE THAT WAS NOT GIVEN takes no name from the table of places
+  // (_placeName): a row with no code, whose words are read as a code
   // below, prints as it did before that table was read. And a caller whose
   // code the feed did not send, cut from an ICAO code, says so with a fourth
   // argument of true (the feed mapper): that row reads the tables alone.
@@ -38402,6 +39876,8 @@ try { if (typeof window !== 'undefined') { window._cityAp = _cityAp; window._cit
 
 function cityCode(iata, overrideCity, langOverride) {
   var code = String(_realIata(String(iata || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3)));
+  // (v24195: four letters are an ICAO code, never cut: _icaoIata)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) code = String(_realIata(_icaoIata(iata)));
   // (v24067: a code with a digit that the tables hold stays whole: KM8;
   // airportCityNameSafe_v21877)
   var _c8 = String(iata || '').trim().toUpperCase();
@@ -38943,15 +40419,52 @@ function _fidsFeedStatusFor(ap, dir) {
 // language and an Arabic half right to left), each half's time in that
 // language's own clock (_fidsClockForLang: BoardStrings.time), as the gate's
 // close line does it.
+// 2026-11-18 — AN AIRPORT THAT WILL NOT SHARE ITS LIST IS NAMED. Where the
+// pair would say "Live data unavailable" (feedUnavailable, and the first half
+// of feedStale), an airport with a state in AIRPORT_FEED_NOTICE gets its own
+// sentence instead, from the one helper every surface asks
+// (feed-router.js fidsFeedDownText). The panel, the strip, the phone line and
+// the empty lines of the gate and the belt all draw their pair here, so the
+// change is made once and they cannot drift apart. The table is empty: with
+// no state, this returns exactly what it returned before.
+// A sentence is longer than three words: each half is still one language
+// whole, the airport name never breaks, and with a last update the time goes
+// on a line of its own (ffn-line) instead of trailing the sentence.
+function _fidsFeedNoticeHalfHtml(ap, lg) {
+  var txt = String(fidsFeedDownText(ap, lg) || '');
+  var name = String(fidsFeedNoticeName(ap, lg) || '');
+  var at = name ? txt.indexOf(name) : -1;
+  if (at < 0) return fidsEscHtml(txt);
+  // The mark that belongs to the name goes inside it: the colon that sets
+  // the name off (after a no-break space in French) and the Japanese topic
+  // particle. On a phone the name is one block (display-overrides.css, at
+  // 700 px and under), and a colon left outside it opened the next line.
+  var end = at + name.length;
+  var mark = /^(?:\u00A0?[:\uFF1A]|\u306F)/.exec(txt.slice(end));
+  if (mark) end += mark[0].length;
+  return fidsEscHtml(txt.slice(0, at)) + '<bdi class="ffn-ap">' + fidsEscHtml(txt.slice(at, end)) + '</bdi>' + fidsEscHtml(txt.slice(end));
+}
 function _fidsFeedPairHtml(key, asOf) {
   try {
     var ap = String((document.getElementById('apSel') || {}).value || '').toUpperCase();
     var tz = (typeof AP !== 'undefined' && AP[ap] && AP[ap].tz) || undefined;
     var when = asOf ? new Date(asOf) : null;
-    return _gateLbl(key, frFirstAirport(ap), function (w, i, lg) {
+    var sep = '<span class="bs-sep" aria-hidden="true">|</span>';
+    var timed = function (w, i, lg) {
       var txt = String(w).split('{TIME}').join(when ? _fidsClockForLang(when, tz, lg) : '');
       return '<span class="ffn-half">' + fidsEscHtml(txt) + '</span>';
-    }, '<span class="bs-sep" aria-hidden="true">|</span>');
+    };
+    var notice = (key === 'feedUnavailable' || key === 'feedStale') && typeof fidsFeedDownKey === 'function' ? fidsFeedDownKey(ap) : 'feedUnavailable';
+    if (notice !== 'feedUnavailable') {
+      var head = _gateLbl(notice, frFirstAirport(ap), function (w, i, lg) {
+        return '<span class="ffn-half ffn-notice">' + _fidsFeedNoticeHalfHtml(ap, lg) + '</span>';
+      }, sep);
+      if (head) {
+        if (key !== 'feedStale' || !when) return head;
+        return '<span class="ffn-line">' + head + '</span><span class="ffn-line ffn-line-sub">' + _gateLbl('feedLastUpdate', frFirstAirport(ap), timed, sep) + '</span>';
+      }
+    }
+    return _gateLbl(key, frFirstAirport(ap), timed, sep);
   } catch (e) { return ''; }
 }
 // The empty panel when this page's direction has nothing because the airport's
@@ -38989,7 +40502,14 @@ function _fidsFeedDownLine() {
 function _fidsFeedDownFor(ap, dir) {
   try {
     var code = String(ap || '').toUpperCase();
-    if (!code || !LIVE_MODE || !_fidsAirportHasFeed(code)) return null;
+    if (!code || !LIVE_MODE) return null;
+    // 2026-11-18 — an airport with a state in AIRPORT_FEED_NOTICE speaks here
+    // even when it is off the list of live airports (Vancouver and Manchester
+    // were taken off it when they began to refuse): its screens say that it
+    // will not share its list, in place of "has no flight feed yet". Only
+    // while its feed is in fact down, like every other airport.
+    var named = (typeof fidsFeedNoticeState === 'function') && !!fidsFeedNoticeState(code);
+    if (!_fidsAirportHasFeed(code) && !named) return null;
     var fd = _fidsFeedStatusFor(code, dir);
     return (fd && (fd.state === 'unavailable' || fd.state === 'stale')) ? fd : null;
   } catch (e) { return null; }
@@ -39565,7 +41085,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24170';
+var FIDS_BUILD_TAG = 'v24216';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -39673,12 +41193,214 @@ function _fidsReloadInView(why) {
   var go = function () {
     _fidsReloadInViewPending = false;
     if (document.hidden) { _fidsReloadWhenShown = true; return; }
-    _fidsReloadNow(why);
+    _fidsReloadWhenHidden(why);
   };
   var later = function () { setTimeout(go, 600); };
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(function () { requestAnimationFrame(later); });
   else later();
 }
+
+// v24188 — NO BOARD RELOADS ITSELF ON AIR.
+//
+// Reported: on the rotation the logos move left to right as a board first comes
+// up. One way that happened after every deploy: the build watchdog and the
+// self-update (further down) reload the board as soon as a new build is live,
+// and inside rotate.html the one test they made, document.hidden, is false for
+// every board, the one on air included. So a board could load from cold in
+// view, its art arriving piece by piece.
+//
+// Every reload of ours now goes through _fidsReloadWhenHidden(reason):
+//   outside the rotator (no rotator around the page, or the page is the top
+//   window) it reloads at once, exactly as before;
+//   in the rotator the board on air, or told it is next (v24186 does that at
+//   the fade-out), keeps the request and reloads once the rotator has told it
+//   it is off screen and its fade-out is over: the fade of the rotator (its
+//   --oc-fade) and 100 ms more, 700 ms at the least, if it is still off screen
+//   then, and once its frame reads hidden as well (_ocWhenFrameHidden, 3 s at
+//   the most: on a busy box the fade starts late). It then has a whole screen
+//   of the rotation to load before it can be shown again;
+//   a board already off screen reloads at once, unless the rotator names it as
+//   the next board to show (the screen on air could end any second), and then
+//   it waits for its next fade-out as the board on air does;
+//   a frame of another airport than the one on air (a tour: the next airport
+//   loaded ahead, or the last one on its way out) never reloads in the rotator:
+//   the one ahead waits to be shown and go off again, the one going is removed
+//   in a moment, and every frame made after a deploy loads the new build; on a
+//   tour neither does a page of the airport on air that is not shown again
+//   before the airport changes (_fidsRotSpot);
+//   15 minutes after the request it reloads whatever the state, so a board
+//   that is never told it is off screen still takes the build.
+// A reason of one digit is how the next load began (_fidsLoadPath, above); any
+// other reason reloads plainly, as the self-update always did. The guards of
+// each caller stay with the caller: the five quiet minutes and the twenty
+// hidden ones of the build watchdog, the once a build of the self-update.
+// A load that finishes off screen is told so by the load hook of the rotator
+// (ocTell on load: off screen unless active or next), so the reloaded board
+// starts with its brake on, as every board loaded behind the screen does.
+// From the console: _fidsReloadWhenHidden(reason) answers now, held or
+// waiting, and _fidsReloadWhenHidden.state() says what is pending.
+//
+// v24188 — WAIT UNTIL THE ROTATOR HAS REALLY HIDDEN THIS BOARD.
+// rotate.html and tour.html turn the visibility of a frame to hidden only when its
+// opacity fade is over (visibility 0s linear var(--oc-fade)), and on a busy box the
+// fade starts late, so a wait counted from the inactive message can end while the
+// board is still faintly seen. _ocWhenFrameHidden(fn, capMs, fixedMs) reads the
+// computed visibility of the frame at once and then every 50 ms (setTimeout: a
+// hidden frame may get no animation frames on some browsers), and runs fn once it
+// reads hidden, or capMs after the call whatever it reads. Where nothing can be read
+// (no frame around the board, as in a top window or under a parent of another
+// origin, or a read that throws) there is no fade to see, and fn runs fixedMs after
+// the call: the fixed wait the caller had before. Returns a cancel. The door below
+// asks it after its own fixed wait, the gate cycle for its next gate.
+function _ocWhenFrameHidden(fn, capMs, fixedMs) {
+  var t0 = Date.now(), t = null, done = false;
+  var cap = capMs > 0 ? capMs : 3000, fixed = fixedMs > 0 ? fixedMs : 0;
+  var stop = function () { done = true; if (t) { clearTimeout(t); t = null; } };
+  var go = function () { if (done) return; stop(); try { fn(); } catch (e) {} };
+  var look = function () {
+    t = null;
+    if (done) return;
+    var vis = '';
+    try {
+      var fe = window.frameElement;
+      if (fe) vis = String(window.parent.getComputedStyle(fe).visibility || '');
+    } catch (e) { vis = ''; }
+    var since = Date.now() - t0;
+    if (!vis) { if (since >= fixed) go(); else t = setTimeout(go, fixed - since); }
+    else if (vis === 'hidden' || since >= cap) go();
+    else t = setTimeout(look, 50);
+  };
+  look();
+  return stop;
+}
+var _FIDS_HIDE_CAP_MS = 15 * 60000;
+// the longest wait for the frame to read hidden, once the fixed wait is over
+var _FIDS_HIDDEN_CAP_MS = 3000;
+var _fidsHide = { why: null, at: 0, n: 0, off: false, offAt: 0, timer: null, look: null, hid: false };
+function _fidsInRotator() {
+  try {
+    if (typeof window === 'undefined' || !window.parent || window.parent === window || window === window.top) return false;
+    return !!window.parent.__ocRotator;
+  } catch (e) { return false; }
+}
+function _fidsRotFadeMs() {
+  try {
+    var s = parseFloat(window.parent.document.documentElement.style.getPropertyValue('--oc-fade'));
+    if (s >= 0 && s <= 5) return Math.round(s * 1000);
+  } catch (e) {}
+  return 600;
+}
+// Where this frame stands in the run: other (a frame of another airport than the
+// one on air), next (the next screen the rotator will show) or later. Read off the
+// view of the run the rotator publishes (__ocRotator.get, read only) and the page
+// and airport it wrote on the frame; anything unreadable is later.
+// v24188 — on a tour, a page of the airport on air that does not come again later
+// in this pass of the run is other too. A tour goes to the next airport at the end
+// of every pass (advance in rotate.html; apdwell only ends a pass sooner, and the
+// list of a tour has no airport twice) and removes the frames of the one it leaves,
+// so that page is never shown again, and a reload there would only boot a board
+// that is thrown away, beside the next airport loading. Stream 2, gids fids gids
+// bids: the gate during the baggage screen, departures during the second gate and
+// the baggage. Never the screen on air, and never where the run would come back to
+// this airport next.
+function _fidsRotSpot() {
+  try {
+    var fe = window.frameElement, r = window.parent.__ocRotator.get();
+    var page = fe && fe.getAttribute('data-oc-page'), ap = fe && fe.getAttribute('data-oc-ap');
+    if (!page || !r || !r.seq || !r.seq.length) return 'later';
+    if (ap && r.aps && r.aps[r.apIdx] && ap !== r.aps[r.apIdx]) return 'other';
+    if (r.isTour && ap && page !== r.seq[r.idx] && r.seq.indexOf(page, r.idx + 1) === -1
+        && r.aps && r.aps.length > 1 && r.aps[(r.apIdx + 1) % r.aps.length] !== ap) return 'other';
+    return r.seq[(r.idx + 1) % r.seq.length] === page ? 'next' : 'later';
+  } catch (e) { return 'later'; }
+}
+function _fidsReloadGo(why) {
+  var w = String(why == null ? '' : why);
+  if (/^[0-5]$/.test(w)) _fidsReloadNow(w);
+  else location.reload();
+}
+// the request held in the rotator, served once
+function _fidsHideGo() {
+  var st = _fidsHide, w = st.why;
+  if (w === null) return 'none';
+  st.why = null;
+  if (st.timer) { clearTimeout(st.timer); st.timer = null; }
+  if (st.look) { st.look(); st.look = null; }
+  st.hid = false;
+  _fidsReloadGo(w);
+  return 'now';
+}
+function _fidsHideCheck() {
+  var st = _fidsHide;
+  if (st.why === null) return 'none';
+  var off = false;
+  try { off = typeof window._ocIdle === 'function' && !!window._ocIdle(); } catch (e) { off = false; }
+  if (!off) return 'held';
+  var wait = Math.max(700, _fidsRotFadeMs() + 100), since = Date.now() - (st.offAt || 0);
+  if (st.offAt && since < wait) {
+    if (st.timer) clearTimeout(st.timer);
+    st.timer = setTimeout(function () { st.timer = null; _fidsHideCheck(); }, wait - since);
+    return 'waiting';
+  }
+  var spot = _fidsRotSpot();
+  // a frame of another airport: shown soon, or removed in a moment
+  if (spot === 'other') return 'held';
+  // off screen since well before the request (not in the fade-out it is asked in,
+  // nor in one after it), and the next board up: after its next fade-out
+  var fresh = st.offAt > 0 && st.at - st.offAt < wait;
+  if (!fresh && spot === 'next') return 'held';
+  // v24188 — and its frame really hidden (_ocWhenFrameHidden, above): the wait above
+  // counts from the inactive message, and a fade that started late would show the
+  // new document replacing a board still faintly seen. When the frame reads hidden,
+  // or 3 s on whatever it reads, every rule above is asked again; back on air in the
+  // meantime, the message below cancels the wait.
+  if (!st.hid) {
+    if (st.look) return 'waiting';
+    var sync = true;
+    var stop = _ocWhenFrameHidden(function () {
+      st.look = null; st.hid = true;
+      if (!sync) _fidsHideCheck();
+    }, _FIDS_HIDDEN_CAP_MS);
+    sync = false;
+    if (!st.hid) { st.look = stop; return 'waiting'; }
+  }
+  return _fidsHideGo();
+}
+function _fidsReloadWhenHidden(why) {
+  if (!_fidsInRotator()) { _fidsReloadGo(why); return 'now'; }
+  var st = _fidsHide;
+  if (st.why === null) {
+    st.why = String(why == null ? '' : why);
+    st.at = Date.now();
+    var n = ++st.n;
+    try { console.log('[FIDS] reload (' + st.why + ') held until this board is off screen in the rotator'); } catch (e) {}
+    setTimeout(function () { if (st.n === n) _fidsHideGo(); }, _FIDS_HIDE_CAP_MS);
+  } else if (Date.now() - st.at >= _FIDS_HIDE_CAP_MS) {
+    return _fidsHideGo();
+  }
+  return _fidsHideCheck();
+}
+_fidsReloadWhenHidden.state = function () {
+  var st = _fidsHide;
+  return { pending: st.why, askedAt: st.at, offScreen: st.off, offAt: st.offAt, inRotator: _fidsInRotator(), spot: _fidsRotSpot() };
+};
+try {
+  if (typeof window !== 'undefined') {
+    window._fidsReloadWhenHidden = _fidsReloadWhenHidden;
+    if (typeof window.addEventListener === 'function') window.addEventListener('message', function (ev) {
+      var d = ev && ev.data;
+      if (!d || (d.oc !== 'active' && d.oc !== 'inactive')) return;
+      if (d.oc === 'active') {
+        _fidsHide.off = false; _fidsHide.hid = false;
+        if (_fidsHide.look) { _fidsHide.look(); _fidsHide.look = null; }
+        return;
+      }
+      if (!_fidsHide.off) { _fidsHide.off = true; _fidsHide.offAt = Date.now(); }
+      if (_fidsHide.why !== null) _fidsHideCheck();
+    });
+  }
+} catch (e) {}
+
 function _fidsHiddenLoadShouldReload(loadedHidden, lastMark, nowMs) {
   if (!loadedHidden) return false;
   var last = +lastMark || 0;
@@ -39765,7 +41487,8 @@ function _fidsHiddenLoadShouldReload(loadedHidden, lastMark, nowMs) {
                 if (Date.now() - _hiddenSince < 20 * 60000) return;
               }
               console.log('[FIDS] Build ' + _newBuild + ' deployed (running ' + FIDS_BUILD_TAG + ') — reloading');
-              _fidsReloadNow(document.hidden ? '2' : '1');
+              // v24188: never on air in the rotator (_fidsReloadWhenHidden, above)
+              _fidsReloadWhenHidden(document.hidden ? '2' : '1');
             }
           }).catch(function () {});
       } catch (e) {}
@@ -39966,7 +41689,8 @@ function _tickerHtml(listKey, plane, sep) {
     + (b && b[i] ? '  ·  ' + BoardStrings.half(pair[1], esc(line(pair[1], b, i)), 'tk-h') : '')).join(sep);
 }
 // v23968 — THE DEPARTURES BOARD'S "+1" NEXT-DAY MARKER (render()'s time
-// cell): bold white in a dark pill with a white ring, 0.72em of the time (a
+// cell): bold white in a dark pill with a white ring, 0.72em of the time (v24206:
+// 0.6em, beside digits drawn at the row size, about 22px at 1920x1080) (a
 // "+1" about 20px tall at 1680x1050, where the old superscript was a speck),
 // the same on every row and theme (dark rows, light rows, the yellow Delayed
 // row, a red cancelled row), and never amber, red or green: a day is not a
@@ -39979,9 +41703,35 @@ function _tickerHtml(listKey, plane, sep) {
 // was 1237/1255 at 1680x1050, 1382/1422 at 1920x1080, 920/938 at 1280x720
 // and 734/761 at 1024x768. Inline !important so no row rule can repaint it,
 // and _fidsRowInk leaves it alone (its ground is its own pill, not the row).
-const FIDS_DAYPLUS_HOST = 'position:relative !important;display:inline-block !important;';
-const FIDS_DAYPLUS_STYLE = 'position:absolute !important;left:100% !important;top:0.08em !important;display:inline-block !important;'
-  + 'font-size:0.72em !important;line-height:1 !important;font-weight:900 !important;'
+// v24204 — IN SAFARI THE MARKER IS LAID OUT, NOT HUNG. Safari 26.6 on a Mac
+// paints nothing of a positioned part of the table over the planet floor, so
+// the host and its +1 (and the time inside the host) were an empty Time
+// column on every plain row. With the time key of the Safari switch on
+// (fids.html, _fidsWkKey) the host is a plain inline box and the +1 follows
+// the time in the line, middle-aligned. The time fit (FIDS_FIT_RULES) measures
+// the time with its +1, so the pair still ends inside the cell and the cell
+// clips, never an ellipsis. Every other engine keeps the hanging marker.
+// v24206 — the board rows draw a 12-hour time with its AM or PM in a span
+// of its own, 0.6em of the time (css: .fids-ampm, flight-display.css), so
+// the digits keep the row size. A 24-hour time has none and is left alone.
+// The words read the same (textContent 10:25 AM).
+function _fidsAmPmSpan(t) {
+  return String(t == null ? '' : t).replace(/^(.*\d) (AM|PM)$/, '$1<span class="fids-ampm"> $2</span>');
+}
+function _fidsWkKey(k) {
+  try {
+    var w = (typeof window !== 'undefined') && window.__fidsWk;
+    return !!(w && (w.all || (w.keys && w.keys.indexOf(k) >= 0)));
+  } catch (e) { return false; }
+}
+const _FIDS_DAYPLUS_FLAT = _fidsWkKey('time');
+const FIDS_DAYPLUS_HOST = _FIDS_DAYPLUS_FLAT
+  ? 'display:inline !important;white-space:nowrap !important;'
+  : 'position:relative !important;display:inline-block !important;';
+const FIDS_DAYPLUS_STYLE = (_FIDS_DAYPLUS_FLAT
+    ? 'position:static !important;vertical-align:middle !important;display:inline-block !important;'
+    : 'position:absolute !important;left:100% !important;top:0.08em !important;display:inline-block !important;')
+  + 'font-size:0.6em !important;line-height:1 !important;font-weight:900 !important;'
   + 'color:#ffffff !important;-webkit-text-fill-color:#ffffff !important;background:rgba(10,16,30,0.9) !important;'
   + 'border:0.1em solid #ffffff !important;border-radius:999px !important;padding:0.06em 0.22em 0.04em !important;'
   + 'margin-left:0.18em !important;text-shadow:none !important;letter-spacing:0 !important;'
@@ -40390,6 +42140,9 @@ try {
 
 function render() {
   if (_renderBlocked) return;
+  // The air traffic screen (traffic.html, js/traffic.js) draws its own view:
+  // the board table is never built there.
+  if (screenType === 'traffic') return;
   // Reset diagnostic flag so we get fresh hidePrefix log each render
   window._fidsLoggedHidePrefix = false;
   window._fidsLogCount = 0;
@@ -40477,6 +42230,10 @@ function render() {
     if (_colGroup.dataset.lastCols !== _colHtml) {
       _colGroup.innerHTML = _colHtml;
       _colGroup.dataset.lastCols = _colHtml;
+      // v24186 — and the new columns get their stretch back at once, hidden or
+      // shown, rather than at the next fit pass (which a board hidden in the
+      // rotator skips until it is shown, so it came in unstretched)
+      try { if (typeof _fidsDestColumn === 'function') _fidsDestColumn(); } catch (eDC) {}
     }
   }
 
@@ -40629,7 +42386,7 @@ function render() {
   //
   // Fixed by making the fallback track the THEME rather than a constant, and by
   // lowering the sanity floor below the smallest real tier instead of above it.
-  // 20px is under every tier (36/66/90) and still rejects a zero or collapsed
+  // 20px is under every tier (36/42/48) and still rejects a zero or collapsed
   // measurement. The 62 literal remains only for the case where there is no
   // theme value at all, which is the genuine cold start.
   const rowH = _measuredRowH > 20 ? _measuredRowH
@@ -40713,7 +42470,11 @@ function render() {
 
     // Time cell — keep the existing +1 day suffix logic so multi-day boards
     // still work. Convert to 12-hour AM/PM at the end via fidsFormatTime12().
-    const fmt12 = (t) => (typeof window.fidsFormatTime12 === 'function') ? window.fidsFormatTime12(t) : t;
+    // v24206 — THE DIGITS AT THE ROW SIZE, THE AM OR PM SMALLER BESIDE THEM
+    // (FIDS_AMPM_SPAN): a time on the board read smaller than the flight
+    // number beside it, because 10:25 AM at the row size was wider than its
+    // column and the one-size fit took every time down with it.
+    const fmt12 = (t) => _fidsAmPmSpan((typeof window.fidsFormatTime12 === 'function') ? window.fidsFormatTime12(t) : t);
     let timeCellHtml = fmt12(f.time);
     if (f._sortTs) {
       const flightDay = new Date(f._sortTs);
@@ -40786,7 +42547,7 @@ function render() {
     try {
       const _curIataForStyle = ((document.getElementById('apSel') || {}).value || '').toUpperCase();
       const _curCfgForStyle = (typeof getAirportConfig === 'function') ? getAirportConfig(_curIataForStyle) : null;
-      const _userCfgForStyle = (window.FIDS_CUSTOMIZE && window.FIDS_CUSTOMIZE.load) ? window.FIDS_CUSTOMIZE.load(_curIataForStyle) : (function(){ try { var r=localStorage.getItem('fids_customize_' + _curIataForStyle); return r ? JSON.parse(r) : null; } catch(e) { return null; } })();
+      const _userCfgForStyle = (window.FIDS_CUSTOMIZE && window.FIDS_CUSTOMIZE.load) ? window.FIDS_CUSTOMIZE.load(_curIataForStyle) : fidsDeviceLook(_curIataForStyle);
       if (_userCfgForStyle && Object.prototype.hasOwnProperty.call(_userCfgForStyle, 'airlineStyle')) _airlineStyleForRow = _userCfgForStyle.airlineStyle;
       else if (_curCfgForStyle && Object.prototype.hasOwnProperty.call(_curCfgForStyle, 'airlineStyle')) _airlineStyleForRow = _curCfgForStyle.airlineStyle;
     } catch (e) {}
@@ -41051,7 +42812,7 @@ function render() {
     // late vw-sized theme rules and the word still clipped ('DERNIER AP…',
     // reported twice). Inline+important cannot be out-cascaded.
     var _stLongAttrs = _stPlainLen >= 15
-      ? ' st-longtext" style="font-size:18px !important;letter-spacing:0.2px !important;'
+      ? ' st-longtext" style="font-size:calc(18px * var(--fids-tier-k, 1)) !important;letter-spacing:0.2px !important;'
       : '';
     // v22873 — the revised time rides along on the status cell as data-rev so
     // PORTRAIT can render Pearson's one-cell form ("DELAYED – 22:15", from a
@@ -41111,6 +42872,7 @@ function render() {
     // fonts and re-paint fitted a frame later — a visible pop on every
     // 12 s language cycle. One
     // task → one paint → the new language arrives already fitted.
+    try { _fidsDestColumn(); } catch (eDC) {} // v24186 — the columns before the wordmark fit
     try { boardAutofit(true); } catch (e) {}
     // v23967 — and already inked, by the same rule: the code accent and the
     // legibility floor used to arrive on their own timers 1.2 s and 5 s
@@ -41314,14 +43076,26 @@ function setState(which, show) {
         // says Toronto and the screen would show Halifax. A host-named board
         // says it has no live data and stays put, which is the same reasoning
         // that keeps a docked airport reachable by direct link.
+        // 2026-11-18 — NOT WHEN THE AIRPORT IS NAMED IN AIRPORT_FEED_NOTICE.
+        // Vancouver and Manchester are off the list of live airports, so
+        // this rescue took their boards to the tour after 45 seconds, and
+        // the sentence that says why they show no flights stood on screen
+        // for 45 seconds and then became Halifax. A board whose airport has
+        // a state stays where it is and says so, as a host-named board
+        // does. Asked twice: when the timer is set, and again when it
+        // fires, since the board may have changed airport in between.
+        var _named = function (code) {
+          try { return (typeof fidsFeedNoticeState === 'function') && !!fidsFeedNoticeState(code); } catch (eN) { return false; }
+        };
         if (!window.__ocDeadTour
             && ap && !_fidsAirportHasFeed(ap)
+            && !_named(ap)
             && !window.__ocFromHost
             && !/[?&]norotate=1/.test(location.search)) {
           window.__ocDeadTour = setTimeout(function () {
             try {
               var _still = (document.getElementById('apSel') || {}).value || '';
-              if (_still && !_fidsAirportHasFeed(_still)) {
+              if (_still && !_fidsAirportHasFeed(_still) && !_named(_still)) {
                 console.log('[FIDS] ' + _still + ' has no feed — sending the display to the tour');
                 // window.top so a framed board escapes a pinned rotator too;
                 // same-origin, and it falls back to this frame if it throws.
@@ -41827,15 +43601,15 @@ function buildDemoStatus(minsFromNow, isDep, isDelayed, delayMins) {
 // heritage gate is just a gate whose airline happens to be 9A.
 //
 // Only carriers whose code is genuinely free can be offered. Air Canada's
-// heritage marks are in the same folder, but its code is AC and AC is very
+// heritage marks are in the same archive (logos/past/), but its code is AC and AC is very
 // much in service: adding a heritage entry under it would repaint the live
 // carrier. Those two marks stay out of this until they have a key that cannot
 // collide, and heritage.html says so rather than quietly omitting them.
 var HERITAGE_CARRIERS = {
   '9A': {
     name: 'Air Atlantic',
-    mark: '/logos/airlines/canadian/heritage/air-atlantic.svg',
-    endorsement: '/logos/airlines/canadian/heritage/canadian-airlines-partner.svg',
+    mark: '/logos/past/air-atlantic/air-atlantic.svg',
+    endorsement: '/logos/past/canadian/canadian-airlines-partner.svg',
     accent: '#061d40',
     // Verified: St. John's, Newfoundland; feeder for Canadian Pacific Air Lines
     // and then Canadian Airlines International; ceased October 1998. The
@@ -41876,8 +43650,10 @@ var HERITAGE_CARRIERS = {
   // tests/heritage-demo.test.js re-runs that scan so a future collision fails
   // the suite instead of quietly repainting a live carrier.
   // Air Nova. Founded July 1986 at Halifax, and the FIRST carrier to become an
-  // Air Canada Connector, which is why its mark carries that endorsement in the
-  // artwork rather than as a separate badge. A wholly owned Air Canada
+  // Air Canada Connector, which its printed identity says one way or the
+  // other: Liaison Air Canada Connector drawn under the wordmark, or the
+  // Connector lockup of Air Canada set apart from it (see the mark and the
+  // endorsement below). A wholly owned Air Canada
   // subsidiary; operations ceased 1 November 2001, and in 2002 it was merged
   // with Air BC, Air Ontario and Canadian Regional to form Air Canada Jazz.
   //
@@ -41895,7 +43671,21 @@ var HERITAGE_CARRIERS = {
   // is claimed — the same restraint as Air Atlantic's unclaimed founding year.
   'ANV': {
     name: 'Air Nova',
-    mark: '/logos/airlines/canadian/heritage/air-nova.svg',
+    // 2026-11-29 — THE 1986 MARK, AS THE COVER PRINTS IT.
+    // The period evidence is the Air Nova timetable cover in effect 26 April
+    // 1987 (the archive card air-nova-timetable-1987): the AirNova mark, the
+    // leaf on its tail fin, at the head of the cover, and the lockup of Air
+    // Canada, AIR CANADA / LIAISON • CONNECTOR, at its foot. The archive card and
+    // the chooser draw that pair, the mark (air-nova-1986.svg) over the lockup.
+    // The gate draws one mark only and never the endorsement, and it is the
+    // same drawing: its leaf is the two-tone red the cover prints, at its head
+    // and on the fin. The supplied form with Liaison Air Canada Connector set
+    // under the wordmark (air-nova-1986-connector.svg) fills its leaf white,
+    // #FDFDFD, and on the pale band of this gate that leaf reads as an empty
+    // red outline, a different leaf from the card, the chooser and the cover;
+    // it is kept in logos/past/ and not drawn. The mark replaces the earlier
+    // trace with the Connector line (air-nova.svg, kept in logos/past/ too).
+    mark: '/logos/past/air-nova/air-nova-1986.svg',
     // v23833 — THE CONNECTOR ENDORSEMENT.
     //
     // Air Nova's own printed material carries this exactly: the carrier's
@@ -41904,18 +43694,21 @@ var HERITAGE_CARRIERS = {
     // Partner badge, and the reason both carriers get an endorsement slot
     // rather than a second card.
     //
-    // It is the horizontal lockup — rondelle left, wordmark right — because
-    // that is the form the endorsement took in print, and because the stacked
-    // version in this folder is far too tall to sit under a wordmark without
-    // dominating it.
+    // 2026-11-29 — it is the stacked lockup of the 1987 timetable cover: the
+    // rondelle over AIR CANADA, a rule, and LIAISON • CONNECTOR under it, in
+    // place of the modern horizontal lockup (air-canada-horizontal.svg, kept).
+    // It is data here: nothing on the gate draws an endorsement, and the
+    // archive card and the chooser carry their own copies of the pair.
     //
     // The FILE is deliberately not named for a year. The archive's other Air
     // Canada mark is called air-canada-1988.svg and the chooser says plainly
-    // that its date could not be confirmed; naming this one for a date would
-    // quietly assert what that note declines to claim.
-    endorsement: '/logos/airlines/canadian/heritage/air-canada-horizontal.svg',
-    // The carrier's own red, taken from its mark rather than sampled by eye:
-    // the artwork fills with #D8232A, with #8E1F2A as the shadow.
+    // that its date could not be confirmed; the cover dates the use of this
+    // lockup, not the drawing, so its name asserts nothing either.
+    endorsement: '/logos/past/air-canada/air-canada-connector.svg',
+    // The carrier's own red as the earlier trace of its mark filled it,
+    // #D8232A (with #8E1F2A as the shadow). The 1986 drawing on the banner
+    // fills with near-identical reds a few levels from it (#CD0C0C to
+    // #E20604, its shadows #850118 to #A51715), so the accent stays.
     accent: '#d8232a',
     home: 'YHZ',
     era: '1986–2001',
@@ -41925,11 +43718,12 @@ var HERITAGE_CARRIERS = {
     // network was actually flown on, so those are what the card names.
     fleet: 'BAe 146-200 · Dash 8-100 · Dash 8-300',
     equip: ['146', 'DH1'],
-    // Natural ratio of the mark is 300x108, so 96 high lands at 266 wide. A
+    // Natural ratio of the mark is 3724.28 x 1109.31 (3.3573), so 96 high
+    // lands at 322 wide (the earlier trace, 300x108, landed at 266). A
     // shared default would letterbox it — this one is far squarer than the
-    // two wordmarks beside it, because it carries the tail fin and the
-    // Connector line as well as the name.
-    bannerH: 96, bannerW: 266,
+    // two wordmarks beside it, because it carries the tail fin as well as
+    // the name.
+    bannerH: 96, bannerW: 322,
     // Real destinations; flight numbers are illustrative, and the board says
     // DEMONSTRATION beside them.
     dests: [
@@ -41943,7 +43737,7 @@ var HERITAGE_CARRIERS = {
   },
   'CDX': {
     name: 'Canadian Airlines',
-    mark: '/logos/airlines/canadian/heritage/canadian-airlines.svg',
+    mark: '/logos/past/canadian/canadian-airlines.svg',
     accent: '#061d40',
     home: 'YYC',
     era: '1987–2001',
@@ -42550,8 +44344,24 @@ const FILTER_OUT = new Set([
   'C8','CDG',  // Cargolux Italia
   'CV','CLU',  // Cargolux
   'P3','CSU',  // CargoSur
-  'S6','SRR',  // Suburban Air Freight
+  // (S6 was listed here as Suburban Air Freight. S6 is Sunrise Airways of
+  // Haiti, a passenger airline: Boston lists S6 623 to Cap-Haitien at gate
+  // E5, and the entry kept it off the board. It prints the name its airport
+  // gives it.)
+  'SRR',       // Star Air (cargo)
   'GB','ABX',  // ABX Air (cargo)
+  // Found on the live lists of 2026-11-18, each on rows with no terminal,
+  // no gate and no belt. All-cargo airlines and private operators only: a
+  // freighter under the code of an airline that also carries passengers
+  // (Air China, EVA, Qatar at Chicago) cannot be told from the code, and
+  // stays (fidsRowOffBoard, feed-router.js, says what can be read off a row).
+  'K4','CKS',  // Kalitta Air: all-cargo (Anchorage and Tokyo at Chicago)
+  'KZ','NCA',  // Nippon Cargo Airlines: all-cargo (Anchorage and Tokyo at Chicago)
+  'KD','WGN',  // Western Global Airlines: all-cargo (Anchorage and Seoul at Chicago)
+  'Y8','YZR',  // Suparna Airlines: its passenger flights stay inside China, where no board is. Abroad it flies freighters only (Anchorage, Nanjing and Shanghai at Chicago, no terminal, no gate, no belt). A board in China takes it off this list first.
+  'KII',       // Kalitta Charters II: cargo (Cincinnati to Philadelphia, no name on the page)
+  'FRG',       // Freight Runners Express: cargo (Philadelphia to Richmond, no name on the page)
+  'XFL',       // Executive Fliteways: private charter (Chicago Midway to Philadelphia, no name on the page)
   '8V','WRF',  // Wright Air Service
   'GSP',       // Global SuperTanker (firefighting)
   // ── Canadian charter / medevac / regional non-scheduled (added 2026-05) ──
@@ -42778,6 +44588,8 @@ function fidsInboundOnStand(inb) {
   if (!inb) return false;
   var s = String(inb.status || '').replace(/[\s_-]+/g, '').toLowerCase();
   if (s === 'landed') {
+    // BD 61 - or the worker saw it stopped on a stand (_liveDown.st, our own live data at Moncton)
+    if (inb._liveDown && inb._liveDown.st) return true;
     try {
       if (typeof _GATE_PARKED !== 'undefined' && typeof _gateRowKey === 'function' && _GATE_PARKED[_gateRowKey(inb)]) return true;
       var tx = (typeof _gateTaxi !== 'undefined') ? _gateTaxi : null;
@@ -45319,7 +47131,8 @@ async function fetchInboundByReg(reg, airportIata) {
       flight: best.number || '',
       airline: (best.number || '').replace(/[0-9].*/,'').trim(),
       origin: depAp.name || depAp.municipalityName || '',
-      _locIata: (depAp.iata || '').trim().toUpperCase(),
+      // (v24195: four letters are an ICAO code, never cut: _feedIata)
+      _locIata: _feedIata(depAp.iata),
       _fromCity: depAp.municipalityName || depAp.name || '',
       status: st,
       time: fmtHM(arrSchedTime.local || arrSchedTime.utc),
@@ -45624,7 +47437,8 @@ function _gateLegWindowOpen(row, apIata) {
   try {
     if (!row) return false;
     // v23915 — never open for an inbound only the new pairing rules found
-    // (_gateMatchIsNew): no FR24 request that did not exist before.
+    // (_gateMatchIsNew): no FR24 request that did not exist before. v24210 —
+    // a through flight at its own door is not one of them any more.
     if (row._gateNoAdsb === true) return false;
     var arr = Math.max(row._revTs || 0, row._sortTs || 0);
     if (!arr) return true;                                   // no times → cannot judge; the render's own guards decide
@@ -45990,6 +47804,8 @@ function _oskyWantNames(rows, now, lo, hi, out) {
 }
 function _oskyWantBoard() {
   try {
+    // The air traffic screen shows only the airport receiver: it never asks.
+    if (typeof document !== 'undefined' && document.body && document.body.getAttribute && document.body.getAttribute('data-page') === 'traffic') return;
     if (typeof window === 'undefined' || typeof fetch !== 'function') return;
     var now = Date.now();
     if (now - _oskyWantAt < 120000 || now < _oskyOffUntil) return;
@@ -46738,7 +48554,8 @@ async function _loadInboundByReg(reg, airportIata, primaryLeg, dateStr) {
       dateTag: (arrSched.local || '').slice(0,10),
 
       // Origin airport code
-      _locIata: (depAp.iata || '').toUpperCase(),
+      // (v24195: four letters are an ICAO code, never cut: _feedIata)
+      _locIata: _feedIata(depAp.iata),
 
       // Aircraft info
       _reg: reg,
@@ -47533,6 +49350,8 @@ function _adbFeedAirline(f, mode) {
 // sent (_fidsCsEvidence), not only the rows in the board's hours.
 function mapADB(raw, mode, kept) {
   const nowTs=Date.now(), list=mode==='dep'?(raw.departures||[]):(raw.arrivals||[]);
+  // the airport of this board, for a row that does not carry it (fidsRowOffBoard below)
+  const _rowHome=String((document.getElementById('apSel')||{}).value||'');
   const _claimAheadMs=_adbClaimAheadMs(list,mode);   // v24107 — see _ADB_CLAIM_AHEAD_TIMED_MS
   return _fidsOneRowPerFlight(_fidsDedupeRows(list.map(f => {
     const sL=mode==='dep'?(f.departure?.scheduledTime?.local||f.departure?.scheduledTime?.utc):(f.arrival?.scheduledTime?.local||f.arrival?.scheduledTime?.utc);
@@ -47571,7 +49390,13 @@ function mapADB(raw, mode, kept) {
       'flexjet', 'netjets', 'planesense',  // fractional ownership / charter
       'wheels up', 'jetsuite', 'vistajet',
       'nexgen aviation', 'nexgen',          // NexGen Aviation (Part 135 charter)
-      'tradewind aviation', 'tradewind'     // Tradewind Aviation (Part 135 premium charter)
+      'tradewind aviation', 'tradewind',    // Tradewind Aviation (Part 135 premium charter)
+      // An operator its own airport names as a cargo or freight carrier
+      // (Chicago: NCA - Nippon Cargo Airlines, China Cargo; no passenger
+      // airline on any recorded or live row has either word in its name),
+      // and the FedEx feeder Toronto lists under the placeholder code XX.
+      'cargo', 'freight',
+      'morningstar air express'
     ];
     const _apiNameLower = _apiNameRaw.toLowerCase();
     if (_apiNameLower && _NON_PASSENGER_PATTERNS.some(p => _apiNameLower.includes(p))) {
@@ -47602,6 +49427,29 @@ function mapADB(raw, mode, kept) {
     const _apiName = _feedAl.name.toUpperCase();
     const _localName = AIRLINE_NAME[airline] || AIRLINE_NAME[code] || AIRLINE_NAME[fp] || '';
     const faAirlineName = _localName || _apiName;
+    // A ROW NO PASSENGER LOOKS FOR, BY WHAT THE ROW ITSELF SAYS (2026-11-18).
+    // FILTER_OUT and the name words above take an operator off whole. They
+    // cannot take off one flight of an airline that also carries passengers:
+    // on the Miami boards of 2026-11-18 stood BBQ 2211A, an arrival from
+    // Miami at Miami, and G6 6175, which Miami files under terminal NO with
+    // no gate, beside the Cuba and Haiti charters of the same two airlines.
+    // fidsRowOffBoard (feed-router.js, where the whole rule and what it was
+    // measured on are written) reads the row: the other airport is this one,
+    // the airport marks it as in no public terminal and gives it no gate,
+    // the other end has no code and no name, the number is a tail number,
+    // the number is a callsign on a row with no place (one letter: only as a
+    // second listing of a flight the list holds, which is why the whole list
+    // goes with the row), or nobody names the airline and the row has no
+    // place. The phone app and the live list of the Studio player ask the
+    // same function (app.html adbToCard, studio-data.js), so a row this rule
+    // takes off is off every screen. When the row does not say, the row stays.
+    // Named: the tables name the airline, or the feed does in words that are
+    // not the code again.
+    // A screen that still holds an older feed-router.js from its cache has no
+    // such function: it maps its rows as it did before the rule (the cargo
+    // mark alone) and never throws on every row, which emptied the board.
+    const _rowNamed = !!_localName || (!!_apiName && [airline, code, fp, _feedAl.code].indexOf(_apiName) < 0);
+    if (typeof fidsRowOffBoard === 'function' ? fidsRowOffBoard(f, mode, _rowHome, _rowNamed, list) : f.isCargo === true) return null;
     // Extract ACTUAL operating carrier from leg data (FIDS endpoint with withLeg=true)
     // f.departure.airline or f.arrival.airline = who physically operates it
     const opLeg = mode==='dep' ? f.departure : f.arrival;
@@ -47641,17 +49489,38 @@ function mapADB(raw, mode, kept) {
     let locIata=mode==='dep'
       ?(f.arrival?.airport?.iata||f.arrival?.airport?.icao?.slice(1)||'').trim().toUpperCase()
       :(f.departure?.airport?.iata||f.departure?.airport?.icao?.slice(1)||'').trim().toUpperCase();
+    // v24195 — A CODE OF FOUR LETTERS IN THE FIELD FOR THE IATA CODE is an
+    // ICAO code. Ottawa sends PD740 from Aruba as TNCA, which every lookup
+    // cut to TNC, Tin City: read as an ICAO code (_feedIata, _icaoIata),
+    // KJFK is JFK and CYUL is YUL. One that no table reads leaves the row
+    // with no code, and the row prints the words of the feed, as a row the
+    // feed sends with no code does. Three letters are as they were.
+    locIata=_feedIata(locIata);
     const cityName=mode==='dep'
       ?(f.arrival?.airport?.name||f.arrival?.airport?.municipalityName||'')
       :(f.departure?.airport?.name||f.departure?.airport?.municipalityName||'');
+    // v24196 — SEVERAL STOPS IN ONE CODE FIELD. Ottawa sends a Canadian North
+    // flight to Iqaluit, Rankin Inlet and Yellowknife with YFB,YRT,YZF in its
+    // IATA field: the row printed its first code and the gate the whole field
+    // (Yfb,yrt,yzf). The first stop is the code of the row, as for every
+    // multi-stop row, and the stops are its route (_stops), as a feed that
+    // sends them so gives them.
+    let _locStops=null;
+    if (/,/.test(locIata)) {
+      const _ls=locIata.split(',').map(s=>s.trim()).filter(s=>/^[A-Z]{3}$/.test(s));
+      if (_ls.length) { locIata=_ls[0]; if (_ls.length>1) _locStops=_ls.map(s=>({iata:s, city:''})); }
+    }
     // A code the feed did not send, cut above from its ICAO code, takes no
-    // name from the table of the Americas and prints as before; a code the
+    // name from the table of places and prints as before; a code the
     // feed sends in its IATA field is noted as a code of the feed, which
-    // outranks that for every other row and surface (_placeAmCut). The row
+    // outranks that for every other row and surface (_placeCut). The row
     // that was cut reads the tables alone below, whatever the notes say.
+    // (v24196: and the airport name the feed sent with its own code, for a
+    // code no table names at all: _placeFeedName)
     const _locSent=!!String((mode==='dep'?f.arrival?.airport?.iata:f.departure?.airport?.iata)||'').trim();
     const _locCut=!!locIata&&!_locSent;
-    if (locIata) _placeAmCut(locIata, _locSent);
+    if (locIata) _placeCut(locIata, _locSent);
+    if (locIata && _locSent && !_locStops && cityName) _placeFeedName(locIata, cityName);
     // Some feed rows arrive with NO iata/icao (Goose Bay, some Montreal /
     // Edmonton rows). Reverse-look the code up from the city/airport name —
     // case- and accent-insensitive (CITY values are ALL-CAPS, the API sends
@@ -47710,10 +49579,10 @@ function mapADB(raw, mode, kept) {
       if (!locIata && typeof _iataFromCityName === 'function') locIata = _iataFromCityName(cityName) || '';
     }
     let locName=formatCityIata(CITY[locIata] || cityName || locIata || '—', locIata, undefined, _locCut);
-    // A place of the Americas that CITY does not name is named as a place
-    // CITY names is, by its name before the words of the feed (_placeNameAm)
+    // A place that CITY does not name is named as a place
+    // CITY names is, by its name before the words of the feed (_placeName)
     // (never a row whose code was cut from an ICAO code: _locCut above)
-    if (locIata && !_locCut && !CITY[locIata]) { const _amName=_placeNameAm(locIata, 'en'); if (_amName) locName=formatCityIata(_amName, locIata); }
+    if (locIata && !_locCut && !CITY[locIata]) { const _amName=_placeName(locIata, 'en'); if (_amName) locName=formatCityIata(_amName, locIata); }
     // Multi-stop rows (TPA through-flights) carry a comma list of cities in
     // cityName. Keep the WHOLE list on the board — CITY[locIata] collapses it
     // to the first stop, and the destination flip needs every leg to cycle.
@@ -47728,11 +49597,11 @@ function mapADB(raw, mode, kept) {
     // the board flips leg by leg.
     if (f._mcoViaStop) {
       const _finalCity = _stripCityCode(locName);
-      // (a stop named from the table of the Americas is the bare name, with
+      // (a stop named from the table of places is the bare name, with
       // no state or country: a comma here reads as one more stop. It is
       // cased by the shared casing, tc, so the footers that print this text
       // read it right.)
-      const _viaAm = v => { const n = /^[A-Z]{3}$/.test(v) ? _placeNameAm(v, 'en') : ''; return n ? tc(n.replace(/,.*$/, '')) : ''; };
+      const _viaAm = v => { const n = /^[A-Z]{3}$/.test(v) ? _placeName(v, 'en') : ''; return n ? tc(n.replace(/,.*$/, '')) : ''; };
       const _viaCities = String(f._mcoViaStop).split(',').map(s => s.trim()).filter(Boolean)
         .map(v => (/^[A-Z]{3}$/.test(v) && typeof CITY !== 'undefined' && CITY[v]) ? CITY[v] : (_viaAm(v) || v));
       // Title-case ALL-CAPS entries (CITY values shout) so the gate rail
@@ -47959,16 +49828,17 @@ function mapADB(raw, mode, kept) {
       const d1=adbTs(_depSched), d2=adbTs(_arrSched);
       if (d1&&d2&&d2>d1) _durationMins=Math.round((d2-d1)/60000);
     }
-    // Cargo/private filter
-    if (f.isCargo===true) return null;
+    // (a row the feed marks as cargo left above: fidsRowOffBoard, which also
+    // holds the rule below now, so the phone app asks the same one; the line
+    // stays for a page whose feed-router.js is older than its board script)
     // No resolvable place: no IATA/ICAO and the feed's airport name is empty
     // or literally 'Unknown' — repositioning/ferry/private legs. A public
     // board row reading 'Unknown' helps no traveler and should not be
     // there.
     if (!locIata && (!cityName || /^unknown$/i.test(String(cityName).trim()))) return null;
     const _row = mode==='dep'
-      ?{time,upd,dateTag,flight,dest:locName,_stops:(Array.isArray(f._stops)&&f._stops.length>1)?f._stops:null,airline,status:st,terminal,gate,_sortTs:schedTs,_revTs:revTs||null,_arrSchedLocal:f.arrival?.scheduledTime?.local||null,_arrTz:(AP[locIata]||{}).tz||null,_flightKey:flight,_locIata:locIata,_airlineName:faAirlineName,_aircraft,_aircraftCode:_aircraftRaw,_feedAcCode:_aircraftRaw,_reg,_actualDepTime,_actualArrTime,_belt,_beltUnplaced,_checkIn,_liveLat,_liveLng,_liveAlt,_liveSpd,_liveOnGround,_liveAt,_durationMins,_opEv:_ownEv,_feedCs:_callSign||null,_callSign:_callSign||null,_stInferred,_stExplicit,_pushStatus}
-      :{time,upd,dateTag,flight,origin:locName,_stops:(Array.isArray(f._stops)&&f._stops.length>1)?f._stops:null,airline,status:st,terminal,gate,_sortTs:schedTs,_revTs:revTs||null,_depSchedLocal:f.departure?.scheduledTime?.local||null,_flightKey:flight,_locIata:locIata,_airlineName:faAirlineName,_aircraft,_aircraftCode:_aircraftRaw,_feedAcCode:_aircraftRaw,_reg,_actualDepTime,_actualArrTime,_belt,_beltUnplaced,_checkIn,_liveLat,_liveLng,_liveAlt,_liveSpd,_liveOnGround,_liveAt,_durationMins,_opEv:_ownEv,_feedCs:_callSign||null,_callSign:_callSign||null,_stInferred,_stExplicit,_pushStatus};
+      ?{time,upd,dateTag,flight,dest:locName,_stops:(Array.isArray(f._stops)&&f._stops.length>1)?f._stops:_locStops,airline,status:st,terminal,gate,_sortTs:schedTs,_revTs:revTs||null,_arrSchedLocal:f.arrival?.scheduledTime?.local||null,_arrTz:(AP[locIata]||{}).tz||null,_flightKey:flight,_locIata:locIata,_airlineName:faAirlineName,_aircraft,_aircraftCode:_aircraftRaw,_feedAcCode:_aircraftRaw,_reg,_actualDepTime,_actualArrTime,_belt,_beltUnplaced,_checkIn,_liveLat,_liveLng,_liveAlt,_liveSpd,_liveOnGround,_liveAt,_durationMins,_opEv:_ownEv,_feedCs:_callSign||null,_callSign:_callSign||null,_stInferred,_stExplicit,_pushStatus}
+      :{time,upd,dateTag,flight,origin:locName,_stops:(Array.isArray(f._stops)&&f._stops.length>1)?f._stops:_locStops,airline,status:st,terminal,gate,_sortTs:schedTs,_revTs:revTs||null,_depSchedLocal:f.departure?.scheduledTime?.local||null,_flightKey:flight,_locIata:locIata,_airlineName:faAirlineName,_aircraft,_aircraftCode:_aircraftRaw,_feedAcCode:_aircraftRaw,_reg,_actualDepTime,_actualArrTime,_belt,_beltUnplaced,_checkIn,_liveLat,_liveLng,_liveAlt,_liveSpd,_liveOnGround,_liveAt,_durationMins,_opEv:_ownEv,_feedCs:_callSign||null,_callSign:_callSign||null,_stInferred,_stExplicit,_pushStatus};
     // v23944 — who operates it, from the one ladder the gates read too.
     fidsApplyOperator(_row, (mode==='dep' ? f.departure?.airport?.iata : f.arrival?.airport?.iata) || (document.getElementById('apSel') || {}).value || '');
     // v24042 — Moncton's belt pass reads this (_yqmAssignBelts).
@@ -47976,6 +49846,8 @@ function mapADB(raw, mode, kept) {
     // v24071 — the airport's own record of the flight (Sea-Tac's, which
     // every seller's row opens): the codeshare pass reads it.
     if (f._csKey) _row._csKey = String(f._csKey);
+    // BD 61 - the touchdown the worker saw on our own live data (Moncton, feed-router.js yqmToAdbFlight), read by the gate.
+    if (f._liveDown) _row._liveDown = f._liveDown;
     return _row;
   }).filter(Boolean).sort((a,b)=>a._sortTs-b._sortTs), mode), mode, _fidsCsEvidence(list, mode, nowTs));
 }
@@ -48172,8 +50044,8 @@ async function fetchLive() {
     } catch (e) {}
     render();
 
-    if (COORDS[iata]) fetchTomorrowWeather(iata).then(() => render());
-    const destCodes = [...new Set([...data.dep, ...data.arr].flatMap(_flightWxCodes).filter(c => c && COORDS[c]))];
+    if (_placeLatLon(iata)) fetchTomorrowWeather(iata).then(() => render());
+    const destCodes = [...new Set([...data.dep, ...data.arr].flatMap(_flightWxCodes).filter(c => c && _placeLatLon(c)))];
     _fetchBoardWeather(destCodes);
 
     if (autoRefreshTimer) clearInterval(autoRefreshTimer);
@@ -48200,8 +50072,10 @@ async function fetchLive() {
       // marked data-operator. A passenger reads the store's message alone.
       p.innerHTML = BoardStrings.pair('liveDataError', { upper: true }) + '<div class="sub" data-operator style="font-size:max(14px,var(--fx-floor,12px));white-space:pre-wrap;max-width:700px;text-align:left;margin-top:8px;"></div>';
       var _pSub = p.querySelector('.sub');
+      // v24200 — a session (fidsSignedIn), not any token left in storage: an
+      // expired one stayed on a public screen and showed passengers this line.
       var _pOp = false;
-      try { _pOp = !!(localStorage.getItem('fids_token') || sessionStorage.getItem('fids_token')) || /[?&]debug=/.test(location.search); } catch (eOp) {}
+      try { _pOp = fidsSignedIn() || /[?&]debug=/.test(location.search); } catch (eOp) {}
       if (_pSub && _pOp) _pSub.textContent = String((e && e.message) || '');
       p.style.display = 'block';
     }
@@ -48306,11 +50180,11 @@ function applyAirportConfigToBoard(iata) {
   // may not exist during the first board paint. Read localStorage directly as
   // a fallback so BIDS/FIDS custom colors and toggles apply on initial load,
   // not only after opening the Customize tab.
+  // v24200 — and the same rule as the menu: the device copy layers over the
+  // airport config only while someone is signed in (fidsDeviceLook). On a
+  // signed-out screen the airport look is the look.
   if (!_userCfg) {
-    try {
-      var _rawUserPrefs = localStorage.getItem('fids_customize_' + String(iata || '').toUpperCase());
-      _userCfg = _rawUserPrefs ? JSON.parse(_rawUserPrefs) : null;
-    } catch (e) {}
+    try { _userCfg = fidsDeviceLook(iata); } catch (e) {}
   }
   // v23214 — THE CLOUD IS THE GLOBAL TRUTH (settings were not saving
   // globally; they must save on Cloudflare and the colours must work
@@ -48459,8 +50333,10 @@ function applyAirportConfigToBoard(iata) {
   // Day/night scheduling (Customize → Day & night) overrides the single
   // theme when enabled. '' from the schedule = "airport default" → keep the
   // normal resolution chain.
+  // v24200 — the schedule of this screen as fidsDayNight answers it: the
+  // Customize copy while signed in, the one an editor saved when signed out.
   try {
-    var _dnT = _fidsDayNightTheme(_userCfg && _userCfg.dayNight, iata);
+    var _dnT = _fidsDayNightTheme(fidsDayNight(iata), iata);
     if (_dnT) _theme = _dnT;
   } catch (e) {}
   // Theme lineup reduced to the teal — anything else saved on a
@@ -48495,6 +50371,26 @@ function applyAirportConfigToBoard(iata) {
                 || _builtin.layout;
   document.body.dataset.fidsTheme  = _theme;
   document.body.dataset.fidsLayout = _layout;
+  // v24199 — and the row size, layered the same way (_fidsRowSize): the device
+  // copy left by the newer-wins block above, else the airport config, else the
+  // start size. A new tier sets the columns again here, and the rows are drawn
+  // again at the end of this function.
+  // The bag screens keep the size of their own device: their belt rows are
+  // 68, 98 and 132 px, and a size picked for the departures board is no pick
+  // for them. v24200 (review) — when the copy shown names no size (nobody
+  // signed in, or a newer airport save took it out), the size an editor saved
+  // for this bag screen (fidsBagRowSize), before the start size.
+  try {
+    var _onBags = !!(document.body && document.body.dataset && document.body.dataset.page === 'bids');
+    var _rowSz = _fidsRowSize(iata, _userCfg, _onBags ? null : _adminCfg);
+    if (_onBags && !(_userCfg && /^(small|medium|large)$/.test(String(_userCfg.logoSize || '')))) {
+      _rowSz = fidsBagRowSize(iata) || _rowSz;
+    }
+    if (document.body.dataset.fidsLogoSize !== _rowSz) {
+      document.body.dataset.fidsLogoSize = _rowSz;
+      if (typeof _fidsDestColumn === 'function') _fidsDestColumn();
+    }
+  } catch (e) {}
   // Diagnostic
   try { console.log('[FIDS Theme APPLY] body.dataset.fidsTheme =', _theme, '(from userCfg=', _userCfg && _userCfg.theme, ', adminCfg=', _adminCfg && _adminCfg.theme, ', builtin=', _builtin.theme, ')'); } catch (e) {}
   // Wordmark ink (color vs white) is chosen at render time from the actual
@@ -48857,7 +50753,7 @@ function applyAirportConfigToBoard(iata) {
   if (_adminCfg && _adminCfg.logo && _adminCfg.logo.url) {
     _logoUrl = _adminCfg.logo.url;
   } else {
-    try { _logoUrl = localStorage.getItem('fids_airport_logo_' + iata) || ''; } catch(e) {}
+    try { _logoUrl = fidsDeviceValue('fids_airport_logo_' + iata) || ''; } catch(e) {}
   }
   if (!_logoUrl && typeof _loadAirportLogoForCode === 'function') {
     _loadAirportLogoForCode(iata);
@@ -49006,7 +50902,9 @@ function _paintFeedSource(code) {
   try {
     var el = document.getElementById('apiLabel');
     if (!el) return;
-    var name = _feedSourceName(code);
+    // 2026-11-18 — an airport that has said it will not share its flight
+    // list (AIRPORT_FEED_NOTICE) provides no data: the badge says nothing.
+    var name = (typeof fidsFeedNoticeState === 'function' && fidsFeedNoticeState(code)) ? '' : _feedSourceName(code);
     // Without a name, say nothing rather than guess. An empty badge is honest;
     // a wrong one is what this replaced.
     var site = '';
@@ -49204,13 +51102,25 @@ function _fidsDemoClockChanged() {
   try { if (typeof _acSkyPhaseApply === 'function') _acSkyPhaseApply(); } catch (e) {}
 }
 
+// v24200 — the flights added in this tab that still apply: added by an
+// editor, before their _expires (fidsFlightExpiry). The rest leave the list
+// for good.
+function _fidsTestFlightsLive() {
+  var now = Date.now();
+  var list = (window._testFlights || []).filter(function (tf) {
+    return !!(tf && tf._signedIn === true && typeof tf._expires === 'number' && tf._expires > now);
+  });
+  window._testFlights = list;
+  return list;
+}
+
 function loadDemo() {
   const iata = document.getElementById('apSel').value;
   const d    = buildDemoFlights(iata);
   data.dep   = d.dep;
   data.arr   = d.arr;
   // Re-inject test flights
-  if (window._testFlights && window._testFlights.length) {
+  if (_fidsTestFlightsLive().length) {
     window._testFlights.forEach(tf => {
       if (!data.dep.some(f => f._flightKey === tf._flightKey)) data.dep.push(tf);
     });
@@ -49224,8 +51134,8 @@ function loadDemo() {
   setState('loading', false);
   setState('error',   false);
   render();
-  if (COORDS[iata]) fetchTomorrowWeather(iata).then(() => render());
-  const allCodes = [...new Set([...d.dep, ...d.arr].flatMap(_flightWxCodes).filter(c => c && COORDS[c]))];
+  if (_placeLatLon(iata)) fetchTomorrowWeather(iata).then(() => render());
+  const allCodes = [...new Set([...d.dep, ...d.arr].flatMap(_flightWxCodes).filter(c => c && _placeLatLon(c)))];
   _fetchBoardWeather(allCodes);
 }
 
@@ -49457,7 +51367,7 @@ function getPageCount(modeKey) {
   //
   // Fixed by making the fallback track the THEME rather than a constant, and by
   // lowering the sanity floor below the smallest real tier instead of above it.
-  // 20px is under every tier (36/66/90) and still rejects a zero or collapsed
+  // 20px is under every tier (36/42/48) and still rejects a zero or collapsed
   // measurement. The 62 literal remains only for the case where there is no
   // theme value at all, which is the genuine cold start.
   const rowH = _measuredRowH > 20 ? _measuredRowH
@@ -49552,6 +51462,18 @@ function startPaging() {
 // traffic correctly instead of falling through to 'international'.
 // v24067 — DJT is West Palm Beach (PBI's code since 18 August 2026): in 'US'
 // beside PBI, so its rows are domestic at a US airport (flightRegionKey).
+// v24196 — KUB, KRV AND AHA ARE IN THE COUNTRY OF THE PLACE THE BOARDS NAME.
+// The dataset put KUB in Korea, KRV in Russia and AHA in Japan, and nothing
+// here backs any of them: no recorded feed has sent them, and OurAirports
+// gives the codes to Seria in Brunei, Kimwarer in Kenya and Ambikapur in
+// India, the names every board prints for them (CITY, js/earth-places.js).
+// The position and the clock of AHA in this file are in India too. The hotel
+// card sent the phone to search for Seria, South Korea and Ambikapur, Japan.
+// Now in BN, KE and IN. The other codes whose country here is not the one of
+// OurAirports stay as they are, each with its reason in
+// tests/airport-names.test.js: Svalbard (LYR, SJ) and Åland (MHQ, AX), which
+// this table names more closely than Norway and Finland; and El Aaiún and
+// Dakhla (EUN, VIL), which it files under MA and OurAirports under EH.
 const _IATA_CC_GROUPS = {
   AE: 'AAN AUH DWC DXB FJR RKT SHJ XNB',
   AF: 'HEA JAA KBL KDH MZR ZAJ',
@@ -49587,7 +51509,7 @@ const _IATA_CC_GROUPS = {
   BJ: 'COO',
   BL: 'SBH',
   BM: 'BDA',
-  BN: 'BWN',
+  BN: 'BWN KUB',
   BO: 'CBB CIJ GYA LPB ORU RBQ RIB SRE TDD TJA UYU VVI',
   BQ: 'BON EUX SAB',
   BR:
@@ -49720,7 +51642,7 @@ const _IATA_CC_GROUPS = {
   IL: 'ETM HFA TLV',
   IM: 'IOM',
   IN:
-    'AGR AGX AIP AJL AMD ATQ AVR AYJ BBI BDQ BEK BHJ BHO BHU BKB BLR BOM BUP CCJ CCU CDP CJB ' +
+    'AGR AGX AHA AIP AJL AMD ATQ AVR AYJ BBI BDQ BEK BHJ BHO BHU BKB BLR BOM BUP CCJ CCU CDP CJB ' +
     'CNN COH COK DBR DED DEL DGH DHM DIB DIU DMU DPP GAU GAY GDB GOI GOP GOX GWL HBX HDO HGI ' +
     'HJR HSR HSS HYD IDR IMF ISK IXA IXB IXC IXD IXE IXG IXI IXJ IXK IXL IXM IXR IXS IXT IXU ' +
     'IXW IXX IXY IXZ JAI JDH JGA JGB JLG JLR JRG JRH JSA KJB KLH KNU KQH KUU LKO MAA MYQ NAG ' +
@@ -49738,18 +51660,18 @@ const _IATA_CC_GROUPS = {
   JM: 'KIN MBJ OCJ',
   JO: 'ADJ AMM AQJ',
   JP:
-    'AHA AKJ AOJ ASJ AXJ AXT CTS FKS FSZ FUJ FUK GAJ HAC HIJ HKD HNA HND HSG IBR IKI ISG ITM ' +
+    'AKJ AOJ ASJ AXJ AXT CTS FKS FSZ FUJ FUK GAJ HAC HIJ HKD HNA HND HSG IBR IKI ISG ITM ' +
     'IWJ IWK IZO KCZ KIJ KIX KKJ KKX KMI KMJ KMQ KOJ KTD KUH KUM MBE MMB MMD MMJ MMY MSJ MYJ ' +
     'NGO NGS NKM NRT NTQ OBO OGN OIR OIT OKA OKD OKE OKI OKJ ONJ RIS RNJ SDJ SHB SHI SHM SYO ' +
     'TAK TJH TKN TKS TNE TOY TRA TSJ TTJ UBJ UEO UKB WKJ YGJ ',
-  KE: 'ANA ASV EDL GGM HKR KEU KIS KTL LAU LOK MBA MRE MYD NBO NDE NYK OLG OLX UKA WIL WJR',
+  KE: 'ANA ASV EDL GGM HKR KEU KIS KRV KTL LAU LOK MBA MRE MYD NBO NDE NYK OLG OLX UKA WIL WJR',
   KG: 'BSZ FRU IKG IKU OSS',
   KH: 'DSY KOS KTI PNH SAI',
   KI: 'AAK ABF AEA AIS BBG BEZ CXI KUC MNK MTK MZK NIG NON OOT TBF TMN TNQ TNV TRW TSU',
   KM: 'AJN HAH',
   KN: 'NEV SKB',
   KP: 'FNJ',
-  KR: 'CJJ CJU GMP HIN ICN KPO KUB KUV KWJ PUS RSU TAE USN WJU YNY',
+  KR: 'CJJ CJU GMP HIN ICN KPO KUV KWJ PUS RSU TAE USN WJU YNY',
   KW: 'KWI',
   KY: 'CYB GCM LYB',
   KZ: 'AKX ALA CIT DMB DZN GUW HSA KGF KOV KSN KZO NQZ PLX PPK PWQ SCO TDK UKK URA',
@@ -49839,7 +51761,7 @@ const _IATA_CC_GROUPS = {
   RU:
     'AAQ ABA AEM AER ARH ASF BAX BGN BGS BKA BQJ BQS BTK CEE CEK CKH CSY CYX CZR DEE DHG DKS ' +
     'DME DPT DYR EDN EGO EKS ESL ETL EYA EYK EZV GDX GDZ GOJ GOY GRV GSV GVN HMA HTA HTG IAA ' +
-    'IAR IGT IJK IKS IKT IRM ITU IWA KCY KEJ KGD KGP KHV KJA KLF KNY KPW KRO KRR KRV KSZ KUF ' +
+    'IAR IGT IJK IKS IKT IRM ITU IWA KCY KEJ KGD KGP KHV KJA KLF KNY KPW KRO KRR KSZ KUF ' +
     'KVK KVR KVX KYZ KZN LED MCX MJZ MMK MQF MQJ MRV NAL NBC NEI NER NGK NJC NLI NNM NOJ NOZ ' +
     'NSK NUX NYA NYM NYR NZG ODO OGZ OHH OLZ OMS ONK OSW OVB OVS PEE PES PEZ PKC PKV PWE PYJ ' +
     'REN RGK RMZ ROV RTW RZH SCW SEK SES SGC SKX SLY STW SUK SUY SVO SVX SWT SWV SYS TBW TGP ' +
@@ -50661,7 +52583,8 @@ function renderHeroAircraft(f) {
   let modelOnly = equipName || '—';
   if (equipName) {
     const parts = equipName.split(/\s+/);
-    const knownMakers = ['Airbus', 'Boeing', 'Bombardier', 'Embraer', 'ATR', 'De', 'McDonnell', 'Saab', 'Cessna', 'Beechcraft'];
+    // Canadair: the maker the CRJ family is named under (IATA_AIRCRAFT)
+    const knownMakers = ['Airbus', 'Boeing', 'Bombardier', 'Canadair', 'Embraer', 'ATR', 'De', 'McDonnell', 'Saab', 'Cessna', 'Beechcraft'];
     if (parts.length > 1 && knownMakers.includes(parts[0])) {
       manufacturer = parts[0];
       modelOnly = parts.slice(1).join(' ');
@@ -50783,11 +52706,23 @@ function renderHeroHotelsAsync(f, target) {
   const renderFromCache = () => {
     const cacheEntry = (typeof _accorCacheFor === 'function') ? _accorCacheFor(f._locIata) : null;
     const list = (cacheEntry && cacheEntry.hotels) || [];
+    // ONE NAME OF THE CITY FOR THE WHOLE PANEL: its heading, the city of a
+    // card whose hotel data gives none, and its empty line. The empty line
+    // printed the code for every city (No stays found for LHR); the heading
+    // printed the English name on a French board (Hébergement à London, where
+    // the rows and the panel of the row print Londres) and cased a code it
+    // had no name for as a word (Xds); and such a card printed the name in
+    // capitals. Now the name the board gives the code in the language of the
+    // board (airportCityNameSafe_v21877: CITY_FR in French, then CITY, then
+    // the table of places, as the panel of the row names it with cityCode),
+    // cased as every city is (tc); the code as the boards print it only
+    // where nothing names it.
+    const _named = (typeof airportCityNameSafe_v21877 === 'function') ? String(airportCityNameSafe_v21877(f._locIata, lang) || '') : '';
+    const cityName = _named ? tc(_named) : _dispIata(f._locIata);
     if (!list.length) {
-      target.innerHTML = '<div class="hero-section-empty">' + BoardStrings.fmt('noStaysFor', lang, { CITY: _dispIata(f._locIata) }) + '</div>';
+      target.innerHTML = '<div class="hero-section-empty">' + BoardStrings.fmt('noStaysFor', lang, { CITY: cityName }) + '</div>';
       return;
     }
-    const cityName = (CITY[f._locIata] || (typeof _placeNameAm === 'function' && _placeNameAm(f._locIata, 'en')) || f._locIata);
     const cards = list.slice(0, 8).map(h => {
       const name = (typeof cleanAccorName === 'function') ? cleanAccorName(h.name) : h.name;
       const brand = (h.brandCode || '').toUpperCase();
@@ -50800,7 +52735,7 @@ function renderHeroHotelsAsync(f, target) {
       </div>`;
     }).join('');
     target.innerHTML = `<div class="hero-detail">
-      <div class="hero-detail-head"><span class="ti ti-bed"></span><span>${BoardStrings.fmt('staysIn', lang, { CITY: tc(cityName) })}</span></div>
+      <div class="hero-detail-head"><span class="ti ti-bed"></span><span>${BoardStrings.fmt('staysIn', lang, { CITY: cityName })}</span></div>
       <div class="hero-hotel-scroll">${cards}</div>
     </div>`;
   };
@@ -50894,7 +52829,9 @@ function initHeroMap(f, flightKey) {
   }
   try {
     const m = L.map(mb, { zoomControl: false, attributionControl: false, dragging: true, scrollWheelZoom: false });
-    L.tileLayer('/maptiles/{z}/{x}/{y}{r}.png', { maxZoom: 10, subdomains: 'abcd' }).addTo(m);
+    // v24180 — the OpenStreetMap map of the gate maps. CARTO, the map this used,
+    // now answers every request without a paid key with a picture saying so.
+    L.tileLayer('/tiles/osm/{z}/{x}/{y}.png', { maxZoom: 10 }).addTo(m);
     const isDep = mobileMode === 'dep';
     const orig = isDep ? COORDS[apIata] : COORDS[f._locIata];
     const dest = isDep ? COORDS[f._locIata] : COORDS[apIata];
@@ -51062,7 +52999,7 @@ function startDemoRebuild() {
     data.dep = d.dep;
     data.arr = d.arr;
     // Re-inject any test flights
-    if (window._testFlights && window._testFlights.length) {
+    if (_fidsTestFlightsLive().length) {
       window._testFlights.forEach(tf => {
         if (!data.dep.some(f => f._flightKey === tf._flightKey)) {
           data.dep.push(tf);
@@ -51456,6 +53393,13 @@ var gateMap=null;
 // is PNA (in COORDS). The row is gone; the map under the rows drew it as 'Ebm'
 // at Pamplona (tests/earth-floor-places.test.js).
 var GATE_AP={GEO:[6.50,-58.25],YQM:[46.11,-64.68],YUL:[45.47,-73.74],YYZ:[43.68,-79.62],YTZ:[43.63,-79.40],YOW:[45.32,-75.67],YHZ:[44.88,-63.51],YQB:[46.79,-71.39],YYC:[51.12,-114.01],YVR:[49.19,-123.18],YEG:[53.31,-113.58],YWG:[49.91,-97.24],YFC:[45.87,-66.54],YSJ:[45.32,-65.89],YYT:[47.62,-52.75],YDF:[49.21,-57.39],YQX:[48.94,-54.57],YYR:[53.32,-60.43],YYY:[48.61,-68.21],YYG:[46.29,-63.12],YZV:[50.22,-66.27],YCH:[47.01,-65.45],YQY:[46.16,-60.05],YGP:[48.78,-64.48],YGR:[47.42,-61.78],YBG:[48.33,-71.00],YVO:[48.05,-77.78],YXU:[43.04,-81.15],YKF:[43.46,-80.38],YAM:[46.49,-84.51],YXJ:[56.24,-120.74],YPR:[54.29,-130.44],YXS:[53.89,-122.68],YKA:[50.70,-120.44],YLW:[49.96,-119.38],YCD:[49.05,-123.87],YYJ:[48.65,-123.43],YXX:[49.03,-122.36],YXT:[54.47,-128.58],YZP:[53.25,-131.81],YDQ:[55.74,-120.18],YXC:[49.61,-115.78],YQQ:[49.71,-124.89],YCG:[49.30,-117.63],YQR:[50.43,-104.67],YXE:[52.17,-106.70],YQT:[48.37,-89.32],YMM:[56.65,-111.22],YXY:[60.71,-135.07],YHM:[43.17,-79.93],YSB:[46.62,-80.80],YTS:[48.57,-81.38],YQL:[49.63,-112.80],YPA:[53.21,-105.67],YQG:[42.28,-82.96],YWK:[52.92,-66.86],YTH:[55.80,-97.86],YZF:[62.46,-114.44],YFB:[63.76,-68.56],YRT:[62.81,-92.12],YCB:[69.11,-105.14],YHY:[60.84,-115.78],YFS:[61.76,-121.24],YDA:[64.04,-139.13],YSM:[60.02,-111.96],YEV:[68.30,-133.48],YOJ:[58.62,-117.16],YPE:[56.23,-117.45],YBL:[49.95,-125.27],YKZ:[43.86,-79.37],YHU:[45.52,-73.42],YMT:[49.78,-74.53],YGL:[53.63,-77.70],YGW:[55.28,-77.77],YVP:[58.10,-68.43],YPX:[60.05,-77.29],YKL:[54.80,-66.81],YNA:[50.19,-61.79],YMO:[51.29,-80.61],YQI:[43.83,-66.09],YBR:[49.91,-99.95],YQU:[55.18,-118.88],YMJ:[50.33,-105.56],YLL:[53.31,-110.07],YOC:[67.57,-139.84],YEK:[61.09,-94.07],JFK:[40.64,-73.78],LAX:[33.94,-118.41],ORD:[41.97,-87.91],ATL:[33.64,-84.43],SFO:[37.62,-122.38],SEA:[47.45,-122.31],MIA:[25.80,-80.29],BOS:[42.37,-71.01],EWR:[40.69,-74.17],MCO:[28.43,-81.31],FLL:[26.07,-80.15],DEN:[39.86,-104.67],DFW:[32.90,-97.04],IAD:[38.95,-77.46],CLE:[41.41,-81.85],SBA:[34.43,-119.84],LHR:[51.47,-.45],CDG:[49.01,2.55],FRA:[50.04,8.56],DXB:[25.25,55.36],CUN:[21.04,-86.88],PUJ:[18.57,-68.36],MBJ:[18.50,-77.91],BNA:[36.13,-86.68],PHL:[39.87,-75.24],SJD:[23.15,-109.72],GDL:[20.52,-103.31],CZM:[20.52,-86.93],PVR:[20.68,-105.25],ZIH:[17.60,-101.46],HUX:[15.78,-96.26],MTY:[25.78,-100.11],TIJ:[32.54,-116.97],CLT:[35.21,-80.94],DTW:[42.21,-83.35],MSP:[44.88,-93.22],SLC:[40.79,-111.98],PHX:[33.43,-112.01],SAN:[32.73,-117.19],PDX:[45.59,-122.60],ANC:[61.17,-149.99],HNL:[21.32,-157.92],LAS:[36.08,-115.15],IAH:[29.98,-95.34],MSY:[29.99,-90.26],MCI:[39.30,-94.71],RDU:[35.88,-78.79],BUF:[42.94,-78.73],PIT:[40.49,-80.23],IND:[39.72,-86.29],CMH:[39.99,-82.89],MKE:[42.95,-87.90],STL:[38.75,-90.37],RSW:[26.54,-81.76],JAX:[30.49,-81.69],BDL:[41.94,-72.68],RIC:[37.51,-77.32],SAV:[32.13,-81.20],BHM:[33.56,-86.75],TPA:[27.98,-82.53],ABQ:[35.04,-106.61],OAK:[37.72,-122.22],SJC:[37.36,-121.93],SMF:[38.70,-121.59],ONT:[34.06,-117.60],BUR:[34.20,-118.36],AUS:[30.19,-97.67],SAT:[29.53,-98.47],OKC:[35.39,-97.60],TUL:[36.20,-95.89],OMA:[41.30,-95.89],DSM:[41.53,-93.66],RNO:[39.50,-119.77],BOI:[43.56,-116.22],GEG:[47.62,-117.53],PSP:[33.83,-116.51],SNA:[33.68,-117.87],CHS:[32.90,-80.04],SAW:[40.90,29.31],IST:[41.26,28.74],AMS:[52.31,4.76],BCN:[41.30,2.08],MAD:[40.47,-3.57],FCO:[41.80,12.25],MXP:[45.63,8.72],ZRH:[47.46,8.55],MUC:[48.35,11.79],VIE:[48.11,16.57],CPH:[55.62,12.66],ARN:[59.65,17.94],HEL:[60.32,24.96],BRU:[50.90,4.48],LIS:[38.77,-9.13],ATH:[37.94,23.94],DOH:[25.27,51.61],AUH:[24.44,54.65],DEL:[28.56,77.10],BOM:[19.09,72.87],SIN:[1.35,103.99],HKG:[22.31,113.91],NRT:[35.77,140.39],ICN:[37.46,126.44],PEK:[40.08,116.58],SYD:[-33.95,151.18],MEL:[-37.67,144.84],AKL:[-37.01,174.79],GRU:[-23.43,-46.47],EZE:[-34.82,-58.54],SCL:[-33.39,-70.79],LIM:[-12.02,-77.11],LPB:[-16.51,-68.19],VVI:[-17.64,-63.14],CBB:[-17.42,-66.18],SRZ:[-17.81,-63.17],UYU:[-20.45,-66.85],TJA:[-21.56,-64.70],SRE:[-19.24,-65.15],POI:[-19.54,-65.72],TDD:[-14.82,-64.92],CIJ:[-11.04,-68.78],RIB:[-10.96,-66.10],GYA:[-10.82,-65.35],BVL:[-13.95,-65.46],CUZ:[-13.54,-71.94],BOG:[4.70,-74.15],PTY:[9.07,-79.38],GUA:[14.58,-90.53],SJO:[9.99,-84.21],KIN:[17.94,-76.78],HAV:[22.99,-82.41],OGG:[20.90,-156.43],KOA:[19.74,-156.05],ITO:[19.72,-155.05],LIH:[21.98,-159.34],MKK:[21.15,-157.10],LNY:[20.79,-156.95],BZN:[45.78,-111.16],MSO:[46.92,-114.09],BIL:[45.81,-108.54],FAR:[46.92,-96.82],FSD:[43.58,-96.74],RAP:[44.05,-103.06],GTF:[47.48,-111.37],HLN:[46.61,-112.00],MEM:[35.04,-89.98],MOB:[30.69,-88.24],PNS:[30.47,-87.19],SDF:[38.17,-85.74],LEX:[38.04,-84.61],ROC:[43.12,-77.67],SYR:[43.11,-76.11],ALB:[42.75,-73.80],PWM:[43.65,-70.31],BTV:[44.47,-73.15],MHT:[42.93,-71.43],PVD:[41.73,-71.43],ELP:[31.81,-106.38],TUS:[32.12,-110.94],COS:[38.81,-104.70],GJT:[39.12,-108.53],MFR:[42.37,-122.87],EUG:[44.12,-123.21],RDM:[44.25,-121.15],GUM:[13.48,144.80],SPN:[15.12,145.73],PPG:[-14.33,-170.71],TPE:[25.08,121.23],KIX:[34.43,135.24],ITM:[34.79,135.43],HND:[35.55,139.78],KUL:[2.74,101.71],BKK:[13.69,100.75],HKT:[8.11,98.31],MNL:[14.51,121.00],CGK:[-6.13,106.66],DPS:[-8.75,115.17],SGN:[10.82,106.66],HAN:[21.22,105.81],PVG:[31.14,121.81],CAN:[23.39,113.31],SHA:[31.20,121.34],TSN:[39.13,117.35],KMG:[25.10,102.93],TAO:[36.36,120.09],SZX:[22.64,113.81],XIY:[34.45,108.75],HGH:[30.23,120.43],NKG:[31.74,118.86],FOC:[25.93,119.66],XMN:[24.54,118.13],CKG:[29.72,106.64],CTU:[30.58,103.95],DLC:[38.97,121.55],SHE:[41.64,123.48],HRB:[45.62,126.25],CGO:[34.52,113.84],BAH:[26.27,50.63],KWI:[29.23,47.97],RUH:[24.96,46.69],JED:[21.68,39.16],MED:[24.55,39.71],DMM:[26.47,49.80],MCT:[23.59,58.28],SAH:[15.48,44.21],BGW:[33.26,44.23],EBL:[36.24,43.96],BSR:[30.55,47.66],TLV:[32.01,34.89],AMM:[31.72,35.99],BEY:[33.82,35.49],DAM:[33.41,36.51],ALP:[36.18,37.22],CAI:[30.11,31.41],HRG:[27.18,33.80],SSH:[27.98,34.39],LXR:[25.67,32.71],ASW:[23.96,32.82],ADD:[8.98,38.80],NBO:[-1.32,36.93],MBA:[-4.03,39.59],DAR:[-6.88,39.20],KGL:[-1.97,30.13],EBB:[0.04,32.45],JNB:[-26.13,28.24],CPT:[-33.97,18.60],DUR:[-29.61,31.12],HRE:[-17.92,31.09],GBE:[-24.55,25.92],LUN:[-15.33,28.45],MPM:[-25.92,32.57],TNR:[-18.79,47.48],RUN:[-20.89,55.51],MRU:[-20.43,57.68],SEZ:[-4.67,55.52],ZNZ:[-6.22,39.22],LAD:[-8.86,13.23],GIG:[-22.81,-43.25],BSB:[-15.87,-47.92],CGH:[-23.63,-46.66],POA:[-29.99,-51.17],REC:[-8.13,-34.92],FOR:[-3.78,-38.53],SSA:[-12.91,-38.32],BEL:[-1.38,-48.48],MAO:[-3.04,-60.05],CWB:[-25.53,-49.18],FLN:[-27.67,-48.55],VCP:[-23.01,-47.13],CCS:[10.60,-66.99],UIO:[-0.13,-78.36],GYE:[-2.16,-79.88],MDE:[6.16,-75.42],CTG:[10.44,-75.51],ADZ:[12.58,-81.71],SDQ:[18.43,-69.67],STI:[19.41,-70.60],POP:[19.76,-70.57],BGI:[13.07,-59.49],POS:[10.59,-61.34],UVF:[13.73,-60.95],GND:[12.00,-61.79],FDF:[14.59,-61.00],PTP:[16.27,-61.53],SXM:[18.04,-63.11],SDR:[43.43,-3.82],SJU:[18.44,-66.00],BQN:[18.49,-67.13],STT:[18.34,-64.97],STX:[17.70,-64.80],EIS:[18.44,-64.54],PLS:[21.77,-72.27],GCM:[19.29,-81.36],MEX:[19.44,-99.07],MID:[20.94,-89.66],ACA:[16.76,-99.75],BJX:[20.99,-101.48],OAX:[17.00,-96.73],CJS:[31.64,-106.43],HMO:[29.10,-111.05],MZT:[23.16,-106.27],CUL:[24.76,-107.47],TLC:[19.34,-99.57],PXM:[15.88,-97.09],VER:[19.15,-96.19],LGW:[51.15,-0.18],STN:[51.88,0.24],LCY:[51.51,0.05],MAN:[53.35,-2.27],EDI:[55.95,-3.37],GLA:[55.87,-4.43],BFS:[54.66,-6.22],DUB:[53.42,-6.27],ORK:[51.84,-8.49],SNN:[52.70,-8.92],KEF:[63.99,-22.62],BGO:[60.29,5.22],SVG:[58.88,5.64],OSL:[60.19,11.10],TRD:[63.46,10.92],GOT:[57.66,12.28],BMA:[59.35,17.94],MMX:[55.54,13.37],RIX:[56.92,23.97],TLL:[59.41,24.83],VNO:[54.63,25.29],WAW:[52.17,20.97],KRK:[50.07,19.78],GDN:[54.38,18.47],PRG:[50.10,14.26],BUD:[47.43,19.26],OTP:[44.57,26.10],SOF:[42.69,23.41],BEG:[44.82,20.31],ZAG:[45.74,16.07],SPU:[43.54,16.30],DBV:[42.56,18.27],SKG:[40.52,22.97],HER:[35.34,25.18],RHO:[36.41,28.09],CFU:[39.60,19.91],TSF:[45.65,12.19],VCE:[45.51,12.35],BLQ:[44.54,11.29],PSA:[43.69,10.39],NAP:[40.89,14.29],BRI:[41.14,16.76],CAG:[39.25,9.06],PMO:[38.18,13.10],CTA:[37.47,15.06],FLR:[43.81,11.20],LJU:[46.22,14.46],SZG:[47.79,13.00],INN:[47.26,11.34],GVA:[46.24,6.11],BSL:[47.59,7.53],BER:[52.36,13.50],HAM:[53.63,9.99],DUS:[51.28,6.77],STR:[48.69,9.22],CGN:[50.87,7.14],HAJ:[52.46,9.69],NUE:[49.50,11.08],LEJ:[51.42,12.24],DRS:[51.13,13.77],FMM:[47.99,10.24],FKB:[48.79,8.08],TLS:[43.63,1.36],NCE:[43.66,7.21],MRS:[43.44,5.21],LYS:[45.72,5.08],BOD:[44.83,-0.71],NTE:[47.16,-1.61],TLN:[43.09,6.15],MPL:[43.58,3.96],BIQ:[43.46,-1.53],LEI:[36.84,-2.37],ALC:[38.28,-0.55],VLC:[39.49,-0.48],BIO:[43.30,-2.91],SCQ:[42.90,-8.41],OPO:[41.24,-8.68],FAO:[37.01,-7.97],MAH:[39.86,4.22],PMI:[39.55,2.74],IBZ:[38.87,1.37],TCI:[28.04,-16.57],TFS:[28.04,-16.57],LPA:[27.93,-15.39],ACE:[28.95,-13.60],FUE:[28.45,-13.86],MLA:[35.86,14.48],LCA:[34.88,33.62],PFO:[34.71,32.49],TIA:[41.41,19.72],TGD:[42.36,19.25],TIV:[42.40,18.72],SJJ:[43.82,18.33],SKP:[41.96,21.62],PRN:[42.57,21.04],TSV:[-19.25,146.77],BNE:[-27.38,153.12],OOL:[-28.16,153.51],PER:[-31.94,115.97],ADL:[-34.95,138.53],HBA:[-42.84,147.51],CNS:[-16.88,145.75],DRW:[-12.41,130.87],CHC:[-43.49,172.53],ZQN:[-45.02,168.74],WLG:[-41.33,174.81],BNK:[-28.83,153.56],NAN:[-17.75,177.45],PPT:[-17.55,-149.61],NOU:[-22.01,166.21],POM:[-9.44,147.22]};
+// GATE_AP AS THIS FILE WROTE IT, copied before anything runs. _lookupAirport
+// and _fetchAirportCoords (below) add to GATE_AP the airports this browser
+// has looked up before; the weather asks by this copy (_placeLatLon), so a
+// place is asked at one position on every screen whatever one of them has
+// kept. The map under the rows keeps the same kind of copy (fids-earth.js
+// GATE0).
+var _GATE_AP_OWN = (function () { var o = {}; Object.keys(GATE_AP).forEach(function (k) { o[k] = GATE_AP[k]; }); return o; })();
 
 // ───────────────────────────────────────────────────────────────────────
 // AIRPORT COORDINATE LOOKUP
@@ -51542,24 +53486,34 @@ function _fetchAirportCoords(iata) {
   return _airportFetchInFlight[code];
 }
 
-// v24031 — MONCTON'S OWN AERIAL PHOTO under its gate maps: New Brunswick's
-// GeoNB Imagery Basemap (2021, Open Government Licence - New Brunswick), the
-// aircraft parked that day painted out (scripts/geonb-photo/), cut to the web
+// v24031 — MONCTON'S OWN AERIAL PHOTO under its gate maps: New Brunswick
+// GeoNB orthoimagery (v24208: the 2025 flight, 29 September 2025; it was the
+// 2021 Imagery Basemap, flown at the airport in 2020, which showed the 2023
+// de-icing pad as grass), under the Open Government Licence - New Brunswick,
+// the aircraft parked that day painted out (scripts/geonb-photo/), cut to the web
 // map's tiles at zooms 14-18 and served from our storage (worker-entry.js
 // photoTile). It lies over the street map inside the photo's own box only,
 // so the streets still run on past the airfield, and only from zoom 14 in,
 // where the field fills the view. Wherever it shows, the licence's credit
 // line shows with it, under the centre panel (_gatePhotoCredit).
+// v24213 - set: the photo set the worker serves (PHOTO_TILE_SETS in
+// worker-entry.js, kept in step by tests/gate-map-photo.test.js). It rides on
+// each tile address, so a new set is a new address. The tiles are kept 30 days
+// by the browser, and on one address a board went on showing the tiles it
+// already had from the old photo beside new ones from the new photo.
 var _GATE_PHOTO = {
-  YQM: { bounds: [[46.094186, -64.716339], [46.130363, -64.649048]] }
+  YQM: { bounds: [[46.094186, -64.716339], [46.130363, -64.649048]], set: 'geonb-yqm-2025b' }
 };
 var _GATE_PHOTO_MINZ = 14;
+// Airports with an air traffic screen. Same list as RX_TRAFFIC in workers/home-planes.js.
+var _TRAFFIC_AIRPORTS = { YQM: { ref: [46.1122, -64.6786] } };
+window.FIDS_TRAFFIC_AIRPORTS = _TRAFFIC_AIRPORTS;
 function _gatePhotoAdd(m) {
   if (!m || m._fidsPhoto || !window.L) return;
   m._fidsPhoto = [];
   Object.keys(_GATE_PHOTO).forEach(function (ap) {
     var b = L.latLngBounds(_GATE_PHOTO[ap].bounds);
-    var lyr = L.tileLayer('/tiles/photo/' + ap + '/{z}/{x}/{y}', {
+    var lyr = L.tileLayer('/tiles/photo/' + ap + '/{z}/{x}/{y}?s=' + encodeURIComponent(_GATE_PHOTO[ap].set || ''), {
       minZoom: _GATE_PHOTO_MINZ, maxNativeZoom: 18, maxZoom: 19, bounds: b, zIndex: 2, attribution: ''
     }).addTo(m);
     m._fidsPhoto.push({ ap: ap, b: b, lyr: lyr });
@@ -51637,11 +53591,9 @@ function _gatePhotoCredit(m) {
     }
   } catch (e) {}
 }
-// v218.96: Pick a leaflet tile layer based on the active gate theme.
-// Light  = CartoDB Voyager (default, color, business-screen friendly)
-// Dark   = CartoDB Dark Matter
-// Satellite = Esri World Imagery
-// All free for fair use; no API key needed.
+// v218.96: Pick a leaflet tile layer for the gate maps. Since the ruling
+// below (Jul 2026) it is always the classic OpenStreetMap map. The CARTO and
+// Esri themes this comment once listed are gone (CARTO now asks for a paid key).
 function _gateMapTileLayer() {
  // Ruling (Jul 2026): the classic OpenStreetMap street map. Served
   // same-origin through the worker's /tiles/osm route (which sends the
@@ -51791,6 +53743,13 @@ function _gateHeading(fallbackBearing) {
     // it is going nowhere, and FR24's "track" for a stationary aircraft is
     // whatever it last reported, or noise. Below 5 kt the caller's heading
     // (the stand's own, see _gateGroundHeading) is the answer.
+    // (Another arrival landing at this door, followed by the map: its own
+    // track, by the same two rules, from its own answer: _gateMapVisitLive.)
+    var _vlH = (typeof _gateMapVisitLive === 'function') ? _gateMapVisitLive() : null;
+    if (_vlH) {
+      if (typeof _vlH.spd === 'number' && _vlH.spd < 5) return fallbackBearing;
+      return (typeof _vlH.track === 'number' && isFinite(_vlH.track) && (Date.now() - (_vlH.at || 0)) <= _GATE_TRACK_MAX_AGE_MS) ? _vlH.track : fallbackBearing;
+    }
     if (!_gateTrackTrusted()) return fallbackBearing;
     var lt = window._gateInboundLiveTrack;
     if (lt && typeof lt.track === 'number' && (Date.now() - lt.at) <= _GATE_TRACK_MAX_AGE_MS) return lt.track;
@@ -51953,20 +53912,241 @@ var _MAP_PLANE_UNKNOWN = { jet: [38, 35, 4.8], prop: [30, 27, 3.5] };
 // to real dimensions in its style; each file's viewBox is centred on the half-way
 // point nose to tail and widened so that at scale 1 the aeroplane is exactly
 // as long as the picture it replaces — so in flight nothing changes size.
+// v24182 — AND SEVEN IN AIR CANADA COLOURS (supplied art, Nov 2026): top views
+// of the A320, A321, 737 MAX 8, A220-300, E175, CRJ900 and Dash 8-400 in the
+// colours Air Canada and Air Canada Express both fly. Framed the same way: each
+// 512 px PNG is centred on the fuselage half-way nose to tail and the aeroplane
+// is as long as the picture it stands in for (42.75 px for a jet, 34.88 px for
+// the Dash 8-400) in the 48 px box, so nothing changes size in flight; its span
+// is measured there too. Every white and grey of each (paint, wings, tailplanes)
+// is made truly neutral, as the renders carried a faint lilac cast, while the
+// red and the black of the colours are kept; the A220-300 and the Dash 8-400 are
+// turned upright (they leaned 0.6 and 0.3 degrees); and the E175, CRJ900 and Dash 8-400 are
+// widened or narrowed to their real span for their length (they were 4, 3 and
+// 7 percent out). Which aeroplanes wear them: _mapPlaneAcArt below.
+// v24184 — AND THE A319, A320 AND A321 IN ROUGE COLOURS (supplied art): red
+// engines, the red aft fuselage and tail, all seen from above, red fences on the
+// A319 and A320 and red sharklets on the A321, on the same aeroplanes as the Air
+// Canada ones (the same length, wingtips and engines, upright), framed the same
+// way. The Rouge A321 came 3.5 percent wide tip to tip, its sharklets drawn
+// flared, and is narrowed to the real span for its length, as the E175 was. Its
+// 737 MAX 8 is the Air Canada picture (v24183).
+// v24184 — ALL TEN ARE GREYED BY ONE STRICTER RULE: a pixel keeps its colour only
+// when it is red paint, or a red edge within 3 px of SOLID red paint; every other
+// tint goes to grey, however strong. The first pass greyed only faint tints and
+// let a near-invisible fringe pixel count as red, so a lilac line was left along
+// the Rouge A320 slats and a pink one on the Rouge A321 leading edge.
 var _MAP_PLANE_ART = {
   jet:  { src: '/logos/map-plane-jet.png',  len: 42.75, span: 35.63 },
   prop: { src: '/logos/map-plane-prop.png', len: 34.88, span: 29.63 },
   dh4:  { src: '/logos/map-plane-dh4.svg',  len: 34.88, span: 31.99 },
   crj:  { src: '/logos/map-plane-crj.svg',  len: 42.75, span: 29.41 },
-  t717: { src: '/logos/map-plane-717.svg',  len: 42.75, span: 32.12 }
+  t717: { src: '/logos/map-plane-717.svg',  len: 42.75, span: 32.12 },
+  ac320: { src: '/logos/map-plane-ac-320.png', len: 42.75, span: 38.99 },
+  ac321: { src: '/logos/map-plane-ac-321.png', len: 42.75, span: 34.32 },
+  ac7m8: { src: '/logos/map-plane-ac-7m8.png', len: 42.75, span: 38.45 },
+  ac223: { src: '/logos/map-plane-ac-223.png', len: 42.75, span: 39.10 },
+  ace75: { src: '/logos/map-plane-ac-e75.png', len: 42.75, span: 35.11 },
+  accr9: { src: '/logos/map-plane-ac-cr9.png', len: 42.75, span: 29.42 },
+  acdh4: { src: '/logos/map-plane-ac-dh4.png', len: 34.88, span: 30.27 },
+  rv320: { src: '/logos/map-plane-rv-320.png', len: 42.75, span: 39.02 },
+  rv321: { src: '/logos/map-plane-rv-321.png', len: 42.75, span: 34.32 },
+  rv319: { src: '/logos/map-plane-rv-319.png', len: 42.75, span: 43.08 },
+  ws7m8: { src: '/logos/map-plane-ws-7m8.png', len: 42.75, span: 38.94 },
+  ws738: { src: '/logos/map-plane-ws-738.png', len: 42.75, span: 38.90 },
+  ws73g: { src: '/logos/map-plane-ws-73g.png', len: 42.75, span: 45.34 },
+  ws736: { src: '/logos/map-plane-ws-736.png', len: 41.00, span: 46.81 }
 };
+// v24182 — WHO WEARS THEM. Only an aeroplane every row of which says Air Canada
+// colours: an Air Canada number; an operator, by the ladder the boards already
+// read (fidsResolveOperator), that is Air Canada itself, Jazz or the Express
+// brand, or Rouge in its own pictures, never PAL or anyone else; no live
+// callsign of another airline; and a number in the block where that type flies
+// in those colours:
+//   A220-300                 mainline, no other operator, AC 1-1599
+//   A319, A320, A321         v24184, in the colours of Air Canada or of Rouge,
+//                            the same on every row. Rouge: Rouge by the ladder, a
+//                            ROU callsign, or a Rouge number, AC 1600-2299 (the
+//                            sun flights in 2100-2299 carry no band). Air Canada:
+//                            no operator, no ROU callsign, AC 1-1599, and for the
+//                            A320 the extras in AC 7000-7599 too. The gate pairs
+//                            by the door, so a Rouge row beside an Air Canada row
+//                            keeps the plain picture: they may be two aeroplanes.
+//                            The A319 is drawn in Rouge colours only (there is no
+//                            Air Canada picture of it), and the A321neo (32Q) in
+//                            Air Canada colours only: Rouge flies none
+//   737 MAX 8               v24183, Air Canada and Rouge alike: Rouge paints its
+//                            MAX 8s as Air Canada does (the white body, the black
+//                            tail, engines and winglets) but for a small rouge
+//                            mark by the front door, which is not seen from
+//                            above. AC 1-2299 (mainline below 1600, Rouge
+//                            1600-2299), with no operator or Rouge by the ladder
+//                            and a callsign of ACA, ROU or none. Air Canada flies
+//                            no 737-800, and the feeds and the ADB registry name
+//                            its MAX 8s 738 or 73H (the panel pins them to the
+//                            MAX 8 for the same reason), so on such a row those
+//                            two codes take it too: the same length, the span
+//                            0.1 m less
+//   E175, CRJ900             Jazz or the Express brand by the ladder, or an
+//                            Express number, AC 7000-8999 (PAL flies neither)
+//   Dash 8-400               Jazz only, on positive evidence on EVERY row: the
+//                            Jazz operator by the ladder, or a Jazz callsign with
+//                            the brand or no operator. PAL flies its own Dash
+//                            8-400s, in its own colours, for Air Canada Express
+//                            too, under the brand (AC 7700-7799) and under bare
+//                            numbers (AC 7203 is PB 7203), and the gate pairs an
+//                            inbound with a departure by the door, which is not
+//                            the airframe (a Jazz arrival and the PAL AC7753 at
+//                            Moncton gate 4), so one row never lends its Jazz
+//                            evidence to the other
+// Every callsign on record (the feed, the row, the one FR24 saw) is read on its
+// own: Toronto writes ACA for Rouge too, so one ACA must not hide a ROU. An
+// aeroplane in special colours (AIRCRAFT_LIVERY_BY_REG, as C-GNBN in Trans-Canada
+// Air Lines colours) is never drawn in the everyday ones. A row the gate kept
+// across a reload (_gateSeenSlim) keeps no operator, so the ladder is asked for
+// it again (_gateOpOf), as the pairing does.
+// The rows are the inbound and the departure of the one aeroplane; any of them
+// that fails keeps the plain picture. Returns the picture key, or an empty
+// string.
+function _mapPlaneAcArt(code, rows) {
+  try {
+    var c = String(code || '').toUpperCase();
+    var kind = (c === '319' || c === '320' || c === '321' || c === '32Q') ? 'pair'
+             : (c === '223') ? 'main'
+             : (c === '7M8' || c === '738' || c === '73H') ? 'max'
+             : (c === 'E75' || c === 'CR9' || c === 'DH4') ? 'express' : '';
+    if (!kind) return '';
+    var list = [];
+    for (var k = 0; k < (rows || []).length; k++) { if (rows[k] && rows[k].flight) list.push(rows[k]); }
+    if (!list.length) return '';
+    var paint = '';
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (String(r.airline || '').trim().toUpperCase() !== 'AC') return '';
+      var m = String(r.flight).replace(/\s+/g, '').toUpperCase().match(/^AC(\d{1,4})[A-Z]?$/);
+      if (!m) return '';
+      var fn = parseInt(m[1], 10);
+      var op = Object.prototype.hasOwnProperty.call(r, '_opCode') ? r._opCode
+             : ((typeof _gateOpOf === 'function') ? _gateOpOf(r) : '');
+      op = String(op || '').trim().toUpperCase();
+      var res = null;
+      try { res = (typeof _acResolvedGet === 'function') ? _acResolvedGet(r) : null; } catch (eR) { res = null; }
+      var seen = (res && res.seen) || {};
+      var jazz = false, rou = false, cso = [r._feedCs, r._callSign, seen.cs];
+      for (var q = 0; q < cso.length; q++) {
+        var p = (String(cso[q] || '').replace(/\s+/g, '').toUpperCase().match(/^([A-Z]{3})\d/) || [])[1] || '';
+        if (!p) continue;
+        if (p === 'ROU' && (kind === 'max' || kind === 'pair')) { rou = true; continue; }
+        if (p !== 'ACA' && p !== 'JZA') return '';
+        if (p === 'JZA') jazz = true;
+      }
+      if (typeof AIRCRAFT_LIVERY_BY_REG !== 'undefined' && typeof _aircraftRegKey === 'function') {
+        var regs = [r._reg, res && res.reg, seen.reg];
+        for (var g = 0; g < regs.length; g++) {
+          var rk = _aircraftRegKey(regs[g]);
+          if (rk && Object.prototype.hasOwnProperty.call(AIRCRAFT_LIVERY_BY_REG, rk)) return '';
+        }
+      }
+      if (kind === 'express') {
+        if (c === 'DH4') {
+          if (!(op === 'QK' || (jazz && (!op || op === 'ACEX')))) return '';
+        } else if (!(op === 'QK' || op === 'ACEX' || (!op && fn >= 7000 && fn <= 8999))) return '';
+      } else if (kind === 'max') {
+        if (jazz || (op && op !== 'RV' && op !== 'ROU')) return '';
+        if (!(fn >= 1 && fn <= 2299)) return '';
+      } else if (kind === 'pair') {
+        if (jazz || (op && op !== 'RV' && op !== 'ROU')) return '';
+        var pr = (op || rou || (fn >= 1600 && fn <= 2299)) ? 'rv'
+               : ((fn >= 1 && fn <= 1599) || (c === '320' && fn >= 7000 && fn <= 7599)) ? 'ac' : '';
+        if (!pr || (paint && paint !== pr)) return '';
+        paint = pr;
+      } else {
+        if (op || jazz) return '';
+        if (!(fn >= 1 && fn <= 1599)) return '';
+      }
+    }
+    var key = kind === 'pair' ? (((c === '32Q' && paint === 'rv') || (c === '319' && paint === 'ac')) ? ''
+                                 : paint + (c === '32Q' ? '321' : c))
+            : ({ '223': 'ac223', '7M8': 'ac7m8', '738': 'ac7m8', '73H': 'ac7m8',
+                 'E75': 'ace75', 'CR9': 'accr9', 'DH4': 'acdh4' }[c] || '');
+    return (key && _MAP_PLANE_ART[key]) ? key : '';
+  } catch (e) { return ''; }
+}
+// v24185 — AND WESTJET (supplied art): the 737 MAX 8, 737-800 and 737-700 in the
+// colours WestJet flies today (the white body, the teal and navy sweep aft and
+// on the tail, navy titles and winglets, white engines), the colours of the side
+// views the boards already draw for all three. The 737-700 is true to the type as
+// drawn (span to length 1.061, a real one 1.064). The 737-600 is that drawing
+// given its own length: 2.4 m of fuselage taken out behind the wing, where the
+// body is straight, and the tail eased back onto its taper over the next rows so
+// the outline has no step (the nose taper and the titles are left whole), as
+// Boeing builds the 737-600 shorter than the 737-700 (span to length 1.142, a
+// real one with the winglets WestJet fitted 1.146), so the two look alike. It is wider than it is long, so
+// it is drawn 41 px long, not 42.75, so that its winglets fit the 48 px box.
+// Greyed by the same rule as the others, with teal, blue and navy kept, each
+// colour only beside solid paint of its own (a pink edge beside navy goes grey),
+// and the navy the renders gave a violet cast brought back to the navy of the
+// WestJet side views (hue 217). Every row must be a WestJet mainline flight:
+// airline WS, a WS number 1-2999 or one of its own charters, 4000-4999 (WS4022
+// and WS4023, Calgary to Firebag on a 737-700, the inbound the gate pairs with
+// WS115), never Encore, which flies 3000-3999 and only Dash 8s, nor the partner
+// codeshares above 5000; no other operator by the ladder, and a callsign of WJA or none (WEN is
+// Encore, SWG Sunwing, WSW Swoop). Sunwing flies as WG on the boards, never as
+// WS. An aeroplane in special colours (AIRCRAFT_LIVERY_BY_REG) keeps the plain
+// picture. WestJet flies real 737-800s, so here 738 and 73H are the 737-800,
+// never the MAX; 73G and 73W are the 737-700, and 736 the 737-600. The MAX 7 has
+// no picture. Returns the key, or an empty string.
+function _mapPlaneWsArt(code, rows) {
+  try {
+    var c = String(code || '').toUpperCase();
+    var key = (c === '7M8') ? 'ws7m8' : (c === '738' || c === '73H') ? 'ws738'
+            : (c === '73G' || c === '73W') ? 'ws73g' : (c === '736') ? 'ws736' : '';
+    if (!key) return '';
+    var list = [];
+    for (var k = 0; k < (rows || []).length; k++) { if (rows[k] && rows[k].flight) list.push(rows[k]); }
+    if (!list.length) return '';
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (String(r.airline || '').trim().toUpperCase() !== 'WS') return '';
+      var m = String(r.flight).replace(/\s+/g, '').toUpperCase().match(/^WS(\d{1,4})[A-Z]?$/);
+      if (!m) return '';
+      var fn = parseInt(m[1], 10);
+      if (!((fn >= 1 && fn <= 2999) || (fn >= 4000 && fn <= 4999))) return '';
+      var op = Object.prototype.hasOwnProperty.call(r, '_opCode') ? r._opCode
+             : ((typeof _gateOpOf === 'function') ? _gateOpOf(r) : '');
+      op = String(op || '').trim().toUpperCase();
+      if (op && op !== 'WS') return '';
+      var res = null;
+      try { res = (typeof _acResolvedGet === 'function') ? _acResolvedGet(r) : null; } catch (eR) { res = null; }
+      var seen = (res && res.seen) || {};
+      var cso = [r._feedCs, r._callSign, seen.cs];
+      for (var q = 0; q < cso.length; q++) {
+        var p = (String(cso[q] || '').replace(/\s+/g, '').toUpperCase().match(/^([A-Z]{3})\d/) || [])[1] || '';
+        if (p && p !== 'WJA') return '';
+      }
+      if (typeof AIRCRAFT_LIVERY_BY_REG !== 'undefined' && typeof _aircraftRegKey === 'function') {
+        var regs = [r._reg, res && res.reg, seen.reg];
+        for (var g = 0; g < regs.length; g++) {
+          var rk = _aircraftRegKey(regs[g]);
+          if (rk && Object.prototype.hasOwnProperty.call(AIRCRAFT_LIVERY_BY_REG, rk)) return '';
+        }
+      }
+    }
+    return _MAP_PLANE_ART[key] ? key : '';
+  } catch (e) { return ''; }
+}
 // Everything the map needs to know about one type string: its code, whether
 // it is a turboprop, its size in metres and the picture that draws it. The
 // Dash 8s (DH1-DH4) are the supplied Dash 8-400 drawing, scaled to their own
 // dimensions until smaller drawings exist; the rear-engine T-tail jets (CRJ,
 // ERJ, Fokker 70/100) the CRJ900 model; the 717, DC-9 and MD-80s the 717
 // model; other turboprops the old turboprop PNG; every other jet the jet PNG.
-function _mapPlaneSpecFor(raw) {
+// v24182 — given the rows of the aeroplane (the inbound and the departure), a
+// type with a picture in Air Canada colours takes it where _mapPlaneAcArt says
+// the aeroplane wears them. The Air Canada A320s carry the old wingtip fences,
+// not sharklets, so that picture is sized to their 34.1 m span, not 35.8; so
+// do the A319 and A320 of Rouge (v24184), as their pictures show.
+function _mapPlaneSpecFor(raw, rows) {
   var r = String(raw == null ? '' : raw), code = '';
   try { code = r ? String((typeof aircraftCodeToIata === 'function' ? aircraftCodeToIata(r) : r) || '').toUpperCase() : ''; } catch (e) { code = r.toUpperCase(); }
   var dash8 = /^DH[1-48]$/.test(code) || /DASH ?8|DHC-?8|Q ?400/i.test(r);
@@ -51979,7 +54159,12 @@ function _mapPlaneSpecFor(raw) {
           : /^(CR[1-9AJK]|ER[34DJ]|E45|100|F70)$/.test(code) ? 'crj'
           : /^(717|M8\d|M90|DC9|D9[1-5SX])$/.test(code) ? 't717'
           : prop ? 'prop' : 'jet';
-  return { code: dimCode, prop: prop, known: !!dimCode, len: use[0], span: use[1], ng: use[2],
+  var acArt = '';
+  try { acArt = (rows && dimCode && typeof _mapPlaneAcArt === 'function') ? _mapPlaneAcArt(dimCode, rows) : ''; } catch (eA) { acArt = ''; }
+  // v24185 — then WestJet, in its own colours (_mapPlaneWsArt)
+  if (!acArt) { try { acArt = (rows && dimCode && typeof _mapPlaneWsArt === 'function') ? _mapPlaneWsArt(dimCode, rows) : ''; } catch (eW) { acArt = ''; } }
+  if (acArt) art = acArt;
+  return { code: dimCode, prop: prop, known: !!dimCode, len: use[0], span: (art === 'ac320' || art === 'rv320' || art === 'rv319') ? 34.1 : (art === 'ws736') ? 35.8 : use[1], ng: use[2],
            art: _MAP_PLANE_ART[art], key: dimCode || (prop ? 'prop' : 'jet') };
 }
 // The type of the aeroplane the gate maps draw, from everywhere it lives.
@@ -52004,6 +54189,11 @@ function _mapPlaneSpecFor(raw) {
 // turboprop; failing that, the first thing any source said.
 function _mapPlaneSpec() {
   try {
+    // (another arrival landing at this door, followed by the map: its own
+    // rows, read as the apron reads every other aeroplane, from what the page
+    // already holds and with no lookup of its own: _gateApronSpec)
+    var _vrS = (typeof _gateMapVisitRow === 'function') ? _gateMapVisitRow() : null;
+    if (_vrS && typeof _gateApronSpec === 'function') return _gateApronSpec(_vrS, null);
     var cf = window._gateCurrentFlight || {};
     var inb = window._gateInbound || {};
     var rc = (typeof _acResolvedGet === 'function' && cf.flight) ? _acResolvedGet(cf) : null;
@@ -52012,10 +54202,12 @@ function _mapPlaneSpec() {
                  inb._aircraftCode, inb._aircraft, ri && ri.cd, ri && ri.nm,
                  cf._aircraftCode, cf._aircraft, cf.aircraft, rc && rc.cd, rc && rc.nm];
     var first = null, firstProp = null;
+    // v24182 — the rows of this aeroplane, for its colours (_mapPlaneAcArt)
+    var _rows = [inb, cf];
     for (var _si = 0; _si < _srcs.length; _si++) {
       var raw = _srcs[_si];
       if (!raw || typeof raw === 'object') continue;
-      var s = _mapPlaneSpecFor(raw);
+      var s = _mapPlaneSpecFor(raw, _rows);
       if (s.known) return s;
       if (!first) first = s;
       if (s.prop && !firstProp) firstProp = s;
@@ -52287,6 +54479,7 @@ function initGateMap(org,dst,prog,waitAt,note){
   } else {
     try { delete gateMap._fidsParkView; } catch (e) {}
     gateMap.setView(center, zoom, { animate: false });
+    try { _gateCamRest(gateMap); } catch (eCR) {}   // v24181 — the camera is this view now
     if(_gateMapShowOverlay('route')){ arc=_gcAddArc(gateMap,o,d,{vertices:100,color:'#60a5fa',weight:3,opacity:0.6,dashArray:'8,6',noClip:true}); if(arc)_estOv.push(arc); }
   }
   // No pin on the airport the map is standing at: the aeroplane (or the empty
@@ -52314,6 +54507,7 @@ function initGateMap(org,dst,prog,waitAt,note){
       // The field stays in frame anyway once the plane is close.
       if (p >= 0.12 && p < 0.995) {
         gateMap.setView(planePos, zoom);
+        try { _gateCamRest(gateMap); } catch (eCR) {}   // v24181 — the camera is this view now
       }
   }_gateMapSettle(o,d,p,500);}
 
@@ -52691,20 +54885,12 @@ function initGateMapLive(org,dst,planeLat,planeLng,fixAt){
         gateMap._fidsLastFix = { lat: planeLat, lng: planeLng };
         try { window._GATE_MAP_VIEW = { key: _liveRouteKey, lat: planeLat, lng: planeLng, zoom: zoom }; } catch (e0) {}
         try { window._GATE_MAP_FIX = { key: _liveRouteKey, lat: planeLat, lng: planeLng }; } catch (e0b) {}
-        // Camera: intervene only when the plane is OFF the visible window or
-        // the zoom tier genuinely moved — and then ease, never jump.
-        try {
-          // v24095 — the fix in the camera's world copy: past the date line the
-          // camera has followed the glide beyond ±180, and the raw fix, one turn
-          // away, read as off the map and flew the camera round the world.
-          var _camFix = [planeLat, _lngNear(planeLng, gateMap.getCenter().lng)];
-          var _cpt = gateMap.latLngToContainerPoint(_camFix);
-          var _csz = gateMap.getSize();
-          var _offView = _cpt.x < 0 || _cpt.y < 0 || _cpt.x > _csz.x || _cpt.y > _csz.y;
-          if (_offView || zoom !== gateMap.getZoom()) {
-            gateMap.flyTo(_camFix, zoom, { duration: 1.6 });
-          }
-        } catch (e1) {}
+        // v24181 — the camera is NOT flown to the raw fix: the aeroplane is
+        // drawn where it is now, the age of the fix times its speed ahead of
+        // it, and the camera follows what is drawn (_gateCamFollow). A new zoom
+        // is asked of the glide, which flies there once, to where it draws the
+        // aeroplane after this fix (_gateCamWantNow when no glide is left).
+        try { gateMap._fidsWantZoom = (zoom !== gateMap.getZoom()) ? zoom : null; } catch (e1) {}
         var _ipSpd = (_gateMapFixSpd(planeLat, planeLng) !== null) ? _gateMapFixSpd(planeLat, planeLng)
           : (window._gateInboundLivePos && typeof window._gateInboundLivePos.speed === 'number') ? window._gateInboundLivePos.speed
           // v23129 — sticky-fix speed lives under 'spd' (see _glSpd below).
@@ -52715,10 +54901,14 @@ function initGateMapLive(org,dst,planeLat,planeLng,fixAt){
           : (window._gateTelemAnim && typeof window._gateTelemAnim.realSpd === 'number' && window._gateTelemAnim.realSpd > 0) ? window._gateTelemAnim.realSpd
           : (typeof _gateGlide !== 'undefined' && _gateGlide.lastSpd > 0 && (Date.now() - (_gateGlide.lastSpdAt || 0)) < 300000) ? _gateGlide.lastSpd
           : 0;
-        try { var _lpIp = window._gateInboundLivePos; if (_lpIp && _lpIp.onGround === true) _ipSpd = 0; } catch (e2) {}
+        // (another arrival this door follows: its own speed, never the screen own: _gateVisitSpd)
+        var _ipV = (typeof _gateVisitSpd === 'function') ? _gateVisitSpd(planeLat, planeLng) : null;
+        if (_ipV !== null) _ipSpd = _ipV;
+        try { var _lpIp = window._gateInboundLivePos; if (_ipV === null && _lpIp && _lpIp.onGround === true) _ipSpd = 0; } catch (e2) {}
         window._gatePlaneMk = _mv.marker;
         try { console.log('[MAP-LIVE] in-place re-anchor @', planeLat.toFixed(3) + ',' + planeLng.toFixed(3), 'glideKts', _ipSpd); } catch (e3) {}
         _startGateMapGlide(gateMap, o, d, planeLat, planeLng, _mv.marker, _mv.a1, _mv.a2, _ipSpd, dst, fixAt);
+        try { _gateCamWantNow(gateMap, _mv.marker); } catch (eW) {}
         setTimeout(function(){ if (gateMap) gateMap.invalidateSize(); }, 500);
         return;
       }
@@ -52854,7 +55044,7 @@ function initGateMapLive(org,dst,planeLat,planeLng,fixAt){
         // callsign, since which one we hold varies by feed.
         var _selfKeys = {};
         try {
-          var _ibSelf = window._gatePanelInbound || window._gateInbound || {};
+          var _ibSelf = ((typeof _gateMapVisitRow === 'function') && _gateMapVisitRow()) || window._gatePanelInbound || window._gateInbound || {};
           [_ibSelf._reg, _ibSelf._callSign, _ibSelf.flight].forEach(function (k) {
             if (k) _selfKeys[String(k).toUpperCase().replace(/\s+/g, '')] = 1;
           });
@@ -52910,9 +55100,12 @@ function initGateMapLive(org,dst,planeLat,planeLng,fixAt){
   // On the ground the marker holds its last REAL fix and jumps to the
   // next one. Taxi movement is slow enough that stepping between true
   // positions reads better than a smooth ride through a building.
+  // (another arrival this door follows: its own speed, never the screen own: _gateVisitSpd)
+  var _glV = (!_parkedO && typeof _gateVisitSpd === 'function') ? _gateVisitSpd(planeLat, planeLng) : null;
+  if (_glV !== null) _glSpd = _glV;
   try {
     var _lpG = window._gateInboundLivePos;
-    if (_lpG && _lpG.onGround === true) _glSpd = 0;
+    if (_glV === null && _lpG && _lpG.onGround === true) _glSpd = 0;
   } catch (e) {}
   if (_gndHere) _glSpd = 0;   // v23916 — the one answer's ground fix, too (it may not be the poll's)
   window._gatePlaneMk = _planeMk;
@@ -53102,6 +55295,9 @@ function _gateLands(pl, rw, thr, tdz, altFt) {
   try {
     var trk = (typeof _gateHeading === 'function') ? _gateHeading(null) : null;
     var vs = (typeof window !== 'undefined' && window._gateInbound && typeof window._gateInbound._liveVs === 'number') ? window._gateInbound._liveVs : null;
+    // (another arrival landing at this door: its own climb rate, _gateMapVisitLive)
+    var _vlL = (typeof _gateMapVisitLive === 'function') ? _gateMapVisitLive() : null;
+    if (_vlL) vs = (typeof _vlL.vs === 'number') ? _vlL.vs : null;
     var off = (typeof trk === 'number' && isFinite(trk)) ? Math.abs(((trk - rw.hdg + 540) % 360) - 180) : null;
     if ((off !== null && off > 60) || (typeof vs === 'number' && vs > 300)) return false;
     if (rw.past) return true;
@@ -53336,7 +55532,7 @@ function _gateApplyParked(view, lat, lng, d, here) {
       var gz = _gateGroundZoomNow(), off = false;
       // A taxiing aeroplane can leave a ground-zoom frame between two fixes.
       try { var pt = vm.latLngToContainerPoint([lat, lng]), sz = vm.getSize(); off = pt.x < 0 || pt.y < 0 || pt.x > sz.x || pt.y > sz.y; } catch (eO) { off = false; }
-      if (off || Math.abs(vm.getZoom() - gz) > 0.01) vm.flyTo([lat, lng], gz, { duration: 1.6 });
+      if (off || Math.abs(vm.getZoom() - gz) > 0.01) _gateCamFly(vm, [lat, lng], gz, 1.6);   // v24181 — nothing cuts it short
       _mapPlaneFit(vm);
     }
   } catch (e) {}
@@ -53836,12 +56032,23 @@ function _gateLandedInfo(inb, now, peek) {
   var cap = seen ? seen.at : Infinity;
   var take = function (t, by) { if (t > 0 && t <= cap && (!best.t || t < best.t)) best = { t: t, by: by }; };
   var live = _GATE_DOWN_SEEN[_gateRowKey(inb)] || 0;
+  // BD 61 - the touchdown the worker saw on our own live data is live evidence too, and stays after the airport word replaces ours on the row
+  if (inb._liveDown && inb._liveDown.t > 0 && (!live || inb._liveDown.t < live)) live = inb._liveDown.t;
   take(live, 'live');
   var act = 0;
   try { act = inb._actualArrTime ? (adbTs(inb._actualArrTime) || 0) : 0; } catch (e) { act = 0; }
   if (act > now + 5 * 60000) act = 0;                 // an "actual" still ahead of us is an estimate
   take(act, 'actual');
-  if (!_gateRawLanded(inb)) return best;
+  if (!_gateRawLanded(inb)) {
+    // (and an arrival this door followed on live fixes to the stand its
+    // taxi reached: down when the model landed it, while nothing else says
+    // so, _gateVisitStood)
+    if (!best.t && typeof _gateVisitStood === 'function') {
+      var vs = _gateVisitStood(inb, now);
+      if (vs > 0) best = { t: vs, by: 'visit' };
+    }
+    return best;
+  }
   var own = Number(inb._revTs || inb._sortTs) || 0;
   if (own && own <= now && !(seen && !seen.cold && own < seen.at - 15 * 60000)) take(own, 'own');
   if (seen && !seen.cold) take(seen.at, 'seen');
@@ -54298,7 +56505,7 @@ function _gateTailAskOpen(inb, now) {
     return t >= dep - 30 * 60000 && t <= arr + 20 * 60000;
   } catch (e) { return false; }
 }
-function _gateInboundForDeparture(cf, gateVal, arrs, deps) {
+function _gateInboundForDeparture(cf, gateVal, arrs, deps, doorOnly) {
   if (!cf) return null;
   var depTs = cf._sortTs || Date.now();
   var lookback = depTs - 20 * 3600000;
@@ -54309,7 +56516,7 @@ function _gateInboundForDeparture(cf, gateVal, arrs, deps) {
   var rank = function (f) { return f.flight === cf.flight ? 3 : (outReg && _gateTodayReg(f) === outReg ? 2 : (_gateRefNorm(f.gate) === _gateRefNorm(gateVal) ? 1 : 0)); };
   var outOp = _gateOpOf(cf);
   var typeOk = function (f) { var fa = acFamily(f._aircraft || f._aircraftCode); return (outAc && fa && fa !== outAc) ? 0 : 1; };
-  return (arrs || []).filter(function (f) {
+  var best = (arrs || []).filter(function (f) {
     if (!f || f.status === 'departed' || _gateLegGone(f)) return false;
     if (!f._sortTs || f._sortTs >= depTs || f._sortTs < lookback) return false;
     if (_gateFamily(f.airline) !== depFamily) return false;
@@ -54324,6 +56531,106 @@ function _gateInboundForDeparture(cf, gateVal, arrs, deps) {
     if (_gateTurnedByPattern(f, cf, deps, arrs)) return false;
     return !_gateArrivalClaimed(f, cf, deps, arrs);
   }).sort(function (a, b) { return (rank(b) - rank(a)) || (typeOk(b) - typeOk(a)) || (b._sortTs - a._sortTs); })[0] || null;
+  // v24211 — what the door rule finds is never a turn across two doors, so an
+  // old mark comes off it; `doorOnly` asks the door rule alone (the split rule
+  // asks it about other departures, and must not ask itself).
+  if (best || doorOnly) {
+    if (best && best._gateSplitFor) best._gateSplitFor = '';
+    return best;
+  }
+  return (typeof _gateSplitDoorTurn === 'function') ? _gateSplitDoorTurn(cf, gateVal, arrs, deps) : null;
+}
+// v24211 — ONE AEROPLANE, TWO DOORS. Moncton, 2026-12-07: between 10:46 and
+// 13:24 cyqm.ca moved PD2370 (14:00) and PD2294 (18:00) from gate 3 to gate 1
+// and left the arrivals that bring their aeroplane, PD2293 (13:21) and PD2371
+// (17:17), at gate 3. The door rule above crosses doors only on a shared tail
+// or the same number, and no Moncton row carries a tail, so gate 1 showed no
+// aircraft, made no lookup, and PD2293 landed on no map. At the airports of
+// _gateSplitDoorAirport only, an arrival at another door is the departure
+// aeroplane when the schedule allows that turn and no other:
+//   (a) no arrival of the family at our own door in the 3 hours before;
+//   (b) exactly one arrival of the family at another door in those 3 hours
+//       that fits the operator and the type and lands at least 25 minutes
+//       before (the shortest believable turn, so a rival is never missed),
+//       and that one meets the minimum turn of the pair (_gateMinTurnMs);
+//   (c) every other arrival of the family from 20 hours to 3 hours before is
+//       taken by a departure of its own before ours, else that aeroplane may
+//       be the one flying ours (a night stop, a long sit, one out of service);
+//   (d) no other departure of the family that could take the pick in its 3
+//       hours, and none in its 20 hours whose own door rule takes it (the 20
+//       hour edge included, as the door rule includes it); and the feed must
+//       already list those 20 hours (LOOKAHEAD_HRS), else no answer yet.
+// Never a night stop at another door (that is _gateCouldTurn), never a turn
+// the door rule finds, never on the schedule alone at any other airport. The
+// pick carries _gateSplitFor, the key of the departure it was proven for: the
+// lookup guard (_gateMatchIsNew), the apron and the arrival caption read it.
+function _gateSplitDoorAirport(ap) {
+  var on = { YQM: true };
+  var k = String(ap || (typeof window !== 'undefined' && window._gateIata) || '').toUpperCase();
+  return on[k] === true;
+}
+function _gateSplitDoorTurn(cf, gateVal, arrs, deps) {
+  var W = 3 * 3600000, LOOK = 20 * 3600000, SHORTEST = 25 * 60000;
+  if (!cf || !cf._sortTs || _gateLegGone(cf) || !_gateSplitDoorAirport()) return null;
+  var known = function (g) { return !!g && /[A-Z0-9]/.test(g); };
+  var dG = _gateRefNorm(gateVal || cf.gate);
+  if (!known(dG)) return null;
+  var D = cf._sortTs, fam = _gateFamily(cf.airline);
+  var fits = function (d, a) {
+    if (_gateOpClash(_gateOpOf(d), _gateOpOf(a))) return false;
+    var dT = String(d._aircraft || d._aircraftCode || ''), aT = String(a._aircraft || a._aircraftCode || '');
+    if (dT && aT) {
+      if (_gateIsProp(d) !== _gateIsProp(a)) return false;
+      var dF = _gateAcFamily(dT), aF = _gateAcFamily(aT);
+      if (dF && aF && dF !== aF) return false;
+    }
+    return true;
+  };
+  var isCf = function (x) { return x === cf || (!!x && x.flight === cf.flight && x._sortTs === D); };
+  var list = arrs || [], outs = deps || [];
+  var pick = null, n = 0, i, j, x, y;
+  // (a) and (b): the arrivals of the family in the 3 hours before
+  for (i = 0; i < list.length; i++) {
+    x = list[i];
+    if (!x || !x._sortTs || x.status === 'departed' || _gateLegGone(x) || _gateFamily(x.airline) !== fam) continue;
+    if (x._sortTs >= D || x._sortTs < D - W) continue;
+    if (_gateSameDoor(x.gate, dG)) return null;
+    if (D - x._sortTs < SHORTEST || !fits(cf, x)) continue;
+    pick = x; n++;
+  }
+  if (n !== 1 || D - pick._sortTs < _gateMinTurnMs(cf, pick)) return null;
+  var A = pick._sortTs, aG = _gateRefNorm(pick.gate), aReg = _gateTodayReg(pick);
+  if (!known(aG) || pick.flight === cf.flight || (aReg && _gateTodayReg(cf))) return null;
+  // (d) the 20 hours after the pick must be on the feed already
+  var ahead = ((typeof LOOKAHEAD_HRS === 'number' && LOOKAHEAD_HRS > 0) ? LOOKAHEAD_HRS : 24) * 3600000;
+  if (A + LOOK > Date.now() + ahead) return null;
+  // (c) every aeroplane of the family already down is flown away before ours
+  for (i = 0; i < list.length; i++) {
+    y = list[i];
+    if (!y || y === pick || !y._sortTs || _gateLegGone(y) || _gateFamily(y.airline) !== fam) continue;
+    if (y._sortTs >= D - W || y._sortTs < D - LOOK) continue;
+    var away = false;
+    for (j = 0; j < outs.length && !away; j++) {
+      x = outs[j];
+      if (!x || !x._sortTs || isCf(x) || _gateLegGone(x) || _gateFamily(x.airline) !== fam) continue;
+      if (x._sortTs < y._sortTs + _gateMinTurnMs(x, y) || x._sortTs > D) continue;
+      away = fits(x, y);
+    }
+    if (!away) return null;
+  }
+  // (d) no other departure takes the pick
+  var mine = false;
+  for (i = 0; i < outs.length; i++) {
+    x = outs[i];
+    if (!x || !x._sortTs || _gateLegGone(x) || _gateFamily(x.airline) !== fam || x._sortTs <= A) continue;
+    if (isCf(x)) { mine = true; continue; }
+    if (x._sortTs - A <= W && (_gateSameDoor(x.gate, aG) || (x._sortTs - A >= SHORTEST && fits(x, pick)))) return null;
+    if (x._sortTs - A <= LOOK && (_gateSameDoor(x.gate, aG) || x.flight === pick.flight || (aReg && _gateTodayReg(x) === aReg))
+        && _gateInboundForDeparture(x, x.gate, list, outs, true) === pick) return null;
+  }
+  if (!mine) return null;
+  pick._gateSplitFor = _gateRowKey(cf);
+  return pick;
 }
 // v24018 — AN ARRIVAL FROM THE DAY BEFORE THAT THE DAILY PATTERN TURNS.
 // Moncton, Oct 7 at 10:18: gate 3's PD2370 (11:55) named yesterday's PD2373
@@ -54384,9 +56691,41 @@ function _gateTurnedByPattern(a, cf, deps, arrs) {
 // the door, shown as Aircraft From beside a departure the pairing could not
 // serve) IS marked: that is a lookup no gate made before, and the decision
 // does not cover it; it is placed by the feed own words until it does.
+// v24210 — A THROUGH FLIGHT AT ITS OWN DOOR IS LOOKED UP. PB923 (Deer Lake to
+// Moncton to Mont-Joli) and PB924 (the reverse, every evening) keep one number
+// and one aircraft, and gate 2 pairs them right, but the same number alone
+// marked the inbound _gateNoAdsb: the map showed the empty stand while the
+// aeroplane was on final (heard at 575 ft, 2026-12-07). The 500 credits a day
+// above were an estimate on the 60,000 a month plan; the account now has
+// 333,000, and the worker shares each answer across screens, so both PAL legs
+// together cost about 75 a day at most. Decision of 2026-12-07: track them.
+// Only the door decides now (_gateSameDoor): a same-number arrival filed at
+// another door, and a tail matched at another gate, stay unlooked-up (but
+// not at Moncton since v24211, below).
+// v24211 — AT MONCTON A TURN ACROSS TWO DOORS IS LOOKED UP. Moncton,
+// 2026-12-07: cyqm.ca moved PD2370 and PD2294 to gate 1 and left the arrivals
+// that bring their aeroplane, PD2293 and PD2371, at gate 3. Gate 1 showed no
+// aircraft and PD2293 landed on no map. The sentence above, only the door
+// decides, still holds at every airport but those of _gateSplitDoorAirport,
+// Moncton alone today. There three pairs at another door are looked up like
+// a turn at the door: the pick _gateSplitDoorTurn proved for this very
+// departure (its _gateSplitFor is the departure row key), an arrival that
+// carries the departure tail today, and one that carries the departure
+// number (PB924 moved to another door). Everywhere else a tail or a number
+// at another door stays unlooked-up, as before. Cost: about 650 to 750 FR24
+// credits on a day Moncton files a turn across two doors (the 90 s answer
+// below 10,000 ft and the 250 kt leg span of a Dash 8 counted), nothing
+// extra on any other day: the rule runs only when the door rule finds no
+// inbound, and the worker shares each answer across screens.
+// Decision of 2026-12-07: track it at Moncton.
 function _gateMatchIsNew(inb, cf, gateVal) {
   if (!inb || !cf) return false;
-  return inb.flight === cf.flight || !_gateSameDoor(inb.gate, gateVal);
+  // v24211 — the turn across two doors proven for this departure
+  if (inb._gateSplitFor && typeof _gateRowKey === 'function' && inb._gateSplitFor === _gateRowKey(cf)) return false;
+  // v24211 — at Moncton, the same tail today or the same number at another door
+  if (typeof _gateSplitDoorAirport === 'function' && _gateSplitDoorAirport()
+      && ((_gateTodayReg(inb) && _gateTodayReg(inb) === _gateTodayReg(cf)) || (!!inb.flight && inb.flight === cf.flight))) return false;
+  return !_gateSameDoor(inb.gate, gateVal);
 }
 // v23918 — WHAT THE WORKER REMEMBERED FOR EVERY SCREEN. Moncton's worker keeps
 // each row cyqm.ca said arrived or departed for 30 hours after the feed drops
@@ -54442,7 +56781,10 @@ function _gateFeedRows(kind) {
 // takes every identity field it leaves blank from the copy this screen held.
 // It is a kept row's own copy (mapped afresh by _gateFeedKept on each poll),
 // so filling it in place touches nothing the boards display.
-var _GATE_SEEN_IDENTITY = ['_aircraft', '_aircraftCode', '_pushStatus', '_actualDepTime', '_actualArrTime'];
+// BD 61 - and the touchdown our own live data saw (_liveDown, the gate caption time). The worker
+// never folds it onto a kept row, so once the airport drops the row the kept copy takes it from the
+// copy this screen held while it was listed, and saves it with the row.
+var _GATE_SEEN_IDENTITY = ['_aircraft', '_aircraftCode', '_pushStatus', '_actualDepTime', '_actualArrTime', '_liveDown'];
 function _gateSeenKeepIdentity(row, was) {
   if (!row || !was || row === was || row._feedKept !== true) return row;
   try {
@@ -54553,7 +56895,7 @@ var _GATE_SEEN_KEY = 'fids_gate_seen_v1';
 // v23925 — '_doorSaid': the departures' boarding-began record (_gateDepsSeen).
 var _GATE_SEEN_FIELDS = ['flight', 'airline', 'gate', 'status', '_stInferred', '_sortTs', '_revTs',
   '_actualDepTime', '_actualArrTime', '_locIata', '_aircraft', '_aircraftCode', '_reg', '_regSource',
-  '_pushStatus', '_depSchedLocal', '_arrSchedLocal', '_doorSaid', '_seenLandAt', '_seenLandCold'];
+  '_pushStatus', '_depSchedLocal', '_arrSchedLocal', '_doorSaid', '_seenLandAt', '_seenLandCold', '_liveDown'];
 function _gateSeenSlim(row) {
   var o = { _remembered: true };
   for (var i = 0; i < _GATE_SEEN_FIELDS.length; i++) {
@@ -54616,6 +56958,11 @@ function _gateArrsSeen(list, ap, now) {
           f._seenLandAt = _sl.at;
           if (_sl.cold) f._seenLandCold = true; else delete f._seenLandCold;
         } catch (eSL) {}
+        // BD 61 - a touchdown note new to this copy (first seen, or now on a stand) is saved with the row at once
+        try {
+          var _ldN = f._liveDown, _ldW = rows[key] && rows[key]._liveDown;
+          if (_ldN && !(_ldW && _ldW.t === _ldN.t && !_ldW.st === !_ldN.st)) changed = true;
+        } catch (eLD) {}
         rows[key] = f;
       } else {
         // v24115 — still to come on this screen: a landing seen soon after is warm
@@ -54652,6 +56999,14 @@ function _gateAircraftWhere(inb, cf, now) {
   try { arrs = _gateArrsSeen(_gateFeedRows('arr'), ap, t); } catch (e) { arrs = []; }
   try { tz = (typeof AP !== 'undefined' && AP[ap] && AP[ap].tz) || ''; } catch (e) { tz = ''; }
   var res = _gateAircraftWhereIn(inb, cf, t, ap, deps, arrs, tz);
+  // ANOTHER AEROPLANE LANDING AT THIS DOOR, while this screen own aeroplane
+  // does not need the map: its answer instead (_gateVisitWhere).
+  try {
+    if (typeof _gateVisitWhere === 'function' && (inb || null) === ((typeof window !== 'undefined' && window._gateInbound) || null)) {
+      var vw = _gateVisitWhere(res, inb, cf, t, ap, deps, arrs, tz);
+      if (vw) return vw;
+    }
+  } catch (eVw) {}
   // v24105 — this gate's inbound rolling out or taxiing in (_gateTaxiWhere);
   // `base` is the answer it stands in for, should the taxi not draw.
   try { var tx = _gateTaxiWhere(res, inb, t, ap); if (tx) { tx.base = res; return tx; } } catch (eTx) {}
@@ -54680,7 +57035,10 @@ function _gateAircraftWhereIn(inb, cf, t, ap, deps, arrs, tz) {
   if (cf && !_gateLegGone(cf) && !_gateSeenOnly(cf) && _gateOutboundAtGate(door)) return out('stand', 'boarding');
   if (!inb || !inb._locIata || _gateLegGone(inb)) return out('none', inb ? 'inbound-gone' : 'no-inbound');
   var org = String(inb._locIata).toUpperCase();
-  var land = (inb._actualArrTime || _gateRawLanded(inb)) ? _gateLandedAt(inb, t) : 0;
+  // (or an arrival this door followed on live fixes to its stand: its landing
+  // on the model, _gateVisitStood, so the airborne fix it landed from is history)
+  var land = (inb._actualArrTime || _gateRawLanded(inb)
+              || (typeof _gateVisitStood === 'function' && _gateVisitStood(inb, t) > 0)) ? _gateLandedAt(inb, t) : 0;
   // v24115 — THE PAID LIVE POSITION FIRST, LANDED OR NOT. The airport word
   // used to end the fixes here: once a row said Landed, a fresh Flightradar24
   // or OpenSky position of the aeroplane rolling out was never looked at and
@@ -54738,12 +57096,526 @@ function _gateAircraftWhereIn(inb, cf, t, ap, deps, arrs, tz) {
   }
   return { kind: 'none', leg: 'in', org: org, dst: ap, other: org, at: inb._revTs || inb._sortTs || 0, why: 'no-evidence' };
 }
+// ═══════════════════════════════════════════════════════════════════════════
+// ANOTHER AEROPLANE LANDING AT THIS DOOR: THE MAP FOLLOWS IT, THEN COMES BACK.
+//
+// Moncton gate 4, 2026-12-02 at about 22:23: AC7994 from Montréal landed and
+// taxied to gate 4 with the aeroplane for AC7993 at 06:00, while the gate 4
+// screen followed its own flight, AC1983 at 05:00, and the inbound for it,
+// the Rouge due as AC1986 at 23:56. The aeroplane pulling up at the window
+// was on no map.
+//
+// Where the apron is on (_gateApronOn: Moncton), the gate map now follows
+// such an arrival for the minutes it lands and taxis in, with the engine the
+// screen own arrival uses (the glide to touchdown, then _gateTaxiWhere and
+// _gateTaxiApply to the stand the apron deals it), and names it over the map
+// as another flight (_gateVisitCap). Which arrival: one the feed assigns to
+// this door (_gateSameDoor), never this screen own aeroplane, not cancelled
+// or diverted, and landing NOW on evidence (_gateVisitEvidence): a live fix
+// on its final (_runwayFinalPath and _gateLands, the test the glide lands
+// by), a fix on the ground at our field, or the feed word Landed while its
+// taxi can still run. Never the clock. One at a time, the nearest to
+// touchdown first, and the one followed is kept while it qualifies.
+// THE SCREEN OWN AEROPLANE ALWAYS WINS (_gateVisitOwnWins): nothing switches
+// while its inbound is near its final, landing or taxiing in, while its
+// departure boards, or in the 30 minutes before that departure leaves.
+// Once the visitor stands at its stand the map goes back to the screen own
+// aeroplane, and the visitor stays there, drawn lighter, as the apron draws
+// every other aeroplane on the ground (_gateApronSync) for as long as its
+// evidence lasts.
+//
+// ONE SOURCE OF TRUTH for the aeroplane the map follows: _gateMapVisitRow,
+// null while it is the screen own. Every reader of the map subject (its
+// heading and climb, its type, its taxi, its runway, its stand, its speed)
+// asks it; everything off the map (the card, the times, the status, the
+// numbers strip) stays on the screen own flight.
+// ═══════════════════════════════════════════════════════════════════════════
+var _GATE_VISIT_NEAR_NM = 40;           // the own inbound in the air this near the field keeps the map
+var _GATE_VISIT_DEP_MS = 30 * 60000;    // and the own departure in its last 30 minutes
+var _GATE_VISIT_LEAD_MS = 15 * 60000;   // a visitor is asked for from 15 minutes before its best time (revised, else scheduled)
+var _GATE_VISIT_STOOD_MS = 6 * 60000;   // a visitor left on its stand is still asked for 6 minutes after its touchdown (a go-around)
+var _GATE_VISIT_TAXI_MS = 15 * 60000;   // and up to 15 minutes after the feed said it landed
+var _gateVisit = { on: false, row: null, key: '', fl: '', since: 0, done: {}, fin: {}, probe: null,
+                   own: false, ownAt: 0, asked: 0, busy: false, back: null, liveAt: 0, stood: {} };
+// The arrival the map follows instead of this screen own inbound, or null.
+// While an arrival is being weighed (V.probe) the readers answer for it.
+function _gateMapVisitRow() {
+  var V = (typeof _gateVisit !== 'undefined') ? _gateVisit : null;
+  if (!V) return null;
+  return V.probe || (V.on ? V.row : null) || null;
+}
+// The aeroplane the gate maps follow: the visitor, else this screen own inbound.
+function _gateMapInb() {
+  return _gateMapVisitRow() || ((typeof window !== 'undefined' && window._gateInbound) || null);
+}
+// The newest ADS-B answer this page holds for an arrival (asked for by
+// _gateVisitPoll), kept under its number or callsign and squawking its digits.
+function _gateVisitLive(row) {
+  try {
+    var store = (row && typeof window !== 'undefined') ? window._adsbLast : null;
+    if (!store) return null;
+    var dg = function (s) { return String(s || '').toUpperCase().replace(/\s+/g, '').replace(/^\D+/, '').replace(/\D+$/, ''); };
+    var want = dg(row.flight), best = null;
+    [row.flight, row._callSign].forEach(function (k) {
+      var kk = String(k || '').toUpperCase().replace(/\s+/g, '');
+      var v = kk ? store[kk] : null;
+      if (!v || typeof v.at !== 'number' || !want || dg(v.fl) !== want) return;
+      if (!best || v.at > best.at) best = v;
+    });
+    return best;
+  } catch (e) { return null; }
+}
+// For the readers that took the screen own live numbers: null while the map
+// follows the screen own aeroplane, else the visitor answer (empty if none).
+function _gateMapVisitLive() {
+  var r = _gateMapVisitRow();
+  return r ? (_gateVisitLive(r) || {}) : null;
+}
+// The glide speed for the visitor: the fix the map draws at, else its own
+// answer in the air, never the screen own numbers. null for the screen own.
+function _gateVisitSpd(lat, lng) {
+  if (!_gateMapVisitRow()) return null;
+  var s = (typeof _gateMapFixSpd === 'function') ? _gateMapFixSpd(lat, lng) : null;
+  if (s !== null) return s;
+  var lv = _gateMapVisitLive();
+  return (lv && lv.onGround !== true && typeof lv.spd === 'number' && lv.spd > 0) ? lv.spd : 0;
+}
+// Does this screen own aeroplane keep the map, and why (an empty word for
+// no): its inbound near its final (_adsbNearFinal, the test that buys its
+// quicker positions), in the air within 40 nm, landing or taxiing in
+// (_gateTaxiInWindow, or its taxi still running); its departure boarding, on
+// final call or with its gate closed (the door word, as the stand rule reads
+// it), or due out within 30 minutes and not gone. The arrivals-only screen
+// shows one arrival as its own, and that one is never a visitor.
+function _gateVisitOwnWins(own, inb, cf, t, ap) {
+  try {
+    if (inb && !_gateLegGone(inb)) {
+      if (typeof _adsbNearFinal === 'function' && _adsbNearFinal(inb.flight)) return 'inbound-near';
+      if (_gateTaxiInWindow(inb, t)) return 'inbound-taxi';
+    }
+    if (_gateTaxiMine() && !_gateTaxi.done) return 'inbound-taxi';
+    if (own && own.leg === 'in' && own.kind === 'fix' && typeof own.lat === 'number' && typeof own.lng === 'number') {
+      var h = _lookupAirport(ap), nm = h ? _gcNm([own.lat, own.lng], h) : Infinity;
+      if (!own.onGround && nm < _GATE_VISIT_NEAR_NM) return 'inbound-near';
+      if (own.onGround && nm < 6 && !(typeof own.spd === 'number' && own.spd < 3)) return 'inbound-taxi';
+    }
+    if (cf && !_gateLegGone(cf)) {
+      if ((own && own.why === 'boarding') || _gateOutboundAtGate(cf)) return 'boarding';
+      var dep = Number(cf._revTs || cf._sortTs) || 0;
+      if (dep && !_gateDepLeft(cf, t) && dep - t < _GATE_VISIT_DEP_MS) return 'departure-soon';
+    }
+    return '';
+  } catch (e) { return 'error'; }
+}
+// How far from touchdown an arrival is on evidence, in nm, or null for none:
+// an airborne fix on its final (0 once over the runway), a fix on the ground
+// at our field still moving (or standing, for the one followed), or the feed
+// word Landed, not cold, inside its taxi minutes. Each airborne fix is judged
+// once, when it comes, with the readers answering for that arrival
+// (_gateMapVisitRow): its verdict is kept with it, so a track that ages out
+// in the two minutes after cannot unmake a landing.
+function _gateVisitEvidence(row, rv, t, ap, key) {
+  var V = _gateVisit, h = _lookupAirport(ap);
+  if (!h || !rv) return null;
+  if (rv.kind === 'fix' && rv.leg === 'in' && typeof rv.lat === 'number' && typeof rv.lng === 'number') {
+    var pl = [rv.lat, rv.lng];
+    if (rv.onGround) {
+      if (!(_gcNm(pl, h) < 6)) return null;
+      var moving = !(typeof rv.spd === 'number' && rv.spd < 3);
+      return (moving || (V.on && V.key === key)) ? 0 : null;
+    }
+    var fk = key + '@' + rv.at, hit = V.fin[fk];
+    if (!hit) {
+      hit = { nm: null, at: t };
+      V.probe = row;
+      try {
+        var rf = _runwayFinalPath(pl, h, ap), n = rf ? rf.length : 0;
+        if (rf && rf.rw && _gateLands(pl, rf.rw, n >= 3 ? rf[n - 2] : null, n >= 3 ? rf[n - 1] : null, rv.alt)) {
+          hit.nm = rf.rw.past ? 0 : _gcNm(pl, rf.rw.t);
+        }
+      } catch (eF) { hit.nm = null; } finally { V.probe = null; }
+      V.fin[fk] = hit;
+    }
+    return hit.nm;
+  }
+  if (rv.kind === 'stand' && rv.why === 'landed') {
+    var li = _gateLandedInfo(row, t);
+    if (!li.t || li.by === 'cold' || t - li.t > _GATE_VISIT_TAXI_MS) return null;
+    return 0;
+  }
+  return null;
+}
+// The arrivals at this door landing now on evidence: each with its key, its
+// answer and its distance to touchdown, the one followed first while it
+// qualifies, then the nearest. Never this screen own inbound (by its row or
+// its registration), nor the aeroplane of its departure, nor one done.
+function _gateVisitPick(inb, cf, t, ap, deps, arrs, tz) {
+  var V = _gateVisit, out = [];
+  var door = _gateOwnGateRef(ap);
+  if (!door || !Array.isArray(arrs)) return out;
+  var ownKeys = {}, ownRegs = {};
+  [inb, window._gatePanelInbound].forEach(function (r) {
+    if (!r) return;
+    ownKeys[_gateRowKey(r)] = true;
+    var rg = _gateTodayReg(r);
+    if (rg) ownRegs[rg] = true;
+  });
+  var cr = _gateTodayReg(cf);
+  if (cr) ownRegs[cr] = true;
+  for (var i = 0; i < arrs.length; i++) {
+    var row = arrs[i];
+    if (!row || !row.flight || !row._sortTs || _gateLegGone(row) || _gateOnBlocksWord(row)) continue;
+    if (!_gateSameDoor(row.gate, door, ap)) continue;
+    var key = _gateRowKey(row), rg2 = _gateTodayReg(row);
+    if (ownKeys[key] || V.done[key] || (rg2 && ownRegs[rg2])) continue;
+    var rv = null;
+    try { rv = _gateAircraftWhereIn(row, null, t, ap, deps, arrs, tz); } catch (eW) { rv = null; }
+    var nm = _gateVisitEvidence(row, rv, t, ap, key);
+    if (nm === null) continue;
+    out.push({ row: row, key: key, res: rv, nm: nm });
+  }
+  out.sort(function (a, b) {
+    var ka = (V.on && a.key === V.key) ? 0 : 1, kb = (V.on && b.key === V.key) ? 0 : 1;
+    return (ka - kb) || (a.nm - b.nm) || (a.row._sortTs - b.row._sortTs);
+  });
+  return out;
+}
+// The answer the map draws while another arrival lands at this door, or null
+// for the screen own answer (_gateAircraftWhere asks here first). Starts,
+// keeps and ends the visit. It ends at the stand (its taxi done, or the row
+// says Arrived: marked done and never followed again), when the screen own
+// aeroplane needs the map, or when its evidence is gone.
+function _gateVisitWhere(own, inb, cf, t, ap, deps, arrs, tz) {
+  var V = _gateVisit;
+  if (!_gateApronOn(ap) || String((typeof window !== 'undefined' && window._gateIata) || '').toUpperCase() !== ap) {
+    if (V.on) _gateVisitEnd(false);
+    return null;
+  }
+  var why = _gateVisitOwnWins(own, inb, cf, t, ap);
+  V.own = !!why; V.ownAt = t;
+  if (why) { if (V.on) _gateVisitEnd(false); return null; }
+  if (V.on && V.row) {
+    // (the row the feed gives now, by its key: a new list hands the board
+    // new row objects, and the one kept from before never says Arrived)
+    for (var j = 0; j < (arrs || []).length; j++) {
+      if (arrs[j] && arrs[j] !== V.row && _gateRowKey(arrs[j]) === V.key) { V.row = arrs[j]; break; }
+    }
+    var st = _gateTaxi, atStand = !!(st.on && st.fl === V.fl && st.done);
+    if (atStand || _gateOnBlocksWord(V.row)) {
+      // followed in on live fixes to the stand its taxi reached: it stays
+      // drawn there until a word or a fix says so (_gateVisitStood)
+      if (atStand && V.liveAt > 0 && V.key) V.stood[V.key] = { at: st.since || t, fixAt: V.liveAt, fl: V.fl };
+      _gateVisitEnd(true);
+      return null;
+    }
+  }
+  var list = _gateVisitPick(inb, cf, t, ap, deps, arrs, tz);
+  for (var i = 0; i < list.length; i++) {
+    var c = list[i], ans = null;
+    V.probe = c.row;
+    try {
+      var tx = _gateTaxiWhere(c.res, c.row, t, ap);
+      if (tx) { tx.base = c.res; ans = tx; }
+      else if (c.res.kind === 'fix' && !(c.res.onGround && typeof c.res.spd === 'number' && c.res.spd < 3)) ans = c.res;
+    } catch (eT) { ans = null; } finally { V.probe = null; }
+    if (!ans) {
+      // the one followed, standing on the ground with no taxi of its own
+      // to draw (no way to its stand): it is there, and the visit is over
+      if (V.on && c.key === V.key && c.res.kind === 'fix' && c.res.onGround) { _gateVisitEnd(true); return null; }
+      continue;
+    }
+    if (!V.on || V.key !== c.key) _gateVisitStart(c.row, c.key, t);
+    V.row = c.row;
+    // (the newest live fix it is drawn from, the time it was taken)
+    if (c.res && c.res.kind === 'fix' && typeof c.res.at === 'number' && c.res.at > (V.liveAt || 0)) V.liveAt = c.res.at;
+    ans.visit = true; ans.vrow = c.row;
+    if (ans.base) { ans.base.visit = true; ans.base.vrow = c.row; }
+    return ans;
+  }
+  if (V.on) _gateVisitEnd(false);
+  return null;
+}
+function _gateVisitStart(row, key, t) {
+  var V = _gateVisit;
+  _gateVisitSwitch();
+  V.on = true; V.row = row; V.key = key; V.fl = String(row.flight || ''); V.since = t; V.back = null; V.liveAt = 0;
+  try { console.log('[VISIT] another arrival at this door,', V.fl, 'from', String(row._locIata || ''), '- the map follows it'); } catch (e) {}
+}
+function _gateVisitEnd(done) {
+  var V = _gateVisit;
+  if (!V.on) return;
+  var fl = V.fl, now = Date.now();
+  if (done && V.key) V.done[V.key] = now;
+  V.back = null;
+  try {
+    if (typeof gateMap !== 'undefined' && gateMap && gateMap._loaded && typeof gateMap.getCenter === 'function') {
+      var c = gateMap.getCenter();
+      V.back = { map: gateMap, lat: c.lat, lng: c.lng, zoom: gateMap.getZoom(), at: now };
+    }
+  } catch (eB) { V.back = null; }
+  V.on = false; V.row = null; V.key = ''; V.fl = ''; V.since = 0; V.liveAt = 0;
+  _gateVisitSwitch();
+  _gateVisitCapSync('');
+  _gateVisitPrune(now);
+  try { console.log('[VISIT] back to this screen own aeroplane after', fl, done ? '(at its stand)' : ''); } catch (e) {}
+}
+// The map changes the aeroplane it follows. The glide and the taxi of the
+// one before stop, and nothing it left is read as the next one: the glide
+// resumes only on the same leg from its own drawn spot (_gateGlide), the taxi
+// takes over a marker the glide drew (_gateTaxiMap), and the live builders
+// hold the zoom of the last view they drew (_fidsLastView, _GATE_MAP_VIEW).
+function _gateVisitSwitch() {
+  try {
+    if (_gateTaxi.on) {
+      // the screen own aeroplane, at its stand by its finished taxi, stays
+      // there for the card (fidsInboundOnStand reads _GATE_PARKED too)
+      if (_gateTaxiMine() && _gateTaxi.done) _GATE_PARKED[_gateRowKey(window._gateInbound)] = Date.now();
+      _gateTaxiEnd();
+    }
+  } catch (e) {}
+  try { _stopGateMapGlide(); } catch (e2) {}
+  try {
+    _gateGlide.views = {};
+    _gateGlide.o = null; _gateGlide.d = null; _gateGlide.p = null; _gateGlide.ll = null; _gateGlide.at = 0;
+    _gateGlide.fixAt = 0; _gateGlide.lastSpd = 0; _gateGlide.lastSpdAt = 0;
+  } catch (e3) {}
+  try {
+    window._gateMapFix = null; window._lastMapProgKey = null; window._lastMapPosKey = null;
+    window._GATE_MAP_VIEW = null; window._GATE_MAP_FIX = null;
+    if (typeof gateMap !== 'undefined' && gateMap) { gateMap._fidsLastView = null; gateMap._fidsLastFix = null; }
+  } catch (e4) {}
+}
+function _gateVisitPrune(now) {
+  var V = _gateVisit;
+  [V.done, V.fin, V.stood].forEach(function (m) {
+    for (var k in m) {
+      if (!Object.prototype.hasOwnProperty.call(m, k)) continue;
+      var at = (typeof m[k] === 'number') ? m[k] : ((m[k] && m[k].at) || 0);
+      if (now - at > 24 * 3600000) delete m[k];
+    }
+  });
+}
+// AN ARRIVAL FOLLOWED IN ON LIVE FIXES STAYS ON THE STAND ITS TAXI REACHED.
+// The map followed it from its final, landed it on the model and taxied it to
+// its stand, then went back to this screen own aeroplane: from there the apron
+// draws it, lighter, as every other aeroplane on the ground, but only on the
+// evidence that it is down (_gateLandedInfo), and a landing on the model is
+// none of the airport words nor a fix on the ground. So it vanished from the
+// stand it had just reached until the airport said Landed. Its landing is now
+// the moment the model put it on the runway, for as long as nothing else says
+// it is down (the airport word or time, a fix on the ground at our field:
+// those take over). Only for an arrival this door followed on live fixes to
+// the end of its taxi (V.stood, made in _gateVisitWhere; in memory, nothing
+// stored). A fix taken after that moment in the air (not slow and low, which
+// is a roll-out whose ground flag lags) or on the ground away from our field
+// says it went around or is somewhere else: the record goes, and so does the
+// aeroplane on the stand. 0 for any other arrival.
+function _gateVisitStood(row, now) {
+  try {
+    var V = (typeof _gateVisit !== 'undefined') ? _gateVisit : null;
+    var key = (V && V.stood && row) ? _gateRowKey(row) : '';
+    var rec = key ? V.stood[key] : null;
+    if (!rec || !(rec.at > 0)) return 0;
+    var lv = _gateVisitLive(row);
+    if (lv && typeof lv.lat === 'number' && typeof lv.lng === 'number' && typeof lv.at === 'number') {
+      var fixAt = lv.at - ((typeof lv.age === 'number' && lv.age > 0) ? lv.age * 1000 : 0);
+      if (fixAt > rec.at) {
+        var h = _lookupAirport(String((typeof window !== 'undefined' && window._gateIata) || '').toUpperCase());
+        var away = !h || !(_gcNm([lv.lat, lv.lng], h) < 6);
+        var rolling = (typeof lv.spd === 'number' && lv.spd < 50) || (typeof lv.alt === 'number' && lv.alt < 200);
+        if (away || (lv.onGround !== true && !rolling)) { delete V.stood[key]; return 0; }
+      }
+    }
+    return rec.at;
+  } catch (e) { return 0; }
+}
+// The word for the visitor, the one both maps print: the arrived word only
+// once the airport says so (_gateInbCaptionKey, the rule of the screen own
+// inbound caption), else the arriving word. It is landing now on evidence,
+// so never the plain aircraft word.
+function _gateVisitCapKey(row, t) {
+  var k = 'arrivingFrom';
+  try { k = _gateInbCaptionKey(row, t || Date.now()); } catch (e) { k = 'arrivingFrom'; }
+  return k === 'arrivedFrom' ? 'arrivedFrom' : 'arrivingFrom';
+}
+// The words over the map while it follows another arrival: the arriving word,
+// or the arrived word once the airport says it is down (_gateVisitCapKey:
+// _GATE_LBL arrivingFrom and arrivedFrom, in every board language already),
+// where it comes from and its flight, in each language of the board pair,
+// each half one whole phrase marked with its language, as the stand label
+// beside it (_gateMapNote):
+// Arriving From Montréal · Trudeau · AC7994 | Provenant de Montréal · Trudeau · AC7994
+// THE BIG MAP PRINTS THE SAME WORDS IN THE SAME ORDER (_gateVisitBigCap): it
+// read its own caption order, the word, then the flight, then the raw place of
+// the feed (Arriving From | Provenant de AC7994 · Montréal | YUL), beside a
+// small map reading the word, the city and the flight.
+function _gateVisitCapParts(row) {
+  var parts = [];
+  try {
+    if (!row || typeof _GATE_LBL === 'undefined') return parts;
+    var tbl = _GATE_LBL[_gateVisitCapKey(row, Date.now())];
+    var ap = String(window._gateIata || '').toUpperCase();
+    var picked = BoardStrings.pairLangs(langs, ap);
+    var fl = String(row.flight || '').replace(/\s+/g, ''), org = String(row._locIata || '').toUpperCase();
+    var seen = {};
+    for (var i = 0; i < picked.length && parts.length < 2; i++) {
+      var w = tbl && tbl[picked[i]];
+      if (!w) continue;
+      var city = org ? (_gateMapCity(org, picked[i]) || '') : '';
+      var s = w + (city ? ' ' + city : '') + (fl ? ' · ' + fl : '');
+      if (seen[s.toLowerCase()]) continue;
+      seen[s.toLowerCase()] = 1;
+      parts.push({ lg: picked[i], head: w + (city ? ' ' + city : ''), fl: fl, text: s });
+    }
+  } catch (e) { parts = []; }
+  return parts;
+}
+function _gateVisitCap(row, res) {
+  try {
+    return _gateVisitCapParts(row).map(function (p) {
+      return BoardStrings.half(p.lg, BoardStrings.esc(p.text), 'fx-unit');
+    }).join(' <span class="bs-sep fx-brk">|</span> ');
+  } catch (e) { return ''; }
+}
+// The big map chip for the visitor: those halves, each one whole phrase
+// (FIDS_FIT_RULES: .bigcraft-cap-visit, stacked when the pair will not share
+// a line), the flight in the chip own colour, and the chip read in the
+// direction of its first language.
+function _gateVisitBigCap(row) {
+  try {
+    var parts = _gateVisitCapParts(row);
+    if (!parts.length) return '';
+    var esc = BoardStrings.esc;
+    var halves = parts.map(function (p) {
+      return BoardStrings.half(p.lg, esc(p.head) + (p.fl ? (p.head ? ' · ' : '') + '<bdi class="bigcraft-cap-flt">' + esc(p.fl) + '</bdi>' : ''), 'fx-unit');
+    });
+    var lead = BoardStrings.META[parts[0].lg];
+    var rtl = !!(lead && lead.dir === 'rtl');
+    return '<div class="bigcraft-flightcap bigcraft-cap-visit"' + (rtl ? ' dir="rtl"' : '') + '>'
+      + halves.join(' <span class="bigcraft-cap-sep fx-brk">|</span> ') + '</div>';
+  } catch (e) { return ''; }
+}
+// Put those words on the small map, at its top over the aeroplanes, or take
+// them off. The look and the fitting are the stand label ones
+// (.gate-map-note in FIDS_FIT_RULES: whole phrases, stacked when the pair
+// will not share a line, slid to stay inside the map). The big map names
+// the visitor in its own caption (_renderBigCraft, ctx.vrow).
+function _gateVisitCapSync(html) {
+  try {
+    var box = (typeof document !== 'undefined') ? document.getElementById('gateMapBox') : null;
+    if (!box || !box.children) return;
+    var el = null;
+    for (var i = 0; i < box.children.length; i++) {
+      var ch = box.children[i];
+      if (ch && ch.classList && ch.classList.contains('gate-map-visit')) el = ch;
+    }
+    if (!html) { if (el && el.parentNode) el.parentNode.removeChild(el); return; }
+    if (el && el.__fidsVisitCap === html) return;
+    if (!el) { el = document.createElement('div'); el.className = 'gate-map-note gate-map-visit'; box.appendChild(el); }
+    el.innerHTML = html; el.__fidsVisitCap = html;
+    try { _fidsSchedulePairPass(); } catch (eF) {}
+  } catch (e) {}
+}
+// Back to the screen own view: from where the camera was over the visitor,
+// one smooth flight to where the own view put it, when the two are at the
+// same field; a view far from there is simply drawn where it is. Asked on the
+// first draw of the own view, which can be the next 10 s tick when the big
+// map ended the visit. The own view is framed with the apron first
+// (_gateApronFrame), so the flight ends where the frame keeps it, and the
+// frame is held off while the camera is put back over the visitor, or it
+// would cut the flight before it starts.
+function _gateVisitCamBack() {
+  var V = _gateVisit, b = V.back;
+  V.back = null;
+  try {
+    if (!b || Date.now() - b.at > 15000 || typeof gateMap === 'undefined' || !gateMap || gateMap !== b.map) return;
+    try { _gateApronSync(gateMap); } catch (eA) {}
+    var c = gateMap.getCenter(), z = gateMap.getZoom();
+    if (!c || !isFinite(z) || !isFinite(b.zoom)) return;
+    var km = _gcNm([b.lat, b.lng], [c.lat, c.lng]) * 1.852;
+    if (km > 20 || (km < 0.002 && Math.abs(b.zoom - z) < 0.01)) return;
+    var pv = gateMap._fidsParkView;
+    gateMap._fidsParkView = null;
+    try { gateMap.setView([b.lat, b.lng], b.zoom, { animate: false }); } finally { gateMap._fidsParkView = pv; }
+    _gateCamFly(gateMap, [c.lat, c.lng], z, 1.4);
+  } catch (e) {}
+}
+// THE VISITOR POSITIONS: asked on the 60 s numbers loop (_gateNumbersPollLoop)
+// and nowhere else. Never per frame, never for another door, never where the
+// apron is off, never while the screen own aeroplane holds the map or the
+// map is not being drawn (no verdict in the last 30 s). One round a minute at
+// most, through the telemetry path every gate uses (_adsbTelemetry), by the
+// flight number and its callsigns only, never by tail: the worker holds each
+// answer 180 s for every board, so a followed arrival costs one
+// Flightradar24 row in three minutes, from 20 minutes before its earliest
+// time until it stands at its stand or 15 minutes after the feed said it
+// landed. At most two arrivals at this door, the one followed first.
+function _gateVisitAsks(t, ap) {
+  var V = _gateVisit, out = [];
+  if (!_gateApronOn(ap) || V.own || !(t - (V.ownAt || 0) < 30000)) return out;
+  var door = _gateOwnGateRef(ap);
+  if (!door) return out;
+  var arrs = [];
+  try { arrs = _gateArrsSeen(_gateFeedRows('arr'), ap, t); } catch (e) { arrs = []; }
+  var ownKeys = {};
+  [window._gateInbound, window._gatePanelInbound].forEach(function (r) { if (r) ownKeys[_gateRowKey(r)] = true; });
+  for (var i = 0; i < arrs.length; i++) {
+    var r = arrs[i];
+    if (!r || !r.flight || !r._sortTs || _gateLegGone(r) || r._gateNoAdsb === true || _gateOnBlocksWord(r)) continue;
+    if (!_gateSameDoor(r.gate, door, ap)) continue;
+    var key = _gateRowKey(r);
+    if (ownKeys[key]) continue;
+    // A visit that ended at the stand is not asked for again, except a visitor
+    // left drawn on its stand with no feed word yet: a few more answers let a
+    // go-around take it off the stand (_gateVisitStood).
+    if (V.done[key]) {
+      var st = V.stood && V.stood[key];
+      if (!(st && st.at > 0 && t - st.at < _GATE_VISIT_STOOD_MS) || _gateRawLanded(r)) continue;
+    }
+    // The lead counts from the best time the feed gives (the revised time, else
+    // the scheduled one), so a late arrival is not asked for through its delay.
+    var bestTs = Number(r._revTs) || Number(r._sortTs);
+    if (t < bestTs - _GATE_VISIT_LEAD_MS) continue;
+    if (_gateRawLanded(r)) {
+      var li = _gateLandedInfo(r, t, true);
+      if (!li.t || t - li.t > _GATE_VISIT_TAXI_MS) continue;
+    } else if (t > Math.max(Number(r._revTs) || 0, Number(r._sortTs) || 0) + ARR_CONFIRM_MIN * 60000) continue;
+    out.push(r);
+  }
+  out.sort(function (a, b) {
+    var ka = (V.on && _gateRowKey(a) === V.key) ? 0 : 1, kb = (V.on && _gateRowKey(b) === V.key) ? 0 : 1;
+    return (ka - kb) || (_gateArrEarliestTs(a) - _gateArrEarliestTs(b));
+  });
+  return out.slice(0, 2);
+}
+async function _gateVisitPoll() {
+  var V = _gateVisit;
+  if (V.busy) return;
+  try {
+    if (typeof screenType !== 'undefined' && screenType !== 'gate') return;
+    var t = Date.now();
+    if (t - (V.asked || 0) < 55000) return;
+    var rows = _gateVisitAsks(t, String(window._gateIata || '').toUpperCase());
+    if (!rows.length) return;
+    V.busy = true; V.asked = t;
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      try { await _adsbTelemetry('', r._callSign || '', r.flight, '', false, r._opCode || ''); } catch (eA) {}
+    }
+  } catch (e) {}
+  V.busy = false;
+}
 // The empty stand's label: the other end of the leg and its time here, in the
 // board's languages the way every other bilingual pair on the gate is built
 // (_gateLbl's pick and French-first order; _fidsClockForLang's 4:33pm / 16:33).
 // "From Ottawa · 4:33pm | De Ottawa · 16:33". One line.
 function _gateMapCity(iata, lg) {
   var c = '';
+  // (v24195: four letters are an ICAO code, read as one and never cut to
+  // their first three: TNCA, Aruba, read From Tin City. One that no table
+  // reads is no place, and no label is written for it: _icaoIata,
+  // _gateMapNote.)
+  if (typeof _icaoIata === 'function' && /^[A-Za-z]{4}$/.test(String(iata || '').trim())) { iata = _icaoIata(iata); if (!iata) return ''; }
   try { c = (typeof airportCityNameSafe_v21877 === 'function') ? airportCityNameSafe_v21877(iata, lg) : ''; } catch (e) { c = ''; }
   if (!c) return String(iata || '');
   // v23962 — cased by tc() like every other city (it printed 'Fort Mcmurray'
@@ -54778,7 +57650,11 @@ function _gateMapNote(res) {
         var _dwM = (tm && window.FIDSGateDate) ? window.FIDSGateDate.getFlightDayWords({ timestamp: res.at, nowTimestamp: Date.now(), timeZone: tz || 'UTC', languages: [picked[i]] }) : null;
         if (_dwM && _dwM.words && _dwM.words[0]) tm = _dwM.words[0];
       } catch (eDW) {}
-      var s = w + ' ' + _gateMapCity(res.other, picked[i]) + (tm ? ' · ' + tm : '');
+      // (v24195: none for a place no table reads, a code of four letters
+      // that is no ICAO code the board knows: _gateMapCity gives nothing)
+      var _gmCity = _gateMapCity(res.other, picked[i]);
+      if (!_gmCity) continue;
+      var s = w + ' ' + _gmCity + (tm ? ' · ' + tm : '');
       if (seen[s.toLowerCase()]) continue;
       seen[s.toLowerCase()] = 1;
       // v23970 — each half is markup marked with its language (and an Arabic
@@ -54815,6 +57691,8 @@ function _gateMapApply(res) {
   if (res.kind === 'taxi') {
     var _txOk = false;
     try { window._gateMapWhere = res; window._gateMapFix = null; } catch (eW) {}
+    // (another arrival taxiing to this door: named over the map, _gateVisitCap)
+    try { _gateVisitCapSync(res.visit ? _gateVisitCap(res.vrow, res) : ''); } catch (eVc) {}
     try { _txOk = _gateTaxiApply(res); } catch (eTx) { _txOk = false; }
     if (_txOk) {
       try { if (typeof gateMap !== 'undefined') { _mapPlaneFit(gateMap); _gateApronSync(gateMap); } _mapPlaneFit(window._bigCraftMap); _gateApronSync(window._bigCraftMap); } catch (eF) {}
@@ -54843,11 +57721,15 @@ function _gateMapApply(res) {
   try {
     window._gateMapWhere = res;
     // The sticky fix the live builders fall back to for a speed is this one.
+    // (Keyed by the flight it is: another arrival this door follows carries
+    // its own row, res.vrow, and the numbers strip never reads its fix.)
+    var _mfRow = res.vrow || window._gateInbound;
     window._gateMapFix = (live && !res.onGround)
-      ? { key: String((window._gateInbound && window._gateInbound.flight) || ''), lat: res.lat, lng: res.lng,
+      ? { key: String((_mfRow && _mfRow.flight) || ''), lat: res.lat, lng: res.lng,
           alt: res.alt, spd: res.spd, speed: res.spd, ts: res.at }
       : null;
   } catch (e) {}
+  try { _gateVisitCapSync(res.visit ? _gateVisitCap(res.vrow, res) : ''); } catch (eVc) {}
   // v23918 — at our stand (or our empty stand) the stand itself is dealt with
   // everyone else's on the ground (_gateOwnParkSpot), so it can change without
   // the answer changing — ours is dealt a free one when another comes or goes
@@ -54867,6 +57749,8 @@ function _gateMapApply(res) {
   else if (res.kind === 'air-est') initGateMap(res.org, res.dst, res.prog, false);
   else if (res.kind === 'stand') initGateMap(res.org, res.dst, -1, true);
   else initGateMap(res.org, res.dst, -1, false, note);
+  // back from another arrival at this door: the camera flies to this view
+  if (!res.visit) { try { if (typeof _gateVisit !== 'undefined' && _gateVisit.back) _gateVisitCamBack(); } catch (eCb) {} }
 }
 // Where an aeroplane waiting at `iata` stands, and the zoom to show it at.
 //
@@ -55084,6 +57968,7 @@ function _gateDrawParkedEstimate(map, spot, d) {
     }
     out.push(L.marker(c, { zIndexOffset: 1000, icon: L.divIcon({ html: '<div style="transform:rotate(' + pl.hdg + 'deg);width:48px;height:48px;display:flex;align-items:center;justify-content:center;"><img src="' + _mapPlaneIcon() + '" width="48" height="48" style="filter:drop-shadow(0 2px 6px rgba(0,0,0,0.7));" onerror="this.style.display=\'none\';this.parentNode.style.fontSize=\'32px\';this.parentNode.style.color=\'#0b1322\';this.parentNode.textContent=\'✈\';"></div>', iconSize: [48, 48], iconAnchor: [24, 24], className: '' }) }).addTo(map));
     map.setView(c, spot.zoom, { animate: false });
+    try { _gateCamRest(map); } catch (eCR) {}   // v24181 — the camera is this view now, on whole pixels
     map._fidsParkView = { lat: c[0], lng: c[1], zoom: spot.zoom, src: spot.src };
     _mapPlaneFit(map);
   } catch (e) {}
@@ -55127,6 +58012,7 @@ function _gateDrawEmptyStand(map, spot, d, note) {
     var c = s;
     try { var pl = _gateParkPlace(spot, d); if (isFinite(pl.lat) && isFinite(pl.lng)) c = [pl.lat, pl.lng]; } catch (eP) { c = s; }
     map.setView(c, spot.zoom, { animate: false });
+    try { _gateCamRest(map); } catch (eCR) {}   // v24181 — the camera is this view now, on whole pixels
     map._fidsParkView = { lat: c[0], lng: c[1], zoom: spot.zoom, src: spot.src, empty: true, ring: [s[0], s[1]] };
     // v23962 — the stand label is fitted to where the stand lands in the map
     try { _fidsSchedulePairPass(); } catch (eF) {}
@@ -55231,10 +58117,12 @@ function _gateApronSpec(inb, dep) {
     var srcs = [regT(a._reg), a._aircraftCode, a._aircraft, ri && ri.cd, ri && ri.nm,
                 regT(b._reg), b._aircraftCode, b._aircraft, b.aircraft, rb && rb.cd, rb && rb.nm];
     var first = null, firstProp = null;
+    // v24182 — its own rows decide its colours, as for the board aeroplane
+    var rows = [a, b];
     for (var i = 0; i < srcs.length; i++) {
       var raw = srcs[i];
       if (!raw || typeof raw === 'object') continue;
-      var s = _mapPlaneSpecFor(raw);
+      var s = _mapPlaneSpecFor(raw, rows);
       if (s.known) return s;
       if (!first) first = s;
       if (s.prop && !firstProp) firstProp = s;
@@ -55308,11 +58196,13 @@ function _gateApronCollect(ap, now, arrs, deps, tz) {
   arrs = arrs || [];
   // Each departure still to leave, and the aeroplane the gate-match gives it.
   // One aeroplane flies its earliest departure first.
-  var inbOf = [], firstFor = {};
+  var inbOf = [], splitOf = [], firstFor = {};
   for (var i = 0; i < open.length; i++) {
     var ib = null;
     try { ib = _gateInboundForDeparture(open[i], open[i].gate, arrs, all); } catch (e) { ib = null; }
     inbOf.push(ib);
+    // v24211 — a turn across two doors (_gateSplitDoorTurn), read while its mark is fresh
+    splitOf.push(!!(ib && ib._gateSplitFor && ib._gateSplitFor === _gateRowKey(open[i])));
     if (ib && !firstFor[_gateRowKey(ib)]) firstFor[_gateRowKey(ib)] = open[i];
   }
   for (var j = 0; j < open.length; j++) {
@@ -55325,7 +58215,11 @@ function _gateApronCollect(ap, now, arrs, deps, tz) {
     if (!res || res.kind !== 'stand') continue;
     var k = inb ? _gateRowKey(inb) : 'dep|' + _gateRowKey(d);
     if (byKey[k]) continue;
-    byKey[k] = { id: k, inb: inb, dep: d, door: _gateApronDoor(d.gate, inb && inb.gate), why: res.why,
+    // v24211 — a turn across two doors stands at the door the airport filed
+    // its arrival at until the departure own Boarding word, then at the
+    // departure door: one airframe, one stand, the same on every screen.
+    var dr = (splitOf[j] && res.why !== 'boarding') ? _gateApronDoor(inb.gate, d.gate) : _gateApronDoor(d.gate, inb && inb.gate);
+    byKey[k] = { id: k, inb: inb, dep: d, door: dr, why: res.why,
                  since: _gateApronSince(inb, d, now, all, arrs, tz) };
     out.push(byKey[k]);
   }
@@ -55411,11 +58305,16 @@ function _gateApronCollect(ap, now, arrs, deps, tz) {
 // `reserve` is the stand a live aeroplane taxiing on the ground here is on or
 // nearest to, which nobody else takes while it is there.
 function _gateApronOwn(ap, o, f) {
-  var own = { keys: {}, cf: null, regs: {}, reserve: [], here: false, door: '', spec: null };
+  var own = { keys: {}, cf: null, regs: {}, reserve: [], here: false, door: '', spec: null, visit: false };
   try {
-    var cf = window._gateCurrentFlight || null;
+    // (another arrival landing at this door, followed by the map: for these
+    // minutes it is the aeroplane this board draws and deals a stand, and
+    // this board own aeroplane is drawn as any other on the ground)
+    var _vrA = (typeof _gateMapVisitRow === 'function') ? _gateMapVisitRow() : null;
+    own.visit = !!_vrA;
+    var cf = _vrA ? null : (window._gateCurrentFlight || null);
     own.cf = cf;
-    [window._gateInbound, window._gatePanelInbound].forEach(function (r) {
+    (_vrA ? [_vrA] : [window._gateInbound, window._gatePanelInbound]).forEach(function (r) {
       if (!r) return;
       if (r.flight && r._sortTs) own.keys[_gateRowKey(r)] = true;
       var rg = _gateTodayReg(r);
@@ -55606,8 +58505,10 @@ function _gateApronPlan(ap, now) {
   var list = _gateApronCollect(ap, now, arrs, deps, tz);
   var ownIdx = _gateApronOwnIndex(list, own);
   var items = list.map(function (e, i) {
-    // Ours is placed by the type the board draws it with.
-    var spec = (i === ownIdx && own.spec) ? own.spec : _gateApronSpec(e.inb, e.dep);
+    // Ours is placed by the type the board draws it with. (Another arrival
+    // followed by the map is placed by its rows as when it is drawn lighter
+    // after: the same stand before and after it parks.)
+    var spec = (i === ownIdx && own.spec && !own.visit) ? own.spec : _gateApronSpec(e.inb, e.dep);
     return { id: e.id, door: e.door, prop: !!spec.prop, len: spec.len, spec: spec, since: e.since,
              tie: (e.dep && e.dep._sortTs) || 0, own: i === ownIdx || _gateApronIsOwn(e, own),
              dest: (e.dep && e.dep._locIata) || '', flight: (e.inb && e.inb.flight) || (e.dep && e.dep.flight) || '',
@@ -55626,7 +58527,10 @@ function _gateApronPlan(ap, now) {
   }
   var placed = items.filter(function (it) { return !it.own && !!stands[it.id]; });
   placed.forEach(function (it) { it.stand = stands[it.id]; });
-  var val = { key: placed.map(function (it) { return it.id + '>' + it.stand + '>' + it.spec.key; }).join(';'), items: placed,
+  // v24182 — the picture is part of the key: when the colours of an aeroplane
+  // change (an operator answer lands after the first draw), its marker is drawn
+  // again, never left in the colours it was first given.
+  var val = { key: placed.map(function (it) { return it.id + '>' + it.stand + '>' + it.spec.key + '>' + ((it.spec.art && it.spec.art.src) || ''); }).join(';'), items: placed,
               own: ownRef, ownDoor: ownDoor };
   _GATE_APRON_CACHE = { sig: sig, arr: dA, dep: dD, kA: kA, kD: kD, f: f, val: val };
   return val;
@@ -55890,6 +58794,9 @@ var _FLTRACK_BASE = 'https://fids-proxy.n-leblanc1984.workers.dev/fltrack/';
 var _flownCache = Object.create(null);
 function _gateFlownPath(o, d, planeLat, planeLng, destIata) {
   try {
+    // (another arrival landing at this door: no recorded track is asked for
+    // it, and its line is the arc)
+    if (typeof _gateMapVisitRow === 'function' && _gateMapVisitRow()) return null;
     var inb = window._gateInbound || window._gatePanelInbound;
     var f = inb && String(inb.flight || '').replace(/\s+/g, '').toUpperCase();
     if (!f || !/^([A-Z]{2}|[A-Z]\d|\d[A-Z])\d{1,4}[A-Z]?$/.test(f) || !o || !d) return null;
@@ -56037,7 +58944,8 @@ function _rwCommitted() {
     if (!g || !g.rw || !g.rw.t || g.rw.ambiguous === true) return null;
     if (!(Date.now() - (g.rwAt || 0) < 40 * 60000)) return null;
     var w = (typeof window !== 'undefined') ? window : null;
-    var fl = String(((w && (w._gateInbound || w._gatePanelInbound)) || {}).flight || '');
+    var _vrC = (typeof _gateMapVisitRow === 'function') ? _gateMapVisitRow() : null;   // (another arrival at this door)
+    var fl = String((_vrC || (w && (w._gateInbound || w._gatePanelInbound)) || {}).flight || '');
     if (!fl || g.rwFl !== fl) return null;
     return g.rw;
   } catch (e) { return null; }
@@ -56364,7 +59272,7 @@ function _taxiGraph(f) {
   }
   var big = Math.max.apply(null, clen.concat([0])), main = {};
   for (var m = 0; m < cn; m++) if (clen[m] >= 0.25 * big) main[m] = 1;
-  f._g = { o: o, xy: xy, n: n, adj: adj, edges: edges, rwn: rwn, comp: comp, main: main };
+  f._g = { o: o, xy: xy, n: n, adj: adj, edges: edges, rwn: rwn, comp: comp, main: main, nose: f.nose === 1 };
   return f._g;
 }
 // The nearest point of the network to q (metres): { a, b, f, d, p, mult } —
@@ -56384,7 +59292,15 @@ function _taxiNear(g, q, any) {
 }
 // Shortest ways from one point of the network (an _taxiNear answer) to every
 // node: dist (cost) and prev (the next node towards the point; -2 = the point).
-function _taxiDijkstra(g, at) {
+// `hdg` (optional): the way the aeroplane points on its stand. Where the taxi
+// file says nose 1 (Moncton), the end of the joining edge it would come in
+// from against that heading (past the stand and back along its lead-in, tail
+// first) costs 200 m more, so a route meets its stand nose first unless no
+// other way in is near. Moncton 1A: on up the apron lane past the lead-in and
+// back along it was 2 m shorter than turning on to it from the lane the
+// lead-in starts on. Per airport: at every airport it moved 435 of 8236 test
+// routes, some to another runway exit, and those have not been looked at.
+function _taxiDijkstra(g, at, hdg) {
   var dist = new Array(g.n), prev = new Array(g.n), heap = [];
   for (var i = 0; i < g.n; i++) { dist[i] = Infinity; prev[i] = -1; }
   var push = function (d, v) {
@@ -56410,8 +59326,16 @@ function _taxiDijkstra(g, at) {
     return top;
   };
   var A = g.xy[at.a], B = g.xy[at.b], len = Math.hypot(B[0] - A[0], B[1] - A[1]) * at.mult;
-  dist[at.a] = at.f * len; prev[at.a] = -2; push(dist[at.a], at.a);
-  if ((1 - at.f) * len < dist[at.b]) { dist[at.b] = (1 - at.f) * len; prev[at.b] = -2; push(dist[at.b], at.b); }
+  var da = at.f * len, db = (1 - at.f) * len;
+  if (g.nose && typeof hdg === 'number' && isFinite(hdg)) {
+    var hx = Math.sin(hdg * Math.PI / 180), hy = Math.cos(hdg * Math.PI / 180);
+    var ax = at.p[0] - A[0], ay = at.p[1] - A[1], bx = at.p[0] - B[0], by = at.p[1] - B[1];
+    var la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    if (la > 1 && ax * hx + ay * hy < -0.2 * la) da += 200;
+    if (lb > 1 && bx * hx + by * hy < -0.2 * lb) db += 200;
+  }
+  dist[at.a] = da; prev[at.a] = -2; push(dist[at.a], at.a);
+  if (db < dist[at.b]) { dist[at.b] = db; prev[at.b] = -2; push(dist[at.b], at.b); }
   while (heap.length) {
     var top = pop(), u = top[1];
     if (top[0] > dist[u]) continue;
@@ -56796,7 +59720,7 @@ function _taxiPlan(g, rw, end, opt) {
     if (!dj) {
       var at = _taxiNear(g, E);
       if (!at || at.d > 250) return null;
-      dj = _taxiDijkstra(g, at);
+      dj = _taxiDijkstra(g, at, end.hdg);
     }
     var tail = function (i) {   // node i → … → the stand
       var out = [], guard = 0;
@@ -57049,14 +59973,15 @@ function _gateTaxiRoute(ap, org, rwPref, from, td) {
   var spot = _gateOwnParkSpot(ap, [hC[0], hC[1]]);
   if (!spot || (spot.src !== 'stand' && spot.src !== 'gate')) return null;
   var dOut = null;
-  try { var cf = window._gateCurrentFlight; dOut = cf && cf._locIata ? _lookupAirport(cf._locIata) : null; } catch (e) { dOut = null; }
+  // (another arrival at this door has no departure of this screen to face)
+  try { var cf = (typeof _gateMapVisitRow === 'function' && _gateMapVisitRow()) ? null : window._gateCurrentFlight; dOut = cf && cf._locIata ? _lookupAirport(cf._locIata) : null; } catch (e) { dOut = null; }
   var end = _gateParkPlace(spot, dOut);
   if (!end || typeof end.lat !== 'number') return null;
   var sk = ap + '|' + end.lat.toFixed(6) + ',' + end.lng.toFixed(6);
   var C = _gateTaxi.cache;
   if (!C[sk]) {
     var at = _taxiNear(g, _taxiXY([end.lat, end.lng], g.o));
-    C[sk] = (at && at.d <= 250) ? { dj: _taxiDijkstra(g, at) } : { dj: null };
+    C[sk] = (at && at.d <= 250) ? { dj: _taxiDijkstra(g, at, end.hdg) } : { dj: null };
   }
   if (!C[sk].dj) return null;
   var ends = rwPref ? [rwPref] : _gateTaxiRunwayEnds(ap, org);
@@ -57076,7 +60001,9 @@ function _gateTaxiRoute(ap, org, rwPref, from, td) {
 function _gateTaxiWhere(res, inb, t, ap) {
   if (!res || !inb || (res.leg === 'out' && res.why !== 'landed')) return null;
   if (String((typeof window !== 'undefined' && window._gateIata) || '').toUpperCase() !== ap) return null;
-  if (inb !== window._gateInbound) return null;
+  // (the aeroplane the map follows: this gate inbound, or another arrival
+  // landing at its door, _gateMapInb)
+  if (inb !== ((typeof _gateMapInb === 'function') ? _gateMapInb() : window._gateInbound)) return null;
   // the files load ahead of the landing (each a few kilobytes, once a page)
   try { _apTaxiFor(ap, function () { window._lastMapProgKey = null; }); } catch (eF) {}
   var org = String(inb._locIata || '').toUpperCase(), fl = String(inb.flight || '');
@@ -57175,7 +60102,8 @@ function _gateTaxiWrongRunway(res, st, ap) {
 // Draw the 'taxi' answer: start, re-time or re-route the taxi, and make sure
 // a live map with this aeroplane's marker is up for it to drive.
 function _gateTaxiApply(res) {
-  var st = _gateTaxi, fl = String((window._gateInbound && window._gateInbound.flight) || '');
+  var _txS = (typeof _gateMapInb === 'function') ? _gateMapInb() : window._gateInbound;
+  var st = _gateTaxi, fl = String((_txS && _txS.flight) || '');
   var o = _lookupAirport(res.org), d = _lookupAirport(res.dst);
   if (!o || !d) return false;
   var now = Date.now();
@@ -57280,7 +60208,8 @@ function _gateTaxiMap(res, o, d) {
 function _gateTaxiJoin(map, marker, a1, a2, o, d, fixAt) {
   var st = _gateTaxi;
   if (!st.on || !st.plan) return false;
-  if (st.fl !== String(((typeof window !== 'undefined' && window._gateInbound) || {}).flight || '')) { _gateTaxiEnd(); return false; }
+  var _tjS = (typeof _gateMapInb === 'function') ? _gateMapInb() : ((typeof window !== 'undefined' && window._gateInbound) || null);
+  if (st.fl !== String((_tjS || {}).flight || '')) { _gateTaxiEnd(); return false; }
   var wh = (typeof window !== 'undefined') ? window._gateMapWhere : null;
   if (!(wh && wh.kind === 'taxi') && typeof fixAt === 'number' && fixAt > st.since) { _gateTaxiEnd(); return false; }
   var key = (typeof window !== 'undefined' && map === window._bigCraftMap) ? 'big' : 'mini';
@@ -57297,7 +60226,7 @@ function _gateTaxiFromGlide(destIata, rw, td) {
   try {
     var ap = String(destIata || '').toUpperCase();
     if (ap !== String(window._gateIata || '').toUpperCase() || !rw) return false;
-    var inb = window._gateInbound;
+    var inb = (typeof _gateMapInb === 'function') ? _gateMapInb() : window._gateInbound;
     if (!inb) return false;
     var plan = rw.past ? _gateTaxiRoute(ap, String(inb._locIata || '').toUpperCase(), rw, { ll: td, v: 65, trk: rw.hdg }, null)
                        : _gateTaxiRoute(ap, String(inb._locIata || '').toUpperCase(), rw, null, td);
@@ -57354,9 +60283,11 @@ function _gateTaxiRun() {
         setTimeout(function () {
           try { window._lastMapProgKey = null; window._lastMapPosKey = null; _gateMapApply(_gateAircraftWhere(window._gateInbound, window._gateCurrentFlight, Date.now())); } catch (e) {}
         }, 400);
-        return;
       }
-      if (st.done) return;
+      // v24181 — done (at the stand, or on the on-blocks word), the loop runs
+      // on while a camera glide is still in the air: it comes to rest, on
+      // whole pixels, instead of stopping dead half way (the aeroplane stays)
+      if (st.done && !_gateCamBusy(live)) return;
       if (typeof requestAnimationFrame === 'function') st.raf = requestAnimationFrame(frame);
       else st.raf = setTimeout(frame, 50);
     } catch (e) { st.raf = null; }
@@ -57381,7 +60312,8 @@ function _gateTaxiDraw(v, at, plan, left, dt) {
         v.hdg = (v.hdg + Math.max(-lim, Math.min(lim, dh)) + 360) % 360;
       }
       var sx = 0, sy = 0;
-      try { var lp = vmap.latLngToLayerPoint([ll[0], ll[1] + vk]); sx = lp.x - Math.round(lp.x); sy = lp.y - Math.round(lp.y); } catch (e2) {}
+      // v24181 — the fraction of the projected point (see the glide: the layer point is rounded)
+      try { var lp = vmap.project([ll[0], ll[1] + vk]); sx = lp.x - Math.round(lp.x); sy = lp.y - Math.round(lp.y); } catch (e2) {}
       div.style.transform = 'translate(' + sx.toFixed(3) + 'px,' + sy.toFixed(3) + 'px) rotate(' + v.hdg.toFixed(2) + 'deg)';
     }
   } catch (e) {}
@@ -57396,25 +60328,23 @@ function _gateTaxiDraw(v, at, plan, left, dt) {
       v.a2.setLatLngs(ahead);
     }
   } catch (e) {}
-  // the camera
+  // the camera (v24181): in to the ground as it lands and to the stand as it
+  // arrives, one flight a level (_gateCamFly), and between them the map holds
+  // still and one smooth glide reframes the aeroplane near the side
+  // (_gateCamFollow), instead of a pan fast off the mark every few seconds
   try {
     if (!vmap.getZoom || !vmap.flyTo) return;
     var z = vmap.getZoom(), want = left < 220 ? 17 : left < 700 ? 16 : 15;
-    var now = Date.now();
-    if (z < want && !(vmap._fidsTaxiFly > now)) {
-      vmap._fidsTaxiFly = now + 2600;
-      vmap.flyTo([ll[0], ll[1] + vk], want, { duration: 2.0 });
+    var now = Date.now(), here = [ll[0], ll[1] + vk];
+    vmap._fidsWantZoom = null;   // on the ground the taxi sets the zoom
+    if (z < want - 0.01 && !(vmap._fidsCamFly > now)) {
+      _gateCamFly(vmap, _gateCamSpot(vmap, here, v.hdg, want, 0.2), want, 2.0);
       vmap.once('zoomend', function () { try { _mapPlaneFit(vmap); } catch (e) {} });
       try { vmap._fidsLastView = { lat: ll[0], lng: ll[1] + vk, zoom: want }; } catch (e) {}
       return;
     }
-    if (vmap._fidsTaxiFly > now) return;
-    var sz = vmap.getSize(), pt = vmap.latLngToContainerPoint([ll[0], ll[1] + vk]);
-    if (Math.abs(pt.x - sz.x / 2) > sz.x * 0.28 || Math.abs(pt.y - sz.y / 2) > sz.y * 0.28) {
-      vmap._fidsTaxiFly = now + 2400;
-      if (typeof vmap.panInside === 'function') {
-        vmap.panInside([ll[0], ll[1] + vk], { padding: [Math.round(sz.x * 0.34), Math.round(sz.y * 0.34)], animate: true, duration: 2.0, easeLinearity: 0.2 });
-      } else vmap.panTo([ll[0], ll[1] + vk], { animate: true, duration: 2.0, easeLinearity: 0.2 });
+    if (_gateCamFollow(vmap, here, dt * 1000, v.hdg, 0.2) && !(v.lvAt > now - 1000)) {
+      v.lvAt = now;
       try { vmap._fidsLastView = { lat: ll[0], lng: ll[1] + vk, zoom: vmap.getZoom() }; } catch (e) {}
     }
   } catch (e) {}
@@ -57444,6 +60374,328 @@ function _gateGlideRunwayPick(rw, fixAt, fl) {
   if (later) g.rwFix = fixAt;
   return rw;
 }
+// ──────────────────────────────────────────────────────────────────────
+// v24181 — THE CAMERA FOLLOWS THE AEROPLANE AS IT IS DRAWN.
+// The live maps (the gate map and the big map, in the air and on the taxi)
+// moved their camera in two ways that showed. At every new fix it flew to the
+// RAW fix, which is the aeroplane as it was a minute or more ago, while the
+// aeroplane is drawn where it is now: the camera swung back, and the follow
+// pan then cut that flight short (in Leaflet a setView, panTo or panInside
+// stops a running flyTo, and with zoomAnimation off the cut lands as an
+// instant reset that drops every tile). And it followed in eased pans that
+// set off at five times their average speed, every 6 to 48 seconds.
+// Now every flight of a live map goes through _gateCamFly, which the follower
+// never cuts short. Between flights the map HOLDS STILL on whole pixels while
+// the aeroplane glides across it, and when the aeroplane nears the side of
+// the picture one smooth glide, starting and ending at rest, reframes it
+// (_gateCamFollow). Not a camera on the move every frame: Leaflet draws the
+// map soft between whole pixels (measured in Chrome: half a pixel off loses
+// more than half the fine detail of the tiles), so a camera always on the
+// move would blur the map and make its lettering shimmer.
+// ──────────────────────────────────────────────────────────────────────
+// The one way a live map flies. The follower leaves the map alone while it
+// flies, and starts again from rest when the flight is over. Always to a
+// whole zoom: a zoom between two levels would leave the map soft.
+function _gateCamFly(m, ll, z, durS) {
+  try {
+    if (!m || typeof m.flyTo !== 'function' || !ll) return false;
+    var dur = (durS > 0) ? durS : 1.6;
+    var zz = Math.round((typeof z === 'number' && isFinite(z)) ? z : m.getZoom());
+    m._fidsCamFly = Date.now() + dur * 1000 + 300;
+    m._fidsCam = null;
+    _gateCamSnap(m);   // on whole pixels as it sets off (a flight keeps the pane where it is)
+    m.flyTo(ll, zz, { duration: dur });
+    return true;
+  } catch (e) { return false; }
+}
+// Is a glide view new to its map? Only a view on a new marker is (a load, a
+// gate switch, a big-map visit). The same marker after a re-anchor, a stall
+// or a dropped runway pick keeps the camera it has, and the zoom its fix
+// asked for. A view still waiting for its first aim stays new.
+function _gateCamFresh(prev, marker) {
+  return !(prev && prev.marker === marker) || !!(prev && prev.fresh);
+}
+// Where the camera centre goes so that the aeroplane at ll, pointing hdg,
+// sits at the follow spot: lead (a share of the map size) behind the middle,
+// along the way it points, so more of the way ahead shows. At zoom z.
+function _gateCamSpot(m, ll, hdg, z, lead) {
+  try {
+    if (!(typeof hdg === 'number' && isFinite(hdg)) || !(lead > 0)) return ll;
+    if (typeof m.project !== 'function' || typeof m.unproject !== 'function' || typeof m.getSize !== 'function') return ll;
+    var sz = m.getSize(), a = hdg * Math.PI / 180;
+    var zz = (typeof z === 'number' && isFinite(z)) ? z : m.getZoom();
+    var p = m.project(ll, zz);
+    var q = m.unproject([p.x + Math.sin(a) * lead * sz.x, p.y - Math.cos(a) * lead * sz.y], zz);
+    return [q.lat, q.lng];
+  } catch (e) { return ll; }
+}
+// The centre of the map as it is DRAWN, in projected pixels at its zoom: the
+// pixel origin plus half the size, less the pane. Not getCenter: right after
+// a reset that answers the centre asked for, up to half a pixel off the one
+// drawn (Leaflet rounds the pixel origin), which a glide planned on it would
+// carry as a half-pixel step at its start and a snap at its end.
+function _gateCamCentre(m, z) {
+  try {
+    if (typeof m.getPixelOrigin === 'function' && typeof m._getMapPanePos === 'function') {
+      var po = m.getPixelOrigin(), pp = m._getMapPanePos(), sz = m.getSize();
+      if (po && pp && sz) return { x: po.x + sz.x / 2 - pp.x, y: po.y + sz.y / 2 - pp.y };
+    }
+  } catch (e) {}
+  return m.project(m.getCenter(), z);
+}
+// A new view: the camera goes at once, before the first paint, to the follow
+// spot, instead of staying on the raw fix the map was built on. A setView,
+// not a panBy: it also stops a pan or a flight the build left running, which
+// would otherwise carry on and undo it. What the old view left (a flight, a
+// glide, a zoom asked for) is dropped: the build that made this view has just
+// set the camera itself. False while the map cannot be used yet (not loaded,
+// or hidden), so it is tried again on the next frame.
+function _gateCamAim(m, ll, hdg, lead) {
+  try {
+    if (!m || !m._loaded || !ll || typeof m.project !== 'function' || typeof m.getSize !== 'function') return false;
+    var sz = m.getSize();
+    if (!sz || !(sz.x >= 40) || !(sz.y >= 40)) return false;
+    m._fidsCamFly = 0; m._fidsCam = null; m._fidsWantZoom = null;
+    var z = m.getZoom(), at = _gateCamSpot(m, ll, hdg, z, lead);
+    var t = m.project(at, z), c = _gateCamCentre(m, z);
+    if (Math.round(t.x - c.x) || Math.round(t.y - c.y)) m.setView(at, z, { animate: false });
+    else _gateCamSnap(m);
+    return true;
+  } catch (e) { return false; }
+}
+// The map back on whole pixels, where Leaflet draws it sharp: a shift of half
+// a pixel at most, made only while the camera is at rest.
+function _gateCamSnap(m) {
+  try {
+    if (typeof m._getMapPanePos !== 'function' || typeof m._rawPanBy !== 'function') return false;
+    var q = m._getMapPanePos(), fx = q.x - Math.round(q.x), fy = q.y - Math.round(q.y);
+    if (Math.abs(fx) < 0.001 && Math.abs(fy) < 0.001) return false;
+    m._rawPanBy([fx, fy]);
+    if (typeof m.fire === 'function') m.fire('move');
+    return true;
+  } catch (e) { return false; }
+}
+// Another view takes the map (the parked view, the empty stand, an estimate):
+// the camera is theirs. A glide in the air is dropped, and the map is put on
+// whole pixels at once (a setView inside the map moves it by whole pixels, so
+// it keeps any fraction a glide left, and the map would be drawn soft).
+function _gateCamRest(m) {
+  try {
+    if (!m) return false;
+    if (m._fidsCam) m._fidsCam.gl = null;
+    return _gateCamSnap(m);
+  } catch (e) { return false; }
+}
+// The follower, called on every frame of the glide and of the taxi with the
+// spot just drawn (in this map world copy), the time since the last frame,
+// the way the nose points and the lead.
+//   - Within 28% of the middle the camera does not move: the map stays still
+//     and sharp, and the aeroplane glides across it.
+//   - Past that, moving outward, one glide reframes it at the lead behind the
+//     middle, where it will be when the glide ends: a cubic from the speed
+//     the camera has to rest, over 1.5 to 5 s by the distance, so it never
+//     starts, stops or turns in one frame. It ends on whole pixels.
+//   - The glide is planned again, from where the camera is and at the speed
+//     it has, when its aim no longer holds: a jump at a new fix, a change of
+//     speed or way of more than a third (a turn, a reversal). An aeroplane
+//     that stops (held at the end of its dead reckoning, at the stand) makes
+//     the camera ease to rest within 1.5 s, never turning back.
+//   - Off the picture or at its edge (a jump at a new fix), the glide takes
+//     one second; more than a map away, it is one short flight.
+//   - Moved by something else since its last frame (a parked or estimate
+//     view, a rebuild), the camera is theirs: a glide is dropped, never
+//     carried on from where it was.
+// A jump of the drawn spot is not a speed: under 150 px/s a frame is flying,
+// and so is a faster one that the frame before it matched. True when the
+// camera moved.
+function _gateCamFollow(m, ll, dtMs, hdg, lead) {
+  try {
+    if (!m || !m._loaded || !ll || typeof m.project !== 'function' || typeof m.getSize !== 'function' || typeof m.getCenter !== 'function') return false;
+    var now = Date.now();
+    if (m._fidsCamFly > now) return false;
+    var sz = m.getSize();
+    if (!sz || !(sz.x >= 40) || !(sz.y >= 40)) return false;
+    var z = m.getZoom();
+    // between two zoom levels a flight is still landing: wait for a whole one
+    if (!(typeof z === 'number' && Math.abs(z - Math.round(z)) < 1e-6)) return false;
+    var p = m.project(ll, z), c = _gateCamCentre(m, z);
+    var st = m._fidsCam;
+    if (!st || st.z !== z) {
+      st = m._fidsCam = { ux: 0, uy: 0, px: null, py: null, lx: null, ly: null, z: z, t: 0, ck: 0, gl: null, cx: null, cy: null, acc: 0, endAt: 0, fx: 0, fy: 0 };
+    }
+    // the frame time; on the first frame of a new glide or taxi (no time of
+    // its own yet) the time since this map last ran. The camera clock takes
+    // at most a quarter of a second a frame, so after a pause (a hidden page,
+    // a loop that stopped) a glide goes on from where it was, never jumping.
+    var dtRaw = dtMs / 1000;
+    if (!(dtRaw > 0) && st.t > 0) dtRaw = (now - st.t) / 1000;
+    st.t = now;
+    if (!(dtRaw > 0)) return false;
+    var dt = Math.min(0.25, dtRaw);
+    st.ck += dt * 1000;
+    var ck = st.ck;
+    // moved by something else since this ran: that view has the camera now
+    if (st.cx !== null && (Math.abs(c.x - st.cx) > 1.5 || Math.abs(c.y - st.cy) > 1.5)) st.gl = null;
+    // the speed of the aeroplane across the map, from where it is drawn,
+    // smoothed over half a second; held still, it is nothing at once. A frame
+    // far off the speed so far (a hop at a new fix, even a pixel or two) is
+    // not a speed unless the frame after it moves the same way.
+    var jumped = false, still = false;
+    if (st.px !== null && dtRaw < 1) {
+      still = p.x === st.px && p.y === st.py;
+      var ux = (p.x - st.px) / dtRaw, uy = (p.y - st.py) / dtRaw;
+      var same = st.lx !== null && Math.abs(ux - st.lx) + Math.abs(uy - st.ly) < 0.3 * (Math.abs(ux) + Math.abs(uy));
+      var calm = Math.abs(ux - st.ux) + Math.abs(uy - st.uy) < Math.max(20, 2 * (Math.abs(st.ux) + Math.abs(st.uy)));
+      if ((ux * ux + uy * uy < 22500 && calm) || same) {
+        var kf = Math.min(1, dtRaw / 0.5);
+        st.ux += (ux - st.ux) * kf; st.uy += (uy - st.uy) * kf;
+      } else jumped = true;
+      st.lx = ux; st.ly = uy;
+      if (still) { st.ux = 0; st.uy = 0; }
+    }
+    st.px = p.x; st.py = p.y;
+    var rx = p.x - c.x, ry = p.y - c.y;
+    if (Math.abs(rx) > sz.x || Math.abs(ry) > sz.y) {
+      _gateCamFly(m, _gateCamSpot(m, ll, hdg, z, lead), z, 1.6);
+      return true;
+    }
+    var gl = st.gl;
+    var off = Math.abs(rx) > sz.x / 2 - Math.min(24, sz.x / 4) || Math.abs(ry) > sz.y / 2 - Math.min(24, sz.y / 4);
+    var out = (Math.abs(rx) > 0.28 * sz.x || Math.abs(ry) > 0.28 * sz.y) && (rx * st.ux + ry * st.uy > 0);
+    // a glide whose aim no longer holds: the aeroplane stopped, or its speed
+    // or its way changed by more than a third
+    var gu = gl ? Math.sqrt(gl.ux * gl.ux + gl.uy * gl.uy) : 0;
+    var du = gl ? Math.sqrt((st.ux - gl.ux) * (st.ux - gl.ux) + (st.uy - gl.uy) * (st.uy - gl.uy)) : 0;
+    var stale = !!(gl && !gl.fast && !gl.brake && (still || du > Math.max(3, 0.35 * gu)));
+    // a map resized since the plan (its whole pixels have moved with it)
+    var resized = !!(gl && (gl.w !== sz.x || gl.h !== sz.y));
+    if ((off && !(gl && gl.fast)) || (!gl && out) || (gl && jumped) || stale || resized) {
+      // planned again: from where the camera was a frame ago, at the speed it
+      // had then, so this frame already moves on the new plan; from rest, now
+      var t0 = gl ? ck - dt * 1000 : ck, v0x = 0, v0y = 0;
+      if (gl) {
+        var u0 = Math.max(0, Math.min(1, (t0 - gl.t0) / (gl.T * 1000)));
+        var a0 = (6 * u0 * u0 - 6 * u0) / gl.T, b0 = 3 * u0 * u0 - 4 * u0 + 1, d0 = (6 * u0 - 6 * u0 * u0) / gl.T;
+        v0x = a0 * gl.c0x + b0 * gl.v0x + d0 * gl.c1x; v0y = a0 * gl.c0y + b0 * gl.v0y + d0 * gl.c1y;
+      }
+      var sx = 0, sy = 0;
+      if (typeof hdg === 'number' && isFinite(hdg) && lead > 0) {
+        var ah = hdg * Math.PI / 180;
+        sx = -Math.sin(ah) * lead * sz.x; sy = Math.cos(ah) * lead * sz.y;
+      }
+      var fast = off || !!(gl && gl.fast);
+      // braking only while it is still: on the move again (a new fix after a
+      // hold) it is followed, not braked for (a resize of a still one, still)
+      var brake = !fast && !!gl && still;
+      var T = 1.0, c1x, c1y;
+      if (brake) {
+        // stopped mid-glide: to rest within 1.5 s along the way it was going
+        // (a third of its speed times that), slowing all the way, never back
+        T = 1.5; c1x = c.x + v0x * T / 3; c1y = c.y + v0y * T / 3;
+      } else {
+        if (!fast) {
+          var dn = Math.max(Math.abs(p.x + st.ux * 3 - sx - c.x) / sz.x, Math.abs(p.y + st.uy * 3 - sy - c.y) / sz.y);
+          T = Math.max(1.5, Math.min(5, 10 * dn));
+        }
+        // to where the aeroplane will be when the glide ends, at its speed
+        c1x = p.x + st.ux * T - sx; c1y = p.y + st.uy * T - sy;
+      }
+      // and so that the map ends on whole pixels by itself (the pane moves
+      // against the camera): no snap at the end, so no step as it comes to
+      // rest. Braking, the whole pixel is taken on along its way, never back.
+      if (typeof m._getMapPanePos === 'function') {
+        var pp = m._getMapPanePos();
+        var qx = brake ? (v0x > 0 ? Math.floor : v0x < 0 ? Math.ceil : Math.round) : Math.round;
+        var qy = brake ? (v0y > 0 ? Math.floor : v0y < 0 ? Math.ceil : Math.round) : Math.round;
+        c1x = c.x + pp.x - qx(pp.x - (c1x - c.x));
+        c1y = c.y + pp.y - qy(pp.y - (c1y - c.y));
+      }
+      st.gl = gl = { t0: t0, T: T, fast: fast, brake: brake, ux: st.ux, uy: st.uy, w: sz.x, h: sz.y,
+        c0x: c.x, c0y: c.y, v0x: v0x, v0y: v0y, c1x: c1x, c1y: c1y };
+    }
+    if (!gl) {
+      // at rest: the moveend still owed for the last few pixels (at most one
+      // a second), and the map on whole pixels
+      if (st.acc > 0 && now - st.endAt >= 900) { st.acc = 0; st.endAt = now; if (typeof m.fire === 'function') m.fire('moveend'); }
+      _gateCamSnap(m);
+      var cr = _gateCamCentre(m, z); st.cx = cr.x; st.cy = cr.y;
+      return false;
+    }
+    var u = Math.min(1, (ck - gl.t0) / (gl.T * 1000));
+    var h00 = 2 * u * u * u - 3 * u * u + 1, h10 = u * u * u - 2 * u * u + u, h01 = 3 * u * u - 2 * u * u * u;
+    var dx = h00 * gl.c0x + h10 * gl.T * gl.v0x + h01 * gl.c1x - c.x;
+    var dy = h00 * gl.c0y + h10 * gl.T * gl.v0y + h01 * gl.c1y - c.y;
+    if (u >= 1) st.gl = null;
+    if (typeof m._rawPanBy === 'function') {
+      m._rawPanBy([dx, dy]);
+      if (!st.gl) _gateCamSnap(m);
+      st.acc += Math.abs(dx) + Math.abs(dy);
+      if (typeof m.fire === 'function') {
+        m.fire('move');
+        // the tiles and the lines are redrawn for the new view every 6 px, at
+        // most about once a second, and always before the camera has moved
+        // past the margin Leaflet draws the lines with (a tenth of the map)
+        if (st.acc >= 6 && (now - st.endAt >= 900 || st.acc >= 0.08 * Math.min(sz.x, sz.y))) { st.acc = 0; st.endAt = now; m.fire('moveend'); }
+      }
+    } else if (typeof m.panBy === 'function') {
+      // no raw pan in this Leaflet: whole pixels, and never a zero pan (Leaflet
+      // answers that with a moveend)
+      st.fx += dx; st.fy += dy;
+      var ix = Math.round(st.fx), iy = Math.round(st.fy);
+      if (ix || iy) { st.fx -= ix; st.fy -= iy; m.panBy([ix, iy], { animate: false }); }
+    }
+    // where this frame left the camera, to tell another view moving it
+    var ce = _gateCamCentre(m, z); st.cx = ce.x; st.cy = ce.y;
+    return true;
+  } catch (e) { return false; }
+}
+// Is a camera glide still in the air on the map of any of these views?
+function _gateCamBusy(views) {
+  try {
+    for (var i = 0; i < views.length; i++) {
+      var vm = views[i] && (views[i].map || (views[i].marker && views[i].marker._map));
+      if (vm && vm._fidsCam && vm._fidsCam.gl) return true;
+    }
+  } catch (e) {}
+  return false;
+}
+// A glide that nothing drives any more (its loop stopped: the taxi ended, the
+// glide was stopped, another view took the map) is dropped after a second,
+// and the map is put back on whole pixels, where Leaflet draws it sharp. Run
+// every two seconds for the two live maps; nothing while a flight lands.
+function _gateCamIdle(m, now) {
+  try {
+    if (!m || !m._loaded || m._fidsCamFly > now) return false;
+    var st = m._fidsCam;
+    if (st && st.gl) {
+      if (now - st.t <= 1000) return false;
+      st.gl = null;
+    }
+    return _gateCamSnap(m);
+  } catch (e) { return false; }
+}
+try {
+  setInterval(function () {
+    var n = Date.now();
+    try { if (typeof gateMap !== 'undefined') _gateCamIdle(gateMap, n); } catch (e) {}
+    try { _gateCamIdle(window._bigCraftMap, n); } catch (e) {}
+  }, 2000);
+} catch (e) {}
+// A zoom asked for at a new fix when no glide is left to fly it (no live
+// speed, so none was started): one flight, to the aeroplane where it is drawn.
+// It waits while a flight is landing; on the taxi the taxi sets the zoom.
+function _gateCamWantNow(m, mk) {
+  try {
+    var z = m && m._fidsWantZoom;
+    if (typeof z !== 'number' || !isFinite(z)) return false;
+    if (_gateGlide.raf || _gateGlide.timer || m._fidsCamFly > Date.now()) return false;
+    m._fidsWantZoom = null;
+    if (typeof _gateTaxi !== 'undefined' && _gateTaxi && _gateTaxi.on) return false;
+    var ll = mk && typeof mk.getLatLng === 'function' ? mk.getLatLng() : null;
+    if (!ll) return false;
+    return _gateCamFly(m, [ll.lat, ll.lng], z, 3.0);
+  } catch (e) { return false; }
+}
 function _startGateMapGlide(map, o, d, planeLat, planeLng, marker, a1, a2, speedKts, destIata, fixAt) {
   // v23099 — the unconditional kill that used to sit here is gone. Claiming
   // the generation at the END of this function already supersedes any older
@@ -57463,8 +60715,11 @@ function _startGateMapGlide(map, o, d, planeLat, planeLng, marker, a1, a2, speed
     try {
       if (_gateGlide.raf && _gateGlide.o && _gateGlide.d &&
           _gateGlideSameLeg(_gateGlide.o, o) && _gateGlideSameLeg(_gateGlide.d, d)) {
+        // v24181 — new only on a new marker (_gateCamFresh): the same marker
+        // keeps its camera, and the zoom its re-anchor asked for
+        var _jv = _gateGlide.views[_viewKey];
         _gateGlide.views[_viewKey] = { map: map, marker: marker, a1: a1, a2: a2,
-          hdg: null, seg: 0, arcIdx: -1, last: 0 };
+          hdg: null, seg: 0, arcIdx: -1, last: 0, fresh: _gateCamFresh(_jv, marker) };
         try { console.log('[GLIDE] no live speed — joined the running glide as "' + _viewKey + '"'); } catch (e) {}
         return;
       }
@@ -57524,7 +60779,7 @@ function _startGateMapGlide(map, o, d, planeLat, planeLng, marker, a1, a2, speed
     if (_rwFinal && _rwFinal.rw) {
       // v24129 — an ambiguous pick (crossing centrelines) is confirmed by a
       // later fix of this flight that picks the same end
-      _gateGlideRunwayPick(_rwFinal.rw, fixAt, String(((window._gateInbound || window._gatePanelInbound) || {}).flight || ''));
+      _gateGlideRunwayPick(_rwFinal.rw, fixAt, String((((typeof _gateMapVisitRow === 'function') && _gateMapVisitRow()) || window._gateInbound || window._gatePanelInbound || {}).flight || ''));
     }
   } catch (eRw) {}
   var _legB = _rwFinal || _gcFullRoute(_pl, d, _vB);
@@ -57722,6 +60977,7 @@ function _startGateMapGlide(map, o, d, planeLat, planeLng, marker, a1, a2, speed
   // CHANGE drops foreign views — their routes no longer exist, and their
   // surfaces re-attach on their own next init.
   try {
+    var _prevView = _gateGlide.views[_viewKey];   // v24181 — for _gateCamFresh, before any reset
     if (!_sameLeg) _gateGlide.views = {};
     // v24034 — a same-leg re-anchor keeps the nose's heading: it turns from
     // where it points (slewed) instead of snapping onto the new route's bend.
@@ -57729,8 +60985,11 @@ function _startGateMapGlide(map, o, d, planeLat, planeLng, marker, a1, a2, speed
     var _keepHdg = (_oldView && typeof _oldView.hdg === 'number') ? _oldView.hdg : null;
     // v24089 — and its bank, so a fix mid-turn does not snap the wings level
     var _keepBank = (_oldView && typeof _oldView.bank === 'number' && isFinite(_oldView.bank)) ? _oldView.bank : 0;
+    // v24181 — a view on a new marker (a load, a gate switch, a big-map visit)
+    // starts with its camera on the drawn aeroplane, not on the raw fix
     _gateGlide.views[_viewKey] = { map: map, marker: marker, a1: a1, a2: a2,
-      hdg: _keepHdg, kept: _keepHdg !== null, bank: _keepBank, seg: 0, arcIdx: -1, last: 0 };
+      hdg: _keepHdg, kept: _keepHdg !== null, bank: _keepBank, seg: 0, arcIdx: -1, last: 0,
+      fresh: _gateCamFresh(_prevView, marker) };
   } catch (e) {}
   var _nowFn = (typeof performance !== 'undefined' && performance.now) ? function () { return performance.now(); } : function () { return Date.now(); };
 
@@ -57890,7 +61149,8 @@ function _startGateMapGlide(map, o, d, planeLat, planeLng, marker, a1, a2, speed
       // dropped, route dashed from the aeroplane. A running glide otherwise
       // keeps walking on its last speed until the position next changes.
       try {
-        var _lpF = window._gateInboundLivePos;
+        // (the screen own position, never read for another arrival this door follows)
+        var _lpF = (typeof _gateMapVisitRow === 'function' && _gateMapVisitRow()) ? null : window._gateInboundLivePos;
         if (_lpF && _lpF.onGround === true && _gateParkedAtOrigin(_lpF.lat, _lpF.lng, o)) {
           _stopGateMapGlide();
           for (var _pv = 0; _pv < _liveViews.length; _pv++) _gateApplyParked(_liveViews[_pv], _lpF.lat, _lpF.lng, d);
@@ -57976,10 +61236,15 @@ function _startGateMapGlide(map, o, d, planeLat, planeLng, marker, a1, a2, speed
         // jump a pixel — which with rotation on top reads as wobble. The
         // fraction Leaflet throws away is applied back as a transform (not
         // rounded), per view because each map has its own projection state.
+        // v24181 — measured on the projected point: latLngToLayerPoint is itself
+        // rounded in Leaflet 1.9.4 (project, then round, minus a whole-pixel
+        // origin), so the fraction read from it was always 0 and the aeroplane
+        // stepped a whole pixel at a time. Against a camera that now flows with
+        // it, that step would show as a shake.
         var _subX = 0, _subY = 0;
         try {
-          if (vmap.latLngToLayerPoint) {
-            var _lp = vmap.latLngToLayerPoint([lat, vlng]);
+          if (vmap.project) {
+            var _lp = vmap.project([lat, vlng]);
             _subX = _lp.x - Math.round(_lp.x);
             _subY = _lp.y - Math.round(_lp.y);
           }
@@ -58040,42 +61305,28 @@ function _startGateMapGlide(map, o, d, planeLat, planeLng, marker, a1, a2, speed
           try { if (v.a1 && v.a1.setLatLngs) v.a1.setLatLngs(_vk ? route.slice(0, i1).map(_vsh) : route.slice(0, i1)); } catch (er) {}
           try { if (v.a2 && v.a2.setLatLngs) v.a2.setLatLngs(_vk ? route.slice(i0).map(_vsh) : route.slice(i0)); } catch (er) {}
         }
-        // FOLLOW THE PLANE — keep it in view. Re-centre (eased pan, no tile
-        // thrash) only once it drifts past ~42% from centre, so it visibly
-        // crosses the map between recentres instead of being pinned.
+        // v24181 — THE CAMERA FOLLOWS THE AEROPLANE AS IT IS DRAWN. A new view
+        // goes to it before its first paint (_gateCamAim); a zoom asked for at
+        // a new fix is one flight, to where the aeroplane is drawn now, once
+        // any flight has landed (_gateCamFly); otherwise the map holds still
+        // and one smooth glide reframes the aeroplane near the side
+        // (_gateCamFollow). Nothing here flies to the raw fix or cuts a flight
+        // short. (Before: a 2.2 s pan, fast off the mark, at 28% off the middle.)
         try {
-          if (vmap.getSize && vmap.latLngToContainerPoint && vmap.getZoom) {
-            var _sz = vmap.getSize();
-            var _pt = vmap.latLngToContainerPoint([lat, vlng]);
-            // v23106 — 42% let the plane sit in the corner for most of a
-            // bigcraft dwell (measured: 19s of drift barely reached 12%
-            // off-centre; the video shows it sliding right off the frame
-            // before a pan ever fired). 28% keeps it in the middle of the
-            // picture while still letting it visibly cross the map.
-            if (Math.abs(_pt.x - _sz.x / 2) > _sz.x * 0.28 || Math.abs(_pt.y - _sz.y / 2) > _sz.y * 0.28) {
-              try {
-                // v22748 — PAN SMOOTHLY: a slow eased pan (it fires only every
-                // few minutes) reads as a camera following the aircraft.
-                // Guarded so it can't stack: skip while a pan is running.
-                if (!vmap._acFollowing) {
-                  vmap._acFollowing = 1;
-                  (function (m) { setTimeout(function () { try { m._acFollowing = 0; } catch (e) {} }, 2600); })(vmap);
-                  if (typeof vmap.panInside === 'function') {
-                    // v23106 — pan the plane back toward the MIDDLE (34%
-                    // padding), not just barely on-screen: with the old 16%
-                    // the plane hugged the frame edge between pans.
-                    vmap.panInside([lat, vlng], { padding: [Math.round(_sz.x * 0.34), Math.round(_sz.y * 0.34)],
-                      animate: true, duration: 2.2, easeLinearity: 0.2 });
-                  } else {
-                    vmap.panTo([lat, vlng], { animate: true, duration: 2.2, easeLinearity: 0.2 });
-                  }
-                }
-              } catch (er2) {
-                try { vmap.setView([lat, vlng], vmap.getZoom(), { animate: false }); } catch (er3) {}
-              }
-              // Save the followed view PER MAP — the old code wrote the mini
-              // map's saved view even when the big map's glide was panning.
-              try { vmap._fidsLastView = { lat: lat, lng: vlng, zoom: vmap.getZoom() }; } catch (er4) {}
+          var _wz = vmap._fidsWantZoom;
+          if (v.fresh) {
+            if (_gateCamAim(vmap, [lat, vlng], v.hdg, 0.2)) v.fresh = false;
+          } else if (vmap._fidsCamFly > Date.now()) {
+            // a flight has the camera: a zoom asked meanwhile waits for it to land
+          } else if (typeof _wz === 'number' && isFinite(_wz) && Math.abs(_wz - vmap.getZoom()) > 0.01) {
+            vmap._fidsWantZoom = null;
+            _gateCamFly(vmap, _gateCamSpot(vmap, [lat, vlng], v.hdg, _wz, 0.2), _wz, 3.0);
+          } else {
+            if (_wz !== null && _wz !== undefined) vmap._fidsWantZoom = null;
+            if (_gateCamFollow(vmap, [lat, vlng], _dtMs, v.hdg, 0.2) && !(v.lvAt > Date.now() - 1000)) {
+              v.lvAt = Date.now();
+              // the followed view, PER MAP, at most once a second
+              vmap._fidsLastView = { lat: lat, lng: vlng, zoom: vmap.getZoom() };
             }
           }
         } catch (er) {}
@@ -58094,6 +61345,9 @@ function _startGateMapGlide(map, o, d, planeLat, planeLng, marker, a1, a2, speed
   // aeroplane it draws, so the strip never reads another flight's spot
   _gateGlide.drMaxMs = _drMax;
   try { _gateGlide.fl = String(((window._gatePanelInbound || window._gateInbound) || {}).flight || ''); } catch (eF) { _gateGlide.fl = ''; }
+  // (another arrival landing at this door: the glide draws it and names it,
+  // so the numbers strip of this screen own flight never reads its spot)
+  try { var _gvF = (typeof _gateMapVisitRow === 'function') ? _gateMapVisitRow() : null; if (_gvF) _gateGlide.fl = String(_gvF.flight || ''); } catch (eGv) {}
   if (typeof requestAnimationFrame === 'function') {
     _gateGlide.raf = requestAnimationFrame(frame);
   } else {
@@ -58711,7 +61965,7 @@ function tryPlayDestinationVideo() {
     return false;
   }
 
-  var destCity = (typeof CITY !== 'undefined' && CITY[destIata]) || (typeof _placeNameAm === 'function' && _placeNameAm(destIata, 'en')) || (cf.dest || destIata);
+  var destCity = (typeof CITY !== 'undefined' && CITY[destIata]) || (typeof _placeName === 'function' && _placeName(destIata, 'en')) || (cf.dest || destIata);
   // the board's shared casing (tc), as the rows: 'Îles-de-la-Madeleine'
   try { destCity = tc(destCity); } catch(e){}
 
@@ -59814,7 +63068,12 @@ function fetchAccorHotels(destIata, langOverride) {
     var _apC = null;
     try { _apC = (typeof _lookupAirport === 'function') ? _lookupAirport(destIata) : null; } catch (eAp) {}
     if (!_apC) return;
-    COORDS[destIata] = [_apC[0], _apC[1]];
+    // What is written into COORDS is read back by the weather (_placeLatLon
+    // reads COORDS first). Where a table of positions holds the place, that
+    // position is the one written, not one this browser looked up: the
+    // weather of a place is asked at one position on every screen.
+    var _apOwn = _placeLatLon(destIata) || _apC;
+    COORDS[destIata] = [_apOwn[0], _apOwn[1]];
   }
 
   window['_accorFetching_' + _ck] = true;
@@ -61230,7 +64489,7 @@ function getGateAds() {
         // v24114 — the cache entry is { hotels, ts }: the count is on .hotels
         try { var c = _accorCacheFor(ia); return !!(c && c.hotels && c.hotels.length); } catch (e) { return false; }
       });
-      destCity = (typeof CITY !== 'undefined' && CITY[destIata]) || (typeof _placeNameAm === 'function' && _placeNameAm(destIata, 'en')) || cf.dest || destIata;
+      destCity = (typeof CITY !== 'undefined' && CITY[destIata]) || (typeof _placeName === 'function' && _placeName(destIata, 'en')) || cf.dest || destIata;
     }
     // Title case — handles all-caps names like "CHICAGO O'HARE" — in the
     // board's shared casing (tc), as the rows: 'Îles-de-la-Madeleine'
@@ -61345,7 +64604,7 @@ function buildGateAdHtml(ad) {
     if (_gIata) {
       _gCity = (typeof CITY !== 'undefined' && CITY[_gIata])
         || ((typeof AP !== 'undefined' && AP[_gIata]) ? AP[_gIata].city : '')
-        || (typeof _placeNameAm === 'function' && _placeNameAm(_gIata, 'en'))
+        || (typeof _placeName === 'function' && _placeName(_gIata, 'en'))
         || _gIata;
       _gCity = (typeof tc === 'function') ? tc(_gCity) : _gCity;
     }
@@ -61672,7 +64931,10 @@ function buildGateAdHtml(ad) {
     // When property logo has the name, SKIP this line entirely (kills duplicate)
     var _miniLine = [];
     // Distance needs CONTEXT — "0.9 km" from what? It's from downtown.
-    var _kmL = (typeof accorLang === 'function' ? accorLang() : lang);
+    // the language of the card, by the same rule as the labels of buildAccorAdOnlyV6 (accorLang
+    // is local to that builder, so a test for it here never held and the line always took the
+    // board language, whatever the card was built in)
+    var _kmL = _accorCardLang(ad);
     if (!_logoHasName) {
       var _miniCity = (ad.distanceCity && ad.distanceCity.cityName) ? ad.distanceCity.cityName : (ad.address || '');
       if (_miniCity) _miniLine.push(_esc(_miniCity));
@@ -62423,8 +65685,23 @@ function _qcLockupPair(name) {
   return null;
 }
 
-function _accorFrName(name) {
-  if (typeof accorLang === 'function' && accorLang() !== 'fr') return name;
+// The language of an Accor card: the one its content was built in (ad._adLang, stamped when
+// the list was fetched), else the language the deck runs now, else the board language. One
+// rule for every reader: the labels of buildAccorAdOnlyV6 (its accorLang), the French
+// spellings of a hotel name below, and the distance line of the older layout in buildGateAdHtml.
+function _accorCardLang(ad) {
+  if (ad && typeof ad._adLang === 'string' && /^[a-z]{2}$/.test(ad._adLang)) return ad._adLang;
+  try { if (typeof _accorLangNow === 'function') return _accorLangNow(); } catch (e) {}
+  return (typeof lang !== 'undefined' && lang) ? lang : 'en';
+}
+
+// The French spellings of a hotel name (Montréal, Québec, Aéroport), only on a card whose
+// language is French. The caller passes that language in. It used to be read from a global
+// accorLang, which does not exist (accorLang is local to buildAccorAdOnlyV6), so the test
+// never held and English boards printed the French names: Novotel Montréal Aéroport for the
+// Novotel Montreal Airport of the feed. No language given, no French spelling.
+function _accorFrName(name, lg) {
+  if (lg !== 'fr') return name;
   return String(name || '')
     .replace(/\bMontreal\b/g, 'Montréal')
     .replace(/\bQuebec\b/g, 'Québec')
@@ -62453,9 +65730,8 @@ function buildAccorAdOnlyV6(ad) {
     // binding it exists to guarantee was lost on every Spanish board. Any
     // two-letter stamp counts; the point is that the labels follow the
     // language the CONTENT was built in, whichever one that is.
-    if (ad && typeof ad._adLang === 'string' && /^[a-z]{2}$/.test(ad._adLang)) return ad._adLang;
-    try { if (typeof _accorLangNow === 'function') return _accorLangNow(); } catch(e){}
-    return (typeof lang!=='undefined'&&lang)?lang:'en';
+    // The rule itself is _accorCardLang, shared with the readers outside this builder.
+    return _accorCardLang(ad);
   }
   function localized(obj,base){ var l=accorLang(); return first(obj[base+'_'+l],obj[base+l.toUpperCase()],obj[base+'-'+l],obj[base],''); }
   function bgUrl(bg){ var m=String(bg||'').match(/url\((['"]?)(.*?)\1\)/i); return (m&&m[2])?m[2]:''; }
@@ -62632,7 +65908,7 @@ function buildAccorAdOnlyV6(ad) {
   }
   // Brand policy: never print the brand twice — the logo slot ALWAYS
   // carries the brand (image or text label), so the name is always stripped.
-  var displayName=_accorFrName(stripBrand(hotelName));
+  var displayName=_accorFrName(stripBrand(hotelName), accorLang());
   // Property lockups (Fairmont/Emblems per-property art, runtime-generated or
   // brand-team file) already bake the property name INTO the logo artwork, so
   // printing the name again below it is a duplicate. Suppress the text name
@@ -62697,7 +65973,7 @@ function buildAccorAdOnlyV6(ad) {
   // (brand + location, e.g. "Novotel Toronto Centre"), for every brand.
   // Full hotel name incl. brand — the slide's `headline` is brand-stripped
   // (so the logo isn't duplicated), so use ad.nameFull for the bubble/context.
-  var _fullName = _accorFrName(first(ad.nameFull, hotelName));
+  var _fullName = _accorFrName(first(ad.nameFull, hotelName), accorLang());
   // French boards: the Fairmont Queen Elizabeth is "Fairmont Le Reine Elizabeth"
   // The feed name stays English, so localize it for the FR QR caption.
   if (accorLang() === 'fr' && /queen\s*elizabeth|reine\s*elizabeth/i.test(_fullName)) {
@@ -62726,6 +66002,12 @@ function buildAccorAdOnlyV6(ad) {
   // direction), so a Japanese one is not set under the page's English
   var _scanHtml = '<span' + _biAttr(accorLang()) + '>' + _scanMark(_scanT1) + '</span>'
     + ((_scanT2 && _scanT2 !== _scanT1) ? '<span class="axr-bi-line"' + _biAttr(_L2) + '>' + _scanMark(_scanT2) + '</span>' : '');
+  // The <br> before the name is written but never drawn: hotel-ads.css hides it
+  // (.axr-bubble-copy > br). The name (axr-bub-name) and the second language (axr-bi-line)
+  // are block lines of their own, so after a second language the break stood alone and printed
+  // an empty line: four lines on every two-language board, in a bubble drawn for three. On a
+  // one-language card the name, a block, still starts its own line. The line below is kept as
+  // it was because the language ledger (tests/i18n) names its exception by the text of the line.
   var _qrCaption = _scanHtml + '<br><span class="axr-bub-name" translate="no">' + esc(_fullName) + '</span>';
   var bubbleHtml=(factsheetUrl&&factsheetUrl!=='#')?'<div class="axr-bubble"><div class="axr-bubble-copy">'+_qrCaption+'</div><div class="axr-qr hotel-ad-qr" data-qr-url="'+esc(factsheetUrl)+'"></div></div>':'';
   var _ll=(['en','fr','ar','zh'].indexOf(accorLang())!==-1?accorLang():'en'); // i18n-ok: data
@@ -63490,10 +66772,17 @@ function _regTrueType(reg) {
     var LS_KEY = 'fids_reg_type_v1';
     var store = {};
     try { store = JSON.parse(localStorage.getItem(LS_KEY) || '{}') || {}; } catch (e) {}
+    // The CRJ family reads Canadair here as on every board (IATA_AIRCRAFT): a
+    // type the registry gives, or one this screen kept from before, under
+    // Bombardier or Mitsubishi takes the Canadair name. The gate caption
+    // prints this type as it is.
+    var crjName = function (x) {
+      return String(x || '').replace(/^(?:Bombardier\s+(?=CRJ|Regional\s+Jet)|Mitsubishi\s+(?=CRJ))/i, 'Canadair ');
+    };
     // Only POSITIVE answers come from the persistent store — a '' there is
     // legacy poison from a failed lookup (it made the panel flip back to the
     // scheduled type forever, ).
-    if (store[r]) { window._regTypeCache[r] = store[r]; return store[r]; }
+    if (store[r]) { window._regTypeCache[r] = crjName(store[r]); return window._regTypeCache[r]; }
     // In-flight/failed sentinel lives in MEMORY only, with an expiry so a
     // transient API failure retries instead of poisoning the tail for good.
     var _now = Date.now();
@@ -63508,10 +66797,13 @@ function _regTrueType(reg) {
         var code = activeRecord ? String(ac.iataCodeShort || ac.iataType || ac.icaoCode || ac.modelCode || '').trim() : '';
         var t = activeRecord ? String(ac.typeName || ac.model || ac.productionLine || '').trim() : '';
         if (!t && code && typeof formatAircraft === 'function') t = formatAircraft(code);
-        if (t && !/^(airbus|boeing|embraer|bombardier|de havilland|atr|mitsubishi|cessna|beech)/i.test(t)) {
-          var mfr = (String(ac.productionLine || '').match(/^(Airbus|Boeing|Embraer|Bombardier|De Havilland|ATR|Mitsubishi)/i) || [])[1] || '';
+        // Mitsubishi stays a maker read here (the registry still sends it);
+        // Canadair is one too, since a CRJ type can now start with it.
+        if (t && !/^(airbus|boeing|embraer|bombardier|canadair|de havilland|atr|mitsubishi|cessna|beech)/i.test(t)) {
+          var mfr = (String(ac.productionLine || '').match(/^(Airbus|Boeing|Embraer|Bombardier|Canadair|De Havilland|ATR|Mitsubishi)/i) || [])[1] || '';
           if (mfr) t = mfr + ' ' + t;
         }
+        t = crjName(t);
         if (activeRecord) {
           window._regAircraftCache = window._regAircraftCache || {};
           window._regAircraftCache[r] = {
@@ -63557,7 +66849,9 @@ function _map3dFlightCtx(allowEstimated) {
     // not refreshing the published answer; the live builders read it.
     try { window._gateMapWhere = res; } catch (eW) {}
     var _legOut = res.leg === 'out';
-    var inb = _legOut ? window._gateCurrentFlight : window._gateInbound;
+    // (another arrival landing at this door, followed by both maps: its own
+    // row, res.vrow, names the flight the big map shows: _gateVisitWhere)
+    var inb = res.vrow || (_legOut ? window._gateCurrentFlight : window._gateInbound);
     if (!inb) return null;
     var APC = window.AIRPORT_COORDS || {};
     var oI = String(res.org).toUpperCase(), dI = String(res.dst).toUpperCase();
@@ -63566,8 +66860,8 @@ function _map3dFlightCtx(allowEstimated) {
     var cityOf = function (ia) {
       try { if (typeof CITY !== 'undefined' && CITY[ia]) return CITY[ia]; } catch (e) {}
       try { if (typeof AP !== 'undefined' && AP[ia] && AP[ia].city) return AP[ia].city; } catch (e) {}
-      // (a place of the Americas that neither table names: _placeNameAm)
-      try { var am = (typeof _placeNameAm === 'function') ? _placeNameAm(ia, 'en') : ''; if (am) return am; } catch (e) {}
+      // (a place that neither table names: _placeName)
+      try { var am = (typeof _placeName === 'function') ? _placeName(ia, 'en') : ''; if (am) return am; } catch (e) {}
       return ia;
     };
     var _hav = function (a, b) {
@@ -63631,8 +66925,12 @@ function _map3dFlightCtx(allowEstimated) {
       // registration-backed OUTBOUND equipment (it's the same tail on the
       // turnaround) over the inbound row's often-generic type — the map
       // chip said 737-800 while the panel said 737 MAX 8.
-      acType: ((typeof _regTrueType === 'function' && window._gateAcRegShown) ? _regTrueType(window._gateAcRegShown) : '')
+      acType: res.vrow ? String(res.vrow._aircraft || '')
+           : ((typeof _regTrueType === 'function' && window._gateAcRegShown) ? _regTrueType(window._gateAcRegShown) : '')
            || ((window._gateCurrentFlight && window._gateCurrentFlight._aircraft) || inb._aircraft || ''),
+      vrow: res.vrow || null,
+      // (and its word, the one the small map prints: _gateVisitCapKey)
+      vkey: res.vrow ? _gateVisitCapKey(res.vrow, Date.now()) : '',
       etaStr: etaStr,
       destWx: wx,
       // An aeroplane drawn from anything but a live fix is an estimate; with
@@ -65738,6 +69036,7 @@ function _restartGateAdsTimer() {
       // new slide only ever appears as the old DISSOLVES over it — one clean
       // crossfade, no flash.
       var _old = null;
+      var _wxWake = null;   // the weather card's loops, woken when its copy is on the page
       // 2026-10-20 — what is up as the turn begins, read before it is lifted
       // and compared below once the next slide is painted: a centre card and
       // its markup, or an ad and the key its painter gave it (only while that
@@ -65785,8 +69084,7 @@ function _restartGateAdsTimer() {
                     _wxLeaveWrap.style.removeProperty('--wxc-el');
                     var _wxLk = _wxLeaveWrap.querySelectorAll(':scope > [style*="--wxc-el"]');
                     for (var _wl = 0; _wl < _wxLk.length; _wl++) _wxLk[_wl].style.removeProperty('--wxc-el');
-                    var _wxLv = _wxLeaveWrap.querySelectorAll(':scope > video.wxc-vid');
-                    for (var _wv = 0; _wv < _wxLv.length; _wv++) { try { _wxLv[_wv].play(); } catch (eLv) {} }
+                    _wxWake = _wxLeaveWrap.querySelectorAll(':scope > video.wxc-vid');
                   } catch (eLk) {}
                 }
               }
@@ -65796,6 +69094,8 @@ function _restartGateAdsTimer() {
             el3._lastKey = null;
             el3._wxLastHtml = null;
             _pr.appendChild(_old); // cover NOW, before the new slide paints
+            // woken here and not above: until this line the copy is off the page
+            if (_wxWake) { for (var _wv = 0; _wv < _wxWake.length; _wv++) _wxPlayLive(_wxWake[_wv]); }
           }
         }
       } catch (e) { _old = null; }
@@ -65964,9 +69264,48 @@ function _firstRealAdIndex() {
   return 0;
 }
 
+// v24191 — A GATE WITHOUT ITS AD DECK STILL TELLS THE ROTATOR WHEN TO LEAVE.
+// Inside the rotator (rotate.html, tour.html) a gate leaves the screen only on
+// a boundary it posts at or after the dwell, ocGateBoundary, and the tick of the
+// deck above was the only thing that posted one. startGateAds starts the deck
+// only when it finds the centre panel (gateAdCarousel), and the takeovers are
+// drawn without it (NOW BOARDING, FINAL CALL, GATE CLOSED, the countdown before
+// boarding), as are the screens with no departure (the empty gate, an arrival
+// at the door, a gate change notice). A rotation that opened on one of them
+// never started the deck, so nothing was posted and the rotator held the gate
+// to its cap, 140 s at a dwell of 20 s, where a gate with its ads leaves as the
+// first slide to end after the dwell ends. A gate that turns into a takeover
+// once its deck runs was never affected: the tick that finds no centre panel
+// posts and retries each second.
+//
+// So while no deck runs, this clock posts the same boundary every slide length
+// (the 22 s floor the deck holds each slide). It starts where the deck would,
+// on the path of startGateAds that finds no centre panel: the switch to the
+// gate screen (changeScreenType, run by the boot of gids.html before the first
+// gate is drawn) and every paint of a gate with a flight. A beat that finds the
+// deck running stops the clock without posting, so a gate with its ads posts
+// what it did before, all from the deck, and one source runs at a time. It
+// never runs on a wall display (the page is the top window), and it stops at
+// its next beat once the screen is no longer a gate.
+var _GATE_NODECK_BOUNDARY_MS = 22000;
+var _gateNoDeckTimer = null;
+function _gateBoundaryWithoutDeck() {
+  if (window.self === window.top) return;
+  if (_gateAdTimer || _gateNoDeckTimer) return;
+  var beat = function () {
+    _gateNoDeckTimer = null;
+    if (_gateAdTimer) return;
+    if (typeof screenType !== 'undefined' && screenType !== 'gate') return;
+    try { window.parent.postMessage({ ocGateBoundary: true }, '*'); } catch (e) {}
+    _gateNoDeckTimer = setTimeout(beat, _GATE_NODECK_BOUNDARY_MS);
+  };
+  _gateNoDeckTimer = setTimeout(beat, _GATE_NODECK_BOUNDARY_MS);
+}
+
 function startGateAds() {
   var el = document.getElementById('gateAdCarousel');
-  if (!el) return;
+  // v24191 — no centre panel to run: until the deck runs, the clock above posts the boundaries
+  if (!el) { _gateBoundaryWithoutDeck(); return; }
   // After DOM rebuild, always render a real ad first — the FIRST real advert
   // slot, never a blind index 1 (that is the bigcraft map takeover).
   if (!_gateAdIndex) _gateAdIndex = _firstRealAdIndex();
@@ -66141,66 +69480,6 @@ function buildDestInfoSlide(info, type, cityName) {
       + '</div></div></div>';
   }
   return html;
-}
-
-// ── FLIGHT SEARCH (sidebar menu) ─────────────────────────────────────
-async function menuSearchFlight() {
-  var raw = (document.getElementById('menuFlightSearch') || {}).value;
-  if (!raw) return;
-  var rd = document.getElementById('menuFlightResult');
-  var empty = document.getElementById('menuFlightEmpty');
-  if (!rd) return;
-  if (empty) empty.style.display = 'none';
-  rd.style.display = 'block';
-  rd.innerHTML = '<div style="color:#a1a1aa;font-size:12px;padding:8px 0;">Searching...</div>';
-
-  var match = raw.trim().match(/^([A-Za-z]{2})\s*(\d{1,5})$/);
-  if (!match) {
-    rd.innerHTML = '<div style="color:#a1a1aa;font-size:12px;padding:8px 0;">Enter a valid flight number (e.g. AC 854)</div>';
-    return;
-  }
-  var carrier = match[1].toUpperCase(), num = match[2];
-  var today = new Date().toISOString().split('T')[0];
-  var proxy = typeof FIDS_PROXY !== 'undefined' ? FIDS_PROXY : 'https://fids-proxy.n-leblanc1984.workers.dev';
-
-  try {
-    var res = await fetch(proxy + '/flights/number/' + carrier + '/' + num + '/' + today);
-    if (!res.ok) throw new Error('Not found');
-    var flights = await res.json();
-    if (!flights || flights.length === 0) {
-      rd.innerHTML = '<div style="color:#a1a1aa;font-size:12px;">No results for ' + carrier + ' ' + num + ' today.</div>';
-      return;
-    }
-    var html = '';
-    for (var i = 0; i < flights.length; i++) {
-      var f = flights[i];
-      var dep = f.departure || {}, arr = f.arrival || {};
-      var depTime = dep.scheduledTime ? dep.scheduledTime.substring(11,16) : '--:--';
-      var arrTime = arr.scheduledTime ? arr.scheduledTime.substring(11,16) : '--:--';
-      var origin = dep.airport ? (dep.airport.name || dep.airport.iata || '?') : '?';
-      var dest = arr.airport ? (arr.airport.name || arr.airport.iata || '?') : '?';
-      var st = (f.status || 'Unknown').toLowerCase();
-      var sc = '#71717a', sl = (f.status||'UNKNOWN').toUpperCase();
-      if (st.indexOf('landed') !== -1 || st.indexOf('arrived') !== -1) sc = '#16a34a';
-      else if (st.indexOf('active') !== -1 || st.indexOf('en route') !== -1) sc = '#2563eb';
-      else if (st.indexOf('delayed') !== -1) sc = '#dc2626';
-      // the row tile of the carrier, a file of ours, where it has one: no outside host
-      var lc = (typeof IATA_TO_TILE_ICAO !== 'undefined' && IATA_TO_TILE_ICAO[String(carrier || '').toUpperCase()]) || '';
-      html += '<div class="sm-flight-card">'
-        + (lc ? '<img class="sm-flight-logo" src="/logos/airline-tiles/' + lc + '.svg" onerror="this.style.display=\'none\'">' : '')
-        + '<div class="sm-flight-info">'
-        + '<div class="sm-flight-num">' + carrier + ' ' + num + '</div>'
-        + '<div class="sm-flight-route">' + origin + ' → ' + dest + '</div>'
-        + '</div>'
-        + '<div class="sm-flight-time">'
-        + '<div class="sm-flight-time-val">' + depTime + ' → ' + arrTime + '</div>'
-        + '<div class="sm-flight-status" style="color:' + sc + ';">' + sl + '</div>'
-        + '</div></div>';
-    }
-    rd.innerHTML = html;
-  } catch(e) {
-    rd.innerHTML = '<div style="color:#a1a1aa;font-size:12px;">No results for ' + carrier + ' ' + num + '.</div>';
-  }
 }
 
 
@@ -67009,7 +70288,10 @@ window.ALLIANCE_SIZE_OVERRIDE_V21864 = {
           try { _tried = sessionStorage.getItem('fids_su_tried'); } catch (e) {}
           if (t === _tried) return;
           try { sessionStorage.setItem('fids_su_tried', t); } catch (e) {}
-          location.reload();
+          // v24188 — never on air in the rotator: the door of the build watchdog
+          // (_fidsReloadWhenHidden). Anywhere else it reloads at once, as it always did.
+          if (typeof _fidsReloadWhenHidden === 'function') _fidsReloadWhenHidden('self-update');
+          else location.reload();
         }).catch(function () {});
     } catch (e) {}
   }, 5 * 60000);
@@ -67100,20 +70382,31 @@ window.ALLIANCE_SIZE_OVERRIDE_V21864 = {
     // Picking while hidden means the new gate is already rendered
     //    before it fades in — no visible gate-to-gate switch.
     //  • Standalone gids (no rotator, no oc messages): cycle on a plain interval.
-    var _timer = null, _pickTimer = null;
+    var _timer = null, _pickWait = null;
     function stopTimer() { if (_timer) { clearInterval(_timer); _timer = null; } }
     window.addEventListener('message', function (ev) {
       var d = ev && ev.data;
       if (!d || (d.oc !== 'active' && d.oc !== 'inactive')) return;
       stopTimer();                          // a rotator drives us → not timed
-      if (_pickTimer) { clearTimeout(_pickTimer); _pickTimer = null; }
+      // any message cancels a pick still waiting (an active one keeps the gate shown)
+      if (_pickWait) { _pickWait(); _pickWait = null; }
       if (d.oc === 'inactive') {
-        // Swap to the next gate only AFTER the cross-fade OUT completes (~0.45s),
+        // Swap to the next gate only AFTER the cross-fade OUT completes,
         // so the board is FULLY hidden when its content changes. Picking on the
         // instant it goes inactive changed the gate mid-fade — a visible, abrupt
         // gate-to-gate switch. It stays hidden through the other screens, so by
         // the time it fades back in it's already the new gate — no visible swap.
-        _pickTimer = setTimeout(function () { _pickTimer = null; pickGate(); }, 650);
+        // v24188 — the end of the fade is read off the frame, not timed from this
+        // message (_ocWhenFrameHidden: its computed visibility turns hidden when the
+        // fade of the rotator, --oc-fade, 0.6 s by default, is over, however late it
+        // began), 3 s at the most, or the fade and 2.4 s more where a ?fade= of the
+        // rotator makes it longer (_fidsRotFadeMs: a fixed 3 s cut a fade of 4 or 5 s
+        // short, and the next gate was drawn while the old one was still faintly
+        // seen). The fixed 650 ms it replaces was written for a fade of about 0.45 s:
+        // with the fade at 0.6 s and begun late on a busy box, the next gate was drawn
+        // while the board could still be seen. Where the frame cannot be read (no
+        // frame around the board) the 650 ms stands, as before.
+        _pickWait = _ocWhenFrameHidden(function () { _pickWait = null; pickGate(); }, Math.max(3000, _fidsRotFadeMs() + 2400), 650);
       }
     });
     // Standalone default: plain interval. If a rotator message arrives the handler
@@ -67481,7 +70774,7 @@ function _bigCraftSubject(cf, ap) {
 function _bigCraftPaintKey(ctx) {
   try {
     if (!ctx) return '';
-    var f = (ctx.out ? window._gateCurrentFlight : window._gateInbound) || {};
+    var f = ctx.vrow || (ctx.out ? window._gateCurrentFlight : window._gateInbound) || {};
     var p = (typeof ctx.progress === 'number') ? ctx.progress : -1;
     var ph = p < 0.02 ? 0 : p < 0.06 ? 1 : p < 0.12 ? 2 : p < 0.25 ? 3 : p < 0.75 ? 4
       : p < 0.88 ? 5 : p < 0.94 ? 6 : p < 0.98 ? 7 : p < 0.995 ? 8 : 9;
@@ -67492,7 +70785,7 @@ function _bigCraftPaintKey(ctx) {
       ctx.estimated ? 1 : 0, String(ctx.note || ''),
       String(f.flight || '').trim(),
       String((ctx.out ? (f.dest || f._locIata) : (f.origin || f._locIata)) || '').trim(),
-      ctx.out ? 'departure' : (f._doorOnly === true ? 'aircraftFrom' : _gateInbCaptionKey(f, Date.now())),
+      ctx.vkey ? ctx.vkey : ctx.out ? 'departure' : (f._doorOnly === true ? 'aircraftFrom' : _gateInbCaptionKey(f, Date.now())),
       String(typeof langs !== 'undefined' ? langs : '')].join('|');
   } catch (e) { return ''; }
 }
@@ -67710,7 +71003,10 @@ function _renderBigCraft(el, ctx) {
     // it; bilingual per the board pair like everything else.
     +     (function () {
             try {
-              var _capF = (ctx && ctx.out) ? (window._gateCurrentFlight || {}) : (window._gateInbound || {});
+              // (another arrival landing at this door: the words of the small
+              // map, in its order, word, city, flight: _gateVisitBigCap)
+              if (ctx && ctx.vrow) { var _capV = _gateVisitBigCap(ctx.vrow); if (_capV) return _capV; }
+              var _capF = (ctx && ctx.vrow) ? ctx.vrow : (ctx && ctx.out) ? (window._gateCurrentFlight || {}) : (window._gateInbound || {});
               // v23925 — the inbound's verb is the evidence's, not the clock's
               // (_gateInbCaptionKey): "Arrived From" only once the airport or a
               // gate time says so, "Arriving From" while the airport still lists
@@ -67721,6 +71017,8 @@ function _renderBigCraft(el, ctx) {
               var _capKey = (ctx && ctx.out) ? 'departure' : _gateInbCaptionKey(_capF, Date.now());
               // v24130 — a door pick (_doorOnly, no pairing) is the neutral Aircraft From
               if (!(ctx && ctx.out) && _capF._doorOnly === true) _capKey = 'aircraftFrom';
+              // (another arrival landing at this door: its own word, ctx.vkey)
+              if (ctx && ctx.vkey) _capKey = ctx.vkey;
               var _capFlt = String(_capF.flight || '').trim();
               // v23937 — the place as passengers read it: a city label's code,
               // or a bare code, both through the one display table (MET for YHU).
@@ -68412,12 +71710,12 @@ function _wxHydrateSvgs(root) {
 window._wxDaily = window._wxDaily || {};
 function _wxFetchDaily(iata, onReady) {
   try {
-    // COORDS is a curated subset — fall back to the gate map's airport
-    // table + cached lookups so regional destinations get a real 7-day
+    // The position the reading itself is asked at (_placeLatLon: the four
+    // tables of positions, in their one order), so every place that has a
+    // reading has its week too, and a regional destination gets a real 7-day
     // outlook instead of silently degrading to the 48h/2-day rollup
     //
-    var C = (typeof COORDS !== 'undefined' && COORDS[iata]) || null;
-    if (!C) { try { C = (typeof _lookupAirport === 'function') ? _lookupAirport(iata) : null; } catch (eL) {} }
+    var C = _placeLatLon(iata);
     if (!C) return null;
     var hit = window._wxDaily[iata];
     // Serve STALE data while a refresh is in flight — returning null here
@@ -68488,8 +71786,7 @@ function _wxFetchSun(iata, ts) {
     if (hit && hit.pending) return hit.data || null;
     if (hit && hit.data) return hit.data;          // solar times do not drift within a day
     if (hit && (Date.now() - hit.ts) < 90000) return null;   // recent failure — do not hammer
-    var C = (typeof COORDS !== 'undefined' && COORDS[iata]) || null;
-    if (!C) { try { C = (typeof _lookupAirport === 'function') ? _lookupAirport(iata) : null; } catch (eL) {} }
+    var C = _placeLatLon(iata);
     if (!C) return null;
     window._wxSun[key] = { pending: true, ts: 0, data: null };
     fetch('/wxsun?location=' + C[0] + ',' + C[1] + '&date=' + day)
@@ -68514,10 +71811,12 @@ function _wxFetchSun(iata, ts) {
 // v24127 — WHEN A FLIGHT LANDS, IF NOBODY HAS SAID: the departure plus the
 // great-circle distance at 400 kt plus 15 minutes (a leg as _gateLegSpanMs
 // reads it, without its pad). For the weather plate only; never printed.
+// Both ends by _placeLatLon, as the reading is: the gate map table alone left
+// out the places only COORDS or js/earth-places.js hold.
 function _wxEstArrTs(orig, dest, depTs) {
   try {
     if (!depTs || !orig || !dest || orig === dest) return 0;
-    var o = _lookupAirport(orig), h = _lookupAirport(dest);
+    var o = _placeLatLon(orig), h = _placeLatLon(dest);
     if (!o || !h) return 0;
     return depTs + Math.round((_gcNm(o, h) / 400 * 60 + 15) * 60000);
   } catch (e) { return 0; }
@@ -68583,9 +71882,13 @@ var _WXLBL = {
 };
 
 // ── FROM THE ARCHIVE — a heritage mark, captioned ──────────────────────────
-// v23758 — the tree already carried heritage airline artwork under
-// /logos/airlines/canadian/heritage/ and nothing had ever rendered it. This
-// is the surface it was waiting for.
+// v23758 — the tree already carried heritage airline artwork in a heritage
+// folder of the Canadian airline logos, and nothing had ever rendered it.
+// This is the surface it was waiting for.
+// 2026-11-29 — THE PAST LOGOS ARE FILED BY CARRIER under /logos/past/
+// (air-canada, air-nova, air-atlantic, canadian, air-toronto), each file
+// under the name it had; logos/advertisements/retro-airlines/ keeps the
+// retro items that are not logos.
 //
 // An ARCHIVE CARD, not an advertisement. Cream stock, the mark at its own
 // size, a short factual caption, and nothing that pretends to sell anything.
@@ -68622,10 +71925,16 @@ var _WXLBL = {
 //            From the archive (heritageKicker).
 //   type     the aeroplane as the boards name it (IATA_AIRCRAFT), for a
 //            caption that leaves a place for it instead of spelling it out.
+// 2026-11-29 — and two more, each optional:
+//   poster          a picture the card shows in place of the sky window, a
+//                   retro item such as the 1987 Air Nova timetable cover; the
+//                   card then has no aeroplane and starts no sky clip.
+//   endorsementName the name of the endorsement picture, for anything that
+//                   cannot draw it, as name is for the mark.
 var HERITAGE_MARKS = [
   {
     key: 'air-atlantic',
-    file: '/logos/airlines/canadian/heritage/air-atlantic.svg',
+    file: '/logos/past/air-atlantic/air-atlantic.svg',
     name: 'Air Atlantic',
     // THE ENDORSEMENT IS NOT A SECOND CARRIER.
     //
@@ -68644,7 +71953,10 @@ var HERITAGE_MARKS = [
     //
     // A card for Canadian itself would need Canadian's OWN wordmark, which
     // this folder does not have.
-    endorsement: '/logos/airlines/canadian/heritage/canadian-airlines-partner.svg',
+    endorsement: '/logos/past/canadian/canadian-airlines-partner.svg',
+    // 2026-11-29 — the name of the endorsement, which the card gives its
+    // picture for anything that cannot draw it (the brand as painted).
+    endorsementName: 'Canadian Partner',
     // The Atlantic network, plus the three central-Canada cities it reached.
     airports: ['YYT', 'YHZ', 'YQX', 'YQM', 'YSJ', 'YFC', 'YDF', 'YQY', 'YYG', 'YYZ', 'YOW', 'YUL']
   },
@@ -68726,12 +72038,64 @@ var HERITAGE_MARKS = [
     // winglets and five main deck doors a side.
     //
     // First of the Air Canada cards on purpose, after Air Atlantic, with the 1987 DC-9, the 1980 767, the 1965 DC-8 and the Canadian Airlines DC-10 after it. The three cards of fin 305 (this one, the Dream livery card and the 1993 livery card) come 6, 6 and 7 cards apart in the Atlantic pool of nineteen and 6, 5 and 6 apart in the pool of seventeen at every other Canadian airport, the wrap included, since the 1987 727 came last in the set: the most even both pools allow at once. Counted with the DC-10, the widebodies make no back-to-back pair in the Atlantic pool and one elsewhere, the fewest each pool allows (see the Canadian Airlines card), and the DC-9, DC-8, 767 and TriStar spacing holds.
+    // 2026-11-29 — the Air Nova timetable of 1987 now comes straight after it at the Atlantic airports, and the Canadian 737 after Air Nova: the pools are twenty-one and eighteen cards, the three cards of fin 305 come 7, 7 and 7 and 6, 6 and 6 apart, an even third of each, and the widebodies make no back-to-back pair in either pool.
     key: 'air-canada-747-305-80',
-    file: '/logos/advertisements/retro-airlines/ACLOGO-1980-2.svg',
+    file: '/logos/past/air-canada/ACLOGO-1980-2.svg',
     name: 'Air Canada',
     type: 'Boeing 747-133',
     aircraft: '/aircraft/heritage/air-canada-747-305-ac80.png',
     airports: '*CA'
+  },
+  {
+    // 2026-11-29 — FROM THE ARCHIVE: THE AIR NOVA TIMETABLE IN EFFECT 26 APRIL
+    // 1987, A RETRO ITEM IN THE WINDOW OF THE CARD. Where the other cards fly
+    // an aeroplane through the gate sky, this one shows a picture of the cover
+    // (poster): TIMETABLE • HORAIRE and the AirNova mark at its head, a Dash 8
+    // in Air Nova colours over cloud, a map of the network, and the AIR CANADA
+    // / LIAISON • CONNECTOR lockup and the date at its foot. The cover is a
+    // recreation of the period timetable, made for this archive by its
+    // supplier. The date in the caption is the one printed on the cover
+    // (EFFECTIVE / EN VIGUEUR LE 26 APRIL / AVRIL 1987), so it is a fact of the
+    // artefact itself; nothing else on the cover is put into the caption.
+    //
+    // THE CAPTION, in English: Timetable · in effect 26 April 1987, in each
+    // language its own word for a timetable and its own way of saying in effect
+    // from a date (the French is the cover, Horaire and en vigueur le). It names
+    // no aeroplane, no type and no years of service: the card shows a printed
+    // item. It was not drawn and measured in a browser for this card; by
+    // length it is no longer than lines measured at one row (its longest, the
+    // Portuguese, has 50 characters; the German 1987 727 line has 48 and
+    // measured 74.4% of the 636.7 px line at 1680 x 1050).
+    //
+    // THE MARK AND THE ENDORSEMENT are the pair the cover sets, the 1986
+    // AirNova mark over the Connector lockup, as on the Air Nova card. The
+    // heading is From the archive (it names none of its own), and there is no
+    // credit line: the cover is supplied art.
+    //
+    // THE PICTURE is the supplied cover (4736 x 3584, opaque, 16.6 MB) made
+    // into a JPEG of 2272 x 1719 at quality 85 (sips), 577 KB, the width of the
+    // other card pictures. The card draws it whole (object-fit contain) in the
+    // frame the sky window takes on the other cards, the paper of the card
+    // round it and never a white box; it asks for no aeroplane picture and
+    // starts no sky clip. A cover that fails to load takes its frame with it
+    // and marks the card (hcard-noplane): the card without a picture, as when
+    // an aeroplane picture is missing.
+    //
+    // WHOSE GATES: the Air Canada set, so Air Canada pages only, at the twelve
+    // airports of the Air Nova card.
+    //
+    // Straight after the 1980 747 on purpose, the farthest it can sit from the
+    // Air Nova card: seven cards apart in the Atlantic pool, the wrap included.
+    // There, with the Canadian 737, the pool is twenty-one cards, nine of them
+    // widebodies and none back to back, and the three cards of fin 305 come 7,
+    // 7 and 7 apart; the first two cards and the last two are as they were.
+    key: 'air-nova-timetable-1987',
+    file: '/logos/past/air-nova/air-nova-1986.svg',
+    name: 'Air Nova',
+    endorsement: '/logos/past/air-canada/air-canada-connector.svg',
+    endorsementName: 'Air Canada Connector',
+    poster: '/logos/advertisements/retro-airlines/air-nova-timetable-1987.jpg',
+    airports: ['YHZ', 'YYT', 'YQM', 'YSJ', 'YFC', 'YYG', 'YQY', 'YQX', 'YDF', 'YUL', 'YOW', 'YYZ']
   },
   {
     // v23912 — AIR CANADA IN THE DC-9 YEARS. The supplied artwork: a DC-9-32
@@ -68759,7 +72123,7 @@ var HERITAGE_MARKS = [
     // publications). No day or month of the DC-9's first or last flight is
     // printed either; the sources give those differently.
     key: 'air-canada',
-    file: '/logos/advertisements/retro-airlines/AC-1987-LOGO.svg',
+    file: '/logos/past/air-canada/AC-1987-LOGO.svg',
     name: 'Air Canada',
     // Filed with the other heritage aeroplanes, not as aircraft/D9S: the type
     // folder's pictures stand for EVERY DC-9, and this one is Air Canada's.
@@ -68832,7 +72196,7 @@ var HERITAGE_MARKS = [
     // hand by staff of the period). It is named by the year it came in; the year
     // it went out is not printed, because the sources give 1987 and 1992-94.
     key: 'air-canada-767',
-    file: '/logos/advertisements/retro-airlines/ACLOGO-1980-2.svg',
+    file: '/logos/past/air-canada/ACLOGO-1980-2.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-767.png',
     credit: true,
@@ -68915,8 +72279,10 @@ var HERITAGE_MARKS = [
     // card at the Atlantic airports, and the two DC-8 cards are eight cards
     // apart there and seven elsewhere, where they were two (nine and eight
     // since the 1987 727 came last in the set).
+    // 2026-11-29 — ten and eight since the Air Nova timetable and the Canadian
+    // 737 came in.
     key: 'air-canada-dc8',
-    file: '/logos/advertisements/retro-airlines/ACLOGO-1965.svg',
+    file: '/logos/past/air-canada/ACLOGO-1965.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-dc8.png',
     airports: '*CA'
@@ -68950,8 +72316,13 @@ var HERITAGE_MARKS = [
     // airports. The 1993 TriStar then the 1980 747 across the wrap, the
     // second pair until 2026-11-15, is parted by the 1987 727, last in the
     // set.
+    // 2026-11-29 — the Canadian 737, straight after Air Nova, parts the Dream
+    // livery 747 and the 1987 TriStar at every other Canadian airport: the
+    // pools are twenty-one and eighteen cards, nine widebodies in each, so the
+    // widebodies can come every other card in both, and they do. The 737 is
+    // four cards from this card at the Atlantic airports and three elsewhere.
     key: 'canadian-airlines',
-    file: '/logos/airlines/canadian/heritage/canadian-airlines.svg',
+    file: '/logos/past/canadian/canadian-airlines.svg',
     name: 'Canadian Airlines',
     // v23903 — its aeroplane: a DC-10 in Canadian's livery, from the supplied
     // artwork. Nose left like the other two, so the card's sky runs the same
@@ -69003,7 +72374,7 @@ var HERITAGE_MARKS = [
     // smaller than before and the space before AIR is a little wider on the
     // 1980 one. The lockups of v24137 stay on disk, used by nothing.
     key: 'air-canada-caps',
-    file: '/logos/advertisements/retro-airlines/ACLOGO-1980-2.svg',
+    file: '/logos/past/air-canada/ACLOGO-1980-2.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-dc9-ac80.png',
     airports: '*CA'
@@ -69107,6 +72478,7 @@ var HERITAGE_MARKS = [
     // drawn behind the cockpit.
     //
     // Between the 1980 DC-9 and Air Nova on purpose, six cards after the 1980 livery card of the same aeroplane and six before its 1993 livery card at the Atlantic airports, six and five at every other Canadian airport, where Air Nova is not in the pool and it comes straight before the 1987 TriStar, the one widebody pair that pool cannot avoid (see the Canadian Airlines card). The 2017 DC-9 stays three or more cards from every other DC-9.
+    // 2026-11-29 — seven cards after the 1980 livery card and seven before the 1993 one at the Atlantic airports, since the Air Nova timetable came after the 1980 card, and six and six elsewhere, where the Canadian 737 now comes straight after it and parts it from the 1987 TriStar: no widebody pair is left in either pool.
     key: 'air-canada-747-305-2017',
     file: '/logos/airlines/canadian/air-canada.svg',
     name: 'Air Canada',
@@ -69121,30 +72493,149 @@ var HERITAGE_MARKS = [
     // same airports from the two competing alliances of the period, which is
     // the whole interest of showing them.
     //
-    // Its mark is the only one in this folder that arrives ALREADY carrying
-    // its endorsement: the artwork draws 'Liaison Air Canada Connector' under
-    // the wordmark. So there is no separate endorsement file, and none is
-    // invented — the relationship is stated by the mark itself, exactly as it
-    // sat on the aircraft.
+    // 2026-11-29 — THE 1986 MARK OVER THE CONNECTOR LOCKUP, AS THE 1987
+    // TIMETABLE COVER SETS THEM. The period evidence is the Air Nova timetable
+    // cover in effect 26 April 1987 (the archive card air-nova-timetable-1987):
+    // the AirNova mark, the leaf on its tail fin, at the head of the cover,
+    // and the AIR CANADA / LIAISON • CONNECTOR lockup of Air Canada, the
+    // rondelle over the words, at its foot. This card and the chooser draw
+    // that pair: the mark (air-nova-1986.svg), and under it the lockup as the
+    // endorsement (air-canada-connector.svg). The gate banner draws one mark
+    // only, so it takes the drawing of the same mark with the Connector line
+    // set under the wordmark (see HERITAGE_CARRIERS). Until now this card drew
+    // an earlier trace of the mark that carried that line itself (air-nova.svg)
+    // over the 1987 Air Canada lockup, so the line came twice; both files stay
+    // in logos/past/.
     //
     // Founded July 1986 and agreed across sources. The END is not agreed: one
     // has operations ceasing 1 November 2001, another the merger into Air
     // Canada Regional on 1 January 2001, and the Jazz name arriving in 2002.
     // The YEAR is common to all of them, so only the year is claimed.
     key: 'air-nova',
-    file: '/logos/airlines/canadian/heritage/air-nova.svg',
+    file: '/logos/past/air-nova/air-nova-1986.svg',
     name: 'Air Nova',
-    // The card shows the same pairing the gate does, and for the same reason:
+    // The card shows the relationship the gate shows, and for the same reason:
     // an Air Canada Connector was not a standalone airline in the way its own
     // wordmark alone suggests.
     // v23902 — the endorsement is Air Canada's own mark of the period: the
     // 1987 stacked lockup (roundel over the wordmark), from the supplied
     // artwork, in place of the modern horizontal logo.
-    endorsement: '/logos/advertisements/retro-airlines/AC-1987-LOGO.svg',
+    // 2026-11-29 — now the Connector lockup of the 1987 timetable cover (see
+    // above), named by endorsementName for anything that cannot draw it.
+    endorsement: '/logos/past/air-canada/air-canada-connector.svg',
+    endorsementName: 'Air Canada Connector',
     // The Atlantic network it fed Air Canada from, plus the two central-Canada
     // cities it reached. Sources also put it into the United States, but name
     // no city, so no US airport is listed.
     airports: ['YHZ', 'YYT', 'YQM', 'YSJ', 'YFC', 'YYG', 'YQY', 'YQX', 'YDF', 'YUL', 'YOW', 'YYZ']
+  },
+  {
+    // 2026-11-29 — FROM THE ARCHIVE: A BOEING 737-200 OF CANADIAN AIRLINES, IN
+    // THE 1987 LIVERY. The supplied drawing, nose left: Canadian on the forward
+    // fuselage with the red goose in place of its second a, a navy belly and
+    // engines under a red pinstripe, a navy fin with light horizontal stripes
+    // and the red goose chevron, C-GMPW aft and 750 at the top of the fin.
+    //
+    // THE AEROPLANE DRAWN: C-GMPW, fleet 750, a Boeing 737-275 (75 is the
+    // Boeing customer number of Pacific Western), c/n 22087: the FAA type
+    // certificate data sheet A16WE, revision 64, lists 22087 under the
+    // 737-275, and a 1980 airframe is an Advanced, the production standard
+    // from June 1971 (Wikipedia, Boeing 737 Original). Delivered new to
+    // Pacific Western in June 1980 (ABPic photograph 1465957 and its caption,
+    // which gives 20 June), to Canadian Airlines in April 1987 (the same
+    // caption), and to Bahamasair as C6-BGL in December 1997, its Canadian
+    // registration cancelled on 30 December 1997 (airport-data.com, from the
+    // register). Fleet 750 is on both of its dated ABPic photographs, 1982 and
+    // 1989.
+    // THE LIVERY ON THIS AEROPLANE IS NOT DOCUMENTED. The drawing shows the
+    // scheme Canadian Airlines International brought in when it was founded in
+    // 1987 (Wikipedia, Canadian Airlines; FlightGlobal, 20 January 1999, puts
+    // the change before the one of 1999 in 1987). But C-GMPW is photographed at
+    // Calgary on 8 May 1989 still in the last Pacific Western scheme with
+    // Canadian titles (ABPic 1465958), at Montreal in April 1989 the same
+    // (AirHistory.net 255074, seen only as a search result), and no dated
+    // photograph found shows it in the full 1987 scheme before it left in
+    // December 1997. So the caption prints the years of the type with
+    // Canadian, not the 1987 to 1997 of this aeroplane, and no registration
+    // and no fleet number.
+    //
+    // THE CAPTION, in English: Boeing 737-200 · 1987–2001 · 1987 livery, the
+    // shape of the 727 lines, with the 1987 livery in their words in each
+    // language. The type is the one the boards name (IATA_AIRCRAFT, 732:
+    // Boeing 737-200); 737-275 is not printed. THE YEARS are those of the
+    // 737-200 with Canadian: the airline was formed on 27 March 1987 when
+    // Pacific Western, whose jets were by then all 737-200s, bought CP Air,
+    // and it flew as Canadian from 26 April 1987 (Wikipedia, Pacific Western
+    // Airlines and Canadian Airlines; airlinehistory.co.uk); it became an Air
+    // Canada subsidiary on 1 January 2001 with 43 737-200s still in its fleet
+    // (Wikipedia, Canadian Airlines), the end the Canadian Airlines card
+    // prints. The livery is named by the year it came in, as on every other
+    // card. The line was not drawn and measured in a browser for this card;
+    // in each language it has as many characters as the 1987 727 line (737-200
+    // for 727-233, 1987–2001 for 1974–1992), whose longest, the German,
+    // measured 74.4% of the line at 1680 x 1050.
+    //
+    // WHOSE GATES: the Air Canada set (Canadian Airlines came into the family
+    // of Air Canada), so Air Canada pages only; airports *CA, as the DC-10.
+    //
+    // THE MARK is the wordmark of Canadian Airlines (canadian-airlines.svg),
+    // the mark of the DC-10 card. No endorsement and no credit line: the
+    // drawing is supplied art.
+    //
+    // THE PICTURE is made by scripts/heritage-sky/card-cutout.py from the
+    // supplied drawing (6848 x 2496, on a white page, every pixel opaque): the
+    // open page taken off (68.2% of it) and the page un-mixed at the depth of
+    // five pixels of the drawing, the smallest depth that takes it out. The
+    // drawing is three times the card width and its outline is smoothed over
+    // four to five of its pixels against the page (along the belly 243, 209,
+    // 156, 114 and 84 before the paint at 72), so at the default depth of two
+    // the page stays as a pale line along the navy belly over a dark sky, and
+    // at three a fainter one. Counted by the four counts of
+    // tests/heritage-727-87-card.test.js at depths 2, 3, 4 and 5: light pixels
+    // on the outline of the dark paint 103, 12, 5 and 5; pale pixels on the
+    // outline of the grey and dark paint 98, 86, 75 and 73; pixels of the
+    // outline 40 or more brighter than the paint just inside them 489, 86, 72
+    // and 51; columns whose lowest solid pixel is 12 or more brighter than the
+    // paint three pixels above it 1403, 806, 514 and 332. Near-white pixels on
+    // the outline beside dark paint, away from the fin, are 19, 20, 21 and 3.
+    // What the last three counts still find at five is drawn and stays at any
+    // depth: the white stripes and the light leading edge of the fin where they
+    // meet the outline, the mauve light reflected along the bottom of the navy
+    // belly and the grey tail cone under its shadow line, all mid tones and
+    // none of them page. Deeper the tool takes drawn light for page: body
+    // pixels left see-through are 184 at two, 316 at five, 742 at six and 3294
+    // at ten. Cropped to its own edges and scaled to the 2272 px of the other
+    // cards (2272 x 742), the four corners clear. Nothing of the aeroplane is
+    // repainted.
+    // IT FACES NOSE LEFT, as every picture of the set: the sky of the card is
+    // laid out for a nose-left aeroplane (scripts/heritage-sky/README.md), so
+    // nothing is mirrored.
+    //
+    // ITS SHAPE: length over fuselage depth, measured 14–26% behind the nose
+    // (the median of the columns, 291 px deep), is 7.81 to the furthest aft
+    // point, the tip of the tailplane, which reaches about 3% further aft than
+    // the tail cone. Against 8.12 for the 737-200 (30.53 m overall over the
+    // 3.76 m, 148 in, published width of the 737 fuselage, taken here as its
+    // depth, as on the 747 cards) it is 3.8% short, inside the 4% the boards
+    // allow, so it is used as drawn. Against the 3.73 m depth of the aircraft
+    // data file of Civil Jet Aircraft Design (Data A, table 2) it is 4.6%
+    // short; a body of two lobes is deeper than it is wide, which brings the
+    // drawing nearer. A stretch would be a call for the supplier of the art.
+    //
+    // Straight after Air Nova on purpose, before the 1987 TriStar: the one
+    // place that keeps every rule of the deck. At every other Canadian airport
+    // it parts the Dream livery 747 and the 1987 TriStar, the one widebody pair
+    // seventeen cards forced, so neither pool has a widebody pair now:
+    // twenty-one cards at the Atlantic airports, eighteen elsewhere, nine
+    // widebodies in each, and the three cards of fin 305 come 7, 7 and 7 and
+    // 6, 6 and 6 apart. It is four cards from the DC-10 at the Atlantic
+    // airports and three elsewhere. Beside it the 1987 TriStar wears the 1987
+    // livery of Air Canada, another scheme under another mark.
+    key: 'canadian-airlines-737',
+    file: '/logos/past/canadian/canadian-airlines.svg',
+    name: 'Canadian Airlines',
+    aircraft: '/aircraft/heritage/canadian-airlines-737.png',
+    airports: '*CA'
   },
   {
     // v24108 — THE LOCKHEED L-1011 TRISTAR, IN THE 1987 LIVERY: 'Air Canada' in
@@ -69218,7 +72709,7 @@ var HERITAGE_MARKS = [
     // converted later (-1-14, -1-15 in the FAA data sheet), and the names
     // '100' and '150' are used loosely.
     key: 'air-canada-l1011-87',
-    file: '/logos/advertisements/retro-airlines/AC-1987-LOGO.svg',
+    file: '/logos/past/air-canada/AC-1987-LOGO.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-l1011-ac87.png',
     airports: '*CA'
@@ -69248,7 +72739,7 @@ var HERITAGE_MARKS = [
     // body pixels were a shade see-through (alpha 251–254) and are made solid
     // as they looked on white; 134 faint specks off the aeroplane are removed.
     key: 'air-canada-dc9-93',
-    file: '/logos/advertisements/retro-airlines/AC-1993-LOGO.svg',
+    file: '/logos/past/air-canada/AC-1993-LOGO.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-dc9-ac93.png',
     airports: '*CA'
@@ -69338,6 +72829,7 @@ var HERITAGE_MARKS = [
     // stretch is a call for its author.
     //
     // Between the 1993 DC-9 and the 727 on purpose (the 1965 DC-8 until 2026-11-15): in the Atlantic pool the widebodies come every other card, the wrap included, the Canadian Airlines DC-10 counted, so no two widebodies are back to back there. At every other Canadian airport the one pair that pool cannot avoid is the Dream livery 747 then the 1987 TriStar (see the Canadian Airlines card); this card is not in it. (Until 2026-11-15 there were two, the 1993 TriStar then the 1980 747 across the wrap the second; the 1987 727, last in the set, parts it.)
+    // 2026-11-29 — the Canadian 737 parts that pair, so neither pool has one now.
     key: 'air-canada-a350-1000',
     file: '/logos/airlines/canadian/air-canada.svg',
     name: 'Air Canada',
@@ -69447,9 +72939,10 @@ var HERITAGE_MARKS = [
     // the supplied art.
     //
     // Between the A350-1000 and the 1993 747 on purpose, where the 1965 DC-8 was. No card beside it shares its type or its livery in either pool: the four other 1980 cards are two or more cards away. With it the Atlantic pool (Air Atlantic and Air Nova in it) is eighteen cards, nine widebodies with the Canadian Airlines DC-10 counted and nine narrowbodies, so they can come every other card, the wrap included, and they do: no back-to-back pair of widebodies there. For that the 1965 DC-8 moved in between the 1980 767 and the DC-10, where it parts the one pair that pool had (the 1980 767 then the DC-10), and the two DC-8s are eight cards apart there and seven elsewhere, where they were two. At every other Canadian airport the pool is sixteen, nine widebodies and seven narrowbodies, so two pairs at least, and there are two (see the Canadian Airlines card). The three cards of fin 305 come 6, 6 and 6 apart in the pool of eighteen and 6, 5 and 5 in the pool of sixteen, the most even both pools allow. Without a card moved, the one place that keeps the fin 305 spacing and the fewest widebody pairs in both pools is between the 1980 767 and the DC-10, beside another 1980 card. The DC-9, DC-8, 767 and TriStar spacing holds.
-    // 2026-11-15 — since the 1987 727 came last in the set the pools are nineteen and seventeen cards: still no widebody pair in the Atlantic pool, one elsewhere (the Dream livery 747 then the 1987 TriStar), the fin 305 cards 6, 6 and 7 apart and 6, 5 and 6, the two DC-8s nine and eight apart, and the two 727s six cards apart in both pools. No card moved for it (see its card).
+    // 2026-11-15 — since the 1987 727 came last in the set the pools were nineteen and seventeen cards until 2026-11-29: still no widebody pair in the Atlantic pool, one elsewhere (the Dream livery 747 then the 1987 TriStar), the fin 305 cards 6, 6 and 7 apart and 6, 5 and 6, the two DC-8s nine and eight apart, and the two 727s six cards apart in both pools. No card moved for it (see its card).
+    // 2026-11-29 — with the Air Nova timetable and the Canadian 737 the pools are twenty-one and eighteen cards: no widebody pair in either, the fin 305 cards 7, 7 and 7 apart and 6, 6 and 6, the two DC-8s ten and eight apart, and the two 727s still six cards apart in both pools. No card moved for them.
     key: 'air-canada-727-80',
-    file: '/logos/advertisements/retro-airlines/ACLOGO-1980-2.svg',
+    file: '/logos/past/air-canada/ACLOGO-1980-2.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-727-ac80.png',
     airports: '*CA'
@@ -69529,8 +73022,9 @@ var HERITAGE_MARKS = [
     // wing with no winglets and five main deck doors a side.
     //
     // Between the 727 and the 1980 DC-8 on purpose (the 1965 DC-8 came before it until 2026-11-15), six cards after the Dream livery card and seven before the 1980 livery card, across the wrap, at the Atlantic airports, and five and six at every other Canadian airport: the three cards of fin 305 come 6, 6 and 7 apart in the Atlantic pool of nineteen and 6, 5 and 6 apart in the pool of seventeen at every other Canadian airport, the most even both pools allow at once (6, 6 and 6 and 6, 5 and 5 until the 1987 727 came last in the set, 2026-11-15). Counted with the Canadian Airlines DC-10, nine of the nineteen Atlantic cards are widebodies, so they can come every other card, and they do, with no back-to-back pair; nine of seventeen elsewhere make one pair at least, and there is one (see the Canadian Airlines card). This card is not in it, and the DC-9, DC-8, 767 and TriStar spacing holds.
+    // 2026-11-29 — seven cards after the Dream livery card and seven before the 1980 livery card at the Atlantic airports, six and six elsewhere: fin 305 comes 7, 7 and 7 apart in the pool of twenty-one and 6, 6 and 6 in the pool of eighteen, an even third of each, and with the Canadian 737 in the pool of eighteen no widebody pair is left in either.
     key: 'air-canada-747-305-93',
-    file: '/logos/advertisements/retro-airlines/AC-1993-LOGO.svg',
+    file: '/logos/past/air-canada/AC-1993-LOGO.svg',
     name: 'Air Canada',
     type: 'Boeing 747-133',
     aircraft: '/aircraft/heritage/air-canada-747-305-ac93.png',
@@ -69569,7 +73063,7 @@ var HERITAGE_MARKS = [
     // Apart from the 1965 DC-8 in the rotation on purpose, as the two 767s
     // and the two TriStars are.
     key: 'air-canada-dc8-80',
-    file: '/logos/advertisements/retro-airlines/ACLOGO-1980-2.svg',
+    file: '/logos/past/air-canada/ACLOGO-1980-2.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-dc8-ac80.png',
     airports: '*CA'
@@ -69596,7 +73090,7 @@ var HERITAGE_MARKS = [
     // Late in the set on purpose: the rotation runs in this order, so the
     // two 767s are never back to back.
     key: 'air-canada-767-87',
-    file: '/logos/advertisements/retro-airlines/AC-1987-LOGO.svg',
+    file: '/logos/past/air-canada/AC-1987-LOGO.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-767-ac87.png',
     credit: true,
@@ -69664,6 +73158,9 @@ var HERITAGE_MARKS = [
     // 1980 one), so no two DC-9s come up close together. Each across-the-wrap
     // and 1980 figure is one more than before 2026-11-15, when the 1987 727
     // came last in the set.
+    // 2026-11-29 — at the Atlantic airports six from the 1987 DC-9 and ten
+    // from the 1980 one since the Air Nova timetable came in; elsewhere as
+    // above.
     key: 'air-canada-dc9-2017',
     file: '/logos/airlines/canadian/air-canada.svg',
     name: 'Air Canada',
@@ -69773,7 +73270,7 @@ var HERITAGE_MARKS = [
     // not avoid; the 1987 727 now comes after it in both pools and parts that
     // pair (see the 1987 727 card and the Canadian Airlines card).
     key: 'air-canada-l1011-93',
-    file: '/logos/advertisements/retro-airlines/AC-1993-LOGO.svg',
+    file: '/logos/past/air-canada/AC-1993-LOGO.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-l1011-ac93.png',
     airports: '*CA'
@@ -69877,8 +73374,13 @@ var HERITAGE_MARKS = [
     // place breaks the fin 305 spacing, adds a widebody pair or puts it
     // beside another 1987 card or the other 727, unless a card moves. The
     // DC-9, DC-8, 767 and TriStar spacing holds.
+    // 2026-11-29 — with the Air Nova timetable and the Canadian 737 the pools
+    // are twenty-one and eighteen cards, nine widebodies in each and no
+    // back-to-back pair in either; the nearest 1987 cards are still three away
+    // at the Atlantic airports and two elsewhere, the two 727s still six apart,
+    // and the three cards of fin 305 come 7, 7 and 7 and 6, 6 and 6 apart.
     key: 'air-canada-727-87',
-    file: '/logos/advertisements/retro-airlines/AC-1987-LOGO.svg',
+    file: '/logos/past/air-canada/AC-1987-LOGO.svg',
     name: 'Air Canada',
     aircraft: '/aircraft/heritage/air-canada-727-ac87.png',
     airports: '*CA'
@@ -70090,8 +73592,17 @@ function _renderHeritageCard(el) {
     // is bounded by something that looks like air instead of running over a
     // printed card.
     var acSrc = mark.aircraft || ('/aircraft/heritage/' + mark.key + '.png');
-    var html =
-      '<div class="hcard-wrap' + (_credit.length ? ' hcard-credited' : '') + '">'
+    // 2026-11-29 — A CARD THAT NAMES A POSTER SHOWS IT IN THE WINDOW, IN PLACE OF
+    // THE SKY: a retro item, the 1987 Air Nova timetable cover. The scene is built
+    // first. With mark.poster it is the picture in a frame of its own, with an
+    // empty alt (the caption under it says what it is), and its onerror marks
+    // the card and takes the frame away, as the aeroplane does. Without one it
+    // is the sky below, as it always was; a poster card never asks for an
+    // aeroplane picture and never starts the clip.
+    var scene = mark.poster
+      ? '<div class="hcard-poster" aria-hidden="true"><img class="hcard-poster-img" src="' + esc(mark.poster) + '" alt=""'
+        + ' onerror="this.closest(\'.hcard-wrap\').classList.add(\'hcard-noplane\');this.parentNode.remove();"></div>'
+      : ''
       // The five layers of the gate aircraft scene, in its order: the sky plate
       // (::before), the cartoon fast band, the cumulus, the aeroplane, then the
       // front band with the rush streaks riding on it (::after). The last two
@@ -70106,7 +73617,7 @@ function _renderHeritageCard(el) {
       // sky. The stage is sized in shelf pixels (1em = one shelf pixel, from the sky's height), so
       // every layer keeps the shelf's proportions and speeds at the card's larger size.
       +     '<video class="hcard-skyclip" autoplay muted loop playsinline preload="auto"'
-      +       ' poster="/textures/gate-sky-model.jpg?v=24170" src="/textures/gate-sky-shelf.mp4?v=24170"'
+      +       ' poster="/textures/gate-sky-model.jpg?v=24215" src="/textures/gate-sky-shelf.mp4?v=24215"'
       +       ' onloadedmetadata="try{var p=(window._skyPace?window._skyPace():1);this.playbackRate=p;this.currentTime=(Date.now()/1000*p)%15}catch(e){}"></video>'
       +     '<div class="hcard-stage">'
       +       '<i class="hcard-l-mid"></i><i class="hcard-l-back"></i>'
@@ -70114,16 +73625,22 @@ function _renderHeritageCard(el) {
       +         ' onerror="this.closest(\'.hcard-wrap\').classList.add(\'hcard-noplane\');this.remove();"></div>'
       +       '<i class="hcard-l-front"></i>'
       +     '</div>'
-      +   '</div>'
+      +   '</div>';
+    var html =
+      '<div class="hcard-wrap' + (_credit.length ? ' hcard-credited' : '') + '">'
+      + scene
       +   '<div class="hcard-kicker">' + kicker + '</div>'
       +   '<div class="hcard-plate">'
       +     '<img class="hcard-mark" src="' + esc(mark.file) + '" alt="' + esc(mark.name) + '">'
       +   '</div>'
       // The endorsement, smaller and beneath — the relationship it actually
       // had, not a second carrier given equal billing.
+      // 2026-11-29 — named by its own record (endorsementName: Canadian Partner
+      // under Air Atlantic, Air Canada Connector under Air Nova), as the mark
+      // is named by mark.name; it read Canadian Partner under every card.
       +   (mark.endorsement
             ? '<div class="hcard-endorse"><img src="' + esc(mark.endorsement)
-              + '" alt="Canadian Partner"></div>'
+              + '" alt="' + esc(mark.endorsementName) + '"></div>'
             : '')
       // NO name line. Every mark in this set is a WORDMARK — it already
       // says 'Air Atlantic' or 'Canadian Airlines' in the carrier's own
@@ -70295,6 +73812,24 @@ function _wxEndEntrance(root) {
 // can carry the intro only on the paint that will actually play it. A
 // re-render inside the same visit (a re-tint, a strips swap, a gate rebuild)
 // answers false and the titles are simply not emitted.
+// 2026-11-25 — A CLIP OFF THE PAGE STAYS STILL.
+// Taking a video out of the page pauses it: the browser does that. A play()
+// after that runs it for good. Nobody can see it, and while it plays the
+// browser may not drop it, its decoder, or the whole gate screen it still hangs
+// in. The loops below are started by a timer, so a card that was replaced or
+// turned away inside its first 3.8 seconds left up to three of them running on
+// every such visit: after 15 hours one board was decoding about twenty, which
+// was more than half of the processor work of the machine it runs on. Every
+// play() of the weather card goes through here.
+function _wxPlayLive(v) {
+  try {
+    if (!v || !v.isConnected) return false;
+    var p = v.play();
+    if (p && typeof p.catch === 'function') p.catch(function () {});
+    return true;
+  } catch (e) { return false; }
+}
+
 // v23786 — ONE VIDEO DECODES AT A TIME.
 // The title's backdrop and the scene are both 1920x1080. Playing them
 // together was two simultaneous decodes on top of fifteen animating layers,
@@ -70316,8 +73851,7 @@ function _wxHoldSceneForIntro(wrap, elapsedMs) {
     // `elapsedMs` is how far into the film a carried rebuild already is, so
     // the loops are released at the same moment they would have been.
     setTimeout(function () {
-      try { vid.play(); } catch (e) {}
-      for (var vq = 1; vq < vids.length; vq++) { try { vids[vq].play(); } catch (eVq) {} }
+      for (var vq = 0; vq < vids.length; vq++) _wxPlayLive(vids[vq]);
     }, Math.max(0, Math.round(3800 * _wxSpeed() - (elapsedMs || 0))));
   } catch (e) {}
 }
@@ -70362,7 +73896,7 @@ function _wxCarryEntrance(wrap) {
           var rate = _WX_INTRO_BG_SPAN / (introMs / 1000);
           bg.playbackRate = rate;
           try { bg.currentTime = el * rate; } catch (eT) {}
-          try { bg.play(); } catch (eP) {}
+          _wxPlayLive(bg);
           if (window._wxIntroBgTimer) { try { clearTimeout(window._wxIntroBgTimer); } catch (eK) {} }
           window._wxIntroBgTimer = setTimeout(function () {
             window._wxIntroBgTimer = null;
@@ -70394,13 +73928,13 @@ function _wxResumeMedia(wrap) {
     var bg = wrap.querySelector(':scope > .wxc-intro > video.wxc-intro-bg');
     if (bg && live && el < introS) {
       try { bg.currentTime = el * (_WX_INTRO_BG_SPAN / introS); } catch (eT) {}
-      try { bg.play(); } catch (eP) {}
+      _wxPlayLive(bg);
     }
     var one = wrap.classList && wrap.classList.contains('wxc-one');
     var loopsOn = one || (live && el >= 3.8 * sp && el < 19.7 * sp);
     if (loopsOn) {
       var vids = wrap.querySelectorAll(':scope > video.wxc-vid');
-      for (var i = 0; i < vids.length; i++) { try { vids[i].play(); } catch (eV) {} }
+      for (var i = 0; i < vids.length; i++) _wxPlayLive(vids[i]);
     }
   } catch (e) {}
 }
@@ -70652,7 +74186,7 @@ function _wxArmEntrance(wrap) {
         // be the one the last title used. Rewind before playing or the
         // backdrop opens partway through — past the clean stretch.
         try { _bg.currentTime = 0; } catch (eT) {}
-        try { _bg.play(); } catch (eP) {}
+        _wxPlayLive(_bg);
         // Stop it when it stops being SEEN, which is the end of the title at
         // six seconds — not the end of the entrance at eighteen. The overlay
         // is transparent from then on but stays in the layout, so without
@@ -70967,7 +74501,7 @@ function _renderWxCard(el) {
     var wx = TOMORROW_WX[dest], cur = wx.current;
     if (typeof cur.temp !== 'number') return false;
     var city = '';
-    try { city = (typeof CITY !== 'undefined' && CITY[dest]) || (AP[dest] && AP[dest].city) || (typeof _placeNameAm === 'function' && _placeNameAm(dest, 'en')) || dest; } catch (e) { city = dest; }
+    try { city = (typeof CITY !== 'undefined' && CITY[dest]) || (AP[dest] && AP[dest].city) || (typeof _placeName === 'function' && _placeName(dest, 'en')) || dest; } catch (e) { city = dest; }
     if (typeof tc === 'function') { try { city = tc(city); } catch (e2) {} }
     var night = false;
     try { night = !!_wxNightAt(dest); } catch (e3) {}
@@ -71648,7 +75182,8 @@ function _renderWxCard(el) {
     //
     // It costs nothing while off screen: the slide rotation replaces this
     // element's innerHTML when it moves to the next slide (:38247, :38303),
-    // which destroys the <video> and stops the decode. The card is up 24s of a
+    // which pauses the <video> and stops the decode (as long as nothing starts
+    // it again off the page: _wxPlayLive). The card is up 24s of a
     // 132s cycle, so this decodes about 18% of the time and needs no separate
     // pause-on-hidden wiring.
     //
@@ -71735,7 +75270,7 @@ function _renderWxCard(el) {
     try {
       var _apS = _wxOrig || dest, _tzS = (AP[_apS] || {}).tz;
       var _mo = Number(new Date().toLocaleDateString('en-US', _tzS ? { timeZone: _tzS, month: 'numeric' } : { month: 'numeric' })); // i18n-ok: code
-      var _cS = (typeof COORDS !== 'undefined' && COORDS[_apS]) || null;
+      var _cS = _placeLatLon(_apS);
       if (_mo >= 1 && _mo <= 12) _wxSceneMonth = (_cS && _cS[0] < 0) ? ((_mo + 5) % 12) + 1 : _mo;
     } catch (eMo) { _wxSceneMonth = 0; }
     var _wxTakes = _wxSceneTakesFor(_wxSlots, _wxSceneMonth);
@@ -72138,6 +75673,7 @@ function _bigMapClone(org,dst,prog,waitAt,note){var _p0=(typeof prog==='number'&
     else _gateDrawEmptyStand(window._bigCraftMap, _bcSpot, _bcThC, note);
   } else {
     window._bigCraftMap.setView(center, zoom, { animate: false });
+    try { _gateCamRest(window._bigCraftMap); } catch (eCR) {}   // v24181 — the camera is this view now
     if(_gateMapShowOverlay('route')){ arc=_gcAddArc(window._bigCraftMap,o,d,{vertices:100,color:'#60a5fa',weight:3,opacity:0.6,dashArray:'8,6',noClip:true}); }
   }
   // No pin where the map stands (see initGateMap); the far end keeps its pin.
@@ -72161,6 +75697,7 @@ function _bigMapClone(org,dst,prog,waitAt,note){var _p0=(typeof prog==='number'&
       // field, plane sliding out of the corner).
       if (p >= 0.12 && p < 0.995) {
         window._bigCraftMap.setView(planePos, zoom);
+        try { _gateCamRest(window._bigCraftMap); } catch (eCR) {}   // v24181 — the camera is this view now
       }
   }_bigMapSettle(o,d,p,500);}
 
@@ -72219,24 +75756,24 @@ function _bigMapCloneLive(org,dst,planeLat,planeLng,fixAt){
       // standing, 16 taxiing), and this path keeps the map's zoom, so without
       // this the climb-out was flown at stand zoom with the aeroplane drawn at
       // its real size (see the zoom hold in initGateMapLive).
+      // v24181 — and not to the raw fix: the zoom is asked of the glide, as on
+      // the small map, and the camera follows the aeroplane as it is drawn.
       try {
         var _bcZ = window._bigCraftMap.getZoom();
         var _bcAirZ = (typeof _bcZ === 'number' && _bcZ > 15) ? 15 : _bcZ;
-        // v24095 — in the camera's world copy, as on the small map.
-        var _bcCamFix = [planeLat, _lngNear(planeLng, window._bigCraftMap.getCenter().lng)];
-        var _bcpt = window._bigCraftMap.latLngToContainerPoint(_bcCamFix);
-        var _bcsz = window._bigCraftMap.getSize();
-        if (_bcpt.x < 0 || _bcpt.y < 0 || _bcpt.x > _bcsz.x || _bcpt.y > _bcsz.y || _bcAirZ !== _bcZ) {
-          window._bigCraftMap.flyTo(_bcCamFix, _bcAirZ, { duration: 1.6 });
-        }
+        window._bigCraftMap._fidsWantZoom = (_bcAirZ !== _bcZ) ? _bcAirZ : null;
       } catch (eBC1) {}
       var _bcIpSpd = (_gateMapFixSpd(planeLat, planeLng) !== null) ? _gateMapFixSpd(planeLat, planeLng)
         : (window._gateInboundLivePos && typeof window._gateInboundLivePos.speed === 'number') ? window._gateInboundLivePos.speed
         : (window._gateMapFix && typeof window._gateMapFix.speed === 'number') ? window._gateMapFix.speed
         : (typeof _gateGlide !== 'undefined' && _gateGlide.lastSpd > 0 && (Date.now() - (_gateGlide.lastSpdAt || 0)) < 300000) ? _gateGlide.lastSpd
         : 0;
+      // (another arrival this door follows: its own speed, _gateVisitSpd)
+      var _bcIpV = (typeof _gateVisitSpd === 'function') ? _gateVisitSpd(planeLat, planeLng) : null;
+      if (_bcIpV !== null) _bcIpSpd = _bcIpV;
       try { console.log('[BIGMAP] in-place re-anchor @', planeLat.toFixed(3) + ',' + planeLng.toFixed(3), 'glideKts', _bcIpSpd); } catch (eBC2) {}
       _startGateMapGlide(window._bigCraftMap, o, d, planeLat, planeLng, _bmv.marker, _bmv.a1, _bmv.a2, _bcIpSpd, dst, fixAt);
+      try { _gateCamWantNow(window._bigCraftMap, _bmv.marker); } catch (eBW) {}
       setTimeout(function(){ if (window._bigCraftMap) window._bigCraftMap.invalidateSize(); }, 500);
       return;
     }
@@ -72327,6 +75864,9 @@ function _bigMapCloneLive(org,dst,planeLat,planeLng,fixAt){
       : (typeof _gateGlide !== 'undefined' && _gateGlide.lastSpd > 0 &&
          (Date.now() - (_gateGlide.lastSpdAt || 0)) < 300000) ? _gateGlide.lastSpd
       : 0;
+    // (another arrival this door follows: its own speed, _gateVisitSpd)
+    var _bcGlV = (!_bcParked && typeof _gateVisitSpd === 'function') ? _gateVisitSpd(planeLat, planeLng) : null;
+    if (_bcGlV !== null) _bcGlSpd = _bcGlV;
     if (_bcGndHere) _bcGlSpd = 0;   // v23916 — landed here: no dead reckoning
     // v23099 — call even at speed 0: the engine now JOINS a running same-leg
     // glide as a second view (the two surfaces resolve speed from different
@@ -72455,8 +75995,7 @@ setInterval(function () {
   try {
     var iata = String(((document.getElementById('apSel') || {}).value || '')).toUpperCase();
     if (!iata) return;
-    var cfg = (window.FIDS_CUSTOMIZE && window.FIDS_CUSTOMIZE.load) ? window.FIDS_CUSTOMIZE.load(iata) : null;
-    var dn = cfg && cfg.dayNight;
+    var dn = fidsDayNight(iata);   // v24200 — as applyAirportConfigToBoard reads it
     if (!dn || !dn.enabled) return;
     var key = iata + ':' + _fidsDayNightPeriod(dn, iata);
     if (window._fidsLastDnKey === key) return; // no boundary crossed

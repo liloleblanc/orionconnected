@@ -32,9 +32,19 @@
       .forEach(k => localStorage.removeItem(k));
   } catch (e) {}
 
+  // v24200 — where logos load from is an editor setting: changing it needs a
+  // signed-in admin or operator (fidsCanEdit in fids-core.js; a viewer is
+  // read-only), and a signed-out screen follows only a host an editor saved
+  // (fidsDeviceValue). Otherwise this site.
+  function canEdit() {
+    try { return typeof window.fidsCanEdit === 'function' && window.fidsCanEdit() === true; } catch (e) { return false; }
+  }
+  function stored(key) {
+    try { return (typeof window.fidsDeviceValue === 'function') ? window.fidsDeviceValue(key) : null; } catch (e) { return null; }
+  }
   function base() {
     try {
-      var b = (localStorage.getItem('fids_media_base') || '').trim();
+      var b = (stored('fids_media_base') || '').trim();
       if (!b) return '';
       b = b.replace(/\/+$/, '');
       // A scheme-less value ("fids.orionconnected.com") used to be prepended
@@ -48,7 +58,7 @@
     } catch (e) { return ''; }
   }
   function isFlat() {
-    try { return localStorage.getItem('fids_media_flat') === '1'; } catch (e) { return false; }
+    try { return stored('fids_media_flat') === '1'; } catch (e) { return false; }
   }
   function basenameOf(p) {
     var clean = String(p).split('?')[0].split('#')[0].replace(/\/+$/, '');
@@ -85,17 +95,19 @@
     get: base,
     flat: isFlat,
     set: function (url) {
+      if (!canEdit()) return;
       try {
         var v = (url || '').trim().replace(/\/+$/, '');
-        if (v) localStorage.setItem('fids_media_base', v);
-        else localStorage.removeItem('fids_media_base');
+        if (v) { localStorage.setItem('fids_media_base', v); window.fidsDeviceMark('fids_media_base'); }
+        else { localStorage.removeItem('fids_media_base'); window.fidsDeviceUnmark('fids_media_base'); }
       } catch (e) {}
       try { if (typeof requestGateRebuild === 'function') requestGateRebuild(); } catch (e) {}
     },
     setFlat: function (on) {
+      if (!canEdit()) return;
       try {
-        if (on) localStorage.setItem('fids_media_flat', '1');
-        else localStorage.removeItem('fids_media_flat');
+        if (on) { localStorage.setItem('fids_media_flat', '1'); window.fidsDeviceMark('fids_media_flat'); }
+        else { localStorage.removeItem('fids_media_flat'); window.fidsDeviceUnmark('fids_media_flat'); }
       } catch (e) {}
       try { if (typeof requestGateRebuild === 'function') requestGateRebuild(); } catch (e) {}
     },

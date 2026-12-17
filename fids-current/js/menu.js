@@ -25,6 +25,11 @@
     container.innerHTML = html;
     // Insert before first child so the menu trigger/sidebar wrap the board
     document.body.insertBefore(container, document.body.firstChild);
+    // v24200 (review) — the words a visitor reads in it (Board, Search) from
+    // the store, in the lead language of the board, as the boards fill their
+    // own markup at load (BoardStrings.applyStatic); a change of the languages
+    // paints them again with the rest of the page (BoardStrings.langsChanged)
+    try { if (typeof BoardStrings !== 'undefined' && BoardStrings.applyStatic) BoardStrings.applyStatic(container); } catch (e) {}
     // Initialize after insertion — menu elements now exist
     if (typeof _syncMenu === 'function') _syncMenu();
     if (typeof smRenderPresets === 'function') smRenderPresets();
@@ -120,14 +125,18 @@ function _ddRender() {
     // v23998 — the time it was DOCKED (dockedAt), not the time the block began
     // (since), which is 30 minutes earlier; an older worker without dockedAt
     // is read the same way.
+    // v24217 — an outage docks too (after 3 hours, when the last good list
+    // has run out), and says so: "feed down", not "feed blocked".
+    var down = info.state === 'error';
     var dockedIso = info.dockedAt
-      || (Date.parse(info.since || '') ? new Date(Date.parse(info.since) + 30 * 60000).toISOString() : '');
+      || (Date.parse(info.since || '') ? new Date(Date.parse(info.since) + (down ? 3 * 3600000 : 30 * 60000)).toISOString() : '');
     var since = _ddHhmm(dockedIso);
-    return '<span title="Docked automatically: this airport\'s own feed has been blocked for 30 minutes or more. '
+    return '<span title="Docked automatically: this airport\'s own feed has been '
+         + (down ? 'down for 3 hours or more' : 'blocked for 30 minutes or more') + '. '
          + 'It is re-checked every 10 minutes and undocks itself after two good answers." '
          + 'style="display:inline-flex;align-items:center;gap:6px;background:#1f2933;border:1px dashed #6b7280;'
          + 'border-radius:12px;padding:3px 10px;font-size:12px;color:#e5e7eb;letter-spacing:.5px;">' + c
-         + '<span style="color:#9ca3af;letter-spacing:0;">auto-docked' + (since ? ' since ' + since : '') + ' — feed blocked</span></span>';
+         + '<span style="color:#9ca3af;letter-spacing:0;">auto-docked' + (since ? ' since ' + since : '') + ' — feed ' + (down ? 'down' : 'blocked') + '</span></span>';
   }).join('');
   html += Object.keys(_ddWatch || {}).map(function (c) {
     c = _ddCodeSafe(c);
@@ -1061,6 +1070,7 @@ function _fidsDetachModal(modal) {
 function openOverlayMenu() {
   var m = document.getElementById('overlayMenu');
   if (!m) return;
+  if (!_acGetToken()) return;   // v24200 — the console is for signed-in staff only
   _smInitTheme();
   m.classList.add('open');
   document.body.classList.add('sidebar-open');
@@ -1087,12 +1097,38 @@ function closeOverlayMenu() {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // SYNC MENU STATE WITH BOARD
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function _syncMenu() {
-  // Display type pills
-  ['main','gate','baggage'].forEach(function(t) {
+// v24200 (review) — the display-type pills and the console label of the
+// screen type, staff controls: painted here, for _syncMenu and for
+// changeScreenType (fids-core.js) when the type changes
+function _menuSyncDisplay(val) {
+  ['main','gate','baggage','traffic'].forEach(function(t) {
     var btn = document.getElementById('smDisplay_' + t);
-    if (btn) btn.classList.toggle('active', (typeof screenType !== 'undefined' ? screenType : 'main') === t);
+    if (btn) btn.classList.toggle('active', val === t);
   });
+  // The air traffic screen (traffic.html) is offered only at an airport that
+  // has one (window.FIDS_TRAFFIC_AIRPORTS, fids-core.js): its pill here and
+  // its button on the visitor bar (menubar.js).
+  var tAp = String((document.getElementById('apSel') || {}).value || '').toUpperCase();
+  var tHas = !!(window.FIDS_TRAFFIC_AIRPORTS || {})[tAp];
+  ['smDisplay_traffic', 'mbarTraffic'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.style.display = tHas ? '' : 'none';
+  });
+  var dLabel = document.getElementById('menuDisplayLabel');
+  if (dLabel) {
+    if (val === 'traffic') {
+      var tWord = '';
+      try { tWord = BoardStrings.bs('trafficTitle', BoardStrings.bootLangs()[0] || 'en'); } catch (e) {}
+      dLabel.textContent = String(tWord || '').toUpperCase();
+    } else {
+      dLabel.textContent = ({ main: 'FIDS', gate: 'GIDS', baggage: 'BIDS' })[val] || 'FIDS';
+    }
+  }
+}
+
+function _syncMenu() {
+  // Display type pills (and the console label)
+  _menuSyncDisplay(typeof screenType !== 'undefined' ? screenType : 'main');
 
   // Sub-screen selector
   var sub = document.getElementById('menuSubScreen');
@@ -1132,13 +1168,6 @@ function _syncMenu() {
 
   var dot = document.getElementById('menuDot');
   if (dot) dot.style.background = (typeof LIVE_MODE !== 'undefined' && LIVE_MODE) ? '#10b981' : '#eab308';
-
-  // Display label
-  var dLabel = document.getElementById('menuDisplayLabel');
-  if (dLabel) {
-    var labels = {main:'FIDS', gate:'GIDS', baggage:'BIDS'};
-    dLabel.textContent = labels[typeof screenType !== 'undefined' ? screenType : 'main'] || 'FIDS';
-  }
 
   // Header badge
   var badge = document.getElementById('menuBadge');
@@ -1182,9 +1211,14 @@ function _menuHostAirport() {
 
 function menuChangeDisplay(type) {
   var currentPage = window.location.pathname.split('/').pop().replace('.html','');
-  var targetMap = { main: 'fids', gate: 'gids', baggage: 'bids' };
+  var targetMap = { main: 'fids', gate: 'gids', baggage: 'bids', traffic: 'traffic' };
   var target = targetMap[type] || 'fids';
 
+  // the air traffic screen is a page of its own, with no screen type to switch to here
+  if (currentPage === 'traffic' && target === 'traffic') {
+    closeOverlayMenu();
+    return;
+  }
   if (currentPage === target) {
     var sel = document.getElementById('screenTypeSel');
     if (sel) sel.value = type;
@@ -1334,6 +1368,11 @@ function _menuOption(value, label) {
   o.textContent = label;
   return o;
 }
+// v24200 (review) — the first entry of a Show only list, or one terminal
+function _menuFilterWord(kind, value) {
+  try { if (typeof fidsBarFilterWord === 'function') return fidsBarFilterWord(kind, value); } catch (e) {}
+  return value ? String(value) : '—';
+}
 function _menuFillScreenFilters() {
   var terms = [], airs = {};
   try {
@@ -1353,11 +1392,14 @@ function _menuFillScreenFilters() {
     var tCur = (typeof filterTerminal !== 'undefined' ? filterTerminal : '')
       .toString().toUpperCase().replace(/^T/, '');
     tSel.textContent = '';
-    tSel.appendChild(_menuOption('', 'All terminals'));
-    terms.forEach(function (t) { tSel.appendChild(_menuOption(t, 'Terminal ' + t)); });
+    // v24200 (review) — a visitor reads these: store words in the lead
+    // language of the board (fidsBarFilterWord in fids-core.js)
+    if (typeof _menuBarLangOn === 'function') _menuBarLangOn(tSel);
+    tSel.appendChild(_menuOption('', _menuFilterWord('terminal', '')));
+    terms.forEach(function (t) { tSel.appendChild(_menuOption(t, _menuFilterWord('terminal', t))); });
     // A terminal filter set from a URL for an airport whose board has no
     // terminal column would vanish from the list and silently reset — keep it.
-    if (tCur && terms.indexOf(tCur) === -1) tSel.appendChild(_menuOption(tCur, 'Terminal ' + tCur));
+    if (tCur && terms.indexOf(tCur) === -1) tSel.appendChild(_menuOption(tCur, _menuFilterWord('terminal', tCur)));
     tSel.value = tCur;
     tSel.parentElement.style.display = (terms.length || tCur) ? '' : 'none';
   }
@@ -1367,7 +1409,9 @@ function _menuFillScreenFilters() {
     var aCur = (typeof filterAirline !== 'undefined' ? filterAirline : '').toString().toUpperCase();
     var codes = Object.keys(airs).sort(function (x, y) { return airs[x].localeCompare(airs[y]); });
     aSel.textContent = '';
-    aSel.appendChild(_menuOption('', 'All airlines'));
+    var _anyAir = _menuOption('', _menuFilterWord('airline'));
+    if (typeof _menuBarLangOn === 'function') _menuBarLangOn(_anyAir);
+    aSel.appendChild(_anyAir);
     codes.forEach(function (c) { aSel.appendChild(_menuOption(c, airs[c])); });
     if (aCur && codes.indexOf(aCur) === -1) aSel.appendChild(_menuOption(aCur, aCur));
     aSel.value = aCur;
@@ -1428,10 +1472,41 @@ function menuGoToPicker() {
   window.location.href = 'picker.html';
 }
 
+// v24200 — LOGOUT ENDS THE SESSION, IN BOTH STORES, AND THIS SCREEN STAYS UP.
+// It cleared sessionStorage only, while the token reader looks at the durable
+// localStorage copy first, so the next load was signed in again for up to
+// 24 hours. fidsSignOut (fids-core.js) clears the four keys clearToken in
+// auth.js clears; the page then reloads as itself, signed out, without the
+// login or live words in its address that would open the login dialog again.
 function menuLogout() {
-  closeOverlayMenu();
-  sessionStorage.clear();
-  window.location.href = 'index.html';
+  try { closeOverlayMenu(); } catch (e) {}
+  if (typeof fidsSignOut === 'function') {
+    fidsSignOut();
+  } else {
+    try { localStorage.removeItem('fids_token'); localStorage.removeItem('fids_user'); } catch (e) {}
+    try { sessionStorage.removeItem('fids_token'); sessionStorage.removeItem('fids_user'); } catch (e) {}
+  }
+  try { sessionStorage.removeItem('fids_mode'); } catch (e) {}
+  _menuReloadSignedOut();
+}
+function _menuReloadSignedOut() {
+  var here = String(window.location.href);
+  var next = here;
+  try {
+    var u = new URL(here);
+    u.searchParams.delete('login');
+    u.searchParams.delete('live');
+    if (u.hash === '#login' || u.hash === '#live') u.hash = '';
+    next = u.toString();
+  } catch (e) {}
+  if (next === here) { window.location.reload(); return; }
+  // One navigation, and nothing after it. The new address has no fragment,
+  // so replace() loads the page again even when only #login or #live was
+  // taken off (only an address that keeps a fragment moves within the page).
+  // A reload() called after it went to the old address, #login still on it,
+  // and cancelled the replace: the screen came back signed out with the
+  // login dialog open.
+  window.location.replace(next);
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -1518,6 +1593,9 @@ function smRenderPresets() {
 }
 
 function smActivatePreset(id, _bootRestore) {
+  // v24200 — picking a preset is a menu action: staff only (the boot replay
+  // below is gated by its own caller).
+  if (!_bootRestore && !_acGetToken()) return;
   // A pinned URL theme (kiosk/stream, e.g. ?theme=mist) is authoritative. Do
   // NOT let a saved custom preset override it by injecting the #dynamicTheme
   // block (body{background:…!important}) — that leak forced the BAGGAGE screen
@@ -1588,14 +1666,14 @@ function smActivatePreset(id, _bootRestore) {
       // #fidsTable tbody tr:nth-child(even) which set the row colors when no
       // theme attribute matches. Without this, custom row colors are silently
       // overridden by whatever theme attribute is on body.
-      'body[data-fids-theme="custom"] #fidsTable tbody tr:nth-child(odd),' +
-      'tbody tr:nth-child(odd) { background: ' + rowOdd + ' !important; }' +
-      'body[data-fids-theme="custom"] #fidsTable tbody tr:nth-child(even),' +
-      'tbody tr:nth-child(even) { background: ' + rowEven + ' !important; }' +
-      'body[data-fids-theme="custom"] #fidsTable .td-date,' +
-      'body[data-fids-theme="custom"] #fidsTable .td-time,' +
-      'body[data-fids-theme="custom"] #fidsTable .td-dest,' +
-      'body[data-fids-theme="custom"] #fidsTable .td-flight,' +
+      'body[data-fids-theme="custom"] #fidsTable tbody tr' + _cuNsF + ':nth-child(odd),' +
+      'tbody tr' + _cuNsF + ':nth-child(odd) { background: ' + rowOdd + ' !important; }' +
+      'body[data-fids-theme="custom"] #fidsTable tbody tr' + _cuNsF + ':nth-child(even),' +
+      'tbody tr' + _cuNsF + ':nth-child(even) { background: ' + rowEven + ' !important; }' +
+      'body[data-fids-theme="custom"] #fidsTable tr' + _cuNsF + ' .td-date,' +
+      'body[data-fids-theme="custom"] #fidsTable tr' + _cuNsF + ' .td-time,' +
+      'body[data-fids-theme="custom"] #fidsTable tr' + _cuNsF + ' .td-dest,' +
+      'body[data-fids-theme="custom"] #fidsTable tr' + _cuNsF + ' .td-flight,' +
       '.td-date, .td-time, .td-dest, .td-flight { color: ' + rowText + ' !important; }' +
       '.logo-fallback { color: ' + rowText + ' !important; }' +
       '.wx-temp { color: ' + rowMuted + ' !important; }' +
@@ -1696,7 +1774,10 @@ function smActivatePreset(id, _bootRestore) {
       };
     }
     _cuSave(_gpPrefs);
-    _cuCloudPush(_acCurrentCode(), _gpPrefs);
+    // v24200 — the airport is sent the look this pick chose and nothing else
+    // this device holds (see cuApplyAndSave).
+    _cuCloudPush(_acCurrentCode(), preset.builtin ? { theme: _gpPrefs.theme }
+      : { theme: 'custom', themePresetId: id, customColors: _gpPrefs.customColors });
   } catch (e) {}
 }
 
@@ -1853,7 +1934,8 @@ function smDeletePresetById(id) {
       var _cc = JSON.parse(localStorage.getItem(_ck) || '{}');
       if (_cc && _cc.font) _modernFont = true;
     } catch (e2) {}
-    if (savedFont && !_modernFont) {
+    // v24200 — a setting of this browser: it applies for signed-in staff only.
+    if (savedFont && !_modernFont && _acGetToken()) {
       setTimeout(function() {
         var sel = document.getElementById('menuFontSelect');
         if (sel) sel.value = savedFont;
@@ -1865,6 +1947,9 @@ function smDeletePresetById(id) {
   setTimeout(function() {
     var activeId = _getActivePresetId();
     if (!activeId || activeId === 'gold') return;
+    // v24200 — the preset of this browser is replayed for signed-in staff
+    // only. On a signed-out screen the airport look is the look.
+    if (!_acGetToken()) return;
     var _replay = function () { smActivatePreset(activeId, true); };  // no cloud write
     // v23214 — the airport's CLOUD theme outranks this device's legacy
     // preset replay: when the airport config carries a theme choice,
@@ -1927,9 +2012,13 @@ function _getCurrentAirportCode() {
 }
 
 function menuSetAirportLogo(url) {
+  if (!_acCanEdit()) return;   // v24200 — editors only
   url = (url || '').trim();
   var code = _getCurrentAirportCode();
-  try { localStorage.setItem('fids_airport_logo_' + code, url); } catch(e) {}
+  try {
+    localStorage.setItem('fids_airport_logo_' + code, url);
+    if (typeof fidsDeviceMark === 'function') fidsDeviceMark('fids_airport_logo_' + code);
+  } catch(e) {}
   _applyAirportLogo(url);
 }
 
@@ -1967,7 +2056,8 @@ function _applyAirportLogo(url) {
 
 function _loadAirportLogoForCode(code) {
   try {
-    var url = localStorage.getItem('fids_airport_logo_' + code) || '';
+    // v24200 — on a signed-out screen, only a logo staff saved (fidsDeviceValue)
+    var url = ((typeof fidsDeviceValue === 'function') ? fidsDeviceValue('fids_airport_logo_' + code) : null) || '';
     var inp = document.getElementById('menuAirportLogo');
     if (inp) inp.value = url;
     _applyAirportLogo(url);
@@ -1998,42 +2088,34 @@ function _loadAirportLogoForCode(code) {
    Uses _acFetch() for admin-gated requests.
    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 
+// v24200 — THE ADMIN TABS FOLLOW THE SESSION TOKEN, ALL THE TIME.
+// Airport, Media and Users showed from browser state anyone can type
+// (sessionStorage fids_user.role, Auth.isAdmin, or a token payload read with
+// no expiry check), and were checked for eight seconds after load, then never
+// again. They follow fidsSignedInRole now (fids-core.js): the role named by a
+// valid, unexpired session token, checked whenever the session changes and
+// every two seconds. The worker still refuses every write but an admin one.
+function _menuIsAdmin() {
+  try { return typeof fidsSignedInRole === 'function' && fidsSignedInRole() === 'admin'; } catch (e) { return false; }
+}
+function _menuSyncAdminTabs() {
+  var admin = _menuIsAdmin();
+  ['smTabAirport', 'smTabMedia', 'smTabUsers', 'smSectionAdmin'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.style.display = admin ? '' : 'none';
+  });
+  // An admin tab left open when the session ends goes back to Display.
+  if (!admin) {
+    var open = document.querySelector('.sm-tab-content.active');
+    if (open && /^smTab_(airport|media|users)$/.test(open.id || '') && typeof window.smSwitchTab === 'function') window.smSwitchTab('display');
+  }
+  return admin;
+}
+
 (function setupAirportAdminTab() {
-  // Show the Airport tab only after auth init declares an admin user.
-  // We poll the Auth module briefly until it's ready, then sync.
-  // Fallback: if Auth module isn't loaded on this page, check sessionStorage
-  // directly — login info is stored there by auth.js on whichever page logged in.
-  var _adminTabSyncTimer = null;
-  function _isAdminFallback() {
-    // First try the Auth module (preferred, available on most pages)
-    try {
-      if (typeof Auth !== 'undefined' && Auth.isAdmin && Auth.isAdmin()) return true;
-    } catch (e) {}
-    // Fallback to direct sessionStorage check (works even when Auth module
-    // isn't loaded on this page — e.g. fids.html doesn't include auth.js)
-    try {
-      var rawUser = sessionStorage.getItem('fids_user');
-      if (rawUser) {
-        var user = JSON.parse(rawUser);
-        if (user && user.role === 'admin') return true;
-      }
-    } catch (e) {}
-    return false;
-  }
-  function _syncAirportTabVisibility() {
-    try {
-      var tab = document.getElementById('smTabAirport');
-      if (!tab) return;
-      var isAdmin = _isAdminFallback();
-      tab.style.display = isAdmin ? '' : 'none';
-      // v218.99.10 — sync the ADMIN section label visibility too
-      var adminLabel = document.getElementById('smSectionAdmin');
-      if (adminLabel) adminLabel.style.display = isAdmin ? '' : 'none';
-    } catch (e) {}
-  }
-  // Sync once now and a few times after, then settle.
-  _adminTabSyncTimer = setInterval(_syncAirportTabVisibility, 1000);
-  setTimeout(function() { clearInterval(_adminTabSyncTimer); _syncAirportTabVisibility(); }, 8000);
+  try { _menuSyncAdminTabs(); } catch (e) {}
+  try { window.addEventListener('fids-signed-in-change', function () { try { _menuSyncAdminTabs(); } catch (e) {} }); } catch (e) {}
+  setInterval(function () { try { _menuSyncAdminTabs(); } catch (e) {} }, 2000);
 
   // Hook into smSwitchTab so we refresh the panel state when user opens it.
   // We wrap the existing smSwitchTab without breaking it for the other tabs.
@@ -2139,18 +2221,7 @@ async function usDelete(username) {
 
 // Show the Users tab for admins; refresh it whenever it's opened.
 (function setupUsersAdminTab() {
-  function _usIsAdmin() {
-    try { if (typeof Auth !== 'undefined' && Auth.isAdmin && Auth.isAdmin()) return true; } catch (e) {}
-    try { var u = JSON.parse(sessionStorage.getItem('fids_user') || 'null'); if (u && u.role === 'admin') return true; } catch (e) {}
-    return false;
-  }
-  function _sync() {
-    var tab = document.getElementById('smTabUsers');
-    if (tab) tab.style.display = _usIsAdmin() ? '' : 'none';
-  }
-  var iv = setInterval(_sync, 1000);
-  setTimeout(function(){ clearInterval(iv); _sync(); }, 8000);
-  _sync();
+  // v24200 — shown and hidden with the other admin tabs (_menuSyncAdminTabs)
   var _orig = window.smSwitchTab;
   window.smSwitchTab = function(tabId) {
     if (typeof _orig === 'function') _orig(tabId);
@@ -2173,16 +2244,22 @@ function _acCurrentCode() {
 // ── Worker base URL — works without Auth module ──────────────────────
 var _AC_WORKER_URL = 'https://fids-proxy.n-leblanc1984.workers.dev';
 
-// ── Token getter — Auth module first, sessionStorage fallback ────────
+// ── Token getter ─────────────────────────────────────────────────────
+// v24200 — the one session helper (fidsSession in fids-core.js): the token of
+// a valid, unexpired session, or null. An expired or unreadable token is not
+// handed out, so every signed-in check of the menu (the cloud save, the
+// floor control, the console) agrees with what the boards show.
 function _acGetToken() {
   try {
-    if (typeof Auth !== 'undefined' && Auth.token) return Auth.token;
-  } catch (e) {}
-  try {
-    // durable copy first, per-tab mirror second (v23170)
-    return localStorage.getItem('fids_token') || sessionStorage.getItem('fids_token') || null;
+    if (typeof fidsSession === 'function') { var s = fidsSession(); return s ? s.token : null; }
   } catch (e) {}
   return null;
+}
+// v24200 — an editor: admin or operator (fidsCanEdit in fids-core.js). The
+// settings this browser keeps for visitors (logos, airline logos) are theirs
+// to change, never a read-only viewer.
+function _acCanEdit() {
+  try { return typeof fidsCanEdit === 'function' && fidsCanEdit() === true; } catch (e) { return false; }
 }
 
 // ── authFetch wrapper — works whether or not Auth module is loaded ───
@@ -2222,11 +2299,31 @@ async function _acFetch(url, opts) {
         _expired = !!(_p && _p.exp && (Date.now() / 1000) > _p.exp);
       }
     } catch (e) { _expired = true; }
+    // v24200 — THE WORKER SAYING THE TOKEN ITSELF IS NO GOOD ENDS IT TOO.
+    // The worker answers 'Invalid or expired token' only when the signature
+    // or the expiry of the token fails (fids-proxy.js, the /api gate): a new
+    // signing secret, or a clock on this screen that runs behind. The token
+    // looks good here and will never work again, and the board kept showing
+    // the menu while every write failed, saying the login was still active.
+    // Any other 401 (no header, another credential, a refusal of this one
+    // request) still leaves the session alone, as v23170 decided.
+    if (!_expired && token) {
+      try {
+        var _body = await res.clone().json();
+        if (_body && _body.error === 'Invalid or expired token') _expired = true;
+      } catch (e) {}
+    }
 
     if (_expired) {
-      try { localStorage.removeItem('fids_token'); localStorage.removeItem('fids_user'); } catch (e) {}
-      try { sessionStorage.removeItem('fids_token'); sessionStorage.removeItem('fids_user'); } catch (e) {}
-      try { if (typeof Auth !== 'undefined' && Auth.logout) Auth.logout(); } catch (e) {}
+      // v24200 — through fidsSignOut when the board has it: both stores, and
+      // the other tabs holding the same session end it too.
+      if (typeof fidsSignOut === 'function') {
+        try { fidsSignOut(); } catch (e) {}
+      } else {
+        try { localStorage.removeItem('fids_token'); localStorage.removeItem('fids_user'); } catch (e) {}
+        try { sessionStorage.removeItem('fids_token'); sessionStorage.removeItem('fids_user'); } catch (e) {}
+        try { if (typeof Auth !== 'undefined' && Auth.logout) Auth.logout(); } catch (e) {}
+      }
       try { if (typeof showLoginModal === 'function') showLoginModal(); } catch (e) {}
       try {
         _acFlash('Your login expired — sign in, then hit Save again / Session expirée — reconnectez-vous puis sauvegardez', true);
@@ -2671,7 +2768,10 @@ function _cuSyncNote(kind) {
   var m = {
     local:  ['#fbbf24', '⚠ Not signed in — this look is saved on THIS device only. Sign in (Login) and save again to apply it to every screen at this airport.'],
     saved:  ['#34d399', '✓ Saved to the airport cloud — every screen picks it up within ~10 seconds.'],
-    failed: ['#f87171', '⚠ Cloud save failed — the look is on this device only for now. Check the connection or sign-in and try again.'],
+    // v24200 — a look kept on this device shows only while someone is signed
+    // in here (fidsDeviceLook): a signed-out screen shows the airport look.
+    failed: ['#f87171', '⚠ Cloud save failed — the look is kept on this device only, and shows only while someone is signed in here; visitors see the airport look. Check the connection or sign-in and try again.'],
+    notAdmin: ['#fbbf24', '⚠ Only an admin can save the look for the airport. This look is kept on this device only, and shows only while someone is signed in here; visitors see the airport look.'],
     // v24042 — the save went through but the cloud did not keep the weather
     // icons' look it was sent (see _cuCloudPush)
     wxDropped: ['#f87171', '⚠ Saved to the airport cloud, except the weather icons: the cloud server does not know this look yet and did not keep it. Every screen, this one too, shows Day & night (the default) until the server is updated.'],
@@ -2684,16 +2784,57 @@ function _cuSyncNote(kind) {
 }
 
 var _cuCloudTimer = null;
+// v24200 (review) — EVERY CHANGE IS PUBLISHED. The push waits 900 ms, so a run
+// of clicks reaches the airport as one save, and each call used to start the
+// wait again with its own fields alone: a size and then a font inside the wait
+// sent the font, and the airport never got the size. The changes now wait
+// together in one body (_cuCloudPending): each call adds its fields over the
+// ones waiting (the theme, its preset and its colours are one look and replace
+// each other as a group), a size clicked by any of them is sent, and a call
+// that may not send (signed out, an operator) drops what was waiting with it.
+var _cuCloudPending = null;
 function _cuCloudPush(code, prefs) {
   try {
-    if (!_acGetToken()) { _cuSyncNote('local'); return; }   // not signed in → local only
-    if (_cuCloudTimer) clearTimeout(_cuCloudTimer);
-    _cuCloudTimer = setTimeout(function () {
+    var _drop = function () {
+      if (_cuCloudTimer) clearTimeout(_cuCloudTimer);
       _cuCloudTimer = null;
+      _cuCloudPending = null;
+      _cuSizePush = false;
+    };
+    if (!_acGetToken()) { _drop(); _cuSyncNote('local'); return; }   // not signed in → local only
+    // v24200 — the airport look is saved by an admin (the worker refuses any
+    // other role): an operator is told so, and nothing is sent. A size the
+    // operator clicked is dropped like a signed-out one, so a later admin save
+    // or Publish on this screen does not send it (_cuSizePush).
+    if (typeof fidsSignedInRole === 'function' && fidsSignedInRole() !== 'admin') { _drop(); _cuSyncNote('notAdmin'); return; }
+    var _send = function () {
+      _cuCloudTimer = null;
+      var held = (typeof _cuCloudPending !== 'undefined' && _cuCloudPending) || null;
+      _cuCloudPending = null;
+      if (!held) return;
+      var code = held.code, prefs = held.prefs;
+      // v24199 — the row size goes to the airport only when it was clicked since
+      // the last push. Every save sends the whole look of this device, and a
+      // browser that has not caught up yet would otherwise send its older size
+      // back with a change of the theme or the font. v24200 (review) — the
+      // click is taken when its save joins the waiting body (held.size).
+      var sendSize = !!held.size;
       var body = {};
       ['theme', 'customColors', 'font', 'logoPosition', 'logoSize',
        'hideAirlinePrefix', 'hideWeather', 'airlineStyle', 'displayMode', 'wxIcons']
-        .forEach(function (k) { if (prefs[k] !== undefined) body[k] = prefs[k]; });
+        .forEach(function (k) { if (prefs[k] !== undefined && (k !== 'logoSize' || sendSize)) body[k] = prefs[k]; });
+      // v24200 (review) — a click on the size this device already holds (one
+      // the airport never got) changes no field, so its save names no size:
+      // the size of this device goes with the click.
+      // The device copy read is the one of the airport this save is for
+      // (held.code), not the airport shown now: the screen may have switched
+      // airports inside the wait.
+      if (sendSize && body.logoSize === undefined) {
+        try {
+          var _mine = (JSON.parse(localStorage.getItem('fids_customize_' + code) || 'null') || {}).logoSize;
+          if (_mine === 'small' || _mine === 'medium' || _mine === 'large') body.logoSize = _mine;
+        } catch (e) {}
+      }
       // the bottom of the departures and arrivals boards: '' (Earth, now) | 'classic'
       if (prefs.floor !== undefined) body.floor = prefs.floor;
       // A custom theme saved as a preset ID must travel as its colours.
@@ -2766,15 +2907,42 @@ function _cuCloudPush(code, prefs) {
           }
           // Align this device's stamp with the cloud's so the newer-wins
           // comparison treats them as the same save, not a conflict.
+          // v24199 — a save that did not send the size must not make an older
+          // size of this device look as new as the airport's: give it up first,
+          // so this screen shows the airport size (a pick made while signed
+          // out gives way at the first signed-in save).
           try {
-            var cur = JSON.parse(localStorage.getItem('fids_customize_' + code) || '{}') || {};
+            var cur = JSON.parse(localStorage.getItem('fids_customize_' + code) || 'null') || {};
+            var _sizeGone = false;
+            if (body.logoSize === undefined && cur.logoSize !== undefined && cur.logoSize !== out.config.logoSize) {
+              delete cur.logoSize;
+              _sizeGone = true;
+            }
             cur.savedAt = +out.config.updatedAt;
             localStorage.setItem('fids_customize_' + code, JSON.stringify(cur));
+            if (_sizeGone && typeof refreshAirportConfig === 'function') refreshAirportConfig(code);
           } catch (e) {}
           try { console.log('[FIDS Customize] Saved to cloud for ' + code); } catch (e) {}
         })
         .catch(function (e) { try { console.warn('[FIDS Customize] Cloud save failed:', e && e.message); } catch (e2) {} });
-    }, 900);
+    };
+    // a change for another airport still waiting is sent now, as it stands
+    var held = (typeof _cuCloudPending !== 'undefined' && _cuCloudPending) || null;
+    if (held && held.code !== code) {
+      if (_cuCloudTimer) clearTimeout(_cuCloudTimer);
+      _send();
+      held = null;
+    }
+    if (!held) held = { code: code, prefs: {}, size: false };
+    var inc = prefs || {};
+    var look = ['theme', 'themePresetId', 'presetName', 'customColors'];
+    if (look.some(function (k) { return inc[k] !== undefined; })) look.forEach(function (k) { delete held.prefs[k]; });
+    Object.keys(inc).forEach(function (k) { if (inc[k] !== undefined) held.prefs[k] = inc[k]; });
+    if (typeof _cuSizePush !== 'undefined' && _cuSizePush) held.size = true;
+    _cuSizePush = false;
+    _cuCloudPending = held;
+    if (_cuCloudTimer) clearTimeout(_cuCloudTimer);
+    _cuCloudTimer = setTimeout(_send, 900);
   } catch (e) {}
 }
 
@@ -3272,7 +3440,39 @@ var _cuThemeExplicitDefault = false;
 // theme's explicit default above: only a deliberate pick of Default clears
 // the font, so an untouched or unpainted picker can never erase a saved one.
 var _cuFontExplicitDefault = false;
+// v24200 — ONLY WHAT THIS SAVE CHANGED GOES TO THE AIRPORT.
+// The save below merges the form over the copy this browser holds, and until
+// v24200 that copy could hold a look saved by anyone, signed in or not.
+// Sending the merged copy published it with the next signed-in change of
+// anything at all. The cloud is now sent the fields this save changed. The
+// look travels whole (theme, preset and colours, as this form reads them)
+// when any part of it changed, so a preset never reaches the airport half
+// applied.
+var _cuChangedFields = function (before, after, form) {
+  var out = {};
+  var b = before || {}, f = form || {};
+  Object.keys(after || {}).forEach(function (k) {
+    if (k === 'savedAt') return;
+    if (JSON.stringify(after[k]) !== JSON.stringify(b[k])) out[k] = after[k];
+  });
+  if (out.theme !== undefined || out.themePresetId !== undefined || out.customColors !== undefined) {
+    ['theme', 'themePresetId', 'customColors'].forEach(function (k) {
+      if (out[k] === undefined && f[k] !== undefined) out[k] = f[k];
+    });
+  }
+  return out;
+};
 function cuApplyAndSave() {
+  if (typeof _cuRestoring !== 'undefined' && _cuRestoring) {
+    try {
+      if (typeof applyAirportConfigToBoard === 'function') applyAirportConfigToBoard(_acCurrentCode());
+      if (typeof render === 'function') render();
+    } catch (e) {}
+    return;
+  }
+  // v24200 — Customize is for signed-in staff only: signed out, nothing is
+  // saved here or sent to the airport.
+  if (!_acGetToken()) return;
   // MERGE the form over what's saved — an unsynced/untouched control must
   // never erase a saved setting (observed: changing the FONT reverted the
   // THEME to teal, because the theme select was sitting on '' and the
@@ -3294,9 +3494,16 @@ function cuApplyAndSave() {
   // has to be told the font is cleared or the boards keep reading the old one.
   if (_cuFontExplicitDefault) { prefs.font = ''; _cuFontExplicitDefault = false; }
   _cuSave(prefs);
+  // v24200 — the Day and night schedule, as the panel shows it, for this
+  // screen when signed out too (see _cuSaveDayNight). Only when the section
+  // was painted: a save from the menu bar with Customize never opened sends
+  // no schedule anyone saw.
+  if (form.dayNight !== undefined && typeof _cuSaveDayNight === 'function') {
+    try { _cuSaveDayNight(_acCurrentCode(), prefs.dayNight); } catch (e) {}
+  }
   // v23214 — and through to the cloud, so every screen of this airport gets
-  // the same look (see _cuCloudPush).
-  try { _cuCloudPush(_acCurrentCode(), prefs); } catch (e) {}
+  // the same look (see _cuCloudPush). v24200 — what this save changed only.
+  try { _cuCloudPush(_acCurrentCode(), _cuChangedFields(saved, prefs, form)); } catch (e) {}
   // Tell the FIDS to re-merge admin defaults + local prefs
   try {
     var code = _acCurrentCode();
@@ -3305,11 +3512,54 @@ function cuApplyAndSave() {
     // waiting for the rotation timer or next data fetch.
     if (typeof render === 'function') render();
   } catch (e) {}
+  try { if (typeof _cuPaintVisitorNote === 'function') _cuPaintVisitorNote(); } catch (e) {}
+}
+
+// v24200 — THE DAY AND NIGHT SCHEDULE GOES ON SHOWING WHEN STAFF SIGN OUT.
+// The airport config does not carry the schedule, so it is a setting of this
+// browser, and the Customize copy that holds it shows only while someone is
+// signed in (fidsDeviceLook). It is also kept under fids_daynight_IATA,
+// signed for like the ticker (fidsDeviceMark), and a signed-out screen
+// switches by it (fidsDayNight in fids-core.js). Editors only: a viewer
+// schedule stays in the Customize copy and shows only while signed in.
+function _cuSaveDayNight(code, dn) {
+  if (!code || typeof fidsCanEdit !== 'function' || !fidsCanEdit()) return false;
+  var key = 'fids_daynight_' + String(code).toUpperCase();
+  try {
+    if (dn && typeof dn === 'object') {
+      localStorage.setItem(key, JSON.stringify(dn));
+      if (typeof fidsDeviceMark === 'function') fidsDeviceMark(key);
+    } else {
+      localStorage.removeItem(key);
+      if (typeof fidsDeviceUnmark === 'function') fidsDeviceUnmark(key);
+    }
+  } catch (e) { return false; }
+  return true;
+}
+
+// v24199 — opening Customize paints the saved theme back into its select and
+// runs cuThemeChanged to show it. That also SAVED: a new time stamp on this
+// device and, signed in, a push of the whole look of this device to the
+// airport. A browser that had not caught up yet (a tab left in the background)
+// put its older look, its row size with it, back over a newer airport-wide pick
+// just by opening the menu. Restoring now only applies.
+var _cuRestoring = false;
+function _cuRestoreOnly(fn) {
+  _cuRestoring = true;
+  try { fn(); } finally {
+    _cuRestoring = false;
+    // a saved theme the select does not list reads as Default there; painting it
+    // back is not a pick of Default, so the next save must not clear the theme
+    _cuThemeExplicitDefault = false;
+  }
 }
 
 // Wipe local overrides for this airport so admin defaults take over
 function cuResetAll() {
+  if (!_acGetToken()) return;   // v24200 — staff only
   try { localStorage.removeItem(_cuStorageKey()); } catch (e) {}
+  try { _cuSaveDayNight(_acCurrentCode(), null); } catch (e) {}   // and the schedule kept for visitors
+  try { _cuSaveBagSize(_acCurrentCode(), null); } catch (e) {}    // and the bag screen size kept for them
   _cuPaintForm({});
   try {
     var code = _acCurrentCode();
@@ -3324,6 +3574,7 @@ function cuResetAll() {
     if (typeof prevSwitch === 'function') prevSwitch(tab);
     if (tab === 'customize') {
       try { _cuPaintForm(_cuLoad()); } catch (e) {}
+      try { _cuPaintVisitorNote(); } catch (e) {}
     }
   };
 })();
@@ -3334,24 +3585,117 @@ function cuResetAll() {
 // choice instead of reverting to the airport config on its next cycle.
 window._fidsPersistTheme = function (name) {
   try {
+    if (!_acGetToken()) return;   // v24200 — a pick from the menu: staff only
     var prefs = _cuLoad() || {};
     prefs.theme = name;
     delete prefs.themePresetId;
     delete prefs.customColors;
     _cuSave(prefs);
-    _cuCloudPush(_acCurrentCode(), prefs);
+    _cuCloudPush(_acCurrentCode(), { theme: name });   // v24200 — the pick, nothing else
   } catch (e) {}
 };
 
-// Expose the read function so fids-core.js can merge prefs at render time
+// Expose the read function so fids-core.js can merge prefs at render time.
+// v24200 — through fidsDeviceLook (fids-core.js): the copy of this browser
+// layers over the airport look only while someone is signed in. On a
+// signed-out screen the airport look, the cloud copy, is the look.
 window.FIDS_CUSTOMIZE = {
   load: function(code) {
-    try {
-      var raw = localStorage.getItem('fids_customize_' + (code || '').toUpperCase());
-      return raw ? JSON.parse(raw) : null;
-    } catch (e) { return null; }
+    try { return (typeof fidsDeviceLook === 'function') ? fidsDeviceLook(code) : null; } catch (e) { return null; }
   }
 };
+
+// v24200 — WHAT VISITORS SEE, SAID IN THE PANEL, AND ONE STEP TO PUBLISH THE LOOK.
+// Signed in, this screen shows the look and the settings this browser keeps
+// (fidsDeviceLook, fidsDeviceValue). Signed out, it shows the airport look and
+// only the settings an editor saved while signed in. The note under the Theme
+// picker says where the two part: the fields of the look kept here that the
+// airport look does not have, and the settings kept here that visitors do not
+// get until an editor saves them again. A save sends the airport only what it
+// changed (_cuChangedFields), so an admin publishes the look kept here as a
+// whole with the button in the note: a deliberate act, never a side effect of
+// another save (cuPublishLook).
+var _CU_VISITOR_LOOK = ['theme', 'customColors', 'font', 'logoPosition', 'hideAirlinePrefix',
+  'hideWeather', 'airlineStyle', 'displayMode', 'wxIcons'];
+function _cuDeviceKeys(code) {
+  var c = String(code || '').toUpperCase();
+  var keys = [
+    ['fids_ticker_custom', 'ticker text'], ['fids_gids_blocks', 'gate blocks'],
+    ['fids_local_media', 'middle-screen media'], ['fids_media_base', 'media host'],
+    ['fids_media_flat', 'media host layout'], ['fids_gate_bg_mode', 'background mode'],
+    ['fids_custom_bg_urls', 'custom backgrounds'], ['fids_airport_logo_' + c, 'airport logo']
+  ];
+  try {
+    var pre = 'fids_airline_override_' + c + '_';
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (k && k.indexOf(pre) === 0) keys.push([k, 'airline logo ' + k.slice(pre.length)]);
+    }
+  } catch (e) {}
+  return keys;
+}
+function _cuVisitorDiff(code) {
+  var out = { look: [], keys: [] };
+  var c = String(code || '').toUpperCase();
+  if (!c) return out;
+  var dev = null, cloud = null, marked = null;
+  try { dev = JSON.parse(localStorage.getItem('fids_customize_' + c) || 'null'); } catch (e) {}
+  try { cloud = (typeof getAirportConfig === 'function') ? getAirportConfig(c) : null; } catch (e) {}
+  try { marked = JSON.parse(localStorage.getItem('fids_signed_in_keys') || 'null'); } catch (e) {}
+  if (!marked || typeof marked !== 'object') marked = {};
+  var has = function (k) { return Object.prototype.hasOwnProperty.call(marked, k); };
+  if (dev && typeof dev === 'object') {
+    _CU_VISITOR_LOOK.forEach(function (k) {
+      var v = dev[k];
+      if (v === undefined || v === null || v === '') return;
+      if (JSON.stringify(v) !== JSON.stringify(cloud ? cloud[k] : undefined)) out.look.push(k);
+    });
+    // A schedule in the Customize copy that a signed-out screen does not follow.
+    var dn = dev.dayNight;
+    if (dn && dn.enabled) {
+      var kept = null;
+      try { kept = localStorage.getItem('fids_daynight_' + c); } catch (e) {}
+      if (!kept || !has('fids_daynight_' + c) || kept !== JSON.stringify(dn)) out.keys.push('Day and night schedule');
+    }
+  }
+  _cuDeviceKeys(c).forEach(function (pair) {
+    var v = null;
+    try { v = localStorage.getItem(pair[0]); } catch (e) {}
+    if (v !== null && v !== '' && !has(pair[0])) out.keys.push(pair[1]);
+  });
+  return out;
+}
+function _cuPaintVisitorNote() {
+  var el = document.getElementById('cuVisitorNote');
+  if (!el) return;
+  var code = _acCurrentCode();
+  if (!_acGetToken() || !code) { el.style.display = 'none'; return; }
+  var d = _cuVisitorDiff(code);
+  if (!d.look.length && !d.keys.length) { el.style.display = 'none'; return; }
+  var parts = [];
+  var names = { theme: 'theme', customColors: 'colours', font: 'font', logoPosition: 'logo position',
+    hideAirlinePrefix: 'airline code prefix', hideWeather: 'weather', airlineStyle: 'airline names',
+    displayMode: 'display mode', wxIcons: 'weather icons' };
+  if (d.look.length) parts.push('this browser keeps a look the airport does not have (' + d.look.map(function (k) { return names[k] || k; }).join(', ') + '), and visitors see the airport look');
+  if (d.keys.length) parts.push('kept here but not shown to visitors until an editor saves it again while signed in: ' + d.keys.join(', '));
+  var txt = document.getElementById('cuVisitorNoteText');
+  if (txt) txt.textContent = 'Visitors do not see all you see here: ' + parts.join('. And ') + '.';
+  var btn = document.getElementById('cuPublishLookBtn');
+  if (btn) btn.style.display = (d.look.length && _menuIsAdmin()) ? '' : 'none';
+  el.style.display = '';
+}
+function cuPublishLook() {
+  if (!_acGetToken()) return;
+  if (!_menuIsAdmin()) { _cuSyncNote('notAdmin'); return; }
+  var dev = _cuLoad() || {};
+  var send = {};
+  Object.keys(dev).forEach(function (k) { if (k !== 'savedAt' && k !== 'dayNight') send[k] = dev[k]; });
+  if (!Object.keys(send).length) return;
+  _cuCloudPush(_acCurrentCode(), send);
+  // the note follows once the airport config has been read again (10 s poll)
+  setTimeout(function () { try { _cuPaintVisitorNote(); } catch (e) {} }, 12000);
+}
+window.cuPublishLook = cuPublishLook;
 
 // v218.37: force a re-apply of the airport config NOW that FIDS_CUSTOMIZE
 // is available. Without this, if menu.js loaded after fids-core.js's first
@@ -3402,6 +3746,34 @@ window.FIDS_CUSTOMIZE = {
    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 
 var _searchDebounceTimer = null;
+
+// v24200 (review) — feed and typed text, escaped before it goes into markup
+function _menuEsc(v) {
+  if (typeof fidsEscHtml === 'function') return fidsEscHtml(v);
+  return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/\x22/g, '&quot;').replace(/\x27/g, '&#39;');
+}
+// v24200 (review) — an element of the visitor bar that holds store words is
+// marked with their language (and the direction, for Arabic)
+function _menuBarLangOn(el) {
+  try {
+    if (el && typeof BoardStrings !== 'undefined' && BoardStrings.setLang && typeof fidsBarLang === 'function') BoardStrings.setLang(el, fidsBarLang());
+  } catch (e) {}
+}
+// v24200 (review) — the Show only lists and Find a Flight again in the
+// languages of the board when they change; the words of the markup follow by
+// themselves (BoardStrings.applyStatic)
+try {
+  if (typeof BoardStrings !== 'undefined' && BoardStrings.onLangs) {
+    BoardStrings.onLangs(function () {
+      try { if (document.getElementById('menuFilterTerminal')) _menuFillScreenFilters(); } catch (e) {}
+      try {
+        var _q = document.getElementById('menuFlightSearch');
+        if (_q && _q.value) _searchFlightNow();
+      } catch (e) {}
+    });
+  }
+} catch (e) {}
 
 function menuSearchFlight() {
   // Debounce so we don't filter on every keystroke
@@ -3468,8 +3840,13 @@ function _searchFlightNow() {
   matches = matches.slice(0, 8);
 
   if (emptyEl) emptyEl.style.display = matches.length ? 'none' : '';
+  // v24200 (review) — the words of a result are store words in the lead
+  // language of the board (fidsBarResult, fidsBarNoMatch in fids-core.js),
+  // and what the feed or the visitor typed is escaped before it is markup
+  if (typeof _menuBarLangOn === 'function') _menuBarLangOn(resultEl);
   if (!matches.length) {
-    resultEl.innerHTML = '<div style="font-size:12px;color:#9ca3af;padding:8px;">No matches for "' + (input.value || '') + '"</div>';
+    var _none = (typeof fidsBarNoMatch === 'function') ? fidsBarNoMatch(input.value || '') : '';
+    resultEl.innerHTML = '<div style="font-size:12px;color:#9ca3af;padding:8px;">' + _none + '</div>';
     return;
   }
 
@@ -3484,26 +3861,18 @@ function _searchFlightNow() {
     var gate = f.gate || '';
     var belt = f._belt || '';
     var arrow = dir === 'dep' ? '→' : '←';
-    var dirLabel = dir === 'dep' ? 'DEP' : 'ARR';
     var dirColor = dir === 'dep' ? '#3b82f6' : '#10b981';
     // Departures show their gate; arrivals show their synthesized BIDS belt.
-    // Belt may be terminal-composed ("1-4") — show as "T1 · Belt 4" so the
+    // Belt may be terminal-composed ("1-4"): Terminal 1 · Belt 4, so the
     // passenger knows which terminal to walk to.
-    var gateLabel;
-    if (dir === 'dep') {
-      gateLabel = gate ? 'Gate ' + gate : '<span style="color:#f59e0b;">No gate yet</span>';
-    } else if (belt) {
-      var _bm = String(belt).match(/^(\w+)-(.+)$/);
-      gateLabel = _bm ? ('T' + _bm[1] + ' · Belt ' + _bm[2]) : ('Belt ' + belt);
-    } else {
-      gateLabel = '<span style="color:#f59e0b;">No belt yet</span>';
-    }
+    var _r = (typeof fidsBarResult === 'function') ? fidsBarResult(dir, gate, belt) : { tag: '', where: '', none: false };
+    var gateLabel = _r.none ? '<span style="color:#f59e0b;">' + _r.where + '</span>' : _r.where;
     html += '<div class="menu-search-result" onclick="menuSearchPick(' + idx + ')" data-idx="' + idx + '" '
           + 'style="display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #374151;border-radius:6px;margin-bottom:6px;cursor:pointer;background:#1f2937;transition:background .15s;" '
           + 'onmouseover="this.style.background=\'#2c3a4f\'" onmouseout="this.style.background=\'#1f2937\'">'
-          + '<span style="font-size:10px;font-weight:700;padding:3px 7px;border-radius:3px;background:' + dirColor + ';color:#fff;letter-spacing:.5px;">' + dirLabel + '</span>'
-          + '<span style="font-weight:700;color:#fff;font-variant-numeric:tabular-nums;width:80px;">' + flight + '</span>'
-          + '<span style="flex:1;color:#fff;">' + arrow + ' ' + locDisplay + '</span>'
+          + '<span style="font-size:10px;font-weight:700;padding:3px 7px;border-radius:3px;background:' + dirColor + ';color:#fff;letter-spacing:.5px;">' + _r.tag + '</span>'
+          + '<span style="font-weight:700;color:#fff;font-variant-numeric:tabular-nums;width:80px;">' + _menuEsc(flight) + '</span>'
+          + '<span style="flex:1;color:#fff;">' + arrow + ' ' + _menuEsc(locDisplay) + '</span>'
           + '<span style="font-size:11px;color:#9ca3af;">' + gateLabel + '</span>'
           + '</div>';
   });
@@ -3549,13 +3918,14 @@ function _navigateToFlight(f, dir) {
       return;
     }
     if (!gate || gate === '—') {
-      _flightToast('Flight ' + flight + ' to ' + locDisplay + ' is not currently at a gate.');
+      // v24200 (review) — said in the store words (fidsBarNotYet in fids-core.js)
+      _flightToast(typeof fidsBarNotYet === 'function' ? fidsBarNotYet('dep', flight, locDisplay) : flight);
       return;
     }
     window.location.href = _menuBoardUrl(ap, 'gids', { gate: gate });
   } else {
     if (!belt) {
-      _flightToast('Flight ' + flight + ' from ' + locDisplay + ' has no belt assignment yet.');
+      _flightToast(typeof fidsBarNotYet === 'function' ? fidsBarNotYet('arr', flight, locDisplay) : flight);
       return;
     }
     window.location.href = _menuBoardUrl(ap, 'bids', { belt: belt });
@@ -3570,6 +3940,7 @@ function _flightToast(msg) {
     t.style.cssText = 'position:fixed;top:20px;left:50%;transform:translateX(-50%);background:#1f2937;color:#fff;padding:12px 20px;border-radius:6px;border:1px solid #f59e0b;box-shadow:0 4px 12px rgba(0,0,0,.5);font-size:14px;z-index:99999;max-width:90%;text-align:center;';
     document.body.appendChild(t);
   }
+  if (typeof _menuBarLangOn === 'function') _menuBarLangOn(t);
   t.textContent = msg;
   t.style.display = '';
   setTimeout(function() { if (t) t.style.display = 'none'; }, 4000);
@@ -3583,20 +3954,88 @@ function _flightToast(msg) {
    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 
 var _cuCurrentSize = '';
+var _cuSizeClicked = false;   // v24199 — true only while the save of a size click runs
+var _cuSizePush = false;      // v24199 — a size was clicked since the last push to the airport
 
 function cuSetSize(size) {
+  // v24200 — staff only, like every Customize save (cuApplyAndSave). A
+  // signed-out board takes its row size from the airport, then the start size
+  // (_fidsRowSize), so a click there neither sets the rows nor leaves a size
+  // waiting to be sent (_cuSizePush) by the next signed-in save.
+  if (!_acGetToken()) return;
   _cuCurrentSize = size || '';
+  _cuLightSize(_cuCurrentSize);
+  _applyLogoSize(_cuCurrentSize);
+  // v24199 — the click is saved with its own save; after that the device copy
+  // holds it, and a later save carries it only while that copy still does
+  // (_cuFormSize). Only a click sends a size to the airport (_cuCloudPush).
+  _cuSizeClicked = true;
+  _cuSizePush = !_cuOnBags();   // a click on a bag screen is for that screen only
+  // v24200 (review) — and on a bag screen it goes on showing when staff sign
+  // out (_cuSaveBagSize)
+  if (_cuOnBags() && typeof _cuSaveBagSize === 'function') {
+    try { _cuSaveBagSize(_acCurrentCode(), _cuCurrentSize); } catch (e) {}
+  }
+  try { cuApplyAndSave(); } finally { _cuSizeClicked = false; }
+}
+
+// v24200 (review) — THE ROW SIZE OF A BAG SCREEN GOES ON SHOWING WHEN STAFF
+// SIGN OUT. The size picked on a bag screen is kept in the Customize copy of
+// this browser, which shows only while someone is signed in (fidsDeviceLook).
+// It is also kept under fids_bag_size_IATA, signed for like the Day and night
+// schedule (fidsDeviceMark), and a signed-out bag screen takes it
+// (fidsBagRowSize in fids-core.js). Editors only: a viewer pick stays in the
+// Customize copy and shows only while signed in.
+function _cuSaveBagSize(code, size) {
+  if (!code || typeof fidsCanEdit !== 'function' || !fidsCanEdit()) return false;
+  var key = 'fids_bag_size_' + String(code).toUpperCase();
+  try {
+    if (size === 'small' || size === 'medium' || size === 'large') {
+      localStorage.setItem(key, size);
+      if (typeof fidsDeviceMark === 'function') fidsDeviceMark(key);
+    } else {
+      localStorage.removeItem(key);
+      if (typeof fidsDeviceUnmark === 'function') fidsDeviceUnmark(key);
+    }
+  } catch (e) { return false; }
+  return true;
+}
+
+function _cuLightSize(size) {
   ['Small','Medium','Large'].forEach(function(name) {
     var el = document.getElementById('cuSize' + name);
-    if (el) el.classList.toggle('active', name.toLowerCase() === _cuCurrentSize);
+    if (el) el.classList.toggle('active', name.toLowerCase() === size);
   });
-  _applyLogoSize(_cuCurrentSize);
-  cuApplyAndSave();
+}
+
+// v24199 — the bags page keeps the size of its own device (applyAirportConfigToBoard)
+function _cuOnBags() {
+  try { return !!(document.body && document.body.dataset && document.body.dataset.page === 'bids'); } catch (e) { return false; }
+}
+
+// v24199 — the size the board shows for these prefs: this device, else the
+// airport config, else the start size of the airport (_fidsRowSize in fids-core).
+function _cuShownSize(prefs) {
+  try {
+    if (typeof _fidsRowSize === 'function') {
+      var code = (typeof _acCurrentCode === 'function') ? _acCurrentCode() : '';
+      var cloud = (!_cuOnBags() && typeof getAirportConfig === 'function') ? getAirportConfig(code) : null;
+      var _sz = _fidsRowSize(code, prefs, cloud);
+      // v24200 (review) — a bag screen whose copy names no size: the size kept for it
+      var _own = prefs && prefs.logoSize;
+      if (_cuOnBags() && !(_own === 'small' || _own === 'medium' || _own === 'large') && typeof fidsBagRowSize === 'function') {
+        _sz = fidsBagRowSize(code) || _sz;
+      }
+      return _sz;
+    }
+  } catch (e) {}
+  var s = prefs && prefs.logoSize;
+  return (s === 'small' || s === 'medium' || s === 'large') ? s : 'small';
 }
 
 function _applyLogoSize(size) {
   // ONE SOURCE OF TRUTH for the tier heights: the CSS, keyed on
-  // body[data-fids-logo-size]. flight-display.css pins the board at 44/66/90 and
+  // body[data-fids-logo-size]. flight-display.css pins the board at 36/42/48 (v24186) and
   // baggage-display.css pins the bags screen at 68/98/132, each with height,
   // min-height and max-height locked !important — a set height no matter what.
   //
@@ -3610,7 +4049,20 @@ function _applyLogoSize(size) {
     document.documentElement.style.removeProperty('--fids-logo-size');
     document.documentElement.style.removeProperty('--fids-row-h');
   } catch (e) {}
+  var _prevSize = document.body.dataset.fidsLogoSize || '';
   document.body.dataset.fidsLogoSize = size || 'small';
+  // v24186 — a CHANGE of tier rebuilds the rows. The text, the wordmarks and the
+  // airline column now grow with the tier, and the fitters that already ran only
+  // ever shrink from what they found (and keep it), so the board starts again
+  // from the new tier: the columns first (the stretch reads the tier), then the
+  // rows. The same tier again does nothing.
+  if (_prevSize !== document.body.dataset.fidsLogoSize) {
+    try {
+      if (typeof _fidsDestColumn === 'function') _fidsDestColumn();
+      if (typeof _lastTbodyHtml !== 'undefined') _lastTbodyHtml = '';
+      if (typeof render === 'function') render();
+    } catch (e2) {}
+  }
 }
 
 // Hook into the existing _cuReadForm/Paint flow
@@ -3619,39 +4071,45 @@ var _origPaintForm = (typeof _cuPaintForm === 'function') ? _cuPaintForm : null;
 if (_origReadForm) {
   _cuReadForm = function() {
     var p = _origReadForm.apply(this, arguments);
-    if (_cuCurrentSize) p.logoSize = _cuCurrentSize;
+    var sz = _cuFormSize();
+    if (sz) p.logoSize = sz; else delete p.logoSize;
     return p;
   };
 }
 if (_origPaintForm) {
   _cuPaintForm = function(prefs) {
     _origPaintForm.apply(this, arguments);
+    // v24199 — the form keeps only a size picked on THIS device, so saving
+    // another look never sends the size of the airport back as a new pick, and
+    // the pills light the size the board shows (this device, else the airport).
+    // Painting no longer sets the board: a device copy with no size used to put
+    // it on Small here, whatever the airport had picked. The board applies its
+    // own size (applyAirportConfigToBoard); a click applies at once (cuSetSize).
     var s = prefs && prefs.logoSize;
-    _cuCurrentSize = s || '';
-    ['Small','Medium','Large'].forEach(function(name) {
-      var el = document.getElementById('cuSize' + name);
-      if (el) el.classList.toggle('active', name.toLowerCase() === _cuCurrentSize);
-    });
-    _applyLogoSize(_cuCurrentSize);
+    _cuCurrentSize = (s === 'small' || s === 'medium' || s === 'large') ? s : '';
+    _cuSizeClicked = false;
+    _cuLightSize(_cuShownSize(prefs));
   };
 }
 
-// Apply logo size on page load if saved
-(function _initLogoSize() {
-  setTimeout(function() {
-    try {
-      var code = (typeof _acCurrentCode === 'function') ? _acCurrentCode() : 'YQM';
-      var raw = localStorage.getItem('fids_customize_' + code);
-      if (raw) {
-        var p = JSON.parse(raw);
-        // A stored customize blob with no density picked = SMALL, matching
-        // BOARD_DENSITY_FALLBACK in fids-core. Without a default the
-        // row-height cap never applies at all and rows render ~90px.
-        _applyLogoSize((p && p.logoSize) || 'small');
-      }
-    } catch (e) {}
-  }, 600);
-})();
+// v24199 — the size a save of the form carries: only the pick of THIS device,
+// the click being saved or a pick still in the device copy. The board deletes
+// the device copy of the size once the airport has a newer save, and a panel
+// left open must not save that older pick again with the next change of
+// another look.
+function _cuFormSize() {
+  if (!_cuCurrentSize) return '';
+  if (_cuSizeClicked) return _cuCurrentSize;
+  var saved = {};
+  try { saved = _cuLoad() || {}; } catch (e) {}
+  return saved.logoSize === _cuCurrentSize ? _cuCurrentSize : '';
+}
+
+// v24199 — the size at page load is applied by the board itself
+// (applyAirportConfigToBoard in fids-core, at boot and whenever the airport
+// config arrives or changes). The pass that sat here read this device only,
+// 600 ms in, for the airport the picker named before the boot had set it, and
+// put the board on Small when that copy had no size.
 
 
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -3669,9 +4127,9 @@ function _cuPresetsAll() {
     return raw ? JSON.parse(raw) : [];
   } catch(e) { return []; }
 }
-function _cuPresetsSave(list) {
+function _cuPresetsSave(list, change) {
   try { localStorage.setItem('fids_presets', JSON.stringify(list)); } catch(e){}
-  _cuPresetsPush(list);
+  _cuPresetsPush(change);   // v24200 — the change only, see _cuPresetsPush
 }
 
 /* ── v23488 — THE PRESET LIBRARY IS AIRPORT-WIDE, NOT BROWSER-WIDE ──────────
@@ -3705,22 +4163,61 @@ function _cuPresetsMerge(local, cloud) {
 }
 
 var _cuPresetPushTimer = null;
-function _cuPresetsPush(list) {
+var _cuPresetQueue = [];
+// v24200 — THE LIBRARY OF THIS BROWSER IS NOT PUBLISHED, ONLY THE CHANGE.
+// The push sent the whole local library: the cloud copy merged with whatever
+// this browser kept, so a palette saved here while nobody was signed in went
+// to the airport with the next signed-in save of any palette. The push now
+// reads the airport library and applies to it only what was saved or deleted
+// here since the last push: a change is upsert (a palette) or remove (an id).
+function _cuPresetsApply(base, queue) {
+  var out = (base || []).filter(function (p) { return p && p.id; });
+  (queue || []).forEach(function (c) {
+    if (!c) return;
+    if (c.remove) out = out.filter(function (p) { return p.id !== c.remove; });
+    if (c.upsert && c.upsert.id) {
+      var at = -1;
+      for (var i = 0; i < out.length; i++) if (out[i].id === c.upsert.id) at = i;
+      if (at >= 0) out[at] = c.upsert; else out.push(c.upsert);
+    }
+  });
+  return out;
+}
+function _cuPresetsPush(change) {
   try {
-    if (!_acGetToken()) return;                 // signed out → local only, as before
+    if (!_acGetToken()) return;                 // signed out: nothing leaves this browser
+    // v24200 — the airport library is saved by an admin (the worker refuses
+    // any other role): an operator palette stays in this browser.
+    if (typeof fidsSignedInRole === 'function' && fidsSignedInRole() !== 'admin') return;
+    if (!change || !(change.upsert || change.remove)) return;
     var code = _acCurrentCode(); if (!code) return;
+    _cuPresetQueue.push(change);
     if (_cuPresetPushTimer) clearTimeout(_cuPresetPushTimer);
     _cuPresetPushTimer = setTimeout(function () {
       _cuPresetPushTimer = null;
-      _acFetch(_AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ presets: list || [] })
-      }).then(function (res) {
-        try { console.log('[FIDS Presets] cloud save ' + (res && res.ok ? 'ok' : 'FAILED') + ' for ' + code); } catch (e) {}
-      }).catch(function (e) {
-        try { console.warn('[FIDS Presets] cloud save failed:', e && e.message); } catch (e2) {}
-      });
+      var queue = _cuPresetQueue.splice(0);
+      var url = _AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code);
+      fetch(url, { cache: 'no-cache' })
+        .then(function (res) {
+          if (res && res.status === 404) return null;   // no airport config yet: an empty library
+          if (!res || !res.ok) throw new Error('read HTTP ' + (res && res.status));
+          return res.json();
+        })
+        .then(function (cfg) {
+          var next = _cuPresetsApply(cfg && Array.isArray(cfg.presets) ? cfg.presets : [], queue);
+          return _acFetch(url, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ presets: next })
+          });
+        })
+        .then(function (res) {
+          try { console.log('[FIDS Presets] cloud save ' + (res && res.ok ? 'ok' : 'FAILED') + ' for ' + code); } catch (e) {}
+        })
+        .catch(function (e) {
+          _cuPresetQueue = queue.concat(_cuPresetQueue);   // kept for the next save
+          try { console.warn('[FIDS Presets] cloud save failed:', e && e.message); } catch (e2) {}
+        });
     }, 900);
   } catch (e) {}
 }
@@ -3879,6 +4376,15 @@ function _cuInk(fg, bg) {
   try { return (window._fidsInk ? window._fidsInk(fg, bg) : fg); } catch (e) { return fg; }
 }
 
+// v24186 — STATE ROWS ARE EXEMPT in the menu too, as in the saved palette path
+// (fids-core.js, _nsF and _nsB): a Delayed, Final call, Cancelled, Diverted,
+// Departed, Arrived or Gate closed row keeps the colours of its state and never
+// takes the custom row text. Without it the live preview and a replayed preset
+// painted the yellow Delayed row white (YUL). Inside :where(), so the preview
+// keeps its specificity, and with it Early stays green. The class lists are the
+// same as fids-core.js uses (tests/delayed-ink-menu-palette.test.js).
+var _cuNsF = ':where(:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed))';
+var _cuNsB = ':where(:not(.bidsv2-row-delayed):not(.bidsv2-row-cancelled):not(.bidsv2-row-diverted))';
 function _cuApplyCustomColors(c) {
   if (!c) return;
   document.body.dataset.fidsTheme = 'custom';
@@ -3912,24 +4418,24 @@ function _cuApplyCustomColors(c) {
   var _kOdd = _cuInk(_tx, _od), _kEven = _cuInk(_tx, _ev), _kBg = _cuInk(_tx, _bg);
   css.textContent =
     'body[data-fids-theme="custom"] #fidsBoard, body[data-fids-theme="custom"] #fidsTable { background:' + _bg + ' !important; }' +
-    'body[data-fids-theme="custom"] #fidsTable tbody tr:nth-child(odd), body[data-fids-theme="custom"] .ac-bag-row:nth-child(odd), body[data-fids-theme="custom"] .flight-card { background:' + _od + ' !important; }' +
-    'body[data-fids-theme="custom"] #fidsTable tbody tr:nth-child(even), body[data-fids-theme="custom"] .ac-bag-row:nth-child(even) { background:' + _ev + ' !important; }' +
-    'body[data-fids-theme="custom"] #fidsTable tbody tr:nth-child(odd) td, body[data-fids-theme="custom"] .ac-bag-row:nth-child(odd), body[data-fids-theme="custom"] .flight-card .card-time, body[data-fids-theme="custom"] .flight-card .card-city { color:' + _kOdd + ' !important; }' +
-    'body[data-fids-theme="custom"] #fidsTable tbody tr:nth-child(even) td, body[data-fids-theme="custom"] .ac-bag-row:nth-child(even) { color:' + _kEven + ' !important; }' +
+    'body[data-fids-theme="custom"] #fidsTable tbody tr' + _cuNsF + ':nth-child(odd), body[data-fids-theme="custom"] .ac-bag-row:nth-child(odd), body[data-fids-theme="custom"] .flight-card { background:' + _od + ' !important; }' +
+    'body[data-fids-theme="custom"] #fidsTable tbody tr' + _cuNsF + ':nth-child(even), body[data-fids-theme="custom"] .ac-bag-row:nth-child(even) { background:' + _ev + ' !important; }' +
+    'body[data-fids-theme="custom"] #fidsTable tbody tr' + _cuNsF + ':nth-child(odd) td, body[data-fids-theme="custom"] .ac-bag-row:nth-child(odd), body[data-fids-theme="custom"] .flight-card .card-time, body[data-fids-theme="custom"] .flight-card .card-city { color:' + _kOdd + ' !important; }' +
+    'body[data-fids-theme="custom"] #fidsTable tbody tr' + _cuNsF + ':nth-child(even) td, body[data-fids-theme="custom"] .ac-bag-row:nth-child(even) { color:' + _kEven + ' !important; }' +
     'body[data-fids-theme="custom"] .bidsv2-screen { background:' + _bg + ' !important; color:' + _kBg + ' !important; }' +
     'body[data-fids-theme="custom"] .bidsv2-banner { background:' + _hd + ' !important; }' +
     'body[data-fids-theme="custom"] .bidsv2-airport-name, body[data-fids-theme="custom"] .bidsv2-footer-date { color:' + _cuInk(c.hdrText || '#ffffff', _hd) + ' !important; }' +
     'body[data-fids-theme="custom"] .bidsv2-logo { color:' + _cuInk(c.accent || '#eab308', _hd) + ' !important; }' +
-    'body[data-fids-theme="custom"] .bidsv2-flight-row:nth-child(odd) { background:' + _od + ' !important; }' +
-    'body[data-fids-theme="custom"] .bidsv2-flight-row { background:' + _ev + ' !important; }' +
+    'body[data-fids-theme="custom"] .bidsv2-flight-row' + _cuNsB + ':nth-child(odd) { background:' + _od + ' !important; }' +
+    'body[data-fids-theme="custom"] .bidsv2-flight-row' + _cuNsB + ' { background:' + _ev + ' !important; }' +
     'body[data-fids-theme="custom"] .bidsv2-flight-num, body[data-fids-theme="custom"] .bidsv2-col-from, body[data-fids-theme="custom"] .bidsv2-col-time, body[data-fids-theme="custom"] .bidsv2-col-status, body[data-fids-theme="custom"] .bidsv2-airline-name { color:' + _kEven + ' !important; }' +
-    'body[data-fids-theme="custom"] .bidsv2-flight-row:nth-child(odd) .bidsv2-flight-num, body[data-fids-theme="custom"] .bidsv2-flight-row:nth-child(odd) .bidsv2-col-from, body[data-fids-theme="custom"] .bidsv2-flight-row:nth-child(odd) .bidsv2-col-time, body[data-fids-theme="custom"] .bidsv2-flight-row:nth-child(odd) .bidsv2-col-status, body[data-fids-theme="custom"] .bidsv2-flight-row:nth-child(odd) .bidsv2-airline-name { color:' + _kOdd + ' !important; }' +
+    'body[data-fids-theme="custom"] .bidsv2-flight-row' + _cuNsB + ':nth-child(odd) .bidsv2-flight-num, body[data-fids-theme="custom"] .bidsv2-flight-row' + _cuNsB + ':nth-child(odd) .bidsv2-col-from, body[data-fids-theme="custom"] .bidsv2-flight-row' + _cuNsB + ':nth-child(odd) .bidsv2-col-time, body[data-fids-theme="custom"] .bidsv2-flight-row' + _cuNsB + ':nth-child(odd) .bidsv2-col-status, body[data-fids-theme="custom"] .bidsv2-flight-row' + _cuNsB + ':nth-child(odd) .bidsv2-airline-name { color:' + _kOdd + ' !important; }' +
     // v23220 — Arrived/Early stay SEMANTIC GREEN in the live preview too
     // (same rule the board applies in fids-core): a red accent must never
     // make Arrived read as a cancellation. Bright or deep green per ground,
     // emitted last so source order beats the generic column-ink tie.
-    'body[data-fids-theme="custom"] .bidsv2-flight-row .bidsv2-status-arrived, body[data-fids-theme="custom"] .bidsv2-flight-row .bidsv2-status-early { color:' + _cuGreen(_ev) + ' !important; }' +
-    'body[data-fids-theme="custom"] .bidsv2-flight-row:nth-child(odd) .bidsv2-status-arrived, body[data-fids-theme="custom"] .bidsv2-flight-row:nth-child(odd) .bidsv2-status-early { color:' + _cuGreen(_od) + ' !important; }';
+    'body[data-fids-theme="custom"] .bidsv2-flight-row' + _cuNsB + ' .bidsv2-status-arrived, body[data-fids-theme="custom"] .bidsv2-flight-row' + _cuNsB + ' .bidsv2-status-early { color:' + _cuGreen(_ev) + ' !important; }' +
+    'body[data-fids-theme="custom"] .bidsv2-flight-row' + _cuNsB + ':nth-child(odd) .bidsv2-status-arrived, body[data-fids-theme="custom"] .bidsv2-flight-row' + _cuNsB + ':nth-child(odd) .bidsv2-status-early { color:' + _cuGreen(_od) + ' !important; }';
   document.head.appendChild(css);
   try { _cuContrastAudit(c); } catch (e) {}
 }
@@ -4001,6 +4507,7 @@ function _cuClearCustomColors() {
 
 
 function cuSavePreset() {
+  if (!_acGetToken()) return;   // v24200 — staff only
   var nameEl = document.getElementById('cuPresetName');
   var name = (nameEl && nameEl.value.trim()) || ('Custom ' + new Date().toLocaleDateString());
   var colors = _cuReadColorsFromEditor();
@@ -4018,7 +4525,7 @@ function cuSavePreset() {
     list.push({ id: id, name: name, colors: colors, savedAt: Date.now() });
     _cuActivePresetId = id;
   }
-  _cuPresetsSave(list);
+  _cuPresetsSave(list, { upsert: list.filter(function (p) { return p && p.id === id; })[0] || null });
   _cuRenderPresetGroup();
   // Re-select the saved preset in the dropdown
   var sel = document.getElementById('cuThemeSelect');
@@ -4029,10 +4536,10 @@ function cuSavePreset() {
 }
 
 function cuDeleteActivePreset() {
-  if (!_cuActivePresetId) return;
+  if (!_cuActivePresetId || !_acGetToken()) return;
   if (!confirm('Delete this preset?')) return;
   var list = _cuPresetsAll().filter(function(p) { return p.id !== _cuActivePresetId; });
-  _cuPresetsSave(list);
+  _cuPresetsSave(list, { remove: _cuActivePresetId });
   _cuActivePresetId = null;
   _cuRenderPresetGroup();
   var sel = document.getElementById('cuThemeSelect');
@@ -4061,14 +4568,15 @@ function cuDeleteActivePreset() {
         if (sel) {
           // Same guard as _cuPaintForm: only honor themePresetId while the
           // saved theme is 'custom'. A stale id next to a built-in theme
-          // used to force the select (and then the SAVE below) back to the
-          // preset, silently undoing a Teal / Teal Deep pick.
+          // used to force the select back to the preset, silently undoing a
+          // Teal / Teal Deep pick. v24199 — painting back is not a save
+          // (_cuRestoreOnly).
           if (prefs.theme === 'custom' && prefs.themePresetId) {
             sel.value = 'preset:' + prefs.themePresetId;
-            cuThemeChanged();
+            _cuRestoreOnly(cuThemeChanged);
           } else if (prefs.theme) {
             sel.value = prefs.theme;
-            cuThemeChanged();
+            _cuRestoreOnly(cuThemeChanged);
           }
         }
         if (typeof cuRenderGidsBlocks === 'function') cuRenderGidsBlocks();
@@ -4150,9 +4658,11 @@ function cuDeleteActivePreset() {
   };
 })();
 
-// ─── TICKER MESSAGE UI (decoration layer, all screens) ────────────────────
+// ─── TICKER MESSAGE UI (decoration layer, this screen only) ───────────────
 // Thin UI over window.UIOptions.ticker. Edits the scrolling bar text from
 // the Console. Empty = the engine's default multilingual safety messages.
+// v24200 — the text is kept in this browser (fids_ticker_custom), so it shows
+// on this screen only, and on a signed-out screen only when staff saved it.
 (function _cuTickerUI() {
   function _ui() { return window.UIOptions && window.UIOptions.ticker; }
 
@@ -4270,11 +4780,13 @@ function cuDeleteActivePreset() {
   };
 
   window.luAddAirline = function () {
+    if (!_acCanEdit()) return;   // v24200 — editors only
     var al = ((document.getElementById('luAlCode') || {}).value || '').trim().toUpperCase();
     var url = ((document.getElementById('luAlUrl') || {}).value || '').trim();
     if (!al || !url) { _flash('Enter an airline code and a URL.', true); return; }
     try {
       localStorage.setItem('fids_airline_override_' + _ap() + '_' + al, JSON.stringify({ url: url }));
+      if (typeof fidsDeviceMark === 'function') fidsDeviceMark('fids_airline_override_' + _ap() + '_' + al);
     } catch (e) { _flash('Could not save (storage).', true); return; }
     var c = document.getElementById('luAlCode'); if (c) c.value = '';
     var u = document.getElementById('luAlUrl'); if (u) u.value = '';
@@ -4284,7 +4796,9 @@ function cuDeleteActivePreset() {
   };
 
   window.luRemoveAirline = function (al) {
+    if (!_acCanEdit()) return;   // v24200 — editors only
     try { localStorage.removeItem('fids_airline_override_' + _ap() + '_' + al); } catch (e) {}
+    try { if (typeof fidsDeviceUnmark === 'function') fidsDeviceUnmark('fids_airline_override_' + _ap() + '_' + al); } catch (e) {}
     _rebuild();
     window.luRender();
   };
@@ -4375,42 +4889,8 @@ function cuDeleteActivePreset() {
   var _currentAirline = null;
   var _pickerSlot = null;        // 'videos' | 'images' — set when picker opens
   var _pickerSelected = {};      // {itemId: true} during picker session
-  var _mediaTabSyncTimer = null;
-
-  // ── Admin check (mirrors airport admin tab) ──
-  function _isAdmin() {
-    try {
-      if (typeof Auth !== 'undefined' && Auth.isAdmin && Auth.isAdmin()) return true;
-    } catch (e) {}
-    try {
-      var rawUser = sessionStorage.getItem('fids_user');
-      if (rawUser) {
-        var user = JSON.parse(rawUser);
-        if (user && user.role === 'admin') return true;
-      }
-    } catch (e) {}
-    try {
-      // v23492 — durable first. Reading sessionStorage alone hid the Media tab
-      // in any tab but the one that logged in (see _fidsAuthToken in fids-core).
-      var token = (typeof _fidsAuthToken === 'function') ? _fidsAuthToken()
-                : (localStorage.getItem('fids_token') || sessionStorage.getItem('fids_token'));
-      if (!token) return false;
-      var parts = token.split('.');
-      if (parts.length !== 3) return false;
-      var payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
-      return !!(payload && payload.role === 'admin');
-    } catch (e) {}
-    return false;
-  }
-  function _syncTabVisibility() {
-    try {
-      var tab = document.getElementById('smTabMedia');
-      if (!tab) return;
-      tab.style.display = _isAdmin() ? '' : 'none';
-    } catch (e) {}
-  }
-  _mediaTabSyncTimer = setInterval(_syncTabVisibility, 1000);
-  setTimeout(function() { clearInterval(_mediaTabSyncTimer); _syncTabVisibility(); }, 8000);
+  // v24200 — the Media tab is shown and hidden with the other admin tabs, from
+  // the session token role, continuously (_menuSyncAdminTabs, above).
 
   // Hook into tab switch — load fresh data when Media tab opens
   var _origSwitch = window.smSwitchTab;

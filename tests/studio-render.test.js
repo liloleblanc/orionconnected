@@ -2,8 +2,46 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const Schema = require('../fids-current/js/studio-schema.js');
 const Render = require('../fids-current/js/studio-render.js');
+
+// THE PAGE. The Studio and the player load js/shared-names.js before the
+// renderer, and the renderer reads the airline tables of the boards off the
+// page as it draws a row. Here the page is this process: the file fills a
+// window of its own, and its three airline tables are put on globalThis, where
+// the renderer looks for them (on window, in a browser).
+const ROOT = path.join(__dirname, '..');
+const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
+const SHARED = {};
+vm.runInNewContext(read('fids-current/js/shared-names.js'), { window: SHARED });
+const AIRLINE_TABLES = ['FIDS_SHARED_AIRLINE', 'FIDS_SHARED_TILE', 'FIDS_SHARED_EMBLEM'];
+for (const name of AIRLINE_TABLES) globalThis[name] = SHARED[name];
+
+// A table of fids-core.js as it is written there: the object literal, cut at
+// its own closing brace (quotes and comments skipped), and read.
+function coreTable(name) {
+  const CORE = read('fids-current/js/fids-core.js');
+  const at = CORE.indexOf('\nconst ' + name + ' = {');
+  assert.ok(at >= 0, name + ' is in fids-core.js');
+  const start = CORE.indexOf('{', at);
+  let depth = 0;
+  let end = start;
+  for (; end < CORE.length; end++) {
+    const ch = CORE[end];
+    if (ch === "'" || ch === '"') {
+      for (end++; end < CORE.length && CORE[end] !== ch; end++) if (CORE[end] === '\\') end++;
+      continue;
+    }
+    if (ch === '/' && CORE[end + 1] === '/') { end = CORE.indexOf('\n', end); continue; }
+    if (ch === '/' && CORE[end + 1] === '*') { end = CORE.indexOf('*/', end) + 1; continue; }
+    if (ch === '{') depth++;
+    else if (ch === '}' && --depth === 0) break;
+  }
+  return vm.runInNewContext('(' + CORE.slice(start, end + 1) + ')');
+}
 
 function context(overrides) {
   return Object.assign({
@@ -145,10 +183,98 @@ test('an empty display invites building instead of rendering nothing', () => {
 });
 
 test('airline codes parse from flight numbers, digits included', () => {
-  assert.equal(Render.airlineFromFlight('AC 1983').name, 'Air Canada');
-  assert.equal(Render.airlineFromFlight('F8 1620').name, 'Flair');
+  const NAMES = SHARED.FIDS_SHARED_AIRLINE;
+  assert.equal(Render.airlineFromFlight('AC 1983').name, NAMES.AC);
+  assert.equal(Render.airlineFromFlight('F8 1620').name, NAMES.F8);
   assert.equal(Render.airlineFromFlight('AC1983').code, 'AC');
-  assert.equal(Render.airlineFromFlight('WS 3452').name, 'WestJet');
+  assert.equal(Render.airlineFromFlight('WS 3452').name, NAMES.WS);
+  // a code that ends in a digit with no space before the number, and a number
+  // with a letter after it: these read as F, G, U and AC1
+  for (const [flight, code] of [['F81620', 'F8'], ['G31234', 'G3'], ['U21234', 'U2'], ['9K123', '9K'],
+    ['BBQ2211A', 'BBQ'], ['AC123A', 'AC'], ['9K', '9K'], ['ws 3452', 'WS'], ['', '']]) {
+    assert.equal(Render.airlineFromFlight(flight).code, code, JSON.stringify(flight));
+  }
+});
+
+// ── AN AIRLINE PRINTS ITS NAME OR NOTHING, NEVER ITS CODE ──────────────────
+// Offline renders of 2026-11-30 showed 9K, KG and VL as bare codes, in the
+// logo cell and in the Airline column: the Studio named 15 carriers from a
+// table of its own and asked for art by the code of the flight. A row names
+// its airline from AIRLINE_NAME of the boards and draws the art of the row of
+// the board (IATA_TO_TILE_ICAO, then IATA_TO_EMBLEM), all through
+// js/shared-names.js. The row below has only those two cells.
+const LOGO_CELL = /^<span class="fx-logo">(?:<img src="([^"]*)" alt="" onerror="this\.style\.visibility='hidden'">)?<\/span>/;
+const NAME_CELL = /<span class="fx-airline" data-field="flight">([^<]*)<\/span>$/;
+const AIRLINE_ONLY = (() => {
+  const table = Schema.newDocument({ family: 'fids' }).modules.find((module) => module.type === 'flight-table');
+  table.props.columns = { destination: false, flight: false, gate: false, time: false, status: false };
+  return table;
+})();
+function airlineRow(flight) {
+  const html = Render.moduleContent(AIRLINE_ONLY, context({ rows: { departures: [[flight, 'Toronto (YYZ)', '4', '5:30 AM', 'On time']], arrivals: [] }, nowMs: 0 }));
+  const row = html.match(/<div class="fx-row" style="[^"]*">([\s\S]*?)<\/div>/);
+  assert.ok(row, JSON.stringify(flight) + ' is drawn as a row');
+  return row[1];
+}
+
+test('every airline the boards name prints its name on a Studio row, beside the art of the row of the board, never its code', () => {
+  const NAMES = coreTable('AIRLINE_NAME');
+  const codes = Object.keys(NAMES);
+  assert.ok(codes.length > 200, codes.length + ' codes in AIRLINE_NAME');
+  // the two the renders showed that the boards name today (VL joins with its art)
+  assert.ok(NAMES['9K'] && NAMES.KG, '9K and KG are named on the boards');
+  for (const code of codes) {
+    const name = String(NAMES[code]).trim();
+    assert.ok(name && name.toUpperCase() !== code, code + ' is named by more than its code');
+    const art = SHARED.FIDS_SHARED_TILE[code] || SHARED.FIDS_SHARED_EMBLEM[code];
+    for (const flight of [code + ' 123', code + '123']) {
+      const row = airlineRow(flight);
+      const logo = row.match(LOGO_CELL);
+      const named = row.match(NAME_CELL);
+      assert.ok(logo, flight + ': the logo cell holds art or nothing, never letters: ' + row);
+      assert.ok(named, flight + ': the Airline cell: ' + row);
+      assert.equal(logo[0].length + named[0].length, row.length, flight + ': the two cells and nothing else: ' + row);
+      assert.equal(named[1], Render.escapeHTML(name), flight + ' prints ' + name);
+      assert.equal(logo[1], art ? Render.escapeHTML(art) : undefined, flight + ': ' + (art || 'no art, an empty square'));
+    }
+  }
+});
+
+test('a code the boards do not name prints nothing of its airline, and a page without their tables names none', () => {
+  const NAMES = coreTable('AIRLINE_NAME');
+  // P3 and WR were named by the table of the Studio alone; ZZ, Q9 and ZZZ by nobody
+  const unnamed = ['P3', 'WR', 'ZZ', 'Q9', 'ZZZ'].filter((code) => !Object.prototype.hasOwnProperty.call(NAMES, code));
+  assert.ok(unnamed.length >= 3, unnamed.join(' '));
+  for (const code of unnamed) {
+    for (const flight of [code + ' 123', code + '123']) {
+      const row = airlineRow(flight);
+      assert.match(row, /^<span class="fx-logo">(?:<img [^>]*>)?<\/span><span class="fx-airline" data-field="flight"><\/span>$/, flight + ': ' + row);
+    }
+  }
+  // shared-names.js did not arrive: no name, no art, and still no code
+  const saved = AIRLINE_TABLES.map((name) => globalThis[name]);
+  try {
+    for (const name of AIRLINE_TABLES) delete globalThis[name];
+    for (const flight of ['AC 1983', '9K 123', 'KG123']) {
+      assert.equal(airlineRow(flight), '<span class="fx-logo"></span><span class="fx-airline" data-field="flight"></span>', flight);
+    }
+  } finally {
+    AIRLINE_TABLES.forEach((name, index) => { globalThis[name] = saved[index]; });
+  }
+});
+
+test('the Studio and the player load the tables of the boards before the renderer, which keeps none of its own', () => {
+  for (const page of ['fids-current/studio/index.html', 'fids-current/studio/player.html']) {
+    const html = read(page);
+    const at = (file) => html.indexOf('<script src="../js/' + file + '?v=');
+    const build = (file) => (html.slice(at(file)).match(/\?v=(\d+)"/) || [])[1];
+    assert.ok(at('shared-names.js') > 0, page + ' loads shared-names.js');
+    assert.ok(at('shared-names.js') < at('studio-render.js'), page + ' loads shared-names.js before studio-render.js');
+    assert.equal(build('shared-names.js'), build('studio-render.js'), page + ' loads both at one build');
+  }
+  const SRC = read('fids-current/js/studio-render.js');
+  assert.doesNotMatch(SRC, /AIRLINE_NAMES|-glossy\.svg|logos\/airline-tiles\//, 'studio-render.js holds no table of airlines and no logo path of its own');
+  assert.match(SRC, /page\.FIDS_SHARED_TILE[\s\S]*page\.FIDS_SHARED_EMBLEM/, 'the tile first, then the emblem, as the row of the board');
 });
 
 test('flight tables page automatically and honour column toggles', () => {

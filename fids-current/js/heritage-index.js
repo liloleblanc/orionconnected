@@ -19,8 +19,8 @@
     {
       code: '9A',
       name: 'Air Atlantic',
-      mark: '/logos/airlines/canadian/heritage/air-atlantic.svg',
-      endorsement: '/logos/airlines/canadian/heritage/canadian-airlines-partner.svg',
+      mark: '/logos/past/air-atlantic/air-atlantic.svg',
+      endorsement: '/logos/past/canadian/canadian-airlines-partner.svg',
       home: 'YYT',
       // Checked: St. John's, Newfoundland; feeder for Canadian Pacific Air
       // Lines and then Canadian Airlines International; ceased October 1998.
@@ -31,8 +31,8 @@
     {
       code: 'ANV',
       name: 'Air Nova',
-      mark: '/logos/airlines/canadian/heritage/air-nova.svg',
-      endorsement: '/logos/airlines/canadian/heritage/air-canada-horizontal.svg',
+      mark: '/logos/past/air-nova/air-nova-1986.svg',
+      endorsement: '/logos/past/air-canada/air-canada-connector.svg',
       home: 'YHZ',
       // Checked: founded July 1986 at Halifax; the first Air Canada Connector,
       // and a wholly owned Air Canada subsidiary; operations ceased 1 November
@@ -44,7 +44,7 @@
     {
       code: 'CDX',
       name: 'Canadian Airlines',
-      mark: '/logos/airlines/canadian/heritage/canadian-airlines.svg',
+      mark: '/logos/past/canadian/canadian-airlines.svg',
       home: 'YYC',
       // Checked: formed 27 March 1987 when Pacific Western bought CP Air;
       // became an Air Canada subsidiary on 1 January 2001.
@@ -77,8 +77,11 @@
       : 'gids.html?ap=' + encodeURIComponent(c.home) + '&heritage=' + encodeURIComponent(c.code);
     return '<a class="card" href="' + esc(href) + '">'
       + '<div class="markbox"><img src="' + esc(c.mark) + '" alt="' + esc(c.name) + '"></div>'
+      // 2026-11-29 — the endorsement is decoration here: the line under it names
+      // the relationship (Canadian Partner, Air Canada Connector), so its alt is
+      // empty instead of one name written under every carrier.
       + (c.endorsement
-          ? '<div class="endorse"><img src="' + esc(c.endorsement) + '" alt="Canadian Partner"></div>'
+          ? '<div class="endorse"><img src="' + esc(c.endorsement) + '" alt=""></div>'
           : '')
       + '<div class="meta">' + c.meta + '</div>'
       + '<span class="go">Open the gate · Ouvrir</span>'

@@ -212,12 +212,29 @@
     window.AP = window.AP || {};
     window.AP[airport.iata] = window.AP[airport.iata] || { tz: airport.timezone || 'UTC' };
     window._yqmCacheAircraftMerge = window._yqmCacheAircraftMerge || async function () {};
+    // The code list and the name words of the boards (shared-names.js): the
+    // live list keeps off what they keep off (studio-data.js
+    // rowOffEveryScreen). The page loads the file before the renderer
+    // (studio/player.html), which names the airlines of the rows from it;
+    // this asks for it again with the router only if that copy did not
+    // arrive, and the router is handed over once the lists are in or could
+    // not be had: a list that cannot be loaded takes nothing off, and the row
+    // rule of the router still does.
+    const namesReady = new Promise(function (done) {
+      if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
+      const names = document.createElement('script');
+      names.src = '../js/shared-names.js?v=24216';
+      names.async = true;
+      names.addEventListener('load', function () { done(); });
+      names.addEventListener('error', function () { done(); });
+      document.head.appendChild(names);
+    });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24170';
+      script.src = '../js/feed-router.js?v=24216';
       script.async = true;
       script.addEventListener('load', function () {
-        if (typeof window.adbFetch === 'function') resolve(window.adbFetch);
+        if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
         else reject(new Error('The shared airport flight router did not start.'));
       });
       script.addEventListener('error', function () { reject(new Error('The shared airport flight router could not be loaded.')); });

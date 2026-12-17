@@ -30,7 +30,15 @@ const PASSENGER_PAGES = [
   'fids-current/app.html', 'fids-current/studio/player.html',
   // the homepage (www.orionconnected.com) and its Credits & Contact page:
   // passenger pages, every word from the store like the boards'
-  'fids-current/home.html', 'fids-current/credits.html'
+  'fids-current/home.html', 'fids-current/credits.html',
+  // the air traffic screen: the planes the airport receiver hears, on a map
+  // with their list (js/traffic.js)
+  'fids-current/traffic.html',
+  // v24200 — the menu fragment menu.js puts on every board: a visitor (nobody
+  // signed in) uses its Show only filters and Find a Flight from the menu
+  // bar, so its words are checked like a page's; the staff parts carry
+  // data-operator
+  'fids-current/menu.html'
 ];
 
 // Scripts whose strings reach a passenger screen. Checked by every check.
@@ -66,6 +74,8 @@ const PASSENGER_SCRIPTS = [
   'fids-current/js/heritage-index.js',
   // the homepage and the credits page: their words, switch and airport index
   'fids-current/js/home.js',
+  // the air traffic screen: its words are the store's
+  'fids-current/js/traffic.js',
   // Data files: scanned like every other script, so a label cannot hide in
   // one; their tables are registered in DATA_TABLES below.
   'fids-current/js/shared-names.js',
@@ -95,7 +105,12 @@ const PASSENGER_STYLES = [
   // the hotel lists (no words drawn by CSS)
   'fids-current/css/hotel-list-card.css',
   // the homepage and the credits page
-  'fids-current/css/home.css'
+  'fids-current/css/home.css',
+  // the air traffic screen (no words drawn by CSS but the map credit)
+  'fids-current/css/traffic.css',
+  // the menu bar and the menu fragment, which a visitor meets in part (no
+  // words drawn by CSS)
+  'fids-current/css/menu.css'
 ];
 
 // Loaded by passenger pages, and not passenger text: operator UI and vendor
@@ -104,8 +119,8 @@ const PASSENGER_STYLES = [
 // recorded in tests/i18n/approved-exceptions.json (ratcheted against main).
 const NON_PASSENGER = {
   'fids-current/js/host-airport.js': 'code: maps an airport code to the code passengers see',
-  'fids-current/js/menu.js': 'operator: the operator menu',
-  'fids-current/js/menubar.js': 'operator: the operator menu bar',
+  'fids-current/js/menu.js': 'operator: the operator menu (the words a visitor meets in it are the store\'s, bar* keys)',
+  'fids-current/js/menubar.js': 'operator: the operator menu bar (the words a visitor meets in it are the store\'s, bar* keys)',
   'fids-current/js/editor-roles.js': 'operator: editor role checks',
   'fids-current/js/auth.js': 'operator: sign-in',
   'fids-current/js/ui-options.js': 'operator: operator display options',
@@ -114,7 +129,6 @@ const NON_PASSENGER = {
   'fids-current/js/media-base.js': 'operator: media library',
   'fids-current/js/screen-capture.js': 'operator: screen capture tool',
   'fids-current/js/studio-schema.js': 'operator: the Studio document schema and editor labels',
-  'fids-current/css/menu.css': 'operator: the operator menu',
   // loaded only by the Studio editor (studio/index.html) and the board
   // designer (designer.html), operator pages
   'fids-current/js/studio.js': 'operator: the Studio editor',
@@ -181,6 +195,7 @@ const KEY_HELPERS_BY_FILE = {
 // locale codes). B1 and B3 skip them. { file, fn or name, reason }
 const NONTEXT_TABLES = [
   { file: 'fids-current/js/fids-core.js', name: 'CITY_FR', reason: 'data: French city names (city names are decision D2)' },
+  { file: 'fids-current/js/earth-places.js', name: 'NAME_FR', reason: 'data: French city names, of the places CITY_FR does not name (city names are decision D2)' },
   { file: 'fids-current/js/fids-core.js', name: 'SOFITEL_PROPERTY_NAME_FR', reason: 'brand: Sofitel property names in French' },
   { file: 'fids-current/js/fids-core.js', name: '_LOCKUP_LANG_MAP', reason: 'data: which ALL lockup artwork exists per language' },
   { file: 'fids-current/js/fids-core.js', name: '_allCrop', reason: 'data: lockup artwork crop boxes' },
@@ -245,8 +260,13 @@ const DATA_TABLES = {
   },
   'fids-current/js/airport-coords.js': { AIRPORT_COORDS: 'data: airport positions' },
   // (v24070: the names of the places CITY and CITY_FR do not name, which only
-  // the map under the rows reads; decision D2)
-  'fids-current/js/earth-places.js': { NAME: 'data: city names, the map\'s own (decision D2)' },
+  // the map under the rows reads; decision D2. v24196: and the French names
+  // of the cities among them that French has its own name for, as CITY_FR
+  // holds the French names of CITY's)
+  'fids-current/js/earth-places.js': {
+    NAME: 'data: city names, the map\'s own (decision D2)',
+    NAME_FR: 'data: French city names, of the places CITY_FR does not name (decision D2)'
+  },
   'fids-current/js/algonquin-card.js': { ALGONQUIN_HOTEL: 'data: the name of the resort, its address, telephone and web address as the house writes them, the name of the painter of its two watercolours, and the name of its dining room as the menu prints it' },
   'fids-current/js/airport-runways.js': { AIRPORT_RUNWAYS: 'data: runway geometry' },
   'fids-current/js/studio-airports.js': { AIRPORTS: 'data: airport names for the Studio (decision D2)' },
@@ -311,7 +331,6 @@ const BRAND_TERMS = {
   'OpenStreetMap': 'brand: the map data credit the licence requires',
   'Priority Pass': 'brand: the lounge programme\'s name, the same in every language',
   'Hotels & Resorts': 'brand: the hotel brand line, as German brand copy writes it',
-  'Canadian Partner': 'brand: Canadian Airlines\' feeder brand, as painted on the aircraft (heritage card)',
   'Green Key': 'brand: the eco-label (its Canadian programme is also Clé Verte)',
   'VIPorter Passport': 'brand: Porter\'s elite tier (French VIPorter Passeport); Porter publishes it in English and French only',
   'VIPorter Venture': 'brand: Porter\'s elite tier (French VIPorter Horizon)',
@@ -441,14 +460,11 @@ const OPERATOR_FUNCTIONS = {
     refreshAirlineBgPicker: 'operator: background picker',
     manageCustomBgUrls: 'operator: custom background manager',
     attemptLogin: 'operator: sign-in',
-    menuSearchFlight: 'operator: the menu\'s flight search',
-    updateSubScreens: 'operator: the screen selector',
     _paintFeedSource: 'operator: the control bar\'s feed-source badge (#apiLabel)',
     openTestFlight: 'operator: the test-flight form',
     submitTestFlight: 'operator: the test-flight form',
     getAirlineBgSlideLabel: 'operator: the background picker\'s slide names (menu dropdown)',
     setCityCodeAccent: 'operator: the menu\'s code-accent switch',
-    changeScreenType: 'operator: the menu\'s screen-type switch',
     showAllOverrides: 'operator: the overrides list',
     vecteezySearchStock: 'operator: the stock-footage search',
     vecteezyImportLibraryItem: 'operator: the stock-footage import'
@@ -519,7 +535,6 @@ const NON_PASSENGER_PAGES = {
   'fids-current/picker.html': 'operator: the airport and screen picker',
   'fids-current/screen.html': 'operator: the pairing screen an unclaimed display shows to its installer',
   'fids-current/designer.html': 'operator: the board designer',
-  'fids-current/menu.html': 'operator: the operator menu page',
   'fids-current/studio/index.html': 'operator: the Studio editor',
   'fids-current/assets/asset-library.html': 'operator: the asset library'
 };

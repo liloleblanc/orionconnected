@@ -13,6 +13,10 @@ along the taxiways it would really use, instead of jumping it to the gate.
     rwn    [i, ...]                     nodes that sit on a runway centreline
                                         (where a taxiway meets or crosses one):
                                         the places an aeroplane can turn off
+    nose   1                            (some airports) a route meets its stand
+                                        nose first: the board charges the end
+                                        of the stand's own line it would come
+                                        in from tail first 200 m more
 
 Ways that share an OSM node meet there. Where a way's loose end stops short
 of another (a lead-in line that ends a few metres off its taxilane, a
@@ -52,6 +56,43 @@ ROOT = bg.ROOT
 OUT = os.path.join(ROOT, 'fids-current', 'data', 'taxi')
 GATES = os.path.join(ROOT, 'fids-current', 'data', 'gates')
 KINDS = {'taxiway': 0, 'taxilane': 1, 'parking_position': 2}
+# Ways OpenStreetMap maps as taxiways that an arriving aeroplane never taxis
+# on, by airport, with the area they lie in. Moncton: its de-icing pad, both
+# parts. The first pad, the concrete with hatched bars north-east of stands
+# 1A and 1B in the gate maps' photo, has two de-icing bays; OpenStreetMap
+# draws a loop round each (601167871 and 601167875), the lane between them
+# (601167869) and the pad's entry off taxiway F (601167873), all unnamed. The
+# pad built north of it in 2023, grass in the photo, has lanes A, B and C
+# (refs that repeat the real taxiways down at runway 11/29) and an entry off F,
+# mapped 2025-09-30. An aeroplane only goes through a bay to be de-iced.
+# Costed like any taxiway, each pad was a short cut from F to stands 1A, 1B
+# and 2, so arrivals off runway 06 S-bent through both bays. The area is both
+# pads and the grass north of the first one up to F, kept 5 m off the apron
+# lane past the stands (124012263) and 9 m off F's centreline. A listed way
+# missing from the answer is an error (it was renamed or split, and its pieces
+# would come back), and so is any kept taxiway with a point inside the area or
+# a line across its edge.
+SKIP_WAYS = {
+    'YQM': {601167869: 'first de-icing pad, lane between its two bays',
+            601167871: 'first de-icing pad, loop round the north bay',
+            601167873: 'first de-icing pad, entry off taxiway F',
+            601167875: 'first de-icing pad, loop round the south bay',
+            1434486977: '2023 de-icing pad, lane A', 1434486978: '2023 de-icing pad, lane B',
+            1434486979: '2023 de-icing pad, entry off taxiway F', 1434486980: '2023 de-icing pad, lane C'},
+}
+SKIP_AREAS = {
+    'YQM': [(46.115640, -64.685640), (46.115470, -64.685170), (46.115980, -64.684500), (46.116308, -64.684077),
+            (46.116893, -64.683308), (46.117597, -64.682372), (46.117780, -64.682600), (46.118030, -64.683200),
+            (46.118610, -64.684808), (46.117535, -64.686181), (46.117357, -64.686241), (46.117000, -64.686000),
+            (46.116391, -64.686553), (46.116213, -64.686271), (46.116070, -64.686005), (46.115940, -64.685900),
+            (46.115800, -64.685910), (46.115690, -64.685880)],
+}
+# Airports whose files carry nose 1 (above). Moncton: off the apron lane past
+# stands 1A, 1B and 2, on up past the 1A lead-in and back along it was 2 m
+# shorter than turning on to it, so the board drew the last metres as a
+# diagonal across the apron that met 1A side on. Per airport, so no other
+# airport's routes change until they have been looked at.
+NOSE_FIRST = {'YQM'}
 JOIN_M = 12.0          # a loose taxiway end this close to another line meets it
 LEAD_JOIN_M = 30.0     # a lead-in line often stops short of its taxilane
 SIMPLIFY_M = 1.0
@@ -163,13 +204,44 @@ def dp(pts, keep_ix, tol, lat0):
     return [i for i in range(len(pts)) if keep[i]]
 
 
+def inside(p, poly):
+    """Is the point (lat, lng) inside the polygon [(lat, lng), ...]"""
+    y, x = p
+    hit = False
+    for i in range(len(poly)):
+        y1, x1 = poly[i]
+        y2, x2 = poly[i - 1]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            hit = not hit
+    return hit
+
+
+def crosses(a, b, poly):
+    """Does the segment a-b (lat, lng) cross an edge of the polygon"""
+    def side(p, q, r):
+        v = (q[1] - p[1]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[1] - p[1])
+        return (v > 0) - (v < 0)
+    for i in range(len(poly)):
+        c, d = poly[i - 1], poly[i]
+        if side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0:
+            return True
+    return False
+
+
 def build(iata, coords):
     els = fetch(iata, coords)
+    skip = SKIP_WAYS.get(iata, {})
+    missing = set(skip) - {e.get('id') for e in els if e.get('type') == 'way'}
+    if missing:
+        raise SystemExit('%s: ways to leave out are not in the answer (renamed or split?): %s'
+                         % (iata, ', '.join('%d %s' % (w, skip[w]) for w in sorted(missing))))
     pos = {}
     lines = []          # [kind, [node ids]]
     rw_ids = set()
     for e in els:
         if e.get('type') != 'way':
+            continue
+        if e.get('id') in skip:
             continue
         t = e.get('tags', {})
         ids, geom = e.get('nodes') or [], e.get('geometry') or []
@@ -254,6 +326,16 @@ def build(iata, coords):
         if tgt != end:
             lines.append([lines[lj][0], [end, tgt]])
 
+    # The area left out: no kept taxiway (joins included) inside it or across it.
+    area = SKIP_AREAS.get(iata)
+    if area:
+        bad = sorted({nid for k, ids in lines if k != 2 for nid in ids if inside(pos[nid], area)})
+        cut = sorted({(a, b) for k, ids in lines if k != 2 for a, b in zip(ids, ids[1:])
+                      if crosses(pos[a], pos[b], area)})
+        if bad or cut:
+            raise SystemExit('%s: a kept taxiway still runs through the area left out (nodes %s)'
+                             % (iata, ', '.join(str(n) for n in (bad + [x for ab in cut for x in ab])[:8])))
+
     # Degree over the whole network: junctions survive simplification.
     deg = {}
     for k, ids in lines:
@@ -316,6 +398,7 @@ def build(iata, coords):
         'nodes': nodes,
         'ways': ways,
         'rwn': rwn,
+        **({'nose': 1} if iata in NOSE_FIRST else {}),
     }
 
 

@@ -17,6 +17,12 @@
   function _id(p) { return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
   window.captureScreenToTemplate = function () {
+    // v24200 — the templates are kept in this browser and a board shows one
+    // to visitors only when an editor saved it (template-renderer.js reads
+    // them through fidsDeviceValue): a capture is an editor save, signed for.
+    if (typeof window.fidsCanEdit !== 'function' || window.fidsCanEdit() !== true) {
+      return { error: 'Sign in as an operator or admin to copy this screen.' };
+    }
     const board = document.getElementById('fidsBoard') || document.body;
     const br = board.getBoundingClientRect();
     if (br.width < 200 || br.height < 150) {
@@ -160,6 +166,7 @@
     store[tpl.id] = tpl;
     try { localStorage.setItem('fids_templates', JSON.stringify(store)); }
     catch (e) { return { error: 'Could not save the capture — local storage is full. Remove some templates or images and retry.' }; }
+    try { if (typeof window.fidsDeviceMark === 'function') window.fidsDeviceMark('fids_templates'); } catch (e) {}
     return { id: tpl.id, count: components.length };
   };
 
