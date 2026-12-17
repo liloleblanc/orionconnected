@@ -1079,6 +1079,24 @@ test('Night look: on, the two looks and the two times go as one field, and off k
   await ui.line('night', /^Saved/);
   assert.deepEqual(ui.api.writes().slice(1).map((w) => w.body), [{ dayNight: { ...on, enabled: false } }]);
   assert.deepEqual(ui.api.kept('airport:YQM').dayNight, { ...on, enabled: false });
+  // on again, the two times made the same, then off: the times are hidden,
+  // and turning it off is still kept (the server takes the same times while off)
+  ui.choose('night-on-1');
+  t('night-start', '06:30');
+  assert.match(ui.text('card-night'), /The day and the night start at the same time\. Change one of them\./);
+  ui.choose('night-on-0');
+  assert.ok(!ui.has('night-start'), 'the times are hidden while it is off');
+  ui.click('save-night');
+  await ui.line('night', /^Saved/);
+  const offSame = { ...on, nightStart: '06:30', enabled: false };
+  assert.deepEqual(ui.api.writes().slice(2).map((w) => w.body), [{ dayNight: offSame }]);
+  assert.deepEqual(ui.api.kept('airport:YQM').dayNight, offSame);
+  // and on again, the page says it and sends nothing until one time changes
+  ui.choose('night-on-1');
+  assert.match(ui.text('card-night'), /The day and the night start at the same time\. Change one of them\./);
+  ui.click('save-night');
+  assert.match(await ui.line('night', /^The day/), /^The day and the night cannot start at the same time\.$/);
+  assert.equal(ui.api.writes().length, 3, 'not sent');
 });
 
 test('Messages on the scrolling bar: ticked from the list, saved by id in the order of the list, never typed', async () => {
@@ -1087,6 +1105,8 @@ test('Messages on the scrolling bar: ticked from the list, saved by id in the or
   assert.equal([...walk(ui.$('card-ticker'))].filter((n) => n instanceof Element && (n.tagName === 'textarea' || (n.tagName === 'input' && n.getAttribute('type') === 'text'))).length, 0, 'nothing to type in');
   assert.match(ui.text('card-ticker'), /None ticked: the bar shows the usual lines only\./);
   assert.match(ui.text('card-ticker'), /Each message is written in all nine languages of the boards\./);
+  assert.match(ui.text('card-ticker'), /Gate and baggage screens do not show these messages\./, 'the belt screen scrolls a bags ticker of its own');
+  assert.doesNotMatch(ui.text('card-ticker'), /no scrolling bar/);
   ui.choose('tick-msg-de-icing');
   ui.choose('tick-msg-welcome-city');
   assert.match(ui.text('card-ticker'), /2 messages ticked\./);

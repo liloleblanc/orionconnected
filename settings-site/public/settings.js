@@ -1229,7 +1229,7 @@
           el('span', {}, el('b', {}, m.label), m.more ? el('span', {}, m.more) : null)));
       })),
       el('p', { class: 'hint' }, on.length ? count(on.length, 'message', 'messages') + ' ticked.' : 'None ticked: the bar shows the usual lines only.'),
-      el('p', { class: 'hint' }, 'Each message is written in all nine languages of the boards. A board shows it in its own languages, before the usual lines. Gate and baggage screens have no scrolling bar.'),
+      el('p', { class: 'hint' }, 'Each message is written in all nine languages of the boards. A board shows it in its own languages, before the usual lines. Gate and baggage screens do not show these messages.'),
       saveBar('ticker', ['tickerMessages'], function () { saveLook('ticker', ['tickerMessages'], TABLE_BOARDS); })
     ], 'card-ticker');
   }

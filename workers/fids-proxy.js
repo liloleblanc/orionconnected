@@ -840,7 +840,7 @@ const AIRPORT_BODY_MAX = 256 * 1024;
 // show them on the departures and arrivals boards of that airport, in the
 // languages of each board. The settings page offers the same ids
 // (TICKER_MESSAGES in settings-site/public/settings.js); a test holds the
-// three lists to each other. The free text slot (tickerMessage) is not kept
+// lists to each other, the names in the old menu too. The free text slot (tickerMessage) is not kept
 // any more: a message in one language never reaches passengers.
 const TICKER_MESSAGE_IDS = ["winter-delays", "de-icing", "flight-delays", "welcome-city", "security-time", "belongings-check", "thanks-patience", "pleasant-journey"];
 // A list of message ids as kept: known ones only, each once, in the order
@@ -873,7 +873,10 @@ function dayNightOf(v) {
   const day = v.day === undefined ? "" : v.day, night = v.night === undefined ? "" : v.night;
   if (DAY_NIGHT_LOOKS.indexOf(day) === -1 || DAY_NIGHT_LOOKS.indexOf(night) === -1) return { error: "The day and night looks must be one of: the airport look, tus-teal, tus-teal-deep, mist, custom" };
   if (!DAY_NIGHT_TIME_RE.test(String(v.dayStart)) || !DAY_NIGHT_TIME_RE.test(String(v.nightStart))) return { error: "The day and the night each start at a time like 07:00 (00:00 to 23:59)" };
-  if (v.dayStart === v.nightStart) return { error: "The day and the night cannot start at the same time" };
+  // two starts at the same time are no schedule to follow; while it is off
+  // they are kept as sent (the settings page hides the times then, so the
+  // look can always be turned off)
+  if (v.enabled && v.dayStart === v.nightStart) return { error: "The day and the night cannot start at the same time" };
   return { value: { enabled: v.enabled, day, night, dayStart: v.dayStart, nightStart: v.nightStart } };
 }
 __name(dayNightOf, "dayNightOf");

@@ -42962,8 +42962,9 @@ const TICKER_DEADLINE_LINE = 2;
 // Quebec, and the standard lines follow. The copy of the airport record the
 // worker sent is read (_airportConfigCache), never a copy kept in a browser:
 // since v24228 a message typed into the old menu of one browser
-// (fids_ticker_custom) is shown nowhere. Gate and baggage screens show no
-// such ticker, and are left as they were.
+// (fids_ticker_custom) is shown nowhere. Gate and baggage screens do not show
+// these messages: the belt screen scrolls a bags ticker of its own
+// (bagsTicker), left as it was.
 var TICKER_PICK_KEYS = {
   'winter-delays': 'tickerPickWinter', 'de-icing': 'tickerPickDeicing', 'flight-delays': 'tickerPickDelays',
   'welcome-city': 'tickerPickWelcome', 'security-time': 'tickerPickSecurity', 'belongings-check': 'tickerPickBelongings',
@@ -51723,9 +51724,11 @@ function applyAirportConfigToBoard(iata) {
     // to outrank a URL default the same way a local save does.
     var _urlTheme = new URLSearchParams(location.search).get('theme');
     var _savedThemeChoice = (_userCfg && _userCfg.theme) || (_adminCfg && _adminCfg.theme);
-    // v24228 — and so does the night look of the airport while it is on: the
-    // stream screens pin a theme on the URL, and every board of the airport
-    // follows the schedule chosen for it
+    // v24228 — and so does the look the night look schedule names for the
+    // period now (the stream screens pin a theme on the URL, and every board
+    // of the airport follows the schedule chosen for it). A period set to the
+    // look in Colours (an empty look) names none: the usual order stands, URL
+    // pin and all.
     if (typeof _dnT !== 'undefined' && _dnT) _savedThemeChoice = _savedThemeChoice || _dnT;
     if (_urlTheme && _ALLOWED_THEMES[_urlTheme] && !_savedThemeChoice) _theme = _urlTheme;
   } catch (e) {}
@@ -77388,7 +77391,11 @@ setInterval(function () {
     if (!iata) return;
     var dn = fidsDayNight(iata);   // v24200 — as applyAirportConfigToBoard reads it
     if (!dn || !dn.enabled) return;
-    var key = iata + ':' + _fidsDayNightPeriod(dn, iata);
+    // no period (an airport whose zone the board does not know): nothing to
+    // switch, and no key the resolver would ever stamp, so no repaint
+    var p = _fidsDayNightPeriod(dn, iata);
+    if (!p) return;
+    var key = iata + ':' + p;
     if (window._fidsLastDnKey === key) return; // no boundary crossed
     if (typeof applyAirportConfigToBoard === 'function') applyAirportConfigToBoard(iata);
   } catch (e) {}

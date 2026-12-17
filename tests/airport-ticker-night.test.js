@@ -62,6 +62,9 @@ const line = (re, what) => { const m = CORE.match(re); assert.ok(m, what + ' mus
 const AP = new Function(block('const AP = {').replace(/^const AP = /, 'return '))();
 // a value made in the sandbox, as a plain one of this file (another realm)
 const plain = (x) => JSON.parse(JSON.stringify(x));
+// the text of some html, tags taken off until none is left (one pass may leave
+// a tag made of the pieces of two)
+const untag = (h) => { let s = String(h), was; do { was = s; s = s.replace(/<[^>]*>/g, ''); } while (s !== was); return s; };
 const listIn = (src, re, what) => { const m = re.exec(src); assert.ok(m, 'cannot find ' + what); return new Function('return ' + m[1])(); };
 
 // ═══ THE SERVER ══════════════════════════════════════════════════════════
@@ -146,6 +149,11 @@ test('the server keeps a night look it can follow, and null takes it away', asyn
   r = await w.put('boss', { dayNight: { enabled: false, dayStart: '06:30', nightStart: '23:45' } });
   assert.equal(r.status, 200);
   assert.deepEqual(w.kept().dayNight, { enabled: false, day: '', night: '', dayStart: '06:30', nightStart: '23:45' }, 'a look not sent is the look of the airport');
+  // off, the two times may be the same: the settings page hides them then,
+  // and the look can always be turned off; the boards follow no such schedule
+  r = await w.put('boss', { dayNight: { enabled: false, day: 'mist', night: '', dayStart: '19:00', nightStart: '19:00' } });
+  assert.equal(r.status, 200, 'off, with the two times the same');
+  assert.deepEqual(w.kept().dayNight, { enabled: false, day: 'mist', night: '', dayStart: '19:00', nightStart: '19:00' });
   r = await w.put('boss', { dayNight: { enabled: true, day: 'mist', night: 'custom', dayStart: '00:00', nightStart: '23:59' } });
   assert.equal(r.status, 200, 'every look the boards draw, and both ends of the day');
   const before = JSON.stringify(w.kept());
@@ -219,7 +227,7 @@ function board(ap, langs, cfg) {
     _tickerCloseLine: () => '', window: {}
   };
   const T = vm.runInNewContext('(function () {\n' + TICKER_SRC + '\n})()', ctx);
-  return { ...T, span, words: () => span.html.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&') };
+  return { ...T, span, words: () => untag(span.html).replace(/&amp;/g, '&') };
 }
 const lines = (text) => text.split('✈').map((s) => s.trim().replace(/^·\s*|\s*·$/g, '').trim()).filter(Boolean);
 const STANDARD = (lg) => BS.list('ticker', lg);
@@ -237,7 +245,7 @@ test('every picked message leads the ticker, in the pair of languages of the boa
   assert.match(en.span.html, /<span class="bs-h tk-h tk-pick" lang="fr" data-i18n-src="careful">BIENVENUE À MONCTON<\/span>/);
   // French first in Quebec, the city as French writes it
   const qc = board('YUL', ['en', 'fr'], { tickerMessages: ['welcome-city'] });
-  assert.equal(lines(qc._tickerHtml('ticker', '✈', '  ·  '))[0].replace(/<[^>]*>/g, ''), 'BIENVENUE À MONTRÉAL  ·  WELCOME TO MONTRÉAL');
+  assert.equal(untag(lines(qc._tickerHtml('ticker', '✈', '  ·  '))[0]), 'BIENVENUE À MONTRÉAL  ·  WELCOME TO MONTRÉAL');
   // German, and Arabic right to left with the city in its letters
   const de = board('YQM', ['de', 'en'], { tickerMessages: ['welcome-city', 'de-icing'] });
   de.updateTicker();
@@ -247,7 +255,7 @@ test('every picked message leads the ticker, in the pair of languages of the boa
   assert.deepEqual(lines(ar.words()).slice(0, 2), ['أهلاً بكم في Moncton  ·  WELCOME TO MONCTON', 'شكراً لصبركم  ·  THANK YOU FOR YOUR PATIENCE']);
   assert.match(ar.span.html, /<span class="bs-h tk-h tk-pick" lang="ar" dir="rtl" data-i18n-src="careful">أهلاً بكم في Moncton<\/span>/);
   const ja = board('YQM', ['ja', 'zh'], { tickerMessages: ['welcome-city'] });
-  assert.equal(lines(ja._tickerHtml('ticker', '✈', '  ·  ').replace(/<[^>]*>/g, ''))[0], 'ようこそMonctonへ  ·  欢迎来到Moncton');
+  assert.equal(lines(untag(ja._tickerHtml('ticker', '✈', '  ·  ')))[0], 'ようこそMonctonへ  ·  欢迎来到Moncton');
 });
 
 test('each message reads in all nine languages, at every airport the settings page offers', () => {
@@ -255,7 +263,7 @@ test('each message reads in all nine languages, at every airport the settings pa
   for (const [code] of lists.AIRPORTS) {
     for (const lg of LANGS) {
       const b = board(code, [lg], { tickerMessages: IDS });
-      const got = lines(b._tickerHtml('ticker', '✈', '  ·  ').replace(/<[^>]*>/g, ''));
+      const got = lines(untag(b._tickerHtml('ticker', '✈', '  ·  ')));
       assert.equal(got.length, IDS.length + STANDARD(lg).length, code + ' ' + lg);
       for (const t of got.slice(0, IDS.length)) {
         assert.ok(t.length > 3, code + ' ' + lg + ': ' + t);
@@ -306,11 +314,16 @@ test('a board follows a new pick within one refresh of the airport record', () =
   assert.match(fn('applyAirportConfigToBoard'), /try \{ if \(typeof updateTicker === 'function'\) updateTicker\(\); \} catch \(eTk\) \{\}/);
 });
 
-test('the three lists of messages are one: the server, the boards and the settings page', () => {
+test('the four lists of messages are one: the server, the boards, the settings page and the old menu', () => {
   const B = vm.runInNewContext('(function () {\n' + TICKER_SRC + '\n})()', { BoardStrings: BS, langs: ['en'], document: {}, window: {} });
   const page = listIn(PAGE, /var TICKER_MESSAGES = (\[[\s\S]*?\n {2}\]);/, 'the messages of the settings page').map((m) => m.value);
   assert.deepEqual([...Object.keys(B.TICKER_PICK_KEYS)].sort(), [...IDS].sort(), 'the boards');
   assert.deepEqual([...page].sort(), [...IDS].sort(), 'the settings page');
+  // the old menu names the picks of the airport (cuRenderTicker): an id it
+  // did not know would show there as the bare id
+  const menu = listIn(MENU_JS, /var _CU_TICKER_NAMES = (\{[\s\S]*?\n\});/, 'the names of the messages in the old menu');
+  assert.deepEqual(Object.keys(menu).sort(), [...IDS].sort(), 'the old menu');
+  for (const [id, name] of Object.entries(menu)) assert.ok(typeof name === 'string' && name.length > 3 && name !== id, 'the old menu names ' + id);
   assert.equal(new Set(IDS).size, IDS.length);
   assert.ok(IDS.length >= 6 && IDS.length <= 8, 'six to eight ready-made messages');
   for (const id of IDS) assert.match(id, /^[a-z]+(-[a-z]+)+$/, 'an id is a word of code, never words shown: ' + id);
@@ -451,4 +464,48 @@ test('day and night keep the local times of the airport across the clock changes
     keys.add(periodAt('YQM', t));
   }
   assert.deepEqual([...keys].sort(), ['day', 'night']);
+});
+
+// The minute watchdog of fids-core.js, run with the board functions above,
+// the clock pinned and movable, and applyAirportConfigToBoard counted (it
+// stamps the period as the real one does, through _fidsDayNightTheme).
+const WATCHDOG = upTo(CORE.indexOf("\nsetInterval(function () {\n  try {\n    var iata = String(((document.getElementById('apSel') || {}).value || '')).toUpperCase();\n    if (!iata) return;\n    var dn = fidsDayNight(iata);") + 1, '\n}, 60000);', 'the minute watchdog of the night look');
+function watchdog(code, cache, iso) {
+  let at = Date.parse(iso);
+  class Pinned extends Date { constructor(...a) { if (a.length) super(...a); else super(at); } static now() { return at; } }
+  const timers = [], repaints = [];
+  let T = null;
+  const ctx = {
+    Date: Pinned, AP, window: {}, _airportConfigCache: cache,
+    document: { getElementById: (id) => (id === 'apSel' ? { value: code } : null) },
+    setInterval: (f, ms) => { timers.push({ f, ms }); return timers.length; },
+    applyAirportConfigToBoard: (iata) => { repaints.push(iata); T.theme(T.fidsDayNight(iata), iata); }
+  };
+  T = vm.runInNewContext('(function () {\n' + NIGHT_SRC.replace(/\nreturn \{[^\n]*$/, '') + '\n' + WATCHDOG + '\nreturn { fidsDayNight: fidsDayNight, theme: _fidsDayNightTheme };\n})()', ctx);
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 60000, 'once a minute');
+  return { repaints, tick: (n = 1) => { for (let i = 0; i < n; i++) timers[0].f(); }, to: (t) => { at = Date.parse(t); } };
+}
+
+test('the minute watchdog repaints once at each boundary, and never for an airport whose zone the board does not know', () => {
+  // Moncton: the first minute paints the period, then only a crossing does
+  const yqm = watchdog('YQM', { YQM: { dayNight: SCHEDULE } }, '2026-12-17T15:00:00Z');
+  yqm.tick(5);
+  assert.deepEqual(yqm.repaints, ['YQM'], 'day: painted once, not every minute');
+  yqm.to('2026-12-17T23:00:00Z');
+  yqm.tick(5);
+  assert.deepEqual(yqm.repaints, ['YQM', 'YQM'], 'night: once more at 19:00, then quiet');
+  // an airport with no time zone on the boards has no period: nothing to
+  // switch, and nothing repainted every minute
+  assert.ok(!(AP.XXX && AP.XXX.tz), 'XXX has no time zone');
+  const none = watchdog('XXX', { XXX: { dayNight: SCHEDULE } }, '2026-12-17T15:00:00Z');
+  assert.ok(none.repaints.length === 0);
+  none.tick(10);
+  assert.deepEqual(none.repaints, [], 'no repaint without a period');
+  // no schedule, or one turned off: nothing either
+  for (const cache of [{}, { YQM: { dayNight: { ...SCHEDULE, enabled: false } } }]) {
+    const off = watchdog('YQM', cache, '2026-12-17T15:00:00Z');
+    off.tick(3);
+    assert.deepEqual(off.repaints, [], JSON.stringify(cache));
+  }
 });
