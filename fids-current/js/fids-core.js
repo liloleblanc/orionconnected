@@ -30312,7 +30312,7 @@ function _xsPanel(el, x0, x1, y0, y1, k, minW) {
   el.style.top = Math.round(y0) + 'px';
   el.style.width = Math.round(w) + 'px';
   el.style.height = Math.round(h) + 'px';
-  el.style.backgroundSize = Math.round(640 * k) + 'px auto';
+  el.style.backgroundSize = Math.round(640 * k) + 'px';
   return true;
 }
 // a ribbon along a band edge: from x0 to x1, its bottom at y, h tall
@@ -30387,7 +30387,7 @@ function _fidsXmasLayers() {
       // lettering that did not load beside the emblem, g8LogoFail, or a
       // oneworld member with no lettering file after the ball), so the
       // panel starts 24px past the last of them and never covers the name
-      var a = _tgEdges(band, '.g8-r1-logoslot img, .g8-r1-logoslot svg, .g8-r1-logoslot canvas, .g8-r1-logoslot .g8-r1-airline', hr, 'right');
+      var a = _tgEdges(band, '.g8-r1-logoslot img, .g8-r1-logoslot svg, .g8-r1-logoslot canvas, .g8-r1-logoslot span.g8-r1-airline', hr, 'right');
       var bx = _tgEdges(band, '.octb-apmark, .octb-ap, .octb-apsep, .octb-clock, .octb-date > *', hr, 'left');
       if (bx == null) bx = _tgEdges(band, '.octb-clockrow, .g8-r1-timebox', hr, 'left');
       if (hr.width < 700 || a == null || bx == null) { gf.style.display = 'none'; continue; }

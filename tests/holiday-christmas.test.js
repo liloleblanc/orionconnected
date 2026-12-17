@@ -315,9 +315,9 @@ test('the gate panel never covers a typed airline name beside the artwork', () =
   // (g8LogoFail in pair mode), the name after a oneworld ball and its
   // divider, and a name typed alone: the panel starts 24px past the name
   const cases = {
-    'pair mode, the lettering did not load': { '.g8-r1-logoslot img': [[38, 25, 64, 64]], '.g8-r1-logoslot .g8-r1-airline': [[118, 33, 352, 48]] },
-    'oneworld, no lettering file': { '.g8-r1-logoslot img': [[38, 30, 58, 58]], '.g8-r1-logoslot .g8-r1-airline': [[130, 33, 410, 48]] },
-    'the name alone': { '.g8-r1-logoslot .g8-r1-airline': [[38, 33, 380, 48]] }
+    'pair mode, the lettering did not load': { '.g8-r1-logoslot img': [[38, 25, 64, 64]], '.g8-r1-logoslot span.g8-r1-airline': [[118, 33, 352, 48]] },
+    'oneworld, no lettering file': { '.g8-r1-logoslot img': [[38, 30, 58, 58]], '.g8-r1-logoslot span.g8-r1-airline': [[130, 33, 410, 48]] },
+    'the name alone': { '.g8-r1-logoslot span.g8-r1-airline': [[38, 33, 380, 48]] }
   };
   for (const width of [1920, 1680]) {
     const k = width / 1920;
@@ -326,14 +326,14 @@ test('the gate panel never covers a typed airline name beside the artwork', () =
       P.body.dataset.fidsHoliday = XS;
       P.run();
       const g = P.band.children.find((x) => x.className === 'xs-flakes');
-      const words = sel['.g8-r1-logoslot .g8-r1-airline'][0], end = (words[0] + words[2]) * k;
+      const words = sel['.g8-r1-logoslot span.g8-r1-airline'][0], end = (words[0] + words[2]) * k;
       assert.equal(g.style.display, '', name + ' at ' + width + ': the panel still fits');
       const b = box(g);
       assert.ok(b.l >= end + 24 - 1, name + ' at ' + width + ': ' + JSON.stringify(b) + ' starts past the name (' + end + ')');
       assert.ok(b.l + b.w <= 1025 * k - 24 + 1, name + ' at ' + width + ': and ends before the date');
     }
   }
-  assert.match(fn('_fidsXmasLayers'), /_tgEdges\(band, '\.g8-r1-logoslot img, \.g8-r1-logoslot svg, \.g8-r1-logoslot canvas, \.g8-r1-logoslot \.g8-r1-airline', hr, 'right'\)/);
+  assert.match(fn('_fidsXmasLayers'), /_tgEdges\(band, '\.g8-r1-logoslot img, \.g8-r1-logoslot svg, \.g8-r1-logoslot canvas, \.g8-r1-logoslot span\.g8-r1-airline', hr, 'right'\)/);
 });
 
 test('a panel that does not fit is hidden, never squeezed in; a phone gets none', () => {
