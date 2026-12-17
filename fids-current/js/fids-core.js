@@ -29751,8 +29751,11 @@ function _fidsChristmasOn(cc) {
 //                      one in Delhi, Maharashtra or Karnataka (DEL BOM BLR)
 //   LK                 Sri Lanka: not on the public holiday list
 //   OM QA SA           Oman, Qatar, Saudi Arabia: not on their lists
-//   PK                 Pakistan: an optional holiday only
-// and, should an airport there join the roster: IR AF.
+//   PK                 Pakistan: a bank holiday only (the State Bank closes
+//                      the banks to the public; offices keep working)
+// and, should an airport there join the roster: IR AF. Before an airport in
+// Bangladesh, Nepal, Yemen, Libya or Bhutan joins, check its own list first
+// (not settled here); Myanmar keeps 1 January.
 // The rest of the Gulf keeps it (the Emirates, Bahrain, Kuwait), as do
 // Jordan, Turkey, the Maghreb, China, Japan, Korea, Taiwan, Vietnam,
 // Thailand and Malaysia (Kuala Lumpur and Selangor). An airport whose
@@ -30551,14 +30554,23 @@ function _nyWall(ms, tz) {
   return { y: y, m: m, d: d, sod: (ms - a) / 1000, left: (b - ms) / 1000 };
 }
 // 1 January counts the seconds since midnight; 31 December (and any day a
-// preview shows, ?holiday=new-year) the seconds left to the next midnight
-function _nyState(w) {
+// preview shows, ?holiday=new-year) the seconds left to the next midnight.
+// Any other day (the look still set for a moment past the midnight that
+// ends 1 January, until it is asked again: _nyDrop) is the day after: the
+// new year and its bursts, no ball and no timer, never a countdown again
+function _nyState(w, preview) {
   if (w.m === 1 && w.d === 1) return { eve: false, year: w.y, since: w.sod };
-  return { eve: true, year: w.y, left: Math.max(0, w.left != null ? w.left : 86400 - w.sod) };
+  if ((w.m === 12 && w.d === 31) || preview) return { eve: true, year: w.y, left: Math.max(0, w.left != null ? w.left : 86400 - w.sod) };
+  return { eve: false, off: true, year: w.y, since: 86400 + w.sod };
 }
-// the countdown: H:MM:SS, and the seconds alone (big) for the last ten
+// a look previewed by address (?holiday=new-year): its countdown runs any day
+function _nyPreview() {
+  try { return new URLSearchParams(location.search).get('holiday') === 'new-year'; } catch (e) { return false; }
+}
+// the countdown: H:MM:SS, and the seconds alone (big) for the last ten; the
+// first second of the day reads 23:59:59, never 24:00:00
 function _nyTimer(left) {
-  var s = Math.max(0, Math.ceil(left - 1e-6));
+  var s = Math.min(86399, Math.max(0, Math.ceil(left - 1e-6)));
   if (s <= 10) return { big: true, text: String(s) };
   var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
   return { big: false, text: h + ':' + (m < 10 ? '0' : '') + m + ':' + (x < 10 ? '0' : '') + x };
@@ -30681,11 +30693,13 @@ function _nyPlan(kind, gaps, y0, y1, a, b) {
   var x0 = g1[0] + (w1 - (yw + gap + colW)) / 2;
   if (hasYear) put(x0, cy + nh / 2, nh);
   var ccx = x0 + yw + gap + colW / 2;
+  // the widest the capsule may grow, centred on ccx, never past its span
+  var capW = Math.min(colW + gap, 2 * Math.min(ccx - g1[0], g1[1] - ccx));
   P.col = _nyColumn(ccx, y0 + 2, y1, D2, cH2, fs2);
-  P.col.maxW = colW + gap;
+  P.col.maxW = capW;
   if (!withBall || !(P.col.yBot > P.col.yTop + D2 * 0.5)) {
     P.col = _nyColumn(ccx, y0, y1, D2, cH2, fs2);
-    P.col.noBall = 1; P.col.capBot = Math.round(cy + cH2 / 2); P.col.bigH = cH2; P.col.maxW = colW + gap;
+    P.col.noBall = 1; P.col.capBot = Math.round(cy + cH2 / 2); P.col.bigH = cH2; P.col.maxW = capW;
   }
   var yl2 = hasYear ? P.year.x : x0, yr2 = hasYear ? P.year.x + P.year.w : x0, sl2 = yl2 - g1[0], sr2 = g1[1] - yr2;
   if (hasYear && sl2 > h * 0.3) burst(g1[0] + sl2 * 0.45, cy - h * 0.08, Math.min(h * 0.55, sl2 * 0.7), sl2 * 0.7, 'open');
@@ -30711,7 +30725,10 @@ function _nyEl(parent, cls, css) {
   return d;
 }
 function _nyPx(v) { return Math.round(v) + 'px'; }
-// the pieces of one band, made again only when its plan changes
+// the pieces of one band, made again only when its plan changes; each piece
+// is made at rest (the old digit alone, the ball at the top of its mast, the
+// glints and the capsule hidden) and the band is painted the moment it is
+// made (_fidsNewYearLayers, _nyPaintAll), so no frame shows them unplaced
 function _nyPut(art, P, light, font) {
   var key = P ? JSON.stringify([P, light, font, _nyArtGen]) : '';
   if (art._nyKey === key) return;
@@ -30737,12 +30754,12 @@ function _nyPut(art, P, light, font) {
       var S = P.year.slots[i];
       var sh = Math.round(P.year.nh * 1.1);
       var slot = _nyEl(yr, 'ny-slot', 'left:' + _nyPx(P.year.x + S.x) + ';top:' + _nyPx(P.year.yb - sh) + ';width:' + _nyPx(S.w) + ';height:' + _nyPx(sh) + ';perspective:' + _nyPx(P.year.nh * 7) + ';');
-      var face = function (ch, w, h) {
-        var f = _nyEl(slot, 'ny-dg', 'left:' + _nyPx((S.w - w) / 2) + ';bottom:0;width:' + _nyPx(w) + ';height:' + _nyPx(h) + ';');
+      var face = function (ch, w, h, rest) {
+        var f = _nyEl(slot, 'ny-dg', 'left:' + _nyPx((S.w - w) / 2) + ';bottom:0;width:' + _nyPx(w) + ';height:' + _nyPx(h) + ';' + rest);
         f.style.backgroundImage = 'url("' + _nyArt('digit-' + ch) + '")';
         return f;
       };
-      K.year.push({ a: face(S.a, S.wa, S.ha), b: face(S.b, S.wb, S.hb), same: S.a === S.b });
+      K.year.push({ a: face(S.a, S.wa, S.ha, ''), b: face(S.b, S.wb, S.hb, 'display:none;'), same: S.a === S.b });
     }
   }
   if (P.col) {
@@ -30755,14 +30772,14 @@ function _nyPut(art, P, light, font) {
       _nyEl(C.box, 'ny-fin', 'left:' + _nyPx(G.cx - G.fz / 2) + ';top:' + _nyPx(G.mTop - G.fz / 2 + 1) + ';width:' + _nyPx(G.fz) + ';height:' + _nyPx(G.fz) + ';');
       var bs = _nySize('ball');
       C.bh = G.D * bs[1] / bs[0];
-      C.ball = _nyEl(C.box, 'ny-ball', 'left:' + _nyPx(G.cx - G.D / 2) + ';width:' + _nyPx(G.D) + ';height:' + _nyPx(C.bh) + ';');
+      C.ball = _nyEl(C.box, 'ny-ball', 'left:' + _nyPx(G.cx - G.D / 2) + ';top:' + _nyPx(G.yTop - C.bh / 2) + ';width:' + _nyPx(G.D) + ';height:' + _nyPx(C.bh) + ';');
       C.ball.style.backgroundImage = 'url("' + _nyArt('ball') + '")';
       C.gl = [[-0.24, -0.22, 0.5, 0], [0.26, 0.1, 0.36, 1.7]].map(function (g) {
         var s = Math.round(G.D * g[2]);
-        return { g: g, s: s, e: _nyEl(C.box, 'ny-glint', 'width:' + _nyPx(s) + ';height:' + _nyPx(s) + ';') };
+        return { g: g, s: s, e: _nyEl(C.box, 'ny-glint', 'width:' + _nyPx(s) + ';height:' + _nyPx(s) + ';opacity:0;') };
       });
     }
-    C.cap = _nyEl(C.box, 'ny-cap');
+    C.cap = _nyEl(C.box, 'ny-cap', 'display:none;');
     C.hg = _nyEl(C.cap, 'ny-hg');
     C.num = _nyEl(C.cap, 'ny-num');
     if (font) C.num.style.fontFamily = font;
@@ -30853,16 +30870,23 @@ function _nyCap(C, tm) {
   if (!(w > 0)) C.shape = null;
   C.cap.style.left = _nyPx(G.cx - w / 2);
 }
-// the clock of the airport on screen, as the board clock reads it
+// the clock of the airport on screen, as the board clock reads it. A demo
+// board (BoardStrings.demoClock: 10:10, the real seconds) holds the whole
+// minute, so its countdown stands still as its clock does rather than
+// counting down a minute and jumping back
 function _nyNow() {
   var iata = '';
   try { iata = String((document.getElementById('apSel') || {}).value || document.body.getAttribute('data-fids-ap') || '').toUpperCase(); } catch (e) {}
   var tz = ((typeof AP !== 'undefined' && AP[iata]) || {}).tz || null;
-  var d = new Date();
-  try { if (typeof BoardStrings !== 'undefined' && BoardStrings.clockNow) d = BoardStrings.clockNow(d, tz); } catch (e2) {}
+  var d = new Date(), demo = false;
+  try {
+    if (typeof BoardStrings !== 'undefined' && BoardStrings.clockNow) d = BoardStrings.clockNow(d, tz);
+    demo = typeof BoardStrings !== 'undefined' && !!BoardStrings.demoClock && !!BoardStrings.demoClock();
+  } catch (e2) {}
   var ms = d.getTime(), w;
+  if (demo) ms -= ((ms % 60000) + 60000) % 60000;
   try { w = _nyWall(ms, tz); } catch (e3) { w = _nyWall(ms, null); }
-  return { ms: ms, st: _nyState(w) };
+  return { ms: ms, st: _nyState(w, _nyPreview()) };
 }
 // the date beside the clock is shorter after midnight (31 December, then 1
 // January), so a band measured again would move the year and the ball the
@@ -30888,21 +30912,70 @@ function _nyHold(kind, w, h, gaps, y1, st) {
   }
   return { g: out, y1: Math.min(y1, m.y1) };
 }
-// the gate band clock ticks every 5 s; over the two live minutes it is
-// brought to the second here, so the year never turns before the clock does
-// (the same words and helper as that ticker: _ocClockTime1)
-var _nyClockSec = -1;
+// the board clocks and dates are brought to the second over the two live
+// minutes, motion or none, so the year never turns before the clock and the
+// date beside it do: they tick at any point of a second (departures and
+// baggage) or every 5 s (the gate clocks and dates, _ocShelfClockTick). The
+// same helpers and words as their own tickers: tick() on departures, and
+// _ocClockTime1 and _ocClockDate on baggage, as updateDedicatedTimeOnly
+// writes them there (the date only when the day changes)
+var _nyClockSec = -1, _nyClockDay = '';
 function _nyClocks(ms) {
   var sec = Math.floor(ms / 1000);
-  if (sec === _nyClockSec || typeof _ocClockTime1 !== 'function') return;
+  if (sec === _nyClockSec) return;
   _nyClockSec = sec;
-  var els = document.querySelectorAll('span.octb-clock.v2-fi-clock-val[data-mer="up"]');
-  for (var i = 0; i < els.length; i++) {
-    try {
-      var s = _ocClockTime1(new Date(), els[i].getAttribute('data-tz') || null);
-      if (s && els[i].textContent !== s) els[i].textContent = s;
-    } catch (e) {}
+  try { if (typeof _ocShelfClockTick === 'function') _ocShelfClockTick(); } catch (e) {}
+  try {
+    var main = typeof screenType === 'undefined' || screenType === 'main';
+    if (main) { if (typeof tick === 'function' && document.getElementById('clock')) tick(); return; }
+    var iata = String((document.getElementById('apSel') || {}).value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    var tz = ((typeof AP !== 'undefined' && AP[iata]) || {}).tz || null, now = new Date();
+    var bc = document.getElementById('dedicatedBannerClock');
+    if (bc && (screenType === 'baggage' || screenType === 'traffic')) {
+      var s = _ocClockTime1(now, tz);
+      if (s && bc.textContent !== s) bc.textContent = s;
+    }
+    var day = _ocLocalDayKey(tz), bd = document.getElementById('bidsBannerDate');
+    if (bd && day && day !== _nyClockDay) { _nyClockDay = day; bd.innerHTML = _ocClockDate(now, tz); }
+  } catch (e2) {}
+}
+// every frame over the last minute of the year and the first of the next
+function _nyLive(st, reduce) {
+  return !reduce && (st.eve ? st.left <= 62 : st.since < 64);
+}
+// the two live minutes, motion or none: the board clocks are kept to the second
+function _nyLiveWindow(st) {
+  return st.eve ? st.left <= 62 : st.since < 64;
+}
+// every band at one moment (now: _nyNow); true when it is a live frame
+function _nyPaintAll(now, arts) {
+  var reduce = _nyReduce(), live = _nyLive(now.st, reduce);
+  arts = arts || document.querySelectorAll('div.ny-art');
+  for (var i = 0; i < arts.length; i++) _nyPaint(arts[i], now.st, reduce, now.ms / 1000, live);
+  return live;
+}
+// a band rebuilt by its board (a gate repaint drops the band and its art)
+// gets its pieces again at once, not at the next pass of the layers
+function _nyMissing() {
+  for (var i = 0; i < _NY_LAYERS.length; i++) {
+    if (_NY_LAYERS[i][1] !== 'ny-art') continue;
+    var hosts = document.querySelectorAll(_NY_LAYERS[i][0]);
+    for (var j = 0; j < hosts.length; j++) if (!hosts[j].querySelector(':scope > div.ny-art')) return true;
   }
+  return false;
+}
+// past the midnight that ends 1 January the look is asked for again at
+// once (the season keeper asks once a minute), so it goes on the turn
+var _nyDropAt = 0;
+function _nyDrop() {
+  var L = typeof _bannerStyleLast !== 'undefined' ? _bannerStyleLast : null, t = Date.now();
+  if (!L || Math.abs(t - _nyDropAt) < 5000) return;
+  _nyDropAt = t;
+  try {
+    if (_fidsHolidayFor(L.iata, new Date()) === 'new-year') return;
+    _applyBannerStyle(L.iata, L.screen);
+    _fidsNewYearLayers();
+  } catch (e) {}
 }
 // the painter: at the turn of each second all day, every frame for the last
 // minute of the year and the first of the next; it stops when the look goes
@@ -30910,15 +30983,22 @@ var _nyLoop = 0;
 function _nyTick() {
   var next = 1000;
   try {
-    var arts = document.querySelectorAll('div.ny-art');
-    if (!arts.length || document.body.dataset.fidsHoliday !== 'new-year') { _nyLoop = 0; return; }
+    if (document.body.dataset.fidsHoliday !== 'new-year') { _nyLoop = 0; return; }
     var hidden = typeof _ocIdle === 'function' && _ocIdle();
-    var now = _nyNow(), st = now.st, reduce = _nyReduce();
-    var live = !reduce && (st.eve ? st.left <= 62 : st.since < 64);
-    if (!hidden) for (var i = 0; i < arts.length; i++) _nyPaint(arts[i], st, reduce, now.ms / 1000, live);
-    if (!hidden && live) _nyClocks(now.ms);
+    var now = _nyNow(), st = now.st;
+    if (st.off) { _nyDrop(); if (document.body.dataset.fidsHoliday !== 'new-year') { _nyLoop = 0; return; } }
+    if (!hidden && _nyMissing()) _fidsNewYearLayers();
+    var arts = document.querySelectorAll('div.ny-art');
+    if (!arts.length) { _nyLoop = 0; return; }
+    var live = false;
+    if (!hidden) live = _nyPaintAll(now, arts);
+    if (!hidden && _nyLiveWindow(st)) _nyClocks(now.ms);
     if (!hidden && live && typeof requestAnimationFrame === 'function') { requestAnimationFrame(_nyTick); return; }
     next = 1000 - (((now.ms % 1000) + 1000) % 1000) + 20;
+    // with reduced motion, four times a second over the two minutes: a gate
+    // its board repaints at midnight gets its year back within a quarter
+    // second, not a whole one (_nyMissing)
+    if (!hidden && _nyLiveWindow(st)) next = Math.min(next, 250);
   } catch (e) {}
   setTimeout(_nyTick, next);
 }
@@ -30939,13 +31019,16 @@ function _fidsNewYearLayers() {
       }
     }
     if (!on) return;
-    var st = _nyNow().st, ya = st.eve ? st.year : st.year - 1, yb = ya + 1;
+    var now = _nyNow(), st = now.st, ya = st.eve ? st.year : st.year - 1, yb = ya + 1;
     var font = function (host, sel) { try { var c = host.querySelector(sel); return c ? getComputedStyle(c).fontFamily : ''; } catch (eF) { return ''; } };
     // the silk banner: 128px tall on a 1080p screen; the year from the title
     // to the airport logo, the ball from the logo to the clock with its date
     var fb = document.getElementById('fidsBanner');
     var fa = fb ? fb.querySelector(':scope > .ny-art') : null;
-    if (fa) {
+    // the art shows on the silk banner only (display-overrides.css): any
+    // other banner style is neither measured nor painted
+    if (fa && document.body.getAttribute('data-fids-banner') !== 'silk') _nyPut(fa, null, false, '');
+    else if (fa) {
       var fr = fb.getBoundingClientRect(), H = fr.height, s = H / 128, pad = 24 * s, rh = Math.max(4, Math.round(7 * s));
       _xsRibbon(fb.querySelector(':scope > .ny-ribbon'), 0, fr.width, H, rh);
       var tR = _tgEdges(fb, '#hdrBoard > *, .fids-board-label > *, .fids-board-icon', fr, 'right');
@@ -31009,6 +31092,9 @@ function _fidsNewYearLayers() {
       }
       _nyPut(ba, bplan, _nyLight(bb), font(bb, '#dedicatedBannerClock, .b5-clockwx'));
     }
+    // painted at once: a band made again, or a board shown again by the
+    // rotator, never waits for the painter to place its pieces
+    if (!(typeof _ocIdle === 'function' && _ocIdle())) _nyPaintAll(now);
     if (!_nyLoop) { _nyLoop = 1; _nyTick(); }
   } catch (e) {}
 }
@@ -70881,6 +70967,9 @@ window.ALLIANCE_SIZE_OVERRIDE_V21864 = {
       } catch (e) {}
     }
   }
+  // v24220 — the New Year look runs this once a second over the two minutes
+  // around midnight (_nyClocks), so a gate clock and date turn with the year
+  window._ocShelfClockTick = _tick;
   setInterval(_tick, 5000);
 })();
 

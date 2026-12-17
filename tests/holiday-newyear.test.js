@@ -57,7 +57,7 @@ const NYJS = new Function('document',
   'return { wall: _nyWall, state: _nyState, timer: _nyTimer, phase: _nyPhase, year: _nyYear, plan: _nyPlan, hold: _nyHold, flip: _nyFlip };');
 const apSel = { value: 'YQM' };
 const N = NYJS({ getElementById: (id) => (id === 'apSel' ? apSel : null) });
-const at = (iso, tz) => N.state(N.wall(Date.parse(iso), tz));
+const at = (iso, tz, preview) => N.state(N.wall(Date.parse(iso), tz), preview);
 const timerAt = (iso, tz) => { const s = at(iso, tz); assert.ok(s.eve, iso + ' is still 31 December in ' + tz); return N.timer(s.left); };
 
 test('31 December and 1 January on the airport\'s own day: Moncton, west of it (Vancouver) and east of UTC (Auckland, Osaka)', () => {
@@ -145,9 +145,46 @@ test('?holiday=new-year previews it anywhere, any day; ?holiday=none turns it of
   assert.equal(holidayWith('?holiday=new-year')('TLV', new Date('2026-07-01T12:00:00Z')), NY);
   assert.equal(holidayWith('?holiday=none')('YQM', new Date('2026-12-31T12:00:00Z')), '');
   // a preview day counts down to the next midnight, as 31 December would
-  const s = at('2026-07-01T18:28:00Z', 'America/Moncton'); // 15:28 ADT
+  const s = at('2026-07-01T18:28:00Z', 'America/Moncton', true); // 15:28 ADT
   assert.equal(s.eve, true);
   assert.equal(N.timer(s.left).text, '8:32:00');
+  // the preview is read from the address, as _fidsHolidayFor reads it
+  assert.match(fn('_nyPreview'), /get\('holiday'\) === 'new-year'/);
+  assert.match(fn('_nyNow'), /st: _nyState\(w, _nyPreview\(\)\)/);
+});
+
+test('2 January: no ball and no countdown come back while the look is still set, and the look is asked for again at once', () => {
+  const tz = 'America/Moncton';
+  // 00:00:05 on 2 January in Moncton, the look not yet dropped by the keeper
+  const s = at('2027-01-02T04:00:05Z', tz);
+  assert.deepEqual([s.eve, s.off, s.year], [false, true, 2027]);
+  const p = N.phase(s, false, 3, true);
+  assert.deepEqual([p.timer, p.col, p.gone, p.center, p.flip, p.drop], [null, 0, 1, 1, 1, 1], 'the day after: the new year and its bursts');
+  assert.deepEqual(p.open, [1, 1, 1]);
+  assert.deepEqual([N.phase(s, true, 2, true).timer, N.phase(s, true, 2, true).col], [null, 0], 'and with reduced motion');
+  // any day that is neither 31 December nor 1 January, unless previewed
+  for (const iso of ['2027-01-02T04:00:00Z', '2027-01-02T16:00:00Z', '2026-12-31T03:59:59Z', '2027-03-04T12:00:00Z']) {
+    assert.equal(at(iso, tz).eve, false, iso);
+    assert.equal(at(iso, tz).off, true, iso);
+    assert.equal(at(iso, tz, true).eve, true, iso + ' previewed');
+  }
+  assert.equal(at('2026-12-31T04:00:00Z', tz).eve, true, '00:00 on 31 December');
+  assert.equal(at('2027-01-01T04:00:00Z', tz).off, undefined, '00:00 on 1 January');
+  // the painter asks again when the day is over, and _nyDrop re-applies the
+  // banner only when the answer is no longer new-year, at most once in 5 s
+  assert.match(fn('_nyTick'), /if \(st\.off\) \{ _nyDrop\(\);/);
+  const calls = [];
+  const body = { dataset: { fidsHoliday: 'new-year' } };
+  const mk = (answer) => new Function('_bannerStyleLast', '_fidsHolidayFor', '_applyBannerStyle', '_fidsNewYearLayers', 'var _nyDropAt = 0;' + fn('_nyDrop') + 'return _nyDrop;')(
+    { iata: 'YQM', screen: 'main' }, () => answer,
+    (iata, screen) => { calls.push('apply ' + iata + ' ' + screen); body.dataset.fidsHoliday = answer; }, () => calls.push('layers'));
+  const still = mk('new-year');
+  still();
+  assert.deepEqual(calls, [], 'still new-year at the airport: nothing re-applied');
+  const drop = mk('');
+  drop();
+  drop();
+  assert.deepEqual(calls, ['apply YQM main', 'layers'], 'applied once, the layers removed at once');
 });
 
 test('Remembrance, Christmas and Thanksgiving keep their days, and New Year comes after the winter snow', () => {
@@ -172,7 +209,10 @@ test('the countdown at fixed airport times: H:MM:SS, no AM or PM, with seconds',
   for (const [tz, off] of [['America/Moncton', 4], ['America/Vancouver', 8], ['Pacific/Auckland', -13]]) {
     // the instant that reads hh:mm:ss on 31 December at the airport
     const local = (hh, mm, ss) => new Date(Date.UTC(2026, 11, 31, hh + off, mm, ss)).toISOString();
-    assert.equal(timerAt(local(0, 0, 0), tz).text, '24:00:00', tz + ' 00:00:00');
+    assert.equal(timerAt(local(0, 0, 0), tz).text, '23:59:59', tz + ' 00:00:00, never 24:00:00');
+    assert.equal(timerAt(local(0, 0, 0) .replace('.000Z', '.500Z'), tz).text, '23:59:59', tz + ' 00:00:00.5');
+    assert.equal(timerAt(local(0, 0, 1), tz).text, '23:59:59', tz + ' 00:00:01');
+    assert.equal(timerAt(local(0, 0, 2), tz).text, '23:59:58', tz + ' 00:00:02');
     assert.equal(timerAt(local(15, 28, 0), tz).text, '8:32:00', tz + ' 15:28');
     assert.equal(timerAt(local(23, 0, 0), tz).text, '1:00:00', tz + ' 23:00');
     assert.equal(timerAt(local(23, 59, 0), tz).text, '0:01:00', tz + ' 23:59:00');
@@ -279,7 +319,10 @@ test('prefers-reduced-motion: no flip and no drop, and every state still changes
   assert.equal(day(59).col, 1);
   assert.deepEqual([day(60).col, day(60).gone, day(60).center], [0, 1, 1], 'the ball gone, the burst in its place, at once');
   assert.match(fn('_nyReduce'), /prefers-reduced-motion: reduce/);
-  assert.match(fn('_nyTick'), /var live = !reduce &&/);
+  assert.match(fn('_nyLive'), /return !reduce && /);
+  // the board clocks are still kept to the second over the two minutes
+  assert.match(fn('_nyTick'), /if \(!hidden && _nyLiveWindow\(st\)\) _nyClocks\(now\.ms\);/);
+  assert.doesNotMatch(fn('_nyLiveWindow'), /reduce/);
 });
 
 // every colour the look draws, from its CSS and its code
@@ -311,18 +354,37 @@ test('nothing red: gold and navy only, so nothing red beside the Air Canada mapl
   assert.ok(all.length > 20, all.length + ' colours read');
   const red = all.filter((c) => isRed(c[1], c[2], c[3])).map((c) => c[0]);
   assert.deepEqual(red, []);
-  // the gate keeps the airline band; the art on it is the same gold pictures
-  assert.doesNotMatch(nyBlock(), /\.g8-r1[^{]*\{[^}]*background(-color)?:\s*(red|#[Cc]|#[Dd]|#[Ee]|#[Ff])[0-9A-Fa-f]{2}[0-4]/);
+  // no colour by name or by hue either, comments aside (they say nothing red)
+  const css = nyBlock().slice(nyBlock().indexOf('*/') + 2);
+  const code = css.replace(/\/\*[\s\S]*?\*\//g, '') + MOD.replace(/(^|\s)\/\/.*$/gm, '');
+  assert.doesNotMatch(code, /\b(red|darkred|crimson|maroon|firebrick|indianred|tomato|orangered|coral|salmon|pink|hotpink|deeppink|magenta|fuchsia)\b/i);
+  assert.doesNotMatch(code, /hsla?\(|hwb\(|lab\(|lch\(|color\(/, 'every colour is one the check above reads');
+  // the gate band, beside the maple: every rule on it read colour by colour
+  const gateRules = nyBlock().split('}').filter((r) => r.includes('{') && /\.g8-r1/.test(r.slice(0, r.lastIndexOf('{'))));
+  assert.ok(gateRules.length >= 2, gateRules.length + ' gate rules');
+  for (const r of gateRules) {
+    const cs = colours(r.slice(r.lastIndexOf('{')));
+    assert.deepEqual(cs.filter((c) => isRed(c[1], c[2], c[3])).map((c) => c[0]), [], r.slice(0, 60));
+  }
+  // and the check is a real one: a maple red in a gate rule is found
+  assert.ok(colours('.g8-r1 > div.ny-ribbon { background: #D52B1E; }').some((c) => isRed(c[1], c[2], c[3])));
+  assert.ok(colours('box-shadow: 0 0 3px rgba(200, 16, 46, .5)').some((c) => isRed(c[1], c[2], c[3])));
 });
 
 test('no words: digits, an hourglass and pictures only', () => {
   const block = nyBlock();
   assert.doesNotMatch(block, /content:\s*['"][^'"]+['"]/, 'no words drawn by CSS');
-  assert.doesNotMatch(MOD, /innerHTML|insertAdjacentHTML|createTextNode|\.nodeValue\s*=|BoardStrings\.bs\(|\bbs\(/, 'no words written');
-  // the two text writes: the countdown, and the board clock brought to the second
+  // the one markup write: the baggage date brought to the day at midnight,
+  // the board own date from its own helper (_ocClockDate), as
+  // updateDedicatedTimeOnly writes it there
+  const html = [...MOD.matchAll(/\.innerHTML = ([^;]+);/g)].map((m) => m[1]);
+  assert.deepEqual(html, ['_ocClockDate(now, tz)']);
+  assert.doesNotMatch(MOD.replace('bd.innerHTML = _ocClockDate(now, tz);', ''), /innerHTML|insertAdjacentHTML|createTextNode|\.nodeValue\s*=|BoardStrings\.bs\(|\bbs\(/, 'no words written');
+  // the two text writes: the countdown, and the baggage clock brought to the
+  // second (the departures clock by its own tick(), the gate clocks by theirs)
   const writes = [...MOD.matchAll(/\.textContent = ([^;]+);/g)].map((m) => m[1]);
   assert.deepEqual(writes, ['tm.text', 's']);
-  assert.match(fn('_nyClocks'), /var s = _ocClockTime1\(new Date\(\), /);
+  assert.match(fn('_nyClocks'), /var s = _ocClockTime1\(now, tz\);/);
   for (let left = 0; left <= 86400; left += 7.3) assert.match(N.timer(left).text, /^(\d{1,2}|\d{1,2}:\d\d:\d\d)$/, String(left));
   // every layer is hidden from screen readers; the year is pictures of digits
   assert.match(fn('_fidsNewYearLayers'), /el\.setAttribute\('aria-hidden', 'true'\)/);
@@ -404,6 +466,21 @@ test('each piece lands in the free span measured for it, and a span too small ge
   assert.equal(N.plan('dep', [[0, 900]], 0, 30, 2026, 2027).year, null, 'a band too short');
 });
 
+test('in any span, tight or roomy, every piece stays inside it (the capsule never grows past its span)', () => {
+  let n = 0;
+  for (const kind of ['dep', 'gate', 'bags']) {
+    for (const h of [40, 48, 56, 64, 76, 92, 106, 121, 140, 160]) {
+      for (let w = 20; w <= 800; w += 11) {
+        const gaps = kind === 'dep' ? [[300, 300 + w], [1100, 1100 + Math.round(w * 0.6)]] : [[400, 400 + w]];
+        const P = N.plan(kind, gaps, 0, h, 2026, 2027);
+        inside(P, gaps, 0, h);
+        if (P.year || P.col) n++;
+      }
+    }
+  }
+  assert.ok(n > 1000, n + ' plans with pieces');
+});
+
 test('the spans measured before midnight are kept on 1 January, so nothing moves the moment the year turns', () => {
   apSel.value = 'YQM';
   const st = (iso) => at(iso, 'America/Moncton');
@@ -433,10 +510,136 @@ test('the layers exist only while the look is set, and the painter stops when it
   const L = fn('_fidsNewYearLayers');
   assert.match(L, /var on = document\.body\.dataset\.fidsHoliday === 'new-year';/);
   assert.match(L, /if \(!on\) \{ if \(el\) el\.parentNode\.removeChild\(el\); continue; \}/);
-  assert.match(fn('_nyTick'), /if \(!arts\.length \|\| document\.body\.dataset\.fidsHoliday !== 'new-year'\) \{ _nyLoop = 0; return; \}/);
+  assert.match(fn('_nyTick'), /if \(document\.body\.dataset\.fidsHoliday !== 'new-year'\) \{ _nyLoop = 0; return; \}/);
+  assert.match(fn('_nyTick'), /if \(!arts\.length\) \{ _nyLoop = 0; return; \}/);
   assert.match(CORE, /try \{ _ocEvery\(_fidsNewYearLayers, 2000\); \} catch \(e\) \{\}/);
   // every frame only over the two live minutes, once a second otherwise
-  assert.match(fn('_nyTick'), /st\.eve \? st\.left <= 62 : st\.since < 64/);
+  assert.match(fn('_nyLive'), /st\.eve \? st\.left <= 62 : st\.since < 64/);
+  assert.match(fn('_nyLiveWindow'), /st\.eve \? st\.left <= 62 : st\.since < 64/);
+  // a band its board made again (a gate repaint) gets its pieces at once
+  assert.match(fn('_nyTick'), /if \(!hidden && _nyMissing\(\)\) _fidsNewYearLayers\(\);/);
+  // and with reduced motion (no frames) the painter looks four times a second
+  // over the two minutes, so a gate repainted at midnight is not left bare
+  assert.match(fn('_nyTick'), /if \(!hidden && _nyLiveWindow\(st\)\) next = Math\.min\(next, 250\);/);
+  const hosts = { '.g8-r1': [{ querySelector: () => ({}) }, { querySelector: () => null }] };
+  const missing = new Function('document', 'var _NY_LAYERS = ' + JSON.stringify([['.g8-r1', 'ny-art', null], ['#fidsBanner', 'ny-ribbon', null]]) + ';' + fn('_nyMissing') + 'return _nyMissing;');
+  assert.equal(missing({ querySelectorAll: (q) => hosts[q] || [] })(), true, 'a gate band without its art');
+  hosts['.g8-r1'].pop();
+  assert.equal(missing({ querySelectorAll: (q) => hosts[q] || [] })(), false);
+});
+
+// a stand-in DOM, enough for the pieces of one band
+function fakeDom() {
+  const camel = (k) => k.trim().replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+  const style = () => {
+    const st = {};
+    Object.defineProperty(st, 'cssText', {
+      enumerable: false,
+      set(v) {
+        for (const k of Object.keys(st)) delete st[k];
+        for (const part of String(v).split(';')) { const i = part.indexOf(':'); if (i > 0) st[camel(part.slice(0, i))] = part.slice(i + 1).trim(); }
+      },
+    });
+    return st;
+  };
+  const el = (tag) => {
+    const cls = new Set();
+    const e = {
+      tagName: tag, children: [], style: style(), textContent: '', offsetWidth: 110,
+      get className() { return [...cls].join(' '); },
+      set className(v) { cls.clear(); String(v).split(/\s+/).filter(Boolean).forEach((c) => cls.add(c)); },
+      classList: { toggle: (c, on) => { if (on === undefined ? !cls.has(c) : on) cls.add(c); else cls.delete(c); }, contains: (c) => cls.has(c) },
+      get firstChild() { return e.children[0] || null; },
+      appendChild(c) { e.children.push(c); c.parentNode = e; return c; },
+      removeChild(c) { e.children.splice(e.children.indexOf(c), 1); return c; },
+    };
+    return e;
+  };
+  return { createElement: el };
+}
+
+test('the pieces are made at rest and every band is painted the moment it is made', () => {
+  const D = fakeDom();
+  const F = new Function('document', 'window',
+    "var _NY_ART = '/holidays/new-year/'; var _NY_SIZE = {}, _nyArtGen = 0;" +
+    ['_nyArt', '_nySize', '_nyClamp', '_nyEase', '_nyTimer', '_nyPhase', '_nyYear', '_nyColumn', '_nyPlan', '_nyEl', '_nyPx', '_nyPut', '_nyFlip',
+      '_nyReduce', '_nyPaint', '_nyCap', '_nyLive', '_nyPaintAll'].map(fn).join('') +
+    'return { plan: _nyPlan, put: _nyPut, paintAll: _nyPaintAll };')(D, {});
+  const P = F.plan('gate', [[478, 1046]], 0, 106, 2026, 2027);
+  const art = D.createElement('div');
+  F.put(art, P, false, '');
+  const K = art._ny, C = K.col;
+  assert.ok(K.year.length === 4 && C && C.ball && K.bursts.length >= 2);
+  // at rest: the old digit alone, the ball at the top of its mast, the glints,
+  // the capsule and the bursts hidden; nothing left at the corner of the band
+  for (const y of K.year) { assert.equal(y.b.style.display, 'none'); assert.equal(y.a.style.display, undefined); }
+  assert.equal(C.ball.style.top, Math.round(P.col.yTop - C.bh / 2) + 'px');
+  for (const g of C.gl) assert.equal(g.e.style.opacity, '0');
+  assert.equal(C.cap.style.display, 'none');
+  for (const b of K.bursts) assert.equal(b.e.style.opacity, '0');
+  // painted: 00:00:30 on 1 January, the new year shown, the ball lit at the foot
+  F.paintAll({ ms: 0, st: { eve: false, year: 2027, since: 30 } }, [art]);
+  for (const y of K.year) { assert.equal(y.a.style.display, 'none'); assert.equal(y.b.style.display, ''); }
+  assert.equal(C.ball.style.top, Math.round(P.col.yBot - C.bh / 2) + 'px');
+  assert.match(C.ball.style.filter, /brightness\(1\.38\)/);
+  for (const g of C.gl) assert.notEqual(g.e.style.left, undefined, 'the glints placed on the ball');
+  assert.equal(C.cap.style.display, 'none', 'no timer after midnight');
+  // and 23:00 on 31 December: the capsule and its countdown
+  F.paintAll({ ms: 0, st: { eve: true, year: 2026, left: 3600 } }, [art]);
+  assert.equal(C.cap.style.display, '');
+  assert.equal(C.num.textContent, '1:00:00');
+  // the layers paint every band once built (a band made again, a board the
+  // rotator shows again), before the painter runs
+  const L = fn('_fidsNewYearLayers');
+  assert.match(L, /var now = _nyNow\(\), st = now\.st,/);
+  assert.ok(L.lastIndexOf('_nyPaintAll(now)') > L.lastIndexOf('_nyPut('), 'painted after the last band is built');
+});
+
+test('a demo board (10:10) holds its countdown at the whole minute, as its clock stands still', () => {
+  const tz = 'America/Moncton';
+  const mk = (demo, real) => new Function('document', 'AP', 'BoardStrings', 'location',
+    'var _nyDays = {};' + ['fidsLocalDateKey', '_nyEdge', '_nyWall', '_nyState', '_nyPreview', '_nyNow'].map(fn).join('') + 'return _nyNow;')(
+    { getElementById: () => ({ value: 'YQM' }), body: { getAttribute: () => '' } }, { YQM: { tz } },
+    { clockNow: (d) => (demo ? new Date(Date.parse('2026-12-31T14:10:00Z') + (real % 60000)) : d), demoClock: () => demo }, { search: '' });
+  const RD = Date;
+  const at = (iso, demo) => {
+    const real = RD.parse(iso);
+    global.Date = class extends RD { constructor(...a) { super(...(a.length ? a : [real])); } static now() { return real; } };
+    try { const n = mk(demo, real)(); return N.timer(n.st.left).text; } finally { global.Date = RD; }
+  };
+  assert.equal(at('2026-12-31T19:28:17Z', true), '13:50:00');
+  assert.equal(at('2026-12-31T19:28:59Z', true), '13:50:00', 'not 13:49:01');
+  assert.equal(at('2026-12-31T19:29:03Z', true), '13:50:00', 'and not back up again');
+  assert.equal(at('2026-12-31T19:28:17Z', false), '8:31:43', 'a board in an airport counts every second');
+});
+
+test('over the two minutes around midnight the board clocks and dates turn on the second, motion or none', () => {
+  const run = (screen, els) => {
+    const calls = [];
+    const f = new Function('document', 'AP', 'screenType', 'tick', '_ocShelfClockTick', '_ocClockTime1', '_ocClockDate', '_ocLocalDayKey',
+      'var _nyClockSec = -1, _nyClockDay = \'\';' + fn('_nyClocks') + 'return _nyClocks;')(
+      { getElementById: (id) => els[id] || null }, { YQM: { tz: 'America/Moncton' } }, screen,
+      () => calls.push('tick'), () => calls.push('gate clocks'), () => '12:00AM', () => '<span class="fx-unit">Friday, January 1</span>', () => '2027-01-01');
+    f(1000); f(1400); f(2000);
+    return calls;
+  };
+  // departures: its own tick(), once a second (not again in the same second)
+  assert.deepEqual(run('main', { apSel: { value: 'YQM' }, clock: {} }), ['gate clocks', 'tick', 'gate clocks', 'tick']);
+  // baggage: the clock every second, the date once the day turns
+  const bc = { textContent: '11:59PM' }, bd = { innerHTML: 'Thursday, December 31' };
+  assert.deepEqual(run('baggage', { apSel: { value: 'YQM' }, dedicatedBannerClock: bc, bidsBannerDate: bd }), ['gate clocks', 'gate clocks']);
+  assert.equal(bc.textContent, '12:00AM');
+  assert.match(bd.innerHTML, /January 1/);
+  // the gate ticker (5 s) is the one the boards run, now once a second
+  assert.match(CORE, /window\._ocShelfClockTick = _tick;\n  setInterval\(_tick, 5000\);/);
+  const shelf = CORE.slice(CORE.lastIndexOf('function _tick(){', CORE.indexOf('window._ocShelfClockTick')), CORE.indexOf('window._ocShelfClockTick'));
+  assert.match(shelf, /querySelectorAll\('\.v2-fi-clock-val'\)/, 'every gate clock, the older band included');
+  assert.match(shelf, /querySelectorAll\('\.octb-date\[data-tz\]'\)/, 'and the gate date');
+});
+
+test('a banner that is not silk is neither measured nor painted', () => {
+  const L = fn('_fidsNewYearLayers');
+  assert.match(L, /if \(fa && document\.body\.getAttribute\('data-fids-banner'\) !== 'silk'\) _nyPut\(fa, null, false, ''\);\n    else if \(fa\) \{/);
 });
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -458,7 +661,11 @@ test('ART PENDING (fails until installed): the ball, the burst and the ten digit
     assert.ok(b.length < 200000, f + ' stays small (' + b.length + ' bytes)');
     assert.equal(b.toString('latin1', 0, 4), 'RIFF', f + ' is a WebP file');
     assert.equal(b.toString('latin1', 8, 12), 'WEBP', f + ' is a WebP file');
-    assert.equal(b.toString('latin1', 12, 16), 'VP8X', f + ' is the extended WebP form');
-    assert.ok(b[20] & 0x10, f + ' carries transparency');
+    // lossy with alpha (VP8X, its alpha flag) or lossless (VP8L, the alpha
+    // bit after its 0x2f signature), as the Christmas flakes were cut
+    const form = b.toString('latin1', 12, 16);
+    assert.ok(form === 'VP8X' || form === 'VP8L', f + ' is a WebP form that can carry transparency (' + form + ')');
+    if (form === 'VP8X') assert.ok(b[20] & 0x10, f + ' carries transparency');
+    else { assert.equal(b[20], 0x2f, f + ' is a lossless WebP'); assert.ok((b.readUInt32LE(21) >>> 28) & 1, f + ' carries transparency'); }
   }
 });
