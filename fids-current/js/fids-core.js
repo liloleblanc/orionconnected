@@ -28729,6 +28729,11 @@ function _fidsLogoFitDecor(el) {
   var c = el && typeof el.className === 'string' ? el.className : '';
   return /(^|\s)(xs|tg|rem|ny)-/.test(c);
 }
+// v24221 — the airport logo sizes in the band, as parts of the whole fit;
+// 0 for a word that is not a size
+function _fidsApLogoScale(size) {
+  return size === 'large' ? 1 : size === 'medium' ? 0.85 : size === 'small' ? 0.7 : 0;
+}
 function _fidsAirportLogoFit() {
   try {
     var img = document.querySelector('.fids-airport-pill .fids-airport-logo-img');
@@ -28772,10 +28777,16 @@ function _fidsAirportLogoFit() {
     var availH = Math.max(24, br.height - VPAD * 2);
     var ratio = img.naturalWidth / img.naturalHeight;
     var h = Math.min(availH, availW / ratio);
-    h = Math.floor(h);
+    // v24221 — the size picked for the logo in Settings (Airport logo),
+    // stamped on the body by applyAirportConfigToBoard: large is the whole
+    // fit, medium 85 and small 70 percent of it. Never above the fit, and
+    // the size is in the key, so a new pick refits on the next pass.
+    var size = 'large';
+    try { size = document.body.getAttribute('data-fids-ap-logo-size') || 'large'; } catch (eS) {}
+    h = Math.floor(h * (_fidsApLogoScale(size) || 1));
     if (!(h > 0)) return;
 
-    var key = h + '|' + Math.round(availW) + '|' + img.naturalWidth + 'x' + img.naturalHeight;
+    var key = h + '|' + size + '|' + Math.round(availW) + '|' + img.naturalWidth + 'x' + img.naturalHeight;
     if (img.dataset.logoFitKey === key) return;
     img.dataset.logoFitKey = key;
     img.style.setProperty('height', h + 'px', 'important');
@@ -51648,6 +51659,16 @@ function applyAirportConfigToBoard(iata) {
   // Stash the resolved logo for renderers that build their own banner (the
   // baggage screen) — localStorage alone missed admin-KV-configured logos.
   try { window._fidsResolvedAirportLogo = _logoUrl || ''; } catch (e) {}
+  // v24221 — the size of the logo in the band, from the airport record
+  // (Settings, Airport logo): small, medium or large. Nothing chosen, or a
+  // word the boards do not know, is large, the whole fit. Always stamped, so
+  // the page says which size it is running; the fit reads it.
+  try {
+    var _apLogoSize = (_adminCfg && _adminCfg.logo && _adminCfg.logo.size) || '';
+    if (!_fidsApLogoScale(_apLogoSize)) _apLogoSize = 'large';
+    document.body.setAttribute('data-fids-ap-logo-size', _apLogoSize);
+    _fidsAirportLogoFit();
+  } catch (eLs) {}
   if (_logoImg && _pill) {
     if (_logoUrl) {
       _logoImg.src = _logoUrl;

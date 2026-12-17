@@ -2418,6 +2418,21 @@ function _acSetLogoPreview(url, label) {
   }
 }
 
+// v24221 — the logo saved for a pick from the library: the new picture, with
+// the rest of the logo as it was (its size in the band, its position). A PUT
+// replaces the whole logo, so sending the picture alone reset a size picked
+// in Settings to Large. The file of an uploaded logo is not this one any
+// more, so its r2Key and uploadedAt go, as in Settings (pickedLogo).
+function _acLogoForLibraryPick(old, item) {
+  var logo = {};
+  if (old && typeof old === 'object' && !Array.isArray(old)) {
+    Object.keys(old).forEach(function(k) { if (k !== 'r2Key' && k !== 'uploadedAt') logo[k] = old[k]; });
+  }
+  logo.url = item.url;
+  logo.library_id = item.id;
+  return logo;
+}
+
 // v218.99.14 — pick airport logo from the Media Library (replaces the old
 // direct-upload dropzone). The picker filters to category 'airport-logo'.
 function acPickLogoFromLibrary() {
@@ -2431,10 +2446,16 @@ function acPickLogoFromLibrary() {
       var code = _acCurrentCode();
       _acFlash('Saving logo…', false);
       try {
+        // v24221 — the logo as stored now, so its other fields are kept. No
+        // record yet (404) is no logo; any other failed read saves nothing
+        // rather than wipe the size.
+        var oldRes = await fetch(_AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code), { cache: 'no-cache' });
+        if (!oldRes.ok && oldRes.status !== 404) throw new Error('could not read the airport (HTTP ' + oldRes.status + ')');
+        var oldCfg = oldRes.ok ? await oldRes.json() : {};
         var res = await _acFetch(_AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code), {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ logo: { url: item.url, library_id: item.id } })
+          body: JSON.stringify({ logo: _acLogoForLibraryPick(oldCfg && oldCfg.logo, item) })
         });
         if (!res.ok) {
           var err = await res.json().catch(function() { return {}; });

@@ -3655,6 +3655,26 @@ html body .bidsv2-flight-row.bidsv2-row-cancelled * { color: #ffffff !important;
   }
   body[data-fids-banner="silk"] .fids-airport-pill > *,
   body[data-fids-banner="silk-acadian"] .fids-airport-pill > * { transform: none !important; }
+  /* v24221 — the logo SIZE picked in Settings (Airport logo) on the baggage
+     and air traffic screens. Their band (.bidsv2-fids-banner) is drawn by
+     its own renderer, and the measured fit of the departures band
+     (_fidsAirportLogoFit) never sees it: the main #fidsBanner is hidden on
+     those screens. The body stamp (data-fids-ap-logo-size, set by
+     applyAirportConfigToBoard) takes the 104px x 420px box above to 85%
+     (medium) or 70% (small), the same parts as _fidsApLogoScale; large, or
+     nothing chosen, keeps the box above. Fixed numbers, never measured, so
+     nothing here can shrink pass after pass. The width cap shrinks with
+     the height, or a wide logo held by the width would not change at all. */
+  html body:is([data-fids-banner="silk"], [data-fids-banner="silk-acadian"])[data-fids-ap-logo-size="medium"]:not(#_) .bidsv2-fids-banner .fids-airport-pill .fids-airport-logo-img {
+    height: calc(104px * 0.85) !important;
+    max-height: calc(104px * 0.85) !important;
+    max-width: calc(420px * 0.85) !important;
+  }
+  html body:is([data-fids-banner="silk"], [data-fids-banner="silk-acadian"])[data-fids-ap-logo-size="small"]:not(#_) .bidsv2-fids-banner .fids-airport-pill .fids-airport-logo-img {
+    height: calc(104px * 0.7) !important;
+    max-height: calc(104px * 0.7) !important;
+    max-width: calc(420px * 0.7) !important;
+  }
   /* no-logo fallback: IATA + name text may show again (three-tab hides it) */
   body[data-fids-banner="silk"] .fids-airport-pill:not(.has-logo) .fids-airport-text,
   body[data-fids-banner="silk-acadian"] .fids-airport-pill:not(.has-logo) .fids-airport-text {
