@@ -14,7 +14,7 @@
 //      already holds (the FR24 fixes in KV, the receiver's last push in R2):
 //      no request leaves it, nothing is written, and it answers with where
 //      the plane is and nothing else (never a callsign, a registration, a
-//      private owner's plane or where the receiver is).
+//      privately owned plane or where the receiver is).
 //   4. Every new word is in the store in all nine languages.
 // ═══════════════════════════════════════════════════════════════════════════
 const test = require('node:test');
