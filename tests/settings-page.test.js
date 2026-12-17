@@ -134,7 +134,7 @@ function memory() {
 const NASTY = '<img src=x onerror=alert(1)>';
 const COLOURS = { accent: '#010203', hdr: '#040506', hdrText: '#ffd200', bg: '#002b7f', rowOdd: '#0b3c9b', rowEven: '#1a4fb5', text: '#ffffff' };
 
-async function server(password) {
+async function server(password, more) {
   const { default: worker } = await import(path.join(ROOT, 'workers', 'fids-proxy.js'));
   const { addresses } = make({});
   const person = (role, displayName) => {
@@ -160,9 +160,11 @@ async function server(password) {
     { id: 'list', type: 'video', category: 'ads', source: 'youtube', ytType: 'playlist', ytId: 'PL123', label: 'A playlist', uploadedAt: 3 },
     { id: 'bad', type: 'image', category: 'ads', source: 'upload', url: 'javascript:alert(1)', label: 'Elsewhere', uploadedAt: 2 },
     { id: 'logo', type: 'image', category: 'airport-logo', source: 'upload', r2Key: 'media-library/logo.png', url: pic('logo.png'), label: 'Moncton', uploadedAt: 1 }] });
-  put('media-assignments', { airlines: { AC: { videos: { mode: 'rotate', itemIds: ['film'], primaryId: 'film' }, images: { mode: 'primary', itemIds: ['pic'], primaryId: 'pic' } }, PD: { videos: { mode: 'rotate', itemIds: [], primaryId: null }, images: { mode: 'rotate', itemIds: ['pic'], primaryId: 'pic' } } } });
+  put('media-assignments', { airlines: { AC: { videos: { mode: 'rotate', itemIds: ['film'], primaryId: 'film' }, images: { mode: 'single', itemIds: ['pic'], primaryId: 'pic' } }, PD: { videos: { mode: 'rotate', itemIds: [], primaryId: null }, images: { mode: 'rotate', itemIds: ['pic'], primaryId: 'pic' } } } });
   put('screens', { v: 1, screens: { GATE44: { name: NASTY, airport: 'YQM', board: 'gids', gate: '4' } } });
   put('dry-dock', { v: 1, docked: ['SYD'] });
+  // more people or records, for one test (v24227)
+  if (more) more(put, person);
 
   const sent = [];
   let fault = null;
@@ -187,12 +189,13 @@ async function server(password) {
   };
 }
 
-async function open({ who = 'admin', section = 'look', signIn = true } = {}) {
+async function open({ who = 'admin', section = 'look', signIn = true, more = null, tuning = {} } = {}) {
   const password = crypto.randomBytes(9).toString('hex');
-  const api = await server(password);
+  const api = await server(password, more);
   const b = browser({ fetch: api.fetch, hash: '#' + section });
   const page = make(b.win);
   page.tuning.writeGapMs = 0; page.tuning.againMs = 0;
+  Object.assign(page.tuning, tuning);
   page.start();
   const $ = (id) => { const n = b.doc.getElementById(id); assert.ok(n, 'nothing on the page is called #' + id); return n; };
   const ui = {
@@ -279,7 +282,7 @@ test('every Look control sends its own field and no other', async () => {
 test('refused, not an Admin, broken and unreachable: the line says why and the pick is still there', async () => {
   for (const [fault, line] of [
     [{ status: 400, error: 'logoSize must be small, medium, large or empty' }, /^Not saved: the server refused it \(logoSize must be small, medium, large or empty\)\.$/],
-    [{ status: 403, error: 'Admin access required' }, /^Not saved: only an Admin can change this\.$/],
+    [{ status: 403, error: 'Admin access required' }, /^Not saved: only an Admin, or a Manager of Moncton \(YQM\), can change this\.$/],
     [{ status: 500, error: 'x' }, /^Not saved: something went wrong on the server/],
     ['offline', /^Not saved: cannot reach the server/]]) {
     const ui = await open();
@@ -720,18 +723,30 @@ test('Screens: add, change and remove one; the others stay', async () => {
   assert.deepEqual(Object.keys(ui.api.kept('screens').screens), ['GATE44']);
 });
 
-test('Media: rename, upload, a YouTube video, and delete', async () => {
+test('Media: rename, upload, a YouTube video and a playlist, and delete', async () => {
   const ui = await open({ section: 'media' });
   ui.click('item-film'); ui.type('item-name', 'Cabin tour'); ui.click('save-item');
   await ui.line('item', /^Saved: it is called "Cabin tour" now\.$/);
   assert.deepEqual(ui.api.writes().pop(), { ...ui.api.writes().pop(), method: 'PATCH', path: '/api/media-library/film', body: { label: 'Cabin tour' } });
   ui.key('Escape');
 
+  const sentBefore = ui.api.writes().length;
   ui.click('add-youtube'); ui.type('youtube-address', 'https://www.youtube.com/playlist?list=PL123'); ui.type('youtube-name', 'Talk'); ui.click('add-it');
-  assert.match(ui.text('line-youtube'), /not the address of one YouTube video/);
+  assert.match(ui.text('line-youtube'), /not the address of a YouTube video or playlist/);
+  // a mix is made for one viewer: no gate screen can play it, and the page says so
+  ui.type('youtube-address', 'https://www.youtube.com/watch?list=RDabcDEF12345xyzQQ'); ui.click('add-it');
+  assert.match(ui.text('line-youtube'), /a gate screen cannot play it/);
+  await ui.settled();
+  assert.equal(ui.api.writes().length, sentBefore, 'nothing was sent for either');
   ui.type('youtube-address', 'https://youtu.be/abcDEF12345?t=3'); ui.click('add-it');
   await ui.line('library', /^Added "Talk"/);
   assert.deepEqual(ui.api.writes().pop().body, { ytType: 'video', ytId: 'abcDEF12345', label: 'Talk' });
+  // a whole playlist now plays on the gate screens, so it can be added
+  ui.click('add-youtube'); ui.type('youtube-address', 'https://www.youtube.com/playlist?list=PLabcdefghij0123456789'); ui.type('youtube-name', 'Tour');
+  ui.click('add-it');
+  await ui.line('library', /^Added "Tour"/);
+  assert.deepEqual(ui.api.writes().pop().body, { ytType: 'playlist', ytId: 'PLabcdefghij0123456789', label: 'Tour' });
+  assert.ok(ui.api.kept('media-library').items.some((i) => i.ytType === 'playlist' && i.ytId === 'PLabcdefghij0123456789'));
 
   ui.click('add-file');
   const n = ui.$('file'); n.files = [new File(['picture'], 'winter_sale.png', { type: 'image/png' })]; send(n, 'change');
@@ -749,10 +764,10 @@ test('Media: an ad goes on one airline, the others and their ways of playing sta
   const ui = await open({ section: 'media' });
   const before = ui.api.kept('media-assignments').airlines;
   ui.click('ads-PD'); ui.click('add-ads');
-  assert.ok(!ui.has('ad-list'), 'a playlist is not offered: a gate screen cannot play one');
+  assert.ok(ui.has('ad-list'), 'a playlist is offered: the gate screens play it as a playlist');
   assert.ok(!ui.has('ad-pic'), 'what plays already is not offered again');
   ui.choose('ad-film'); ui.click('ads-go');
-  assert.match(await ui.line('ads', /^Saved/), /^Saved for the gate screens of Porter \(PD\) at every airport\. A gate screen shows it the next time its page opens/);
+  assert.match(await ui.line('ads', /^Saved/), /^Saved for the gate screens of Porter \(PD\) at every airport\. The gate screens take the change within about 5 minutes\.$/);
   const now = ui.api.kept('media-assignments').airlines;
   assert.deepEqual(now.AC, before.AC);
   assert.deepEqual(now.PD.videos, { mode: 'rotate', itemIds: ['film'], primaryId: 'film' });
@@ -760,6 +775,176 @@ test('Media: an ad goes on one airline, the others and their ways of playing sta
   ui.click('ads-PD'); ui.click('ads-AC'); ui.click('ad-off-0'); ui.click('answer-yes');
   await ui.line('ads', /^Taken off/);
   assert.deepEqual(ui.api.kept('media-assignments').airlines.AC, { videos: { mode: 'rotate', itemIds: [], primaryId: null }, images: before.AC.images });
+});
+
+test('Media: one ad only, the main ad and the order are saved for one list of one airline, and nothing else', async () => {
+  const ui = await open({ section: 'media' });
+  // Porter: two videos (a file and a playlist), one picture
+  ui.click('ads-PD'); ui.click('add-ads'); ui.choose('ad-film'); ui.choose('ad-list'); ui.click('ads-go');
+  await ui.line('ads', /^Saved/);
+  const before = ui.api.kept('media-assignments').airlines;
+  assert.deepEqual(before.PD.videos, { mode: 'rotate', itemIds: ['film', 'list'], primaryId: 'film' });
+  assert.match(ui.words(), /Each takes its turn, in this order, starting from the main ad/);
+  assert.ok(!ui.has('ad-main-0') && ui.has('ad-main-1'), 'the first is the main ad, the other can be made it');
+  assert.ok(!ui.has('ad-up-0') && ui.has('ad-down-0') && ui.has('ad-up-1') && !ui.has('ad-down-1'), 'moves only where there is somewhere to go');
+
+  // one ad only, for the videos alone
+  ui.choose('ads-mode-videos-1');
+  assert.match(await ui.line('ads', /^One ad only/), /^One ad only for the videos of Porter \(PD\)\. The gate screens take the change within about 5 minutes\.$/);
+  let now = ui.api.kept('media-assignments').airlines;
+  assert.deepEqual(now.PD.videos, { mode: 'single', itemIds: ['film', 'list'], primaryId: 'film' });
+  assert.deepEqual(now.PD.images, before.PD.images, 'the pictures keep their way');
+  assert.deepEqual(now.AC, before.AC, 'another airline is untouched');
+  assert.equal(ui.$('ads-mode-videos-1').checked, true, 'the page shows what was kept');
+  assert.match(ui.words(), /Only the main ad plays, every time the videos come round/);
+
+  // the playlist becomes the main ad
+  ui.click('ad-main-1');
+  assert.match(await ui.line('ads', /main ad/), /^"A playlist" is the main ad of Porter \(PD\)\./);
+  now = ui.api.kept('media-assignments').airlines;
+  assert.deepEqual(now.PD.videos, { mode: 'single', itemIds: ['film', 'list'], primaryId: 'list' });
+  assert.ok(ui.has('ad-main-0') && !ui.has('ad-main-1'));
+
+  // and moves up: the order is the list itself
+  ui.click('ad-up-1');
+  assert.match(await ui.line('ads', /^Moved/), /^Moved "A playlist" up for Porter \(PD\)\./);
+  now = ui.api.kept('media-assignments').airlines;
+  assert.deepEqual(now.PD.videos, { mode: 'single', itemIds: ['list', 'film'], primaryId: 'list' });
+  ui.click('ad-down-0');
+  await ui.line('ads', /^Moved "A playlist" down/);
+  assert.deepEqual(ui.api.kept('media-assignments').airlines.PD.videos.itemIds, ['film', 'list']);
+
+  // every one of these read the list first and sent the whole of it
+  for (const w of ui.api.writes().filter((x) => x.path === '/api/media-assignments')) {
+    assert.equal(w.method, 'PUT');
+    assert.deepEqual(Object.keys(w.body.airlines).sort(), ['AC', 'PD']);
+  }
+});
+
+test('Media: a way of playing that is not saved goes back to the one the server has', async () => {
+  const ui = await open({ section: 'media' });
+  ui.click('ads-AC');
+  assert.equal(ui.$('ads-mode-videos-0').checked, true, 'Air Canada videos take turns');
+  ui.api.breaks((m, p) => (m === 'PUT' && p === '/api/media-assignments' ? { status: 500, error: 'x' } : null));
+  ui.choose('ads-mode-videos-1');
+  assert.match(await ui.line('ads', /^Not saved/), /^Not saved: something went wrong on the server/);
+  assert.equal(ui.$('ads-mode-videos-0').checked, true, 'back to Take turns');
+  assert.equal(ui.$('ads-mode-videos-1').checked, false);
+  assert.equal(ui.api.kept('media-assignments').airlines.AC.videos.mode, 'rotate', 'and the server still has it');
+  // a main ad or a move that fails leaves the list as it was
+  ui.api.breaks(null);
+  ui.click('ads-PD'); ui.click('add-ads'); ui.choose('ad-film'); ui.choose('ad-list'); ui.click('ads-go');
+  await ui.line('ads', /^Saved/);
+  ui.api.breaks((m, p) => (m === 'PUT' && p === '/api/media-assignments' ? 'offline' : null));
+  ui.click('ad-up-1');
+  assert.match(await ui.line('ads', /^Not saved/), /^Not saved: cannot reach the server/);
+  ui.click('ad-main-1');
+  assert.match(await ui.line('ads', /^Not saved/), /^Not saved: cannot reach the server/);
+  assert.deepEqual(ui.api.kept('media-assignments').airlines.PD.videos, { mode: 'rotate', itemIds: ['film', 'list'], primaryId: 'film' });
+  assert.ok(ui.has('ad-up-1') && ui.has('ad-main-1') && !ui.has('ad-main-0'), 'the page still shows the film first, as the main ad');
+});
+
+test('Media: time on screen and loop are saved on the item, checked first, and an empty time is the usual', async () => {
+  const ui = await open({ section: 'media' });
+  ui.click('item-film');
+  assert.equal(ui.$('item-seconds').value, '', 'no time of its own yet');
+  assert.equal(ui.$('item-loop-0').checked, true, 'a video loops unless told not to');
+  // a time out of range is refused here, and nothing is sent
+  const sent = ui.api.writes().length;
+  for (const bad of ['2', '601', 'ten', '8.5']) {
+    ui.type('item-seconds', bad); ui.click('save-playback');
+    assert.match(ui.text('line-playback'), /^Give a number of seconds from 3 to 600/, bad);
+  }
+  await ui.settled();
+  assert.equal(ui.api.writes().length, sent);
+  ui.type('item-seconds', '8'); ui.choose('item-loop-1'); ui.click('save-playback');
+  assert.match(await ui.line('playback', /^Saved/), /^Saved\. On screen 8 seconds, played once\. The gate screens take the change within about 5 minutes\.$/);
+  assert.deepEqual(ui.api.writes().pop().body, { playback: { duration: 8, loop: false } });
+  let film = ui.api.kept('media-library').items.find((i) => i.id === 'film');
+  assert.deepEqual(film.playback, { duration: 8, loop: false });
+  assert.equal(film.label, 'Film', 'the name is untouched');
+  // back to the usual time, looping
+  ui.type('item-seconds', ''); ui.choose('item-loop-0'); ui.click('save-playback');
+  await ui.line('playback', /^Saved\. On screen the usual 22 seconds, looping/);
+  assert.deepEqual(ui.api.writes().pop().body, { playback: { duration: null, loop: true } });
+  film = ui.api.kept('media-library').items.find((i) => i.id === 'film');
+  assert.deepEqual(film.playback, { loop: true });
+  ui.key('Escape');
+  // a picture has a time and no loop; the time the old menu wrote ("30s") reads as 30
+  ui.api.env.FIDS_USERS.m.set('media-library', JSON.stringify({ ...ui.api.kept('media-library'), items: ui.api.kept('media-library').items.map((i) => (i.id === 'pic' ? { ...i, playback: { duration: '30s' } } : i)) }));
+  ui.page.tuning.writeGapMs = 0;
+  ui.click('nav-look'); ui.click('nav-media'); await ui.until(() => ui.has('item-pic'), 'the library');
+  ui.click('item-pic');
+  assert.ok(!ui.has('item-loop-0'), 'no loop for a picture');
+  ui.type('item-seconds', '12'); ui.click('save-playback');
+  await ui.line('playback', /^Saved\. On screen 12 seconds\./);
+  assert.deepEqual(ui.api.writes().pop().body, { playback: { duration: 12 } });
+  // a save the server refuses leaves the item as it was
+  ui.api.breaks((m) => (m === 'PATCH' ? { status: 400, error: 'duration must be 3 to 600 seconds' } : null));
+  ui.type('item-seconds', '20'); ui.click('save-playback');
+  assert.match(await ui.line('playback', /not saved/i), /^Not saved: the server refused it \(duration must be 3 to 600 seconds\)/);
+  assert.equal(ui.api.kept('media-library').items.find((i) => i.id === 'pic').playback.duration, 12);
+});
+
+test('Media: "indefinite", the old menu\'s stay until the next flight, is the usual 22 seconds, as on the gate screens', () => {
+  const { words } = make({});
+  const t = (duration) => words.adSeconds({ playback: { duration } });
+  assert.equal(t('indefinite'), 0, 'an Air Canada picture still carries it: the usual, never 10 minutes');
+  assert.equal(t('Indefinite'), 0);
+  assert.equal(t('30s'), 30); assert.equal(t(600), 600); assert.equal(t('600s'), 600); assert.equal(t(''), 0);
+});
+
+test('Media: the star sits where the gate screens play from, never on an ad gone from the library', async () => {
+  const ui = await open({ section: 'look' });
+  ui.api.env.FIDS_USERS.m.set('media-assignments', JSON.stringify({ airlines: { PD: { videos: { mode: 'single', itemIds: ['gone', 'film'], primaryId: 'gone' }, images: { mode: 'rotate', itemIds: [] } } } }));
+  ui.click('nav-media'); await ui.until(() => ui.has('ads-PD'), 'the ads');
+  ui.click('ads-PD');
+  assert.match(ui.words(), /Not in the library any more/);
+  assert.match(ui.words(), /Film\s*★ Main ad/, 'the gate screens play Film, so Film has the star');
+  assert.ok(!ui.has('ad-main-0'), 'an ad gone from the library cannot be made the main ad');
+  assert.ok(!ui.has('ad-main-1'), 'Film is the main ad already');
+  await ui.settled();
+});
+
+test('Media: only an Admin has the ad controls', async () => {
+  const ui = await open({ who: 'desk', section: 'media' });
+  ui.click('ads-AC');
+  for (const id of ['add-ads', 'ad-off-0', 'ad-main-0', 'ad-up-1', 'ad-down-0']) assert.ok(!ui.has(id), id);
+  assert.equal(ui.$('ads-mode-videos-0').disabled, true, 'the way of playing is shown, not offered');
+  assert.equal(ui.$('ads-mode-images-1').checked, true, 'Air Canada pictures: one ad only');
+  assert.match(ui.words(), /★ Main ad/);
+  ui.click('item-film');
+  assert.equal(ui.$('item-seconds').disabled, true);
+  assert.ok(!ui.has('save-playback'));
+  await ui.settled();
+  assert.deepEqual(ui.api.writes(), []);
+});
+
+test('Media: the server keeps only what a gate screen can play', async () => {
+  const ui = await open({ section: 'media' });
+  const token = await ui.api.login('admin', ui.password);
+  const { addresses } = make({});
+  const at = (p) => addresses.API + p;
+  const patch = async (body) => { const r = await ui.api.fetch(at('/api/media-library/film'), { method: 'PATCH', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, json: await r.json() }; };
+  for (const bad of [{ duration: 2 }, { duration: 601 }, { duration: 'ten' }, { duration: '1000s' }, { duration: true }, { loop: 'yes' }, { loop: 1 }]) {
+    const r = await patch({ playback: bad });
+    assert.equal(r.status, 400, JSON.stringify(bad));
+    assert.match(r.json.error, /seconds|true or false/);
+  }
+  assert.equal(ui.api.kept('media-library').items.find((i) => i.id === 'film').playback, undefined, 'nothing refused was kept');
+  for (const [sent, kept] of [[{ duration: '30s' }, { duration: '30s' }], [{ duration: 'Indefinite' }, { duration: 'indefinite' }], [{ duration: 45, loop: false }, { duration: 45, loop: false }], [{ duration: '', loop: null }, {}]]) {
+    const r = await patch({ playback: sent });
+    assert.equal(r.status, 200, JSON.stringify(sent));
+    assert.deepEqual(ui.api.kept('media-library').items.find((i) => i.id === 'film').playback, kept, JSON.stringify(sent));
+  }
+  // the lists: a way of playing is single or rotate, the ids are ids
+  const put = async (airlines) => { const r = await ui.api.fetch(at('/api/media-assignments'), { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ airlines }) }); return { status: r.status, json: await r.json() }; };
+  const r = await put({ AC: { videos: { mode: 'primary', itemIds: ['film', 7, null, 'list'], primaryId: 'list', note: 'kept' }, images: { mode: 'single', itemIds: ['pic'], primaryId: 9 } }, WS: 'left alone' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(ui.api.kept('media-assignments').airlines, {
+    AC: { videos: { mode: 'rotate', itemIds: ['film', 'list'], primaryId: 'list', note: 'kept' }, images: { mode: 'single', itemIds: ['pic'], primaryId: null } },
+    WS: 'left alone'
+  });
 });
 
 test('People: a role and a removal are read back before the page says so; your own row has no controls', async () => {
@@ -780,7 +965,7 @@ test('People: a role and a removal are read back before the page says so; your o
 
 test('People: the words say what the server does now, and a Manager is not a User', async () => {
   const ui = await open({ section: 'people' });
-  assert.match(ui.words(), /A Manager can change the screen they are signed in on, such as its gate or the status of a flight, but none of these settings\. A User can only look\./);
+  assert.match(ui.words(), /A Manager can change the look, the name and logo, and the screens of their own airports, the ones beside their name, and on a screen they are signed in on, its gate or the status of a flight\. A User can only look\. Removing someone, or giving them a lower role, signs them out of every screen within about a minute\./);
   ui.choose('role-lobby-1'); ui.click('save-role-lobby');
   assert.equal(await ui.line('people', /^Saved/), 'Saved: ' + NASTY + ' is a Manager. It applies from the next thing they do, within about a minute.');
   ui.click('remove-person-desk');
@@ -959,7 +1144,10 @@ test('a Manager or a User sees the settings, one line why they cannot change the
     const ui = await open({ who });
     for (const s of ['look', 'airport', 'media', 'screens', 'people']) {
       ui.click('nav-' + s); await ui.settled(40);
-      assert.equal(ui.words().split('You can look here, but not change anything: only an Admin can.').length, 2, who + ' in ' + s);
+      assert.equal(ui.words().split('You can look here, but not change anything: only ').length, 2, who + ' in ' + s);
+      // who can, here: an Admin, or a Manager of this airport for its look and screens
+      assert.match(ui.words(), s === 'look' || s === 'airport' ? /only an Admin, or a Manager of Moncton \(YQM\), can\./ : s === 'screens' ? /only an Admin, or a Manager of the airport, can\./ : /only an Admin can\./, who + ' in ' + s);
+      if (who === 'desk') assert.match(ui.words(), /You are signed in as a Manager, with no airport yet\./);
       for (const n of walk(ui.$('main'))) {
         if (!(n instanceof Element)) continue;
         if (n.tagName === 'button') assert.doesNotMatch(n.textContent, /^(Save|Add|Remove|Delete|Put|Take|Upload|Pick|Change|Keep)/, who + ' in ' + s + ': a button that changes something');
@@ -970,6 +1158,152 @@ test('a Manager or a User sees the settings, one line why they cannot change the
     assert.deepEqual(ui.api.writes(), []);
     assert.ok(!ui.api.sent.some((s) => ['/api/screens', '/auth/users', '/api/bulk-font'].includes(s.path)), 'lists only an Admin may read are not asked for');
   }
+});
+
+// ═══ WHO CAN DO WHAT (v24227) ═════════════════════════════════════════════
+// A Manager changes the look and the screens of their own airports; a User
+// looks. The server decides (canChangeAirport); the page leaves out what it
+// would refuse, and a page left open finds out within a minute when a person
+// was removed or given a lower role.
+const MANAGERS = (put, person) => {
+  put('user:yqm.manager', { ...JSON.parse(person('operator', 'Moncton manager')), airports: ['YQM'] });
+  put('user:yhz.manager', { ...JSON.parse(person('operator', 'Halifax manager')), airports: ['YHZ'] });
+  put('airport:YHZ', { displayName: 'Halifax', logoSize: 'medium' });
+  put('screens', { v: 1, screens: { GATE44: { name: NASTY, airport: 'YQM', board: 'gids', gate: '4' }, HFX222: { name: 'Halifax gate 2', airport: 'YHZ', board: 'gids', gate: '2' } } });
+};
+
+test('a Manager of Moncton changes the look, the name and logo, and the screens of Moncton', async () => {
+  const ui = await open({ who: 'yqm.manager', more: MANAGERS });
+  assert.equal(ui.words().split('You can look here, but not change anything').length, 1, 'no look-only line at their own airport');
+  ui.choose('size-2'); ui.click('save-size');
+  assert.match(await ui.line('size', /^Saved/), /^Saved for the departures and arrivals boards at Moncton/);
+  assert.equal(ui.api.kept('airport:YQM').logoSize, 'large');
+  assert.equal(ui.api.kept('airport:YQM').updatedBy, 'yqm.manager');
+  assert.ok(!ui.has('many-fonts'), 'a font for many airports stays with an Admin');
+  // Airport: name and logo yes, dry dock no
+  ui.click('nav-airport'); await ui.settled(40);
+  assert.ok(ui.has('save-name') && ui.has('logo-pick') && ui.has('logo-file'));
+  assert.match(ui.words(), /Only an Admin can put an airport in dry dock or take it out\./);
+  assert.ok(!/dock-/.test([...walk(ui.$('main'))].filter((n) => n instanceof Element && n.tagName === 'button').map((n) => n.id).join(' ')), 'no dry dock button');
+  // Screens: only their own, and only their airports to put one at
+  ui.click('nav-screens'); await ui.until(() => ui.has('change-GATE44'), 'the screens of Moncton');
+  assert.ok(!ui.has('change-HFX222') && !/Halifax gate 2/.test(ui.words()), 'a screen of Halifax is not sent to them');
+  ui.click('change-GATE44'); ui.type('screen-gate', 'b12'); ui.click('save-screen');
+  await ui.until(() => ui.api.kept('screens').screens.GATE44.gate === 'B12', 'the gate saved');
+  assert.equal(ui.api.kept('screens').screens.HFX222.gate, '2', 'the other airport untouched');
+  ui.click('add-screen');
+  send(ui.$('screen-airport'), 'click');
+  const found = [...walk(ui.$('screen-airport-list'))].filter((n) => n instanceof Element && n.getAttribute && n.getAttribute('role') === 'option').map((n) => n.textContent);
+  assert.equal(found.length, 1, 'their airports only: ' + found.join(', '));
+  assert.ok(found[0].endsWith('YQM'), found[0]);
+  // Media and People stay with an Admin, and are not even asked for
+  for (const s of ['media', 'people']) {
+    ui.click('nav-' + s); await ui.settled(40);
+    assert.match(ui.words(), /You can look here, but not change anything: only an Admin can\. You are signed in as a Manager of Moncton \(YQM\)\./, s);
+  }
+  assert.ok(!ui.api.sent.some((x) => x.path === '/auth/users' || x.path === '/api/bulk-font'));
+});
+
+test('a Manager of Halifax only looks at Moncton, and the server refuses a change sent anyway', async () => {
+  const ui = await open({ who: 'yhz.manager', more: MANAGERS });
+  assert.match(ui.words(), /You can look here, but not change anything: only an Admin, or a Manager of Moncton \(YQM\), can\. You are signed in as a Manager of Halifax \(YHZ\)\./);
+  for (const n of walk(ui.$('main'))) if (n instanceof Element && n.tagName === 'input' && /^(size|theme|set|floor|row-colours|numbers|airline|weather|icons)-/.test(n.id)) assert.equal(n.disabled, true, n.id);
+  // sent straight at the server with their own sign-in: refused, nothing kept
+  const token = JSON.parse(ui.store.get('settings_session')).token;
+  const answer = await ui.api.fetch(ui.page.addresses.API + '/api/airport-config/YQM', { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ logoSize: 'large' }) });
+  assert.equal(answer.status, 403);
+  assert.equal(ui.api.kept('airport:YQM').logoSize, 'small');
+  // their own airport: changeable
+  send(ui.$('airport'), 'click'); ui.type('airport', 'yhz'); ui.key('Enter', ui.$('airport'));
+  await ui.until(() => ui.has('size-1') && !ui.$('size-1').disabled, 'the look of Halifax, changeable');
+  ui.choose('size-0'); ui.click('save-size');
+  await ui.line('size', /^Saved/);
+  // Screens: Halifax only
+  ui.click('nav-screens'); await ui.until(() => ui.has('change-HFX222'), 'the screens of Halifax');
+  assert.ok(!ui.has('change-GATE44'));
+});
+
+test('an Admin gives a Manager their airports on the People card', async () => {
+  const ui = await open({ section: 'people', more: MANAGERS });
+  assert.equal(ui.text('airports-of-desk'), 'No airport yet, so they can change nothing.');
+  assert.equal(ui.text('airports-of-yhz.manager'), 'Manager of Halifax (YHZ).');
+  assert.ok(!ui.has('airports-lobby') && !ui.has('airports-of-lobby'), 'a User has no airports');
+  ui.click('airports-desk');
+  send(ui.$('airports-find'), 'click'); ui.type('airports-find', 'yqm'); ui.key('Enter', ui.$('airports-find'));
+  await ui.until(() => ui.has('airport-off-YQM'), 'Moncton picked');
+  ui.click('save-airports');
+  assert.equal(await ui.line('people', /^Saved/), 'Saved: Desk is a Manager of Moncton (YQM). It applies from the next thing they do.');
+  assert.deepEqual(ui.api.kept('user:desk').airports, ['YQM']);
+  assert.equal(ui.text('airports-of-desk'), 'Manager of Moncton (YQM).');
+  // lowering a role says what happens
+  ui.choose('role-yhz.manager-2'); ui.click('save-role-yhz.manager');
+  assert.equal(await ui.line('people', /^Saved/), 'Saved: Halifax manager is a User. They are signed out of every screen, within about a minute, and sign in again as a User.');
+});
+
+test('a page left open signs out within a minute when the person is removed or given a lower role', async () => {
+  for (const change of ['removed', 'lowered']) {
+    const ui = await open({ who: 'yqm.manager', more: MANAGERS, tuning: { checkMs: 30 } });
+    await ui.settled(80);
+    assert.ok(ui.api.sent.some((x) => x.path === '/api/me'), 'it asks while signed in');
+    assert.equal(ui.$('signin').hidden, true, change + ': still signed in before the change');
+    const admin = await ui.api.login('admin');
+    const how = change === 'removed' ? { method: 'DELETE' } : { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'viewer' }) };
+    const r = await ui.api.fetch(ui.page.addresses.API + '/auth/users/yqm.manager', { ...how, headers: { ...(how.headers || {}), Authorization: 'Bearer ' + admin } });
+    assert.equal(r.status, 200);
+    await ui.until(() => !ui.$('signin').hidden, change + ': the sign-in box');
+    assert.equal(ui.store.has('settings_session'), false, change + ': the sign-in is thrown away');
+    const asked = ui.api.sent.filter((x) => x.path === '/api/me').length;
+    await ui.settled(120);
+    assert.equal(ui.api.sent.filter((x) => x.path === '/api/me').length, asked, change + ': nothing is asked while signed out');
+    if (change === 'lowered') {
+      await ui.signIn('yqm.manager');
+      await ui.until(() => /You are signed in as a User\./.test(ui.words()), 'signed in again, as a User');
+      assert.equal(ui.$('size-1').disabled, true);
+    }
+  }
+});
+
+test('a sign-in kept from an earlier visit is asked about at once: removed is signed out, new airports show', async () => {
+  const ui = await open({ who: 'desk', more: MANAGERS });
+  const kept = ui.store.get('settings_session');
+  const admin = await ui.api.login('admin');
+  const put = (body) => ui.api.fetch(ui.page.addresses.API + '/auth/users/desk', { method: 'PUT', headers: { Authorization: 'Bearer ' + admin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  await put({ airports: ['YQM'] });
+  const again = browser({ fetch: ui.api.fetch, storage: { settings_session: kept }, hash: '#look' });
+  make(again.win).start();
+  const size1 = () => again.doc.getElementById('size-1');
+  for (let i = 0; i < 300 && !(size1() && !size1().disabled); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(size1().disabled, false, 'the airports of the account, not of the kept sign-in');
+  // removed since: the kept sign-in ends at once
+  await ui.api.fetch(ui.page.addresses.API + '/auth/users/desk', { method: 'DELETE', headers: { Authorization: 'Bearer ' + admin } });
+  const gone = browser({ fetch: ui.api.fetch, storage: { settings_session: kept }, hash: '#look' });
+  make(gone.win).start();
+  for (let i = 0; i < 300 && gone.doc.getElementById('signin').hidden; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(gone.doc.getElementById('signin').hidden, false, 'the sign-in box');
+  assert.equal(gone.store.has('settings_session'), false);
+});
+
+test('airports given while the page is open show within a minute, without signing out', async () => {
+  const ui = await open({ who: 'desk', more: MANAGERS, tuning: { checkMs: 30 } });
+  assert.equal(ui.$('size-1').disabled, true);
+  const admin = await ui.api.login('admin');
+  await ui.api.fetch(ui.page.addresses.API + '/auth/users/desk', { method: 'PUT', headers: { Authorization: 'Bearer ' + admin, 'Content-Type': 'application/json' }, body: JSON.stringify({ airports: ['YQM'] }) });
+  await ui.until(() => ui.has('size-1') && !ui.$('size-1').disabled, 'the look of Moncton, changeable');
+  assert.equal(ui.$('signin').hidden, true, 'still signed in');
+  assert.deepEqual(JSON.parse(ui.store.get('settings_session')).user.airports, ['YQM']);
+});
+
+test('airports taken away while picks are not saved: the picks go, so nothing asks to be saved that cannot be', async () => {
+  const ui = await open({ who: 'yqm.manager', more: MANAGERS, tuning: { checkMs: 30 } });
+  await ui.until(() => ui.has('size-2') && !ui.$('size-2').disabled, 'the look of Moncton, changeable');
+  ui.choose('size-2');
+  assert.match(ui.words(), /With your picks, not saved yet/);
+  const admin = await ui.api.login('admin');
+  await ui.api.fetch(ui.page.addresses.API + '/auth/users/yqm.manager', { method: 'PUT', headers: { Authorization: 'Bearer ' + admin, 'Content-Type': 'application/json' }, body: JSON.stringify({ airports: ['YHZ'] }) });
+  await ui.until(() => ui.has('size-1') && ui.$('size-1').disabled, 'Moncton no longer theirs');
+  assert.doesNotMatch(ui.words(), /not saved yet/i);
+  ui.click('sign-out');
+  assert.equal(ui.store.has('settings_session'), false, 'signed out at once: no question about picks that cannot be saved');
 });
 
 test('the six sections, Moncton first, and no control for anything that does not work', async () => {
@@ -987,6 +1321,39 @@ test('the six sections, Moncton first, and no control for anything that does not
     }
   }
   assert.doesNotMatch(PAGE.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ''), /coming soon|not available yet|logoPosition|tickerMessage|displayMode|airline-override/i);
+});
+
+// v24226 — WHILE SETTINGS MOVE: the old staff menu lives on the boards, and
+// some choices are still only there. The page says so in one plain line and
+// links to it twice (the bar across the top, and under the sections): a
+// departures board of the airport picked, in a new tab, with login in the
+// address, the route by which a board opens its own sign-in box.
+test('the old staff menu is linked at the top and under the sections, for the airport picked, with login in the address', async () => {
+  const ui = await open();
+  const board = (code) => 'https://fids.orionconnected.com/fids?ap=' + code + '&login';
+  for (const id of ['old-menu-top', 'old-menu']) {
+    const a = ui.$(id);
+    assert.equal(a.tagName, 'a', '#' + id + ' is a plain link');
+    assert.equal(a.getAttribute('href'), board('YQM'), '#' + id + ' opens a board of Moncton');
+    assert.equal(a.getAttribute('target'), '_blank', '#' + id + ' opens in a new tab');
+    assert.equal(a.getAttribute('rel'), 'noopener noreferrer', '#' + id + ' gives the new tab no hold on this one');
+  }
+  assert.equal(ui.text('old-menu-top'), 'Old staff menu');
+  assert.ok(ui.$('nav').contains(ui.$('old-menu')), 'one under the sections');
+  assert.equal(ui.text('old-menu-note'), 'Some choices still live in the old staff menu on the boards while things move.');
+  assert.ok(ui.$('nav').contains(ui.$('old-menu-note')));
+  // it is not a section: the six sections are still the six
+  assert.deepEqual([...walk(ui.$('nav'))].filter((n) => n instanceof Element && /^nav-(?!open)/.test(n.id)).map((n) => n.id), ['nav-screens', 'nav-look', 'nav-airport', 'nav-media', 'nav-design', 'nav-people']);
+  // another airport: both links follow it
+  send(ui.$('airport'), 'click'); ui.type('airport', 'yhz'); ui.key('Enter', ui.$('airport'));
+  await ui.until(() => ui.$('airport').value.endsWith('(YHZ)'), 'Halifax');
+  for (const id of ['old-menu-top', 'old-menu']) assert.equal(ui.$(id).getAttribute('href'), board('YHZ'), '#' + id + ' follows the airport');
+  // and the route is the one the boards take: login in the address opens their sign-in box
+  assert.match(CORE, /function _fidsLoginAsked\(\) \{\s*try \{\s*var q = new URLSearchParams\(location\.search\);\s*return q\.has\('login'\)/);
+  assert.match(CORE, /\nif \(_fidsLoginAsked\(\)\) showLoginModal\(\);/);
+  // signed out, there is nothing of it
+  const out = await open({ signIn: false });
+  assert.equal(out.has('old-menu-top') || out.has('old-menu') || out.has('old-menu-note'), false, 'signed out: no link');
 });
 
 test('another airport is found by name, accents or not, or by code, and is remembered', async () => {
@@ -1228,12 +1595,14 @@ test('nothing on the page is under 14 pixels, and every font file it names is th
   assert.ok(!there.some((f) => /possibility/i.test(f)), 'its licence does not allow passing it on');
 });
 
-test('this page ships in a workflow of its own, and the boards\' deploy does not know it', () => {
+test('this page ships in a workflow of its own, by hand only, and the boards\' deploy does not know it', () => {
   const boards = read('.github', 'workflows', 'deploy.yml');
   assert.doesNotMatch(boards.replace(/^\s*#.*$/gm, ''), /settings/i, 'the boards\' deploy is untouched');
   const yml = read('.github', 'workflows', 'deploy-settings.yml');
   const live = yml.split('\n').filter((l) => l.trim() && !l.trim().startsWith('#')).join('\n');
-  assert.match(live, /\non:\n  push:\n    branches: \[main\]\n    paths:\n      - 'settings-site\/\*\*'\n      - 'tests\/settings-page\.test\.js'\n  workflow_dispatch:/);
+  // by hand only: a merge to main never ships this page by itself
+  assert.match(live, /\non:\n  workflow_dispatch:\n/);
+  assert.doesNotMatch(live, /^\s*(push|pull_request|pull_request_target|schedule|workflow_run):/m);
   assert.match(live, /concurrency:\n  group: deploy-settings\n/);
   assert.notEqual(/group: (\S+)/.exec(boards)[1], 'deploy-settings');
   assert.match(live, /ref: main/);

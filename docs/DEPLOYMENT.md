@@ -60,12 +60,13 @@ record already sends this name to it. A route beats a custom domain, so a
 custom domain would leave the board page answering here. The Settings route is
 more specific than the wildcard, so it wins.
 
-**Merges to main ship the page by themselves.**
-`.github/workflows/deploy-settings.yml` runs when a merge changes
-`settings-site/` or `tests/settings-page.test.js` (and from the Actions tab):
-the page's test, then `wrangler deploy` from `settings-site/`, then a check
-that the address answers with this page and its headers, not a board page. It
-is a workflow of its own: a failure there leaves the boards as they were.
+**Merges to main do not ship this page.** Each release of the Settings page
+is decided on its own, so a merge can wait on main until that decision.
+`.github/workflows/deploy-settings.yml` runs only by hand, from the Actions
+tab: the page's test, then `wrangler deploy` from `settings-site/`, then a
+check that the address answers with this page and its headers, not a board
+page. It is a workflow of its own: a failure there leaves the boards as they
+were.
 
 The `CLOUDFLARE_API_TOKEN` secret needs **Zone > Workers Routes > Edit** on
 orionconnected.com, besides what the site deploy already uses. If the first run

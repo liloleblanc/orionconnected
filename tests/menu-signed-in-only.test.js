@@ -80,9 +80,12 @@ function SESSION() {
     optional(/var FIDS_EDITOR_ROLES = \[[^\]]*\];/),
     optional(/var FIDS_SIGNED_OUT_KEY = '[^']+';/),
     optional(/var FIDS_FLIGHT_KEEP_MS = [^;]+;/),
+    optional(/var FIDS_ACCOUNT_CHECK_MS = [^;]+;/), optional(/var FIDS_ACCOUNT_WAIT_MS = [^;]+;/),
+    optional(/var _fidsAccount = null;/), optional(/var _fidsAccountBusy = false;/), optional(/var _fidsAccountAt = 0;/),
     'var _fidsSignedInWas = null;',
-    ...['_fidsTokenExpired', '_fidsTokenPayload', '_fidsSignedOutIat', '_fidsTokenEndedBy', '_fidsTokenSession',
-      'fidsSession', 'fidsSignedIn', 'fidsSignedInRole', 'fidsCanEdit', '_fidsTokenDead', '_fidsPruneDeadTokens',
+    ...['_fidsTokenExpired', '_fidsTokenPayload', '_fidsSignedOutIat', '_fidsTokenEndedBy', '_fidsTokenSession', '_fidsAirportList',
+      'fidsSession', 'fidsSignedIn', 'fidsSignedInRole', 'fidsSignedInAirports', 'fidsCanEdit', 'fidsCanChangeAirport',
+      '_fidsAccountFor', '_fidsAccountCheck', '_fidsTokenDead', '_fidsPruneDeadTokens',
       'fidsSignOut', '_fidsSignedInSync', '_fidsSignedInRepaint', '_fidsSignedKeys', 'fidsDeviceMark', 'fidsDeviceUnmark',
       'fidsDeviceApplies', 'fidsDeviceValue', 'fidsDeviceLook', 'fidsDayNight', 'fidsFlightExpiry', 'fidsEndOfDay']
       .filter((n) => defines(CORE, n)).map((n) => lift(CORE, n, 'fids-core.js'))
@@ -109,6 +112,13 @@ function jwt(role, expSecondsFromNow, iatSecondsFromNow) {
   const body = { sub: 'staff', role, exp: now + expSecondsFromNow };
   if (typeof iatSecondsFromNow === 'number') body.iat = now + iatSecondsFromNow;
   return b64({ alg: 'HS256', typ: 'JWT' }) + '.' + b64(body) + '.sig';
+}
+// a token as the worker makes it since v24227: issued at a time, with the
+// airports of a Manager (only what the menu shows: the worker decides)
+function jwtWith(claims) {
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  return b64({ alg: 'HS256', typ: 'JWT' }) + '.' + b64({ sub: 'staff', iat: now - 10, exp: now + 3600, ...claims }) + '.sig';
 }
 const ADMIN = jwt('admin', 3600);
 const OPERATOR = jwt('operator', 3600);
@@ -762,7 +772,126 @@ test('an operator look is not sent to the airport (the worker refuses it) and th
   p.ctx._cuCloudPush('YQM', { theme: 'mist' });
   assert.deepEqual(notes, ['notAdmin'], 'told plainly');
   assert.equal(pushed.length, 0, 'and nothing is sent');
-  assert.match(MENU, /notAdmin: \['#fbbf24', '⚠ Only an admin can save the look for the airport\./);
+  assert.match(MENU, /notAdmin: \['#fbbf24', '⚠ Only an admin, or a manager of this airport, can save the look for the airport\./);
+});
+
+// v24227 — a Manager saves the look of their own airports, and no other
+test('a Manager of Moncton saves the look of Moncton to the airport, and not the look of Halifax', () => {
+  const MANAGER = jwtWith({ role: 'operator', airports: ['YQM'] });
+  for (const [code, sent] of [['YQM', true], ['YHZ', false]]) {
+    const p = page({ local: { fids_token: MANAGER } });
+    const notes = []; const pushed = [];
+    Object.assign(p.ctx, { _cuSyncNote: (k) => notes.push(k), _acGetToken: () => 'token', _acFetch: (u, o) => { pushed.push({ u, o }); return Promise.resolve({ ok: true, json: () => ({}) }); }, _AC_WORKER_URL: 'https://worker.test' });
+    p.run('var _cuCloudTimer = null, _cuCloudPending = null, _cuSizePush = false;\n' + lift(MENU, '_cuCloudPush', 'menu.js'));
+    assert.equal(p.ctx.fidsCanChangeAirport(code), sent, code);
+    p.ctx._cuCloudPush(code, { theme: 'mist' });
+    p.timers.splice(0).forEach((t) => t.fn());
+    if (sent) {
+      assert.deepEqual(notes.filter((n) => n === 'notAdmin'), [], code + ': not refused');
+      assert.equal(pushed.length, 1, code + ': sent to the airport');
+      assert.match(pushed[0].u, /\/api\/airport-config\/YQM$/);
+    } else {
+      assert.deepEqual(notes, ['notAdmin'], code + ': told plainly');
+      assert.equal(pushed.length, 0, code + ': nothing is sent');
+    }
+  }
+  // a Manager with no airport, and a viewer, change nothing; an Admin every airport
+  const none = page({ local: { fids_token: jwtWith({ role: 'operator', airports: [] }) } });
+  assert.equal(none.ctx.fidsCanChangeAirport('YQM'), false);
+  const viewer = page({ local: { fids_token: jwtWith({ role: 'viewer', airports: ['YQM'] }) } });
+  assert.equal(viewer.ctx.fidsCanChangeAirport('YQM'), false, 'a viewer, whatever the token lists');
+  const admin = page({ local: { fids_token: jwtWith({ role: 'admin' }) } });
+  assert.equal(admin.ctx.fidsCanChangeAirport('YHZ'), true);
+  // the colour sets of the airport too
+  const body = lift(MENU, '_cuPresetsPush', 'menu.js');
+  assert.match(body, /fidsSignedInRole\(\) === 'operator' && typeof fidsCanChangeAirport === 'function' && fidsCanChangeAirport\(code\)/);
+});
+
+test('once a minute, a signed-in screen asks the worker who it is: a 401 signs it out, a new role or airports show', async () => {
+  const MANAGER = jwtWith({ role: 'operator', airports: ['YQM'] });
+  const make = (answer) => {
+    const p = page({ local: { fids_token: MANAGER } });
+    const asked = [];
+    p.ctx.FIDS_API_BASE = 'https://worker.test';
+    p.ctx.Promise = Promise;
+    p.ctx.fetch = (u, o) => { asked.push({ u, auth: o.headers.Authorization }); return answer === 'offline' ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve({ status: answer.status, ok: answer.status === 200, json: () => Promise.resolve(answer.body) }); };
+    p.ctx._fidsSignedInSync();
+    return { p, asked };
+  };
+  const settle = () => new Promise((r) => setImmediate(r));
+  // removed, or a lower role: the worker answers 401
+  let { p, asked } = make({ status: 401, body: { error: 'Invalid or expired token' } });
+  assert.equal(p.ctx._fidsAccountCheck(), true);
+  await settle(); await settle();
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].u, 'https://worker.test/api/me');
+  assert.equal(asked[0].auth, 'Bearer ' + MANAGER);
+  assert.equal(p.ctx.fidsSignedIn(), false, 'signed out');
+  assert.equal(p.ctx.localStorage.getItem('fids_token'), null);
+  assert.equal(p.dom.html.classList.contains('fids-signed-in'), false, 'the menu goes; the board stays');
+  assert.equal(p.ctx._fidsAccountCheck(), false, 'signed out: nothing is asked');
+  // other airports, a higher role: kept for this token, announced, no sign-out
+  ({ p, asked } = make({ status: 200, body: { role: 'operator', airports: ['YHZ'] } }));
+  const seen = [];
+  p.ctx.addEventListener('fids-signed-in-change', (e) => seen.push(e.detail.role));
+  p.ctx._fidsAccountCheck();
+  await settle(); await settle();
+  assert.equal(p.ctx.fidsSignedIn(), true);
+  assert.equal(p.ctx.fidsCanChangeAirport('YQM'), false);
+  assert.equal(p.ctx.fidsCanChangeAirport('YHZ'), true);
+  assert.deepEqual(seen, ['operator'], 'announced');
+  assert.equal(p.ctx._fidsAccountCheck(), false, 'not again inside the minute');
+  // no answer: nothing changes
+  ({ p, asked } = make('offline'));
+  p.ctx._fidsAccountCheck();
+  await settle(); await settle();
+  assert.equal(p.ctx.fidsSignedIn(), true, 'offline is not signed out');
+  assert.equal(p.ctx.fidsSignedInRole(), 'operator');
+  // a token the worker did not issue at a time (no iat) is not asked about
+  const q = page({ local: { fids_token: OPERATOR } });
+  q.ctx.FIDS_API_BASE = 'https://worker.test'; q.ctx.fetch = () => assert.fail('asked');
+  assert.equal(q.ctx._fidsAccountCheck(), false);
+  // once a minute, only while the page is in view (_ocEvery skips a hidden page)
+  assert.match(CORE, /var FIDS_ACCOUNT_CHECK_MS = 60000;/);
+  assert.match(CORE, /_ocEvery\(_fidsAccountCheck, FIDS_ACCOUNT_CHECK_MS\)/);
+});
+
+test('a check of the account that never answers is given up after 15 s, and the next minute asks again', async () => {
+  const MANAGER = jwtWith({ role: 'operator', airports: ['YQM'] });
+  const p = page({ local: { fids_token: MANAGER } });
+  p.ctx.FIDS_API_BASE = 'https://worker.test';
+  p.ctx.Promise = Promise;
+  p.ctx.AbortController = AbortController;
+  const asked = [];
+  // an answer that never comes, unless the request is called off
+  p.ctx.fetch = (u, o) => { asked.push(o); return new Promise((res, rej) => { if (o.signal) o.signal.addEventListener('abort', () => rej(new Error('aborted'))); }); };
+  p.ctx._fidsSignedInSync();
+  assert.equal(p.ctx._fidsAccountCheck(), true);
+  assert.ok(asked[0].signal, 'the request can be called off');
+  assert.equal(p.ctx._fidsAccountBusy, true);
+  const wait = p.timers.find((t) => t.ms === 15000);
+  assert.ok(wait, 'given up after 15 s');
+  wait.fn();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(p.ctx._fidsAccountBusy, false, 'not stuck');
+  assert.equal(p.ctx.fidsSignedIn(), true, 'no answer is not a sign-out');
+  p.ctx._fidsAccountAt = 0;
+  assert.equal(p.ctx._fidsAccountCheck(), true, 'asked again');
+});
+
+test('a new role or new airports while signed in leave a folded menu bar folded', () => {
+  const MANAGER = jwtWith({ role: 'operator', airports: ['YQM'] });
+  const p = menuBarPage({ fids_token: MANAGER });
+  const body = p.dom.body;
+  p.ctx._fidsSignedInSync();   // as the board does at load
+  assert.equal(body.classList.contains('mbar-hidden'), false, 'shown at sign-in, as before');
+  body.classList.add('mbar-hidden');
+  p.ctx._fidsAccount = { token: MANAGER, role: 'operator', airports: ['YHZ'] };
+  const seen = [];
+  p.ctx.addEventListener('fids-signed-in-change', (e) => seen.push(e.detail.wasSignedIn));
+  p.ctx._fidsSignedInSync();
+  assert.deepEqual(seen, [true], 'announced, as a change while signed in');
+  assert.equal(body.classList.contains('mbar-hidden'), true, 'the bar stays folded');
 });
 
 // F8 — a Designer template replaces the whole board
@@ -830,7 +959,7 @@ test('Customize says what visitors do not get, and an admin publishes the look k
   ['cuVisitorNote', 'cuVisitorNoteText'].forEach(el); p.dom.make('button', 'cuPublishLookBtn');
   Object.assign(p.ctx, { _acCurrentCode: () => 'YQM', _cuSyncNote: (k) => notes.push(k), _cuCloudPush: (c, prefs) => pushed.push(prefs),
     _cuLoad: () => JSON.parse(p.ctx.localStorage.getItem('fids_customize_YQM') || '{}') });
-  p.run(['_acGetToken', '_menuIsAdmin', '_cuDeviceKeys', '_cuVisitorDiff', '_cuPaintVisitorNote', 'cuPublishLook']
+  p.run(['_acGetToken', '_menuIsAdmin', '_menuMayPublish', '_cuDeviceKeys', '_cuVisitorDiff', '_cuPaintVisitorNote', 'cuPublishLook']
     .filter((n) => defines(MENU, n)).map((n) => lift(MENU, n, 'menu.js')).join('\n') + '\nvar _CU_VISITOR_LOOK = ' + JSON.stringify(['theme', 'customColors', 'font']) + ';');
   assert.equal(typeof p.ctx._cuVisitorDiff, 'function', 'menu.js compares what this screen shows with what visitors get');
   // the ticker was signed for; the gate blocks were not
@@ -1031,6 +1160,8 @@ function barControls(p) {
       'View Mode': id('menuMode_dep'), 'Orientation': id('menuRot_0'), 'Copy Screen URL': id('menuCopyUrlBtn'),
       'the Customize theme': id('cuThemeSelect'),
       'the time of the last update': id('lastUp'), 'the feed': id('apiLabel'), 'the mode badge': id('modeBadge'), 'the live pill': d.querySelector('.live-pill'),
+      // v24226 — the links to the settings page: the bar, and the head of the console
+      'the Settings page link': id('mbarSettingsPage'), 'the Settings page link of the console': id('smSettingsPage'),
       'the console': id('overlayMenu'), 'the override panel': id('overridePanel'), 'the added-flight dialog': id('testFlightModal'),
       'the media picker': id('mlPickerModal'), 'the media framing': id('mediaAdjustOverlay'), 'the custom backgrounds': id('customBgManager')
     }
@@ -1360,4 +1491,43 @@ test('Esc in the search box or in Find a Flight empties that field and leaves it
     e.esc(find);
     assert.deepEqual(e.picker, [], who + ': never to the picker from a field');
   }
+});
+
+// ═══ the settings page, one click away (v24226) ═════════════════════════════
+// While settings move to the settings page, staff reach it from the menu in
+// one click: first in the bar (a wide screen) and in the head of the console
+// (the menu of a narrow screen), in a new tab. A visitor gets neither.
+test('staff find the Settings page first in the bar and in the head of the console, in a new tab; a visitor never sees it', () => {
+  const PAGE = 'https://settings.orionconnected.com/';
+  const p = boardPage({ local: { fids_token: ADMIN } });
+  const d = p.dom.document;
+  const bar = d.getElementById('mbarSettingsPage');
+  assert.ok(bar, 'the bar has it');
+  assert.equal(d.querySelector('.ctrl').firstChild, bar, 'first in the bar, before Display');
+  assert.equal(bar.tagName, 'A', 'a plain link');
+  assert.equal(bar.href, PAGE);
+  assert.equal(bar.target, '_blank', 'in a new tab');
+  assert.equal(bar.rel, 'noopener noreferrer');
+  assert.equal(bar.classList.contains('mbar-visitor'), false, 'a staff part of the bar');
+  assert.match(String(bar.textContent), /^Settings page/);
+  const head = d.getElementById('smSettingsPage');
+  assert.ok(head, 'the console has it');
+  assert.ok(head.parentNode.classList.contains('sm-header-right'), 'in the head of the console');
+  assert.equal(head.tagName, 'A');
+  assert.equal(head.getAttribute('href'), PAGE);
+  assert.equal(head.getAttribute('target'), '_blank');
+  assert.equal(head.getAttribute('rel'), 'noopener noreferrer');
+  assert.equal(cssHides(1200)(bar), false, 'drawn for staff');
+  // signed out: menu.css draws neither, at any width, and the rule menubar.js adds says the same on its own
+  const v = boardPage({});
+  for (const w of [1200, 700]) {
+    const hides = cssHides(w);
+    for (const id of ['mbarSettingsPage', 'smSettingsPage']) assert.equal(hides(v.dom.document.getElementById(id)), true, w + ' px: ' + id + ' is not drawn for a visitor');
+  }
+  assert.match(MENUBAR, /'html:not\(\.fids-signed-in\) \.ctrl \.mbar-settings-page\{display:none !important;\}'/);
+  // a click closes an open dropdown and leaves the board where it is (the browser opens the tab)
+  titleOf(p.dom, 'Customize').click();
+  assert.deepEqual(openTitles(p), ['Customize']);
+  bar.click();
+  assert.deepEqual(openTitles(p), [], 'the open dropdown closes');
 });

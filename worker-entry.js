@@ -987,12 +987,19 @@ export default {
         if (!r.ok) return new Response('Logo upstream ' + r.status, { status: 502, headers: NO_STORE });
         const ct = r.headers.get('Content-Type') || '';
         if (!/^image\//.test(ct)) return new Response('Not an image', { status: 415, headers: NO_STORE });
+        // v24227 (review) — a picture only, never a page of this origin: an
+        // SVG opened at this address runs no script, loads nothing from
+        // elsewhere, and is sandboxed away from the sign-ins kept here. As an
+        // <img>, and in the canvas the colours are read from, it draws as
+        // before (its own styles and data: pictures stay allowed).
         return new Response(r.body, {
           status: 200,
           headers: {
             'Content-Type': ct,
             'Cache-Control': 'public, max-age=' + DAY,
             'Access-Control-Allow-Origin': '*',
+            'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+            'X-Content-Type-Options': 'nosniff',
           },
         });
       } catch (e) {

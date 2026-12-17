@@ -458,9 +458,12 @@ test('the worker keeps only a size the boards know', async () => {
     jsonResponse: (data, status) => ({ data, status }),
     env: { FIDS_USERS: { get: async (k) => (k in store ? store[k] : null), put: async (k, v) => { store[k] = v; } } }
   };
-  vm.runInNewContext(fnSource(WORKER, 'isAdmin') + '\n' + fnSource(WORKER, 'normIata') + '\nasync ' + fnSource(WORKER, 'handlePutAirport')
-    + ';this.put = handlePutAirport;', ctx);
-  const put = (body, role) => ctx.put({ json: async () => body }, ctx.env, { role: role || 'admin', sub: 't' }, '', 'yqm');
+  // v24227: who may change an airport (canChangeAirport) goes with it
+  // (the review of v24227: the logo address rule and the size of what a Manager sends)
+  const consts = ['AIRPORT_CODE_RE', 'R2_PUBLIC_BASE', 'LOGO_URL_RE', 'LOGO_URL_UNSAFE_RE', 'AIRPORT_BODY_MAX'].map((n) => WORKER.match(new RegExp('const ' + n + ' = [^\\n]+'))[0]).join('\n');
+  vm.runInNewContext(consts + '\n' + fnSource(WORKER, 'isAdmin') + '\n' + fnSource(WORKER, 'normIata') + '\n' + fnSource(WORKER, 'canChangeAirport') + '\n' + fnSource(WORKER, 'airportRefused') + '\n' + fnSource(WORKER, 'withoutNames')
+    + '\nasync ' + fnSource(WORKER, 'handlePutAirport') + ';this.put = handlePutAirport;', ctx);
+  const put = (body, role, airports) => ctx.put({ json: async () => body, text: async () => JSON.stringify(body) }, ctx.env, { role: role || 'admin', sub: 't', airports: airports || [] }, '', 'yqm');
   for (const v of ['small', 'medium', 'large', '']) {
     const r = await put({ logoSize: v });
     assert.equal(r.status, 200);
@@ -470,7 +473,10 @@ test('the worker keeps only a size the boards know', async () => {
   await put({ logoSize: 'huge' });
   assert.equal(JSON.parse(store['airport:YQM']).logoSize, undefined, 'an unknown size is not stored');
   await put({ logoSize: 'medium' });
-  const r = await put({ logoSize: 'large' }, 'operator');
-  assert.equal(r.status, 403, 'only an admin sets the airport (Manager accounts are for the new settings page)');
+  const r = await put({ logoSize: 'large' }, 'operator', ['YHZ']);
+  assert.equal(r.status, 403, 'only an Admin, or a Manager of this airport, sets the airport');
   assert.equal(JSON.parse(store['airport:YQM']).logoSize, 'medium');
+  assert.equal((await put({ logoSize: 'large' }, 'viewer', ['YQM'])).status, 403, 'never a User');
+  assert.equal((await put({ logoSize: 'small' }, 'operator', ['YQM'])).status, 200, 'a Manager of this airport (v24227)');
+  assert.equal(JSON.parse(store['airport:YQM']).logoSize, 'small');
 });
