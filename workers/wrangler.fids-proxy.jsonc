@@ -42,6 +42,12 @@
     { "binding": "FIDS_ASSETS", "bucket_name": "fids-assets" }
   ],
 
+  // Sign-in tries: 10 a minute for each address, counted at each Cloudflare
+  // location (loginTooOften in fids-proxy.js). Other requests are not counted.
+  "ratelimits": [
+    { "name": "LOGIN_LIMIT", "namespace_id": "24219", "simple": { "limit": 10, "period": 60 } }
+  ],
+
   "ai": { "binding": "AI" },
 
   // 2026-09-04 — ADB QUOTA KILL SWITCH. v23255 put AeroDataBox first in line

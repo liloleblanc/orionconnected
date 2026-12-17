@@ -152,6 +152,12 @@ __name(adbFetch, "adbFetch");
 // admin intervention. hashPassword() is kept solely to verify those legacy
 // records and must never be used to CREATE one again.
 const PBKDF2_ITERATIONS = 210000;
+// Cloudflare's network can refuse a count above 100,000 even where the local
+// runtime takes it. A refusal falls back to this count instead of failing the
+// save: without that, adding a person or changing a password would answer a
+// bare error page. The count is stored with each hash, so records of
+// both kinds keep working side by side.
+const PBKDF2_ITERATIONS_SAFE = 100000;
 
 async function hashPassword(password) {
   const encoder = new TextEncoder();
@@ -182,12 +188,14 @@ __name(pbkdf2Hash, "pbkdf2Hash");
 // Build the stored credential for a NEW or CHANGED password.
 async function makePasswordRecord(password) {
   const salt = randomSaltB64();
-  return {
-    alg: "pbkdf2-sha256",
-    salt,
-    iterations: PBKDF2_ITERATIONS,
-    hash: await pbkdf2Hash(password, salt, PBKDF2_ITERATIONS)
-  };
+  let iterations = PBKDF2_ITERATIONS, hash;
+  try {
+    hash = await pbkdf2Hash(password, salt, iterations);
+  } catch (e) {
+    iterations = PBKDF2_ITERATIONS_SAFE;
+    hash = await pbkdf2Hash(password, salt, iterations);
+  }
+  return { alg: "pbkdf2-sha256", salt, iterations, hash };
 }
 __name(makePasswordRecord, "makePasswordRecord");
 
@@ -347,25 +355,88 @@ async function listAllUsers(env) {
   return users;
 }
 __name(listAllUsers, "listAllUsers");
+// The first account. Runs on a sign-in only, and only while there is NO account
+// at all: it used to run on every request and to look for the name "admin", so
+// a deleted "admin" came back by itself, and every board's every request paid
+// for the look.
 async function seedAdmin(env) {
-  const existing = await getUser(env, "admin");
-  if (!existing) {
-    await saveUser(env, "admin", {
-      password: await makePasswordRecord(env.SEED_ADMIN_PASSWORD || crypto.randomUUID()),
-      role: "admin",
-      displayName: "Administrator",
-      createdAt: (/* @__PURE__ */ new Date()).toISOString()
-    });
-    console.log("[FIDS] Seeded default admin user");
-  }
+  const any = await env.FIDS_USERS.list({ prefix: "user:", limit: 1 });
+  // (the second look: a list can run behind, and an account is never written over)
+  if (any.keys.length || await getUser(env, "admin")) return;
+  await saveUser(env, "admin", {
+    password: await makePasswordRecord(env.SEED_ADMIN_PASSWORD || crypto.randomUUID()),
+    role: "admin",
+    displayName: "Administrator",
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  console.log("[FIDS] Seeded default admin user");
 }
 __name(seedAdmin, "seedAdmin");
+
+// ── ACCOUNT RULES ─────────────────────────────────────────────────────────
+const USER_ROLES = ["admin", "operator", "viewer"];
+const USER_NAME_RE = /^[a-z0-9][a-z0-9._-]{1,31}$/;
+const PASSWORD_MIN = 10;
+const normUser = /* @__PURE__ */ __name((v) => String(v == null ? "" : v).trim().toLowerCase(), "normUser");
+// A password is checked as typed, never trimmed. Only a NEW one has a minimum
+// length: an older, shorter one still signs in.
+function passwordProblem(v) {
+  if (typeof v !== "string" || v.length < PASSWORD_MIN) return `The password needs ${PASSWORD_MIN} characters or more`;
+  if (v.length > 200) return "The password is too long";
+  return "";
+}
+__name(passwordProblem, "passwordProblem");
+// True when `username` is the only admin account left.
+async function isLastAdmin(env, username) {
+  const admins = (await listAllUsers(env)).filter((u) => u.role === "admin").map((u) => u.username);
+  return admins.length === 1 && admins[0] === username;
+}
+__name(isLastAdmin, "isLastAdmin");
+// "/auth/users/Marie" → "marie": names are kept in lower case
+function userFromPath(path) {
+  const raw = path.split("/").pop();
+  try { return normUser(decodeURIComponent(raw)); } catch (e) { return normUser(raw); }
+}
+__name(userFromPath, "userFromPath");
+async function readJsonBody(request) {
+  try { const b = await request.json(); return b && typeof b === "object" && !Array.isArray(b) ? b : null; }
+  catch (e) { return null; }
+}
+__name(readJsonBody, "readJsonBody");
+// Sign-in tries, counted per address by Cloudflare's rate limiter
+// (LOGIN_LIMIT in wrangler.fids-proxy.jsonc). Where the binding is missing or
+// fails, sign-in still works: a counter that breaks must not lock staff out.
+async function loginTooOften(request, env) {
+  if (!env.LOGIN_LIMIT || typeof env.LOGIN_LIMIT.limit !== "function") return false;
+  try {
+    const { success } = await env.LOGIN_LIMIT.limit({ key: "login:" + (request.headers.get("CF-Connecting-IP") || "unknown") });
+    return success === false;
+  } catch (e) { return false; }
+}
+__name(loginTooOften, "loginTooOften");
+// Who a token speaks for NOW. The token proves who signed in; the account says
+// whether they still may, and as what. Without this a deleted account, or one
+// moved down from admin, kept its old rights until the token ran out (24 h).
+async function accountOf(env, payload) {
+  const name = normUser(payload && payload.sub);
+  if (!name) return null;
+  const user = await getUser(env, name);
+  if (!user || !USER_ROLES.includes(user.role)) return null;
+  return { ...payload, sub: name, role: user.role, name: user.displayName };
+}
+__name(accountOf, "accountOf");
 async function handleLogin(request, env, origin) {
-  const { username, password } = await request.json();
-  if (!username || !password) {
+  const body = await readJsonBody(request);
+  const username = normUser(body && body.username);
+  const password = body && body.password;
+  if (!username || typeof password !== "string" || !password) {
     return jsonResponse({ error: "Username and password required" }, 400, origin);
   }
-  const user = await getUser(env, username.toLowerCase());
+  if (await loginTooOften(request, env)) {
+    return jsonResponse({ error: "Too many tries. Wait a minute, then try again." }, 429, origin);
+  }
+  await seedAdmin(env);
+  const user = await getUser(env, username);
   if (!user) {
     return jsonResponse({ error: "Invalid credentials" }, 401, origin);
   }
@@ -380,7 +451,7 @@ async function handleLogin(request, env, origin) {
     try {
       user.password = await makePasswordRecord(password);
       delete user.passwordHash;
-      await saveUser(env, username.toLowerCase(), user);
+      await saveUser(env, username, user);
     } catch (e) { /* login still succeeds — the upgrade retries next sign-in */ }
   }
   // v24200 — a worker without a signing secret signs nobody in
@@ -389,14 +460,14 @@ async function handleLogin(request, env, origin) {
     return jsonResponse({ error: "Sign-in is not configured" }, 500, origin);
   }
   const token = await createJwt({
-    sub: username.toLowerCase(),
+    sub: username,
     role: user.role,
     name: user.displayName
   }, env.JWT_SECRET);
   return jsonResponse({
     token,
     user: {
-      username: username.toLowerCase(),
+      username,
       role: user.role,
       displayName: user.displayName
     }
@@ -415,28 +486,30 @@ async function handleCreateUser(request, env, payload, origin) {
   if (payload.role !== "admin") {
     return jsonResponse({ error: "Admin access required" }, 403, origin);
   }
-  const { username, password, role, displayName } = await request.json();
-  if (!username || !password || !role) {
+  const body = await readJsonBody(request);
+  const username = normUser(body && body.username);
+  if (!body || !username || !body.password || !body.role) {
     return jsonResponse({ error: "username, password, and role required" }, 400, origin);
   }
-  const validRoles = ["admin", "operator", "viewer"];
-  if (!validRoles.includes(role)) {
-    return jsonResponse({ error: `Invalid role. Must be: ${validRoles.join(", ")}` }, 400, origin);
+  if (!USER_NAME_RE.test(username)) {
+    return jsonResponse({ error: "A user name is 2 to 32 letters, numbers, dots, dashes or underscores, with no spaces" }, 400, origin);
   }
-  const existing = await getUser(env, username.toLowerCase());
-  if (existing) {
+  if (!USER_ROLES.includes(body.role)) {
+    return jsonResponse({ error: `Invalid role. Must be: ${USER_ROLES.join(", ")}` }, 400, origin);
+  }
+  const bad = passwordProblem(body.password);
+  if (bad) return jsonResponse({ error: bad }, 400, origin);
+  if (await getUser(env, username)) {
     return jsonResponse({ error: "User already exists" }, 409, origin);
   }
-  await saveUser(env, username.toLowerCase(), {
-    password: await makePasswordRecord(password),
-    role,
-    displayName: displayName || username,
+  const displayName = String(body.displayName || body.username).trim().slice(0, 60);
+  await saveUser(env, username, {
+    password: await makePasswordRecord(body.password),
+    role: body.role,
+    displayName,
     createdAt: (/* @__PURE__ */ new Date()).toISOString()
   });
-  return jsonResponse({
-    success: true,
-    user: { username: username.toLowerCase(), role, displayName: displayName || username }
-  }, 201, origin);
+  return jsonResponse({ success: true, user: { username, role: body.role, displayName } }, 201, origin);
 }
 __name(handleCreateUser, "handleCreateUser");
 async function handleUpdateUser(request, env, payload, origin, username) {
@@ -447,21 +520,27 @@ async function handleUpdateUser(request, env, payload, origin, username) {
   if (!user) {
     return jsonResponse({ error: "User not found" }, 404, origin);
   }
-  const updates = await request.json();
+  const updates = await readJsonBody(request);
+  if (!updates) return jsonResponse({ error: "Nothing to change" }, 400, origin);
+  // every check comes before the first change, so a refused save changes nothing
+  if (updates.password) {
+    const bad = passwordProblem(updates.password);
+    if (bad) return jsonResponse({ error: bad }, 400, origin);
+  }
+  if (updates.role) {
+    if (!USER_ROLES.includes(updates.role)) {
+      return jsonResponse({ error: "Invalid role" }, 400, origin);
+    }
+    if (user.role === "admin" && updates.role !== "admin" && await isLastAdmin(env, username)) {
+      return jsonResponse({ error: "This is the last admin account, so it has to stay an admin" }, 409, origin);
+    }
+  }
   if (updates.password) {
     user.password = await makePasswordRecord(updates.password);
     delete user.passwordHash;   // v23169 — never leave the weak hash behind
   }
-  if (updates.role) {
-    const validRoles = ["admin", "operator", "viewer"];
-    if (!validRoles.includes(updates.role)) {
-      return jsonResponse({ error: "Invalid role" }, 400, origin);
-    }
-    user.role = updates.role;
-  }
-  if (updates.displayName) {
-    user.displayName = updates.displayName;
-  }
+  if (updates.role) user.role = updates.role;
+  if (updates.displayName) user.displayName = String(updates.displayName).trim().slice(0, 60) || user.displayName;
   await saveUser(env, username, user);
   return jsonResponse({ success: true }, 200, origin);
 }
@@ -472,6 +551,12 @@ async function handleDeleteUser(request, env, payload, origin, username) {
   }
   if (username === payload.sub) {
     return jsonResponse({ error: "Cannot delete yourself" }, 400, origin);
+  }
+  if (!(await getUser(env, username))) {
+    return jsonResponse({ error: "User not found" }, 404, origin);
+  }
+  if (await isLastAdmin(env, username)) {
+    return jsonResponse({ error: "This is the last admin account, so it cannot be deleted" }, 409, origin);
   }
   await deleteUserKV(env, username);
   return jsonResponse({ success: true }, 200, origin);
@@ -572,10 +657,20 @@ async function handleListAirports(env, origin) {
 }
 __name(handleListAirports, "handleListAirports");
 
+// A public read never says who made the change: an account name is half a
+// sign-in, and these answers go to anyone. The stored record keeps it.
+function withoutNames(v) {
+  if (Array.isArray(v)) return v.map(withoutNames);
+  if (!v || typeof v !== "object") return v;
+  const out = {};
+  for (const k of Object.keys(v)) if (k !== "updatedBy" && k !== "uploadedBy") out[k] = withoutNames(v[k]);
+  return out;
+}
+__name(withoutNames, "withoutNames");
 async function handleGetAirport(env, origin, code) {
   const data = await env.FIDS_USERS.get(`airport:${normIata(code)}`);
   if (!data) return jsonResponse({ error: "Not configured" }, 404, origin);
-  try { return jsonResponse(JSON.parse(data), 200, origin); }
+  try { return jsonResponse(withoutNames(JSON.parse(data)), 200, origin); }
   catch (e) { return jsonResponse({ error: "Corrupt config" }, 500, origin); }
 }
 __name(handleGetAirport, "handleGetAirport");
@@ -931,7 +1026,7 @@ async function handleGetMediaConfig(env, origin) {
     // safely merge defaults without special-casing missing data.
     return jsonResponse({ airlines: {}, global: {}, updatedAt: null }, 200, origin);
   }
-  try { return jsonResponse(JSON.parse(data), 200, origin); }
+  try { return jsonResponse(withoutNames(JSON.parse(data)), 200, origin); }
   catch (e) { return jsonResponse({ error: "Corrupt media config" }, 500, origin); }
 }
 __name(handleGetMediaConfig, "handleGetMediaConfig");
@@ -962,7 +1057,7 @@ __name(handlePutMediaConfig, "handlePutMediaConfig");
 async function handleGetMediaLibrary(env, origin) {
   const data = await env.FIDS_USERS.get("media-library");
   if (!data) return jsonResponse({ items: [], updatedAt: null }, 200, origin);
-  try { return jsonResponse(JSON.parse(data), 200, origin); }
+  try { return jsonResponse(withoutNames(JSON.parse(data)), 200, origin); }
   catch (e) { return jsonResponse({ error: "Corrupt library" }, 500, origin); }
 }
 __name(handleGetMediaLibrary, "handleGetMediaLibrary");
@@ -1133,7 +1228,7 @@ __name(handleDeleteLibraryItem, "handleDeleteLibraryItem");
 async function handleGetMediaAssignments(env, origin) {
   const data = await env.FIDS_USERS.get("media-assignments");
   if (!data) return jsonResponse({ airlines: {}, updatedAt: null }, 200, origin);
-  try { return jsonResponse(JSON.parse(data), 200, origin); }
+  try { return jsonResponse(withoutNames(JSON.parse(data)), 200, origin); }
   catch (e) { return jsonResponse({ error: "Corrupt assignments" }, 500, origin); }
 }
 __name(handleGetMediaAssignments, "handleGetMediaAssignments");
@@ -1170,7 +1265,7 @@ async function handleGetDryDock(env, origin, ctx) {
   let auto = { auto: [], autoInfo: {}, watch: {}, partial: {} };
   try { auto = await feedDockAuto(env, ctx); } catch (e) {}
   if (!data) return jsonResponse({ v: 1, docked: DRY_DOCK_DEFAULT.slice(), updatedAt: null, seeded: true, ...auto }, 200, origin);
-  try { return jsonResponse({ ...JSON.parse(data), ...auto }, 200, origin); }
+  try { return jsonResponse({ ...withoutNames(JSON.parse(data)), ...auto }, 200, origin); }
   catch (e) { return jsonResponse({ error: "Corrupt dry dock" }, 500, origin); }
 }
 __name(handleGetDryDock, "handleGetDryDock");
@@ -1611,7 +1706,7 @@ __name(handleUploadAirportLogo, "handleUploadAirportLogo");
 async function handleListAirlineOverrides(env, origin, airport) {
   const data = await env.FIDS_USERS.get(`overrides:${normIata(airport)}`);
   if (!data) return jsonResponse({ overrides: {} }, 200, origin);
-  try { return jsonResponse({ overrides: JSON.parse(data) }, 200, origin); }
+  try { return jsonResponse({ overrides: withoutNames(JSON.parse(data)) }, 200, origin); }
   catch (e) { return jsonResponse({ overrides: {} }, 200, origin); }
 }
 __name(handleListAirlineOverrides, "handleListAirlineOverrides");
@@ -14878,7 +14973,6 @@ var fids_proxy_default = {
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders(origin) });
     }
-    await seedAdmin(env);
     const path = url.pathname;
     if (path === "/auth/login" && request.method === "POST") {
       return handleLogin(request, env, origin);
@@ -14939,9 +15033,14 @@ var fids_proxy_default = {
         return jsonResponse({ error: "Authentication required" }, 401, origin);
       }
       const token = authHeader.replace("Bearer ", "");
-      const payload = await verifyJwt(token, env.JWT_SECRET);
+      const claims = await verifyJwt(token, env.JWT_SECRET);
+      const payload = claims && await accountOf(env, claims);
       if (!payload) {
         return jsonResponse({ error: "Invalid or expired token" }, 401, origin);
+      }
+      // who is signed in, and as what, read from the account itself
+      if (path === "/api/me" && request.method === "GET") {
+        return jsonResponse({ username: payload.sub, role: payload.role, displayName: payload.name || payload.sub, expiresAt: payload.exp ? payload.exp * 1000 : null }, 200, origin);
       }
       if (path === "/auth/users" && request.method === "GET") {
         return handleListUsers(request, env, payload, origin);
@@ -14950,11 +15049,11 @@ var fids_proxy_default = {
         return handleCreateUser(request, env, payload, origin);
       }
       if (path.match(/^\/auth\/users\/[^/]+$/) && request.method === "PUT") {
-        const username = path.split("/").pop();
+        const username = userFromPath(path);
         return handleUpdateUser(request, env, payload, origin, username);
       }
       if (path.match(/^\/auth\/users\/[^/]+$/) && request.method === "DELETE") {
-        const username = path.split("/").pop();
+        const username = userFromPath(path);
         return handleDeleteUser(request, env, payload, origin, username);
       }
 
