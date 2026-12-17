@@ -6,6 +6,9 @@
 // 31 December (the New Year Eve hook). Snowflake panels placed by measuring
 // the free space of each band, and a ribbon on a band edge, only while the
 // look is set. Thanksgiving's layers stay Thanksgiving's.
+// v24220: the hook now answers New Year (new-year, tests/holiday-newyear.test.js),
+// so 31 December and 1 January read 'new-year' here where they read '' (no
+// look) before; each such line still holds that the winter snow is gone.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -28,12 +31,13 @@ const COUNTRY_SRC = CORE.slice(CORE.indexOf('const _IATA_CC_GROUPS = {'), CORE.i
 const airportCountry = new Function(COUNTRY_SRC + 'return airportCountry;')();
 const AP = new Function(CORE.slice(CORE.indexOf('const AP = {'), CORE.indexOf('\n};\n', CORE.indexOf('const AP = {')) + 3) + 'return AP;')();
 
-const HELPERS = () => fn('fidsLocalDateKey') + fn('_fidsAirportYmd') + fn('_fidsChristmasOn') + fn('_fidsNewYearEveLook') + fn('_fidsHolidayFor');
+const HELPERS = () => fn('fidsLocalDateKey') + fn('_fidsAirportYmd') + fn('_fidsChristmasOn') + fn('_fidsNewYearOn') + fn('_fidsNewYearEveLook') + fn('_fidsHolidayFor');
 const holidayWith = (search) => new Function('AP', 'location', 'FidsRemembrance', 'airportCountry', HELPERS() + 'return _fidsHolidayFor;')(
   AP, { search: search || '' }, R, airportCountry);
 const christmasOn = new Function(fn('_fidsChristmasOn') + 'return _fidsChristmasOn;')();
 const h = holidayWith('');
 const XS = 'christmas-snow';
+const NY = 'new-year';
 
 // the country the board reads for an airport, as _fidsHolidayFor reads it
 function countryOf(ap) {
@@ -51,9 +55,10 @@ test('1 to 30 December on the airport\'s own day; not 30 November, not 31 Decemb
   assert.equal(h('YQM', new Date('2026-12-25T12:00:00Z')), XS);
   assert.equal(h('YQM', new Date('2026-12-30T16:00:00Z')), XS);
   assert.equal(h('YQM', new Date('2026-12-31T03:59:00Z')), XS, '23:59 on 30 December in Moncton');
-  assert.equal(h('YQM', new Date('2026-12-31T04:00:00Z')), '', '00:00 on 31 December in Moncton: New Year Eve');
-  assert.equal(h('YQM', new Date('2026-12-31T16:00:00Z')), '');
-  assert.equal(h('YQM', new Date('2027-01-01T16:00:00Z')), '');
+  assert.equal(h('YQM', new Date('2026-12-31T04:00:00Z')), NY, '00:00 on 31 December in Moncton: New Year Eve');
+  assert.equal(h('YQM', new Date('2026-12-31T16:00:00Z')), NY);
+  assert.equal(h('YQM', new Date('2027-01-01T16:00:00Z')), NY);
+  assert.equal(h('YQM', new Date('2027-01-02T16:00:00Z')), '');
   assert.equal(h('YQM', new Date('2027-12-01T16:00:00Z')), XS, 'every year');
   assert.equal(h('LHR', new Date('2026-12-15T12:00:00Z')), XS);
   assert.equal(h('SYD', new Date('2026-12-15T02:00:00Z')), XS);
@@ -65,14 +70,14 @@ test('the date is the airport\'s, not UTC\'s: Vancouver and Halifax at the same 
   // the 31st in Halifax
   const at = new Date('2026-12-31T05:00:00Z');
   assert.equal(h('YVR', at), XS, 'still 30 December in Vancouver');
-  assert.equal(h('YHZ', at), '', 'already 31 December in Halifax');
+  assert.equal(h('YHZ', at), NY, 'already 31 December in Halifax');
   // and at the start: 05:00 UTC on 1 December is 1 December in Halifax and
   // still 30 November in Vancouver
   const start = new Date('2026-12-01T05:00:00Z');
   assert.equal(h('YHZ', start), XS);
   assert.equal(h('YVR', start), '');
   // Auckland is a day ahead: 30 December 12:00 UTC is already the 31st there
-  assert.equal(h('AKL', new Date('2026-12-30T12:00:00Z')), '');
+  assert.equal(h('AKL', new Date('2026-12-30T12:00:00Z')), NY);
   assert.equal(h('AKL', new Date('2026-11-30T12:00:00Z')), XS, '1 December in Auckland');
 });
 
@@ -91,7 +96,7 @@ test('every airport that keeps the winter snow carries its own zone', () => {
   assert.equal(h('AEP', new Date('2026-12-01T03:00:00Z')), XS, '00:00 on 1 December in Buenos Aires');
   assert.equal(h('AEP', new Date('2026-12-31T00:30:00Z')), XS, '21:30 on 30 December in Buenos Aires');
   // Gimpo: 09:00 on 31 December there is New Year Eve, not the 30th
-  assert.equal(h('GMP', new Date('2026-12-31T00:00:00Z')), '', '09:00 on 31 December in Seoul');
+  assert.equal(h('GMP', new Date('2026-12-31T00:00:00Z')), NY, '09:00 on 31 December in Seoul');
   assert.equal(h('GMP', new Date('2026-11-30T15:00:00Z')), XS, '00:00 on 1 December in Seoul');
 });
 
@@ -145,9 +150,9 @@ test('?holiday=christmas-snow previews it anywhere, any day; ?holiday=none turns
   assert.equal(holidayWith('?holiday=none')('YQM', new Date('2026-12-17T16:00:00Z')), '');
 });
 
-test('31 December is the New Year Eve hook, with no look yet', () => {
+test('31 December is the New Year Eve hook, and New Year takes it', () => {
   assert.match(CORE, /\/\/ 31 DECEMBER: THE NEW YEAR EVE HOOK\./);
-  assert.match(fn('_fidsNewYearEveLook'), /\{\n  return '';\n\}/);
+  assert.match(fn('_fidsNewYearEveLook'), /\{\n  return _fidsNewYearOn\(cc\) \? 'new-year' : '';\n\}/);
   assert.match(fn('_fidsHolidayFor'), /if \(t\.m === 12\) \{\s*if \(t\.d <= 30\) return _fidsChristmasOn\(cc\) \? 'christmas-snow' : '';\s*return _fidsNewYearEveLook\(cc, t\) \|\| '';\s*\}/);
 });
 
