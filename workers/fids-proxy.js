@@ -379,10 +379,11 @@ const USER_NAME_RE = /^[a-z0-9][a-z0-9._-]{1,31}$/;
 const PASSWORD_MIN = 10;
 const normUser = /* @__PURE__ */ __name((v) => String(v == null ? "" : v).trim().toLowerCase(), "normUser");
 // A password is checked as typed, never trimmed. Only a NEW one has a minimum
-// length: an older, shorter one still signs in.
+// length (PASSWORD_MIN): an older, shorter one still signs in. The answer is a
+// code; the routes word it for the settings page.
 function passwordProblem(v) {
-  if (typeof v !== "string" || v.length < PASSWORD_MIN) return `The password needs ${PASSWORD_MIN} characters or more`;
-  if (v.length > 200) return "The password is too long";
+  if (typeof v !== "string" || v.length < PASSWORD_MIN) return "short";
+  if (v.length > 200) return "long";
   return "";
 }
 __name(passwordProblem, "passwordProblem");
@@ -498,7 +499,7 @@ async function handleCreateUser(request, env, payload, origin) {
     return jsonResponse({ error: `Invalid role. Must be: ${USER_ROLES.join(", ")}` }, 400, origin);
   }
   const bad = passwordProblem(body.password);
-  if (bad) return jsonResponse({ error: bad }, 400, origin);
+  if (bad) return jsonResponse({ error: bad === "long" ? "The password is too long" : "The password needs 10 characters or more", problem: "password-" + bad }, 400, origin);
   if (await getUser(env, username)) {
     return jsonResponse({ error: "User already exists" }, 409, origin);
   }
@@ -525,7 +526,7 @@ async function handleUpdateUser(request, env, payload, origin, username) {
   // every check comes before the first change, so a refused save changes nothing
   if (updates.password) {
     const bad = passwordProblem(updates.password);
-    if (bad) return jsonResponse({ error: bad }, 400, origin);
+    if (bad) return jsonResponse({ error: bad === "long" ? "The password is too long" : "The password needs 10 characters or more", problem: "password-" + bad }, 400, origin);
   }
   if (updates.role) {
     if (!USER_ROLES.includes(updates.role)) {
