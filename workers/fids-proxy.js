@@ -768,6 +768,7 @@ async function handlePutAirport(request, env, payload, origin, code) {
     "displayMode",    // auto | light | dark
     "wxIcons",        // v24035 — weather icons: '' nothing chosen (Day & night) | classic | daynight | colour | solid
     "floor",          // the bottom of the departures and arrivals: '' nothing chosen (Earth, now) | earth | classic
+    "rowPalette",     // the rows of the departures and arrivals: '' nothing chosen (the theme) | airport (the airport logo colours)
     "gateBlocks",     // order + on/off of the gate screen blocks
     "tickerMessage"
   ];
@@ -779,6 +780,8 @@ async function handlePutAirport(request, env, payload, origin, code) {
   if (cfg.floor !== undefined && !["", "earth", "classic"].includes(cfg.floor)) delete cfg.floor;
   // v24199 — only a row size the boards know is stored ('' is nothing chosen: the start size)
   if (cfg.logoSize !== undefined && !["", "small", "medium", "large"].includes(cfg.logoSize)) delete cfg.logoSize;
+  // only a row look the boards know is stored
+  if (cfg.rowPalette !== undefined && !["", "airport"].includes(cfg.rowPalette)) delete cfg.rowPalette;
   // v24221 — the size of the airport logo in the band of the boards
   // (logo.size, not the row size above): only a size the boards know is
   // stored; nothing stored is large, the whole fit. The other logo fields are

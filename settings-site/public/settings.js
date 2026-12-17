@@ -126,6 +126,12 @@
     { value: '', label: 'Earth, now', same: ['earth'] },
     { value: 'classic', label: 'Classic' }
   ];
+  // The rows of the departures and arrivals (rowPalette, _fidsAirportRowPal in
+  // fids-core.js): the theme's, or the colours of the airport logo.
+  var ROW_COLOURS = [
+    { value: '', label: 'The theme\'s (usual)' },
+    { value: 'airport', label: 'The airport logo\'s' }
+  ];
   // The airport logo in the band: Large is the whole room the band has for it.
   var LOGO_SIZES = [
     { value: 'large', label: 'Large', same: [''] },
@@ -1034,7 +1040,8 @@
     airlineStyle: function (cfg) { return pick(AIRLINE_COLUMN, cfg.airlineStyle); },
     hideWeather: function (cfg) { return cfg.hideWeather === true; },
     wxIcons: function (cfg) { return pick(WEATHER_ICONS, cfg.wxIcons || ''); },
-    floor: function (cfg) { return pick(FLOORS, cfg.floor || ''); }
+    floor: function (cfg) { return pick(FLOORS, cfg.floor || ''); },
+    rowPalette: function (cfg) { return pick(ROW_COLOURS, cfg.rowPalette || ''); }
   };
   function paintOf(theme) {
     for (var i = 0; i < THEMES.length; i++) if (THEMES[i].value === theme && THEMES[i].paint) return THEMES[i].paint;
@@ -1156,12 +1163,26 @@
         el('div', { class: 'actions left' },
           sets.length > 8 ? button(state.allSets ? 'Show fewer' : 'Show all ' + sets.length, { id: 'all-sets', on: { click: function () { state.allSets = !state.allSets; draw(); } } }) : null,
           admin ? button('Remove a set', { id: 'remove-sets', on: { click: openSets } }) : null)) : null,
+      el('h3', {}, 'Row colours'),
+      choice({ id: 'row-colours', label: 'Row colours', options: ROW_COLOURS, value: now('rowPalette'), disabled: !admin, pick: function (v) { clear(); pickLook('rowPalette', v); } }),
+      // What the board does (_fidsRowPalRefusal, _fidsRowPalPlan in
+      // fids-core.js): a colour that reads as a flight status or as a past
+      // flight never paints a row; with only those, the column titles alone
+      // take a status colour, and a logo of greys changes nothing.
+      el('p', { class: 'hint' }, 'The airport logo\'s: the rows take a colour of the logo, made dark so the words read.'),
+      el('p', { class: 'hint' }, 'Red, orange, yellow, brown, olive, wine and plum are never used for the rows, because they read as a flight status (red means Cancelled). When the logo has no other colour, the rows keep the theme\'s colours and only the column titles take the logo colour. A black, white or grey logo leaves the board as it is.'),
+      now('rowPalette') === 'airport' && !logoUrl() ? el('p', { class: 'hint strong' }, airportName(state.airport) + ' has no logo now, so the rows keep the theme\'s colours.') : null,
       el('p', { class: 'hint' }, 'The band across the top takes its colours from the airport\'s logo. Gate and baggage screens keep their own look.'),
-      saveBar('colours', ['theme', 'customColors'], function () {
-        // Own colours are the look and its colours together: a board told
-        // "custom" without them draws Teal.
-        var t = now('theme');
-        saveLook('colours', ['theme', 'customColors'], TABLE_BOARDS, t === 'custom' ? { theme: 'custom', customColors: now('customColors') } : { theme: t });
+      saveBar('colours', ['theme', 'customColors', 'rowPalette'], function () {
+        // Only what was picked is sent. Own colours are the look and its
+        // colours together: a board told "custom" without them draws Teal.
+        var body = {}, t = now('theme');
+        if (isDraft(['theme', 'customColors'])) {
+          body.theme = t;
+          if (t === 'custom') body.customColors = now('customColors');
+        }
+        if ('rowPalette' in state.drafts) body.rowPalette = state.drafts.rowPalette;
+        saveLook('colours', ['theme', 'customColors', 'rowPalette'], TABLE_BOARDS, body);
       })
     ], 'card-colours');
   }
@@ -1397,6 +1418,11 @@
     var changed = inkOdd !== paint.text || inkEven !== paint.text || inkTitles !== paint.hdrText;
     var rows = SAMPLE_FLIGHTS.slice(0, Math.floor(220 / px));
     var titles = ['Airline', 'Flight', noWeather ? null : 'Weather', 'Destination', 'Time', 'Status'];
+    // The boards read the logo colours out of the logo; this drawing does
+    // not. A pick not saved yet is shown on the board for one load
+    // (?rowpal=on or off, fids-core.js _fidsRowPalUrl).
+    var logoRows = now('rowPalette') === 'airport';
+    var rowsTry = 'rowPalette' in state.drafts ? '&rowpal=' + (logoRows ? 'on' : 'off') : '';
     return el('section', { class: 'card sample', 'aria-label': 'Sample of a departures board' },
       el('div', { class: 'between' }, el('h2', {}, 'Sample'), el('span', { class: 'tag' }, unsaved() ? 'With your picks, not saved yet' : 'As it is now')),
       el('div', {
@@ -1417,7 +1443,8 @@
       changed ? el('p', { class: 'hint strong' }, 'Some of these words are too close to the colour behind them to be read, so the boards draw them in black or white, as here.') : null,
       f && f.notDrawn ? el('p', { class: 'hint strong' }, 'Possibility cannot be drawn on this page. The boards have it.') : null,
       f ? null : el('p', { class: 'hint strong' }, 'The font stored now is not one this page can draw.'),
-      el('p', { class: 'hint' }, el('a', { href: BOARDS + 'fids?ap=' + state.airport, target: '_blank', rel: 'noopener noreferrer' }, 'Open the departures board in a new tab')));
+      logoRows ? el('p', { class: 'hint strong' }, 'The rows in the airport logo\'s colours are not drawn here. The link below shows them on a board.') : null,
+      el('p', { class: 'hint' }, el('a', { href: BOARDS + 'fids?ap=' + state.airport + rowsTry, target: '_blank', rel: 'noopener noreferrer' }, 'Open the departures board in a new tab')));
   }
 
   // ── AIRPORT ───────────────────────────────────────────────────────────────
@@ -2404,7 +2431,7 @@
   return {
     start: start, tuning: tuning,
     lists: {
-      AIRPORTS: AIRPORTS, THEMES: THEMES, FONTS: FONTS, ROW_SIZES: ROW_SIZES, LOGO_SIZES: LOGO_SIZES, WEATHER_ICONS: WEATHER_ICONS, FLOORS: FLOORS, AIRLINE_COLUMN: AIRLINE_COLUMN,
+      AIRPORTS: AIRPORTS, THEMES: THEMES, FONTS: FONTS, ROW_SIZES: ROW_SIZES, LOGO_SIZES: LOGO_SIZES, WEATHER_ICONS: WEATHER_ICONS, FLOORS: FLOORS, ROW_COLOURS: ROW_COLOURS, AIRLINE_COLUMN: AIRLINE_COLUMN,
       SCREEN_BOARDS: SCREEN_BOARDS, ROLES: ROLES, MEDIA_KINDS: MEDIA_KINDS, UPLOAD_KINDS: UPLOAD_KINDS, LIMITS: LIMITS, SCREEN_CODE: SCREEN_CODE, GATE: GATE,
       COLOUR_KEYS: COLOUR_KEYS, COLOUR_PARTS: COLOUR_PARTS, AIRLINES: AIRLINES, AD_MODES: AD_MODES, AD_SECONDS: AD_SECONDS
     },
