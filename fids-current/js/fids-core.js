@@ -41575,7 +41575,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24223';
+var FIDS_BUILD_TAG = 'v24226';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -50994,15 +50994,13 @@ function applyAirportConfigToBoard(iata) {
     }
   }
 
-  // ── DISPLAY MODE OVERRIDE (v218.6+) ──
-  // auto = follow prefers-color-scheme; light/dark = force.
-  // Mobile CSS reads body[data-fids-mode="..."] to override the media query.
-  const _displayMode = _pref('displayMode');
-  if (_displayMode === 'light' || _displayMode === 'dark') {
-    document.body.dataset.fidsMode = _displayMode;
-  } else {
-    delete document.body.dataset.fidsMode;
-  }
+  // v24226 — the display mode override (Auto / Light / Dark) is gone from the
+  // menu. It set body[data-fids-mode] here, and render() (called at the end of
+  // this function) turns that attribute to the direction of the rows (dep or
+  // arr) at once, so Light and Dark never reached a board. The air traffic
+  // screen draws no rows and kept the attribute, but nothing there reads it
+  // (its screenshots are the same byte for byte either way). A stored
+  // displayMode is left in the config and read by nothing.
 
   // ── CUSTOM COLORS ──
   // When theme is 'custom', restore the saved color values to CSS variables

@@ -1031,6 +1031,8 @@ function barControls(p) {
       'View Mode': id('menuMode_dep'), 'Orientation': id('menuRot_0'), 'Copy Screen URL': id('menuCopyUrlBtn'),
       'the Customize theme': id('cuThemeSelect'),
       'the time of the last update': id('lastUp'), 'the feed': id('apiLabel'), 'the mode badge': id('modeBadge'), 'the live pill': d.querySelector('.live-pill'),
+      // v24226 — the links to the settings page: the bar, and the head of the console
+      'the Settings page link': id('mbarSettingsPage'), 'the Settings page link of the console': id('smSettingsPage'),
       'the console': id('overlayMenu'), 'the override panel': id('overridePanel'), 'the added-flight dialog': id('testFlightModal'),
       'the media picker': id('mlPickerModal'), 'the media framing': id('mediaAdjustOverlay'), 'the custom backgrounds': id('customBgManager')
     }
@@ -1360,4 +1362,43 @@ test('Esc in the search box or in Find a Flight empties that field and leaves it
     e.esc(find);
     assert.deepEqual(e.picker, [], who + ': never to the picker from a field');
   }
+});
+
+// ═══ the settings page, one click away (v24226) ═════════════════════════════
+// While settings move to the settings page, staff reach it from the menu in
+// one click: first in the bar (a wide screen) and in the head of the console
+// (the menu of a narrow screen), in a new tab. A visitor gets neither.
+test('staff find the Settings page first in the bar and in the head of the console, in a new tab; a visitor never sees it', () => {
+  const PAGE = 'https://settings.orionconnected.com/';
+  const p = boardPage({ local: { fids_token: ADMIN } });
+  const d = p.dom.document;
+  const bar = d.getElementById('mbarSettingsPage');
+  assert.ok(bar, 'the bar has it');
+  assert.equal(d.querySelector('.ctrl').firstChild, bar, 'first in the bar, before Display');
+  assert.equal(bar.tagName, 'A', 'a plain link');
+  assert.equal(bar.href, PAGE);
+  assert.equal(bar.target, '_blank', 'in a new tab');
+  assert.equal(bar.rel, 'noopener noreferrer');
+  assert.equal(bar.classList.contains('mbar-visitor'), false, 'a staff part of the bar');
+  assert.match(String(bar.textContent), /^Settings page/);
+  const head = d.getElementById('smSettingsPage');
+  assert.ok(head, 'the console has it');
+  assert.ok(head.parentNode.classList.contains('sm-header-right'), 'in the head of the console');
+  assert.equal(head.tagName, 'A');
+  assert.equal(head.getAttribute('href'), PAGE);
+  assert.equal(head.getAttribute('target'), '_blank');
+  assert.equal(head.getAttribute('rel'), 'noopener noreferrer');
+  assert.equal(cssHides(1200)(bar), false, 'drawn for staff');
+  // signed out: menu.css draws neither, at any width, and the rule menubar.js adds says the same on its own
+  const v = boardPage({});
+  for (const w of [1200, 700]) {
+    const hides = cssHides(w);
+    for (const id of ['mbarSettingsPage', 'smSettingsPage']) assert.equal(hides(v.dom.document.getElementById(id)), true, w + ' px: ' + id + ' is not drawn for a visitor');
+  }
+  assert.match(MENUBAR, /'html:not\(\.fids-signed-in\) \.ctrl \.mbar-settings-page\{display:none !important;\}'/);
+  // a click closes an open dropdown and leaves the board where it is (the browser opens the tab)
+  titleOf(p.dom, 'Customize').click();
+  assert.deepEqual(openTitles(p), ['Customize']);
+  bar.click();
+  assert.deepEqual(openTitles(p), [], 'the open dropdown closes');
 });

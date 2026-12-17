@@ -794,22 +794,16 @@ async function handlePutAirport(request, env, payload, origin, code) {
 }
 __name(handlePutAirport, "handlePutAirport");
 
-async function handleDeleteAirport(env, payload, origin, code) {
-  if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
-  const norm = normIata(code);
-  try {
-    const existing = await env.FIDS_USERS.get(`airport:${norm}`);
-    if (existing) {
-      const cfg = JSON.parse(existing);
-      if (cfg.logo && cfg.logo.r2Key) {
-        try { await env.FIDS_ASSETS.delete(cfg.logo.r2Key); } catch (e) {}
-      }
-    }
-  } catch (e) {}
-  await env.FIDS_USERS.delete(`airport:${norm}`);
-  return jsonResponse({ success: true }, 200, origin);
+// v24226 — DELETING AN AIRPORT'S WHOLE CONFIG IS REFUSED, FOR EVERY ROLE.
+// The old board menu's Delete config was its only caller, and it is gone:
+// one click wiped the airport's whole look (theme, colours, font, row size,
+// weather, gate blocks, ticker, logo and its file) while its warning spoke of
+// the name, logo and position only. Nothing is read, written or deleted here;
+// each setting is changed on the settings page.
+function refuseDeleteAirport(origin) {
+  return jsonResponse({ error: "Deleting an airport's whole config is not offered any more. Change each setting on the settings page." }, 405, origin);
 }
-__name(handleDeleteAirport, "handleDeleteAirport");
+__name(refuseDeleteAirport, "refuseDeleteAirport");
 
 // ── ONE FONT FOR MANY AIRPORTS (v23985) ───────────────────────────────────
 // Sets the board font for a list of airports in one request. It writes the
@@ -15135,7 +15129,7 @@ var fids_proxy_default = {
       if (path === "/api/airport-config" && request.method === "GET") return handleListAirports(env, origin);
       const apMatch = path.match(/^\/api\/airport-config\/([A-Za-z0-9]+)$/);
       if (apMatch && request.method === "PUT") return handlePutAirport(request, env, payload, origin, apMatch[1]);
-      if (apMatch && request.method === "DELETE") return handleDeleteAirport(env, payload, origin, apMatch[1]);
+      if (apMatch && request.method === "DELETE") return refuseDeleteAirport(origin);
       // ── One font for many airports (v23985) — admin only, enforced in each
       // handler; see handlePostBulkFont.
       if (path === "/api/bulk-font" && request.method === "GET") return handleGetBulkFont(env, payload, origin);
