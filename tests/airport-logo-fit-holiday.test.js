@@ -20,7 +20,7 @@ function fn(name) {
 // A 1920x128 band: the board title ends at 500, the clock starts at 1500, the
 // pill is centred at 960 and holds a logo 474x200. The snow panels sit 24px
 // off the pill on each side, as _fidsXmasLayers places them on every pass.
-function band(classes) {
+function band(classes, body) {
   const RATIO = 474 / 200;
   const style = {};
   const img = {
@@ -44,10 +44,10 @@ function band(classes) {
     if (c === 'rem') kids.push(box('rem-pin', () => { const p = img.getBoundingClientRect(); return { left: p.right + 6, right: p.right + 60, top: 10, bottom: 70, width: 54, height: 60 }; }, 'absolute'));
   }
   const banner = { children: kids, getBoundingClientRect: R(0, 1920) };
-  const document = { querySelector: (s) => (s.indexOf('logo-img') >= 0 ? img : banner) };
+  const document = { body, querySelector: (s) => (s.indexOf('logo-img') >= 0 ? img : banner) };
   const getComputedStyle = (el) => ({ display: 'block', visibility: 'visible', position: el._pos });
-  const fit = new Function('document', 'getComputedStyle', fn('_fidsLogoFitDecor') + fn('_fidsAirportLogoFit') + 'return _fidsAirportLogoFit;')(document, getComputedStyle);
-  return { fit, img };
+  const fit = new Function('document', 'getComputedStyle', fn('_fidsLogoFitDecor') + fn('_fidsApLogoScale') + fn('_fidsAirportLogoFit') + 'return _fidsAirportLogoFit;')(document, getComputedStyle);
+  return { fit, img, style };
 }
 
 test('the airport logo keeps its size under the Christmas snow, pass after pass', () => {
@@ -75,4 +75,60 @@ test('only the holiday layers are passed over', () => {
   for (const c of ['xs-flakes-a', 'xs-flakes-b', 'xs-ribbon', 'tg-fall-a', 'tg-grade', 'rem-pin']) assert.equal(decor({ className: c }), true, c);
   for (const c of ['fids-banner-time-block', 'fids-banner-board', 'fids-banner-chevrons', 'fids-airport-pill', 'boxes-left', '']) assert.equal(decor({ className: c }), false, c);
   assert.equal(decor({ className: { baseVal: 'xs-x' } }), false, 'an SVG child is measured as before');
+});
+
+// v24221 — the size of the airport logo, picked in Settings (Airport logo) and
+// stamped on the body by applyAirportConfigToBoard: large is the whole fit,
+// medium 85% and small 70% of it.
+function sizedBody(size) {
+  const a = {};
+  if (size) a['data-fids-ap-logo-size'] = size;
+  return { getAttribute: (k) => (k in a ? a[k] : null), setAttribute: (k, v) => { a[k] = String(v); } };
+}
+
+test('the logo size: small is 70% of large, medium 85%, and nothing chosen is large', () => {
+  const at = (size) => { const b = band([], sizedBody(size)); b.fit(); return b.img.h(); };
+  assert.equal(at('large'), 100);
+  assert.equal(at(''), 100, 'nothing chosen is the whole fit');
+  assert.equal(at('medium'), 85);
+  assert.equal(at('small'), 70);
+  assert.equal(at('huge'), 100, 'a word the boards do not know is large, never above the fit');
+});
+
+test('the logo size never shrinks pass after pass, under the snow or not', () => {
+  for (const size of ['small', 'medium', 'large']) {
+    for (const layers of [[], ['left', 'right', 'tg', 'rem']]) {
+      const b = band(layers, sizedBody(size));
+      const seen = [];
+      for (let i = 0; i < 40; i++) { b.fit(); seen.push(b.img.h()); }
+      assert.equal(new Set(seen).size, 1, size + ' ' + layers.join('+') + ': ' + seen.slice(0, 6).join(','));
+    }
+  }
+});
+
+test('a new size refits on the next pass, without a reload', () => {
+  const body = sizedBody('large');
+  const b = band(['left', 'right'], body);
+  b.fit();
+  assert.equal(b.img.h(), 100);
+  body.setAttribute('data-fids-ap-logo-size', 'small');
+  b.fit();
+  assert.equal(b.img.h(), 70);
+  assert.equal(b.style['max-height'], '70px');
+  body.setAttribute('data-fids-ap-logo-size', 'medium');
+  b.fit();
+  assert.equal(b.img.h(), 85);
+  body.setAttribute('data-fids-ap-logo-size', 'large');
+  b.fit();
+  assert.equal(b.img.h(), 100, 'and back to the whole fit');
+});
+
+test('the boards stamp the size from the airport record, large when there is none', () => {
+  const scale = new Function(fn('_fidsApLogoScale') + 'return _fidsApLogoScale;')();
+  assert.deepEqual(['large', 'medium', 'small', '', 'huge', undefined].map(scale), [1, 0.85, 0.7, 0, 0, 0]);
+  const apply = fn('applyAirportConfigToBoard');
+  assert.match(apply, /_adminCfg\.logo\.size/, 'read from the airport record');
+  assert.match(apply, /setAttribute\('data-fids-ap-logo-size', _apLogoSize\)/);
+  assert.match(apply, /if \(!_fidsApLogoScale\(_apLogoSize\)\) _apLogoSize = 'large';/);
+  assert.match(apply, /_fidsAirportLogoFit\(\);/, 'and refits at once');
 });
