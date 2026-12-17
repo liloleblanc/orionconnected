@@ -1111,6 +1111,19 @@ test('airports given while the page is open show within a minute, without signin
   assert.deepEqual(JSON.parse(ui.store.get('settings_session')).user.airports, ['YQM']);
 });
 
+test('airports taken away while picks are not saved: the picks go, so nothing asks to be saved that cannot be', async () => {
+  const ui = await open({ who: 'yqm.manager', more: MANAGERS, tuning: { checkMs: 30 } });
+  await ui.until(() => ui.has('size-2') && !ui.$('size-2').disabled, 'the look of Moncton, changeable');
+  ui.choose('size-2');
+  assert.match(ui.words(), /With your picks, not saved yet/);
+  const admin = await ui.api.login('admin');
+  await ui.api.fetch(ui.page.addresses.API + '/auth/users/yqm.manager', { method: 'PUT', headers: { Authorization: 'Bearer ' + admin, 'Content-Type': 'application/json' }, body: JSON.stringify({ airports: ['YHZ'] }) });
+  await ui.until(() => ui.has('size-1') && ui.$('size-1').disabled, 'Moncton no longer theirs');
+  assert.doesNotMatch(ui.words(), /not saved yet/i);
+  ui.click('sign-out');
+  assert.equal(ui.store.has('settings_session'), false, 'signed out at once: no question about picks that cannot be saved');
+});
+
 test('the five sections, Moncton first, and no control for anything that does not work', async () => {
   const ui = await open();
   const list = [...walk(ui.$('nav'))].filter((n) => n instanceof Element && /^nav-(?!open)/.test(n.id)).map((n) => n.id.slice(4));

@@ -2362,9 +2362,14 @@
       // what the server says now, from the next thing drawn on
       asked.user = { name: u.name, shown: u.shown, role: role, airports: airports };
       keepSession(asked);
-      closeAll(); buildApp(); loadSection(true);
+      redrawForAccount();
       return true;
     });
+  }
+  /** The role or the airports changed: draw again. Choices not saved that can no longer be saved here go. */
+  function redrawForAccount() {
+    if (!canHere()) state.drafts = {};
+    closeAll(); buildApp(); loadSection(true);
   }
   /** Back to the sign-in box with nothing kept: by hand, or from another tab. */
   function leave(why, keepStorage) {
@@ -2384,8 +2389,14 @@
     if (e.key !== SESSION_KEY && e.key !== null) return;
     if (!state.session) return;
     var next = readSession();
-    // the same person with a new pass (a new password, in that tab): use it
-    if (next && next.user.name === state.session.user.name) { state.session = next; return; }
+    // the same person with a new pass (a new password, in that tab): use it;
+    // and when that tab found a new role or new airports, draw them here too
+    if (next && next.user.name === state.session.user.name) {
+      var was = state.session.user;
+      state.session = next;
+      if (next.user.role !== was.role || !sameThing(codesOf(next.user.airports), codesOf(was.airports))) redrawForAccount();
+      return;
+    }
     leave(next ? 'Someone else signed in on this browser, in another tab. Sign in again.' : 'You signed out in another tab.', true);
   }
 

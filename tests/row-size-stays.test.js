@@ -459,10 +459,11 @@ test('the worker keeps only a size the boards know', async () => {
     env: { FIDS_USERS: { get: async (k) => (k in store ? store[k] : null), put: async (k, v) => { store[k] = v; } } }
   };
   // v24227: who may change an airport (canChangeAirport) goes with it
-  const consts = ['AIRPORT_CODE_RE', 'R2_PUBLIC_BASE'].map((n) => WORKER.match(new RegExp('const ' + n + ' = [^\\n]+'))[0]).join('\n');
-  vm.runInNewContext(consts + '\n' + fnSource(WORKER, 'isAdmin') + '\n' + fnSource(WORKER, 'normIata') + '\n' + fnSource(WORKER, 'canChangeAirport') + '\n' + fnSource(WORKER, 'airportRefused')
+  // (the review of v24227: the logo address rule and the size of what a Manager sends)
+  const consts = ['AIRPORT_CODE_RE', 'R2_PUBLIC_BASE', 'LOGO_URL_RE', 'LOGO_URL_UNSAFE_RE', 'AIRPORT_BODY_MAX'].map((n) => WORKER.match(new RegExp('const ' + n + ' = [^\\n]+'))[0]).join('\n');
+  vm.runInNewContext(consts + '\n' + fnSource(WORKER, 'isAdmin') + '\n' + fnSource(WORKER, 'normIata') + '\n' + fnSource(WORKER, 'canChangeAirport') + '\n' + fnSource(WORKER, 'airportRefused') + '\n' + fnSource(WORKER, 'withoutNames')
     + '\nasync ' + fnSource(WORKER, 'handlePutAirport') + ';this.put = handlePutAirport;', ctx);
-  const put = (body, role, airports) => ctx.put({ json: async () => body }, ctx.env, { role: role || 'admin', sub: 't', airports: airports || [] }, '', 'yqm');
+  const put = (body, role, airports) => ctx.put({ json: async () => body, text: async () => JSON.stringify(body) }, ctx.env, { role: role || 'admin', sub: 't', airports: airports || [] }, '', 'yqm');
   for (const v of ['small', 'medium', 'large', '']) {
     const r = await put({ logoSize: v });
     assert.equal(r.status, 200);

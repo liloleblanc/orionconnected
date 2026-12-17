@@ -80,7 +80,7 @@ function SESSION() {
     optional(/var FIDS_EDITOR_ROLES = \[[^\]]*\];/),
     optional(/var FIDS_SIGNED_OUT_KEY = '[^']+';/),
     optional(/var FIDS_FLIGHT_KEEP_MS = [^;]+;/),
-    optional(/var FIDS_ACCOUNT_CHECK_MS = [^;]+;/),
+    optional(/var FIDS_ACCOUNT_CHECK_MS = [^;]+;/), optional(/var FIDS_ACCOUNT_WAIT_MS = [^;]+;/),
     optional(/var _fidsAccount = null;/), optional(/var _fidsAccountBusy = false;/), optional(/var _fidsAccountAt = 0;/),
     'var _fidsSignedInWas = null;',
     ...['_fidsTokenExpired', '_fidsTokenPayload', '_fidsSignedOutIat', '_fidsTokenEndedBy', '_fidsTokenSession', '_fidsAirportList',
@@ -854,6 +854,44 @@ test('once a minute, a signed-in screen asks the worker who it is: a 401 signs i
   // once a minute, only while the page is in view (_ocEvery skips a hidden page)
   assert.match(CORE, /var FIDS_ACCOUNT_CHECK_MS = 60000;/);
   assert.match(CORE, /_ocEvery\(_fidsAccountCheck, FIDS_ACCOUNT_CHECK_MS\)/);
+});
+
+test('a check of the account that never answers is given up after 15 s, and the next minute asks again', async () => {
+  const MANAGER = jwtWith({ role: 'operator', airports: ['YQM'] });
+  const p = page({ local: { fids_token: MANAGER } });
+  p.ctx.FIDS_API_BASE = 'https://worker.test';
+  p.ctx.Promise = Promise;
+  p.ctx.AbortController = AbortController;
+  const asked = [];
+  // an answer that never comes, unless the request is called off
+  p.ctx.fetch = (u, o) => { asked.push(o); return new Promise((res, rej) => { if (o.signal) o.signal.addEventListener('abort', () => rej(new Error('aborted'))); }); };
+  p.ctx._fidsSignedInSync();
+  assert.equal(p.ctx._fidsAccountCheck(), true);
+  assert.ok(asked[0].signal, 'the request can be called off');
+  assert.equal(p.ctx._fidsAccountBusy, true);
+  const wait = p.timers.find((t) => t.ms === 15000);
+  assert.ok(wait, 'given up after 15 s');
+  wait.fn();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(p.ctx._fidsAccountBusy, false, 'not stuck');
+  assert.equal(p.ctx.fidsSignedIn(), true, 'no answer is not a sign-out');
+  p.ctx._fidsAccountAt = 0;
+  assert.equal(p.ctx._fidsAccountCheck(), true, 'asked again');
+});
+
+test('a new role or new airports while signed in leave a folded menu bar folded', () => {
+  const MANAGER = jwtWith({ role: 'operator', airports: ['YQM'] });
+  const p = menuBarPage({ fids_token: MANAGER });
+  const body = p.dom.body;
+  p.ctx._fidsSignedInSync();   // as the board does at load
+  assert.equal(body.classList.contains('mbar-hidden'), false, 'shown at sign-in, as before');
+  body.classList.add('mbar-hidden');
+  p.ctx._fidsAccount = { token: MANAGER, role: 'operator', airports: ['YHZ'] };
+  const seen = [];
+  p.ctx.addEventListener('fids-signed-in-change', (e) => seen.push(e.detail.wasSignedIn));
+  p.ctx._fidsSignedInSync();
+  assert.deepEqual(seen, [true], 'announced, as a change while signed in');
+  assert.equal(body.classList.contains('mbar-hidden'), true, 'the bar stays folded');
 });
 
 // F8 — a Designer template replaces the whole board

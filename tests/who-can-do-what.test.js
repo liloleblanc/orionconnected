@@ -77,8 +77,9 @@ async function world() {
   const files = new Map();
   const env = {
     FIDS_USERS: kv, JWT_SECRET: crypto.randomBytes(24).toString('hex'),
-    FIDS_ASSETS: { async put(k, b) { files.set(k, b); }, async delete(k) { files.delete(k); }, async get() { return null; } }
+    FIDS_ASSETS: { async put(k, b, o) { files.set(k, b); types.set(k, o && o.httpMetadata && o.httpMetadata.contentType); }, async delete(k) { files.delete(k); }, async get() { return null; } }
   };
+  const types = new Map();
   for (const [n, [role, airports]] of Object.entries(PEOPLE)) kv.m.set('user:' + n, JSON.stringify(record(role, airports)));
   kv.m.set('airport:YQM', JSON.stringify({ displayName: 'Moncton', logoSize: 'small' }));
   kv.m.set('airport:YHZ', JSON.stringify({ displayName: 'Halifax', logoSize: 'small' }));
@@ -93,7 +94,7 @@ async function world() {
   const signIn = async (username) => call('POST', '/auth/login', { username, password: PASS });
   const token = async (name) => { const r = await signIn(name); assert.equal(r.status, 200, name + ' signs in'); return r.json.token; };
   const kept = (k) => JSON.parse(kv.m.get(k) || 'null');
-  return { kv, env, files, call, signIn, token, kept };
+  return { kv, env, files, types, call, signIn, token, kept };
 }
 
 // A token signed with the real secret that claims more than its account has.
@@ -339,8 +340,13 @@ test('the logo: a Manager names only a picture of ours, never another airport\'s
   // the logo the airport has now, kept as it is with a new size, even from elsewhere
   w.kv.m.set('airport:YHZ', JSON.stringify({ logo: { url: 'https://fids.example.invalid/yhz.svg' } }));
   assert.equal((await w.call('PUT', '/api/airport-config/YHZ', { logo: { url: 'https://fids.example.invalid/yhz.svg', size: 'small' } }, await w.token('yhz'))).status, 200);
-  // an Admin, as before
-  assert.equal((await w.call('PUT', '/api/airport-config/YQM', { logo: { url: 'https://x.invalid/l.png' } }, await w.token('admin'))).status, 200);
+  // an Admin too names only a picture of ours (the address is written into
+  // the boards), or a logo with no picture (its place only, as the old menu saves it)
+  const admin0 = await w.token('admin');
+  assert.equal((await w.call('PUT', '/api/airport-config/YQM', { logo: { url: 'https://x.invalid/l.png' } }, admin0)).status, 400);
+  assert.equal((await w.call('PUT', '/api/airport-config/YQM', { logo: { url: PICS + '/media-library/l.png' } }, admin0)).status, 200);
+  assert.equal((await w.call('PUT', '/api/airport-config/YQM', { logo: { position: 'left' } }, admin0)).status, 200);
+  assert.equal((await w.call('PUT', '/api/airport-config/YQM', { logo: { position: 'left' } }, yqm)).status, 400, 'a Manager sends a picture');
   // its own file stays
   assert.equal((await w.call('POST', '/api/airport-config/YQM/logo', PNG, yqm, 'image/png')).status, 200);
   assert.equal(w.kept('airport:YQM').logo.r2Key, 'airports/yqm/logo.png');
@@ -374,6 +380,154 @@ test('the last Admin stays, and the seeded Admin still signs in', async () => {
   assert.equal(who.role, 'admin');
   assert.deepEqual(who.airports, [], 'an Admin needs no airport: it may change every one');
   assert.equal((await mod.default.fetch(new Request('https://fids-proxy.test/api/airport-config/YQM', { method: 'PUT', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify({ logoSize: 'large' }) }), env, { waitUntil() {} })).status, 200);
+});
+
+test('a logo address that would end its attribute is refused for everyone, and so is the airport one when it has such a character', async () => {
+  const w = await world();
+  const PICS = WORKER.match(/const R2_PUBLIC_BASE = "([^"]+)"/)[1];
+  const bad = [
+    PICS + '/x" onerror="alert(document.domain)" y="',
+    PICS + "/x' onerror='alert(1)",
+    PICS + '/x><script>alert(1)</script>',
+    PICS + '/x y.png',
+    PICS + '/x.png?v=1"',
+    PICS + '/x\\y.png',
+    PICS + '/x`y.png',
+    PICS + '.evil.invalid/x.png',
+    PICS + '/',
+    'javascript:alert(1)'
+  ];
+  for (const who of ['admin', 'yqm']) {
+    const t = await w.token(who);
+    for (const url of bad) {
+      const r = await w.call('PUT', '/api/airport-config/YQM', { logo: { url } }, t);
+      assert.equal(r.status, 400, who + ': ' + url);
+    }
+  }
+  assert.equal(w.kept('airport:YQM').logo, undefined, 'nothing kept');
+  // a plain address of ours, an uploaded one with its time, are kept
+  const yqm = await w.token('yqm');
+  for (const url of [PICS + '/media-library/0b6f-4c1d.svg', PICS + '/airports/yqm/logo.png?v=1734400000000', PICS + '/media-library/a%20b.png']) {
+    assert.equal((await w.call('PUT', '/api/airport-config/YQM', { logo: { url } }, yqm)).status, 200, url);
+    assert.equal(w.kept('airport:YQM').logo.url, url);
+  }
+  // the logo kept now, from before: kept again only when its address is a plain one
+  const odd = PICS + '/x" onerror="alert(1)';
+  w.kv.m.set('airport:YHZ', JSON.stringify({ logo: { url: odd } }));
+  for (const who of ['admin', 'yhz']) {
+    assert.equal((await w.call('PUT', '/api/airport-config/YHZ', { logo: { url: odd, size: 'small' } }, await w.token(who))).status, 400, who);
+  }
+  // and it can still be taken off, or replaced
+  assert.equal((await w.call('PUT', '/api/airport-config/YHZ', { logo: null }, await w.token('yhz'))).status, 200);
+});
+
+test('the file of the logo: a Manager keeps only this airport\'s own name for it, or the one kept now', async () => {
+  const w = await world();
+  const PICS = WORKER.match(/const R2_PUBLIC_BASE = "([^"]+)"/)[1];
+  const yqm = await w.token('yqm');
+  const put = (logo) => w.call('PUT', '/api/airport-config/YQM', { logo }, yqm);
+  assert.equal((await put({ url: PICS + '/airports/yqm/logo.png?v=1', r2Key: 'airports/yqm/logo.png' })).status, 200);
+  assert.equal(w.kept('airport:YQM').logo.r2Key, 'airports/yqm/logo.png');
+  for (const key of ['airports/yqm/../yhz/logo.png', 'airports/yqm/other.png', 'airports/yqm/logo.png/x', 'airports/yqmx/logo.png']) {
+    assert.equal((await put({ url: PICS + '/airports/yqm/logo.png?v=1', r2Key: key })).status, 200, key);
+    assert.equal(w.kept('airport:YQM').logo.r2Key, undefined, key);
+  }
+  // a file an Admin named, kept as it is when the size changes (the page compares what it sent)
+  w.kv.m.set('airport:YQM', JSON.stringify({ logo: { url: PICS + '/media-library/m.png', r2Key: 'media-library/m.png' } }));
+  const r = await put({ url: PICS + '/media-library/m.png', r2Key: 'media-library/m.png', size: 'small' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.config.logo, { url: PICS + '/media-library/m.png', r2Key: 'media-library/m.png', size: 'small' });
+});
+
+test('an uploaded logo is kept as one of five kinds of picture, with the type of its kind', async () => {
+  const w = await world();
+  const yqm = await w.token('yqm');
+  const up = (type) => w.call('POST', '/api/airport-config/YQM/logo', PNG, yqm, type);
+  for (const type of ['text/html', 'text/html; image/png', 'application/octet-stream', 'image/x-icon', 'image/svg', 'text/xml', 'constructor', 'toString', '__proto__']) {
+    w.files.clear();
+    assert.equal((await up(type)).status, 415, type);
+    assert.equal(w.files.size, 0, type + ': no file kept');
+  }
+  const KINDS = { 'image/png': ['png', 'image/png'], 'IMAGE/PNG; charset=binary': ['png', 'image/png'], 'image/jpeg': ['jpg', 'image/jpeg'],
+    'image/webp': ['webp', 'image/webp'], 'image/gif': ['gif', 'image/gif'], 'image/svg+xml': ['svg', 'image/svg+xml'] };
+  for (const [type, [ext, kept]] of Object.entries(KINDS)) {
+    w.files.clear();
+    const r = await up(type);
+    assert.equal(r.status, 200, type);
+    assert.equal(w.types.get('airports/yqm/logo.' + ext), kept, type);
+    assert.match(w.kept('airport:YQM').logo.url, new RegExp('/airports/yqm/logo\\.' + ext + '\\?v=\\d+$'));
+  }
+});
+
+test('the boards site shows a logo as a picture only, never as a page that runs script', async () => {
+  const before = globalThis.fetch;
+  globalThis.fetch = async () => new Response('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', { status: 200, headers: { 'Content-Type': 'image/svg+xml' } });
+  try {
+    const mod = await import(path.join(ROOT, 'worker-entry.js'));
+    const res = await mod.default.fetch(new Request('https://fids.orionconnected.com/logoimg?u=' + encodeURIComponent('https://pub-e392224bda1a4096843ed05df504ca91.r2.dev/airports/yqm/logo.svg')), {}, { waitUntil() {} });
+    assert.equal(res.status, 200);
+    await res.text();
+    assert.equal(res.headers.get('Content-Type'), 'image/svg+xml');
+    const csp = res.headers.get('Content-Security-Policy') || '';
+    assert.match(csp, /default-src 'none'/);
+    assert.match(csp, /(^|; )sandbox($|;)/);
+    assert.doesNotMatch(csp, /script-src/);
+    assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff');
+    assert.equal(res.headers.get('Access-Control-Allow-Origin'), '*', 'the colours are still read from it');
+  } finally {
+    globalThis.fetch = before;
+  }
+});
+
+test('a Manager sends at most 256 KB to an airport, and is not told who else changed it', async () => {
+  const w = await world();
+  const yqm = await w.token('yqm');
+  const big = { presets: [{ id: 'p1', name: 'x'.repeat(300 * 1024) }] };
+  assert.equal((await w.call('PUT', '/api/airport-config/YQM', big, yqm)).status, 413);
+  assert.equal(w.kept('airport:YQM').presets, undefined);
+  assert.equal((await w.call('PUT', '/api/airport-config/YQM', big, await w.token('admin'))).status, 200, 'an Admin, as before');
+  const r = await w.call('PUT', '/api/airport-config/YQM', { logoSize: 'large' }, yqm);
+  assert.equal(r.status, 200);
+  assert.equal('updatedBy' in r.json.config, false);
+  assert.equal(w.kept('airport:YQM').updatedBy, 'yqm', 'the record keeps it');
+  // the screens of their airport, without the names of who changed them
+  w.kv.m.set('screens', JSON.stringify({ v: 1, screens: { GATE44: { ...SCREENS.GATE44, updatedBy: 'admin' } }, updatedBy: 'admin' }));
+  const list = await w.call('GET', '/api/screens', undefined, yqm);
+  assert.equal(list.status, 200);
+  assert.doesNotMatch(JSON.stringify(list.json), /updatedBy|"admin"/);
+  const all = await w.call('GET', '/api/screens', undefined, await w.token('admin'));
+  assert.equal(all.json.screens.GATE44.updatedBy, 'admin', 'an Admin sees them');
+});
+
+test('a new password ends a sign-in made earlier in the same second; a sign-in is never dated more than a minute ahead', async () => {
+  const w = await world();
+  const admin = await w.token('admin');
+  const old = await w.token('yqm');
+  assert.equal((await w.call('PUT', '/auth/users/yqm', { password: crypto.randomBytes(10).toString('hex') }, admin)).status, 200);
+  assert.equal((await w.call('GET', '/api/me', undefined, old)).status, 401, 'no wait needed');
+  // an Admin changing their own password stays signed in with the new pass the answer carries
+  const own = await w.call('PUT', '/auth/users/admin', { password: PASS }, admin);
+  assert.equal(own.status, 200);
+  assert.equal(typeof own.json.token, 'string');
+  assert.equal((await w.call('GET', '/api/me', undefined, own.json.token)).status, 200, 'the new pass works at once');
+  assert.equal((await w.call('GET', '/api/me', undefined, admin)).status, 401, 'the old one ends');
+  // a sessionsFrom far ahead (a damaged record): the sign-in is dated at most a minute ahead, and so refused
+  const rec = w.kept('user:yhz');
+  rec.sessionsFrom = Math.floor(Date.now() / 1000) + 30 * 86400;
+  w.kv.m.set('user:yhz', JSON.stringify(rec));
+  const s = await w.signIn('yhz');
+  assert.equal(s.status, 200);
+  const iat = JSON.parse(Buffer.from(s.json.token.split('.')[1], 'base64url').toString()).iat;
+  assert.ok(iat <= Math.floor(Date.now() / 1000) + 61, 'dated ' + (iat - Math.floor(Date.now() / 1000)) + ' s ahead');
+  assert.equal((await w.call('GET', '/api/me', undefined, s.json.token)).status, 401);
+});
+
+test('the boards write the airport logo address as text in the gate banner and the gate footer', () => {
+  const CORE = fs.readFileSync(path.join(ROOT, 'fids-current', 'js', 'fids-core.js'), 'utf8');
+  assert.match(CORE, /'<img src="' \+ fidsEscHtml\(_apLogoTop\) \+ '" alt="' \+ fidsEscHtml\(_apNameTop\) \+ '"/);
+  const foot = CORE.slice(CORE.indexOf("'<div class=\"g8-r5-airport\">'"), CORE.indexOf("'<div class=\"g8-r5-airport\">'") + 1500);
+  assert.match(foot, /'<img src="'\+fidsEscHtml\(u\)\+'"/);
+  assert.doesNotMatch(CORE, /'<img src="' \+ _apLogoTop|'<img src="'\+u\+'"/);
 });
 
 // ── THE SOURCE ─────────────────────────────────────────────────────────────

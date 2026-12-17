@@ -656,6 +656,8 @@ function fidsCanChangeAirport(code) {
 // other answer, or none (offline), changes nothing. A role or airports that
 // changed are kept for this token and announced (fids-signed-in-change).
 var FIDS_ACCOUNT_CHECK_MS = 60000;
+// an answer that never comes is given up after 15 s, so the next minute asks again
+var FIDS_ACCOUNT_WAIT_MS = 15000;
 var _fidsAccount = null;
 var _fidsAccountBusy = false;
 var _fidsAccountAt = 0;
@@ -673,8 +675,18 @@ function _fidsAccountCheck() {
   _fidsAccountAt = t;
   var tok = s.token;
   _fidsAccountBusy = true;
-  fetch(FIDS_API_BASE + '/api/me', { headers: { Authorization: 'Bearer ' + tok }, cache: 'no-store' }).then(function (r) {
-    _fidsAccountBusy = false;
+  var ctl = null, wait = 0;
+  try {
+    if (typeof AbortController === 'function') {
+      ctl = new AbortController();
+      wait = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, FIDS_ACCOUNT_WAIT_MS);
+    }
+  } catch (e) { ctl = null; }
+  var settled = function () { _fidsAccountBusy = false; try { if (wait) clearTimeout(wait); } catch (e) {} };
+  var how = { headers: { Authorization: 'Bearer ' + tok }, cache: 'no-store' };
+  if (ctl) how.signal = ctl.signal;
+  fetch(FIDS_API_BASE + '/api/me', how).then(function (r) {
+    settled();
     var still = fidsSession();
     if (!still || still.token !== tok) return null;
     if (r.status === 401) { fidsSignOut(); return null; }
@@ -685,7 +697,7 @@ function _fidsAccountCheck() {
       _fidsAccount = { token: tok, role: d.role, airports: _fidsAirportList(d.airports) };
       try { _fidsSignedInSync(); } catch (e) {}
     });
-  }).catch(function () { _fidsAccountBusy = false; });
+  }).catch(function () { settled(); });
   return true;
 }
 
@@ -752,7 +764,9 @@ function _fidsSignedInSync() {
   var first = (_fidsSignedInWas === null);
   var wasOn = !!_fidsSignedInWas;
   _fidsSignedInWas = state;
-  try { window.dispatchEvent(new CustomEvent('fids-signed-in-change', { detail: { signedIn: on, role: role, first: first } })); } catch (e) {}
+  // wasSignedIn: a change of role or airports while signed in (the menu bar
+  // then stays as it is, folded on a screen)
+  try { window.dispatchEvent(new CustomEvent('fids-signed-in-change', { detail: { signedIn: on, role: role, first: first, wasSignedIn: wasOn } })); } catch (e) {}
   if (!first && wasOn !== on) { try { _fidsSignedInRepaint(on); } catch (e) {} }
   return on;
 }
@@ -25376,7 +25390,7 @@ function uxgGateHtml(ctx) {
   // centred local-time block instead. Classic banner keeps the airport band.
   var _apBandTop = (_apLogoTop && !_silkBanner)
     ? '<div class="g8-r1-apband" style="position:absolute;right:0;top:0;bottom:0;box-sizing:border-box;z-index:2;display:flex;align-items:center;justify-content:center;padding:0 26px;background:rgba(248,250,252,0.97);transform:skewX(-24deg);transform-origin:bottom right;border-radius:30px 0 0 0;box-shadow:0 6px 14px rgba(0,0,0,0.16);">'
-      + '<img src="' + _apLogoTop + '" alt="' + _apNameTop + '" style="height:76%;max-height:82%;max-width:100%;width:auto;object-fit:contain;mix-blend-mode:multiply;transform:skewX(24deg);transform-origin:bottom right;" onerror="this.parentNode.style.display=\'none\'">'
+      + '<img src="' + fidsEscHtml(_apLogoTop) + '" alt="' + fidsEscHtml(_apNameTop) + '" style="height:76%;max-height:82%;max-width:100%;width:auto;object-fit:contain;mix-blend-mode:multiply;transform:skewX(24deg);transform-origin:bottom right;" onerror="this.parentNode.style.display=\'none\'">'
       + '</div>'
     : '';
 
@@ -25837,7 +25851,8 @@ function uxgGateHtml(ctx) {
               if (u) {
                 // Logo present: render image, hide text fallback. If the image fails to
                 // load, onerror un-hides the text.
-                return '<img src="'+u+'" style="height:60px;max-height:100%;object-fit:contain;" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'\'"><span style="display:none">';
+                // v24227 (review) the address is written as text, never as markup
+                return '<img src="'+fidsEscHtml(u)+'" style="height:60px;max-height:100%;object-fit:contain;" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'\'"><span style="display:none">';
               }
             } catch(e) {}
             // No logo: render the airport name as text

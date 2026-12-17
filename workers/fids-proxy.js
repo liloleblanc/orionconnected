@@ -253,10 +253,13 @@ __name(jwtSecretOk, "jwtSecretOk");
 // `notBefore` (v24227): the account's sessionsFrom. A sign-in is never dated
 // before it, so a sign-in made in the same second as a change that ended the
 // older ones (a lower role, a new account under an old name) still counts.
+// Never more than a minute ahead, whatever sessionsFrom says: a date far
+// ahead would keep a sign-in good for as long.
 async function createJwt(payload, secret, notBefore) {
   if (!jwtSecretOk(secret)) throw new Error("JWT_SECRET is missing or blank");
   const header = { alg: "HS256", typ: "JWT" };
-  const now = Math.max(Math.floor(Date.now() / 1e3), Number(notBefore) > 0 ? Math.floor(Number(notBefore)) : 0);
+  const nowSec = Math.floor(Date.now() / 1e3);
+  const now = Math.max(nowSec, Number(notBefore) > 0 ? Math.min(Math.floor(Number(notBefore)), nowSec + 60) : 0);
   const fullPayload = {
     ...payload,
     iat: now,
@@ -663,8 +666,9 @@ async function handleUpdateUser(request, env, payload, origin, username) {
   if (updates.password) {
     user.password = await makePasswordRecord(updates.password);
     delete user.passwordHash;   // v23169 — never leave the weak hash behind
-    // every sign-in made with the old password ends here (see accountOf)
-    user.sessionsFrom = Math.max(Number(user.sessionsFrom) || 0, nowSec);
+    // every sign-in made with the old password ends here (see accountOf),
+    // one made earlier in this same second too
+    user.sessionsFrom = Math.max(Number(user.sessionsFrom) || 0, nowSec + 1);
   }
   // v24227 — a lower role signs the person out of every screen at once: every
   // sign-in made before this second ends (see accountOf). A higher role, or
@@ -818,32 +822,55 @@ __name(handleGetAirport, "handleGetAirport");
 // v24221 — the sizes of the airport logo in the band: large is the whole fit,
 // medium 85% and small 70% of it (fids-core.js _fidsAirportLogoFit).
 const AIRPORT_LOGO_SIZES = ["small", "medium", "large"];
+// v24227 (review) — the address of a logo is written into the markup of the
+// boards, so only a plain address of a picture of ours is kept: our bucket,
+// then a path of letters, digits and . _ ~ % / -, then at most a query of the
+// same kind (an uploaded logo ends ?v=<time>). Never a quote, < > or a space,
+// which would end the attribute it is written into.
+const LOGO_URL_RE = new RegExp("^" + R2_PUBLIC_BASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/[A-Za-z0-9._~%/-]+(\\?[A-Za-z0-9=&._-]*)?$");
+const LOGO_URL_UNSAFE_RE = /["'<>\\`\s]/;
+// What a Manager may send to the settings of an airport, at most (the
+// colour sets of an airport are a few hundred bytes each).
+const AIRPORT_BODY_MAX = 256 * 1024;
 async function handlePutAirport(request, env, payload, origin, code) {
   const norm = normIata(code);
   // v24227 — an Admin, or a Manager of this airport (canChangeAirport)
   if (!canChangeAirport(payload, norm)) return airportRefused(origin);
-  const body = await request.json();
+  const admin = isAdmin(payload);
+  let body;
+  if (admin) body = await request.json();
+  else {
+    const raw = await request.text();
+    if (raw.length > AIRPORT_BODY_MAX) return jsonResponse({ error: "Too much at once (at most 256 KB)" }, 413, origin);
+    try { body = JSON.parse(raw); } catch (e) { return jsonResponse({ error: "Body must be JSON" }, 400, origin); }
+  }
   const existing = await env.FIDS_USERS.get(`airport:${norm}`);
   let cfg = existing ? JSON.parse(existing) : {};
-  if (!isAdmin(payload) && body && typeof body === "object") {
-    // A Manager: the logo is a picture of ours (the media library, or one
-    // uploaded for this airport), or the one the airport has now (its size
-    // changed), or none; never an address anywhere else.
-    if (body.logo !== undefined && body.logo !== null) {
-      const had = cfg.logo && typeof cfg.logo === "object" ? cfg.logo.url : null;
-      const url = body.logo && typeof body.logo === "object" && !Array.isArray(body.logo) ? String(body.logo.url || "") : null;
-      if (url === null || !(url.startsWith(R2_PUBLIC_BASE + "/") || (had && url === had))) {
-        return jsonResponse({ error: "The logo must be a picture of the media library, or one uploaded for this airport" }, 400, origin);
-      }
-      // The stored file of the logo (logo.r2Key) is removed with the airport
-      // settings (handleDeleteAirport). Only a file of this airport may be
-      // named there: one of another airport, or of the media library, is
-      // left out of what is kept.
-      if (body.logo.r2Key !== undefined && !String(body.logo.r2Key || "").startsWith(`airports/${norm.toLowerCase()}/`)) {
-        body.logo = { ...body.logo };
-        delete body.logo.r2Key;
-      }
+  // The logo, for everyone (v24227 review): a picture of ours (the media
+  // library, or one uploaded for this airport), or the one the airport has
+  // now when its address is a plain one (its size changed), or none. An
+  // Admin may also keep a logo with no picture (its place only, as the old
+  // menu saves it); a Manager never names an address anywhere else.
+  if (body && typeof body === "object" && body.logo !== undefined && body.logo !== null) {
+    const had = cfg.logo && typeof cfg.logo === "object" ? cfg.logo.url : null;
+    const url = typeof body.logo === "object" && !Array.isArray(body.logo) ? String(body.logo.url || "") : null;
+    const ours = url !== null && LOGO_URL_RE.test(url);
+    const same = url !== null && !!had && url === had && !LOGO_URL_UNSAFE_RE.test(url);
+    const none = url === "" && admin;
+    if (!(ours || same || none)) {
+      return jsonResponse({ error: "The logo must be a picture of the media library, or one uploaded for this airport" }, 400, origin);
     }
+    // The stored file of the logo (logo.r2Key) is removed with the airport
+    // settings (handleDeleteAirport). A Manager names only the file of this
+    // airport there, or the one kept now: another is left out of what is kept.
+    const hadKey = cfg.logo && typeof cfg.logo === "object" ? cfg.logo.r2Key : undefined;
+    const ownKey = new RegExp("^airports/" + norm.toLowerCase().replace(/[^a-z0-9]/g, "") + "/logo\\.(png|jpg|webp|gif|svg)$");
+    if (!admin && body.logo.r2Key !== undefined && !(ownKey.test(String(body.logo.r2Key || "")) || (hadKey !== undefined && body.logo.r2Key === hadKey))) {
+      body.logo = { ...body.logo };
+      delete body.logo.r2Key;
+    }
+  }
+  if (!admin && body && typeof body === "object") {
     // fonts from other addresses: an Admin only
     delete body.customFonts;
   }
@@ -893,7 +920,8 @@ async function handlePutAirport(request, env, payload, origin, code) {
   cfg.updatedAt = Date.now();
   cfg.updatedBy = payload.sub;
   await env.FIDS_USERS.put(`airport:${norm}`, JSON.stringify(cfg));
-  return jsonResponse({ success: true, config: cfg }, 200, origin);
+  // a Manager is not told who else changed it (withoutNames)
+  return jsonResponse({ success: true, config: admin ? cfg : withoutNames(cfg) }, 200, origin);
 }
 __name(handlePutAirport, "handlePutAirport");
 
@@ -1500,7 +1528,8 @@ async function handleListScreens(env, payload, origin) {
     const scr = doc.screens[id];
     if (scr && canChangeAirport(payload, scr.airport)) mine[id] = scr;
   }
-  return jsonResponse({ ...doc, screens: mine }, 200, origin);
+  // without the names of who changed them (withoutNames)
+  return jsonResponse(withoutNames({ ...doc, screens: mine }), 200, origin);
 }
 __name(handleListScreens, "handleListScreens");
 
@@ -1862,18 +1891,26 @@ async function handleVecteezyImport(request, env, payload, origin) {
 }
 __name(handleVecteezyImport, "handleVecteezyImport");
 
+// The kinds of picture an airport logo may be (handleUploadAirportLogo), and
+// the type each is kept with.
+const AIRPORT_LOGO_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg" };
+const AIRPORT_LOGO_MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", gif: "image/gif", svg: "image/svg+xml" };
 async function handleUploadAirportLogo(request, env, payload, origin, code) {
   const norm = normIata(code);
   // v24227 — an Admin, or a Manager of this airport (canChangeAirport)
   if (!canChangeAirport(payload, norm)) return airportRefused(origin);
-  const ct = request.headers.get("Content-Type") || "";
-  const fileExt = extFromContentType(ct);
+  // v24227 (review) — a picture of one of these kinds, kept with the type of
+  // its kind, never with the type the upload claims (a page type would let
+  // the file be opened as a page)
+  const ct = String(request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  const fileExt = Object.prototype.hasOwnProperty.call(AIRPORT_LOGO_TYPES, ct) ? AIRPORT_LOGO_TYPES[ct] : "";
+  if (!fileExt) return jsonResponse({ error: "The logo must be a PNG, JPEG, WebP, GIF or SVG picture" }, 415, origin);
   const r2Key = `airports/${norm.toLowerCase()}/logo.${fileExt}`;
   try {
     const body = await request.arrayBuffer();
     if (body.byteLength === 0) return jsonResponse({ error: "Empty body" }, 400, origin);
     if (body.byteLength > 5 * 1024 * 1024) return jsonResponse({ error: "Logo too large (max 5MB)" }, 413, origin);
-    await env.FIDS_ASSETS.put(r2Key, body, { httpMetadata: { contentType: ct || `image/${fileExt}` } });
+    await env.FIDS_ASSETS.put(r2Key, body, { httpMetadata: { contentType: AIRPORT_LOGO_MIME[fileExt] } });
     const publicUrl = `${R2_PUBLIC_BASE}/${r2Key}?v=${Date.now()}`;
     const existing = await env.FIDS_USERS.get(`airport:${norm}`);
     let cfg = existing ? JSON.parse(existing) : {};
@@ -1890,7 +1927,7 @@ async function handleUploadAirportLogo(request, env, payload, origin, code) {
     cfg.updatedAt = Date.now();
     cfg.updatedBy = payload.sub;
     await env.FIDS_USERS.put(`airport:${norm}`, JSON.stringify(cfg));
-    return jsonResponse({ success: true, logo: cfg.logo, config: cfg }, 200, origin);
+    return jsonResponse({ success: true, logo: cfg.logo, config: isAdmin(payload) ? cfg : withoutNames(cfg) }, 200, origin);
   } catch (e) {
     return jsonResponse({ error: "Logo upload failed", details: e.message }, 500, origin);
   }
