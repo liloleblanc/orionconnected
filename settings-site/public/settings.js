@@ -172,6 +172,14 @@
     { value: 'airport-logo', label: 'An airport logo' }
   ];
   var LIMITS = { logo: 5, image: 25, video: 100 };   // megabytes, as the server has them
+  // How one airline list of ads plays (mode in /api/media-assignments, read
+  // by the gate screens: fidsAdSlotPlan in fids-core.js).
+  var AD_MODES = [
+    { value: 'rotate', label: 'Take turns' },
+    { value: 'single', label: 'One ad only' }
+  ];
+  // Time on screen, in seconds, as the server keeps it (mediaPlaybackProblem).
+  var AD_SECONDS = { least: 3, most: 600, usual: 22 };
   var IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/svg+xml', 'image/webp'];
   var VIDEO_TYPES = ['video/mp4', 'video/webm'];
 
@@ -340,6 +348,28 @@
     var m = /^(?:https?:\/\/)?(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/.exec(s);
     return m ? m[1] : '';
   }
+  /** A YouTube video or playlist from its address: { ytType, ytId }, { problem }, or null. */
+  function youtubeRef(text) {
+    var s = String(text || '').trim();
+    var video = youtubeId(s);
+    if (video) return { ytType: 'video', ytId: video };
+    var m = /^(?:https?:\/\/)?(?:www\.|m\.|music\.)?youtube\.com\/(?:playlist|watch|embed\/videoseries)\?(?:[^#\s]*&)?list=([A-Za-z0-9_-]+)/.exec(s);
+    var id = m ? m[1] : (/^(?:PL|UU|OL)[A-Za-z0-9_-]{10,62}$/.test(s) ? s : '');
+    if (!id) return null;
+    // a mix, watch later or liked list is made for one viewer: no screen can play it
+    if (/^(?:RD|WL|LL)/.test(id)) return { problem: 'mix' };
+    return /^[A-Za-z0-9_-]{12,64}$/.test(id) ? { ytType: 'playlist', ytId: id } : null;
+  }
+  /** An item's own time on screen in seconds, as the gate screens read it; 0 for the usual.
+   *  'indefinite' (the old menu's "stay until the next flight") is the usual too: the
+   *  gate screens never held an ad longer for it, and a saved ad still carries it. */
+  function adSeconds(i) {
+    var d = plainObject(i && i.playback).duration, n = NaN;
+    if (typeof d === 'number') n = d;
+    else if (typeof d === 'string') { var t = d.trim().toLowerCase(); n = /^\d+(\.\d+)?s?$/.test(t) ? parseFloat(t) : NaN; }
+    return n > 0 ? Math.round(Math.max(AD_SECONDS.least, Math.min(AD_SECONDS.most, n))) : 0;
+  }
+  function adLoops(i) { return plainObject(i && i.playback).loop !== false; }
   function fileSize(bytes) {
     var n = Number(bytes) || 0;
     if (!n) return '';
@@ -389,7 +419,7 @@
       session: null, airport: HOME_AIRPORT, section: 'look',
       config: {}, drafts: {}, lines: {},
       screens: {}, dock: {}, library: {}, ads: {}, people: {}, fonts: {},
-      allSets: false, filter: { kind: 'ads', words: '', shown: 24 }, airline: '', roleDrafts: {},
+      allSets: false, filter: { kind: 'ads', words: '', shown: 24 }, airline: '', roleDrafts: {}, adModes: {},
       resend: null, fontRetry: null
     };
   }
@@ -655,7 +685,7 @@
     fill(node, [mark ? el('span', { class: 'mark' }, mark) : null, el('span', {}, now.text)]);
   }
   // A panel's line, and the line of the section it was opened from.
-  var HOMES = { screen: 'screens', item: 'library', file: 'library', youtube: 'library', 'ads-add': 'ads', 'drop-set': 'colours', many: 'font', person: 'people', password: 'people' };
+  var HOMES = { screen: 'screens', item: 'library', playback: 'library', file: 'library', youtube: 'library', 'ads-add': 'ads', 'drop-set': 'colours', many: 'font', person: 'people', password: 'people' };
   /** The result of a save, under its control; when that is in a panel that
    *  has closed since (Esc, Back, Cancel), on the section's own line too. */
   function report(change, kind, text) {
@@ -1754,8 +1784,9 @@
 
   // ── MEDIA ─────────────────────────────────────────────────────────────────
   // The library and the ads belong to every airport. A gate screen reads them
-  // once, when its page opens (loadMediaAssignments, fids-core.js).
-  var GATE_LATER = 'A gate screen shows it the next time its page opens: after every update of the boards, or when the TV is restarted.';
+  // again every 5 minutes and plays the new lists from its next turn
+  // (_fidsMediaPoll, fids-core.js).
+  var GATE_LATER = 'The gate screens take the change within about 5 minutes.';
 
   function mediaView() {
     var top = heading('Media', 'The pictures and videos you can use, and which airline\'s gate screens play them. The same at every airport.');
@@ -1768,6 +1799,12 @@
   function itemWords(i) {
     if (i.source === 'youtube') return isPlaylist(i) ? 'YouTube playlist' : 'YouTube video';
     return [i.type === 'video' ? 'Video' : 'Picture', fileSize(i.sizeBytes)].filter(Boolean).join(', ');
+  }
+  /** How the gate screens play an ad: its time on screen, and for a video its loop. */
+  function playWords(i) {
+    var secs = adSeconds(i), time = secs ? secs + ' seconds' : 'the usual ' + AD_SECONDS.usual + ' seconds';
+    if (i.type !== 'video') return 'On screen ' + time;
+    return (adLoops(i) ? (isPlaylist(i) ? 'Loops the playlist' : 'Loops') : 'Plays once') + ', on screen ' + (secs ? 'up to ' : '') + time;
   }
   function thumb(i) {
     var url = i.type === 'image' ? pictureUrl(i.url) : '';
@@ -1789,7 +1826,7 @@
       .sort(function (a, b) { return (Number(b.uploadedAt) || 0) - (Number(a.uploadedAt) || 0); });
     return el('section', { class: 'card', 'aria-label': 'Library' },
       el('div', { class: 'between' }, el('h2', {}, 'Library'), el('span', { class: 'quiet' }, count(state.library.data.length, 'item', 'items'))),
-      admin ? el('div', { class: 'actions left' }, button('Add a file', { id: 'add-file', on: { click: filePanel } }, 'primary'), button('Add a YouTube video', { id: 'add-youtube', on: { click: youtubePanel } })) : null,
+      admin ? el('div', { class: 'actions left' }, button('Add a file', { id: 'add-file', on: { click: filePanel } }, 'primary'), button('Add a YouTube video or playlist', { id: 'add-youtube', on: { click: youtubePanel } })) : null,
       line('library'),
       el('div', { class: 'filters' },
         choice({ id: 'kind', label: 'Kind', options: [{ value: '', label: 'All' }].concat(MEDIA_KINDS), value: f.kind, pick: function (v) { f.kind = v; f.shown = 24; draw(); } }),
@@ -1806,7 +1843,9 @@
   function itemPanel(id) {
     var first = itemById(id), name = first ? tidy(first.label) : '';
     if (!first) return;
-    state.lines.item = null;
+    state.lines.item = null; state.lines.playback = null;
+    // the time on screen as typed ('' is the usual), and the loop (videos)
+    var seconds = adSeconds(first) ? String(adSeconds(first)) : '', loops = adLoops(first);
     var press = function () {
       var label = tidy(name).slice(0, 80);
       if (!label) { say('item', 'bad', 'Give it a name.'); return; }
@@ -1814,6 +1853,23 @@
         line: 'item', record: 'library', what: 'The new name "' + label + '"', words: 'Saved: it is called "' + label + '" now.',
         send: function () { return { method: 'PATCH', path: '/api/media-library/' + encodeURIComponent(id), body: { label: label } }; },
         kept: function (a) { return plainObject(a.item).label === label; }, done: takeLibrary
+      });
+    };
+    var pressPlay = function () {
+      var i = itemById(id), typed = tidy(seconds), secs = null;
+      if (!i) return;
+      if (typed) {
+        secs = /^\d+$/.test(typed) ? Number(typed) : NaN;
+        if (!(secs >= AD_SECONDS.least && secs <= AD_SECONDS.most)) { say('playback', 'bad', 'Give a number of seconds from ' + AD_SECONDS.least + ' to ' + AD_SECONDS.most + ', or leave it empty for the usual ' + AD_SECONDS.usual + '.'); return; }
+      }
+      var video = i.type === 'video', body = { duration: secs };
+      if (video) body.loop = loops;
+      var told = (secs ? 'On screen ' + secs + ' seconds' : 'On screen the usual ' + AD_SECONDS.usual + ' seconds') + (video ? (loops ? ', looping' : ', played once') : '') + '. ' + GATE_LATER;
+      save({
+        line: 'playback', record: 'library', what: 'The time on screen of "' + itemName(i) + '"', words: 'Saved. ' + told,
+        send: function () { return { method: 'PATCH', path: '/api/media-library/' + encodeURIComponent(id), body: { playback: body } }; },
+        kept: function (a) { var p = plainObject(plainObject(a.item).playback); return adSeconds(a.item) === (secs || 0) && (!video || (p.loop !== false) === loops); },
+        done: takeLibrary
       });
     };
     openPanel({
@@ -1827,12 +1883,27 @@
             el('input', { type: 'text', id: 'item-name', class: 'field', maxlength: '80', value: name, disabled: !admin, on: { input: function (e) { name = e.target.value; }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); press(); } } } }),
             admin ? button('Save', { id: 'save-item', on: { click: press } }, 'primary') : null)),
           line('item'),
+          (i.category || 'ads') === 'ads' ? playControls(i, admin) : null,
           el('p', { class: 'quiet' }, itemWords(i) + '. ' + (labelOf(MEDIA_KINDS, i.category || 'ads') || 'Gate screen ads') + '. Added ' + (when(Number(i.uploadedAt)) || 'some time ago') + '.'),
           el('p', { class: 'quiet' }, used.length ? 'Plays on the gate screens of ' + used.map(airlineName).join(', ') + '.' : 'No airline plays it.'),
           admin ? el('div', { class: 'actions left' }, button('Delete it', { id: 'delete-item', on: { click: function () { deleteItem(i, used); } } }, 'quiet-danger')) : null
         ];
       }
     });
+    // How long the gate screens show it, and whether a video loops.
+    function playControls(i, admin) {
+      var video = i.type === 'video';
+      return el('div', { class: 'ask' },
+        el('label', { for: 'item-seconds' }, 'Time on screen, in seconds'),
+        el('div', { class: 'together' },
+          el('input', { type: 'text', id: 'item-seconds', class: 'field short', inputmode: 'numeric', maxlength: '3', placeholder: String(AD_SECONDS.usual), value: seconds, disabled: !admin, on: { input: function (e) { seconds = e.target.value; }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); pressPlay(); } } } }),
+          admin && !video ? button('Save', { id: 'save-playback', on: { click: pressPlay } }, 'primary') : null),
+        el('p', { class: 'hint' }, (video ? 'The longest a gate screen shows it. ' : 'How long a gate screen shows it. ') + 'From ' + AD_SECONDS.least + ' to ' + AD_SECONDS.most + '. Empty: the usual ' + AD_SECONDS.usual + '.'),
+        video ? el('span', { class: 'over' }, 'When the video ends') : null,
+        video ? choice({ id: 'item-loop', label: 'When the video ends', options: [{ value: 'on', label: isPlaylist(i) ? 'Loop the playlist' : 'Loop it' }, { value: 'off', label: 'Play it once, then move on' }], value: loops ? 'on' : 'off', disabled: !admin, pick: function (v) { loops = v === 'on'; draw(); } }) : null,
+        admin && video ? el('div', { class: 'actions left' }, button('Save', { id: 'save-playback', on: { click: pressPlay } }, 'primary')) : null,
+        line('playback'));
+    }
   }
   function deleteItem(i, used) {
     question({
@@ -1889,13 +1960,15 @@
     var address = '', name = '';
     state.lines.youtube = null;
     var send = function () {
-      var id = youtubeId(address), label = tidy(name).slice(0, 80);
-      if (!id) { say('youtube', 'bad', 'That is not the address of one YouTube video. Copy it from the video\'s own page.'); return; }
+      var ref = youtubeRef(address), label = tidy(name).slice(0, 80);
+      if (ref && ref.problem) { say('youtube', 'bad', 'That is a YouTube mix or a list of your own, made for one viewer: a gate screen cannot play it. Use a playlist or a video.'); return; }
+      if (!ref) { say('youtube', 'bad', 'That is not the address of a YouTube video or playlist. Copy it from its own page.'); return; }
       if (!label) { say('youtube', 'bad', 'Give it a name.'); return; }
+      var id = ref.ytId, kind = ref.ytType === 'playlist' ? 'playlist' : 'video';
       save({
-        line: 'youtube', record: 'library', what: 'The video "' + label + '"', words: 'Added "' + label + '" to the library. Pick an airline above to play it.',
-        send: function () { return { method: 'POST', path: '/api/media-library/youtube', body: { ytType: 'video', ytId: id, label: label } }; },
-        kept: function (a) { var i = plainObject(a.item); return i.ytId === id && hasItem(a, i.id); }, done: takeLibrary,
+        line: 'youtube', record: 'library', what: 'The ' + kind + ' "' + label + '"', words: 'Added "' + label + '" to the library. Pick an airline above to play it.',
+        send: function () { return { method: 'POST', path: '/api/media-library/youtube', body: { ytType: ref.ytType, ytId: id, label: label } }; },
+        kept: function (a) { var i = plainObject(a.item); return i.ytId === id && i.ytType === ref.ytType && hasItem(a, i.id); }, done: takeLibrary,
         after: function () {
           state.filter = { kind: 'ads', words: '', shown: 24 };
           state.lines.library = state.lines.youtube; state.lines.youtube = null; panel.close();
@@ -1904,9 +1977,10 @@
     };
     var enter = function (e) { if (e.key === 'Enter') { e.preventDefault(); send(); } };
     var panel = openPanel({
-      title: 'Add a YouTube video', focus: 'youtube-address', draw: function () {
+      title: 'Add a YouTube video or playlist', focus: 'youtube-address', draw: function () {
         return [
-          el('div', { class: 'ask' }, el('label', { for: 'youtube-address' }, 'Address of the video'), el('input', { type: 'text', id: 'youtube-address', class: 'field', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'https://www.youtube.com/watch?v=...', value: address, on: { input: function (e) { address = e.target.value; }, keydown: enter } })),
+          el('div', { class: 'ask' }, el('label', { for: 'youtube-address' }, 'Address of the video or playlist'), el('input', { type: 'text', id: 'youtube-address', class: 'field', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'https://www.youtube.com/watch?v=...', value: address, on: { input: function (e) { address = e.target.value; }, keydown: enter } }),
+            el('p', { class: 'hint' }, 'A playlist plays its videos one after the other on the gate screens.')),
           el('div', { class: 'ask' }, el('label', { for: 'youtube-name' }, 'Name'), el('input', { type: 'text', id: 'youtube-name', class: 'field', maxlength: '80', value: name, on: { input: function (e) { name = e.target.value; }, keydown: enter } })),
           line('youtube'),
           el('div', { class: 'actions' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Add it', { id: 'add-it', on: { click: send } }, 'primary'))
@@ -1929,15 +2003,66 @@
         finder({ id: 'ads-airline', label: 'Airline', hint: 'Type a name or code', options: AIRLINES, free: /^[A-Z0-9]{2}$/, none: 'No airline by that name. Its two-letter code works too.', pick: function (c) { state.airline = c; state.lines.ads = null; draw(); } })),
       code ? el('div', { class: 'ads' },
         el('div', { class: 'between' }, el('h3', {}, airlineName(code)), admin ? button('Add from the library', { id: 'add-ads', on: { click: function () { adsPanel(code); } } }, 'primary') : null),
-        ids.length ? el('ul', { class: 'rows' }, ids.map(function (id, n) {
-          var i = itemById(id);
-          return el('li', {}, i ? thumb(i) : null,
-            el('span', { class: 'row-words' }, el('b', {}, i ? itemName(i) : 'Not in the library any more'), el('span', { class: i && isPlaylist(i) ? 'warn-words' : '' }, i ? itemWords(i) + (isPlaylist(i) ? '. The gate screens cannot play a whole playlist: add its videos one by one.' : '') : 'It does not play.')),
-            admin ? button('Take off', { id: 'ad-off-' + n, 'aria-label': 'Take ' + (i ? itemName(i) : 'it') + ' off ' + airlineName(code), on: { click: function () { takeOff(code, id, i); } } }, 'quiet-danger') : null);
-        })) : el('p', { class: 'quiet' }, 'Nothing of yours plays here yet. Its gate screens show their usual pages.')) : null,
+        ids.length ? ['videos', 'images'].map(function (slot) { return adsList(code, slot, admin); })
+          : el('p', { class: 'quiet' }, 'Nothing of yours plays here yet. Its gate screens show their usual pages.')) : null,
       line('ads'),
       el('p', { class: 'hint' }, 'They take turns with the usual pages. ' + GATE_LATER + ' The YouTube streams play pictures only.')
     ]);
+  }
+  /** One of an airline's two lists (videos, pictures): how it plays, its main ad, its order. */
+  function adsList(code, slot, admin) {
+    var all = adIds(state.ads.data[code]);
+    var entry = plainObject(plainObject(state.ads.data[code])[slot]);
+    var list = Array.isArray(entry.itemIds) ? entry.itemIds : [];
+    if (!list.length) return null;
+    // the number of each row runs on across both lists, as adIds has them
+    var from = slot === 'videos' ? 0 : all.length - list.length;
+    var mode = state.adModes[code + '/' + slot] || (entry.mode === 'single' ? 'single' : 'rotate');
+    // the star goes where the gate screens play from: an ad no longer in the
+    // library is skipped there, so the first one still in it takes the star
+    var inLibrary = function (x) { return !!itemById(x); };
+    var main = list.indexOf(entry.primaryId) !== -1 && inLibrary(entry.primaryId) ? entry.primaryId : (list.filter(inLibrary)[0] || list[0]);
+    var what = slot === 'videos' ? 'videos' : 'pictures';
+    return el('div', { class: 'ad-list' },
+      el('h4', {}, slot === 'videos' ? 'Videos' : 'Pictures'),
+      choice({ id: 'ads-mode-' + slot, label: 'How the ' + what + ' play', options: AD_MODES, value: mode, disabled: !admin, pick: function (v) { adsMode(code, slot, v); } }),
+      el('p', { class: 'hint' }, mode === 'single' ? 'Only the main ad plays, every time the ' + what + ' come round.' : 'Each takes its turn, in this order, starting from the main ad.'),
+      el('ul', { class: 'rows' }, list.map(function (id, k) {
+        var i = itemById(id), n = from + k, name = i ? itemName(i) : 'it', isMain = id === main;
+        return el('li', {}, i ? thumb(i) : null,
+          el('span', { class: 'row-words' },
+            el('b', {}, i ? itemName(i) : 'Not in the library any more', isMain ? el('span', { class: 'main-mark' }, ' ★ Main ad') : null),
+            el('span', {}, i ? itemWords(i) + '. ' + playWords(i) + '.' : 'It does not play.')),
+          admin ? el('span', { class: 'actions' },
+            isMain || !i ? null : button('Make it the main ad', { id: 'ad-main-' + n, 'aria-label': 'Make ' + name + ' the main ad of ' + airlineName(code), on: { click: function () { adsMain(code, slot, id, name); } } }),
+            k > 0 ? button('Up', { id: 'ad-up-' + n, 'aria-label': 'Move ' + name + ' up', on: { click: function () { adsMove(code, slot, id, -1, name); } } }) : null,
+            k < list.length - 1 ? button('Down', { id: 'ad-down-' + n, 'aria-label': 'Move ' + name + ' down', on: { click: function () { adsMove(code, slot, id, 1, name); } } }) : null,
+            button('Take off', { id: 'ad-off-' + n, 'aria-label': 'Take ' + (i ? itemName(i) : 'it') + ' off ' + airlineName(code), on: { click: function () { takeOff(code, id, i); } } }, 'quiet-danger')) : null);
+      })));
+  }
+  function adsMode(code, slot, mode) {
+    var key = code + '/' + slot, what = slot === 'videos' ? 'videos' : 'pictures';
+    state.adModes[key] = mode; draw();
+    // shown while it is saved; what the server kept is shown after, saved or not
+    return adsChange(code, (mode === 'single' ? 'One ad only' : 'Take turns') + ' for the ' + what + ' of ' + airlineName(code) + '. ' + GATE_LATER,
+      function (mine) { mine[slot].mode = mode; },
+      function (ids, l) { return plainObject(l[slot]).mode === mode; })
+      .then(function (ok) { delete state.adModes[key]; draw(); return ok; }, function () { delete state.adModes[key]; draw(); return false; });
+  }
+  function adsMain(code, slot, id, name) {
+    return adsChange(code, '"' + name + '" is the main ad of ' + airlineName(code) + '. ' + GATE_LATER,
+      function (mine) { if (mine[slot].itemIds.indexOf(id) !== -1) mine[slot].primaryId = id; },
+      function (ids, l) { return plainObject(l[slot]).primaryId === id; });
+  }
+  function adsMove(code, slot, id, step, name) {
+    var want = null;
+    return adsChange(code, 'Moved "' + name + '" ' + (step < 0 ? 'up' : 'down') + ' for ' + airlineName(code) + '. ' + GATE_LATER,
+      function (mine) {
+        var l = mine[slot].itemIds, at = l.indexOf(id), to = at + step;
+        if (at !== -1 && to >= 0 && to < l.length) { l[at] = l[to]; l[to] = id; }
+        want = l.slice();
+      },
+      function (ids, l) { return sameThing(plainObject(l[slot]).itemIds, want); });
   }
   /** The ads are one list for every airline, replaced whole: read, change one. */
   function adsChange(code, words, edit, kept, line, after) {
@@ -1961,7 +2086,7 @@
           return { method: 'PUT', path: '/api/media-assignments', body: { airlines: all } };
         });
       },
-      kept: function (a) { var l = plainObject(plainObject(a.config).airlines)[code]; return !!l && kept(adIds(l)); },
+      kept: function (a) { var l = plainObject(plainObject(a.config).airlines)[code]; return !!l && kept(adIds(l), plainObject(l)); },
       done: function (a) { state.ads = fresher(plainObject(a.config.airlines)); }, after: after
     });
   }
@@ -1969,7 +2094,7 @@
     question({
       title: 'Take ' + (item ? '"' + itemName(item) + '"' : 'it') + ' off ' + airlineName(code) + '?', body: 'It stays in the library.', yes: 'Take it off',
       run: function () {
-        adsChange(code, 'Taken off the gate screens of ' + airlineName(code) + '. A gate screen drops it the next time its page opens.',
+        adsChange(code, 'Taken off the gate screens of ' + airlineName(code) + '. They drop it within about 5 minutes.',
           function (mine) { ['videos', 'images'].forEach(function (n) { mine[n].itemIds = mine[n].itemIds.filter(function (x) { return x !== id; }); }); },
           function (ids) { return ids.indexOf(id) === -1; });
       }
@@ -1981,7 +2106,7 @@
     var have = adIds(state.ads.data[code]);
     var panel = openPanel({
       title: 'Add ads for ' + airlineName(code), wide: true, focus: 'ads-words', draw: function () {
-        var items = state.library.data.filter(function (i) { return (i.category || 'ads') === 'ads' && !isPlaylist(i) && have.indexOf(i.id) === -1 && fold(i.label).indexOf(fold(words)) !== -1; });
+        var items = state.library.data.filter(function (i) { return (i.category || 'ads') === 'ads' && have.indexOf(i.id) === -1 && fold(i.label).indexOf(fold(words)) !== -1; });
         var picked = Object.keys(chosen);
         return [
           searchField({ id: 'ads-words', placeholder: 'Find by name', 'aria-label': 'Find an ad by name', value: words }, function (t) { words = t; panel.draw(); }),
@@ -2333,9 +2458,9 @@
     lists: {
       AIRPORTS: AIRPORTS, THEMES: THEMES, FONTS: FONTS, ROW_SIZES: ROW_SIZES, LOGO_SIZES: LOGO_SIZES, WEATHER_ICONS: WEATHER_ICONS, FLOORS: FLOORS, ROW_COLOURS: ROW_COLOURS, AIRLINE_COLUMN: AIRLINE_COLUMN,
       SCREEN_BOARDS: SCREEN_BOARDS, ROLES: ROLES, MEDIA_KINDS: MEDIA_KINDS, UPLOAD_KINDS: UPLOAD_KINDS, LIMITS: LIMITS, SCREEN_CODE: SCREEN_CODE, GATE: GATE,
-      COLOUR_KEYS: COLOUR_KEYS, COLOUR_PARTS: COLOUR_PARTS, AIRLINES: AIRLINES
+      COLOUR_KEYS: COLOUR_KEYS, COLOUR_PARTS: COLOUR_PARTS, AIRLINES: AIRLINES, AD_MODES: AD_MODES, AD_SECONDS: AD_SECONDS
     },
-    words: { savedLine: savedLine, notSavedLine: notSavedLine, outcome: outcome, place: place, dockLists: dockLists, screenProblem: screenProblem, fileProblem: fileProblem, youtubeId: youtubeId, PASSWORD_REFUSED: PASSWORD_REFUSED, USER_NAME: USER_NAME, madePassword: madePassword, NOT_SENT: NOT_SENT },
+    words: { savedLine: savedLine, notSavedLine: notSavedLine, outcome: outcome, place: place, dockLists: dockLists, screenProblem: screenProblem, fileProblem: fileProblem, youtubeId: youtubeId, youtubeRef: youtubeRef, adSeconds: adSeconds, PASSWORD_REFUSED: PASSWORD_REFUSED, USER_NAME: USER_NAME, madePassword: madePassword, NOT_SENT: NOT_SENT },
     colours: { readable: readable, contrast: contrast },
     addresses: { API: API, PICTURES: PICTURES }
   };
