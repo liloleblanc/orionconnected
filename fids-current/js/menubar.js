@@ -450,7 +450,24 @@
     });
     ctrl.appendChild(signIn);
 
-    document.addEventListener('click', function () { closeAll(); });
+    // v24223 — a window the console opens over the page (the Media picker,
+    // the library editor, Pick from Library, the ad framing window) is moved
+    // to the page body, outside the dropdown, so its clicks reached this
+    // closer: ticking a video shut Media, and opening Media again reloaded it
+    // and dropped the picks before Save. Clicks inside such a window
+    // (marked data-mbar-keep) leave the dropdowns as they are.
+    function inKeptWindow(t) {
+      return !!(t && t.closest && t.closest('[data-mbar-keep]'));
+    }
+    function keptWindowOpen() {
+      var all = document.querySelectorAll('[data-mbar-keep]');
+      for (var i = 0; i < all.length; i++) {
+        var w = all[i];
+        if (w.isConnected && getComputedStyle(w).display !== 'none' && w.getClientRects().length) return true;
+      }
+      return false;
+    }
+    document.addEventListener('click', function (e) { if (inKeptWindow(e && e.target)) return; closeAll(); });
 
     // ── auto-hide ───────────────────────────────────────────────────────
     var hz = document.createElement('div'); hz.id = 'mbarHotzone';
@@ -476,7 +493,7 @@
         // never hide while a dropdown, the airport panel, or the sidebar is open
         var apOpen = (function () { var p = document.getElementById('apPanel'); return p && !p.classList.contains('hidden'); })();
         var smOpen = (function () { var m = document.getElementById('overlayMenu'); return m && m.offsetWidth > 0 && getComputedStyle(m).display !== 'none' && m.classList.contains('open'); })();
-        if (document.querySelector('.mbar-group.open') || apOpen || smOpen) { armHide(); return; }
+        if (document.querySelector('.mbar-group.open') || apOpen || smOpen || keptWindowOpen()) { armHide(); return; }
         document.body.classList.add('mbar-hidden');
       }, HIDE_AFTER_MS);
     }

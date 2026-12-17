@@ -113,6 +113,7 @@ function harness(dom, state) {
       if (state.explode) throw new Error('render blew up');
     }
     function _assignFlash(m) { assignMsg = m; }
+    function _assignTouched() {}   // v24223 — marks the lists unsaved
     ${liftFn('_pickerFlash')}
     ${liftFn('_pickerClearFlash')}
     ${liftWindow('mediaPickerClose')}
