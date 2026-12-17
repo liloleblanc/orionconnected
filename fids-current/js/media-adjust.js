@@ -111,6 +111,7 @@
       +   '</div>'
       + '</div>';
 
+    ov.setAttribute('data-mbar-keep', '');   // v24223 — clicks in it keep the menu bar dropdown open
     document.body.appendChild(ov);
 
     var box = ov.querySelector('#maBox');
