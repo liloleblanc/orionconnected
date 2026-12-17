@@ -11,7 +11,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -194,9 +193,9 @@ test('the CSS is keyed on the look, draws no words, moves nothing and needs a bi
     assert.ok(before.lastIndexOf('@media (min-width: 701px)') > before.lastIndexOf('\n}\n'), 'display: block only inside the 701px query');
   }
   // the art files the CSS names, with a cache token
-  const urls = [...block.matchAll(/url\("(\/holidays\/christmas\/[a-z-]+\.svg)\?v=\d+"\)/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(urls)].sort(), ['/holidays/christmas/snowflakes-blue.svg', '/holidays/christmas/snowflakes-ice.svg']);
-  assert.match(block, /\.g8-r1 > \.xs-flakes \{[^}]*snowflakes-blue\.svg/, 'blue flakes on the light gate band');
+  const urls = [...block.matchAll(/url\("(\/holidays\/christmas\/[a-z-]+\.webp)\?v=\d+"\)/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(urls)].sort(), ['/holidays/christmas/snowflakes-blue.webp', '/holidays/christmas/snowflakes-ice.webp']);
+  assert.match(block, /\.g8-r1 > \.xs-flakes \{[^}]*snowflakes-blue\.webp/, 'blue flakes on the light gate band');
 });
 
 // ── the layers, run on a small stand-in page ──────────────────────────────
@@ -378,22 +377,26 @@ test('Thanksgiving keeps its own layers, made for thanksgiving-ca only', () => {
   assert.doesNotMatch(CORE.slice(CORE.indexOf('var _XMAS_LAYERS = ['), CORE.indexOf('];', CORE.indexOf('var _XMAS_LAYERS = ['))), /tg-/);
 });
 
-// ── the art: our own drawing, stand-in for the licensed file ──────────────
+// ── the art: the licensed snowflakes, recoloured ──────────────────────────
 const ART = path.join(ROOT, 'fids-current/holidays/christmas');
-const FILES = ['snowflakes-blue.svg', 'snowflakes-ice.svg'];
+const FILES = ['snowflakes-blue.webp', 'snowflakes-ice.webp'];
 
-test('the snowflakes are small, plain vector art, made by the generator, with their note', () => {
+test('the snowflakes are the licensed file, small WebP pictures, with their note', () => {
   assert.deepEqual(fs.readdirSync(ART).sort(), FILES, 'only the files in use ship');
   for (const f of FILES) {
-    const svg = fs.readFileSync(path.join(ART, f), 'utf8');
-    assert.ok(svg.length < 12000, f + ' stays small (' + svg.length + ' bytes)');
-    assert.doesNotMatch(svg, /<script|<image|<foreignObject|\son[a-z]+=|href="(?!#)/i, f + ' is plain vector art, with links inside itself only');
-    assert.match(svg, /^<svg [^>]*><!-- STAND-IN ART, drawn for the boards by scripts\/holiday\/snowflakes\.js:[^>]*docs\/licenses\/holiday-snowflakes\.md\)\. -->/, f + ' says what it is');
+    const b = fs.readFileSync(path.join(ART, f));
+    assert.ok(b.length < 160000, f + ' stays small (' + b.length + ' bytes)');
+    assert.equal(b.toString('latin1', 0, 4), 'RIFF', f + ' is a WebP file');
+    assert.equal(b.toString('latin1', 8, 12), 'WEBP', f + ' is a WebP file');
+    // a WebP with transparency is the extended form (VP8X) with its alpha flag set
+    assert.equal(b.toString('latin1', 12, 16), 'VP8X', f + ' is the extended WebP form');
+    assert.ok(b[20] & 0x10, f + ' carries transparency');
+    const w = 1 + b.readUIntLE(24, 3), h = 1 + b.readUIntLE(27, 3);
+    assert.equal(w, 1280, f + ' is 1280 wide');
+    assert.ok(h > 250 && h < 420, f + ' keeps the flakes band proportions (' + h + ' high)');
   }
-  // the files are exactly what the generator draws
-  execFileSync(process.execPath, [path.join(ROOT, 'scripts/holiday/snowflakes.js'), '--check'], { stdio: 'pipe' });
   const doc = read('docs/licenses/holiday-snowflakes.md');
   assert.match(doc, /Vecteezy item 51570906/);
+  assert.match(doc, /Vecteezy Pro licence/);
   for (const f of FILES) assert.ok(doc.includes('`' + f + '`'), f + ' is named in the note');
-  assert.match(doc, /our own drawing/i);
 });

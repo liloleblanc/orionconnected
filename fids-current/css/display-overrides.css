@@ -26474,9 +26474,8 @@ html body[data-fids-holiday="thanksgiving-ca"]:not(#_):not(#_):not(#_):not(#_):n
    sits in (_fidsXmasLayers), 24px clear of every word, logo, clock and date,
    and is hidden where it does not fit; boards under 701px wide get no panel
    and no ribbon. The flakes are still, like everything else on the boards.
-   They are our own drawing, stand-in art (holidays/christmas/, drawn by
-   scripts/holiday/snowflakes.js), replaced one-for-one by the licensed file
-   (docs/licenses/holiday-snowflakes.md). */
+   They are licensed artwork, Vecteezy item 51570906, recoloured ice white and
+   winter blue (holidays/christmas/, docs/licenses/holiday-snowflakes.md). */
 @media (min-width: 701px) {
   html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner.fids-banner {
     background: linear-gradient(100deg,
@@ -26493,18 +26492,18 @@ html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):no
 @media (min-width: 701px) {
   html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > .xs-flakes-a, html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > .xs-flakes-b {
     display: block; z-index: 1; opacity: .85;
-    background: url("/holidays/christmas/snowflakes-ice.svg?v=24219") 30% 45% / 640px auto repeat;
+    background: url("/holidays/christmas/snowflakes-ice.webp?v=24219") 30% 45% / 640px auto repeat;
     -webkit-mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); }
   html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > .xs-flakes-b { background-position: 72% 40%; }
   html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > .xs-ribbon { display: block; z-index: 2; left: 0; right: 0; bottom: 0; height: 7px;
     background: linear-gradient(90deg, #9FC4E8, #FFFFFF 35%, #C9DDF0 60%, #7FA9D4); }
   html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > .xs-flakes { display: block; z-index: 1; opacity: .7;
-    background: url("/holidays/christmas/snowflakes-blue.svg?v=24219") 30% 45% / 640px auto repeat;
+    background: url("/holidays/christmas/snowflakes-blue.webp?v=24219") 30% 45% / 640px auto repeat;
     -webkit-mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); }
   html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > .xs-ribbon { display: block; z-index: 0; left: 0; bottom: 27px; height: 7px;
     background: linear-gradient(90deg, #1D4C86, #9FC4E8 45%, #FFFFFF 60%, #5E93C6); }
   html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #baggageView .b5 .b5-band > .xs-flakes { display: block; z-index: 1; opacity: .9;
-    background: url("/holidays/christmas/snowflakes-ice.svg?v=24219") 30% 45% / 512px auto repeat;
+    background: url("/holidays/christmas/snowflakes-ice.webp?v=24219") 30% 45% / 512px auto repeat;
     -webkit-mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); }
   html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #baggageView .b5 .b5-band > .xs-ribbon { display: block; z-index: 2; left: 0; right: 0; bottom: 0; height: 7px;
     background: linear-gradient(90deg, #9FC4E8, #FFFFFF 35%, #C9DDF0 60%, #7FA9D4); }

@@ -30271,8 +30271,8 @@ function _fidsHolidayLayers() {
 }
 try { _ocEvery(_fidsHolidayLayers, 2000); } catch (e) {}
 // v24219 — THE WINTER SNOW LAYERS (christmas-snow only; display-overrides.css,
-// "A HOLIDAY LOOK: CHRISTMAS, WINTER SNOW"). Still snowflakes, drawn for the
-// boards (holidays/christmas/, stand-in art, docs/licenses/holiday-snowflakes.md),
+// "A HOLIDAY LOOK: CHRISTMAS, WINTER SNOW"). Still snowflakes, licensed art
+// (holidays/christmas/, Vecteezy 51570906, docs/licenses/holiday-snowflakes.md),
 // in panels whose edges fade into the band, and an ice ribbon on a band edge:
 // - Silk banner (fids): an ice panel in each free gap, the title to the
 //   airport logo and the logo to the clock; the ice ribbon along the bottom
