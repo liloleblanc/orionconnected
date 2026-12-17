@@ -714,6 +714,8 @@
             var page = doc.board === 'fids' ? 'fids.html' : doc.board === 'bids' ? 'bids.html' : 'gids.html';
             var u = '/' + page + '?ap=' + encodeURIComponent(ap) + '&screen=' + encodeURIComponent(_homeScreen);
             if (doc.gate) u += '&gate=' + encodeURIComponent(doc.gate);
+            // v24231 — and the belt a baggage screen shows (its line in the list)
+            if (doc.belt && doc.board === 'bids') u += '&belt=' + encodeURIComponent(doc.belt);
             try { console.log('[DOCK] ' + ap + ' is back — screen ' + _homeScreen + ' returns to its board'); } catch (e) {}
             location.replace(u);
           }, function () {});

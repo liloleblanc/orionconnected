@@ -231,7 +231,8 @@ test('?mode=arr / ?mode=dep: the board\'s fixed view, and the live path', () => 
   assert.equal(urlView('?ap=YQM&mode=arr'), 'arr');
   assert.equal(urlView('?mode=dep&ap=YHZ'), 'dep');
   for (const q of ['?ap=YQM', '?mode=live', '?mode=demo', '?mode=ARR', '']) assert.equal(urlView(q), '', q);
-  assert.match(CORE, /let viewMode = _fidsUrlView\(\) \|\| 'rotate';/, 'decided where it is declared, before the first render');
+  // v24231: a TV in the Screens list may have its own view; the address still comes first
+  assert.match(CORE, /let viewMode = _fidsUrlView\(\) \|\| _fidsScreenView\(\) \|\| 'rotate';/, 'decided where it is declared, before the first render');
   // fids.html: which flights. Run its two lines with each URL and storage.
   const html = read('fids.html');
   const a = html.indexOf('var _urlView ='), b = html.indexOf('\n', html.indexOf('var startMode =', a));

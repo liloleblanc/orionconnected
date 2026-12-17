@@ -1276,14 +1276,25 @@ function _menuSyncUrl() {
   try { history.replaceState(null, '', _menuScreenUrl().toString()); } catch (e) {}
 }
 
+// v24231 — how this TV is turned when its address does not say: its own
+// choice on its line in the Screens list (fidsScreenChoices), else ''.
+function _menuListedTurn() {
+  try { return (window.fidsScreenChoices && window.fidsScreenChoices.turned()) || ''; } catch (e) { return ''; }
+}
+
 // Orientation is the one control that cannot apply live: ?rot= is read by an
 // inline script in the document HEAD, before layout, because it swaps the
 // reported innerWidth/innerHeight. Changing it means reloading.
 function menuSetOrientation(rot) {
   var u = _menuScreenUrl();
+  var listed = '';
+  try { listed = (window.fidsScreenChoices && window.fidsScreenChoices.stored().turned) || ''; } catch (e) {}
   u.searchParams.delete('rot');
   u.searchParams.delete('orient');
   if (rot === '90' || rot === '270') u.searchParams.set('rot', rot);
+  // v24231 — Auto on a TV turned on its line in the Screens list: the address
+  // says so (rot=0), as the address wins over the list on its page
+  else if (rot !== 'up' && listed) u.searchParams.set('rot', '0');
   // 'Force Upright' is the escape hatch for a screen that IS portrait but
   // whose viewport did not read as one when the page loaded — a rotator
   // iframe, a window opened landscape and moved, a kiosk shell that reports
@@ -1316,8 +1327,48 @@ function menuClearScreenFilters() {
   _syncMenu();
 }
 
+// v24231 — THE COPIED ADDRESS MAKES THE NEXT KIOSK THE SAME AS THIS ONE.
+// The address of the page carries the airport, the filters and a turned
+// screen; the languages, departures or arrivals and the gate or belt on
+// screen stayed in this browser, so the kiosk set up from a copy did not
+// match. They are written out here, in the copy only (written into the
+// address of this page they would hold it to them). The code of a TV in the
+// Screens list is left out: a second TV with that code would follow the line
+// of the first, and a copy is for a kiosk that is not in the list. What the
+// list chose for this TV comes along as words in the address.
+function _menuCopyAddress() {
+  var u = _menuScreenUrl();
+  function set(k, v) { if (v) u.searchParams.set(k, v); else u.searchParams.delete(k); }
+  try {
+    if (/^[A-HJ-NP-Z2-9]{6}$/.test(u.searchParams.get('screen') || '')) u.searchParams.delete('screen');
+    // the languages, in their order (the first is the main one)
+    if (typeof langs !== 'undefined' && Array.isArray(langs) && langs.length) set('langs', langs.join(','));
+    var page = (document.body && document.body.getAttribute('data-page')) || 'fids';
+    if (page === 'fids') {
+      var vm = (typeof viewMode !== 'undefined') ? viewMode : '';
+      var m = u.searchParams.get('mode') || '';
+      if (vm === 'dep' || vm === 'arr') u.searchParams.set('mode', vm);
+      else if (m === 'dep' || m === 'arr') u.searchParams.delete('mode');
+    }
+    var st = (typeof screenType !== 'undefined') ? screenType : '';
+    var sub = (typeof subScreenVal !== 'undefined') ? String(subScreenVal || '') : '';
+    if (page === 'gids' && st === 'gate' && sub) set('gate', sub);
+    if (page === 'bids' && st === 'baggage' && sub && (typeof BIDS_UNASSIGNED === 'undefined' || sub !== BIDS_UNASSIGNED)) {
+      set('belt', sub);
+      u.searchParams.delete('carousel');
+    }
+    // a turned screen the address does not say: from its line in the list
+    if (!u.searchParams.get('rot') && !u.searchParams.get('orient')) {
+      var t = _menuListedTurn();
+      if (t === '90' || t === '270') u.searchParams.set('rot', t);
+      else if (t === 'up') u.searchParams.set('orient', 'portrait');
+    }
+  } catch (e) {}
+  return u;
+}
+
 function menuCopyScreenUrl() {
-  var url = _menuScreenUrl().toString();
+  var url = _menuCopyAddress().toString();
   // v24145 — what goes into the next kiosk is the airport address of this
   // screen, not the address this page happens to be on (an admin signed in
   // on fids.<zone> stays there; the screen it sets up does not).
@@ -1431,7 +1482,8 @@ function _menuFillScreenFilters() {
   var rot = '0';
   try {
     var qp = new URLSearchParams(window.location.search);
-    rot = qp.get('rot') || (qp.get('orient') === 'portrait' ? 'up' : '0');
+    // v24231 — else as the Screens list turned this TV (Auto when neither)
+    rot = qp.get('rot') || (qp.get('orient') === 'portrait' ? 'up' : '') || _menuListedTurn() || '0';
   } catch (e) {}
   ['0', 'up', '90', '270'].forEach(function (r) {
     var b = document.getElementById('menuRot_' + r);
@@ -4599,14 +4651,19 @@ function cuDeleteActivePreset() {
     var host = document.getElementById('cuGidsBlocks');
     if (!host || !window.GIDSBlocks) return;
     var cfg = window.GIDSBlocks.get();
-    var html = '';
+    // v24231 — a paired TV with its own blocks on its line in the Screens
+    // list: they are shown, and changed there (the tick boxes here wait)
+    var listed = typeof window.GIDSBlocks.fromScreen === 'function' && window.GIDSBlocks.fromScreen();
+    var html = listed
+      ? '<div style="font-size:12px;color:#9ca3af;margin-bottom:6px;">This TV is in the Screens list: its gate blocks are set on its line there.</div>'
+      : '';
     cfg.order.forEach(function (name, i) {
       var on = !!cfg.enabled[name];
       html +=
         '<div style="display:flex;align-items:center;gap:8px;padding:7px 10px;margin-bottom:6px;' +
           'background:var(--console-surface,#1f2430);border:1px solid var(--console-border,#374151);border-radius:6px;">' +
           '<label style="display:flex;align-items:center;gap:8px;flex:1;cursor:pointer;font-size:13px;">' +
-            '<input type="checkbox" ' + (on ? 'checked' : '') +
+            '<input type="checkbox" ' + (on ? 'checked' : '') + (listed ? ' disabled' : '') +
               ' style="width:16px;height:16px;cursor:pointer;"' +
               ' onchange="cuToggleGidsBlock(\'' + name + '\')">' +
             '<span>' + (LABELS[name] || name) + '</span>' +
@@ -4622,6 +4679,7 @@ function cuDeleteActivePreset() {
 
   window.cuToggleGidsBlock = function (name) {
     if (!window.GIDSBlocks) return;
+    if (typeof window.GIDSBlocks.fromScreen === 'function' && window.GIDSBlocks.fromScreen()) return;
     var cfg = window.GIDSBlocks.get();
     cfg.enabled[name] = !cfg.enabled[name];
     window.GIDSBlocks.set(cfg);

@@ -38,8 +38,30 @@
     return { order: KNOWN.slice(), enabled: { aircraft: true, media: true, map: true } };
   }
 
-  // Returns a sanitized config. ANY problem → defaults (fail-safe).
+  // v24231 — a TV paired through the Screens list may have its own blocks on
+  // its line there (fidsScreenChoices in host-airport.js). They decide which
+  // blocks show on that TV, over what this browser keeps; the order stays
+  // this browser's. Null when the TV has none.
+  function own() {
+    try {
+      var b = window.fidsScreenChoices && window.fidsScreenChoices.blocks();
+      if (!b) return null;
+      var e = {}, on = 0;
+      KNOWN.forEach(function (k) { e[k] = b[k] !== false; if (e[k]) on++; });
+      return on ? e : null;
+    } catch (e2) { return null; }
+  }
+
+  // Returns a sanitized config: the TV's own blocks when it has them.
   function get() {
+    var cfg = kept();
+    var e = own();
+    if (e) cfg = { order: cfg.order.slice(), enabled: e };
+    return cfg;
+  }
+
+  // Returns a sanitized config. ANY problem → defaults (fail-safe).
+  function kept() {
     try {
       var raw = stored();
       if (!raw) return defaults();
@@ -75,7 +97,7 @@
   function set(cfg) {
     if (!canEdit()) return;
     try {
-      var clean = get.call(null); // start from a sane base
+      var clean = kept(); // start from a sane base (this browser, not the TV list)
       if (cfg && Array.isArray(cfg.order)) clean.order = cfg.order;
       if (cfg && cfg.enabled) clean.enabled = cfg.enabled;
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ order: clean.order, enabled: clean.enabled }));
@@ -107,6 +129,8 @@
     KNOWN: KNOWN.slice(),
     defaults: defaults,
     get: get,
+    /** True when the Screens list decides the blocks of this TV (v24231). */
+    fromScreen: function () { return !!own(); },
     set: set,
     reset: reset,
     assemble: assemble
