@@ -24,7 +24,7 @@
     try { return normalizeCode(new URLSearchParams(search || '').get('airport')); } catch (error) { return ''; }
   }
 
-  // v24233 — ?ap= is how every link names the airport (the boards' own
+  // v24238 — ?ap= is how every link names the airport (the boards' own
   // rule, js/host-airport.js: ?ap= wins on any host). The old staff menu, the
   // settings page and the retired /designer address send people here with
   // it, so the Studio opens for the airport they came from.

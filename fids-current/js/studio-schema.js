@@ -234,7 +234,7 @@
     return baseKey + ':' + airportStorageCode(airport);
   }
 
-  // v24233 — what an older Studio kept in this browser under a site of ours
+  // v24238 — what an older Studio kept in this browser under a site of ours
   // (studio-airports.js strandedLabel: "fids" at fids.orionconnected.com)
   // moves, once, to the airport the Studio opens for, so no design is left
   // where nothing shows it. Its designs and published copies join the

@@ -1523,7 +1523,7 @@
 
   // ── DESIGN ────────────────────────────────────────────────────────────────
   // The Display Studio is a page of the boards site, the one designer since
-  // v24233 (the Template Designer is retired: /designer now lands on the
+  // v24238 (the Template Designer is retired: /designer now lands on the
   // Studio). It opens for the airport chosen here (?ap=, the boards' rule),
   // where an Admin or a Manager of that airport saves and publishes and
   // everyone else looks. Which design a TV plays is chosen on its line under

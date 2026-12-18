@@ -257,7 +257,7 @@ async function homePage(request, url, page, env) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
 
-// v24233 — the retired Template Designer's addresses (fetch, below). A path
+// v24238 — the retired Template Designer's addresses (fetch, below). A path
 // the asset server no longer has, so it reaches this Worker.
 const DESIGNER_PATHS = ['/designer', '/designer/', '/designer.html'];
 function designerRedirect(url) {
@@ -1190,7 +1190,7 @@ export default {
       }
     }
 
-    // ── THE TEMPLATE DESIGNER IS RETIRED (v24233) ──────────────────────
+    // ── THE TEMPLATE DESIGNER IS RETIRED (v24238) ──────────────────────
     // designer.html is gone: the Display Studio is the one designer. An old
     // bookmark of /designer (with or without .html, or a trailing slash)
     // lands on the Studio, with what it asked kept (?ap= names the airport;

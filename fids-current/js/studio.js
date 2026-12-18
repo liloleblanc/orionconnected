@@ -25,7 +25,7 @@
     { id: 'ramp-baggage', family: 'baggage', name: 'Ramp Baggage Ops', description: 'Unload milestones, transfers, priority bags and system health.', format: 'Ultrawide', accent: '#24c9a0' },
     { id: 'emergency-override', family: 'fids', name: 'Emergency Override', description: 'Responsive protected takeover for every display family.', format: 'All formats', accent: '#f9c20b' }
   ];
-  // v24233 — the airport this browser last showed on a board, for a site of
+  // v24238 — the airport this browser last showed on a board, for a site of
   // ours whose address names none (studio-airports.js resolve)
   function rememberedAirport() {
     try { return sessionStorage.getItem('fids_airport') || localStorage.getItem('fids_airport') || ''; } catch (error) { return ''; }
@@ -127,7 +127,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24233';
+      names.src = '../js/shared-names.js?v=24238';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -135,7 +135,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24233';
+      script.src = '../js/feed-router.js?v=24238';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -380,7 +380,7 @@
     let shown = now;
     try { if (window.BoardStrings) shown = window.BoardStrings.clockNow(now, timezone); } catch (e) {}
     let time, date, minutes, time24 = '';
-    // v24233 — the 24-hour form, for a clock block set to 24 hours
+    // v24238 — the 24-hour form, for a clock block set to 24 hours
     try { time24 = shown.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: timezone }).replace(/^24:/, '00:'); } catch (error) {}
     try {
       time = shown.toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit', timeZone: timezone });
@@ -635,7 +635,7 @@
         '<div class="inspector-actions" style="margin-top:9px"><button data-action="edit-flights" type="button">✈ Edit the flight list</button></div>';
     }
     if (type === 'advertisement') {
-      // v24233 — pictures shown in turn (the retired Template Designer's
+      // v24238 — pictures shown in turn (the retired Template Designer's
       // rotating ad), from the asset or media library, never pasted in
       const pictures = Render.adPictures(module.props);
       const thumbs = pictures.length ? pictures.map(function (src, index) {
@@ -694,7 +694,7 @@
       return '<div class="field"><label>Asset</label><input data-prop="src" value="' + escapeHTML(module.props.src || '') + '" placeholder="Pick from the library →"></div>' +
         '<div class="inspector-actions" style="margin-top:9px"><button data-action="pick-image" type="button">🖼 Choose from asset library</button></div>' +
         '<div class="field" style="margin-top:9px"><label>Fit</label><select data-prop="fit"><option value=""' + (!module.props.fit ? ' selected' : '') + '>Contain</option><option value="cover"' + (module.props.fit === 'cover' ? ' selected' : '') + '>Cover</option></select></div>' +
-        // v24233 — as the box block has them
+        // v24238 — as the box block has them
         '<div class="field-grid" style="margin-top:9px"><div class="field"><label>Corner radius</label><input data-prop="radius" type="number" min="0" max="20" step="0.5" value="' + (Number(module.props.radius) || 0) + '"></div>' +
         '<div class="field"><label>Opacity %</label><input data-prop="opacity" type="number" min="5" max="100" value="' + (Number(module.props.opacity) || 100) + '"></div></div>';
     }
@@ -702,13 +702,13 @@
       return '<div class="field-grid"><div class="field"><label>Size</label><input data-prop="size" type="number" min="1" max="12" step="0.2" value="' + (Number(module.props.size) || 3.2) + '"></div>' +
         '<div class="field"><label>Colour</label><input data-prop="color" type="color" value="' + escapeHTML(/^#/.test(module.props.color || '') ? module.props.color : '#ffffff') + '"></div></div>' +
         '<div class="switch-row"><span>Show the date</span>' + switchHTML('clock-date', module.props.showDate !== false) + '</div>' +
-        // v24233 — otherwise the language on screen decides (5:35pm, 17:35)
+        // v24238 — otherwise the language on screen decides (5:35pm, 17:35)
         '<div class="switch-row"><span>24-hour clock in every language</span>' + switchHTML('clock-24', module.props.clock24 === true) + '</div>';
     }
     return '';
   }
 
-  // v24233 — THE CANVAS BACKGROUND (studio-render.js backdropHTML): a colour
+  // v24238 — THE CANVAS BACKGROUND (studio-render.js backdropHTML): a colour
   // and a picture from the libraries, under every module
   function canvasFields() {
     const canvas = documentModel.canvas || {};
@@ -743,7 +743,7 @@
         '<div class="field"><label>Y</label><input data-layout="y" inputmode="numeric" value="' + pxFromPercent(layout.y, 'y') + ' px"></div>' +
         '<div class="field"><label>Width</label><input data-layout="w" inputmode="numeric" value="' + pxFromPercent(layout.w, 'x') + ' px"></div>' +
         '<div class="field"><label>Height</label><input data-layout="h" inputmode="numeric" value="' + pxFromPercent(layout.h, 'y') + ' px"></div></div>' +
-        // v24233 — align on the canvas (the retired Template Designer's six)
+        // v24238 — align on the canvas (the retired Template Designer's six)
         '<div class="field" style="margin-top:9px"><label>Align on the canvas</label><div class="col-toggles">' +
         [['left', '⇤ Left'], ['center', '↔ Centre'], ['right', 'Right ⇥'], ['top', '⤒ Top'], ['middle', '↕ Middle'], ['bottom', 'Bottom ⤓']].map(function (item) {
           return '<button type="button" class="col-chip" data-align="' + item[0] + '">' + item[1] + '</button>';
@@ -1151,7 +1151,7 @@
   const pointerState = { mode: null, moduleId: null, handle: '', startX: 0, startY: 0, origin: null, moved: false };
   const doublePress = { id: null, time: 0, x: 0, y: 0 };
 
-  // v24233 — THE SNAP STEP is chosen in the bottom bar (the retired
+  // v24238 — THE SNAP STEP is chosen in the bottom bar (the retired
   // Template Designer offered off, 5, 10, 20 and 50 px); 0.5 % is the
   // Studio's own. Kept in this browser: it is the editor's, not the design's.
   const SNAP_KEY = 'orion_studio_snap:v1';
@@ -1167,7 +1167,7 @@
     return Math.round(Math.round(value / step) * step * 100) / 100;
   }
 
-  // v24233 — ALIGNMENT GUIDES while a module is dragged: its left, centre or
+  // v24238 — ALIGNMENT GUIDES while a module is dragged: its left, centre or
   // right (top, middle or bottom) within GUIDE_PULL of the canvas centre or
   // edge, or of another module's edge or centre, goes there, and a line
   // shows where. Only on the canvas being edited; nothing is saved of them.
@@ -1209,7 +1209,7 @@
     });
   }
 
-  // v24233 — where the six align buttons put a module on the canvas (the
+  // v24238 — where the six align buttons put a module on the canvas (the
   // safe area, when kept, is applied after: clampLayout)
   function alignedLayout(layout, where) {
     const next = Object.assign({}, layout);
@@ -2454,7 +2454,7 @@
     renderCanvas();
     renderScenes();
   }, 30000);
-  // v24233 — a table's next page or an ad's next picture, as on the TV,
+  // v24238 — a table's next page or an ad's next picture, as on the TV,
   // drawn when it changes (Render.turnOf), not on every tick
   let turnsShown = '';
   setInterval(function () {

@@ -139,7 +139,7 @@
       'date': context.clock.date,
       'language': String(context.language || 'en').toUpperCase(),
       'flight.flight': departure[0],
-      // v24233 — the airline's name as the boards print it (never its bare
+      // v24238 — the airline's name as the boards print it (never its bare
       // code: blank when the boards have no name for it), and the gate: the
       // TV's own on a gate screen, else the next departure's. Two of the
       // retired Template Designer's placeholders, kept.
@@ -307,7 +307,7 @@
     return '<div class="fx-table' + surfaceClass(module) + '">' + header + body + pager + editPill + '</div>';
   }
 
-  // v24233 — an ad's pictures, from the asset or media library, shown in
+  // v24238 — an ad's pictures, from the asset or media library, shown in
   // turn (the retired Template Designer's rotating ad): which one is on
   // screen follows the clock, as the table's pages do, so the editor, the
   // player and every TV playing the design show the same picture.
@@ -331,7 +331,7 @@
   }
   function tablePageSeconds(props) { return Math.min(60, Math.max(3, Number(props && props.pageSeconds) || 8)); }
 
-  // v24233 — the page of a table or the picture of an ad on screen now, ''
+  // v24238 — the page of a table or the picture of an ad on screen now, ''
   // for a module that does not turn: the player and the editor draw again
   // when this changes, not on every tick of their clock.
   function turnOf(module, context) {
@@ -512,7 +512,7 @@
     // the hint is the editor's; a screen shows nothing where no picture is
     if (!props.src) return context && context.editing ? '<div class="mod-placeholder">Image — choose from the asset library</div>' : '';
     const fit = props.fit === 'cover' ? 'cover' : 'contain';
-    // v24233 — corner radius and opacity, as the box block has (the retired
+    // v24238 — corner radius and opacity, as the box block has (the retired
     // Template Designer's picture had both)
     const radius = safeNumber(props.radius, 0, 20, 0);
     const opacity = safeNumber(props.opacity, 5, 100, 100);
@@ -525,7 +525,7 @@
     const props = module.props;
     const size = safeNumber(props.size, 1, 12, 3.2);
     const date = props.showDate === false ? '' : '<small>' + escapeHTML(context.clock.date) + '</small>';
-    // v24233 — a 24-hour clock on any language when staff choose it (the
+    // v24238 — a 24-hour clock on any language when staff choose it (the
     // retired Template Designer's 12/24 choice); otherwise the language on
     // screen decides, as on the boards (5:35pm in English, 17:35 in the rest)
     const time = props.clock24 === true && context.clock.time24 ? context.clock.time24 : context.clock.time;
@@ -682,7 +682,7 @@
       escapeHTML(context.airport.name || context.airport.iata) + '</p></div></div>';
   }
 
-  // v24233 — THE CANVAS BACKGROUND: a colour and a picture under every
+  // v24238 — THE CANVAS BACKGROUND: a colour and a picture under every
   // module (the retired Template Designer's background, with its cover,
   // contain, centre and tile). Nothing is drawn when neither is set, so a
   // design made before keeps the look of the page it plays on.

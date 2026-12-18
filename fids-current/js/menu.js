@@ -49,7 +49,7 @@
   }
 })();
 
-// v24233 — THE DISPLAY STUDIO, the one designer. The Template Designer
+// v24238 — THE DISPLAY STUDIO, the one designer. The Template Designer
 // (designer.html), its board side (template-renderer.js) and its screen copy
 // (screen-capture.js) are retired: Customize carries one link, which opens
 // the Studio for the airport this board shows. Its ?ap= is written when the

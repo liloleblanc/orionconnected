@@ -564,7 +564,7 @@ test('the Moncton push merge keys on the flight AND its day, and carries the whe
   assert.equal(tomorrow._pushDepUp, undefined);
 });
 
-// v24233 — the Template Designer's Flight Map (designer.js, template-renderer.js)
+// v24238 — the Template Designer's Flight Map (designer.js, template-renderer.js)
 // read the gate map's route record and drew its aeroplane only when the gate
 // map had one. It is retired; the gate map still publishes the record, with
 // its plane flag, for its own reader in fids-core.js.

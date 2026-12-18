@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// v24233 — THE TEMPLATE DESIGNER IS RETIRED: THE DISPLAY STUDIO IS THE ONE
+// v24238 — THE TEMPLATE DESIGNER IS RETIRED: THE DISPLAY STUDIO IS THE ONE
 // DESIGNER.
 //
 //   the address  /designer (and /designer.html, /designer/) lands on the
@@ -335,7 +335,7 @@ test('an ad: its pictures in turn, by the clock, with the words typed for them',
   assert.match(STUDIO, /const turns = modules\.map\(function \(module\) \{ return Render\.turnOf\(module, context\); \}\)\.join\('\|'\);/);
 });
 
-// ═══ REVIEW FIXES (v24233) ═══════════════════════════════════════════════
+// ═══ REVIEW FIXES (v24238) ═══════════════════════════════════════════════
 
 test('the player and the editor draw again only when a page or a picture changes, in the state on screen', () => {
   const ad = (props, enabled) => ({ id: 'a', type: 'advertisement', enabled: enabled !== false, props: props });

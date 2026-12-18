@@ -907,7 +907,7 @@ body:not(.sidebar-open) #fidsBoard {
 .dx-block-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .dx-block-btn.dx-eye-on { color: var(--console-accent); border-color: var(--console-accent-bg); }
 
-/* ── Display Studio card (Customize → Open the Display Studio, v24233) ── */
+/* ── Display Studio card (Customize → Open the Display Studio, v24238) ── */
 .studio-menu-card {
   display: flex;
   align-items: center;

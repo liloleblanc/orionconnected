@@ -892,7 +892,7 @@ test('a new role or new airports while signed in leave a folded menu bar folded'
   assert.equal(body.classList.contains('mbar-hidden'), true, 'the bar stays folded');
 });
 
-// F8 — a Designer template replaced the whole board. v24233: the Template
+// F8 — a Designer template replaced the whole board. v24238: the Template
 // Designer is retired, and no board reads a template kept in a browser any
 // more, signed for or not (tests/retire-template-designer.test.js).
 test('a Designer template kept in a browser replaces no board, signed for or not', () => {

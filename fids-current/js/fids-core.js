@@ -789,7 +789,7 @@ function _fidsSignedInRepaint(on) {
 // The menu kept some settings in this browser only: the ticker text, the gate
 // blocks, middle-screen media, the logo overrides, the media host, the custom
 // backgrounds, the Day and night schedule, a Designer template (retired in
-// v24233: no board reads one any more, see below). Until v24200
+// v24238: no board reads one any more, see below). Until v24200
 // anyone could set them, and they came back on every load. A setting kept
 // here now applies on a signed-out screen only when an editor (admin or
 // operator, fidsCanEdit) saved it while signed in: fidsDeviceMark records the
@@ -42517,7 +42517,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24233';
+var FIDS_BUILD_TAG = 'v24238';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -47998,7 +47998,7 @@ function _fidsShownRow(f, nowMs, iata) {
   var fin = _gateFinalCallTs(f, bt.boardTs, iata);
   return Object.assign({}, f, { status: (fin && now >= fin) ? 'final' : 'boarding', _stInferred: true, _stExplicit: false, _schedBoarding: true });
 }
-// v24233 — THE TEMPLATE DESIGNER IS RETIRED. Its board side
+// v24238 — THE TEMPLATE DESIGNER IS RETIRED. Its board side
 // (template-renderer.js) is gone with it, and with that window.fidsShownRow,
 // the row as shown that only it read. A board no longer reads a template kept
 // in this browser (fids_templates, fids_template_assigned:fids|gids|bids), so

@@ -1619,7 +1619,7 @@ test('this page ships in a workflow of its own, by hand only, and the boards\' d
   assert.match(HTML, /<title>Settings<\/title>/); assert.match(HTML, /src="settings\.js"/);
 });
 
-// v24233 — one tool: the Template Designer is retired (/designer lands on
+// v24238 — one tool: the Template Designer is retired (/designer lands on
 // the Studio), and the Studio opens for the airport chosen here
 test('Design links the Display Studio alone, for the airport, for every role, in a new tab', async () => {
   for (const who of [undefined, 'desk', 'lobby']) {

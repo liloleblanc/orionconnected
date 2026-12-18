@@ -40,7 +40,7 @@ test('the three maps that used it draw the OpenStreetMap map from our own addres
   const hero = core.slice(at, core.indexOf('\n}\n', at));
   assert.match(hero, /L\.tileLayer\('\/tiles\/osm\/\{z\}\/\{x\}\/\{y\}\.png'/);
   assert.doesNotMatch(hero, /maptiles/);
-  // the Template Designer's Flight Map read them too, until v24233 retired it
+  // the Template Designer's Flight Map read them too, until v24238 retired it
   for (const f of ['fids-current/js/designer.js', 'fids-current/js/template-renderer.js']) {
     assert.equal(fs.existsSync(path.join(__dirname, '..', f)), false, f);
   }

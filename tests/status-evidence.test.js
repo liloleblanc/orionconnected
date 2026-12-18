@@ -1316,7 +1316,7 @@ test('(D) the schedule boarding is marked clock-made, and the maps, the hold and
   assert.equal(r._doorSaid, undefined);
   // Only the departures board's row builder asks for the shown row; the map,
   // the pick, the hold and the row placement read data.dep as it is.
-  // (v24233: the templates' window.fidsShownRow went with the Template Designer)
+  // (v24238: the templates' window.fidsShownRow went with the Template Designer)
   assert.equal((CORE.match(/_fidsShownRow\(/g) || []).length, 2, 'the definition and render()');
   assert.doesNotMatch(CORE, /window\.fidsShownRow =/);
   const rs = CORE.lastIndexOf('function render() {');
@@ -2016,7 +2016,7 @@ test('(D) the phone-width gate says what the TV gate and the departures board sa
   assert.match(mob, /window\._gatePaintedDoor = \{ k: _gateRowKey\(currentFlight\), w: _mDoor \};/);
   assert.match(CORE, /if \(_isMobileGate\) \{\s*gView\.innerHTML = renderMobileGateHtml\(/);
   // The Designer templates read the departures board's own row here too,
-  // until v24233, when the Template Designer and its board side were retired.
+  // until v24238, when the Template Designer and its board side were retired.
   assert.ok(!fs.existsSync(path.join(root, 'fids-current', 'js', 'template-renderer.js')));
   for (const page of ['fids.html', 'gids.html', 'bids.html']) {
     assert.doesNotMatch(fs.readFileSync(path.join(root, 'fids-current', page), 'utf8'), /template-renderer\.js/, page);

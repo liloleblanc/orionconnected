@@ -1901,7 +1901,7 @@ const STUDIO_PROP_RULES = {
   size: { min: 0.6, max: 12 }, weight: { min: 300, max: 900 }, opacity: { min: 5, max: 100 },
   radius: { min: 0, max: 20 }, skew: { min: -45, max: 45 }, maxRows: { min: 3, max: 12 },
   pageSeconds: { min: 3, max: 60 },
-  // v24233 — what the Studio took over from the retired Template Designer:
+  // v24238 — what the Studio took over from the retired Template Designer:
   // an ad's pictures shown in turn and the seconds each, a 24-hour clock
   seconds: { min: 3, max: 120 }, images: { pictures: 8 }, clock24: { yes: true },
   align: { one: ["", "left", "center", "right"] }, fit: { one: ["", "contain", "cover"] },
@@ -2063,7 +2063,7 @@ function studioCleanDocument(raw, ap, id) {
   const airport = { id: ap.toLowerCase(), iata: ap, name: studioText(a.name, 120, "The airport name"), timezone: tz, siteHost: host };
   const c = raw.canvas && typeof raw.canvas === "object" ? raw.canvas : {};
   const canvas = { width: Math.round(studioNum(c.width, 640, 3840, 1920)), height: Math.round(studioNum(c.height, 360, 2160, 1080)), safeArea: c.safeArea !== false };
-  // v24233 — the canvas background (the retired Template Designer's): a
+  // v24238 — the canvas background (the retired Template Designer's): a
   // colour and a picture from the libraries, each only when set
   const canvasColour = studioColour(c.background, "The background colour", "");
   const canvasPicture = studioPicture(c.backgroundImage, "The background picture");

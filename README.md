@@ -10,7 +10,7 @@ site is [fids.orionconnected.com](https://fids.orionconnected.com).
 | FIDS | `fids-current/fids.html` | Departures and arrivals board |
 | GIDS | `fids-current/gids.html` | Gate-specific flight display |
 | BIDS | `fids-current/bids.html` | Baggage carousel display |
-| Airport Display Studio | `fids-current/studio/index.html` | The one designer, for FIDS, GIDS, BIDS, Check-in, and Baggage Ops — drag-and-resize modules, live data tokens, states, undo/redo; designs are saved for the airport and a TV plays the one its Screens line names (`studio/player.html`). The older Template Designer was retired in v24233: `/designer` lands here |
+| Airport Display Studio | `fids-current/studio/index.html` | The one designer, for FIDS, GIDS, BIDS, Check-in, and Baggage Ops — drag-and-resize modules, live data tokens, states, undo/redo; designs are saved for the airport and a TV plays the one its Screens line names (`studio/player.html`). The older Template Designer was retired in v24238: `/designer` lands here |
 | Companion | `fids-current/app.html` | Phone-friendly passenger view |
 | Rotator | `fids-current/rotate.html` | Unattended multi-screen rotation |
 
@@ -110,7 +110,7 @@ What a signed-out screen shows:
 - settings kept in that browser (ticker text, gate blocks, middle-screen
   media, logo overrides, the media host, custom backgrounds, the Day and night
   schedule) only when an operator or admin saved them while signed in (a
-  Designer template kept in a browser is read by nothing since v24233);
+  Designer template kept in a browser is read by nothing since v24238);
 - gate overrides and added flights saved by an operator or admin, for the
   departure they were saved for, until 12 hours after its time.
 

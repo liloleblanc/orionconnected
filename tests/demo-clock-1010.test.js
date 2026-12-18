@@ -193,7 +193,7 @@ test('every clock on the boards goes through clockNow; the dates and rows keep t
   assert.doesNotMatch(extract(CORE, '_ocClockDate'), /clockNow/);
   // the other pages' clocks
   assert.match(read('js/fids-v2.js'), /BoardStrings\.boardTime\(BoardStrings\.clockNow\(new Date\(\)\)\)/);
-  // (a Designer template had a clock here too, until v24233 retired it)
+  // (a Designer template had a clock here too, until v24238 retired it)
   assert.equal(fs.existsSync(path.join(ROOT, 'js', 'template-renderer.js')), false);
   const player = read('js/studio-player.js');
   assert.match(player, /const shown = BoardStrings\.clockNow\(now, timezone\);/);
@@ -207,9 +207,9 @@ test('the Studio is a preview: its clock reads 10:10', () => {
   assert.match(studio, /window\.BoardStrings\.setDemoClock\(true\)/);
   assert.match(studio, /time = shown\.toLocaleTimeString\('en-CA', \{ hour: 'numeric', minute: '2-digit', timeZone: timezone \}\);/);
   assert.match(studio, /minutes = Number\(parts\[0\]\) \* 60 \+ Number\(parts\[1\]\);/, 'the scene rules keep the real minutes');
-  // v24233 — the 24-hour form a clock block may choose reads the same 10:10
+  // v24238 — the 24-hour form a clock block may choose reads the same 10:10
   assert.match(studio, /time24 = shown\.toLocaleTimeString\('en-GB'/);
-  // the Designer's page held the convention itself, until v24233 retired it
+  // the Designer's page held the convention itself, until v24238 retired it
   assert.equal(fs.existsSync(path.join(ROOT, 'js', 'designer.js')), false);
 });
 

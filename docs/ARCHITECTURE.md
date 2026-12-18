@@ -43,7 +43,7 @@ Display browser
 - `fids.html`, `gids.html`, and `bids.html` load the shared display engine.
 - `studio/index.html` is the Display Studio, the one designer; `studio/player.html`
   plays a published design on a TV. The Template Designer (`designer.html`) was
-  retired in v24233 and `/designer` redirects to the Studio (`worker-entry.js`).
+  retired in v24238 and `/designer` redirects to the Studio (`worker-entry.js`).
 - `menu.html` is the shared operator menu markup.
 - `rotate.html` keeps unattended streaming displays rotating without cutting
   media mid-playback.

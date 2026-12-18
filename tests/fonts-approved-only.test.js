@@ -83,7 +83,7 @@ test('the font tables offer only served families', () => {
     assert.doesNotMatch(menu, key, `menu.js still offers '${k}'`);
   }
   // the Template Designer offered a font per element from the same list; it
-  // is retired since v24233 (the Studio draws in the boards' own fonts)
+  // is retired since v24238 (the Studio draws in the boards' own fonts)
   assert.equal(fs.existsSync(path.join(__dirname, '..', 'fids-current', 'js', 'designer.js')), false);
 });
 

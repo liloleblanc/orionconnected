@@ -257,7 +257,7 @@ test('a file of ours that does not load: asked once more, then the monogram or t
 
 test('no line of code names a host that serves airline logos', () => {
   const HOSTS = /img\.wway\.io|wway\.io\/pics|pics\.avs\.io|avs\.io\/|gstatic\.com\/flights|airline_logos|logo\.clearbit\.com|content\.airhex\.com|images\.kiwi\.com\/airlines|daisycon\.io\/images\/airline/i;
-  // (v24233: the Template Designer, designer.html and its two scripts, is retired)
+  // (v24238: the Template Designer, designer.html and its two scripts, is retired)
   const files = ['js/fids-core.js', 'js/shared-names.js', 'js/menu.js', 'js/boarding-sequence.js', 'js/feed-router.js', 'js/traffic.js',
     'app.html', 'fids.html', 'gids.html', 'bids.html', 'traffic.html', 'screen.html', 'rotate.html', 'menu.html', 'data/airline-colors.js'];
   const found = [];
@@ -285,7 +285,7 @@ test('no line of code names a host that serves airline logos', () => {
   const shared = [...Object.values(win.FIDS_SHARED_TILE), ...Object.values(win.FIDS_SHARED_EMBLEM), ...Object.values(win.FIDS_SHARED_WORDMARK).flat()];
   assert.ok(shared.length > 380, shared.length + ' addresses in the app copies');
   for (const u of shared) assert.equal(outside(u), false, u);
-  // the Template Designer's two resolvers (designer.js, template-renderer.js) went with it in v24233
+  // the Template Designer's two resolvers (designer.js, template-renderer.js) went with it in v24238
   for (const rel of ['js/template-renderer.js', 'js/designer.js']) assert.equal(fs.existsSync(path.join(FC, rel)), false, rel);
 });
 
@@ -372,7 +372,7 @@ const NOT_LOGO_HOSTS = {
   // fonts and script libraries
   'fonts.googleapis.com': { why: 'the fonts of the boards', at: ['', '/css2?'] },
   'fonts.gstatic.com': { why: 'the font files those fonts load', at: [''] },
-  // (v24233: the map library and its arcs, which only the retired Template Designer loaded from
+  // (v24238: the map library and its arcs, which only the retired Template Designer loaded from
   // cdnjs and unpkg, left with it)
   'cdnjs.cloudflare.com': { why: 'a script library: the QR code of the boards', at: ['/ajax/libs/qrcodejs/'], script: true },
   // photographs of cities, behind a card

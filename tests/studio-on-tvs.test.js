@@ -944,7 +944,7 @@ test('the Studio saves for the airport, offers a design only in this browser onc
   assert.deepEqual(old.scenes[0].overrides.m1.props.text, { fr: 'Retard' });
 });
 
-// v24233 — the Template Designer was left as it was here; it is retired
+// v24238 — the Template Designer was left as it was here; it is retired
 // since (tests/retire-template-designer.test.js)
 test('the Template Designer is retired: the settings page links the Studio alone', () => {
   assert.ok(!fs.existsSync(path.join(ROOT, 'fids-current', 'designer.html')));
@@ -1276,7 +1276,7 @@ test('the Studio weighs its draft against the airport copy by the server time, n
   assert.match(lift(STUDIO, 'cloudPublish'), /markSynced\(model, answer\.data\.updatedAt\);/);
   assert.match(WORKER, /updatedAt: index\.docs\[id\]\.updatedAt, missing: studioMissingWords\(doc\)/, 'the server says the time of the copy it keeps');
   // nothing of the Studio is left unreachable: the conversion to a Template Designer template went with its button
-  // (and the Template Designer itself is retired since v24233)
+  // (and the Template Designer itself is retired since v24238)
   assert.ok(!fs.existsSync(path.join(ROOT, 'fids-current', 'js', 'studio-compat.js')));
   assert.doesNotMatch(STUDIO_PAGE, /studio-compat/);
 });

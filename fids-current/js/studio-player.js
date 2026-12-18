@@ -130,7 +130,7 @@
     // scene rules' minutes stay real.
     const shown = BoardStrings.clockNow(now, timezone);
     let time, date, minutes, time24 = '';
-    // v24233 — the 24-hour form, for a clock block set to 24 hours
+    // v24238 — the 24-hour form, for a clock block set to 24 hours
     try { time24 = BoardStrings.time(shown, lang, timezone, { clock24: true }); } catch (error) {}
     try {
       time = BoardStrings.time(shown, lang, timezone);
@@ -199,7 +199,7 @@
     return { canvas: 'PREVIEW', label: 'Preview data', fallback: false };
   }
 
-  // v24233 — the page of each table and the picture of each ad as last
+  // v24238 — the page of each table and the picture of each ad as last
   // drawn, in the state then on screen (Render.turnOf): the clock below draws
   // again only when one of them changes
   let sceneDrawn = 'default';
@@ -285,7 +285,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24233';
+      names.src = '../js/shared-names.js?v=24238';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -293,7 +293,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24233';
+      script.src = '../js/feed-router.js?v=24238';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
