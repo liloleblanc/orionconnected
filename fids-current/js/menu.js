@@ -3490,6 +3490,16 @@ window.FIDS_CUSTOMIZE = {
 // this list with their controls (the settings page sets the first three), so
 // the note never offers to publish what this menu no longer sends.
 var _CU_VISITOR_LOOK = ['theme', 'customColors', 'font', 'logoPosition', 'wxIcons'];
+// v24236 — only the approved fonts: the keys the font picker offers, which
+// are the keys the worker accepts (BULK_FONT_KEYS). A font this browser kept
+// from an upload (custom:Name) is neither sent to the airport (the worker
+// would refuse the whole save) nor named as a difference. With no picker on
+// the page, nothing is dropped.
+function _cuFontOffered(k) {
+  var sel = document.getElementById('cuFontSelect');
+  if (!sel || !sel.options) return true;
+  return Array.prototype.some.call(sel.options, function (o) { return o.value === k; });
+}
 // v24236 — the media host, its layout and the airline logos of one browser
 // left this list with Media source and the airline logo override: nothing
 // reads them any more, so the note never names a setting that shows nowhere.
@@ -3515,6 +3525,7 @@ function _cuVisitorDiff(code) {
     _CU_VISITOR_LOOK.forEach(function (k) {
       var v = dev[k];
       if (v === undefined || v === null || v === '') return;
+      if (k === 'font' && !_cuFontOffered(v)) return;
       if (JSON.stringify(v) !== JSON.stringify(cloud ? cloud[k] : undefined)) out.look.push(k);
     });
     // A schedule in the Customize copy that a signed-out screen does not follow.
@@ -3555,7 +3566,11 @@ function cuPublishLook() {
   if (!_menuMayPublish(_acCurrentCode())) { _cuSyncNote('notAdmin'); return; }
   var dev = _cuLoad() || {};
   var send = {};
-  Object.keys(dev).forEach(function (k) { if (k !== 'savedAt' && k !== 'dayNight') send[k] = dev[k]; });
+  Object.keys(dev).forEach(function (k) {
+    if (k === 'savedAt' || k === 'dayNight') return;
+    if (k === 'font' && !_cuFontOffered(dev[k])) return;
+    send[k] = dev[k];
+  });
   if (!Object.keys(send).length) return;
   _cuCloudPush(_acCurrentCode(), send);
   // the note follows once the airport config has been read again (10 s poll)

@@ -307,6 +307,37 @@ test('the uploaded fonts are gone from the menu: their group, the upload form, D
   assert.deepEqual(keys.slice().sort(), APPROVED.slice().sort(), 'the font table of the menu is the approved keys');
 });
 
+test('a font this browser kept from an upload is never sent to the airport, nor named as a difference', () => {
+  const store = { fids_customize_YQM: JSON.stringify({ theme: 'mist', font: 'custom:Frutiger LT', savedAt: 5 }) };
+  const pushed = [];
+  const picker = { options: [{ value: '' }, { value: 'bricolage' }, { value: 'ac-nord-display-bold' }] };
+  const ctx = {
+    document: { getElementById: (id) => (id === 'cuFontSelect' ? picker : null) },
+    localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem() {}, key: () => null, length: 0 },
+    JSON, Object, Array,
+    getAirportConfig: () => ({ theme: 'teal', font: 'ac-nord-display-bold' }),
+    _acGetToken: () => 'x', _menuMayPublish: () => true, _acCurrentCode: () => 'YQM', _cuSyncNote() {},
+    _cuLoad: () => JSON.parse(store.fids_customize_YQM), _cuCloudPush: (c, prefs) => pushed.push(prefs), _cuPaintVisitorNote() {},
+    setTimeout: () => 0
+  };
+  vm.createContext(ctx);
+  vm.runInContext(/var _CU_VISITOR_LOOK = \[[^\]]*\];/.exec(MENU)[0] + lift(MENU, '_cuFontOffered') + lift(MENU, '_cuDeviceKeys')
+    + lift(MENU, '_cuVisitorDiff') + lift(MENU, 'cuPublishLook') + ';this.diff = _cuVisitorDiff; this.publish = cuPublishLook;', ctx);
+  assert.deepEqual(Array.from(ctx.diff('YQM').look), ['theme'], 'the uploaded font is not a difference');
+  ctx.publish();
+  assert.deepEqual(JSON.parse(JSON.stringify(pushed)), [{ theme: 'mist' }], 'and is not sent: the worker would refuse the whole save');
+  // an approved font, and Default, still go
+  store.fids_customize_YQM = JSON.stringify({ font: 'bricolage', savedAt: 6 });
+  assert.deepEqual(Array.from(ctx.diff('YQM').look), ['font']);
+  ctx.publish();
+  assert.deepEqual(JSON.parse(JSON.stringify(pushed[1])), { font: 'bricolage' });
+  store.fids_customize_YQM = JSON.stringify({ font: '', savedAt: 7 });
+  ctx.publish();
+  assert.deepEqual(JSON.parse(JSON.stringify(pushed[2])), { font: '' });
+  // a save from the form sends a font only when one is picked: the picker holds only approved keys
+  assert.match(lift(MENU, '_cuReadForm'), /if \(fontSel && fontSel\.value\) p\.font = fontSel\.value;/);
+});
+
 // The font block of applyAirportConfigToBoard, run on its own (as
 // tests/bulk-font.test.js runs it).
 function fontBlock() {
