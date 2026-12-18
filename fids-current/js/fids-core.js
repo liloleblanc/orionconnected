@@ -2283,8 +2283,24 @@ function returnToLobby() {
 // see it: the list of the Board section has no inline display until the
 // first click on the page, and Esc took that for an open list, so the first
 // press after load did nothing.
+// v24234 — ESC CLOSES WHAT IS OPEN AND NEVER TAKES STAFF OFF THE BOARD.
+// Esc knew only the menus of the bar, so staff pressing it in the sign-in
+// box, the library picker, the media pick or edit window, the framing window
+// or the background addresses window were sent to the picker, mid-edit. One
+// press now closes the topmost thing open, and only that: the windows first,
+// top first (the list below), then the menus of the bar, which stay
+// one layer closed together as v24200 made them. Only with nothing open at
+// all does someone signed in go to the airport and screen picker; a visitor
+// stays. A window counts as open when its own inline display shows it (each
+// is drawn by display flex or block, and hidden by display none or by leaving
+// the page). A press another handler has already used (defaultPrevented) is
+// left alone, and a press used here is marked the same way, so the console
+// and the library picker of menu.js, which listen for Esc too, do not close a
+// second layer with it.
 function _fidsEscape(e) {
-  if (e.key !== 'Escape') return;
+  if (!e || e.key !== 'Escape') return;
+  if (e.defaultPrevented) return;
+  const used = function () { try { if (typeof e.preventDefault === 'function') e.preventDefault(); } catch (x) {} };
   const t = e.target;
   if (t && (t.id === 'searchInput' || t.id === 'menuFlightSearch')) {
     if (t.id === 'searchInput' && typeof clearSearch === 'function') clearSearch();
@@ -2293,38 +2309,112 @@ function _fidsEscape(e) {
       if (typeof menuSearchFlight === 'function') menuSearchFlight();
     }
     if (typeof t.blur === 'function') t.blur();
+    used();
     return;
   }
-  let closed = false;
+  const byId = function (id) { return document.getElementById(id); };
+  const all = function (sel) { try { return Array.prototype.slice.call(document.querySelectorAll(sel)); } catch (x) { return []; } };
+  const shown = function (el) { return !!(el && el.style && el.style.display && el.style.display !== 'none'); };
+  const drop = function (el) { try { if (el && el.parentNode) el.parentNode.removeChild(el); } catch (x) {} };
 
-  // 0) v24230 — the Override panel and the Test flight form. Esc closed
-  // neither, so with nothing else open it took staff off the board to the
-  // picker, form and all. Esc closes what is open, and stays on the board.
-  const ovPanel = document.getElementById('overridePanel');
-  if (ovPanel && ovPanel.classList.contains('open')) { ovPanel.classList.remove('open'); closed = true; }
-  const tfModal = document.getElementById('testFlightModal');
-  if (tfModal && tfModal.style.display && tfModal.style.display !== 'none') { tfModal.style.display = 'none'; closed = true; }
-  // 1) Close ctrl airport panel if open
-  const apPanel = document.getElementById('apPanel');
+  // 1) The windows, top first. Each closes as its own Close or Cancel does
+  // and answers true when it was open; the first open one is the only one
+  // this press closes.
+  const windows = [
+    // the framing window of an ad (media-adjust.js), drawn over everything
+    function () {
+      const ov = all('#mediaAdjustOverlay').filter(shown);
+      if (!ov.length) return false;
+      try { if (typeof MediaAdjust !== 'undefined' && MediaAdjust && typeof MediaAdjust.close === 'function') MediaAdjust.close(); } catch (x) {}
+      ov.forEach(drop);
+      return true;
+    },
+    // the library picker (menu.js), opened over the background window or the menus
+    function () {
+      const m = byId('fmpModal');
+      if (!shown(m)) return false;
+      try { if (typeof FIDS_MEDIA_PICKER !== 'undefined' && FIDS_MEDIA_PICKER && typeof FIDS_MEDIA_PICKER.close === 'function') FIDS_MEDIA_PICKER.close(); } catch (x) {}
+      m.style.display = 'none';
+      return true;
+    },
+    // the background addresses window and its dark layer, together
+    function () {
+      const w = all('#customBgManager').concat(all('#customBgBackdrop')).filter(shown);
+      if (!w.length) return false;
+      try { if (typeof closeCustomBgManager === 'function') closeCustomBgManager(); } catch (x) {}
+      w.forEach(drop);
+      return true;
+    },
+    // the media pick or edit window (menu.js): as Cancel, which puts back Add Selected
+    function () {
+      const m = byId('mlPickerModal');
+      if (!shown(m)) return false;
+      try { if (typeof mediaPickerClose === 'function') mediaPickerClose(); } catch (x) {}
+      m.style.display = 'none';
+      return true;
+    },
+    // the sign-in box, also when it came up because a sign-in ran out
+    function () {
+      const m = byId('loginModal');
+      if (!shown(m)) return false;
+      try { if (typeof cancelLogin === 'function') cancelLogin(); } catch (x) {}
+      m.style.display = 'none';
+      return true;
+    },
+    // v24230 — the Test flight form
+    function () {
+      const m = byId('testFlightModal');
+      if (!shown(m)) return false;
+      m.style.display = 'none';
+      return true;
+    },
+    // v24230 — the correction panel of a gate (Override)
+    function () {
+      const p = byId('overridePanel');
+      if (!p || !p.classList || !p.classList.contains('open')) return false;
+      p.classList.remove('open');
+      return true;
+    },
+    // the menu sheet at the foot of a narrow gate screen (two makers of it)
+    function () {
+      const o = byId('gmnOpts');
+      if (o && o.style && o.style.maxHeight && o.style.maxHeight !== '0' && o.style.maxHeight !== '0px') {
+        if (typeof gidsNavToggle === 'function') gidsNavToggle();
+        else { o.style.maxHeight = '0'; o.style.opacity = '0'; }
+        return true;
+      }
+      const n = byId('gidsMobileNav');
+      if (n && n.classList && n.classList.contains('open')) { n.classList.remove('open'); return true; }
+      return false;
+    }
+  ];
+  for (let i = 0; i < windows.length; i++) {
+    if (windows[i]()) { used(); return; }
+  }
+
+  // 2) The menus of the bar, one layer, closed together (v24200)
+  let closed = false;
+  // the airport panel
+  const apPanel = byId('apPanel');
   if (apPanel && !apPanel.classList.contains('hidden')) {
     apPanel.classList.add('hidden');
     closed = true;
   }
-  // 2) Close any open autocomplete dropdown (one that shows: displayed, with a height)
+  // any airport search list that shows (displayed, with a height)
   ['apDropdown','apDropdownCtrl','apDropdownMenu'].forEach(id => {
-    const dd = document.getElementById(id);
+    const dd = byId(id);
     if (dd && dd.style.display !== 'none' && dd.offsetHeight > 0) { dd.style.display='none'; closed=true; }
   });
-  // 3) Close every open dropdown of the menu bar (menubar.js)
+  // every open dropdown of the menu bar (menubar.js)
   document.querySelectorAll('.mbar-group.open').forEach(g => { g.classList.remove('open'); closed = true; });
-  // 4) Close sidebar menu if open
-  const menu = document.getElementById('overlayMenu');
+  // the console (a narrow screen)
+  const menu = byId('overlayMenu');
   if (menu && menu.classList.contains('open') && typeof closeOverlayMenu === 'function') {
     closeOverlayMenu();
     closed = true;
   }
-  if (closed) return;
-  // 5) Nothing was open: staff go back to the picker; a visitor stays
+  if (closed) { used(); return; }
+  // 3) Nothing at all was open: staff go back to the picker; a visitor stays
   if (typeof fidsSignedIn === 'function' && fidsSignedIn()) returnToLobby();
 }
 document.addEventListener('keydown', _fidsEscape);
@@ -5616,16 +5706,33 @@ try {
   }
 } catch (e) {}
 
+// v24234 — THE BACKGROUND ADDRESSES WINDOW GOES WITH ITS DARK LAYER. The
+// close button and a second press of the gear took the window away and left
+// the dark layer over the whole screen: the board looked dimmed, and the
+// first click anywhere only took the layer away. The close button, the gear,
+// a click on the dark layer and Esc (_fidsEscape) all close the two here, and
+// any copy of either. True when something was open.
+function closeCustomBgManager() {
+  var gone = false;
+  ['#customBgManager', '#customBgBackdrop'].forEach(function (sel) {
+    var els = [];
+    try { els = Array.prototype.slice.call(document.querySelectorAll(sel)); } catch (e) {}
+    els.forEach(function (el) { if (el && el.parentNode) { el.parentNode.removeChild(el); gone = true; } });
+  });
+  return gone;
+}
+
 function manageCustomBgUrls() {
-  // Remove any existing dialog first
-  var existing = document.getElementById('customBgManager');
-  if (existing) { existing.remove(); return; }
+  // The gear again, while the window is open, closes it (window and layer);
+  // a dark layer left without its window goes before a new one is drawn
+  if (document.getElementById('customBgManager')) { closeCustomBgManager(); return; }
+  closeCustomBgManager();
   if (!fidsCanEdit()) return;   // v24200 — a menu dialog: editors only
 
   var urls = _loadCustomBgUrls();
   var dlg = document.createElement('div');
   dlg.id = 'customBgManager';
-  dlg.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:10000;'
+  dlg.style.cssText = 'display:block;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:10000;'
     + 'background:#18181b;color:#fff;border:1px solid #3f3f46;border-radius:10px;'
     + 'padding:20px;min-width:420px;max-width:600px;max-height:80vh;overflow:auto;'
     + 'font-family:Helvetica,Arial,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,0.6);';
@@ -5634,7 +5741,7 @@ function manageCustomBgUrls() {
 function render() {
     var html = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">'
       +   '<h3 style="margin:0;font-size:16px;font-weight:700;">Custom Background URLs</h3>'
-      +   '<button onclick="document.getElementById(\'customBgManager\').remove()" style="background:transparent;border:none;color:#a1a1aa;font-size:22px;cursor:pointer;line-height:1;">&times;</button>'
+      +   '<button onclick="closeCustomBgManager()" style="background:transparent;border:none;color:#a1a1aa;font-size:22px;cursor:pointer;line-height:1;">&times;</button>'
       + '</div>'
       + '<p style="font-size:12px;color:#a1a1aa;margin:0 0 14px 0;line-height:1.4;">'
       +   'Add image URLs here. When the background mode is set to Custom, all screens will rotate through these images. URLs are saved in this browser.'
@@ -5729,8 +5836,8 @@ function render() {
   // Close on backdrop click (outside the dialog)
   var backdrop = document.createElement('div');
   backdrop.id = 'customBgBackdrop';
-  backdrop.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9999;';
-  backdrop.onclick = function() { dlg.remove(); backdrop.remove(); };
+  backdrop.style.cssText = 'display:block;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9999;';
+  backdrop.onclick = function() { closeCustomBgManager(); };
   document.body.appendChild(backdrop);
   dlg.style.zIndex = '10000';
 }
@@ -42855,7 +42962,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24230';
+var FIDS_BUILD_TAG = 'v24234';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had

@@ -1975,8 +1975,11 @@ function smDeletePresetById(id) {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // ESC KEY
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// v24234 — a press the board already used to close something on top
+// (_fidsEscape in fids-core.js marks it defaultPrevented) is not used here
+// again: one press of Esc closes one layer.
 document.addEventListener('keydown', function(e) {
-  if (e.key === 'Escape') {
+  if (e.key === 'Escape' && !e.defaultPrevented) {
     var m = document.getElementById('overlayMenu');
     if (m && m.classList.contains('open')) {
       closeOverlayMenu();
@@ -5310,14 +5313,7 @@ function cuDeleteActivePreset() {
       }
       _libCache = window.FIDS_MEDIA.getLibrary();
       _renderLibrary();
-      mediaPickerClose();
-      // Restore the original picker footer markup for next use
-      var modal = document.getElementById('mlPickerModal');
-      var footer = modal && modal.querySelector('div[style*="margin-top:12px"]');
-      if (footer) {
-        footer.innerHTML = '<button onclick="mediaPickerConfirm()" class="sm-btn sm-btn-primary sm-btn-sm" style="flex:1;">Add Selected</button>'
-          + '<button onclick="mediaPickerClose()" class="sm-btn sm-btn-secondary sm-btn-sm">Cancel</button>';
-      }
+      mediaPickerClose();   // which puts back the Add Selected footer (v24234)
     } catch (e) {
       _libFlash('Save failed: ' + e.message, 'error');
     }
@@ -5764,6 +5760,15 @@ function cuDeleteActivePreset() {
   window.mediaPickerClose = function() {
     var modal = document.getElementById('mlPickerModal');
     if (modal) modal.style.display = 'none';
+    // v24234 — the library editor borrows this window and puts Save in its
+    // footer. Closed any way but Save (Cancel, the x, Esc), the next pick
+    // opened with Save and no Add Selected. Every close puts it back.
+    var footer = modal && modal.querySelector
+      && (modal.querySelector('#mlPickerFooter') || modal.querySelector('div[style*="margin-top:12px"]'));
+    if (footer) {
+      footer.innerHTML = '<button onclick="mediaPickerConfirm()" class="sm-btn sm-btn-primary sm-btn-sm" style="flex:1;">Add Selected</button>'
+        + '<button onclick="mediaPickerClose()" class="sm-btn sm-btn-secondary sm-btn-sm">Cancel</button>';
+    }
     _pickerClearFlash();
     _pickerSlot = null;
     _pickerSelected = {};
@@ -5870,6 +5875,10 @@ window.FIDS_MEDIA_PICKER = (function() {
     _state.options = options;
     _state.onPick = options.onPick || null;
     var modal = _ensureModal();
+    // v24234 — last on the page, so it is drawn over the window it was opened
+    // from (the background addresses window has the same z-index), and Esc,
+    // which closes the picker first, closes what is seen on top
+    try { if (document.body && modal.parentNode === document.body && document.body.lastElementChild !== modal) document.body.appendChild(modal); } catch (e) {}
     modal.style.display = 'flex';
     _state.open = true;
 
@@ -6021,9 +6030,12 @@ window.FIDS_MEDIA_PICKER = (function() {
     _state.onPick = null;
   }
 
-  // ESC to close
+  // ESC to close. v24234 — the board (_fidsEscape in fids-core.js) listens
+  // first and closes this window itself; a press already used is left alone,
+  // and a press used here is marked, so the board never also goes to the
+  // picker page with it.
   document.addEventListener('keydown', function(e) {
-    if (_state.open && e.key === 'Escape') close();
+    if (_state.open && e.key === 'Escape' && !e.defaultPrevented) { close(); e.preventDefault(); }
   });
 
   return { open: open, close: close, _select: _select, _submitUpload: _submitUpload };
