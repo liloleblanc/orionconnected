@@ -8121,6 +8121,22 @@ html.fids-rot90 body, html.fids-rot270 body {
 }
 html.fids-rot90 body  { transform: rotate(90deg) translateY(-100%) !important; }
 html.fids-rot270 body { transform: rotate(-90deg) translateX(-100%) !important; }
+/* v24231 — THE GATE AND BELT SCREENS TURN TOO. Their view is as tall as the
+   viewport (100vh), which on a turned TV is the short side, so a turned gate
+   showed its top half on a blank page. The page lies on its side: the view
+   takes the long side (100vw), less the fixed feed strip when it shows. */
+html.fids-rot90 #gateView, html.fids-rot270 #gateView,
+html.fids-rot90 #baggageView, html.fids-rot270 #baggageView {
+  height: 100vw !important;
+  max-height: 100vw !important;
+}
+html.fids-rot90 body.fids-feed-notice-fixed-on #gateView,
+html.fids-rot270 body.fids-feed-notice-fixed-on #gateView,
+html.fids-rot90 body.fids-feed-notice-fixed-on #baggageView,
+html.fids-rot270 body.fids-feed-notice-fixed-on #baggageView {
+  height: calc(100vw - var(--ffn-h, 46px)) !important;
+  max-height: calc(100vw - var(--ffn-h, 46px)) !important;
+}
 
 /* Portrait polish, both paths: the banner was tuned for a wide screen —
    in a 1080-wide column it gets a trimmer height so the extra vertical

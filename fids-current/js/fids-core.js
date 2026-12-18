@@ -1065,11 +1065,76 @@ function _fidsScreenDrift(doc, id) {
   var sameBoard = (here === want);
   var sameAp = String(p.get('ap') || '').toUpperCase() === String(doc.airport).toUpperCase();
   var sameGate = String(p.get('gate') || '').toUpperCase() === String(doc.gate || '').toUpperCase();
-  if (sameBoard && sameAp && sameGate) return '';
+  // v24231 - the belt of a baggage screen, when its line in the list names one.
+  // A line with no belt leaves the belt in the address alone: before the list
+  // had a belt, an address with one was the only lasting way to hold a belt,
+  // and a gate board is never given one by the list.
+  var sameBelt = doc.board !== 'bids' || !doc.belt
+    || String(p.get('belt') || '').toUpperCase() === String(doc.belt).toUpperCase();
+  if (sameBoard && sameAp && sameGate && sameBelt) return '';
   var u = '/' + _fidsScreenBoardPage(doc.board) + '?ap=' + encodeURIComponent(doc.airport)
         + '&screen=' + encodeURIComponent(id);
   if (doc.gate) u += '&gate=' + encodeURIComponent(doc.gate);
+  if (doc.belt && doc.board === 'bids') u += '&belt=' + encodeURIComponent(doc.belt);
   return u;
+}
+
+// ── A PAIRED TV FOLLOWS ITS OWN CHOICES ───────────────────────────────────
+// v24231 - its line in the Screens list may also set its languages,
+// departures or arrivals, a turned screen and the gate blocks; the record
+// read above carries them (choices). They are kept in this browser
+// (fidsScreenChoices, host-airport.js), where the next start reads them
+// before anything is drawn, and when what this page follows would change,
+// the page starts again with them: a turned screen is laid out in the head,
+// before anything else runs. What the address of the page decides is left
+// out (?langs=, ?mode=dep, ?rot=), so a stream screen never restarts for a
+// choice it does not follow. At most three such starts in ten minutes, and
+// none when the choices could not be kept (the start would read the old).
+var FIDS_SCREEN_CHOICE_STARTS = 3;
+var FIDS_SCREEN_CHOICE_WINDOW_MS = 600000;
+
+function _fidsScreenChoicesTake(doc) {
+  try {
+    var C = window.fidsScreenChoices;
+    if (!C || !doc || !doc.claimed || !C.id()) return false;
+    var sent = (doc.choices && typeof doc.choices === 'object') ? doc.choices : {};
+    if (!C.keep(sent)) return false;
+    if (C.same(C.effective(sent), C.atStart())) return false;
+    var now = Date.now(), seen = [];
+    try {
+      seen = JSON.parse(sessionStorage.getItem('oc_screen_choice_starts') || '[]');
+      if (!Array.isArray(seen)) seen = [];
+      seen = seen.filter(function (t) { return typeof t === 'number' && now - t < FIDS_SCREEN_CHOICE_WINDOW_MS; });
+    } catch (eR) { seen = []; }
+    if (seen.length >= FIDS_SCREEN_CHOICE_STARTS) return false;
+    seen.push(now);
+    try { sessionStorage.setItem('oc_screen_choice_starts', JSON.stringify(seen)); } catch (eW) { return false; }
+    try { console.info('[SCREEN] this TV has new choices - starting again with them'); } catch (eI) {}
+    window.location.reload();
+    return true;
+  } catch (e) { return false; }
+}
+
+// Before a move to another board, gate or belt: the choices sent with the
+// move are kept first, so the next page starts with them rather than with
+// the old ones and a second start a few seconds in.
+function _fidsScreenChoicesKeep(doc) {
+  try {
+    var C = window.fidsScreenChoices;
+    if (!C || !doc || !doc.claimed || !C.id()) return false;
+    return C.keep((doc.choices && typeof doc.choices === 'object') ? doc.choices : {});
+  } catch (e) { return false; }
+}
+
+// Once as the board starts too: the choices kept here may be older than the
+// list (a TV that was off when they were changed), and the 30-second check
+// below waits for its first turn.
+function _fidsScreenChoicesBoot() {
+  if (!_fidsScreenId() || !window.fidsScreenChoices || !window.fidsScreenChoices.id()) return;
+  fetch(FIDS_API_BASE + '/api/screens/' + _fidsScreenId() + '?_oc=' + Date.now(), { cache: 'no-store' })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (doc) { if (doc && typeof doc === 'object' && doc.claimed) _fidsScreenChoicesTake(doc); })
+    .catch(function () {});
 }
 
 // ── A DOCKED AIRPORT LEAVES THE UNATTENDED SCREENS ────────────────────────
@@ -1151,7 +1216,13 @@ function _fidsScreenFollow() {
         return;
       }
       var to = _fidsScreenDrift(doc, id);
-      if (to) window.location.replace(to);
+      if (to) {
+        // v24231 - the choices go with it, so the new page starts with them
+        _fidsScreenChoicesKeep(doc);
+        window.location.replace(to);
+        return;
+      }
+      _fidsScreenChoicesTake(doc);                           // v24231
     })
     .catch(function () {});                                  // offline: stay on the board
 }
@@ -1161,6 +1232,8 @@ try {
     setInterval(_fidsScreenFollow, FIDS_SCREEN_FOLLOW_MS);
     // Not on load: the screen page has just read this same document, and a
     // board that re-checks the instant it arrives can bounce on a slow write.
+    // v24231 - the choices alone are read a few seconds in (never a move).
+    setTimeout(_fidsScreenChoicesBoot, 4000);
   }
 } catch (e) {}
 
@@ -6062,8 +6135,11 @@ function _restoreApLangs() {
     if (!_apL) return;
     var _savedL = null;
     try { _savedL = localStorage.getItem('fids_langs_' + _apL.toUpperCase()); } catch (eS) {}
-    var _r = BoardStrings.resolveLangs({ iata: _apL, search: window.location.search, saved: _savedL });
-    if (_r.source !== 'url' && _r.source !== 'saved') return;
+    // v24231 - and a paired TV keeps its own languages (Screens list)
+    var _scrL = '';
+    try { _scrL = (window.fidsScreenChoices && window.fidsScreenChoices.langs()) || ''; } catch (eC) {}
+    var _r = BoardStrings.resolveLangs({ iata: _apL, search: window.location.search, screen: _scrL, saved: _savedL });
+    if (_r.source !== 'url' && _r.source !== 'screen' && _r.source !== 'saved') return;
     var _arrL = _r.langs;
     if (!_arrL.length || _arrL.join(',') === langs.join(',')) return;
     langs = _arrL;
@@ -51983,8 +52059,12 @@ function applyAirportConfigToBoard(iata) {
     // replaced it here at boot, so every phone read English.
     var _phoneSaved = null;
     try { _phoneSaved = localStorage.getItem('fids_mobile_lang'); } catch (e3) {}
+    // v24231 - a paired TV speaks the languages set on its line in the
+    // Screens list, over the ones this browser saved (fidsScreenChoices)
+    var _screenLangs = '';
+    try { _screenLangs = (window.fidsScreenChoices && window.fidsScreenChoices.langs()) || ''; } catch (e4) {}
     langs = BoardStrings.resolveLangs({
-      iata: iata, search: window.location.search, saved: _savedSet,
+      iata: iata, search: window.location.search, screen: _screenLangs, saved: _savedSet,
       configured: Array.isArray(_cfgLangs) ? _cfgLangs : null,
       phone: (window.innerWidth || document.documentElement.clientWidth) < 700, phoneSaved: _phoneSaved
     }).langs;
@@ -53777,7 +53857,17 @@ function applySearch(flights) {
 function _fidsUrlView() {
   try { var m = new URLSearchParams(window.location.search).get('mode'); return (m === 'arr' || m === 'dep') ? m : ''; } catch (e) { return ''; }
 }
-let viewMode = _fidsUrlView() || 'rotate'; // 'dep' | 'arr' | 'rotate'
+// v24231 - a paired TV set to departures only or arrivals only on its line
+// in the Screens list (fidsScreenChoices, host-airport.js). The address still
+// wins: ?mode=dep or ?mode=arr decides on its page.
+function _fidsScreenView() {
+  try {
+    // a departures and arrivals page only: view() is empty on any other
+    var v = window.fidsScreenChoices ? window.fidsScreenChoices.view() : '';
+    return (v === 'arr' || v === 'dep') ? v : '';
+  } catch (e) { return ''; }
+}
+let viewMode = _fidsUrlView() || _fidsScreenView() || 'rotate'; // 'dep' | 'arr' | 'rotate'
 
 function setViewMode(vm) {
   viewMode = vm;
@@ -53792,7 +53882,7 @@ function setViewMode(vm) {
 }
 
 // ── MOBILE MODE ────────────────────────────────────────────────────────────
-let mobileMode = _fidsUrlView() || 'dep';
+let mobileMode = _fidsUrlView() || _fidsScreenView() || 'dep';
 let mobileCurrentPage = 0;
 const MOBILE_ROWS = 8;
 
