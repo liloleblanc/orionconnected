@@ -568,7 +568,14 @@
  *   view    dep or arr: departures only or arrivals only (fids)
  *   turned  up (upright, the TV turns its own picture), 90 (the picture
  *           turned right, clockwise), 270 (turned left)
- *   blocks  { aircraft, media, map }: the gate screen blocks on or off (gids)
+ *   blocks  { aircraft, media, map }: the gate screen blocks on or off (gids);
+ *           v24246, with `order` (the three, left to right) when the line
+ *           has one, the usual order too (it outranks the browser order)
+ *   bg      v24246 — { mode: photo | airline | custom, pics }: the background
+ *           of a gate screen (gids), pics the library pictures of custom
+ *   bagSize v24246 — small, medium or large: the rows of a baggage board
+ *           (bids). Not offered by the settings page yet: the belt sign of
+ *           today does not follow a size.
  *
  * Some of them decide the page before anything is drawn (a turned screen is
  * laid out in the head, before layout), so the last choices read are kept in
@@ -595,6 +602,10 @@
   var VIEWS = ['dep', 'arr'];
   var TURNS = ['up', '90', '270'];
   var BLOCKS = ['aircraft', 'media', 'map'];
+  var BG_MODES = ['photo', 'airline', 'custom'];
+  var BG_PIC = /^[A-Za-z0-9-]{1,64}$/;
+  var BG_PICS_MAX = 12;
+  var BAG_SIZES = ['small', 'medium', 'large'];
 
   function query() {
     try { return new URLSearchParams(window.location.search); } catch (e) { return null; }
@@ -636,9 +647,37 @@
         b[BLOCKS[k]] = c.blocks[BLOCKS[k]] !== false;
         if (b[BLOCKS[k]]) on++;
       }
-      // all three on is the usual; none on is never a board
-      if (on && on < BLOCKS.length) out.blocks = b;
+      // v24246 — the order, left to right: known blocks once each, the rest
+      // after them in the usual order. One on the line is kept, the usual
+      // order too (it outranks the order this browser keeps); a list naming
+      // no known block is no order
+      if (Array.isArray(c.blocks.order)) {
+        var o = [];
+        for (var n = 0; n < c.blocks.order.length; n++) {
+          var w = c.blocks.order[n];
+          if (BLOCKS.indexOf(w) !== -1 && o.indexOf(w) === -1) o.push(w);
+        }
+        if (o.length) {
+          for (var r = 0; r < BLOCKS.length; r++) if (o.indexOf(BLOCKS[r]) === -1) o.push(BLOCKS[r]);
+          b.order = o;
+        }
+      }
+      // all three on with no order is the usual; none on is never a board
+      if (on && (on < BLOCKS.length || b.order)) out.blocks = b;
     }
+    // v24246 — the background of a gate TV; custom needs its pictures
+    if (c.bg && typeof c.bg === 'object' && BG_MODES.indexOf(c.bg.mode) !== -1) {
+      if (c.bg.mode !== 'custom') out.bg = { mode: c.bg.mode };
+      else if (Array.isArray(c.bg.pics)) {
+        var pics = [];
+        for (var q = 0; q < c.bg.pics.length && pics.length < BG_PICS_MAX; q++) {
+          var id = c.bg.pics[q];
+          if (typeof id === 'string' && BG_PIC.test(id) && pics.indexOf(id) === -1) pics.push(id);
+        }
+        if (pics.length) out.bg = { mode: 'custom', pics: pics };
+      }
+    }
+    if (BAG_SIZES.indexOf(c.bagSize) !== -1) out.bagSize = c.bagSize;
     return out;
   }
   /** The choices kept in this browser for this TV. */
@@ -670,6 +709,8 @@
     if (c.view && !pin.view && page === 'fids') out.view = c.view;
     if (c.turned && !pin.turned) out.turned = c.turned;
     if (c.blocks && page === 'gids') out.blocks = c.blocks;
+    if (c.bg && page === 'gids') out.bg = c.bg;
+    if (c.bagSize && page === 'bids') out.bagSize = c.bagSize;
     return out;
   }
   // What this page follows from the moment it starts; a change reloads it.
@@ -702,8 +743,23 @@
       view: function () { return atStart.view || ''; },
       /** up, 90, 270, or '' (as the TV reports itself). */
       turned: function () { return atStart.turned || ''; },
-      /** { aircraft, media, map } on or off, or null (the board's own). */
-      blocks: function () { return atStart.blocks ? { aircraft: atStart.blocks.aircraft, media: atStart.blocks.media, map: atStart.blocks.map } : null; }
+      /** { aircraft, media, map } on or off, or null (the board's own).
+       *  v24246 — with `order` when the TV has its own order. */
+      blocks: function () {
+        if (!atStart.blocks) return null;
+        var b = { aircraft: atStart.blocks.aircraft, media: atStart.blocks.media, map: atStart.blocks.map };
+        if (atStart.blocks.order) b.order = atStart.blocks.order.slice();
+        return b;
+      },
+      /** v24246 — { mode, pics } (pics with custom only), or null (as the TV has it). */
+      bg: function () {
+        if (!atStart.bg) return null;
+        var g = { mode: atStart.bg.mode };
+        if (atStart.bg.pics) g.pics = atStart.bg.pics.slice();
+        return g;
+      },
+      /** v24246 — small, medium, large, or '' (as the TV has it). */
+      bagSize: function () { return atStart.bagSize || ''; }
     };
   } catch (e) {}
 })();

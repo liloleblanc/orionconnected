@@ -270,6 +270,13 @@ select.field { padding-right: 8px; }
 .choices .pair { grid-template-columns: repeat(2, minmax(0, 220px)); }
 .choices .ticks { margin-top: 0; }
 .choices .actions { margin-top: 14px; }
+/* v24246 — a gate TV: its blocks in their order, and the pictures of its background */
+.choices .rows { margin-top: 4px; }
+.choices .rows > li { padding: 4px 0; gap: 10px; }
+.choices .rows .actions { margin-top: 0; }
+.rows.order .ticks { flex: 1 1 180px; min-width: 0; margin-top: 0; }
+.rows.order .ticks label { padding: 6px 4px; }
+.rows.order .actions { flex: 0 1 auto; }
 .field.short { width: 140px; }
 .empty ol { margin-top: 10px; padding-left: 22px; line-height: 1.8; }
 .empty { margin-top: 12px; }
@@ -395,6 +402,9 @@ img.broken { visibility: hidden; }
   /* a Manager row with a role not saved yet has four buttons: they wrap instead of running off a phone */
   .rows .actions { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; }
   .rows.people .segments { flex: 1 1 100%; }
+  /* v24246 — on a phone the gate blocks keep one shape: the name on its
+     line, Up and Down under it on every row, as in the other lists */
+  .rows.order .actions { flex: 1 1 100%; }
   .choices { margin-left: 0; }
 }
 @media (max-width: 480px) {
