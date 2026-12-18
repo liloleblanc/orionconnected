@@ -1346,6 +1346,29 @@
         $src: { en: 'airline:DL', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     tickerBoardingCutoff: { en:'{AIRLINE}: BOARDING CUT-OFF {MIN} MINUTES BEFORE DEPARTURE', fr:'{AIRLINE} : HEURE LIMITE POUR L’EMBARQUEMENT {MIN} MINUTES AVANT LE DÉPART', es:'{AIRLINE}: HORA LÍMITE DE EMBARQUE {MIN} MINUTOS ANTES DE LA SALIDA', de:'{AIRLINE}: BOARDING-SCHLUSS {MIN} MINUTEN VOR ABFLUG', it:'{AIRLINE}: TERMINE DELL’IMBARCO {MIN} MINUTI PRIMA DELLA PARTENZA', pt:'{AIRLINE}: LIMITE PARA EMBARQUE {MIN} MINUTOS ANTES DA PARTIDA', ja:'{AIRLINE}：搭乗締切は出発{MIN}分前です', zh:'{AIRLINE}：登机截止于起飞前{MIN}分钟', ar:'{AIRLINE}: آخر موعد للصعود قبل {MIN} دقيقة من المغادرة',
         $src: { en: 'airline:WS', fr: 'airline:WS', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    // v24234 — THE READY-MADE MESSAGES AN AIRPORT PICKS FOR ITS TICKER, on the
+    // settings page, saved to the airport by id (TICKER_PICK_KEYS in
+    // fids-core.js names the entry of each id; the worker keeps the same ids,
+    // TICKER_MESSAGE_IDS). They lead the departures and arrivals ticker in the
+    // board's own languages. General and factual: each one is true on any day
+    // it is left on. {CITY} is the airport's city, as the board names it in
+    // that language (in capitals where the line is).
+    tickerPickWinter: { $ctx: 'a ready-made ticker line an airport picks', en: 'WINTER WEATHER MAY CAUSE DELAYS — PLEASE CHECK YOUR FLIGHT STATUS', fr: 'LES CONDITIONS HIVERNALES PEUVENT CAUSER DES RETARDS — VEUILLEZ VÉRIFIER L’ÉTAT DE VOTRE VOL', es: 'EL CLIMA INVERNAL PUEDE CAUSAR RETRASOS — CONSULTE EL ESTADO DE SU VUELO', de: 'WINTERWETTER KANN ZU VERSPÄTUNGEN FÜHREN — BITTE PRÜFEN SIE IHREN FLUGSTATUS', it: 'IL MALTEMPO INVERNALE PUÒ CAUSARE RITARDI — VERIFICATE LO STATO DEL VOSTRO VOLO', pt: 'O TEMPO DE INVERNO PODE CAUSAR ATRASOS — VERIFIQUE A SITUAÇÃO DO SEU VOO', ja: '冬の悪天候により遅延が発生する場合があります — 運航状況をご確認ください', zh: '冬季天气可能导致航班延误 — 请查询您的航班状态', ar: 'قد تتسبب الأحوال الجوية الشتوية في تأخير الرحلات — يرجى التحقق من حالة رحلتكم',
+        $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    tickerPickDeicing: { $ctx: 'a ready-made ticker line an airport picks', en: 'AIRCRAFT DE-ICING MAY DELAY DEPARTURES', fr: 'LE DÉGIVRAGE DES AVIONS PEUT RETARDER LES DÉPARTS', es: 'EL DESHIELO DE LOS AVIONES PUEDE RETRASAR LAS SALIDAS', de: 'DIE ENTEISUNG DER FLUGZEUGE KANN ABFLÜGE VERZÖGERN', it: 'LO SGHIACCIAMENTO DEGLI AEREI PUÒ RITARDARE LE PARTENZE', pt: 'O DEGELO DAS AERONAVES PODE ATRASAR AS PARTIDAS', ja: '機体の除氷作業により出発が遅れる場合があります', zh: '飞机除冰可能导致起飞延误', ar: 'قد تؤدي إزالة الجليد عن الطائرات إلى تأخير المغادرة',
+        $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    tickerPickDelays: { $ctx: 'a ready-made ticker line an airport picks', en: 'SOME FLIGHTS MAY BE DELAYED — PLEASE CHECK WITH YOUR AIRLINE', fr: 'CERTAINS VOLS PEUVENT ÊTRE RETARDÉS — RENSEIGNEZ-VOUS AUPRÈS DE VOTRE TRANSPORTEUR', es: 'ALGUNOS VUELOS PUEDEN SUFRIR RETRASOS — CONSULTE CON SU AEROLÍNEA', de: 'EINIGE FLÜGE KÖNNEN SICH VERSPÄTEN — BITTE WENDEN SIE SICH AN IHRE FLUGGESELLSCHAFT', it: 'ALCUNI VOLI POTREBBERO SUBIRE RITARDI — INFORMATEVI PRESSO LA VOSTRA COMPAGNIA AEREA', pt: 'ALGUNS VOOS PODEM SOFRER ATRASOS — CONSULTE SUA COMPANHIA AÉREA', ja: '一部の便に遅延が生じる場合があります — ご利用の航空会社にご確認ください', zh: '部分航班可能延误 — 请向您的航空公司查询', ar: 'قد تتأخر بعض الرحلات — يرجى الاستفسار لدى شركة الطيران',
+        $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    tickerPickWelcome: { $ctx: 'a ready-made ticker line an airport picks', en: 'WELCOME TO {CITY}', fr: 'BIENVENUE À {CITY}', es: 'BIENVENIDOS A {CITY}', de: 'WILLKOMMEN IN {CITY}', it: 'BENVENUTI A {CITY}', pt: 'BEM-VINDOS A {CITY}', ja: 'ようこそ{CITY}へ', zh: '欢迎来到{CITY}', ar: 'أهلاً بكم في {CITY}',
+        $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    tickerPickSecurity: { $ctx: 'a ready-made ticker line an airport picks', en: 'PLEASE ALLOW EXTRA TIME FOR SECURITY SCREENING', fr: 'VEUILLEZ PRÉVOIR PLUS DE TEMPS POUR LE CONTRÔLE DE SÛRETÉ', es: 'PREVEA TIEMPO ADICIONAL PARA EL CONTROL DE SEGURIDAD', de: 'BITTE PLANEN SIE MEHR ZEIT FÜR DIE SICHERHEITSKONTROLLE EIN', it: 'PREVEDETE PIÙ TEMPO PER I CONTROLLI DI SICUREZZA', pt: 'RESERVE MAIS TEMPO PARA A INSPEÇÃO DE SEGURANÇA', ja: '保安検査には時間に余裕をもってお越しください', zh: '请为安全检查预留更多时间', ar: 'يرجى تخصيص وقت إضافي للتفتيش الأمني',
+        $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    tickerPickBelongings: { $ctx: 'a ready-made ticker line an airport picks', en: 'BEFORE YOU LEAVE, PLEASE CHECK THAT YOU HAVE ALL YOUR BELONGINGS', fr: 'AVANT DE PARTIR, ASSUREZ-VOUS D’AVOIR TOUS VOS EFFETS PERSONNELS', es: 'ANTES DE IRSE, COMPRUEBE QUE LLEVA TODAS SUS PERTENENCIAS', de: 'BITTE ACHTEN SIE DARAUF, KEINE PERSÖNLICHEN GEGENSTÄNDE ZU VERGESSEN', it: 'PRIMA DI ALLONTANARVI, VERIFICATE DI AVERE CON VOI TUTTI I VOSTRI EFFETTI PERSONALI', pt: 'ANTES DE SAIR, CONFIRA SE ESTÁ COM TODOS OS SEUS PERTENCES', ja: 'お忘れ物のないようご注意ください', zh: '离开前请确认随身物品已全部带齐', ar: 'يرجى التأكد من أخذ جميع أغراضكم الشخصية قبل المغادرة',
+        $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    tickerPickPatience: { $ctx: 'a ready-made ticker line an airport picks', en: 'THANK YOU FOR YOUR PATIENCE', fr: 'MERCI DE VOTRE COMPRÉHENSION', es: 'GRACIAS POR SU PACIENCIA', de: 'VIELEN DANK FÜR IHRE GEDULD', it: 'GRAZIE PER LA VOSTRA PAZIENZA', pt: 'OBRIGADO PELA SUA PACIÊNCIA', ja: 'ご理解とご協力をお願いいたします', zh: '感谢您的耐心等待', ar: 'شكراً لصبركم',
+        $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    tickerPickJourney: { $ctx: 'a ready-made ticker line an airport picks', en: 'WE WISH YOU A PLEASANT JOURNEY', fr: 'NOUS VOUS SOUHAITONS UN BON VOYAGE', es: 'LE DESEAMOS UN BUEN VIAJE', de: 'WIR WÜNSCHEN IHNEN EINE GUTE REISE', it: 'VI AUGURIAMO BUON VIAGGIO', pt: 'DESEJAMOS A VOCÊ UMA BOA VIAGEM', ja: '快適な空の旅をお楽しみください', zh: '祝您旅途愉快', ar: 'نتمنى لكم رحلة سعيدة',
+        $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     // v24006 — THE SAME DEADLINE ON THE BOARDING SCREEN (_gateBandHtml): the
     // airline's own word and the clock time, for the whole of boarding, on
     // the band under NOW BOARDING. {TIME} is the clock in that language's own
@@ -1436,6 +1459,31 @@
     appReg: { en: 'Reg', fr: 'Imm.', es: 'Mat.', de: 'Kennz.', it: 'Immatr.', pt: 'Matr.', ja: '登録記号', zh: '注册号', ar: 'التسجيل' },
     appOperatedBy: { en: 'Operated by', fr: 'Exploité par', es: 'Operado por', de: 'Durchgeführt von', it: 'Operato da', pt: 'Operado por', ja: '運航', zh: '执飞', ar: 'تُشغّل بواسطة' },
     appDetails: { en: 'Flight details', fr: 'Détails du vol', es: 'Detalles del vuelo', de: 'Flugdetails', it: 'Dettagli del volo', pt: 'Detalhes do voo', ja: 'フライト詳細', zh: '航班详情', ar: 'تفاصيل الرحلة' },
+    // v24229 — PHONE: TAP A FLIGHT TO FOLLOW IT (app.html followSteps and
+    // trkMapHtml): the steps of one flight under its map, and the line under
+    // the map that says where the plane on it is. Departed, Landed, Gate and
+    // Belt are the store's own words above. {H} and {M} are the hours and
+    // the minutes still to fly, {G} a gate, {N} a number of minutes.
+    // At the gate is fids-core.js atGateLbl, word for word. In flight (the
+    // look said In the air): the store's English never writes air in lower
+    // case, which would make the guard read the airline name Air Canada
+    // Express as a label.
+    appTrkInAir: { en: 'In flight', fr: 'En vol', es: 'En vuelo', de: 'In der Luft', it: 'In volo', pt: 'Em voo', ja: '飛行中', zh: '飞行中', ar: 'في الجو' },
+    appTrkLeftM: { en: '{M} min left', fr: 'encore {M} min', es: 'faltan {M} min', de: 'noch {M} Min.', it: 'mancano {M} min', pt: 'faltam {M} min', ja: 'あと{M}分', zh: '还剩{M}分钟', ar: 'يتبقى {M} د' },
+    appTrkLeftHM: { en: '{H} h {M} min left', fr: 'encore {H} h {M} min', es: 'faltan {H} h {M} min', de: 'noch {H} Std. {M} Min.', it: 'mancano {H} h {M} min', pt: 'faltam {H} h {M} min', ja: 'あと{H}時間{M}分', zh: '还剩{H}小时{M}分钟', ar: 'يتبقى {H} س {M} د' },
+    appTrkAtGate: { en: 'At the gate', fr: 'À la porte', es: 'En la puerta', de: 'Am Gate', it: 'Al gate', pt: 'No portão', ja: '到着済み', zh: '已到登机口', ar: 'عند البوابة' },
+    appTrkAtGateN: { en: 'At gate {G}', fr: 'À la porte {G}', es: 'En la puerta {G}', de: 'Am Gate {G}', it: 'Al gate {G}', pt: 'No portão {G}', ja: '{G}番ゲートに到着', zh: '已到{G}号登机口', ar: 'عند البوابة {G}' },
+    appTrkBags: { en: 'Bags on belt', fr: 'Bagages au carrousel', es: 'Equipaje en la cinta', de: 'Gepäck auf dem Band', it: 'Bagagli sul nastro', pt: 'Bagagem na esteira', ja: 'ターンテーブルに手荷物', zh: '行李已上转盘', ar: 'الأمتعة على السير' },
+    appTrkTaxiGate: { en: 'Taxiing to gate {G}', fr: 'Roule vers la porte {G}', es: 'Rodando hacia la puerta {G}', de: 'Rollt zum Gate {G}', it: 'In rullaggio verso il gate {G}', pt: 'Taxiando para o portão {G}', ja: '{G}番ゲートへ地上走行中', zh: '正滑行至{G}号登机口', ar: 'تسير إلى البوابة {G}' },
+    appTrkTaxi: { en: 'Taxiing', fr: 'Roule au sol', es: 'Rodando', de: 'Rollt', it: 'In rullaggio', pt: 'Taxiando', ja: '地上走行中', zh: '滑行中', ar: 'تسير على الأرض' },
+    appTrkPosAgo: { en: 'Position {N} min ago', fr: 'Position il y a {N} min', es: 'Posición hace {N} min', de: 'Position vor {N} Min.', it: 'Posizione {N} min fa', pt: 'Posição há {N} min', ja: '{N}分前の位置', zh: '{N}分钟前的位置', ar: 'الموقع قبل {N} د' },
+    appTrkPosNow: { en: 'Position just now', fr: 'Position à l’instant', es: 'Posición ahora mismo', de: 'Position gerade eben', it: 'Posizione adesso', pt: 'Posição agora mesmo', ja: '現在の位置', zh: '刚刚的位置', ar: 'الموقع الآن' },
+    appTrkParkedGate: { en: 'Parked at gate {G}', fr: 'Stationné à la porte {G}', es: 'Estacionado en la puerta {G}', de: 'Geparkt am Gate {G}', it: 'Parcheggiato al gate {G}', pt: 'Estacionado no portão {G}', ja: '{G}番ゲートに駐機中', zh: '停靠在{G}号登机口', ar: 'متوقفة عند البوابة {G}' },
+    appTrkNoPos: { en: 'Position not available yet', fr: 'Position pas encore disponible', es: 'Posición aún no disponible', de: 'Position noch nicht verfügbar', it: 'Posizione non ancora disponibile', pt: 'Posição ainda não disponível', ja: '位置情報はまだありません', zh: '暂无位置信息', ar: 'الموقع غير متاح بعد' },
+    appTrkRoute: { en: 'Route', fr: 'Trajet', es: 'Ruta', de: 'Flugstrecke', it: 'Rotta', pt: 'Rota', ja: '経路', zh: '航线', ar: 'المسار' },
+    // the map's credit for a position the Flightradar24 fixes gave, the
+    // maps' own credFr24Line word for word (app.html names no FR24 key)
+    appTrkCredPos: { en: 'Flight positions: Flightradar24', fr: 'Positions des vols : Flightradar24', es: 'Posiciones de los vuelos: Flightradar24', de: 'Flugpositionen: Flightradar24', it: 'Posizioni dei voli: Flightradar24', pt: 'Posições dos voos: Flightradar24', ja: '航空機の位置：Flightradar24', zh: '航班位置：Flightradar24', ar: 'مواقع الرحلات: Flightradar24' },
     appTabFlights: { $ctx: 'the tab bar: the flights screen', en: 'Flights', fr: 'Vols', es: 'Vuelos', de: 'Flüge', it: 'Voli', pt: 'Voos', ja: 'フライト', zh: '航班', ar: 'الرحلات' },
     appTabExplore: { en: 'Explore', fr: 'Explorer', es: 'Explorar', de: 'Entdecken', it: 'Esplora', pt: 'Descobrir', ja: '探す', zh: '探索', ar: 'استكشاف' },
     appTabBag: { en: 'Baggage', fr: 'Bagages', es: 'Equipaje', de: 'Gepäck', it: 'Bagagli', pt: 'Bagagem', ja: '手荷物', zh: '行李', ar: 'الأمتعة' },
@@ -1477,6 +1525,16 @@
     nowGate:     { en:'now Gate', fr:'maintenant porte', es:'ahora puerta', de:'jetzt Gate', it:'ora gate', pt:'agora portão', ja:'変更後のゲート', zh:'现登机口', ar:'البوابة الجديدة' },
     gateChange:  { en:'Gate change', fr:'Changement de porte', es:'Cambio de puerta', de:'Gate-Wechsel', it:'Cambio gate', pt:'Mudança de portão', ja:'ゲート変更', zh:'登机口变更', ar:'تغيير البوابة' },
     gateMovedProceed: { en:'Please proceed to Gate {GATE}', fr:'Veuillez vous diriger vers la porte {GATE}', es:'Diríjase a la puerta {GATE}', de:'Bitte begeben Sie sich zu Gate {GATE}', it:'Procedere al gate {GATE}', pt:'Dirija-se ao portão {GATE}', ja:'ゲート {GATE} へお進みください', zh:'请前往 {GATE} 登机口', ar:'يرجى التوجه إلى البوابة {GATE}' },
+    // v24230 — THE READY-MADE GATE MESSAGES (fids-core.js FIDS_OPS_MESSAGES).
+    // Staff pick one in the Override panel for a departure, and every gate
+    // screen of the airport shows it in its message strip, in the languages of
+    // the board, in place of the free text that showed in one language only.
+    // Three are said elsewhere already and their keys are used as they are
+    // (seatedUntilZone, docsPassOnly, gateChange); these three are new.
+    // General and factual: nothing about a particular airline or rule.
+    opsMsgFull: { en: 'This flight is full', fr: 'Ce vol est complet', es: 'Este vuelo está completo', de: 'Dieser Flug ist ausgebucht', it: 'Questo volo è al completo', pt: 'Este voo está lotado', ja: 'この便は満席です', zh: '本航班已满座', ar: 'هذه الرحلة ممتلئة' },
+    opsMsgCarryOn: { en: 'Cabin space is limited. Carry-on bags may be checked at the gate.', fr: 'L’espace en cabine est limité. Les bagages de cabine pourraient être enregistrés à la porte.', es: 'El espacio en cabina es limitado. El equipaje de mano podría facturarse en la puerta.', de: 'Der Platz in der Kabine ist begrenzt. Handgepäck kann am Gate aufgegeben werden.', it: 'Lo spazio in cabina è limitato. Il bagaglio a mano potrebbe essere imbarcato in stiva al gate.', pt: 'O espaço na cabine é limitado. A bagagem de mão pode ser despachada no portão.', ja: '機内の収納スペースには限りがあります。機内持ち込み手荷物はゲートでお預かりする場合があります。', zh: '客舱空间有限，随身行李可能需在登机口托运。', ar: 'المساحة في المقصورة محدودة. قد تُشحن حقائب اليد عند البوابة.' },
+    opsMsgDeicing: { en: 'This flight is delayed for de-icing', fr: 'Ce vol est retardé pour le dégivrage', es: 'Este vuelo se retrasa por el deshielo de la aeronave', de: 'Dieser Flug verspätet sich wegen der Enteisung', it: 'Questo volo è in ritardo per lo sghiacciamento', pt: 'Este voo está atrasado devido ao degelo da aeronave', ja: 'この便は除氷作業のため遅れています', zh: '本航班因除冰作业延误', ar: 'تأخرت هذه الرحلة بسبب إزالة الجليد' },
     // ── THE HOMEPAGE AND ITS CREDITS PAGE (www.orionconnected.com) ────────
     // home.html and credits.html, through js/home.js. Not a board: a page in
     // ONE language at a time, the reader's (BoardStrings.pageLang). Placeholders

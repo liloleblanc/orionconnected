@@ -125,7 +125,6 @@ const NON_PASSENGER = {
   'fids-current/js/ui-options.js': 'operator: operator display options',
   'fids-current/js/local-media.js': 'operator: media library',
   'fids-current/js/media-adjust.js': 'operator: media adjustment panel',
-  'fids-current/js/media-base.js': 'operator: media library',
   'fids-current/js/studio-schema.js': 'operator: the Studio document schema and editor labels',
   // loaded only by the Studio editor (studio/index.html), an operator page
   'fids-current/js/studio.js': 'operator: the Studio editor',

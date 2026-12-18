@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// v24232 — A DESIGN MADE IN THE DISPLAY STUDIO IS SAVED FOR THE AIRPORT AND
+// v24237 — A DESIGN MADE IN THE DISPLAY STUDIO IS SAVED FOR THE AIRPORT AND
 // PLAYS ON A REAL TV.
 //
 //   the server   (workers/fids-proxy.js) keeps each design of an airport and
@@ -236,6 +236,12 @@ test('validation: known modules only, numbers clamped, colours in hex, unknown f
   assert.deepEqual([kept.json.document.canvas.width, kept.json.document.canvas.height], [3840, 360]);
   assert.deepEqual(kept.json.document.modules[0].layout, { x: 96, y: 0, w: 4, h: 4 });
   assert.equal(kept.json.document.modules.find((m) => m.id === 'words-block').props.size, 12);
+  // a text block is 1 at least, as it is drawn (0.6 was 11 px on a 1920 TV)
+  const small = design('small-look', 'fids');
+  small.modules.find((m) => m.id === 'words-block').props.size = 0.6;
+  const smallKept = await put(small);
+  assert.equal(smallKept.status, 200, JSON.stringify(smallKept.json));
+  assert.equal(smallKept.json.document.modules.find((m) => m.id === 'words-block').props.size, 1);
   assert.deepEqual(kept.json.document.modules.find((m) => m.id === 'box-1').props, { opacity: 5, radius: 20, fill: '#ff0000' });
   // colours in hex only
   for (const bad of ['red', 'url(javascript:alert(1))', 'expression(alert(1))', '#12345g']) {
@@ -1183,12 +1189,12 @@ test('weather on a TV: the airport\'s own and where its next flight goes, from M
   const gate = await playerTv('?ap=YQM&screen=GATE44&design=gate-look', answer, { rows });
   const BS = gate.win.BoardStrings;
   const g = gate.nodes.playerFrame.innerHTML;
-  assert.match(g, /<b>Toronto<br>5°C<\/b><small>/, 'the weather where the flight goes');
+  assert.match(g, /<img class="wx-icon" src="\/logos\/weather\/night-flat\/overcast\.svg"[^>]*><b class="wx-temp">5°C<\/b><\/div><b class="wx-city">Toronto<\/b>/, 'the weather where the flight goes, with the boards\' icon for its sky');
   assert.ok(g.includes(BS.bs('wxCloudy', 'fr')), 'in the language on screen');
   assert.doesNotMatch(g, /Aucune donnée/);
   const hall = await playerTv('?ap=YQM&screen=HALL22&design=hall-look', answer, { rows });
   const h = hall.nodes.playerFrame.innerHTML;
-  assert.match(h, /<span class="fx-temp">-3°C<small>/, 'the airport\'s own');
+  assert.match(h, /<span class="fx-temp"><img class="wx-icon" src="\/logos\/weather\/night-flat\/snow\.svg"[^>]*>-3°C<small>/, 'the airport\'s own, with its icon');
   assert.ok(h.includes(BS.bs('wxLightSnow', 'fr')));
   // asked once a place, and not again inside the half hour
   const before = hall.asked.filter((u) => u.startsWith('/wxcurrent')).length;

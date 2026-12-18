@@ -1,6 +1,7 @@
 import proxy from "./workers/fids-proxy.js";
 import { homePlanes } from "./workers/home-planes.js";
 import { trafficLandings } from "./workers/traffic-landings.js";
+import { phoneFollow } from "./workers/phone-follow.js";
 
 /**
  * FIDS static-site Worker entry.
@@ -289,6 +290,12 @@ export default {
     // null for every other request.
     const tl = await trafficLandings(request, env, ctx);
     if (tl) return tl;
+    // v24229 — the phone's follow-a-flight (workers/phone-follow.js): where
+    // the plane is, from the FR24 fixes the boards already paid for and the
+    // Moncton receiver's last push, read and never asked for. null for every
+    // other request.
+    const fw = await phoneFollow(request, env, ctx);
+    if (fw) return fw;
     if (HOME_RUN_FIRST.indexOf(path) >= 0 && env && env.ASSETS && typeof env.ASSETS.fetch === 'function') {
       return env.ASSETS.fetch(request);
     }

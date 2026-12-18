@@ -81,13 +81,14 @@ function SESSION() {
     optional(/var FIDS_SIGNED_OUT_KEY = '[^']+';/),
     optional(/var FIDS_FLIGHT_KEEP_MS = [^;]+;/),
     optional(/var FIDS_ACCOUNT_CHECK_MS = [^;]+;/), optional(/var FIDS_ACCOUNT_WAIT_MS = [^;]+;/),
+    optional(/var FIDS_DN_LOOKS = \[[^\]]*\];/), optional(/var FIDS_DN_TIME = .*;/),
     optional(/var _fidsAccount = null;/), optional(/var _fidsAccountBusy = false;/), optional(/var _fidsAccountAt = 0;/),
     'var _fidsSignedInWas = null;',
     ...['_fidsTokenExpired', '_fidsTokenPayload', '_fidsSignedOutIat', '_fidsTokenEndedBy', '_fidsTokenSession', '_fidsAirportList',
       'fidsSession', 'fidsSignedIn', 'fidsSignedInRole', 'fidsSignedInAirports', 'fidsCanEdit', 'fidsCanChangeAirport',
       '_fidsAccountFor', '_fidsAccountCheck', '_fidsTokenDead', '_fidsPruneDeadTokens',
       'fidsSignOut', '_fidsSignedInSync', '_fidsSignedInRepaint', '_fidsSignedKeys', 'fidsDeviceMark', 'fidsDeviceUnmark',
-      'fidsDeviceApplies', 'fidsDeviceValue', 'fidsDeviceLook', 'fidsDayNight', 'fidsFlightExpiry', 'fidsEndOfDay']
+      'fidsDeviceApplies', 'fidsDeviceValue', 'fidsDeviceLook', '_fidsDayNightOf', 'fidsDayNight', 'fidsFlightExpiry', 'fidsEndOfDay']
       .filter((n) => defines(CORE, n)).map((n) => lift(CORE, n, 'fids-core.js'))
   ].join('\n');
   return SESSION_;
@@ -275,7 +276,8 @@ test('menu.css draws no part of the menu on a page that is not signed in, but th
   const at = MENU_CSS.indexOf('html:not(.fids-signed-in) body .ap-panel');
   assert.ok(at >= 0, 'the gate rule exists');
   const rule = MENU_CSS.slice(at, MENU_CSS.indexOf('}', at) + 1);
-  for (const sel of ['.ap-panel', '#apPanel', '#overlayMenu', '#menuTrigger', '#overridePanel', '#testFlightModal', '#mlPickerModal', '#fmpModal', '#mediaAdjustOverlay', '#customBgManager', '#customBgBackdrop']) {
+  // v24236 — #menuTrigger is gone from menu.html (tests/q12-leftovers-and-fonts.test.js)
+  for (const sel of ['.ap-panel', '#apPanel', '#overlayMenu', '#overridePanel', '#testFlightModal', '#mlPickerModal', '#fmpModal', '#mediaAdjustOverlay', '#customBgManager', '#customBgBackdrop']) {
     assert.ok(rule.includes('html:not(.fids-signed-in) body ' + sel + ',') || rule.includes('html:not(.fids-signed-in) body ' + sel + ' {'), sel + ' is gated');
   }
   // v24200 (visitors): of the bar, everything not marked mbar-visitor, at every level a visitor control sits
@@ -362,69 +364,108 @@ test('signed in, the same bar works, and folds the moment the session ends', () 
 
 // ═══ Operations ═════════════════════════════════════════════════════════════
 
-function opsPage(local) {
+// v24230 — gate corrections and test flights are kept by the worker for the
+// airport (PUT /api/airport-ops/{code}/fixes), never in this browser: the
+// page here answers every request itself and records it.
+const OPS_FNS = ['_normAirportCode', '_pageAirport', '_fidsOpsTake', '_fidsOpsOf', 'fidsOpsFixFor', '_fidsOpsRestore', 'fidsOpsApplyFix',
+  'getOverrideForFlight', 'applyOverrideToFlight', '_fidsOpsMay', 'toggleOverridePanel', 'loadOverrideFields', '_fidsOpsNote',
+  '_fidsOpsSend', 'saveOverride', 'clearOverride', 'showAllOverrides', '_fidsOpsAirportTz', '_fidsOpsHm', '_fidsOpsWall', 'openTestFlight'];
+function opsPage(local, answer) {
   const p = page({ local });
   const d = p.dom;
   const panel = d.make('div', 'overridePanel', 'gate-override-panel');
   const modal = d.make('div', 'testFlightModal'); modal.style.display = 'none';
   for (const id of ['govGate', 'govAircraft', 'govReg', 'govEquipCode', 'govStatus', 'govRevisedTime', 'govMessage', 'govFlightTag', 'govStatusMsg', 'tfTime']) d.make('input', id, 'gov-input');
   const ap = d.make('input', 'apSel'); ap.value = 'YQM';
-  Object.assign(p.ctx, { AP: {}, renderDedicatedScreen() {}, updateOverrideBtn() {}, dedicatedRenderKey: '' });
+  const sent = [];
+  Object.assign(p.ctx, {
+    AP: { YQM: { tz: 'America/Moncton' } }, renderDedicatedScreen() {}, updateOverrideBtn() {}, dedicatedRenderKey: '', subScreenVal: '4',
+    FIDS_API_BASE: 'https://worker.invalid', Intl, Promise, encodeURIComponent,
+    fidsLocalDateKey: (ts, tz) => new Date(ts).toLocaleDateString('en-CA', { timeZone: tz || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }),
+    _fidsAirportOpsSync() { return false; }, _fidsOpsRepaint() {},
+    fetch: (url, how) => {
+      sent.push({ url, method: how && how.method, body: how && how.body ? JSON.parse(how.body) : null, auth: how && how.headers && how.headers.Authorization });
+      const r = answer ? answer(url, how) : { status: 200, json: { success: true, ops: { at: 1, fixes: {}, tests: [] } } };
+      return Promise.resolve({ ok: r.status >= 200 && r.status < 300, status: r.status, json: () => Promise.resolve(r.json) });
+    }
+  });
   p.ctx._gateCurrentFlight = { flight: 'AC123' };
-  p.run(['var _GATE_OVERRIDES_KEY = \'fids_gate_overrides\';',
-    ...['_gateOverrideLive', '_gateOverrideFits', '_gateFlightLatestTs', 'getGateOverrides', 'setGateOverrides',
-      'getOverrideForFlight', 'applyOverrideToFlight', 'toggleOverridePanel', 'loadOverrideFields', 'saveOverride', 'openTestFlight']
-      .filter((n) => defines(CORE, n)).map((n) => lift(CORE, n, 'fids-core.js'))].join('\n'));
-  return { p, panel, modal };
+  p.run([line(CORE, /var FIDS_OPS_MATCH_MS = [^;]+;/, 'FIDS_OPS_MATCH_MS'), 'var _fidsOpsCache = Object.create(null);',
+    line(CORE, /var _FIDS_OPS_FIELDS = \[[^\]]*\];/, '_FIDS_OPS_FIELDS'), line(CORE, /var FIDS_OPS_MESSAGES = \[[^\]]*\];/, 'FIDS_OPS_MESSAGES'),
+    ...OPS_FNS.filter((n) => defines(CORE, n)).map((n) => lift(CORE, n, 'fids-core.js'))].join('\n'));
+  return { p, panel, modal, sent };
 }
+const MONCTON_MANAGER = jwtWith({ role: 'operator', airports: ['YQM'] });
+const HALIFAX_MANAGER = jwtWith({ role: 'operator', airports: ['YHZ'] });
+const settle = () => new Promise((r) => setImmediate(r));
 
-test('signed out, Operations does nothing: no override panel, no added flight, nothing saved', () => {
-  const { p, panel, modal } = opsPage({});
+test('signed out, Operations does nothing: no override panel, no added flight, nothing sent', async () => {
+  const { p, panel, modal, sent } = opsPage({});
   p.ctx.toggleOverridePanel();
   assert.equal(panel.classList.contains('open'), false, 'the override panel stays shut');
   p.ctx.openTestFlight();
-  assert.equal(modal.style.display, 'none', 'the add-flight dialog stays shut');
+  assert.equal(modal.style.display, 'none', 'the test-flight form stays shut');
   p.dom.document.getElementById('govStatus').value = 'cancelled';
-  p.dom.document.getElementById('govMessage').value = 'Flight cancelled, see agent';
-  p.ctx.saveOverride();
-  assert.equal(p.ctx.localStorage.getItem('fids_gate_overrides'), null, 'a visitor cannot save an override');
+  p.dom.document.getElementById('govMessage').value = 'flightFull';
+  await p.ctx.saveOverride();
+  assert.equal(sent.length, 0, 'a visitor sends nothing');
+  assert.equal(p.ctx.localStorage.getItem('fids_gate_overrides'), null, 'and nothing is kept in this browser');
 });
 
-test('an override is signed for, and lasts as long as its flight, not to midnight', () => {
+test('a correction is saved for the airport by its Manager, and lasts as long as its flight, not to midnight', async () => {
   // Saved at 23:30 for the 00:20 departure: it is still there at 00:20 and
   // through the morning, and the same number the next night is not touched.
-  const at = (d, h, m) => { const x = new Date(2026, 11, d, h, m, 0, 0); return x.getTime(); };
+  const at = (d, h, m) => Date.UTC(2026, 11, d, h + 4, m);   // Moncton, AST (UTC-4)
   const realNow = Date.now;
   try {
     Date.now = () => at(1, 23, 30);
-    const tok = jwt('operator', 3600);
-    const { p, panel } = opsPage({ fids_token: tok });
+    const { p, panel, sent } = opsPage({ fids_token: MONCTON_MANAGER });
     p.ctx._gateCurrentFlight = { flight: 'AC123', _sortTs: at(2, 0, 20) };
     p.ctx.toggleOverridePanel();
-    assert.equal(panel.classList.contains('open'), true, 'an editor opens the panel');
+    assert.equal(panel.classList.contains('open'), true, 'a Manager of the airport opens the panel');
     p.dom.document.getElementById('govStatus').value = 'delayed';
-    p.ctx.saveOverride();
-    const saved = JSON.parse(p.ctx.localStorage.getItem('fids_gate_overrides')).AC123;
-    assert.equal(saved.status, 'delayed');
-    assert.equal(saved._signedIn, true);
+    p.dom.document.getElementById('govMessage').value = 'flightFull';
+    await p.ctx.saveOverride();
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].url, 'https://worker.invalid/api/airport-ops/YQM/fixes');
+    assert.equal(sent[0].method, 'PUT');
+    assert.match(sent[0].auth, /^Bearer /, 'signed with the session');
+    assert.equal(sent[0].body.flight, 'AC123');
+    assert.equal(sent[0].body.sched, at(2, 0, 20), 'the departure it is for, by its schedule');
+    assert.equal(sent[0].body.status, 'delayed');
+    assert.equal(sent[0].body.msg, 'flightFull', 'a ready-made message, by its id');
+    assert.equal(p.ctx.localStorage.getItem('fids_gate_overrides'), null, 'nothing is kept in this browser');
+    // what the worker keeps (handleAirportOps): its end is 3 hours past the flight
+    const fx = { flight: 'AC123', day: '2026-12-02', sched: at(2, 0, 20), status: 'delayed', msg: 'flightFull', savedAt: at(1, 23, 30), expires: at(2, 3, 20) };
+    p.ctx._fidsOpsTake('YQM', { at: at(1, 23, 30), fixes: { 'AC123_2026-12-02': fx }, tests: [] });
     const tonight = { flight: 'AC123', _sortTs: at(2, 0, 20) };
     const tomorrow = { flight: 'AC123', _sortTs: at(3, 0, 20) };
-    for (const [h, m, d] of [[0, 10, 2], [0, 20, 2], [5, 0, 2]]) {
+    for (const [h, m, d] of [[0, 10, 2], [0, 20, 2], [3, 0, 2]]) {
       Date.now = () => at(d, h, m);
       assert.equal((p.ctx.getOverrideForFlight('AC123', tonight) || {}).status, 'delayed', `it still applies at ${h}:${m} to the flight it was saved for`);
     }
-    Date.now = () => at(2, 5, 0);
+    Date.now = () => at(2, 3, 0);
     assert.equal(p.ctx.getOverrideForFlight('AC123', tomorrow), null, 'never to the same number the next night');
-    Date.now = () => at(2, 12, 21);
-    assert.equal(p.ctx.getOverrideForFlight('AC123', tonight), null, 'gone 12 hours after its flight');
+    Date.now = () => at(2, 3, 21);
+    assert.equal(p.ctx.getOverrideForFlight('AC123', tonight), null, 'gone once its flight has left the board');
   } finally { Date.now = realNow; }
 });
 
-test('an override with no signature or no end (saved before v24200, or by a visitor) applies nowhere', () => {
-  const legacy = JSON.stringify({ AC123: { status: 'cancelled', message: 'Go home', _savedAt: '2026-11-01T10:00:00.000Z' } });
+test('a Manager of another airport opens nothing here and sends nothing', async () => {
+  const { p, panel, modal, sent } = opsPage({ fids_token: HALIFAX_MANAGER });
+  p.ctx.toggleOverridePanel();
+  assert.equal(panel.classList.contains('open'), false);
+  p.ctx.openTestFlight();
+  assert.equal(modal.style.display, 'none');
+  await p.ctx.saveOverride();
+  assert.equal(sent.length, 0);
+});
+
+test('an override kept in this browser before v24230 applies nowhere, its typed message with it', () => {
+  const legacy = JSON.stringify({ AC123: { status: 'cancelled', message: 'Go home', _signedIn: true, _expires: Date.now() + 3600000 } });
   for (const local of [{ fids_gate_overrides: legacy }, { fids_gate_overrides: legacy, fids_token: ADMIN }]) {
     const { p } = opsPage(local);
-    assert.equal(p.ctx.getOverrideForFlight('AC123'), null, local.fids_token ? 'not for staff either' : 'signed out');
+    assert.equal(p.ctx.getOverrideForFlight('AC123', { flight: 'AC123', _sortTs: Date.now() }), null, local.fids_token ? 'not for staff either' : 'signed out');
   }
 });
 
@@ -544,20 +585,26 @@ test('on a signed-out screen the airport look is the look, and browser settings 
   assert.equal(p.ctx.FIDS_CUSTOMIZE.load('YQM'), null, 'signed out: the device copy does not layer over the airport');
   p.ctx.localStorage.setItem('fids_token', ADMIN);
   assert.equal(p.ctx.FIDS_CUSTOMIZE.load('YQM').theme, 'custom', 'signed in: it does');
-  // the ticker text and the gate blocks, saved before v24200 (no signature)
+  // the gate blocks, saved before v24200 (no signature). v24234: and a ticker
+  // text typed here is shown nowhere, signed for or not: the messages of the
+  // scrolling bar are the airport's, picked on the settings page
+  // (tests/airport-ticker-night.test.js)
   p = page({ local: { fids_ticker_custom: 'Free upgrades at the desk', fids_gids_blocks: JSON.stringify({ order: ['map', 'media', 'aircraft'], enabled: { aircraft: false, media: true, map: true } }) } });
-  p.ctx.updateTicker = function () {};
+  const drawn = [];
+  const draw = function () { drawn.push('standard'); };
+  p.ctx.updateTicker = draw;
   p.run(UIOPT); p.run(LAYOUT);
-  assert.equal(p.ctx.UIOptions.ticker.get(), '', 'a ticker text nobody signed for is not shown');
+  assert.equal(p.ctx.updateTicker, draw, 'the ticker is not wrapped with typed words');
+  assert.equal(p.ctx.UIOptions.ticker, undefined, 'there is no ticker text to get or set');
   assert.deepEqual(Array.from(p.ctx.GIDSBlocks.get().order), ['aircraft', 'media', 'map'], 'nor a gate layout');
-  p.ctx.UIOptions.ticker.set('Changed by a visitor');
-  assert.equal(p.ctx.localStorage.getItem('fids_ticker_custom'), 'Free upgrades at the desk', 'a visitor cannot set one');
   // staff save one: it is signed for, and stays on this screen once signed out
   p.ctx.localStorage.setItem('fids_token', OPERATOR);
-  p.ctx.UIOptions.ticker.set('Boarding by zone today');
   p.ctx.GIDSBlocks.set({ order: ['map', 'media', 'aircraft'], enabled: { aircraft: true, media: true, map: true } });
+  p.ctx.localStorage.setItem('fids_signed_in_keys', JSON.stringify({ fids_ticker_custom: 1, fids_gids_blocks: 1 }));
   p.ctx.localStorage.removeItem('fids_token');
-  assert.equal(p.ctx.UIOptions.ticker.get(), 'Boarding by zone today');
+  p.ctx.UIOptions.applyTicker();
+  assert.deepEqual(drawn, ['standard'], 'drawn again from the airport record, the typed words left where they were kept');
+  assert.equal(p.ctx.localStorage.getItem('fids_ticker_custom'), 'Free upgrades at the desk', 'nothing a browser holds is removed');
   assert.deepEqual(Array.from(p.ctx.GIDSBlocks.get().order), ['map', 'media', 'aircraft'], 'a layout staff saved stays');
 });
 
@@ -618,38 +665,42 @@ test('a 401 saying the token itself is no good ends the session; any other 401 l
   assert.equal(r.shown, 0);
 });
 
-// F2 — the Day and night schedule.
-test('a Day and night schedule an editor saved still switches the theme on the signed-out screen', () => {
-  const dn = { enabled: true, day: 'mist', night: 'tus-teal-deep', dayStart: '00:00', nightStart: '00:00' };   // always night
-  const p = page({ local: { fids_token: OPERATOR } });
-  p.ctx.AP = {};
-  p.run(['_fidsDayNightPeriod', '_fidsDayNightTheme'].map((n) => lift(CORE, n, 'fids-core.js')).join('\n'));
-  // Customize: the form carries the schedule; an editor saves
-  const saved = {};
-  Object.assign(p.ctx, {
-    _cuStorageKey: () => 'fids_customize_YQM', _cuReadForm: () => ({ theme: 'tus-teal', dayNight: dn }),
-    _cuSave: (pr) => { p.ctx.localStorage.setItem('fids_customize_YQM', JSON.stringify(pr)); saved.prefs = pr; },
-    _acCurrentCode: () => 'YQM', _cuCloudPush: () => {}, _cuChangedFields: () => ({}), _cuPaintVisitorNote: () => {}
-  });
-  p.run(lift(MENU, '_acGetToken', 'menu.js') + '\nvar _cuThemeExplicitDefault = false, _cuFontExplicitDefault = false;\n'
-    + lift(MENU, 'cuApplyAndSave', 'menu.js') + '\n' + (defines(MENU, '_cuSaveDayNight') ? lift(MENU, '_cuSaveDayNight', 'menu.js') : ''));
-  p.ctx.cuApplyAndSave();
-  assert.deepEqual(saved.prefs.dayNight, dn, 'the Customize copy holds it');
-  p.ctx.localStorage.removeItem('fids_token');   // staff sign out
-  assert.equal(p.ctx.fidsSignedIn(), false);
-  assert.equal(typeof p.ctx.fidsDayNight, 'function', 'one reader of the schedule (fidsDayNight)');
-  assert.equal(p.ctx._fidsDayNightTheme(p.ctx.fidsDayNight('YQM'), 'YQM'), 'tus-teal-deep', 'the board still switches to the night theme');
+// F2 — the Day and night schedule. v24234: it is the airport record (dayNight,
+// chosen on the settings page) on every screen, signed in or out; a schedule
+// a browser holds (the Customize copy, fids_daynight_IATA) switches nothing.
+test('the Day and night schedule is the airport record on every screen, and no browser copy switches one', () => {
+  const dn = { enabled: true, day: 'mist', night: 'tus-teal-deep', dayStart: '07:00', nightStart: '19:00' };
+  const held = { enabled: true, day: 'tus-teal', night: 'tus-teal', dayStart: '00:00', nightStart: '00:01' };
+  for (const tok of [OPERATOR, ADMIN, null]) {
+    const local = { fids_customize_YQM: JSON.stringify({ dayNight: held }), fids_daynight_YQM: JSON.stringify(held), fids_signed_in_keys: JSON.stringify({ fids_daynight_YQM: 1 }) };
+    if (tok) local.fids_token = tok;
+    const p = page({ local });
+    assert.equal(p.ctx.fidsDayNight('YQM'), null, String(tok) + ': a schedule a browser holds is followed nowhere');
+    p.ctx._airportConfigCache = { YQM: { dayNight: dn } };
+    assert.deepEqual(JSON.parse(JSON.stringify(p.ctx.fidsDayNight('YQM'))), dn, String(tok) + ': the airport record is');
+    // the board turns it into a look at the time of the airport (America/Moncton)
+    p.ctx.AP = { YQM: { tz: 'America/Moncton' } };
+    p.run(['_fidsDayNightPeriod', '_fidsDayNightTheme'].map((n) => lift(CORE, n, 'fids-core.js')).join('\n'));
+    const RealDate = p.ctx.Date;
+    for (const [iso, look] of [['2026-12-17T03:00:00Z', 'tus-teal-deep'], ['2026-12-17T15:00:00Z', 'mist']]) {
+      const at = Date.parse(iso);
+      p.ctx.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(at); } static now() { return at; } };
+      assert.equal(p.ctx._fidsDayNightTheme(p.ctx.fidsDayNight('YQM'), 'YQM'), look, iso);
+      p.ctx.Date = RealDate;
+    }
+  }
   // the board and the boundary watchdog read it there
   assert.match(CORE, /var _dnT = _fidsDayNightTheme\(fidsDayNight\(iata\), iata\);/);
   assert.match(CORE, /var dn = fidsDayNight\(iata\);/);
-  // one saved before v24200 (the Customize copy only), or by a viewer, waits for an editor
-  const q = page({ local: { fids_customize_YQM: JSON.stringify({ dayNight: dn }) } });
-  assert.equal(q.ctx.fidsDayNight('YQM'), null, 'a schedule nobody signed for is not followed');
-  const v = page({ local: { fids_token: jwt('viewer', 3600) } });
-  v.run('function _acCurrentCode() { return "YQM"; }\n' + lift(MENU, '_cuSaveDayNight', 'menu.js'));
-  v.ctx._cuSaveDayNight('YQM', dn);
-  v.ctx.localStorage.removeItem('fids_token');
-  assert.equal(v.ctx.fidsDayNight('YQM'), null, 'a viewer schedule is not shown to visitors');
+  // Customize no longer reads, keeps or sends a schedule: it shows the airport one
+  assert.equal(defines(MENU, '_cuSaveDayNight'), false);
+  assert.doesNotMatch(lift(MENU, '_cuReadForm', 'menu.js').replace(/\/\/.*$/gm, ''), /dayNight|cuDn/);
+  assert.doesNotMatch(lift(MENU, 'cuApplyAndSave', 'menu.js'), /dayNight/);
+  assert.doesNotMatch(MENU, /localStorage\.setItem\(['"]fids_daynight_/);
+  const html = fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8');
+  assert.doesNotMatch(html, /id="cuDnEnabled"|id="cuDnDay"|id="cuDnNight"|cuDayNightChanged/);
+  assert.match(html, /<div id="cuDnSummary"/);
+  assert.match(html, /href="https:\/\/settings\.orionconnected\.com\/#look" target="_blank" rel="noopener noreferrer"/);
 });
 
 // F3 and F6 — Sign out ends the session in every tab; a dead copy hides nothing.
@@ -740,26 +791,30 @@ test('Sign out on a screen opened with #login or #live reloads it once, without 
 });
 
 // F7 — a viewer is read-only
-test('a viewer account changes nothing visitors see: no Operations, no override, no ticker, nothing signed for', () => {
+test('a viewer account changes nothing visitors see: no Operations, no override, no ticker, nothing signed for', async () => {
   const VIEWER = jwt('viewer', 3600);
-  const { p, panel } = opsPage({ fids_token: VIEWER });
+  const { p, panel, sent } = opsPage({ fids_token: VIEWER });
   assert.equal(p.ctx.fidsSignedIn(), true, 'signed in');
   p.ctx.toggleOverridePanel();
   assert.equal(panel.classList.contains('open'), false, 'the override panel stays shut for a viewer');
   p.dom.document.getElementById('govStatus').value = 'cancelled';
-  p.ctx.saveOverride();
+  await p.ctx.saveOverride();
+  assert.equal(sent.length, 0, 'no correction is sent');
   assert.equal(p.ctx.localStorage.getItem('fids_gate_overrides'), null, 'no override is saved');
   assert.equal(p.ctx.fidsDeviceMark('fids_ticker_custom'), false, 'nothing is signed for by a viewer');
   p.ctx.updateTicker = function () {};
   p.run(UIOPT); p.run(LAYOUT);
-  p.ctx.UIOptions.ticker.set('Free upgrades at gate 4');
-  assert.equal(p.ctx.localStorage.getItem('fids_ticker_custom'), null, 'no ticker text either');
+  assert.equal(p.ctx.UIOptions.ticker, undefined, 'no ticker text either (v24234: for anyone; the airport picks its messages)');
+  assert.equal(p.ctx.localStorage.getItem('fids_ticker_custom'), null);
   // the menu bar hides Operations from a viewer, and shows it to an operator
   const bar = (tok) => { const q = menuBarPage({ fids_token: tok }); return titleOf(q.dom, 'Operations').parentNode.style.display; };
   assert.equal(bar(VIEWER), 'none');
   assert.equal(bar(OPERATOR), '');
-  // the ticker section of Customize is an editor section
-  assert.match(fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8'), /<div class="sm-label" data-sec="display-opts">Ticker Message/);
+  // the ticker section of Customize is an editor section (v24234: it shows the
+  // messages of the airport and links the settings page; nothing to type)
+  const menuHtml = fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8');
+  assert.match(menuHtml, /<div class="sm-label" data-sec="display-opts">Ticker Messages/);
+  assert.doesNotMatch(menuHtml, /id="cuTickerText"|cuSaveTicker|cuResetTicker|<textarea[^>]*cuTicker/);
 });
 
 test('an operator look is not sent to the airport (the worker refuses it) and the panel says where it shows', () => {
@@ -933,7 +988,7 @@ test('Customize says what visitors do not get, and an admin publishes the look k
   ['cuVisitorNote', 'cuVisitorNoteText'].forEach(el); p.dom.make('button', 'cuPublishLookBtn');
   Object.assign(p.ctx, { _acCurrentCode: () => 'YQM', _cuSyncNote: (k) => notes.push(k), _cuCloudPush: (c, prefs) => pushed.push(prefs),
     _cuLoad: () => JSON.parse(p.ctx.localStorage.getItem('fids_customize_YQM') || '{}') });
-  p.run(['_acGetToken', '_menuIsAdmin', '_menuMayPublish', '_cuDeviceKeys', '_cuVisitorDiff', '_cuPaintVisitorNote', 'cuPublishLook']
+  p.run(['_acGetToken', '_menuIsAdmin', '_menuMayPublish', '_cuFontOffered', '_cuDeviceKeys', '_cuVisitorDiff', '_cuPaintVisitorNote', 'cuPublishLook']
     .filter((n) => defines(MENU, n)).map((n) => lift(MENU, n, 'menu.js')).join('\n') + '\nvar _CU_VISITOR_LOOK = ' + JSON.stringify(['theme', 'customColors', 'font']) + ';');
   assert.equal(typeof p.ctx._cuVisitorDiff, 'function', 'menu.js compares what this screen shows with what visitors get');
   // the ticker was signed for; the gate blocks were not

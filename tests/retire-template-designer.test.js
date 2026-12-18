@@ -520,11 +520,15 @@ test('a picture address with two slashes at the start is another site\'s, never 
 test('the words over an ad\'s picture are as big as a plain ad\'s', () => {
   const css = read('fids-current', 'css', 'studio-canvas.css');
   const modules = read('fids-current', 'css', 'studio-modules.css');
-  const plainHead = /\.preview-ad b\{font-size:(clamp\([^)]*\))/.exec(modules)[1];
-  assert.ok(css.includes('.fx-ad-picture .mod-band b{font-size:' + plainHead + '}'), 'the headline as a plain ad\'s');
-  assert.match(css, /\.fx-ad-picture \.mod-band span\{font-size:clamp\(12px,1\.3vw,22px\)\}/);
+  // a plain ad: its headline 5.6em and its line 2.6em of the module; the band
+  // over a picture is 3.2em of it, so 1.75em and .8125em of the band
+  assert.match(modules, /\.preview-ad \.ad-head\{font-size:5\.6em/);
+  assert.match(modules, /\.preview-ad \.ad-body\{font-size:2\.6em/);
+  assert.match(css, /\.mod-band\{[^}]*font-size:3\.2em/);
+  assert.ok(css.includes('.fx-ad-picture .mod-band b{font-size:1.75em}'), 'the headline as a plain ad\'s (3.2 x 1.75 = 5.6)');
+  assert.ok(css.includes('.fx-ad-picture .mod-band span{font-size:.8125em}'), 'the line as a plain ad\'s (3.2 x .8125 = 2.6)');
   assert.match(css, /\.fx-ad-picture \.mod-band\{flex-wrap:wrap;/, 'on two lines rather than cut');
-  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), /studio-canvas\.css\?v=6"/, page);
+  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), /studio-canvas\.css\?v=8"/, page);
 });
 
 test('the canvas background: a colour and a picture under every module, nothing when unset', () => {

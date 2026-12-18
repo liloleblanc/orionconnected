@@ -224,7 +224,8 @@ test('mapADB stamps whether a row\'s status is the feed\'s own word, and the de-
   assert.match(map, /const _stExplicit=_ADB_EXPLICIT_STATUS\.test\(String\(f\.status\|\|''\)\.replace\(\/\[\\s_-\]\+\/g,''\)\.toLowerCase\(\)\)&&!_adbClaimWithheld\(f,mode,st\);/);
   assert.equal((map.match(/_stInferred,_stExplicit,_pushStatus\}/g) || []).length, 2, 'both row shapes carry it');
   assert.match(fn('_fidsDedupeRows'), /prev\.status = r\.status;\s*prev\._stInferred = r\._stInferred;[^\n]*\n\s*prev\._stExplicit = r\._stExplicit;/);
-  assert.match(fn('applyOverrideToFlight'), /flight\.status = ov\.status; flight\._stInferred = false; flight\._stExplicit = true;/,
+  // v24230 — the correction of the airport (fidsOpsApplyFix) is the operator's word
+  assert.match(fn('fidsOpsApplyFix'), /if \(fx\.status\) \{ row\.status = fx\.status; row\._stInferred = false; row\._stExplicit = true; \}/,
     'an operator\'s status is an explicit word too');
 });
 const rawWord = (f) => String(f.status || '').replace(/[\s_-]+/g, '').toLowerCase();
@@ -764,7 +765,8 @@ test('(C) the gate writes no time and no status onto the shared flight row', () 
   assert.doesNotMatch(UXG, /_inbDelayCarryOver/);
   assert.doesNotMatch(UXG, /currentFlight\.(upd|_revTs|status)\s*=(?!=)/);
   // Across the whole file, the only writers of a row's upd are a person's
-  // override and the de-dup that merges two copies of the same flight.
+  // override (v24230: the correction of the airport, fidsOpsApplyFix) and
+  // the de-dup that merges two copies of the same flight.
   const writers = [];
   const re = /\.upd\s*=(?!=)/g;
   let m;
@@ -775,7 +777,7 @@ test('(C) the gate writes no time and no status onto the shared flight row', () 
     const fnStart = before.lastIndexOf('\nfunction ');
     writers.push(CORE.slice(fnStart + 10, CORE.indexOf('(', fnStart)));
   }
-  assert.deepEqual([...new Set(writers)].sort(), ['_fidsDedupeRows', 'applyOverrideToFlight']);
+  assert.deepEqual([...new Set(writers)].sort(), ['_fidsDedupeRows', 'fidsOpsApplyFix']);
   // The departure's status and its "revised" flag come from its own row
   // only, and nothing else in uxgGateHtml assigns either — a late inbound
   // forcing "Delayed" back in would have to write one of these.
