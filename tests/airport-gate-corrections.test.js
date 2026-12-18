@@ -171,7 +171,7 @@ const BOARD_FNS = ['_normAirportCode', '_pageAirport', '_fidsOpsTake', '_fidsOps
   'saveOverride', 'clearOverride', 'showAllOverrides', 'updateOverrideBtn', 'getOverrideMessage', '_fidsOpsMsgPair', '_fidsOpsMsgHtml',
   '_fidsOpsAirportTz', '_fidsOpsWall', '_fidsOpsNextTs', 'openTestFlight', 'closeTestFlight', 'submitTestFlight', 'removeTestFlight',
   '_fidsOpsToast', 'refreshAirportConfig', '_fidsTestFlightsLive', '_fidsDemoClockWanted', 'fidsLocalDateKey', '_gateLbl', '_gateFlightsAt',
-  '_fidsEscape',
+  '_fidsEscape', '_fidsScreenId', 'fidsTestFlightsSeenHere',
   // the session (who may change this airport)
   '_fidsTokenExpired', '_fidsTokenPayload', '_fidsSignedOutIat', '_fidsTokenEndedBy', '_fidsTokenSession', '_fidsAirportList',
   'fidsSession', 'fidsSignedIn', 'fidsSignedInRole', 'fidsSignedInAirports', 'fidsCanEdit', 'fidsCanChangeAirport'];
@@ -206,7 +206,7 @@ function board(w, o) {
   const lobby = [];
   const ctx = {
     document: d.document, localStorage: store, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-    console: { log() {}, warn() {}, error() {} }, JSON, Date, Math, Object, Array, String, Number, Boolean, RegExp, Error, Intl, Promise, Set, Map,
+    console: { log() {}, warn() {}, error() {} }, JSON, Date, Math, Object, Array, String, Number, Boolean, RegExp, Error, Intl, Promise, Set, Map, URLSearchParams,
     encodeURIComponent, isFinite, parseInt, setTimeout: () => 0, clearTimeout() {}, alert() {},
     atob: (s) => Buffer.from(s, 'base64').toString('binary'), btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
     CustomEvent: function (t, i) { this.type = t; this.detail = i && i.detail; }, dispatchEvent() { return true; },
@@ -520,7 +520,7 @@ test('a Manager of another airport, a User and a signed-out screen send nothing 
   assert.equal(w.kept('airport:YQM').ops, undefined, 'nothing reached the record');
 });
 
-test('a test flight shows on every screen of the airport until its end, and never on a stream screen', async () => {
+test('a test flight shows on every paired TV of the airport and to signed-in staff until its end, never on a public board or a stream screen', async () => {
   const w = await world();
   const A = board(w, { token: await w.token('admin') });
   A.ctx.openTestFlight();
@@ -538,8 +538,8 @@ test('a test flight shows on every screen of the airport until its end, and neve
   assert.equal(t.time, '00:30');
   assert.equal(t.sched, AST(2, 0, 30));
   assert.equal(t.until, NOW + 60 * 60000);
-  // a departures wall of the airport that typed nothing
-  const wall = board(w, {});
+  // a departures wall of the airport that typed nothing: a TV paired in the Screens list
+  const wall = board(w, { search: '?ap=YQM&screen=ABCDEF' });
   wall.ctx.data.dep = [depRow()];
   await wall.ctx.refreshAirportConfig('YQM');
   wall.ctx._fidsAirportOpsSync('poll');
@@ -561,6 +561,22 @@ test('a test flight shows on every screen of the airport until its end, and neve
     assert.equal(s.ctx.data.dep.length, 1);
   }
   assert.equal(board(w, { search: '?ap=YQM&gate=4' }).ctx.fidsIsStreamScreen(), false, 'a gate screen of the airport is not');
+  // the public website, a hotel lobby page or any board nobody paired: a test flight would read as a real one
+  for (const o of [{ search: '?ap=YQM' }, { search: '?ap=YQM&gate=4' }, { search: '?ap=YQM&hotel=1' }, { search: '?ap=YQM&screen=ABCDEF&stream=1' }]) {
+    const s = board(w, o);
+    s.ctx.data.dep = [depRow()];
+    await s.ctx.refreshAirportConfig('YQM');
+    s.ctx._fidsAirportOpsSync('poll');
+    assert.equal(s.ctx.fidsTestFlightsSeenHere(), false, JSON.stringify(o) + ' is not a screen that sees test flights');
+    assert.equal(s.ctx.data.dep.filter((f) => f._opsTest).length, 0, JSON.stringify(o) + ': no test flight');
+  }
+  // signed-in staff on any board of the airport see it
+  const staff = board(w, { search: '?ap=YQM&gate=4', token: await w.token('yqm') });
+  staff.ctx.data.dep = [depRow()];
+  await staff.ctx.refreshAirportConfig('YQM');
+  staff.ctx._fidsAirportOpsSync('poll');
+  assert.equal(staff.ctx.fidsTestFlightsSeenHere(), true, 'a signed-in browser sees test flights');
+  assert.equal(staff.ctx.data.dep.filter((f) => f._opsTest).length, 1, 'signed-in staff see the test flight');
   // the form lists it with its end time and removes it in one tap
   A.ctx.showAllOverrides(true);
   const list = A.d.document.getElementById('tfList');
@@ -780,7 +796,7 @@ test('(review) a correction lands on the departure it was saved for, not on the 
 });
 
 test('(review) a heritage board shows a carrier of the past: no correction and no test flight of the airport of today', () => {
-  const B = board(null, {});
+  const B = board(null, { search: '?ap=YQM&screen=ABCDEF' });
   B.ctx._heritageCode = () => 'ANV';
   B.ctx._fidsOpsTake('YQM', { at: 1,
     fixes: { 'AC1987_2026-12-02': { flight: 'AC1987', day: '2026-12-02', sched: AST(2, 0, 20), gate: '9', savedAt: 1, expires: AST(2, 3, 20) } },
@@ -898,5 +914,5 @@ test('the stream screens are told apart: rotate.html and tour.html frame every b
   assert.match(CORE, /if \(typeof window !== 'undefined' && window\.top !== window\.self\) return true;/);
   assert.match(CORE, /\/\[\?&\]\(stream\|yt\|compact\)\(\[=&\]\|\$\)\//);
   // and the test flights are left out of what such a screen shows
-  assert.match(CORE, /var tests = fidsOpsTestsShown\(ops, now, fidsIsStreamScreen\(\)\);/);
+  assert.match(CORE, /var tests = fidsOpsTestsShown\(ops, now, !fidsTestFlightsSeenHere\(\)\);/);
 });

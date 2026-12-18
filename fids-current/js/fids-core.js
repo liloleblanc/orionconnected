@@ -1499,8 +1499,10 @@ try {
 // A message is the id of one of FIDS_OPS_MESSAGES, printed from the store in
 // the languages of the board (_fidsOpsMsgHtml), never typed text.
 //
-// A test flight shows on every screen of the airport until its end time,
-// and NEVER on a screen that streams (fidsIsStreamScreen): the YouTube
+// A test flight shows on every paired TV of the airport, and to signed-in
+// staff, until its end time (fidsTestFlightsSeenHere); never on the public
+// website or a board nobody paired, and NEVER on a screen that streams
+// (fidsIsStreamScreen): the YouTube
 // streams run rotate.html, which puts each board in a frame and hands it its
 // own stream= parameter; tour.html frames its boards too.
 var FIDS_OPS_MATCH_MS = 3 * 3600000;
@@ -1539,6 +1541,18 @@ function fidsIsStreamScreen() {
     if (typeof window !== 'undefined' && window.top !== window.self) return true;
     return false;
   } catch (e) { return true; }
+}
+// Who sees a test flight: a TV paired in the Screens list (its screen code
+// is in its address, see _fidsScreenId) and a signed-in browser. A visitor
+// of the public website, a hotel lobby page or any board nobody paired never
+// does, because there a test flight reads as a real flight. A screen that
+// streams never does either.
+function fidsTestFlightsSeenHere() {
+  try {
+    if (fidsIsStreamScreen()) return false;
+    if (typeof _fidsScreenId === 'function' && _fidsScreenId()) return true;
+    return !!(typeof fidsSession === 'function' && fidsSession());
+  } catch (e) { return false; }
 }
 // The correction of a departure row in the ops of its airport, or null:
 // the same number, its schedule within FIDS_OPS_MATCH_MS of the one the
@@ -1720,7 +1734,7 @@ function _fidsAirportOpsSync(why) {
       if (fx) fidsOpsApplyFix(r, fx); else _fidsOpsRestore(r);
       kept.push(r);
     }
-    var tests = fidsOpsTestsShown(ops, now, fidsIsStreamScreen());
+    var tests = fidsOpsTestsShown(ops, now, !fidsTestFlightsSeenHere());
     if (tests.length || kept.length !== data.dep.length) {
       data.dep = kept.concat(tests).sort(function (a, b) { return (a._sortTs || 0) - (b._sortTs || 0); });
     }
