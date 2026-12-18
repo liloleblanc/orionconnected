@@ -16,7 +16,12 @@
   // on a gate screen (#gateAdCarousel), else the one of a wall gate screen at
   // 1680 x 1050 (842 x 803). The old fixed 360 x 470 was the portrait column
   // of the layout before the v2 gate, and cropped the preview otherwise.
-  var BOX_MAX_W = 420, BOX_MAX_H = 470, GATE_W = 842, GATE_H = 803;
+  // The box is never wider than the window it sits in: the window is
+  // min(760px, 94% of the screen) wide, border-box, inside 22 px of padding and
+  // a 1 px border, so on a phone (390 wide) the box takes the 320 px left and
+  // keeps the shape, where 420 ran past the right edge of the screen.
+  var BOX_MAX_W = 420, BOX_MAX_H = 470, BOX_MIN_W = 160, GATE_W = 842, GATE_H = 803;
+  var DLG_MAX_W = 760, DLG_VW = 0.94, DLG_INSET = 2 * (22 + 1);
   function _boxSize() {
     var w = GATE_W, h = GATE_H;
     try {
@@ -24,7 +29,9 @@
       var r = (el && el.getBoundingClientRect) ? el.getBoundingClientRect() : null;
       if (r && r.width >= 40 && r.height >= 40) { w = r.width; h = r.height; }
     } catch (e) {}
-    var k = Math.min(BOX_MAX_W / w, BOX_MAX_H / h);
+    var vw = Number(window.innerWidth) || 0;
+    var room = vw > 0 ? Math.floor(Math.min(DLG_MAX_W, vw * DLG_VW) - DLG_INSET) : BOX_MAX_W;
+    var k = Math.min(Math.max(BOX_MIN_W, Math.min(BOX_MAX_W, room)) / w, BOX_MAX_H / h);
     return { w: Math.round(w * k), h: Math.round(h * k) };
   }
 
@@ -84,7 +91,7 @@
     ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(6,8,18,.78);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
 
     ov.innerHTML =
-      '<div style="background:#11151f;border:1px solid #2a3344;border-radius:14px;padding:22px;width:min(760px,94vw);max-height:92vh;overflow:auto;box-shadow:0 30px 80px rgba(0,0,0,.5);">'
+      '<div style="box-sizing:border-box;background:#11151f;border:1px solid #2a3344;border-radius:14px;padding:22px;width:min(760px,94vw);max-height:92vh;overflow:auto;box-shadow:0 30px 80px rgba(0,0,0,.5);">'
       +   '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">'
       +     '<div style="color:#fff;font-size:16px;font-weight:700;">Adjust ad framing</div>'
       +     '<button id="maClose" style="appearance:none;background:#1c2536;color:#9fb0c8;border:1px solid #2a3344;border-radius:8px;padding:7px 12px;cursor:pointer;font-size:13px;">Close</button>'
@@ -92,11 +99,11 @@
       +   '<div style="display:flex;gap:22px;flex-wrap:wrap;">'
       +     '<div style="flex:0 0 auto;">'
       +       '<div style="color:#7e8ca3;font-size:11px;text-transform:uppercase;letter-spacing:.12em;margin-bottom:8px;">Preview (gate box)</div>'
-      +       '<div id="maBox" style="width:' + BOX_W + 'px;height:' + BOX_H + 'px;background:#000;border-radius:8px;overflow:hidden;position:relative;border:1px solid #2a3344;"></div>'
+      +       '<div id="maBox" style="box-sizing:border-box;width:' + BOX_W + 'px;height:' + BOX_H + 'px;background:#000;border-radius:8px;overflow:hidden;position:relative;border:1px solid #2a3344;"></div>'
       +     '</div>'
       +     '<div style="flex:1;min-width:240px;display:flex;flex-direction:column;gap:18px;">'
       +       '<div id="maYtNote" style="display:none;color:#cdd7e6;font-size:12px;line-height:1.5;background:#0c1018;border:1px solid #2a3344;border-radius:8px;padding:10px 12px;">'
-      +         'A YouTube video plays whole in the gate box, in its own player. Fit, Zoom and position do not apply to it: only the duration and the play order do.'
+      +         'A YouTube video plays whole in the gate box, in its own player, and the gate never cuts it: it plays to its end. Fit, Zoom and position do not apply to it; the play order does.'
       +       '</div>'
       +       '<div id="maFitRow">'
       +         '<div style="color:#cdd7e6;font-size:13px;font-weight:600;margin-bottom:8px;">Fit</div>'
@@ -123,13 +130,14 @@
       +         '<div style="flex:1;">'
       +           '<div style="color:#cdd7e6;font-size:13px;font-weight:600;margin-bottom:6px;">Duration (seconds)</div>'
       +           '<input id="maDwell" type="number" min="2" max="600" step="1" style="width:100%;box-sizing:border-box;background:#0c1018;color:#fff;border:1px solid #2a3344;border-radius:8px;padding:9px;font-size:13px;">'
-      +           '<div id="maDurHint" style="color:#6b7890;font-size:11px;margin-top:6px;line-height:1.5;"></div>'
       +         '</div>'
       +         '<div style="flex:1;">'
       +           '<div style="color:#cdd7e6;font-size:13px;font-weight:600;margin-bottom:6px;">Play order</div>'
       +           '<input id="maOrder" type="number" min="1" max="99" step="1" style="width:100%;box-sizing:border-box;background:#0c1018;color:#fff;border:1px solid #2a3344;border-radius:8px;padding:9px;font-size:13px;">'
       +         '</div>'
       +       '</div>'
+      // what the time does, the width of the column (it is several lines)
+      +       '<div id="maDurHint" style="color:#6b7890;font-size:11px;margin-top:-8px;line-height:1.5;"></div>'
       +       '<div style="color:#6b7890;font-size:11px;margin-top:-8px;">Lower order plays first (1,2,3…). Accor still appears every 4th slide.</div>'
       +       '<div style="display:flex;gap:10px;margin-top:4px;">'
       +         '<button id="maReset" title="Fit, Zoom and position go back to the start: Whole ad, ×1, centred. Duration and play order stay as they are." style="appearance:none;background:#1c2536;color:#9fb0c8;border:1px solid #2a3344;border-radius:8px;padding:10px 14px;cursor:pointer;font-size:13px;">Reset framing</button>'
@@ -229,38 +237,42 @@
       var s = parseInt(dwellEl.value, 10);
       if (isFinite(s) && s > 0) st.dwellMs = Math.max(2000, Math.min(600000, s * 1000));
     });
-    // For videos, detect the clip's real length so the operator can set the
-    // duration to play it in full (the carousel advances after this many
-    // seconds — too short and the video gets cut off). Direct file uploads
-    // expose duration via the <video> element; YouTube/Vimeo embeds don't, so
-    // the operator just types the length they want.
+    // v24252 — WHAT THE TIME DOES ON THE GATE (fids-core.js, v24240: a video
+    // is never cut). A picture stays this long. A video (a file or YouTube)
+    // plays to its end when the time is up, held 10 minutes at most past it
+    // (FIDS_AD_VIDEO_CAP_MS); with Loop off (the Loop box when the address is
+    // added) its end ends the turn, with Loop on it plays again until the time
+    // is up. A YouTube live stream has no end: the time is its turn. Use full
+    // length needs the length of a video file, read here from the file;
+    // YouTube does not give it here, and a picture has none.
     var durHint = ov.querySelector('#maDurHint');
     function _fmt(sec){ var m=Math.floor(sec/60), s2=Math.round(sec%60); return (m?m+'m ':'')+s2+'s'; }
-    // v24252 — Use full length needs the length of a video file, which this
-    // window reads from the file. A YouTube video does not give it here, and
-    // a picture has none: each says what to type instead.
+    var loopSays = rec.loop ? ' Loop is on for this one.' : ' Loop is off for this one: it plays once.';
     if (yt && durHint) {
-      durHint.textContent = 'YouTube does not give its length here, so there is no Use full length: type the seconds it should play (2 to 600).';
+      durHint.textContent = 'The gate never cuts a video: it plays to its end, up to 10 minutes past this time. With Loop on, it plays again until this time is up. This time is also used when YouTube does not say how long the video is (a live stream).' + loopSays;
     } else if (!isVideo && durHint) {
       durHint.textContent = 'How long the picture stays on the gate: 2 to 600 seconds. Use full length is for video files only.';
     }
     if (isVideo && durHint) {
       // Build the hint with DOM nodes / textContent only — never innerHTML —
-      // so detected media metadata can't be reinterpreted as markup.
-      durHint.textContent = 'Set how long this video plays. Up to 600s.';
+      // so detected media metadata can't be reinterpreted as markup. The
+      // full length goes on a line of its own, under what the time does.
+      durHint.textContent = 'The gate never cuts a video: it plays to its end, up to 10 minutes past this time. With Loop on, it plays again until this time is up.' + loopSays;
       var _probe = document.createElement('video');
       _probe.preload = 'metadata'; _probe.muted = true; _probe.src = mediaUrl ? encodeURI(mediaUrl) : '';
       _probe.addEventListener('loadedmetadata', function () {
         var dur = Number(_probe.duration);
         if (isFinite(dur) && dur > 0) {
           var full = Math.ceil(dur);
-          durHint.textContent = '';
-          durHint.appendChild(document.createTextNode('Full length: '));
+          var line = document.createElement('div');
+          line.id = 'maFullLen';
+          line.style.marginTop = '4px';
+          line.appendChild(document.createTextNode('Full length: '));
           var b = document.createElement('b');
           b.style.color = '#cdd7e6';
           b.textContent = _fmt(dur);
-          durHint.appendChild(b);
-          durHint.appendChild(document.createTextNode(' '));
+          line.appendChild(b);
+          line.appendChild(document.createTextNode(' '));
           var ufBtn = document.createElement('button');
           ufBtn.type = 'button';
           ufBtn.textContent = 'Use full length';
@@ -269,7 +281,8 @@
             st.dwellMs = Math.max(2000, Math.min(600000, full * 1000));
             dwellEl.value = full;
           });
-          durHint.appendChild(ufBtn);
+          line.appendChild(ufBtn);
+          durHint.appendChild(line);
         }
       });
     }
@@ -299,7 +312,7 @@
       if (window.LocalMedia && window.LocalMedia.update) {
         window.LocalMedia.update(itemId, { fit: st.fit, zoom: st.fit === 'cover' ? st.zoom : 1, posX: st.posX, posY: st.posY, dwellMs: st.dwellMs, order: st.order });
         msg.style.color = '#5fcf80';
-        msg.textContent = yt ? 'Saved. The gate display will use this duration and order.' : 'Saved. The gate display will use this framing.';
+        msg.textContent = yt ? 'Saved. The gate display will use this order and time.' : 'Saved. The gate display will use this framing.';
         setTimeout(close, 900);
       } else {
         msg.style.color = '#e06666';

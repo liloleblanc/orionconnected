@@ -5905,14 +5905,15 @@ function render() {
       +   '<button onclick="closeCustomBgManager()" style="background:transparent;border:none;color:#a1a1aa;font-size:22px;cursor:pointer;line-height:1;">&times;</button>'
       + '</div>'
       + '<p style="font-size:12px;color:#a1a1aa;margin:0 0 14px 0;line-height:1.4;">'
-      // v24252 - the list lives in this browser, so it is this screen alone; a
+      // v24252 - the list lives in this browser, so it is this screen alone
+      // (boards in one browser share it, other browsers and TVs do not); a
       // gate TV with its own background on its line in the Screens list (since
-      // v24246, _fidsTvBg) shows that one: the line wins over this list
-      +   'Add picture addresses here. When Background is set to Custom, this screen takes turns through these pictures. The list is kept in this browser only, so other screens do not get it. A TV with its own background on its line in the Screens list (settings page) shows that one instead.'
+      // v24246, _fidsTvBg) shows that one: the line wins over this list. Such
+      // a TV never gets this window (the return above), and the choices of a
+      // TV are read once when the page starts (a change reloads it), so the
+      // general sentence is the one that says it
+      +   'Add picture addresses here. When Background is set to Custom, this screen takes turns through these pictures. The list is kept in this browser only, so other browsers and TVs do not get it. A TV with its own background on its line in the Screens list (settings page) shows that one instead.'
       + '</p>'
-      + ((typeof _fidsTvBg === 'function' && _fidsTvBg())
-        ? '<p id="customBgTvWins" style="font-size:12px;color:#fbbf24;margin:-8px 0 14px 0;line-height:1.4;">This TV has its own background on its Screens line, and the line wins: these pictures are not shown here.</p>'
-        : '')
       + '<div style="display:flex;gap:8px;margin-bottom:14px;">'
       +   '<input id="newCustomBgUrl" type="text" placeholder="https://example.com/image.jpg" '
       +   'style="flex:1;background:#27272a;color:#fff;border:1px solid #3f3f46;border-radius:6px;padding:8px 10px;font-size:13px;" '

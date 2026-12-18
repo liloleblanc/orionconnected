@@ -23,10 +23,13 @@
 //     off unless Fill box is picked and the preview shows what the gate shows,
 //     in a box of the gate box shape. A YouTube video takes no Fit, Zoom or
 //     position: they are hidden for it. Reset says what it resets; the duration
-//     says why there is no Use full length for YouTube and pictures.
+//     says what the time does on the gate (a video is never cut, v24240), and
+//     why there is no Use full length for YouTube and pictures. The preview box
+//     is never wider than the window, so it fits a phone (390 wide).
 //  6. The background addresses window said all screens rotate through a list
-//     kept in this browser: it says this screen, and that a TV with its own
-//     background on its Screens line shows that one.
+//     kept in this browser: it says this screen, that other browsers and TVs do
+//     not get it, and that a TV with its own background on its Screens line
+//     shows that one.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -384,6 +387,7 @@ function framing(records, opts) {
   // parseUrl of local-media.js, as the gate reads an address
   const parseUrl = new Function(lift(LM, 'parseUrl') + '; return parseUrl;')();
   const win = { LocalMedia: { list: () => records, update: (id, patch) => { saved.push([id, patch]); return { ok: true }; }, parseUrl } };
+  if (opts && opts.innerWidth) win.innerWidth = opts.innerWidth;
   const timers = [];
   new Function('document', 'window', 'setTimeout', 'console', ADJ)(d, win, (f) => timers.push(f), { warn() {}, error() {}, log() {} });
   const $ = (id) => d.getElementById(id);
@@ -453,20 +457,43 @@ test('the preview box has the shape of the gate ad box', () => {
   assert.deepEqual([T.$('maBox').style.width, T.$('maBox').style.height], ['274px', '470px'], 'a tall gate keeps its tall box');
 });
 
+test('the preview box is never wider than the window: on a phone it fits the screen and keeps the shape', () => {
+  // the window is min(760px, 94vw), border-box, inside 22 px of padding and a
+  // 1 px border: on a 390 phone 366.6 - 46 = 320 px are left for the box
+  assert.match(ADJ, /<div style="box-sizing:border-box;[^"]*padding:22px;width:min\(760px,94vw\);/, 'the window is border-box, 22 px of padding, min(760px, 94vw)');
+  assert.match(ADJ, /<div id="maBox" style="box-sizing:border-box;width:/, 'the box width counts its border');
+  const P = framing([PIC], { innerWidth: 390 });
+  P.open('loc_pic');
+  const w = parseInt(P.$('maBox').style.width, 10), h = parseInt(P.$('maBox').style.height, 10);
+  assert.ok(w <= 364, 'the box fits a 390 phone (was 420, its right edge at 445)');
+  assert.deepEqual([w, h], [320, 305], 'the room left in the window, in the gate box shape (842 x 803)');
+  const W = framing([PIC], { innerWidth: 1680 });
+  W.open('loc_pic');
+  assert.deepEqual([W.$('maBox').style.width, W.$('maBox').style.height], ['420px', '401px'], 'a wall screen keeps the full size');
+  const N = framing([PIC], { innerWidth: 200 });
+  N.open('loc_pic');
+  assert.equal(N.$('maBox').style.width, '160px', 'never smaller than 160 px');
+  const PT = framing([PIC], { innerWidth: 390, gateBox: [700, 1200] });
+  PT.open('loc_pic');
+  assert.deepEqual([PT.$('maBox').style.width, PT.$('maBox').style.height], ['274px', '470px'], 'a tall gate box already fits a phone');
+});
+
 test('a YouTube video: no Fit, Zoom or position, nothing to reset, and the preview fetches nothing', () => {
   for (const rec of [YT, YTL]) {
     const F = framing([rec]);
     F.open(rec.id);
     for (const id of ['maFitRow', 'maZoomRow', 'maPosXRow', 'maPosYRow', 'maReset']) assert.equal(F.$(id).style.display, 'none', id + ' hidden for YouTube');
     assert.equal(F.$('maYtNote').style.display, 'block');
-    assert.match(F.$('maYtNote').textContent, /Fit, Zoom and position do not apply to it/);
+    assert.equal(F.$('maYtNote').textContent, 'A YouTube video plays whole in the gate box, in its own player, and the gate never cuts it: it plays to its end. Fit, Zoom and position do not apply to it; the play order does.');
     assert.equal(F.$('maSave').textContent, 'Save');
     assert.match(F.preview().textContent, rec === YTL ? /YouTube playlist: shown whole/ : /YouTube video: shown whole/);
     assert.equal(F.preview().style.backgroundImage, undefined, 'no picture is asked of the YouTube address');
-    assert.equal(F.$('maDurHint').textContent, 'YouTube does not give its length here, so there is no Use full length: type the seconds it should play (2 to 600).');
+    assert.equal(F.$('maDurHint').textContent, 'The gate never cuts a video: it plays to its end, up to 10 minutes past this time. With Loop on, it plays again until this time is up. This time is also used when YouTube does not say how long the video is (a live stream). Loop is off for this one: it plays once.');
+    assert.doesNotMatch(F.$('maDurHint').textContent + F.$('maYtNote').textContent, /type the seconds it should play|only the duration/, 'nothing says the time cuts a video');
     F.$('maDwell').value = '45'; F.$('maDwell').fire('input');
     F.$('maSave').click();
     assert.equal(F.saved[0][1].dwellMs, 45000, 'the duration is saved');
+    assert.equal(F.$('maMsg').textContent, 'Saved. The gate display will use this order and time.');
   }
 });
 
@@ -476,7 +503,21 @@ test('a picture says why there is no Use full length; a video file keeps it', ()
   assert.equal(F.$('maDurHint').textContent, 'How long the picture stays on the gate: 2 to 600 seconds. Use full length is for video files only.');
   const V = framing([VID]);
   V.open('loc_vid');
-  assert.equal(V.$('maDurHint').textContent, 'Set how long this video plays. Up to 600s.', 'a video file reads its length and then offers Use full length');
+  assert.equal(V.$('maDurHint').textContent, 'The gate never cuts a video: it plays to its end, up to 10 minutes past this time. With Loop on, it plays again until this time is up. Loop is off for this one: it plays once.', 'a video file says what the time does');
+  const L = framing([Object.assign({}, VID, { loop: true })]);
+  L.open('loc_vid');
+  assert.match(L.$('maDurHint').textContent, / Loop is on for this one\.$/, 'with Loop on it says so');
+  // its length, once read from the file, goes on a line of its own under that
+  assert.match(ADJ, /var line = document\.createElement\('div'\);\s*line\.id = 'maFullLen';[\s\S]*?ufBtn\.textContent = 'Use full length';[\s\S]*?durHint\.appendChild\(line\);/, 'Use full length is added under the hint, not in its place');
+});
+
+test('what the hint says is what the gate does: a video is held to its end, 10 minutes at most past its time', () => {
+  assert.match(CORE, /var FIDS_AD_VIDEO_CAP_MS = 600000;/, 'the most a video is held past its time: 10 minutes');
+  assert.match(CORE, /function _gateAdVideoHoldMs\(now\)/, 'the gate holds a video in the middle of a play');
+  assert.match(CORE, /function fidsAdLoops\(item\) \{\s*var pb = item && item\.playback;\s*return !\(pb && pb\.loop === false\);/, 'Loop is read from playback.loop');
+  // a link pasted on one screen carries its own Loop box to the gate
+  const LM = read('js/local-media.js');
+  assert.match(LM, /base\.playback = \{ loop: !!rec\.loop \};/, 'the Loop box of the item is its playback.loop');
 });
 
 test('Reset framing says what it resets, and leaves the duration and the play order', () => {
@@ -499,8 +540,15 @@ test('the background addresses window says this screen, and that a Screens line 
   const fn = CORE.slice(CORE.indexOf('\nfunction manageCustomBgUrls('), CORE.indexOf('\n// (Legacy CUSTOM VIDEO COLLECTION MANAGER'));
   assert.ok(fn.length > 500, 'manageCustomBgUrls is there');
   assert.doesNotMatch(fn, /all screens will rotate/, 'not every screen: the list is kept in this browser');
-  assert.match(fn, /When Background is set to Custom, this screen takes turns through these pictures\. The list is kept in this browser only, so other screens do not get it\./);
+  assert.match(fn, /When Background is set to Custom, this screen takes turns through these pictures\. The list is kept in this browser only, so other browsers and TVs do not get it\./,
+    'boards in one browser share the list (rotate.html keeps three): it is other browsers and TVs that do not get it');
   assert.match(fn, /A TV with its own background on its line in the Screens list \(settings page\) shows that one instead\./);
-  assert.match(fn, /\(\(typeof _fidsTvBg === 'function' && _fidsTvBg\(\)\)\s*\?\s*'<p id="customBgTvWins"[^']*>This TV has its own background on its Screens line, and the line wins: these pictures are not shown here\.<\/p>'/,
-    'on a TV with its own background, the window says the line wins');
+  // A TV with its own background never gets the window, and its choices are
+  // read once when the page starts (a change reloads it): a line for that
+  // case inside the window could never show, so there is none
+  assert.match(fn, /if \(typeof _fidsTvBg === 'function' && _fidsTvBg\(\)\) return;/, 'a TV with its own background: no window');
+  assert.doesNotMatch(fn, /customBgTvWins/, 'no line that could never show');
+  const HA = read('js/host-airport.js');
+  assert.match(HA, /var atStart = effective\(\);/, 'the choices of a TV are read once, when the page starts');
+  assert.match(HA, /bg: function \(\) \{\s*if \(!atStart\.bg\) return null;/, 'its background is the one it started with');
 });
