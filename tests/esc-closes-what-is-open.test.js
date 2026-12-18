@@ -228,10 +228,11 @@ function makeDom() {
     querySelectorAll: (s) => html.querySelectorAll(s),
     addEventListener: (t, fn) => { (docEv[t] = docEv[t] || []).push(fn); }
   };
-  // a key press, through the keydown listeners of the page in their order
-  function press(key, target) {
+  // a key press, through the keydown listeners of the page in their order;
+  // repeat true is one the key sends by itself while it is held down
+  function press(key, target, repeat) {
     const e = {
-      type: 'keydown', key, target: target || body, defaultPrevented: false,
+      type: 'keydown', key, target: target || body, defaultPrevented: false, repeat: !!repeat,
       preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, stopImmediatePropagation() { this._stop = true; }
     };
     for (const fn of (docEv.keydown || []).slice()) { fn(e); if (e._stop) break; }
@@ -349,8 +350,9 @@ function boardPage(o) {
   const $ = (id) => d.getElementById(id);
   const shows = (id) => { const el = $(id); return !!(el && el.style.display && el.style.display !== 'none'); };
   const esc = (target) => dom.press('Escape', target);
+  const held = (target) => dom.press('Escape', target, true);
   const buttons = (el) => el.querySelectorAll('button').map((b) => b.textContent.trim());
-  return { ctx, dom, d, $, shows, esc, went, run, buttons, timers };
+  return { ctx, dom, d, $, shows, esc, held, went, run, buttons, timers };
 }
 
 // ═══ each window: one press closes it, and the board stays ═══════════════════
@@ -542,6 +544,66 @@ test('Esc in Find a Flight inside the console empties the field and leaves the c
   assert.equal(find.value, '', 'the field is emptied');
   assert.equal($('overlayMenu').classList.contains('open'), true, 'the console stays: that press was the field');
   assert.deepEqual(went, []);
+});
+
+// ═══ review round: a held Esc, and a window over a search field ══════════════
+
+test('a held Esc is one press: its repeats close nothing more and never go to the picker', () => {
+  const B = boardPage();
+  const { $, shows, esc, held, went } = B;
+  $('overlayMenu').classList.add('open');
+  $('testFlightModal').style.display = 'flex';
+  B.ctx.showLoginModal();
+  B.ctx.mediaLibEdit('lib1');
+
+  // the key goes down: the top window closes
+  esc();
+  assert.deepEqual([shows('mlPickerModal'), shows('loginModal'), shows('testFlightModal')], [false, true, true], 'the first press closes the media edit window only');
+  // and stays down: the repeats it sends close nothing
+  for (let i = 0; i < 6; i++) {
+    const e = held();
+    assert.equal(e.defaultPrevented, true, 'a repeat is used, so the listeners of menu.js leave it alone too');
+  }
+  assert.deepEqual([shows('loginModal'), shows('testFlightModal')], [true, true], 'the repeats close neither the sign-in box nor the form');
+  assert.equal($('overlayMenu').classList.contains('open'), true, 'nor the console');
+  assert.deepEqual(went, [], 'and never go to the picker');
+
+  // pressed again, one layer at a time
+  esc();
+  assert.deepEqual([shows('loginModal'), shows('testFlightModal')], [false, true], 'a new press: the sign-in box');
+  esc();
+  assert.equal(shows('testFlightModal'), false, 'a new press: the form');
+  esc();
+  assert.equal($('overlayMenu').classList.contains('open'), false, 'a new press: the console');
+  assert.deepEqual(went, []);
+
+  // nothing open, the key held: the repeats never take staff off the board
+  for (let i = 0; i < 6; i++) held();
+  assert.deepEqual(went, [], 'a held key with nothing open stays on the board');
+  esc();
+  assert.deepEqual(went, ['picker.html'], 'only a new press with nothing open goes to the picker');
+});
+
+test('a window that comes up over Find a Flight takes the first Esc; the next one empties the field', () => {
+  const B = boardPage();
+  const { $, shows, esc, went } = B;
+  $('overlayMenu').classList.add('open');
+  const find = $('menuFlightSearch');
+  find.value = 'AC1';
+  // a sign-in runs out while the cursor is still in the field
+  B.ctx.localStorage.setItem('fids_token', expiredToken());
+  assert.equal(B.ctx._fidsAuthToken(), null);
+  assert.equal(shows('loginModal'), true, 'the sign-in box is up over the console');
+
+  esc(find);
+  assert.equal(shows('loginModal'), false, 'press 1 closes the sign-in box');
+  assert.equal(find.value, 'AC1', 'and leaves the field as it was');
+  assert.equal($('overlayMenu').classList.contains('open'), true, 'and the console open');
+
+  esc(find);
+  assert.equal(find.value, '', 'press 2 empties the field');
+  assert.equal($('overlayMenu').classList.contains('open'), true, 'and still leaves the console open');
+  assert.deepEqual(went, [], 'on the board all the way');
 });
 
 // ═══ the background addresses window leaves no dark layer ════════════════════

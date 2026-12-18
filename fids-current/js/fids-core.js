@@ -2297,21 +2297,17 @@ function returnToLobby() {
 // left alone, and a press used here is marked the same way, so the console
 // and the library picker of menu.js, which listen for Esc too, do not close a
 // second layer with it.
+// v24234 (review round) — A HELD ESC IS ONE PRESS. Held down, the key sends
+// repeats; each one closed the next layer, and the last one took staff to
+// the picker after all. A repeat is now used and does nothing. And a window
+// on top takes Esc before a search field under it: a sign-in box that comes
+// up while the cursor is still in Find a Flight closes on the first press.
 function _fidsEscape(e) {
   if (!e || e.key !== 'Escape') return;
   if (e.defaultPrevented) return;
   const used = function () { try { if (typeof e.preventDefault === 'function') e.preventDefault(); } catch (x) {} };
+  if (e.repeat) { used(); return; }
   const t = e.target;
-  if (t && (t.id === 'searchInput' || t.id === 'menuFlightSearch')) {
-    if (t.id === 'searchInput' && typeof clearSearch === 'function') clearSearch();
-    else {
-      t.value = '';
-      if (typeof menuSearchFlight === 'function') menuSearchFlight();
-    }
-    if (typeof t.blur === 'function') t.blur();
-    used();
-    return;
-  }
   const byId = function (id) { return document.getElementById(id); };
   const all = function (sel) { try { return Array.prototype.slice.call(document.querySelectorAll(sel)); } catch (x) { return []; } };
   const shown = function (el) { return !!(el && el.style && el.style.display && el.style.display !== 'none'); };
@@ -2392,7 +2388,19 @@ function _fidsEscape(e) {
     if (windows[i]()) { used(); return; }
   }
 
-  // 2) The menus of the bar, one layer, closed together (v24200)
+  // 2) No window on top: Esc in a search field only empties the field
+  if (t && (t.id === 'searchInput' || t.id === 'menuFlightSearch')) {
+    if (t.id === 'searchInput' && typeof clearSearch === 'function') clearSearch();
+    else {
+      t.value = '';
+      if (typeof menuSearchFlight === 'function') menuSearchFlight();
+    }
+    if (typeof t.blur === 'function') t.blur();
+    used();
+    return;
+  }
+
+  // 3) The menus of the bar, one layer, closed together (v24200)
   let closed = false;
   // the airport panel
   const apPanel = byId('apPanel');
@@ -2414,7 +2422,7 @@ function _fidsEscape(e) {
     closed = true;
   }
   if (closed) { used(); return; }
-  // 3) Nothing at all was open: staff go back to the picker; a visitor stays
+  // 4) Nothing at all was open: staff go back to the picker; a visitor stays
   if (typeof fidsSignedIn === 'function' && fidsSignedIn()) returnToLobby();
 }
 document.addEventListener('keydown', _fidsEscape);

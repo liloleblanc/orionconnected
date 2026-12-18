@@ -6030,10 +6030,11 @@ window.FIDS_MEDIA_PICKER = (function() {
     _state.onPick = null;
   }
 
-  // ESC to close. v24234 — the board (_fidsEscape in fids-core.js) listens
-  // first and closes this window itself; a press already used is left alone,
-  // and a press used here is marked, so the board never also goes to the
-  // picker page with it.
+  // ESC to close. v24234 — on the four boards fids-core.js loads before this
+  // file, so the board (_fidsEscape) hears Esc first, closes this window
+  // itself and marks the press used; this listener then leaves it alone and
+  // does nothing. It only matters on a page that loads this file without
+  // fids-core.js (none today), where it closes the picker and marks the press.
   document.addEventListener('keydown', function(e) {
     if (_state.open && e.key === 'Escape' && !e.defaultPrevented) { close(); e.preventDefault(); }
   });
