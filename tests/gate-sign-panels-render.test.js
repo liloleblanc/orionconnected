@@ -138,16 +138,20 @@ const PAGE = `(function () {
         window._testFlights = [];
         data.dep = data.dep.filter(function (f) { return !/_test$/.test(f._flightKey || ''); });
         // (v24200 — the test-flight form is for signed-in staff: the page holds a
-        // stand-in session token, read by this page alone; no worker is asked)
+        // stand-in session token, read by this page alone; v24230 — of a Manager
+        // of Halifax, the airport of the page. The save for the airport finds
+        // no worker here (every host is unreachable), so the flight is kept in
+        // this tab only, as before v24230.)
         try {
-          localStorage.setItem('fids_token', btoa('{}') + '.' + btoa(JSON.stringify({ sub: 'render-test', role: 'operator', exp: Math.floor(Date.now() / 1000) + 3600 })) + '.x');
+          localStorage.setItem('fids_token', btoa('{}') + '.' + btoa(JSON.stringify({ sub: 'render-test', role: 'operator', airports: ['YHZ'], exp: Math.floor(Date.now() / 1000) + 3600 })) + '.x');
           _fidsSignedInSync();
         } catch (e) {}
         openTestFlight();
-        var d = new Date(Date.now() + c.dep * 60000), pad = function (n) { return (n < 10 ? '0' : '') + n; };
+        var d = new Date(Date.now() + c.dep * 60000);
         var set = function (id, v) { document.getElementById(id).value = v; };
-        set('tfGate', '99'); set('tfAirline', c.airline); set('tfFlight', c.flight); set('tfDest', c.dest); set('tfDestIata', c.destIata);
-        set('tfTime', pad(d.getHours()) + ':' + pad(d.getMinutes())); set('tfStatus', 'boarding'); set('tfEquip', c.equip || ''); set('tfOperator', c.oper || '');
+        set('tfGate', '99'); set('tfAirline', c.airline); set('tfFlight', c.flight); set('tfDestIata', c.destIata);
+        // (v24230 — the time box is read at the airport: Halifax time)
+        set('tfTime', d.toLocaleTimeString('en-GB', { timeZone: 'America/Halifax', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })); set('tfStatus', 'boarding'); set('tfEquip', c.equip || ''); set('tfOperator', c.oper || '');
         submitTestFlight();
         LIVE_MODE = false; try { clearInterval(autoRefreshTimer); } catch (e) {}
         loadDemo();
