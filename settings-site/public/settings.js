@@ -38,7 +38,8 @@
   var AIRPORT_KEY = 'settings_airport';
 
   // The server keeps each record in a store that takes one write a second.
-  var tuning = { writeGapMs: 1100, againMs: 1300 };
+  // checkMs: how often a page left open asks whether its sign-in still stands.
+  var tuning = { writeGapMs: 1100, againMs: 1300, checkMs: 60000 };
 
   // ── WHAT CAN BE CHOSEN ────────────────────────────────────────────────────
   // Every airport whose boards run: FIDS_LIVE_AIRPORTS in fids-core.js.
@@ -255,11 +256,13 @@
     if (status >= 500) return 'server';
     return 'refused';
   }
-  /** The line under a control when a change was not kept. */
-  function notSavedLine(status, reason) {
+  /** The line under a control when a change was not kept. `airport`: the
+   *  change was to the look or the screens of this airport, which a Manager
+   *  of it may make too. */
+  function notSavedLine(status, reason, airport) {
     switch (outcome(status)) {
       case 'signed-out': return 'Not saved: you were signed out. Sign in again; your change is kept and sent again.';
-      case 'not-admin': return 'Not saved: only an Admin can change this.';
+      case 'not-admin': return airport ? 'Not saved: only an Admin, or a Manager of ' + place(airport) + ', can change this.' : 'Not saved: only an Admin can change this.';
       case 'network': return 'Not saved: cannot reach the server. Check the connection, then press Save again.';
       case 'server': return 'Not saved: something went wrong on the server. Try again in a minute.';
       case 'ok': return 'Not saved: the server answered, but it did not keep this change. Try again.';
@@ -407,7 +410,7 @@
     try {
       var s = JSON.parse(root.localStorage.getItem(SESSION_KEY) || 'null');
       if (!s || typeof s.token !== 'string' || !s.user || !(s.ends > Date.now())) return null;
-      return { token: s.token, ends: s.ends, user: { name: String(s.user.name || ''), shown: String(s.user.shown || ''), role: String(s.user.role || '') } };
+      return { token: s.token, ends: s.ends, user: { name: String(s.user.name || ''), shown: String(s.user.shown || ''), role: String(s.user.role || ''), airports: codesOf(s.user.airports) } };
     } catch (e) { return null; }
   }
   function keepSession(s) {
@@ -418,6 +421,25 @@
   }
   function isAdmin() { return !!(state.session && state.session.user.role === 'admin'); }
   function roleLabel(role) { return labelOf(ROLES, role) || 'User'; }
+  // ── WHO MAY CHANGE WHAT ───────────────────────────────────────────────────
+  // An Admin changes everything. A Manager changes the look and the screens of
+  // the airports in their account, and nothing else. A User looks. The server
+  // decides every change (canChangeAirport in workers/fids-proxy.js): this
+  // only leaves out the controls it would refuse.
+  /** Airport codes as the server keeps them: a list, upper case, each once. */
+  function codesOf(v) {
+    var out = [];
+    (Array.isArray(v) ? v : []).forEach(function (c) { c = String(c || '').toUpperCase(); if (/^[A-Z0-9]{3,4}$/.test(c) && out.indexOf(c) === -1) out.push(c); });
+    return out;
+  }
+  function isManager() { return !!(state.session && state.session.user.role === 'operator'); }
+  function myAirports() { return state.session ? codesOf(state.session.user.airports) : []; }
+  /** May the person signed in change the look and the screens of this airport? */
+  function canChange(code) { return isAdmin() || (isManager() && myAirports().indexOf(code) !== -1); }
+  /** ... of the airport chosen at the top of the page. */
+  function canHere() { return canChange(state.airport); }
+  /** May they see and change screens at all: an Admin, or a Manager with an airport. */
+  function screensAllowed() { return isAdmin() || (isManager() && myAirports().length > 0); }
 
   // ── STATE ─────────────────────────────────────────────────────────────────
   function fresh() {
@@ -500,7 +522,7 @@
    */
   function save(change) {
     if (!state.session) { signedOut(change); return Promise.resolve(false); }
-    if (!isAdmin()) { report(change, 'bad', notSavedLine(403)); return Promise.resolve(false); }
+    if (!(change.airport ? canChange(change.airport) : isAdmin())) { report(change, 'bad', notSavedLine(403, '', change.airport)); return Promise.resolve(false); }
     if (state.session.ends <= Date.now()) { signedOut(change); return Promise.resolve(false); }
     report(change, 'busy', change.busy || 'Saving...');
     return inTurn(change.record, function () { return attempt(change, true); });
@@ -524,7 +546,7 @@
       if ((kind === 'network' || kind === 'server') && mayRepeat && request && /^(PUT|PATCH)$/.test(request.method)) {
         return pause(tuning.againMs).then(function () { return attempt(change, false); });
       }
-      if (kind !== 'ok') { report(change, 'bad', (change.why && change.why(answer)) || notSavedLine(answer.status, answer.data && answer.data.error)); return false; }
+      if (kind !== 'ok') { report(change, 'bad', (change.why && change.why(answer)) || notSavedLine(answer.status, answer.data && answer.data.error, change.airport)); return false; }
       return Promise.resolve(change.kept(answer.data || {})).then(function (kept) {
         if (!kept) { report(change, 'bad', notSavedLine(200)); return false; }
         if (change.done) change.done(answer.data || {});
@@ -545,7 +567,7 @@
   /** The change to one or more fields of an airport's settings, and only those. */
   function airportChange(line, code, fields, where, extra) {
     var change = {
-      line: line, record: 'airport:' + code, where: where,
+      line: line, record: 'airport:' + code, airport: code, where: where,
       send: function () { return { method: 'PUT', path: '/api/airport-config/' + code, body: fields }; },
       kept: function (a) {
         var cfg = plainObject(a.config);
@@ -587,7 +609,7 @@
     }, again);
   }
   function loadScreens(again) {
-    if (!isAdmin()) return;
+    if (!screensAllowed()) return;
     load(state, 'screens', function () { return read('/api/screens').then(function (d) { return plainObject(d.screens); }); }, again);
   }
   function loadMedia(again) {
@@ -691,7 +713,7 @@
     fill(node, [mark ? el('span', { class: 'mark' }, mark) : null, el('span', {}, now.text)]);
   }
   // A panel's line, and the line of the section it was opened from.
-  var HOMES = { screen: 'screens', item: 'library', playback: 'library', file: 'library', youtube: 'library', 'ads-add': 'ads', 'drop-set': 'colours', many: 'font', person: 'people', password: 'people' };
+  var HOMES = { screen: 'screens', item: 'library', playback: 'library', file: 'library', youtube: 'library', 'ads-add': 'ads', 'drop-set': 'colours', many: 'font', person: 'people', password: 'people', airports: 'people' };
   /** The result of a save, under its control; when that is in a panel that
    *  has closed since (Esc, Back, Cancel), on the section's own line too. */
   function report(change, kind, text) {
@@ -1019,13 +1041,22 @@
     layers.slice().forEach(function (l) { if (l.draw) l.draw(); });
   }
 
-  function heading(title, words) {
+  /** `may`: what the person signed in may do here; `who`: who can, when they cannot. */
+  function heading(title, words, may, who) {
     return [
       el('h1', {}, title),
       words ? el('p', { class: 'lede' }, words) : null,
-      isAdmin() ? null : el('p', { class: 'notice' }, 'You can look here, but not change anything: only an Admin can. You are signed in as ' + aRole(state.session.user.role) + '.' + (state.session.user.role === 'operator' ? ' On a screen you are signed in on, you can still change its gate and the status of a flight.' : ''))
+      may ? null : lookOnly(who || 'an Admin')
     ];
   }
+  /** The one line that says why nothing here can be changed. */
+  function lookOnly(who) {
+    var u = state.session.user, mine = myAirports(), manager = u.role === 'operator';
+    return el('p', { class: 'notice' }, 'You can look here, but not change anything: only ' + who + ' can. You are signed in as ' + aRole(u.role) +
+      (manager ? (mine.length ? ' of ' + mine.map(place).join(', ') : ', with no airport yet') : '') + '.' +
+      (manager ? ' On a screen you are signed in on, you can still change its gate and the status of a flight.' : ''));
+  }
+  function managerOf(code) { return 'an Admin, or a Manager of ' + place(code) + ','; }
   /** Loading, or why it could not be read, with a way to try again. */
   function waiting(box, what, again) {
     if (box && box.failed) {
@@ -1088,7 +1119,7 @@
   /** Save and Put it back, only while there is something to save. */
   function saveBar(key, fields, press) {
     return el('div', { class: 'save' },
-      isAdmin() && isDraft(fields) ? el('div', { class: 'actions left' },
+      canHere() && isDraft(fields) ? el('div', { class: 'actions left' },
         button('Save', { id: 'save-' + key, on: { click: press } }, 'primary'),
         button('Put it back', { id: 'back-' + key, on: { click: function () { dropDraft(fields); state.lines[key] = null; draw(); } } }),
         el('span', { class: 'not-yet' }, 'Not saved yet')) : null,
@@ -1096,7 +1127,7 @@
   }
   function simpleCard(o) {
     return card(o.title, o.boards, [
-      choice({ id: o.key, label: o.title, options: o.options, value: now(o.field), disabled: !isAdmin(), stack: o.stack, pick: function (v) { pickLook(o.field, v, o.key); } }),
+      choice({ id: o.key, label: o.title, options: o.options, value: now(o.field), disabled: !canHere(), stack: o.stack, pick: function (v) { pickLook(o.field, v, o.key); } }),
       o.hint ? el('p', { class: 'hint' }, o.hint) : null,
       saveBar(o.key, [o.field], function () { saveLook(o.key, [o.field], o.where || TABLE_BOARDS); })
     ], 'card-' + o.key);
@@ -1104,9 +1135,9 @@
 
   function lookView() {
     var here = airportName(state.airport), box = state.config[state.airport];
-    var top = heading('Look: every board at ' + here, isAdmin()
+    var top = heading('Look: every board at ' + here, canHere()
       ? 'Pick something, see it in the sample, then press Save. Nothing changes on a TV before that.'
-      : 'How the boards at ' + place(state.airport) + ' are set.');
+      : 'How the boards at ' + place(state.airport) + ' are set.', canHere(), managerOf(state.airport));
     if (!ready(box)) return [top, waiting(box, 'the look of ' + place(state.airport), loadConfig)];
     return [top, el('div', { class: 'look' },
       el('div', { class: 'sample-side' }, sampleCard()),
@@ -1131,12 +1162,12 @@
       el('i'), el('i'), el('i'), el('i'));
   }
   function chip(o) {
-    return el('label', { class: 'chip' + (o.on ? ' on' : '') + (isAdmin() ? '' : ' off'), for: o.id },
-      el('input', { type: 'radio', id: o.id, name: 'colours', checked: o.on, disabled: !isAdmin(), on: { change: o.pick } }),
+    return el('label', { class: 'chip' + (o.on ? ' on' : '') + (canHere() ? '' : ' off'), for: o.id },
+      el('input', { type: 'radio', id: o.id, name: 'colours', checked: o.on, disabled: !canHere(), on: { change: o.pick } }),
       swatch(o.paint), el('span', { class: 'chip-name' }, o.label), o.on ? el('span', { class: 'badge' }, icon('tick')) : null);
   }
   function coloursCard() {
-    var theme = now('theme'), colours = now('customColors'), sets = presetsOf(stored()), admin = isAdmin();
+    var theme = now('theme'), colours = now('customColors'), sets = presetsOf(stored()), admin = canHere();
     var clear = function () { state.lines.colours = null; };
     // A set is the one in use when the five colours a board draws are the same.
     var drawn = function (c) { return COLOUR_PARTS.map(function (part) { return c[part.key]; }); };
@@ -1227,7 +1258,7 @@
   function setsChange(line, words, edit, kept, after, what) {
     var code = state.airport;
     return save({
-      line: line, record: 'airport:' + code, words: words, what: what,
+      line: line, record: 'airport:' + code, airport: code, words: words, what: what,
       send: function () {
         return readAirport(code).then(function (cfg) {
           return { method: 'PUT', path: '/api/airport-config/' + code, body: { presets: edit(Array.isArray(cfg.presets) ? cfg.presets : []) } };
@@ -1290,7 +1321,7 @@
   function fontCard() {
     var font = now('font');
     return card('Font', 'every board (departures, arrivals, gates and baggage)', [
-      fontMenu('font', font, !isAdmin(), function (v) { pickLook('font', v, 'font'); }),
+      fontMenu('font', font, !canHere(), function (v) { pickLook('font', v, 'font'); }),
       saveBar('font', ['font'], function () { saveLook('font', ['font'], 'every screen'); }),
       isAdmin() ? el('div', { class: 'actions left' }, button('The same font at other airports', { id: 'many-fonts', on: { click: openFonts } })) : null
     ], 'card-font');
@@ -1481,7 +1512,7 @@
   // ── AIRPORT ───────────────────────────────────────────────────────────────
   function airportView() {
     var code = state.airport, box = state.config[code];
-    var top = heading('Airport: ' + place(code), 'Its name and logo on the boards, and whether it is in dry dock.');
+    var top = heading('Airport: ' + place(code), 'Its name and logo on the boards, and whether it is in dry dock.', canChange(code), managerOf(code));
     return [top, el('div', { class: 'cards single' },
       ready(box) ? [nameCard(), logoCard()] : waiting(box, 'the settings of ' + place(code), loadConfig),
       dockCard())];
@@ -1497,19 +1528,19 @@
       }));
     };
     field = el('input', {
-      type: 'text', id: 'name', class: 'field', maxlength: '60', placeholder: 'The usual name', disabled: !isAdmin(), 'aria-label': 'Airport name',
+      type: 'text', id: 'name', class: 'field', maxlength: '60', placeholder: 'The usual name', disabled: !canChange(code), 'aria-label': 'Airport name',
       value: state.nameDraft && state.nameDraft.code === code ? state.nameDraft.text : kept,
       on: { input: function () { state.nameDraft = { code: code, text: field.value }; }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); press(); } } }
     });
     return card('Airport name', 'departures and arrivals', [
-      el('div', { class: 'together' }, field, isAdmin() ? button('Save', { id: 'save-name', on: { click: press } }, 'primary') : null),
+      el('div', { class: 'together' }, field, canChange(code) ? button('Save', { id: 'save-name', on: { click: press } }, 'primary') : null),
       el('p', { class: 'hint' }, hasLogo ? 'Not on the boards now: they show the logo below instead of the name.' : 'Under the airport code at the top of the board. Leave it empty for the usual name.'),
       line('name')
     ]);
   }
   function logoUrl() { var l = plainObject(stored().logo); return typeof l.url === 'string' ? l.url : ''; }
   function logoCard() {
-    var code = state.airport, url = logoUrl(), shown = pictureUrl(url), admin = isAdmin();
+    var code = state.airport, url = logoUrl(), shown = pictureUrl(url), admin = canChange(code);
     return card('Airport logo', 'departures and arrivals', [
       el('p', { class: 'hint' }, 'At the top of the board, on white. The colours of the band come from it.'),
       el('div', { class: 'logo-now' }, shown ? picture(shown, 'The logo of ' + place(code)) : el('span', { class: 'quiet' }, url ? 'There is a logo, kept somewhere this page cannot show.' : 'No logo. The boards show the airport code and its name.')),
@@ -1560,7 +1591,7 @@
     if (problem) { say('logo', 'bad', 'Not saved: ' + problem.charAt(0).toLowerCase() + problem.slice(1)); return; }
     var before = logoUrl();
     save({
-      line: 'logo', record: 'airport:' + code, where: TABLE_BOARDS + ' at ' + place(code), busy: 'Uploading... Keep this page open.',
+      line: 'logo', record: 'airport:' + code, airport: code, where: TABLE_BOARDS + ' at ' + place(code), busy: 'Uploading... Keep this page open.',
       send: function () { return { method: 'POST', path: '/api/airport-config/' + code + '/logo', raw: file, type: file.type }; },
       kept: function (a) { var l = plainObject(plainObject(a.config).logo); return !!l.url && l.url !== before; },
       done: function (a) { takeConfig(code, a.config); }
@@ -1646,6 +1677,8 @@
     return card('Dry dock', '', [
       el('p', { class: 'hint' }, 'An airport in dry dock is left out of the airport lists and the tours. Its TVs in the Screens list show other airports until it is back. Its boards still open from their own address.'),
       el('p', { class: 'big-line' }, mine ? place(code) + ' is in dry dock.' : byItself ? place(code) + ' is off the air by itself: its flight list does not answer.' : place(code) + ' is in service.'),
+      // a Manager of this airport changes its name and logo above, not this
+      !isAdmin() && canChange(code) ? el('p', { class: 'hint' }, 'Only an Admin can put an airport in dry dock or take it out.') : null,
       isAdmin() ? el('div', { class: 'actions left' }, mine
         ? button('Take ' + airportName(code) + ' out of dry dock', { id: 'undock', on: { click: function () { dock(code, false); } } }, 'primary')
         : button('Put ' + airportName(code) + ' in dry dock', { id: 'dock', on: { click: function () {
@@ -1688,26 +1721,28 @@
 
   // ── SCREENS ───────────────────────────────────────────────────────────────
   function screensView() {
-    var top = heading('Screens', 'Every TV that was given a job here. A TV that is not in the list shows whatever address was opened on it.');
-    if (!isAdmin()) return [top, el('div', { class: 'card' }, el('p', { class: 'quiet' }, notReadLine('the list of screens', 403)))];
+    var top = heading('Screens', 'Every TV that was given a job here. A TV that is not in the list shows whatever address was opened on it.', screensAllowed(), 'an Admin, or a Manager of the airport,');
+    if (!screensAllowed()) return [top, el('div', { class: 'card' }, el('p', { class: 'quiet' }, 'Only an Admin, or a Manager of an airport, can see the list of screens.'))];
     if (!ready(state.screens)) return [top, waiting(state.screens, 'the list of screens', loadScreens)];
+    // A Manager is sent the screens of their own airports only (the server).
     var all = Object.keys(state.screens.data).filter(function (c) { return SCREEN_CODE.test(c); }).map(function (c) {
       var s = plainObject(state.screens.data[c]);
       return { code: c, name: tidy(s.name) || 'No name', airport: String(s.airport || ''), board: String(s.board || ''), gate: String(s.gate || ''), at: s.updatedAt };
     }).sort(function (a, b) { return a.airport.localeCompare(b.airport) || a.name.localeCompare(b.name, 'en', { numeric: true }); });
     var here = all.filter(function (s) { return s.airport === state.airport; }), away = all.filter(function (s) { return s.airport !== state.airport; });
-    var addOne = button('Add a screen', { id: 'add-screen', on: { click: function () { screenPanel(null); } } }, 'primary');
+    var addOne = canHere() ? button('Add a screen', { id: 'add-screen', on: { click: function () { screenPanel(null); } } }, 'primary') : null;
     return [top, el('div', { class: 'cards single' },
       line('screens'),
       el('section', { class: 'card', 'aria-label': 'Screens at this airport' },
         el('div', { class: 'between' }, el('h2', {}, 'At ' + place(state.airport)), addOne),
+        !canHere() ? el('p', { class: 'quiet' }, 'You are not a Manager of ' + place(state.airport) + ', so its screens are not yours to see or change. Yours are below.') :
         here.length ? screenRows(here) : el('div', { class: 'empty' },
           el('p', {}, el('b', {}, all.length ? 'No screens at ' + place(state.airport) + ' yet.' : 'No screens yet.')),
           el('ol', {},
             el('li', {}, 'On the TV, open ', el('b', {}, 'fids.orionconnected.com/screen'), '.'),
             el('li', {}, 'The TV shows a code of six letters and numbers.'),
             el('li', {}, 'Here, press Add a screen and type the code.')))),
-      away.length ? el('section', { class: 'card', 'aria-label': 'Screens at other airports' }, el('h2', {}, 'At other airports'), screenRows(away)) : null)];
+      away.length ? el('section', { class: 'card', 'aria-label': 'Screens at other airports' }, el('h2', {}, isAdmin() ? 'At other airports' : 'At your other airports'), screenRows(away)) : null)];
   }
   function showsWords(s) {
     var board = labelOf(SCREEN_BOARDS, s.board) || 'A board this page does not know';
@@ -1719,9 +1754,9 @@
         el('span', { class: 'row-words' }, el('b', {}, s.name),
           el('span', {}, showsWords(s) + (s.airport === state.airport ? '' : ', ' + place(s.airport)) + '. Code ' + s.code + '.'),
           isDocked(s.airport) ? el('span', { class: 'warn-words' }, place(s.airport) + ' is in dry dock, so this TV shows other airports.') : null),
-        el('span', { class: 'actions' },
+        canChange(s.airport) ? el('span', { class: 'actions' },
           button('Change', { id: 'change-' + s.code, 'aria-label': 'Change ' + s.name, on: { click: function () { screenPanel(s); } } }),
-          button('Remove', { id: 'remove-' + s.code, 'aria-label': 'Remove ' + s.name, on: { click: function () { removeScreen(s); } } }, 'quiet-danger')));
+          button('Remove', { id: 'remove-' + s.code, 'aria-label': 'Remove ' + s.name, on: { click: function () { removeScreen(s); } } }, 'quiet-danger')) : null);
     }));
   }
   /** What is wrong with a screen's form, or ''. */
@@ -1730,6 +1765,7 @@
     if (taken) return 'That TV is in the list already, as "' + taken + '". Use Change beside it.';
     if (!f.name) return 'Give the screen a name, like Gate 4 or Arrivals hall.';
     if (!airportName(f.airport)) return 'Pick an airport.';
+    if (!canChange(f.airport)) return 'You are not a Manager of ' + place(f.airport) + '. Pick one of your airports.';
     if (!labelOf(SCREEN_BOARDS, f.board)) return 'Pick what it shows.';
     if (f.board === 'gids' && f.gate && !GATE.test(f.gate)) return 'A gate looks like 4, A4, C77 or 12B.';
     return '';
@@ -1749,7 +1785,9 @@
       if (problem) { say('screen', 'bad', problem); return; }
       var body = { name: send.name, airport: send.airport, board: send.board, gate: send.gate };
       save({
-        line: 'screen', record: 'screens', what: 'Screen ' + send.name + ' (' + send.code + ')', where: 'screen ' + send.name + ' (' + send.code + ')', when: 'The TV changes within 2 minutes.',
+        line: 'screen', record: 'screens', airport: send.airport, what: 'Screen ' + send.name + ' (' + send.code + ')', where: 'screen ' + send.name + ' (' + send.code + ')', when: 'The TV changes within 2 minutes.',
+        // the server keeps a TV that another airport has where it is
+        why: function (a) { return a.status === 403 && !isAdmin() && canChange(send.airport) ? 'Not saved: that TV is a screen of another airport, so it is not yours to change. An Admin can move it.' : ''; },
         send: function () { return { method: 'PUT', path: '/api/screens/' + send.code, body: body }; },
         kept: function (a) { var k = plainObject(a.screen); return Object.keys(body).every(function (n) { return k[n] === body[n]; }); },
         done: function (a) { state.screens.data[send.code] = a.screen; state.screens = fresher(state.screens.data); },
@@ -1769,7 +1807,7 @@
             choice({ id: 'screen-board', label: 'What it shows', options: SCREEN_BOARDS, value: f.board, pick: function (v) { f.board = v; panel.draw(); } })),
           f.board === 'gids' ? text('screen-gate', 'Gate', 'gate', 'Like 4, A4, C77 or 12B. Left empty, the TV picks a gate by itself.', { maxlength: '5' }) : null,
           el('div', { class: 'ask' }, el('label', { for: 'screen-airport' }, 'Airport'),
-            finder({ id: 'screen-airport', label: 'Airport of this screen', hint: 'Type a name or code', shown: place(f.airport), options: AIRPORTS, pick: function (c) { f.airport = c; panel.draw(); } })),
+            finder({ id: 'screen-airport', label: 'Airport of this screen', hint: 'Type a name or code', shown: place(f.airport), options: AIRPORTS.filter(function (a) { return canChange(a[0]); }), none: 'None of your airports by that name or code.', pick: function (c) { f.airport = c; panel.draw(); } })),
           line('screen'),
           el('div', { class: 'actions' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Save', { id: 'save-screen', on: { click: press } }, 'primary'))
         ];
@@ -1782,7 +1820,7 @@
       body: ['The TV with the code ' + s.code + ' stops showing ' + showsWords(s).toLowerCase() + ' and goes back to showing its code.', 'To use it again, add it with that code.'],
       run: function () {
         save({
-          line: 'screens', record: 'screens', words: 'Removed ' + s.name + ' (' + s.code + '). The TV shows its code within 2 minutes.', busy: 'Removing...',
+          line: 'screens', record: 'screens', airport: s.airport, words: 'Removed ' + s.name + ' (' + s.code + '). The TV shows its code within 2 minutes.', busy: 'Removing...',
           send: function () { return { method: 'DELETE', path: '/api/screens/' + s.code }; },
           kept: function (a) { return a.success === true && a.id === s.code; },
           done: function () { delete state.screens.data[s.code]; state.screens = fresher(state.screens.data); }
@@ -1798,7 +1836,7 @@
   var GATE_LATER = 'The gate screens take the change within about 5 minutes.';
 
   function mediaView() {
-    var top = heading('Media', 'The pictures and videos you can use, and which airline\'s gate screens play them. The same at every airport.');
+    var top = heading('Media', 'The pictures and videos you can use, and which airline\'s gate screens play them. The same at every airport.', isAdmin());
     if (!ready(state.library)) return [top, waiting(state.library, 'the library', loadMedia)];
     return [top, el('div', { class: 'cards single' }, adsCard(), libraryCard())];
   }
@@ -2141,7 +2179,7 @@
   }
 
   // ── PEOPLE ────────────────────────────────────────────────────────────────
-  var ROLE_WORDS = 'An Admin can change everything here. A Manager can change the screen they are signed in on, such as its gate or the status of a flight, but none of these settings. A User can only look.';
+  var ROLE_WORDS = 'An Admin can change everything here. A Manager can change the look, the name and logo, and the screens of their own airports, the ones beside their name, and on a screen they are signed in on, its gate or the status of a flight. A User can only look. Removing someone, or giving them a lower role, signs them out of every screen within about a minute.';
   var USER_NAME = /^[a-z0-9][a-z0-9._-]{1,31}$/;
   var PASSWORD_REFUSED = {
     'password-short': 'Not saved: the password needs 10 characters or more.',
@@ -2151,7 +2189,7 @@
   function aRole(role) { return (role === 'admin' ? 'an ' : 'a ') + roleLabel(role); }
   function passwordRefusal(a) { return (a.status === 400 && a.data && PASSWORD_REFUSED[a.data.problem]) || ''; }
   function peopleView() {
-    var top = heading('People', 'Who can sign in, and what they may do.');
+    var top = heading('People', 'Who can sign in, and what they may do.', isAdmin());
     if (!isAdmin()) return [top, el('div', { class: 'card' }, el('p', { class: 'quiet' }, notReadLine('the list of people', 403)))];
     if (!ready(state.people)) return [top, waiting(state.people, 'the list of people', loadPeople)];
     var me = state.session.user.name;
@@ -2162,10 +2200,12 @@
       el('ul', { class: 'rows people' }, list.map(function (u) {
         var name = String(u.username), role = String(u.role || ''), draft = state.roleDrafts[name], mine = name === me, shown = tidy(u.displayName) || name;
         return el('li', {},
-          el('span', { class: 'row-words' }, el('b', {}, shown), el('span', {}, 'Signs in as ' + name + (mine ? '. This is you.' : '.'))),
+          el('span', { class: 'row-words' }, el('b', {}, shown), el('span', {}, 'Signs in as ' + name + (mine ? '. This is you.' : '.')),
+            role === 'operator' ? el('span', { class: 'airports-words', id: 'airports-of-' + name }, airportsWords(u.airports)) : null),
           mine ? el('span', { class: 'quiet' }, roleLabel(role)) : choice({ id: 'role-' + name, label: 'Role of ' + shown, options: ROLES, value: draft || role, pick: function (v) { if (v === role) delete state.roleDrafts[name]; else state.roleDrafts[name] = v; draw(); } }),
           el('span', { class: 'actions' },
             draft && !mine ? button('Save', { id: 'save-role-' + name, on: { click: function () { saveRole(name, shown, draft); } } }, 'primary') : null,
+            role === 'operator' && !mine ? button('Airports', { id: 'airports-' + name, 'aria-label': 'The airports of ' + shown, on: { click: function () { airportsPanel(name, shown, u.airports); } } }) : null,
             button('New password', { id: 'password-' + name, 'aria-label': mine ? 'A new password for you' : 'A new password for ' + shown, on: { click: function () { passwordPanel(name, shown); } } }),
             mine ? null : button('Remove', { id: 'remove-person-' + name, 'aria-label': 'Remove ' + shown, on: { click: function () { removePerson(name, shown); } } }, 'quiet-danger')));
       }))))];
@@ -2183,11 +2223,52 @@
     };
     return look();
   }
+  function airportsWords(list) {
+    var codes = codesOf(list);
+    return codes.length ? 'Manager of ' + codes.map(place).join(', ') + '.' : 'No airport yet, so they can change nothing.';
+  }
+  /** The airports a Manager may change, picked by an Admin. */
+  function airportsPanel(name, shown, had) {
+    var picked = codesOf(had);
+    state.lines.airports = null;
+    var press = function () {
+      var sent = picked.slice();
+      save({
+        line: 'airports', record: 'person:' + name, what: 'The airports of ' + shown,
+        words: sent.length ? 'Saved: ' + shown + ' is a Manager of ' + sent.map(place).join(', ') + '. It applies from the next thing they do.' : 'Saved: ' + shown + ' has no airport, so they can change nothing.',
+        send: function () { return { method: 'PUT', path: '/auth/users/' + encodeURIComponent(name), body: { airports: sent } }; },
+        kept: function (a) { return a.success === true && peopleNow(function (l) { return l.some(function (u) { return u.username === name && sameThing(codesOf(u.airports), sent); }); }); },
+        after: function () { state.lines.people = state.lines.airports; state.lines.airports = null; panel.close(); }
+      });
+    };
+    var panel = openPanel({
+      title: 'The airports of ' + shown, focus: 'airports-find',
+      draw: function () {
+        return [
+          el('p', { class: 'quiet' }, shown + ' can change the look, the name and logo, and the screens of these airports, and nothing else.'),
+          picked.length ? el('ul', { class: 'rows' }, picked.map(function (c) {
+            return el('li', {}, el('span', { class: 'row-words' }, el('b', {}, place(c))),
+              button('Take off', { id: 'airport-off-' + c, 'aria-label': 'Take ' + place(c) + ' off', on: { click: function () { picked.splice(picked.indexOf(c), 1); panel.draw(); } } }, 'quiet-danger'));
+          })) : el('p', { class: 'quiet' }, 'No airport yet, so ' + shown + ' can change nothing.'),
+          el('div', { class: 'ask' }, el('label', { for: 'airports-find' }, 'Add an airport'),
+            finder({ id: 'airports-find', label: 'Add an airport', hint: 'Type a name or code', shown: '', none: 'No airport of ours by that name or code.',
+              options: AIRPORTS.filter(function (a) { return picked.indexOf(a[0]) === -1; }),
+              pick: function (c) { if (picked.indexOf(c) === -1) picked.push(c); panel.draw(); } })),
+          line('airports'),
+          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Save', { id: 'save-airports', on: { click: press } }, 'primary'))
+        ];
+      }
+    });
+  }
   function lastAdmin(words) { return function (a) { return a.status === 409 ? 'Not saved: this is the last Admin, so it ' + words + '.' : ''; }; }
+  var RANK = { viewer: 1, operator: 2, admin: 3 };
   function saveRole(name, shown, role) {
+    var had = ((state.people && state.people.data) || []).filter(function (u) { return u && u.username === name; })[0];
+    var lower = had && RANK[role] < (RANK[had.role] || 0);
     save({
       line: 'people', record: 'person:' + name, why: lastAdmin('has to stay an Admin'),
-      words: 'Saved: ' + shown + ' is ' + aRole(role) + '. It applies from the next thing they do, within about a minute.',
+      // a lower role ends every sign-in they have (the server, at once)
+      words: 'Saved: ' + shown + ' is ' + aRole(role) + '. ' + (lower ? 'They are signed out of every screen, within about a minute, and sign in again as ' + aRole(role) + '.' : 'It applies from the next thing they do, within about a minute.'),
       send: function () { return { method: 'PUT', path: '/auth/users/' + encodeURIComponent(name), body: { role: role } }; },
       kept: function (a) { return a.success === true && peopleNow(function (l) { return l.some(function (u) { return u.username === name && u.role === role; }); }); },
       done: function () { delete state.roleDrafts[name]; }
@@ -2339,7 +2420,7 @@
         pass.value = '';
         var again = byId('signin-again');
         if (again && !again.checked && state.resend) { state.resend.changes.forEach(function (c) { report(c, 'bad', NOT_SENT); }); state.resend.changes = []; }
-        signedIn({ token: String(a.data.token), ends: passEnds(a.data.token) || Date.now() + 86400000, user: { name: String(user.username || who.toLowerCase()), shown: String(user.displayName || ''), role: String(user.role || '') } });
+        signedIn({ token: String(a.data.token), ends: passEnds(a.data.token) || Date.now() + 86400000, user: { name: String(user.username || who.toLowerCase()), shown: String(user.displayName || ''), role: String(user.role || ''), airports: codesOf(user.airports) } });
       });
     };
     var tell = function (text) { said.className = 'line' + (text ? ' bad' : ''); said.textContent = text; };
@@ -2395,7 +2476,7 @@
     var before = state.resend;
     if (before && before.user === session.user.name) {
       state.session = session; state.resend = null; keepSession(session);
-      hideSignIn(); buildApp(); loadSection(false);
+      hideSignIn(); buildApp(); loadSection(false); watchAccount();
       // each in the order it was made, after the one before it
       before.changes.reduce(function (p, c) { return p.then(function () { return save(c); }); }, Promise.resolve());
       return;
@@ -2405,7 +2486,44 @@
     state = fresh(); state.airport = airport; state.section = section; state.session = session;
     keepSession(session);
     if (before) before.changes.forEach(function (c) { state.lines[HOMES[c.line] || c.line] = { kind: 'bad', text: 'Not sent: someone else signed in. Sign in, then press Save again.' }; });
-    hideSignIn(); buildApp(); loadSection(false); draw();
+    hideSignIn(); buildApp(); loadSection(false); draw(); watchAccount();
+  }
+
+  // ── ONCE A MINUTE: DOES THIS SIGN-IN STILL STAND? ─────────────────────────
+  // The server ends a sign-in at once when the person is removed or given a
+  // lower role (accountOf, workers/fids-proxy.js). Any answer of 401 signs
+  // this page out (ask), but a page left open asks nothing; so while someone
+  // is signed in, and the page is in view, it asks who they are once a minute:
+  // one small read, and nothing at all while signed out. A role or airports
+  // changed by an Admin show here from that answer on.
+  function watchAccount() {
+    if (checkTimer) { root.clearTimeout(checkTimer); checkTimer = null; }
+    if (!state.session) return;
+    checkTimer = root.setTimeout(function () { checkTimer = null; checkAccount(); watchAccount(); }, tuning.checkMs);
+    // (a timer that waits must not keep a test run open; a browser has no unref)
+    if (checkTimer && typeof checkTimer.unref === 'function') checkTimer.unref();
+  }
+  var checkTimer = null, checkedAt = 0;
+  function checkAccount() {
+    if (!state.session || (doc && doc.hidden)) return Promise.resolve(false);
+    var asked = state.session;
+    checkedAt = Date.now();
+    return ask('GET', '/api/me').then(function (a) {
+      if (a.status !== 200 || !a.data || typeof a.data !== 'object' || state.session !== asked) return false;
+      var u = asked.user, role = String(a.data.role || ''), airports = codesOf(a.data.airports);
+      if (!labelOf(ROLES, role)) return false;
+      if (role === u.role && sameThing(airports, codesOf(u.airports))) return true;
+      // what the server says now, from the next thing drawn on
+      asked.user = { name: u.name, shown: u.shown, role: role, airports: airports };
+      keepSession(asked);
+      redrawForAccount();
+      return true;
+    });
+  }
+  /** The role or the airports changed: draw again. Choices not saved that can no longer be saved here go. */
+  function redrawForAccount() {
+    if (!canHere()) state.drafts = {};
+    closeAll(); buildApp(); loadSection(true);
   }
   /** Back to the sign-in box with nothing kept: by hand, or from another tab. */
   function leave(why, keepStorage) {
@@ -2425,8 +2543,14 @@
     if (e.key !== SESSION_KEY && e.key !== null) return;
     if (!state.session) return;
     var next = readSession();
-    // the same person with a new pass (a new password, in that tab): use it
-    if (next && next.user.name === state.session.user.name) { state.session = next; return; }
+    // the same person with a new pass (a new password, in that tab): use it;
+    // and when that tab found a new role or new airports, draw them here too
+    if (next && next.user.name === state.session.user.name) {
+      var was = state.session.user;
+      state.session = next;
+      if (next.user.role !== was.role || !sameThing(codesOf(next.user.airports), codesOf(was.airports))) redrawForAccount();
+      return;
+    }
     leave(next ? 'Someone else signed in on this browser, in another tab. Sign in again.' : 'You signed out in another tab.', true);
   }
 
@@ -2447,6 +2571,8 @@
     root.addEventListener('storage', otherTab);
     root.addEventListener('beforeunload', function (e) { if (state.session && unsaved()) { e.preventDefault(); e.returnValue = ''; } });
     doc.addEventListener('visibilitychange', function () {
+      // back in view after a minute or more: ask the server first
+      if (!doc.hidden && state.session && Date.now() - checkedAt >= tuning.checkMs) checkAccount();
       if (doc.hidden || !state.session || layers.length || unsaved()) return;
       var box = state.section === 'screens' ? state.screens : state.section === 'people' ? state.people : state.section === 'media' ? state.library : state.config[state.airport];
       if (box && box.at && Date.now() - box.at > 120000) loadSection(true);
@@ -2459,7 +2585,10 @@
     if (sectionOf(hash)) state.section = hash;
     state.session = readSession();
     if (!state.session) { keepSession(null); showSignIn(''); return; }
-    hideSignIn(); buildApp(); loadSection(false); draw();
+    hideSignIn(); buildApp(); loadSection(false); draw(); watchAccount();
+    // a sign-in kept from an earlier visit: the role and airports it holds
+    // may be older than the account, so ask once now too
+    checkAccount();
   }
 
   return {

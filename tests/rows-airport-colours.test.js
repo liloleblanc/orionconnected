@@ -143,6 +143,9 @@ const SCREEN_SRC = () => [
   fn('_fidsRowPalUrl'), fn('_fidsRowPalSetting'), fn('_fidsRowPalPaint'), applyBoard(),
 ].join('\n');
 const WORKER_SRC = () => [line(/function isAdmin\(payload\) \{[^\n]+/, PROXY), line(/function normIata\(code\) \{[^\n]+/, PROXY),
+  // v24227: who may change an airport goes with the save
+  line(/const AIRPORT_CODE_RE = [^\n]+/, PROXY), line(/const R2_PUBLIC_BASE = [^\n]+/, PROXY),
+  fn('canChangeAirport', PROXY), fn('airportRefused', PROXY),
   afn('handlePutAirport', PROXY)].join('\n');
 // The worker as it keeps an airport save: role is the role of the sign-in.
 function worker(cloud = null) {

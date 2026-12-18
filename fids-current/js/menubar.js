@@ -543,8 +543,11 @@
     // v24200 — a session that starts shows the bar (folding again after the
     // usual 8 s); one that ends folds it and shuts every dropdown and the
     // airport panel. A visitor brings the visitor bar back with the hot zone.
-    window.addEventListener('fids-signed-in-change', function () {
-      if (signedIn()) { armHide(); return; }
+    // v24227 (review) — a new role or new airports while signed in (the
+    // check of the account, once a minute) leave the bar as it is: a screen
+    // with the bar folded does not show it for 8 s.
+    window.addEventListener('fids-signed-in-change', function (e) {
+      if (signedIn()) { if (!(e && e.detail && e.detail.wasSignedIn)) armHide(); return; }
       var ap = document.getElementById('apPanel');
       if (ap) ap.classList.add('hidden');
       fold();

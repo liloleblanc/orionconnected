@@ -597,7 +597,19 @@ function _fidsTokenSession(tok, endedIat) {
   if (!p || typeof p.exp !== 'number' || _fidsTokenExpired(tok)) return null;
   if (FIDS_ROLES.indexOf(p.role) < 0) return null;
   if (_fidsTokenEndedBy(p, endedIat)) return null;
-  return { token: String(tok), role: p.role, exp: p.exp, iat: (typeof p.iat === 'number') ? p.iat : 0 };
+  return { token: String(tok), role: p.role, exp: p.exp, iat: (typeof p.iat === 'number') ? p.iat : 0, airports: _fidsAirportList(p.airports) };
+}
+// v24227 — the airports a Manager (operator) may change the look and the
+// screens of: upper case codes, each once. An Admin changes every airport, a
+// viewer none. The token carries the list only to show the right controls;
+// the worker decides every write from the account itself (canChangeAirport).
+function _fidsAirportList(v) {
+  var out = [];
+  (Array.isArray(v) ? v : []).forEach(function (c) {
+    c = String(c || '').toUpperCase();
+    if (/^[A-Z0-9]{3,4}$/.test(c) && out.indexOf(c) < 0) out.push(c);
+  });
+  return out;
 }
 function fidsSession() {
   var l = null, s = null;
@@ -606,8 +618,88 @@ function fidsSession() {
   return _fidsTokenSession(l, ended) || _fidsTokenSession(s, ended);
 }
 function fidsSignedIn() { return !!fidsSession(); }
-function fidsSignedInRole() { var s = fidsSession(); return s ? s.role : null; }
+// The role, and the airports, are the ones the worker last answered for this
+// very token (_fidsAccountCheck, once a minute), and the token says them until
+// it has answered. A raised role or new airports show without signing in again.
+function fidsSignedInRole() {
+  var s = fidsSession();
+  if (!s) return null;
+  var a = (typeof _fidsAccountFor === 'function') ? _fidsAccountFor(s.token) : null;
+  return a ? a.role : s.role;
+}
+function fidsSignedInAirports() {
+  var s = fidsSession();
+  if (!s) return [];
+  var a = (typeof _fidsAccountFor === 'function') ? _fidsAccountFor(s.token) : null;
+  return (a ? a.airports : s.airports || []).slice();
+}
 function fidsCanEdit() { return FIDS_EDITOR_ROLES.indexOf(fidsSignedInRole()) >= 0; }
+// May the person signed in here change the look and the screens of this
+// airport? An Admin: every airport. A Manager: the airports of their account.
+// A viewer: none. Only what the controls show; the worker decides each write.
+function fidsCanChangeAirport(code) {
+  var role = fidsSignedInRole();
+  if (role === 'admin') return true;
+  if (role !== 'operator') return false;
+  var c = String(code || '').toUpperCase();
+  return !!c && fidsSignedInAirports().indexOf(c) >= 0;
+}
+
+// v24227 — SIGNED OUT WITHIN A MINUTE WHEN THE ACCOUNT CHANGES.
+// The worker refuses, at once, every sign-in of a person who was removed or
+// given a lower role (accountOf in workers/fids-proxy.js). A screen that only
+// shows flights asks the worker nothing, so it would keep its menu open with
+// a token that no longer works. Once a minute, only while someone is signed
+// in and only while the page is in view, it asks the worker who the token
+// belongs to now (GET /api/me, one small read). A 401 signs this screen out,
+// as Sign out does: the menu goes, and the board goes on showing flights. Any
+// other answer, or none (offline), changes nothing. A role or airports that
+// changed are kept for this token and announced (fids-signed-in-change).
+var FIDS_ACCOUNT_CHECK_MS = 60000;
+// an answer that never comes is given up after 15 s, so the next minute asks again
+var FIDS_ACCOUNT_WAIT_MS = 15000;
+var _fidsAccount = null;
+var _fidsAccountBusy = false;
+var _fidsAccountAt = 0;
+function _fidsAccountFor(tok) {
+  return (_fidsAccount && _fidsAccount.token === tok) ? _fidsAccount : null;
+}
+function _fidsAccountCheck() {
+  var s = fidsSession();
+  if (!s || !s.iat || _fidsAccountBusy) return false;
+  try { if (document.hidden) return false; } catch (e) {}
+  if (typeof fetch !== 'function' || typeof FIDS_API_BASE === 'undefined') return false;
+  // never more than once a minute, also when a rotation shows the page again
+  var t = Date.now();
+  if (t - _fidsAccountAt < FIDS_ACCOUNT_CHECK_MS - 5000) return false;
+  _fidsAccountAt = t;
+  var tok = s.token;
+  _fidsAccountBusy = true;
+  var ctl = null, wait = 0;
+  try {
+    if (typeof AbortController === 'function') {
+      ctl = new AbortController();
+      wait = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, FIDS_ACCOUNT_WAIT_MS);
+    }
+  } catch (e) { ctl = null; }
+  var settled = function () { _fidsAccountBusy = false; try { if (wait) clearTimeout(wait); } catch (e) {} };
+  var how = { headers: { Authorization: 'Bearer ' + tok }, cache: 'no-store' };
+  if (ctl) how.signal = ctl.signal;
+  fetch(FIDS_API_BASE + '/api/me', how).then(function (r) {
+    settled();
+    var still = fidsSession();
+    if (!still || still.token !== tok) return null;
+    if (r.status === 401) { fidsSignOut(); return null; }
+    if (!r.ok) return null;
+    return r.json().then(function (d) {
+      var now = fidsSession();
+      if (!d || !now || now.token !== tok || FIDS_ROLES.indexOf(d.role) < 0) return;
+      _fidsAccount = { token: tok, role: d.role, airports: _fidsAirportList(d.airports) };
+      try { _fidsSignedInSync(); } catch (e) {}
+    });
+  }).catch(function () { settled(); });
+  return true;
+}
 
 // A stored copy that can never be a session again: unreadable, expired, or
 // ended by a Sign out. _fidsSignedInSync drops it, with its fids_user.
@@ -664,13 +756,17 @@ function _fidsSignedInSync() {
   try { _fidsPruneDeadTokens(); } catch (e) {}
   var s = fidsSession();
   var on = !!s;
-  var state = s ? s.role : '';
+  var role = s ? fidsSignedInRole() : null;
+  // the airports too (v24227): new ones change what the menu may send
+  var state = s ? role + '|' + fidsSignedInAirports().join(',') : '';
   try { document.documentElement.classList.toggle('fids-signed-in', on); } catch (e) {}
   if (state === _fidsSignedInWas) return on;
   var first = (_fidsSignedInWas === null);
   var wasOn = !!_fidsSignedInWas;
   _fidsSignedInWas = state;
-  try { window.dispatchEvent(new CustomEvent('fids-signed-in-change', { detail: { signedIn: on, role: s ? s.role : null, first: first } })); } catch (e) {}
+  // wasSignedIn: a change of role or airports while signed in (the menu bar
+  // then stays as it is, folded on a screen)
+  try { window.dispatchEvent(new CustomEvent('fids-signed-in-change', { detail: { signedIn: on, role: role, first: first, wasSignedIn: wasOn } })); } catch (e) {}
   if (!first && wasOn !== on) { try { _fidsSignedInRepaint(on); } catch (e) {} }
   return on;
 }
@@ -796,6 +892,8 @@ function fidsFlightExpiry(flightTs, nowTs) {
 try { _fidsSignedInSync(); } catch (e) {}
 try { if (typeof _ocEvery === 'function') _ocEvery(_fidsSignedInSync, 2000); else setInterval(_fidsSignedInSync, 2000); } catch (e) {}
 try { window.addEventListener('storage', function () { try { _fidsSignedInSync(); } catch (e) {} }); } catch (e) {}
+// once a minute, and only does anything while signed in (_fidsAccountCheck)
+try { if (typeof _ocEvery === 'function') _ocEvery(_fidsAccountCheck, FIDS_ACCOUNT_CHECK_MS); else setInterval(_fidsAccountCheck, FIDS_ACCOUNT_CHECK_MS); } catch (e) {}
 
 // Admin-only write — caller must have a valid Bearer token in
 // sessionStorage.fids_token. Returns { success, config } on success.
@@ -25356,7 +25454,7 @@ function uxgGateHtml(ctx) {
   // centred local-time block instead. Classic banner keeps the airport band.
   var _apBandTop = (_apLogoTop && !_silkBanner)
     ? '<div class="g8-r1-apband" style="position:absolute;right:0;top:0;bottom:0;box-sizing:border-box;z-index:2;display:flex;align-items:center;justify-content:center;padding:0 26px;background:rgba(248,250,252,0.97);transform:skewX(-24deg);transform-origin:bottom right;border-radius:30px 0 0 0;box-shadow:0 6px 14px rgba(0,0,0,0.16);">'
-      + '<img src="' + _apLogoTop + '" alt="' + _apNameTop + '" style="height:76%;max-height:82%;max-width:100%;width:auto;object-fit:contain;mix-blend-mode:multiply;transform:skewX(24deg);transform-origin:bottom right;" onerror="this.parentNode.style.display=\'none\'">'
+      + '<img src="' + fidsEscHtml(_apLogoTop) + '" alt="' + fidsEscHtml(_apNameTop) + '" style="height:76%;max-height:82%;max-width:100%;width:auto;object-fit:contain;mix-blend-mode:multiply;transform:skewX(24deg);transform-origin:bottom right;" onerror="this.parentNode.style.display=\'none\'">'
       + '</div>'
     : '';
 
@@ -25817,7 +25915,8 @@ function uxgGateHtml(ctx) {
               if (u) {
                 // Logo present: render image, hide text fallback. If the image fails to
                 // load, onerror un-hides the text.
-                return '<img src="'+u+'" style="height:60px;max-height:100%;object-fit:contain;" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'\'"><span style="display:none">';
+                // v24227 (review) the address is written as text, never as markup
+                return '<img src="'+fidsEscHtml(u)+'" style="height:60px;max-height:100%;object-fit:contain;" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'\'"><span style="display:none">';
               }
             } catch(e) {}
             // No logo: render the airport name as text
@@ -42317,7 +42416,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24226';
+var FIDS_BUILD_TAG = 'v24227';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
