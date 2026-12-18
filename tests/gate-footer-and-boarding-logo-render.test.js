@@ -7,7 +7,7 @@
 //    arrival end in a footer (.gate-footer: the airport name, the date). A rule
 //    of gate-display.css written for the bottom banner of the gate layout
 //    (.g8-r5, hidden since June) painted it white, while its text kept the
-//    white of fids.css: a white band 72px tall at 1680x1050 and 115px at
+//    white of fids.css: a white band 68px tall at 1680x1050 and 107px at
 //    1080x1920, its words unreadable. The footer now takes the look of the
 //    gate, day (html.fids-day, and a board whose sun is not known) and night
 //    (html.fids-night, js/fids-sun.js): read here on both screens, in both
@@ -25,6 +25,17 @@
 //    strip, drawn at its own shape (0.891 wide for 1 tall), at least as tall
 //    as the clock beside it; and on the ordinary band, where there is room,
 //    at its set size.
+//
+// 3. EVERY LINE OF THE FOOTER WHOLE, IN THE BOARD'S LANGUAGES. Once readable,
+//    the footer showed where it broke: "Sexta-feira, 18 de dezembro de" over
+//    "2026  10:10" on a tall gate, "Airport" alone under the airport name.
+//    Read here in Portuguese, Spanish and German at the three sizes: the
+//    name and the date line are each drawn on one line, inside the screen.
+//    And the name is the departures header name (_apHeaderNameHtml,
+//    v24069), not the English one: a Montréal gate (YUL 72) in English and
+//    French reads "Aéroport international Montréal-Trudeau" first, then the
+//    English, a language a line and each whole, in the footer and in the
+//    small letters over the clock; in German, the German name alone.
 //
 // The page is the gate in its demonstration mode, every host but this
 // checkout unreachable (tests/render/words.mjs). It skips when no Chrome or
@@ -53,6 +64,22 @@ const PAGE = `(function () {
     return true;
   };
   var opac = function (el) { var o = 1; for (var e = el; e && e.nodeType === 1; e = e.parentElement) o *= parseFloat(getComputedStyle(e).opacity || '1'); return o; };
+  // the lines a piece of text is drawn on: the text of each, read off the
+  // tops of its letters
+  var lines = function (el) {
+    var out = [], tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), n, cur = null, last = null;
+    while ((n = tw.nextNode())) {
+      if (!shown(n.parentElement)) continue;
+      for (var i = 0; i < n.nodeValue.length; i++) {
+        var rg = document.createRange(); rg.setStart(n, i); rg.setEnd(n, i + 1);
+        var rs = rg.getClientRects(); if (!rs.length) continue;
+        var top = Math.round(rs[0].top);
+        if (last === null || Math.abs(top - last) > 4) { cur = { top: top, text: '' }; out.push(cur); last = top; }
+        cur.text += n.nodeValue[i];
+      }
+    }
+    return out.map(function (x) { return x.text.trim(); }).filter(Boolean);
+  };
   // the screen of the gate with its departure in a state (the row the gate
   // shows, changed and repainted), or with no departure: no flight at all, or
   // one arrival due at its door in 25 minutes
@@ -111,6 +138,23 @@ const PAGE = `(function () {
       }
       return { count: 1, box: R(ft), screen: [innerWidth, innerHeight], bg: cs.backgroundColor, words: words, dn: document.documentElement.getAttribute('data-daynight') };
     },
+    // the pieces of the footer that must each stay whole: the airport name
+    // (each language of it), the date line; and the small name over the clock
+    pieces: function () {
+      var gv = document.getElementById('gateView');
+      var all = [].filter.call(gv.querySelectorAll('.gate-footer'), shown);
+      if (all.length !== 1) return { count: all.length };
+      var ft = all[0], out = [];
+      var unit = function (el, where) { var b = R(el); return { where: where, t: el.textContent.trim(), lang: el.getAttribute('lang') || '', lines: lines(el), l: b.l, r: b.r }; };
+      var halves = [].slice.call(ft.querySelectorAll('.gate-footer-left .ap-hdr-h'));
+      if (halves.length) halves.forEach(function (h) { out.push(unit(h, 'name')); });
+      else out.push(unit(ft.querySelector('.gate-footer-left > span') || ft.querySelector('.gate-footer-left'), 'name'));
+      out.push(unit(ft.querySelector('.gate-footer-right'), 'date'));
+      var small = [].filter.call(gv.querySelectorAll('.gate-ap-name'), shown)[0];
+      [].forEach.call(small ? small.querySelectorAll('.ap-hdr-h') : [], function (h) { out.push(unit(h, 'small name')); });
+      return { count: 1, box: R(ft), screen: [innerWidth, innerHeight], pieces: out, small: !!small,
+        bars: [].filter.call(gv.querySelectorAll('.gate-footer-left .bs-sep, .gate-ap-name .bs-sep'), shown).length };
+    },
     mark: function () {
       var gv = document.getElementById('gateView');
       var mk = gv.querySelector('.g8-ap-YQM .octb-clockrow .octb-apmark');
@@ -151,13 +195,15 @@ function contrast(fg, op, bg) {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
-async function onEachSize(t, fn) {
+async function onEachSize(t, fn, opts) {
+  const o = opts || {};
+  const sizes = o.sizes || SIZES, ap = o.ap || 'YQM', gate = o.gate || '4';
   const { serve, browser, CHROME } = await import(HARNESS);
   if (!CHROME) { t.skip('no Chrome or Chromium installed'); return false; }
   const server = await serve();
   const port = server.address().port;
   try {
-    for (const [w, h, dn] of SIZES) {
+    for (const [w, h, dn] of sizes) {
       const b = await browser(240);
       try {
         const { targetInfos } = await b.send('Target.getTargets');
@@ -172,7 +218,7 @@ async function onEachSize(t, fn) {
         };
         await S('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
         await S('Page.enable'); await S('Runtime.enable');
-        await S('Page.navigate', { url: `http://127.0.0.1:${port}/gids.html?ap=YQM&mode=demo&gate=4&wxspeed=0.5&daynight=${dn}` });
+        await S('Page.navigate', { url: `http://127.0.0.1:${port}/gids.html?ap=${ap}&mode=demo&gate=${gate}&wxspeed=0.5&daynight=${dn}` });
         assert.equal(await ev(UP, 75000), 1, `${w}x${h}: the gate came up`);
         assert.equal(await ev(PAGE), 1);
         assert.equal(await ev(`document.documentElement.getAttribute('data-daynight')`), dn, `${w}x${h}: the page opened in the ${dn} look`);
@@ -210,10 +256,64 @@ test('the footer of the empty gate and of an arrival-only gate takes the look of
         }
       }
     }
+    // the longest date lines (Portuguese, Spanish, German): the name and the
+    // date line each on one line, inside the screen
+    for (const L of [['pt'], ['es'], ['de']]) {
+      await ev(`setBoardLangs(${JSON.stringify(L)})`, 20000);
+      for (const st of ['empty', 'arrival']) {
+        assert.equal(await ev(`window.__gfT.show('${st}')`, 20000), 'ok', `${w}x${h} ${st} ${L}`);
+        const p = await ev('window.__gfT.pieces()');
+        const where = `${w}x${h} ${L.join(',')} ${st}`;
+        seen.push(where);
+        if (p.count !== 1) { findings.push(`${where}: ${p.count} footers on the screen`); continue; }
+        wholeLines(findings, where, p, w);
+      }
+    }
   });
   if (!ran) return;
   assert.deepEqual(findings, []);
-  assert.equal(seen.length, 12, 'three sizes, two looks, two screens');
+  assert.equal(seen.length, 30, 'three sizes: two looks and two screens, then three languages and two screens');
+});
+
+// each piece on one line and inside the screen; the bar between two names is
+// not drawn (a language a line)
+function wholeLines(findings, where, p, w) {
+  if (p.pieces.length < 2) findings.push(`${where}: the name and the date are not both on the footer`);
+  for (const x of p.pieces) {
+    if (x.lines.length !== 1) findings.push(`${where}: the ${x.where} "${x.t}" is broken over ${x.lines.length} lines (${x.lines.join(' / ')})`);
+    if (x.l < -0.5 || x.r > w + 0.5) findings.push(`${where}: the ${x.where} "${x.t}" runs off the screen (${x.l} to ${x.r})`);
+  }
+  if (p.box.r > w + 0.5) findings.push(`${where}: the footer runs off the screen`);
+  if (p.bars) findings.push(`${where}: a bar is drawn between the names`);
+}
+
+test('a Montréal gate prints the airport name French first, a language a line, each whole', { timeout: 6 * 60 * 1000 }, async (t) => {
+  const findings = [], seen = [];
+  const ran = await onEachSize(t, async ({ w, h, ev }) => {
+    // the board in English and French (set on opening): French first at YUL
+    assert.equal(await ev(`window.__gfT.show('empty')`, 20000), 'ok', `${w}x${h} empty`);
+    let p = await ev('window.__gfT.pieces()');
+    let where = `${w}x${h} en,fr`;
+    seen.push(where);
+    assert.equal(p.count, 1, where);
+    wholeLines(findings, where, p, w);
+    const names = (k) => p.pieces.filter((x) => x.where === k).map((x) => x.lang + ': ' + x.t);
+    const pair = ['fr: Aéroport international Montréal-Trudeau', 'en: Montréal-Trudeau International Airport'];
+    assert.deepEqual(names('name'), pair, `${where}: the footer`);
+    assert.ok(p.small, `${where}: the small name over the clock is drawn`);
+    assert.deepEqual(names('small name'), pair, `${where}: over the clock`);
+    // a German board: the German name alone
+    await ev(`setBoardLangs(['de'])`, 20000);
+    assert.equal(await ev(`window.__gfT.show('empty')`, 20000), 'ok', `${w}x${h} empty de`);
+    p = await ev('window.__gfT.pieces()');
+    where = `${w}x${h} de`;
+    seen.push(where);
+    wholeLines(findings, where, p, w);
+    assert.deepEqual(names('name'), ['de: Internationaler Flughafen Montréal-Trudeau'], `${where}: the footer`);
+  }, { sizes: [[1080, 1920, 'night'], [1024, 768, 'day']], ap: 'YUL', gate: '72' });
+  if (!ran) return;
+  assert.deepEqual(findings, []);
+  assert.equal(seen.length, 4, 'two sizes, two language sets');
 });
 
 test('the airport mark in the band is whole while boarding, at the final call and with the gate closed', { timeout: 8 * 60 * 1000 }, async (t) => {

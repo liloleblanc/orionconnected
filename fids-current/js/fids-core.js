@@ -16429,6 +16429,11 @@ function _gateArrivalOnlyHtml(inb, iata, timeStr, dateDisplay, feedDown) {
   var tz = '', apName = '', apCity = '';
   try { tz = (typeof AP !== 'undefined' && AP[iata] && AP[iata].tz) || ''; } catch (e1) { tz = ''; }
   try { apName = (typeof AP !== 'undefined' && AP[iata] && AP[iata].name) || iata || ''; } catch (e2) { apName = iata || ''; }
+  // v24253 the name of the airport as the departures header prints it: in
+  // the board languages, French first in Quebec (_apHeaderNameHtml, v24069),
+  // else the AP name. Printed small over the clock row and in the footer.
+  var apNameHtml = '';
+  try { apNameHtml = _apHeaderNameHtml(iata) || fidsEscHtml(apName); } catch (e2b) { apNameHtml = fidsEscHtml(apName); }
   try { apCity = (typeof cityCode === 'function') ? (cityCode(iata) || iata || '') : (iata || ''); } catch (e3) { apCity = iata || ''; }
   var span = function (w) { return '<span>' + fidsEscHtml(w) + '</span>'; };
   var gateW = _gateLbl('gate', frF, span, ' | ');
@@ -16497,13 +16502,13 @@ function _gateArrivalOnlyHtml(inb, iata, timeStr, dateDisplay, feedDown) {
     +     (feedDown ? '' : '<div id="gateMapBox" style="flex:2 1 360px;min-height:clamp(220px,40vh,560px);background:rgba(0,0,0,0.3);border:1px solid rgba(100,160,250,0.35);overflow:hidden;position:relative;"></div>')
     +   '</div>'
     +   '<div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;">'
-    +     '<div><div style="font-size:max(var(--fx-floor,12px),clamp(11px,1.5vw,16px));font-weight:700;color:rgba(255,255,255,0.35);letter-spacing:3px;">' + fidsEscHtml(apName) + '</div></div>'
+    +     '<div><div class="gate-ap-name" style="font-size:max(var(--fx-floor,12px),clamp(11px,1.5vw,16px));font-weight:700;color:rgba(255,255,255,0.35);letter-spacing:3px;">' + apNameHtml + '</div></div>'
     +     '<div style="text-align:right;"><div id="dedicatedEmptyTime" style="font-size:clamp(36px,9vw,72px);font-weight:900;color:#fff;font-variant-numeric:tabular-nums;line-height:1;text-shadow:0 4px 20px rgba(0,0,0,0.4);">' + fidsEscHtml(timeStr || '') + '</div></div>'
     +   '</div>'
     + '</div>'
     + '</div>'
     + '<div class="gate-footer">'
-    +   '<div class="gate-footer-left"><span>' + fidsEscHtml(apName) + '</span></div>'
+    +   '<div class="gate-footer-left"><span>' + apNameHtml + '</span></div>'
     +   '<div class="gate-footer-right" id="dedicatedFooterRight"' + _screenLangAttrs() + '>' + (dateDisplay || '') + '</div>'
     + '</div>';
 }
@@ -33985,7 +33990,10 @@ const gView = document.getElementById('gateView');
       try { if (typeof gateMap !== 'undefined' && gateMap) gateMap.remove(); } catch (eMG4) {}
       try { gateMap = null; } catch (eMG5) {}
       // Empty gate — show airport city photo, name, time, and local weather
-      const apName = (AP[iata]||{}).name || iata;
+      // v24253 the name of the airport as the departures header prints it: in
+      // the board languages, French first in Quebec (_apHeaderNameHtml,
+      // v24069), else the AP name. Printed small over the clock and in the footer.
+      const apNameHtml = _apHeaderNameHtml(iata) || fidsEscHtml((AP[iata]||{}).name || iata);
       const apCity = cityCode(iata);
       let emptyWxHtml = '';
       const localTio = TOMORROW_WX[iata];
@@ -34021,7 +34029,7 @@ const gView = document.getElementById('gateView');
             ${emptyWxHtml ? '<div style="align-self:flex-start;margin-bottom:clamp(8px,2vw,20px);">' + emptyWxHtml + '</div>' : ''}
             <div class="ffn-foot" style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;">
               <div class="ffn-foot-name">
-                <div style="font-size:max(var(--fx-floor,12px),clamp(11px,1.5vw,16px));font-weight:700;color:rgba(255,255,255,0.35);letter-spacing:3px;">${apName}</div>
+                <div class="gate-ap-name" style="font-size:max(var(--fx-floor,12px),clamp(11px,1.5vw,16px));font-weight:700;color:rgba(255,255,255,0.35);letter-spacing:3px;">${apNameHtml}</div>
               </div>
               <div class="ffn-foot-clock" style="text-align:right;">
                 <div id="dedicatedEmptyTime" style="font-size:clamp(36px,9vw,72px);font-weight:900;color:#fff;font-variant-numeric:tabular-nums;line-height:1;text-shadow:0 4px 20px rgba(0,0,0,0.4);">${timeStr}</div>
@@ -34031,7 +34039,7 @@ const gView = document.getElementById('gateView');
           </div>
         </div>
         <div class="gate-footer">
-          <div class="gate-footer-left"><span>${apName}</span></div>
+          <div class="gate-footer-left"><span>${apNameHtml}</span></div>
           <div class="gate-footer-right" id="dedicatedFooterRight"${_screenLangAttrs()}>${dateDisplay}</div>
         </div>`;
 
