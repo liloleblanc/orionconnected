@@ -237,11 +237,22 @@ s not just start it's all the time now'). ?rotate= navigates with
      · true portrait (OS rotated): auto-detected, width >= 800 so phones
        keep their own mobile layout;
      · ?rot=90 / ?rot=270 (monitor physically turned, OS untouched): the
-       whole page is laid out portrait and painted rotated via CSS. */
+       whole page is laid out portrait and painted rotated via CSS.
+     v24231 — a TV paired through the Screens list may be turned there
+     (fidsScreenChoices in host-airport.js, loaded above). Its address still
+     wins: a page whose address has ?rot= or ?orient= follows that. */
   (function () {
     try {
       var q = new URLSearchParams(location.search);
       var rot = q.get('rot');
+      var orient = q.get('orient');
+      if (!rot && !orient) {
+        try {
+          var turned = (window.fidsScreenChoices && window.fidsScreenChoices.turned()) || '';
+          if (turned === '90' || turned === '270') rot = turned;
+          else if (turned === 'up') orient = 'portrait';
+        } catch (e3) {}
+      }
       var de = document.documentElement;
       if (rot === '90' || rot === '270') {
         de.classList.add('fids-rot' + rot, 'fids-portrait');
@@ -254,7 +265,7 @@ s not just start it's all the time now'). ?rotate= navigates with
           Object.defineProperty(window, 'innerWidth',  { get: function () { return h0; } });
           Object.defineProperty(window, 'innerHeight', { get: function () { return w0; } });
         } catch (e2) {}
-      } else if (q.get('orient') === 'portrait'
+      } else if (orient === 'portrait'
                  || (window.innerHeight > window.innerWidth && window.innerWidth >= 800)) {
         de.classList.add('fids-portrait');
       }

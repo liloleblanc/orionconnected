@@ -253,7 +253,9 @@ test('it compares against the URL it is on, not remembered state', () => {
   assert.match(body, /window\.location\.pathname/, 'the current page is the comparison');
   assert.match(body, /p\.get\('ap'\)/);
   assert.match(body, /p\.get\('gate'\)/, 'the gate counts too — a re-gated screen must move');
-  assert.match(body, /if \(sameBoard && sameAp && sameGate\) return '';/,
+  // v24231 — and the belt of a baggage screen, set on its line in the list
+  assert.match(body, /p\.get\('belt'\)/, 'a baggage screen given another belt must move');
+  assert.match(body, /if \(sameBoard && sameAp && sameGate && sameBelt\) return '';/,
     'no drift, no navigation — otherwise every poll reloads the board');
 });
 

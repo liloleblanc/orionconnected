@@ -2356,15 +2356,17 @@
     return out;
   }
 
-  // The board's ordered languages. Precedence, unchanged:
+  // The board's ordered languages. Precedence:
   //   1. ?langs= / ?lang= in the URL
-  //   2. the saved per-airport choice, localStorage fids_langs_<IATA>
+  //   2. v24231 — a paired TV's own languages, set on its line in the
+  //      Screens list (fidsScreenChoices in host-airport.js; o.screen)
+  //   3. the saved per-airport choice, localStorage fids_langs_<IATA>
   //      (toggleLang is its only writer)
-  //   3. the configured `langs`
-  //   4. the per-airport default
+  //   4. the configured `langs`
+  //   5. the per-airport default
   // then the Québec rule. A phone (o.phone) shows one language:
   // fids_mobile_lang, else the browser's own language, else English.
-  //   o = { iata, search, saved, configured, phone, phoneSaved, navigatorLang }
+  //   o = { iata, search, screen, saved, configured, phone, phoneSaved, navigatorLang }
   // Returns { langs, source }.
   function resolveLangs(o) {
     o = o || {};
@@ -2383,6 +2385,7 @@
       var raw = q ? (q.get('langs') || q.get('lang') || '') : '';
       if (raw) { var u = parseList(raw); if (u.length) { list = u; source = 'url'; } }
     } catch (e) {}
+    if (!list && o.screen) { var t = parseList(o.screen, 2); if (t.length) { list = t; source = 'screen'; } }
     if (!list && o.saved) { var s = parseList(o.saved); if (s.length) { list = s; source = 'saved'; } }
     if (!list && Array.isArray(o.configured) && o.configured.length) {
       var c = cleanList(o.configured); if (c.length) { list = c; source = 'config'; }
@@ -2429,7 +2432,8 @@
   function bootLangs() {
     var L = boardLangs();
     if (L) return cleanList(L);
-    var iata = '', search = '', saved = null, phone = false, phoneSaved = null;
+    var iata = '', search = '', saved = null, phone = false, phoneSaved = null, screen = '';
+    try { screen = (window.fidsScreenChoices && window.fidsScreenChoices.langs()) || ''; } catch (e0) {}
     try {
       search = String(location.search || '');
       var q = new URLSearchParams(search);
@@ -2442,7 +2446,7 @@
         try { if (localStorage.getItem('fids_lang_recovery_v27_done')) phoneSaved = localStorage.getItem('fids_mobile_lang'); } catch (e3) {}
       }
     } catch (e) {}
-    return resolveLangs({ iata: iata, search: search, saved: saved, phone: phone, phoneSaved: phoneSaved }).langs;
+    return resolveLangs({ iata: iata, search: search, screen: screen, saved: saved, phone: phone, phoneSaved: phoneSaved }).langs;
   }
   // A loader status line: the board's first language, in capitals, trailing
   // ellipsis ('CHARGEMENT…'); `bare` leaves the ellipsis off ('PORTE 4').
