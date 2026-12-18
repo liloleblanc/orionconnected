@@ -1,17 +1,23 @@
 /* ═══════════════════════════════════════════════════════════════════════
    gids-mobile-nav.js
-   Mobile-only: (1) applies the console day/night theme to the gate root,
+   Mobile-only: (1) applies the gate day/night theme to the gate root,
    (2) injects the bottom Back/Search sheet. No-ops on desktop (>640px).
    Safe, additive — does not alter the gate renderer.
    ═══════════════════════════════════════════════════════════════════════ */
 (function () {
   function isMobile() { return window.matchMedia('(max-width: 640px)').matches; }
 
-  /* Same logic as the FIDS console: manual override wins, else time-of-day. */
+  /* The gate's own day and night, as the phone gate draws it
+     (_gateDayNightTheme in fids-core.js: a pinned ?theme=, else the sun at
+     the board's airport, else the hour).
+     v24248 — the console's moon and sun (fids_console_theme) are the
+     console's: this read them first, so the old staff menu held the phone
+     gate of that browser light or dark at every hour, for visitors too. */
   function decideTheme() {
+    try { if (typeof window._gateDayNightTheme === 'function') return window._gateDayNightTheme(); } catch (e) {}
     try {
-      var t = localStorage.getItem('fids_console_theme');
-      if (t === 'light' || t === 'dark') return t;
+      var dn = document.documentElement.getAttribute('data-daynight');
+      if (dn === 'day' || dn === 'night') return dn === 'day' ? 'light' : 'dark';
     } catch (e) {}
     var h = new Date().getHours();
     return (h >= 6 && h < 19) ? 'light' : 'dark';

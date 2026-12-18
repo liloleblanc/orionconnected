@@ -257,8 +257,9 @@ test('a file of ours that does not load: asked once more, then the monogram or t
 
 test('no line of code names a host that serves airline logos', () => {
   const HOSTS = /img\.wway\.io|wway\.io\/pics|pics\.avs\.io|avs\.io\/|gstatic\.com\/flights|airline_logos|logo\.clearbit\.com|content\.airhex\.com|images\.kiwi\.com\/airlines|daisycon\.io\/images\/airline/i;
-  const files = ['js/fids-core.js', 'js/shared-names.js', 'js/template-renderer.js', 'js/designer.js', 'js/menu.js', 'js/boarding-sequence.js', 'js/feed-router.js', 'js/traffic.js',
-    'app.html', 'fids.html', 'gids.html', 'bids.html', 'traffic.html', 'screen.html', 'rotate.html', 'menu.html', 'designer.html', 'data/airline-colors.js'];
+  // (v24238: the Template Designer, designer.html and its two scripts, is retired)
+  const files = ['js/fids-core.js', 'js/shared-names.js', 'js/menu.js', 'js/boarding-sequence.js', 'js/feed-router.js', 'js/traffic.js',
+    'app.html', 'fids.html', 'gids.html', 'bids.html', 'traffic.html', 'screen.html', 'rotate.html', 'menu.html', 'data/airline-colors.js'];
   const found = [];
   for (const rel of files) {
     const file = path.join(FC, rel);
@@ -284,10 +285,8 @@ test('no line of code names a host that serves airline logos', () => {
   const shared = [...Object.values(win.FIDS_SHARED_TILE), ...Object.values(win.FIDS_SHARED_EMBLEM), ...Object.values(win.FIDS_SHARED_WORDMARK).flat()];
   assert.ok(shared.length > 380, shared.length + ' addresses in the app copies');
   for (const u of shared) assert.equal(outside(u), false, u);
-  // the Studio's two resolvers end on no address
-  for (const rel of ['js/template-renderer.js', 'js/designer.js']) {
-    assert.match(fs.readFileSync(path.join(FC, rel), 'utf8'), /if \(typeof carrierLogoUrl === 'function'\) return carrierLogoUrl\(code\); \} catch \(e\) \{\}\n\s*return '';/, rel);
-  }
+  // the Template Designer's two resolvers (designer.js, template-renderer.js) went with it in v24238
+  for (const rel of ['js/template-renderer.js', 'js/designer.js']) assert.equal(fs.existsSync(path.join(FC, rel)), false, rel);
 });
 
 // ── the builders of the phone app ──────────────────────────────────────────
@@ -365,7 +364,7 @@ const OWN_WORKER = (/^const FIDS_API_BASE = 'https:\/\/([a-z0-9.-]+)';$/m.exec(f
 const NOT_LOGO_HOSTS = {
   // our own
   [OWN_WORKER]: { why: 'the worker of the boards: the flight feeds, the lookups of an aircraft and an operator, the sign-in of the menu', at: ['/'] },
-  'media.orionconnected.com': { why: 'an example typed as the hint of the media address field in the menu', at: [''] },
+  // (media.orionconnected.com left with the media address field of the menu, v24236)
   'settings.orionconnected.com': { why: 'the settings page of the staff, a link of the menu that opens it in a new tab (a page, never an image)', at: ['/'] },
   // feeds the boards read themselves
   'tampaairportwebprod.prod.acquia-sites.com': { why: 'the flight feed of Tampa', at: ['/api/flight-status?'] },
@@ -373,8 +372,9 @@ const NOT_LOGO_HOSTS = {
   // fonts and script libraries
   'fonts.googleapis.com': { why: 'the fonts of the boards', at: ['', '/css2?'] },
   'fonts.gstatic.com': { why: 'the font files those fonts load', at: [''] },
-  'cdnjs.cloudflare.com': { why: 'two script libraries: the QR code of the boards, the map of the Studio', at: ['/ajax/libs/qrcodejs/', '/ajax/libs/leaflet/'], script: true },
-  'unpkg.com': { why: 'a script library (the arcs of the map in the Studio)', at: ['/leaflet-arc/'], script: true },
+  // (v24238: the map library and its arcs, which only the retired Template Designer loaded from
+  // cdnjs and unpkg, left with it)
+  'cdnjs.cloudflare.com': { why: 'a script library: the QR code of the boards', at: ['/ajax/libs/qrcodejs/'], script: true },
   // photographs of cities, behind a card
   'images.unsplash.com': { why: 'photographs of cities behind the weather and hotel cards, by the id of the photograph', at: ['/'] },
   'api.openverse.org': { why: 'the search for a photograph of a city under an open licence', at: ['/v1/images/?'] },
@@ -382,8 +382,7 @@ const NOT_LOGO_HOSTS = {
   'all.accor.com': { why: 'the page of a hotel, the link of its card (a page, never an image)', at: ['/hotel/'] },
   // videos
   'img.youtube.com': { why: 'the still of a video, in the list of the menu', at: ['/vi/'] },
-  'www.youtube.com': { why: 'the video player', at: ['/iframe_api', '/oembed?', '/watch?v=', '/embed/'] },
-  'www.youtube-nocookie.com': { why: 'the video player, without its cookies', at: [''] },
+  'www.youtube.com': { why: 'the video player', at: ['/embed/'] },
   'youtube.com': { why: 'an example typed as the hint of a field in the menu', at: ['/watch?v=', '/playlist?list='] },
   // the rest
   'example.com': { why: 'an example typed as the hint of the address field of a background', at: ['/image.jpg'] },
@@ -466,8 +465,8 @@ function addressesNamed(line) {
 // THE SWEEP, over the files of a site folder: every line of code, the hosts and paths it names
 // against the list, and every address joined from a scheme and a value. Run on the real folder by
 // the test below, and on a copy with a line added by the test after it.
-const SWEPT = ['js/fids-core.js', 'js/shared-names.js', 'js/template-renderer.js', 'js/designer.js', 'js/menu.js', 'js/boarding-sequence.js', 'js/feed-router.js', 'js/traffic.js',
-  'app.html', 'fids.html', 'gids.html', 'bids.html', 'traffic.html', 'screen.html', 'rotate.html', 'menu.html', 'designer.html', 'data/airline-colors.js'];
+const SWEPT = ['js/fids-core.js', 'js/shared-names.js', 'js/menu.js', 'js/boarding-sequence.js', 'js/feed-router.js', 'js/traffic.js',
+  'app.html', 'fids.html', 'gids.html', 'bids.html', 'traffic.html', 'screen.html', 'rotate.html', 'menu.html', 'data/airline-colors.js'];
 function sweep(site) {
   const found = [], seen = {}, seenAt = {};
   let lines = 0, read = 0, cited = 0, given = 0, images = 0;
@@ -536,7 +535,7 @@ test('no line of code names a host, but for the hosts the code uses for somethin
   for (const host of ANY_FILE_HOSTS.filter((h) => NOT_LOGO_HOSTS[h])) {
     assert.ok(NOT_LOGO_HOSTS[host].at.every((at) => at.length > 8 && at !== '/'), host + ': ' + NOT_LOGO_HOSTS[host].at.join(' '));
   }
-  assert.deepEqual(Object.keys(NOT_LOGO_HOSTS).filter((h) => NOT_LOGO_HOSTS[h].script).sort(), ['cdnjs.cloudflare.com', 'unpkg.com']);
+  assert.deepEqual(Object.keys(NOT_LOGO_HOSTS).filter((h) => NOT_LOGO_HOSTS[h].script).sort(), ['cdnjs.cloudflare.com']);
   assert.equal(letIn('cdnjs.cloudflare.com', '/ajax/libs/qrcodejs/1.0.0/qrcode.min.js', '<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>'), '/ajax/libs/qrcodejs/');
   assert.equal(letIn('cdnjs.cloudflare.com', '/ajax/libs/qrcodejs/1.0.0/qrcode.min.js', "  var u = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';"), null, 'a script host on a line that loads no script');
   assert.equal(letIn('raw.githubusercontent.com', '/someone/airline-logos/main/logos/', "  var _r1Gh = 'https://raw.githubusercontent.com/someone/airline-logos/main/logos/';"), null, 'another repository');
@@ -545,11 +544,11 @@ test('no line of code names a host, but for the hosts the code uses for somethin
   // a path is read as the server reads it: dot segments walk out of the prefix, an escaped dot or slash
   // hides where it lands
   assert.equal(letIn('raw.githubusercontent.com', '/mwgg/Airports/master/airports.json/../../../../someone/airline-logos/main/logos/', "  var _r1Gh = 'https://raw.githubusercontent.com/mwgg/Airports/master/airports.json/../../../../someone/airline-logos/main/logos/';"), null, 'out of the one file by its dot segments');
-  assert.equal(letIn('unpkg.com', '/leaflet-arc/../other-package/marks.js', '<script src="https://unpkg.com/leaflet-arc/../other-package/marks.js"></script>'), null, 'out of the one package');
+  assert.equal(letIn('cdnjs.cloudflare.com', '/ajax/libs/qrcodejs/../other-package/marks.js', '<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/../other-package/marks.js"></script>'), null, 'out of the one package');
   assert.equal(letIn('raw.githubusercontent.com', '/mwgg/Airports/master/airports.json/%2e%2e/%2e%2e/x.png', "  var u = 'https://raw.githubusercontent.com/mwgg/Airports/master/airports.json/%2e%2e/%2e%2e/x.png';"), null, 'an escaped dot');
   assert.equal(letIn('raw.githubusercontent.com', '/mwgg/Airports/master/airports.json%2F..%2Fx.png', "  var u = 'https://raw.githubusercontent.com/mwgg/Airports/master/airports.json%2F..%2Fx.png';"), null, 'an escaped slash');
   assert.equal(letIn('raw.githubusercontent.com', '/mwgg/Airports/master/airports.json', "  var u = 'https://raw.githubusercontent.com/mwgg/Airports/master/airports.json';"), '/mwgg/Airports/master/airports.json', 'the one file, as it is named');
-  assert.equal(letIn('unpkg.com', '/leaflet-arc/./dist/leaflet-arc.min.js', '<script src="https://unpkg.com/leaflet-arc/./dist/leaflet-arc.min.js"></script>'), '/leaflet-arc/', 'a dot segment that stays inside');
+  assert.equal(letIn('cdnjs.cloudflare.com', '/ajax/libs/qrcodejs/./1.0.0/qrcode.min.js', '<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/./1.0.0/qrcode.min.js"></script>'), '/ajax/libs/qrcodejs/', 'a dot segment that stays inside');
   // and none of them is a host of airline logos
   for (const host of Object.keys(NOT_LOGO_HOSTS)) assert.doesNotMatch(host, /wway|avs\.io|gstatic\.com\/flights|clearbit|airhex|kiwi|daisycon|logo/i, host);
   // the gate band: every line that sets its address is read by the sweep above, and none names a host
@@ -589,21 +588,21 @@ test('the sweep catches a repository of logos on a host the list knows for anoth
     assert.deepEqual(found.map((f) => f.split(': ')[0]), ['js/fids-core.js:' + line], found.join('\n'));
     assert.match(found[0], /raw\.githubusercontent\.com at \/someone\/airline-logos\/main\/logos\//);
     // a script library from another package of the same host, on a script line, is caught too
-    const page = path.join(tmp, 'designer.html');
-    fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace('</head>', '  <script src="https://unpkg.com/airline-logos/dist/marks.js"></script>\n</head>'));
-    assert.ok(sweep(tmp).found.some((f) => /^designer\.html:\d+: unpkg\.com at \/airline-logos\//.test(f)), 'another package of unpkg');
+    const page = path.join(tmp, 'traffic.html');
+    fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace('</head>', '  <script src="https://cdnjs.cloudflare.com/ajax/libs/airline-logos/dist/marks.js"></script>\n</head>'));
+    assert.ok(sweep(tmp).found.some((f) => /^traffic\.html:\d+: cdnjs\.cloudflare\.com at \/ajax\/libs\/airline-logos\//.test(f)), 'another package of cdnjs');
     // THE SECOND MIRROR: the same repository reached from the one file let in, by dot segments, joined
     // into the band the same way; and another package of unpkg reached from the arcs the same way
     fs.writeFileSync(coreCopy, text);
-    fs.writeFileSync(page, fs.readFileSync(path.join(FC, 'designer.html'), 'utf8'));
+    fs.writeFileSync(page, fs.readFileSync(path.join(FC, 'traffic.html'), 'utf8'));
     assert.deepEqual(sweep(tmp).found, [], 'the copy is clean again');
     const dots = "\n  var _r1Gh = 'https://raw.githubusercontent.com/mwgg/Airports/master/airports.json/../../../../someone/airline-logos/main/logos/';\n  r1LogoSrc = r1LogoSrc || (_r1Gh + airlineCode + '.png');";
     fs.writeFileSync(coreCopy, text.slice(0, end) + dots + text.slice(end));
     const found2 = sweep(tmp).found;
     assert.deepEqual(found2.map((f) => f.split(': ')[0]), ['js/fids-core.js:' + line], found2.join('\n'));
     assert.match(found2[0], /raw\.githubusercontent\.com at \/mwgg\/Airports\/master\/airports\.json\/\.\.\/\.\.\/\.\.\/\.\.\/someone\/airline-logos\/main\/logos\//);
-    fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace('</head>', '  <script src="https://unpkg.com/leaflet-arc/../other-package/marks.js"></script>\n</head>'));
-    assert.ok(sweep(tmp).found.some((f) => /^designer\.html:\d+: unpkg\.com at \/leaflet-arc\/\.\.\/other-package\//.test(f)), 'another package of unpkg, by a dot segment');
+    fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace('</head>', '  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/../other-package/marks.js"></script>\n</head>'));
+    assert.ok(sweep(tmp).found.some((f) => /^traffic\.html:\d+: cdnjs\.cloudflare\.com at \/ajax\/libs\/qrcodejs\/\.\.\/other-package\//.test(f)), 'another package of cdnjs, by a dot segment');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   // and the real file was not touched
   assert.doesNotMatch(fs.readFileSync(path.join(JS, 'fids-core.js'), 'utf8'), /someone\/airline-logos/);

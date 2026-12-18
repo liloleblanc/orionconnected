@@ -4209,8 +4209,7 @@ html .g8-board-welcome img[src*="skyteam"] {
 #gateAdCarousel .ad-tech-media {
   z-index: 2 !important;
 }
-#gateAdCarousel .ad-tech-frame,
-#fidsMediaFrame .ad-tech-frame {
+#gateAdCarousel .ad-tech-frame {
   z-index: 4 !important;
 }
 .ad-tech-frame.g8-ad-safe-ready {
@@ -4276,8 +4275,7 @@ html body .g8-wrap .gad-media-col.g8-static-page-ad #gateAdCarousel .ad-tech-med
 html body #gateAdCarousel .ad-tech-media {
   z-index: 2 !important;
 }
-html body #gateAdCarousel .ad-tech-frame,
-html body #fidsMediaFrame .ad-tech-frame {
+html body #gateAdCarousel .ad-tech-frame {
   z-index: 4 !important;
 }
 
@@ -15789,6 +15787,21 @@ html body.g8-header-is-light:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not
 html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-ap-YQM .g8-r1-timebox-silk .octb-clockrow .octb-apmark {
   background-image: url('/logos/airports/mark-CYQM-colour.svg') !important;
   filter: none !important;
+}
+/* v24253 — THE MARK IS NEVER TALLER THAN ITS ROW. Boarding, the final call
+   and the closed gate draw the band 112px tall, so the clock row under its
+   date strip is 77px on a tall gate (1080x1920) and 80px on a wide one, while
+   the mark kept the height it has on the ordinary band (9.2vh: 120px tall,
+   97px at 1680x1050). The row clips (overflow hidden, v23460) and centres
+   it, so the top of the mark and the letters YQM under it were cut off, 22px
+   at each end on the tall gate. The mark keeps its size where the row has
+   the room (the ordinary band: its row is the mark's own height) and is
+   otherwise drawn whole at the row's height, its width following from its
+   shape (312x350, the 0.891 above): smaller, never cropped. */
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-ap-YQM .octb-clockrow .octb-apmark {
+  max-height: 100% !important;
+  width: auto !important;
+  aspect-ratio: 0.891 !important;
 }
 /* THE TIME GETS THE ROOM. The row is baseline-aligned for letters; with a
    mark in it, centre is right. */

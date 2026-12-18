@@ -42,6 +42,12 @@
     return String((hour % 12) || 12) + ':' + minute + ' ' + (hour >= 12 ? 'PM' : 'AM'); // i18n-ok: code (studio-render reads it back as a 24-hour time)
   }
 
+  // v24237 — statuses with a word of their own on a TV, before the table
+  // below: Landed (down, not yet at the gate, v24120) and Early have their
+  // words in the store; Approaching is still in the air, and Unknown is the
+  // neutral Scheduled. By word, with the codes the feeds send for it.
+  const STATUS_OWN = Object.freeze({ Landed: ['landed'], Early: ['early'], 'En route': ['approaching'], Scheduled: ['unknown'] });
+
   function readableStatus(value) {
     const status = String(value || '').replace(/[\s_-]+/g, '').toLowerCase();
     const labels = {
@@ -55,13 +61,14 @@
       arrived: 'Arrived', landed: 'Arrived', delayed: 'Delayed', cancelled: 'Cancelled', // i18n-ok: data
       canceled: 'Cancelled', diverted: 'Diverted' // i18n-ok: data
     };
+    for (const word in STATUS_OWN) if (STATUS_OWN[word].indexOf(status) !== -1) return word;
     return labels[status] || String(value || 'Scheduled'); // i18n-ok: data
   }
 
   function normalizeFlight(value) {
     const flight = value || {};
     const destination = flight.destination || flight.dest || flight.city || flight.origin || '';
-    return {
+    const out = {
       flight: flight.flight || flight.number || flight.TRN || '',
       airline: flight.airline || flight.CXR || String(flight.flight || '').slice(0, 2),
       city: destination,
@@ -71,6 +78,17 @@
       time: flight.time || flight.sched || flight.scheduled || flight.stt || '',
       status: flight.status || flight.state || ''
     };
+    if (Number.isFinite(flight.at)) out.at = flight.at;
+    return out;
+  }
+
+  // A feed's time ('2026-12-17 14:40Z', '2026-12-17 10:40-04:00') as a
+  // moment, or null: the TV sorts and windows its rows by it.
+  function stampOf(value) {
+    const text = String(value && typeof value === 'object' ? (value.utc || value.local || '') : value || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}/.test(text)) return null;
+    const ms = Date.parse(text.replace(' ', 'T'));
+    return Number.isFinite(ms) ? ms : null;
   }
 
   function normalizeOperationalFlight(value, direction) {
@@ -89,8 +107,118 @@
       gate: movement.gate || movement.terminal || '',
       belt: movement.baggageBelt || movement.baggageBeltName || movement.baggageClaim || '',
       time: readableTime(revised.local || revised.utc || revised),
+      at: stampOf(revised),
       status: readableStatus(flight.status)
     });
+  }
+
+  // ── WHAT A TV LISTS (v24237) ────────────────────────────────────────────
+  // The rows of a Studio design on a TV, as the boards keep them
+  // (fids-core.js): sorted by their time, and a row leaves as it leaves the
+  // boards. A departures or arrivals list keeps a row half an hour past its
+  // time (BOARD_TRAIL_MIN), and one the airport still calls boarding, final
+  // call, gate closed or delayed an hour (BOARDING_HOLD_MIN, DELAY_HOLD_MIN).
+  // A gate keeps its flight ten minutes past its time (GATE_GRACE_MIN), or
+  // the hour for those words; a flight gone from the gate (departed, or
+  // cancelled or diverted and past its time) is off it, so the gate shows
+  // its next flight. A belt lists the arrivals from an hour ahead to 45
+  // minutes past (BIDS_WINDOW_AHEAD_MS, BIDS_WINDOW_TRAIL_MS). A row with no
+  // time is kept, at the end, as the boards keep it.
+  const TV_WINDOWS = Object.freeze({
+    board: Object.freeze({ trail: 30, hold: 60, ahead: 0 }),
+    gate: Object.freeze({ trail: 10, hold: 60, ahead: 0 }),
+    belt: Object.freeze({ trail: 45, hold: 45, ahead: 60 })
+  });
+  // the statuses a flight is held by, as readableStatus writes them
+  const HOLDING = Object.freeze(['boarding', 'final', 'gateclosed', 'delayed'].map(readableStatus));
+  function tvRows(flights, kind, nowMs) {
+    const w = TV_WINDOWS[kind] || TV_WINDOWS.board;
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    return (Array.isArray(flights) ? flights : []).map(function (flight, index) { return { flight: flight, index: index }; })
+      .filter(function (entry) {
+        const f = entry.flight || {};
+        const at = Number.isFinite(f.at) ? f.at : null;
+        if (kind === 'gate' && f.status === 'Departed') return false;
+        if (at == null) return true;
+        if (kind === 'gate' && (f.status === 'Cancelled' || f.status === 'Diverted') && at < now) return false;
+        if (w.ahead && at > now + w.ahead * 60000) return false;
+        const past = (now - at) / 60000;
+        if (past <= w.trail) return true;
+        return HOLDING.indexOf(f.status) !== -1 && past <= w.hold;
+      })
+      .sort(function (a, b) {
+        const left = Number.isFinite(a.flight.at) ? a.flight.at : null;
+        const right = Number.isFinite(b.flight.at) ? b.flight.at : null;
+        if (left == null && right == null) return a.index - b.index;
+        if (left == null) return 1;
+        if (right == null) return -1;
+        return left - right || a.index - b.index;
+      })
+      .map(function (entry) { return entry.flight; });
+  }
+
+  // A gate or belt as the Screens list writes it and as a feed writes it:
+  // 4, 04 and gate 4 are the same gate; A4 and a4 the same.
+  function placeKey(value) {
+    return String(value == null ? '' : value).trim().toUpperCase().replace(/^(GATE|PORTE|BELT|CAROUSEL)\s*/, '').replace(/\s+/g, '').replace(/^([A-Z]*)0+(?=\d)/, '$1');
+  }
+  function samePlace(a, b) {
+    const left = placeKey(a);
+    return !!left && left === placeKey(b);
+  }
+
+  // ── THE WEATHER OF A TV (v24237) ────────────────────────────────────────
+  // MET Norway's reading, as the site's /wxcurrent hands it to the boards
+  // (worker-entry.js; fids-core.js _fetchMetWx), put into a Studio weather:
+  // whole degrees in the airport's unit (BoardStrings.tempUnit) and the store
+  // key of its words. WMO_KEY is the WMO half of fids-core.js TIO_KEY
+  // (tests/studio-on-tvs.test.js keeps them equal).
+  const WMO_KEY = Object.freeze({
+    0: 'wxClear', 1: 'wxMostlyClear', 2: 'wxPartlyCloudy', 3: 'wxCloudy',
+    45: 'wxFog', 48: 'wxRimeFog',
+    51: 'wxLightDrizzle', 53: 'wxDrizzle', 55: 'wxHeavyDrizzle',
+    56: 'wxFzDrizzle', 57: 'wxHvyFzDrizzle',
+    61: 'wxLightRain', 63: 'wxRain', 65: 'wxHeavyRain',
+    66: 'wxFzRain', 67: 'wxHvyFzRain',
+    71: 'wxLightSnow', 73: 'wxSnow', 75: 'wxHeavySnow',
+    77: 'wxSnowGrains',
+    80: 'wxLightShowers', 81: 'wxShowers', 82: 'wxHeavyShowers',
+    85: 'wxSnowShowers', 86: 'wxHvySnowShowers',
+    95: 'wxThunderstorm', 96: 'wxThunderHail', 99: 'wxHvyThunderstorm'
+  });
+  function metWeather(answer, unit) {
+    const current = answer && !answer.error && answer.current;
+    if (!current || typeof current.temperature_2m !== 'number') return null;
+    const celsius = Math.round(current.temperature_2m);
+    const fahrenheit = unit === 'F';
+    return {
+      temperature: fahrenheit ? Math.round(celsius * 9 / 5 + 32) : celsius,
+      unit: fahrenheit ? 'F' : 'C',
+      key: Object.prototype.hasOwnProperty.call(WMO_KEY, current.weather_code) ? WMO_KEY[current.weather_code] : '',
+      code: current.weather_code
+    };
+  }
+
+  // v24237 — whether the sun is down at a place at a moment: its height
+  // under the horizon past the edge of its disc and the bending of the air
+  // (-0.833 degrees), from the sun's place in the sky by the almanac's short
+  // formulas (good to a minute or two of sunrise and sunset). The weather's
+  // icon takes its night form by it, as the boards' card does.
+  function sunDown(lat, lon, ms) {
+    const la = Number(lat), lo = Number(lon), at = Number(ms);
+    if (!Number.isFinite(la) || !Number.isFinite(lo) || !Number.isFinite(at)) return false;
+    const rad = Math.PI / 180;
+    const d = at / 86400000 - 10957.5;                       // days from 2000-01-01 12:00 UTC
+    const g = (357.529 + 0.98560028 * d) * rad;              // the sun's mean anomaly
+    const q = 280.459 + 0.98564736 * d;                      // its mean longitude
+    const ecl = (q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * rad;
+    const tilt = (23.439 - 0.00000036 * d) * rad;
+    const ra = Math.atan2(Math.cos(tilt) * Math.sin(ecl), Math.cos(ecl));
+    const dec = Math.asin(Math.sin(tilt) * Math.sin(ecl));
+    const sidereal = ((280.46061837 + 360.98564736629 * d + lo) % 360) * rad;
+    const hour = sidereal - ra;
+    const height = Math.asin(Math.sin(la * rad) * Math.sin(dec) + Math.cos(la * rad) * Math.cos(dec) * Math.cos(hour)) / rad;
+    return height < -0.833;
   }
 
   function previewAdapter() {
@@ -279,6 +407,13 @@
     runtimeMode,
     readableTime,
     readableStatus,
+    stampOf,
+    tvRows,
+    placeKey,
+    samePlace,
+    WMO_KEY,
+    metWeather,
+    sunDown,
     normalizeFlight,
     normalizeOperationalFlight,
     rowOffEveryScreen,

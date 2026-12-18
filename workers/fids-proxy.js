@@ -440,6 +440,10 @@ __name(passwordProblem, "passwordProblem");
 //    font, rows, ticker...)
 //   the screens of an airport GET  /api/screens (only theirs)
 //                             PUT, DELETE /api/screens/{id}
+//   the Studio designs of an  PUT, DELETE /api/studio/designs/{code}/{id}
+//   airport (v24237)          POST .../publish, POST .../rollback
+//                             (a User and a Manager of another airport
+//                             open and look: GET /api/studio/designs/...)
 //
 // Everything else that writes stays with an Admin: people, deleting an
 // airport's settings, a font for many airports, the dry dock, the media
@@ -762,22 +766,343 @@ __name(isAdmin, "isAdmin");
 function normIata(code) { return (code || "").toUpperCase().trim().slice(0, 4); }
 __name(normIata, "normIata");
 
-function extFromContentType(ct) {
-  if (!ct) return "png";
-  ct = ct.toLowerCase();
-  // Video types — for the new media library uploads
-  if (ct.includes("mp4")) return "mp4";
-  if (ct.includes("webm")) return "webm";
-  if (ct.includes("quicktime") || ct.includes("mov")) return "mov";
-  // Image types
-  if (ct.includes("svg")) return "svg";
-  if (ct.includes("png")) return "png";
-  if (ct.includes("jpeg") || ct.includes("jpg")) return "jpg";
-  if (ct.includes("webp")) return "webp";
-  if (ct.includes("gif")) return "gif";
-  return "png";
+// ── v24251 — WHAT AN UPLOAD MAY BE ──────────────────────────────────────────
+// Every file put into the picture store (a media library upload, an airport
+// logo, an airline logo of the old staff menu, a Vecteezy import) is one of
+// these kinds, decided from its first bytes and never from the type the
+// upload claims (Content-Type): a page sent as image/png is still a page. It
+// is kept with the file name and the type of its kind.
+//   PNG, JPEG, WebP, GIF   pictures, for every use
+//   MP4, WebM              videos, for gate screen ads only
+//   SVG                    for logos only, 5 MB at most, and only a plain
+//                          drawing in UTF-8: one with a script, an event
+//                          handler, a foreignObject, a piece of a web page
+//                          (XHTML), an entity or a link to another file is
+//                          refused. It is kept as UTF-8 (served), so it is
+//                          read as it was checked.
+// Anything else is refused (415) with the reason, and nothing is kept. The
+// size is checked from Content-Length before the body is read (413 at once),
+// and again while it is read, for a Content-Length missing or wrong. Who may
+// upload is checked first, by each route, as before.
+const UPLOAD_MB = 1024 * 1024;
+const UPLOAD_KINDS = {
+  png: { ext: "png", mime: "image/png", video: false },
+  jpg: { ext: "jpg", mime: "image/jpeg", video: false },
+  webp: { ext: "webp", mime: "image/webp", video: false },
+  gif: { ext: "gif", mime: "image/gif", video: false },
+  svg: { ext: "svg", mime: "image/svg+xml", served: "image/svg+xml; charset=utf-8", most: 5 * UPLOAD_MB, video: false },
+  mp4: { ext: "mp4", mime: "video/mp4", video: true },
+  webm: { ext: "webm", mime: "video/webm", video: true }
+};
+// What each use takes (kinds), and how a refusal says it (noun, takes).
+const UPLOAD_USES = {
+  ads: { kinds: ["png", "jpg", "webp", "gif", "mp4", "webm"], noun: "An ad", takes: "a PNG, JPEG, WebP or GIF picture, or an MP4 or WebM video" },
+  background: { kinds: ["png", "jpg", "webp", "gif"], noun: "A background", takes: "a PNG, JPEG, WebP or GIF picture" },
+  logo: { kinds: ["png", "jpg", "webp", "gif", "svg"], noun: "A logo", takes: "a PNG, JPEG, WebP, GIF or SVG picture" }
+};
+// Enough of the start of a file to tell its kind, and an SVG from a page.
+const UPLOAD_HEAD_BYTES = 4096;
+// A text whose first element (svg) is not in its first 4096 bytes, after a
+// long comment or DOCTYPE, is read further, to this far at most.
+const UPLOAD_PROLOG_BYTES = 64 * 1024;
+
+/** The use of an upload for a category of the media library. */
+function uploadUseOf(category) {
+  if (category === "airport-logo" || category === "airline-logo") return "logo";
+  return category === "background" ? "background" : "ads";
 }
-__name(extFromContentType, "extFromContentType");
+__name(uploadUseOf, "uploadUseOf");
+
+function bytesAt(b, at, list) {
+  if (b.length < at + list.length) return false;
+  for (let i = 0; i < list.length; i++) if (b[at + i] !== list[i]) return false;
+  return true;
+}
+__name(bytesAt, "bytesAt");
+function lettersAt(b, at, n) {
+  let s = "";
+  for (let i = at; i < Math.min(b.length, at + n); i++) s += String.fromCharCode(b[i]);
+  return s;
+}
+__name(lettersAt, "lettersAt");
+
+// MP4 and its kin start with an ftyp box: the brands say which it is.
+const ISO_MP4_BRANDS = ["isom", "iso2", "iso3", "iso4", "iso5", "iso6", "iso7", "iso8", "iso9", "mp41", "mp42", "mp71", "avc1", "m4v ", "m4vh", "m4vp", "dash", "mmp4", "msnv", "f4v "];
+const ISO_PICTURE_BRANDS = ["heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1", "avif", "avis"];
+function isoMediaKind(b) {
+  const size = b.length >= 4 ? ((b[0] << 24) >>> 0) + (b[1] << 16) + (b[2] << 8) + b[3] : 0;
+  const major = lettersAt(b, 8, 4).toLowerCase();
+  if (major === "qt  ") return { found: "a QuickTime (MOV) video" };
+  if (ISO_PICTURE_BRANDS.includes(major)) return { found: "a HEIC or AVIF picture" };
+  if (/^m4[abp] $/.test(major)) return { found: "a sound file" };
+  if (/^3g/.test(major)) return { found: "a 3GP phone video" };
+  const brands = [major];
+  for (let at = 16; at + 4 <= Math.min(size, b.length, 256); at += 4) brands.push(lettersAt(b, at, 4).toLowerCase());
+  return brands.some((x) => ISO_MP4_BRANDS.includes(x)) ? { kind: "mp4" } : { found: "" };
+}
+__name(isoMediaKind, "isoMediaKind");
+
+// WebM and Matroska start alike (EBML): the DocType says which it is.
+function ebmlDocType(b) {
+  for (let i = 4; i + 3 < Math.min(b.length, 128); i++) {
+    if (b[i] !== 0x42 || b[i + 1] !== 0x82) continue;
+    const one = b[i + 2];
+    if (one & 0x80) return lettersAt(b, i + 3, one & 0x7f).replace(/\0+$/, "").toLowerCase();
+    if (one & 0x40) return lettersAt(b, i + 4, ((one & 0x3f) << 8) | b[i + 3]).replace(/\0+$/, "").toLowerCase();
+    return "";
+  }
+  return "";
+}
+__name(ebmlDocType, "ebmlDocType");
+
+// The first element of a text, in lower case, after the XML declaration,
+// comments and the DOCTYPE; "" when there is none. When `cut` (only the
+// start of the text is here), null when the text ends before the first
+// element has closed its name: more of it is needed to tell.
+function firstElementOf(low, cut) {
+  let t = low;
+  for (let i = 0; i < 1000; i++) {
+    t = t.replace(/^\s+/, "");   // \s takes a byte order mark too
+    let rest = null;
+    if (t.startsWith("<?")) { const e = t.indexOf("?>"); rest = e < 0 ? "" : t.slice(e + 2); }
+    else if (t.startsWith("<!--")) { const e = t.indexOf("-->"); rest = e < 0 ? "" : t.slice(e + 3); }
+    else if (t.startsWith("<!doctype")) {
+      // to its ">", past an internal subset ([...]) when it has one
+      let e = t.indexOf(">");
+      const open = t.indexOf("[");
+      if (open !== -1 && (e === -1 || open < e)) { const close = t.indexOf("]", open + 1); e = close < 0 ? -1 : t.indexOf(">", close + 1); }
+      rest = e < 0 ? "" : t.slice(e + 1);
+    }
+    if (rest === null) break;
+    t = rest;
+  }
+  // a name runs to the first character that is no part of one, at the
+  // latest the ">" of its tag
+  if (cut && t.indexOf(">") === -1) return null;
+  const m = /^<([a-z][a-z0-9:._-]*)/.exec(t);
+  return m ? m[1] : "";
+}
+__name(firstElementOf, "firstElementOf");
+
+/** The kind of a file from its first bytes: { kind } of UPLOAD_KINDS, or
+ *  { found }: what it is instead, in words ("" when it is nothing known),
+ *  or, for the start of a text (not `whole`) that needs more to tell,
+ *  { more: true }. */
+function uploadKindOf(b, whole) {
+  if (bytesAt(b, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return { kind: "png" };
+  if (bytesAt(b, 0, [0xff, 0xd8, 0xff])) return { kind: "jpg" };
+  if (lettersAt(b, 0, 4) === "RIFF" && lettersAt(b, 8, 4) === "WEBP") return { kind: "webp" };
+  if (/^GIF8[79]a$/.test(lettersAt(b, 0, 6))) return { kind: "gif" };
+  if (lettersAt(b, 4, 4) === "ftyp") return isoMediaKind(b);
+  if (bytesAt(b, 0, [0x1a, 0x45, 0xdf, 0xa3])) return ebmlDocType(b) === "webm" ? { kind: "webm" } : { found: "a Matroska (MKV) video" };
+  if (bytesAt(b, 0, [0x50, 0x4b, 0x03, 0x04]) || bytesAt(b, 0, [0x50, 0x4b, 0x05, 0x06]) || bytesAt(b, 0, [0x50, 0x4b, 0x07, 0x08])) return { found: "a ZIP package" };
+  if (lettersAt(b, 0, 4) === "%!PS" || bytesAt(b, 0, [0xc5, 0xd0, 0xd3, 0xc6])) return { found: "an EPS (PostScript) file" };
+  if (lettersAt(b, 0, 5) === "%PDF-") return { found: "a PDF or Illustrator (AI) file" };
+  if (lettersAt(b, 0, 4) === "8BPS") return { found: "a Photoshop (PSD) file" };
+  if (lettersAt(b, 0, 4) === "RIFF" && lettersAt(b, 8, 4) === "AVI ") return { found: "an AVI video" };
+  if (bytesAt(b, 0, [0x49, 0x49, 0x2a, 0x00]) || bytesAt(b, 0, [0x4d, 0x4d, 0x00, 0x2a])) return { found: "a TIFF picture" };
+  if (bytesAt(b, 0, [0x1f, 0x8b])) return { found: "a compressed (gzip) file" };
+  // text: an SVG picture, or a page; read past a long comment or DOCTYPE
+  // to its first element, up to UPLOAD_PROLOG_BYTES
+  const head = b.subarray(0, UPLOAD_PROLOG_BYTES);
+  if (head.indexOf(0) !== -1) return { found: "" };
+  const low = new TextDecoder("utf-8").decode(head).toLowerCase();
+  const first = firstElementOf(low, !whole && b.length < UPLOAD_PROLOG_BYTES);
+  if (first === null) return { more: true };
+  if (first === "svg") return { kind: "svg" };
+  if (/<!doctype\s+html|<(html|head|body|script|iframe)[\s>]/i.test(low)) return { found: "a web page" };
+  return { found: "" };
+}
+__name(uploadKindOf, "uploadKindOf");
+
+// A text as it is read once its character references (&#106; &#x6a;) and
+// CSS escapes (\6a) stand for what they mean, with no blank space or control
+// character left between letters, in lower case. Only for looking for words.
+const SVG_NAMED_REFS = { colon: ":", tab: "", newline: "", lpar: "(", rpar: ")", sol: "/", bsol: "\\", commat: "@", period: ".", quot: "\"", apos: "'" };
+function readAsMeant(s) {
+  const point = (n) => (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "");
+  return String(s)
+    .replace(/&#x([0-9a-f]{1,6});?/gi, (_, h) => point(parseInt(h, 16)))
+    .replace(/&#(\d{1,7});?/g, (_, d) => point(parseInt(d, 10)))
+    .replace(/&([a-z]+);/gi, (all, n) => (Object.prototype.hasOwnProperty.call(SVG_NAMED_REFS, n.toLowerCase()) ? SVG_NAMED_REFS[n.toLowerCase()] : all))
+    .replace(/\\([0-9a-f]{1,6})\s?/gi, (_, h) => point(parseInt(h, 16)))
+    .replace(/\\([\s\S])/g, "$1")
+    .replace(/[\s\u0000-\u001f\u007f]+/g, "")
+    .toLowerCase();
+}
+__name(readAsMeant, "readAsMeant");
+
+// An address inside an SVG that stays inside it: a part of the drawing
+// (#name), or a picture embedded in it (data:image/png, jpeg, gif, webp).
+function svgAddressStaysIn(value) {
+  let a = readAsMeant(value);
+  while (a && (a.charAt(0) === "\"" || a.charAt(0) === "'")) a = a.slice(1);
+  while (a && (a.endsWith("\"") || a.endsWith("'"))) a = a.slice(0, -1);
+  return a === "" || a.charAt(0) === "#" || /^data:image\/(png|jpe?g|gif|webp)[;,]/.test(a);
+}
+__name(svgAddressStaysIn, "svgAddressStaysIn");
+
+// The character sets an SVG may say it is in (encoding= of its XML
+// declaration): UTF-8, and those a browser reads a UTF-8 file in with the
+// same plain letters (ASCII, and ISO-8859-1 as old drawing programs write
+// it). Another (ISO-2022-JP, Shift_JIS, UTF-7) could turn these letters into
+// other words, a script among them.
+const SVG_CHARSETS = ["utf-8", "utf8", "us-ascii", "ascii", "iso-8859-1", "iso8859-1", "latin1", "windows-1252"];
+/** Does this SVG text say it is UTF-8 (or say nothing)? */
+function svgSaysUtf8(text) {
+  const decl = /^\s*<\?xml\b([^>]*)>/i.exec(text);
+  if (!decl) return true;
+  const said = /\bencoding\s*=\s*["']?([^"'\s?>]*)/i.exec(decl[1]);
+  return !said || SVG_CHARSETS.includes(said[1].toLowerCase());
+}
+__name(svgSaysUtf8, "svgSaysUtf8");
+
+/** What an SVG holds that would run, or fetch something, when it is opened,
+ *  in words; "" for a plain drawing. `low`: its text in lower case. */
+function svgTrouble(low) {
+  if (/<!entity/i.test(low)) return "an entity declaration (<!ENTITY>)";
+  if (/<([\w.-]+:)?script[\s>\/]/i.test(low)) return "a script";
+  if (/<([\w.-]+:)?foreignobject[\s>\/]/i.test(low)) return "a foreignObject (Illustrator editing data or a piece of a web page)";
+  if (/<([\w.-]+:)?(iframe|embed|object|frame|frameset|applet|handler|listener|link|meta|base)[\s>\/]/i.test(low)) return "an embedded page or object";
+  if (/<\?xml-stylesheet/i.test(low)) return "a link to another file";
+  const plain = readAsMeant(low);
+  if (/(java|vb)script:/.test(plain)) return "a script";
+  // an element of a web page (XHTML) in the drawing fetches files of its
+  // own (an img srcset, a video poster) when the SVG is opened
+  if (plain.indexOf("w3.org/1999/xhtml") !== -1) return "a piece of a web page (XHTML)";
+  // event handlers, with the embedded pictures passed over: their letters are no words
+  const noPictures = low.replace(/(["'])\s*data:[^"']*\1/g, "$1data:$1").replace(/url\(\s*(?:["']\s*)?data:[^()]*\)/g, "url(data:)");
+  if (/[\s"'\/:]on[\w.-]*\s*=/.test(noPictures)) return "an event handler (onload, onclick and the like)";
+  // every address: href, xlink:href and src, url(...) in a style, and the
+  // ways of naming one that are not url(...). Each value is read to its own
+  // end once (indexOf), so a long text is read in one pass.
+  const attr = /(?:^|[\s"'\/:])(?:href|src)\s*=[ \t\r\n]*/g;
+  for (let m = attr.exec(low); m; m = attr.exec(low)) {
+    const at = attr.lastIndex, q = low.charAt(at);
+    let end;
+    if (q === "\"" || q === "'") { end = low.indexOf(q, at + 1); if (end < 0) end = low.length; }
+    else { end = at; while (end < low.length && !/[\s"'>]/.test(low.charAt(end))) end++; }
+    if (!svgAddressStaysIn(low.slice(q === "\"" || q === "'" ? at + 1 : at, end))) return "a link to another file";
+    attr.lastIndex = Math.max(end, at + 1);
+  }
+  for (let at = plain.indexOf("url("); at !== -1; at = plain.indexOf("url(", at)) {
+    let end = plain.indexOf(")", at + 4);
+    if (end < 0) end = plain.length;
+    if (!svgAddressStaysIn(plain.slice(at + 4, end))) return "a link to another file";
+    at = end;
+  }
+  if (/@import|image-set\(|attributename=["']?(xlink:)?href/.test(plain)) return "a link to another file";
+  return "";
+}
+__name(svgTrouble, "svgTrouble");
+
+// The refusal of a file for a use: `found` says what the file is, in words.
+function uploadRefused(use, found) {
+  const u = UPLOAD_USES[use];
+  if (found === "svg") return { status: 415, error: `${u.noun} must be ${u.takes}, and an SVG picture can only be a logo` };
+  return { status: 415, error: `${u.noun} must be ${u.takes}, and this file is ${found || "not one"}` };
+}
+__name(uploadRefused, "uploadRefused");
+
+/** The most a file of this kind may be, within `limits` ({ image, video }). */
+function uploadLimitOf(kind, limits) {
+  const k = UPLOAD_KINDS[kind];
+  const most = k.video ? limits.video : limits.image;
+  return k.most ? Math.min(most, k.most) : most;
+}
+__name(uploadLimitOf, "uploadLimitOf");
+
+function uploadTooBig(use, limits, kind) {
+  const mb = (n) => Math.round(n / UPLOAD_MB) + " MB";
+  if (kind && UPLOAD_KINDS[kind].video) return { status: 413, error: `A video can be ${mb(limits.video)} at most` };
+  if (kind && uploadLimitOf(kind, limits) < limits.image) return { status: 413, error: `An SVG logo can be ${mb(uploadLimitOf(kind, limits))} at most` };
+  if (kind || !UPLOAD_USES[use].kinds.some((k) => UPLOAD_KINDS[k].video)) return { status: 413, error: `${use === "logo" ? "A logo" : "A picture"} can be ${mb(limits.image)} at most` };
+  return { status: 413, error: `A video can be ${mb(limits.video)} at most, and a picture ${mb(limits.image)}` };
+}
+__name(uploadTooBig, "uploadTooBig");
+
+/** Is this file (all of it when `whole`, else its start) right for `use`?
+ *  { kind }, or { status, error } to answer with. */
+function uploadCheck(b, use, whole) {
+  const u = UPLOAD_USES[use];
+  const seen = uploadKindOf(b, whole);
+  if (seen.more) return { more: true };
+  if (!seen.kind) return uploadRefused(use, seen.found);
+  if (!u.kinds.includes(seen.kind)) return uploadRefused(use, seen.kind === "svg" ? "svg" : UPLOAD_KINDS[seen.kind].video ? "a video" : "");
+  if (seen.kind === "svg" && whole) {
+    let text;
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(b); } catch (e) { text = null; }
+    // UTF-8 only, as it is checked here: a file that says it is in another
+    // character set (ISO-2022-JP and the like) could be read by a browser
+    // as other words than these. XML has no place for control characters.
+    if (text === null || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text) || !svgSaysUtf8(text)) return { status: 415, error: "An SVG logo must be plain text (UTF-8), and this one is not" };
+    const low = text.toLowerCase();
+    if (firstElementOf(low) !== "svg") return uploadRefused(use, "");
+    const trouble = svgTrouble(low);
+    if (trouble) return { status: 415, error: `An SVG logo must be a plain drawing, and this one holds ${trouble}` };
+  }
+  return { kind: seen.kind };
+}
+__name(uploadCheck, "uploadCheck");
+
+/** The length a request or answer says its body has, or null. */
+function declaredLength(headers) {
+  const v = String((headers && headers.get("Content-Length")) || "").trim();
+  return /^\d{1,15}$/.test(v) ? Number(v) : null;
+}
+__name(declaredLength, "declaredLength");
+
+/** v24251 — the file of an upload (a Request) or of a stock import (a
+ *  Response), read and checked for `use` (UPLOAD_USES) within `limits`
+ *  ({ image, video } in bytes): { bytes, kind } with kind of UPLOAD_KINDS,
+ *  or { status, error } to answer with. Nothing is kept here. A body bigger
+ *  than its use allows is not read any further than that. */
+async function takeUpload(source, use, limits) {
+  const videos = UPLOAD_USES[use].kinds.some((k) => UPLOAD_KINDS[k].video);
+  const ceiling = videos ? Math.max(limits.image, limits.video) : limits.image;
+  const declared = declaredLength(source.headers);
+  if (declared !== null && declared > ceiling) return uploadTooBig(use, limits, "");
+  if (declared === 0 || !source.body) return { status: 400, error: "Empty body" };
+  const reader = source.body.getReader();
+  const stop = async (answer) => { try { await reader.cancel(); } catch (e) {} return answer; };
+  let buf = new Uint8Array(Math.min(ceiling, 64 * 1024)), total = 0, limit = ceiling, kind = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value || !value.byteLength) continue;
+    const part = value instanceof Uint8Array ? value : new Uint8Array(value);
+    const end = total + part.byteLength;
+    if (end > limit) return stop(uploadTooBig(use, limits, kind));
+    if (end > buf.byteLength) {
+      // the size it says it has, once its start is right; for a video of
+      // no known size, the most it may be at once (twice as big each time
+      // would hold two copies of up to 100 MB together); else twice as big
+      const room = kind && declared !== null && declared >= end ? declared : kind && UPLOAD_KINDS[kind].video ? limit : Math.max(end, buf.byteLength * 2);
+      const grown = new Uint8Array(Math.min(limit, room));
+      grown.set(buf.subarray(0, total));
+      buf = grown;
+    }
+    buf.set(part, total);
+    total = end;
+    if (!kind && total >= UPLOAD_HEAD_BYTES) {
+      const first = uploadCheck(buf.subarray(0, total), use, false);
+      if (first.error) return stop(first);
+      // a text still in a long comment or DOCTYPE: told with the next part
+      if (!first.more) {
+        kind = first.kind;
+        limit = uploadLimitOf(kind, limits);
+        if (total > limit || (declared !== null && declared > limit)) return stop(uploadTooBig(use, limits, kind));
+      }
+    }
+  }
+  if (!total) return { status: 400, error: "Empty body" };
+  const bytes = total === buf.byteLength ? buf : buf.subarray(0, total);
+  const checked = uploadCheck(bytes, use, true);
+  if (checked.error) return checked;
+  if (total > uploadLimitOf(checked.kind, limits)) return uploadTooBig(use, limits, checked.kind);
+  return { bytes, kind: checked.kind };
+}
+__name(takeUpload, "takeUpload");
 
 // v24230 — a record that holds only the gate corrections and test flights
 // of an airport (ops, handleAirportOps), and no setting of its own.
@@ -801,6 +1126,11 @@ async function handleListAirports(env, origin) {
           displayName: cfg.displayName || "",
           longName: cfg.longName || "",
           hasLogo: !!(cfg.logo && cfg.logo.url),
+          // v24247 — which picture it is (the same as GET /api/airport-config/{code}
+          // gives anyone): the settings page names the airports a library
+          // picture is the logo of, before the delete the server refuses
+          logoUrl: cfg.logo && typeof cfg.logo.url === "string" ? cfg.logo.url : "",
+          logoId: cfg.logo && typeof cfg.logo.library_id === "string" ? cfg.logo.library_id : "",
           updatedAt: cfg.updatedAt || null
         });
       } catch (e) {}
@@ -841,6 +1171,81 @@ const LOGO_URL_UNSAFE_RE = /["'<>\\`\s]/;
 // What a Manager may send to the settings of an airport, at most (the
 // colour sets of an airport are a few hundred bytes each).
 const AIRPORT_BODY_MAX = 256 * 1024;
+// v24234 — THE READY-MADE MESSAGES OF THE SCROLLING BAR. An airport picks
+// none, one or several of these on the settings page, and they are kept in
+// its record by id (tickerMessages), never as words: the boards hold the
+// words of each one in all nine board languages (board-strings.js, the
+// tickerPick* entries, named per id by TICKER_PICK_KEYS in fids-core.js) and
+// show them on the departures and arrivals boards of that airport, in the
+// languages of each board. The settings page offers the same ids
+// (TICKER_MESSAGES in settings-site/public/settings.js); a test holds the
+// lists to each other, the names in the old menu too. The free text slot (tickerMessage) is not kept
+// any more: a message in one language never reaches passengers.
+const TICKER_MESSAGE_IDS = ["winter-delays", "de-icing", "flight-delays", "welcome-city", "security-time", "belongings-check", "thanks-patience", "pleasant-journey"];
+// A list of message ids as kept: known ones only, each once, in the order
+// sent. null when the value is not such a list (the request is refused).
+function tickerMessagesOf(v) {
+  if (!Array.isArray(v) || v.length > TICKER_MESSAGE_IDS.length) return null;
+  const out = [];
+  for (const id of v) {
+    if (typeof id !== "string" || TICKER_MESSAGE_IDS.indexOf(id) === -1 || out.indexOf(id) !== -1) return null;
+    out.push(id);
+  }
+  return out;
+}
+__name(tickerMessagesOf, "tickerMessagesOf");
+// v24234 — THE NIGHT LOOK AT A SET TIME, FOR THE WHOLE AIRPORT (dayNight).
+// On or off, the look by day and the look by night, and the time each one
+// starts, in the local time of the airport (the boards read the time zone of
+// the airport, never the clock of the TV: _fidsDayNightPeriod in fids-core.js).
+// A look is one the boards draw (_ALLOWED_THEMES in fids-core.js), or ''
+// for the look chosen for the airport. It used to be kept in one browser
+// only (the old menu); it is the record of the airport now.
+const DAY_NIGHT_LOOKS = ["", "tus-teal", "tus-teal-deep", "mist", "custom"];
+const DAY_NIGHT_TIME_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+const DAY_NIGHT_KEYS = ["enabled", "day", "night", "dayStart", "nightStart"];
+// The schedule as kept, or a reason it is refused ({ error }).
+function dayNightOf(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return { error: "dayNight must be { enabled, day, night, dayStart, nightStart }, or null to remove it" };
+  for (const k of Object.keys(v)) if (DAY_NIGHT_KEYS.indexOf(k) === -1) return { error: "dayNight has no " + k };
+  if (typeof v.enabled !== "boolean") return { error: "dayNight.enabled must be true or false" };
+  const day = v.day === undefined ? "" : v.day, night = v.night === undefined ? "" : v.night;
+  if (DAY_NIGHT_LOOKS.indexOf(day) === -1 || DAY_NIGHT_LOOKS.indexOf(night) === -1) return { error: "The day and night looks must be one of: the airport look, tus-teal, tus-teal-deep, mist, custom" };
+  if (!DAY_NIGHT_TIME_RE.test(String(v.dayStart)) || !DAY_NIGHT_TIME_RE.test(String(v.nightStart))) return { error: "The day and the night each start at a time like 07:00 (00:00 to 23:59)" };
+  // two starts at the same time are no schedule to follow; while it is off
+  // they are kept as sent (the settings page hides the times then, so the
+  // look can always be turned off)
+  if (v.enabled && v.dayStart === v.nightStart) return { error: "The day and the night cannot start at the same time" };
+  return { value: { enabled: v.enabled, day, night, dayStart: v.dayStart, nightStart: v.nightStart } };
+}
+__name(dayNightOf, "dayNightOf");
+// v24242 — THE BOARD LANGUAGES OF THE WHOLE AIRPORT (langs), chosen on the
+// settings page: one or two of the nine board languages, each once, the
+// first the main one. Every board of the airport reads them (resolveLangs in
+// board-strings.js, the configured layer), under the languages a board's
+// address names and a TV's own languages (its line in the Screens list). The
+// lists are the ones of a TV's own languages below (SCREEN_LANGS,
+// SCREEN_FR_FIRST): at a Québec airport French is one of the two and is kept
+// first, as its boards show it. null or [] removes them: the boards go back
+// to the usual languages of the airport. Before v24242 anything was kept.
+// The list as kept, or a reason it is refused ({ error }).
+function airportLangsOf(v, code) {
+  if (v === null || (Array.isArray(v) && v.length === 0)) return { value: null };
+  if (!Array.isArray(v) || v.length > 2) return { error: "langs must be a list of one or two languages, or null for the usual ones" };
+  const out = [];
+  for (const l of v) {
+    if (typeof l !== "string" || SCREEN_LANGS.indexOf(l) === -1) return { error: "langs can only be en, fr, es, de, it, pt, ja, zh or ar" };
+    if (out.indexOf(l) !== -1) return { error: "langs has the same language twice" };
+    out.push(l);
+  }
+  if (SCREEN_FR_FIRST.has(code)) {
+    const fr = out.indexOf("fr");
+    if (fr === -1) return { error: "The boards of a Québec airport keep French: pick French as one of the two languages" };
+    if (fr > 0) { out.splice(fr, 1); out.unshift("fr"); }
+  }
+  return { value: out };
+}
+__name(airportLangsOf, "airportLangsOf");
 async function handlePutAirport(request, env, payload, origin, code) {
   const norm = normIata(code);
   // v24227 — an Admin, or a Manager of this airport (canChangeAirport)
@@ -852,6 +1257,27 @@ async function handlePutAirport(request, env, payload, origin, code) {
     const raw = await request.text();
     if (raw.length > AIRPORT_BODY_MAX) return jsonResponse({ error: "Too much at once (at most 256 KB)" }, 413, origin);
     try { body = JSON.parse(raw); } catch (e) { return jsonResponse({ error: "Body must be JSON" }, 400, origin); }
+  }
+  // v24234 — the messages of the scrolling bar, by id only, and the night
+  // look: checked before anything is kept, for an Admin and a Manager alike
+  if (body && typeof body === "object") {
+    if (body.tickerMessages !== undefined) {
+      const ids = tickerMessagesOf(body.tickerMessages);
+      if (!ids) return jsonResponse({ error: "tickerMessages must be a list of the ready-made messages, each once: " + TICKER_MESSAGE_IDS.join(", ") }, 400, origin);
+      body.tickerMessages = ids;
+    }
+    if (body.dayNight !== undefined && body.dayNight !== null) {
+      const dn = dayNightOf(body.dayNight);
+      if (dn.error) return jsonResponse({ error: dn.error }, 400, origin);
+      body.dayNight = dn.value;
+    }
+    // v24242 — the board languages: one or two known ones, French kept at a
+    // Québec airport; null or [] removes them
+    if (body.langs !== undefined) {
+      const l = airportLangsOf(body.langs, norm);
+      if (l.error) return jsonResponse({ error: l.error }, 400, origin);
+      body.langs = l.value;
+    }
   }
   const existing = await env.FIDS_USERS.get(`airport:${norm}`);
   let cfg = existing ? JSON.parse(existing) : {};
@@ -879,9 +1305,14 @@ async function handlePutAirport(request, env, payload, origin, code) {
       delete body.logo.r2Key;
     }
   }
-  if (!admin && body && typeof body === "object") {
-    // fonts from other addresses: an Admin only
-    delete body.customFonts;
+  // v24236 — ONLY THE APPROVED FONTS. A font is one of the keys the boards
+  // draw (BULK_FONT_KEYS, the picker of the menu and of the settings page),
+  // or none ("" or null, the board default). Anything else is refused and
+  // nothing is written: an uploaded font lived in one browser, so no other
+  // screen could draw it. The fonts uploaded to an airport (customFonts) are
+  // no longer taken from anyone: nothing offers or reads them.
+  if (body && typeof body === "object" && body.font !== undefined && body.font !== null && body.font !== "" && !(typeof body.font === "string" && BULK_FONT_KEYS.has(body.font))) {
+    return jsonResponse({ error: "Unknown font: only the approved fonts may be chosen", font: String(body.font).slice(0, 80) }, 400, origin);
   }
   // v23174 additions — the rest of the customise surface. This list matches
   // the worker deployed by hand on 2026-08-18 (read back from the dashboard);
@@ -899,19 +1330,25 @@ async function handlePutAirport(request, env, payload, origin, code) {
                       // rather than replacing, so a device holding presets the
                       // cloud has not seen yet contributes them instead of
                       // losing them.
-    "font",
-    "customFonts",
-    "langs",
+    "font",           // v24236 — an approved key only (checked above)
+    "langs",          // v24242 — one or two board languages (checked above); null removes them
     "logoPosition",
     "logoSize",
     "displayMode",    // auto | light | dark
     "wxIcons",        // v24035 — weather icons: '' nothing chosen (Day & night) | classic | daynight | colour | solid
     "floor",          // the bottom of the departures and arrivals: '' nothing chosen (Earth, now) | earth | classic
     "rowPalette",     // the rows of the departures and arrivals: '' nothing chosen (the theme) | airport (the airport logo colours)
-    "gateBlocks",     // order + on/off of the gate screen blocks
-    "tickerMessage"
+    // v24236 — gateBlocks is no longer taken: nothing sends it and no board
+    // reads it (each gate screen keeps its own blocks, gids-layout.js)
+    // v24234 — the ready-made messages of the scrolling bar, by id (checked
+    // above), in place of the free text slot tickerMessage, which nothing
+    // filled or read and which is not kept any more (one stored stays as it is)
+    "tickerMessages",
+    "dayNight"        // v24234 — the night look at a set time (checked above); null removes it
   ];
   for (const f of fields) { if (body[f] !== undefined) cfg[f] = body[f]; }
+  if (cfg.dayNight === null) delete cfg.dayNight;
+  if (cfg.langs === null) delete cfg.langs;
   // v24035 — only a look the boards know is stored
   // vNEXT — 'classic' is its own value now that Day & night is the default
   if (cfg.wxIcons !== undefined && !["", "classic", "daynight", "colour", "solid"].includes(cfg.wxIcons)) delete cfg.wxIcons;
@@ -1655,15 +2092,14 @@ __name(handlePatchLibraryItem, "handlePatchLibraryItem");
 // Admin-only — upload a binary file (video or image) to R2 and add to
 // library. Body is the raw file bytes; query params hold metadata:
 //   ?label=... — display label
-//   ?type=video|image — what kind (used for filtering in the UI)
+//   ?category=ads|airport-logo|airline-logo|background — what it is for
+// v24251 — the file says what it is (takeUpload), never the type the upload
+// claims: a picture or a video of the kinds its category takes (UPLOAD_USES),
+// a picture 25 MB at most, a video 100 MB, as before. Anything else is
+// refused with the reason, and nothing is kept.
 async function handleUploadLibraryItem(request, env, payload, origin, url) {
   if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
-  const ct = request.headers.get("Content-Type") || "";
-  const fileExt = extFromContentType(ct);
-  const isVideo = /mp4|webm|mov|quicktime/i.test(ct);
-  const type = isVideo ? "video" : "image";
   const id = crypto.randomUUID();
-  const r2Key = `media-library/${id}.${fileExt}`;
   const label = url.searchParams.get("label") || "";
   // v218.99.14 — categories let the same library serve different
   // surfaces (ads/slides, airport-logo, airline-logo, background).
@@ -1671,23 +2107,21 @@ async function handleUploadLibraryItem(request, env, payload, origin, url) {
   const rawCategory = url.searchParams.get("category") || "ads";
   const category = ALLOWED_CATEGORIES.includes(rawCategory) ? rawCategory : "ads";
   try {
-    const body = await request.arrayBuffer();
-    if (body.byteLength === 0) return jsonResponse({ error: "Empty body" }, 400, origin);
-    const maxBytes = isVideo ? 100 * 1024 * 1024 : 25 * 1024 * 1024;
-    if (body.byteLength > maxBytes) {
-      return jsonResponse({ error: `File too large (max ${maxBytes / 1024 / 1024}MB)` }, 413, origin);
-    }
-    await env.FIDS_ASSETS.put(r2Key, body, { httpMetadata: { contentType: ct } });
+    const got = await takeUpload(request, uploadUseOf(category), { image: 25 * UPLOAD_MB, video: 100 * UPLOAD_MB });
+    if (got.error) return jsonResponse({ error: got.error }, got.status, origin);
+    const kind = UPLOAD_KINDS[got.kind];
+    const r2Key = `media-library/${id}.${kind.ext}`;
+    await env.FIDS_ASSETS.put(r2Key, got.bytes, { httpMetadata: { contentType: kind.served || kind.mime } });
     const publicUrl = `${R2_PUBLIC_BASE}/${r2Key}`;
     const item = {
       id,
-      type,
+      type: kind.video ? "video" : "image",
       category,
       source: "upload",
       r2Key,
       url: publicUrl,
-      mimeType: ct,
-      sizeBytes: body.byteLength,
+      mimeType: kind.mime,
+      sizeBytes: got.bytes.byteLength,
       label,
       uploadedAt: Date.now(),
       uploadedBy: payload.sub || "admin"
@@ -1705,8 +2139,93 @@ async function handleUploadLibraryItem(request, env, payload, origin, url) {
 }
 __name(handleUploadLibraryItem, "handleUploadLibraryItem");
 
+// v24247 — EVERY RECORD UNDER A PREFIX (airport:, overrides:), read in parts
+// as the bulk-font reader reads them. Each comes back with its text. One
+// whose text is not an object comes back unreadable (text only), and one the
+// store did not give comes back failed. The checks below are careful with
+// both: a failed read stops them, and an unreadable text is searched as text.
+async function recordsUnder(env, prefix) {
+  const names = [];
+  let cursor;
+  do {
+    const page = await env.FIDS_USERS.list(cursor ? { prefix, cursor } : { prefix });
+    for (const k of page.keys) names.push(k.name);
+    cursor = page.list_complete === false ? page.cursor : null;
+  } while (cursor);
+  const rows = await _bfEach(names, async (name) => {
+    const code = name.slice(prefix.length);
+    let raw;
+    try { raw = await env.FIDS_USERS.get(name); }
+    catch (e) { return { code, raw: "", failed: true }; }
+    if (raw === null || raw === undefined || raw === "") return null;
+    raw = String(raw);
+    let cfg = null;
+    try { cfg = JSON.parse(raw); } catch (e) {}
+    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return { code, raw, unreadable: true };
+    return { code, raw, cfg };
+  });
+  return rows.filter(Boolean);
+}
+__name(recordsUnder, "recordsUnder");
+
+// Every airport record, but an ops-only one, which is no airport setting.
+async function airportRecords(env) {
+  return (await recordsUnder(env, "airport:")).filter((r) => !r.cfg || !opsOnlyRecord(r.cfg));
+}
+__name(airportRecords, "airportRecords");
+
+// v24247 — is this logo that library picture? By its id (a pick from the
+// library), its address with or without ?v=, or its file. The same for an
+// airline logo of the old staff menu (overrides:<AP>), which keeps them alike.
+function logoUsesItem(logo, item) {
+  if (!logo || typeof logo !== "object" || !item || typeof item !== "object") return false;
+  const bare = (u) => String(u || "").split("?")[0];
+  if (item.id && logo.library_id === item.id) return true;
+  if (item.url && typeof logo.url === "string" && logo.url && bare(logo.url) === bare(item.url)) return true;
+  return !!(item.r2Key && logo.r2Key === item.r2Key);
+}
+__name(logoUsesItem, "logoUsesItem");
+
+// The same for a record that cannot be read as an object: does its text name
+// the picture anywhere? Then it is taken as a use.
+function textNamesItem(raw, item) {
+  if (typeof raw !== "string" || !raw || !item || typeof item !== "object") return false;
+  const bare = String(item.url || "").split("?")[0];
+  if (item.r2Key && raw.indexOf(item.r2Key) !== -1) return true;
+  if (bare && raw.indexOf(bare) !== -1) return true;
+  return !!(item.id && raw.indexOf('"library_id":' + JSON.stringify(item.id)) !== -1);
+}
+__name(textNamesItem, "textNamesItem");
+
+// v24247 — what would ask for a missing file if this picture went: the
+// airports whose logo it is (codes, in order), and the airline logos the old
+// staff menu put on the boards of an airport ({ airline, airport }, in
+// order). `failed`: a record the store did not give, so nothing is known.
+async function logoUsesOf(env, item) {
+  const airports = [], airlines = [];
+  let failed = false;
+  for (const r of await airportRecords(env)) {
+    if (r.failed) failed = true;
+    else if (r.cfg ? logoUsesItem(r.cfg.logo, item) : textNamesItem(r.raw, item)) airports.push(String(r.code).toUpperCase());
+  }
+  for (const r of await recordsUnder(env, "overrides:")) {
+    const airport = String(r.code).toUpperCase();
+    if (r.failed) failed = true;
+    else if (!r.cfg) { if (textNamesItem(r.raw, item)) airlines.push({ airline: "", airport }); }
+    else for (const al of Object.keys(r.cfg)) if (logoUsesItem(r.cfg[al], item)) airlines.push({ airline: String(al).toUpperCase(), airport });
+  }
+  airports.sort();
+  airlines.sort((a, b) => (a.airport + " " + a.airline).localeCompare(b.airport + " " + b.airline));
+  return { airports, airlines, failed };
+}
+__name(logoUsesOf, "logoUsesOf");
+
 // Admin-only — delete an item from the library. Removes the R2 object
 // (if any) and removes the item from any assignments referencing it.
+// v24247 — never the logo of an airport, or an airline logo of the old staff
+// menu: the boards would ask for a file that is gone. That is refused (409)
+// with the airports and airlines, which get another logo, or none, first.
+// A record that could not be read refuses it too (503): try again.
 async function handleDeleteLibraryItem(env, payload, origin, itemId) {
   if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
   const existing = await env.FIDS_USERS.get("media-library");
@@ -1717,6 +2236,21 @@ async function handleDeleteLibraryItem(env, payload, origin, itemId) {
   const idx = lib.items.findIndex(x => x.id === itemId);
   if (idx < 0) return jsonResponse({ error: "Item not found" }, 404, origin);
   const item = lib.items[idx];
+  const uses = await logoUsesOf(env, item);
+  if (uses.failed) {
+    return jsonResponse({ error: "Not deleted: a record could not be read just now, so it is not known whether this picture is a logo in use. Try again in a minute" }, 503, origin);
+  }
+  const usedBy = uses.airports.length + uses.airlines.length;
+  if (usedBy) {
+    const said = [];
+    if (uses.airports.length) said.push("the logo of " + uses.airports.join(", "));
+    if (uses.airlines.length) said.push("the airline logo of " + uses.airlines.map((u) => (u.airline || "an airline") + " at " + u.airport).join(", ") + " in the old staff menu");
+    return jsonResponse({
+      error: "It is " + said.join(", and ") + ": give " + (usedBy > 1 ? "them" : "it") + " another logo, or take the logo off, first",
+      airports: uses.airports,
+      airlines: uses.airlines
+    }, 409, origin);
+  }
   // Remove R2 object if it was an upload
   if (item.r2Key) {
     try { await env.FIDS_ASSETS.delete(item.r2Key); } catch (e) {}
@@ -1821,7 +2355,23 @@ const SCREEN_ID_RE = /^[A-HJ-NP-Z2-9]{6}$/;   // no I/O/0/1 — they are read wr
 //                    picture turned right, clockwise),
 //                    "270" (turned left); none: as the TV reports itself
 //            blocks  { aircraft, media, map } on or off, on a gate board;
-//                    none: all three
+//                    none: all three. v24246 — and `order`, the three
+//                    from left to right, when one is sent: kept even when
+//                    it is the usual one (aircraft, media, map), since it
+//                    puts the TV on that order over one kept in the
+//                    browser on it. An empty order is none.
+//            bg      v24246 — the background of a gate board:
+//                    { mode: "photo" } the city photo, { mode: "airline" }
+//                    the scenes of the airline, { mode: "custom", pics }
+//                    pictures of the library (their ids, 1 to
+//                    SCREEN_BG_PICS_MAX, in the order they take turns);
+//                    none: as the TV has it (the city photo, or what staff
+//                    picked in the menu on that TV)
+//            bagSize v24246 — the row size of a baggage board: small, medium
+//                    or large; none: as the TV has it. The settings page
+//                    offers no control for it yet: the belt sign of today
+//                    (bidsv3) sizes its rows by the width of the list, not
+//                    by this size, so it would change nothing on the TV.
 // Each value is one the boards read (fidsScreenChoices in host-airport.js,
 // resolveLangs in board-strings.js, fids-core.js and gids-layout.js), and
 // anything else is refused with a 400. A choice at its usual value is not
@@ -1832,11 +2382,16 @@ const SCREEN_LANGS = ["en", "fr", "es", "de", "it", "pt", "ja", "zh", "ar"];   /
 const SCREEN_VIEWS = ["dep", "arr"];
 const SCREEN_TURNS = ["up", "90", "270"];
 const SCREEN_BLOCKS = ["aircraft", "media", "map"];
-const SCREEN_CHOICE_KEYS = ["langs", "view", "turned", "blocks"];
+const SCREEN_BG_MODES = ["photo", "airline", "custom"];
+const SCREEN_BG_PICS_MAX = 12;
+const SCREEN_BG_PIC_ID_RE = /^[A-Za-z0-9-]{1,64}$/;   // a library item id (handleDeleteLibraryItem)
+const SCREEN_BAG_SIZES = ["small", "medium", "large"];   // data-fids-logo-size of a baggage board (not followed by the bidsv3 belt sign yet)
+const SCREEN_CHOICE_KEYS = ["langs", "view", "turned", "blocks", "bg", "bagSize"];
 // The airports of Québec, where the boards put French first (FR_FIRST in
 // board-strings.js; tests/screen-own-choices.test.js keeps the two equal).
 // A TV there keeps French among its languages: the law and the boards both
-// want French on every public screen there (v24231).
+// want French on every public screen there (v24231). So do the board
+// languages of the whole airport (airportLangsOf, v24242).
 const SCREEN_FR_FIRST = new Set([
   "YUL", "YQB", "YHU", "YRJ", "YMX", "YMY", "YBG", "YVO", "YZV", "YUY", "YGP", "YGL",
   "YGW", "YKQ", "YPX", "YVP", "YHR", "YNA", "YBC", "YTF", "AKV", "YIK", "YZG", "YQC",
@@ -1854,7 +2409,7 @@ function screenChoicesOf(raw, board) {
   if (raw === null) return { choices: null };
   if (typeof raw !== "object" || Array.isArray(raw)) return { error: "choices must be an object" };
   for (const k of Object.keys(raw)) {
-    if (SCREEN_CHOICE_KEYS.indexOf(k) === -1) return { error: "choices can only be langs, view, turned and blocks" };
+    if (SCREEN_CHOICE_KEYS.indexOf(k) === -1) return { error: "choices can only be langs, view, turned, blocks, bg and bagSize" };
   }
   const out = {};
   if (raw.langs !== undefined && raw.langs !== null) {
@@ -1881,20 +2436,91 @@ function screenChoicesOf(raw, board) {
     if (typeof b !== "object" || Array.isArray(b)) return { error: "blocks must be an object" };
     const blocks = {};
     for (const k of Object.keys(b)) {
-      if (SCREEN_BLOCKS.indexOf(k) === -1) return { error: "blocks can only be aircraft, media and map" };
+      if (k === "order") continue;
+      if (SCREEN_BLOCKS.indexOf(k) === -1) return { error: "blocks can only be aircraft, media, map and their order" };
       if (typeof b[k] !== "boolean") return { error: "each block is true or false" };
     }
     for (const k of SCREEN_BLOCKS) blocks[k] = b[k] !== false;
     const on = SCREEN_BLOCKS.filter((k) => blocks[k]).length;
     if (!on) return { error: "a gate screen needs at least one block on" };
-    if (on < SCREEN_BLOCKS.length) {
+    // v24246 — the order, left to right: known blocks, each once; one left
+    // out goes after the others, in the usual order. An order sent is kept,
+    // the usual one too: it is how a TV is put back on the usual order when
+    // the browser on it keeps another. An empty list is no order.
+    let order = null;
+    if (b.order !== undefined && b.order !== null) {
+      if (!Array.isArray(b.order) || b.order.length > SCREEN_BLOCKS.length) return { error: "order must be a list of the gate blocks" };
+      const o = [];
+      for (const k of b.order) {
+        if (typeof k !== "string" || SCREEN_BLOCKS.indexOf(k) === -1) return { error: "order can only name aircraft, media and map" };
+        if (o.indexOf(k) !== -1) return { error: "order names the same block twice" };
+        o.push(k);
+      }
+      if (o.length) {
+        for (const k of SCREEN_BLOCKS) if (o.indexOf(k) === -1) o.push(k);
+        order = o;
+      }
+    }
+    if (on < SCREEN_BLOCKS.length || order) {
       if (board !== "gids") return { error: "only a gate board has gate blocks" };
+      if (order) blocks.order = order;
       out.blocks = blocks;
     }
+  }
+  // v24246 — the background of a gate TV (the pictures are checked against
+  // the library by handlePutScreen, which reads it)
+  if (raw.bg !== undefined && raw.bg !== null && raw.bg !== "") {
+    const g = raw.bg;
+    if (typeof g !== "object" || Array.isArray(g)) return { error: "bg must be an object" };
+    for (const k of Object.keys(g)) {
+      if (k !== "mode" && k !== "pics") return { error: "bg can only be a mode and its pictures" };
+    }
+    if (g.mode !== undefined && g.mode !== null && g.mode !== "") {
+      if (SCREEN_BG_MODES.indexOf(g.mode) === -1) return { error: "the background must be photo, airline or custom" };
+      const pics = [];
+      if (g.pics !== undefined && g.pics !== null) {
+        if (!Array.isArray(g.pics)) return { error: "pics must be a list of library pictures" };
+        for (const id of g.pics) {
+          if (typeof id !== "string" || !SCREEN_BG_PIC_ID_RE.test(id)) return { error: "pics must be a list of library pictures" };
+          if (pics.indexOf(id) !== -1) return { error: "pics has the same picture twice" };
+          pics.push(id);
+        }
+      }
+      if (g.mode === "custom") {
+        if (!pics.length) return { error: "a custom background needs at least one picture" };
+        if (pics.length > SCREEN_BG_PICS_MAX) return { error: `a custom background takes at most ${SCREEN_BG_PICS_MAX} pictures` };
+      } else if (pics.length) {
+        return { error: "pictures go with a custom background only" };
+      }
+      if (board !== "gids") return { error: "only a gate board has a background" };
+      out.bg = g.mode === "custom" ? { mode: "custom", pics } : { mode: g.mode };
+    } else if (g.pics !== undefined && g.pics !== null && !(Array.isArray(g.pics) && !g.pics.length)) {
+      return { error: "pictures go with a custom background only" };
+    }
+  }
+  // v24246 — the row size of a baggage TV
+  if (raw.bagSize !== undefined && raw.bagSize !== null && raw.bagSize !== "") {
+    if (SCREEN_BAG_SIZES.indexOf(raw.bagSize) === -1) return { error: "bagSize must be small, medium or large" };
+    if (board !== "bids") return { error: "only a baggage board has a bag row size" };
+    out.bagSize = raw.bagSize;
   }
   return { choices: Object.keys(out).length ? out : null };
 }
 __name(screenChoicesOf, "screenChoicesOf");
+
+/** v24246 — the ids of `pics` that are not pictures of the library ([] when
+ *  all are), or null when the library cannot be read. */
+async function screenBgPicsMissing(env, pics) {
+  let lib;
+  try {
+    const raw = await env.FIDS_USERS.get("media-library");
+    lib = raw ? JSON.parse(raw) : { items: [] };
+  } catch (e) { return null; }
+  const items = lib && Array.isArray(lib.items) ? lib.items : [];
+  return pics.filter((id) => !items.some((i) => i && i.id === id && i.type === "image"
+    && typeof i.url === "string" && /^https:\/\//.test(i.url)));
+}
+__name(screenBgPicsMissing, "screenBgPicsMissing");
 
 /** The choices a screen keeps when its board changes: only what that board has. */
 function screenChoicesFor(choices, board) {
@@ -1902,7 +2528,8 @@ function screenChoicesFor(choices, board) {
   const out = {};
   for (const k of SCREEN_CHOICE_KEYS) if (choices[k] !== undefined) out[k] = choices[k];
   if (board !== "fids") delete out.view;
-  if (board !== "gids") delete out.blocks;
+  if (board !== "gids") { delete out.blocks; delete out.bg; }
+  if (board !== "bids") delete out.bagSize;
   return Object.keys(out).length ? out : null;
 }
 __name(screenChoicesFor, "screenChoicesFor");
@@ -1930,11 +2557,15 @@ async function handleGetScreen(env, origin, id) {
   if (!scr) return jsonResponse({ claimed: false, id }, 200, origin);
   // v24231 — and its own choices, which the TV applies itself (fids-core.js,
   // _fidsScreenChoicesTake): its belt rides in the address like the gate.
-  return jsonResponse({
+  const out = {
     claimed: true, id, name: scr.name, airport: scr.airport, board: scr.board,
     gate: scr.gate || "", belt: scr.belt || "",
     choices: screenChoicesFor(scr.choices, scr.board) || {}
-  }, 200, origin);
+  };
+  // v24237 — a Studio design the TV plays instead of its normal board (the
+  // TV reads it from /api/studio/live, studio/player.html). Only when set.
+  if (typeof scr.design === "string" && scr.design) out.design = scr.design;
+  return jsonResponse(out, 200, origin);
 }
 __name(handleGetScreen, "handleGetScreen");
 
@@ -1999,10 +2630,28 @@ async function handlePutScreen(request, env, payload, origin, id) {
     if (c.error) return jsonResponse({ error: c.error }, 400, origin);
     choices = c.choices;
   }
+  // v24237 — the Studio design the TV plays ("" or null: its normal board).
+  // Left out, it stays, as long as the airport and the board stay too.
+  let design;
+  if (body.design !== undefined) {
+    if (body.design !== null && typeof body.design !== "string") return jsonResponse({ error: "design must be the id of a design" }, 400, origin);
+    design = body.design === null ? "" : body.design.trim();
+    if (design && !STUDIO_ID_RE.test(design)) return jsonResponse({ error: "design must be the id of a design" }, 400, origin);
+  }
 
   if (!canChangeAirport(payload, airport)) return airportRefused(origin);
-
-  if (!canChangeAirport(payload, airport)) return airportRefused(origin);
+  if (design) {
+    const index = await studioIndex(env, airport);
+    const entry = index && index.docs[design];
+    if (!entry || !entry.published) return jsonResponse({ error: "That design is not published for " + airport }, 400, origin);
+    if (STUDIO_BOARD_FAMILY[board] !== entry.family) return jsonResponse({ error: "That design is made for another kind of screen" }, 400, origin);
+  }
+  // v24246 — the pictures of a custom background are pictures of the library
+  if (choices && choices.bg && choices.bg.pics) {
+    const missing = await screenBgPicsMissing(env, choices.bg.pics);
+    if (missing === null) return jsonResponse({ error: "The library could not be read: nothing was changed" }, 500, origin);
+    if (missing.length) return jsonResponse({ error: "Not a picture in the library: " + missing.join(", ") }, 400, origin);
+  }
 
   const doc = await _screensDoc(env);
   // A corrupt registry must NOT be replaced by a fresh one holding a single
@@ -2024,6 +2673,7 @@ async function handlePutScreen(request, env, payload, origin, id) {
   } else if (choices && choices.langs && SCREEN_FR_FIRST.has(airport) && choices.langs.indexOf("fr") === -1) {
     return jsonResponse({ error: "A TV at a Québec airport keeps French: pick French as one of its two languages" }, 400, origin);
   }
+  if (design === undefined) design = (was && was.airport === airport && was.board === board && typeof was.design === "string") ? was.design : "";
   doc.screens[id] = {
     name, airport, board, gate,
     claimedAt: (was && was.claimedAt) || Date.now(),
@@ -2032,9 +2682,12 @@ async function handlePutScreen(request, env, payload, origin, id) {
   };
   if (belt) doc.screens[id].belt = belt;
   if (choices) doc.screens[id].choices = choices;
+  if (design) doc.screens[id].design = design;
   doc.v = 1;
   doc.updatedAt = Date.now();
-  await env.FIDS_USERS.put("screens", JSON.stringify(doc));
+  // the Studio's Displays list and the settings page may send two lines
+  // inside a second: a write refused as too soon is tried once more
+  await studioPut(env, "screens", JSON.stringify(doc));
   return jsonResponse({ success: true, id, screen: doc.screens[id] }, 200, origin);
 }
 __name(handlePutScreen, "handlePutScreen");
@@ -2055,6 +2708,713 @@ async function handleDeleteScreen(env, payload, origin, id) {
   return jsonResponse({ success: true, id, removed: true }, 200, origin);
 }
 __name(handleDeleteScreen, "handleDeleteScreen");
+
+// ── STUDIO DESIGNS, SAVED FOR THE AIRPORT (v24237) ─────────────────────────
+// A design made in the Display Studio (fids-current/studio/) is kept here,
+// per airport, and its published versions are what a TV plays
+// (studio/player.html?screen=...). Before this the Studio kept everything in
+// the one browser it was made in, and nothing could reach a real screen.
+//
+//   studio:index:{AP}      { v, docs: { id: { id, name, family, updatedAt,
+//                            published: { version, publishedAt } | null } } }
+//   studio:doc:{AP}:{id}   the design as last saved (the working copy)
+//   studio:live:{AP}:{id}  { version, publishedAt, document }: what TVs play
+//   studio:hist:{AP}:{id}  { versions: [ the last 5 published ] }
+//
+// Rights are those of an airport's look (canChangeAirport): an Admin, or a
+// Manager of that airport, saves, publishes, rolls back and deletes; anyone
+// signed in opens and looks; a TV reads only a published version, with no
+// sign-in, one storage read per refresh. What is stored is rebuilt here from
+// what the request sends, field by field (studioCleanDocument): known modules
+// only, numbers clamped, colours in hex, no markup or script in any text,
+// pictures by their address in the asset or media library and never pasted
+// in, and 256 KB at most. Publishing also asks for every passenger word in
+// all nine board languages (studioMissingWords), so a design never puts a
+// line on a screen in one language only.
+const STUDIO_DOC_MAX_BYTES = 256 * 1024;
+const STUDIO_DOCS_PER_AIRPORT = 60;
+const STUDIO_HISTORY_KEEP = 5;
+// an id is never a name an object already has (__proto__, constructor)
+const STUDIO_ID_RE = /^(?!(?:__proto__|constructor|prototype|hasOwnProperty|toString|valueOf)$)[A-Za-z0-9_-]{3,64}$/;
+const STUDIO_LANGS = SCREEN_LANGS;
+const STUDIO_FAMILIES = ["fids", "gids", "bids", "checkin", "baggage"];
+// the board a family plays on: a check-in or ramp design has no TV board yet
+const STUDIO_BOARD_FAMILY = { fids: "fids", gids: "gids", bids: "bids" };
+// studio-schema.js MODULE_REGISTRY and BUILDING_BLOCKS (a test keeps them equal)
+const STUDIO_MODULE_TYPES = {
+  fids: ["airport-header", "flight-table", "advertisement", "weather"],
+  gids: ["airport-header", "gate-flight", "destination-weather", "boarding-state", "advertisement"],
+  bids: ["airport-header", "claim-table", "belt-hero", "oversize-message"],
+  checkin: ["airline-brand", "flight-assignment", "counter-status", "queue-guidance", "passenger-message"],
+  baggage: ["airport-header", "ramp-milestones", "transfer-bags", "belt-health", "passenger-preview"]
+};
+const STUDIO_BLOCK_TYPES = ["text", "box", "image", "clock"];
+// Each airport's time zone, as the boards keep it (fids-core.js AP, each
+// airport's tz; tests/studio-on-tvs.test.js holds the two equal). A design
+// is stored with its airport's zone whatever the Studio sent: the player on
+// a TV runs its clock, its date, the states timed by the hour and the day of
+// the boards' flight router in it. The Studio knew Moncton's alone, so a
+// Halifax design kept the time of UTC.
+const STUDIO_AIRPORT_TZ = {
+  ABV: "Africa/Lagos", ABZ: "Europe/London", ACE: "Atlantic/Canary", ADB: "Europe/Istanbul",
+  ADD: "Africa/Addis_Ababa", AEP: "America/Argentina/Buenos_Aires", AGP: "Europe/Madrid",
+  AKL: "Pacific/Auckland", ALC: "Europe/Madrid", ALG: "Africa/Algiers", AMM: "Asia/Amman",
+  AMS: "Europe/Amsterdam", ARN: "Europe/Stockholm", ATH: "Europe/Athens", ATL: "America/New_York",
+  AUA: "America/Aruba", AUH: "Asia/Dubai", AUS: "America/Chicago", BAH: "Asia/Bahrain",
+  BCM: "Europe/Bucharest", BCN: "Europe/Madrid", BDL: "America/New_York", BDS: "Europe/Rome",
+  BER: "Europe/Berlin", BFI: "America/Los_Angeles", BFS: "Europe/London", BGY: "Europe/Rome",
+  BHD: "Europe/London", BHX: "Europe/London", BIO: "Europe/Madrid", BKK: "Asia/Bangkok",
+  BLL: "Europe/Copenhagen", BLQ: "Europe/Rome", BLR: "Asia/Kolkata", BMA: "Europe/Stockholm",
+  BNA: "America/Chicago", BNE: "Australia/Brisbane", BOG: "America/Bogota", BOJ: "Europe/Sofia",
+  BOM: "Asia/Kolkata", BOS: "America/New_York", BRS: "Europe/London", BRU: "Europe/Brussels",
+  BSL: "Europe/Zurich", BUD: "Europe/Budapest", BVA: "Europe/Paris", BWI: "America/New_York",
+  CAI: "Africa/Cairo", CAN: "Asia/Shanghai", CBR: "Australia/Sydney", CDG: "Europe/Paris",
+  CFN: "Europe/Dublin", CFU: "Europe/Athens", CGH: "America/Sao_Paulo", CGK: "Asia/Jakarta",
+  CIA: "Europe/Rome", CLE: "America/New_York", CLJ: "Europe/Bucharest", CLT: "America/New_York",
+  CMB: "Asia/Colombo", CMH: "America/New_York", CMN: "Africa/Casablanca", CPH: "Europe/Copenhagen",
+  CPT: "Africa/Johannesburg", CUN: "America/Cancun", CVG: "America/New_York", CWL: "Europe/London",
+  DAL: "America/Chicago", DCA: "America/New_York", DEL: "Asia/Kolkata", DEN: "America/Denver",
+  DFW: "America/Chicago", DMK: "Asia/Bangkok", DMM: "Asia/Riyadh", DND: "Europe/London", DOH: "Asia/Qatar",
+  DTW: "America/Detroit", DUB: "Europe/Dublin", DUS: "Europe/Berlin", DWC: "Asia/Dubai", DXB: "Asia/Dubai",
+  EDI: "Europe/London", EMA: "Europe/London", EWR: "America/New_York", EXT: "Europe/London",
+  EZE: "America/Argentina/Buenos_Aires", FAO: "Europe/Lisbon", FCO: "Europe/Rome", FLL: "America/New_York",
+  FLR: "Europe/Rome", FRA: "Europe/Berlin", GCI: "Europe/Guernsey", GCM: "America/Cayman",
+  GIG: "America/Sao_Paulo", GLA: "Europe/London", GMP: "Asia/Seoul", GRO: "Europe/Madrid",
+  GRU: "America/Sao_Paulo", GUA: "America/Guatemala", GVA: "Europe/Zurich", HAJ: "Europe/Berlin",
+  HAM: "Europe/Berlin", HAN: "Asia/Ho_Chi_Minh", HBA: "Australia/Hobart", HEL: "Europe/Helsinki",
+  HKG: "Asia/Hong_Kong", HND: "Asia/Tokyo", HNL: "Pacific/Honolulu", HOU: "America/Chicago",
+  IAD: "America/New_York", IAH: "America/Chicago", IBZ: "Europe/Madrid", ICN: "Asia/Seoul",
+  IND: "America/Indiana/Indianapolis", INV: "Europe/London", IOM: "Europe/Isle_of_Man", ISB: "Asia/Karachi",
+  IST: "Europe/Istanbul", ITM: "Asia/Tokyo", JER: "Europe/Jersey", JFK: "America/New_York",
+  JNB: "Africa/Johannesburg", KEF: "Atlantic/Reykjavik", KGL: "Africa/Kigali", KIN: "America/Jamaica",
+  KIR: "Europe/Dublin", KIX: "Asia/Tokyo", KRK: "Europe/Warsaw", KUL: "Asia/Kuala_Lumpur", KWI: "Asia/Kuwait",
+  LAS: "America/Los_Angeles", LAX: "America/Los_Angeles", LBA: "Europe/London", LCA: "Asia/Nicosia",
+  LCJ: "Europe/Warsaw", LCY: "Europe/London", LDY: "Europe/London", LGA: "America/New_York",
+  LGW: "Europe/London", LHR: "Europe/London", LIM: "America/Lima", LIN: "Europe/Rome", LIS: "Europe/Lisbon",
+  LOS: "Africa/Lagos", LPB: "America/La_Paz", LPL: "Europe/London", LST: "Australia/Hobart",
+  LTN: "Europe/London", LUX: "Europe/Luxembourg", LXR: "Africa/Cairo", LYS: "Europe/Paris",
+  MAD: "Europe/Madrid", MAN: "Europe/London", MBJ: "America/Jamaica", MCI: "America/Chicago",
+  MCO: "America/New_York", MCT: "Asia/Muscat", MDW: "America/Chicago", MEL: "Australia/Melbourne",
+  MEX: "America/Mexico_City", MIA: "America/New_York", MLA: "Europe/Malta", MNL: "Asia/Manila",
+  MRS: "Europe/Paris", MSP: "America/Chicago", MSY: "America/Chicago", MUC: "Europe/Berlin",
+  MXP: "Europe/Rome", NAP: "Europe/Rome", NAS: "America/Nassau", NBO: "Africa/Nairobi", NCE: "Europe/Paris",
+  NCL: "Europe/London", NRT: "Asia/Tokyo", NTE: "Europe/Paris", OGG: "Pacific/Honolulu", OPO: "Europe/Lisbon",
+  ORD: "America/Chicago", ORK: "Europe/Dublin", ORY: "Europe/Paris", OSL: "Europe/Oslo",
+  OTP: "Europe/Bucharest", PDL: "Atlantic/Azores", PDX: "America/Los_Angeles", PEK: "Asia/Shanghai",
+  PHL: "America/New_York", PHX: "America/Phoenix", PIT: "America/New_York", PKX: "Asia/Shanghai",
+  PMI: "Europe/Madrid", POS: "America/Port_of_Spain", PRG: "Europe/Prague", PSA: "Europe/Rome",
+  PSE: "America/Puerto_Rico", PUJ: "America/Santo_Domingo", PVG: "Asia/Shanghai", PVR: "America/Mexico_City",
+  RDU: "America/New_York", REU: "Europe/Madrid", RIX: "Europe/Riga", RMO: "Europe/Chisinau",
+  RMU: "Europe/Madrid", RUH: "Asia/Riyadh", SAL: "America/El_Salvador", SAN: "America/Los_Angeles",
+  SAT: "America/Chicago", SAW: "Europe/Istanbul", SCL: "America/Santiago", SCQ: "Europe/Madrid",
+  SDU: "America/Sao_Paulo", SEA: "America/Los_Angeles", SFO: "America/Los_Angeles", SHA: "Asia/Shanghai",
+  SIN: "Asia/Singapore", SJD: "America/Mazatlan", SJO: "America/Costa_Rica", SJU: "America/Puerto_Rico",
+  SLC: "America/Denver", SNN: "Europe/Dublin", SOF: "Europe/Sofia", SOU: "Europe/London", SPU: "Europe/Zagreb",
+  STL: "America/Chicago", STN: "Europe/London", STR: "Europe/Berlin", SVQ: "Europe/Madrid",
+  SXM: "America/Lower_Princes", SYD: "Australia/Sydney", TAO: "Asia/Shanghai", TIA: "Europe/Tirane",
+  TLS: "Europe/Paris", TLV: "Asia/Jerusalem", TPA: "America/New_York", TPE: "Asia/Taipei", TRS: "Europe/Rome",
+  TUN: "Africa/Tunis", VCE: "Europe/Rome", VIE: "Europe/Vienna", VLC: "Europe/Madrid", VRA: "America/Havana",
+  VRN: "Europe/Rome", WAW: "Europe/Warsaw", YAM: "America/Toronto", YBG: "America/Toronto",
+  YDF: "America/St_Johns", YEG: "America/Edmonton", YFC: "America/Moncton", YGR: "America/Halifax",
+  YHM: "America/Toronto", YHU: "America/Toronto", YHZ: "America/Halifax", YKA: "America/Vancouver",
+  YLW: "America/Vancouver", YMM: "America/Edmonton", YOW: "America/Toronto", YPX: "America/Toronto",
+  YQB: "America/Toronto", YQG: "America/Toronto", YQM: "America/Moncton", YQR: "America/Regina",
+  YQT: "America/Toronto", YQX: "America/St_Johns", YQY: "America/Halifax", YRJ: "America/Toronto",
+  YSB: "America/Toronto", YSJ: "America/Moncton", YTS: "America/Toronto", YTZ: "America/Toronto",
+  YUL: "America/Toronto", YVO: "America/Toronto", YVR: "America/Vancouver", YWG: "America/Winnipeg",
+  YWK: "America/Goose_Bay", YXE: "America/Regina", YXS: "America/Vancouver", YXU: "America/Toronto",
+  YXX: "America/Vancouver", YYC: "America/Edmonton", YYG: "America/Halifax", YYJ: "America/Vancouver",
+  YYR: "America/Goose_Bay", YYT: "America/St_Johns", YYY: "America/Toronto", YYZ: "America/Toronto",
+  YZF: "America/Yellowknife", ZAG: "Europe/Zagreb", ZRH: "Europe/Zurich"
+};
+const STUDIO_SCENE_CONDITIONS = ["any-boarding", "any-delayed", "any-cancelled", "no-flights", "arrivals-active"];
+// The words staff type that a passenger reads, by module (studio-render.js).
+// Each is a map of the nine languages; a plain string from an older design
+// is one language only. An airline name on a check-in screen is a name.
+const STUDIO_WORD_PROPS = {
+  text: ["text"],
+  advertisement: ["headline", "body"],
+  "airport-header": ["title", "brandName"],
+  weather: ["ticker"],
+  "boarding-state": ["body"],
+  "queue-guidance": ["body"],
+  "oversize-message": ["title", "body"],
+  "passenger-message": ["title", "body"],
+  "airline-brand": ["counters"]
+};
+const STUDIO_WORD_MAX = 400;
+// The other properties, and what each may hold. A text or clock block's
+// size (cqw of the canvas) is 1 at least, as the renderer draws it and the
+// editor offers it (studio-render.js textBlockContent, clockBlockContent):
+// 0.6 was 11 px on a 1920 TV.
+const STUDIO_PROP_RULES = {
+  color: { colour: true }, fill: { colour: true }, bg: { colour: true }, accent: { colour: true },
+  size: { min: 1, max: 12 }, weight: { min: 300, max: 900 }, opacity: { min: 5, max: 100 },
+  radius: { min: 0, max: 20 }, skew: { min: -45, max: 45 }, maxRows: { min: 3, max: 12 },
+  pageSeconds: { min: 3, max: 60 },
+  // v24238 — what the Studio took over from the retired Template Designer:
+  // an ad's pictures shown in turn and the seconds each, a 24-hour clock
+  seconds: { min: 3, max: 120 }, images: { pictures: 8 }, clock24: { yes: true },
+  align: { one: ["", "left", "center", "right"] }, fit: { one: ["", "contain", "cover"] },
+  surface: { one: ["", "glass", "solid"] }, panel: { one: ["", "dark", "light"] },
+  direction: { one: ["departures", "arrivals"] }, sort: { one: ["", "manual"] },
+  uppercase: { yes: true }, lockAspect: { yes: true }, keepSafe: { yes: true }, showDate: { yes: true },
+  columns: { columns: ["logo", "airline", "destination", "flight", "gate", "time", "status"] },
+  src: { picture: true },
+  gate: { gate: true },
+  airline: { name: 48 }
+};
+const STUDIO_HEX_RE = /^#[0-9a-fA-F]{3,8}$/;
+// markup, a script address, or an inline picture inside text
+const STUDIO_MARKUP_RE = /<\s*[a-zA-Z/!?]|javascript\s*:|vbscript\s*:|data\s*:\s*[a-z]+\/|\bon[a-z]+\s*=/i;
+const STUDIO_BAD_KEYS = ["__proto__", "constructor", "prototype"];
+// a picture of ours by its address: a file of the site's asset library, or
+// one in the media library or an airport logo in our bucket
+const STUDIO_ASSET_PATH_RE = /^\/(logos|assets|images)\/[A-Za-z0-9._~%@&+\/-]+\.(svg|png|jpe?g|webp|gif)(\?v=\d{1,12})?$/i;
+const STUDIO_R2_RE = new RegExp("^" + R2_PUBLIC_BASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/(media-library|airports/[A-Z0-9]{3,4})/[A-Za-z0-9._-]+\\.(svg|png|jpe?g|webp|gif)(\\?v=\\d{1,15})?$", "i");
+
+class StudioRefused extends Error {}
+__name(StudioRefused, "StudioRefused");
+function studioRefuse(msg) { throw new StudioRefused(msg); }
+__name(studioRefuse, "studioRefuse");
+
+/** Refuses a key that could reach an object's prototype, at any depth. */
+function studioNoBadKeys(v, depth) {
+  if ((depth || 0) > 12) studioRefuse("The design is nested too deeply");
+  if (Array.isArray(v)) { for (const x of v) studioNoBadKeys(x, (depth || 0) + 1); return; }
+  if (!v || typeof v !== "object") return;
+  for (const k of Object.keys(v)) {
+    if (STUDIO_BAD_KEYS.indexOf(k) !== -1) studioRefuse("The design has a field named " + k + ", which is not allowed");
+    studioNoBadKeys(v[k], (depth || 0) + 1);
+  }
+}
+__name(studioNoBadKeys, "studioNoBadKeys");
+
+function studioNum(v, min, max, fallback) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n * 100) / 100));
+}
+__name(studioNum, "studioNum");
+
+/** Plain text: control characters out, no markup, at most `cap` characters. */
+function studioText(v, cap, where) {
+  if (v === undefined || v === null) return "";
+  if (typeof v !== "string" && typeof v !== "number") studioRefuse(where + " must be text");
+  const s = String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim();
+  if (STUDIO_MARKUP_RE.test(s)) studioRefuse(where + " has markup or a script in it. Type plain words only");
+  if (s.length > cap) studioRefuse(where + " is longer than " + cap + " characters");
+  return s;
+}
+__name(studioText, "studioText");
+
+function studioColour(v, where, fallback) {
+  if (v === undefined || v === null || v === "") return fallback;
+  if (typeof v !== "string" || !STUDIO_HEX_RE.test(v.trim())) studioRefuse(where + " must be a colour written like #1a2b3c");
+  return v.trim();
+}
+__name(studioColour, "studioColour");
+
+/** The address of a picture, or "" for none. Never a picture pasted in. */
+function studioPicture(v, where) {
+  if (v === undefined || v === null || v === "") return "";
+  if (typeof v !== "string") studioRefuse(where + " must be the address of a picture");
+  const s = v.trim();
+  if (/^data:/i.test(s)) studioRefuse(where + " is a picture pasted into the design. Upload it to the media library, then pick it from there");
+  if (s.length > 400 || s.indexOf("..") !== -1 || s.indexOf("//", 1) !== -1 && !STUDIO_R2_RE.test(s)) studioRefuse(where + " must be a picture from the asset library or the media library");
+  if (STUDIO_ASSET_PATH_RE.test(s) || STUDIO_R2_RE.test(s)) return s;
+  return studioRefuse(where + " must be a picture from the asset library or the media library");
+}
+__name(studioPicture, "studioPicture");
+
+/** Words a passenger reads: { en, fr, ... } (a plain string stays one string). */
+function studioWords(v, where) {
+  if (v === undefined || v === null || v === "") return "";
+  if (typeof v === "string") return studioText(v, STUDIO_WORD_MAX, where);
+  if (typeof v !== "object" || Array.isArray(v)) studioRefuse(where + " must be words in the board languages");
+  const out = {};
+  for (const k of Object.keys(v)) {
+    if (STUDIO_LANGS.indexOf(k) === -1) studioRefuse(where + " has a language the boards do not show: " + String(k).slice(0, 8));
+    const t = studioText(v[k], STUDIO_WORD_MAX, where + " (" + k + ")");
+    if (t) out[k] = t;
+  }
+  return Object.keys(out).length ? out : "";
+}
+__name(studioWords, "studioWords");
+
+function studioProps(raw, type, where) {
+  const out = {};
+  if (raw === undefined || raw === null) return out;
+  if (typeof raw !== "object" || Array.isArray(raw)) studioRefuse(where + " settings must be an object");
+  const words = STUDIO_WORD_PROPS[type] || [];
+  for (const k of Object.keys(raw)) {
+    const v = raw[k];
+    const at = where + " " + k;
+    if (words.indexOf(k) !== -1) { const w = studioWords(v, at); if (w) out[k] = w; continue; }
+    if (k === "counters" && type === "counter-status") { out.counters = Math.round(studioNum(v, 2, 8, 4)); continue; }
+    const rule = STUDIO_PROP_RULES[k];
+    if (!rule) continue;                      // an unknown setting is left out
+    if (v === undefined || v === null || v === "") continue;
+    if (rule.colour) out[k] = studioColour(v, at);
+    else if (rule.min !== undefined) out[k] = studioNum(v, rule.min, rule.max, rule.min);
+    else if (rule.one) { if (rule.one.indexOf(v) === -1) studioRefuse(at + " cannot be " + String(v).slice(0, 20)); out[k] = v; }
+    else if (rule.yes) { if (typeof v !== "boolean") studioRefuse(at + " must be true or false"); out[k] = v; }
+    else if (rule.columns) {
+      if (typeof v !== "object" || Array.isArray(v)) studioRefuse(at + " must be an object");
+      const c = {};
+      for (const col of rule.columns) if (v[col] !== undefined) c[col] = v[col] !== false;
+      out[k] = c;
+    } else if (rule.picture) out[k] = studioPicture(v, at);
+    else if (rule.pictures) {
+      if (!Array.isArray(v)) studioRefuse(at + " must be a list of pictures");
+      if (v.length > rule.pictures) studioRefuse(at + " can hold " + rule.pictures + " pictures at most");
+      // an empty list is kept: in a state it takes the design's pictures off
+      out[k] = v.map((x, i) => studioPicture(x, at + " " + (i + 1))).filter(Boolean);
+    }
+    else if (rule.gate) {
+      const g = String(v).trim().toUpperCase();
+      if (!/^[A-Z]?[0-9]{1,3}[A-Z]?$/.test(g)) studioRefuse(at + " should look like 4, A4, C77 or 12B");
+      out[k] = g;
+    } else if (rule.name) out[k] = studioText(v, rule.name, at);
+  }
+  return out;
+}
+__name(studioProps, "studioProps");
+
+function studioLayout(raw) {
+  const s = raw && typeof raw === "object" ? raw : {};
+  const l = { x: studioNum(s.x, 0, 96, 30), y: studioNum(s.y, 0, 96, 30), w: studioNum(s.w, 4, 100, 40), h: studioNum(s.h, 4, 100, 30) };
+  l.w = Math.min(l.w, 100 - l.x);
+  l.h = Math.min(l.h, 100 - l.y);
+  return l;
+}
+__name(studioLayout, "studioLayout");
+
+function studioModuleId(v, where) {
+  const s = String(v || "");
+  if (!STUDIO_ID_RE.test(s)) studioRefuse(where + " has an id that is not letters, digits, - or _");
+  return s;
+}
+__name(studioModuleId, "studioModuleId");
+
+/**
+ * The design as stored: rebuilt from what was sent, field by field. Throws
+ * StudioRefused with the reason a person can act on.
+ */
+function studioCleanDocument(raw, ap, id) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) studioRefuse("The design must be an object");
+  studioNoBadKeys(raw, 0);
+  const family = STUDIO_FAMILIES.indexOf(raw.family) !== -1 ? raw.family : studioRefuse("The design has an unknown display type");
+  const name = studioText(raw.name, 80, "The name") || studioRefuse("The design needs a name");
+  const a = raw.airport && typeof raw.airport === "object" ? raw.airport : {};
+  // the airport's own zone first (STUDIO_AIRPORT_TZ); UTC is no airport's
+  const sentTz = typeof a.timezone === "string" && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(a.timezone) && a.timezone !== "UTC" ? a.timezone : "";
+  const tz = Object.prototype.hasOwnProperty.call(STUDIO_AIRPORT_TZ, ap) ? STUDIO_AIRPORT_TZ[ap] : sentTz;
+  const host = typeof a.siteHost === "string" && /^[a-z0-9.-]{1,80}$/.test(a.siteHost) ? a.siteHost : "";
+  const airport = { id: ap.toLowerCase(), iata: ap, name: studioText(a.name, 120, "The airport name"), timezone: tz, siteHost: host };
+  const c = raw.canvas && typeof raw.canvas === "object" ? raw.canvas : {};
+  const canvas = { width: Math.round(studioNum(c.width, 640, 3840, 1920)), height: Math.round(studioNum(c.height, 360, 2160, 1080)), safeArea: c.safeArea !== false };
+  // v24238 — the canvas background (the retired Template Designer's): a
+  // colour and a picture from the libraries, each only when set
+  const canvasColour = studioColour(c.background, "The background colour", "");
+  const canvasPicture = studioPicture(c.backgroundImage, "The background picture");
+  if (canvasColour) canvas.background = canvasColour;
+  if (canvasPicture) {
+    canvas.backgroundImage = canvasPicture;
+    canvas.backgroundFit = ["cover", "contain", "center", "tile"].indexOf(c.backgroundFit) !== -1 ? c.backgroundFit : "cover";
+  }
+  const b = raw.brand && typeof raw.brand === "object" ? raw.brand : {};
+  const bc = b.colors && typeof b.colors === "object" ? b.colors : {};
+  const brand = {
+    kitId: typeof b.kitId === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(b.kitId) ? b.kitId : "",
+    logo: studioPicture(b.logo, "The logo"),
+    fontFamily: typeof b.fontFamily === "string" && /^[A-Za-z0-9 -]{1,40}$/.test(b.fontFamily) ? b.fontFamily : "",
+    colors: {
+      background: studioColour(bc.background, "The background colour", "#06101f"),
+      surface: studioColour(bc.surface, "The surface colour", "#0c1b2d"),
+      accent: studioColour(bc.accent, "The accent colour", "#fbbf24"),
+      text: studioColour(bc.text, "The text colour", "#f8fafc")
+    }
+  };
+  const lg = raw.languages && typeof raw.languages === "object" ? raw.languages : {};
+  const enabled = (Array.isArray(lg.enabled) ? lg.enabled : STUDIO_LANGS).filter((l, i, all) => STUDIO_LANGS.indexOf(l) !== -1 && all.indexOf(l) === i);
+  const languages = {
+    enabled: enabled.length ? enabled : ["en"],
+    primary: STUDIO_LANGS.indexOf(lg.primary) !== -1 ? lg.primary : "en",
+    rotationSeconds: Math.round(studioNum(lg.rotationSeconds, 4, 60, 12)),
+    fallback: STUDIO_LANGS.indexOf(lg.fallback) !== -1 ? lg.fallback : "en"
+  };
+  const types = STUDIO_MODULE_TYPES[family].concat(STUDIO_BLOCK_TYPES);
+  if (raw.modules !== undefined && !Array.isArray(raw.modules)) studioRefuse("The modules must be a list");
+  const rawModules = Array.isArray(raw.modules) ? raw.modules : [];
+  if (rawModules.length > 60) studioRefuse("A design can have 60 modules at most");
+  // v24237 — no prototype under the lookups: a module id like isPrototypeOf
+  // or a state that names toString finds nothing here but its own entry
+  const seen = Object.create(null);
+  const modules = rawModules.map((m, i) => {
+    if (!m || typeof m !== "object") studioRefuse("Module " + (i + 1) + " is not a module");
+    if (types.indexOf(m.type) === -1) studioRefuse("Module " + (i + 1) + " is of a kind the Studio does not have: " + String(m.type).slice(0, 30));
+    const mid = studioModuleId(m.id, "Module " + (i + 1));
+    if (seen[mid]) studioRefuse("Two modules have the same id");
+    seen[mid] = m.type;
+    return { id: mid, type: m.type, enabled: m.enabled !== false, order: Math.round(studioNum(m.order, 0, 999, i)), props: studioProps(m.props, m.type, "Module " + (i + 1) + " (" + m.type + ")"), layout: studioLayout(m.layout) };
+  });
+  if (raw.scenes !== undefined && !Array.isArray(raw.scenes)) studioRefuse("The states must be a list");
+  const rawScenes = Array.isArray(raw.scenes) ? raw.scenes : [];
+  if (rawScenes.length > 12) studioRefuse("A design can have 12 states at most");
+  const scenes = rawScenes.map((sc, i) => {
+    if (!sc || typeof sc !== "object") studioRefuse("State " + (i + 1) + " is not a state");
+    const sid = studioModuleId(sc.id, "State " + (i + 1));
+    const r = sc.rule && typeof sc.rule === "object" ? sc.rule : {};
+    let rule = { kind: "none" };
+    if (r.kind === "data" && STUDIO_SCENE_CONDITIONS.indexOf(r.condition) !== -1) rule = { kind: "data", condition: r.condition };
+    else if (r.kind === "time") {
+      const t = /^([01]?\d|2[0-3]):[0-5]\d$/;
+      rule = { kind: "time", from: t.test(r.from || "") ? r.from : "22:00", to: t.test(r.to || "") ? r.to : "05:00" };
+    }
+    const overrides = {};
+    const ov = sc.overrides && typeof sc.overrides === "object" && !Array.isArray(sc.overrides) ? sc.overrides : {};
+    for (const mid of Object.keys(ov)) {
+      if (!STUDIO_ID_RE.test(mid) || !seen[mid]) continue;   // a module the design no longer has
+      const e = ov[mid] && typeof ov[mid] === "object" ? ov[mid] : {};
+      const o = {};
+      if (typeof e.enabled === "boolean") o.enabled = e.enabled;
+      if (e.layout && typeof e.layout === "object") o.layout = studioLayout(e.layout);
+      if (e.props && typeof e.props === "object") o.props = studioProps(e.props, seen[mid], "State " + (i + 1) + " module " + seen[mid]);
+      if (Object.keys(o).length) overrides[mid] = o;
+    }
+    const sceneName = studioText(sc.label, 60, "State " + (i + 1) + " name") || sid;
+    return { id: sid, label: sceneName, priority: Math.round(studioNum(sc.priority, 0, 1000, 50)), rule, overrides };
+  });
+  // the editor's own test flights: kept for the editor, never shown on a TV
+  const d = raw.data && typeof raw.data === "object" ? raw.data : {};
+  const flights = (Array.isArray(d.flights) ? d.flights : []).slice(0, 40).map((f, i) => {
+    const r = f && typeof f === "object" ? f : {};
+    const at = "Test flight " + (i + 1);
+    return { flight: studioText(r.flight, 12, at), city: studioText(r.city, 40, at), gate: studioText(r.gate, 6, at), time: studioText(r.time, 12, at), status: studioText(r.status, 16, at) };
+  });
+  const cp = raw.compatibility && typeof raw.compatibility === "object" ? raw.compatibility : {};
+  return {
+    schema: "orion.airport-display-studio", schemaVersion: 1, id, name, family, airport,
+    deployment: { siteMode: "airport-subdomain", host: host, displayGroupIds: [] },
+    status: "draft", canvas, brand, languages, scenes, data: { flights }, modules,
+    compatibility: {
+      legacyFallback: cp.legacyFallback !== false,
+      legacyTemplateId: typeof cp.legacyTemplateId === "string" && STUDIO_ID_RE.test(cp.legacyTemplateId) ? cp.legacyTemplateId : null,
+      minimumPlayerBuild: typeof cp.minimumPlayerBuild === "string" && /^v\d{3,6}$/.test(cp.minimumPlayerBuild) ? cp.minimumPlayerBuild : "v24237"
+    },
+    updatedAt: new Date().toISOString()
+  };
+}
+__name(studioCleanDocument, "studioCleanDocument");
+
+/**
+ * What a design still lacks before it may go on a TV: each passenger word
+ * that is not in all nine board languages, and each picture block with no
+ * picture. [{ module, type, prop, scene, missing: [codes] }]
+ *
+ * Every state the design can show is read as the canvas draws it
+ * (studio-render.js effectiveModules): a module switched off in the design
+ * and switched on by a state is shown in that state, with its own words, so
+ * its words are asked for too. A word is listed once, under the state it is
+ * written in ("" for the design itself). studio.js missingWords asks the same.
+ */
+function studioMissingWords(doc) {
+  const out = [];
+  const listed = Object.create(null);
+  const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+  const add = (m, prop, scene, missing) => {
+    const key = m.id + "|" + prop + "|" + scene;
+    if (listed[key]) return;
+    listed[key] = 1;
+    out.push({ module: m.id, type: m.type, prop, scene, missing });
+  };
+  const states = [{ id: "", overrides: null }].concat((doc.scenes || []).map((sc) => ({ id: sc.id, overrides: sc.overrides || null })));
+  for (const st of states) {
+    for (const m of doc.modules || []) {
+      const o = st.overrides && own(st.overrides, m.id) ? st.overrides[m.id] : null;
+      const shown = o && typeof o.enabled === "boolean" ? o.enabled : m.enabled !== false;
+      if (!shown) continue;
+      const base = m.props || {};
+      const over = o && o.props && typeof o.props === "object" ? o.props : null;
+      for (const k of STUDIO_WORD_PROPS[m.type] || []) {
+        const fromState = !!over && own(over, k);
+        const v = fromState ? over[k] : base[k];
+        if (v === undefined || v === "") continue;
+        const have = typeof v === "string" ? {} : v;
+        const missing = STUDIO_LANGS.filter((l) => !have[l]);
+        // a translation left as the English, in a language with its own script
+        const en = String(have.en || "").replace(/\{[a-z.]+\}/gi, "");
+        if (/\p{Ll}{3,}/u.test(en)) for (const l of ["ja", "zh", "ar"]) if (have[l] && have[l] === have.en && missing.indexOf(l) === -1) missing.push(l);
+        if (missing.length) add(m, k, fromState ? st.id : "", missing);
+      }
+      if (m.type === "image") {
+        const fromState = !!over && own(over, "src");
+        if (!(fromState ? over.src : base.src)) add(m, "src", fromState ? st.id : "", ["picture"]);
+      }
+    }
+  }
+  return out;
+}
+__name(studioMissingWords, "studioMissingWords");
+
+function studioAp(code) {
+  const ap = String(code || "").toUpperCase();
+  return AIRPORT_CODE_RE.test(ap) ? ap : "";
+}
+__name(studioAp, "studioAp");
+
+async function studioIndex(env, ap) {
+  const raw = await env.FIDS_USERS.get("studio:index:" + ap);
+  if (!raw) return { v: 1, docs: Object.create(null) };
+  try {
+    const d = JSON.parse(raw);
+    if (!d || typeof d !== "object" || !d.docs || typeof d.docs !== "object" || Array.isArray(d.docs)) return null;
+    // looked up by id: no prototype under it (studioCleanDocument)
+    const docs = Object.create(null);
+    for (const k of Object.keys(d.docs)) docs[k] = d.docs[k];
+    return { ...d, docs };
+  } catch (e) { return null; }
+}
+__name(studioIndex, "studioIndex");
+
+// ONE WRITE A SECOND TO A KEY. KV takes one write a second to the same key
+// and throws on a second one (429; see the Wingbits notes below), and every
+// save of an airport's designs writes its index. Each studio key is written
+// once per request (publish with the design saves and publishes in one), the
+// Studio spaces its saves (studio.js cloudQueue), and a write refused as too
+// soon is tried once more a moment later here.
+let STUDIO_KV_RETRY_MS = 1100;
+async function studioPut(env, key, value) {
+  try { await env.FIDS_USERS.put(key, value); }
+  catch (e) {
+    if (!/429|too many|rate limit/i.test(String(e && e.message || e))) throw e;
+    await new Promise((r) => setTimeout(r, STUDIO_KV_RETRY_MS));
+    await env.FIDS_USERS.put(key, value);
+  }
+}
+__name(studioPut, "studioPut");
+
+// A studio route that throws (storage down, a write refused twice) answers
+// as the rest do, in JSON with the CORS headers, so the Studio can say so;
+// an uncaught error is Cloudflare's own page, which the browser cannot read.
+async function studioSafe(origin, run) {
+  try { return await run(); }
+  catch (e) {
+    console.warn("[studio]", String(e && e.message || e).slice(0, 200));
+    return jsonResponse({ error: "The server could not do this just now. Try again in a moment" }, 503, origin);
+  }
+}
+__name(studioSafe, "studioSafe");
+
+async function studioRead(env, key) {
+  const raw = await env.FIDS_USERS.get(key);
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (e) { return null; }
+}
+__name(studioRead, "studioRead");
+
+// GET /api/studio/live/{AP}/{id}[?have=N] — PUBLIC: what a TV plays. One
+// read. A TV that already plays version N (have) is told so, without the
+// design again: it asks every minute, and the design seldom changes.
+async function handleStudioLive(env, origin, code, id, have) {
+  const ap = studioAp(code);
+  if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
+  const live = await studioRead(env, "studio:live:" + ap + ":" + id);
+  if (!live || !live.document) return jsonResponse({ error: "No published design here" }, 404, origin);
+  if (have && /^\d{1,9}$/.test(have) && Number(have) === live.version) return jsonResponse({ id, airport: ap, version: live.version, same: true }, 200, origin);
+  // a design published before its airport's zone was kept (UTC) runs in it all the same
+  const doc = live.document;
+  if (doc.airport && typeof doc.airport === "object" && Object.prototype.hasOwnProperty.call(STUDIO_AIRPORT_TZ, ap)) doc.airport.timezone = STUDIO_AIRPORT_TZ[ap];
+  return jsonResponse({ id, airport: ap, version: live.version, publishedAt: live.publishedAt, document: doc }, 200, origin);
+}
+__name(handleStudioLive, "handleStudioLive");
+
+// GET /api/studio/designs/{AP} — anyone signed in: the list, no names.
+async function handleStudioList(env, payload, origin, code) {
+  const ap = studioAp(code);
+  if (!ap) return jsonResponse({ error: "Bad airport code" }, 400, origin);
+  const index = await studioIndex(env, ap);
+  if (!index) return jsonResponse({ error: "The list of designs is unreadable" }, 500, origin);
+  return jsonResponse({ airport: ap, canChange: canChangeAirport(payload, ap), docs: withoutNames(index.docs) }, 200, origin);
+}
+__name(handleStudioList, "handleStudioList");
+
+// GET /api/studio/designs/{AP}/{id} — anyone signed in: the working copy and
+// the published versions it can go back to.
+async function handleStudioGet(env, payload, origin, code, id) {
+  const ap = studioAp(code);
+  if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
+  const doc = await studioRead(env, "studio:doc:" + ap + ":" + id);
+  if (!doc) return jsonResponse({ error: "No design here" }, 404, origin);
+  const hist = await studioRead(env, "studio:hist:" + ap + ":" + id);
+  const versions = (hist && Array.isArray(hist.versions) ? hist.versions : []).map((v) => ({ version: v.version, publishedAt: v.publishedAt, name: v.document && v.document.name || "" }));
+  const index = await studioIndex(env, ap);
+  const entry = index && index.docs[id];
+  return jsonResponse({ airport: ap, canChange: canChangeAirport(payload, ap), document: doc, published: entry && entry.published || null, updatedAt: entry && entry.updatedAt || null, versions }, 200, origin);
+}
+__name(handleStudioGet, "handleStudioGet");
+
+async function studioBody(request) {
+  // the size the request says first, then the bytes it really sent
+  if (Number(request.headers.get("content-length") || 0) > STUDIO_DOC_MAX_BYTES) return studioParse("", true);
+  return studioParse(await request.text().catch(() => ""), false);
+}
+function studioParse(text, declaredTooBig) {
+  if (declaredTooBig || new TextEncoder().encode(text).length > STUDIO_DOC_MAX_BYTES) return { error: "The design is larger than 256 KB. Pictures belong in the media library, not in the design", status: 413 };
+  try {
+    const body = JSON.parse(text);
+    if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "Body must be an object", status: 400 };
+    return { body };
+  } catch (e) { return { error: "Body must be JSON", status: 400 }; }
+}
+__name(studioParse, "studioParse");
+__name(studioBody, "studioBody");
+
+// The design a request sends, cleaned, and the index it goes into: a
+// Response when it cannot be saved.
+async function studioTake(env, origin, ap, id, body) {
+  const raw = body.document !== undefined ? body.document : body;
+  if (raw && raw.id !== undefined && raw.id !== id) return jsonResponse({ error: "The design id does not match its address" }, 400, origin);
+  let doc;
+  try { doc = studioCleanDocument(raw, ap, id); }
+  catch (e) { if (e instanceof StudioRefused) return jsonResponse({ error: e.message }, 400, origin); throw e; }
+  const index = await studioIndex(env, ap);
+  if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
+  const was = index.docs[id];
+  if (!was && Object.keys(index.docs).length >= STUDIO_DOCS_PER_AIRPORT) return jsonResponse({ error: "This airport has " + STUDIO_DOCS_PER_AIRPORT + " designs. Delete one first" }, 409, origin);
+  if (was && was.family !== doc.family && was.published) return jsonResponse({ error: "A published design keeps its display type. Duplicate it instead" }, 409, origin);
+  return { doc, index, was };
+}
+__name(studioTake, "studioTake");
+
+// PUT /api/studio/designs/{AP}/{id} — save the working copy.
+async function handleStudioSave(request, env, payload, origin, code, id) {
+  const ap = studioAp(code);
+  if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
+  if (!canChangeAirport(payload, ap)) return airportRefused(origin);
+  const got = await studioBody(request);
+  if (got.error) return jsonResponse({ error: got.error }, got.status, origin);
+  const took = await studioTake(env, origin, ap, id, got.body);
+  if (took instanceof Response) return took;
+  const { doc, index, was } = took;
+  await studioPut(env, "studio:doc:" + ap + ":" + id, JSON.stringify(doc));
+  index.docs[id] = { id, name: doc.name, family: doc.family, updatedAt: Date.now(), updatedBy: payload.sub || "", published: was && was.published || null };
+  index.v = 1;
+  await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
+  return jsonResponse({ success: true, id, airport: ap, document: doc, published: index.docs[id].published, updatedAt: index.docs[id].updatedAt, missing: studioMissingWords(doc) }, 200, origin);
+}
+__name(handleStudioSave, "handleStudioSave");
+
+// Writes live, the kept versions and the index, each once. The working copy
+// (doc), when given, is written first: the one place a publish saves.
+async function studioPutLive(env, ap, id, index, doc, version, by, working) {
+  const publishedAt = Date.now();
+  const live = { version, publishedAt, document: { ...doc, status: "published" } };
+  const hist = await studioRead(env, "studio:hist:" + ap + ":" + id);
+  const versions = (hist && Array.isArray(hist.versions) ? hist.versions : []).filter((v) => v && v.version !== version);
+  versions.unshift(live);
+  if (working) await studioPut(env, "studio:doc:" + ap + ":" + id, JSON.stringify(working));
+  await studioPut(env, "studio:live:" + ap + ":" + id, JSON.stringify(live));
+  await studioPut(env, "studio:hist:" + ap + ":" + id, JSON.stringify({ versions: versions.slice(0, STUDIO_HISTORY_KEEP) }));
+  index.docs[id] = { ...(index.docs[id] || { id }), name: doc.name, family: doc.family, published: { version, publishedAt }, updatedAt: Date.now(), updatedBy: by || "" };
+  index.v = 1;
+  await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
+  return live;
+}
+__name(studioPutLive, "studioPutLive");
+
+// POST /api/studio/designs/{AP}/{id}/publish — the design goes live. With
+// { document } it is saved and published in one request (what the Studio
+// sends: a save and then a publish wrote the index twice inside a second);
+// with no body, the saved copy is published.
+async function handleStudioPublish(request, env, payload, origin, code, id) {
+  const ap = studioAp(code);
+  if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
+  if (!canChangeAirport(payload, ap)) return airportRefused(origin);
+  const missingRefusal = (missing, updatedAt) => jsonResponse({ error: "Not published: every word a passenger reads needs all nine languages (en, fr, es, de, it, pt, ja, zh, ar), and every picture block a picture", missing, updatedAt }, 422, origin);
+  const tooBig = Number(request.headers.get("content-length") || 0) > STUDIO_DOC_MAX_BYTES;
+  const sent = tooBig ? "" : await request.text().catch(() => "");
+  if (tooBig || sent.trim()) {
+    const got = studioParse(sent, tooBig);
+    if (got.error) return jsonResponse({ error: got.error }, got.status, origin);
+    if (got.body.document === undefined) return jsonResponse({ error: "Send the design as { document }, or nothing to publish the saved copy" }, 400, origin);
+    const took = await studioTake(env, origin, ap, id, got.body);
+    if (took instanceof Response) return took;
+    const { doc, index, was } = took;
+    const missing = studioMissingWords(doc);
+    if (missing.length) {
+      // not published, and the working copy is kept: one write of each key
+      await studioPut(env, "studio:doc:" + ap + ":" + id, JSON.stringify(doc));
+      index.docs[id] = { id, name: doc.name, family: doc.family, updatedAt: Date.now(), updatedBy: payload.sub || "", published: was && was.published || null };
+      index.v = 1;
+      await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
+      return missingRefusal(missing, index.docs[id].updatedAt);
+    }
+    const live = await studioPutLive(env, ap, id, index, doc, (was && was.published && was.published.version || 0) + 1, payload.sub, doc);
+    return jsonResponse({ success: true, id, airport: ap, version: live.version, publishedAt: live.publishedAt, updatedAt: index.docs[id].updatedAt, document: doc, missing: [] }, 200, origin);
+  }
+  const doc = await studioRead(env, "studio:doc:" + ap + ":" + id);
+  if (!doc) return jsonResponse({ error: "Save the design before publishing it" }, 404, origin);
+  let clean;
+  try { clean = studioCleanDocument(doc, ap, id); }
+  catch (e) { if (e instanceof StudioRefused) return jsonResponse({ error: e.message }, 400, origin); throw e; }
+  const missing = studioMissingWords(clean);
+  if (missing.length) return missingRefusal(missing);
+  const index = await studioIndex(env, ap);
+  if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
+  const was = index.docs[id] && index.docs[id].published;
+  const live = await studioPutLive(env, ap, id, index, clean, (was && was.version || 0) + 1, payload.sub);
+  return jsonResponse({ success: true, id, airport: ap, version: live.version, publishedAt: live.publishedAt }, 200, origin);
+}
+__name(handleStudioPublish, "handleStudioPublish");
+
+// POST /api/studio/designs/{AP}/{id}/rollback { version } — an earlier
+// published version goes live again, as a new version number.
+async function handleStudioRollback(request, env, payload, origin, code, id) {
+  const ap = studioAp(code);
+  if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
+  if (!canChangeAirport(payload, ap)) return airportRefused(origin);
+  const body = await readJsonBody(request);
+  const want = body && Number(body.version);
+  if (!Number.isInteger(want) || want < 1) return jsonResponse({ error: "version must be a number" }, 400, origin);
+  const hist = await studioRead(env, "studio:hist:" + ap + ":" + id);
+  const old = (hist && Array.isArray(hist.versions) ? hist.versions : []).find((v) => v && v.version === want);
+  if (!old || !old.document) return jsonResponse({ error: "Version " + want + " is not one of the last " + STUDIO_HISTORY_KEEP + " published" }, 404, origin);
+  const index = await studioIndex(env, ap);
+  if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
+  const now = index.docs[id] && index.docs[id].published;
+  // the working copy follows, so the next save starts from what is on the TVs
+  const live = await studioPutLive(env, ap, id, index, old.document, (now && now.version || want) + 1, payload.sub, { ...old.document, status: "draft", updatedAt: new Date().toISOString() });
+  return jsonResponse({ success: true, id, airport: ap, version: live.version, from: want, updatedAt: index.docs[id].updatedAt, document: { ...old.document, status: "draft" } }, 200, origin);
+}
+__name(handleStudioRollback, "handleStudioRollback");
+
+// DELETE /api/studio/designs/{AP}/{id} — the design, its versions, and the
+// screens that played it go back to their normal board.
+async function handleStudioDelete(env, payload, origin, code, id) {
+  const ap = studioAp(code);
+  if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
+  if (!canChangeAirport(payload, ap)) return airportRefused(origin);
+  const index = await studioIndex(env, ap);
+  if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
+  const screens = await _screensDoc(env);
+  if (screens) {
+    let changed = false;
+    for (const sid of Object.keys(screens.screens)) {
+      const s = screens.screens[sid];
+      if (s && s.airport === ap && s.design === id) { delete s.design; changed = true; }
+    }
+    if (changed) { screens.updatedAt = Date.now(); await studioPut(env, "screens", JSON.stringify(screens)); }
+  }
+  delete index.docs[id];
+  await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
+  await env.FIDS_USERS.delete("studio:doc:" + ap + ":" + id);
+  await env.FIDS_USERS.delete("studio:live:" + ap + ":" + id);
+  await env.FIDS_USERS.delete("studio:hist:" + ap + ":" + id);
+  return jsonResponse({ success: true, id, removed: true }, 200, origin);
+}
+__name(handleStudioDelete, "handleStudioDelete");
 
 async function handlePutDryDock(request, env, payload, origin) {
   if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
@@ -2241,7 +3601,8 @@ async function handleVecteezySearch(env, payload, origin, url) {
 }
 __name(handleVecteezySearch, "handleVecteezySearch");
 
-// Body: { id, label?, category?, contentTypeHint? }. The download endpoint
+// Body: { id, label?, category? } (a contentTypeHint sent is not needed since
+// v24251: the file itself says what it is). The download endpoint
 // either returns a ready URL or a download_status_url to poll while Vecteezy
 // prepares the file — both paths are handled here so the menu makes exactly
 // one call and gets back a normal library item.
@@ -2260,7 +3621,6 @@ async function handleVecteezyImport(request, env, payload, origin) {
   const label = String((body && body.label) || "").trim();
   const ALLOWED_CATEGORIES = ["ads", "airport-logo", "airline-logo", "background"];
   const category = ALLOWED_CATEGORIES.includes(body && body.category) ? body.category : "ads";
-  const hintVideo = (body && body.contentTypeHint) === "video";
   try {
     const dl = await vecteezyFetch(env, `/resources/${resId}/download`);
     if (!dl.r) {
@@ -2307,41 +3667,29 @@ async function handleVecteezyImport(request, env, payload, origin) {
       }
     });
     if (!fileRes.ok) return jsonResponse({ error: "Vecteezy file fetch failed", status: fileRes.status }, 502, origin);
-    let ct = fileRes.headers.get("Content-Type") || "";
-    // Download URLs are often served as octet-stream; recover the real type
-    // from the URL extension (or the client's hint) before extFromContentType
-    // falls back to "png" and mislabels a video.
-    if (!ct || /octet-stream/i.test(ct)) {
-      const extM = new URL(fileUrl).pathname.match(/\.([A-Za-z0-9]{2,5})$/);
-      const urlExt = extM ? extM[1].toLowerCase() : "";
-      const extToMime = {
-        mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
-        png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
-        webp: "image/webp", gif: "image/gif", svg: "image/svg+xml"
-      };
-      ct = extToMime[urlExt] || (hintVideo ? "video/mp4" : "image/jpeg");
+    // v24251 — the file says what it is, as an upload does (takeUpload), not
+    // the type it is served with or its name: a photo, a PNG or a video is
+    // kept; a vector package (ZIP, EPS, AI) or a Photoshop file is refused
+    // with the reason, and nothing is kept
+    const got = await takeUpload(fileRes, uploadUseOf(category), { image: 25 * UPLOAD_MB, video: 100 * UPLOAD_MB });
+    if (got.error) {
+      if (got.status === 400) return jsonResponse({ error: "Empty file from Vecteezy" }, 502, origin);
+      return jsonResponse({ error: got.error }, got.status, origin);
     }
-    const bytes = await fileRes.arrayBuffer();
-    if (bytes.byteLength === 0) return jsonResponse({ error: "Empty file from Vecteezy" }, 502, origin);
-    const isVideo = /mp4|webm|mov|quicktime/i.test(ct);
-    const maxBytes = isVideo ? 100 * 1024 * 1024 : 25 * 1024 * 1024;
-    if (bytes.byteLength > maxBytes) {
-      return jsonResponse({ error: `File too large (max ${maxBytes / 1024 / 1024}MB)` }, 413, origin);
-    }
-    const fileExt = extFromContentType(ct);
+    const kind = UPLOAD_KINDS[got.kind];
     const id = crypto.randomUUID();
-    const r2Key = `media-library/${id}.${fileExt}`;
-    await env.FIDS_ASSETS.put(r2Key, bytes, { httpMetadata: { contentType: ct } });
+    const r2Key = `media-library/${id}.${kind.ext}`;
+    await env.FIDS_ASSETS.put(r2Key, got.bytes, { httpMetadata: { contentType: kind.served || kind.mime } });
     const item = {
       id,
-      type: isVideo ? "video" : "image",
+      type: kind.video ? "video" : "image",
       category,
       source: "vecteezy",
       vecteezyId: Number(resId),
       r2Key,
       url: `${R2_PUBLIC_BASE}/${r2Key}`,
-      mimeType: ct,
-      sizeBytes: bytes.byteLength,
+      mimeType: kind.mime,
+      sizeBytes: got.bytes.byteLength,
       label,
       // Free-tier content must be credited; keep what the API reported so
       // the menu can surface the attribution link next to the item.
@@ -2362,48 +3710,97 @@ async function handleVecteezyImport(request, env, payload, origin) {
 }
 __name(handleVecteezyImport, "handleVecteezyImport");
 
-// The kinds of picture an airport logo may be (handleUploadAirportLogo), and
-// the type each is kept with.
+// The kinds of picture an airport logo was kept as in the airport's own
+// folder (airports/<code>/logo.<type>), before v24247: the names of those
+// old files (dropAirportLogoFiles). What an upload may be is UPLOAD_USES.logo.
 const AIRPORT_LOGO_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg" };
-const AIRPORT_LOGO_MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", gif: "image/gif", svg: "image/svg+xml" };
-async function handleUploadAirportLogo(request, env, payload, origin, code) {
+// v24247 — AN UPLOADED LOGO GOES INTO THE MEDIA LIBRARY, with the airport
+// logos, and the airport takes it from there as a logo picked from the
+// library does (library_id): one file, kept once, that can be picked again
+// and is not deleted while an airport has it (handleDeleteLibraryItem).
+// Before, the file was kept in the airport's own folder as logo.<type>, and
+// an upload of another type left the older file behind. Those files go once
+// nothing names them (dropAirportLogoFiles).
+async function handleUploadAirportLogo(request, env, payload, origin, code, ctx) {
   const norm = normIata(code);
   // v24227 — an Admin, or a Manager of this airport (canChangeAirport)
   if (!canChangeAirport(payload, norm)) return airportRefused(origin);
-  // v24227 (review) — a picture of one of these kinds, kept with the type of
-  // its kind, never with the type the upload claims (a page type would let
-  // the file be opened as a page)
-  const ct = String(request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
-  const fileExt = Object.prototype.hasOwnProperty.call(AIRPORT_LOGO_TYPES, ct) ? AIRPORT_LOGO_TYPES[ct] : "";
-  if (!fileExt) return jsonResponse({ error: "The logo must be a PNG, JPEG, WebP, GIF or SVG picture" }, 415, origin);
-  const r2Key = `airports/${norm.toLowerCase()}/logo.${fileExt}`;
+  const id = crypto.randomUUID();
   try {
-    const body = await request.arrayBuffer();
-    if (body.byteLength === 0) return jsonResponse({ error: "Empty body" }, 400, origin);
-    if (body.byteLength > 5 * 1024 * 1024) return jsonResponse({ error: "Logo too large (max 5MB)" }, 413, origin);
-    await env.FIDS_ASSETS.put(r2Key, body, { httpMetadata: { contentType: AIRPORT_LOGO_MIME[fileExt] } });
-    const publicUrl = `${R2_PUBLIC_BASE}/${r2Key}?v=${Date.now()}`;
+    // v24227 (review) — a picture of one of the logo kinds, kept with the
+    // type of its kind, never with the type the upload claims (a page type
+    // would let the file be opened as a page). v24251 — the kind is read
+    // from the file itself (takeUpload): PNG, JPEG, WebP, GIF, or an SVG
+    // with nothing in it that runs or fetches; 5 MB at most, as before
+    const got = await takeUpload(request, "logo", { image: 5 * UPLOAD_MB });
+    if (got.error) return jsonResponse({ error: got.error }, got.status, origin);
+    const kind = UPLOAD_KINDS[got.kind];
+    const r2Key = `media-library/${id}.${kind.ext}`;
+    const body = got.bytes;
+    // the library is read first: one that cannot be read is not written over
+    const libRaw = await env.FIDS_USERS.get("media-library");
+    const lib = libRaw ? JSON.parse(libRaw) : { items: [] };
+    if (!lib || typeof lib !== "object" || Array.isArray(lib)) return jsonResponse({ error: "Corrupt library" }, 500, origin);
+    if (!Array.isArray(lib.items)) lib.items = [];
+    await env.FIDS_ASSETS.put(r2Key, body, { httpMetadata: { contentType: kind.served || kind.mime } });
+    const publicUrl = `${R2_PUBLIC_BASE}/${r2Key}`;
+    const at = Date.now();
+    // named as the Display Studio names the logos it puts there
+    const item = { id, type: "image", category: "airport-logo", source: "upload", r2Key, url: publicUrl, mimeType: kind.mime, sizeBytes: body.byteLength, label: `${norm} logo`, uploadedAt: at, uploadedBy: payload.sub || "admin" };
+    lib.items.push(item);
+    lib.updatedAt = at;
+    await env.FIDS_USERS.put("media-library", JSON.stringify(lib));
     const existing = await env.FIDS_USERS.get(`airport:${norm}`);
     let cfg = existing ? JSON.parse(existing) : {};
     const prevLogoSize = cfg.logo && AIRPORT_LOGO_SIZES.includes(cfg.logo.size) ? cfg.logo.size : "";
     cfg.logo = {
       url: publicUrl,
-      r2Key: r2Key,
+      library_id: id,
       position: (cfg.logo && cfg.logo.position) || "left",
       maxHeight: (cfg.logo && cfg.logo.maxHeight) || 64,
-      uploadedAt: Date.now()
+      uploadedAt: at
     };
     // a new picture keeps the size picked for the logo in the band
     if (prevLogoSize) cfg.logo.size = prevLogoSize;
-    cfg.updatedAt = Date.now();
+    cfg.updatedAt = at;
     cfg.updatedBy = payload.sub;
     await env.FIDS_USERS.put(`airport:${norm}`, JSON.stringify(cfg));
-    return jsonResponse({ success: true, logo: cfg.logo, config: isAdmin(payload) ? cfg : withoutNames(cfg) }, 200, origin);
+    // the logo is saved: the old files are cleared after the answer, and one
+    // that cannot be removed now is only left behind, as before
+    const clean = dropAirportLogoFiles(env, norm, libRaw).catch(() => {});
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(clean); else await clean;
+    const admin = isAdmin(payload);
+    return jsonResponse({ success: true, logo: cfg.logo, item: admin ? item : withoutNames(item), library: admin ? lib : withoutNames(lib), config: admin ? cfg : withoutNames(cfg) }, 200, origin);
   } catch (e) {
     return jsonResponse({ error: "Logo upload failed", details: e.message }, 500, origin);
   }
 }
 __name(handleUploadAirportLogo, "handleUploadAirportLogo");
+
+// v24247 — the files the uploads of an airport logo used to keep in the
+// airport's own folder (airports/<code>/logo.<type>, one per type), removed
+// once no airport record, library item or Display Studio design names one.
+// An airport record the store did not give may name one: then all stay.
+async function dropAirportLogoFiles(env, norm, libRaw) {
+  const folder = `airports/${norm.toLowerCase().replace(/[^a-z0-9]/g, "")}/logo.`;
+  let left = Array.from(new Set(Object.values(AIRPORT_LOGO_TYPES))).map((ext) => folder + ext);
+  const named = (raw) => { if (typeof raw === "string" && raw) left = left.filter((k) => raw.indexOf(k) === -1); };
+  named(libRaw);
+  for (const r of await airportRecords(env)) {
+    if (r.failed) return;
+    named(r.cfg ? JSON.stringify(r.cfg) : r.raw);
+  }
+  const studio = [];
+  let cursor;
+  do {
+    const page = await env.FIDS_USERS.list(cursor ? { prefix: "studio:", cursor } : { prefix: "studio:" });
+    for (const k of page.keys) if (/^studio:(doc|live|hist):/.test(k.name)) studio.push(k.name);
+    cursor = page.list_complete === false ? page.cursor : null;
+  } while (cursor);
+  for (const raw of await _bfEach(studio, (k) => env.FIDS_USERS.get(k))) named(raw);
+  for (const k of left) await env.FIDS_ASSETS.delete(k);
+}
+__name(dropAirportLogoFiles, "dropAirportLogoFiles");
 
 async function handleListAirlineOverrides(env, origin, airport) {
   const data = await env.FIDS_USERS.get(`overrides:${normIata(airport)}`);
@@ -2432,18 +3829,19 @@ async function handlePutAirlineOverride(request, env, payload, origin, airport, 
 }
 __name(handlePutAirlineOverride, "handlePutAirlineOverride");
 
+// v24251 — the file says what it is, as every upload (takeUpload): a logo
+// kind, 5 MB at most, as before; kept with the type of its kind, never with
+// the type the upload claims.
 async function handleUploadAirlineLogo(request, env, payload, origin, airport, airline) {
   if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
   const ap = normIata(airport);
   const al = normIata(airline);
-  const ct = request.headers.get("Content-Type") || "";
-  const fileExt = extFromContentType(ct);
-  const r2Key = `airline-overrides/${ap.toLowerCase()}/${al.toLowerCase()}.${fileExt}`;
   try {
-    const body = await request.arrayBuffer();
-    if (body.byteLength === 0) return jsonResponse({ error: "Empty body" }, 400, origin);
-    if (body.byteLength > 5 * 1024 * 1024) return jsonResponse({ error: "Logo too large (max 5MB)" }, 413, origin);
-    await env.FIDS_ASSETS.put(r2Key, body, { httpMetadata: { contentType: ct || `image/${fileExt}` } });
+    const got = await takeUpload(request, "logo", { image: 5 * UPLOAD_MB });
+    if (got.error) return jsonResponse({ error: got.error }, got.status, origin);
+    const kind = UPLOAD_KINDS[got.kind];
+    const r2Key = `airline-overrides/${ap.toLowerCase()}/${al.toLowerCase()}.${kind.ext}`;
+    await env.FIDS_ASSETS.put(r2Key, got.bytes, { httpMetadata: { contentType: kind.served || kind.mime } });
     const publicUrl = `${R2_PUBLIC_BASE}/${r2Key}?v=${Date.now()}`;
     const existing = await env.FIDS_USERS.get(`overrides:${ap}`);
     let overrides = existing ? JSON.parse(existing) : {};
@@ -15722,6 +17120,13 @@ var fids_proxy_default = {
         const ms = path.match(/^\/api\/screens\/([A-Za-z0-9]+)$/);
         if (ms && request.method === "GET") return handleGetScreen(env, origin, ms[1].toUpperCase());
       }
+      // v24237 — the published Studio design a TV plays, with no credentials
+      // (studio/player.html?screen=...). Only what was published: a working
+      // copy and the earlier versions stay below the gate.
+      {
+        const ml = path.match(/^\/api\/studio\/live\/([A-Za-z0-9]{3,4})\/([A-Za-z0-9_-]{3,64})$/);
+        if (ml && request.method === "GET") return studioSafe(origin, () => handleStudioLive(env, origin, ml[1], ml[2], url.searchParams.get("have")));
+      }
     }
 
     // ⚠️ THIS GATE IS OPT-IN, NOT DEFAULT-DENY. It only protects paths under
@@ -15781,7 +17186,7 @@ var fids_proxy_default = {
       if (path === "/api/bulk-font/undo" && request.method === "POST") return handleUndoBulkFont(request, env, payload, origin);
 
       const apLogoMatch = path.match(/^\/api\/airport-config\/([A-Za-z0-9]+)\/logo$/);
-      if (apLogoMatch && request.method === "POST") return handleUploadAirportLogo(request, env, payload, origin, apLogoMatch[1]);
+      if (apLogoMatch && request.method === "POST") return handleUploadAirportLogo(request, env, payload, origin, apLogoMatch[1], ctx);
       const ovMatch = path.match(/^\/api\/airline-override\/([A-Za-z0-9]+)\/([A-Za-z0-9]+)$/);
       if (ovMatch && request.method === "PUT") return handlePutAirlineOverride(request, env, payload, origin, ovMatch[1], ovMatch[2]);
       if (ovMatch && request.method === "DELETE") return handleDeleteAirlineOverride(env, payload, origin, ovMatch[1], ovMatch[2]);
@@ -15831,6 +17236,19 @@ var fids_proxy_default = {
         if (ms2 && request.method === "DELETE") {
           return handleDeleteScreen(env, payload, origin, ms2[1].toUpperCase());
         }
+      }
+      // v24237 — the Studio designs of an airport (handleStudioSave and the
+      // rest, above): anyone signed in looks; an Admin, or a Manager of the
+      // airport, changes
+      {
+        const sl = path.match(/^\/api\/studio\/designs\/([A-Za-z0-9]{3,4})$/);
+        if (sl && request.method === "GET") return studioSafe(origin, () => handleStudioList(env, payload, origin, sl[1]));
+        const sd = path.match(/^\/api\/studio\/designs\/([A-Za-z0-9]{3,4})\/([A-Za-z0-9_-]{3,64})(\/publish|\/rollback)?$/);
+        if (sd && !sd[3] && request.method === "GET") return studioSafe(origin, () => handleStudioGet(env, payload, origin, sd[1], sd[2]));
+        if (sd && !sd[3] && request.method === "PUT") return studioSafe(origin, () => handleStudioSave(request, env, payload, origin, sd[1], sd[2]));
+        if (sd && !sd[3] && request.method === "DELETE") return studioSafe(origin, () => handleStudioDelete(env, payload, origin, sd[1], sd[2]));
+        if (sd && sd[3] === "/publish" && request.method === "POST") return studioSafe(origin, () => handleStudioPublish(request, env, payload, origin, sd[1], sd[2]));
+        if (sd && sd[3] === "/rollback" && request.method === "POST") return studioSafe(origin, () => handleStudioRollback(request, env, payload, origin, sd[1], sd[2]));
       }
       if (path === "/api/media-assignments" && request.method === "PUT") {
         return handlePutMediaAssignments(request, env, payload, origin);

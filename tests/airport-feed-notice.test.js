@@ -447,7 +447,7 @@ test('the notice wears the styles the feed notice already had: no new colour, ea
   assert.match(block, /html body \.ffn-foot-clock:has\(\.ffn-notice\) \{\n  margin-left: auto;\n\}/);
   assert.match(block, /html body \.ffn-foot:has\(\.ffn-notice\) > \.ffn-foot-name \{\n  display: none;\n\}/);
   // And the empty gate marks the row, the name and the clock column with those classes.
-  assert.match(CORE, /<div class="ffn-foot" style="display:flex;[^"]*">\s*<div class="ffn-foot-name">\s*<div [^>]*>\$\{apName\}<\/div>\s*<\/div>\s*<div class="ffn-foot-clock" style="text-align:right;">\s*<div id="dedicatedEmptyTime"/);
+  assert.match(CORE, /<div class="ffn-foot" style="display:flex;[^"]*">\s*<div class="ffn-foot-name">\s*<div class="gate-ap-name" [^>]*>\$\{apNameHtml\}<\/div>\s*<\/div>\s*<div class="ffn-foot-clock" style="text-align:right;">\s*<div id="dedicatedEmptyTime"/);
   assert.ok(CSS.length - end > 1000, 'nothing was appended at the end of the file');
 });
 

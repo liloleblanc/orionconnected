@@ -38,7 +38,11 @@ const PASSENGER_PAGES = [
   // signed in) uses its Show only filters and Find a Flight from the menu
   // bar, so its words are checked like a page's; the staff parts carry
   // data-operator
-  'fids-current/menu.html'
+  'fids-current/menu.html',
+  // v24248 — the screen picker: the homepage's Open the live boards lands
+  // here, so a visitor reads it; its words are the store's, the staff parts
+  // (the LIVE and DEMO badges, the signed-in line) carry data-operator
+  'fids-current/picker.html'
 ];
 
 // Scripts whose strings reach a passenger screen. Checked by every check.
@@ -66,7 +70,6 @@ const PASSENGER_SCRIPTS = [
   'fids-current/js/feed-router.js',
   'fids-current/js/gids-layout.js',
   'fids-current/js/gids-mobile-nav.js',
-  'fids-current/js/template-renderer.js',
   'fids-current/js/studio-render.js',
   'fids-current/js/studio-data.js',
   'fids-current/js/studio-player.js',
@@ -126,18 +129,12 @@ const NON_PASSENGER = {
   'fids-current/js/ui-options.js': 'operator: operator display options',
   'fids-current/js/local-media.js': 'operator: media library',
   'fids-current/js/media-adjust.js': 'operator: media adjustment panel',
-  'fids-current/js/media-base.js': 'operator: media library',
-  'fids-current/js/screen-capture.js': 'operator: screen capture tool',
   'fids-current/js/studio-schema.js': 'operator: the Studio document schema and editor labels',
-  // loaded only by the Studio editor (studio/index.html) and the board
-  // designer (designer.html), operator pages
+  // loaded only by the Studio editor (studio/index.html), an operator page
   'fids-current/js/studio.js': 'operator: the Studio editor',
-  'fids-current/js/studio-compat.js': 'operator: the Studio editor',
-  'fids-current/js/designer.js': 'operator: the board designer',
   'fids-current/css/studio.css': 'operator: the Studio editor',
   'fids-current/css/studio-pilot.css': 'operator: the Studio editor',
   'fids-current/css/studio-sections.css': 'operator: the Studio editor',
-  'fids-current/css/designer.css': 'operator: the board designer',
   '/mapcdn/leaflet.js': 'code: map library (vendor)',
   '/mapcdn/leaflet-arc.js': 'code: map library (vendor)'
 };
@@ -198,10 +195,7 @@ const NONTEXT_TABLES = [
   { file: 'fids-current/js/earth-places.js', name: 'NAME_FR', reason: 'data: French city names, of the places CITY_FR does not name (city names are decision D2)' },
   { file: 'fids-current/js/fids-core.js', name: 'SOFITEL_PROPERTY_NAME_FR', reason: 'brand: Sofitel property names in French' },
   { file: 'fids-current/js/fids-core.js', name: '_LOCKUP_LANG_MAP', reason: 'data: which ALL lockup artwork exists per language' },
-  { file: 'fids-current/js/fids-core.js', name: '_allCrop', reason: 'data: lockup artwork crop boxes' },
-  { file: 'fids-current/js/fids-core.js', name: '_ytPlaylistItemsByLang', reason: 'data: video ids per language' },
-  { file: 'fids-current/js/fids-core.js', name: 'AC_VIDEO_PLAYLISTS', reason: 'data: Air Canada playlist ids per language' },
-  { file: 'fids-current/js/fids-core.js', name: 'AC_VIDEO_HARDCODED', reason: 'data: Air Canada video ids per language' }
+  { file: 'fids-current/js/fids-core.js', name: '_allCrop', reason: 'data: lockup artwork crop boxes' }
 ];
 
 // Pages whose own wording waits on an open decision (docs/BOARD-LANGUAGES.md
@@ -234,7 +228,6 @@ const DATA_TABLES = {
     AIRLINE_NAME: 'data: airline names',
     CITY: 'data: city names (decision D2)',
     IATA_AIRCRAFT: 'data: aircraft type names by IATA code',
-    AC_VIDEO_DEST_MAP: 'data: destination names matched against video titles',
     ACCOR_BRAND_NAMES: 'data: Accor brand names',
     BRAND_WORDS: 'data: hotel brand names matched in a hotel\'s name',
     _known: 'data: hotel brand names matched in a hotel\'s name',
@@ -532,9 +525,7 @@ const LANG_POSITION_FUNCTIONS = {
 // Pages a passenger script opens that are not passenger pages, each with its
 // reason (C2). A new one needs a recorded approval, like every exception.
 const NON_PASSENGER_PAGES = {
-  'fids-current/picker.html': 'operator: the airport and screen picker',
   'fids-current/screen.html': 'operator: the pairing screen an unclaimed display shows to its installer',
-  'fids-current/designer.html': 'operator: the board designer',
   'fids-current/studio/index.html': 'operator: the Studio editor',
   'fids-current/assets/asset-library.html': 'operator: the asset library'
 };

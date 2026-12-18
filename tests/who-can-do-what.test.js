@@ -108,7 +108,8 @@ function forge(secret, claims) {
 // ── THE ROUTES ─────────────────────────────────────────────────────────────
 // Changes to the look and the screens of one airport: an Admin, or a Manager
 // of that airport.
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+// v24251 — a real PNG: an upload is kept as what its first bytes say it is
+const PNG = new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
 const AIRPORT_ROUTES = [
   { what: 'the look of YQM', method: 'PUT', path: '/api/airport-config/YQM', body: { logoSize: 'large' }, airport: 'YQM' },
   { what: 'the look of YHZ', method: 'PUT', path: '/api/airport-config/YHZ', body: { logoSize: 'large' }, airport: 'YHZ' },
@@ -346,9 +347,13 @@ test('the logo: a Manager names only a picture of ours, never another airport\'s
   assert.equal((await w.call('PUT', '/api/airport-config/YQM', { logo: { url: PICS + '/media-library/l.png' } }, admin0)).status, 200);
   assert.equal((await w.call('PUT', '/api/airport-config/YQM', { logo: { position: 'left' } }, admin0)).status, 200);
   assert.equal((await w.call('PUT', '/api/airport-config/YQM', { logo: { position: 'left' } }, yqm)).status, 400, 'a Manager sends a picture');
-  // its own file stays
+  // its own file stays: since v24247 an upload is a picture of the media
+  // library (with the airport logos), and the airport has it from there
   assert.equal((await w.call('POST', '/api/airport-config/YQM/logo', PNG, yqm, 'image/png')).status, 200);
-  assert.equal(w.kept('airport:YQM').logo.r2Key, 'airports/yqm/logo.png');
+  const up = w.kept('airport:YQM').logo;
+  assert.equal(up.r2Key, undefined, 'the file is the library item\'s');
+  const item = w.kept('media-library').items.find((i) => i.id === up.library_id);
+  assert.ok(item && item.category === 'airport-logo' && up.url === PICS + '/' + item.r2Key, JSON.stringify(up));
   // deleting an airport's whole settings is refused for every role (v24226):
   // nothing is removed, the record and its files stay
   w.files.set('media-library/pic.png', 'x');
@@ -359,7 +364,7 @@ test('the logo: a Manager names only a picture of ours, never another airport\'s
     assert.equal(r.status, 405, who);
     assert.equal(w.kv.m.get('airport:YQM'), keptYqm, who + ': the record stays');
   }
-  assert.equal(w.files.has('airports/yqm/logo.png'), true);
+  assert.equal(w.files.has(item.r2Key), true);
   assert.equal(w.files.has('media-library/pic.png'), true);
 });
 
@@ -445,20 +450,32 @@ test('the file of the logo: a Manager keeps only this airport\'s own name for it
 test('an uploaded logo is kept as one of five kinds of picture, with the type of its kind', async () => {
   const w = await world();
   const yqm = await w.token('yqm');
-  const up = (type) => w.call('POST', '/api/airport-config/YQM/logo', PNG, yqm, type);
-  for (const type of ['text/html', 'text/html; image/png', 'application/octet-stream', 'image/x-icon', 'image/svg', 'text/xml', 'constructor', 'toString', '__proto__']) {
+  const up = (body, type) => w.call('POST', '/api/airport-config/YQM/logo', body, yqm, type);
+  // v24251 — the kind is read from the file itself: a page is refused, whatever
+  // type it is sent as, and a picture is kept as what it is, whatever type it
+  // is sent as (so never as the page type it may claim)
+  const PAGE = new TextEncoder().encode('<!DOCTYPE html><html><script>alert(1)</script></html>');
+  const TYPES = ['image/png', 'image/svg+xml', 'text/html', 'text/html; image/png', 'application/octet-stream', 'image/x-icon', 'image/svg', 'text/xml', 'constructor', 'toString', '__proto__'];
+  for (const type of TYPES) {
     w.files.clear();
-    assert.equal((await up(type)).status, 415, type);
+    assert.equal((await up(PAGE, type)).status, 415, type);
     assert.equal(w.files.size, 0, type + ': no file kept');
   }
-  const KINDS = { 'image/png': ['png', 'image/png'], 'IMAGE/PNG; charset=binary': ['png', 'image/png'], 'image/jpeg': ['jpg', 'image/jpeg'],
-    'image/webp': ['webp', 'image/webp'], 'image/gif': ['gif', 'image/gif'], 'image/svg+xml': ['svg', 'image/svg+xml'] };
-  for (const [type, [ext, kept]] of Object.entries(KINDS)) {
+  const b = (...p) => new Uint8Array(Buffer.concat(p.map((x) => Buffer.from(x, typeof x === 'string' ? 'latin1' : undefined))));
+  const KINDS = [['png', 'image/png', PNG], ['jpg', 'image/jpeg', b([0xff, 0xd8, 0xff, 0xe0, 0, 0x10], 'JFIF')], ['webp', 'image/webp', b('RIFF', [26, 0, 0, 0], 'WEBPVP8L')],
+    ['gif', 'image/gif', b('GIF89a', [1, 0, 1, 0])], ['svg', 'image/svg+xml', b('<svg xmlns="http://www.w3.org/2000/svg"/>'), 'image/svg+xml; charset=utf-8']];
+  // v24251 — an SVG is stored as UTF-8 (stored), so it is read as it was checked
+  for (const [ext, kept, body, stored] of KINDS) for (const type of TYPES) {
     w.files.clear();
-    const r = await up(type);
+    const r = await up(body, type);
     assert.equal(r.status, 200, type);
-    assert.equal(w.types.get('airports/yqm/logo.' + ext), kept, type);
-    assert.match(w.kept('airport:YQM').logo.url, new RegExp('/airports/yqm/logo\\.' + ext + '\\?v=\\d+$'));
+    // v24247 — a picture of the media library, one file per upload
+    const key = [...w.files.keys()][0];
+    assert.match(key, new RegExp('^media-library/[0-9a-f-]{36}\\.' + ext + '$'), type);
+    assert.equal(w.files.size, 1, type);
+    assert.equal(w.types.get(key), stored || kept, type);
+    assert.ok(w.kept('airport:YQM').logo.url.endsWith('/' + key), type);
+    assert.equal(w.kept('media-library').items.find((i) => i.r2Key === key).mimeType, kept, type);
   }
 });
 

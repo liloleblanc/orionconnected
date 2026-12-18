@@ -110,38 +110,7 @@ html[data-console-theme="dark"] {
   --console-check-tx:    #0f1424;
 }
 
-/* ─── Trigger button ────────────────────────────────────────────────── */
-.menu-trigger {
-  position: fixed;
-  top: 18px; left: 18px;
-  z-index: 8000;
-  background: rgba(15, 20, 36, 0.85);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  color: rgba(255, 255, 255, 0.85);
-  width: 46px; height: 46px;
-  border-radius: 12px;
-  font-size: 18px;
-  cursor: pointer;
-  display: none;
-  align-items: center; justify-content: center;
-  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5),
-              inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  font-family: var(--font-body);
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-}
-.menu-trigger.show { display: flex; }
-.menu-trigger:hover {
-  background: rgba(15, 20, 36, 1);
-  color: #fbbf24;
-  transform: translateY(-1px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6),
-              0 0 0 1px #fbbf24,
-              inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
+/* v24236 — the gear (.menu-trigger, #menuTrigger) is gone from menu.html. */
 
 /* ─── Backdrop ──────────────────────────────────────────────────────── */
 body.sidebar-open::before {
@@ -269,21 +238,6 @@ body:not(.sidebar-open) #fidsBoard {
   50% { opacity: 0.65; transform: scale(0.92); }
 }
 
-.sm-header-badge {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  padding: 4px 9px;
-  border-radius: 4px;
-  border: 1px solid var(--console-border-hi);
-  background: var(--console-surface);
-  color: var(--console-text-3);
-}
-.sm-header-badge.demo { color: var(--console-warning); border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.08); }
-.sm-header-badge.live { color: var(--console-success); border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.08); }
-
 .sm-close-btn {
   background: transparent;
   border: 1px solid var(--console-border);
@@ -327,13 +281,6 @@ body:not(.sidebar-open) #fidsBoard {
   gap: 7px;
 }
 .sm-status > div + div { margin-left: 24px; }
-.sm-status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  display: inline-block;
-  box-shadow: 0 0 8px currentColor;
-}
 .sm-status-val {
   color: var(--console-text);
   font-weight: 600;
@@ -415,29 +362,19 @@ body:not(.sidebar-open) #fidsBoard {
   mask-size: contain;
   opacity: 0.7;
 }
-.sm-tab[data-tab="display"]::before {
-  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7l-2 3v1h8v-1l-2-3h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z'/></svg>");
-          mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7l-2 3v1h8v-1l-2-3h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z'/></svg>");
-}
-.sm-tab[data-tab="search"]::before {
-  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z'/></svg>");
-          mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z'/></svg>");
-}
 .sm-tab[data-tab="customize"]::before {
   -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z'/></svg>");
           mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z'/></svg>");
 }
-.sm-tab[data-tab="design"]::before {
-  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M12 22C6.49 22 2 17.51 2 12S6.49 2 12 2s10 4.04 10 9c0 3.31-2.69 6-6 6h-1.77c-.28 0-.5.22-.5.5 0 .12.05.23.13.33.41.47.64 1.06.64 1.67A2.5 2.5 0 0 1 12 22zm0-18c-4.41 0-8 3.59-8 8s3.59 8 8 8c.28 0 .5-.22.5-.5a.54.54 0 0 0-.14-.35c-.41-.46-.63-1.05-.63-1.65a2.5 2.5 0 0 1 2.5-2.5H16c2.21 0 4-1.79 4-4 0-3.86-3.59-7-8-7z'/><circle cx='6.5' cy='11.5' r='1.5'/><circle cx='9.5' cy='7.5' r='1.5'/><circle cx='14.5' cy='7.5' r='1.5'/><circle cx='17.5' cy='11.5' r='1.5'/></svg>");
-          mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M12 22C6.49 22 2 17.51 2 12S6.49 2 12 2s10 4.04 10 9c0 3.31-2.69 6-6 6h-1.77c-.28 0-.5.22-.5.5 0 .12.05.23.13.33.41.47.64 1.06.64 1.67A2.5 2.5 0 0 1 12 22zm0-18c-4.41 0-8 3.59-8 8s3.59 8 8 8c.28 0 .5-.22.5-.5a.54.54 0 0 0-.14-.35c-.41-.46-.63-1.05-.63-1.65a2.5 2.5 0 0 1 2.5-2.5H16c2.21 0 4-1.79 4-4 0-3.86-3.59-7-8-7z'/><circle cx='6.5' cy='11.5' r='1.5'/><circle cx='9.5' cy='7.5' r='1.5'/><circle cx='14.5' cy='7.5' r='1.5'/><circle cx='17.5' cy='11.5' r='1.5'/></svg>");
-}
-.sm-tab[data-tab="settings"]::before {
-  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M19.43 12.98c.04-.32.07-.64.07-.98 0-.34-.03-.66-.07-.98l2.11-1.65c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.3-.61-.22l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65C14.46 2.18 14.25 2 14 2h-4c-.25 0-.46.18-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1c-.23-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64l2.11 1.65c-.04.32-.07.65-.07.98 0 .33.03.66.07.98l-2.11 1.65c-.19.15-.24.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1c.23.09.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.65zM12 15.5c-1.93 0-3.5-1.57-3.5-3.5s1.57-3.5 3.5-3.5 3.5 1.57 3.5 3.5-1.57 3.5-3.5 3.5z'/></svg>");
-          mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M19.43 12.98c.04-.32.07-.64.07-.98 0-.34-.03-.66-.07-.98l2.11-1.65c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.3-.61-.22l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65C14.46 2.18 14.25 2 14 2h-4c-.25 0-.46.18-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1c-.23-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64l2.11 1.65c-.04.32-.07.65-.07.98 0 .33.03.66.07.98l-2.11 1.65c-.19.15-.24.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1c.23.09.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.65zM12 15.5c-1.93 0-3.5-1.57-3.5-3.5s1.57-3.5 3.5-3.5 3.5 1.57 3.5 3.5-1.57 3.5-3.5 3.5z'/></svg>");
-}
 .sm-tab[data-tab="airport"]::before {
   -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z'/></svg>");
           mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z'/></svg>");
+}
+/* v24250 — the Users link of the rail (People on the settings page) has its
+   own icon; with none it drew a blank square */
+#smUsersMoved::before {
+  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z'/></svg>");
+          mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z'/></svg>");
 }
 .sm-tab[data-tab="media"]::before {
   -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z'/></svg>");
@@ -907,8 +844,8 @@ body:not(.sidebar-open) #fidsBoard {
 .dx-block-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .dx-block-btn.dx-eye-on { color: var(--console-accent); border-color: var(--console-accent-bg); }
 
-/* ── Designer entry card (Customize → Open Template Designer) ───────── */
-.dgn-menu-card {
+/* ── Display Studio card (Customize → Open the Display Studio, v24238) ── */
+.studio-menu-card {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -923,11 +860,11 @@ body:not(.sidebar-open) #fidsBoard {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
   cursor: pointer;
 }
-.dgn-menu-card:hover {
+.studio-menu-card:hover {
   transform: translateY(-1px);
   box-shadow: 0 4px 14px rgba(59, 130, 246, 0.4);
 }
-.dgn-menu-card-icon {
+.studio-menu-card-icon {
   font-size: 22px;
   width: 38px;
   height: 38px;
@@ -938,21 +875,21 @@ body:not(.sidebar-open) #fidsBoard {
   border-radius: 7px;
   flex-shrink: 0;
 }
-.dgn-menu-card-text { flex: 1; min-width: 0; }
-.dgn-menu-card-title {
+.studio-menu-card-text { flex: 1; min-width: 0; }
+.studio-menu-card-title {
   display: block;
   font-weight: 700;
   font-size: 14px;
   letter-spacing: 0.02em;
 }
-.dgn-menu-card-sub {
+.studio-menu-card-sub {
   display: block;
   font-size: 11px;
   color: rgba(255, 255, 255, 0.85);
   margin-top: 2px;
   line-height: 1.4;
 }
-.dgn-menu-card-arrow {
+.studio-menu-card-arrow {
   font-size: 18px;
   color: rgba(255, 255, 255, 0.7);
   flex-shrink: 0;
@@ -1043,43 +980,25 @@ body:not(.sidebar-open) #fidsBoard {
   color: var(--console-text);
 }
 
-/* ─── ONE FONT FOR MANY AIRPORTS (v23985, Airport tab) ──────────────────
-   The tab is drawn in two places: the desktop menu bar's dropdown (#1b2230,
-   turned white with navy ink on a light board by menubar.js) and the mobile
-   console (#overlayMenu, console tokens). Light ink and translucent grounds
-   read on the dark dropdown and survive the light board's ink override; the
-   console gets its own tokens below. */
-.bf-step { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #cbd5e1; margin: 2px 0 5px; }
-.bf-step span { font-weight: 500; opacity: .7; text-transform: none; letter-spacing: 0; }
-.bf-sub { font-size: 11px; line-height: 1.45; color: #9ca3af; }
-.bf-box { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(127,127,127,.12); border: 1px solid rgba(127,127,127,.28); font-size: 12px; line-height: 1.45; color: #e5e7eb; }
-.bf-head { font-size: 13px; font-weight: 700; color: #f8fafc; margin-bottom: 2px; }
-.bf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; max-height: 236px; overflow: auto; padding: 2px; }
-.bf-chip { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; border: 1px solid rgba(127,127,127,.28); font-size: 12px; color: #e5e7eb; cursor: pointer; min-width: 0; }
-.bf-chip input { margin: 0; flex: none; }
-.bf-chip b { letter-spacing: .5px; flex: none; }
-.bf-chip small { font-size: 10px; opacity: .65; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.bf-chip.on { border-color: #f0b429; background: rgba(240,180,41,.12); }
-.bf-rows { max-height: 260px; overflow: auto; margin: 8px 0 4px; border-top: 1px solid rgba(127,127,127,.25); }
-.bf-row { display: grid; grid-template-columns: 50px minmax(0,1fr) 14px minmax(0,1fr); gap: 6px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid rgba(127,127,127,.16); }
-.bf-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bf-row .bf-c { font-weight: 700; letter-spacing: .5px; color: #f0b429; }
-.bf-row .bf-x { opacity: .55; text-align: center; }
-.bf-row.bf-wide { grid-template-columns: 50px minmax(0,1fr); }
-.bf-ok { color: #34d399; }
-.bf-bad { color: #f87171; }
-.bf-warn { color: #fbbf24; }
-.bf-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-/* The secondary button reads its ink from the console tokens, which follow the
-   console's own light/dark setting rather than the dark dropdown it sits in;
-   on the dropdown that ink can be slate on slate. These carry their own. */
-.bf-btn2 { background: rgba(127,127,127,.16); color: #e5e7eb; border-color: rgba(127,127,127,.42); }
-.bf-btn2:hover { background: rgba(127,127,127,.28); color: #fff; }
-#overlayMenu .bf-btn2 { background: var(--console-surface); color: var(--console-text); border-color: var(--console-border-hi); }
-#overlayMenu .bf-step { color: var(--console-text-2); }
-#overlayMenu .bf-sub { color: var(--console-text-3); }
-#overlayMenu .bf-box, #overlayMenu .bf-chip { color: var(--console-text); }
-#overlayMenu .bf-head { color: var(--console-text); }
+/* v24250 — the styles of One font for many airports (.bf-*) are gone with
+   the panel: the settings page has it (Look, Font). */
+
+/* v24250 — THE LINES THAT SAY WHERE A PART WENT (.sm-moved, menu.html), and
+   the note under Airline Logo Overrides. They are drawn in two places, like
+   the panel above was: the dropdowns of the desktop menu bar (#1b2230,
+   turned white with navy ink on a light board by menubar.js) and the console
+   at 700 px and under (#overlayMenu, light by day and dark by night). Grey
+   and amber read on the dark dropdown; in the console they take its tokens,
+   or the light console showed grey on white at about 2:1 and amber at under
+   2:1. */
+.sm-moved { color: #9ca3af; }
+.sm-moved a { color: #f0b429; }
+#overlayMenu .sm-moved { color: var(--console-text-3); }
+#overlayMenu .sm-moved a { color: var(--console-accent-tx); }
+/* The airport code under Current Airport (Airport tab) was white in the
+   console too, where the light theme drew it white on white. */
+#acAirportCode { color: #fff; }
+#overlayMenu #acAirportCode { color: var(--console-text); }
 
 /* ─── v24200 — THE MENU IS FOR SIGNED-IN STAFF; A VISITOR MOVES AROUND ─────
    fids-core.js puts html.fids-signed-in on the page while a valid, unexpired
@@ -1090,11 +1009,11 @@ body:not(.sidebar-open) #fidsBoard {
    Filters (Board). What a visitor may use carries the one class mbar-visitor
    (menubar.js marks the bar, menu.html the two sections); every other child
    of the bar, of a dropdown, of a section and of its row of buttons is not
-   drawn: Operations, Options, Customize, Airport, Media and Users, the
-   airport button, Background and Font, the airport search, the languages,
-   the view mode, the orientation, Copy Screen URL, the FIDS/GIDS/BIDS pills
-   and the second gate list (each repeats a visitor control), and the status
-   on the right. The visitor bar is for a screen over 700 px wide (its
+   drawn: Operations, Options, Customize, Airport, Media and the Users link,
+   the airport button, the airport search, the languages, the view mode, the
+   orientation, Copy Screen URL, and the status on the right. (v24250: the
+   Background and Font of Display, the FIDS/GIDS/BIDS pills and the second
+   gate list are gone from the menu.) The visitor bar is for a screen over 700 px wide (its
    sections are built at any width, so a window made wider has all of it):
    at 700 px and under, a signed-out page draws no bar and no hot zone, as
    before.
@@ -1108,7 +1027,6 @@ body:not(.sidebar-open) #fidsBoard {
 html:not(.fids-signed-in) body .ap-panel,
 html:not(.fids-signed-in) body #apPanel,
 html:not(.fids-signed-in) body #overlayMenu,
-html:not(.fids-signed-in) body #menuTrigger,
 html:not(.fids-signed-in) body #overridePanel,
 html:not(.fids-signed-in) body #testFlightModal,
 html:not(.fids-signed-in) body #mlPickerModal,

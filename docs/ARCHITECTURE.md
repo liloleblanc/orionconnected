@@ -41,7 +41,9 @@ Display browser
   companion app.
 - `picker.html` selects FIDS, GIDS, or BIDS.
 - `fids.html`, `gids.html`, and `bids.html` load the shared display engine.
-- `designer.html` is the template designer opened by the capture workflow.
+- `studio/index.html` is the Display Studio, the one designer; `studio/player.html`
+  plays a published design on a TV. The Template Designer (`designer.html`) was
+  retired in v24238 and `/designer` redirects to the Studio (`worker-entry.js`).
 - `menu.html` is the shared operator menu markup.
 - `rotate.html` keeps unattended streaming displays rotating without cutting
   media mid-playback.

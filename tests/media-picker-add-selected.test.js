@@ -116,6 +116,7 @@ function harness(dom, state) {
     function _assignTouched() {}   // v24223 — marks the lists unsaved
     ${liftFn('_pickerFlash')}
     ${liftFn('_pickerClearFlash')}
+    ${liftFn('_pickerAddSelectedFooter')}
     ${liftWindow('mediaPickerClose')}
     ${liftWindow('mediaPickerConfirm')}
     // In the browser these are globals, so mediaPickerConfirm can call

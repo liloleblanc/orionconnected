@@ -81,13 +81,14 @@ function SESSION() {
     optional(/var FIDS_SIGNED_OUT_KEY = '[^']+';/),
     optional(/var FIDS_FLIGHT_KEEP_MS = [^;]+;/),
     optional(/var FIDS_ACCOUNT_CHECK_MS = [^;]+;/), optional(/var FIDS_ACCOUNT_WAIT_MS = [^;]+;/),
+    optional(/var FIDS_DN_LOOKS = \[[^\]]*\];/), optional(/var FIDS_DN_TIME = .*;/),
     optional(/var _fidsAccount = null;/), optional(/var _fidsAccountBusy = false;/), optional(/var _fidsAccountAt = 0;/),
     'var _fidsSignedInWas = null;',
     ...['_fidsTokenExpired', '_fidsTokenPayload', '_fidsSignedOutIat', '_fidsTokenEndedBy', '_fidsTokenSession', '_fidsAirportList',
       'fidsSession', 'fidsSignedIn', 'fidsSignedInRole', 'fidsSignedInAirports', 'fidsCanEdit', 'fidsCanChangeAirport',
       '_fidsAccountFor', '_fidsAccountCheck', '_fidsTokenDead', '_fidsPruneDeadTokens',
       'fidsSignOut', '_fidsSignedInSync', '_fidsSignedInRepaint', '_fidsSignedKeys', 'fidsDeviceMark', 'fidsDeviceUnmark',
-      'fidsDeviceApplies', 'fidsDeviceValue', 'fidsDeviceLook', 'fidsDayNight', 'fidsFlightExpiry', 'fidsEndOfDay']
+      'fidsDeviceApplies', 'fidsDeviceValue', 'fidsDeviceLook', '_fidsDayNightOf', 'fidsDayNight', 'fidsFlightExpiry', 'fidsEndOfDay']
       .filter((n) => defines(CORE, n)).map((n) => lift(CORE, n, 'fids-core.js'))
   ].join('\n');
   return SESSION_;
@@ -229,7 +230,7 @@ function menuBarMarkup(dom) {
   dom.make('button', 'testFlightBtn', '', stw);
   dom.make('button', 'overrideBtn', '', stw);
   dom.make('button', 'btnAirport', 'btn', ctrl);
-  dom.make('div', 'ctrlBgGroup', 'ctrl-bg-group', ctrl);
+  // v24250 — no Background squares in the bar of the board any more
   dom.make('div', 'apPanel', 'ap-panel hidden');
   return ctrl;
 }
@@ -275,7 +276,8 @@ test('menu.css draws no part of the menu on a page that is not signed in, but th
   const at = MENU_CSS.indexOf('html:not(.fids-signed-in) body .ap-panel');
   assert.ok(at >= 0, 'the gate rule exists');
   const rule = MENU_CSS.slice(at, MENU_CSS.indexOf('}', at) + 1);
-  for (const sel of ['.ap-panel', '#apPanel', '#overlayMenu', '#menuTrigger', '#overridePanel', '#testFlightModal', '#mlPickerModal', '#fmpModal', '#mediaAdjustOverlay', '#customBgManager', '#customBgBackdrop']) {
+  // v24236 — #menuTrigger is gone from menu.html (tests/q12-leftovers-and-fonts.test.js)
+  for (const sel of ['.ap-panel', '#apPanel', '#overlayMenu', '#overridePanel', '#testFlightModal', '#mlPickerModal', '#fmpModal', '#mediaAdjustOverlay', '#customBgManager', '#customBgBackdrop']) {
     assert.ok(rule.includes('html:not(.fids-signed-in) body ' + sel + ',') || rule.includes('html:not(.fids-signed-in) body ' + sel + ' {'), sel + ' is gated');
   }
   // v24200 (visitors): of the bar, everything not marked mbar-visitor, at every level a visitor control sits
@@ -470,7 +472,8 @@ test('an override kept in this browser before v24230 applies nowhere, its typed 
 // ═══ the admin tabs and the Customize sections ══════════════════════════════
 
 test('the admin tabs follow the token role, not a role anyone can type', () => {
-  const ids = ['smTabAirport', 'smTabMedia', 'smTabUsers', 'smSectionAdmin'];
+  // v24250 — the Users tab is a link to People on the settings page (smUsersMoved)
+  const ids = ['smTabAirport', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'];
   const run = (local, session) => {
     const p = page({ local, session });
     ids.forEach((id) => { const e = p.dom.make('button', id); e.style.display = ''; });
@@ -583,20 +586,26 @@ test('on a signed-out screen the airport look is the look, and browser settings 
   assert.equal(p.ctx.FIDS_CUSTOMIZE.load('YQM'), null, 'signed out: the device copy does not layer over the airport');
   p.ctx.localStorage.setItem('fids_token', ADMIN);
   assert.equal(p.ctx.FIDS_CUSTOMIZE.load('YQM').theme, 'custom', 'signed in: it does');
-  // the ticker text and the gate blocks, saved before v24200 (no signature)
+  // the gate blocks, saved before v24200 (no signature). v24234: and a ticker
+  // text typed here is shown nowhere, signed for or not: the messages of the
+  // scrolling bar are the airport's, picked on the settings page
+  // (tests/airport-ticker-night.test.js)
   p = page({ local: { fids_ticker_custom: 'Free upgrades at the desk', fids_gids_blocks: JSON.stringify({ order: ['map', 'media', 'aircraft'], enabled: { aircraft: false, media: true, map: true } }) } });
-  p.ctx.updateTicker = function () {};
+  const drawn = [];
+  const draw = function () { drawn.push('standard'); };
+  p.ctx.updateTicker = draw;
   p.run(UIOPT); p.run(LAYOUT);
-  assert.equal(p.ctx.UIOptions.ticker.get(), '', 'a ticker text nobody signed for is not shown');
+  assert.equal(p.ctx.updateTicker, draw, 'the ticker is not wrapped with typed words');
+  assert.equal(p.ctx.UIOptions.ticker, undefined, 'there is no ticker text to get or set');
   assert.deepEqual(Array.from(p.ctx.GIDSBlocks.get().order), ['aircraft', 'media', 'map'], 'nor a gate layout');
-  p.ctx.UIOptions.ticker.set('Changed by a visitor');
-  assert.equal(p.ctx.localStorage.getItem('fids_ticker_custom'), 'Free upgrades at the desk', 'a visitor cannot set one');
   // staff save one: it is signed for, and stays on this screen once signed out
   p.ctx.localStorage.setItem('fids_token', OPERATOR);
-  p.ctx.UIOptions.ticker.set('Boarding by zone today');
   p.ctx.GIDSBlocks.set({ order: ['map', 'media', 'aircraft'], enabled: { aircraft: true, media: true, map: true } });
+  p.ctx.localStorage.setItem('fids_signed_in_keys', JSON.stringify({ fids_ticker_custom: 1, fids_gids_blocks: 1 }));
   p.ctx.localStorage.removeItem('fids_token');
-  assert.equal(p.ctx.UIOptions.ticker.get(), 'Boarding by zone today');
+  p.ctx.UIOptions.applyTicker();
+  assert.deepEqual(drawn, ['standard'], 'drawn again from the airport record, the typed words left where they were kept');
+  assert.equal(p.ctx.localStorage.getItem('fids_ticker_custom'), 'Free upgrades at the desk', 'nothing a browser holds is removed');
   assert.deepEqual(Array.from(p.ctx.GIDSBlocks.get().order), ['map', 'media', 'aircraft'], 'a layout staff saved stays');
 });
 
@@ -606,8 +615,6 @@ test('on a signed-out screen the airport look is the look, and browser settings 
 
 const HOST = fs.readFileSync(path.join(JS, 'host-airport.js'), 'utf8');
 const AUTH = fs.readFileSync(path.join(JS, 'auth.js'), 'utf8');
-const TPL = fs.readFileSync(path.join(JS, 'template-renderer.js'), 'utf8');
-const DESIGNER = fs.readFileSync(path.join(JS, 'designer.js'), 'utf8');
 const BOARD = (f) => fs.readFileSync(path.resolve(JS, '..', f), 'utf8');
 
 // F1 — a session the worker no longer accepts can be replaced.
@@ -659,38 +666,42 @@ test('a 401 saying the token itself is no good ends the session; any other 401 l
   assert.equal(r.shown, 0);
 });
 
-// F2 — the Day and night schedule.
-test('a Day and night schedule an editor saved still switches the theme on the signed-out screen', () => {
-  const dn = { enabled: true, day: 'mist', night: 'tus-teal-deep', dayStart: '00:00', nightStart: '00:00' };   // always night
-  const p = page({ local: { fids_token: OPERATOR } });
-  p.ctx.AP = {};
-  p.run(['_fidsDayNightPeriod', '_fidsDayNightTheme'].map((n) => lift(CORE, n, 'fids-core.js')).join('\n'));
-  // Customize: the form carries the schedule; an editor saves
-  const saved = {};
-  Object.assign(p.ctx, {
-    _cuStorageKey: () => 'fids_customize_YQM', _cuReadForm: () => ({ theme: 'tus-teal', dayNight: dn }),
-    _cuSave: (pr) => { p.ctx.localStorage.setItem('fids_customize_YQM', JSON.stringify(pr)); saved.prefs = pr; },
-    _acCurrentCode: () => 'YQM', _cuCloudPush: () => {}, _cuChangedFields: () => ({}), _cuPaintVisitorNote: () => {}
-  });
-  p.run(lift(MENU, '_acGetToken', 'menu.js') + '\nvar _cuThemeExplicitDefault = false, _cuFontExplicitDefault = false;\n'
-    + lift(MENU, 'cuApplyAndSave', 'menu.js') + '\n' + (defines(MENU, '_cuSaveDayNight') ? lift(MENU, '_cuSaveDayNight', 'menu.js') : ''));
-  p.ctx.cuApplyAndSave();
-  assert.deepEqual(saved.prefs.dayNight, dn, 'the Customize copy holds it');
-  p.ctx.localStorage.removeItem('fids_token');   // staff sign out
-  assert.equal(p.ctx.fidsSignedIn(), false);
-  assert.equal(typeof p.ctx.fidsDayNight, 'function', 'one reader of the schedule (fidsDayNight)');
-  assert.equal(p.ctx._fidsDayNightTheme(p.ctx.fidsDayNight('YQM'), 'YQM'), 'tus-teal-deep', 'the board still switches to the night theme');
+// F2 — the Day and night schedule. v24234: it is the airport record (dayNight,
+// chosen on the settings page) on every screen, signed in or out; a schedule
+// a browser holds (the Customize copy, fids_daynight_IATA) switches nothing.
+test('the Day and night schedule is the airport record on every screen, and no browser copy switches one', () => {
+  const dn = { enabled: true, day: 'mist', night: 'tus-teal-deep', dayStart: '07:00', nightStart: '19:00' };
+  const held = { enabled: true, day: 'tus-teal', night: 'tus-teal', dayStart: '00:00', nightStart: '00:01' };
+  for (const tok of [OPERATOR, ADMIN, null]) {
+    const local = { fids_customize_YQM: JSON.stringify({ dayNight: held }), fids_daynight_YQM: JSON.stringify(held), fids_signed_in_keys: JSON.stringify({ fids_daynight_YQM: 1 }) };
+    if (tok) local.fids_token = tok;
+    const p = page({ local });
+    assert.equal(p.ctx.fidsDayNight('YQM'), null, String(tok) + ': a schedule a browser holds is followed nowhere');
+    p.ctx._airportConfigCache = { YQM: { dayNight: dn } };
+    assert.deepEqual(JSON.parse(JSON.stringify(p.ctx.fidsDayNight('YQM'))), dn, String(tok) + ': the airport record is');
+    // the board turns it into a look at the time of the airport (America/Moncton)
+    p.ctx.AP = { YQM: { tz: 'America/Moncton' } };
+    p.run(['_fidsDayNightPeriod', '_fidsDayNightTheme'].map((n) => lift(CORE, n, 'fids-core.js')).join('\n'));
+    const RealDate = p.ctx.Date;
+    for (const [iso, look] of [['2026-12-17T03:00:00Z', 'tus-teal-deep'], ['2026-12-17T15:00:00Z', 'mist']]) {
+      const at = Date.parse(iso);
+      p.ctx.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(at); } static now() { return at; } };
+      assert.equal(p.ctx._fidsDayNightTheme(p.ctx.fidsDayNight('YQM'), 'YQM'), look, iso);
+      p.ctx.Date = RealDate;
+    }
+  }
   // the board and the boundary watchdog read it there
   assert.match(CORE, /var _dnT = _fidsDayNightTheme\(fidsDayNight\(iata\), iata\);/);
   assert.match(CORE, /var dn = fidsDayNight\(iata\);/);
-  // one saved before v24200 (the Customize copy only), or by a viewer, waits for an editor
-  const q = page({ local: { fids_customize_YQM: JSON.stringify({ dayNight: dn }) } });
-  assert.equal(q.ctx.fidsDayNight('YQM'), null, 'a schedule nobody signed for is not followed');
-  const v = page({ local: { fids_token: jwt('viewer', 3600) } });
-  v.run('function _acCurrentCode() { return "YQM"; }\n' + lift(MENU, '_cuSaveDayNight', 'menu.js'));
-  v.ctx._cuSaveDayNight('YQM', dn);
-  v.ctx.localStorage.removeItem('fids_token');
-  assert.equal(v.ctx.fidsDayNight('YQM'), null, 'a viewer schedule is not shown to visitors');
+  // Customize no longer reads, keeps or sends a schedule: it shows the airport one
+  assert.equal(defines(MENU, '_cuSaveDayNight'), false);
+  assert.doesNotMatch(lift(MENU, '_cuReadForm', 'menu.js').replace(/\/\/.*$/gm, ''), /dayNight|cuDn/);
+  assert.doesNotMatch(lift(MENU, 'cuApplyAndSave', 'menu.js'), /dayNight/);
+  assert.doesNotMatch(MENU, /localStorage\.setItem\(['"]fids_daynight_/);
+  const html = fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8');
+  assert.doesNotMatch(html, /id="cuDnEnabled"|id="cuDnDay"|id="cuDnNight"|cuDayNightChanged/);
+  assert.match(html, /<div id="cuDnSummary"/);
+  assert.match(html, /href="https:\/\/settings\.orionconnected\.com\/#look" target="_blank" rel="noopener noreferrer"/);
 });
 
 // F3 and F6 — Sign out ends the session in every tab; a dead copy hides nothing.
@@ -794,14 +805,17 @@ test('a viewer account changes nothing visitors see: no Operations, no override,
   assert.equal(p.ctx.fidsDeviceMark('fids_ticker_custom'), false, 'nothing is signed for by a viewer');
   p.ctx.updateTicker = function () {};
   p.run(UIOPT); p.run(LAYOUT);
-  p.ctx.UIOptions.ticker.set('Free upgrades at gate 4');
-  assert.equal(p.ctx.localStorage.getItem('fids_ticker_custom'), null, 'no ticker text either');
+  assert.equal(p.ctx.UIOptions.ticker, undefined, 'no ticker text either (v24234: for anyone; the airport picks its messages)');
+  assert.equal(p.ctx.localStorage.getItem('fids_ticker_custom'), null);
   // the menu bar hides Operations from a viewer, and shows it to an operator
   const bar = (tok) => { const q = menuBarPage({ fids_token: tok }); return titleOf(q.dom, 'Operations').parentNode.style.display; };
   assert.equal(bar(VIEWER), 'none');
   assert.equal(bar(OPERATOR), '');
-  // the ticker section of Customize is an editor section
-  assert.match(fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8'), /<div class="sm-label" data-sec="display-opts">Ticker Message/);
+  // the ticker section of Customize is an editor section (v24234: it shows the
+  // messages of the airport and links the settings page; nothing to type)
+  const menuHtml = fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8');
+  assert.match(menuHtml, /<div class="sm-label" data-sec="display-opts">Ticker Messages/);
+  assert.doesNotMatch(menuHtml, /id="cuTickerText"|cuSaveTicker|cuResetTicker|<textarea[^>]*cuTicker/);
 });
 
 test('an operator look is not sent to the airport (the worker refuses it) and the panel says where it shows', () => {
@@ -934,39 +948,15 @@ test('a new role or new airports while signed in leave a folded menu bar folded'
   assert.equal(body.classList.contains('mbar-hidden'), true, 'the bar stays folded');
 });
 
-// F8 — a Designer template replaces the whole board
-test('a Designer template applies on a signed-out board only when an editor saved it', () => {
-  const tpl = { id: 'tpl_x', name: 'Visitor', canvas: { w: 1920, h: 1080 }, components: [{ id: 'c1', type: 'text', x: 0, y: 0, w: 10, h: 10, props: {} }] };
-  const run = (local) => {
-    const p = page({ local: Object.assign({ fids_templates: JSON.stringify({ tpl_x: tpl }), 'fids_template_assigned:gids': 'tpl_x' }, local) });
-    const applied = [];
-    p.ctx.whichDisplay = () => 'gids';
-    p.ctx.apply = (t) => applied.push(t.id);
-    p.run((defines(TPL, '_kept') ? lift(TPL, '_kept', 'template-renderer.js') + '\n' : '') + lift(TPL, 'load', 'template-renderer.js'));
-    p.ctx.load();
-    return applied;
-  };
-  assert.deepEqual(run({}), [], 'an assignment nobody signed for (a visitor at designer.html) does not replace the board');
-  assert.deepEqual(run({ fids_signed_in_keys: JSON.stringify({ fids_templates: 1, 'fids_template_assigned:gids': 1 }) }), ['tpl_x'], 'one an editor saved does');
-  // the Designer saves for a signed-in editor only, and signs for what it
-  // writes. designer.html does not load fids-core.js: a page of its own.
-  const dctx = { localStorage: store({}), sessionStorage: store({}), JSON, Date, Number, Array, Object, String, Error,
-    atob: (x) => Buffer.from(x, 'base64').toString('binary') };
-  dctx.window = dctx;
-  vm.createContext(dctx);
-  vm.runInContext(['_dgnSessionRole', '_dgnCanEdit', '_dgnSignKeys'].filter((n) => defines(DESIGNER, n)).map((n) => lift(DESIGNER, n, 'designer.js')).join('\n'), dctx);
-  assert.equal(typeof dctx._dgnCanEdit, 'function', 'designer.js checks the session');
-  assert.equal(dctx._dgnCanEdit(), false, 'signed out');
-  dctx.localStorage.setItem('fids_token', jwt('viewer', 3600));
-  assert.equal(dctx._dgnCanEdit(), false, 'a viewer');
-  dctx.localStorage.setItem('fids_token', OPERATOR);
-  assert.equal(dctx._dgnCanEdit(), true, 'an operator');
-  dctx.localStorage.setItem('fids_signed_out_iat', String(Math.floor(Date.now() / 1000)));
-  assert.equal(dctx._dgnCanEdit(), false, 'not after a Sign out');
-  dctx._dgnSignKeys(['fids_templates'], true);
-  assert.ok(JSON.parse(dctx.localStorage.getItem('fids_signed_in_keys')).fids_templates, 'signed for');
-  for (const fn of ['saveTemplate', 'duplicateTemplate']) {
-    assert.match(lift(DESIGNER, fn, 'designer.js'), /\{\s*if \(!_dgnCanEdit\(\)\) \{ toast\(_DGN_SIGN_IN\); return; \}/, fn + ' refuses anyone else');
+// F8 — a Designer template replaced the whole board. v24238: the Template
+// Designer is retired, and no board reads a template kept in a browser any
+// more, signed for or not (tests/retire-template-designer.test.js).
+test('a Designer template kept in a browser replaces no board, signed for or not', () => {
+  for (const f of ['fids.html', 'gids.html', 'bids.html', 'traffic.html']) {
+    assert.doesNotMatch(BOARD(f), /template-renderer|screen-capture|designer\.js/, f);
+  }
+  for (const f of fs.readdirSync(JS).filter((n) => n.endsWith('.js'))) {
+    assert.doesNotMatch(fs.readFileSync(path.join(JS, f), 'utf8'), /['"]fids_template_assigned|['"]fids_templates['"]/, f);
   }
 });
 
@@ -999,7 +989,7 @@ test('Customize says what visitors do not get, and an admin publishes the look k
   ['cuVisitorNote', 'cuVisitorNoteText'].forEach(el); p.dom.make('button', 'cuPublishLookBtn');
   Object.assign(p.ctx, { _acCurrentCode: () => 'YQM', _cuSyncNote: (k) => notes.push(k), _cuCloudPush: (c, prefs) => pushed.push(prefs),
     _cuLoad: () => JSON.parse(p.ctx.localStorage.getItem('fids_customize_YQM') || '{}') });
-  p.run(['_acGetToken', '_menuIsAdmin', '_menuMayPublish', '_cuDeviceKeys', '_cuVisitorDiff', '_cuPaintVisitorNote', 'cuPublishLook']
+  p.run(['_acGetToken', '_menuIsAdmin', '_menuMayPublish', '_cuFontOffered', '_cuDeviceKeys', '_cuVisitorDiff', '_cuPaintVisitorNote', 'cuPublishLook']
     .filter((n) => defines(MENU, n)).map((n) => lift(MENU, n, 'menu.js')).join('\n') + '\nvar _CU_VISITOR_LOOK = ' + JSON.stringify(['theme', 'customColors', 'font']) + ';');
   assert.equal(typeof p.ctx._cuVisitorDiff, 'function', 'menu.js compares what this screen shows with what visitors get');
   // the ticker was signed for; the gate blocks were not
@@ -1176,6 +1166,8 @@ function barControls(p) {
   const calling = (fn) => { for (const n of p.dom.html.walk()) if (n.getAttribute('onclick') === fn) return n; return assert.fail(fn + ' is on the page'); };
   const display = title('Display').parentNode;
   const options = title('Options').parentNode;
+  // (a RegExp for words with markup in them: this page keeps the text of each element alone)
+  const inside = (root, sel, text) => { const e = root.querySelectorAll(sel).find((x) => (text instanceof RegExp ? text.test(x.textContent) : x.textContent === text)); assert.ok(e, sel + ' ' + text); return e; };
   return {
     visitor: {
       'the bar': d.querySelector('.ctrl'), 'its hot zone': id('mbarHotzone'),
@@ -1189,14 +1181,19 @@ function barControls(p) {
     },
     staff: {
       'Operations': title('Operations'), 'Options': title('Options'), 'Customize': title('Customize'), 'Airport': title('Airport'),
-      'Media': title('Media'), 'Users': title('Users'),
+      // v24250 — Users is a link to People on the settings page, not a dropdown
+      'Media': title('Media'), 'the Users link': id('mbarUsersMoved'),
       'the Airport button': id('btnAirport'), 'the airport panel': id('apPanel'), 'its airport search': id('apSelInput'),
-      'the Background label': named('.mbar-sec', 'Background'), 'Background': id('ctrlBgGroup'), 'the Font label': named('.mbar-sec', 'Font'),
-      'Font': display.querySelector('select.mbar-theme'), 'the theme list': options.querySelector('select.mbar-theme'),
+      // v24250 — the Background squares, the Font list of Display and the Quick
+      // theme of Options are gone: one staff line each says where they are
+      'the line in Display': inside(display, '.mbar-moved', 'Font and background: Customize (Managers and Admins).'),
+      'the line in Options': inside(options, '.mbar-moved', 'Theme: Customize.'), 'the Customize link of Options': inside(options, '#mbarCustomize', 'Customize'),
       'Add flight': id('testFlightBtn'), 'Override': id('overrideBtn'),
       'Refresh live data': named('.mbar-link', 'Refresh live data'), 'Sign out': named('.mbar-link', 'Sign out'),
-      'the airport search of Board': id('menuApInput'), 'the FIDS pill': id('smDisplay_main'), 'the GIDS pill': id('smDisplay_gate'),
-      'the BIDS pill': id('smDisplay_baggage'), 'Languages': id('smLangPills'), 'the second gate list': id('menuSubScreen'),
+      // v24250 — the display-type pills and the second gate list of Board are
+      // gone (Display in the bar has them, for everyone): a staff line says so
+      'the airport search of Board': id('menuApInput'), 'the line in Board': inside(id('smTab_display'), 'div', /^Screen type, gate or belt, and Air traffic:/),
+      'Languages': id('smLangPills'),
       'View Mode': id('menuMode_dep'), 'Orientation': id('menuRot_0'), 'Copy Screen URL': id('menuCopyUrlBtn'),
       'the Customize theme': id('cuThemeSelect'),
       'the time of the last update': id('lastUp'), 'the feed': id('apiLabel'), 'the mode badge': id('modeBadge'), 'the live pill': d.querySelector('.live-pill'),
@@ -1274,9 +1271,33 @@ test('a window opened at 700 px or under and made wider has the whole visitor ba
   q.ctx.dispatchEvent({ type: 'resize' });
   q.ctx.dispatchEvent({ type: 'resize' });
   const titles = q.dom.document.querySelectorAll('.mbar-title').map((b) => String(b.innerHTML).split('<')[0]);
-  for (const t of ['Board', 'Search', 'Customize', 'Airport', 'Media', 'Users']) assert.equal(titles.filter((x) => x === t).length, 1, t + ' is in the bar once');
+  for (const t of ['Board', 'Search', 'Customize', 'Airport', 'Media']) assert.equal(titles.filter((x) => x === t).length, 1, t + ' is in the bar once');
+  // v24250 — Users is a link to People on the settings page now, in the bar once, and no dropdown
+  assert.equal(titles.filter((x) => x === 'Users').length, 0, 'no Users dropdown');
+  assert.equal(q.dom.document.querySelectorAll('#mbarUsersMoved').length, 1, 'the Users link is in the bar once');
   titleOf(q.dom, 'Customize').click();
   assert.deepEqual(openTitles(q), ['Customize']);
+});
+
+// v24250 — Quick theme and Custom colours left Options. On a screen of 700 px
+// or less a staff section is not built in the bar, so the plain Customize
+// link of Options is the way to the console there; where Customize is in the
+// bar, the link steps aside.
+test('on a narrow screen staff reach the console from Options, Customize; on a wide one the link steps aside', () => {
+  const q = boardPage({ width: 600, local: { fids_token: ADMIN } });
+  const link = q.dom.document.getElementById('mbarCustomize');
+  assert.ok(link, 'the link is in Options');
+  assert.equal(titleOf(q.dom, 'Customize'), undefined, 'no Customize dropdown at 600 px');
+  assert.notEqual(link.style.display, 'none', 'so the link is shown');
+  const seen = [];
+  q.ctx.openOverlayMenu = () => seen.push('open');
+  q.ctx.smSwitchTab = (t) => seen.push(t);
+  link.click();
+  assert.deepEqual(seen, ['open', 'customize'], 'it opens the console on Customize');
+  q.ctx.innerWidth = 1200;
+  q.ctx.dispatchEvent({ type: 'resize' });
+  assert.ok(titleOf(q.dom, 'Customize'), 'wide: Customize is in the bar');
+  assert.equal(link.style.display, 'none', 'and the link steps aside');
 });
 
 test('signed out on a wide screen, the top edge brings the visitor bar: Display, Search and Board open, no staff dropdown does', () => {
@@ -1294,7 +1315,8 @@ test('signed out on a wide screen, the top edge brings the visitor bar: Display,
   }
   d.querySelector('.ctrl').fire('mouseleave');
   assert.deepEqual(openTitles(p), ['Board'], 'and stays open when the pointer leaves the bar');
-  for (const t of ['Operations', 'Options', 'Customize', 'Airport', 'Media', 'Users']) {
+  // v24250 — Users is a link now, not a dropdown (barControls: never drawn for a visitor)
+  for (const t of ['Operations', 'Options', 'Customize', 'Airport', 'Media']) {
     titleOf(p.dom, t).click();
     assert.deepEqual(openTitles(p), [], t + ' never opens for a visitor');
   }

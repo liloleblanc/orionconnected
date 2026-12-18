@@ -185,12 +185,16 @@ test('the guard reads the visitor words: menu.html is a passenger page, its staf
     const bar = h.slice(at, h.indexOf('<div id="apPanel"', at));
     assert.ok(at > 0 && bar.includes('id="modeBadge"'), f + ' has the whole bar');
     assert.doesNotMatch(bar.slice(0, 40), /data-operator/, f + ': the bar itself is not marked staff-only');
-    for (const id of ['btnAirport', 'testFlightBtn', 'overrideBtn', 'ctrlBgGroup', 'lastUp', 'apiLabel', 'modeBadge']) {
+    for (const id of ['btnAirport', 'testFlightBtn', 'overrideBtn', 'lastUp', 'apiLabel', 'modeBadge']) {
       assert.match(bar, new RegExp('id="' + id + '"[^>]*data-operator|data-operator[^>]*id="' + id + '"'), f + ': ' + id + ' is staff-only');
     }
+    // v24250 — the Background squares are gone from the bar (Customize > Background)
+    assert.doesNotMatch(bar, /id="ctrlBgGroup"/, f + ': no Background squares');
     assert.match(bar, /<div class="live-pill" data-operator>/, f + ': the live pill is staff-only');
   }
-  for (const m of ['id="smTab_customize"', 'id="smTab_airport"', 'id="smTab_media"', 'id="smTab_users"', 'class="sm-header"', 'class="sm-tabs"', 'class="sm-footer"', 'id="menuTrigger"']) {
+  // v24236 — the gear (#menuTrigger) is gone from menu.html (tests/q12-leftovers-and-fonts.test.js)
+  // v24250 — the Users page is a link to People on the settings page (smUsersMoved)
+  for (const m of ['id="smTab_customize"', 'id="smTab_airport"', 'id="smTab_media"', 'id="smUsersMoved"', 'class="sm-header"', 'class="sm-tabs"', 'class="sm-footer"', 'class="sm-status"']) {
     const at = MENU_HTML.indexOf(m);
     assert.ok(at > 0, m);
     const tag = MENU_HTML.slice(MENU_HTML.lastIndexOf('<', at), MENU_HTML.indexOf('>', at));
@@ -251,14 +255,21 @@ test('the menu bar titles and the Screen type label follow the languages of the 
   every.forEach((fn) => fn());
   // the dropdown titles carry a caret (innerHTML); Sign in is a plain word (textContent)
   const titles = () => d.querySelectorAll('.mbar-title').map((b) => String(b.innerHTML || b.textContent).split('<')[0]);
-  assert.deepEqual(titles(), ['Affichage', 'Operations', 'Tableau', 'Recherche', 'Customize', 'Airport', 'Media', 'Users', 'Options', 'Se connecter'],
+  // v24250 — Users is a plain link to People on the settings page, not a dropdown title
+  assert.deepEqual(titles(), ['Affichage', 'Operations', 'Tableau', 'Recherche', 'Customize', 'Airport', 'Media', 'Options', 'Se connecter'],
     'the visitor titles lead in French; staff titles stay English; Sign in ends the bar (v24204)');
+  const users = d.getElementById('mbarUsersMoved');
+  assert.ok(users && String(users.textContent).indexOf('Users') === 0, 'the Users link, in English');
+  assert.ok(!String(users.className).includes('mbar-visitor'), 'a staff part of the bar');
   const signIn = d.querySelector('#mbarSignIn');
   assert.ok(signIn && String(signIn.className).includes('mbar-visitor'), 'Sign in is a visitor part of the bar');
   assert.equal(signIn.getAttribute('lang'), 'fr');
   const sec = d.querySelectorAll('.mbar-sec').map((s) => s.textContent);
   assert.ok(sec.includes('Type d’écran'), 'the Screen type label in French: ' + sec.join(', '));
-  assert.ok(sec.includes('Background') && sec.includes('Font'), 'staff labels stay English');
+  // v24250 — Background and Font left Display; the staff lines that say where they went stay English
+  assert.ok(!sec.includes('Background') && !sec.includes('Font'), 'no Background or Font label in the bar');
+  const moved = d.querySelectorAll('.mbar-moved').map((s) => s.textContent);
+  assert.deepEqual(moved, ['Font and background: Customize (Managers and Admins).', 'Theme: Customize.'], 'staff lines stay English');
   assert.equal(d.querySelector('.mbar-title').getAttribute('lang'), 'fr');
   // the board changes languages (toggleLang, the airport config): painted again
   p.set(['en', 'fr']);

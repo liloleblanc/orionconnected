@@ -199,13 +199,17 @@ test('the nose turns at most 60 degrees a second, as on the gate maps; and the p
   }
 });
 
-test('the menu: a pill and a visitor button only at an airport with a screen, and its own address', () => {
+// v24250 — the staff pill of Board (smDisplay_traffic) is gone with the other
+// display-type pills: it repeated Air traffic in the bar, which everyone has.
+test('the menu: a visitor button only at an airport with a screen, and its own address', () => {
   const MENU_HTML = rd('menu.html');
-  assert.ok(MENU_HTML.includes(`<button class="sm-pill" id="smDisplay_traffic" data-i18n="trafficTitle" data-i18n-one data-i18n-upper style="display:none" onclick="menuChangeDisplay('traffic')"></button>`));
+  assert.ok(!MENU_HTML.includes('id="smDisplay_traffic"'), 'no staff pill: Air traffic in the bar is the one');
+  assert.ok(!/id="smDisplay_(main|gate|baggage)"/.test(MENU_HTML), 'nor the other display-type pills');
   const MENU = rd('js/menu.js');
-  assert.ok(MENU.includes("['main','gate','baggage','traffic'].forEach"));
+  assert.ok(!MENU.includes("['main','gate','baggage','traffic'].forEach"), 'no pills to light');
   assert.ok(MENU.includes("var tHas = !!(window.FIDS_TRAFFIC_AIRPORTS || {})[tAp];"));
-  assert.ok(MENU.includes("['smDisplay_traffic', 'mbarTraffic'].forEach"));
+  assert.ok(MENU.includes("var tBtn = document.getElementById('mbarTraffic');"));
+  assert.ok(MENU.includes("if (tBtn) tBtn.style.display = tHas ? '' : 'none';"));
   assert.ok(MENU.includes("BoardStrings.bs('trafficTitle'"), 'the console label is the store word');
   assert.ok(MENU.includes("var targetMap = { main: 'fids', gate: 'gids', baggage: 'bids', traffic: 'traffic' };"));
   assert.ok(MENU.includes("if (currentPage === 'traffic' && target === 'traffic') {"));

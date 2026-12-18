@@ -132,6 +132,8 @@ function memory() {
   };
 }
 const NASTY = '<img src=x onerror=alert(1)>';
+// v24251 — the server keeps a file as what its first bytes say: a real PNG
+const PNG_BYTES = new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
 const COLOURS = { accent: '#010203', hdr: '#040506', hdrText: '#ffd200', bg: '#002b7f', rowOdd: '#0b3c9b', rowEven: '#1a4fb5', text: '#ffffff' };
 
 async function server(password, more) {
@@ -167,6 +169,7 @@ async function server(password, more) {
   if (more) more(put, person);
 
   const sent = [];
+  const waits = [];   // what the server does after its answer (ctx.waitUntil)
   let fault = null;
   const fetch = async (url, o = {}) => {
     assert.ok(url.startsWith(addresses.API + '/'), 'a request to another address: ' + url);
@@ -176,10 +179,12 @@ async function server(password, more) {
     const f = fault && fault(method, p);
     if (f === 'offline') throw new TypeError('Failed to fetch');
     if (f) return new Response(JSON.stringify(f.body || { error: f.error }), { status: f.status });
-    return worker.fetch(new Request(url, { method, headers: o.headers, body: method === 'GET' ? undefined : o.body }), env, { waitUntil() {}, passThroughOnException() {} });
+    return worker.fetch(new Request(url, { method, headers: o.headers, body: method === 'GET' ? undefined : o.body }), env, { waitUntil(p) { waits.push(Promise.resolve(p).catch(() => {})); }, passThroughOnException() {} });
   };
   return {
     fetch, sent, files, env,
+    // until what the server does after its answers is done
+    idle: async () => { while (waits.length) await Promise.all(waits.splice(0)); },
     kept: (k) => JSON.parse(env.FIDS_USERS.m.get(k) || 'null'),
     // a sign-in made straight at the server, as another tab or TV would
     login: async (username, pass = password) => (await (await fetch(addresses.API + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password: pass }) })).json()).token,
@@ -271,6 +276,10 @@ test('every Look control sends its own field and no other', async () => {
   await one('floor-1', 'floor', { floor: 'classic' });
   await one('row-colours-1', 'colours', { rowPalette: 'airport' });
   await one('row-colours-0', 'colours', { rowPalette: '' });
+  // v24242 — the board languages, the two picks as one field
+  await one('', 'langs', { langs: ['de', 'en'] }, () => {
+    for (const [id, v] of [['langs-main', 'de'], ['langs-second', 'en']]) { const f = ui.$(id); f.value = v; send(f, 'change'); }
+  });
   // Own colours: the look and its colours together, and the two parts no board
   // draws go back as they were stored.
   await one('', 'colours', { theme: 'custom', customColors: { ...COLOURS, rowOdd: '#123456' } }, () => {
@@ -595,9 +604,9 @@ test('Airport: a logo file goes up as it is, and the wrong kind never leaves the
   const ui = await open({ section: 'airport' });
   const pickFile = (f) => { const n = ui.$('logo-file'); n.files = [f]; send(n, 'change'); };
   pickFile(new File(['x'], 'notes.pdf', { type: 'application/pdf' }));
-  await ui.line('logo', /^Not saved: a logo must be a PNG, JPEG, SVG or WebP picture/);
+  await ui.line('logo', /^Not saved: a logo must be a PNG, JPEG, WebP, GIF or SVG picture/);
   assert.equal(ui.api.writes().length, 0);
-  pickFile(new File(['picture'], 'new.png', { type: 'image/png' }));
+  pickFile(new File([PNG_BYTES], 'new.png', { type: 'image/png' }));
   await ui.line('logo', /^Saved/);
   const w = ui.api.writes().pop();
   assert.deepEqual([w.method, w.path], ['POST', '/api/airport-config/YQM/logo']);
@@ -630,7 +639,7 @@ test('Airport: the logo size is sent with the rest of the logo as it is, and a n
   ui.click('logo-pick'); ui.click('logo-0');
   await ui.line('logo', /^Saved/);
   assert.equal(ui.api.writes().pop().body.logo.size, 'medium');
-  const n = ui.$('logo-file'); n.files = [new File(['picture'], 'new.png', { type: 'image/png' })]; send(n, 'change');
+  const n = ui.$('logo-file'); n.files = [new File([PNG_BYTES], 'new.png', { type: 'image/png' })]; send(n, 'change');
   await ui.until(() => ui.api.writes().at(-1).method === 'POST', 'the upload');
   await ui.line('logo', /^Saved/);
   assert.equal(ui.api.kept('airport:YQM').logo.size, 'medium');
@@ -677,7 +686,7 @@ test('the server keeps only a logo size the boards know, and the rest of the log
   assert.equal(await put({ logo: null }), null, 'and the logo still comes off');
   // a new file keeps the size, and only a size the boards know
   const upload = async () => {
-    const r = await api.fetch(addresses.API + '/api/airport-config/YQM/logo', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'image/png' }, body: 'picture' });
+    const r = await api.fetch(addresses.API + '/api/airport-config/YQM/logo', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'image/png' }, body: PNG_BYTES });
     assert.equal(r.status, 200);
     return api.kept('airport:YQM').logo;
   };
@@ -749,7 +758,7 @@ test('Media: rename, upload, a YouTube video and a playlist, and delete', async 
   assert.ok(ui.api.kept('media-library').items.some((i) => i.ytType === 'playlist' && i.ytId === 'PLabcdefghij0123456789'));
 
   ui.click('add-file');
-  const n = ui.$('file'); n.files = [new File(['picture'], 'winter_sale.png', { type: 'image/png' })]; send(n, 'change');
+  const n = ui.$('file'); n.files = [new File([PNG_BYTES], 'winter_sale.png', { type: 'image/png' })]; send(n, 'change');
   ui.click('upload');
   await ui.line('library', /^Added "winter sale"/);
   assert.equal(ui.api.writes().pop().path, '/api/media-library/upload?label=winter%20sale&category=ads');
@@ -1223,6 +1232,300 @@ test('a Manager of Halifax only looks at Moncton, and the server refuses a chang
   assert.ok(!ui.has('change-GATE44'));
 });
 
+// ═══ v24234: THE NIGHT LOOK AND THE MESSAGES ON THE SCROLLING BAR ═════════
+
+test('Night look: on, the two looks and the two times go as one field, and off keeps the times', async () => {
+  const ui = await open();
+  assert.ok(ui.has('card-night'));
+  assert.match(ui.text('card-night'), /The boards keep the look chosen in Colours, day and night\./);
+  assert.ok(!ui.has('day-start'), 'no times while it is off');
+  ui.choose('night-on-1');
+  assert.match(ui.text('card-night'), /The times are the time at Moncton \(YQM\), whatever the clock of the TV says\./);
+  ui.choose('night-look-3');
+  const t = (id, v) => { const n = ui.$(id); n.value = v; send(n, 'change'); };
+  t('day-start', '06:30'); t('night-start', '20:15');
+  await ui.settled();
+  assert.deepEqual(ui.api.writes(), [], 'nothing is sent before Save');
+  ui.click('save-night');
+  assert.equal(await ui.line('night', /^Saved/), 'Saved for the departures and arrivals boards at Moncton (YQM). Screens change within 2 minutes.');
+  const on = { enabled: true, day: '', night: 'mist', dayStart: '06:30', nightStart: '20:15' };
+  assert.deepEqual(ui.api.writes().map((w) => [w.method, w.path, w.body]), [['PUT', '/api/airport-config/YQM', { dayNight: on }]]);
+  const kept = ui.api.kept('airport:YQM');
+  assert.deepEqual(kept.dayNight, on);
+  assert.equal(kept.tickerMessage, 'stays', 'everything else the airport has is untouched');
+  assert.equal(kept.logoSize, 'small');
+  assert.ok(!ui.has('save-night'), 'nothing is left to save');
+  // a time that is no time, and two the same: said, and nothing sent
+  t('night-start', '25:00');
+  assert.match(await ui.line('night', /^A time/), /^A time is hours and minutes, like 07:00\.$/);
+  t('night-start', '06:30');
+  assert.match(ui.text('card-night'), /The day and the night start at the same time\. Change one of them\./);
+  ui.click('save-night');
+  assert.match(await ui.line('night', /^The day/), /^The day and the night cannot start at the same time\.$/);
+  assert.equal(ui.api.writes().length, 1, 'not sent');
+  t('night-start', '20:15');
+  // off: the times and looks stay for next time
+  ui.choose('night-on-0');
+  ui.click('save-night');
+  await ui.line('night', /^Saved/);
+  assert.deepEqual(ui.api.writes().slice(1).map((w) => w.body), [{ dayNight: { ...on, enabled: false } }]);
+  assert.deepEqual(ui.api.kept('airport:YQM').dayNight, { ...on, enabled: false });
+  // on again, the two times made the same, then off: the times are hidden,
+  // and turning it off is still kept (the server takes the same times while off)
+  ui.choose('night-on-1');
+  t('night-start', '06:30');
+  assert.match(ui.text('card-night'), /The day and the night start at the same time\. Change one of them\./);
+  ui.choose('night-on-0');
+  assert.ok(!ui.has('night-start'), 'the times are hidden while it is off');
+  ui.click('save-night');
+  await ui.line('night', /^Saved/);
+  const offSame = { ...on, nightStart: '06:30', enabled: false };
+  assert.deepEqual(ui.api.writes().slice(2).map((w) => w.body), [{ dayNight: offSame }]);
+  assert.deepEqual(ui.api.kept('airport:YQM').dayNight, offSame);
+  // and on again, the page says it and sends nothing until one time changes
+  ui.choose('night-on-1');
+  assert.match(ui.text('card-night'), /The day and the night start at the same time\. Change one of them\./);
+  ui.click('save-night');
+  assert.match(await ui.line('night', /^The day/), /^The day and the night cannot start at the same time\.$/);
+  assert.equal(ui.api.writes().length, 3, 'not sent');
+});
+
+test('Messages on the scrolling bar: ticked from the list, saved by id in the order of the list, never typed', async () => {
+  const ui = await open();
+  assert.ok(ui.has('card-ticker'));
+  assert.equal([...walk(ui.$('card-ticker'))].filter((n) => n instanceof Element && (n.tagName === 'textarea' || (n.tagName === 'input' && n.getAttribute('type') === 'text'))).length, 0, 'nothing to type in');
+  assert.match(ui.text('card-ticker'), /None ticked: the bar shows the usual lines only\./);
+  assert.match(ui.text('card-ticker'), /Each message is written in all nine languages of the boards\./);
+  assert.match(ui.text('card-ticker'), /Gate and baggage screens do not show these messages\./, 'the belt screen scrolls a bags ticker of its own');
+  assert.doesNotMatch(ui.text('card-ticker'), /no scrolling bar/);
+  ui.choose('tick-msg-de-icing');
+  ui.choose('tick-msg-welcome-city');
+  assert.match(ui.text('card-ticker'), /2 messages ticked\./);
+  ui.click('save-ticker');
+  assert.equal(await ui.line('ticker', /^Saved/), 'Saved for the departures and arrivals boards at Moncton (YQM). Screens change within 2 minutes.');
+  assert.deepEqual(ui.api.writes().map((w) => w.body), [{ tickerMessages: ['welcome-city', 'de-icing'] }]);
+  assert.deepEqual(ui.api.kept('airport:YQM').tickerMessages, ['welcome-city', 'de-icing']);
+  assert.equal(ui.api.kept('airport:YQM').tickerMessage, 'stays', 'the old slot is not touched by the page');
+  // none: an empty list, which the boards read as none
+  for (const id of ['tick-msg-de-icing', 'tick-msg-welcome-city']) { const n = ui.$(id); n.checked = false; send(n, 'change'); }
+  ui.click('save-ticker');
+  await ui.until(() => ui.api.writes().length === 2 && /^Saved/.test(ui.text('line-ticker')), 'the second save');
+  assert.deepEqual(ui.api.writes()[1].body, { tickerMessages: [] });
+  assert.deepEqual(ui.api.kept('airport:YQM').tickerMessages, []);
+  // sent straight at the server: words, an unknown id or one twice are refused; the old slot is kept no more
+  const token = JSON.parse(ui.store.get('settings_session')).token;
+  const put = async (body) => (await ui.api.fetch(ui.page.addresses.API + '/api/airport-config/YQM', { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).status;
+  for (const bad of [{ tickerMessages: ['Free upgrades at the desk'] }, { tickerMessages: ['de-icing', 'de-icing'] }, { tickerMessages: 'de-icing' }, { tickerMessages: [{ en: 'x' }] }]) assert.equal(await put(bad), 400, JSON.stringify(bad));
+  assert.equal(await put({ tickerMessage: 'Typed words' }), 200);
+  assert.equal(ui.api.kept('airport:YQM').tickerMessage, 'stays', 'typed words are not kept');
+  assert.deepEqual(ui.api.kept('airport:YQM').tickerMessages, []);
+});
+
+test('the night look and the messages follow who can do what: a Manager of the airport yes, another airport no', async () => {
+  const mine = await open({ who: 'yqm.manager', more: MANAGERS });
+  mine.choose('tick-msg-winter-delays'); mine.click('save-ticker');
+  await mine.line('ticker', /^Saved/);
+  mine.choose('night-on-1'); mine.click('save-night');
+  await mine.line('night', /^Saved/);
+  assert.deepEqual(mine.api.kept('airport:YQM').tickerMessages, ['winter-delays']);
+  assert.equal(mine.api.kept('airport:YQM').dayNight.enabled, true);
+  assert.equal(mine.api.kept('airport:YQM').updatedBy, 'yqm.manager');
+  const other = await open({ who: 'yhz.manager', more: MANAGERS });
+  for (const n of walk(other.$('main'))) if (n instanceof Element && n.tagName === 'input' && /^(tick-msg|night-on)-/.test(n.id)) assert.equal(n.disabled, true, n.id);
+  assert.ok(!other.has('save-ticker') && !other.has('save-night'));
+  const token = JSON.parse(other.store.get('settings_session')).token;
+  for (const body of [{ tickerMessages: ['de-icing'] }, { dayNight: { enabled: true, day: '', night: 'mist', dayStart: '07:00', nightStart: '19:00' } }]) {
+    const answer = await other.api.fetch(other.page.addresses.API + '/api/airport-config/YQM', { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal(answer.status, 403, JSON.stringify(body));
+  }
+  assert.equal(other.api.kept('airport:YQM').tickerMessages, undefined);
+  assert.equal(other.api.kept('airport:YQM').dayNight, undefined);
+  // a User sees them and changes nothing
+  const user = await open({ who: 'lobby' });
+  for (const n of walk(user.$('main'))) if (n instanceof Element && n.tagName === 'input' && /^(tick-msg|night-on)-/.test(n.id)) assert.equal(n.disabled, true, n.id);
+});
+
+// ═══ v24242: THE BOARD LANGUAGES OF THE WHOLE AIRPORT ═════════════════════
+// One or two of the nine board languages, the first the main one, each shown
+// by its own name; or none, and the boards show the usual ones of the
+// airport. A TV with its own languages, and an address that names some, keep
+// theirs (tests/airport-board-languages.test.js runs the boards).
+
+/** The options of a list on the page: [value, words, lang]. */
+const optionsOf = (ui, id) => [...walk(ui.$(id))].filter((n) => n instanceof Element && n.tagName === 'option').map((n) => [n.value, n.textContent, n.getAttribute('lang')]);
+const pickFrom = (ui, id, v) => { const f = ui.$(id); assert.ok(!f.disabled, '#' + id + ' is switched off'); f.value = v; send(f, 'change'); };
+const OWN_NAMES = [['en', 'English'], ['fr', 'Français'], ['es', 'Español'], ['de', 'Deutsch'], ['it', 'Italiano'], ['pt', 'Português'], ['ja', '日本語'], ['zh', '中文'], ['ar', 'العربية']];
+
+test('Board languages: one or two, each by its own name, saved as one field; the usual ones again with nothing picked', async () => {
+  const ui = await open();
+  assert.ok(ui.has('card-langs'));
+  const card = () => ui.text('card-langs');
+  assert.match(card(), /^Board languagesChanges: departures and arrivals with the scrolling bar, gates, baggage and air traffic\./);
+  assert.match(card(), /The boards show English, then Français\./);
+  assert.match(card(), /None picked: these are the usual languages of Moncton \(YQM\)\./);
+  assert.match(card(), /A TV with its own languages \(its Choices in the Screens list\) keeps them, and the address of a board can still set them\./);
+  assert.match(card(), /A TV playing a Display Studio design shows the TV's own languages, or else those of the design\./, 'the airport languages do not reach a Studio design');
+  // the drawing is in English whatever is picked: said while a pick waits
+  const sample = () => ui.text('main').match(/Sample(With your picks, not saved yet|As it is now)/)[1];
+  assert.equal(sample(), 'As it is now');
+  assert.ok(!ui.has('sample-langs'), 'no languages waiting, nothing to say');
+  assert.doesNotMatch(card(), /Québec/, 'Moncton is not in Québec');
+  assert.deepEqual(optionsOf(ui, 'langs-main'), [['', 'The usual ones', null], ...OWN_NAMES.map(([v, w]) => [v, w, v])]);
+  const arabic = [...walk(ui.$('langs-main'))].find((n) => n instanceof Element && n.value === 'ar');
+  assert.equal(arabic.getAttribute('dir'), 'rtl', 'Arabic is written right to left');
+  assert.ok(!ui.has('langs-second'), 'a second language waits for a main one: no list that does nothing');
+  // French, then English: nothing goes before Save
+  pickFrom(ui, 'langs-main', 'fr');
+  assert.deepEqual(optionsOf(ui, 'langs-second').map((o) => o[0]), ['', 'en', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'], 'never the main one twice');
+  pickFrom(ui, 'langs-second', 'en');
+  assert.match(card(), /The boards show Français, then English\./);
+  assert.equal(sample(), 'With your picks, not saved yet');
+  assert.equal(ui.text('sample-langs'), 'The languages you picked are not drawn here. The link below shows them on a board.', 'the sample says it is not drawing the languages');
+  const link = [...walk(ui.$('main'))].find((n) => n instanceof Element && n.tagName === 'a' && /Open the departures board/.test(n.textContent));
+  assert.equal(link.getAttribute('href'), 'https://fids.orionconnected.com/fids?ap=YQM&langs=fr,en', 'the board in the picked languages, named in its address');
+  await ui.settled();
+  assert.deepEqual(ui.api.writes(), [], 'nothing is sent before Save');
+  ui.click('save-langs');
+  assert.equal(await ui.line('langs', /^Saved/), 'Saved for the boards at Moncton (YQM). Screens change within 2 minutes.');
+  assert.deepEqual(ui.api.writes().map((w) => [w.method, w.path, w.body]), [['PUT', '/api/airport-config/YQM', { langs: ['fr', 'en'] }]]);
+  let kept = ui.api.kept('airport:YQM');
+  assert.deepEqual(kept.langs, ['fr', 'en']);
+  assert.equal(kept.tickerMessage, 'stays', 'everything else the airport has is untouched');
+  assert.equal(kept.logoSize, 'small');
+  assert.ok(!ui.has('save-langs'), 'nothing is left to save');
+  assert.ok(!ui.has('sample-langs'), 'saved: the hint goes with the pick');
+  assert.doesNotMatch(card(), /None picked/);
+  // one only
+  pickFrom(ui, 'langs-second', '');
+  assert.match(card(), /The boards show Français only\./);
+  ui.click('save-langs');
+  await ui.until(() => ui.api.writes().length === 2 && /^Saved/.test(ui.text('line-langs')), 'the second save');
+  assert.deepEqual(ui.api.writes()[1].body, { langs: ['fr'] });
+  assert.deepEqual(ui.api.kept('airport:YQM').langs, ['fr']);
+  // the second language made the main one: the two swap places
+  pickFrom(ui, 'langs-second', 'ja');
+  pickFrom(ui, 'langs-main', 'ja');
+  assert.match(card(), /The boards show 日本語, then Français\./);
+  assert.equal(ui.$('langs-second').value, 'fr');
+  // another main language keeps the second
+  pickFrom(ui, 'langs-main', 'de');
+  assert.match(card(), /The boards show Deutsch, then Français\./);
+  // back to the usual ones: null, and the server keeps no languages
+  pickFrom(ui, 'langs-main', '');
+  assert.match(card(), /The boards show English, then Français\./);
+  ui.click('save-langs');
+  await ui.until(() => ui.api.writes().length === 3 && /^Saved/.test(ui.text('line-langs')), 'the third save');
+  assert.deepEqual(ui.api.writes()[2].body, { langs: null });
+  kept = ui.api.kept('airport:YQM');
+  assert.ok(!('langs' in kept), 'none kept: the boards show the usual ones');
+  assert.equal(kept.tickerMessage, 'stays');
+  assert.match(card(), /None picked: these are the usual languages of Moncton \(YQM\)\./);
+});
+
+test('Board languages: a refusal says why and keeps the pick; the server takes nothing else', async () => {
+  const ui = await open();
+  ui.api.breaks((m) => (m === 'PUT' ? { status: 400, error: 'langs can only be en, fr, es, de, it, pt, ja, zh or ar' } : null));
+  pickFrom(ui, 'langs-main', 'es');
+  ui.click('save-langs');
+  assert.equal(await ui.line('langs', /^Not saved/), 'Not saved: the server refused it (langs can only be en, fr, es, de, it, pt, ja, zh or ar).');
+  assert.ok(ui.has('save-langs'), 'the pick is kept, with Save to try again');
+  assert.equal(ui.api.kept('airport:YQM').langs, undefined);
+  ui.api.breaks(null);
+  // sent straight at the server: anything but one or two known languages, each once
+  const token = JSON.parse(ui.store.get('settings_session')).token;
+  const put = async (body, code = 'YQM') => {
+    const a = await ui.api.fetch(ui.page.addresses.API + '/api/airport-config/' + code, { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return [a.status, (await a.json()).error];
+  };
+  for (const [body, why] of [
+    [{ langs: 'en' }, /^langs must be a list of one or two languages/],
+    [{ langs: ['en', 'fr', 'es'] }, /^langs must be a list of one or two languages/],
+    [{ langs: ['xx'] }, /^langs can only be en, fr, es, de, it, pt, ja, zh or ar$/],
+    [{ langs: ['EN'] }, /^langs can only be/],
+    [{ langs: [{ en: 1 }] }, /^langs can only be/],
+    [{ langs: ['en', 'en'] }, /^langs has the same language twice$/],
+    [{ langs: { 0: 'en' } }, /^langs must be a list/]]) {
+    const [status, error] = await put(body);
+    assert.equal(status, 400, JSON.stringify(body));
+    assert.match(error, why, JSON.stringify(body));
+  }
+  assert.equal(ui.api.kept('airport:YQM').langs, undefined, 'nothing refused was kept');
+  assert.equal(ui.api.kept('airport:YQM').tickerMessage, 'stays');
+  // and [] is none, as null is
+  assert.deepEqual(await put({ langs: ['it'] }), [200, undefined]);
+  assert.deepEqual(await put({ langs: [] }), [200, undefined]);
+  assert.equal(ui.api.kept('airport:YQM').langs, undefined);
+});
+
+test('Board languages in Québec: French is the main language, said on the card and kept by the server', async () => {
+  const ui = await open();
+  send(ui.$('airport'), 'click'); ui.type('airport', 'yul'); ui.key('Enter', ui.$('airport'));
+  await ui.until(() => ui.has('card-langs') && /Montréal-Trudeau/.test(ui.text('card-langs')), 'the look of Montréal-Trudeau');
+  const card = () => ui.text('card-langs');
+  assert.match(card(), /Montréal-Trudeau \(YUL\) is in Québec: French is always one of the two languages, and comes first\./);
+  assert.match(card(), /The boards show Français, then English\./, 'the usual ones there');
+  assert.deepEqual(optionsOf(ui, 'langs-main'), [['', 'The usual ones', null], ['fr', 'Français', 'fr']], 'French or the usual ones, nothing else first');
+  pickFrom(ui, 'langs-main', 'fr');
+  pickFrom(ui, 'langs-second', 'es');
+  assert.match(card(), /The boards show Français, then Español\./);
+  ui.click('save-langs');
+  assert.equal(await ui.line('langs', /^Saved/), 'Saved for the boards at Montréal-Trudeau (YUL). Screens change within 2 minutes.');
+  assert.deepEqual(ui.api.writes().map((w) => [w.path, w.body]), [['/api/airport-config/YUL', { langs: ['fr', 'es'] }]]);
+  assert.deepEqual(ui.api.kept('airport:YUL').langs, ['fr', 'es']);
+  // the server: French one of the two, and first
+  const token = JSON.parse(ui.store.get('settings_session')).token;
+  const put = async (body) => {
+    const a = await ui.api.fetch(ui.page.addresses.API + '/api/airport-config/YUL', { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return [a.status, (await a.json())];
+  };
+  for (const langs of [['en'], ['en', 'es'], ['de', 'ar']]) {
+    const [status, answer] = await put({ langs });
+    assert.equal(status, 400, langs.join(','));
+    assert.equal(answer.error, 'The boards of a Québec airport keep French: pick French as one of the two languages');
+  }
+  assert.deepEqual(ui.api.kept('airport:YUL').langs, ['fr', 'es'], 'nothing refused was kept');
+  const [ok, answer] = await put({ langs: ['en', 'fr'] });
+  assert.equal(ok, 200);
+  assert.deepEqual(answer.config.langs, ['fr', 'en'], 'kept French first, as the boards show it');
+  assert.deepEqual(ui.api.kept('airport:YUL').langs, ['fr', 'en']);
+  // the page's own check, for a pick it would never offer
+  assert.equal(ui.page.words.langsProblem(['en', 'fr'], 'YUL'), 'At a Québec airport French is one of the two languages, and comes first.');
+  assert.equal(ui.page.words.langsProblem(['en', 'es'], 'YQB'), 'At a Québec airport French is one of the two languages, and comes first.');
+  assert.equal(ui.page.words.langsProblem(['fr', 'en'], 'YUL'), '');
+  assert.equal(ui.page.words.langsProblem(['en', 'es'], 'YQM'), '');
+  // what the boards read is what the page shows: French first there, as stored or not
+  assert.deepEqual(ui.page.words.langsOf(['en', 'fr'], 'YUL'), ['fr', 'en']);
+  assert.deepEqual(ui.page.words.langsOf(['en', 'fr'], 'YQM'), ['en', 'fr']);
+  assert.deepEqual(ui.page.words.langsOf(['de', 'xx', 'de', 'en', 'fr'], 'YQM'), ['de', 'en']);
+});
+
+test('Board languages follow who can do what: a Manager of the airport yes, of another airport no, a User looks', async () => {
+  const mine = await open({ who: 'yqm.manager', more: MANAGERS });
+  pickFrom(mine, 'langs-main', 'en'); pickFrom(mine, 'langs-second', 'es');
+  mine.click('save-langs');
+  await mine.line('langs', /^Saved/);
+  assert.deepEqual(mine.api.kept('airport:YQM').langs, ['en', 'es']);
+  assert.equal(mine.api.kept('airport:YQM').updatedBy, 'yqm.manager');
+  const other = await open({ who: 'yhz.manager', more: MANAGERS });
+  assert.equal(other.$('langs-main').disabled, true);
+  assert.ok(!other.has('save-langs'));
+  const token = JSON.parse(other.store.get('settings_session')).token;
+  const answer = await other.api.fetch(other.page.addresses.API + '/api/airport-config/YQM', { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ langs: ['de'] }) });
+  assert.equal(answer.status, 403);
+  assert.equal(other.api.kept('airport:YQM').langs, undefined, 'refused: nothing kept');
+  // and at their own airport they can
+  send(other.$('airport'), 'click'); other.type('airport', 'yhz'); other.key('Enter', other.$('airport'));
+  await other.until(() => other.has('langs-main') && !other.$('langs-main').disabled, 'the look of Halifax, changeable');
+  pickFrom(other, 'langs-main', 'fr');
+  other.click('save-langs');
+  await other.line('langs', /^Saved/);
+  assert.deepEqual(other.api.kept('airport:YHZ').langs, ['fr']);
+  const user = await open({ who: 'lobby' });
+  assert.equal(user.$('langs-main').disabled, true);
+  assert.ok(!user.has('save-langs'));
+  assert.match(user.text('card-langs'), /The boards show English, then Français\./, 'a User sees what the boards show');
+});
+
 test('an Admin gives a Manager their airports on the People card', async () => {
   const ui = await open({ section: 'people', more: MANAGERS });
   assert.equal(ui.text('airports-of-desk'), 'No airport yet, so they can change nothing.');
@@ -1320,7 +1623,9 @@ test('the six sections, Moncton first, and no control for anything that does not
       else assert.ok(n.listeners.change || n.listeners.input, `${s}: #${n.id} has nothing behind it`);
     }
   }
-  assert.doesNotMatch(PAGE.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ''), /coming soon|not available yet|logoPosition|tickerMessage|displayMode|airline-override/i);
+  // v24234 — the ticked messages (tickerMessages) work; the free text slot
+  // (tickerMessage) is still never offered
+  assert.doesNotMatch(PAGE.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ''), /coming soon|not available yet|logoPosition|tickerMessage(?!s)|displayMode|airline-override/i);
 });
 
 // v24226 — WHILE SETTINGS MOVE: the old staff menu lives on the boards, and
@@ -1369,6 +1674,387 @@ test('another airport is found by name, accents or not, or by code, and is remem
   assert.equal(ui.panels(), 1, 'a pick that is not saved is not dropped without asking');
   ui.click('answer-no');
   assert.equal(ui.$('airport').value, 'Québec City (YQB)');
+});
+
+// ═══ WHAT WAS BROKEN ON THE PAGE (v24247) ═════════════════════════════════
+
+const layerWords = (ui) => [...walk(ui.$('layers'))].map((n) => (n instanceof Text ? n.data : '')).join(' ');
+/** Closing the tab: true when the page asks first. */
+const leaving = (ui) => { const e = { asked: false, preventDefault() { e.asked = true; } }; ui.fire('beforeunload', e); return e.asked; };
+
+test('the link to the departures board shows at every width; only the note that the sample is a drawing goes when narrow', async () => {
+  const ui = await open();
+  const a = ui.$('open-board');
+  assert.equal(a.textContent, 'Open the departures board in a new tab');
+  assert.equal(a.parentNode.className, 'hint board-link');
+  // every rule that hides a line of the sample leaves the link
+  const hides = CSS.split('\n').map((l) => l.match(/^\s*([.#a-z][^{}]*?)\s*\{[^}]*display:\s*none/i)).filter(Boolean).map((m) => m[1]);
+  assert.ok(hides.includes('.sample .hint:not(.strong):not(.board-link)'), hides.join(' | '));
+  for (const sel of hides) {
+    if (/\.sample/.test(sel) && /\.hint|\bp\b|\ba\b/.test(sel)) assert.match(sel, /:not\(\.board-link\)/, sel + ' would hide the link');
+    assert.doesNotMatch(sel.replace(/:not\([^)]*\)/g, ''), /board-link|open-board/, sel);
+  }
+  // a languages pick not saved yet: its line is a strong one, which no width hides, and the link carries it
+  const f = ui.$('langs-main'); f.value = 'de'; send(f, 'change');
+  assert.equal(ui.$('sample-langs').className, 'hint strong');
+  assert.match(ui.$('open-board').getAttribute('href'), /&langs=de/);
+});
+
+test('leaving with something typed and not saved asks first: the airport name, a role, a half-filled panel; nothing typed, no question', async () => {
+  const ui = await open({ section: 'airport' });
+  assert.equal(leaving(ui), false, 'nothing typed');
+  ui.type('name', '  ' + NASTY + ' ');
+  assert.equal(leaving(ui), false, 'the name as it is kept is no change');
+  assert.ok(!ui.has('name-not-yet'));
+  ui.type('name', 'Greater Moncton');
+  assert.equal(ui.text('name-not-yet'), 'Not saved yet');
+  assert.equal(leaving(ui), true, 'a typed name');
+  // changing airport asks, and leaving drops the name
+  send(ui.$('airport'), 'click'); ui.type('airport', 'yhz'); ui.key('Enter', ui.$('airport'));
+  assert.equal(ui.panels(), 1, 'it asks');
+  assert.match(layerWords(ui), /You picked or typed something for Moncton \(YQM\) and did not save it/);
+  ui.click('answer-yes');
+  await ui.until(() => ui.$('airport').value.endsWith('(YHZ)'), 'Halifax');
+  assert.equal(leaving(ui), false, 'the typed name went with the airport');
+  assert.deepEqual(ui.api.writes(), []);
+
+  // a half-filled panel of Screens, Media and People; an empty one is nothing
+  const panels = [
+    ['screens', 'add-screen', () => ui.type('screen-name', 'Lobby')],
+    ['media', 'add-file', () => { const n = ui.$('file'); n.files = [new File([PNG_BYTES], 'sale.png', { type: 'image/png' })]; send(n, 'change'); }],
+    ['media', 'add-youtube', () => ui.type('youtube-address', 'https://youtu.be/abcDEF12345')],
+    ['media', 'item-film', () => ui.type('item-seconds', '30')],
+    ['media', 'item-pic', () => ui.type('item-name', 'Winter sale')],
+    ['people', 'add-person', () => ui.type('person-name', 'gate.two')],
+    ['people', 'password-desk', () => ui.type('pass-1', 'x')]
+  ];
+  for (const [section, opens, fill] of panels) {
+    ui.click('nav-' + section); await ui.until(() => ui.has(opens), opens);
+    ui.click(opens);
+    assert.equal(leaving(ui), false, opens + ': nothing filled in');
+    fill();
+    assert.equal(leaving(ui), true, opens + ': half filled');
+    ui.key('Escape');
+    assert.equal(leaving(ui), false, opens + ': closed');
+  }
+  // a name typed back as it was is no change either
+  ui.click('nav-media'); await ui.until(() => ui.has('item-pic'), 'the library');
+  ui.click('item-pic'); ui.type('item-name', 'Winter sale'); ui.type('item-name', NASTY);
+  assert.equal(leaving(ui), false);
+  ui.key('Escape');
+
+  // a role picked and not saved: tagged, asked about on leaving and on signing out
+  ui.click('nav-people'); await ui.until(() => ui.has('role-desk-2'), 'the people');
+  ui.choose('role-desk-2');
+  assert.equal(ui.text('role-not-yet-desk'), 'Not saved yet');
+  assert.equal(leaving(ui), true, 'a role');
+  ui.click('sign-out');
+  assert.match(layerWords(ui), /Sign out without saving\?.*You picked or typed something and did not save it/);
+  ui.click('answer-no');
+  assert.ok(ui.$('signin').hidden, 'still signed in');
+  ui.choose('role-desk-1');
+  assert.ok(!ui.has('role-not-yet-desk'), 'back as it is: nothing to save');
+  assert.equal(leaving(ui), false);
+  assert.deepEqual(ui.api.writes(), [], 'none of it was sent');
+});
+
+test('a library picture that is the logo of an airport is not deleted: the page names the airports, the server refuses and names them too', async () => {
+  const PIC = make({}).addresses.PICTURES;
+  const ui = await open({ section: 'media', more: (put) => {
+    put('airport:YQM', { displayName: 'Moncton', logo: { url: PIC + 'media-library/logo.png', library_id: 'logo' } });
+    put('airport:YHZ', { logo: { url: PIC + 'media-library/logo.png?v=3' } });   // by its address alone
+  } });
+  ui.choose('kind-0');
+  ui.click('item-logo');
+  assert.equal(ui.text('item-logo-of'), 'It is the logo of Halifax (YHZ), Moncton (YQM).');
+  ui.click('delete-item');
+  assert.ok(!ui.has('answer-yes'), 'no way to delete it');
+  assert.equal(ui.text('answer-no'), 'Close');
+  assert.match(layerWords(ui), /"Moncton" cannot be deleted.*It is the logo of Halifax \(YHZ\), Moncton \(YQM\)\..*Under Airport, pick another logo for those airports or take their logo off\. Then this one can be deleted\./);
+  ui.key('Escape');
+  await ui.settled();
+  assert.deepEqual(ui.api.writes(), []);
+  // the server refuses a delete sent anyway, and names them; nothing goes
+  const admin = await ui.api.login('admin');
+  const r = await ui.api.fetch(ui.page.addresses.API + '/api/media-library/logo', { method: 'DELETE', headers: { Authorization: 'Bearer ' + admin } });
+  assert.equal(r.status, 409);
+  const said = await r.json();
+  assert.deepEqual(said.airports, ['YHZ', 'YQM']);
+  assert.match(said.error, /^It is the logo of YHZ, YQM: give them another logo, or take the logo off, first$/);
+  assert.ok(ui.api.kept('media-library').items.some((i) => i.id === 'logo'));
+
+  // a logo the page did not know of yet: the server's refusal names the airport, on the line
+  ui.api.env.FIDS_USERS.m.set('airport:YUL', JSON.stringify({ logo: { url: PIC + 'media-library/pic.png', library_id: 'pic' } }));
+  ui.click('item-pic'); ui.click('delete-item'); ui.click('answer-yes');
+  assert.equal(await ui.line('library', /^Not deleted/), 'Not deleted: it is the logo of Montréal-Trudeau (YUL). Under Airport, pick another logo for that airport or take its logo off. Then this one can be deleted.');
+  assert.ok(ui.api.kept('media-library').items.some((i) => i.id === 'pic'));
+  await ui.until(() => { ui.click('item-pic'); const on = ui.has('item-logo-of'); ui.key('Escape'); return on; }, 'the page to know it now');
+
+  // once an airport has another logo, or none, it can go: here Moncton takes its logo off on this page
+  ui.api.env.FIDS_USERS.m.set('airport:YHZ', JSON.stringify({}));
+  ui.click('nav-airport'); await ui.until(() => ui.has('logo-remove'), 'the logo');
+  ui.click('logo-remove'); ui.click('answer-yes');
+  await ui.line('logo', /^Removed/);
+  ui.click('nav-media'); await ui.until(() => ui.has('kind-0'), 'the library');
+  ui.choose('kind-0');
+  await ui.until(() => {
+    ui.click('item-logo'); ui.click('delete-item');
+    if (/No airport has it as its logo\./.test(layerWords(ui))) return true;
+    ui.key('Escape'); return false;
+  }, 'the logos read again');
+  assert.ok(!ui.has('item-logo-of'));
+  ui.click('answer-yes');
+  await ui.line('library', /^Deleted "Moncton"/);
+  assert.ok(!ui.api.kept('media-library').items.some((i) => i.id === 'logo'));
+});
+
+test('colour sets: a name already used is refused; the repeated sets go with one question, and only exact repeats', async () => {
+  const ui = await open({ more: (put) => put('airport:YQM', { theme: 'custom', customColors: COLOURS, presets: [
+    { id: 'p_1', name: 'YQM', colors: COLOURS },
+    { id: 'p_2', name: 'YQM', colors: { ...COLOURS } },                          // a repeat of p_1
+    { id: 'p_3', name: 'YQM', colors: { ...COLOURS, bg: '#000000' } },           // the same name, other colours: stays
+    { id: 'p_4', name: 'Night', colors: COLOURS },                               // another name, the same colours: stays
+    { id: 'p_5', name: ' YQM ', colors: { ...COLOURS, accent: '#010203'.toUpperCase() } },  // a repeat, written differently
+    { id: 'p_6', name: 'yqm', colors: COLOURS },                                 // other capitals: not the same name
+    { id: 'p_7', name: 'Night', colors: COLOURS }                                // a repeat of p_4
+  ] }) });
+  // one name, one set: whatever its capitals or accents
+  ui.type('set-name', ' níght '); ui.click('keep-set');
+  assert.equal(ui.text('line-sets'), 'There is a set called "Night" already. Give this one another name.');
+  assert.equal(leaving(ui), true, 'the typed name is kept, and not saved');
+  ui.type('set-name', 'Evening'); ui.click('keep-set');
+  await ui.line('sets', /^Kept as "Evening"/);
+  assert.equal(leaving(ui), false);
+  // the repeats: one press, one question, one write
+  const before = ui.api.writes().length;
+  ui.click('remove-sets');
+  assert.equal(ui.text('drop-repeats'), 'Remove the repeated sets (3)');
+  ui.click('drop-repeats');
+  assert.match(layerWords(ui), /Remove 3 repeated sets\?.*The first of each stays\./);
+  ui.click('answer-yes');
+  assert.equal(await ui.line('drop-set', /^Removed/), 'Removed the repeated sets from Moncton (YQM). The first of each stays.');
+  assert.equal(ui.api.writes().length, before + 1);
+  assert.deepEqual(ui.api.kept('airport:YQM').presets.map((p) => p.id).filter((id) => id.length === 3), ['p_1', 'p_3', 'p_4', 'p_6']);
+  assert.equal(ui.api.kept('airport:YQM').presets.length, 5, 'Evening stays');
+  assert.ok(!ui.has('drop-repeats'), 'none left');
+});
+
+test('a logo uploaded from a file goes into the library too, and the files earlier uploads left in the airport\'s folder go', async () => {
+  const PIC = make({}).addresses.PICTURES;
+  const ui = await open({ section: 'airport', more: (put) => {
+    put('airport:YQM', { displayName: 'Moncton', logo: { url: PIC + 'airports/yqm/logo.png?v=1', r2Key: 'airports/yqm/logo.png', position: 'center', size: 'small' } });
+    put('airport:YHZ', { logo: { url: PIC + 'airports/yqm/logo.webp?v=1' } });   // another airport names one: it stays
+  } });
+  for (const k of ['airports/yqm/logo.png', 'airports/yqm/logo.svg', 'airports/yqm/logo.webp', 'airports/yhz/logo.png']) ui.api.files.set(k, 'x');
+  const n = ui.$('logo-file'); n.files = [new File(['<svg/>'], 'new.svg', { type: 'image/svg+xml' })]; send(n, 'change');
+  assert.equal(await ui.line('logo', /^Saved/), 'Saved for the departures and arrivals boards at Moncton (YQM). Screens change within 2 minutes. It is in the library too, with the airport logos.');
+  await ui.api.idle();   // the old files are cleared after the answer
+  const logo = ui.api.kept('airport:YQM').logo;
+  const item = ui.api.kept('media-library').items.find((i) => i.id === logo.library_id);
+  assert.deepEqual([item.category, item.type, item.source, item.label, item.mimeType], ['airport-logo', 'image', 'upload', 'YQM logo', 'image/svg+xml']);
+  assert.equal(logo.url, PIC + item.r2Key);
+  assert.deepEqual([logo.position, logo.size, logo.r2Key], ['center', 'small', undefined], 'its place and size stay; the file is the library\'s');
+  assert.deepEqual([...ui.api.files.keys()].sort(), ['airports/yhz/logo.png', 'airports/yqm/logo.webp', item.r2Key].sort(), 'Moncton\'s old files went; the one Halifax names, and Halifax\'s own, stay');
+  // the page has it in the library at once: the picker shows it
+  ui.click('logo-pick');
+  assert.match(layerWords(ui), /YQM logo/);
+});
+
+test('the in-use check of a delete: by its file alone, an airline logo of the old staff menu, a record that is not an object; a record not read refuses it', async () => {
+  const PIC = make({}).addresses.PICTURES;
+  const ui = await open({ section: 'media' });
+  const admin = await ui.api.login('admin');
+  const del = async (id) => { const r = await ui.api.fetch(ui.page.addresses.API + '/api/media-library/' + id, { method: 'DELETE', headers: { Authorization: 'Bearer ' + admin } }); return { status: r.status, said: await r.json() }; };
+  const set = (k, v) => ui.api.env.FIDS_USERS.m.set(k, typeof v === 'string' ? v : JSON.stringify(v));
+  ui.api.files.set('media-library/pic.png', 'x');
+  // by its file alone (another address)
+  set('airport:YHZ', { logo: { url: PIC + 'media-library/elsewhere.png', r2Key: 'media-library/pic.png' } });
+  let r = await del('pic');
+  assert.deepEqual([r.status, r.said.airports, r.said.airlines], [409, ['YHZ'], []]);
+  set('airport:YHZ', {});
+  // an airline logo the old staff menu put on the boards of an airport
+  set('overrides:YQM', { AC: { url: PIC + 'media-library/pic.png?v=2', r2Key: null, library_id: null }, PD: { url: PIC + 'media-library/other.png' } });
+  r = await del('pic');
+  assert.deepEqual([r.status, r.said.airports, r.said.airlines], [409, [], [{ airline: 'AC', airport: 'YQM' }]]);
+  assert.equal(r.said.error, 'It is the airline logo of AC at YQM in the old staff menu: give it another logo, or take the logo off, first');
+  // the page says it in its words
+  ui.click('item-pic'); ui.click('delete-item'); ui.click('answer-yes');
+  assert.equal(await ui.line('library', /^Not deleted/), 'Not deleted: the old staff menu on a board has it as the logo of Air Canada (AC) at Moncton (YQM). Take it off there first. Then this one can be deleted.');
+  ui.api.env.FIDS_USERS.m.delete('overrides:YQM');
+  // a record that is not an object: its text names it, so it is taken as a use
+  set('airport:YUL', '{"logo":{"url":"' + PIC + 'media-library/pic.png"');
+  r = await del('pic');
+  assert.deepEqual([r.status, r.said.airports], [409, ['YUL']]);
+  set('airport:YUL', '{"displayName":"Montreal"');   // names nothing
+  // a record the store did not give: not known, so not deleted (503, try again)
+  const get = ui.api.env.FIDS_USERS.get;
+  ui.api.env.FIDS_USERS.get = async (k, o) => { if (k === 'airport:YOW') throw new Error('store busy'); return get(k, o); };
+  set('airport:YOW', {});
+  r = await del('pic');
+  assert.equal(r.status, 503);
+  assert.match(r.said.error, /not known whether this picture is a logo in use\. Try again in a minute$/);
+  assert.ok(ui.api.kept('media-library').items.some((i) => i.id === 'pic'));
+  assert.ok(ui.api.files.has('media-library/pic.png'));
+  // read again, nothing names it: it goes
+  ui.api.env.FIDS_USERS.get = get;
+  r = await del('pic');
+  assert.equal(r.status, 200);
+  assert.ok(!ui.api.kept('media-library').items.some((i) => i.id === 'pic'));
+  assert.ok(!ui.api.files.has('media-library/pic.png'));
+});
+
+test('the old logo files of an airport: one a Studio design, the library or an unreadable record names stays; a record not read leaves them all', async () => {
+  const PIC = make({}).addresses.PICTURES;
+  const api = await server(crypto.randomBytes(9).toString('hex'), (put) => {
+    put('airport:YQM', { logo: { url: PIC + 'airports/yqm/logo.png?v=1', r2Key: 'airports/yqm/logo.png' } });
+    put('studio:doc:YQM:d1', { els: [{ src: PIC + 'airports/yqm/logo.gif' }] });
+    put('airport:YUL', '{"logo":{"url":"' + PIC + 'airports/yqm/logo.webp');   // not an object, but it names one
+  });
+  const lib = api.kept('media-library');
+  lib.items.push({ id: 'jpg', type: 'image', category: 'airport-logo', source: 'upload', url: PIC + 'airports/yqm/logo.jpg', label: 'Old' });
+  api.env.FIDS_USERS.m.set('media-library', JSON.stringify(lib));
+  const OLD = ['png', 'gif', 'jpg', 'webp', 'svg'].map((x) => 'airports/yqm/logo.' + x);
+  const upload = async () => {
+    const t = await api.login('admin');
+    const r = await api.fetch(make({}).addresses.API + '/api/airport-config/YQM/logo', { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'image/png' }, body: PNG_BYTES });
+    assert.equal(r.status, 200);
+    await api.idle();   // cleared after the answer
+    return api.kept('media-library').items.find((i) => i.id === api.kept('airport:YQM').logo.library_id).r2Key;
+  };
+  for (const k of OLD) api.files.set(k, 'x');
+  const first = await upload();
+  assert.deepEqual([...api.files.keys()].sort(), ['airports/yqm/logo.gif', 'airports/yqm/logo.jpg', 'airports/yqm/logo.webp', first].sort(),
+    'the one the airport had, and one nothing names, go; the Studio design\'s, the library\'s and the one the unreadable record names stay');
+  // an airport record the store did not give may name one: every file stays
+  for (const k of OLD) api.files.set(k, 'x');
+  const get = api.env.FIDS_USERS.get;
+  api.env.FIDS_USERS.get = async (k, o) => { if (k === 'airport:YUL') throw new Error('store busy'); return get(k, o); };
+  const second = await upload();
+  assert.deepEqual([...api.files.keys()].sort(), OLD.concat([first, second]).sort());
+});
+
+test('a person\'s row wraps in every window: a role not saved yet and four buttons never run off the card', () => {
+  const block = (q) => { const i = CSS.indexOf(q); assert.ok(i !== -1, q); return CSS.slice(i, CSS.indexOf('\n}', i)); };
+  const wide = block('@media (min-width: 801px) {');
+  assert.match(wide, /\.rows\.people > li \{ flex-wrap: wrap; \}/);
+  assert.match(wide, /\.rows\.people \.row-words \{ flex: 1 1 180px; \}/);
+  assert.match(wide, /\.rows\.people \.actions \{ flex: 0 1 auto; flex-wrap: wrap; margin-left: auto; \}/);
+  const phone = block('@media (max-width: 800px) {');
+  assert.match(phone, /\.rows > li \{ flex-wrap: wrap; \}/);
+  assert.match(phone, /\.rows \.actions \{ flex: 1 1 100%; flex-wrap: wrap;/);
+  // the two windows meet: nothing between 800 and 801 px is left to the one-line rule
+  assert.match(CSS, /\n\.rows \.actions \{ flex: none; flex-wrap: nowrap; \}/);
+});
+
+test('the airport name: an accent being composed is not drawn over, and Enter that ends it is no Save', async () => {
+  const ui = await open({ section: 'airport' });
+  const f = ui.$('name');
+  f.value = 'Moncté'; send(f, 'input', { isComposing: true });
+  assert.equal(ui.$('name'), f, 'the box is not drawn again in the middle of an accent');
+  assert.ok(!ui.has('name-not-yet'));
+  send(f, 'keydown', { key: 'Enter', isComposing: true });
+  send(f, 'compositionend');
+  assert.equal(ui.text('name-not-yet'), 'Not saved yet');
+  assert.deepEqual(ui.api.writes(), [], 'the Enter that ended the accent saved nothing');
+  // typing on draws only when the tag comes or goes
+  const now = ui.$('name');
+  now.value = 'Moncton'; send(now, 'input');
+  assert.equal(ui.$('name'), now);
+  ui.key('Enter', now);
+  await ui.line('name', /^Saved/);
+});
+
+test('a file can be added as each kind of the library: an airline logo and a background too, as pictures; still an Admin only', async () => {
+  const ui = await open({ section: 'media' });
+  assert.deepEqual(ui.page.lists.UPLOAD_KINDS.map((k) => k.value), ['ads', 'airport-logo', 'airline-logo', 'background']);
+  for (const [n, kind, refused] of [[2, 'airline-logo', 'A logo must be a picture.'], [3, 'background', 'A background must be a picture.']]) {
+    ui.click('add-file'); ui.choose('file-kind-' + n);
+    const pickFile = (f) => { const x = ui.$('file'); x.files = [f]; send(x, 'change'); };
+    pickFile(new File(['v'], 'clip.mp4', { type: 'video/mp4' }));
+    ui.click('upload');
+    assert.equal(ui.text('line-file'), refused);
+    pickFile(new File([PNG_BYTES], 'tail_fin.png', { type: 'image/png' }));
+    ui.type('file-name', kind);
+    ui.click('upload');
+    assert.equal(await ui.line('library', new RegExp('^Added "' + kind)), 'Added "' + kind + '" to the library. It can be picked in the old staff menu on a board.');
+    assert.equal(ui.api.writes().pop().path, '/api/media-library/upload?label=' + kind + '&category=' + kind);
+    assert.ok(ui.api.kept('media-library').items.some((i) => i.label === kind && i.category === kind && i.type === 'image'));
+    assert.equal(ui.$('kind-' + (n + 1)).checked, true, 'the library shows that kind');
+  }
+  // the server takes them from an Admin only, as every library upload
+  for (const who of ['desk', 'lobby']) {
+    const t = await ui.api.login(who);
+    const r = await ui.api.fetch(ui.page.addresses.API + '/api/media-library/upload?label=x&category=background', { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'image/png' }, body: 'picture' });
+    assert.equal(r.status, 403, who);
+  }
+});
+
+test('uploads: each hint says exactly what the server takes for that kind, the chooser offers only that, and a refusal says why', async () => {
+  // v24251 — the server reads the kind from the file itself (UPLOAD_USES in
+  // workers/fids-proxy.js): pictures for everything, videos for ads only, an
+  // SVG for logos only, and only a plain one
+  const ui = await open({ section: 'media' });
+  const KINDS = [
+    ['ads', 'Pictures: PNG, JPEG, WebP or GIF, 25 MB at most. Videos: MP4 or WebM, 100 MB at most.', 'image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm'],
+    ['airport-logo', 'A PNG, JPEG, WebP or GIF picture, 25 MB at most, or an SVG, 5 MB at most. An SVG must be a plain drawing: no script, and no link to another file.', 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml'],
+    ['airline-logo', 'A PNG, JPEG, WebP or GIF picture, 25 MB at most, or an SVG, 5 MB at most. An SVG must be a plain drawing: no script, and no link to another file.', 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml'],
+    ['background', 'A PNG, JPEG, WebP or GIF picture, 25 MB at most.', 'image/png,image/jpeg,image/webp,image/gif']
+  ];
+  ui.click('add-file');
+  KINDS.forEach(([kind, words, accept], n) => {
+    ui.choose('file-kind-' + n);
+    assert.equal(ui.text('file-words'), words, kind);
+    assert.equal(ui.$('file').getAttribute('accept'), accept, kind);
+  });
+  // the same lists as the server's
+  for (const [use, kinds] of [['ads', 'png jpg webp gif mp4 webm'], ['background', 'png jpg webp gif'], ['logo', 'png jpg webp gif svg']]) {
+    assert.ok(WORKER.includes('  ' + use + ': { kinds: [' + kinds.split(' ').map((k) => '"' + k + '"').join(', ') + ']'), use);
+  }
+  const pickFile = (f) => { const x = ui.$('file'); x.files = [f]; send(x, 'change'); };
+  // an SVG is no ad, and the page says so before anything is sent
+  ui.choose('file-kind-0');
+  pickFile(new File(['<svg xmlns="http://www.w3.org/2000/svg"/>'], 'badge.svg', { type: 'image/svg+xml' }));
+  ui.click('upload');
+  assert.equal(ui.text('line-file'), 'An SVG picture can only be a logo.');
+  assert.equal(ui.api.writes().length, 0);
+  // a GIF is a picture the server takes, now offered too
+  const GIF = new Uint8Array(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'));
+  pickFile(new File([GIF], 'wave.gif', { type: 'image/gif' }));
+  ui.type('file-name', 'Wave');
+  ui.click('upload');
+  await ui.line('library', /^Added "Wave"/);
+  assert.ok(ui.api.kept('media-library').items.some((i) => i.label === 'Wave' && i.mimeType === 'image/gif'));
+  // a file that only says it is a picture: the server refuses it, and the line says why
+  ui.click('add-file');
+  pickFile(new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 20, 0])], 'vectors.png', { type: 'image/png' }));
+  ui.type('file-name', 'Vectors');
+  ui.click('upload');
+  assert.equal(await ui.line('file', /^Not saved/), 'Not saved: an ad must be a PNG, JPEG, WebP or GIF picture, or an MP4 or WebM video, and this file is a ZIP package.');
+  // an SVG logo is 5 MB at most, as the server has it, said before it is sent
+  const sent = ui.api.writes().length;
+  ui.choose('file-kind-1');
+  pickFile(new File([new Uint8Array(6 * 1048576)], 'big.svg', { type: 'image/svg+xml' }));
+  ui.click('upload');
+  assert.equal(ui.text('line-file'), 'That file is 6.0 MB. The most is 5 MB.');
+  assert.equal(ui.api.writes().length, sent);
+  ui.key('Escape');
+
+  // the logo on the Airport card
+  ui.click('nav-airport'); await ui.until(() => ui.has('logo-file'), 'the Airport card');
+  assert.equal(ui.text('logo-file-words'), 'A PNG, JPEG, WebP, GIF or SVG picture, 5 MB at most. An SVG must be a plain drawing: no script, and no link to another file.');
+  assert.equal(ui.$('logo-file').getAttribute('accept'), 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml');
+  const logo = (f) => { const x = ui.$('logo-file'); x.files = [f]; send(x, 'change'); };
+  logo(new File(['<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'], 'logo.svg', { type: 'image/svg+xml' }));
+  assert.equal(await ui.line('logo', /^Not saved/), 'Not saved: an SVG logo must be a plain drawing, and this one holds an event handler (onload, onclick and the like).');
+  logo(new File(['<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="2" fill="#036"/></svg>'], 'logo.svg', { type: 'image/svg+xml' }));
+  await ui.line('logo', /^Saved/);
+  // and the words for a refusal from the server, as a sentence of their own
+  const { words } = make({});
+  assert.equal(words.notSavedLine(415, 'A logo must be a PNG, JPEG, WebP, GIF or SVG picture, and this file is a video'), 'Not saved: a logo must be a PNG, JPEG, WebP, GIF or SVG picture, and this file is a video.');
+  assert.equal(words.notSavedLine(413, 'A picture can be 25 MB at most'), 'Not saved: the file is too big. A picture can be 25 MB at most.');
+  assert.equal(words.notSavedLine(413, 'An SVG logo can be 5 MB at most.'), 'Not saved: the file is too big. An SVG logo can be 5 MB at most.');
+  assert.equal(words.notSavedLine(413, ''), 'Not saved: the file is too big.');
+  assert.equal(words.notSavedLine(415, ''), 'Not saved: the server refused it.');
 });
 
 // ═══ ESC, BACK, AND OUTSIDE ═══════════════════════════════════════════════
@@ -1505,6 +2191,11 @@ test('looks, airline column, boards, roles, media kinds and limits are theirs to
   const { lists } = make({});
   const all = (l) => l.map((o) => o.value).sort();
   assert.deepEqual(all(lists.THEMES), Object.keys(listOf(CORE, /_ALLOWED_THEMES\s*=\s*(\{[^}]*\})/, 'the looks')).sort());
+  // v24234 — the looks of the night look: the server's and the boards' own
+  assert.deepEqual(all(lists.DAY_NIGHT_LOOKS), [...listOf(WORKER, /const DAY_NIGHT_LOOKS = (\[[^\]]*\])/, 'the night looks')].sort());
+  assert.deepEqual(all(lists.DAY_NIGHT_LOOKS), [...listOf(CORE, /var FIDS_DN_LOOKS = (\[[^\]]*\])/, 'the night looks of the boards')].sort());
+  // and the messages for the scrolling bar: the server's ids, each with its words on the boards
+  assert.deepEqual(all(lists.TICKER_MESSAGES), [...listOf(WORKER, /const TICKER_MESSAGE_IDS = (\[[^\]]*\])/, 'the messages')].sort());
   assert.match(CORE, /airlineStyle === 'emblem'/);
   assert.deepEqual(all(lists.AIRLINE_COLUMN), ['emblem', 'full']);
   assert.deepEqual(all(lists.SCREEN_BOARDS), [...listOf(WORKER, /(\["fids", ?"gids", ?"bids"\])\.indexOf\(board\)/, 'the boards')].sort());
@@ -1513,7 +2204,10 @@ test('looks, airline column, boards, roles, media kinds and limits are theirs to
   const kinds = listOf(WORKER, /ALLOWED_CATEGORIES = (\[[^\]]*\])/, 'the media kinds');
   assert.deepEqual(all(lists.MEDIA_KINDS), [...kinds].sort());
   for (const k of all(lists.UPLOAD_KINDS)) assert.ok(kinds.includes(k), k);
-  assert.ok(WORKER.includes(`isVideo ? ${lists.LIMITS.video} * 1024 * 1024 : ${lists.LIMITS.image} * 1024 * 1024`));
+  // v24251 — the limits as the server reads each upload (takeUpload)
+  assert.ok(WORKER.includes(`{ image: ${lists.LIMITS.image} * UPLOAD_MB, video: ${lists.LIMITS.video} * UPLOAD_MB }`), 'a picture and a video of the library');
+  assert.ok(WORKER.includes(`takeUpload(request, "logo", { image: ${lists.LIMITS.logo} * UPLOAD_MB })`), 'an airport logo');
+  assert.ok(WORKER.includes(`served: "image/svg+xml; charset=utf-8", most: ${lists.LIMITS.svg} * UPLOAD_MB,`), 'an SVG, on every route');
   assert.ok(WORKER.includes('SCREEN_ID_RE = ' + lists.SCREEN_CODE), 'the code on a TV');
   assert.ok(WORKER.includes(String(lists.GATE) + '.test(gate)'), 'a gate');
 });
@@ -1619,14 +2313,16 @@ test('this page ships in a workflow of its own, by hand only, and the boards\' d
   assert.match(HTML, /<title>Settings<\/title>/); assert.match(HTML, /src="settings\.js"/);
 });
 
-test('Design links both design tools, for every role, in a new tab', async () => {
+// v24238 — one tool: the Template Designer is retired (/designer lands on
+// the Studio), and the Studio opens for the airport chosen here
+test('Design links the Display Studio alone, for the airport, for every role, in a new tab', async () => {
   for (const who of [undefined, 'desk', 'lobby']) {
     const ui = await open(who ? { who } : {});
     ui.click('nav-design'); await ui.settled(40);
     const links = {};
     for (const n of walk(ui.$('main'))) if (n instanceof Element && n.tagName === 'a') links[n.id] = n;
-    assert.equal(links['open-studio'].getAttribute('href'), 'https://fids.orionconnected.com/studio/', String(who));
-    assert.equal(links['open-designer'].getAttribute('href'), 'https://fids.orionconnected.com/designer', String(who));
+    assert.match(links['open-studio'].getAttribute('href'), /^https:\/\/fids\.orionconnected\.com\/studio\/\?ap=[A-Z0-9]{3,4}$/, String(who));
+    assert.equal(links['open-designer'], undefined, String(who));
     for (const a of Object.values(links)) { assert.equal(a.getAttribute('target'), '_blank'); assert.match(a.getAttribute('rel'), /noopener/); }
     assert.deepEqual(ui.api.writes(), []);
   }

@@ -32,19 +32,74 @@
     const k = Strings.keyForEnglish(weather.condition, 'wx');
     return k ? T(k, context) : '';
   }
+  // ── THE WEATHER ICON (v24237) ───────────────────────────────────────────
+  // The boards' own icon for the sky beside its word, named from the
+  // reading's WMO code as fids-core.js _wmoAnimIcon names it, and its night
+  // form where there is one (_wxAnimIcon) when the reading says the sun is
+  // down (studio-player.js: the sun at that place, now). The files are the
+  // boards' still flat set (logos/weather/night-flat/, fids-core.js
+  // _WX_NIGHT_DIR): drawn for a dark ground and never moving. The set the
+  // boards' card names (logos/weather/flat/) turns and breathes and is lemon
+  // and blue as a file; the card makes it white and still before drawing it
+  // (_wxWhiteStill), and an <img> could not, so it is not used here: colour
+  // that moves is for a status, never decoration. A reading with no code
+  // (the editor's sample) takes the code of its words (studio-data.js
+  // WMO_KEY, the WMO half of TIO_KEY); one with neither draws no icon, and
+  // an icon that does not load hides itself.
+  const WX_ICON_DIR = '/logos/weather/night-flat/';
+  const WX_NIGHT_FORM = Object.freeze({ 'clear-day': 'clear-night', 'partly-cloudy-day': 'partly-cloudy-night', 'thunderstorms-day-rain': 'thunderstorms-rain' });
+  function wmoIcon(code) {
+    const c = Number(code);
+    if (!Number.isInteger(c) || c < 0 || c > 99) return '';
+    if (c === 0 || c === 1) return 'clear-day';
+    if (c === 2) return 'partly-cloudy-day';
+    if (c === 3) return 'overcast';
+    if (c === 45 || c === 48) return 'fog';
+    if (c >= 51 && c <= 55) return 'drizzle';
+    if (c === 56 || c === 57 || c === 66 || c === 67) return 'sleet';
+    if (c === 61 || c === 63 || c === 80 || c === 81) return 'rain';
+    if (c === 65 || c === 82) return 'extreme-rain';
+    if (c === 71 || c === 73 || c === 77 || c === 85) return 'snow';
+    if (c === 75 || c === 86) return 'extreme-snow';
+    if (c >= 95) return 'thunderstorms-day-rain';
+    return 'cloudy';
+  }
+  function wxCodeOf(weather) {
+    if (weather.code !== undefined && weather.code !== null && weather.code !== '' && Number.isInteger(Number(weather.code))) return Number(weather.code);
+    const table = page && page.OrionStudioData && page.OrionStudioData.WMO_KEY;
+    const key = weather.key || (Strings && weather.condition ? Strings.keyForEnglish(weather.condition, 'wx') : '');
+    if (!table || !key) return null;
+    const code = Object.keys(table).find(function (wmo) { return table[wmo] === key; });
+    return code === undefined ? null : Number(code);
+  }
+  function wxIconName(weather) {
+    if (!weather) return '';
+    const code = wxCodeOf(weather);
+    const name = code == null ? '' : wmoIcon(code);
+    return name && weather.night === true && WX_NIGHT_FORM[name] ? WX_NIGHT_FORM[name] : name;
+  }
+  function wxIconHTML(weather) {
+    const name = wxIconName(weather);
+    return name ? '<img class="wx-icon" src="' + WX_ICON_DIR + name + '.svg" alt="" onerror="this.style.visibility=\'hidden\'">' : '';
+  }
   function TU(key, context) {
     const l = langOf(context);
     return T(key, context).toLocaleUpperCase(Strings ? Strings.META[l].intl : 'en');
   }
   function TF(key, context, fields) { return Strings ? Strings.fill(T(key, context), fields, true) : ''; }
+  // v24237 — Expected, Landed (v24120: down, not yet at the gate) and Early
+  // have their own words; on a TV (strictWords) a status the store has no
+  // word for is not drawn at all, never in the feed's English.
   const STATUS_KEYS = Object.freeze({
     'On time': 'stOnTime', 'En route': 'stEnRoute', 'Boarding': 'stBoarding', 'Final call': 'stFinalCall',
     'Gate closed': 'stGateClosed', 'Departed': 'stDeparted', 'Arrived': 'stArrived', 'Delayed': 'stDelayed',
-    'Cancelled': 'stCancelled', 'Diverted': 'stDiverted', 'Scheduled': 'stScheduled'
+    'Cancelled': 'stCancelled', 'Diverted': 'stDiverted', 'Scheduled': 'stScheduled', 'Expected': 'stExpected',
+    'Landed': 'stLanded', 'Early': 'appStEarly'
   });
   function statusText(status, context) {
-    const key = STATUS_KEYS[status];
-    return key ? T(key, context) : String(status == null ? '' : status);
+    const key = Object.prototype.hasOwnProperty.call(STATUS_KEYS, status) ? STATUS_KEYS[status] : '';
+    if (key) return T(key, context);
+    return context && context.strictWords ? '' : String(status == null ? '' : status);
   }
   // A row's time ('5:30 AM' or '17:30') in the language's own clock.
   function displayTime(value, context) {
@@ -134,6 +189,12 @@
       'date': context.clock.date,
       'language': String(context.language || 'en').toUpperCase(),
       'flight.flight': departure[0],
+      // v24238 — the airline's name as the boards print it (never its bare
+      // code: blank when the boards have no name for it), and the gate: the
+      // TV's own on a gate screen, else the next departure's. Two of the
+      // retired Template Designer's placeholders, kept.
+      'flight.airline': airlineFromFlight(departure[0]).name,
+      'gate': context.gate || (departure[2] && departure[2] !== '—' ? departure[2] : ''),
       'flight.city': departure[1],
       'flight.gate': departure[2],
       'flight.time': displayTime(departure[3], context),
@@ -157,8 +218,8 @@
   }
 
   function tokenReference() {
-    return ['airport.iata', 'airport.name', 'time', 'date', 'language', 'flight.flight', 'flight.city',
-      'flight.gate', 'flight.time', 'flight.status', 'arrival.flight', 'arrival.belt', 'weather.temp', 'weather.condition'];
+    return ['airport.iata', 'airport.name', 'time', 'date', 'language', 'flight.flight', 'flight.airline', 'flight.city',
+      'flight.gate', 'flight.time', 'flight.status', 'gate', 'arrival.flight', 'arrival.belt', 'weather.temp', 'weather.condition'];
   }
 
   function surfaceClass(module) {
@@ -204,10 +265,22 @@
     return '';
   }
 
+  // The header's own title when staff typed none: the gate on a gate
+  // screen, baggage claim on a belt screen, departures on the others.
+  function defaultTitle(context) {
+    if (context.family === 'gids') {
+      const row = firstRow(context, 'departures');
+      const gate = context.gate || (row[2] && row[2] !== '—' ? row[2] : '');
+      return T('gateWord', context) + (gate ? ' ' + gate : '');
+    }
+    if (context.family === 'bids') return T('greetBags', context);
+    return TRANSLATED_TITLES[langOf(context)] || '';
+  }
+
   function headerContent(module, context) {
     const title = module.props.title
       ? resolveTokens(module.props.title, context)
-      : escapeHTML(TRANSLATED_TITLES[langOf(context)] || '');
+      : escapeHTML(defaultTitle(context));
     const airportName = module.props.brandName
       ? resolveTokens(module.props.brandName, context)
       : escapeHTML(context.airport.name || TF('airportNamed', context, { IATA: context.airport.iata }));
@@ -215,31 +288,44 @@
       ? '<img class="fx-brand-logo" src="' + escapeHTML(context.brandLogo) + '" alt="">'
       : '<span class="fx-orbit"></span>';
     return '<div class="fx-header"><div class="fx-motif"><i></i><i></i><i></i><i></i><i></i></div>' +
-      '<div class="fx-brand' + (module.props.panel === 'dark' ? ' is-dark' : '') + '">' + brandLogo + '<b>' + airportName + '</b></div>' +
-      '<div class="fx-headright"><div class="fx-clock">' + escapeHTML(context.clock.time) + '</div>' +
+      '<div class="fx-brand' + (module.props.panel === 'dark' ? ' is-dark' : '') + '">' + brandLogo + '<b data-fit>' + airportName + '</b></div>' +
+      '<div class="fx-headright" data-fit><div class="fx-clock">' + escapeHTML(context.clock.time) + '</div>' +
       '<div class="fx-title">' + title + '<span class="fx-plane">✈</span></div>' +
       // the data badge (PREVIEW, READ-ONLY FLIGHTS) is the operator's, not a word for passengers
       '<div class="fx-headmeta">' + escapeHTML(context.clock.date) + (context.dataBadge ? '<span class="fx-databadge" data-operator> · ' + escapeHTML(context.dataBadge) + '</span>' : '') + ' · ' + escapeHTML(String(context.language).toUpperCase()) + '</div></div></div>';
   }
 
   const TABLE_COLUMNS = Object.freeze([
-    { key: 'logo', track: '3.2cqw', label: function () { return ''; } },
-    { key: 'airline', track: '10cqw', label: function (arrivals, context) { return T('colAirline', context); } },
-    { key: 'destination', track: '1.7fr', label: function (arrivals, context) { return T(arrivals ? 'colFrom' : 'colTo', context); } },
+    // v24237 — the fixed columns in design pixels of the canvas (--dp,
+    // css/studio-modules.css): the logo's 52, the airline's 170 (its name on
+    // two lines where it needs them, Fluggesellschaft whole above the two);
+    // the status the widest of the rest (EMBARQUEMENT whole at the row's size)
+    { key: 'logo', track: 'calc(52 * var(--dp))', label: function () { return ''; } },
+    { key: 'airline', track: 'calc(170 * var(--dp))', label: function (arrivals, context) { return T('colAirline', context); } },
+    { key: 'destination', track: '1.8fr', label: function (arrivals, context) { return T(arrivals ? 'colFrom' : 'colTo', context); } },
     { key: 'flight', track: '1fr', label: function (arrivals, context) { return T('colFlight', context); } },
-    { key: 'gate', track: '.8fr', label: function (arrivals, context) { return T(arrivals ? 'colBelt' : 'gateWord', context); } },
-    { key: 'time', track: '1fr', label: function (arrivals, context) { return T('colTime', context); } },
-    { key: 'status', track: '1.2fr', label: function (arrivals, context) { return T('colStatus', context); } }
+    { key: 'gate', track: '1.1fr', label: function (arrivals, context) { return T(arrivals ? 'colBelt' : 'gateWord', context); } },
+    { key: 'time', track: '.9fr', label: function (arrivals, context) { return T('colTime', context); } },
+    { key: 'status', track: '1.9fr', label: function (arrivals, context) { return T('colStatus', context); } }
   ]);
 
-  function tableCell(key, row, context) {
+  // v24237 — a cell's words break between them onto a second line of the
+  // row; a flight number, a gate or belt, a time and a name with a hyphen
+  // never break
+  // (css/studio-modules.css). What is still too long for its column is made
+  // smaller (data-fit, fitText), never an ellipsis, and the whole column
+  // with it (data-fit-group: one size per column, as the boards draw every
+  // time of a list one size, tests/board-time-one-size.test.js)
+  function tableCell(key, row, context, group) {
     const airline = airlineFromFlight(row[0]);
     const fields = { logo: 'flight', airline: 'flight', destination: 'city', flight: 'flight', gate: 'gate', time: 'time', status: 'status' };
-    const field = ' data-field="' + (fields[key] || 'flight') + '"';
+    const field = ' data-field="' + (fields[key] || 'flight') + '" data-fit' + (group ? ' data-fit-group="' + escapeHTML(group + ':' + key) + '"' : '');
     switch (key) {
       case 'logo': return airlineLogoHTML(airline.code);
       case 'airline': return '<span class="fx-airline"' + field + '>' + escapeHTML(airline.name) + '</span>';
-      case 'destination': return '<span' + field + '>' + escapeHTML(String(row[1]).replace(/\s*\([A-Z]{3}\)$/, '')) + '</span>';
+      // a name with a hyphen in it is one word (Mont-Joli, never MONT- over
+      // JOLI): it stands whole and is made smaller whole
+      case 'destination': return '<span' + field + '>' + escapeHTML(String(row[1]).replace(/\s*\([A-Z]{3}\)$/, '')).replace(/\S*-\S*/g, function (word) { return '<span class="fx-whole">' + word + '</span>'; }) + '</span>';
       case 'flight': return '<span' + field + '>' + escapeHTML(row[0]) + '</span>';
       case 'gate': return '<span class="fx-gate"' + field + '>' + escapeHTML(row[2]) + '</span>';
       case 'time': return '<span' + field + '>' + escapeHTML(displayTime(row[3], context)) + '</span>';
@@ -266,31 +352,89 @@
       });
     }
     const pages = Math.max(1, Math.ceil(indexed.length / perPage));
-    const pageSeconds = Math.min(60, Math.max(3, Number(module.props.pageSeconds) || 8));
-    const nowMs = Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
-    const page = pages > 1 ? Math.floor(nowMs / 1000 / pageSeconds) % pages : 0;
+    const page = turnAt(pages, tablePageSeconds(module.props), context);
     const source = indexed.slice(page * perPage, page * perPage + perPage);
-    const header = '<div class="fx-cols" style="' + grid + '">' + columns.map(function (column) { return '<span>' + escapeHTML(column.label(arrivals, context)) + '</span>'; }).join('') + '</div>';
+    // the airline's head stands over its logo and its name (the logo's own
+    // head is empty): Fluggesellschaft whole at the size of the others
+    const heads = [];
+    columns.forEach(function (column, index) {
+      if (column.key === 'logo' && columns[index + 1] && columns[index + 1].key === 'airline') return;
+      const span = column.key === 'airline' && index > 0 && columns[index - 1].key === 'logo' ? ' style="grid-column:span 2"' : '';
+      heads.push('<span data-fit data-fit-group="' + escapeHTML(module.id + ':heads') + '"' + span + '>' + escapeHTML(column.label(arrivals, context)) + '</span>');
+    });
+    const header = '<div class="fx-cols" style="' + grid + '">' + heads.join('') + '</div>';
     let body = source.map(function (entry) {
       const row = entry.row;
       const editRef = context.editing ? ' data-flight-index="' + entry.index + '"' : '';
       return '<div class="fx-row' + rowSceneClass(context, row[4]) + '"' + editRef + ' style="' + grid + '">' +
-        columns.map(function (column) { return tableCell(column.key, row, context); }).join('') + '</div>';
+        columns.map(function (column) { return tableCell(column.key, row, context, module.id); }).join('') + '</div>';
     }).join('');
     for (let filler = source.length; source.length && filler < perPage; filler += 1) body += '<div class="fx-row fx-row-blank"></div>';
-    if (!source.length) body = '<div class="fx-empty">' + escapeHTML(T('noScheduled', context)) + '</div>';
+    // no rows because the feed could not be read is said so, not "no flights"
+    if (!source.length) body = '<div class="fx-empty" data-fit>' + escapeHTML(T(context.feedDown ? 'feedUnavailable' : 'noScheduled', context)) + '</div>';
     const pager = pages > 1 ? '<span class="fx-page">' + escapeHTML(TU('colPage', context)) + ' ' + (page + 1) + ' / ' + pages + '</span>' : '';
     const editPill = context.editing && context.selectedId === module.id
       ? '<button type="button" class="cm-edit-pill" data-edit-flights>✎ Edit flights</button>' : ''; // i18n-ok: operator
     return '<div class="fx-table' + surfaceClass(module) + '">' + header + body + pager + editPill + '</div>';
   }
 
+  // v24238 — an ad's pictures, from the asset or media library, shown in
+  // turn (the retired Template Designer's rotating ad): which one is on
+  // screen follows the clock, as the table's pages do, so the editor, the
+  // player and every TV playing the design show the same picture.
+  const AD_PICTURES_MAX = 8;
+  function adPictures(props) {
+    return (Array.isArray(props.images) ? props.images : []).filter(safePicture).slice(0, AD_PICTURES_MAX);
+  }
+  function adSeconds(props) { return safeNumber(props.seconds, 3, 120, 8); }
+  function adPictureNow(props, context) {
+    const pictures = adPictures(props);
+    if (!pictures.length) return '';
+    return pictures[turnAt(pictures.length, adSeconds(props), context)];
+  }
+
+  // Which of `count` pages or pictures is on screen, each `seconds` long, by
+  // the clock of the context (one formula for the tables and the ads).
+  function turnAt(count, seconds, context) {
+    if (!(count > 1)) return 0;
+    const nowMs = context && Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
+    return Math.floor(nowMs / 1000 / seconds) % count;
+  }
+  function tablePageSeconds(props) { return Math.min(60, Math.max(3, Number(props && props.pageSeconds) || 8)); }
+
+  // v24238 — the page of a table or the picture of an ad on screen now, ''
+  // for a module that does not turn: the player and the editor draw again
+  // when this changes, not on every tick of their clock.
+  function turnOf(module, context) {
+    if (!module || module.enabled === false) return '';
+    const props = module.props || {};
+    if (module.type === 'advertisement') {
+      const count = adPictures(props).length;
+      return count > 1 ? String(turnAt(count, adSeconds(props), context)) : '';
+    }
+    if (module.type !== 'flight-table' && module.type !== 'claim-table') return '';
+    const direction = props.direction || (context.family === 'bids' || context.family === 'baggage' ? 'arrivals' : 'departures');
+    const perPage = Math.min(12, Math.max(3, Number(props.maxRows) || 5));
+    const count = (context.rows && context.rows[direction] || []).length;
+    return count > perPage ? String(turnAt(Math.ceil(count / perPage), tablePageSeconds(props), context)) : '';
+  }
+
   function advertisementContent(module, context) {
+    const picture = adPictureNow(module.props, context);
+    if (picture) {
+      // the picture fills the zone; words typed for it sit on it, in the
+      // language on screen (no greeting over a picture nobody captioned)
+      const words = (module.props.headline ? '<b>' + resolveTokens(module.props.headline, context) + '</b>' : '') +
+        (module.props.body ? '<span>' + resolveTokens(module.props.body, context) + '</span>' : '');
+      return '<div class="fx-image fx-ad-picture" style="position:relative">' +
+        '<img src="' + escapeHTML(picture) + '" alt="" style="object-fit:cover">' +
+        (words ? '<div class="mod-band" style="position:absolute;left:0;right:0;bottom:0;height:auto;padding:.7em 3%;border-radius:0;background:rgba(6,16,31,.84)">' + words + '</div>' : '') + '</div>';
+    }
     // v23970 — an ad with no copy yet greets in the screen's language; the
     // English sample lines it carried showed on any screen left unedited.
     const headline = module.props.headline ? resolveTokens(module.props.headline, context) : escapeHTML(T('greetBoard', context));
     const body = module.props.body ? resolveTokens(module.props.body, context) : '';
-    return '<div class="preview-ad mod-fill"><small>' + escapeHTML(TU('advertisement', context)) + '</small><b>' + headline + '</b><small>' + body + '</small></div>';
+    return '<div class="preview-ad mod-fill" data-fit><small class="ad-label">' + escapeHTML(TU('advertisement', context)) + '</small><b class="ad-head">' + headline + '</b><small class="ad-body">' + body + '</small></div>';
   }
 
   function weatherFooterContent(module, context) {
@@ -299,25 +443,34 @@
     const ticker = module.props.ticker ? resolveTokens(module.props.ticker, context)
       : escapeHTML(T('greetBoard', context)) + ' · ' + resolveTokens('{airport.name}', context);
     const chip = context.nextLanguage ? escapeHTML(context.nextLanguage) : escapeHTML(String(context.language || 'EN').toUpperCase());
-    return '<div class="fx-footer"><span class="fx-temp">' + escapeHTML(temperature) + '<small>' + escapeHTML(wxWord(weather, context)) + '</small></span>' +
-      '<span class="fx-ticker">' + ticker + '</span>' +
+    return '<div class="fx-footer"><span class="fx-temp">' + wxIconHTML(weather) + escapeHTML(temperature) + '<small>' + escapeHTML(wxWord(weather, context)) + '</small></span>' +
+      '<span class="fx-ticker" data-fit>' + ticker + '</span>' +
       '<span class="fx-foot-right"><small>' + escapeHTML(context.editing ? (context.sceneLabel || '') : '') + '</small><span class="fx-chip">' + chip + '</span></span></div>';
   }
 
   function destinationWeatherContent(module, context) {
     const departure = firstRow(context, 'departures');
-    const weather = context.weather || {};
+    // the weather where the flight goes (the player reads it for the city of
+    // the row); the editor's preview has only the one sample
+    const weather = (context.destinationWeather !== undefined ? context.destinationWeather : context.weather) || {};
     const temperature = weather.temperature != null ? weather.temperature + '°' + (weather.unit || 'C') : '—';
     const city = escapeHTML(String(departure[1]).split(' (')[0]);
-    return '<div class="preview-ad mod-fill"><small>' + escapeHTML(TU('weather', context)) + '</small><b>' + city + '<br>' + escapeHTML(temperature) + '</b><small>' + escapeHTML(wxWord(weather, context) || T('noData', context)) + '</small></div>';
+    // v24237 — the card of the boards: the label, the board's icon for the
+    // sky beside the temperature, the city, and the word for the sky (it was
+    // 10 px, and on a TV pushed out under the card by its padding)
+    return '<div class="wx-card mod-fill" data-fit><small class="wx-label">' + escapeHTML(TU('weather', context)) + '</small>' +
+      '<div class="wx-body"><div class="wx-now">' + wxIconHTML(weather) + '<b class="wx-temp">' + escapeHTML(temperature) + '</b></div>' +
+      '<b class="wx-city">' + city + '</b><span class="wx-word">' + escapeHTML(wxWord(weather, context) || T('noData', context)) + '</span></div></div>';
   }
 
   function gateFlightContent(module, context) {
     const departure = firstRow(context, 'departures');
     const gate = module.props.gate ? escapeHTML(module.props.gate) : escapeHTML(departure[2]);
-    return '<div class="preview-panel mod-fill mod-center' + surfaceClass(module) + '"><small>' + escapeHTML(statusText(departure[4], context)) + '</small>' +
-      '<h1 class="mod-huge">' + escapeHTML(departure[0]) + '</h1><h2>' + escapeHTML(departure[1]) + '</h2>' +
-      '<p class="' + statusClass(departure[4]) + '">' + escapeHTML(T('gateWord', context)) + ' ' + gate + ' · ' + escapeHTML(displayTime(departure[3], context)) + '</p></div>';
+    // v24237 — the status word takes the status colour, the gate line the
+    // screen's white: a status colour belongs to a status word only
+    return '<div class="preview-panel mod-fill mod-center gf-panel' + surfaceClass(module) + '" data-fit><small class="gf-status ' + statusClass(departure[4]) + '">' + escapeHTML(statusText(departure[4], context)) + '</small>' +
+      '<h1 class="mod-huge">' + escapeHTML(departure[0]) + '</h1><h2 class="gf-dest">' + escapeHTML(departure[1]) + '</h2>' +
+      '<p class="gf-gate">' + escapeHTML(T('gateWord', context)) + ' ' + gate + ' · ' + escapeHTML(displayTime(departure[3], context)) + '</p></div>';
   }
 
   function boardingStateContent(module, context) {
@@ -325,13 +478,13 @@
     const text = module.props.body
       ? resolveTokens(module.props.body, context)
       : escapeHTML(departure[0]) + ' · ' + escapeHTML(statusText(departure[4], context)) + ' · ' + escapeHTML(T('gateWord', context)) + ' ' + escapeHTML(departure[2]);
-    return '<div class="mod-band">' + text + '</div>';
+    return '<div class="mod-band" data-fit>' + text + '</div>';
   }
 
   function claimHeroContent(module, context) {
     const arrival = firstRow(context, 'arrivals');
-    return '<div class="preview-panel mod-fill mod-center"><small>' + escapeHTML(TU('greetBags', context)) + ' · ' + escapeHTML(statusText(arrival[4], context)) + '</small>' +
-      '<h2 style="margin:.2em 0">' + escapeHTML(arrival[0]) + ' · ' + escapeHTML(arrival[1]) + '</h2>' +
+    return '<div class="preview-panel mod-fill mod-center bh-panel" data-fit><small class="bh-label">' + escapeHTML(TU('greetBags', context)) + ' · ' + escapeHTML(statusText(arrival[4], context)) + '</small>' +
+      '<h2 class="bh-flight">' + escapeHTML(arrival[0]) + ' · ' + escapeHTML(arrival[1]) + '</h2>' +
       '<div class="mod-belt"><small>' + escapeHTML(TU('colBelt', context)) + '</small><div>' + escapeHTML(arrival[2]) + '</div></div></div>';
   }
 
@@ -339,18 +492,18 @@
     // the fallbacks are store keys; a body may carry a {token} for the data
     const title = resolveTokens(module.props.title || T(fallbackTitle, context), context);
     const body = resolveTokens(module.props.body || TF(fallbackBody, context, { BELT: '{arrival.belt}' }), context);
-    return '<div class="mod-band"><b>' + title + '</b><span>' + body + '</span></div>';
+    return '<div class="mod-band" data-fit><b>' + title + '</b><span>' + body + '</span></div>';
   }
 
   function airlineBrandContent(module, context) {
     const airline = escapeHTML(module.props.airline || 'AIR CANADA');
     const counters = escapeHTML(module.props.counters || TF('countersRange', context, { RANGE: '01–04' }).toLocaleUpperCase());
-    return '<div class="mod-header mod-checkin"><div><h2>' + airline + '</h2><small>' + escapeHTML(context.airport.name || '') + '</small></div><div></div><div><h2>' + counters + '</h2><small>' + escapeHTML(context.clock.time) + '</small></div></div>';
+    return '<div class="mod-header mod-checkin" data-fit><div><h2>' + airline + '</h2><small>' + escapeHTML(context.airport.name || '') + '</small></div><div></div><div><h2>' + counters + '</h2><small>' + escapeHTML(context.clock.time) + '</small></div></div>';
   }
 
   function flightAssignmentContent(module, context) {
     const departure = firstRow(context, 'departures');
-    return '<div class="mod-dark-panel"><h2>' + escapeHTML(departure[0]) + ' · ' + escapeHTML(departure[1]) + ' · ' + escapeHTML(displayTime(departure[3], context)) + '</h2><span class="' + statusClass(departure[4]) + '">' + escapeHTML(statusText(departure[4], context).toLocaleUpperCase()) + '</span></div>';
+    return '<div class="mod-dark-panel" data-fit><h2>' + escapeHTML(departure[0]) + ' · ' + escapeHTML(departure[1]) + ' · ' + escapeHTML(displayTime(departure[3], context)) + '</h2><span class="' + statusClass(departure[4]) + '">' + escapeHTML(statusText(departure[4], context).toLocaleUpperCase()) + '</span></div>';
   }
 
   function counterStatusContent(module, context) {
@@ -360,38 +513,47 @@
     for (let index = 1; index <= count; index += 1) {
       cells.push('<div><b>' + String(index).padStart(2, '0') + '</b><small>' + open + '</small></div>');
     }
-    return '<div class="mod-counters" style="grid-template-columns:repeat(' + count + ',1fr)">' + cells.join('') + '</div>';
+    return '<div class="mod-counters" data-fit style="grid-template-columns:repeat(' + count + ',1fr)">' + cells.join('') + '</div>';
   }
 
   function queueGuidanceContent(module, context) {
     const body = module.props.body ? resolveTokens(module.props.body, context) : escapeHTML(TF('queueSample', context, { N: '8' }));
-    return '<div class="mod-band">' + body + '</div>';
+    return '<div class="mod-band" data-fit>' + body + '</div>';
   }
 
   function rampMilestonesContent(module, context) {
     const arrival = firstRow(context, 'arrivals');
-    return '<div class="preview-panel mod-fill mod-pad"><h3>Ramp milestones</h3>' +
+    return '<div class="preview-panel mod-fill mod-pad ops-panel" data-fit><h3>Ramp milestones</h3>' +
       '<p class="status-good">● Aircraft on blocks · 21:08</p><p class="status-good">● First bag scanned · 21:15</p>' +
       '<p style="color:var(--blue)">● 50% bags delivered · In progress</p><p>● Last bag · Target 21:39</p>' +
       '<small style="color:var(--muted)">' + escapeHTML(arrival[0]) + ' · ' + escapeHTML(arrival[1]) + '</small></div>';
   }
 
   function transferBagsContent() {
-    return '<div class="preview-panel mod-fill mod-pad"><small>TRANSFERS</small><h2>12 bags</h2><p class="status-warn">4 priority</p></div>';
+    return '<div class="preview-panel mod-fill mod-pad ops-panel" data-fit><small>TRANSFERS</small><h2>12 bags</h2><p class="status-warn">4 priority</p></div>';
   }
 
   function beltHealthContent() {
-    return '<div class="preview-panel mod-fill mod-pad"><small>BELT HEALTH</small><h2 class="status-good">Online</h2><p>BHS · BSM · PLC</p></div>';
+    return '<div class="preview-panel mod-fill mod-pad ops-panel" data-fit><small>BELT HEALTH</small><h2 class="status-good">Online</h2><p>BHS · BSM · PLC</p></div>';
   }
 
   function passengerPreviewContent(module, context) {
     const arrival = firstRow(context, 'arrivals');
-    return '<div class="preview-panel mod-fill mod-pad"><small>PASSENGER DISPLAY</small><h3>' + escapeHTML(arrival[0]) + ' · ' + escapeHTML(arrival[1]) + '</h3>' +
+    return '<div class="preview-panel mod-fill mod-pad ops-panel" data-fit><small>PASSENGER DISPLAY</small><h3>' + escapeHTML(arrival[0]) + ' · ' + escapeHTML(arrival[1]) + '</h3>' +
       '<div class="mod-belt"><small>BELT</small><div>' + escapeHTML(arrival[2]) + '</div></div><p class="status-good">Bags arriving now</p></div>';
   }
 
   function safeColor(value, fallback) {
     return /^#[0-9a-fA-F]{3,8}$/.test(String(value || '')) ? value : fallback;
+  }
+
+  // A picture address the server would keep (fids-proxy.js studioPicture):
+  // the site's own files or the media library, never markup, a quote or a
+  // pasted picture, so it is safe inside url() and src. A site path is one
+  // slash: //host/x.png is another site's picture, as the server says.
+  function safePicture(value) {
+    const text = String(value || '');
+    return text.length > 0 && text.length <= 400 && /^(\/(?!\/)|https:\/\/)[A-Za-z0-9._~%@&+\/:?=-]+$/.test(text) && text.indexOf('..') === -1;
   }
 
   function safeNumber(value, minimum, maximum, fallback) {
@@ -402,7 +564,9 @@
 
   function textBlockContent(module, context) {
     const props = module.props;
-    const style = 'font-size:' + safeNumber(props.size, 0.6, 12, 2) + 'cqw;' +
+    // v24237 — never under 1cqw (19 px on a 1920 TV): 0.6, the smallest the
+    // editor offered, was 11 px on the wall
+    const style = 'font-size:' + safeNumber(props.size, 1, 12, 2) + 'cqw;' +
       'font-weight:' + safeNumber(props.weight, 300, 900, 700) + ';' +
       'color:' + safeColor(props.color, '#ffffff') + ';' +
       'justify-content:' + (props.align === 'center' ? 'center' : props.align === 'right' ? 'flex-end' : 'flex-start') + ';' +
@@ -411,7 +575,7 @@
     // the placeholder is for the editor only; a published screen shows nothing
     // the editor's hint for an empty block, never on a passenger screen — i18n-ok: operator
     const text = props.text || (context.editing ? 'Text block — edit me' : '');
-    return '<div class="fx-text" style="' + style + '">' + resolveTokens(text, context) + '</div>';
+    return '<div class="fx-text" data-fit style="' + style + '">' + resolveTokens(text, context) + '</div>';
   }
 
   function boxBlockContent(module) {
@@ -423,11 +587,17 @@
     return '<div class="fx-boxfill" style="' + style + '"></div>';
   }
 
-  function imageBlockContent(module) {
+  function imageBlockContent(module, context) {
     const props = module.props;
-    if (!props.src) return '<div class="mod-placeholder">Image — choose from the asset library</div>';
+    // the hint is the editor's; a screen shows nothing where no picture is
+    if (!props.src) return context && context.editing ? '<div class="mod-placeholder">Image — choose from the asset library</div>' : '';
     const fit = props.fit === 'cover' ? 'cover' : 'contain';
-    return '<div class="fx-image" style="background:' + safeColor(props.bg, '#00000000').replace('#00000000', 'transparent') + '">' +
+    // v24238 — corner radius and opacity, as the box block has (the retired
+    // Template Designer's picture had both)
+    const radius = safeNumber(props.radius, 0, 20, 0);
+    const opacity = safeNumber(props.opacity, 5, 100, 100);
+    return '<div class="fx-image" style="background:' + safeColor(props.bg, '#00000000').replace('#00000000', 'transparent') +
+      (radius ? ';border-radius:' + radius + 'cqw' : '') + (opacity < 100 ? ';opacity:' + (opacity / 100) : '') + '">' +
       '<img src="' + escapeHTML(props.src) + '" alt="" style="object-fit:' + fit + '"></div>';
   }
 
@@ -435,14 +605,61 @@
     const props = module.props;
     const size = safeNumber(props.size, 1, 12, 3.2);
     const date = props.showDate === false ? '' : '<small>' + escapeHTML(context.clock.date) + '</small>';
-    return '<div class="fx-clockblock" style="color:' + safeColor(props.color, '#ffffff') + '"><b style="font-size:' + size + 'cqw">' + escapeHTML(context.clock.time) + '</b>' + date + '</div>';
+    // v24238 — a 24-hour clock on any language when staff choose it (the
+    // retired Template Designer's 12/24 choice); otherwise the language on
+    // screen decides, as on the boards (5:35pm in English, 17:35 in the rest)
+    const time = props.clock24 === true && context.clock.time24 ? context.clock.time24 : context.clock.time;
+    return '<div class="fx-clockblock" style="color:' + safeColor(props.color, '#ffffff') + '"><b data-fit style="font-size:' + size + 'cqw">' + escapeHTML(time) + '</b>' + date + '</div>';
+  }
+
+  // ── WORDS STAFF TYPE (v24237) ───────────────────────────────────────────
+  // A word a passenger reads that staff typed (a headline, a message, a
+  // text block) is a map of the board languages, { en, fr, ... }, and the
+  // canvas shows the one for the language on screen. A plain string, from a
+  // design made before, is in one language only: the editor shows it, a TV
+  // (context.strictWords) never does, so no line reaches a passenger in one
+  // language while the rest of the screen reads in another. The Studio and
+  // the server ask for all nine before a design goes on a TV.
+  const WORD_PROPS = Object.freeze({
+    text: ['text'],
+    advertisement: ['headline', 'body'],
+    'airport-header': ['title', 'brandName'],
+    weather: ['ticker'],
+    'boarding-state': ['body'],
+    'queue-guidance': ['body'],
+    'oversize-message': ['title', 'body'],
+    'passenger-message': ['title', 'body'],
+    'airline-brand': ['counters']
+  });
+
+  function wordsFor(value, context) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const lang = langOf(context);
+      if (typeof value[lang] === 'string' && value[lang]) return value[lang];
+      if (context && context.strictWords) return '';
+      // the editor, a language not filled in yet: the first there is
+      const first = Object.keys(value).find(function (key) { return typeof value[key] === 'string' && value[key]; });
+      return first ? value[first] : '';
+    }
+    if (typeof value === 'string') return context && context.strictWords ? '' : value;
+    return '';
+  }
+
+  function withWords(module, context) {
+    const keys = WORD_PROPS[module.type];
+    const props = module.props || {};
+    if (!keys || !keys.some(function (key) { return props[key] !== undefined; })) return module;
+    const shown = Object.assign({}, props);
+    keys.forEach(function (key) { if (props[key] !== undefined) shown[key] = wordsFor(props[key], context); });
+    return Object.assign({}, module, { props: shown });
   }
 
   function moduleContent(module, context) {
+    module = withWords(module, context || {});
     switch (module.type) {
       case 'text': return textBlockContent(module, context);
       case 'box': return boxBlockContent(module);
-      case 'image': return imageBlockContent(module);
+      case 'image': return imageBlockContent(module, context);
       case 'clock': return clockBlockContent(module, context);
       case 'airport-header': return headerContent(module, context);
       case 'flight-table': case 'claim-table': return tableContent(module, context);
@@ -533,7 +750,7 @@
     const selected = context.editing && context.selectedId === module.id;
     const zIndex = selected ? 120 : 10 + (module.order || 0);
     const style = 'left:' + layout.x + '%;top:' + layout.y + '%;width:' + layout.w + '%;height:' + layout.h + '%;z-index:' + zIndex + ';';
-    return '<div class="canvas-module' + (selected ? ' is-selected' : '') + '" data-module-id="' + escapeHTML(module.id) + '" style="' + style + '">' +
+    return '<div class="canvas-module' + (selected ? ' is-selected' : '') + '" data-module-id="' + escapeHTML(module.id) + '" data-module-type="' + escapeHTML(module.type) + '" style="' + style + '">' +
       moduleContent(module, context) + (selected ? handlesHTML() : '') + '</div>';
   }
 
@@ -545,10 +762,31 @@
       escapeHTML(context.airport.name || context.airport.iata) + '</p></div></div>';
   }
 
+  // v24238 — THE CANVAS BACKGROUND: a colour and a picture under every
+  // module (the retired Template Designer's background, with its cover,
+  // contain, centre and tile). Nothing is drawn when neither is set, so a
+  // design made before keeps the look of the page it plays on.
+  const BACKDROP_FITS = Object.freeze({
+    cover: 'background-size:cover;background-repeat:no-repeat',
+    contain: 'background-size:contain;background-repeat:no-repeat',
+    center: 'background-size:auto;background-repeat:no-repeat',
+    tile: 'background-size:auto;background-repeat:repeat'
+  });
+  function backdropHTML(canvas) {
+    const source = canvas && typeof canvas === 'object' ? canvas : {};
+    const colour = /^#[0-9a-fA-F]{3,8}$/.test(String(source.background || '')) ? source.background : '';
+    const picture = safePicture(source.backgroundImage) ? source.backgroundImage : '';
+    if (!colour && !picture) return '';
+    const fit = Object.prototype.hasOwnProperty.call(BACKDROP_FITS, source.backgroundFit) ? source.backgroundFit : 'cover';
+    return '<div class="cm-backdrop" aria-hidden="true" style="position:absolute;inset:0;z-index:0;pointer-events:none;' +
+      (colour ? 'background-color:' + colour + ';' : '') +
+      (picture ? 'background-image:url(&quot;' + escapeHTML(picture) + '&quot;);background-position:center;' + BACKDROP_FITS[fit] + ';' : '') + '"></div>';
+  }
+
   function canvasHTML(documentModel, context) {
     const modules = effectiveModules(documentModel, context.scene).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
     const visible = modules.filter(function (module) { return module.enabled !== false; });
-    let html = visible.map(function (module) { return moduleHTML(module, context); }).join('');
+    let html = backdropHTML(documentModel.canvas) + visible.map(function (module) { return moduleHTML(module, context); }).join('');
     if (!visible.length && context.editing) {
       html += '<div class="cm-blank"><b>Blank display</b><span>Add modules and building blocks from the Build pane, or press ＋.</span></div>';
     }
@@ -558,6 +796,86 @@
     return html;
   }
 
+  // ── NOTHING CUT, NOTHING TINY (v24237) ──────────────────────────────────
+  // Words break between them (css/studio-modules.css); what still does not
+  // fit its box at the size the canvas gives it (a word longer than its
+  // table column, a long name in a small module) is made smaller as one
+  // piece, a step at a time, down to FIT_FLOOR of that size: never cut,
+  // never an ellipsis, never split inside a word. Each [data-fit] element is
+  // its own piece: a table cell, a module's whole content (its type is in em
+  // of it), a line of words. The size it ends at is written in cqw of the
+  // canvas, so the editor, which draws the same canvas smaller, gets the
+  // same result, and a canvas that changes size keeps it. root is the
+  // canvas (the player's frame, the editor's canvas, a thumbnail); the
+  // player and the editor call this after every draw, and when the fonts
+  // have come in. A page without layout (the tests' stand-in) does nothing.
+  const FIT_FLOOR = 0.6;
+  const FIT_STEP = 0.92;
+  // Past its box: its scroll size, its words (a line pushed out at the
+  // start side, which the scroll size does not count: a right-aligned title,
+  // a centred panel), or its box past the box it sits in (a cell grown
+  // taller than its row). Glyphs stand a little above and below their line
+  // (a clock's digits on a line as tall as they are), so up and down the
+  // words and a box that shows what passes it may be passed by a third of
+  // the size. A box that hides what passes it is held to its lines: one
+  // line past its foot is a line cut (a text block of two lines in a module
+  // a little short for them lost the feet of its second line).
+  function fitOverflows(el, size) {
+    const slack = Math.max(1, size / 3);
+    if (el.scrollWidth > el.clientWidth + 1) return true;
+    const view = el.ownerDocument && el.ownerDocument.defaultView;
+    const hides = !!(view && view.getComputedStyle(el).overflowY !== 'visible');
+    if (el.scrollHeight > el.clientHeight + (hides ? 1 : slack)) return true;
+    const a = el.getBoundingClientRect();
+    const doc = el.ownerDocument;
+    if (doc && typeof doc.createRange === 'function') {
+      const range = doc.createRange();
+      range.selectNodeContents(el);
+      const words = range.getBoundingClientRect();
+      if (words.width && (words.left < a.left - 1 || words.right > a.right + 1 || words.top < a.top - slack || words.bottom > a.bottom + slack)) return true;
+    }
+    const box = el.parentElement;
+    if (!box) return false;
+    const b = box.getBoundingClientRect();
+    return a.width > b.width + 1 || a.height > b.height + 1;
+  }
+  function fitText(root) {
+    if (!root || typeof root.querySelectorAll !== 'function') return 0;
+    const view = root.ownerDocument && root.ownerDocument.defaultView;
+    const width = root.clientWidth;
+    if (!view || typeof view.getComputedStyle !== 'function' || !width) return 0;
+    let shrunk = 0;
+    const groups = {};
+    Array.prototype.forEach.call(root.querySelectorAll('[data-fit]'), function (el) {
+      // from the size it was drawn at (its own style, if it has one)
+      if (!el.hasAttribute('data-fit-from')) el.setAttribute('data-fit-from', el.style.fontSize || '');
+      const from = el.getAttribute('data-fit-from');
+      if (el.style.fontSize !== from) el.style.fontSize = from;
+      let size = parseFloat(view.getComputedStyle(el).fontSize);
+      if (!(size > 0)) return;
+      const floor = size * FIT_FLOOR;
+      for (let step = 0; step < 12 && size > floor && fitOverflows(el, size); step += 1) {
+        size = Math.max(floor, size * FIT_STEP);
+        el.style.fontSize = (size / width * 100).toFixed(4) + 'cqw';
+        shrunk += 1;
+      }
+      const group = el.getAttribute('data-fit-group');
+      if (group) (groups[group] = groups[group] || []).push({ el: el, size: size });
+    });
+    // a group (a column of a table, its heads) is one size: the smallest
+    // any of it had to take
+    Object.keys(groups).forEach(function (key) {
+      const members = groups[key];
+      const least = Math.min.apply(null, members.map(function (m) { return m.size; }));
+      members.forEach(function (m) {
+        if (m.size - least < 0.05) return;
+        m.el.style.fontSize = (least / width * 100).toFixed(4) + 'cqw';
+        shrunk += 1;
+      });
+    });
+    return shrunk;
+  }
+
   return {
     TRANSLATED_TITLES,
     statusText,
@@ -565,12 +883,21 @@
     airlineFromFlight,
     escapeHTML,
     resolveTokens,
+    WORD_PROPS,
+    wordsFor,
     tokenReference,
+    safePicture,
+    adPictures,
+    turnOf,
+    backdropHTML,
     moduleContent,
     moduleHTML,
     effectiveModules,
     sceneRuleMatches,
     evaluateStateRules,
-    canvasHTML
+    canvasHTML,
+    wxIconName,
+    fitText,
+    FIT_FLOOR
   };
 });

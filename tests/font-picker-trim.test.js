@@ -47,7 +47,8 @@ test('the picker offers Default, Possibility, AC Nord, Bricolage and Cabinet Gro
   for (const k of ['possibility', 'ac-nord-display', 'ac-nord-text-heavy', 'bricolage', 'bricolage-cond', 'cabinet-extrabold']) {
     assert.ok(keys.includes(k), `${k} must still be offered`);
   }
-  assert.match(MENU_HTML, /<optgroup label="Custom fonts" id="cuFontCustomGroup">/, 'uploaded fonts keep their group');
+  // v24236 — only the approved fonts: the uploaded fonts and their group are gone
+  assert.doesNotMatch(MENU_HTML, /cuFontCustomGroup|label="Custom fonts"/, 'no group of uploaded fonts');
 });
 
 // The airport-config pass (fids-core's second table) is what puts a saved

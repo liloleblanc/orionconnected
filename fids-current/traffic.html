@@ -98,17 +98,17 @@ The loader's palette in shared.css is the
   <script>
   (function () {
     try {
-      var t = localStorage.getItem('fids_console_theme');
-      if (t !== 'light' && t !== 'dark') {
-        var h = new Date().getHours();
-        t = (h >= 6 && h < 19) ? 'light' : 'dark';
-      }
+      /* v24248 — THE CONSOLE'S LIGHT OR DARK IS THE CONSOLE'S. The theme here
+         was the console's moon/sun choice (fids_console_theme), else the hour.
+         The board's ground below always decided in the end, but the screen's
+         first frame no longer reads the console at all: the console keeps that
+         choice for itself (menu.js). */
+      var t = 'dark';
       var r = document.documentElement;
-      /* v23163 — A SCREEN WITH NO MEMORY MUST NOT GUESS WHITE. The theme above
-         is the CONSOLE preference, and with nothing saved it falls back to the
-         hour: light between 06:00 and 19:00. The board it is about to cover is
-         rgb(13,77,139) at every hour of the day, so on a display booting cold
-         in daylight that guess put a full white screen up for the ten seconds
+      /* v23163 — A SCREEN WITH NO MEMORY MUST NOT GUESS WHITE. The theme here
+         once fell back to the hour: light between 06:00 and 19:00. The board
+         it is about to cover is rgb(13,77,139) at every hour of the day, so
+         on a display booting cold in daylight that guess put a full white screen up for the ten seconds
          the board takes to fill, then cut to blue. Measured on production:
          brightness 201 held from 3.7s to 14.0s.
          The board's ground is knowable, so it is the fallback now rather than
@@ -227,7 +227,7 @@ s not just start it's all the time now'). ?rotate= navigates with
   <link rel="stylesheet" href="css/fids.css?v=24257">
   <link rel="stylesheet" href="css/flight-display.css?v=24257">
   <link rel="stylesheet" href="css/baggage-display.css?v=24257">
-  <link rel="stylesheet" href="css/mobile.css?v=311">
+  <link rel="stylesheet" href="css/mobile.css?v=312">
   <link rel="stylesheet" href="css/mobile-display.css?v=314">
   <link rel="stylesheet" href="css/display-overrides.css?v=24257">
   <style>
@@ -624,13 +624,7 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
     <input type="text" id="searchInput" placeholder="FLIGHT · CITY · AIRLINE" data-i18n="barSearchHint" data-i18n-one data-i18n-upper data-i18n-attr="placeholder" oninput="onSearch(this.value)" autocomplete="off" autocorrect="off" spellcheck="false">
     <button class="search-clear" id="searchClear" onclick="clearSearch()">✕</button>
   </div>
-  <div class="ctrl-bg-group" id="ctrlBgGroup" data-operator style="display:none;">
-    <label style="font-size:9px;letter-spacing:1.5px;color:#a1a1aa;font-weight:700;">BG:</label>
-    <button class="ctrl-bg-btn active" onclick="setDedicatedBgMode(&#39;photo&#39;)" title="Photo"><span style="display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid rgba(255,255,255,0.2);background:linear-gradient(135deg,#2d6a4f,#95d5b2)"></span></button>
-    <button class="ctrl-bg-btn" onclick="setDedicatedBgMode(&#39;airline&#39;)" title="Airline"><span style="display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid rgba(255,255,255,0.2);background:linear-gradient(180deg,#0b1a33,#d8232a)"></span></button>
-    <button class="ctrl-bg-btn" onclick="setDedicatedBgMode(&#39;custom&#39;)" title="Custom (saved URLs)"><span style="display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid rgba(255,255,255,0.2);background:linear-gradient(135deg,#7c3aed,#a78bfa)"></span></button>
-    <button class="ctrl-bg-btn" onclick="manageCustomBgUrls()" title="Manage Custom URLs" style="padding:0 6px;font-size:11px;">⚙</button>
-  </div>
+  <!-- v24250 — the Background squares and their gear (moved into Display of the menu bar) are gone: Customize > Background has them -->
   <div class="ctrl-spacer"></div>
   <span class="ctrl-info" id="lastUp" data-operator>LIVE · 11:40 a.m.</span>
   <span class="ctrl-info" id="apiLabel" data-operator></span>
@@ -646,8 +640,6 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
       max-height:200px;overflow-y:auto;min-width:280px;"></div>
   </div>
   <input type="hidden" id="apSel" value="YQM">
-  <button class="btn" onclick="fetchLive()" style="display:none">⟳ LOAD LIVE</button>
-  <button class="btn btn-demo" onclick="loadDemo()" style="display:none">DEMO</button>
   <button onclick="document.getElementById(&#39;apPanel&#39;).classList.add(&#39;hidden&#39;)" style="background:#dc2626;border:none;color:#fff;padding:6px 14px;border-radius:4px;cursor:pointer;font-size:13px;font-weight:700;">✕ CLOSE</button>
 </div>
 
@@ -928,12 +920,9 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 </script>
 <script src="js/ui-options.js?v=24257"></script>
 <script src="js/local-media.js?v=24257"></script>
-<script src="js/media-adjust.js?v=8"></script>
-<script src="js/media-base.js?v=24257"></script>
+<script src="js/media-adjust.js?v=9"></script>
 <script src="js/airport-coords.js?v=24257"></script>
 <script src="js/airport-runways.js?v=23035"></script>
-<script src="js/template-renderer.js?v=24257"></script>
-<script src="js/screen-capture.js?v=24257"></script>
 <script src="js/menu.js?v=24257"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="js/menubar.js?v=24257"></script>

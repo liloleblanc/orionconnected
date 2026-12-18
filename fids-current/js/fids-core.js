@@ -99,16 +99,26 @@ function $el(id) { return document.getElementById(id) || {classList:{toggle:()=>
 
 const FIDS_API_BASE = 'https://fids-proxy.n-leblanc1984.workers.dev';
 
-// Gate screen day/night ('light'/'dark'). Priority: an explicit manual choice
-// (localStorage fids_console_theme) wins; then a PINNED URL theme (kiosk/stream,
-// e.g. ?theme=mist) forces the LIGHT gate so it matches the light board instead
-// of following time-of-day — that mismatch made the gate go dark at night while
-// the board stayed mist; then, otherwise, time-of-day (light 06:00–19:00).
+// Gate screen day/night ('light'/'dark'), for the phone gate and baggage
+// screens. A PINNED URL theme (kiosk/stream, e.g. ?theme=mist) forces the LIGHT
+// gate so it matches the light board instead of following time-of-day; that
+// mismatch made the gate go dark at night while the board stayed mist.
+// Otherwise the sun at the airport of the board (fids-sun.js, the day or night
+// it stamps on the page as for every other screen), and with no answer from it
+// yet the hour (light 06:00 to 19:00).
+// v24248 — THE CONSOLE THEMES ONLY THE CONSOLE. This read the moon and sun of
+// the old staff menu (localStorage fids_console_theme) first, so one press of
+// it held the phone gate and baggage screens of that browser light or dark at
+// every hour, for visitors too and after sign-out. The menu keeps its choice
+// for itself (menu.js smApplyTheme); no screen reads it.
 function _gateDayNightTheme() {
-  try { var _t = localStorage.getItem('fids_console_theme'); if (_t === 'light' || _t === 'dark') return _t; } catch (e) {}
   try {
     var _u = new URLSearchParams(window.location.search).get('theme');
     if (_u && /^(mist|tus-teal|tus-teal-deep|light|day)$/i.test(_u.trim())) return 'light';
+  } catch (e) {}
+  try {
+    var _dn = document.documentElement.getAttribute('data-daynight');
+    if (_dn === 'day' || _dn === 'night') return _dn === 'day' ? 'light' : 'dark';
   } catch (e) {}
   var _h = new Date().getHours();
   return (_h >= 6 && _h < 19) ? 'light' : 'dark';
@@ -190,6 +200,15 @@ const _airportConfigCache = {};
 const _airlineOverrideCache = {};
 let _airportConfigInflight = {};   // track in-progress fetches to avoid duplicates
 let _airlineOverrideInflight = {};
+// v24250 — when the airline logo overrides of each airport were last read
+// (or last tried). They are read again once this is 5 minutes old, so an
+// override removed in the old menu leaves the gate screens with no reload.
+const _airlineOverrideReadAt = {};
+// v24250 — the set of overrides of each airport the gate last drew with, as
+// text. A read that changes it asks the gate for a fresh paint. Kept apart
+// from the cache, which the old menu empties before it reads again.
+const _airlineOverrideDrawn = {};
+const AIRLINE_OVERRIDE_REREAD_MS = 5 * 60 * 1000;
 
 function _normAirportCode(code) {
   return (code || '').toString().toUpperCase().trim().slice(0, 4);
@@ -272,18 +291,14 @@ async function loadAirportConfig(code) {
 
 // Synchronous read of an airline-logo override for a given airport.
 // Returns the override URL, or null if no override is registered.
+// v24236 — the override of the airport only (the Airport tab of the old
+// menu, /api/airline-override). The copy one browser kept for itself
+// (fids_airline_override_AP_AL, Customize > Logos) is no longer read: it
+// changed the gate banner and watermark of that one screen only.
 function getAirlineLogoOverride(airportCode, airlineCode) {
   const ap = _normAirportCode(airportCode);
   const al = _normAirportCode(airlineCode);
   if (!ap || !al) return null;
-  // Per-browser override first (v24200 — one staff saved, or any while signed in: fidsDeviceValue)
-  try {
-    const localRaw = fidsDeviceValue('fids_airline_override_' + ap + '_' + al);
-    if (localRaw) {
-      const parsed = JSON.parse(localRaw);
-      if (parsed && parsed.url) return parsed.url;
-    }
-  } catch (e) {}
   // KV cache
   const overrides = _airlineOverrideCache[ap];
   if (overrides && overrides[al] && overrides[al].url) {
@@ -293,29 +308,46 @@ function getAirlineLogoOverride(airportCode, airlineCode) {
 }
 
 // Async loader for the full set of airline overrides for an airport.
+// v24250 — READ AGAIN EVERY 5 MINUTES. The overrides were cached for the
+// life of the page, so a TV kept an override removed in the old menu until
+// someone reloaded it. A copy younger than 5 minutes is handed back as it
+// is; an older one is read again, and handed back meanwhile, so the gate
+// never loses its logo while the answer is on its way. A failed read keeps
+// what the board had and tries again 5 minutes later. The gate screens read
+// the override when the gate is built (carrierLogoUrl), and the gate is built
+// again only when its key moves (_lastGateKey), which carries no override. So
+// a read whose set differs from the one drawn asks for a fresh paint
+// (requestGateRebuild: batched, one paint); an unchanged set paints nothing.
 async function loadAirlineOverrides(airportCode) {
   const ap = _normAirportCode(airportCode);
   if (!ap) return {};
-  if (_airlineOverrideCache[ap]) return _airlineOverrideCache[ap];
-  if (_airlineOverrideInflight[ap]) return _airlineOverrideInflight[ap];
+  const had = _airlineOverrideCache[ap];
+  if (had && (Date.now() - (_airlineOverrideReadAt[ap] || 0)) < AIRLINE_OVERRIDE_REREAD_MS) return had;
+  if (_airlineOverrideInflight[ap]) return had || _airlineOverrideInflight[ap];
   _airlineOverrideInflight[ap] = (async () => {
     try {
       const res = await fetch(FIDS_API_BASE + '/api/airline-override/' + ap, { cache: 'no-cache' });
-      if (!res.ok) return {};
+      _airlineOverrideReadAt[ap] = Date.now();
+      if (!res.ok) { if (!_airlineOverrideCache[ap]) _airlineOverrideCache[ap] = {}; return _airlineOverrideCache[ap]; }
       const body = await res.json();
-      const overrides = body.overrides || {};
+      const overrides = (body && body.overrides && typeof body.overrides === 'object') ? body.overrides : {};
       _airlineOverrideCache[ap] = overrides;
+      const drawnAs = JSON.stringify(overrides);
+      const changed = (_airlineOverrideDrawn[ap] || '{}') !== drawnAs;
+      _airlineOverrideDrawn[ap] = drawnAs;
       try { window.dispatchEvent(new CustomEvent('fids-airline-overrides-ready', { detail: { airport: ap, overrides } })); } catch (e) {}
+      if (changed) { try { if (typeof requestGateRebuild === 'function') requestGateRebuild(); } catch (e) {} }
       return overrides;
     } catch (e) {
       console.warn('[FIDS] airline overrides load failed for ' + ap + ':', e.message);
-      _airlineOverrideCache[ap] = {};
-      return {};
+      _airlineOverrideReadAt[ap] = Date.now();
+      if (!_airlineOverrideCache[ap]) _airlineOverrideCache[ap] = {};
+      return _airlineOverrideCache[ap];
     } finally {
       delete _airlineOverrideInflight[ap];
     }
   })();
-  return _airlineOverrideInflight[ap];
+  return had || _airlineOverrideInflight[ap];
 }
 
 // One-stop kick-off — call once when the screen knows its airport code.
@@ -366,9 +398,13 @@ async function refreshAirportConfig(code) {
   }
 }
 try {
+  // v24250 — the airline logo overrides are asked too (read again once 5
+  // minutes old), by a gate screen only: no other screen draws them. A screen
+  // switched to gate starts asking at its next check.
   window._fidsCfgPoll = window._fidsCfgPoll || setInterval(function () {
     try {
       var _code = (document.getElementById('apSel') || {}).value || '';
+      try { if (_code && screenType === 'gate') loadAirlineOverrides(_code); } catch (eO) {}
       if (_code) refreshAirportConfig(_code);
     } catch (e) {}
   }, 10000);
@@ -387,64 +423,12 @@ window.FIDS_AIRPORT = {
 };
 
 
-// ── FIDS_MEDIA: airline-keyed media config (videos, ads, photos) ──────
-// Single global doc loaded from /api/media-config on boot. Admin writes
-// via PUT, all clients read fresh via GET. Schema: { airlines: {AC: {videos:[],
-// adImages:[]}, ...}, global: {...} }. Each video entry: {type:'playlist'|'video',
-// id:string, label:string, lang:'en'|'fr'|'auto'}. Each adImage: {url, label, link}.
-var _mediaCfgCache = null;
-var _mediaCfgInflight = null;
-async function loadMediaConfig(force) {
-  if (!force && _mediaCfgCache) return _mediaCfgCache;
-  if (_mediaCfgInflight) return _mediaCfgInflight;
-  _mediaCfgInflight = (async () => {
-    try {
-      var res = await fetch(FIDS_API_BASE + '/api/media-config', { cache: 'no-cache' });
-      if (!res.ok) {
-        console.warn('[FIDS_MEDIA] load failed:', res.status);
-        return { airlines: {}, global: {} };
-      }
-      var cfg = await res.json();
-      _mediaCfgCache = cfg;
-      try { window.dispatchEvent(new CustomEvent('fids-media-config-ready', { detail: cfg })); } catch (e) {}
-      return cfg;
-    } catch (e) {
-      console.warn('[FIDS_MEDIA] load error:', e.message);
-      return { airlines: {}, global: {} };
-    } finally {
-      _mediaCfgInflight = null;
-    }
-  })();
-  return _mediaCfgInflight;
-}
-
-// Synchronous read for code paths that need media data NOW. Returns the
-// cached config or null if not loaded yet. Callers should fall back to
-// hardcoded defaults when this returns null.
-function getMediaConfig() {
-  return _mediaCfgCache;
-}
-
-// Convenience: get the videos list for an airline. Returns [] if none.
-// Each entry has shape { type:'playlist'|'video', id:string, label, lang }.
-function getAirlineVideos(airlineCode) {
-  var cfg = _mediaCfgCache;
-  if (!cfg || !cfg.airlines) return [];
-  var al = String(airlineCode || '').toUpperCase();
-  var entry = cfg.airlines[al];
-  if (!entry || !Array.isArray(entry.videos)) return [];
-  return entry.videos;
-}
-
-// Convenience: get the ad images list for an airline. Returns [] if none.
-function getAirlineAdImages(airlineCode) {
-  var cfg = _mediaCfgCache;
-  if (!cfg || !cfg.airlines) return [];
-  var al = String(airlineCode || '').toUpperCase();
-  var entry = cfg.airlines[al];
-  if (!entry || !Array.isArray(entry.adImages)) return [];
-  return entry.adImages;
-}
+// ── FIDS_MEDIA ─────────────────────────────────────────────────────────
+// v24236 — the old airline media document (/api/media-config: loadMediaConfig,
+// getMediaConfig, getAirlineVideos, getAirlineAdImages, saveMediaConfig) is
+// no longer read or written by the boards. Every board downloaded it at
+// start and nothing used it: what a board plays comes from the media library
+// and its assignments (loadMediaLibrary, loadMediaAssignments below).
 
 // v22839 — shared 401 rescue for admin writes: an expired 24h token made
 // every save die with a bare 'Save failed: HTTP 401' (seen while saving
@@ -800,7 +784,8 @@ function _fidsSignedInRepaint(on) {
 //
 // The menu kept some settings in this browser only: the ticker text, the gate
 // blocks, middle-screen media, the logo overrides, the media host, the custom
-// backgrounds, the Day and night schedule, a Designer template. Until v24200
+// backgrounds, the Day and night schedule, a Designer template (retired in
+// v24238: no board reads one any more, see below). Until v24200
 // anyone could set them, and they came back on every load. A setting kept
 // here now applies on a signed-out screen only when an editor (admin or
 // operator, fidsCanEdit) saved it while signed in: fidsDeviceMark records the
@@ -852,25 +837,32 @@ function fidsDeviceLook(iata) {
     return (p && typeof p === 'object') ? p : null;
   } catch (e) { return null; }
 }
-// The Day and night schedule of this screen (Customize, Switch theme
-// automatically by time of day). The airport config does not carry it, so it
-// is a setting of this browser like the ticker. Signed in, the one in the
-// Customize copy, as the panel shows it. Signed out, the one an editor saved
-// here (fids_daynight_IATA, written with every Customize save of an editor
-// and signed for), so a wall screen keeps switching after staff sign out. A
-// schedule saved before v24200, or by a viewer, waits for an editor save.
+// v24234 — THE DAY AND NIGHT SCHEDULE IS THE AIRPORT RECORD (dayNight),
+// chosen on the settings page for every board of the airport: on or off, the
+// look by day and the look by night, and the time each one starts, in the
+// local time of the airport (_fidsDayNightPeriod). Until v24234 it was a
+// setting of one browser (Customize, Switch theme automatically by time of
+// day, kept in the Customize copy and in fids_daynight_IATA): other screens
+// never had it, and a TV holding one kept switching and hid the colours saved
+// for the airport. Neither copy is read any more, signed in or not. The copy
+// of the airport record the worker sent is read (_airportConfigCache), never
+// a per-browser override of it, and a schedule the boards cannot follow is
+// none (_fidsDayNightOf).
+var FIDS_DN_LOOKS = ['', 'tus-teal', 'tus-teal-deep', 'mist', 'custom'];
+var FIDS_DN_TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+function _fidsDayNightOf(dn) {
+  if (!dn || typeof dn !== 'object' || dn.enabled !== true) return null;
+  var day = dn.day || '', night = dn.night || '';
+  if (FIDS_DN_LOOKS.indexOf(day) === -1 || FIDS_DN_LOOKS.indexOf(night) === -1) return null;
+  if (!FIDS_DN_TIME.test(String(dn.dayStart)) || !FIDS_DN_TIME.test(String(dn.nightStart)) || dn.dayStart === dn.nightStart) return null;
+  return { enabled: true, day: day, night: night, dayStart: dn.dayStart, nightStart: dn.nightStart };
+}
 function fidsDayNight(iata) {
-  var k = String(iata || '').toUpperCase();
+  var k = String(iata || '').toUpperCase().trim().slice(0, 4);
   if (!k) return null;
-  if (fidsSignedIn()) {
-    var look = fidsDeviceLook(k);
-    return (look && look.dayNight && typeof look.dayNight === 'object') ? look.dayNight : null;
-  }
-  try {
-    var raw = fidsDeviceValue('fids_daynight_' + k);
-    var dn = raw ? JSON.parse(raw) : null;
-    return (dn && typeof dn === 'object') ? dn : null;
-  } catch (e) { return null; }
+  var cfg = null;
+  try { cfg = (typeof _airportConfigCache !== 'undefined' && _airportConfigCache) ? _airportConfigCache[k] : null; } catch (e) { cfg = null; }
+  return _fidsDayNightOf(cfg && cfg.dayNight);
 }
 // v24200 (review) — THE BAG SCREENS KEEP THEIR ROW SIZE WHEN STAFF SIGN OUT.
 // A bag screen keeps the size picked on it (its belt rows are 68, 98 and 132
@@ -883,6 +875,20 @@ function fidsDayNight(iata) {
 // it when the copy shown names no size: signed out, or after a newer airport
 // save took the size out of the copy. A value nobody signed for, or a size the
 // boards do not know, is no size.
+// v24246 — A BAGGAGE TV WITH ITS OWN ROW SIZE ON ITS LINE IN THE SCREENS LIST
+// (choices.bagSize, read by fidsScreenChoices in host-airport.js) shows that
+// one, over the size picked on it in the menu and the start size: the first
+// paint, applyAirportConfigToBoard and the menu all ask here. The menu pills
+// are then switched off (menu.js). A TV with none does as before. Kept ready
+// but not offered on the settings page yet: the belt sign of today (bidsv3)
+// sizes its rows by the width of the list (_b3FitList), not by this size.
+function _fidsTvBagSize() {
+  try {
+    var C = (typeof window !== 'undefined') ? window.fidsScreenChoices : null;
+    var v = (C && typeof C.bagSize === 'function') ? C.bagSize() : '';
+    return (v === 'small' || v === 'medium' || v === 'large') ? v : '';
+  } catch (e) { return ''; }
+}
 function fidsBagRowSize(iata) {
   var k = String(iata || '').toUpperCase();
   if (!k) return null;
@@ -908,40 +914,8 @@ try { window.addEventListener('storage', function () { try { _fidsSignedInSync()
 // once a minute, and only does anything while signed in (_fidsAccountCheck)
 try { if (typeof _ocEvery === 'function') _ocEvery(_fidsAccountCheck, FIDS_ACCOUNT_CHECK_MS); else setInterval(_fidsAccountCheck, FIDS_ACCOUNT_CHECK_MS); } catch (e) {}
 
-// Admin-only write — caller must have a valid Bearer token in
-// sessionStorage.fids_token. Returns { success, config } on success.
-async function saveMediaConfig(cfg) {
-  var token = _fidsAuthToken();
-  if (!token) throw new Error('Not authenticated');
-  var res = await fetch(FIDS_API_BASE + '/api/media-config', {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer ' + token
-    },
-    body: JSON.stringify(cfg)
-  });
-  if (!res.ok) {
-    if (_fidsSaveAuthRescue(res)) throw new Error('Your login expired — sign in, then save again');
-    var err = '';
-    try { err = (await res.json()).error || ''; } catch (e) {}
-    throw new Error('Save failed: HTTP ' + res.status + (err ? ' — ' + err : ''));
-  }
-  var json = await res.json();
-  // Update local cache immediately so reads see the new values without
-  // waiting for the next loadMediaConfig() call.
-  _mediaCfgCache = json.config;
-  try { window.dispatchEvent(new CustomEvent('fids-media-config-ready', { detail: json.config })); } catch (e) {}
-  return json;
-}
-
 window.FIDS_MEDIA = {
-  load: loadMediaConfig,
-  get: getMediaConfig,
-  getAirlineVideos: getAirlineVideos,
-  getAirlineAdImages: getAirlineAdImages,
-  save: saveMediaConfig,
-  // ── Library + Assignments (new) ──
+  // ── Library + Assignments ──
   loadLibrary: loadMediaLibrary,
   getLibrary: getMediaLibrary,
   loadAssignments: loadMediaAssignments,
@@ -1144,9 +1118,33 @@ function _fidsScreenBoardPage(board) {
   return board === 'fids' ? 'fids.html' : board === 'bids' ? 'bids.html' : 'gids.html';
 }
 
+// v24237 - A STUDIO DESIGN ON THE TV. A line in the Screens list may name a
+// published Studio design instead of the normal board: the TV then runs the
+// Studio player for it (studio/player.html), which reads the design from the
+// server and keeps following the line the same way. When the player could not
+// play the design (gone, broken, failed to draw) it comes back here and leaves
+// a note (oc_screen_design_off), and for ten minutes this board stays on the
+// TV rather than sending it straight back.
+var FIDS_SCREEN_DESIGN_OFF_MS = 600000;
+
 /** Where this screen's assignment says it should be, or '' if it is already there. */
 function _fidsScreenDrift(doc, id) {
   if (!doc || !doc.claimed || !doc.airport || !doc.board) return '';
+  // v24237 - a design named on the line: the Studio player plays it
+  if (typeof doc.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.design)) {
+    var off = null;
+    try { off = JSON.parse(localStorage.getItem('oc_screen_design_off') || 'null'); } catch (e) {}
+    var played = off && off.id === id && off.design === doc.design && Date.now() - Number(off.at || 0) < FIDS_SCREEN_DESIGN_OFF_MS;
+    if (!played) {
+      // the board, gate and belt ride along: the player falls back to this
+      // board with them when it cannot read anything at its start (offline)
+      var pu = '/studio/player.html?ap=' + encodeURIComponent(doc.airport) + '&screen=' + encodeURIComponent(id)
+             + '&design=' + encodeURIComponent(doc.design) + '&board=' + encodeURIComponent(doc.board);
+      if (doc.gate) pu += '&gate=' + encodeURIComponent(doc.gate);
+      if (doc.belt && doc.board === 'bids') pu += '&belt=' + encodeURIComponent(doc.belt);
+      return pu;
+    }
+  }
   var here = window.location.pathname.replace(/^\//, '').replace(/\.html$/, '');
   var want = _fidsScreenBoardPage(doc.board).replace(/\.html$/, '');
   var p = new URLSearchParams(window.location.search);
@@ -1373,6 +1371,9 @@ async function uploadLibraryFile(file, label, category) {
     // and a bare HTTP 401 leaves no way back. Prompt for a sign-in instead.
     if (_fidsSaveAuthRescue(res)) throw new Error('Your login expired — sign in, then try again');
     var err = ''; try { err = (await res.json()).error || ''; } catch (e) {}
+    // v24251 - a file the server will not take (too big, or not a kind it
+    // takes) comes back with the reason in plain words: that is the message
+    if (err && (res.status === 413 || res.status === 415)) throw new Error(err);
     throw new Error('Upload failed: HTTP ' + res.status + (err ? ' — ' + err : ''));
   }
   var json = await res.json();
@@ -1528,7 +1529,6 @@ function getAssignedImagesForAirline(code) { return _resolveAssignedItems(code, 
 
 // Kick off a load on page boot — non-blocking, so the rest of the page
 // can render with hardcoded defaults if the fetch is slow.
-try { loadMediaConfig(); } catch (e) {}
 try { loadMediaLibrary(); } catch (e) {}
 try { loadMediaAssignments(); } catch (e) {}
 try { loadDryDock(); } catch (e) {}
@@ -2325,16 +2325,12 @@ var LOOKAHEAD_HRS      = 24; // start wide, reduce dynamically for busy airports
 // fids.html / gids.html / bids.html.
 let tickInterval = null;
 
-// ── AIRPORT LOGO LOADER ──────────────────────────────────────────────────
-// Airport logos are set manually via the menu admin UI (uploaded by the
-// operator and stored as data: URLs in localStorage). The auto-fetcher
-// from external services (wway.io, Google Flights) was disabled because
-// it 404s loudly for most airports and the manual upload is the canonical
-// source. Kept as a no-op so existing call sites don't break.
-function _loadAirportLogoForCode(iataCode) {
-  // No-op. Logo is uploaded via menu UI to localStorage('fids_airport_logo_' + IATA).
-  return;
-}
+// ── AIRPORT LOGO ─────────────────────────────────────────────────────────
+// v24250 — THE AIRPORT LOGO IS THE ONE OF THE AIRPORT RECORD, AND ONLY THAT.
+// The copy one browser kept (fids_airport_logo_IATA, from the old menu) is not
+// read by any board now: a TV holding one kept showing it after the logo was
+// taken off on the settings page. The no-op loader that stood here, and its
+// one caller, are gone with it.
 
 // enterFIDS() and returnToLobby() are legacy entry points. In v11p the lobby
 // is its own page (picker.html) — so these just navigate back to it.
@@ -2538,19 +2534,57 @@ let LIVE_MODE = true;
 let GATE_BG_MODE = 'photo';
 // Restore last-used mode from localStorage so the pill stays sticky across reloads.
 // v24200 — only a mode staff saved applies on a signed-out screen (fidsDeviceValue).
+// v24246 — a gate TV with its own background on its line in the Screens list
+// takes that one first (_fidsTvBg); with none, the board does as before.
 try {
-  var _savedBgMode = fidsDeviceValue('fids_gate_bg_mode');
+  var _tvBgMode = (typeof _fidsTvBg === 'function') ? _fidsTvBg() : null;
+  var _savedBgMode = _tvBgMode ? _tvBgMode.mode : fidsDeviceValue('fids_gate_bg_mode');
   if (_savedBgMode && ['photo','airline','custom'].indexOf(_savedBgMode) !== -1) {
     GATE_BG_MODE = _savedBgMode;
   }
 } catch(e) {}
+
+// ── v24246 — THE BACKGROUND OF A GATE TV, ON ITS LINE IN THE SCREENS LIST ──
+// A gate TV paired through the Screens list can have its own background there
+// (choices.bg, read by fidsScreenChoices in host-airport.js): the city photo,
+// the scenes of the airline, or pictures of the library taking turns. It
+// outranks what this browser keeps for the menu (fids_gate_bg_mode and the
+// custom list fids_custom_bg_urls), as the other choices of a TV do; the menu
+// controls are then switched off (menu.js). A TV with none does as before.
+/** The background of this TV from its line: { mode, pics } or null. */
+function _fidsTvBg() {
+  try {
+    var C = (typeof window !== 'undefined') ? window.fidsScreenChoices : null;
+    var b = (C && typeof C.bg === 'function') ? C.bg() : null;
+    return (b && ['photo', 'airline', 'custom'].indexOf(b.mode) !== -1) ? b : null;
+  } catch (e) { return null; }
+}
+/** The addresses of the pictures a TV with its own custom background names,
+ *  in its order, from the library as it was read (lib), or null when the TV
+ *  has no custom background of its own. A picture no longer in the library
+ *  is left out; none left draws the same quiet gradient as an empty list. */
+function _fidsTvBgUrls(lib) {
+  var b = _fidsTvBg();
+  if (!b || b.mode !== 'custom') return null;
+  var items = (lib && Array.isArray(lib.items)) ? lib.items : [];
+  var out = [];
+  (b.pics || []).forEach(function (id) {
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (it && it.id === id && it.type === 'image' && typeof it.url === 'string' && /^https?:\/\//.test(it.url)) { out.push(it.url); break; }
+    }
+  });
+  return out;
+}
 
 // ── AIRLINE BG ROTATION STATE ─────────────────────────────────────────
 // Selected slide index in the current airline's rotation list.
 // 'auto' = rotate every ~10s; integer = static pick.
 // Persisted so it survives page reloads.
 var GATE_AIRLINE_BG_PICK = 'auto';
-try { GATE_AIRLINE_BG_PICK = localStorage.getItem('fids_airline_bg_pick') || 'auto'; } catch(e) {}
+// v24246 — kept for staff like the mode itself: a pick saved while signed out
+// (or before v24246) is no pick on a signed-out screen (fidsDeviceValue)
+try { GATE_AIRLINE_BG_PICK = fidsDeviceValue('fids_airline_bg_pick') || 'auto'; } catch(e) {}
 var _airlineBgTimer = null;
 var _airlineBgIndex = 0;
 var _airlineBgLastAirline = '';
@@ -2662,6 +2696,36 @@ var FIDS_FONT_STACKS = {
   'possibility':   "'Possibility', 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif",
   'system':        "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
 };
+// v24236 — THE APPROVED FONTS: the keys the font picker offers and the worker
+// accepts (BULK_FONT_KEYS in workers/fids-proxy.js), with the stack each one
+// draws. The airport config pass draws a stored font only from this table,
+// and the boot restore draws the copy of a signed-in screen only when its key
+// is here. The system face of FIDS_FONT_STACKS is not an approved font: it is
+// kept for ?font= previews only.
+var FIDS_APPROVED_FONT_STACKS = {
+  'cabinet': "'Cabinet Grotesk', -apple-system, BlinkMacSystemFont, sans-serif",
+  'cabinet-light': "'Cabinet Grotesk Light', -apple-system, BlinkMacSystemFont, sans-serif",
+  'cabinet-medium': "'Cabinet Grotesk Medium', -apple-system, BlinkMacSystemFont, sans-serif",
+  'cabinet-bold': "'Cabinet Grotesk Bold', -apple-system, BlinkMacSystemFont, sans-serif",
+  'cabinet-extrabold': "'Cabinet Grotesk Extrabold', -apple-system, BlinkMacSystemFont, sans-serif",
+  'cabinet-black': "'Cabinet Grotesk Black', -apple-system, BlinkMacSystemFont, sans-serif",
+  'bricolage': "'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif",
+  'bricolage-semicond': "'Bricolage Grotesque SemiCond', -apple-system, BlinkMacSystemFont, sans-serif",
+  'bricolage-cond': "'Bricolage Grotesque Cond', -apple-system, BlinkMacSystemFont, sans-serif",
+  'possibility':   "'Possibility', 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif",
+  'ac-nord-display': "'AC Nord Display', 'AC Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
+  'ac-nord-text':    "'AC Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
+  'ac-nord-display-regular': "'AC Nord Display Regular', 'AC Nord Display', sans-serif",
+  'ac-nord-display-medium':  "'AC Nord Display Medium', 'AC Nord Display', sans-serif",
+  'ac-nord-display-bold':    "'AC Nord Display Bold', 'AC Nord Display', sans-serif",
+  'ac-nord-display-heavy':   "'AC Nord Display Heavy', 'AC Nord Display', sans-serif",
+  'ac-nord-text-light':      "'AC Nord Text Light', 'AC Nord Text', sans-serif",
+  'ac-nord-text-regular':    "'AC Nord Text Regular', 'AC Nord Text', sans-serif",
+  'ac-nord-text-italic':     "'AC Nord Text Italic', 'AC Nord Text', sans-serif",
+  'ac-nord-text-medium':     "'AC Nord Text Medium', 'AC Nord Text', sans-serif",
+  'ac-nord-text-bold':       "'AC Nord Text Bold', 'AC Nord Text', sans-serif",
+  'ac-nord-text-heavy':      "'AC Nord Text Heavy', 'AC Nord Text', sans-serif"
+};
 // Re-apply the saved font on page load. Priority:
 //   1. FIDS Console → Customize panel pick (per-airport pref) — the UI users
 //      actually use. The GATE screen never applied this on load (only the
@@ -2707,15 +2771,11 @@ function restoreFontChoice(defaultFont) {
       var _stack = null;
       if (_urlFont) {
         _stack = FIDS_FONT_STACKS[_urlFont];
-      } else if (_cfg && _cfg.font) {
-        if (FIDS_FONT_STACKS[_cfg.font]) {
-          _stack = FIDS_FONT_STACKS[_cfg.font];
-        } else if (String(_cfg.font).indexOf('custom:') === 0) {
-          // User-uploaded font ("custom:Name") — menu.js re-injects its
-          // @font-face from fids_custom_fonts on every load; we just point at it.
-          var _cfName = String(_cfg.font).slice(7).replace(/'/g, '');
-          if (_cfName) _stack = "'" + _cfName + "', system-ui, -apple-system, sans-serif";
-        }
+      } else if (_cfg && typeof _cfg.font === 'string' && Object.prototype.hasOwnProperty.call(FIDS_APPROVED_FONT_STACKS, _cfg.font) && FIDS_FONT_STACKS[_cfg.font]) {
+        // v24236 — an approved font of the table only. An uploaded font
+        // (custom:Name) is no longer drawn: the uploads are gone from the
+        // menu. Nor is the system face, which only a ?font= preview draws.
+        _stack = FIDS_FONT_STACKS[_cfg.font];
       }
       if (_stack) {
         // v23386 made this non-important so it would yield to a stream-only
@@ -2784,8 +2844,13 @@ function refreshAirlineBgPicker() {
 }
 
 function setAirlineBgPick(val) {
+  // v24246 — a menu control: editors only, and signed for (fidsDeviceMark)
+  // like the mode, so a signed-out screen keeps it
+  if (!fidsCanEdit()) return;
+  val = String(val == null ? 'auto' : val);
+  if (val !== 'auto' && !/^[0-9]{1,2}$/.test(val)) return;
   GATE_AIRLINE_BG_PICK = val;
-  try { localStorage.setItem('fids_airline_bg_pick', val); } catch(e) {}
+  try { localStorage.setItem('fids_airline_bg_pick', val); fidsDeviceMark('fids_airline_bg_pick'); } catch(e) {}
   if (val !== 'auto') {
     var idx = parseInt(val, 10);
     if (!isNaN(idx)) _airlineBgIndex = idx;
@@ -2897,6 +2962,7 @@ if (typeof window !== 'undefined') {
 function setGateBgMode(m) {
   if (['photo','airline','custom'].indexOf(m) === -1) return;
   if (!fidsCanEdit()) return;   // v24200 — a menu control: editors only
+  if (typeof _fidsTvBg === 'function' && _fidsTvBg()) return;   // v24246 — set for this TV on its line in the Screens list
   GATE_BG_MODE = m;
   try { localStorage.setItem('fids_gate_bg_mode', m); fidsDeviceMark('fids_gate_bg_mode'); } catch(e) {}
   const ids = {bgLight:'light',bgDark:'dark',bgSky:'sky',bgAirline:'airline',bgPhoto:'photo',bgCustom:'custom'};
@@ -2906,10 +2972,7 @@ function setGateBgMode(m) {
   }
   const cp = document.getElementById('customBgPanel');
   if (cp) cp.style.display = m === 'custom' ? 'block' : 'none';
-  // Update ctrl bar bg buttons
-  document.querySelectorAll('.ctrl-bg-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.title && btn.title.toLowerCase().startsWith(m));
-  });
+  // v24250 — the Background squares of the bar are gone (Customize > Background has them)
   // Hide the welcome text when in airline mode — the airline IS the show.
   var _wt = document.getElementById('gateWelcomeText');
   if (_wt) _wt.style.display = (m === 'airline') ? 'none' : 'flex';
@@ -2959,6 +3022,8 @@ function _saveCustomBgUrls(arr) {
 // asks the best available renderer to repaint.
 function setDedicatedBgMode(mode) {
   try {
+    // v24246 — a TV with its own background on its line: nothing to change here
+    if (typeof _fidsTvBg === 'function' && _fidsTvBg()) { if (typeof _syncMenu === 'function') _syncMenu(); return; }
     if (typeof setGateBgMode === 'function') setGateBgMode(mode);
     // Custom backgrounds need saved image URLs — with none, the screen just
     // went BLACK and looked broken. Open the URL manager right away
@@ -5823,6 +5888,7 @@ function manageCustomBgUrls() {
   if (document.getElementById('customBgManager')) { closeCustomBgManager(); return; }
   closeCustomBgManager();
   if (!fidsCanEdit()) return;   // v24200 — a menu dialog: editors only
+  if (typeof _fidsTvBg === 'function' && _fidsTvBg()) return;   // v24246 — the pictures of this TV are on its line in the Screens list
 
   var urls = _loadCustomBgUrls();
   var dlg = document.createElement('div');
@@ -5839,7 +5905,14 @@ function render() {
       +   '<button onclick="closeCustomBgManager()" style="background:transparent;border:none;color:#a1a1aa;font-size:22px;cursor:pointer;line-height:1;">&times;</button>'
       + '</div>'
       + '<p style="font-size:12px;color:#a1a1aa;margin:0 0 14px 0;line-height:1.4;">'
-      +   'Add image URLs here. When the background mode is set to Custom, all screens will rotate through these images. URLs are saved in this browser.'
+      // v24252 - the list lives in this browser, so it is this screen alone
+      // (boards in one browser share it, other browsers and TVs do not); a
+      // gate TV with its own background on its line in the Screens list (since
+      // v24246, _fidsTvBg) shows that one: the line wins over this list. Such
+      // a TV never gets this window (the return above), and the choices of a
+      // TV are read once when the page starts (a change reloads it), so the
+      // general sentence is the one that says it
+      +   'Add picture addresses here. When Background is set to Custom, this screen takes turns through these pictures. The list is kept in this browser only, so other browsers and TVs do not get it. A TV with its own background on its line in the Screens list (settings page) shows that one instead.'
       + '</p>'
       + '<div style="display:flex;gap:8px;margin-bottom:14px;">'
       +   '<input id="newCustomBgUrl" type="text" placeholder="https://example.com/image.jpg" '
@@ -6193,7 +6266,7 @@ try {
   if (document.body && !document.body.dataset.fidsLogoSize) {
     var _densAp = '';
     try { _densAp = String(new URLSearchParams(window.location.search).get('ap') || sessionStorage.getItem('fids_airport') || '').toUpperCase(); } catch (e2) {}
-    document.body.dataset.fidsLogoSize = BOARD_DENSITY_DEFAULTS[_densAp] || BOARD_DENSITY_FALLBACK;
+    document.body.dataset.fidsLogoSize = ((typeof _fidsTvBagSize === 'function') ? _fidsTvBagSize() : '') || BOARD_DENSITY_DEFAULTS[_densAp] || BOARD_DENSITY_FALLBACK;
   }
 } catch (e) {}
 
@@ -6393,7 +6466,9 @@ function changeScreenType(val) {
   // Fixed where the value changes, not where it is displayed, so any future
   // copy of this state syncs for free.
   // v24200 (review) — the pills and the console label are staff controls of
-  // the menu, so menu.js paints them (_menuSyncDisplay)
+  // the menu, so menu.js paints them (_menuSyncDisplay). v24250 — the pills
+  // are gone (Display in the bar is the one switch): the label and the Air
+  // traffic button are what it paints now.
   try {
     if (typeof _menuSyncDisplay === 'function') _menuSyncDisplay(val);
   } catch (e) {}
@@ -6417,10 +6492,9 @@ function changeScreenType(val) {
   
   const subSel = document.getElementById('subScreenSel');
   const testBtn = document.getElementById('testFlightBtn');
-  const bgCtrls = document.getElementById('ctrlBgGroup');
+  // v24250 — no Background squares in the bar any more (Customize > Background)
   const ovBtn = document.getElementById('overrideBtn');
   const ovPanel = document.getElementById('overridePanel');
-  if (bgCtrls) bgCtrls.style.display = val === 'gate' ? 'flex' : 'none';
   if (ovBtn) ovBtn.style.display = val === 'gate' ? 'inline-block' : 'none';
   if (ovPanel && val !== 'gate') ovPanel.classList.remove('open');
   if (val === 'main') {
@@ -8077,10 +8151,20 @@ async function setGateBg(bgDiv, locIata) {
     bgDiv.classList.remove('no-photo');
     bgDiv.style.backgroundImage = '';
     var savedUrls = [];
-    try {
-      var raw = fidsDeviceValue('fids_custom_bg_urls');
-      if (raw) savedUrls = JSON.parse(raw) || [];
-    } catch(e) {}
+    // v24246 — a TV with its own pictures on its line in the Screens list:
+    // those, from the library (read once and kept, as the gate ads read it)
+    var tvUrls = null;
+    if (typeof _fidsTvBg === 'function' && _fidsTvBg()) {
+      try { tvUrls = _fidsTvBgUrls(await loadMediaLibrary()); } catch (eT) { tvUrls = null; }
+    }
+    if (tvUrls) {
+      savedUrls = tvUrls;
+    } else {
+      try {
+        var raw = fidsDeviceValue('fids_custom_bg_urls');
+        if (raw) savedUrls = JSON.parse(raw) || [];
+      } catch(e) {}
+    }
     if (savedUrls.length === 0) {
       // Nothing saved — neutral dark gradient + prompt text is in the
       // manage dialog. Keep the smart fallback so it doesn't look broken.
@@ -16345,6 +16429,11 @@ function _gateArrivalOnlyHtml(inb, iata, timeStr, dateDisplay, feedDown) {
   var tz = '', apName = '', apCity = '';
   try { tz = (typeof AP !== 'undefined' && AP[iata] && AP[iata].tz) || ''; } catch (e1) { tz = ''; }
   try { apName = (typeof AP !== 'undefined' && AP[iata] && AP[iata].name) || iata || ''; } catch (e2) { apName = iata || ''; }
+  // v24253 the name of the airport as the departures header prints it: in
+  // the board languages, French first in Quebec (_apHeaderNameHtml, v24069),
+  // else the AP name. Printed small over the clock row and in the footer.
+  var apNameHtml = '';
+  try { apNameHtml = _apHeaderNameHtml(iata) || fidsEscHtml(apName); } catch (e2b) { apNameHtml = fidsEscHtml(apName); }
   try { apCity = (typeof cityCode === 'function') ? (cityCode(iata) || iata || '') : (iata || ''); } catch (e3) { apCity = iata || ''; }
   var span = function (w) { return '<span>' + fidsEscHtml(w) + '</span>'; };
   var gateW = _gateLbl('gate', frF, span, ' | ');
@@ -16413,13 +16502,13 @@ function _gateArrivalOnlyHtml(inb, iata, timeStr, dateDisplay, feedDown) {
     +     (feedDown ? '' : '<div id="gateMapBox" style="flex:2 1 360px;min-height:clamp(220px,40vh,560px);background:rgba(0,0,0,0.3);border:1px solid rgba(100,160,250,0.35);overflow:hidden;position:relative;"></div>')
     +   '</div>'
     +   '<div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;">'
-    +     '<div><div style="font-size:max(var(--fx-floor,12px),clamp(11px,1.5vw,16px));font-weight:700;color:rgba(255,255,255,0.35);letter-spacing:3px;">' + fidsEscHtml(apName) + '</div></div>'
+    +     '<div><div class="gate-ap-name" style="font-size:max(var(--fx-floor,12px),clamp(11px,1.5vw,16px));font-weight:700;color:rgba(255,255,255,0.35);letter-spacing:3px;">' + apNameHtml + '</div></div>'
     +     '<div style="text-align:right;"><div id="dedicatedEmptyTime" style="font-size:clamp(36px,9vw,72px);font-weight:900;color:#fff;font-variant-numeric:tabular-nums;line-height:1;text-shadow:0 4px 20px rgba(0,0,0,0.4);">' + fidsEscHtml(timeStr || '') + '</div></div>'
     +   '</div>'
     + '</div>'
     + '</div>'
     + '<div class="gate-footer">'
-    +   '<div class="gate-footer-left"><span>' + fidsEscHtml(apName) + '</span></div>'
+    +   '<div class="gate-footer-left"><span>' + apNameHtml + '</span></div>'
     +   '<div class="gate-footer-right" id="dedicatedFooterRight"' + _screenLangAttrs() + '>' + (dateDisplay || '') + '</div>'
     + '</div>';
 }
@@ -25940,12 +26029,12 @@ function uxgGateHtml(ctx) {
   // A neutral, slanted band carrying the airport's own logo (e.g. Moncton),
   // sat in the top banner between the airline logo and the gate number. Neutral
   // frosted background so it reads on any airline banner colour. Logo comes from
-  // the airport-config (same source as the footer logo).
+  // the airport-config (same source as the footer logo). v24250 — only there:
+  // the copy one browser kept is not read.
   var _apLogoTop = null, _apNameTop = ((AP[iata] || {}).name || iata);
   try {
     var _apCfgTop = (typeof getAirportConfig === 'function') ? getAirportConfig(iata) : null;
     _apLogoTop = (_apCfgTop && _apCfgTop.logo && _apCfgTop.logo.url) ? _apCfgTop.logo.url : null;
-    if (!_apLogoTop) { try { _apLogoTop = fidsDeviceValue('fids_airport_logo_' + iata); } catch (e) {} }
   } catch (e) {}
   // Original band structure (top:15%, solid frosted-white, rounded top-left),
   // with two fixes as specified:
@@ -26551,13 +26640,10 @@ function uxgGateHtml(ctx) {
     +   '<div class="g8-r5-airport">'
     +     (function(){
             // Source of truth: airport-config (loaded from KV via worker, points to R2-hosted logo).
-            // Falls back to localStorage only for legacy installs that haven't migrated yet.
+            // v24250 — the only one: the copy one browser kept is not read.
             try {
               var _cfg = (typeof getAirportConfig === 'function') ? getAirportConfig(iata) : null;
               var u = (_cfg && _cfg.logo && _cfg.logo.url) ? _cfg.logo.url : null;
-              if (!u) {
-                try { u = fidsDeviceValue('fids_airport_logo_' + iata); } catch(e) {}
-              }
               if (u) {
                 // Logo present: render image, hide text fallback. If the image fails to
                 // load, onerror un-hides the text.
@@ -30510,10 +30596,9 @@ function _autoBandPalette(ap, _tries) {
 // whichever of the two asked first. Every caller waiting on that read is
 // handed its result, null when the logo gave no palette.
 function _fidsAirportLogoUrl(ap) {
+  // v24250 — the logo of the airport record only, never the copy one browser kept
   var cfg = (typeof getAirportConfig === 'function') ? getAirportConfig(ap) : null;
-  var logo = (cfg && cfg.logo && cfg.logo.url) ? cfg.logo.url : '';
-  if (!logo) { try { logo = fidsDeviceValue('fids_airport_logo_' + ap) || ''; } catch (e) {} }
-  return logo;
+  return (cfg && cfg.logo && cfg.logo.url) ? cfg.logo.url : '';
 }
 function _fidsLogoPaletteCached(ap, logo) {
   try {
@@ -32894,6 +32979,13 @@ const gView = document.getElementById('gateView');
         // screen under it goes too, so the map of the new flight arrives as a new
         // visit (_bigCraftLiftForRebuild).
         var _savedBc = (typeof _bigCraftLiftForRebuild === 'function') ? _bigCraftLiftForRebuild(gView, currentFlight, iata, _gateAdAirlineSame) : null;
+        // v24240 — a YouTube ad playing in the panel is moved off with it, not
+        // taken out of the page, or it would load again from its start
+        // (_gateAdKeepVideo; put back after the panel below)
+        var _gadKept = null;
+        if (_gateAdAirlineSame && _savedAd && _savedBc !== false && (_savedAd.firstChild || _savedBc)) {
+          try { _gadKept = _gateAdKeepVideo(_savedAd); } catch (eKv) { _gadKept = null; }
+        }
         if (_gateAdAirlineSame && _savedAd && _savedBc !== false && (_savedAd.firstChild || _savedBc)) { _savedAd.remove(); }
         else { _savedAd = null; _savedAdLogo = null; }
         if (_savedAdLogo) { _savedAdLogo.remove(); }
@@ -33039,6 +33131,7 @@ const gView = document.getElementById('gateView');
           }
         } catch (eWx) {}
         if (_savedAd && _newAd) { _newAd.replaceWith(_savedAd); }
+        if (_gadKept) { try { _gateAdPutVideoBack(_gadKept); } catch (ePv) {} }
         try {
           var _wxW = _savedAd && _savedAd.querySelector('.wxcard-wrap');
           if (_wxW && typeof _wxResumeMedia === 'function') _wxResumeMedia(_wxW);
@@ -33282,13 +33375,6 @@ const gView = document.getElementById('gateView');
         document.body.classList.toggle('gate-acsky', _skyOn);
         if (_skyOn && typeof _acSkyPhaseStart === 'function') _acSkyPhaseStart();
       } catch (e) {}
-      // Defensive: nuke any stranded floating "DESTINATION City" label from
-      // older deploys / interrupted video playback. This element used to be
-      // appended to document.body and could survive across renders.
-      try {
-        var _stale = document.getElementById('acVideoLabel');
-        if (_stale) _stale.remove();
-      } catch(e) {}
       var _prevAirline = window._gateCurrentAirline;
       window._gateCurrentAirline = currentFlight.airline || '';
       window._gateIata = iata;
@@ -33904,7 +33990,10 @@ const gView = document.getElementById('gateView');
       try { if (typeof gateMap !== 'undefined' && gateMap) gateMap.remove(); } catch (eMG4) {}
       try { gateMap = null; } catch (eMG5) {}
       // Empty gate — show airport city photo, name, time, and local weather
-      const apName = (AP[iata]||{}).name || iata;
+      // v24253 the name of the airport as the departures header prints it: in
+      // the board languages, French first in Quebec (_apHeaderNameHtml,
+      // v24069), else the AP name. Printed small over the clock and in the footer.
+      const apNameHtml = _apHeaderNameHtml(iata) || fidsEscHtml((AP[iata]||{}).name || iata);
       const apCity = cityCode(iata);
       let emptyWxHtml = '';
       const localTio = TOMORROW_WX[iata];
@@ -33940,7 +34029,7 @@ const gView = document.getElementById('gateView');
             ${emptyWxHtml ? '<div style="align-self:flex-start;margin-bottom:clamp(8px,2vw,20px);">' + emptyWxHtml + '</div>' : ''}
             <div class="ffn-foot" style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;">
               <div class="ffn-foot-name">
-                <div style="font-size:max(var(--fx-floor,12px),clamp(11px,1.5vw,16px));font-weight:700;color:rgba(255,255,255,0.35);letter-spacing:3px;">${apName}</div>
+                <div class="gate-ap-name" style="font-size:max(var(--fx-floor,12px),clamp(11px,1.5vw,16px));font-weight:700;color:rgba(255,255,255,0.35);letter-spacing:3px;">${apNameHtml}</div>
               </div>
               <div class="ffn-foot-clock" style="text-align:right;">
                 <div id="dedicatedEmptyTime" style="font-size:clamp(36px,9vw,72px);font-weight:900;color:#fff;font-variant-numeric:tabular-nums;line-height:1;text-shadow:0 4px 20px rgba(0,0,0,0.4);">${timeStr}</div>
@@ -33950,7 +34039,7 @@ const gView = document.getElementById('gateView');
           </div>
         </div>
         <div class="gate-footer">
-          <div class="gate-footer-left"><span>${apName}</span></div>
+          <div class="gate-footer-left"><span>${apNameHtml}</span></div>
           <div class="gate-footer-right" id="dedicatedFooterRight"${_screenLangAttrs()}>${dateDisplay}</div>
         </div>`;
 
@@ -34271,7 +34360,8 @@ const gView = document.getElementById('gateView');
              theme (including custom) styles it exactly like the board. -->
         ${(function () {
           var _lg = '';
-          try { _lg = window._fidsResolvedAirportLogo || fidsDeviceValue('fids_airport_logo_' + iata) || ''; } catch (e) {}
+          // v24250 — the logo the board resolved from the airport record, never the copy one browser kept
+          try { _lg = window._fidsResolvedAirportLogo || ''; } catch (e) {}
           // Clock matches the GATE exactly
           // : the time over
           // the bilingual date, via the shared helpers.
@@ -43657,6 +43747,55 @@ function _fidsHiddenLoadShouldReload(loadedHidden, lastMark, nowMs) {
 // line, and a board showing one airline's flights only (?airline=) says that
 // airline's own published rule in its place (_tickerCloseLine).
 const TICKER_DEADLINE_LINE = 2;
+// v24234 — THE MESSAGES AN AIRPORT PICKED FOR ITS TICKER (tickerMessages in
+// the airport record). They are chosen on the settings page from ready-made
+// ones and kept by id: the worker refuses any other id, and never keeps words
+// of its own (TICKER_MESSAGE_IDS in fids-proxy.js). Each id names its words in
+// the store, all nine languages (the tickerPick entries of board-strings.js);
+// an id this board does not know is left out. They lead the departures and
+// arrivals ticker in the pair of languages of the board, French first in
+// Quebec, and the standard lines follow. The copy of the airport record the
+// worker sent is read (_airportConfigCache), never a copy kept in a browser:
+// since v24234 a message typed into the old menu of one browser
+// (fids_ticker_custom) is shown nowhere. Gate and baggage screens do not show
+// these messages: the belt screen scrolls a bags ticker of its own
+// (bagsTicker), left as it was.
+var TICKER_PICK_KEYS = {
+  'winter-delays': 'tickerPickWinter', 'de-icing': 'tickerPickDeicing', 'flight-delays': 'tickerPickDelays',
+  'welcome-city': 'tickerPickWelcome', 'security-time': 'tickerPickSecurity', 'belongings-check': 'tickerPickBelongings',
+  'thanks-patience': 'tickerPickPatience', 'pleasant-journey': 'tickerPickJourney'
+};
+function _fidsTickerPicks(iata) {
+  var k = String(iata || '').toUpperCase().trim().slice(0, 4);
+  var cfg = null;
+  try { cfg = (k && typeof _airportConfigCache !== 'undefined' && _airportConfigCache) ? _airportConfigCache[k] : null; } catch (e) { cfg = null; }
+  var ids = (cfg && Array.isArray(cfg.tickerMessages)) ? cfg.tickerMessages : [];
+  var out = [];
+  for (var i = 0; i < ids.length; i++) {
+    var id = ids[i];
+    if (typeof id === 'string' && Object.prototype.hasOwnProperty.call(TICKER_PICK_KEYS, id) && out.indexOf(id) === -1) out.push(id);
+  }
+  return out;
+}
+// The city of the airport in one language, for {CITY}: as the baggage band
+// names it (airportCityNameSafe_v21877), and in capitals when the words of
+// the line around it are.
+function _tickerPickCity(iata, lg, words) {
+  var n = '';
+  try { n = airportCityNameSafe_v21877(iata, lg) || ''; } catch (e) {}
+  if (!n) { try { n = String((typeof CITY !== 'undefined' && CITY[iata]) || (AP[iata] || {}).city || iata); } catch (e2) { n = String(iata || ''); } }
+  var own = String(words || '').replace(/\{[A-Z]+\}/g, '');
+  if (/[A-Za-zÀ-ɏ]/.test(own) && own === own.toUpperCase()) return n.toUpperCase();
+  if (n && n === n.toUpperCase() && /[A-Z]/.test(n)) { try { n = tc(n); } catch (e3) {} }
+  return n;
+}
+// One picked line in one language, as markup: the words escaped, the city
+// filled in (escaped too).
+function _tickerPickText(iata, id, lg) {
+  var w = BoardStrings.bs(TICKER_PICK_KEYS[id], lg);
+  if (!w) return '';
+  return BoardStrings.fill(BoardStrings.esc(w), { CITY: _tickerPickCity(iata, lg, w) });
+}
 function _tickerHtml(listKey, plane, sep) {
   const _ap = (document.getElementById('apSel') || {}).value || '';
   const pair = BoardStrings.pairLangs(langs, _ap);
@@ -43664,8 +43803,16 @@ function _tickerHtml(listKey, plane, sep) {
   const b = pair[1] ? BoardStrings.list(listKey, pair[1]) : null;
   const esc = BoardStrings.esc;
   const line = (lg, list, i) => (listKey === 'ticker' && i === TICKER_DEADLINE_LINE && _tickerCloseLine(lg)) || list[i];
-  return a.map((msg, i) => plane + '  ' + BoardStrings.half(pair[0], esc(line(pair[0], a, i)), 'tk-h')
-    + (b && b[i] ? '  ·  ' + BoardStrings.half(pair[1], esc(line(pair[1], b, i)), 'tk-h') : '')).join(sep);
+  // v24234 — the lines the airport picked lead, on the main ticker only
+  const picks = (listKey === 'ticker' && typeof _fidsTickerPicks === 'function') ? _fidsTickerPicks(_ap) : [];
+  const lead = picks.map((id) => {
+    const p0 = _tickerPickText(_ap, id, pair[0]);
+    const p1 = pair[1] ? _tickerPickText(_ap, id, pair[1]) : '';
+    return p0 ? plane + '  ' + BoardStrings.half(pair[0], p0, 'tk-h tk-pick', { key: TICKER_PICK_KEYS[id] })
+      + (p1 ? '  ·  ' + BoardStrings.half(pair[1], p1, 'tk-h tk-pick', { key: TICKER_PICK_KEYS[id] }) : '') : '';
+  }).filter(Boolean);
+  return lead.concat(a.map((msg, i) => plane + '  ' + BoardStrings.half(pair[0], esc(line(pair[0], a, i)), 'tk-h')
+    + (b && b[i] ? '  ·  ' + BoardStrings.half(pair[1], esc(line(pair[1], b, i)), 'tk-h') : ''))).join(sep);
 }
 // v23968 — THE DEPARTURES BOARD'S "+1" NEXT-DAY MARKER (render()'s time
 // cell): bold white in a dark pill with a white ring, 0.72em of the time (v24206:
@@ -43715,10 +43862,22 @@ const FIDS_DAYPLUS_STYLE = (_FIDS_DAYPLUS_FLAT
   + 'border:0.1em solid #ffffff !important;border-radius:999px !important;padding:0.06em 0.22em 0.04em !important;'
   + 'margin-left:0.18em !important;text-shadow:none !important;letter-spacing:0 !important;'
   + 'opacity:1 !important;text-decoration:none !important;box-shadow:none !important;white-space:nowrap !important;';
+// v24234 — the strip keeps its pace with the lines of the airport in front:
+// fids.css runs the standard lines in FIDS_TICKER_SECONDS, and a strip
+// carrying more lines runs longer by as many. Nothing picked leaves the
+// stylesheet alone.
+var FIDS_TICKER_SECONDS = 240;
 function updateTicker() {
   const ticker = document.querySelector('.ticker span');
   if (!ticker) return;
   ticker.innerHTML = _tickerHtml('ticker', '✈', '  ·  ') + '  ·  ✈';
+  try {
+    var _tkAp = (document.getElementById('apSel') || {}).value || '';
+    var _tkN = (typeof _fidsTickerPicks === 'function') ? _fidsTickerPicks(_tkAp).length : 0;
+    var _tkStd = BoardStrings.list('ticker', BoardStrings.pairLangs(langs, _tkAp)[0]).length || 1;
+    var _tkDur = _tkN ? Math.round(FIDS_TICKER_SECONDS * (_tkStd + _tkN) / _tkStd) + 's' : '';
+    if (ticker.style && ticker.style.animationDuration !== _tkDur) ticker.style.animationDuration = _tkDur;
+  } catch (e) {}
 }
 
 // ── THEME PRESETS ────────────────────────────────────────────────────────
@@ -48545,10 +48704,14 @@ function _fidsShownRow(f, nowMs, iata) {
   var fin = _gateFinalCallTs(f, bt.boardTs, iata);
   return Object.assign({}, f, { status: (fin && now >= fin) ? 'final' : 'boarding', _stInferred: true, _stExplicit: false, _schedBoarding: true });
 }
-// v23925 — the same row for the Designer templates (template-renderer.js reads
-// window.flightsDep, which is data.dep as the feed gave it), so a templated
-// flight list or gate panel says Boarding when the departures board does.
-try { if (typeof window !== 'undefined') window.fidsShownRow = function (f) { return _fidsShownRow(f, Date.now(), _pageAirport()); }; } catch (eW) {}
+// v24238 — THE TEMPLATE DESIGNER IS RETIRED. Its board side
+// (template-renderer.js) is gone with it, and with that window.fidsShownRow,
+// the row as shown that only it read. A board no longer reads a template kept
+// in this browser (fids_templates, fids_template_assigned:fids|gids|bids), so
+// one assigned before cannot cover the board and its top bar: the board
+// draws its own layout, or the TV goes to the Studio design its line in the
+// Screens list names (_fidsScreenDrift). What the browser holds is left as it
+// is and read by nothing.
 // v23925 — DELAYED WHILE BOARDING (decision of 2026-09-30: once boarding has
 // really begun, a delay keeps it running and only pushes the time ahead). When
 // the feed has said Boarding or Final call for this flight on this day (the
@@ -51845,17 +52008,8 @@ function mapADB(raw, mode, kept) {
   }).filter(Boolean).sort((a,b)=>a._sortTs-b._sortTs), mode), mode, _fidsCsEvidence(list, mode, nowTs));
 }
 
-// OAG via the same-origin worker route, returned in ADB shape so mapADB can
-// consume it unchanged. Throws on any error so the caller falls back to ADB.
-async function oagFetch(iata, dir) {
-  const url = location.origin + '/oag/adb?ap=' + encodeURIComponent(iata)
-    + '&dir=' + (dir === 'arr' ? 'arr' : 'dep');
-  const r = await fetch(url, { cache: 'no-store' });
-  if (!r.ok) throw new Error('OAG HTTP ' + r.status);
-  const j = await r.json();
-  if (j && j.error) throw new Error(j.error);
-  return j;  // { departures: [...] } or { arrivals: [...] }
-}
+// v24236 — the OAG source (oagFetch, opted into with ?src=oag) is gone: the
+// worker has no /oag route, so it only ever failed over to the usual feed.
 
 // v23514 — one direction's failure must not take the other down with it.
 // Returns null instead of throwing, so the caller decides what a half-answer
@@ -51910,47 +52064,21 @@ async function fetchLive() {
   document.getElementById('liveLabel').textContent = 'LIVE'; // i18n-ok: operator
 
   try {
-    // ── DATA SOURCE: OAG (opt-in via ?src=oag) with AeroDataBox fallback ──
-    // OAG is returned by the worker already in ADB's shape, so mapADB and all
-    // downstream code run unchanged. If OAG errors or returns nothing, we fall
-    // straight back to ADB — so the board can never go blank because of OAG.
+    // ── DATA SOURCE ── v24236: one source, the feed (the ?src=oag path is gone)
     let depRaw, arrRaw;
-    const _src = (new URLSearchParams(location.search).get('src') || '').toLowerCase();
-    const _useOag = _src === 'oag';
-    if (_useOag) {
-      try {
-        depRaw = await oagFetch(iata, 'dep');
-        arrRaw = await oagFetch(iata, 'arr');
-        if (!((depRaw && depRaw.departures) || []).length) {
-          console.warn('[FIDS] OAG departures empty → ADB fallback');
-          depRaw = await adbFetch(iata, 'Departure'); // i18n-ok: data
-        }
-        if (!((arrRaw && arrRaw.arrivals) || []).length) {
-          console.warn('[FIDS] OAG arrivals empty → ADB fallback');
-          await new Promise(r => setTimeout(r, 1200));
-          arrRaw = await adbFetch(iata, 'Arrival'); // i18n-ok: data
-        }
-      } catch (e) {
-        console.warn('[FIDS] OAG failed → ADB fallback:', e && e.message);
-        depRaw = await adbFetch(iata, 'Departure'); // i18n-ok: data
-        await new Promise(r => setTimeout(r, 1500));
-        arrRaw = await adbFetch(iata, 'Arrival'); // i18n-ok: data
-      }
-    } else {
-      // AeroDataBox — sequential to stay within rate limits.
-      // v23514 — EACH LEG STANDS ALONE. These two awaits shared one try, so a
-      // throw on ARRIVALS discarded a perfectly good departures payload that
-      // had already come back, and the board went dark in both directions.
-      // Ottawa shows all three faces of that at once: an empty departures
-      // table, a gate tile with no gate, and a baggage board with no belt.
-      // Now a failed leg yields null, its partner is still used, and only a
-      // double failure raises — so the cold-start error panel still means
-      // what it says.
-      depRaw = await _fidsFetchLeg('departures', () => adbFetch(iata, 'Departure')); // i18n-ok: data
-      await new Promise(r => setTimeout(r, 1500));
-      arrRaw = await _fidsFetchLeg('arrivals',   () => adbFetch(iata, 'Arrival')); // i18n-ok: data
-      if (!depRaw && !arrRaw) throw new Error('both direction fetches failed');
-    }
+    // Sequential to stay within rate limits.
+    // v23514 — EACH LEG STANDS ALONE. These two awaits shared one try, so a
+    // throw on ARRIVALS discarded a perfectly good departures payload that
+    // had already come back, and the board went dark in both directions.
+    // Ottawa shows all three faces of that at once: an empty departures
+    // table, a gate tile with no gate, and a baggage board with no belt.
+    // Now a failed leg yields null, its partner is still used, and only a
+    // double failure raises — so the cold-start error panel still means
+    // what it says.
+    depRaw = await _fidsFetchLeg('departures', () => adbFetch(iata, 'Departure')); // i18n-ok: data
+    await new Promise(r => setTimeout(r, 1500));
+    arrRaw = await _fidsFetchLeg('arrivals',   () => adbFetch(iata, 'Arrival')); // i18n-ok: data
+    if (!depRaw && !arrRaw) throw new Error('both direction fetches failed');
     // Settle the lookahead BEFORE the cut, not after it — mapADB is what
     // applies LOOKAHEAD_HRS, so deciding it afterwards left every cold start
     // rendering one cycle behind. See the note on the assignment below.
@@ -52095,8 +52223,8 @@ async function fetchLive() {
 
 // ── v2 banner: per-airport theming ─────────────────────────────────
 // Each airport gets a theme color (navy/grey/amber/green) and a layout
-// side (left/right). Logo images come from localStorage via the existing
-// _loadAirportLogoForCode() system (keyed by 'fids_airport_logo_' + IATA).
+// side (left/right). Logo images come from the airport record (v24250: the
+// copy one browser kept is not read).
 const V2_AIRPORT_THEME = {
   'YQM': { theme: 'tus-teal',  layout: 'left' },
   'YHZ': { theme: 'tus-teal',  layout: 'left' },
@@ -52324,6 +52452,10 @@ function applyAirportConfigToBoard(iata) {
     // loader read 'GATE 4 · LOADING' and greeted in French as it faded.
     try { BoardStrings.langsChanged(); } catch (eL) {}
   } catch (e) {}
+  // v24234 — the ticker follows the airport record: the messages picked on
+  // the settings page, in the languages just resolved, within one refresh
+  // of the record (refreshAirportConfig, every 10 seconds)
+  try { if (typeof updateTicker === 'function') updateTicker(); } catch (eTk) {}
 
   // Display name (pill sub-label) — in the board's languages (v24069)
   _apHeaderNameSet(document.getElementById('hdrApName'), iata, _adminCfg);
@@ -52331,11 +52463,11 @@ function applyAirportConfigToBoard(iata) {
   // Theme + layout — user customize > admin KV > built-in defaults
   const _builtin = V2_AIRPORT_THEME[iata] || { theme: 'tus-teal', layout: 'left' };
   let _theme  = _pref('theme') || _builtin.theme;
-  // Day/night scheduling (Customize → Day & night) overrides the single
+  // Day/night scheduling (the settings page, Look, Night look) overrides the single
   // theme when enabled. '' from the schedule = "airport default" → keep the
   // normal resolution chain.
-  // v24200 — the schedule of this screen as fidsDayNight answers it: the
-  // Customize copy while signed in, the one an editor saved when signed out.
+  // v24234 — the schedule of the airport, as fidsDayNight answers it: the
+  // airport record, the same on every board of the airport, signed in or not.
   try {
     var _dnT = _fidsDayNightTheme(fidsDayNight(iata), iata);
     if (_dnT) _theme = _dnT;
@@ -52364,6 +52496,12 @@ function applyAirportConfigToBoard(iata) {
     // to outrank a URL default the same way a local save does.
     var _urlTheme = new URLSearchParams(location.search).get('theme');
     var _savedThemeChoice = (_userCfg && _userCfg.theme) || (_adminCfg && _adminCfg.theme);
+    // v24234 — and so does the look the night look schedule names for the
+    // period now (the stream screens pin a theme on the URL, and every board
+    // of the airport follows the schedule chosen for it). A period set to the
+    // look in Colours (an empty look) names none: the usual order stands, URL
+    // pin and all.
+    if (typeof _dnT !== 'undefined' && _dnT) _savedThemeChoice = _savedThemeChoice || _dnT;
     if (_urlTheme && _ALLOWED_THEMES[_urlTheme] && !_savedThemeChoice) _theme = _urlTheme;
   } catch (e) {}
   // Logo position is nested under .logo.position in admin KV but flat in user prefs
@@ -52387,6 +52525,8 @@ function applyAirportConfigToBoard(iata) {
     if (_onBags && !(_userCfg && /^(small|medium|large)$/.test(String(_userCfg.logoSize || '')))) {
       _rowSz = fidsBagRowSize(iata) || _rowSz;
     }
+    // v24246 — a baggage TV with its own row size on its line: that one first
+    if (_onBags && typeof _fidsTvBagSize === 'function' && _fidsTvBagSize()) _rowSz = _fidsTvBagSize();
     if (document.body.dataset.fidsLogoSize !== _rowSz) {
       document.body.dataset.fidsLogoSize = _rowSz;
       if (typeof _fidsDestColumn === 'function') _fidsDestColumn();
@@ -52415,52 +52555,43 @@ function applyAirportConfigToBoard(iata) {
   var _urlFontKey = '';
   try { _urlFontKey = String(new URLSearchParams(location.search).get('font') || '').toLowerCase(); } catch (eU) {}
   if (_urlFontKey && !(typeof FIDS_FONT_STACKS !== 'undefined' && FIDS_FONT_STACKS[_urlFontKey])) _urlFontKey = '';
-  const _font = _urlFontKey || _pref('font');
+  // v24236 — ONLY THE APPROVED FONTS DRAW (FIDS_APPROVED_FONT_STACKS, the keys
+  // the picker offers and the worker accepts). A stored font that is not one
+  // of them (an uploaded custom:Name face that lived in one browser, a retired
+  // key, the system face) is no font of that layer, and each layer is checked
+  // on its own: a signed-in screen whose own copy holds such a font draws the
+  // airport font, as every other screen of the airport does, and only when
+  // neither layer holds an approved font does the board take the fall-through
+  // below, the board default (Bricolage Grotesque). An empty value or null is
+  // Default, as before. A ?font= preview key outside the approved table (the
+  // system face) is drawn from FIDS_FONT_STACKS as before.
+  var _fontStack = null;
+  var _fontOk = function (v) { return typeof v === 'string' && Object.prototype.hasOwnProperty.call(FIDS_APPROVED_FONT_STACKS, v); };
+  const _font = _urlFontKey
+    || (_userCfg && _fontOk(_userCfg.font) ? _userCfg.font : '')
+    || (_adminCfg && _fontOk(_adminCfg.font) ? _adminCfg.font : '');
   if (_font) {
-    var _fontStacks = {
-      'cabinet': "'Cabinet Grotesk', -apple-system, BlinkMacSystemFont, sans-serif",
-      'cabinet-light': "'Cabinet Grotesk Light', -apple-system, BlinkMacSystemFont, sans-serif",
-      'cabinet-medium': "'Cabinet Grotesk Medium', -apple-system, BlinkMacSystemFont, sans-serif",
-      'cabinet-bold': "'Cabinet Grotesk Bold', -apple-system, BlinkMacSystemFont, sans-serif",
-      'cabinet-extrabold': "'Cabinet Grotesk Extrabold', -apple-system, BlinkMacSystemFont, sans-serif",
-      'cabinet-black': "'Cabinet Grotesk Black', -apple-system, BlinkMacSystemFont, sans-serif",
-      'bricolage': "'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif",
-      'bricolage-semicond': "'Bricolage Grotesque SemiCond', -apple-system, BlinkMacSystemFont, sans-serif",
-      'bricolage-cond': "'Bricolage Grotesque Cond', -apple-system, BlinkMacSystemFont, sans-serif",
-      'possibility':   "'Possibility', 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif",
-      'ac-nord-display': "'AC Nord Display', 'AC Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
-      'ac-nord-text':    "'AC Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
-      'ac-nord-display-regular': "'AC Nord Display Regular', 'AC Nord Display', sans-serif",
-      'ac-nord-display-medium':  "'AC Nord Display Medium', 'AC Nord Display', sans-serif",
-      'ac-nord-display-bold':    "'AC Nord Display Bold', 'AC Nord Display', sans-serif",
-      'ac-nord-display-heavy':   "'AC Nord Display Heavy', 'AC Nord Display', sans-serif",
-      'ac-nord-text-light':      "'AC Nord Text Light', 'AC Nord Text', sans-serif",
-      'ac-nord-text-regular':    "'AC Nord Text Regular', 'AC Nord Text', sans-serif",
-      'ac-nord-text-italic':     "'AC Nord Text Italic', 'AC Nord Text', sans-serif",
-      'ac-nord-text-medium':     "'AC Nord Text Medium', 'AC Nord Text', sans-serif",
-      'ac-nord-text-bold':       "'AC Nord Text Bold', 'AC Nord Text', sans-serif",
-      'ac-nord-text-heavy':      "'AC Nord Text Heavy', 'AC Nord Text', sans-serif",
-      'system':        "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
-    };
-    if (_fontStacks[_font]) {
-      var _stack = BoardStrings.withScripts(_fontStacks[_font]);
-      // v23386 made this non-important so it would yield to a stream-only
-      // AC Nord rule in display-overrides.css. v23950 removed that rule, so
-      // a stream board shows the airport's font exactly as the wall board
-      // does; non-important still beats the :root default.
-      document.body.style.setProperty('--font-primary', _stack);
-      document.body.dataset.fidsFont = _font;
-      // Nuclear override — inject *, *::before, *::after rule so the font
-      // also lands on hardcoded inline styles and JS-generated SVG/HTML.
-      var _ovr = document.getElementById('fids-font-override');
-      if (!_ovr) {
-        _ovr = document.createElement('style');
-        _ovr.id = 'fids-font-override';
-        document.head.appendChild(_ovr);
-      }
-      // .axr exempt — Accor brand ads keep brand typography (see changeFont).
-      _ovr.textContent = '*:where(:not(.axr):not(.axr *):not(.ac-ico)), *:where(:not(.axr):not(.axr *):not(.ac-ico))::before, *:where(:not(.axr):not(.axr *):not(.ac-ico))::after { font-family: ' + _stack + " !important; }";
+    if (_fontOk(_font)) _fontStack = FIDS_APPROVED_FONT_STACKS[_font];
+    else if (_urlFontKey && typeof FIDS_FONT_STACKS !== 'undefined' && FIDS_FONT_STACKS[_urlFontKey]) _fontStack = FIDS_FONT_STACKS[_urlFontKey];
+  }
+  if (_fontStack) {
+    var _stack = BoardStrings.withScripts(_fontStack);
+    // v23386 made this non-important so it would yield to a stream-only
+    // AC Nord rule in display-overrides.css. v23950 removed that rule, so
+    // a stream board shows the airport's font exactly as the wall board
+    // does; non-important still beats the :root default.
+    document.body.style.setProperty('--font-primary', _stack);
+    document.body.dataset.fidsFont = _font;
+    // Nuclear override — inject *, *::before, *::after rule so the font
+    // also lands on hardcoded inline styles and JS-generated SVG/HTML.
+    var _ovr = document.getElementById('fids-font-override');
+    if (!_ovr) {
+      _ovr = document.createElement('style');
+      _ovr.id = 'fids-font-override';
+      document.head.appendChild(_ovr);
     }
+    // .axr exempt — Accor brand ads keep brand typography (see changeFont).
+    _ovr.textContent = '*:where(:not(.axr):not(.axr *):not(.ac-ico)), *:where(:not(.axr):not(.axr *):not(.ac-ico))::before, *:where(:not(.axr):not(.axr *):not(.ac-ico))::after { font-family: ' + _stack + " !important; }";
   } else {
     // No board-pref font — but NEVER nuke a font the user picked via the
     // FONT dropdown (fids_font_choice). This remove ran right after page
@@ -52754,17 +52885,14 @@ function applyAirportConfigToBoard(iata) {
   }
   document.body.classList.add('fids-v2-page');
 
-  // Logo image — admin URL wins, then localStorage cache, then wway.io fetch.
+  // Logo image — the logo of the airport record. v24250: only that one; the
+  // copy one browser kept (fids_airport_logo_IATA) is not read, so a TV shows
+  // the logo of the airport, and none once it is taken off.
   const _logoImg = document.getElementById('fidsAirportLogoImg');
   const _pill = document.getElementById('fidsAirportPill');
   let _logoUrl = '';
   if (_adminCfg && _adminCfg.logo && _adminCfg.logo.url) {
     _logoUrl = _adminCfg.logo.url;
-  } else {
-    try { _logoUrl = fidsDeviceValue('fids_airport_logo_' + iata) || ''; } catch(e) {}
-  }
-  if (!_logoUrl && typeof _loadAirportLogoForCode === 'function') {
-    _loadAirportLogoForCode(iata);
   }
   // Stash the resolved logo for renderers that build their own banner (the
   // baggage screen) — localStorage alone missed admin-KV-configured logos.
@@ -55472,8 +55600,10 @@ window.addEventListener('DOMContentLoaded', () => {
   // RocGrotesk is only the DEFAULT — a font the user picked (and which
   // changeFont persisted) must never be stomped on reload.
   try { restoreFontChoice('Bricolage Grotesque'); } catch (e) {} // i18n-ok: code
-  const bgCtrls = document.getElementById('ctrlBgGroup');
-  if (bgCtrls && screenType === 'gate') bgCtrls.style.display = 'flex';
+  // v24250 — the Background squares of the bar (ctrlBgGroup) are gone, and
+  // with them their switch-off on a TV with its own background: Customize >
+  // Background is the one control, switched off there the same way
+  // (_cuTvChoiceLocks in menu.js).
   // If airline mode was restored from localStorage, kick off rotation.
   if (GATE_BG_MODE === 'airline') {
     try { startAirlineBgRotation(); } catch(e) {}
@@ -63585,755 +63715,6 @@ var _gateAdEndNow = null;
 var _gateAdDueSlot = null;
 var _gateAdRetimeNow = null;
 
-// ═══════════════════════════════════════════════════════════════════════
-// AIR CANADA "BIEN VOYAGER" DESTINATION VIDEOS
-// ═══════════════════════════════════════════════════════════════════════
-// Playlist: https://youtube.com/playlist?list=PL361KjVt-YbJ9rU7cwcvSj-LJ2oRfFZmP
-//
-// Architecture — ZERO-MAINTENANCE PLAYLIST-DRIVEN:
-//   • YouTube IFrame API loads the entire playlist once
-//   • When a gate shows a flight to <destination>, we look up the title
-//     keywords in AC_VIDEO_DEST_MAP and find the matching playlist entry
-//   • If found AND cooldown (5 min) has expired, a 'video-destination'
-//     slide is injected into the ad carousel as the first slot
-//   • Video plays muted, full-bleed, with AC-branded overlay
-//   • On video END (the clips are 16s), carousel advances; video is put
-//     on a 5-min cooldown so it doesn't replay immediately
-//
-// Adding a new destination: Air Canada publishes a new "Bien voyager |
-// <City>" video? Just add IATA → [names...] here. No video IDs needed.
-// Two playlists: French ("Bien voyager") + English ("Travel Well" or similar).
-// On each playback attempt we alternate languages so the gate shows both.
-var AC_VIDEO_PLAYLISTS = {
-  fr: 'PL361KjVt-YbJ9rU7cwcvSj-LJ2oRfFZmP',
-  en: 'PL361KjVt-YbLqNnKC78j1NsK4JZtIMsCw',
-};
-var AC_VIDEO_COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes — must be longer than play interval to ensure variety
-// Kept for backward-compat / logs
-var AC_VIDEO_PLAYLIST_ID = AC_VIDEO_PLAYLISTS.fr; // i18n-ok: code (a playlist id, kept for the logs)
-var AC_VIDEO_DEST_MAP = {
-  // ── Europe ──────────────────────────────────────────────────────────
-  'CDG': ['Paris'],            'ORY': ['Paris'],
-  'LHR': ['Londres','London'], 'LGW': ['Londres','London'],
-  'STN': ['Londres','London'], 'LCY': ['Londres','London'],
-  'LYS': ['Lyon'],
-  'NAP': ['Naples'],           'BRI': ['Naples'],
-  'CTA': ['Sicile','Sicily','Catane'], 'PMO': ['Sicile','Sicily'],
-  'PMI': ['Majorque','Mallorca','Majorca'],
-  'CPH': ['Copenhague','Copenhagen'],
-  'DUB': ['Irlande','Ireland'],'ORK': ['Irlande','Ireland'],
-  'SNN': ['Irlande','Ireland'],
-  'OPO': ['Porto'],
-  'BUD': ['Budapest'],
-  'PDL': ['Açores','Azores'],  'TER': ['Açores','Azores'],
-  // ── Asia / Oceania ──────────────────────────────────────────────────
-  'NRT': ['Tokyo'],            'HND': ['Tokyo'],
-  'ICN': ['Séoul','Seoul'],    'GMP': ['Séoul','Seoul'],
-  'BKK': ['Bangkok'],          'DMK': ['Bangkok'],
-  'SIN': ['Singapour','Singapore'],
-  'MNL': ['Philippines'],      'CEB': ['Philippines'],
-  'SYD': ['Australie','Australia'], 'MEL': ['Australie'],
-  'BNE': ['Australie'],        'PER': ['Australie'],
-  // ── Americas ─────────────────────────────────────────────────────────
-  'JFK': ['New York'],         'LGA': ['New York'], 'EWR': ['New York'],
-  'YTZ': ['Toronto'],          'YYZ': ['Toronto'],  'YHM': ['Toronto'],
-  'YUL': ['Montréal','Montreal'], 'YMX': ['Montréal','Montreal'],
-  'YHU': ['Montréal','Montreal'],
-  'YVR': ['Vancouver','Colombie-Britannique','British Columbia'],
-  'YYJ': ['Colombie-Britannique','British Columbia'],
-  'YYC': ['Alberta'],          'YEG': ['Alberta'],
-  'YZF': ['Yellowknife'],
-  'YYT': ["St. John's",'Terre-Neuve','Newfoundland','Labrador'],
-  'YDF': ['Terre-Neuve','Newfoundland'], 'YQX': ['Terre-Neuve','Newfoundland'],
-  'YYR': ['Labrador'],
-  'GIG': ['Rio de Janeiro'],   'SDU': ['Rio de Janeiro'],
-  'SCL': ['Santiago'],
-  'EZE': ['Buenos Aires'],     'AEP': ['Buenos Aires'],
-  'LIM': ['Pérou','Peru'],
-  'GUA': ['Guatemala'],
-  'SJO': ['Costa Rica'],       'LIR': ['Costa Rica'],
-  'GDL': ['Guadalajara'],
-  'PTP': ['Guadeloupe'],
-  'FDF': ['Martinique'],
-  'NAS': ['Bahamas'],          'FPO': ['Bahamas'],
-};
-
-// Runtime state
-var _ytApiLoading = false;
-var _ytApiReady = false;
-var _ytPlayer = null;                // YT.Player instance
-// Keyed by language: { fr: [{videoId, title}...], en: [...] }
-var _ytPlaylistItemsByLang = { fr: [], en: [] };
-// Legacy alias — some code paths still read _ytPlaylistItems for playback.
-// Keep it pointing at whichever playlist the player was last loaded with.
-var _ytPlaylistItems = [];
-var _videoCooldownUntil = {};        // keyed by 'fr:idx' / 'en:idx'
-var _currentVideoIdx = null;         // cooldown key currently playing
-var _currentVideoLang = null;        // 'fr' or 'en' of the currently playing video
-
-// Which language to play next. Persisted so reloads continue alternating.
-var _nextVideoLang = 'fr';
-try {
-  var _savedLastLang = localStorage.getItem('fids_last_video_lang');
-  if (_savedLastLang === 'fr') _nextVideoLang = 'en';
-  else if (_savedLastLang === 'en') _nextVideoLang = 'fr';
-} catch(e) {}
-
-// Public lookup: given destination IATA + language, return {lang, idx} of
-// the best match, or null if none. Respects cooldown. If the preferred
-// language has no match, silently falls back to the other language.
-// Hardcoded AC destination videos — these play regardless of whether the
-// YouTube playlist harvester has finished running. Keys are IATA codes,
-// values are objects with 'en' and 'fr' YouTube video IDs. Add more as
-// you find the right Bien Voyager / Your World Awaits video IDs.
-var AC_VIDEO_HARDCODED = {
-  // Toronto
-  'YYZ': { fr: 'JbRKT8IZSQE', en: 'HQSzdMLSvPA' },
-  'YTZ': { fr: 'JbRKT8IZSQE', en: 'HQSzdMLSvPA' },
-  'YHM': { fr: 'JbRKT8IZSQE', en: 'HQSzdMLSvPA' },
-  // Montreal
-  'YUL': { fr: 'nsDdkeZCYmE', en: 'L7H3c_mFmqc' },
-  'YMX': { fr: 'nsDdkeZCYmE', en: 'L7H3c_mFmqc' },
-  'YHU': { fr: 'nsDdkeZCYmE', en: 'L7H3c_mFmqc' },
-  // Vancouver
-  'YVR': { fr: 'K2DuUZ4VVjI', en: '5XVbELotbEQ' },
-  'YYJ': { fr: 'K2DuUZ4VVjI', en: '5XVbELotbEQ' },
-  // Paris
-  'CDG': { fr: 'QjpUN9hEQfE', en: 'kRqkPEPfPyA' },
-  'ORY': { fr: 'QjpUN9hEQfE', en: 'kRqkPEPfPyA' },
-  // London
-  'LHR': { fr: 'ZQLHgKmIs6w', en: 'D3GbIAXoM5o' },
-  'LGW': { fr: 'ZQLHgKmIs6w', en: 'D3GbIAXoM5o' },
-  // Tokyo
-  'NRT': { fr: 'E_4aBHvHRVM', en: 'rQqtgfsH2mc' },
-  'HND': { fr: 'E_4aBHvHRVM', en: 'rQqtgfsH2mc' },
-  // New York
-  'JFK': { fr: 'qcBrqFqN15g', en: 'tUGgVaXsFqI' },
-  'LGA': { fr: 'qcBrqFqN15g', en: 'tUGgVaXsFqI' },
-  'EWR': { fr: 'qcBrqFqN15g', en: 'tUGgVaXsFqI' }
-};
-
-function findVideoForDestination(destIata, preferredLang) {
-  if (!destIata) return null;
-  var code = String(destIata).toUpperCase();
-  // NOTE: Hardcoded video IDs were removed — those individual videos have
-  // embedding disabled (YouTube error 150). Only the AC playlists themselves
-  // allow embedding, so we MUST find videos by matching playlist titles.
-
-  // Dynamic lookup via YouTube playlist harvest. Matches AC_VIDEO_DEST_MAP
-  // keywords (e.g. "Toronto", "Montréal") against harvested playlist video
-  // titles. Returns the playlist index, which playDestinationVideo() uses
-  // to play via loadPlaylist({list, index}).
-  var keys = AC_VIDEO_DEST_MAP[code];
-  if (!keys || !keys.length) return null;
-  function _norm(s) {
-    return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  }
-  // Try the preferred language first, then fall back to the other.
-  var order = (preferredLang === 'en') ? ['en','fr'] : ['fr','en'];
-  for (var o = 0; o < order.length; o++) {
-    var lang2 = order[o];
-    var items = _ytPlaylistItemsByLang[lang2] || [];
-    for (var i = 0; i < items.length; i++) {
-      var title = _norm(items[i].title);
-      if (!title) continue; // title hasn't harvested yet
-      for (var k = 0; k < keys.length; k++) {
-        var needle = _norm(keys[k]);
-        var re = new RegExp('\\b' + needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b');
-          if (re.test(title)) {
-            var cdKey3 = lang2 + ':' + i;
-            var cd3 = _videoCooldownUntil[cdKey3] || 0;
-            if (Date.now() >= cd3) {
-              console.log('[AC-VIDEO] matched IATA', code, 'keys', keys, '→', lang2, 'idx', i, 'title:', items[i].title);
-              return { lang: lang2, idx: i, videoId: items[i].videoId };
-            }
-            break;
-          }
-      }
-    }
-  }
-  return null;
-}
-
-// Mark a video as recently played — won't re-show for AC_VIDEO_COOLDOWN_MS.
-// Accepts either the legacy numeric idx OR a composite 'lang:idx' key.
-function markVideoPlayed(key) {
-  if (key === null || key === undefined) return;
-  var cdKey = (typeof key === 'number') ? ('fr:' + key) : String(key);
-  _videoCooldownUntil[cdKey] = Date.now() + AC_VIDEO_COOLDOWN_MS;
-  console.log('[AC-VIDEO] cooldown set for ' + cdKey + ' until ' + new Date(_videoCooldownUntil[cdKey]).toLocaleTimeString());
-}
-
-// Load the YouTube IFrame API once, lazily. Returns a Promise.
-function loadYouTubeApi() {
-  return new Promise(function(resolve) {
-    if (_ytApiReady) { resolve(); return; }
-    if (_ytApiLoading) {
-      var _check = setInterval(function(){ if (_ytApiReady) { clearInterval(_check); resolve(); } }, 100);
-      return;
-    }
-    _ytApiLoading = true;
-    // YouTube API calls this global callback when loaded.
-    window.onYouTubeIframeAPIReady = function() {
-      _ytApiReady = true;
-      console.log('[AC-VIDEO] YouTube IFrame API ready');
-      resolve();
-    };
-    var tag = document.createElement('script');
-    tag.src = 'https://www.youtube.com/iframe_api';
-    tag.async = true;
-    document.head.appendChild(tag);
-  });
-}
-
-// Mount the hidden player + snapshot BOTH playlists' video IDs.
-// We cue the FR playlist, snapshot its IDs, then cue EN and snapshot its IDs
-// too. After that the player is idle and ready for loadVideoById() calls.
-function ensureVideoPlayer() {
-  return loadYouTubeApi().then(function() {
-    if (_ytPlayer && _ytPlayer.loadVideoById) return _ytPlayer;
-    if (_ytPlayer) {
-      // Player exists but isn't ready yet — wait for it
-      return new Promise(function(resolve) {
-        var checks = 0;
-        var iv = setInterval(function() {
-          checks++;
-          if (_ytPlayer && _ytPlayer.loadVideoById) { clearInterval(iv); resolve(_ytPlayer); }
-          else if (checks > 50) { clearInterval(iv); resolve(_ytPlayer); }
-        }, 100);
-      });
-    }
-    var host = document.getElementById('acVideoHost');
-    if (!host) {
-      host = document.createElement('div');
-      host.id = 'acVideoHost';
-      host.style.cssText = 'position:fixed;left:-99999px;top:-99999px;width:320px;height:180px;z-index:0;pointer-events:none;overflow:hidden;';
-      document.body.appendChild(host);
-      var inner = document.createElement('div');
-      inner.id = 'acVideoMount';
-      inner.style.cssText = 'width:100%;height:100%;';
-      host.appendChild(inner);
-    }
-    // Player is initialized in SINGLE-VIDEO mode — no playlist context.
-    // That way loadVideoById() always plays exactly the requested video,
-    // and ENDED fires cleanly without YouTube auto-advancing to the next
-    // playlist entry. Playlist harvest (for the secondary IATA-not-in-
-    // hardcoded path) runs lazily after the player is ready, in a way
-    // that doesn't interfere with playback.
-    _ytPlayer = new YT.Player('acVideoMount', {
-      width: '100%', height: '100%',
-      host: 'https://www.youtube-nocookie.com',
-      playerVars: {
-        autoplay: 0,
-        controls: 0,
-        modestbranding: 1,
-        rel: 0,
-        playsinline: 1,
-        iv_load_policy: 3,
-        disablekb: 1,
-        fs: 0,
-        mute: 1,
-        origin: window.location.origin
-      },
-      events: {
-        onReady: function() {
-          console.log('[VIDEO] player ready');
-          // Note: legacy AC playlist harvester removed in v111. The
-          // destination-keyword matching system is gone — admin assigns
-          // videos directly via the Media tab now.
-        },
-        onStateChange: function(ev) {
-          // 0 = ENDED — the requested video finished naturally.
-          // Behavior depends on what we're playing:
-          //   - Single video (cdKey 'saved:xxx'): kill playback, start cooldown
-          //   - Playlist (cdKey 'playlist:xxx'): let it auto-advance to the
-          //     next video. The playlist will fire state 0 again at the END
-          //     of the LAST video, when getPlaylistIndex returns -1 or the
-          //     final index.
-          if (ev.data === 0) {
-            var cdStr = String(_currentVideoIdx || '');
-            var isPlaylist = cdStr.indexOf('playlist:') === 0;
-            var isLoop = cdStr.indexOf('savedLoop:') === 0;
-            if (isLoop) {
-              // Loop mode — replay the same video from the start
-              console.log('[VIDEO] loop — replaying');
-              try {
-                if (_ytPlayer && window._loopVideoId) {
-                  _ytPlayer.seekTo(0, true);
-                  _ytPlayer.playVideo();
-                  return;
-                }
-              } catch (e) {}
-            }
-            if (isPlaylist) {
-              // Check if this was the last video in the playlist
-              var atEnd = false;
-              try {
-                var idx = _ytPlayer.getPlaylistIndex();
-                var pl = _ytPlayer.getPlaylist() || [];
-                if (idx === -1 || idx >= pl.length - 1) atEnd = true;
-              } catch (e) {}
-              if (!atEnd) {
-                console.log('[VIDEO] playlist video ended — auto-advancing');
-                // Don't stop — YouTube will advance to the next playlist item
-                return;
-              }
-              console.log('[VIDEO] playlist reached end');
-            } else {
-              console.log('[VIDEO] ended (state 0)');
-            }
-            // Final-stop path (single video, or playlist's last video)
-            try { if (_ytPlayer && _ytPlayer.stopVideo) _ytPlayer.stopVideo(); } catch(e) {}
-            try { if (_ytPlayer && _ytPlayer.clearVideo) _ytPlayer.clearVideo(); } catch(e) {}
-            if (_currentVideoIdx) markVideoPlayed(_currentVideoIdx);
-            _currentVideoIdx = null;
-            _currentVideoLang = null;
-            window._expectedVideoId = null;
-            window._lastVideoEndedAt = Date.now();
-            try { _hideDestinationVideoOverlay(); } catch(e) {}
-          }
-          // 2 = PAUSED. If the user (or the player itself) paused, we want
-          // to know — but NEVER kill playback just because of a pause.
-          // 1 = PLAYING — see below.
-          if (ev.data === 1) {
-            try { _ytPlayer.mute(); } catch(e) {}
-            // Note: we used to have an "auto-advance detected" check here that
-            // compared the playing video ID to _expectedVideoId. That fired
-            // false positives ~2s into every video and killed playback. The
-            // real auto-advance protection is in the ENDED handler below,
-            // which calls stopVideo() and clearVideo() before YouTube can
-            // load the next playlist entry.
-          }
-        },
-        onError: function(ev) {
-          // 2 = invalid videoId, 5 = HTML5 player error, 100 = video not found,
-          // 101/150 = embedding disallowed by uploader
-          console.warn('[AC-VIDEO] player error code:', ev.data, '— restoring overlay');
-          try { _hideDestinationVideoOverlay(); } catch(e) {}
-        }
-      }
-    });
-    return _ytPlayer;
-  });
-}
-
-// Lazy playlist harvest using a separate hidden player — keeps the FR/EN
-// playlist video IDs available for the secondary findVideoForDestination
-// lookup path without ever touching the primary player's playback state.
-var _harvestPlayer = null;
-var _harvestStage = null;
-
-// Harvest titles by briefly cueing each playlist item. This is the only
-// reliable way without an API key. Runs asynchronously; titles populate
-// over ~1 second. findVideoForDestination() gracefully returns -1 until
-// the title it's looking for has been populated.
-function _harvestPlaylistTitles(lang) {
-  var items = _ytPlaylistItemsByLang[lang] || [];
-  if (!items.length) return;
-  var pendingCount = items.filter(function(it){ return !it.title; }).length;
-  if (!pendingCount) return;
-  var resolved = 0;
-  items.forEach(function(item) {
-    if (item.title) return;
-    var url = 'https://www.youtube.com/oembed?url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + item.videoId) + '&format=json';
-    fetch(url).then(function(r){ return r.ok ? r.json() : null; })
-      .then(function(j){
-        if (j && j.title) item.title = j.title;
-        resolved++;
-        if (resolved >= pendingCount) {
-          console.log('[AC-VIDEO] all', lang.toUpperCase(), 'titles harvested:');
-          items.forEach(function(it, i) { console.log('  ', i, it.videoId, '→', it.title || '(failed)'); });
-        }
-      })
-      .catch(function(){
-        resolved++;
-        if (resolved >= pendingCount) {
-          console.log('[AC-VIDEO] all', lang.toUpperCase(), 'titles harvested (some failed):');
-          items.forEach(function(it, i) { console.log('  ', i, it.videoId, '→', it.title || '(failed)'); });
-        }
-      });
-  });
-}
-
-// ── DESTINATION VIDEO PLAYBACK (welcome area) ────────────────────────
-// Instead of injecting into the ad carousel, the video plays over the
-// left welcome/photo area of the gate screen — the same place that shows
-// "Welcome to <City>" and the rotating airline/city backgrounds.
-// When the video ends, the welcome area restores to its normal state.
-// A separate timer triggers playback every 5 minutes.
-
-var _destVideoInterval = null;
-var _videoPlayTimeoutSafety = null;
-
-// Hide the "Welcome to City" text + position an overlay label over the slot.
-function _showDestinationVideoOverlay(slot, cityStr) {
-  var wt = document.getElementById('gateWelcomeText');
-  if (wt && wt.style.display !== 'none') {
-    wt.dataset.prevDisplay = wt.style.display || 'flex';
-    wt.style.display = 'none';
-    wt.dataset.hiddenByVideo = '1';
-  }
-  // Also hide the bottom message zone so it doesn't overlay the video.
-  // (Message zone and video share z-index 5 and the same welcome panel.)
-  var mz = document.getElementById('gateMessageZone');
-  if (mz && mz.style.display !== 'none') {
-    mz.dataset.prevDisplay = mz.style.display || 'flex';
-    mz.style.display = 'none';
-    mz.dataset.hiddenByVideo = '1';
-  }
-  _positionVideoHostOver(slot);
-  // (Floating "DESTINATION · City" label intentionally removed — it could
-  // get stranded as a fixed-position DOM element when video playback was
-  // interrupted, leaving stale text on screen across airline/flight changes.
-  // The new themed UI conveys destination context through the layout itself,
-  // no extra label needed.)
-  var staleLbl = document.getElementById('acVideoLabel');
-  if (staleLbl) { try { staleLbl.remove(); } catch(e) { staleLbl.style.display = 'none'; } }
-}
-
-// Restore the welcome area to its normal state.
-function _hideDestinationVideoOverlay() {
-  // Always stamp end time so the 5-min cooldown applies whether the video
-  // ended naturally, was forced off by safety timeout, or hit an error.
-  console.log('[VIDEO] hide overlay — stack:', new Error().stack ? new Error().stack.split('\n').slice(1, 4).join(' | ') : '(no stack)');
-  window._lastVideoEndedAt = Date.now();
-  stopDestinationVideo();
-  // Also hide native <video> element if a file upload was playing
-  try { _hideNativeVideo(); } catch (e) {}
-  // Also hide library image if one was showing
-  try { _hideLibraryImage(); } catch (e) {}
-  var wt = document.getElementById('gateWelcomeText');
-  if (wt && wt.dataset.hiddenByVideo === '1') {
-    wt.style.display = wt.dataset.prevDisplay || 'flex';
-    delete wt.dataset.hiddenByVideo;
-    delete wt.dataset.prevDisplay;
-  }
-  // Restore the message zone if we hid it for the video.
-  var mz = document.getElementById('gateMessageZone');
-  if (mz && mz.dataset.hiddenByVideo === '1') {
-    mz.style.display = mz.dataset.prevDisplay || 'flex';
-    delete mz.dataset.hiddenByVideo;
-    delete mz.dataset.prevDisplay;
-  }
-  var lbl = document.getElementById('acVideoLabel');
-  if (lbl) lbl.style.display = 'none';
-  if (_videoPlayTimeoutSafety) { clearTimeout(_videoPlayTimeoutSafety); _videoPlayTimeoutSafety = null; }
-}
-
-// Try to play the current gate's destination video in the welcome area.
-// Returns true if playback triggered, false otherwise (no match, cooldown,
-// wrong airline, titles still loading, etc.).
-function tryPlayDestinationVideo() {
-  // Hard guard: if a video is currently playing, never start another one.
-  if (_currentVideoIdx !== null && _currentVideoIdx !== undefined) {
-    console.log('[VIDEO] already playing (' + _currentVideoIdx + '), skipping');
-    return false;
-  }
-  // Cooldown — let other content show between videos.
-  var COOLDOWN_MS = 5 * 60 * 1000;
-  if (window._lastVideoEndedAt && (Date.now() - window._lastVideoEndedAt) < COOLDOWN_MS) {
-    var secsLeft = Math.round((COOLDOWN_MS - (Date.now() - window._lastVideoEndedAt)) / 1000);
-    console.log('[VIDEO] cooldown — ' + secsLeft + 's remaining');
-    return false;
-  }
-
-  var code = (window._gateCurrentAirline || '').toUpperCase();
-  var cf = window._gateCurrentFlight;
-  var destIata = (cf && cf._locIata || '').toUpperCase();
-  if (!destIata) return false;
-
-  var slot = document.getElementById('gatePhotoBg');
-  if (!slot) return false;
-
-  // ── Build the candidate pool from FIDS_MEDIA admin assignments ──
-  // The library has 3 kinds of items: YouTube single videos, YouTube
-  // playlists, and uploaded MP4/WebM files. We pick one item to play
-  // based on the airline's mode (rotate vs single). Recently-played
-  // ITEM IDS (not video IDs) are tracked so the same item doesn't
-  // play back-to-back.
-  if (!window._recentVideoIds) window._recentVideoIds = [];
-  function _wasRecent(id) { return window._recentVideoIds.indexOf(id) !== -1; }
-  function _markRecent(id) {
-    window._recentVideoIds.unshift(id);
-    if (window._recentVideoIds.length > 20) window._recentVideoIds.length = 20;
-  }
-
-  var pool = [];
-  try {
-    if (window.FIDS_MEDIA && typeof window.FIDS_MEDIA.getAssignedVideosForAirline === 'function') {
-      // Combine VIDEOS and IMAGES into one pool — both display in the
-      // main gate area. Each entry's mode comes from the airline's
-      // assignment slot, so videos and images can have different modes
-      // (e.g. videos rotate, images single).
-      var assignedVids = window.FIDS_MEDIA.getAssignedVideosForAirline(code) || [];
-      var assignedImgs = window.FIDS_MEDIA.getAssignedImagesForAirline(code) || [];
-      function _applyMode(arr) {
-        if (!arr.length) return [];
-        var mode = arr[0].mode || 'rotate';
-        if (mode === 'single') {
-          var primaryId = arr[0].primaryId;
-          var primary = arr.find(function(x) { return x.item.id === primaryId; });
-          return primary ? [primary] : [arr[0]];
-        }
-        var filtered = arr.filter(function(x) { return !_wasRecent(x.item.id); });
-        if (!filtered.length) filtered = arr;
-        return filtered;
-      }
-      pool = _applyMode(assignedVids).concat(_applyMode(assignedImgs));
-    }
-  } catch (e) {
-    console.warn('[VIDEO] error reading FIDS_MEDIA:', e);
-  }
-
-  if (!pool.length) {
-    console.log('[VIDEO] no assigned media for', code);
-    return false;
-  }
-
-  var destCity = (typeof CITY !== 'undefined' && CITY[destIata]) || (typeof _placeName === 'function' && _placeName(destIata, 'en')) || (cf.dest || destIata);
-  // the board's shared casing (tc), as the rows: 'Îles-de-la-Madeleine'
-  try { destCity = tc(destCity); } catch(e){}
-
-  // Pick a random item from the combined pool
-  var pickedEntry = pool[Math.floor(Math.random() * pool.length)];
-  var item = pickedEntry.item;
-  _markRecent(item.id);
-  var typeLabel = item.type === 'image'
-    ? 'image'
-    : (item.source + '/' + (item.ytType || 'upload'));
-  console.log('[VIDEO] Playing for', code, '→', destIata, ':', item.label || '(no label)', '(' + typeLabel + ')');
-  _showDestinationVideoOverlay(slot, destCity);
-
-  // Route to the right playback function based on item kind
-  if (item.type === 'image' && item.url) {
-    playLibraryImage(slot, item);
-  } else if (item.source === 'youtube' && item.ytType === 'playlist') {
-    playYouTubePlaylist(slot, item.ytId);
-  } else if (item.source === 'youtube' && item.ytType === 'video') {
-    try { ensureVideoPlayer(); } catch(e) {}
-    playSavedVideo(slot, item.ytId, item.playback || {});
-  } else if (item.source === 'upload' && item.url) {
-    playUploadedVideo(slot, item.url, item.playback || {});
-  } else {
-    console.warn('[VIDEO] unknown item type:', item);
-    _hideDestinationVideoOverlay();
-    return false;
-  }
-
-  if (_videoPlayTimeoutSafety) clearTimeout(_videoPlayTimeoutSafety);
-  _videoPlayTimeoutSafety = setTimeout(function() {
-    console.warn('[VIDEO] safety timeout (8 min) — video stuck? forcing overlay restore');
-    _hideDestinationVideoOverlay();
-  }, 8 * 60 * 1000);
-  return true;
-}
-
-// Play an individual YouTube video by ID (used for user-saved video pool).
-// Uses loadVideoById (single-video mode), which doesn't auto-advance.
-// playback: { loop?: bool } — if loop, replay from start when video ends.
-function playSavedVideo(slot, videoId, playback) {
-  playback = playback || {};
-  window._adDiag = 'yt-vid';
-  return ensureVideoPlayer().then(function() {
-    if (!_ytPlayer || !slot || !videoId) return;
-    // Encode loop in cdKey so onStateChange can detect it
-    var cdKey = (playback.loop ? 'savedLoop:' : 'saved:') + videoId;
-    var slotKey = (slot.id || 'slot') + '|' + cdKey;
-    if (_videoCurrentSlotId === slotKey && _currentVideoIdx === cdKey) return;
-    _videoCurrentSlotId = slotKey;
-
-    _positionVideoHostOver(slot);
-    if (_videoResizeObserver) { try { _videoResizeObserver.disconnect(); } catch(e){} _videoResizeObserver = null; }
-    if (window.ResizeObserver) {
-      _videoResizeObserver = new ResizeObserver(function() { _positionVideoHostOver(slot); });
-      try { _videoResizeObserver.observe(slot); } catch(e){}
-    }
-    if (_videoScrollHandler) { window.removeEventListener('scroll', _videoScrollHandler, true); }
-    _videoScrollHandler = function() { _positionVideoHostOver(slot); };
-    window.addEventListener('scroll', _videoScrollHandler, true);
-
-    _currentVideoIdx = cdKey;
-    _currentVideoLang = null;
-    window._expectedVideoId = videoId;
-    window._loopVideoId = playback.loop ? videoId : null;
-
-    try {
-      _ytPlayer.mute();
-      _ytPlayer.loadVideoById({ videoId: videoId, suggestedQuality: 'default' });
-      setTimeout(function() {
-        try {
-          if (_ytPlayer && _ytPlayer.playVideo && _currentVideoIdx === cdKey) {
-            _ytPlayer.playVideo();
-          }
-        } catch(e) {}
-      }, 400);
-    } catch(e) {
-      console.warn('[VIDEO] saved play failed:', e);
-      _hideDestinationVideoOverlay();
-    }
-  });
-}
-
-// Start the 5-minute scheduler. First attempt ~20s after gate load, then every 5 min.
-function startDestinationVideoScheduler() {
-  if (_destVideoInterval) {
-    console.log('[AC-VIDEO] scheduler already running');
-    return;
-  }
-  console.log('[AC-VIDEO] starting scheduler');
-  // Retry loop for first play — attempt every 3 seconds for 30 seconds
-  // so we don't miss it when airline/destination fields haven't populated
-  // yet on the first tick. Stops as soon as one successfully plays.
-  var _initAttempts = 0;
-  var _initRetry = setInterval(function() {
-    _initAttempts++;
-    var ok = tryPlayDestinationVideo();
-    console.log('[AC-VIDEO] init attempt', _initAttempts, 'result:', ok);
-    if (ok || _initAttempts >= 10) {
-      clearInterval(_initRetry);
-    }
-  }, 3000);
-  _destVideoInterval = setInterval(function() {
-    tryPlayDestinationVideo();
-  }, 60 * 1000);  // check every minute; the 5-min cooldown gates actual playback
-}
-
-function stopDestinationVideoScheduler() {
-  if (_destVideoInterval) { clearInterval(_destVideoInterval); _destVideoInterval = null; }
-  _hideDestinationVideoOverlay();
-}
-
-// Position the iframe overlay to cover the given DOM element's rect.
-// Keeps the iframe parented to its permanent host; just moves the host.
-function _positionVideoHostOver(slot) {
-  var host = document.getElementById('acVideoHost');
-  if (!host) return;
-  var liveSlot = document.getElementById('gatePhotoBg') || slot;
-  if (!liveSlot) return;
-  var r = liveSlot.getBoundingClientRect();
-  if (r.width === 0 || r.height === 0) return; // detached or hidden
-  host.style.left = Math.round(r.left) + 'px';
-  host.style.top = Math.round(r.top) + 'px';
-  host.style.width = Math.round(r.width) + 'px';
-  host.style.height = Math.round(r.height) + 'px';
-  host.style.zIndex = '5';
-  host.style.pointerEvents = 'none';
-  host.style.visibility = 'visible';
-}
-
-function _parkVideoHost() {
-  var host = document.getElementById('acVideoHost');
-  if (!host) return;
-  host.style.left = '-99999px';
-  host.style.top = '-99999px';
-  host.style.visibility = 'hidden';
-}
-
-var _videoResizeObserver = null;
-var _videoScrollHandler = null;
-var _videoCurrentSlotId = null;
-
-// Play a YouTube PLAYLIST. Cues the playlist into the player which then
-// auto-advances through videos. We track playlistId as the cdKey so we
-// don't re-cue the same playlist while it's already playing.
-function playYouTubePlaylist(slot, playlistId) {
-  return ensureVideoPlayer().then(function() {
-    if (!_ytPlayer || !slot || !playlistId) return;
-    var cdKey = 'playlist:' + playlistId;
-    var slotKey = (slot.id || 'slot') + '|' + cdKey;
-    if (_videoCurrentSlotId === slotKey && _currentVideoIdx === cdKey) return;
-    _videoCurrentSlotId = slotKey;
-
-    _positionVideoHostOver(slot);
-    if (_videoResizeObserver) { try { _videoResizeObserver.disconnect(); } catch(e){} _videoResizeObserver = null; }
-    if (window.ResizeObserver) {
-      _videoResizeObserver = new ResizeObserver(function() { _positionVideoHostOver(slot); });
-      try { _videoResizeObserver.observe(slot); } catch(e){}
-    }
-    if (_videoScrollHandler) { window.removeEventListener('scroll', _videoScrollHandler, true); }
-    _videoScrollHandler = function() { _positionVideoHostOver(slot); };
-    window.addEventListener('scroll', _videoScrollHandler, true);
-
-    _currentVideoIdx = cdKey;
-    _currentVideoLang = null;
-    window._expectedVideoId = null;
-
-    try {
-      _ytPlayer.mute();
-      // loadPlaylist starts playback immediately; index 0 = start at first
-      // video. The player will auto-advance through the playlist.
-      _ytPlayer.loadPlaylist({
-        list: playlistId,
-        listType: 'playlist',
-        index: 0,
-        suggestedQuality: 'default'
-      });
-      setTimeout(function() {
-        try {
-          if (_ytPlayer && _ytPlayer.playVideo && _currentVideoIdx === cdKey) {
-            _ytPlayer.playVideo();
-          }
-        } catch(e) {}
-      }, 600);
-    } catch(e) {
-      console.warn('[VIDEO] playlist play failed:', e);
-      _hideDestinationVideoOverlay();
-    }
-  });
-}
-
-// Play an UPLOADED video file (MP4/WebM from R2). Uses a native <video>
-// element instead of the YouTube iframe. The element is positioned over
-// the slot the same way the YT iframe is.
-// playback: { loop?: bool } — if loop, native <video> will replay automatically.
-// ── Branded FRAME behind library media (uploaded ads must sit on the
-// dots-world panel — the light brushed base + grey globe + accent handles —
-// like the aircraft-info background, not on their own baked backgrounds or
-// black). One fixed layer just under the media element; the media renders
-// object-fit:contain with a transparent back so the frame shows through
-// wherever the ad doesn't reach.
-var _mediaFrameEl = null;
-function _ensureMediaFrame() {
-  if (_mediaFrameEl) return _mediaFrameEl;
-  _mediaFrameEl = document.createElement('div');
-  _mediaFrameEl.id = 'fidsMediaFrame';
-  _mediaFrameEl.style.position = 'fixed';
-  // z 5: the gate welcome panel paints its background at z-index 5 — a frame
-  // at 4 sat UNDER it. Equal z + appended to <body>
-  // (later in DOM) puts the frame above the panel, and the media at 6 above
-  // the frame.
-  _mediaFrameEl.style.zIndex = '5';
-  _mediaFrameEl.style.pointerEvents = 'none';
-  _mediaFrameEl.style.overflow = 'hidden';
-  _mediaFrameEl.style.display = 'none';
-  document.body.appendChild(_mediaFrameEl);
-  return _mediaFrameEl;
-}
-function _positionMediaFrame(r, blurUrl) {
-  var f = _ensureMediaFrame();
-  var _bk = String(blurUrl || '') + '|' + (typeof FIDS_BUILD_TAG !== 'undefined' ? FIDS_BUILD_TAG : '');
-  if (f._blurKey !== _bk) {
-    f._blurKey = _bk;
-    f.innerHTML = ((typeof _adBackdropHtml === 'function') ? _adBackdropHtml(_bk) : '')
-      // Tech border around the media box (frame spans the same rect the
-      // media is positioned in, so the helper's inset lines up with it).
-      + ((typeof _adTechFrameHtml === 'function') ? _adTechFrameHtml() : '');
-  }
-  // The frame lives on <body>, outside .g8-wrap — pull the airline accent
-  // across so the handles keep the airline's colour.
-  try {
-    var _gw = document.querySelector('.g8-wrap');
-    var _acc = _gw ? getComputedStyle(_gw).getPropertyValue('--airline-accent') : '';
-    if (_acc) f.style.setProperty('--airline-accent', _acc.trim());
-  } catch (e) {}
-  f.style.left = Math.round(r.left) + 'px';
-  f.style.top = Math.round(r.top) + 'px';
-  f.style.width = Math.round(r.width) + 'px';
-  f.style.height = Math.round(r.height) + 'px';
-  f.style.display = 'block';
-}
-function _hideMediaFrame() { if (_mediaFrameEl) _mediaFrameEl.style.display = 'none'; }
-
 /* Tech-frame fitter: contain-fit media draws smaller than its element box —
    shrink each .ad-tech-frame to the media's ACTUAL drawn rectangle so the
  frame hugs the ad itself, whatever the creative's aspect ratio. */
@@ -64378,8 +63759,6 @@ function _hideMediaFrame() { if (_mediaFrameEl) _mediaFrameEl.style.display = 'n
       var host = f.parentElement;
       if (!host) continue;
       var m = host.querySelector('img.ad-tech-media, video.ad-tech-media');
-      if (!m && typeof _libImgEl !== 'undefined' && _libImgEl && _libImgEl.style.display !== 'none') m = _libImgEl;
-      if (!m && typeof _nativeVideoEl !== 'undefined' && _nativeVideoEl && _nativeVideoEl.style.display !== 'none') m = _nativeVideoEl;
       if (!m) continue;
       var r = _drawnRect(m);
       if (!r) continue;
@@ -64471,333 +63850,6 @@ function _hideMediaFrame() { if (_mediaFrameEl) _mediaFrameEl.style.display = 'n
   }
   _ocEvery(_tick, 300);   // v22852: half the first-paint latency of 600ms
 })();
-
-var _nativeVideoEl = null;
-function playUploadedVideo(slot, videoUrl, playback) {
-  playback = playback || {};
-  if (!slot || !videoUrl) return;
-  window._adDiag = 'lib-vid';
-  var cdKey = 'upload:' + videoUrl;
-  var slotKey = (slot.id || 'slot') + '|' + cdKey;
-  if (_videoCurrentSlotId === slotKey && _currentVideoIdx === cdKey) return;
-  _videoCurrentSlotId = slotKey;
-
-  // Hide YouTube iframe (if it was running) by parking its host off-screen
-  try { _parkVideoHost(); } catch (e) {}
-  if (_ytPlayer) { try { _ytPlayer.stopVideo(); } catch(e) {} }
-
-  // Lazy-create the native video element
-  if (!_nativeVideoEl) {
-    _nativeVideoEl = document.createElement('video');
-    _nativeVideoEl.id = 'fidsNativeVideo';
-    _nativeVideoEl.muted = true;
-    _nativeVideoEl.autoplay = true;
-    _nativeVideoEl.playsInline = true;
-    _nativeVideoEl.controls = false;
-    _nativeVideoEl.style.position = 'fixed';
-    _nativeVideoEl.style.objectFit = 'contain';   /* whole ad visible; the branded frame fills the rest */
-    _nativeVideoEl.style.zIndex = '6';
-    _nativeVideoEl.style.pointerEvents = 'none';
-    _nativeVideoEl.style.background = 'transparent';
-    _nativeVideoEl.style.filter = 'drop-shadow(0 10px 30px rgba(10,20,40,0.28))';
-    _nativeVideoEl.addEventListener('ended', function() {
-      // If loop is set, the native element handles replay itself via .loop
-      // attribute and 'ended' shouldn't fire. This handler only runs on
-      // actual final end (no loop).
-      window._lastVideoEndedAt = Date.now();
-      _currentVideoIdx = null;
-      _currentVideoLang = null;
-      _videoCurrentSlotId = null;
-      _hideDestinationVideoOverlay();
-      _hideNativeVideo();
-    });
-    _nativeVideoEl.addEventListener('error', function() {
-      console.warn('[VIDEO] native video error');
-      _hideDestinationVideoOverlay();
-      _hideNativeVideo();
-    });
-    document.body.appendChild(_nativeVideoEl);
-  }
-  // Apply loop setting (works whether element is new or being reused)
-  _nativeVideoEl.loop = !!playback.loop;
-
-  function _positionNative() {
-    if (!_nativeVideoEl) return;
-    // Anchor to the measured VISIBLE panel region (the raw carousel /
-    // gatePhotoBg boxes can run past the viewport and under the columns).
-    var _vvr = (typeof _adVisibleRect === 'function') ? _adVisibleRect() : null;
-    var liveSlot = document.getElementById('gatePhotoBg') || slot;
-    if (!liveSlot && !_vvr) return;
-    if (_nativeVideoEl.style.display === 'none') return;
-    var r = _vvr || liveSlot.getBoundingClientRect();
-    if (r.width === 0 || r.height === 0) return; // detached element
-    // Full width, tiny vertical breathing room
-    // 
-    var _nvIy = Math.round(r.height * 0.0125);
-    _nativeVideoEl.style.left = Math.round(r.left) + 'px';
-    _nativeVideoEl.style.top = Math.round(r.top + _nvIy) + 'px';
-    _nativeVideoEl.style.width = Math.round(r.width) + 'px';
-    _nativeVideoEl.style.height = Math.round(r.height - 2 * _nvIy) + 'px';
-    _nativeVideoEl.style.display = 'block';
-    try { _positionMediaFrame(r, ''); } catch (e) {}
-  }
-  _positionNative();
-  if (_videoResizeObserver) { try { _videoResizeObserver.disconnect(); } catch(e){} _videoResizeObserver = null; }
-  if (window.ResizeObserver) {
-    _videoResizeObserver = new ResizeObserver(_positionNative);
-    try { _videoResizeObserver.observe(slot); } catch(e){}
-  }
-  if (_videoScrollHandler) { window.removeEventListener('scroll', _videoScrollHandler, true); }
-  _videoScrollHandler = _positionNative;
-  window.addEventListener('scroll', _videoScrollHandler, true);
-
-  _currentVideoIdx = cdKey;
-  _currentVideoLang = null;
-  window._expectedVideoId = null;
-
-  try {
-    _nativeVideoEl.src = videoUrl;
-    _nativeVideoEl.load();
-    var playP = _nativeVideoEl.play();
-    if (playP && typeof playP.catch === 'function') {
-      playP.catch(function(e) {
-        console.warn('[VIDEO] native autoplay blocked:', e.message);
-      });
-    }
-  } catch (e) {
-    console.warn('[VIDEO] native play failed:', e);
-    _hideDestinationVideoOverlay();
-    _hideNativeVideo();
-  }
-}
-
-function _hideNativeVideo() {
-  try { _hideMediaFrame(); } catch (e) {}
-  if (_nativeVideoEl) {
-    try { _nativeVideoEl.pause(); _nativeVideoEl.removeAttribute('src'); _nativeVideoEl.load(); } catch (e) {}
-    _nativeVideoEl.style.display = 'none';
-  }
-  // Disconnect observers so map zooms/layout shifts don't re-show element
-  if (_videoResizeObserver) { try { _videoResizeObserver.disconnect(); } catch(e){} _videoResizeObserver = null; }
-  if (_videoScrollHandler) {
-    window.removeEventListener('scroll', _videoScrollHandler, true);
-    _videoScrollHandler = null;
-  }
-}
-
-// Display a library IMAGE in the main gate area (full-bleed over the slot).
-// Uses a shared <img> element positioned the same way the YT iframe is.
-// Honors item.playback.duration:
-//   '5s' | '10s' | '15s' | '30s' | '60s' — auto-hides after that long
-//   'indefinite' — stays until something else replaces it (no auto-hide)
-var _libImgEl = null;
-var _libImgTimeout = null;
-function playLibraryImage(slot, item) {
-  if (!slot || !item || !item.url) return;
-  window._adDiag = 'lib-img';
-  var cdKey = 'image:' + item.id;
-  var slotKey = (slot.id || 'slot') + '|' + cdKey;
-  if (_videoCurrentSlotId === slotKey && _currentVideoIdx === cdKey) return;
-  _videoCurrentSlotId = slotKey;
-
-  // Stop any existing playback (YT or native video) before showing image
-  try { _parkVideoHost(); } catch (e) {}
-  if (_ytPlayer) { try { _ytPlayer.stopVideo(); } catch (e) {} }
-  try { _hideNativeVideo(); } catch (e) {}
-  if (_libImgTimeout) { clearTimeout(_libImgTimeout); _libImgTimeout = null; }
-
-  // Lazy-create the image element
-  if (!_libImgEl) {
-    _libImgEl = document.createElement('img');
-    _libImgEl.id = 'fidsLibraryImage';
-    _libImgEl.style.position = 'fixed';
-    _libImgEl.style.objectFit = 'contain';   /* whole ad visible; the branded frame fills the rest */
-    _libImgEl.style.zIndex = '6';
-    _libImgEl.style.pointerEvents = 'none';
-    _libImgEl.style.background = 'transparent';
-    _libImgEl.style.filter = 'drop-shadow(0 10px 30px rgba(10,20,40,0.28))';
-    _libImgEl.addEventListener('error', function() {
-      console.warn('[IMAGE] failed to load', item.url);
-      _hideDestinationVideoOverlay();
-      _hideLibraryImage();
-    });
-    document.body.appendChild(_libImgEl);
-  }
-
-  function _positionImg() {
-    if (!_libImgEl) return;
-    // Same visible-region anchoring as _positionNative.
-    var _vir = (typeof _adVisibleRect === 'function') ? _adVisibleRect() : null;
-    var liveSlot = document.getElementById('gatePhotoBg') || slot;
-    if (!liveSlot && !_vir) return;
-    if (_libImgEl.style.display === 'none') return;
-    var r = _vir || liveSlot.getBoundingClientRect();
-    if (r.width === 0 || r.height === 0) return;
-    // Full width, tiny vertical breathing room
-    // 
-    var _liIy = Math.round(r.height * 0.0125);
-    _libImgEl.style.left = Math.round(r.left) + 'px';
-    _libImgEl.style.top = Math.round(r.top + _liIy) + 'px';
-    _libImgEl.style.width = Math.round(r.width) + 'px';
-    _libImgEl.style.height = Math.round(r.height - 2 * _liIy) + 'px';
-    _libImgEl.style.display = 'block';
-    try { _positionMediaFrame(r, item.url); } catch (e) {}
-  }
-  _libImgEl.src = item.url;
-  _positionImg();
-  if (_videoResizeObserver) { try { _videoResizeObserver.disconnect(); } catch(e){} _videoResizeObserver = null; }
-  if (window.ResizeObserver) {
-    _videoResizeObserver = new ResizeObserver(_positionImg);
-    try { _videoResizeObserver.observe(slot); } catch(e){}
-  }
-  if (_videoScrollHandler) { window.removeEventListener('scroll', _videoScrollHandler, true); }
-  _videoScrollHandler = _positionImg;
-  window.addEventListener('scroll', _videoScrollHandler, true);
-
-  _currentVideoIdx = cdKey;
-  _currentVideoLang = null;
-  window._expectedVideoId = null;
-
-  // Schedule auto-hide based on duration (unless indefinite).
-  // Defaults to 10s ONLY when no playback object set at all. Once Edit
-  // has saved a setting, that value should persist.
-  var pb = item.playback || {};
-  var durStr = (typeof pb.duration === 'string' && pb.duration) ? pb.duration : '10s';
-  console.log('[IMAGE] item', item.id, 'playback:', JSON.stringify(pb), '→ duration:', durStr);
-  if (durStr !== 'indefinite') {
-    var ms = 10000;
-    var m = String(durStr).match(/^(\d+)s$/);
-    if (m) ms = parseInt(m[1], 10) * 1000;
-    _libImgTimeout = setTimeout(function() {
-      console.log('[IMAGE] duration', durStr, 'elapsed — hiding');
-      window._lastVideoEndedAt = Date.now();
-      _currentVideoIdx = null;
-      _videoCurrentSlotId = null;
-      _hideDestinationVideoOverlay();
-    }, ms);
-  } else {
-    console.log('[IMAGE] indefinite — staying until gate change');
-  }
-}
-
-function _hideLibraryImage() {
-  try { _hideMediaFrame(); } catch (e) {}
-  if (_libImgTimeout) { clearTimeout(_libImgTimeout); _libImgTimeout = null; }
-  if (_libImgEl) {
-    _libImgEl.style.display = 'none';
-    _libImgEl.removeAttribute('src');
-  }
-  // Disconnect observers so layout shifts don't re-show the hidden image
-  if (_videoResizeObserver) { try { _videoResizeObserver.disconnect(); } catch(e){} _videoResizeObserver = null; }
-  if (_videoScrollHandler) {
-    window.removeEventListener('scroll', _videoScrollHandler, true);
-    _videoScrollHandler = null;
-  }
-}
-
-// Play a specific video. Takes a match object {lang, idx, videoId}.
-// The iframe stays in its permanent host; we reposition the host on top
-// of the slot's on-screen rect.
-function playDestinationVideo(slot, match) {
-  return ensureVideoPlayer().then(function() {
-    if (!_ytPlayer || !slot || !match) return;
-    var cdKey = match.lang + ':' + match.idx;
-    // Debounce: if this exact (slot, cdKey) is already active, skip.
-    var slotKey = (slot.id || 'slot') + '|' + cdKey;
-    if (_videoCurrentSlotId === slotKey && _currentVideoIdx === cdKey) return;
-    _videoCurrentSlotId = slotKey;
-
-    _positionVideoHostOver(slot);
-    if (_videoResizeObserver) { try { _videoResizeObserver.disconnect(); } catch(e){} _videoResizeObserver = null; }
-    if (window.ResizeObserver) {
-      _videoResizeObserver = new ResizeObserver(function() { _positionVideoHostOver(slot); });
-      try { _videoResizeObserver.observe(slot); } catch(e){}
-    }
-    if (_videoScrollHandler) window.removeEventListener('scroll', _videoScrollHandler, true);
-    _videoScrollHandler = function() { _positionVideoHostOver(slot); };
-    window.addEventListener('scroll', _videoScrollHandler, true);
-    window.addEventListener('resize', _videoScrollHandler);
-
-    _currentVideoIdx = cdKey;
-    _currentVideoLang = match.lang;
-    if (!match.videoId) {
-      console.warn('[AC-VIDEO] no videoId in match — abort');
-      _hideDestinationVideoOverlay();
-      return;
-    }
-
-    // Play via loadPlaylist({list, index}) — bypasses error 150 since
-    // the playlist itself is whitelisted for embedding even if individual
-    // videos aren't. The match.idx is the index within the harvested
-    // playlist for match.lang, and match.videoId came from that same
-    // playlist, so the index is always valid.
-    var playlistId = AC_VIDEO_PLAYLISTS[match.lang];
-    var idx = match.idx;
-    if (typeof idx !== 'number' || idx < 0) {
-      console.warn('[AC-VIDEO] invalid idx', idx, '— abort');
-      _hideDestinationVideoOverlay();
-      return;
-    }
-
-    console.log('[AC-VIDEO] loading playlist', playlistId, 'index', idx, 'videoId', match.videoId, 'lang', match.lang);
-    // Mark as played NOW (not at end). This way, even if playback crashes,
-    // is interrupted, or stops mid-way, the next pick won't choose the same
-    // video. The cooldown set keeps a memory of recent picks.
-    if (cdKey) markVideoPlayed(cdKey);
-    // Record expected video ID so onStateChange can detect playlist auto-advance
-    window._expectedVideoId = match.videoId || null;
-    try {
-      _ytPlayer.mute();
-      // loadPlaylist plays via the playlist's whitelisted embed context
-      // — bypasses error 150 on individual videos.
-      _ytPlayer.loadPlaylist({ list: playlistId, listType: 'playlist', index: idx, suggestedQuality: 'default' });
-      // Belt-and-suspenders: explicit playVideo() after a short delay.
-      setTimeout(function() {
-        try {
-          if (_ytPlayer && _ytPlayer.playVideo && _currentVideoIdx === cdKey) {
-            _ytPlayer.playVideo();
-          }
-        } catch(e) {}
-      }, 400);
-    } catch(e) { console.warn('[AC-VIDEO] play failed:', e); _hideDestinationVideoOverlay(); }
-    // Update "last played" so next attempt alternates language.
-    try { localStorage.setItem('fids_last_video_lang', match.lang); } catch(e) {}
-    // v23306 — alternate within the BOARD's pair. This was `(match.lang ===
-    // 'fr') ? 'en' : 'fr'`, so a Miami board flipped between English and
-    // French and never once asked for Spanish — the same destination-over-
-    // board mistake the Accor card had.
-    try {
-      var _vPair = _boardLangPair();
-      _nextVideoLang = _vPair.length > 1
-        ? (_vPair[(_vPair.indexOf(match.lang) + 1) % _vPair.length] || _vPair[0])
-        : (_vPair[0] || 'en');
-    } catch (e) { _nextVideoLang = (match.lang === 'fr') ? 'en' : 'fr'; }
-  });
-}
-
-// Stop the video and park the host off-screen. Safe to call repeatedly —
-// idempotent when no video is active.
-function stopDestinationVideo() {
-  if (!_ytPlayer) return;
-  // Only act if we were actually mounted — avoid postMessage storms.
-  if (_videoCurrentSlotId === null) return;
-  try {
-    // Only call stopVideo if the player function actually exists — during
-    // destruction / reinit the YT.Player methods can be missing even though
-    // the outer object is truthy.
-    if (typeof _ytPlayer.stopVideo === 'function') _ytPlayer.stopVideo();
-  } catch(e) {}
-  if (_currentVideoIdx !== null) markVideoPlayed(_currentVideoIdx);
-  _currentVideoIdx = null;
-  _videoCurrentSlotId = null;
-  if (_videoResizeObserver) { try { _videoResizeObserver.disconnect(); } catch(e){} _videoResizeObserver = null; }
-  if (_videoScrollHandler) {
-    window.removeEventListener('scroll', _videoScrollHandler, true);
-    window.removeEventListener('resize', _videoScrollHandler);
-    _videoScrollHandler = null;
-  }
-  _parkVideoHost();
-}
 
 // Airline-personalized + destination-aware content cards
 // Uses logokit.com/brands CDN for brand imagery
@@ -66581,10 +65633,10 @@ function _legForNow(cf, fallback, has) {
 function getGateAds() {
   var code = (window._gateCurrentAirline || '').toUpperCase();
   var airlineRaw = GATE_ADS_BY_AIRLINE[code] || [];
-  // ── Note: admin-uploaded images NO LONGER inject into the ad carousel.
-  // Per user spec (v111), assigned images now display in the main gate
-  // area (same spot as videos) via playLibraryImage(). The legacy paths
-  // that injected admin images here have been removed.
+  // ── The library ads of an airline (its pictures and videos) are not added
+  // here: _buildGateAdSlideList puts them in the deck from the airline lists
+  // (v24225). The old 5-minute break that played them over the gate photo
+  // is gone (v24241).
   // Translate airline ad copy to current locale. Spread original ad to keep
   // bg/bgImage/adLayout/video/etc. intact; only override headline+sub when
   // they exist (some ads are video-only and have neither).
@@ -69551,14 +68603,29 @@ function renderGateAd(index) {
     // (data-gad-end, _gateAdWatchEnd); loop on, or unset: it replays
     var _loops = fidsAdLoops(item);
     var _endAttr = _loops ? '' : ' data-gad-end="' + (item.ytType === 'playlist' ? 'list' : '1') + '"';
+    // v24240 — every video of the deck is watched (data-gad-video,
+    // _gateAdWatchEnd) so its turn ends at the end of a play, never in the
+    // middle (_gateAdVideoHoldMs); a playlist turn starts at the place this
+    // screen reached in the list (data-gad-at, _gateAdListTurnAt), out of sight
+    // until its player is there
+    var _watchAttr = '', _listAt = null;
+    if (item.type === 'video') {
+      _watchAttr = ' data-gad-video="1"';
+      if (item.source === 'youtube' && item.ytType === 'playlist' && _gateAdListId(item)) {
+        _listAt = _gateAdListTurnAt(item, slot);
+        _watchAttr += ' data-gad-list="' + _gateAdListId(item) + '" data-gad-at="' + _listAt + '"';
+      }
+    }
     if (item.type === 'video' && item.source === 'youtube') {
       // YouTube embed — muted, no controls; a video or a whole playlist
       // (videoseries), looped or played once (fidsAdYouTubeSrc)
       var _ytSrc = '';
       try { _ytSrc = fidsAdYouTubeSrc(item, location.origin); } catch (eYt) { _ytSrc = ''; }
       if (_ytSrc) {
-        customHtml = '<iframe src="' + _ytSrc + '"' + _endAttr
-          + ' style="position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;"'
+        // v24240 — and the deck hears it, looping or not (_gateAdListenSrc)
+        _ytSrc = _gateAdListenSrc(_ytSrc, location.origin);
+        customHtml = '<iframe src="' + _ytSrc + '"' + _endAttr + _watchAttr
+          + ' style="position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;' + (_listAt > 0 ? 'opacity:0;' : '') + '"'
           + ' allow="autoplay; encrypted-media" allowfullscreen></iframe>';
       }
     } else if (item.type === 'video' && item.url) {
@@ -69577,11 +68644,11 @@ function renderGateAd(index) {
           ? 'position:absolute;left:' + Math.round(_vv.left - _vv.elLeft) + 'px;top:' + Math.round(_vv.top - _vv.elTop) + 'px;width:' + Math.round(_vv.width) + 'px;height:' + Math.round(_vv.height) + 'px;overflow:hidden;'
           : 'position:absolute;inset:0;overflow:hidden;';
         customHtml = '<div style="' + _wrapStyle + '">' + _adBackdropHtml('')
-          + '<video src="' + item.url + '" autoplay muted' + (_loops ? ' loop' : '') + ' playsinline' + _endAttr
+          + '<video src="' + item.url + '" autoplay muted' + (_loops ? ' loop' : '') + ' playsinline' + _endAttr + _watchAttr
           + ' class="ad-tech-media" style="z-index:1;position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;object-position:' + posStr + ';filter:drop-shadow(0 14px 40px rgba(5,10,20,0.45));"></video>' + _adTechFrameHtml()
           + '</div>';
       } else {
-        customHtml = '<video src="' + item.url + '" autoplay muted' + (_loops ? ' loop' : '') + ' playsinline' + _endAttr
+        customHtml = '<video src="' + item.url + '" autoplay muted' + (_loops ? ' loop' : '') + ' playsinline' + _endAttr + _watchAttr
           + ' style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:' + posStr + ';transform:scale(' + zoom + ');"></video>';
       }
     } else if (item.type === 'image' && item.url) {
@@ -69610,6 +68677,10 @@ function renderGateAd(index) {
     // v24225 — a video played once starts again on its next turn, even where it
     // is the only slide: each turn of the deck (_gateAdTurnSeq) is a new paint
     if (!_loops && item.type === 'video') customKey += '|t' + (window._gateAdTurnSeq || 0);
+    // v24240 — and a looping one too: its turn now ends at the end of a play,
+    // and the next turn starts a new one (a playlist at its next video)
+    if (_loops && item.type === 'video') customKey += '|t' + (window._gateAdTurnSeq || 0);
+    if (_listAt !== null) customKey += '|at' + _listAt;
     // `|| !el.firstChild` — same hazard as the standard path below: a matching
     // memo on an EMPTIED element would skip the paint and leave the slot blank.
     if (el._lastKey !== customKey || !el.firstChild) {
@@ -70736,8 +69807,9 @@ try {
 // playing (mode) and a main ad (primaryId, the star), and each library item
 // has a time on screen (playback.duration) and a loop switch (playback.loop).
 // The only code that read any of it was the destination video break, dead
-// since v23168 (15 Aug 2026). The deck below played every ad of both lists in
-// list order, 22 s each, looping, and took a playlist id for a video id.
+// since v23168 (15 Aug 2026) and removed in v24241. The deck below played
+// every ad of both lists in list order, 22 s each, looping, and took a
+// playlist id for a video id.
 //
 // What each choice means now:
 //   One ad only (mode single): the list puts its main ad in the deck, alone,
@@ -70831,11 +69903,22 @@ function _gateAdEnded(node) {
 // An uploaded video says so itself (ended). A YouTube frame says so through
 // its player messages once asked to (enablejsapi, the listening message):
 // state 0 is the end, and for a playlist only at its last video.
+// v24240 — every video of the deck is watched now (data-gad-video), looping
+// or not: when its time is up the deck holds the turn to the end of the play
+// under way (_gateAdVideoHoldMs), so it has to know where that play is. An
+// uploaded video tells its progress (timeupdate). A frame that loads again
+// (a board rebuild in a browser without moveBefore) starts its account
+// afresh, and is shown once its player is at the video and the second the
+// turn wants (_gateAdYouTubeMessage), or after FIDS_AD_REVEAL_MS whatever it says.
 function _gateAdWatchEnd(el) {
-  var n = el && el.querySelector ? el.querySelector('[data-gad-end]') : null;
+  var n = el && el.querySelector ? el.querySelector('[data-gad-video], [data-gad-end]') : null;
   if (!n) return;
+  n._gadPaintAt = Date.now();
   if (n.tagName === 'VIDEO') {
     n.addEventListener('ended', function () { _gateAdEnded(n); });
+    n.addEventListener('timeupdate', function () {
+      if (n.currentTime !== n._gadLastT) { n._gadLastT = n.currentTime; n._gadProgAt = Date.now(); }
+    });
     return;
   }
   if (n.tagName !== 'IFRAME') return;
@@ -70848,29 +69931,134 @@ function _gateAdWatchEnd(el) {
       // only to the player the frame was given (its own address), never to anything else
       w.postMessage(JSON.stringify({ event: 'listening', id: 'gad', channel: 'widget' }), to);
       w.postMessage(JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onStateChange'], id: 'gad', channel: 'widget' }), to);
+      w.postMessage(JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onError'], id: 'gad', channel: 'widget' }), to);
     } catch (e) {}
   };
-  n.addEventListener('load', function () { ask(); setTimeout(ask, 1500); setTimeout(ask, 4000); });
+  n.addEventListener('load', function () {
+    // a new player: what the last one said no longer holds
+    n._gadListAt = undefined; n._gadTime = undefined; n._gadTimeAt = 0;
+    n._gadState = undefined; n._gadStateAt = 0; n._gadAligned = false; n._gadAskedAt = 0; n._gadAsks = 0;
+    n._gadDur0 = 0; n._gadLive = false;
+    ask(); setTimeout(ask, 1500); setTimeout(ask, 4000);
+    setTimeout(function () { _gateAdShowFrame(n); }, FIDS_AD_REVEAL_MS);
+  });
 }
+// v24240 — WHAT THE PLAYER SAYS, AND WHAT THE DECK DOES WITH IT.
+// Where the player is (the video of its playlist, the second, how long the
+// video runs, its state) is kept on the frame. A playlist turn starts at the
+// place this screen reached (data-gad-at, fidsAdListPlace): a player that
+// opens at another video is asked to go there (playVideoAt, counted from 0)
+// and is kept out of sight until it does. Each video that begins moves the
+// place on (fidsAdListSeen), so the next turn starts at the video after it.
+// The end of a play (state 0, the playlist going on to another video, or the
+// same video starting over) ends the turn when the time of the turn is up
+// (_gadHold, set by _gateAdVideoHoldMs); before that, a looping video goes
+// on, and one played once ends it (for a playlist at its last video), as
+// in v24225. A player that fails ends the turn at once.
 function _gateAdYouTubeMessage(e) {
   try {
     if (!/^https:\/\/www\.youtube(-nocookie)?\.com$/.test(String(e.origin || ''))) return;
     var d = e.data;
     if (typeof d === 'string') { try { d = JSON.parse(d); } catch (x) { return; } }
     if (!d || typeof d !== 'object') return;
-    var frames = document.querySelectorAll('iframe[data-gad-end]'), f = null;
+    var frames = document.querySelectorAll('iframe[data-gad-video], iframe[data-gad-end]'), f = null;
     for (var i = 0; i < frames.length; i++) { if (frames[i].contentWindow === e.source) { f = frames[i]; break; } }
     if (!f) return;
-    var info = d.info, state = null;
+    // never the copy dissolving away: moved under the cover it loads again, from its start
+    if (f.closest && f.closest('[data-ad-fading]')) return;
+    // its turn is over: the video the player goes on to is not seen, the place stays
+    if (f._gadDone) return;
+    var now = Date.now(), info = d.info, state = null, failed = false, idxNew = false;
+    var wasOn = !!f._gadAligned, wasAt = f._gadListAt, wasT = f._gadTime;
     if (d.event === 'onStateChange' && typeof info === 'number') state = info;
+    else if (d.event === 'onError') failed = true;
     else if ((d.event === 'infoDelivery' || d.event === 'initialDelivery') && info && typeof info === 'object') {
       if (Array.isArray(info.playlist)) f._gadListN = info.playlist.length;
-      if (typeof info.playlistIndex === 'number') f._gadListAt = info.playlistIndex;
       if (typeof info.playerState === 'number') state = info.playerState;
+      if (typeof info.playlistIndex === 'number') {
+        // -1 is a single video, not a playlist: no place in a list to keep or to move to
+        var idx = info.playlistIndex >= 0 ? info.playlistIndex : undefined;
+        if (idx !== f._gadListAt) {
+          // another video: the length, the second and the state heard were of
+          // the one before. A player can tell the index of its next video
+          // while the last state it told is still playing (before the end of
+          // the one before): the new video begins on its own state 1, or when
+          // its second is seen moving on (below), never on that old state
+          idxNew = true;
+          if (!(info.duration > 0)) f._gadDur = 0;
+          if (typeof info.currentTime !== 'number') f._gadTime = undefined;
+          if (state === null) f._gadState = undefined;
+          f._gadDur0 = 0; f._gadLive = false;
+        }
+        f._gadListAt = idx;
+      }
+      // a live stream has no end to wait for. YouTube says so (videoData.isLive),
+      // and its length is the time since the stream began, growing as it runs
+      if (info.videoData && typeof info.videoData === 'object' && info.videoData.isLive === true) f._gadLive = true;
+      if (typeof info.duration === 'number' && info.duration > 0) {
+        if (!idxNew && f._gadDur0 > 0 && info.duration > f._gadDur0 + 1.5) f._gadLive = true;
+        if (!(f._gadDur0 > 0)) f._gadDur0 = info.duration;
+        f._gadDur = info.duration;
+      }
+      if (typeof info.currentTime === 'number') {
+        // its second moving on at the same video: it plays, when no state has
+        // been heard for this video (a player tells only what changed)
+        if (state === null && f._gadState === undefined && !idxNew && typeof f._gadTime === 'number' && info.currentTime > f._gadTime) state = 1;
+        f._gadTime = info.currentTime; f._gadTimeAt = now;
+      }
     }
+    if (state !== null) { f._gadState = state; f._gadStateAt = now; }
+    var n = f._gadListN || 0, at = f._gadListAt;
+    var want = parseInt(f.getAttribute('data-gad-at'), 10);
+    if (!(want >= 0)) want = 0;
+    if (n > 0) want = want % n;
+    var tell = function (func, args) {
+      try { f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: func, args: args, id: 'gad', channel: 'widget' }), new URL(f.src).origin); } catch (x) {}
+    };
+    if (!wasOn) {
+      var _lid = f.getAttribute('data-gad-list');
+      if (_lid && typeof at === 'number' && at !== want && (f._gadAsks || 0) < 4) {
+        // a playlist at another video than the one this turn starts at: asked
+        // to go there, again every 3 s while it has not (the second time as
+        // the destination player above did it, loadPlaylist with the index,
+        // and a looping list told to loop again, as a new list may not);
+        // nothing it says meanwhile ends a turn. After four asks it is taken
+        // where it is. A single video is never asked: it has no list to move in.
+        if (!(f._gadAskedAt && now - f._gadAskedAt < 3000)) {
+          f._gadAskedAt = now;
+          f._gadAsks = (f._gadAsks || 0) + 1;
+          if (f._gadAsks % 2 === 0) {
+            tell('loadPlaylist', [{ list: _lid, listType: 'playlist', index: want }]);
+            if (!f.getAttribute('data-gad-end')) tell('setLoop', [true]);
+          } else tell('playVideoAt', [want]);
+        }
+        return;
+      }
+      // a playlist turn that starts further on waits to hear which video is up
+      var needAt = !!f.getAttribute('data-gad-list') && want > 0;
+      if (typeof at === 'number' || ((state === 1 || failed) && !needAt)) {
+        f._gadAligned = true;
+        // a second heard before the move was of another video
+        if (!(info && typeof info === 'object' && typeof info.currentTime === 'number')) f._gadTime = undefined;
+        // a frame loaded again by a board rebuild goes back to the second it was at
+        if (f._gadFrom > 1) { tell('seekTo', [f._gadFrom, true]); f._gadFrom = 0; }
+        if (f.style && f.style.opacity === '0') f.style.opacity = '';
+      }
+    }
+    if (!f._gadAligned) return;
+    var list = f.getAttribute('data-gad-list');
+    var moved = wasOn && typeof wasAt === 'number' && typeof at === 'number' && at !== wasAt;
+    var back = wasOn && !moved && typeof wasT === 'number' && typeof f._gadTime === 'number' && f._gadTime + 1.5 < wasT;
+    // held to the end of the play under way: that end takes the turn, before
+    // anything is counted, so the video the player goes on to (its index and
+    // its state may come in one message) stays the place of the next turn
+    if (f._gadHold && !failed && (state === 0 || moved || back)) { _gateAdEnded(f); return; }
+    if (list && typeof at === 'number' && (f._gadState === 1 || failed) && typeof fidsAdListSeen === 'function') fidsAdListSeen(list, at, n);
+    if (failed) { _gateAdEnded(f); return; }
     if (state !== 0) return;
-    if (f.getAttribute('data-gad-end') === 'list' && !(f._gadListN > 0 && f._gadListAt >= f._gadListN - 1)) return;
-    _gateAdEnded(f);
+    var once = f.getAttribute('data-gad-end');
+    if (once === 'list' && !(f._gadListN > 0 && f._gadListAt >= f._gadListN - 1)) return;
+    if (once) _gateAdEnded(f);
   } catch (err) {}
 }
 try { if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('message', _gateAdYouTubeMessage); } catch (e) {}
@@ -70885,6 +70073,254 @@ function _gateAdRetime(slot, slide) {
 function _gateAdOwnMs(slide) {
   if (!slide || slide.type !== 'custom') return 0;
   return fidsAdSeconds(slide.item) * 1000;
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// v24240 — A PLAYLIST GOES ON FROM TURN TO TURN, AND NO VIDEO IS CUT.
+//
+// Seen on the Air Canada gates at Moncton on 18 Dec 2026, with the two
+// Air Canada destination playlists (English and French, YouTube, loop not
+// set, no time on screen): each turn of a playlist showed its first video
+// again, and cut it, or the one after it, part way. Three causes:
+//   1. Each turn painted a new frame of the playlist (videoseries), and a new
+//      frame starts at the first video: nothing kept the place in the list.
+//   2. The turn of a video was the 22 s of any slide, and the deck cut what
+//      was playing at 22 s. A clip of 16 s was followed by 6 s of the next.
+//   3. A board rebuild (the gate is drawn again when its flight data changes)
+//      takes the ad panel out of the page and puts it back. A video file
+//      plays on through that, but a frame loads again, from its start.
+// What the deck does now:
+//   - Pictures: their time on screen, 22 s when none is set, as before.
+//   - A video is never cut. When the time of its turn is up (its time on
+//     screen, 22 s when none is set), the play under way plays to its end
+//     and the turn ends there (_gateAdVideoHoldMs). Before that, loop on (or
+//     not set) plays it again, and for a playlist goes on to its next video;
+//     loop off ends the turn at the end of the video (for a playlist at the
+//     end of its last video), as in v24225.
+//   - A playlist starts each turn at the video after the last one that began
+//     on this screen, in the order of the list, and at the first again after
+//     the last (fidsAdListPlace). The place is kept per airport, gate and
+//     playlist in this browser (localStorage), so a reload goes on from it.
+//   - The most a video is held past its time: FIDS_AD_VIDEO_CAP_MS, 10 min
+//     (the longest time on screen the menu offers). Only a film reaches it;
+//     the playlist then starts its next turn further on. A live stream has
+//     no end to wait for (YouTube says isLive, or its length grows as it
+//     runs): it is timed as before.
+//   - A single YouTube video (not a playlist) is never asked to move: its
+//     player says it is at no place in a list (-1).
+//   - A player that never speaks (blocked messages) is timed as before: its
+//     time on screen, or 22 s. One that fails ends its turn at once.
+//   - A board rebuild keeps the frame playing (moveBefore, where the browser
+//     has it); without it the frame loads again at the video and second it
+//     was at (_gateAdKeepVideo).
+// One ad only (v24225) is unchanged: the main ad alone in the deck. When that
+// ad is a playlist, each of its turns plays its next video.
+// Nothing here asks any server: the place is kept in this browser.
+// ════════════════════════════════════════════════════════════════════════
+var FIDS_AD_VIDEO_CAP_MS = 600000;
+var FIDS_AD_END_GRACE_MS = 8000;
+var FIDS_AD_STALL_MS = 20000;
+var FIDS_AD_REVEAL_MS = 6000;
+var FIDS_AD_LIST_STORE = 'fids_ad_list_at';
+var _gadListBook = null;
+var _gadListMemOnly = false;
+
+/** The playlist id of a library item, as the embed takes it. */
+function _gateAdListId(item) {
+  return String((item && item.ytId) || '').replace(/[^A-Za-z0-9_-]/g, '');
+}
+/**
+ * Where the screens of this browser are in their playlists, read from it each
+ * time: the boards of one browser (rotate.html keeps three) share the book and
+ * each writes only its own places, so none puts back an old copy of another.
+ * Kept in this page alone when the browser keeps nothing (storage off or full).
+ */
+function _gateAdListBookNow() {
+  if (!_gadListMemOnly) {
+    var raw = null;
+    try { raw = localStorage.getItem(FIDS_AD_LIST_STORE); } catch (e) { _gadListMemOnly = true; }
+    if (!_gadListMemOnly) {
+      var o = null;
+      try { o = JSON.parse(raw || 'null'); } catch (e) { o = null; }
+      _gadListBook = (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
+    }
+  }
+  if (!_gadListBook) _gadListBook = {};
+  return _gadListBook;
+}
+/** One place per airport, gate and playlist: two gates in one browser keep their own. */
+function _gateAdListKey(listId) {
+  var ap = '', gate = '';
+  try { ap = String(window._gateIata || ''); } catch (e) {}
+  try { gate = String(typeof subScreenVal !== 'undefined' ? subScreenVal : ''); } catch (e) {}
+  return ap + '-' + gate + '|' + listId;
+}
+/** The video (counted from 0) the next turn of a playlist starts at. */
+function fidsAdListPlace(listId) {
+  var b = _gateAdListBookNow()[_gateAdListKey(listId)];
+  var at = (b && typeof b.at === 'number' && b.at >= 0) ? Math.floor(b.at) : 0;
+  if (b && b.n > 0) at = at % b.n;
+  return at;
+}
+/** A video of a playlist began: the next turn starts at the one after it. */
+function fidsAdListSeen(listId, index, n) {
+  if (!listId || typeof index !== 'number' || !(index >= 0)) return false;
+  var book = _gateAdListBookNow(), key = _gateAdListKey(listId);
+  var next = index + 1, size = (n > 0) ? n : 0;
+  if (size) next = next % size;
+  var cur = book[key];
+  if (cur && cur.at === next && cur.n === size) return false;
+  book[key] = { at: next, n: size, t: Date.now() };
+  // at most 40 places: the ones least recently moved go first
+  var keys = Object.keys(book);
+  if (keys.length > 40) {
+    keys.sort(function (a, b) { return ((book[a] && book[a].t) || 0) - ((book[b] && book[b].t) || 0); });
+    for (var i = 0; i < keys.length - 40; i++) delete book[keys[i]];
+  }
+  if (!_gadListMemOnly) { try { localStorage.setItem(FIDS_AD_LIST_STORE, JSON.stringify(book)); } catch (e) { _gadListMemOnly = true; } }
+  return true;
+}
+/**
+ * The video a playlist slide starts at in this turn: read from the place
+ * once per turn and slot, so a repaint inside the turn (the ready events, a
+ * refill) asks for the same video and paints nothing new.
+ */
+function _gateAdListTurnAt(item, slot) {
+  var seq = 0;
+  try { seq = window._gateAdTurnSeq || 0; } catch (e) {}
+  var m = null;
+  try { m = window._gadListPick; } catch (e) {}
+  if (m && m.seq === seq && m.slot === slot && m.id === item.id) return m.at;
+  var at = fidsAdListPlace(_gateAdListId(item));
+  try { window._gadListPick = { seq: seq, slot: slot, id: item.id, at: at }; } catch (e) {}
+  return at;
+}
+/** The deck hears every YouTube frame: the listening part of the address, once. */
+function _gateAdListenSrc(src, origin) {
+  if (!src || /[?&]enablejsapi=1/.test(src)) return src;
+  return src + '&enablejsapi=1' + (origin ? '&origin=' + encodeURIComponent(origin) : '');
+}
+/** A frame kept out of sight while its player moves to the right video. */
+function _gateAdShowFrame(f) {
+  try { if (f && f.style && f.style.opacity === '0') f.style.opacity = ''; } catch (e) {}
+}
+/** The video of the slide up, if the deck watches one (never the copy dissolving away). */
+function _gateAdVideoUp() {
+  var el = document.getElementById('gateAdCurrentCarousel') || document.getElementById('gateAdCarousel');
+  var n = el && el.querySelector ? el.querySelector('[data-gad-video]') : null;
+  if (!n || !n.isConnected) return null;
+  if (n.closest && n.closest('[data-ad-fading]')) return null;
+  return n;
+}
+/**
+ * The time of the turn is up. A video in the middle of a play holds the turn
+ * to the end of that play: how long to wait, or 0 to take the turn now (no
+ * video up, it has ended, it never said it plays, it stopped moving, it has
+ * no length or is a live stream (_gadLive), or it has been held
+ * FIDS_AD_VIDEO_CAP_MS already). An uploaded video is told to
+ * stop looping, so its end comes; a YouTube player ends the turn at its next
+ * end (_gateAdYouTubeMessage). The wait is the rest of the video as last
+ * heard, and FIDS_AD_END_GRACE_MS more, so a lost end never holds the panel:
+ * the deck asks again then, and takes the turn once the play is overdue.
+ */
+function _gateAdVideoHoldMs(now) {
+  var n = _gateAdVideoUp();
+  if (!n || n._gadDone) return 0;
+  var going = false, left = null;
+  if (n.tagName === 'VIDEO') {
+    var moved = n._gadProgAt || n._gadPaintAt || now;
+    going = !n.paused && !n.ended && (now - moved) < FIDS_AD_STALL_MS;
+    if (isFinite(n.duration) && n.duration > 0) left = (n.duration - n.currentTime) * 1000;
+  } else {
+    // loading again after a board rebuild (no moveBefore): held a little at a time
+    if (!n._gadAligned && n._gadReloadAt && (now - n._gadReloadAt) < FIDS_AD_STALL_MS) {
+      if (!n._gadHold) n._gadHold = now;
+      return 3000;
+    }
+    var st = n._gadState;
+    going = !!n._gadAligned && (st === 1 || (st === 3 && (now - (n._gadStateAt || now)) < FIDS_AD_STALL_MS));
+    // a live stream (_gadLive) has no end: timed as before
+    if (n._gadDur > 0 && !n._gadLive) {
+      // its second not heard yet: the whole video is left
+      var pos = (typeof n._gadTime === 'number') ? n._gadTime + (st === 1 ? Math.max(0, now - (n._gadTimeAt || now)) / 1000 : 0) : 0;
+      left = (n._gadDur - pos) * 1000;
+    }
+  }
+  // a live stream, or a video that never tells its length, has no end to wait for
+  if (!going || left === null) return 0;
+  if (!n._gadHold) {
+    n._gadHold = now;
+    if (n.tagName === 'VIDEO') { try { n.loop = false; } catch (e) {} }
+  }
+  var cap = n._gadHold + FIDS_AD_VIDEO_CAP_MS - now;
+  if (cap <= 0) return 0;
+  if (left !== null) {
+    // overdue (an end not heard): the grace is counted from the end it should have had
+    var wait = left + FIDS_AD_END_GRACE_MS;
+    if (wait <= 0) return 0;
+    return Math.max(500, Math.min(wait, cap));
+  }
+  return 0;
+}
+/**
+ * A board rebuild lifts the ad panel out of the page and puts it back
+ * (renderDedicatedScreen). A frame taken out of the page loads again from
+ * its start. With moveBefore (Chrome 133 and later) the frame is moved, not
+ * taken out: it waits in a holder of its own size, off the screen, and goes
+ * back the same way, still playing. Without it, the frame is told where it
+ * was (the video of its playlist, the second) and kept out of sight, and
+ * goes back there when it has loaded again (_gateAdYouTubeMessage).
+ */
+function _gateAdKeepVideo(panel) {
+  var f = null;
+  try { f = panel && panel.querySelector ? panel.querySelector('iframe[data-gad-video]') : null; } catch (e) { f = null; }
+  if (!f || !f.isConnected || !f.parentNode) return null;
+  try {
+    var park = document.getElementById('gadPark');
+    if (park && park.firstChild) { while (park.firstChild) park.removeChild(park.firstChild); }
+    if (document.body && typeof document.body.moveBefore === 'function') {
+      var r = f.getBoundingClientRect();
+      if (!park) {
+        park = document.createElement('div');
+        park.id = 'gadPark';
+        park.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(park);
+      }
+      park.style.cssText = 'position:fixed;left:-20000px;top:0;overflow:hidden;pointer-events:none;width:' + Math.max(1, Math.round(r.width)) + 'px;height:' + Math.max(1, Math.round(r.height)) + 'px;';
+      var mark = document.createElement('i');
+      mark.style.display = 'none';
+      f.parentNode.insertBefore(mark, f);
+      park.moveBefore(f, null);
+      return { frame: f, mark: mark };
+    }
+  } catch (e) {}
+  // no moveBefore: it loads again, at the video and second it was at
+  try {
+    if (f._gadAligned) {
+      if (f.getAttribute('data-gad-list') && typeof f._gadListAt === 'number') f.setAttribute('data-gad-at', String(f._gadListAt));
+      var t = (typeof f._gadTime === 'number') ? f._gadTime + (f._gadState === 1 ? Math.max(0, Date.now() - (f._gadTimeAt || Date.now())) / 1000 : 0) : 0;
+      f._gadFrom = t > 1 ? Math.floor(t) : 0;
+      f._gadReloadAt = Date.now();
+      if (f._gadFrom || f.getAttribute('data-gad-list')) f.style.opacity = '0';
+    }
+  } catch (e) {}
+  return null;
+}
+/** The frame moved off by _gateAdKeepVideo goes back where it was, or away with the old panel. */
+function _gateAdPutVideoBack(kept) {
+  if (!kept || !kept.frame) return false;
+  var f = kept.frame, mark = kept.mark;
+  try {
+    if (mark && mark.isConnected && mark.parentNode && typeof mark.parentNode.moveBefore === 'function') {
+      mark.parentNode.moveBefore(f, mark);
+      mark.remove();
+      return true;
+    }
+  } catch (e) {}
+  // the panel did not come back (another airline, another layout): the frame goes too
+  try { if (f.parentNode) f.parentNode.removeChild(f); } catch (e) {}
+  try { if (mark && mark.parentNode) mark.parentNode.removeChild(mark); } catch (e) {}
+  return false;
 }
 
 // Build the current slide list (mirrors the logic inside renderGateAd) so
@@ -71250,6 +70686,21 @@ function _restartGateAdsTimer() {
   var gen = ++_gateAdGen;
   var _tick = function(_now) {
     if (gen !== _gateAdGen) return; // superseded — abandon this chain
+    // v24240 — A VIDEO IS NEVER CUT. The time of the turn is up, but a video
+    // in the middle of a play holds it to the end of that play: the end
+    // takes the turn (_gateAdEndNow), and this timer only comes back if the
+    // end is not heard, to look again (_gateAdVideoHoldMs). Not on a turn
+    // taken now for the lists (_gateAdTurnNow), which take the centre on
+    // their minute whatever is up. No boundary is posted while it holds:
+    // the slide has not finished.
+    if (_now !== true) {
+      var _vHold = 0;
+      try { _vHold = _gateAdVideoHoldMs(Date.now()); } catch (eVh) { _vHold = 0; }
+      if (_vHold > 0) {
+        _gateAdTimer = setTimeout(_tick, _vHold);
+        return;
+      }
+    }
     // v22504 — LATE ROOM PAGES: the Accor dwell is sized at slide start, but
     // room pages render asynchronously after the detail fetch. If the live
     // deck now has MORE pages than the pager has shown, hold the slide for
@@ -71665,16 +71116,11 @@ function startGateAds() {
   }
   if (_gateAdTimer) return;
   _restartGateAdsTimer();
-  // Kick off the destination-video scheduler (5-minute interval, AC-only).
-  try { if (typeof startDestinationVideoScheduler === 'function') startDestinationVideoScheduler(); } catch(e) {}
 }
 
 try {
-  window.addEventListener('fids-media-config-ready', function(){
-    if (document.getElementById('gateAdCarousel')) {
-      try { renderGateAd(_gateAdIndex || _firstRealAdIndex()); } catch(e) {}
-    }
-  });
+  // v24236 — the old media document is no longer loaded (see FIDS_MEDIA), so
+  // only the assignments repaint the gate ad
   window.addEventListener('fids-media-assignments-ready', function(){
     if (document.getElementById('gateAdCarousel')) {
       try { renderGateAd(_gateAdIndex || _firstRealAdIndex()); } catch(e) {}
@@ -71698,7 +71144,6 @@ function stopGateAds() {
     try { clearTimeout(_gateAdFadeTimer); } catch(e) {}
     _gateAdFadeTimer = null;
   }
-  try { if (typeof stopDestinationVideoScheduler === 'function') stopDestinationVideoScheduler(); } catch(e) {}
 }
 
 // ── DESTINATION INFO SLIDE: draws an info object of the old AI route. Since v24170
@@ -78476,16 +77921,22 @@ setInterval(function () {
 // the theme lookup so the watchdog can detect boundary crossings even when a
 // period maps to "airport default" (theme '') — the dead zone the theme-only
 // check had.
+// v24234 — the time is always the local time of the airport, from its time
+// zone in AP, never the clock of the TV: a screen in another zone (a stream
+// host, a laptop on the road) switches when the airport does, across
+// midnight and the clock changes. An airport whose zone the board does not
+// know is not switched at all (every airport the settings page offers has
+// one: tests/airport-ticker-night.test.js).
 function _fidsDayNightPeriod(dn, iata) {
   if (!dn || !dn.enabled) return '';
   var tz;
   try { tz = (typeof AP !== 'undefined' && AP[iata] && AP[iata].tz) || undefined; } catch (e) {}
+  if (!tz) return '';
   var cur;
   try {
     cur = new Date().toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).slice(0, 5); // i18n-ok: code
   } catch (e) {
-    var _d = new Date();
-    cur = ('0' + _d.getHours()).slice(-2) + ':' + ('0' + _d.getMinutes()).slice(-2);
+    return '';
   }
   if (cur.slice(0, 2) === '24') cur = '00' + cur.slice(2); // some ICU builds emit 24:xx
   var ds = dn.dayStart || '07:00', ns = dn.nightStart || '19:00';
@@ -78521,7 +77972,11 @@ setInterval(function () {
     if (!iata) return;
     var dn = fidsDayNight(iata);   // v24200 — as applyAirportConfigToBoard reads it
     if (!dn || !dn.enabled) return;
-    var key = iata + ':' + _fidsDayNightPeriod(dn, iata);
+    // no period (an airport whose zone the board does not know): nothing to
+    // switch, and no key the resolver would ever stamp, so no repaint
+    var p = _fidsDayNightPeriod(dn, iata);
+    if (!p) return;
+    var key = iata + ':' + p;
     if (window._fidsLastDnKey === key) return; // no boundary crossed
     if (typeof applyAirportConfigToBoard === 'function') applyAirportConfigToBoard(iata);
   } catch (e) {}
