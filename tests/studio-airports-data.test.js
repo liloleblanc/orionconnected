@@ -85,7 +85,7 @@ test('operational pilot adapter reads the shared router without writing or resha
   assert.deepEqual(calls, [{ airport: 'YQM', direction: 'Departure' }]);
   assert.deepEqual(flights[0], {
     flight: 'PD2294', airline: 'PD', city: 'Toronto', airport: 'YTZ',
-    gate: '3', belt: '', time: '6:15 PM', status: 'Boarding'
+    gate: '3', belt: '', time: '6:15 PM', status: 'Boarding', at: Date.parse('2026-08-31T18:15:00-03:00')
   });
   assert.equal(raw.departures[0].status, 'boarding');
   assert.equal((await adapter.health()).source, 'operational-read-only');

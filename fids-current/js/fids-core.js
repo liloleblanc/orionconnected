@@ -1063,9 +1063,33 @@ function _fidsScreenBoardPage(board) {
   return board === 'fids' ? 'fids.html' : board === 'bids' ? 'bids.html' : 'gids.html';
 }
 
+// v24237 - A STUDIO DESIGN ON THE TV. A line in the Screens list may name a
+// published Studio design instead of the normal board: the TV then runs the
+// Studio player for it (studio/player.html), which reads the design from the
+// server and keeps following the line the same way. When the player could not
+// play the design (gone, broken, failed to draw) it comes back here and leaves
+// a note (oc_screen_design_off), and for ten minutes this board stays on the
+// TV rather than sending it straight back.
+var FIDS_SCREEN_DESIGN_OFF_MS = 600000;
+
 /** Where this screen's assignment says it should be, or '' if it is already there. */
 function _fidsScreenDrift(doc, id) {
   if (!doc || !doc.claimed || !doc.airport || !doc.board) return '';
+  // v24237 - a design named on the line: the Studio player plays it
+  if (typeof doc.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.design)) {
+    var off = null;
+    try { off = JSON.parse(localStorage.getItem('oc_screen_design_off') || 'null'); } catch (e) {}
+    var played = off && off.id === id && off.design === doc.design && Date.now() - Number(off.at || 0) < FIDS_SCREEN_DESIGN_OFF_MS;
+    if (!played) {
+      // the board, gate and belt ride along: the player falls back to this
+      // board with them when it cannot read anything at its start (offline)
+      var pu = '/studio/player.html?ap=' + encodeURIComponent(doc.airport) + '&screen=' + encodeURIComponent(id)
+             + '&design=' + encodeURIComponent(doc.design) + '&board=' + encodeURIComponent(doc.board);
+      if (doc.gate) pu += '&gate=' + encodeURIComponent(doc.gate);
+      if (doc.belt && doc.board === 'bids') pu += '&belt=' + encodeURIComponent(doc.belt);
+      return pu;
+    }
+  }
   var here = window.location.pathname.replace(/^\//, '').replace(/\.html$/, '');
   var want = _fidsScreenBoardPage(doc.board).replace(/\.html$/, '');
   var p = new URLSearchParams(window.location.search);
