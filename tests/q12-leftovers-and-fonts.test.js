@@ -278,7 +278,8 @@ test('"Reset all to airport default" is named for what it does, and changes noth
   assert.ok(cu > 0 && cu < at && at < html.indexOf('<div id="smTab_airport"'), 'inside Customize');
   const body = lift(MENU, 'cuResetAll');
   assert.match(body, /localStorage\.removeItem\(_cuStorageKey\(\)\)/, 'it clears the copy of this browser');
-  assert.match(body, /_cuSaveDayNight\(_acCurrentCode\(\), null\)/);
+  // (v24234 — this browser keeps no night look of its own any more: the airport has it)
+  assert.doesNotMatch(body, /_cuSaveDayNight/);
   assert.match(body, /_cuSaveBagSize\(_acCurrentCode\(\), null\)/);
   assert.doesNotMatch(body, /_cuCloudPush|_acFetch|fetch\(|airport-config/, 'and sends nothing to the airport');
 });
