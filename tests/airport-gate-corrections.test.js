@@ -233,7 +233,16 @@ function board(w, o) {
   if (opts.token) local.set('fids_token', opts.token);
   return { ctx, d, modal, lobby, run: (s) => vm.runInContext(s, ctx) };
 }
-const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
+// Waits until cond() holds, or fails after ms. A click starts a real round
+// trip through the worker in this process (sign-in check, record read and
+// write), which a fixed number of ticks does not always cover on a slow runner.
+const until = async (cond, what, ms = 5000) => {
+  const end = realNow() + ms;
+  while (!cond()) {
+    if (realNow() > end) throw new Error('timed out waiting for: ' + what);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+};
 const depRow = (o) => Object.assign({ flight: 'AC1987', airline: 'AC', gate: '4', status: 'ontime', time: '00:20', upd: null, _sortTs: AST(2, 0, 20), _flightKey: 'AC1987', dest: 'Toronto-YYZ' }, o || {});
 
 // ═══ the worker: who may write ═════════════════════════════════════════════
@@ -588,7 +597,7 @@ test('a test flight shows on every paired TV of the airport and to signed-in sta
   assert.match(list.textContent, /ends 00:30/, 'its end time, at the airport');
   const removeBtn = list.children.find((c) => /JZA8800/.test(c.textContent)).children[0];
   removeBtn.click();
-  await settle();
+  await until(() => w.kept('airport:YQM').ops.tests.length === 0, 'the test flight removed for the airport');
   assert.equal(w.kept('airport:YQM').ops.tests.length, 0, 'removed for the airport');
   await wall.ctx.refreshAirportConfig('YQM');
   assert.equal(wall.ctx.data.dep.filter((f) => f._opsTest).length, 0, 'and from the wall');
