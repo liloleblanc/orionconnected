@@ -42,6 +42,10 @@
 .mod-band{height:100%;display:flex;align-items:center;justify-content:center;gap:1.2em;padding:0 3%;border:1px solid #24476d;border-radius:6px;background:#0f2d4c;color:#fff;font-size:clamp(9px,1vw,17px);text-align:center}
 .mod-band b{color:var(--yellow)}
 .mod-band span{color:#cbd5e1}
+/* v24233 — the words over an ad's picture, as big as a plain ad's (big type on screens), on two lines when they need them */
+.fx-ad-picture .mod-band{flex-wrap:wrap;row-gap:.2em;line-height:1.1}
+.fx-ad-picture .mod-band b{font-size:clamp(18px,2.2vw,36px)}
+.fx-ad-picture .mod-band span{font-size:clamp(12px,1.3vw,22px)}
 .mod-belt{margin-top:4%;background:var(--yellow);color:#101820;border-radius:8px;text-align:center;padding:6% 8%;max-width:220px}
 .mod-belt small{letter-spacing:.2em}
 .mod-belt div{font-size:clamp(28px,4vw,72px);font-weight:900;line-height:1}

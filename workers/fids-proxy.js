@@ -2017,8 +2017,8 @@ function studioProps(raw, type, where) {
     else if (rule.pictures) {
       if (!Array.isArray(v)) studioRefuse(at + " must be a list of pictures");
       if (v.length > rule.pictures) studioRefuse(at + " can hold " + rule.pictures + " pictures at most");
-      const list = v.map((x, i) => studioPicture(x, at + " " + (i + 1))).filter(Boolean);
-      if (list.length) out[k] = list;
+      // an empty list is kept: in a state it takes the design's pictures off
+      out[k] = v.map((x, i) => studioPicture(x, at + " " + (i + 1))).filter(Boolean);
     }
     else if (rule.gate) {
       const g = String(v).trim().toUpperCase();

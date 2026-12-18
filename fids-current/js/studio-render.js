@@ -289,9 +289,7 @@
       });
     }
     const pages = Math.max(1, Math.ceil(indexed.length / perPage));
-    const pageSeconds = Math.min(60, Math.max(3, Number(module.props.pageSeconds) || 8));
-    const nowMs = Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
-    const page = pages > 1 ? Math.floor(nowMs / 1000 / pageSeconds) % pages : 0;
+    const page = turnAt(pages, tablePageSeconds(module.props), context);
     const source = indexed.slice(page * perPage, page * perPage + perPage);
     const header = '<div class="fx-cols" style="' + grid + '">' + columns.map(function (column) { return '<span>' + escapeHTML(column.label(arrivals, context)) + '</span>'; }).join('') + '</div>';
     let body = source.map(function (entry) {
@@ -321,8 +319,33 @@
   function adPictureNow(props, context) {
     const pictures = adPictures(props);
     if (!pictures.length) return '';
+    return pictures[turnAt(pictures.length, adSeconds(props), context)];
+  }
+
+  // Which of `count` pages or pictures is on screen, each `seconds` long, by
+  // the clock of the context (one formula for the tables and the ads).
+  function turnAt(count, seconds, context) {
+    if (!(count > 1)) return 0;
     const nowMs = context && Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
-    return pictures[Math.floor(nowMs / 1000 / adSeconds(props)) % pictures.length];
+    return Math.floor(nowMs / 1000 / seconds) % count;
+  }
+  function tablePageSeconds(props) { return Math.min(60, Math.max(3, Number(props && props.pageSeconds) || 8)); }
+
+  // v24233 — the page of a table or the picture of an ad on screen now, ''
+  // for a module that does not turn: the player and the editor draw again
+  // when this changes, not on every tick of their clock.
+  function turnOf(module, context) {
+    if (!module || module.enabled === false) return '';
+    const props = module.props || {};
+    if (module.type === 'advertisement') {
+      const count = adPictures(props).length;
+      return count > 1 ? String(turnAt(count, adSeconds(props), context)) : '';
+    }
+    if (module.type !== 'flight-table' && module.type !== 'claim-table') return '';
+    const direction = props.direction || (context.family === 'bids' || context.family === 'baggage' ? 'arrivals' : 'departures');
+    const perPage = Math.min(12, Math.max(3, Number(props.maxRows) || 5));
+    const count = (context.rows && context.rows[direction] || []).length;
+    return count > perPage ? String(turnAt(Math.ceil(count / perPage), tablePageSeconds(props), context)) : '';
   }
 
   function advertisementContent(module, context) {
@@ -448,10 +471,11 @@
 
   // A picture address the server would keep (fids-proxy.js studioPicture):
   // the site's own files or the media library, never markup, a quote or a
-  // pasted picture, so it is safe inside url() and src.
+  // pasted picture, so it is safe inside url() and src. A site path is one
+  // slash: //host/x.png is another site's picture, as the server says.
   function safePicture(value) {
     const text = String(value || '');
-    return text.length > 0 && text.length <= 400 && /^(\/|https:\/\/)[A-Za-z0-9._~%@&+\/:?=-]+$/.test(text) && text.indexOf('..') === -1;
+    return text.length > 0 && text.length <= 400 && /^(\/(?!\/)|https:\/\/)[A-Za-z0-9._~%@&+\/:?=-]+$/.test(text) && text.indexOf('..') === -1;
   }
 
   function safeNumber(value, minimum, maximum, fallback) {
@@ -704,6 +728,7 @@
     tokenReference,
     safePicture,
     adPictures,
+    turnOf,
     backdropHTML,
     moduleContent,
     moduleHTML,

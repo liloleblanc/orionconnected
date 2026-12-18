@@ -37,7 +37,8 @@ const FC = path.join(ROOT, 'fids-current');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 const MENU_HTML = read('fids-current', 'menu.html');
 // what the menu shows and runs (a comment may tell the history)
-const MENU_SHOWN = MENU_HTML.replace(/<!--[\s\S]*?-->/g, '');
+const noHtmlComments = (s) => { let prev; do { prev = s; s = s.replace(/<!--[\s\S]*?-->/g, ''); } while (s !== prev); return s; };
+const MENU_SHOWN = noHtmlComments(MENU_HTML);
 const MENU = read('fids-current', 'js', 'menu.js');
 const CORE = read('fids-current', 'js', 'fids-core.js');
 const STUDIO = read('fids-current', 'js', 'studio.js');
@@ -329,9 +330,201 @@ test('an ad: its pictures in turn, by the clock, with the words typed for them',
   assert.deepEqual(Render.adPictures({ images: ['data:image/png;base64,AAAA', 'javascript:alert(1)', '/assets/a".png', '/assets/../x.png', '/assets/ok.png'] }), ['/assets/ok.png']);
   // none: the ad as it was
   assert.match(Render.moduleContent(mod('advertisement', {}), context()), /preview-ad/);
-  // the player and the editor turn it
-  assert.match(read('fids-current', 'js', 'studio-player.js'), /if \(module\.type === 'advertisement'\) return Render\.adPictures\(module\.props \|\| \{\}\)\.length > 1;/);
-  assert.match(STUDIO, /if \(module\.type === 'advertisement'\) return Render\.adPictures\(module\.props \|\| \{\}\)\.length > 1;/);
+  // the player and the editor turn it (Render.turnOf, below)
+  assert.match(read('fids-current', 'js', 'studio-player.js'), /return Render\.effectiveModules\(documentModel, scene\)\.map\(function \(module\) \{ return Render\.turnOf\(module, context\); \}\)/);
+  assert.match(STUDIO, /const turns = modules\.map\(function \(module\) \{ return Render\.turnOf\(module, context\); \}\)\.join\('\|'\);/);
+});
+
+// ═══ REVIEW FIXES (v24233) ═══════════════════════════════════════════════
+
+test('the player and the editor draw again only when a page or a picture changes, in the state on screen', () => {
+  const ad = (props, enabled) => ({ id: 'a', type: 'advertisement', enabled: enabled !== false, props: props });
+  const pics = ['/assets/a.png', '/assets/b.png', '/assets/c.png'];
+  const ctx = (ms, rows) => ({ family: 'fids', rows: rows || { departures: [], arrivals: [] }, nowMs: ms });
+  // an ad: which picture, by the clock; the same picture is the same turn
+  assert.equal(Render.turnOf(ad({ images: pics, seconds: 10 }), ctx(0)), '0');
+  assert.equal(Render.turnOf(ad({ images: pics, seconds: 10 }), ctx(9999)), '0', 'no new picture: nothing to draw');
+  assert.equal(Render.turnOf(ad({ images: pics, seconds: 10 }), ctx(10000)), '1');
+  assert.equal(Render.turnOf(ad({ images: pics, seconds: 10 }), ctx(30000)), '0', 'and round again');
+  assert.equal(Render.turnOf(ad({ images: ['/assets/a.png'] }), ctx(50000)), '', 'one picture does not turn');
+  assert.equal(Render.turnOf(ad({ images: pics }, false), ctx(50000)), '', 'an ad switched off does not turn');
+  // the same picture the ad draws
+  for (const ms of [0, 8000, 16000, 24000, 31000]) {
+    const drawn = /<img src="([^"]+)"/.exec(Render.moduleContent(mod('advertisement', { images: pics }), context({ nowMs: ms })))[1];
+    assert.equal(drawn, pics[Number(Render.turnOf(ad({ images: pics }), ctx(ms)))], 'picture at ' + ms);
+  }
+  // a table: its page, only when its rows fill more than one
+  const row = (i) => ['AC ' + i, 'Toronto', '4', '5:' + String(10 + i) + ' PM', 'On time'];
+  const table = { id: 't', type: 'flight-table', enabled: true, props: { maxRows: 3, pageSeconds: 5 } };
+  const seven = { departures: Array.from({ length: 7 }, (_, i) => row(i)), arrivals: [] };
+  assert.equal(Render.turnOf(table, ctx(0, seven)), '0');
+  assert.equal(Render.turnOf(table, ctx(5000, seven)), '1');
+  assert.equal(Render.turnOf(table, ctx(10000, seven)), '2');
+  assert.equal(Render.turnOf(table, ctx(15000, seven)), '0', 'three pages, round again');
+  assert.equal(Render.turnOf(table, ctx(5000, { departures: seven.departures.slice(0, 3), arrivals: [] })), '', 'one page does not turn');
+  const pageOf = (ms) => /fx-page">[^<]* (\d+) \/ 3</.exec(Render.moduleContent(Object.assign(mod('flight-table', { maxRows: 3, pageSeconds: 5 })), context({ nowMs: ms, rows: seven })))[1];
+  assert.equal(pageOf(5000), '2', 'the page drawn is the turn (1-based on screen)');
+  assert.equal(Render.turnOf({ id: 'c', type: 'clock', enabled: true, props: {} }, ctx(0)), '');
+  // a state that gives the ad its pictures turns it; one that takes them off stops it
+  const doc = Schema.newDocument({ family: 'fids' });
+  const adModule = doc.modules.find((m) => m.type === 'advertisement');
+  adModule.props = {};
+  doc.scenes.find((s) => s.id === 'highlight').overrides = { [adModule.id]: { props: { images: pics } } };
+  const turnsIn = (scene, ms) => Render.effectiveModules(doc, scene).map((m) => Render.turnOf(m, ctx(ms))).join('|');
+  assert.equal(turnsIn('default', 0), turnsIn('default', 8000), 'the design alone: nothing turns');
+  assert.notEqual(turnsIn('highlight', 0), turnsIn('highlight', 8000), 'in the state: the next picture is drawn');
+  // the player: the turns as drawn, compared each second, drawn again only when they differ
+  const PLAYER = read('fids-current', 'js', 'studio-player.js');
+  const render = lift(PLAYER, 'renderFrame');
+  assert.match(render, /const nowMs = Date\.now\(\);\s+sceneDrawn = scene;\s+turnsDrawn = turnsAt\(scene, rows, nowMs\);/);
+  assert.match(render, /nowMs: nowMs,/, 'what is drawn and what is kept are of the same moment');
+  assert.match(PLAYER, /if \(turnsAt\(sceneDrawn, rows, Date\.now\(\)\) !== turnsDrawn\) drawFrame\(\);\n  \}, 1000\);/);
+  assert.doesNotMatch(PLAYER, /if \(paging\) drawFrame\(\);/, 'no longer drawn on every tick');
+  assert.match(STUDIO, /if \(turns === turnsShown\) return;\n    turnsShown = turns;\n    renderCanvas\(\);/);
+  assert.doesNotMatch(STUDIO, /if \(paging\) renderCanvas\(\);/);
+});
+
+test('designs kept at fids.orionconnected.com/studio/ before move to the airport the Studio opens for, once', () => {
+  // the rule of the Studio to v24232 (studio-airports.js resolve, before):
+  // the last label before .orionconnected.com, else Moncton
+  const before = (host) => {
+    if (!host.endsWith('.orionconnected.com')) return 'yqm';
+    return Airports.normalizeCode(host.slice(0, -'.orionconnected.com'.length).split('.').pop()) || 'yqm';
+  };
+  for (const host of ['fids.orionconnected.com', 'www.orionconnected.com', 'app.orionconnected.com', 'a.fids.orionconnected.com',
+    'studio.orionconnected.com', 'settings.orionconnected.com', 'yqm.orionconnected.com', 'met.orionconnected.com', 'orionconnected.com', 'x.workers.dev', 'localhost', '127.0.0.1']) {
+    const old = before(host);
+    // stranded: what the older Studio called an airport and is one of our own labels now
+    assert.equal(Airports.strandedLabel(host), Airports.RESERVED.includes(old) && host !== 'localhost' && host !== '127.0.0.1' ? old : '', host);
+  }
+  assert.equal(Airports.strandedLabel('fids.orionconnected.com'), 'fids');
+  assert.equal(Airports.strandedLabel('yqm.orionconnected.com'), '', 'a real airport stays where it is');
+
+  const D = Schema.STORAGE_KEY, R = Schema.DRAFT_KEY, P = Schema.PUBLISHED_KEY;
+  const FIDS = { id: 'fids', iata: 'FIDS', name: '', timezone: 'UTC', siteHost: 'fids.orionconnected.com', provisional: true };
+  const made = (id, name) => Object.assign(Schema.newDocument({ id, name, airport: FIDS, family: 'fids' }), { updatedAt: '2026-12-01T00:00:00.000Z' });
+  const one = made('display-one', 'Lobby one'), two = made('display-two', 'Lobby two'), draft = made('display-draft', 'Being made');
+  const already = Schema.newDocument({ id: 'display-two', name: 'YHZ own copy', airport: Airports.contextForCode('yhz') });
+  const seed = () => mem({
+    [D + ':fids']: JSON.stringify({ 'display-one': one, 'display-two': two }),
+    [R + ':fids']: JSON.stringify(draft),
+    [P + ':fids']: JSON.stringify({ 'display-one': { version: 3, publishedAt: '2026-12-02T00:00:00.000Z', document: one } }),
+    [Schema.SYNCED_KEY + ':fids']: JSON.stringify({ 'display-one': 1 }),
+    [Schema.OFFERED_KEY + ':fids']: JSON.stringify(['display-one']),
+    [D + ':yhz']: JSON.stringify({ 'display-two': already })
+  });
+
+  // fids.orionconnected.com/studio/ in a browser that last showed Halifax
+  const airport = Airports.resolve('fids.orionconnected.com', '', 'yhz');
+  assert.equal(airport.id, 'yhz');
+  const store = seed();
+  assert.equal(Schema.adoptStrandedDesigns(store, Airports.strandedLabel('fids.orionconnected.com'), airport), 2, 'one design and the draft');
+  const docs = JSON.parse(store.getItem(Schema.airportStorageKey(D, airport)));
+  assert.deepEqual(Object.keys(docs).sort(), ['display-draft', 'display-one', 'display-two']);
+  assert.equal(docs['display-two'].name, 'YHZ own copy', 'a design the airport holds stays as it is');
+  for (const id of ['display-one', 'display-draft']) {
+    assert.equal(docs[id].airport.iata, 'YHZ', id + ' is now Halifax\'s');
+    assert.equal(docs[id].deployment.host, 'yhz.orionconnected.com');
+    assert.equal(docs[id].modules.length, one.modules.length, 'the design itself is unchanged');
+  }
+  // the draft opens as the airport's draft (studio.js loadDraft reads this key)
+  assert.match(lift(STUDIO, 'loadDraft'), /Schema\.airportStorageKey\(Schema\.DRAFT_KEY, airportContext\)/);
+  const opened = JSON.parse(store.getItem(Schema.airportStorageKey(R, airport)));
+  assert.equal(opened.id, 'display-draft');
+  assert.equal(opened.airport.iata, 'YHZ');
+  // the published copy, for the player opened from here
+  const published = JSON.parse(store.getItem(Schema.airportStorageKey(P, airport)));
+  assert.equal(published['display-one'].version, 3);
+  assert.equal(published['display-one'].document.airport.iata, 'YHZ');
+  // nothing is left under the label, the marks of the server or of the offer included,
+  // so the airport offers them to be saved for it
+  for (const base of [D, R, P, Schema.SYNCED_KEY, Schema.OFFERED_KEY]) assert.equal(store.getItem(base + ':fids'), null, base);
+  assert.equal(store.getItem(Schema.airportStorageKey(Schema.OFFERED_KEY, airport)), null);
+  // once: a second time moves nothing and changes nothing
+  const snapshot = JSON.stringify(docs);
+  assert.equal(Schema.adoptStrandedDesigns(store, 'fids', airport), 0);
+  assert.equal(store.getItem(Schema.airportStorageKey(D, airport)), snapshot);
+
+  // an airport with a draft of its own keeps it; the stranded draft joins its designs
+  const busy = seed();
+  busy.setItem(Schema.airportStorageKey(R, airport), JSON.stringify(already));
+  Schema.adoptStrandedDesigns(busy, 'fids', airport);
+  assert.equal(JSON.parse(busy.getItem(Schema.airportStorageKey(R, airport))).name, 'YHZ own copy');
+  assert.ok(JSON.parse(busy.getItem(Schema.airportStorageKey(D, airport)))['display-draft']);
+  // the same address with nothing remembered: Moncton
+  const plain = seed();
+  Schema.adoptStrandedDesigns(plain, 'fids', Airports.resolve('fids.orionconnected.com', ''));
+  assert.deepEqual(Object.keys(JSON.parse(plain.getItem(D + ':yqm'))).sort(), ['display-draft', 'display-one', 'display-two']);
+  // ?ap=FIDS opens them where they are: nothing moves
+  const asked = seed();
+  assert.equal(Schema.adoptStrandedDesigns(asked, 'fids', Airports.resolve('fids.orionconnected.com', '?ap=FIDS')), 0);
+  assert.ok(asked.getItem(D + ':fids'));
+  // a browser that refuses the write keeps everything for another time
+  const full = seed();
+  full.setItem = () => { throw new Error('QuotaExceededError'); };
+  assert.equal(Schema.adoptStrandedDesigns(full, 'fids', airport), 0);
+  assert.ok(full.getItem(D + ':fids') && full.getItem(R + ':fids') && full.getItem(P + ':fids'));
+  // a key named like the prototype is not followed
+  const odd = mem({ [D + ':fids']: '{"__proto__":{"polluted":true},"display-x":' + JSON.stringify(one) + '}' });
+  Schema.adoptStrandedDesigns(odd, 'fids', airport);
+  assert.equal(({}).polluted, undefined);
+  assert.deepEqual(Object.keys(JSON.parse(odd.getItem(D + ':yhz'))), ['display-x']);
+
+  // the Studio moves them before it reads its draft; the player for a staff preview, never on a TV
+  const at = STUDIO.indexOf('Schema.adoptStrandedDesigns(localStorage, Airports.strandedLabel(location.hostname), airportContext)');
+  assert.ok(at > STUDIO.indexOf('const airportContext = ') && at < STUDIO.indexOf('let documentModel = loadDraft();'));
+  const PLAYER = read('fids-current', 'js', 'studio-player.js');
+  assert.match(PLAYER, /if \(!liveDesign\) \{ try \{ Schema\.adoptStrandedDesigns\(localStorage, Airports\.strandedLabel\(location\.hostname\), airport\); \} catch \(error\) \{\} \}/);
+  // the keys are the Studio's and the player's own
+  for (const [name, value] of [['PUBLISHED_KEY', Schema.PUBLISHED_KEY], ['SYNCED_KEY', Schema.SYNCED_KEY], ['OFFERED_KEY', Schema.OFFERED_KEY]]) {
+    assert.ok(STUDIO.includes('const ' + name + " = '" + value + "';"), name);
+  }
+  assert.ok(PLAYER.includes("const PUBLISHED_KEY = '" + Schema.PUBLISHED_KEY + "';"));
+  // the changed files are asked for again
+  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), /studio-schema\.js\?v=10"/, page);
+});
+
+test('the player opens for the airport the Studio opens for, and its list keeps it', () => {
+  const PLAYER = read('fids-current', 'js', 'studio-player.js');
+  assert.match(PLAYER, /Airports\.resolve\(location\.hostname, location\.search, rememberedAirport\(\)\)/);
+  assert.equal(lift(PLAYER, 'rememberedAirport'), lift(STUDIO, 'rememberedAirport'), 'the same airport this browser last showed');
+  assert.match(lift(PLAYER, 'renderSetup'), /'<a href="player\.html\?ap=' \+ encodeURIComponent\(airport\.iata\) \+ '&doc=' \+ encodeURIComponent\(documentId\) \+ '">'/);
+  // a TV still plays the airport of its own line
+  assert.match(PLAYER, /const airport = liveDesign && liveAirport \? Airports\.contextForCode\(liveAirport\) :/);
+});
+
+test('a state can turn off the 24-hour clock and take an ad\'s pictures off, and the server keeps it', () => {
+  const doc = Schema.newDocument({ family: 'fids' });
+  doc.modules.push({ id: 'clock-1', type: 'clock', enabled: true, order: 9, props: { clock24: true }, layout: { x: 1, y: 1, w: 10, h: 10 } });
+  const adModule = doc.modules.find((m) => m.type === 'advertisement');
+  adModule.props = { images: ['/assets/a.png', '/assets/b.png'] };
+  doc.scenes.find((s) => s.id === 'delay').overrides = { 'clock-1': { props: { clock24: false } }, [adModule.id]: { props: { images: [] } } };
+  const inState = (scene, id) => Render.effectiveModules(doc, scene).find((m) => m.id === id);
+  assert.match(Render.moduleContent(inState('default', 'clock-1'), context()), />17:35</);
+  assert.match(Render.moduleContent(inState('delay', 'clock-1'), context()), />5:35 PM</, 'off in the state');
+  assert.match(Render.moduleContent(inState('default', adModule.id), context()), /fx-ad-picture/);
+  assert.match(Render.moduleContent(inState('delay', adModule.id), context()), /preview-ad/, 'the ad without its pictures in the state');
+  // the editor says off in a state rather than forgetting it
+  assert.match(STUDIO, /commitProp\(module, 'clock24', effective\.props\.clock24 === true \? \(overrideTargetScene\(\) && module\.props\.clock24 === true \? false : null\) : true\);/);
+  assert.match(STUDIO, /commitProp\(module, 'images', pictures\.length \? pictures : overrideTargetScene\(\) && Render\.adPictures\(module\.props\)\.length \? \[\] : null\);/);
+  assert.match(lift(STUDIO, 'commitProp'), /if \(value === '' \|\| value == null\) delete entry\.props\[key\];/, 'false and [] are kept in a state');
+});
+
+test('a picture address with two slashes at the start is another site\'s, never drawn', () => {
+  assert.deepEqual(Render.adPictures({ images: ['//e.example/x.png', '///e.example/x.png', '/assets/ok.png', 'https://pub-e392224bda1a4096843ed05df504ca91.r2.dev/media-library/c.webp'] }),
+    ['/assets/ok.png', 'https://pub-e392224bda1a4096843ed05df504ca91.r2.dev/media-library/c.webp']);
+  assert.equal(Render.backdropHTML({ backgroundImage: '//e.example/x.png' }), '');
+  assert.equal(Render.safePicture('/assets/ok.png'), true);
+});
+
+test('the words over an ad\'s picture are as big as a plain ad\'s', () => {
+  const css = read('fids-current', 'css', 'studio-canvas.css');
+  const modules = read('fids-current', 'css', 'studio-modules.css');
+  const plainHead = /\.preview-ad b\{font-size:(clamp\([^)]*\))/.exec(modules)[1];
+  assert.ok(css.includes('.fx-ad-picture .mod-band b{font-size:' + plainHead + '}'), 'the headline as a plain ad\'s');
+  assert.match(css, /\.fx-ad-picture \.mod-band span\{font-size:clamp\(12px,1\.3vw,22px\)\}/);
+  assert.match(css, /\.fx-ad-picture \.mod-band\{flex-wrap:wrap;/, 'on two lines rather than cut');
+  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), /studio-canvas\.css\?v=6"/, page);
 });
 
 test('the canvas background: a colour and a picture under every module, nothing when unset', () => {
@@ -420,6 +613,17 @@ test('the server keeps an ad\'s pictures, a 24-hour clock and the canvas backgro
   assert.equal('background' in none.json.document.canvas || 'backgroundImage' in none.json.document.canvas, false);
   const fit = await save((doc) => { doc.canvas.backgroundImage = '/assets/sky.jpg'; doc.canvas.backgroundFit = 'stretch'; });
   assert.equal(fit.json.document.canvas.backgroundFit, 'cover');
+  // a state keeps what turns a setting of the design off: the 24-hour clock, an ad's pictures
+  const off = await save((doc) => {
+    ad(doc).props = { images: ['/assets/a.png'] };
+    doc.modules.push({ id: 'clock-3', type: 'clock', enabled: true, order: 9, props: { clock24: true }, layout: { x: 1, y: 1, w: 10, h: 10 } });
+    doc.scenes.find((sc) => sc.id === 'delay').overrides = { 'clock-3': { props: { clock24: false } }, [ad(doc).id]: { props: { images: [] } } };
+  });
+  assert.equal(off.status, 200, JSON.stringify(off.json));
+  const delay = off.json.document.scenes.find((sc) => sc.id === 'delay');
+  assert.deepEqual(delay.overrides['clock-3'].props, { clock24: false });
+  assert.deepEqual(delay.overrides[ad(off.json.document).id].props, { images: [] });
+  assert.deepEqual(ad(off.json.document).props, { images: ['/assets/a.png'] }, 'the design keeps its own');
   // refused, with the reason
   for (const [edit, why] of [
     [(doc) => { ad(doc).props = { images: ['data:image/png;base64,AAAA'] }; }, /pasted into the design/],

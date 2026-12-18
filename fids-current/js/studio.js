@@ -31,6 +31,9 @@
     try { return sessionStorage.getItem('fids_airport') || localStorage.getItem('fids_airport') || ''; } catch (error) { return ''; }
   }
   const airportContext = Airports.resolve(location.hostname, location.search, rememberedAirport());
+  // what an older Studio kept here under a site of ours ("fids" at
+  // fids.orionconnected.com) moves to this airport before the draft is read
+  try { Schema.adoptStrandedDesigns(localStorage, Airports.strandedLabel(location.hostname), airportContext); } catch (error) {}
   const requestedDataMode = StudioData.runtimeMode(location.search);
   let dataAdapter = StudioData.choose({ mode: 'preview', airport: airportContext });
   let dataHealth = requestedDataMode === 'pilot'
@@ -829,7 +832,9 @@
         const effective = effectiveModuleById(module.id) || module;
         const pictures = Render.adPictures(effective.props);
         pictures.splice(Number(button.dataset.adRemove), 1);
-        commitProp(module, 'images', pictures.length ? pictures : null);
+        // the last one out in a state whose design has pictures is said
+        // (none), so the state shows the ad without them
+        commitProp(module, 'images', pictures.length ? pictures : overrideTargetScene() && Render.adPictures(module.props).length ? [] : null);
         renderCanvas(); renderInspector(); saveDraft();
       });
     });
@@ -854,7 +859,9 @@
           commitProp(module, 'showDate', effective.props.showDate === false);
         } else if (key === 'clock-24') {
           const effective = effectiveModuleById(module.id) || module;
-          commitProp(module, 'clock24', effective.props.clock24 === true ? null : true);
+          // off in a state whose design has it on is said (false), so the
+          // state can turn it off; otherwise off is the setting gone
+          commitProp(module, 'clock24', effective.props.clock24 === true ? (overrideTargetScene() && module.props.clock24 === true ? false : null) : true);
         } else if (key === 'lockAspect') module.props.lockAspect = module.props.lockAspect !== true;
         else if (key === 'keepSafe') {
           module.props.keepSafe = !moduleKeepsSafe(module);
@@ -2447,19 +2454,17 @@
     renderCanvas();
     renderScenes();
   }, 30000);
+  // v24233 — a table's next page or an ad's next picture, as on the TV,
+  // drawn when it changes (Render.turnOf), not on every tick
+  let turnsShown = '';
   setInterval(function () {
     if (pointerState.mode) return;
     const modules = Render.effectiveModules(documentModel, stateMode === 'auto' ? activeSceneId() : selectedScene);
-    const paging = modules.some(function (module) {
-      if (module.enabled === false) return false;
-      // v24233 — an ad showing its pictures in turn, as on the TV
-      if (module.type === 'advertisement') return Render.adPictures(module.props || {}).length > 1;
-      if (module.type !== 'flight-table' && module.type !== 'claim-table') return false;
-      const direction = module.props.direction || (documentModel.family === 'bids' || documentModel.family === 'baggage' ? 'arrivals' : 'departures');
-      const perPage = Math.min(12, Math.max(3, Number(module.props.maxRows) || 5));
-      return baseRows(direction).length > perPage;
-    });
-    if (paging) renderCanvas();
+    const context = { family: documentModel.family, rows: { departures: baseRows('departures'), arrivals: baseRows('arrivals') }, nowMs: Date.now() };
+    const turns = modules.map(function (module) { return Render.turnOf(module, context); }).join('|');
+    if (turns === turnsShown) return;
+    turnsShown = turns;
+    renderCanvas();
   }, 2000);
   render();
   historySnapshot = documentSnapshot();

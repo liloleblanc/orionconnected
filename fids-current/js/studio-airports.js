@@ -54,6 +54,20 @@
     return normalizeCode(label);
   }
 
+  // The airport an older Studio (to v24232) named after a site of ours: it
+  // took the last label before .orionconnected.com, so the designs made at
+  // fids.orionconnected.com/studio/ were kept in this browser under "fids".
+  // That label is never an airport now; the Studio moves what it kept to the
+  // airport it opens for (studio-schema.js adoptStrandedDesigns). Empty for
+  // any address that named a real airport, or none.
+  function strandedLabel(hostname) {
+    const host = String(hostname || '').toLowerCase().split(':')[0];
+    const zone = '.orionconnected.com';
+    if (host.length <= zone.length || host.slice(-zone.length) !== zone) return '';
+    const label = normalizeCode(host.slice(0, -zone.length).split('.').pop());
+    return label && RESERVED.indexOf(label) !== -1 ? label : '';
+  }
+
   function contextForCode(code) {
     const normalized = normalizeCode(code) || 'yqm';
     if (AIRPORTS[normalized]) return Object.assign({}, AIRPORTS[normalized]);
@@ -86,5 +100,5 @@
     return airport;
   }
 
-  return { AIRPORTS, RESERVED, normalizeCode, contextForCode, hostAirport, resolve };
+  return { AIRPORTS, RESERVED, normalizeCode, contextForCode, hostAirport, strandedLabel, resolve };
 });
