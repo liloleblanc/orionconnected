@@ -4,8 +4,8 @@
 # leaves the boards exactly as they were, and the boards' deploy never waits
 # on this one.
 #
-# IT SHIPS BY ITSELF when a merge to main changes the page or its test. It can
-# also be run by hand from the Actions tab.
+# BY HAND ONLY: run it from the Actions tab. A merge to main never ships this
+# page by itself; each settings-page release is a decision of its own.
 #
 # ONLY THE SETTINGS WORKER. settings-site/wrangler.jsonc configures
 # `fids-settings`, files only. The display site and the flight-data Worker are
@@ -13,11 +13,6 @@
 name: Deploy Settings page
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'settings-site/**'
-      - 'tests/settings-page.test.js'
   workflow_dispatch:
 
 permissions:

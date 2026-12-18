@@ -129,7 +129,6 @@ const ADMIN_ROUTES = [
   ['PUT', '/auth/users/wall', { role: 'operator' }],
   ['PUT', '/auth/users/bare', { airports: ['YQM'] }],
   ['DELETE', '/auth/users/wall'],
-  ['DELETE', '/api/airport-config/YQM'],
   ['GET', '/api/bulk-font'],
   ['POST', '/api/bulk-font', { font: 'ac-nord-display-bold', airports: ['YQM'] }],
   ['POST', '/api/bulk-font/undo', {}],
@@ -350,14 +349,18 @@ test('the logo: a Manager names only a picture of ours, never another airport\'s
   // its own file stays
   assert.equal((await w.call('POST', '/api/airport-config/YQM/logo', PNG, yqm, 'image/png')).status, 200);
   assert.equal(w.kept('airport:YQM').logo.r2Key, 'airports/yqm/logo.png');
-  // an Admin removing the settings of YQM removes the file of YQM, never another
+  // deleting an airport's whole settings is refused for every role (v24226):
+  // nothing is removed, the record and its files stay
   w.files.set('media-library/pic.png', 'x');
   w.kv.m.set('airport:YHZ', JSON.stringify({ logo: { url: 'u', r2Key: 'media-library/pic.png' } }));
-  const admin = await w.token('admin');
-  assert.equal((await w.call('DELETE', '/api/airport-config/YQM', undefined, admin)).status, 200);
-  assert.equal(w.files.has('airports/yqm/logo.png'), false);
-  assert.equal((await w.call('DELETE', '/api/airport-config/YHZ', undefined, admin)).status, 200);
-  assert.equal(w.files.has('media-library/pic.png'), true, 'a file of the media library is not removed with an airport');
+  for (const who of ['admin', 'yqm', 'yhz', 'bare', 'wall']) {
+    const keptYqm = w.kv.m.get('airport:YQM');
+    const r = await w.call('DELETE', '/api/airport-config/YQM', undefined, await w.token(who));
+    assert.equal(r.status, 405, who);
+    assert.equal(w.kv.m.get('airport:YQM'), keptYqm, who + ': the record stays');
+  }
+  assert.equal(w.files.has('airports/yqm/logo.png'), true);
+  assert.equal(w.files.has('media-library/pic.png'), true);
 });
 
 test('the last Admin stays, and the seeded Admin still signs in', async () => {

@@ -779,6 +779,12 @@ function extFromContentType(ct) {
 }
 __name(extFromContentType, "extFromContentType");
 
+// v24230 — a record that holds only the gate corrections and test flights
+// of an airport (ops, handleAirportOps), and no setting of its own.
+function opsOnlyRecord(cfg) {
+  return !!(cfg && typeof cfg === "object" && !Array.isArray(cfg) && Object.keys(cfg).every((f) => f === "ops"));
+}
+__name(opsOnlyRecord, "opsOnlyRecord");
 async function handleListAirports(env, origin) {
   const list = await env.FIDS_USERS.list({ prefix: "airport:" });
   const airports = [];
@@ -787,6 +793,9 @@ async function handleListAirports(env, origin) {
     if (data) {
       try {
         const cfg = JSON.parse(data);
+        // v24230 — a record that holds only the gate corrections and test
+        // flights of an airport (ops, handleAirportOps) is no airport setting
+        if (opsOnlyRecord(cfg)) continue;
         airports.push({
           code: k.name.replace("airport:", ""),
           displayName: cfg.displayName || "",
@@ -922,9 +931,9 @@ async function handlePutAirport(request, env, payload, origin, code) {
     if (!(ours || same || none)) {
       return jsonResponse({ error: "The logo must be a picture of the media library, or one uploaded for this airport" }, 400, origin);
     }
-    // The stored file of the logo (logo.r2Key) is removed with the airport
-    // settings (handleDeleteAirport). A Manager names only the file of this
-    // airport there, or the one kept now: another is left out of what is kept.
+    // The stored file of the logo (logo.r2Key) is the file the record holds
+    // for this airport. A Manager names only the file of this airport there,
+    // or the one kept now: another is left out of what is kept.
     const hadKey = cfg.logo && typeof cfg.logo === "object" ? cfg.logo.r2Key : undefined;
     const ownKey = new RegExp("^airports/" + norm.toLowerCase().replace(/[^a-z0-9]/g, "") + "/logo\\.(png|jpg|webp|gif|svg)$");
     if (!admin && body.logo.r2Key !== undefined && !(ownKey.test(String(body.logo.r2Key || "")) || (hadKey !== undefined && body.logo.r2Key === hadKey))) {
@@ -992,24 +1001,303 @@ async function handlePutAirport(request, env, payload, origin, code) {
 }
 __name(handlePutAirport, "handlePutAirport");
 
-async function handleDeleteAirport(env, payload, origin, code) {
-  if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
-  const norm = normIata(code);
-  try {
-    const existing = await env.FIDS_USERS.get(`airport:${norm}`);
-    if (existing) {
-      const cfg = JSON.parse(existing);
-      // only this airport's own logo file (v24227): never one a record names
-      // from another airport or from the media library
-      if (cfg.logo && cfg.logo.r2Key && String(cfg.logo.r2Key).startsWith(`airports/${norm.toLowerCase()}/`)) {
-        try { await env.FIDS_ASSETS.delete(cfg.logo.r2Key); } catch (e) {}
-      }
-    }
-  } catch (e) {}
-  await env.FIDS_USERS.delete(`airport:${norm}`);
-  return jsonResponse({ success: true }, 200, origin);
+// v24226 — DELETING AN AIRPORT'S WHOLE CONFIG IS REFUSED, FOR EVERY ROLE.
+// The old board menu's Delete config was its only caller, and it is gone:
+// one click wiped the airport's whole look (theme, colours, font, row size,
+// weather, gate blocks, ticker, logo and its file) while its warning spoke of
+// the name, logo and position only. Nothing is read, written or deleted here;
+// each setting is changed on the settings page. A 405 names the methods the
+// address still takes (Allow): GET (public read) and PUT (save).
+function refuseDeleteAirport(origin) {
+  const res = jsonResponse({ error: "Deleting an airport's whole config is not offered any more. Change each setting on the settings page." }, 405, origin);
+  res.headers.set("Allow", "GET, PUT");
+  return res;
 }
-__name(handleDeleteAirport, "handleDeleteAirport");
+__name(refuseDeleteAirport, "refuseDeleteAirport");
+
+// ── GATE CORRECTIONS AND TEST FLIGHTS OF AN AIRPORT (v24230) ──────────────
+// What staff correct on a departure in the Override panel of the boards (its
+// gate, aircraft type, registration, equipment code, status, a new time and
+// a ready-made message) and the test flights of the Test flight form were
+// kept in one browser only, so the screen it was typed on disagreed with
+// every other screen of the airport. They are kept here now, for the
+// airport, in its own record (airport:{code}, field ops), and every board of
+// the airport reads them with the airport settings it already asks for
+// every 10 seconds (GET /api/airport-config/{code} answers ops with the
+// rest): no board makes a new request. A change here never moves the
+// record's updatedAt, which says when the LOOK last changed (the boards
+// weigh a device copy of the look against it); ops.at says when these did.
+//
+//   PUT    /api/airport-ops/{code}/fixes         save the correction of one departure
+//   DELETE /api/airport-ops/{code}/fixes/{key}   remove it (key: FLIGHT_YYYY-MM-DD)
+//   POST   /api/airport-ops/{code}/tests         add a test flight
+//   DELETE /api/airport-ops/{code}/tests/{id}    remove it
+//   GET    /api/airport-ops/{code}               read them (anyone signed in)
+//
+// Who: an Admin, or a Manager of that airport (canChangeAirport). A User
+// reads and never writes; signed out, the gate of /api/ answers 401. Any
+// other method on these addresses is 405, with the methods it takes.
+//
+// Every field is checked here, never trusted from the page: a status is one
+// of the words the boards know; a gate, a registration, a type and an
+// equipment code are short codes; a time is HH:MM, read in the AIRPORT's
+// time zone (the one this worker knows for its feed, else the one of the
+// boards' own table the page sends, checked to be a real zone), never in the
+// zone of the computer it was typed on. A message is never text: it is the
+// id of one of the ready-made gate messages (OPS_MESSAGES), which the boards
+// print in all nine languages (board-strings.js opsMsg*). The day of a
+// correction is the airport's own calendar day of the departure's schedule,
+// so the same number the next day is another departure.
+//
+// A correction ends by itself when its flight leaves the board: the boards
+// drop a row at the latest DEPART_TRAIL_HRS (3 h) past its schedule, and the
+// correction ends then (OPS_ROW_KEEP_MS past its schedule or its new time,
+// whichever is later); a board applies it only to the departure it was saved
+// for, and only while that departure is on its list. A test flight ends at
+// the end time chosen for it (30 minutes unless chosen, 4 hours at most).
+// Both are removed at once by the DELETE routes, and whatever has ended is
+// dropped from the record at the next change.
+const OPS_STATUS = ["scheduled", "ontime", "delayed", "boarding", "finalcall", "gateclosed", "departed", "cancelled"];
+const OPS_TEST_STATUS = ["ontime", "boarding", "final", "delayed", "scheduled", "cancelled", "gateclosed"];
+// the ready-made gate messages, by id (fids-current/js/board-strings.js
+// opsMsg_<id>, all nine languages; tests/airport-gate-corrections.test.js
+// holds the two lists together)
+const OPS_MESSAGES = ["seatZones", "passReady", "flightFull", "gateChange", "carryOn", "deIcing"];
+const OPS_FIXES_MAX = 200;
+const OPS_TESTS_MAX = 20;
+const OPS_BODY_MAX = 4096;
+const OPS_ROW_KEEP_MS = 3 * 3600e3;
+const OPS_TEST_MIN_DEFAULT = 30;
+const OPS_TEST_MIN_MAX = 240;
+const OPS_FLIGHT_RE = /^(?:[A-Z]{2,3}|[A-Z][0-9]|[0-9][A-Z])[0-9]{1,5}[A-Z]?$/;
+const OPS_AIRLINE_RE = /^(?:[A-Z]{2,3}|[A-Z][0-9]|[0-9][A-Z])$/;
+// v24230 (review) — a gate holds a digit (4, 15B, C-3) or is one letter (A),
+// and a registration is a nationality mark of one or two characters, a dash
+// and up to five more (C-FSNQ, 9H-AEO), or one run with a digit (N123AB,
+// JA801A): the boards print both as typed, so a word (CLOSED, CALL-AGENT)
+// never passes for one.
+const OPS_GATE_RE = /^(?:[A-Z]|(?=[A-Z0-9-]*[0-9])[A-Z0-9](?:[A-Z0-9-]{0,4}[A-Z0-9])?)$/;
+const OPS_REG_RE = /^(?:[A-Z0-9]{1,2}-[A-Z0-9]{1,5}|(?=[A-Z0-9]*[0-9])[A-Z0-9]{2,7})$/;
+const OPS_TYPE_RE = /^(?=[A-Z0-9-]{2,8}$)[A-Z0-9]+(?:-[A-Z0-9]+)?$/;
+const OPS_EQUIP_RE = /^[A-Z0-9]{2,4}$/;
+const OPS_PLACE_RE = /^[A-Z]{3,4}$/;
+const OPS_HHMM_RE = /^([01][0-9]|2[0-3]):([0-5][0-9])$/;
+const OPS_FIX_KEY_RE = /^([A-Z0-9]{3,10})_(\d{4}-\d{2}-\d{2})$/;
+const OPS_TEST_ID_RE = /^[a-z0-9]{6,16}$/;
+
+// A code as typed: upper case, no spaces. Anything but a string or a number
+// is no code at all (null).
+function opsCode(v) {
+  if (v === undefined || v === null) return "";
+  if (typeof v !== "string" && typeof v !== "number") return null;
+  return String(v).trim().toUpperCase().replace(/\s+/g, "");
+}
+__name(opsCode, "opsCode");
+// The airport's time zone: the one this worker reads its feed in, else the
+// one the page sends from the boards' own table, when it is a real zone.
+function opsTz(code, sent) {
+  try {
+    const known = typeof AUTHORITY_HANDLERS !== "undefined" ? AUTHORITY_HANDLERS[String(code).toLowerCase()] : null;
+    if (known && typeof known.tz === "string") return known.tz;
+  } catch (e) { /* the sent zone, below */ }
+  const tz = typeof sent === "string" ? sent.trim() : "";
+  if (!/^(?:UTC|[A-Za-z]+(?:\/[A-Za-z0-9_+-]+){1,2})$/.test(tz)) return null;
+  try { new Intl.DateTimeFormat("en-CA", { timeZone: tz }); return tz; } catch (e) { return null; }
+}
+__name(opsTz, "opsTz");
+// HH:MM on the airport's calendar day `day`, in its zone; with `near`, the
+// day before or after when that is nearer (a new time of 00:30 for a
+// departure at 23:50 is the next morning).
+function opsWallTs(tz, day, hhmm, near) {
+  const m = OPS_HHMM_RE.exec(String(hhmm || ""));
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ""));
+  if (!m || !d) return null;
+  let ts = localTimeObjIn(tz, Number(d[1]), Number(d[2]), Number(d[3]), Number(m[1]), Number(m[2])).ts;
+  if (typeof near === "number") {
+    if (ts < near - 12 * 3600e3) ts = localTimeObjIn(tz, Number(d[1]), Number(d[2]), Number(d[3]) + 1, Number(m[1]), Number(m[2])).ts;
+    else if (ts > near + 12 * 3600e3) ts = localTimeObjIn(tz, Number(d[1]), Number(d[2]), Number(d[3]) - 1, Number(m[1]), Number(m[2])).ts;
+  }
+  return isFinite(ts) ? ts : null;
+}
+__name(opsWallTs, "opsWallTs");
+// The record's ops as kept: only what has not ended, at most the limits.
+function opsLive(ops, now) {
+  const out = { at: (ops && +ops.at) || 0, fixes: {}, tests: [] };
+  const fixes = ops && ops.fixes && typeof ops.fixes === "object" && !Array.isArray(ops.fixes) ? ops.fixes : {};
+  for (const k of Object.keys(fixes)) {
+    const f = fixes[k];
+    if (f && typeof f === "object" && typeof f.expires === "number" && f.expires > now && OPS_FIX_KEY_RE.test(k)) out.fixes[k] = f;
+  }
+  const tests = ops && Array.isArray(ops.tests) ? ops.tests : [];
+  for (const t of tests) if (t && typeof t === "object" && typeof t.until === "number" && t.until > now) out.tests.push(t);
+  return out;
+}
+__name(opsLive, "opsLive");
+// Read the airport's record, change its ops with `change`, write it back.
+// `change` returns an answer to refuse with, or nothing. A record that does
+// not parse is left as it is (500), never overwritten.
+async function opsChange(env, code, change) {
+  const raw = await env.FIDS_USERS.get(`airport:${code}`);
+  let cfg = {};
+  if (raw) {
+    try { cfg = JSON.parse(raw); } catch (e) { return { refused: { error: "The airport record does not read; nothing was changed" }, status: 500 }; }
+    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return { refused: { error: "The airport record does not read; nothing was changed" }, status: 500 };
+  }
+  const now = Date.now();
+  const ops = opsLive(cfg.ops, now);
+  const out = change(ops, now);
+  if (out && out.refused) return out;
+  ops.at = Math.max(now, (+ops.at || 0) + 1);
+  cfg.ops = ops;
+  // v24230 (review) — the store takes about one write a second to a key; a
+  // write it refuses is said, never lost without a word
+  try { await env.FIDS_USERS.put(`airport:${code}`, JSON.stringify(cfg)); }
+  catch (e) { return { refused: { error: "Not saved: the store is busy, try again in a moment" }, status: 503 }; }
+  return { ops, out };
+}
+__name(opsChange, "opsChange");
+async function opsBody(request) {
+  const raw = await request.text();
+  if (raw.length > OPS_BODY_MAX) return { tooBig: true };
+  try { const b = JSON.parse(raw); return b && typeof b === "object" && !Array.isArray(b) ? { body: b } : { body: null }; }
+  catch (e) { return { body: null }; }
+}
+__name(opsBody, "opsBody");
+function opsMethodRefused(origin, allow) {
+  const res = jsonResponse({ error: "This address takes " + allow + " only" }, 405, origin);
+  res.headers.set("Allow", allow);
+  return res;
+}
+__name(opsMethodRefused, "opsMethodRefused");
+const opsBad = /* @__PURE__ */ __name((what) => ({ refused: { error: what }, status: 400 }), "opsBad");
+
+// The correction of one departure, checked field by field. Every field is
+// optional but the flight and its schedule; an empty one is not corrected.
+function opsFixFrom(body, tz, now) {
+  const flight = opsCode(body.flight);
+  if (!flight || !OPS_FLIGHT_RE.test(flight)) return opsBad("The flight number is not one (two or three letters and its number, like AC1987)");
+  const sched = body.sched;
+  if (typeof sched !== "number" || !isFinite(sched) || sched < now - 24 * 3600e3 || sched > now + 3 * 24 * 3600e3) {
+    return opsBad("The departure's scheduled time is missing or not within a day of now");
+  }
+  const day = feedLocalDay(tz, sched);
+  const fix = { flight, day, sched };
+  const gate = opsCode(body.gate);
+  if (gate === null || (gate && !OPS_GATE_RE.test(gate))) return opsBad("A gate is a short code with a digit, like 4, 15B or C-3, or one letter");
+  if (gate) fix.gate = gate;
+  const aircraft = opsCode(body.aircraft);
+  if (aircraft === null || (aircraft && !OPS_TYPE_RE.test(aircraft))) return opsBad("An aircraft type is a short code, like B38M, DH8D or A321");
+  if (aircraft) fix.aircraft = aircraft;
+  const reg = opsCode(body.reg);
+  if (reg === null || (reg && !OPS_REG_RE.test(reg))) return opsBad("A registration is a short code, like C-FSNQ or N123AB");
+  if (reg) fix.reg = reg;
+  const equip = opsCode(body.equip);
+  if (equip === null || (equip && !OPS_EQUIP_RE.test(equip))) return opsBad("An equipment code is two to four letters or digits, like 7M8");
+  if (equip) fix.equip = equip;
+  const status = body.status === undefined || body.status === null ? "" : body.status;
+  if (status !== "" && OPS_STATUS.indexOf(status) === -1) return opsBad("The status is not one the boards know: " + OPS_STATUS.join(", "));
+  if (status) fix.status = status;
+  const revised = body.revised === undefined || body.revised === null ? "" : body.revised;
+  if (revised !== "") {
+    if (typeof revised !== "string" || !OPS_HHMM_RE.test(revised)) return opsBad("A new time is HH:MM, 24-hour, at the airport");
+    fix.revised = revised;
+    fix.revTs = opsWallTs(tz, day, revised, sched);
+    if (!fix.revTs) return opsBad("A new time is HH:MM, 24-hour, at the airport");
+  }
+  const msg = body.msg === undefined || body.msg === null ? "" : body.msg;
+  if (msg !== "" && OPS_MESSAGES.indexOf(msg) === -1) return opsBad("The message must be one of the ready-made gate messages");
+  if (msg) fix.msg = msg;
+  fix.expires = Math.max(sched, fix.revTs || 0) + OPS_ROW_KEEP_MS;
+  return { fix, key: flight + "_" + day, empty: !(fix.gate || fix.aircraft || fix.reg || fix.equip || fix.status || fix.revised || fix.msg) };
+}
+__name(opsFixFrom, "opsFixFrom");
+
+// A test flight, checked field by field. The destination is a place code:
+// the boards name the place from their own tables, in every language, so no
+// typed word reaches a screen.
+function opsTestFrom(body, tz, now) {
+  const flight = opsCode(body.flight);
+  if (!flight || !OPS_FLIGHT_RE.test(flight)) return opsBad("The flight number is not one (two or three letters and its number, like AC1234)");
+  const airline = opsCode(body.airline);
+  if (!airline || !OPS_AIRLINE_RE.test(airline)) return opsBad("The airline is its two-letter or three-letter code, like AC or JZA");
+  const gate = opsCode(body.gate);
+  if (!gate || !OPS_GATE_RE.test(gate)) return opsBad("A gate is a short code with a digit, like 4, 15B or C-3, or one letter");
+  const dest = opsCode(body.dest);
+  if (!dest || !OPS_PLACE_RE.test(dest)) return opsBad("The destination is its three-letter airport code, like YYZ");
+  const status = body.status === undefined || body.status === null || body.status === "" ? "ontime" : body.status;
+  if (OPS_TEST_STATUS.indexOf(status) === -1) return opsBad("The status is not one the boards know: " + OPS_TEST_STATUS.join(", "));
+  const time = body.time;
+  if (typeof time !== "string" || !OPS_HHMM_RE.test(time)) return opsBad("The time is HH:MM, 24-hour, at the airport");
+  // today at the airport, or tomorrow when that time was more than an hour ago
+  const today = feedLocalDay(tz, now);
+  let sched = opsWallTs(tz, today, time);
+  if (!sched) return opsBad("The time is HH:MM, 24-hour, at the airport");
+  if (sched < now - 3600e3) sched = opsWallTs(tz, feedLocalDay(tz, now, 1), time);
+  const t = { flight, airline, gate, dest, status, time, day: feedLocalDay(tz, sched), sched };
+  const equip = opsCode(body.equip);
+  if (equip === null || (equip && !OPS_EQUIP_RE.test(equip))) return opsBad("An equipment code is two to four letters or digits, like 7M8");
+  if (equip) t.equip = equip;
+  const operator = opsCode(body.operator);
+  if (operator === null || (operator && !OPS_AIRLINE_RE.test(operator))) return opsBad("The operating airline is its two-letter or three-letter code, like QK");
+  if (operator && operator !== airline) t.operator = operator;
+  const mins = body.minutes === undefined || body.minutes === null || body.minutes === "" ? OPS_TEST_MIN_DEFAULT : body.minutes;
+  if (typeof mins !== "number" || !Number.isInteger(mins) || mins < 1 || mins > OPS_TEST_MIN_MAX) {
+    return opsBad("A test flight shows for 1 to 240 minutes (30 unless chosen)");
+  }
+  t.until = now + mins * 60e3;
+  return { test: t };
+}
+__name(opsTestFrom, "opsTestFrom");
+
+async function handleAirportOps(request, env, payload, origin, codeRaw, kind, item) {
+  const code = String(codeRaw || "").toUpperCase();
+  if (!AIRPORT_CODE_RE.test(code)) return jsonResponse({ error: "Not an airport code" }, 400, origin);
+  const method = request.method;
+  // GET /api/airport-ops/{code}: anyone signed in reads them
+  if (!kind) {
+    if (method !== "GET") return opsMethodRefused(origin, "GET");
+    let cfg = null;
+    try { cfg = JSON.parse((await env.FIDS_USERS.get(`airport:${code}`)) || "null"); } catch (e) { cfg = null; }
+    return jsonResponse({ ops: withoutNames(opsLive(cfg && cfg.ops, Date.now())) }, 200, origin);
+  }
+  const allow = kind === "fixes" ? (item ? "DELETE" : "PUT") : (item ? "DELETE" : "POST");
+  if (method !== allow) return opsMethodRefused(origin, allow);
+  if (!canChangeAirport(payload, code)) return airportRefused(origin);
+  let r;
+  if (item) {
+    // remove one, in one tap
+    if (kind === "fixes" ? !OPS_FIX_KEY_RE.test(item) : !OPS_TEST_ID_RE.test(item)) return jsonResponse({ error: "Not one of ours" }, 400, origin);
+    r = await opsChange(env, code, (ops) => {
+      if (kind === "fixes") delete ops.fixes[item];
+      else ops.tests = ops.tests.filter((t) => t.id !== item);
+    });
+  } else {
+    const got = await opsBody(request);
+    if (got.tooBig) return jsonResponse({ error: "Too much at once" }, 413, origin);
+    const body = got.body;
+    if (!body) return jsonResponse({ error: "Body must be JSON" }, 400, origin);
+    const tz = opsTz(code, body.tz);
+    if (!tz) return jsonResponse({ error: "The airport's time zone is needed (its zone in the boards' table)" }, 400, origin);
+    const now = Date.now();
+    const made = kind === "fixes" ? opsFixFrom(body, tz, now) : opsTestFrom(body, tz, now);
+    if (made.refused) return jsonResponse(made.refused, made.status, origin);
+    r = await opsChange(env, code, (ops) => {
+      if (kind === "fixes") {
+        if (made.empty) { delete ops.fixes[made.key]; return { key: made.key, removed: true }; }
+        if (!ops.fixes[made.key] && Object.keys(ops.fixes).length >= OPS_FIXES_MAX) return { refused: { error: "At most " + OPS_FIXES_MAX + " corrections at once" }, status: 409 };
+        ops.fixes[made.key] = { ...made.fix, savedAt: now, updatedBy: payload.sub };
+        return { key: made.key };
+      }
+      if (ops.tests.length >= OPS_TESTS_MAX) return { refused: { error: "At most " + OPS_TESTS_MAX + " test flights at once" }, status: 409 };
+      const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+      ops.tests.push({ id, ...made.test, savedAt: now, updatedBy: payload.sub });
+      return { id };
+    });
+  }
+  if (r.refused) return jsonResponse(r.refused, r.status, origin);
+  return jsonResponse({ success: true, ...(r.out || {}), ops: withoutNames(r.ops) }, 200, origin);
+}
+__name(handleAirportOps, "handleAirportOps");
 
 // ── ONE FONT FOR MANY AIRPORTS (v23985) ───────────────────────────────────
 // Sets the board font for a list of airports in one request. It writes the
@@ -1129,6 +1417,8 @@ async function handleGetBulkFont(env, payload, origin) {
   const airports = {};
   const rows = await _bfEach(names, (name) => _bfReadAirport(env, name.slice("airport:".length)));
   for (const r of rows) {
+    // v24230 (review) — nor is it an airport of the font list
+    if (!r.error && opsOnlyRecord(r.cfg)) continue;
     airports[r.code] = r.error
       ? { error: r.error }
       : { font: _bfFont(r.cfg.font), updatedAt: r.cfg.updatedAt || null };
@@ -1362,6 +1652,33 @@ async function handleAddYouTubeLibraryItem(request, env, payload, origin) {
 }
 __name(handleAddYouTubeLibraryItem, "handleAddYouTubeLibraryItem");
 
+// v24225 — what a gate screen can play from a library item's playback, gently:
+//   duration  seconds on screen, 3 to 600: a number, or a string of digits
+//             with or without "s" ("30s", as the staff menu writes it), or
+//             "indefinite" (the old "stay until next flight", still on saved
+//             ads: the screens give it the usual time); null or "" takes it off
+//   loop      true or false; null takes it off (the screens then loop)
+// Anything else is refused with the reason; nothing already stored is touched.
+const MEDIA_SECONDS_MIN = 3, MEDIA_SECONDS_MAX = 600;
+function mediaPlaybackProblem(pb) {
+  if ("loop" in pb && pb.loop !== null && typeof pb.loop !== "boolean") return "loop must be true or false";
+  if (!("duration" in pb)) return "";
+  const d = pb.duration;
+  if (d === null || d === "" || d === undefined) return "";
+  let s = NaN;
+  if (typeof d === "number") s = d;
+  else if (typeof d === "string") {
+    const t = d.trim().toLowerCase();
+    if (t === "indefinite") return "";
+    if (/^\d+(\.\d+)?s?$/.test(t)) s = parseFloat(t);
+  }
+  if (!Number.isFinite(s) || s < MEDIA_SECONDS_MIN || s > MEDIA_SECONDS_MAX) {
+    return `duration must be ${MEDIA_SECONDS_MIN} to ${MEDIA_SECONDS_MAX} seconds`;
+  }
+  return "";
+}
+__name(mediaPlaybackProblem, "mediaPlaybackProblem");
+
 // Admin-only — update a library item's editable fields (label, playback
 // settings). Body keys: { label?, playback?: { loop, duration } }.
 // Source/type/id can't be changed; delete + re-add for that.
@@ -1384,11 +1701,16 @@ async function handlePatchLibraryItem(request, env, payload, origin, itemId) {
     if (ALLOWED.includes(body.category)) item.category = body.category;
   }
   if (body.playback && typeof body.playback === "object") {
-    if (!item.playback) item.playback = {};
+    // v24225 — the gate screens play these now (time on screen, loop), so
+    // only what they can read is kept: see mediaPlaybackProblem.
+    const problem = mediaPlaybackProblem(body.playback);
+    if (problem) return jsonResponse({ error: problem }, 400, origin);
+    if (!item.playback || typeof item.playback !== "object") item.playback = {};
     if (typeof body.playback.loop === "boolean") item.playback.loop = body.playback.loop;
-    if (typeof body.playback.duration === "string" || typeof body.playback.duration === "number") {
-      item.playback.duration = body.playback.duration;
-    }
+    else if (body.playback.loop === null) delete item.playback.loop;
+    const dur = body.playback.duration;
+    if (dur === null || dur === "") delete item.playback.duration;
+    else if (dur !== undefined) item.playback.duration = typeof dur === "string" ? dur.trim().toLowerCase() : dur;
   }
   item.updatedAt = Date.now();
   lib.updatedAt = Date.now();
@@ -1555,6 +1877,103 @@ __name(handleGetDryDock, "handleGetDryDock");
 // a billion), while still being readable off a TV across a room.
 const SCREEN_ID_RE = /^[A-HJ-NP-Z2-9]{6}$/;   // no I/O/0/1 — they are read wrong off a screen
 
+// ── A TV'S OWN CHOICES (v24231) ───────────────────────────────────────────
+// Beside its airport, board and gate, a screen in the list can carry what
+// only that TV should do differently:
+//   belt     a baggage board: the belt it shows ("" lets the board choose)
+//   choices  langs   one or two of the board languages, the first the main one
+//            view    "dep" or "arr" on a departures and arrivals board;
+//                    none: the two take turns
+//            turned  "up" (upright, the TV turns its own picture), "90" (the
+//                    picture turned right, clockwise),
+//                    "270" (turned left); none: as the TV reports itself
+//            blocks  { aircraft, media, map } on or off, on a gate board;
+//                    none: all three
+// Each value is one the boards read (fidsScreenChoices in host-airport.js,
+// resolveLangs in board-strings.js, fids-core.js and gids-layout.js), and
+// anything else is refused with a 400. A choice at its usual value is not
+// stored. A request that leaves `belt` or `choices` out keeps what the
+// screen has (the old menu sends neither), minus what the board it is given
+// does not have. Who may change them is who may change the screen.
+const SCREEN_LANGS = ["en", "fr", "es", "de", "it", "pt", "ja", "zh", "ar"];   // BoardStrings.LANGS
+const SCREEN_VIEWS = ["dep", "arr"];
+const SCREEN_TURNS = ["up", "90", "270"];
+const SCREEN_BLOCKS = ["aircraft", "media", "map"];
+const SCREEN_CHOICE_KEYS = ["langs", "view", "turned", "blocks"];
+// The airports of Québec, where the boards put French first (FR_FIRST in
+// board-strings.js; tests/screen-own-choices.test.js keeps the two equal).
+// A TV there keeps French among its languages: the law and the boards both
+// want French on every public screen there (v24231).
+const SCREEN_FR_FIRST = new Set([
+  "YUL", "YQB", "YHU", "YRJ", "YMX", "YMY", "YBG", "YVO", "YZV", "YUY", "YGP", "YGL",
+  "YGW", "YKQ", "YPX", "YVP", "YHR", "YNA", "YBC", "YTF", "AKV", "YIK", "YZG", "YQC",
+  "YKG", "XGR", "SSQ", "YAH", "YAR", "YAU", "YBJ", "YBX", "YDO", "YEY", "YFE", "YFG",
+  "YGR", "YGV", "YIF", "YJN", "YKL", "YKU", "YLP", "YLQ", "YLS", "YME", "YML", "YMT",
+  "YMW", "YNC", "YND", "YNM", "YNS", "YOI", "YPH", "YPJ", "YPN", "YRI", "YRQ", "YSC",
+  "YTM", "YTQ", "YUD", "YVB", "YWB", "YWQ", "YXK", "YYY", "ZBM", "ZEM", "ZGS", "ZKG",
+  "ZLT", "ZTB",
+]);
+// a belt as the baggage boards name it: 2, 4A, or terminal and belt, 1-4
+const SCREEN_BELT_RE = /^[A-Z0-9]{1,3}(-[A-Z0-9]{1,3})?$/;
+
+/** { choices } (null: none) or { error } for what a request sends as `choices`. */
+function screenChoicesOf(raw, board) {
+  if (raw === null) return { choices: null };
+  if (typeof raw !== "object" || Array.isArray(raw)) return { error: "choices must be an object" };
+  for (const k of Object.keys(raw)) {
+    if (SCREEN_CHOICE_KEYS.indexOf(k) === -1) return { error: "choices can only be langs, view, turned and blocks" };
+  }
+  const out = {};
+  if (raw.langs !== undefined && raw.langs !== null) {
+    if (!Array.isArray(raw.langs) || raw.langs.length > 2) return { error: "langs must be a list of one or two languages" };
+    const langs = [];
+    for (const l of raw.langs) {
+      if (typeof l !== "string" || SCREEN_LANGS.indexOf(l) === -1) return { error: "langs can only be en, fr, es, de, it, pt, ja, zh or ar" };
+      if (langs.indexOf(l) !== -1) return { error: "langs has the same language twice" };
+      langs.push(l);
+    }
+    if (langs.length) out.langs = langs;
+  }
+  if (raw.view !== undefined && raw.view !== null && raw.view !== "" && raw.view !== "rotate") {
+    if (SCREEN_VIEWS.indexOf(raw.view) === -1) return { error: "view must be dep, arr or rotate" };
+    if (board !== "fids") return { error: "only a departures and arrivals board has a view" };
+    out.view = raw.view;
+  }
+  if (raw.turned !== undefined && raw.turned !== null && raw.turned !== "") {
+    if (SCREEN_TURNS.indexOf(raw.turned) === -1) return { error: "turned must be up, 90 or 270" };
+    out.turned = raw.turned;
+  }
+  if (raw.blocks !== undefined && raw.blocks !== null) {
+    const b = raw.blocks;
+    if (typeof b !== "object" || Array.isArray(b)) return { error: "blocks must be an object" };
+    const blocks = {};
+    for (const k of Object.keys(b)) {
+      if (SCREEN_BLOCKS.indexOf(k) === -1) return { error: "blocks can only be aircraft, media and map" };
+      if (typeof b[k] !== "boolean") return { error: "each block is true or false" };
+    }
+    for (const k of SCREEN_BLOCKS) blocks[k] = b[k] !== false;
+    const on = SCREEN_BLOCKS.filter((k) => blocks[k]).length;
+    if (!on) return { error: "a gate screen needs at least one block on" };
+    if (on < SCREEN_BLOCKS.length) {
+      if (board !== "gids") return { error: "only a gate board has gate blocks" };
+      out.blocks = blocks;
+    }
+  }
+  return { choices: Object.keys(out).length ? out : null };
+}
+__name(screenChoicesOf, "screenChoicesOf");
+
+/** The choices a screen keeps when its board changes: only what that board has. */
+function screenChoicesFor(choices, board) {
+  if (!choices || typeof choices !== "object") return null;
+  const out = {};
+  for (const k of SCREEN_CHOICE_KEYS) if (choices[k] !== undefined) out[k] = choices[k];
+  if (board !== "fids") delete out.view;
+  if (board !== "gids") delete out.blocks;
+  return Object.keys(out).length ? out : null;
+}
+__name(screenChoicesFor, "screenChoicesFor");
+
 async function _screensDoc(env) {
   const raw = await env.FIDS_USERS.get("screens");
   if (!raw) return { v: 1, screens: {}, updatedAt: null };
@@ -1576,9 +1995,12 @@ async function handleGetScreen(env, origin, id) {
   // Unclaimed is a normal answer, not an error: it is what a new TV sees while
   // it waits to be claimed, and it must not look like a failure.
   if (!scr) return jsonResponse({ claimed: false, id }, 200, origin);
+  // v24231 — and its own choices, which the TV applies itself (fids-core.js,
+  // _fidsScreenChoicesTake): its belt rides in the address like the gate.
   return jsonResponse({
     claimed: true, id, name: scr.name, airport: scr.airport, board: scr.board,
-    gate: scr.gate || ""
+    gate: scr.gate || "", belt: scr.belt || "",
+    choices: screenChoicesFor(scr.choices, scr.board) || {}
   }, 200, origin);
 }
 __name(handleGetScreen, "handleGetScreen");
@@ -1629,6 +2051,25 @@ async function handlePutScreen(request, env, payload, origin, id) {
   if (gate && board !== "gids") {
     return jsonResponse({ error: "only a gate board has a gate" }, 400, origin);
   }
+  // v24231 — the belt of a baggage board, and the TV's own choices (above).
+  // Left out of the request, they stay as the screen has them.
+  let belt;
+  if (body.belt !== undefined) {
+    if (typeof body.belt !== "string" && body.belt !== null) return jsonResponse({ error: "belt must be text" }, 400, origin);
+    belt = body.belt === null ? "" : body.belt.trim().toUpperCase();
+    if (belt && !SCREEN_BELT_RE.test(belt)) return jsonResponse({ error: "belt should look like 2, 4A or 1-4" }, 400, origin);
+    if (belt && board !== "bids") return jsonResponse({ error: "only a baggage board has a belt" }, 400, origin);
+  }
+  let choices;
+  if (body.choices !== undefined) {
+    const c = screenChoicesOf(body.choices, board);
+    if (c.error) return jsonResponse({ error: c.error }, 400, origin);
+    choices = c.choices;
+  }
+
+  if (!canChangeAirport(payload, airport)) return airportRefused(origin);
+
+  if (!canChangeAirport(payload, airport)) return airportRefused(origin);
 
   if (!canChangeAirport(payload, airport)) return airportRefused(origin);
 
@@ -1639,12 +2080,27 @@ async function handlePutScreen(request, env, payload, origin, id) {
 
   const was = doc.screens[id];
   if (was && !canChangeAirport(payload, was.airport)) return airportRefused(origin);
+  if (belt === undefined) belt = (was && board === "bids" && typeof was.belt === "string") ? was.belt : "";
+  if (choices === undefined) {
+    choices = was ? screenChoicesFor(was.choices, board) : null;
+    // A line moved to a Québec airport drops languages without French: the
+    // TV then speaks as the airport does, French first.
+    if (choices && choices.langs && SCREEN_FR_FIRST.has(airport) && choices.langs.indexOf("fr") === -1) {
+      const rest = { ...choices };
+      delete rest.langs;
+      choices = Object.keys(rest).length ? rest : null;
+    }
+  } else if (choices && choices.langs && SCREEN_FR_FIRST.has(airport) && choices.langs.indexOf("fr") === -1) {
+    return jsonResponse({ error: "A TV at a Québec airport keeps French: pick French as one of its two languages" }, 400, origin);
+  }
   doc.screens[id] = {
     name, airport, board, gate,
     claimedAt: (was && was.claimedAt) || Date.now(),
     updatedAt: Date.now(),
     updatedBy: payload.sub || "admin"
   };
+  if (belt) doc.screens[id].belt = belt;
+  if (choices) doc.screens[id].choices = choices;
   doc.v = 1;
   doc.updatedAt = Date.now();
   await env.FIDS_USERS.put("screens", JSON.stringify(doc));
@@ -1705,8 +2161,25 @@ async function handlePutMediaAssignments(request, env, payload, origin) {
   if (typeof body !== "object" || body === null) {
     return jsonResponse({ error: "Body must be an object" }, 400, origin);
   }
+  const airlines = body.airlines && typeof body.airlines === "object" && !Array.isArray(body.airlines) ? body.airlines : {};
+  // v24225 — the gate screens play each list as its way says, so the two
+  // fields they read are kept to what they understand: mode is "single" (one
+  // ad only) or "rotate" (take turns, also for anything else sent), and
+  // itemIds is a list of ids. primaryId (the main ad) and every other field
+  // pass through as sent.
+  for (const code of Object.keys(airlines)) {
+    const entry = airlines[code];
+    if (!entry || typeof entry !== "object") continue;
+    for (const slot of ["videos", "images"]) {
+      const s = entry[slot];
+      if (!s || typeof s !== "object" || Array.isArray(s)) continue;
+      s.mode = s.mode === "single" ? "single" : "rotate";
+      s.itemIds = Array.isArray(s.itemIds) ? s.itemIds.filter((x) => typeof x === "string" && x) : [];
+      if (s.primaryId !== undefined && s.primaryId !== null && typeof s.primaryId !== "string") s.primaryId = null;
+    }
+  }
   const cfg = {
-    airlines: body.airlines && typeof body.airlines === "object" ? body.airlines : {},
+    airlines,
     updatedAt: Date.now(),
     updatedBy: payload.sub || "admin"
   };
@@ -15364,7 +15837,12 @@ var fids_proxy_default = {
       if (path === "/api/airport-config" && request.method === "GET") return handleListAirports(env, origin);
       const apMatch = path.match(/^\/api\/airport-config\/([A-Za-z0-9]+)$/);
       if (apMatch && request.method === "PUT") return handlePutAirport(request, env, payload, origin, apMatch[1]);
-      if (apMatch && request.method === "DELETE") return handleDeleteAirport(env, payload, origin, apMatch[1]);
+      if (apMatch && request.method === "DELETE") return refuseDeleteAirport(origin);
+      // v24230 — the gate corrections and test flights of an airport
+      // (handleAirportOps: an Admin, or a Manager of that airport, writes;
+      // anyone signed in reads; any other method is 405)
+      const opsMatch = path.match(/^\/api\/airport-ops\/([A-Za-z0-9]+)(?:\/(fixes|tests)(?:\/([A-Za-z0-9_-]+))?)?$/);
+      if (opsMatch) return handleAirportOps(request, env, payload, origin, opsMatch[1], opsMatch[2] || "", opsMatch[3] || "");
       // ── One font for many airports (v23985) — admin only, enforced in each
       // handler; see handlePostBulkFont.
       if (path === "/api/bulk-font" && request.method === "GET") return handleGetBulkFont(env, payload, origin);

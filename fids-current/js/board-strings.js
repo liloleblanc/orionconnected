@@ -1459,6 +1459,31 @@
     appReg: { en: 'Reg', fr: 'Imm.', es: 'Mat.', de: 'Kennz.', it: 'Immatr.', pt: 'Matr.', ja: '登録記号', zh: '注册号', ar: 'التسجيل' },
     appOperatedBy: { en: 'Operated by', fr: 'Exploité par', es: 'Operado por', de: 'Durchgeführt von', it: 'Operato da', pt: 'Operado por', ja: '運航', zh: '执飞', ar: 'تُشغّل بواسطة' },
     appDetails: { en: 'Flight details', fr: 'Détails du vol', es: 'Detalles del vuelo', de: 'Flugdetails', it: 'Dettagli del volo', pt: 'Detalhes do voo', ja: 'フライト詳細', zh: '航班详情', ar: 'تفاصيل الرحلة' },
+    // v24229 — PHONE: TAP A FLIGHT TO FOLLOW IT (app.html followSteps and
+    // trkMapHtml): the steps of one flight under its map, and the line under
+    // the map that says where the plane on it is. Departed, Landed, Gate and
+    // Belt are the store's own words above. {H} and {M} are the hours and
+    // the minutes still to fly, {G} a gate, {N} a number of minutes.
+    // At the gate is fids-core.js atGateLbl, word for word. In flight (the
+    // look said In the air): the store's English never writes air in lower
+    // case, which would make the guard read the airline name Air Canada
+    // Express as a label.
+    appTrkInAir: { en: 'In flight', fr: 'En vol', es: 'En vuelo', de: 'In der Luft', it: 'In volo', pt: 'Em voo', ja: '飛行中', zh: '飞行中', ar: 'في الجو' },
+    appTrkLeftM: { en: '{M} min left', fr: 'encore {M} min', es: 'faltan {M} min', de: 'noch {M} Min.', it: 'mancano {M} min', pt: 'faltam {M} min', ja: 'あと{M}分', zh: '还剩{M}分钟', ar: 'يتبقى {M} د' },
+    appTrkLeftHM: { en: '{H} h {M} min left', fr: 'encore {H} h {M} min', es: 'faltan {H} h {M} min', de: 'noch {H} Std. {M} Min.', it: 'mancano {H} h {M} min', pt: 'faltam {H} h {M} min', ja: 'あと{H}時間{M}分', zh: '还剩{H}小时{M}分钟', ar: 'يتبقى {H} س {M} د' },
+    appTrkAtGate: { en: 'At the gate', fr: 'À la porte', es: 'En la puerta', de: 'Am Gate', it: 'Al gate', pt: 'No portão', ja: '到着済み', zh: '已到登机口', ar: 'عند البوابة' },
+    appTrkAtGateN: { en: 'At gate {G}', fr: 'À la porte {G}', es: 'En la puerta {G}', de: 'Am Gate {G}', it: 'Al gate {G}', pt: 'No portão {G}', ja: '{G}番ゲートに到着', zh: '已到{G}号登机口', ar: 'عند البوابة {G}' },
+    appTrkBags: { en: 'Bags on belt', fr: 'Bagages au carrousel', es: 'Equipaje en la cinta', de: 'Gepäck auf dem Band', it: 'Bagagli sul nastro', pt: 'Bagagem na esteira', ja: 'ターンテーブルに手荷物', zh: '行李已上转盘', ar: 'الأمتعة على السير' },
+    appTrkTaxiGate: { en: 'Taxiing to gate {G}', fr: 'Roule vers la porte {G}', es: 'Rodando hacia la puerta {G}', de: 'Rollt zum Gate {G}', it: 'In rullaggio verso il gate {G}', pt: 'Taxiando para o portão {G}', ja: '{G}番ゲートへ地上走行中', zh: '正滑行至{G}号登机口', ar: 'تسير إلى البوابة {G}' },
+    appTrkTaxi: { en: 'Taxiing', fr: 'Roule au sol', es: 'Rodando', de: 'Rollt', it: 'In rullaggio', pt: 'Taxiando', ja: '地上走行中', zh: '滑行中', ar: 'تسير على الأرض' },
+    appTrkPosAgo: { en: 'Position {N} min ago', fr: 'Position il y a {N} min', es: 'Posición hace {N} min', de: 'Position vor {N} Min.', it: 'Posizione {N} min fa', pt: 'Posição há {N} min', ja: '{N}分前の位置', zh: '{N}分钟前的位置', ar: 'الموقع قبل {N} د' },
+    appTrkPosNow: { en: 'Position just now', fr: 'Position à l’instant', es: 'Posición ahora mismo', de: 'Position gerade eben', it: 'Posizione adesso', pt: 'Posição agora mesmo', ja: '現在の位置', zh: '刚刚的位置', ar: 'الموقع الآن' },
+    appTrkParkedGate: { en: 'Parked at gate {G}', fr: 'Stationné à la porte {G}', es: 'Estacionado en la puerta {G}', de: 'Geparkt am Gate {G}', it: 'Parcheggiato al gate {G}', pt: 'Estacionado no portão {G}', ja: '{G}番ゲートに駐機中', zh: '停靠在{G}号登机口', ar: 'متوقفة عند البوابة {G}' },
+    appTrkNoPos: { en: 'Position not available yet', fr: 'Position pas encore disponible', es: 'Posición aún no disponible', de: 'Position noch nicht verfügbar', it: 'Posizione non ancora disponibile', pt: 'Posição ainda não disponível', ja: '位置情報はまだありません', zh: '暂无位置信息', ar: 'الموقع غير متاح بعد' },
+    appTrkRoute: { en: 'Route', fr: 'Trajet', es: 'Ruta', de: 'Flugstrecke', it: 'Rotta', pt: 'Rota', ja: '経路', zh: '航线', ar: 'المسار' },
+    // the map's credit for a position the Flightradar24 fixes gave, the
+    // maps' own credFr24Line word for word (app.html names no FR24 key)
+    appTrkCredPos: { en: 'Flight positions: Flightradar24', fr: 'Positions des vols : Flightradar24', es: 'Posiciones de los vuelos: Flightradar24', de: 'Flugpositionen: Flightradar24', it: 'Posizioni dei voli: Flightradar24', pt: 'Posições dos voos: Flightradar24', ja: '航空機の位置：Flightradar24', zh: '航班位置：Flightradar24', ar: 'مواقع الرحلات: Flightradar24' },
     appTabFlights: { $ctx: 'the tab bar: the flights screen', en: 'Flights', fr: 'Vols', es: 'Vuelos', de: 'Flüge', it: 'Voli', pt: 'Voos', ja: 'フライト', zh: '航班', ar: 'الرحلات' },
     appTabExplore: { en: 'Explore', fr: 'Explorer', es: 'Explorar', de: 'Entdecken', it: 'Esplora', pt: 'Descobrir', ja: '探す', zh: '探索', ar: 'استكشاف' },
     appTabBag: { en: 'Baggage', fr: 'Bagages', es: 'Equipaje', de: 'Gepäck', it: 'Bagagli', pt: 'Bagagem', ja: '手荷物', zh: '行李', ar: 'الأمتعة' },
@@ -1500,6 +1525,16 @@
     nowGate:     { en:'now Gate', fr:'maintenant porte', es:'ahora puerta', de:'jetzt Gate', it:'ora gate', pt:'agora portão', ja:'変更後のゲート', zh:'现登机口', ar:'البوابة الجديدة' },
     gateChange:  { en:'Gate change', fr:'Changement de porte', es:'Cambio de puerta', de:'Gate-Wechsel', it:'Cambio gate', pt:'Mudança de portão', ja:'ゲート変更', zh:'登机口变更', ar:'تغيير البوابة' },
     gateMovedProceed: { en:'Please proceed to Gate {GATE}', fr:'Veuillez vous diriger vers la porte {GATE}', es:'Diríjase a la puerta {GATE}', de:'Bitte begeben Sie sich zu Gate {GATE}', it:'Procedere al gate {GATE}', pt:'Dirija-se ao portão {GATE}', ja:'ゲート {GATE} へお進みください', zh:'请前往 {GATE} 登机口', ar:'يرجى التوجه إلى البوابة {GATE}' },
+    // v24230 — THE READY-MADE GATE MESSAGES (fids-core.js FIDS_OPS_MESSAGES).
+    // Staff pick one in the Override panel for a departure, and every gate
+    // screen of the airport shows it in its message strip, in the languages of
+    // the board, in place of the free text that showed in one language only.
+    // Three are said elsewhere already and their keys are used as they are
+    // (seatedUntilZone, docsPassOnly, gateChange); these three are new.
+    // General and factual: nothing about a particular airline or rule.
+    opsMsgFull: { en: 'This flight is full', fr: 'Ce vol est complet', es: 'Este vuelo está completo', de: 'Dieser Flug ist ausgebucht', it: 'Questo volo è al completo', pt: 'Este voo está lotado', ja: 'この便は満席です', zh: '本航班已满座', ar: 'هذه الرحلة ممتلئة' },
+    opsMsgCarryOn: { en: 'Cabin space is limited. Carry-on bags may be checked at the gate.', fr: 'L’espace en cabine est limité. Les bagages de cabine pourraient être enregistrés à la porte.', es: 'El espacio en cabina es limitado. El equipaje de mano podría facturarse en la puerta.', de: 'Der Platz in der Kabine ist begrenzt. Handgepäck kann am Gate aufgegeben werden.', it: 'Lo spazio in cabina è limitato. Il bagaglio a mano potrebbe essere imbarcato in stiva al gate.', pt: 'O espaço na cabine é limitado. A bagagem de mão pode ser despachada no portão.', ja: '機内の収納スペースには限りがあります。機内持ち込み手荷物はゲートでお預かりする場合があります。', zh: '客舱空间有限，随身行李可能需在登机口托运。', ar: 'المساحة في المقصورة محدودة. قد تُشحن حقائب اليد عند البوابة.' },
+    opsMsgDeicing: { en: 'This flight is delayed for de-icing', fr: 'Ce vol est retardé pour le dégivrage', es: 'Este vuelo se retrasa por el deshielo de la aeronave', de: 'Dieser Flug verspätet sich wegen der Enteisung', it: 'Questo volo è in ritardo per lo sghiacciamento', pt: 'Este voo está atrasado devido ao degelo da aeronave', ja: 'この便は除氷作業のため遅れています', zh: '本航班因除冰作业延误', ar: 'تأخرت هذه الرحلة بسبب إزالة الجليد' },
     // ── THE HOMEPAGE AND ITS CREDITS PAGE (www.orionconnected.com) ────────
     // home.html and credits.html, through js/home.js. Not a board: a page in
     // ONE language at a time, the reader's (BoardStrings.pageLang). Placeholders
@@ -2344,15 +2379,17 @@
     return out;
   }
 
-  // The board's ordered languages. Precedence, unchanged:
+  // The board's ordered languages. Precedence:
   //   1. ?langs= / ?lang= in the URL
-  //   2. the saved per-airport choice, localStorage fids_langs_<IATA>
+  //   2. v24231 — a paired TV's own languages, set on its line in the
+  //      Screens list (fidsScreenChoices in host-airport.js; o.screen)
+  //   3. the saved per-airport choice, localStorage fids_langs_<IATA>
   //      (toggleLang is its only writer)
-  //   3. the configured `langs`
-  //   4. the per-airport default
+  //   4. the configured `langs`
+  //   5. the per-airport default
   // then the Québec rule. A phone (o.phone) shows one language:
   // fids_mobile_lang, else the browser's own language, else English.
-  //   o = { iata, search, saved, configured, phone, phoneSaved, navigatorLang }
+  //   o = { iata, search, screen, saved, configured, phone, phoneSaved, navigatorLang }
   // Returns { langs, source }.
   function resolveLangs(o) {
     o = o || {};
@@ -2371,6 +2408,7 @@
       var raw = q ? (q.get('langs') || q.get('lang') || '') : '';
       if (raw) { var u = parseList(raw); if (u.length) { list = u; source = 'url'; } }
     } catch (e) {}
+    if (!list && o.screen) { var t = parseList(o.screen, 2); if (t.length) { list = t; source = 'screen'; } }
     if (!list && o.saved) { var s = parseList(o.saved); if (s.length) { list = s; source = 'saved'; } }
     if (!list && Array.isArray(o.configured) && o.configured.length) {
       var c = cleanList(o.configured); if (c.length) { list = c; source = 'config'; }
@@ -2417,7 +2455,8 @@
   function bootLangs() {
     var L = boardLangs();
     if (L) return cleanList(L);
-    var iata = '', search = '', saved = null, phone = false, phoneSaved = null;
+    var iata = '', search = '', saved = null, phone = false, phoneSaved = null, screen = '';
+    try { screen = (window.fidsScreenChoices && window.fidsScreenChoices.langs()) || ''; } catch (e0) {}
     try {
       search = String(location.search || '');
       var q = new URLSearchParams(search);
@@ -2430,7 +2469,7 @@
         try { if (localStorage.getItem('fids_lang_recovery_v27_done')) phoneSaved = localStorage.getItem('fids_mobile_lang'); } catch (e3) {}
       }
     } catch (e) {}
-    return resolveLangs({ iata: iata, search: search, saved: saved, phone: phone, phoneSaved: phoneSaved }).langs;
+    return resolveLangs({ iata: iata, search: search, screen: screen, saved: saved, phone: phone, phoneSaved: phoneSaved }).langs;
   }
   // A loader status line: the board's first language, in capitals, trailing
   // ellipsis ('CHARGEMENT…'); `bare` leaves the ellipsis off ('PORTE 4').

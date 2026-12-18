@@ -31,7 +31,7 @@
 
   // Minimum role rank required to see each section capability.
   var CAP_MIN = {
-    'look-basic':   RANK.viewer,    // theme, display mode, ticker
+    'look-basic':   RANK.viewer,    // theme, ticker
     'look-adv':     RANK.operator,  // fonts, custom colours, layout
     'blocks':       RANK.operator,  // GIDS gate blocks
     'display-opts': RANK.operator,  // display options, background
