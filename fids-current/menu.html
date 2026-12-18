@@ -326,6 +326,8 @@
         <button class="sm-pill" id="cuSizeLarge"  onclick="cuSetSize('large')">Large</button>
       </div>
       <div id="cuSizeNote" style="margin:0 0 14px;font-size:11px;line-height:1.5;color:#9ca3af;">Signed in as admin: every screen at this airport changes within 10 seconds and keeps it. Not signed in: this screen only.</div>
+      <!-- v24246 — a baggage TV with its own row size on its line in the Screens list (menu.js _cuTvChoiceLocks) -->
+      <div id="cuSizeTv" style="display:none;margin:0 0 14px;font-size:11px;line-height:1.5;color:#9ca3af;">Set for this TV on the settings page. This TV is in the Screens list: its row size is set on its line there.</div>
 
       <!-- ─── 3b. GIDS GATE BLOCKS ─── -->
       <div class="sm-label" data-sec="blocks">GIDS Gate Blocks
@@ -452,12 +454,14 @@
         <button class="sm-pill active" id="smBg_photo" onclick="menuSetBg('photo')">Photo</button>
         <button class="sm-pill" id="smBg_airline" onclick="menuSetBg('airline')">Airline</button>
         <button class="sm-pill" id="smBg_custom" onclick="menuSetBg('custom')">Custom</button>
-        <button class="sm-pill" onclick="manageCustomBgUrls()" style="padding:4px 10px;">⚙ Manage URLs</button>
+        <button class="sm-pill" id="smBgManage" onclick="manageCustomBgUrls()" style="padding:4px 10px;">⚙ Manage URLs</button>
       </div>
+      <!-- v24246 — a gate TV with its own background on its line in the Screens list (menu.js _cuTvChoiceLocks) -->
+      <div id="smBgTv" style="display:none;margin:0 0 10px;font-size:11px;line-height:1.5;color:#9ca3af;">Set for this TV on the settings page. This TV is in the Screens list: its background and its pictures are set on its line there.</div>
       <div id="smAirlineBgPickWrap" style="display:none;margin-bottom:14px;">
         <select class="sm-select" id="smAirlineBgPick"
                 onchange="if(typeof setAirlineBgPick==='function')setAirlineBgPick(this.value);">
-          <option value="auto">Auto (rotate every 10s)</option>
+          <option value="auto">Auto (rotate every 45s)</option>
         </select>
       </div>
       <div style="margin-bottom:14px;"></div>

@@ -1932,7 +1932,23 @@ const SCREEN_ID_RE = /^[A-HJ-NP-Z2-9]{6}$/;   // no I/O/0/1 — they are read wr
 //                    picture turned right, clockwise),
 //                    "270" (turned left); none: as the TV reports itself
 //            blocks  { aircraft, media, map } on or off, on a gate board;
-//                    none: all three
+//                    none: all three. v24246 — and `order`, the three
+//                    from left to right, when one is sent: kept even when
+//                    it is the usual one (aircraft, media, map), since it
+//                    puts the TV on that order over one kept in the
+//                    browser on it. An empty order is none.
+//            bg      v24246 — the background of a gate board:
+//                    { mode: "photo" } the city photo, { mode: "airline" }
+//                    the scenes of the airline, { mode: "custom", pics }
+//                    pictures of the library (their ids, 1 to
+//                    SCREEN_BG_PICS_MAX, in the order they take turns);
+//                    none: as the TV has it (the city photo, or what staff
+//                    picked in the menu on that TV)
+//            bagSize v24246 — the row size of a baggage board: small, medium
+//                    or large; none: as the TV has it. The settings page
+//                    offers no control for it yet: the belt sign of today
+//                    (bidsv3) sizes its rows by the width of the list, not
+//                    by this size, so it would change nothing on the TV.
 // Each value is one the boards read (fidsScreenChoices in host-airport.js,
 // resolveLangs in board-strings.js, fids-core.js and gids-layout.js), and
 // anything else is refused with a 400. A choice at its usual value is not
@@ -1943,7 +1959,11 @@ const SCREEN_LANGS = ["en", "fr", "es", "de", "it", "pt", "ja", "zh", "ar"];   /
 const SCREEN_VIEWS = ["dep", "arr"];
 const SCREEN_TURNS = ["up", "90", "270"];
 const SCREEN_BLOCKS = ["aircraft", "media", "map"];
-const SCREEN_CHOICE_KEYS = ["langs", "view", "turned", "blocks"];
+const SCREEN_BG_MODES = ["photo", "airline", "custom"];
+const SCREEN_BG_PICS_MAX = 12;
+const SCREEN_BG_PIC_ID_RE = /^[A-Za-z0-9-]{1,64}$/;   // a library item id (handleDeleteLibraryItem)
+const SCREEN_BAG_SIZES = ["small", "medium", "large"];   // data-fids-logo-size of a baggage board (not followed by the bidsv3 belt sign yet)
+const SCREEN_CHOICE_KEYS = ["langs", "view", "turned", "blocks", "bg", "bagSize"];
 // The airports of Québec, where the boards put French first (FR_FIRST in
 // board-strings.js; tests/screen-own-choices.test.js keeps the two equal).
 // A TV there keeps French among its languages: the law and the boards both
@@ -1966,7 +1986,7 @@ function screenChoicesOf(raw, board) {
   if (raw === null) return { choices: null };
   if (typeof raw !== "object" || Array.isArray(raw)) return { error: "choices must be an object" };
   for (const k of Object.keys(raw)) {
-    if (SCREEN_CHOICE_KEYS.indexOf(k) === -1) return { error: "choices can only be langs, view, turned and blocks" };
+    if (SCREEN_CHOICE_KEYS.indexOf(k) === -1) return { error: "choices can only be langs, view, turned, blocks, bg and bagSize" };
   }
   const out = {};
   if (raw.langs !== undefined && raw.langs !== null) {
@@ -1993,20 +2013,91 @@ function screenChoicesOf(raw, board) {
     if (typeof b !== "object" || Array.isArray(b)) return { error: "blocks must be an object" };
     const blocks = {};
     for (const k of Object.keys(b)) {
-      if (SCREEN_BLOCKS.indexOf(k) === -1) return { error: "blocks can only be aircraft, media and map" };
+      if (k === "order") continue;
+      if (SCREEN_BLOCKS.indexOf(k) === -1) return { error: "blocks can only be aircraft, media, map and their order" };
       if (typeof b[k] !== "boolean") return { error: "each block is true or false" };
     }
     for (const k of SCREEN_BLOCKS) blocks[k] = b[k] !== false;
     const on = SCREEN_BLOCKS.filter((k) => blocks[k]).length;
     if (!on) return { error: "a gate screen needs at least one block on" };
-    if (on < SCREEN_BLOCKS.length) {
+    // v24246 — the order, left to right: known blocks, each once; one left
+    // out goes after the others, in the usual order. An order sent is kept,
+    // the usual one too: it is how a TV is put back on the usual order when
+    // the browser on it keeps another. An empty list is no order.
+    let order = null;
+    if (b.order !== undefined && b.order !== null) {
+      if (!Array.isArray(b.order) || b.order.length > SCREEN_BLOCKS.length) return { error: "order must be a list of the gate blocks" };
+      const o = [];
+      for (const k of b.order) {
+        if (typeof k !== "string" || SCREEN_BLOCKS.indexOf(k) === -1) return { error: "order can only name aircraft, media and map" };
+        if (o.indexOf(k) !== -1) return { error: "order names the same block twice" };
+        o.push(k);
+      }
+      if (o.length) {
+        for (const k of SCREEN_BLOCKS) if (o.indexOf(k) === -1) o.push(k);
+        order = o;
+      }
+    }
+    if (on < SCREEN_BLOCKS.length || order) {
       if (board !== "gids") return { error: "only a gate board has gate blocks" };
+      if (order) blocks.order = order;
       out.blocks = blocks;
     }
+  }
+  // v24246 — the background of a gate TV (the pictures are checked against
+  // the library by handlePutScreen, which reads it)
+  if (raw.bg !== undefined && raw.bg !== null && raw.bg !== "") {
+    const g = raw.bg;
+    if (typeof g !== "object" || Array.isArray(g)) return { error: "bg must be an object" };
+    for (const k of Object.keys(g)) {
+      if (k !== "mode" && k !== "pics") return { error: "bg can only be a mode and its pictures" };
+    }
+    if (g.mode !== undefined && g.mode !== null && g.mode !== "") {
+      if (SCREEN_BG_MODES.indexOf(g.mode) === -1) return { error: "the background must be photo, airline or custom" };
+      const pics = [];
+      if (g.pics !== undefined && g.pics !== null) {
+        if (!Array.isArray(g.pics)) return { error: "pics must be a list of library pictures" };
+        for (const id of g.pics) {
+          if (typeof id !== "string" || !SCREEN_BG_PIC_ID_RE.test(id)) return { error: "pics must be a list of library pictures" };
+          if (pics.indexOf(id) !== -1) return { error: "pics has the same picture twice" };
+          pics.push(id);
+        }
+      }
+      if (g.mode === "custom") {
+        if (!pics.length) return { error: "a custom background needs at least one picture" };
+        if (pics.length > SCREEN_BG_PICS_MAX) return { error: `a custom background takes at most ${SCREEN_BG_PICS_MAX} pictures` };
+      } else if (pics.length) {
+        return { error: "pictures go with a custom background only" };
+      }
+      if (board !== "gids") return { error: "only a gate board has a background" };
+      out.bg = g.mode === "custom" ? { mode: "custom", pics } : { mode: g.mode };
+    } else if (g.pics !== undefined && g.pics !== null && !(Array.isArray(g.pics) && !g.pics.length)) {
+      return { error: "pictures go with a custom background only" };
+    }
+  }
+  // v24246 — the row size of a baggage TV
+  if (raw.bagSize !== undefined && raw.bagSize !== null && raw.bagSize !== "") {
+    if (SCREEN_BAG_SIZES.indexOf(raw.bagSize) === -1) return { error: "bagSize must be small, medium or large" };
+    if (board !== "bids") return { error: "only a baggage board has a bag row size" };
+    out.bagSize = raw.bagSize;
   }
   return { choices: Object.keys(out).length ? out : null };
 }
 __name(screenChoicesOf, "screenChoicesOf");
+
+/** v24246 — the ids of `pics` that are not pictures of the library ([] when
+ *  all are), or null when the library cannot be read. */
+async function screenBgPicsMissing(env, pics) {
+  let lib;
+  try {
+    const raw = await env.FIDS_USERS.get("media-library");
+    lib = raw ? JSON.parse(raw) : { items: [] };
+  } catch (e) { return null; }
+  const items = lib && Array.isArray(lib.items) ? lib.items : [];
+  return pics.filter((id) => !items.some((i) => i && i.id === id && i.type === "image"
+    && typeof i.url === "string" && /^https:\/\//.test(i.url)));
+}
+__name(screenBgPicsMissing, "screenBgPicsMissing");
 
 /** The choices a screen keeps when its board changes: only what that board has. */
 function screenChoicesFor(choices, board) {
@@ -2014,7 +2105,8 @@ function screenChoicesFor(choices, board) {
   const out = {};
   for (const k of SCREEN_CHOICE_KEYS) if (choices[k] !== undefined) out[k] = choices[k];
   if (board !== "fids") delete out.view;
-  if (board !== "gids") delete out.blocks;
+  if (board !== "gids") { delete out.blocks; delete out.bg; }
+  if (board !== "bids") delete out.bagSize;
   return Object.keys(out).length ? out : null;
 }
 __name(screenChoicesFor, "screenChoicesFor");
@@ -2130,6 +2222,12 @@ async function handlePutScreen(request, env, payload, origin, id) {
     const entry = index && index.docs[design];
     if (!entry || !entry.published) return jsonResponse({ error: "That design is not published for " + airport }, 400, origin);
     if (STUDIO_BOARD_FAMILY[board] !== entry.family) return jsonResponse({ error: "That design is made for another kind of screen" }, 400, origin);
+  }
+  // v24246 — the pictures of a custom background are pictures of the library
+  if (choices && choices.bg && choices.bg.pics) {
+    const missing = await screenBgPicsMissing(env, choices.bg.pics);
+    if (missing === null) return jsonResponse({ error: "The library could not be read: nothing was changed" }, 500, origin);
+    if (missing.length) return jsonResponse({ error: "Not a picture in the library: " + missing.join(", ") }, 400, origin);
   }
 
   const doc = await _screensDoc(env);
