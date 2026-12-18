@@ -805,6 +805,11 @@ async function handleListAirports(env, origin) {
           displayName: cfg.displayName || "",
           longName: cfg.longName || "",
           hasLogo: !!(cfg.logo && cfg.logo.url),
+          // v24247 — which picture it is (the same as GET /api/airport-config/{code}
+          // gives anyone): the settings page names the airports a library
+          // picture is the logo of, before the delete the server refuses
+          logoUrl: cfg.logo && typeof cfg.logo.url === "string" ? cfg.logo.url : "",
+          logoId: cfg.logo && typeof cfg.logo.library_id === "string" ? cfg.logo.library_id : "",
           updatedAt: cfg.updatedAt || null
         });
       } catch (e) {}
@@ -1816,8 +1821,44 @@ async function handleUploadLibraryItem(request, env, payload, origin, url) {
 }
 __name(handleUploadLibraryItem, "handleUploadLibraryItem");
 
+// v24247 — EVERY AIRPORT RECORD, read in parts (the bulk-font reader); a
+// record that cannot be read is passed over, and an ops-only one is no
+// airport setting.
+async function airportRecords(env) {
+  const names = [];
+  let cursor;
+  do {
+    const page = await env.FIDS_USERS.list(cursor ? { prefix: "airport:", cursor } : { prefix: "airport:" });
+    for (const k of page.keys) names.push(k.name);
+    cursor = page.list_complete === false ? page.cursor : null;
+  } while (cursor);
+  const rows = await _bfEach(names, (name) => _bfReadAirport(env, name.slice("airport:".length)));
+  return rows.filter((r) => !r.error && r.existed && !opsOnlyRecord(r.cfg));
+}
+__name(airportRecords, "airportRecords");
+
+// v24247 — is this airport logo that library picture? By its id (a pick from
+// the library), its address with or without ?v=, or its file.
+function logoUsesItem(logo, item) {
+  if (!logo || typeof logo !== "object" || !item || typeof item !== "object") return false;
+  const bare = (u) => String(u || "").split("?")[0];
+  if (item.id && logo.library_id === item.id) return true;
+  if (item.url && typeof logo.url === "string" && logo.url && bare(logo.url) === bare(item.url)) return true;
+  return !!(item.r2Key && logo.r2Key === item.r2Key);
+}
+__name(logoUsesItem, "logoUsesItem");
+
+// The codes of the airports whose logo is this picture, in order.
+async function airportsWithLogo(env, item) {
+  return (await airportRecords(env)).filter((r) => logoUsesItem(r.cfg.logo, item)).map((r) => String(r.code).toUpperCase()).sort();
+}
+__name(airportsWithLogo, "airportsWithLogo");
+
 // Admin-only — delete an item from the library. Removes the R2 object
 // (if any) and removes the item from any assignments referencing it.
+// v24247 — never the logo of an airport: its boards would ask for a file that
+// is gone. That is refused (409) with the airports, which get another logo,
+// or none, first.
 async function handleDeleteLibraryItem(env, payload, origin, itemId) {
   if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
   const existing = await env.FIDS_USERS.get("media-library");
@@ -1828,6 +1869,13 @@ async function handleDeleteLibraryItem(env, payload, origin, itemId) {
   const idx = lib.items.findIndex(x => x.id === itemId);
   if (idx < 0) return jsonResponse({ error: "Item not found" }, 404, origin);
   const item = lib.items[idx];
+  const logoOf = await airportsWithLogo(env, item);
+  if (logoOf.length) {
+    return jsonResponse({
+      error: "It is the logo of " + logoOf.join(", ") + ": give " + (logoOf.length > 1 ? "them" : "it") + " another logo, or take the logo off, first",
+      airports: logoOf
+    }, 409, origin);
+  }
   // Remove R2 object if it was an upload
   if (item.r2Key) {
     try { await env.FIDS_ASSETS.delete(item.r2Key); } catch (e) {}
@@ -3205,6 +3253,13 @@ __name(handleVecteezyImport, "handleVecteezyImport");
 // the type each is kept with.
 const AIRPORT_LOGO_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg" };
 const AIRPORT_LOGO_MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", gif: "image/gif", svg: "image/svg+xml" };
+// v24247 — AN UPLOADED LOGO GOES INTO THE MEDIA LIBRARY, with the airport
+// logos, and the airport takes it from there as a logo picked from the
+// library does (library_id): one file, kept once, that can be picked again
+// and is not deleted while an airport has it (handleDeleteLibraryItem).
+// Before, the file was kept in the airport's own folder as logo.<type>, and
+// an upload of another type left the older file behind. Those files go once
+// nothing names them (dropAirportLogoFiles).
 async function handleUploadAirportLogo(request, env, payload, origin, code) {
   const norm = normIata(code);
   // v24227 — an Admin, or a Manager of this airport (canChangeAirport)
@@ -3215,34 +3270,71 @@ async function handleUploadAirportLogo(request, env, payload, origin, code) {
   const ct = String(request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
   const fileExt = Object.prototype.hasOwnProperty.call(AIRPORT_LOGO_TYPES, ct) ? AIRPORT_LOGO_TYPES[ct] : "";
   if (!fileExt) return jsonResponse({ error: "The logo must be a PNG, JPEG, WebP, GIF or SVG picture" }, 415, origin);
-  const r2Key = `airports/${norm.toLowerCase()}/logo.${fileExt}`;
+  const id = crypto.randomUUID();
+  const r2Key = `media-library/${id}.${fileExt}`;
   try {
     const body = await request.arrayBuffer();
     if (body.byteLength === 0) return jsonResponse({ error: "Empty body" }, 400, origin);
     if (body.byteLength > 5 * 1024 * 1024) return jsonResponse({ error: "Logo too large (max 5MB)" }, 413, origin);
+    // the library is read first: one that cannot be read is not written over
+    const libRaw = await env.FIDS_USERS.get("media-library");
+    const lib = libRaw ? JSON.parse(libRaw) : { items: [] };
+    if (!lib || typeof lib !== "object" || Array.isArray(lib)) return jsonResponse({ error: "Corrupt library" }, 500, origin);
+    if (!Array.isArray(lib.items)) lib.items = [];
     await env.FIDS_ASSETS.put(r2Key, body, { httpMetadata: { contentType: AIRPORT_LOGO_MIME[fileExt] } });
-    const publicUrl = `${R2_PUBLIC_BASE}/${r2Key}?v=${Date.now()}`;
+    const publicUrl = `${R2_PUBLIC_BASE}/${r2Key}`;
+    const at = Date.now();
+    // named as the Display Studio names the logos it puts there
+    const item = { id, type: "image", category: "airport-logo", source: "upload", r2Key, url: publicUrl, mimeType: AIRPORT_LOGO_MIME[fileExt], sizeBytes: body.byteLength, label: `${norm} logo`, uploadedAt: at, uploadedBy: payload.sub || "admin" };
+    lib.items.push(item);
+    lib.updatedAt = at;
+    await env.FIDS_USERS.put("media-library", JSON.stringify(lib));
     const existing = await env.FIDS_USERS.get(`airport:${norm}`);
     let cfg = existing ? JSON.parse(existing) : {};
     const prevLogoSize = cfg.logo && AIRPORT_LOGO_SIZES.includes(cfg.logo.size) ? cfg.logo.size : "";
     cfg.logo = {
       url: publicUrl,
-      r2Key: r2Key,
+      library_id: id,
       position: (cfg.logo && cfg.logo.position) || "left",
       maxHeight: (cfg.logo && cfg.logo.maxHeight) || 64,
-      uploadedAt: Date.now()
+      uploadedAt: at
     };
     // a new picture keeps the size picked for the logo in the band
     if (prevLogoSize) cfg.logo.size = prevLogoSize;
-    cfg.updatedAt = Date.now();
+    cfg.updatedAt = at;
     cfg.updatedBy = payload.sub;
     await env.FIDS_USERS.put(`airport:${norm}`, JSON.stringify(cfg));
-    return jsonResponse({ success: true, logo: cfg.logo, config: isAdmin(payload) ? cfg : withoutNames(cfg) }, 200, origin);
+    // the logo is saved: a file left behind that cannot be removed now is
+    // only left behind, as before
+    try { await dropAirportLogoFiles(env, norm, libRaw); } catch (e) {}
+    const admin = isAdmin(payload);
+    return jsonResponse({ success: true, logo: cfg.logo, item: admin ? item : withoutNames(item), library: admin ? lib : withoutNames(lib), config: admin ? cfg : withoutNames(cfg) }, 200, origin);
   } catch (e) {
     return jsonResponse({ error: "Logo upload failed", details: e.message }, 500, origin);
   }
 }
 __name(handleUploadAirportLogo, "handleUploadAirportLogo");
+
+// v24247 — the files the uploads of an airport logo used to keep in the
+// airport's own folder (airports/<code>/logo.<type>, one per type), removed
+// once no airport record, library item or Display Studio design names one.
+async function dropAirportLogoFiles(env, norm, libRaw) {
+  const folder = `airports/${norm.toLowerCase().replace(/[^a-z0-9]/g, "")}/logo.`;
+  let left = Array.from(new Set(Object.values(AIRPORT_LOGO_TYPES))).map((ext) => folder + ext);
+  const named = (raw) => { if (typeof raw === "string" && raw) left = left.filter((k) => raw.indexOf(k) === -1); };
+  named(libRaw);
+  for (const r of await airportRecords(env)) named(JSON.stringify(r.cfg));
+  const studio = [];
+  let cursor;
+  do {
+    const page = await env.FIDS_USERS.list(cursor ? { prefix: "studio:", cursor } : { prefix: "studio:" });
+    for (const k of page.keys) if (/^studio:(doc|live|hist):/.test(k.name)) studio.push(k.name);
+    cursor = page.list_complete === false ? page.cursor : null;
+  } while (cursor);
+  for (const raw of await _bfEach(studio, (k) => env.FIDS_USERS.get(k))) named(raw);
+  for (const k of left) await env.FIDS_ASSETS.delete(k);
+}
+__name(dropAirportLogoFiles, "dropAirportLogoFiles");
 
 async function handleListAirlineOverrides(env, origin, airport) {
   const data = await env.FIDS_USERS.get(`overrides:${normIata(airport)}`);

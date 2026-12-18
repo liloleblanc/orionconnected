@@ -261,11 +261,21 @@
     { value: 'airline-logo', label: 'Airline logos' },
     { value: 'background', label: 'Backgrounds' }
   ];
-  // What an upload can be for: the two kinds something on this page uses.
+  // What an upload can be for: each kind of the library (v24247). Ads and
+  // airport logos are used on this page; airline logos and backgrounds are
+  // picked in the old staff menu on a board. Pictures only, but for an ad.
   var UPLOAD_KINDS = [
     { value: 'ads', label: 'A gate screen ad' },
-    { value: 'airport-logo', label: 'An airport logo' }
+    { value: 'airport-logo', label: 'An airport logo' },
+    { value: 'airline-logo', label: 'An airline logo' },
+    { value: 'background', label: 'A background' }
   ];
+  var UPLOADED_WORDS = {
+    ads: ' Pick an airline above to play it.',
+    'airport-logo': ' Pick it under Airport, Airport logo.',
+    'airline-logo': ' It can be picked in the old staff menu on a board.',
+    background: ' It can be picked in the old staff menu on a board.'
+  };
   var LIMITS = { logo: 5, image: 25, video: 100 };   // megabytes, as the server has them
   // How one airline list of ads plays (mode in /api/media-assignments, read
   // by the gate screens: fidsAdSlotPlan in fids-core.js).
@@ -416,8 +426,26 @@
   }
   function presetsOf(cfg) {
     var list = cfg && Array.isArray(cfg.presets) ? cfg.presets : [];
-    return list.filter(function (p) { return p && typeof p === 'object' && p.id && typeof p.id === 'string' && p.colors && typeof p.colors === 'object'; });
+    return list.filter(isSet);
   }
+  function isSet(p) { return !!(p && typeof p === 'object' && p.id && typeof p.id === 'string' && p.colors && typeof p.colors === 'object'); }
+  /** The set already called this, whatever its capitals and accents, or null (v24247). */
+  function setCalled(sets, name) { return sets.filter(function (p) { return fold(tidy(p.name)) === fold(name); })[0] || null; }
+  // v24247 — A REPEATED SET is one with the same name, written the same way,
+  // and the same seven colours as a set before it in the list (the old menu
+  // kept some twice and more). The first of each stays.
+  function setKey(p) { var c = colourSet(p.colors); return tidy(p.name) + '|' + COLOUR_KEYS.map(function (k) { return c[k] || ''; }).join(','); }
+  function withoutRepeats(list) {
+    var seen = {};
+    return list.filter(function (p) {
+      if (!isSet(p)) return true;
+      var k = setKey(p);
+      if (seen[k]) return false;
+      seen[k] = true;
+      return true;
+    });
+  }
+  function repeatsIn(list) { return list.length - withoutRepeats(list).length; }
 
   // The boards never draw words that cannot be read on their row: below 3:1
   // they take white or black instead (_fidsInk, fids-core.js). The sample does
@@ -535,7 +563,7 @@
     return {
       session: null, airport: HOME_AIRPORT, section: 'look',
       config: {}, drafts: {}, lines: {},
-      screens: {}, dock: {}, library: {}, ads: {}, people: {}, fonts: {},
+      screens: {}, dock: {}, library: {}, ads: {}, people: {}, fonts: {}, logos: {},
       allSets: false, filter: { kind: 'ads', words: '', shown: 24 }, airline: '', roleDrafts: {}, adModes: {},
       screenOpen: {}, screenDrafts: {}, designs: {},
       resend: null, fontRetry: null
@@ -670,7 +698,11 @@
     Object.keys(extra || {}).forEach(function (k) { change[k] = extra[k]; });
     return change;
   }
-  function takeConfig(code, cfg) { state.config[code] = fresher(plainObject(cfg)); }
+  function takeConfig(code, cfg) {
+    state.config[code] = fresher(plainObject(cfg));
+    // which airport has which logo is read again on the way to Media
+    state.logos = {};
+  }
 
   // ── LOADING ───────────────────────────────────────────────────────────────
   // Each thing read is { ready, data } or { failed: status } or { loading }.
@@ -709,6 +741,9 @@
   function loadMedia(again) {
     load(state, 'library', function () { return read('/api/media-library').then(function (d) { return Array.isArray(d.items) ? d.items.filter(function (i) { return i && i.id; }) : []; }); }, again);
     load(state, 'ads', function () { return read('/api/media-assignments').then(function (d) { return plainObject(d.airlines); }); }, again);
+    // v24247 — the logo each airport has (logoId, logoUrl in the list), to
+    // name the airports a library picture is the logo of
+    load(state, 'logos', function () { return read('/api/airport-config').then(function (d) { return Array.isArray(d.airports) ? d.airports.filter(function (a) { return a && typeof a === 'object'; }) : []; }); }, again);
   }
   function loadPeople(again) {
     if (!isAdmin()) return;
@@ -943,6 +978,8 @@
       el('div', { class: 'panel-head' }, el('h2', { id: titleId }, o.title), close), body);
     layer.node = el('div', { class: 'shade', on: { pointerdown: function (e) { if (e.target === layer.node) closeAll(); } } }, box);
     layer.closed = o.closed;
+    // something filled in and not saved: leaving the page asks first (unsaved)
+    layer.typed = o.typed;
     layer.draw = function () { keepPlace(function () { fill(body, o.draw(layer)); }); };
     layer.close = function () { closeLayer(layer); };
     byId('layers').appendChild(layer.node);
@@ -961,8 +998,9 @@
         return [
           [].concat(o.body).map(function (t) { return el('p', {}, t); }),
           el('div', { class: 'actions' },
-            button(o.no || 'Cancel', { id: 'answer-no', on: { click: function () { panel.close(); } } }),
-            button(o.yes, { id: 'answer-yes', on: { click: function () { if (o.keepOthers) panel.close(); else closeAll(); o.run(); } } }, o.plain ? 'primary' : 'danger'))
+            button(o.no || (o.yes ? 'Cancel' : 'Close'), { id: 'answer-no', on: { click: function () { panel.close(); } } }),
+            // with no yes, it only tells why not (v24247)
+            o.yes ? button(o.yes, { id: 'answer-yes', on: { click: function () { if (o.keepOthers) panel.close(); else closeAll(); o.run(); } } }, o.plain ? 'primary' : 'danger') : null)
         ];
       }
     });
@@ -1106,20 +1144,36 @@
     draw();
     if (root.scrollTo) root.scrollTo(0, 0);
   }
-  function unsaved() { return Object.keys(state.drafts).length > 0; }
+  // WHAT IS NOT SAVED YET. Look picks are drafts (state.drafts). The name of
+  // the airport and the name of a colour set are typed, and kept while they
+  // are. A role picked on the People card waits for its Save. A panel with
+  // something filled in says so itself (typed, in openPanel). Closing the
+  // tab, signing out or changing airport asks first while any of it would
+  // be lost (v24247).
+  function lookDrafts() { return Object.keys(state.drafts).length > 0; }
+  function nameTyped() {
+    var n = state.nameDraft;
+    return !!(n && n.code === state.airport && tidy(n.text).slice(0, 60) !== tidy(stored().displayName));
+  }
+  function setNameTyped() { return !!tidy(state.setName) && canHere() && now('theme') === 'custom'; }
+  /** Picked or typed for the airport chosen at the top: lost when it changes. */
+  function airportUnsaved() { return lookDrafts() || nameTyped() || setNameTyped(); }
+  function unsaved() {
+    return airportUnsaved() || Object.keys(state.roleDrafts).length > 0 || layers.some(function (l) { return !!(l.typed && l.typed()); });
+  }
   function changeAirport(code) {
     if (code === state.airport || !airportName(code)) { redrawTop(); return; }
     var go = function () {
-      state.airport = code; state.drafts = {}; state.lines = {}; state.allSets = false;
+      state.airport = code; state.drafts = {}; state.lines = {}; state.allSets = false; state.nameDraft = null; state.setName = '';
       try { root.localStorage.setItem(AIRPORT_KEY, code); } catch (e) {}
       buildApp();
       loadSection(false);
       draw();
     };
-    if (!unsaved()) { go(); return; }
+    if (!airportUnsaved()) { go(); return; }
     question({
       title: 'Leave without saving?', plain: true,
-      body: 'You picked something for ' + place(state.airport) + ' and did not press Save. It is lost if you change airport now.',
+      body: 'You picked or typed something for ' + place(state.airport) + ' and did not save it. It is lost if you change airport now.',
       no: 'Stay here', yes: 'Leave without saving', run: go
     });
   }
@@ -1503,8 +1557,10 @@
   function nameSet(colours) {
     var field;
     var press = function () {
-      var name = tidy(field.value).slice(0, 40);
+      var name = tidy(field.value).slice(0, 40), taken = setCalled(presetsOf(stored()), name);
       if (!name) { say('sets', 'bad', 'Give the set a name first.'); field.focus(); return; }
+      // v24247 — one name, one set
+      if (taken) { say('sets', 'bad', 'There is a set called "' + tidy(taken.name) + '" already. Give this one another name.'); field.focus(); return; }
       keepSet(name, colours);
     };
     field = el('input', { type: 'text', id: 'set-name', class: 'field', maxlength: '40', placeholder: 'Name, like Night', 'aria-label': 'Name of the set', value: state.setName || '', on: { input: function () { state.setName = field.value; }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); press(); } } } });
@@ -1535,9 +1591,12 @@
     state.lines['drop-set'] = null;
     openPanel({
       title: 'Remove a colour set', draw: function () {
-        var sets = presetsOf(stored());
+        var sets = presetsOf(stored()), repeats = repeatsIn(sets);
         return [
           el('p', { class: 'quiet' }, 'This takes a set off the list for ' + place(state.airport) + '. The colours on the boards stay as they are.'),
+          // v24247 — the repeats, all at once, with one question
+          repeats ? el('div', { class: 'actions left' }, button('Remove the repeated sets (' + repeats + ')', { id: 'drop-repeats', on: { click: function () { dropRepeats(repeats); } } }, 'quiet-danger')) : null,
+          repeats ? el('p', { class: 'hint' }, 'A repeated set has the same name and the same colours as a set above it in the list. The first of each stays.') : null,
           line('drop-set'),
           sets.length ? el('ul', { class: 'rows' }, sets.map(function (p, i) {
             return el('li', {}, swatch(fullColours(p.colors, paintOf(''))),
@@ -1545,6 +1604,16 @@
               button('Remove', { id: 'drop-' + i, 'aria-label': 'Remove ' + (tidy(p.name) || 'this set'), on: { click: function () { dropSet(p); } } }, 'quiet-danger'));
           })) : el('p', {}, 'There are no sets.')
         ];
+      }
+    });
+  }
+  function dropRepeats(n) {
+    question({
+      title: 'Remove ' + count(n, 'repeated set', 'repeated sets') + '?', keepOthers: true, yes: 'Remove them',
+      body: ['Each has the same name and the same colours as a set above it in the list. The first of each stays.', 'They cannot be brought back. The boards do not change.'],
+      run: function () {
+        setsChange('drop-set', 'Removed the repeated sets from ' + place(state.airport) + '. The first of each stays.',
+          withoutRepeats, function (list) { return repeatsIn(list) === 0; }, null, 'Removing the repeated sets');
       }
     });
   }
@@ -1727,7 +1796,7 @@
     // which every board reads first (?langs=)
     var langsTry = 'langs' in state.drafts ? '&langs=' + (now('langs').length ? now('langs') : usualLangs(state.airport)).join(',') : '';
     return el('section', { class: 'card sample', 'aria-label': 'Sample of a departures board' },
-      el('div', { class: 'between' }, el('h2', {}, 'Sample'), el('span', { class: 'tag' }, unsaved() ? 'With your picks, not saved yet' : 'As it is now')),
+      el('div', { class: 'between' }, el('h2', {}, 'Sample'), el('span', { class: 'tag' }, lookDrafts() ? 'With your picks, not saved yet' : 'As it is now')),
       el('div', {
         class: 'board size-' + size + (logoOnly ? ' logos' : '') + (noWeather ? ' no-weather' : ''),
         colours: { '--bg': paint.bg, '--odd': paint.rowOdd, '--even': paint.rowEven, '--ink-odd': inkOdd, '--ink-even': inkEven, '--ink-titles': inkTitles, '--board-font': f ? f.family + ', sans-serif' : 'sans-serif' }
@@ -1750,7 +1819,8 @@
       // v24242 — the drawing is in English whatever the languages; a pick
       // not saved yet is shown on a board through the link (?langs=)
       'langs' in state.drafts ? el('p', { id: 'sample-langs', class: 'hint strong' }, 'The languages you picked are not drawn here. The link below shows them on a board.') : null,
-      el('p', { class: 'hint' }, el('a', { href: BOARDS + 'fids?ap=' + state.airport + rowsTry + langsTry, target: '_blank', rel: 'noopener noreferrer' }, 'Open the departures board in a new tab')));
+      // the link shows at every width (settings.css keeps .board-link)
+      el('p', { class: 'hint board-link' }, el('a', { id: 'open-board', href: BOARDS + 'fids?ap=' + state.airport + rowsTry + langsTry, target: '_blank', rel: 'noopener noreferrer' }, 'Open the departures board in a new tab')));
   }
 
   // ── DESIGN ────────────────────────────────────────────────────────────────
@@ -1793,10 +1863,16 @@
     field = el('input', {
       type: 'text', id: 'name', class: 'field', maxlength: '60', placeholder: 'The usual name', disabled: !canChange(code), 'aria-label': 'Airport name',
       value: state.nameDraft && state.nameDraft.code === code ? state.nameDraft.text : kept,
-      on: { input: function () { state.nameDraft = { code: code, text: field.value }; }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); press(); } } }
+      on: { input: function () {
+        // drawn again only when Not saved yet comes or goes, so typing is not slowed
+        var was = nameTyped();
+        state.nameDraft = { code: code, text: field.value };
+        if (nameTyped() !== was) draw();
+      }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); press(); } } }
     });
     return card('Airport name', 'departures and arrivals', [
       el('div', { class: 'together' }, field, canChange(code) ? button('Save', { id: 'save-name', on: { click: press } }, 'primary') : null),
+      canChange(code) && nameTyped() ? el('p', { class: 'not-yet', id: 'name-not-yet' }, 'Not saved yet') : null,
       el('p', { class: 'hint' }, hasLogo ? 'Not on the boards now: they show the logo below instead of the name.' : 'Under the airport code at the top of the board. Leave it empty for the usual name.'),
       line('name')
     ]);
@@ -1857,7 +1933,9 @@
       line: 'logo', record: 'airport:' + code, airport: code, where: TABLE_BOARDS + ' at ' + place(code), busy: 'Uploading... Keep this page open.',
       send: function () { return { method: 'POST', path: '/api/airport-config/' + code + '/logo', raw: file, type: file.type }; },
       kept: function (a) { var l = plainObject(plainObject(a.config).logo); return !!l.url && l.url !== before; },
-      done: function (a) { takeConfig(code, a.config); }
+      // v24247 — the file goes into the library too, with the airport logos
+      done: function (a) { takeConfig(code, a.config); if (plainObject(a.library).items) takeLibrary(a); },
+      told: function (a) { return plainObject(a.item).id ? ['ok', savedLine(TABLE_BOARDS + ' at ' + place(code)) + ' It is in the library too, with the airport logos.'] : null; }
     });
   }
   function removeLogo(code) {
@@ -2196,6 +2274,7 @@
   }
   function screenPanel(s) {
     var f = { code: s ? s.code : '', name: s ? s.name : '', airport: s ? s.airport : state.airport, board: s ? s.board : 'fids', gate: s ? s.gate : '' };
+    var first = JSON.stringify(f);
     state.lines.screen = null;
     var text = function (id, label, key, hint, props) {
       var p = { type: 'text', id: id, class: 'field', value: f[key], autocomplete: 'off', spellcheck: 'false', on: { input: function (e) { f[key] = e.target.value; }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); press(); } } } };
@@ -2223,6 +2302,7 @@
     };
     var panel = openPanel({
       title: s ? 'Change ' + s.name : 'Add a screen', focus: s ? 'screen-name' : 'screen-code',
+      typed: function () { return JSON.stringify(f) !== first; },
       draw: function () {
         return [
           s ? el('p', { class: 'quiet' }, 'Code ' + s.code) : text('screen-code', 'Code on the TV', 'code', 'Open fids.orionconnected.com/screen on the TV to see it.', { maxlength: '6', class: 'field code-big', autocapitalize: 'characters' }),
@@ -2289,6 +2369,14 @@
     var url = i.type === 'image' ? pictureUrl(i.url) : '';
     return el('span', { class: 'thumb' }, url ? picture(url) : el('span', { class: 'thumb-video' }, icon(i.type === 'video' ? 'play' : 'media')));
   }
+  function bare(address) { return String(address || '').split('?')[0]; }
+  /** The airports that have this picture as their logo, as the server finds them (logoUsesItem, fids-proxy.js). */
+  function logoOf(i) {
+    if (!ready(state.logos) || i.source === 'youtube') return [];
+    var url = bare(i.url);
+    return codesOf(state.logos.data.filter(function (a) { return (a.logoId && a.logoId === i.id) || (url && bare(a.logoUrl) === url); }).map(function (a) { return a.code; })).sort();
+  }
+  function logoWords(codes) { return 'It is the logo of ' + codes.map(place).join(', ') + '.'; }
   function usedBy(id) {
     var ads = ready(state.ads) ? state.ads.data : {};
     return Object.keys(ads).filter(function (c) { return adIds(ads[c]).indexOf(id) !== -1; }).sort();
@@ -2352,10 +2440,18 @@
       });
     };
     openPanel({
-      title: 'Library item', wide: true, draw: function () {
+      title: 'Library item', wide: true,
+      // a new name, or a time on screen or loop, typed and not saved
+      typed: function () {
+        var i = itemById(id);
+        if (!i || !isAdmin()) return false;
+        var play = (i.category || 'ads') === 'ads' && (tidy(seconds) !== (adSeconds(i) ? String(adSeconds(i)) : '') || (i.type === 'video' && loops !== adLoops(i)));
+        return tidy(name) !== tidy(i.label) || play;
+      },
+      draw: function () {
         var i = itemById(id);
         if (!i) return el('p', {}, 'It is not in the library any more.');
-        var url = pictureUrl(i.url), used = usedBy(id), admin = isAdmin();
+        var url = pictureUrl(i.url), used = usedBy(id), admin = isAdmin(), logos = logoOf(i);
         return [
           el('div', { class: 'viewer' }, url ? (i.type === 'video' ? el('video', { src: url, controls: true, preload: 'metadata', playsinline: true }) : picture(url, itemName(i))) : el('p', { class: 'quiet' }, i.source === 'youtube' ? itemWords(i) + ', plays from YouTube' : 'This page cannot show it.')),
           el('div', { class: 'ask' }, el('label', { for: 'item-name' }, 'Name'), el('div', { class: 'together' },
@@ -2365,6 +2461,7 @@
           (i.category || 'ads') === 'ads' ? playControls(i, admin) : null,
           el('p', { class: 'quiet' }, itemWords(i) + '. ' + (labelOf(MEDIA_KINDS, i.category || 'ads') || 'Gate screen ads') + '. Added ' + (when(Number(i.uploadedAt)) || 'some time ago') + '.'),
           el('p', { class: 'quiet' }, used.length ? 'Plays on the gate screens of ' + used.map(airlineName).join(', ') + '.' : 'No airline plays it.'),
+          logos.length ? el('p', { class: 'quiet', id: 'item-logo-of' }, logoWords(logos)) : null,
           admin ? el('div', { class: 'actions left' }, button('Delete it', { id: 'delete-item', on: { click: function () { deleteItem(i, used); } } }, 'quiet-danger')) : null
         ];
       }
@@ -2384,19 +2481,35 @@
         line('playback'));
     }
   }
+  // v24247 — THE LOGO OF AN AIRPORT IS NOT DELETED. The server refuses it
+  // (handleDeleteLibraryItem, 409 with the airports); this page names them
+  // first, and says what to do instead.
+  function logoInstead(codes) {
+    return codes.length > 1 ? 'Under Airport, pick another logo for those airports or take their logo off. Then this one can be deleted.'
+      : 'Under Airport, pick another logo for that airport or take its logo off. Then this one can be deleted.';
+  }
   function deleteItem(i, used) {
+    var logos = logoOf(i);
+    if (logos.length) {
+      question({ title: '"' + itemName(i) + '" cannot be deleted', body: [logoWords(logos), logoInstead(logos)] });
+      return;
+    }
     question({
       title: 'Delete "' + itemName(i) + '"?', yes: 'Delete it',
       body: ['It is taken out of the library and its file is deleted. It cannot be brought back.',
         used.length ? 'It stops playing on the gate screens of ' + used.map(airlineName).join(', ') + '.' : '',
-        i.category === 'airport-logo' ? 'An airport that uses it as its logo loses that logo.' : ''].filter(Boolean),
+        i.category === 'airport-logo' ? (ready(state.logos) ? 'No airport has it as its logo.' : 'If an airport has it as its logo, it is not deleted.') : ''].filter(Boolean),
       run: function () {
         save({
           line: 'library', record: 'library', words: 'Deleted "' + itemName(i) + '" from the library.', busy: 'Deleting...',
           send: function () { return { method: 'DELETE', path: '/api/media-library/' + encodeURIComponent(i.id) }; },
+          why: function (a) {
+            var codes = a.status === 409 && a.data ? codesOf(a.data.airports) : [];
+            return codes.length ? 'Not deleted: ' + logoWords(codes).replace(/^It/, 'it') + ' ' + logoInstead(codes) : '';
+          },
           kept: function (a) { return a.success === true && !hasItem(a, i.id); },
           done: function (a) { takeLibrary(a); loadMedia(true); }
-        });
+        }).then(function (ok) { if (!ok) loadMedia(true); });
       }
     });
   }
@@ -2404,7 +2517,7 @@
     var kind = 'ads', name = '', file = null;
     state.lines.file = null;
     var panel = openPanel({
-      title: 'Add a file to the library', draw: function () {
+      title: 'Add a file to the library', typed: function () { return !!file || !!tidy(name); }, draw: function () {
         return [
           el('div', { class: 'ask' }, el('span', { class: 'over' }, 'What it is for'), choice({ id: 'file-kind', label: 'What it is for', options: UPLOAD_KINDS, value: kind, pick: function (v) { kind = v; panel.draw(); } })),
           el('div', { class: 'ask' }, el('span', { class: 'over' }, 'File'),
@@ -2421,11 +2534,11 @@
       }
     });
     function send() {
-      var problem = fileProblem(file, false) || (kind !== 'ads' && VIDEO_TYPES.indexOf(file.type) !== -1 ? 'A logo must be a picture.' : '') || (tidy(name) ? '' : 'Give it a name.');
+      var problem = fileProblem(file, false) || (kind !== 'ads' && VIDEO_TYPES.indexOf(file.type) !== -1 ? (kind === 'background' ? 'A background must be a picture.' : 'A logo must be a picture.') : '') || (tidy(name) ? '' : 'Give it a name.');
       if (problem) { say('file', 'bad', problem); return; }
       var label = tidy(name).slice(0, 80), sent = file, forWhat = kind;
       save({
-        line: 'file', record: 'library', what: 'The file "' + label + '"', words: 'Added "' + label + '" to the library.' + (forWhat === 'ads' ? ' Pick an airline above to play it.' : ''), busy: 'Uploading... Keep this page open.',
+        line: 'file', record: 'library', what: 'The file "' + label + '"', words: 'Added "' + label + '" to the library.' + (UPLOADED_WORDS[forWhat] || ''), busy: 'Uploading... Keep this page open.',
         send: function () { return { method: 'POST', path: '/api/media-library/upload?label=' + encodeURIComponent(label) + '&category=' + forWhat, raw: sent, type: sent.type }; },
         kept: function (a) { var i = plainObject(a.item); return !!i.id && i.category === forWhat && hasItem(a, i.id); }, done: takeLibrary,
         after: function () {
@@ -2456,7 +2569,7 @@
     };
     var enter = function (e) { if (e.key === 'Enter') { e.preventDefault(); send(); } };
     var panel = openPanel({
-      title: 'Add a YouTube video or playlist', focus: 'youtube-address', draw: function () {
+      title: 'Add a YouTube video or playlist', focus: 'youtube-address', typed: function () { return !!tidy(address) || !!tidy(name); }, draw: function () {
         return [
           el('div', { class: 'ask' }, el('label', { for: 'youtube-address' }, 'Address of the video or playlist'), el('input', { type: 'text', id: 'youtube-address', class: 'field', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'https://www.youtube.com/watch?v=...', value: address, on: { input: function (e) { address = e.target.value; }, keydown: enter } }),
             el('p', { class: 'hint' }, 'A playlist plays its videos one after the other on the gate screens.')),
@@ -2584,7 +2697,7 @@
     state.lines['ads-add'] = null;
     var have = adIds(state.ads.data[code]);
     var panel = openPanel({
-      title: 'Add ads for ' + airlineName(code), wide: true, focus: 'ads-words', draw: function () {
+      title: 'Add ads for ' + airlineName(code), wide: true, focus: 'ads-words', typed: function () { return Object.keys(chosen).length > 0; }, draw: function () {
         var items = state.library.data.filter(function (i) { return (i.category || 'ads') === 'ads' && have.indexOf(i.id) === -1 && fold(i.label).indexOf(fold(words)) !== -1; });
         var picked = Object.keys(chosen);
         return [
@@ -2633,7 +2746,9 @@
         var name = String(u.username), role = String(u.role || ''), draft = state.roleDrafts[name], mine = name === me, shown = tidy(u.displayName) || name;
         return el('li', {},
           el('span', { class: 'row-words' }, el('b', {}, shown), el('span', {}, 'Signs in as ' + name + (mine ? '. This is you.' : '.')),
-            role === 'operator' ? el('span', { class: 'airports-words', id: 'airports-of-' + name }, airportsWords(u.airports)) : null),
+            role === 'operator' ? el('span', { class: 'airports-words', id: 'airports-of-' + name }, airportsWords(u.airports)) : null,
+            // under the name, so the buttons on the right keep their room
+            draft && !mine ? el('span', { class: 'not-yet warn-words', id: 'role-not-yet-' + name }, 'Not saved yet') : null),
           mine ? el('span', { class: 'quiet' }, roleLabel(role)) : choice({ id: 'role-' + name, label: 'Role of ' + shown, options: ROLES, value: draft || role, pick: function (v) { if (v === role) delete state.roleDrafts[name]; else state.roleDrafts[name] = v; draw(); } }),
           el('span', { class: 'actions' },
             draft && !mine ? button('Save', { id: 'save-role-' + name, on: { click: function () { saveRole(name, shown, draft); } } }, 'primary') : null,
@@ -2675,6 +2790,7 @@
     };
     var panel = openPanel({
       title: 'The airports of ' + shown, focus: 'airports-find',
+      typed: function () { return picked.slice().sort().join() !== codesOf(had).slice().sort().join(); },
       draw: function () {
         return [
           el('p', { class: 'quiet' }, shown + ' can change the look, the name and logo, and the screens of these airports, and nothing else.'),
@@ -2774,6 +2890,7 @@
     };
     var panel = openPanel({
       title: 'Add a person', focus: 'person-name', closed: function () { forget(f); },
+      typed: function () { return !!(tidy(f.name) || tidy(f.shown) || f.pass || f.again || f.role !== 'viewer'); },
       draw: function (layer) {
         return el('form', { class: 'stack-form', 'aria-label': 'Add a person', on: { submit: function (e) { e.preventDefault(); press(); } } },
           el('div', { class: 'ask' }, el('label', { for: 'person-name' }, 'User name'),
@@ -2820,6 +2937,7 @@
     };
     var panel = openPanel({
       title: mine ? 'A new password for you' : 'A new password for ' + shown, focus: 'pass-1', closed: function () { forget(f); },
+      typed: function () { return !!(f.pass || f.again); },
       draw: function (layer) {
         return el('form', { class: 'stack-form', 'aria-label': mine ? 'A new password for you' : 'A new password for ' + shown, on: { submit: function (e) { e.preventDefault(); press(); } } },
           el('p', { class: 'quiet' }, mine ? 'Your other sign-ins end when it is saved. This one goes on.' : 'Their other sign-ins end when it is saved. Tell them the new password yourself.'),
@@ -2954,7 +3072,8 @@
   }
   /** The role or the airports changed: draw again. Choices not saved that can no longer be saved here go. */
   function redrawForAccount() {
-    if (!canHere()) state.drafts = {};
+    if (!canHere()) { state.drafts = {}; state.nameDraft = null; state.setName = ''; }
+    if (!isAdmin()) state.roleDrafts = {};
     closeAll(); buildApp(); loadSection(true);
   }
   /** Back to the sign-in box with nothing kept: by hand, or from another tab. */
@@ -2968,7 +3087,7 @@
   }
   function signOut() {
     if (!unsaved()) { leave(''); return; }
-    question({ title: 'Sign out without saving?', plain: true, body: 'You picked something and did not press Save. It is lost if you sign out now.', no: 'Stay here', yes: 'Sign out', run: function () { leave(''); } });
+    question({ title: 'Sign out without saving?', plain: true, body: 'You picked or typed something and did not save it. It is lost if you sign out now.', no: 'Stay here', yes: 'Sign out', run: function () { leave(''); } });
   }
   /** Another tab of this browser signed out, or someone else signed in there. */
   function otherTab(e) {

@@ -1671,6 +1671,214 @@ test('another airport is found by name, accents or not, or by code, and is remem
   assert.equal(ui.$('airport').value, 'Québec City (YQB)');
 });
 
+// ═══ WHAT WAS BROKEN ON THE PAGE (v24247) ═════════════════════════════════
+
+const layerWords = (ui) => [...walk(ui.$('layers'))].map((n) => (n instanceof Text ? n.data : '')).join(' ');
+/** Closing the tab: true when the page asks first. */
+const leaving = (ui) => { const e = { asked: false, preventDefault() { e.asked = true; } }; ui.fire('beforeunload', e); return e.asked; };
+
+test('the link to the departures board shows at every width; only the note that the sample is a drawing goes when narrow', async () => {
+  const ui = await open();
+  const a = ui.$('open-board');
+  assert.equal(a.textContent, 'Open the departures board in a new tab');
+  assert.equal(a.parentNode.className, 'hint board-link');
+  // every rule that hides a line of the sample leaves the link
+  const hides = CSS.split('\n').map((l) => l.match(/^\s*([.#a-z][^{}]*?)\s*\{[^}]*display:\s*none/i)).filter(Boolean).map((m) => m[1]);
+  assert.ok(hides.includes('.sample .hint:not(.strong):not(.board-link)'), hides.join(' | '));
+  for (const sel of hides) {
+    if (/\.sample/.test(sel) && /\.hint|\bp\b|\ba\b/.test(sel)) assert.match(sel, /:not\(\.board-link\)/, sel + ' would hide the link');
+    assert.doesNotMatch(sel.replace(/:not\([^)]*\)/g, ''), /board-link|open-board/, sel);
+  }
+  // a languages pick not saved yet: its line is a strong one, which no width hides, and the link carries it
+  const f = ui.$('langs-main'); f.value = 'de'; send(f, 'change');
+  assert.equal(ui.$('sample-langs').className, 'hint strong');
+  assert.match(ui.$('open-board').getAttribute('href'), /&langs=de/);
+});
+
+test('leaving with something typed and not saved asks first: the airport name, a role, a half-filled panel; nothing typed, no question', async () => {
+  const ui = await open({ section: 'airport' });
+  assert.equal(leaving(ui), false, 'nothing typed');
+  ui.type('name', '  ' + NASTY + ' ');
+  assert.equal(leaving(ui), false, 'the name as it is kept is no change');
+  assert.ok(!ui.has('name-not-yet'));
+  ui.type('name', 'Greater Moncton');
+  assert.equal(ui.text('name-not-yet'), 'Not saved yet');
+  assert.equal(leaving(ui), true, 'a typed name');
+  // changing airport asks, and leaving drops the name
+  send(ui.$('airport'), 'click'); ui.type('airport', 'yhz'); ui.key('Enter', ui.$('airport'));
+  assert.equal(ui.panels(), 1, 'it asks');
+  assert.match(layerWords(ui), /You picked or typed something for Moncton \(YQM\) and did not save it/);
+  ui.click('answer-yes');
+  await ui.until(() => ui.$('airport').value.endsWith('(YHZ)'), 'Halifax');
+  assert.equal(leaving(ui), false, 'the typed name went with the airport');
+  assert.deepEqual(ui.api.writes(), []);
+
+  // a half-filled panel of Screens, Media and People; an empty one is nothing
+  const panels = [
+    ['screens', 'add-screen', () => ui.type('screen-name', 'Lobby')],
+    ['media', 'add-file', () => { const n = ui.$('file'); n.files = [new File(['picture'], 'sale.png', { type: 'image/png' })]; send(n, 'change'); }],
+    ['media', 'add-youtube', () => ui.type('youtube-address', 'https://youtu.be/abcDEF12345')],
+    ['media', 'item-film', () => ui.type('item-seconds', '30')],
+    ['media', 'item-pic', () => ui.type('item-name', 'Winter sale')],
+    ['people', 'add-person', () => ui.type('person-name', 'gate.two')],
+    ['people', 'password-desk', () => ui.type('pass-1', 'x')]
+  ];
+  for (const [section, opens, fill] of panels) {
+    ui.click('nav-' + section); await ui.until(() => ui.has(opens), opens);
+    ui.click(opens);
+    assert.equal(leaving(ui), false, opens + ': nothing filled in');
+    fill();
+    assert.equal(leaving(ui), true, opens + ': half filled');
+    ui.key('Escape');
+    assert.equal(leaving(ui), false, opens + ': closed');
+  }
+  // a name typed back as it was is no change either
+  ui.click('nav-media'); await ui.until(() => ui.has('item-pic'), 'the library');
+  ui.click('item-pic'); ui.type('item-name', 'Winter sale'); ui.type('item-name', NASTY);
+  assert.equal(leaving(ui), false);
+  ui.key('Escape');
+
+  // a role picked and not saved: tagged, asked about on leaving and on signing out
+  ui.click('nav-people'); await ui.until(() => ui.has('role-desk-2'), 'the people');
+  ui.choose('role-desk-2');
+  assert.equal(ui.text('role-not-yet-desk'), 'Not saved yet');
+  assert.equal(leaving(ui), true, 'a role');
+  ui.click('sign-out');
+  assert.match(layerWords(ui), /Sign out without saving\?.*You picked or typed something and did not save it/);
+  ui.click('answer-no');
+  assert.ok(ui.$('signin').hidden, 'still signed in');
+  ui.choose('role-desk-1');
+  assert.ok(!ui.has('role-not-yet-desk'), 'back as it is: nothing to save');
+  assert.equal(leaving(ui), false);
+  assert.deepEqual(ui.api.writes(), [], 'none of it was sent');
+});
+
+test('a library picture that is the logo of an airport is not deleted: the page names the airports, the server refuses and names them too', async () => {
+  const PIC = make({}).addresses.PICTURES;
+  const ui = await open({ section: 'media', more: (put) => {
+    put('airport:YQM', { displayName: 'Moncton', logo: { url: PIC + 'media-library/logo.png', library_id: 'logo' } });
+    put('airport:YHZ', { logo: { url: PIC + 'media-library/logo.png?v=3' } });   // by its address alone
+  } });
+  ui.choose('kind-0');
+  ui.click('item-logo');
+  assert.equal(ui.text('item-logo-of'), 'It is the logo of Halifax (YHZ), Moncton (YQM).');
+  ui.click('delete-item');
+  assert.ok(!ui.has('answer-yes'), 'no way to delete it');
+  assert.equal(ui.text('answer-no'), 'Close');
+  assert.match(layerWords(ui), /"Moncton" cannot be deleted.*It is the logo of Halifax \(YHZ\), Moncton \(YQM\)\..*Under Airport, pick another logo for those airports or take their logo off\. Then this one can be deleted\./);
+  ui.key('Escape');
+  await ui.settled();
+  assert.deepEqual(ui.api.writes(), []);
+  // the server refuses a delete sent anyway, and names them; nothing goes
+  const admin = await ui.api.login('admin');
+  const r = await ui.api.fetch(ui.page.addresses.API + '/api/media-library/logo', { method: 'DELETE', headers: { Authorization: 'Bearer ' + admin } });
+  assert.equal(r.status, 409);
+  const said = await r.json();
+  assert.deepEqual(said.airports, ['YHZ', 'YQM']);
+  assert.match(said.error, /^It is the logo of YHZ, YQM: give them another logo, or take the logo off, first$/);
+  assert.ok(ui.api.kept('media-library').items.some((i) => i.id === 'logo'));
+
+  // a logo the page did not know of yet: the server's refusal names the airport, on the line
+  ui.api.env.FIDS_USERS.m.set('airport:YUL', JSON.stringify({ logo: { url: PIC + 'media-library/pic.png', library_id: 'pic' } }));
+  ui.click('item-pic'); ui.click('delete-item'); ui.click('answer-yes');
+  assert.equal(await ui.line('library', /^Not deleted/), 'Not deleted: it is the logo of Montréal-Trudeau (YUL). Under Airport, pick another logo for that airport or take its logo off. Then this one can be deleted.');
+  assert.ok(ui.api.kept('media-library').items.some((i) => i.id === 'pic'));
+  await ui.until(() => { ui.click('item-pic'); const on = ui.has('item-logo-of'); ui.key('Escape'); return on; }, 'the page to know it now');
+
+  // once an airport has another logo, or none, it can go: here Moncton takes its logo off on this page
+  ui.api.env.FIDS_USERS.m.set('airport:YHZ', JSON.stringify({}));
+  ui.click('nav-airport'); await ui.until(() => ui.has('logo-remove'), 'the logo');
+  ui.click('logo-remove'); ui.click('answer-yes');
+  await ui.line('logo', /^Removed/);
+  ui.click('nav-media'); await ui.until(() => ui.has('kind-0'), 'the library');
+  ui.choose('kind-0');
+  await ui.until(() => {
+    ui.click('item-logo'); ui.click('delete-item');
+    if (/No airport has it as its logo\./.test(layerWords(ui))) return true;
+    ui.key('Escape'); return false;
+  }, 'the logos read again');
+  assert.ok(!ui.has('item-logo-of'));
+  ui.click('answer-yes');
+  await ui.line('library', /^Deleted "Moncton"/);
+  assert.ok(!ui.api.kept('media-library').items.some((i) => i.id === 'logo'));
+});
+
+test('colour sets: a name already used is refused; the repeated sets go with one question, and only exact repeats', async () => {
+  const ui = await open({ more: (put) => put('airport:YQM', { theme: 'custom', customColors: COLOURS, presets: [
+    { id: 'p_1', name: 'YQM', colors: COLOURS },
+    { id: 'p_2', name: 'YQM', colors: { ...COLOURS } },                          // a repeat of p_1
+    { id: 'p_3', name: 'YQM', colors: { ...COLOURS, bg: '#000000' } },           // the same name, other colours: stays
+    { id: 'p_4', name: 'Night', colors: COLOURS },                               // another name, the same colours: stays
+    { id: 'p_5', name: ' YQM ', colors: { ...COLOURS, accent: '#010203'.toUpperCase() } },  // a repeat, written differently
+    { id: 'p_6', name: 'yqm', colors: COLOURS },                                 // other capitals: not the same name
+    { id: 'p_7', name: 'Night', colors: COLOURS }                                // a repeat of p_4
+  ] }) });
+  // one name, one set: whatever its capitals or accents
+  ui.type('set-name', ' níght '); ui.click('keep-set');
+  assert.equal(ui.text('line-sets'), 'There is a set called "Night" already. Give this one another name.');
+  assert.equal(leaving(ui), true, 'the typed name is kept, and not saved');
+  ui.type('set-name', 'Evening'); ui.click('keep-set');
+  await ui.line('sets', /^Kept as "Evening"/);
+  assert.equal(leaving(ui), false);
+  // the repeats: one press, one question, one write
+  const before = ui.api.writes().length;
+  ui.click('remove-sets');
+  assert.equal(ui.text('drop-repeats'), 'Remove the repeated sets (3)');
+  ui.click('drop-repeats');
+  assert.match(layerWords(ui), /Remove 3 repeated sets\?.*The first of each stays\./);
+  ui.click('answer-yes');
+  assert.equal(await ui.line('drop-set', /^Removed/), 'Removed the repeated sets from Moncton (YQM). The first of each stays.');
+  assert.equal(ui.api.writes().length, before + 1);
+  assert.deepEqual(ui.api.kept('airport:YQM').presets.map((p) => p.id).filter((id) => id.length === 3), ['p_1', 'p_3', 'p_4', 'p_6']);
+  assert.equal(ui.api.kept('airport:YQM').presets.length, 5, 'Evening stays');
+  assert.ok(!ui.has('drop-repeats'), 'none left');
+});
+
+test('a logo uploaded from a file goes into the library too, and the files earlier uploads left in the airport\'s folder go', async () => {
+  const PIC = make({}).addresses.PICTURES;
+  const ui = await open({ section: 'airport', more: (put) => {
+    put('airport:YQM', { displayName: 'Moncton', logo: { url: PIC + 'airports/yqm/logo.png?v=1', r2Key: 'airports/yqm/logo.png', position: 'center', size: 'small' } });
+    put('airport:YHZ', { logo: { url: PIC + 'airports/yqm/logo.webp?v=1' } });   // another airport names one: it stays
+  } });
+  for (const k of ['airports/yqm/logo.png', 'airports/yqm/logo.svg', 'airports/yqm/logo.webp', 'airports/yhz/logo.png']) ui.api.files.set(k, 'x');
+  const n = ui.$('logo-file'); n.files = [new File(['<svg/>'], 'new.svg', { type: 'image/svg+xml' })]; send(n, 'change');
+  assert.equal(await ui.line('logo', /^Saved/), 'Saved for the departures and arrivals boards at Moncton (YQM). Screens change within 2 minutes. It is in the library too, with the airport logos.');
+  const logo = ui.api.kept('airport:YQM').logo;
+  const item = ui.api.kept('media-library').items.find((i) => i.id === logo.library_id);
+  assert.deepEqual([item.category, item.type, item.source, item.label, item.mimeType], ['airport-logo', 'image', 'upload', 'YQM logo', 'image/svg+xml']);
+  assert.equal(logo.url, PIC + item.r2Key);
+  assert.deepEqual([logo.position, logo.size, logo.r2Key], ['center', 'small', undefined], 'its place and size stay; the file is the library\'s');
+  assert.deepEqual([...ui.api.files.keys()].sort(), ['airports/yhz/logo.png', 'airports/yqm/logo.webp', item.r2Key].sort(), 'Moncton\'s old files went; the one Halifax names, and Halifax\'s own, stay');
+  // the page has it in the library at once: the picker shows it
+  ui.click('logo-pick');
+  assert.match(layerWords(ui), /YQM logo/);
+});
+
+test('a file can be added as each kind of the library: an airline logo and a background too, as pictures; still an Admin only', async () => {
+  const ui = await open({ section: 'media' });
+  assert.deepEqual(ui.page.lists.UPLOAD_KINDS.map((k) => k.value), ['ads', 'airport-logo', 'airline-logo', 'background']);
+  for (const [n, kind, refused] of [[2, 'airline-logo', 'A logo must be a picture.'], [3, 'background', 'A background must be a picture.']]) {
+    ui.click('add-file'); ui.choose('file-kind-' + n);
+    const pickFile = (f) => { const x = ui.$('file'); x.files = [f]; send(x, 'change'); };
+    pickFile(new File(['v'], 'clip.mp4', { type: 'video/mp4' }));
+    ui.click('upload');
+    assert.equal(ui.text('line-file'), refused);
+    pickFile(new File(['picture'], 'tail_fin.png', { type: 'image/png' }));
+    ui.type('file-name', kind);
+    ui.click('upload');
+    assert.equal(await ui.line('library', new RegExp('^Added "' + kind)), 'Added "' + kind + '" to the library. It can be picked in the old staff menu on a board.');
+    assert.equal(ui.api.writes().pop().path, '/api/media-library/upload?label=' + kind + '&category=' + kind);
+    assert.ok(ui.api.kept('media-library').items.some((i) => i.label === kind && i.category === kind && i.type === 'image'));
+    assert.equal(ui.$('kind-' + (n + 1)).checked, true, 'the library shows that kind');
+  }
+  // the server takes them from an Admin only, as every library upload
+  for (const who of ['desk', 'lobby']) {
+    const t = await ui.api.login(who);
+    const r = await ui.api.fetch(ui.page.addresses.API + '/api/media-library/upload?label=x&category=background', { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'image/png' }, body: 'picture' });
+    assert.equal(r.status, 403, who);
+  }
+});
+
 // ═══ ESC, BACK, AND OUTSIDE ═══════════════════════════════════════════════
 
 test('one press of Esc closes everything that is open, and leaves the page where it was', async () => {
