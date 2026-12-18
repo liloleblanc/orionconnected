@@ -3768,11 +3768,15 @@ function menuSearchFlight() {
 }
 
 function _searchFlightNow() {
+  _searchDebounceTimer = null;
   var input = document.getElementById('menuFlightSearch');
   var resultEl = document.getElementById('menuFlightResult');
   var emptyEl = document.getElementById('menuFlightEmpty');
   if (!input || !resultEl) return;
 
+  // v24235 — the matches of the last search go first: Enter after No
+  // results, or after the field is emptied, opens nothing (menuSearchPickFirst)
+  window._searchMatches = [];
   var q = (input.value || '').trim().toUpperCase();
   if (q.length < 1) {
     resultEl.innerHTML = '';
@@ -3795,19 +3799,36 @@ function _searchFlightNow() {
     arrs = window.flightsArr || [];
   }
 
+  // v24235 — WHAT FINDS A FLIGHT. Its number, read without spaces and
+  // dashes (AC 1606, ac-1606, AC1606 and 1606 all find AC1606), and every
+  // number it is sold under (_fidsRowSellers in fids-core.js); its airline
+  // code; the code of the airport at the other end (YYZ: the code of the row,
+  // never one read from its city, which never matched); and that city in
+  // English or in the languages of the board, accents aside (the helpers of
+  // fids-core.js: fidsRowPlaceCodes, fidsRowPlaceNames, fidsSearchKey). All
+  // from the flights already loaded.
+  var qFlat = q.replace(/[\s\-\u2010-\u2015]+/g, '');
+  var qCode = q.replace(/\s+/g, '');
+  var qCity = (typeof fidsSearchKey === 'function') ? fidsSearchKey(q) : q;
   var matches = [];
+  function flat(v) { return String(v == null ? '' : v).toUpperCase().replace(/[\s\-\u2010-\u2015]+/g, ''); }
   function matchOne(f, dir) {
     if (!f) return;
-    var flight = String(f.flight || '').toUpperCase();
-    var airline = String(f.airline || '').toUpperCase();
-    var iata = String((dir === 'dep' ? f.dest : f.origin) || f._locIata || '').toUpperCase();
-    var city = String((dir === 'dep' ? f.dest : f.origin) || '').toUpperCase();
+    var sellers = (typeof _fidsRowSellers === 'function') ? _fidsRowSellers(f) : [{ flight: f.flight, airline: f.airline }];
+    var byFlight = !!qFlat && sellers.some(function (s) {
+      var flight = flat(s && s.flight);
+      if (!flight) return false;
+      return flight.indexOf(qFlat) === 0
+        || flight.replace(/^([A-Z]{2,3}|[A-Z][0-9]|[0-9][A-Z])(?=[0-9])/, '').indexOf(qFlat) === 0
+        || String((s && s.airline) || '').toUpperCase() === qFlat;
+    });
+    var city = String((dir === 'dep' ? f.dest : f.origin) || '');
+    var codes = (typeof fidsRowPlaceCodes === 'function') ? fidsRowPlaceCodes(f) : [String(f._locIata || '').toUpperCase()];
+    var names = (typeof fidsRowPlaceNames === 'function') ? fidsRowPlaceNames(f) : [city.toUpperCase()];
     if (
-      flight.indexOf(q) === 0 ||
-      flight.replace(/^[A-Z]{2,3}/,'').indexOf(q) === 0 ||
-      airline === q ||
-      iata === q ||
-      city.indexOf(q) !== -1
+      byFlight ||
+      (!!qCode && codes.indexOf(qCode) !== -1) ||
+      (!!qCity && names.some(function (n) { return n.indexOf(qCity) !== -1; }))
     ) {
       matches.push({ f: f, dir: dir });
     }
@@ -3825,7 +3846,9 @@ function _searchFlightNow() {
   });
   matches = matches.slice(0, 8);
 
-  if (emptyEl) emptyEl.style.display = matches.length ? 'none' : '';
+  // v24235 — something typed: the note to start typing goes, found or not
+  // (it read Start typing under No results)
+  if (emptyEl) emptyEl.style.display = 'none';
   // v24200 (review) — the words of a result are store words in the lead
   // language of the board (fidsBarResult, fidsBarNoMatch in fids-core.js),
   // and what the feed or the visitor typed is escaped before it is markup
@@ -3868,6 +3891,9 @@ function _searchFlightNow() {
 }
 
 function menuSearchPickFirst() {
+  // v24235 — Enter pressed before the pause after the last key: that search
+  // runs first, so Enter opens what was typed, never the search before it
+  if (_searchDebounceTimer) { clearTimeout(_searchDebounceTimer); _searchFlightNow(); }
   if (window._searchMatches && window._searchMatches.length) {
     menuSearchPick(0);
   }

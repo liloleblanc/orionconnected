@@ -5856,6 +5856,10 @@ function changeScreenType(val) {
   // type (kept when still valid, else first available), so the URL never
   // carries a gate number from the previous screen type.
   _fidsSyncUrl(val, (val === 'main') ? '' : (typeof subScreenVal !== 'undefined' ? subScreenVal : ''));
+  // v24235 — and the menu bar hears of it (menubar.js): the search box of the
+  // bar is for the departures and arrivals board only, and the gate or belt
+  // box takes the heading of the new type
+  try { window.dispatchEvent(new CustomEvent('fids-screen-type-change', { detail: { type: val } })); } catch (e) {}
 }
 
 function changeSubScreen(val) {
@@ -42416,7 +42420,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24227';
+var FIDS_BUILD_TAG = 'v24235';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -53314,6 +53318,82 @@ function updateFilterCount() {
   el.style.display = n > 0 ? 'inline-block' : 'none';
 }
 
+// v24235 — WHAT A SEARCH READS OF THE AIRPORT AT THE OTHER END OF A ROW.
+// The search box of the board (applySearch) and Find a Flight (menu.js) both
+// ask here, from the flights already loaded: no request, no lookup of its own.
+//
+// fidsSearchKey: words as a search compares them, in small letters, with no
+// accents and nothing but letters and digits (Montréal and montreal, Sept-Îles
+// and sept iles, St. John and st john are the same key).
+function fidsSearchKey(s) {
+  var t = String(s == null ? '' : s);
+  try { t = t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) {}
+  return t.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '');
+}
+// fidsRowPlaceCodes: the codes of the airport at the other end, in capitals:
+// the code of the row (_locIata), the code passengers see for it (MET for
+// YHU, _dispIata) and the real one behind it, the stops of a row with several
+// (_stops), and the code the row prints after its city (City | CODE).
+function fidsRowPlaceCodes(f) {
+  var out = [];
+  if (!f) return out;
+  var add = function (c) {
+    c = String(c == null ? '' : c).trim().toUpperCase();
+    if (!/^[A-Z0-9]{3,4}$/.test(c)) return;
+    if (out.indexOf(c) === -1) out.push(c);
+    var d = (typeof _dispIata === 'function') ? String(_dispIata(c) || '').toUpperCase() : '';
+    if (d && out.indexOf(d) === -1) out.push(d);
+    var r = (typeof _realIata === 'function') ? String(_realIata(c) || '').toUpperCase() : '';
+    if (r && out.indexOf(r) === -1) out.push(r);
+  };
+  add(f._locIata);
+  (Array.isArray(f._stops) ? f._stops : []).forEach(function (s) { if (s) add(s.iata); });
+  var tail = (typeof _CITY_CODE_TAIL !== 'undefined') ? String(f.dest || f.origin || '').match(_CITY_CODE_TAIL) : null;
+  if (tail) add(tail[1] || tail[2]);
+  return out;
+}
+// fidsRowPlaceNames: the city at the other end as search keys: the words of
+// the row (English, as the feed mapper writes them) and the name the tables of
+// the board give each code of the row in English, in the languages of the
+// board and in the one on screen now. The names of a code are kept once
+// read: they come from the tables of this page and do not change.
+var _FIDS_SEARCH_NAMES = {};
+function fidsRowPlaceNames(f) {
+  var out = [];
+  if (!f) return out;
+  var add = function (s) {
+    var k = fidsSearchKey(typeof _stripCityCode === 'function' ? _stripCityCode(s) : s);
+    if (k && out.indexOf(k) === -1) out.push(k);
+  };
+  add(f.dest || f.origin || '');
+  var ls = ['en'];
+  try { (Array.isArray(langs) ? langs : []).forEach(function (l) { if (ls.indexOf(l) === -1) ls.push(l); }); } catch (e) {}
+  try { if (typeof lang === 'string' && ls.indexOf(lang) === -1) ls.push(lang); } catch (e) {}
+  if (typeof airportCityNameSafe_v21877 !== 'function') return out;
+  var codes = [f._locIata];
+  (Array.isArray(f._stops) ? f._stops : []).forEach(function (s) { if (s && s.iata) codes.push(s.iata); });
+  codes.forEach(function (c) {
+    c = String(c == null ? '' : c).trim().toUpperCase();
+    if (!c) return;
+    ls.forEach(function (l) {
+      var k = c + '|' + l;
+      if (!Object.prototype.hasOwnProperty.call(_FIDS_SEARCH_NAMES, k)) {
+        var n = '';
+        try { n = airportCityNameSafe_v21877(c, l) || ''; } catch (e) { n = ''; }
+        _FIDS_SEARCH_NAMES[k] = fidsSearchKey(n);
+      }
+      var key = _FIDS_SEARCH_NAMES[k];
+      if (key && out.indexOf(key) === -1) out.push(key);
+    });
+  });
+  return out;
+}
+if (typeof window !== 'undefined') {
+  window.fidsSearchKey = fidsSearchKey;
+  window.fidsRowPlaceCodes = fidsRowPlaceCodes;
+  window.fidsRowPlaceNames = fidsRowPlaceNames;
+}
+
 function applySearch(flights) {
   let list = flights;
 
@@ -53339,14 +53419,25 @@ function applySearch(flights) {
   // codeshare pass shows Sea-Tac's 1:45 PM to Amsterdam once, as DL142, and a
   // search for KL6032 or "virgin", or a board filtered to ?airline=AF, still
   // finds it.
+  // v24235 — AND THE AIRPORT AT THE OTHER END. A short query is also that
+  // airport by its code (YYZ finds the rows to or from Toronto Pearson: the
+  // codes of the row, fidsRowPlaceCodes), and a long one finds the city in English and
+  // in the languages of the board, accents aside (fidsRowPlaceNames). A
+  // flight number is read without its spaces and dashes: AC 1606 and ac-1606
+  // are AC1606. (The helpers are asked for by name, so a page or a test that
+  // has none still searches as before.)
   if (searchQuery) {
-    const q = searchQuery.toLowerCase().replace(/\s/g,'');
+    const q = searchQuery.toLowerCase().replace(/[\s\-\u2010-\u2015]/g,'');
     const qUpper = q.toUpperCase();
     const isShort = qUpper.length <= 3;
+    const placeCodes = (typeof fidsRowPlaceCodes === 'function') ? fidsRowPlaceCodes : (f => [String(f._locIata || '').toUpperCase()]);
+    const placeNames = (typeof fidsRowPlaceNames === 'function') ? fidsRowPlaceNames : (f => [String(f.dest || f.origin || '').toLowerCase()]);
+    const qPlace = isShort ? '' : ((typeof fidsSearchKey === 'function') ? fidsSearchKey(searchQuery) : searchQuery);
     list = list.filter(f => {
-      const loc = (f.dest || f.origin || '').toLowerCase();
-      return (isShort ? false : loc.includes(searchQuery)) || _fidsRowSellers(f).some(s => {
-        const fl  = (s.flight || '').toLowerCase().replace(/\s/g,'');
+      if (isShort && qUpper && placeCodes(f).indexOf(qUpper) !== -1) return true;
+      if (qPlace && placeNames(f).some(n => n.indexOf(qPlace) !== -1)) return true;
+      return _fidsRowSellers(f).some(s => {
+        const fl  = (s.flight || '').toLowerCase().replace(/[\s\-\u2010-\u2015]/g,'');
         const flUpper = fl.toUpperCase();
         const airlineCode = (s.airline || '').toUpperCase();
         const airlineParent = parentCode(s.airline).toUpperCase();
