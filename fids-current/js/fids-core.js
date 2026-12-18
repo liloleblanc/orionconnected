@@ -852,25 +852,32 @@ function fidsDeviceLook(iata) {
     return (p && typeof p === 'object') ? p : null;
   } catch (e) { return null; }
 }
-// The Day and night schedule of this screen (Customize, Switch theme
-// automatically by time of day). The airport config does not carry it, so it
-// is a setting of this browser like the ticker. Signed in, the one in the
-// Customize copy, as the panel shows it. Signed out, the one an editor saved
-// here (fids_daynight_IATA, written with every Customize save of an editor
-// and signed for), so a wall screen keeps switching after staff sign out. A
-// schedule saved before v24200, or by a viewer, waits for an editor save.
+// v24234 — THE DAY AND NIGHT SCHEDULE IS THE AIRPORT RECORD (dayNight),
+// chosen on the settings page for every board of the airport: on or off, the
+// look by day and the look by night, and the time each one starts, in the
+// local time of the airport (_fidsDayNightPeriod). Until v24234 it was a
+// setting of one browser (Customize, Switch theme automatically by time of
+// day, kept in the Customize copy and in fids_daynight_IATA): other screens
+// never had it, and a TV holding one kept switching and hid the colours saved
+// for the airport. Neither copy is read any more, signed in or not. The copy
+// of the airport record the worker sent is read (_airportConfigCache), never
+// a per-browser override of it, and a schedule the boards cannot follow is
+// none (_fidsDayNightOf).
+var FIDS_DN_LOOKS = ['', 'tus-teal', 'tus-teal-deep', 'mist', 'custom'];
+var FIDS_DN_TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+function _fidsDayNightOf(dn) {
+  if (!dn || typeof dn !== 'object' || dn.enabled !== true) return null;
+  var day = dn.day || '', night = dn.night || '';
+  if (FIDS_DN_LOOKS.indexOf(day) === -1 || FIDS_DN_LOOKS.indexOf(night) === -1) return null;
+  if (!FIDS_DN_TIME.test(String(dn.dayStart)) || !FIDS_DN_TIME.test(String(dn.nightStart)) || dn.dayStart === dn.nightStart) return null;
+  return { enabled: true, day: day, night: night, dayStart: dn.dayStart, nightStart: dn.nightStart };
+}
 function fidsDayNight(iata) {
-  var k = String(iata || '').toUpperCase();
+  var k = String(iata || '').toUpperCase().trim().slice(0, 4);
   if (!k) return null;
-  if (fidsSignedIn()) {
-    var look = fidsDeviceLook(k);
-    return (look && look.dayNight && typeof look.dayNight === 'object') ? look.dayNight : null;
-  }
-  try {
-    var raw = fidsDeviceValue('fids_daynight_' + k);
-    var dn = raw ? JSON.parse(raw) : null;
-    return (dn && typeof dn === 'object') ? dn : null;
-  } catch (e) { return null; }
+  var cfg = null;
+  try { cfg = (typeof _airportConfigCache !== 'undefined' && _airportConfigCache) ? _airportConfigCache[k] : null; } catch (e) { cfg = null; }
+  return _fidsDayNightOf(cfg && cfg.dayNight);
 }
 // v24200 (review) — THE BAG SCREENS KEEP THEIR ROW SIZE WHEN STAFF SIGN OUT.
 // A bag screen keeps the size picked on it (its belt rows are 68, 98 and 132
@@ -43665,6 +43672,55 @@ function _fidsHiddenLoadShouldReload(loadedHidden, lastMark, nowMs) {
 // line, and a board showing one airline's flights only (?airline=) says that
 // airline's own published rule in its place (_tickerCloseLine).
 const TICKER_DEADLINE_LINE = 2;
+// v24234 — THE MESSAGES AN AIRPORT PICKED FOR ITS TICKER (tickerMessages in
+// the airport record). They are chosen on the settings page from ready-made
+// ones and kept by id: the worker refuses any other id, and never keeps words
+// of its own (TICKER_MESSAGE_IDS in fids-proxy.js). Each id names its words in
+// the store, all nine languages (the tickerPick entries of board-strings.js);
+// an id this board does not know is left out. They lead the departures and
+// arrivals ticker in the pair of languages of the board, French first in
+// Quebec, and the standard lines follow. The copy of the airport record the
+// worker sent is read (_airportConfigCache), never a copy kept in a browser:
+// since v24234 a message typed into the old menu of one browser
+// (fids_ticker_custom) is shown nowhere. Gate and baggage screens do not show
+// these messages: the belt screen scrolls a bags ticker of its own
+// (bagsTicker), left as it was.
+var TICKER_PICK_KEYS = {
+  'winter-delays': 'tickerPickWinter', 'de-icing': 'tickerPickDeicing', 'flight-delays': 'tickerPickDelays',
+  'welcome-city': 'tickerPickWelcome', 'security-time': 'tickerPickSecurity', 'belongings-check': 'tickerPickBelongings',
+  'thanks-patience': 'tickerPickPatience', 'pleasant-journey': 'tickerPickJourney'
+};
+function _fidsTickerPicks(iata) {
+  var k = String(iata || '').toUpperCase().trim().slice(0, 4);
+  var cfg = null;
+  try { cfg = (k && typeof _airportConfigCache !== 'undefined' && _airportConfigCache) ? _airportConfigCache[k] : null; } catch (e) { cfg = null; }
+  var ids = (cfg && Array.isArray(cfg.tickerMessages)) ? cfg.tickerMessages : [];
+  var out = [];
+  for (var i = 0; i < ids.length; i++) {
+    var id = ids[i];
+    if (typeof id === 'string' && Object.prototype.hasOwnProperty.call(TICKER_PICK_KEYS, id) && out.indexOf(id) === -1) out.push(id);
+  }
+  return out;
+}
+// The city of the airport in one language, for {CITY}: as the baggage band
+// names it (airportCityNameSafe_v21877), and in capitals when the words of
+// the line around it are.
+function _tickerPickCity(iata, lg, words) {
+  var n = '';
+  try { n = airportCityNameSafe_v21877(iata, lg) || ''; } catch (e) {}
+  if (!n) { try { n = String((typeof CITY !== 'undefined' && CITY[iata]) || (AP[iata] || {}).city || iata); } catch (e2) { n = String(iata || ''); } }
+  var own = String(words || '').replace(/\{[A-Z]+\}/g, '');
+  if (/[A-Za-zÀ-ɏ]/.test(own) && own === own.toUpperCase()) return n.toUpperCase();
+  if (n && n === n.toUpperCase() && /[A-Z]/.test(n)) { try { n = tc(n); } catch (e3) {} }
+  return n;
+}
+// One picked line in one language, as markup: the words escaped, the city
+// filled in (escaped too).
+function _tickerPickText(iata, id, lg) {
+  var w = BoardStrings.bs(TICKER_PICK_KEYS[id], lg);
+  if (!w) return '';
+  return BoardStrings.fill(BoardStrings.esc(w), { CITY: _tickerPickCity(iata, lg, w) });
+}
 function _tickerHtml(listKey, plane, sep) {
   const _ap = (document.getElementById('apSel') || {}).value || '';
   const pair = BoardStrings.pairLangs(langs, _ap);
@@ -43672,8 +43728,16 @@ function _tickerHtml(listKey, plane, sep) {
   const b = pair[1] ? BoardStrings.list(listKey, pair[1]) : null;
   const esc = BoardStrings.esc;
   const line = (lg, list, i) => (listKey === 'ticker' && i === TICKER_DEADLINE_LINE && _tickerCloseLine(lg)) || list[i];
-  return a.map((msg, i) => plane + '  ' + BoardStrings.half(pair[0], esc(line(pair[0], a, i)), 'tk-h')
-    + (b && b[i] ? '  ·  ' + BoardStrings.half(pair[1], esc(line(pair[1], b, i)), 'tk-h') : '')).join(sep);
+  // v24234 — the lines the airport picked lead, on the main ticker only
+  const picks = (listKey === 'ticker' && typeof _fidsTickerPicks === 'function') ? _fidsTickerPicks(_ap) : [];
+  const lead = picks.map((id) => {
+    const p0 = _tickerPickText(_ap, id, pair[0]);
+    const p1 = pair[1] ? _tickerPickText(_ap, id, pair[1]) : '';
+    return p0 ? plane + '  ' + BoardStrings.half(pair[0], p0, 'tk-h tk-pick', { key: TICKER_PICK_KEYS[id] })
+      + (p1 ? '  ·  ' + BoardStrings.half(pair[1], p1, 'tk-h tk-pick', { key: TICKER_PICK_KEYS[id] }) : '') : '';
+  }).filter(Boolean);
+  return lead.concat(a.map((msg, i) => plane + '  ' + BoardStrings.half(pair[0], esc(line(pair[0], a, i)), 'tk-h')
+    + (b && b[i] ? '  ·  ' + BoardStrings.half(pair[1], esc(line(pair[1], b, i)), 'tk-h') : ''))).join(sep);
 }
 // v23968 — THE DEPARTURES BOARD'S "+1" NEXT-DAY MARKER (render()'s time
 // cell): bold white in a dark pill with a white ring, 0.72em of the time (v24206:
@@ -43723,10 +43787,22 @@ const FIDS_DAYPLUS_STYLE = (_FIDS_DAYPLUS_FLAT
   + 'border:0.1em solid #ffffff !important;border-radius:999px !important;padding:0.06em 0.22em 0.04em !important;'
   + 'margin-left:0.18em !important;text-shadow:none !important;letter-spacing:0 !important;'
   + 'opacity:1 !important;text-decoration:none !important;box-shadow:none !important;white-space:nowrap !important;';
+// v24234 — the strip keeps its pace with the lines of the airport in front:
+// fids.css runs the standard lines in FIDS_TICKER_SECONDS, and a strip
+// carrying more lines runs longer by as many. Nothing picked leaves the
+// stylesheet alone.
+var FIDS_TICKER_SECONDS = 240;
 function updateTicker() {
   const ticker = document.querySelector('.ticker span');
   if (!ticker) return;
   ticker.innerHTML = _tickerHtml('ticker', '✈', '  ·  ') + '  ·  ✈';
+  try {
+    var _tkAp = (document.getElementById('apSel') || {}).value || '';
+    var _tkN = (typeof _fidsTickerPicks === 'function') ? _fidsTickerPicks(_tkAp).length : 0;
+    var _tkStd = BoardStrings.list('ticker', BoardStrings.pairLangs(langs, _tkAp)[0]).length || 1;
+    var _tkDur = _tkN ? Math.round(FIDS_TICKER_SECONDS * (_tkStd + _tkN) / _tkStd) + 's' : '';
+    if (ticker.style && ticker.style.animationDuration !== _tkDur) ticker.style.animationDuration = _tkDur;
+  } catch (e) {}
 }
 
 // ── THEME PRESETS ────────────────────────────────────────────────────────
@@ -52332,6 +52408,10 @@ function applyAirportConfigToBoard(iata) {
     // loader read 'GATE 4 · LOADING' and greeted in French as it faded.
     try { BoardStrings.langsChanged(); } catch (eL) {}
   } catch (e) {}
+  // v24234 — the ticker follows the airport record: the messages picked on
+  // the settings page, in the languages just resolved, within one refresh
+  // of the record (refreshAirportConfig, every 10 seconds)
+  try { if (typeof updateTicker === 'function') updateTicker(); } catch (eTk) {}
 
   // Display name (pill sub-label) — in the board's languages (v24069)
   _apHeaderNameSet(document.getElementById('hdrApName'), iata, _adminCfg);
@@ -52339,11 +52419,11 @@ function applyAirportConfigToBoard(iata) {
   // Theme + layout — user customize > admin KV > built-in defaults
   const _builtin = V2_AIRPORT_THEME[iata] || { theme: 'tus-teal', layout: 'left' };
   let _theme  = _pref('theme') || _builtin.theme;
-  // Day/night scheduling (Customize → Day & night) overrides the single
+  // Day/night scheduling (the settings page, Look, Night look) overrides the single
   // theme when enabled. '' from the schedule = "airport default" → keep the
   // normal resolution chain.
-  // v24200 — the schedule of this screen as fidsDayNight answers it: the
-  // Customize copy while signed in, the one an editor saved when signed out.
+  // v24234 — the schedule of the airport, as fidsDayNight answers it: the
+  // airport record, the same on every board of the airport, signed in or not.
   try {
     var _dnT = _fidsDayNightTheme(fidsDayNight(iata), iata);
     if (_dnT) _theme = _dnT;
@@ -52372,6 +52452,12 @@ function applyAirportConfigToBoard(iata) {
     // to outrank a URL default the same way a local save does.
     var _urlTheme = new URLSearchParams(location.search).get('theme');
     var _savedThemeChoice = (_userCfg && _userCfg.theme) || (_adminCfg && _adminCfg.theme);
+    // v24234 — and so does the look the night look schedule names for the
+    // period now (the stream screens pin a theme on the URL, and every board
+    // of the airport follows the schedule chosen for it). A period set to the
+    // look in Colours (an empty look) names none: the usual order stands, URL
+    // pin and all.
+    if (typeof _dnT !== 'undefined' && _dnT) _savedThemeChoice = _savedThemeChoice || _dnT;
     if (_urlTheme && _ALLOWED_THEMES[_urlTheme] && !_savedThemeChoice) _theme = _urlTheme;
   } catch (e) {}
   // Logo position is nested under .logo.position in admin KV but flat in user prefs
@@ -78657,16 +78743,22 @@ setInterval(function () {
 // the theme lookup so the watchdog can detect boundary crossings even when a
 // period maps to "airport default" (theme '') — the dead zone the theme-only
 // check had.
+// v24234 — the time is always the local time of the airport, from its time
+// zone in AP, never the clock of the TV: a screen in another zone (a stream
+// host, a laptop on the road) switches when the airport does, across
+// midnight and the clock changes. An airport whose zone the board does not
+// know is not switched at all (every airport the settings page offers has
+// one: tests/airport-ticker-night.test.js).
 function _fidsDayNightPeriod(dn, iata) {
   if (!dn || !dn.enabled) return '';
   var tz;
   try { tz = (typeof AP !== 'undefined' && AP[iata] && AP[iata].tz) || undefined; } catch (e) {}
+  if (!tz) return '';
   var cur;
   try {
     cur = new Date().toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).slice(0, 5); // i18n-ok: code
   } catch (e) {
-    var _d = new Date();
-    cur = ('0' + _d.getHours()).slice(-2) + ':' + ('0' + _d.getMinutes()).slice(-2);
+    return '';
   }
   if (cur.slice(0, 2) === '24') cur = '00' + cur.slice(2); // some ICU builds emit 24:xx
   var ds = dn.dayStart || '07:00', ns = dn.nightStart || '19:00';
@@ -78702,7 +78794,11 @@ setInterval(function () {
     if (!iata) return;
     var dn = fidsDayNight(iata);   // v24200 — as applyAirportConfigToBoard reads it
     if (!dn || !dn.enabled) return;
-    var key = iata + ':' + _fidsDayNightPeriod(dn, iata);
+    // no period (an airport whose zone the board does not know): nothing to
+    // switch, and no key the resolver would ever stamp, so no repaint
+    var p = _fidsDayNightPeriod(dn, iata);
+    if (!p) return;
+    var key = iata + ':' + p;
     if (window._fidsLastDnKey === key) return; // no boundary crossed
     if (typeof applyAirportConfigToBoard === 'function') applyAirportConfigToBoard(iata);
   } catch (e) {}

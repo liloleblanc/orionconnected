@@ -157,6 +157,41 @@
     { value: false, label: 'Show it' },
     { value: true, label: 'Hide it' }
   ];
+  // v24234 — THE NIGHT LOOK (dayNight in the airport record): one look by
+  // day and one by night, each starting at a time of the airport (fidsDayNight
+  // and _fidsDayNightPeriod in fids-core.js). The empty look is the one
+  // chosen in Colours. The server takes these values only (DAY_NIGHT_LOOKS,
+  // fids-proxy.js).
+  var DAY_NIGHT_LOOKS = [
+    { value: '', label: 'The one in Colours' },
+    { value: 'tus-teal', label: 'Teal' },
+    { value: 'tus-teal-deep', label: 'Deep teal' },
+    { value: 'mist', label: 'Mist (light)' },
+    { value: 'custom', label: 'Your own colours' }
+  ];
+  var DAY_NIGHT_ON = [
+    { value: false, label: 'Off: one look all day' },
+    { value: true, label: 'On: a day look and a night look' }
+  ];
+  var CLOCK = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+  var DAY_NIGHT_START = { enabled: false, day: '', night: 'tus-teal-deep', dayStart: '07:00', nightStart: '19:00' };
+  // v24234 — THE READY-MADE MESSAGES FOR THE SCROLLING BAR (tickerMessages in
+  // the airport record). Only the ids are saved: the boards have the words of
+  // each one in all nine of their languages (the tickerPick entries of
+  // board-strings.js) and show them in their own, and the server takes no
+  // other id and no words (TICKER_MESSAGE_IDS, fids-proxy.js). The three
+  // lists are held together by tests/airport-ticker-night.test.js. What is
+  // here is what the page shows; the order is the order on the boards.
+  var TICKER_MESSAGES = [
+    { value: 'welcome-city', label: 'Welcome to the city', more: 'With the name of the city, in each language' },
+    { value: 'winter-delays', label: 'Winter weather may cause delays. Please check your flight status.' },
+    { value: 'de-icing', label: 'Aircraft de-icing may delay departures.' },
+    { value: 'flight-delays', label: 'Some flights may be delayed. Please check with your airline.' },
+    { value: 'security-time', label: 'Please allow extra time for security screening.' },
+    { value: 'belongings-check', label: 'Before you leave, please check that you have all your belongings.' },
+    { value: 'thanks-patience', label: 'Thank you for your patience.' },
+    { value: 'pleasant-journey', label: 'We wish you a pleasant journey.' }
+  ];
   var SCREEN_BOARDS = [
     { value: 'fids', label: 'Departures and arrivals' },
     { value: 'gids', label: 'Gate' },
@@ -1111,7 +1146,23 @@
     hideWeather: function (cfg) { return cfg.hideWeather === true; },
     wxIcons: function (cfg) { return pick(WEATHER_ICONS, cfg.wxIcons || ''); },
     floor: function (cfg) { return pick(FLOORS, cfg.floor || ''); },
-    rowPalette: function (cfg) { return pick(ROW_COLOURS, cfg.rowPalette || ''); }
+    rowPalette: function (cfg) { return pick(ROW_COLOURS, cfg.rowPalette || ''); },
+    // v24234 — the ticked messages, in the order of the list above
+    tickerMessages: function (cfg) {
+      var ids = Array.isArray(cfg.tickerMessages) ? cfg.tickerMessages : [];
+      return TICKER_MESSAGES.map(function (m) { return m.value; }).filter(function (id) { return ids.indexOf(id) !== -1; });
+    },
+    // v24234 — the night look, every part of it, as the server keeps it
+    dayNight: function (cfg) {
+      var d = plainObject(cfg.dayNight), has = function (k) { return Object.prototype.hasOwnProperty.call(d, k); };
+      return {
+        enabled: d.enabled === true,
+        day: has('day') ? pick(DAY_NIGHT_LOOKS, d.day) : DAY_NIGHT_START.day,
+        night: has('night') ? pick(DAY_NIGHT_LOOKS, d.night) : DAY_NIGHT_START.night,
+        dayStart: CLOCK.test(String(d.dayStart)) ? d.dayStart : DAY_NIGHT_START.dayStart,
+        nightStart: CLOCK.test(String(d.nightStart)) ? d.nightStart : DAY_NIGHT_START.nightStart
+      };
+    }
   };
   function paintOf(theme) {
     for (var i = 0; i < THEMES.length; i++) if (THEMES[i].value === theme && THEMES[i].paint) return THEMES[i].paint;
@@ -1168,7 +1219,7 @@
     return [top, el('div', { class: 'look' },
       el('div', { class: 'sample-side' }, sampleCard()),
       el('div', { class: 'cards' },
-        coloursCard(), fontCard(),
+        coloursCard(), nightCard(), fontCard(),
         simpleCard({ key: 'size', title: 'Row size', boards: 'departures and arrivals', field: 'logoSize', options: ROW_SIZES, hint: 'Bigger rows are easier to read from far away, and fewer flights fit.' }),
         simpleCard({ key: 'numbers', title: 'Flight numbers', boards: BAGGAGE_TOO, field: 'hideAirlinePrefix', options: FLIGHT_NUMBERS, where: 'the departures, arrivals and baggage boards' }),
         simpleCard({ key: 'airline', title: 'Airline column', boards: BAGGAGE_TOO, field: 'airlineStyle', options: AIRLINE_COLUMN, where: 'the departures, arrivals and baggage boards' }),
@@ -1179,7 +1230,73 @@
         }),
         OWN_FLOOR[state.airport]
           ? card('Bottom of the board', '', [el('p', { class: 'quiet' }, here + ' has a bottom of its own, so there is nothing to choose.')])
-          : simpleCard({ key: 'floor', title: 'Bottom of the board', boards: 'departures and arrivals', field: 'floor', options: FLOORS, hint: 'Earth, now is the planet as it is at this minute, with today\'s flights. Classic is the earlier picture.' })))];
+          : simpleCard({ key: 'floor', title: 'Bottom of the board', boards: 'departures and arrivals', field: 'floor', options: FLOORS, hint: 'Earth, now is the planet as it is at this minute, with today\'s flights. Classic is the earlier picture.' }),
+        tickerCard()))];
+  }
+
+  // v24234 — THE NIGHT LOOK, for every departures and arrivals board of the
+  // airport: off, or one look by day and one by night, each from a time of
+  // the airport. The boards read the time where the airport is, whatever
+  // the clock of the TV says, and switch within a minute of it.
+  function nightCard() {
+    var dn = now('dayNight'), admin = canHere();
+    var part = function (k, v) {
+      var next = {};
+      Object.keys(dn).forEach(function (key) { next[key] = key === k ? v : dn[key]; });
+      pickLook('dayNight', next, 'night');
+    };
+    var clock = function (k, id, label) {
+      return el('div', { class: 'clock' },
+        el('label', { class: 'over', for: id }, label),
+        el('input', {
+          type: 'time', id: id, class: 'field time', value: dn[k], step: '60', disabled: !admin,
+          on: { change: function (e) {
+            var v = tidy(e.target.value).slice(0, 5);
+            if (!CLOCK.test(v)) { say('night', 'bad', 'A time is hours and minutes, like 07:00.'); return; }
+            part(k, v);
+          } }
+        }));
+    };
+    return card('Night look', 'departures and arrivals', [
+      choice({ id: 'night-on', label: 'Night look', options: DAY_NIGHT_ON, value: dn.enabled, disabled: !admin, stack: true, pick: function (v) { part('enabled', v); } }),
+      dn.enabled ? [
+        el('h3', {}, 'By day'),
+        choice({ id: 'day-look', label: 'Look by day', options: DAY_NIGHT_LOOKS, value: dn.day, disabled: !admin, pick: function (v) { part('day', v); } }),
+        clock('dayStart', 'day-start', 'Day starts at'),
+        el('h3', {}, 'By night'),
+        choice({ id: 'night-look', label: 'Look by night', options: DAY_NIGHT_LOOKS, value: dn.night, disabled: !admin, pick: function (v) { part('night', v); } }),
+        clock('nightStart', 'night-start', 'Night starts at'),
+        el('p', { class: 'hint' }, 'The times are the time at ' + place(state.airport) + ', whatever the clock of the TV says. The boards switch within a minute.'),
+        dn.day === 'custom' || dn.night === 'custom' ? el('p', { class: 'hint' }, 'Your own colours are the ones saved in Colours.') : null,
+        dn.dayStart === dn.nightStart ? el('p', { class: 'hint strong' }, 'The day and the night start at the same time. Change one of them.') : null
+      ] : el('p', { class: 'hint' }, 'The boards keep the look chosen in Colours, day and night.'),
+      saveBar('night', ['dayNight'], function () {
+        var d = now('dayNight');
+        if (d.enabled && d.dayStart === d.nightStart) { say('night', 'bad', 'The day and the night cannot start at the same time.'); return; }
+        saveLook('night', ['dayNight'], TABLE_BOARDS);
+      })
+    ], 'card-night');
+  }
+
+  // v24234 — THE MESSAGES ON THE SCROLLING BAR: ticked from ready-made ones,
+  // never typed. The boards show the ticked ones in their own languages,
+  // before the standard lines.
+  function tickerCard() {
+    var on = now('tickerMessages'), admin = canHere();
+    var tick = function (id, yes) {
+      var next = TICKER_MESSAGES.map(function (m) { return m.value; }).filter(function (v) { return v === id ? yes : on.indexOf(v) !== -1; });
+      pickLook('tickerMessages', next, 'ticker');
+    };
+    return card('Messages on the scrolling bar', 'departures and arrivals', [
+      el('ul', { class: 'ticks one' }, TICKER_MESSAGES.map(function (m) {
+        return el('li', {}, el('label', {},
+          el('input', { type: 'checkbox', id: 'tick-msg-' + m.value, checked: on.indexOf(m.value) !== -1, disabled: !admin, on: { change: function (e) { tick(m.value, !!e.target.checked); } } }),
+          el('span', {}, el('b', {}, m.label), m.more ? el('span', {}, m.more) : null)));
+      })),
+      el('p', { class: 'hint' }, on.length ? count(on.length, 'message', 'messages') + ' ticked.' : 'None ticked: the bar shows the usual lines only.'),
+      el('p', { class: 'hint' }, 'Each message is written in all nine languages of the boards. A board shows it in its own languages, before the usual lines. Gate and baggage screens do not show these messages.'),
+      saveBar('ticker', ['tickerMessages'], function () { saveLook('ticker', ['tickerMessages'], TABLE_BOARDS); })
+    ], 'card-ticker');
   }
 
   function swatch(paint) {
@@ -2745,7 +2862,7 @@
     lists: {
       AIRPORTS: AIRPORTS, THEMES: THEMES, FONTS: FONTS, ROW_SIZES: ROW_SIZES, LOGO_SIZES: LOGO_SIZES, WEATHER_ICONS: WEATHER_ICONS, FLOORS: FLOORS, ROW_COLOURS: ROW_COLOURS, AIRLINE_COLUMN: AIRLINE_COLUMN,
       SCREEN_BOARDS: SCREEN_BOARDS, SCREEN_LANGS: SCREEN_LANGS, SCREEN_VIEWS: SCREEN_VIEWS, SCREEN_TURNS: SCREEN_TURNS, SCREEN_BLOCKS: SCREEN_BLOCKS, BELT: BELT, ROLES: ROLES, MEDIA_KINDS: MEDIA_KINDS, UPLOAD_KINDS: UPLOAD_KINDS, LIMITS: LIMITS, SCREEN_CODE: SCREEN_CODE, GATE: GATE,
-      COLOUR_KEYS: COLOUR_KEYS, COLOUR_PARTS: COLOUR_PARTS, AIRLINES: AIRLINES, AD_MODES: AD_MODES, AD_SECONDS: AD_SECONDS
+      COLOUR_KEYS: COLOUR_KEYS, COLOUR_PARTS: COLOUR_PARTS, AIRLINES: AIRLINES, AD_MODES: AD_MODES, AD_SECONDS: AD_SECONDS, TICKER_MESSAGES: TICKER_MESSAGES, DAY_NIGHT_LOOKS: DAY_NIGHT_LOOKS
     },
     words: { savedLine: savedLine, notSavedLine: notSavedLine, outcome: outcome, place: place, dockLists: dockLists, screenProblem: screenProblem, choicesProblem: choicesProblem, choicesWords: choicesWords, fileProblem: fileProblem, youtubeId: youtubeId, youtubeRef: youtubeRef, adSeconds: adSeconds, PASSWORD_REFUSED: PASSWORD_REFUSED, USER_NAME: USER_NAME, madePassword: madePassword, NOT_SENT: NOT_SENT },
     colours: { readable: readable, contrast: contrast },
