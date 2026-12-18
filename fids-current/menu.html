@@ -582,9 +582,9 @@
         <details style="background:#1f2937;padding:10px;border-radius:6px;">
           <summary style="cursor:pointer;font-size:12px;font-weight:600;color:#e5e7eb;">+ Upload Video or Image File</summary>
           <div style="margin-top:10px;">
-            <input id="mlUploadFile" type="file" accept="video/mp4,video/webm,image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.svg" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:11px;width:100%;margin-bottom:6px;">
+            <input id="mlUploadFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:11px;width:100%;margin-bottom:6px;">
             <input id="mlUploadLabel" type="text" placeholder="Label (e.g. 'Aeroplan Promo')" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:12px;width:100%;margin-bottom:6px;">
-            <div style="font-size:10px;color:#6b7280;margin-bottom:6px;">Max 100MB for videos, 25MB for images. MP4/WebM/PNG/JPG/WebP supported.</div>
+            <div style="font-size:10px;color:#6b7280;margin-bottom:6px;">Pictures: PNG, JPEG, WebP or GIF, 25 MB at most. Videos: MP4 or WebM, 100 MB at most. An SVG goes in as a logo only.</div>
             <button onclick="mediaLibUpload()" class="sm-btn sm-btn-primary sm-btn-sm" style="width:100%;">Upload</button>
             <div id="mlUploadProgress" style="display:none;margin-top:6px;font-size:11px;color:#93c5fd;"></div>
           </div>
@@ -604,7 +604,7 @@
               <button onclick="mediaLibVecteezySearch()" class="sm-btn sm-btn-primary sm-btn-sm">Search</button>
             </div>
             <div style="font-size:10px;color:#6b7280;margin-bottom:6px;">
-              Searches Vecteezy through the FIDS worker. "Add" downloads the file into the Media Library (category: Ads — recategorize via Edit).
+              Searches Vecteezy through the FIDS worker. "Add" downloads the file into the Media Library (category: Ads — recategorize via Edit). Photos, PNGs and videos are added. Vectors come as ZIP, EPS or AI packages, which are refused.
             </div>
             <div id="mlVzResults" style="display:none;max-height:320px;overflow-y:auto;background:#0f1419;border:1px solid #1f2937;border-radius:6px;padding:6px;"></div>
             <div id="mlVzStatus" style="display:none;margin-top:6px;font-size:11px;color:#93c5fd;"></div>

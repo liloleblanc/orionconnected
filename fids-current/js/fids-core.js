@@ -1371,6 +1371,9 @@ async function uploadLibraryFile(file, label, category) {
     // and a bare HTTP 401 leaves no way back. Prompt for a sign-in instead.
     if (_fidsSaveAuthRescue(res)) throw new Error('Your login expired — sign in, then try again');
     var err = ''; try { err = (await res.json()).error || ''; } catch (e) {}
+    // v24251 - a file the server will not take (too big, or not a kind it
+    // takes) comes back with the reason in plain words: that is the message
+    if (err && (res.status === 413 || res.status === 415)) throw new Error(err);
     throw new Error('Upload failed: HTTP ' + res.status + (err ? ' — ' + err : ''));
   }
   var json = await res.json();
@@ -43136,7 +43139,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24250';
+var FIDS_BUILD_TAG = 'v24251';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had

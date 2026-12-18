@@ -291,7 +291,7 @@
     'airline-logo': ' It can be picked in the old staff menu on a board.',
     background: ' It can be picked in the old staff menu on a board.'
   };
-  var LIMITS = { logo: 5, image: 25, video: 100 };   // megabytes, as the server has them
+  var LIMITS = { logo: 5, image: 25, video: 100, svg: 5 };   // megabytes, as the server has them
   // How one airline list of ads plays (mode in /api/media-assignments, read
   // by the gate screens: fidsAdSlotPlan in fids-core.js).
   var AD_MODES = [
@@ -300,8 +300,27 @@
   ];
   // Time on screen, in seconds, as the server keeps it (mediaPlaybackProblem).
   var AD_SECONDS = { least: 3, most: 600, usual: 22 };
-  var IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/svg+xml', 'image/webp'];
+  // What a file may be, as the server takes it (UPLOAD_USES in
+  // workers/fids-proxy.js, which reads the kind from the file itself, v24251):
+  // pictures for everything, videos for ads only, an SVG for a logo only.
+  var PICTURE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+  var SVG_TYPE = 'image/svg+xml';
   var VIDEO_TYPES = ['video/mp4', 'video/webm'];
+  /** The types a file for this kind may be. `kind`: one of UPLOAD_KINDS, or
+   *  'logo' for the logo uploaded on the Airport card. */
+  function fileTypes(kind) {
+    if (kind === 'ads') return PICTURE_TYPES.concat(VIDEO_TYPES);
+    return /logo$/.test(kind) ? PICTURE_TYPES.concat([SVG_TYPE]) : PICTURE_TYPES.slice();
+  }
+  /** What a file for this kind may be, in a hint under its button. */
+  function fileWords(kind) {
+    var most = kind === 'logo' ? LIMITS.logo : LIMITS.image;
+    if (kind === 'ads') return 'Pictures: PNG, JPEG, WebP or GIF, ' + most + ' MB at most. Videos: MP4 or WebM, ' + LIMITS.video + ' MB at most.';
+    var plainSvg = ' An SVG must be a plain drawing: no script, and no link to another file.';
+    if (/logo$/.test(kind) && most > LIMITS.svg) return 'A PNG, JPEG, WebP or GIF picture, ' + most + ' MB at most, or an SVG, ' + LIMITS.svg + ' MB at most.' + plainSvg;
+    if (/logo$/.test(kind)) return 'A PNG, JPEG, WebP, GIF or SVG picture, ' + most + ' MB at most.' + plainSvg;
+    return 'A PNG, JPEG, WebP or GIF picture, ' + most + ' MB at most.';
+  }
 
   // Names for the ads list. A code that is not here is shown as a code.
   var AIRLINES = [
@@ -381,7 +400,9 @@
       case 'server': return 'Not saved: something went wrong on the server. Try again in a minute.';
       case 'ok': return 'Not saved: the server answered, but it did not keep this change. Try again.';
       default:
-        if (status === 413) return 'Not saved: the file is too big. ' + (tidy(reason) || '');
+        if (status === 413) { reason = tidy(reason).replace(/[.]+$/, ''); return 'Not saved: the file is too big.' + (reason ? ' ' + reason + '.' : ''); }
+        // v24251 — a file the server would not take says why, in a sentence
+        if (status === 415 && tidy(reason)) { reason = tidy(reason).replace(/[.]+$/, ''); return 'Not saved: ' + reason.charAt(0).toLowerCase() + reason.slice(1) + '.'; }
         if (status === 404) return 'Not saved: it is not there any more. Reload the page.';
         reason = tidy(reason).replace(/[.]+$/, '');
         return 'Not saved: ' + (reason ? 'the server refused it (' + reason + ').' : 'the server refused it.');
@@ -517,12 +538,17 @@
     if (n < 1024 * 1024) return Math.max(1, Math.round(n / 1024)) + ' KB';
     return (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
   }
-  /** Why a file cannot be used, or ''. */
-  function fileProblem(file, logoOnly) {
+  /** Why a file cannot be used for this kind (fileTypes), or ''. The server
+   *  looks at the file itself too, and says why it refuses one. */
+  function fileProblem(file, kind) {
     if (!file) return 'Choose a file first.';
-    var image = IMAGE_TYPES.indexOf(file.type) !== -1, video = VIDEO_TYPES.indexOf(file.type) !== -1;
-    if (!image && (logoOnly || !video)) return logoOnly ? 'A logo must be a PNG, JPEG, SVG or WebP picture.' : 'Use a PNG, JPEG, SVG or WebP picture, or an MP4 or WebM video.';
-    var most = logoOnly ? LIMITS.logo : (video ? LIMITS.video : LIMITS.image);
+    var logo = /logo$/.test(kind), video = VIDEO_TYPES.indexOf(file.type) !== -1;
+    if (video && kind !== 'ads') return (logo ? 'A logo' : 'A background') + ' must be a picture.';
+    if (file.type === SVG_TYPE && !logo) return 'An SVG picture can only be a logo.';
+    if (fileTypes(kind).indexOf(file.type) === -1) {
+      return logo ? 'A logo must be a PNG, JPEG, WebP, GIF or SVG picture.' : kind === 'ads' ? 'Use a PNG, JPEG, WebP or GIF picture, or an MP4 or WebM video.' : 'A background must be a PNG, JPEG, WebP or GIF picture.';
+    }
+    var most = kind === 'logo' ? LIMITS.logo : video ? LIMITS.video : file.type === SVG_TYPE ? LIMITS.svg : LIMITS.image;
     if (file.size > most * 1048576) return 'That file is ' + fileSize(file.size) + '. The most is ' + most + ' MB.';
     if (!file.size) return 'That file is empty.';
     return '';
@@ -1902,9 +1928,9 @@
       el('div', { class: 'logo-now' }, shown ? picture(shown, 'The logo of ' + place(code)) : el('span', { class: 'quiet' }, url ? 'There is a logo, kept somewhere this page cannot show.' : 'No logo. The boards show the airport code and its name.')),
       admin ? el('div', { class: 'actions left' },
         button('Pick from the library', { id: 'logo-pick', on: { click: function () { pickLogo(code); } } }),
-        uploadButton('logo-file', 'Upload a logo', IMAGE_TYPES, function (file) { uploadLogo(code, file); }),
+        uploadButton('logo-file', 'Upload a logo', fileTypes('logo'), function (file) { uploadLogo(code, file); }),
         url ? button('Remove the logo', { id: 'logo-remove', on: { click: function () { removeLogo(code); } } }, 'quiet-danger') : null) : null,
-      admin ? el('p', { class: 'hint' }, 'A PNG, JPEG, SVG or WebP picture, 5 MB at most.') : null,
+      admin ? el('p', { class: 'hint', id: 'logo-file-words' }, fileWords('logo')) : null,
       line('logo'),
       url ? [
         el('h3', {}, 'Logo size'),
@@ -1943,7 +1969,7 @@
     return el('span', { class: 'upload' }, file, el('label', { class: 'btn', for: id }, label));
   }
   function uploadLogo(code, file) {
-    var problem = fileProblem(file, true);
+    var problem = fileProblem(file, 'logo');
     if (problem) { say('logo', 'bad', 'Not saved: ' + problem.charAt(0).toLowerCase() + problem.slice(1)); return; }
     var before = logoUrl();
     save({
@@ -2656,12 +2682,12 @@
         return [
           el('div', { class: 'ask' }, el('span', { class: 'over' }, 'What it is for'), choice({ id: 'file-kind', label: 'What it is for', options: UPLOAD_KINDS, value: kind, pick: function (v) { kind = v; panel.draw(); } })),
           el('div', { class: 'ask' }, el('span', { class: 'over' }, 'File'),
-            el('div', { class: 'together' }, uploadButton('file', file ? 'Choose another' : 'Choose a file', IMAGE_TYPES.concat(kind === 'ads' ? VIDEO_TYPES : []), function (f) {
+            el('div', { class: 'together' }, uploadButton('file', file ? 'Choose another' : 'Choose a file', fileTypes(kind), function (f) {
               file = f; if (!tidy(name)) name = f.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ');
-              var problem = fileProblem(f, false);
+              var problem = fileProblem(f, kind);
               say('file', problem ? 'bad' : '', problem); panel.draw();
             }), file ? el('span', { class: 'quiet' }, file.name + ', ' + fileSize(file.size)) : null),
-            el('p', { class: 'hint' }, 'Pictures: PNG, JPEG, SVG or WebP, ' + LIMITS.image + ' MB at most.' + (kind === 'ads' ? ' Videos: MP4 or WebM, ' + LIMITS.video + ' MB at most.' : ''))),
+            el('p', { class: 'hint', id: 'file-words' }, fileWords(kind))),
           el('div', { class: 'ask' }, el('label', { for: 'file-name' }, 'Name'), el('input', { type: 'text', id: 'file-name', class: 'field', maxlength: '80', value: name, on: { input: function (e) { name = e.target.value; } } })),
           line('file'),
           el('div', { class: 'actions' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Upload', { id: 'upload', on: { click: send } }, 'primary'))
@@ -2669,7 +2695,7 @@
       }
     });
     function send() {
-      var problem = fileProblem(file, false) || (kind !== 'ads' && VIDEO_TYPES.indexOf(file.type) !== -1 ? (kind === 'background' ? 'A background must be a picture.' : 'A logo must be a picture.') : '') || (tidy(name) ? '' : 'Give it a name.');
+      var problem = fileProblem(file, kind) || (tidy(name) ? '' : 'Give it a name.');
       if (problem) { say('file', 'bad', problem); return; }
       var label = tidy(name).slice(0, 80), sent = file, forWhat = kind;
       save({
@@ -3286,7 +3312,7 @@
       BOARD_LANGS: BOARD_LANGS, QUEBEC: QUEBEC, ENGLISH_SPANISH: ENGLISH_SPANISH,
       SCREEN_BGS: SCREEN_BGS, SCREEN_BG_PICS_MAX: SCREEN_BG_PICS_MAX
     },
-    words: { savedLine: savedLine, notSavedLine: notSavedLine, outcome: outcome, place: place, dockLists: dockLists, screenProblem: screenProblem, choicesProblem: choicesProblem, choicesWords: choicesWords, fileProblem: fileProblem, youtubeId: youtubeId, youtubeRef: youtubeRef, adSeconds: adSeconds, PASSWORD_REFUSED: PASSWORD_REFUSED, USER_NAME: USER_NAME, madePassword: madePassword, NOT_SENT: NOT_SENT, usualLangs: usualLangs, langsOf: langsOf, langsProblem: langsProblem },
+    words: { savedLine: savedLine, notSavedLine: notSavedLine, outcome: outcome, place: place, dockLists: dockLists, screenProblem: screenProblem, choicesProblem: choicesProblem, choicesWords: choicesWords, fileProblem: fileProblem, fileTypes: fileTypes, fileWords: fileWords, youtubeId: youtubeId, youtubeRef: youtubeRef, adSeconds: adSeconds, PASSWORD_REFUSED: PASSWORD_REFUSED, USER_NAME: USER_NAME, madePassword: madePassword, NOT_SENT: NOT_SENT, usualLangs: usualLangs, langsOf: langsOf, langsProblem: langsProblem },
     colours: { readable: readable, contrast: contrast },
     addresses: { API: API, PICTURES: PICTURES }
   };
