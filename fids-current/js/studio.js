@@ -25,7 +25,12 @@
     { id: 'ramp-baggage', family: 'baggage', name: 'Ramp Baggage Ops', description: 'Unload milestones, transfers, priority bags and system health.', format: 'Ultrawide', accent: '#24c9a0' },
     { id: 'emergency-override', family: 'fids', name: 'Emergency Override', description: 'Responsive protected takeover for every display family.', format: 'All formats', accent: '#f9c20b' }
   ];
-  const airportContext = Airports.resolve(location.hostname, location.search);
+  // v24233 — the airport this browser last showed on a board, for a site of
+  // ours whose address names none (studio-airports.js resolve)
+  function rememberedAirport() {
+    try { return sessionStorage.getItem('fids_airport') || localStorage.getItem('fids_airport') || ''; } catch (error) { return ''; }
+  }
+  const airportContext = Airports.resolve(location.hostname, location.search, rememberedAirport());
   const requestedDataMode = StudioData.runtimeMode(location.search);
   let dataAdapter = StudioData.choose({ mode: 'preview', airport: airportContext });
   let dataHealth = requestedDataMode === 'pilot'
@@ -119,7 +124,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24232';
+      names.src = '../js/shared-names.js?v=24233';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -127,7 +132,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24232';
+      script.src = '../js/feed-router.js?v=24233';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -371,7 +376,9 @@
     // date and the scene rules' minutes
     let shown = now;
     try { if (window.BoardStrings) shown = window.BoardStrings.clockNow(now, timezone); } catch (e) {}
-    let time, date, minutes;
+    let time, date, minutes, time24 = '';
+    // v24233 — the 24-hour form, for a clock block set to 24 hours
+    try { time24 = shown.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: timezone }).replace(/^24:/, '00:'); } catch (error) {}
     try {
       time = shown.toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit', timeZone: timezone });
       date = now.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', timeZone: timezone });
@@ -382,7 +389,7 @@
       date = now.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' });
       minutes = now.getHours() * 60 + now.getMinutes();
     }
-    return { time: time.replace(/\./g, '').toUpperCase(), date: date, minutes: minutes };
+    return { time: time.replace(/\./g, '').toUpperCase(), time24: time24, date: date, minutes: minutes };
   }
 
   function activeSceneId() {
@@ -625,8 +632,17 @@
         '<div class="inspector-actions" style="margin-top:9px"><button data-action="edit-flights" type="button">✈ Edit the flight list</button></div>';
     }
     if (type === 'advertisement') {
+      // v24233 — pictures shown in turn (the retired Template Designer's
+      // rotating ad), from the asset or media library, never pasted in
+      const pictures = Render.adPictures(module.props);
+      const thumbs = pictures.length ? pictures.map(function (src, index) {
+        return '<button type="button" class="col-chip" data-ad-remove="' + index + '" title="Take this picture out"><img src="' + escapeHTML(src) + '" alt="" style="height:22px;max-width:60px;object-fit:contain;vertical-align:middle"> ✕</button>';
+      }).join('') : '<span style="color:var(--muted);font-size:10px">None: the headline and line show on their own.</span>';
       return wordField(module, 'headline', 'Headline', true, 'Welcome to&#10;New Brunswick.') +
-        wordField(module, 'body', 'Supporting line', false, 'Airport-scoped campaign content.', true);
+        wordField(module, 'body', 'Supporting line', false, 'Airport-scoped campaign content.', true) +
+        '<div class="field" style="margin-top:9px"><label>Pictures, shown in turn (' + pictures.length + ' of 8)</label><div class="col-toggles">' + thumbs + '</div></div>' +
+        '<div class="inspector-actions" style="margin-top:7px"><button data-action="ad-add-picture" type="button"' + (pictures.length >= 8 ? ' disabled' : '') + '>🖼 Add a picture from the libraries</button></div>' +
+        '<div class="field" style="margin-top:9px"><label>Seconds per picture</label><input data-prop="seconds" type="number" min="3" max="120" value="' + (Number(module.props.seconds) || 8) + '"></div>';
     }
     if (type === 'gate-flight') {
       return '<div class="field"><label>Gate override</label><input data-prop="gate" value="' + escapeHTML(module.props.gate || '') + '" placeholder="From live data"></div>';
@@ -674,14 +690,33 @@
     if (type === 'image') {
       return '<div class="field"><label>Asset</label><input data-prop="src" value="' + escapeHTML(module.props.src || '') + '" placeholder="Pick from the library →"></div>' +
         '<div class="inspector-actions" style="margin-top:9px"><button data-action="pick-image" type="button">🖼 Choose from asset library</button></div>' +
-        '<div class="field" style="margin-top:9px"><label>Fit</label><select data-prop="fit"><option value=""' + (!module.props.fit ? ' selected' : '') + '>Contain</option><option value="cover"' + (module.props.fit === 'cover' ? ' selected' : '') + '>Cover</option></select></div>';
+        '<div class="field" style="margin-top:9px"><label>Fit</label><select data-prop="fit"><option value=""' + (!module.props.fit ? ' selected' : '') + '>Contain</option><option value="cover"' + (module.props.fit === 'cover' ? ' selected' : '') + '>Cover</option></select></div>' +
+        // v24233 — as the box block has them
+        '<div class="field-grid" style="margin-top:9px"><div class="field"><label>Corner radius</label><input data-prop="radius" type="number" min="0" max="20" step="0.5" value="' + (Number(module.props.radius) || 0) + '"></div>' +
+        '<div class="field"><label>Opacity %</label><input data-prop="opacity" type="number" min="5" max="100" value="' + (Number(module.props.opacity) || 100) + '"></div></div>';
     }
     if (type === 'clock') {
       return '<div class="field-grid"><div class="field"><label>Size</label><input data-prop="size" type="number" min="1" max="12" step="0.2" value="' + (Number(module.props.size) || 3.2) + '"></div>' +
         '<div class="field"><label>Colour</label><input data-prop="color" type="color" value="' + escapeHTML(/^#/.test(module.props.color || '') ? module.props.color : '#ffffff') + '"></div></div>' +
-        '<div class="switch-row"><span>Show the date</span>' + switchHTML('clock-date', module.props.showDate !== false) + '</div>';
+        '<div class="switch-row"><span>Show the date</span>' + switchHTML('clock-date', module.props.showDate !== false) + '</div>' +
+        // v24233 — otherwise the language on screen decides (5:35pm, 17:35)
+        '<div class="switch-row"><span>24-hour clock in every language</span>' + switchHTML('clock-24', module.props.clock24 === true) + '</div>';
     }
     return '';
+  }
+
+  // v24233 — THE CANVAS BACKGROUND (studio-render.js backdropHTML): a colour
+  // and a picture from the libraries, under every module
+  function canvasFields() {
+    const canvas = documentModel.canvas || {};
+    const colour = /^#[0-9a-fA-F]{6}$/.test(canvas.background || '') ? canvas.background : '';
+    const fits = [['cover', 'Cover'], ['contain', 'Contain'], ['center', 'Centre, actual size'], ['tile', 'Tile']];
+    return '<section class="inspector-section"><h3>Background</h3>' +
+      '<div class="field-grid"><div class="field"><label>Colour</label><input data-canvas="background" type="color" value="' + escapeHTML(colour || '#061326') + '"></div>' +
+      '<div class="field"><label>Picture fit</label><select data-canvas="backgroundFit">' + fits.map(function (fit) { return '<option value="' + fit[0] + '"' + ((canvas.backgroundFit || 'cover') === fit[0] ? ' selected' : '') + '>' + fit[1] + '</option>'; }).join('') + '</select></div></div>' +
+      '<div class="field" style="margin-top:9px"><label>Picture</label><input value="' + escapeHTML(canvas.backgroundImage || '') + '" placeholder="None" readonly></div>' +
+      '<div class="inspector-actions" style="margin-top:7px"><button data-canvas-action="pick" type="button">🖼 Choose from the libraries</button>' +
+      ((colour || canvas.backgroundImage) ? '<button data-canvas-action="clear" type="button">No background (the page shows through)</button>' : '') + '</div></section>';
   }
 
   function renderInspector() {
@@ -691,7 +726,7 @@
     let html = '';
     if (!module) {
       html = '<section class="inspector-section"><h3>Canvas</h3><p style="color:var(--muted);font-size:10px;line-height:1.5">Select a module on the canvas or in the Build pane to edit it. Canvas: ' +
-        documentModel.canvas.width + ' × ' + documentModel.canvas.height + '.</p></section>';
+        documentModel.canvas.width + ' × ' + documentModel.canvas.height + '.</p></section>' + canvasFields();
     } else if (selectedTab === 'design') {
       const effective = effectiveModuleById(module.id) || module;
       const layout = effective.layout;
@@ -705,6 +740,11 @@
         '<div class="field"><label>Y</label><input data-layout="y" inputmode="numeric" value="' + pxFromPercent(layout.y, 'y') + ' px"></div>' +
         '<div class="field"><label>Width</label><input data-layout="w" inputmode="numeric" value="' + pxFromPercent(layout.w, 'x') + ' px"></div>' +
         '<div class="field"><label>Height</label><input data-layout="h" inputmode="numeric" value="' + pxFromPercent(layout.h, 'y') + ' px"></div></div>' +
+        // v24233 — align on the canvas (the retired Template Designer's six)
+        '<div class="field" style="margin-top:9px"><label>Align on the canvas</label><div class="col-toggles">' +
+        [['left', '⇤ Left'], ['center', '↔ Centre'], ['right', 'Right ⇥'], ['top', '⤒ Top'], ['middle', '↕ Middle'], ['bottom', 'Bottom ⤓']].map(function (item) {
+          return '<button type="button" class="col-chip" data-align="' + item[0] + '">' + item[1] + '</button>';
+        }).join('') + '</div></div>' +
         '<div class="switch-row"><span>Show in this state</span>' + switchHTML('enabled', effective.enabled !== false) + '</div>' +
         '<div class="switch-row"><span>Lock aspect ratio</span>' + switchHTML('lockAspect', module.props.lockAspect === true) + '</div>' +
         '<div class="switch-row"><span>Keep inside safe area</span>' + switchHTML('keepSafe', moduleKeepsSafe(module)) + '</div></section>' +
@@ -756,7 +796,43 @@
         toast(token + ' copied.');
       });
     });
+    $$('#studioInspectorBody [data-canvas]').forEach(function (input) {
+      input.addEventListener('change', function () {
+        documentModel.canvas[input.dataset.canvas] = input.value;
+        renderCanvas(); renderInspector(); saveDraft();
+      });
+    });
+    $$('#studioInspectorBody [data-canvas-action]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        if (button.dataset.canvasAction === 'clear') {
+          delete documentModel.canvas.background; delete documentModel.canvas.backgroundImage; delete documentModel.canvas.backgroundFit;
+          renderCanvas(); renderInspector(); saveDraft('Background removed.');
+          return;
+        }
+        openAssetPicker(function (path) {
+          documentModel.canvas.backgroundImage = path;
+          if (!documentModel.canvas.backgroundFit) documentModel.canvas.backgroundFit = 'cover';
+          renderCanvas(); renderInspector(); saveDraft('Background picture placed.');
+        });
+      });
+    });
     if (!module) return;
+    $$('#studioInspectorBody [data-align]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        const effective = effectiveModuleById(module.id) || module;
+        commitLayout(module, clampLayout(alignedLayout(effective.layout, button.dataset.align), moduleKeepsSafe(module)));
+        renderCanvas(); renderInspector(); saveDraft();
+      });
+    });
+    $$('#studioInspectorBody [data-ad-remove]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        const effective = effectiveModuleById(module.id) || module;
+        const pictures = Render.adPictures(effective.props);
+        pictures.splice(Number(button.dataset.adRemove), 1);
+        commitProp(module, 'images', pictures.length ? pictures : null);
+        renderCanvas(); renderInspector(); saveDraft();
+      });
+    });
     $$('#studioInspectorBody [data-layout]').forEach(function (input) {
       input.addEventListener('change', function () {
         const axis = input.dataset.layout === 'x' || input.dataset.layout === 'w' ? 'x' : 'y';
@@ -776,6 +852,9 @@
         } else if (key === 'clock-date') {
           const effective = effectiveModuleById(module.id) || module;
           commitProp(module, 'showDate', effective.props.showDate === false);
+        } else if (key === 'clock-24') {
+          const effective = effectiveModuleById(module.id) || module;
+          commitProp(module, 'clock24', effective.props.clock24 === true ? null : true);
         } else if (key === 'lockAspect') module.props.lockAspect = module.props.lockAspect !== true;
         else if (key === 'keepSafe') {
           module.props.keepSafe = !moduleKeepsSafe(module);
@@ -812,6 +891,14 @@
         const action = button.dataset.action;
         if (action === 'duplicate') { duplicateModule(module); return; }
         if (action === 'edit-flights') { openFlightsEditor(); return; }
+        if (action === 'ad-add-picture') {
+          openAssetPicker(function (path) {
+            const effective = effectiveModuleById(module.id) || module;
+            commitProp(module, 'images', Render.adPictures(effective.props).concat([path]).slice(0, 8));
+            renderCanvas(); renderInspector(); saveDraft('Picture added to the ad.');
+          });
+          return;
+        }
         if (action === 'pick-image') {
           openAssetPicker(function (path) { commitProp(module, 'src', path); renderCanvas(); renderInspector(); saveDraft('Image placed.'); });
           return;
@@ -1057,8 +1144,75 @@
   const pointerState = { mode: null, moduleId: null, handle: '', startX: 0, startY: 0, origin: null, moved: false };
   const doublePress = { id: null, time: 0, x: 0, y: 0 };
 
-  function snap(value) {
-    return Math.round(value / 0.5) * 0.5;
+  // v24233 — THE SNAP STEP is chosen in the bottom bar (the retired
+  // Template Designer offered off, 5, 10, 20 and 50 px); 0.5 % is the
+  // Studio's own. Kept in this browser: it is the editor's, not the design's.
+  const SNAP_KEY = 'orion_studio_snap:v1';
+  const SNAP_STEPS = ['0.5%', 'off', '5', '10', '20', '50'];
+  let snapStep = (function () {
+    try { const kept = localStorage.getItem(SNAP_KEY); return SNAP_STEPS.indexOf(kept) !== -1 ? kept : '0.5%'; } catch (error) { return '0.5%'; }
+  })();
+  function snap(value, axis) {
+    if (snapStep === 'off') return Math.round(value * 100) / 100;
+    if (snapStep === '0.5%') return Math.round(value / 0.5) * 0.5;
+    const base = axis === 'y' ? documentModel.canvas.height : documentModel.canvas.width;
+    const step = Number(snapStep) / base * 100;
+    return Math.round(Math.round(value / step) * step * 100) / 100;
+  }
+
+  // v24233 — ALIGNMENT GUIDES while a module is dragged: its left, centre or
+  // right (top, middle or bottom) within GUIDE_PULL of the canvas centre or
+  // edge, or of another module's edge or centre, goes there, and a line
+  // shows where. Only on the canvas being edited; nothing is saved of them.
+  const GUIDE_PULL = 0.6;
+  function guideLines(axis, movingId) {
+    const lines = [0, 50, 100];
+    Render.effectiveModules(documentModel, stateMode === 'auto' ? activeSceneId() : selectedScene).forEach(function (other) {
+      if (other.id === movingId || other.enabled === false || !other.layout) return;
+      const start = axis === 'x' ? other.layout.x : other.layout.y;
+      const size = axis === 'x' ? other.layout.w : other.layout.h;
+      lines.push(start, start + size / 2, start + size);
+    });
+    return lines;
+  }
+  function pullToGuide(start, size, axis, movingId) {
+    let best = null;
+    guideLines(axis, movingId).forEach(function (line) {
+      [0, size / 2, size].forEach(function (offset) {
+        const distance = Math.abs(start + offset - line);
+        if (distance <= GUIDE_PULL && (!best || distance < best.distance)) best = { distance: distance, start: Math.round((line - offset) * 100) / 100, line: line };
+      });
+    });
+    return best;
+  }
+  function showGuides(guides) {
+    const canvas = $('#studioCanvas');
+    ['x', 'y'].forEach(function (axis) {
+      let line = canvas.querySelector('.cm-guide-' + axis);
+      const at = guides && guides[axis];
+      if (at == null) { if (line) line.remove(); return; }
+      if (!line) {
+        line = document.createElement('i');
+        line.className = 'cm-guide-' + axis;
+        line.setAttribute('aria-hidden', 'true');
+        line.style.cssText = 'position:absolute;z-index:300;pointer-events:none;background:#f43f5e;' + (axis === 'x' ? 'top:0;bottom:0;width:1px' : 'left:0;right:0;height:1px');
+        canvas.appendChild(line);
+      }
+      if (axis === 'x') line.style.left = at + '%'; else line.style.top = at + '%';
+    });
+  }
+
+  // v24233 — where the six align buttons put a module on the canvas (the
+  // safe area, when kept, is applied after: clampLayout)
+  function alignedLayout(layout, where) {
+    const next = Object.assign({}, layout);
+    if (where === 'left') next.x = 0;
+    if (where === 'center') next.x = (100 - next.w) / 2;
+    if (where === 'right') next.x = 100 - next.w;
+    if (where === 'top') next.y = 0;
+    if (where === 'middle') next.y = (100 - next.h) / 2;
+    if (where === 'bottom') next.y = 100 - next.h;
+    return next;
   }
 
   function applyPointerLayout(layout) {
@@ -1081,15 +1235,21 @@
     const origin = pointerState.origin;
     const module = moduleById(pointerState.moduleId);
     let layout = Object.assign({}, origin);
+    pointerState.guides = null;
     if (pointerState.mode === 'drag') {
-      layout.x = snap(origin.x + deltaX);
-      layout.y = snap(origin.y + deltaY);
+      layout.x = snap(origin.x + deltaX, 'x');
+      layout.y = snap(origin.y + deltaY, 'y');
+      const guideX = pullToGuide(layout.x, layout.w, 'x', pointerState.moduleId);
+      const guideY = pullToGuide(layout.y, layout.h, 'y', pointerState.moduleId);
+      if (guideX) layout.x = guideX.start;
+      if (guideY) layout.y = guideY.start;
+      pointerState.guides = { x: guideX ? guideX.line : null, y: guideY ? guideY.line : null };
     } else {
       const handle = pointerState.handle;
-      if (handle.indexOf('e') !== -1) layout.w = snap(origin.w + deltaX);
-      if (handle.indexOf('s') !== -1) layout.h = snap(origin.h + deltaY);
-      if (handle.indexOf('w') !== -1) { layout.x = snap(origin.x + deltaX); layout.w = snap(origin.w - deltaX); }
-      if (handle.indexOf('n') !== -1) { layout.y = snap(origin.y + deltaY); layout.h = snap(origin.h - deltaY); }
+      if (handle.indexOf('e') !== -1) layout.w = snap(origin.w + deltaX, 'x');
+      if (handle.indexOf('s') !== -1) layout.h = snap(origin.h + deltaY, 'y');
+      if (handle.indexOf('w') !== -1) { layout.x = snap(origin.x + deltaX, 'x'); layout.w = snap(origin.w - deltaX, 'x'); }
+      if (handle.indexOf('n') !== -1) { layout.y = snap(origin.y + deltaY, 'y'); layout.h = snap(origin.h - deltaY, 'y'); }
       if (module && module.props.lockAspect && origin.h > 0) {
         const ratio = origin.w / origin.h;
         if (handle === 'n' || handle === 's') layout.w = layout.h * ratio;
@@ -1147,6 +1307,7 @@
     }
     pointerState.moved = true;
     applyPointerLayout(pointerLayout(event));
+    showGuides(pointerState.guides);
   }
 
   function onCanvasPointerUp(event) {
@@ -2233,6 +2394,13 @@
   $('#studioZoomOut').addEventListener('click', function () { zoomFactor = Math.max(0.5, Math.round((zoomFactor - 0.1) * 10) / 10); renderCanvas(); });
   $('#studioZoomIn').addEventListener('click', function () { zoomFactor = Math.min(1.6, Math.round((zoomFactor + 0.1) * 10) / 10); renderCanvas(); });
   $('#studioGrid').addEventListener('click', function () { showGrid = !showGrid; this.classList.toggle('is-active', showGrid); renderCanvas(); });
+  if ($('#studioSnap')) {
+    $('#studioSnap').value = snapStep;
+    $('#studioSnap').addEventListener('change', function () {
+      snapStep = SNAP_STEPS.indexOf(this.value) !== -1 ? this.value : '0.5%';
+      try { localStorage.setItem(SNAP_KEY, snapStep); } catch (error) {}
+    });
+  }
   $('#studioSafe').addEventListener('click', function () { showSafe = !showSafe; this.classList.toggle('is-active', showSafe); renderCanvas(); });
   $('#studioUndo').addEventListener('click', undo);
   $('#studioRedo').addEventListener('click', redo);
@@ -2283,7 +2451,10 @@
     if (pointerState.mode) return;
     const modules = Render.effectiveModules(documentModel, stateMode === 'auto' ? activeSceneId() : selectedScene);
     const paging = modules.some(function (module) {
-      if (module.enabled === false || (module.type !== 'flight-table' && module.type !== 'claim-table')) return false;
+      if (module.enabled === false) return false;
+      // v24233 — an ad showing its pictures in turn, as on the TV
+      if (module.type === 'advertisement') return Render.adPictures(module.props || {}).length > 1;
+      if (module.type !== 'flight-table' && module.type !== 'claim-table') return false;
       const direction = module.props.direction || (documentModel.family === 'bids' || documentModel.family === 'baggage' ? 'arrivals' : 'departures');
       const perPage = Math.min(12, Math.max(3, Number(module.props.maxRows) || 5));
       return baseRows(direction).length > perPage;

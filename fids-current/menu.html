@@ -397,24 +397,18 @@
         <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="cuResetTicker()">Use default</button>
       </div>
 
-      <!-- ─── 3c1. TEMPLATE DESIGNER (entry point) ─── -->
-      <a href="designer.html" class="dgn-menu-card" data-sec="look-adv">
-        <span class="dgn-menu-card-icon">✎</span>
-        <span class="dgn-menu-card-text">
-          <span class="dgn-menu-card-title">Open Template Designer</span>
-          <span class="dgn-menu-card-sub">Build a custom layout for this screen on a blank canvas. Drag in components, edit text, save, apply.</span>
+      <!-- ─── 3c1. DISPLAY STUDIO ─── v24233: the one designer. The Template
+           Designer and its "Copy this screen into a template" are retired;
+           this link opens the Studio for the airport this board shows
+           (menu.js cuStudioAddress sets its ?ap= when it is pressed). -->
+      <a href="studio/" id="cuStudioLink" class="studio-menu-card" data-sec="look-adv" target="_blank" rel="noopener">
+        <span class="studio-menu-card-icon">✎</span>
+        <span class="studio-menu-card-text">
+          <span class="studio-menu-card-title">Open the Display Studio</span>
+          <span class="studio-menu-card-sub">Design a screen for this airport, then pick which TVs play it. Opens in a new tab.</span>
         </span>
-        <span class="dgn-menu-card-arrow">→</span>
+        <span class="studio-menu-card-arrow">→</span>
       </a>
-      <button type="button" class="dgn-menu-card" data-sec="look-adv" id="dgnCaptureBtn"
-              style="border:0;width:100%;text-align:left;cursor:pointer;background:linear-gradient(135deg,#0f766e,#14b8a6);">
-        <span class="dgn-menu-card-icon">⎘</span>
-        <span class="dgn-menu-card-text">
-          <span class="dgn-menu-card-title">Copy this screen into a template</span>
-          <span class="dgn-menu-card-sub">Snapshots the screen you're viewing now — flight list, headings, clock, logos, map — into an editable template, then opens the Designer.</span>
-        </span>
-        <span class="dgn-menu-card-arrow">→</span>
-      </button>
 
       <!-- ─── 3c2. LOGOS ─── -->
       <div class="sm-label" data-sec="look-adv">Logos

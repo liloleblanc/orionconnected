@@ -788,7 +788,8 @@ function _fidsSignedInRepaint(on) {
 //
 // The menu kept some settings in this browser only: the ticker text, the gate
 // blocks, middle-screen media, the logo overrides, the media host, the custom
-// backgrounds, the Day and night schedule, a Designer template. Until v24200
+// backgrounds, the Day and night schedule, a Designer template (retired in
+// v24233: no board reads one any more, see below). Until v24200
 // anyone could set them, and they came back on every load. A setting kept
 // here now applies on a signed-out screen only when an editor (admin or
 // operator, fidsCanEdit) saved it while signed in: fidsDeviceMark records the
@@ -42516,7 +42517,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24232';
+var FIDS_BUILD_TAG = 'v24233';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -47997,10 +47998,14 @@ function _fidsShownRow(f, nowMs, iata) {
   var fin = _gateFinalCallTs(f, bt.boardTs, iata);
   return Object.assign({}, f, { status: (fin && now >= fin) ? 'final' : 'boarding', _stInferred: true, _stExplicit: false, _schedBoarding: true });
 }
-// v23925 — the same row for the Designer templates (template-renderer.js reads
-// window.flightsDep, which is data.dep as the feed gave it), so a templated
-// flight list or gate panel says Boarding when the departures board does.
-try { if (typeof window !== 'undefined') window.fidsShownRow = function (f) { return _fidsShownRow(f, Date.now(), _pageAirport()); }; } catch (eW) {}
+// v24233 — THE TEMPLATE DESIGNER IS RETIRED. Its board side
+// (template-renderer.js) is gone with it, and with that window.fidsShownRow,
+// the row as shown that only it read. A board no longer reads a template kept
+// in this browser (fids_templates, fids_template_assigned:fids|gids|bids), so
+// one assigned before cannot cover the board and its top bar: the board
+// draws its own layout, or the TV goes to the Studio design its line in the
+// Screens list names (_fidsScreenDrift). What the browser holds is left as it
+// is and read by nothing.
 // v23925 — DELAYED WHILE BOARDING (decision of 2026-09-30: once boarding has
 // really begun, a delay keeps it running and only pushes the time ahead). When
 // the feed has said Boarding or Final call for this flight on this day (the

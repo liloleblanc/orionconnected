@@ -907,8 +907,8 @@ body:not(.sidebar-open) #fidsBoard {
 .dx-block-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .dx-block-btn.dx-eye-on { color: var(--console-accent); border-color: var(--console-accent-bg); }
 
-/* ── Designer entry card (Customize → Open Template Designer) ───────── */
-.dgn-menu-card {
+/* ── Display Studio card (Customize → Open the Display Studio, v24233) ── */
+.studio-menu-card {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -923,11 +923,11 @@ body:not(.sidebar-open) #fidsBoard {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
   cursor: pointer;
 }
-.dgn-menu-card:hover {
+.studio-menu-card:hover {
   transform: translateY(-1px);
   box-shadow: 0 4px 14px rgba(59, 130, 246, 0.4);
 }
-.dgn-menu-card-icon {
+.studio-menu-card-icon {
   font-size: 22px;
   width: 38px;
   height: 38px;
@@ -938,21 +938,21 @@ body:not(.sidebar-open) #fidsBoard {
   border-radius: 7px;
   flex-shrink: 0;
 }
-.dgn-menu-card-text { flex: 1; min-width: 0; }
-.dgn-menu-card-title {
+.studio-menu-card-text { flex: 1; min-width: 0; }
+.studio-menu-card-title {
   display: block;
   font-weight: 700;
   font-size: 14px;
   letter-spacing: 0.02em;
 }
-.dgn-menu-card-sub {
+.studio-menu-card-sub {
   display: block;
   font-size: 11px;
   color: rgba(255, 255, 255, 0.85);
   margin-top: 2px;
   line-height: 1.4;
 }
-.dgn-menu-card-arrow {
+.studio-menu-card-arrow {
   font-size: 18px;
   color: rgba(255, 255, 255, 0.7);
   flex-shrink: 0;

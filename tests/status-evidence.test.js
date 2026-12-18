@@ -1316,8 +1316,9 @@ test('(D) the schedule boarding is marked clock-made, and the maps, the hold and
   assert.equal(r._doorSaid, undefined);
   // Only the departures board's row builder asks for the shown row; the map,
   // the pick, the hold and the row placement read data.dep as it is.
-  assert.equal((CORE.match(/_fidsShownRow\(/g) || []).length, 3, 'the definition, render() and the templates\' window.fidsShownRow');
-  assert.match(CORE, /window\.fidsShownRow = function \(f\) \{ return _fidsShownRow\(f, Date\.now\(\), _pageAirport\(\)\); \};/);
+  // (v24233: the templates' window.fidsShownRow went with the Template Designer)
+  assert.equal((CORE.match(/_fidsShownRow\(/g) || []).length, 2, 'the definition and render()');
+  assert.doesNotMatch(CORE, /window\.fidsShownRow =/);
   const rs = CORE.lastIndexOf('function render() {');
   const renderSrc = CORE.slice(rs, CORE.indexOf('\nfunction ', rs + 10));
   assert.ok(renderSrc.length > 5000, 'render() sliced');
@@ -2007,24 +2008,18 @@ test('(D) Boarding again after a delay: the sign keeps running, only the departu
   assert.ok(UXG.indexOf('var _pushDisp = _to12h(_pushHM);') < UXG.indexOf("_cell('ac-ico-depart'"));
 });
 
-test('(D) the phone-width gate and the Designer templates say what the TV gate and the departures board say', () => {
+test('(D) the phone-width gate says what the TV gate and the departures board say', () => {
   // The narrow gate (renderDedicatedScreen under 700 px) reads the door word.
   const mob = fn('renderMobileGateHtml');
   assert.match(mob, /_mDoor = _gateDoorFor\(currentFlight, Date\.now\(\), iata\)\.word \|\| '';/);
   assert.match(mob, /const stKey = _mDoor \|\| currentFlight\.status \|\| 'scheduled';/);
   assert.match(mob, /window\._gatePaintedDoor = \{ k: _gateRowKey\(currentFlight\), w: _mDoor \};/);
   assert.match(CORE, /if \(_isMobileGate\) \{\s*gView\.innerHTML = renderMobileGateHtml\(/);
-  // Templates read window.flightsDep (data.dep as the feed gave it) through the
-  // departures board's own row.
-  const TR = fs.readFileSync(path.join(root, 'fids-current', 'js', 'template-renderer.js'), 'utf8');
-  assert.match(TR, /const _shown = \(source !== 'arr' && typeof window\.fidsShownRow === 'function'\) \? window\.fidsShownRow : null;/);
-  assert.match(TR, /return list\.map\(f0 => \{ const f = \(_shown && _shown\(f0\)\) \|\| f0; return \{/);
-  assert.match(TR, /if \(f && typeof window\.fidsShownRow === 'function'\) f = window\.fidsShownRow\(f\) \|\| f;/);
+  // The Designer templates read the departures board's own row here too,
+  // until v24233, when the Template Designer and its board side were retired.
+  assert.ok(!fs.existsSync(path.join(root, 'fids-current', 'js', 'template-renderer.js')));
   for (const page of ['fids.html', 'gids.html', 'bids.html']) {
-    const html = fs.readFileSync(path.join(root, 'fids-current', page), 'utf8');
-    // v23925 or any later build of it
-    const v = /js\/template-renderer\.js\?v=(\d+)/.exec(html);
-    assert.ok(v && Number(v[1]) >= 23925, page + ' loads the changed renderer');
+    assert.doesNotMatch(fs.readFileSync(path.join(root, 'fids-current', page), 'utf8'), /template-renderer\.js/, page);
   }
 });
 

@@ -121,7 +121,9 @@
     // screen, 10:10 with ?clock=1010 (a picture of one). The date and the
     // scene rules' minutes stay real.
     const shown = BoardStrings.clockNow(now, timezone);
-    let time, date, minutes;
+    let time, date, minutes, time24 = '';
+    // v24233 — the 24-hour form, for a clock block set to 24 hours
+    try { time24 = BoardStrings.time(shown, lang, timezone, { clock24: true }); } catch (error) {}
     try {
       time = BoardStrings.time(shown, lang, timezone);
       date = BoardStrings.date(now, lang, { weekday: 'long', month: 'long', day: 'numeric' }, timezone);
@@ -133,7 +135,7 @@
       date = BoardStrings.date(now, lang, { weekday: 'long', month: 'long', day: 'numeric' });
       minutes = now.getHours() * 60 + now.getMinutes();
     }
-    return { time: time, date: date, minutes: minutes };
+    return { time: time, time24: time24, date: date, minutes: minutes };
   }
 
   function baseRows(direction) {
@@ -262,7 +264,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24232';
+      names.src = '../js/shared-names.js?v=24233';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -270,7 +272,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24232';
+      script.src = '../js/feed-router.js?v=24233';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -531,7 +533,10 @@
   setInterval(function () {
     if (!documentModel) return;
     const paging = documentModel.modules.some(function (module) {
-      if (module.enabled === false || (module.type !== 'flight-table' && module.type !== 'claim-table')) return false;
+      if (module.enabled === false) return false;
+      // v24233 — an ad that shows its pictures in turn turns with the clock
+      if (module.type === 'advertisement') return Render.adPictures(module.props || {}).length > 1;
+      if (module.type !== 'flight-table' && module.type !== 'claim-table') return false;
       const direction = module.props.direction || (documentModel.family === 'bids' || documentModel.family === 'baggage' ? 'arrivals' : 'departures');
       const perPage = Math.min(12, Math.max(3, Number(module.props.maxRows) || 5));
       return baseRows(direction).length > perPage;

@@ -193,9 +193,8 @@ test('every clock on the boards goes through clockNow; the dates and rows keep t
   assert.doesNotMatch(extract(CORE, '_ocClockDate'), /clockNow/);
   // the other pages' clocks
   assert.match(read('js/fids-v2.js'), /BoardStrings\.boardTime\(BoardStrings\.clockNow\(new Date\(\)\)\)/);
-  const tr = read('js/template-renderer.js');
-  assert.match(tr, /const d = BoardStrings\.clockNow\(new Date\(\)\);/, 'a template\'s clock');
-  assert.match(tr, /time: BoardStrings\.boardTime\(BoardStrings\.clockNow\(d\), null, \{ hour: '2-digit' \}\)/, 'a template\'s {time}');
+  // (a Designer template had a clock here too, until v24233 retired it)
+  assert.equal(fs.existsSync(path.join(ROOT, 'js', 'template-renderer.js')), false);
   const player = read('js/studio-player.js');
   assert.match(player, /const shown = BoardStrings\.clockNow\(now, timezone\);/);
   assert.match(player, /time = BoardStrings\.time\(shown, lang, timezone\);/);
@@ -203,24 +202,15 @@ test('every clock on the boards goes through clockNow; the dates and rows keep t
   assert.match(read('tour.html'), /BoardStrings\.time\(BoardStrings\.clockNow\(new Date\(\), tz\), pair\[0\], tz\)/);
 });
 
-test('the Studio and the Designer are previews: their clocks read 10:10', () => {
+test('the Studio is a preview: its clock reads 10:10', () => {
   const studio = read('js/studio.js');
   assert.match(studio, /window\.BoardStrings\.setDemoClock\(true\)/);
   assert.match(studio, /time = shown\.toLocaleTimeString\('en-CA', \{ hour: 'numeric', minute: '2-digit', timeZone: timezone \}\);/);
   assert.match(studio, /minutes = Number\(parts\[0\]\) \* 60 \+ Number\(parts\[1\]\);/, 'the scene rules keep the real minutes');
-  // the Designer's page does not load the store: it holds the convention itself
-  const dsg = read('js/designer.js');
-  const demoNow = new Function(extract(dsg, '_demoNow', '  ') + '; return _demoNow;')();
-  const d = demoNow(), now = new Date();
-  assert.equal(d.getHours(), 10);
-  assert.equal(d.getMinutes(), 10);
-  assert.equal(d.toDateString(), now.toDateString(), 'today');
-  // ?clock=live: the real time, as on every board
-  const realNow = new Function('location', extract(dsg, '_demoNow', '  ') + '; return _demoNow;')({ search: '?clock=live' });
-  const r = realNow(), n2 = new Date();
-  assert.ok(Math.abs(r.getTime() - n2.getTime()) < 5000, 'the real time with ?clock=live');
-  assert.match(extract(dsg, 'designerContext', '  '), /const d = _demoNow\(\);/);
-  assert.match(extract(dsg, '_formatClock', '  '), /const d = _demoNow\(\);/);
+  // v24233 — the 24-hour form a clock block may choose reads the same 10:10
+  assert.match(studio, /time24 = shown\.toLocaleTimeString\('en-GB'/);
+  // the Designer's page held the convention itself, until v24233 retired it
+  assert.equal(fs.existsSync(path.join(ROOT, 'js', 'designer.js')), false);
 });
 
 // ?mode=arr on screen (first painted title, the live path, a tab that

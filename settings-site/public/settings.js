@@ -981,7 +981,7 @@
     { id: 'look', label: 'Look', sub: 'Colours, font, row size', view: lookView },
     { id: 'airport', label: 'Airport', sub: 'Name, logo, dry dock', view: airportView },
     { id: 'media', label: 'Media', sub: 'Library and gate screen ads', view: mediaView },
-    { id: 'design', label: 'Design', sub: 'Display Studio, Template Designer', view: designView },
+    { id: 'design', label: 'Design', sub: 'Display Studio', view: designView },
     { id: 'people', label: 'People', sub: 'Who can sign in', view: peopleView }
   ];
   function sectionOf(id) {
@@ -1522,21 +1522,22 @@
   }
 
   // ── DESIGN ────────────────────────────────────────────────────────────────
-  // The two design tools are pages of the boards site. The old board menu,
-  // their only way in until now, shows only to someone signed in on that
-  // board, so they are linked here for everyone signed in. Nothing here saves.
+  // The Display Studio is a page of the boards site, the one designer since
+  // v24233 (the Template Designer is retired: /designer now lands on the
+  // Studio). It opens for the airport chosen here (?ap=, the boards' rule),
+  // where an Admin or a Manager of that airport saves and publishes and
+  // everyone else looks. Which design a TV plays is chosen on its line under
+  // Screens. Nothing here saves.
+  function studioAddress(code) { return BOARDS + 'studio/?ap=' + encodeURIComponent(code); }
   function designView() {
-    function tool(id, title, words, href, label) {
-      return card(title, null, [
-        el('p', {}, words),
-        el('p', { class: 'hint' }, el('a', { id: id, href: href, target: '_blank', rel: 'noopener noreferrer' }, label))
-      ], 'card-' + id);
-    }
+    var code = state.airport;
     return [el('h1', {}, 'Design'),
-      el('p', { class: 'lede' }, 'The tools that build what a screen shows. Each opens in a new tab.'),
+      el('p', { class: 'lede' }, 'The tool that builds what a screen shows. It opens in a new tab.'),
       el('div', { class: 'cards single' },
-        tool('open-studio', 'Display Studio', 'The newer designer: departures, gate, baggage claim, check-in and baggage office screens, with states, rules and nine languages.', BOARDS + 'studio/', 'Open the Display Studio in a new tab'),
-        tool('open-designer', 'Template Designer', 'The older designer: a blank canvas or a starting template (gate boarding, departures, baggage claim, welcome screen).', BOARDS + 'designer', 'Open the Template Designer in a new tab'))];
+        card('Display Studio', null, [
+          el('p', {}, 'Departures, gate, baggage claim, check-in and baggage office screens, with states, rules and nine languages, saved for ' + place(code) + '. Pick which TVs play a design under Screens.'),
+          el('p', { class: 'hint' }, el('a', { id: 'open-studio', href: studioAddress(code), target: '_blank', rel: 'noopener noreferrer' }, 'Open the Display Studio in a new tab'))
+        ], 'card-open-studio'))];
   }
 
   // ── AIRPORT ───────────────────────────────────────────────────────────────

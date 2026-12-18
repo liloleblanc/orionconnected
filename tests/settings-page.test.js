@@ -1619,14 +1619,16 @@ test('this page ships in a workflow of its own, by hand only, and the boards\' d
   assert.match(HTML, /<title>Settings<\/title>/); assert.match(HTML, /src="settings\.js"/);
 });
 
-test('Design links both design tools, for every role, in a new tab', async () => {
+// v24233 — one tool: the Template Designer is retired (/designer lands on
+// the Studio), and the Studio opens for the airport chosen here
+test('Design links the Display Studio alone, for the airport, for every role, in a new tab', async () => {
   for (const who of [undefined, 'desk', 'lobby']) {
     const ui = await open(who ? { who } : {});
     ui.click('nav-design'); await ui.settled(40);
     const links = {};
     for (const n of walk(ui.$('main'))) if (n instanceof Element && n.tagName === 'a') links[n.id] = n;
-    assert.equal(links['open-studio'].getAttribute('href'), 'https://fids.orionconnected.com/studio/', String(who));
-    assert.equal(links['open-designer'].getAttribute('href'), 'https://fids.orionconnected.com/designer', String(who));
+    assert.match(links['open-studio'].getAttribute('href'), /^https:\/\/fids\.orionconnected\.com\/studio\/\?ap=[A-Z0-9]{3,4}$/, String(who));
+    assert.equal(links['open-designer'], undefined, String(who));
     for (const a of Object.values(links)) { assert.equal(a.getAttribute('target'), '_blank'); assert.match(a.getAttribute('rel'), /noopener/); }
     assert.deepEqual(ui.api.writes(), []);
   }

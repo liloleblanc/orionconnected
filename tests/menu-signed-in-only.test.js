@@ -567,8 +567,6 @@ test('on a signed-out screen the airport look is the look, and browser settings 
 
 const HOST = fs.readFileSync(path.join(JS, 'host-airport.js'), 'utf8');
 const AUTH = fs.readFileSync(path.join(JS, 'auth.js'), 'utf8');
-const TPL = fs.readFileSync(path.join(JS, 'template-renderer.js'), 'utf8');
-const DESIGNER = fs.readFileSync(path.join(JS, 'designer.js'), 'utf8');
 const BOARD = (f) => fs.readFileSync(path.resolve(JS, '..', f), 'utf8');
 
 // F1 — a session the worker no longer accepts can be replaced.
@@ -894,39 +892,15 @@ test('a new role or new airports while signed in leave a folded menu bar folded'
   assert.equal(body.classList.contains('mbar-hidden'), true, 'the bar stays folded');
 });
 
-// F8 — a Designer template replaces the whole board
-test('a Designer template applies on a signed-out board only when an editor saved it', () => {
-  const tpl = { id: 'tpl_x', name: 'Visitor', canvas: { w: 1920, h: 1080 }, components: [{ id: 'c1', type: 'text', x: 0, y: 0, w: 10, h: 10, props: {} }] };
-  const run = (local) => {
-    const p = page({ local: Object.assign({ fids_templates: JSON.stringify({ tpl_x: tpl }), 'fids_template_assigned:gids': 'tpl_x' }, local) });
-    const applied = [];
-    p.ctx.whichDisplay = () => 'gids';
-    p.ctx.apply = (t) => applied.push(t.id);
-    p.run((defines(TPL, '_kept') ? lift(TPL, '_kept', 'template-renderer.js') + '\n' : '') + lift(TPL, 'load', 'template-renderer.js'));
-    p.ctx.load();
-    return applied;
-  };
-  assert.deepEqual(run({}), [], 'an assignment nobody signed for (a visitor at designer.html) does not replace the board');
-  assert.deepEqual(run({ fids_signed_in_keys: JSON.stringify({ fids_templates: 1, 'fids_template_assigned:gids': 1 }) }), ['tpl_x'], 'one an editor saved does');
-  // the Designer saves for a signed-in editor only, and signs for what it
-  // writes. designer.html does not load fids-core.js: a page of its own.
-  const dctx = { localStorage: store({}), sessionStorage: store({}), JSON, Date, Number, Array, Object, String, Error,
-    atob: (x) => Buffer.from(x, 'base64').toString('binary') };
-  dctx.window = dctx;
-  vm.createContext(dctx);
-  vm.runInContext(['_dgnSessionRole', '_dgnCanEdit', '_dgnSignKeys'].filter((n) => defines(DESIGNER, n)).map((n) => lift(DESIGNER, n, 'designer.js')).join('\n'), dctx);
-  assert.equal(typeof dctx._dgnCanEdit, 'function', 'designer.js checks the session');
-  assert.equal(dctx._dgnCanEdit(), false, 'signed out');
-  dctx.localStorage.setItem('fids_token', jwt('viewer', 3600));
-  assert.equal(dctx._dgnCanEdit(), false, 'a viewer');
-  dctx.localStorage.setItem('fids_token', OPERATOR);
-  assert.equal(dctx._dgnCanEdit(), true, 'an operator');
-  dctx.localStorage.setItem('fids_signed_out_iat', String(Math.floor(Date.now() / 1000)));
-  assert.equal(dctx._dgnCanEdit(), false, 'not after a Sign out');
-  dctx._dgnSignKeys(['fids_templates'], true);
-  assert.ok(JSON.parse(dctx.localStorage.getItem('fids_signed_in_keys')).fids_templates, 'signed for');
-  for (const fn of ['saveTemplate', 'duplicateTemplate']) {
-    assert.match(lift(DESIGNER, fn, 'designer.js'), /\{\s*if \(!_dgnCanEdit\(\)\) \{ toast\(_DGN_SIGN_IN\); return; \}/, fn + ' refuses anyone else');
+// F8 — a Designer template replaced the whole board. v24233: the Template
+// Designer is retired, and no board reads a template kept in a browser any
+// more, signed for or not (tests/retire-template-designer.test.js).
+test('a Designer template kept in a browser replaces no board, signed for or not', () => {
+  for (const f of ['fids.html', 'gids.html', 'bids.html', 'traffic.html']) {
+    assert.doesNotMatch(BOARD(f), /template-renderer|screen-capture|designer\.js/, f);
+  }
+  for (const f of fs.readdirSync(JS).filter((n) => n.endsWith('.js'))) {
+    assert.doesNotMatch(fs.readFileSync(path.join(JS, f), 'utf8'), /['"]fids_template_assigned|['"]fids_templates['"]/, f);
   }
 });
 

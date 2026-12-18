@@ -564,49 +564,16 @@ test('the Moncton push merge keys on the flight AND its day, and carries the whe
   assert.equal(tomorrow._pushDepUp, undefined);
 });
 
-test('the studio Flight Map draws its aeroplane only when the gate map has one', () => {
+// v24233 — the Template Designer's Flight Map (designer.js, template-renderer.js)
+// read the gate map's route record and drew its aeroplane only when the gate
+// map had one. It is retired; the gate map still publishes the record, with
+// its plane flag, for its own reader in fids-core.js.
+test('the gate map publishes its route with the plane flag (the retired Designer map read it)', () => {
   for (const f of ['template-renderer.js', 'designer.js']) {
-    const src = fs.readFileSync(path.join(root, 'fids-current', 'js', f), 'utf8');
-    assert.match(src, /plane: r\.plane !== false,/, f + ' reads the route record\'s plane flag');
-    assert.match(src, /if \(rt\.plane !== false\) try \{/, f + ' skips the geo map\'s plane without one');
-    assert.match(src, /\(o\.plane === false \? '' :/, f + ' and the route card\'s');
-    assert.match(src, /if \(o && d && rt\.plane !== false\) \{/, f + ' and the "Remaining" read off its progress');
+    assert.equal(fs.existsSync(path.join(root, 'fids-current', 'js', f)), false, f);
   }
   assert.match(fnSource('initGateMap'), /plane:\(_p0 >= 0\.02 \|\| !!waitAt\)/);
   assert.match(fnSource('initGateMapLive'), /wait: false, empty: false, plane: true, live: true/);
-});
-
-// The live page's route resolver, run: a LIVE map with no route from the gate
-// map (fids.html and bids.html never have one; gids.html for its first ~15 s
-// and between flights) used to fall back to the Designer's preview fields —
-// YQM to YYZ at 45% — and draw that aeroplane over Maine.
-function rendererFn(name) {
-  const SRC = fs.readFileSync(path.join(root, 'fids-current', 'js', 'template-renderer.js'), 'utf8');
-  const i = SRC.indexOf('  function ' + name + '(');
-  assert.ok(i >= 0, name + ' must exist');
-  let depth = 0, j = SRC.indexOf('{', i);
-  for (; j < SRC.length; j++) {
-    if (SRC[j] === '{') depth++;
-    else if (SRC[j] === '}' && --depth === 0) break;
-  }
-  return SRC.slice(i, j + 1);
-}
-test('a live studio Flight Map with no route from the gate map has no aeroplane; a manual one keeps it', () => {
-  const route = (gateRoute, props) => new Function('window', '_liveContext', '_resolve',
-    rendererFn('_flightMapRoute') + '\nreturn _flightMapRoute;')(
-    { _fidsGateRoute: gateRoute }, () => ({}), (s) => String(s || ''))(props);
-  const DEF = { source: 'live', origin: 'YQM', destination: 'YYZ', progress: 45 };
-  for (const none of [null, undefined, { org: '', dst: '' }]) {
-    const rt = route(none, DEF);
-    assert.equal(rt.live, false);
-    assert.equal(rt.plane, false, 'no route published: no aeroplane at the preview\'s 45%');
-  }
-  assert.equal(route(null, { source: undefined, origin: 'YQM', destination: 'YYZ', progress: 45 }).plane, false, 'live is the default source');
-  assert.equal(route(null, Object.assign({}, DEF, { source: 'manual' })).plane, true, 'a manual map is the author\'s to draw');
-  assert.equal(route({ org: 'YQM', dst: 'YYZ', prog: 0.3, plane: true }, DEF).plane, true);
-  assert.equal(route({ org: 'YQM', dst: 'YYZ', prog: -1, plane: false }, DEF).plane, false);
-  // The route card and the geo map both read that flag (above); the refresh key does too.
-  assert.match(rendererFn('_renderFlightMap'), /\(rt\.plane === false \? 'none' : 'plane'\)/);
 });
 
 test('a late aeroplane still on the ground at its origin is drawn there, whatever the stale ETA says', () => {
