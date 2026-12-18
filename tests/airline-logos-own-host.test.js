@@ -382,8 +382,7 @@ const NOT_LOGO_HOSTS = {
   'all.accor.com': { why: 'the page of a hotel, the link of its card (a page, never an image)', at: ['/hotel/'] },
   // videos
   'img.youtube.com': { why: 'the still of a video, in the list of the menu', at: ['/vi/'] },
-  'www.youtube.com': { why: 'the video player', at: ['/iframe_api', '/oembed?', '/watch?v=', '/embed/'] },
-  'www.youtube-nocookie.com': { why: 'the video player, without its cookies', at: [''] },
+  'www.youtube.com': { why: 'the video player', at: ['/embed/'] },
   'youtube.com': { why: 'an example typed as the hint of a field in the menu', at: ['/watch?v=', '/playlist?list='] },
   // the rest
   'example.com': { why: 'an example typed as the hint of the address field of a background', at: ['/image.jpg'] },

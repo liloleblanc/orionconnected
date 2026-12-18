@@ -4209,8 +4209,7 @@ html .g8-board-welcome img[src*="skyteam"] {
 #gateAdCarousel .ad-tech-media {
   z-index: 2 !important;
 }
-#gateAdCarousel .ad-tech-frame,
-#fidsMediaFrame .ad-tech-frame {
+#gateAdCarousel .ad-tech-frame {
   z-index: 4 !important;
 }
 .ad-tech-frame.g8-ad-safe-ready {
@@ -4276,8 +4275,7 @@ html body .g8-wrap .gad-media-col.g8-static-page-ad #gateAdCarousel .ad-tech-med
 html body #gateAdCarousel .ad-tech-media {
   z-index: 2 !important;
 }
-html body #gateAdCarousel .ad-tech-frame,
-html body #fidsMediaFrame .ad-tech-frame {
+html body #gateAdCarousel .ad-tech-frame {
   z-index: 4 !important;
 }
 

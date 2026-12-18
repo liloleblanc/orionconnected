@@ -196,10 +196,7 @@ const NONTEXT_TABLES = [
   { file: 'fids-current/js/earth-places.js', name: 'NAME_FR', reason: 'data: French city names, of the places CITY_FR does not name (city names are decision D2)' },
   { file: 'fids-current/js/fids-core.js', name: 'SOFITEL_PROPERTY_NAME_FR', reason: 'brand: Sofitel property names in French' },
   { file: 'fids-current/js/fids-core.js', name: '_LOCKUP_LANG_MAP', reason: 'data: which ALL lockup artwork exists per language' },
-  { file: 'fids-current/js/fids-core.js', name: '_allCrop', reason: 'data: lockup artwork crop boxes' },
-  { file: 'fids-current/js/fids-core.js', name: '_ytPlaylistItemsByLang', reason: 'data: video ids per language' },
-  { file: 'fids-current/js/fids-core.js', name: 'AC_VIDEO_PLAYLISTS', reason: 'data: Air Canada playlist ids per language' },
-  { file: 'fids-current/js/fids-core.js', name: 'AC_VIDEO_HARDCODED', reason: 'data: Air Canada video ids per language' }
+  { file: 'fids-current/js/fids-core.js', name: '_allCrop', reason: 'data: lockup artwork crop boxes' }
 ];
 
 // Pages whose own wording waits on an open decision (docs/BOARD-LANGUAGES.md
@@ -232,7 +229,6 @@ const DATA_TABLES = {
     AIRLINE_NAME: 'data: airline names',
     CITY: 'data: city names (decision D2)',
     IATA_AIRCRAFT: 'data: aircraft type names by IATA code',
-    AC_VIDEO_DEST_MAP: 'data: destination names matched against video titles',
     ACCOR_BRAND_NAMES: 'data: Accor brand names',
     BRAND_WORDS: 'data: hotel brand names matched in a hotel\'s name',
     _known: 'data: hotel brand names matched in a hotel\'s name',

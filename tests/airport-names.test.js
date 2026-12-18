@@ -466,7 +466,8 @@ test('every place of the table prints its name on the gate, the gate map, the ro
     }
   }
   assert.deepEqual(bad, []);
-  assert.ok(checked > 250000, checked + ' prints');
+  // (one surface a place fewer since v24241: the 5-minute destination video break of the gate is gone)
+  assert.ok(checked > 245000, checked + ' prints');
   // THE NAMES THE BOARD'S CASING CANNOT WRITE BACK from the capitals its
   // tables hold (it reads every name so): written out, and none of the
   // 1,055 of v24152. The map prints them as the table writes them.
@@ -668,13 +669,14 @@ test('nothing is copied into the board\'s tables, and the photo search and the w
   // the one function is the board's one reading of the table, and every
   // caller outside the feed mapper asks whether it is there
   const calls = CORE.split('\n').filter((ln) => /_placeName\(/.test(ln) && !/^\s*\/\//.test(ln) && !/^function _placeName\(/.test(ln));
-  // (fourteen, each held by what it prints in the tests above: one more, or
+  // (thirteen, each held by what it prints in the tests above: one more, or
   // one fewer, is a surface to add to them or one that lost its name; one of
   // them, v24196, keeps the last word of a name that is its own code, New
   // Ulm at ULM, normalizeDisplayCity. The hotels panel of a row on the phone
   // board, a fifteenth until it named its city in the language of the board,
-  // asks airportCityNameSafe_v21877 instead: its test is above.)
-  assert.equal(calls.length, 14, calls.length + ' callers');
+  // asks airportCityNameSafe_v21877 instead: its test is above. The 5-minute
+  // destination video break of the gate, a fourteenth, is gone since v24241.)
+  assert.equal(calls.length, 13, calls.length + ' callers');
   const mapAt = CORE.indexOf('\nfunction mapADB('), mapper = CORE.slice(mapAt, CORE.indexOf('\n}\n', mapAt));
   for (const ln of calls) assert.ok(/typeof _placeName === 'function'/.test(ln) || mapper.includes(ln), ln.trim().slice(0, 120));
   assert.ok(!/_placeNameAm|_placeAmCut|_PLACE_AM_/.test(CORE), 'the names of v24152 are gone');
