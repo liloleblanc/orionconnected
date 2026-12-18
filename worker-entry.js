@@ -258,6 +258,17 @@ async function homePage(request, url, page, env) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
 
+// v24238 — the retired Template Designer's addresses (fetch, below). A path
+// the asset server no longer has, so it reaches this Worker.
+const DESIGNER_PATHS = ['/designer', '/designer/', '/designer.html'];
+function designerRedirect(url) {
+  if (DESIGNER_PATHS.indexOf(url.pathname) < 0) return null;
+  return new Response(null, {
+    status: 302,
+    headers: { 'Location': url.origin + '/studio/' + url.search, 'Cache-Control': 'no-store' }
+  });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -1185,6 +1196,15 @@ export default {
         return new Response('Tile fetch failed', { status: 502, headers: NO_STORE });
       }
     }
+
+    // ── THE TEMPLATE DESIGNER IS RETIRED (v24238) ──────────────────────
+    // designer.html is gone: the Display Studio is the one designer. An old
+    // bookmark of /designer (with or without .html, or a trailing slash)
+    // lands on the Studio, with what it asked kept (?ap= names the airport;
+    // without one the Studio takes the airport of the address, or the one
+    // this browser last showed on a board: studio-airports.js resolve).
+    const retired = designerRedirect(url);
+    if (retired) return retired;
 
     // ── A LOST QUESTION MARK STILL FINDS THE BOARD ─────────────────────
     // The stream boxes are configured through a web console that silently
