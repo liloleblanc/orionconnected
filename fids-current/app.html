@@ -6,7 +6,7 @@
 <!-- v24145 — host-airport.js first: the desktop request below builds its
      board link with fidsBoardUrl, and the note above the title says why the
      app loads this file at all. -->
-<script src="js/host-airport.js?v=24227"></script>
+<script src="js/host-airport.js?v=24229"></script>
 <script>
 /* v24139 — A PHONE THAT ASKS ITS BROWSER FOR THE DESKTOP SITE GETS THE BOARD.
    Request desktop site on the app only reloaded the app: the browser asks
@@ -52,7 +52,7 @@
      before the app resolves its airport, hence the head. -->
 <title>Airport Companion</title>
 <!-- the two faces of the hotel lists (Playfair Display, Montserrat: SIL OFL), shared with the cards of the gates -->
-<link rel="stylesheet" href="css/hotel-list-card.css?v=24227">
+<link rel="stylesheet" href="css/hotel-list-card.css?v=24229">
 <style>
   /* v24030 — the boards' own face, Bricolage Grotesque (SIL OFL), from this
      site's own files (the boards' font.css faces), not Inter from Google */
@@ -491,6 +491,92 @@
   .dt-cell .ltr{direction:ltr;unicode-bidi:isolate;}
   .dt-credit{margin:16px 18px 0;font-size:11px;font-weight:550;color:var(--muted);text-align:center;line-height:1.35;}
   .detail .dt-credit:empty{display:none;}
+  /* ── v24229 — the tracker of an open flight (followSteps, trkMapHtml) ──
+     the hero gives its side view to the Aircraft card (the map is the
+     picture now); then the map, with what the plane on it is in words and
+     its credits, and the steps. Light and dark from the page's own colours;
+     the map's tiles are darkened on the dark page; nothing moves for a reader
+     who asks for less motion. */
+  .dt-hero.trk{padding:16px 18px 13px;}
+  .dt-hero.trk .flt{margin-top:8px;line-height:1.05;}
+  .dt-cell.wide.acv{flex-wrap:wrap;}
+  .dt-cell.wide.acv .dt-illus{flex:1 1 100%;width:100%;max-width:330px;margin:4px auto 0;}
+  .trk{--trk-ink:#0b1f3a;--trk-halo:#ffffff;--trk-chip:#0b1f3a;--trk-chip-ink:#ffffff;--trk-now:#0b1f3a;}
+  :root[data-theme="dark"] .trk{--trk-ink:#eef3fb;--trk-halo:#06101f;--trk-chip:#eef3fb;--trk-chip-ink:#06101f;--trk-now:#2a5bd7;}
+  @media(prefers-color-scheme:dark){:root[data-theme="auto"] .trk{--trk-ink:#eef3fb;--trk-halo:#06101f;--trk-chip:#eef3fb;--trk-chip-ink:#06101f;--trk-now:#2a5bd7;}}
+  .trk-map{position:relative;margin:12px 12px 0;border-radius:16px;overflow:hidden;border:1px solid var(--line2);background:var(--card);box-shadow:var(--shadow);}
+  .trk-map .mv{position:relative;overflow:hidden;background:#aad3df;direction:ltr;}
+  :root[data-theme="dark"] .trk-map .mv{background:#1b2a3a;}
+  @media(prefers-color-scheme:dark){:root[data-theme="auto"] .trk-map .mv{background:#1b2a3a;}}
+  .trk-map .tl{position:absolute;inset:0;}
+  .trk-map .tl img{position:absolute;display:block;max-width:none;user-select:none;-webkit-user-select:none;}
+  :root[data-theme="dark"] .trk-map .tl{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.7);}
+  @media(prefers-color-scheme:dark){:root[data-theme="auto"] .trk-map .tl{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.7);}}
+  .trk-map svg.lines{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;}
+  .trk-map .halo{fill:none;stroke:var(--trk-halo);stroke-width:6.5;stroke-linecap:round;stroke-linejoin:round;opacity:.85;}
+  .trk-map .halo.dot{stroke-width:5.5;stroke-dasharray:2 7;}
+  .trk-map .flown{fill:none;stroke:var(--trk-ink);stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round;}
+  .trk-map .togo,.trk-map .route{fill:none;stroke:var(--trk-ink);stroke-width:2.6;stroke-dasharray:2 7;stroke-linecap:round;}
+  .trk-map .ap{position:absolute;transform:translate(-50%,-50%);width:13px;height:13px;border-radius:50%;
+    background:var(--trk-halo);border:3.5px solid var(--trk-ink);box-shadow:0 1px 3px rgba(0,0,0,.35);}
+  .trk-map .ap.to{background:var(--trk-ink);border-color:var(--trk-halo);width:16px;height:16px;}
+  .trk-map .apl{position:absolute;padding:3px 7px;border-radius:7px;background:var(--trk-chip);color:var(--trk-chip-ink);
+    font-size:13px;font-weight:800;letter-spacing:.03em;line-height:1.1;box-shadow:0 1px 3px rgba(0,0,0,.3);white-space:nowrap;}
+  .trk-map .apl.from{background:var(--trk-halo);color:var(--trk-ink);}
+  .trk-map .apl.l{transform:translateX(-100%);}
+  .trk-map .plane{position:absolute;width:48px;height:48px;margin:-24px 0 0 -24px;filter:drop-shadow(0 2px 5px rgba(0,0,0,.65));}
+  .trk-map .plane img{display:block;width:100%;height:100%;transform-origin:50% 50%;}
+  .trk-map .none{position:absolute;left:50%;top:12px;transform:translateX(-50%);display:flex;align-items:center;gap:11px;
+    width:max-content;max-width:calc(100% - 28px);padding:11px 15px 11px 12px;border-radius:14px;background:rgba(255,255,255,.96);color:#0b1f3a;
+    box-shadow:0 2px 10px rgba(11,31,58,.28);font-size:15.5px;font-weight:750;line-height:1.2;}
+  .trk-map .none .ic{width:30px;height:30px;stroke-width:2;color:#0b1f3a;flex:none;}
+  :root[data-theme="dark"] .trk-map .none{background:rgba(12,28,54,.96);color:#eef3fb;}
+  :root[data-theme="dark"] .trk-map .none .ic{color:#eef3fb;}
+  @media(prefers-color-scheme:dark){:root[data-theme="auto"] .trk-map .none{background:rgba(12,28,54,.96);color:#eef3fb;}
+    :root[data-theme="auto"] .trk-map .none .ic{color:#eef3fb;}}
+  .trk-map .foot{display:flex;align-items:center;gap:9px;min-height:40px;padding:8px 13px 2px;border-top:1px solid var(--line);
+    font-size:14.5px;font-weight:750;line-height:1.2;color:var(--txt);}
+  .trk-map .foot .cap{min-width:0;}
+  .trk-map .foot .live{width:10px;height:10px;border-radius:50%;background:var(--green);flex:none;box-shadow:0 0 0 3px rgba(22,163,74,.18);
+    animation:trkPulse 2.4s ease-in-out infinite;}
+  @keyframes trkPulse{50%{box-shadow:0 0 0 6px rgba(22,163,74,.06);}}
+  .trk-map .foot .leg{width:26px;height:4px;flex:none;border-radius:2px;background:repeating-linear-gradient(90deg,var(--trk-ink) 0 3px,transparent 3px 8px);}
+  .trk-map .attr{padding:0 13px 8px;font-size:10px;font-weight:550;line-height:1.3;color:var(--muted);text-align:end;}
+  .trk-steps{margin:12px 12px 0;background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:6px 0;}
+  .trk-steps ol{list-style:none;margin:0;padding:0;}
+  .trk-steps li{position:relative;display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;column-gap:12px;min-height:58px;padding:7px 0;padding-inline-start:12px;padding-inline-end:14px;}
+  /* the rail: the half above a step is lit when the step is reached, the half below when the next one is */
+  .trk-steps li::before,.trk-steps li::after{content:'';position:absolute;inset-inline-start:30.5px;width:3px;z-index:1;
+    background:repeating-linear-gradient(to bottom,var(--line2) 0 4px,transparent 4px 8px);}
+  .trk-steps li::before{top:0;height:50%;} .trk-steps li::after{top:50%;bottom:0;}
+  .trk-steps li:first-child::before,.trk-steps li:last-child::after{display:none;}
+  .trk-steps li.done::before,.trk-steps li.done::after,.trk-steps li.now::before{background:var(--trk-ink);}
+  .trk-steps .hl{position:absolute;inset:3px 6px;border-radius:13px;background:var(--brd-bg);z-index:0;}
+  .trk-steps .dot{position:relative;z-index:2;width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    background:var(--card);border:2px solid var(--line2);color:var(--muted);}
+  .trk-steps .dot .tic,.trk-steps .dot .tsv{width:22px;height:22px;}
+  .trk-steps li.done .dot{background:var(--trk-ink);border-color:var(--trk-ink);color:var(--trk-halo);}
+  .trk-steps li.now .dot{background:var(--accent);border-color:var(--accent);color:#ffffff;box-shadow:0 0 0 5px rgba(31,111,224,.2);}
+  .tic.bag{-webkit-mask-image:url('logos/icons/suitcase.svg');mask-image:url('logos/icons/suitcase.svg');}
+  .trk-steps .tic.pln.up{transform:rotate(45deg);}
+  [dir="rtl"] .trk-steps .tic.pln.up{transform:rotate(-45deg);}
+  .trk-steps .lbl,.trk-steps .val{position:relative;z-index:2;min-width:0;}
+  .trk-steps .lbl .w{display:block;font-size:17px;font-weight:750;line-height:1.15;color:var(--txt);}
+  .trk-steps li.wait .lbl .w{color:var(--muted);}
+  .trk-steps li.now .lbl .w{font-weight:800;}
+  .trk-steps .lbl .sub{display:block;margin-top:5px;font-size:14.5px;font-weight:800;line-height:1.2;color:var(--brd-ink);}
+  .trk-steps .val{text-align:end;white-space:nowrap;}
+  .trk-steps .tm{font-size:19px;font-weight:800;letter-spacing:-.01em;color:var(--txt);font-variant-numeric:tabular-nums;}
+  .trk-steps .tm small{font-size:.52em;font-weight:800;margin-inline-start:2px;}
+  .trk-steps .big{display:block;font-size:21px;font-weight:800;letter-spacing:-.01em;color:var(--brd-ink);line-height:1.1;white-space:normal;max-width:9.5em;}
+  .trk-steps .slot{grid-column:auto;grid-row:auto;align-self:center;min-width:62px;max-width:none;min-height:52px;padding:4px 7px;}
+  .trk-steps .slot .v{font-size:23px;}
+  .trk-steps li.now .slot{background:var(--trk-now);color:#ffffff;}
+  .trk-steps li.now .slot .k{color:#ffffff;opacity:.82;}
+  .trk-steps li.done .lbl .w bdi,.trk-steps .lbl .sub bdi,.trk-steps .big bdi{unicode-bidi:isolate;}
+  :lang(ja) .trk-steps .lbl .w,:lang(ja) .trk-map .foot{word-break:auto-phrase;line-break:strict;}
+  :lang(zh) .trk-steps .lbl .w,:lang(zh) .trk-map .foot{word-break:keep-all;overflow-wrap:anywhere;}
+  @media (prefers-reduced-motion: reduce){.trk-map .foot .live{animation:none;}}
 
   /* ── The hotel lists (2026-11-16): the full list of a city, opened by the scan code of a
      hotel card on a gate (app.html?hotels=YQM&area=downtown). Guest information: the logo on
@@ -642,15 +728,15 @@
 </div>
 
 <!-- v24030 — the boards' store: the clock rule (boardTime) and their words -->
-<script src="js/board-strings.js?v=24227"></script>
-<script src="js/shared-names.js?v=24227"></script>
+<script src="js/board-strings.js?v=24229"></script>
+<script src="js/shared-names.js?v=24229"></script>
 <!-- the names of the places, anywhere, that the shared names do not have (placeOf) -->
-<script src="js/earth-places.js?v=24227"></script>
-<script src="data/airline-colors.js?v=24227"></script>
-<script src="js/feed-router.js?v=24227"></script>
+<script src="js/earth-places.js?v=24229"></script>
+<script src="data/airline-colors.js?v=24229"></script>
+<script src="js/feed-router.js?v=24229"></script>
 <!-- the hotel lists: the lists of a city and their rules (season, areas), shared with the
      cards of the gates -->
-<script src="js/hotel-list-card.js?v=24227"></script>
+<script src="js/hotel-list-card.js?v=24229"></script>
 <script>
 const PROXY='https://fids-proxy.n-leblanc1984.workers.dev';
 const SVG={
@@ -2069,7 +2155,7 @@ function wxHtml(code){if(!WX_ON||!code)return '';const t=wxTemp(code);return '<s
 function _coords(){
   if(window.AIRPORT_COORDS)return Promise.resolve(window.AIRPORT_COORDS);
   if(!_coordsP)_coordsP=new Promise(function(ok){
-    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24227';
+    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24229';
     sc.onload=function(){ok(window.AIRPORT_COORDS||{});};sc.onerror=function(){_coordsP=null;ok({});};
     document.head.appendChild(sc);
   });
@@ -3177,7 +3263,18 @@ function adbToCard(f,dir,aheadMs,ap,list){
     csKey:String((f&&f._csKey)||''),
     _ts:new Date(String(sc).replace(' ','T')).getTime()||0,
     _revTs:_upd?(_updMs||null):null, _stExplicit:_stExplicit,
-    _effTs:((rv?new Date(rv.replace(' ','T')).getTime():0)||new Date(String(sc).replace(' ','T')).getTime())||0
+    _effTs:((rv?new Date(rv.replace(' ','T')).getTime():0)||new Date(String(sc).replace(' ','T')).getTime())||0,
+    // v24229 — for the tracker (followSteps): the far end's runway time and
+    // its own new (or scheduled) time, on the day nearest its schedule, and
+    // its runway time in its own clock; the touchdown this flight's feed
+    // gives (the boards' _actualArrTime, mapADB); and Moncton's own touchdown
+    // and takeoff notes (feed-router.js yqmToAdbFlight: _liveDown, _liveUp)
+    _offAct:nearestDayTs(_ms((other.runwayTime&&(other.runwayTime.utc||other.runwayTime.local))||''),_ms((other.scheduledTime&&(other.scheduledTime.utc||other.scheduledTime.local))||'')),
+    _offEst:nearestDayTs(_ms((other.revisedTime&&(other.revisedTime.utc||other.revisedTime.local))||(other.predictedTime&&(other.predictedTime.utc||other.predictedTime.local))||(other.scheduledTime&&(other.scheduledTime.utc||other.scheduledTime.local))||''),_ms((other.scheduledTime&&(other.scheduledTime.utc||other.scheduledTime.local))||'')),
+    offAct:adbHHMM(other.runwayTime&&other.runwayTime.local),
+    _actualArrTime:(arr.runwayTime&&(arr.runwayTime.local||arr.runwayTime.utc))||null,
+    _liveDown:(f._liveDown&&typeof f._liveDown==='object')?f._liveDown:null,
+    _liveUp:(f._liveUp&&typeof f._liveUp==='object')?f._liveUp:null
   };
 }
 // Key matching the board's: flight number + scheduled UTC (dep or arr leg).
@@ -3253,6 +3350,12 @@ async function fetchDir(dir,ap){
   // v24044 — a far end the feed named without its code: the code from the
   // boards' city table (cityCodeOf), as the boards fill it
   for(const f of all){ if(!f.cityIata&&f.cityName) f.cityIata=cityCodeOf(f.cityName); }
+  // v24229 — Moncton's belts, as its boards pick them (yqmBeltPass), over the
+  // rows mapADB keeps (its own cut: DEPART_TRAIL_HRS behind, the lookahead
+  // ahead), before the list is made (reached through typeof, so the tests
+  // that lift fetchDir alone keep running)
+  if(dir==='arr'&&ap==='YQM'&&typeof yqmBeltPass==='function'){const _nb=Date.now(),_lb=(_la>0?_la:24)*3600000;
+    yqmBeltPass(all.filter(f=>!f._ts||(_nb-f._ts<=DEPART_TRAIL_HRS*3600000&&f._ts-_nb<=_lb)));}
   return cardList(all,dir,Date.now(),{la:_la,tz:TZ[ap]});
 }
 // v24043 — THE CUTOFF FIRST, THEN ONE ROW PER FLIGHT PER DAY.
@@ -3891,9 +3994,14 @@ function openFlight(i){
   cells+=otherLine;
   var _dur=fmtDur(f.durMin); if(_dur) cells+=cell(T('flightTime'),_dur);
   if(f.via&&f.via.length) cells+=cell(T('via'),f.via.map(c=>CITY[c]||c).join(', '));
-  const plane=pl.nm?('<div class="dt-cell wide"><div class="planeic"><span class="tic pln" aria-hidden="true"></span></div>'
+  // v24229 — the tracker (followSteps): every flight but a cancelled or
+  // diverted one opens as one. Its map is the picture now, so the side view
+  // moves from the hero to the Aircraft card (where there is one)
+  const trk=!!followSteps(f,null,Date.now());
+  const illusIn=trk&&!!pl.nm;
+  const plane=(pic)=>pl.nm?('<div class="dt-cell wide'+(illusIn?' acv':'')+'"><div class="planeic"><span class="tic pln" aria-hidden="true"></span></div>'
     +'<div><div class="k">'+esc(T('aircraft'))+'</div><div class="v">'+esc(pl.nm)+'</div>'
-    +(regShown?'<div class="sub">'+esc(T('reg'))+' '+esc(regShown)+'</div>':'')+'</div></div>'):'';
+    +(regShown?'<div class="sub">'+esc(T('reg'))+' '+esc(regShown)+'</div>':'')+'</div>'+pic+'</div>'):'';
   // Route endpoints: for an arrival, origin → here; for a departure, here → destination.
   const epHere='<div class="ep"><div class="code">'+esc(dispIata(CURAP))+'</div><div class="city">'+placeHtml(placeOf(CURAP))+'</div></div>';
   const epOther='<div class="ep"><div class="code">'+esc(dispIata(f.cityIata||''))+'</div><div class="city">'+placeHtml(cardPlace(f))+'</div>'
@@ -3917,16 +4025,17 @@ function openFlight(i){
   // back when its file loads.
   const hideNew=!keepImg&&!!(oldImg&&illus&&oldImg.getAttribute('data-ac')===illusAc);
   document.getElementById('detailBody').innerHTML=
-    '<div class="dt-hero" style="--hero:'+esc(hc.bg)+';--hero-ink:'+esc(hc.ink)+(hc.night?';--hero-n:'+esc(hc.night)+';--hero-ink-n:#ffffff':'')+'">'+heroBrand(f.airline,name,hc.light,[hc.bg].concat(hc.night?[hc.night]:[]))
+    '<div class="dt-hero'+(trk?' trk':'')+'" style="--hero:'+esc(hc.bg)+';--hero-ink:'+esc(hc.ink)+(hc.night?';--hero-n:'+esc(hc.night)+';--hero-ink-n:#ffffff':'')+'">'+heroBrand(f.airline,name,hc.light,[hc.bg].concat(hc.night?[hc.night]:[]))
     +'<div class="flt">'+esc(f.flight)+'</div>'
     +(opLine?'<div class="al-op">'+esc(T('operatedBy'))+' '+(opLogoHtml(f.operatedBy,hc.light)||esc(f.operatedBy))+'</div>':'')
-    +illus+'</div>'
+    +(illusIn?'':illus)+'</div>'
+    +(trk?'<div id="trk" class="trk">'+trkHtml(f)+'</div>':'')
     +'<div class="dt-route">'+(isArr?epOther:epHere)
     +'<span class="pl"><span class="tic pln" aria-hidden="true"></span></span>'
     +(isArr?epHere:epOther)+'</div>'
     +(cx?'<div class="dt-cx">'+esc(capFirst(s.t))+'</div>'+(when?'<div class="dt-status"><span class="when">'+esc(when)+'</span></div>':'')
         :'<div class="dt-status"><span class="st '+s.c+'"><span class="d"></span>'+esc(capFirst(s.t))+'</span>'+(when?'<span class="when">'+esc(when)+'</span>':'')+'</div>')
-    +'<div class="dt-grid">'+cells+'</div>'+plane
+    +'<div class="dt-grid">'+cells+'</div>'+plane(illusIn?illus:'')
     +'<div class="dt-credit" data-wxc="'+esc(oc)+'">'+(WX_ON&&wxTemp(oc)?esc(BoardStrings.bs('wxCredit',langRes())):'')+'</div>';
   if(WX_ON&&oc)wxKick([oc]);
   // RT 2 — the picture was drawn anew on every refresh, from the first file
@@ -3941,14 +4050,743 @@ function openFlight(i){
   if(again)d.scrollTop=top;
   if(!wasOpen)d.scrollTop=0;
   d.classList.add('show');d.setAttribute('aria-hidden','false');
+  // v24229 — where the plane is, asked now and while the flight stays open
+  if(trk)trkStart(f);else trkStop();
   // the phone's own Back closes the flight, not the app
   if(!wasOpen){try{history.pushState({appDetail:1},'');}catch(e){}}
 }
 function closeFlight(fromHistory){
   const d=document.getElementById('detail'); if(!d||!d.classList.contains('show'))return;
   d.classList.remove('show');d.setAttribute('aria-hidden','true');DETAIL_F=null;DETAIL_K='';
+  trkStop();
   if(!fromHistory){try{if(history.state&&history.state.appDetail)history.back();}catch(e){}}
 }
+// v24229 — THE BOARDS' MAP PLANE ART (fids-core.js, which this page does not
+// load): each type's size and picture, the Air Canada, Rouge and WestJet
+// colours where every row of the aeroplane says it wears them, and the
+// scale it is drawn at for a zoom. Token for token the boards' code, their
+// names renamed to the app's (aircraftCodeToIata is acType,
+// AIRCRAFT_LIVERY_BY_REG is LIVERY_BY_REG), held to fids-core.js by
+// tests/phone-same-as-boards. The rows the app hands in are its card as the
+// boards' row (flight, airline, _opCode, _reg); the boards' own lookups
+// (_gateOpOf, _acResolvedGet) are not on this page, and their typeof guards
+// leave them out.
+var MAP_PLANE_DIMS = {
+  DH4: [32.8, 28.4, 3.9], DH8: [32.8, 28.4, 3.9], DH3: [25.7, 27.4, 2.9], DH2: [22.3, 25.9, 2.9], DH1: [22.3, 25.9, 2.9],
+  AT7: [27.2, 27.1, 3.0], AT5: [22.7, 24.6, 3.0], AT4: [22.7, 24.6, 3.0],
+  SF3: [19.7, 21.4, 2.4], BEH: [17.6, 17.7, 2.0], BE1: [17.6, 17.7, 2.0], B19: [17.6, 17.7, 2.0],
+  J31: [14.4, 15.9, 1.8], J32: [14.4, 15.9, 1.8], DHT: [15.8, 19.8, 1.4], PC2: [14.4, 16.3, 1.9],
+  CR9: [36.2, 24.9, 3.5], CRA: [36.2, 24.9, 3.5], CRJ: [36.2, 24.9, 3.5], CRK: [39.1, 26.2, 3.5],
+  CR7: [32.3, 23.2, 3.5], CR5: [32.3, 23.2, 3.5], CR2: [26.8, 21.2, 3.5], CR1: [26.8, 21.2, 3.5],
+  ER4: [29.9, 20.0, 3.0], ERJ: [29.9, 20.0, 3.0], ERD: [28.4, 20.0, 3.0], ER3: [26.3, 20.0, 3.0],
+  E7W: [29.9, 26.0, 3.2], E70: [29.9, 26.0, 3.2], E75: [31.7, 26.0, 3.2], E90: [36.2, 28.7, 3.2], E95: [38.7, 28.7, 3.2],
+  297: [32.4, 31.0, 3.2], 290: [36.3, 33.7, 3.2], 295: [41.5, 35.1, 3.2],
+  221: [35.0, 35.1, 4.2], 223: [38.7, 35.1, 4.2],
+  100: [35.5, 28.1, 3.6], F70: [30.9, 28.1, 3.6],
+  717: [37.8, 28.4, 3.6], DC9: [36.4, 28.5, 3.4], D93: [36.4, 28.5, 3.4], D95: [40.7, 28.5, 3.4], D9S: [36.4, 28.5, 3.4],
+  M80: [45.1, 32.8, 3.4], M81: [45.1, 32.8, 3.4], M82: [45.1, 32.8, 3.4], M83: [45.1, 32.8, 3.4], M88: [45.1, 32.8, 3.4],
+  M87: [39.8, 32.8, 3.4], M90: [46.5, 32.9, 3.4],
+  318: [31.4, 34.1, 5.0], 319: [33.8, 35.8, 5.0], '31N': [33.8, 35.8, 5.0], 320: [37.6, 35.8, 5.0], '32N': [37.6, 35.8, 5.0],
+  321: [44.5, 35.8, 5.0], '32Q': [44.5, 35.8, 5.0],
+  732: [30.5, 28.4, 4.8], 733: [33.4, 28.9, 4.8], '73C': [33.4, 31.2, 4.8], 734: [36.4, 28.9, 4.8], 735: [31.0, 28.9, 4.8],
+  736: [31.2, 34.3, 4.8], '73G': [33.6, 35.8, 4.8], '73W': [33.6, 35.8, 4.8], 738: [39.5, 35.8, 4.8], '73H': [39.5, 35.8, 4.8],
+  739: [42.1, 35.8, 4.8], '73J': [42.1, 35.8, 4.8], '7M7': [35.6, 35.9, 4.8], '7M8': [39.5, 35.9, 4.8], '7M9': [42.2, 35.9, 4.8],
+  752: [47.3, 41.1, 5.0], 753: [54.4, 41.1, 5.0], 762: [48.5, 47.6, 5.4], 763: [54.9, 50.9, 5.4], 764: [61.4, 51.9, 5.4],
+  772: [63.7, 60.9, 7.0], 773: [73.9, 60.9, 7.0], '77W': [73.9, 64.8, 7.0], '77L': [63.7, 64.8, 7.0], 777: [73.9, 64.8, 7.0],
+  778: [70.9, 64.8, 7.0], 779: [76.7, 64.8, 7.0],
+  788: [56.7, 60.1, 6.0], 789: [62.8, 60.1, 6.0], '78J': [68.3, 60.1, 6.0], 787: [62.8, 60.1, 6.0],
+  332: [58.8, 60.3, 5.3], 333: [63.7, 60.3, 5.3], 338: [58.8, 64.0, 5.3], 339: [63.7, 64.0, 5.3],
+  342: [59.4, 60.3, 5.3], 343: [63.7, 60.3, 5.3], 345: [67.9, 63.5, 5.3], 346: [75.4, 63.5, 5.3],
+  359: [66.8, 64.8, 6.3], 351: [73.8, 64.8, 6.3], 388: [72.7, 79.8, 7.3],
+  744: [70.7, 64.4, 7.8], 748: [76.3, 68.4, 7.8]
+};
+var MAP_PLANE_UNKNOWN = { jet: [38, 35, 4.8], prop: [30, 27, 3.5] };
+var MAP_PLANE_ART = {
+  jet:  { src: '/logos/map-plane-jet.png',  len: 42.75, span: 35.63 },
+  prop: { src: '/logos/map-plane-prop.png', len: 34.88, span: 29.63 },
+  dh4:  { src: '/logos/map-plane-dh4.svg',  len: 34.88, span: 31.99 },
+  crj:  { src: '/logos/map-plane-crj.svg',  len: 42.75, span: 29.41 },
+  t717: { src: '/logos/map-plane-717.svg',  len: 42.75, span: 32.12 },
+  ac320: { src: '/logos/map-plane-ac-320.png', len: 42.75, span: 38.99 },
+  ac321: { src: '/logos/map-plane-ac-321.png', len: 42.75, span: 34.32 },
+  ac7m8: { src: '/logos/map-plane-ac-7m8.png', len: 42.75, span: 38.45 },
+  ac223: { src: '/logos/map-plane-ac-223.png', len: 42.75, span: 39.10 },
+  ace75: { src: '/logos/map-plane-ac-e75.png', len: 42.75, span: 35.11 },
+  accr9: { src: '/logos/map-plane-ac-cr9.png', len: 42.75, span: 29.42 },
+  acdh4: { src: '/logos/map-plane-ac-dh4.png', len: 34.88, span: 30.27 },
+  rv320: { src: '/logos/map-plane-rv-320.png', len: 42.75, span: 39.02 },
+  rv321: { src: '/logos/map-plane-rv-321.png', len: 42.75, span: 34.32 },
+  rv319: { src: '/logos/map-plane-rv-319.png', len: 42.75, span: 43.08 },
+  ws7m8: { src: '/logos/map-plane-ws-7m8.png', len: 42.75, span: 38.94 },
+  ws738: { src: '/logos/map-plane-ws-738.png', len: 42.75, span: 38.90 },
+  ws73g: { src: '/logos/map-plane-ws-73g.png', len: 42.75, span: 45.34 },
+  ws736: { src: '/logos/map-plane-ws-736.png', len: 41.00, span: 46.81 }
+};
+function acRegKey(reg) {
+  return String(reg || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+function mapPlaneAcArt(code, rows) {
+  try {
+    var c = String(code || '').toUpperCase();
+    var kind = (c === '319' || c === '320' || c === '321' || c === '32Q') ? 'pair'
+             : (c === '223') ? 'main'
+             : (c === '7M8' || c === '738' || c === '73H') ? 'max'
+             : (c === 'E75' || c === 'CR9' || c === 'DH4') ? 'express' : '';
+    if (!kind) return '';
+    var list = [];
+    for (var k = 0; k < (rows || []).length; k++) { if (rows[k] && rows[k].flight) list.push(rows[k]); }
+    if (!list.length) return '';
+    var paint = '';
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (String(r.airline || '').trim().toUpperCase() !== 'AC') return '';
+      var m = String(r.flight).replace(/\s+/g, '').toUpperCase().match(/^AC(\d{1,4})[A-Z]?$/);
+      if (!m) return '';
+      var fn = parseInt(m[1], 10);
+      var op = Object.prototype.hasOwnProperty.call(r, '_opCode') ? r._opCode
+             : ((typeof _gateOpOf === 'function') ? _gateOpOf(r) : '');
+      op = String(op || '').trim().toUpperCase();
+      var res = null;
+      try { res = (typeof _acResolvedGet === 'function') ? _acResolvedGet(r) : null; } catch (eR) { res = null; }
+      var seen = (res && res.seen) || {};
+      var jazz = false, rou = false, cso = [r._feedCs, r._callSign, seen.cs];
+      for (var q = 0; q < cso.length; q++) {
+        var p = (String(cso[q] || '').replace(/\s+/g, '').toUpperCase().match(/^([A-Z]{3})\d/) || [])[1] || '';
+        if (!p) continue;
+        if (p === 'ROU' && (kind === 'max' || kind === 'pair')) { rou = true; continue; }
+        if (p !== 'ACA' && p !== 'JZA') return '';
+        if (p === 'JZA') jazz = true;
+      }
+      if (typeof LIVERY_BY_REG !== 'undefined' && typeof acRegKey === 'function') {
+        var regs = [r._reg, res && res.reg, seen.reg];
+        for (var g = 0; g < regs.length; g++) {
+          var rk = acRegKey(regs[g]);
+          if (rk && Object.prototype.hasOwnProperty.call(LIVERY_BY_REG, rk)) return '';
+        }
+      }
+      if (kind === 'express') {
+        if (c === 'DH4') {
+          if (!(op === 'QK' || (jazz && (!op || op === 'ACEX')))) return '';
+        } else if (!(op === 'QK' || op === 'ACEX' || (!op && fn >= 7000 && fn <= 8999))) return '';
+      } else if (kind === 'max') {
+        if (jazz || (op && op !== 'RV' && op !== 'ROU')) return '';
+        if (!(fn >= 1 && fn <= 2299)) return '';
+      } else if (kind === 'pair') {
+        if (jazz || (op && op !== 'RV' && op !== 'ROU')) return '';
+        var pr = (op || rou || (fn >= 1600 && fn <= 2299)) ? 'rv'
+               : ((fn >= 1 && fn <= 1599) || (c === '320' && fn >= 7000 && fn <= 7599)) ? 'ac' : '';
+        if (!pr || (paint && paint !== pr)) return '';
+        paint = pr;
+      } else {
+        if (op || jazz) return '';
+        if (!(fn >= 1 && fn <= 1599)) return '';
+      }
+    }
+    var key = kind === 'pair' ? (((c === '32Q' && paint === 'rv') || (c === '319' && paint === 'ac')) ? ''
+                                 : paint + (c === '32Q' ? '321' : c))
+            : ({ '223': 'ac223', '7M8': 'ac7m8', '738': 'ac7m8', '73H': 'ac7m8',
+                 'E75': 'ace75', 'CR9': 'accr9', 'DH4': 'acdh4' }[c] || '');
+    return (key && MAP_PLANE_ART[key]) ? key : '';
+  } catch (e) { return ''; }
+}
+function mapPlaneWsArt(code, rows) {
+  try {
+    var c = String(code || '').toUpperCase();
+    var key = (c === '7M8') ? 'ws7m8' : (c === '738' || c === '73H') ? 'ws738'
+            : (c === '73G' || c === '73W') ? 'ws73g' : (c === '736') ? 'ws736' : '';
+    if (!key) return '';
+    var list = [];
+    for (var k = 0; k < (rows || []).length; k++) { if (rows[k] && rows[k].flight) list.push(rows[k]); }
+    if (!list.length) return '';
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (String(r.airline || '').trim().toUpperCase() !== 'WS') return '';
+      var m = String(r.flight).replace(/\s+/g, '').toUpperCase().match(/^WS(\d{1,4})[A-Z]?$/);
+      if (!m) return '';
+      var fn = parseInt(m[1], 10);
+      if (!((fn >= 1 && fn <= 2999) || (fn >= 4000 && fn <= 4999))) return '';
+      var op = Object.prototype.hasOwnProperty.call(r, '_opCode') ? r._opCode
+             : ((typeof _gateOpOf === 'function') ? _gateOpOf(r) : '');
+      op = String(op || '').trim().toUpperCase();
+      if (op && op !== 'WS') return '';
+      var res = null;
+      try { res = (typeof _acResolvedGet === 'function') ? _acResolvedGet(r) : null; } catch (eR) { res = null; }
+      var seen = (res && res.seen) || {};
+      var cso = [r._feedCs, r._callSign, seen.cs];
+      for (var q = 0; q < cso.length; q++) {
+        var p = (String(cso[q] || '').replace(/\s+/g, '').toUpperCase().match(/^([A-Z]{3})\d/) || [])[1] || '';
+        if (p && p !== 'WJA') return '';
+      }
+      if (typeof LIVERY_BY_REG !== 'undefined' && typeof acRegKey === 'function') {
+        var regs = [r._reg, res && res.reg, seen.reg];
+        for (var g = 0; g < regs.length; g++) {
+          var rk = acRegKey(regs[g]);
+          if (rk && Object.prototype.hasOwnProperty.call(LIVERY_BY_REG, rk)) return '';
+        }
+      }
+    }
+    return MAP_PLANE_ART[key] ? key : '';
+  } catch (e) { return ''; }
+}
+function mapPlaneSpecFor(raw, rows) {
+  var r = String(raw == null ? '' : raw), code = '';
+  try { code = r ? String((typeof acType === 'function' ? acType(r) : r) || '').toUpperCase() : ''; } catch (e) { code = r.toUpperCase(); }
+  var dash8 = /^DH[1-48]$/.test(code) || /DASH ?8|DHC-?8|Q ?400/i.test(r);
+  var prop = dash8 || /^(DH[1-8]|DHT|DHC|AT[4-7]|ATR|BEK|BE[1H9]|B19|SF3|SW4|J3[12]|C08|CNA|CN1|PC2|EM2)/.test(code)
+          || /TWIN OTTER|DHC-?6|ATR ?[47]2/i.test(r);
+  var dimCode = Object.prototype.hasOwnProperty.call(MAP_PLANE_DIMS, code) ? code : (dash8 ? 'DH4' : '');
+  var use = dimCode ? MAP_PLANE_DIMS[dimCode] : MAP_PLANE_UNKNOWN[prop ? 'prop' : 'jet'];
+  var art = dash8 ? 'dh4'
+          : /^(CR[1-9AJK]|ER[34DJ]|E45|100|F70)$/.test(code) ? 'crj'
+          : /^(717|M8\d|M90|DC9|D9[1-5SX])$/.test(code) ? 't717'
+          : prop ? 'prop' : 'jet';
+  var acArt = '';
+  try { acArt = (rows && dimCode && typeof mapPlaneAcArt === 'function') ? mapPlaneAcArt(dimCode, rows) : ''; } catch (eA) { acArt = ''; }
+  if (!acArt) { try { acArt = (rows && dimCode && typeof mapPlaneWsArt === 'function') ? mapPlaneWsArt(dimCode, rows) : ''; } catch (eW) { acArt = ''; } }
+  if (acArt) art = acArt;
+  return { code: dimCode, prop: prop, known: !!dimCode, len: use[0], span: (art === 'ac320' || art === 'rv320' || art === 'rv319') ? 34.1 : (art === 'ws736') ? 35.8 : use[1], ng: use[2],
+           art: MAP_PLANE_ART[art], key: dimCode || (prop ? 'prop' : 'jet') };
+}
+function mapPlaneScale(ac, art, lat, zoom) {
+  var mpp = 156543.03392 * Math.cos((Number(lat) || 0) * Math.PI / 180) / Math.pow(2, Number(zoom) || 0);
+  var ky = 1, kx = 1;
+  if (ac && art && mpp > 0 && art.len > 0 && ac.len > 0) {
+    ky = Math.max(1, (ac.len / mpp) / art.len);
+    kx = (art.span > 0 && ac.span > 0)
+      ? Math.min(1.2 * ky, Math.max(0.8 * ky, Math.max(1, (ac.span / mpp) / art.span)))
+      : ky;
+  }
+  return { kx: kx, ky: ky, mpp: mpp };
+}
+// v24229 — THE BOARDS' MONCTON BELT PASS (fids-core.js), token for token,
+// renamed as above (_yqmAssignBelts is yqmAssignBelts, fidsLocalDateKey is
+// localDateKey), with the belt window it reads (BIDS_WINDOW_TRAIL_MS).
+var YQM_BELT_MAIN = '2';
+var YQM_BELT_OVERFLOW = '1';
+var YQM_BELT_MEMO_HRS = 30;
+var YQM_BELT_SHARE_MS = 20 * 60000;
+var BIDS_WINDOW_TRAIL_MS = 45 * 60000;
+function b5LandedTs(f) {
+  var a = f && f._actualArrTime;
+  if (!a) return 0;
+  if (typeof a === 'number') return a;
+  var t = (typeof adbTs === 'function') ? adbTs(String(a)) : Date.parse(String(a));
+  return isFinite(t) ? t : 0;
+}
+function yqmBagTs(f) {
+  var a = 0;
+  try { a = b5LandedTs(f); } catch (e) { a = 0; }
+  return (a > 0) ? a
+       : (typeof f._revTs === 'number' && f._revTs > 0) ? f._revTs
+       : (typeof f._sortTs === 'number' && f._sortTs > 0) ? f._sortTs : 0;
+}
+function yqmLanded(f) {
+  if (!f) return false;
+  try { if (b5LandedTs(f) > 0) return true; } catch (e) {}
+  return f._stInferred !== true && /^(arrived|landed)$/.test(String(f.status || '').replace(/[\s_-]+/g, '').toLowerCase());
+}
+function yqmFlightDay(f, tz) {
+  var day = '';
+  try {
+    day = (typeof localDateKey === 'function') ? localDateKey(f._sortTs, tz || 'America/Moncton')
+        : new Date(f._sortTs).toISOString().slice(0, 10);
+  } catch (e) { day = String(f._sortTs || ''); }
+  return String(f.flight || '') + '|' + day;
+}
+function yqmAssignBelts(rows, o) {
+  try {
+    if (!Array.isArray(rows) || !rows.some(function (f) { return f && f._yqmBelt; })) return rows;
+    o = o || {};
+    var dur = (typeof BIDS_WINDOW_TRAIL_MS === 'number' && BIDS_WINDOW_TRAIL_MS > 0) ? BIDS_WINDOW_TRAIL_MS : 45 * 60000;
+    var share = (typeof YQM_BELT_SHARE_MS === 'number' && YQM_BELT_SHARE_MS > 0) ? Math.min(YQM_BELT_SHARE_MS, dur) : dur;
+    var span = function (intl) { return intl ? dur : share; };
+    var now = (typeof o.now === 'number' && o.now > 0) ? o.now : 0;
+    var memo = (now && o.memo && typeof o.memo === 'object') ? o.memo : null;
+    var isBelt = function (b) { return b === YQM_BELT_MAIN || b === YQM_BELT_OVERFLOW; };
+    var noBags = function (f) { return /cancel|divert/i.test(String((f && f.status) || '')); };
+    var held = Object.create(null);
+    held[YQM_BELT_MAIN] = [];
+    held[YQM_BELT_OVERFLOW] = [];
+    var busyUntil = function (belt, t, len) {
+      var until = 0;
+      held[belt].forEach(function (w) { if (w[0] < t + len && w[1] > t && w[1] > until) until = w[1]; });
+      return until;
+    };
+    var seen = Object.create(null), all = [];
+    rows.forEach(function (f) {
+      if (!f) return;
+      seen[yqmFlightDay(f, o.tz)] = true;
+      all.push({ f: f, listed: true });
+    });
+    (Array.isArray(o.kept) ? o.kept : []).forEach(function (f) {
+      if (!f || !f._yqmBelt) return;
+      var k = yqmFlightDay(f, o.tz);
+      if (seen[k]) return;
+      seen[k] = true;
+      all.push({ f: f, listed: false });
+    });
+    var groups = [], byKey = Object.create(null);
+    all.forEach(function (e) {
+      var f = e.f, t = yqmBagTs(f);
+      if (!f._yqmBelt) {
+        if (held[f._belt] && t && !noBags(f)) held[f._belt].push([t, t + dur]);
+        return;
+      }
+      if (e.listed) f._belt = YQM_BELT_MAIN;
+      if (!t || noBags(f)) return;
+      var k = (f._locIata || f.origin || '') + '|' + (f._sortTs || t);
+      var g = byKey[k];
+      if (!g) { g = byKey[k] = { t: t, rows: [], keys: [], intl: false, landed: false, fixed: null }; groups.push(g); }
+      g.rows.push(e);
+      g.keys.push(yqmFlightDay(f, o.tz));
+      if (f._yqmBelt === 'intl') g.intl = true;
+      if (yqmLanded(f)) g.landed = true;
+      if (t < g.t) g.t = t;
+    });
+    if (memo) {
+      Object.keys(memo).forEach(function (k) {
+        var m = memo[k];
+        if (!m || !isBelt(m.b) || !(m.t > 0) || now - m.t > YQM_BELT_MEMO_HRS * 3600000) delete memo[k];
+      });
+      groups.forEach(function (g) {
+        var begun = g.landed || g.t <= now;
+        g.keys.forEach(function (k) {
+          if (!memo[k]) return;
+          if (!begun) { delete memo[k]; return; }       // revised into the future, not down: thawed
+          if (!g.fixed) g.fixed = memo[k].b;
+        });
+      });
+      Object.keys(memo).forEach(function (k) {
+        if (!seen[k]) held[memo[k].b].push([memo[k].t, memo[k].t + span(memo[k].i === 1)]);
+      });
+    }
+    groups.forEach(function (g) { if (g.fixed) { g.belt = g.fixed; held[g.belt].push([g.t, g.t + span(g.intl)]); } });
+    groups.forEach(function (g) { if (!g.fixed && g.intl) { g.belt = YQM_BELT_MAIN; held[g.belt].push([g.t, g.t + dur]); } });
+    groups.filter(function (g) { return !g.fixed && !g.intl; })
+      .sort(function (a, b) { return a.t - b.t; })
+      .forEach(function (g) {
+        var main = busyUntil(YQM_BELT_MAIN, g.t, share), over = busyUntil(YQM_BELT_OVERFLOW, g.t, share);
+        g.belt = !main ? YQM_BELT_MAIN : (!over ? YQM_BELT_OVERFLOW : (over < main ? YQM_BELT_OVERFLOW : YQM_BELT_MAIN));
+        held[g.belt].push([g.t, g.t + share]);
+      });
+    groups.forEach(function (g) {
+      g.rows.forEach(function (e) { if (e.listed) e.f._belt = g.belt; });
+      if (memo && (g.fixed || g.landed || g.t <= now)) {
+        g.keys.forEach(function (k) { memo[k] = g.intl ? { b: g.belt, t: g.t, i: 1 } : { b: g.belt, t: g.t }; });
+      }
+    });
+  } catch (e) {}
+  return rows;
+}
+// v24229 — MONCTON'S BELTS, AS THE BOARDS PICK THEM. Moncton's own feed gives
+// no belt, so its boards work each one out (fids-core.js _yqmAssignBelts:
+// belt 2 is the normal belt, belt 1 takes the overlap, an international
+// arrival holds the customs hall's belt 2, a belt never changes under bags
+// already on it), and the app said To be announced where every board said 2
+// or 1. The pass is the boards' own code (yqmAssignBelts and its helpers,
+// above, held to fids-core.js by tests/phone-same-as-boards), run as the
+// boards run it (_yqmBeltPass): over the listed arrivals and the ones the
+// Worker remembers after the feed has dropped them (window._yqmRemembered,
+// which feed-router.js sets), with the belts already frozen kept in this
+// phone's storage. Each card goes in as the row the boards hold for it
+// (yqmBeltRow: mapADB's fields) and its belt comes back. Which kind of
+// arrival it is, as mapADB marks it: a sun-charter carrier (TS, WG) or an
+// origin outside Canada clears customs; a Canadian origin is one of the
+// codes below or any code of three that starts with Y (every code CITY_TYPE
+// calls Canadian does).
+const YQM_INTL_CARRIERS=['TS','WG'];
+const YQM_CA_FALLBACK=['YYZ','YTZ','YUL','YVR','YYC','YEG','YOW','YQM','YHZ','YQB','YWG',
+  'YYJ','YSJ','YYT','YFC','YYG','YQT','YQY','YDF','YQX','YYR','YYY',
+  'YXE','YXS','YXU','YZF','YZR','YHM','YKF','YAM','YSB','YYB','YPQ',
+  'YZT','YYF','YXT','YPR','YYD','YDQ','YKA','KM8'];
+function yqmBeltKind(f){
+  if(YQM_INTL_CARRIERS.indexOf(String(f.airline||'').toUpperCase())>=0)return 'intl';
+  const loc=String(f._loc||'').toUpperCase();
+  const ca=!!loc&&(YQM_CA_FALLBACK.indexOf(loc)>=0||/^Y[A-Z0-9]{2}$/i.test(loc));
+  return ca?'dom':'intl';
+}
+function yqmBeltRow(f){
+  return {flight:f.flight,_sortTs:f._ts,_revTs:f._revTs,status:f.state,_stInferred:!f._stExplicit,
+    _actualArrTime:f._actualArrTime||null,_locIata:f._loc||'',origin:f.cityIata||'',_yqmBelt:yqmBeltKind(f),_belt:YQM_BELT_MAIN};
+}
+let YQM_KEPT={src:null,rows:[]};
+function yqmKeptRows(){
+  const rem=window._yqmRemembered;
+  if(!rem||String(rem.ap||'').toUpperCase()!=='YQM')return [];
+  const raw=rem.arrivals;
+  if(!Array.isArray(raw)||!raw.length)return [];
+  if(YQM_KEPT.src===raw)return YQM_KEPT.rows;
+  let rows=[];
+  try{
+    const cards=raw.map(x=>adbToCard(x,'arr',0,'YQM',raw)).filter(c=>c&&c.flight&&c._ts);
+    rows=collapseRevisions(cards,TZ.YQM||'America/Moncton').map(yqmBeltRow);
+  }catch(e){rows=[];}
+  YQM_KEPT={src:raw,rows:rows};
+  return rows;
+}
+const YQM_BELT_STORE='app_yqm_belts_v1';
+function yqmBeltPass(cards){
+  if(!Array.isArray(cards)||!cards.length)return cards;
+  const tz=TZ.YQM||'America/Moncton';
+  let memo={},saved='';
+  try{const s=localStorage.getItem(YQM_BELT_STORE),p=s?JSON.parse(s):null;if(p&&typeof p==='object'&&!Array.isArray(p)){memo=p;saved=s;}}catch(e){}
+  const rows=cards.map(yqmBeltRow);
+  yqmAssignBelts(rows,{kept:yqmKeptRows(),now:Date.now(),memo:memo,tz:tz});
+  rows.forEach(function(r,i){if(r._yqmBelt&&r._belt)cards[i].belt=r._belt;});
+  try{const s=JSON.stringify(memo);if(s!==saved)localStorage.setItem(YQM_BELT_STORE,s);}catch(e){}
+  return cards;
+}
+// ── v24229 — PHONE: TAP A FLIGHT TO FOLLOW IT ─────────────────────────────
+// A flight opened on the phone is a tracker for that one flight: a small map
+// with where the plane is now, and a line of steps under it (Departed, In the
+// air with the time left, Landed, At the gate, Bags on belt N). The steps are
+// the boards' own rules over the card the list already holds (followSteps):
+// Departed and Landed are the card's word (adbToCard: the boards' adbStatus,
+// with Moncton's own touchdown and takeoff notes, BD 61 and v24216); on its
+// stand is the boards' fidsInboundOnStand (Arrived, or Landed with our own
+// note that it reached its stand); its bags are on the belt for the boards'
+// belt window (BIDS_WINDOW_TRAIL_MS) from the time it landed, on the belt the
+// boards pick (at Moncton yqmBeltPass, above).
+// Where the plane is comes from the site's own /follow/<flight> (workers/
+// phone-follow.js), which only READS what the Worker already holds: the FR24
+// fixes the gate screens have already paid for, and Moncton's receiver. The
+// phone asks nothing else for it, and nothing of any provider: no paid route
+// of any kind. It asks while the flight is open and the page is in front, at
+// the pace the answer gives (10 s at the least), and only for a flight within
+// six hours of its time. No position: the map says so plainly, and draws the
+// route; the steps are there all the same.
+// The map is the site's own tiles (/tiles/osm, OpenStreetMap, credited under
+// it, and Flightradar24 credited too whenever its fix is the one drawn), drawn
+// as a still picture: no map library, no motion. The plane is the boards' map
+// plane art for its type (mapPlaneSpecFor, above).
+// The boards' own two rules for an inbound (fids-core.js fidsInboundHasArrived
+// and fidsInboundOnStand), token for token: down on evidence only (an actual
+// arrival time, or the airport's own Arrived or Landed), and on its stand
+// (Arrived, an actual arrival time beside any other word, or Landed with our
+// own note that it stopped on a stand). The gate's own page evidence
+// (_GATE_PARKED, _gateTaxi) is not on this page; their typeof guards leave it out.
+function inboundHasArrived(inboundFlight, nowTs) {
+  if (!inboundFlight) return false;
+  if (inboundFlight._actualArrTime) {
+    var _actTs = 0;
+    try { _actTs = adbTs(inboundFlight._actualArrTime) || 0; } catch (eA) { _actTs = 0; }
+    if (!(_actTs > (nowTs || Date.now()) + 5 * 60000)) return true;
+  }
+  if (inboundFlight._stInferred === true) return false;
+  var status = String(inboundFlight.status || '').replace(/[\s_-]+/g, '').toLowerCase();
+  return status === 'arrived' || status === 'landed';
+}
+function inboundOnStand(inb) {
+  if (!inb) return false;
+  var s = String(inb.status || '').replace(/[\s_-]+/g, '').toLowerCase();
+  if (s === 'landed') {
+    if (inb._liveDown && inb._liveDown.st) return true;
+    try {
+      if (typeof _GATE_PARKED !== 'undefined' && typeof _gateRowKey === 'function' && _GATE_PARKED[_gateRowKey(inb)]) return true;
+      var tx = (typeof _gateTaxi !== 'undefined') ? _gateTaxi : null;
+      if (tx && tx.on && tx.done && tx.fl && tx.fl === String(inb.flight || '')) return true;
+    } catch (e) {}
+    return false;
+  }
+  return s === 'arrived' || !!inb._actualArrTime;
+}
+// The card as the row those two read (mapADB's fields).
+function trkBoardRow(f){return {flight:f.flight,status:f.state,_stInferred:!f._stExplicit,_actualArrTime:f._actualArrTime||null,_liveDown:f._liveDown||null};}
+const TRK_FRESH_MS=15*60000;    // a fix older than this is no position
+const TRK_WINDOW_MS=6*3600000;  // asked only within six hours of its time
+const TRK_TAXI_MS=20*60000;     // Taxiing, for 20 minutes after touchdown
+const TRK_MAP_H=172;
+let TRK={k:'',pos:null,timer:0,busy:false,seq:0,got:false}, TRK_CO_ASKED=false;
+// The card's times, as epoch ms: the far end's runway time and its own new
+// or scheduled time; the touchdown this leg's feed gives (b5LandedTs).
+// here: this airport's [lat, lon], when the places have loaded.
+function followSteps(f,pos,now,here){
+  if(!f||f.state==='cancelled'||f.state==='diverted')return null;
+  now=now||Date.now();
+  const st=f.state;
+  const fresh=!!(pos&&typeof pos.t==='number'&&now-pos.t*1000<=TRK_FRESH_MS);
+  const air=fresh&&!pos.gnd;
+  const mk=(k,s,o)=>Object.assign({k:k,st:s},o||{});
+  const mins=(ms)=>Math.max(1,Math.round(ms/60000));
+  if(f.dir==='arr'){
+    // the boards' fidsInboundHasArrived / fidsInboundOnStand, as the card says them
+    const row=trkBoardRow(f);
+    const landed=inboundHasArrived(row,now);
+    const onStand=landed&&inboundOnStand(row);
+    const depAt=(f._offAct>0&&f._offAct<=now+5*60000)?f._offAct:0;
+    const departed=landed||st==='active'||!!depAt||air;
+    let landAt=0;
+    if(landed){landAt=(f._liveDown&&f._liveDown.t)||0;if(!landAt)try{landAt=b5LandedTs(f);}catch(e){landAt=0;}if(!landAt)landAt=f._revTs||f._ts||0;}
+    const dueAt=f._revTs||f._ts||0;
+    const taxi=landed&&!onStand&&((landAt>0&&now-landAt<=TRK_TAXI_MS)||(fresh&&pos.gnd));
+    const bagFrom=landAt||dueAt;
+    const bagsDone=onStand&&bagFrom>0&&now-bagFrom>BIDS_WINDOW_TRAIL_MS;
+    return {dir:'arr',departed:departed,landed:landed,onStand:onStand,air:air,landAt:landAt,steps:[
+      mk('dep',departed?'done':'wait',{t:departed?(f.offAct||''):''}),
+      mk('air',landed?'done':departed?'now':'wait',{
+        dur:(landed&&depAt&&landAt>depAt&&landAt-depAt<24*3600000)?Math.round((landAt-depAt)/60000):0,
+        left:(!landed&&departed&&dueAt>now)?mins(dueAt-now):0}),
+      mk('land',onStand?'done':landed?'now':'wait',{t:landed?(f.estTime||''):'',taxi:!!taxi,gate:f.gate||''}),
+      mk('gate',onStand?'done':'wait',{gate:f.gate||''}),
+      mk('bags',bagsDone?'done':onStand?'now':'wait',{belt:f.belt||''})
+    ]};
+  }
+  // a departure: it leaves here as its word says (the boards' Departed,
+  // Moncton's takeoff heard by the receiver included), and lands at the far
+  // end on evidence only: the far end's runway time, or a fresh fix on the
+  // ground more than 30 km from here, taken 10 minutes or more after it left.
+  // Departed is often the pushback: a plane still taxiing out or de-icing
+  // here (0 ft, long after its Departed) has not landed anywhere, and is not
+  // in flight yet either: Departed stays the step it is on until it is up.
+  const departed=st==='departed';
+  const depAt=departed?(f._revTs||f._ts||0):0;
+  const dueAt=f._offEst||(depAt&&f.durMin>0?depAt+f.durMin*60000:0);
+  const offDown=f._offAct>0&&f._offAct<=now;
+  const gndKm=(fresh&&pos.gnd&&here&&isFinite(pos.lat)&&isFinite(pos.lon))?trkKm(here,[pos.lat,pos.lon]):-1;
+  const awayKm=gndKm>0?gndKm:0;
+  const downAway=departed&&(offDown||(awayKm>30&&depAt>0&&pos.t*1000>depAt+10*60000));
+  const stillHere=departed&&!downAway&&gndKm>=0&&gndKm<=30;
+  const landAt=downAway?(offDown?f._offAct:pos.t*1000):0;
+  return {dir:'dep',departed:departed,landed:downAway,onStand:false,air:air,landAt:landAt,steps:[
+    mk('dep',departed?(stillHere?'now':'done'):'wait',{t:departed?(f.estTime||''):''}),
+    mk('air',downAway?'done':(departed&&!stillHere)?'now':'wait',{
+      dur:(downAway&&depAt&&landAt>depAt&&landAt-depAt<24*3600000)?Math.round((landAt-depAt)/60000):0,
+      left:(!downAway&&departed&&!stillHere&&dueAt>now)?mins(dueAt-now):0}),
+    mk('land',downAway?'done':'wait',{t:downAway?(f.offAct||''):''})
+  ]};
+}
+// one value in a sentence of the store: escaped, and kept left to right in
+// a right-to-left language (a gate A13, 1h 19m)
+function trkFill(k,fields){
+  const o={};for(const n in fields)o[n]='<bdi>'+esc(fields[n])+'</bdi>';
+  return BoardStrings.fill(esc(BoardStrings.bs(k,langRes())),o,true);
+}
+const TRK_DOOR='<svg class="tsv" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" fill="currentColor" d="M6.5 20.5V4.2c0-.94.76-1.7 1.7-1.7h7.6c.94 0 1.7.76 1.7 1.7v16.3H20v1.6H4v-1.6h2.5zM14.6 13.4a1.15 1.15 0 1 0 0-2.3 1.15 1.15 0 0 0 0 2.3z"/></svg>';
+function trkSlot(k,v){return '<div class="slot"><span class="k">'+esc(k)+'</span><span class="v">'+esc(v)+'</span></div>';}
+function trkStepsHtml(fs){
+  let out='';
+  for(const s of fs.steps){
+    let ic='',lbl='',val='',sub='';
+    const tm=s.t?'<span class="tm ltr">'+clk(s.t)+'</span>':'';
+    if(s.k==='dep'){ic='<span class="tic dep"></span>';lbl=esc(BoardStrings.bs('stDeparted',langRes()));val=tm;}
+    else if(s.k==='air'){ic='<span class="tic pln up"></span>';lbl=esc(BoardStrings.bs('appTrkInAir',langRes()));
+      if(s.st==='now'&&s.left){const h=Math.floor(s.left/60),m=s.left%60,n=(x)=>BoardStrings.num?BoardStrings.num(x,langRes()):String(x);
+        val='<span class="big">'+(h?trkFill('appTrkLeftHM',{H:n(h),M:n(m)}):trkFill('appTrkLeftM',{M:n(m)}))+'</span>';}
+      else if(s.st==='done'&&s.dur)val='<span class="tm ltr">'+esc(fmtDur(s.dur))+'</span>';}
+    else if(s.k==='land'){ic='<span class="tic arr"></span>';lbl=esc(BoardStrings.bs('stLanded',langRes()));val=tm;
+      if(s.st==='now'&&s.taxi)sub=s.gate?trkFill('appTrkTaxiGate',{G:s.gate}):esc(BoardStrings.bs('appTrkTaxi',langRes()));}
+    else if(s.k==='gate'){ic=TRK_DOOR;lbl=(s.st==='done'&&s.gate)?trkFill('appTrkAtGateN',{G:s.gate}):esc(BoardStrings.bs('appTrkAtGate',langRes()));
+      if(s.st!=='done'&&s.gate)val=trkSlot(T('gate'),s.gate);}
+    else if(s.k==='bags'){ic='<span class="tic bag"></span>';lbl=esc(BoardStrings.bs('appTrkBags',langRes()));
+      if(s.belt)val=trkSlot(T('belt'),s.belt);}
+    out+='<li class="'+s.st+'" data-step="'+s.k+'">'+(s.st==='now'?'<span class="hl"></span>':'')
+      +'<span class="dot" aria-hidden="true">'+ic+'</span>'
+      +'<div class="lbl"><span class="w">'+lbl+'</span>'+(sub?'<span class="sub">'+sub+'</span>':'')+'</div>'
+      +'<div class="val">'+val+'</div></li>';
+  }
+  return '<div class="trk-steps"><ol>'+out+'</ol></div>';
+}
+// ── the map: Web Mercator on the site's own 256 px tiles ──
+function trkW(lat,lon){
+  const s=Math.sin(Math.max(-85,Math.min(85,lat))*Math.PI/180);
+  return [(lon+180)/360*256,(0.5-Math.log((1+s)/(1-s))/(4*Math.PI))*256];
+}
+// The points of the great circle from a to b ([lat, lon]), n steps.
+function trkArc(a,b,n){
+  const r=Math.PI/180, la1=a[0]*r, lo1=a[1]*r, la2=b[0]*r, lo2=b[1]*r;
+  const d=2*Math.asin(Math.sqrt(Math.pow(Math.sin((la2-la1)/2),2)+Math.cos(la1)*Math.cos(la2)*Math.pow(Math.sin((lo2-lo1)/2),2)));
+  if(!(d>1e-6))return [a,b];
+  const out=[];
+  for(let i=0;i<=n;i++){
+    const t=i/n, A=Math.sin((1-t)*d)/Math.sin(d), B=Math.sin(t*d)/Math.sin(d);
+    const x=A*Math.cos(la1)*Math.cos(lo1)+B*Math.cos(la2)*Math.cos(lo2), y=A*Math.cos(la1)*Math.sin(lo1)+B*Math.cos(la2)*Math.sin(lo2), z=A*Math.sin(la1)+B*Math.sin(la2);
+    out.push([Math.atan2(z,Math.sqrt(x*x+y*y))/r,Math.atan2(y,x)/r]);
+  }
+  return out;
+}
+// The distance from a to b ([lat, lon]), km.
+function trkKm(a,b){
+  const r=Math.PI/180, dLa=(b[0]-a[0])*r, dLo=(b[1]-a[1])*r;
+  const h=Math.sin(dLa/2)*Math.sin(dLa/2)+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dLo/2)*Math.sin(dLo/2);
+  return 6371*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));
+}
+function trkBearing(a,b){
+  const r=Math.PI/180, y=Math.sin((b[1]-a[1])*r)*Math.cos(b[0]*r);
+  const x=Math.cos(a[0]*r)*Math.sin(b[0]*r)-Math.sin(a[0]*r)*Math.cos(b[0]*r)*Math.cos((b[1]-a[1])*r);
+  return (Math.atan2(y,x)/r+360)%360;
+}
+// The view that holds every point (or one point at zoom z1): an integer
+// tile zoom and the scale its tiles are drawn at (never above 1, so they
+// are never blurred), centred.
+function trkView(pts,W,H,z1){
+  const pad=30;
+  if(pts.length===1||z1){
+    const z=z1||7, w=trkW(pts[0][0],pts[0][1]);
+    return {z:z,s:1,cx:w[0]*Math.pow(2,z),cy:w[1]*Math.pow(2,z),W:W,H:H};
+  }
+  const ws=pts.map(p=>trkW(p[0],p[1]));
+  let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+  for(const w of ws){x0=Math.min(x0,w[0]);x1=Math.max(x1,w[0]);y0=Math.min(y0,w[1]);y1=Math.max(y1,w[1]);}
+  const dx=Math.max(x1-x0,1e-6), dy=Math.max(y1-y0,1e-6);
+  const zf=Math.min(Math.log2(Math.min((W-2*pad)/dx,(H-2*pad)/dy)),12);
+  const z=Math.max(1,Math.min(18,Math.ceil(zf))), s=Math.pow(2,zf-z);
+  const k=Math.pow(2,z);
+  return {z:z,s:Math.min(1,s),cx:(x0+x1)/2*k,cy:(y0+y1)/2*k,W:W,H:H};
+}
+function trkPx(v,lat,lon){const w=trkW(lat,lon),k=Math.pow(2,v.z);return [(w[0]*k-v.cx)*v.s+v.W/2,(w[1]*k-v.cy)*v.s+v.H/2];}
+function trkTiles(v){
+  const n=Math.pow(2,v.z), half=[v.W/2/v.s,v.H/2/v.s];
+  const tx0=Math.floor((v.cx-half[0])/256), tx1=Math.floor((v.cx+half[0])/256);
+  const ty0=Math.max(0,Math.floor((v.cy-half[1])/256)), ty1=Math.min(n-1,Math.floor((v.cy+half[1])/256));
+  let out='';
+  for(let tx=tx0;tx<=tx1;tx++)for(let ty=ty0;ty<=ty1;ty++){
+    const x=((tx%n)+n)%n, l=(tx*256-v.cx)*v.s+v.W/2, t=(ty*256-v.cy)*v.s+v.H/2, sz=256*v.s+0.5;
+    out+='<img alt="" draggable="false" decoding="async" src="/tiles/osm/'+v.z+'/'+x+'/'+ty+'.png" style="left:'+l.toFixed(1)+'px;top:'+t.toFixed(1)+'px;width:'+sz.toFixed(1)+'px;height:'+sz.toFixed(1)+'px">';
+  }
+  return out;
+}
+function trkPath(v,pts){return pts.map((p,i)=>{const q=trkPx(v,p[0],p[1]);return (i?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1);}).join(' ');}
+// The plane on the map: the boards' map plane art for its type, sized as the
+// gate maps size it (mapPlaneScale), turned to its heading.
+function trkPlane(v,f,p,hdg){
+  const key=flightKey(f), aci=ACI[key]||null, raw=f.aircraft||(aci&&aci.type)||'';
+  let spec=null;
+  try{spec=mapPlaneSpecFor(raw,[{flight:f.flight,airline:f.airline,_opCode:f.opCode||'',_reg:f.reg||(aci&&aci.reg)||''}]);}catch(e){spec=null;}
+  const art=(spec&&spec.art)||MAP_PLANE_ART.jet;
+  const sc=mapPlaneScale(spec,art,p[0],v.z+Math.log2(v.s));
+  const q=trkPx(v,p[0],p[1]);
+  const prop=/map-plane-prop\.png$/.test(art.src);
+  return '<div class="plane" style="left:'+q[0].toFixed(1)+'px;top:'+q[1].toFixed(1)+'px;transform:rotate('+Math.round(hdg||0)+'deg)">'
+    +'<img alt="" draggable="false" src="'+esc(art.src)+'" style="transform:scale('+sc.kx.toFixed(3)+','+sc.ky.toFixed(3)+')'+(prop?' translateX(7.3px)':'')+'"></div>';
+}
+// waiting: the flight is asked about and no answer has come yet (the route
+// is drawn, and nothing is said about a position)
+function trkMapHtml(f,fs,pos,now,waiting){
+  const co=window.AIRPORT_COORDS||null;
+  // (the places load once, as the weather loads them; the map is drawn again when they come)
+  if(!co&&!TRK_CO_ASKED&&typeof _coords==='function'){TRK_CO_ASKED=true;_coords().then(function(){if(window.AIRPORT_COORDS)trkPaint();});}
+  const here=co?wxPlaceAt(co,CURAP):null, far=co?wxPlaceAt(co,f.cityIata||f._loc||''):null;
+  const from=f.dir==='arr'?far:here, to=f.dir==='arr'?here:far;
+  const fromC=f.dir==='arr'?(f.cityIata||''):CURAP, toC=f.dir==='arr'?CURAP:(f.cityIata||'');
+  const box=document.getElementById('detail');
+  // (the box's own width, phone or tablet, upright or on its side: the
+  // tiles, the lines, the places and the plane share its pixels)
+  const W=Math.max(240,((box&&box.clientWidth)||window.innerWidth||390)-26), H=TRK_MAP_H;
+  // a fix in the air from before the plane landed is not where it is now
+  const before=!!(fs.landed&&pos&&!pos.gnd&&fs.landAt>0&&pos.t*1000<=fs.landAt);
+  const fresh=!!(pos&&typeof pos.t==='number'&&now-pos.t*1000<=TRK_FRESH_MS&&isFinite(pos.lat)&&isFinite(pos.lon))&&!before;
+  const p=fresh?[pos.lat,pos.lon]:null;
+  let v=null, lines='', marks='', plane='', none='', cap='', live=false;
+  if(p&&pos.gnd){
+    const parked=fs.onStand;
+    v=trkView([p],W,H,parked?17:16);
+    plane=trkPlane(v,f,p,typeof pos.hdg==='number'?pos.hdg:0);
+    live=true;
+    cap=(parked&&f.gate)?trkFill('appTrkParkedGate',{G:f.gate}):'';
+  }else if(p){
+    const all=[p].concat(from?[from]:[]).concat(to?[to]:[]);
+    v=all.length>1?trkView(all,W,H):trkView([p],W,H,7);
+    if(from)lines+='<path class="halo" d="'+trkPath(v,trkArc(from,p,24))+'"/><path class="flown" d="'+trkPath(v,trkArc(from,p,24))+'"/>';
+    if(to)lines+='<path class="halo dot" d="'+trkPath(v,trkArc(p,to,24))+'"/><path class="togo" d="'+trkPath(v,trkArc(p,to,24))+'"/>';
+    plane=trkPlane(v,f,p,typeof pos.hdg==='number'?pos.hdg:(to?trkBearing(p,to):0));
+    live=true;
+  }else{
+    const all=(from?[from]:[]).concat(to?[to]:[]);
+    if(all.length)v=trkView(all,W,H,all.length===1?7:0);
+    if(from&&to)lines+='<path class="halo dot" d="'+trkPath(v,trkArc(from,to,32))+'"/><path class="route" d="'+trkPath(v,trkArc(from,to,32))+'"/>';
+    if(!waiting)none='<div class="none" role="status"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1.8v3.4M12 18.8v3.4M1.8 12h3.4M18.8 12h3.4"/><path d="M10.3 10.2a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1v.3" stroke-width="1.7"/><circle cx="12" cy="15.4" r=".35" stroke-width="1.6"/></svg><span>'+esc(BoardStrings.bs('appTrkNoPos',langRes()))+'</span></div>';
+  }
+  if(v&&!(p&&pos.gnd)){
+    const ap=(c,ll,cls)=>{if(!ll)return '';const q=trkPx(v,ll[0],ll[1]);if(q[0]<-8||q[0]>W+8||q[1]<-8||q[1]>H+8)return '';
+      const right=q[0]<W-60;
+      return '<span class="ap'+cls+'" style="left:'+q[0].toFixed(1)+'px;top:'+q[1].toFixed(1)+'px"></span>'
+        +'<span class="apl'+cls+(right?'':' l')+'" style="left:'+(right?q[0]+9:q[0]-9).toFixed(1)+'px;top:'+(q[1]+7).toFixed(1)+'px">'+esc(dispIata(c))+'</span>';};
+    marks=ap(fromC,from,' from')+ap(toC,to,' to');
+  }
+  if(live&&!cap){
+    const ago=Math.max(0,Math.round((now-pos.t*1000)/60000));
+    cap=ago<1?esc(BoardStrings.bs('appTrkPosNow',langRes())):trkFill('appTrkPosAgo',{N:BoardStrings.num?BoardStrings.num(ago,langRes()):String(ago)});
+  }
+  if(!live)cap=esc(BoardStrings.bs('appTrkRoute',langRes()));
+  const credits=[BoardStrings.bs('credOsmLine',langRes())].concat(live&&pos.src&&pos.src!=='rx'?[BoardStrings.bs('appTrkCredPos',langRes())]:[]);
+  return '<div class="trk-map"><div class="mv" role="img" aria-label="'+esc(BoardStrings.bs('map',langRes()))+'" style="height:'+H+'px">'
+    +(v?'<div class="tl" data-v="'+v.z+'/'+v.cx.toFixed(1)+'/'+v.cy.toFixed(1)+'/'+v.s.toFixed(4)+'/'+W+'x'+H+'">'+trkTiles(v)+'</div>':'')
+    +(lines?'<svg class="lines" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" aria-hidden="true">'+lines+'</svg>':'')
+    +marks+plane+none+'</div>'
+    +'<div class="foot"><span class="'+(live?'live':'leg')+'" aria-hidden="true"></span><span class="cap">'+cap+'</span></div>'
+    +'<div class="attr">'+credits.map(esc).join(' · ')+'</div></div>';
+}
+function trkHtml(f){
+  const now=Date.now(), mine=TRK.k===flightKey(f), pos=mine?TRK.pos:null;
+  const co=window.AIRPORT_COORDS||null, here=co?wxPlaceAt(co,CURAP):null;
+  const fs=followSteps(f,pos,now,here);
+  if(!fs)return '';
+  return trkMapHtml(f,fs,pos,now,!(mine&&TRK.got)&&trkWanted(f))+trkStepsHtml(fs);
+}
+// The tracker drawn again. Its tiles stay on screen when the view is the
+// same (a plane parked, the route alone): no picture is made anew.
+function trkPaint(){
+  const el=document.getElementById('trk');
+  if(!el||!DETAIL_F)return;
+  const old=el.querySelector('.tl');
+  el.innerHTML=trkHtml(DETAIL_F);
+  const nu=el.querySelector('.tl');
+  if(old&&nu&&old.getAttribute('data-v')===nu.getAttribute('data-v'))nu.replaceWith(old);
+}
+// Is this flight one to ask about now: not cancelled or diverted, within
+// six hours of its time, from the site itself (never a file opened alone).
+function trkWanted(f){
+  if(!f||f.state==='cancelled'||f.state==='diverted')return false;
+  const t=f._revTs||f._ts||0;
+  return t>0&&Math.abs(Date.now()-t)<=TRK_WINDOW_MS&&/^https?:$/.test(location.protocol);
+}
+// ts: its new time here, else its scheduled time (the row time the air
+// traffic screen names a plane by, traffic.js matchRow)
+function trkUrl(f){
+  const far=String(f._loc||f.cityIata||'').toUpperCase(), t=f._revTs||f._ts||0;
+  return '/follow/'+encodeURIComponent(String(f.flight||'').toUpperCase())+'?ap='+encodeURIComponent(String(CURAP||'').toUpperCase())
+    +'&dir='+(f.dir==='arr'?'arr':'dep')+(/^[A-Z]{3}$/.test(far)?'&far='+far:'')+(t>0?'&ts='+Math.round(t):'');
+}
+function trkStop(){clearTimeout(TRK.timer);TRK.timer=0;TRK.busy=false;TRK.seq++;}
+// The flight on screen, asked about now and again at the pace the answer
+// gives. A new flight forgets the last one's position.
+function trkStart(f){
+  const k=flightKey(f);
+  if(TRK.k!==k){trkStop();TRK={k:k,pos:null,timer:0,busy:false,seq:TRK.seq+1,got:false};}
+  if(!TRK.timer&&!TRK.busy)trkPoll();
+}
+function trkPoll(){
+  clearTimeout(TRK.timer);TRK.timer=0;
+  const f=DETAIL_F;
+  if(!f||flightKey(f)!==TRK.k||TRK.off||document.hidden||!trkWanted(f))return;
+  const seq=TRK.seq, k=TRK.k;
+  TRK.busy=true;
+  // (a question the route does not answer, 4xx, is not asked again)
+  fetch(trkUrl(f)).then(function(r){return (r.status>=400&&r.status<500)?{st:'no'}:r.ok?r.json():null;}).catch(function(){return null;}).then(function(j){
+    if(seq!==TRK.seq||k!==TRK.k)return;
+    TRK.busy=false;
+    const was=TRK.got;
+    TRK.got=true;
+    let next=30;
+    if(j&&j.st==='no'){TRK.off=true;trkPaint();return;}
+    if(j&&j.st==='ok'){
+      const p=j.pos;
+      TRK.pos=(p&&isFinite(p.lat)&&isFinite(p.lon)&&typeof p.t==='number')?p:null;
+      next=Math.max(10,Math.min(120,Number(j.next)||30));
+      trkPaint();
+    }else if(!was)trkPaint();
+    TRK.timer=setTimeout(trkPoll,next*1000);
+  });
+}
+// the map is drawn to the box's width: drawn again when it changes (a phone
+// turned on its side, a tablet window resized)
+let _trkRz=0;
+window.addEventListener('resize',function(){clearTimeout(_trkRz);_trkRz=setTimeout(trkPaint,150);});
+document.addEventListener('visibilitychange',function(){
+  if(document.hidden){clearTimeout(TRK.timer);TRK.timer=0;return;}
+  const d=document.getElementById('detail');
+  if(DETAIL_F&&d&&d.classList.contains('show')&&!TRK.busy)trkPoll();
+});
 // ── THE HOTEL LISTS (2026-11-16) ─────────────────────────────────────────
 // ?hotels=YQM opens the whole list of a city (the cards of a gate show five
 // a card; their scan code lands here), &area= scrolls to that card's list.
