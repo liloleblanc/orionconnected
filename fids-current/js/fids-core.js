@@ -53324,11 +53324,16 @@ function updateFilterCount() {
 //
 // fidsSearchKey: words as a search compares them, in small letters, with no
 // accents and nothing but letters and digits (Montréal and montreal, Sept-Îles
-// and sept iles, St. John and st john are the same key).
+// and sept iles, St. John and st john are the same key). The letters that
+// carry no separate accent are read as the plain letters a keyboard has too:
+// Tromsø is tromso, Wrocław wroclaw, Gießen giessen, Egilsstaðir egilsstadir.
 function fidsSearchKey(s) {
   var t = String(s == null ? '' : s);
   try { t = t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) {}
-  return t.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '');
+  return t.toLowerCase()
+    .replace(/\u00f8/g, 'o').replace(/\u0142/g, 'l').replace(/\u00e6/g, 'ae').replace(/\u0153/g, 'oe')
+    .replace(/\u00df/g, 'ss').replace(/[\u0111\u00f0]/g, 'd').replace(/\u0131/g, 'i')
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, '');
 }
 // fidsRowPlaceCodes: the codes of the airport at the other end, in capitals:
 // the code of the row (_locIata), the code passengers see for it (MET for
@@ -53426,14 +53431,20 @@ function applySearch(flights) {
   // flight number is read without its spaces and dashes: AC 1606 and ac-1606
   // are AC1606. (The helpers are asked for by name, so a page or a test that
   // has none still searches as before.)
+  // A query of nothing but dashes or spaces (a lone -) is still a search, as
+  // the count of filters and the clear button say: it finds no row, as it did
+  // before, and never the whole board. A short query is one to three plain
+  // letters or digits (accents aside); two or three characters of another
+  // script (Tokyo in Japanese) are a name, and look for the city.
   if (searchQuery) {
     const q = searchQuery.toLowerCase().replace(/[\s\-\u2010-\u2015]/g,'');
     const qUpper = q.toUpperCase();
-    const isShort = qUpper.length <= 3;
+    const qKey = (typeof fidsSearchKey === 'function') ? fidsSearchKey(searchQuery) : q;
+    const isShort = q.length <= 3 && /^[a-z0-9]*$/.test(qKey);
     const placeCodes = (typeof fidsRowPlaceCodes === 'function') ? fidsRowPlaceCodes : (f => [String(f._locIata || '').toUpperCase()]);
     const placeNames = (typeof fidsRowPlaceNames === 'function') ? fidsRowPlaceNames : (f => [String(f.dest || f.origin || '').toLowerCase()]);
-    const qPlace = isShort ? '' : ((typeof fidsSearchKey === 'function') ? fidsSearchKey(searchQuery) : searchQuery);
-    list = list.filter(f => {
+    const qPlace = isShort ? '' : qKey;
+    list = !q ? [] : list.filter(f => {
       if (isShort && qUpper && placeCodes(f).indexOf(qUpper) !== -1) return true;
       if (qPlace && placeNames(f).some(n => n.indexOf(qPlace) !== -1)) return true;
       return _fidsRowSellers(f).some(s => {

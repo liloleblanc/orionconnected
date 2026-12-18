@@ -2012,9 +2012,13 @@ function feedDownText(L,time){return fidsFeedDownText(CURAP,L,{time:time||'',nam
 function feedDownName(L){return fidsFeedNoticeState(CURAP)?fidsFeedNoticeName(CURAP,L,pickerName(CURAP)):'';}
 // (a card of several stops is found by every stop: by name through cityOf,
 // which names them all, and by code here)
+// v24235 — a flight number is read without its spaces and dashes, as on the
+// boards (applySearch, Find a Flight): AC 1606, ac-1606 and AC1606 all find
+// AC1606, and its codeshare numbers the same way
 function matches(f,q){
+  const flat=s=>String(s||'').toLowerCase().replace(/[\s\-\u2010-\u2015]+/g,''), qf=flat(q);
   const city=(cityOf(f)||'').toLowerCase();
-  return (f.flight||'').toLowerCase().includes(q)||(f.codeshares||[]).some(n=>String(n).toLowerCase().includes(q))
+  return (qf&&(flat(f.flight).includes(qf)||(f.codeshares||[]).some(n=>flat(n).includes(qf))))
     ||city.includes(q)||(f.cityIata||'').toLowerCase().includes(q)
     ||String(dispIata(f.cityIata||'')).toLowerCase().includes(q)||airlineName(f).toLowerCase().includes(q)
     ||(f.stops||[]).some(c=>String(dispIata(c)).toLowerCase().includes(q));

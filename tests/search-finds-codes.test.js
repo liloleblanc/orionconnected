@@ -96,6 +96,13 @@ const ARR = [
   { flight: 'AC1605', airline: 'AC', origin: 'Toronto | YYZ', _locIata: 'YYZ', _belt: '2', terminal: '1' },
   { flight: 'WS812', airline: 'WS', origin: 'Calgary | YYC', _locIata: 'YYC', _belt: '1', terminal: '1' }
 ];
+// Rows to cities of Europe, for the names of the tables in other languages
+// and the letters that carry no separate accent (Tromsø, Wrocław).
+const EUR = [
+  { flight: 'AZ7631', airline: 'AZ', dest: 'Venice | VCE', _locIata: 'VCE', gate: '8', terminal: '1' },
+  { flight: 'SK4417', airline: 'SK', dest: 'Tromsø | TOS', _locIata: 'TOS', gate: '9', terminal: '1' },
+  { flight: 'LO3920', airline: 'LO', dest: 'Wrocław | WRO', _locIata: 'WRO', gate: '10', terminal: '1' }
+];
 const NAMES = { AC: 'Air Canada', PD: 'Porter Airlines', WS: 'WestJet', PB: 'PAL Airlines', '5T': 'Canadian North' };
 
 // The search box of the board: applySearch over the rows, a query typed.
@@ -111,7 +118,9 @@ function boardSearch(langs, lang) {
     // what onSearch keeps of the field: trimmed, in small letters
     'function find(rows, q) { searchQuery = String(q).trim().toLowerCase(); return applySearch(rows).map(function (r) { return r.flight; }); }'
   ].join('\n'), ctx);
-  return ctx;
+  // (an array of this test, not of the page: deepEqual compares prototypes)
+  const inner = ctx.find;
+  return { fidsSearchKey: ctx.fidsSearchKey, find: (rows, q) => Array.from(inner(rows, q)) };
 }
 
 test('the search box of the board finds the airport at the other end by its code: YYZ finds the rows to or from Toronto Pearson', () => {
@@ -148,13 +157,91 @@ test('the search box of the board finds the city in English and in the languages
   assert.deepEqual(en.find(DEP, 'billy bishop'), ['PD2232'], 'the airport of a city with two');
   assert.deepEqual(en.find(DEP, 'Londres'), ['AC860'], 'London in French, on a board that shows French');
   // a board in English and Spanish: the city in English, and in French only when the board shows French
+  // (Venise is French alone: Spanish says Venecia, English Venice)
   const es = boardSearch(['en', 'es'], 'en');
   assert.deepEqual(es.find(DEP, 'london'), ['AC860']);
-  assert.deepEqual(es.find(DEP, 'Londres'), [], 'French is not on this board');
+  assert.deepEqual(es.find(EUR, 'venice'), ['AZ7631']);
+  assert.deepEqual(es.find(EUR, 'Venise'), [], 'French is not on this board');
+  assert.deepEqual(en.find(EUR, 'Venise'), ['AZ7631'], 'and is on a board that shows French');
   const fr = boardSearch(['fr', 'en'], 'fr');
   assert.deepEqual(fr.find(DEP, 'londres'), ['AC860']);
   assert.deepEqual(fr.find(DEP, 'london'), ['AC860'], 'English always');
   assert.deepEqual(fr.find(ARR, 'calgary'), ['WS812']);
+});
+
+test('the letters with no separate accent are read as the plain letters a keyboard has: tromso finds Tromsø, wroclaw finds Wrocław', () => {
+  const S = boardSearch(['en', 'fr']);
+  for (const [word, key] of [['Tromsø', 'tromso'], ['WROCŁAW', 'wroclaw'], ['Gießen', 'giessen'], ['Egilsstaðir', 'egilsstadir'],
+    ['Ærø', 'aero'], ['Œuvre', 'oeuvre'], ['Đakovo', 'dakovo'], ['Dıyarbakır', 'diyarbakir'], ['Montréal', 'montreal']]) {
+    assert.equal(S.fidsSearchKey(word), key, word);
+  }
+  assert.deepEqual(S.find(EUR, 'tromso'), ['SK4417']);
+  assert.deepEqual(S.find(EUR, 'TROMSØ'), ['SK4417'], 'and as written');
+  assert.deepEqual(S.find(EUR, 'wroclaw'), ['LO3920']);
+  assert.deepEqual(S.find(EUR, 'Wrocław'), ['LO3920']);
+  const F = findAFlight(['en', 'fr']);
+  F.p.run('data = ' + JSON.stringify({ dep: EUR, arr: [] }) + ';');
+  F.type('tromso'); F.pause();
+  assert.deepEqual(F.found(), ['SK4417 dep'], 'Find a Flight too');
+});
+
+test('a query of nothing but dashes finds no row, never the whole board', () => {
+  const S = boardSearch(['en', 'fr']);
+  for (const q of ['-', '--', ' - ', '‐', '- -']) {
+    assert.deepEqual(S.find(DEP, q), [], JSON.stringify(q));
+  }
+  // what finds something still does
+  assert.deepEqual(S.find(DEP, 'AC-1606'), ['AC1606']);
+  const F = findAFlight();
+  F.type('-'); F.pause();
+  assert.deepEqual(F.found(), [], 'Find a Flight finds none either');
+  assert.match(F.results(), /No results/);
+});
+
+test('two or three characters of a script other than Latin are a name: the city in Japanese, Chinese or Arabic is found', () => {
+  const S = boardSearch(['ja', 'en'], 'ja');
+  const ROWS = [
+    { flight: 'NH110', airline: 'NH', dest: '東京 | HND', _locIata: 'HND', gate: '11', terminal: '1' },
+    { flight: 'CA992', airline: 'CA', dest: '北京 | PEK', _locIata: 'PEK', gate: '12', terminal: '1' },
+    { flight: 'EK242', airline: 'EK', dest: 'دبي | DXB', _locIata: 'DXB', gate: '13', terminal: '1' }
+  ];
+  assert.deepEqual(S.find(ROWS, '東京'), ['NH110']);
+  assert.deepEqual(S.find(ROWS, '北京'), ['CA992']);
+  assert.deepEqual(S.find(ROWS, 'دبي'), ['EK242']);
+  // and one to three plain letters stay a code or the start of a flight number, never a piece of a city
+  assert.deepEqual(S.find(ROWS, 'HND'), ['NH110']);
+  assert.deepEqual(S.find(ROWS, 'EK'), ['EK242']);
+  assert.deepEqual(S.find(ROWS, 'kyo'), [], 'not the middle of Tokyo');
+});
+
+// ── the phone (app.html) ────────────────────────────────────────────────────
+
+test('the phone reads a flight number without its spaces and dashes too: AC 1606 finds AC1606, as on the boards', () => {
+  const APP = read('app.html');
+  const ctx = { console };
+  vm.createContext(ctx);
+  vm.runInContext([
+    'function cityOf(f) { return f.city || ""; }',
+    'function dispIata(c) { return ({ YHU: "MET" })[c] || c; }',
+    'function airlineName(f) { return f.airlineName || ""; }',
+    lift(APP, 'matches')
+  ].join('\n'), ctx);
+  const CARDS = [
+    { flight: 'AC1606', codeshares: ['UA8150'], city: 'Toronto', cityIata: 'YYZ', airlineName: 'Air Canada' },
+    { flight: 'PB935', city: 'Montréal', cityIata: 'YHU', airlineName: 'PAL Airlines' },
+    { flight: 'DL142', codeshares: ['KL6032'], city: 'Amsterdam', cityIata: 'AMS', airlineName: 'Delta' }
+  ];
+  // what the phone keeps of its field: trimmed, in small letters (render)
+  const find = (q) => CARDS.filter((f) => ctx.matches(f, String(q).trim().toLowerCase())).map((f) => f.flight);
+  for (const q of ['AC 1606', 'AC1606', 'ac-1606', 'ac 1606', 'AC‑1606', '1606']) assert.deepEqual(find(q), ['AC1606'], q);
+  assert.deepEqual(find('UA 8150'), ['AC1606'], 'a codeshare number with its space');
+  assert.deepEqual(find('kl-6032'), ['DL142']);
+  // what found a card before still finds it
+  assert.deepEqual(find('YYZ'), ['AC1606']);
+  assert.deepEqual(find('MET'), ['PB935']);
+  assert.deepEqual(find('toronto'), ['AC1606']);
+  assert.deepEqual(find('delta'), ['DL142']);
+  assert.deepEqual(find('-'), [], 'a lone dash finds nothing');
 });
 
 // ── Find a Flight (menu.js) ─────────────────────────────────────────────────
