@@ -749,13 +749,7 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
     <input type="text" id="searchInput" placeholder="FLIGHT · CITY · AIRLINE" data-i18n="barSearchHint" data-i18n-one data-i18n-upper data-i18n-attr="placeholder" oninput="onSearch(this.value)" autocomplete="off" autocorrect="off" spellcheck="false">
     <button class="search-clear" id="searchClear" onclick="clearSearch()">✕</button>
   </div>
-  <div class="ctrl-bg-group" id="ctrlBgGroup" data-operator style="display:none;">
-    <label style="font-size:9px;letter-spacing:1.5px;color:#a1a1aa;font-weight:700;">BG:</label>
-    <button class="ctrl-bg-btn active" onclick="setDedicatedBgMode(&#39;photo&#39;)" title="Photo"><span style="display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid rgba(255,255,255,0.2);background:linear-gradient(135deg,#2d6a4f,#95d5b2)"></span></button>
-    <button class="ctrl-bg-btn" onclick="setDedicatedBgMode(&#39;airline&#39;)" title="Airline"><span style="display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid rgba(255,255,255,0.2);background:linear-gradient(180deg,#0b1a33,#d8232a)"></span></button>
-    <button class="ctrl-bg-btn" onclick="setDedicatedBgMode(&#39;custom&#39;)" title="Custom (saved URLs)"><span style="display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid rgba(255,255,255,0.2);background:linear-gradient(135deg,#7c3aed,#a78bfa)"></span></button>
-    <button class="ctrl-bg-btn" onclick="manageCustomBgUrls()" title="Manage Custom URLs" style="padding:0 6px;font-size:11px;">⚙</button>
-  </div>
+  <!-- v24250 — the Background squares and their gear (moved into Display of the menu bar) are gone: Customize > Background has them -->
   <div class="ctrl-spacer"></div>
   <span class="ctrl-info" id="lastUp" data-operator>LIVE · 11:40 a.m.</span>
   <span class="ctrl-info" id="apiLabel" data-operator></span>
@@ -1047,7 +1041,7 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 <script src="js/gate-visual-integrity.js?v=24254"></script>
 <script src="js/ui-options.js?v=24254"></script>
 <script src="js/local-media.js?v=24254"></script>
-<script src="js/media-adjust.js?v=8"></script>
+<script src="js/media-adjust.js?v=9"></script>
 <script src="js/airport-coords.js?v=24254"></script>
 <script src="js/fids-earth.js?v=24254"></script>
 <script src="js/airport-runways.js?v=23035"></script>

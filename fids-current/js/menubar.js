@@ -118,7 +118,7 @@
       + 'body.fids-light-board .mbar-panel textarea{color:#16283C !important;background:#ffffff !important;border-color:#C7D2DD !important;}'
       + 'body.fids-light-board .mbar-panel .sm-sec-title,'
       + 'body.fids-light-board .mbar-panel .mbar-sec{color:#6b7c92 !important;}'
-      + '.mbar-panel select.mbar-theme{min-height:32px;border-radius:7px;}'
+      // v24250 — no .mbar-theme rule: the Quick theme and Font lists it drew are gone
       // Full sections re-parented from the retired console — wide scrollable panels
       + '.mbar-panel.mbar-wide{width:470px;max-width:min(94vw,540px);max-height:74vh;overflow-y:auto;overscroll-behavior:contain;}'
       + '.mbar-panel.mbar-wide .sm-tab-content{display:block !important;position:static !important;max-height:none !important;overflow:visible !important;padding:0 !important;}'
@@ -148,6 +148,9 @@
       +   'font-weight:600;padding:7px 9px;border-radius:7px;cursor:pointer;font-family:inherit;}'
       + '.mbar-link:hover{background:rgba(255,255,255,.09);color:#fff;}'
       + '.mbar-info-wrap{display:flex;align-items:center;gap:10px;margin-left:auto;}'
+      // v24250 — a plain line in a dropdown saying where a control went
+      + '.mbar-moved{font-size:12px;line-height:1.4;color:#9ca3af;padding:2px 9px;}'
+      + 'body.fids-light-board .mbar-moved{color:#5b6b80;}'
       // v24204 — Sign in: at the right end, outlined, and only while signed out
       + '.ctrl .mbar-signin{margin-left:auto;border:1px solid rgba(255,255,255,.35);}'
       + 'body.fids-light-board .ctrl .mbar-signin{border-color:rgba(13,36,64,.35);}'
@@ -228,13 +231,22 @@
       var b = document.createElement('button'); b.className = 'mbar-link'; b.textContent = label;
       b.addEventListener('click', function () { closeAll(); try { fn(); } catch (e) {} });
       panel.appendChild(b);
+      return b;
+    }
+    // v24250 — one plain staff line in a dropdown: where a control went
+    function note(panel, text) {
+      var n = document.createElement('div'); n.className = 'mbar-moved'; n.textContent = text;
+      panel.appendChild(n);
+      return n;
     }
 
     // ── build the bar ───────────────────────────────────────────────────
     var stw = ctrl.querySelector('.screen-type-wrap');
 
     // v24200 — Display is a visitor dropdown: the screen type and the gate or
-    // belt are for visitors, the rest of it (Airport, Background, Font) is not
+    // belt are for visitors, the rest of it (the Airport button) is not.
+    // v24250 — Background (the three squares and the gear) and Font are gone
+    // from it: Customize has both, for the people who may change them.
     var gDisplay = group('Display', true, 'barDisplay');
     move('screenTypeSel', gDisplay.panel, 'Screen type', true, 'barScreenType');
     // v24233 — THE GATE OR BELT BOX HAS A HEADING: Gate over the gates of a
@@ -270,29 +282,11 @@
     }
     var apBtn = document.getElementById('btnAirport');
     if (apBtn) { gDisplay.panel.appendChild(apBtn); }
-    move('ctrlBgGroup', gDisplay.panel, 'Background');
-    // Font — mirror the console's canonical list (brand fonts + AC Nord;
-    // v24236: the approved fonts only, no uploads) instead of the stale
-    // legacy #fontSel list; changes proxy through cuFontChanged() so
-    // persistence stays canonical.
-    (function () {
-      var sec = document.createElement('div'); sec.className = 'mbar-sec'; sec.textContent = 'Font';
-      gDisplay.panel.appendChild(sec);
-      var fsel = document.createElement('select'); fsel.className = 'mbar-theme';
-      gDisplay.panel.appendChild(fsel);
-      function syncFonts() {
-        var src = document.getElementById('cuFontSelect');
-        if (!src || !src.options.length) return;
-        if (fsel.innerHTML !== src.innerHTML) fsel.innerHTML = src.innerHTML;
-        fsel.value = src.value;
-      }
-      fsel.addEventListener('change', function () {
-        var c = document.getElementById('cuFontSelect');
-        if (c) { c.value = fsel.value; if (typeof window.cuFontChanged === 'function') window.cuFontChanged(); }
-      });
-      gDisplay.root.querySelector('.mbar-title').addEventListener('click', syncFonts);
-      setTimeout(syncFonts, 1800); // the console fragment loads async
-    })();
+    // v24250 — the copies of Customize that sat here (the Background squares
+    // with their gear, moved out of the bar of the board, and a second Font
+    // list) are gone. A User could change the font here although Customize
+    // keeps it for Managers and Admins. One plain line says where they are.
+    note(gDisplay.panel, 'Font and background: Customize (Managers and Admins).');
 
     var gOps = group('Operations');
     move('testFlightBtn', gOps.panel);
@@ -311,49 +305,27 @@
     window.addEventListener('fids-signed-in-change', syncOps);
 
     var gOptions = group('Options');
-    // Theme lives RIGHT HERE — one click, no console detour.
-    // 'Custom' is NOT in this quick list (picking it here just turned
-    // the board black — the colour editor lives in the Customize dropdown,
-    // which was closed). Custom routes to Customize via the link below, so
-    // exactly ONE place edits colours.
-    (function () {
-      var sec = document.createElement('div'); sec.className = 'mbar-sec'; sec.textContent = 'Quick theme';
-      gOptions.panel.appendChild(sec);
-      var tsel = document.createElement('select'); tsel.className = 'mbar-theme';
-      [['', 'Airport default (Teal)'], ['tus-teal', 'Teal'], ['tus-teal-deep', 'Teal Deep'], ['mist', 'Mist (light)']].forEach(function (o) {
-        var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; tsel.appendChild(op);
-      });
-      function _syncFromSaved() {
-        try {
-          var ap = (document.getElementById('apSel') || {}).value || '';
-          var raw = ap && localStorage.getItem('fids_customize_' + ap);
-          var t = raw ? (JSON.parse(raw).theme || '') : '';
-          // a saved custom theme isn't in the quick list — leave selection alone
-          if (t !== 'custom') tsel.value = t;
-        } catch (e) {}
+    // v24250 — Quick theme and Custom colours are gone: both were copies of
+    // the Theme of Customize, for the same people, and an Admin changed every
+    // screen of the airport with one click here. One plain line says where.
+    // On a screen of 700 px or less Customize is not in the bar (a staff
+    // section is built on a wide screen only), so there this link is the way
+    // to it: it opens the console on Customize. Where Customize is in the bar
+    // the link is hidden (buildSections below).
+    note(gOptions.panel, 'Theme: Customize.');
+    var custLink = link(gOptions.panel, 'Customize', function () {
+      var titles = document.querySelectorAll('.mbar-title');
+      for (var i = 0; i < titles.length; i++) {
+        if (titles[i].textContent.replace('▾', '').trim() === 'Customize') { titles[i].click(); return; }
       }
-      _syncFromSaved();
-      // stay in sync when the theme was changed from the Customize section
-      tsel.addEventListener('mousedown', _syncFromSaved);
-      tsel.addEventListener('change', function () {
-        // proxy through the console's own handler so persistence/apply stay canonical
-        var c = document.getElementById('cuThemeSelect');
-        if (c) { c.value = tsel.value; if (typeof window.cuThemeChanged === 'function') window.cuThemeChanged(); }
-      });
-      gOptions.panel.appendChild(tsel);
-      link(gOptions.panel, 'Custom colours… (opens Customize)', function () {
-        var titles = document.querySelectorAll('.mbar-title');
-        for (var i = 0; i < titles.length; i++) {
-          if (titles[i].textContent.replace('▾', '').trim() === 'Customize') { titles[i].click(); return; }
-        }
-        // mobile / section not built — fall back to the overlay console,
-        // opened on Customize (its Board and Search parts live in the bar)
-        if (typeof window.openOverlayMenu === 'function') {
-          window.openOverlayMenu();
-          if (typeof window.smSwitchTab === 'function') { try { window.smSwitchTab('customize'); } catch (e) {} }
-        }
-      });
-    })();
+      // mobile / section not built — the overlay console, opened on Customize
+      // (its Board and Search parts live in the bar)
+      if (typeof window.openOverlayMenu === 'function') {
+        window.openOverlayMenu();
+        if (typeof window.smSwitchTab === 'function') { try { window.smSwitchTab('customize'); } catch (e) {} }
+      }
+    });
+    custLink.id = 'mbarCustomize';
     // v24200 — signing out, from the bar (the console footer that held Logout
     // is not shown on a desktop). menuLogout (menu.js) clears the session in
     // both stores and reloads this screen signed out.
@@ -374,18 +346,48 @@
     // section, which takes its part out of the console, is built on a wide
     // screen, at load or when the window becomes wide.
     (function () {
+      // v24250 — the Users dropdown is gone: People on the settings page has
+      // it, for Admins, as it was. In its place, a plain link to People,
+      // shown to Admins with the other admin sections (the rail link
+      // smUsersMoved in menu.html says when).
       var SECTIONS = [
         { title: 'Board',     tab: 'smTab_display', key: 'barBoard' },
         { title: 'Search',    tab: 'smTab_search',  key: 'barSearch' },
         { title: 'Customize', tab: 'smTab_customize' },
         { title: 'Airport',   tab: 'smTab_airport', gateBtn: 'smTabAirport' },
         { title: 'Media',     tab: 'smTab_media',   gateBtn: 'smTabMedia' },
-        { title: 'Users',     tab: 'smTab_users',   gateBtn: 'smTabUsers' }
+        { title: 'Users',     tab: 'mbarUsersMoved', gateBtn: 'smUsersMoved', href: SETTINGS_PAGE + '#people' }
       ];
       var made = {};
+      // A staff link of the bar to the settings page, shaped like the
+      // Settings page link (not a dropdown title: the code that walks
+      // .mbar-title is for the dropdowns)
+      function movedLink(s) {
+        var a = document.createElement('a');
+        a.id = s.tab;
+        a.className = 'mbar-settings-page';
+        a.href = s.href;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.title = 'Moved to the settings page. Opens in a new tab';
+        a.textContent = s.title;
+        var arrow = document.createElement('span');
+        arrow.className = 'car';
+        arrow.textContent = '↗';
+        a.appendChild(arrow);
+        a.addEventListener('click', function () { closeAll(); });
+        return { root: a };
+      }
       function buildSections() {
         SECTIONS.forEach(function (s) {
           if (made[s.tab]) return;
+          if (s.href) {
+            if (!wide()) return;
+            made[s.tab] = movedLink(s);
+            made[s.tab].root.style.display = 'none'; // until the gate says visible
+            ctrl.insertBefore(made[s.tab].root, gOptions.root);
+            return;
+          }
           var content = document.getElementById(s.tab);
           if (!content) return;
           var forVisitors = content.classList.contains(VISITOR);
@@ -410,6 +412,8 @@
             });
           })(s.tab.replace('smTab_', ''), g);
         });
+        // v24250 — Customize is in the bar: the Options link to it is not needed
+        if (made['smTab_customize']) custLink.style.display = 'none';
         // neuter the retired console opener so nothing can pop the empty shell
         if (made['smTab_customize'] && typeof window.openOverlayMenu === 'function' && !window.openOverlayMenu._mbarNoop) {
           var noop = function () {};

@@ -200,6 +200,15 @@ const _airportConfigCache = {};
 const _airlineOverrideCache = {};
 let _airportConfigInflight = {};   // track in-progress fetches to avoid duplicates
 let _airlineOverrideInflight = {};
+// v24250 — when the airline logo overrides of each airport were last read
+// (or last tried). They are read again once this is 5 minutes old, so an
+// override removed in the old menu leaves the gate screens with no reload.
+const _airlineOverrideReadAt = {};
+// v24250 — the set of overrides of each airport the gate last drew with, as
+// text. A read that changes it asks the gate for a fresh paint. Kept apart
+// from the cache, which the old menu empties before it reads again.
+const _airlineOverrideDrawn = {};
+const AIRLINE_OVERRIDE_REREAD_MS = 5 * 60 * 1000;
 
 function _normAirportCode(code) {
   return (code || '').toString().toUpperCase().trim().slice(0, 4);
@@ -299,29 +308,46 @@ function getAirlineLogoOverride(airportCode, airlineCode) {
 }
 
 // Async loader for the full set of airline overrides for an airport.
+// v24250 — READ AGAIN EVERY 5 MINUTES. The overrides were cached for the
+// life of the page, so a TV kept an override removed in the old menu until
+// someone reloaded it. A copy younger than 5 minutes is handed back as it
+// is; an older one is read again, and handed back meanwhile, so the gate
+// never loses its logo while the answer is on its way. A failed read keeps
+// what the board had and tries again 5 minutes later. The gate screens read
+// the override when the gate is built (carrierLogoUrl), and the gate is built
+// again only when its key moves (_lastGateKey), which carries no override. So
+// a read whose set differs from the one drawn asks for a fresh paint
+// (requestGateRebuild: batched, one paint); an unchanged set paints nothing.
 async function loadAirlineOverrides(airportCode) {
   const ap = _normAirportCode(airportCode);
   if (!ap) return {};
-  if (_airlineOverrideCache[ap]) return _airlineOverrideCache[ap];
-  if (_airlineOverrideInflight[ap]) return _airlineOverrideInflight[ap];
+  const had = _airlineOverrideCache[ap];
+  if (had && (Date.now() - (_airlineOverrideReadAt[ap] || 0)) < AIRLINE_OVERRIDE_REREAD_MS) return had;
+  if (_airlineOverrideInflight[ap]) return had || _airlineOverrideInflight[ap];
   _airlineOverrideInflight[ap] = (async () => {
     try {
       const res = await fetch(FIDS_API_BASE + '/api/airline-override/' + ap, { cache: 'no-cache' });
-      if (!res.ok) return {};
+      _airlineOverrideReadAt[ap] = Date.now();
+      if (!res.ok) { if (!_airlineOverrideCache[ap]) _airlineOverrideCache[ap] = {}; return _airlineOverrideCache[ap]; }
       const body = await res.json();
-      const overrides = body.overrides || {};
+      const overrides = (body && body.overrides && typeof body.overrides === 'object') ? body.overrides : {};
       _airlineOverrideCache[ap] = overrides;
+      const drawnAs = JSON.stringify(overrides);
+      const changed = (_airlineOverrideDrawn[ap] || '{}') !== drawnAs;
+      _airlineOverrideDrawn[ap] = drawnAs;
       try { window.dispatchEvent(new CustomEvent('fids-airline-overrides-ready', { detail: { airport: ap, overrides } })); } catch (e) {}
+      if (changed) { try { if (typeof requestGateRebuild === 'function') requestGateRebuild(); } catch (e) {} }
       return overrides;
     } catch (e) {
       console.warn('[FIDS] airline overrides load failed for ' + ap + ':', e.message);
-      _airlineOverrideCache[ap] = {};
-      return {};
+      _airlineOverrideReadAt[ap] = Date.now();
+      if (!_airlineOverrideCache[ap]) _airlineOverrideCache[ap] = {};
+      return _airlineOverrideCache[ap];
     } finally {
       delete _airlineOverrideInflight[ap];
     }
   })();
-  return _airlineOverrideInflight[ap];
+  return had || _airlineOverrideInflight[ap];
 }
 
 // One-stop kick-off — call once when the screen knows its airport code.
@@ -372,9 +398,13 @@ async function refreshAirportConfig(code) {
   }
 }
 try {
+  // v24250 — the airline logo overrides are asked too (read again once 5
+  // minutes old), by a gate screen only: no other screen draws them. A screen
+  // switched to gate starts asking at its next check.
   window._fidsCfgPoll = window._fidsCfgPoll || setInterval(function () {
     try {
       var _code = (document.getElementById('apSel') || {}).value || '';
+      try { if (_code && screenType === 'gate') loadAirlineOverrides(_code); } catch (eO) {}
       if (_code) refreshAirportConfig(_code);
     } catch (e) {}
   }, 10000);
@@ -1341,6 +1371,9 @@ async function uploadLibraryFile(file, label, category) {
     // and a bare HTTP 401 leaves no way back. Prompt for a sign-in instead.
     if (_fidsSaveAuthRescue(res)) throw new Error('Your login expired — sign in, then try again');
     var err = ''; try { err = (await res.json()).error || ''; } catch (e) {}
+    // v24251 - a file the server will not take (too big, or not a kind it
+    // takes) comes back with the reason in plain words: that is the message
+    if (err && (res.status === 413 || res.status === 415)) throw new Error(err);
     throw new Error('Upload failed: HTTP ' + res.status + (err ? ' — ' + err : ''));
   }
   var json = await res.json();
@@ -2292,16 +2325,12 @@ var LOOKAHEAD_HRS      = 24; // start wide, reduce dynamically for busy airports
 // fids.html / gids.html / bids.html.
 let tickInterval = null;
 
-// ── AIRPORT LOGO LOADER ──────────────────────────────────────────────────
-// Airport logos are set manually via the menu admin UI (uploaded by the
-// operator and stored as data: URLs in localStorage). The auto-fetcher
-// from external services (wway.io, Google Flights) was disabled because
-// it 404s loudly for most airports and the manual upload is the canonical
-// source. Kept as a no-op so existing call sites don't break.
-function _loadAirportLogoForCode(iataCode) {
-  // No-op. Logo is uploaded via menu UI to localStorage('fids_airport_logo_' + IATA).
-  return;
-}
+// ── AIRPORT LOGO ─────────────────────────────────────────────────────────
+// v24250 — THE AIRPORT LOGO IS THE ONE OF THE AIRPORT RECORD, AND ONLY THAT.
+// The copy one browser kept (fids_airport_logo_IATA, from the old menu) is not
+// read by any board now: a TV holding one kept showing it after the logo was
+// taken off on the settings page. The no-op loader that stood here, and its
+// one caller, are gone with it.
 
 // enterFIDS() and returnToLobby() are legacy entry points. In v11p the lobby
 // is its own page (picker.html) — so these just navigate back to it.
@@ -2943,10 +2972,7 @@ function setGateBgMode(m) {
   }
   const cp = document.getElementById('customBgPanel');
   if (cp) cp.style.display = m === 'custom' ? 'block' : 'none';
-  // Update ctrl bar bg buttons
-  document.querySelectorAll('.ctrl-bg-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.title && btn.title.toLowerCase().startsWith(m));
-  });
+  // v24250 — the Background squares of the bar are gone (Customize > Background has them)
   // Hide the welcome text when in airline mode — the airline IS the show.
   var _wt = document.getElementById('gateWelcomeText');
   if (_wt) _wt.style.display = (m === 'airline') ? 'none' : 'flex';
@@ -5885,7 +5911,14 @@ function render() {
       +   '<button onclick="closeCustomBgManager()" style="background:transparent;border:none;color:#a1a1aa;font-size:22px;cursor:pointer;line-height:1;">&times;</button>'
       + '</div>'
       + '<p style="font-size:12px;color:#a1a1aa;margin:0 0 14px 0;line-height:1.4;">'
-      +   'Add image URLs here. When the background mode is set to Custom, all screens will rotate through these images. URLs are saved in this browser.'
+      // v24252 - the list lives in this browser, so it is this screen alone
+      // (boards in one browser share it, other browsers and TVs do not); a
+      // gate TV with its own background on its line in the Screens list (since
+      // v24246, _fidsTvBg) shows that one: the line wins over this list. Such
+      // a TV never gets this window (the return above), and the choices of a
+      // TV are read once when the page starts (a change reloads it), so the
+      // general sentence is the one that says it
+      +   'Add picture addresses here. When Background is set to Custom, this screen takes turns through these pictures. The list is kept in this browser only, so other browsers and TVs do not get it. A TV with its own background on its line in the Screens list (settings page) shows that one instead.'
       + '</p>'
       + '<div style="display:flex;gap:8px;margin-bottom:14px;">'
       +   '<input id="newCustomBgUrl" type="text" placeholder="https://example.com/image.jpg" '
@@ -6439,7 +6472,9 @@ function changeScreenType(val) {
   // Fixed where the value changes, not where it is displayed, so any future
   // copy of this state syncs for free.
   // v24200 (review) — the pills and the console label are staff controls of
-  // the menu, so menu.js paints them (_menuSyncDisplay)
+  // the menu, so menu.js paints them (_menuSyncDisplay). v24250 — the pills
+  // are gone (Display in the bar is the one switch): the label and the Air
+  // traffic button are what it paints now.
   try {
     if (typeof _menuSyncDisplay === 'function') _menuSyncDisplay(val);
   } catch (e) {}
@@ -6463,10 +6498,9 @@ function changeScreenType(val) {
   
   const subSel = document.getElementById('subScreenSel');
   const testBtn = document.getElementById('testFlightBtn');
-  const bgCtrls = document.getElementById('ctrlBgGroup');
+  // v24250 — no Background squares in the bar any more (Customize > Background)
   const ovBtn = document.getElementById('overrideBtn');
   const ovPanel = document.getElementById('overridePanel');
-  if (bgCtrls) bgCtrls.style.display = val === 'gate' ? 'flex' : 'none';
   if (ovBtn) ovBtn.style.display = val === 'gate' ? 'inline-block' : 'none';
   if (ovPanel && val !== 'gate') ovPanel.classList.remove('open');
   if (val === 'main') {
@@ -16401,6 +16435,11 @@ function _gateArrivalOnlyHtml(inb, iata, timeStr, dateDisplay, feedDown) {
   var tz = '', apName = '', apCity = '';
   try { tz = (typeof AP !== 'undefined' && AP[iata] && AP[iata].tz) || ''; } catch (e1) { tz = ''; }
   try { apName = (typeof AP !== 'undefined' && AP[iata] && AP[iata].name) || iata || ''; } catch (e2) { apName = iata || ''; }
+  // v24253 the name of the airport as the departures header prints it: in
+  // the board languages, French first in Quebec (_apHeaderNameHtml, v24069),
+  // else the AP name. Printed small over the clock row and in the footer.
+  var apNameHtml = '';
+  try { apNameHtml = _apHeaderNameHtml(iata) || fidsEscHtml(apName); } catch (e2b) { apNameHtml = fidsEscHtml(apName); }
   try { apCity = (typeof cityCode === 'function') ? (cityCode(iata) || iata || '') : (iata || ''); } catch (e3) { apCity = iata || ''; }
   // v24254 — ON A TALL GATE each half is a whole phrase (.fx-unit, nowrap)
   // and the bar a break the fitter may take and drop (.fx-brk): the card
@@ -16481,13 +16520,13 @@ function _gateArrivalOnlyHtml(inb, iata, timeStr, dateDisplay, feedDown) {
     +     (feedDown ? '' : '<div id="gateMapBox" style="flex:2 1 360px;min-height:clamp(220px,40vh,560px);background:rgba(0,0,0,0.3);border:1px solid rgba(100,160,250,0.35);overflow:hidden;position:relative;"></div>')
     +   '</div>'
     +   '<div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;">'
-    +     '<div><div style="font-size:max(var(--fx-floor,12px),clamp(11px,1.5vw,16px));font-weight:700;color:rgba(255,255,255,0.35);letter-spacing:3px;">' + fidsEscHtml(apName) + '</div></div>'
+    +     '<div><div class="gate-ap-name" style="font-size:max(var(--fx-floor,12px),clamp(11px,1.5vw,16px));font-weight:700;color:rgba(255,255,255,0.35);letter-spacing:3px;">' + apNameHtml + '</div></div>'
     +     '<div style="text-align:right;"><div id="dedicatedEmptyTime" style="font-size:clamp(36px,9vw,72px);font-weight:900;color:#fff;font-variant-numeric:tabular-nums;line-height:1;text-shadow:0 4px 20px rgba(0,0,0,0.4);">' + fidsEscHtml(timeStr || '') + '</div></div>'
     +   '</div>'
     + '</div>'
     + '</div>'
     + '<div class="gate-footer">'
-    +   '<div class="gate-footer-left"><span>' + fidsEscHtml(apName) + '</span></div>'
+    +   '<div class="gate-footer-left"><span>' + apNameHtml + '</span></div>'
     +   '<div class="gate-footer-right" id="dedicatedFooterRight"' + _screenLangAttrs() + '>' + (dateDisplay || '') + '</div>'
     + '</div>';
 }
@@ -26027,12 +26066,12 @@ function uxgGateHtml(ctx) {
   // A neutral, slanted band carrying the airport's own logo (e.g. Moncton),
   // sat in the top banner between the airline logo and the gate number. Neutral
   // frosted background so it reads on any airline banner colour. Logo comes from
-  // the airport-config (same source as the footer logo).
+  // the airport-config (same source as the footer logo). v24250 — only there:
+  // the copy one browser kept is not read.
   var _apLogoTop = null, _apNameTop = ((AP[iata] || {}).name || iata);
   try {
     var _apCfgTop = (typeof getAirportConfig === 'function') ? getAirportConfig(iata) : null;
     _apLogoTop = (_apCfgTop && _apCfgTop.logo && _apCfgTop.logo.url) ? _apCfgTop.logo.url : null;
-    if (!_apLogoTop) { try { _apLogoTop = fidsDeviceValue('fids_airport_logo_' + iata); } catch (e) {} }
   } catch (e) {}
   // Original band structure (top:15%, solid frosted-white, rounded top-left),
   // with two fixes as specified:
@@ -26638,13 +26677,10 @@ function uxgGateHtml(ctx) {
     +   '<div class="g8-r5-airport">'
     +     (function(){
             // Source of truth: airport-config (loaded from KV via worker, points to R2-hosted logo).
-            // Falls back to localStorage only for legacy installs that haven't migrated yet.
+            // v24250 — the only one: the copy one browser kept is not read.
             try {
               var _cfg = (typeof getAirportConfig === 'function') ? getAirportConfig(iata) : null;
               var u = (_cfg && _cfg.logo && _cfg.logo.url) ? _cfg.logo.url : null;
-              if (!u) {
-                try { u = fidsDeviceValue('fids_airport_logo_' + iata); } catch(e) {}
-              }
               if (u) {
                 // Logo present: render image, hide text fallback. If the image fails to
                 // load, onerror un-hides the text.
@@ -30661,10 +30697,9 @@ function _autoBandPalette(ap, _tries) {
 // whichever of the two asked first. Every caller waiting on that read is
 // handed its result, null when the logo gave no palette.
 function _fidsAirportLogoUrl(ap) {
+  // v24250 — the logo of the airport record only, never the copy one browser kept
   var cfg = (typeof getAirportConfig === 'function') ? getAirportConfig(ap) : null;
-  var logo = (cfg && cfg.logo && cfg.logo.url) ? cfg.logo.url : '';
-  if (!logo) { try { logo = fidsDeviceValue('fids_airport_logo_' + ap) || ''; } catch (e) {} }
-  return logo;
+  return (cfg && cfg.logo && cfg.logo.url) ? cfg.logo.url : '';
 }
 function _fidsLogoPaletteCached(ap, logo) {
   try {
@@ -34056,7 +34091,10 @@ const gView = document.getElementById('gateView');
       try { if (typeof gateMap !== 'undefined' && gateMap) gateMap.remove(); } catch (eMG4) {}
       try { gateMap = null; } catch (eMG5) {}
       // Empty gate — show airport city photo, name, time, and local weather
-      const apName = (AP[iata]||{}).name || iata;
+      // v24253 the name of the airport as the departures header prints it: in
+      // the board languages, French first in Quebec (_apHeaderNameHtml,
+      // v24069), else the AP name. Printed small over the clock and in the footer.
+      const apNameHtml = _apHeaderNameHtml(iata) || fidsEscHtml((AP[iata]||{}).name || iata);
       const apCity = cityCode(iata);
       let emptyWxHtml = '';
       const localTio = TOMORROW_WX[iata];
@@ -34092,7 +34130,7 @@ const gView = document.getElementById('gateView');
             ${emptyWxHtml ? '<div style="align-self:flex-start;margin-bottom:clamp(8px,2vw,20px);">' + emptyWxHtml + '</div>' : ''}
             <div class="ffn-foot" style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;">
               <div class="ffn-foot-name">
-                <div style="font-size:max(var(--fx-floor,12px),clamp(11px,1.5vw,16px));font-weight:700;color:rgba(255,255,255,0.35);letter-spacing:3px;">${apName}</div>
+                <div class="gate-ap-name" style="font-size:max(var(--fx-floor,12px),clamp(11px,1.5vw,16px));font-weight:700;color:rgba(255,255,255,0.35);letter-spacing:3px;">${apNameHtml}</div>
               </div>
               <div class="ffn-foot-clock" style="text-align:right;">
                 <div id="dedicatedEmptyTime" style="font-size:clamp(36px,9vw,72px);font-weight:900;color:#fff;font-variant-numeric:tabular-nums;line-height:1;text-shadow:0 4px 20px rgba(0,0,0,0.4);">${timeStr}</div>
@@ -34102,7 +34140,7 @@ const gView = document.getElementById('gateView');
           </div>
         </div>
         <div class="gate-footer">
-          <div class="gate-footer-left"><span>${apName}</span></div>
+          <div class="gate-footer-left"><span>${apNameHtml}</span></div>
           <div class="gate-footer-right" id="dedicatedFooterRight"${_screenLangAttrs()}>${dateDisplay}</div>
         </div>`;
 
@@ -34423,7 +34461,8 @@ const gView = document.getElementById('gateView');
              theme (including custom) styles it exactly like the board. -->
         ${(function () {
           var _lg = '';
-          try { _lg = window._fidsResolvedAirportLogo || fidsDeviceValue('fids_airport_logo_' + iata) || ''; } catch (e) {}
+          // v24250 — the logo the board resolved from the airport record, never the copy one browser kept
+          try { _lg = window._fidsResolvedAirportLogo || ''; } catch (e) {}
           // Clock matches the GATE exactly
           // : the time over
           // the bilingual date, via the shared helpers.
@@ -52285,8 +52324,8 @@ async function fetchLive() {
 
 // ── v2 banner: per-airport theming ─────────────────────────────────
 // Each airport gets a theme color (navy/grey/amber/green) and a layout
-// side (left/right). Logo images come from localStorage via the existing
-// _loadAirportLogoForCode() system (keyed by 'fids_airport_logo_' + IATA).
+// side (left/right). Logo images come from the airport record (v24250: the
+// copy one browser kept is not read).
 const V2_AIRPORT_THEME = {
   'YQM': { theme: 'tus-teal',  layout: 'left' },
   'YHZ': { theme: 'tus-teal',  layout: 'left' },
@@ -52947,17 +52986,14 @@ function applyAirportConfigToBoard(iata) {
   }
   document.body.classList.add('fids-v2-page');
 
-  // Logo image — admin URL wins, then localStorage cache, then wway.io fetch.
+  // Logo image — the logo of the airport record. v24250: only that one; the
+  // copy one browser kept (fids_airport_logo_IATA) is not read, so a TV shows
+  // the logo of the airport, and none once it is taken off.
   const _logoImg = document.getElementById('fidsAirportLogoImg');
   const _pill = document.getElementById('fidsAirportPill');
   let _logoUrl = '';
   if (_adminCfg && _adminCfg.logo && _adminCfg.logo.url) {
     _logoUrl = _adminCfg.logo.url;
-  } else {
-    try { _logoUrl = fidsDeviceValue('fids_airport_logo_' + iata) || ''; } catch(e) {}
-  }
-  if (!_logoUrl && typeof _loadAirportLogoForCode === 'function') {
-    _loadAirportLogoForCode(iata);
   }
   // Stash the resolved logo for renderers that build their own banner (the
   // baggage screen) — localStorage alone missed admin-KV-configured logos.
@@ -55665,20 +55701,10 @@ window.addEventListener('DOMContentLoaded', () => {
   // RocGrotesk is only the DEFAULT — a font the user picked (and which
   // changeFont persisted) must never be stomped on reload.
   try { restoreFontChoice('Bricolage Grotesque'); } catch (e) {} // i18n-ok: code
-  const bgCtrls = document.getElementById('ctrlBgGroup');
-  if (bgCtrls && screenType === 'gate') bgCtrls.style.display = 'flex';
-  // v24246 — switched off on a TV with its own background, and each button
-  // says where it is set: the same staff note as the menu (_CU_TV_SET in
-  // menu.js, which every gate page loads before this runs)
-  if (bgCtrls && typeof _fidsTvBg === 'function' && _fidsTvBg()) {
-    try {
-      var _tvSetNote = (typeof _CU_TV_SET === 'string') ? _CU_TV_SET : '';
-      Array.prototype.forEach.call(bgCtrls.querySelectorAll('button'), function (b) {
-        b.disabled = true; b.style.opacity = '0.4'; b.style.cursor = 'not-allowed';
-        if (_tvSetNote) b.title = _tvSetNote;
-      });
-    } catch (eB) {}
-  }
+  // v24250 — the Background squares of the bar (ctrlBgGroup) are gone, and
+  // with them their switch-off on a TV with its own background: Customize >
+  // Background is the one control, switched off there the same way
+  // (_cuTvChoiceLocks in menu.js).
   // If airline mode was restored from localStorage, kick off rotation.
   if (GATE_BG_MODE === 'airline') {
     try { startAirlineBgRotation(); } catch(e) {}

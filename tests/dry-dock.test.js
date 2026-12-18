@@ -167,64 +167,58 @@ test('Sydney is the first inhabitant, and an admin can evict it', () => {
 
 const MENU_JS = fs.readFileSync(path.join(ROOT, 'fids-current', 'js', 'menu.js'), 'utf8');
 const MENU_HTML = fs.readFileSync(path.join(ROOT, 'fids-current', 'menu.html'), 'utf8');
+// v24250 — the panel left the old menu: it was an Admin copy of the Dry dock
+// card on the settings page (Airport), for the same people. The checks that
+// pinned the panel now pin its removal, the line that says where it went,
+// and the same guarantees on the settings page.
+const SETTINGS = fs.readFileSync(path.join(ROOT, 'settings-site', 'public', 'settings.js'), 'utf8');
+function settingsFn(sig) {
+  const at = SETTINGS.indexOf(sig);
+  assert.ok(at >= 0, 'settings.js must contain ' + sig);
+  return SETTINGS.slice(at, SETTINGS.indexOf('\n  }\n', at) + 4);
+}
 
-test('the panel lives behind the admin tab it belongs to', () => {
+test('the old menu holds no dry dock panel, and the Airport tab says where it went', () => {
   const at = MENU_HTML.indexOf('<div id="smTab_airport"');
   const end = MENU_HTML.indexOf('<div id="smTab_media"', at);
   assert.ok(at > 0 && end > at, 'the airport pane must be readable');
   const pane = MENU_HTML.slice(at, end);
-  assert.match(pane, /id="ddList"/, 'the dock list renders in the Airport pane');
-  assert.match(pane, /id="ddCode"/);
-  assert.match(pane, /onclick="ddDock\(\)"/);
+  assert.doesNotMatch(pane, /id="ddList"|id="ddCode"|ddDock\(\)|ddUndock\(/, 'no dock list or buttons');
+  assert.match(pane, /href="https:\/\/settings\.orionconnected\.com\/#airport"[^>]*>Airport<\/a>: the airport name, the airport logo and dry dock\./);
+  for (const gone of ['async function _ddSave', 'async function ddLoad', 'function ddDock(', 'function ddUndock(', '// DRY DOCK (v23797)', "'/api/dry-dock'"]) {
+    assert.equal(MENU_JS.indexOf(gone), -1, gone + ' is gone from menu.js');
+  }
 });
 
-test('a refused write is reported, not faked', () => {
-  // The failure this panel exists to avoid: showing an airport as docked when
-  // the server refused the write, so the operator believes it is off the
-  // streams when it is not.
-  const at = MENU_JS.indexOf('async function _ddSave');
-  assert.ok(at > 0, 'the save must exist');
-  const body = MENU_JS.slice(at, MENU_JS.indexOf('\n}', MENU_JS.indexOf('finally { _ddBusy = false; }', at)));
-  assert.match(body, /var before = _ddDocked \? _ddDocked\.slice\(\) : null;/,
-    'the previous list is kept so it can be put back');
-  assert.match(body, /if \(!res\.ok\) \{[\s\S]*?_ddDocked = before;/,
-    'a refusal restores the list the server still holds');
-  assert.match(body, /res\.status === 403 \? 'Refused: this account is not an admin\.'/,
-    'and says so plainly — 403 is the admin refusal');
-  assert.match(body, /res\.status === 401 \? 'Refused: sign in again\.'/,
-    'and 401 is an expired or missing token, which is a different fix');
-  assert.match(body, /catch \(e\) \{\s*_ddDocked = before;/,
-    'a thrown request restores it too');
+test('the settings page dock: Admins only write, and a refused write is reported, not faked', () => {
+  const card = settingsFn('function dockCard() {');
+  assert.match(card, /isAdmin\(\) \? el\('div', \{ class: 'actions left' \}, mine/, 'Put in / Take out for Admins only');
+  assert.match(card, /Only an Admin can put an airport in dry dock or take it out\./, 'a Manager is told, not shown a button');
+  const dock = settingsFn('function dock(code, into) {');
+  // the list is read fresh, changed by one airport, and only then sent
+  assert.match(dock, /return read\('\/api\/dry-dock'\)\.then\(function \(d\) \{\s*if \(!Array\.isArray\(d\.docked\)\) throw new Trouble\(500\);/);
+  assert.match(dock, /method: 'PUT', path: '\/api\/dry-dock'/);
+  // what the server kept is what is shown: a refusal never shows a change
+  assert.match(dock, /kept: function \(a\) \{ var l = plainObject\(a\.config\)\.docked; return Array\.isArray\(l\) && \(l\.indexOf\(code\) !== -1\) === into; \}/);
+  assert.match(dock, /d\.docked = a\.config\.docked;/, 'the list on screen is the one the server answered');
 });
 
-test('the panel reads through the same shape guard as every other reader', () => {
-  const at = MENU_JS.indexOf('async function ddLoad');
-  const body = MENU_JS.slice(at, MENU_JS.indexOf('\n}', at));
-  assert.match(body, /!Array\.isArray\(doc\.docked\)/,
+test('the settings page reads through the same shape guard as every other reader', () => {
+  const load = settingsFn('function loadDock(again) {');
+  assert.match(load, /if \(!Array\.isArray\(d\.docked\)\) throw new Trouble\(500\)/,
     'a malformed body must not become the list — it would show "nothing docked" ' +
     'over a dock that is not empty, and the next save would write that back');
-  assert.match(body, /cache: 'no-store'/);
-  assert.match(body, /_oc=' \+ Date\.now\(\)/);
 });
 
-test('the write goes through the helper that carries the token', () => {
-  const at = MENU_JS.indexOf('async function _ddSave');
-  const body = MENU_JS.slice(at, MENU_JS.indexOf('\n}', MENU_JS.indexOf('finally { _ddBusy = false; }', at)));
-  assert.match(body, /_acFetch\(_ddApi\(\) \+ '\/api\/dry-dock'/,
-    'it must use _acFetch — a bare fetch sends no Authorization header and ' +
-    'every save would 401');
-  assert.match(body, /method: 'PUT'/);
-  assert.doesNotMatch(body, /await fetch\(/, 'no unauthenticated write path');
-});
-
-test('the panel never claims to be the thing that enforces admin', () => {
-  // A comment, but a load-bearing one: the next person to touch this needs to
-  // know the visibility check is decoration before they lean on it.
-  const at = MENU_JS.indexOf('// DRY DOCK (v23797)');
-  assert.ok(at > 0, 'the block must be documented');
-  const header = MENU_JS.slice(at, at + 1200);
-  assert.match(header, /NOT a security boundary/i);
-  assert.match(header, /403/, 'and must name what actually stops a write');
+test('the settings page writes with the token, and the worker is what enforces admin', () => {
+  assert.match(SETTINGS, /if \(used\) headers\.Authorization = 'Bearer ' \+ used;/, 'every request of the page carries the token');
+  // the worker refuses a write from anyone but an Admin, whatever a page shows
+  // (pinned above: the write checks the role itself, not just the token)
+  const put = WORKER.indexOf('path === "/api/dry-dock" && request.method === "PUT"');
+  assert.ok(put > 0, 'the worker route');
+  assert.match(WORKER.slice(put, put + 200), /return handlePutDryDock\(request, env, payload, origin\);/);
+  const h = WORKER.indexOf('async function handlePutDryDock');
+  assert.match(WORKER.slice(h, WORKER.indexOf('\n}', h)), /if \(!isAdmin\(payload\)\) return jsonResponse/, 'the 403 is in the worker');
 });
 
 // ── v23828: THE PINNED STREAM, WHICH IS THE CASE THAT MATTERED ────────────
