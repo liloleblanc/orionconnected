@@ -10,9 +10,23 @@
 (function () {
   'use strict';
 
-  // The gate ad box proportion (center panel) — portrait-ish. Tuned to match
-  // the live GIDS center column so the preview reflects reality.
-  var BOX_W = 360, BOX_H = 470;
+  // The gate ad box proportion (center panel). v24252 — the shape of the box
+  // decides what Fill box and Zoom cut off, so the preview takes the shape of
+  // the gate ad box (_boxSize): the one on this page when the window is opened
+  // on a gate screen (#gateAdCarousel), else the one of a wall gate screen at
+  // 1680 x 1050 (842 x 803). The old fixed 360 x 470 was the portrait column
+  // of the layout before the v2 gate, and cropped the preview otherwise.
+  var BOX_MAX_W = 420, BOX_MAX_H = 470, GATE_W = 842, GATE_H = 803;
+  function _boxSize() {
+    var w = GATE_W, h = GATE_H;
+    try {
+      var el = document.getElementById('gateAdCarousel');
+      var r = (el && el.getBoundingClientRect) ? el.getBoundingClientRect() : null;
+      if (r && r.width >= 40 && r.height >= 40) { w = r.width; h = r.height; }
+    } catch (e) {}
+    var k = Math.min(BOX_MAX_W / w, BOX_MAX_H / h);
+    return { w: Math.round(w * k), h: Math.round(h * k) };
+  }
 
   function _item(id) {
     if (!window.LocalMedia || !window.LocalMedia.list) return null;
@@ -42,6 +56,13 @@
     var rec = _item(itemId);
     if (!rec) { console.warn('[MediaAdjust] item not found:', itemId); return; }
 
+    // v24252 — WHAT THE GATE DOES WITH EACH SETTING, AND ONLY THAT.
+    // renderGateAd (fids-core.js) applies Zoom only to an ad that fills the box
+    // (Fill box, cover): a whole ad (contain) is always shown whole, so Zoom is
+    // switched off here unless Fill box is picked, and the preview shows the
+    // ad as the gate will. A YouTube video plays in its own player, whole, and
+    // takes neither Fit nor Zoom nor position: those are hidden for it.
+    var yt = _isYouTube(rec.url);
     // working copy
     var st = {
       fit: rec.fit === 'cover' ? 'cover' : 'contain',
@@ -51,10 +72,13 @@
       dwellMs: (typeof rec.dwellMs === 'number' && rec.dwellMs > 0) ? rec.dwellMs : 12000,
       order: (typeof rec.order === 'number') ? rec.order : 999
     };
-    var isVideo = (rec.url && /\.(mp4|webm|mov)(\?|$)/i.test(rec.url)) || rec.type === 'video';
+    // a zoom kept with Whole ad never reached the gate: shown as it plays
+    if (st.fit !== 'cover') st.zoom = 1;
+    var isVideo = !yt && ((rec.url && /\.(mp4|webm|mov)(\?|$)/i.test(rec.url)) || rec.type === 'video');
     // Sanitize once; every media sink below uses this allow-listed value only.
     var mediaUrl = _safeUrl(rec.url);
 
+    var bs = _boxSize(), BOX_W = bs.w, BOX_H = bs.h;
     var ov = document.createElement('div');
     ov.id = 'mediaAdjustOverlay';
     ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(6,8,18,.78);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
@@ -71,7 +95,10 @@
       +       '<div id="maBox" style="width:' + BOX_W + 'px;height:' + BOX_H + 'px;background:#000;border-radius:8px;overflow:hidden;position:relative;border:1px solid #2a3344;"></div>'
       +     '</div>'
       +     '<div style="flex:1;min-width:240px;display:flex;flex-direction:column;gap:18px;">'
-      +       '<div>'
+      +       '<div id="maYtNote" style="display:none;color:#cdd7e6;font-size:12px;line-height:1.5;background:#0c1018;border:1px solid #2a3344;border-radius:8px;padding:10px 12px;">'
+      +         'A YouTube video plays whole in the gate box, in its own player. Fit, Zoom and position do not apply to it: only the duration and the play order do.'
+      +       '</div>'
+      +       '<div id="maFitRow">'
       +         '<div style="color:#cdd7e6;font-size:13px;font-weight:600;margin-bottom:8px;">Fit</div>'
       +         '<div style="display:flex;gap:8px;">'
       +           '<button class="maFit" data-fit="contain" style="flex:1;appearance:none;border-radius:8px;padding:10px;cursor:pointer;font-size:12px;border:1px solid #2a3344;">Whole ad (contain)</button>'
@@ -79,15 +106,16 @@
       +         '</div>'
       +         '<div style="color:#6b7890;font-size:11px;margin-top:6px;">Contain shows the whole ad (may letterbox). Cover fills the box (may crop edges).</div>'
       +       '</div>'
-      +       '<div>'
+      +       '<div id="maZoomRow">'
       +         '<div style="color:#cdd7e6;font-size:13px;font-weight:600;margin-bottom:6px;">Zoom <span id="maZoomVal" style="color:#7e8ca3;font-weight:400;"></span></div>'
       +         '<input id="maZoom" type="range" min="1" max="2.5" step="0.05" style="width:100%;">'
+      +         '<div id="maZoomHint" style="color:#6b7890;font-size:11px;margin-top:6px;line-height:1.5;"></div>'
       +       '</div>'
-      +       '<div>'
+      +       '<div id="maPosXRow">'
       +         '<div style="color:#cdd7e6;font-size:13px;font-weight:600;margin-bottom:6px;">Horizontal position</div>'
       +         '<input id="maPosX" type="range" min="0" max="100" step="1" style="width:100%;">'
       +       '</div>'
-      +       '<div>'
+      +       '<div id="maPosYRow">'
       +         '<div style="color:#cdd7e6;font-size:13px;font-weight:600;margin-bottom:6px;">Vertical position</div>'
       +         '<input id="maPosY" type="range" min="0" max="100" step="1" style="width:100%;">'
       +       '</div>'
@@ -104,7 +132,7 @@
       +       '</div>'
       +       '<div style="color:#6b7890;font-size:11px;margin-top:-8px;">Lower order plays first (1,2,3…). Accor still appears every 4th slide.</div>'
       +       '<div style="display:flex;gap:10px;margin-top:4px;">'
-      +         '<button id="maReset" style="appearance:none;background:#1c2536;color:#9fb0c8;border:1px solid #2a3344;border-radius:8px;padding:10px 14px;cursor:pointer;font-size:13px;">Reset</button>'
+      +         '<button id="maReset" title="Fit, Zoom and position go back to the start: Whole ad, ×1, centred. Duration and play order stay as they are." style="appearance:none;background:#1c2536;color:#9fb0c8;border:1px solid #2a3344;border-radius:8px;padding:10px 14px;cursor:pointer;font-size:13px;">Reset framing</button>'
       +         '<button id="maSave" style="flex:1;appearance:none;background:#2f6df6;color:#fff;border:none;border-radius:8px;padding:10px 14px;cursor:pointer;font-size:13px;font-weight:600;">Save framing</button>'
       +       '</div>'
       +       '<div id="maMsg" style="color:#5fcf80;font-size:12px;min-height:16px;"></div>'
@@ -120,8 +148,33 @@
     var posX = ov.querySelector('#maPosX');
     var posY = ov.querySelector('#maPosY');
     var zoomVal = ov.querySelector('#maZoomVal');
+    var zoomHint = ov.querySelector('#maZoomHint');
     var fitBtns = ov.querySelectorAll('.maFit');
     var msg = ov.querySelector('#maMsg');
+
+    // Zoom only with Fill box (the gate scales a cover ad alone)
+    function syncZoom() {
+      var on = st.fit === 'cover';
+      if (!on) { st.zoom = 1; zoom.value = 1; }
+      zoom.disabled = !on;
+      zoom.style.opacity = on ? '' : '0.4';
+      zoom.style.cursor = on ? '' : 'not-allowed';
+      if (zoomHint) zoomHint.textContent = on
+        ? 'Enlarges the ad inside the box. The more zoom, the more of its edges is cut off.'
+        : 'Zoom works with Fill box only: a whole ad is always shown whole on the gate.';
+    }
+
+    // a YouTube video: no Fit, no Zoom, no position, nothing to reset
+    if (yt) {
+      ['#maFitRow', '#maZoomRow', '#maPosXRow', '#maPosYRow', '#maReset'].forEach(function (sel) {
+        var n = ov.querySelector(sel);
+        if (n) n.style.display = 'none';
+      });
+      var ytNote = ov.querySelector('#maYtNote');
+      if (ytNote) ytNote.style.display = 'block';
+      var saveBtn = ov.querySelector('#maSave');
+      if (saveBtn) saveBtn.textContent = 'Save';
+    }
 
     function renderPreview() {
       var posStr = st.posX + '% ' + st.posY + '%';
@@ -130,7 +183,20 @@
       // so an operator-supplied URL can't be reinterpreted as markup.
       while (box.firstChild) box.removeChild(box.firstChild);
       var node;
-      if (isVideo) {
+      if (yt) {
+        // its own player, whole: no picture of it is fetched here
+        node = document.createElement('div');
+        node.style.cssText = 'position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#000;color:#cdd7e6;font-size:13px;text-align:center;padding:24px;box-sizing:border-box;';
+        var mark = document.createElement('div');
+        mark.style.cssText = 'width:72px;height:50px;border-radius:12px;background:#e62117;display:flex;align-items:center;justify-content:center;';
+        var tri = document.createElement('div');
+        tri.style.cssText = 'width:0;height:0;border-top:11px solid transparent;border-bottom:11px solid transparent;border-left:19px solid #fff;margin-left:4px;';
+        mark.appendChild(tri);
+        node.appendChild(mark);
+        var cap = document.createElement('div');
+        cap.textContent = (yt.ytType === 'playlist' ? 'YouTube playlist' : 'YouTube video') + ': shown whole, in its own player';
+        node.appendChild(cap);
+      } else if (isVideo) {
         node = document.createElement('video');
         node.autoplay = true; node.muted = true; node.loop = true;
         node.setAttribute('playsinline', '');
@@ -170,6 +236,14 @@
     // the operator just types the length they want.
     var durHint = ov.querySelector('#maDurHint');
     function _fmt(sec){ var m=Math.floor(sec/60), s2=Math.round(sec%60); return (m?m+'m ':'')+s2+'s'; }
+    // v24252 — Use full length needs the length of a video file, which this
+    // window reads from the file. A YouTube video does not give it here, and
+    // a picture has none: each says what to type instead.
+    if (yt && durHint) {
+      durHint.textContent = 'YouTube does not give its length here, so there is no Use full length: type the seconds it should play (2 to 600).';
+    } else if (!isVideo && durHint) {
+      durHint.textContent = 'How long the picture stays on the gate: 2 to 600 seconds. Use full length is for video files only.';
+    }
     if (isVideo && durHint) {
       // Build the hint with DOM nodes / textContent only — never innerHTML —
       // so detected media metadata can't be reinterpreted as markup.
@@ -205,22 +279,27 @@
     });
 
     fitBtns.forEach(function (b) {
-      b.addEventListener('click', function () { st.fit = b.getAttribute('data-fit'); renderPreview(); });
+      b.addEventListener('click', function () { st.fit = b.getAttribute('data-fit'); syncZoom(); renderPreview(); });
     });
-    zoom.addEventListener('input', function () { st.zoom = parseFloat(zoom.value); renderPreview(); });
+    zoom.addEventListener('input', function () { if (st.fit !== 'cover') { syncZoom(); return; } st.zoom = parseFloat(zoom.value); renderPreview(); });
     posX.addEventListener('input', function () { st.posX = parseInt(posX.value, 10); renderPreview(); });
     posY.addEventListener('input', function () { st.posY = parseInt(posY.value, 10); renderPreview(); });
 
+    // v24252 — it puts back the framing alone, and says so
     ov.querySelector('#maReset').addEventListener('click', function () {
       st.fit = 'contain'; st.zoom = 1; st.posX = 50; st.posY = 50;
       zoom.value = 1; posX.value = 50; posY.value = 50;
+      syncZoom();
       renderPreview();
+      msg.style.color = '#9fb0c8';
+      msg.textContent = 'Framing reset: Whole ad, zoom ×1, centred. Duration and play order are as they were. Press Save framing to keep it.';
     });
 
     ov.querySelector('#maSave').addEventListener('click', function () {
       if (window.LocalMedia && window.LocalMedia.update) {
-        window.LocalMedia.update(itemId, { fit: st.fit, zoom: st.zoom, posX: st.posX, posY: st.posY, dwellMs: st.dwellMs, order: st.order });
-        msg.textContent = 'Saved. The gate display will use this framing.';
+        window.LocalMedia.update(itemId, { fit: st.fit, zoom: st.fit === 'cover' ? st.zoom : 1, posX: st.posX, posY: st.posY, dwellMs: st.dwellMs, order: st.order });
+        msg.style.color = '#5fcf80';
+        msg.textContent = yt ? 'Saved. The gate display will use this duration and order.' : 'Saved. The gate display will use this framing.';
         setTimeout(close, 900);
       } else {
         msg.style.color = '#e06666';
@@ -232,7 +311,20 @@
     ov.querySelector('#maClose').addEventListener('click', close);
     ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
 
+    syncZoom();
     renderPreview();
+  }
+
+  // v24252 — a YouTube address (a video or a playlist), read as the gate reads
+  // it (LocalMedia.parseUrl); null for any other address
+  function _isYouTube(u) {
+    try {
+      if (window.LocalMedia && typeof window.LocalMedia.parseUrl === 'function') {
+        var k = window.LocalMedia.parseUrl(u);
+        return (k && k.source === 'youtube') ? k : null;
+      }
+    } catch (e) {}
+    return /^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be)\//i.test(String(u || '')) ? { source: 'youtube', ytType: /[?&]list=/.test(String(u)) && !/[?&]v=/.test(String(u)) ? 'playlist' : 'video' } : null;
   }
 
   // v24232 — closed from outside as its Close button closes it: Esc on a

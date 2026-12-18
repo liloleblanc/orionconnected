@@ -338,6 +338,7 @@ function boardPage(o) {
     ${liftFrom(MENU, 'window.mediaAssignPickItem = function', ';')}
     ${liftFrom(MENU, 'window.mediaLibEdit = function', ';')}
     ${liftFrom(MENU, 'window.mediaPickerClose = function', ';')}
+    ${lift(MENU, '_pickerAddSelectedFooter')}
   `;
   const boardListens = "document.addEventListener('keydown', _fidsEscape);";
   assert.ok(CORE.includes('\n' + boardListens + '\n'), 'fids-core.js listens with _fidsEscape');
@@ -665,7 +666,9 @@ test('every board page hears Esc on the board first, carries the windows Esc clo
     const core = page.indexOf('js/fids-core.js?v=');
     const menu = page.indexOf('js/menu.js?v=');
     assert.ok(core > 0 && menu > core, f + ': fids-core.js loads before menu.js, so _fidsEscape hears a press first');
-    assert.match(page, /js\/media-adjust\.js\?v=8"/, f + ': media-adjust.js with its own ?v= bumped (MediaAdjust.close is new)');
+    // ?v=8 brought MediaAdjust.close; every later change of the file bumps it again (v24252: 9)
+    const adjV = /js\/media-adjust\.js\?v=(\d+)"/.exec(page);
+    assert.ok(adjV && Number(adjV[1]) >= 8, f + ': media-adjust.js with its own ?v= bumped (MediaAdjust.close is new)');
     for (const id of ['loginModal', 'testFlightModal', 'overridePanel', 'apPanel']) assert.ok(page.includes('id="' + id + '"'), f + ': carries #' + id);
   }
   assert.match(ADJ, /window\.MediaAdjust = \{ open: open, close: closeAll \};/);

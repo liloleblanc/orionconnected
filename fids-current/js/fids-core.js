@@ -5905,8 +5905,14 @@ function render() {
       +   '<button onclick="closeCustomBgManager()" style="background:transparent;border:none;color:#a1a1aa;font-size:22px;cursor:pointer;line-height:1;">&times;</button>'
       + '</div>'
       + '<p style="font-size:12px;color:#a1a1aa;margin:0 0 14px 0;line-height:1.4;">'
-      +   'Add image URLs here. When the background mode is set to Custom, all screens will rotate through these images. URLs are saved in this browser.'
+      // v24252 - the list lives in this browser, so it is this screen alone; a
+      // gate TV with its own background on its line in the Screens list (since
+      // v24246, _fidsTvBg) shows that one: the line wins over this list
+      +   'Add picture addresses here. When Background is set to Custom, this screen takes turns through these pictures. The list is kept in this browser only, so other screens do not get it. A TV with its own background on its line in the Screens list (settings page) shows that one instead.'
       + '</p>'
+      + ((typeof _fidsTvBg === 'function' && _fidsTvBg())
+        ? '<p id="customBgTvWins" style="font-size:12px;color:#fbbf24;margin:-8px 0 14px 0;line-height:1.4;">This TV has its own background on its Screens line, and the line wins: these pictures are not shown here.</p>'
+        : '')
       + '<div style="display:flex;gap:8px;margin-bottom:14px;">'
       +   '<input id="newCustomBgUrl" type="text" placeholder="https://example.com/image.jpg" '
       +   'style="flex:1;background:#27272a;color:#fff;border:1px solid #3f3f46;border-radius:6px;padding:8px 10px;font-size:13px;" '
@@ -43139,7 +43145,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24251';
+var FIDS_BUILD_TAG = 'v24252';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
