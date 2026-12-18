@@ -1,9 +1,41 @@
 /* Module content styles shared by the Studio canvas and the display player. */
-.preview-header{height:20%;display:grid;grid-template-columns:1.4fr .7fr 1fr;align-items:center;padding:0 4%;border-bottom:1px solid #24405e}.preview-header h2,.preview-header p{margin:0}.preview-header h2{font-size:clamp(14px,1.6vw,24px)}.preview-header small{color:#7d91aa}.preview-header>div:nth-child(2){text-align:center}.preview-header>div:last-child{text-align:right}.preview-body{height:70%;display:grid;grid-template-columns:2.4fr 1fr;gap:1.5%;padding:2%}.preview-table,.preview-ad,.preview-panel{border:1px solid #24476d;border-radius:6px;background:#07172a;overflow:hidden}.flight-row{height:20%;display:grid;grid-template-columns:.8fr 1.8fr .55fr .8fr .8fr;align-items:center;padding:0 3%;border-bottom:1px solid #213a55;font-size:clamp(7px,.68vw,11px)}.flight-row strong:nth-child(3){color:#66b5ff}.status-good{color:var(--green)}.status-warn{color:var(--yellow)}.preview-ad{display:flex;flex-direction:column;justify-content:space-between;padding:10%;background:linear-gradient(135deg,#f7c928,#fff0a5);color:#101820}.preview-ad b{font-size:clamp(18px,2.2vw,36px);line-height:.95}.preview-ad small{font-size:clamp(6px,.6vw,10px)}.preview-footer{height:10%;display:flex;align-items:center;justify-content:space-between;padding:0 3%;border-top:1px solid #1f3c59;color:#7893af;font-size:clamp(6px,.6vw,10px)}.preview-footer b{color:#6cc7ff}
 
-/* ── FX board — Orion-brand display design (canvas + player) ─────────────
-   Sized in cqw so type scales with the canvas, not the viewport. */
-.display-canvas,.player-frame{container-type:inline-size}
+/* ── v24232: ONE SIZE ON THE TV AND IN THE EDITOR ─────────────────────────
+   A canvas is 1920 design pixels wide (2560 for the baggage office) and
+   1080 tall, drawn at whatever size the screen gives it. --dp is one design
+   pixel of the canvas it is on: the player's frame, the editor's canvas,
+   the state thumbnails and the full-screen preview are each a container,
+   and the page that draws one sets its --canvas-w (studio-player.js,
+   studio.js). So calc(26 * var(--dp)) is 26 px on a 1920-wide TV, 22.75 px
+   at 1680, and the same share of the editor's canvas: what staff see is
+   what plays, scaled down.
+   Inside a module 1em is 10 design pixels (.canvas-module), and each module
+   sizes its words in em of its own size: 4.4em is 44 px on a 1920 TV. A
+   module whose words do not fit is made smaller as one piece
+   (studio-render.js fitText, on [data-fit]), never cut.
+   The sizes these replaced were clamped in vw of the window and topped out
+   at 10 to 17 px on a TV: the weather card's label and word 10, the gate's
+   status and its gate line 13 and 16, the band 17. And the player had no
+   border-box: a module's padding pushed its last line (the weather word,
+   the line under an ad) out of its box, which the editor never showed. */
+.display-canvas,.player-frame,.scene-thumb,.studio-preview-frame{container-type:inline-size;--dp:calc(100cqw / var(--canvas-w, 1920))}
+.canvas-module{font-size:calc(10 * var(--dp));line-height:1.15;overflow-wrap:normal;word-break:normal;hyphens:manual}
+.canvas-module,.canvas-module *,.cm-emergency,.cm-emergency *{box-sizing:border-box}
+
+.preview-ad,.preview-panel{border:1px solid #24476d;border-radius:.6em;background:#07172a;overflow:hidden}
+.status-good{color:var(--green,#39d98f)}
+.status-warn{color:var(--yellow,#f9c20b)}
+.status-bad{color:#ff6b6e}
+
+/* the advertisement: its label 20, its headline 56, its line 26 */
+.preview-ad{display:flex;flex-direction:column;justify-content:space-between;gap:1em;padding:4.6em;background:linear-gradient(135deg,#f7c928,#fff0a5);color:#101820}
+.preview-ad .ad-label{font-size:2em;font-weight:800;letter-spacing:.12em}
+.preview-ad .ad-head{font-size:5.6em;line-height:1.05;font-weight:800}
+.preview-ad .ad-body{font-size:2.6em;line-height:1.25;font-weight:600}
+
+/* ── FX board — Orion-brand display design (canvas + player) ───────────── */
+/* the header: the airport's name 25, the clock 50, the title 65 (the boards'
+   own), the date 24 */
 .fx-header{position:relative;height:100%;display:flex;align-items:stretch;justify-content:space-between;background:#0b1d31;overflow:hidden}
 .fx-motif{position:absolute;inset:0;pointer-events:none}
 .fx-motif i{position:absolute;top:-20%;height:140%;transform:skewX(-22deg)}
@@ -12,50 +44,99 @@
 .fx-motif i:nth-child(3){left:43.5cqw;width:11cqw;background:#134067}
 .fx-motif i:nth-child(4){left:53.5cqw;width:3cqw;background:#f9c20b}
 .fx-motif i:nth-child(5){left:57cqw;width:15cqw;background:#0e2a47}
-.fx-brand{position:relative;z-index:2;display:flex;align-items:center;gap:1.1cqw;background:#fff;color:#0b1626;padding:0 3.2cqw 0 1.8cqw;clip-path:polygon(0 0,100% 0,calc(100% - 2.4cqw) 100%,0 100%);max-width:34cqw}
-.fx-orbit{width:3cqw;height:3cqw;border:.4cqw solid #0b1626;border-radius:50%;position:relative;transform:rotate(-16deg);flex:none}
-.fx-orbit:after{content:"";position:absolute;left:-.7cqw;right:-.7cqw;top:1.15cqw;border-top:.4cqw solid #f9c20b}
-.fx-brand b{font-size:1.3cqw;line-height:1.2;font-weight:800;letter-spacing:.02em;text-transform:uppercase}
-.fx-headright{position:relative;z-index:2;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;padding:0 2cqw;text-align:right}
-.fx-clock{font-size:2.6cqw;font-weight:800;line-height:1;color:#fff}
-.fx-title{display:flex;align-items:center;gap:.9cqw;font-size:3.4cqw;font-weight:700;color:#fff;line-height:1.05}
-.fx-plane{font-size:2.4cqw;line-height:1}
-.fx-headmeta{margin-top:.35cqw;color:#9db4cf;font-size:.9cqw;letter-spacing:.16em;font-weight:600}
-.fx-table{height:100%;display:flex;flex-direction:column;background:#0a1a2c;overflow:hidden;border-radius:.3cqw}
-.fx-cols,.fx-row{display:grid;grid-template-columns:3.2cqw 10cqw 1.7fr 1fr .8fr 1fr 1.2fr;gap:1cqw;align-items:center;padding:0 1.3cqw}
-.fx-cols{flex:0 0 3cqw;background:#0c2136;color:#4da3ff;font-size:1cqw;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
-.fx-row{flex:1;min-height:0;color:#fff;font-size:1.2cqw;font-weight:700;text-transform:uppercase;letter-spacing:.02em}
+.fx-brand{position:relative;z-index:2;display:flex;align-items:center;gap:2.1em;min-width:0;max-width:65em;background:#fff;color:#0b1626;padding:0 6.1em 0 3.5em;clip-path:polygon(0 0,100% 0,calc(100% - 4.6em) 100%,0 100%)}
+.fx-orbit{width:5.8em;height:5.8em;border:.77em solid #0b1626;border-radius:50%;position:relative;transform:rotate(-16deg);flex:none}
+.fx-orbit:after{content:"";position:absolute;left:-1.35em;right:-1.35em;top:1.45em;border-top:.77em solid #f9c20b}
+.fx-brand b{min-width:0;font-size:2.5em;line-height:1.2;font-weight:800;letter-spacing:.02em;text-transform:uppercase}
+.fx-headright{position:relative;z-index:2;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;min-width:0;max-width:115em;padding:0 3.8em;text-align:end}
+.fx-clock{font-size:5em;font-weight:800;line-height:1;color:#fff}
+.fx-title{display:flex;align-items:center;justify-content:flex-end;gap:.26em;max-width:100%;font-size:6.5em;font-weight:700;color:#fff;line-height:1.05}
+.fx-plane{font-size:.7em;line-height:1}
+.fx-headmeta{margin-top:.3em;color:#9db4cf;font-size:2.4em;letter-spacing:.12em;font-weight:600}
+/* the table: rows of 42 and more (the boards' Medium row; 126 in the
+   starters), their words 24, the column heads 18. A cell's words break
+   between them onto a second line; a word too long for its column makes
+   that cell smaller (fitText), it is never cut and never an ellipsis. The
+   grid's fixed columns and gaps are in design pixels (studio-render.js
+   TABLE_COLUMNS) so the heads and the rows line up; in a starter's table
+   (63% of the canvas) EMBARQUEMENT, CHARLOTTETOWN and CARROUSEL stand
+   whole at those sizes. */
+.fx-table{position:relative;height:100%;display:flex;flex-direction:column;background:#0a1a2c;overflow:hidden;border-radius:.6em}
+.fx-cols,.fx-row{display:grid;grid-template-columns:calc(52 * var(--dp)) calc(170 * var(--dp)) 1.8fr 1fr 1.1fr .9fr 1.9fr;gap:calc(14 * var(--dp));align-items:center;padding:0 calc(25 * var(--dp))}
+.fx-cols{flex:0 0 6em;background:#0c2136;color:#4da3ff;font-size:1em}
+.fx-cols>span{font-size:1.8em;font-weight:800;letter-spacing:.04em;text-transform:uppercase;line-height:1.05}
+.fx-row{flex:1 1 0;min-height:0;color:#fff;font-size:2.4em;font-weight:700;text-transform:uppercase;letter-spacing:.02em;line-height:1.08}
 .fx-row:nth-child(even){background:#12293f}
 .fx-row:nth-child(odd){background:#0e2236}
-.fx-row>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-/* An airline name is never cut: one line where it fits, else two, broken between its words. */
-.fx-row>.fx-airline{white-space:normal;text-overflow:clip;overflow-wrap:break-word;line-height:1.08}
-.fx-logo{width:2.5cqw;height:2.5cqw;border-radius:.35cqw;background:transparent;display:grid;place-items:center;overflow:hidden}
+.fx-cols>span,.fx-row>span{min-width:0;overflow:hidden}
+.fx-logo{width:calc(48 * var(--dp));height:calc(48 * var(--dp));border-radius:calc(7 * var(--dp));background:transparent;display:grid;place-items:center;overflow:hidden}
 .fx-logo img{width:100%;height:100%;object-fit:contain}
 .fx-gate{color:#6cc7ff}
 .fx-row .status-good{color:#39d98f}
 .fx-row .status-warn{color:#f9c20b}
+.fx-row .status-bad{color:#ff6b6e}
 .fx-row.row-alert{background:rgba(249,194,11,.15)}
 .fx-row.row-focus{background:rgba(36,201,160,.14)}
-.fx-empty{flex:1;display:grid;place-items:center;color:#67809c;font-size:1.3cqw;letter-spacing:.1em;text-transform:uppercase}
-.fx-footer{height:100%;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:2cqw;background:#04090f;color:#fff;padding:0 1.6cqw}
-.fx-temp{color:#6cc7ff;font-weight:800;font-size:1.25cqw;white-space:nowrap}
-.fx-temp small{color:#67809c;font-weight:600;font-size:.85cqw;letter-spacing:.12em;margin-left:.6cqw}
-.fx-ticker{font-size:1.3cqw;font-weight:700;text-align:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.fx-foot-right{display:flex;align-items:center;gap:1.2cqw;white-space:nowrap}
-.fx-foot-right small{color:#67809c;font-size:.85cqw;letter-spacing:.14em;text-transform:uppercase}
-.fx-chip{display:flex;align-items:center;background:#f9c20b;color:#101820;font-weight:900;font-size:1cqw;padding:.5cqw 1.1cqw .5cqw 1.4cqw;clip-path:polygon(1cqw 0,100% 0,100% 100%,0 100%);letter-spacing:.06em}
+.fx-empty{flex:1;display:grid;place-items:center;padding:0 2em;color:#9db4cf;font-size:3em;letter-spacing:.06em;text-transform:uppercase;text-align:center;overflow:hidden}
+.fx-row-blank{visibility:hidden}
+.fx-page{position:absolute;inset-inline-end:0;bottom:0;background:#f9c20b;color:#101820;font-weight:900;font-size:2em;letter-spacing:.08em;padding:.43em 1.05em .43em 1.45em;clip-path:polygon(1.05em 0,100% 0,100% 100%,0 100%)}
+/* the weather strip at the foot of a board: the board's icon for the sky
+   (56) beside the temperature (36) and its word (24), the line 30 */
+.fx-footer{height:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:3.8em;background:#04090f;color:#fff;padding:0 3.1em;overflow:hidden}
+.fx-temp{display:flex;align-items:center;gap:.25em;color:#6cc7ff;font-weight:800;font-size:3.6em;line-height:1.1;white-space:nowrap}
+.fx-temp .wx-icon{width:1.55em;height:1.55em;flex:none;object-fit:contain}
+.fx-temp small{margin-inline-start:.3em;color:#cfe3f5;font-weight:700;font-size:.67em;letter-spacing:.04em}
+.fx-ticker{min-width:0;max-height:100%;overflow:hidden;font-size:3em;font-weight:700;text-align:center;line-height:1.12}
+.fx-foot-right{display:flex;align-items:center;gap:2.3em;white-space:nowrap}
+.fx-foot-right small{color:#67809c;font-size:1.6em;letter-spacing:.14em;text-transform:uppercase}
+.fx-chip{display:flex;align-items:center;background:#f9c20b;color:#101820;font-weight:900;font-size:2.2em;padding:.44em .95em .44em 1.22em;clip-path:polygon(.87em 0,100% 0,100% 100%,0 100%);letter-spacing:.06em}
+/* the building blocks: a text block and a clock take the size staff give
+   them, in cqw of the canvas (the saved designs' own unit) */
 .fx-text{height:100%;display:flex;align-items:center;line-height:1.15;overflow:hidden}
 .fx-boxfill{height:100%}
 .fx-image{height:100%;display:grid;place-items:center;overflow:hidden}
 .fx-image img{width:100%;height:100%}
 .fx-clockblock{height:100%;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;line-height:1}
-.fx-clockblock b{font-weight:800}
-.fx-clockblock small{margin-top:.4cqw;color:#9db4cf;font-size:1cqw;letter-spacing:.1em}
-.fx-table{position:relative}
-.fx-row-blank{visibility:hidden}
-.fx-page{position:absolute;right:0;bottom:0;background:#f9c20b;color:#101820;font-weight:900;font-size:.95cqw;letter-spacing:.08em;padding:.45cqw 1.1cqw .45cqw 1.5cqw;clip-path:polygon(1.1cqw 0,100% 0,100% 100%,0 100%)}
-.fx-brand-logo{max-height:70%;max-width:11cqw;object-fit:contain;flex:none}
+.fx-clockblock b{display:block;font-weight:800}
+.fx-clockblock small{margin-top:.35em;color:#9db4cf;font-size:2.2em;letter-spacing:.1em}
+.fx-brand-logo{max-height:70%;max-width:21em;object-fit:contain;flex:none}
 .fx-brand.is-dark{background:#0b1626;color:#fff}
 .fx-brand.is-dark .fx-orbit{border-color:#fff}
-.fx-row .status-bad{color:#ff6b6e}
+
+/* ── THE WEATHER CARD ──────────────────────────────────────────────────────
+   Where the gate's next flight goes: the label 20, the board's own icon for
+   the sky (150, logos/weather/flat/, the set of the boards' weather card,
+   drawn for a dark ground, so the card is dark like theirs) beside the
+   temperature (96), the city 56, the word for the sky 32. */
+.wx-card{display:flex;flex-direction:column;gap:1em;padding:4.2em 4.6em;border:1px solid #24476d;border-radius:.6em;background:linear-gradient(160deg,#13315c,#0b1d31 72%);color:#fff;overflow:hidden}
+.wx-card .wx-label{font-size:2em;font-weight:800;letter-spacing:.14em;color:#8ecae6}
+.wx-card .wx-body{flex:1;display:flex;flex-direction:column;justify-content:center;gap:1em}
+.wx-card .wx-now{display:flex;align-items:center;gap:2em}
+.wx-card .wx-icon{width:15em;height:15em;flex:none;object-fit:contain}
+.wx-card .wx-temp{font-size:9.6em;font-weight:800;line-height:1;white-space:nowrap}
+.wx-card .wx-city{font-size:5.6em;font-weight:800;line-height:1.08}
+.wx-card .wx-word{font-size:3.2em;font-weight:700;line-height:1.2;color:#cfe3f5}
+
+/* ── THE GATE ─────────────────────────────────────────────────────────────
+   The flight number biggest (120), where it goes 44, its status and the
+   gate with its time 40. Only the status word takes a status colour; the
+   gate line is the screen's own white. */
+.gf-panel{color:#fff}
+.gf-panel .gf-status{font-size:4em;font-weight:800;line-height:1.15}
+.gf-panel .mod-huge{margin:.08em 0 .1em;font-size:12em;line-height:1;font-weight:800}
+.gf-panel .gf-dest{margin:0 0 .45em;font-size:4.4em;line-height:1.12;font-weight:700}
+.gf-panel .gf-gate{margin:0;font-size:4em;line-height:1.15;font-weight:700}
+
+/* the belt: the label 28, the flight and its city 44, the belt 120 */
+.bh-panel{color:#fff}
+.bh-panel .bh-label{font-size:2.8em;font-weight:800;letter-spacing:.06em;line-height:1.2}
+.bh-panel .bh-flight{margin:.25em 0;font-size:4.4em;line-height:1.12;font-weight:700}
+
+/* the baggage office (ramp, transfers, belt health, the passenger
+   preview): headings 40 and 52, lines 28, labels 24 (its canvas is 2560
+   wide: on a 1920 screen 30, 39, 21 and 18) */
+.ops-panel{color:#fff}
+.ops-panel h2{margin:.15em 0;font-size:5.2em;line-height:1.1}
+.ops-panel h3{margin:0 0 .4em;font-size:4em;line-height:1.15}
+.ops-panel p{margin:.35em 0;font-size:2.8em;line-height:1.25}
+.ops-panel small{font-size:2.4em;letter-spacing:.08em;color:#9db4cf}

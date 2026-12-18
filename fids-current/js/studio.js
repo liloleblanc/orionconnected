@@ -454,7 +454,11 @@
     canvas.dataset.direction = context.direction;
     canvas.style.aspectRatio = documentModel.canvas.width + ' / ' + documentModel.canvas.height;
     canvas.style.width = 'min(' + Math.round(760 * zoomFactor) + 'px, ' + Math.round(92 * zoomFactor) + '%)';
+    // v24232 — the canvas in design pixels, as the player draws it: the same
+    // screen as on the TV, scaled down (css/studio-modules.css --dp)
+    canvas.style.setProperty('--canvas-w', String(documentModel.canvas.width));
     canvas.innerHTML = Render.canvasHTML(documentModel, context);
+    Render.fitText(canvas);
     updateZoomLabel();
   }
 
@@ -562,7 +566,7 @@
       const active = stateMode === 'auto' ? scene.id === autoActive : scene.id === selectedScene;
       const thumbContext = renderContext({ scene: scene.id, sceneLabel: scene.label, editing: false, selectedId: null, showGrid: false, showSafe: false });
       return '<button class="scene-card ' + (active ? 'is-active' : '') + '" data-scene="' + escapeHTML(scene.id) + '">' +
-        '<span class="scene-thumb" style="aspect-ratio:' + ratio + '">' + Render.canvasHTML(documentModel, thumbContext) + '</span>' +
+        '<span class="scene-thumb" style="aspect-ratio:' + ratio + ';--canvas-w:' + documentModel.canvas.width + '">' + Render.canvasHTML(documentModel, thumbContext) + '</span>' +
         '<span class="scene-gear" data-edit-scene="' + escapeHTML(scene.id) + '" title="State settings">⚙</span>' +
         '<span class="scene-name">' + escapeHTML(scene.label) + sceneRuleGlyph(scene) +
         (stateMode === 'auto' && scene.id === autoActive ? '<span class="scene-auto-badge">AUTO</span>' : '') + '</span></button>';
@@ -572,6 +576,7 @@
       return '<option value="' + escapeHTML(scene.id) + '">' + escapeHTML(scene.label) + '</option>';
     }).join('');
     picker.value = stateMode === 'auto' ? '__auto' : selectedScene;
+    $$('#studioScenes .scene-thumb').forEach(function (thumb) { Render.fitText(thumb); });
     const hint = $('#studioSceneHint');
     if (hint) {
       if (stateMode === 'auto') {
@@ -660,7 +665,7 @@
     }
     if (type === 'text') {
       return wordField(module, 'text', 'Text', true, 'Use {tokens} for live data') +
-        '<div class="field-grid" style="margin-top:9px"><div class="field"><label>Size</label><input data-prop="size" type="number" min="0.6" max="12" step="0.2" value="' + (Number(module.props.size) || 2) + '"></div>' +
+        '<div class="field-grid" style="margin-top:9px"><div class="field"><label>Size</label><input data-prop="size" type="number" min="1" max="12" step="0.2" value="' + (Number(module.props.size) || 2) + '"></div>' +
         '<div class="field"><label>Weight</label><select data-prop="weight"><option value="400"' + (Number(module.props.weight) === 400 ? ' selected' : '') + '>Regular</option><option value="700"' + (!module.props.weight || Number(module.props.weight) === 700 ? ' selected' : '') + '>Bold</option><option value="900"' + (Number(module.props.weight) === 900 ? ' selected' : '') + '>Black</option></select></div></div>' +
         '<div class="field-grid" style="margin-top:9px"><div class="field"><label>Colour</label><input data-prop="color" type="color" value="' + escapeHTML(/^#/.test(module.props.color || '') ? module.props.color : '#ffffff') + '"></div>' +
         '<div class="field"><label>Align</label><select data-prop="align"><option value=""' + (!module.props.align ? ' selected' : '') + '>Left</option><option value="center"' + (module.props.align === 'center' ? ' selected' : '') + '>Centre</option><option value="right"' + (module.props.align === 'right' ? ' selected' : '') + '>Right</option></select></div></div>';
@@ -1200,7 +1205,7 @@
     overlay.className = 'studio-preview-overlay';
     const ratio = documentModel.canvas.width / documentModel.canvas.height;
     overlay.innerHTML = '<div class="studio-preview-frame" style="aspect-ratio:' + documentModel.canvas.width + ' / ' + documentModel.canvas.height +
-      ';width:min(94vw, calc(88vh * ' + ratio.toFixed(4) + '))" data-direction="' + renderContext().direction + '"></div>' +
+      ';--canvas-w:' + documentModel.canvas.width + ';width:min(94vw, calc(88vh * ' + ratio.toFixed(4) + '))" data-direction="' + renderContext().direction + '"></div>' +
       '<p>Protected preview · ' + escapeHTML(documentModel.airport.iata) + ' · ' + escapeHTML(dataPresentation().label) + ' — press Esc or click to close</p>';
     overlay.firstChild.innerHTML = Render.canvasHTML(documentModel, renderContext({ editing: false, selectedId: null, showGrid: false, showSafe: false }));
     function close() {
@@ -1211,6 +1216,7 @@
     overlay.addEventListener('click', close);
     document.addEventListener('keydown', onEscape);
     document.body.appendChild(overlay);
+    Render.fitText(overlay.firstChild);
   }
 
   /* ── Sections, dialogs, publish (workspaces) ───────────────────────── */
@@ -2273,6 +2279,8 @@
   canvasElement.addEventListener('pointercancel', onCanvasPointerUp);
   document.addEventListener('keydown', onKeyDown);
   window.addEventListener('resize', updateZoomLabel);
+  // what was fitted before the fonts came in is fitted again with them
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { Render.fitText($('#studioCanvas')); });
   window.addEventListener('beforeunload', function () { saveDraft(); });
   clockTimer = setInterval(function () {
     if (pointerState.mode) return;

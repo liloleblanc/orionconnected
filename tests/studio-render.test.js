@@ -206,7 +206,8 @@ test('airline codes parse from flight numbers, digits included', () => {
 // the board (IATA_TO_TILE_ICAO, then IATA_TO_EMBLEM), all through
 // js/shared-names.js. The row below has only those two cells.
 const LOGO_CELL = /^<span class="fx-logo">(?:<img src="([^"]*)" alt="" onerror="this\.style\.visibility='hidden'">)?<\/span>/;
-const NAME_CELL = /<span class="fx-airline" data-field="flight">([^<]*)<\/span>$/;
+// (data-fit: a name too long for its column is made smaller, never cut; v24232)
+const NAME_CELL = /<span class="fx-airline" data-field="flight" data-fit>([^<]*)<\/span>$/;
 const AIRLINE_ONLY = (() => {
   const table = Schema.newDocument({ family: 'fids' }).modules.find((module) => module.type === 'flight-table');
   table.props.columns = { destination: false, flight: false, gate: false, time: false, status: false };
@@ -250,7 +251,7 @@ test('a code the boards do not name prints nothing of its airline, and a page wi
   for (const code of unnamed) {
     for (const flight of [code + ' 123', code + '123']) {
       const row = airlineRow(flight);
-      assert.match(row, /^<span class="fx-logo">(?:<img [^>]*>)?<\/span><span class="fx-airline" data-field="flight"><\/span>$/, flight + ': ' + row);
+      assert.match(row, /^<span class="fx-logo">(?:<img [^>]*>)?<\/span><span class="fx-airline" data-field="flight" data-fit><\/span>$/, flight + ': ' + row);
     }
   }
   // shared-names.js did not arrive: no name, no art, and still no code
@@ -258,7 +259,7 @@ test('a code the boards do not name prints nothing of its airline, and a page wi
   try {
     for (const name of AIRLINE_TABLES) delete globalThis[name];
     for (const flight of ['AC 1983', '9K 123', 'KG123']) {
-      assert.equal(airlineRow(flight), '<span class="fx-logo"></span><span class="fx-airline" data-field="flight"></span>', flight);
+      assert.equal(airlineRow(flight), '<span class="fx-logo"></span><span class="fx-airline" data-field="flight" data-fit></span>', flight);
     }
   } finally {
     AIRLINE_TABLES.forEach((name, index) => { globalThis[name] = saved[index]; });

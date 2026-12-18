@@ -199,6 +199,28 @@
     };
   }
 
+  // v24232 — whether the sun is down at a place at a moment: its height
+  // under the horizon past the edge of its disc and the bending of the air
+  // (-0.833 degrees), from the sun's place in the sky by the almanac's short
+  // formulas (good to a minute or two of sunrise and sunset). The weather's
+  // icon takes its night form by it, as the boards' card does.
+  function sunDown(lat, lon, ms) {
+    const la = Number(lat), lo = Number(lon), at = Number(ms);
+    if (!Number.isFinite(la) || !Number.isFinite(lo) || !Number.isFinite(at)) return false;
+    const rad = Math.PI / 180;
+    const d = at / 86400000 - 10957.5;                       // days from 2000-01-01 12:00 UTC
+    const g = (357.529 + 0.98560028 * d) * rad;              // the sun's mean anomaly
+    const q = 280.459 + 0.98564736 * d;                      // its mean longitude
+    const ecl = (q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * rad;
+    const tilt = (23.439 - 0.00000036 * d) * rad;
+    const ra = Math.atan2(Math.cos(tilt) * Math.sin(ecl), Math.cos(ecl));
+    const dec = Math.asin(Math.sin(tilt) * Math.sin(ecl));
+    const sidereal = ((280.46061837 + 360.98564736629 * d + lo) % 360) * rad;
+    const hour = sidereal - ra;
+    const height = Math.asin(Math.sin(la * rad) * Math.sin(dec) + Math.cos(la * rad) * Math.cos(dec) * Math.cos(hour)) / rad;
+    return height < -0.833;
+  }
+
   function previewAdapter() {
     return {
       id: 'preview',
@@ -391,6 +413,7 @@
     samePlace,
     WMO_KEY,
     metWeather,
+    sunDown,
     normalizeFlight,
     normalizeOperationalFlight,
     rowOffEveryScreen,

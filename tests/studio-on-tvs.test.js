@@ -1181,12 +1181,12 @@ test('weather on a TV: the airport\'s own and where its next flight goes, from M
   const gate = await playerTv('?ap=YQM&screen=GATE44&design=gate-look', answer, { rows });
   const BS = gate.win.BoardStrings;
   const g = gate.nodes.playerFrame.innerHTML;
-  assert.match(g, /<b>Toronto<br>5°C<\/b><small>/, 'the weather where the flight goes');
+  assert.match(g, /<img class="wx-icon" src="\/logos\/weather\/flat\/overcast\.svg"[^>]*><b class="wx-temp">5°C<\/b><\/div><b class="wx-city">Toronto<\/b>/, 'the weather where the flight goes, with the boards\' icon for its sky');
   assert.ok(g.includes(BS.bs('wxCloudy', 'fr')), 'in the language on screen');
   assert.doesNotMatch(g, /Aucune donnée/);
   const hall = await playerTv('?ap=YQM&screen=HALL22&design=hall-look', answer, { rows });
   const h = hall.nodes.playerFrame.innerHTML;
-  assert.match(h, /<span class="fx-temp">-3°C<small>/, 'the airport\'s own');
+  assert.match(h, /<span class="fx-temp"><img class="wx-icon" src="\/logos\/weather\/flat\/snow\.svg"[^>]*>-3°C<small>/, 'the airport\'s own, with its icon');
   assert.ok(h.includes(BS.bs('wxLightSnow', 'fr')));
   // asked once a place, and not again inside the half hour
   const before = hall.asked.filter((u) => u.startsWith('/wxcurrent')).length;

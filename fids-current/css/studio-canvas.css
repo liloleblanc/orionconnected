@@ -20,42 +20,50 @@
 .cm-grid{position:absolute;inset:0;pointer-events:none;z-index:150;background-image:linear-gradient(rgba(120,160,210,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(120,160,210,.08) 1px,transparent 1px);background-size:5% 8.889%}
 .cm-safe{position:absolute;inset:3%;pointer-events:none;z-index:150;border:1px dashed rgba(249,194,11,.4)}
 
-.cm-emergency{position:absolute;inset:0;z-index:300;display:grid;place-items:center;text-align:center;background:rgba(127,17,20,.94);color:#fff}
-.cm-emergency small{letter-spacing:.3em;font-size:clamp(8px,.8vw,13px);color:#ffd7d8}
-.cm-emergency h1{margin:.2em 0;font-size:clamp(22px,3vw,52px)}
-.cm-emergency p{margin:0;color:#ffc9cb;font-size:clamp(8px,.8vw,13px)}
+/* v24232 — in design pixels of the canvas (css/studio-modules.css --dp):
+   the word EMERGENCY 28, what to do 96, the airport 28 */
+.cm-emergency{position:absolute;inset:0;z-index:300;display:grid;place-items:center;padding:0 6em;text-align:center;background:rgba(127,17,20,.94);color:#fff;font-size:calc(10 * var(--dp))}
+.cm-emergency small{letter-spacing:.3em;font-size:2.8em;font-weight:800;color:#ffd7d8}
+.cm-emergency h1{margin:.2em 0;font-size:9.6em;line-height:1.05}
+.cm-emergency p{margin:0;color:#ffc9cb;font-size:2.8em}
 
-/* Module content primitives */
+/* Module content primitives. v24232 — in em of the module, 1em being 10
+   design pixels of the canvas (css/studio-modules.css), where they were
+   clamped in vw of the window: on a TV the band was 17 px, the check-in
+   headings 24, the counters' words 13. */
 .mod-fill{height:100%}
 .mod-pad{padding:5% 6%}
 .mod-center{display:flex;flex-direction:column;justify-content:center;padding:4% 5%}
-.mod-huge{margin:.1em 0;font-size:clamp(30px,4.6vw,72px)}
-.mod-header{height:100%;display:grid;grid-template-columns:1.4fr .7fr 1fr;align-items:center;padding:0 4%;border-bottom:1px solid #24405e}
-.mod-header h2{margin:0;font-size:clamp(14px,1.6vw,24px)}
-.mod-header small{color:#7d91aa}
+.mod-huge{margin:.1em 0;font-size:12em;line-height:1}
+/* check-in: the airline and its counters 44, the line under each 22 */
+.mod-header{height:100%;display:grid;grid-template-columns:1.4fr .2fr 1fr;align-items:center;padding:0 4%;border-bottom:1px solid #24405e}
+.mod-header h2{margin:0;font-size:4.4em;line-height:1.1}
+.mod-header small{display:block;margin-top:.2em;color:#7d91aa;font-size:2.2em}
 .mod-header>div:nth-child(2){text-align:center}
-.mod-header>div:last-child{text-align:right}
+.mod-header>div:last-child{text-align:end}
 .mod-header.mod-checkin{background:#edf2f8;color:#111827;border-bottom:0}
 .mod-header.mod-checkin small{color:#51617a}
-.mod-footer{height:100%;display:flex;align-items:center;justify-content:space-between;padding:0 3%;border-top:1px solid #1f3c59;color:#7893af;font-size:clamp(6px,.6vw,10px)}
-.mod-footer b{color:#6cc7ff}
-.mod-band{height:100%;display:flex;align-items:center;justify-content:center;gap:1.2em;padding:0 3%;border:1px solid #24476d;border-radius:6px;background:#0f2d4c;color:#fff;font-size:clamp(9px,1vw,17px);text-align:center}
-.mod-band b{color:var(--yellow)}
-.mod-band span{color:#cbd5e1}
-.mod-belt{margin-top:4%;background:var(--yellow);color:#101820;border-radius:8px;text-align:center;padding:6% 8%;max-width:220px}
-.mod-belt small{letter-spacing:.2em}
-.mod-belt div{font-size:clamp(28px,4vw,72px);font-weight:900;line-height:1}
-.mod-dark-panel{height:100%;display:flex;align-items:center;justify-content:space-between;padding:0 3%;background:#0b1728;color:#fff;border-radius:6px;border:1px solid #24476d}
-.mod-dark-panel h2{margin:0;font-size:clamp(12px,1.4vw,24px)}
-.mod-counters{height:100%;display:grid;gap:2%;padding:2%;border:1px solid #cbd5e1;border-radius:6px;background:#edf2f8;color:#111827}
-.mod-counters>div{display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px solid #cbd5e1;border-radius:5px}
-.mod-counters b{font-size:clamp(14px,2vw,34px)}
+/* the band at the foot of a screen, and the messages: 32 (a heading in the
+   accent blue: amber is the colour of a status word only) */
+.mod-band{height:100%;display:flex;align-items:center;justify-content:center;gap:1.2em;padding:0 3%;border:1px solid #24476d;border-radius:.6em;background:#0f2d4c;color:#fff;font-size:3.2em;font-weight:700;line-height:1.15;text-align:center;overflow:hidden}
+.mod-band b{color:#8ecae6}
+.mod-band span{color:#e2e8f0}
+/* the belt number 120 under its word 24 */
+.mod-belt{align-self:flex-start;min-width:18em;margin-top:1.6em;padding:1em 2em;background:#f9c20b;color:#101820;border-radius:.8em;text-align:center}
+.mod-belt small{display:block;font-size:2.4em;font-weight:800;letter-spacing:.14em}
+.mod-belt div{font-size:12em;font-weight:900;line-height:1}
+/* the flight at the counters 44, its status 36 */
+.mod-dark-panel{height:100%;display:flex;align-items:center;justify-content:space-between;gap:2em;padding:0 3%;background:#0b1728;color:#fff;border-radius:.6em;border:1px solid #24476d;overflow:hidden}
+.mod-dark-panel h2{margin:0;font-size:4.4em;line-height:1.12}
+.mod-dark-panel>span{font-size:3.6em;font-weight:800;white-space:nowrap}
+/* the counters: the number 56, its word 24 */
+.mod-counters{height:100%;display:grid;gap:2%;padding:2%;border:1px solid #cbd5e1;border-radius:.6em;background:#edf2f8;color:#111827;overflow:hidden}
+.mod-counters>div{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;border:1px solid #cbd5e1;border-radius:.5em}
+.mod-counters b{font-size:5.6em;line-height:1.05}
+.mod-counters small{font-size:2.4em;font-weight:700;letter-spacing:.06em}
 .mod-placeholder{height:100%;display:grid;place-items:center;border:1px dashed #354760;border-radius:6px;color:var(--muted);font-size:11px}
 .mod-surface-glass{background:rgba(12,27,45,.55);backdrop-filter:blur(6px)}
 .mod-surface-solid{background:#0c1b2d}
-.flight-row.row-alert{background:rgba(249,194,11,.14)}
-.flight-row.row-alert span{color:var(--yellow)}
-.flight-row.row-focus{background:rgba(36,201,160,.12)}
 
 /* Full-screen protected preview */
 .studio-preview-overlay{position:fixed;inset:0;z-index:400;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(1,4,8,.92);cursor:zoom-out}

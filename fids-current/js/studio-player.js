@@ -208,6 +208,10 @@
     try { BoardStrings.setLang(frame, language.code); } catch (eL) {}
     frame.style.aspectRatio = documentModel.canvas.width + ' / ' + documentModel.canvas.height;
     frame.style.width = 'min(100vw, calc(100vh * ' + ratio.toFixed(4) + '))';
+    // v24232 — the canvas's own width in design pixels: every module is
+    // sized in them (css/studio-modules.css --dp), so a 1920-wide TV draws
+    // the type of the boards, whatever size the editor showed it at
+    if (typeof frame.style.setProperty === 'function') frame.style.setProperty('--canvas-w', String(documentModel.canvas.width));
     frame.innerHTML = Render.canvasHTML(documentModel, {
       airport: documentModel.airport,
       family: documentModel.family,
@@ -220,9 +224,9 @@
       sceneLabel: sceneEntry ? sceneEntry.label : '',
       dataBadge: liveDesign ? '' : badge.canvas,
       clock: clock,
-      weather: weatherNow,
+      weather: underSky(weatherNow),
       // on a TV, the weather where its next flight goes (destination-weather)
-      destinationWeather: liveDesign ? destinationWeather : undefined,
+      destinationWeather: liveDesign ? underSky(destinationWeather) : undefined,
       gate: liveDesign && tvLine && tvLine.board === 'gids' ? tvLine.gate || '' : '',
       feedDown: liveDesign && flightsDown,
       rows: rows,
@@ -235,6 +239,8 @@
       showGrid: false,
       showSafe: false
     });
+    // what does not fit its box is made smaller, never cut (studio-render.js)
+    Render.fitText(frame);
     const badgeNode = $('#playerBadge');
     badgeNode.hidden = false;
     badgeNode.className = 'player-badge' + (badge.fallback ? ' is-fallback' : '');
@@ -474,12 +480,21 @@
       return response.ok ? response.json() : null;
     }).then(function (answer) {
       const reading = StudioData.metWeather(answer, unit);
+      if (reading) reading.place = place;
       weatherAt[key] = reading ? { reading: reading, next: Date.now() + WX_MS } : { reading: kept ? kept.reading : null, next: Date.now() + WX_RETRY_MS };
       return weatherAt[key].reading;
     }, function () {
       weatherAt[key] = { reading: kept ? kept.reading : null, next: Date.now() + WX_RETRY_MS };
       return weatherAt[key].reading;
     });
+  }
+
+  // v24232 — the icon of the sky takes its night form (a moon, not a sun)
+  // when the sun is down where the reading is, at the moment it is drawn,
+  // as the boards' weather card does (fids-core.js _wxAnimIcon)
+  function underSky(reading) {
+    if (!reading || !Array.isArray(reading.place)) return reading;
+    return Object.assign({}, reading, { night: StudioData.sunDown(reading.place[0], reading.place[1], Date.now()) });
   }
 
   async function refreshWeather() {
@@ -552,6 +567,15 @@
 
   setInterval(function () { if (documentModel) refreshData(); }, 60000);
 
+
+  // the fonts of Japanese, Chinese and Arabic come in after the first draw
+  // (and a language's own font when its turn first comes): what was fitted
+  // with the fonts before them is fitted again
+  try {
+    const refit = function () { Render.fitText($('#playerFrame')); };
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
+    if (document.fonts && typeof document.fonts.addEventListener === 'function') document.fonts.addEventListener('loadingdone', refit);
+  } catch (error) {}
 
   (async function start() {
     if (liveDesign) { await startLive(); return; }
