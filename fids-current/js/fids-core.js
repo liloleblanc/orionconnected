@@ -2475,6 +2475,36 @@ var FIDS_FONT_STACKS = {
   'possibility':   "'Possibility', 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif",
   'system':        "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
 };
+// v24236 — THE APPROVED FONTS: the keys the font picker offers and the worker
+// accepts (BULK_FONT_KEYS in workers/fids-proxy.js), with the stack each one
+// draws. The airport config pass draws a stored font only from this table,
+// and the boot restore draws the copy of a signed-in screen only when its key
+// is here. The system face of FIDS_FONT_STACKS is not an approved font: it is
+// kept for ?font= previews only.
+var FIDS_APPROVED_FONT_STACKS = {
+  'cabinet': "'Cabinet Grotesk', -apple-system, BlinkMacSystemFont, sans-serif",
+  'cabinet-light': "'Cabinet Grotesk Light', -apple-system, BlinkMacSystemFont, sans-serif",
+  'cabinet-medium': "'Cabinet Grotesk Medium', -apple-system, BlinkMacSystemFont, sans-serif",
+  'cabinet-bold': "'Cabinet Grotesk Bold', -apple-system, BlinkMacSystemFont, sans-serif",
+  'cabinet-extrabold': "'Cabinet Grotesk Extrabold', -apple-system, BlinkMacSystemFont, sans-serif",
+  'cabinet-black': "'Cabinet Grotesk Black', -apple-system, BlinkMacSystemFont, sans-serif",
+  'bricolage': "'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif",
+  'bricolage-semicond': "'Bricolage Grotesque SemiCond', -apple-system, BlinkMacSystemFont, sans-serif",
+  'bricolage-cond': "'Bricolage Grotesque Cond', -apple-system, BlinkMacSystemFont, sans-serif",
+  'possibility':   "'Possibility', 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif",
+  'ac-nord-display': "'AC Nord Display', 'AC Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
+  'ac-nord-text':    "'AC Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
+  'ac-nord-display-regular': "'AC Nord Display Regular', 'AC Nord Display', sans-serif",
+  'ac-nord-display-medium':  "'AC Nord Display Medium', 'AC Nord Display', sans-serif",
+  'ac-nord-display-bold':    "'AC Nord Display Bold', 'AC Nord Display', sans-serif",
+  'ac-nord-display-heavy':   "'AC Nord Display Heavy', 'AC Nord Display', sans-serif",
+  'ac-nord-text-light':      "'AC Nord Text Light', 'AC Nord Text', sans-serif",
+  'ac-nord-text-regular':    "'AC Nord Text Regular', 'AC Nord Text', sans-serif",
+  'ac-nord-text-italic':     "'AC Nord Text Italic', 'AC Nord Text', sans-serif",
+  'ac-nord-text-medium':     "'AC Nord Text Medium', 'AC Nord Text', sans-serif",
+  'ac-nord-text-bold':       "'AC Nord Text Bold', 'AC Nord Text', sans-serif",
+  'ac-nord-text-heavy':      "'AC Nord Text Heavy', 'AC Nord Text', sans-serif"
+};
 // Re-apply the saved font on page load. Priority:
 //   1. FIDS Console → Customize panel pick (per-airport pref) — the UI users
 //      actually use. The GATE screen never applied this on load (only the
@@ -2520,9 +2550,10 @@ function restoreFontChoice(defaultFont) {
       var _stack = null;
       if (_urlFont) {
         _stack = FIDS_FONT_STACKS[_urlFont];
-      } else if (_cfg && _cfg.font && FIDS_FONT_STACKS[_cfg.font]) {
-        // v24236 — a font of the table only. An uploaded font (custom:Name)
-        // is no longer drawn: the uploads are gone from the menu.
+      } else if (_cfg && typeof _cfg.font === 'string' && Object.prototype.hasOwnProperty.call(FIDS_APPROVED_FONT_STACKS, _cfg.font) && FIDS_FONT_STACKS[_cfg.font]) {
+        // v24236 — an approved font of the table only. An uploaded font
+        // (custom:Name) is no longer drawn: the uploads are gone from the
+        // menu. Nor is the system face, which only a ?font= preview draws.
         _stack = FIDS_FONT_STACKS[_cfg.font];
       }
       if (_stack) {
@@ -52167,41 +52198,23 @@ function applyAirportConfigToBoard(iata) {
   var _urlFontKey = '';
   try { _urlFontKey = String(new URLSearchParams(location.search).get('font') || '').toLowerCase(); } catch (eU) {}
   if (_urlFontKey && !(typeof FIDS_FONT_STACKS !== 'undefined' && FIDS_FONT_STACKS[_urlFontKey])) _urlFontKey = '';
-  // v24236 — ONLY THE APPROVED FONTS DRAW. The table below holds the approved
-  // keys, the ones the picker offers and the worker accepts (BULK_FONT_KEYS in
-  // workers/fids-proxy.js). A stored airport font that is not one of them (an
-  // uploaded custom:Name face that lived in one browser, a retired key, the
-  // system face) is no airport font: the board takes the fall-through below,
-  // the board default (Bricolage Grotesque). A ?font= preview key outside
-  // the table is drawn from FIDS_FONT_STACKS as before.
+  // v24236 — ONLY THE APPROVED FONTS DRAW (FIDS_APPROVED_FONT_STACKS, the keys
+  // the picker offers and the worker accepts). A stored font that is not one
+  // of them (an uploaded custom:Name face that lived in one browser, a retired
+  // key, the system face) is no font of that layer, and each layer is checked
+  // on its own: a signed-in screen whose own copy holds such a font draws the
+  // airport font, as every other screen of the airport does, and only when
+  // neither layer holds an approved font does the board take the fall-through
+  // below, the board default (Bricolage Grotesque). An empty value or null is
+  // Default, as before. A ?font= preview key outside the approved table (the
+  // system face) is drawn from FIDS_FONT_STACKS as before.
   var _fontStack = null;
-  const _font = _urlFontKey || _pref('font');
+  var _fontOk = function (v) { return typeof v === 'string' && Object.prototype.hasOwnProperty.call(FIDS_APPROVED_FONT_STACKS, v); };
+  const _font = _urlFontKey
+    || (_userCfg && _fontOk(_userCfg.font) ? _userCfg.font : '')
+    || (_adminCfg && _fontOk(_adminCfg.font) ? _adminCfg.font : '');
   if (_font) {
-    var _fontStacks = {
-      'cabinet': "'Cabinet Grotesk', -apple-system, BlinkMacSystemFont, sans-serif",
-      'cabinet-light': "'Cabinet Grotesk Light', -apple-system, BlinkMacSystemFont, sans-serif",
-      'cabinet-medium': "'Cabinet Grotesk Medium', -apple-system, BlinkMacSystemFont, sans-serif",
-      'cabinet-bold': "'Cabinet Grotesk Bold', -apple-system, BlinkMacSystemFont, sans-serif",
-      'cabinet-extrabold': "'Cabinet Grotesk Extrabold', -apple-system, BlinkMacSystemFont, sans-serif",
-      'cabinet-black': "'Cabinet Grotesk Black', -apple-system, BlinkMacSystemFont, sans-serif",
-      'bricolage': "'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif",
-      'bricolage-semicond': "'Bricolage Grotesque SemiCond', -apple-system, BlinkMacSystemFont, sans-serif",
-      'bricolage-cond': "'Bricolage Grotesque Cond', -apple-system, BlinkMacSystemFont, sans-serif",
-      'possibility':   "'Possibility', 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif",
-      'ac-nord-display': "'AC Nord Display', 'AC Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
-      'ac-nord-text':    "'AC Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
-      'ac-nord-display-regular': "'AC Nord Display Regular', 'AC Nord Display', sans-serif",
-      'ac-nord-display-medium':  "'AC Nord Display Medium', 'AC Nord Display', sans-serif",
-      'ac-nord-display-bold':    "'AC Nord Display Bold', 'AC Nord Display', sans-serif",
-      'ac-nord-display-heavy':   "'AC Nord Display Heavy', 'AC Nord Display', sans-serif",
-      'ac-nord-text-light':      "'AC Nord Text Light', 'AC Nord Text', sans-serif",
-      'ac-nord-text-regular':    "'AC Nord Text Regular', 'AC Nord Text', sans-serif",
-      'ac-nord-text-italic':     "'AC Nord Text Italic', 'AC Nord Text', sans-serif",
-      'ac-nord-text-medium':     "'AC Nord Text Medium', 'AC Nord Text', sans-serif",
-      'ac-nord-text-bold':       "'AC Nord Text Bold', 'AC Nord Text', sans-serif",
-      'ac-nord-text-heavy':      "'AC Nord Text Heavy', 'AC Nord Text', sans-serif"
-    };
-    if (Object.prototype.hasOwnProperty.call(_fontStacks, _font)) _fontStack = _fontStacks[_font];
+    if (_fontOk(_font)) _fontStack = FIDS_APPROVED_FONT_STACKS[_font];
     else if (_urlFontKey && typeof FIDS_FONT_STACKS !== 'undefined' && FIDS_FONT_STACKS[_urlFontKey]) _fontStack = FIDS_FONT_STACKS[_urlFontKey];
   }
   if (_fontStack) {

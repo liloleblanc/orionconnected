@@ -3152,7 +3152,10 @@ function _cuPaintForm(prefs) {
   }
   // Font picker
   var fontSel = document.getElementById('cuFontSelect');
-  if (fontSel) fontSel.value = prefs.font || '';
+  // v24236 (review) — a font this browser kept from an upload (custom:Name)
+  // is no option any more: the select shows Default, as for a screen with no
+  // font of its own, instead of a blank box. Nothing is saved by painting it.
+  if (fontSel) { fontSel.value = prefs.font || ''; if (fontSel.selectedIndex < 0) fontSel.value = ''; }
   // Day & night scheduling
   var dnEn = document.getElementById('cuDnEnabled');
   if (dnEn) {

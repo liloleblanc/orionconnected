@@ -24,9 +24,13 @@
 //   - The worker taking gateBlocks (nothing sends or reads it).
 //   - "Reset all to airport default", named for what it does.
 //   - Fonts: the uploaded fonts (their group, the upload form, Delete, the
-//     store of font files in the browser). The board draws the board default
-//     for a stored font that is not an approved key, and the worker takes
-//     only approved keys and no customFonts.
+//     store of font files in the browser). A stored font that is not an
+//     approved key is no font of its layer: a signed-in screen whose own copy
+//     holds one draws the airport font, and with no approved font in either
+//     layer the board draws the board default. The boot restore draws only an
+//     approved key (not the system face, kept for ?font= previews). The
+//     Customize picker shows Default for such a copy, not a blank box. The
+//     worker takes only approved keys and no customFonts.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -344,7 +348,8 @@ function fontBlock() {
   const a = CORE.indexOf("  var _urlFontKey = '';\n  try { _urlFontKey = String(new URLSearchParams(location.search).get('font')");
   const b = CORE.indexOf('  // v24226 — the display mode override (Auto / Light / Dark) is gone from the', a);
   assert.ok(a > 0 && b > a, 'the font block of applyAirportConfigToBoard must be readable');
-  return new Function('_pref', 'location', 'document', 'localStorage', 'restoreFontChoice', 'FIDS_FONT_STACKS', 'BoardStrings', CORE.slice(a, b));
+  assert.doesNotMatch(CORE.slice(a, b), /_pref\(/, 'the font block reads each layer on its own, not the merged _pref');
+  return new Function('_userCfg', '_adminCfg', 'location', 'document', 'localStorage', 'restoreFontChoice', 'FIDS_FONT_STACKS', 'FIDS_APPROVED_FONT_STACKS', 'BoardStrings', CORE.slice(a, b));
 }
 function fakeBoard(choice) {
   const style = { props: {}, setProperty(k, v) { this.props[k] = v; }, removeProperty(k) { delete this.props[k]; } };
@@ -360,19 +365,32 @@ function fakeBoard(choice) {
 }
 const BS = { withScripts: (s) => s + ", 'Noto Sans JP'" };
 const CORE_STACKS = new Function(CORE.match(/\nvar FIDS_FONT_STACKS = (\{[\s\S]*?\n\});/)[1].replace(/^/, 'return ') )();
+const APPROVED_STACKS = new Function(CORE.match(/\nvar FIDS_APPROVED_FONT_STACKS = (\{[\s\S]*?\n\});/)[1].replace(/^/, 'return ') )();
+
+test('the approved table of the boards is the keys the worker accepts; the system face is a preview only', () => {
+  assert.deepEqual(Object.keys(APPROVED_STACKS).sort(), APPROVED.slice().sort());
+  assert.ok(CORE_STACKS.system && !Object.prototype.hasOwnProperty.call(APPROVED_STACKS, 'system'));
+  // one approved table: the font block no longer keeps a copy of its own
+  assert.doesNotMatch(CORE, /var _fontStacks = \{/);
+});
 
 test('a stored airport font that is not an approved key draws the board default', () => {
   const run = fontBlock();
   for (const stored of ['custom:Frutiger LT', 'custom:', 'geist', 'airport-x', 'system', 'Bricolage Grotesque', 42, { font: 'x' }]) {
     // the usual board: changeFont() saved a pick at boot, so the fall-through restores it
     const b1 = fakeBoard('Bricolage Grotesque');
-    run((f) => (f === 'font' ? stored : undefined), { search: '' }, b1.doc, b1.ls, b1.restore, CORE_STACKS, BS);
+    run(null, { font: stored }, { search: '' }, b1.doc, b1.ls, b1.restore, CORE_STACKS, APPROVED_STACKS, BS);
     assert.equal(b1.doc.body.dataset.fidsFont, undefined, JSON.stringify(stored) + ': no airport font is marked');
     assert.deepEqual(b1.calls, ['restore'], JSON.stringify(stored) + ': the board default (restoreFontChoice, which changeFont keeps to the served faces)');
     assert.equal(b1.style.props['--font-primary'], undefined, JSON.stringify(stored) + ': nothing drawn from the stored name');
     // nothing saved on the device: the stylesheet default, Bricolage Grotesque
     const b2 = fakeBoard(null);
-    run((f) => (f === 'font' ? stored : undefined), { search: '' }, b2.doc, b2.ls, b2.restore, CORE_STACKS, BS);
+    run(null, { font: stored }, { search: '' }, b2.doc, b2.ls, b2.restore, CORE_STACKS, APPROVED_STACKS, BS);
+    // the same font in the own copy of a signed-in screen, over no airport font
+    const b3 = fakeBoard('Bricolage Grotesque');
+    run({ font: stored }, { font: '' }, { search: '' }, b3.doc, b3.ls, b3.restore, CORE_STACKS, APPROVED_STACKS, BS);
+    assert.equal(b3.doc.body.dataset.fidsFont, undefined);
+    assert.deepEqual(b3.calls, ['restore'], JSON.stringify(stored) + ' in the screen copy: the board default');
     assert.equal(b2.ovr().removed, true, JSON.stringify(stored) + ': the override of the old face is removed');
     assert.equal(b2.doc.body.dataset.fidsFont, undefined);
     assert.deepEqual(b2.calls, []);
@@ -382,7 +400,7 @@ test('a stored airport font that is not an approved key draws the board default'
   // every approved key still draws, with the script faces
   for (const k of APPROVED) {
     const b = fakeBoard('Bricolage Grotesque');
-    run((f) => (f === 'font' ? k : undefined), { search: '' }, b.doc, b.ls, b.restore, CORE_STACKS, BS);
+    run(null, { font: k }, { search: '' }, b.doc, b.ls, b.restore, CORE_STACKS, APPROVED_STACKS, BS);
     assert.equal(b.doc.body.dataset.fidsFont, k, k + ' is drawn');
     assert.match(b.style.props['--font-primary'], /Noto Sans JP/, k + ' keeps the script faces');
     assert.ok(!b.ovr().removed && /font-family: '/.test(b.ovr().textContent), k + ' is put on every element');
@@ -390,9 +408,35 @@ test('a stored airport font that is not an approved key draws the board default'
   }
   // a ?font= preview of a face of the first table still draws for that load
   const p = fakeBoard('Bricolage Grotesque');
-  run(() => 'custom:Frutiger LT', { search: '?font=system' }, p.doc, p.ls, p.restore, CORE_STACKS, BS);
+  run({ font: 'custom:Frutiger LT' }, { font: 'ac-nord-display-bold' }, { search: '?font=system' }, p.doc, p.ls, p.restore, CORE_STACKS, APPROVED_STACKS, BS);
   assert.equal(p.doc.body.dataset.fidsFont, 'system');
   assert.match(p.style.props['--font-primary'], /-apple-system/);
+});
+
+test('a signed-in screen whose own copy holds a font that is not approved draws the airport font', () => {
+  const run = fontBlock();
+  for (const kept of ['custom:Frutiger LT', 'system', 'geist', 42, { font: 'x' }, '__proto__']) {
+    const b = fakeBoard('Bricolage Grotesque');
+    run({ font: kept, theme: 'mist' }, { font: 'ac-nord-display-bold' }, { search: '' }, b.doc, b.ls, b.restore, CORE_STACKS, APPROVED_STACKS, BS);
+    assert.equal(b.doc.body.dataset.fidsFont, 'ac-nord-display-bold', JSON.stringify(kept) + ': the airport font, as every other screen draws');
+    assert.match(b.style.props['--font-primary'], /^'AC Nord Display Bold'/);
+    assert.deepEqual(b.calls, [], 'not the board default');
+  }
+  // what did not change: an approved font of the screen copy still wins over the airport
+  const own = fakeBoard('Bricolage Grotesque');
+  run({ font: 'cabinet' }, { font: 'ac-nord-display-bold' }, { search: '' }, own.doc, own.ls, own.restore, CORE_STACKS, APPROVED_STACKS, BS);
+  assert.equal(own.doc.body.dataset.fidsFont, 'cabinet');
+  // an empty or missing font of the screen copy is Default there: the airport font
+  for (const none of [{ font: '' }, { font: null }, {}, null]) {
+    const b = fakeBoard('Bricolage Grotesque');
+    run(none, { font: 'possibility' }, { search: '' }, b.doc, b.ls, b.restore, CORE_STACKS, APPROVED_STACKS, BS);
+    assert.equal(b.doc.body.dataset.fidsFont, 'possibility', JSON.stringify(none));
+  }
+  // and the airport font cleared (Default) with no copy: the fall-through
+  const d = fakeBoard('Bricolage Grotesque');
+  run(null, { font: '' }, { search: '' }, d.doc, d.ls, d.restore, CORE_STACKS, APPROVED_STACKS, BS);
+  assert.equal(d.doc.body.dataset.fidsFont, undefined);
+  assert.deepEqual(d.calls, ['restore']);
 });
 
 test('the boot restore draws no uploaded font either', () => {
@@ -410,16 +454,58 @@ test('the boot restore draws no uploaded font either', () => {
       createElement: () => ({})
     },
     localStorage: { getItem: () => null },
-    fidsDeviceLook: () => ({ font: 'custom:Frutiger LT' }),
+    fidsDeviceLook: () => ({ font: kept }),
     FIDS_FONT_STACKS: CORE_STACKS,
+    FIDS_APPROVED_FONT_STACKS: APPROVED_STACKS,
     BoardStrings: BS,
     changeFont: (f) => changed.push(f)
   };
+  let kept = 'custom:Frutiger LT';
   vm.createContext(ctx);
   vm.runInContext(body + ';this.restore = restoreFontChoice;', ctx);
   ctx.restore();
   assert.deepEqual(styles, [], 'nothing drawn from the uploaded name');
   assert.deepEqual(changed, ['Bricolage Grotesque'], 'the board default');
+  // the system face is in the first table but is no approved font: a preview only
+  kept = 'system';
+  changed.length = 0;
+  ctx.restore();
+  assert.deepEqual(styles, [], 'the system face is not drawn from the copy of a screen');
+  assert.deepEqual(changed, ['Bricolage Grotesque']);
+  ctx.location = { search: '?font=system' };
+  ctx.restore();
+  assert.deepEqual(styles, ['set', 'override'], 'a ?font=system preview still draws it');
+  // an approved font of the first table is still drawn from the copy
+  ctx.location = { search: '' };
+  styles.length = 0;
+  changed.length = 0;
+  kept = 'cabinet-bold';
+  ctx.restore();
+  assert.deepEqual(styles, ['set', 'override']);
+  assert.deepEqual(changed, []);
+});
+
+test('the Customize picker shows Default for a font this browser kept from an upload, not a blank box', () => {
+  const opts = ['', 'bricolage', 'ac-nord-display-bold'];
+  const sel = {
+    options: opts.map((value) => ({ value })), selectedIndex: 0,
+    get value() { return this.selectedIndex < 0 ? '' : opts[this.selectedIndex]; },
+    set value(v) { this.selectedIndex = opts.indexOf(String(v)); }
+  };
+  const ctx = {
+    document: { getElementById: (id) => (id === 'cuFontSelect' ? sel : null) },
+    cuSetPositionUI() {}, getAirportConfig: () => ({}), _acCurrentCode: () => 'YQM', _acGetToken: () => 'x'
+  };
+  vm.createContext(ctx);
+  vm.runInContext(lift(MENU, '_cuPaintForm') + ';this.paint = _cuPaintForm;', ctx);
+  ctx.paint({ font: 'custom:Frutiger LT' });
+  assert.equal(sel.selectedIndex, 0, 'Default is shown');
+  ctx.paint({ font: 'system' });
+  assert.equal(sel.selectedIndex, 0);
+  ctx.paint({ font: 'ac-nord-display-bold' });
+  assert.equal(sel.value, 'ac-nord-display-bold', 'an approved font is shown as before');
+  ctx.paint({});
+  assert.equal(sel.selectedIndex, 0);
 });
 
 // ── The worker ────────────────────────────────────────────────────────────
