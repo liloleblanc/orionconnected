@@ -5429,7 +5429,12 @@ html body .g8-wrap .gad-map-col-v2 .v2-rc-fi-tval.v2-rc-tval-old {
    · the status was fitted by its box alone, so "On Time | A l'heure" came
      out at 52px on four lines, "On / Time / A / l'heure": each phrase now
      keeps to one line (nowrap) and the box fitter (_boxAssign) brings the
-     size down until the widest one fits;
+     size down until the widest one fits. Each line is as wide as its words
+     and never narrower than the box (max-content, min-width 100%), so a
+     phrase too long for the box runs out at the far side the fitter
+     measures (scrollWidth). Without that a right-to-left line (Arabic,
+     dir=rtl) ran out to the left, where scrollWidth does not reach, and was
+     cut unseen wherever its font is wider than the one it was fitted with;
    · the orb, 92px across, sat in a 57px icon column: it ran 18px into the
      text, so the code in it read into the city ("YULMontreal") and the
      flight number touched it, and its far side was cut at the edge of the
@@ -5443,6 +5448,9 @@ html body .g8-wrap .gad-map-col-v2 .v2-rc-fi-tval.v2-rc-tval-old {
 @media (orientation: portrait) and (min-width: 700px) {
   html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap .v2-fi-value .v2-fi-st2 {
     white-space: nowrap !important;
+    width: max-content !important;
+    min-width: 100% !important;
+    max-width: none !important;
   }
   html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap .gad-aircraft-col .v2-flightinfo-block > .v2-fi-row {
     grid-template-columns: 32% minmax(0, 68%) !important;

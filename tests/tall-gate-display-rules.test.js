@@ -319,6 +319,25 @@ test('a tall gate, upright or turned: every phrase whole, nothing clipped, the o
           }
         }
       }
+      // A WIDER ARABIC FACE. The faces a screen has for Arabic differ (the
+      // Linux runners of CI draw it wider than a Mac): spaced out here to
+      // stand in for a wide one, the status must still be fitted, not cut.
+      // A right-to-left line runs out to the left, where scrollWidth does
+      // not reach, unless the line is as wide as its words (gate-display.css).
+      if (!q && w === 1080) {
+        await ev('window.__tallT.setLangs(4)');
+        await ev(`(function () { var st = document.createElement('style'); st.id = 'tall-wide-ar';
+          st.textContent = 'html body' + new Array(61).join(':not(#_)') + ' .gad-aircraft-col .v2-fi-value .v2-fi-st2[lang="ar"]{letter-spacing:20px !important}';
+          document.head.appendChild(st); return 1; })()`);
+        await ev('new Promise(function (r) { setTimeout(r, 700); })');
+        for (const k of [0, 1]) {
+          const kind = await ev(`window.__tallT.show(${k | 0}, 2)`, 30000);
+          const r = await ev('window.__tallT.judge(4)');
+          seen.push(`${w}x${h} ${mode} ar,en wider Arabic face ${kind}: ${JSON.stringify(r.info)}`);
+          for (const pr of r.problems) findings.push(`${w}x${h} ${mode} ar,en ${kind} with a wider Arabic face: ${pr}`);
+        }
+        await ev(`(function () { var st = document.getElementById('tall-wide-ar'); if (st) st.remove(); return 1; })()`);
+      }
     } finally {
       b.close();
     }
@@ -364,6 +383,10 @@ test('the tall rules are written for tall and turned pages only', () => {
   for (const sel of ['.v2-fi-value .v2-fi-st2', '.gad-aircraft-col .v2-flightinfo-block > .v2-fi-row', '.g8-fi-title-2line .v2-fi-lbl-2 .v2-fi-sep']) {
     const i = media.indexOf(sel);
     assert.ok(i > media.indexOf('@media'), sel + ' is inside the tall media rule');
+  }
+  const st2 = media.slice(media.indexOf('.v2-fi-value .v2-fi-st2'), media.indexOf('}', media.indexOf('.v2-fi-value .v2-fi-st2')));
+  for (const d of ['white-space: nowrap !important', 'width: max-content !important', 'min-width: 100% !important']) {
+    assert.ok(st2.includes(d), 'the tall status line has ' + d + ' (a right-to-left line runs out where the fitter measures)');
   }
   const core = fs.readFileSync(path.join(ROOT, 'js', 'fids-core.js'), 'utf8');
   const orbs = core.slice(core.indexOf('function _gateTallOrbs('), core.indexOf('function _gateTallOrbs(') + 1600);
