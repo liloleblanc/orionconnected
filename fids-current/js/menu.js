@@ -1341,8 +1341,23 @@ function _menuCopyAddress() {
   function set(k, v) { if (v) u.searchParams.set(k, v); else u.searchParams.delete(k); }
   try {
     if (/^[A-HJ-NP-Z2-9]{6}$/.test(u.searchParams.get('screen') || '')) u.searchParams.delete('screen');
-    // the languages, in their order (the first is the main one)
-    if (typeof langs !== 'undefined' && Array.isArray(langs) && langs.length) set('langs', langs.join(','));
+    // the languages, in their order (the first is the main one), when they
+    // were chosen: by the address, on its line in the Screens list, or
+    // picked in this browser (fids_langs_<IATA>). On the languages of the
+    // airport the copy leaves them out, so a kiosk set up from it follows
+    // the airport when its languages change.
+    var chosenL = !!(u.searchParams.get('langs') || u.searchParams.get('lang'));
+    if (!chosenL) { try { chosenL = !!(window.fidsScreenChoices && window.fidsScreenChoices.langs()); } catch (eL) {} }
+    if (!chosenL) {
+      try {
+        var apL = String((document.getElementById('apSel') || {}).value || '').toUpperCase();
+        chosenL = !!(apL && window.localStorage.getItem('fids_langs_' + apL));
+      } catch (eS) {}
+    }
+    if (chosenL && typeof langs !== 'undefined' && Array.isArray(langs) && langs.length) {
+      set('langs', langs.join(','));
+      u.searchParams.delete('lang');                       // one spelling in the copy
+    }
     var page = (document.body && document.body.getAttribute('data-page')) || 'fids';
     if (page === 'fids') {
       var vm = (typeof viewMode !== 'undefined') ? viewMode : '';

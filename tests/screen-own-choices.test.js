@@ -560,7 +560,7 @@ test('a TV takes new choices within its usual check, and starts again with them'
   assert.equal(cleared.box.take({ claimed: true, id: 'HALL22' }), true, 'a line with its choices removed');
   // when: the 30-second check, and once as the board starts (never a move then)
   const follow = lift(CORE, '_fidsScreenFollow');
-  assert.match(follow, /if \(to\) \{ window\.location\.replace\(to\); return; \}\s*_fidsScreenChoicesTake\(doc\);/);
+  assert.match(follow, /if \(to\) \{[^}]*_fidsScreenChoicesKeep\(doc\);\s*window\.location\.replace\(to\);\s*return;\s*\}\s*_fidsScreenChoicesTake\(doc\);/);
   assert.match(CORE, /setInterval\(_fidsScreenFollow, FIDS_SCREEN_FOLLOW_MS\);[\s\S]{0,400}setTimeout\(_fidsScreenChoicesBoot, 4000\);/);
   assert.doesNotMatch(lift(CORE, '_fidsScreenChoicesBoot'), /location\.replace|_fidsScreenDrift/, 'the start check never moves a TV');
 });
@@ -572,7 +572,19 @@ test('the belt of a baggage TV rides in its address, from the pairing page, the 
   const doc = { claimed: true, airport: 'YQM', board: 'bids', gate: '', belt: '2' };
   assert.equal(box.drift(doc, 'BAGS22'), '', 'the same belt: it stays');
   assert.equal(box.drift({ ...doc, belt: '3' }, 'BAGS22'), '/bids.html?ap=YQM&screen=BAGS22&belt=3');
-  assert.equal(box.drift({ ...doc, belt: '' }, 'BAGS22'), '/bids.html?ap=YQM&screen=BAGS22', 'no belt: the TV picks');
+  // a line with no belt leaves the belt the address names: before the list
+  // had a belt, that address was the only lasting way to hold one
+  assert.equal(box.drift({ ...doc, belt: '' }, 'BAGS22'), '', 'no belt on the line: the belt in the address stays');
+  box.window.location.search = '?ap=YQM&screen=BAGS22';
+  assert.equal(box.drift({ ...doc, belt: '' }, 'BAGS22'), '', 'no belt anywhere: the TV picks');
+  assert.equal(box.drift(doc, 'BAGS22'), '/bids.html?ap=YQM&screen=BAGS22&belt=2', 'a belt on the line is taken');
+  // a gate board used for one belt: the list never gives a gate board a belt, so it stays
+  box.window.location.pathname = '/gids.html';
+  box.window.location.search = '?ap=YQM&screen=GATE44&gate=4&belt=3';
+  const gateDoc = { claimed: true, airport: 'YQM', board: 'gids', gate: '4', belt: '' };
+  assert.equal(box.drift(gateDoc, 'GATE44'), '', 'a gate board keeps the belt its address names');
+  assert.equal(box.drift({ ...gateDoc, belt: '9' }, 'GATE44'), '', 'even when a belt rides on a gate line');
+  assert.equal(box.drift({ ...gateDoc, gate: '5' }, 'GATE44'), '/gids.html?ap=YQM&screen=GATE44&gate=5', 'a new gate still moves it');
   // the pairing page hands over with it, and keeps the choices for the first frame
   const pair = { ID: 'BAGS22', localStorage: mem(), JSON, Date, Array };
   vm.createContext(pair);
@@ -587,11 +599,62 @@ test('the belt of a baggage TV rides in its address, from the pairing page, the 
   assert.doesNotMatch(SCREEN_PAGE, /method:\s*['"](POST|PUT|DELETE|PATCH)['"]/i);
 });
 
+test('a move to another board, gate or belt keeps the new choices first, so the next page starts with them', async () => {
+  const run = async (url, doc) => {
+    const storage = mem(kept('GATE44', { turned: '90' }));
+    const win = tv(url, null, { storage });
+    const seen = { to: '', keptThen: null, reloads: 0 };
+    win.location.replace = (u) => { seen.to = u; seen.keptThen = JSON.parse(storage.getItem('oc_screen_choices')); };
+    win.location.reload = () => { seen.reloads++; };
+    const box = {
+      window: win, URLSearchParams, JSON, Date, Array, console: { info() {} }, sessionStorage: mem(),
+      FIDS_API_BASE: 'https://api.invalid', FIDS_SCREEN_CHOICE_STARTS: 3, FIDS_SCREEN_CHOICE_WINDOW_MS: 600000,
+      fetch: async () => ({ ok: true, json: async () => doc })
+    };
+    vm.createContext(box);
+    vm.runInContext(['_fidsScreenId', '_fidsScreenBoardPage', '_fidsScreenDrift', '_fidsScreenChoicesKeep', '_fidsScreenChoicesTake', '_fidsScreenFollow']
+      .map((n) => lift(CORE, n)).join('\n') + '\nthis.follow = _fidsScreenFollow;', box);
+    box.follow();
+    for (let i = 0; i < 20 && !seen.to && !seen.reloads; i++) await new Promise((r) => setImmediate(r));
+    return seen;
+  };
+  // a new gate with a new turn: the turn is kept before the move
+  const choices = { turned: '270', blocks: { aircraft: true, media: true, map: false } };
+  const g = await run('http://127.0.0.1:8080/gids?ap=YQM&screen=GATE44&gate=4', { claimed: true, airport: 'YQM', board: 'gids', gate: '5', choices });
+  assert.equal(g.to, '/gids.html?ap=YQM&screen=GATE44&gate=5');
+  assert.deepEqual([g.keptThen.id, g.keptThen.choices], ['GATE44', choices], 'kept before the move');
+  assert.equal(g.reloads, 0, 'a move, not a start again on the old page');
+  // a new board with the choices taken off its line: the old ones go too
+  const b = await run('http://127.0.0.1:8080/gids?ap=YQM&screen=GATE44&gate=4', { claimed: true, airport: 'YQM', board: 'fids', gate: '' });
+  assert.equal(b.to, '/fids.html?ap=YQM&screen=GATE44');
+  assert.deepEqual(b.keptThen.choices, {}, 'none on the line is none kept');
+  // and the tour, taking a TV back to its board once its airport is undocked
+  const home = lift(ROTATE, 'checkHome');
+  const store = mem(kept('BAGS22', { turned: '90' }));
+  const back = { to: '', keptThen: null };
+  const rot = {
+    _homeScreen: 'BAGS22', SCREENS_URL: 'https://api.invalid/api/screens/', DOCK_URL: 'https://api.invalid/api/dry-dock',
+    localStorage: store, JSON, Date, Array, Promise, console: { log() {} },
+    location: { replace: (u) => { back.to = u; back.keptThen = JSON.parse(store.getItem('oc_screen_choices')); } },
+    fetch: async (u) => ({ ok: true, json: async () => (u.indexOf('/api/screens/') !== -1
+      ? { claimed: true, airport: 'YQM', board: 'bids', gate: '', belt: '3', choices: { langs: ['de', 'en'] } }
+      : { docked: [], auto: [] }) })
+  };
+  rot.window = { self: rot, top: rot };
+  vm.createContext(rot);
+  vm.runInContext(home + '\nthis.home = checkHome;', rot);
+  rot.home();
+  for (let i = 0; i < 20 && !back.to; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(back.to, '/bids.html?ap=YQM&screen=BAGS22&belt=3');
+  assert.deepEqual([back.keptThen.id, back.keptThen.choices], ['BAGS22', { langs: ['de', 'en'] }], 'kept before the board opens');
+});
+
 test('Copy Screen URL carries the languages, the view, the gate or belt and a turned screen; never a TV code', () => {
   const copy = (o) => {
     const box = {
       URL, URLSearchParams,
-      window: { location: { href: o.href }, __ocFromHost: o.host || '', fidsScreenChoices: { turned: () => o.turned || '', stored: () => ({}) } },
+      window: { location: { href: o.href }, __ocFromHost: o.host || '', localStorage: mem(o.saved ? { fids_langs_YQM: o.saved } : {}),
+        fidsScreenChoices: { turned: () => o.turned || '', langs: () => o.listLangs || '', stored: () => ({}) } },
       document: { getElementById: () => ({ value: 'YQM' }), body: { getAttribute: () => o.page } },
       filterTerminal: '', filterAirline: '', filterRegion: '',
       langs: o.langs, viewMode: o.view || 'rotate', screenType: o.type || 'main', subScreenVal: o.sub || '', BIDS_UNASSIGNED: '—'
@@ -601,21 +664,27 @@ test('Copy Screen URL carries the languages, the view, the gate or belt and a tu
       '\nthis.copy = function () { return _menuCopyAddress().toString(); }; this.bar = function () { return _menuScreenUrl().toString(); };', box);
     return box;
   };
-  const g = copy({ href: 'https://yqm.orionconnected.com/gids?screen=GATE44', host: 'YQM', page: 'gids', langs: ['de', 'en'], type: 'gate', sub: '4', turned: '90' });
+  const g = copy({ href: 'https://yqm.orionconnected.com/gids?screen=GATE44', host: 'YQM', page: 'gids', langs: ['de', 'en'], listLangs: 'de,en', type: 'gate', sub: '4', turned: '90' });
   const gu = new URL(g.copy());
   assert.equal(gu.searchParams.get('langs'), 'de,en');
   assert.equal(gu.searchParams.get('gate'), '4');
   assert.equal(gu.searchParams.get('rot'), '90');
   assert.equal(gu.searchParams.get('screen'), null, 'the code of a TV in the list stays with that TV');
   assert.equal(new URL(g.bar()).searchParams.get('langs'), null, 'the address of the page itself is not held to them');
-  const f = new URL(copy({ href: 'https://yqm.orionconnected.com/fids?mode=live', host: 'YQM', page: 'fids', langs: ['fr', 'en'], view: 'arr' }).copy());
+  const f = new URL(copy({ href: 'https://yqm.orionconnected.com/fids?mode=live', host: 'YQM', page: 'fids', langs: ['fr', 'en'], saved: 'fr,en', view: 'arr' }).copy());
   assert.equal(f.searchParams.get('mode'), 'arr');
-  assert.equal(f.searchParams.get('langs'), 'fr,en');
-  assert.equal(new URL(copy({ href: 'https://yqm.orionconnected.com/fids?mode=live', host: 'YQM', page: 'fids', langs: ['en', 'fr'] }).copy()).searchParams.get('mode'), 'live', 'both taking turns: the mode stays as it was');
+  assert.equal(f.searchParams.get('langs'), 'fr,en', 'languages picked in this browser');
+  const plain = new URL(copy({ href: 'https://yqm.orionconnected.com/fids?mode=live', host: 'YQM', page: 'fids', langs: ['en', 'fr'] }).copy());
+  assert.equal(plain.searchParams.get('mode'), 'live', 'both taking turns: the mode stays as it was');
+  assert.equal(plain.searchParams.get('langs'), null, 'the languages of the airport: left out, so the kiosk follows the airport');
+  const typed = new URL(copy({ href: 'https://yqm.orionconnected.com/fids?lang=fr', host: 'YQM', page: 'fids', langs: ['fr', 'en'] }).copy());
+  assert.equal(typed.searchParams.get('langs'), 'fr,en', 'languages the address names');
+  assert.equal(typed.searchParams.get('lang'), null, 'in one spelling');
   const b = new URL(copy({ href: 'https://yqm.orionconnected.com/bids?carousel=1', host: 'YQM', page: 'bids', langs: ['en', 'fr'], type: 'baggage', sub: '3', turned: 'up' }).copy());
   assert.equal(b.searchParams.get('belt'), '3');
   assert.equal(b.searchParams.get('carousel'), null);
   assert.equal(b.searchParams.get('orient'), 'portrait');
+  assert.equal(b.searchParams.get('langs'), null, 'no languages were chosen for it');
   assert.match(lift(MENU, 'menuCopyScreenUrl'), /var url = _menuCopyAddress\(\)\.toString\(\);/);
 });
 
@@ -764,8 +833,11 @@ test('Screens list: a gate TV\'s choices open under its line, and Save sends the
   assert.ok(!ui.has('view-GATE44-0'), 'a gate TV has no departures or arrivals choice');
   assert.ok(!ui.has('belt-GATE44'), 'nor a belt');
   assert.ok(!ui.has('save-choices-GATE44'), 'nothing to save before a pick');
-  assert.ok(ui.$('langs-second-GATE44').disabled === false);
+  assert.ok(ui.$('langs-second-GATE44').disabled, 'no second language before a main one: a pick there would do nothing');
+  assert.match(ui.text('choices-area-GATE44'), /For this TV only\. It takes them within 2 minutes\./);
+  assert.doesNotMatch(ui.text('choices-area-GATE44'), /about a minute/, 'one waiting time in the area, the same as the save line');
   ui.pick('langs-main-GATE44', 'de');
+  assert.ok(ui.$('langs-second-GATE44').disabled === false, 'a main language opens the second list');
   ui.pick('langs-second-GATE44', 'en');
   ui.choose('turned-GATE44-2');
   ui.tick('block-map-GATE44', false);
@@ -799,6 +871,7 @@ test('Screens list: a departures TV shows arrivals only, a baggage TV one belt; 
   // the baggage TV: a belt that is not one is refused here
   ui.click('choices-BAGS22');
   assert.ok(!ui.has('block-map-BAGS22') && !ui.has('view-BAGS22-0'));
+  assert.match(ui.text('choices-area-BAGS22'), /Like 2, 4A or 1-4\. Left empty, the TV keeps a belt its address names, or picks one by itself\./);
   ui.type('belt-BAGS22', 'belt three');
   const before = ui.writes().length;
   ui.click('save-choices-BAGS22');

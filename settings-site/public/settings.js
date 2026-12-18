@@ -1797,7 +1797,8 @@
   // Beside what it shows, one TV can speak its own languages, show only
   // departures or only arrivals, be turned, leave a gate screen block out, or
   // show one belt. Saved on its line in the list; the TV takes them within
-  // about a minute (its own check every 30 seconds), and an address typed with
+  // 2 minutes (the saved line can take about a minute to reach it, and the TV
+  // checks every 30 seconds), and an address typed with
   // ?langs=, ?mode= or ?rot= still decides on that page.
   /** The choices a screen has, as the page works with them. */
   function screenChoices(raw, board) {
@@ -1845,8 +1846,8 @@
     var c = draft.choices;
     var changed = !sameThing(choicesBody(c, s.board), choicesBody(s.choices, s.board)) || (s.board === 'bids' && tidy(draft.belt).toUpperCase() !== s.belt);
     var keep = function () { state.screenDrafts[code] = draft; draw(); };
-    var langList = function (id, label, value, options, pick) {
-      var box = el('select', { id: id, class: 'field', disabled: !may, 'aria-label': label + ' of ' + s.name, on: { change: function (e) { pick(e.target.value); } } },
+    var langList = function (id, label, value, options, pick, off) {
+      var box = el('select', { id: id, class: 'field', disabled: !may || !!off, 'aria-label': label + ' of ' + s.name, on: { change: function (e) { pick(e.target.value); } } },
         options.map(function (o) { return el('option', { value: o.value }, o.label); }));
       box.value = value;
       return el('div', { class: 'ask' }, el('label', { for: id }, label), box);
@@ -1854,7 +1855,7 @@
     var main = c.langs[0] || '', second = c.langs[1] || '';
     var kids = [
       el('h3', {}, 'Choices of ' + s.name),
-      may ? el('p', { class: 'hint' }, 'For this TV only. It takes them within about a minute.') :
+      may ? el('p', { class: 'hint' }, 'For this TV only. It takes them within 2 minutes.') :
         el('p', { class: 'notice' }, 'You can look here, but not change them: only ' + managerOf(s.airport) + ' can.'),
       el('div', { class: 'pair' },
         langList('langs-main-' + code, 'Main language', main, [{ value: '', label: 'As the airport' }].concat(SCREEN_LANGS), function (v) {
@@ -1863,7 +1864,7 @@
         langList('langs-second-' + code, 'Second language', second, [{ value: '', label: 'None' }].concat(SCREEN_LANGS.filter(function (l) { return l.value !== main; })), function (v) {
           if (!main) return;
           c.langs = v ? [main, v] : [main]; keep();
-        })),
+        }, !main)),
       main ? null : el('p', { class: 'hint' }, 'With no main language picked, the TV speaks the languages of the airport.'),
       s.board === 'fids' ? el('div', { class: 'ask' }, el('span', { class: 'over' }, 'What it shows'),
         choice({ id: 'view-' + code, label: 'What ' + s.name + ' shows', options: SCREEN_VIEWS, value: c.view, disabled: !may, pick: function (v) { c.view = v; keep(); } })) : null,
@@ -1879,7 +1880,7 @@
       s.board === 'bids' ? el('div', { class: 'ask' }, el('label', { for: 'belt-' + code }, 'Belt'),
         el('input', { type: 'text', id: 'belt-' + code, class: 'field short', value: draft.belt, maxlength: '7', autocomplete: 'off', spellcheck: 'false', disabled: !may,
           on: { input: function (e) { draft.belt = e.target.value; state.screenDrafts[code] = draft; if (changed !== (tidy(draft.belt).toUpperCase() !== s.belt)) draw(); } } }),
-        el('p', { class: 'hint' }, 'Like 2, 4A or 1-4. Left empty, the TV picks a belt by itself.')) : null,
+        el('p', { class: 'hint' }, 'Like 2, 4A or 1-4. Left empty, the TV keeps a belt its address names, or picks one by itself.')) : null,
       line('choices-' + code),
       may && changed ? el('div', { class: 'actions' },
         button('Undo', { id: 'undo-choices-' + code, on: { click: function () { delete state.screenDrafts[code]; say('choices-' + code, '', ''); draw(); } } }),

@@ -1140,8 +1140,12 @@ function _fidsScreenDrift(doc, id) {
   var sameBoard = (here === want);
   var sameAp = String(p.get('ap') || '').toUpperCase() === String(doc.airport).toUpperCase();
   var sameGate = String(p.get('gate') || '').toUpperCase() === String(doc.gate || '').toUpperCase();
-  // v24231 - and the belt of a baggage screen, set on its line in the list
-  var sameBelt = String(p.get('belt') || '').toUpperCase() === String(doc.belt || '').toUpperCase();
+  // v24231 - the belt of a baggage screen, when its line in the list names one.
+  // A line with no belt leaves the belt in the address alone: before the list
+  // had a belt, an address with one was the only lasting way to hold a belt,
+  // and a gate board is never given one by the list.
+  var sameBelt = doc.board !== 'bids' || !doc.belt
+    || String(p.get('belt') || '').toUpperCase() === String(doc.belt).toUpperCase();
   if (sameBoard && sameAp && sameGate && sameBelt) return '';
   var u = '/' + _fidsScreenBoardPage(doc.board) + '?ap=' + encodeURIComponent(doc.airport)
         + '&screen=' + encodeURIComponent(id);
@@ -1183,6 +1187,17 @@ function _fidsScreenChoicesTake(doc) {
     try { console.info('[SCREEN] this TV has new choices - starting again with them'); } catch (eI) {}
     window.location.reload();
     return true;
+  } catch (e) { return false; }
+}
+
+// Before a move to another board, gate or belt: the choices sent with the
+// move are kept first, so the next page starts with them rather than with
+// the old ones and a second start a few seconds in.
+function _fidsScreenChoicesKeep(doc) {
+  try {
+    var C = window.fidsScreenChoices;
+    if (!C || !doc || !doc.claimed || !C.id()) return false;
+    return C.keep((doc.choices && typeof doc.choices === 'object') ? doc.choices : {});
   } catch (e) { return false; }
 }
 
@@ -1276,7 +1291,12 @@ function _fidsScreenFollow() {
         return;
       }
       var to = _fidsScreenDrift(doc, id);
-      if (to) { window.location.replace(to); return; }
+      if (to) {
+        // v24231 - the choices go with it, so the new page starts with them
+        _fidsScreenChoicesKeep(doc);
+        window.location.replace(to);
+        return;
+      }
       _fidsScreenChoicesTake(doc);                           // v24231
     })
     .catch(function () {});                                  // offline: stay on the board
