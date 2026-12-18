@@ -893,6 +893,33 @@ function dayNightOf(v) {
   return { value: { enabled: v.enabled, day, night, dayStart: v.dayStart, nightStart: v.nightStart } };
 }
 __name(dayNightOf, "dayNightOf");
+// v24242 — THE BOARD LANGUAGES OF THE WHOLE AIRPORT (langs), chosen on the
+// settings page: one or two of the nine board languages, each once, the
+// first the main one. Every board of the airport reads them (resolveLangs in
+// board-strings.js, the configured layer), under the languages a board's
+// address names and a TV's own languages (its line in the Screens list). The
+// lists are the ones of a TV's own languages below (SCREEN_LANGS,
+// SCREEN_FR_FIRST): at a Québec airport French is one of the two and is kept
+// first, as its boards show it. null or [] removes them: the boards go back
+// to the usual languages of the airport. Before v24242 anything was kept.
+// The list as kept, or a reason it is refused ({ error }).
+function airportLangsOf(v, code) {
+  if (v === null || (Array.isArray(v) && v.length === 0)) return { value: null };
+  if (!Array.isArray(v) || v.length > 2) return { error: "langs must be a list of one or two languages, or null for the usual ones" };
+  const out = [];
+  for (const l of v) {
+    if (typeof l !== "string" || SCREEN_LANGS.indexOf(l) === -1) return { error: "langs can only be en, fr, es, de, it, pt, ja, zh or ar" };
+    if (out.indexOf(l) !== -1) return { error: "langs has the same language twice" };
+    out.push(l);
+  }
+  if (SCREEN_FR_FIRST.has(code)) {
+    const fr = out.indexOf("fr");
+    if (fr === -1) return { error: "The boards of a Québec airport keep French: pick French as one of the two languages" };
+    if (fr > 0) { out.splice(fr, 1); out.unshift("fr"); }
+  }
+  return { value: out };
+}
+__name(airportLangsOf, "airportLangsOf");
 async function handlePutAirport(request, env, payload, origin, code) {
   const norm = normIata(code);
   // v24227 — an Admin, or a Manager of this airport (canChangeAirport)
@@ -917,6 +944,13 @@ async function handlePutAirport(request, env, payload, origin, code) {
       const dn = dayNightOf(body.dayNight);
       if (dn.error) return jsonResponse({ error: dn.error }, 400, origin);
       body.dayNight = dn.value;
+    }
+    // v24242 — the board languages: one or two known ones, French kept at a
+    // Québec airport; null or [] removes them
+    if (body.langs !== undefined) {
+      const l = airportLangsOf(body.langs, norm);
+      if (l.error) return jsonResponse({ error: l.error }, 400, origin);
+      body.langs = l.value;
     }
   }
   const existing = await env.FIDS_USERS.get(`airport:${norm}`);
@@ -971,7 +1005,7 @@ async function handlePutAirport(request, env, payload, origin, code) {
                       // cloud has not seen yet contributes them instead of
                       // losing them.
     "font",           // v24236 — an approved key only (checked above)
-    "langs",
+    "langs",          // v24242 — one or two board languages (checked above); null removes them
     "logoPosition",
     "logoSize",
     "displayMode",    // auto | light | dark
@@ -988,6 +1022,7 @@ async function handlePutAirport(request, env, payload, origin, code) {
   ];
   for (const f of fields) { if (body[f] !== undefined) cfg[f] = body[f]; }
   if (cfg.dayNight === null) delete cfg.dayNight;
+  if (cfg.langs === null) delete cfg.langs;
   // v24035 — only a look the boards know is stored
   // vNEXT — 'classic' is its own value now that Day & night is the default
   if (cfg.wxIcons !== undefined && !["", "classic", "daynight", "colour", "solid"].includes(cfg.wxIcons)) delete cfg.wxIcons;
@@ -1912,7 +1947,8 @@ const SCREEN_CHOICE_KEYS = ["langs", "view", "turned", "blocks"];
 // The airports of Québec, where the boards put French first (FR_FIRST in
 // board-strings.js; tests/screen-own-choices.test.js keeps the two equal).
 // A TV there keeps French among its languages: the law and the boards both
-// want French on every public screen there (v24231).
+// want French on every public screen there (v24231). So do the board
+// languages of the whole airport (airportLangsOf, v24242).
 const SCREEN_FR_FIRST = new Set([
   "YUL", "YQB", "YHU", "YRJ", "YMX", "YMY", "YBG", "YVO", "YZV", "YUY", "YGP", "YGL",
   "YGW", "YKQ", "YPX", "YVP", "YHR", "YNA", "YBC", "YTF", "AKV", "YIK", "YZG", "YQC",

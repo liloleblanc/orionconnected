@@ -271,6 +271,10 @@ test('every Look control sends its own field and no other', async () => {
   await one('floor-1', 'floor', { floor: 'classic' });
   await one('row-colours-1', 'colours', { rowPalette: 'airport' });
   await one('row-colours-0', 'colours', { rowPalette: '' });
+  // v24242 — the board languages, the two picks as one field
+  await one('', 'langs', { langs: ['de', 'en'] }, () => {
+    for (const [id, v] of [['langs-main', 'de'], ['langs-second', 'en']]) { const f = ui.$(id); f.value = v; send(f, 'change'); }
+  });
   // Own colours: the look and its colours together, and the two parts no board
   // draws go back as they were stored.
   await one('', 'colours', { theme: 'custom', customColors: { ...COLOURS, rowOdd: '#123456' } }, () => {
@@ -1334,6 +1338,175 @@ test('the night look and the messages follow who can do what: a Manager of the a
   // a User sees them and changes nothing
   const user = await open({ who: 'lobby' });
   for (const n of walk(user.$('main'))) if (n instanceof Element && n.tagName === 'input' && /^(tick-msg|night-on)-/.test(n.id)) assert.equal(n.disabled, true, n.id);
+});
+
+// ═══ v24242: THE BOARD LANGUAGES OF THE WHOLE AIRPORT ═════════════════════
+// One or two of the nine board languages, the first the main one, each shown
+// by its own name; or none, and the boards show the usual ones of the
+// airport. A TV with its own languages, and an address that names some, keep
+// theirs (tests/airport-board-languages.test.js runs the boards).
+
+/** The options of a list on the page: [value, words, lang]. */
+const optionsOf = (ui, id) => [...walk(ui.$(id))].filter((n) => n instanceof Element && n.tagName === 'option').map((n) => [n.value, n.textContent, n.getAttribute('lang')]);
+const pickFrom = (ui, id, v) => { const f = ui.$(id); assert.ok(!f.disabled, '#' + id + ' is switched off'); f.value = v; send(f, 'change'); };
+const OWN_NAMES = [['en', 'English'], ['fr', 'Français'], ['es', 'Español'], ['de', 'Deutsch'], ['it', 'Italiano'], ['pt', 'Português'], ['ja', '日本語'], ['zh', '中文'], ['ar', 'العربية']];
+
+test('Board languages: one or two, each by its own name, saved as one field; the usual ones again with nothing picked', async () => {
+  const ui = await open();
+  assert.ok(ui.has('card-langs'));
+  const card = () => ui.text('card-langs');
+  assert.match(card(), /^Board languagesChanges: departures and arrivals, gate screens and baggage\./);
+  assert.match(card(), /The boards show English, then Français\./);
+  assert.match(card(), /None picked: these are the usual languages of Moncton \(YQM\)\./);
+  assert.match(card(), /A TV with its own languages \(its Choices in the Screens list\) keeps them, and the address of a board can still set them\./);
+  assert.doesNotMatch(card(), /Québec/, 'Moncton is not in Québec');
+  assert.deepEqual(optionsOf(ui, 'langs-main'), [['', 'The usual ones', null], ...OWN_NAMES.map(([v, w]) => [v, w, v])]);
+  const arabic = [...walk(ui.$('langs-main'))].find((n) => n instanceof Element && n.value === 'ar');
+  assert.equal(arabic.getAttribute('dir'), 'rtl', 'Arabic is written right to left');
+  assert.ok(!ui.has('langs-second'), 'a second language waits for a main one: no list that does nothing');
+  // French, then English: nothing goes before Save
+  pickFrom(ui, 'langs-main', 'fr');
+  assert.deepEqual(optionsOf(ui, 'langs-second').map((o) => o[0]), ['', 'en', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'], 'never the main one twice');
+  pickFrom(ui, 'langs-second', 'en');
+  assert.match(card(), /The boards show Français, then English\./);
+  const link = [...walk(ui.$('main'))].find((n) => n instanceof Element && n.tagName === 'a' && /Open the departures board/.test(n.textContent));
+  assert.equal(link.getAttribute('href'), 'https://fids.orionconnected.com/fids?ap=YQM&langs=fr,en', 'the board in the picked languages, named in its address');
+  await ui.settled();
+  assert.deepEqual(ui.api.writes(), [], 'nothing is sent before Save');
+  ui.click('save-langs');
+  assert.equal(await ui.line('langs', /^Saved/), 'Saved for the boards at Moncton (YQM). Screens change within 2 minutes.');
+  assert.deepEqual(ui.api.writes().map((w) => [w.method, w.path, w.body]), [['PUT', '/api/airport-config/YQM', { langs: ['fr', 'en'] }]]);
+  let kept = ui.api.kept('airport:YQM');
+  assert.deepEqual(kept.langs, ['fr', 'en']);
+  assert.equal(kept.tickerMessage, 'stays', 'everything else the airport has is untouched');
+  assert.equal(kept.logoSize, 'small');
+  assert.ok(!ui.has('save-langs'), 'nothing is left to save');
+  assert.doesNotMatch(card(), /None picked/);
+  // one only
+  pickFrom(ui, 'langs-second', '');
+  assert.match(card(), /The boards show Français only\./);
+  ui.click('save-langs');
+  await ui.until(() => ui.api.writes().length === 2 && /^Saved/.test(ui.text('line-langs')), 'the second save');
+  assert.deepEqual(ui.api.writes()[1].body, { langs: ['fr'] });
+  assert.deepEqual(ui.api.kept('airport:YQM').langs, ['fr']);
+  // a main language that was the second: the second goes
+  pickFrom(ui, 'langs-second', 'ja');
+  pickFrom(ui, 'langs-main', 'ja');
+  assert.match(card(), /The boards show 日本語 only\./);
+  // back to the usual ones: null, and the server keeps no languages
+  pickFrom(ui, 'langs-main', '');
+  assert.match(card(), /The boards show English, then Français\./);
+  ui.click('save-langs');
+  await ui.until(() => ui.api.writes().length === 3 && /^Saved/.test(ui.text('line-langs')), 'the third save');
+  assert.deepEqual(ui.api.writes()[2].body, { langs: null });
+  kept = ui.api.kept('airport:YQM');
+  assert.ok(!('langs' in kept), 'none kept: the boards show the usual ones');
+  assert.equal(kept.tickerMessage, 'stays');
+  assert.match(card(), /None picked: these are the usual languages of Moncton \(YQM\)\./);
+});
+
+test('Board languages: a refusal says why and keeps the pick; the server takes nothing else', async () => {
+  const ui = await open();
+  ui.api.breaks((m) => (m === 'PUT' ? { status: 400, error: 'langs can only be en, fr, es, de, it, pt, ja, zh or ar' } : null));
+  pickFrom(ui, 'langs-main', 'es');
+  ui.click('save-langs');
+  assert.equal(await ui.line('langs', /^Not saved/), 'Not saved: the server refused it (langs can only be en, fr, es, de, it, pt, ja, zh or ar).');
+  assert.ok(ui.has('save-langs'), 'the pick is kept, with Save to try again');
+  assert.equal(ui.api.kept('airport:YQM').langs, undefined);
+  ui.api.breaks(null);
+  // sent straight at the server: anything but one or two known languages, each once
+  const token = JSON.parse(ui.store.get('settings_session')).token;
+  const put = async (body, code = 'YQM') => {
+    const a = await ui.api.fetch(ui.page.addresses.API + '/api/airport-config/' + code, { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return [a.status, (await a.json()).error];
+  };
+  for (const [body, why] of [
+    [{ langs: 'en' }, /^langs must be a list of one or two languages/],
+    [{ langs: ['en', 'fr', 'es'] }, /^langs must be a list of one or two languages/],
+    [{ langs: ['xx'] }, /^langs can only be en, fr, es, de, it, pt, ja, zh or ar$/],
+    [{ langs: ['EN'] }, /^langs can only be/],
+    [{ langs: [{ en: 1 }] }, /^langs can only be/],
+    [{ langs: ['en', 'en'] }, /^langs has the same language twice$/],
+    [{ langs: { 0: 'en' } }, /^langs must be a list/]]) {
+    const [status, error] = await put(body);
+    assert.equal(status, 400, JSON.stringify(body));
+    assert.match(error, why, JSON.stringify(body));
+  }
+  assert.equal(ui.api.kept('airport:YQM').langs, undefined, 'nothing refused was kept');
+  assert.equal(ui.api.kept('airport:YQM').tickerMessage, 'stays');
+  // and [] is none, as null is
+  assert.deepEqual(await put({ langs: ['it'] }), [200, undefined]);
+  assert.deepEqual(await put({ langs: [] }), [200, undefined]);
+  assert.equal(ui.api.kept('airport:YQM').langs, undefined);
+});
+
+test('Board languages in Québec: French is the main language, said on the card and kept by the server', async () => {
+  const ui = await open();
+  send(ui.$('airport'), 'click'); ui.type('airport', 'yul'); ui.key('Enter', ui.$('airport'));
+  await ui.until(() => ui.has('card-langs') && /Montréal-Trudeau/.test(ui.text('card-langs')), 'the look of Montréal-Trudeau');
+  const card = () => ui.text('card-langs');
+  assert.match(card(), /Montréal-Trudeau \(YUL\) is in Québec: French is always one of the two languages, and comes first\./);
+  assert.match(card(), /The boards show Français, then English\./, 'the usual ones there');
+  assert.deepEqual(optionsOf(ui, 'langs-main'), [['', 'The usual ones', null], ['fr', 'Français', 'fr']], 'French or the usual ones, nothing else first');
+  pickFrom(ui, 'langs-main', 'fr');
+  pickFrom(ui, 'langs-second', 'es');
+  assert.match(card(), /The boards show Français, then Español\./);
+  ui.click('save-langs');
+  assert.equal(await ui.line('langs', /^Saved/), 'Saved for the boards at Montréal-Trudeau (YUL). Screens change within 2 minutes.');
+  assert.deepEqual(ui.api.writes().map((w) => [w.path, w.body]), [['/api/airport-config/YUL', { langs: ['fr', 'es'] }]]);
+  assert.deepEqual(ui.api.kept('airport:YUL').langs, ['fr', 'es']);
+  // the server: French one of the two, and first
+  const token = JSON.parse(ui.store.get('settings_session')).token;
+  const put = async (body) => {
+    const a = await ui.api.fetch(ui.page.addresses.API + '/api/airport-config/YUL', { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return [a.status, (await a.json())];
+  };
+  for (const langs of [['en'], ['en', 'es'], ['de', 'ar']]) {
+    const [status, answer] = await put({ langs });
+    assert.equal(status, 400, langs.join(','));
+    assert.equal(answer.error, 'The boards of a Québec airport keep French: pick French as one of the two languages');
+  }
+  assert.deepEqual(ui.api.kept('airport:YUL').langs, ['fr', 'es'], 'nothing refused was kept');
+  const [ok, answer] = await put({ langs: ['en', 'fr'] });
+  assert.equal(ok, 200);
+  assert.deepEqual(answer.config.langs, ['fr', 'en'], 'kept French first, as the boards show it');
+  assert.deepEqual(ui.api.kept('airport:YUL').langs, ['fr', 'en']);
+  // the page's own check, for a pick it would never offer
+  assert.equal(ui.page.words.langsProblem(['en', 'fr'], 'YUL'), 'At a Québec airport French is one of the two languages, and comes first.');
+  assert.equal(ui.page.words.langsProblem(['en', 'es'], 'YQB'), 'At a Québec airport French is one of the two languages, and comes first.');
+  assert.equal(ui.page.words.langsProblem(['fr', 'en'], 'YUL'), '');
+  assert.equal(ui.page.words.langsProblem(['en', 'es'], 'YQM'), '');
+  // what the boards read is what the page shows: French first there, as stored or not
+  assert.deepEqual(ui.page.words.langsOf(['en', 'fr'], 'YUL'), ['fr', 'en']);
+  assert.deepEqual(ui.page.words.langsOf(['en', 'fr'], 'YQM'), ['en', 'fr']);
+  assert.deepEqual(ui.page.words.langsOf(['de', 'xx', 'de', 'en', 'fr'], 'YQM'), ['de', 'en']);
+});
+
+test('Board languages follow who can do what: a Manager of the airport yes, of another airport no, a User looks', async () => {
+  const mine = await open({ who: 'yqm.manager', more: MANAGERS });
+  pickFrom(mine, 'langs-main', 'en'); pickFrom(mine, 'langs-second', 'es');
+  mine.click('save-langs');
+  await mine.line('langs', /^Saved/);
+  assert.deepEqual(mine.api.kept('airport:YQM').langs, ['en', 'es']);
+  assert.equal(mine.api.kept('airport:YQM').updatedBy, 'yqm.manager');
+  const other = await open({ who: 'yhz.manager', more: MANAGERS });
+  assert.equal(other.$('langs-main').disabled, true);
+  assert.ok(!other.has('save-langs'));
+  const token = JSON.parse(other.store.get('settings_session')).token;
+  const answer = await other.api.fetch(other.page.addresses.API + '/api/airport-config/YQM', { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ langs: ['de'] }) });
+  assert.equal(answer.status, 403);
+  assert.equal(other.api.kept('airport:YQM').langs, undefined, 'refused: nothing kept');
+  // and at their own airport they can
+  send(other.$('airport'), 'click'); other.type('airport', 'yhz'); other.key('Enter', other.$('airport'));
+  await other.until(() => other.has('langs-main') && !other.$('langs-main').disabled, 'the look of Halifax, changeable');
+  pickFrom(other, 'langs-main', 'fr');
+  other.click('save-langs');
+  await other.line('langs', /^Saved/);
+  assert.deepEqual(other.api.kept('airport:YHZ').langs, ['fr']);
+  const user = await open({ who: 'lobby' });
+  assert.equal(user.$('langs-main').disabled, true);
+  assert.ok(!user.has('save-langs'));
+  assert.match(user.text('card-langs'), /The boards show English, then Français\./, 'a User sees what the boards show');
 });
 
 test('an Admin gives a Manager their airports on the People card', async () => {

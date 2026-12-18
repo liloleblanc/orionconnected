@@ -205,6 +205,35 @@
     { value: 'de', label: 'German' }, { value: 'it', label: 'Italian' }, { value: 'pt', label: 'Portuguese' },
     { value: 'ja', label: 'Japanese' }, { value: 'zh', label: 'Chinese' }, { value: 'ar', label: 'Arabic' }
   ];
+  // v24242 — THE BOARD LANGUAGES OF THE WHOLE AIRPORT (langs in the airport
+  // record): one or two of the nine, the first the main one. Each is shown by
+  // its own name, the one the boards give it (BoardStrings.META). The server
+  // takes these codes only (airportLangsOf, fids-proxy.js).
+  var BOARD_LANGS = [
+    { value: 'en', label: 'English' }, { value: 'fr', label: 'Français' }, { value: 'es', label: 'Español' },
+    { value: 'de', label: 'Deutsch' }, { value: 'it', label: 'Italiano' }, { value: 'pt', label: 'Português' },
+    { value: 'ja', label: '日本語' }, { value: 'zh', label: '中文' }, { value: 'ar', label: 'العربية', dir: 'rtl' }
+  ];
+  // The airports of Québec: French is one of their board languages and comes
+  // first. The same list as FR_FIRST in board-strings.js and SCREEN_FR_FIRST
+  // in the server (tests/airport-board-languages.test.js holds the three equal).
+  var QUEBEC = [
+    'YUL', 'YQB', 'YHU', 'YRJ', 'YMX', 'YMY', 'YBG', 'YVO', 'YZV', 'YUY', 'YGP',
+    'YGL', 'YGW', 'YKQ', 'YPX', 'YVP', 'YHR', 'YNA', 'YBC', 'YTF', 'AKV', 'YIK',
+    'YZG', 'YQC', 'YKG', 'XGR',
+    'SSQ', 'YAH', 'YAR', 'YAU', 'YBJ', 'YBX', 'YDO', 'YEY', 'YFE', 'YFG', 'YGR',
+    'YGV', 'YIF', 'YJN', 'YKL', 'YKU', 'YLP', 'YLQ', 'YLS', 'YME', 'YML', 'YMT',
+    'YMW', 'YNC', 'YND', 'YNM', 'YNS', 'YOI', 'YPH', 'YPJ', 'YPN', 'YRI', 'YRQ',
+    'YSC', 'YTM', 'YTQ', 'YUD', 'YVB', 'YWB', 'YWQ', 'YXK', 'YYY', 'ZBM', 'ZEM',
+    'ZGS', 'ZKG', 'ZLT', 'ZTB'
+  ];
+  // The languages of a board when its airport has none of its own
+  // (defaultLangs in board-strings.js): French then English in Québec,
+  // English then Spanish at these airports, English then French elsewhere.
+  var ENGLISH_SPANISH = [
+    'MCO', 'MIA', 'FLL', 'TPA', 'ATL', 'JFK', 'BOS', 'ORD', 'DFW', 'LAX', 'SFO', 'SEA', 'CUN', 'SJU',
+    'LPB', 'VVI', 'CBB', 'SRZ', 'UYU', 'TJA', 'SRE', 'POI', 'TDD', 'CIJ', 'RIB', 'GYA', 'BVL'
+  ];
   var SCREEN_VIEWS = [
     { value: '', label: 'Both, taking turns' },
     { value: 'dep', label: 'Departures only' },
@@ -1156,6 +1185,9 @@
       var ids = Array.isArray(cfg.tickerMessages) ? cfg.tickerMessages : [];
       return TICKER_MESSAGES.map(function (m) { return m.value; }).filter(function (id) { return ids.indexOf(id) !== -1; });
     },
+    // v24242 — the board languages, as the boards read them; [] is none of
+    // its own (the usual ones)
+    langs: function (cfg) { return langsOf(cfg.langs, state.airport); },
     // v24234 — the night look, every part of it, as the server keeps it
     dayNight: function (cfg) {
       var d = plainObject(cfg.dayNight), has = function (k) { return Object.prototype.hasOwnProperty.call(d, k); };
@@ -1223,7 +1255,7 @@
     return [top, el('div', { class: 'look' },
       el('div', { class: 'sample-side' }, sampleCard()),
       el('div', { class: 'cards' },
-        coloursCard(), nightCard(), fontCard(),
+        coloursCard(), nightCard(), fontCard(), langsCard(),
         simpleCard({ key: 'size', title: 'Row size', boards: 'departures and arrivals', field: 'logoSize', options: ROW_SIZES, hint: 'Bigger rows are easier to read from far away, and fewer flights fit.' }),
         simpleCard({ key: 'numbers', title: 'Flight numbers', boards: BAGGAGE_TOO, field: 'hideAirlinePrefix', options: FLIGHT_NUMBERS, where: 'the departures, arrivals and baggage boards' }),
         simpleCard({ key: 'airline', title: 'Airline column', boards: BAGGAGE_TOO, field: 'airlineStyle', options: AIRLINE_COLUMN, where: 'the departures, arrivals and baggage boards' }),
@@ -1301,6 +1333,80 @@
       el('p', { class: 'hint' }, 'Each message is written in all nine languages of the boards. A board shows it in its own languages, before the usual lines. Gate and baggage screens do not show these messages.'),
       saveBar('ticker', ['tickerMessages'], function () { saveLook('ticker', ['tickerMessages'], TABLE_BOARDS); })
     ], 'card-ticker');
+  }
+
+  // v24242 — THE BOARD LANGUAGES OF THE WHOLE AIRPORT: one or two, the first
+  // the main one, or none of its own (the usual ones). The boards read them
+  // under a TV's own languages and the languages an address names
+  // (resolveLangs in board-strings.js). In Québec French is one of the two
+  // and comes first, on the page, on the server and on the boards.
+  function isQuebec(code) { return QUEBEC.indexOf(code) !== -1; }
+  /** What a board shows when its airport has no languages of its own. */
+  function usualLangs(code) {
+    if (isQuebec(code)) return ['fr', 'en'];
+    return ENGLISH_SPANISH.indexOf(code) !== -1 ? ['en', 'es'] : ['en', 'fr'];
+  }
+  /** The languages kept for an airport, as its boards read them: known ones,
+   *  each once, two at most, French first in Québec. [] is none. */
+  function langsOf(raw, code) {
+    var out = [];
+    (Array.isArray(raw) ? raw : []).forEach(function (l) {
+      if (out.length < 2 && labelOf(BOARD_LANGS, l) && out.indexOf(l) === -1) out.push(l);
+    });
+    var fr = out.indexOf('fr');
+    if (isQuebec(code) && fr > 0) { out.splice(fr, 1); out.unshift('fr'); }
+    return out;
+  }
+  function langOption(l) {
+    return el('option', { value: l.value, lang: l.value, dir: l.dir }, l.label);
+  }
+  /** The names of some languages in order, each in its own language. */
+  function langNames(list) {
+    var named = function (v) {
+      var l = BOARD_LANGS.filter(function (x) { return x.value === v; })[0];
+      return el('span', { lang: v, dir: l.dir }, l.label);
+    };
+    return list.length === 1 ? [named(list[0]), ' only'] : [named(list[0]), ', then ', named(list[1])];
+  }
+  /** What is wrong with a pick of languages for an airport, or ''. */
+  function langsProblem(list, code) {
+    if (list.length > 1 && list[0] === list[1]) return 'Pick two different languages, or one.';
+    if (list.length && isQuebec(code) && list[0] !== 'fr') return 'At a Québec airport French is one of the two languages, and comes first.';
+    return '';
+  }
+  function langsCard() {
+    var code = state.airport, on = now('langs'), may = canHere(), quebec = isQuebec(code), usual = usualLangs(code);
+    var main = on[0] || '', second = on[1] || '';
+    var menu = function (id, label, value, options, off, pick) {
+      var box = el('select', { id: id, class: 'field', disabled: !may || !!off, 'aria-label': label + ' of the boards', on: { change: function (e) { pick(e.target.value); } } }, options);
+      box.value = value;
+      return el('div', { class: 'ask' }, el('label', { for: id }, label), box);
+    };
+    // in Québec the main language is French; one kept from before that is
+    // not is still shown, so the page says what the boards do
+    var mains = BOARD_LANGS.filter(function (l) { return !quebec || l.value === 'fr' || l.value === main; });
+    var shown = on.length ? on : usual;
+    return card('Board languages', 'departures and arrivals, gate screens and baggage', [
+      el('div', { class: 'pair' },
+        menu('langs-main', 'Main language', main, [el('option', { value: '' }, 'The usual ones')].concat(mains.map(langOption)), false, function (v) {
+          pickLook('langs', v ? [v].concat(second && second !== v ? [second] : []) : [], 'langs');
+        }),
+        // a second language once there is a main one (a list that does
+        // nothing is never shown)
+        main ? menu('langs-second', 'Second language', second, [el('option', { value: '' }, 'None')].concat(BOARD_LANGS.filter(function (l) { return l.value !== main; }).map(langOption)), false, function (v) {
+          pickLook('langs', v ? [main, v] : [main], 'langs');
+        }) : null),
+      el('p', { class: 'big-line' }, 'The boards show ', langNames(shown), '.'),
+      on.length ? null : el('p', { class: 'hint' }, 'None picked: these are the usual languages of ' + place(code) + '.'),
+      quebec ? el('p', { class: 'hint strong' }, place(code) + ' is in Québec: French is always one of the two languages, and comes first.') : null,
+      el('p', { class: 'hint' }, 'A TV with its own languages (its Choices in the Screens list) keeps them, and the address of a board can still set them. A board where staff picked languages in the menu on that board keeps those too.'),
+      el('p', { class: 'hint' }, 'Phones show one language: the phone\'s own, or the one its passenger picks.'),
+      saveBar('langs', ['langs'], function () {
+        var list = now('langs'), problem = langsProblem(list, code);
+        if (problem) { say('langs', 'bad', problem); return; }
+        saveLook('langs', ['langs'], 'the boards', { langs: list.length ? list : null });
+      })
+    ], 'card-langs');
   }
 
   function swatch(paint) {
@@ -1614,6 +1720,9 @@
     // (?rowpal=on or off, fids-core.js _fidsRowPalUrl).
     var logoRows = now('rowPalette') === 'airport';
     var rowsTry = 'rowPalette' in state.drafts ? '&rowpal=' + (logoRows ? 'on' : 'off') : '';
+    // v24242 — and languages picked, not saved yet: named in the address,
+    // which every board reads first (?langs=)
+    var langsTry = 'langs' in state.drafts ? '&langs=' + (now('langs').length ? now('langs') : usualLangs(state.airport)).join(',') : '';
     return el('section', { class: 'card sample', 'aria-label': 'Sample of a departures board' },
       el('div', { class: 'between' }, el('h2', {}, 'Sample'), el('span', { class: 'tag' }, unsaved() ? 'With your picks, not saved yet' : 'As it is now')),
       el('div', {
@@ -1635,7 +1744,7 @@
       f && f.notDrawn ? el('p', { class: 'hint strong' }, 'Possibility cannot be drawn on this page. The boards have it.') : null,
       f ? null : el('p', { class: 'hint strong' }, 'The font stored now is not one this page can draw.'),
       logoRows ? el('p', { class: 'hint strong' }, 'The rows in the airport logo\'s colours are not drawn here. The link below shows them on a board.') : null,
-      el('p', { class: 'hint' }, el('a', { href: BOARDS + 'fids?ap=' + state.airport + rowsTry, target: '_blank', rel: 'noopener noreferrer' }, 'Open the departures board in a new tab')));
+      el('p', { class: 'hint' }, el('a', { href: BOARDS + 'fids?ap=' + state.airport + rowsTry + langsTry, target: '_blank', rel: 'noopener noreferrer' }, 'Open the departures board in a new tab')));
   }
 
   // ── DESIGN ────────────────────────────────────────────────────────────────
@@ -2904,9 +3013,10 @@
     lists: {
       AIRPORTS: AIRPORTS, THEMES: THEMES, FONTS: FONTS, ROW_SIZES: ROW_SIZES, LOGO_SIZES: LOGO_SIZES, WEATHER_ICONS: WEATHER_ICONS, FLOORS: FLOORS, ROW_COLOURS: ROW_COLOURS, AIRLINE_COLUMN: AIRLINE_COLUMN,
       SCREEN_BOARDS: SCREEN_BOARDS, SCREEN_LANGS: SCREEN_LANGS, SCREEN_VIEWS: SCREEN_VIEWS, SCREEN_TURNS: SCREEN_TURNS, SCREEN_BLOCKS: SCREEN_BLOCKS, BELT: BELT, ROLES: ROLES, MEDIA_KINDS: MEDIA_KINDS, UPLOAD_KINDS: UPLOAD_KINDS, LIMITS: LIMITS, SCREEN_CODE: SCREEN_CODE, GATE: GATE,
-      COLOUR_KEYS: COLOUR_KEYS, COLOUR_PARTS: COLOUR_PARTS, AIRLINES: AIRLINES, AD_MODES: AD_MODES, AD_SECONDS: AD_SECONDS, TICKER_MESSAGES: TICKER_MESSAGES, DAY_NIGHT_LOOKS: DAY_NIGHT_LOOKS
+      COLOUR_KEYS: COLOUR_KEYS, COLOUR_PARTS: COLOUR_PARTS, AIRLINES: AIRLINES, AD_MODES: AD_MODES, AD_SECONDS: AD_SECONDS, TICKER_MESSAGES: TICKER_MESSAGES, DAY_NIGHT_LOOKS: DAY_NIGHT_LOOKS,
+      BOARD_LANGS: BOARD_LANGS, QUEBEC: QUEBEC, ENGLISH_SPANISH: ENGLISH_SPANISH
     },
-    words: { savedLine: savedLine, notSavedLine: notSavedLine, outcome: outcome, place: place, dockLists: dockLists, screenProblem: screenProblem, choicesProblem: choicesProblem, choicesWords: choicesWords, fileProblem: fileProblem, youtubeId: youtubeId, youtubeRef: youtubeRef, adSeconds: adSeconds, PASSWORD_REFUSED: PASSWORD_REFUSED, USER_NAME: USER_NAME, madePassword: madePassword, NOT_SENT: NOT_SENT },
+    words: { savedLine: savedLine, notSavedLine: notSavedLine, outcome: outcome, place: place, dockLists: dockLists, screenProblem: screenProblem, choicesProblem: choicesProblem, choicesWords: choicesWords, fileProblem: fileProblem, youtubeId: youtubeId, youtubeRef: youtubeRef, adSeconds: adSeconds, PASSWORD_REFUSED: PASSWORD_REFUSED, USER_NAME: USER_NAME, madePassword: madePassword, NOT_SENT: NOT_SENT, usualLangs: usualLangs, langsOf: langsOf, langsProblem: langsProblem },
     colours: { readable: readable, contrast: contrast },
     addresses: { API: API, PICTURES: PICTURES }
   };
