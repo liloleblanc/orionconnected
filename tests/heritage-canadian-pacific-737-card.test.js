@@ -23,11 +23,12 @@
 // the picture (C-GMPW, 750) belong to a Pacific Western 737-275 that never
 // wore these colours, so the caption prints neither.
 //
-// THE MARK is the 1986 Canadian Pacific mark, to be supplied as its own
-// drawing: no free copy of it exists, so nothing is downloaded, traced,
-// typeset or invented. The test of the mark below fails until the file is
-// there, as tests/heritage-card.test.js (every mark in the set is on disk)
-// does.
+// THE MARK is the 1986 Canadian Pacific Air Lines mark, supplied as its own
+// drawing (2026-12-18): no free copy of it exists, so nothing is downloaded,
+// traced, typeset or invented. Its shapes and its two colours are as supplied;
+// only its frame is the drawing itself. The card draws it on its light paper;
+// a dark-ground form of the same shapes is kept beside it (white lettering,
+// silver stripes, the red triangle as supplied, nothing behind it).
 //
 // THE DECK. The place first asked for, straight before the Canadian 737, is
 // forbidden by the rule that no two cards of one type come side by side (two
@@ -52,6 +53,14 @@ const STORE = require('../fids-current/js/board-strings.js');
 const KEY = 'canadian-pacific-737';
 const POSTER = '/aircraft/heritage/canadian-pacific-737.jpg';
 const MARK = '/logos/past/canadian-pacific/canadian-pacific-1986.svg';
+const MARK_DARK = '/logos/past/canadian-pacific/canadian-pacific-1986-dark.svg';
+// the drawing as supplied: everything after its opening <svg> tag, and the
+// shapes alone (the d of its four paths, one per line)
+const SUPPLIED_BODY_SHA256 = '83bb125610da8247dda28c5be4971af73a85c5c45e5f378c184519e39d714a4f';
+const SUPPLIED_SHAPES_SHA256 = '1339b7adedc68a81ce72d7bf309ba7a3f33eae98f50d4dbd9ff1c2a678c31490';
+const NAVY = '#1A2647', RED = '#E12916';
+const sha256 = (t) => require('node:crypto').createHash('sha256').update(t).digest('hex');
+const shapesOf = (svg) => [...svg.matchAll(/\sd="([^"]*)"/g)].map((m) => m[1]);
 const SIZE = [2272, 1524];
 const ENGLISH = 'Boeing 737-200 · 1968–1987 · 1986 livery';
 const onDisk = (u) => path.join(ROOT, 'fids-current', u.replace(/^\//, ''));
@@ -150,11 +159,10 @@ test('the card: a Boeing 737-200 of Canadian Pacific, a poster of its own propor
 
 test('the mark: the 1986 Canadian Pacific mark, supplied as its own drawing, is on disk', () => {
   // No free copy of the 1986 mark exists (the note of the card says where it was looked for), so it
-  // is supplied art. Until the file is there this test fails, and so do the check of the set in
-  // tests/heritage-card.test.js (every mark in the set is on disk) and tests/static-references.test.js
-  // (every literal local path resolves): the card waits for it.
+  // is supplied art. The check of the set in tests/heritage-card.test.js (every mark in the set is on
+  // disk) and tests/static-references.test.js (every literal local path resolves) hold it too.
   const file = onDisk(MARK);
-  assert.ok(fs.existsSync(file), MARK + ' is on disk: the 1986 Canadian Pacific mark, to be supplied as its own drawing');
+  assert.ok(fs.existsSync(file), MARK + ' is on disk: the 1986 Canadian Pacific mark, supplied as its own drawing');
   const svg = fs.readFileSync(file, 'utf8');
   assert.match(svg, /<svg\b[^>]*\b(?:viewBox="[^"]+"|width="[^"]+"[^>]*\bheight="[^"]+")/, 'an SVG with a frame of its own');
   assert.doesNotMatch(svg, /<script\b|<foreignObject\b/i, 'a drawing and nothing that runs');
@@ -163,6 +171,65 @@ test('the mark: the 1986 Canadian Pacific mark, supplied as its own drawing, is 
   // that can name the account that exported it): stripped before the file goes in, as on the 1986
   // Air Nova mark (2026-11-29)
   assert.doesNotMatch(svg, /<metadata\b|x:xmpmeta|<\?xpacket|c2pa|cai-manifests/i, 'no Illustrator metadata or content credentials: stripped before it goes in');
+  // 2026-12-18 — the drawing as supplied, byte for byte after its opening tag: the lettering and the
+  // stripes in one navy, the triangle in one red, and nothing else drawn
+  const open = /^<svg\b[^>]*>/.exec(svg);
+  assert.ok(open, 'the file starts with its <svg> tag');
+  assert.equal(sha256(svg.slice(open[0].length)), SUPPLIED_BODY_SHA256, 'the shapes and colours exactly as supplied');
+  assert.equal(sha256(shapesOf(svg).join('\n')), SUPPLIED_SHAPES_SHA256, 'the four shapes as supplied');
+  assert.deepEqual([...new Set([...svg.matchAll(/fill="([^"]*)"/g)].map((m) => m[1]))], [NAVY, RED], 'two colours: the navy and the red');
+  // the frame is the drawing (150 x 28.2, a hair round it), not the 1200 x 800 box of the supplied
+  // file: the card sizes the mark by its frame, and that box drew it at a third of its height
+  assert.doesNotMatch(open[0], /\b(?:width|height)=/, 'no box of its own: the frame decides the shape');
+  const vb = /viewBox="([^"]+)"/.exec(open[0])[1].split(/[\s,]+/).map(Number);
+  assert.ok(Math.abs(vb[2] / vb[3] - 150 / 28.157) < 0.03, 'the frame has the shape of the drawing: ' + vb.join(' '));
+  assert.ok(vb[0] <= 0 && vb[1] <= 0 && vb[0] + vb[2] >= 150.0004 && vb[1] + vb[3] >= 28.157, 'and holds all of it');
+  assert.ok(vb[0] > -0.5 && vb[1] > -0.5 && vb[2] < 151 && vb[3] < 29, 'with no margin to speak of');
+});
+
+test('the mark on a dark ground: the same shapes, white lettering, silver stripes, the red triangle as supplied, never a light box', () => {
+  // WHITE LETTERING, NEVER A WHITE BOX. The card draws the mark on its light paper, as every past
+  // mark is drawn; for a dark ground the navy would vanish, so a form of the same shapes is kept
+  // beside it: the lettering white, the five stripes silver as on the navy fin of the aeroplane, the
+  // triangle in the red supplied, and nothing behind any of it.
+  const light = fs.readFileSync(onDisk(MARK), 'utf8');
+  const file = onDisk(MARK_DARK);
+  assert.ok(fs.existsSync(file), MARK_DARK + ' is on disk');
+  const svg = fs.readFileSync(file, 'utf8');
+  assert.doesNotMatch(svg, /<script\b|<foreignObject\b|<image\b|<metadata\b|x:xmpmeta|c2pa|cai-manifests/i, 'shapes only, no metadata');
+  assert.equal(/viewBox="([^"]+)"/.exec(svg)[1], /viewBox="([^"]+)"/.exec(light)[1], 'the frame of the mark it is made from');
+  assert.equal(sha256(shapesOf(svg).join('\n')), SUPPLIED_SHAPES_SHA256, 'the four shapes as supplied, byte for byte');
+  // the red triangle: the supplied path, in the supplied red
+  const red = [...svg.matchAll(/<path\b[^>]*\bfill="([^"]*)"[^>]*>/g)];
+  assert.equal(red.length, 1, 'one shape with a colour of its own');
+  assert.equal(red[0][1], RED, 'the triangle keeps its red');
+  assert.equal(shapesOf(red[0][0])[0], shapesOf(light)[3], 'and is the supplied triangle');
+  // the navy shapes drawn twice through two windows: the lettering white, the fin mark silver
+  const uses = [...svg.matchAll(/<use\b[^>]*>/g)].map((m) => m[0]);
+  assert.equal(uses.length, 2, 'the navy shapes, drawn as lettering and as fin mark');
+  const fillOf = (t) => /\bfill="([^"]*)"/.exec(t)[1].toUpperCase();
+  const clipOf = (t) => /clip-path="url\(#([^)]+)\)"/.exec(t)[1];
+  const words = uses.find((u) => fillOf(u) === '#FFFFFF');
+  const fin = uses.find((u) => fillOf(u) !== '#FFFFFF');
+  assert.ok(words && fin, 'one white, one not');
+  const [fr, fg, fb] = fillOf(fin).match(/[0-9A-F]{2}/g).map((h) => parseInt(h, 16));
+  assert.ok(Math.min(fr, fg, fb) >= 0xA8 && Math.max(fr, fg, fb) - Math.min(fr, fg, fb) <= 0x18, 'the stripes a light, near-neutral silver: ' + fillOf(fin));
+  const rectOf = (id) => {
+    const c = new RegExp('<clipPath id="' + id + '">\\s*<rect ([^>]*)/>\\s*</clipPath>').exec(svg);
+    assert.ok(c, 'window ' + id + ' is one rectangle');
+    return Object.fromEntries([...c[1].matchAll(/(\w+)="([^"]*)"/g)].map((m) => [m[1], Number(m[2])]));
+  };
+  const w = rectOf(clipOf(words)), f = rectOf(clipOf(fin));
+  // every letter of the wordmark ends by x 101.9 and every stripe starts at x 106.3 or later (the
+  // supplied drawing): the two windows meet in that gap
+  assert.ok(w.x + w.width > 101.9 && w.x + w.width < 106.3, 'the lettering window ends in the gap before the stripes');
+  assert.equal(f.x, w.x + w.width, 'the fin window starts where it ends');
+  assert.ok(w.x < 0 && w.y < 0 && f.y < 0 && w.y + w.height > 28.2 && f.y + f.height > 28.2 && f.x + f.width > 150.0004, 'together they hold the whole drawing');
+  // never a light box: a rectangle exists only as the edge of a window, nothing fills the ground
+  const rects = (svg.match(/<rect\b/g) || []).length;
+  const clipRects = [...svg.matchAll(/<clipPath\b[^>]*>([\s\S]*?)<\/clipPath>/g)].reduce((n, m) => n + (m[1].match(/<rect\b/g) || []).length, 0);
+  assert.equal(rects, clipRects, 'no rectangle is drawn: each one is a clip window');
+  assert.doesNotMatch(svg, /<(?:circle|ellipse|polygon|line|polyline)\b|style=|background|<svg\b[^>]*\bfill=/i, 'nothing else drawn and no ground set');
 });
 
 test('the note keeps to the checked facts, and says why the caption prints no registration and no fleet number', () => {
@@ -184,9 +251,12 @@ test('the note keeps to the checked facts, and says why the caption prints no re
   assert.match(note, /So the caption prints neither the registration nor the fleet number/, 'what follows from it');
   assert.match(note, /A documented pairing in this livery is C-GCPN, fleet 709, a 737-217 Advanced, photographed in the full scheme taxiing at Los Angeles on 12 October 1986/, 'and a documented pairing');
   // the mark
-  assert.match(note, /THE MARK is the 1986 mark of Canadian Pacific, to be supplied as its own drawing at \/logos\/past\/canadian-pacific\/canadian-pacific-1986\.svg/, 'the mark to be supplied');
-  assert.match(note, /No free copy of the mark exists/, 'and why');
-  assert.match(note, /So nothing is downloaded, traced, typeset, recoloured or invented for it/, 'and what is not done');
+  assert.match(note, /THE MARK is the 1986 mark of Canadian Pacific Air Lines, supplied as its own drawing on 2026-12-18 \(taken from a collection of logos\) and filed at \/logos\/past\/canadian-pacific\/canadian-pacific-1986\.svg/, 'the mark, supplied');
+  assert.match(note, /Its shapes and its two colours are as supplied, and it carried no metadata\. Only its frame changed/, 'as supplied, but for its frame');
+  assert.match(note, /No free copy of the mark exists/, 'and why it had to be supplied');
+  assert.match(note, /So nothing is downloaded, traced, typeset, recoloured or invented for it here/, 'and what is not done');
+  assert.match(note, /It is drawn on the paper of the card, a light ground, as every past mark is: its navy lettering would vanish on a dark one/, 'its ground');
+  assert.match(note, /canadian-pacific-1986-dark\.svg: the lettering white, the stripes silver as on the navy fin of the aeroplane, the triangle red as supplied, and nothing behind them\. Nothing draws that one today/, 'and the dark-ground form');
   // the picture
   assert.match(note, /made into a JPEG of 2272 x 1524, the width most card pictures share, at quality 85 \(Pillow, LANCZOS\): 329,656 bytes, JFIF only, no metadata/, 'the picture as made');
   assert.match(note, /THE SHAPE, measured roughly on the JPEG by the house method[\s\S]*It is left as supplied: the picture is a whole scene/, 'the shape is measured and recorded, and left as supplied');

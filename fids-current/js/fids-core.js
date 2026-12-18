@@ -43064,7 +43064,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24233';
+var FIDS_BUILD_TAG = 'v24243';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -74806,19 +74806,32 @@ var HERITAGE_MARKS = [
     // of Canadian Airlines, which came into the family of Air Canada), so Air
     // Canada pages only; airports *CA, as the Canadian 737.
     //
-    // THE MARK is the 1986 mark of Canadian Pacific, to be supplied as its own
-    // drawing at /logos/past/canadian-pacific/canadian-pacific-1986.svg. The
-    // file is not in the tree yet, and the test of this card fails until it
-    // is. No free copy of the mark exists: Wikimedia Commons holds no file of
-    // it, neither the serif wordmark nor the striped fin mark; the only copy
-    // found is a non-free upload on the English Wikipedia, 152 x 31 and
-    // converted from a raster (File:Canadian_Pacific_Air_Lines.svg), whose
-    // fair-use rationale covers only the infobox of its own article; and the
-    // free drawings of the multimark on Commons are the 1968 group mark of
-    // Canadian Pacific in the colours of CP Rail, the mark CP Air carried
-    // until January 1986, not this one. So nothing is downloaded, traced,
-    // typeset, recoloured or invented for it. No endorsement and no credit
-    // line: the picture is supplied art.
+    // THE MARK is the 1986 mark of Canadian Pacific Air Lines, supplied as its
+    // own drawing on 2026-12-18 (taken from a collection of logos) and filed
+    // at /logos/past/canadian-pacific/canadian-pacific-1986.svg: the serif
+    // wordmark Canadian Pacific over Air Lines, and beside it the fin mark,
+    // five stripes ending in a half circle round a triangle; the lettering
+    // and the stripes navy #1A2647, the triangle red #E12916. Its shapes and
+    // its two colours are as supplied, and it carried no metadata. Only its
+    // frame changed: the supplied file set the drawing in a box of 1200 x 800
+    // with a wide margin round it (a viewBox of 195 x 42.2 about a drawing of
+    // 150 x 28.2), and the card sizes a mark by its frame, so the frame is now
+    // the drawing itself and the card draws it at its full size. No free copy
+    // of the mark exists: Wikimedia Commons holds no file of it, neither the
+    // serif wordmark nor the striped fin mark; the only copy found is a
+    // non-free upload on the English Wikipedia, 152 x 31 and converted from a
+    // raster (File:Canadian_Pacific_Air_Lines.svg), whose fair-use rationale
+    // covers only the infobox of its own article; and the free drawings of the
+    // multimark on Commons are the 1968 group mark of Canadian Pacific in the
+    // colours of CP Rail, the mark CP Air carried until January 1986, not this
+    // one. So nothing is downloaded, traced, typeset, recoloured or invented
+    // for it here. It is drawn on the paper of the card, a light ground, as
+    // every past mark is: its navy lettering would vanish on a dark one. For a
+    // dark ground the same shapes are kept beside it, in
+    // canadian-pacific-1986-dark.svg: the lettering white, the stripes silver
+    // as on the navy fin of the aeroplane, the triangle red as supplied, and
+    // nothing behind them. Nothing draws that one today. No endorsement and no
+    // credit line: the picture and the mark are supplied art.
     //
     // THE PICTURE: supplied as a PNG of 5056 x 3392 (opaque, 18.7 MB), made
     // into a JPEG of 2272 x 1524, the width most card pictures share, at
