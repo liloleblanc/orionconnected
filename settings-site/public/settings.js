@@ -1991,11 +1991,16 @@
     if (i.source === 'youtube') return isPlaylist(i) ? 'YouTube playlist' : 'YouTube video';
     return [i.type === 'video' ? 'Video' : 'Picture', fileSize(i.sizeBytes)].filter(Boolean).join(', ');
   }
-  /** How the gate screens play an ad: its time on screen, and for a video its loop. */
+  /**
+   * How the gate screens play an ad: its time on screen, and for a video its
+   * loop. A video is never cut (v24240): when its time is up, the video under
+   * way plays to its end. A playlist starts each turn at its next video.
+   */
   function playWords(i) {
     var secs = adSeconds(i), time = secs ? secs + ' seconds' : 'the usual ' + AD_SECONDS.usual + ' seconds';
     if (i.type !== 'video') return 'On screen ' + time;
-    return (adLoops(i) ? (isPlaylist(i) ? 'Loops the playlist' : 'Loops') : 'Plays once') + ', on screen ' + (secs ? 'up to ' : '') + time;
+    return (adLoops(i) ? (isPlaylist(i) ? 'Loops the playlist' : 'Loops') : 'Plays once') + (isPlaylist(i) ? ', the next video each turn' : '')
+      + ', on screen ' + time + ', never cut in the middle';
   }
   function thumb(i) {
     var url = i.type === 'image' ? pictureUrl(i.url) : '';
@@ -2089,7 +2094,7 @@
         el('div', { class: 'together' },
           el('input', { type: 'text', id: 'item-seconds', class: 'field short', inputmode: 'numeric', maxlength: '3', placeholder: String(AD_SECONDS.usual), value: seconds, disabled: !admin, on: { input: function (e) { seconds = e.target.value; }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); pressPlay(); } } } }),
           admin && !video ? button('Save', { id: 'save-playback', on: { click: pressPlay } }, 'primary') : null),
-        el('p', { class: 'hint' }, (video ? 'The longest a gate screen shows it. ' : 'How long a gate screen shows it. ') + 'From ' + AD_SECONDS.least + ' to ' + AD_SECONDS.most + '. Empty: the usual ' + AD_SECONDS.usual + '.'),
+        el('p', { class: 'hint' }, (video ? 'How long before a gate screen moves on. A video is never cut: the one under way plays to its end. ' : 'How long a gate screen shows it. ') + 'From ' + AD_SECONDS.least + ' to ' + AD_SECONDS.most + '. Empty: the usual ' + AD_SECONDS.usual + '.'),
         video ? el('span', { class: 'over' }, 'When the video ends') : null,
         video ? choice({ id: 'item-loop', label: 'When the video ends', options: [{ value: 'on', label: isPlaylist(i) ? 'Loop the playlist' : 'Loop it' }, { value: 'off', label: 'Play it once, then move on' }], value: loops ? 'on' : 'off', disabled: !admin, pick: function (v) { loops = v === 'on'; draw(); } }) : null,
         admin && video ? el('div', { class: 'actions left' }, button('Save', { id: 'save-playback', on: { click: pressPlay } }, 'primary')) : null,

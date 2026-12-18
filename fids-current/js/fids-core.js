@@ -32894,6 +32894,13 @@ const gView = document.getElementById('gateView');
         // screen under it goes too, so the map of the new flight arrives as a new
         // visit (_bigCraftLiftForRebuild).
         var _savedBc = (typeof _bigCraftLiftForRebuild === 'function') ? _bigCraftLiftForRebuild(gView, currentFlight, iata, _gateAdAirlineSame) : null;
+        // v24240 — a YouTube ad playing in the panel is moved off with it, not
+        // taken out of the page, or it would load again from its start
+        // (_gateAdKeepVideo; put back after the panel below)
+        var _gadKept = null;
+        if (_gateAdAirlineSame && _savedAd && _savedBc !== false && (_savedAd.firstChild || _savedBc)) {
+          try { _gadKept = _gateAdKeepVideo(_savedAd); } catch (eKv) { _gadKept = null; }
+        }
         if (_gateAdAirlineSame && _savedAd && _savedBc !== false && (_savedAd.firstChild || _savedBc)) { _savedAd.remove(); }
         else { _savedAd = null; _savedAdLogo = null; }
         if (_savedAdLogo) { _savedAdLogo.remove(); }
@@ -33039,6 +33046,7 @@ const gView = document.getElementById('gateView');
           }
         } catch (eWx) {}
         if (_savedAd && _newAd) { _newAd.replaceWith(_savedAd); }
+        if (_gadKept) { try { _gateAdPutVideoBack(_gadKept); } catch (ePv) {} }
         try {
           var _wxW = _savedAd && _savedAd.querySelector('.wxcard-wrap');
           if (_wxW && typeof _wxResumeMedia === 'function') _wxResumeMedia(_wxW);
@@ -43064,7 +43072,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24233';
+var FIDS_BUILD_TAG = 'v24240';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -69551,14 +69559,29 @@ function renderGateAd(index) {
     // (data-gad-end, _gateAdWatchEnd); loop on, or unset: it replays
     var _loops = fidsAdLoops(item);
     var _endAttr = _loops ? '' : ' data-gad-end="' + (item.ytType === 'playlist' ? 'list' : '1') + '"';
+    // v24240 — every video of the deck is watched (data-gad-video,
+    // _gateAdWatchEnd) so its turn ends at the end of a play, never in the
+    // middle (_gateAdVideoHoldMs); a playlist turn starts at the place this
+    // screen reached in the list (data-gad-at, _gateAdListTurnAt), out of sight
+    // until its player is there
+    var _watchAttr = '', _listAt = null;
+    if (item.type === 'video') {
+      _watchAttr = ' data-gad-video="1"';
+      if (item.source === 'youtube' && item.ytType === 'playlist' && _gateAdListId(item)) {
+        _listAt = _gateAdListTurnAt(item, slot);
+        _watchAttr += ' data-gad-list="' + _gateAdListId(item) + '" data-gad-at="' + _listAt + '"';
+      }
+    }
     if (item.type === 'video' && item.source === 'youtube') {
       // YouTube embed — muted, no controls; a video or a whole playlist
       // (videoseries), looped or played once (fidsAdYouTubeSrc)
       var _ytSrc = '';
       try { _ytSrc = fidsAdYouTubeSrc(item, location.origin); } catch (eYt) { _ytSrc = ''; }
       if (_ytSrc) {
-        customHtml = '<iframe src="' + _ytSrc + '"' + _endAttr
-          + ' style="position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;"'
+        // v24240 — and the deck hears it, looping or not (_gateAdListenSrc)
+        _ytSrc = _gateAdListenSrc(_ytSrc, location.origin);
+        customHtml = '<iframe src="' + _ytSrc + '"' + _endAttr + _watchAttr
+          + ' style="position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;' + (_listAt > 0 ? 'opacity:0;' : '') + '"'
           + ' allow="autoplay; encrypted-media" allowfullscreen></iframe>';
       }
     } else if (item.type === 'video' && item.url) {
@@ -69577,11 +69600,11 @@ function renderGateAd(index) {
           ? 'position:absolute;left:' + Math.round(_vv.left - _vv.elLeft) + 'px;top:' + Math.round(_vv.top - _vv.elTop) + 'px;width:' + Math.round(_vv.width) + 'px;height:' + Math.round(_vv.height) + 'px;overflow:hidden;'
           : 'position:absolute;inset:0;overflow:hidden;';
         customHtml = '<div style="' + _wrapStyle + '">' + _adBackdropHtml('')
-          + '<video src="' + item.url + '" autoplay muted' + (_loops ? ' loop' : '') + ' playsinline' + _endAttr
+          + '<video src="' + item.url + '" autoplay muted' + (_loops ? ' loop' : '') + ' playsinline' + _endAttr + _watchAttr
           + ' class="ad-tech-media" style="z-index:1;position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;object-position:' + posStr + ';filter:drop-shadow(0 14px 40px rgba(5,10,20,0.45));"></video>' + _adTechFrameHtml()
           + '</div>';
       } else {
-        customHtml = '<video src="' + item.url + '" autoplay muted' + (_loops ? ' loop' : '') + ' playsinline' + _endAttr
+        customHtml = '<video src="' + item.url + '" autoplay muted' + (_loops ? ' loop' : '') + ' playsinline' + _endAttr + _watchAttr
           + ' style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:' + posStr + ';transform:scale(' + zoom + ');"></video>';
       }
     } else if (item.type === 'image' && item.url) {
@@ -69610,6 +69633,10 @@ function renderGateAd(index) {
     // v24225 — a video played once starts again on its next turn, even where it
     // is the only slide: each turn of the deck (_gateAdTurnSeq) is a new paint
     if (!_loops && item.type === 'video') customKey += '|t' + (window._gateAdTurnSeq || 0);
+    // v24240 — and a looping one too: its turn now ends at the end of a play,
+    // and the next turn starts a new one (a playlist at its next video)
+    if (_loops && item.type === 'video') customKey += '|t' + (window._gateAdTurnSeq || 0);
+    if (_listAt !== null) customKey += '|at' + _listAt;
     // `|| !el.firstChild` — same hazard as the standard path below: a matching
     // memo on an EMPTIED element would skip the paint and leave the slot blank.
     if (el._lastKey !== customKey || !el.firstChild) {
@@ -70831,11 +70858,22 @@ function _gateAdEnded(node) {
 // An uploaded video says so itself (ended). A YouTube frame says so through
 // its player messages once asked to (enablejsapi, the listening message):
 // state 0 is the end, and for a playlist only at its last video.
+// v24240 — every video of the deck is watched now (data-gad-video), looping
+// or not: when its time is up the deck holds the turn to the end of the play
+// under way (_gateAdVideoHoldMs), so it has to know where that play is. An
+// uploaded video tells its progress (timeupdate). A frame that loads again
+// (a board rebuild in a browser without moveBefore) starts its account
+// afresh, and is shown once its player is at the video and the second the
+// turn wants (_gateAdYouTubeMessage), or after FIDS_AD_REVEAL_MS whatever it says.
 function _gateAdWatchEnd(el) {
-  var n = el && el.querySelector ? el.querySelector('[data-gad-end]') : null;
+  var n = el && el.querySelector ? el.querySelector('[data-gad-video], [data-gad-end]') : null;
   if (!n) return;
+  n._gadPaintAt = Date.now();
   if (n.tagName === 'VIDEO') {
     n.addEventListener('ended', function () { _gateAdEnded(n); });
+    n.addEventListener('timeupdate', function () {
+      if (n.currentTime !== n._gadLastT) { n._gadLastT = n.currentTime; n._gadProgAt = Date.now(); }
+    });
     return;
   }
   if (n.tagName !== 'IFRAME') return;
@@ -70848,29 +70886,103 @@ function _gateAdWatchEnd(el) {
       // only to the player the frame was given (its own address), never to anything else
       w.postMessage(JSON.stringify({ event: 'listening', id: 'gad', channel: 'widget' }), to);
       w.postMessage(JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onStateChange'], id: 'gad', channel: 'widget' }), to);
+      w.postMessage(JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onError'], id: 'gad', channel: 'widget' }), to);
     } catch (e) {}
   };
-  n.addEventListener('load', function () { ask(); setTimeout(ask, 1500); setTimeout(ask, 4000); });
+  n.addEventListener('load', function () {
+    // a new player: what the last one said no longer holds
+    n._gadListAt = undefined; n._gadTime = undefined; n._gadTimeAt = 0;
+    n._gadState = undefined; n._gadStateAt = 0; n._gadAligned = false; n._gadAskedAt = 0; n._gadAsks = 0;
+    ask(); setTimeout(ask, 1500); setTimeout(ask, 4000);
+    setTimeout(function () { _gateAdShowFrame(n); }, FIDS_AD_REVEAL_MS);
+  });
 }
+// v24240 — WHAT THE PLAYER SAYS, AND WHAT THE DECK DOES WITH IT.
+// Where the player is (the video of its playlist, the second, how long the
+// video runs, its state) is kept on the frame. A playlist turn starts at the
+// place this screen reached (data-gad-at, fidsAdListPlace): a player that
+// opens at another video is asked to go there (playVideoAt, counted from 0)
+// and is kept out of sight until it does. Each video that begins moves the
+// place on (fidsAdListSeen), so the next turn starts at the video after it.
+// The end of a play (state 0, the playlist going on to another video, or the
+// same video starting over) ends the turn when the time of the turn is up
+// (_gadHold, set by _gateAdVideoHoldMs); before that, a looping video goes
+// on, and one played once ends it (for a playlist at its last video), as
+// in v24225. A player that fails ends the turn at once.
 function _gateAdYouTubeMessage(e) {
   try {
     if (!/^https:\/\/www\.youtube(-nocookie)?\.com$/.test(String(e.origin || ''))) return;
     var d = e.data;
     if (typeof d === 'string') { try { d = JSON.parse(d); } catch (x) { return; } }
     if (!d || typeof d !== 'object') return;
-    var frames = document.querySelectorAll('iframe[data-gad-end]'), f = null;
+    var frames = document.querySelectorAll('iframe[data-gad-video], iframe[data-gad-end]'), f = null;
     for (var i = 0; i < frames.length; i++) { if (frames[i].contentWindow === e.source) { f = frames[i]; break; } }
     if (!f) return;
-    var info = d.info, state = null;
+    // never the copy dissolving away: moved under the cover it loads again, from its start
+    if (f.closest && f.closest('[data-ad-fading]')) return;
+    // its turn is over: the video the player goes on to is not seen, the place stays
+    if (f._gadDone) return;
+    var now = Date.now(), info = d.info, state = null, failed = false;
+    var wasOn = !!f._gadAligned, wasAt = f._gadListAt, wasT = f._gadTime;
     if (d.event === 'onStateChange' && typeof info === 'number') state = info;
+    else if (d.event === 'onError') failed = true;
     else if ((d.event === 'infoDelivery' || d.event === 'initialDelivery') && info && typeof info === 'object') {
       if (Array.isArray(info.playlist)) f._gadListN = info.playlist.length;
-      if (typeof info.playlistIndex === 'number') f._gadListAt = info.playlistIndex;
+      if (typeof info.playlistIndex === 'number') {
+        // another video: the length heard was of the one before
+        if (info.playlistIndex !== f._gadListAt && !(info.duration > 0)) f._gadDur = 0;
+        f._gadListAt = info.playlistIndex;
+      }
       if (typeof info.playerState === 'number') state = info.playerState;
+      if (typeof info.duration === 'number' && info.duration > 0) f._gadDur = info.duration;
+      if (typeof info.currentTime === 'number') { f._gadTime = info.currentTime; f._gadTimeAt = now; }
     }
+    if (state !== null) { f._gadState = state; f._gadStateAt = now; }
+    var n = f._gadListN || 0, at = f._gadListAt;
+    var want = parseInt(f.getAttribute('data-gad-at'), 10);
+    if (!(want >= 0)) want = 0;
+    if (n > 0) want = want % n;
+    var tell = function (func, args) {
+      try { f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: func, args: args, id: 'gad', channel: 'widget' }), new URL(f.src).origin); } catch (x) {}
+    };
+    if (!wasOn) {
+      if (typeof at === 'number' && at !== want && (f._gadAsks || 0) < 4) {
+        // at another video than the one this turn starts at: asked to go there,
+        // again every 3 s while it has not (the second time as the destination
+        // player above did it, loadPlaylist with the index); nothing it says
+        // meanwhile ends a turn. After four asks it is taken where it is.
+        if (!(f._gadAskedAt && now - f._gadAskedAt < 3000)) {
+          f._gadAskedAt = now;
+          f._gadAsks = (f._gadAsks || 0) + 1;
+          var _lid = f.getAttribute('data-gad-list');
+          if (_lid && f._gadAsks % 2 === 0) tell('loadPlaylist', [{ list: _lid, listType: 'playlist', index: want }]);
+          else tell('playVideoAt', [want]);
+        }
+        return;
+      }
+      // a playlist turn that starts further on waits to hear which video is up
+      var needAt = !!f.getAttribute('data-gad-list') && want > 0;
+      if (typeof at === 'number' || ((state === 1 || failed) && !needAt)) {
+        f._gadAligned = true;
+        // a second heard before the move was of another video
+        if (!(info && typeof info === 'object' && typeof info.currentTime === 'number')) f._gadTime = undefined;
+        // a frame loaded again by a board rebuild goes back to the second it was at
+        if (f._gadFrom > 1) { tell('seekTo', [f._gadFrom, true]); f._gadFrom = 0; }
+        if (f.style && f.style.opacity === '0') f.style.opacity = '';
+      }
+    }
+    if (!f._gadAligned) return;
+    var list = f.getAttribute('data-gad-list');
+    if (list && typeof at === 'number' && (f._gadState === 1 || failed) && typeof fidsAdListSeen === 'function') fidsAdListSeen(list, at, n);
+    if (failed) { _gateAdEnded(f); return; }
+    var moved = wasOn && typeof wasAt === 'number' && typeof at === 'number' && at !== wasAt;
+    var back = wasOn && !moved && typeof wasT === 'number' && typeof f._gadTime === 'number' && f._gadTime + 1.5 < wasT;
+    if (state !== 0 && !moved && !back) return;
+    if (f._gadHold) { _gateAdEnded(f); return; }
     if (state !== 0) return;
-    if (f.getAttribute('data-gad-end') === 'list' && !(f._gadListN > 0 && f._gadListAt >= f._gadListN - 1)) return;
-    _gateAdEnded(f);
+    var once = f.getAttribute('data-gad-end');
+    if (once === 'list' && !(f._gadListN > 0 && f._gadListAt >= f._gadListN - 1)) return;
+    if (once) _gateAdEnded(f);
   } catch (err) {}
 }
 try { if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('message', _gateAdYouTubeMessage); } catch (e) {}
@@ -70885,6 +70997,237 @@ function _gateAdRetime(slot, slide) {
 function _gateAdOwnMs(slide) {
   if (!slide || slide.type !== 'custom') return 0;
   return fidsAdSeconds(slide.item) * 1000;
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// v24240 — A PLAYLIST GOES ON FROM TURN TO TURN, AND NO VIDEO IS CUT.
+//
+// Seen on the Air Canada gates at Moncton on 18 Dec 2026, with the two
+// Air Canada destination playlists (English and French, YouTube, loop not
+// set, no time on screen): each turn of a playlist showed its first video
+// again, and cut it, or the one after it, part way. Three causes:
+//   1. Each turn painted a new frame of the playlist (videoseries), and a new
+//      frame starts at the first video: nothing kept the place in the list.
+//   2. The turn of a video was the 22 s of any slide, and the deck cut what
+//      was playing at 22 s. A clip of 16 s was followed by 6 s of the next.
+//   3. A board rebuild (the gate is drawn again when its flight data changes)
+//      takes the ad panel out of the page and puts it back. A video file
+//      plays on through that, but a frame loads again, from its start.
+// What the deck does now:
+//   - Pictures: their time on screen, 22 s when none is set, as before.
+//   - A video is never cut. When the time of its turn is up (its time on
+//     screen, 22 s when none is set), the play under way plays to its end
+//     and the turn ends there (_gateAdVideoHoldMs). Before that, loop on (or
+//     not set) plays it again, and for a playlist goes on to its next video;
+//     loop off ends the turn at the end of the video (for a playlist at the
+//     end of its last video), as in v24225.
+//   - A playlist starts each turn at the video after the last one that began
+//     on this screen, in the order of the list, and at the first again after
+//     the last (fidsAdListPlace). The place is kept per airport, gate and
+//     playlist in this browser (localStorage), so a reload goes on from it.
+//   - The most a video is held past its time: FIDS_AD_VIDEO_CAP_MS, 10 min
+//     (the longest time on screen the menu offers). Only a film reaches it;
+//     the playlist then starts its next turn further on. A live stream has
+//     no end to wait for: it is timed as before.
+//   - A player that never speaks (blocked messages) is timed as before: its
+//     time on screen, or 22 s. One that fails ends its turn at once.
+//   - A board rebuild keeps the frame playing (moveBefore, where the browser
+//     has it); without it the frame loads again at the video and second it
+//     was at (_gateAdKeepVideo).
+// One ad only (v24225) is unchanged: the main ad alone in the deck. When that
+// ad is a playlist, each of its turns plays its next video.
+// Nothing here asks any server: the place is kept in this browser.
+// ════════════════════════════════════════════════════════════════════════
+var FIDS_AD_VIDEO_CAP_MS = 600000;
+var FIDS_AD_END_GRACE_MS = 8000;
+var FIDS_AD_STALL_MS = 20000;
+var FIDS_AD_REVEAL_MS = 6000;
+var FIDS_AD_LIST_STORE = 'fids_ad_list_at';
+var _gadListBook = null;
+
+/** The playlist id of a library item, as the embed takes it. */
+function _gateAdListId(item) {
+  return String((item && item.ytId) || '').replace(/[^A-Za-z0-9_-]/g, '');
+}
+/** Where this screen is in its playlists, read once from this browser. */
+function _gateAdListBookNow() {
+  if (_gadListBook) return _gadListBook;
+  var o = null;
+  try { o = JSON.parse(localStorage.getItem(FIDS_AD_LIST_STORE) || 'null'); } catch (e) { o = null; }
+  _gadListBook = (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
+  return _gadListBook;
+}
+/** One place per airport, gate and playlist: two gates in one browser keep their own. */
+function _gateAdListKey(listId) {
+  var ap = '', gate = '';
+  try { ap = String(window._gateIata || ''); } catch (e) {}
+  try { gate = String(typeof subScreenVal !== 'undefined' ? subScreenVal : ''); } catch (e) {}
+  return ap + '-' + gate + '|' + listId;
+}
+/** The video (counted from 0) the next turn of a playlist starts at. */
+function fidsAdListPlace(listId) {
+  var b = _gateAdListBookNow()[_gateAdListKey(listId)];
+  var at = (b && typeof b.at === 'number' && b.at >= 0) ? Math.floor(b.at) : 0;
+  if (b && b.n > 0) at = at % b.n;
+  return at;
+}
+/** A video of a playlist began: the next turn starts at the one after it. */
+function fidsAdListSeen(listId, index, n) {
+  if (!listId || typeof index !== 'number' || !(index >= 0)) return false;
+  var book = _gateAdListBookNow(), key = _gateAdListKey(listId);
+  var next = index + 1, size = (n > 0) ? n : 0;
+  if (size) next = next % size;
+  var cur = book[key];
+  if (cur && cur.at === next && cur.n === size) return false;
+  book[key] = { at: next, n: size, t: Date.now() };
+  // at most 40 places: the ones least recently moved go first
+  var keys = Object.keys(book);
+  if (keys.length > 40) {
+    keys.sort(function (a, b) { return ((book[a] && book[a].t) || 0) - ((book[b] && book[b].t) || 0); });
+    for (var i = 0; i < keys.length - 40; i++) delete book[keys[i]];
+  }
+  try { localStorage.setItem(FIDS_AD_LIST_STORE, JSON.stringify(book)); } catch (e) {}
+  return true;
+}
+/**
+ * The video a playlist slide starts at in this turn: read from the place
+ * once per turn and slot, so a repaint inside the turn (the ready events, a
+ * refill) asks for the same video and paints nothing new.
+ */
+function _gateAdListTurnAt(item, slot) {
+  var seq = 0;
+  try { seq = window._gateAdTurnSeq || 0; } catch (e) {}
+  var m = null;
+  try { m = window._gadListPick; } catch (e) {}
+  if (m && m.seq === seq && m.slot === slot && m.id === item.id) return m.at;
+  var at = fidsAdListPlace(_gateAdListId(item));
+  try { window._gadListPick = { seq: seq, slot: slot, id: item.id, at: at }; } catch (e) {}
+  return at;
+}
+/** The deck hears every YouTube frame: the listening part of the address, once. */
+function _gateAdListenSrc(src, origin) {
+  if (!src || /[?&]enablejsapi=1/.test(src)) return src;
+  return src + '&enablejsapi=1' + (origin ? '&origin=' + encodeURIComponent(origin) : '');
+}
+/** A frame kept out of sight while its player moves to the right video. */
+function _gateAdShowFrame(f) {
+  try { if (f && f.style && f.style.opacity === '0') f.style.opacity = ''; } catch (e) {}
+}
+/** The video of the slide up, if the deck watches one (never the copy dissolving away). */
+function _gateAdVideoUp() {
+  var el = document.getElementById('gateAdCurrentCarousel') || document.getElementById('gateAdCarousel');
+  var n = el && el.querySelector ? el.querySelector('[data-gad-video]') : null;
+  if (!n || !n.isConnected) return null;
+  if (n.closest && n.closest('[data-ad-fading]')) return null;
+  return n;
+}
+/**
+ * The time of the turn is up. A video in the middle of a play holds the turn
+ * to the end of that play: how long to wait, or 0 to take the turn now (no
+ * video up, it has ended, it never said it plays, it stopped moving, it has
+ * no length (a live stream), or it has been held FIDS_AD_VIDEO_CAP_MS already). An uploaded video is told to
+ * stop looping, so its end comes; a YouTube player ends the turn at its next
+ * end (_gateAdYouTubeMessage). The wait is the rest of the video as last
+ * heard, and FIDS_AD_END_GRACE_MS more, so a lost end never holds the panel:
+ * the deck asks again then, and takes the turn once the play is overdue.
+ */
+function _gateAdVideoHoldMs(now) {
+  var n = _gateAdVideoUp();
+  if (!n || n._gadDone) return 0;
+  var going = false, left = null;
+  if (n.tagName === 'VIDEO') {
+    var moved = n._gadProgAt || n._gadPaintAt || now;
+    going = !n.paused && !n.ended && (now - moved) < FIDS_AD_STALL_MS;
+    if (isFinite(n.duration) && n.duration > 0) left = (n.duration - n.currentTime) * 1000;
+  } else {
+    // loading again after a board rebuild (no moveBefore): held a little at a time
+    if (!n._gadAligned && n._gadReloadAt && (now - n._gadReloadAt) < FIDS_AD_STALL_MS) {
+      if (!n._gadHold) n._gadHold = now;
+      return 3000;
+    }
+    var st = n._gadState;
+    going = !!n._gadAligned && (st === 1 || (st === 3 && (now - (n._gadStateAt || now)) < FIDS_AD_STALL_MS));
+    if (n._gadDur > 0) {
+      // its second not heard yet: the whole video is left
+      var pos = (typeof n._gadTime === 'number') ? n._gadTime + (st === 1 ? Math.max(0, now - (n._gadTimeAt || now)) / 1000 : 0) : 0;
+      left = (n._gadDur - pos) * 1000;
+    }
+  }
+  // a live stream, or a video that never tells its length, has no end to wait for
+  if (!going || left === null) return 0;
+  if (!n._gadHold) {
+    n._gadHold = now;
+    if (n.tagName === 'VIDEO') { try { n.loop = false; } catch (e) {} }
+  }
+  var cap = n._gadHold + FIDS_AD_VIDEO_CAP_MS - now;
+  if (cap <= 0) return 0;
+  if (left !== null) {
+    // overdue (an end not heard): the grace is counted from the end it should have had
+    var wait = left + FIDS_AD_END_GRACE_MS;
+    if (wait <= 0) return 0;
+    return Math.max(500, Math.min(wait, cap));
+  }
+  return 0;
+}
+/**
+ * A board rebuild lifts the ad panel out of the page and puts it back
+ * (renderDedicatedScreen). A frame taken out of the page loads again from
+ * its start. With moveBefore (Chrome 133 and later) the frame is moved, not
+ * taken out: it waits in a holder of its own size, off the screen, and goes
+ * back the same way, still playing. Without it, the frame is told where it
+ * was (the video of its playlist, the second) and kept out of sight, and
+ * goes back there when it has loaded again (_gateAdYouTubeMessage).
+ */
+function _gateAdKeepVideo(panel) {
+  var f = null;
+  try { f = panel && panel.querySelector ? panel.querySelector('iframe[data-gad-video]') : null; } catch (e) { f = null; }
+  if (!f || !f.isConnected || !f.parentNode) return null;
+  try {
+    var park = document.getElementById('gadPark');
+    if (park && park.firstChild) { while (park.firstChild) park.removeChild(park.firstChild); }
+    if (document.body && typeof document.body.moveBefore === 'function') {
+      var r = f.getBoundingClientRect();
+      if (!park) {
+        park = document.createElement('div');
+        park.id = 'gadPark';
+        park.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(park);
+      }
+      park.style.cssText = 'position:fixed;left:-20000px;top:0;overflow:hidden;pointer-events:none;width:' + Math.max(1, Math.round(r.width)) + 'px;height:' + Math.max(1, Math.round(r.height)) + 'px;';
+      var mark = document.createElement('i');
+      mark.style.display = 'none';
+      f.parentNode.insertBefore(mark, f);
+      park.moveBefore(f, null);
+      return { frame: f, mark: mark };
+    }
+  } catch (e) {}
+  // no moveBefore: it loads again, at the video and second it was at
+  try {
+    if (f._gadAligned) {
+      if (f.getAttribute('data-gad-list') && typeof f._gadListAt === 'number') f.setAttribute('data-gad-at', String(f._gadListAt));
+      var t = (typeof f._gadTime === 'number') ? f._gadTime + (f._gadState === 1 ? Math.max(0, Date.now() - (f._gadTimeAt || Date.now())) / 1000 : 0) : 0;
+      f._gadFrom = t > 1 ? Math.floor(t) : 0;
+      f._gadReloadAt = Date.now();
+      if (f._gadFrom || f.getAttribute('data-gad-list')) f.style.opacity = '0';
+    }
+  } catch (e) {}
+  return null;
+}
+/** The frame moved off by _gateAdKeepVideo goes back where it was, or away with the old panel. */
+function _gateAdPutVideoBack(kept) {
+  if (!kept || !kept.frame) return false;
+  var f = kept.frame, mark = kept.mark;
+  try {
+    if (mark && mark.isConnected && mark.parentNode && typeof mark.parentNode.moveBefore === 'function') {
+      mark.parentNode.moveBefore(f, mark);
+      mark.remove();
+      return true;
+    }
+  } catch (e) {}
+  // the panel did not come back (another airline, another layout): the frame goes too
+  try { if (f.parentNode) f.parentNode.removeChild(f); } catch (e) {}
+  try { if (mark && mark.parentNode) mark.parentNode.removeChild(mark); } catch (e) {}
+  return false;
 }
 
 // Build the current slide list (mirrors the logic inside renderGateAd) so
@@ -71250,6 +71593,21 @@ function _restartGateAdsTimer() {
   var gen = ++_gateAdGen;
   var _tick = function(_now) {
     if (gen !== _gateAdGen) return; // superseded — abandon this chain
+    // v24240 — A VIDEO IS NEVER CUT. The time of the turn is up, but a video
+    // in the middle of a play holds it to the end of that play: the end
+    // takes the turn (_gateAdEndNow), and this timer only comes back if the
+    // end is not heard, to look again (_gateAdVideoHoldMs). Not on a turn
+    // taken now for the lists (_gateAdTurnNow), which take the centre on
+    // their minute whatever is up. No boundary is posted while it holds:
+    // the slide has not finished.
+    if (_now !== true) {
+      var _vHold = 0;
+      try { _vHold = _gateAdVideoHoldMs(Date.now()); } catch (eVh) { _vHold = 0; }
+      if (_vHold > 0) {
+        _gateAdTimer = setTimeout(_tick, _vHold);
+        return;
+      }
+    }
     // v22504 — LATE ROOM PAGES: the Accor dwell is sized at slide start, but
     // room pages render asynchronously after the detail fetch. If the live
     // deck now has MORE pages than the pager has shown, hold the slide for
