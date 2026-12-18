@@ -89,11 +89,11 @@
   <!-- v23803 — yqm.orionconnected.com shows Moncton. Loaded FIRST: it fills in
        sessionStorage.fids_airport, which every board reads as its default, and the
        earliest reader is an inline script further down this page. -->
-  <script src="js/host-airport.js?v=24230"></script>
+  <script src="js/host-airport.js?v=24231"></script>
   <!-- The one store for passenger words (board-strings.js). Loaded first, before
        the loader below, so the loader greets in the board's own languages. Its
        ?v= always equals fids-core.js's (tests/board-languages.test.js B14). -->
-  <script src="js/board-strings.js?v=24230"></script>
+  <script src="js/board-strings.js?v=24231"></script>
 
   <script>
   (function () {
@@ -231,6 +231,140 @@
     } catch (e) {}
   })();
   </script>
+  <script>
+  /* v24231 — THE GATE SCREEN TURNS TOO. The same head script as fids.html
+     and bids.html (v22867): before it, a sideways gate TV could not be
+     turned at all, by its address or by the old menu.
+     v22867 — PORTRAIT / ROTATED KIOSK MODE (upright monitors are used for
+     FIDS and BAGS). Two paths, both landing on html.fids-portrait:
+     · true portrait (OS rotated): auto-detected, width >= 800 so phones
+       keep their own mobile layout;
+     · ?rot=90 / ?rot=270 (monitor physically turned, OS untouched): the
+       whole page is laid out portrait and painted rotated via CSS.
+     v24231 — a TV paired through the Screens list may be turned there
+     (fidsScreenChoices in host-airport.js, loaded above). Its address still
+     wins: a page whose address has ?rot= or ?orient= follows that. */
+  (function () {
+    try {
+      var q = new URLSearchParams(location.search);
+      var rot = q.get('rot');
+      var orient = q.get('orient');
+      if (!rot && !orient) {
+        try {
+          var turned = (window.fidsScreenChoices && window.fidsScreenChoices.turned()) || '';
+          if (turned === '90' || turned === '270') rot = turned;
+          else if (turned === 'up') orient = 'portrait';
+        } catch (e3) {}
+      }
+      var de = document.documentElement;
+      if (rot === '90' || rot === '270') {
+        de.classList.add('fids-rot' + rot, 'fids-portrait');
+        // v22868 — the layout code sizes from window.innerWidth/Height,
+        // which still report the LANDSCAPE viewport in rot mode. The page
+        // is laid out portrait (100vh x 100vw), so the reported axes swap:
+        // kiosks never resize, so fixed getters are safe.
+        var w0 = window.innerWidth, h0 = window.innerHeight;
+        try {
+          Object.defineProperty(window, 'innerWidth',  { get: function () { return h0; } });
+          Object.defineProperty(window, 'innerHeight', { get: function () { return w0; } });
+        } catch (e2) {}
+        // v24231 — the gate screen fits its words by measuring boxes, and a box
+        // measured on a page painted on its side comes back turned: its width
+        // is its height. The gate number shrank to a speck and the times were
+        // cut. Every box is read back the way the page is laid out, the same
+        // as the window size above, so the gate fits as on a tall screen.
+        var r90 = rot === '90';
+        var back = function (b) {
+          var L = b.left, R = b.right, T = b.top, B = b.bottom;
+          var x = r90 ? T : h0 - B, y = r90 ? w0 - R : L, w = B - T, h = R - L;
+          if (typeof DOMRect === 'function') return new DOMRect(x, y, w, h);
+          return { x: x, y: y, left: x, top: y, width: w, height: h, right: x + w, bottom: y + h };
+        };
+        var turnRects = function (proto) {
+          if (!proto) return;
+          var one = proto.getBoundingClientRect, all = proto.getClientRects;
+          if (one) proto.getBoundingClientRect = function () { return back(one.call(this)); };
+          if (all) proto.getClientRects = function () {
+            var list = all.call(this), out = [];
+            for (var i = 0; i < list.length; i++) out.push(back(list[i]));
+            out.item = function (n) { return out[n] || null; };
+            return out;
+          };
+        };
+        try { turnRects(window.Element && Element.prototype); } catch (e4) {}
+        try { turnRects(window.Range && Range.prototype); } catch (e5) {}
+        // v24231 — AND ITS STYLESHEETS. They size the gate by the window, and
+        // a turned TV still has a wide window: a size written against the
+        // width (vw) was read off the long side, so captions came out half
+        // again too big and the gate number was squeezed to a speck. Each rule
+        // is read back the way the page lies: vw and vh trade places, and so
+        // do width and height in the media rules, so a turned gate is laid out
+        // as on a tall screen. Rules written for the turn itself (the fids-rot
+        // classes) already speak of the wide panel and stay as they are.
+        var swapUnits = function (v) {
+          return String(v).replace(/(\d*\.?\d+)([sld]?)v([wh])\b/g, function (m, n, k, a) {
+            return n + k + 'v' + (a === 'w' ? 'h' : 'w');
+          });
+        };
+        var swapMedia = function (q) {
+          return String(q)
+            .replace(/(min-|max-)?aspect-ratio\s*:\s*(\d*\.?\d+)\s*\/\s*(\d*\.?\d+)/g, function (m, mm, a, b) {
+              return (mm === 'min-' ? 'max-' : (mm === 'max-' ? 'min-' : '')) + 'aspect-ratio: ' + b + '/' + a;
+            })
+            .replace(/\b(width|height|portrait|landscape)\b/g, function (w) {
+              return { width: 'height', height: 'width', portrait: 'landscape', landscape: 'portrait' }[w];
+            });
+        };
+        var turnRules = function (list) {
+          for (var i = 0; list && i < list.length; i++) {
+            var r = list[i];
+            try {
+              if (r.media && r.cssRules) {
+                var mt = r.media.mediaText, nt = swapMedia(mt);
+                if (nt !== mt) r.media.mediaText = nt;
+              }
+              if (r.cssRules) turnRules(r.cssRules);
+              if (r.style && !/fids-rot(90|270)/.test(r.selectorText || '')) {
+                var ct = r.style.cssText;
+                if (/\dv[wh]|\d[sld]v[wh]/.test(ct)) r.style.cssText = swapUnits(ct);
+              }
+            } catch (eR) {}
+          }
+        };
+        var turnSheets = function () {
+          var any = false;
+          for (var s = 0; s < document.styleSheets.length; s++) {
+            var sh = document.styleSheets[s];
+            if (!sh || sh.__ocTurned) continue;
+            var rules = null;
+            try { rules = sh.cssRules; } catch (eX) { rules = null; }
+            sh.__ocTurned = 1;   // another site's sheet cannot be read: it is passed over once
+            if (!rules) continue;
+            turnRules(rules);
+            any = true;
+          }
+          // the gate fits its words on a resize: it fits them again now
+          if (any) { try { window.dispatchEvent(new Event('resize')); } catch (eE) {} }
+        };
+        var soon = 0;
+        var later = function () { clearTimeout(soon); soon = setTimeout(turnSheets, 30); };
+        try { new MutationObserver(later).observe(document.head || de, { childList: true, subtree: true, characterData: true }); } catch (e6) {}
+        try {
+          document.addEventListener('DOMContentLoaded', turnSheets);
+          window.addEventListener('load', turnSheets);
+        } catch (e8) {}
+        var mm = window.matchMedia;
+        if (mm) {
+          try { window.matchMedia = function (q) { return mm.call(window, swapMedia(q)); }; } catch (e7) {}
+        }
+      } else if (orient === 'portrait') {
+        // asked for only: a gate page never took the tall layout by itself,
+        // and does not start to now
+        de.classList.add('fids-portrait');
+      }
+    } catch (e) {}
+  })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- v23970 — Japanese, Chinese and Arabic, so those board languages render on
@@ -239,15 +373,15 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&family=Noto+Sans+SC:wght@400;700;900&family=Noto+Sans+Arabic:wght@400;700;900&display=swap">
   <link rel="stylesheet" href="css/font.css?v=335">
   <link rel="stylesheet" href="css/leaflet-embed.css?v=311">
-  <link rel="stylesheet" href="css/shared.css?v=24230">
-  <link rel="stylesheet" href="css/menu.css?v=24230">
-  <link rel="stylesheet" href="css/fids.css?v=24230">
-  <link rel="stylesheet" href="css/flight-display.css?v=24230">
-  <link rel="stylesheet" href="css/baggage-display.css?v=24230">
+  <link rel="stylesheet" href="css/shared.css?v=24231">
+  <link rel="stylesheet" href="css/menu.css?v=24231">
+  <link rel="stylesheet" href="css/fids.css?v=24231">
+  <link rel="stylesheet" href="css/flight-display.css?v=24231">
+  <link rel="stylesheet" href="css/baggage-display.css?v=24231">
   <link rel="stylesheet" href="css/mobile.css?v=311">
   <link rel="stylesheet" href="css/mobile-display.css?v=314">
-  <link rel="stylesheet" href="css/display-overrides.css?v=24230">
-  <link rel="stylesheet" href="css/remembrance.css?v=24230">
+  <link rel="stylesheet" href="css/display-overrides.css?v=24231">
+  <link rel="stylesheet" href="css/remembrance.css?v=24231">
   <script>
   /* v23136 — a ?gate= / ?belt= URL is a GATE screen from the first byte, not
      after the feed lands (intermittently the old screen still showed up; a
@@ -272,13 +406,13 @@
     }, 8000);
   } catch (e) {}
   </script>
-  <link rel="stylesheet" href="css/gate-display.css?v=24230">
+  <link rel="stylesheet" href="css/gate-display.css?v=24231">
   <link rel="preload" as="image" href="logos/Backgrounds/PD/porter-pattern-panel.png" data-fids-patch="porter-pattern-bg">
   <link rel="preload" as="image" href="logos/Backgrounds/AC/aircanada-roundel-fade.svg" data-fids-patch="ac-roundel-bg">
 
-<link rel="stylesheet" href="css/hotel-ads.css?v=24230">
-<link rel="stylesheet" href="css/algonquin-card.css?v=24230">
-<link rel="stylesheet" href="css/hotel-list-card.css?v=24230">
+<link rel="stylesheet" href="css/hotel-ads.css?v=24231">
+<link rel="stylesheet" href="css/algonquin-card.css?v=24231">
+<link rel="stylesheet" href="css/hotel-list-card.css?v=24231">
 <link rel="stylesheet" href="css/gids-mobile.css?v=1"><!-- TEMP: mobile gate redesign -->
 <style id="mobile-scroll-unlock">
 /* TEMP: allow mobile gate/baggage pages to scroll (big-display layout locks 100vh) */
@@ -900,43 +1034,43 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 <script src="/mapcdn/leaflet-arc.js?v=22485"></script>
 <!-- v218.99.25 — QR code generator for hotel ad slides -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="js/gids-layout.js?v=24230"></script>
-<script src="js/fids-v2.js?v=24230"></script>
-<script src="data/airline-colors.js?v=24230"></script>
-<script src="js/gate-date-context.js?v=24230"></script>
-<script src="js/feed-router.js?v=24230"></script>
+<script src="js/gids-layout.js?v=24231"></script>
+<script src="js/fids-v2.js?v=24231"></script>
+<script src="data/airline-colors.js?v=24231"></script>
+<script src="js/gate-date-context.js?v=24231"></script>
+<script src="js/feed-router.js?v=24231"></script>
 <!-- v24008 — day and night from the airport's own sun, computed on the screen
      (js/fids-sun.js): sets html.fids-day / html.fids-night. Before the core, so
      the core can call fidsSun from anywhere. -->
-<script src="js/fids-sun.js?v=24230"></script>
+<script src="js/fids-sun.js?v=24231"></script>
 <!-- BOARDING SEQUENCES — each airline's boarding sequence (js/boarding-sequence.js): the
      gate's boarding sign plays its calls one after another. Keys and numbers
      only; before the core, which reads it. -->
-<script src="js/boarding-sequence.js?v=24230"></script>
+<script src="js/boarding-sequence.js?v=24231"></script>
 <!-- THE NAMES OF EVERY OTHER PLACE (js/earth-places.js): the name of each place, anywhere, that
      the board's own tables do not name. Before the core, which reads it through one function. -->
-<script src="js/earth-places.js?v=24230"></script>
-<script src="js/fids-core.js?v=24230"></script>
-<script src="js/remembrance.js?v=24230"></script>
+<script src="js/earth-places.js?v=24231"></script>
+<script src="js/fids-core.js?v=24231"></script>
+<script src="js/remembrance.js?v=24231"></script>
 <!-- THE ALGONQUIN RESORT (js/algonquin-card.js): the page of the resort in the centre deck of a
      gate with a flight to Moncton, and at Moncton. After the core, which calls it by name. -->
-<script src="js/algonquin-card.js?v=24230"></script>
+<script src="js/algonquin-card.js?v=24231"></script>
 <!-- THE HOTEL LISTS (js/hotel-list-card.js): free guest information by area for the city the
      flight goes to, in the centre deck. After the core, which calls it by name. -->
-<script src="js/hotel-list-card.js?v=24230"></script>
-<script src="js/gate-visual-integrity.js?v=24230"></script>
-<script src="js/ui-options.js?v=24230"></script>
-<script src="js/local-media.js?v=24230"></script>
+<script src="js/hotel-list-card.js?v=24231"></script>
+<script src="js/gate-visual-integrity.js?v=24231"></script>
+<script src="js/ui-options.js?v=24231"></script>
+<script src="js/local-media.js?v=24231"></script>
 <script src="js/media-adjust.js?v=7"></script>
-<script src="js/media-base.js?v=24230"></script>
-<script src="js/airport-coords.js?v=24230"></script>
+<script src="js/media-base.js?v=24231"></script>
+<script src="js/airport-coords.js?v=24231"></script>
 <script src="js/airport-runways.js?v=23035"></script>
-<script src="js/template-renderer.js?v=24230"></script>
-<script src="js/screen-capture.js?v=24230"></script>
-<script src="js/menu.js?v=24230"></script>
-<script src="js/gids-mobile-nav.js?v=24230"></script><!-- TEMP: mobile gate nav + theme -->
-<script src="js/menubar.js?v=24230"></script>
-<script src="js/editor-roles.js?v=24230"></script>
+<script src="js/template-renderer.js?v=24231"></script>
+<script src="js/screen-capture.js?v=24231"></script>
+<script src="js/menu.js?v=24231"></script>
+<script src="js/gids-mobile-nav.js?v=24231"></script><!-- TEMP: mobile gate nav + theme -->
+<script src="js/menubar.js?v=24231"></script>
+<script src="js/editor-roles.js?v=24231"></script>
 <script>
 window.addEventListener("DOMContentLoaded", async function() {
 

@@ -162,6 +162,30 @@
     { value: 'gids', label: 'Gate' },
     { value: 'bids', label: 'Baggage' }
   ];
+  // v24231 — what one TV can do differently from the others: the values the
+  // server takes for a screen's own choices (screenChoicesOf in the worker),
+  // the ones the boards read (fidsScreenChoices in host-airport.js).
+  var SCREEN_LANGS = [
+    { value: 'en', label: 'English' }, { value: 'fr', label: 'French' }, { value: 'es', label: 'Spanish' },
+    { value: 'de', label: 'German' }, { value: 'it', label: 'Italian' }, { value: 'pt', label: 'Portuguese' },
+    { value: 'ja', label: 'Japanese' }, { value: 'zh', label: 'Chinese' }, { value: 'ar', label: 'Arabic' }
+  ];
+  var SCREEN_VIEWS = [
+    { value: '', label: 'Both, taking turns' },
+    { value: 'dep', label: 'Departures only' },
+    { value: 'arr', label: 'Arrivals only' }
+  ];
+  var SCREEN_TURNS = [
+    { value: '', label: 'As the TV is set' },
+    { value: 'up', label: 'Upright, turned by the TV' },
+    { value: '90', label: 'Turned right' },
+    { value: '270', label: 'Turned left' }
+  ];
+  var SCREEN_BLOCKS = [
+    { value: 'aircraft', label: 'Aircraft' },
+    { value: 'media', label: 'Advertisement' },
+    { value: 'map', label: 'Map and weather' }
+  ];
   var ROLES = [
     { value: 'admin', label: 'Admin' },
     { value: 'operator', label: 'Manager' },
@@ -211,6 +235,7 @@
   // Codes a screen shows: six characters, never I, O, 0 or 1.
   var SCREEN_CODE = /^[A-HJ-NP-Z2-9]{6}$/;
   var GATE = /^[A-Z]?[0-9]{1,3}[A-Z]?$/;
+  var BELT = /^[A-Z0-9]{1,3}(-[A-Z0-9]{1,3})?$/;
   var HEX = /^#[0-9a-f]{6}$/i;
 
   // ── WORDS ─────────────────────────────────────────────────────────────────
@@ -448,6 +473,7 @@
       config: {}, drafts: {}, lines: {},
       screens: {}, dock: {}, library: {}, ads: {}, people: {}, fonts: {},
       allSets: false, filter: { kind: 'ads', words: '', shown: 24 }, airline: '', roleDrafts: {}, adModes: {},
+      screenOpen: {}, screenDrafts: {},
       resend: null, fontRetry: null
     };
   }
@@ -1727,7 +1753,8 @@
     // A Manager is sent the screens of their own airports only (the server).
     var all = Object.keys(state.screens.data).filter(function (c) { return SCREEN_CODE.test(c); }).map(function (c) {
       var s = plainObject(state.screens.data[c]);
-      return { code: c, name: tidy(s.name) || 'No name', airport: String(s.airport || ''), board: String(s.board || ''), gate: String(s.gate || ''), at: s.updatedAt };
+      return { code: c, name: tidy(s.name) || 'No name', airport: String(s.airport || ''), board: String(s.board || ''), gate: String(s.gate || ''), at: s.updatedAt,
+        belt: String(s.belt || ''), choices: screenChoices(s.choices, String(s.board || '')), stored: s };
     }).sort(function (a, b) { return a.airport.localeCompare(b.airport) || a.name.localeCompare(b.name, 'en', { numeric: true }); });
     var here = all.filter(function (s) { return s.airport === state.airport; }), away = all.filter(function (s) { return s.airport !== state.airport; });
     var addOne = canHere() ? button('Add a screen', { id: 'add-screen', on: { click: function () { screenPanel(null); } } }, 'primary') : null;
@@ -1746,18 +1773,135 @@
   }
   function showsWords(s) {
     var board = labelOf(SCREEN_BOARDS, s.board) || 'A board this page does not know';
+    if (s.board === 'bids' && s.belt) return 'Baggage, belt ' + s.belt;
     return s.board === 'gids' ? (s.gate ? 'Gate ' + s.gate : 'A gate the TV picks by itself') : board;
   }
   function screenRows(list) {
-    return el('ul', { class: 'rows' }, list.map(function (s) {
+    return el('ul', { class: 'rows screens' }, list.map(function (s) {
+      var open = !!state.screenOpen[s.code], own = choicesWords(s.choices, s.board);
       return el('li', {}, el('span', { class: 'tile' }, icon('screens')),
         el('span', { class: 'row-words' }, el('b', {}, s.name),
           el('span', {}, showsWords(s) + (s.airport === state.airport ? '' : ', ' + place(s.airport)) + '. Code ' + s.code + '.'),
+          own ? el('span', { id: 'own-' + s.code }, own) : null,
           isDocked(s.airport) ? el('span', { class: 'warn-words' }, place(s.airport) + ' is in dry dock, so this TV shows other airports.') : null),
-        canChange(s.airport) ? el('span', { class: 'actions' },
-          button('Change', { id: 'change-' + s.code, 'aria-label': 'Change ' + s.name, on: { click: function () { screenPanel(s); } } }),
-          button('Remove', { id: 'remove-' + s.code, 'aria-label': 'Remove ' + s.name, on: { click: function () { removeScreen(s); } } }, 'quiet-danger')) : null);
+        el('span', { class: 'actions' },
+          button('Choices', { id: 'choices-' + s.code, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'choices-area-' + s.code, 'aria-label': 'Choices of ' + s.name,
+            on: { click: function () { if (open) { delete state.screenOpen[s.code]; delete state.screenDrafts[s.code]; } else state.screenOpen[s.code] = true; draw(); } } }),
+          canChange(s.airport) ? button('Change', { id: 'change-' + s.code, 'aria-label': 'Change ' + s.name, on: { click: function () { screenPanel(s); } } }) : null,
+          canChange(s.airport) ? button('Remove', { id: 'remove-' + s.code, 'aria-label': 'Remove ' + s.name, on: { click: function () { removeScreen(s); } } }, 'quiet-danger') : null),
+        open ? choicesArea(s) : null);
     }));
+  }
+
+  // ── A TV'S OWN CHOICES (v24231) ───────────────────────────────────────────
+  // Beside what it shows, one TV can speak its own languages, show only
+  // departures or only arrivals, be turned, leave a gate screen block out, or
+  // show one belt. Saved on its line in the list; the TV takes them within
+  // 2 minutes (the saved line can take about a minute to reach it, and the TV
+  // checks every 30 seconds), and an address typed with
+  // ?langs=, ?mode= or ?rot= still decides on that page.
+  /** The choices a screen has, as the page works with them. */
+  function screenChoices(raw, board) {
+    var c = plainObject(raw), out = { langs: [], view: '', turned: '', blocks: { aircraft: true, media: true, map: true } };
+    if (Array.isArray(c.langs)) c.langs.forEach(function (l) { if (labelOf(SCREEN_LANGS, l) && out.langs.indexOf(l) === -1 && out.langs.length < 2) out.langs.push(l); });
+    if (board === 'fids' && labelOf(SCREEN_VIEWS, c.view)) out.view = c.view;
+    if (labelOf(SCREEN_TURNS, c.turned)) out.turned = c.turned;
+    if (board === 'gids' && c.blocks && typeof c.blocks === 'object') SCREEN_BLOCKS.forEach(function (b) { out.blocks[b.value] = c.blocks[b.value] !== false; });
+    return out;
+  }
+  /** What is sent: only what differs from the usual (the server keeps no more). */
+  function choicesBody(c, board) {
+    var out = {};
+    if (c.langs.length) out.langs = c.langs.slice(0, 2);
+    if (board === 'fids' && c.view) out.view = c.view;
+    if (c.turned) out.turned = c.turned;
+    if (board === 'gids' && SCREEN_BLOCKS.some(function (b) { return !c.blocks[b.value]; })) {
+      out.blocks = {};
+      SCREEN_BLOCKS.forEach(function (b) { out.blocks[b.value] = !!c.blocks[b.value]; });
+    }
+    return Object.keys(out).length ? out : null;
+  }
+  /** The choices of a TV in a line of words, or '' when it has none. */
+  function choicesWords(c, board) {
+    var said = [];
+    if (c.langs.length) said.push('In ' + c.langs.map(function (l) { return labelOf(SCREEN_LANGS, l); }).join(' and ') + (c.langs.length === 1 ? ' only' : ''));
+    if (board === 'fids' && c.view) said.push(labelOf(SCREEN_VIEWS, c.view));
+    if (c.turned) said.push(labelOf(SCREEN_TURNS, c.turned));
+    if (board === 'gids') {
+      var off = SCREEN_BLOCKS.filter(function (b) { return !c.blocks[b.value]; }).map(function (b) { return b.label.toLowerCase(); });
+      if (off.length) said.push('Without the ' + off.join(' or the '));
+    }
+    return said.length ? 'Own choices: ' + said.join('. ') + '.' : '';
+  }
+  /** What is wrong with a TV's choices, or ''. */
+  function choicesProblem(c, belt, board) {
+    if (c.langs.length > 1 && c.langs[0] === c.langs[1]) return 'Pick two different languages, or one.';
+    if (board === 'gids' && !SCREEN_BLOCKS.some(function (b) { return c.blocks[b.value]; })) return 'Keep at least one block on: a gate screen needs something to show.';
+    if (board === 'bids' && belt && !BELT.test(belt)) return 'A belt looks like 2, 4A or 1-4.';
+    return '';
+  }
+  function choicesArea(s) {
+    var may = canChange(s.airport), code = s.code;
+    var draft = state.screenDrafts[code] || { choices: JSON.parse(JSON.stringify(s.choices)), belt: s.belt };
+    var c = draft.choices;
+    var changed = !sameThing(choicesBody(c, s.board), choicesBody(s.choices, s.board)) || (s.board === 'bids' && tidy(draft.belt).toUpperCase() !== s.belt);
+    var keep = function () { state.screenDrafts[code] = draft; draw(); };
+    var langList = function (id, label, value, options, pick, off) {
+      var box = el('select', { id: id, class: 'field', disabled: !may || !!off, 'aria-label': label + ' of ' + s.name, on: { change: function (e) { pick(e.target.value); } } },
+        options.map(function (o) { return el('option', { value: o.value }, o.label); }));
+      box.value = value;
+      return el('div', { class: 'ask' }, el('label', { for: id }, label), box);
+    };
+    var main = c.langs[0] || '', second = c.langs[1] || '';
+    var kids = [
+      el('h3', {}, 'Choices of ' + s.name),
+      may ? el('p', { class: 'hint' }, 'For this TV only. It takes them within 2 minutes.') :
+        el('p', { class: 'notice' }, 'You can look here, but not change them: only ' + managerOf(s.airport) + ' can.'),
+      el('div', { class: 'pair' },
+        langList('langs-main-' + code, 'Main language', main, [{ value: '', label: 'As the airport' }].concat(SCREEN_LANGS), function (v) {
+          c.langs = v ? [v].concat(second && second !== v ? [second] : []) : []; keep();
+        }),
+        langList('langs-second-' + code, 'Second language', second, [{ value: '', label: 'None' }].concat(SCREEN_LANGS.filter(function (l) { return l.value !== main; })), function (v) {
+          if (!main) return;
+          c.langs = v ? [main, v] : [main]; keep();
+        }, !main)),
+      main ? null : el('p', { class: 'hint' }, 'With no main language picked, the TV speaks the languages of the airport.'),
+      s.board === 'fids' ? el('div', { class: 'ask' }, el('span', { class: 'over' }, 'What it shows'),
+        choice({ id: 'view-' + code, label: 'What ' + s.name + ' shows', options: SCREEN_VIEWS, value: c.view, disabled: !may, pick: function (v) { c.view = v; keep(); } })) : null,
+      el('div', { class: 'ask' }, el('span', { class: 'over' }, 'How the TV stands'),
+        choice({ id: 'turned-' + code, label: 'How ' + s.name + ' stands', options: SCREEN_TURNS, value: c.turned, disabled: !may, pick: function (v) { c.turned = v; keep(); } }),
+        el('p', { class: 'hint' }, 'For a TV hung on its side. Upright when the TV turns its own picture; if it does not, the turn that shows the board the right way up (right is the way a clock turns).')),
+      s.board === 'gids' ? el('div', { class: 'ask' }, el('span', { class: 'over' }, 'Gate screen blocks'),
+        el('div', { class: 'ticks' }, SCREEN_BLOCKS.map(function (b) {
+          var id = 'block-' + b.value + '-' + code;
+          return el('label', { for: id }, el('input', { type: 'checkbox', id: id, checked: !!c.blocks[b.value], disabled: !may,
+            on: { change: function (e) { c.blocks[b.value] = !!e.target.checked; keep(); } } }), el('span', {}, el('b', {}, b.label)));
+        }))) : null,
+      s.board === 'bids' ? el('div', { class: 'ask' }, el('label', { for: 'belt-' + code }, 'Belt'),
+        el('input', { type: 'text', id: 'belt-' + code, class: 'field short', value: draft.belt, maxlength: '7', autocomplete: 'off', spellcheck: 'false', disabled: !may,
+          on: { input: function (e) { draft.belt = e.target.value; state.screenDrafts[code] = draft; if (changed !== (tidy(draft.belt).toUpperCase() !== s.belt)) draw(); } } }),
+        el('p', { class: 'hint' }, 'Like 2, 4A or 1-4. Left empty, the TV keeps a belt its address names, or picks one by itself.')) : null,
+      line('choices-' + code),
+      may && changed ? el('div', { class: 'actions' },
+        button('Undo', { id: 'undo-choices-' + code, on: { click: function () { delete state.screenDrafts[code]; say('choices-' + code, '', ''); draw(); } } }),
+        button('Save choices', { id: 'save-choices-' + code, on: { click: function () { saveChoices(s, draft); } } }, 'primary')) : null
+    ];
+    return el('div', { class: 'choices', id: 'choices-area-' + code, role: 'group', 'aria-label': 'Choices of ' + s.name }, kids);
+  }
+  function saveChoices(s, draft) {
+    var belt = s.board === 'bids' ? tidy(draft.belt).toUpperCase() : '';
+    var problem = choicesProblem(draft.choices, belt, s.board);
+    if (problem) { say('choices-' + s.code, 'bad', problem); return; }
+    var was = plainObject(s.stored);
+    // the screen as it is, with its own choices: the server replaces the whole line
+    var body = { name: String(was.name || s.name), airport: s.airport, board: s.board, gate: String(was.gate || ''), belt: belt, choices: choicesBody(draft.choices, s.board) };
+    save({
+      line: 'choices-' + s.code, record: 'screens', airport: s.airport, where: 'screen ' + s.name + ' (' + s.code + ')', when: 'The TV changes within 2 minutes.',
+      why: function (a) { return a.status === 403 && !isAdmin() && canChange(s.airport) ? 'Not saved: that TV is a screen of another airport now, so it is not yours to change. An Admin can.' : ''; },
+      send: function () { return { method: 'PUT', path: '/api/screens/' + s.code, body: body }; },
+      kept: function (a) { var k = plainObject(a.screen); return k.board === body.board && String(k.belt || '') === belt && sameThing(k.choices || null, body.choices); },
+      done: function (a) { state.screens.data[s.code] = a.screen; state.screens = fresher(state.screens.data); delete state.screenDrafts[s.code]; }
+    });
   }
   /** What is wrong with a screen's form, or ''. */
   function screenProblem(f, taken) {
@@ -2595,10 +2739,10 @@
     start: start, tuning: tuning,
     lists: {
       AIRPORTS: AIRPORTS, THEMES: THEMES, FONTS: FONTS, ROW_SIZES: ROW_SIZES, LOGO_SIZES: LOGO_SIZES, WEATHER_ICONS: WEATHER_ICONS, FLOORS: FLOORS, ROW_COLOURS: ROW_COLOURS, AIRLINE_COLUMN: AIRLINE_COLUMN,
-      SCREEN_BOARDS: SCREEN_BOARDS, ROLES: ROLES, MEDIA_KINDS: MEDIA_KINDS, UPLOAD_KINDS: UPLOAD_KINDS, LIMITS: LIMITS, SCREEN_CODE: SCREEN_CODE, GATE: GATE,
+      SCREEN_BOARDS: SCREEN_BOARDS, SCREEN_LANGS: SCREEN_LANGS, SCREEN_VIEWS: SCREEN_VIEWS, SCREEN_TURNS: SCREEN_TURNS, SCREEN_BLOCKS: SCREEN_BLOCKS, BELT: BELT, ROLES: ROLES, MEDIA_KINDS: MEDIA_KINDS, UPLOAD_KINDS: UPLOAD_KINDS, LIMITS: LIMITS, SCREEN_CODE: SCREEN_CODE, GATE: GATE,
       COLOUR_KEYS: COLOUR_KEYS, COLOUR_PARTS: COLOUR_PARTS, AIRLINES: AIRLINES, AD_MODES: AD_MODES, AD_SECONDS: AD_SECONDS
     },
-    words: { savedLine: savedLine, notSavedLine: notSavedLine, outcome: outcome, place: place, dockLists: dockLists, screenProblem: screenProblem, fileProblem: fileProblem, youtubeId: youtubeId, youtubeRef: youtubeRef, adSeconds: adSeconds, PASSWORD_REFUSED: PASSWORD_REFUSED, USER_NAME: USER_NAME, madePassword: madePassword, NOT_SENT: NOT_SENT },
+    words: { savedLine: savedLine, notSavedLine: notSavedLine, outcome: outcome, place: place, dockLists: dockLists, screenProblem: screenProblem, choicesProblem: choicesProblem, choicesWords: choicesWords, fileProblem: fileProblem, youtubeId: youtubeId, youtubeRef: youtubeRef, adSeconds: adSeconds, PASSWORD_REFUSED: PASSWORD_REFUSED, USER_NAME: USER_NAME, madePassword: madePassword, NOT_SENT: NOT_SENT },
     colours: { readable: readable, contrast: contrast },
     addresses: { API: API, PICTURES: PICTURES }
   };
