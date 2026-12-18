@@ -37,7 +37,15 @@
   const liveDesign = DESIGN_RE.test(params.get('design') || '') ? params.get('design') : '';
   const liveAirport = /^[A-Za-z0-9]{3,4}$/.test(params.get('ap') || '') ? params.get('ap') : '';
   const tvMode = !!(tvScreen && liveDesign && liveAirport);
-  const airport = liveDesign && liveAirport ? Airports.contextForCode(liveAirport) : Airports.resolve(location.hostname, location.search);
+  // the airport the Studio opens for at this address (studio.js): the link,
+  // the address, else the airport this browser last showed on a board
+  function rememberedAirport() {
+    try { return sessionStorage.getItem('fids_airport') || localStorage.getItem('fids_airport') || ''; } catch (error) { return ''; }
+  }
+  const airport = liveDesign && liveAirport ? Airports.contextForCode(liveAirport) : Airports.resolve(location.hostname, location.search, rememberedAirport());
+  // a staff preview finds what an older Studio kept under a site of ours,
+  // as the Studio does (a TV reads the server, and moves nothing)
+  if (!liveDesign) { try { Schema.adoptStrandedDesigns(localStorage, Airports.strandedLabel(location.hostname), airport); } catch (error) {} }
   const requestedDataMode = StudioData.runtimeMode(location.search);
   const directDocumentId = params.get('doc') || '';
   const fixedLanguage = params.get('lang') || '';
@@ -107,7 +115,7 @@
       : 'A TV plays a Studio design when its line in the Screens list names one (the Studio, Displays). Designs published from this browser can be looked at below.';
     $('#playerSetupList').innerHTML = publishedIds.map(function (documentId) {
       const entry = published[documentId];
-      return '<a href="player.html?doc=' + encodeURIComponent(documentId) + '">' + Render.escapeHTML(entry.document && entry.document.name || documentId) + '<small>v' + (entry.version || 1) + ' · direct document</small></a>';
+      return '<a href="player.html?ap=' + encodeURIComponent(airport.iata) + '&doc=' + encodeURIComponent(documentId) + '">' + Render.escapeHTML(entry.document && entry.document.name || documentId) + '<small>v' + (entry.version || 1) + ' · direct document</small></a>';
     }).join('') || '<a href="index.html">Open the Studio →</a>';
   }
 
@@ -121,7 +129,9 @@
     // screen, 10:10 with ?clock=1010 (a picture of one). The date and the
     // scene rules' minutes stay real.
     const shown = BoardStrings.clockNow(now, timezone);
-    let time, date, minutes;
+    let time, date, minutes, time24 = '';
+    // v24238 — the 24-hour form, for a clock block set to 24 hours
+    try { time24 = BoardStrings.time(shown, lang, timezone, { clock24: true }); } catch (error) {}
     try {
       time = BoardStrings.time(shown, lang, timezone);
       date = BoardStrings.date(now, lang, { weekday: 'long', month: 'long', day: 'numeric' }, timezone);
@@ -133,7 +143,7 @@
       date = BoardStrings.date(now, lang, { weekday: 'long', month: 'long', day: 'numeric' });
       minutes = now.getHours() * 60 + now.getMinutes();
     }
-    return { time: time, date: date, minutes: minutes };
+    return { time: time, time24: time24, date: date, minutes: minutes };
   }
 
   function baseRows(direction) {
@@ -189,6 +199,16 @@
     return { canvas: 'PREVIEW', label: 'Preview data', fallback: false };
   }
 
+  // v24238 — the page of each table and the picture of each ad as last
+  // drawn, in the state then on screen (Render.turnOf): the clock below draws
+  // again only when one of them changes
+  let sceneDrawn = 'default';
+  let turnsDrawn = '';
+  function turnsAt(scene, rows, nowMs) {
+    const context = { family: documentModel.family, rows: rows, nowMs: nowMs };
+    return Render.effectiveModules(documentModel, scene).map(function (module) { return Render.turnOf(module, context); }).join('|');
+  }
+
   function renderFrame() {
     if (!documentModel) return;
     const frame = $('#playerFrame');
@@ -196,6 +216,9 @@
     const clock = clockNow(language.code);
     const rows = { departures: baseRows('departures'), arrivals: baseRows('arrivals') };
     const scene = Render.evaluateStateRules(documentModel, { clock: clock, rows: rows });
+    const nowMs = Date.now();
+    sceneDrawn = scene;
+    turnsDrawn = turnsAt(scene, rows, nowMs);
     const sceneEntry = documentModel.scenes.find(function (item) { return item.id === scene; });
     const badge = dataBadge();
     const ratio = documentModel.canvas.width / documentModel.canvas.height;
@@ -232,7 +255,7 @@
       rows: rows,
       nextLanguage: nextLanguageLabel(),
       brandLogo: documentModel.brand && documentModel.brand.logo || '',
-      nowMs: Date.now(),
+      nowMs: nowMs,
       strictWords: liveDesign ? true : false,
       selectedId: null,
       editing: false,
@@ -543,16 +566,14 @@
     renderFrame();
   }, 20000);
 
+  // A table's next page or an ad's next picture, within a second of its
+  // time, drawn once (a weak TV stick is not asked to draw the same frame
+  // again every tick); the modules are those of the state on screen.
   setInterval(function () {
     if (!documentModel) return;
-    const paging = documentModel.modules.some(function (module) {
-      if (module.enabled === false || (module.type !== 'flight-table' && module.type !== 'claim-table')) return false;
-      const direction = module.props.direction || (documentModel.family === 'bids' || documentModel.family === 'baggage' ? 'arrivals' : 'departures');
-      const perPage = Math.min(12, Math.max(3, Number(module.props.maxRows) || 5));
-      return baseRows(direction).length > perPage;
-    });
-    if (paging) drawFrame();
-  }, 2000);
+    const rows = { departures: baseRows('departures'), arrivals: baseRows('arrivals') };
+    if (turnsAt(sceneDrawn, rows, Date.now()) !== turnsDrawn) drawFrame();
+  }, 1000);
 
   let rotationCounter = 0;
   setInterval(function () {

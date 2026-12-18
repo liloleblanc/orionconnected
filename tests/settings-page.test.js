@@ -1355,10 +1355,15 @@ test('Board languages: one or two, each by its own name, saved as one field; the
   const ui = await open();
   assert.ok(ui.has('card-langs'));
   const card = () => ui.text('card-langs');
-  assert.match(card(), /^Board languagesChanges: departures and arrivals, gate screens and baggage\./);
+  assert.match(card(), /^Board languagesChanges: departures and arrivals with the scrolling bar, gates, baggage and air traffic\./);
   assert.match(card(), /The boards show English, then Français\./);
   assert.match(card(), /None picked: these are the usual languages of Moncton \(YQM\)\./);
   assert.match(card(), /A TV with its own languages \(its Choices in the Screens list\) keeps them, and the address of a board can still set them\./);
+  assert.match(card(), /A TV playing a Display Studio design shows the TV's own languages, or else those of the design\./, 'the airport languages do not reach a Studio design');
+  // the drawing is in English whatever is picked: said while a pick waits
+  const sample = () => ui.text('main').match(/Sample(With your picks, not saved yet|As it is now)/)[1];
+  assert.equal(sample(), 'As it is now');
+  assert.ok(!ui.has('sample-langs'), 'no languages waiting, nothing to say');
   assert.doesNotMatch(card(), /Québec/, 'Moncton is not in Québec');
   assert.deepEqual(optionsOf(ui, 'langs-main'), [['', 'The usual ones', null], ...OWN_NAMES.map(([v, w]) => [v, w, v])]);
   const arabic = [...walk(ui.$('langs-main'))].find((n) => n instanceof Element && n.value === 'ar');
@@ -1369,6 +1374,8 @@ test('Board languages: one or two, each by its own name, saved as one field; the
   assert.deepEqual(optionsOf(ui, 'langs-second').map((o) => o[0]), ['', 'en', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'], 'never the main one twice');
   pickFrom(ui, 'langs-second', 'en');
   assert.match(card(), /The boards show Français, then English\./);
+  assert.equal(sample(), 'With your picks, not saved yet');
+  assert.equal(ui.text('sample-langs'), 'The languages you picked are not drawn here. The link below shows them on a board.', 'the sample says it is not drawing the languages');
   const link = [...walk(ui.$('main'))].find((n) => n instanceof Element && n.tagName === 'a' && /Open the departures board/.test(n.textContent));
   assert.equal(link.getAttribute('href'), 'https://fids.orionconnected.com/fids?ap=YQM&langs=fr,en', 'the board in the picked languages, named in its address');
   await ui.settled();
@@ -1381,6 +1388,7 @@ test('Board languages: one or two, each by its own name, saved as one field; the
   assert.equal(kept.tickerMessage, 'stays', 'everything else the airport has is untouched');
   assert.equal(kept.logoSize, 'small');
   assert.ok(!ui.has('save-langs'), 'nothing is left to save');
+  assert.ok(!ui.has('sample-langs'), 'saved: the hint goes with the pick');
   assert.doesNotMatch(card(), /None picked/);
   // one only
   pickFrom(ui, 'langs-second', '');
@@ -1389,10 +1397,14 @@ test('Board languages: one or two, each by its own name, saved as one field; the
   await ui.until(() => ui.api.writes().length === 2 && /^Saved/.test(ui.text('line-langs')), 'the second save');
   assert.deepEqual(ui.api.writes()[1].body, { langs: ['fr'] });
   assert.deepEqual(ui.api.kept('airport:YQM').langs, ['fr']);
-  // a main language that was the second: the second goes
+  // the second language made the main one: the two swap places
   pickFrom(ui, 'langs-second', 'ja');
   pickFrom(ui, 'langs-main', 'ja');
-  assert.match(card(), /The boards show 日本語 only\./);
+  assert.match(card(), /The boards show 日本語, then Français\./);
+  assert.equal(ui.$('langs-second').value, 'fr');
+  // another main language keeps the second
+  pickFrom(ui, 'langs-main', 'de');
+  assert.match(card(), /The boards show Deutsch, then Français\./);
   // back to the usual ones: null, and the server keeps no languages
   pickFrom(ui, 'langs-main', '');
   assert.match(card(), /The boards show English, then Français\./);
@@ -1912,14 +1924,16 @@ test('this page ships in a workflow of its own, by hand only, and the boards\' d
   assert.match(HTML, /<title>Settings<\/title>/); assert.match(HTML, /src="settings\.js"/);
 });
 
-test('Design links both design tools, for every role, in a new tab', async () => {
+// v24238 — one tool: the Template Designer is retired (/designer lands on
+// the Studio), and the Studio opens for the airport chosen here
+test('Design links the Display Studio alone, for the airport, for every role, in a new tab', async () => {
   for (const who of [undefined, 'desk', 'lobby']) {
     const ui = await open(who ? { who } : {});
     ui.click('nav-design'); await ui.settled(40);
     const links = {};
     for (const n of walk(ui.$('main'))) if (n instanceof Element && n.tagName === 'a') links[n.id] = n;
-    assert.equal(links['open-studio'].getAttribute('href'), 'https://fids.orionconnected.com/studio/', String(who));
-    assert.equal(links['open-designer'].getAttribute('href'), 'https://fids.orionconnected.com/designer', String(who));
+    assert.match(links['open-studio'].getAttribute('href'), /^https:\/\/fids\.orionconnected\.com\/studio\/\?ap=[A-Z0-9]{3,4}$/, String(who));
+    assert.equal(links['open-designer'], undefined, String(who));
     for (const a of Object.values(links)) { assert.equal(a.getAttribute('target'), '_blank'); assert.match(a.getAttribute('rel'), /noopener/); }
     assert.deepEqual(ui.api.writes(), []);
   }

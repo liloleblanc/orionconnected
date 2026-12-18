@@ -1045,7 +1045,7 @@
     { id: 'look', label: 'Look', sub: 'Colours, font, row size', view: lookView },
     { id: 'airport', label: 'Airport', sub: 'Name, logo, dry dock', view: airportView },
     { id: 'media', label: 'Media', sub: 'Library and gate screen ads', view: mediaView },
-    { id: 'design', label: 'Design', sub: 'Display Studio, Template Designer', view: designView },
+    { id: 'design', label: 'Design', sub: 'Display Studio', view: designView },
     { id: 'people', label: 'People', sub: 'Who can sign in', view: peopleView }
   ];
   function sectionOf(id) {
@@ -1377,8 +1377,8 @@
   function langsCard() {
     var code = state.airport, on = now('langs'), may = canHere(), quebec = isQuebec(code), usual = usualLangs(code);
     var main = on[0] || '', second = on[1] || '';
-    var menu = function (id, label, value, options, off, pick) {
-      var box = el('select', { id: id, class: 'field', disabled: !may || !!off, 'aria-label': label + ' of the boards', on: { change: function (e) { pick(e.target.value); } } }, options);
+    var menu = function (id, label, value, options, pick) {
+      var box = el('select', { id: id, class: 'field', disabled: !may, 'aria-label': label + ' of the boards', on: { change: function (e) { pick(e.target.value); } } }, options);
       box.value = value;
       return el('div', { class: 'ask' }, el('label', { for: id }, label), box);
     };
@@ -1386,20 +1386,23 @@
     // not is still shown, so the page says what the boards do
     var mains = BOARD_LANGS.filter(function (l) { return !quebec || l.value === 'fr' || l.value === main; });
     var shown = on.length ? on : usual;
-    return card('Board languages', 'departures and arrivals, gate screens and baggage', [
+    return card('Board languages', 'departures and arrivals with the scrolling bar, gates, baggage and air traffic', [
       el('div', { class: 'pair' },
-        menu('langs-main', 'Main language', main, [el('option', { value: '' }, 'The usual ones')].concat(mains.map(langOption)), false, function (v) {
-          pickLook('langs', v ? [v].concat(second && second !== v ? [second] : []) : [], 'langs');
+        menu('langs-main', 'Main language', main, [el('option', { value: '' }, 'The usual ones')].concat(mains.map(langOption)), function (v) {
+          // the second language made the main one swaps places with it
+          var other = v === second ? main : second;
+          pickLook('langs', v ? [v].concat(other && other !== v ? [other] : []) : [], 'langs');
         }),
         // a second language once there is a main one (a list that does
         // nothing is never shown)
-        main ? menu('langs-second', 'Second language', second, [el('option', { value: '' }, 'None')].concat(BOARD_LANGS.filter(function (l) { return l.value !== main; }).map(langOption)), false, function (v) {
+        main ? menu('langs-second', 'Second language', second, [el('option', { value: '' }, 'None')].concat(BOARD_LANGS.filter(function (l) { return l.value !== main; }).map(langOption)), function (v) {
           pickLook('langs', v ? [main, v] : [main], 'langs');
         }) : null),
       el('p', { class: 'big-line' }, 'The boards show ', langNames(shown), '.'),
       on.length ? null : el('p', { class: 'hint' }, 'None picked: these are the usual languages of ' + place(code) + '.'),
       quebec ? el('p', { class: 'hint strong' }, place(code) + ' is in Québec: French is always one of the two languages, and comes first.') : null,
       el('p', { class: 'hint' }, 'A TV with its own languages (its Choices in the Screens list) keeps them, and the address of a board can still set them. A board where staff picked languages in the menu on that board keeps those too.'),
+      el('p', { class: 'hint' }, 'A TV playing a Display Studio design shows the TV\'s own languages, or else those of the design.'),
       el('p', { class: 'hint' }, 'Phones show one language: the phone\'s own, or the one its passenger picks.'),
       saveBar('langs', ['langs'], function () {
         var list = now('langs'), problem = langsProblem(list, code);
@@ -1744,25 +1747,29 @@
       f && f.notDrawn ? el('p', { class: 'hint strong' }, 'Possibility cannot be drawn on this page. The boards have it.') : null,
       f ? null : el('p', { class: 'hint strong' }, 'The font stored now is not one this page can draw.'),
       logoRows ? el('p', { class: 'hint strong' }, 'The rows in the airport logo\'s colours are not drawn here. The link below shows them on a board.') : null,
+      // v24242 — the drawing is in English whatever the languages; a pick
+      // not saved yet is shown on a board through the link (?langs=)
+      'langs' in state.drafts ? el('p', { id: 'sample-langs', class: 'hint strong' }, 'The languages you picked are not drawn here. The link below shows them on a board.') : null,
       el('p', { class: 'hint' }, el('a', { href: BOARDS + 'fids?ap=' + state.airport + rowsTry + langsTry, target: '_blank', rel: 'noopener noreferrer' }, 'Open the departures board in a new tab')));
   }
 
   // ── DESIGN ────────────────────────────────────────────────────────────────
-  // The two design tools are pages of the boards site. The old board menu,
-  // their only way in until now, shows only to someone signed in on that
-  // board, so they are linked here for everyone signed in. Nothing here saves.
+  // The Display Studio is a page of the boards site, the one designer since
+  // v24238 (the Template Designer is retired: /designer now lands on the
+  // Studio). It opens for the airport chosen here (?ap=, the boards' rule),
+  // where an Admin or a Manager of that airport saves and publishes and
+  // everyone else looks. Which design a TV plays is chosen on its line under
+  // Screens. Nothing here saves.
+  function studioAddress(code) { return BOARDS + 'studio/?ap=' + encodeURIComponent(code); }
   function designView() {
-    function tool(id, title, words, href, label) {
-      return card(title, null, [
-        el('p', {}, words),
-        el('p', { class: 'hint' }, el('a', { id: id, href: href, target: '_blank', rel: 'noopener noreferrer' }, label))
-      ], 'card-' + id);
-    }
+    var code = state.airport;
     return [el('h1', {}, 'Design'),
-      el('p', { class: 'lede' }, 'The tools that build what a screen shows. Each opens in a new tab.'),
+      el('p', { class: 'lede' }, 'The tool that builds what a screen shows. It opens in a new tab.'),
       el('div', { class: 'cards single' },
-        tool('open-studio', 'Display Studio', 'The newer designer: departures, gate, baggage claim, check-in and baggage office screens, with states, rules and nine languages.', BOARDS + 'studio/', 'Open the Display Studio in a new tab'),
-        tool('open-designer', 'Template Designer', 'The older designer: a blank canvas or a starting template (gate boarding, departures, baggage claim, welcome screen).', BOARDS + 'designer', 'Open the Template Designer in a new tab'))];
+        card('Display Studio', null, [
+          el('p', {}, 'Departures, gate, baggage claim, check-in and baggage office screens, with states, rules and nine languages, saved for ' + place(code) + '. Pick which TVs play a design under Screens.'),
+          el('p', { class: 'hint' }, el('a', { id: 'open-studio', href: studioAddress(code), target: '_blank', rel: 'noopener noreferrer' }, 'Open the Display Studio in a new tab'))
+        ], 'card-open-studio'))];
   }
 
   // ── AIRPORT ───────────────────────────────────────────────────────────────

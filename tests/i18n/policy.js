@@ -66,7 +66,6 @@ const PASSENGER_SCRIPTS = [
   'fids-current/js/feed-router.js',
   'fids-current/js/gids-layout.js',
   'fids-current/js/gids-mobile-nav.js',
-  'fids-current/js/template-renderer.js',
   'fids-current/js/studio-render.js',
   'fids-current/js/studio-data.js',
   'fids-current/js/studio-player.js',
@@ -126,16 +125,12 @@ const NON_PASSENGER = {
   'fids-current/js/ui-options.js': 'operator: operator display options',
   'fids-current/js/local-media.js': 'operator: media library',
   'fids-current/js/media-adjust.js': 'operator: media adjustment panel',
-  'fids-current/js/screen-capture.js': 'operator: screen capture tool',
   'fids-current/js/studio-schema.js': 'operator: the Studio document schema and editor labels',
-  // loaded only by the Studio editor (studio/index.html) and the board
-  // designer (designer.html), operator pages
+  // loaded only by the Studio editor (studio/index.html), an operator page
   'fids-current/js/studio.js': 'operator: the Studio editor',
-  'fids-current/js/designer.js': 'operator: the board designer',
   'fids-current/css/studio.css': 'operator: the Studio editor',
   'fids-current/css/studio-pilot.css': 'operator: the Studio editor',
   'fids-current/css/studio-sections.css': 'operator: the Studio editor',
-  'fids-current/css/designer.css': 'operator: the board designer',
   '/mapcdn/leaflet.js': 'code: map library (vendor)',
   '/mapcdn/leaflet-arc.js': 'code: map library (vendor)'
 };
@@ -532,7 +527,6 @@ const LANG_POSITION_FUNCTIONS = {
 const NON_PASSENGER_PAGES = {
   'fids-current/picker.html': 'operator: the airport and screen picker',
   'fids-current/screen.html': 'operator: the pairing screen an unclaimed display shows to its installer',
-  'fids-current/designer.html': 'operator: the board designer',
   'fids-current/studio/index.html': 'operator: the Studio editor',
   'fids-current/assets/asset-library.html': 'operator: the asset library'
 };

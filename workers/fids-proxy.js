@@ -2331,6 +2331,9 @@ const STUDIO_PROP_RULES = {
   size: { min: 1, max: 12 }, weight: { min: 300, max: 900 }, opacity: { min: 5, max: 100 },
   radius: { min: 0, max: 20 }, skew: { min: -45, max: 45 }, maxRows: { min: 3, max: 12 },
   pageSeconds: { min: 3, max: 60 },
+  // v24238 — what the Studio took over from the retired Template Designer:
+  // an ad's pictures shown in turn and the seconds each, a 24-hour clock
+  seconds: { min: 3, max: 120 }, images: { pictures: 8 }, clock24: { yes: true },
   align: { one: ["", "left", "center", "right"] }, fit: { one: ["", "contain", "cover"] },
   surface: { one: ["", "glass", "solid"] }, panel: { one: ["", "dark", "light"] },
   direction: { one: ["departures", "arrivals"] }, sort: { one: ["", "manual"] },
@@ -2441,6 +2444,12 @@ function studioProps(raw, type, where) {
       for (const col of rule.columns) if (v[col] !== undefined) c[col] = v[col] !== false;
       out[k] = c;
     } else if (rule.picture) out[k] = studioPicture(v, at);
+    else if (rule.pictures) {
+      if (!Array.isArray(v)) studioRefuse(at + " must be a list of pictures");
+      if (v.length > rule.pictures) studioRefuse(at + " can hold " + rule.pictures + " pictures at most");
+      // an empty list is kept: in a state it takes the design's pictures off
+      out[k] = v.map((x, i) => studioPicture(x, at + " " + (i + 1))).filter(Boolean);
+    }
     else if (rule.gate) {
       const g = String(v).trim().toUpperCase();
       if (!/^[A-Z]?[0-9]{1,3}[A-Z]?$/.test(g)) studioRefuse(at + " should look like 4, A4, C77 or 12B");
@@ -2484,6 +2493,15 @@ function studioCleanDocument(raw, ap, id) {
   const airport = { id: ap.toLowerCase(), iata: ap, name: studioText(a.name, 120, "The airport name"), timezone: tz, siteHost: host };
   const c = raw.canvas && typeof raw.canvas === "object" ? raw.canvas : {};
   const canvas = { width: Math.round(studioNum(c.width, 640, 3840, 1920)), height: Math.round(studioNum(c.height, 360, 2160, 1080)), safeArea: c.safeArea !== false };
+  // v24238 — the canvas background (the retired Template Designer's): a
+  // colour and a picture from the libraries, each only when set
+  const canvasColour = studioColour(c.background, "The background colour", "");
+  const canvasPicture = studioPicture(c.backgroundImage, "The background picture");
+  if (canvasColour) canvas.background = canvasColour;
+  if (canvasPicture) {
+    canvas.backgroundImage = canvasPicture;
+    canvas.backgroundFit = ["cover", "contain", "center", "tile"].indexOf(c.backgroundFit) !== -1 ? c.backgroundFit : "cover";
+  }
   const b = raw.brand && typeof raw.brand === "object" ? raw.brand : {};
   const bc = b.colors && typeof b.colors === "object" ? b.colors : {};
   const brand = {
