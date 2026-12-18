@@ -30,7 +30,7 @@ const POLICY = require('./i18n/policy.js');
 // ── a DOM small enough to read ─────────────────────────────────────────────
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 function decode(s) {
-  return s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  return s.replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" })[e]);
 }
 class Text { constructor(v) { this.nodeType = 3; this.value = v; this.parentNode = null; } get textContent() { return this.value; } }
 class El {
@@ -67,17 +67,18 @@ class El {
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
 }
 function parseInto(parent, html) {
-  const re = /<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>|<(\/?)([a-zA-Z][\w-]*)((?:\s+[^\s=>\/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)/g;
+  const re = /<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1\b[^>]*>|<(\/?)([a-zA-Z][\w-]*)(?=[\s\/>])((?:[^>"']|"[^"]*"|'[^']*')*)>|([^<]+)/gi;
   let m, cur = parent;
   while ((m = re.exec(html))) {
     if (m[0].startsWith('<!--') || m[1]) continue;
-    if (m[6] != null) { if (m[6]) cur.appendChild(new Text(decode(m[6]))); continue; }
+    if (m[5] != null) { if (m[5]) cur.appendChild(new Text(decode(m[5]))); continue; }
     const tag = m[3].toLowerCase();
     if (m[2] === '/') { let e = cur; while (e && e !== parent && e.tagName !== tag.toUpperCase()) e = e.parentNode; if (e && e !== parent) cur = e.parentNode; continue; }
     const attrs = [];
-    for (const a of (m[4] || '').matchAll(/([^\s=>\/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) attrs.push([a[1], decode(a[2] ?? a[3] ?? a[4] ?? '')]);
+    const rawAttrs = m[4] || '', selfClose = /\/\s*$/.test(rawAttrs);
+    for (const a of rawAttrs.matchAll(/([^\s=>\/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) attrs.push([a[1], decode(a[2] ?? a[3] ?? a[4] ?? '')]);
     const el = cur.appendChild(new El(tag, attrs));
-    if (!VOID.has(tag) && !m[5]) cur = el;
+    if (!VOID.has(tag) && !selfClose) cur = el;
   }
 }
 // selectors: compounds of tag, #id, .class and [attr] / [attr="v"], joined by spaces
@@ -106,7 +107,7 @@ function store() {
   return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), _m: m };
 }
 const BODY = PICKER.slice(PICKER.indexOf('<body>') + 6, PICKER.indexOf('</body>'));
-const INLINE = [...BODY.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+const INLINE = [...BODY.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)].filter((m) => !/\bsrc\s*=/i.test(m[1])).map((m) => m[2]);
 assert.equal(INLINE.length, 1, 'the picker has one inline script in its body');
 
 // The page, run: { href, logouts, keys(), win }
@@ -207,6 +208,62 @@ test('Back with no board behind it goes to the airport board, still signing no o
   assert.equal(x.logouts, 0);
 });
 
+test('Back is still the way out of a demo: it lands on a live board and ends the demo in this tab', () => {
+  // the entry page's Demo (the one writer of fids_mode=demo), then Back from
+  // the picker with no board behind it: the airport board, live
+  const p = open({ referrer: 'https://fids.orionconnected.com/', session: { fids_mode: 'demo', fids_airport: 'YHZ' } });
+  assert.equal(p.shown(p.el('pickerBadgeDemo')), true, 'the demo session shows DEMO');
+  p.run('goBack()');
+  assert.deepEqual(p.went, ['https://yhz.orionconnected.com/fids?mode=live']);
+  assert.equal(p.win.sessionStorage.getItem('fids_mode'), 'live', 'the demo session ends in this tab');
+  assert.equal(p.logouts, 0, 'and no one is signed out');
+  // a demo board behind it, whose address asked for the demo: the same board, live
+  const q = open({ host: 'yqm.orionconnected.com', referrer: 'https://yqm.orionconnected.com/gids.html?ap=YQM&mode=demo&gate=2', session: { fids_mode: 'demo', fids_airport: 'YQM' } });
+  q.run('goBack()');
+  assert.deepEqual(q.went, ['/gids.html?ap=YQM&mode=live&gate=2'], 'back to gate 2, live');
+  assert.equal(q.win.sessionStorage.getItem('fids_mode'), 'live');
+  // with nothing known: the departures board, and the tab is live
+  const r = open({ referrer: '', session: { fids_mode: 'demo' } });
+  r.run('goBack()');
+  assert.deepEqual(r.went, ['/fids']);
+  assert.equal(r.win.sessionStorage.getItem('fids_mode'), 'live');
+  // a live session keeps its board address as it was
+  const s = open({ host: 'yqm.orionconnected.com', referrer: 'https://yqm.orionconnected.com/gids?gate=2&mode=live', session: { fids_mode: 'live' } });
+  s.run('goBack()');
+  assert.deepEqual(s.went, ['/gids?gate=2&mode=live']);
+});
+
+test('the cards and Back open the airport the words follow (?ap= first, then the tab)', () => {
+  // picker?ap=YQB in a tab whose airport is Moncton: French first, and the boards of YQB
+  for (const [screen, page] of [['fids', 'fids'], ['gids', 'gids'], ['bids', 'bids']]) {
+    const p = open({ search: '?ap=YQB', session: { fids_mode: 'live', fids_airport: 'YQM' } });
+    assert.equal(p.document.querySelector('.ocb-hero').textContent, S.bs('pickerTitle', 'fr'), 'the words are YQB');
+    p.run("pickScreen('" + screen + "')");
+    assert.equal(p.timers.length, 1);
+    p.timers[0]();
+    assert.match(p.went[0], new RegExp('^https://yqb\\.orionconnected\\.com/' + page + '(\\?|$)'), screen + ' opens YQB: ' + p.went[0]);
+  }
+  const b = open({ search: '?ap=YQB', referrer: 'https://www.orionconnected.com/', session: { fids_mode: 'live', fids_airport: 'YQM' } });
+  b.run('goBack()');
+  assert.deepEqual(b.went, ['https://yqb.orionconnected.com/fids?mode=live'], 'Back too');
+  // no ?ap=: the tab airport, as before
+  const t = open({ session: { fids_mode: 'live', fids_airport: 'YHZ' } });
+  t.run("pickScreen('gids')");
+  t.timers[0]();
+  assert.match(t.went[0], /^https:\/\/yhz\.orionconnected\.com\/gids(\?|$)/);
+  // a demo session still opens the demo boards from the cards
+  const d = open({ session: { fids_mode: 'demo', fids_airport: 'YHZ' } });
+  d.run("pickScreen('fids')");
+  d.timers[0]();
+  assert.match(d.went[0], /[?&]mode=demo\b/);
+});
+
+test('the second-language line sits at one height on the three cards', () => {
+  const css = (BODY.match(/<style\b[^>]*>([\s\S]*?)<\/style\b[^>]*>/i) || [])[1] || '';
+  assert.match(css, /#pickerScreen \.ocb-card\{\s*display:flex;\s*flex-direction:column;\s*\}/, 'a card is a column');
+  assert.match(css, /#pickerScreen \.ocb-card-desc\{\s*flex:1 0 auto;\s*\}/, 'its first-language line takes the room left over');
+});
+
 test('Esc does nothing on the picker: no sign-out, no page change', () => {
   for (const signedIn of [false, true]) {
     const p = open({ signedIn, referrer: 'https://fids.orionconnected.com/gids?gate=2' });
@@ -249,10 +306,19 @@ test('a visitor sees no DEMO badge: the boards are always live', () => {
   const s = open({ signedIn: true });
   assert.equal(s.shown(s.el('pickerBadgeLive')), true);
   assert.equal(s.shown(s.el('pickerBadgeDemo')), false);
-  // DEMO only in a demo session asked for by name, whose boards are the demo ones
+  // DEMO only in a demo session (the entry page's Demo), whose boards are the demo ones
   const d = open({ signedIn: false, session: { fids_mode: 'demo' } });
   assert.equal(d.shown(d.el('pickerBadgeDemo')), true);
   assert.equal(d.shown(d.el('pickerBadgeLive')), false);
+  // ?mode=demo in the picker's own address is not read: the session decides
+  const a = open({ signedIn: false, search: '?mode=demo', session: { fids_mode: 'live' } });
+  assert.equal(a.shown(a.el('pickerBadgeDemo')), false, 'no DEMO from the address');
+  assert.doesNotMatch(INLINE[0].replace(/\/\/[^\n]*/g, ''), /location\.search\)\.get\(['"]mode['"]\)/, 'the page never reads its own ?mode=');
+  // the one writer of fids_mode=demo is the entry page's Demo
+  const files = fs.readdirSync(FC).filter((f) => f.endsWith('.html'))
+    .concat(fs.readdirSync(path.join(FC, 'js')).filter((f) => f.endsWith('.js')).map((f) => 'js/' + f));
+  const writers = files.filter((f) => /setItem\(\s*['"]fids_mode['"]\s*,\s*['"]demo['"]\s*\)/.test(read(f)));
+  assert.deepEqual(writers, ['index.html'], 'only the entry page starts a demo session');
   // the badges and the signed-in line are marked as staff parts, and their
   // words are never written by the script
   for (const id of ['pickerBadgeDemo', 'pickerBadgeLive', 'pickerUserInfo']) assert.ok(v.el(id).hasAttribute('data-operator'), id + ' carries data-operator');

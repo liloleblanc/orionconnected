@@ -203,6 +203,12 @@
       font-size:clamp(15px,1.3vw,21px); font-weight:800; color:#0f172a; line-height:1.25; }
     #pickerScreen .ocb-card-desc{ margin-top:8px; font-family:'AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
       font-size:clamp(12px,.95vw,15px); color:#475569; line-height:1.45; }
+    /* v24238 — the line in the second language sits at one height on the
+       three cards: the cards of a row are as tall as the tallest, and the
+       first language's line takes the room left over, however many lines
+       it runs to in that language */
+    #pickerScreen .ocb-card{ display:flex; flex-direction:column; }
+    #pickerScreen .ocb-card-desc{ flex:1 0 auto; }
     #pickerScreen .ocb-card-two{ margin-top:12px; padding-top:10px; border-top:1px solid rgba(15,23,42,.08);
       font-family:'AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
       font-size:clamp(11px,.85vw,13.5px); font-weight:600; color:#94a3b8; line-height:1.35; }
@@ -308,8 +314,10 @@
   // v24238 — NO DEMO BADGE FOR VISITORS: the boards are always live. Every
   // visitor saw a grey DEMO beside the title, though the boards the cards open
   // show live flights. The badges are for staff (data-operator): LIVE for
-  // someone signed in, DEMO only in a demo session asked for by name (the
-  // entry page's Demo, ?mode=demo), whose boards are the demo ones.
+  // someone signed in, DEMO only in a demo session, whose boards are the demo
+  // ones. This page reads the session alone (fids_mode), never ?mode= in its
+  // own address, and the one writer of 'demo' there is the entry page's Demo
+  // (index.html enterDemo): a board opened with ?mode=demo does not store it.
   document.getElementById('pickerBadgeDemo').hidden = mode !== 'demo';
   document.getElementById('pickerBadgeLive').hidden = !(signedIn && mode !== 'demo');
   if (signedIn && Auth.user) {
@@ -347,9 +355,11 @@
     // v24145 — through the one link helper: the airport address of this
     // tab airport on .com and .ca; the plain page where there is none, or for
     // an admin signed in on this origin (sign-in is per origin)
+    // v24238 — the airport the words follow (pickerAirport: ?ap= first, then
+    // this tab's), so picker?ap=YQB in French opens the boards of YQB too
     let to = fileMap[screen] || '/fids';
     try {
-      const ap = sessionStorage.getItem('fids_airport') || '';
+      const ap = pickerAirport();
       if (ap && typeof window.fidsBoardUrl === 'function') to = window.fidsBoardUrl(ap, fileMap[screen] ? screen : 'fids', { mode: sessionStorage.getItem('fids_mode') || '' });
     } catch (e) {}
     setTimeout(() => {
@@ -363,23 +373,33 @@
   // from (a board page of this site, as the browser reports it), else to the
   // departures board of this tab's airport through the one link helper, and
   // signs no one out. LOGOUT, beside the name of whoever is signed in, is
-  // the one way out.
+  // the one way out of a sign-in.
+  // Back is still the way out of a demo, as it was when it went by the
+  // opener (which sends a computer on to /fids?mode=live): it always lands on
+  // a live board. A demo session (the entry page's Demo, the DEMO badge here)
+  // ends in this tab, and a board address that asked for the demo
+  // (mode=demo) is returned to as live. The cards open the demo boards while
+  // the session is a demo, so without this nothing on screen led out of it.
   const BOARD_PAGE = /^\/(fids|gids|bids|traffic)(\.html)?\/?$/;
   function backTarget() {
     try {
       if (document.referrer) {
         const r = new URL(document.referrer);
-        if (r.origin === location.origin && BOARD_PAGE.test(r.pathname)) return r.pathname + r.search;
+        if (r.origin === location.origin && BOARD_PAGE.test(r.pathname)) {
+          if (r.searchParams.get('mode') === 'demo') r.searchParams.set('mode', 'live');
+          return r.pathname + r.search;
+        }
       }
     } catch (e) {}
     let to = '/fids';
     try {
-      const ap = sessionStorage.getItem('fids_airport') || '';
-      if (ap && typeof window.fidsBoardUrl === 'function') to = window.fidsBoardUrl(ap, 'fids', { mode: sessionStorage.getItem('fids_mode') || '' });
+      const ap = pickerAirport();
+      if (ap && typeof window.fidsBoardUrl === 'function') to = window.fidsBoardUrl(ap, 'fids', { mode: 'live' });
     } catch (e) {}
     return to;
   }
   function goBack() {
+    try { if (sessionStorage.getItem('fids_mode') === 'demo') sessionStorage.setItem('fids_mode', 'live'); } catch (e) {}
     window.location.href = backTarget();
   }
 

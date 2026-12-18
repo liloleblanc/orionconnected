@@ -136,7 +136,7 @@ const PAGES = ['fids.html', 'gids.html', 'bids.html', 'traffic.html', 'index.htm
 function headTheme(page, ls) {
   const html = read(page);
   const head = html.slice(0, html.indexOf('</head>'));
-  const script = [...head.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes("getItem('fids_boot_ground')"));
+  const script = [...head.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/gi)].map((m) => m[1]).find((s) => s.includes("getItem('fids_boot_ground')"));
   assert.ok(script, page + ': the first-frame theme script');
   const root = el('html');
   const ctx = vm.createContext({ localStorage: store(ls), sessionStorage: store(), document: { documentElement: root }, Date: fixedDate(12) });
