@@ -835,6 +835,18 @@ function fidsDayNight(iata) {
 // it when the copy shown names no size: signed out, or after a newer airport
 // save took the size out of the copy. A value nobody signed for, or a size the
 // boards do not know, is no size.
+// v24246 — A BAGGAGE TV WITH ITS OWN ROW SIZE ON ITS LINE IN THE SCREENS LIST
+// (choices.bagSize, read by fidsScreenChoices in host-airport.js) shows that
+// one, over the size picked on it in the menu and the start size: the first
+// paint, applyAirportConfigToBoard and the menu all ask here. The menu pills
+// are then switched off (menu.js). A TV with none does as before.
+function _fidsTvBagSize() {
+  try {
+    var C = (typeof window !== 'undefined') ? window.fidsScreenChoices : null;
+    var v = (C && typeof C.bagSize === 'function') ? C.bagSize() : '';
+    return (v === 'small' || v === 'medium' || v === 'large') ? v : '';
+  } catch (e) { return ''; }
+}
 function fidsBagRowSize(iata) {
   var k = String(iata || '').toUpperCase();
   if (!k) return null;
@@ -2481,19 +2493,57 @@ let LIVE_MODE = true;
 let GATE_BG_MODE = 'photo';
 // Restore last-used mode from localStorage so the pill stays sticky across reloads.
 // v24200 — only a mode staff saved applies on a signed-out screen (fidsDeviceValue).
+// v24246 — a gate TV with its own background on its line in the Screens list
+// takes that one first (_fidsTvBg); with none, the board does as before.
 try {
-  var _savedBgMode = fidsDeviceValue('fids_gate_bg_mode');
+  var _tvBgMode = (typeof _fidsTvBg === 'function') ? _fidsTvBg() : null;
+  var _savedBgMode = _tvBgMode ? _tvBgMode.mode : fidsDeviceValue('fids_gate_bg_mode');
   if (_savedBgMode && ['photo','airline','custom'].indexOf(_savedBgMode) !== -1) {
     GATE_BG_MODE = _savedBgMode;
   }
 } catch(e) {}
+
+// ── v24246 — THE BACKGROUND OF A GATE TV, ON ITS LINE IN THE SCREENS LIST ──
+// A gate TV paired through the Screens list can have its own background there
+// (choices.bg, read by fidsScreenChoices in host-airport.js): the city photo,
+// the scenes of the airline, or pictures of the library taking turns. It
+// outranks what this browser keeps for the menu (fids_gate_bg_mode and the
+// custom list fids_custom_bg_urls), as the other choices of a TV do; the menu
+// controls are then switched off (menu.js). A TV with none does as before.
+/** The background of this TV from its line: { mode, pics } or null. */
+function _fidsTvBg() {
+  try {
+    var C = (typeof window !== 'undefined') ? window.fidsScreenChoices : null;
+    var b = (C && typeof C.bg === 'function') ? C.bg() : null;
+    return (b && ['photo', 'airline', 'custom'].indexOf(b.mode) !== -1) ? b : null;
+  } catch (e) { return null; }
+}
+/** The addresses of the pictures a TV with its own custom background names,
+ *  in its order, from the library as it was read (lib), or null when the TV
+ *  has no custom background of its own. A picture no longer in the library
+ *  is left out; none left draws the same quiet gradient as an empty list. */
+function _fidsTvBgUrls(lib) {
+  var b = _fidsTvBg();
+  if (!b || b.mode !== 'custom') return null;
+  var items = (lib && Array.isArray(lib.items)) ? lib.items : [];
+  var out = [];
+  (b.pics || []).forEach(function (id) {
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (it && it.id === id && it.type === 'image' && typeof it.url === 'string' && /^https?:\/\//.test(it.url)) { out.push(it.url); break; }
+    }
+  });
+  return out;
+}
 
 // ── AIRLINE BG ROTATION STATE ─────────────────────────────────────────
 // Selected slide index in the current airline's rotation list.
 // 'auto' = rotate every ~10s; integer = static pick.
 // Persisted so it survives page reloads.
 var GATE_AIRLINE_BG_PICK = 'auto';
-try { GATE_AIRLINE_BG_PICK = localStorage.getItem('fids_airline_bg_pick') || 'auto'; } catch(e) {}
+// v24246 — kept for staff like the mode itself: a pick saved while signed out
+// (or before v24246) is no pick on a signed-out screen (fidsDeviceValue)
+try { GATE_AIRLINE_BG_PICK = fidsDeviceValue('fids_airline_bg_pick') || 'auto'; } catch(e) {}
 var _airlineBgTimer = null;
 var _airlineBgIndex = 0;
 var _airlineBgLastAirline = '';
@@ -2753,8 +2803,13 @@ function refreshAirlineBgPicker() {
 }
 
 function setAirlineBgPick(val) {
+  // v24246 — a menu control: editors only, and signed for (fidsDeviceMark)
+  // like the mode, so a signed-out screen keeps it
+  if (!fidsCanEdit()) return;
+  val = String(val == null ? 'auto' : val);
+  if (val !== 'auto' && !/^[0-9]{1,2}$/.test(val)) return;
   GATE_AIRLINE_BG_PICK = val;
-  try { localStorage.setItem('fids_airline_bg_pick', val); } catch(e) {}
+  try { localStorage.setItem('fids_airline_bg_pick', val); fidsDeviceMark('fids_airline_bg_pick'); } catch(e) {}
   if (val !== 'auto') {
     var idx = parseInt(val, 10);
     if (!isNaN(idx)) _airlineBgIndex = idx;
@@ -2866,6 +2921,7 @@ if (typeof window !== 'undefined') {
 function setGateBgMode(m) {
   if (['photo','airline','custom'].indexOf(m) === -1) return;
   if (!fidsCanEdit()) return;   // v24200 — a menu control: editors only
+  if (typeof _fidsTvBg === 'function' && _fidsTvBg()) return;   // v24246 — set for this TV on its line in the Screens list
   GATE_BG_MODE = m;
   try { localStorage.setItem('fids_gate_bg_mode', m); fidsDeviceMark('fids_gate_bg_mode'); } catch(e) {}
   const ids = {bgLight:'light',bgDark:'dark',bgSky:'sky',bgAirline:'airline',bgPhoto:'photo',bgCustom:'custom'};
@@ -2928,6 +2984,8 @@ function _saveCustomBgUrls(arr) {
 // asks the best available renderer to repaint.
 function setDedicatedBgMode(mode) {
   try {
+    // v24246 — a TV with its own background on its line: nothing to change here
+    if (typeof _fidsTvBg === 'function' && _fidsTvBg()) { if (typeof _syncMenu === 'function') _syncMenu(); return; }
     if (typeof setGateBgMode === 'function') setGateBgMode(mode);
     // Custom backgrounds need saved image URLs — with none, the screen just
     // went BLACK and looked broken. Open the URL manager right away
@@ -5792,6 +5850,7 @@ function manageCustomBgUrls() {
   if (document.getElementById('customBgManager')) { closeCustomBgManager(); return; }
   closeCustomBgManager();
   if (!fidsCanEdit()) return;   // v24200 — a menu dialog: editors only
+  if (typeof _fidsTvBg === 'function' && _fidsTvBg()) return;   // v24246 — the pictures of this TV are on its line in the Screens list
 
   var urls = _loadCustomBgUrls();
   var dlg = document.createElement('div');
@@ -6162,7 +6221,7 @@ try {
   if (document.body && !document.body.dataset.fidsLogoSize) {
     var _densAp = '';
     try { _densAp = String(new URLSearchParams(window.location.search).get('ap') || sessionStorage.getItem('fids_airport') || '').toUpperCase(); } catch (e2) {}
-    document.body.dataset.fidsLogoSize = BOARD_DENSITY_DEFAULTS[_densAp] || BOARD_DENSITY_FALLBACK;
+    document.body.dataset.fidsLogoSize = ((typeof _fidsTvBagSize === 'function') ? _fidsTvBagSize() : '') || BOARD_DENSITY_DEFAULTS[_densAp] || BOARD_DENSITY_FALLBACK;
   }
 } catch (e) {}
 
@@ -8046,10 +8105,20 @@ async function setGateBg(bgDiv, locIata) {
     bgDiv.classList.remove('no-photo');
     bgDiv.style.backgroundImage = '';
     var savedUrls = [];
-    try {
-      var raw = fidsDeviceValue('fids_custom_bg_urls');
-      if (raw) savedUrls = JSON.parse(raw) || [];
-    } catch(e) {}
+    // v24246 — a TV with its own pictures on its line in the Screens list:
+    // those, from the library (read once and kept, as the gate ads read it)
+    var tvUrls = null;
+    if (typeof _fidsTvBg === 'function' && _fidsTvBg()) {
+      try { tvUrls = _fidsTvBgUrls(await loadMediaLibrary()); } catch (eT) { tvUrls = null; }
+    }
+    if (tvUrls) {
+      savedUrls = tvUrls;
+    } else {
+      try {
+        var raw = fidsDeviceValue('fids_custom_bg_urls');
+        if (raw) savedUrls = JSON.parse(raw) || [];
+      } catch(e) {}
+    }
     if (savedUrls.length === 0) {
       // Nothing saved — neutral dark gradient + prompt text is in the
       // manage dialog. Keep the smart fallback so it doesn't look broken.
@@ -43034,7 +43103,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24242';
+var FIDS_BUILD_TAG = 'v24246';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -52405,6 +52474,8 @@ function applyAirportConfigToBoard(iata) {
     if (_onBags && !(_userCfg && /^(small|medium|large)$/.test(String(_userCfg.logoSize || '')))) {
       _rowSz = fidsBagRowSize(iata) || _rowSz;
     }
+    // v24246 — a baggage TV with its own row size on its line: that one first
+    if (_onBags && typeof _fidsTvBagSize === 'function' && _fidsTvBagSize()) _rowSz = _fidsTvBagSize();
     if (document.body.dataset.fidsLogoSize !== _rowSz) {
       document.body.dataset.fidsLogoSize = _rowSz;
       if (typeof _fidsDestColumn === 'function') _fidsDestColumn();
@@ -55483,6 +55554,10 @@ window.addEventListener('DOMContentLoaded', () => {
   try { restoreFontChoice('Bricolage Grotesque'); } catch (e) {} // i18n-ok: code
   const bgCtrls = document.getElementById('ctrlBgGroup');
   if (bgCtrls && screenType === 'gate') bgCtrls.style.display = 'flex';
+  // v24246 — switched off on a TV with its own background (the menu says where it is set)
+  if (bgCtrls && typeof _fidsTvBg === 'function' && _fidsTvBg()) {
+    try { Array.prototype.forEach.call(bgCtrls.querySelectorAll('button'), function (b) { b.disabled = true; b.style.opacity = '0.4'; }); } catch (eB) {}
+  }
   // If airline mode was restored from localStorage, kick off rotation.
   if (GATE_BG_MODE === 'airline') {
     try { startAirlineBgRotation(); } catch(e) {}

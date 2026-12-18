@@ -1190,6 +1190,39 @@ function _syncMenu() {
     var btn = document.getElementById('smBg_' + m);
     if (btn) btn.classList.toggle('active', bgMode === m);
   });
+  // v24246 — switched off where the line of this TV in the Screens list decides
+  try { _cuTvChoiceLocks(); } catch (e) {}
+}
+
+// v24246 — A TV IN THE SCREENS LIST WITH ITS OWN BACKGROUND OR BAG ROW SIZE.
+// Its line there decides them (fids-core.js _fidsTvBg and _fidsTvBagSize), as
+// it decides its languages, its turn and its gate blocks (v24231), so the
+// controls for them here are switched off on that TV and say where they are
+// set. The gate blocks and their order say so in their own panel
+// (cuRenderGidsBlocks). A TV with none keeps every control as before.
+var _CU_TV_SET = 'Set for this TV on the settings page.';
+function _cuTvLock(id, locked) {
+  var b = document.getElementById(id);
+  if (!b) return;
+  b.disabled = !!locked;
+  b.style.opacity = locked ? '0.4' : '';
+  b.style.cursor = locked ? 'not-allowed' : '';
+  if (locked) b.setAttribute('title', _CU_TV_SET);
+  else if (b.getAttribute('title') === _CU_TV_SET) b.removeAttribute('title');
+}
+function _cuTvChoiceLocks() {
+  var bg = false, size = false;
+  try { bg = typeof _fidsTvBg === 'function' && !!_fidsTvBg(); } catch (e) {}
+  try { size = typeof _fidsTvBagSize === 'function' && !!_fidsTvBagSize(); } catch (e) {}
+  ['smBg_photo', 'smBg_airline', 'smBg_custom', 'smBgManage'].forEach(function (id) { _cuTvLock(id, bg); });
+  ['cuSizeSmall', 'cuSizeMedium', 'cuSizeLarge'].forEach(function (id) { _cuTvLock(id, size); });
+  var bn = document.getElementById('smBgTv');
+  if (bn) bn.style.display = bg ? '' : 'none';
+  var sn = document.getElementById('cuSizeTv');
+  if (sn) sn.style.display = size ? '' : 'none';
+  var note = document.getElementById('cuSizeNote');
+  if (note) note.style.display = size ? 'none' : '';
+  return { bg: bg, size: size };
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -3842,6 +3875,8 @@ function cuSetSize(size) {
   // (_fidsRowSize), so a click there neither sets the rows nor leaves a size
   // waiting to be sent (_cuSizePush) by the next signed-in save.
   if (!_acGetToken()) return;
+  // v24246 — a baggage TV with its own row size on its line in the Screens list
+  if (_cuOnBags() && typeof _fidsTvBagSize === 'function' && _fidsTvBagSize()) return;
   _cuCurrentSize = size || '';
   _cuLightSize(_cuCurrentSize);
   _applyLogoSize(_cuCurrentSize);
@@ -3905,6 +3940,8 @@ function _cuShownSize(prefs) {
       if (_cuOnBags() && !(_own === 'small' || _own === 'medium' || _own === 'large') && typeof fidsBagRowSize === 'function') {
         _sz = fidsBagRowSize(code) || _sz;
       }
+      // v24246 — the size on the line of a baggage TV in the Screens list
+      if (_cuOnBags() && typeof _fidsTvBagSize === 'function' && _fidsTvBagSize()) _sz = _fidsTvBagSize();
       return _sz;
     }
   } catch (e) {}
@@ -3968,6 +4005,7 @@ if (_origPaintForm) {
     _cuCurrentSize = (s === 'small' || s === 'medium' || s === 'large') ? s : '';
     _cuSizeClicked = false;
     _cuLightSize(_cuShownSize(prefs));
+    try { _cuTvChoiceLocks(); } catch (eL) {}
   };
 }
 
@@ -4498,11 +4536,16 @@ function cuDeleteActivePreset() {
     if (!host || !window.GIDSBlocks) return;
     var cfg = window.GIDSBlocks.get();
     // v24231 — a paired TV with its own blocks on its line in the Screens
-    // list: they are shown, and changed there (the tick boxes here wait)
+    // list: they are shown, and changed there (the tick boxes here wait).
+    // v24246 — and their order, when its line has one (the arrows wait too)
     var listed = typeof window.GIDSBlocks.fromScreen === 'function' && window.GIDSBlocks.fromScreen();
+    var ordered = listed && typeof window.GIDSBlocks.orderFromScreen === 'function' && window.GIDSBlocks.orderFromScreen();
     var html = listed
-      ? '<div style="font-size:12px;color:#9ca3af;margin-bottom:6px;">This TV is in the Screens list: its gate blocks are set on its line there.</div>'
+      ? '<div id="cuGidsBlocksTv" style="font-size:12px;color:#9ca3af;margin-bottom:6px;">' + _CU_TV_SET +
+          (ordered ? ' This TV is in the Screens list: its gate blocks and their order are set on its line there.'
+            : ' This TV is in the Screens list: its gate blocks are set on its line there. The arrows here still order them.') + '</div>'
       : '';
+    var arrowOff = ordered ? ' disabled title="' + _CU_TV_SET + '"' : '';
     cfg.order.forEach(function (name, i) {
       var on = !!cfg.enabled[name];
       html +=
@@ -4514,10 +4557,10 @@ function cuDeleteActivePreset() {
               ' onchange="cuToggleGidsBlock(\'' + name + '\')">' +
             '<span>' + (LABELS[name] || name) + '</span>' +
           '</label>' +
-          '<button class="sm-pill" title="Move up" ' + (i === 0 ? 'disabled' : '') +
-            ' onclick="cuMoveGidsBlock(\'' + name + '\',-1)" style="padding:2px 8px;">▲</button>' +
-          '<button class="sm-pill" title="Move down" ' + (i === cfg.order.length - 1 ? 'disabled' : '') +
-            ' onclick="cuMoveGidsBlock(\'' + name + '\',1)" style="padding:2px 8px;">▼</button>' +
+          '<button class="sm-pill"' + (ordered ? arrowOff : ' title="Move up" ' + (i === 0 ? 'disabled' : '')) +
+            ' onclick="cuMoveGidsBlock(\'' + name + '\',-1)" style="padding:2px 8px;' + (ordered ? 'opacity:0.4;' : '') + '">▲</button>' +
+          '<button class="sm-pill"' + (ordered ? arrowOff : ' title="Move down" ' + (i === cfg.order.length - 1 ? 'disabled' : '')) +
+            ' onclick="cuMoveGidsBlock(\'' + name + '\',1)" style="padding:2px 8px;' + (ordered ? 'opacity:0.4;' : '') + '">▼</button>' +
         '</div>';
     });
     host.innerHTML = html;
@@ -4535,6 +4578,8 @@ function cuDeleteActivePreset() {
 
   window.cuMoveGidsBlock = function (name, dir) {
     if (!window.GIDSBlocks) return;
+    // v24246 — the order of a TV that has its own on its line in the Screens list waits
+    if (typeof window.GIDSBlocks.orderFromScreen === 'function' && window.GIDSBlocks.orderFromScreen()) return;
     var cfg = window.GIDSBlocks.get();
     var i = cfg.order.indexOf(name);
     var j = i + dir;
@@ -4542,7 +4587,9 @@ function cuDeleteActivePreset() {
     var tmp = cfg.order[i];
     cfg.order[i] = cfg.order[j];
     cfg.order[j] = tmp;
-    window.GIDSBlocks.set(cfg);
+    // the blocks a TV has on its line are not this browser's to keep: its order only
+    var listed = typeof window.GIDSBlocks.fromScreen === 'function' && window.GIDSBlocks.fromScreen();
+    window.GIDSBlocks.set(listed ? { order: cfg.order } : cfg);
     window.cuRenderGidsBlocks();
     _gateRebuild();
   };

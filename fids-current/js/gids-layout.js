@@ -40,8 +40,8 @@
 
   // v24231 — a TV paired through the Screens list may have its own blocks on
   // its line there (fidsScreenChoices in host-airport.js). They decide which
-  // blocks show on that TV, over what this browser keeps; the order stays
-  // this browser's. Null when the TV has none.
+  // blocks show on that TV, over what this browser keeps. Null when the TV
+  // has none.
   function own() {
     try {
       var b = window.fidsScreenChoices && window.fidsScreenChoices.blocks();
@@ -51,12 +51,27 @@
       return on ? e : null;
     } catch (e2) { return null; }
   }
+  // v24246 — and their order, left to right, when its line has one: the
+  // three blocks, each once. Null when it has none; the order is then the
+  // one this browser keeps, as before (the usual one unless staff moved a
+  // block in the menu on that TV).
+  function ownOrder() {
+    try {
+      var b = window.fidsScreenChoices && window.fidsScreenChoices.blocks();
+      if (!b || !own() || !Array.isArray(b.order)) return null;
+      var o = [];
+      b.order.forEach(function (k) { if (KNOWN.indexOf(k) !== -1 && o.indexOf(k) === -1) o.push(k); });
+      KNOWN.forEach(function (k) { if (o.indexOf(k) === -1) o.push(k); });
+      return o;
+    } catch (e) { return null; }
+  }
 
-  // Returns a sanitized config: the TV's own blocks when it has them.
+  // Returns a sanitized config: the TV's own blocks, and their order, when
+  // it has them.
   function get() {
     var cfg = kept();
     var e = own();
-    if (e) cfg = { order: cfg.order.slice(), enabled: e };
+    if (e) cfg = { order: ownOrder() || cfg.order.slice(), enabled: e };
     return cfg;
   }
 
@@ -131,6 +146,8 @@
     get: get,
     /** True when the Screens list decides the blocks of this TV (v24231). */
     fromScreen: function () { return !!own(); },
+    /** True when it decides their order too (v24246). */
+    orderFromScreen: function () { return !!ownOrder(); },
     set: set,
     reset: reset,
     assemble: assemble
