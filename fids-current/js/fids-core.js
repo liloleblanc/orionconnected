@@ -99,16 +99,26 @@ function $el(id) { return document.getElementById(id) || {classList:{toggle:()=>
 
 const FIDS_API_BASE = 'https://fids-proxy.n-leblanc1984.workers.dev';
 
-// Gate screen day/night ('light'/'dark'). Priority: an explicit manual choice
-// (localStorage fids_console_theme) wins; then a PINNED URL theme (kiosk/stream,
-// e.g. ?theme=mist) forces the LIGHT gate so it matches the light board instead
-// of following time-of-day — that mismatch made the gate go dark at night while
-// the board stayed mist; then, otherwise, time-of-day (light 06:00–19:00).
+// Gate screen day/night ('light'/'dark'), for the phone gate and baggage
+// screens. A PINNED URL theme (kiosk/stream, e.g. ?theme=mist) forces the LIGHT
+// gate so it matches the light board instead of following time-of-day; that
+// mismatch made the gate go dark at night while the board stayed mist.
+// Otherwise the sun at the airport of the board (fids-sun.js, the day or night
+// it stamps on the page as for every other screen), and with no answer from it
+// yet the hour (light 06:00 to 19:00).
+// v24238 — THE CONSOLE THEMES ONLY THE CONSOLE. This read the moon and sun of
+// the old staff menu (localStorage fids_console_theme) first, so one press of
+// it held the phone gate and baggage screens of that browser light or dark at
+// every hour, for visitors too and after sign-out. The menu keeps its choice
+// for itself (menu.js smApplyTheme); no screen reads it.
 function _gateDayNightTheme() {
-  try { var _t = localStorage.getItem('fids_console_theme'); if (_t === 'light' || _t === 'dark') return _t; } catch (e) {}
   try {
     var _u = new URLSearchParams(window.location.search).get('theme');
     if (_u && /^(mist|tus-teal|tus-teal-deep|light|day)$/i.test(_u.trim())) return 'light';
+  } catch (e) {}
+  try {
+    var _dn = document.documentElement.getAttribute('data-daynight');
+    if (_dn === 'day' || _dn === 'night') return _dn === 'day' ? 'light' : 'dark';
   } catch (e) {}
   var _h = new Date().getHours();
   return (_h >= 6 && _h < 19) ? 'light' : 'dark';
@@ -43071,7 +43081,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24234';
+var FIDS_BUILD_TAG = 'v24238';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had

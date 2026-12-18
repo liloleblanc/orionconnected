@@ -38,7 +38,11 @@ const PASSENGER_PAGES = [
   // signed in) uses its Show only filters and Find a Flight from the menu
   // bar, so its words are checked like a page's; the staff parts carry
   // data-operator
-  'fids-current/menu.html'
+  'fids-current/menu.html',
+  // v24238 — the screen picker: the homepage's Open the live boards lands
+  // here, so a visitor reads it; its words are the store's, the staff parts
+  // (the LIVE and DEMO badges, the signed-in line) carry data-operator
+  'fids-current/picker.html'
 ];
 
 // Scripts whose strings reach a passenger screen. Checked by every check.
@@ -532,7 +536,6 @@ const LANG_POSITION_FUNCTIONS = {
 // Pages a passenger script opens that are not passenger pages, each with its
 // reason (C2). A new one needs a recorded approval, like every exception.
 const NON_PASSENGER_PAGES = {
-  'fids-current/picker.html': 'operator: the airport and screen picker',
   'fids-current/screen.html': 'operator: the pairing screen an unclaimed display shows to its installer',
   'fids-current/designer.html': 'operator: the board designer',
   'fids-current/studio/index.html': 'operator: the Studio editor',
