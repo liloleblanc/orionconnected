@@ -377,12 +377,12 @@ async function refreshAirportConfig(code) {
   }
 }
 try {
+  // v24250 — the airline logo overrides are asked too (read again once 5 minutes old)
   window._fidsCfgPoll = window._fidsCfgPoll || setInterval(function () {
     try {
       var _code = (document.getElementById('apSel') || {}).value || '';
-      if (_code) refreshAirportConfig(_code);
-      // v24250 — and the airline logo overrides, read again once 5 minutes old
       if (_code) loadAirlineOverrides(_code);
+      if (_code) refreshAirportConfig(_code);
     } catch (e) {}
   }, 10000);
 } catch (e) {}

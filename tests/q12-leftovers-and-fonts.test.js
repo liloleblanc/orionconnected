@@ -214,7 +214,7 @@ test('the gear, the Display, Search and Operations tabs and the LIVE / DEMO word
   assert.deepEqual(tabs, ['customize', 'airport', 'media']);
   for (const t of tabs) assert.match(html, new RegExp('<div id="smTab_' + t + '" class="sm-tab-content'), t + ' has its page');
   assert.doesNotMatch(html, /id="smTab_users"|data-tab="users"/, 'no Users page');
-  assert.match(html, /<a class="sm-tab sm-tab-admin" id="smUsersMoved" href="https:\/\/settings\.orionconnected\.com\/#people"/, 'the rail links to People');
+  assert.match(html, /<a class="sm-tab sm-tab-admin" id="smUsersMoved" data-operator href="https:\/\/settings\.orionconnected\.com\/#people"/, 'the rail links to People');
   assert.match(html, /<button class="sm-tab active" data-tab="customize"/);
   assert.match(html, /<div id="smTab_customize" class="sm-tab-content active" data-operator>/);
   // the Board and Search sections a visitor meets in the bar are still there, unmarked active

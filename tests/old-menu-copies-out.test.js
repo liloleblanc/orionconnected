@@ -326,7 +326,7 @@ test('the overrides are read again every 5 minutes, and a board keeps what it ha
 });
 
 test('the boards ask on their 10 s config check, which reads again only once the copy is 5 minutes old', () => {
-  assert.match(CORE, /window\._fidsCfgPoll = window\._fidsCfgPoll \|\| setInterval\(function \(\) \{[\s\S]{0,200}if \(_code\) refreshAirportConfig\(_code\);[\s\S]{0,120}if \(_code\) loadAirlineOverrides\(_code\);[\s\S]{0,40}\}, 10000\);/);
+  assert.match(CORE, /window\._fidsCfgPoll = window\._fidsCfgPoll \|\| setInterval\(function \(\) \{[\s\S]{0,120}if \(_code\) loadAirlineOverrides\(_code\);\s*if \(_code\) refreshAirportConfig\(_code\);[\s\S]{0,40}\}, 10000\);/);
   assert.match(CORE, /const AIRLINE_OVERRIDE_REREAD_MS = 5 \* 60 \* 1000;/);
   // the gate band and the picture behind the gate read the override on each draw
   assert.match(lift(CORE, 'carrierLogoUrl'), /var ov = getAirlineLogoOverride\(apCode, up\);\s*if \(ov\) return ov;/);
