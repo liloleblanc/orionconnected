@@ -463,8 +463,9 @@ test('an uploaded logo is kept as one of five kinds of picture, with the type of
   }
   const b = (...p) => new Uint8Array(Buffer.concat(p.map((x) => Buffer.from(x, typeof x === 'string' ? 'latin1' : undefined))));
   const KINDS = [['png', 'image/png', PNG], ['jpg', 'image/jpeg', b([0xff, 0xd8, 0xff, 0xe0, 0, 0x10], 'JFIF')], ['webp', 'image/webp', b('RIFF', [26, 0, 0, 0], 'WEBPVP8L')],
-    ['gif', 'image/gif', b('GIF89a', [1, 0, 1, 0])], ['svg', 'image/svg+xml', b('<svg xmlns="http://www.w3.org/2000/svg"/>')]];
-  for (const [ext, kept, body] of KINDS) for (const type of TYPES) {
+    ['gif', 'image/gif', b('GIF89a', [1, 0, 1, 0])], ['svg', 'image/svg+xml', b('<svg xmlns="http://www.w3.org/2000/svg"/>'), 'image/svg+xml; charset=utf-8']];
+  // v24251 — an SVG is stored as UTF-8 (stored), so it is read as it was checked
+  for (const [ext, kept, body, stored] of KINDS) for (const type of TYPES) {
     w.files.clear();
     const r = await up(body, type);
     assert.equal(r.status, 200, type);
@@ -472,7 +473,7 @@ test('an uploaded logo is kept as one of five kinds of picture, with the type of
     const key = [...w.files.keys()][0];
     assert.match(key, new RegExp('^media-library/[0-9a-f-]{36}\\.' + ext + '$'), type);
     assert.equal(w.files.size, 1, type);
-    assert.equal(w.types.get(key), kept, type);
+    assert.equal(w.types.get(key), stored || kept, type);
     assert.ok(w.kept('airport:YQM').logo.url.endsWith('/' + key), type);
     assert.equal(w.kept('media-library').items.find((i) => i.r2Key === key).mimeType, kept, type);
   }

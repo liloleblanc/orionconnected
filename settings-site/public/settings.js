@@ -291,7 +291,7 @@
     'airline-logo': ' It can be picked in the old staff menu on a board.',
     background: ' It can be picked in the old staff menu on a board.'
   };
-  var LIMITS = { logo: 5, image: 25, video: 100 };   // megabytes, as the server has them
+  var LIMITS = { logo: 5, image: 25, video: 100, svg: 5 };   // megabytes, as the server has them
   // How one airline list of ads plays (mode in /api/media-assignments, read
   // by the gate screens: fidsAdSlotPlan in fids-core.js).
   var AD_MODES = [
@@ -316,7 +316,9 @@
   function fileWords(kind) {
     var most = kind === 'logo' ? LIMITS.logo : LIMITS.image;
     if (kind === 'ads') return 'Pictures: PNG, JPEG, WebP or GIF, ' + most + ' MB at most. Videos: MP4 or WebM, ' + LIMITS.video + ' MB at most.';
-    if (/logo$/.test(kind)) return 'A PNG, JPEG, WebP, GIF or SVG picture, ' + most + ' MB at most. An SVG must be a plain drawing: no script, and no link to another file.';
+    var plainSvg = ' An SVG must be a plain drawing: no script, and no link to another file.';
+    if (/logo$/.test(kind) && most > LIMITS.svg) return 'A PNG, JPEG, WebP or GIF picture, ' + most + ' MB at most, or an SVG, ' + LIMITS.svg + ' MB at most.' + plainSvg;
+    if (/logo$/.test(kind)) return 'A PNG, JPEG, WebP, GIF or SVG picture, ' + most + ' MB at most.' + plainSvg;
     return 'A PNG, JPEG, WebP or GIF picture, ' + most + ' MB at most.';
   }
 
@@ -398,7 +400,7 @@
       case 'server': return 'Not saved: something went wrong on the server. Try again in a minute.';
       case 'ok': return 'Not saved: the server answered, but it did not keep this change. Try again.';
       default:
-        if (status === 413) return 'Not saved: the file is too big. ' + (tidy(reason) || '');
+        if (status === 413) { reason = tidy(reason).replace(/[.]+$/, ''); return 'Not saved: the file is too big.' + (reason ? ' ' + reason + '.' : ''); }
         // v24251 — a file the server would not take says why, in a sentence
         if (status === 415 && tidy(reason)) { reason = tidy(reason).replace(/[.]+$/, ''); return 'Not saved: ' + reason.charAt(0).toLowerCase() + reason.slice(1) + '.'; }
         if (status === 404) return 'Not saved: it is not there any more. Reload the page.';
@@ -546,7 +548,7 @@
     if (fileTypes(kind).indexOf(file.type) === -1) {
       return logo ? 'A logo must be a PNG, JPEG, WebP, GIF or SVG picture.' : kind === 'ads' ? 'Use a PNG, JPEG, WebP or GIF picture, or an MP4 or WebM video.' : 'A background must be a PNG, JPEG, WebP or GIF picture.';
     }
-    var most = kind === 'logo' ? LIMITS.logo : (video ? LIMITS.video : LIMITS.image);
+    var most = kind === 'logo' ? LIMITS.logo : video ? LIMITS.video : file.type === SVG_TYPE ? LIMITS.svg : LIMITS.image;
     if (file.size > most * 1048576) return 'That file is ' + fileSize(file.size) + '. The most is ' + most + ' MB.';
     if (!file.size) return 'That file is empty.';
     return '';

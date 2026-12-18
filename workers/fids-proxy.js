@@ -774,19 +774,23 @@ __name(normIata, "normIata");
 // is kept with the file name and the type of its kind.
 //   PNG, JPEG, WebP, GIF   pictures, for every use
 //   MP4, WebM              videos, for gate screen ads only
-//   SVG                    for logos only, and only a plain drawing: one with
-//                          a script, an event handler, a foreignObject, an
-//                          entity or a link to another file is refused
+//   SVG                    for logos only, 5 MB at most, and only a plain
+//                          drawing in UTF-8: one with a script, an event
+//                          handler, a foreignObject, a piece of a web page
+//                          (XHTML), an entity or a link to another file is
+//                          refused. It is kept as UTF-8 (served), so it is
+//                          read as it was checked.
 // Anything else is refused (415) with the reason, and nothing is kept. The
 // size is checked from Content-Length before the body is read (413 at once),
 // and again while it is read, for a Content-Length missing or wrong. Who may
 // upload is checked first, by each route, as before.
+const UPLOAD_MB = 1024 * 1024;
 const UPLOAD_KINDS = {
   png: { ext: "png", mime: "image/png", video: false },
   jpg: { ext: "jpg", mime: "image/jpeg", video: false },
   webp: { ext: "webp", mime: "image/webp", video: false },
   gif: { ext: "gif", mime: "image/gif", video: false },
-  svg: { ext: "svg", mime: "image/svg+xml", video: false },
+  svg: { ext: "svg", mime: "image/svg+xml", served: "image/svg+xml; charset=utf-8", most: 5 * UPLOAD_MB, video: false },
   mp4: { ext: "mp4", mime: "video/mp4", video: true },
   webm: { ext: "webm", mime: "video/webm", video: true }
 };
@@ -796,9 +800,11 @@ const UPLOAD_USES = {
   background: { kinds: ["png", "jpg", "webp", "gif"], noun: "A background", takes: "a PNG, JPEG, WebP or GIF picture" },
   logo: { kinds: ["png", "jpg", "webp", "gif", "svg"], noun: "A logo", takes: "a PNG, JPEG, WebP, GIF or SVG picture" }
 };
-const UPLOAD_MB = 1024 * 1024;
 // Enough of the start of a file to tell its kind, and an SVG from a page.
 const UPLOAD_HEAD_BYTES = 4096;
+// A text whose first element (svg) is not in its first 4096 bytes, after a
+// long comment or DOCTYPE, is read further, to this far at most.
+const UPLOAD_PROLOG_BYTES = 64 * 1024;
 
 /** The use of an upload for a category of the media library. */
 function uploadUseOf(category) {
@@ -850,8 +856,10 @@ function ebmlDocType(b) {
 __name(ebmlDocType, "ebmlDocType");
 
 // The first element of a text, in lower case, after the XML declaration,
-// comments and the DOCTYPE; "" when there is none.
-function firstElementOf(low) {
+// comments and the DOCTYPE; "" when there is none. When `cut` (only the
+// start of the text is here), null when the text ends before the first
+// element has closed its name: more of it is needed to tell.
+function firstElementOf(low, cut) {
   let t = low;
   for (let i = 0; i < 1000; i++) {
     t = t.replace(/^\s+/, "");   // \s takes a byte order mark too
@@ -868,14 +876,19 @@ function firstElementOf(low) {
     if (rest === null) break;
     t = rest;
   }
+  // a name runs to the first character that is no part of one, at the
+  // latest the ">" of its tag
+  if (cut && t.indexOf(">") === -1) return null;
   const m = /^<([a-z][a-z0-9:._-]*)/.exec(t);
   return m ? m[1] : "";
 }
 __name(firstElementOf, "firstElementOf");
 
 /** The kind of a file from its first bytes: { kind } of UPLOAD_KINDS, or
- *  { found }: what it is instead, in words ("" when it is nothing known). */
-function uploadKindOf(b) {
+ *  { found }: what it is instead, in words ("" when it is nothing known),
+ *  or, for the start of a text (not `whole`) that needs more to tell,
+ *  { more: true }. */
+function uploadKindOf(b, whole) {
   if (bytesAt(b, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return { kind: "png" };
   if (bytesAt(b, 0, [0xff, 0xd8, 0xff])) return { kind: "jpg" };
   if (lettersAt(b, 0, 4) === "RIFF" && lettersAt(b, 8, 4) === "WEBP") return { kind: "webp" };
@@ -889,11 +902,13 @@ function uploadKindOf(b) {
   if (lettersAt(b, 0, 4) === "RIFF" && lettersAt(b, 8, 4) === "AVI ") return { found: "an AVI video" };
   if (bytesAt(b, 0, [0x49, 0x49, 0x2a, 0x00]) || bytesAt(b, 0, [0x4d, 0x4d, 0x00, 0x2a])) return { found: "a TIFF picture" };
   if (bytesAt(b, 0, [0x1f, 0x8b])) return { found: "a compressed (gzip) file" };
-  // text: an SVG picture, or a page
-  const head = b.subarray(0, UPLOAD_HEAD_BYTES);
+  // text: an SVG picture, or a page; read past a long comment or DOCTYPE
+  // to its first element, up to UPLOAD_PROLOG_BYTES
+  const head = b.subarray(0, UPLOAD_PROLOG_BYTES);
   if (head.indexOf(0) !== -1) return { found: "" };
   const low = new TextDecoder("utf-8").decode(head).toLowerCase();
-  const first = firstElementOf(low);
+  const first = firstElementOf(low, !whole && b.length < UPLOAD_PROLOG_BYTES);
+  if (first === null) return { more: true };
   if (first === "svg") return { kind: "svg" };
   if (/<!doctype\s+html|<(html|head|body|script|iframe)[\s>]/.test(low)) return { found: "a web page" };
   return { found: "" };
@@ -927,6 +942,21 @@ function svgAddressStaysIn(value) {
 }
 __name(svgAddressStaysIn, "svgAddressStaysIn");
 
+// The character sets an SVG may say it is in (encoding= of its XML
+// declaration): UTF-8, and those a browser reads a UTF-8 file in with the
+// same plain letters (ASCII, and ISO-8859-1 as old drawing programs write
+// it). Another (ISO-2022-JP, Shift_JIS, UTF-7) could turn these letters into
+// other words, a script among them.
+const SVG_CHARSETS = ["utf-8", "utf8", "us-ascii", "ascii", "iso-8859-1", "iso8859-1", "latin1", "windows-1252"];
+/** Does this SVG text say it is UTF-8 (or say nothing)? */
+function svgSaysUtf8(text) {
+  const decl = /^\s*<\?xml\b([^>]*)>/i.exec(text);
+  if (!decl) return true;
+  const said = /\bencoding\s*=\s*["']?([^"'\s?>]*)/i.exec(decl[1]);
+  return !said || SVG_CHARSETS.includes(said[1].toLowerCase());
+}
+__name(svgSaysUtf8, "svgSaysUtf8");
+
 /** What an SVG holds that would run, or fetch something, when it is opened,
  *  in words; "" for a plain drawing. `low`: its text in lower case. */
 function svgTrouble(low) {
@@ -937,6 +967,9 @@ function svgTrouble(low) {
   if (/<\?xml-stylesheet/.test(low)) return "a link to another file";
   const plain = readAsMeant(low);
   if (/(java|vb)script:/.test(plain)) return "a script";
+  // an element of a web page (XHTML) in the drawing fetches files of its
+  // own (an img srcset, a video poster) when the SVG is opened
+  if (plain.indexOf("w3.org/1999/xhtml") !== -1) return "a piece of a web page (XHTML)";
   // event handlers, with the embedded pictures passed over: their letters are no words
   const noPictures = low.replace(/(["'])\s*data:[^"']*\1/g, "$1data:$1").replace(/url\(\s*(?:["']\s*)?data:[^()]*\)/g, "url(data:)");
   if (/[\s"'\/:]on[\w.-]*\s*=/.test(noPictures)) return "an event handler (onload, onclick and the like)";
@@ -971,9 +1004,18 @@ function uploadRefused(use, found) {
 }
 __name(uploadRefused, "uploadRefused");
 
+/** The most a file of this kind may be, within `limits` ({ image, video }). */
+function uploadLimitOf(kind, limits) {
+  const k = UPLOAD_KINDS[kind];
+  const most = k.video ? limits.video : limits.image;
+  return k.most ? Math.min(most, k.most) : most;
+}
+__name(uploadLimitOf, "uploadLimitOf");
+
 function uploadTooBig(use, limits, kind) {
   const mb = (n) => Math.round(n / UPLOAD_MB) + " MB";
   if (kind && UPLOAD_KINDS[kind].video) return { status: 413, error: `A video can be ${mb(limits.video)} at most` };
+  if (kind && uploadLimitOf(kind, limits) < limits.image) return { status: 413, error: `An SVG logo can be ${mb(uploadLimitOf(kind, limits))} at most` };
   if (kind || !UPLOAD_USES[use].kinds.some((k) => UPLOAD_KINDS[k].video)) return { status: 413, error: `${use === "logo" ? "A logo" : "A picture"} can be ${mb(limits.image)} at most` };
   return { status: 413, error: `A video can be ${mb(limits.video)} at most, and a picture ${mb(limits.image)}` };
 }
@@ -983,13 +1025,17 @@ __name(uploadTooBig, "uploadTooBig");
  *  { kind }, or { status, error } to answer with. */
 function uploadCheck(b, use, whole) {
   const u = UPLOAD_USES[use];
-  const seen = uploadKindOf(b);
+  const seen = uploadKindOf(b, whole);
+  if (seen.more) return { more: true };
   if (!seen.kind) return uploadRefused(use, seen.found);
   if (!u.kinds.includes(seen.kind)) return uploadRefused(use, seen.kind === "svg" ? "svg" : UPLOAD_KINDS[seen.kind].video ? "a video" : "");
   if (seen.kind === "svg" && whole) {
     let text;
     try { text = new TextDecoder("utf-8", { fatal: true }).decode(b); } catch (e) { text = null; }
-    if (text === null || text.indexOf("\u0000") !== -1) return { status: 415, error: "An SVG logo must be plain text (UTF-8), and this one is not" };
+    // UTF-8 only, as it is checked here: a file that says it is in another
+    // character set (ISO-2022-JP and the like) could be read by a browser
+    // as other words than these. XML has no place for control characters.
+    if (text === null || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text) || !svgSaysUtf8(text)) return { status: 415, error: "An SVG logo must be plain text (UTF-8), and this one is not" };
     const low = text.toLowerCase();
     if (firstElementOf(low) !== "svg") return uploadRefused(use, "");
     const trouble = svgTrouble(low);
@@ -1028,8 +1074,10 @@ async function takeUpload(source, use, limits) {
     const end = total + part.byteLength;
     if (end > limit) return stop(uploadTooBig(use, limits, kind));
     if (end > buf.byteLength) {
-      // the size it says it has, once its start is right; else twice as big
-      const room = kind && declared !== null && declared >= end ? declared : Math.max(end, buf.byteLength * 2);
+      // the size it says it has, once its start is right; for a video of
+      // no known size, the most it may be at once (twice as big each time
+      // would hold two copies of up to 100 MB together); else twice as big
+      const room = kind && declared !== null && declared >= end ? declared : kind && UPLOAD_KINDS[kind].video ? limit : Math.max(end, buf.byteLength * 2);
       const grown = new Uint8Array(Math.min(limit, room));
       grown.set(buf.subarray(0, total));
       buf = grown;
@@ -1039,16 +1087,19 @@ async function takeUpload(source, use, limits) {
     if (!kind && total >= UPLOAD_HEAD_BYTES) {
       const first = uploadCheck(buf.subarray(0, total), use, false);
       if (first.error) return stop(first);
-      kind = first.kind;
-      limit = UPLOAD_KINDS[kind].video ? limits.video : limits.image;
-      if (total > limit || (declared !== null && declared > limit)) return stop(uploadTooBig(use, limits, kind));
+      // a text still in a long comment or DOCTYPE: told with the next part
+      if (!first.more) {
+        kind = first.kind;
+        limit = uploadLimitOf(kind, limits);
+        if (total > limit || (declared !== null && declared > limit)) return stop(uploadTooBig(use, limits, kind));
+      }
     }
   }
   if (!total) return { status: 400, error: "Empty body" };
   const bytes = total === buf.byteLength ? buf : buf.subarray(0, total);
   const checked = uploadCheck(bytes, use, true);
   if (checked.error) return checked;
-  if (total > (UPLOAD_KINDS[checked.kind].video ? limits.video : limits.image)) return uploadTooBig(use, limits, checked.kind);
+  if (total > uploadLimitOf(checked.kind, limits)) return uploadTooBig(use, limits, checked.kind);
   return { bytes, kind: checked.kind };
 }
 __name(takeUpload, "takeUpload");
@@ -2060,7 +2111,7 @@ async function handleUploadLibraryItem(request, env, payload, origin, url) {
     if (got.error) return jsonResponse({ error: got.error }, got.status, origin);
     const kind = UPLOAD_KINDS[got.kind];
     const r2Key = `media-library/${id}.${kind.ext}`;
-    await env.FIDS_ASSETS.put(r2Key, got.bytes, { httpMetadata: { contentType: kind.mime } });
+    await env.FIDS_ASSETS.put(r2Key, got.bytes, { httpMetadata: { contentType: kind.served || kind.mime } });
     const publicUrl = `${R2_PUBLIC_BASE}/${r2Key}`;
     const item = {
       id,
@@ -3628,7 +3679,7 @@ async function handleVecteezyImport(request, env, payload, origin) {
     const kind = UPLOAD_KINDS[got.kind];
     const id = crypto.randomUUID();
     const r2Key = `media-library/${id}.${kind.ext}`;
-    await env.FIDS_ASSETS.put(r2Key, got.bytes, { httpMetadata: { contentType: kind.mime } });
+    await env.FIDS_ASSETS.put(r2Key, got.bytes, { httpMetadata: { contentType: kind.served || kind.mime } });
     const item = {
       id,
       type: kind.video ? "video" : "image",
@@ -3691,7 +3742,7 @@ async function handleUploadAirportLogo(request, env, payload, origin, code, ctx)
     const lib = libRaw ? JSON.parse(libRaw) : { items: [] };
     if (!lib || typeof lib !== "object" || Array.isArray(lib)) return jsonResponse({ error: "Corrupt library" }, 500, origin);
     if (!Array.isArray(lib.items)) lib.items = [];
-    await env.FIDS_ASSETS.put(r2Key, body, { httpMetadata: { contentType: kind.mime } });
+    await env.FIDS_ASSETS.put(r2Key, body, { httpMetadata: { contentType: kind.served || kind.mime } });
     const publicUrl = `${R2_PUBLIC_BASE}/${r2Key}`;
     const at = Date.now();
     // named as the Display Studio names the logos it puts there
@@ -3790,7 +3841,7 @@ async function handleUploadAirlineLogo(request, env, payload, origin, airport, a
     if (got.error) return jsonResponse({ error: got.error }, got.status, origin);
     const kind = UPLOAD_KINDS[got.kind];
     const r2Key = `airline-overrides/${ap.toLowerCase()}/${al.toLowerCase()}.${kind.ext}`;
-    await env.FIDS_ASSETS.put(r2Key, got.bytes, { httpMetadata: { contentType: kind.mime } });
+    await env.FIDS_ASSETS.put(r2Key, got.bytes, { httpMetadata: { contentType: kind.served || kind.mime } });
     const publicUrl = `${R2_PUBLIC_BASE}/${r2Key}?v=${Date.now()}`;
     const existing = await env.FIDS_USERS.get(`overrides:${ap}`);
     let overrides = existing ? JSON.parse(existing) : {};

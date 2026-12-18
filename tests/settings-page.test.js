@@ -1996,8 +1996,8 @@ test('uploads: each hint says exactly what the server takes for that kind, the c
   const ui = await open({ section: 'media' });
   const KINDS = [
     ['ads', 'Pictures: PNG, JPEG, WebP or GIF, 25 MB at most. Videos: MP4 or WebM, 100 MB at most.', 'image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm'],
-    ['airport-logo', 'A PNG, JPEG, WebP, GIF or SVG picture, 25 MB at most. An SVG must be a plain drawing: no script, and no link to another file.', 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml'],
-    ['airline-logo', 'A PNG, JPEG, WebP, GIF or SVG picture, 25 MB at most. An SVG must be a plain drawing: no script, and no link to another file.', 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml'],
+    ['airport-logo', 'A PNG, JPEG, WebP or GIF picture, 25 MB at most, or an SVG, 5 MB at most. An SVG must be a plain drawing: no script, and no link to another file.', 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml'],
+    ['airline-logo', 'A PNG, JPEG, WebP or GIF picture, 25 MB at most, or an SVG, 5 MB at most. An SVG must be a plain drawing: no script, and no link to another file.', 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml'],
     ['background', 'A PNG, JPEG, WebP or GIF picture, 25 MB at most.', 'image/png,image/jpeg,image/webp,image/gif']
   ];
   ui.click('add-file');
@@ -2030,6 +2030,13 @@ test('uploads: each hint says exactly what the server takes for that kind, the c
   ui.type('file-name', 'Vectors');
   ui.click('upload');
   assert.equal(await ui.line('file', /^Not saved/), 'Not saved: an ad must be a PNG, JPEG, WebP or GIF picture, or an MP4 or WebM video, and this file is a ZIP package.');
+  // an SVG logo is 5 MB at most, as the server has it, said before it is sent
+  const sent = ui.api.writes().length;
+  ui.choose('file-kind-1');
+  pickFile(new File([new Uint8Array(6 * 1048576)], 'big.svg', { type: 'image/svg+xml' }));
+  ui.click('upload');
+  assert.equal(ui.text('line-file'), 'That file is 6.0 MB. The most is 5 MB.');
+  assert.equal(ui.api.writes().length, sent);
   ui.key('Escape');
 
   // the logo on the Airport card
@@ -2044,7 +2051,9 @@ test('uploads: each hint says exactly what the server takes for that kind, the c
   // and the words for a refusal from the server, as a sentence of their own
   const { words } = make({});
   assert.equal(words.notSavedLine(415, 'A logo must be a PNG, JPEG, WebP, GIF or SVG picture, and this file is a video'), 'Not saved: a logo must be a PNG, JPEG, WebP, GIF or SVG picture, and this file is a video.');
-  assert.equal(words.notSavedLine(413, 'A picture can be 25 MB at most'), 'Not saved: the file is too big. A picture can be 25 MB at most');
+  assert.equal(words.notSavedLine(413, 'A picture can be 25 MB at most'), 'Not saved: the file is too big. A picture can be 25 MB at most.');
+  assert.equal(words.notSavedLine(413, 'An SVG logo can be 5 MB at most.'), 'Not saved: the file is too big. An SVG logo can be 5 MB at most.');
+  assert.equal(words.notSavedLine(413, ''), 'Not saved: the file is too big.');
   assert.equal(words.notSavedLine(415, ''), 'Not saved: the server refused it.');
 });
 
@@ -2198,6 +2207,7 @@ test('looks, airline column, boards, roles, media kinds and limits are theirs to
   // v24251 — the limits as the server reads each upload (takeUpload)
   assert.ok(WORKER.includes(`{ image: ${lists.LIMITS.image} * UPLOAD_MB, video: ${lists.LIMITS.video} * UPLOAD_MB }`), 'a picture and a video of the library');
   assert.ok(WORKER.includes(`takeUpload(request, "logo", { image: ${lists.LIMITS.logo} * UPLOAD_MB })`), 'an airport logo');
+  assert.ok(WORKER.includes(`served: "image/svg+xml; charset=utf-8", most: ${lists.LIMITS.svg} * UPLOAD_MB,`), 'an SVG, on every route');
   assert.ok(WORKER.includes('SCREEN_ID_RE = ' + lists.SCREEN_CODE), 'the code on a TV');
   assert.ok(WORKER.includes(String(lists.GATE) + '.test(gate)'), 'a gate');
 });

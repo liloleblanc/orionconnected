@@ -4,7 +4,8 @@
 // Every file the worker puts into the picture store (a media library upload,
 // an airport logo, an airline logo of the old staff menu, a Vecteezy import)
 // is a PNG, JPEG, WebP or GIF picture, an MP4 or WebM video (ads only), or a
-// plain SVG drawing (logos only). The kind is read from the first bytes of
+// plain SVG drawing in UTF-8, 5 MB at most (logos only), kept as UTF-8. The
+// kind is read from the first bytes of
 // the file, never from the type the upload claims. Anything else is refused
 // (415) with the reason, and nothing is kept. The size is checked from
 // Content-Length before the body is read (413 at once), and again while it is
@@ -107,7 +108,16 @@ const BAD_SVG = [
   ['a style sheet elsewhere', svg('<rect width="1"/>', '<?xml-stylesheet type="text/css" href="https://example.invalid/a.css"?>'), /holds a link to another file$/],
   ['an entity', svg('<text>&x;</text>', '<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]>'), /holds an entity declaration/],
   ['an iframe', svg('<iframe src="https://example.invalid/"/>'), /holds an embedded page or object$/],
-  ['not UTF-8', bytes('<svg xmlns="http://www.w3.org/2000/svg"><text>\xff\xfe</text></svg>'), /must be plain text \(UTF-8\)/]
+  ['not UTF-8', bytes('<svg xmlns="http://www.w3.org/2000/svg"><text>\xff\xfe</text></svg>'), /must be plain text \(UTF-8\)/],
+  // another character set: read as ISO-2022-JP a browser drops the escapes, and "scr<ESC>(Bipt" opens as a script
+  ['another character set', bytes('<?xml version="1.0" encoding="ISO-2022-JP"?><svg xmlns="http://www.w3.org/2000/svg"><scr\x1b(Bipt>alert(1)</scr\x1b(Bipt></svg>'), /must be plain text \(UTF-8\)/],
+  ['an event handler in another character set', bytes('<?xml version="1.0" encoding="iso-2022-jp"?><svg xmlns="http://www.w3.org/2000/svg" o\x1b(Bnload="alert(1)"/>'), /must be plain text \(UTF-8\)/],
+  ['another character set, said with no escapes', svg('<rect width="1"/>', "<?xml version='1.0' encoding = 'Shift_JIS'?>"), /must be plain text \(UTF-8\)/],
+  ['a control character', svg('<text>a\x1bb</text>'), /must be plain text \(UTF-8\)/],
+  // an XHTML element fetches its own files when the SVG is opened
+  ['an XHTML picture', svg('<h:img xmlns:h="http://www.w3.org/1999/xhtml" srcset="https://example.invalid/p.png 1x"/>'), /holds a piece of a web page \(XHTML\)$/],
+  ['an XHTML video poster', svg('<g xmlns="http://www.w3.org/1999/xhtml"><video poster="https://example.invalid/p.png"/></g>'), /holds a piece of a web page \(XHTML\)$/],
+  ['an XHTML name in character references', svg('<h:img xmlns:h="http&#58;//www.w3.org/1999/xhtml" srcset="https://example.invalid/p.png"/>'), /holds a piece of a web page \(XHTML\)$/]
 ];
 const asBytes = (x) => (typeof x === 'string' ? new TextEncoder().encode(x) : x);
 
@@ -182,6 +192,34 @@ function counted(first, size, partBytes = 64 * 1024) {
   return { stream, seen };
 }
 
+// A body sent a part at a time, as it is.
+function inParts(body, partBytes) {
+  let at = 0;
+  return new ReadableStream({
+    pull(c) {
+      if (at >= body.length) { c.close(); return; }
+      c.enqueue(body.slice(at, at + partBytes));
+      at += partBytes;
+    }
+  }, { highWaterMark: 0 });
+}
+// A text body of `size` bytes: `first`, then blank space, counted as counted().
+function countedText(first, size, partBytes = 64 * 1024) {
+  const seen = { read: 0 };
+  let sent = 0;
+  const stream = new ReadableStream({
+    pull(c) {
+      if (sent >= size) { c.close(); return; }
+      const n = Math.min(partBytes, size - sent);
+      const part = new Uint8Array(n).fill(0x20);
+      if (sent === 0) part.set(first.subarray(0, Math.min(first.length, n)));
+      sent += n; seen.read = sent;
+      c.enqueue(part);
+    }
+  }, { highWaterMark: 0 });
+  return { stream, seen };
+}
+
 // ── EVERY KIND KEPT, AS WHAT IT IS ─────────────────────────────────────────
 test('each kind is kept as what its first bytes say, never as the type the upload claims', async () => {
   const w = await world();
@@ -218,7 +256,9 @@ test('a picture is a picture for every use; a video only for an ad; an SVG only 
     const r = await up(category, SVG_BYTES, 'application/octet-stream');
     assert.equal(r.status, 200, category + ': ' + JSON.stringify(r.json));
     assert.match(r.json.item.r2Key, /\.svg$/);
-    assert.equal(w.types.get(r.json.item.r2Key), 'image/svg+xml');
+    // kept as UTF-8, so a browser reads it as it was checked; the item says what it is
+    assert.equal(w.types.get(r.json.item.r2Key), 'image/svg+xml; charset=utf-8');
+    assert.equal(r.json.item.mimeType, 'image/svg+xml');
   }
   const before = w.added().length;
   for (const [category, said] of [['ads', 'An ad must be a PNG, JPEG, WebP or GIF picture, or an MP4 or WebM video, and an SVG picture can only be a logo'], ['background', 'A background must be a PNG, JPEG, WebP or GIF picture, and an SVG picture can only be a logo']]) {
@@ -287,7 +327,65 @@ test('an SVG logo that would run or fetch something is refused on every logo rou
     assert.equal(r.status, 200, where + ': ' + JSON.stringify(r.json));
   }
   assert.equal(w.added().filter((k) => k.endsWith('.svg')).length, 4);
-  assert.ok([...w.types.values()].every((t) => t === 'image/svg+xml'));
+  assert.ok([...w.types.values()].every((t) => t === 'image/svg+xml; charset=utf-8'), [...w.types.values()].join(' '));
+});
+
+test('an SVG is read as UTF-8, past a long comment or DOCTYPE to its first element, and is 5 MB at most', async () => {
+  const w = await world();
+  const admin = await w.token('admin');
+  const LIB_LOGO = '/api/media-library/upload?label=x&category=airport-logo';
+  const enc = (t) => new TextEncoder().encode(t);
+  // a character set that reads UTF-8 letters the same is kept, as old drawing programs write it
+  for (const said of ['UTF-8', 'utf8', 'ISO-8859-1', 'us-ascii']) {
+    const r = await w.call('POST', LIB_LOGO, enc(SVG.replace('encoding="UTF-8"', 'encoding="' + said + '"')), admin, 'image/svg+xml');
+    assert.equal(r.status, 200, said + ': ' + JSON.stringify(r.json));
+  }
+  // its first element after a long licence comment (12 KB), sent in parts
+  const LONG = '<?xml version="1.0" encoding="UTF-8"?>\n<!-- ' + 'Licence: free to use with credit. '.repeat(360) + '-->\n';
+  assert.ok(LONG.length > 4096 * 2);
+  let r = await w.call('POST', LIB_LOGO, inParts(enc(LONG + svg('<rect width="1" height="1"/>')), 1024), admin, 'image/svg+xml');
+  assert.equal(r.status, 200, 'after a long comment: ' + JSON.stringify(r.json));
+  r = await w.call('POST', '/api/airport-config/YQM/logo', inParts(enc(LONG + svg('<rect width="1" height="1"/>')), 1024), admin, 'image/svg+xml');
+  assert.equal(r.status, 200, 'the logo of YQM, after a long comment: ' + JSON.stringify(r.json));
+  // a part that ends inside the first tag: "<s" now, "vg ..." with the next part
+  const cutAt = '<!-- ' + 'x'.repeat(4096 - 2 - 5 - 4) + ' -->';
+  assert.equal(cutAt.length + 2, 4096);
+  r = await w.call('POST', LIB_LOGO, inParts(enc(cutAt + svg('<rect width="1"/>')), 4096), admin, 'image/svg+xml');
+  assert.equal(r.status, 200, 'its first tag across two parts: ' + JSON.stringify(r.json));
+  // and what follows the long comment is checked as before
+  r = await w.call('POST', LIB_LOGO, inParts(enc(LONG + svg('<script>alert(1)</script>')), 1024), admin, 'image/svg+xml');
+  assert.deepEqual([r.status, r.json.error], [415, 'An SVG logo must be a plain drawing, and this one holds a script']);
+  r = await w.call('POST', LIB_LOGO, inParts(enc(LONG + '<html><body>x</body></html>'), 1024), admin, 'image/svg+xml');
+  assert.deepEqual([r.status, r.json.error], [415, 'A logo must be a PNG, JPEG, WebP, GIF or SVG picture, and this file is a web page']);
+  r = await w.call('POST', '/api/media-library/upload?label=x', inParts(enc(LONG + svg('<rect width="1"/>')), 1024), admin, 'image/png');
+  assert.deepEqual([r.status, r.json.error], [415, 'An ad must be a PNG, JPEG, WebP or GIF picture, or an MP4 or WebM video, and an SVG picture can only be a logo']);
+  // no further than 64 KB of comment
+  r = await w.call('POST', LIB_LOGO, inParts(enc('<!-- ' + 'x'.repeat(70 * 1024) + ' -->' + svg('<rect width="1"/>')), 8192), admin, 'image/svg+xml');
+  assert.deepEqual([r.status, r.json.error], [415, 'A logo must be a PNG, JPEG, WebP, GIF or SVG picture, and this file is not one']);
+  // 5 MB at most, also where a picture may be 25 MB: refused by its Content-Length once its start is read
+  const head = enc('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/>');
+  let c = countedText(head, 6 * MB);
+  r = await w.call('POST', LIB_LOGO, c.stream, admin, 'image/svg+xml', { 'Content-Length': String(6 * MB) });
+  assert.deepEqual([r.status, r.json.error], [413, 'An SVG logo can be 5 MB at most']);
+  assert.ok(c.seen.read <= 64 * 1024, 'only its start was read: ' + c.seen.read);
+  // with no Content-Length: refused at 5 MB, read no further
+  c = countedText(head, 8 * MB, MB);
+  r = await w.call('POST', '/api/media-library/upload?label=x&category=airline-logo', c.stream, admin, 'image/svg+xml');
+  assert.deepEqual([r.status, r.json.error], [413, 'An SVG logo can be 5 MB at most']);
+  assert.ok(c.seen.read <= 6 * MB, 'read no further than the limit: ' + c.seen.read);
+  // on a 5 MB logo route it is a logo of 5 MB, as before
+  c = countedText(head, 6 * MB, MB);
+  r = await w.call('POST', '/api/airport-config/YQM/logo', c.stream, admin, 'image/svg+xml');
+  assert.deepEqual([r.status, r.json.error], [413, 'A logo can be 5 MB at most']);
+  // a PNG logo in the library may still be 25 MB
+  c = counted(PNG, 20 * MB, MB);
+  r = await w.call('POST', LIB_LOGO, c.stream, admin, 'image/png');
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  // an SVG of 4 MB is kept
+  c = countedText(head, 4 * MB, MB);
+  r = await w.call('POST', LIB_LOGO, c.stream, admin, 'image/svg+xml');
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.item.sizeBytes, 4 * MB);
 });
 
 // ── THE SIZE ───────────────────────────────────────────────────────────────
@@ -343,6 +441,17 @@ test('too big with no Content-Length, or a wrong one: refused while it is read, 
   r = await w.call('POST', '/api/airport-config/YQM/logo', c.stream, admin, 'image/png');
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal(w.added().length, 1);
+  // a video with no Content-Length is kept whole, every byte as sent
+  const film = bytes(MP4, Buffer.alloc(3 * MB - MP4.length, 9));
+  r = await w.call('POST', '/api/media-library/upload?label=film', inParts(film, MB / 2), admin, 'video/mp4');
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual([r.json.item.type, r.json.item.sizeBytes], ['video', film.length]);
+  assert.deepEqual(w.files.get(r.json.item.r2Key), film);
+  // and one past 100 MB is refused while it is read
+  c = counted(MP4, 101 * MB, 4 * MB);
+  r = await w.call('POST', '/api/media-library/upload?label=x', c.stream, admin, 'video/mp4');
+  assert.deepEqual([r.status, r.json.error], [413, 'A video can be 100 MB at most']);
+  assert.ok(c.seen.read <= 101 * MB, 'read no further than the limit: ' + c.seen.read);
 });
 
 // ── VECTEEZY ───────────────────────────────────────────────────────────────
@@ -428,9 +537,11 @@ test('the old staff menu says what a library upload may be, and its chooser offe
   assert.match(vz, /Photos, PNGs and videos are added\. Vectors come as ZIP, EPS or AI packages, which are refused\./);
   // the picker's upload: per kind of the library, the same lists as the worker
   const hint = MENU.slice(MENU.indexOf('FMP_UPLOAD_TYPES'), MENU.indexOf('// Load library and render'));
-  for (const [kind, words] of [['ads', 'PNG, JPEG, WebP or GIF, 25 MB at most; MP4 or WebM, 100 MB'], ['logo', 'PNG, JPEG, WebP, GIF or SVG, 25 MB at most'], ['background', 'PNG, JPEG, WebP or GIF, 25 MB at most']]) {
+  for (const [kind, words] of [['ads', 'PNG, JPEG, WebP or GIF, 25 MB at most; MP4 or WebM, 100 MB'], ['logo', 'PNG, JPEG, WebP or GIF, 25 MB at most; SVG, 5 MB at most'], ['background', 'PNG, JPEG, WebP or GIF, 25 MB at most']]) {
     assert.ok(hint.includes(words), kind + ': ' + words);
   }
+  // the "Upload new" label stays on one line beside the longer hint
+  assert.match(MENU, /white-space:nowrap;margin-right:12px;">Upload new<\/div>/);
   // and the worker takes exactly those
   const WORKER = read('workers', 'fids-proxy.js');
   assert.match(WORKER, /ads: \{ kinds: \["png", "jpg", "webp", "gif", "mp4", "webm"\]/);
