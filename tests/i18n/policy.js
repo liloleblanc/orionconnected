@@ -131,7 +131,6 @@ const NON_PASSENGER = {
   // loaded only by the Studio editor (studio/index.html) and the board
   // designer (designer.html), operator pages
   'fids-current/js/studio.js': 'operator: the Studio editor',
-  'fids-current/js/studio-compat.js': 'operator: the Studio editor',
   'fids-current/js/designer.js': 'operator: the board designer',
   'fids-current/css/studio.css': 'operator: the Studio editor',
   'fids-current/css/studio-pilot.css': 'operator: the Studio editor',

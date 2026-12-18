@@ -2,11 +2,10 @@
   'use strict';
 
   const Schema = window.OrionStudioSchema;
-  const Compat = window.OrionStudioCompat;
   const Airports = window.OrionStudioAirports;
   const StudioData = window.OrionStudioData;
   const Render = window.OrionStudioRender;
-  if (!Schema || !Compat || !Airports || !StudioData || !Render) throw new Error('Airport Display Studio dependencies did not load.');
+  if (!Schema || !Airports || !StudioData || !Render) throw new Error('Airport Display Studio dependencies did not load.');
   // v24042 — the Studio's canvas is a preview, an example of a screen: its
   // clock reads 10:10 (BoardStrings.clockNow, the watch-advert convention).
   // The scene rules still run on the real minutes. ?clock=live shows the time.
@@ -50,6 +49,7 @@
   let toastTimer = null;
   let clockTimer = null;
   let assetManifest = null;
+  let mediaLibrary = null;
   const ASSET_PAGE_SIZE = 30;
 
   /* ── Data presentation ─────────────────────────────────────────────── */
@@ -119,7 +119,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24236';
+      names.src = '../js/shared-names.js?v=24237';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -127,7 +127,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24236';
+      script.src = '../js/feed-router.js?v=24237';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -145,7 +145,7 @@
     const scopedKey = Schema.airportStorageKey(Schema.DRAFT_KEY, airportContext);
     try {
       const raw = localStorage.getItem(scopedKey);
-      if (raw) return Schema.normalizeDocument(JSON.parse(raw));
+      if (raw) return wordsToMaps(Schema.normalizeDocument(JSON.parse(raw)));
       const legacyUnscoped = airportContext.id === 'yqm' ? localStorage.getItem(Schema.DRAFT_KEY) : null;
       if (legacyUnscoped) {
         const migrated = Schema.normalizeDocument(JSON.parse(legacyUnscoped));
@@ -177,8 +177,9 @@
     documentModel.updatedAt = new Date().toISOString();
     captureHistory();
     if (!persistDraft()) return;
-    $('#studioAutosave').textContent = 'Autosaved just now';
-    updateSaveState('saved');
+    $('#studioAutosave').textContent = 'Autosaved in this browser just now';
+    scheduleCloudSave();
+    updateSaveState();
     renderScenes();
     if (message) toast(message);
   }
@@ -453,7 +454,11 @@
     canvas.dataset.direction = context.direction;
     canvas.style.aspectRatio = documentModel.canvas.width + ' / ' + documentModel.canvas.height;
     canvas.style.width = 'min(' + Math.round(760 * zoomFactor) + 'px, ' + Math.round(92 * zoomFactor) + '%)';
+    // v24237 — the canvas in design pixels, as the player draws it: the same
+    // screen as on the TV, scaled down (css/studio-modules.css --dp)
+    canvas.style.setProperty('--canvas-w', String(documentModel.canvas.width));
     canvas.innerHTML = Render.canvasHTML(documentModel, context);
+    Render.fitText(canvas);
     updateZoomLabel();
   }
 
@@ -561,7 +566,7 @@
       const active = stateMode === 'auto' ? scene.id === autoActive : scene.id === selectedScene;
       const thumbContext = renderContext({ scene: scene.id, sceneLabel: scene.label, editing: false, selectedId: null, showGrid: false, showSafe: false });
       return '<button class="scene-card ' + (active ? 'is-active' : '') + '" data-scene="' + escapeHTML(scene.id) + '">' +
-        '<span class="scene-thumb" style="aspect-ratio:' + ratio + '">' + Render.canvasHTML(documentModel, thumbContext) + '</span>' +
+        '<span class="scene-thumb" style="aspect-ratio:' + ratio + ';--canvas-w:' + documentModel.canvas.width + '">' + Render.canvasHTML(documentModel, thumbContext) + '</span>' +
         '<span class="scene-gear" data-edit-scene="' + escapeHTML(scene.id) + '" title="State settings">⚙</span>' +
         '<span class="scene-name">' + escapeHTML(scene.label) + sceneRuleGlyph(scene) +
         (stateMode === 'auto' && scene.id === autoActive ? '<span class="scene-auto-badge">AUTO</span>' : '') + '</span></button>';
@@ -571,6 +576,7 @@
       return '<option value="' + escapeHTML(scene.id) + '">' + escapeHTML(scene.label) + '</option>';
     }).join('');
     picker.value = stateMode === 'auto' ? '__auto' : selectedScene;
+    $$('#studioScenes .scene-thumb').forEach(function (thumb) { Render.fitText(thumb); });
     const hint = $('#studioSceneHint');
     if (hint) {
       if (stateMode === 'auto') {
@@ -624,43 +630,42 @@
         '<div class="inspector-actions" style="margin-top:9px"><button data-action="edit-flights" type="button">✈ Edit the flight list</button></div>';
     }
     if (type === 'advertisement') {
-      return '<div class="field"><label>Headline</label><textarea data-prop="headline" placeholder="Welcome to&#10;New Brunswick.">' + escapeHTML(module.props.headline || '') + '</textarea></div>' +
-        '<div class="field" style="margin-top:9px"><label>Supporting line</label><input data-prop="body" value="' + escapeHTML(module.props.body || '') + '" placeholder="Airport-scoped campaign content."></div>';
+      return wordField(module, 'headline', 'Headline', true, 'Welcome to&#10;New Brunswick.') +
+        wordField(module, 'body', 'Supporting line', false, 'Airport-scoped campaign content.', true);
     }
     if (type === 'gate-flight') {
       return '<div class="field"><label>Gate override</label><input data-prop="gate" value="' + escapeHTML(module.props.gate || '') + '" placeholder="From live data"></div>';
     }
     if (type === 'boarding-state' || type === 'queue-guidance') {
-      return '<div class="field"><label>Message</label><textarea data-prop="body" placeholder="Tokens like {flight.flight} resolve live.">' + escapeHTML(module.props.body || '') + '</textarea></div>';
+      return wordField(module, 'body', 'Message', true, 'Tokens like {flight.flight} resolve live.');
     }
     if (type === 'oversize-message' || type === 'passenger-message') {
-      return '<div class="field"><label>Title</label><input data-prop="title" value="' + escapeHTML(module.props.title || '') + '"></div>' +
-        '<div class="field" style="margin-top:9px"><label>Message</label><textarea data-prop="body">' + escapeHTML(module.props.body || '') + '</textarea></div>';
+      return wordField(module, 'title', 'Title', false, '') + wordField(module, 'body', 'Message', true, '', true);
     }
     if (type === 'airline-brand') {
       return '<div class="field"><label>Airline</label><input data-prop="airline" value="' + escapeHTML(module.props.airline || '') + '" placeholder="AIR CANADA"></div>' +
-        '<div class="field" style="margin-top:9px"><label>Counter label</label><input data-prop="counters" value="' + escapeHTML(module.props.counters || '') + '" placeholder="COUNTERS 01–04"></div>';
+        wordField(module, 'counters', 'Counter label', false, 'COUNTERS 01–04', true);
     }
     if (type === 'counter-status') {
       return '<div class="field"><label>Counters</label><input data-prop="counters" type="number" min="2" max="8" value="' + (Number(module.props.counters) || 4) + '"></div>';
     }
     if (type === 'airport-header') {
       const hasLogo = !!(documentModel.brand && documentModel.brand.logo);
-      return '<div class="field"><label>Title override</label><input data-prop="title" value="' + escapeHTML(module.props.title || '') + '" placeholder="Translated automatically"></div>' +
-        '<div class="field" style="margin-top:9px"><label>Brand name</label><input data-prop="brandName" value="' + escapeHTML(module.props.brandName || '') + '" placeholder="' + escapeHTML(documentModel.airport.name || '') + '"></div>' +
+      return wordField(module, 'title', 'Title override', false, 'Translated automatically') +
+        wordField(module, 'brandName', 'Brand name', false, escapeHTML(documentModel.airport.name || ''), true) +
         '<div class="field" style="margin-top:9px"><label>Logo panel</label><select data-prop="panel"><option value=""' + (module.props.panel !== 'dark' ? ' selected' : '') + '>Light — for colour and dark logos</option><option value="dark"' + (module.props.panel === 'dark' ? ' selected' : '') + '>Dark — for white logos</option></select></div>' +
         '<div class="field" style="margin-top:9px"><label>Airport logo</label><div class="inspector-actions">' +
         '<button data-action="brand-pick" type="button">🖼 Choose from asset library</button>' +
-        '<button data-action="brand-upload" type="button">⬆ Upload a logo file…</button>' +
+        '<button data-action="brand-upload" type="button">⬆ Upload a logo to the media library…</button>' +
         (hasLogo ? '<button data-action="brand-clear" type="button">Remove logo (use the Orion mark)</button>' : '') +
         '</div><input type="file" id="brandLogoFile" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden></div>';
     }
     if (type === 'weather') {
-      return '<div class="field"><label>Ticker message</label><input data-prop="ticker" value="' + escapeHTML(module.props.ticker || '') + '" placeholder="Welcome to {airport.name}"></div>';
+      return wordField(module, 'ticker', 'Ticker message', false, 'Welcome to {airport.name}');
     }
     if (type === 'text') {
-      return '<div class="field"><label>Text</label><textarea data-prop="text" placeholder="Use {tokens} for live data">' + escapeHTML(module.props.text || '') + '</textarea></div>' +
-        '<div class="field-grid" style="margin-top:9px"><div class="field"><label>Size</label><input data-prop="size" type="number" min="0.6" max="12" step="0.2" value="' + (Number(module.props.size) || 2) + '"></div>' +
+      return wordField(module, 'text', 'Text', true, 'Use {tokens} for live data') +
+        '<div class="field-grid" style="margin-top:9px"><div class="field"><label>Size</label><input data-prop="size" type="number" min="1" max="12" step="0.2" value="' + (Number(module.props.size) || 2) + '"></div>' +
         '<div class="field"><label>Weight</label><select data-prop="weight"><option value="400"' + (Number(module.props.weight) === 400 ? ' selected' : '') + '>Regular</option><option value="700"' + (!module.props.weight || Number(module.props.weight) === 700 ? ' selected' : '') + '>Bold</option><option value="900"' + (Number(module.props.weight) === 900 ? ' selected' : '') + '>Black</option></select></div></div>' +
         '<div class="field-grid" style="margin-top:9px"><div class="field"><label>Colour</label><input data-prop="color" type="color" value="' + escapeHTML(/^#/.test(module.props.color || '') ? module.props.color : '#ffffff') + '"></div>' +
         '<div class="field"><label>Align</label><select data-prop="align"><option value=""' + (!module.props.align ? ' selected' : '') + '>Left</option><option value="center"' + (module.props.align === 'center' ? ' selected' : '') + '>Centre</option><option value="right"' + (module.props.align === 'right' ? ' selected' : '') + '>Right</option></select></div></div>';
@@ -721,7 +726,7 @@
         Render.tokenReference().map(function (token) { return '<button class="token-chip" data-token="{' + token + '}">{' + token + '}</button>'; }).join('') + '</div></section>' +
         '<section class="inspector-section"><h3>Connection & fallback</h3><p style="color:var(--muted);font-size:10px;line-height:1.5">' + escapeHTML(dataView.detail) + '</p></section>';
     } else if (selectedTab === 'languages') {
-      html = '<section class="inspector-section"><h3>' + documentModel.languages.enabled.length + ' enabled languages</h3><div class="language-grid">' +
+      html = wordsReadiness() + '<section class="inspector-section"><h3>' + documentModel.languages.enabled.length + ' enabled languages</h3><div class="language-grid">' +
         Schema.LANGUAGES.map(function (language) { return '<button class="language-chip ' + (language.code === previewLanguage ? 'is-active' : '') + '" data-language="' + language.code + '">' + language.code.toUpperCase() + '</button>'; }).join('') +
         '</div><div class="switch-row"><span>English fallback</span><i class="switch"></i></div><div class="switch-row"><span>Mirror canvas for RTL</span><i class="switch"></i></div></section>';
     } else {
@@ -734,6 +739,20 @@
   function bindInspector(module) {
     $$('.language-chip').forEach(function (button) {
       button.addEventListener('click', function () { previewLanguage = button.dataset.language; renderInspector(); renderCanvas(); });
+    });
+    $$('#studioInspectorBody [data-word-lang]').forEach(function (button) {
+      button.addEventListener('click', function () { previewLanguage = button.dataset.wordLang; renderInspector(); renderCanvas(); });
+    });
+    $$('#studioInspectorBody [data-fix-word]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        const parts = button.dataset.fixWord.split('|');
+        previewLanguage = parts[1] || previewLanguage;
+        if (parts[2]) { stateMode = 'manual'; selectedScene = parts[2]; }
+        selectedTab = 'design';
+        $$('#studioInspectorTabs button').forEach(function (item) { item.classList.toggle('is-active', item.dataset.tab === 'design'); });
+        selectModule(parts[0]);
+        renderScenes();
+      });
     });
     $$('[data-token]').forEach(function (button) {
       button.addEventListener('click', function () {
@@ -772,6 +791,13 @@
     });
     $$('#studioInspectorBody [data-prop]').forEach(function (input) {
       input.addEventListener('change', function () {
+        if (isWordProp(module, input.dataset.prop)) {
+          // the words for the language being edited, beside the others
+          const effective = effectiveModuleById(module.id) || module;
+          commitProp(module, input.dataset.prop, wordsWith(effective.props[input.dataset.prop], previewLanguage, input.value.trim()));
+          renderCanvas(); renderInspector(); saveDraft();
+          return;
+        }
         const value = input.type === 'number' ? Number(input.value) : input.value;
         commitProp(module, input.dataset.prop, value);
         renderCanvas(); saveDraft();
@@ -816,14 +842,16 @@
     const logoFile = $('#brandLogoFile');
     if (logoFile) logoFile.addEventListener('change', function () {
       const file = logoFile.files && logoFile.files[0];
+      logoFile.value = '';
       if (!file) return;
       if (file.size > 400 * 1024) { toast('Keep the logo under 400 KB — this one is ' + Math.round(file.size / 1024) + ' KB.'); return; }
-      const reader = new FileReader();
-      reader.onload = function () {
-        documentModel.brand.logo = String(reader.result);
-        renderCanvas(); renderInspector(); saveDraft('Logo uploaded.');
-      };
-      reader.readAsDataURL(file);
+      // v24237 — a picture goes to the media library and the design keeps
+      // its address: never the picture itself pasted into the design
+      uploadPicture(file, documentModel.airport.iata + ' logo').then(function (address) {
+        if (!address) return;
+        documentModel.brand.logo = address;
+        renderCanvas(); renderInspector(); saveDraft('Logo added to the media library and placed.');
+      });
     });
   }
 
@@ -836,10 +864,16 @@
         if (!query) return true;
         return [item.name, item.file, item.iata, item.group, item.category].some(function (value) { return String(value || '').toLowerCase().includes(query); });
       }).slice(0, 60);
-      if (!items.length) return '<div class="section-empty">No assets match.</div>';
-      return '<div class="picker-grid">' + items.map(function (item) {
-        return '<button class="picker-item" data-pick-src="' + escapeHTML(item.path) + '" title="' + escapeHTML(item.name) + '"><img src="' + escapeHTML(item.path) + '" loading="lazy" alt=""><small>' + escapeHTML(item.name) + '</small></button>';
-      }).join('') + '</div>';
+      const library = (mediaLibrary || []).filter(function (item) {
+        if (!query) return true;
+        return [item.label, item.category].some(function (value) { return String(value || '').toLowerCase().includes(query); });
+      }).slice(0, 30);
+      if (!items.length && !library.length) return '<div class="section-empty">No assets match.</div>';
+      const tile = function (src, name) {
+        return '<button class="picker-item" data-pick-src="' + escapeHTML(src) + '" title="' + escapeHTML(name) + '"><img src="' + escapeHTML(src) + '" loading="lazy" alt=""><small>' + escapeHTML(name) + '</small></button>';
+      };
+      return (library.length ? '<h3 class="picker-heading">Media library</h3><div class="picker-grid">' + library.map(function (item) { return tile(item.url, item.label || item.category || 'Picture'); }).join('') + '</div><h3 class="picker-heading">Asset library</h3>' : '') +
+        '<div class="picker-grid">' + items.map(function (item) { return tile(item.path, item.name); }).join('') + '</div>';
     }
     $('#studioDialogContent').innerHTML = '<h2 class="dialog-title">Asset library</h2><p class="dialog-copy">' +
       (assetManifest && assetManifest._meta ? assetManifest._meta.total + ' approved assets on this site. ' : '') + 'Click one to place it in the image block.</p>' +
@@ -863,7 +897,16 @@
       fetch('../assets/asset-manifest.json').then(function (response) { return response.json(); }).then(function (manifest) {
         assetManifest = manifest;
         if ($('#pickerBody')) openAssetPicker(onPick, $('#pickerSearch') && $('#pickerSearch').value);
-      }).catch(function () { toast('The asset catalog needs the full site — upload a file instead.'); });
+      }).catch(function () { toast('The asset catalog could not be read. Pictures in the media library can still be picked.'); });
+    }
+    if (!mediaLibrary) {
+      mediaLibrary = [];
+      api('GET', '/api/media-library').then(function (answer) {
+        mediaLibrary = (Array.isArray(answer.data.items) ? answer.data.items : []).filter(function (item) {
+          return item && item.type === 'image' && typeof item.url === 'string' && /\.(svg|png|jpe?g|webp|gif)$/i.test(item.url);
+        });
+        if ($('#pickerBody') && mediaLibrary.length) openAssetPicker(onPick, $('#pickerSearch') && $('#pickerSearch').value);
+      });
     }
   }
 
@@ -1162,7 +1205,7 @@
     overlay.className = 'studio-preview-overlay';
     const ratio = documentModel.canvas.width / documentModel.canvas.height;
     overlay.innerHTML = '<div class="studio-preview-frame" style="aspect-ratio:' + documentModel.canvas.width + ' / ' + documentModel.canvas.height +
-      ';width:min(94vw, calc(88vh * ' + ratio.toFixed(4) + '))" data-direction="' + renderContext().direction + '"></div>' +
+      ';--canvas-w:' + documentModel.canvas.width + ';width:min(94vw, calc(88vh * ' + ratio.toFixed(4) + '))" data-direction="' + renderContext().direction + '"></div>' +
       '<p>Protected preview · ' + escapeHTML(documentModel.airport.iata) + ' · ' + escapeHTML(dataPresentation().label) + ' — press Esc or click to close</p>';
     overlay.firstChild.innerHTML = Render.canvasHTML(documentModel, renderContext({ editing: false, selectedId: null, showGrid: false, showSafe: false }));
     function close() {
@@ -1173,6 +1216,7 @@
     overlay.addEventListener('click', close);
     document.addEventListener('keydown', onEscape);
     document.body.appendChild(overlay);
+    Render.fitText(overlay.firstChild);
   }
 
   /* ── Sections, dialogs, publish (workspaces) ───────────────────────── */
@@ -1219,7 +1263,7 @@
   }
 
   function adoptDocument(next, message) {
-    documentModel = next;
+    documentModel = wordsToMaps(next);
     selectedModuleId = documentModel.modules[0] && documentModel.modules[0].id || null;
     selectedScene = 'default';
     stateMode = 'manual';
@@ -1234,36 +1278,55 @@
 
   function renderTemplateWorkspace(filter) {
     const selected = filter || 'all';
-    const documents = loadDocuments().sort(function (a, b) { return String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')); });
-    const published = readPublished();
+    const iata = documentModel.airport.iata;
+    // v24237 — the designs of the airport (kept on the server) and the ones
+    // still only in this browser, in one list
+    const local = loadDocuments();
+    const localIds = {};
+    local.forEach(function (entry) { localIds[entry.id] = true; });
+    const remote = Object.keys(cloud.docs).filter(function (id) { return !localIds[id]; }).map(function (id) {
+      const entry = cloud.docs[id];
+      return { id: id, name: entry.name, family: entry.family, updatedAt: entry.updatedAt ? new Date(entry.updatedAt).toISOString() : '', remote: true };
+    });
+    const documents = local.concat(remote).sort(function (a, b) { return String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')); });
+    const publishedCount = Object.keys(cloud.docs).filter(function (id) { return cloud.docs[id].published; }).length;
     const filteredDocuments = documents.filter(function (entry) { return selected === 'all' || entry.family === selected; });
     const starters = templateCatalog.filter(function (template) { return selected === 'all' || template.family === selected; });
     const view = $('#studioSectionView');
-    view.innerHTML = sectionShell('Documents & templates', 'Every display designed for ' + documentModel.airport.iata + ' — reopen, duplicate, publish, or start fresh.', '<button class="section-button primary" id="newTemplate">＋ New display</button>') +
-      '<div class="section-stats"><div class="section-stat"><small>Saved documents</small><strong>' + documents.length + '</strong></div><div class="section-stat"><small>Published</small><strong>' + Object.keys(published).length + '</strong></div><div class="section-stat"><small>Display families</small><strong>5</strong></div><div class="section-stat"><small>Airport site</small><strong>' + escapeHTML(documentModel.airport.iata) + '</strong></div></div>' +
+    view.innerHTML = sectionShell('Documents & templates', 'Every display designed for ' + iata + ' — reopen, duplicate, publish, or start fresh.', '<button class="section-button primary" id="newTemplate">＋ New display</button>') +
+      cloudNotice() +
+      '<div class="section-stats"><div class="section-stat"><small>Saved for ' + escapeHTML(iata) + '</small><strong>' + Object.keys(cloud.docs).length + '</strong></div><div class="section-stat"><small>Published</small><strong>' + publishedCount + '</strong></div><div class="section-stat"><small>Only in this browser</small><strong>' + local.filter(function (entry) { return !cloud.docs[entry.id]; }).length + '</strong></div><div class="section-stat"><small>Airport site</small><strong>' + escapeHTML(iata) + '</strong></div></div>' +
       '<div class="section-tabs">' + [['all','All'],['fids','FIDS'],['gids','GIDS'],['bids','BIDS'],['checkin','Check-in'],['baggage','Baggage Ops']].map(function (item) { return '<button data-template-filter="' + item[0] + '" class="' + (item[0] === selected ? 'is-active' : '') + '">' + item[1] + '</button>'; }).join('') + '</div>' +
       (filteredDocuments.length ? '<div class="display-table" style="margin-bottom:22px">' + filteredDocuments.map(function (entry) {
         const family = Schema.DISPLAY_FAMILIES[entry.family];
-        const release = published[entry.id];
+        const saved = cloud.docs[entry.id];
+        const release = saved && saved.published;
         const current = entry.id === documentModel.id;
+        const where = saved
+          ? (release ? '<span class="status-chip is-online"><i></i>v' + release.version + ' published</span>' : '<span class="status-chip is-staged"><i></i>Saved for ' + escapeHTML(iata) + '</span>')
+          : '<span class="status-chip is-legacy"><i></i>Only in this browser</span>';
         return '<div class="display-row"><div><h3>' + escapeHTML(entry.name || 'Untitled display') + (current ? ' <span class="family-chip">open now</span>' : '') + '</h3><small>Updated ' + (entry.updatedAt ? new Date(entry.updatedAt).toLocaleString() : '—') + '</small></div>' +
-          '<span class="display-meta">' + ((entry.scenes || []).length || 0) + ' states · ' + ((entry.modules || []).length || 0) + ' modules</span>' +
-          '<span class="family-chip">' + (family ? family.label : entry.family) + '</span>' +
+          '<span class="display-meta">' + (entry.remote ? 'On the server' : ((entry.scenes || []).length || 0) + ' states · ' + ((entry.modules || []).length || 0) + ' modules') + '</span>' +
+          '<span class="family-chip">' + (family ? family.label : escapeHTML(entry.family)) + '</span>' +
           '<span class="display-meta">' + (entry.canvas ? entry.canvas.width + ' × ' + entry.canvas.height : '') + '</span>' +
-          (release ? '<span class="status-chip is-online"><i></i>v' + release.version + ' published</span>' : '<span class="status-chip is-legacy"><i></i>Draft only</span>') +
+          where +
           '<span class="display-actions">' +
-          (release ? '<a class="player-link" href="player.html?doc=' + encodeURIComponent(entry.id) + '" target="_blank" rel="noopener">▶ Play</a>' : '') +
+          (release ? '<a class="player-link" href="player.html?ap=' + encodeURIComponent(iata) + '&design=' + encodeURIComponent(entry.id) + '" target="_blank" rel="noopener">▶ Play</a>' : '') +
+          (!saved && cloud.canChange ? '<button class="assign" data-save-document="' + escapeHTML(entry.id) + '">Save to the airport</button>' : '') +
           '<button class="assign" data-open-document="' + escapeHTML(entry.id) + '"' + (current ? ' disabled title="Already open"' : '') + '>Open</button>' +
           '<button data-copy-document="' + escapeHTML(entry.id) + '">Duplicate</button>' +
-          '<button data-delete-document="' + escapeHTML(entry.id) + '"' + (current ? ' disabled title="Close it first by opening another document"' : '') + '>Delete</button>' +
+          (saved && !cloud.canChange ? '' : '<button data-delete-document="' + escapeHTML(entry.id) + '"' + (current ? ' disabled title="Close it first by opening another document"' : '') + '>Delete</button>') +
           '</span></div>';
       }).join('') + '</div>' : '<div class="section-empty" style="margin-bottom:22px">No saved documents for this filter yet — start from a starter below.</div>') +
       '<h2 style="margin:0 0 12px;font-size:16px">Starters</h2>' +
       '<div class="template-grid">' + starters.map(function (template) { return '<article class="template-card"><div class="template-preview" style="--template-accent:' + template.accent + '"><div class="template-preview-top"><span>' + Schema.DISPLAY_FAMILIES[template.family].label.toUpperCase() + '</span><span>' + documentModel.airport.iata + '</span></div><h3>' + escapeHTML(template.name.toUpperCase()) + '</h3><div class="template-preview-modules"><i></i><i></i><i></i><i></i></div></div><div class="template-info"><h2>' + escapeHTML(template.name) + '</h2><p>' + escapeHTML(template.format + ' · ' + template.description) + '</p><div class="template-meta"><span>Creates a new document</span><button data-use-template="' + template.id + '">Use starter →</button></div></div></article>'; }).join('') + '</div>';
     view.hidden = false; $('.studio-workspace').classList.add('has-section');
     $('#sectionBack').addEventListener('click', closeSection);
+    bindCloudNotice(function () { renderTemplateWorkspace(selected); });
     $('#newTemplate').addEventListener('click', function () {
-      adoptDocument(Schema.newDocument({ airport: airportContext, family: 'fids', name: documentModel.airport.iata + ' Untitled display' }), 'New display created.');
+      const created = Schema.newDocument({ airport: airportContext, family: 'fids', name: documentModel.airport.iata + ' Untitled display' });
+      createdHere[created.id] = true;
+      adoptDocument(created, 'New display created.');
       saveDraft();
     });
     $$('[data-template-filter]').forEach(function (button) { button.addEventListener('click', function () { renderTemplateWorkspace(button.dataset.templateFilter); }); });
@@ -1271,40 +1334,63 @@
       const template = templateCatalog.find(function (item) { return item.id === button.dataset.useTemplate; });
       if (!template) return;
       const blank = template.id === 'blank';
-      adoptDocument(Schema.newDocument({ airport: airportContext, family: template.family, blank: blank, name: blank ? documentModel.airport.iata + ' Blank display' : template.name.replace('YQM', documentModel.airport.iata) }), blank ? 'Blank canvas ready — press ＋ to start building.' : 'Starter copied into a new document.');
+      const created = Schema.newDocument({ airport: airportContext, family: template.family, blank: blank, name: blank ? documentModel.airport.iata + ' Blank display' : template.name.replace('YQM', documentModel.airport.iata) });
+      createdHere[created.id] = true;
+      adoptDocument(created, blank ? 'Blank canvas ready — press ＋ to start building.' : 'Starter copied into a new document.');
       saveDraft();
     }); });
+    $$('[data-save-document]').forEach(function (button) { button.addEventListener('click', function () {
+      const entry = loadDocuments().find(function (item) { return item.id === button.dataset.saveDocument; });
+      if (!entry) return;
+      button.disabled = true;
+      cloudSave(wordsToMaps(Schema.normalizeDocument(entry))).then(function (ok) {
+        if (ok) toast('“' + (entry.name || 'Untitled display') + '” is saved for ' + iata + '.');
+        renderTemplateWorkspace(selected);
+      });
+    }); });
     $$('[data-open-document]').forEach(function (button) { button.addEventListener('click', function () {
-      const entry = loadDocuments().find(function (item) { return item.id === button.dataset.openDocument; });
-      if (entry) adoptDocument(Schema.normalizeDocument(entry), 'Opened “' + (entry.name || 'Untitled display') + '”.');
+      fetchDocument(button.dataset.openDocument).then(function (entry) {
+        if (entry) adoptDocument(entry, 'Opened “' + (entry.name || 'Untitled display') + '”.');
+      });
     }); });
     $$('[data-copy-document]').forEach(function (button) { button.addEventListener('click', function () {
-      const entry = loadDocuments().find(function (item) { return item.id === button.dataset.copyDocument; });
-      if (!entry) return;
-      const copy = Schema.normalizeDocument(JSON.parse(JSON.stringify(entry)));
-      copy.id = 'doc_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
-      copy.name = (entry.name || 'Untitled display') + ' copy';
-      copy.updatedAt = new Date().toISOString();
-      writeDocuments(loadDocuments().concat([copy]));
-      renderTemplateWorkspace(selected);
-      toast('Duplicated as “' + copy.name + '”.');
+      fetchDocument(button.dataset.copyDocument).then(function (entry) {
+        if (!entry) return;
+        const copy = Schema.normalizeDocument(JSON.parse(JSON.stringify(entry)));
+        copy.id = 'doc_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+        copy.name = (entry.name || 'Untitled display') + ' copy';
+        copy.updatedAt = new Date().toISOString();
+        writeDocuments(loadDocuments().concat([copy]));
+        const done = function () { renderTemplateWorkspace(selected); toast('Duplicated as “' + copy.name + '”.'); };
+        if (cloud.canChange) cloudSave(copy).then(done); else done();
+      });
     }); });
     $$('[data-delete-document]').forEach(function (button) { button.addEventListener('click', function () {
       const id = button.dataset.deleteDocument;
-      writeDocuments(loadDocuments().filter(function (item) { return item.id !== id; }));
-      const published = readPublished();
-      if (published[id]) {
-        delete published[id];
-        try { localStorage.setItem(publishedStorageKey(), JSON.stringify(published)); } catch (error) {}
+      const entry = documents.find(function (item) { return item.id === id; }) || {};
+      const dropLocal = function () {
+        writeDocuments(loadDocuments().filter(function (item) { return item.id !== id; }));
+        const published = readPublished();
+        if (published[id]) {
+          delete published[id];
+          try { localStorage.setItem(publishedStorageKey(), JSON.stringify(published)); } catch (error) {}
+        }
+      };
+      if (!cloud.docs[id]) {
+        if (!window.confirm('Delete “' + (entry.name || 'Untitled display') + '”? It is only in this browser, so it cannot be brought back.')) return;
+        dropLocal();
+        renderTemplateWorkspace(selected);
+        toast('Document deleted.');
+        return;
       }
-      const displays = loadDisplays();
-      let cleared = false;
-      displays.forEach(function (display) {
-        if (display.assignment && display.assignment.documentId === id) { display.assignment = null; cleared = true; }
+      if (!window.confirm('Delete “' + (entry.name || 'Untitled display') + '” for ' + iata + '? Its published versions go too, and a TV that plays it goes back to its normal board.')) return;
+      api('DELETE', '/api/studio/designs/' + encodeURIComponent(iata) + '/' + encodeURIComponent(id)).then(function (answer) {
+        if (answer.status !== 200) { toast(cloudRefusal(answer, 'Not deleted')); return; }
+        delete cloud.docs[id];
+        dropLocal();
+        renderTemplateWorkspace(selected);
+        toast('Deleted for ' + iata + '. Its TVs go back to their normal board.');
       });
-      if (cleared) saveDisplays(displays);
-      renderTemplateWorkspace(selected);
-      toast('Document deleted' + (cleared ? ' and its displays cleared.' : '.'));
     }); });
   }
 
@@ -1350,32 +1436,552 @@
 
   function showDialog(title, copy, rows, actions) {
     $('#studioDialogContent').innerHTML = '<h2 class="dialog-title">' + escapeHTML(title) + '</h2><p class="dialog-copy">' + copy + '</p><div class="dialog-list">' + rows.map(function (row) { return '<div><span>' + row[0] + '</span><strong>' + row[1] + '</strong></div>'; }).join('') + '</div>' + (actions || '');
-    $('#studioDialog').showModal();
+    if (!$('#studioDialog').open) $('#studioDialog').showModal();
+  }
+
+  /* ── Saved for the airport (v24237) ────────────────────────────────── */
+  // A design is kept on the server for its airport (workers/fids-proxy.js,
+  // handleStudioSave and the rest), and what a TV plays is its published
+  // version. This browser keeps a draft copy as it is edited, sent to the
+  // server a moment later; a design that was only ever in this browser is
+  // offered once to be saved for the airport, and stays listed as "Only in
+  // this browser" with the same button until it is. An Admin, or a Manager of
+  // the airport, saves and publishes; a User opens and looks. A picture is
+  // kept by its address in the media library or the asset library, never
+  // pasted into the design. A design goes on a TV with every word a
+  // passenger reads in all nine board languages, or not at all.
+  const API = 'https://fids-proxy.n-leblanc1984.workers.dev';
+  const OFFERED_KEY = 'orion_studio_offered:v1';
+  const SAVE_DELAY_MS = 1500;
+  const NINE = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'];
+  // the sign-in of the boards (js/auth.js declares it as a page-wide const)
+  const Sign = (function () { try { return typeof Auth === 'object' && Auth ? Auth : null; } catch (error) { return null; } })();
+  const cloud = { signedIn: false, who: '', role: '', canChange: false, loaded: false, failed: '', docs: {}, saving: false, error: '', screens: null, screensError: '' };
+  const createdHere = {};
+  let cloudTimer = null;
+
+  // ONE WRITE A SECOND (v24237). The server writes the index of an airport's
+  // designs on every save, and its storage takes one write a second to the
+  // same key: the Studio's own writes (save, publish, roll back, delete, a
+  // TV's design) go one after another, WRITE_GAP_MS apart, so "Save all"
+  // and an autosave beside a publish never meet inside the same second.
+  const WRITE_GAP_MS = 1100;
+  let writeChain = Promise.resolve();
+  let lastWriteAt = 0;
+  function api(method, path, body, raw) {
+    if (method === 'GET') return apiNow(method, path, body, raw);
+    const turn = writeChain.then(function () {
+      const wait = Math.max(0, lastWriteAt + WRITE_GAP_MS - Date.now());
+      return wait ? new Promise(function (go) { setTimeout(go, wait); }) : null;
+    }).then(function () {
+      return apiNow(method, path, body, raw);
+    }).then(function (answer) { lastWriteAt = Date.now(); return answer; });
+    writeChain = turn.catch(function () {});
+    return turn;
+  }
+
+  function apiNow(method, path, body, raw) {
+    const headers = {};
+    const token = Sign && Sign.token;
+    if (token) headers.Authorization = 'Bearer ' + token;
+    if (body !== undefined && !raw) headers['Content-Type'] = 'application/json';
+    if (raw) headers['Content-Type'] = raw;
+    const options = { method: method, headers: headers, cache: 'no-store' };
+    if (body !== undefined) options.body = raw ? body : JSON.stringify(body);
+    return fetch(API + path, options).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (data) { return { status: response.status, data: data || {} }; });
+    }, function () { return { status: 0, data: {} }; });
+  }
+
+  function cloudRefusal(answer, what) {
+    if (answer.status === 0) return what + ': the server did not answer. This browser keeps the draft.';
+    if (answer.status === 401) return what + ': sign in again.';
+    return what + ': ' + (answer.data && answer.data.error || 'the server said no (' + answer.status + ')') + '.';
+  }
+
+  /** The words a passenger reads in a design, as a map of the nine languages. */
+  function isWordProp(module, key) { return (Render.WORD_PROPS[module.type] || []).indexOf(key) !== -1; }
+  function wordIn(value, lang) { return value && typeof value === 'object' ? String(value[lang] || '') : ''; }
+  function wordsWith(value, lang, text) {
+    const map = {};
+    if (value && typeof value === 'object') NINE.forEach(function (code) { if (value[code]) map[code] = String(value[code]); });
+    else if (typeof value === 'string' && value) map[documentModel.languages.primary || 'en'] = value;
+    if (text) map[lang] = text; else delete map[lang];
+    return Object.keys(map).length ? map : '';
+  }
+  // A design from before keeps its words in one language, as a string: the
+  // Studio takes that string as the words of the design's main language.
+  function wordsToMaps(doc) {
+    const primary = doc.languages && doc.languages.primary || 'en';
+    const fix = function (type, props) {
+      (Render.WORD_PROPS[type] || []).forEach(function (key) {
+        if (typeof props[key] === 'string' && props[key]) { const map = {}; map[primary] = props[key]; props[key] = map; }
+      });
+    };
+    const types = {};
+    (doc.modules || []).forEach(function (module) { types[module.id] = module.type; if (module.props) fix(module.type, module.props); });
+    (doc.scenes || []).forEach(function (scene) {
+      Object.keys(scene.overrides || {}).forEach(function (id) { const entry = scene.overrides[id]; if (entry && entry.props && types[id]) fix(types[id], entry.props); });
+    });
+    return doc;
+  }
+  /**
+   * What a design still lacks before it can go on a TV (the server asks the
+   * same, studioMissingWords): every state it can show, read as the canvas
+   * draws it, so a module a state switches on is asked for its words too. A
+   * word is listed once, under the state it is written in ('' for the design).
+   */
+  function missingWords(doc) {
+    const out = [];
+    const listed = {};
+    const own = function (object, key) { return !!object && Object.prototype.hasOwnProperty.call(object, key); };
+    const add = function (module, prop, scene, missing) {
+      const key = module.id + '|' + prop + '|' + scene;
+      if (listed[key]) return;
+      listed[key] = 1;
+      out.push({ module: module.id, type: module.type, prop: prop, scene: scene, missing: missing });
+    };
+    const states = [{ id: '', overrides: null }].concat((doc.scenes || []).map(function (scene) { return { id: scene.id, overrides: scene.overrides || null }; }));
+    states.forEach(function (state) {
+      (doc.modules || []).forEach(function (module) {
+        const entry = state.overrides && own(state.overrides, module.id) ? state.overrides[module.id] : null;
+        const shown = entry && typeof entry.enabled === 'boolean' ? entry.enabled : module.enabled !== false;
+        if (!shown) return;
+        const base = module.props || {};
+        const over = entry && entry.props && typeof entry.props === 'object' ? entry.props : null;
+        (Render.WORD_PROPS[module.type] || []).forEach(function (key) {
+          const fromState = !!over && own(over, key);
+          const value = fromState ? over[key] : base[key];
+          if (value === undefined || value === '') return;
+          const have = value && typeof value === 'object' ? value : {};
+          const missing = NINE.filter(function (code) { return !have[code]; });
+          const english = String(have.en || '').replace(/\{[a-z.]+\}/gi, '');
+          if (/\p{Ll}{3,}/u.test(english)) ['ja', 'zh', 'ar'].forEach(function (code) { if (have[code] && have[code] === have.en && missing.indexOf(code) === -1) missing.push(code); });
+          if (missing.length) add(module, key, fromState ? state.id : '', missing);
+        });
+        if (module.type === 'image') {
+          const fromState = !!over && own(over, 'src');
+          if (!(fromState ? over.src : base.src)) add(module, 'src', fromState ? state.id : '', ['picture']);
+        }
+      });
+    });
+    return out;
+  }
+  /** Where a design has a picture pasted into it, or ''. */
+  function pastedPicture(doc) {
+    if (/^data:/i.test(doc.brand && doc.brand.logo || '')) return 'the logo';
+    const block = (doc.modules || []).find(function (module) { return module.type === 'image' && /^data:/i.test(module.props && module.props.src || ''); });
+    return block ? 'an image block' : '';
+  }
+
+  function wordField(module, key, label, multiline, placeholder, spaced) {
+    const value = module.props[key];
+    const lang = previewLanguage;
+    const meta = Schema.LANGUAGES.find(function (item) { return item.code === lang; }) || Schema.LANGUAGES[0];
+    const shown = escapeHTML(wordIn(value, lang));
+    const attrs = ' data-prop="' + key + '" lang="' + lang + '" dir="' + meta.direction + '" placeholder="' + (placeholder || '') + '"';
+    const input = multiline ? '<textarea' + attrs + '>' + shown + '</textarea>' : '<input' + attrs + ' value="' + shown + '">';
+    const strip = '<div class="word-langs" role="group" aria-label="' + escapeHTML(label) + ' in each language">' + Schema.LANGUAGES.map(function (item) {
+      const done = !!wordIn(value, item.code);
+      return '<button type="button" class="word-lang' + (done ? ' is-done' : '') + (item.code === lang ? ' is-active' : '') + '" data-word-lang="' + item.code + '" title="' + escapeHTML(item.label) + (done ? '' : ' · missing') + '">' + item.code.toUpperCase() + '</button>';
+    }).join('') + '</div>';
+    return '<div class="field"' + (spaced ? ' style="margin-top:9px"' : '') + '><label>' + escapeHTML(label) + ' · ' + escapeHTML(meta.label) + '</label>' + input + strip + '</div>';
+  }
+
+  function moduleName(id) {
+    const module = documentModel.modules.find(function (item) { return item.id === id; });
+    return module ? moduleDefinition(module).label : id;
+  }
+
+  /** The Lang tab: what is still missing before a TV can play the design. */
+  function wordsReadiness() {
+    const missing = missingWords(documentModel);
+    if (!missing.length) return '<section class="inspector-section"><h3>Words in nine languages</h3><p class="words-ready">● Every word a passenger reads is there in all nine languages.</p></section>';
+    return '<section class="inspector-section"><h3>Words still missing</h3><p style="color:var(--muted);font-size:10px;line-height:1.5;margin:0 0 8px">A design goes on a TV with every word a passenger reads in all nine languages. Click one to fill it in.</p><div class="words-missing">' +
+      missing.map(function (item) {
+        const scene = item.scene ? ' (' + escapeHTML((documentModel.scenes.find(function (entry) { return entry.id === item.scene; }) || { label: item.scene }).label) + ')' : '';
+        const what = item.prop === 'src' ? 'no picture chosen' : escapeHTML(item.prop) + ': ' + item.missing.map(function (code) { return code.toUpperCase(); }).join(' ');
+        return '<button type="button" data-fix-word="' + escapeHTML(item.module) + '|' + (item.prop === 'src' ? '' : item.missing[0]) + '|' + escapeHTML(item.scene) + '"><b>' + escapeHTML(moduleName(item.module)) + scene + '</b><span>' + what + '</span></button>';
+      }).join('') + '</div></section>';
+  }
+
+  /** A picture to the media library (an Admin): its address, or '' with the reason said. */
+  function uploadPicture(file, label) {
+    if (!cloud.signedIn) { toast('Sign in first: pictures go to the media library, and a design keeps only their address.'); return Promise.resolve(''); }
+    if (cloud.role !== 'admin') {
+      toast('Only an Admin can add a picture to the media library. Ask an Admin to upload it, then choose it from the asset library.');
+      return Promise.resolve('');
+    }
+    const type = file.type || 'image/png';
+    if (!/^image\/(png|jpeg|svg\+xml|webp|gif)$/.test(type)) { toast('A logo is a PNG, JPEG, SVG, WebP or GIF picture.'); return Promise.resolve(''); }
+    return api('POST', '/api/media-library/upload?category=airport-logo&label=' + encodeURIComponent(label), file, type).then(function (answer) {
+      if (answer.status !== 200 || !answer.data.item || !answer.data.item.url) { toast(cloudRefusal(answer, 'Not uploaded')); return ''; }
+      mediaLibrary = null;
+      return answer.data.item.url;
+    });
+  }
+
+  // A design made before, with its logo pasted in: an Admin moves it to the
+  // media library on the next save; anyone else is told what to do.
+  function movePastedLogo(doc) {
+    if (!/^data:/i.test(doc.brand && doc.brand.logo || '')) return Promise.resolve(true);
+    if (cloud.role !== 'admin') {
+      cloud.error = 'The logo of this design is pasted into it, and the airport keeps pictures in the media library. Choose a logo from the asset library, or remove it, then it saves.';
+      return Promise.resolve(false);
+    }
+    const match = /^data:([^;,]+)(;base64)?,(.*)$/i.exec(doc.brand.logo);
+    if (!match) { cloud.error = 'The pasted logo cannot be read. Choose a logo from the asset library.'; return Promise.resolve(false); }
+    let bytes;
+    try {
+      const text = match[2] ? atob(match[3]) : decodeURIComponent(match[3]);
+      bytes = new Uint8Array(text.length);
+      for (let index = 0; index < text.length; index += 1) bytes[index] = text.charCodeAt(index);
+    } catch (error) { cloud.error = 'The pasted logo cannot be read. Choose a logo from the asset library.'; return Promise.resolve(false); }
+    const file = new Blob([bytes], { type: match[1] });
+    return uploadPicture(file, doc.airport.iata + ' logo').then(function (address) {
+      if (!address) return false;
+      doc.brand.logo = address;
+      if (doc === documentModel) { persistDraft(); renderCanvas(); }
+      toast('The pasted logo is in the media library now; the design keeps its address.');
+      return true;
+    });
+  }
+
+  // A design ready for the server: a pasted logo moved to the media library
+  // first, and no picture pasted anywhere else.
+  function readyForCloud(model) {
+    return movePastedLogo(model).then(function (moved) {
+      if (!moved) { updateSaveState(); renderCloudChip(); return false; }
+      if (pastedPicture(model)) { cloud.error = 'An image block has a picture pasted into it. Choose it from the asset library instead.'; updateSaveState(); return false; }
+      return true;
+    });
+  }
+
+  function cloudSave(doc) {
+    const model = doc || documentModel;
+    const iata = model.airport.iata;
+    if (!cloud.canChange) return Promise.resolve(false);
+    return readyForCloud(model).then(function (ready) {
+      if (!ready) return false;
+      cloud.saving = true; renderCloudChip();
+      return api('PUT', '/api/studio/designs/' + encodeURIComponent(iata) + '/' + encodeURIComponent(model.id), { document: model }).then(function (answer) {
+        cloud.saving = false;
+        if (answer.status !== 200) {
+          cloud.error = cloudRefusal(answer, 'Not saved for ' + iata);
+          updateSaveState(); renderCloudChip();
+          return false;
+        }
+        cloud.error = '';
+        cloud.docs[model.id] = { id: model.id, name: model.name, family: model.family, updatedAt: Number(answer.data.updatedAt) || Date.now(), published: answer.data.published || null };
+        markSynced(model, answer.data.updatedAt);
+        adoptZone(model, answer.data.document);
+        delete createdHere[model.id];
+        updateSaveState(); renderCloudChip();
+        return true;
+      });
+    });
+  }
+
+  // The server keeps each design in the time zone of its airport (the
+  // boards' own table): the clock of this preview follows it from the first save.
+  function adoptZone(model, kept) {
+    const tz = kept && kept.airport && typeof kept.airport.timezone === 'string' ? kept.airport.timezone : '';
+    if (tz && model.airport.timezone !== tz) {
+      model.airport.timezone = tz;
+      if (model === documentModel) renderCanvas();
+    }
+  }
+
+  function scheduleCloudSave() {
+    if (!cloud.canChange) return;
+    if (!cloud.docs[documentModel.id] && !createdHere[documentModel.id]) return;
+    clearTimeout(cloudTimer);
+    cloudTimer = setTimeout(function () { cloudSave(documentModel); }, SAVE_DELAY_MS);
+  }
+
+  /** A design by its id: the server copy when it is saved there, else this browser. */
+  function fetchDocument(id) {
+    const local = loadDocuments().find(function (item) { return item.id === id; });
+    if (!cloud.docs[id]) return Promise.resolve(local ? wordsToMaps(Schema.normalizeDocument(local)) : null);
+    return api('GET', '/api/studio/designs/' + encodeURIComponent(documentModel.airport.iata) + '/' + encodeURIComponent(id)).then(function (answer) {
+      if (answer.status === 200 && answer.data.document) return wordsToMaps(Schema.normalizeDocument(answer.data.document));
+      if (local) { toast(cloudRefusal(answer, 'The airport copy could not be read') + ' Opened the copy in this browser.'); return wordsToMaps(Schema.normalizeDocument(local)); }
+      toast(cloudRefusal(answer, 'Not opened'));
+      return null;
+    });
+  }
+
+  function refreshCloud() {
+    cloud.signedIn = !!(Sign && Sign.token);
+    if (!cloud.signedIn) {
+      cloud.loaded = true; cloud.canChange = false; cloud.docs = {}; cloud.who = ''; cloud.role = ''; cloud.screens = null;
+      updateSaveState(); renderCloudChip();
+      return Promise.resolve();
+    }
+    const iata = documentModel.airport.iata;
+    return Promise.all([api('GET', '/api/me'), api('GET', '/api/studio/designs/' + encodeURIComponent(iata))]).then(function (answers) {
+      const me = answers[0], list = answers[1];
+      if (me.status === 401 || list.status === 401) {
+        if (Sign) Sign.logout();
+        cloud.signedIn = false; cloud.canChange = false; cloud.docs = {};
+        toast('The sign-in has ended. Sign in again to save for the airport.');
+      } else if (list.status !== 200) {
+        cloud.failed = cloudRefusal(list, 'The designs of ' + iata + ' could not be read');
+      } else {
+        cloud.failed = '';
+        cloud.who = me.data.displayName || me.data.username || '';
+        cloud.role = me.data.role || '';
+        cloud.docs = list.data.docs || {};
+        cloud.canChange = !!list.data.canChange;
+        // the TVs of the airport, for what plays where (Publish, Displays)
+        if (cloud.canChange) loadScreensList();
+      }
+      cloud.loaded = true;
+      updateSaveState(); renderCloudChip();
+      if (cloud.signedIn && !cloud.failed) return settleOpenDocument().then(offerLocalOnce);
+    });
+  }
+
+  // Which airport copy of each design this browser last sent or took, by
+  // the server's own time (updatedAt of the airport's list), never by this
+  // computer's clock, which may run fast.
+  const SYNCED_KEY = 'orion_studio_synced:v1';
+  function syncedTimes(airport) {
+    try { const all = JSON.parse(localStorage.getItem(Schema.airportStorageKey(SYNCED_KEY, airport)) || '{}'); return all && typeof all === 'object' ? all : {}; }
+    catch (error) { return {}; }
+  }
+  function markSynced(model, at) {
+    const time = Number(at);
+    if (!model || !model.id || !Number.isFinite(time) || time <= 0) return;
+    const all = syncedTimes(model.airport);
+    all[model.id] = time;
+    try { localStorage.setItem(Schema.airportStorageKey(SYNCED_KEY, model.airport), JSON.stringify(all)); } catch (error) {}
+  }
+
+  // The design open in this browser, against the airport copy: a User looks
+  // at the airport copy; when the airport copy is still the one this browser
+  // last sent or took, the draft here is the newer, and is sent; when it
+  // changed since (saved from another computer), it replaces the draft. A
+  // draft this browser never sent nor took is weighed by its time, as before.
+  function settleOpenDocument() {
+    const saved = cloud.docs[documentModel.id];
+    if (!saved) return Promise.resolve();
+    const synced = syncedTimes(documentModel.airport)[documentModel.id];
+    const localTime = Date.parse(documentModel.updatedAt || '') || 0;
+    const oursIsNewer = synced ? synced === saved.updatedAt : localTime >= (saved.updatedAt || 0);
+    if (cloud.canChange && oursIsNewer) { scheduleCloudSave(); return Promise.resolve(); }
+    const id = documentModel.id;
+    return api('GET', '/api/studio/designs/' + encodeURIComponent(documentModel.airport.iata) + '/' + encodeURIComponent(id)).then(function (answer) {
+      if (answer.status !== 200 || !answer.data.document || id !== documentModel.id) return;
+      const fresh = wordsToMaps(Schema.normalizeDocument(answer.data.document));
+      const differs = JSON.stringify(Object.assign({}, fresh, { updatedAt: '' })) !== JSON.stringify(Object.assign({}, documentModel, { updatedAt: '' }));
+      if (differs) adoptDocument(fresh, cloud.canChange ? 'Opened the newer copy saved for ' + documentModel.airport.iata + '.' : 'Opened the copy saved for ' + documentModel.airport.iata + ' (look only).');
+      markSynced(documentModel, answer.data.updatedAt || saved.updatedAt);
+    });
+  }
+
+  // Once per design: a design only in this browser is offered to the airport.
+  function offerLocalOnce() {
+    if (!cloud.canChange) return;
+    const iata = documentModel.airport.iata;
+    const key = Schema.airportStorageKey(OFFERED_KEY, documentModel.airport);
+    let offered = [];
+    try { offered = JSON.parse(localStorage.getItem(key) || '[]'); if (!Array.isArray(offered)) offered = []; } catch (error) { offered = []; }
+    const waiting = loadDocuments().filter(function (entry) { return entry && entry.id && !cloud.docs[entry.id] && !createdHere[entry.id] && offered.indexOf(entry.id) === -1; });
+    if (!waiting.length) return;
+    try { localStorage.setItem(key, JSON.stringify(offered.concat(waiting.map(function (entry) { return entry.id; })))); } catch (error) {}
+    $('#studioDialogContent').innerHTML = '<h2 class="dialog-title">Designs only in this browser</h2><p class="dialog-copy">' + waiting.length + (waiting.length === 1 ? ' design was' : ' designs were') +
+      ' made here before the Studio kept designs for the airport. Save ' + (waiting.length === 1 ? 'it' : 'them') + ' to ' + escapeHTML(iata) + ' to publish to a TV and to open ' + (waiting.length === 1 ? 'it' : 'them') + ' from another computer. Nothing is deleted: ' +
+      (waiting.length === 1 ? 'it stays' : 'they stay') + ' in this browser, and in Templates, marked “Only in this browser”, until saved.</p><div class="dialog-list">' +
+      waiting.map(function (entry) {
+        return '<div><span>' + escapeHTML(entry.name || 'Untitled display') + '<small style="display:block;color:#667085">' + escapeHTML((Schema.DISPLAY_FAMILIES[entry.family] || { label: entry.family }).label) + '</small></span><strong><button class="button button-primary" type="button" data-offer-save="' + escapeHTML(entry.id) + '">Save to the airport</button></strong></div>';
+      }).join('') + '</div><div class="dialog-actions"><button class="button button-secondary" value="close">Not now</button>' +
+      (waiting.length > 1 ? '<button class="button button-primary" type="button" id="studioOfferAll">Save all ' + waiting.length + ' to the airport</button>' : '') + '</div>';
+    if (!$('#studioDialog').open) $('#studioDialog').showModal();
+    const saveOne = function (button) {
+      const entry = waiting.find(function (item) { return item.id === button.dataset.offerSave; });
+      if (!entry || button.disabled) return Promise.resolve();
+      button.disabled = true; button.textContent = 'Saving…';
+      return cloudSave(wordsToMaps(Schema.normalizeDocument(entry))).then(function (ok) {
+        button.textContent = ok ? 'Saved for ' + iata : 'Not saved';
+        if (!ok) { button.disabled = false; toast(cloud.error || 'Not saved.'); }
+      });
+    };
+    $$('[data-offer-save]').forEach(function (button) { button.addEventListener('click', function () { saveOne(button); }); });
+    if ($('#studioOfferAll')) $('#studioOfferAll').addEventListener('click', function () {
+      $$('[data-offer-save]').reduce(function (chain, button) { return chain.then(function () { return saveOne(button); }); }, Promise.resolve());
+    });
+  }
+
+  function signInDialog() {
+    const iata = documentModel.airport.iata;
+    $('#studioDialogContent').innerHTML = '<h2 class="dialog-title">Sign in</h2><p class="dialog-copy">With the account of the boards and the settings page. An Admin, or a Manager of ' + escapeHTML(iata) + ', saves and publishes designs for ' + escapeHTML(iata) + '; a User opens and looks.</p>' +
+      '<div class="field"><label for="studioUser">Name</label><input id="studioUser" autocomplete="username"></div>' +
+      '<div class="field" style="margin-top:9px"><label for="studioPass">Password</label><input id="studioPass" type="password" autocomplete="current-password"></div>' +
+      '<p class="dialog-copy" id="studioSignInLine" role="status"></p><div class="dialog-actions"><button class="button button-secondary" value="close">Cancel</button><button class="button button-primary" type="button" id="studioSignInGo">Sign in</button></div>';
+    if (!$('#studioDialog').open) $('#studioDialog').showModal();
+    const go = function () {
+      if (!Sign) { $('#studioSignInLine').textContent = 'Sign-in could not load. Reload the page.'; return; }
+      $('#studioSignInLine').textContent = 'Signing in…';
+      Sign.login($('#studioUser').value.trim(), $('#studioPass').value).then(function (result) {
+        if (!result || !result.success) { $('#studioSignInLine').textContent = (result && result.error) || 'Not signed in.'; return; }
+        $('#studioDialog').close();
+        refreshCloud().then(function () { toast(cloud.canChange ? 'Signed in. Designs save for ' + iata + '.' : 'Signed in. You can open and look at the designs of ' + iata + '.'); });
+      });
+    };
+    $('#studioSignInGo').addEventListener('click', go);
+    $('#studioPass').addEventListener('keydown', function (event) { if (event.key === 'Enter') { event.preventDefault(); go(); } });
+    $('#studioUser').focus();
+  }
+
+  function renderCloudChip() {
+    const node = $('#studioCloud');
+    if (!node) return;
+    if (!cloud.signedIn) { node.textContent = 'Sign in'; node.title = 'Sign in to save designs for the airport'; return; }
+    node.textContent = (cloud.who || 'Signed in') + (cloud.canChange ? '' : ' · look only');
+    node.title = 'Signed in' + (cloud.role ? ' as ' + cloud.role : '') + '. Click to sign out.';
+  }
+
+  // The line at the top of the Templates and Displays sections.
+  function cloudNotice() {
+    const iata = documentModel.airport.iata;
+    if (!cloud.signedIn) return '<div class="section-note cloud-note"><span>Designs are kept for ' + escapeHTML(iata) + ' once you sign in. Until then they stay in this browser only.</span><button class="section-button primary" type="button" data-cloud-signin>Sign in</button></div>';
+    if (cloud.failed) return '<div class="section-note cloud-note is-bad"><span>' + escapeHTML(cloud.failed) + '</span><button class="section-button" type="button" data-cloud-retry>Try again</button></div>';
+    if (!cloud.canChange) return '<div class="section-note cloud-note"><span>You can open and look at the designs of ' + escapeHTML(iata) + '. Only an Admin, or a Manager of ' + escapeHTML(iata) + ', saves and publishes them.</span></div>';
+    return '';
+  }
+  function bindCloudNotice(again) {
+    $$('[data-cloud-signin]').forEach(function (button) { button.addEventListener('click', signInDialog); });
+    $$('[data-cloud-retry]').forEach(function (button) { button.addEventListener('click', function () { refreshCloud().then(again); }); });
   }
 
   function publishReview() {
     saveDraft();
+    const iata = documentModel.airport.iata;
     const validation = Schema.validateDocument(documentModel);
-    const converted = validation.valid ? Compat.toLegacyTemplate(documentModel) : { supported: false };
-    const compatible = converted.supported ? converted.template.components.length + ' compatible modules' : 'Studio player required';
-    const entry = publishedEntry();
-    const nextVersion = (entry && entry.version || 0) + 1;
-    const displays = loadDisplays();
-    const staged = displays.filter(function (display) { return display.assignment && display.assignment.documentId === documentModel.id; });
-    const target = staged.length ? staged.map(function (display) { return display.name; }).join(', ') : 'No display staged yet — stage one in Displays';
-    showDialog('Publish · v' + nextVersion, 'Publishing makes this document the live version for this browser\'s display players. The recovered production site is untouched.', [
-      ['Schema & module contracts', validation.valid ? 'Passed' : validation.errors[0]],
-      ['Airport site', documentModel.airport.siteHost],
-      ['States & rules', documentModel.scenes.length + ' states · players follow rules'],
-      ['Languages', documentModel.languages.enabled.length + ' rotating'],
-      ['Legacy compatibility', compatible],
-      ['Plays on', target]
-    ], '<div class="dialog-safe">● Legacy fallback protected — production keeps its current build</div><div class="dialog-actions"><button class="button button-secondary" value="close">Keep editing</button><button class="button button-primary" id="studioApprove" value="close"' + (validation.valid ? '' : ' disabled') + '>Publish v' + nextVersion + '</button></div>');
+    const missing = missingWords(documentModel);
+    const pasted = pastedPicture(documentModel);
+    const saved = cloud.docs[documentModel.id];
+    const live = saved && saved.published;
+    const nextVersion = (live && live.version || 0) + 1;
+    const playing = (cloud.screens || []).filter(function (screen) { return screen.airport === iata && screen.design === documentModel.id; });
+    const reason = !cloud.signedIn ? 'Sign in as an Admin, or a Manager of ' + iata + ', to publish.'
+      : !cloud.canChange ? 'Only an Admin, or a Manager of ' + iata + ', can publish. You can look.'
+      : !validation.valid ? validation.errors[0]
+      : missing.length ? 'Not yet: every word a passenger reads needs all nine languages (and every image block a picture). What is missing is listed below.'
+      : pasted ? 'Not yet: ' + pasted + ' is a picture pasted into the design. Choose it from the asset library or the media library.'
+      : '';
+    const missingList = missing.length ? '<div class="words-missing in-dialog">' + missing.map(function (item) {
+      return '<div><b>' + escapeHTML(moduleName(item.module)) + '</b><span>' + (item.prop === 'src' ? 'no picture chosen' : escapeHTML(item.prop) + ' · missing ' + item.missing.map(function (code) { return code.toUpperCase(); }).join(' ')) + '</span></div>';
+    }).join('') + '</div>' : '';
+    showDialog('Publish to the screens of ' + iata, (reason ? '<b class="publish-refused">' + escapeHTML(reason) + '</b> ' : '') +
+      'Publishing makes this design the version that plays on every TV of ' + escapeHTML(iata) + ' whose line in the Screens list names it. A TV that cannot play it shows its normal board.', [
+      ['Saved for the airport', saved ? 'Yes' : 'Not yet (publishing saves it)'],
+      ['Published now', live ? 'v' + live.version + ' · ' + escapeHTML(new Date(live.publishedAt).toLocaleString()) : 'Not yet'],
+      ['Schema & module contracts', validation.valid ? 'Passed' : escapeHTML(validation.errors[0])],
+      ['States & rules', documentModel.scenes.length + ' states · TVs follow the rules'],
+      ['Languages', documentModel.languages.enabled.length + ' taking turns'],
+      ['Words in nine languages', missing.length ? missing.length + ' to fill in' : 'All there'],
+      ['Plays on', playing.length ? playing.map(function (screen) { return escapeHTML(screen.name); }).join(', ') : 'No TV yet: pick it as the Design of a TV in Displays']
+    ], missingList + '<div id="studioVersions" class="studio-versions"></div><div class="dialog-actions"><button class="button button-secondary" value="close">Keep editing</button>' +
+      (!cloud.signedIn ? '<button class="button button-primary" type="button" id="studioPublishSignIn">Sign in</button>' : '') +
+      '<button class="button button-primary" type="button" id="studioApprove"' + (reason ? ' disabled title="' + escapeHTML(reason) + '"' : '') + '>Publish v' + nextVersion + '</button></div>');
+    if ($('#studioPublishSignIn')) $('#studioPublishSignIn').addEventListener('click', signInDialog);
     $('#studioApprove').addEventListener('click', function () {
-      const version = publishDocument();
-      if (version == null) return;
-      const link = staged.length ? ' Open Displays to launch its player.' : ' Stage it to a display to play it.';
-      toast('“' + documentModel.name + '” published as v' + version + '.' + link);
+      const button = $('#studioApprove');
+      button.disabled = true; button.textContent = 'Publishing…';
+      cloudPublish().then(function (ok) {
+        if (ok) { $('#studioDialog').close(); return; }
+        button.disabled = false; button.textContent = 'Publish v' + nextVersion;
+      });
+    });
+    if (saved) showVersions();
+  }
+
+  // The last published versions, each one a step back away.
+  function showVersions() {
+    const iata = documentModel.airport.iata;
+    const id = documentModel.id;
+    api('GET', '/api/studio/designs/' + encodeURIComponent(iata) + '/' + encodeURIComponent(id)).then(function (answer) {
+      const box = $('#studioVersions');
+      if (!box || id !== documentModel.id) return;
+      if (answer.status !== 200) { box.innerHTML = '<p class="dialog-copy">' + escapeHTML(cloudRefusal(answer, 'The published versions could not be read')) + '</p>'; return; }
+      const versions = Array.isArray(answer.data.versions) ? answer.data.versions : [];
+      if (!versions.length) return;
+      const now = answer.data.published && answer.data.published.version;
+      box.innerHTML = '<h3>Published versions</h3>' + versions.map(function (version) {
+        const current = version.version === now;
+        return '<div class="version-row"><span>v' + version.version + ' · ' + escapeHTML(new Date(version.publishedAt).toLocaleString()) + (current ? ' · on the TVs now' : '') + '</span>' +
+          (!current && cloud.canChange ? '<button class="button button-secondary" type="button" data-rollback="' + version.version + '">Roll back to v' + version.version + '</button>' : '') + '</div>';
+      }).join('');
+      $$('[data-rollback]').forEach(function (button) {
+        button.addEventListener('click', function () {
+          button.disabled = true;
+          rollBack(Number(button.dataset.rollback));
+        });
+      });
+    });
+  }
+
+  function rollBack(version) {
+    const iata = documentModel.airport.iata;
+    const id = documentModel.id;
+    return api('POST', '/api/studio/designs/' + encodeURIComponent(iata) + '/' + encodeURIComponent(id) + '/rollback', { version: version }).then(function (answer) {
+      if (answer.status !== 200) { toast(cloudRefusal(answer, 'Not rolled back')); return false; }
+      cloud.docs[id] = Object.assign({}, cloud.docs[id], { published: { version: answer.data.version, publishedAt: Date.now() }, updatedAt: Number(answer.data.updatedAt) || Date.now() });
+      if (answer.data.document) {
+        const back = wordsToMaps(Schema.normalizeDocument(answer.data.document));
+        back.updatedAt = new Date().toISOString();
+        adoptDocument(back);
+        markSynced(back, answer.data.updatedAt);
+      }
+      publishLocalCopy(answer.data.version);
+      $('#studioDialog').close();
+      toast('v' + version + ' is back on the TVs, as v' + answer.data.version + '.');
+      return true;
+    });
+  }
+
+  // Saved and published in one request: the server writes each of its keys
+  // once (a save and then a publish wrote the airport's index twice inside a
+  // second, and the second write was refused).
+  function cloudPublish() {
+    const model = documentModel;
+    const iata = model.airport.iata;
+    const id = model.id;
+    clearTimeout(cloudTimer);
+    if (!cloud.canChange) return Promise.resolve(false);
+    return readyForCloud(model).then(function (ready) {
+      if (!ready) { toast(cloud.error || 'Not saved for ' + iata + '.'); return false; }
+      cloud.saving = true; renderCloudChip();
+      return api('POST', '/api/studio/designs/' + encodeURIComponent(iata) + '/' + encodeURIComponent(id) + '/publish', { document: model }).then(function (answer) {
+        cloud.saving = false;
+        const kept = answer.status === 200 || answer.status === 422;
+        if (kept) {
+          // the working copy is saved for the airport either way
+          cloud.error = '';
+          cloud.docs[id] = Object.assign({}, cloud.docs[id], { id: id, name: model.name, family: model.family, updatedAt: Number(answer.data.updatedAt) || Date.now() });
+          markSynced(model, answer.data.updatedAt);
+          adoptZone(model, answer.data.document);
+          delete createdHere[id];
+        }
+        if (answer.status === 422 && Array.isArray(answer.data.missing)) {
+          updateSaveState(); renderCloudChip();
+          toast('Not published: ' + answer.data.missing.length + ' word' + (answer.data.missing.length === 1 ? '' : 's') + ' still to fill in. See the Lang tab.');
+          return false;
+        }
+        if (!kept) {
+          cloud.error = cloudRefusal(answer, 'Not published');
+          updateSaveState(); renderCloudChip();
+          toast(cloud.error);
+          return false;
+        }
+        cloud.docs[id].published = { version: answer.data.version, publishedAt: answer.data.publishedAt };
+        publishLocalCopy(answer.data.version);
+        updateSaveState(); renderCloudChip();
+        toast('“' + model.name + '” v' + answer.data.version + ' is published for ' + iata + '. Its TVs change within about a minute.');
+        return true;
+      });
     });
   }
 
@@ -1392,146 +1998,121 @@
     catch (error) { return {}; }
   }
 
-  function publishedEntry() {
-    return readPublished()[documentModel.id] || null;
-  }
-
-  function publishedSnapshotMatches(entry) {
-    if (!entry || !entry.document) return false;
-    const copy = JSON.parse(JSON.stringify(entry.document));
-    copy.updatedAt = '';
-    return JSON.stringify(copy) === documentSnapshot();
-  }
-
   function updateSaveState(suffix) {
-    const entry = publishedEntry();
-    let label = 'Draft';
-    if (entry) label = publishedSnapshotMatches(entry) ? 'v' + entry.version + ' · live on players' : 'v' + entry.version + ' published · editing draft';
-    $('#studioSaveState').textContent = label + (suffix ? ' · ' + suffix : '');
+    const iata = documentModel.airport.iata;
+    const saved = cloud.docs[documentModel.id];
+    let label;
+    if (!cloud.signedIn) label = 'Only in this browser · sign in to save for ' + iata;
+    else if (!saved) label = cloud.canChange ? (createdHere[documentModel.id] ? 'Saving for ' + iata + '…' : 'Only in this browser · Templates to save it') : 'Look only';
+    else label = 'Saved for ' + iata + (saved.published ? ' · v' + saved.published.version + ' published' : ' · not published');
+    if (cloud.saving) label = 'Saving for ' + iata + '…';
+    if (cloud.error) label += ' · not saved';
+    const node = $('#studioSaveState');
+    node.textContent = label + (suffix ? ' · ' + suffix : '');
+    node.title = cloud.error || '';
   }
 
-  function publishDocument() {
-    const validation = Schema.validateDocument(documentModel);
-    if (!validation.valid) { toast(validation.errors[0]); return null; }
+  // A copy of the published version in this browser, so the player opened
+  // from here with ?doc= shows it too (the TVs read the server's).
+  function publishLocalCopy(version) {
     const store = readPublished();
-    const previous = store[documentModel.id];
-    const version = (previous && previous.version || 0) + 1;
-    store[documentModel.id] = {
-      version: version,
-      publishedAt: new Date().toISOString(),
-      document: JSON.parse(JSON.stringify(documentModel))
-    };
-    try { localStorage.setItem(publishedStorageKey(), JSON.stringify(store)); }
-    catch (error) { toast('This browser could not store the published version.'); return null; }
-    updateSaveState();
-    return version;
+    store[documentModel.id] = { version: version, publishedAt: new Date().toISOString(), document: JSON.parse(JSON.stringify(documentModel)) };
+    try { localStorage.setItem(publishedStorageKey(), JSON.stringify(store)); } catch (error) {}
   }
 
   /* ── Displays & Live workspaces ────────────────────────────────────── */
+  // v24237 — the real screens of the airport (the Screens list of the
+  // settings page, GET /api/screens), each with its Design: the normal
+  // board, or a published design of the airport made for that kind of
+  // screen. The same choice is on the settings page.
 
-  const DISPLAYS_KEY = 'orion_studio_displays:v1';
+  const BOARD_WORDS = { fids: 'Departures and arrivals', gids: 'Gate', bids: 'Baggage' };
 
-  function displaysStorageKey() {
-    return Schema.airportStorageKey(DISPLAYS_KEY, documentModel.airport);
-  }
-
-  function seedDisplays() {
-    const iata = documentModel.airport.iata;
-    return [
-      { id: 'lab-01', name: iata + '-LAB-01', area: 'Operations lab · protected test player', family: 'fids', width: 1920, height: 1080, status: 'online', bank: 1, assignment: null },
-      { id: 'departures-hall', name: 'Departures hall', area: 'Terminal · main hall', family: 'fids', width: 1920, height: 1080, status: 'legacy', bank: 2, assignment: null },
-      { id: 'gates-1-6', name: 'Gates 1–6', area: 'Gate bank · six displays', family: 'gids', width: 1920, height: 1080, status: 'legacy', bank: 6, assignment: null },
-      { id: 'baggage-claim', name: 'Baggage claim', area: 'Arrivals · carousel wall', family: 'bids', width: 1920, height: 1080, status: 'legacy', bank: 2, assignment: null },
-      { id: 'checkin-row', name: 'Check-in row', area: 'Common-use counters', family: 'checkin', width: 1920, height: 1080, status: 'legacy', bank: 4, assignment: null }
-    ];
-  }
-
-  function loadDisplays() {
-    try {
-      const raw = localStorage.getItem(displaysStorageKey());
-      if (raw) {
-        const list = JSON.parse(raw);
-        if (Array.isArray(list) && list.length) return list;
+  function loadScreensList() {
+    return api('GET', '/api/screens').then(function (answer) {
+      if (answer.status !== 200) {
+        cloud.screens = null;
+        cloud.screensError = answer.status === 403 ? 'Only an Admin, or a Manager of ' + documentModel.airport.iata + ', can see its screens.' : cloudRefusal(answer, 'The screens could not be read');
+        return null;
       }
-    } catch (error) {}
-    return seedDisplays();
+      const all = answer.data.screens || {};
+      cloud.screensError = '';
+      cloud.screens = Object.keys(all).map(function (code) {
+        const screen = all[code] || {};
+        return { code: code, name: String(screen.name || code), airport: String(screen.airport || ''), board: String(screen.board || ''), gate: String(screen.gate || ''), belt: String(screen.belt || ''), design: String(screen.design || '') };
+      }).sort(function (a, b) { return a.name.localeCompare(b.name, 'en', { numeric: true }); });
+      return cloud.screens;
+    });
   }
 
-  function saveDisplays(list) {
-    try { localStorage.setItem(displaysStorageKey(), JSON.stringify(list)); } catch (error) {}
-  }
-
-  function displayStatus(display, published) {
-    if (display.assignment && published[display.assignment.documentId]) {
-      return '<span class="status-chip is-online"><i></i>Playing v' + published[display.assignment.documentId].version + '</span>';
-    }
-    if (display.assignment) return '<span class="status-chip is-staged"><i></i>Staged · not published</span>';
-    if (display.status === 'online') return '<span class="status-chip is-online"><i></i>Online · idle</span>';
-    return '<span class="status-chip is-legacy"><i></i>Legacy renderer</span>';
+  function designOptions(board, current) {
+    const options = [['', 'Normal board']];
+    Object.keys(cloud.docs).forEach(function (id) {
+      const entry = cloud.docs[id];
+      if (entry.family === board && entry.published) options.push([id, entry.name + ' (v' + entry.published.version + ')']);
+    });
+    if (current && !options.some(function (option) { return option[0] === current; })) options.push([current, 'A design not published any more']);
+    return options;
   }
 
   function renderDisplaysWorkspace() {
-    const displays = loadDisplays();
-    const published = readPublished();
-    const playing = displays.filter(function (display) { return display.assignment && published[display.assignment.documentId]; }).length;
-    const staged = displays.filter(function (display) { return display.assignment; }).length;
-    const legacy = displays.filter(function (display) { return !display.assignment && display.status === 'legacy'; }).length;
+    const iata = documentModel.airport.iata;
     const view = $('#studioSectionView');
-    view.innerHTML = sectionShell('Displays', 'Players and display banks on the ' + documentModel.airport.iata + ' site, and what each one is showing.', '') +
-      '<div class="section-stats"><div class="section-stat"><small>Display banks</small><strong>' + displays.length + '</strong></div><div class="section-stat"><small>Playing Studio content</small><strong>' + playing + '</strong></div><div class="section-stat"><small>Legacy renderer</small><strong>' + legacy + '</strong></div><div class="section-stat"><small>Studio staged</small><strong>' + staged + '</strong></div></div>' +
-      '<div class="display-table">' + displays.map(function (display) {
-        const family = Schema.DISPLAY_FAMILIES[display.family];
-        const matches = display.family === documentModel.family;
-        const live = display.assignment && published[display.assignment.documentId];
-        const assignmentInfo = display.assignment
-          ? '<span class="display-meta">' + escapeHTML(display.assignment.documentName) + '<small>' + (live ? 'published v' + live.version + ' · updates live' : 'staged ' + new Date(display.assignment.at).toLocaleString() + ' — publish to play') + '</small></span>'
-          : '<span class="display-meta">' + (display.status === 'online' ? 'Waiting for a Studio document' : 'Serving the recovered live build') + '</span>';
-        return '<div class="display-row"><div><h3>' + escapeHTML(display.name) + '</h3><small>' + escapeHTML(display.area) + '</small></div>' +
-          assignmentInfo +
-          '<span class="family-chip">' + (family ? family.label : display.family) + '</span>' +
-          '<span class="display-meta">' + display.width + ' × ' + display.height + (display.bank > 1 ? ' · ×' + display.bank : '') + '</span>' +
-          displayStatus(display, published) +
-          '<span class="display-actions">' +
-          (live ? '<a class="player-link" href="player.html?display=' + encodeURIComponent(display.id) + '" target="_blank" rel="noopener">▶ Open player</a>' : '') +
-          '<button class="assign" data-assign="' + display.id + '"' + (matches ? '' : ' disabled title="Open a ' + (family ? family.label : display.family) + ' draft to stage it here"') + '>Stage current draft</button>' +
-          (display.assignment ? '<button data-clear="' + display.id + '">Clear</button>' : '') +
+    const draw = function (note) {
+      const screens = (cloud.screens || []).filter(function (screen) { return screen.airport === iata; });
+      const playing = screens.filter(function (screen) { return screen.design; }).length;
+      const rows = screens.map(function (screen) {
+        const where = screen.board === 'gids' ? (screen.gate ? 'Gate ' + screen.gate : 'A gate the TV picks') : screen.board === 'bids' && screen.belt ? 'Belt ' + screen.belt : (BOARD_WORDS[screen.board] || screen.board);
+        const options = designOptions(screen.board, screen.design);
+        const chosen = cloud.docs[screen.design];
+        const select = '<select data-screen-design="' + escapeHTML(screen.code) + '" aria-label="Design of ' + escapeHTML(screen.name) + '"' + (cloud.canChange ? '' : ' disabled') + '>' +
+          options.map(function (option) { return '<option value="' + escapeHTML(option[0]) + '"' + (option[0] === screen.design ? ' selected' : '') + '>' + escapeHTML(option[1]) + '</option>'; }).join('') + '</select>';
+        return '<div class="display-row"><div><h3>' + escapeHTML(screen.name) + '</h3><small>Code ' + escapeHTML(screen.code) + ' · ' + escapeHTML(where) + '</small></div>' +
+          '<span class="display-meta">' + (screen.design ? 'Plays ' + escapeHTML(chosen ? chosen.name : screen.design) : 'Its normal board') + '</span>' +
+          '<span class="family-chip">' + escapeHTML((Schema.DISPLAY_FAMILIES[screen.board] || { label: screen.board }).label) + '</span>' +
+          (screen.design ? '<span class="status-chip is-online"><i></i>Studio design</span>' : '<span class="status-chip is-legacy"><i></i>Normal board</span>') +
+          '<span class="display-actions"><label class="design-pick">Design ' + select + '</label>' +
+          (screen.design ? '<a class="player-link" href="player.html?ap=' + encodeURIComponent(iata) + '&design=' + encodeURIComponent(screen.design) + '" target="_blank" rel="noopener">▶ Look</a>' : '') +
           '</span></div>';
-      }).join('') + '</div>' +
-      '<div class="section-note">● Staging and publishing live in this browser and never change a production display. A player tab picks up new published versions on its own.</div>';
-    view.hidden = false; $('.studio-workspace').classList.add('has-section');
-    $('#sectionBack').addEventListener('click', closeSection);
-    $$('[data-assign]').forEach(function (button) {
-      button.addEventListener('click', function () {
-        const list = loadDisplays();
-        const display = list.find(function (item) { return item.id === button.dataset.assign; });
-        if (!display) return;
-        display.assignment = { documentId: documentModel.id, documentName: documentModel.name, at: new Date().toISOString() };
-        saveDisplays(list);
-        renderDisplaysWorkspace();
-        toast('“' + documentModel.name + '” staged for ' + display.name + '. No live display changed.');
+      }).join('');
+      view.innerHTML = sectionShell('Displays', 'The TVs of ' + iata + ' in the Screens list, and what each one plays. A TV takes a new Design within about a minute.', '<button class="section-button" id="displaysRefresh">↻ Refresh</button>') +
+        cloudNotice() +
+        '<div class="section-stats"><div class="section-stat"><small>TVs at ' + escapeHTML(iata) + '</small><strong>' + screens.length + '</strong></div><div class="section-stat"><small>Playing a Studio design</small><strong>' + playing + '</strong></div><div class="section-stat"><small>Normal board</small><strong>' + (screens.length - playing) + '</strong></div><div class="section-stat"><small>Published designs</small><strong>' + Object.keys(cloud.docs).filter(function (id) { return cloud.docs[id].published; }).length + '</strong></div></div>' +
+        (note ? '<div class="section-empty">' + escapeHTML(note) + '</div>' : screens.length ? '<div class="display-table">' + rows + '</div>' :
+          '<div class="section-empty">No TV of ' + escapeHTML(iata) + ' is in the Screens list yet. A TV is added on the settings page, Screens, with the code it shows.</div>') +
+        '<div class="section-note">● A TV whose Design is a Studio design plays its published version and follows any new one. Normal board sends it back. TVs are added, named and removed on the settings page (Screens), where the same Design choice is.</div>';
+      view.hidden = false; $('.studio-workspace').classList.add('has-section');
+      $('#sectionBack').addEventListener('click', closeSection);
+      bindCloudNotice(renderDisplaysWorkspace);
+      $('#displaysRefresh').addEventListener('click', function () { refreshCloud().then(renderDisplaysWorkspace); });
+      $$('[data-screen-design]').forEach(function (select) {
+        select.addEventListener('change', function () {
+          const screen = (cloud.screens || []).find(function (item) { return item.code === select.dataset.screenDesign; });
+          if (!screen) return;
+          select.disabled = true;
+          const body = { name: screen.name, airport: screen.airport, board: screen.board, gate: screen.gate, design: select.value || null };
+          api('PUT', '/api/screens/' + encodeURIComponent(screen.code), body).then(function (answer) {
+            if (answer.status !== 200) { toast(cloudRefusal(answer, 'Not changed')); renderDisplaysWorkspace(); return; }
+            screen.design = String(answer.data.screen && answer.data.screen.design || '');
+            draw('');
+            toast(screen.name + (screen.design ? ' plays “' + (cloud.docs[screen.design] || { name: screen.design }).name + '”' : ' shows its normal board') + ' within about a minute.');
+          });
+        });
       });
-    });
-    $$('[data-clear]').forEach(function (button) {
-      button.addEventListener('click', function () {
-        const list = loadDisplays();
-        const display = list.find(function (item) { return item.id === button.dataset.clear; });
-        if (!display) return;
-        display.assignment = null;
-        saveDisplays(list);
-        renderDisplaysWorkspace();
-        toast('Staging cleared for ' + display.name + '.');
-      });
-    });
+    };
+    if (!cloud.signedIn) { draw('Sign in to see the TVs of ' + iata + '.'); return; }
+    draw('Reading the screens of ' + iata + '…');
+    loadScreensList().then(function () { draw(cloud.screens ? '' : cloud.screensError); });
   }
 
   function renderLiveWorkspace() {
     const dataView = dataPresentation();
-    const displays = loadDisplays();
-    const staged = displays.filter(function (display) { return display.assignment; });
+    const screens = (cloud.screens || []).filter(function (screen) { return screen.airport === documentModel.airport.iata; });
+    const playing = screens.filter(function (screen) { return screen.design; });
     const view = $('#studioSectionView');
     const checkedAt = dataHealth.checkedAt ? new Date(dataHealth.checkedAt).toLocaleTimeString() : 'On load';
     view.innerHTML = sectionShell('Live operations', 'What the ' + documentModel.airport.iata + ' site is doing right now — read only, without touching the live renderer.', '<button class="section-button" id="liveRefresh">↻ Refresh feeds</button>') +
-      '<div class="section-stats"><div class="section-stat"><small>Flight feed</small><strong>' + escapeHTML(dataView.label) + '</strong></div><div class="section-stat"><small>Departure rows</small><strong>' + baseRows('departures').length + '</strong></div><div class="section-stat"><small>Arrival rows</small><strong>' + baseRows('arrivals').length + '</strong></div><div class="section-stat"><small>Studio staged</small><strong>' + staged.length + '</strong></div></div>' +
+      '<div class="section-stats"><div class="section-stat"><small>Flight feed</small><strong>' + escapeHTML(dataView.label) + '</strong></div><div class="section-stat"><small>Departure rows</small><strong>' + baseRows('departures').length + '</strong></div><div class="section-stat"><small>Arrival rows</small><strong>' + baseRows('arrivals').length + '</strong></div><div class="section-stat"><small>TVs playing a design</small><strong>' + playing.length + '</strong></div></div>' +
       '<div class="live-grid"><section class="live-panel"><h2>Data feeds</h2><div class="live-list">' +
       '<div><span>Flight source</span><strong>' + escapeHTML(dataHealth.source || 'preview') + '</strong></div>' +
       '<div><span>Last check</span><strong>' + escapeHTML(checkedAt) + '</strong></div>' +
@@ -1539,9 +2120,9 @@
       '<div><span>Weather</span><strong>' + (weatherNow ? escapeHTML((weatherNow.temperature != null ? weatherNow.temperature + '°' + (weatherNow.unit || 'C') + ' · ' : '') + (weatherNow.condition || 'Preview')) : 'Not connected') + '</strong></div>' +
       (dataHealth.reason ? '<div><span>Last error</span><strong>' + escapeHTML(dataHealth.reason) + '</strong></div>' : '') +
       '</div><p style="margin:12px 0 0;color:#667085;font-size:11px;line-height:1.5">' + escapeHTML(dataView.detail) + '</p></section>' +
-      '<section class="live-panel"><h2>Players</h2><div class="live-list">' + displays.map(function (display) {
-        return '<div><span>' + escapeHTML(display.name) + '</span><strong>' + (display.assignment ? 'Staged: ' + escapeHTML(display.assignment.documentName) : (display.status === 'online' ? 'Online · idle' : 'Legacy renderer')) + '</strong></div>';
-      }).join('') + '</div></section></div>';
+      '<section class="live-panel"><h2>TVs</h2><div class="live-list">' + (screens.length ? screens.map(function (screen) {
+        return '<div><span>' + escapeHTML(screen.name) + '</span><strong>' + (screen.design ? 'Design: ' + escapeHTML((cloud.docs[screen.design] || { name: screen.design }).name) : 'Normal board') + '</strong></div>';
+      }).join('') : '<div><span>' + escapeHTML(cloud.screens ? 'No TV in the Screens list' : 'Open Displays to read the TVs') + '</span><strong></strong></div>') + '</div></section></div>';
     view.hidden = false; $('.studio-workspace').classList.add('has-section');
     $('#sectionBack').addEventListener('click', closeSection);
     $('#liveRefresh').addEventListener('click', function () {
@@ -1698,6 +2279,16 @@
   canvasElement.addEventListener('pointercancel', onCanvasPointerUp);
   document.addEventListener('keydown', onKeyDown);
   window.addEventListener('resize', updateZoomLabel);
+  // what was fitted before the fonts came in is fitted again with them: the
+  // canvas, the state thumbnails and an open full-screen preview, as each
+  // font arrives (the player does the same, studio-player.js)
+  const refitAll = function () {
+    Render.fitText($('#studioCanvas'));
+    $$('#studioScenes .scene-thumb').forEach(function (thumb) { Render.fitText(thumb); });
+    $$('.studio-preview-frame').forEach(function (frame) { Render.fitText(frame); });
+  };
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(refitAll);
+  if (document.fonts && typeof document.fonts.addEventListener === 'function') document.fonts.addEventListener('loadingdone', refitAll);
   window.addEventListener('beforeunload', function () { saveDraft(); });
   clockTimer = setInterval(function () {
     if (pointerState.mode) return;
@@ -1718,6 +2309,17 @@
   render();
   historySnapshot = documentSnapshot();
   updateSaveState();
+
+  // v24237 — signed in with the account of the boards (js/auth.js): the
+  // designs of the airport are read, and saved there as they are edited
+  if (Sign) Sign.init(function () {});
+  $('#studioCloud').addEventListener('click', function () {
+    if (!cloud.signedIn) { signInDialog(); return; }
+    if (!window.confirm('Sign out of the Studio? What is saved for the airport stays; new changes stay in this browser until you sign in again.')) return;
+    Sign.logout();
+    refreshCloud().then(function () { toast('Signed out. Changes stay in this browser.'); });
+  });
+  refreshCloud();
 
   async function reloadData() {
     if (requestedDataMode === 'pilot') {

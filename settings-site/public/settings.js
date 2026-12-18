@@ -508,7 +508,7 @@
       config: {}, drafts: {}, lines: {},
       screens: {}, dock: {}, library: {}, ads: {}, people: {}, fonts: {},
       allSets: false, filter: { kind: 'ads', words: '', shown: 24 }, airline: '', roleDrafts: {}, adModes: {},
-      screenOpen: {}, screenDrafts: {},
+      screenOpen: {}, screenDrafts: {}, designs: {},
       resend: null, fontRetry: null
     };
   }
@@ -672,6 +672,10 @@
   function loadScreens(again) {
     if (!screensAllowed()) return;
     load(state, 'screens', function () { return read('/api/screens').then(function (d) { return plainObject(d.screens); }); }, again);
+  }
+  // v24237 — the Studio designs of an airport, for the Design choice of its TVs
+  function loadDesigns(code, again) {
+    load(state.designs, code, function () { return read('/api/studio/designs/' + code).then(function (d) { return plainObject(d.docs); }); }, again);
   }
   function loadMedia(again) {
     load(state, 'library', function () { return read('/api/media-library').then(function (d) { return Array.isArray(d.items) ? d.items.filter(function (i) { return i && i.id; }) : []; }); }, again);
@@ -1871,7 +1875,7 @@
     var all = Object.keys(state.screens.data).filter(function (c) { return SCREEN_CODE.test(c); }).map(function (c) {
       var s = plainObject(state.screens.data[c]);
       return { code: c, name: tidy(s.name) || 'No name', airport: String(s.airport || ''), board: String(s.board || ''), gate: String(s.gate || ''), at: s.updatedAt,
-        belt: String(s.belt || ''), choices: screenChoices(s.choices, String(s.board || '')), stored: s };
+        belt: String(s.belt || ''), choices: screenChoices(s.choices, String(s.board || '')), design: String(s.design || ''), stored: s };
     }).sort(function (a, b) { return a.airport.localeCompare(b.airport) || a.name.localeCompare(b.name, 'en', { numeric: true }); });
     var here = all.filter(function (s) { return s.airport === state.airport; }), away = all.filter(function (s) { return s.airport !== state.airport; });
     var addOne = canHere() ? button('Add a screen', { id: 'add-screen', on: { click: function () { screenPanel(null); } } }, 'primary') : null;
@@ -1896,10 +1900,13 @@
   function screenRows(list) {
     return el('ul', { class: 'rows screens' }, list.map(function (s) {
       var open = !!state.screenOpen[s.code], own = choicesWords(s.choices, s.board);
+      // a TV that plays a design: its name, from the designs of its airport
+      if (s.design && !state.designs[s.airport]) loadDesigns(s.airport);
       return el('li', {}, el('span', { class: 'tile' }, icon('screens')),
         el('span', { class: 'row-words' }, el('b', {}, s.name),
           el('span', {}, showsWords(s) + (s.airport === state.airport ? '' : ', ' + place(s.airport)) + '. Code ' + s.code + '.'),
           own ? el('span', { id: 'own-' + s.code }, own) : null,
+          s.design ? el('span', { id: 'design-' + s.code }, 'Plays the Studio design ' + designName(s.airport, s.design) + ' instead of the normal board.') : null,
           isDocked(s.airport) ? el('span', { class: 'warn-words' }, place(s.airport) + ' is in dry dock, so this TV shows other airports.') : null),
         el('span', { class: 'actions' },
           button('Choices', { id: 'choices-' + s.code, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'choices-area-' + s.code, 'aria-label': 'Choices of ' + s.name,
@@ -1957,11 +1964,47 @@
     if (board === 'bids' && belt && !BELT.test(belt)) return 'A belt looks like 2, 4A or 1-4.';
     return '';
   }
+  // ── A STUDIO DESIGN ON A TV (v24237) ──────────────────────────────────────
+  // A TV can play a design made and published in the Display Studio
+  // instead of its normal board: one of the published designs of its airport
+  // made for its kind of screen. Cleared, it goes back to its normal board.
+  /** The name of a design of an airport, as the list of designs has it. */
+  function designName(code, id) {
+    var list = ready(state.designs[code]) ? state.designs[code].data : {};
+    var d = plainObject(list[id]);
+    return d.name ? '"' + d.name + '"' : '(' + id + ')';
+  }
+  /** The Design choice of a TV: Normal board, or a published design that fits. */
+  function designChoice(s, draft, may, keep) {
+    if (['fids', 'gids', 'bids'].indexOf(s.board) === -1) return null;
+    var id = 'design-of-' + s.code, box = state.designs[s.airport];
+    if (!box) loadDesigns(s.airport);
+    if (!ready(box)) {
+      return el('div', { class: 'ask' }, el('span', { class: 'over' }, 'Design'),
+        box && box.failed ? el('p', { class: 'hint' }, 'The Studio designs of ' + place(s.airport) + ' could not be read. This TV keeps the design it has.') :
+          el('p', { class: 'quiet' }, 'Reading the Studio designs...'));
+    }
+    var list = plainObject(box.data);
+    var options = [{ value: '', label: 'Normal board' }];
+    Object.keys(list).forEach(function (k) {
+      var d = plainObject(list[k]), live = plainObject(d.published);
+      if (d.family === s.board && live.version) options.push({ value: k, label: String(d.name || k) + ' (version ' + live.version + ')' });
+    });
+    if (draft.design && !options.some(function (o) { return o.value === draft.design; })) options.push({ value: draft.design, label: 'A design that is not published any more' });
+    var pick = el('select', { id: id, class: 'field', disabled: !may, 'aria-label': 'Design of ' + s.name, on: { change: function (e) { draft.design = e.target.value; keep(); } } },
+      options.map(function (o) { return el('option', { value: o.value }, o.label); }));
+    pick.value = draft.design || '';
+    return el('div', { class: 'ask' }, el('label', { for: id }, 'Design'), pick,
+      el('p', { class: 'hint' }, options.length > 1
+        ? 'Normal board is the usual board. A design is made and published in the Display Studio; a TV that cannot play it shows its normal board.'
+        : 'No design for this kind of screen is published at ' + place(s.airport) + ' yet. Designs are made and published in the Display Studio.'));
+  }
   function choicesArea(s) {
     var may = canChange(s.airport), code = s.code;
-    var draft = state.screenDrafts[code] || { choices: JSON.parse(JSON.stringify(s.choices)), belt: s.belt };
+    var draft = state.screenDrafts[code] || { choices: JSON.parse(JSON.stringify(s.choices)), belt: s.belt, design: s.design };
     var c = draft.choices;
-    var changed = !sameThing(choicesBody(c, s.board), choicesBody(s.choices, s.board)) || (s.board === 'bids' && tidy(draft.belt).toUpperCase() !== s.belt);
+    var changed = !sameThing(choicesBody(c, s.board), choicesBody(s.choices, s.board)) || (s.board === 'bids' && tidy(draft.belt).toUpperCase() !== s.belt)
+      || (draft.design || '') !== s.design;
     var keep = function () { state.screenDrafts[code] = draft; draw(); };
     var langList = function (id, label, value, options, pick, off) {
       var box = el('select', { id: id, class: 'field', disabled: !may || !!off, 'aria-label': label + ' of ' + s.name, on: { change: function (e) { pick(e.target.value); } } },
@@ -1983,6 +2026,7 @@
           c.langs = v ? [main, v] : [main]; keep();
         }, !main)),
       main ? null : el('p', { class: 'hint' }, 'With no main language picked, the TV speaks the languages of the airport.'),
+      designChoice(s, draft, may, keep),
       s.board === 'fids' ? el('div', { class: 'ask' }, el('span', { class: 'over' }, 'What it shows'),
         choice({ id: 'view-' + code, label: 'What ' + s.name + ' shows', options: SCREEN_VIEWS, value: c.view, disabled: !may, pick: function (v) { c.view = v; keep(); } })) : null,
       el('div', { class: 'ask' }, el('span', { class: 'over' }, 'How the TV stands'),
@@ -2012,11 +2056,14 @@
     var was = plainObject(s.stored);
     // the screen as it is, with its own choices: the server replaces the whole line
     var body = { name: String(was.name || s.name), airport: s.airport, board: s.board, gate: String(was.gate || ''), belt: belt, choices: choicesBody(draft.choices, s.board) };
+    // v24237 — the design goes only when it changed: left out, the TV keeps it
+    var design = draft.design === undefined ? s.design : (draft.design || '');
+    if (design !== s.design) body.design = design || null;
     save({
       line: 'choices-' + s.code, record: 'screens', airport: s.airport, where: 'screen ' + s.name + ' (' + s.code + ')', when: 'The TV changes within 2 minutes.',
       why: function (a) { return a.status === 403 && !isAdmin() && canChange(s.airport) ? 'Not saved: that TV is a screen of another airport now, so it is not yours to change. An Admin can.' : ''; },
       send: function () { return { method: 'PUT', path: '/api/screens/' + s.code, body: body }; },
-      kept: function (a) { var k = plainObject(a.screen); return k.board === body.board && String(k.belt || '') === belt && sameThing(k.choices || null, body.choices); },
+      kept: function (a) { var k = plainObject(a.screen); return k.board === body.board && String(k.belt || '') === belt && sameThing(k.choices || null, body.choices) && String(k.design || '') === design; },
       done: function (a) { state.screens.data[s.code] = a.screen; state.screens = fresher(state.screens.data); delete state.screenDrafts[s.code]; }
     });
   }
