@@ -357,9 +357,9 @@ test('a tall gate, upright or turned: every phrase whole, nothing clipped, the o
 // rewrites the sizes the board writes.
 test('the tall rules are written for tall and turned pages only', () => {
   const css = fs.readFileSync(path.join(ROOT, 'css', 'gate-display.css'), 'utf8');
-  const at = css.indexOf('/* v24239 — A TALL GATE KEEPS EVERY PHRASE WHOLE');
+  const at = css.indexOf('/* v24241 — A TALL GATE KEEPS EVERY PHRASE WHOLE');
   assert.ok(at > 0, 'the tall block is in gate-display.css');
-  const media = css.slice(at, css.indexOf('/* v24239 — THE YOUR AIRCRAFT CARD STACKS'));
+  const media = css.slice(at, css.indexOf('/* v24241 — THE YOUR AIRCRAFT CARD STACKS'));
   assert.match(media, /@media \(orientation: portrait\) and \(min-width: 700px\) \{/);
   for (const sel of ['.v2-fi-value .v2-fi-st2', '.gad-aircraft-col .v2-flightinfo-block > .v2-fi-row', '.g8-fi-title-2line .v2-fi-lbl-2 .v2-fi-sep']) {
     const i = media.indexOf(sel);
