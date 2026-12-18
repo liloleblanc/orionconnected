@@ -1779,7 +1779,13 @@
     trafficCamFollow: { en: 'Follow', fr: 'Suivre', es: 'Seguir', de: 'Folgen', it: 'Segui', pt: 'Acompanhar', ja: '追跡', zh: '跟随', ar: 'متابعة' },
     trafficCamWide: { en: 'Wide view', fr: 'Vue d’ensemble', es: 'Vista amplia', de: 'Übersicht', it: 'Vista ampia', pt: 'Visão ampla', ja: '広域表示', zh: '全景', ar: 'عرض واسع' },
     trafficZoomIn: { en: 'Zoom in', fr: 'Zoom avant', es: 'Acercar', de: 'Vergrößern', it: 'Ingrandisci', pt: 'Aproximar', ja: '拡大', zh: '放大', ar: 'تكبير' },
-    trafficZoomOut: { en: 'Zoom out', fr: 'Zoom arrière', es: 'Alejar', de: 'Verkleinern', it: 'Riduci', pt: 'Afastar', ja: '縮小', zh: '缩小', ar: 'تصغير' }
+    trafficZoomOut: { en: 'Zoom out', fr: 'Zoom arrière', es: 'Alejar', de: 'Verkleinern', it: 'Riduci', pt: 'Afastar', ja: '縮小', zh: '缩小', ar: 'تصغير' },
+    // v24248 — THE SCREEN PICKER (picker.html), where the homepage's Open the
+    // live boards lands: its title. The rest of its words are the homepage's
+    // own (homeScreensTitle, homeFidsPict, homeFidsTitle and the Gids and Bids
+    // pairs) and back; the letters F.I.D.S., G.A.T.E. and B.A.G.S. and what
+    // they spell are the brand, as on the boot screen.
+    pickerTitle: { en: 'Choose a screen', fr: 'Choisir un écran', es: 'Elija una pantalla', de: 'Bildschirm wählen', it: 'Scegli uno schermo', pt: 'Escolha uma tela', ja: '画面を選択', zh: '选择屏幕', ar: 'اختر شاشة' }
   };
 
   // Lists: per language, equal length. Tickers.
