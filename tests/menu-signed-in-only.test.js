@@ -276,7 +276,8 @@ test('menu.css draws no part of the menu on a page that is not signed in, but th
   const at = MENU_CSS.indexOf('html:not(.fids-signed-in) body .ap-panel');
   assert.ok(at >= 0, 'the gate rule exists');
   const rule = MENU_CSS.slice(at, MENU_CSS.indexOf('}', at) + 1);
-  for (const sel of ['.ap-panel', '#apPanel', '#overlayMenu', '#menuTrigger', '#overridePanel', '#testFlightModal', '#mlPickerModal', '#fmpModal', '#mediaAdjustOverlay', '#customBgManager', '#customBgBackdrop']) {
+  // v24236 — #menuTrigger is gone from menu.html (tests/q12-leftovers-and-fonts.test.js)
+  for (const sel of ['.ap-panel', '#apPanel', '#overlayMenu', '#overridePanel', '#testFlightModal', '#mlPickerModal', '#fmpModal', '#mediaAdjustOverlay', '#customBgManager', '#customBgBackdrop']) {
     assert.ok(rule.includes('html:not(.fids-signed-in) body ' + sel + ',') || rule.includes('html:not(.fids-signed-in) body ' + sel + ' {'), sel + ' is gated');
   }
   // v24200 (visitors): of the bar, everything not marked mbar-visitor, at every level a visitor control sits
@@ -1013,7 +1014,7 @@ test('Customize says what visitors do not get, and an admin publishes the look k
   ['cuVisitorNote', 'cuVisitorNoteText'].forEach(el); p.dom.make('button', 'cuPublishLookBtn');
   Object.assign(p.ctx, { _acCurrentCode: () => 'YQM', _cuSyncNote: (k) => notes.push(k), _cuCloudPush: (c, prefs) => pushed.push(prefs),
     _cuLoad: () => JSON.parse(p.ctx.localStorage.getItem('fids_customize_YQM') || '{}') });
-  p.run(['_acGetToken', '_menuIsAdmin', '_menuMayPublish', '_cuDeviceKeys', '_cuVisitorDiff', '_cuPaintVisitorNote', 'cuPublishLook']
+  p.run(['_acGetToken', '_menuIsAdmin', '_menuMayPublish', '_cuFontOffered', '_cuDeviceKeys', '_cuVisitorDiff', '_cuPaintVisitorNote', 'cuPublishLook']
     .filter((n) => defines(MENU, n)).map((n) => lift(MENU, n, 'menu.js')).join('\n') + '\nvar _CU_VISITOR_LOOK = ' + JSON.stringify(['theme', 'customColors', 'font']) + ';');
   assert.equal(typeof p.ctx._cuVisitorDiff, 'function', 'menu.js compares what this screen shows with what visitors get');
   // the ticker was signed for; the gate blocks were not

@@ -272,18 +272,14 @@ async function loadAirportConfig(code) {
 
 // Synchronous read of an airline-logo override for a given airport.
 // Returns the override URL, or null if no override is registered.
+// v24236 — the override of the airport only (the Airport tab of the old
+// menu, /api/airline-override). The copy one browser kept for itself
+// (fids_airline_override_AP_AL, Customize > Logos) is no longer read: it
+// changed the gate banner and watermark of that one screen only.
 function getAirlineLogoOverride(airportCode, airlineCode) {
   const ap = _normAirportCode(airportCode);
   const al = _normAirportCode(airlineCode);
   if (!ap || !al) return null;
-  // Per-browser override first (v24200 — one staff saved, or any while signed in: fidsDeviceValue)
-  try {
-    const localRaw = fidsDeviceValue('fids_airline_override_' + ap + '_' + al);
-    if (localRaw) {
-      const parsed = JSON.parse(localRaw);
-      if (parsed && parsed.url) return parsed.url;
-    }
-  } catch (e) {}
   // KV cache
   const overrides = _airlineOverrideCache[ap];
   if (overrides && overrides[al] && overrides[al].url) {
@@ -387,64 +383,12 @@ window.FIDS_AIRPORT = {
 };
 
 
-// ── FIDS_MEDIA: airline-keyed media config (videos, ads, photos) ──────
-// Single global doc loaded from /api/media-config on boot. Admin writes
-// via PUT, all clients read fresh via GET. Schema: { airlines: {AC: {videos:[],
-// adImages:[]}, ...}, global: {...} }. Each video entry: {type:'playlist'|'video',
-// id:string, label:string, lang:'en'|'fr'|'auto'}. Each adImage: {url, label, link}.
-var _mediaCfgCache = null;
-var _mediaCfgInflight = null;
-async function loadMediaConfig(force) {
-  if (!force && _mediaCfgCache) return _mediaCfgCache;
-  if (_mediaCfgInflight) return _mediaCfgInflight;
-  _mediaCfgInflight = (async () => {
-    try {
-      var res = await fetch(FIDS_API_BASE + '/api/media-config', { cache: 'no-cache' });
-      if (!res.ok) {
-        console.warn('[FIDS_MEDIA] load failed:', res.status);
-        return { airlines: {}, global: {} };
-      }
-      var cfg = await res.json();
-      _mediaCfgCache = cfg;
-      try { window.dispatchEvent(new CustomEvent('fids-media-config-ready', { detail: cfg })); } catch (e) {}
-      return cfg;
-    } catch (e) {
-      console.warn('[FIDS_MEDIA] load error:', e.message);
-      return { airlines: {}, global: {} };
-    } finally {
-      _mediaCfgInflight = null;
-    }
-  })();
-  return _mediaCfgInflight;
-}
-
-// Synchronous read for code paths that need media data NOW. Returns the
-// cached config or null if not loaded yet. Callers should fall back to
-// hardcoded defaults when this returns null.
-function getMediaConfig() {
-  return _mediaCfgCache;
-}
-
-// Convenience: get the videos list for an airline. Returns [] if none.
-// Each entry has shape { type:'playlist'|'video', id:string, label, lang }.
-function getAirlineVideos(airlineCode) {
-  var cfg = _mediaCfgCache;
-  if (!cfg || !cfg.airlines) return [];
-  var al = String(airlineCode || '').toUpperCase();
-  var entry = cfg.airlines[al];
-  if (!entry || !Array.isArray(entry.videos)) return [];
-  return entry.videos;
-}
-
-// Convenience: get the ad images list for an airline. Returns [] if none.
-function getAirlineAdImages(airlineCode) {
-  var cfg = _mediaCfgCache;
-  if (!cfg || !cfg.airlines) return [];
-  var al = String(airlineCode || '').toUpperCase();
-  var entry = cfg.airlines[al];
-  if (!entry || !Array.isArray(entry.adImages)) return [];
-  return entry.adImages;
-}
+// ── FIDS_MEDIA ─────────────────────────────────────────────────────────
+// v24236 — the old airline media document (/api/media-config: loadMediaConfig,
+// getMediaConfig, getAirlineVideos, getAirlineAdImages, saveMediaConfig) is
+// no longer read or written by the boards. Every board downloaded it at
+// start and nothing used it: what a board plays comes from the media library
+// and its assignments (loadMediaLibrary, loadMediaAssignments below).
 
 // v22839 — shared 401 rescue for admin writes: an expired 24h token made
 // every save die with a bare 'Save failed: HTTP 401' (seen while saving
@@ -915,40 +859,8 @@ try { window.addEventListener('storage', function () { try { _fidsSignedInSync()
 // once a minute, and only does anything while signed in (_fidsAccountCheck)
 try { if (typeof _ocEvery === 'function') _ocEvery(_fidsAccountCheck, FIDS_ACCOUNT_CHECK_MS); else setInterval(_fidsAccountCheck, FIDS_ACCOUNT_CHECK_MS); } catch (e) {}
 
-// Admin-only write — caller must have a valid Bearer token in
-// sessionStorage.fids_token. Returns { success, config } on success.
-async function saveMediaConfig(cfg) {
-  var token = _fidsAuthToken();
-  if (!token) throw new Error('Not authenticated');
-  var res = await fetch(FIDS_API_BASE + '/api/media-config', {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer ' + token
-    },
-    body: JSON.stringify(cfg)
-  });
-  if (!res.ok) {
-    if (_fidsSaveAuthRescue(res)) throw new Error('Your login expired — sign in, then save again');
-    var err = '';
-    try { err = (await res.json()).error || ''; } catch (e) {}
-    throw new Error('Save failed: HTTP ' + res.status + (err ? ' — ' + err : ''));
-  }
-  var json = await res.json();
-  // Update local cache immediately so reads see the new values without
-  // waiting for the next loadMediaConfig() call.
-  _mediaCfgCache = json.config;
-  try { window.dispatchEvent(new CustomEvent('fids-media-config-ready', { detail: json.config })); } catch (e) {}
-  return json;
-}
-
 window.FIDS_MEDIA = {
-  load: loadMediaConfig,
-  get: getMediaConfig,
-  getAirlineVideos: getAirlineVideos,
-  getAirlineAdImages: getAirlineAdImages,
-  save: saveMediaConfig,
-  // ── Library + Assignments (new) ──
+  // ── Library + Assignments ──
   loadLibrary: loadMediaLibrary,
   getLibrary: getMediaLibrary,
   loadAssignments: loadMediaAssignments,
@@ -1535,7 +1447,6 @@ function getAssignedImagesForAirline(code) { return _resolveAssignedItems(code, 
 
 // Kick off a load on page boot — non-blocking, so the rest of the page
 // can render with hardcoded defaults if the fetch is slow.
-try { loadMediaConfig(); } catch (e) {}
 try { loadMediaLibrary(); } catch (e) {}
 try { loadMediaAssignments(); } catch (e) {}
 try { loadDryDock(); } catch (e) {}
@@ -2669,6 +2580,36 @@ var FIDS_FONT_STACKS = {
   'possibility':   "'Possibility', 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif",
   'system':        "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
 };
+// v24236 — THE APPROVED FONTS: the keys the font picker offers and the worker
+// accepts (BULK_FONT_KEYS in workers/fids-proxy.js), with the stack each one
+// draws. The airport config pass draws a stored font only from this table,
+// and the boot restore draws the copy of a signed-in screen only when its key
+// is here. The system face of FIDS_FONT_STACKS is not an approved font: it is
+// kept for ?font= previews only.
+var FIDS_APPROVED_FONT_STACKS = {
+  'cabinet': "'Cabinet Grotesk', -apple-system, BlinkMacSystemFont, sans-serif",
+  'cabinet-light': "'Cabinet Grotesk Light', -apple-system, BlinkMacSystemFont, sans-serif",
+  'cabinet-medium': "'Cabinet Grotesk Medium', -apple-system, BlinkMacSystemFont, sans-serif",
+  'cabinet-bold': "'Cabinet Grotesk Bold', -apple-system, BlinkMacSystemFont, sans-serif",
+  'cabinet-extrabold': "'Cabinet Grotesk Extrabold', -apple-system, BlinkMacSystemFont, sans-serif",
+  'cabinet-black': "'Cabinet Grotesk Black', -apple-system, BlinkMacSystemFont, sans-serif",
+  'bricolage': "'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif",
+  'bricolage-semicond': "'Bricolage Grotesque SemiCond', -apple-system, BlinkMacSystemFont, sans-serif",
+  'bricolage-cond': "'Bricolage Grotesque Cond', -apple-system, BlinkMacSystemFont, sans-serif",
+  'possibility':   "'Possibility', 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif",
+  'ac-nord-display': "'AC Nord Display', 'AC Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
+  'ac-nord-text':    "'AC Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
+  'ac-nord-display-regular': "'AC Nord Display Regular', 'AC Nord Display', sans-serif",
+  'ac-nord-display-medium':  "'AC Nord Display Medium', 'AC Nord Display', sans-serif",
+  'ac-nord-display-bold':    "'AC Nord Display Bold', 'AC Nord Display', sans-serif",
+  'ac-nord-display-heavy':   "'AC Nord Display Heavy', 'AC Nord Display', sans-serif",
+  'ac-nord-text-light':      "'AC Nord Text Light', 'AC Nord Text', sans-serif",
+  'ac-nord-text-regular':    "'AC Nord Text Regular', 'AC Nord Text', sans-serif",
+  'ac-nord-text-italic':     "'AC Nord Text Italic', 'AC Nord Text', sans-serif",
+  'ac-nord-text-medium':     "'AC Nord Text Medium', 'AC Nord Text', sans-serif",
+  'ac-nord-text-bold':       "'AC Nord Text Bold', 'AC Nord Text', sans-serif",
+  'ac-nord-text-heavy':      "'AC Nord Text Heavy', 'AC Nord Text', sans-serif"
+};
 // Re-apply the saved font on page load. Priority:
 //   1. FIDS Console → Customize panel pick (per-airport pref) — the UI users
 //      actually use. The GATE screen never applied this on load (only the
@@ -2714,15 +2655,11 @@ function restoreFontChoice(defaultFont) {
       var _stack = null;
       if (_urlFont) {
         _stack = FIDS_FONT_STACKS[_urlFont];
-      } else if (_cfg && _cfg.font) {
-        if (FIDS_FONT_STACKS[_cfg.font]) {
-          _stack = FIDS_FONT_STACKS[_cfg.font];
-        } else if (String(_cfg.font).indexOf('custom:') === 0) {
-          // User-uploaded font ("custom:Name") — menu.js re-injects its
-          // @font-face from fids_custom_fonts on every load; we just point at it.
-          var _cfName = String(_cfg.font).slice(7).replace(/'/g, '');
-          if (_cfName) _stack = "'" + _cfName + "', system-ui, -apple-system, sans-serif";
-        }
+      } else if (_cfg && typeof _cfg.font === 'string' && Object.prototype.hasOwnProperty.call(FIDS_APPROVED_FONT_STACKS, _cfg.font) && FIDS_FONT_STACKS[_cfg.font]) {
+        // v24236 — an approved font of the table only. An uploaded font
+        // (custom:Name) is no longer drawn: the uploads are gone from the
+        // menu. Nor is the system face, which only a ?font= preview draws.
+        _stack = FIDS_FONT_STACKS[_cfg.font];
       }
       if (_stack) {
         // v23386 made this non-important so it would yield to a stream-only
@@ -51929,17 +51866,8 @@ function mapADB(raw, mode, kept) {
   }).filter(Boolean).sort((a,b)=>a._sortTs-b._sortTs), mode), mode, _fidsCsEvidence(list, mode, nowTs));
 }
 
-// OAG via the same-origin worker route, returned in ADB shape so mapADB can
-// consume it unchanged. Throws on any error so the caller falls back to ADB.
-async function oagFetch(iata, dir) {
-  const url = location.origin + '/oag/adb?ap=' + encodeURIComponent(iata)
-    + '&dir=' + (dir === 'arr' ? 'arr' : 'dep');
-  const r = await fetch(url, { cache: 'no-store' });
-  if (!r.ok) throw new Error('OAG HTTP ' + r.status);
-  const j = await r.json();
-  if (j && j.error) throw new Error(j.error);
-  return j;  // { departures: [...] } or { arrivals: [...] }
-}
+// v24236 — the OAG source (oagFetch, opted into with ?src=oag) is gone: the
+// worker has no /oag route, so it only ever failed over to the usual feed.
 
 // v23514 — one direction's failure must not take the other down with it.
 // Returns null instead of throwing, so the caller decides what a half-answer
@@ -51994,47 +51922,21 @@ async function fetchLive() {
   document.getElementById('liveLabel').textContent = 'LIVE'; // i18n-ok: operator
 
   try {
-    // ── DATA SOURCE: OAG (opt-in via ?src=oag) with AeroDataBox fallback ──
-    // OAG is returned by the worker already in ADB's shape, so mapADB and all
-    // downstream code run unchanged. If OAG errors or returns nothing, we fall
-    // straight back to ADB — so the board can never go blank because of OAG.
+    // ── DATA SOURCE ── v24236: one source, the feed (the ?src=oag path is gone)
     let depRaw, arrRaw;
-    const _src = (new URLSearchParams(location.search).get('src') || '').toLowerCase();
-    const _useOag = _src === 'oag';
-    if (_useOag) {
-      try {
-        depRaw = await oagFetch(iata, 'dep');
-        arrRaw = await oagFetch(iata, 'arr');
-        if (!((depRaw && depRaw.departures) || []).length) {
-          console.warn('[FIDS] OAG departures empty → ADB fallback');
-          depRaw = await adbFetch(iata, 'Departure'); // i18n-ok: data
-        }
-        if (!((arrRaw && arrRaw.arrivals) || []).length) {
-          console.warn('[FIDS] OAG arrivals empty → ADB fallback');
-          await new Promise(r => setTimeout(r, 1200));
-          arrRaw = await adbFetch(iata, 'Arrival'); // i18n-ok: data
-        }
-      } catch (e) {
-        console.warn('[FIDS] OAG failed → ADB fallback:', e && e.message);
-        depRaw = await adbFetch(iata, 'Departure'); // i18n-ok: data
-        await new Promise(r => setTimeout(r, 1500));
-        arrRaw = await adbFetch(iata, 'Arrival'); // i18n-ok: data
-      }
-    } else {
-      // AeroDataBox — sequential to stay within rate limits.
-      // v23514 — EACH LEG STANDS ALONE. These two awaits shared one try, so a
-      // throw on ARRIVALS discarded a perfectly good departures payload that
-      // had already come back, and the board went dark in both directions.
-      // Ottawa shows all three faces of that at once: an empty departures
-      // table, a gate tile with no gate, and a baggage board with no belt.
-      // Now a failed leg yields null, its partner is still used, and only a
-      // double failure raises — so the cold-start error panel still means
-      // what it says.
-      depRaw = await _fidsFetchLeg('departures', () => adbFetch(iata, 'Departure')); // i18n-ok: data
-      await new Promise(r => setTimeout(r, 1500));
-      arrRaw = await _fidsFetchLeg('arrivals',   () => adbFetch(iata, 'Arrival')); // i18n-ok: data
-      if (!depRaw && !arrRaw) throw new Error('both direction fetches failed');
-    }
+    // Sequential to stay within rate limits.
+    // v23514 — EACH LEG STANDS ALONE. These two awaits shared one try, so a
+    // throw on ARRIVALS discarded a perfectly good departures payload that
+    // had already come back, and the board went dark in both directions.
+    // Ottawa shows all three faces of that at once: an empty departures
+    // table, a gate tile with no gate, and a baggage board with no belt.
+    // Now a failed leg yields null, its partner is still used, and only a
+    // double failure raises — so the cold-start error panel still means
+    // what it says.
+    depRaw = await _fidsFetchLeg('departures', () => adbFetch(iata, 'Departure')); // i18n-ok: data
+    await new Promise(r => setTimeout(r, 1500));
+    arrRaw = await _fidsFetchLeg('arrivals',   () => adbFetch(iata, 'Arrival')); // i18n-ok: data
+    if (!depRaw && !arrRaw) throw new Error('both direction fetches failed');
     // Settle the lookahead BEFORE the cut, not after it — mapADB is what
     // applies LOOKAHEAD_HRS, so deciding it afterwards left every cold start
     // rendering one cycle behind. See the note on the assignment below.
@@ -52509,52 +52411,43 @@ function applyAirportConfigToBoard(iata) {
   var _urlFontKey = '';
   try { _urlFontKey = String(new URLSearchParams(location.search).get('font') || '').toLowerCase(); } catch (eU) {}
   if (_urlFontKey && !(typeof FIDS_FONT_STACKS !== 'undefined' && FIDS_FONT_STACKS[_urlFontKey])) _urlFontKey = '';
-  const _font = _urlFontKey || _pref('font');
+  // v24236 — ONLY THE APPROVED FONTS DRAW (FIDS_APPROVED_FONT_STACKS, the keys
+  // the picker offers and the worker accepts). A stored font that is not one
+  // of them (an uploaded custom:Name face that lived in one browser, a retired
+  // key, the system face) is no font of that layer, and each layer is checked
+  // on its own: a signed-in screen whose own copy holds such a font draws the
+  // airport font, as every other screen of the airport does, and only when
+  // neither layer holds an approved font does the board take the fall-through
+  // below, the board default (Bricolage Grotesque). An empty value or null is
+  // Default, as before. A ?font= preview key outside the approved table (the
+  // system face) is drawn from FIDS_FONT_STACKS as before.
+  var _fontStack = null;
+  var _fontOk = function (v) { return typeof v === 'string' && Object.prototype.hasOwnProperty.call(FIDS_APPROVED_FONT_STACKS, v); };
+  const _font = _urlFontKey
+    || (_userCfg && _fontOk(_userCfg.font) ? _userCfg.font : '')
+    || (_adminCfg && _fontOk(_adminCfg.font) ? _adminCfg.font : '');
   if (_font) {
-    var _fontStacks = {
-      'cabinet': "'Cabinet Grotesk', -apple-system, BlinkMacSystemFont, sans-serif",
-      'cabinet-light': "'Cabinet Grotesk Light', -apple-system, BlinkMacSystemFont, sans-serif",
-      'cabinet-medium': "'Cabinet Grotesk Medium', -apple-system, BlinkMacSystemFont, sans-serif",
-      'cabinet-bold': "'Cabinet Grotesk Bold', -apple-system, BlinkMacSystemFont, sans-serif",
-      'cabinet-extrabold': "'Cabinet Grotesk Extrabold', -apple-system, BlinkMacSystemFont, sans-serif",
-      'cabinet-black': "'Cabinet Grotesk Black', -apple-system, BlinkMacSystemFont, sans-serif",
-      'bricolage': "'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif",
-      'bricolage-semicond': "'Bricolage Grotesque SemiCond', -apple-system, BlinkMacSystemFont, sans-serif",
-      'bricolage-cond': "'Bricolage Grotesque Cond', -apple-system, BlinkMacSystemFont, sans-serif",
-      'possibility':   "'Possibility', 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif",
-      'ac-nord-display': "'AC Nord Display', 'AC Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
-      'ac-nord-text':    "'AC Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
-      'ac-nord-display-regular': "'AC Nord Display Regular', 'AC Nord Display', sans-serif",
-      'ac-nord-display-medium':  "'AC Nord Display Medium', 'AC Nord Display', sans-serif",
-      'ac-nord-display-bold':    "'AC Nord Display Bold', 'AC Nord Display', sans-serif",
-      'ac-nord-display-heavy':   "'AC Nord Display Heavy', 'AC Nord Display', sans-serif",
-      'ac-nord-text-light':      "'AC Nord Text Light', 'AC Nord Text', sans-serif",
-      'ac-nord-text-regular':    "'AC Nord Text Regular', 'AC Nord Text', sans-serif",
-      'ac-nord-text-italic':     "'AC Nord Text Italic', 'AC Nord Text', sans-serif",
-      'ac-nord-text-medium':     "'AC Nord Text Medium', 'AC Nord Text', sans-serif",
-      'ac-nord-text-bold':       "'AC Nord Text Bold', 'AC Nord Text', sans-serif",
-      'ac-nord-text-heavy':      "'AC Nord Text Heavy', 'AC Nord Text', sans-serif",
-      'system':        "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
-    };
-    if (_fontStacks[_font]) {
-      var _stack = BoardStrings.withScripts(_fontStacks[_font]);
-      // v23386 made this non-important so it would yield to a stream-only
-      // AC Nord rule in display-overrides.css. v23950 removed that rule, so
-      // a stream board shows the airport's font exactly as the wall board
-      // does; non-important still beats the :root default.
-      document.body.style.setProperty('--font-primary', _stack);
-      document.body.dataset.fidsFont = _font;
-      // Nuclear override — inject *, *::before, *::after rule so the font
-      // also lands on hardcoded inline styles and JS-generated SVG/HTML.
-      var _ovr = document.getElementById('fids-font-override');
-      if (!_ovr) {
-        _ovr = document.createElement('style');
-        _ovr.id = 'fids-font-override';
-        document.head.appendChild(_ovr);
-      }
-      // .axr exempt — Accor brand ads keep brand typography (see changeFont).
-      _ovr.textContent = '*:where(:not(.axr):not(.axr *):not(.ac-ico)), *:where(:not(.axr):not(.axr *):not(.ac-ico))::before, *:where(:not(.axr):not(.axr *):not(.ac-ico))::after { font-family: ' + _stack + " !important; }";
+    if (_fontOk(_font)) _fontStack = FIDS_APPROVED_FONT_STACKS[_font];
+    else if (_urlFontKey && typeof FIDS_FONT_STACKS !== 'undefined' && FIDS_FONT_STACKS[_urlFontKey]) _fontStack = FIDS_FONT_STACKS[_urlFontKey];
+  }
+  if (_fontStack) {
+    var _stack = BoardStrings.withScripts(_fontStack);
+    // v23386 made this non-important so it would yield to a stream-only
+    // AC Nord rule in display-overrides.css. v23950 removed that rule, so
+    // a stream board shows the airport's font exactly as the wall board
+    // does; non-important still beats the :root default.
+    document.body.style.setProperty('--font-primary', _stack);
+    document.body.dataset.fidsFont = _font;
+    // Nuclear override — inject *, *::before, *::after rule so the font
+    // also lands on hardcoded inline styles and JS-generated SVG/HTML.
+    var _ovr = document.getElementById('fids-font-override');
+    if (!_ovr) {
+      _ovr = document.createElement('style');
+      _ovr.id = 'fids-font-override';
+      document.head.appendChild(_ovr);
     }
+    // .axr exempt — Accor brand ads keep brand typography (see changeFont).
+    _ovr.textContent = '*:where(:not(.axr):not(.axr *):not(.ac-ico)), *:where(:not(.axr):not(.axr *):not(.ac-ico))::before, *:where(:not(.axr):not(.axr *):not(.ac-ico))::after { font-family: ' + _stack + " !important; }";
   } else {
     // No board-pref font — but NEVER nuke a font the user picked via the
     // FONT dropdown (fids_font_choice). This remove ran right after page
@@ -72162,11 +72055,8 @@ function startGateAds() {
 }
 
 try {
-  window.addEventListener('fids-media-config-ready', function(){
-    if (document.getElementById('gateAdCarousel')) {
-      try { renderGateAd(_gateAdIndex || _firstRealAdIndex()); } catch(e) {}
-    }
-  });
+  // v24236 — the old media document is no longer loaded (see FIDS_MEDIA), so
+  // only the assignments repaint the gate ad
   window.addEventListener('fids-media-assignments-ready', function(){
     if (document.getElementById('gateAdCarousel')) {
       try { renderGateAd(_gateAdIndex || _firstRealAdIndex()); } catch(e) {}

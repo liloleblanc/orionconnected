@@ -155,9 +155,10 @@ test('Default clears the font, the same value the Customize picker\'s Default wr
   assert.equal(w.cfg('YQX').font, '');
   assert.ok(w.cfg('YQX').updatedAt >= Date.now() - 5000);
   assert.equal(r.json.results.find((x) => x.code === 'YQX').created, true);
-  // The board treats that empty key as "no airport font": _pref skips only
-  // undefined/null, and the font block runs on `if (_font)`.
-  assert.match(CORE, /const _font = _urlFontKey \|\| _pref\('font'\);\n  if \(_font\) \{/);
+  // The board treats that empty key as "no airport font": v24236 reads each
+  // layer on its own and takes only an approved key (a string of the approved
+  // table), so "" is never one, and the font block runs on `if (_font)`.
+  assert.match(CORE, /var _fontOk = function \(v\) \{ return typeof v === 'string' && Object\.prototype\.hasOwnProperty\.call\(FIDS_APPROVED_FONT_STACKS, v\); \};\n  const _font = _urlFontKey\n    \|\| \(_userCfg && _fontOk\(_userCfg\.font\) \? _userCfg\.font : ''\)\n    \|\| \(_adminCfg && _fontOk\(_adminCfg\.font\) \? _adminCfg\.font : ''\);\n  if \(_font\) \{/);
   // and the picker's own Default is the same empty value
   assert.match(MENU_HTML, /<option value="">Default \(Bricolage Grotesque\)<\/option>/);
 });
@@ -375,10 +376,11 @@ test('the panel reports a refusal and re-reads the server, never shows a change 
   assert.match(refusal, /res\.status === 403/);
   const undo = sliceMenu('async function bfUndo() {');
   assert.match(undo, /body: JSON\.stringify\(\{ id: _bf\.last\.id \}\)/, 'the undo names the change it means');
-  // The picker list is the Customize picker's own, minus device-only uploads.
+  // The picker list is the Customize picker's own (v24236: the approved fonts
+  // only, so there are no device-only uploads to leave out).
   const fill = sliceMenu('function _bfFillFonts() {');
   assert.match(fill, /getElementById\('cuFontSelect'\)/);
-  assert.match(fill, /cuFontCustomGroup/);
+  assert.doesNotMatch(MENU_HTML, /cuFontCustomGroup/, 'the picker holds no uploaded fonts');
 });
 
 test('the stated pickup time is the board\'s real poll', () => {
@@ -395,7 +397,7 @@ test('a board showing an airport font drops it when the font is cleared, with no
   const b = CORE.indexOf('  // v24226 — the display mode override (Auto / Light / Dark) is gone from the', a);
   assert.ok(a > 0 && b > a, 'the font block of applyAirportConfigToBoard must be readable');
   const block = CORE.slice(a, b);
-  const run = new Function('_pref', 'location', 'document', 'localStorage', 'restoreFontChoice', 'FIDS_FONT_STACKS', block);
+  const run = new Function('_userCfg', '_adminCfg', 'location', 'document', 'localStorage', 'restoreFontChoice', 'FIDS_FONT_STACKS', 'FIDS_APPROVED_FONT_STACKS', block);
 
   function board(choice) {
     const style = { props: {}, setProperty(k, v) { this.props[k] = v; }, removeProperty(k) { delete this.props[k]; } };
@@ -412,12 +414,12 @@ test('a board showing an airport font drops it when the font is cleared, with no
   }
   // The usual board: changeFont() saved a pick at boot.
   const b1 = board('Bricolage Grotesque');
-  run(() => '', { search: '' }, b1.doc, b1.ls, b1.restore, {});
+  run(null, { font: '' }, { search: '' }, b1.doc, b1.ls, b1.restore, {}, {});
   assert.equal(b1.doc.body.dataset.fidsFont, undefined, 'the cleared airport key is gone');
   assert.deepEqual(b1.calls, ['restore'], 'the fall-through runs even though an override was on screen');
   // No saved pick at all: back to the stylesheet default.
   const b2 = board(null);
-  run(() => undefined, { search: '' }, b2.doc, b2.ls, b2.restore, {});
+  run(null, {}, { search: '' }, b2.doc, b2.ls, b2.restore, {}, {});
   assert.equal(b2.ovr.removed, true);
   assert.equal(b2.doc.body.dataset.fidsFont, undefined);
   assert.deepEqual(b2.calls, []);

@@ -201,34 +201,39 @@ test('Display Mode (phone light or dark) is gone from the menu, the board and th
 
 test('Logo Position: Center is gone; an airport that saved it is shown Left, as its board draws it, and keeps it', () => {
   assert.doesNotMatch(noComments(MENU_HTML), /id="cuPosCenter"|cuSetPosition\('center'\)/);
-  for (const id of ['cuPosDefault', 'cuPosLeft', 'cuPosRight']) assert.match(MENU_HTML, new RegExp('id="' + id + '"'), id + ' stays');
+  // v24236 — Default is gone too (it was never sent, so it undid nothing):
+  // tests/q12-leftovers-and-fonts.test.js
+  for (const id of ['cuPosLeft', 'cuPosRight']) assert.match(MENU_HTML, new RegExp('id="' + id + '"'), id + ' stays');
   assert.doesNotMatch(noComments(BAGS_CSS), /data-fids-logo-position="center"/);
   // the pills, run: a saved center lights Left and is kept as it is until another is picked
   const pills = {};
-  for (const n of ['Default', 'Left', 'Right']) pills['cuPos' + n] = { on: false, classList: { toggle(c, v) { pills['cuPos' + n].on = !!v; } } };
+  for (const n of ['Left', 'Right']) pills['cuPos' + n] = { on: false, classList: { toggle(c, v) { pills['cuPos' + n].on = !!v; } } };
   const ctx = { document: { getElementById: (id) => pills[id] || null }, _cuCurrentPos: '' };
   vm.createContext(ctx);
   vm.runInContext(lift(MENU, 'cuSetPositionUI'), ctx);
   ctx.cuSetPositionUI('center');
-  assert.deepEqual([pills.cuPosDefault.on, pills.cuPosLeft.on, pills.cuPosRight.on], [false, true, false], 'Left is lit');
+  assert.deepEqual([pills.cuPosLeft.on, pills.cuPosRight.on], [true, false], 'Left is lit');
   assert.equal(ctx._cuCurrentPos, 'center', 'and the stored value is not changed by painting');
   ctx.cuSetPositionUI('right');
-  assert.deepEqual([pills.cuPosDefault.on, pills.cuPosLeft.on, pills.cuPosRight.on], [false, false, true]);
+  assert.deepEqual([pills.cuPosLeft.on, pills.cuPosRight.on], [false, true]);
   ctx.cuSetPositionUI('');
-  assert.deepEqual([pills.cuPosDefault.on, pills.cuPosLeft.on, pills.cuPosRight.on], [true, false, false]);
+  assert.deepEqual([pills.cuPosLeft.on, pills.cuPosRight.on], [true, false], 'nothing saved: Left, as the board draws it');
+  assert.equal(ctx._cuCurrentPos, '', 'and nothing is saved by painting');
 });
 
 test('the Accent swatch is gone; a saved palette keeps its accent when the other colours are saved', () => {
   assert.doesNotMatch(noComments(MENU_HTML), /id="cuColAccent"|id="cuColAccentHex"|<label>Accent<\/label>/);
-  for (const id of ['cuColHdr', 'cuColHdrText', 'cuColBg', 'cuColRowOdd', 'cuColRowEven', 'cuColText']) assert.match(MENU_HTML, new RegExp('id="' + id + '"'), id + ' stays');
+  // v24236 — the Header BG swatch (cuColHdr) is gone the same way:
+  // tests/q12-leftovers-and-fonts.test.js
+  for (const id of ['cuColHdrText', 'cuColBg', 'cuColRowOdd', 'cuColRowEven', 'cuColText']) assert.match(MENU_HTML, new RegExp('id="' + id + '"'), id + ' stays');
   assert.doesNotMatch(noComments(MENU), /cuColAccent/);
   // the editor, run: load a palette, read it back
   const inputs = {};
-  for (const id of ['cuColHdr', 'cuColHdrText', 'cuColBg', 'cuColRowOdd', 'cuColRowEven', 'cuColText']) { inputs[id] = { value: '' }; inputs[id + 'Hex'] = { value: '' }; }
+  for (const id of ['cuColHdrText', 'cuColBg', 'cuColRowOdd', 'cuColRowEven', 'cuColText']) { inputs[id] = { value: '' }; inputs[id + 'Hex'] = { value: '' }; }
   inputs.cuPresetName = { value: '' };
   const ctx = { document: { getElementById: (id) => inputs[id] || null }, _cuContrastAudit() {} };
   vm.createContext(ctx);
-  vm.runInContext(/var _cuEditorAccent = '';/.exec(MENU)[0] + lift(MENU, '_cuLoadPresetIntoEditor') + lift(MENU, '_cuReadColorsFromEditor')
+  vm.runInContext(/var _cuEditorAccent = '';/.exec(MENU)[0] + /var _cuEditorHdr = '';/.exec(MENU)[0] + lift(MENU, '_cuLoadPresetIntoEditor') + lift(MENU, '_cuReadColorsFromEditor')
     + ';this.load = _cuLoadPresetIntoEditor; this.readBack = _cuReadColorsFromEditor;', ctx);
   assert.equal(ctx.readBack().accent, '#eab308', 'nothing loaded: the old starting value of the swatch');
   ctx.load({ colors: { accent: '#0d0d0d', hdr: '#123456', bg: '#000000' } });

@@ -365,7 +365,7 @@ const OWN_WORKER = (/^const FIDS_API_BASE = 'https:\/\/([a-z0-9.-]+)';$/m.exec(f
 const NOT_LOGO_HOSTS = {
   // our own
   [OWN_WORKER]: { why: 'the worker of the boards: the flight feeds, the lookups of an aircraft and an operator, the sign-in of the menu', at: ['/'] },
-  'media.orionconnected.com': { why: 'an example typed as the hint of the media address field in the menu', at: [''] },
+  // (media.orionconnected.com left with the media address field of the menu, v24236)
   'settings.orionconnected.com': { why: 'the settings page of the staff, a link of the menu that opens it in a new tab (a page, never an image)', at: ['/'] },
   // feeds the boards read themselves
   'tampaairportwebprod.prod.acquia-sites.com': { why: 'the flight feed of Tampa', at: ['/api/flight-status?'] },
