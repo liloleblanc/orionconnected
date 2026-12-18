@@ -258,7 +258,8 @@ select.field { padding-right: 8px; }
 .choices { flex: 1 1 100%; min-width: 0; margin: 4px 0 0 50px; padding: 4px 16px 16px; border: 1px solid var(--rule); border-left: 4px solid var(--accent-line); border-radius: 10px; }
 .card .choices h3 { margin: 12px 0 0; }
 .choices .notice { margin-top: 10px; }
-.choices .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 220px)); gap: 0 14px; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 260px)); gap: 0 14px; }
+.choices .pair { grid-template-columns: repeat(2, minmax(0, 220px)); }
 .choices .ticks { margin-top: 0; }
 .choices .actions { margin-top: 14px; }
 .field.short { width: 140px; }
@@ -395,7 +396,7 @@ img.broken { visibility: hidden; }
   .colour .code { grid-column: 2; }
   .segments.stack { flex-direction: column; }
   .choices { padding: 2px 12px 14px; }
-  .choices .pair { grid-template-columns: minmax(0, 1fr); }
+  .pair, .choices .pair { grid-template-columns: minmax(0, 1fr); }
   .shade { padding: 12px; place-items: end center; }
   .panel { max-height: calc(100dvh - 24px); }
   .panel-head { padding-left: 16px; }
