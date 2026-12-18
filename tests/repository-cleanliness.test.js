@@ -69,7 +69,8 @@ test('only supported production pages sit at the public root', () => {
     .filter((name) => name.endsWith('.html'))
     .sort();
   assert.deepEqual(pages, [
-    'app.html', 'bids.html', 'designer.html', 'fids.html', 'gids.html',
+    // (designer.html, the Template Designer, retired in v24238)
+    'app.html', 'bids.html', 'fids.html', 'gids.html',
     // The homepage of www.orionconnected.com and its Credits & Contact page,
     // served at "/" and "/credits" on that host and the bare domain
     // (worker-entry.js homeRoute; tests/homepage.test.js).
