@@ -779,6 +779,12 @@ function extFromContentType(ct) {
 }
 __name(extFromContentType, "extFromContentType");
 
+// v24230 — a record that holds only the gate corrections and test flights
+// of an airport (ops, handleAirportOps), and no setting of its own.
+function opsOnlyRecord(cfg) {
+  return !!(cfg && typeof cfg === "object" && !Array.isArray(cfg) && Object.keys(cfg).every((f) => f === "ops"));
+}
+__name(opsOnlyRecord, "opsOnlyRecord");
 async function handleListAirports(env, origin) {
   const list = await env.FIDS_USERS.list({ prefix: "airport:" });
   const airports = [];
@@ -787,6 +793,9 @@ async function handleListAirports(env, origin) {
     if (data) {
       try {
         const cfg = JSON.parse(data);
+        // v24230 — a record that holds only the gate corrections and test
+        // flights of an airport (ops, handleAirportOps) is no airport setting
+        if (opsOnlyRecord(cfg)) continue;
         airports.push({
           code: k.name.replace("airport:", ""),
           displayName: cfg.displayName || "",
@@ -939,6 +948,290 @@ function refuseDeleteAirport(origin) {
 }
 __name(refuseDeleteAirport, "refuseDeleteAirport");
 
+// ── GATE CORRECTIONS AND TEST FLIGHTS OF AN AIRPORT (v24230) ──────────────
+// What staff correct on a departure in the Override panel of the boards (its
+// gate, aircraft type, registration, equipment code, status, a new time and
+// a ready-made message) and the test flights of the Test flight form were
+// kept in one browser only, so the screen it was typed on disagreed with
+// every other screen of the airport. They are kept here now, for the
+// airport, in its own record (airport:{code}, field ops), and every board of
+// the airport reads them with the airport settings it already asks for
+// every 10 seconds (GET /api/airport-config/{code} answers ops with the
+// rest): no board makes a new request. A change here never moves the
+// record's updatedAt, which says when the LOOK last changed (the boards
+// weigh a device copy of the look against it); ops.at says when these did.
+//
+//   PUT    /api/airport-ops/{code}/fixes         save the correction of one departure
+//   DELETE /api/airport-ops/{code}/fixes/{key}   remove it (key: FLIGHT_YYYY-MM-DD)
+//   POST   /api/airport-ops/{code}/tests         add a test flight
+//   DELETE /api/airport-ops/{code}/tests/{id}    remove it
+//   GET    /api/airport-ops/{code}               read them (anyone signed in)
+//
+// Who: an Admin, or a Manager of that airport (canChangeAirport). A User
+// reads and never writes; signed out, the gate of /api/ answers 401. Any
+// other method on these addresses is 405, with the methods it takes.
+//
+// Every field is checked here, never trusted from the page: a status is one
+// of the words the boards know; a gate, a registration, a type and an
+// equipment code are short codes; a time is HH:MM, read in the AIRPORT's
+// time zone (the one this worker knows for its feed, else the one of the
+// boards' own table the page sends, checked to be a real zone), never in the
+// zone of the computer it was typed on. A message is never text: it is the
+// id of one of the ready-made gate messages (OPS_MESSAGES), which the boards
+// print in all nine languages (board-strings.js opsMsg*). The day of a
+// correction is the airport's own calendar day of the departure's schedule,
+// so the same number the next day is another departure.
+//
+// A correction ends by itself when its flight leaves the board: the boards
+// drop a row at the latest DEPART_TRAIL_HRS (3 h) past its schedule, and the
+// correction ends then (OPS_ROW_KEEP_MS past its schedule or its new time,
+// whichever is later); a board applies it only to the departure it was saved
+// for, and only while that departure is on its list. A test flight ends at
+// the end time chosen for it (30 minutes unless chosen, 4 hours at most).
+// Both are removed at once by the DELETE routes, and whatever has ended is
+// dropped from the record at the next change.
+const OPS_STATUS = ["scheduled", "ontime", "delayed", "boarding", "finalcall", "gateclosed", "departed", "cancelled"];
+const OPS_TEST_STATUS = ["ontime", "boarding", "final", "delayed", "scheduled", "cancelled", "gateclosed"];
+// the ready-made gate messages, by id (fids-current/js/board-strings.js
+// opsMsg_<id>, all nine languages; tests/airport-gate-corrections.test.js
+// holds the two lists together)
+const OPS_MESSAGES = ["seatZones", "passReady", "flightFull", "gateChange", "carryOn", "deIcing"];
+const OPS_FIXES_MAX = 200;
+const OPS_TESTS_MAX = 20;
+const OPS_BODY_MAX = 4096;
+const OPS_ROW_KEEP_MS = 3 * 3600e3;
+const OPS_TEST_MIN_DEFAULT = 30;
+const OPS_TEST_MIN_MAX = 240;
+const OPS_FLIGHT_RE = /^(?:[A-Z]{2,3}|[A-Z][0-9]|[0-9][A-Z])[0-9]{1,5}[A-Z]?$/;
+const OPS_AIRLINE_RE = /^(?:[A-Z]{2,3}|[A-Z][0-9]|[0-9][A-Z])$/;
+// v24230 (review) — a gate holds a digit (4, 15B, C-3) or is one letter (A),
+// and a registration is a nationality mark of one or two characters, a dash
+// and up to five more (C-FSNQ, 9H-AEO), or one run with a digit (N123AB,
+// JA801A): the boards print both as typed, so a word (CLOSED, CALL-AGENT)
+// never passes for one.
+const OPS_GATE_RE = /^(?:[A-Z]|(?=[A-Z0-9-]*[0-9])[A-Z0-9](?:[A-Z0-9-]{0,4}[A-Z0-9])?)$/;
+const OPS_REG_RE = /^(?:[A-Z0-9]{1,2}-[A-Z0-9]{1,5}|(?=[A-Z0-9]*[0-9])[A-Z0-9]{2,7})$/;
+const OPS_TYPE_RE = /^(?=[A-Z0-9-]{2,8}$)[A-Z0-9]+(?:-[A-Z0-9]+)?$/;
+const OPS_EQUIP_RE = /^[A-Z0-9]{2,4}$/;
+const OPS_PLACE_RE = /^[A-Z]{3,4}$/;
+const OPS_HHMM_RE = /^([01][0-9]|2[0-3]):([0-5][0-9])$/;
+const OPS_FIX_KEY_RE = /^([A-Z0-9]{3,10})_(\d{4}-\d{2}-\d{2})$/;
+const OPS_TEST_ID_RE = /^[a-z0-9]{6,16}$/;
+
+// A code as typed: upper case, no spaces. Anything but a string or a number
+// is no code at all (null).
+function opsCode(v) {
+  if (v === undefined || v === null) return "";
+  if (typeof v !== "string" && typeof v !== "number") return null;
+  return String(v).trim().toUpperCase().replace(/\s+/g, "");
+}
+__name(opsCode, "opsCode");
+// The airport's time zone: the one this worker reads its feed in, else the
+// one the page sends from the boards' own table, when it is a real zone.
+function opsTz(code, sent) {
+  try {
+    const known = typeof AUTHORITY_HANDLERS !== "undefined" ? AUTHORITY_HANDLERS[String(code).toLowerCase()] : null;
+    if (known && typeof known.tz === "string") return known.tz;
+  } catch (e) { /* the sent zone, below */ }
+  const tz = typeof sent === "string" ? sent.trim() : "";
+  if (!/^(?:UTC|[A-Za-z]+(?:\/[A-Za-z0-9_+-]+){1,2})$/.test(tz)) return null;
+  try { new Intl.DateTimeFormat("en-CA", { timeZone: tz }); return tz; } catch (e) { return null; }
+}
+__name(opsTz, "opsTz");
+// HH:MM on the airport's calendar day `day`, in its zone; with `near`, the
+// day before or after when that is nearer (a new time of 00:30 for a
+// departure at 23:50 is the next morning).
+function opsWallTs(tz, day, hhmm, near) {
+  const m = OPS_HHMM_RE.exec(String(hhmm || ""));
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ""));
+  if (!m || !d) return null;
+  let ts = localTimeObjIn(tz, Number(d[1]), Number(d[2]), Number(d[3]), Number(m[1]), Number(m[2])).ts;
+  if (typeof near === "number") {
+    if (ts < near - 12 * 3600e3) ts = localTimeObjIn(tz, Number(d[1]), Number(d[2]), Number(d[3]) + 1, Number(m[1]), Number(m[2])).ts;
+    else if (ts > near + 12 * 3600e3) ts = localTimeObjIn(tz, Number(d[1]), Number(d[2]), Number(d[3]) - 1, Number(m[1]), Number(m[2])).ts;
+  }
+  return isFinite(ts) ? ts : null;
+}
+__name(opsWallTs, "opsWallTs");
+// The record's ops as kept: only what has not ended, at most the limits.
+function opsLive(ops, now) {
+  const out = { at: (ops && +ops.at) || 0, fixes: {}, tests: [] };
+  const fixes = ops && ops.fixes && typeof ops.fixes === "object" && !Array.isArray(ops.fixes) ? ops.fixes : {};
+  for (const k of Object.keys(fixes)) {
+    const f = fixes[k];
+    if (f && typeof f === "object" && typeof f.expires === "number" && f.expires > now && OPS_FIX_KEY_RE.test(k)) out.fixes[k] = f;
+  }
+  const tests = ops && Array.isArray(ops.tests) ? ops.tests : [];
+  for (const t of tests) if (t && typeof t === "object" && typeof t.until === "number" && t.until > now) out.tests.push(t);
+  return out;
+}
+__name(opsLive, "opsLive");
+// Read the airport's record, change its ops with `change`, write it back.
+// `change` returns an answer to refuse with, or nothing. A record that does
+// not parse is left as it is (500), never overwritten.
+async function opsChange(env, code, change) {
+  const raw = await env.FIDS_USERS.get(`airport:${code}`);
+  let cfg = {};
+  if (raw) {
+    try { cfg = JSON.parse(raw); } catch (e) { return { refused: { error: "The airport record does not read; nothing was changed" }, status: 500 }; }
+    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return { refused: { error: "The airport record does not read; nothing was changed" }, status: 500 };
+  }
+  const now = Date.now();
+  const ops = opsLive(cfg.ops, now);
+  const out = change(ops, now);
+  if (out && out.refused) return out;
+  ops.at = Math.max(now, (+ops.at || 0) + 1);
+  cfg.ops = ops;
+  // v24230 (review) — the store takes about one write a second to a key; a
+  // write it refuses is said, never lost without a word
+  try { await env.FIDS_USERS.put(`airport:${code}`, JSON.stringify(cfg)); }
+  catch (e) { return { refused: { error: "Not saved: the store is busy, try again in a moment" }, status: 503 }; }
+  return { ops, out };
+}
+__name(opsChange, "opsChange");
+async function opsBody(request) {
+  const raw = await request.text();
+  if (raw.length > OPS_BODY_MAX) return { tooBig: true };
+  try { const b = JSON.parse(raw); return b && typeof b === "object" && !Array.isArray(b) ? { body: b } : { body: null }; }
+  catch (e) { return { body: null }; }
+}
+__name(opsBody, "opsBody");
+function opsMethodRefused(origin, allow) {
+  const res = jsonResponse({ error: "This address takes " + allow + " only" }, 405, origin);
+  res.headers.set("Allow", allow);
+  return res;
+}
+__name(opsMethodRefused, "opsMethodRefused");
+const opsBad = /* @__PURE__ */ __name((what) => ({ refused: { error: what }, status: 400 }), "opsBad");
+
+// The correction of one departure, checked field by field. Every field is
+// optional but the flight and its schedule; an empty one is not corrected.
+function opsFixFrom(body, tz, now) {
+  const flight = opsCode(body.flight);
+  if (!flight || !OPS_FLIGHT_RE.test(flight)) return opsBad("The flight number is not one (two or three letters and its number, like AC1987)");
+  const sched = body.sched;
+  if (typeof sched !== "number" || !isFinite(sched) || sched < now - 24 * 3600e3 || sched > now + 3 * 24 * 3600e3) {
+    return opsBad("The departure's scheduled time is missing or not within a day of now");
+  }
+  const day = feedLocalDay(tz, sched);
+  const fix = { flight, day, sched };
+  const gate = opsCode(body.gate);
+  if (gate === null || (gate && !OPS_GATE_RE.test(gate))) return opsBad("A gate is a short code with a digit, like 4, 15B or C-3, or one letter");
+  if (gate) fix.gate = gate;
+  const aircraft = opsCode(body.aircraft);
+  if (aircraft === null || (aircraft && !OPS_TYPE_RE.test(aircraft))) return opsBad("An aircraft type is a short code, like B38M, DH8D or A321");
+  if (aircraft) fix.aircraft = aircraft;
+  const reg = opsCode(body.reg);
+  if (reg === null || (reg && !OPS_REG_RE.test(reg))) return opsBad("A registration is a short code, like C-FSNQ or N123AB");
+  if (reg) fix.reg = reg;
+  const equip = opsCode(body.equip);
+  if (equip === null || (equip && !OPS_EQUIP_RE.test(equip))) return opsBad("An equipment code is two to four letters or digits, like 7M8");
+  if (equip) fix.equip = equip;
+  const status = body.status === undefined || body.status === null ? "" : body.status;
+  if (status !== "" && OPS_STATUS.indexOf(status) === -1) return opsBad("The status is not one the boards know: " + OPS_STATUS.join(", "));
+  if (status) fix.status = status;
+  const revised = body.revised === undefined || body.revised === null ? "" : body.revised;
+  if (revised !== "") {
+    if (typeof revised !== "string" || !OPS_HHMM_RE.test(revised)) return opsBad("A new time is HH:MM, 24-hour, at the airport");
+    fix.revised = revised;
+    fix.revTs = opsWallTs(tz, day, revised, sched);
+    if (!fix.revTs) return opsBad("A new time is HH:MM, 24-hour, at the airport");
+  }
+  const msg = body.msg === undefined || body.msg === null ? "" : body.msg;
+  if (msg !== "" && OPS_MESSAGES.indexOf(msg) === -1) return opsBad("The message must be one of the ready-made gate messages");
+  if (msg) fix.msg = msg;
+  fix.expires = Math.max(sched, fix.revTs || 0) + OPS_ROW_KEEP_MS;
+  return { fix, key: flight + "_" + day, empty: !(fix.gate || fix.aircraft || fix.reg || fix.equip || fix.status || fix.revised || fix.msg) };
+}
+__name(opsFixFrom, "opsFixFrom");
+
+// A test flight, checked field by field. The destination is a place code:
+// the boards name the place from their own tables, in every language, so no
+// typed word reaches a screen.
+function opsTestFrom(body, tz, now) {
+  const flight = opsCode(body.flight);
+  if (!flight || !OPS_FLIGHT_RE.test(flight)) return opsBad("The flight number is not one (two or three letters and its number, like AC1234)");
+  const airline = opsCode(body.airline);
+  if (!airline || !OPS_AIRLINE_RE.test(airline)) return opsBad("The airline is its two-letter or three-letter code, like AC or JZA");
+  const gate = opsCode(body.gate);
+  if (!gate || !OPS_GATE_RE.test(gate)) return opsBad("A gate is a short code with a digit, like 4, 15B or C-3, or one letter");
+  const dest = opsCode(body.dest);
+  if (!dest || !OPS_PLACE_RE.test(dest)) return opsBad("The destination is its three-letter airport code, like YYZ");
+  const status = body.status === undefined || body.status === null || body.status === "" ? "ontime" : body.status;
+  if (OPS_TEST_STATUS.indexOf(status) === -1) return opsBad("The status is not one the boards know: " + OPS_TEST_STATUS.join(", "));
+  const time = body.time;
+  if (typeof time !== "string" || !OPS_HHMM_RE.test(time)) return opsBad("The time is HH:MM, 24-hour, at the airport");
+  // today at the airport, or tomorrow when that time was more than an hour ago
+  const today = feedLocalDay(tz, now);
+  let sched = opsWallTs(tz, today, time);
+  if (!sched) return opsBad("The time is HH:MM, 24-hour, at the airport");
+  if (sched < now - 3600e3) sched = opsWallTs(tz, feedLocalDay(tz, now, 1), time);
+  const t = { flight, airline, gate, dest, status, time, day: feedLocalDay(tz, sched), sched };
+  const equip = opsCode(body.equip);
+  if (equip === null || (equip && !OPS_EQUIP_RE.test(equip))) return opsBad("An equipment code is two to four letters or digits, like 7M8");
+  if (equip) t.equip = equip;
+  const operator = opsCode(body.operator);
+  if (operator === null || (operator && !OPS_AIRLINE_RE.test(operator))) return opsBad("The operating airline is its two-letter or three-letter code, like QK");
+  if (operator && operator !== airline) t.operator = operator;
+  const mins = body.minutes === undefined || body.minutes === null || body.minutes === "" ? OPS_TEST_MIN_DEFAULT : body.minutes;
+  if (typeof mins !== "number" || !Number.isInteger(mins) || mins < 1 || mins > OPS_TEST_MIN_MAX) {
+    return opsBad("A test flight shows for 1 to 240 minutes (30 unless chosen)");
+  }
+  t.until = now + mins * 60e3;
+  return { test: t };
+}
+__name(opsTestFrom, "opsTestFrom");
+
+async function handleAirportOps(request, env, payload, origin, codeRaw, kind, item) {
+  const code = String(codeRaw || "").toUpperCase();
+  if (!AIRPORT_CODE_RE.test(code)) return jsonResponse({ error: "Not an airport code" }, 400, origin);
+  const method = request.method;
+  // GET /api/airport-ops/{code}: anyone signed in reads them
+  if (!kind) {
+    if (method !== "GET") return opsMethodRefused(origin, "GET");
+    let cfg = null;
+    try { cfg = JSON.parse((await env.FIDS_USERS.get(`airport:${code}`)) || "null"); } catch (e) { cfg = null; }
+    return jsonResponse({ ops: withoutNames(opsLive(cfg && cfg.ops, Date.now())) }, 200, origin);
+  }
+  const allow = kind === "fixes" ? (item ? "DELETE" : "PUT") : (item ? "DELETE" : "POST");
+  if (method !== allow) return opsMethodRefused(origin, allow);
+  if (!canChangeAirport(payload, code)) return airportRefused(origin);
+  let r;
+  if (item) {
+    // remove one, in one tap
+    if (kind === "fixes" ? !OPS_FIX_KEY_RE.test(item) : !OPS_TEST_ID_RE.test(item)) return jsonResponse({ error: "Not one of ours" }, 400, origin);
+    r = await opsChange(env, code, (ops) => {
+      if (kind === "fixes") delete ops.fixes[item];
+      else ops.tests = ops.tests.filter((t) => t.id !== item);
+    });
+  } else {
+    const got = await opsBody(request);
+    if (got.tooBig) return jsonResponse({ error: "Too much at once" }, 413, origin);
+    const body = got.body;
+    if (!body) return jsonResponse({ error: "Body must be JSON" }, 400, origin);
+    const tz = opsTz(code, body.tz);
+    if (!tz) return jsonResponse({ error: "The airport's time zone is needed (its zone in the boards' table)" }, 400, origin);
+    const now = Date.now();
+    const made = kind === "fixes" ? opsFixFrom(body, tz, now) : opsTestFrom(body, tz, now);
+    if (made.refused) return jsonResponse(made.refused, made.status, origin);
+    r = await opsChange(env, code, (ops) => {
+      if (kind === "fixes") {
+        if (made.empty) { delete ops.fixes[made.key]; return { key: made.key, removed: true }; }
+        if (!ops.fixes[made.key] && Object.keys(ops.fixes).length >= OPS_FIXES_MAX) return { refused: { error: "At most " + OPS_FIXES_MAX + " corrections at once" }, status: 409 };
+        ops.fixes[made.key] = { ...made.fix, savedAt: now, updatedBy: payload.sub };
+        return { key: made.key };
+      }
+      if (ops.tests.length >= OPS_TESTS_MAX) return { refused: { error: "At most " + OPS_TESTS_MAX + " test flights at once" }, status: 409 };
+      const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+      ops.tests.push({ id, ...made.test, savedAt: now, updatedBy: payload.sub });
+      return { id };
+    });
+  }
+  if (r.refused) return jsonResponse(r.refused, r.status, origin);
+  return jsonResponse({ success: true, ...(r.out || {}), ops: withoutNames(r.ops) }, 200, origin);
+}
+__name(handleAirportOps, "handleAirportOps");
+
 // ── ONE FONT FOR MANY AIRPORTS (v23985) ───────────────────────────────────
 // Sets the board font for a list of airports in one request. It writes the
 // SAME `font` field the Customize panel's per-airport PUT writes, so boards
@@ -1057,6 +1350,8 @@ async function handleGetBulkFont(env, payload, origin) {
   const airports = {};
   const rows = await _bfEach(names, (name) => _bfReadAirport(env, name.slice("airport:".length)));
   for (const r of rows) {
+    // v24230 (review) — nor is it an airport of the font list
+    if (!r.error && opsOnlyRecord(r.cfg)) continue;
     airports[r.code] = r.error
       ? { error: r.error }
       : { font: _bfFont(r.cfg.font), updatedAt: r.cfg.updatedAt || null };
@@ -15474,6 +15769,11 @@ var fids_proxy_default = {
       const apMatch = path.match(/^\/api\/airport-config\/([A-Za-z0-9]+)$/);
       if (apMatch && request.method === "PUT") return handlePutAirport(request, env, payload, origin, apMatch[1]);
       if (apMatch && request.method === "DELETE") return refuseDeleteAirport(origin);
+      // v24230 — the gate corrections and test flights of an airport
+      // (handleAirportOps: an Admin, or a Manager of that airport, writes;
+      // anyone signed in reads; any other method is 405)
+      const opsMatch = path.match(/^\/api\/airport-ops\/([A-Za-z0-9]+)(?:\/(fixes|tests)(?:\/([A-Za-z0-9_-]+))?)?$/);
+      if (opsMatch) return handleAirportOps(request, env, payload, origin, opsMatch[1], opsMatch[2] || "", opsMatch[3] || "");
       // ── One font for many airports (v23985) — admin only, enforced in each
       // handler; see handlePostBulkFont.
       if (path === "/api/bulk-font" && request.method === "GET") return handleGetBulkFont(env, payload, origin);

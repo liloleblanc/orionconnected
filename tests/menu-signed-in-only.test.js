@@ -362,69 +362,108 @@ test('signed in, the same bar works, and folds the moment the session ends', () 
 
 // ═══ Operations ═════════════════════════════════════════════════════════════
 
-function opsPage(local) {
+// v24230 — gate corrections and test flights are kept by the worker for the
+// airport (PUT /api/airport-ops/{code}/fixes), never in this browser: the
+// page here answers every request itself and records it.
+const OPS_FNS = ['_normAirportCode', '_pageAirport', '_fidsOpsTake', '_fidsOpsOf', 'fidsOpsFixFor', '_fidsOpsRestore', 'fidsOpsApplyFix',
+  'getOverrideForFlight', 'applyOverrideToFlight', '_fidsOpsMay', 'toggleOverridePanel', 'loadOverrideFields', '_fidsOpsNote',
+  '_fidsOpsSend', 'saveOverride', 'clearOverride', 'showAllOverrides', '_fidsOpsAirportTz', '_fidsOpsHm', '_fidsOpsWall', 'openTestFlight'];
+function opsPage(local, answer) {
   const p = page({ local });
   const d = p.dom;
   const panel = d.make('div', 'overridePanel', 'gate-override-panel');
   const modal = d.make('div', 'testFlightModal'); modal.style.display = 'none';
   for (const id of ['govGate', 'govAircraft', 'govReg', 'govEquipCode', 'govStatus', 'govRevisedTime', 'govMessage', 'govFlightTag', 'govStatusMsg', 'tfTime']) d.make('input', id, 'gov-input');
   const ap = d.make('input', 'apSel'); ap.value = 'YQM';
-  Object.assign(p.ctx, { AP: {}, renderDedicatedScreen() {}, updateOverrideBtn() {}, dedicatedRenderKey: '' });
+  const sent = [];
+  Object.assign(p.ctx, {
+    AP: { YQM: { tz: 'America/Moncton' } }, renderDedicatedScreen() {}, updateOverrideBtn() {}, dedicatedRenderKey: '', subScreenVal: '4',
+    FIDS_API_BASE: 'https://worker.invalid', Intl, Promise, encodeURIComponent,
+    fidsLocalDateKey: (ts, tz) => new Date(ts).toLocaleDateString('en-CA', { timeZone: tz || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }),
+    _fidsAirportOpsSync() { return false; }, _fidsOpsRepaint() {},
+    fetch: (url, how) => {
+      sent.push({ url, method: how && how.method, body: how && how.body ? JSON.parse(how.body) : null, auth: how && how.headers && how.headers.Authorization });
+      const r = answer ? answer(url, how) : { status: 200, json: { success: true, ops: { at: 1, fixes: {}, tests: [] } } };
+      return Promise.resolve({ ok: r.status >= 200 && r.status < 300, status: r.status, json: () => Promise.resolve(r.json) });
+    }
+  });
   p.ctx._gateCurrentFlight = { flight: 'AC123' };
-  p.run(['var _GATE_OVERRIDES_KEY = \'fids_gate_overrides\';',
-    ...['_gateOverrideLive', '_gateOverrideFits', '_gateFlightLatestTs', 'getGateOverrides', 'setGateOverrides',
-      'getOverrideForFlight', 'applyOverrideToFlight', 'toggleOverridePanel', 'loadOverrideFields', 'saveOverride', 'openTestFlight']
-      .filter((n) => defines(CORE, n)).map((n) => lift(CORE, n, 'fids-core.js'))].join('\n'));
-  return { p, panel, modal };
+  p.run([line(CORE, /var FIDS_OPS_MATCH_MS = [^;]+;/, 'FIDS_OPS_MATCH_MS'), 'var _fidsOpsCache = Object.create(null);',
+    line(CORE, /var _FIDS_OPS_FIELDS = \[[^\]]*\];/, '_FIDS_OPS_FIELDS'), line(CORE, /var FIDS_OPS_MESSAGES = \[[^\]]*\];/, 'FIDS_OPS_MESSAGES'),
+    ...OPS_FNS.filter((n) => defines(CORE, n)).map((n) => lift(CORE, n, 'fids-core.js'))].join('\n'));
+  return { p, panel, modal, sent };
 }
+const MONCTON_MANAGER = jwtWith({ role: 'operator', airports: ['YQM'] });
+const HALIFAX_MANAGER = jwtWith({ role: 'operator', airports: ['YHZ'] });
+const settle = () => new Promise((r) => setImmediate(r));
 
-test('signed out, Operations does nothing: no override panel, no added flight, nothing saved', () => {
-  const { p, panel, modal } = opsPage({});
+test('signed out, Operations does nothing: no override panel, no added flight, nothing sent', async () => {
+  const { p, panel, modal, sent } = opsPage({});
   p.ctx.toggleOverridePanel();
   assert.equal(panel.classList.contains('open'), false, 'the override panel stays shut');
   p.ctx.openTestFlight();
-  assert.equal(modal.style.display, 'none', 'the add-flight dialog stays shut');
+  assert.equal(modal.style.display, 'none', 'the test-flight form stays shut');
   p.dom.document.getElementById('govStatus').value = 'cancelled';
-  p.dom.document.getElementById('govMessage').value = 'Flight cancelled, see agent';
-  p.ctx.saveOverride();
-  assert.equal(p.ctx.localStorage.getItem('fids_gate_overrides'), null, 'a visitor cannot save an override');
+  p.dom.document.getElementById('govMessage').value = 'flightFull';
+  await p.ctx.saveOverride();
+  assert.equal(sent.length, 0, 'a visitor sends nothing');
+  assert.equal(p.ctx.localStorage.getItem('fids_gate_overrides'), null, 'and nothing is kept in this browser');
 });
 
-test('an override is signed for, and lasts as long as its flight, not to midnight', () => {
+test('a correction is saved for the airport by its Manager, and lasts as long as its flight, not to midnight', async () => {
   // Saved at 23:30 for the 00:20 departure: it is still there at 00:20 and
   // through the morning, and the same number the next night is not touched.
-  const at = (d, h, m) => { const x = new Date(2026, 11, d, h, m, 0, 0); return x.getTime(); };
+  const at = (d, h, m) => Date.UTC(2026, 11, d, h + 4, m);   // Moncton, AST (UTC-4)
   const realNow = Date.now;
   try {
     Date.now = () => at(1, 23, 30);
-    const tok = jwt('operator', 3600);
-    const { p, panel } = opsPage({ fids_token: tok });
+    const { p, panel, sent } = opsPage({ fids_token: MONCTON_MANAGER });
     p.ctx._gateCurrentFlight = { flight: 'AC123', _sortTs: at(2, 0, 20) };
     p.ctx.toggleOverridePanel();
-    assert.equal(panel.classList.contains('open'), true, 'an editor opens the panel');
+    assert.equal(panel.classList.contains('open'), true, 'a Manager of the airport opens the panel');
     p.dom.document.getElementById('govStatus').value = 'delayed';
-    p.ctx.saveOverride();
-    const saved = JSON.parse(p.ctx.localStorage.getItem('fids_gate_overrides')).AC123;
-    assert.equal(saved.status, 'delayed');
-    assert.equal(saved._signedIn, true);
+    p.dom.document.getElementById('govMessage').value = 'flightFull';
+    await p.ctx.saveOverride();
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].url, 'https://worker.invalid/api/airport-ops/YQM/fixes');
+    assert.equal(sent[0].method, 'PUT');
+    assert.match(sent[0].auth, /^Bearer /, 'signed with the session');
+    assert.equal(sent[0].body.flight, 'AC123');
+    assert.equal(sent[0].body.sched, at(2, 0, 20), 'the departure it is for, by its schedule');
+    assert.equal(sent[0].body.status, 'delayed');
+    assert.equal(sent[0].body.msg, 'flightFull', 'a ready-made message, by its id');
+    assert.equal(p.ctx.localStorage.getItem('fids_gate_overrides'), null, 'nothing is kept in this browser');
+    // what the worker keeps (handleAirportOps): its end is 3 hours past the flight
+    const fx = { flight: 'AC123', day: '2026-12-02', sched: at(2, 0, 20), status: 'delayed', msg: 'flightFull', savedAt: at(1, 23, 30), expires: at(2, 3, 20) };
+    p.ctx._fidsOpsTake('YQM', { at: at(1, 23, 30), fixes: { 'AC123_2026-12-02': fx }, tests: [] });
     const tonight = { flight: 'AC123', _sortTs: at(2, 0, 20) };
     const tomorrow = { flight: 'AC123', _sortTs: at(3, 0, 20) };
-    for (const [h, m, d] of [[0, 10, 2], [0, 20, 2], [5, 0, 2]]) {
+    for (const [h, m, d] of [[0, 10, 2], [0, 20, 2], [3, 0, 2]]) {
       Date.now = () => at(d, h, m);
       assert.equal((p.ctx.getOverrideForFlight('AC123', tonight) || {}).status, 'delayed', `it still applies at ${h}:${m} to the flight it was saved for`);
     }
-    Date.now = () => at(2, 5, 0);
+    Date.now = () => at(2, 3, 0);
     assert.equal(p.ctx.getOverrideForFlight('AC123', tomorrow), null, 'never to the same number the next night');
-    Date.now = () => at(2, 12, 21);
-    assert.equal(p.ctx.getOverrideForFlight('AC123', tonight), null, 'gone 12 hours after its flight');
+    Date.now = () => at(2, 3, 21);
+    assert.equal(p.ctx.getOverrideForFlight('AC123', tonight), null, 'gone once its flight has left the board');
   } finally { Date.now = realNow; }
 });
 
-test('an override with no signature or no end (saved before v24200, or by a visitor) applies nowhere', () => {
-  const legacy = JSON.stringify({ AC123: { status: 'cancelled', message: 'Go home', _savedAt: '2026-11-01T10:00:00.000Z' } });
+test('a Manager of another airport opens nothing here and sends nothing', async () => {
+  const { p, panel, modal, sent } = opsPage({ fids_token: HALIFAX_MANAGER });
+  p.ctx.toggleOverridePanel();
+  assert.equal(panel.classList.contains('open'), false);
+  p.ctx.openTestFlight();
+  assert.equal(modal.style.display, 'none');
+  await p.ctx.saveOverride();
+  assert.equal(sent.length, 0);
+});
+
+test('an override kept in this browser before v24230 applies nowhere, its typed message with it', () => {
+  const legacy = JSON.stringify({ AC123: { status: 'cancelled', message: 'Go home', _signedIn: true, _expires: Date.now() + 3600000 } });
   for (const local of [{ fids_gate_overrides: legacy }, { fids_gate_overrides: legacy, fids_token: ADMIN }]) {
     const { p } = opsPage(local);
-    assert.equal(p.ctx.getOverrideForFlight('AC123'), null, local.fids_token ? 'not for staff either' : 'signed out');
+    assert.equal(p.ctx.getOverrideForFlight('AC123', { flight: 'AC123', _sortTs: Date.now() }), null, local.fids_token ? 'not for staff either' : 'signed out');
   }
 });
 
@@ -742,14 +781,15 @@ test('Sign out on a screen opened with #login or #live reloads it once, without 
 });
 
 // F7 — a viewer is read-only
-test('a viewer account changes nothing visitors see: no Operations, no override, no ticker, nothing signed for', () => {
+test('a viewer account changes nothing visitors see: no Operations, no override, no ticker, nothing signed for', async () => {
   const VIEWER = jwt('viewer', 3600);
-  const { p, panel } = opsPage({ fids_token: VIEWER });
+  const { p, panel, sent } = opsPage({ fids_token: VIEWER });
   assert.equal(p.ctx.fidsSignedIn(), true, 'signed in');
   p.ctx.toggleOverridePanel();
   assert.equal(panel.classList.contains('open'), false, 'the override panel stays shut for a viewer');
   p.dom.document.getElementById('govStatus').value = 'cancelled';
-  p.ctx.saveOverride();
+  await p.ctx.saveOverride();
+  assert.equal(sent.length, 0, 'no correction is sent');
   assert.equal(p.ctx.localStorage.getItem('fids_gate_overrides'), null, 'no override is saved');
   assert.equal(p.ctx.fidsDeviceMark('fids_ticker_custom'), false, 'nothing is signed for by a viewer');
   p.ctx.updateTicker = function () {};
