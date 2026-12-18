@@ -91,8 +91,8 @@
       + 'body .ctrl.show{display:flex !important;}'
       + 'body .ap-panel:not(.hidden){display:block !important;}'
       // the legacy ⚙ openers are gone for good — the top hot-zone is
-      // the one way to reveal the bar.
-      + '#menuBadge,#menuTrigger{display:none !important;}'
+      // the one way to reveal the bar. v24236 — and gone from menu.html
+      // too (#menuTrigger, #menuBadge), so there is nothing left to hide.
       // light-board adaptation — on light themes the bar itself goes light
       + 'body.fids-light-board .ctrl{background:rgba(233,238,243,0.97) !important;box-shadow:0 2px 12px rgba(13,36,64,0.18) !important;}'
       + 'body.fids-light-board .mbar-title{color:#16283C;}'
@@ -271,9 +271,10 @@
     var apBtn = document.getElementById('btnAirport');
     if (apBtn) { gDisplay.panel.appendChild(apBtn); }
     move('ctrlBgGroup', gDisplay.panel, 'Background');
-    // Font — mirror the console's canonical list (brand fonts + AC Nord +
-    // custom uploads) instead of the stale legacy #fontSel list; changes
-    // proxy through cuFontChanged() so persistence stays canonical.
+    // Font — mirror the console's canonical list (brand fonts + AC Nord;
+    // v24236: the approved fonts only, no uploads) instead of the stale
+    // legacy #fontSel list; changes proxy through cuFontChanged() so
+    // persistence stays canonical.
     (function () {
       var sec = document.createElement('div'); sec.className = 'mbar-sec'; sec.textContent = 'Font';
       gDisplay.panel.appendChild(sec);
@@ -394,12 +395,8 @@
           g.panel.appendChild(content);
           ctrl.insertBefore(g.root, gOptions.root);
           made[s.tab] = g;
-          // the console tab whose content moved into the bar is hidden there,
-          // so the narrow-screen console never shows an empty tab
-          if (forVisitors) {
-            var tb = document.querySelector('.sm-tab[data-tab="' + s.tab.replace('smTab_', '') + '"]');
-            if (tb) tb.style.display = 'none';
-          }
+          // v24236 — the console has no tab for a section a visitor meets in
+          // the bar (Board, Search): menu.html has no Display or Search tab.
           if (s.gateBtn) g.root.style.display = 'none'; // until the gate says visible
           // The console modules LOAD their data on tab ACTIVATION
           // (smSwitchTab) — which the bar never fired, so Media opened to

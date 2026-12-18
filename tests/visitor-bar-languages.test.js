@@ -190,7 +190,8 @@ test('the guard reads the visitor words: menu.html is a passenger page, its staf
     }
     assert.match(bar, /<div class="live-pill" data-operator>/, f + ': the live pill is staff-only');
   }
-  for (const m of ['id="smTab_customize"', 'id="smTab_airport"', 'id="smTab_media"', 'id="smTab_users"', 'class="sm-header"', 'class="sm-tabs"', 'class="sm-footer"', 'id="menuTrigger"']) {
+  // v24236 — the gear (#menuTrigger) is gone from menu.html (tests/q12-leftovers-and-fonts.test.js)
+  for (const m of ['id="smTab_customize"', 'id="smTab_airport"', 'id="smTab_media"', 'id="smTab_users"', 'class="sm-header"', 'class="sm-tabs"', 'class="sm-footer"', 'class="sm-status"']) {
     const at = MENU_HTML.indexOf(m);
     assert.ok(at > 0, m);
     const tag = MENU_HTML.slice(MENU_HTML.lastIndexOf('<', at), MENU_HTML.indexOf('>', at));
