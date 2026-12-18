@@ -370,6 +370,12 @@ body:not(.sidebar-open) #fidsBoard {
   -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z'/></svg>");
           mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z'/></svg>");
 }
+/* v24250 — the Users link of the rail (People on the settings page) has its
+   own icon; with none it drew a blank square */
+#smUsersMoved::before {
+  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z'/></svg>");
+          mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z'/></svg>");
+}
 .sm-tab[data-tab="media"]::before {
   -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z'/></svg>");
           mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z'/></svg>");
@@ -977,6 +983,23 @@ body:not(.sidebar-open) #fidsBoard {
 /* v24250 — the styles of One font for many airports (.bf-*) are gone with
    the panel: the settings page has it (Look, Font). */
 
+/* v24250 — THE LINES THAT SAY WHERE A PART WENT (.sm-moved, menu.html), and
+   the note under Airline Logo Overrides. They are drawn in two places, like
+   the panel above was: the dropdowns of the desktop menu bar (#1b2230,
+   turned white with navy ink on a light board by menubar.js) and the console
+   at 700 px and under (#overlayMenu, light by day and dark by night). Grey
+   and amber read on the dark dropdown; in the console they take its tokens,
+   or the light console showed grey on white at about 2:1 and amber at under
+   2:1. */
+.sm-moved { color: #9ca3af; }
+.sm-moved a { color: #f0b429; }
+#overlayMenu .sm-moved { color: var(--console-text-3); }
+#overlayMenu .sm-moved a { color: var(--console-accent-tx); }
+/* The airport code under Current Airport (Airport tab) was white in the
+   console too, where the light theme drew it white on white. */
+#acAirportCode { color: #fff; }
+#overlayMenu #acAirportCode { color: var(--console-text); }
+
 /* ─── v24200 — THE MENU IS FOR SIGNED-IN STAFF; A VISITOR MOVES AROUND ─────
    fids-core.js puts html.fids-signed-in on the page while a valid, unexpired
    session token is held (fidsSession). Without it, a visitor may move around
@@ -986,11 +1009,11 @@ body:not(.sidebar-open) #fidsBoard {
    Filters (Board). What a visitor may use carries the one class mbar-visitor
    (menubar.js marks the bar, menu.html the two sections); every other child
    of the bar, of a dropdown, of a section and of its row of buttons is not
-   drawn: Operations, Options, Customize, Airport, Media and Users, the
-   airport button, Background and Font, the airport search, the languages,
-   the view mode, the orientation, Copy Screen URL, the FIDS/GIDS/BIDS pills
-   and the second gate list (each repeats a visitor control), and the status
-   on the right. The visitor bar is for a screen over 700 px wide (its
+   drawn: Operations, Options, Customize, Airport, Media and the Users link,
+   the airport button, the airport search, the languages, the view mode, the
+   orientation, Copy Screen URL, and the status on the right. (v24250: the
+   Background and Font of Display, the FIDS/GIDS/BIDS pills and the second
+   gate list are gone from the menu.) The visitor bar is for a screen over 700 px wide (its
    sections are built at any width, so a window made wider has all of it):
    at 700 px and under, a signed-out page draws no bar and no hot zone, as
    before.

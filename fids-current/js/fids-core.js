@@ -204,6 +204,10 @@ let _airlineOverrideInflight = {};
 // (or last tried). They are read again once this is 5 minutes old, so an
 // override removed in the old menu leaves the gate screens with no reload.
 const _airlineOverrideReadAt = {};
+// v24250 — the set of overrides of each airport the gate last drew with, as
+// text. A read that changes it asks the gate for a fresh paint. Kept apart
+// from the cache, which the old menu empties before it reads again.
+const _airlineOverrideDrawn = {};
 const AIRLINE_OVERRIDE_REREAD_MS = 5 * 60 * 1000;
 
 function _normAirportCode(code) {
@@ -310,7 +314,10 @@ function getAirlineLogoOverride(airportCode, airlineCode) {
 // is; an older one is read again, and handed back meanwhile, so the gate
 // never loses its logo while the answer is on its way. A failed read keeps
 // what the board had and tries again 5 minutes later. The gate screens read
-// the override on each draw (carrierLogoUrl), so the next draw shows it.
+// the override when the gate is built (carrierLogoUrl), and the gate is built
+// again only when its key moves (_lastGateKey), which carries no override. So
+// a read whose set differs from the one drawn asks for a fresh paint
+// (requestGateRebuild: batched, one paint); an unchanged set paints nothing.
 async function loadAirlineOverrides(airportCode) {
   const ap = _normAirportCode(airportCode);
   if (!ap) return {};
@@ -325,7 +332,11 @@ async function loadAirlineOverrides(airportCode) {
       const body = await res.json();
       const overrides = (body && body.overrides && typeof body.overrides === 'object') ? body.overrides : {};
       _airlineOverrideCache[ap] = overrides;
+      const drawnAs = JSON.stringify(overrides);
+      const changed = (_airlineOverrideDrawn[ap] || '{}') !== drawnAs;
+      _airlineOverrideDrawn[ap] = drawnAs;
       try { window.dispatchEvent(new CustomEvent('fids-airline-overrides-ready', { detail: { airport: ap, overrides } })); } catch (e) {}
+      if (changed) { try { if (typeof requestGateRebuild === 'function') requestGateRebuild(); } catch (e) {} }
       return overrides;
     } catch (e) {
       console.warn('[FIDS] airline overrides load failed for ' + ap + ':', e.message);
@@ -387,11 +398,13 @@ async function refreshAirportConfig(code) {
   }
 }
 try {
-  // v24250 — the airline logo overrides are asked too (read again once 5 minutes old)
+  // v24250 — the airline logo overrides are asked too (read again once 5
+  // minutes old), by a gate screen only: no other screen draws them. A screen
+  // switched to gate starts asking at its next check.
   window._fidsCfgPoll = window._fidsCfgPoll || setInterval(function () {
     try {
       var _code = (document.getElementById('apSel') || {}).value || '';
-      if (_code) loadAirlineOverrides(_code);
+      try { if (_code && screenType === 'gate') loadAirlineOverrides(_code); } catch (eO) {}
       if (_code) refreshAirportConfig(_code);
     } catch (e) {}
   }, 10000);

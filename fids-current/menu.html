@@ -67,7 +67,7 @@
            and Gate / Carousel are gone from here: they repeated Display in
            the bar, which everyone has (the screen type, the gate or belt
            box, and Air traffic where an airport has it). -->
-      <div data-operator style="font-size:11px;color:#9ca3af;margin:0 0 12px;line-height:1.4;">Screen type, gate or belt, and Air traffic: <b>Display</b>, in the bar.</div>
+      <div data-operator class="sm-moved" style="font-size:11px;margin:0 0 12px;line-height:1.4;">Screen type, gate or belt, and Air traffic: <b>Display</b>, in the bar.</div>
 
       <!-- v22946 — LANGUAGES. This block was missing entirely: _syncMenu() has
            always looked for menuLang_en .. menuLang_ar and got null every
@@ -248,7 +248,7 @@
       <!-- v24250 — Font for many airports left the Airport tab, and this link
            to it with it: the settings page has it (Look, Font, The same font
            at other airports), for Admins, as the Airport tab was. -->
-      <div style="margin:-6px 0 14px;font-size:11px;line-height:1.5;color:#9ca3af;">One font for many airports at once: the <a href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer" style="color:#f0b429;">settings page</a> (Look, Font), for Admins.</div>
+      <div class="sm-moved" style="margin:-6px 0 14px;font-size:11px;line-height:1.5;">One font for many airports at once: the <a href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer">settings page</a> (Look, Font), for Admins.</div>
 
       <!-- v24226 — Display Mode (Auto / Light / Dark) taken out: it never
            changed a screen (the board turns the same attribute to the
@@ -360,7 +360,7 @@
            (fids_airport_logo_IATA): the airport logo is set once on the
            settings page, for every screen of the airport. -->
       <div class="sm-label" data-sec="look-adv">Logos</div>
-      <div style="font-size:11px;line-height:1.5;color:#9ca3af;margin-bottom:14px;">The airport logo: the <a href="https://settings.orionconnected.com/#airport" target="_blank" rel="noopener noreferrer" style="color:#f0b429;">settings page</a> (Airport, Airport logo), for every screen of the airport.</div>
+      <div class="sm-moved" style="font-size:11px;line-height:1.5;margin-bottom:14px;">The airport logo: the <a href="https://settings.orionconnected.com/#airport" target="_blank" rel="noopener noreferrer">settings page</a> (Airport, Airport logo), for every screen of the airport.</div>
       <!-- v24236 — the airline logo override of this browser is gone (it
            changed the gate banner and watermark of one screen only). The
            airline logos are the installed art; the Airport tab keeps the
@@ -468,33 +468,39 @@
            (Admins here; the settings page also lets a Manager of an airport
            change its name, logo and screens). The worker routes they used
            stay: the settings page uses them. Airline Logo Overrides stay
-           here: the settings page sends staff to them. -->
+           here: the settings page has no counterpart (its general note points
+           to the old staff menu). sm-moved (menu.css) inks these lines for the
+           console theme they sit in, light or dark, and for the bar. -->
       <div class="sm-label" style="margin-top:4px;">Moved to the settings page</div>
-      <div id="acMoved" class="sm-field" style="margin-bottom:14px;font-size:12px;line-height:1.7;color:#9ca3af;">
-        <div><a href="https://settings.orionconnected.com/#airport" target="_blank" rel="noopener noreferrer" style="color:#f0b429;">Airport</a>: the airport name, the airport logo and dry dock.</div>
-        <div><a href="https://settings.orionconnected.com/#screens" target="_blank" rel="noopener noreferrer" style="color:#f0b429;">Screens</a>: every TV, its code and what it shows.</div>
-        <div><a href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer" style="color:#f0b429;">Look, Font</a>: one font for many airports at once.</div>
-        <div><a href="https://settings.orionconnected.com/#people" target="_blank" rel="noopener noreferrer" style="color:#f0b429;">People</a>: who can sign in, and what they may do.</div>
+      <div id="acMoved" class="sm-field sm-moved" style="margin-bottom:14px;font-size:12px;line-height:1.7;">
+        <div><a href="https://settings.orionconnected.com/#airport" target="_blank" rel="noopener noreferrer">Airport</a>: the airport name, the airport logo and dry dock.</div>
+        <div><a href="https://settings.orionconnected.com/#screens" target="_blank" rel="noopener noreferrer">Screens</a>: every TV, its code and what it shows.</div>
+        <div><a href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer">Look, Font</a>: one font for many airports at once.</div>
+        <div><a href="https://settings.orionconnected.com/#people" target="_blank" rel="noopener noreferrer">People</a>: who can sign in, and what they may do.</div>
+        <div>On the settings page, pick the airport at the top first.</div>
       </div>
 
       <div class="sm-label">Current Airport</div>
       <div class="sm-field" style="margin-bottom:14px;">
         <div class="sm-row" style="align-items:center;gap:8px;">
-          <span id="acAirportCode" style="font-size:18px;font-weight:600;letter-spacing:1px;color:#fff;">—</span>
+          <span id="acAirportCode" style="font-size:18px;font-weight:600;letter-spacing:1px;">—</span>
           <span id="acAirportStatus" style="font-size:11px;padding:3px 8px;border-radius:10px;background:#374151;color:#9ca3af;">no config</span>
         </div>
         <!-- v24236 — the console has no Display tab any more: the airport is
              switched with Picker (below) or Display in the menu bar. -->
-        <div style="font-size:11px;color:#9ca3af;margin-top:4px;">Switch airport with Picker, or with Display in the menu bar, to configure a different one.</div>
+        <div class="sm-moved" style="font-size:11px;margin-top:4px;">Switch airport with Picker, or with Display in the menu bar, to configure a different one.</div>
       </div>
 
       <!-- v24250 — gate screens only: the gate banner and the picture behind
-           the gate read an override (carrierLogoUrl in fids-core.js); the
-           departures, arrivals and baggage rows never do. The boards read the
-           overrides again every 5 minutes (loadAirlineOverrides). -->
-      <div class="sm-label">Airline Logo Overrides <span style="color:#9ca3af;font-weight:400;font-size:10px;">(gate screens only)</span></div>
-      <div style="font-size:11px;color:var(--console-text-3);margin-bottom:8px;">
-        Override an airline's logo only at this airport, on its gate screens: the banner and the picture behind the gate.
+           the gate read an override (carrierLogoUrl in fids-core.js) where no
+           art made for the airline comes first (BANNER_LIGHT_LOGO, the
+           wordmarks, WATERMARK_OVERRIDE); the departures, arrivals and
+           baggage rows never do. The gate screens read the overrides again
+           every 5 minutes (loadAirlineOverrides) and paint the gate again
+           when the set changed. -->
+      <div class="sm-label">Airline Logo Overrides <span class="sm-moved" style="font-weight:400;font-size:10px;">(gate screens only)</span></div>
+      <div class="sm-moved" style="font-size:11px;margin-bottom:8px;">
+        Override an airline's logo only at this airport, on its gate screens, where they draw its ordinary logo file: the banner of an airline with no banner art of its own, and the picture behind the gate (Background, Airline). Art made for an airline's banner or background stays.
         The departures, arrivals and baggage rows keep the airline's own logo. Gate screens take a change within 5 minutes.
       </div>
       <div class="sm-row" style="margin-bottom:8px;gap:6px;">
