@@ -3798,7 +3798,8 @@ window.cuRenderTicker = function () {
       // v218.99.18 — verify the worker actually applied the category. Old
       // workers return 200 OK but silently drop unknown fields.
       if (patch.category && saved && saved.category !== patch.category) {
-        _libFlash('Label saved, but category was NOT saved — worker needs redeploy ("wrangler deploy" from ~/fids-proxy).', 'error');
+        // v24252 — said in plain words: staff cannot run a programmer command
+        _libFlash('The name is saved, but the category is not: the server did not take it. Reload this page and try once more. If it still does not save, leave the category as it is and tell the person who looks after the boards.', 'error');
         // still close the modal and refresh so they see the partial state
       } else {
         _libFlash('Saved.', 'success');
@@ -3904,7 +3905,8 @@ window.cuRenderTicker = function () {
       return;
     }
     if (!firstItem || firstItem.category !== target) {
-      _bulkFlash('Worker not updated yet — categories not saved. Run "wrangler deploy" from ~/fids-proxy, hard-refresh, then try again.', 'error');
+      // v24252 — said in plain words: staff cannot run a programmer command
+      _bulkFlash('Nothing was moved: the server did not take the new category. Reload this page and try once more. If it still does not move, tell the person who looks after the boards.', 'error');
       return;
     }
 
@@ -4111,6 +4113,11 @@ window.cuRenderTicker = function () {
     if (titleEl) titleEl.textContent = 'Pick ' + (slot === 'videos' ? 'videos' : 'images') + ' for ' + _currentAirline;
     _renderPicker();
     var modal = _fidsDetachModal(document.getElementById('mlPickerModal'));
+    // v24252 — the library editor borrows this window and puts its own Save
+    // in the footer. Opened for a pick, the window always has Add Selected,
+    // whichever way the editor was left (every close puts it back as well)
+    _pickerAddSelectedFooter(modal);
+    _pickerClearFlash();
     if (modal) modal.style.display = 'flex';
   };
 
@@ -4255,16 +4262,22 @@ window.cuRenderTicker = function () {
     // v24232 — the library editor borrows this window and puts Save in its
     // footer. Closed any way but Save (Cancel, the x, Esc), the next pick
     // opened with Save and no Add Selected. Every close puts it back.
+    _pickerAddSelectedFooter(modal);
+    _pickerClearFlash();
+    _pickerSlot = null;
+    _pickerSelected = {};
+  };
+
+  // The footer of the pick window: Add Selected and Cancel (menu.html has the
+  // same two). The library editor (mediaLibEdit) swaps in Save and Cancel.
+  function _pickerAddSelectedFooter(modal) {
     var footer = modal && modal.querySelector
       && (modal.querySelector('#mlPickerFooter') || modal.querySelector('div[style*="margin-top:12px"]'));
     if (footer) {
       footer.innerHTML = '<button onclick="mediaPickerConfirm()" class="sm-btn sm-btn-primary sm-btn-sm" style="flex:1;">Add Selected</button>'
         + '<button onclick="mediaPickerClose()" class="sm-btn sm-btn-secondary sm-btn-sm">Cancel</button>';
     }
-    _pickerClearFlash();
-    _pickerSlot = null;
-    _pickerSelected = {};
-  };
+  }
 
   function _pickerClearFlash() {
     var el = document.getElementById('mlPickerFlash');
@@ -4313,6 +4326,22 @@ window.FIDS_MEDIA_PICKER = (function() {
 
   var _state = { open: false, onPick: null, options: null };
 
+  // v24252 — what a library item says (its label, a stock search title, its
+  // address) goes into the grid as text, never as markup
+  function _fmpEsc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  // v24252 — only an Admin may add a file to the library (the worker answers
+  // anyone else 403, handleUploadLibraryItem), so only an Admin sees the
+  // upload strip; anyone else is told who can upload
+  function _fmpMayUpload() {
+    try { return typeof _menuIsAdmin === 'function' && _menuIsAdmin() === true; } catch (e) { return false; }
+  }
+  var FMP_ADMIN_ONLY = 'Only an Admin can add a new file to the library. Pick one that is here, or ask an Admin to upload it.';
+
   function _ensureModal() {
     var existing = document.getElementById('fmpModal');
     if (existing) return existing;
@@ -4351,6 +4380,7 @@ window.FIDS_MEDIA_PICKER = (function() {
       +     '</div>'
       +     '<div id="fmpUploadFlash" style="font-size:11px;margin-top:6px;min-height:14px;color:var(--console-text-3);"></div>'
       +   '</div>'
+      +   '<div id="fmpUploadWho" style="display:none;border-top:1px solid var(--console-border);padding:12px 20px;background:var(--console-surface-lo);font-size:12px;line-height:1.5;color:var(--console-text-2);"></div>'
       + '</div>';
     modal.setAttribute('data-mbar-keep', '');   // v24223 — see _fidsDetachModal
     document.body.appendChild(modal);
@@ -4391,9 +4421,19 @@ window.FIDS_MEDIA_PICKER = (function() {
         || ('Pick from ' + (CAT_LABELS[options.category] || 'Library'));
     }
 
-    // Upload strip visibility
+    // Upload strip visibility. v24252 — for an Admin only: the worker takes
+    // a library upload from an Admin alone, so a Manager who chose a file
+    // (a background, say) was always refused. Anyone else reads who can.
     var upStrip = modal.querySelector('#fmpUploadStrip');
-    if (upStrip) upStrip.style.display = (options.allowUpload !== false) ? 'block' : 'none';
+    var upWho = modal.querySelector('#fmpUploadWho');
+    var upAsked = options.allowUpload !== false;
+    var upMay = upAsked && _fmpMayUpload();
+    _state.mayUpload = upMay;
+    if (upStrip) upStrip.style.display = upMay ? 'block' : 'none';
+    if (upWho) {
+      upWho.textContent = FMP_ADMIN_ONLY;
+      upWho.style.display = (upAsked && !upMay) ? 'block' : 'none';
+    }
 
     // v218.99.15 — Upload-destination hint so users know the file goes to the
     // Media Library, not "just this tab"
@@ -4423,7 +4463,7 @@ window.FIDS_MEDIA_PICKER = (function() {
     try {
       lib = await window.FIDS_MEDIA.loadLibrary(true);
     } catch (e) {
-      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:30px;color:var(--console-danger);font-size:13px;">Could not load library: ' + (e.message || e) + '</div>';
+      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:30px;color:var(--console-danger);font-size:13px;">Could not load library: ' + _fmpEsc(e && e.message || e) + '</div>';
       return;
     }
     var items = (lib && Array.isArray(lib.items)) ? lib.items : [];
@@ -4443,27 +4483,31 @@ window.FIDS_MEDIA_PICKER = (function() {
 
     if (!filtered.length) {
       grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:30px;color:var(--console-text-3);font-size:13px;">'
-        + 'No items in this category yet.' + (opts.allowUpload !== false ? '<br><span style="font-size:11px;">Use the upload strip below to add one.</span>' : '')
+        + 'No items in this category yet.' + (_state.mayUpload ? '<br><span style="font-size:11px;">Use the upload strip below to add one.</span>' : (opts.allowUpload !== false ? '<br><span style="font-size:11px;">An Admin can upload one.</span>' : ''))
         + '</div>';
       return;
     }
 
+    // v24252 — every value an item carries is escaped (_fmpEsc): a label with
+    // angle brackets or quotes broke its card. The id goes in data-item-id
+    // alone, and the click reads it back from there.
     grid.innerHTML = filtered.map(function(it) {
       var thumb;
       if (it.type === 'image' && it.url) {
-        thumb = '<img src="' + it.url + '" style="width:100%;height:100px;object-fit:contain;background:var(--console-surface-lo);" alt="">';
+        thumb = '<img src="' + _fmpEsc(it.url) + '" style="width:100%;height:100px;object-fit:contain;background:var(--console-surface-lo);" alt="">';
       } else if (it.source === 'youtube') {
-        thumb = '<div style="width:100%;height:100px;background:#000 url(\'https://img.youtube.com/vi/' + (it.ytId || '') + '/mqdefault.jpg\') center/cover;"></div>';
+        var ytId = /^[A-Za-z0-9_-]+$/.test(String(it.ytId || '')) ? it.ytId : '';
+        thumb = '<div style="width:100%;height:100px;background:#000 url(\'https://img.youtube.com/vi/' + ytId + '/mqdefault.jpg\') center/cover;"></div>';
       } else if (it.url) {
-        thumb = '<video src="' + it.url + '" style="width:100%;height:100px;object-fit:cover;background:#000;" muted></video>';
+        thumb = '<video src="' + _fmpEsc(it.url) + '" style="width:100%;height:100px;object-fit:cover;background:#000;" muted></video>';
       } else {
         thumb = '<div style="width:100%;height:100px;background:var(--console-surface);display:flex;align-items:center;justify-content:center;color:var(--console-text-3);font-size:11px;">no preview</div>';
       }
-      return '<button class="fmp-card" data-item-id="' + it.id + '" onclick="FIDS_MEDIA_PICKER._select(\'' + it.id + '\')" style="'
+      return '<button class="fmp-card" data-item-id="' + _fmpEsc(it.id) + '" onclick="FIDS_MEDIA_PICKER._select(this.getAttribute(\'data-item-id\'))" style="'
         + 'appearance:none;background:var(--console-card,#fff);border:1px solid var(--console-border);border-radius:8px;'
         + 'padding:0;cursor:pointer;overflow:hidden;text-align:left;transition:all .15s ease;display:flex;flex-direction:column;">'
         + thumb
-        + '<div style="padding:8px 10px;font-size:11px;color:var(--console-text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + (it.label || '(unlabeled)') + '</div>'
+        + '<div style="padding:8px 10px;font-size:11px;color:var(--console-text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + _fmpEsc(it.label || '(unlabeled)') + '</div>'
         + '</button>';
     }).join('');
 
@@ -4496,6 +4540,8 @@ window.FIDS_MEDIA_PICKER = (function() {
 
   async function _submitUpload() {
     var opts = _state.options || {};
+    // v24252 — the worker takes a library upload from an Admin only
+    if (!_fmpMayUpload()) return _flashUpload(FMP_ADMIN_ONLY, 'error');
     var fileInput = document.querySelector('#fmpUploadFile');
     var labelInput = document.querySelector('#fmpUploadLabel');
     if (!fileInput || !fileInput.files || !fileInput.files[0]) {
@@ -4521,7 +4567,8 @@ window.FIDS_MEDIA_PICKER = (function() {
       await _refreshGrid();
       // Auto-scroll to the new item if present
       setTimeout(function() {
-        var card = document.querySelector('.fmp-card[data-item-id="' + item.id + '"]');
+        var card = null;
+        try { card = document.querySelector('.fmp-card[data-item-id="' + ((window.CSS && CSS.escape) ? CSS.escape(String(item.id)) : String(item.id)) + '"]'); } catch (e2) {}
         if (card) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       }, 100);
     } catch (e) {
