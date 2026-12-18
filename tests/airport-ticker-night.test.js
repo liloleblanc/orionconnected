@@ -1,7 +1,7 @@
 'use strict';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// v24228 — TWO SETTINGS OF THE WHOLE AIRPORT, CHOSEN ON THE SETTINGS PAGE.
+// v24234 — TWO SETTINGS OF THE WHOLE AIRPORT, CHOSEN ON THE SETTINGS PAGE.
 //
 // 1. MESSAGES ON THE SCROLLING BAR (tickerMessages). An airport ticks none,
 //    one or several ready-made messages; the record keeps their ids, never

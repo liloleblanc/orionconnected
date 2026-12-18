@@ -545,7 +545,7 @@ test('on a signed-out screen the airport look is the look, and browser settings 
   assert.equal(p.ctx.FIDS_CUSTOMIZE.load('YQM'), null, 'signed out: the device copy does not layer over the airport');
   p.ctx.localStorage.setItem('fids_token', ADMIN);
   assert.equal(p.ctx.FIDS_CUSTOMIZE.load('YQM').theme, 'custom', 'signed in: it does');
-  // the gate blocks, saved before v24200 (no signature). v24228: and a ticker
+  // the gate blocks, saved before v24200 (no signature). v24234: and a ticker
   // text typed here is shown nowhere, signed for or not: the messages of the
   // scrolling bar are the airport's, picked on the settings page
   // (tests/airport-ticker-night.test.js)
@@ -627,7 +627,7 @@ test('a 401 saying the token itself is no good ends the session; any other 401 l
   assert.equal(r.shown, 0);
 });
 
-// F2 — the Day and night schedule. v24228: it is the airport record (dayNight,
+// F2 — the Day and night schedule. v24234: it is the airport record (dayNight,
 // chosen on the settings page) on every screen, signed in or out; a schedule
 // a browser holds (the Customize copy, fids_daynight_IATA) switches nothing.
 test('the Day and night schedule is the airport record on every screen, and no browser copy switches one', () => {
@@ -765,13 +765,13 @@ test('a viewer account changes nothing visitors see: no Operations, no override,
   assert.equal(p.ctx.fidsDeviceMark('fids_ticker_custom'), false, 'nothing is signed for by a viewer');
   p.ctx.updateTicker = function () {};
   p.run(UIOPT); p.run(LAYOUT);
-  assert.equal(p.ctx.UIOptions.ticker, undefined, 'no ticker text either (v24228: for anyone; the airport picks its messages)');
+  assert.equal(p.ctx.UIOptions.ticker, undefined, 'no ticker text either (v24234: for anyone; the airport picks its messages)');
   assert.equal(p.ctx.localStorage.getItem('fids_ticker_custom'), null);
   // the menu bar hides Operations from a viewer, and shows it to an operator
   const bar = (tok) => { const q = menuBarPage({ fids_token: tok }); return titleOf(q.dom, 'Operations').parentNode.style.display; };
   assert.equal(bar(VIEWER), 'none');
   assert.equal(bar(OPERATOR), '');
-  // the ticker section of Customize is an editor section (v24228: it shows the
+  // the ticker section of Customize is an editor section (v24234: it shows the
   // messages of the airport and links the settings page; nothing to type)
   const menuHtml = fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8');
   assert.match(menuHtml, /<div class="sm-label" data-sec="display-opts">Ticker Messages/);

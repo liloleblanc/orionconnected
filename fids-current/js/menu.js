@@ -2999,7 +2999,7 @@ function _cuReadForm() {
   // Without this, theme='custom' was saved with no color data, and the next
   // applyAirportConfigToBoard() call fell back to navy/default because no
   // CSS variables were set.
-  // v24228 — no Day & night schedule is read here any more: it is the
+  // v24234 — no Day & night schedule is read here any more: it is the
   // airport's, chosen on the settings page (fids-core.js fidsDayNight), and
   // this panel only shows it (_cuPaintDayNight).
   if (p.theme === 'custom') {
@@ -3139,14 +3139,14 @@ function _cuPaintForm(prefs) {
   // Font picker
   var fontSel = document.getElementById('cuFontSelect');
   if (fontSel) fontSel.value = prefs.font || '';
-  // Day & night: the airport's, shown (v24228)
+  // Day & night: the airport's, shown (v24234)
   try { _cuPaintDayNight(); } catch (e) {}
   // Display mode pill UI
   cuSetDisplayModeUI(prefs.displayMode || 'auto');
 }
 
-// v24228 — THE NIGHT LOOK OF THE AIRPORT, SHOWN HERE AND CHOSEN ON THE
-// SETTINGS PAGE. Until v24228 this panel kept a Day & night schedule in this
+// v24234 — THE NIGHT LOOK OF THE AIRPORT, SHOWN HERE AND CHOSEN ON THE
+// SETTINGS PAGE. Until v24234 this panel kept a Day & night schedule in this
 // browser only (Customize copy, fids_daynight_IATA), so no other screen had it
 // and a TV holding one ignored the colours saved for the airport. The schedule
 // is the airport record now (dayNight, read by fids-core.js fidsDayNight on
@@ -3506,7 +3506,7 @@ function cuApplyAndSave() {
   // has to be told the font is cleared or the boards keep reading the old one.
   if (_cuFontExplicitDefault) { prefs.font = ''; _cuFontExplicitDefault = false; }
   _cuSave(prefs);
-  // v24228 — no Day and night schedule is kept here any more: it is the
+  // v24234 — no Day and night schedule is kept here any more: it is the
   // airport's (the settings page), not this browser's.
   // v23214 — and through to the cloud, so every screen of this airport gets
   // the same look (see _cuCloudPush). v24200 — what this save changed only.
@@ -3605,7 +3605,7 @@ var _CU_VISITOR_LOOK = ['theme', 'customColors', 'font', 'logoPosition', 'hideAi
 function _cuDeviceKeys(code) {
   var c = String(code || '').toUpperCase();
   var keys = [
-    // v24228 — no ticker text: one typed here before is shown nowhere now
+    // v24234 — no ticker text: one typed here before is shown nowhere now
     ['fids_gids_blocks', 'gate blocks'],
     ['fids_local_media', 'middle-screen media'], ['fids_media_base', 'media host'],
     ['fids_media_flat', 'media host layout'], ['fids_gate_bg_mode', 'background mode'],
@@ -3636,7 +3636,7 @@ function _cuVisitorDiff(code) {
       if (v === undefined || v === null || v === '') return;
       if (JSON.stringify(v) !== JSON.stringify(cloud ? cloud[k] : undefined)) out.look.push(k);
     });
-    // (v24228 — a Day and night schedule in the Customize copy is followed
+    // (v24234 — a Day and night schedule in the Customize copy is followed
     // by no screen, signed in or not: the airport has its own.)
   }
   _cuDeviceKeys(c).forEach(function (pair) {
@@ -4642,8 +4642,8 @@ function cuDeleteActivePreset() {
   };
 })();
 
-// ─── TICKER MESSAGES (v24228: the airport record, shown here) ─────────────
-// Until v24228 this panel let staff type one message for the scrolling bar,
+// ─── TICKER MESSAGES (v24234: the airport record, shown here) ─────────────
+// Until v24234 this panel let staff type one message for the scrolling bar,
 // kept in this browser (fids_ticker_custom) in one language. The messages of
 // an airport are picked on the settings page now, from ready-made ones in all
 // nine board languages (tickerMessages in the airport record, fids-core.js

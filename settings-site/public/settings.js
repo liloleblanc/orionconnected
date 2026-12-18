@@ -151,7 +151,7 @@
     { value: false, label: 'Show it' },
     { value: true, label: 'Hide it' }
   ];
-  // v24228 — THE NIGHT LOOK (dayNight in the airport record): one look by
+  // v24234 — THE NIGHT LOOK (dayNight in the airport record): one look by
   // day and one by night, each starting at a time of the airport (fidsDayNight
   // and _fidsDayNightPeriod in fids-core.js). The empty look is the one
   // chosen in Colours. The server takes these values only (DAY_NIGHT_LOOKS,
@@ -169,7 +169,7 @@
   ];
   var CLOCK = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
   var DAY_NIGHT_START = { enabled: false, day: '', night: 'tus-teal-deep', dayStart: '07:00', nightStart: '19:00' };
-  // v24228 — THE READY-MADE MESSAGES FOR THE SCROLLING BAR (tickerMessages in
+  // v24234 — THE READY-MADE MESSAGES FOR THE SCROLLING BAR (tickerMessages in
   // the airport record). Only the ids are saved: the boards have the words of
   // each one in all nine of their languages (the tickerPick entries of
   // board-strings.js) and show them in their own, and the server takes no
@@ -1082,12 +1082,12 @@
     wxIcons: function (cfg) { return pick(WEATHER_ICONS, cfg.wxIcons || ''); },
     floor: function (cfg) { return pick(FLOORS, cfg.floor || ''); },
     rowPalette: function (cfg) { return pick(ROW_COLOURS, cfg.rowPalette || ''); },
-    // v24228 — the ticked messages, in the order of the list above
+    // v24234 — the ticked messages, in the order of the list above
     tickerMessages: function (cfg) {
       var ids = Array.isArray(cfg.tickerMessages) ? cfg.tickerMessages : [];
       return TICKER_MESSAGES.map(function (m) { return m.value; }).filter(function (id) { return ids.indexOf(id) !== -1; });
     },
-    // v24228 — the night look, every part of it, as the server keeps it
+    // v24234 — the night look, every part of it, as the server keeps it
     dayNight: function (cfg) {
       var d = plainObject(cfg.dayNight), has = function (k) { return Object.prototype.hasOwnProperty.call(d, k); };
       return {
@@ -1169,7 +1169,7 @@
         tickerCard()))];
   }
 
-  // v24228 — THE NIGHT LOOK, for every departures and arrivals board of the
+  // v24234 — THE NIGHT LOOK, for every departures and arrivals board of the
   // airport: off, or one look by day and one by night, each from a time of
   // the airport. The boards read the time where the airport is, whatever
   // the clock of the TV says, and switch within a minute of it.
@@ -1213,7 +1213,7 @@
     ], 'card-night');
   }
 
-  // v24228 — THE MESSAGES ON THE SCROLLING BAR: ticked from ready-made ones,
+  // v24234 — THE MESSAGES ON THE SCROLLING BAR: ticked from ready-made ones,
   // never typed. The boards show the ticked ones in their own languages,
   // before the standard lines.
   function tickerCard() {

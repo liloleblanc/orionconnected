@@ -832,7 +832,7 @@ const LOGO_URL_UNSAFE_RE = /["'<>\\`\s]/;
 // What a Manager may send to the settings of an airport, at most (the
 // colour sets of an airport are a few hundred bytes each).
 const AIRPORT_BODY_MAX = 256 * 1024;
-// v24228 — THE READY-MADE MESSAGES OF THE SCROLLING BAR. An airport picks
+// v24234 — THE READY-MADE MESSAGES OF THE SCROLLING BAR. An airport picks
 // none, one or several of these on the settings page, and they are kept in
 // its record by id (tickerMessages), never as words: the boards hold the
 // words of each one in all nine board languages (board-strings.js, the
@@ -855,7 +855,7 @@ function tickerMessagesOf(v) {
   return out;
 }
 __name(tickerMessagesOf, "tickerMessagesOf");
-// v24228 — THE NIGHT LOOK AT A SET TIME, FOR THE WHOLE AIRPORT (dayNight).
+// v24234 — THE NIGHT LOOK AT A SET TIME, FOR THE WHOLE AIRPORT (dayNight).
 // On or off, the look by day and the look by night, and the time each one
 // starts, in the local time of the airport (the boards read the time zone of
 // the airport, never the clock of the TV: _fidsDayNightPeriod in fids-core.js).
@@ -892,7 +892,7 @@ async function handlePutAirport(request, env, payload, origin, code) {
     if (raw.length > AIRPORT_BODY_MAX) return jsonResponse({ error: "Too much at once (at most 256 KB)" }, 413, origin);
     try { body = JSON.parse(raw); } catch (e) { return jsonResponse({ error: "Body must be JSON" }, 400, origin); }
   }
-  // v24228 — the messages of the scrolling bar, by id only, and the night
+  // v24234 — the messages of the scrolling bar, by id only, and the night
   // look: checked before anything is kept, for an Admin and a Manager alike
   if (body && typeof body === "object") {
     if (body.tickerMessages !== undefined) {
@@ -962,11 +962,11 @@ async function handlePutAirport(request, env, payload, origin, code) {
     "floor",          // the bottom of the departures and arrivals: '' nothing chosen (Earth, now) | earth | classic
     "rowPalette",     // the rows of the departures and arrivals: '' nothing chosen (the theme) | airport (the airport logo colours)
     "gateBlocks",     // order + on/off of the gate screen blocks
-    // v24228 — the ready-made messages of the scrolling bar, by id (checked
+    // v24234 — the ready-made messages of the scrolling bar, by id (checked
     // above), in place of the free text slot tickerMessage, which nothing
     // filled or read and which is not kept any more (one stored stays as it is)
     "tickerMessages",
-    "dayNight"        // v24228 — the night look at a set time (checked above); null removes it
+    "dayNight"        // v24234 — the night look at a set time (checked above); null removes it
   ];
   for (const f of fields) { if (body[f] !== undefined) cfg[f] = body[f]; }
   if (cfg.dayNight === null) delete cfg.dayNight;

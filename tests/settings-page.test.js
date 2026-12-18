@@ -1041,7 +1041,7 @@ test('a Manager of Halifax only looks at Moncton, and the server refuses a chang
   assert.ok(!ui.has('change-GATE44'));
 });
 
-// ═══ v24228: THE NIGHT LOOK AND THE MESSAGES ON THE SCROLLING BAR ═════════
+// ═══ v24234: THE NIGHT LOOK AND THE MESSAGES ON THE SCROLLING BAR ═════════
 
 test('Night look: on, the two looks and the two times go as one field, and off keeps the times', async () => {
   const ui = await open();
@@ -1251,7 +1251,7 @@ test('the six sections, Moncton first, and no control for anything that does not
       else assert.ok(n.listeners.change || n.listeners.input, `${s}: #${n.id} has nothing behind it`);
     }
   }
-  // v24228 — the ticked messages (tickerMessages) work; the free text slot
+  // v24234 — the ticked messages (tickerMessages) work; the free text slot
   // (tickerMessage) is still never offered
   assert.doesNotMatch(PAGE.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ''), /coming soon|not available yet|logoPosition|tickerMessage(?!s)|displayMode|airline-override/i);
 });
@@ -1405,7 +1405,7 @@ test('looks, airline column, boards, roles, media kinds and limits are theirs to
   const { lists } = make({});
   const all = (l) => l.map((o) => o.value).sort();
   assert.deepEqual(all(lists.THEMES), Object.keys(listOf(CORE, /_ALLOWED_THEMES\s*=\s*(\{[^}]*\})/, 'the looks')).sort());
-  // v24228 — the looks of the night look: the server's and the boards' own
+  // v24234 — the looks of the night look: the server's and the boards' own
   assert.deepEqual(all(lists.DAY_NIGHT_LOOKS), [...listOf(WORKER, /const DAY_NIGHT_LOOKS = (\[[^\]]*\])/, 'the night looks')].sort());
   assert.deepEqual(all(lists.DAY_NIGHT_LOOKS), [...listOf(CORE, /var FIDS_DN_LOOKS = (\[[^\]]*\])/, 'the night looks of the boards')].sort());
   // and the messages for the scrolling bar: the server's ids, each with its words on the boards

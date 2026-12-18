@@ -305,7 +305,7 @@ img.broken { visibility: hidden; }
 .ticks label > span { display: grid; min-width: 0; }
 .ticks b { font-size: 15px; font-weight: 600; }
 .ticks label > span > span { font-size: 14px; color: var(--ink-2); }
-/* v24228 — the messages for the scrolling bar, one per line (long words),
+/* v24234 — the messages for the scrolling bar, one per line (long words),
    and the two times of the night look */
 .ticks.one { grid-template-columns: 1fr; }
 .ticks label input:disabled, .ticks label input:disabled + span { cursor: default; }

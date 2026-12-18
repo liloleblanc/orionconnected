@@ -840,10 +840,10 @@ function fidsDeviceLook(iata) {
     return (p && typeof p === 'object') ? p : null;
   } catch (e) { return null; }
 }
-// v24228 — THE DAY AND NIGHT SCHEDULE IS THE AIRPORT RECORD (dayNight),
+// v24234 — THE DAY AND NIGHT SCHEDULE IS THE AIRPORT RECORD (dayNight),
 // chosen on the settings page for every board of the airport: on or off, the
 // look by day and the look by night, and the time each one starts, in the
-// local time of the airport (_fidsDayNightPeriod). Until v24228 it was a
+// local time of the airport (_fidsDayNightPeriod). Until v24234 it was a
 // setting of one browser (Customize, Switch theme automatically by time of
 // day, kept in the Customize copy and in fids_daynight_IATA): other screens
 // never had it, and a TV holding one kept switching and hid the colours saved
@@ -42359,7 +42359,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24228';
+var FIDS_BUILD_TAG = 'v24234';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -42952,7 +42952,7 @@ function _fidsHiddenLoadShouldReload(loadedHidden, lastMark, nowMs) {
 // line, and a board showing one airline's flights only (?airline=) says that
 // airline's own published rule in its place (_tickerCloseLine).
 const TICKER_DEADLINE_LINE = 2;
-// v24228 — THE MESSAGES AN AIRPORT PICKED FOR ITS TICKER (tickerMessages in
+// v24234 — THE MESSAGES AN AIRPORT PICKED FOR ITS TICKER (tickerMessages in
 // the airport record). They are chosen on the settings page from ready-made
 // ones and kept by id: the worker refuses any other id, and never keeps words
 // of its own (TICKER_MESSAGE_IDS in fids-proxy.js). Each id names its words in
@@ -42961,7 +42961,7 @@ const TICKER_DEADLINE_LINE = 2;
 // arrivals ticker in the pair of languages of the board, French first in
 // Quebec, and the standard lines follow. The copy of the airport record the
 // worker sent is read (_airportConfigCache), never a copy kept in a browser:
-// since v24228 a message typed into the old menu of one browser
+// since v24234 a message typed into the old menu of one browser
 // (fids_ticker_custom) is shown nowhere. Gate and baggage screens do not show
 // these messages: the belt screen scrolls a bags ticker of its own
 // (bagsTicker), left as it was.
@@ -43008,7 +43008,7 @@ function _tickerHtml(listKey, plane, sep) {
   const b = pair[1] ? BoardStrings.list(listKey, pair[1]) : null;
   const esc = BoardStrings.esc;
   const line = (lg, list, i) => (listKey === 'ticker' && i === TICKER_DEADLINE_LINE && _tickerCloseLine(lg)) || list[i];
-  // v24228 — the lines the airport picked lead, on the main ticker only
+  // v24234 — the lines the airport picked lead, on the main ticker only
   const picks = (listKey === 'ticker' && typeof _fidsTickerPicks === 'function') ? _fidsTickerPicks(_ap) : [];
   const lead = picks.map((id) => {
     const p0 = _tickerPickText(_ap, id, pair[0]);
@@ -43067,7 +43067,7 @@ const FIDS_DAYPLUS_STYLE = (_FIDS_DAYPLUS_FLAT
   + 'border:0.1em solid #ffffff !important;border-radius:999px !important;padding:0.06em 0.22em 0.04em !important;'
   + 'margin-left:0.18em !important;text-shadow:none !important;letter-spacing:0 !important;'
   + 'opacity:1 !important;text-decoration:none !important;box-shadow:none !important;white-space:nowrap !important;';
-// v24228 — the strip keeps its pace with the lines of the airport in front:
+// v24234 — the strip keeps its pace with the lines of the airport in front:
 // fids.css runs the standard lines in FIDS_TICKER_SECONDS, and a strip
 // carrying more lines runs longer by as many. Nothing picked leaves the
 // stylesheet alone.
@@ -51680,7 +51680,7 @@ function applyAirportConfigToBoard(iata) {
     // loader read 'GATE 4 · LOADING' and greeted in French as it faded.
     try { BoardStrings.langsChanged(); } catch (eL) {}
   } catch (e) {}
-  // v24228 — the ticker follows the airport record: the messages picked on
+  // v24234 — the ticker follows the airport record: the messages picked on
   // the settings page, in the languages just resolved, within one refresh
   // of the record (refreshAirportConfig, every 10 seconds)
   try { if (typeof updateTicker === 'function') updateTicker(); } catch (eTk) {}
@@ -51694,7 +51694,7 @@ function applyAirportConfigToBoard(iata) {
   // Day/night scheduling (the settings page, Look, Night look) overrides the single
   // theme when enabled. '' from the schedule = "airport default" → keep the
   // normal resolution chain.
-  // v24228 — the schedule of the airport, as fidsDayNight answers it: the
+  // v24234 — the schedule of the airport, as fidsDayNight answers it: the
   // airport record, the same on every board of the airport, signed in or not.
   try {
     var _dnT = _fidsDayNightTheme(fidsDayNight(iata), iata);
@@ -51724,7 +51724,7 @@ function applyAirportConfigToBoard(iata) {
     // to outrank a URL default the same way a local save does.
     var _urlTheme = new URLSearchParams(location.search).get('theme');
     var _savedThemeChoice = (_userCfg && _userCfg.theme) || (_adminCfg && _adminCfg.theme);
-    // v24228 — and so does the look the night look schedule names for the
+    // v24234 — and so does the look the night look schedule names for the
     // period now (the stream screens pin a theme on the URL, and every board
     // of the airport follows the schedule chosen for it). A period set to the
     // look in Colours (an empty look) names none: the usual order stands, URL
@@ -77340,7 +77340,7 @@ setInterval(function () {
 // the theme lookup so the watchdog can detect boundary crossings even when a
 // period maps to "airport default" (theme '') — the dead zone the theme-only
 // check had.
-// v24228 — the time is always the local time of the airport, from its time
+// v24234 — the time is always the local time of the airport, from its time
 // zone in AP, never the clock of the TV: a screen in another zone (a stream
 // host, a laptop on the road) switches when the airport does, across
 // midnight and the clock changes. An airport whose zone the board does not
