@@ -132,6 +132,8 @@ function memory() {
   };
 }
 const NASTY = '<img src=x onerror=alert(1)>';
+// v24251 — the server keeps a file as what its first bytes say: a real PNG
+const PNG_BYTES = new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
 const COLOURS = { accent: '#010203', hdr: '#040506', hdrText: '#ffd200', bg: '#002b7f', rowOdd: '#0b3c9b', rowEven: '#1a4fb5', text: '#ffffff' };
 
 async function server(password, more) {
@@ -602,9 +604,9 @@ test('Airport: a logo file goes up as it is, and the wrong kind never leaves the
   const ui = await open({ section: 'airport' });
   const pickFile = (f) => { const n = ui.$('logo-file'); n.files = [f]; send(n, 'change'); };
   pickFile(new File(['x'], 'notes.pdf', { type: 'application/pdf' }));
-  await ui.line('logo', /^Not saved: a logo must be a PNG, JPEG, SVG or WebP picture/);
+  await ui.line('logo', /^Not saved: a logo must be a PNG, JPEG, WebP, GIF or SVG picture/);
   assert.equal(ui.api.writes().length, 0);
-  pickFile(new File(['picture'], 'new.png', { type: 'image/png' }));
+  pickFile(new File([PNG_BYTES], 'new.png', { type: 'image/png' }));
   await ui.line('logo', /^Saved/);
   const w = ui.api.writes().pop();
   assert.deepEqual([w.method, w.path], ['POST', '/api/airport-config/YQM/logo']);
@@ -637,7 +639,7 @@ test('Airport: the logo size is sent with the rest of the logo as it is, and a n
   ui.click('logo-pick'); ui.click('logo-0');
   await ui.line('logo', /^Saved/);
   assert.equal(ui.api.writes().pop().body.logo.size, 'medium');
-  const n = ui.$('logo-file'); n.files = [new File(['picture'], 'new.png', { type: 'image/png' })]; send(n, 'change');
+  const n = ui.$('logo-file'); n.files = [new File([PNG_BYTES], 'new.png', { type: 'image/png' })]; send(n, 'change');
   await ui.until(() => ui.api.writes().at(-1).method === 'POST', 'the upload');
   await ui.line('logo', /^Saved/);
   assert.equal(ui.api.kept('airport:YQM').logo.size, 'medium');
@@ -684,7 +686,7 @@ test('the server keeps only a logo size the boards know, and the rest of the log
   assert.equal(await put({ logo: null }), null, 'and the logo still comes off');
   // a new file keeps the size, and only a size the boards know
   const upload = async () => {
-    const r = await api.fetch(addresses.API + '/api/airport-config/YQM/logo', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'image/png' }, body: 'picture' });
+    const r = await api.fetch(addresses.API + '/api/airport-config/YQM/logo', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'image/png' }, body: PNG_BYTES });
     assert.equal(r.status, 200);
     return api.kept('airport:YQM').logo;
   };
@@ -756,7 +758,7 @@ test('Media: rename, upload, a YouTube video and a playlist, and delete', async 
   assert.ok(ui.api.kept('media-library').items.some((i) => i.ytType === 'playlist' && i.ytId === 'PLabcdefghij0123456789'));
 
   ui.click('add-file');
-  const n = ui.$('file'); n.files = [new File(['picture'], 'winter_sale.png', { type: 'image/png' })]; send(n, 'change');
+  const n = ui.$('file'); n.files = [new File([PNG_BYTES], 'winter_sale.png', { type: 'image/png' })]; send(n, 'change');
   ui.click('upload');
   await ui.line('library', /^Added "winter sale"/);
   assert.equal(ui.api.writes().pop().path, '/api/media-library/upload?label=winter%20sale&category=ads');
@@ -1719,7 +1721,7 @@ test('leaving with something typed and not saved asks first: the airport name, a
   // a half-filled panel of Screens, Media and People; an empty one is nothing
   const panels = [
     ['screens', 'add-screen', () => ui.type('screen-name', 'Lobby')],
-    ['media', 'add-file', () => { const n = ui.$('file'); n.files = [new File(['picture'], 'sale.png', { type: 'image/png' })]; send(n, 'change'); }],
+    ['media', 'add-file', () => { const n = ui.$('file'); n.files = [new File([PNG_BYTES], 'sale.png', { type: 'image/png' })]; send(n, 'change'); }],
     ['media', 'add-youtube', () => ui.type('youtube-address', 'https://youtu.be/abcDEF12345')],
     ['media', 'item-film', () => ui.type('item-seconds', '30')],
     ['media', 'item-pic', () => ui.type('item-name', 'Winter sale')],
@@ -1914,7 +1916,7 @@ test('the old logo files of an airport: one a Studio design, the library or an u
   const OLD = ['png', 'gif', 'jpg', 'webp', 'svg'].map((x) => 'airports/yqm/logo.' + x);
   const upload = async () => {
     const t = await api.login('admin');
-    const r = await api.fetch(make({}).addresses.API + '/api/airport-config/YQM/logo', { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'image/png' }, body: 'picture' });
+    const r = await api.fetch(make({}).addresses.API + '/api/airport-config/YQM/logo', { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'image/png' }, body: PNG_BYTES });
     assert.equal(r.status, 200);
     await api.idle();   // cleared after the answer
     return api.kept('media-library').items.find((i) => i.id === api.kept('airport:YQM').logo.library_id).r2Key;
@@ -1971,7 +1973,7 @@ test('a file can be added as each kind of the library: an airline logo and a bac
     pickFile(new File(['v'], 'clip.mp4', { type: 'video/mp4' }));
     ui.click('upload');
     assert.equal(ui.text('line-file'), refused);
-    pickFile(new File(['picture'], 'tail_fin.png', { type: 'image/png' }));
+    pickFile(new File([PNG_BYTES], 'tail_fin.png', { type: 'image/png' }));
     ui.type('file-name', kind);
     ui.click('upload');
     assert.equal(await ui.line('library', new RegExp('^Added "' + kind)), 'Added "' + kind + '" to the library. It can be picked in the old staff menu on a board.');
@@ -1985,6 +1987,65 @@ test('a file can be added as each kind of the library: an airline logo and a bac
     const r = await ui.api.fetch(ui.page.addresses.API + '/api/media-library/upload?label=x&category=background', { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'image/png' }, body: 'picture' });
     assert.equal(r.status, 403, who);
   }
+});
+
+test('uploads: each hint says exactly what the server takes for that kind, the chooser offers only that, and a refusal says why', async () => {
+  // v24251 — the server reads the kind from the file itself (UPLOAD_USES in
+  // workers/fids-proxy.js): pictures for everything, videos for ads only, an
+  // SVG for logos only, and only a plain one
+  const ui = await open({ section: 'media' });
+  const KINDS = [
+    ['ads', 'Pictures: PNG, JPEG, WebP or GIF, 25 MB at most. Videos: MP4 or WebM, 100 MB at most.', 'image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm'],
+    ['airport-logo', 'A PNG, JPEG, WebP, GIF or SVG picture, 25 MB at most. An SVG must be a plain drawing: no script, and no link to another file.', 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml'],
+    ['airline-logo', 'A PNG, JPEG, WebP, GIF or SVG picture, 25 MB at most. An SVG must be a plain drawing: no script, and no link to another file.', 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml'],
+    ['background', 'A PNG, JPEG, WebP or GIF picture, 25 MB at most.', 'image/png,image/jpeg,image/webp,image/gif']
+  ];
+  ui.click('add-file');
+  KINDS.forEach(([kind, words, accept], n) => {
+    ui.choose('file-kind-' + n);
+    assert.equal(ui.text('file-words'), words, kind);
+    assert.equal(ui.$('file').getAttribute('accept'), accept, kind);
+  });
+  // the same lists as the server's
+  for (const [use, kinds] of [['ads', 'png jpg webp gif mp4 webm'], ['background', 'png jpg webp gif'], ['logo', 'png jpg webp gif svg']]) {
+    assert.ok(WORKER.includes('  ' + use + ': { kinds: [' + kinds.split(' ').map((k) => '"' + k + '"').join(', ') + ']'), use);
+  }
+  const pickFile = (f) => { const x = ui.$('file'); x.files = [f]; send(x, 'change'); };
+  // an SVG is no ad, and the page says so before anything is sent
+  ui.choose('file-kind-0');
+  pickFile(new File(['<svg xmlns="http://www.w3.org/2000/svg"/>'], 'badge.svg', { type: 'image/svg+xml' }));
+  ui.click('upload');
+  assert.equal(ui.text('line-file'), 'An SVG picture can only be a logo.');
+  assert.equal(ui.api.writes().length, 0);
+  // a GIF is a picture the server takes, now offered too
+  const GIF = new Uint8Array(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'));
+  pickFile(new File([GIF], 'wave.gif', { type: 'image/gif' }));
+  ui.type('file-name', 'Wave');
+  ui.click('upload');
+  await ui.line('library', /^Added "Wave"/);
+  assert.ok(ui.api.kept('media-library').items.some((i) => i.label === 'Wave' && i.mimeType === 'image/gif'));
+  // a file that only says it is a picture: the server refuses it, and the line says why
+  ui.click('add-file');
+  pickFile(new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 20, 0])], 'vectors.png', { type: 'image/png' }));
+  ui.type('file-name', 'Vectors');
+  ui.click('upload');
+  assert.equal(await ui.line('file', /^Not saved/), 'Not saved: an ad must be a PNG, JPEG, WebP or GIF picture, or an MP4 or WebM video, and this file is a ZIP package.');
+  ui.key('Escape');
+
+  // the logo on the Airport card
+  ui.click('nav-airport'); await ui.until(() => ui.has('logo-file'), 'the Airport card');
+  assert.equal(ui.text('logo-file-words'), 'A PNG, JPEG, WebP, GIF or SVG picture, 5 MB at most. An SVG must be a plain drawing: no script, and no link to another file.');
+  assert.equal(ui.$('logo-file').getAttribute('accept'), 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml');
+  const logo = (f) => { const x = ui.$('logo-file'); x.files = [f]; send(x, 'change'); };
+  logo(new File(['<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'], 'logo.svg', { type: 'image/svg+xml' }));
+  assert.equal(await ui.line('logo', /^Not saved/), 'Not saved: an SVG logo must be a plain drawing, and this one holds an event handler (onload, onclick and the like).');
+  logo(new File(['<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="2" fill="#036"/></svg>'], 'logo.svg', { type: 'image/svg+xml' }));
+  await ui.line('logo', /^Saved/);
+  // and the words for a refusal from the server, as a sentence of their own
+  const { words } = make({});
+  assert.equal(words.notSavedLine(415, 'A logo must be a PNG, JPEG, WebP, GIF or SVG picture, and this file is a video'), 'Not saved: a logo must be a PNG, JPEG, WebP, GIF or SVG picture, and this file is a video.');
+  assert.equal(words.notSavedLine(413, 'A picture can be 25 MB at most'), 'Not saved: the file is too big. A picture can be 25 MB at most');
+  assert.equal(words.notSavedLine(415, ''), 'Not saved: the server refused it.');
 });
 
 // ═══ ESC, BACK, AND OUTSIDE ═══════════════════════════════════════════════
@@ -2134,7 +2195,9 @@ test('looks, airline column, boards, roles, media kinds and limits are theirs to
   const kinds = listOf(WORKER, /ALLOWED_CATEGORIES = (\[[^\]]*\])/, 'the media kinds');
   assert.deepEqual(all(lists.MEDIA_KINDS), [...kinds].sort());
   for (const k of all(lists.UPLOAD_KINDS)) assert.ok(kinds.includes(k), k);
-  assert.ok(WORKER.includes(`isVideo ? ${lists.LIMITS.video} * 1024 * 1024 : ${lists.LIMITS.image} * 1024 * 1024`));
+  // v24251 — the limits as the server reads each upload (takeUpload)
+  assert.ok(WORKER.includes(`{ image: ${lists.LIMITS.image} * UPLOAD_MB, video: ${lists.LIMITS.video} * UPLOAD_MB }`), 'a picture and a video of the library');
+  assert.ok(WORKER.includes(`takeUpload(request, "logo", { image: ${lists.LIMITS.logo} * UPLOAD_MB })`), 'an airport logo');
   assert.ok(WORKER.includes('SCREEN_ID_RE = ' + lists.SCREEN_CODE), 'the code on a TV');
   assert.ok(WORKER.includes(String(lists.GATE) + '.test(gate)'), 'a gate');
 });

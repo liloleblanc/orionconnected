@@ -5740,6 +5740,16 @@ window.FIDS_MEDIA_PICKER = (function() {
     return modal;
   }
 
+  // v24251 — what an upload may be for each kind of the library, as the
+  // worker takes it (UPLOAD_USES in workers/fids-proxy.js, which reads the
+  // kind from the file itself): said in the upload hint, offered by the chooser
+  var FMP_UPLOAD_TYPES = {
+    ads: { accept: 'image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm', words: 'PNG, JPEG, WebP or GIF, 25 MB at most; MP4 or WebM, 100 MB at most' },
+    logo: { accept: 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml', words: 'PNG, JPEG, WebP, GIF or SVG, 25 MB at most; an SVG with no script and no link to another file' },
+    background: { accept: 'image/png,image/jpeg,image/webp,image/gif', words: 'PNG, JPEG, WebP or GIF, 25 MB at most' },
+    video: { accept: 'video/mp4,video/webm', words: 'MP4 or WebM, 100 MB at most' }
+  };
+
   async function open(options) {
     options = options || {};
     _state.options = options;
@@ -5766,10 +5776,14 @@ window.FIDS_MEDIA_PICKER = (function() {
     // v218.99.15 — Upload-destination hint so users know the file goes to the
     // Media Library, not "just this tab"
     var hintEl = modal.querySelector('#fmpUploadHint');
+    var upCat = options.category || 'ads';
+    var upKind = /logo$/.test(upCat) ? 'logo' : upCat === 'background' ? 'background' : options.type === 'video' ? 'video' : options.type === 'image' ? 'background' : 'ads';
     if (hintEl) {
       var catLabel = CAT_LABELS[options.category] || 'the Library';
-      hintEl.textContent = '→ Goes to Media Library under "' + catLabel + '"';
+      hintEl.textContent = '→ Goes to Media Library under "' + catLabel + '" · ' + FMP_UPLOAD_TYPES[upKind].words;
     }
+    var upFile = modal.querySelector('#fmpUploadFile');
+    if (upFile) upFile.setAttribute('accept', FMP_UPLOAD_TYPES[upKind].accept);
 
     // Load library and render
     await _refreshGrid();
