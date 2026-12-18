@@ -1707,6 +1707,8 @@ async function handlePutScreen(request, env, payload, origin, id) {
 
   if (!canChangeAirport(payload, airport)) return airportRefused(origin);
 
+  if (!canChangeAirport(payload, airport)) return airportRefused(origin);
+
   const doc = await _screensDoc(env);
   // A corrupt registry must NOT be replaced by a fresh one holding a single
   // screen — that silently unclaims every other TV in the building.
