@@ -24,11 +24,14 @@
 // wore these colours, so the caption prints neither.
 //
 // THE MARK is the 1986 Canadian Pacific Air Lines mark, supplied as its own
-// drawing (2026-12-18): no free copy of it exists, so nothing is downloaded,
-// traced, typeset or invented. Its shapes and its two colours are as supplied;
-// only its frame is the drawing itself. The card draws it on its light paper;
-// a dark-ground form of the same shapes is kept beside it (white lettering,
-// silver stripes, the red triangle as supplied, nothing behind it).
+// drawing (2026-12-18). No free copy of it exists: the supplied file is the
+// drawing of the non-free upload on the English Wikipedia
+// (File:Canadian_Pacific_Air_Lines.svg) as a collection of logos republishes
+// it, and the note of the card says so. Its shapes and its two colours are as
+// supplied; only its frame is the drawing itself, and nothing is traced,
+// typeset or invented. The card draws it on its light paper; a dark-ground
+// form of the same shapes, the one recolouring, is kept beside it (white
+// lettering, silver stripes, the red triangle as supplied, nothing behind it).
 //
 // THE DECK. The place first asked for, straight before the Canadian 737, is
 // forbidden by the rule that no two cards of one type come side by side (two
@@ -158,8 +161,9 @@ test('the card: a Boeing 737-200 of Canadian Pacific, a poster of its own propor
 });
 
 test('the mark: the 1986 Canadian Pacific mark, supplied as its own drawing, is on disk', () => {
-  // No free copy of the 1986 mark exists (the note of the card says where it was looked for), so it
-  // is supplied art. The check of the set in tests/heritage-card.test.js (every mark in the set is on
+  // No free copy of the 1986 mark exists (the note of the card says where it was looked for, and that
+  // the supplied file is the drawing of the non-free English Wikipedia upload as a collection of logos
+  // republishes it), so it is supplied art. The check of the set in tests/heritage-card.test.js (every mark in the set is on
   // disk) and tests/static-references.test.js (every literal local path resolves) hold it too.
   const file = onDisk(MARK);
   assert.ok(fs.existsSync(file), MARK + ' is on disk: the 1986 Canadian Pacific mark, supplied as its own drawing');
@@ -207,6 +211,15 @@ test('the mark on a dark ground: the same shapes, white lettering, silver stripe
   // the navy shapes drawn twice through two windows: the lettering white, the fin mark silver
   const uses = [...svg.matchAll(/<use\b[^>]*>/g)].map((m) => m[0]);
   assert.equal(uses.length, 2, 'the navy shapes, drawn as lettering and as fin mark');
+  // older WebKit and Chromium kiosk browsers read only xlink:href on a use: without it they would draw
+  // the red triangle alone, so each use names the shapes both ways, and the name space is declared
+  assert.match(/^<svg\b[^>]*>/.exec(svg)[0], /\sxmlns:xlink="http:\/\/www\.w3\.org\/1999\/xlink"/, 'the xlink name space is declared');
+  for (const u of uses) {
+    const plain = /\shref="([^"]*)"/.exec(u), old = /\sxlink:href="([^"]*)"/.exec(u);
+    assert.ok(plain && old, 'each use carries href and xlink:href: ' + u);
+    assert.equal(old[1], plain[1], 'both name the same shapes');
+    assert.ok(new RegExp('<g id="' + plain[1].slice(1) + '">').test(svg), 'the shapes it names are in the file');
+  }
   const fillOf = (t) => /\bfill="([^"]*)"/.exec(t)[1].toUpperCase();
   const clipOf = (t) => /clip-path="url\(#([^)]+)\)"/.exec(t)[1];
   const words = uses.find((u) => fillOf(u) === '#FFFFFF');
@@ -254,7 +267,11 @@ test('the note keeps to the checked facts, and says why the caption prints no re
   assert.match(note, /THE MARK is the 1986 mark of Canadian Pacific Air Lines, supplied as its own drawing on 2026-12-18 \(taken from a collection of logos\) and filed at \/logos\/past\/canadian-pacific\/canadian-pacific-1986\.svg/, 'the mark, supplied');
   assert.match(note, /Its shapes and its two colours are as supplied, and it carried no metadata\. Only its frame changed/, 'as supplied, but for its frame');
   assert.match(note, /No free copy of the mark exists/, 'and why it had to be supplied');
-  assert.match(note, /So nothing is downloaded, traced, typeset, recoloured or invented for it here/, 'and what is not done');
+  assert.match(note, /The supplied file is the drawing of the non-free upload on the English Wikipedia \(File:Canadian_Pacific_Air_Lines\.svg/, 'where the supplied drawing comes from');
+  assert.match(note, /Nothing is traced, typeset or invented for it here; the dark form below is the one recolouring/, 'what is done here');
+  // the note once said nothing was downloaded or recoloured for the mark, while the file is the
+  // Wikipedia drawing and the dark form recolours it: that sentence must not come back
+  assert.doesNotMatch(note, /nothing is downloaded|downloaded, traced|recoloured or invented/i, 'no claim that nothing was downloaded or recoloured');
   assert.match(note, /It is drawn on the paper of the card, a light ground, as every past mark is: its navy lettering would vanish on a dark one/, 'its ground');
   assert.match(note, /canadian-pacific-1986-dark\.svg: the lettering white, the stripes silver as on the navy fin of the aeroplane, the triangle red as supplied, and nothing behind them\. Nothing draws that one today/, 'and the dark-ground form');
   // the picture
