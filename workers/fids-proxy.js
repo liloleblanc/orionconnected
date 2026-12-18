@@ -941,9 +941,14 @@ async function handlePutAirport(request, env, payload, origin, code) {
       delete body.logo.r2Key;
     }
   }
-  if (!admin && body && typeof body === "object") {
-    // fonts from other addresses: an Admin only
-    delete body.customFonts;
+  // v24236 — ONLY THE APPROVED FONTS. A font is one of the keys the boards
+  // draw (BULK_FONT_KEYS, the picker of the menu and of the settings page),
+  // or none ("" or null, the board default). Anything else is refused and
+  // nothing is written: an uploaded font lived in one browser, so no other
+  // screen could draw it. The fonts uploaded to an airport (customFonts) are
+  // no longer taken from anyone: nothing offers or reads them.
+  if (body && typeof body === "object" && body.font !== undefined && body.font !== null && body.font !== "" && !(typeof body.font === "string" && BULK_FONT_KEYS.has(body.font))) {
+    return jsonResponse({ error: "Unknown font: only the approved fonts may be chosen", font: String(body.font).slice(0, 80) }, 400, origin);
   }
   // v23174 additions — the rest of the customise surface. This list matches
   // the worker deployed by hand on 2026-08-18 (read back from the dashboard);
@@ -961,8 +966,7 @@ async function handlePutAirport(request, env, payload, origin, code) {
                       // rather than replacing, so a device holding presets the
                       // cloud has not seen yet contributes them instead of
                       // losing them.
-    "font",
-    "customFonts",
+    "font",           // v24236 — an approved key only (checked above)
     "langs",
     "logoPosition",
     "logoSize",
@@ -970,7 +974,8 @@ async function handlePutAirport(request, env, payload, origin, code) {
     "wxIcons",        // v24035 — weather icons: '' nothing chosen (Day & night) | classic | daynight | colour | solid
     "floor",          // the bottom of the departures and arrivals: '' nothing chosen (Earth, now) | earth | classic
     "rowPalette",     // the rows of the departures and arrivals: '' nothing chosen (the theme) | airport (the airport logo colours)
-    "gateBlocks",     // order + on/off of the gate screen blocks
+    // v24236 — gateBlocks is no longer taken: nothing sends it and no board
+    // reads it (each gate screen keeps its own blocks, gids-layout.js)
     // v24234 — the ready-made messages of the scrolling bar, by id (checked
     // above), in place of the free text slot tickerMessage, which nothing
     // filled or read and which is not kept any more (one stored stays as it is)
