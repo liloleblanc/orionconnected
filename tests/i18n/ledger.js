@@ -60,7 +60,7 @@ function compare(findings, entries, idOf) {
 // Where a passenger sees it, so the open items read by screen.
 function surfaceOf(e) {
   const f = e.file, fn = e.fn || '';
-  if (/studio|template-renderer/.test(f)) return 'Studio player';
+  if (/studio/.test(f)) return 'Studio player';
   if (/app\.html/.test(f)) return 'Companion app';
   if (/heritage-board|heritage-index|heritage\.html/.test(f)) return 'Archive pages';
   if (/index\.html/.test(f)) return 'Opening page';

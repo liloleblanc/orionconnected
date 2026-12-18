@@ -5202,13 +5202,9 @@ html body:is([data-gate-airline="AC"],[data-gate-airline="ACA"],[data-gate-airli
   position: absolute !important;
   z-index: 3 !important;
 }
-#gateAdCarousel .ad-tech-frame,
-#fidsMediaFrame .ad-tech-frame {
+#gateAdCarousel .ad-tech-frame {
   z-index: 1 !important;
   pointer-events: none !important;
-}
-#fidsMediaFrame {
-  z-index: 5 !important;
 }
 
 

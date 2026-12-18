@@ -8,6 +8,10 @@
   const SCHEMA_VERSION = 1;
   const STORAGE_KEY = 'orion_studio_documents:v1';
   const DRAFT_KEY = 'orion_studio_active_draft:v1';
+  // the Studio's other keys in this browser, by airport (studio.js)
+  const PUBLISHED_KEY = 'orion_studio_published:v1';
+  const SYNCED_KEY = 'orion_studio_synced:v1';
+  const OFFERED_KEY = 'orion_studio_offered:v1';
 
   const DEFAULT_AIRPORT = Object.freeze({
     id: 'yqm',
@@ -221,10 +225,71 @@
     };
   }
 
-  function airportStorageKey(baseKey, airport) {
+  function airportStorageCode(airport) {
     const raw = airport && (airport.id || airport.iata) || DEFAULT_AIRPORT.id;
-    const code = String(raw).toLowerCase().replace(/[^a-z0-9_-]/g, '') || DEFAULT_AIRPORT.id;
-    return baseKey + ':' + code;
+    return String(raw).toLowerCase().replace(/[^a-z0-9_-]/g, '') || DEFAULT_AIRPORT.id;
+  }
+
+  function airportStorageKey(baseKey, airport) {
+    return baseKey + ':' + airportStorageCode(airport);
+  }
+
+  // v24238 — what an older Studio kept in this browser under a site of ours
+  // (studio-airports.js strandedLabel: "fids" at fids.orionconnected.com)
+  // moves, once, to the airport the Studio opens for, so no design is left
+  // where nothing shows it. Its designs and published copies join the
+  // airport's (one the airport already holds stays as it is), each marked
+  // with the airport; its draft becomes the airport's when the airport has
+  // none. The old keys then go, with the marks of what was sent to the
+  // server or offered under that label: the airport offers the designs to be
+  // saved for it, as any design made only in this browser. When the browser
+  // refuses a write, nothing is removed, for another time. Returns how many
+  // designs moved.
+  function adoptStrandedDesigns(storage, fromCode, airport) {
+    const from = String(fromCode || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    if (!storage || !from || !airport) return 0;
+    const to = airportStorageCode(airport);
+    if (to === from) return 0;
+    const oldKey = function (base) { return base + ':' + from; };
+    const newKey = function (base) { return base + ':' + to; };
+    const read = function (key) {
+      try { const value = JSON.parse(storage.getItem(key) || 'null'); return value && typeof value === 'object' && !Array.isArray(value) ? value : null; }
+      catch (error) { return null; }
+    };
+    const stamp = function (doc) {
+      if (!doc || typeof doc !== 'object') return doc;
+      return Object.assign({}, doc, { airport: Object.assign({}, airport), deployment: Object.assign({}, doc.deployment, { host: airport.siteHost }) });
+    };
+    const docs = read(oldKey(STORAGE_KEY));
+    const published = read(oldKey(PUBLISHED_KEY));
+    const draft = read(oldKey(DRAFT_KEY));
+    if (!docs && !published && !draft) return 0;
+    let moved = 0;
+    try {
+      const keptDocs = read(newKey(STORAGE_KEY)) || {};
+      const add = function (id, doc) {
+        if (!id || id === '__proto__' || Object.prototype.hasOwnProperty.call(keptDocs, id) || !doc || typeof doc !== 'object') return;
+        keptDocs[id] = stamp(doc);
+        moved += 1;
+      };
+      Object.keys(docs || {}).forEach(function (id) { add(id, docs[id]); });
+      if (draft) add(draft.id, draft);
+      if (moved) storage.setItem(newKey(STORAGE_KEY), JSON.stringify(keptDocs));
+      if (published) {
+        const keptPublished = read(newKey(PUBLISHED_KEY)) || {};
+        Object.keys(published).forEach(function (id) {
+          const entry = published[id];
+          if (id === '__proto__' || Object.prototype.hasOwnProperty.call(keptPublished, id) || !entry || typeof entry !== 'object') return;
+          keptPublished[id] = Object.assign({}, entry, { document: stamp(entry.document) });
+        });
+        storage.setItem(newKey(PUBLISHED_KEY), JSON.stringify(keptPublished));
+      }
+      if (draft && !storage.getItem(newKey(DRAFT_KEY))) storage.setItem(newKey(DRAFT_KEY), JSON.stringify(stamp(draft)));
+    } catch (error) { return 0; }
+    [STORAGE_KEY, DRAFT_KEY, PUBLISHED_KEY, SYNCED_KEY, OFFERED_KEY].forEach(function (base) {
+      try { storage.removeItem(oldKey(base)); } catch (error) {}
+    });
+    return moved;
   }
 
   function newDocument(options) {
@@ -314,6 +379,9 @@
     SCHEMA_VERSION,
     STORAGE_KEY,
     DRAFT_KEY,
+    PUBLISHED_KEY,
+    SYNCED_KEY,
+    OFFERED_KEY,
     DEFAULT_AIRPORT,
     DISPLAY_FAMILIES,
     LANGUAGES,
@@ -328,6 +396,7 @@
     normalizeModule,
     normalizeScene,
     airportStorageKey,
+    adoptStrandedDesigns,
     newDocument,
     normalizeDocument,
     validateDocument

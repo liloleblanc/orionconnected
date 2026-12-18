@@ -82,10 +82,9 @@ test('the font tables offer only served families', () => {
     assert.doesNotMatch(core, key, `fids-core.js still offers '${k}'`);
     assert.doesNotMatch(menu, key, `menu.js still offers '${k}'`);
   }
-  const designer = rd('fids-current/js/designer.js');
-  const list = designer.slice(designer.indexOf('const FONT_FAMILIES = ['), designer.indexOf('];', designer.indexOf('const FONT_FAMILIES = [')));
-  const offered = [...list.matchAll(/v: '([^']+)'/g)].map((m) => m[1]);
-  assert.deepEqual(offered, ['Bricolage Grotesque', 'AC Nord Display', 'AC Nord Text', 'Cabinet Grotesk', 'Possibility', 'system']);
+  // the Template Designer offered a font per element from the same list; it
+  // is retired since v24238 (the Studio draws in the boards' own fonts)
+  assert.equal(fs.existsSync(path.join(__dirname, '..', 'fids-current', 'js', 'designer.js')), false);
 });
 
 test('a family a device remembers from an older picker draws the board default, not the system face', () => {
