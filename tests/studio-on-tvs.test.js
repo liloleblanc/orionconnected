@@ -116,9 +116,9 @@ const SCREENS = {
   HFX222: { name: 'Gate 2', airport: 'YHZ', board: 'gids', gate: '2' }
 };
 
-async function world() {
+async function world(makeKv) {
   const mod = await import(WORKER_PATH);
-  const kv = fakeKv();
+  const kv = (makeKv || fakeKv)();
   const env = { FIDS_USERS: kv, JWT_SECRET: crypto.randomBytes(24).toString('hex') };
   for (const [n, [role, airports]] of Object.entries(PEOPLE)) kv.m.set('user:' + n, JSON.stringify(account(role, airports)));
   kv.m.set('screens', JSON.stringify({ v: 1, screens: SCREENS }));
@@ -495,15 +495,17 @@ test('a paired TV on its board goes to the Studio player for its design, and sta
   vm.runInContext(lift(CORE, '_fidsScreenBoardPage') + lift(CORE, '_fidsScreenDrift') + '\nvar FIDS_SCREEN_DESIGN_OFF_MS = 600000;\nthis.drift = _fidsScreenDrift;', box);
   const line = { claimed: true, airport: 'YQM', board: 'gids', gate: '4', belt: '' };
   assert.equal(box.drift(line, 'GATE44'), '', 'no design: its board, as before');
-  assert.equal(box.drift({ ...line, design: 'gate-look' }, 'GATE44'), '/studio/player.html?ap=YQM&screen=GATE44&design=gate-look');
+  // the board and its gate ride along, for the player to fall back to when it can read nothing
+  assert.equal(box.drift({ ...line, design: 'gate-look' }, 'GATE44'), '/studio/player.html?ap=YQM&screen=GATE44&design=gate-look&board=gids&gate=4');
+  assert.equal(box.drift({ claimed: true, airport: 'YQM', board: 'bids', gate: '', belt: '2', design: 'bag-look' }, 'GATE44'), '/studio/player.html?ap=YQM&screen=GATE44&design=bag-look&board=bids&belt=2');
   assert.equal(box.drift({ ...line, design: '<x>' }, 'GATE44'), '', 'not a design id: its board');
   // the player left a note: the same design on the same TV, a moment ago
   box.localStorage.setItem('oc_screen_design_off', JSON.stringify({ id: 'GATE44', design: 'gate-look', at: now - 60000 }));
   assert.equal(box.drift({ ...line, design: 'gate-look' }, 'GATE44'), '', 'it stays on its board');
   assert.equal(box.drift({ ...line, design: 'gate-look', gate: '5' }, 'GATE44'), '/gids.html?ap=YQM&screen=GATE44&gate=5', 'and still follows its line');
-  assert.equal(box.drift({ ...line, design: 'new-look' }, 'GATE44'), '/studio/player.html?ap=YQM&screen=GATE44&design=new-look', 'another design is tried at once');
+  assert.equal(box.drift({ ...line, design: 'new-look' }, 'GATE44'), '/studio/player.html?ap=YQM&screen=GATE44&design=new-look&board=gids&gate=4', 'another design is tried at once');
   box.localStorage.setItem('oc_screen_design_off', JSON.stringify({ id: 'GATE44', design: 'gate-look', at: now - 11 * 60000 }));
-  assert.equal(box.drift({ ...line, design: 'gate-look' }, 'GATE44'), '/studio/player.html?ap=YQM&screen=GATE44&design=gate-look', 'ten minutes on, it tries again');
+  assert.equal(box.drift({ ...line, design: 'gate-look' }, 'GATE44'), '/studio/player.html?ap=YQM&screen=GATE44&design=gate-look&board=gids&gate=4', 'ten minutes on, it tries again');
   assert.match(CORE, /var FIDS_SCREEN_DESIGN_OFF_MS = 600000;/);
   // the follow that runs this every 30 seconds keeps the TV's own choices before it leaves
   assert.match(lift(CORE, '_fidsScreenFollow'), /if \(to\) \{[^}]*_fidsScreenChoicesKeep\(doc\);\s*window\.location\.replace\(to\);/);
@@ -511,16 +513,16 @@ test('a paired TV on its board goes to the Studio player for its design, and sta
   const pair = { ID: 'GATE44', localStorage: mem(), JSON, Date, Number };
   vm.createContext(pair);
   vm.runInContext(lift(SCREEN_PAGE, 'boardUrl') + '\nthis.url = boardUrl;', pair);
-  assert.equal(pair.url({ ...line, design: 'gate-look' }), '/studio/player.html?ap=YQM&screen=GATE44&design=gate-look');
+  assert.equal(pair.url({ ...line, design: 'gate-look' }), '/studio/player.html?ap=YQM&screen=GATE44&design=gate-look&board=gids&gate=4');
   assert.equal(pair.url(line), '/gids.html?ap=YQM&screen=GATE44&gate=4');
   pair.localStorage.setItem('oc_screen_design_off', JSON.stringify({ id: 'GATE44', design: 'gate-look', at: Date.now() }));
   assert.equal(pair.url({ ...line, design: 'gate-look' }), '/gids.html?ap=YQM&screen=GATE44&gate=4');
-  assert.match(lift(ROTATE, 'checkHome'), /if \(typeof doc\.design === 'string' && \/\^\[A-Za-z0-9_-\]\{3,64\}\$\/\.test\(doc\.design\)\) \{\s*u = '\/studio\/player\.html\?ap=' \+ encodeURIComponent\(ap\) \+ '&screen=' \+ encodeURIComponent\(_homeScreen\) \+ '&design=' \+ encodeURIComponent\(doc\.design\);/);
+  assert.match(lift(ROTATE, 'checkHome'), /if \(typeof doc\.design === 'string' && \/\^\[A-Za-z0-9_-\]\{3,64\}\$\/\.test\(doc\.design\)\) \{\s*u = '\/studio\/player\.html\?ap=' \+ encodeURIComponent\(ap\) \+ '&screen=' \+ encodeURIComponent\(_homeScreen\) \+ '&design=' \+ encodeURIComponent\(doc\.design\) \+ '&board=' \+ encodeURIComponent\(doc\.board\);\s*if \(doc\.gate\) u \+= '&gate=' \+ encodeURIComponent\(doc\.gate\);\s*if \(doc\.belt && doc\.board === 'bids'\) u \+= '&belt=' \+ encodeURIComponent\(doc\.belt\);/);
 });
 
 // The Studio player as a TV runs it: its page's scripts in a window of
 // their own, the server's answers handed in, the timers run by hand.
-const PLAYER_FILES = ['board-strings.js', 'studio-airports.js', 'studio-data.js', 'studio-schema.js', 'shared-names.js', 'studio-render.js', 'studio-player.js'];
+const PLAYER_FILES = ['board-strings.js', 'studio-airports.js', 'studio-data.js', 'studio-schema.js', 'shared-names.js', 'airport-coords.js', 'studio-render.js', 'studio-player.js'];
 async function playerTv(search, answer, opts) {
   const o = opts || {};
   const went = [], asked = [], timers = [];
@@ -563,11 +565,14 @@ async function publishedWorld() {
   await saveAndPublish(w, 'admin', design('hall-look', 'fids', nine('Hall')));
   return w;
 }
-// the server, answering the TV (a line that can be changed by hand)
+// the server, answering the TV (a line that can be changed by hand), and
+// the site's weather (MET Norway through /wxcurrent, as the boards ask it)
+const WX = (t, code) => ({ status: 200, body: { current: { temperature_2m: t, weather_code: code }, hourly: {} } });
 function server(w, lines) {
   return async (u) => {
-    assert.ok(u.startsWith(API + '/api/screens/') || u.startsWith(API + '/api/studio/live/') || u === API + '/api/dry-dock',
-      'a TV asks only for its line, its design and the dock (never a paid route): ' + u);
+    assert.ok(u.startsWith(API + '/api/screens/') || u.startsWith(API + '/api/studio/live/') || u === API + '/api/dry-dock' || u.startsWith('/wxcurrent?location='),
+      'a TV asks only for its line, its design, the dock and the weather of the boards (never a paid route): ' + u);
+    if (u.startsWith('/wxcurrent?location=')) return (lines.wx && lines.wx(u)) || WX(-3.4, 71);
     if (u.startsWith(API + '/api/screens/')) { const id = u.slice((API + '/api/screens/').length); return { status: 200, body: lines[id] || { claimed: false, id } }; }
     if (u === API + '/api/dry-dock') return { status: 200, body: lines.dock || { docked: [], auto: [] } };
     const r = await w.call('GET', u.slice(API.length));
@@ -576,6 +581,8 @@ function server(w, lines) {
 }
 // the player asks synchronously-looking questions of a server that answers
 // asynchronously: the answers are read ahead (prime) and handed over as asked
+// a feed time, so many minutes from now ('2026-12-17 14:40Z')
+const inMinutes = (m) => new Date(Date.now() + m * 60000).toISOString().replace('T', ' ').slice(0, 16) + 'Z';
 const answerFrom = (fn) => { const cache = new Map(); return Object.assign((u) => cache.get(u), { prime: async (us) => { for (const u of us) cache.set(u, await fn(u)); } }); };
 
 test('a paired TV plays its published design, in its own languages, with the live rows of its gate; cleared, it goes back to its board', async () => {
@@ -585,7 +592,7 @@ test('a paired TV plays its published design, in its own languages, with the liv
   await answer.prime([API + '/api/screens/GATE44', API + '/api/studio/live/YQM/gate-look', API + '/api/dry-dock']);
   // the rows as the router of the boards hands them over
   const row = (number, iata, name, city, code, gate) => ({ number, status: 'Expected', airline: { iata, name },
-    departure: { gate, airline: { iata, name }, scheduledTime: { local: '2026-12-17 10:40-04:00' } }, arrival: { airport: { name: city, iata: code } } });
+    departure: { gate, airline: { iata, name }, scheduledTime: { utc: inMinutes(40) } }, arrival: { airport: { name: city, iata: code } } });
   const rows = { departures: [row('AC 8821', 'AC', 'Air Canada', 'Toronto', 'YYZ', '4'), row('WS 3355', 'WS', 'WestJet', 'Calgary', 'YYC', '2')], arrivals: [] };
   const tv = await playerTv('?ap=YQM&screen=GATE44&design=gate-look', answer, { rows });
   assert.deepEqual(tv.went, [], 'it stays and plays');
@@ -598,6 +605,9 @@ test('a paired TV plays its published design, in its own languages, with the liv
   assert.equal(tv.nodes.playerSetup.hidden, true);
   assert.match(frame.innerHTML, /AC ?8821|8821/, 'the flight of its gate');
   assert.doesNotMatch(frame.innerHTML, /3355/, 'not a flight of another gate');
+  // its status in the language on screen, never the feed's English
+  assert.match(frame.innerHTML, /Attendu/);
+  assert.doesNotMatch(frame.innerHTML, /Expected/);
   // the line is cleared: within the next 30-second turn, back to its board, with its own choices kept
   delete lines.GATE44.design;
   await answer.prime([API + '/api/screens/GATE44']);
@@ -620,7 +630,7 @@ test('the TV follows its line: another design, forgotten, docked; offline it kee
   lines.GATE44.design = 'other-look';
   await answer.prime(urls);
   await tv.run(30000);
-  assert.deepEqual(tv.went, ['/studio/player.html?ap=YQM&screen=GATE44&design=other-look']);
+  assert.deepEqual(tv.went, ['/studio/player.html?ap=YQM&screen=GATE44&design=other-look&board=gids&gate=4']);
   // forgotten in the list: the pairing page
   lines.GATE44 = { ...base };
   await answer.prime(urls);
@@ -884,7 +894,9 @@ test('the Studio saves for the airport, offers a design only in this browser onc
   assert.match(STUDIO_PAGE, /id="studioCloud"/);
   // the server, under the rights of the airport
   assert.match(lift(STUDIO, 'cloudSave'), /api\('PUT', '\/api\/studio\/designs\/' \+ encodeURIComponent\(iata\) \+ '\/' \+ encodeURIComponent\(model\.id\), \{ document: model \}\)/);
-  assert.match(lift(STUDIO, 'cloudPublish'), /api\('POST', '\/api\/studio\/designs\/' \+ encodeURIComponent\(iata\) \+ '\/' \+ encodeURIComponent\(id\) \+ '\/publish'\)/);
+  // saved and published in one request (the index of the airport written once)
+  assert.match(lift(STUDIO, 'cloudPublish'), /api\('POST', '\/api\/studio\/designs\/' \+ encodeURIComponent\(iata\) \+ '\/' \+ encodeURIComponent\(id\) \+ '\/publish', \{ document: model \}\)/);
+  assert.doesNotMatch(lift(STUDIO, 'cloudPublish'), /cloudSave\(/, 'no separate save before the publish');
   assert.match(lift(STUDIO, 'rollBack'), /'\/rollback', \{ version: version \}\)/);
   // the browser copy is a draft: a save there schedules one to the airport
   assert.match(lift(STUDIO, 'saveDraft'), /scheduleCloudSave\(\);/);
@@ -936,4 +948,332 @@ test('the Template Designer is left as it is', () => {
   assert.ok(fs.existsSync(path.join(ROOT, 'fids-current', 'designer.html')));
   assert.ok(fs.existsSync(path.join(ROOT, 'fids-current', 'js', 'designer.js')));
   assert.match(PAGE, /tool\('open-designer', 'Template Designer'/);
+});
+
+// ═══ REVIEW FIXES ═════════════════════════════════════════════════════════
+
+// The store as Cloudflare's behaves: one write a second to the same key, a
+// second one inside the second throws (429). Every write is counted.
+function strictKv() {
+  const kv = fakeKv();
+  const last = new Map();
+  kv.puts = new Map();
+  const put = kv.put;
+  kv.put = async (k, v) => {
+    const now = Date.now();
+    if (last.has(k) && now - last.get(k) < 1000) throw new Error('KV PUT failed: 429 Too Many Requests');
+    last.set(k, now);
+    kv.puts.set(k, (kv.puts.get(k) || 0) + 1);
+    return put(k, v);
+  };
+  return kv;
+}
+
+test('one write a second to a key: publish saves and publishes in one request, a write refused as too soon is tried again, and a store that fails answers in JSON', async () => {
+  const w = await world(strictKv);
+  const admin = await w.token('admin');
+  const doc = design('gate-look', 'gids');
+  // the Studio's publish: one request, each key written once
+  const p = await w.call('POST', at('gate-look') + '/publish', { document: doc }, admin);
+  assert.equal(p.status, 200, JSON.stringify(p.json));
+  assert.equal(p.json.version, 1);
+  assert.ok(Number.isFinite(p.json.updatedAt), 'the server time of the copy');
+  for (const k of ['studio:doc:YQM:gate-look', 'studio:live:YQM:gate-look', 'studio:hist:YQM:gate-look', 'studio:index:YQM']) assert.equal(w.kv.puts.get(k), 1, k + ' written once');
+  assert.equal(w.stored('studio:doc:YQM:gate-look').name, 'Look gate-look', 'the working copy is saved too');
+  assert.equal((await w.call('GET', '/api/studio/live/YQM/gate-look')).json.version, 1);
+  // words missing: not published, the working copy kept, still one write each
+  const two = design('words-look', 'gids', { en: 'Welcome', fr: 'Bienvenue' });
+  const r = await w.call('POST', at('words-look') + '/publish', { document: two }, admin);
+  assert.equal(r.status, 422);
+  assert.equal(w.stored('studio:doc:YQM:words-look').name, 'Look words-look');
+  assert.equal(w.kv.puts.get('studio:live:YQM:words-look'), undefined);
+  // a save, then a publish of the saved copy straight after (an older Studio):
+  // the index is refused once inside the second, and written a moment later
+  const t0 = Date.now();
+  assert.equal((await w.call('PUT', at('hall-look'), { document: design('hall-look', 'fids') }, admin)).status, 200);
+  const late = await w.call('POST', at('hall-look') + '/publish', undefined, admin);
+  assert.equal(late.status, 200, JSON.stringify(late.json));
+  assert.ok(Date.now() - t0 >= 1000, 'the second write waited for its turn');
+  assert.equal(w.stored('studio:index:YQM').docs['hall-look'].published.version, 1, 'the index names the version on the TVs');
+  // a store that cannot write: JSON the Studio can read, not an error page
+  w.kv.put = async () => { throw new Error('storage is down'); };
+  const down = await w.call('PUT', at('gate-look'), { document: doc }, admin);
+  assert.equal(down.status, 503);
+  assert.match(down.json.error, /could not do this just now/);
+  assert.equal((await w.call('POST', at('gate-look') + '/publish', { document: doc }, admin)).status, 503);
+  w.kv.get = async () => { throw new Error('storage is down'); };
+  assert.equal((await w.call('GET', '/api/studio/live/YQM/gate-look')).status, 503);
+  assert.match(WORKER, /return studioSafe\(origin, \(\) => handleStudioLive\(/);
+  for (const h of ['handleStudioList', 'handleStudioGet', 'handleStudioSave', 'handleStudioDelete', 'handleStudioPublish', 'handleStudioRollback']) {
+    assert.match(WORKER, new RegExp('return studioSafe\\(origin, \\(\\) => ' + h + '\\('), h + ' answers in JSON when it throws');
+  }
+});
+
+test('the Studio sends its writes one after another, a little over a second apart; reads go at once', async () => {
+  const sent = [];
+  const box = {
+    API: '', Sign: null, JSON, Promise, Date, Math,
+    setTimeout: (f, ms) => setTimeout(f, ms),
+    fetch: async (u, o) => { sent.push({ u, method: o.method, at: Date.now() }); return { status: 200, json: async () => ({}) }; }
+  };
+  vm.createContext(box);
+  const src = lift(STUDIO, 'api') + lift(STUDIO, 'apiNow');
+  const gap = /const WRITE_GAP_MS = (\d+);/.exec(STUDIO);
+  assert.ok(gap && Number(gap[1]) >= 1000, 'a write waits a second or more after the last');
+  vm.runInContext('const WRITE_GAP_MS = ' + gap[1] + '; let writeChain = Promise.resolve(); let lastWriteAt = 0;\n' + src + '\nthis.api = api;', box);
+  await Promise.all([box.api('PUT', '/a', {}), box.api('PUT', '/b', {}), box.api('GET', '/c')]);
+  const [a, b] = sent.filter((x) => x.method === 'PUT');
+  assert.ok(b.at - a.at >= 1000, 'Save all and an autosave never meet inside a second');
+  assert.ok(sent.find((x) => x.method === 'GET').at - a.at < 500, 'a read does not wait');
+});
+
+test('nine languages, every state: a module a state switches on is asked for its words and its picture, and nothing of the editor reaches a TV', async () => {
+  const w = await world();
+  const admin = await w.token('admin');
+  const sneaky = design('scene-look', 'gids');
+  sneaky.modules.push({ id: 'eng-only', type: 'text', enabled: false, props: { text: { en: 'English only line' } }, layout: {} });
+  sneaky.modules.push({ id: 'pic-off', type: 'image', enabled: false, props: {}, layout: {} });
+  sneaky.scenes.push({ id: 'all-day', label: 'All day', priority: 90, rule: { kind: 'time', from: '00:00', to: '23:59' }, overrides: { 'eng-only': { enabled: true }, 'pic-off': { enabled: true } } });
+  const saved = await w.call('PUT', at('scene-look'), { document: sneaky }, admin);
+  assert.deepEqual(saved.json.missing.map((m) => [m.module, m.prop, m.scene]), [['eng-only', 'text', ''], ['pic-off', 'src', '']], 'the words of the design itself, listed once');
+  assert.equal((await w.call('POST', at('scene-look') + '/publish', undefined, admin)).status, 422);
+  assert.equal((await w.call('POST', at('scene-look') + '/publish', { document: sneaky }, admin)).status, 422);
+  assert.equal((await w.call('GET', '/api/studio/live/YQM/scene-look')).status, 404, 'never on a TV');
+  // switched off in every state: nothing to ask
+  const off = design('off-look', 'gids');
+  off.modules.push({ id: 'eng-only', type: 'text', enabled: false, props: { text: { en: 'English only line' } }, layout: {} });
+  assert.deepEqual((await w.call('PUT', at('off-look'), { document: off }, admin)).json.missing, []);
+  // the Studio asks the same
+  const box = { NINE, Render: { WORD_PROPS: Render.WORD_PROPS } };
+  vm.createContext(box);
+  vm.runInContext(lift(STUDIO, 'missingWords') + '\nthis.missing = missingWords;', box);
+  for (const doc of [sneaky, off]) {
+    const server = (await w.call('PUT', at('mirror'), { document: { ...doc, id: 'mirror' } }, admin)).json.missing;
+    assert.deepEqual(JSON.parse(JSON.stringify(box.missing(Schema.normalizeDocument({ ...doc, id: 'mirror' })))), server, 'the Studio and the server agree');
+  }
+  // an empty picture block draws its hint in the editor only
+  assert.equal(Render.moduleContent({ id: 'p', type: 'image', props: {} }, { editing: false, language: 'fr' }), '');
+  assert.match(Render.moduleContent({ id: 'p', type: 'image', props: {} }, { editing: true }), /choose from the asset library/);
+});
+
+test('flight statuses on a TV are in the language on screen: Expected, Landed and Early have their words, and a status with none is not drawn', () => {
+  const Data = require(path.join(ROOT, 'fids-current', 'js', 'studio-data.js'));
+  assert.equal(Data.readableStatus('Landed'), 'Landed', 'down, not yet at the gate (v24120)');
+  assert.equal(Data.readableStatus('Early'), 'Early');
+  assert.equal(Data.readableStatus('Approaching'), 'En route');
+  assert.equal(Data.readableStatus('Unknown'), 'Scheduled');
+  const fr = { language: 'fr', strictWords: true };
+  assert.equal(Render.statusText('Expected', fr), 'Attendu');
+  assert.equal(Render.statusText('Landed', fr), 'Atterri');
+  assert.equal(Render.statusText('Early', fr), 'En avance');
+  assert.equal(Render.statusText('Arrived', fr), 'Arrivé');
+  assert.equal(Render.statusText('Boarding soon', fr), '', 'no English on a TV');
+  assert.equal(Render.statusText('Boarding soon', { language: 'fr' }), 'Boarding soon', 'the editor shows what there is');
+  for (const code of ['On time', 'Scheduled', 'Expected', 'En route', 'Boarding', 'Final call', 'Gate closed', 'Departed', 'Arrived', 'Landed', 'Delayed', 'Cancelled', 'Diverted', 'Early']) {
+    for (const l of NINE) assert.ok(Render.statusText(code, { language: l, strictWords: true }), code + ' in ' + l);
+  }
+});
+
+test('each airport keeps its own time: a design is stored with the zone of the boards, and the TV runs its clock in it', async () => {
+  // the server's table is the boards' AP, zone for zone
+  const src = CORE.slice(CORE.indexOf('const AP = {'));
+  const AP = new Function('return ' + src.slice('const AP = '.length, src.indexOf('\n};') + 3))();
+  const boards = Object.fromEntries(Object.keys(AP).filter((k) => AP[k].tz).map((k) => [k, AP[k].tz]));
+  assert.deepEqual(workerConst('STUDIO_AIRPORT_TZ'), boards);
+  const w = await world();
+  const admin = await w.token('admin');
+  // the Studio knew Moncton's zone alone, and sent UTC for the others
+  const hfx = design('hfx-look', 'gids', nine('Welcome to Halifax'));
+  hfx.airport = { ...hfx.airport, iata: 'YHZ', timezone: 'UTC' };
+  await saveAndPublish(w, 'admin', hfx, 'YHZ');
+  assert.equal(w.stored('studio:doc:YHZ:hfx-look').airport.timezone, 'America/Halifax');
+  assert.equal(w.stored('studio:live:YHZ:hfx-look').document.airport.timezone, 'America/Halifax');
+  // one published before the zone was kept is sent with it
+  const old = w.stored('studio:live:YHZ:hfx-look');
+  old.document.airport.timezone = 'UTC';
+  w.kv.m.set('studio:live:YHZ:hfx-look', JSON.stringify(old));
+  assert.equal((await w.call('GET', '/api/studio/live/YHZ/hfx-look')).json.document.airport.timezone, 'America/Halifax');
+  const nowhere = design('zz-look', 'gids');
+  nowhere.airport = { ...nowhere.airport, timezone: 'UTC' };
+  assert.equal((await w.call('PUT', at('zz-look', 'ZZZ'), { document: nowhere }, admin)).json.document.airport.timezone, '', 'UTC is no airport\'s zone');
+  // a Halifax TV: its clock is Halifax's
+  const lines = { HFX222: { claimed: true, id: 'HFX222', name: 'Gate 2', airport: 'YHZ', board: 'gids', gate: '2', belt: '', choices: { langs: ['en'] }, design: 'hfx-look' } };
+  const answer = answerFrom(server(w, lines));
+  await answer.prime([API + '/api/screens/HFX222', API + '/api/studio/live/YHZ/hfx-look', API + '/api/dry-dock']);
+  const tv = await playerTv('?ap=YHZ&screen=HFX222&design=hfx-look', answer);
+  const BS = tv.win.BoardStrings;
+  const halifax = BS.time(BS.clockNow(new Date(), 'America/Halifax'), 'en', 'America/Halifax');
+  const utc = BS.time(BS.clockNow(new Date(), 'UTC'), 'en', 'UTC');
+  assert.notEqual(halifax, utc);
+  assert.ok(tv.nodes.playerFrame.innerHTML.includes('>' + halifax + '<'), 'the clock of Halifax: ' + halifax);
+  assert.ok(!tv.nodes.playerFrame.innerHTML.includes('>' + utc + '<'), 'not the clock of UTC');
+  assert.match(PLAYER, /window\.AP\[airport\.iata\] = window\.AP\[airport\.iata\] \|\| \{ tz: airport\.timezone \|\| 'UTC' \};/);
+  // the Studio takes the zone the server keeps, for the clock of its preview
+  const box = { documentModel: null, drawn: 0, renderCanvas() { box.drawn++; } };
+  vm.createContext(box);
+  vm.runInContext(lift(STUDIO, 'adoptZone') + '\nthis.adoptZone = adoptZone;', box);
+  const open = { airport: { iata: 'YHZ', timezone: 'UTC' } };
+  vm.runInContext('documentModel = this.open', Object.assign(box, { open }));
+  box.adoptZone(open, { airport: { timezone: 'America/Halifax' } });
+  assert.equal(open.airport.timezone, 'America/Halifax');
+  assert.equal(box.drawn, 1);
+  box.adoptZone(open, undefined);
+  assert.equal(open.airport.timezone, 'America/Halifax');
+  assert.match(lift(STUDIO, 'cloudSave'), /adoptZone\(model, answer\.data\.document\);/);
+  assert.match(lift(STUDIO, 'cloudPublish'), /adoptZone\(model, answer\.data\.document\);/);
+  assert.match(PLAYER, /if \(next\.airport && next\.airport\.timezone\) airport\.timezone = next\.airport\.timezone;/, 'the router is handed the zone of the published design');
+});
+
+// ADB-shaped rows, as the router of the boards hands them over
+const depRow = (number, status, gate, minutes, city, code) => ({ number, status, airline: { iata: number.slice(0, 2), name: 'Air Canada' },
+  departure: { gate, airline: { iata: number.slice(0, 2), name: 'Air Canada' }, scheduledTime: { utc: inMinutes(minutes) } }, arrival: { airport: { name: city || 'Toronto', iata: code || 'YYZ' } } });
+const arrRow = (number, status, belt, minutes, city) => ({ number, status, airline: { iata: number.slice(0, 2), name: 'Air Canada' },
+  arrival: { baggageBelt: belt, airline: { iata: number.slice(0, 2), name: 'Air Canada' }, scheduledTime: { utc: inMinutes(minutes) } }, departure: { airport: { name: city || 'Toronto', iata: 'YYZ' } } });
+
+test('a gate TV shows its next flight, not the one gone this morning; a belt TV its own belt; each header says what the screen is', async () => {
+  const w = await publishedWorld();
+  await saveAndPublish(w, 'admin', design('bag-look', 'bids', nine('Welcome to Moncton')));
+  const lines = {
+    GATE44: { claimed: true, id: 'GATE44', name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', belt: '', choices: { langs: ['fr'] }, design: 'gate-look' },
+    BAGS22: { claimed: true, id: 'BAGS22', name: 'Belts', airport: 'YQM', board: 'bids', gate: '', belt: '2', choices: { langs: ['fr'] }, design: 'bag-look' }
+  };
+  const answer = answerFrom(server(w, lines));
+  await answer.prime([API + '/api/screens/GATE44', API + '/api/screens/BAGS22', API + '/api/studio/live/YQM/gate-look', API + '/api/studio/live/YQM/bag-look', API + '/api/dry-dock']);
+  const rows = {
+    departures: [depRow('AC 1001', 'Departed', '4', -480), depRow('AC 1002', 'Departed', '4', 5), depRow('AC 1003', 'Boarding', '04', 20), depRow('AC 1004', 'Expected', '4', 180), depRow('AC 1005', 'Expected', '2', 30)],
+    arrivals: [arrRow('AC 2001', 'Arrived', '1', -120), arrRow('AC 2002', 'Arrived', '2', -10), arrRow('AC 2003', 'Expected', '1', 30), arrRow('AC 2004', 'Arrived', '2', -200), arrRow('AC 2005', 'Expected', '2', 300)]
+  };
+  const gate = await playerTv('?ap=YQM&screen=GATE44&design=gate-look', answer, { rows });
+  const g = gate.nodes.playerFrame.innerHTML;
+  assert.match(g, /<h1 class="mod-huge">AC 1003<\/h1>/, 'the flight boarding now, at gate 04 = 4');
+  assert.doesNotMatch(g, /AC 1001|AC 1002/, 'gone from the gate: this morning\'s and the one departed early');
+  assert.doesNotMatch(g, /AC 1005/, 'another gate');
+  assert.match(g, /<div class="fx-title">Porte 4</, 'the header names the gate');
+  const bags = await playerTv('?ap=YQM&screen=BAGS22&design=bag-look', answer, { rows });
+  const b = bags.nodes.playerFrame.innerHTML;
+  assert.match(b, /AC 2002/, 'the arrival on its belt now');
+  assert.doesNotMatch(b, /AC 2001|AC 2003/, 'another belt');
+  assert.doesNotMatch(b, /AC 2004|AC 2005/, 'gone hours ago, or hours away');
+  assert.match(b, /<div class="fx-title">Retrait des bagages</, 'the header of a belt screen');
+  assert.doesNotMatch(b, /Départs/);
+  // the windows of the boards, by name
+  const Data = require(path.join(ROOT, 'fids-current', 'js', 'studio-data.js'));
+  const now = Date.now();
+  const f = (status, minutes) => ({ status, at: now + minutes * 60000 });
+  assert.deepEqual(Data.tvRows([f('On time', -31), f('On time', -29), f('Delayed', -59), f('Delayed', -61)], 'board', now).map((x) => (x.at - now) / 60000), [-59, -29]);
+  assert.deepEqual(Data.tvRows([f('On time', -11), f('On time', -9), f('Boarding', -50), f('Cancelled', -1)], 'gate', now).map((x) => (x.at - now) / 60000), [-50, -9]);
+  assert.deepEqual(Data.tvRows([f('Arrived', -46), f('Arrived', -44), f('Expected', 59), f('Expected', 61)], 'belt', now).map((x) => (x.at - now) / 60000), [-44, 59]);
+  assert.ok(Data.samePlace('Gate 04', '4') && Data.samePlace('a4', 'A04') && !Data.samePlace('', '') && !Data.samePlace('4', '14'));
+});
+
+test('weather on a TV: the airport\'s own and where its next flight goes, from MET Norway as the boards ask it, at most every half hour', async () => {
+  const w = await publishedWorld();
+  const asked = [];
+  const lines = {
+    GATE44: { claimed: true, id: 'GATE44', name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', belt: '', choices: { langs: ['fr'] }, design: 'gate-look' },
+    HALL22: { claimed: true, id: 'HALL22', name: 'Hall', airport: 'YQM', board: 'fids', gate: '', belt: '', choices: { langs: ['fr'] }, design: 'hall-look' },
+    wx: (u) => { asked.push(u); return u === '/wxcurrent?location=43.68,-79.63' ? WX(5.2, 3) : WX(-3.4, 71); }
+  };
+  const answer = answerFrom(server(w, lines));
+  const home = '/wxcurrent?location=46.11,-64.68', toronto = '/wxcurrent?location=43.68,-79.63';
+  await answer.prime([API + '/api/screens/GATE44', API + '/api/screens/HALL22', API + '/api/studio/live/YQM/gate-look', API + '/api/studio/live/YQM/hall-look', API + '/api/dry-dock', home, toronto]);
+  const rows = { departures: [depRow('AC 8821', 'Expected', '4', 40, 'Toronto', 'YYZ')], arrivals: [] };
+  const gate = await playerTv('?ap=YQM&screen=GATE44&design=gate-look', answer, { rows });
+  const BS = gate.win.BoardStrings;
+  const g = gate.nodes.playerFrame.innerHTML;
+  assert.match(g, /<b>Toronto<br>5°C<\/b><small>/, 'the weather where the flight goes');
+  assert.ok(g.includes(BS.bs('wxCloudy', 'fr')), 'in the language on screen');
+  assert.doesNotMatch(g, /Aucune donnée/);
+  const hall = await playerTv('?ap=YQM&screen=HALL22&design=hall-look', answer, { rows });
+  const h = hall.nodes.playerFrame.innerHTML;
+  assert.match(h, /<span class="fx-temp">-3°C<small>/, 'the airport\'s own');
+  assert.ok(h.includes(BS.bs('wxLightSnow', 'fr')));
+  // asked once a place, and not again inside the half hour
+  const before = hall.asked.filter((u) => u.startsWith('/wxcurrent')).length;
+  await hall.run(60000);
+  assert.equal(hall.asked.filter((u) => u.startsWith('/wxcurrent')).length, before);
+  // the words of the weather are the boards' (fids-core.js TIO_KEY, its WMO half)
+  const Data = require(path.join(ROOT, 'fids-current', 'js', 'studio-data.js'));
+  const tio = CORE.slice(CORE.indexOf('const TIO_KEY = {'));
+  const TIO = new Function('return ' + tio.slice('const TIO_KEY = '.length, tio.indexOf('\n};') + 3))();
+  for (const [code, key] of Object.entries(TIO)) if (Number(code) < 100) assert.equal(Data.WMO_KEY[code], key, 'WMO ' + code);
+  assert.equal(Object.keys(Data.WMO_KEY).length, Object.keys(TIO).filter((c) => Number(c) < 100).length);
+  assert.deepEqual(Data.metWeather({ current: { temperature_2m: 20.4, weather_code: 0 } }, 'F'), { temperature: 68, unit: 'F', key: 'wxClear', code: 0 }, 'Fahrenheit as the boards round it');
+  assert.equal(Data.metWeather({ error: true }, 'C'), null);
+});
+
+test('Japanese, Chinese and Arabic have their fonts on a TV', () => {
+  const page = read('fids-current', 'studio', 'player.html');
+  assert.match(page, /https:\/\/fonts\.googleapis\.com\/css2\?family=Noto\+Sans\+JP[^"]*Noto\+Sans\+SC[^"]*Noto\+Sans\+Arabic/);
+  assert.match(page, /<script src="\.\.\/js\/airport-coords\.js\?v=\d+"><\/script>/);
+  const css = read('fids-current', 'css', 'studio-player.css');
+  assert.match(css, /\[lang\|="zh"\]\{--fids-script-fonts:'Noto Sans SC'/);
+  assert.match(css, /\[lang="ar"\]\{--fids-script-fonts:'Noto Sans Arabic'/);
+  assert.match(css, /\.player-frame\{[^}]*font-family:[^}]*var\(--fids-script-fonts\)/, 'set on the frame, whose lang is the language on screen');
+});
+
+test('a TV leaves its design only when the server says it is gone: a moment of trouble keeps it playing; offline from the start, it goes to its board', async () => {
+  const w = await publishedWorld();
+  const line = { claimed: true, id: 'GATE44', name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', belt: '', choices: { langs: ['en'] }, design: 'gate-look' };
+  const base = answerFrom(server(w, { GATE44: line }));
+  await base.prime([API + '/api/screens/GATE44', API + '/api/studio/live/YQM/gate-look', API + '/api/dry-dock']);
+  for (const [code, leaves] of [[503, false], [429, false], [500, false], [404, true]]) {
+    const storage = mem();
+    const tv = await playerTv('?ap=YQM&screen=GATE44&design=gate-look', (u) => (u.includes('/api/studio/live/') && u.includes('have=') ? { status: code, body: { error: 'x' } } : base(u)), { storage });
+    await tv.run(60000);
+    assert.deepEqual(tv.went, leaves ? ['/gids.html?ap=YQM&screen=GATE44&gate=4'] : [], code + (leaves ? ': gone, its board' : ': keeps playing'));
+  }
+  // the design unchanged: the server answers without it
+  const same = await w.call('GET', '/api/studio/live/YQM/gate-look?have=1');
+  assert.deepEqual(same.json, { id: 'gate-look', airport: 'YQM', version: 1, same: true });
+  assert.ok((await w.call('GET', '/api/studio/live/YQM/gate-look?have=7')).json.document, 'another version: the design');
+  const reads = w.kv.reads;
+  await w.call('GET', '/api/studio/live/YQM/gate-look?have=1');
+  assert.equal(w.kv.reads - reads, 1, 'still one read');
+  // nothing can be read at the start: after its turn, the board its address names
+  const storage = mem({ oc_screen_choices: JSON.stringify({ id: 'GATE44', choices: { langs: ['fr'] }, at: 1 }) });
+  const dark = await playerTv('?ap=YQM&screen=GATE44&design=gate-look&board=gids&gate=4', () => null, { storage });
+  assert.deepEqual(dark.went, []);
+  await dark.run(30000);
+  assert.deepEqual(dark.went, ['/gids.html?ap=YQM&screen=GATE44&gate=4'], 'not the pairing code on the wall');
+  assert.deepEqual(JSON.parse(storage.getItem('oc_screen_choices')).choices, { langs: ['fr'] }, 'its own choices, as the board kept them');
+  const bare = await playerTv('?ap=YQM&screen=GATE44&design=gate-look', () => null);
+  await bare.run(30000);
+  assert.deepEqual(bare.went, ['/screen.html'], 'an address with no board: the pairing page, as before');
+});
+
+test('the store is read by own names only, and a design is measured in bytes', async () => {
+  const w = await world();
+  const admin = await w.token('admin');
+  // an id an object already has (isPrototypeOf) is a design like any other, and counts
+  const docs = {};
+  for (let i = 0; i < 60; i++) docs['look-' + i] = { id: 'look-' + i, name: 'L', family: 'gids', updatedAt: 1, published: null };
+  w.kv.m.set('studio:index:YQM', JSON.stringify({ v: 1, docs }));
+  assert.equal((await w.call('PUT', at('isPrototypeOf'), { document: design('isPrototypeOf', 'gids') }, admin)).status, 409, 'the sixty-design cap holds');
+  w.kv.m.set('studio:index:YQM', JSON.stringify({ v: 1, docs: {} }));
+  assert.equal((await w.call('PUT', at('isPrototypeOf'), { document: design('isPrototypeOf', 'gids') }, admin)).status, 200);
+  assert.deepEqual(Object.keys(w.stored('studio:index:YQM').docs), ['isPrototypeOf']);
+  // a state naming toString or hasOwnProperty changes nothing
+  const st = design('state-look', 'gids');
+  st.scenes[1].overrides = { toString: { enabled: false }, hasOwnProperty: { enabled: false }, valueOf: { enabled: false }, 'words-block': { enabled: false } };
+  const saved = await w.call('PUT', at('state-look'), { document: st }, admin);
+  assert.deepEqual(Object.keys(saved.json.document.scenes[1].overrides), ['words-block']);
+  // 140,000 characters of two bytes each: under 256 K characters, over 256 KB
+  const big = design('big-look', 'gids');
+  big.pad = 'é'.repeat(140000);
+  assert.equal((await w.call('PUT', at('big-look'), { document: big }, admin)).status, 413);
+  assert.equal((await w.call('POST', at('big-look') + '/publish', { document: big }, admin)).status, 413);
+  assert.match(lift(WORKER, 'studioBody'), /request\.headers\.get\("content-length"\)/, 'the size the request declares is checked first');
+});
+
+test('the Studio weighs its draft against the airport copy by the server time, never by this computer clock', () => {
+  const settle = lift(STUDIO, 'settleOpenDocument');
+  assert.match(settle, /const synced = syncedTimes\(documentModel\.airport\)\[documentModel\.id\];/);
+  assert.match(settle, /const oursIsNewer = synced \? synced === saved\.updatedAt : localTime >= \(saved\.updatedAt \|\| 0\);/);
+  assert.match(lift(STUDIO, 'cloudSave'), /markSynced\(model, answer\.data\.updatedAt\);/);
+  assert.match(lift(STUDIO, 'cloudPublish'), /markSynced\(model, answer\.data\.updatedAt\);/);
+  assert.match(WORKER, /updatedAt: index\.docs\[id\]\.updatedAt, missing: studioMissingWords\(doc\)/, 'the server says the time of the copy it keeps');
+  // nothing of the Studio is left unreachable: the conversion to a Template Designer template went with its button
+  assert.ok(!fs.existsSync(path.join(ROOT, 'fids-current', 'js', 'studio-compat.js')));
+  assert.doesNotMatch(STUDIO_PAGE, /studio-compat/);
 });

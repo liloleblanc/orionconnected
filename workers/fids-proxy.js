@@ -1737,7 +1737,9 @@ async function handlePutScreen(request, env, payload, origin, id) {
   if (design) doc.screens[id].design = design;
   doc.v = 1;
   doc.updatedAt = Date.now();
-  await env.FIDS_USERS.put("screens", JSON.stringify(doc));
+  // the Studio's Displays list and the settings page may send two lines
+  // inside a second: a write refused as too soon is tried once more
+  await studioPut(env, "screens", JSON.stringify(doc));
   return jsonResponse({ success: true, id, screen: doc.screens[id] }, 200, origin);
 }
 __name(handlePutScreen, "handlePutScreen");
@@ -1799,6 +1801,84 @@ const STUDIO_MODULE_TYPES = {
   baggage: ["airport-header", "ramp-milestones", "transfer-bags", "belt-health", "passenger-preview"]
 };
 const STUDIO_BLOCK_TYPES = ["text", "box", "image", "clock"];
+// Each airport's time zone, as the boards keep it (fids-core.js AP, each
+// airport's tz; tests/studio-on-tvs.test.js holds the two equal). A design
+// is stored with its airport's zone whatever the Studio sent: the player on
+// a TV runs its clock, its date, the states timed by the hour and the day of
+// the boards' flight router in it. The Studio knew Moncton's alone, so a
+// Halifax design kept the time of UTC.
+const STUDIO_AIRPORT_TZ = {
+  ABV: "Africa/Lagos", ABZ: "Europe/London", ACE: "Atlantic/Canary", ADB: "Europe/Istanbul",
+  ADD: "Africa/Addis_Ababa", AEP: "America/Argentina/Buenos_Aires", AGP: "Europe/Madrid",
+  AKL: "Pacific/Auckland", ALC: "Europe/Madrid", ALG: "Africa/Algiers", AMM: "Asia/Amman",
+  AMS: "Europe/Amsterdam", ARN: "Europe/Stockholm", ATH: "Europe/Athens", ATL: "America/New_York",
+  AUA: "America/Aruba", AUH: "Asia/Dubai", AUS: "America/Chicago", BAH: "Asia/Bahrain",
+  BCM: "Europe/Bucharest", BCN: "Europe/Madrid", BDL: "America/New_York", BDS: "Europe/Rome",
+  BER: "Europe/Berlin", BFI: "America/Los_Angeles", BFS: "Europe/London", BGY: "Europe/Rome",
+  BHD: "Europe/London", BHX: "Europe/London", BIO: "Europe/Madrid", BKK: "Asia/Bangkok",
+  BLL: "Europe/Copenhagen", BLQ: "Europe/Rome", BLR: "Asia/Kolkata", BMA: "Europe/Stockholm",
+  BNA: "America/Chicago", BNE: "Australia/Brisbane", BOG: "America/Bogota", BOJ: "Europe/Sofia",
+  BOM: "Asia/Kolkata", BOS: "America/New_York", BRS: "Europe/London", BRU: "Europe/Brussels",
+  BSL: "Europe/Zurich", BUD: "Europe/Budapest", BVA: "Europe/Paris", BWI: "America/New_York",
+  CAI: "Africa/Cairo", CAN: "Asia/Shanghai", CBR: "Australia/Sydney", CDG: "Europe/Paris",
+  CFN: "Europe/Dublin", CFU: "Europe/Athens", CGH: "America/Sao_Paulo", CGK: "Asia/Jakarta",
+  CIA: "Europe/Rome", CLE: "America/New_York", CLJ: "Europe/Bucharest", CLT: "America/New_York",
+  CMB: "Asia/Colombo", CMH: "America/New_York", CMN: "Africa/Casablanca", CPH: "Europe/Copenhagen",
+  CPT: "Africa/Johannesburg", CUN: "America/Cancun", CVG: "America/New_York", CWL: "Europe/London",
+  DAL: "America/Chicago", DCA: "America/New_York", DEL: "Asia/Kolkata", DEN: "America/Denver",
+  DFW: "America/Chicago", DMK: "Asia/Bangkok", DMM: "Asia/Riyadh", DND: "Europe/London", DOH: "Asia/Qatar",
+  DTW: "America/Detroit", DUB: "Europe/Dublin", DUS: "Europe/Berlin", DWC: "Asia/Dubai", DXB: "Asia/Dubai",
+  EDI: "Europe/London", EMA: "Europe/London", EWR: "America/New_York", EXT: "Europe/London",
+  EZE: "America/Argentina/Buenos_Aires", FAO: "Europe/Lisbon", FCO: "Europe/Rome", FLL: "America/New_York",
+  FLR: "Europe/Rome", FRA: "Europe/Berlin", GCI: "Europe/Guernsey", GCM: "America/Cayman",
+  GIG: "America/Sao_Paulo", GLA: "Europe/London", GMP: "Asia/Seoul", GRO: "Europe/Madrid",
+  GRU: "America/Sao_Paulo", GUA: "America/Guatemala", GVA: "Europe/Zurich", HAJ: "Europe/Berlin",
+  HAM: "Europe/Berlin", HAN: "Asia/Ho_Chi_Minh", HBA: "Australia/Hobart", HEL: "Europe/Helsinki",
+  HKG: "Asia/Hong_Kong", HND: "Asia/Tokyo", HNL: "Pacific/Honolulu", HOU: "America/Chicago",
+  IAD: "America/New_York", IAH: "America/Chicago", IBZ: "Europe/Madrid", ICN: "Asia/Seoul",
+  IND: "America/Indiana/Indianapolis", INV: "Europe/London", IOM: "Europe/Isle_of_Man", ISB: "Asia/Karachi",
+  IST: "Europe/Istanbul", ITM: "Asia/Tokyo", JER: "Europe/Jersey", JFK: "America/New_York",
+  JNB: "Africa/Johannesburg", KEF: "Atlantic/Reykjavik", KGL: "Africa/Kigali", KIN: "America/Jamaica",
+  KIR: "Europe/Dublin", KIX: "Asia/Tokyo", KRK: "Europe/Warsaw", KUL: "Asia/Kuala_Lumpur", KWI: "Asia/Kuwait",
+  LAS: "America/Los_Angeles", LAX: "America/Los_Angeles", LBA: "Europe/London", LCA: "Asia/Nicosia",
+  LCJ: "Europe/Warsaw", LCY: "Europe/London", LDY: "Europe/London", LGA: "America/New_York",
+  LGW: "Europe/London", LHR: "Europe/London", LIM: "America/Lima", LIN: "Europe/Rome", LIS: "Europe/Lisbon",
+  LOS: "Africa/Lagos", LPB: "America/La_Paz", LPL: "Europe/London", LST: "Australia/Hobart",
+  LTN: "Europe/London", LUX: "Europe/Luxembourg", LXR: "Africa/Cairo", LYS: "Europe/Paris",
+  MAD: "Europe/Madrid", MAN: "Europe/London", MBJ: "America/Jamaica", MCI: "America/Chicago",
+  MCO: "America/New_York", MCT: "Asia/Muscat", MDW: "America/Chicago", MEL: "Australia/Melbourne",
+  MEX: "America/Mexico_City", MIA: "America/New_York", MLA: "Europe/Malta", MNL: "Asia/Manila",
+  MRS: "Europe/Paris", MSP: "America/Chicago", MSY: "America/Chicago", MUC: "Europe/Berlin",
+  MXP: "Europe/Rome", NAP: "Europe/Rome", NAS: "America/Nassau", NBO: "Africa/Nairobi", NCE: "Europe/Paris",
+  NCL: "Europe/London", NRT: "Asia/Tokyo", NTE: "Europe/Paris", OGG: "Pacific/Honolulu", OPO: "Europe/Lisbon",
+  ORD: "America/Chicago", ORK: "Europe/Dublin", ORY: "Europe/Paris", OSL: "Europe/Oslo",
+  OTP: "Europe/Bucharest", PDL: "Atlantic/Azores", PDX: "America/Los_Angeles", PEK: "Asia/Shanghai",
+  PHL: "America/New_York", PHX: "America/Phoenix", PIT: "America/New_York", PKX: "Asia/Shanghai",
+  PMI: "Europe/Madrid", POS: "America/Port_of_Spain", PRG: "Europe/Prague", PSA: "Europe/Rome",
+  PSE: "America/Puerto_Rico", PUJ: "America/Santo_Domingo", PVG: "Asia/Shanghai", PVR: "America/Mexico_City",
+  RDU: "America/New_York", REU: "Europe/Madrid", RIX: "Europe/Riga", RMO: "Europe/Chisinau",
+  RMU: "Europe/Madrid", RUH: "Asia/Riyadh", SAL: "America/El_Salvador", SAN: "America/Los_Angeles",
+  SAT: "America/Chicago", SAW: "Europe/Istanbul", SCL: "America/Santiago", SCQ: "Europe/Madrid",
+  SDU: "America/Sao_Paulo", SEA: "America/Los_Angeles", SFO: "America/Los_Angeles", SHA: "Asia/Shanghai",
+  SIN: "Asia/Singapore", SJD: "America/Mazatlan", SJO: "America/Costa_Rica", SJU: "America/Puerto_Rico",
+  SLC: "America/Denver", SNN: "Europe/Dublin", SOF: "Europe/Sofia", SOU: "Europe/London", SPU: "Europe/Zagreb",
+  STL: "America/Chicago", STN: "Europe/London", STR: "Europe/Berlin", SVQ: "Europe/Madrid",
+  SXM: "America/Lower_Princes", SYD: "Australia/Sydney", TAO: "Asia/Shanghai", TIA: "Europe/Tirane",
+  TLS: "Europe/Paris", TLV: "Asia/Jerusalem", TPA: "America/New_York", TPE: "Asia/Taipei", TRS: "Europe/Rome",
+  TUN: "Africa/Tunis", VCE: "Europe/Rome", VIE: "Europe/Vienna", VLC: "Europe/Madrid", VRA: "America/Havana",
+  VRN: "Europe/Rome", WAW: "Europe/Warsaw", YAM: "America/Toronto", YBG: "America/Toronto",
+  YDF: "America/St_Johns", YEG: "America/Edmonton", YFC: "America/Moncton", YGR: "America/Halifax",
+  YHM: "America/Toronto", YHU: "America/Toronto", YHZ: "America/Halifax", YKA: "America/Vancouver",
+  YLW: "America/Vancouver", YMM: "America/Edmonton", YOW: "America/Toronto", YPX: "America/Toronto",
+  YQB: "America/Toronto", YQG: "America/Toronto", YQM: "America/Moncton", YQR: "America/Regina",
+  YQT: "America/Toronto", YQX: "America/St_Johns", YQY: "America/Halifax", YRJ: "America/Toronto",
+  YSB: "America/Toronto", YSJ: "America/Moncton", YTS: "America/Toronto", YTZ: "America/Toronto",
+  YUL: "America/Toronto", YVO: "America/Toronto", YVR: "America/Vancouver", YWG: "America/Winnipeg",
+  YWK: "America/Goose_Bay", YXE: "America/Regina", YXS: "America/Vancouver", YXU: "America/Toronto",
+  YXX: "America/Vancouver", YYC: "America/Edmonton", YYG: "America/Halifax", YYJ: "America/Vancouver",
+  YYR: "America/Goose_Bay", YYT: "America/St_Johns", YYY: "America/Toronto", YYZ: "America/Toronto",
+  YZF: "America/Yellowknife", ZAG: "Europe/Zagreb", ZRH: "Europe/Zurich"
+};
 const STUDIO_SCENE_CONDITIONS = ["any-boarding", "any-delayed", "any-cancelled", "no-flights", "arrivals-active"];
 // The words staff type that a passenger reads, by module (studio-render.js).
 // Each is a map of the nine languages; a plain string from an older design
@@ -1967,7 +2047,9 @@ function studioCleanDocument(raw, ap, id) {
   const family = STUDIO_FAMILIES.indexOf(raw.family) !== -1 ? raw.family : studioRefuse("The design has an unknown display type");
   const name = studioText(raw.name, 80, "The name") || studioRefuse("The design needs a name");
   const a = raw.airport && typeof raw.airport === "object" ? raw.airport : {};
-  const tz = typeof a.timezone === "string" && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(a.timezone) ? a.timezone : "";
+  // the airport's own zone first (STUDIO_AIRPORT_TZ); UTC is no airport's
+  const sentTz = typeof a.timezone === "string" && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(a.timezone) && a.timezone !== "UTC" ? a.timezone : "";
+  const tz = Object.prototype.hasOwnProperty.call(STUDIO_AIRPORT_TZ, ap) ? STUDIO_AIRPORT_TZ[ap] : sentTz;
   const host = typeof a.siteHost === "string" && /^[a-z0-9.-]{1,80}$/.test(a.siteHost) ? a.siteHost : "";
   const airport = { id: ap.toLowerCase(), iata: ap, name: studioText(a.name, 120, "The airport name"), timezone: tz, siteHost: host };
   const c = raw.canvas && typeof raw.canvas === "object" ? raw.canvas : {};
@@ -1997,7 +2079,9 @@ function studioCleanDocument(raw, ap, id) {
   if (raw.modules !== undefined && !Array.isArray(raw.modules)) studioRefuse("The modules must be a list");
   const rawModules = Array.isArray(raw.modules) ? raw.modules : [];
   if (rawModules.length > 60) studioRefuse("A design can have 60 modules at most");
-  const seen = {};
+  // v24232 — no prototype under the lookups: a module id like isPrototypeOf
+  // or a state that names toString finds nothing here but its own entry
+  const seen = Object.create(null);
   const modules = rawModules.map((m, i) => {
     if (!m || typeof m !== "object") studioRefuse("Module " + (i + 1) + " is not a module");
     if (types.indexOf(m.type) === -1) studioRefuse("Module " + (i + 1) + " is of a kind the Studio does not have: " + String(m.type).slice(0, 30));
@@ -2022,7 +2106,7 @@ function studioCleanDocument(raw, ap, id) {
     const overrides = {};
     const ov = sc.overrides && typeof sc.overrides === "object" && !Array.isArray(sc.overrides) ? sc.overrides : {};
     for (const mid of Object.keys(ov)) {
-      if (!seen[mid]) continue;                // a module the design no longer has
+      if (!STUDIO_ID_RE.test(mid) || !seen[mid]) continue;   // a module the design no longer has
       const e = ov[mid] && typeof ov[mid] === "object" ? ov[mid] : {};
       const o = {};
       if (typeof e.enabled === "boolean") o.enabled = e.enabled;
@@ -2059,30 +2143,47 @@ __name(studioCleanDocument, "studioCleanDocument");
  * What a design still lacks before it may go on a TV: each passenger word
  * that is not in all nine board languages, and each picture block with no
  * picture. [{ module, type, prop, scene, missing: [codes] }]
+ *
+ * Every state the design can show is read as the canvas draws it
+ * (studio-render.js effectiveModules): a module switched off in the design
+ * and switched on by a state is shown in that state, with its own words, so
+ * its words are asked for too. A word is listed once, under the state it is
+ * written in ("" for the design itself). studio.js missingWords asks the same.
  */
 function studioMissingWords(doc) {
   const out = [];
-  const check = (m, props, scene) => {
-    for (const k of STUDIO_WORD_PROPS[m.type] || []) {
-      const v = props[k];
-      if (v === undefined || v === "") continue;
-      const have = typeof v === "string" ? {} : v;
-      const missing = STUDIO_LANGS.filter((l) => !have[l]);
-      // a translation left as the English, in a language with its own script
-      const en = String(have.en || "").replace(/\{[a-z.]+\}/gi, "");
-      if (/\p{Ll}{3,}/u.test(en)) for (const l of ["ja", "zh", "ar"]) if (have[l] && have[l] === have.en && missing.indexOf(l) === -1) missing.push(l);
-      if (missing.length) out.push({ module: m.id, type: m.type, prop: k, scene: scene || "", missing });
-    }
+  const listed = Object.create(null);
+  const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+  const add = (m, prop, scene, missing) => {
+    const key = m.id + "|" + prop + "|" + scene;
+    if (listed[key]) return;
+    listed[key] = 1;
+    out.push({ module: m.id, type: m.type, prop, scene, missing });
   };
-  for (const m of doc.modules || []) {
-    if (m.enabled !== false) check(m, m.props || {}, "");
-    if (m.type === "image" && m.enabled !== false && !(m.props && m.props.src)) out.push({ module: m.id, type: m.type, prop: "src", scene: "", missing: ["picture"] });
-  }
-  const byId = {};
-  for (const m of doc.modules || []) byId[m.id] = m;
-  for (const sc of doc.scenes || []) for (const mid of Object.keys(sc.overrides || {})) {
-    const o = sc.overrides[mid];
-    if (o.props && byId[mid]) check(byId[mid], o.props, sc.id);
+  const states = [{ id: "", overrides: null }].concat((doc.scenes || []).map((sc) => ({ id: sc.id, overrides: sc.overrides || null })));
+  for (const st of states) {
+    for (const m of doc.modules || []) {
+      const o = st.overrides && own(st.overrides, m.id) ? st.overrides[m.id] : null;
+      const shown = o && typeof o.enabled === "boolean" ? o.enabled : m.enabled !== false;
+      if (!shown) continue;
+      const base = m.props || {};
+      const over = o && o.props && typeof o.props === "object" ? o.props : null;
+      for (const k of STUDIO_WORD_PROPS[m.type] || []) {
+        const fromState = !!over && own(over, k);
+        const v = fromState ? over[k] : base[k];
+        if (v === undefined || v === "") continue;
+        const have = typeof v === "string" ? {} : v;
+        const missing = STUDIO_LANGS.filter((l) => !have[l]);
+        // a translation left as the English, in a language with its own script
+        const en = String(have.en || "").replace(/\{[a-z.]+\}/gi, "");
+        if (/\p{Ll}{3,}/u.test(en)) for (const l of ["ja", "zh", "ar"]) if (have[l] && have[l] === have.en && missing.indexOf(l) === -1) missing.push(l);
+        if (missing.length) add(m, k, fromState ? st.id : "", missing);
+      }
+      if (m.type === "image") {
+        const fromState = !!over && own(over, "src");
+        if (!(fromState ? over.src : base.src)) add(m, "src", fromState ? st.id : "", ["picture"]);
+      }
+    }
   }
   return out;
 }
@@ -2096,13 +2197,46 @@ __name(studioAp, "studioAp");
 
 async function studioIndex(env, ap) {
   const raw = await env.FIDS_USERS.get("studio:index:" + ap);
-  if (!raw) return { v: 1, docs: {} };
+  if (!raw) return { v: 1, docs: Object.create(null) };
   try {
     const d = JSON.parse(raw);
-    return d && typeof d === "object" && d.docs && typeof d.docs === "object" ? d : null;
+    if (!d || typeof d !== "object" || !d.docs || typeof d.docs !== "object" || Array.isArray(d.docs)) return null;
+    // looked up by id: no prototype under it (studioCleanDocument)
+    const docs = Object.create(null);
+    for (const k of Object.keys(d.docs)) docs[k] = d.docs[k];
+    return { ...d, docs };
   } catch (e) { return null; }
 }
 __name(studioIndex, "studioIndex");
+
+// ONE WRITE A SECOND TO A KEY. KV takes one write a second to the same key
+// and throws on a second one (429; see the Wingbits notes below), and every
+// save of an airport's designs writes its index. Each studio key is written
+// once per request (publish with the design saves and publishes in one), the
+// Studio spaces its saves (studio.js cloudQueue), and a write refused as too
+// soon is tried once more a moment later here.
+let STUDIO_KV_RETRY_MS = 1100;
+async function studioPut(env, key, value) {
+  try { await env.FIDS_USERS.put(key, value); }
+  catch (e) {
+    if (!/429|too many|rate limit/i.test(String(e && e.message || e))) throw e;
+    await new Promise((r) => setTimeout(r, STUDIO_KV_RETRY_MS));
+    await env.FIDS_USERS.put(key, value);
+  }
+}
+__name(studioPut, "studioPut");
+
+// A studio route that throws (storage down, a write refused twice) answers
+// as the rest do, in JSON with the CORS headers, so the Studio can say so;
+// an uncaught error is Cloudflare's own page, which the browser cannot read.
+async function studioSafe(origin, run) {
+  try { return await run(); }
+  catch (e) {
+    console.warn("[studio]", String(e && e.message || e).slice(0, 200));
+    return jsonResponse({ error: "The server could not do this just now. Try again in a moment" }, 503, origin);
+  }
+}
+__name(studioSafe, "studioSafe");
 
 async function studioRead(env, key) {
   const raw = await env.FIDS_USERS.get(key);
@@ -2111,13 +2245,19 @@ async function studioRead(env, key) {
 }
 __name(studioRead, "studioRead");
 
-// GET /api/studio/live/{AP}/{id} — PUBLIC: what a TV plays. One read.
-async function handleStudioLive(env, origin, code, id) {
+// GET /api/studio/live/{AP}/{id}[?have=N] — PUBLIC: what a TV plays. One
+// read. A TV that already plays version N (have) is told so, without the
+// design again: it asks every minute, and the design seldom changes.
+async function handleStudioLive(env, origin, code, id, have) {
   const ap = studioAp(code);
   if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
   const live = await studioRead(env, "studio:live:" + ap + ":" + id);
   if (!live || !live.document) return jsonResponse({ error: "No published design here" }, 404, origin);
-  return jsonResponse({ id, airport: ap, version: live.version, publishedAt: live.publishedAt, document: live.document }, 200, origin);
+  if (have && /^\d{1,9}$/.test(have) && Number(have) === live.version) return jsonResponse({ id, airport: ap, version: live.version, same: true }, 200, origin);
+  // a design published before its airport's zone was kept (UTC) runs in it all the same
+  const doc = live.document;
+  if (doc.airport && typeof doc.airport === "object" && Object.prototype.hasOwnProperty.call(STUDIO_AIRPORT_TZ, ap)) doc.airport.timezone = STUDIO_AIRPORT_TZ[ap];
+  return jsonResponse({ id, airport: ap, version: live.version, publishedAt: live.publishedAt, document: doc }, 200, origin);
 }
 __name(handleStudioLive, "handleStudioLive");
 
@@ -2142,29 +2282,30 @@ async function handleStudioGet(env, payload, origin, code, id) {
   const versions = (hist && Array.isArray(hist.versions) ? hist.versions : []).map((v) => ({ version: v.version, publishedAt: v.publishedAt, name: v.document && v.document.name || "" }));
   const index = await studioIndex(env, ap);
   const entry = index && index.docs[id];
-  return jsonResponse({ airport: ap, canChange: canChangeAirport(payload, ap), document: doc, published: entry && entry.published || null, versions }, 200, origin);
+  return jsonResponse({ airport: ap, canChange: canChangeAirport(payload, ap), document: doc, published: entry && entry.published || null, updatedAt: entry && entry.updatedAt || null, versions }, 200, origin);
 }
 __name(handleStudioGet, "handleStudioGet");
 
 async function studioBody(request) {
-  const text = await request.text().catch(() => "");
-  if (text.length > STUDIO_DOC_MAX_BYTES) return { error: "The design is larger than 256 KB. Pictures belong in the media library, not in the design", status: 413 };
+  // the size the request says first, then the bytes it really sent
+  if (Number(request.headers.get("content-length") || 0) > STUDIO_DOC_MAX_BYTES) return studioParse("", true);
+  return studioParse(await request.text().catch(() => ""), false);
+}
+function studioParse(text, declaredTooBig) {
+  if (declaredTooBig || new TextEncoder().encode(text).length > STUDIO_DOC_MAX_BYTES) return { error: "The design is larger than 256 KB. Pictures belong in the media library, not in the design", status: 413 };
   try {
     const body = JSON.parse(text);
     if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "Body must be an object", status: 400 };
     return { body };
   } catch (e) { return { error: "Body must be JSON", status: 400 }; }
 }
+__name(studioParse, "studioParse");
 __name(studioBody, "studioBody");
 
-// PUT /api/studio/designs/{AP}/{id} — save the working copy.
-async function handleStudioSave(request, env, payload, origin, code, id) {
-  const ap = studioAp(code);
-  if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
-  if (!canChangeAirport(payload, ap)) return airportRefused(origin);
-  const got = await studioBody(request);
-  if (got.error) return jsonResponse({ error: got.error }, got.status, origin);
-  const raw = got.body.document !== undefined ? got.body.document : got.body;
+// The design a request sends, cleaned, and the index it goes into: a
+// Response when it cannot be saved.
+async function studioTake(env, origin, ap, id, body) {
+  const raw = body.document !== undefined ? body.document : body;
   if (raw && raw.id !== undefined && raw.id !== id) return jsonResponse({ error: "The design id does not match its address" }, 400, origin);
   let doc;
   try { doc = studioCleanDocument(raw, ap, id); }
@@ -2174,43 +2315,83 @@ async function handleStudioSave(request, env, payload, origin, code, id) {
   const was = index.docs[id];
   if (!was && Object.keys(index.docs).length >= STUDIO_DOCS_PER_AIRPORT) return jsonResponse({ error: "This airport has " + STUDIO_DOCS_PER_AIRPORT + " designs. Delete one first" }, 409, origin);
   if (was && was.family !== doc.family && was.published) return jsonResponse({ error: "A published design keeps its display type. Duplicate it instead" }, 409, origin);
-  await env.FIDS_USERS.put("studio:doc:" + ap + ":" + id, JSON.stringify(doc));
+  return { doc, index, was };
+}
+__name(studioTake, "studioTake");
+
+// PUT /api/studio/designs/{AP}/{id} — save the working copy.
+async function handleStudioSave(request, env, payload, origin, code, id) {
+  const ap = studioAp(code);
+  if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
+  if (!canChangeAirport(payload, ap)) return airportRefused(origin);
+  const got = await studioBody(request);
+  if (got.error) return jsonResponse({ error: got.error }, got.status, origin);
+  const took = await studioTake(env, origin, ap, id, got.body);
+  if (took instanceof Response) return took;
+  const { doc, index, was } = took;
+  await studioPut(env, "studio:doc:" + ap + ":" + id, JSON.stringify(doc));
   index.docs[id] = { id, name: doc.name, family: doc.family, updatedAt: Date.now(), updatedBy: payload.sub || "", published: was && was.published || null };
   index.v = 1;
-  await env.FIDS_USERS.put("studio:index:" + ap, JSON.stringify(index));
-  return jsonResponse({ success: true, id, airport: ap, document: doc, published: index.docs[id].published, missing: studioMissingWords(doc) }, 200, origin);
+  await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
+  return jsonResponse({ success: true, id, airport: ap, document: doc, published: index.docs[id].published, updatedAt: index.docs[id].updatedAt, missing: studioMissingWords(doc) }, 200, origin);
 }
 __name(handleStudioSave, "handleStudioSave");
 
-async function studioPutLive(env, ap, id, index, doc, version, by) {
+// Writes live, the kept versions and the index, each once. The working copy
+// (doc), when given, is written first: the one place a publish saves.
+async function studioPutLive(env, ap, id, index, doc, version, by, working) {
   const publishedAt = Date.now();
   const live = { version, publishedAt, document: { ...doc, status: "published" } };
   const hist = await studioRead(env, "studio:hist:" + ap + ":" + id);
   const versions = (hist && Array.isArray(hist.versions) ? hist.versions : []).filter((v) => v && v.version !== version);
   versions.unshift(live);
-  await env.FIDS_USERS.put("studio:live:" + ap + ":" + id, JSON.stringify(live));
-  await env.FIDS_USERS.put("studio:hist:" + ap + ":" + id, JSON.stringify({ versions: versions.slice(0, STUDIO_HISTORY_KEEP) }));
+  if (working) await studioPut(env, "studio:doc:" + ap + ":" + id, JSON.stringify(working));
+  await studioPut(env, "studio:live:" + ap + ":" + id, JSON.stringify(live));
+  await studioPut(env, "studio:hist:" + ap + ":" + id, JSON.stringify({ versions: versions.slice(0, STUDIO_HISTORY_KEEP) }));
   index.docs[id] = { ...(index.docs[id] || { id }), name: doc.name, family: doc.family, published: { version, publishedAt }, updatedAt: Date.now(), updatedBy: by || "" };
   index.v = 1;
-  await env.FIDS_USERS.put("studio:index:" + ap, JSON.stringify(index));
+  await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
   return live;
 }
 __name(studioPutLive, "studioPutLive");
 
-// POST /api/studio/designs/{AP}/{id}/publish — the saved copy goes live.
-async function handleStudioPublish(env, payload, origin, code, id) {
+// POST /api/studio/designs/{AP}/{id}/publish — the design goes live. With
+// { document } it is saved and published in one request (what the Studio
+// sends: a save and then a publish wrote the index twice inside a second);
+// with no body, the saved copy is published.
+async function handleStudioPublish(request, env, payload, origin, code, id) {
   const ap = studioAp(code);
   if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
   if (!canChangeAirport(payload, ap)) return airportRefused(origin);
+  const missingRefusal = (missing, updatedAt) => jsonResponse({ error: "Not published: every word a passenger reads needs all nine languages (en, fr, es, de, it, pt, ja, zh, ar), and every picture block a picture", missing, updatedAt }, 422, origin);
+  const tooBig = Number(request.headers.get("content-length") || 0) > STUDIO_DOC_MAX_BYTES;
+  const sent = tooBig ? "" : await request.text().catch(() => "");
+  if (tooBig || sent.trim()) {
+    const got = studioParse(sent, tooBig);
+    if (got.error) return jsonResponse({ error: got.error }, got.status, origin);
+    if (got.body.document === undefined) return jsonResponse({ error: "Send the design as { document }, or nothing to publish the saved copy" }, 400, origin);
+    const took = await studioTake(env, origin, ap, id, got.body);
+    if (took instanceof Response) return took;
+    const { doc, index, was } = took;
+    const missing = studioMissingWords(doc);
+    if (missing.length) {
+      // not published, and the working copy is kept: one write of each key
+      await studioPut(env, "studio:doc:" + ap + ":" + id, JSON.stringify(doc));
+      index.docs[id] = { id, name: doc.name, family: doc.family, updatedAt: Date.now(), updatedBy: payload.sub || "", published: was && was.published || null };
+      index.v = 1;
+      await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
+      return missingRefusal(missing, index.docs[id].updatedAt);
+    }
+    const live = await studioPutLive(env, ap, id, index, doc, (was && was.published && was.published.version || 0) + 1, payload.sub, doc);
+    return jsonResponse({ success: true, id, airport: ap, version: live.version, publishedAt: live.publishedAt, updatedAt: index.docs[id].updatedAt, document: doc, missing: [] }, 200, origin);
+  }
   const doc = await studioRead(env, "studio:doc:" + ap + ":" + id);
   if (!doc) return jsonResponse({ error: "Save the design before publishing it" }, 404, origin);
   let clean;
   try { clean = studioCleanDocument(doc, ap, id); }
   catch (e) { if (e instanceof StudioRefused) return jsonResponse({ error: e.message }, 400, origin); throw e; }
   const missing = studioMissingWords(clean);
-  if (missing.length) {
-    return jsonResponse({ error: "Not published: every word a passenger reads needs all nine languages (en, fr, es, de, it, pt, ja, zh, ar), and every picture block a picture", missing }, 422, origin);
-  }
+  if (missing.length) return missingRefusal(missing);
   const index = await studioIndex(env, ap);
   if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
   const was = index.docs[id] && index.docs[id].published;
@@ -2234,10 +2415,9 @@ async function handleStudioRollback(request, env, payload, origin, code, id) {
   const index = await studioIndex(env, ap);
   if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
   const now = index.docs[id] && index.docs[id].published;
-  const live = await studioPutLive(env, ap, id, index, old.document, (now && now.version || want) + 1, payload.sub);
   // the working copy follows, so the next save starts from what is on the TVs
-  await env.FIDS_USERS.put("studio:doc:" + ap + ":" + id, JSON.stringify({ ...old.document, status: "draft", updatedAt: new Date().toISOString() }));
-  return jsonResponse({ success: true, id, airport: ap, version: live.version, from: want, document: { ...old.document, status: "draft" } }, 200, origin);
+  const live = await studioPutLive(env, ap, id, index, old.document, (now && now.version || want) + 1, payload.sub, { ...old.document, status: "draft", updatedAt: new Date().toISOString() });
+  return jsonResponse({ success: true, id, airport: ap, version: live.version, from: want, updatedAt: index.docs[id].updatedAt, document: { ...old.document, status: "draft" } }, 200, origin);
 }
 __name(handleStudioRollback, "handleStudioRollback");
 
@@ -2256,10 +2436,10 @@ async function handleStudioDelete(env, payload, origin, code, id) {
       const s = screens.screens[sid];
       if (s && s.airport === ap && s.design === id) { delete s.design; changed = true; }
     }
-    if (changed) { screens.updatedAt = Date.now(); await env.FIDS_USERS.put("screens", JSON.stringify(screens)); }
+    if (changed) { screens.updatedAt = Date.now(); await studioPut(env, "screens", JSON.stringify(screens)); }
   }
   delete index.docs[id];
-  await env.FIDS_USERS.put("studio:index:" + ap, JSON.stringify(index));
+  await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
   await env.FIDS_USERS.delete("studio:doc:" + ap + ":" + id);
   await env.FIDS_USERS.delete("studio:live:" + ap + ":" + id);
   await env.FIDS_USERS.delete("studio:hist:" + ap + ":" + id);
@@ -15938,7 +16118,7 @@ var fids_proxy_default = {
       // copy and the earlier versions stay below the gate.
       {
         const ml = path.match(/^\/api\/studio\/live\/([A-Za-z0-9]{3,4})\/([A-Za-z0-9_-]{3,64})$/);
-        if (ml && request.method === "GET") return handleStudioLive(env, origin, ml[1], ml[2]);
+        if (ml && request.method === "GET") return studioSafe(origin, () => handleStudioLive(env, origin, ml[1], ml[2], url.searchParams.get("have")));
       }
     }
 
@@ -16050,13 +16230,13 @@ var fids_proxy_default = {
       // airport, changes
       {
         const sl = path.match(/^\/api\/studio\/designs\/([A-Za-z0-9]{3,4})$/);
-        if (sl && request.method === "GET") return handleStudioList(env, payload, origin, sl[1]);
+        if (sl && request.method === "GET") return studioSafe(origin, () => handleStudioList(env, payload, origin, sl[1]));
         const sd = path.match(/^\/api\/studio\/designs\/([A-Za-z0-9]{3,4})\/([A-Za-z0-9_-]{3,64})(\/publish|\/rollback)?$/);
-        if (sd && !sd[3] && request.method === "GET") return handleStudioGet(env, payload, origin, sd[1], sd[2]);
-        if (sd && !sd[3] && request.method === "PUT") return handleStudioSave(request, env, payload, origin, sd[1], sd[2]);
-        if (sd && !sd[3] && request.method === "DELETE") return handleStudioDelete(env, payload, origin, sd[1], sd[2]);
-        if (sd && sd[3] === "/publish" && request.method === "POST") return handleStudioPublish(env, payload, origin, sd[1], sd[2]);
-        if (sd && sd[3] === "/rollback" && request.method === "POST") return handleStudioRollback(request, env, payload, origin, sd[1], sd[2]);
+        if (sd && !sd[3] && request.method === "GET") return studioSafe(origin, () => handleStudioGet(env, payload, origin, sd[1], sd[2]));
+        if (sd && !sd[3] && request.method === "PUT") return studioSafe(origin, () => handleStudioSave(request, env, payload, origin, sd[1], sd[2]));
+        if (sd && !sd[3] && request.method === "DELETE") return studioSafe(origin, () => handleStudioDelete(env, payload, origin, sd[1], sd[2]));
+        if (sd && sd[3] === "/publish" && request.method === "POST") return studioSafe(origin, () => handleStudioPublish(request, env, payload, origin, sd[1], sd[2]));
+        if (sd && sd[3] === "/rollback" && request.method === "POST") return studioSafe(origin, () => handleStudioRollback(request, env, payload, origin, sd[1], sd[2]));
       }
       if (path === "/api/media-assignments" && request.method === "PUT") {
         return handlePutMediaAssignments(request, env, payload, origin);

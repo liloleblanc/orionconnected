@@ -127,7 +127,11 @@
       var off = null;
       try { off = JSON.parse(localStorage.getItem('oc_screen_design_off') || 'null'); } catch (e) {}
       if (!(off && off.id === ID && off.design === a.design && Date.now() - Number(off.at || 0) < 600000)) {
-        return '/studio/player.html?ap=' + encodeURIComponent(a.airport) + '&screen=' + encodeURIComponent(ID) + '&design=' + encodeURIComponent(a.design);
+        // the board, gate and belt ride along, for the player to fall back to
+        var pu = '/studio/player.html?ap=' + encodeURIComponent(a.airport) + '&screen=' + encodeURIComponent(ID) + '&design=' + encodeURIComponent(a.design) + '&board=' + encodeURIComponent(a.board);
+        if (a.gate) pu += '&gate=' + encodeURIComponent(a.gate);
+        if (a.belt && a.board === 'bids') pu += '&belt=' + encodeURIComponent(a.belt);
+        return pu;
       }
     }
     var page = a.board === 'fids' ? 'fids.html' : a.board === 'bids' ? 'bids.html' : 'gids.html';

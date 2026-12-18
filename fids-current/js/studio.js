@@ -2,11 +2,10 @@
   'use strict';
 
   const Schema = window.OrionStudioSchema;
-  const Compat = window.OrionStudioCompat;
   const Airports = window.OrionStudioAirports;
   const StudioData = window.OrionStudioData;
   const Render = window.OrionStudioRender;
-  if (!Schema || !Compat || !Airports || !StudioData || !Render) throw new Error('Airport Display Studio dependencies did not load.');
+  if (!Schema || !Airports || !StudioData || !Render) throw new Error('Airport Display Studio dependencies did not load.');
   // v24042 — the Studio's canvas is a preview, an example of a screen: its
   // clock reads 10:10 (BoardStrings.clockNow, the watch-advert convention).
   // The scene rules still run on the real minutes. ?clock=live shows the time.
@@ -893,7 +892,7 @@
       fetch('../assets/asset-manifest.json').then(function (response) { return response.json(); }).then(function (manifest) {
         assetManifest = manifest;
         if ($('#pickerBody')) openAssetPicker(onPick, $('#pickerSearch') && $('#pickerSearch').value);
-      }).catch(function () { toast('The asset catalog needs the full site — upload a file instead.'); });
+      }).catch(function () { toast('The asset catalog could not be read. Pictures in the media library can still be picked.'); });
     }
     if (!mediaLibrary) {
       mediaLibrary = [];
@@ -1455,7 +1454,27 @@
   const createdHere = {};
   let cloudTimer = null;
 
+  // ONE WRITE A SECOND (v24232). The server writes the index of an airport's
+  // designs on every save, and its storage takes one write a second to the
+  // same key: the Studio's own writes (save, publish, roll back, delete, a
+  // TV's design) go one after another, WRITE_GAP_MS apart, so "Save all"
+  // and an autosave beside a publish never meet inside the same second.
+  const WRITE_GAP_MS = 1100;
+  let writeChain = Promise.resolve();
+  let lastWriteAt = 0;
   function api(method, path, body, raw) {
+    if (method === 'GET') return apiNow(method, path, body, raw);
+    const turn = writeChain.then(function () {
+      const wait = Math.max(0, lastWriteAt + WRITE_GAP_MS - Date.now());
+      return wait ? new Promise(function (go) { setTimeout(go, wait); }) : null;
+    }).then(function () {
+      return apiNow(method, path, body, raw);
+    }).then(function (answer) { lastWriteAt = Date.now(); return answer; });
+    writeChain = turn.catch(function () {});
+    return turn;
+  }
+
+  function apiNow(method, path, body, raw) {
     const headers = {};
     const token = Sign && Sign.token;
     if (token) headers.Authorization = 'Bearer ' + token;
@@ -1500,28 +1519,45 @@
     });
     return doc;
   }
-  /** What a design still lacks before it can go on a TV (the server asks the same). */
+  /**
+   * What a design still lacks before it can go on a TV (the server asks the
+   * same, studioMissingWords): every state it can show, read as the canvas
+   * draws it, so a module a state switches on is asked for its words too. A
+   * word is listed once, under the state it is written in ('' for the design).
+   */
   function missingWords(doc) {
     const out = [];
-    const byId = {};
-    const check = function (module, props, scene) {
-      (Render.WORD_PROPS[module.type] || []).forEach(function (key) {
-        const value = props[key];
-        if (value === undefined || value === '') return;
-        const have = value && typeof value === 'object' ? value : {};
-        const missing = NINE.filter(function (code) { return !have[code]; });
-        const english = String(have.en || '').replace(/\{[a-z.]+\}/gi, '');
-        if (/\p{Ll}{3,}/u.test(english)) ['ja', 'zh', 'ar'].forEach(function (code) { if (have[code] && have[code] === have.en && missing.indexOf(code) === -1) missing.push(code); });
-        if (missing.length) out.push({ module: module.id, type: module.type, prop: key, scene: scene || '', missing: missing });
-      });
+    const listed = {};
+    const own = function (object, key) { return !!object && Object.prototype.hasOwnProperty.call(object, key); };
+    const add = function (module, prop, scene, missing) {
+      const key = module.id + '|' + prop + '|' + scene;
+      if (listed[key]) return;
+      listed[key] = 1;
+      out.push({ module: module.id, type: module.type, prop: prop, scene: scene, missing: missing });
     };
-    (doc.modules || []).forEach(function (module) {
-      byId[module.id] = module;
-      if (module.enabled !== false) check(module, module.props || {}, '');
-      if (module.type === 'image' && module.enabled !== false && !(module.props && module.props.src)) out.push({ module: module.id, type: 'image', prop: 'src', scene: '', missing: ['picture'] });
-    });
-    (doc.scenes || []).forEach(function (scene) {
-      Object.keys(scene.overrides || {}).forEach(function (id) { const entry = scene.overrides[id]; if (entry && entry.props && byId[id]) check(byId[id], entry.props, scene.id); });
+    const states = [{ id: '', overrides: null }].concat((doc.scenes || []).map(function (scene) { return { id: scene.id, overrides: scene.overrides || null }; }));
+    states.forEach(function (state) {
+      (doc.modules || []).forEach(function (module) {
+        const entry = state.overrides && own(state.overrides, module.id) ? state.overrides[module.id] : null;
+        const shown = entry && typeof entry.enabled === 'boolean' ? entry.enabled : module.enabled !== false;
+        if (!shown) return;
+        const base = module.props || {};
+        const over = entry && entry.props && typeof entry.props === 'object' ? entry.props : null;
+        (Render.WORD_PROPS[module.type] || []).forEach(function (key) {
+          const fromState = !!over && own(over, key);
+          const value = fromState ? over[key] : base[key];
+          if (value === undefined || value === '') return;
+          const have = value && typeof value === 'object' ? value : {};
+          const missing = NINE.filter(function (code) { return !have[code]; });
+          const english = String(have.en || '').replace(/\{[a-z.]+\}/gi, '');
+          if (/\p{Ll}{3,}/u.test(english)) ['ja', 'zh', 'ar'].forEach(function (code) { if (have[code] && have[code] === have.en && missing.indexOf(code) === -1) missing.push(code); });
+          if (missing.length) add(module, key, fromState ? state.id : '', missing);
+        });
+        if (module.type === 'image') {
+          const fromState = !!over && own(over, 'src');
+          if (!(fromState ? over.src : base.src)) add(module, 'src', fromState ? state.id : '', ['picture']);
+        }
+      });
     });
     return out;
   }
@@ -1605,13 +1641,22 @@
     });
   }
 
+  // A design ready for the server: a pasted logo moved to the media library
+  // first, and no picture pasted anywhere else.
+  function readyForCloud(model) {
+    return movePastedLogo(model).then(function (moved) {
+      if (!moved) { updateSaveState(); renderCloudChip(); return false; }
+      if (pastedPicture(model)) { cloud.error = 'An image block has a picture pasted into it. Choose it from the asset library instead.'; updateSaveState(); return false; }
+      return true;
+    });
+  }
+
   function cloudSave(doc) {
     const model = doc || documentModel;
     const iata = model.airport.iata;
     if (!cloud.canChange) return Promise.resolve(false);
-    return movePastedLogo(model).then(function (moved) {
-      if (!moved) { updateSaveState(); renderCloudChip(); return false; }
-      if (pastedPicture(model)) { cloud.error = 'An image block has a picture pasted into it. Choose it from the asset library instead.'; updateSaveState(); return false; }
+    return readyForCloud(model).then(function (ready) {
+      if (!ready) return false;
       cloud.saving = true; renderCloudChip();
       return api('PUT', '/api/studio/designs/' + encodeURIComponent(iata) + '/' + encodeURIComponent(model.id), { document: model }).then(function (answer) {
         cloud.saving = false;
@@ -1621,12 +1666,24 @@
           return false;
         }
         cloud.error = '';
-        cloud.docs[model.id] = { id: model.id, name: model.name, family: model.family, updatedAt: Date.now(), published: answer.data.published || null };
+        cloud.docs[model.id] = { id: model.id, name: model.name, family: model.family, updatedAt: Number(answer.data.updatedAt) || Date.now(), published: answer.data.published || null };
+        markSynced(model, answer.data.updatedAt);
+        adoptZone(model, answer.data.document);
         delete createdHere[model.id];
         updateSaveState(); renderCloudChip();
         return true;
       });
     });
+  }
+
+  // The server keeps each design in the time zone of its airport (the
+  // boards' own table): the clock of this preview follows it from the first save.
+  function adoptZone(model, kept) {
+    const tz = kept && kept.airport && typeof kept.airport.timezone === 'string' ? kept.airport.timezone : '';
+    if (tz && model.airport.timezone !== tz) {
+      model.airport.timezone = tz;
+      if (model === documentModel) renderCanvas();
+    }
   }
 
   function scheduleCloudSave() {
@@ -1679,18 +1736,41 @@
     });
   }
 
+  // Which airport copy of each design this browser last sent or took, by
+  // the server's own time (updatedAt of the airport's list), never by this
+  // computer's clock, which may run fast.
+  const SYNCED_KEY = 'orion_studio_synced:v1';
+  function syncedTimes(airport) {
+    try { const all = JSON.parse(localStorage.getItem(Schema.airportStorageKey(SYNCED_KEY, airport)) || '{}'); return all && typeof all === 'object' ? all : {}; }
+    catch (error) { return {}; }
+  }
+  function markSynced(model, at) {
+    const time = Number(at);
+    if (!model || !model.id || !Number.isFinite(time) || time <= 0) return;
+    const all = syncedTimes(model.airport);
+    all[model.id] = time;
+    try { localStorage.setItem(Schema.airportStorageKey(SYNCED_KEY, model.airport), JSON.stringify(all)); } catch (error) {}
+  }
+
   // The design open in this browser, against the airport copy: a User looks
-  // at the airport copy; a newer airport copy (saved from another computer)
-  // replaces the draft; otherwise the draft here is the newer, and is sent.
+  // at the airport copy; when the airport copy is still the one this browser
+  // last sent or took, the draft here is the newer, and is sent; when it
+  // changed since (saved from another computer), it replaces the draft. A
+  // draft this browser never sent nor took is weighed by its time, as before.
   function settleOpenDocument() {
     const saved = cloud.docs[documentModel.id];
     if (!saved) return Promise.resolve();
+    const synced = syncedTimes(documentModel.airport)[documentModel.id];
     const localTime = Date.parse(documentModel.updatedAt || '') || 0;
-    if (cloud.canChange && localTime >= (saved.updatedAt || 0)) { scheduleCloudSave(); return Promise.resolve(); }
-    return fetchDocument(documentModel.id).then(function (fresh) {
-      if (!fresh) return;
+    const oursIsNewer = synced ? synced === saved.updatedAt : localTime >= (saved.updatedAt || 0);
+    if (cloud.canChange && oursIsNewer) { scheduleCloudSave(); return Promise.resolve(); }
+    const id = documentModel.id;
+    return api('GET', '/api/studio/designs/' + encodeURIComponent(documentModel.airport.iata) + '/' + encodeURIComponent(id)).then(function (answer) {
+      if (answer.status !== 200 || !answer.data.document || id !== documentModel.id) return;
+      const fresh = wordsToMaps(Schema.normalizeDocument(answer.data.document));
       const differs = JSON.stringify(Object.assign({}, fresh, { updatedAt: '' })) !== JSON.stringify(Object.assign({}, documentModel, { updatedAt: '' }));
       if (differs) adoptDocument(fresh, cloud.canChange ? 'Opened the newer copy saved for ' + documentModel.airport.iata + '.' : 'Opened the copy saved for ' + documentModel.airport.iata + ' (look only).');
+      markSynced(documentModel, answer.data.updatedAt || saved.updatedAt);
     });
   }
 
@@ -1842,11 +1922,12 @@
     const id = documentModel.id;
     return api('POST', '/api/studio/designs/' + encodeURIComponent(iata) + '/' + encodeURIComponent(id) + '/rollback', { version: version }).then(function (answer) {
       if (answer.status !== 200) { toast(cloudRefusal(answer, 'Not rolled back')); return false; }
-      cloud.docs[id] = Object.assign({}, cloud.docs[id], { published: { version: answer.data.version, publishedAt: Date.now() }, updatedAt: Date.now() });
+      cloud.docs[id] = Object.assign({}, cloud.docs[id], { published: { version: answer.data.version, publishedAt: Date.now() }, updatedAt: Number(answer.data.updatedAt) || Date.now() });
       if (answer.data.document) {
         const back = wordsToMaps(Schema.normalizeDocument(answer.data.document));
         back.updatedAt = new Date().toISOString();
         adoptDocument(back);
+        markSynced(back, answer.data.updatedAt);
       }
       publishLocalCopy(answer.data.version);
       $('#studioDialog').close();
@@ -1855,22 +1936,44 @@
     });
   }
 
+  // Saved and published in one request: the server writes each of its keys
+  // once (a save and then a publish wrote the airport's index twice inside a
+  // second, and the second write was refused).
   function cloudPublish() {
-    const iata = documentModel.airport.iata;
-    const id = documentModel.id;
+    const model = documentModel;
+    const iata = model.airport.iata;
+    const id = model.id;
     clearTimeout(cloudTimer);
-    return cloudSave(documentModel).then(function (savedNow) {
-      if (!savedNow) { toast(cloud.error || 'Not saved for ' + iata + '.'); return false; }
-      return api('POST', '/api/studio/designs/' + encodeURIComponent(iata) + '/' + encodeURIComponent(id) + '/publish').then(function (answer) {
+    if (!cloud.canChange) return Promise.resolve(false);
+    return readyForCloud(model).then(function (ready) {
+      if (!ready) { toast(cloud.error || 'Not saved for ' + iata + '.'); return false; }
+      cloud.saving = true; renderCloudChip();
+      return api('POST', '/api/studio/designs/' + encodeURIComponent(iata) + '/' + encodeURIComponent(id) + '/publish', { document: model }).then(function (answer) {
+        cloud.saving = false;
+        const kept = answer.status === 200 || answer.status === 422;
+        if (kept) {
+          // the working copy is saved for the airport either way
+          cloud.error = '';
+          cloud.docs[id] = Object.assign({}, cloud.docs[id], { id: id, name: model.name, family: model.family, updatedAt: Number(answer.data.updatedAt) || Date.now() });
+          markSynced(model, answer.data.updatedAt);
+          adoptZone(model, answer.data.document);
+          delete createdHere[id];
+        }
         if (answer.status === 422 && Array.isArray(answer.data.missing)) {
+          updateSaveState(); renderCloudChip();
           toast('Not published: ' + answer.data.missing.length + ' word' + (answer.data.missing.length === 1 ? '' : 's') + ' still to fill in. See the Lang tab.');
           return false;
         }
-        if (answer.status !== 200) { toast(cloudRefusal(answer, 'Not published')); return false; }
-        cloud.docs[id] = Object.assign({}, cloud.docs[id], { published: { version: answer.data.version, publishedAt: answer.data.publishedAt } });
+        if (!kept) {
+          cloud.error = cloudRefusal(answer, 'Not published');
+          updateSaveState(); renderCloudChip();
+          toast(cloud.error);
+          return false;
+        }
+        cloud.docs[id].published = { version: answer.data.version, publishedAt: answer.data.publishedAt };
         publishLocalCopy(answer.data.version);
-        updateSaveState();
-        toast('“' + documentModel.name + '” v' + answer.data.version + ' is published for ' + iata + '. Its TVs change within about a minute.');
+        updateSaveState(); renderCloudChip();
+        toast('“' + model.name + '” v' + answer.data.version + ' is published for ' + iata + '. Its TVs change within about a minute.');
         return true;
       });
     });

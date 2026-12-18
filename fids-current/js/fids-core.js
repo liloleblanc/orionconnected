@@ -1149,8 +1149,13 @@ function _fidsScreenDrift(doc, id) {
     try { off = JSON.parse(localStorage.getItem('oc_screen_design_off') || 'null'); } catch (e) {}
     var played = off && off.id === id && off.design === doc.design && Date.now() - Number(off.at || 0) < FIDS_SCREEN_DESIGN_OFF_MS;
     if (!played) {
-      return '/studio/player.html?ap=' + encodeURIComponent(doc.airport) + '&screen=' + encodeURIComponent(id)
-           + '&design=' + encodeURIComponent(doc.design);
+      // the board, gate and belt ride along: the player falls back to this
+      // board with them when it cannot read anything at its start (offline)
+      var pu = '/studio/player.html?ap=' + encodeURIComponent(doc.airport) + '&screen=' + encodeURIComponent(id)
+             + '&design=' + encodeURIComponent(doc.design) + '&board=' + encodeURIComponent(doc.board);
+      if (doc.gate) pu += '&gate=' + encodeURIComponent(doc.gate);
+      if (doc.belt && doc.board === 'bids') pu += '&belt=' + encodeURIComponent(doc.belt);
+      return pu;
     }
   }
   var here = window.location.pathname.replace(/^\//, '').replace(/\.html$/, '');

@@ -37,14 +37,19 @@
     return T(key, context).toLocaleUpperCase(Strings ? Strings.META[l].intl : 'en');
   }
   function TF(key, context, fields) { return Strings ? Strings.fill(T(key, context), fields, true) : ''; }
+  // v24232 — Expected, Landed (v24120: down, not yet at the gate) and Early
+  // have their own words; on a TV (strictWords) a status the store has no
+  // word for is not drawn at all, never in the feed's English.
   const STATUS_KEYS = Object.freeze({
     'On time': 'stOnTime', 'En route': 'stEnRoute', 'Boarding': 'stBoarding', 'Final call': 'stFinalCall',
     'Gate closed': 'stGateClosed', 'Departed': 'stDeparted', 'Arrived': 'stArrived', 'Delayed': 'stDelayed',
-    'Cancelled': 'stCancelled', 'Diverted': 'stDiverted', 'Scheduled': 'stScheduled'
+    'Cancelled': 'stCancelled', 'Diverted': 'stDiverted', 'Scheduled': 'stScheduled', 'Expected': 'stExpected',
+    'Landed': 'stLanded', 'Early': 'appStEarly'
   });
   function statusText(status, context) {
-    const key = STATUS_KEYS[status];
-    return key ? T(key, context) : String(status == null ? '' : status);
+    const key = Object.prototype.hasOwnProperty.call(STATUS_KEYS, status) ? STATUS_KEYS[status] : '';
+    if (key) return T(key, context);
+    return context && context.strictWords ? '' : String(status == null ? '' : status);
   }
   // A row's time ('5:30 AM' or '17:30') in the language's own clock.
   function displayTime(value, context) {
@@ -204,10 +209,22 @@
     return '';
   }
 
+  // The header's own title when staff typed none: the gate on a gate
+  // screen, baggage claim on a belt screen, departures on the others.
+  function defaultTitle(context) {
+    if (context.family === 'gids') {
+      const row = firstRow(context, 'departures');
+      const gate = context.gate || (row[2] && row[2] !== '—' ? row[2] : '');
+      return T('gateWord', context) + (gate ? ' ' + gate : '');
+    }
+    if (context.family === 'bids') return T('greetBags', context);
+    return TRANSLATED_TITLES[langOf(context)] || '';
+  }
+
   function headerContent(module, context) {
     const title = module.props.title
       ? resolveTokens(module.props.title, context)
-      : escapeHTML(TRANSLATED_TITLES[langOf(context)] || '');
+      : escapeHTML(defaultTitle(context));
     const airportName = module.props.brandName
       ? resolveTokens(module.props.brandName, context)
       : escapeHTML(context.airport.name || TF('airportNamed', context, { IATA: context.airport.iata }));
@@ -278,7 +295,8 @@
         columns.map(function (column) { return tableCell(column.key, row, context); }).join('') + '</div>';
     }).join('');
     for (let filler = source.length; source.length && filler < perPage; filler += 1) body += '<div class="fx-row fx-row-blank"></div>';
-    if (!source.length) body = '<div class="fx-empty">' + escapeHTML(T('noScheduled', context)) + '</div>';
+    // no rows because the feed could not be read is said so, not "no flights"
+    if (!source.length) body = '<div class="fx-empty">' + escapeHTML(T(context.feedDown ? 'feedUnavailable' : 'noScheduled', context)) + '</div>';
     const pager = pages > 1 ? '<span class="fx-page">' + escapeHTML(TU('colPage', context)) + ' ' + (page + 1) + ' / ' + pages + '</span>' : '';
     const editPill = context.editing && context.selectedId === module.id
       ? '<button type="button" class="cm-edit-pill" data-edit-flights>✎ Edit flights</button>' : ''; // i18n-ok: operator
@@ -306,7 +324,9 @@
 
   function destinationWeatherContent(module, context) {
     const departure = firstRow(context, 'departures');
-    const weather = context.weather || {};
+    // the weather where the flight goes (the player reads it for the city of
+    // the row); the editor's preview has only the one sample
+    const weather = (context.destinationWeather !== undefined ? context.destinationWeather : context.weather) || {};
     const temperature = weather.temperature != null ? weather.temperature + '°' + (weather.unit || 'C') : '—';
     const city = escapeHTML(String(departure[1]).split(' (')[0]);
     return '<div class="preview-ad mod-fill"><small>' + escapeHTML(TU('weather', context)) + '</small><b>' + city + '<br>' + escapeHTML(temperature) + '</b><small>' + escapeHTML(wxWord(weather, context) || T('noData', context)) + '</small></div>';
@@ -423,9 +443,10 @@
     return '<div class="fx-boxfill" style="' + style + '"></div>';
   }
 
-  function imageBlockContent(module) {
+  function imageBlockContent(module, context) {
     const props = module.props;
-    if (!props.src) return '<div class="mod-placeholder">Image — choose from the asset library</div>';
+    // the hint is the editor's; a screen shows nothing where no picture is
+    if (!props.src) return context && context.editing ? '<div class="mod-placeholder">Image — choose from the asset library</div>' : '';
     const fit = props.fit === 'cover' ? 'cover' : 'contain';
     return '<div class="fx-image" style="background:' + safeColor(props.bg, '#00000000').replace('#00000000', 'transparent') + '">' +
       '<img src="' + escapeHTML(props.src) + '" alt="" style="object-fit:' + fit + '"></div>';
@@ -485,7 +506,7 @@
     switch (module.type) {
       case 'text': return textBlockContent(module, context);
       case 'box': return boxBlockContent(module);
-      case 'image': return imageBlockContent(module);
+      case 'image': return imageBlockContent(module, context);
       case 'clock': return clockBlockContent(module, context);
       case 'airport-header': return headerContent(module, context);
       case 'flight-table': case 'claim-table': return tableContent(module, context);

@@ -31,6 +31,8 @@
   const FOLLOW_MS = 30000;
   const DESIGN_MS = 60000;
   const DOCK_MS = 300000;
+  const WX_MS = 30 * 60000;
+  const WX_RETRY_MS = 5 * 60000;
   const tvScreen = SCREEN_RE.test(params.get('screen') || '') ? params.get('screen') : '';
   const liveDesign = DESIGN_RE.test(params.get('design') || '') ? params.get('design') : '';
   const liveAirport = /^[A-Za-z0-9]{3,4}$/.test(params.get('ap') || '') ? params.get('ap') : '';
@@ -54,7 +56,17 @@
   let flightRowsLoaded = false;
   let weatherNow = null;
   let languageIndex = 0;
-  let tvLine = null;
+  let flightsDown = false;
+  let destinationWeather = null;
+  const weatherAt = {};
+  // the TV's line as its address carries it (the board, its gate or belt):
+  // where it goes when nothing could be read at the start, offline, rather
+  // than the pairing page; the line read from the server replaces it
+  let tvLine = tvMode && /^(fids|gids|bids)$/.test(params.get('board') || '') ? {
+    provisional: true, claimed: true, airport: liveAirport.toUpperCase(), board: params.get('board'),
+    gate: /^[A-Z]?[0-9]{1,3}[A-Z]?$/i.test(params.get('gate') || '') ? params.get('gate') : '',
+    belt: /^[A-Z0-9]{1,3}(-[A-Z0-9]{1,3})?$/i.test(params.get('belt') || '') ? params.get('belt') : ''
+  } : null;
   let tvLanguages = null;
   let leaving = false;
 
@@ -129,9 +141,18 @@
       return documentModel.data.flights.map(function (flight) { return [flight.flight, flight.city, flight.gate, flight.time, flight.status]; });
     }
     let rows = direction === 'arrivals' ? arrivalRows : flightRows;
-    // a gate TV shows the flights of its own gate (its line in the list)
-    const gate = liveDesign && tvLine && tvLine.board === 'gids' && tvLine.gate ? String(tvLine.gate).toUpperCase() : '';
-    if (gate && direction !== 'arrivals') rows = rows.filter(function (flight) { return String(flight.gate || '').toUpperCase() === gate; });
+    if (liveDesign) {
+      // a gate TV shows the flights of its own gate, a belt TV the arrivals
+      // of its belt (its line in the list: 4, 04 or Gate 4 are one gate)
+      const gate = tvLine && tvLine.board === 'gids' && tvLine.gate ? tvLine.gate : '';
+      const belt = tvLine && tvLine.board === 'bids' && tvLine.belt ? tvLine.belt : '';
+      if (gate && direction !== 'arrivals') rows = rows.filter(function (flight) { return StudioData.samePlace(flight.gate, gate); });
+      if (belt && direction === 'arrivals') rows = rows.filter(function (flight) { return StudioData.samePlace(flight.belt, belt); });
+      // and keeps them as the boards keep them: by time, the gone ones off
+      const family = documentModel && documentModel.family;
+      const kind = family === 'gids' && direction !== 'arrivals' ? 'gate' : family === 'bids' && direction === 'arrivals' ? 'belt' : 'board';
+      rows = StudioData.tvRows(rows, kind, Date.now());
+    }
     if (flightRowsLoaded) return rows.map(function (flight) {
       const location = direction === 'arrivals' ? (flight.belt || '—') : (flight.gate || flight.belt || '—');
       return [flight.flight, flight.city + (flight.airport ? ' (' + flight.airport + ')' : ''), location, flight.time, flight.status];
@@ -200,6 +221,10 @@
       dataBadge: liveDesign ? '' : badge.canvas,
       clock: clock,
       weather: weatherNow,
+      // on a TV, the weather where its next flight goes (destination-weather)
+      destinationWeather: liveDesign ? destinationWeather : undefined,
+      gate: liveDesign && tvLine && tvLine.board === 'gids' ? tvLine.gate || '' : '',
+      feedDown: liveDesign && flightsDown,
       rows: rows,
       nextLanguage: nextLanguageLabel(),
       brandLogo: documentModel.brand && documentModel.brand.logo || '',
@@ -222,6 +247,8 @@
     if (typeof window.adbFetch === 'function') return Promise.resolve(window.adbFetch);
     if (pilotRouterPromise) return pilotRouterPromise;
     window.AP = window.AP || {};
+    // the airport's zone, as the published design carries it (the server
+    // stores each design with its airport's zone, the boards' AP)
     window.AP[airport.iata] = window.AP[airport.iata] || { tz: airport.timezone || 'UTC' };
     window._yqmCacheAircraftMerge = window._yqmCacheAircraftMerge || async function () {};
     // The code list and the name words of the boards (shared-names.js): the
@@ -314,7 +341,9 @@
     leaving = true;
     try {
       if (failed) localStorage.setItem(OFF_KEY, JSON.stringify({ id: tvScreen, design: liveDesign, at: Date.now() }));
-      if (line && line.claimed) {
+      // the TV's own choices, from its line as the server has it (never the
+      // address's stand-in, which carries none: the board keeps its own)
+      if (line && line.claimed && !line.provisional) {
         const own = line.choices && typeof line.choices === 'object' && !Array.isArray(line.choices) ? line.choices : {};
         localStorage.setItem('oc_screen_choices', JSON.stringify({ id: tvScreen, choices: own, at: Date.now() }));
       }
@@ -322,9 +351,16 @@
     location.replace(line && line.claimed && line.airport && line.board ? boardAddress(line) : '/screen.html');
   }
 
+  // An answer, { missing } when the server says there is nothing there (404,
+  // or 400 for an address it cannot read), or null for no answer: offline,
+  // or a server that could not answer just now (5xx, 429), which is no
+  // reason to leave a design that plays.
   function readJson(address) {
     return fetch(address + (address.indexOf('?') === -1 ? '?' : '&') + '_oc=' + Date.now(), { cache: 'no-store' })
-      .then(function (response) { return response.ok ? response.json() : { missing: response.status }; }, function () { return null; });
+      .then(function (response) {
+        if (response.ok) return response.json().catch(function () { return null; });
+        return response.status === 404 || response.status === 400 ? { missing: response.status } : null;
+      }, function () { return null; });
   }
 
   // The TV's line: null when it could not be read (offline: stay as it is).
@@ -339,7 +375,11 @@
       if (moved) {
         if (line.design && line.airport) {
           leaving = true;
-          location.replace('/studio/player.html?ap=' + encodeURIComponent(line.airport) + '&screen=' + encodeURIComponent(tvScreen) + '&design=' + encodeURIComponent(line.design));
+          let next = '/studio/player.html?ap=' + encodeURIComponent(line.airport) + '&screen=' + encodeURIComponent(tvScreen) + '&design=' + encodeURIComponent(line.design);
+          if (/^(fids|gids|bids)$/.test(line.board || '')) next += '&board=' + encodeURIComponent(line.board);
+          if (line.gate) next += '&gate=' + encodeURIComponent(line.gate);
+          if (line.belt && line.board === 'bids') next += '&belt=' + encodeURIComponent(line.belt);
+          location.replace(next);
         } else toBoard(line, false);
         return null;
       }
@@ -350,8 +390,11 @@
   // The published design, from the server. A design that is gone, or that
   // the schema cannot read, or is not for this kind of screen, is broken.
   function loadLiveDesign() {
-    return readJson(API + '/api/studio/live/' + encodeURIComponent(airport.iata) + '/' + encodeURIComponent(liveDesign)).then(function (answer) {
+    // the version it plays: the server answers { same } without the design
+    const have = documentModel && documentVersion ? '?have=' + documentVersion : '';
+    return readJson(API + '/api/studio/live/' + encodeURIComponent(airport.iata) + '/' + encodeURIComponent(liveDesign) + have).then(function (answer) {
       if (!answer) return false;                                    // offline: keep what is on screen
+      if (answer.same && documentModel && answer.version === documentVersion) return false;
       if (answer.missing || !answer.document) { if (tvMode) toBoard(tvLine, true); return false; }
       let next = null, validation = { valid: false };
       try {
@@ -360,7 +403,7 @@
       } catch (error) { next = null; }
       const fits = !!next && (!tvLine || !tvLine.board || next.family === tvLine.board);
       if (!validation.valid || !fits) { if (tvMode) toBoard(tvLine, true); return false; }
-      if (answer.document.airport && answer.document.airport.timezone) airport.timezone = answer.document.airport.timezone;
+      if (next.airport && next.airport.timezone) airport.timezone = next.airport.timezone;
       documentModel = next;
       documentVersion = answer.version || 1;
       documentIsDraft = false;
@@ -392,11 +435,62 @@
       if (!routerFetch) { if (tvMode) toBoard(tvLine, true); return; }
       dataAdapter = StudioData.operationalReadOnlyAdapter(routerFetch, airport);
     }
-    try { flightRows = await dataAdapter.flights('departures'); } catch (error) {}
-    try { arrivalRows = await dataAdapter.flights('arrivals'); } catch (error) {}
+    let failed = 0;
+    try { flightRows = await dataAdapter.flights('departures'); } catch (error) { failed += 1; }
+    try { arrivalRows = await dataAdapter.flights('arrivals'); } catch (error) { failed += 1; }
+    // no rows because the feed could not be read says so (feedUnavailable)
+    flightsDown = failed > 0 && !flightRows.length && !arrivalRows.length;
     flightRowsLoaded = true;
     dataHealth = { ok: true, source: 'operational-read-only', fallback: false };
+    await refreshWeather();
     drawFrame();
+  }
+
+  // ── WEATHER ON A TV ─────────────────────────────────────────────────────
+  // MET Norway's reading through the site's /wxcurrent, as the boards ask it
+  // (fids-core.js _fetchMetWx): the airport's own, and the one where the
+  // gate's next flight goes. Each place is asked at most every half hour
+  // (WX_MS, the boards' TOMORROW_TTL), five minutes after a miss; a reading
+  // that could not be had keeps the last one. A place with no coordinates
+  // (js/airport-coords.js, the boards' table) has no reading.
+  function placeOf(code) {
+    const table = window.AIRPORT_COORDS;
+    const at = table && Object.prototype.hasOwnProperty.call(table, code) ? table[code] : null;
+    if (!at) return null;
+    const lat = Number(at.lat != null ? at.lat : at[0]);
+    const lon = Number(at.lon != null ? at.lon : at[1]);
+    return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? [lat, lon] : null;
+  }
+
+  function weatherFor(code) {
+    const key = String(code || '').toUpperCase();
+    if (!/^[A-Z0-9]{3,4}$/.test(key)) return Promise.resolve(null);
+    const kept = weatherAt[key];
+    if (kept && Date.now() < kept.next) return Promise.resolve(kept.reading);
+    const place = placeOf(key);
+    if (!place) { weatherAt[key] = { reading: null, next: Date.now() + WX_MS }; return Promise.resolve(null); }
+    const unit = BoardStrings.tempUnit ? BoardStrings.tempUnit('', airport.timezone) : 'C';
+    return fetch('/wxcurrent?location=' + place[0] + ',' + place[1]).then(function (response) {
+      return response.ok ? response.json() : null;
+    }).then(function (answer) {
+      const reading = StudioData.metWeather(answer, unit);
+      weatherAt[key] = reading ? { reading: reading, next: Date.now() + WX_MS } : { reading: kept ? kept.reading : null, next: Date.now() + WX_RETRY_MS };
+      return weatherAt[key].reading;
+    }, function () {
+      weatherAt[key] = { reading: kept ? kept.reading : null, next: Date.now() + WX_RETRY_MS };
+      return weatherAt[key].reading;
+    });
+  }
+
+  async function refreshWeather() {
+    if (!documentModel) return;
+    // the airport's own: the weather strip, and {weather.temp} in any words
+    weatherNow = await weatherFor(airport.iata);
+    if (documentModel.modules.some(function (module) { return module.type === 'destination-weather'; })) {
+      const next = baseRows('departures')[0];
+      const code = next && (String(next[1]).match(/\(([A-Z0-9]{3,4})\)$/) || [])[1];
+      destinationWeather = code ? await weatherFor(code) : null;
+    }
   }
 
   async function startLive() {
