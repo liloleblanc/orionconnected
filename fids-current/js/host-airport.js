@@ -556,3 +556,154 @@
     }
   } catch (e) {}
 })();
+
+/* ───────────────────────────────────────────────────────────────────────────
+ * A PAIRED TV'S OWN CHOICES  (v24231)
+ *
+ * A TV paired through the Screens list carries its code in its address
+ * (?screen=<six characters>), with its airport, board and gate or belt. Its
+ * other choices are on its line in the Screens list too, and the server
+ * sends them with the screen's record (GET /api/screens/<code>, `choices`):
+ *   langs   one or two board languages, the first the main one
+ *   view    dep or arr: departures only or arrivals only (fids)
+ *   turned  up (upright, the TV turns its own picture), 90 (the picture
+ *           turned right, clockwise), 270 (turned left)
+ *   blocks  { aircraft, media, map }: the gate screen blocks on or off (gids)
+ *
+ * Some of them decide the page before anything is drawn (a turned screen is
+ * laid out in the head, before layout), so the last choices read are kept in
+ * this browser (localStorage oc_screen_choices, with the code they belong to)
+ * and every board reads them from here as it starts. fids-core.js asks the
+ * server again as the board starts and with the screen's own 30-second check
+ * (_fidsScreenChoicesTake), keeps the new answer here, and reloads the page
+ * when what it shows would change.
+ *
+ * THEY OUTRANK what this browser keeps for the old menu (the saved languages,
+ * the gate blocks), and never the address: ?langs= / ?lang=, ?mode=dep|arr,
+ * ?rot= / ?orient= written in an address still decide on that page (the
+ * stream screens are set up that way). ?rot=0 is the address saying "as the
+ * TV reports itself". A page in a frame, or with no code, has no choices.
+ *
+ * No words here: languages are kept as the two letters sent and matched
+ * against the store's list where they are used (BoardStrings.resolveLangs).
+ * ─────────────────────────────────────────────────────────────────────────── */
+(function () {
+  'use strict';
+  var KEY = 'oc_screen_choices';
+  var REGISTRY_ID = /^[A-HJ-NP-Z2-9]{6}$/;
+  var TWO_LETTERS = /^[a-z]{2}$/;
+  var VIEWS = ['dep', 'arr'];
+  var TURNS = ['up', '90', '270'];
+  var BLOCKS = ['aircraft', 'media', 'map'];
+
+  function query() {
+    try { return new URLSearchParams(window.location.search); } catch (e) { return null; }
+  }
+  function framed() {
+    try { return window.top !== window.self; } catch (e) { return true; }
+  }
+  /** The code of this paired TV, or '' (no code, or a page in a frame). */
+  function screenId() {
+    if (framed()) return '';
+    var q = query();
+    var v = q ? (q.get('screen') || '') : '';
+    return REGISTRY_ID.test(v) ? v : '';
+  }
+  /** fids, gids or bids: the board this page is. */
+  function boardPage() {
+    try {
+      var m = /^\/(fids|gids|bids)(\.html)?\/?$/.exec(String(window.location.pathname || ''));
+      return m ? m[1] : '';
+    } catch (e) { return ''; }
+  }
+  /** Only what a board reads, from whatever was kept or sent. */
+  function clean(raw) {
+    var c = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+    var out = {};
+    if (Array.isArray(c.langs)) {
+      var l = [];
+      for (var i = 0; i < c.langs.length && l.length < 2; i++) {
+        var v = String(c.langs[i] == null ? '' : c.langs[i]);
+        if (TWO_LETTERS.test(v) && l.indexOf(v) === -1) l.push(v);
+      }
+      if (l.length) out.langs = l;
+    }
+    if (VIEWS.indexOf(c.view) !== -1) out.view = c.view;
+    if (TURNS.indexOf(c.turned) !== -1) out.turned = c.turned;
+    if (c.blocks && typeof c.blocks === 'object') {
+      var b = {}, on = 0;
+      for (var k = 0; k < BLOCKS.length; k++) {
+        b[BLOCKS[k]] = c.blocks[BLOCKS[k]] !== false;
+        if (b[BLOCKS[k]]) on++;
+      }
+      // all three on is the usual; none on is never a board
+      if (on && on < BLOCKS.length) out.blocks = b;
+    }
+    return out;
+  }
+  /** The choices kept in this browser for this TV. */
+  function stored() {
+    var id = screenId();
+    if (!id) return {};
+    try {
+      var s = JSON.parse(window.localStorage.getItem(KEY) || 'null');
+      if (!s || s.id !== id) return {};
+      return clean(s.choices);
+    } catch (e) { return {}; }
+  }
+  /** The choices the address of this page decides itself. */
+  function pinned() {
+    var q = query(), out = {};
+    if (!q) return out;
+    if (q.get('langs') || q.get('lang')) out.langs = true;
+    var m = q.get('mode');
+    if (m === 'dep' || m === 'arr') out.view = true;
+    if (q.get('rot') || q.get('orient')) out.turned = true;
+    return out;
+  }
+  /** What this page follows of `choices` (the kept ones when none are given):
+   *  the ones its address leaves open, and only those its board has. */
+  function effective(choices) {
+    var c = choices ? clean(choices) : stored(), pin = pinned(), page = boardPage(), out = {};
+    if (!page) return out;
+    if (c.langs && !pin.langs) out.langs = c.langs;
+    if (c.view && !pin.view && page === 'fids') out.view = c.view;
+    if (c.turned && !pin.turned) out.turned = c.turned;
+    if (c.blocks && page === 'gids') out.blocks = c.blocks;
+    return out;
+  }
+  // What this page follows from the moment it starts; a change reloads it.
+  var atStart = effective();
+  /** Keeps the choices the server sent for this TV. True when they stuck. */
+  function keep(choices) {
+    var id = screenId();
+    if (!id) return false;
+    var c = clean(choices);
+    try {
+      window.localStorage.setItem(KEY, JSON.stringify({ id: id, choices: c, at: Date.now() }));
+      return JSON.stringify(stored()) === JSON.stringify(c);
+    } catch (e) { return false; }
+  }
+  function same(a, b) { return JSON.stringify(a || {}) === JSON.stringify(b || {}); }
+
+  try {
+    window.fidsScreenChoices = {
+      id: screenId,
+      clean: clean,
+      stored: stored,
+      effective: effective,
+      keep: keep,
+      same: same,
+      /** What the page started with. */
+      atStart: function () { return atStart; },
+      /** The TV's languages, as text for the store's resolver ('' when none). */
+      langs: function () { return atStart.langs ? atStart.langs.join(',') : ''; },
+      /** dep, arr, or '' (the board's own: the two take turns). */
+      view: function () { return atStart.view || ''; },
+      /** up, 90, 270, or '' (as the TV reports itself). */
+      turned: function () { return atStart.turned || ''; },
+      /** { aircraft, media, map } on or off, or null (the board's own). */
+      blocks: function () { return atStart.blocks ? { aircraft: atStart.blocks.aircraft, media: atStart.blocks.media, map: atStart.blocks.map } : null; }
+    };
+  } catch (e) {}
+})();

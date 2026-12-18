@@ -127,7 +127,20 @@
     // A gate board with no gate picks one for itself. Passing it through is the
     // difference between a screen that IS gate 4 and one merely named after it.
     if (a.gate) u += '&gate=' + encodeURIComponent(a.gate);
+    // v24231 — and the belt a baggage screen shows, set on its line in the list
+    if (a.belt && a.board === 'bids') u += '&belt=' + encodeURIComponent(a.belt);
     return u;
+  }
+
+  // v24231 — the TV's own choices on its line in the list (languages, a view,
+  // a turned screen, gate blocks) are kept in this browser before the board
+  // opens, where the board reads them as it starts (fidsScreenChoices in
+  // js/host-airport.js reads this key and checks every value it holds).
+  function keepChoices(a) {
+    try {
+      var c = (a.choices && typeof a.choices === 'object' && !Array.isArray(a.choices)) ? a.choices : {};
+      localStorage.setItem('oc_screen_choices', JSON.stringify({ id: ID, choices: c, at: Date.now() }));
+    } catch (e) {}
   }
 
   var failures = 0;
@@ -143,6 +156,7 @@
         // walked back here with a Back button.
         el.sub.textContent = doc.name || 'Claimed';
         say('opening ' + doc.airport + ' ' + doc.board);
+        keepChoices(doc);
         setTimeout(function () { location.replace(boardUrl(doc)); }, 600);
       })
       .catch(function () {

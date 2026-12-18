@@ -1810,6 +1810,103 @@ __name(handleGetDryDock, "handleGetDryDock");
 // a billion), while still being readable off a TV across a room.
 const SCREEN_ID_RE = /^[A-HJ-NP-Z2-9]{6}$/;   // no I/O/0/1 — they are read wrong off a screen
 
+// ── A TV'S OWN CHOICES (v24231) ───────────────────────────────────────────
+// Beside its airport, board and gate, a screen in the list can carry what
+// only that TV should do differently:
+//   belt     a baggage board: the belt it shows ("" lets the board choose)
+//   choices  langs   one or two of the board languages, the first the main one
+//            view    "dep" or "arr" on a departures and arrivals board;
+//                    none: the two take turns
+//            turned  "up" (upright, the TV turns its own picture), "90" (the
+//                    picture turned right, clockwise),
+//                    "270" (turned left); none: as the TV reports itself
+//            blocks  { aircraft, media, map } on or off, on a gate board;
+//                    none: all three
+// Each value is one the boards read (fidsScreenChoices in host-airport.js,
+// resolveLangs in board-strings.js, fids-core.js and gids-layout.js), and
+// anything else is refused with a 400. A choice at its usual value is not
+// stored. A request that leaves `belt` or `choices` out keeps what the
+// screen has (the old menu sends neither), minus what the board it is given
+// does not have. Who may change them is who may change the screen.
+const SCREEN_LANGS = ["en", "fr", "es", "de", "it", "pt", "ja", "zh", "ar"];   // BoardStrings.LANGS
+const SCREEN_VIEWS = ["dep", "arr"];
+const SCREEN_TURNS = ["up", "90", "270"];
+const SCREEN_BLOCKS = ["aircraft", "media", "map"];
+const SCREEN_CHOICE_KEYS = ["langs", "view", "turned", "blocks"];
+// The airports of Québec, where the boards put French first (FR_FIRST in
+// board-strings.js; tests/screen-own-choices.test.js keeps the two equal).
+// A TV there keeps French among its languages: the law and the boards both
+// want French on every public screen there (v24231).
+const SCREEN_FR_FIRST = new Set([
+  "YUL", "YQB", "YHU", "YRJ", "YMX", "YMY", "YBG", "YVO", "YZV", "YUY", "YGP", "YGL",
+  "YGW", "YKQ", "YPX", "YVP", "YHR", "YNA", "YBC", "YTF", "AKV", "YIK", "YZG", "YQC",
+  "YKG", "XGR", "SSQ", "YAH", "YAR", "YAU", "YBJ", "YBX", "YDO", "YEY", "YFE", "YFG",
+  "YGR", "YGV", "YIF", "YJN", "YKL", "YKU", "YLP", "YLQ", "YLS", "YME", "YML", "YMT",
+  "YMW", "YNC", "YND", "YNM", "YNS", "YOI", "YPH", "YPJ", "YPN", "YRI", "YRQ", "YSC",
+  "YTM", "YTQ", "YUD", "YVB", "YWB", "YWQ", "YXK", "YYY", "ZBM", "ZEM", "ZGS", "ZKG",
+  "ZLT", "ZTB",
+]);
+// a belt as the baggage boards name it: 2, 4A, or terminal and belt, 1-4
+const SCREEN_BELT_RE = /^[A-Z0-9]{1,3}(-[A-Z0-9]{1,3})?$/;
+
+/** { choices } (null: none) or { error } for what a request sends as `choices`. */
+function screenChoicesOf(raw, board) {
+  if (raw === null) return { choices: null };
+  if (typeof raw !== "object" || Array.isArray(raw)) return { error: "choices must be an object" };
+  for (const k of Object.keys(raw)) {
+    if (SCREEN_CHOICE_KEYS.indexOf(k) === -1) return { error: "choices can only be langs, view, turned and blocks" };
+  }
+  const out = {};
+  if (raw.langs !== undefined && raw.langs !== null) {
+    if (!Array.isArray(raw.langs) || raw.langs.length > 2) return { error: "langs must be a list of one or two languages" };
+    const langs = [];
+    for (const l of raw.langs) {
+      if (typeof l !== "string" || SCREEN_LANGS.indexOf(l) === -1) return { error: "langs can only be en, fr, es, de, it, pt, ja, zh or ar" };
+      if (langs.indexOf(l) !== -1) return { error: "langs has the same language twice" };
+      langs.push(l);
+    }
+    if (langs.length) out.langs = langs;
+  }
+  if (raw.view !== undefined && raw.view !== null && raw.view !== "" && raw.view !== "rotate") {
+    if (SCREEN_VIEWS.indexOf(raw.view) === -1) return { error: "view must be dep, arr or rotate" };
+    if (board !== "fids") return { error: "only a departures and arrivals board has a view" };
+    out.view = raw.view;
+  }
+  if (raw.turned !== undefined && raw.turned !== null && raw.turned !== "") {
+    if (SCREEN_TURNS.indexOf(raw.turned) === -1) return { error: "turned must be up, 90 or 270" };
+    out.turned = raw.turned;
+  }
+  if (raw.blocks !== undefined && raw.blocks !== null) {
+    const b = raw.blocks;
+    if (typeof b !== "object" || Array.isArray(b)) return { error: "blocks must be an object" };
+    const blocks = {};
+    for (const k of Object.keys(b)) {
+      if (SCREEN_BLOCKS.indexOf(k) === -1) return { error: "blocks can only be aircraft, media and map" };
+      if (typeof b[k] !== "boolean") return { error: "each block is true or false" };
+    }
+    for (const k of SCREEN_BLOCKS) blocks[k] = b[k] !== false;
+    const on = SCREEN_BLOCKS.filter((k) => blocks[k]).length;
+    if (!on) return { error: "a gate screen needs at least one block on" };
+    if (on < SCREEN_BLOCKS.length) {
+      if (board !== "gids") return { error: "only a gate board has gate blocks" };
+      out.blocks = blocks;
+    }
+  }
+  return { choices: Object.keys(out).length ? out : null };
+}
+__name(screenChoicesOf, "screenChoicesOf");
+
+/** The choices a screen keeps when its board changes: only what that board has. */
+function screenChoicesFor(choices, board) {
+  if (!choices || typeof choices !== "object") return null;
+  const out = {};
+  for (const k of SCREEN_CHOICE_KEYS) if (choices[k] !== undefined) out[k] = choices[k];
+  if (board !== "fids") delete out.view;
+  if (board !== "gids") delete out.blocks;
+  return Object.keys(out).length ? out : null;
+}
+__name(screenChoicesFor, "screenChoicesFor");
+
 async function _screensDoc(env) {
   const raw = await env.FIDS_USERS.get("screens");
   if (!raw) return { v: 1, screens: {}, updatedAt: null };
@@ -1831,9 +1928,12 @@ async function handleGetScreen(env, origin, id) {
   // Unclaimed is a normal answer, not an error: it is what a new TV sees while
   // it waits to be claimed, and it must not look like a failure.
   if (!scr) return jsonResponse({ claimed: false, id }, 200, origin);
+  // v24231 — and its own choices, which the TV applies itself (fids-core.js,
+  // _fidsScreenChoicesTake): its belt rides in the address like the gate.
   return jsonResponse({
     claimed: true, id, name: scr.name, airport: scr.airport, board: scr.board,
-    gate: scr.gate || ""
+    gate: scr.gate || "", belt: scr.belt || "",
+    choices: screenChoicesFor(scr.choices, scr.board) || {}
   }, 200, origin);
 }
 __name(handleGetScreen, "handleGetScreen");
@@ -1884,6 +1984,23 @@ async function handlePutScreen(request, env, payload, origin, id) {
   if (gate && board !== "gids") {
     return jsonResponse({ error: "only a gate board has a gate" }, 400, origin);
   }
+  // v24231 — the belt of a baggage board, and the TV's own choices (above).
+  // Left out of the request, they stay as the screen has them.
+  let belt;
+  if (body.belt !== undefined) {
+    if (typeof body.belt !== "string" && body.belt !== null) return jsonResponse({ error: "belt must be text" }, 400, origin);
+    belt = body.belt === null ? "" : body.belt.trim().toUpperCase();
+    if (belt && !SCREEN_BELT_RE.test(belt)) return jsonResponse({ error: "belt should look like 2, 4A or 1-4" }, 400, origin);
+    if (belt && board !== "bids") return jsonResponse({ error: "only a baggage board has a belt" }, 400, origin);
+  }
+  let choices;
+  if (body.choices !== undefined) {
+    const c = screenChoicesOf(body.choices, board);
+    if (c.error) return jsonResponse({ error: c.error }, 400, origin);
+    choices = c.choices;
+  }
+
+  if (!canChangeAirport(payload, airport)) return airportRefused(origin);
 
   if (!canChangeAirport(payload, airport)) return airportRefused(origin);
 
@@ -1894,12 +2011,27 @@ async function handlePutScreen(request, env, payload, origin, id) {
 
   const was = doc.screens[id];
   if (was && !canChangeAirport(payload, was.airport)) return airportRefused(origin);
+  if (belt === undefined) belt = (was && board === "bids" && typeof was.belt === "string") ? was.belt : "";
+  if (choices === undefined) {
+    choices = was ? screenChoicesFor(was.choices, board) : null;
+    // A line moved to a Québec airport drops languages without French: the
+    // TV then speaks as the airport does, French first.
+    if (choices && choices.langs && SCREEN_FR_FIRST.has(airport) && choices.langs.indexOf("fr") === -1) {
+      const rest = { ...choices };
+      delete rest.langs;
+      choices = Object.keys(rest).length ? rest : null;
+    }
+  } else if (choices && choices.langs && SCREEN_FR_FIRST.has(airport) && choices.langs.indexOf("fr") === -1) {
+    return jsonResponse({ error: "A TV at a Québec airport keeps French: pick French as one of its two languages" }, 400, origin);
+  }
   doc.screens[id] = {
     name, airport, board, gate,
     claimedAt: (was && was.claimedAt) || Date.now(),
     updatedAt: Date.now(),
     updatedBy: payload.sub || "admin"
   };
+  if (belt) doc.screens[id].belt = belt;
+  if (choices) doc.screens[id].choices = choices;
   doc.v = 1;
   doc.updatedAt = Date.now();
   await env.FIDS_USERS.put("screens", JSON.stringify(doc));
