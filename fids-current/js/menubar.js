@@ -9,8 +9,9 @@
    v24200 — FOR SIGNED-IN STAFF; A VISITOR MOVES AROUND AND LOOKS. With
    nobody signed in (fidsSignedIn in fids-core.js: a valid, unexpired session
    token) a visitor gets four things of the bar and nothing else: the screen
-   type and the gate or belt (Display), the search box in the bar, Find a
-   Flight (Search) and the Show only filters with Clear Filters (Board). What
+   type and the gate or belt (Display), the search box in the bar (on the
+   departures and arrivals board: v24233), Find a Flight (Search) and the
+   Show only filters with Clear Filters (Board). What
    a visitor may use carries the class mbar-visitor (marked here for the bar,
    in menu.html for the two sections), and menu.css draws nothing else of the
    bar, its dropdowns or those sections on a page without html.fids-signed-in.
@@ -236,6 +237,21 @@
     // belt are for visitors, the rest of it (Airport, Background, Font) is not
     var gDisplay = group('Display', true, 'barDisplay');
     move('screenTypeSel', gDisplay.panel, 'Screen type', true, 'barScreenType');
+    // v24233 — THE GATE OR BELT BOX HAS A HEADING: Gate over the gates of a
+    // gate screen, Belt over the belts of the baggage hall, store words in the
+    // lead language of the board (gateWord, appBelt), shown with the box
+    // (syncScreen below). A visitor saw a bare GATE 3 with nothing saying it
+    // could be changed.
+    var subHead = null, subPaint = null;
+    if (document.getElementById('subScreenSel')) {
+      subHead = document.createElement('div');
+      subHead.className = 'mbar-sec ' + VISITOR;
+      subHead.id = 'mbarSubHead';
+      subHead.style.display = 'none';
+      gDisplay.panel.appendChild(subHead);
+      subPaint = { el: subHead, key: 'gateWord', en: 'Gate', title: false };
+      painted.push(subPaint);
+    }
     move('subScreenSel', gDisplay.panel, '', true);
     // The air traffic screen (traffic.html): a visitor button, shown only at
     // an airport that has one (_menuSyncDisplay in menu.js), and never on
@@ -458,6 +474,50 @@
     var sw = ctrl.querySelector('.search-wrap');
     if (sw) sw.classList.add(VISITOR);
 
+    // v24233 — THE SEARCH BOX OF THE BAR IS FOR THE DEPARTURES AND ARRIVALS
+    // BOARD. It narrows the rows of that board (onSearch feeds render() in
+    // fids-core.js) and sat there doing nothing on a gate screen, the baggage
+    // hall and the air traffic screen: it is not shown there now. Find a
+    // Flight (the Search dropdown, menu.js) finds a flight on every screen,
+    // from the flights already loaded, and opens its gate or belt.
+    // The screen type is the one of the board (screenType in fids-core.js),
+    // heard when it changes (fids-screen-type-change, changeScreenType) and
+    // read again whenever the bar is brought down. Before the first change a
+    // gate page or a baggage page is what its name says (body data-page): the
+    // gate and belt pages turn to their type once the flights are in.
+    var lastType = '';
+    function screenKind() {
+      var pg = document.body.getAttribute('data-page') || '';
+      if (pg === 'traffic') return 'traffic';
+      var st = '';
+      try { if (typeof screenType !== 'undefined' && screenType) st = String(screenType); } catch (e) {}
+      if (st && st !== 'main') return st;
+      if (lastType) return st || lastType;
+      if (pg === 'gids') return 'gate';
+      if (pg === 'bids') return 'baggage';
+      return st || 'main';
+    }
+    function syncScreen() {
+      var kind = screenKind();
+      if (sw) sw.style.display = (kind === 'main') ? '' : 'none';
+      if (subHead && subPaint) {
+        var sel = document.getElementById('subScreenSel');
+        var shown = (kind === 'gate' || kind === 'baggage') && !(sel && sel.style && sel.style.display === 'none');
+        if (shown) {
+          subPaint.key = (kind === 'baggage') ? 'appBelt' : 'gateWord';
+          subPaint.en = (kind === 'baggage') ? 'Belt' : 'Gate';
+          paint(subPaint);
+        }
+        subHead.style.display = shown ? '' : 'none';
+      }
+    }
+    window.addEventListener('fids-screen-type-change', function (e) {
+      lastType = String((e && e.detail && e.detail.type) || '') || lastType;
+      syncScreen();
+    });
+    gDisplay.root.querySelector('.mbar-title').addEventListener('click', syncScreen);
+    syncScreen();
+
     // v24204 — SIGN IN, AT THE RIGHT END OF THE BAR. Signed out there was no
     // way in that could be seen: staff had to know to put login in the
     // address or type it on the board. The bar a visitor brings down from the
@@ -509,6 +569,10 @@
       document.body.classList.add('mbar-hidden');
     }
     function armHide() {
+      // v24233 — the search box and the gate or belt heading for the screen
+      // type of the board as it is now (an added flight turns the board to its
+      // gate without changeScreenType)
+      syncScreen();
       // v24200 — signed out, a staff dropdown never stays open, and on a
       // screen of 700 px or less the bar stays folded with every dropdown
       // shut; on a wider one the visitor bar shows and folds like the staff bar

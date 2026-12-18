@@ -592,7 +592,7 @@ test('the worker no longer takes gateBlocks or customFonts; what an airport hold
   const put = WORKER.slice(WORKER.indexOf('async function handlePutAirport('), WORKER.indexOf('__name(handlePutAirport'));
   const fields = put.slice(put.indexOf('const fields = ['), put.indexOf('];', put.indexOf('const fields = [')));
   const list = [...noComments(fields).matchAll(/"([A-Za-z]+)"/g)].map((m) => m[1]);
-  assert.ok(list.includes('font') && list.includes('tickerMessage') && list.includes('rowPalette'), 'the list was read');
+  assert.ok(list.includes('font') && list.includes('tickerMessages') && list.includes('rowPalette'), 'the list was read');
   for (const gone of ['gateBlocks', 'customFonts']) assert.ok(!list.includes(gone), gone + ' is not taken');
   // nothing on the boards or the settings page sends them
   nowhere(/gateBlocks|customFonts/, 'nothing sends them');

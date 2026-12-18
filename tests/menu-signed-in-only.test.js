@@ -81,13 +81,14 @@ function SESSION() {
     optional(/var FIDS_SIGNED_OUT_KEY = '[^']+';/),
     optional(/var FIDS_FLIGHT_KEEP_MS = [^;]+;/),
     optional(/var FIDS_ACCOUNT_CHECK_MS = [^;]+;/), optional(/var FIDS_ACCOUNT_WAIT_MS = [^;]+;/),
+    optional(/var FIDS_DN_LOOKS = \[[^\]]*\];/), optional(/var FIDS_DN_TIME = .*;/),
     optional(/var _fidsAccount = null;/), optional(/var _fidsAccountBusy = false;/), optional(/var _fidsAccountAt = 0;/),
     'var _fidsSignedInWas = null;',
     ...['_fidsTokenExpired', '_fidsTokenPayload', '_fidsSignedOutIat', '_fidsTokenEndedBy', '_fidsTokenSession', '_fidsAirportList',
       'fidsSession', 'fidsSignedIn', 'fidsSignedInRole', 'fidsSignedInAirports', 'fidsCanEdit', 'fidsCanChangeAirport',
       '_fidsAccountFor', '_fidsAccountCheck', '_fidsTokenDead', '_fidsPruneDeadTokens',
       'fidsSignOut', '_fidsSignedInSync', '_fidsSignedInRepaint', '_fidsSignedKeys', 'fidsDeviceMark', 'fidsDeviceUnmark',
-      'fidsDeviceApplies', 'fidsDeviceValue', 'fidsDeviceLook', 'fidsDayNight', 'fidsFlightExpiry', 'fidsEndOfDay']
+      'fidsDeviceApplies', 'fidsDeviceValue', 'fidsDeviceLook', '_fidsDayNightOf', 'fidsDayNight', 'fidsFlightExpiry', 'fidsEndOfDay']
       .filter((n) => defines(CORE, n)).map((n) => lift(CORE, n, 'fids-core.js'))
   ].join('\n');
   return SESSION_;
@@ -584,20 +585,26 @@ test('on a signed-out screen the airport look is the look, and browser settings 
   assert.equal(p.ctx.FIDS_CUSTOMIZE.load('YQM'), null, 'signed out: the device copy does not layer over the airport');
   p.ctx.localStorage.setItem('fids_token', ADMIN);
   assert.equal(p.ctx.FIDS_CUSTOMIZE.load('YQM').theme, 'custom', 'signed in: it does');
-  // the ticker text and the gate blocks, saved before v24200 (no signature)
+  // the gate blocks, saved before v24200 (no signature). v24234: and a ticker
+  // text typed here is shown nowhere, signed for or not: the messages of the
+  // scrolling bar are the airport's, picked on the settings page
+  // (tests/airport-ticker-night.test.js)
   p = page({ local: { fids_ticker_custom: 'Free upgrades at the desk', fids_gids_blocks: JSON.stringify({ order: ['map', 'media', 'aircraft'], enabled: { aircraft: false, media: true, map: true } }) } });
-  p.ctx.updateTicker = function () {};
+  const drawn = [];
+  const draw = function () { drawn.push('standard'); };
+  p.ctx.updateTicker = draw;
   p.run(UIOPT); p.run(LAYOUT);
-  assert.equal(p.ctx.UIOptions.ticker.get(), '', 'a ticker text nobody signed for is not shown');
+  assert.equal(p.ctx.updateTicker, draw, 'the ticker is not wrapped with typed words');
+  assert.equal(p.ctx.UIOptions.ticker, undefined, 'there is no ticker text to get or set');
   assert.deepEqual(Array.from(p.ctx.GIDSBlocks.get().order), ['aircraft', 'media', 'map'], 'nor a gate layout');
-  p.ctx.UIOptions.ticker.set('Changed by a visitor');
-  assert.equal(p.ctx.localStorage.getItem('fids_ticker_custom'), 'Free upgrades at the desk', 'a visitor cannot set one');
   // staff save one: it is signed for, and stays on this screen once signed out
   p.ctx.localStorage.setItem('fids_token', OPERATOR);
-  p.ctx.UIOptions.ticker.set('Boarding by zone today');
   p.ctx.GIDSBlocks.set({ order: ['map', 'media', 'aircraft'], enabled: { aircraft: true, media: true, map: true } });
+  p.ctx.localStorage.setItem('fids_signed_in_keys', JSON.stringify({ fids_ticker_custom: 1, fids_gids_blocks: 1 }));
   p.ctx.localStorage.removeItem('fids_token');
-  assert.equal(p.ctx.UIOptions.ticker.get(), 'Boarding by zone today');
+  p.ctx.UIOptions.applyTicker();
+  assert.deepEqual(drawn, ['standard'], 'drawn again from the airport record, the typed words left where they were kept');
+  assert.equal(p.ctx.localStorage.getItem('fids_ticker_custom'), 'Free upgrades at the desk', 'nothing a browser holds is removed');
   assert.deepEqual(Array.from(p.ctx.GIDSBlocks.get().order), ['map', 'media', 'aircraft'], 'a layout staff saved stays');
 });
 
@@ -660,38 +667,42 @@ test('a 401 saying the token itself is no good ends the session; any other 401 l
   assert.equal(r.shown, 0);
 });
 
-// F2 — the Day and night schedule.
-test('a Day and night schedule an editor saved still switches the theme on the signed-out screen', () => {
-  const dn = { enabled: true, day: 'mist', night: 'tus-teal-deep', dayStart: '00:00', nightStart: '00:00' };   // always night
-  const p = page({ local: { fids_token: OPERATOR } });
-  p.ctx.AP = {};
-  p.run(['_fidsDayNightPeriod', '_fidsDayNightTheme'].map((n) => lift(CORE, n, 'fids-core.js')).join('\n'));
-  // Customize: the form carries the schedule; an editor saves
-  const saved = {};
-  Object.assign(p.ctx, {
-    _cuStorageKey: () => 'fids_customize_YQM', _cuReadForm: () => ({ theme: 'tus-teal', dayNight: dn }),
-    _cuSave: (pr) => { p.ctx.localStorage.setItem('fids_customize_YQM', JSON.stringify(pr)); saved.prefs = pr; },
-    _acCurrentCode: () => 'YQM', _cuCloudPush: () => {}, _cuChangedFields: () => ({}), _cuPaintVisitorNote: () => {}
-  });
-  p.run(lift(MENU, '_acGetToken', 'menu.js') + '\nvar _cuThemeExplicitDefault = false, _cuFontExplicitDefault = false;\n'
-    + lift(MENU, 'cuApplyAndSave', 'menu.js') + '\n' + (defines(MENU, '_cuSaveDayNight') ? lift(MENU, '_cuSaveDayNight', 'menu.js') : ''));
-  p.ctx.cuApplyAndSave();
-  assert.deepEqual(saved.prefs.dayNight, dn, 'the Customize copy holds it');
-  p.ctx.localStorage.removeItem('fids_token');   // staff sign out
-  assert.equal(p.ctx.fidsSignedIn(), false);
-  assert.equal(typeof p.ctx.fidsDayNight, 'function', 'one reader of the schedule (fidsDayNight)');
-  assert.equal(p.ctx._fidsDayNightTheme(p.ctx.fidsDayNight('YQM'), 'YQM'), 'tus-teal-deep', 'the board still switches to the night theme');
+// F2 — the Day and night schedule. v24234: it is the airport record (dayNight,
+// chosen on the settings page) on every screen, signed in or out; a schedule
+// a browser holds (the Customize copy, fids_daynight_IATA) switches nothing.
+test('the Day and night schedule is the airport record on every screen, and no browser copy switches one', () => {
+  const dn = { enabled: true, day: 'mist', night: 'tus-teal-deep', dayStart: '07:00', nightStart: '19:00' };
+  const held = { enabled: true, day: 'tus-teal', night: 'tus-teal', dayStart: '00:00', nightStart: '00:01' };
+  for (const tok of [OPERATOR, ADMIN, null]) {
+    const local = { fids_customize_YQM: JSON.stringify({ dayNight: held }), fids_daynight_YQM: JSON.stringify(held), fids_signed_in_keys: JSON.stringify({ fids_daynight_YQM: 1 }) };
+    if (tok) local.fids_token = tok;
+    const p = page({ local });
+    assert.equal(p.ctx.fidsDayNight('YQM'), null, String(tok) + ': a schedule a browser holds is followed nowhere');
+    p.ctx._airportConfigCache = { YQM: { dayNight: dn } };
+    assert.deepEqual(JSON.parse(JSON.stringify(p.ctx.fidsDayNight('YQM'))), dn, String(tok) + ': the airport record is');
+    // the board turns it into a look at the time of the airport (America/Moncton)
+    p.ctx.AP = { YQM: { tz: 'America/Moncton' } };
+    p.run(['_fidsDayNightPeriod', '_fidsDayNightTheme'].map((n) => lift(CORE, n, 'fids-core.js')).join('\n'));
+    const RealDate = p.ctx.Date;
+    for (const [iso, look] of [['2026-12-17T03:00:00Z', 'tus-teal-deep'], ['2026-12-17T15:00:00Z', 'mist']]) {
+      const at = Date.parse(iso);
+      p.ctx.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(at); } static now() { return at; } };
+      assert.equal(p.ctx._fidsDayNightTheme(p.ctx.fidsDayNight('YQM'), 'YQM'), look, iso);
+      p.ctx.Date = RealDate;
+    }
+  }
   // the board and the boundary watchdog read it there
   assert.match(CORE, /var _dnT = _fidsDayNightTheme\(fidsDayNight\(iata\), iata\);/);
   assert.match(CORE, /var dn = fidsDayNight\(iata\);/);
-  // one saved before v24200 (the Customize copy only), or by a viewer, waits for an editor
-  const q = page({ local: { fids_customize_YQM: JSON.stringify({ dayNight: dn }) } });
-  assert.equal(q.ctx.fidsDayNight('YQM'), null, 'a schedule nobody signed for is not followed');
-  const v = page({ local: { fids_token: jwt('viewer', 3600) } });
-  v.run('function _acCurrentCode() { return "YQM"; }\n' + lift(MENU, '_cuSaveDayNight', 'menu.js'));
-  v.ctx._cuSaveDayNight('YQM', dn);
-  v.ctx.localStorage.removeItem('fids_token');
-  assert.equal(v.ctx.fidsDayNight('YQM'), null, 'a viewer schedule is not shown to visitors');
+  // Customize no longer reads, keeps or sends a schedule: it shows the airport one
+  assert.equal(defines(MENU, '_cuSaveDayNight'), false);
+  assert.doesNotMatch(lift(MENU, '_cuReadForm', 'menu.js').replace(/\/\/.*$/gm, ''), /dayNight|cuDn/);
+  assert.doesNotMatch(lift(MENU, 'cuApplyAndSave', 'menu.js'), /dayNight/);
+  assert.doesNotMatch(MENU, /localStorage\.setItem\(['"]fids_daynight_/);
+  const html = fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8');
+  assert.doesNotMatch(html, /id="cuDnEnabled"|id="cuDnDay"|id="cuDnNight"|cuDayNightChanged/);
+  assert.match(html, /<div id="cuDnSummary"/);
+  assert.match(html, /href="https:\/\/settings\.orionconnected\.com\/#look" target="_blank" rel="noopener noreferrer"/);
 });
 
 // F3 and F6 — Sign out ends the session in every tab; a dead copy hides nothing.
@@ -795,14 +806,17 @@ test('a viewer account changes nothing visitors see: no Operations, no override,
   assert.equal(p.ctx.fidsDeviceMark('fids_ticker_custom'), false, 'nothing is signed for by a viewer');
   p.ctx.updateTicker = function () {};
   p.run(UIOPT); p.run(LAYOUT);
-  p.ctx.UIOptions.ticker.set('Free upgrades at gate 4');
-  assert.equal(p.ctx.localStorage.getItem('fids_ticker_custom'), null, 'no ticker text either');
+  assert.equal(p.ctx.UIOptions.ticker, undefined, 'no ticker text either (v24234: for anyone; the airport picks its messages)');
+  assert.equal(p.ctx.localStorage.getItem('fids_ticker_custom'), null);
   // the menu bar hides Operations from a viewer, and shows it to an operator
   const bar = (tok) => { const q = menuBarPage({ fids_token: tok }); return titleOf(q.dom, 'Operations').parentNode.style.display; };
   assert.equal(bar(VIEWER), 'none');
   assert.equal(bar(OPERATOR), '');
-  // the ticker section of Customize is an editor section
-  assert.match(fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8'), /<div class="sm-label" data-sec="display-opts">Ticker Message/);
+  // the ticker section of Customize is an editor section (v24234: it shows the
+  // messages of the airport and links the settings page; nothing to type)
+  const menuHtml = fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8');
+  assert.match(menuHtml, /<div class="sm-label" data-sec="display-opts">Ticker Messages/);
+  assert.doesNotMatch(menuHtml, /id="cuTickerText"|cuSaveTicker|cuResetTicker|<textarea[^>]*cuTicker/);
 });
 
 test('an operator look is not sent to the airport (the worker refuses it) and the panel says where it shows', () => {

@@ -796,25 +796,32 @@ function fidsDeviceLook(iata) {
     return (p && typeof p === 'object') ? p : null;
   } catch (e) { return null; }
 }
-// The Day and night schedule of this screen (Customize, Switch theme
-// automatically by time of day). The airport config does not carry it, so it
-// is a setting of this browser like the ticker. Signed in, the one in the
-// Customize copy, as the panel shows it. Signed out, the one an editor saved
-// here (fids_daynight_IATA, written with every Customize save of an editor
-// and signed for), so a wall screen keeps switching after staff sign out. A
-// schedule saved before v24200, or by a viewer, waits for an editor save.
+// v24234 — THE DAY AND NIGHT SCHEDULE IS THE AIRPORT RECORD (dayNight),
+// chosen on the settings page for every board of the airport: on or off, the
+// look by day and the look by night, and the time each one starts, in the
+// local time of the airport (_fidsDayNightPeriod). Until v24234 it was a
+// setting of one browser (Customize, Switch theme automatically by time of
+// day, kept in the Customize copy and in fids_daynight_IATA): other screens
+// never had it, and a TV holding one kept switching and hid the colours saved
+// for the airport. Neither copy is read any more, signed in or not. The copy
+// of the airport record the worker sent is read (_airportConfigCache), never
+// a per-browser override of it, and a schedule the boards cannot follow is
+// none (_fidsDayNightOf).
+var FIDS_DN_LOOKS = ['', 'tus-teal', 'tus-teal-deep', 'mist', 'custom'];
+var FIDS_DN_TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+function _fidsDayNightOf(dn) {
+  if (!dn || typeof dn !== 'object' || dn.enabled !== true) return null;
+  var day = dn.day || '', night = dn.night || '';
+  if (FIDS_DN_LOOKS.indexOf(day) === -1 || FIDS_DN_LOOKS.indexOf(night) === -1) return null;
+  if (!FIDS_DN_TIME.test(String(dn.dayStart)) || !FIDS_DN_TIME.test(String(dn.nightStart)) || dn.dayStart === dn.nightStart) return null;
+  return { enabled: true, day: day, night: night, dayStart: dn.dayStart, nightStart: dn.nightStart };
+}
 function fidsDayNight(iata) {
-  var k = String(iata || '').toUpperCase();
+  var k = String(iata || '').toUpperCase().trim().slice(0, 4);
   if (!k) return null;
-  if (fidsSignedIn()) {
-    var look = fidsDeviceLook(k);
-    return (look && look.dayNight && typeof look.dayNight === 'object') ? look.dayNight : null;
-  }
-  try {
-    var raw = fidsDeviceValue('fids_daynight_' + k);
-    var dn = raw ? JSON.parse(raw) : null;
-    return (dn && typeof dn === 'object') ? dn : null;
-  } catch (e) { return null; }
+  var cfg = null;
+  try { cfg = (typeof _airportConfigCache !== 'undefined' && _airportConfigCache) ? _airportConfigCache[k] : null; } catch (e) { cfg = null; }
+  return _fidsDayNightOf(cfg && cfg.dayNight);
 }
 // v24200 (review) — THE BAG SCREENS KEEP THEIR ROW SIZE WHEN STAFF SIGN OUT.
 // A bag screen keeps the size picked on it (its belt rows are 68, 98 and 132
@@ -2281,9 +2288,112 @@ function returnToLobby() {
 // see it: the list of the Board section has no inline display until the
 // first click on the page, and Esc took that for an open list, so the first
 // press after load did nothing.
+// v24232 — ESC CLOSES WHAT IS OPEN AND NEVER TAKES STAFF OFF THE BOARD.
+// Esc knew only the menus of the bar, so staff pressing it in the sign-in
+// box, the library picker, the media pick or edit window, the framing window
+// or the background addresses window were sent to the picker, mid-edit. One
+// press now closes the topmost thing open, and only that: the windows first,
+// top first (the list below), then the menus of the bar, which stay
+// one layer closed together as v24200 made them. Only with nothing open at
+// all does someone signed in go to the airport and screen picker; a visitor
+// stays. A window counts as open when its own inline display shows it (each
+// is drawn by display flex or block, and hidden by display none or by leaving
+// the page). A press another handler has already used (defaultPrevented) is
+// left alone, and a press used here is marked the same way, so the console
+// and the library picker of menu.js, which listen for Esc too, do not close a
+// second layer with it.
+// v24232 (review round) — A HELD ESC IS ONE PRESS. Held down, the key sends
+// repeats; each one closed the next layer, and the last one took staff to
+// the picker after all. A repeat is now used and does nothing. And a window
+// on top takes Esc before a search field under it: a sign-in box that comes
+// up while the cursor is still in Find a Flight closes on the first press.
 function _fidsEscape(e) {
-  if (e.key !== 'Escape') return;
+  if (!e || e.key !== 'Escape') return;
+  if (e.defaultPrevented) return;
+  const used = function () { try { if (typeof e.preventDefault === 'function') e.preventDefault(); } catch (x) {} };
+  if (e.repeat) { used(); return; }
   const t = e.target;
+  const byId = function (id) { return document.getElementById(id); };
+  const all = function (sel) { try { return Array.prototype.slice.call(document.querySelectorAll(sel)); } catch (x) { return []; } };
+  const shown = function (el) { return !!(el && el.style && el.style.display && el.style.display !== 'none'); };
+  const drop = function (el) { try { if (el && el.parentNode) el.parentNode.removeChild(el); } catch (x) {} };
+
+  // 1) The windows, top first. Each closes as its own Close or Cancel does
+  // and answers true when it was open; the first open one is the only one
+  // this press closes.
+  const windows = [
+    // the framing window of an ad (media-adjust.js), drawn over everything
+    function () {
+      const ov = all('#mediaAdjustOverlay').filter(shown);
+      if (!ov.length) return false;
+      try { if (typeof MediaAdjust !== 'undefined' && MediaAdjust && typeof MediaAdjust.close === 'function') MediaAdjust.close(); } catch (x) {}
+      ov.forEach(drop);
+      return true;
+    },
+    // the library picker (menu.js), opened over the background window or the menus
+    function () {
+      const m = byId('fmpModal');
+      if (!shown(m)) return false;
+      try { if (typeof FIDS_MEDIA_PICKER !== 'undefined' && FIDS_MEDIA_PICKER && typeof FIDS_MEDIA_PICKER.close === 'function') FIDS_MEDIA_PICKER.close(); } catch (x) {}
+      m.style.display = 'none';
+      return true;
+    },
+    // the background addresses window and its dark layer, together
+    function () {
+      const w = all('#customBgManager').concat(all('#customBgBackdrop')).filter(shown);
+      if (!w.length) return false;
+      try { if (typeof closeCustomBgManager === 'function') closeCustomBgManager(); } catch (x) {}
+      w.forEach(drop);
+      return true;
+    },
+    // the media pick or edit window (menu.js): as Cancel, which puts back Add Selected
+    function () {
+      const m = byId('mlPickerModal');
+      if (!shown(m)) return false;
+      try { if (typeof mediaPickerClose === 'function') mediaPickerClose(); } catch (x) {}
+      m.style.display = 'none';
+      return true;
+    },
+    // the sign-in box, also when it came up because a sign-in ran out
+    function () {
+      const m = byId('loginModal');
+      if (!shown(m)) return false;
+      try { if (typeof cancelLogin === 'function') cancelLogin(); } catch (x) {}
+      m.style.display = 'none';
+      return true;
+    },
+    // v24230 — the Test flight form
+    function () {
+      const m = byId('testFlightModal');
+      if (!shown(m)) return false;
+      m.style.display = 'none';
+      return true;
+    },
+    // v24230 — the correction panel of a gate (Override)
+    function () {
+      const p = byId('overridePanel');
+      if (!p || !p.classList || !p.classList.contains('open')) return false;
+      p.classList.remove('open');
+      return true;
+    },
+    // the menu sheet at the foot of a narrow gate screen (two makers of it)
+    function () {
+      const o = byId('gmnOpts');
+      if (o && o.style && o.style.maxHeight && o.style.maxHeight !== '0' && o.style.maxHeight !== '0px') {
+        if (typeof gidsNavToggle === 'function') gidsNavToggle();
+        else { o.style.maxHeight = '0'; o.style.opacity = '0'; }
+        return true;
+      }
+      const n = byId('gidsMobileNav');
+      if (n && n.classList && n.classList.contains('open')) { n.classList.remove('open'); return true; }
+      return false;
+    }
+  ];
+  for (let i = 0; i < windows.length; i++) {
+    if (windows[i]()) { used(); return; }
+  }
+
+  // 2) No window on top: Esc in a search field only empties the field
   if (t && (t.id === 'searchInput' || t.id === 'menuFlightSearch')) {
     if (t.id === 'searchInput' && typeof clearSearch === 'function') clearSearch();
     else {
@@ -2291,38 +2401,33 @@ function _fidsEscape(e) {
       if (typeof menuSearchFlight === 'function') menuSearchFlight();
     }
     if (typeof t.blur === 'function') t.blur();
+    used();
     return;
   }
-  let closed = false;
 
-  // 0) v24230 — the Override panel and the Test flight form. Esc closed
-  // neither, so with nothing else open it took staff off the board to the
-  // picker, form and all. Esc closes what is open, and stays on the board.
-  const ovPanel = document.getElementById('overridePanel');
-  if (ovPanel && ovPanel.classList.contains('open')) { ovPanel.classList.remove('open'); closed = true; }
-  const tfModal = document.getElementById('testFlightModal');
-  if (tfModal && tfModal.style.display && tfModal.style.display !== 'none') { tfModal.style.display = 'none'; closed = true; }
-  // 1) Close ctrl airport panel if open
-  const apPanel = document.getElementById('apPanel');
+  // 3) The menus of the bar, one layer, closed together (v24200)
+  let closed = false;
+  // the airport panel
+  const apPanel = byId('apPanel');
   if (apPanel && !apPanel.classList.contains('hidden')) {
     apPanel.classList.add('hidden');
     closed = true;
   }
-  // 2) Close any open autocomplete dropdown (one that shows: displayed, with a height)
+  // any airport search list that shows (displayed, with a height)
   ['apDropdown','apDropdownCtrl','apDropdownMenu'].forEach(id => {
-    const dd = document.getElementById(id);
+    const dd = byId(id);
     if (dd && dd.style.display !== 'none' && dd.offsetHeight > 0) { dd.style.display='none'; closed=true; }
   });
-  // 3) Close every open dropdown of the menu bar (menubar.js)
+  // every open dropdown of the menu bar (menubar.js)
   document.querySelectorAll('.mbar-group.open').forEach(g => { g.classList.remove('open'); closed = true; });
-  // 4) Close sidebar menu if open
-  const menu = document.getElementById('overlayMenu');
+  // the console (a narrow screen)
+  const menu = byId('overlayMenu');
   if (menu && menu.classList.contains('open') && typeof closeOverlayMenu === 'function') {
     closeOverlayMenu();
     closed = true;
   }
-  if (closed) return;
-  // 5) Nothing was open: staff go back to the picker; a visitor stays
+  if (closed) { used(); return; }
+  // 4) Nothing at all was open: staff go back to the picker; a visitor stays
   if (typeof fidsSignedIn === 'function' && fidsSignedIn()) returnToLobby();
 }
 document.addEventListener('keydown', _fidsEscape);
@@ -5640,16 +5745,33 @@ try {
   }
 } catch (e) {}
 
+// v24232 — THE BACKGROUND ADDRESSES WINDOW GOES WITH ITS DARK LAYER. The
+// close button and a second press of the gear took the window away and left
+// the dark layer over the whole screen: the board looked dimmed, and the
+// first click anywhere only took the layer away. The close button, the gear,
+// a click on the dark layer and Esc (_fidsEscape) all close the two here, and
+// any copy of either. True when something was open.
+function closeCustomBgManager() {
+  var gone = false;
+  ['#customBgManager', '#customBgBackdrop'].forEach(function (sel) {
+    var els = [];
+    try { els = Array.prototype.slice.call(document.querySelectorAll(sel)); } catch (e) {}
+    els.forEach(function (el) { if (el && el.parentNode) { el.parentNode.removeChild(el); gone = true; } });
+  });
+  return gone;
+}
+
 function manageCustomBgUrls() {
-  // Remove any existing dialog first
-  var existing = document.getElementById('customBgManager');
-  if (existing) { existing.remove(); return; }
+  // The gear again, while the window is open, closes it (window and layer);
+  // a dark layer left without its window goes before a new one is drawn
+  if (document.getElementById('customBgManager')) { closeCustomBgManager(); return; }
+  closeCustomBgManager();
   if (!fidsCanEdit()) return;   // v24200 — a menu dialog: editors only
 
   var urls = _loadCustomBgUrls();
   var dlg = document.createElement('div');
   dlg.id = 'customBgManager';
-  dlg.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:10000;'
+  dlg.style.cssText = 'display:block;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:10000;'
     + 'background:#18181b;color:#fff;border:1px solid #3f3f46;border-radius:10px;'
     + 'padding:20px;min-width:420px;max-width:600px;max-height:80vh;overflow:auto;'
     + 'font-family:Helvetica,Arial,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,0.6);';
@@ -5658,7 +5780,7 @@ function manageCustomBgUrls() {
 function render() {
     var html = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">'
       +   '<h3 style="margin:0;font-size:16px;font-weight:700;">Custom Background URLs</h3>'
-      +   '<button onclick="document.getElementById(\'customBgManager\').remove()" style="background:transparent;border:none;color:#a1a1aa;font-size:22px;cursor:pointer;line-height:1;">&times;</button>'
+      +   '<button onclick="closeCustomBgManager()" style="background:transparent;border:none;color:#a1a1aa;font-size:22px;cursor:pointer;line-height:1;">&times;</button>'
       + '</div>'
       + '<p style="font-size:12px;color:#a1a1aa;margin:0 0 14px 0;line-height:1.4;">'
       +   'Add image URLs here. When the background mode is set to Custom, all screens will rotate through these images. URLs are saved in this browser.'
@@ -5753,8 +5875,8 @@ function render() {
   // Close on backdrop click (outside the dialog)
   var backdrop = document.createElement('div');
   backdrop.id = 'customBgBackdrop';
-  backdrop.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9999;';
-  backdrop.onclick = function() { dlg.remove(); backdrop.remove(); };
+  backdrop.style.cssText = 'display:block;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9999;';
+  backdrop.onclick = function() { closeCustomBgManager(); };
   document.body.appendChild(backdrop);
   dlg.style.zIndex = '10000';
 }
@@ -6270,6 +6392,10 @@ function changeScreenType(val) {
   // type (kept when still valid, else first available), so the URL never
   // carries a gate number from the previous screen type.
   _fidsSyncUrl(val, (val === 'main') ? '' : (typeof subScreenVal !== 'undefined' ? subScreenVal : ''));
+  // v24233 — and the menu bar hears of it (menubar.js): the search box of the
+  // bar is for the departures and arrivals board only, and the gate or belt
+  // box takes the heading of the new type
+  try { window.dispatchEvent(new CustomEvent('fids-screen-type-change', { detail: { type: val } })); } catch (e) {}
 }
 
 function changeSubScreen(val) {
@@ -43475,6 +43601,55 @@ function _fidsHiddenLoadShouldReload(loadedHidden, lastMark, nowMs) {
 // line, and a board showing one airline's flights only (?airline=) says that
 // airline's own published rule in its place (_tickerCloseLine).
 const TICKER_DEADLINE_LINE = 2;
+// v24234 — THE MESSAGES AN AIRPORT PICKED FOR ITS TICKER (tickerMessages in
+// the airport record). They are chosen on the settings page from ready-made
+// ones and kept by id: the worker refuses any other id, and never keeps words
+// of its own (TICKER_MESSAGE_IDS in fids-proxy.js). Each id names its words in
+// the store, all nine languages (the tickerPick entries of board-strings.js);
+// an id this board does not know is left out. They lead the departures and
+// arrivals ticker in the pair of languages of the board, French first in
+// Quebec, and the standard lines follow. The copy of the airport record the
+// worker sent is read (_airportConfigCache), never a copy kept in a browser:
+// since v24234 a message typed into the old menu of one browser
+// (fids_ticker_custom) is shown nowhere. Gate and baggage screens do not show
+// these messages: the belt screen scrolls a bags ticker of its own
+// (bagsTicker), left as it was.
+var TICKER_PICK_KEYS = {
+  'winter-delays': 'tickerPickWinter', 'de-icing': 'tickerPickDeicing', 'flight-delays': 'tickerPickDelays',
+  'welcome-city': 'tickerPickWelcome', 'security-time': 'tickerPickSecurity', 'belongings-check': 'tickerPickBelongings',
+  'thanks-patience': 'tickerPickPatience', 'pleasant-journey': 'tickerPickJourney'
+};
+function _fidsTickerPicks(iata) {
+  var k = String(iata || '').toUpperCase().trim().slice(0, 4);
+  var cfg = null;
+  try { cfg = (k && typeof _airportConfigCache !== 'undefined' && _airportConfigCache) ? _airportConfigCache[k] : null; } catch (e) { cfg = null; }
+  var ids = (cfg && Array.isArray(cfg.tickerMessages)) ? cfg.tickerMessages : [];
+  var out = [];
+  for (var i = 0; i < ids.length; i++) {
+    var id = ids[i];
+    if (typeof id === 'string' && Object.prototype.hasOwnProperty.call(TICKER_PICK_KEYS, id) && out.indexOf(id) === -1) out.push(id);
+  }
+  return out;
+}
+// The city of the airport in one language, for {CITY}: as the baggage band
+// names it (airportCityNameSafe_v21877), and in capitals when the words of
+// the line around it are.
+function _tickerPickCity(iata, lg, words) {
+  var n = '';
+  try { n = airportCityNameSafe_v21877(iata, lg) || ''; } catch (e) {}
+  if (!n) { try { n = String((typeof CITY !== 'undefined' && CITY[iata]) || (AP[iata] || {}).city || iata); } catch (e2) { n = String(iata || ''); } }
+  var own = String(words || '').replace(/\{[A-Z]+\}/g, '');
+  if (/[A-Za-zÀ-ɏ]/.test(own) && own === own.toUpperCase()) return n.toUpperCase();
+  if (n && n === n.toUpperCase() && /[A-Z]/.test(n)) { try { n = tc(n); } catch (e3) {} }
+  return n;
+}
+// One picked line in one language, as markup: the words escaped, the city
+// filled in (escaped too).
+function _tickerPickText(iata, id, lg) {
+  var w = BoardStrings.bs(TICKER_PICK_KEYS[id], lg);
+  if (!w) return '';
+  return BoardStrings.fill(BoardStrings.esc(w), { CITY: _tickerPickCity(iata, lg, w) });
+}
 function _tickerHtml(listKey, plane, sep) {
   const _ap = (document.getElementById('apSel') || {}).value || '';
   const pair = BoardStrings.pairLangs(langs, _ap);
@@ -43482,8 +43657,16 @@ function _tickerHtml(listKey, plane, sep) {
   const b = pair[1] ? BoardStrings.list(listKey, pair[1]) : null;
   const esc = BoardStrings.esc;
   const line = (lg, list, i) => (listKey === 'ticker' && i === TICKER_DEADLINE_LINE && _tickerCloseLine(lg)) || list[i];
-  return a.map((msg, i) => plane + '  ' + BoardStrings.half(pair[0], esc(line(pair[0], a, i)), 'tk-h')
-    + (b && b[i] ? '  ·  ' + BoardStrings.half(pair[1], esc(line(pair[1], b, i)), 'tk-h') : '')).join(sep);
+  // v24234 — the lines the airport picked lead, on the main ticker only
+  const picks = (listKey === 'ticker' && typeof _fidsTickerPicks === 'function') ? _fidsTickerPicks(_ap) : [];
+  const lead = picks.map((id) => {
+    const p0 = _tickerPickText(_ap, id, pair[0]);
+    const p1 = pair[1] ? _tickerPickText(_ap, id, pair[1]) : '';
+    return p0 ? plane + '  ' + BoardStrings.half(pair[0], p0, 'tk-h tk-pick', { key: TICKER_PICK_KEYS[id] })
+      + (p1 ? '  ·  ' + BoardStrings.half(pair[1], p1, 'tk-h tk-pick', { key: TICKER_PICK_KEYS[id] }) : '') : '';
+  }).filter(Boolean);
+  return lead.concat(a.map((msg, i) => plane + '  ' + BoardStrings.half(pair[0], esc(line(pair[0], a, i)), 'tk-h')
+    + (b && b[i] ? '  ·  ' + BoardStrings.half(pair[1], esc(line(pair[1], b, i)), 'tk-h') : ''))).join(sep);
 }
 // v23968 — THE DEPARTURES BOARD'S "+1" NEXT-DAY MARKER (render()'s time
 // cell): bold white in a dark pill with a white ring, 0.72em of the time (v24206:
@@ -43533,10 +43716,22 @@ const FIDS_DAYPLUS_STYLE = (_FIDS_DAYPLUS_FLAT
   + 'border:0.1em solid #ffffff !important;border-radius:999px !important;padding:0.06em 0.22em 0.04em !important;'
   + 'margin-left:0.18em !important;text-shadow:none !important;letter-spacing:0 !important;'
   + 'opacity:1 !important;text-decoration:none !important;box-shadow:none !important;white-space:nowrap !important;';
+// v24234 — the strip keeps its pace with the lines of the airport in front:
+// fids.css runs the standard lines in FIDS_TICKER_SECONDS, and a strip
+// carrying more lines runs longer by as many. Nothing picked leaves the
+// stylesheet alone.
+var FIDS_TICKER_SECONDS = 240;
 function updateTicker() {
   const ticker = document.querySelector('.ticker span');
   if (!ticker) return;
   ticker.innerHTML = _tickerHtml('ticker', '✈', '  ·  ') + '  ·  ✈';
+  try {
+    var _tkAp = (document.getElementById('apSel') || {}).value || '';
+    var _tkN = (typeof _fidsTickerPicks === 'function') ? _fidsTickerPicks(_tkAp).length : 0;
+    var _tkStd = BoardStrings.list('ticker', BoardStrings.pairLangs(langs, _tkAp)[0]).length || 1;
+    var _tkDur = _tkN ? Math.round(FIDS_TICKER_SECONDS * (_tkStd + _tkN) / _tkStd) + 's' : '';
+    if (ticker.style && ticker.style.animationDuration !== _tkDur) ticker.style.animationDuration = _tkDur;
+  } catch (e) {}
 }
 
 // ── THEME PRESETS ────────────────────────────────────────────────────────
@@ -52107,6 +52302,10 @@ function applyAirportConfigToBoard(iata) {
     // loader read 'GATE 4 · LOADING' and greeted in French as it faded.
     try { BoardStrings.langsChanged(); } catch (eL) {}
   } catch (e) {}
+  // v24234 — the ticker follows the airport record: the messages picked on
+  // the settings page, in the languages just resolved, within one refresh
+  // of the record (refreshAirportConfig, every 10 seconds)
+  try { if (typeof updateTicker === 'function') updateTicker(); } catch (eTk) {}
 
   // Display name (pill sub-label) — in the board's languages (v24069)
   _apHeaderNameSet(document.getElementById('hdrApName'), iata, _adminCfg);
@@ -52114,11 +52313,11 @@ function applyAirportConfigToBoard(iata) {
   // Theme + layout — user customize > admin KV > built-in defaults
   const _builtin = V2_AIRPORT_THEME[iata] || { theme: 'tus-teal', layout: 'left' };
   let _theme  = _pref('theme') || _builtin.theme;
-  // Day/night scheduling (Customize → Day & night) overrides the single
+  // Day/night scheduling (the settings page, Look, Night look) overrides the single
   // theme when enabled. '' from the schedule = "airport default" → keep the
   // normal resolution chain.
-  // v24200 — the schedule of this screen as fidsDayNight answers it: the
-  // Customize copy while signed in, the one an editor saved when signed out.
+  // v24234 — the schedule of the airport, as fidsDayNight answers it: the
+  // airport record, the same on every board of the airport, signed in or not.
   try {
     var _dnT = _fidsDayNightTheme(fidsDayNight(iata), iata);
     if (_dnT) _theme = _dnT;
@@ -52147,6 +52346,12 @@ function applyAirportConfigToBoard(iata) {
     // to outrank a URL default the same way a local save does.
     var _urlTheme = new URLSearchParams(location.search).get('theme');
     var _savedThemeChoice = (_userCfg && _userCfg.theme) || (_adminCfg && _adminCfg.theme);
+    // v24234 — and so does the look the night look schedule names for the
+    // period now (the stream screens pin a theme on the URL, and every board
+    // of the airport follows the schedule chosen for it). A period set to the
+    // look in Colours (an empty look) names none: the usual order stands, URL
+    // pin and all.
+    if (typeof _dnT !== 'undefined' && _dnT) _savedThemeChoice = _savedThemeChoice || _dnT;
     if (_urlTheme && _ALLOWED_THEMES[_urlTheme] && !_savedThemeChoice) _theme = _urlTheme;
   } catch (e) {}
   // Logo position is nested under .logo.position in admin KV but flat in user prefs
@@ -53741,6 +53946,87 @@ function updateFilterCount() {
   el.style.display = n > 0 ? 'inline-block' : 'none';
 }
 
+// v24233 — WHAT A SEARCH READS OF THE AIRPORT AT THE OTHER END OF A ROW.
+// The search box of the board (applySearch) and Find a Flight (menu.js) both
+// ask here, from the flights already loaded: no request, no lookup of its own.
+//
+// fidsSearchKey: words as a search compares them, in small letters, with no
+// accents and nothing but letters and digits (Montréal and montreal, Sept-Îles
+// and sept iles, St. John and st john are the same key). The letters that
+// carry no separate accent are read as the plain letters a keyboard has too:
+// Tromsø is tromso, Wrocław wroclaw, Gießen giessen, Egilsstaðir egilsstadir.
+function fidsSearchKey(s) {
+  var t = String(s == null ? '' : s);
+  try { t = t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) {}
+  return t.toLowerCase()
+    .replace(/\u00f8/g, 'o').replace(/\u0142/g, 'l').replace(/\u00e6/g, 'ae').replace(/\u0153/g, 'oe')
+    .replace(/\u00df/g, 'ss').replace(/[\u0111\u00f0]/g, 'd').replace(/\u0131/g, 'i')
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, '');
+}
+// fidsRowPlaceCodes: the codes of the airport at the other end, in capitals:
+// the code of the row (_locIata), the code passengers see for it (MET for
+// YHU, _dispIata) and the real one behind it, the stops of a row with several
+// (_stops), and the code the row prints after its city (City | CODE).
+function fidsRowPlaceCodes(f) {
+  var out = [];
+  if (!f) return out;
+  var add = function (c) {
+    c = String(c == null ? '' : c).trim().toUpperCase();
+    if (!/^[A-Z0-9]{3,4}$/.test(c)) return;
+    if (out.indexOf(c) === -1) out.push(c);
+    var d = (typeof _dispIata === 'function') ? String(_dispIata(c) || '').toUpperCase() : '';
+    if (d && out.indexOf(d) === -1) out.push(d);
+    var r = (typeof _realIata === 'function') ? String(_realIata(c) || '').toUpperCase() : '';
+    if (r && out.indexOf(r) === -1) out.push(r);
+  };
+  add(f._locIata);
+  (Array.isArray(f._stops) ? f._stops : []).forEach(function (s) { if (s) add(s.iata); });
+  var tail = (typeof _CITY_CODE_TAIL !== 'undefined') ? String(f.dest || f.origin || '').match(_CITY_CODE_TAIL) : null;
+  if (tail) add(tail[1] || tail[2]);
+  return out;
+}
+// fidsRowPlaceNames: the city at the other end as search keys: the words of
+// the row (English, as the feed mapper writes them) and the name the tables of
+// the board give each code of the row in English, in the languages of the
+// board and in the one on screen now. The names of a code are kept once
+// read: they come from the tables of this page and do not change.
+var _FIDS_SEARCH_NAMES = {};
+function fidsRowPlaceNames(f) {
+  var out = [];
+  if (!f) return out;
+  var add = function (s) {
+    var k = fidsSearchKey(typeof _stripCityCode === 'function' ? _stripCityCode(s) : s);
+    if (k && out.indexOf(k) === -1) out.push(k);
+  };
+  add(f.dest || f.origin || '');
+  var ls = ['en'];
+  try { (Array.isArray(langs) ? langs : []).forEach(function (l) { if (ls.indexOf(l) === -1) ls.push(l); }); } catch (e) {}
+  try { if (typeof lang === 'string' && ls.indexOf(lang) === -1) ls.push(lang); } catch (e) {}
+  if (typeof airportCityNameSafe_v21877 !== 'function') return out;
+  var codes = [f._locIata];
+  (Array.isArray(f._stops) ? f._stops : []).forEach(function (s) { if (s && s.iata) codes.push(s.iata); });
+  codes.forEach(function (c) {
+    c = String(c == null ? '' : c).trim().toUpperCase();
+    if (!c) return;
+    ls.forEach(function (l) {
+      var k = c + '|' + l;
+      if (!Object.prototype.hasOwnProperty.call(_FIDS_SEARCH_NAMES, k)) {
+        var n = '';
+        try { n = airportCityNameSafe_v21877(c, l) || ''; } catch (e) { n = ''; }
+        _FIDS_SEARCH_NAMES[k] = fidsSearchKey(n);
+      }
+      var key = _FIDS_SEARCH_NAMES[k];
+      if (key && out.indexOf(key) === -1) out.push(key);
+    });
+  });
+  return out;
+}
+if (typeof window !== 'undefined') {
+  window.fidsSearchKey = fidsSearchKey;
+  window.fidsRowPlaceCodes = fidsRowPlaceCodes;
+  window.fidsRowPlaceNames = fidsRowPlaceNames;
+}
+
 function applySearch(flights) {
   let list = flights;
 
@@ -53766,14 +54052,31 @@ function applySearch(flights) {
   // codeshare pass shows Sea-Tac's 1:45 PM to Amsterdam once, as DL142, and a
   // search for KL6032 or "virgin", or a board filtered to ?airline=AF, still
   // finds it.
+  // v24233 — AND THE AIRPORT AT THE OTHER END. A short query is also that
+  // airport by its code (YYZ finds the rows to or from Toronto Pearson: the
+  // codes of the row, fidsRowPlaceCodes), and a long one finds the city in English and
+  // in the languages of the board, accents aside (fidsRowPlaceNames). A
+  // flight number is read without its spaces and dashes: AC 1606 and ac-1606
+  // are AC1606. (The helpers are asked for by name, so a page or a test that
+  // has none still searches as before.)
+  // A query of nothing but dashes or spaces (a lone -) is still a search, as
+  // the count of filters and the clear button say: it finds no row, as it did
+  // before, and never the whole board. A short query is one to three plain
+  // letters or digits (accents aside); two or three characters of another
+  // script (Tokyo in Japanese) are a name, and look for the city.
   if (searchQuery) {
-    const q = searchQuery.toLowerCase().replace(/\s/g,'');
+    const q = searchQuery.toLowerCase().replace(/[\s\-\u2010-\u2015]/g,'');
     const qUpper = q.toUpperCase();
-    const isShort = qUpper.length <= 3;
-    list = list.filter(f => {
-      const loc = (f.dest || f.origin || '').toLowerCase();
-      return (isShort ? false : loc.includes(searchQuery)) || _fidsRowSellers(f).some(s => {
-        const fl  = (s.flight || '').toLowerCase().replace(/\s/g,'');
+    const qKey = (typeof fidsSearchKey === 'function') ? fidsSearchKey(searchQuery) : q;
+    const isShort = q.length <= 3 && /^[a-z0-9]*$/.test(qKey);
+    const placeCodes = (typeof fidsRowPlaceCodes === 'function') ? fidsRowPlaceCodes : (f => [String(f._locIata || '').toUpperCase()]);
+    const placeNames = (typeof fidsRowPlaceNames === 'function') ? fidsRowPlaceNames : (f => [String(f.dest || f.origin || '').toLowerCase()]);
+    const qPlace = isShort ? '' : qKey;
+    list = !q ? [] : list.filter(f => {
+      if (isShort && qUpper && placeCodes(f).indexOf(qUpper) !== -1) return true;
+      if (qPlace && placeNames(f).some(n => n.indexOf(qPlace) !== -1)) return true;
+      return _fidsRowSellers(f).some(s => {
+        const fl  = (s.flight || '').toLowerCase().replace(/[\s\-\u2010-\u2015]/g,'');
         const flUpper = fl.toUpperCase();
         const airlineCode = (s.airline || '').toUpperCase();
         const airlineParent = parentCode(s.airline).toUpperCase();
@@ -77972,16 +78275,22 @@ setInterval(function () {
 // the theme lookup so the watchdog can detect boundary crossings even when a
 // period maps to "airport default" (theme '') — the dead zone the theme-only
 // check had.
+// v24234 — the time is always the local time of the airport, from its time
+// zone in AP, never the clock of the TV: a screen in another zone (a stream
+// host, a laptop on the road) switches when the airport does, across
+// midnight and the clock changes. An airport whose zone the board does not
+// know is not switched at all (every airport the settings page offers has
+// one: tests/airport-ticker-night.test.js).
 function _fidsDayNightPeriod(dn, iata) {
   if (!dn || !dn.enabled) return '';
   var tz;
   try { tz = (typeof AP !== 'undefined' && AP[iata] && AP[iata].tz) || undefined; } catch (e) {}
+  if (!tz) return '';
   var cur;
   try {
     cur = new Date().toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).slice(0, 5); // i18n-ok: code
   } catch (e) {
-    var _d = new Date();
-    cur = ('0' + _d.getHours()).slice(-2) + ':' + ('0' + _d.getMinutes()).slice(-2);
+    return '';
   }
   if (cur.slice(0, 2) === '24') cur = '00' + cur.slice(2); // some ICU builds emit 24:xx
   var ds = dn.dayStart || '07:00', ns = dn.nightStart || '19:00';
@@ -78017,7 +78326,11 @@ setInterval(function () {
     if (!iata) return;
     var dn = fidsDayNight(iata);   // v24200 — as applyAirportConfigToBoard reads it
     if (!dn || !dn.enabled) return;
-    var key = iata + ':' + _fidsDayNightPeriod(dn, iata);
+    // no period (an airport whose zone the board does not know): nothing to
+    // switch, and no key the resolver would ever stamp, so no repaint
+    var p = _fidsDayNightPeriod(dn, iata);
+    if (!p) return;
+    var key = iata + ':' + p;
     if (window._fidsLastDnKey === key) return; // no boundary crossed
     if (typeof applyAirportConfigToBoard === 'function') applyAirportConfigToBoard(iata);
   } catch (e) {}
