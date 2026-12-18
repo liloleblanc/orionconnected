@@ -1204,7 +1204,7 @@
     allRating: { en: '(ALL rating)', fr: '(note ALL)', es: '(valoración ALL)', de: '(ALL-Bewertung)', it: '(valutazione ALL)', pt: '(avaliação ALL)', ja: '(ALL評価)', zh: '(ALL评分)', ar: '(تقييم ALL)' },
 
     // ── STUDIO PLAYER ─────────────────────────────────────────────────────
-    // A screen built in the Studio (studio-render.js, template-renderer.js):
+    // A screen built in the Studio (studio-render.js):
     // its table heads, statuses and module words. The statuses and heads copy
     // the boards' own tables, so a Studio screen and a board beside it say the
     // same thing; the rest are new.
@@ -2164,7 +2164,7 @@
   // v24042 — a board shown as an EXAMPLE reads 10:10 AM, the watch-advert
   // convention (the hands frame the maker's name and the dial smiles): a demo
   // board (?mode=demo), a heritage gate, a board carrying a test flight, the
-  // Studio and Designer previews, the homepage pictures. A board in an
+  // Studio previews, the homepage pictures. A board in an
   // airport keeps the real time; nothing turns this on by itself there.
   //
   // Only what a CLOCK prints changes. clockNow() hands a clock the instant

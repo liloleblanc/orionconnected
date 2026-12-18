@@ -1,6 +1,6 @@
 /* Airport coordinates [lat, lng] keyed by IATA code.
- * Extracted from the engine's COORDS table (fids-core.js) so the
- * Template Designer's Flight Map can resolve any route, and, since the
+ * Extracted from the engine's COORDS table (fids-core.js) so a page
+ * without the engine (the Studio player's weather) can place any airport, and, since the
  * phone app asks the weather by this file alone (app.html wxPlaceAt), with
  * the places only the gate map's GATE_AP holds: every place either table
  * places, at the position the boards read for it. ~2450 airports. */
