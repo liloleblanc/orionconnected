@@ -10,17 +10,18 @@
   <script>
   (function () {
     try {
-      var t = localStorage.getItem('fids_console_theme');
-      if (t !== 'light' && t !== 'dark') {
-        var h = new Date().getHours();
-        t = (h >= 6 && h < 19) ? 'light' : 'dark';
-      }
+      /* v24248 — THE CONSOLE'S LIGHT OR DARK IS THE CONSOLE'S. The theme here
+         was the console's moon/sun choice (fids_console_theme), else the hour,
+         so the old staff menu turned this page light or dark in that browser,
+         for visitors too and after sign-out. It follows the ground a board
+         recorded now, as the boards' own first frame does; the console keeps
+         its choice for itself (menu.js). */
+      var t = 'dark';
       var r = document.documentElement;
-      /* v23163 — A SCREEN WITH NO MEMORY MUST NOT GUESS WHITE. The theme above
-         is the CONSOLE preference, and with nothing saved it falls back to the
-         hour: light between 06:00 and 19:00. The board it is about to cover is
-         rgb(13,77,139) at every hour of the day, so on a display booting cold
-         in daylight that guess put a full white screen up for the ten seconds
+      /* v23163 — A SCREEN WITH NO MEMORY MUST NOT GUESS WHITE. The theme here
+         once fell back to the hour: light between 06:00 and 19:00. The board
+         it is about to cover is rgb(13,77,139) at every hour of the day, so
+         on a display booting cold in daylight that guess put a full white screen up for the ten seconds
          the board takes to fill, then cut to blue. Measured on production:
          brightness 201 held from 3.7s to 14.0s.
          The board's ground is knowable, so it is the fallback now rather than
@@ -32,7 +33,11 @@
         var _g = localStorage.getItem('fids_boot_ground');
         if (_g && /\d+\s*,\s*\d+\s*,\s*\d+/.test(_g)) _learned = _g;
       } catch (e) {}
-      if (!_learned) t = 'dark';
+      if (_learned) {
+        var _m = _learned.match(/(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+        var _lum = (0.2126 * _m[1] + 0.7152 * _m[2] + 0.0722 * _m[3]) / 255;
+        t = _lum > 0.55 ? 'light' : 'dark';
+      }
       r.setAttribute('data-theme', t);
       r.style.background = _learned || 'rgb(13,77,139)';
       /* If a board has already recorded its own ground, this entry page paints
@@ -48,8 +53,14 @@
   <meta http-equiv="Expires" content="0">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>FIDS — Select Display</title>
-  <link rel="stylesheet" href="css/shared.css?v=24247">
+  <title>FIDS — Choose a screen</title>
+  <!-- v24248 — Japanese, Chinese and Arabic, as on the boards and the opener:
+       the page speaks the board languages now. The browser fetches only the
+       slices the page uses. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&family=Noto+Sans+SC:wght@400;700;900&family=Noto+Sans+Arabic:wght@400;700;900&display=swap">
+  <link rel="stylesheet" href="css/shared.css?v=24248">
   <link rel="stylesheet" href="css/font.css?v=335">
   <link rel="stylesheet" href="css/entry.css?v=35">
   <link rel="stylesheet" href="css/mobile.css?v=1">
@@ -60,6 +71,14 @@
      SCREEN PICKER
      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ -->
 <div id="pickerScreen" class="picker-screen show">
+  <!-- v24248 — EVERY WORD HERE IN THE NINE BOARD LANGUAGES. The homepage's
+       Open the live boards lands on this page, so its words are the store's
+       (js/board-strings.js), in the languages of the airport's boards, French
+       first at a Québec airport: data-i18n lines in the first language,
+       data-pick-two lines in the second (paintPickerWords below). The letters
+       F.I.D.S., G.A.T.E. and B.A.G.S. and what they spell are the brand,
+       English by design, as on the boot screen. Only staff see the LIVE and
+       DEMO badges and the signed-in line (data-operator). -->
   <div class="ocb">
     <!-- Brand rail — same design language as the entry screen + boot loaders -->
     <div class="ocb-rail">
@@ -68,44 +87,48 @@
         <div class="ocb-lockup">Connecting Beyond</div>
       </div>
       <div class="ocb-id">
-        <div class="ocb-code">FIDS</div>
-        <div class="ocb-name">Airport Display System</div>
+        <div class="ocb-code ocb-word" data-i18n="homeNavScreens" data-i18n-one>Screens</div>
+        <div class="ocb-name" data-i18n="homeScreensTitle" data-i18n-one>One airport, three screens.</div>
       </div>
-      <div class="ocb-boot"><span class="ocb-dot"></span>SELECT DISPLAY</div>
+      <div class="ocb-boot"><span class="ocb-dot"></span><span data-i18n="pickerTitle" data-i18n-one data-i18n-upper>CHOOSE A SCREEN</span></div>
     </div>
 
-    <!-- Stage: mode badge + display cards -->
+    <!-- Stage: title + display cards -->
     <div class="ocb-stage">
       <div class="ocb-head">
-        <div class="ocb-hero">Select display</div>
-        <div id="pickerBadge" class="picker-mode-badge demo">DEMO</div>
+        <div class="ocb-hero" data-i18n="pickerTitle" data-i18n-one>Choose a screen</div>
+        <div id="pickerBadgeLive" class="picker-mode-badge live" data-operator hidden>LIVE</div>
+        <div id="pickerBadgeDemo" class="picker-mode-badge demo" data-operator hidden>DEMO</div>
       </div>
-      <div class="ocb-sub">Choisir l'affichage</div>
+      <div class="ocb-sub" data-pick-two="pickerTitle" hidden></div>
 
       <div class="ocb-cards">
         <div class="ocb-card" onclick="pickScreen('fids')">
-          <div class="ocb-card-code">F.I.D.S.</div>
-          <div class="ocb-card-name">Flight Information Display Screen</div>
-          <div class="ocb-card-desc">Departures · Arrivals · Full board<br>Multi-language · Themed display</div>
-          <div class="ocb-card-fr">Système d'information des vols</div>
+          <div class="ocb-card-code" dir="ltr">F.I.D.S.</div>
+          <div class="ocb-card-brand" dir="ltr">Flight Information Display Screen</div>
+          <div class="ocb-card-name" data-i18n="homeFidsPict" data-i18n-one>Departures &amp; arrivals</div>
+          <div class="ocb-card-desc" data-i18n="homeFidsTitle" data-i18n-one>Every flight, leaving and landing.</div>
+          <div class="ocb-card-two" data-pick-two="homeFidsPict" hidden></div>
         </div>
         <div class="ocb-card" onclick="pickScreen('gids')">
-          <div class="ocb-card-code">G.A.T.E.</div>
-          <div class="ocb-card-name">Gate &amp; Advertisement Terminal Experience</div>
-          <div class="ocb-card-desc">Per-gate departure info<br>Boarding zones · Weather · Map</div>
-          <div class="ocb-card-fr">Système d'information des portes</div>
+          <div class="ocb-card-code" dir="ltr">G.A.T.E.</div>
+          <div class="ocb-card-brand" dir="ltr">Gate & Advertisement Terminal Experience</div>
+          <div class="ocb-card-name" data-i18n="homeGidsPict" data-i18n-one>Gate screens</div>
+          <div class="ocb-card-desc" data-i18n="homeGidsTitle" data-i18n-one>Everything about the flight at the gate.</div>
+          <div class="ocb-card-two" data-pick-two="homeGidsPict" hidden></div>
         </div>
         <div class="ocb-card" onclick="pickScreen('bids')">
-          <div class="ocb-card-code">B.A.G.S.</div>
-          <div class="ocb-card-name">Baggage Arrival Gateway Screen</div>
-          <div class="ocb-card-desc">Carousel assignments<br>Arrival status · Flight tracking</div>
-          <div class="ocb-card-fr">Système d'information des bagages</div>
+          <div class="ocb-card-code" dir="ltr">B.A.G.S.</div>
+          <div class="ocb-card-brand" dir="ltr">Baggage Arrival Gateway Screen</div>
+          <div class="ocb-card-name" data-i18n="homeBidsPict" data-i18n-one>Baggage boards</div>
+          <div class="ocb-card-desc" data-i18n="homeBidsTitle" data-i18n-one>Which belt, for every arriving flight.</div>
+          <div class="ocb-card-two" data-pick-two="homeBidsPict" hidden></div>
         </div>
       </div>
 
       <div class="ocb-foot">
-        <button class="ocb-btn ocb-btn-ghost" onclick="goBack()">← BACK</button>
-        <div id="pickerUserInfo" class="ocb-user" style="display:none;">
+        <button class="ocb-btn ocb-btn-ghost" type="button" onclick="goBack()"><span class="ocb-arw" aria-hidden="true">←</span> <span data-i18n="back" data-i18n-one data-i18n-upper>BACK</span></button>
+        <div id="pickerUserInfo" class="ocb-user" data-operator style="display:none;">
           SIGNED IN AS <span id="pickerUser"></span>
           · <a href="#" onclick="doLogout();return false;">LOGOUT</a>
         </div>
@@ -133,13 +156,16 @@
        backing shape, cropped to the artwork, so the rail's width is the
        logo's width. No filter: one would turn the gold white. */
     #pickerScreen .ocb-logo{ display:block; width:100%; height:auto; aspect-ratio:3975/2410; object-fit:contain; filter:none; }
-    #pickerScreen .ocb-lockup{ font-family:'AC Nord Text','AC Nord Display',system-ui,sans-serif;
+    #pickerScreen .ocb-lockup{ font-family:'AC Nord Text','AC Nord Display',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
       font-size:clamp(13px,1.15vw,19px); font-weight:600; color:rgba(255,255,255,.62); }
-    #pickerScreen .ocb-code{ font-family:'AC Nord Display','AC Nord Text',system-ui,sans-serif;
+    #pickerScreen .ocb-code{ font-family:'AC Nord Display','AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
       font-size:clamp(34px,3.1vw,58px); font-weight:800; color:#fff; line-height:1; }
-    #pickerScreen .ocb-name{ margin-top:10px; font-family:'AC Nord Text',system-ui,sans-serif;
+    /* v24248 — the rail names the page in the first language, a word that
+       wraps where a code did not (as on the air traffic screen) */
+    #pickerScreen .ocb-code.ocb-word{ font-size:clamp(28px,2.4vw,44px); line-height:1.1; overflow-wrap:break-word; }
+    #pickerScreen .ocb-name{ margin-top:10px; font-family:'AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
       font-size:clamp(11px,.92vw,16px); line-height:1.4; color:rgba(255,255,255,.55); max-width:15em; }
-    #pickerScreen .ocb-boot{ display:flex; align-items:center; gap:8px; font-family:'AC Nord Text',system-ui,sans-serif;
+    #pickerScreen .ocb-boot{ display:flex; align-items:center; gap:8px; font-family:'AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
       font-size:clamp(9px,.75vw,13px); font-weight:700; letter-spacing:.22em; color:rgba(255,255,255,.5); }
     #pickerScreen .ocb-dot{ width:7px; height:7px; border-radius:50%; background:#eab308;
       box-shadow:0 0 10px rgba(234,179,8,.7); animation:fids-loader-pulse 2s ease-in-out infinite; }
@@ -148,14 +174,14 @@
       padding:0 clamp(40px,4.2vw,88px);
       background:linear-gradient(180deg,#fbfcfe 0%,#eef2f8 100%); color:#0f172a; }
     #pickerScreen .ocb-head{ display:flex; align-items:center; gap:18px; }
-    #pickerScreen .ocb-hero{ font-family:'AC Nord Display','AC Nord Text',system-ui,sans-serif;
+    #pickerScreen .ocb-hero{ font-family:'AC Nord Display','AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
       font-size:clamp(34px,3.6vw,64px); font-weight:800; letter-spacing:-.03em; line-height:1; }
-    #pickerScreen .picker-mode-badge{ font-family:'AC Nord Display',system-ui,sans-serif;
+    #pickerScreen .picker-mode-badge{ font-family:'AC Nord Display',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
       font-size:clamp(11px,.85vw,14px); font-weight:800; letter-spacing:.18em;
       padding:7px 16px; border-radius:999px; }
     #pickerScreen .picker-mode-badge.demo{ background:rgba(15,23,42,.07); color:#475569; border:1px solid rgba(15,23,42,.14); }
     #pickerScreen .picker-mode-badge.live{ background:rgba(16,185,129,.12); color:#047857; border:1px solid rgba(16,185,129,.4); }
-    #pickerScreen .ocb-sub{ margin-top:10px; font-family:'AC Nord Text',system-ui,sans-serif;
+    #pickerScreen .ocb-sub{ margin-top:10px; font-family:'AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
       font-size:clamp(12px,1vw,17px); color:#94a3b8; }
     #pickerScreen .ocb-cards{ margin-top:clamp(26px,3.6vh,46px); display:flex; gap:clamp(14px,1.6vw,26px); flex-wrap:wrap; }
     #pickerScreen .ocb-card{
@@ -165,23 +191,47 @@
       transition:transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
     #pickerScreen .ocb-card:hover{ transform:translateY(-3px); border-color:#d97706;
       box-shadow:0 14px 34px rgba(15,23,42,.12); }
-    #pickerScreen .ocb-card-code{ font-family:'AC Nord Display','AC Nord Text',system-ui,sans-serif;
+    #pickerScreen .ocb-card-code{ font-family:'AC Nord Display','AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
       font-size:clamp(24px,2vw,34px); font-weight:800; color:#0f172a; line-height:1; }
     #pickerScreen .ocb-card:hover .ocb-card-code{ color:#d97706; }
-    #pickerScreen .ocb-card-name{ margin-top:9px; font-family:'AC Nord Text',system-ui,sans-serif;
-      font-size:clamp(11px,.9vw,14px); font-weight:700; color:#475569; line-height:1.35; min-height:2.7em; }
-    #pickerScreen .ocb-card-desc{ margin-top:12px; font-family:'AC Nord Text',system-ui,sans-serif;
-      font-size:clamp(10px,.8vw,12.5px); color:#94a3b8; line-height:1.55; }
-    #pickerScreen .ocb-card-fr{ margin-top:12px; font-family:'AC Nord Text',system-ui,sans-serif;
-      font-size:clamp(9px,.72vw,11px); letter-spacing:.06em; color:#c2cbd6; }
+    /* v24248 — the card in the visitor's languages: the letters and what
+       they spell (the brand), then the screen's name and its line in the
+       first language, the big ones, then the name in the second */
+    #pickerScreen .ocb-card-brand{ margin-top:8px; font-family:'AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
+      font-size:clamp(9px,.72vw,11px); letter-spacing:.06em; color:#94a3b8; line-height:1.35; }
+    #pickerScreen .ocb-card-name{ margin-top:14px; font-family:'AC Nord Display','AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
+      font-size:clamp(15px,1.3vw,21px); font-weight:800; color:#0f172a; line-height:1.25; }
+    #pickerScreen .ocb-card-desc{ margin-top:8px; font-family:'AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
+      font-size:clamp(12px,.95vw,15px); color:#475569; line-height:1.45; }
+    /* v24248 — the line in the second language sits at one height on the
+       three cards: the cards of a row are as tall as the tallest, and the
+       first language's line takes the room left over, however many lines
+       it runs to in that language */
+    #pickerScreen .ocb-card{ display:flex; flex-direction:column; }
+    #pickerScreen .ocb-card-desc{ flex:1 0 auto; }
+    #pickerScreen .ocb-card-two{ margin-top:12px; padding-top:10px; border-top:1px solid rgba(15,23,42,.08);
+      font-family:'AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
+      font-size:clamp(11px,.85vw,13.5px); font-weight:600; color:#94a3b8; line-height:1.35; }
+    #pickerScreen [hidden]{ display:none !important; }
+    #pickerScreen .ocb-arw{ display:inline-block; }
+    /* Arabic reads right to left: the stage turns round (dir on .ocb-stage),
+       its lines in another language align with it, and the Back arrow points
+       the way Arabic goes back. Arabic letters join, so no letter-spacing on
+       them; Japanese and Chinese keep their own even spacing. */
+    #pickerScreen .ocb-stage[dir="rtl"] .ocb-card > *, #pickerScreen .ocb-stage[dir="rtl"] .ocb-sub{ text-align:right; }
+    #pickerScreen .ocb-stage[dir="rtl"] .ocb-arw{ transform:scaleX(-1); }
+    /* The rail does not turn: its Arabic lines stay under the logo, as the
+       logo and Connecting Beyond do */
+    #pickerScreen .ocb-rail [dir="rtl"]{ text-align:left; }
+    #pickerScreen [lang="ar"], #pickerScreen [lang="ja"], #pickerScreen [lang|="zh"]{ letter-spacing:0 !important; }
     #pickerScreen .ocb-foot{ margin-top:clamp(26px,3.6vh,46px); display:flex; align-items:center; gap:22px; }
-    #pickerScreen .ocb-btn{ font-family:'AC Nord Display','AC Nord Text',system-ui,sans-serif;
+    #pickerScreen .ocb-btn{ font-family:'AC Nord Display','AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
       font-size:clamp(12px,.95vw,15px); font-weight:800; letter-spacing:.12em;
       padding:12px 26px; border-radius:10px; cursor:pointer;
       background:transparent; border:1px solid rgba(15,23,42,.22); color:#0f172a;
       transition:transform .15s ease, border-color .15s ease; }
     #pickerScreen .ocb-btn:hover{ transform:translateY(-1px); border-color:rgba(15,23,42,.45); }
-    #pickerScreen .ocb-user{ font-family:'AC Nord Text',system-ui,sans-serif;
+    #pickerScreen .ocb-user{ font-family:'AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
       font-size:10px; letter-spacing:.18em; font-weight:700; color:#94a3b8; }
     #pickerScreen .ocb-user span{ color:#475569; }
     #pickerScreen .ocb-user a{ color:#d97706; text-decoration:none; letter-spacing:.18em; }
@@ -197,6 +247,7 @@
       #pickerScreen .ocb-stage{ align-items:center; text-align:center; padding:clamp(24px,4vh,48px) 20px; }
       #pickerScreen .ocb-cards{ justify-content:center; }
       #pickerScreen .ocb-foot{ justify-content:center; }
+      #pickerScreen .ocb-stage[dir="rtl"] .ocb-card > *, #pickerScreen .ocb-stage[dir="rtl"] .ocb-sub{ text-align:center; }
     }
     /* v24042 — the picker is a choice screen: on a short phone (a 667px or
        640px screen) the first display card must still fit above the fold,
@@ -210,9 +261,46 @@
 
 <!-- v24145 — the one link helper (fidsBoardUrl): a screen picked here opens on
      its airport address, or stays on this origin for an admin signed in here -->
-<script src="js/host-airport.js?v=24247"></script>
-<script src="js/auth.js?v=24247"></script>
+<script src="js/host-airport.js?v=24248"></script>
+<!-- v24248 — the one store for passenger words: every word on this page -->
+<script src="js/board-strings.js?v=24248"></script>
+<script src="js/auth.js?v=24248"></script>
 <script>
+  // ── Words: the store's, in the board's languages ──────────────────────
+  // v24248 — the page speaks the languages of the airport's boards, as the
+  // store resolves them before a board has loaded (BoardStrings.bootLangs:
+  // ?langs= or ?lang=, the TV's own languages, the saved choice, the
+  // airport's default), French first at a Québec airport (FR_FIRST), one
+  // language on a phone. The data-i18n lines are the first language
+  // (applyStatic); each data-pick-two line is the second, hidden when there
+  // is none or it reads the same.
+  function pickerAirport() {
+    try { return new URLSearchParams(location.search).get('ap') || sessionStorage.getItem('fids_airport') || ''; } catch (e) { return ''; }
+  }
+  function paintPickerWords() {
+    const S = window.BoardStrings;
+    if (!S) return null;
+    const pair = S.pairLangs(S.bootLangs(), pickerAirport());
+    const first = pair[0] || 'en', second = pair[1] || '';
+    S.applyStatic(document);
+    document.documentElement.setAttribute('lang', first);
+    const stage = document.querySelector('#pickerScreen .ocb-stage');
+    if (stage) stage.setAttribute('dir', S.META[first].dir);
+    const twos = document.querySelectorAll('[data-pick-two]');
+    for (let i = 0; i < twos.length; i++) {
+      const el = twos[i], key = el.getAttribute('data-pick-two');
+      const w = second ? S.bs(key, second) : '';
+      if (!w || w === S.bs(key, first)) { el.textContent = ''; el.hidden = true; continue; }
+      el.textContent = w;
+      el.setAttribute('lang', second);
+      el.setAttribute('dir', S.META[second].dir);
+      el.hidden = false;
+    }
+    document.title = S.bs('pickerTitle', first);
+    return pair;
+  }
+  paintPickerWords();
+
   // ── Mode Detection ────────────────────────────────────────────────────
   // v23170 — DEFAULT LIVE, matching the boards.
   // gids/fids/bids.html all read `params.get('mode') || sessionStorage.getItem('fids_mode') || 'live'`
@@ -221,23 +309,24 @@
   // picker was treated as a demo session while every board it launched
   // considered itself live. Same storage key, opposite defaults.
   const mode = sessionStorage.getItem('fids_mode') || 'live';
-  const isLive = mode === 'live' && Auth.init();
+  const signedIn = !!Auth.init();
 
-  // Update badge
-  const badge = document.getElementById('pickerBadge');
-  if (isLive) {
-    badge.className = 'picker-mode-badge live';
-    badge.textContent = 'LIVE';
-    // Show user info
+  // v24248 — NO DEMO BADGE FOR VISITORS: the boards are always live. Every
+  // visitor saw a grey DEMO beside the title, though the boards the cards open
+  // show live flights. The badges are for staff (data-operator): LIVE for
+  // someone signed in, DEMO only in a demo session, whose boards are the demo
+  // ones. This page reads the session alone (fids_mode), never ?mode= in its
+  // own address, and the one writer of 'demo' there is the entry page's Demo
+  // (index.html enterDemo): a board opened with ?mode=demo does not store it.
+  document.getElementById('pickerBadgeDemo').hidden = mode !== 'demo';
+  document.getElementById('pickerBadgeLive').hidden = !(signedIn && mode !== 'demo');
+  if (signedIn && Auth.user) {
     const userInfo = document.getElementById('pickerUserInfo');
     const userSpan = document.getElementById('pickerUser');
-    if (Auth.user && userInfo) {
+    if (userInfo && userSpan) {
       userInfo.style.display = 'block';
       userSpan.textContent = (Auth.user.displayName || Auth.user.username).toUpperCase();
     }
-  } else {
-    badge.className = 'picker-mode-badge demo';
-    badge.textContent = 'DEMO';
   }
 
   // ── Navigation ────────────────────────────────────────────────────────
@@ -266,9 +355,11 @@
     // v24145 — through the one link helper: the airport address of this
     // tab airport on .com and .ca; the plain page where there is none, or for
     // an admin signed in on this origin (sign-in is per origin)
+    // v24248 — the airport the words follow (pickerAirport: ?ap= first, then
+    // this tab's), so picker?ap=YQB in French opens the boards of YQB too
     let to = fileMap[screen] || '/fids';
     try {
-      const ap = sessionStorage.getItem('fids_airport') || '';
+      const ap = pickerAirport();
       if (ap && typeof window.fidsBoardUrl === 'function') to = window.fidsBoardUrl(ap, fileMap[screen] ? screen : 'fids', { mode: sessionStorage.getItem('fids_mode') || '' });
     } catch (e) {}
     setTimeout(() => {
@@ -276,10 +367,40 @@
     }, 400);
   }
 
+  // v24248 — BACK GOES BACK, AND SIGNS NOBODY OUT. Back ran Auth.logout()
+  // first: whoever pressed it was signed out in every tab, without a word,
+  // then sent to the opener. It now returns to the board the person came
+  // from (a board page of this site, as the browser reports it), else to the
+  // departures board of this tab's airport through the one link helper, and
+  // signs no one out. LOGOUT, beside the name of whoever is signed in, is
+  // the one way out of a sign-in.
+  // Back is still the way out of a demo, as it was when it went by the
+  // opener (which sends a computer on to /fids?mode=live): it always lands on
+  // a live board. A demo session (the entry page's Demo, the DEMO badge here)
+  // ends in this tab, and a board address that asked for the demo
+  // (mode=demo) is returned to as live. The cards open the demo boards while
+  // the session is a demo, so without this nothing on screen led out of it.
+  const BOARD_PAGE = /^\/(fids|gids|bids|traffic)(\.html)?\/?$/;
+  function backTarget() {
+    try {
+      if (document.referrer) {
+        const r = new URL(document.referrer);
+        if (r.origin === location.origin && BOARD_PAGE.test(r.pathname)) {
+          if (r.searchParams.get('mode') === 'demo') r.searchParams.set('mode', 'live');
+          return r.pathname + r.search;
+        }
+      }
+    } catch (e) {}
+    let to = '/fids';
+    try {
+      const ap = pickerAirport();
+      if (ap && typeof window.fidsBoardUrl === 'function') to = window.fidsBoardUrl(ap, 'fids', { mode: 'live' });
+    } catch (e) {}
+    return to;
+  }
   function goBack() {
-    Auth.logout();
-    sessionStorage.removeItem('fids_mode');
-    window.location.href = 'index.html';
+    try { if (sessionStorage.getItem('fids_mode') === 'demo') sessionStorage.setItem('fids_mode', 'live'); } catch (e) {}
+    window.location.href = backTarget();
   }
 
   function doLogout() {
@@ -289,9 +410,9 @@
   }
 
   // ── Keyboard ──────────────────────────────────────────────────────────
-  document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') goBack();
-  });
+  // v24248 — ESC DOES NOTHING HERE. It called goBack(), which signed the
+  // person out and left the page. Esc closes what is open (the rule of the
+  // boards since v24232), and nothing opens on this page, so it has no key.
 
   // ── Guard: if no mode set, default LIVE ───────────────────────────────
   // v22832 — the silent default was 'demo', so a direct navigation (or a

@@ -3,7 +3,7 @@
 <head>
   <!-- The one store for passenger words (board-strings.js): the phone offer
        below reads it. docs/BOARD-LANGUAGES.md. -->
-  <script src="js/board-strings.js?v=24247"></script>
+  <script src="js/board-strings.js?v=24248"></script>
   <!-- v23803 — orionconnected.app IS THE APP.
        This page is the opener: it paints, then replaces itself with a board.
        On the .app domain it should hand over to the Airport Companion instead.
@@ -42,17 +42,18 @@
   <script>
   (function () {
     try {
-      var t = localStorage.getItem('fids_console_theme');
-      if (t !== 'light' && t !== 'dark') {
-        var h = new Date().getHours();
-        t = (h >= 6 && h < 19) ? 'light' : 'dark';
-      }
+      /* v24248 — THE CONSOLE'S LIGHT OR DARK IS THE CONSOLE'S. The theme here
+         was the console's moon/sun choice (fids_console_theme), else the hour,
+         so the old staff menu turned this page light or dark in that browser,
+         for visitors too and after sign-out. It follows the ground a board
+         recorded now, as the boards' own first frame does; the console keeps
+         its choice for itself (menu.js). */
+      var t = 'dark';
       var r = document.documentElement;
-      /* v23163 — A SCREEN WITH NO MEMORY MUST NOT GUESS WHITE. The theme above
-         is the CONSOLE preference, and with nothing saved it falls back to the
-         hour: light between 06:00 and 19:00. The board it is about to cover is
-         rgb(13,77,139) at every hour of the day, so on a display booting cold
-         in daylight that guess put a full white screen up for the ten seconds
+      /* v23163 — A SCREEN WITH NO MEMORY MUST NOT GUESS WHITE. The theme here
+         once fell back to the hour: light between 06:00 and 19:00. The board
+         it is about to cover is rgb(13,77,139) at every hour of the day, so
+         on a display booting cold in daylight that guess put a full white screen up for the ten seconds
          the board takes to fill, then cut to blue. Measured on production:
          brightness 201 held from 3.7s to 14.0s.
          The board's ground is knowable, so it is the fallback now rather than
@@ -64,7 +65,11 @@
         var _g = localStorage.getItem('fids_boot_ground');
         if (_g && /\d+\s*,\s*\d+\s*,\s*\d+/.test(_g)) _learned = _g;
       } catch (e) {}
-      if (!_learned) t = 'dark';
+      if (_learned) {
+        var _m = _learned.match(/(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+        var _lum = (0.2126 * _m[1] + 0.7152 * _m[2] + 0.0722 * _m[3]) / 255;
+        t = _lum > 0.55 ? 'light' : 'dark';
+      }
       r.setAttribute('data-theme', t);
       r.style.background = _learned || 'rgb(13,77,139)';
       /* If a board has already recorded its own ground, this entry page paints
@@ -328,7 +333,7 @@
        a host with no fonts of its own. The browser fetches only the slices a
        screen uses. -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&family=Noto+Sans+SC:wght@400;700;900&family=Noto+Sans+Arabic:wght@400;700;900&display=swap">
-  <link rel="stylesheet" href="css/shared.css?v=24247">
+  <link rel="stylesheet" href="css/shared.css?v=24248">
   <link rel="stylesheet" href="css/font.css?v=335">
   <link rel="stylesheet" href="css/entry.css?v=35">
   <link rel="stylesheet" href="css/mobile.css?v=1">
@@ -611,7 +616,7 @@
 <!-- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
      SCRIPTS
      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ -->
-<script src="js/auth.js?v=24247"></script>
+<script src="js/auth.js?v=24248"></script>
 <script>
   // ── Entry Actions ─────────────────────────────────────────────────────
 
