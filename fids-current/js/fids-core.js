@@ -16326,8 +16326,9 @@ function _gateArrivalOnlyHtml(inb, iata, timeStr, dateDisplay, feedDown) {
   // parted Provenant de and Prochaine arrivée across two lines. The kicker
   // and the caption are fitted (FIDS_FIT_RULES, .gac-kick and .gac-verb,
   // inner blocks of the lines that carry the sizes of the design). A wide
-  // gate is written exactly as before.
-  var tallCard = (window.innerHeight || 0) > (window.innerWidth || 0);
+  // gate is written exactly as before, and so is a window under 700px wide
+  // (a phone, a small preview), where the tall rules do not apply.
+  var tallCard = (window.innerHeight || 0) > (window.innerWidth || 0) && (window.innerWidth || 0) >= 700;
   var span = function (w) { return '<span' + (tallCard ? ' class="fx-unit"' : '') + '>' + fidsEscHtml(w) + '</span>'; };
   var bar = tallCard ? ' <span class="fx-brk">|</span> ' : ' | ';
   var fitIn = function (cls, html) { return tallCard ? '<div class="' + cls + '">' + html + '</div>' : html; };
@@ -20338,8 +20339,11 @@ function _buildV2AircraftCol(ctx, vars) {
       // .v2-fi-lbl-2), so _gateTitleFit can set them on two lines, one language
       // a line. Written as one piece, the two-line rule could not part them:
       // Destination | Destination ran past its 170px column at the readable
-      // floor and was cut. A wide gate keeps the one piece it has always drawn.
-      var _railTall = (window.innerHeight || 0) > (window.innerWidth || 0);
+      // floor and was cut. A wide gate keeps the one piece it has always drawn,
+      // and so does a narrow window (a phone, a small preview): under 700px
+      // wide the tall rules of gate-display.css do not apply, and they are what
+      // set the halves and the bar between them.
+      var _railTall = (window.innerHeight || 0) > (window.innerWidth || 0) && (window.innerWidth || 0) >= 700;
       var _destPair = _railTall ? _railPair('dest') : [_destLabel, ''];
       var _destValue = _dfCity || _destCityHtml || _destIataDisp;
       var _durValue = (ctx && ctx.durationStr) ? ctx.durationStr : '—';
@@ -28341,17 +28345,24 @@ function gateAutofit(root) {
 // 92px across on a tall screen (7.48vh, at its cap), and the icon column was
 // 57px (it is 72px now, 32% of the row, gate-display.css): the orb ran into
 // the text beside it, the code in it reading into the city and the flight
-// number touching it, and its far side was cut at the edge of the rail. Each orb is drawn at the width of its
+// number touching it, and its far side was cut at the edge of the rail. The
+// four shelves across the top while boarding (the board-info row) had the
+// same 92px orbs in 63px columns: their column is 32% of the row too, and
+// their orbs are held the same way. Each orb is drawn at the width of its
 // column less 5px a side. It is scaled, not resized, so every mark keeps its
 // own padding and ring (no circle inside a circle) and the code in it keeps
-// its fitted size in the scaled box (fidsFitText reads the scale). A wide
-// gate, where the orb fits its column, is left as it is.
+// its fitted size in the scaled box (fidsFitText reads the scale). The scale
+// is a transform, which every kiosk browser draws: the scale property is
+// Chrome 104 and later, and some kiosks are older, where it did nothing and
+// the orb stayed 92px. A wide gate, where the orb fits its column, is left as
+// it is.
 function _gateTallOrbs(root) {
   try {
     var W = window.innerWidth || 0, H = window.innerHeight || 0;
     var tall = H > W && W >= 700;
     var orbs = (root || document).querySelectorAll(
-      '.gad-aircraft-col .v2-fi-iconcol > .v2-fi-icon-badge, .gad-aircraft-col .v2-fi-iconcol > .v2-fi-emblem-wrap');
+      '.gad-aircraft-col .v2-fi-iconcol > .v2-fi-icon-badge, .gad-aircraft-col .v2-fi-iconcol > .v2-fi-emblem-wrap,'
+      + ' .g8-board-info-row .v2-fi-iconcol > .v2-fi-icon-badge, .g8-board-info-row .v2-fi-iconcol > .v2-fi-emblem-wrap');
     for (var i = 0; i < orbs.length; i++) {
       var o = orbs[i], col = o.parentElement, v = '';
       if (tall && col) {
@@ -28361,8 +28372,8 @@ function _gateTallOrbs(root) {
         if (w > 0 && room > 0 && room < w - 0.5) v = (room / w).toFixed(4);
       }
       if ((o.dataset.tallScale || '') === v) continue;
-      if (v) { o.style.setProperty('scale', v, 'important'); o.dataset.tallScale = v; }
-      else { o.style.removeProperty('scale'); delete o.dataset.tallScale; }
+      if (v) { o.style.setProperty('transform', 'scale(' + v + ')', 'important'); o.dataset.tallScale = v; }
+      else { o.style.removeProperty('transform'); delete o.dataset.tallScale; }
     }
   } catch (e) {}
 }
@@ -69623,6 +69634,12 @@ function _welcomeCardSizes(o) {
 }
 
 /** A phrase too wide for the card shrinks (to 62%), then wraps between words. Never cut. */
+// v24244 — the shrink is taken again until the phrase fits (at most four
+// times): the face is drawn a little wider for its size as the size comes
+// down (Bricolage Grotesque sets its optical size by the size), so one step
+// by the ratio fell short. Willkommen an Bord, 1050x1680 under a WestJet
+// card: 532px at 54.6px in a 452px card, 452.6px at the 45.9px of the one
+// step, and it was parted over two lines at 84% of its size.
 function _welcomeCardFitPhrases(card, W, size) {
   var ps = card.querySelectorAll('.gwc-ph');
   for (var i = 0; i < ps.length; i++) {
@@ -69631,9 +69648,13 @@ function _welcomeCardFitPhrases(card, W, size) {
     p.style.removeProperty('font-size');
     var w = p.scrollWidth;
     if (w > W + 0.5) {
-      var fs = Math.max(size * 0.62, size * W / w - 0.5);
-      p.style.setProperty('font-size', fs.toFixed(1) + 'px', 'important');
-      if (p.scrollWidth > W + 0.5) p.classList.add('gwc-wrap');
+      var fs = size, least = size * 0.62;
+      for (var k = 0; k < 4 && w > W + 0.5 && fs > least; k++) {
+        fs = Math.max(least, fs * W / w - 0.5);
+        p.style.setProperty('font-size', fs.toFixed(1) + 'px', 'important');
+        w = p.scrollWidth;
+      }
+      if (w > W + 0.5) p.classList.add('gwc-wrap');
     }
   }
 }
@@ -71985,9 +72006,11 @@ window.ALLIANCE_SIZE_OVERRIDE_V21864 = {
         if(/novotel/i.test(logo.alt||logo.src)){ logo.classList.add('is-novotel'); }
       }
       var name=ad.querySelector('.accor6-name');
+      // v24244 — the size by setProperty: a turned gate reads its 3vw off the
+      // short side of the screen (gids.html), as an upright gate does.
       if(name){
         name.style.whiteSpace='normal'; name.style.overflow='visible'; name.style.textOverflow='clip';
-        name.style.fontSize='clamp(36px,3vw,56px)'; name.style.lineHeight='1.04'; name.style.letterSpacing='-0.035em';
+        name.style.setProperty('font-size','clamp(36px,3vw,56px)'); name.style.lineHeight='1.04'; name.style.letterSpacing='-0.035em';
       }
       var desc=ad.querySelector('.accor6-description,.accor6-desc');
       if(desc){

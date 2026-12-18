@@ -13,7 +13,11 @@
 // Philadelphia, São Paulo-Guarulhos). For each of a departure on time, a
 // delayed one, the Your Aircraft card of an aircraft at the door, the
 // arrival card of a gate with only an arrival, and the empty gate (and the
-// Welcome card wherever the centre shows it), it judges what is on screen:
+// Welcome card wherever the centre shows it), then boarding, final call and
+// gate closed (the four shelves of the board-info row across the top), the
+// other words of the status shelf (early, scheduled) and a cancelled flight,
+// past which the gate moves on to the next departure, it judges what is on
+// screen:
 //
 //   · EVERY PHRASE WHOLE: a phrase of the board (a word or words of its
 //     string tables, a status, a caption half, a line of the Welcome card)
@@ -25,7 +29,9 @@
 //     Your Aircraft card), nor past the screen.
 //   · THE ORB IN ITS COLUMN: the code drawn in the orb stays in the orb and
 //     clear of the city beside it ("YULMontréal" ran together), the flight
-//     number box does not overlap the orb, and no orb is cut at the rail.
+//     number box does not overlap the orb, and no orb is cut at the rail. The
+//     same for the four shelves across the top while boarding, where the orbs
+//     were 92px in 63px columns and ran 14px into every value.
 //   · THE SAME EITHER WAY UP: a turned gate is laid out as an upright one,
 //     so the orbs, the airline band, the arrival card, the empty gate and the
 //     Welcome card are the same size turned as upright (sizes written in the
@@ -33,14 +39,17 @@
 //
 // And the wide gate (1680x1050, 1920x1080) is untouched: none of the tall
 // rules apply there (the before and after pictures are compared pixel for
-// pixel in the pull request). It skips when no Chrome or Chromium is
-// installed.
+// pixel in the pull request), nor in a window under 700px wide standing up
+// (390x844, a phone or a small preview), which the tall rules of
+// gate-display.css do not reach either. It skips when no Chrome or Chromium
+// is installed.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const { pathToFileURL } = require('node:url');
 
 const HARNESS = pathToFileURL(path.join(__dirname, 'render', 'words.mjs')).href;
@@ -50,7 +59,15 @@ const ROOT = path.join(__dirname, '..', 'fids-current');
 // into page code but the page's own constants below and whole numbers.
 const PAGE = `(function () {
   var SETS = [['en', 'fr'], ['de', 'pt'], ['es', 'it'], ['ja', 'zh'], ['ar', 'en']];
-  var STATES = ['ontime', 'delayed', 'door', 'arrival', 'empty'];
+  // the first five for every pair; boarding, final call and gate closed
+  // (the board-info row across the top) for the two longest pairs
+  var STATES = ['ontime', 'delayed', 'door', 'arrival', 'empty', 'boarding', 'final', 'gateclosed'];
+  // the other words of the status shelf, at the narrower tall size. A
+  // cancelled flight is not drawn: the gate moves on to the next departure
+  // (in the demonstration a WestJet one, whose Welcome card parted
+  // Willkommen an Bord over two lines in de+pt), so that case is judged as
+  // the next departure.
+  var STATUSES = ['early', 'scheduled', 'cancelled'];
   // the long names: code, the city as a feed sends it, the carrier
   var PLACES = [['YUL', 'MONTRÉAL', 'AC'], ['YYG', 'CHARLOTTETOWN', 'AC'], ['FSP', 'SAINT-PIERRE', 'PJ'],
     ['FRA', 'FRANKFURT AM MAIN', 'LH'], ['PHL', 'PHILADELPHIA', 'AA'], ['GRU', 'SÃO PAULO', 'LA']];
@@ -69,12 +86,15 @@ const PAGE = `(function () {
   };
   var flightRow = null, flightRowJson = '', orig = null;
   window.__tallT = {
-    sets: SETS.length, states: STATES.length,
+    sets: SETS.length, states: 5, takeover: [5, 6, 7], statuses: STATUSES.length,
     setLangs: function (si) { try { setBoardLangs(SETS[si]); } catch (e) {} return SETS[si].join(','); },
     stateName: function (k) { return STATES[k]; },
+    // the word of the status shelf is the one asked for, on the flight drawn
+    statusShown: function (s) { var f = window._gateCurrentFlight || {}; return !!flightRow && f.flight === flightRow.flight && f.status === STATUSES[s]; },
     placeName: function (p) { return PLACES[p][1]; },
-    // the state, as the board would draw it from its feeds
-    show: function (k, p) {
+    // the state, as the board would draw it from its feeds; s, a word of
+    // the status shelf on a departure 50 minutes out
+    show: function (k, p, s) {
       var kind = STATES[k], P = PLACES[p];
       if (!orig) orig = { fa: window._gateFlightsAt, aa: window._gateArrivalsAt, ifd: window._gateInboundForDeparture };
       window._gateFlightsAt = orig.fa; window._gateArrivalsAt = orig.aa; window._gateInboundForDeparture = orig.ifd;
@@ -95,7 +115,12 @@ const PAGE = `(function () {
         delete r._seenLandAt; delete r._seenLandCold;
         return r;
       };
+      var at = function (mins) { flightRow._sortTs = Date.now() + mins * 60000; flightRow.time = hhmm(flightRow._sortTs); flightRow.upd = null; flightRow._revTs = null; };
       if (kind === 'delayed') { flightRow.status = 'delayed'; flightRow._revTs = flightRow._sortTs + 45 * 60000; flightRow.upd = hhmm(flightRow._revTs); }
+      if (kind === 'boarding') { at(24); flightRow.status = 'boarding'; }
+      if (kind === 'final') { at(8); flightRow.status = 'final'; }
+      if (kind === 'gateclosed') { at(3); flightRow.status = 'gateclosed'; }
+      if (s >= 0 && STATUSES[s]) { flightRow.status = STATUSES[s]; kind = kind + ':' + STATUSES[s]; }
       if (kind === 'empty') { window._gateFlightsAt = function () { return []; }; window._gateArrivalsAt = function () { return []; }; }
       if (kind === 'arrival') { var a = arriving(-30); window._gateFlightsAt = function () { return []; }; window._gateArrivalsAt = function () { return [a]; }; }
       if (kind === 'door') { var d = arriving(-50); window._gateInboundForDeparture = function () { return null; }; window._gateArrivalsAt = function () { return [d]; }; }
@@ -111,7 +136,7 @@ const PAGE = `(function () {
       var gv = document.getElementById('gateView');
       var W = window.innerWidth, H = window.innerHeight;
       var PH = phrases(SETS[si]);
-      var roots = [].slice.call(gv.querySelectorAll('.gad-aircraft-col, .gad-map-col-v2 .v2-rc-shelf-asleft, .gate-screen, .gwc'));
+      var roots = [].slice.call(gv.querySelectorAll('.gad-aircraft-col, .g8-board-info-row, .gad-map-col-v2 .v2-rc-shelf-asleft, .gate-screen, .gwc'));
       var seenNode = new Set();
       roots.forEach(function (root) {
         var tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), n;
@@ -156,18 +181,33 @@ const PAGE = `(function () {
           if (pe.getAttribute('data-fx-over') || (pe.closest('[data-fx-over]') && pe.closest('.v2-fi-title, .gate-arr-card'))) out.push(label + ': its fitter reports it does not fit');
         }
       });
-      // the orbs of the rail: inside their column, the code clear of the city,
-      // the flight number clear of the orb
-      var rows = gv.querySelectorAll('.gad-aircraft-col .v2-flightinfo-block > .v2-fi-row');
-      [].forEach.call(rows, function (row, ri) {
+      // the orbs of the rail, and of the shelves across the top while
+      // boarding: inside their column, the code clear of the city, the flight
+      // number clear of the orb
+      var rows = [].slice.call(gv.querySelectorAll('.gad-aircraft-col .v2-flightinfo-block > .v2-fi-row'))
+        .concat([].slice.call(gv.querySelectorAll('.g8-board-info-row .v2-flightinfo-block > .v2-fi-row')));
+      rows.forEach(function (row, ri) {
         var orb = row.querySelector('.v2-fi-iconcol > .v2-fi-icon-wrap');
         var tc = row.querySelector('.v2-fi-textcol');
-        var col = row.closest('.gad-aircraft-col');
+        var bir = !row.closest('.gad-aircraft-col');
+        var col = bir ? row : row.closest('.gad-aircraft-col');
         if (!orb || !tc || !col) return;
         var O = orb.getBoundingClientRect(), T = tc.getBoundingClientRect(), C = col.getBoundingClientRect();
-        sizes['orb' + ri] = [r1(O.width), r1(O.height)];
-        if (O.left < C.left - 0.5 || O.right > C.right + 0.5) out.push('row ' + ri + ': the orb is cut at the rail (' + r1(O.left) + '-' + r1(O.right) + ' in ' + r1(C.left) + '-' + r1(C.right) + ')');
-        if (O.right > T.left + 0.5) out.push('row ' + ri + ': the orb runs ' + r1(O.right - T.left) + 'px into the text column');
+        if (!(O.width > 0.5)) return;
+        var rn = (bir ? 'shelf ' : 'row ') + ri;
+        sizes[(bir ? 'bir-orb' : 'orb') + ri] = [r1(O.width), r1(O.height)];
+        if (O.left < C.left - 0.5 || O.right > C.right + 0.5) out.push(rn + ': the orb is cut at the ' + (bir ? 'shelf' : 'rail') + ' (' + r1(O.left) + '-' + r1(O.right) + ' in ' + r1(C.left) + '-' + r1(C.right) + ')');
+        if (O.right > T.left + 0.5) out.push(rn + ': the orb runs ' + r1(O.right - T.left) + 'px into the text column');
+        // the ink of the value beside the orb, clear of it
+        var vv = row.querySelector('.v2-fi-value');
+        if (vv) {
+          var vr = document.createRange(); vr.selectNodeContents(vv);
+          var VQ = vis(vr.getClientRects()).filter(function (q) { return q.bottom > O.top && q.top < O.bottom; });
+          if (VQ.length) {
+            var vgap = Math.min.apply(null, VQ.map(function (q) { return q.left; })) - O.right;
+            if (vgap < 2) out.push(rn + ': the value ' + JSON.stringify(vv.textContent.trim().slice(0, 20)) + ' runs into the orb (' + r1(vgap) + 'px)');
+          }
+        }
         var fn = row.querySelector('.v2-fi-flight-number');
         if (fn) {
           var F = fn.getBoundingClientRect();
@@ -227,7 +267,7 @@ const PAGE = `(function () {
       if (getComputedStyle(de).getPropertyValue('--oc-tvh').trim()) out.push('the turned units are defined on an upright page');
       if (/var\\(--oc-t/.test(gv.innerHTML)) out.push('a size written by the board was rewritten on an upright page');
       [].forEach.call(gv.querySelectorAll('.gad-aircraft-col .v2-fi-iconcol > .v2-fi-icon-wrap'), function (o) {
-        if (o.style.getPropertyValue('scale') || o.dataset.tallScale) out.push('a rail orb is scaled on a wide gate');
+        if (o.style.getPropertyValue('transform') || o.style.getPropertyValue('scale') || o.dataset.tallScale) out.push('a rail orb is scaled on a wide gate');
       });
       if (gv.querySelector('.g8-fi-row-stack')) out.push('a card is stacked on a wide gate');
       if (gv.querySelector('.gate-arr-card .gac-kick, .gate-arr-card .gac-verb, .gate-arr-card .fx-unit')) out.push('the arrival card is written as on a tall gate');
@@ -251,7 +291,7 @@ const TALL = [[1080, 1920], [1050, 1680]];
 const MODES = ['', '&rot=90', '&rot=270'];
 const WIDE = [[1680, 1050], [1920, 1080]];
 
-async function openGate(b, port, w, h, q) {
+async function openGate(b, port, w, h, q, noRail) {
   const { targetInfos } = await b.send('Target.getTargets');
   const page = targetInfos.find((x) => x.type === 'page');
   const tid = page ? page.targetId : (await b.send('Target.createTarget', { url: 'about:blank' })).targetId;
@@ -270,7 +310,7 @@ async function openGate(b, port, w, h, q) {
     try { if (!held && Date.now() - t0 > 3000 && typeof loadDemo === 'function' && data
         && (window._initialFetchDone === true || Date.now() - t0 > 50000)) { held = true; LIVE_MODE = false; loadDemo(); } } catch (e) {}
     try { if (held && typeof gateAutofit === 'function' && typeof renderDedicatedScreen === 'function' && window._gateCurrentFlight
-      && document.querySelector('.gad-aircraft-col .v2-fi-row') && document.fonts && document.fonts.status === 'loaded') return res(1); } catch (e) {}
+      && (${noRail ? 'true' : 'false'} || document.querySelector('.gad-aircraft-col .v2-fi-row')) && document.fonts && document.fonts.status === 'loaded') return res(1); } catch (e) {}
     if (Date.now() - t0 > 65000) return res(0); setTimeout(poll, 400); })(); })`, 75000);
   return { ev, up };
 }
@@ -283,7 +323,7 @@ test('a tall gate, upright or turned: every phrase whole, nothing clipped, the o
   const findings = [];
   const seen = [];
   const upright = new Map();
-  let welcome = 0;
+  let welcome = 0, birSeen = 0, statusSeen = 0;
   const runTall = async (w, h, q) => {
     const b = await browser(300);
     try {
@@ -295,27 +335,53 @@ test('a tall gate, upright or turned: every phrase whole, nothing clipped, the o
       assert.equal(await ev(PAGE), 1);
       assert.equal(await ev('window.innerHeight > window.innerWidth'), true, `${w}x${h} ${mode}: the page is laid out tall`);
       const nSets = await ev('window.__tallT.sets'), nStates = await ev('window.__tallT.states');
+      const takeover = await ev('window.__tallT.takeover');
+      const one = async (si, set, k, p, st) => {
+        const kind = await ev(`window.__tallT.show(${k | 0}, ${p | 0}, ${st | 0})`, 30000);
+        const place = await ev(`window.__tallT.placeName(${p | 0})`);
+        const r = await ev(`window.__tallT.judge(${si | 0})`);
+        const id = `${w}x${h} ${mode} ${set} ${kind} ${place}`;
+        seen.push(`${id}: ${JSON.stringify(r.info)}`);
+        if (r.info.welcome) welcome++;
+        if (/^(boarding|final|gateclosed)$/.test(kind)) {
+          if (r.sizes['bir-orb0']) birSeen++;
+          else findings.push(`${id}: the board-info row is not on the screen`);
+        }
+        for (const pr of r.problems) findings.push(`${id}: ${pr}`);
+        const key = `${w}x${h} ${set} ${kind}`;
+        if (!q) upright.set(key, r.sizes);
+        else if (upright.has(key)) {
+          const u = upright.get(key);
+          for (const [name, v] of Object.entries(r.sizes)) {
+            if (!u[name]) continue;
+            const tol = v.length === 1 ? 0.6 : 2;
+            if (v.some((x, i) => Math.abs(x - u[name][i]) > tol)) findings.push(`${id}: ${name} is ${v.join('x')} turned, ${u[name].join('x')} upright`);
+          }
+        }
+      };
       for (let si = 0; si < nSets; si++) {
         const set = await ev(`window.__tallT.setLangs(${si | 0})`);
         await ev('new Promise(function (r) { setTimeout(r, 700); })');
-        for (let k = 0; k < nStates; k++) {
-          const p = (si * nStates + k) % 6;
-          const kind = await ev(`window.__tallT.show(${k | 0}, ${p | 0})`, 30000);
-          const place = await ev(`window.__tallT.placeName(${p | 0})`);
-          const r = await ev(`window.__tallT.judge(${si | 0})`);
-          const id = `${w}x${h} ${mode} ${set} ${kind} ${place}`;
-          seen.push(`${id}: ${JSON.stringify(r.info)}`);
-          if (r.info.welcome) welcome++;
-          for (const pr of r.problems) findings.push(`${id}: ${pr}`);
-          const key = `${w}x${h} ${set} ${kind}`;
-          if (!q) upright.set(key, r.sizes);
-          else if (upright.has(key)) {
-            const u = upright.get(key);
-            for (const [name, v] of Object.entries(r.sizes)) {
-              if (!u[name]) continue;
-              const tol = v.length === 1 ? 0.6 : 2;
-              if (v.some((x, i) => Math.abs(x - u[name][i]) > tol)) findings.push(`${id}: ${name} is ${v.join('x')} turned, ${u[name].join('x')} upright`);
-            }
+        for (let k = 0; k < nStates; k++) await one(si, set, k, (si * nStates + k) % 6, -1);
+      }
+      // boarding, final call and gate closed, in the two longest pairs (after
+      // every other state, so nothing of a takeover stays behind on them)
+      for (const si of [0, 1]) {
+        const set = await ev(`window.__tallT.setLangs(${si | 0})`);
+        await ev('new Promise(function (r) { setTimeout(r, 700); })');
+        for (const k of takeover) await one(si, set, k, 0, -1);
+      }
+      // every other word of the status shelf, at the narrower tall size,
+      // upright: on one line and fitted, never cut (each line is nowrap);
+      // and a cancelled flight, past which the gate moves on
+      if (!q && w === 1050) {
+        const nSt = await ev('window.__tallT.statuses');
+        for (const si of [0, 1, 2, 4]) {
+          const set = await ev(`window.__tallT.setLangs(${si | 0})`);
+          await ev('new Promise(function (r) { setTimeout(r, 700); })');
+          for (let s = 0; s < nSt; s++) {
+            await one(si, set, 0, 3, s);
+            if (await ev(`window.__tallT.statusShown(${s | 0})`)) statusSeen++;
           }
         }
       }
@@ -343,15 +409,19 @@ test('a tall gate, upright or turned: every phrase whole, nothing clipped, the o
     }
   };
   const wide = [];
-  const runWide = async (w, h) => {
+  const runWide = async (w, h, narrow) => {
     const b = await browser(300);
     try {
-      const { ev, up } = await openGate(b, port, w, h, '');
+      const { ev, up } = await openGate(b, port, w, h, '', narrow);
       assert.equal(up, 1, `${w}x${h}: the gate came up`);
       assert.equal(await ev(PAGE), 1);
       await ev('window.__tallT.setLangs(0)');
-      for (const k of [0, 2, 3]) {
+      if (narrow) assert.equal(await ev('window.innerHeight > window.innerWidth && window.innerWidth < 700'), true, `${w}x${h}: a narrow window standing up`);
+      for (const k of (narrow ? [0, 3] : [0, 2, 3])) {
         await ev(`window.__tallT.show(${k | 0}, 0)`, 30000);
+        // in a narrow window the arrival card is on the screen, and must be
+        // written as on a wide gate (it was written as on a tall one)
+        if (narrow && k === 3 && !(await ev("!!document.querySelector('#gateView .gate-arr-card')"))) wide.push(`${w}x${h}: the arrival card is not on the screen`);
         for (const pr of await ev('window.__tallT.wide()')) wide.push(`${w}x${h} ${k}: ${pr}`);
       }
     } finally {
@@ -361,12 +431,15 @@ test('a tall gate, upright or turned: every phrase whole, nothing clipped, the o
   try {
     for (const [w, h] of TALL) for (const q of MODES) await runTall(w, h, q);
     for (const [w, h] of WIDE) await runWide(w, h);
+    await runWide(390, 844, true);
   } finally {
     server.close();
   }
   if (process.env.TALL_GATE_LOG) fs.writeFileSync(process.env.TALL_GATE_LOG, seen.join('\n') + '\n\n' + findings.join('\n') + '\n' + wide.join('\n') + '\n');
   assert.ok(seen.length >= TALL.length * MODES.length * 5 * 5, 'every case was drawn: ' + seen.length);
   assert.ok(welcome > 0, 'the Welcome card was on the screen in at least one case');
+  assert.equal(birSeen, TALL.length * MODES.length * 2 * 3, 'the board-info row was drawn in every boarding, final call and gate closed case');
+  assert.equal(statusSeen, 4 * 2, 'early and scheduled were drawn on the status shelf of the flight at the gate');
   assert.deepEqual(findings, [], '\n' + findings.slice(0, 60).join('\n'));
   assert.deepEqual(wide, [], '\n' + wide.join('\n'));
 });
@@ -380,7 +453,7 @@ test('the tall rules are written for tall and turned pages only', () => {
   assert.ok(at > 0, 'the tall block is in gate-display.css');
   const media = css.slice(at, css.indexOf('/* v24244 — THE YOUR AIRCRAFT CARD STACKS'));
   assert.match(media, /@media \(orientation: portrait\) and \(min-width: 700px\) \{/);
-  for (const sel of ['.v2-fi-value .v2-fi-st2', '.gad-aircraft-col .v2-flightinfo-block > .v2-fi-row', '.g8-fi-title-2line .v2-fi-lbl-2 .v2-fi-sep']) {
+  for (const sel of ['.v2-fi-value .v2-fi-st2', '.gad-aircraft-col .v2-flightinfo-block > .v2-fi-row', '.g8-board-info-row .v2-flightinfo-block > .v2-fi-row', '.g8-fi-title-2line .v2-fi-lbl-2 .v2-fi-sep']) {
     const i = media.indexOf(sel);
     assert.ok(i > media.indexOf('@media'), sel + ' is inside the tall media rule');
   }
@@ -391,13 +464,51 @@ test('the tall rules are written for tall and turned pages only', () => {
   const core = fs.readFileSync(path.join(ROOT, 'js', 'fids-core.js'), 'utf8');
   const orbs = core.slice(core.indexOf('function _gateTallOrbs('), core.indexOf('function _gateTallOrbs(') + 1600);
   assert.match(orbs, /var tall = H > W && W >= 700;/);
-  assert.match(core, /var _railTall = \(window\.innerHeight \|\| 0\) > \(window\.innerWidth \|\| 0\);\s*\n\s*var _destPair = _railTall \? _railPair\('dest'\) : \[_destLabel, ''\];/);
+  // the scale is a transform: the scale property is Chrome 104 and later,
+  // and some kiosks are older, where it did nothing (the orb stayed 92px)
+  assert.match(orbs, /o\.style\.setProperty\('transform', 'scale\(' \+ v \+ '\)', 'important'\)/);
+  assert.match(orbs, /o\.style\.removeProperty\('transform'\)/);
+  assert.doesNotMatch(orbs, /setProperty\('scale'|removeProperty\('scale'\)/, 'no orb is scaled with the scale property');
+  assert.match(orbs, /\.g8-board-info-row \.v2-fi-iconcol > \.v2-fi-icon-badge, \.g8-board-info-row \.v2-fi-iconcol > \.v2-fi-emblem-wrap/, 'the shelves across the top are held to their columns too');
+  // a narrow window standing up (a phone, a small preview) is not a tall gate:
+  // the tall rules of gate-display.css start at 700px wide
+  assert.match(core, /var _railTall = \(window\.innerHeight \|\| 0\) > \(window\.innerWidth \|\| 0\) && \(window\.innerWidth \|\| 0\) >= 700;\s*\n\s*var _destPair = _railTall \? _railPair\('dest'\) : \[_destLabel, ''\];/);
   assert.match(core, /_gateTitleFit\(root\);\s*\n\s*_gateTallOrbs\(root\);/);
   const card = core.slice(core.indexOf('function _gateArrivalOnlyHtml('), core.indexOf('function _gateLaterKeyNow('));
-  assert.match(card, /var tallCard = \(window\.innerHeight \|\| 0\) > \(window\.innerWidth \|\| 0\);/);
+  assert.match(card, /var tallCard = \(window\.innerHeight \|\| 0\) > \(window\.innerWidth \|\| 0\) && \(window\.innerWidth \|\| 0\) >= 700;/);
   assert.match(card, /var bar = tallCard \? ' <span class="fx-brk">\|<\/span> ' : ' \| ';/, 'a wide gate keeps its plain bar');
   const gids = fs.readFileSync(path.join(ROOT, 'gids.html'), 'utf8');
   const turned = gids.slice(gids.indexOf("if (rot === '90' || rot === '270') {"), gids.indexOf("} else if (orient === 'portrait') {"));
   assert.match(turned, /var vvar = function \(v\)/, 'the size rewrite is in the turned branch');
   assert.match(turned, /html\.fids-rot90,html\.fids-rot270\{/);
+  // the many plain px sizes the fitters write are passed by on the cheap
+  // test first, before the stylesheet rule is asked for
+  assert.equal((turned.match(/\(hasV\(v\) && !this\.parentRule\)/g) || []).length, 2, 'setProperty and cssText test the value before the rule');
+  // the rewrite itself, run as the page runs it
+  const vsrc = /var vvar = function \(v\) \{[\s\S]*?\n {8}\};/.exec(turned);
+  assert.ok(vsrc, 'the rewrite is found');
+  const ctx = vm.createContext({});
+  vm.runInContext(vsrc[0] + '\nthis.vvar = vvar;', ctx);
+  const cases = [
+    ['5vh', 'calc(5 * var(--oc-tvh))'],
+    ['clamp(36px,3vw,56px)', 'clamp(36px,calc(3 * var(--oc-tvw)),56px)'],
+    ['margin:-2vh 1.5vw', 'margin:calc(-2 * var(--oc-tvh)) calc(1.5 * var(--oc-tvw))'],
+    ['translate(-50%,-2vh)', 'translate(-50%,calc(-2 * var(--oc-tvh)))'],
+    ['height:.5svh', 'height:calc(.5 * var(--oc-tsvh))'],
+    ['calc(100dvh - 12vh)', 'calc(calc(100 * var(--oc-tdvh)) - calc(12 * var(--oc-tvh)))'],
+    ['--x-2vh:1px;a2vh', '--x-2vh:1px;a2vh'],
+    ['width:12px', 'width:12px'],
+  ];
+  for (const [inp, out] of cases) {
+    assert.equal(ctx.vvar(inp), out, 'the turned size of ' + inp);
+    assert.equal(ctx.vvar(ctx.vvar(inp)), out, 'turned twice, ' + inp + ' stays the same');
+  }
+  // and every vw or vh size the board writes in fids-core goes through a
+  // path the turned page rewrites (setProperty, cssText, a style attribute,
+  // markup): never a plain assignment, which it cannot see. The hotel ad
+  // name (clamp(36px,3vw,56px)) was one, 56px turned against 36px upright.
+  assert.match(core, /name\.style\.setProperty\('font-size','clamp\(36px,3vw,56px\)'\)/);
+  const plain = core.split('\n').filter((l) => /\.style\.[A-Za-z]+\s*=\s*(['"])[^'"]*\d[sld]?v[wh]\b[^'"]*\1/.test(l)
+    || /\.style\.[A-Za-z]+\s*=[^;]*\+\s*(['"])[sld]?v[wh]\1/.test(l));
+  assert.deepEqual(plain, [], 'a vw or vh size set by plain assignment');
 });

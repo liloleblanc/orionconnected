@@ -367,9 +367,12 @@
         // form cannot be turned twice (no number stands before a vh in it),
         // so a style read back and written again stays right. Only a turned
         // page does this: an upright or wide gate is untouched.
+        // A minus goes inside the calc (-2vh reads calc(-2 * ...), not
+        // -calc(...), which no browser reads), and a number that is the end
+        // of a name (--x-2vh, a2vh) is not a size and is left alone.
         var vvar = function (v) {
-          return String(v).replace(/(\d*\.?\d+)([sld]?)v([wh])\b/g, function (m, n, k, a) {
-            return 'calc(' + n + ' * var(--oc-t' + k + 'v' + a + '))';
+          return String(v).replace(/(^|[^\w.-])(-?\d*\.?\d+)([sld]?)v([wh])\b/g, function (m, b, n, k, a) {
+            return b + 'calc(' + n + ' * var(--oc-t' + k + 'v' + a + '))';
           });
         };
         var hasV = function (v) { return typeof v === 'string' && /\d[sld]?v[wh]\b/.test(v); };
@@ -402,11 +405,11 @@
           if (SD) {
             var sp = SD.setProperty;
             SD.setProperty = function (p, v, pr) {
-              return sp.call(this, p, (!this.parentRule && hasV(v)) ? vvar(v) : v, pr);
+              return sp.call(this, p, (hasV(v) && !this.parentRule) ? vvar(v) : v, pr);
             };
             var ctd = Object.getOwnPropertyDescriptor(SD, 'cssText');
             if (ctd && ctd.set) Object.defineProperty(SD, 'cssText', { configurable: true, enumerable: ctd.enumerable, get: ctd.get,
-              set: function (v) { ctd.set.call(this, (!this.parentRule && hasV(v)) ? vvar(v) : v); } });
+              set: function (v) { ctd.set.call(this, (hasV(v) && !this.parentRule) ? vvar(v) : v); } });
           }
         } catch (e10) {}
       } else if (orient === 'portrait') {
