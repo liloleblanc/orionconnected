@@ -42,7 +42,7 @@
     return String((hour % 12) || 12) + ':' + minute + ' ' + (hour >= 12 ? 'PM' : 'AM'); // i18n-ok: code (studio-render reads it back as a 24-hour time)
   }
 
-  // v24232 — statuses with a word of their own on a TV, before the table
+  // v24237 — statuses with a word of their own on a TV, before the table
   // below: Landed (down, not yet at the gate, v24120) and Early have their
   // words in the store; Approaching is still in the air, and Unknown is the
   // neutral Scheduled. By word, with the codes the feeds send for it.
@@ -112,7 +112,7 @@
     });
   }
 
-  // ── WHAT A TV LISTS (v24232) ────────────────────────────────────────────
+  // ── WHAT A TV LISTS (v24237) ────────────────────────────────────────────
   // The rows of a Studio design on a TV, as the boards keep them
   // (fids-core.js): sorted by their time, and a row leaves as it leaves the
   // boards. A departures or arrivals list keeps a row half an hour past its
@@ -167,7 +167,7 @@
     return !!left && left === placeKey(b);
   }
 
-  // ── THE WEATHER OF A TV (v24232) ────────────────────────────────────────
+  // ── THE WEATHER OF A TV (v24237) ────────────────────────────────────────
   // MET Norway's reading, as the site's /wxcurrent hands it to the boards
   // (worker-entry.js; fids-core.js _fetchMetWx), put into a Studio weather:
   // whole degrees in the airport's unit (BoardStrings.tempUnit) and the store
@@ -199,7 +199,7 @@
     };
   }
 
-  // v24232 — whether the sun is down at a place at a moment: its height
+  // v24237 — whether the sun is down at a place at a moment: its height
   // under the horizon past the edge of its disc and the bending of the air
   // (-0.833 degrees), from the sun's place in the sky by the almanac's short
   // formulas (good to a minute or two of sunrise and sunset). The weather's

@@ -1,6 +1,6 @@
 /* Module content styles shared by the Studio canvas and the display player. */
 
-/* ── v24232: ONE SIZE ON THE TV AND IN THE EDITOR ─────────────────────────
+/* ── v24237: ONE SIZE ON THE TV AND IN THE EDITOR ─────────────────────────
    A canvas is 1920 design pixels wide (2560 for the baggage office) and
    1080 tall, drawn at whatever size the screen gives it. --dp is one design
    pixel of the canvas it is on: the player's frame, the editor's canvas,

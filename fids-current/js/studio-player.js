@@ -10,7 +10,7 @@
   const PUBLISHED_KEY = 'orion_studio_published:v1';
 
   const params = new URLSearchParams(location.search);
-  // ── ON A TV (v24232) ────────────────────────────────────────────────────
+  // ── ON A TV (v24237) ────────────────────────────────────────────────────
   // A paired TV whose line in the Screens list names a Studio design opens
   // here: ?ap=YQM&screen=ABC234&design=<id> (fids-core.js _fidsScreenDrift,
   // screen.html and rotate.html send it). It plays the published version,
@@ -208,7 +208,7 @@
     try { BoardStrings.setLang(frame, language.code); } catch (eL) {}
     frame.style.aspectRatio = documentModel.canvas.width + ' / ' + documentModel.canvas.height;
     frame.style.width = 'min(100vw, calc(100vh * ' + ratio.toFixed(4) + '))';
-    // v24232 — the canvas's own width in design pixels: every module is
+    // v24237 — the canvas's own width in design pixels: every module is
     // sized in them (css/studio-modules.css --dp), so a 1920-wide TV draws
     // the type of the boards, whatever size the editor showed it at
     if (typeof frame.style.setProperty === 'function') frame.style.setProperty('--canvas-w', String(documentModel.canvas.width));
@@ -268,7 +268,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24232';
+      names.src = '../js/shared-names.js?v=24237';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -276,7 +276,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24232';
+      script.src = '../js/feed-router.js?v=24237';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -489,7 +489,7 @@
     });
   }
 
-  // v24232 — the icon of the sky takes its night form (a moon, not a sun)
+  // v24237 — the icon of the sky takes its night form (a moon, not a sun)
   // when the sun is down where the reading is, at the moment it is drawn,
   // as the boards' weather card does (fids-core.js _wxAnimIcon)
   function underSky(reading) {

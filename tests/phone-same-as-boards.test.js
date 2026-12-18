@@ -1167,3 +1167,53 @@ test('the app says every status in the boards\' word, in all nine languages', ()
   }
   assert.equal(BS.LANGS.length, 9);
 });
+
+// ── v24229 — THE TRACKER'S COPIES (phone: tap a flight to follow it) ──────
+// The open flight's tracker draws the plane with the boards' map plane art,
+// puts its bags on the belt the Moncton boards pick, and says Landed and At
+// the gate by the boards' two inbound rules. Each is a copy of the boards'
+// code, renamed on the boards' side only.
+test('the tracker\'s copies are the boards\' code: the map plane art, the Moncton belt pass, the inbound rules', () => {
+  const REN = {
+    _MAP_PLANE_DIMS: 'MAP_PLANE_DIMS', _MAP_PLANE_UNKNOWN: 'MAP_PLANE_UNKNOWN', _MAP_PLANE_ART: 'MAP_PLANE_ART',
+    _mapPlaneAcArt: 'mapPlaneAcArt', _mapPlaneWsArt: 'mapPlaneWsArt', _mapPlaneSpecFor: 'mapPlaneSpecFor', _mapPlaneScale: 'mapPlaneScale',
+    aircraftCodeToIata: 'acType', AIRCRAFT_LIVERY_BY_REG: 'LIVERY_BY_REG', _aircraftRegKey: 'acRegKey',
+    _yqmBagTs: 'yqmBagTs', _yqmLanded: 'yqmLanded', _yqmFlightDay: 'yqmFlightDay', _yqmAssignBelts: 'yqmAssignBelts',
+    _b5LandedTs: 'b5LandedTs', fidsLocalDateKey: 'localDateKey',
+    fidsInboundHasArrived: 'inboundHasArrived', fidsInboundOnStand: 'inboundOnStand',
+  };
+  const tables = [
+    ['var _MAP_PLANE_DIMS = {', '\n};', 'var MAP_PLANE_DIMS = {'],
+    ['var _MAP_PLANE_UNKNOWN = ', ';\n', 'var MAP_PLANE_UNKNOWN = '],
+    ['var _MAP_PLANE_ART = {', '\n};', 'var MAP_PLANE_ART = {'],
+  ];
+  for (const [b, end, p] of tables) sameCode(block(CORE, b, end), block(APP, p, end), REN, p);
+  const fns = [
+    ['function _aircraftRegKey(reg) {', 'acRegKey'],
+    ['function _mapPlaneAcArt(code, rows) {', 'mapPlaneAcArt'],
+    ['function _mapPlaneWsArt(code, rows) {', 'mapPlaneWsArt'],
+    ['function _mapPlaneSpecFor(raw, rows) {', 'mapPlaneSpecFor'],
+    ['function _mapPlaneScale(ac, art, lat, zoom) {', 'mapPlaneScale'],
+    ['function _b5LandedTs(f) {', 'b5LandedTs'],
+    ['function _yqmBagTs(f) {', 'yqmBagTs'],
+    ['function _yqmLanded(f) {', 'yqmLanded'],
+    ['function _yqmFlightDay(f, tz) {', 'yqmFlightDay'],
+    ['function _yqmAssignBelts(rows, o) {', 'yqmAssignBelts'],
+    ['function fidsInboundHasArrived(inboundFlight, nowTs) {', 'inboundHasArrived'],
+    ['function fidsInboundOnStand(inb) {', 'inboundOnStand'],
+  ];
+  for (const [b, p] of fns) sameCode(topFn(CORE, b), fnOf(p), REN, p + ' is not the boards\' ' + b);
+  // the constants the pass reads, the same values
+  for (const c of ['YQM_BELT_MAIN', 'YQM_BELT_OVERFLOW', 'YQM_BELT_MEMO_HRS', 'YQM_BELT_SHARE_MS', 'BIDS_WINDOW_TRAIL_MS']) {
+    const rx = new RegExp('\\nvar ' + c + ' = ([^;\\n]+);');
+    assert.equal((rx.exec(APP) || [])[1], (rx.exec(CORE) || [])[1], c);
+  }
+  // which kind of Moncton arrival (mapADB): the same carriers and the same Canadian codes
+  const coreSet = (name) => new Function('return ' + (new RegExp('const ' + name + ' = new Set\\((\\[[\\s\\S]*?\\])\\)').exec(CORE) || [])[1])();
+  const appList = (name) => new Function('return ' + (new RegExp('\\nconst ' + name + '=(\\[[\\s\\S]*?\\]);').exec(APP) || [])[1])();
+  assert.deepEqual(appList('YQM_INTL_CARRIERS').sort(), coreSet('_YQM_INTL_CARRIERS').sort());
+  assert.deepEqual(appList('YQM_CA_FALLBACK').sort(), coreSet('_CA_FALLBACK').sort());
+  assert.match(CORE, /_isIntl = !isCanadian;/);
+  assert.match(CORE, /\/\^Y\[A-Z0-9\]\{2\}\$\/i\.test\(locIata\)/);
+  assert.match(fnOf('yqmBeltKind'), /\/\^Y\[A-Z0-9\]\{2\}\$\/i\.test\(loc\)/);
+});

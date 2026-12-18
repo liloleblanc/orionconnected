@@ -89,11 +89,11 @@ The loader's palette in shared.css is the
   <!-- v23803 — yqm.orionconnected.com shows Moncton. Loaded FIRST: it fills in
        sessionStorage.fids_airport, which every board reads as its default, and the
        earliest reader is an inline script further down this page. -->
-  <script src="js/host-airport.js?v=24232"></script>
+  <script src="js/host-airport.js?v=24237"></script>
   <!-- The one store for passenger words (board-strings.js). Loaded first, before
        the loader below, so the loader greets in the board's own languages. Its
        ?v= always equals fids-core.js's (tests/board-languages.test.js B14). -->
-  <script src="js/board-strings.js?v=24232"></script>
+  <script src="js/board-strings.js?v=24237"></script>
 
   <script>
   (function () {
@@ -280,15 +280,15 @@ s not just start it's all the time now'). ?rotate= navigates with
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&family=Noto+Sans+SC:wght@400;700;900&family=Noto+Sans+Arabic:wght@400;700;900&display=swap">
   <link rel="stylesheet" href="css/font.css?v=335">
   <link rel="stylesheet" href="css/leaflet-embed.css?v=311">
-  <link rel="stylesheet" href="css/shared.css?v=24232">
-  <link rel="stylesheet" href="css/menu.css?v=24232">
-  <link rel="stylesheet" href="css/fids.css?v=24232">
-  <link rel="stylesheet" href="css/flight-display.css?v=24232">
-  <link rel="stylesheet" href="css/baggage-display.css?v=24232">
+  <link rel="stylesheet" href="css/shared.css?v=24237">
+  <link rel="stylesheet" href="css/menu.css?v=24237">
+  <link rel="stylesheet" href="css/fids.css?v=24237">
+  <link rel="stylesheet" href="css/flight-display.css?v=24237">
+  <link rel="stylesheet" href="css/baggage-display.css?v=24237">
   <link rel="stylesheet" href="css/mobile.css?v=311">
   <link rel="stylesheet" href="css/mobile-display.css?v=314">
-  <link rel="stylesheet" href="css/display-overrides.css?v=24232">
-  <link rel="stylesheet" href="css/remembrance.css?v=24232">
+  <link rel="stylesheet" href="css/display-overrides.css?v=24237">
+  <link rel="stylesheet" href="css/remembrance.css?v=24237">
   <style>
     /* v23322 — no banner until the theme is applied (see fids-core.js
        applyAirportConfigToBoard). Opacity, not display: the top-watchdog
@@ -334,8 +334,8 @@ s not just start it's all the time now'). ?rotate= navigates with
     }, 8000);
   } catch (e) {}
   </script>
-  <link rel="stylesheet" href="css/gate-display.css?v=24232">
-  <link rel="stylesheet" href="css/hotel-ads.css?v=24232">
+  <link rel="stylesheet" href="css/gate-display.css?v=24237">
+  <link rel="stylesheet" href="css/hotel-ads.css?v=24237">
   <!-- v24029 — the phone board, last so it decides the phone's look -->
   <link rel="stylesheet" href="css/phone.css?v=3">
   <script>
@@ -741,7 +741,7 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
       <option value="baggage" data-i18n="greetBags" data-i18n-one data-i18n-upper>BAGGAGE CLAIM</option>
     </select>
     <select id="subScreenSel" onfocus="blockRender()" onmousedown="blockRender()" style="display:none; width:130px; min-height:34px; font-size:14px; font-weight:700;" onchange="changeSubScreen(this.value)"></select>
-    <button id="testFlightBtn" data-operator style="display: inline-block; background: rgb(30, 111, 80); color: rgb(255, 255, 255); border: 1px solid rgb(16, 185, 129); padding: 4px 10px; font-size: 11px; font-weight: 700; letter-spacing: 1px; cursor: pointer; border-radius: 4px;" onclick="openTestFlight()">✚ ADD FLIGHT</button>
+    <button id="testFlightBtn" data-operator style="display: inline-block; background: rgb(30, 111, 80); color: rgb(255, 255, 255); border: 1px solid rgb(16, 185, 129); padding: 4px 10px; font-size: 11px; font-weight: 700; letter-spacing: 1px; cursor: pointer; border-radius: 4px;" onclick="openTestFlight()">✚ TEST FLIGHT</button>
     <button id="overrideBtn" data-operator style="display:none; background:rgba(234,179,8,0.1); color:#eab308; border:1px solid #eab308; padding:4px 10px; font-size:11px; font-weight:700; letter-spacing:1px; cursor:pointer; border-radius:4px;" onclick="toggleOverridePanel()">⚙ OVERRIDE</button>
   </div>
   <div class="search-wrap">
@@ -776,7 +776,10 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
   <button onclick="document.getElementById(&#39;apPanel&#39;).classList.add(&#39;hidden&#39;)" style="background:#dc2626;border:none;color:#fff;padding:6px 14px;border-radius:4px;cursor:pointer;font-size:13px;font-weight:700;">✕ CLOSE</button>
 </div>
 
-<!-- ── GATE OVERRIDE PANEL ──────────────────────────────────── -->
+<!-- ── GATE CORRECTION PANEL ─────────────────────────────────────
+     v24230: saved for the airport (fids-core.js saveOverride, the worker
+     keeps it), shown on every screen of the airport; a message is one of
+     the ready-made gate messages, never typed text. -->
 <div id="overridePanel" class="gate-override-panel" data-operator>
   <div class="gov-inner">
     <div style="display:flex;align-items:center;justify-content:space-between;">
@@ -786,19 +789,19 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
     <div class="gov-grid">
       <div class="gov-field">
         <label class="gov-label">Gate Number</label>
-        <input id="govGate" class="gov-input" placeholder="e.g. C17" autocomplete="off">
+        <input id="govGate" class="gov-input" placeholder="e.g. 15B" maxlength="6" autocomplete="off">
       </div>
       <div class="gov-field">
-        <label class="gov-label">Aircraft Type</label>
-        <input id="govAircraft" class="gov-input" placeholder="e.g. Boeing 737 MAX 8" autocomplete="off">
+        <label class="gov-label">Aircraft Type (code)</label>
+        <input id="govAircraft" class="gov-input" placeholder="e.g. B38M" maxlength="8" autocomplete="off">
       </div>
       <div class="gov-field">
         <label class="gov-label">Registration</label>
-        <input id="govReg" class="gov-input" placeholder="e.g. C-FSNQ" autocomplete="off">
+        <input id="govReg" class="gov-input" placeholder="e.g. C-FSNQ" maxlength="10" autocomplete="off">
       </div>
       <div class="gov-field">
         <label class="gov-label">Equipment Code</label>
-        <input id="govEquipCode" class="gov-input" placeholder="e.g. 7M8" autocomplete="off">
+        <input id="govEquipCode" class="gov-input" placeholder="e.g. 7M8" maxlength="4" autocomplete="off">
       </div>
       <div class="gov-field">
         <label class="gov-label">Status Override</label>
@@ -815,12 +818,20 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
         </select>
       </div>
       <div class="gov-field">
-        <label class="gov-label">Revised Time (HH:MM)</label>
+        <label class="gov-label">Revised Time (HH:MM, airport time)</label>
         <input id="govRevisedTime" class="gov-input" type="time" autocomplete="off">
       </div>
       <div class="gov-field full">
-        <label class="gov-label">Custom Message (shown in row 3 message area)</label>
-        <input id="govMessage" class="gov-input" placeholder="e.g. Gate change — now boarding at C22" autocomplete="off" style="width:100%;">
+        <label class="gov-label">Gate Message (ready-made, shown in the board languages)</label>
+        <select id="govMessage" class="gov-input" style="cursor:pointer;width:100%;">
+          <option value="">— No message —</option>
+          <option value="seatZones">Please remain seated until your zone is called</option>
+          <option value="passReady">Have your boarding pass ready</option>
+          <option value="flightFull">This flight is full</option>
+          <option value="gateChange">Gate change</option>
+          <option value="carryOn">Cabin space is limited. Carry-on bags may be checked at the gate.</option>
+          <option value="deIcing">This flight is delayed for de-icing</option>
+        </select>
       </div>
     </div>
     <div class="gov-actions">
@@ -830,7 +841,8 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
       <div style="flex:1;"></div>
       <button class="gov-btn" style="background:#27272a;color:#a1a1aa;border:1px solid #3f3f46;" onclick="showAllOverrides()">VIEW ALL</button>
     </div>
-    <div class="gov-hint">Overrides are kept in this browser and apply on this screen until the end of today. They apply to the specific flight number and take priority over API data.</div>
+    <div id="govList" class="gov-list" style="max-height:160px;overflow-y:auto;"></div>
+    <div class="gov-hint">Saved for every screen at this airport (departures, gate screens, phones). It applies to this departure only and ends by itself when the flight leaves the board. CLEAR or Remove takes it off every screen. Only an Admin, or a Manager of this airport, can save one.</div>
   </div>
 </div>
 
@@ -947,28 +959,31 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 
 <!-- Test Flight Modal -->
 <div id="testFlightModal" data-operator style="display:none;position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,0.7);align-items:center;justify-content:center;">
-  <div style="background:#1e1e21;border:1px solid #3f3f46;border-radius:8px;padding:32px;width:480px;max-width:94vw;color:#fff;">
-    <div style="font-size:18px;font-weight:900;letter-spacing:3px;color:#eab308;margin-bottom:20px;">✚ TEST FLIGHT / VOL TEST</div>
+  <div style="background:#1e1e21;border:1px solid #3f3f46;border-radius:8px;padding:32px;width:520px;max-width:94vw;max-height:94vh;overflow-y:auto;color:#fff;">
+    <div style="font-size:18px;font-weight:900;letter-spacing:3px;color:#eab308;margin-bottom:6px;">✚ TEST FLIGHT / VOL TEST</div>
+    <div style="font-size:11px;color:#a1a1aa;margin-bottom:16px;">Shown on every screen at this airport until its end time, never on the YouTube streams. Times are airport times.</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
       <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">GATE</label>
-        <input id="tfGate" value="A3" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
-      <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">AIRLINE (IATA)</label>
-        <input id="tfAirline" value="AC" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
+        <input id="tfGate" value="A3" maxlength="6" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
+      <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">AIRLINE (2 OR 3 LETTERS)</label>
+        <input id="tfAirline" value="AC" maxlength="3" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
       <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">FLIGHT #</label>
-        <input id="tfFlight" value="AC 1234" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
-      <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">DESTINATION</label>
-        <input id="tfDest" value="TORONTO" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
-      <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">DEST IATA CODE</label>
-        <input id="tfDestIata" value="YYZ" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
-      <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">TIME (HH:MM)</label>
+        <input id="tfFlight" value="" maxlength="10" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
+      <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">DESTINATION (AIRPORT CODE)</label>
+        <input id="tfDestIata" value="YYZ" maxlength="4" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
+      <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">TIME (HH:MM, AIRPORT)</label>
         <input id="tfTime" type="time" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
+      <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">SHOW FOR</label>
+        <select id="tfMinutes" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;">
+          <option value="15">15 minutes</option><option value="30" selected>30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option>
+        </select></div>
       <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">EQUIPMENT</label>
         <select id="tfEquip" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;">
           <option value="" selected>Auto / None</option><option value="7M8">737 MAX 8</option><option value="7M9">737 MAX 9</option><option value="738">737-800</option><option value="739">737-900</option><option value="73H">737-800 (73H)</option><option value="319">A319</option><option value="320">A320</option><option value="321">A321</option><option value="32N">A320neo</option><option value="223">A220-300</option><option value="333">A330-300</option><option value="339">A330-900</option><option value="359">A350-900</option><option value="77W">777-300ER</option><option value="789">787-9</option><option value="788">787-8</option><option value="DH4">Dash 8-Q400</option><option value="CR9">CRJ-900</option><option value="E75">E175</option><option value="E95">E195</option>
         </select></div>
       <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">OPERATED BY</label>
         <select id="tfOperator" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;">
-          <option value="" selected>None (marketing carrier only)</option><option value="RV">Air Canada Rouge (RV)</option><option value="QK">Jazz Aviation (QK)</option><option value="WR">WestJet Encore (WR)</option><option value="9X">WestJet Link (9X)</option><option value="MQ">Envoy Air (MQ)</option><option value="OO">SkyWest (OO)</option><option value="YV">Mesa Airlines (YV)</option><option value="G7">GoJet (G7)</option><option value="YX">Republic Airways (YX)</option><option value="OH">PSA Airlines (OH)</option><option value="PT">Piedmont (PT)</option><option value="9E">Endeavor Air (9E)</option>
+          <option value="" selected>None (marketing carrier only)</option><option value="RV">Air Canada Rouge (RV)</option><option value="QK">Jazz Aviation (QK)</option><option value="WR">WestJet Encore (WR)</option><option value="9X">Mokulele (9X)</option><option value="MQ">Envoy Air (MQ)</option><option value="OO">SkyWest Airlines (OO)</option><option value="YV">Mesa Airlines (YV)</option><option value="G7">GoJet Airlines (G7)</option><option value="YX">Republic Airways (YX)</option><option value="OH">PSA Airlines (OH)</option><option value="PT">Piedmont Airlines (PT)</option><option value="9E">Endeavor Air (9E)</option>
         </select></div>
       <div style="grid-column:span 2;"><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">STATUS</label>
         <select id="tfStatus" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;">
@@ -982,9 +997,10 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
         </select></div>
     </div>
     <div style="display:flex;gap:10px;margin-top:20px;">
-      <button onclick="submitTestFlight()" style="flex:1;padding:12px;background:#eab308;color:#18181b;border:none;font-size:14px;font-weight:900;letter-spacing:2px;cursor:pointer;">ADD FLIGHT</button>
+      <button onclick="submitTestFlight()" style="flex:1;padding:12px;background:#eab308;color:#18181b;border:none;font-size:14px;font-weight:900;letter-spacing:2px;cursor:pointer;">ADD TEST FLIGHT</button>
       <button onclick="closeTestFlight()" style="flex:1;padding:12px;background:#3f3f46;color:#fff;border:none;font-size:14px;font-weight:700;letter-spacing:2px;cursor:pointer;">CANCEL</button>
     </div>
+    <div id="tfList"></div>
   </div>
 </div>
 
@@ -1012,38 +1028,38 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 
 <script src="/mapcdn/leaflet.js?v=22485"></script>
 <script src="/mapcdn/leaflet-arc.js?v=22485"></script>
-<script src="js/fids-v2.js?v=24232"></script>
-<script src="js/gids-layout.js?v=24232"></script>
-<script src="data/airline-colors.js?v=24232"></script>
-<script src="js/gate-date-context.js?v=24232"></script>
-<script src="js/feed-router.js?v=24232"></script>
+<script src="js/fids-v2.js?v=24237"></script>
+<script src="js/gids-layout.js?v=24237"></script>
+<script src="data/airline-colors.js?v=24237"></script>
+<script src="js/gate-date-context.js?v=24237"></script>
+<script src="js/feed-router.js?v=24237"></script>
 <!-- v24008 — day and night from the airport's own sun, computed on the screen
      (js/fids-sun.js): sets html.fids-day / html.fids-night. Before the core, so
      the core can call fidsSun from anywhere. -->
-<script src="js/fids-sun.js?v=24232"></script>
+<script src="js/fids-sun.js?v=24237"></script>
 <!-- BOARDING SEQUENCES — each airline's boarding sequence (js/boarding-sequence.js): the
      gate's boarding sign plays its calls one after another. Keys and numbers
      only; before the core, which reads it. -->
-<script src="js/boarding-sequence.js?v=24232"></script>
+<script src="js/boarding-sequence.js?v=24237"></script>
 <!-- THE NAMES OF EVERY OTHER PLACE (js/earth-places.js): the name of each place, anywhere, that
      the board's own tables do not name. Before the core, which reads it through one function. -->
-<script src="js/earth-places.js?v=24232"></script>
-<script src="js/fids-core.js?v=24232"></script>
-<script src="js/remembrance.js?v=24232"></script>
-<script src="js/gate-visual-integrity.js?v=24232"></script>
-<script src="js/ui-options.js?v=24232"></script>
-<script src="js/local-media.js?v=24232"></script>
-<script src="js/media-adjust.js?v=7"></script>
-<script src="js/media-base.js?v=24232"></script>
-<script src="js/airport-coords.js?v=24232"></script>
-<script src="js/fids-earth.js?v=24232"></script>
+<script src="js/earth-places.js?v=24237"></script>
+<script src="js/fids-core.js?v=24237"></script>
+<script src="js/remembrance.js?v=24237"></script>
+<script src="js/gate-visual-integrity.js?v=24237"></script>
+<script src="js/ui-options.js?v=24237"></script>
+<script src="js/local-media.js?v=24237"></script>
+<script src="js/media-adjust.js?v=8"></script>
+<script src="js/media-base.js?v=24237"></script>
+<script src="js/airport-coords.js?v=24237"></script>
+<script src="js/fids-earth.js?v=24237"></script>
 <script src="js/airport-runways.js?v=23035"></script>
-<script src="js/template-renderer.js?v=24232"></script>
-<script src="js/screen-capture.js?v=24232"></script>
-<script src="js/menu.js?v=24232"></script>
+<script src="js/template-renderer.js?v=24237"></script>
+<script src="js/screen-capture.js?v=24237"></script>
+<script src="js/menu.js?v=24237"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="js/menubar.js?v=24232"></script>
-<script src="js/editor-roles.js?v=24232"></script>
+<script src="js/menubar.js?v=24237"></script>
+<script src="js/editor-roles.js?v=24237"></script>
 <script>
 window.addEventListener("DOMContentLoaded", function() {
 

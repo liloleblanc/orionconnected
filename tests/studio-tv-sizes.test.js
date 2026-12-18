@@ -2,7 +2,7 @@
 
 // ═══════════════════════════════════════════════════════════════════════════
 // A STUDIO DESIGN ON A TV READS LIKE THE BOARDS: BIG TYPE, NOTHING TINY,
-// NOTHING CUT (v24232).
+// NOTHING CUT (v24237).
 //
 // The Studio player draws a design in the real page, in headless Chrome, at
 // the sizes of the wall (1920x1080, a 1920 TV, and 1680x1050, the boards'
@@ -10,7 +10,7 @@
 //
 //   · NOTHING TINY: each kind of module has the smallest size its words may
 //     take on a 1920-wide canvas (TARGETS, in px there; a 1680 window draws
-//     the canvas 1680 wide and the sizes scale with it). Before v24232 the
+//     the canvas 1680 wide and the sizes scale with it). Before v24237 the
 //     modules were sized in vw of the window with caps of 10 to 17 px: on a
 //     1920 TV the weather card's label and word were 10 px, the gate's status
 //     13, the band 17. The flight number stays the biggest word of the gate,

@@ -225,6 +225,31 @@ test('usual values are not kept; null clears; left out keeps (the old menu); a n
   assert.ok(!('belt' in w.screen('BAGS22')), 'a departures board has no belt');
 });
 
+test('a TV at a Québec airport keeps French: a choice without it is a 400; a line moved there drops languages without it', async () => {
+  const w = await world();
+  const admin = await w.token('admin');
+  // the server knows the same Québec airports as the boards
+  const body = /const SCREEN_FR_FIRST = new Set\(\[([^\]]*)\]\);/.exec(WORKER);
+  assert.ok(body, 'SCREEN_FR_FIRST is in the worker');
+  assert.deepEqual(JSON.parse('[' + body[1].replace(/,\s*$/, '') + ']'), BS.FR_FIRST.slice());
+  const before = w.kv.m.get('screens');
+  for (const langs of [['en'], ['en', 'es'], ['de']]) {
+    const r = await w.call('PUT', '/api/screens/HALL22', { name: 'Hall', airport: 'YUL', board: 'fids', choices: { langs } }, admin);
+    assert.equal(r.status, 400, JSON.stringify(langs));
+    assert.match(r.json.error, /Québec airport keeps French/);
+    assert.equal(w.kv.m.get('screens'), before, 'nothing kept for ' + JSON.stringify(langs));
+  }
+  // with French it is kept, in the order picked (the boards put French first)
+  assert.equal((await w.call('PUT', '/api/screens/HALL22', { name: 'Hall', airport: 'YUL', board: 'fids', choices: { langs: ['en', 'fr'] } }, admin)).status, 200);
+  assert.deepEqual(w.screen('HALL22').choices, { langs: ['en', 'fr'] });
+  // English only is still fine outside Québec
+  assert.equal((await w.call('PUT', '/api/screens/GATE44', line('GATE44', { choices: { langs: ['en'], turned: '90' } }), admin)).status, 200);
+  assert.deepEqual(w.screen('GATE44').choices, { langs: ['en'], turned: '90' });
+  // that line moved to a Québec airport by the old menu (no choices sent): its languages go, the rest stays
+  assert.equal((await w.call('PUT', '/api/screens/GATE44', { name: 'Gate 4', airport: 'YQB', board: 'gids', gate: '4' }, admin)).status, 200);
+  assert.deepEqual(w.screen('GATE44').choices, { turned: '90' });
+});
+
 test('who may change a TV\'s choices: an Admin, or a Manager of its airport and of the one it moves to; never a User or another Manager', async () => {
   const w = await world();
   const body = line('GATE44', { choices: { turned: 'up' } });

@@ -716,7 +716,7 @@
             if (doc.gate) u += '&gate=' + encodeURIComponent(doc.gate);
             // v24231 — and the belt a baggage screen shows (its line in the list)
             if (doc.belt && doc.board === 'bids') u += '&belt=' + encodeURIComponent(doc.belt);
-            // v24232 — a line that names a Studio design goes back to it (the
+            // v24237 — a line that names a Studio design goes back to it (the
             // player falls back to the board above if it cannot play it)
             if (typeof doc.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.design)) {
               u = '/studio/player.html?ap=' + encodeURIComponent(ap) + '&screen=' + encodeURIComponent(_homeScreen) + '&design=' + encodeURIComponent(doc.design) + '&board=' + encodeURIComponent(doc.board);

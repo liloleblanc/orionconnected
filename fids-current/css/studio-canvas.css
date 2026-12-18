@@ -20,14 +20,14 @@
 .cm-grid{position:absolute;inset:0;pointer-events:none;z-index:150;background-image:linear-gradient(rgba(120,160,210,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(120,160,210,.08) 1px,transparent 1px);background-size:5% 8.889%}
 .cm-safe{position:absolute;inset:3%;pointer-events:none;z-index:150;border:1px dashed rgba(249,194,11,.4)}
 
-/* v24232 — in design pixels of the canvas (css/studio-modules.css --dp):
+/* v24237 — in design pixels of the canvas (css/studio-modules.css --dp):
    the word EMERGENCY 28, what to do 96, the airport 28 */
 .cm-emergency{position:absolute;inset:0;z-index:300;display:grid;place-items:center;padding:0 6em;text-align:center;background:rgba(127,17,20,.94);color:#fff;font-size:calc(10 * var(--dp))}
 .cm-emergency small{letter-spacing:.3em;font-size:2.8em;font-weight:800;color:#ffd7d8}
 .cm-emergency h1{margin:.2em 0;font-size:9.6em;line-height:1.05}
 .cm-emergency p{margin:0;color:#ffc9cb;font-size:2.8em}
 
-/* Module content primitives. v24232 — in em of the module, 1em being 10
+/* Module content primitives. v24237 — in em of the module, 1em being 10
    design pixels of the canvas (css/studio-modules.css), where they were
    clamped in vw of the window: on a TV the band was 17 px, the check-in
    headings 24, the counters' words 13. */

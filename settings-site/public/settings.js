@@ -638,7 +638,7 @@
     if (!screensAllowed()) return;
     load(state, 'screens', function () { return read('/api/screens').then(function (d) { return plainObject(d.screens); }); }, again);
   }
-  // v24232 — the Studio designs of an airport, for the Design choice of its TVs
+  // v24237 — the Studio designs of an airport, for the Design choice of its TVs
   function loadDesigns(code, again) {
     load(state.designs, code, function () { return read('/api/studio/designs/' + code).then(function (d) { return plainObject(d.docs); }); }, again);
   }
@@ -1847,7 +1847,7 @@
     if (board === 'bids' && belt && !BELT.test(belt)) return 'A belt looks like 2, 4A or 1-4.';
     return '';
   }
-  // ── A STUDIO DESIGN ON A TV (v24232) ──────────────────────────────────────
+  // ── A STUDIO DESIGN ON A TV (v24237) ──────────────────────────────────────
   // A TV can play a design made and published in the Display Studio
   // instead of its normal board: one of the published designs of its airport
   // made for its kind of screen. Cleared, it goes back to its normal board.
@@ -1939,7 +1939,7 @@
     var was = plainObject(s.stored);
     // the screen as it is, with its own choices: the server replaces the whole line
     var body = { name: String(was.name || s.name), airport: s.airport, board: s.board, gate: String(was.gate || ''), belt: belt, choices: choicesBody(draft.choices, s.board) };
-    // v24232 — the design goes only when it changed: left out, the TV keeps it
+    // v24237 — the design goes only when it changed: left out, the TV keeps it
     var design = draft.design === undefined ? s.design : (draft.design || '');
     if (design !== s.design) body.design = design || null;
     save({

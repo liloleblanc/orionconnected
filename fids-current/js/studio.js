@@ -119,7 +119,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24232';
+      names.src = '../js/shared-names.js?v=24237';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -127,7 +127,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24232';
+      script.src = '../js/feed-router.js?v=24237';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -454,7 +454,7 @@
     canvas.dataset.direction = context.direction;
     canvas.style.aspectRatio = documentModel.canvas.width + ' / ' + documentModel.canvas.height;
     canvas.style.width = 'min(' + Math.round(760 * zoomFactor) + 'px, ' + Math.round(92 * zoomFactor) + '%)';
-    // v24232 — the canvas in design pixels, as the player draws it: the same
+    // v24237 — the canvas in design pixels, as the player draws it: the same
     // screen as on the TV, scaled down (css/studio-modules.css --dp)
     canvas.style.setProperty('--canvas-w', String(documentModel.canvas.width));
     canvas.innerHTML = Render.canvasHTML(documentModel, context);
@@ -845,7 +845,7 @@
       logoFile.value = '';
       if (!file) return;
       if (file.size > 400 * 1024) { toast('Keep the logo under 400 KB — this one is ' + Math.round(file.size / 1024) + ' KB.'); return; }
-      // v24232 — a picture goes to the media library and the design keeps
+      // v24237 — a picture goes to the media library and the design keeps
       // its address: never the picture itself pasted into the design
       uploadPicture(file, documentModel.airport.iata + ' logo').then(function (address) {
         if (!address) return;
@@ -1279,7 +1279,7 @@
   function renderTemplateWorkspace(filter) {
     const selected = filter || 'all';
     const iata = documentModel.airport.iata;
-    // v24232 — the designs of the airport (kept on the server) and the ones
+    // v24237 — the designs of the airport (kept on the server) and the ones
     // still only in this browser, in one list
     const local = loadDocuments();
     const localIds = {};
@@ -1439,7 +1439,7 @@
     if (!$('#studioDialog').open) $('#studioDialog').showModal();
   }
 
-  /* ── Saved for the airport (v24232) ────────────────────────────────── */
+  /* ── Saved for the airport (v24237) ────────────────────────────────── */
   // A design is kept on the server for its airport (workers/fids-proxy.js,
   // handleStudioSave and the rest), and what a TV plays is its published
   // version. This browser keeps a draft copy as it is edited, sent to the
@@ -1460,7 +1460,7 @@
   const createdHere = {};
   let cloudTimer = null;
 
-  // ONE WRITE A SECOND (v24232). The server writes the index of an airport's
+  // ONE WRITE A SECOND (v24237). The server writes the index of an airport's
   // designs on every save, and its storage takes one write a second to the
   // same key: the Studio's own writes (save, publish, roll back, delete, a
   // TV's design) go one after another, WRITE_GAP_MS apart, so "Save all"
@@ -2021,7 +2021,7 @@
   }
 
   /* ── Displays & Live workspaces ────────────────────────────────────── */
-  // v24232 — the real screens of the airport (the Screens list of the
+  // v24237 — the real screens of the airport (the Screens list of the
   // settings page, GET /api/screens), each with its Design: the normal
   // board, or a published design of the airport made for that kind of
   // screen. The same choice is on the settings page.
@@ -2302,7 +2302,7 @@
   historySnapshot = documentSnapshot();
   updateSaveState();
 
-  // v24232 — signed in with the account of the boards (js/auth.js): the
+  // v24237 — signed in with the account of the boards (js/auth.js): the
   // designs of the airport are read, and saved there as they are edited
   if (Sign) Sign.init(function () {});
   $('#studioCloud').addEventListener('click', function () {

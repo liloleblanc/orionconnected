@@ -32,7 +32,7 @@
     const k = Strings.keyForEnglish(weather.condition, 'wx');
     return k ? T(k, context) : '';
   }
-  // ── THE WEATHER ICON (v24232) ───────────────────────────────────────────
+  // ── THE WEATHER ICON (v24237) ───────────────────────────────────────────
   // The boards' own icon for the sky beside its word: the flat set of the
   // weather card (logos/weather/flat/, fids-core.js _WX_ICON_DIR), named
   // from the reading's WMO code as fids-core.js _wmoAnimIcon names it, and
@@ -82,7 +82,7 @@
     return T(key, context).toLocaleUpperCase(Strings ? Strings.META[l].intl : 'en');
   }
   function TF(key, context, fields) { return Strings ? Strings.fill(T(key, context), fields, true) : ''; }
-  // v24232 — Expected, Landed (v24120: down, not yet at the gate) and Early
+  // v24237 — Expected, Landed (v24120: down, not yet at the gate) and Early
   // have their own words; on a TV (strictWords) a status the store has no
   // word for is not drawn at all, never in the feed's English.
   const STATUS_KEYS = Object.freeze({
@@ -285,7 +285,7 @@
   }
 
   const TABLE_COLUMNS = Object.freeze([
-    // v24232 — the fixed columns in design pixels of the canvas (--dp,
+    // v24237 — the fixed columns in design pixels of the canvas (--dp,
     // css/studio-modules.css): the logo's 52, the airline's 170 (its name on
     // two lines where it needs them, Fluggesellschaft whole above the two);
     // the status the widest of the rest (EMBARQUEMENT whole at the row's size)
@@ -298,7 +298,7 @@
     { key: 'status', track: '1.9fr', label: function (arrivals, context) { return T('colStatus', context); } }
   ]);
 
-  // v24232 — every cell's words break between them onto a second line of
+  // v24237 — every cell's words break between them onto a second line of
   // the row; a word too long for its column makes that cell smaller
   // (data-fit, fitText), never an ellipsis
   function tableCell(key, row, context) {
@@ -389,7 +389,7 @@
     const weather = (context.destinationWeather !== undefined ? context.destinationWeather : context.weather) || {};
     const temperature = weather.temperature != null ? weather.temperature + '°' + (weather.unit || 'C') : '—';
     const city = escapeHTML(String(departure[1]).split(' (')[0]);
-    // v24232 — the card of the boards: the label, the board's icon for the
+    // v24237 — the card of the boards: the label, the board's icon for the
     // sky beside the temperature, the city, and the word for the sky (it was
     // 10 px, and on a TV pushed out under the card by its padding)
     return '<div class="wx-card mod-fill" data-fit><small class="wx-label">' + escapeHTML(TU('weather', context)) + '</small>' +
@@ -400,7 +400,7 @@
   function gateFlightContent(module, context) {
     const departure = firstRow(context, 'departures');
     const gate = module.props.gate ? escapeHTML(module.props.gate) : escapeHTML(departure[2]);
-    // v24232 — the status word takes the status colour, the gate line the
+    // v24237 — the status word takes the status colour, the gate line the
     // screen's white: a status colour belongs to a status word only
     return '<div class="preview-panel mod-fill mod-center gf-panel' + surfaceClass(module) + '" data-fit><small class="gf-status ' + statusClass(departure[4]) + '">' + escapeHTML(statusText(departure[4], context)) + '</small>' +
       '<h1 class="mod-huge">' + escapeHTML(departure[0]) + '</h1><h2 class="gf-dest">' + escapeHTML(departure[1]) + '</h2>' +
@@ -489,7 +489,7 @@
 
   function textBlockContent(module, context) {
     const props = module.props;
-    // v24232 — never under 1cqw (19 px on a 1920 TV): 0.6, the smallest the
+    // v24237 — never under 1cqw (19 px on a 1920 TV): 0.6, the smallest the
     // editor offered, was 11 px on the wall
     const style = 'font-size:' + safeNumber(props.size, 1, 12, 2) + 'cqw;' +
       'font-weight:' + safeNumber(props.weight, 300, 900, 700) + ';' +
@@ -528,7 +528,7 @@
     return '<div class="fx-clockblock" style="color:' + safeColor(props.color, '#ffffff') + '"><b data-fit style="font-size:' + size + 'cqw">' + escapeHTML(context.clock.time) + '</b>' + date + '</div>';
   }
 
-  // ── WORDS STAFF TYPE (v24232) ───────────────────────────────────────────
+  // ── WORDS STAFF TYPE (v24237) ───────────────────────────────────────────
   // A word a passenger reads that staff typed (a headline, a message, a
   // text block) is a map of the board languages, { en, fr, ... }, and the
   // canvas shows the one for the language on screen. A plain string, from a
@@ -691,7 +691,7 @@
     return html;
   }
 
-  // ── NOTHING CUT, NOTHING TINY (v24232) ──────────────────────────────────
+  // ── NOTHING CUT, NOTHING TINY (v24237) ──────────────────────────────────
   // Words break between them (css/studio-modules.css); what still does not
   // fit its box at the size the canvas gives it (a word longer than its
   // table column, a long name in a small module) is made smaller as one
