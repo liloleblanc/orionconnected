@@ -114,7 +114,7 @@ export const RX_HOST = RX_HOSTS[0];
 export const RX_PUSH_SHA256 = '2bfdb52a84cdc8ab09aa45678873b3164b5f817ebc497ffa3aa9493fc558b7c5';
 
 const RX_PAGE_KEY = 'rx/page.html';
-const RX_NOW_KEY = 'rx/now.json';
+export const RX_NOW_KEY = 'rx/now.json';
 const RX_WATCH_KEY = 'rx/watch';
 // The air traffic screen notes itself in its own key, so it never hides the
 // map: the map asks for the fast pace and must keep it while both are open.
@@ -806,6 +806,50 @@ function rxAirlineCs(p) {
   const flight = typeof p.flight === 'string' ? p.flight.trim() : '';
   const reg = typeof info.reg === 'string' ? info.reg.replace(/[^A-Za-z0-9]/g, '').toUpperCase() : '';
   return /^[A-Z]{3}\d{1,4}[A-Z]{0,2}$/.test(flight) && flight !== reg && info.owner !== 'Private owner' ? flight : '';
+}
+
+// v24229 — THE PHONE'S FOLLOW-A-FLIGHT (workers/phone-follow.js). The planes
+// of the receiver's last push inside the air traffic screen's limits
+// (rxTrafficSort: direct ADS-B, within 60 km and 18,000 ft, the lowest
+// heights left off), seen in the last 30 s, airline callsigns only
+// (rxAirlineCs: never a registration, never a plane of a private owner),
+// each with its phase ('arr', 'dep', 'loc', or null for a plane with none,
+// which the screen draws only once it follows it). Each is where it is and
+// nothing else of the list: no address, registration, owner, type or squawk.
+// The callsign and the phase are for the match there and never leave the
+// Worker. -> { st: 'live' | 'none' | 'off' | 'stale', planes }
+export async function rxFollowPlanes(obj, ref) {
+  const none = { st: 'none', planes: [] };
+  if (!obj || !ref) return none;
+  let snap = null;
+  try {
+    snap = JSON.parse(typeof obj.text === 'function' ? await obj.text() : await new Response(obj.body).text());
+  } catch (e) {
+    return none;
+  }
+  if (!snap || typeof snap !== 'object' || Array.isArray(snap) || !Array.isArray(snap.aircraft)) return none;
+  if (snap.receiver === 'off') return { st: 'off', planes: [] };
+  const uploaded = obj.uploaded ? new Date(obj.uploaded).getTime() : NaN;
+  const pushAge = Math.max(0, (Date.now() - uploaded) / 1000);
+  if (!(pushAge <= RX_TRAFFIC_STALE_S)) return { st: 'stale', planes: [] };
+  const planes = [];
+  for (const p of snap.aircraft) {
+    const f = rxTrafficSort(p, pushAge, ref);
+    if (!f || !(f.ago <= RX_TRAFFIC_SHOW_S)) continue;
+    const cs = rxAirlineCs(p);
+    if (!cs) continue;
+    planes.push({
+      cs,
+      lat: Math.round(p.lat * 1e5) / 1e5,
+      lon: Math.round(p.lon * 1e5) / 1e5,
+      alt: Math.round(p.alt_baro),
+      gs: Math.round(p.gs),
+      hdg: Math.round(p.track),
+      ago: Math.round(f.ago),
+      ph: f.ph || null,
+    });
+  }
+  return { st: 'live', planes };
 }
 
 // The lowest height, its two exceptions (rxTrafficSort): half a nautical
