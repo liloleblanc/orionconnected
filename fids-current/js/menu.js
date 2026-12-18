@@ -2082,10 +2082,11 @@ function _menuSyncAdminTabs() {
     var el = document.getElementById(id);
     if (el) el.style.display = admin ? '' : 'none';
   });
-  // An admin tab left open when the session ends goes back to Display.
+  // An admin tab left open when the session ends goes back to Customize
+  // (v24236: the first tab of the console; it has no Display tab any more).
   if (!admin) {
     var open = document.querySelector('.sm-tab-content.active');
-    if (open && /^smTab_(airport|media|users)$/.test(open.id || '') && typeof window.smSwitchTab === 'function') window.smSwitchTab('display');
+    if (open && /^smTab_(airport|media|users)$/.test(open.id || '') && typeof window.smSwitchTab === 'function') window.smSwitchTab('customize');
   }
   return admin;
 }

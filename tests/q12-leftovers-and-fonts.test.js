@@ -213,6 +213,11 @@ test('the gear, the Display, Search and Operations tabs and the LIVE / DEMO word
   assert.match(html, /<div id="smTab_display" class="sm-tab-content mbar-visitor">/);
   assert.match(html, /<div id="smTab_search" class="sm-tab-content mbar-visitor">/);
   assert.doesNotMatch(noComments(BAR), /\.sm-tab\[data-tab=/, 'the bar hides no console tab any more');
+  // nothing sends staff to a tab that is gone
+  for (const gone of ['display', 'search', 'settings']) nowhere(new RegExp("smSwitchTab\\('" + gone + "'\\)"), 'no switch to the ' + gone + ' tab');
+  assert.match(lift(MENU, '_menuSyncAdminTabs'), /window\.smSwitchTab\('customize'\)/, 'an admin tab left open goes back to Customize');
+  assert.doesNotMatch(html, /the Display tab|the Search tab|the Operations tab/);
+  assert.match(html, /Switch airport with Picker, or with Display in the menu bar, to configure a different one\./);
   // the screen and airport words of the status strip stay, staff only
   assert.match(html, /<div class="sm-status" data-operator>\s*<div>AP: <span id="menuApLabel"/);
   assert.match(html, /id="menuDisplayLabel"/);
