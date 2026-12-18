@@ -245,6 +245,46 @@
       $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     feedLastUpdate: { en: 'Last update {TIME}', fr: 'Dernière mise à jour {TIME}', es: 'Última actualización {TIME}', de: 'Letzte Aktualisierung {TIME}', it: 'Ultimo aggiornamento {TIME}', pt: 'Última atualização {TIME}', ja: '最終更新 {TIME}', zh: '最后更新 {TIME}', ar: 'آخر تحديث {TIME}',
       $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    // 2026-11-18 — WHEN AN AIRPORT WILL NOT SHARE ITS FLIGHT LIST, THE BOARD
+    // SAYS WHO (feed-router.js fidsFeedDownText; docs/AIRPORT-FEED-NOTICE.md).
+    // These stand where feedUnavailable stands, on every surface, for an
+    // airport listed in AIRPORT_FEED_NOTICE, which is empty until an airport
+    // has answered. feedRefused: the airport has said in writing that it
+    // will not share its flight information. feedBlocked: it has not
+    // answered, and its website does not let the board read the list.
+    // {AIRPORT} is the airport's own name in that language. Outside English
+    // the name stands first, set off, and the sentence says "this airport":
+    // a name written as a title ("Aéroport international de …",
+    // "Internationaler Flughafen …") takes no article, and a sentence that
+    // opened with it would need one. Whole sentences, with their full stop.
+    // feedRefused IS NEUTRAL ON PURPOSE. It reports a decision and passes no
+    // judgement on it: the airport "has decided not to participate", which
+    // is what each airport is told its board will say if it answers no. No
+    // word of refusing, and nothing addressed to the reader ("with you").
+    // The other languages say the same plainly rather than word for word:
+    // "has not authorised the use of" (fr es it pt), "has not agreed to"
+    // (de ar ja), "politely declines" (zh 谢绝). "This page" is true of a
+    // wall board and of the phone app alike.
+    // IT IS ABOUT TWICE AS LONG AS feedBlocked AND WRAPS ON MOST SCREENS, so
+    // the words that belong together are joined in the string itself: a
+    // no-break space (\u00A0) inside "this page", "its flight information",
+    // "not to participate", "nicht teilzunehmen" and their like. It reads
+    // as a space; a line simply never ends inside those pieces, and each
+    // piece is short enough for a phone to keep on one line (the test holds
+    // it). Japanese and Chinese have no spaces to join. Japanese lines
+    // break between phrases by rule (shared.css and app.html, word-break:
+    // auto-phrase). Chinese breaks at its punctuation, never inside a word
+    // (word-break: keep-all on the notice, display-overrides.css and
+    // app.html), so its sentence keeps the comma in the middle. Holding its
+    // words whole in the string would take a zero-width joiner, and the
+    // store carries no invisible character (guard B1). On a wall screen the
+    // Chinese sentence stands on one line.
+    // feedBlocked: German says "erlaubt … nicht, … abzurufen" rather than
+    // the colloquial "lässt … nicht lesen".
+    feedRefused: { en: '{AIRPORT} has decided not\u00A0to\u00A0participate and has declined the\u00A0use of its\u00A0flight\u00A0information on\u00A0this\u00A0page.', fr: '{AIRPORT}\u00A0: cet\u00A0aéroport a\u00A0décidé de\u00A0ne\u00A0pas\u00A0participer et n’a\u00A0pas\u00A0autorisé l’utilisation de\u00A0ses\u00A0informations de\u00A0vol sur\u00A0cette\u00A0page.', es: '{AIRPORT}: este\u00A0aeropuerto ha\u00A0decidido no\u00A0participar y no\u00A0ha\u00A0autorizado el\u00A0uso de\u00A0su\u00A0información de\u00A0vuelos en\u00A0esta\u00A0página.', de: '{AIRPORT}: Dieser\u00A0Flughafen hat sich entschieden, nicht\u00A0teilzunehmen, und der\u00A0Verwendung seiner\u00A0Fluginformationen auf\u00A0dieser\u00A0Seite nicht\u00A0zugestimmt.', it: '{AIRPORT}: questo\u00A0aeroporto ha\u00A0deciso di\u00A0non\u00A0partecipare e non\u00A0ha\u00A0autorizzato l’uso dei\u00A0suoi\u00A0dati sui\u00A0voli in\u00A0questa\u00A0pagina.', pt: '{AIRPORT}: este\u00A0aeroporto decidiu não\u00A0participar e não\u00A0autorizou o\u00A0uso de\u00A0suas\u00A0informações de\u00A0voo nesta\u00A0página.', ja: '{AIRPORT}は参加しないことを決定し、このページでのフライト情報の利用を承諾していません。', zh: '{AIRPORT}已决定不参与，并谢绝本页面使用其航班信息。', ar: 'قرر {AIRPORT} عدم\u00A0المشاركة ولم\u00A0يوافق على\u00A0استخدام معلومات\u00A0رحلاته في\u00A0هذه\u00A0الصفحة.',
+      $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    feedBlocked: { en: '{AIRPORT} is not letting this board read its flight information.', fr: '{AIRPORT}\u00A0: cet aéroport ne permet pas à ce tableau de lire ses informations de vol.', es: '{AIRPORT}: este aeropuerto no permite que este panel lea su información de vuelos.', de: '{AIRPORT}: Dieser Flughafen erlaubt dieser Anzeige nicht, seine Fluginformationen abzurufen.', it: '{AIRPORT}: questo aeroporto non permette a questo tabellone di leggere i suoi dati sui voli.', pt: '{AIRPORT}: este aeroporto não permite que este painel leia suas informações de voo.', ja: '{AIRPORT}は、この案内表示によるフライト情報の読み取りを許可していません。', zh: '{AIRPORT}不允许本航班屏读取其航班信息。', ar: 'لا يسمح {AIRPORT} لهذه اللوحة بقراءة معلومات رحلاته.',
+      $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     noResultsFor: { en: 'No results for “{Q}”', fr: 'Aucun résultat pour « {Q} »', es: 'Sin resultados para «{Q}»', de: 'Keine Ergebnisse für „{Q}“', it: 'Nessun risultato per «{Q}»', pt: 'Nenhum resultado para “{Q}”', ja: '「{Q}」に一致する結果はありません', zh: '没有与“{Q}”匹配的结果', ar: 'لا توجد نتائج لـ «{Q}»' },
     noData: { en: 'No data', fr: 'Aucune donnée', es: 'Sin datos', de: 'Keine Daten', it: 'Nessun dato', pt: 'Sem dados', ja: 'データなし', zh: '无数据', ar: 'لا توجد بيانات' },
 
@@ -283,6 +323,13 @@
     apHdrYGR: { en: 'Îles-de-la-Madeleine Airport', fr: 'Aéroport des Îles-de-la-Madeleine', es: 'Aeropuerto de las Islas de la Magdalena', de: 'Flughafen Magdalenen-Inseln', it: 'Aeroporto delle Îles-de-la-Madeleine', pt: 'Aeroporto das Ilhas da Madalena', ja: 'Îles-de-la-Madeleine空港', zh: 'Îles-de-la-Madeleine机场', ar: 'مطار Îles-de-la-Madeleine',
       $ctx: 'airport' },
     apHdrYXX: { en: 'Abbotsford International Airport', fr: 'Aéroport international d’Abbotsford', es: 'Aeropuerto Internacional de Abbotsford', de: 'Internationaler Flughafen Abbotsford', it: 'Aeroporto internazionale di Abbotsford', pt: 'Aeroporto Internacional de Abbotsford', ja: 'Abbotsford国際空港', zh: 'Abbotsford国际机场', ar: 'مطار Abbotsford الدولي',
+      $ctx: 'airport' },
+    // Vancouver's name for the feed notice (feed-router.js
+    // fidsFeedNoticeName reads 'apHdr' + the airport's code, so the boards
+    // and the phone app, which has no table of airport names, print the
+    // same one). The header pill is unchanged: it shows the city's short
+    // name there. The same words the apHdrIntl template gives.
+    apHdrYVR: { en: 'Vancouver International Airport', fr: 'Aéroport international de Vancouver', es: 'Aeropuerto Internacional de Vancouver', de: 'Internationaler Flughafen Vancouver', it: 'Aeroporto internazionale di Vancouver', pt: 'Aeroporto Internacional de Vancouver', ja: 'Vancouver国際空港', zh: 'Vancouver国际机场', ar: 'مطار Vancouver الدولي',
       $ctx: 'airport' },
     apHdrAUS: { en: 'Austin-Bergstrom International Airport', fr: 'Aéroport international d’Austin-Bergstrom', es: 'Aeropuerto Internacional de Austin-Bergstrom', de: 'Internationaler Flughafen Austin-Bergstrom', it: 'Aeroporto internazionale di Austin-Bergstrom', pt: 'Aeroporto Internacional de Austin-Bergstrom', ja: 'Austin-Bergstrom国際空港', zh: 'Austin-Bergstrom国际机场', ar: 'مطار Austin-Bergstrom الدولي',
       $ctx: 'airport' },
@@ -1397,6 +1444,31 @@
     appReg: { en: 'Reg', fr: 'Imm.', es: 'Mat.', de: 'Kennz.', it: 'Immatr.', pt: 'Matr.', ja: '登録記号', zh: '注册号', ar: 'التسجيل' },
     appOperatedBy: { en: 'Operated by', fr: 'Exploité par', es: 'Operado por', de: 'Durchgeführt von', it: 'Operato da', pt: 'Operado por', ja: '運航', zh: '执飞', ar: 'تُشغّل بواسطة' },
     appDetails: { en: 'Flight details', fr: 'Détails du vol', es: 'Detalles del vuelo', de: 'Flugdetails', it: 'Dettagli del volo', pt: 'Detalhes do voo', ja: 'フライト詳細', zh: '航班详情', ar: 'تفاصيل الرحلة' },
+    // v24229 — PHONE: TAP A FLIGHT TO FOLLOW IT (app.html followSteps and
+    // trkMapHtml): the steps of one flight under its map, and the line under
+    // the map that says where the plane on it is. Departed, Landed, Gate and
+    // Belt are the store's own words above. {H} and {M} are the hours and
+    // the minutes still to fly, {G} a gate, {N} a number of minutes.
+    // At the gate is fids-core.js atGateLbl, word for word. In flight (the
+    // look said In the air): the store's English never writes air in lower
+    // case, which would make the guard read the airline name Air Canada
+    // Express as a label.
+    appTrkInAir: { en: 'In flight', fr: 'En vol', es: 'En vuelo', de: 'In der Luft', it: 'In volo', pt: 'Em voo', ja: '飛行中', zh: '飞行中', ar: 'في الجو' },
+    appTrkLeftM: { en: '{M} min left', fr: 'encore {M} min', es: 'faltan {M} min', de: 'noch {M} Min.', it: 'mancano {M} min', pt: 'faltam {M} min', ja: 'あと{M}分', zh: '还剩{M}分钟', ar: 'يتبقى {M} د' },
+    appTrkLeftHM: { en: '{H} h {M} min left', fr: 'encore {H} h {M} min', es: 'faltan {H} h {M} min', de: 'noch {H} Std. {M} Min.', it: 'mancano {H} h {M} min', pt: 'faltam {H} h {M} min', ja: 'あと{H}時間{M}分', zh: '还剩{H}小时{M}分钟', ar: 'يتبقى {H} س {M} د' },
+    appTrkAtGate: { en: 'At the gate', fr: 'À la porte', es: 'En la puerta', de: 'Am Gate', it: 'Al gate', pt: 'No portão', ja: '到着済み', zh: '已到登机口', ar: 'عند البوابة' },
+    appTrkAtGateN: { en: 'At gate {G}', fr: 'À la porte {G}', es: 'En la puerta {G}', de: 'Am Gate {G}', it: 'Al gate {G}', pt: 'No portão {G}', ja: '{G}番ゲートに到着', zh: '已到{G}号登机口', ar: 'عند البوابة {G}' },
+    appTrkBags: { en: 'Bags on belt', fr: 'Bagages au carrousel', es: 'Equipaje en la cinta', de: 'Gepäck auf dem Band', it: 'Bagagli sul nastro', pt: 'Bagagem na esteira', ja: 'ターンテーブルに手荷物', zh: '行李已上转盘', ar: 'الأمتعة على السير' },
+    appTrkTaxiGate: { en: 'Taxiing to gate {G}', fr: 'Roule vers la porte {G}', es: 'Rodando hacia la puerta {G}', de: 'Rollt zum Gate {G}', it: 'In rullaggio verso il gate {G}', pt: 'Taxiando para o portão {G}', ja: '{G}番ゲートへ地上走行中', zh: '正滑行至{G}号登机口', ar: 'تسير إلى البوابة {G}' },
+    appTrkTaxi: { en: 'Taxiing', fr: 'Roule au sol', es: 'Rodando', de: 'Rollt', it: 'In rullaggio', pt: 'Taxiando', ja: '地上走行中', zh: '滑行中', ar: 'تسير على الأرض' },
+    appTrkPosAgo: { en: 'Position {N} min ago', fr: 'Position il y a {N} min', es: 'Posición hace {N} min', de: 'Position vor {N} Min.', it: 'Posizione {N} min fa', pt: 'Posição há {N} min', ja: '{N}分前の位置', zh: '{N}分钟前的位置', ar: 'الموقع قبل {N} د' },
+    appTrkPosNow: { en: 'Position just now', fr: 'Position à l’instant', es: 'Posición ahora mismo', de: 'Position gerade eben', it: 'Posizione adesso', pt: 'Posição agora mesmo', ja: '現在の位置', zh: '刚刚的位置', ar: 'الموقع الآن' },
+    appTrkParkedGate: { en: 'Parked at gate {G}', fr: 'Stationné à la porte {G}', es: 'Estacionado en la puerta {G}', de: 'Geparkt am Gate {G}', it: 'Parcheggiato al gate {G}', pt: 'Estacionado no portão {G}', ja: '{G}番ゲートに駐機中', zh: '停靠在{G}号登机口', ar: 'متوقفة عند البوابة {G}' },
+    appTrkNoPos: { en: 'Position not available yet', fr: 'Position pas encore disponible', es: 'Posición aún no disponible', de: 'Position noch nicht verfügbar', it: 'Posizione non ancora disponibile', pt: 'Posição ainda não disponível', ja: '位置情報はまだありません', zh: '暂无位置信息', ar: 'الموقع غير متاح بعد' },
+    appTrkRoute: { en: 'Route', fr: 'Trajet', es: 'Ruta', de: 'Flugstrecke', it: 'Rotta', pt: 'Rota', ja: '経路', zh: '航线', ar: 'المسار' },
+    // the map's credit for a position the Flightradar24 fixes gave, the
+    // maps' own credFr24Line word for word (app.html names no FR24 key)
+    appTrkCredPos: { en: 'Flight positions: Flightradar24', fr: 'Positions des vols : Flightradar24', es: 'Posiciones de los vuelos: Flightradar24', de: 'Flugpositionen: Flightradar24', it: 'Posizioni dei voli: Flightradar24', pt: 'Posições dos voos: Flightradar24', ja: '航空機の位置：Flightradar24', zh: '航班位置：Flightradar24', ar: 'مواقع الرحلات: Flightradar24' },
     appTabFlights: { $ctx: 'the tab bar: the flights screen', en: 'Flights', fr: 'Vols', es: 'Vuelos', de: 'Flüge', it: 'Voli', pt: 'Voos', ja: 'フライト', zh: '航班', ar: 'الرحلات' },
     appTabExplore: { en: 'Explore', fr: 'Explorer', es: 'Explorar', de: 'Entdecken', it: 'Esplora', pt: 'Descobrir', ja: '探す', zh: '探索', ar: 'استكشاف' },
     appTabBag: { en: 'Baggage', fr: 'Bagages', es: 'Equipaje', de: 'Gepäck', it: 'Bagagli', pt: 'Bagagem', ja: '手荷物', zh: '行李', ar: 'الأمتعة' },
@@ -1438,6 +1510,16 @@
     nowGate:     { en:'now Gate', fr:'maintenant porte', es:'ahora puerta', de:'jetzt Gate', it:'ora gate', pt:'agora portão', ja:'変更後のゲート', zh:'现登机口', ar:'البوابة الجديدة' },
     gateChange:  { en:'Gate change', fr:'Changement de porte', es:'Cambio de puerta', de:'Gate-Wechsel', it:'Cambio gate', pt:'Mudança de portão', ja:'ゲート変更', zh:'登机口变更', ar:'تغيير البوابة' },
     gateMovedProceed: { en:'Please proceed to Gate {GATE}', fr:'Veuillez vous diriger vers la porte {GATE}', es:'Diríjase a la puerta {GATE}', de:'Bitte begeben Sie sich zu Gate {GATE}', it:'Procedere al gate {GATE}', pt:'Dirija-se ao portão {GATE}', ja:'ゲート {GATE} へお進みください', zh:'请前往 {GATE} 登机口', ar:'يرجى التوجه إلى البوابة {GATE}' },
+    // v24230 — THE READY-MADE GATE MESSAGES (fids-core.js FIDS_OPS_MESSAGES).
+    // Staff pick one in the Override panel for a departure, and every gate
+    // screen of the airport shows it in its message strip, in the languages of
+    // the board, in place of the free text that showed in one language only.
+    // Three are said elsewhere already and their keys are used as they are
+    // (seatedUntilZone, docsPassOnly, gateChange); these three are new.
+    // General and factual: nothing about a particular airline or rule.
+    opsMsgFull: { en: 'This flight is full', fr: 'Ce vol est complet', es: 'Este vuelo está completo', de: 'Dieser Flug ist ausgebucht', it: 'Questo volo è al completo', pt: 'Este voo está lotado', ja: 'この便は満席です', zh: '本航班已满座', ar: 'هذه الرحلة ممتلئة' },
+    opsMsgCarryOn: { en: 'Cabin space is limited. Carry-on bags may be checked at the gate.', fr: 'L’espace en cabine est limité. Les bagages de cabine pourraient être enregistrés à la porte.', es: 'El espacio en cabina es limitado. El equipaje de mano podría facturarse en la puerta.', de: 'Der Platz in der Kabine ist begrenzt. Handgepäck kann am Gate aufgegeben werden.', it: 'Lo spazio in cabina è limitato. Il bagaglio a mano potrebbe essere imbarcato in stiva al gate.', pt: 'O espaço na cabine é limitado. A bagagem de mão pode ser despachada no portão.', ja: '機内の収納スペースには限りがあります。機内持ち込み手荷物はゲートでお預かりする場合があります。', zh: '客舱空间有限，随身行李可能需在登机口托运。', ar: 'المساحة في المقصورة محدودة. قد تُشحن حقائب اليد عند البوابة.' },
+    opsMsgDeicing: { en: 'This flight is delayed for de-icing', fr: 'Ce vol est retardé pour le dégivrage', es: 'Este vuelo se retrasa por el deshielo de la aeronave', de: 'Dieser Flug verspätet sich wegen der Enteisung', it: 'Questo volo è in ritardo per lo sghiacciamento', pt: 'Este voo está atrasado devido ao degelo da aeronave', ja: 'この便は除氷作業のため遅れています', zh: '本航班因除冰作业延误', ar: 'تأخرت هذه الرحلة بسبب إزالة الجليد' },
     // ── THE HOMEPAGE AND ITS CREDITS PAGE (www.orionconnected.com) ────────
     // home.html and credits.html, through js/home.js. Not a board: a page in
     // ONE language at a time, the reader's (BoardStrings.pageLang). Placeholders
@@ -1572,8 +1654,8 @@
     // record, kept as published (names and a title are data): credits.html
     // carries them on the element (data-cite-*) and js/home.js fills them in
     credFlightsH: { en: 'Flight positions', fr: 'Positions des vols', es: 'Posiciones de los vuelos', de: 'Flugpositionen', it: 'Posizioni dei voli', pt: 'Posições dos voos', ja: '航空機の位置', zh: '航班位置', ar: 'مواقع الرحلات' },
-    credOsky: { en: 'The live position, altitude and speed of the aircraft on the gate maps come, where it has them, from The OpenSky Network, under its licence. The boards carry the credit it asks for, and it asks for this paper to be cited:', fr: 'La position, l’altitude et la vitesse en direct des avions sur les cartes des portes proviennent, quand il les a, de l’OpenSky Network, sous sa licence. Les tableaux portent la mention qu’il demande, et il demande que cet article soit cité :', es: 'La posición, la altitud y la velocidad en directo de los aviones en los mapas de puerta proceden, cuando las tiene, de OpenSky Network, bajo su licencia. Los paneles llevan el crédito que pide, y pide que se cite este artículo:', de: 'Die Live-Position, Flughöhe und Geschwindigkeit der Flugzeuge auf den Gate-Karten stammen, wo es sie hat, vom OpenSky Network, unter dessen Lizenz. Die Anzeigen tragen den Nachweis, den es verlangt, und es bittet, diesen Artikel zu zitieren:', it: 'La posizione, l’altitudine e la velocità in tempo reale degli aerei sulle mappe dei gate provengono, quando le ha, da OpenSky Network, con la sua licenza. I tabelloni riportano il credito che richiede, e chiede di citare questo articolo:', pt: 'A posição, a altitude e a velocidade ao vivo dos aviões nos mapas de portão vêm, quando ele as tem, do OpenSky Network, sob a sua licença. Os painéis trazem o crédito que ele pede, e ele pede que este artigo seja citado:', ja: '搭乗口マップに表示する航空機のリアルタイムの位置・高度・速度は、データがある場合、ライセンスに基づいてOpenSky Networkから受け取っています。案内表示には求められたクレジットを記し、次の論文の引用も求められています：', zh: '登机口地图上飞机的实时位置、高度和速度，在有数据时依据其许可来自 OpenSky Network。航班屏按其要求注明出处，并按其要求引用以下论文：', ar: 'تأتي المواقع والارتفاعات والسرعات الحية للطائرات على خرائط البوابات، حين تتوفر، من OpenSky Network بموجب ترخيصها. وتحمل اللوحات الإشارة التي تطلبها، وتطلب أيضًا الاستشهاد بهذه الورقة:' },
-    credOskyCite: { en: '{AUTHORS}. “{PAPER}”. In {VENUE}, pages 83–94, 2014.', fr: '{AUTHORS}. « {PAPER} ». Dans {VENUE}, p. 83 à 94, 2014.', es: '{AUTHORS}. «{PAPER}». En {VENUE}, págs. 83–94, 2014.', de: '{AUTHORS}. „{PAPER}“. In: {VENUE}, S. 83–94, 2014.', it: '{AUTHORS}. «{PAPER}». In {VENUE}, pp. 83–94, 2014.', pt: '{AUTHORS}. “{PAPER}”. Em {VENUE}, p. 83–94, 2014.', ja: '{AUTHORS}「{PAPER}」{VENUE}、83～94ページ、2014年。', zh: '{AUTHORS}，《{PAPER}》，{VENUE}，第 83–94 页，2014 年。', ar: '{AUTHORS}، «{PAPER}»، {VENUE}، الصفحات 83–94، 2014.' },
+    credFr24: { en: 'The live position, altitude and speed of the aircraft on the gate maps come from Flightradar24.', fr: 'La position, l’altitude et la vitesse en direct des avions sur les cartes des portes proviennent de Flightradar24.', es: 'La posición, la altitud y la velocidad en directo de los aviones en los mapas de puerta proceden de Flightradar24.', de: 'Die Live-Position, Flughöhe und Geschwindigkeit der Flugzeuge auf den Gate-Karten stammen von Flightradar24.', it: 'La posizione, l’altitudine e la velocità in tempo reale degli aerei sulle mappe dei gate provengono da Flightradar24.', pt: 'A posição, a altitude e a velocidade ao vivo dos aviões nos mapas de portão vêm do Flightradar24.', ja: '搭乗口マップに表示する航空機のリアルタイムの位置・高度・速度は、Flightradar24から受け取っています。', zh: '登机口地图上飞机的实时位置、高度和速度来自 Flightradar24。', ar: 'تأتي المواقع والارتفاعات والسرعات الحية للطائرات على خرائط البوابات من Flightradar24.' },
+    credFr24Line: { en: 'Flight positions: Flightradar24', fr: 'Positions des vols : Flightradar24', es: 'Posiciones de los vuelos: Flightradar24', de: 'Flugpositionen: Flightradar24', it: 'Posizioni dei voli: Flightradar24', pt: 'Posições dos voos: Flightradar24', ja: '航空機の位置：Flightradar24', zh: '航班位置：Flightradar24', ar: 'مواقع الرحلات: Flightradar24' },
     credEarthH: { en: 'Earth from space', fr: 'La Terre vue de l’espace', es: 'La Tierra desde el espacio', de: 'Die Erde aus dem All', it: 'La Terra dallo spazio', pt: 'A Terra vista do espaço', ja: '宇宙から見た地球', zh: '从太空看地球', ar: 'الأرض من الفضاء', $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     credNasa: { en: 'The Earth under the departures and arrivals comes from NASA Earth Observatory’s Blue Marble Next Generation (by day) and Black Marble 2016 (by night), pictures in the public domain. The sunlight, the routes and the names are drawn by us. NASA does not endorse these boards.', fr: 'La Terre sous les départs et les arrivées provient de Blue Marble Next Generation (le jour) et de Black Marble 2016 (la nuit), des mosaïques du NASA Earth Observatory qu’aucun droit d’auteur ne protège. Nous dessinons nous-mêmes la lumière du soleil, les trajets et les noms. La NASA ne cautionne pas ces tableaux.', es: 'La Tierra bajo las salidas y las llegadas procede de Blue Marble Next Generation (de día) y Black Marble 2016 (de noche), imágenes del NASA Earth Observatory que son de dominio público. La luz del sol, las rutas y los nombres los dibujamos nosotros. La NASA no respalda estos paneles.', de: 'Die Erde unter den Abflügen und Ankünften stammt aus Blue Marble Next Generation (bei Tag) und Black Marble 2016 (bei Nacht), gemeinfreien Bildern des NASA Earth Observatory. Das Sonnenlicht, die Flugrouten und die Namen zeichnen wir selbst. Die NASA befürwortet diese Anzeigen nicht.', it: 'La Terra sotto le partenze e gli arrivi viene da Blue Marble Next Generation (di giorno) e Black Marble 2016 (di notte), immagini del NASA Earth Observatory di pubblico dominio. La luce del sole, le rotte e i nomi li disegniamo noi. La NASA non avalla questi tabelloni.', pt: 'A Terra sob as partidas e as chegadas vem do Blue Marble Next Generation (de dia) e do Black Marble 2016 (de noite), imagens do NASA Earth Observatory em domínio público. A luz do sol, as rotas e os nomes são desenhados por nós. A NASA não endossa estes painéis.', ja: '出発・到着の下に映る地球は、NASA Earth ObservatoryのBlue Marble Next Generation（昼）とBlack Marble 2016（夜）の画像で、パブリックドメインです。太陽の光、航路、地名は私たちが描いています。NASAがこの案内表示を推奨しているわけではありません。', zh: '出发和到达航班下方的地球，来自 NASA Earth Observatory 的 Blue Marble Next Generation（白天）和 Black Marble 2016（夜间）图像，属于公有领域。阳光、航线和地名由我们绘制。NASA 并未为这些航班屏背书。', ar: 'الأرض التي تظهر أسفل الرحلات المغادرة والقادمة مأخوذة من صور Blue Marble Next Generation (نهارًا) وBlack Marble 2016 (ليلًا) التابعة لـ NASA Earth Observatory، وهي صور في الملك العام. أما ضوء الشمس والمسارات والأسماء فنرسمها بأنفسنا. ولا تؤيد ناسا هذه اللوحات.', $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     // the credit the two pictures ask for, quoted on credits.html: NASA Earth
@@ -1581,7 +1663,7 @@
     // Space Flight Center for the Black Marble 2016 night lights (NASA SVS)
     credNasaLine: { en: 'Pictures by NASA Earth Observatory; the night lights by NASA’s Goddard Space Flight Center.', fr: 'Vues de la Terre du NASA Earth Observatory ; les lumières de la nuit, du centre Goddard de la NASA.', es: 'Imágenes del NASA Earth Observatory; las luces nocturnas, del Centro Goddard de la NASA.', de: 'Bilder vom NASA Earth Observatory; die Lichter bei Nacht vom Goddard-Zentrum der NASA.', it: 'Immagini del NASA Earth Observatory; le luci notturne, del Centro Goddard della NASA.', pt: 'Imagens do NASA Earth Observatory; as luzes noturnas, do Centro Goddard da NASA.', ja: '画像は NASA Earth Observatory、夜の明かりは NASA ゴダード宇宙飛行センターによるものです。', zh: '图像来自 NASA Earth Observatory，夜间灯光来自 NASA 戈达德太空飞行中心。', ar: 'الصور من NASA Earth Observatory، وأضواء الليل من مركز غودارد لرحلات الفضاء التابع لناسا.', $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     credAerialH: { en: 'Aerial photo', fr: 'Photo aérienne', es: 'Foto aérea', de: 'Luftbild', it: 'Foto aerea', pt: 'Foto aérea', ja: '航空写真', zh: '航拍照片', ar: 'صورة جوية' },
-    credGeonb: { en: 'The aerial photo of Moncton’s airport under its gate maps is GeoNB’s 2021 imagery of New Brunswick, with the aircraft parked that day painted out.', fr: 'La photo aérienne de l’aéroport de Moncton, sous ses cartes de porte, est l’imagerie 2021 du Nouveau‑Brunswick de GeoNB, dont on a effacé les avions stationnés ce jour-là.', es: 'La foto aérea del aeropuerto de Moncton bajo sus mapas de puerta es la imagen de 2021 de Nuevo Brunswick de GeoNB, con los aviones estacionados ese día borrados.', de: 'Das Luftbild des Flughafens Moncton unter den Gate-Karten stammt aus den Aufnahmen von New Brunswick, die GeoNB 2021 gemacht hat; die an jenem Tag abgestellten Flugzeuge wurden wegretuschiert.', it: 'La foto aerea dell’aeroporto di Moncton sotto le mappe dei gate è l’immagine 2021 del Nuovo Brunswick di GeoNB, da cui sono stati cancellati gli aerei parcheggiati quel giorno.', pt: 'A foto aérea do aeroporto de Moncton sob os mapas de portão é a imagem de 2021 de Novo Brunswick feita pelo GeoNB, com os aviões estacionados naquele dia apagados.', ja: 'モンクトン空港の搭乗口マップの下に敷いた航空写真は、GeoNBによる2021年のニューブランズウィック州の画像で、その日に駐機していた航空機を消しています。', zh: '蒙克顿机场登机口地图下方的航拍照片，是 GeoNB 于 2021 年拍摄的新不伦瑞克省影像，已抹去当天停放的飞机。', ar: 'الصورة الجوية لمطار مونكتون تحت خرائط بواباته هي صور GeoNB لنيو برونزويك لعام 2021، بعد محو الطائرات التي كانت متوقفة ذلك اليوم.' },
+    credGeonb: { en: 'The aerial photo of Moncton’s airport under its gate maps is GeoNB’s 2025 imagery of New Brunswick, with the aircraft parked that day painted out. One jet bridge, being rebuilt that day, comes from GeoNB’s 2024 imagery.', fr: 'La photo aérienne de l’aéroport de Moncton, sous ses cartes de porte, est l’imagerie 2025 du Nouveau‑Brunswick de GeoNB, dont on a effacé les avions stationnés ce jour-là. Une passerelle d’embarquement, en reconstruction ce jour-là, vient de l’imagerie 2024 de GeoNB.', es: 'La foto aérea del aeropuerto de Moncton bajo sus mapas de puerta es la imagen de 2025 de Nuevo Brunswick de GeoNB, con los aviones estacionados ese día borrados. Una pasarela de embarque, en reconstrucción ese día, procede de la imagen de 2024 de GeoNB.', de: 'Das Luftbild des Flughafens Moncton unter den Gate-Karten stammt aus den Aufnahmen von New Brunswick, die GeoNB 2025 gemacht hat; die an jenem Tag abgestellten Flugzeuge wurden wegretuschiert. Eine Fluggastbrücke, die an jenem Tag neu gebaut wurde, stammt aus den Aufnahmen von GeoNB aus dem Jahr 2024.', it: 'La foto aerea dell’aeroporto di Moncton sotto le mappe dei gate è l’immagine 2025 del Nuovo Brunswick di GeoNB, da cui sono stati cancellati gli aerei parcheggiati quel giorno. Un pontile d’imbarco, in ricostruzione quel giorno, proviene dall’immagine 2024 di GeoNB.', pt: 'A foto aérea do aeroporto de Moncton sob os mapas de portão é a imagem de 2025 de Novo Brunswick feita pelo GeoNB, com os aviões estacionados naquele dia apagados. Uma ponte de embarque, em reconstrução naquele dia, vem da imagem de 2024 do GeoNB.', ja: 'モンクトン空港の搭乗口マップの下に敷いた航空写真は、GeoNBによる2025年のニューブランズウィック州の画像で、その日に駐機していた航空機を消しています。その日に建て替え中だったボーディングブリッジ1基は、GeoNBによる2024年の画像から補っています。', zh: '蒙克顿机场登机口地图下方的航拍照片，是 GeoNB 于 2025 年拍摄的新不伦瑞克省影像，已抹去当天停放的飞机。当天正在重建的一座登机廊桥，取自 GeoNB 于 2024 年拍摄的影像。', ar: 'الصورة الجوية لمطار مونكتون تحت خرائط بواباته هي صور GeoNB لنيو برونزويك لعام 2025، بعد محو الطائرات التي كانت متوقفة ذلك اليوم. أما جسر الصعود الذي كان قيد إعادة البناء ذلك اليوم، فمأخوذ من صور GeoNB لعام 2024.' },
     credPhotosH: { en: 'Photographs', fr: 'Photographies', es: 'Fotografías', de: 'Fotos', it: 'Fotografie', pt: 'Fotografias', ja: '写真', zh: '照片', ar: 'الصور' },
     credOpenverse: { en: 'When a gate screen shows a photograph of a city from Openverse under a CC BY licence, the photographer is named on the screen, beside the photograph.', fr: 'Quand un écran de porte affiche une photo de ville tirée d’Openverse sous licence CC BY, le nom du photographe figure à l’écran, à côté de la photo.', es: 'Cuando una pantalla de puerta muestra una fotografía de una ciudad de Openverse con licencia CC BY, el nombre del fotógrafo aparece en la pantalla, junto a la foto.', de: 'Zeigt ein Gate-Bildschirm ein Stadtfoto von Openverse unter der Lizenz CC BY (Namensnennung), wird der Name des Fotografen auf dem Bildschirm neben dem Foto genannt.', it: 'Quando uno schermo del gate mostra la fotografia di una città presa da Openverse con licenza CC BY (Attribuzione), il nome del fotografo compare sullo schermo, accanto alla foto.', pt: 'Quando uma tela de portão mostra uma fotografia de uma cidade vinda do Openverse sob licença CC BY (Atribuição), o nome do fotógrafo aparece na tela, ao lado da foto.', ja: '搭乗口画面に、クリエイティブ・コモンズ 表示ライセンスのもとでOpenverseから取得した都市の写真を表示するときは、写真の横に撮影者の名前を表示します。', zh: '当登机口屏显示来自 Openverse、以知识共享署名许可协议授权的城市照片时，会在屏幕上照片旁注明摄影师。', ar: 'عندما تعرض شاشة بوابة صورة لمدينة من Openverse بترخيص المشاع الإبداعي نَسب المصنَّف، يُذكر اسم المصوّر على الشاشة بجانب الصورة.' },
     // v24112 — the curated city pictures (fids-core.js _WX_CITY_CREDIT): who
@@ -1629,7 +1711,60 @@
     silenceOneMin: { en: 'One minute of silence', fr: 'Une minute de silence', es: 'Un minuto de silencio', de: 'Eine Schweigeminute', it: 'Un minuto di silenzio', pt: 'Um minuto de silêncio', ja: '1分間の黙祷', zh: '默哀一分钟', ar: 'دقيقة صمت',
       $src: { en: 'careful', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     veteransDay: { en: 'Veterans Day', fr: 'Jour des anciens combattants', es: 'Día de los Veteranos', de: 'Veteranentag', it: 'Giornata dei veterani', pt: 'Dia dos Veteranos', ja: '退役軍人の日', zh: '退伍军人节', ar: 'يوم المحاربين القدامى',
-      $src: { en: 'gov:US', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } }
+      $src: { en: 'gov:US', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    // ── THE VISITOR BAR (v24200) ────────────────────────────────────────
+    // The menu bar of a board as a visitor (nobody signed in) meets it: the
+    // screen type and the gate or belt (Display), the search box, Find a
+    // Flight (Search) and the Show only filters (Board). Every word in the
+    // lead language of the board's pair, French first at a Québec airport, as
+    // the board's fixed labels pick it (fids-core.js fidsBarLang; the bar is
+    // built by menubar.js, menu.js and menu.html). Words the boards already
+    // hold keep their entries: greetBags, gateWord, appBelt, terminal,
+    // appDepShort, appArrShort, appFindFlight and noResultsFor.
+    barDisplay: { en: 'Display', fr: 'Affichage', es: 'Pantalla', de: 'Anzeige', it: 'Visualizzazione', pt: 'Exibição', ja: '表示', zh: '显示', ar: 'العرض' },
+    barScreenType: { en: 'Screen type', fr: 'Type d’écran', es: 'Tipo de pantalla', de: 'Bildschirmart', it: 'Tipo di schermo', pt: 'Tipo de tela', ja: '画面の種類', zh: '屏幕类型', ar: 'نوع الشاشة' },
+    barBoard: { en: 'Board', fr: 'Tableau', es: 'Panel', de: 'Anzeigetafel', it: 'Tabellone', pt: 'Painel', ja: '案内表示', zh: '航班屏', ar: 'اللوحة' },
+    barSearch: { en: 'Search', fr: 'Recherche', es: 'Búsqueda', de: 'Suche', it: 'Ricerca', pt: 'Busca', ja: '検索', zh: '搜索', ar: 'البحث' },
+    barMainBoard: { en: 'Main board', fr: 'Tableau principal', es: 'Panel principal', de: 'Hauptanzeige', it: 'Tabellone principale', pt: 'Painel principal', ja: 'メインの案内表示', zh: '主航班屏', ar: 'اللوحة الرئيسية' },
+    barGateScreen: { en: 'Gate screen', fr: 'Écran de porte', es: 'Pantalla de puerta', de: 'Gate-Anzeige', it: 'Schermo del gate', pt: 'Tela de portão', ja: 'ゲート画面', zh: '登机口屏幕', ar: 'شاشة البوابة' },
+    barSearchHint: { en: 'Flight · City · Airline', fr: 'Vol · Ville · Compagnie', es: 'Vuelo · Ciudad · Aerolínea', de: 'Flug · Stadt · Fluggesellschaft', it: 'Volo · Città · Compagnia', pt: 'Voo · Cidade · Companhia', ja: '便名 · 都市 · 航空会社', zh: '航班 · 城市 · 航空公司', ar: 'رحلة · مدينة · شركة طيران' },
+    barShowOnly: { en: 'Show only', fr: 'Afficher seulement', es: 'Mostrar solo', de: 'Nur anzeigen', it: 'Mostra solo', pt: 'Mostrar apenas', ja: '表示を絞り込む', zh: '仅显示', ar: 'عرض فقط' },
+    barAnyTerminal: { en: 'Any terminal', fr: 'Tous les terminaux', es: 'Todas las terminales', de: 'Beliebiges Terminal', it: 'Tutti i terminal', pt: 'Todos os terminais', ja: 'すべてのターミナル', zh: '所有航站楼', ar: 'جميع المباني' },
+    barAnyAirline: { en: 'Any airline', fr: 'Toutes les compagnies', es: 'Todas las aerolíneas', de: 'Alle Fluggesellschaften', it: 'Tutte le compagnie', pt: 'Todas as companhias', ja: 'すべての航空会社', zh: '所有航空公司', ar: 'جميع شركات الطيران' },
+    barAllFlights: { en: 'All flights', fr: 'Tous les vols', es: 'Todos los vuelos', de: 'Alle Flüge', it: 'Tutti i voli', pt: 'Todos os voos', ja: 'すべての便', zh: '所有航班', ar: 'جميع الرحلات' },
+    barDomOnly: { en: 'Domestic only', fr: 'Vols intérieurs seulement', es: 'Solo vuelos nacionales', de: 'Nur Inlandsflüge', it: 'Solo voli nazionali', pt: 'Somente voos domésticos', ja: '国内線のみ', zh: '仅国内航班', ar: 'الرحلات الداخلية فقط' },
+    barTransOnly: { en: 'Transborder only', fr: 'Vols transfrontaliers seulement', es: 'Solo vuelos transfronterizos', de: 'Nur Flüge Kanada–USA', it: 'Solo voli transfrontalieri', pt: 'Somente voos transfronteiriços', ja: '米加間の便のみ', zh: '仅美加跨境航班', ar: 'الرحلات عبر الحدود فقط' },
+    barIntlOnly: { en: 'International only', fr: 'Vols internationaux seulement', es: 'Solo vuelos internacionales', de: 'Nur Auslandsflüge', it: 'Solo voli internazionali', pt: 'Somente voos internacionais', ja: '国際線のみ', zh: '仅国际航班', ar: 'الرحلات الدولية فقط' },
+    barDomTrans: { en: 'Domestic and transborder', fr: 'Vols intérieurs et transfrontaliers', es: 'Vuelos nacionales y transfronterizos', de: 'Inlandsflüge und Kanada–USA', it: 'Voli nazionali e transfrontalieri', pt: 'Voos domésticos e transfronteiriços', ja: '国内線・米加間の便', zh: '国内及美加跨境航班', ar: 'الرحلات الداخلية وعبر الحدود' },
+    barClearFilters: { en: 'Clear filters', fr: 'Effacer les filtres', es: 'Quitar los filtros', de: 'Auswahl zurücksetzen', it: 'Rimuovi i filtri', pt: 'Limpar filtros', ja: '絞り込みを解除', zh: '清除筛选', ar: 'إلغاء التصفية' },
+    barSignIn: { en: 'Sign in', fr: 'Se connecter', es: 'Iniciar sesión', de: 'Anmelden', it: 'Accedi', pt: 'Entrar', ja: 'サインイン', zh: '登录', ar: 'تسجيل الدخول' },
+    barFindFlight: { en: 'Find a flight', fr: 'Trouver un vol', es: 'Buscar un vuelo', de: 'Flug finden', it: 'Trova un volo', pt: 'Encontrar um voo', ja: '便を探す', zh: '查找航班', ar: 'ابحث عن رحلة' },
+    barFindHelp: { en: 'Searches today’s departures and arrivals. Click a result to open its gate or belt.', fr: 'Cherche parmi les départs et les arrivées du jour. Cliquez sur un résultat pour ouvrir sa porte ou son carrousel.', es: 'Busca entre las salidas y llegadas de hoy. Haz clic en un resultado para abrir su puerta o su banda.', de: 'Durchsucht die heutigen Abflüge und Ankünfte. Ein Klick auf ein Ergebnis öffnet sein Gate oder Band.', it: 'Cerca tra le partenze e gli arrivi di oggi. Fai clic su un risultato per aprire il suo gate o nastro.', pt: 'Pesquisa as partidas e chegadas de hoje. Clique em um resultado para abrir o portão ou a esteira.', ja: '本日の出発便と到着便を検索します。結果をクリックすると、その便のゲートまたはターンテーブルの画面が開きます。', zh: '搜索今天的出发和到达航班。点击结果即可打开其登机口或行李转盘。', ar: 'يبحث في رحلات المغادرة والوصول لهذا اليوم. انقر على نتيجة لفتح بوابتها أو سير أمتعتها.' },
+    barFindEmpty: { en: 'Start typing to find a flight.', fr: 'Commencez à taper pour trouver un vol.', es: 'Empieza a escribir para buscar un vuelo.', de: 'Zum Suchen einfach lostippen.', it: 'Inizia a digitare per trovare un volo.', pt: 'Comece a digitar para encontrar um voo.', ja: '入力を始めると便を検索します。', zh: '开始输入即可查找航班。', ar: 'ابدأ الكتابة للعثور على رحلة.' },
+    barNoGateYet: { en: 'No gate yet', fr: 'Porte à venir', es: 'Puerta por asignar', de: 'Gate folgt', it: 'Gate da assegnare', pt: 'Portão a definir', ja: 'ゲート未定', zh: '登机口待定', ar: 'لم تُحدَّد البوابة بعد' },
+    barNoBeltYet: { en: 'No belt yet', fr: 'Carrousel à venir', es: 'Banda por asignar', de: 'Band folgt', it: 'Nastro da assegnare', pt: 'Esteira a definir', ja: 'ターンテーブル未定', zh: '转盘待定', ar: 'لم يُحدَّد السير بعد' },
+    barNoGateToast: { en: 'Flight {FLIGHT} to {CITY} has no gate yet.', fr: 'Le vol {FLIGHT} à destination de {CITY} n’a pas encore de porte.', es: 'El vuelo {FLIGHT} a {CITY} aún no tiene puerta.', de: 'Flug {FLIGHT} nach {CITY} hat noch kein Gate.', it: 'Il volo {FLIGHT} per {CITY} non ha ancora un gate.', pt: 'O voo {FLIGHT} para {CITY} ainda não tem portão.', ja: '{CITY}行き{FLIGHT}便のゲートはまだ決まっていません。', zh: '飞往{CITY}的{FLIGHT}航班尚未分配登机口。', ar: 'لم تُحدَّد بعد بوابة الرحلة {FLIGHT} المتجهة إلى {CITY}.' },
+    barNoBeltToast: { en: 'Flight {FLIGHT} from {CITY} has no belt yet.', fr: 'Le vol {FLIGHT} en provenance de {CITY} n’a pas encore de carrousel.', es: 'El vuelo {FLIGHT} procedente de {CITY} aún no tiene banda.', de: 'Flug {FLIGHT} aus {CITY} hat noch kein Band.', it: 'Il volo {FLIGHT} da {CITY} non ha ancora un nastro.', pt: 'O voo {FLIGHT} de {CITY} ainda não tem esteira.', ja: '{CITY}発{FLIGHT}便のターンテーブルはまだ決まっていません。', zh: '来自{CITY}的{FLIGHT}航班尚未分配行李转盘。', ar: 'لم يُحدَّد بعد سير أمتعة الرحلة {FLIGHT} القادمة من {CITY}.' },
+    // The air traffic screen (traffic.html, js/traffic.js): its title, the
+    // state of each plane in its list, the words for a plane that is not an
+    // airline flight, and its two notes.
+    trafficTitle: { en: 'Air traffic', fr: 'Trafic aérien', es: 'Tráfico aéreo', de: 'Flugverkehr', it: 'Traffico aereo', pt: 'Tráfego aéreo', ja: '航空交通', zh: '空中交通', ar: 'الحركة الجوية' },
+    trafficArriving: { en: 'Arriving', fr: 'En approche', es: 'En aproximación', de: 'Im Anflug', it: 'In avvicinamento', pt: 'Em aproximação', ja: '進入中', zh: '进近中', ar: 'اقتراب' },
+    trafficLanding: { en: 'Landing', fr: 'Atterrissage', es: 'Aterrizando', de: 'Landung', it: 'In atterraggio', pt: 'Pousando', ja: '着陸中', zh: '降落中', ar: 'هبوط' },
+    trafficTakingOff: { en: 'Taking off', fr: 'Décollage', es: 'Despegando', de: 'Startet', it: 'In decollo', pt: 'Decolando', ja: '離陸中', zh: '起飞中', ar: 'إقلاع' },
+    trafficDeparting: { en: 'Departing', fr: 'Départ', es: 'Saliendo', de: 'Abflug', it: 'In partenza', pt: 'Partindo', ja: '出発中', zh: '离场中', ar: 'مغادرة' },
+    trafficNearby: { en: 'Nearby', fr: 'À proximité', es: 'Cerca', de: 'In der Nähe', it: 'Nelle vicinanze', pt: 'Nas proximidades', ja: '付近を飛行中', zh: '在附近', ar: 'في الجوار' },
+    trafficSmallPlane: { en: 'Small plane', fr: 'Petit avion', es: 'Avioneta', de: 'Kleinflugzeug', it: 'Aereo leggero', pt: 'Avião de pequeno porte', ja: '小型機', zh: '小型飞机', ar: 'طائرة صغيرة' },
+    trafficPlane: { en: 'Plane', fr: 'Avion', es: 'Avión', de: 'Flugzeug', it: 'Aereo', pt: 'Avião', ja: '飛行機', zh: '飞机', ar: 'طائرة' },
+    trafficEmpty: { en: 'No aircraft near the airport right now', fr: 'Aucun avion près de l’aéroport en ce moment', es: 'Ningún avión cerca del aeropuerto en este momento', de: 'Derzeit kein Flugzeug in Flughafennähe', it: 'Nessun aereo vicino all’aeroporto in questo momento', pt: 'Nenhuma aeronave perto do aeroporto agora', ja: '現在、空港付近に航空機はありません', zh: '目前机场附近没有飞机', ar: 'لا توجد طائرات قرب المطار الآن' },
+    trafficNoData: { en: 'Live positions are not available right now', fr: 'Les positions en direct ne sont pas disponibles pour le moment', es: 'Las posiciones en tiempo real no están disponibles en este momento', de: 'Live-Positionen sind derzeit nicht verfügbar', it: 'Le posizioni in tempo reale non sono disponibili al momento', pt: 'As posições em tempo real não estão disponíveis no momento', ja: '現在、リアルタイムの位置情報はご利用いただけません', zh: '目前无法提供实时位置', ar: 'المواقع المباشرة غير متاحة حاليًا' },
+    // the camera buttons of the air traffic screen: Follow (the camera picks
+    // its shot, or follows the plane tapped in the list), Wide view (every
+    // plane in sight), and the names of the + and - buttons
+    trafficCamFollow: { en: 'Follow', fr: 'Suivre', es: 'Seguir', de: 'Folgen', it: 'Segui', pt: 'Acompanhar', ja: '追跡', zh: '跟随', ar: 'متابعة' },
+    trafficCamWide: { en: 'Wide view', fr: 'Vue d’ensemble', es: 'Vista amplia', de: 'Übersicht', it: 'Vista ampia', pt: 'Visão ampla', ja: '広域表示', zh: '全景', ar: 'عرض واسع' },
+    trafficZoomIn: { en: 'Zoom in', fr: 'Zoom avant', es: 'Acercar', de: 'Vergrößern', it: 'Ingrandisci', pt: 'Aproximar', ja: '拡大', zh: '放大', ar: 'تكبير' },
+    trafficZoomOut: { en: 'Zoom out', fr: 'Zoom arrière', es: 'Alejar', de: 'Verkleinern', it: 'Riduci', pt: 'Afastar', ja: '縮小', zh: '缩小', ar: 'تصغير' }
   };
 
   // Lists: per language, equal length. Tickers.
@@ -2229,15 +2364,17 @@
     return out;
   }
 
-  // The board's ordered languages. Precedence, unchanged:
+  // The board's ordered languages. Precedence:
   //   1. ?langs= / ?lang= in the URL
-  //   2. the saved per-airport choice, localStorage fids_langs_<IATA>
+  //   2. v24231 — a paired TV's own languages, set on its line in the
+  //      Screens list (fidsScreenChoices in host-airport.js; o.screen)
+  //   3. the saved per-airport choice, localStorage fids_langs_<IATA>
   //      (toggleLang is its only writer)
-  //   3. the configured `langs`
-  //   4. the per-airport default
+  //   4. the configured `langs`
+  //   5. the per-airport default
   // then the Québec rule. A phone (o.phone) shows one language:
   // fids_mobile_lang, else the browser's own language, else English.
-  //   o = { iata, search, saved, configured, phone, phoneSaved, navigatorLang }
+  //   o = { iata, search, screen, saved, configured, phone, phoneSaved, navigatorLang }
   // Returns { langs, source }.
   function resolveLangs(o) {
     o = o || {};
@@ -2256,6 +2393,7 @@
       var raw = q ? (q.get('langs') || q.get('lang') || '') : '';
       if (raw) { var u = parseList(raw); if (u.length) { list = u; source = 'url'; } }
     } catch (e) {}
+    if (!list && o.screen) { var t = parseList(o.screen, 2); if (t.length) { list = t; source = 'screen'; } }
     if (!list && o.saved) { var s = parseList(o.saved); if (s.length) { list = s; source = 'saved'; } }
     if (!list && Array.isArray(o.configured) && o.configured.length) {
       var c = cleanList(o.configured); if (c.length) { list = c; source = 'config'; }
@@ -2302,7 +2440,8 @@
   function bootLangs() {
     var L = boardLangs();
     if (L) return cleanList(L);
-    var iata = '', search = '', saved = null, phone = false, phoneSaved = null;
+    var iata = '', search = '', saved = null, phone = false, phoneSaved = null, screen = '';
+    try { screen = (window.fidsScreenChoices && window.fidsScreenChoices.langs()) || ''; } catch (e0) {}
     try {
       search = String(location.search || '');
       var q = new URLSearchParams(search);
@@ -2315,7 +2454,7 @@
         try { if (localStorage.getItem('fids_lang_recovery_v27_done')) phoneSaved = localStorage.getItem('fids_mobile_lang'); } catch (e3) {}
       }
     } catch (e) {}
-    return resolveLangs({ iata: iata, search: search, saved: saved, phone: phone, phoneSaved: phoneSaved }).langs;
+    return resolveLangs({ iata: iata, search: search, screen: screen, saved: saved, phone: phone, phoneSaved: phoneSaved }).langs;
   }
   // A loader status line: the board's first language, in capitals, trailing
   // ellipsis ('CHARGEMENT…'); `bare` leaves the ellipsis off ('PORTE 4').
@@ -2333,6 +2472,10 @@
   // the store — the board's pair, or with data-i18n-one its first language;
   // data-i18n-upper sets capitals. Run at boot and again whenever the
   // languages change (toggleLang).
+  // v24200 — data-i18n-attr="placeholder" (or title, aria-label, alt) puts
+  // the words in that attribute instead, as plain text: a field's hint is
+  // read by a passenger like any label (the search box of the menu bar).
+  var STATIC_ATTRS = { placeholder: 1, title: 1, 'aria-label': 1, alt: 1 };
   function applyStatic(root) {
     try {
       var doc = root || (typeof document !== 'undefined' ? document : null);
@@ -2342,7 +2485,14 @@
       for (var i = 0; i < els.length; i++) {
         var el = els[i], key = el.getAttribute('data-i18n');
         var upper = el.hasAttribute('data-i18n-upper');
-        if (el.hasAttribute('data-i18n-one')) {
+        var attr = el.getAttribute('data-i18n-attr');
+        if (attr) {
+          if (!STATIC_ATTRS[attr]) continue;
+          var one = el.hasAttribute('data-i18n-one'), l1 = L[0] || 'en';
+          var a = one ? bs(key, l1) : pair(key, { langs: L, upper: upper, plain: true });
+          el.setAttribute(attr, one && upper ? a.toLocaleUpperCase(META[l1].intl) : a);
+          if (one) setLang(el, l1);
+        } else if (el.hasAttribute('data-i18n-one')) {
           var l = L[0] || 'en', w = bs(key, l);
           el.textContent = upper ? w.toLocaleUpperCase(META[l].intl) : w;
           setLang(el, l);

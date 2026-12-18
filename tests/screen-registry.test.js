@@ -47,14 +47,19 @@ test('a screen reads its own assignment, and writes nothing', () => {
     'wall-mounted TV is not something to leave lying around');
 });
 
-test('every admin verb checks the role, not just the token', () => {
+test('every verb checks the role and the airport, not just the token', () => {
   // The gate only proves a token is valid; any signed-in viewer clears it.
+  // v24227: an Admin, or a Manager of the airport the screen has (and, for a
+  // change, the airport it is given); tests/who-can-do-what.test.js calls
+  // each as every kind of person.
   for (const fn of ['handleListScreens', 'handlePutScreen', 'handleDeleteScreen']) {
     const at = WORKER.indexOf('async function ' + fn);
     assert.ok(at > 0, `${fn} must exist`);
     const head = WORKER.slice(at, at + 400);
-    assert.match(head, /if \(!isAdmin\(payload\)\) return jsonResponse\(\{ error: "Admin access required" \}, 403/,
-      `${fn} must refuse a non-admin itself`);
+    assert.match(head, /if \(!isAdmin\(payload\) && !\(payload && payload\.role === "operator"[^)]*\)\) return (jsonResponse\(\{ error: "[^"]+" \}, 403|airportRefused\(origin\))/,
+      `${fn} must refuse a User itself`);
+    const body = WORKER.slice(at, WORKER.indexOf('__name(' + fn, at));
+    assert.match(body, /canChangeAirport\(payload, /, `${fn} must check the airport`);
   }
 });
 
@@ -248,7 +253,9 @@ test('it compares against the URL it is on, not remembered state', () => {
   assert.match(body, /window\.location\.pathname/, 'the current page is the comparison');
   assert.match(body, /p\.get\('ap'\)/);
   assert.match(body, /p\.get\('gate'\)/, 'the gate counts too — a re-gated screen must move');
-  assert.match(body, /if \(sameBoard && sameAp && sameGate\) return '';/,
+  // v24231 — and the belt of a baggage screen, set on its line in the list
+  assert.match(body, /p\.get\('belt'\)/, 'a baggage screen given another belt must move');
+  assert.match(body, /if \(sameBoard && sameAp && sameGate && sameBelt\) return '';/,
     'no drift, no navigation — otherwise every poll reloads the board');
 });
 

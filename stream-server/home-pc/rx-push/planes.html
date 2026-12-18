@@ -1,0 +1,1080 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark">
+<title>Planes over Moncton</title>
+<!-- Everything comes from this site: Leaflet through /mapcdn/, the map through
+     /tiles/osm/, the font from /fonts/, the planes from /now.json. -->
+<link rel="stylesheet" href="/mapcdn/leaflet.css?v=1.9.4">
+<style>
+@font-face { font-family: 'Bricolage Grotesque'; font-weight: 200 800; font-style: normal; font-display: swap; src: url('/fonts/bricolage/BricolageGrotesque-latin.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Bricolage Grotesque'; font-weight: 200 800; font-style: normal; font-display: swap; src: url('/fonts/bricolage/BricolageGrotesque-latin-ext.woff2') format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+:root {
+  --ground: #0a0f15;
+  --panel: #0e151d;
+  --raise: #15202b;
+  --ink: #e4ebf2;
+  --muted: #8a99ab;
+  --faint: #5c6a7b;
+  --line: #1c2733;
+  --select: #7fd3ff;
+  --live: #46d39a;
+  --warn: #f0b44c;
+  --bad: #ff7a66;
+  --display: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); font-family: var(--display); }
+.app { display: grid; grid-template-columns: minmax(0, 1fr) 340px; height: 100%; }
+.mapwrap { position: relative; min-height: 0; }
+#map { position: absolute; inset: 0; background: var(--ground); }
+
+aside { background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+header { padding: 18px 20px 14px; border-bottom: 1px solid var(--line); display: grid; gap: 12px; }
+h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.015em; text-wrap: balance; }
+.status { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--muted); line-height: 1.35; }
+.dot { width: 9px; height: 9px; margin-top: 4px; border-radius: 50%; background: var(--faint); flex: none; }
+.status.live .dot { background: var(--live); animation: pulse 2.4s ease-out infinite; }
+.status.wait .dot { background: var(--warn); }
+.status.bad .dot { background: var(--bad); }
+.status.bad, .status.wait { color: var(--ink); }
+#age { color: var(--muted); white-space: nowrap; }
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 rgba(70, 211, 154, 0.55); }
+  70% { box-shadow: 0 0 0 9px rgba(70, 211, 154, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(70, 211, 154, 0); }
+}
+/* Four numbers, two by two: "Highest" can read "17,975 ft", too wide for a
+   quarter of the panel. Four across only where the panel is wide (below). */
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.stat { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; line-height: 1.3; }
+.stat b { display: block; font: 600 20px/1.2 var(--mono); color: var(--ink); letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn { font: 600 12.5px var(--display); color: var(--ink); background: var(--raise); border: 1px solid var(--line); border-radius: 7px; padding: 6px 11px; cursor: pointer; }
+.btn:hover { border-color: var(--faint); }
+.btn[aria-pressed="true"] { color: var(--select); border-color: var(--select); }
+.btn:focus-visible, #list li:focus-visible { outline: 2px solid var(--select); outline-offset: -2px; }
+.note { margin: -4px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+
+#list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+#list li { padding: 11px 20px 12px; border-bottom: 1px solid var(--line); cursor: pointer; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 3px 10px; align-items: baseline; }
+#list li:hover { background: rgba(127, 211, 255, 0.05); }
+#list li.sel { background: rgba(127, 211, 255, 0.1); box-shadow: inset 3px 0 0 var(--select); }
+/* A plane squawking 7500, 7600 or 7700: a red edge and a red badge, at the top. */
+#list li.alert { background: rgba(255, 122, 102, 0.08); box-shadow: inset 3px 0 0 var(--bad); }
+#list li.alert.sel { background: rgba(127, 211, 255, 0.1); }
+.sw { width: 10px; height: 10px; border-radius: 3px; align-self: center; }
+.name { font: 600 15px/1.3 var(--mono); letter-spacing: 0.01em; overflow-wrap: anywhere; }
+.alt { font: 500 14px/1.3 var(--mono); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Where an airline flight comes from and where it is going, under its name. */
+.route { grid-column: 2 / 4; font-size: 13px; font-weight: 500; color: var(--ink); line-height: 1.35; overflow-wrap: anywhere; }
+.route:empty { display: none; }
+.rtag { margin-left: 7px; font: 500 10.5px/1 var(--display); padding: 2px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; vertical-align: 1px; }
+.what { grid-column: 2 / 4; font-size: 13px; color: var(--ink); opacity: 0.88; line-height: 1.35; }
+.what.pending { color: var(--muted); opacity: 1; font-style: italic; }
+.meta { grid-column: 2 / 4; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font: 400 12px/1.4 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.chip { font: 500 11px/1 var(--display); padding: 3px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.chip.alert { border-color: var(--bad); color: var(--bad); }
+.badge { font: 700 11.5px/1 var(--display); padding: 4px 8px; border-radius: 999px; background: var(--bad); color: var(--ground); white-space: nowrap; }
+.empty { padding: 26px 20px; color: var(--muted); font-size: 14px; line-height: 1.55; max-width: 34ch; }
+.empty strong { color: var(--ink); font-weight: 600; display: block; margin-bottom: 4px; }
+.nopos { margin: 0; padding: 10px 20px; border-top: 1px solid var(--line); font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+/* The private view only: the planes heard without a position. */
+.unplaced { flex: none; max-height: 45%; overflow-y: auto; border-top: 1px solid var(--line); }
+.unplaced h2 { margin: 0; padding: 12px 20px 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--warn); }
+.unplaced .sub { margin: 0; padding: 0 20px 8px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+#uList { list-style: none; margin: 0; padding: 0; }
+#uList li { padding: 9px 20px 10px; border-top: 1px solid var(--line); cursor: pointer; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 3px 10px; align-items: baseline; }
+#uList li:hover { background: rgba(240, 180, 76, 0.06); }
+#uList li.sel { background: rgba(240, 180, 76, 0.12); box-shadow: inset 3px 0 0 var(--warn); }
+#uList li.alert { box-shadow: inset 3px 0 0 var(--bad); }
+#uList li:focus-visible { outline: 2px solid var(--select); outline-offset: -2px; }
+.sw.ring { background: none; border: 1.5px dashed var(--warn); border-radius: 50%; }
+.leaflet-tooltip.tag.guess { border-color: var(--warn); max-width: 220px; white-space: normal; }
+footer { padding: 10px 20px 12px; border-top: 1px solid var(--line); font-size: 11.5px; line-height: 1.45; color: var(--faint); }
+footer p { margin: 0 0 4px; }
+footer a { color: var(--muted); }
+/* The explanation folds away, so on a laptop-high window the list keeps its rows. */
+footer details { margin: 0 0 4px; }
+footer summary { width: max-content; max-width: 100%; cursor: pointer; color: var(--muted); font-weight: 600; }
+footer summary:focus-visible { outline: 2px solid var(--select); outline-offset: 2px; border-radius: 3px; }
+footer details p { margin: 4px 0 0; }
+
+.legend { position: absolute; left: 12px; bottom: 26px; z-index: 500; background: rgba(14, 21, 29, 0.88); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px 7px; font-size: 11px; color: var(--muted); }
+.legend .title { text-transform: uppercase; letter-spacing: 0.07em; font-size: 10px; margin-bottom: 6px; }
+.legend .scale { display: grid; grid-template-columns: repeat(6, 40px); }
+.legend .scale span { height: 6px; }
+.legend .scale span:first-child { border-radius: 3px 0 0 3px; } .legend .scale span:last-child { border-radius: 0 3px 3px 0; }
+.legend .ticks { display: grid; grid-template-columns: repeat(6, 40px); font: 400 10.5px/1 var(--mono); margin-top: 4px; }
+
+.plane { background: none; border: none; }
+.plane svg { width: 100%; height: 100%; display: block; transition: transform 0.9s linear; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.7)); }
+.plane path { stroke: rgba(0, 0, 0, 0.6); stroke-width: 0.7; stroke-linejoin: round; }
+.plane.stale svg { opacity: 0.4; }
+.plane.sel svg { filter: drop-shadow(0 0 3px var(--select)) drop-shadow(0 0 7px var(--select)); }
+/* An emergency squawk: a red ring around the plane, and a red glow. */
+.plane.alert::after { content: ''; position: absolute; inset: -6px; border: 2px solid var(--bad); border-radius: 50%; pointer-events: none; animation: ring 1.6s ease-in-out infinite alternate; }
+.plane.alert svg { filter: drop-shadow(0 0 2px var(--bad)) drop-shadow(0 0 6px var(--bad)); }
+.plane.alert.sel svg { filter: drop-shadow(0 0 3px var(--select)) drop-shadow(0 0 7px var(--bad)); }
+@keyframes ring { from { opacity: 1; } to { opacity: 0.4; } }
+.leaflet-tooltip.tag { background: rgba(14, 21, 29, 0.9); color: var(--ink); border: 1px solid var(--line); box-shadow: none; font: 600 12px/1.3 var(--mono); padding: 3px 7px 4px; border-radius: 6px; }
+.leaflet-tooltip.tag span { display: block; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.leaflet-tooltip.tag em { display: block; margin-top: 3px; padding: 1px 6px 2px; border-radius: 4px; background: var(--bad); color: var(--ground); font: 700 11px/1.3 var(--display); }
+.leaflet-tooltip.tag::before, .leaflet-tooltip.apt::before { display: none; }
+/* the short line on every plane: its flight and its height, no box */
+.leaflet-tooltip.tag.mini { background: none; border: none; padding: 0 2px; font: 600 11px/1.2 var(--mono); color: #e6edf3; text-shadow: 0 0 2px #000, 0 0 4px #000, 0 0 6px #000; white-space: nowrap; }
+.leaflet-tooltip.tag.mini b { font-weight: 700; }
+.day .leaflet-tooltip.tag.mini { color: #142131; text-shadow: 0 0 2px #fff, 0 0 4px #fff, 0 0 6px #fff; }
+.leaflet-tooltip.apt.city { color: #c9d4df; letter-spacing: 0.02em; }
+.leaflet-tooltip.apt { background: none; border: none; box-shadow: none; color: #9fb0c2; font: 600 11px var(--mono); letter-spacing: 0.06em; padding: 0 2px; text-shadow: 0 0 3px #000, 0 0 6px #000; }
+.leaflet-container { font-family: var(--display); background: var(--ground); }
+.leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.82) contrast(0.92) saturate(0.55); }
+/* From sunrise to sunset at Moncton: the street map in its own light colours,
+   a little quieter, so the planes in their colours still stand out. */
+.day #map, .day .leaflet-container { background: #e9e6df; }
+.day .leaflet-tile-pane { filter: saturate(0.6) contrast(0.95); }
+.day .plane:not(.sel):not(.alert) svg { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.35)); }
+.day .leaflet-tooltip.apt { color: #34465a; text-shadow: 0 0 3px #fff, 0 0 6px #fff; }
+.day .leaflet-tooltip.apt.city { color: #1d2b3a; }
+.leaflet-bar a, .leaflet-bar a:hover { background: var(--raise); color: var(--ink); border-bottom-color: var(--line); }
+.leaflet-bar { border: 1px solid var(--line) !important; box-shadow: none !important; }
+.leaflet-control-attribution { background: rgba(10, 15, 21, 0.75) !important; color: var(--faint) !important; }
+.leaflet-control-attribution a { color: var(--muted) !important; }
+
+@media (max-width: 760px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: 56vh minmax(0, 1fr); height: auto; min-height: 100%; }
+  .mapwrap { height: 56vh; }
+  aside { border-left: none; border-top: 1px solid var(--line); }
+  header { padding: 14px 16px 12px; }
+  #list li { padding: 10px 16px 11px; }
+  .empty, .nopos, footer { padding-left: 16px; padding-right: 16px; }
+  /* the page scrolls here: the private list grows with its rows, as the list does */
+  .unplaced { max-height: none; overflow: visible; }
+  .unplaced h2, .unplaced .sub, #uList li { padding-left: 16px; padding-right: 16px; }
+  .legend { bottom: 22px; left: 8px; }
+  .legend .scale, .legend .ticks { grid-template-columns: repeat(6, 32px); }
+}
+/* A panel this wide (a tablet, a phone on its side) has room for all four in a row. */
+@media (min-width: 500px) and (max-width: 760px) {
+  .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .status.live .dot { animation: none; }
+  .plane svg { transition: none; }
+  .plane.alert::after { animation: none; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="mapwrap">
+    <div id="map" role="region" aria-label="Map of the planes heard right now"></div>
+    <div class="legend" aria-hidden="true">
+      <div class="title">Altitude, feet</div>
+      <div class="scale" id="scale"></div>
+      <div class="ticks"><span>0</span><span>10k</span><span>20k</span><span>30k</span><span>40k</span><span>?</span></div>
+    </div>
+  </div>
+  <aside>
+    <header>
+      <h1>Planes over Moncton</h1>
+      <div class="status wait" id="status"><span class="dot"></span><span><span id="statusText" role="status">Connecting…</span> <span id="age"></span></span></div>
+      <div class="stats">
+        <div class="stat">Now<b id="sNow">0</b></div>
+        <div class="stat">Heard, 24 h<b id="sHeard">–</b></div>
+        <div class="stat">Highest<b id="sHigh">–</b></div>
+        <div class="stat">Signals/min<b id="sRate">–</b></div>
+      </div>
+      <div class="actions">
+        <button class="btn" id="fit" type="button">Show all on the map</button>
+        <button class="btn" id="near" type="button" aria-pressed="false" title="Rough distances from where you are. Your location stays on this device.">Near me</button>
+      </div>
+      <p class="note" id="nearNote" role="status" hidden></p>
+    </header>
+    <ul id="list" aria-label="Planes heard right now"></ul>
+    <div class="empty" id="empty"><strong>No planes right now.</strong>A plane shows up here as soon as its position is heard.</div>
+    <p class="nopos" id="nopos" hidden></p>
+    <section class="unplaced" id="unplaced" aria-labelledby="uTitle" hidden>
+      <h2 id="uTitle">Heard, position not known</h2>
+      <p class="sub" id="uSub"></p>
+      <ul id="uList" aria-label="Planes heard without a position"></ul>
+    </section>
+    <footer>
+      <details>
+        <summary>About this map</summary>
+        <p>Positions heard directly by one ADS-B receiver, from the planes themselves: no MLAT, no network feeds. A position is shown for up to 30 seconds after it was heard, and the line behind a plane is its path since this page was opened. “Heard, 24 h” counts the different planes heard in the last day, “Signals/min” the messages the receiver decodes in a minute, over 10 minutes. A red badge is a plane squawking 7500, 7600 or 7700.</p>
+        <p>Under an airline flight, where it comes from and where it is going: from the Moncton airport board for a flight to or from Moncton, else the usual route of its flight number (marked “usual route”), shown only when the plane’s position, height and heading fit that route. Beside each plane, its flight and its height; click or tap a plane, or its line in the list, for its speed and its route on the map, and click the map to close them. Business jets, private and military planes get none.</p>
+        <p>Each plane is drawn at the size of its class, as it sends it: light, small, large or heavy. The map is light from sunrise to sunset at Moncton, and dark the rest of the time.</p>
+        <p>Distances are from Moncton airport (YQM). With “Near me” on, they are rough: measured from the middle of a square about 5 km across that your device says you are in, never from your exact spot, and shown in bands with no direction. Your location stays on your device: it is never sent, saved or shown on the map, and “Near me” is off again on your next visit. A screenshot or a recording of the list with it on still shows which square you are in, so turn it off before you share one.</p>
+      </details>
+      <p>Aircraft details: <a href="https://hexdb.io" target="_blank" rel="noopener noreferrer">hexdb.io</a> and Transport Canada’s <a href="https://wwwapps.tc.gc.ca/saf-sec-sur/2/ccarcs-riacc/RchSimp.aspx" target="_blank" rel="noopener noreferrer">Canadian Civil Aircraft Register</a>. Routes: <a href="https://github.com/vradarserver/standing-data" target="_blank" rel="noopener noreferrer">VRS standing data</a> (CC0). Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors.</p>
+    </footer>
+  </aside>
+</div>
+
+<script src="/mapcdn/leaflet.js?v=1.9.4"></script>
+<script>
+(() => {
+  'use strict';
+
+  const POLL_MS = 3000;
+  const GONE_POLL_MS = 60000;  // no list at all (the map taken down): once a minute
+  const OLD_AFTER_S = 120;
+  const YQM = [46.1122, -64.6786];
+  // The Maritimes, as a box centred on YQM: the first view shows all of it.
+  const MARITIMES = [[YQM[0] - 2.8, YQM[1] - 5.1], [YQM[0] + 2.8, YQM[1] + 5.1]];
+  const AIRPORTS = [
+    ['YQM', 46.1122, -64.6786],
+    ['YYG', 46.2900, -63.1211],
+    ['YFC', 45.8689, -66.5372],
+    ['YSJ', 45.3161, -65.8903],
+    ['YHZ', 44.8808, -63.5086],
+  ];
+  // Altitude colours, low to high, then "unknown": the same colours a shade
+  // deeper on the light map of the day (3:1 at least against it), where the
+  // night ones would fade.
+  const BINS = [
+    { below: 10000, color: '#ff9b4a', day: '#c9560f' },
+    { below: 20000, color: '#f5d34f', day: '#9c7a00' },
+    { below: 30000, color: '#63d98f', day: '#178a4d' },
+    { below: 40000, color: '#5cb3ff', day: '#2a78d4' },
+    { below: Infinity, color: '#c39bff', day: '#8b55d9' },
+  ];
+  const UNKNOWN = '#7d8a99', UNKNOWN_DAY = '#67768a';
+  // Day or night: the sun above the horizon at Moncton (the height of its
+  // middle at sunrise and sunset, refraction and its own size counted).
+  const SUNRISE_DEG = -0.833;
+  // Each plane drawn at the size of its class (px), from the category it
+  // sends itself: A1 light, A2 small, A3 large, A4 a 757, A5 heavy, A6 fast,
+  // A7 a helicopter, B gliders, balloons, ultralights and drones. With none,
+  // from its type; with neither, the middle size.
+  const SIZE_BY_CATEGORY = { A1: 20, A2: 26, A3: 32, A4: 34, A5: 38, A6: 28, A7: 22, B1: 18, B2: 18, B4: 18, B6: 18 };
+  const SIZE_MID = 28;
+  // The three squawk codes that mean trouble. Such a plane goes to the top of
+  // the list with a red badge, and gets a red ring on the map.
+  const EMERGENCY = { '7500': '7500 hijack', '7600': '7600 radio failure', '7700': '7700 emergency' };
+  const EMERGENCY_STATE = { general: 'Emergency', lifeguard: 'Medical flight', minfuel: 'Minimum fuel', nordo: 'No radio', unlawful: 'Unlawful interference', downed: 'Aircraft down' };
+  const TRAIL_MAX = 900;     // points in a plane's path: 45 minutes at one every 3 s
+  // Near me: rough distances from the viewer, worked out in this page and
+  // nowhere else. The location is never sent (the one request is /now.json,
+  // with nothing added), never kept (not even that Near me was on: it is off
+  // again on every visit), and never drawn on the map or used to move it.
+  // A screenshot or a recording of the list must not show where it was made
+  // either, and exact distances to planes the map also shows would: three of
+  // them in whole km pin it to under a kilometre. So the distances are
+  // measured from the middle of the square of the map, NEAR_GRID degrees on a
+  // side (about 5.5 by 4 km around Moncton), that the viewer is in, never
+  // from the viewer; they are shown only as bands, with no direction; and
+  // the list is put in order by band only, never by the distance itself.
+  // For a viewer who stays put, however long the list is watched, it tells
+  // no more than which square.
+  const NEAR_OPTIONS = { enableHighAccuracy: false, maximumAge: 60000, timeout: 30000 };
+  const NEAR_GRID = 0.05;    // degrees: the side of a square
+  const NEAR_MARGIN = 0.01;  // a reading must be this far into the next square to move to it
+  const NEAR_ROUGH_M = 3000; // a reading that says it is rougher than this (metres) is not used
+  const NEAR_BANDS = [[10, 'under 10 km'], [25, '10–25 km'], [50, '25–50 km'], [100, '50–100 km'], [Infinity, 'over 100 km']];
+  const PLANE_PATH = 'M12 1.6c.85 0 1.45 1.15 1.45 2.55v4.8l7.65 4.45c.38.22.6.6.6 1.02v1.12l-8.25-2.55v4.65l2.3 1.72c.2.15.32.38.32.62v1.05l-3.6-1.02-.47.1-.47-.1-3.6 1.02v-1.05c0-.24.12-.47.32-.62l2.3-1.72v-4.65L2.3 16.12V15c0-.42.22-.8.6-1.02l7.65-4.45v-4.8C10.55 2.75 11.15 1.6 12 1.6z';
+  const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+  const $ = (id) => document.getElementById(id);
+  const listEl = $('list'), emptyEl = $('empty'), noposEl = $('nopos'), nearEl = $('near'), nearNote = $('nearNote');
+  const uEl = $('unplaced'), uList = $('uList'), uSub = $('uSub');
+
+  const scale = $('scale');
+  let day = false;
+  function paintScale() {
+    scale.textContent = '';
+    for (const c of [...BINS.map((b) => (day ? b.day : b.color)), day ? UNKNOWN_DAY : UNKNOWN]) {
+      const s = document.createElement('span');
+      s.style.background = c;
+      scale.appendChild(s);
+    }
+  }
+  paintScale();
+
+  const map = L.map('map', { zoomSnap: 0.5, worldCopyJump: true, minZoom: 3 });
+  const homeView = () => map.setView(YQM, map.getBoundsZoom(L.latLngBounds(MARITIMES)));
+  homeView();
+  // OpenStreetMap, through this site (the boards' own /tiles/osm route),
+  // darkened in CSS (.leaflet-tile-pane) so the planes stand out.
+  L.tileLayer('/tiles/osm/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
+  }).addTo(map);
+  // The marks of the airports and of the ends of a route: light on the dark
+  // map, dark on the light one.
+  const dotLook = () => (day ? { color: '#3d5063', fillColor: '#ffffff' } : { color: '#9fb0c2', fillColor: '#0a0f15' });
+  const aptDots = AIRPORTS.map(([code, lat, lon]) => L.circleMarker([lat, lon], Object.assign({ radius: 3.5, weight: 1.5, fillOpacity: 1, interactive: false }, dotLook()))
+    .addTo(map)
+    .bindTooltip(code, { permanent: true, direction: 'right', offset: [5, 0], className: 'apt' }));
+
+  const planes = new Map();
+  let selected = null;
+  // The airports the routes of this list use: code -> { city, at: [lat, lon] or null }.
+  let airports = new Map();
+  // Near me. at: the middle of the viewer's square, [lat, lon], while it is
+  // on, in this page only (never the reading itself). failed: why it went
+  // off by itself ('none': no location; 'rough': too rough to use), or ''.
+  const near = { want: false, at: null, watch: null, failed: '' };
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (v) => typeof v === 'number' && Number.isFinite(v);
+  const isHex = (h) => typeof h === 'string' && /^[0-9a-f]{6}$/.test(h);
+  // A squawk is four octal digits; anything else is not shown.
+  const squawkOf = (a) => (typeof a.squawk === 'string' && /^[0-7]{4}$/.test(a.squawk) ? a.squawk : '');
+  const stateOf = (a) => (typeof a.emergency === 'string' && Object.prototype.hasOwnProperty.call(EMERGENCY_STATE, a.emergency) ? EMERGENCY_STATE[a.emergency] : '');
+
+  function colorFor(alt) {
+    const bin = alt === 'ground' ? BINS[0] : num(alt) ? BINS.find((b) => alt < b.below) : null;
+    return bin ? (day ? bin.day : bin.color) : day ? UNKNOWN_DAY : UNKNOWN;
+  }
+  // How high the sun is at a place (degrees), at a time (ms): the short
+  // NOAA formulas from the day of the year, good to a minute or two of
+  // sunrise and sunset.
+  function sunHeight(ms, at) {
+    const r = Math.PI / 180;
+    const days = (ms - Date.UTC(new Date(ms).getUTCFullYear(), 0, 1)) / 86400000;
+    const y = 2 * Math.PI / 365 * (days - 0.5);
+    const eqMin = 229.18 * (0.000075 + 0.001868 * Math.cos(y) - 0.032077 * Math.sin(y) - 0.014615 * Math.cos(2 * y) - 0.040849 * Math.sin(2 * y));
+    const dec = 0.006918 - 0.399912 * Math.cos(y) + 0.070257 * Math.sin(y) - 0.006758 * Math.cos(2 * y) + 0.000907 * Math.sin(2 * y)
+      - 0.002697 * Math.cos(3 * y) + 0.00148 * Math.sin(3 * y);
+    const solarMin = (days % 1) * 1440 + eqMin + 4 * at[1];
+    const hour = (solarMin / 4 - 180) * r;
+    return Math.asin(Math.sin(at[0] * r) * Math.sin(dec) + Math.cos(at[0] * r) * Math.cos(dec) * Math.cos(hour)) / r;
+  }
+  function sizeOf(a) {
+    if (typeof a.category === 'string' && Object.prototype.hasOwnProperty.call(SIZE_BY_CATEGORY, a.category)) return SIZE_BY_CATEGORY[a.category];
+    const t = everydayType(a.info && a.info.type);
+    if (/\b(?:747|767|777|787|A3[345]0|A380|MD-11|DC-10|L-1011)(?!\d)/i.test(t)) return SIZE_BY_CATEGORY.A5;
+    if (/\b(?:737|757|A31[89]|A32[01]|A220|E19[05])(?!\d)/i.test(t)) return SIZE_BY_CATEGORY.A3;
+    if (/\bCRJ|\bDash 8|\bE17[05](?!\d)|\bATR\b|\bSaab\b|\bEMB-?120\b|\b1900\b/i.test(t)) return SIZE_BY_CATEGORY.A2;
+    return SIZE_MID;
+  }
+  const planeIcon = (size, track) => L.divIcon({
+    className: 'plane', iconSize: [size, size], iconAnchor: [size / 2, size / 2],
+    html: '<svg viewBox="0 0 24 24" aria-hidden="true" style="transform: rotate(' + (num(track) ? track : 0) + 'deg)"><path d="' + PLANE_PATH + '"/></svg>',
+  });
+  // Canada flies flight levels from 18,000 ft up.
+  function altText(alt) {
+    if (alt === 'ground') return 'On the ground';
+    if (!num(alt)) return '—';
+    if (alt >= 18000) return 'FL' + String(Math.round(alt / 100)).padStart(3, '0');
+    return alt.toLocaleString('en-CA') + ' ft';
+  }
+  function trend(rate) {
+    if (!num(rate)) return '';
+    if (rate > 300) return ' ↑';
+    if (rate < -300) return ' ↓';
+    return '';
+  }
+  // Canada numbers its C-F and C-G registrations in order from the 24-bit
+  // address: C-FAAA is C00001, C-GAAA is C044A9, 26 x 26 to each letter.
+  function canadianMark(hex) {
+    if (!isHex(hex)) return '';
+    const n = parseInt(hex, 16);
+    for (const [start, prefix] of [[0xC00001, 'C-F'], [0xC044A9, 'C-G']]) {
+      const o = n - start;
+      if (o >= 0 && o < 26 * 26 * 26) return prefix + LETTERS[Math.floor(o / 676)] + LETTERS[Math.floor(o / 26) % 26] + LETTERS[o % 26];
+    }
+    return '';
+  }
+  function regOf(a) {
+    return (a.info && a.info.reg) || canadianMark(a.hex);
+  }
+  function nameOf(a) {
+    return a.flight || regOf(a) || a.hex.toUpperCase();
+  }
+  // Great-circle distance in km from one point ([lat, lon]) to another.
+  function kmBetween(from, lat, lon) {
+    const r = Math.PI / 180;
+    const h = Math.sin((lat - from[0]) * r / 2) ** 2
+      + Math.cos(from[0] * r) * Math.cos(lat * r) * Math.sin((lon - from[1]) * r / 2) ** 2;
+    return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  // Which of NEAR_BANDS a distance falls in: 0 is under 10 km.
+  function bandOf(km) {
+    return NEAR_BANDS.findIndex((b) => km < b[0]);
+  }
+  // The distance line: whole km from YQM, or, with Near me on, the band of the distance from the viewer (p.band).
+  function distanceText(p, a) {
+    if (!near.at) return Math.round(kmBetween(YQM, a.lat, a.lon)).toLocaleString('en-CA') + ' km from YQM';
+    return NEAR_BANDS[p.band][1] + ' from you';
+  }
+
+  // ── routes: where an airline flight comes from and where it is going ──
+  // a.rt is [from, to, kind] (airport codes; kind 'b': the Moncton airport
+  // board, 'u': the usual route of the flight number), the list's airports
+  // give the cities and where they are (the private view's planes carry
+  // their cities in rtc). Shown as sent: the receiver's computer decides.
+  const CODE_RE = /^[A-Z0-9]{3,4}$/;
+  function readAirports(list) {
+    const out = new Map();
+    if (!list || typeof list !== 'object' || Array.isArray(list)) return out;
+    for (const [code, v] of Object.entries(list)) {
+      if (!CODE_RE.test(code) || !Array.isArray(v) || typeof v[0] !== 'string' || !v[0].trim()) continue;
+      const at = num(v[1]) && num(v[2]) && Math.abs(v[1]) <= 90 && Math.abs(v[2]) <= 180 ? [v[1], v[2]] : null;
+      out.set(code, { city: v[0].trim().slice(0, 60), at });
+    }
+    return out;
+  }
+  function routeOf(a) {
+    const rt = a && a.rt;
+    if (!Array.isArray(rt) || rt.length !== 3 || (rt[2] !== 'b' && rt[2] !== 'u')) return null;
+    if (typeof rt[0] !== 'string' || typeof rt[1] !== 'string' || !CODE_RE.test(rt[0]) || !CODE_RE.test(rt[1]) || rt[0] === rt[1]) return null;
+    const end = (code, i) => {
+      const ap = airports.get(code);
+      const named = Array.isArray(a.rtc) && typeof a.rtc[i] === 'string' && a.rtc[i].trim() ? a.rtc[i].trim().slice(0, 60) : '';
+      return { code, city: ap ? ap.city : named || code, at: ap ? ap.at : null };
+    };
+    return { from: end(rt[0], 0), to: end(rt[1], 1), kind: rt[2] };
+  }
+  const routeText = (r) => r.from.city + ' → ' + r.to.city;
+  // The route line of a row (escaped), with its codes in the title.
+  function fillRoute(el, a) {
+    const r = routeOf(a);
+    el.innerHTML = r ? esc(routeText(r)) + (r.kind === 'u' ? '<span class="rtag">usual route</span>' : '') : '';
+    el.title = r ? r.from.code + ' → ' + r.to.code + (r.kind === 'u' ? ': the usual route of this flight number' : ': from the Moncton airport board') : '';
+  }
+
+  // The route of the plane picked, drawn thin and dashed along the great
+  // circles from where it comes from to the plane and from the plane to where
+  // it is going, with a dot and the city at each end that has a place. The
+  // map never moves for it. Gone when the plane is no longer picked, is no
+  // longer heard, or its route goes or changes.
+  const routeLine = () => ({ color: day ? '#2f4357' : '#c9d4df', weight: 1.5, opacity: day ? 0.8 : 0.75, dashArray: '4 6', interactive: false });
+  const route = { key: '', layers: [], back: null, ahead: null };
+  function clearRoute() {
+    for (const l of route.layers) l.remove();
+    route.layers = [];
+    route.key = '';
+    route.back = route.ahead = null;
+  }
+  // Points along the great circle from one place to another ([lat, lon]):
+  // one every 2 degrees or so, the longitudes kept from jumping across 180.
+  function arc(from, to) {
+    const r = Math.PI / 180;
+    const v = (p) => [Math.cos(p[0] * r) * Math.cos(p[1] * r), Math.cos(p[0] * r) * Math.sin(p[1] * r), Math.sin(p[0] * r)];
+    const a = v(from), b = v(to);
+    const d = Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
+    if (!(d > 1e-4) || d > Math.PI - 1e-4) return [from, to];
+    const n = Math.max(2, Math.min(90, Math.ceil(d / r / 2)));
+    const pts = [];
+    let last = from[1];
+    for (let i = 0; i <= n; i++) {
+      const f = i / n, A = Math.sin((1 - f) * d) / Math.sin(d), B = Math.sin(f * d) / Math.sin(d);
+      const x = A * a[0] + B * b[0], y = A * a[1] + B * b[1], z = A * a[2] + B * b[2];
+      const h = Math.hypot(x, y);
+      let lon = h ? Math.acos(Math.max(-1, Math.min(1, x / h))) / r * (y < 0 ? -1 : 1) : last;
+      while (lon - last > 180) lon -= 360;
+      while (lon - last < -180) lon += 360;
+      last = lon;
+      pts.push([Math.asin(Math.max(-1, Math.min(1, z / Math.hypot(h, z)))) / r, lon]);
+    }
+    return pts;
+  }
+  function drawRoute() {
+    const p = selected ? planes.get(selected) : null;
+    const r = p ? routeOf(p.a) : null;
+    const key = r ? [p.hex, r.from.code, r.to.code, r.kind, String(r.from.at), String(r.to.at)].join('|') : '';
+    if (key !== route.key) {
+      clearRoute();
+      route.key = key;
+      if (!r) return;
+      for (const end of [r.from, r.to]) {
+        // An airport the map already marks (YQM, YHZ...) keeps its own mark:
+        // a second dot and its city would sit on the plane labels near it.
+        if (!end.at || AIRPORTS.some((a) => a[0] === end.code)) continue;
+        route.layers.push(L.circleMarker(end.at, Object.assign({ radius: 3, weight: 1.5, fillOpacity: 1, interactive: false }, dotLook(), day ? {} : { color: '#c9d4df' }))
+          .addTo(map)
+          .bindTooltip(esc(end.city), { permanent: true, direction: 'bottom', offset: [0, 4], className: 'apt city' }));
+      }
+      if (r.from.at) route.layers.push(route.back = L.polyline([], routeLine()).addTo(map));
+      if (r.to.at) route.layers.push(route.ahead = L.polyline([], routeLine()).addTo(map));
+    }
+    if (!r) return;
+    const here = [p.a.lat, p.a.lon];
+    if (route.back) route.back.setLatLngs(arc(r.from.at, here));
+    if (route.ahead) route.ahead.setLatLngs(arc(here, r.to.at));
+  }
+
+  function makeRow(hex) {
+    const li = document.createElement('li');
+    li.tabIndex = 0;
+    li.dataset.hex = hex;
+    li.innerHTML = '<span class="sw"></span><span class="name"></span><span class="alt"></span><span class="route"></span><span class="what"></span><span class="meta"></span>';
+    li.addEventListener('click', () => select(hex, true));
+    li.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(hex, true); }
+    });
+    return li;
+  }
+
+  // Everyday names for the two styles the lookups give: hexdb shorthand
+  // ("777 223ER", "A330 941N") and Transport Canada's certification models
+  // ("Airbus BD-500-1A11", "Dehavilland DHC-8-402"). Anything else shows as given.
+  function everydayType(raw) {
+    const t = String(raw || '').trim();
+    if (!t) return '';
+    const s = t.replace(/^(airbus|boeing|embraer|bombardier|de ?havilland|dehavilland)\s+/i, '');
+    let m;
+    // Airbus A220, born the Bombardier CSeries: BD-500-1A10 is the -100, 1A11 the -300
+    if ((m = s.match(/^BD-500-1A1([01])\b/i))) return 'Airbus A220-' + (m[1] === '0' ? '100' : '300');
+    if ((m = s.match(/^A220[\s-]?(100|300)\b/i))) return 'Airbus A220-' + m[1];
+    // CRJ family: Canadair, as on the boards
+    const CL = { '2B19': '200', '2C10': '700', '2C11': '550', '2D15': '705', '2D24': '900', '2E25': '1000' };
+    if ((m = s.match(/^CL-600-(2B19|2C10|2C11|2D15|2D24|2E25)\b/i))) return 'Canadair CRJ' + CL[m[1].toUpperCase()];
+    if ((m = s.match(/^CRJ[\s-]?(100|200|440|550|700|705|900|1000)\b/i))) return 'Canadair CRJ' + m[1];
+    // De Havilland Dash 8: DHC-8-1xx to 4xx
+    if ((m = s.match(/^DHC-8[\s-]?([1-4])\d\d\b/i))) return 'De Havilland Dash 8-' + m[1] + '00';
+    // Boeing 737 MAX ("737MAX 8", or the register's "737-8")
+    if ((m = s.match(/^737[\s-]?MAX[\s-]?(10|7|8|9)\b/i)) || (m = s.match(/^737-(10|7|8|9)$/i))) return 'Boeing 737 MAX ' + m[1];
+    // Boeing 787 ("787 9", "787-10")
+    if ((m = s.match(/^787[\s-]?(10|8|9)\b/i))) return 'Boeing 787-' + m[1];
+    // Other Boeings with a customer code: "777 223ER", "767 34AF/W", "747 412BCF", "737 8H4"
+    if ((m = s.match(/^(7[3-7]7)[\s-]?(\d)[0-9A-Z]{2}(ER|LR)?/i))) {
+      const series = m[1] === '747' && m[2] === '8' ? '8' : m[2] + '00';
+      const freight = /F\b|SF|BCF|PCF|F\/W/i.test(s.slice(m[0].length)) ? ' freighter' : '';
+      return 'Boeing ' + m[1] + '-' + series + (m[3] ? m[3].toUpperCase() : '') + freight;
+    }
+    if (/^777[\s-]?F/i.test(s)) return 'Boeing 777 freighter';
+    // Airbus with a model code: "A330 941N", "A330 343E", "A350 1041", "A321 271NXSL", "A320 214"
+    if ((m = s.match(/^A(31[89]|32[01]|33[09]|340|350|380)[\s-]?(\d{3,4})([A-Z]*)/i))) {
+      const fam = m[1], code = m[2], tail = (m[3] || '').toUpperCase();
+      if (fam === '350') return 'Airbus A350-' + (code.startsWith('10') ? '1000' : '900');
+      if (fam === '380') return 'Airbus A380';
+      if (fam === '330' && code[0] === '9') return 'Airbus A330-900neo';
+      if (fam === '330' || fam === '340') return 'Airbus A' + fam + '-' + code[0] + '00' + (/F/.test(tail) ? ' freighter' : '');
+      return 'Airbus A' + fam + (tail.startsWith('N') ? 'neo' : '');
+    }
+    // Embraer E-Jets: "EMB-175 SU", "EMB-195 E2", "ERJ 170"
+    if ((m = s.match(/^E(?:MB|RJ)[\s-]?(170|175|190|195)(?:[\s-]?(E2))?/i))) return 'Embraer E' + m[1] + (m[2] ? '-E2' : '');
+    return t;
+  }
+
+  // The row of a plane, from what it was last sent (p.a): also when Near me
+  // goes on or off, or the viewer moves.
+  function fillRow(p) {
+    const li = p.row, a = p.a;
+    const name = nameOf(a);
+    li.querySelector('.sw').style.background = p.color;
+    li.querySelector('.name').textContent = name;
+    li.querySelector('.alt').textContent = altText(a.alt_baro) + trend(num(a.baro_rate) ? a.baro_rate : a.geom_rate);
+    fillRoute(li.querySelector('.route'), a);
+    const what = li.querySelector('.what');
+    const reg = regOf(a);
+    if (a.info) {
+      what.textContent = [reg !== name ? reg : '', everydayType(a.info.type), a.info.owner].filter(Boolean).join(' · ') || 'Unknown aircraft';
+      what.classList.remove('pending');
+    } else {
+      // lookup "none": nobody knew it (asked again the next day); else still being looked up
+      what.textContent = [reg !== name ? reg : '', a.lookup === 'none' ? 'No details found for this one' : 'No details for this one yet'].filter(Boolean).join(' · ');
+      what.classList.add('pending');
+    }
+    const sq = squawkOf(a);
+    p.band = near.at ? bandOf(kmBetween(near.at, a.lat, a.lon)) : 0;
+    let meta = EMERGENCY[sq] ? '<span class="badge">' + esc(EMERGENCY[sq]) + '</span>' : '';
+    if (num(a.gs)) meta += '<span>' + Math.round(a.gs) + ' kt</span>';
+    meta += '<span>' + esc(distanceText(p, a)) + '</span>';
+    if (sq && !EMERGENCY[sq]) meta += '<span>squawk ' + sq + '</span>';
+    if (!EMERGENCY[sq] && stateOf(a)) meta += '<span class="chip alert">' + esc(stateOf(a)) + '</span>';
+    if (num(a.seen_pos) && a.seen_pos >= 5) meta += '<span>position ' + Math.round(a.seen_pos) + ' s old</span>';
+    li.querySelector('.meta').innerHTML = meta;
+    li.classList.toggle('alert', p.alert === 1);
+    li.classList.toggle('sel', selected === a.hex);
+  }
+
+  function upsert(a) {
+    let p = planes.get(a.hex);
+    if (!p) {
+      p = { hex: a.hex, row: makeRow(a.hex), marker: null, trail: L.polyline([], { weight: 2, opacity: 0.55, interactive: false }), last: null, alert: 0 };
+      planes.set(a.hex, p);
+    }
+    const color = colorFor(a.alt_baro);
+    const sq = squawkOf(a);
+    const alert = EMERGENCY[sq] ? 1 : 0;
+    p.a = a;
+    p.color = color;
+    p.sortAlt = a.alt_baro === 'ground' ? 0 : num(a.alt_baro) ? a.alt_baro : -1;
+    p.name = nameOf(a);
+    const ll = [a.lat, a.lon];
+    const size = sizeOf(a);
+    if (!p.marker) {
+      p.size = size;
+      p.marker = L.marker(ll, {
+        icon: planeIcon(size, a.track),
+        keyboard: false,
+        riseOnHover: true,
+      });
+      p.marker.bindTooltip('', { permanent: true, direction: 'right', offset: [size / 2 - 1, 0], className: 'tag mini' });
+      p.marker.on('click', () => select(a.hex, false));
+    } else if (size !== p.size) {
+      // its type known only now (a lookup come back): its own size from here on
+      p.size = size;
+      p.marker.setIcon(planeIcon(size, a.track));
+      const tip = p.marker.getTooltip();
+      if (tip) { tip.options.offset = [size / 2 - 1, 0]; tip.update(); }
+    }
+    // an emergency above the other planes
+    if (alert !== p.alert) p.marker.setZIndexOffset(alert ? 1000 : 0);
+    p.alert = alert;
+    p.marker.setLatLng(ll);
+    if (!map.hasLayer(p.marker)) { p.trail.addTo(map); p.marker.addTo(map); }
+    // The path since this page was opened: a point for each new position, in
+    // the plane's altitude colour, the last TRAIL_MAX points kept.
+    if (!p.last || p.last[0] !== ll[0] || p.last[1] !== ll[1]) {
+      p.trail.addLatLng(ll);
+      p.last = ll;
+      const pts = p.trail.getLatLngs();
+      if (pts.length > TRAIL_MAX) p.trail.setLatLngs(pts.slice(-TRAIL_MAX));
+    }
+    p.trail.setStyle({ color, opacity: day ? 0.8 : 0.55 });
+    const el = p.marker.getElement();
+    if (el) {
+      const svg = el.querySelector('svg');
+      svg.style.transform = 'rotate(' + (num(a.track) ? a.track : 0) + 'deg)';
+      svg.querySelector('path').setAttribute('fill', color);
+      el.classList.toggle('stale', num(a.seen_pos) && a.seen_pos > 15);
+      el.classList.toggle('sel', selected === a.hex);
+      el.classList.toggle('alert', alert === 1);
+    }
+    paintTag(p);
+    fillRow(p);
+  }
+
+  // The label beside a plane: one short line, its flight and its height, on
+  // every plane; the whole box (speed, route) only on the plane picked, on the
+  // map or in the list, and on a plane in an emergency. A box on every plane
+  // covered the map near Moncton in a block of boxes.
+  function paintTag(p) {
+    if (!p.marker) return;
+    const a = p.a;
+    const full = selected === p.hex || p.alert === 1;
+    if (full) {
+      const r = routeOf(a);
+      const sq = squawkOf(a);
+      p.marker.setTooltipContent('<b>' + esc(p.name) + '</b><span>' + esc(altText(a.alt_baro) + trend(num(a.baro_rate) ? a.baro_rate : a.geom_rate)) + (num(a.gs) ? ' · ' + Math.round(a.gs) + ' kt' : '') + '</span>'
+        + (r ? '<span>' + esc(routeText(r)) + (r.kind === 'u' ? ' · usual route' : '') + '</span>' : '')
+        + (EMERGENCY[sq] ? '<em>' + esc(EMERGENCY[sq]) + '</em>' : ''));
+    } else {
+      p.marker.setTooltipContent('<b>' + esc(p.name) + '</b> ' + esc(altText(a.alt_baro)));
+    }
+    const tip = p.marker.getTooltip();
+    const el = tip && tip.getElement ? tip.getElement() : null;
+    if (el) el.classList.toggle('mini', !full);
+  }
+
+  function drop(hex) {
+    const p = planes.get(hex);
+    if (!p) return;
+    if (p.marker) p.marker.remove();
+    p.trail.remove();
+    p.row.remove();
+    planes.delete(hex);
+    if (selected === hex) { selected = null; clearRoute(); }
+  }
+  function dropAll() {
+    for (const hex of [...planes.keys()]) drop(hex);
+  }
+
+  function select(hex, pan) {
+    selected = selected === hex && !pan ? null : hex;
+    for (const p of planes.values()) {
+      p.row.classList.toggle('sel', p.hex === selected);
+      const el = p.marker && p.marker.getElement();
+      if (el) el.classList.toggle('sel', p.hex === selected);
+      paintTag(p);
+    }
+    drawRoute();
+    const p = planes.get(hex);
+    if (pan && p && p.marker) map.panTo(p.marker.getLatLng(), { animate: true });
+  }
+
+  // Emergencies first; then, with Near me on, the nearest band first; then
+  // the highest. Never by the distance itself: within a band the order says
+  // nothing more about where the viewer is.
+  function reorder() {
+    const want = [...planes.values()]
+      .sort((x, y) => (y.alert - x.alert) || (near.at ? x.band - y.band : 0) || (y.sortAlt - x.sortAlt) || x.name.localeCompare(y.name))
+      .map((p) => p.row);
+    const have = [...listEl.children];
+    if (want.length === have.length && want.every((r, i) => r === have[i])) return;
+    const focused = document.activeElement;
+    for (const r of want) listEl.appendChild(r);
+    if (focused && listEl.contains(focused)) focused.focus({ preventScroll: true });
+  }
+
+  // A click on the map itself (not on a plane) puts the picked plane down.
+  map.on('click', () => { if (selected) select(selected, false); });
+
+  $('fit').addEventListener('click', () => {
+    const pts = [...planes.values()].filter((p) => p.marker).map((p) => p.marker.getLatLng());
+    if (pts.length === 0) homeView();
+    else if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom(), 8));
+    else map.fitBounds(L.latLngBounds(pts).pad(0.25), { maxZoom: 10 });
+  });
+
+  // ── Near me: the viewer's own location, from this browser ──────────────
+  // Asked for on a click, and only then: never again by itself on a later
+  // visit. Used only for the bands in the list; dropped when it is turned off.
+  function geolocation() {
+    return (typeof navigator !== 'undefined' && navigator.geolocation) || null;
+  }
+  // The middle of the square a reading is in. The square changes only when a
+  // reading is NEAR_MARGIN into another one, so readings that waver across an
+  // edge do not show where the edge is.
+  function nearSquare(lat, lon) {
+    const at = near.at;
+    const reach = NEAR_GRID / 2 + NEAR_MARGIN;
+    if (at && Math.abs(lat - at[0]) <= reach && Math.abs(lon - at[1]) <= reach) return at;
+    return [(Math.floor(lat / NEAR_GRID) + 0.5) * NEAR_GRID, (Math.floor(lon / NEAR_GRID) + 0.5) * NEAR_GRID];
+  }
+  function showNear() {
+    nearEl.textContent = near.at ? 'Near me: on' : near.want ? 'Finding you…' : 'Near me';
+    nearEl.setAttribute('aria-pressed', near.want ? 'true' : 'false');
+    // While it is on, one line next to the button says what a screenshot carries.
+    const note = near.failed === 'rough' ? 'Your device’s location is too rough (over 3 km), so distances stay from Moncton airport.'
+      : near.failed ? 'Your location is not available, so distances stay from Moncton airport.'
+        : near.at ? 'Rough distances from where you are. Turn this off before you share a screenshot.' : '';
+    nearNote.textContent = note;
+    nearNote.hidden = !note;
+  }
+  function refreshRows() {
+    for (const p of planes.values()) fillRow(p);
+    reorder();
+  }
+  function nearOn() {
+    const geo = geolocation();
+    near.failed = '';
+    if (!geo || typeof geo.watchPosition !== 'function') { nearUnavailable(); return; }
+    near.want = true;
+    showNear();
+    try {
+      const id = geo.watchPosition(nearFix, nearError, NEAR_OPTIONS);
+      if (near.want) near.watch = id;
+      else geo.clearWatch(id);  // refused before it even returned
+    } catch (e) {
+      nearUnavailable();
+    }
+  }
+  function nearOff() {
+    const geo = geolocation();
+    if (near.watch != null && geo) {
+      try { geo.clearWatch(near.watch); } catch (e) { /* already gone */ }
+    }
+    near.watch = null;
+    near.want = false;
+    near.at = null;
+    refreshRows();
+    showNear();
+  }
+  function nearUnavailable(why) {
+    nearOff();
+    near.failed = why || 'none';
+    showNear();
+  }
+  function nearFix(pos) {
+    const c = pos && pos.coords;
+    if (!near.want || !c || !num(c.latitude) || !num(c.longitude)) return;
+    // A reading that says it is rougher than 3 km (or does not say) could put
+    // a plane in the wrong band: before a first good one it ends Near me with
+    // a line saying why; after one, the last good one stays.
+    if (!num(c.accuracy) || c.accuracy < 0 || c.accuracy > NEAR_ROUGH_M) {
+      if (!near.at) nearUnavailable('rough');
+      return;
+    }
+    const at = nearSquare(c.latitude, c.longitude);
+    if (at === near.at) return;  // the same square: nothing to change
+    near.at = at;
+    refreshRows();
+    showNear();
+  }
+  // Before a first fix any error ends it; after one, only a refusal does (a
+  // slow or missing reading keeps the last fix).
+  function nearError(err) {
+    if (!near.want) return;
+    if (near.at && !(err && err.code === 1)) return;
+    nearUnavailable();
+  }
+  nearEl.addEventListener('click', () => {
+    if (near.want) nearOff();
+    else nearOn();
+  });
+
+  // ── Only for the map owner: the planes heard without a position ──────
+  // The answer carries me (true) and unplaced only for the cookie of the private
+  // link: a cookie the server set, which this page never reads or keeps. For
+  // anybody else the section stays hidden. Each plane may carry within: the
+  // radius in km of the circle around Moncton airport that held 9 in 10 of
+  // the planes the receiver could place heard about as loud. Where the plane
+  // really is, nobody here knows: the circle is an estimate, and says so.
+  const unplaced = new Map();
+  let uSel = null;
+  let uShape = null;
+  let uTip = null;
+  const KM_PER_DEG = 111.2;
+
+  function uWithin(a) {
+    return num(a.within) && a.within > 0 ? a.within : null;
+  }
+  function uWithinText(a) {
+    const km = uWithin(a);
+    return km ? 'within about ' + km.toLocaleString('en-CA') + ' km of YQM' : 'too few planes heard yet to estimate';
+  }
+  function uRow(hex) {
+    const li = document.createElement('li');
+    li.tabIndex = 0;
+    li.dataset.hex = hex;
+    li.innerHTML = '<span class="sw ring"></span><span class="name"></span><span class="alt"></span><span class="route"></span><span class="what"></span><span class="meta"></span>';
+    li.addEventListener('click', () => uSelect(hex));
+    li.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); uSelect(hex); }
+    });
+    return li;
+  }
+  function uFill(u) {
+    const a = u.a, li = u.row;
+    const name = nameOf(a);
+    const reg = regOf(a);
+    li.querySelector('.name').textContent = name;
+    li.querySelector('.alt').textContent = altText(a.alt_baro);
+    fillRoute(li.querySelector('.route'), a);
+    const what = li.querySelector('.what');
+    if (a.info) {
+      what.textContent = [reg !== name ? reg : '', everydayType(a.info.type), a.info.owner].filter(Boolean).join(' · ') || 'Unknown aircraft';
+      what.classList.remove('pending');
+    } else {
+      what.textContent = [reg !== name ? reg : '', a.lookup === 'none' ? 'No details found for this one' : 'No details for this one yet'].filter(Boolean).join(' · ');
+      what.classList.add('pending');
+    }
+    const sq = squawkOf(a);
+    let meta = EMERGENCY[sq] ? '<span class="badge">' + esc(EMERGENCY[sq]) + '</span>' : '';
+    meta += '<span>' + esc(uWithinText(a)) + (uWithin(a) ? ' (estimate)' : '') + '</span>';
+    if (sq && !EMERGENCY[sq]) meta += '<span>squawk ' + sq + '</span>';
+    if (!EMERGENCY[sq] && stateOf(a)) meta += '<span class="chip alert">' + esc(stateOf(a)) + '</span>';
+    if (num(a.seen) && a.seen >= 5) meta += '<span>heard ' + Math.round(a.seen) + ' s ago</span>';
+    li.querySelector('.meta').innerHTML = meta;
+    li.classList.toggle('alert', !!EMERGENCY[sq] || !!stateOf(a));
+    li.classList.toggle('sel', uSel === a.hex);
+  }
+  // The circle of the plane picked in the list: around Moncton airport, with a
+  // label just inside its top edge (inside, so a map fitted to the circle
+  // never cuts it off) saying that it is an estimate.
+  function uDraw(fit) {
+    if (uShape) { uShape.remove(); uShape = null; }
+    if (uTip) { uTip.remove(); uTip = null; }
+    const u = uSel ? unplaced.get(uSel) : null;
+    const km = u ? uWithin(u.a) : null;
+    if (!km) return;
+    uShape = L.circle(YQM, { radius: km * 1000, color: '#f0b44c', weight: 1.5, dashArray: '6 6', fillColor: '#f0b44c', fillOpacity: 0.07, interactive: false }).addTo(map);
+    uTip = L.tooltip({ permanent: true, direction: 'bottom', className: 'tag guess', offset: [0, 4] })
+      .setLatLng([YQM[0] + km / KM_PER_DEG, YQM[1]])
+      .setContent('<b>' + esc(nameOf(u.a)) + ' · position not known</b><span>An estimate, from how loud it is: most likely somewhere in this circle, ' + esc(uWithinText(u.a)) + '.</span>')
+      .addTo(map);
+    if (fit) map.fitBounds(uShape.getBounds().pad(0.08));
+  }
+  function uSelect(hex) {
+    uSel = uSel === hex ? null : hex;
+    for (const u of unplaced.values()) u.row.classList.toggle('sel', u.a.hex === uSel);
+    uDraw(true);
+  }
+  function uClear() {
+    for (const u of unplaced.values()) u.row.remove();
+    unplaced.clear();
+    uSel = null;
+    uDraw(false);
+  }
+  // me: the private view (or not); list: the planes, or null while the
+  // receiver computer has not sent them yet.
+  function applyUnplaced(me, list) {
+    uEl.hidden = !me;
+    if (!me || !list) {
+      uClear();
+      uSub.textContent = me ? 'Waiting for the receiver…' : '';
+      return;
+    }
+    const keep = new Set();
+    for (const a of list) {
+      if (!a || !isHex(a.hex) || keep.has(a.hex)) continue;
+      keep.add(a.hex);
+      let u = unplaced.get(a.hex);
+      if (!u) { u = { row: uRow(a.hex) }; unplaced.set(a.hex, u); }
+      u.a = a;
+      uFill(u);
+    }
+    for (const [hex, u] of [...unplaced]) {
+      if (keep.has(hex)) continue;
+      u.row.remove();
+      unplaced.delete(hex);
+      if (uSel === hex) uSel = null;
+    }
+    // in the order sent: the smallest circles first
+    const want = list.filter((a) => a && unplaced.has(a.hex)).map((a) => unplaced.get(a.hex).row).filter((r, i, all) => all.indexOf(r) === i);
+    const have = [...uList.children];
+    if (!(want.length === have.length && want.every((r, i) => r === have[i]))) {
+      const focused = document.activeElement;
+      for (const r of want) uList.appendChild(r);
+      if (focused && uList.contains(focused)) focused.focus({ preventScroll: true });
+    }
+    uSub.textContent = unplaced.size
+      ? 'Only you see this. Tap one for the circle it is most likely in: an estimate from how loud it is.'
+      : 'None right now: every plane heard has a position.';
+    uDraw(false);
+  }
+
+  // ── the data: /now.json every 3 s while this page is in view ──────────
+  // Ages are read on the server's clock (the Date header), so a phone whose
+  // clock is off still says how old the data really is.
+  const state = { reach: 'wait', receiver: null, now: null, heard: null, rate: null, nopos: null, me: false };
+  let skew = 0;
+  let timer = null;
+
+  function ageS() {
+    return state.now == null ? null : (Date.now() + skew) / 1000 - state.now;
+  }
+  function ageText(s) {
+    if (s < 3) return 'updated just now';
+    if (s < 90) return 'updated ' + Math.round(s) + ' s ago';
+    if (s < 5400) return 'updated ' + Math.round(s / 60) + ' min ago';
+    return 'updated ' + Math.round(s / 3600) + ' h ago';
+  }
+
+  // Nothing is shown as now: no planes, no signals a minute, no count of
+  // planes without a position.
+  function clearLive() {
+    dropAll();
+    state.rate = null;
+    state.nopos = null;
+    applyUnplaced(state.me, null);
+    updateStats();
+  }
+
+  let shown = '';
+  function showStatus() {
+    const age = ageS();
+    const old = age != null && age > OLD_AFTER_S;
+    if (old && (planes.size || state.rate != null || state.nopos != null || unplaced.size)) clearLive();
+    let kind, text;
+    if (state.reach === 'error') { kind = 'bad'; text = 'Cannot reach the map. Trying again…'; }
+    else if (state.reach === 'missing') { kind = 'bad'; text = 'The map is not publishing right now.'; }
+    else if (state.reach === 'unreadable') { kind = 'bad'; text = 'The data could not be read. Trying again…'; }
+    else if (state.now == null) { kind = 'wait'; text = 'Connecting…'; }
+    else if (old) { kind = 'bad'; text = 'No new data for over 2 minutes: the receiver’s computer may be off or offline.'; }
+    else if (state.receiver === 'off') { kind = 'wait'; text = 'The receiver is off right now (unplugged or stopped).'; }
+    else { kind = 'live'; text = 'Live from the receiver'; }
+    if (shown !== kind + text) {
+      shown = kind + text;
+      $('status').className = 'status ' + kind;
+      $('statusText').textContent = text;
+    }
+    $('age').textContent = age == null ? '' : '· ' + ageText(Math.max(0, age));
+    emptyEl.hidden = planes.size > 0;
+  }
+
+  function updateStats() {
+    $('sNow').textContent = planes.size;
+    $('sHeard').textContent = num(state.heard) ? state.heard.toLocaleString('en-CA') : '–';
+    let high = null;
+    for (const p of planes.values()) if (p.sortAlt > 0 && (high == null || p.sortAlt > high)) high = p.sortAlt;
+    $('sHigh').textContent = high == null ? '–' : altText(high);
+    // Signals a minute, as the receiver's computer works it out: over a whole
+    // 10 minutes, rounded to the nearest 100, and only with 3 planes or more.
+    $('sRate').textContent = state.rate == null ? '–' : state.rate.toLocaleString('en-CA');
+    // Under the list: the planes heard in the last minute with no position to show.
+    const n = state.nopos;
+    // (the private view lists them instead)
+    noposEl.hidden = !(n > 0) || state.me;
+    if (!(n > 0)) noposEl.textContent = '';
+    else if (planes.size) noposEl.textContent = '+ ' + n.toLocaleString('en-CA') + ' heard without a position';
+    else noposEl.textContent = n.toLocaleString('en-CA') + (n === 1 ? ' plane' : ' planes') + ' heard without a position';
+  }
+
+  function apply(d) {
+    state.now = d.now;
+    state.receiver = d.receiver === 'off' ? 'off' : 'on';
+    state.heard = num(d.heard) ? d.heard : null;
+    const old = ageS() > OLD_AFTER_S;
+    const live = !old && state.receiver === 'on';
+    state.rate = live && num(d.rate) && d.rate >= 0 ? Math.round(d.rate) : null;
+    state.nopos = live && num(d.nopos) && d.nopos >= 0 ? Math.round(d.nopos) : null;
+    state.me = d.me === true;
+    airports = readAirports(d.airports);
+    applyUnplaced(state.me, live && Array.isArray(d.unplaced) ? d.unplaced : null);
+    const keep = new Set();
+    if (!old) {
+      for (const a of d.aircraft) {
+        if (!a || !isHex(a.hex) || !num(a.lat) || !num(a.lon)) continue;
+        keep.add(a.hex);
+        upsert(a);
+      }
+    }
+    for (const hex of [...planes.keys()]) if (!keep.has(hex)) drop(hex);
+    drawRoute();
+    reorder();
+    updateStats();
+  }
+
+  let busy = false;
+  async function tick() {
+    timer = null;
+    if (busy) return;
+    busy = true;
+    try {
+      const r = await fetch('/now.json', { cache: 'no-store', credentials: 'same-origin' });
+      const date = Date.parse(r.headers.get('Date') || '');
+      if (Number.isFinite(date)) skew = date - Date.now();
+      if (r.status === 404) {
+        state.reach = 'missing';
+        state.now = null;
+        state.me = false;
+        clearLive();
+      } else if (!r.ok) {
+        state.reach = 'error';
+      } else {
+        const d = await r.json().catch(() => null);
+        if (d && num(d.now) && Array.isArray(d.aircraft)) {
+          state.reach = 'ok';
+          apply(d);
+        } else {
+          state.reach = 'unreadable';
+        }
+      }
+    } catch (e) {
+      state.reach = 'error';
+    }
+    busy = false;
+    showStatus();
+    if (!document.hidden) timer = setTimeout(tick, state.reach === 'missing' ? GONE_POLL_MS : POLL_MS);
+  }
+
+  // A page out of view asks for nothing (and so does not keep the receiver
+  // sending every 3 s); it catches up as soon as it is looked at again.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !timer && !busy) tick();
+  });
+  // Near me starts off on every visit, whatever was chosen before.
+  showNear();
+  setInterval(showStatus, 1000);
+  // Day or night at Moncton, looked at once a minute: at sunrise and sunset
+  // the map, its marks, the colours of the planes and the scale change over.
+  function look() {
+    const now = sunHeight(Date.now(), YQM) > SUNRISE_DEG;
+    if (now === day) return;
+    day = now;
+    document.documentElement.classList.toggle('day', day);
+    paintScale();
+    for (const d of aptDots) d.setStyle(dotLook());
+    for (const p of planes.values()) if (p.a) upsert(p.a);
+    clearRoute();
+    drawRoute();
+  }
+  look();
+  setInterval(look, 60000);
+  tick();
+})();
+</script>
+</body>
+</html>

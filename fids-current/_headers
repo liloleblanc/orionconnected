@@ -1,0 +1,5 @@
+https://acadiecentre.orionconnected.com/*
+  Permissions-Policy: geolocation=()
+
+https://adsb.orionconnected.com/*
+  Permissions-Policy: geolocation=()

@@ -3,6 +3,7 @@
    A self-contained overlay to preview and frame an uploaded ad/video the way
    it will appear in the gate ad box, then save fit / zoom / position.
    Opens via:  window.MediaAdjust.open(itemId)   — itemId is a LocalMedia id.
+   Closes via: window.MediaAdjust.close()        — Esc on a board (v24232).
    Saves via:  window.LocalMedia.update(id, {fit,zoom,posX,posY})
    Isolated: touches nothing else. Safe to load after the others.
    ════════════════════════════════════════════════════════════════════════ */
@@ -111,6 +112,7 @@
       +   '</div>'
       + '</div>';
 
+    ov.setAttribute('data-mbar-keep', '');   // v24223 — clicks in it keep the menu bar dropdown open
     document.body.appendChild(ov);
 
     var box = ov.querySelector('#maBox');
@@ -233,5 +235,15 @@
     renderPreview();
   }
 
-  window.MediaAdjust = { open: open };
+  // v24232 — closed from outside as its Close button closes it: Esc on a
+  // board (_fidsEscape in fids-core.js) closes the framing window and keeps
+  // the person on the board. Every copy goes, so no dark layer is left.
+  function closeAll() {
+    var all = document.querySelectorAll('#mediaAdjustOverlay');
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].parentNode) all[i].parentNode.removeChild(all[i]);
+    }
+  }
+
+  window.MediaAdjust = { open: open, close: closeAll };
 })();

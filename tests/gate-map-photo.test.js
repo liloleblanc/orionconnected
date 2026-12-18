@@ -12,6 +12,17 @@
 // lays it over the street map inside the photo's box from zoom 14 in, and
 // shows the licence's line whenever it is in view (v24032: off the map, in
 // the strip under the centre panel, one language at a time).
+//
+// v24208 — THE 2025 FLIGHT. The basemap was flown at the airport in 2020, so
+// it showed the de-icing pad built in 2023 north of stands 1A/1B as grass.
+// The photo is now GeoNB's 2025 orthoimagery (flown 29 September 2025, same
+// licence), with that day's aircraft painted out, in its own tile set
+// (geonb-yqm-2025), and the 2021 set kept in R2 to go back to.
+//
+// v24209 — GATE 3. Its jet bridge was out for rebuilding the day of the 2025
+// flight. It is put back from the 2024 flight, and the vehicles on the gate
+// 2 and 3 apron are painted out (gate3-yqm-2025.py), in a new set
+// (geonb-yqm-2025b).
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -46,7 +57,7 @@ const serve = new Function('NO_STORE', 'DAY', 'Response',
 const bucket = (keys) => ({ FIDS_ASSETS: { get: async (k) => keys[k] ? { body: 'IMG', httpEtag: '"e1"', httpMetadata: { contentType: keys[k] } } : null } });
 
 test('the worker serves Moncton\'s photo tiles from R2, with the type each was stored as', async () => {
-  const env = bucket({ 'maptiles/geonb-yqm/18/83967/93139': 'image/jpeg', 'maptiles/geonb-yqm/14/5247/5820': 'image/png' });
+  const env = bucket({ 'maptiles/geonb-yqm-2025b/18/83967/93139': 'image/jpeg', 'maptiles/geonb-yqm-2025b/14/5247/5820': 'image/png' });
   let r = await serve('/tiles/photo/YQM/18/83967/93139', env);
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('Content-Type'), 'image/jpeg');
@@ -86,12 +97,73 @@ test('the photo\'s box is the tile grid it was cut to, and Moncton airport is in
   assert.ok(Math.abs(s - se[0]) < 1e-5 && Math.abs(e - se[1]) < 1e-5, 'south-east corner');
   const yqm = [46.1122, -64.6786];
   assert.ok(yqm[0] > s && yqm[0] < n && yqm[1] > w && yqm[1] < e);
-  assert.equal(GRID.z, 18, 'GeoNB\'s 2021 photo is cut at z18, its own resolution');
+  assert.equal(GRID.z, 18, 'the photo is cut at z18, the grid the gate maps ask for (maxNativeZoom 18)');
+});
+
+test('Moncton shows the 2025 flight, with its own painted-out aircraft, and says so in all nine languages', () => {
+  assert.match(WORKER, /^const PHOTO_TILE_SETS = \{ YQM: 'geonb-yqm-2025b' \};$/m);
+  const fixes = JSON.parse(rd(TOOLS + 'fixes-yqm-2025.json'));
+  assert.ok(Array.isArray(fixes) && fixes.length > 0);
+  const W = GRID.nx * 256, H = GRID.ny * 256;
+  const names = new Set();
+  for (const f of fixes) {
+    assert.ok(f.name && !names.has(f.name), 'one name per aircraft: ' + f.name); names.add(f.name);
+    assert.ok(f.poly.length >= 3, f.name);
+    for (const [x, y] of f.poly) assert.ok(x >= 0 && y >= 0 && x <= W && y <= H, f.name + ' inside the photo');
+    if (f.from) assert.ok(fs.existsSync(path.join(ROOT, TOOLS)) && /^[\w.-]+\.png$/.test(f.from), f.name + ': another year of the same box, by file name');
+  }
+  assert.match(rd(TOOLS + 'fetch.py'), /'imagery2025': 'https:\/\/geonb\.snb\.ca\/image\/rest\/services\/Imagery\/Imagery2025\/ImageServer\/exportImage'/);
+  const cred = BS.STR.credGeonb;
+  for (const l of ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar']) {
+    assert.match(cred[l], /2025/, l);
+    assert.match(cred[l], /2024/, l + ': the jet bridge put back from the 2024 flight');
+    assert.doesNotMatch(cred[l], /2021/, l);
+  }
+  assert.match(rd('fids-current/credits.html'), /GeoNB’s 2025 imagery of New&nbsp;Brunswick/);
+});
+
+test('gate 3 is put back from the 2024 flight, never painting over a jet bridge', () => {
+  const g = JSON.parse(rd(TOOLS + 'gate3-yqm-2025.json'));
+  const W = GRID.nx * 256, H = GRID.ny * 256;
+  const inside = (x, y, what) => assert.ok(x >= 0 && y >= 0 && x <= W && y <= H, what + ' inside the photo');
+  const poly = (p, what) => { assert.ok(p.length >= 3, what); for (const [x, y] of p) inside(x, y, what); };
+  const box = (b, what) => { assert.ok(b.length === 4 && b[0] < b[2] && b[1] < b[3], what); inside(b[0], b[1], what); inside(b[2], b[3], what); };
+  for (const k of ['poly', 'pad', 'bridge', 'root']) poly(g.strip[k], 'strip ' + k);
+  for (const k of ['tone_box', 'window']) box(g.strip[k], 'strip ' + k);
+  assert.ok(g.protect.length >= 2, 'both jet bridges are protected');
+  assert.deepEqual(g.protect[0], g.strip.bridge, 'the rebuilt bridge is the first protected shape');
+  g.protect.forEach((p, i) => poly(p, 'protect ' + i));
+  box(g.smooth.grain, 'grain sample');
+  const inPoly = (x, y, p) => {
+    let c = false;
+    for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+      const [xi, yi] = p[i], [xj, yj] = p[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  const copiesBridge = (b) => g.protect.some((p) => {
+    for (let y = b[1]; y < b[3]; y++) for (let x = b[0]; x < b[2]; x++) if (inPoly(x + 0.5, y + 0.5, p)) return true;
+    return false;
+  });
+  for (const s of g.smooth.boxes) box(s.box, s.name);
+  for (const f of g.clones.fixes) {
+    box(f.box, f.name);
+    const [dx, dy] = f.offset;
+    const src = [f.box[0] + dx, f.box[1] + dy, f.box[2] + dx, f.box[3] + dy];
+    box(src, f.name + ' source');
+    assert.ok(!copiesBridge(src), f.name + ': never copies a jet bridge');
+  }
+  const b = g.shadow_band;
+  assert.ok(b.lo < b.hi && b.y0 < b.y1, 'shadow band');
+  const py = rd(TOOLS + 'gate3-yqm-2025.py');
+  assert.match(py, /sys\.argv\[1:5\]/, 'clean.png, the 2024 mosaic, this file, out');
+  assert.match(rd(TOOLS + 'README.md'), /gate3-yqm-2025\.py clean\.png mosaic2024\.png gate3-yqm-2025\.json clean\.png/);
 });
 
 test('every gate map gets the photo over its street map, bounded, from zoom 14 in', () => {
   const add = lift(CORE, 'function _gatePhotoAdd(');
-  assert.match(add, /L\.tileLayer\('\/tiles\/photo\/' \+ ap \+ '\/\{z\}\/\{x\}\/\{y\}'/);
+  assert.match(add, /L\.tileLayer\('\/tiles\/photo\/' \+ ap \+ '\/\{z\}\/\{x\}\/\{y\}\?s=' \+ encodeURIComponent\(_GATE_PHOTO\[ap\]\.set/);
   assert.match(add, /minZoom: _GATE_PHOTO_MINZ, maxNativeZoom: 18, maxZoom: 19, bounds: b, zIndex: 2/, 'over the street map (zIndex 1), inside its box only');
   assert.match(CORE, /var _GATE_PHOTO_MINZ = 14;/);
   assert.match(add, /if \(!m \|\| m\._fidsPhoto/, 'once per map');
@@ -238,4 +310,21 @@ test('the tools that cleaned the photo are kept, with every aircraft that was pa
   }
   for (const f of ['README.md', 'fetch.py', 'mosaic.swift', 'inpaint.swift']) assert.ok(fs.existsSync(path.join(ROOT, TOOLS, f)), f);
   assert.match(rd(TOOLS + 'README.md'), /Open Government Licence – New Brunswick/);
+});
+
+test('each photo tile address names the set the worker serves, so a new photo is never mixed with the old one', () => {
+  // The tiles are kept 30 days by the browser. On one address for every set,
+  // a board that had loaded some tiles of the old photo went on showing them
+  // beside tiles of the new one.
+  const sets = new Function('return ' + SETS[1])();
+  const block = CORE.match(/var _GATE_PHOTO = \{([\s\S]*?)\n\};/);
+  assert.ok(block, '_GATE_PHOTO');
+  for (const ap of Object.keys(sets)) {
+    const m = new RegExp(ap + ": \\{[^\\n]*set: '([^']+)'").exec(block[1]);
+    assert.ok(m, ap + ' names its set on the board');
+    assert.equal(m[1], sets[ap], ap + ': the board and the worker name the same set');
+  }
+  assert.match(CORE, /L\.tileLayer\('\/tiles\/photo\/' \+ ap \+ '\/\{z\}\/\{x\}\/\{y\}\?s=' \+ encodeURIComponent\(_GATE_PHOTO\[ap\]\.set \|\| ''\)/);
+  // the worker reads the path only: the set on the address changes nothing it serves
+  assert.match(WORKER, /const path = url\.pathname;/);
 });

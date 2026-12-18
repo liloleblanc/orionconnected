@@ -46,7 +46,8 @@ __name(adbFetch, "adbFetch");
 
 // worker/fids-proxy.js — v219
 // Single canonical worker. Implements: ADB proxy, AI city/hotel backgrounds,
-// destination info, airport-config + airline-override + media-config/library.
+// airport-config + airline-override + media-config/library (the AI destination
+// info route is gone since v24200).
 //
 // ╔═══════════════════════════════════════════════════════════════════════════╗
 // ║  AERODATABOX / RAPIDAPI IS DISCONNECTED — 2026-09-10                      ║
@@ -108,11 +109,17 @@ __name(adbFetch, "adbFetch");
 //   TIO_KEY                — Tomorrow.io API key (weather)
 //   VECTEEZY_TOKEN         — optional, Vecteezy API bearer token (stock search/import)
 //   VECTEEZY_ACCOUNT_ID    — optional, Vecteezy account id (V2 URL path segment)
+//   WINGBITS_KEY           — optional, Wingbits Flight Data API key (x-api-key,
+//                            customer-api.wingbits.com), read ONLY by the private
+//                            Moncton trial on the one-minute schedule
+//                            (wingbitsTestCron). Capped by WINGBITS_DAILY_CAP,
+//                            stops at WINGBITS_TEST_UNTIL; without it nothing runs.
 //
 // REQUIRED bindings (CORRECTED 2026-08-15 — see docs/OPERATIONS-BRIEF.md):
 //   FIDS_USERS         KV — users, airport config, airline overrides, media
 //   FIDS_LIVE_FLIGHTS  KV — webhook flight cache (36h TTL)
-//   CITY_BG_CACHE      KV — AI backgrounds + destination info
+//   CITY_BG_CACHE      KV — AI backgrounds (and old destination info entries,
+//                      which the clear-cache route still removes)
 //   FIDS_ASSETS        R2 — logos and uploaded media
 //   AI                    — Workers AI
 //
@@ -145,6 +152,12 @@ __name(adbFetch, "adbFetch");
 // admin intervention. hashPassword() is kept solely to verify those legacy
 // records and must never be used to CREATE one again.
 const PBKDF2_ITERATIONS = 210000;
+// Cloudflare's network can refuse a count above 100,000 even where the local
+// runtime takes it. A refusal falls back to this count instead of failing the
+// save: without that, adding a person or changing a password would answer a
+// bare error page. The count is stored with each hash, so records of
+// both kinds keep working side by side.
+const PBKDF2_ITERATIONS_SAFE = 100000;
 
 async function hashPassword(password) {
   const encoder = new TextEncoder();
@@ -175,12 +188,14 @@ __name(pbkdf2Hash, "pbkdf2Hash");
 // Build the stored credential for a NEW or CHANGED password.
 async function makePasswordRecord(password) {
   const salt = randomSaltB64();
-  return {
-    alg: "pbkdf2-sha256",
-    salt,
-    iterations: PBKDF2_ITERATIONS,
-    hash: await pbkdf2Hash(password, salt, PBKDF2_ITERATIONS)
-  };
+  let iterations = PBKDF2_ITERATIONS, hash;
+  try {
+    hash = await pbkdf2Hash(password, salt, iterations);
+  } catch (e) {
+    iterations = PBKDF2_ITERATIONS_SAFE;
+    hash = await pbkdf2Hash(password, salt, iterations);
+  }
+  return { alg: "pbkdf2-sha256", salt, iterations, hash };
 }
 __name(makePasswordRecord, "makePasswordRecord");
 
@@ -209,9 +224,42 @@ async function verifyPassword(user, password) {
   return "no";
 }
 __name(verifyPassword, "verifyPassword");
-async function createJwt(payload, secret) {
+// v24200 — NO SIGNING SECRET, NO TOKEN. JWT_SECRET signs every session token
+// and checks it on every authenticated request. A missing secret was refused
+// only by accident (WebCrypto will not import a zero-length HMAC key), so a
+// worker deployed without the secret (or with a blank one) would hand out or
+// accept tokens anyone could forge. Both functions now refuse a missing or
+// blank secret: createJwt throws (handleLogin answers 500 first) and
+// verifyJwt rejects every token, so every authenticated route answers 401.
+//
+// A secret shorter than JWT_SECRET_RECOMMENDED characters is still used, with
+// a warning in the log once per isolate. Nothing in the repository shows the
+// length of the live secret, and this worker deploys by itself when main
+// changes: refusing a short one here would sign everyone out, and stop every
+// sign-in, the moment this merged. Replace the secret with a random value of
+// JWT_SECRET_RECOMMENDED characters or more (that signs everyone out once),
+// and raise the floor in a change of its own after that.
+const JWT_SECRET_RECOMMENDED = 32;
+let _jwtShortWarned = false;
+function jwtSecretOk(secret) {
+  if (typeof secret !== "string" || secret.trim().length === 0) return false;
+  if (secret.trim().length < JWT_SECRET_RECOMMENDED && !_jwtShortWarned) {
+    _jwtShortWarned = true;
+    console.warn("[auth] JWT_SECRET is shorter than " + JWT_SECRET_RECOMMENDED + " characters; replace it with a longer random value");
+  }
+  return true;
+}
+__name(jwtSecretOk, "jwtSecretOk");
+// `notBefore` (v24227): the account's sessionsFrom. A sign-in is never dated
+// before it, so a sign-in made in the same second as a change that ended the
+// older ones (a lower role, a new account under an old name) still counts.
+// Never more than a minute ahead, whatever sessionsFrom says: a date far
+// ahead would keep a sign-in good for as long.
+async function createJwt(payload, secret, notBefore) {
+  if (!jwtSecretOk(secret)) throw new Error("JWT_SECRET is missing or blank");
   const header = { alg: "HS256", typ: "JWT" };
-  const now = Math.floor(Date.now() / 1e3);
+  const nowSec = Math.floor(Date.now() / 1e3);
+  const now = Math.max(nowSec, Number(notBefore) > 0 ? Math.min(Math.floor(Number(notBefore)), nowSec + 60) : 0);
   const fullPayload = {
     ...payload,
     iat: now,
@@ -235,6 +283,7 @@ async function createJwt(payload, secret) {
 }
 __name(createJwt, "createJwt");
 async function verifyJwt(token, secret) {
+  if (!jwtSecretOk(secret)) return null;   // v24200 — see jwtSecretOk
   try {
     const parts = token.split(".");
     if (parts.length !== 3) return null;
@@ -305,33 +354,200 @@ async function listAllUsers(env) {
         username: key.name.replace("user:", ""),
         role: user.role,
         displayName: user.displayName,
-        createdAt: user.createdAt
+        createdAt: user.createdAt,
+        // v24227 — the airports a Manager may change (see canChangeAirport)
+        airports: airportList(user.airports) || []
       });
     }
   }
   return users;
 }
 __name(listAllUsers, "listAllUsers");
+// The first account. Runs on a sign-in only, and only while there is NO account
+// at all: it used to run on every request and to look for the name "admin", so
+// a deleted "admin" came back by itself, and every board's every request paid
+// for the look.
 async function seedAdmin(env) {
-  const existing = await getUser(env, "admin");
-  if (!existing) {
-    await saveUser(env, "admin", {
-      password: await makePasswordRecord(env.SEED_ADMIN_PASSWORD || crypto.randomUUID()),
-      role: "admin",
-      displayName: "Administrator",
-      createdAt: (/* @__PURE__ */ new Date()).toISOString()
-    });
-    console.log("[FIDS] Seeded default admin user");
-  }
+  const any = await env.FIDS_USERS.list({ prefix: "user:", limit: 1 });
+  // (the second look: a list can run behind, and an account is never written over)
+  if (any.keys.length || await getUser(env, "admin")) return;
+  await saveUser(env, "admin", {
+    password: await makePasswordRecord(env.SEED_ADMIN_PASSWORD || crypto.randomUUID()),
+    role: "admin",
+    displayName: "Administrator",
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  console.log("[FIDS] Seeded default admin user");
 }
 __name(seedAdmin, "seedAdmin");
+// The way back in when no admin account is left (two admins moved each other
+// down at the same moment, say: KV cannot check and change in one step). Only
+// the name "admin", only with the seed password the worker was set up with
+// (SEED_ADMIN_PASSWORD), and only while no account at all is an admin. It makes
+// "admin" an admin again with that password and ends its older sign-ins.
+async function recoverAdmin(env, username, password) {
+  if (username !== "admin" || !env.SEED_ADMIN_PASSWORD) return;
+  if (!safeEqual(password, env.SEED_ADMIN_PASSWORD)) return;
+  const users = await listAllUsers(env);
+  if (!users.length || users.some((u) => u.role === "admin")) return;
+  const old = (await getUser(env, "admin")) || {};
+  const next = {
+    ...old,
+    password: await makePasswordRecord(env.SEED_ADMIN_PASSWORD),
+    role: "admin",
+    displayName: old.displayName || "Administrator",
+    createdAt: old.createdAt || (/* @__PURE__ */ new Date()).toISOString(),
+    sessionsFrom: Math.floor(Date.now() / 1e3)
+  };
+  delete next.passwordHash;
+  await saveUser(env, "admin", next);
+  console.log("[FIDS] No admin account was left; admin restored with the seed password");
+}
+__name(recoverAdmin, "recoverAdmin");
+
+// ── ACCOUNT RULES ─────────────────────────────────────────────────────────
+const USER_ROLES = ["admin", "operator", "viewer"];
+const USER_NAME_RE = /^[a-z0-9][a-z0-9._-]{1,31}$/;
+const PASSWORD_MIN = 10;
+const normUser = /* @__PURE__ */ __name((v) => String(v == null ? "" : v).trim().toLowerCase(), "normUser");
+// A password is checked as typed, never trimmed. Only a NEW one has a minimum
+// length (PASSWORD_MIN): an older, shorter one still signs in. The answer is a
+// code; the routes word it for the settings page.
+function passwordProblem(v) {
+  if (typeof v !== "string" || v.length < PASSWORD_MIN) return "short";
+  if (v.length > 200) return "long";
+  // the boards trim what is typed at their sign-in, so a password that starts
+  // or ends with a space could never be used there
+  if (v !== v.trim()) return "spaces";
+  return "";
+}
+const PASSWORD_WORDS = {
+  short: "The password needs 10 characters or more",
+  long: "The password is too long",
+  spaces: "A password cannot start or end with a space"
+};
+__name(passwordProblem, "passwordProblem");
+// ── WHO MAY CHANGE WHAT (v24227) ──────────────────────────────────────────
+// Admin: everything. Manager ("operator"): the look and the screens of the
+// airports named in their account (user.airports, set by an Admin on the
+// settings page), and nothing else; a Manager with no airport changes
+// nothing. User ("viewer"): signs in and looks, and changes nothing.
+// Decided here, on every request, from the account as it is now (accountOf),
+// never from what a token says.
+//
+//   the look of an airport    PUT  /api/airport-config/{code}
+//   (name, logo, colours,     POST /api/airport-config/{code}/logo
+//    font, rows, ticker...)
+//   the screens of an airport GET  /api/screens (only theirs)
+//                             PUT, DELETE /api/screens/{id}
+//
+// Everything else that writes stays with an Admin: people, deleting an
+// airport's settings, a font for many airports, the dry dock, the media
+// library and the airline ads, airline logo swaps, stock pictures.
+const RANK_OF_ROLE = { viewer: 1, operator: 2, admin: 3 };
+const AIRPORTS_MAX = 100;
+const AIRPORT_CODE_RE = /^[A-Z0-9]{3,4}$/;
+// A list of airport codes as stored: upper case, each once. null when the
+// value is not a list of codes at all (a request that sends one is refused).
+function airportList(v) {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > AIRPORTS_MAX) return null;
+  const out = [];
+  for (const raw of v) {
+    if (typeof raw !== "string") return null;
+    const c = raw.trim().toUpperCase();
+    if (!AIRPORT_CODE_RE.test(c)) return null;
+    if (out.indexOf(c) === -1) out.push(c);
+  }
+  return out;
+}
+__name(airportList, "airportList");
+// May this account change the look and the screens of this airport?
+function canChangeAirport(account, code) {
+  if (!account) return false;
+  if (account.role === "admin") return true;
+  if (account.role !== "operator") return false;
+  const c = String(code || "").toUpperCase();
+  return Array.isArray(account.airports) && AIRPORT_CODE_RE.test(c) && account.airports.indexOf(c) !== -1;
+}
+__name(canChangeAirport, "canChangeAirport");
+function airportRefused(origin) {
+  return jsonResponse({ error: "Only an Admin, or a Manager of this airport, can change this" }, 403, origin);
+}
+__name(airportRefused, "airportRefused");
+// True when `username` is the only admin account left.
+async function isLastAdmin(env, username) {
+  const admins = (await listAllUsers(env)).filter((u) => u.role === "admin").map((u) => u.username);
+  return admins.length === 1 && admins[0] === username;
+}
+__name(isLastAdmin, "isLastAdmin");
+// "/auth/users/Marie" → "marie": names are kept in lower case
+function userFromPath(path) {
+  const raw = path.split("/").pop();
+  try { return normUser(decodeURIComponent(raw)); } catch (e) { return normUser(raw); }
+}
+__name(userFromPath, "userFromPath");
+async function readJsonBody(request) {
+  try { const b = await request.json(); return b && typeof b === "object" && !Array.isArray(b) ? b : null; }
+  catch (e) { return null; }
+}
+__name(readJsonBody, "readJsonBody");
+// Sign-in tries, counted per address by Cloudflare's rate limiter
+// (LOGIN_LIMIT in wrangler.fids-proxy.jsonc). Where the binding is missing or
+// fails, sign-in still works: a counter that breaks must not lock staff out.
+// An IPv6 address is counted by its first four groups (its /64): one machine
+// normally holds a whole /64, and a fresh address for every try would
+// otherwise start a fresh count every time.
+function loginKey(ip) {
+  const a = String(ip || "").trim().toLowerCase();
+  if (!a.includes(":")) return a || "unknown";
+  const [head, tail] = a.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail === undefined ? [] : (tail ? tail.split(":") : []);
+  const groups = tail === undefined ? h : h.concat(Array(Math.max(0, 8 - h.length - t.length)).fill("0"), t);
+  return groups.slice(0, 4).map((g) => (g || "0").replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
+__name(loginKey, "loginKey");
+async function loginTooOften(request, env) {
+  if (!env.LOGIN_LIMIT || typeof env.LOGIN_LIMIT.limit !== "function") return false;
+  try {
+    const { success } = await env.LOGIN_LIMIT.limit({ key: "login:" + loginKey(request.headers.get("CF-Connecting-IP")) });
+    return success === false;
+  } catch (e) { return false; }
+}
+__name(loginTooOften, "loginTooOften");
+// Who a token speaks for NOW. The token proves who signed in; the account says
+// whether they still may, and as what. Without this a deleted account, or one
+// moved down from admin, kept its old rights until the token ran out (24 h).
+async function accountOf(env, payload) {
+  const name = normUser(payload && payload.sub);
+  if (!name) return null;
+  const user = await getUser(env, name);
+  if (!user || !USER_ROLES.includes(user.role)) return null;
+  // a new password, a lower role, or a new account under this name ends every
+  // sign-in made before it
+  if (user.sessionsFrom && !((payload.iat || 0) >= user.sessionsFrom)) return null;
+  // the role and the airports are the account's, whatever the token says
+  return { ...payload, sub: name, role: user.role, name: user.displayName, airports: airportList(user.airports) || [] };
+}
+__name(accountOf, "accountOf");
 async function handleLogin(request, env, origin) {
-  const { username, password } = await request.json();
-  if (!username || !password) {
+  const body = await readJsonBody(request);
+  const username = normUser(body && body.username);
+  const password = body && body.password;
+  if (!username || typeof password !== "string" || !password) {
     return jsonResponse({ error: "Username and password required" }, 400, origin);
   }
-  const user = await getUser(env, username.toLowerCase());
+  if (await loginTooOften(request, env)) {
+    return jsonResponse({ error: "Too many tries. Wait a minute, then try again." }, 429, origin);
+  }
+  await seedAdmin(env);
+  await recoverAdmin(env, username, password);
+  const user = await getUser(env, username);
   if (!user) {
+    // the same work as a real check, so a wrong name answers no faster than a
+    // wrong password and the time taken never tells which names exist
+    try { await makePasswordRecord(password); } catch (e) { /* the answer is 401 either way */ }
     return jsonResponse({ error: "Invalid credentials" }, 401, origin);
   }
   const verdict = await verifyPassword(user, password);
@@ -345,20 +561,31 @@ async function handleLogin(request, env, origin) {
     try {
       user.password = await makePasswordRecord(password);
       delete user.passwordHash;
-      await saveUser(env, username.toLowerCase(), user);
+      await saveUser(env, username, user);
     } catch (e) { /* login still succeeds — the upgrade retries next sign-in */ }
   }
+  // v24200 — a worker without a signing secret signs nobody in
+  if (!jwtSecretOk(env.JWT_SECRET)) {
+    console.error("[auth] JWT_SECRET is missing or blank; sign-in refused");
+    return jsonResponse({ error: "Sign-in is not configured" }, 500, origin);
+  }
+  // v24227 — the airports go in the token and the answer for the pages to
+  // show the right controls at once; the worker itself never reads them
+  // from a token (accountOf).
+  const airports = airportList(user.airports) || [];
   const token = await createJwt({
-    sub: username.toLowerCase(),
+    sub: username,
     role: user.role,
-    name: user.displayName
-  }, env.JWT_SECRET);
+    name: user.displayName,
+    airports
+  }, env.JWT_SECRET, user.sessionsFrom);
   return jsonResponse({
     token,
     user: {
-      username: username.toLowerCase(),
+      username,
       role: user.role,
-      displayName: user.displayName
+      displayName: user.displayName,
+      airports
     }
   }, 200, origin);
 }
@@ -375,28 +602,36 @@ async function handleCreateUser(request, env, payload, origin) {
   if (payload.role !== "admin") {
     return jsonResponse({ error: "Admin access required" }, 403, origin);
   }
-  const { username, password, role, displayName } = await request.json();
-  if (!username || !password || !role) {
+  const body = await readJsonBody(request);
+  const username = normUser(body && body.username);
+  if (!body || !username || !body.password || !body.role) {
     return jsonResponse({ error: "username, password, and role required" }, 400, origin);
   }
-  const validRoles = ["admin", "operator", "viewer"];
-  if (!validRoles.includes(role)) {
-    return jsonResponse({ error: `Invalid role. Must be: ${validRoles.join(", ")}` }, 400, origin);
+  if (!USER_NAME_RE.test(username)) {
+    return jsonResponse({ error: "A user name is 2 to 32 letters, numbers, dots, dashes or underscores, with no spaces" }, 400, origin);
   }
-  const existing = await getUser(env, username.toLowerCase());
-  if (existing) {
+  if (!USER_ROLES.includes(body.role)) {
+    return jsonResponse({ error: `Invalid role. Must be: ${USER_ROLES.join(", ")}` }, 400, origin);
+  }
+  const bad = passwordProblem(body.password);
+  if (bad) return jsonResponse({ error: PASSWORD_WORDS[bad], problem: "password-" + bad }, 400, origin);
+  if (await getUser(env, username)) {
     return jsonResponse({ error: "User already exists" }, 409, origin);
   }
-  await saveUser(env, username.toLowerCase(), {
-    password: await makePasswordRecord(password),
-    role,
-    displayName: displayName || username,
-    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  const airports = airportList(body.airports);
+  if (!airports) return jsonResponse({ error: "airports must be a list of airport codes, like YQM" }, 400, origin);
+  const displayName = String(body.displayName || body.username).trim().slice(0, 60);
+  await saveUser(env, username, {
+    password: await makePasswordRecord(body.password),
+    role: body.role,
+    displayName,
+    airports,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    // v24227 — a sign-in kept from an older account that had this name (and
+    // was removed) is not one of this account's
+    sessionsFrom: Math.floor(Date.now() / 1e3) + 1
   });
-  return jsonResponse({
-    success: true,
-    user: { username: username.toLowerCase(), role, displayName: displayName || username }
-  }, 201, origin);
+  return jsonResponse({ success: true, user: { username, role: body.role, displayName, airports } }, 201, origin);
 }
 __name(handleCreateUser, "handleCreateUser");
 async function handleUpdateUser(request, env, payload, origin, username) {
@@ -407,22 +642,50 @@ async function handleUpdateUser(request, env, payload, origin, username) {
   if (!user) {
     return jsonResponse({ error: "User not found" }, 404, origin);
   }
-  const updates = await request.json();
+  const updates = await readJsonBody(request);
+  if (!updates) return jsonResponse({ error: "Nothing to change" }, 400, origin);
+  // every check comes before the first change, so a refused save changes nothing
+  if (updates.password) {
+    const bad = passwordProblem(updates.password);
+    if (bad) return jsonResponse({ error: PASSWORD_WORDS[bad], problem: "password-" + bad }, 400, origin);
+  }
+  if (updates.role) {
+    if (!USER_ROLES.includes(updates.role)) {
+      return jsonResponse({ error: "Invalid role" }, 400, origin);
+    }
+    if (user.role === "admin" && updates.role !== "admin" && await isLastAdmin(env, username)) {
+      return jsonResponse({ error: "This is the last admin account, so it has to stay an admin" }, 409, origin);
+    }
+  }
+  let airports = null;
+  if (updates.airports !== undefined) {
+    airports = airportList(updates.airports);
+    if (!airports) return jsonResponse({ error: "airports must be a list of airport codes, like YQM" }, 400, origin);
+  }
+  const nowSec = Math.floor(Date.now() / 1e3);
   if (updates.password) {
     user.password = await makePasswordRecord(updates.password);
     delete user.passwordHash;   // v23169 — never leave the weak hash behind
+    // every sign-in made with the old password ends here (see accountOf),
+    // one made earlier in this same second too
+    user.sessionsFrom = Math.max(Number(user.sessionsFrom) || 0, nowSec + 1);
   }
-  if (updates.role) {
-    const validRoles = ["admin", "operator", "viewer"];
-    if (!validRoles.includes(updates.role)) {
-      return jsonResponse({ error: "Invalid role" }, 400, origin);
-    }
-    user.role = updates.role;
+  // v24227 — a lower role signs the person out of every screen at once: every
+  // sign-in made before this second ends (see accountOf). A higher role, or
+  // other airports, take effect on the next request, with no sign-out.
+  if (updates.role && RANK_OF_ROLE[updates.role] < (RANK_OF_ROLE[user.role] || 0)) {
+    user.sessionsFrom = Math.max(Number(user.sessionsFrom) || 0, nowSec + 1);
   }
-  if (updates.displayName) {
-    user.displayName = updates.displayName;
-  }
+  if (updates.role) user.role = updates.role;
+  if (airports) user.airports = airports;
+  if (updates.displayName) user.displayName = String(updates.displayName).trim().slice(0, 60) || user.displayName;
   await saveUser(env, username, user);
+  // A person who changes their own password stays signed in where they are:
+  // the answer carries a new sign-in for the page that asked.
+  if (updates.password && username === payload.sub && jwtSecretOk(env.JWT_SECRET) && !(RANK_OF_ROLE[user.role] < (RANK_OF_ROLE[payload.role] || 0))) {
+    const token = await createJwt({ sub: username, role: user.role, name: user.displayName, airports: airportList(user.airports) || [] }, env.JWT_SECRET, user.sessionsFrom);
+    return jsonResponse({ success: true, token }, 200, origin);
+  }
   return jsonResponse({ success: true }, 200, origin);
 }
 __name(handleUpdateUser, "handleUpdateUser");
@@ -432,6 +695,12 @@ async function handleDeleteUser(request, env, payload, origin, username) {
   }
   if (username === payload.sub) {
     return jsonResponse({ error: "Cannot delete yourself" }, 400, origin);
+  }
+  if (!(await getUser(env, username))) {
+    return jsonResponse({ error: "User not found" }, 404, origin);
+  }
+  if (await isLastAdmin(env, username)) {
+    return jsonResponse({ error: "This is the last admin account, so it cannot be deleted" }, 409, origin);
   }
   await deleteUserKV(env, username);
   return jsonResponse({ success: true }, 200, origin);
@@ -473,10 +742,11 @@ __name(isAdmin, "isAdmin");
 // Destructive maintenance routes live OUTSIDE the `/api/` auth gate, because
 // that gate is a path-prefix opt-in rather than default-deny. Four of them were
 // reachable with no credentials at all: the cache wipe, the credit refill, the
-// webhook delete and the cached-flight delete. Two neighbours in the same block
-// (/webhook/flight and /subscriptions/create-yqm) already gate on
+// webhook delete and the cached-flight delete. /webhook/flight already gated on
 // ADB_WEBHOOK_SECRET, so this reuses that established pattern rather than
-// inventing a second scheme.
+// inventing a second scheme. (This note said /subscriptions/create-yqm was
+// gated too. It was not: it read the secret only to build the address it
+// subscribes, and checked no caller. It calls requireOpsSecret since v24200.)
 // NOTE: this is a stopgap for the specific destructive routes. The structural
 // fix is to make the router default-deny with an explicit public allowlist, so
 // that a route added outside /api/ is not public by construction.
@@ -509,6 +779,12 @@ function extFromContentType(ct) {
 }
 __name(extFromContentType, "extFromContentType");
 
+// v24230 — a record that holds only the gate corrections and test flights
+// of an airport (ops, handleAirportOps), and no setting of its own.
+function opsOnlyRecord(cfg) {
+  return !!(cfg && typeof cfg === "object" && !Array.isArray(cfg) && Object.keys(cfg).every((f) => f === "ops"));
+}
+__name(opsOnlyRecord, "opsOnlyRecord");
 async function handleListAirports(env, origin) {
   const list = await env.FIDS_USERS.list({ prefix: "airport:" });
   const airports = [];
@@ -517,6 +793,9 @@ async function handleListAirports(env, origin) {
     if (data) {
       try {
         const cfg = JSON.parse(data);
+        // v24230 — a record that holds only the gate corrections and test
+        // flights of an airport (ops, handleAirportOps) is no airport setting
+        if (opsOnlyRecord(cfg)) continue;
         airports.push({
           code: k.name.replace("airport:", ""),
           displayName: cfg.displayName || "",
@@ -531,20 +810,79 @@ async function handleListAirports(env, origin) {
 }
 __name(handleListAirports, "handleListAirports");
 
+// A public read never says who made the change: an account name is half a
+// sign-in, and these answers go to anyone. The stored record keeps it.
+function withoutNames(v) {
+  if (Array.isArray(v)) return v.map(withoutNames);
+  if (!v || typeof v !== "object") return v;
+  const out = {};
+  for (const k of Object.keys(v)) if (k !== "updatedBy" && k !== "uploadedBy") out[k] = withoutNames(v[k]);
+  return out;
+}
+__name(withoutNames, "withoutNames");
 async function handleGetAirport(env, origin, code) {
   const data = await env.FIDS_USERS.get(`airport:${normIata(code)}`);
   if (!data) return jsonResponse({ error: "Not configured" }, 404, origin);
-  try { return jsonResponse(JSON.parse(data), 200, origin); }
+  try { return jsonResponse(withoutNames(JSON.parse(data)), 200, origin); }
   catch (e) { return jsonResponse({ error: "Corrupt config" }, 500, origin); }
 }
 __name(handleGetAirport, "handleGetAirport");
 
+// v24221 — the sizes of the airport logo in the band: large is the whole fit,
+// medium 85% and small 70% of it (fids-core.js _fidsAirportLogoFit).
+const AIRPORT_LOGO_SIZES = ["small", "medium", "large"];
+// v24227 (review) — the address of a logo is written into the markup of the
+// boards, so only a plain address of a picture of ours is kept: our bucket,
+// then a path of letters, digits and . _ ~ % / -, then at most a query of the
+// same kind (an uploaded logo ends ?v=<time>). Never a quote, < > or a space,
+// which would end the attribute it is written into.
+const LOGO_URL_RE = new RegExp("^" + R2_PUBLIC_BASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/[A-Za-z0-9._~%/-]+(\\?[A-Za-z0-9=&._-]*)?$");
+const LOGO_URL_UNSAFE_RE = /["'<>\\`\s]/;
+// What a Manager may send to the settings of an airport, at most (the
+// colour sets of an airport are a few hundred bytes each).
+const AIRPORT_BODY_MAX = 256 * 1024;
 async function handlePutAirport(request, env, payload, origin, code) {
-  if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
-  const body = await request.json();
   const norm = normIata(code);
+  // v24227 — an Admin, or a Manager of this airport (canChangeAirport)
+  if (!canChangeAirport(payload, norm)) return airportRefused(origin);
+  const admin = isAdmin(payload);
+  let body;
+  if (admin) body = await request.json();
+  else {
+    const raw = await request.text();
+    if (raw.length > AIRPORT_BODY_MAX) return jsonResponse({ error: "Too much at once (at most 256 KB)" }, 413, origin);
+    try { body = JSON.parse(raw); } catch (e) { return jsonResponse({ error: "Body must be JSON" }, 400, origin); }
+  }
   const existing = await env.FIDS_USERS.get(`airport:${norm}`);
   let cfg = existing ? JSON.parse(existing) : {};
+  // The logo, for everyone (v24227 review): a picture of ours (the media
+  // library, or one uploaded for this airport), or the one the airport has
+  // now when its address is a plain one (its size changed), or none. An
+  // Admin may also keep a logo with no picture (its place only, as the old
+  // menu saves it); a Manager never names an address anywhere else.
+  if (body && typeof body === "object" && body.logo !== undefined && body.logo !== null) {
+    const had = cfg.logo && typeof cfg.logo === "object" ? cfg.logo.url : null;
+    const url = typeof body.logo === "object" && !Array.isArray(body.logo) ? String(body.logo.url || "") : null;
+    const ours = url !== null && LOGO_URL_RE.test(url);
+    const same = url !== null && !!had && url === had && !LOGO_URL_UNSAFE_RE.test(url);
+    const none = url === "" && admin;
+    if (!(ours || same || none)) {
+      return jsonResponse({ error: "The logo must be a picture of the media library, or one uploaded for this airport" }, 400, origin);
+    }
+    // The stored file of the logo (logo.r2Key) is the file the record holds
+    // for this airport. A Manager names only the file of this airport there,
+    // or the one kept now: another is left out of what is kept.
+    const hadKey = cfg.logo && typeof cfg.logo === "object" ? cfg.logo.r2Key : undefined;
+    const ownKey = new RegExp("^airports/" + norm.toLowerCase().replace(/[^a-z0-9]/g, "") + "/logo\\.(png|jpg|webp|gif|svg)$");
+    if (!admin && body.logo.r2Key !== undefined && !(ownKey.test(String(body.logo.r2Key || "")) || (hadKey !== undefined && body.logo.r2Key === hadKey))) {
+      body.logo = { ...body.logo };
+      delete body.logo.r2Key;
+    }
+  }
+  if (!admin && body && typeof body === "object") {
+    // fonts from other addresses: an Admin only
+    delete body.customFonts;
+  }
   // v23174 additions — the rest of the customise surface. This list matches
   // the worker deployed by hand on 2026-08-18 (read back from the dashboard);
   // dropping any of these silently loses operator customizations on save.
@@ -569,6 +907,7 @@ async function handlePutAirport(request, env, payload, origin, code) {
     "displayMode",    // auto | light | dark
     "wxIcons",        // v24035 — weather icons: '' nothing chosen (Day & night) | classic | daynight | colour | solid
     "floor",          // the bottom of the departures and arrivals: '' nothing chosen (Earth, now) | earth | classic
+    "rowPalette",     // the rows of the departures and arrivals: '' nothing chosen (the theme) | airport (the airport logo colours)
     "gateBlocks",     // order + on/off of the gate screen blocks
     "tickerMessage"
   ];
@@ -578,29 +917,320 @@ async function handlePutAirport(request, env, payload, origin, code) {
   if (cfg.wxIcons !== undefined && !["", "classic", "daynight", "colour", "solid"].includes(cfg.wxIcons)) delete cfg.wxIcons;
   // only a bottom the boards know is stored
   if (cfg.floor !== undefined && !["", "earth", "classic"].includes(cfg.floor)) delete cfg.floor;
+  // v24199 — only a row size the boards know is stored ('' is nothing chosen: the start size)
+  if (cfg.logoSize !== undefined && !["", "small", "medium", "large"].includes(cfg.logoSize)) delete cfg.logoSize;
+  // only a row look the boards know is stored
+  if (cfg.rowPalette !== undefined && !["", "airport"].includes(cfg.rowPalette)) delete cfg.rowPalette;
+  // v24221 — the size of the airport logo in the band of the boards
+  // (logo.size, not the row size above): only a size the boards know is
+  // stored; nothing stored is large, the whole fit. The other logo fields are
+  // kept as they were sent.
+  if (cfg.logo && typeof cfg.logo === "object" && cfg.logo.size !== undefined && !AIRPORT_LOGO_SIZES.includes(cfg.logo.size)) delete cfg.logo.size;
   cfg.updatedAt = Date.now();
   cfg.updatedBy = payload.sub;
   await env.FIDS_USERS.put(`airport:${norm}`, JSON.stringify(cfg));
-  return jsonResponse({ success: true, config: cfg }, 200, origin);
+  // a Manager is not told who else changed it (withoutNames)
+  return jsonResponse({ success: true, config: admin ? cfg : withoutNames(cfg) }, 200, origin);
 }
 __name(handlePutAirport, "handlePutAirport");
 
-async function handleDeleteAirport(env, payload, origin, code) {
-  if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
-  const norm = normIata(code);
-  try {
-    const existing = await env.FIDS_USERS.get(`airport:${norm}`);
-    if (existing) {
-      const cfg = JSON.parse(existing);
-      if (cfg.logo && cfg.logo.r2Key) {
-        try { await env.FIDS_ASSETS.delete(cfg.logo.r2Key); } catch (e) {}
-      }
-    }
-  } catch (e) {}
-  await env.FIDS_USERS.delete(`airport:${norm}`);
-  return jsonResponse({ success: true }, 200, origin);
+// v24226 — DELETING AN AIRPORT'S WHOLE CONFIG IS REFUSED, FOR EVERY ROLE.
+// The old board menu's Delete config was its only caller, and it is gone:
+// one click wiped the airport's whole look (theme, colours, font, row size,
+// weather, gate blocks, ticker, logo and its file) while its warning spoke of
+// the name, logo and position only. Nothing is read, written or deleted here;
+// each setting is changed on the settings page. A 405 names the methods the
+// address still takes (Allow): GET (public read) and PUT (save).
+function refuseDeleteAirport(origin) {
+  const res = jsonResponse({ error: "Deleting an airport's whole config is not offered any more. Change each setting on the settings page." }, 405, origin);
+  res.headers.set("Allow", "GET, PUT");
+  return res;
 }
-__name(handleDeleteAirport, "handleDeleteAirport");
+__name(refuseDeleteAirport, "refuseDeleteAirport");
+
+// ── GATE CORRECTIONS AND TEST FLIGHTS OF AN AIRPORT (v24230) ──────────────
+// What staff correct on a departure in the Override panel of the boards (its
+// gate, aircraft type, registration, equipment code, status, a new time and
+// a ready-made message) and the test flights of the Test flight form were
+// kept in one browser only, so the screen it was typed on disagreed with
+// every other screen of the airport. They are kept here now, for the
+// airport, in its own record (airport:{code}, field ops), and every board of
+// the airport reads them with the airport settings it already asks for
+// every 10 seconds (GET /api/airport-config/{code} answers ops with the
+// rest): no board makes a new request. A change here never moves the
+// record's updatedAt, which says when the LOOK last changed (the boards
+// weigh a device copy of the look against it); ops.at says when these did.
+//
+//   PUT    /api/airport-ops/{code}/fixes         save the correction of one departure
+//   DELETE /api/airport-ops/{code}/fixes/{key}   remove it (key: FLIGHT_YYYY-MM-DD)
+//   POST   /api/airport-ops/{code}/tests         add a test flight
+//   DELETE /api/airport-ops/{code}/tests/{id}    remove it
+//   GET    /api/airport-ops/{code}               read them (anyone signed in)
+//
+// Who: an Admin, or a Manager of that airport (canChangeAirport). A User
+// reads and never writes; signed out, the gate of /api/ answers 401. Any
+// other method on these addresses is 405, with the methods it takes.
+//
+// Every field is checked here, never trusted from the page: a status is one
+// of the words the boards know; a gate, a registration, a type and an
+// equipment code are short codes; a time is HH:MM, read in the AIRPORT's
+// time zone (the one this worker knows for its feed, else the one of the
+// boards' own table the page sends, checked to be a real zone), never in the
+// zone of the computer it was typed on. A message is never text: it is the
+// id of one of the ready-made gate messages (OPS_MESSAGES), which the boards
+// print in all nine languages (board-strings.js opsMsg*). The day of a
+// correction is the airport's own calendar day of the departure's schedule,
+// so the same number the next day is another departure.
+//
+// A correction ends by itself when its flight leaves the board: the boards
+// drop a row at the latest DEPART_TRAIL_HRS (3 h) past its schedule, and the
+// correction ends then (OPS_ROW_KEEP_MS past its schedule or its new time,
+// whichever is later); a board applies it only to the departure it was saved
+// for, and only while that departure is on its list. A test flight ends at
+// the end time chosen for it (30 minutes unless chosen, 4 hours at most).
+// Both are removed at once by the DELETE routes, and whatever has ended is
+// dropped from the record at the next change.
+const OPS_STATUS = ["scheduled", "ontime", "delayed", "boarding", "finalcall", "gateclosed", "departed", "cancelled"];
+const OPS_TEST_STATUS = ["ontime", "boarding", "final", "delayed", "scheduled", "cancelled", "gateclosed"];
+// the ready-made gate messages, by id (fids-current/js/board-strings.js
+// opsMsg_<id>, all nine languages; tests/airport-gate-corrections.test.js
+// holds the two lists together)
+const OPS_MESSAGES = ["seatZones", "passReady", "flightFull", "gateChange", "carryOn", "deIcing"];
+const OPS_FIXES_MAX = 200;
+const OPS_TESTS_MAX = 20;
+const OPS_BODY_MAX = 4096;
+const OPS_ROW_KEEP_MS = 3 * 3600e3;
+const OPS_TEST_MIN_DEFAULT = 30;
+const OPS_TEST_MIN_MAX = 240;
+const OPS_FLIGHT_RE = /^(?:[A-Z]{2,3}|[A-Z][0-9]|[0-9][A-Z])[0-9]{1,5}[A-Z]?$/;
+const OPS_AIRLINE_RE = /^(?:[A-Z]{2,3}|[A-Z][0-9]|[0-9][A-Z])$/;
+// v24230 (review) — a gate holds a digit (4, 15B, C-3) or is one letter (A),
+// and a registration is a nationality mark of one or two characters, a dash
+// and up to five more (C-FSNQ, 9H-AEO), or one run with a digit (N123AB,
+// JA801A): the boards print both as typed, so a word (CLOSED, CALL-AGENT)
+// never passes for one.
+const OPS_GATE_RE = /^(?:[A-Z]|(?=[A-Z0-9-]*[0-9])[A-Z0-9](?:[A-Z0-9-]{0,4}[A-Z0-9])?)$/;
+const OPS_REG_RE = /^(?:[A-Z0-9]{1,2}-[A-Z0-9]{1,5}|(?=[A-Z0-9]*[0-9])[A-Z0-9]{2,7})$/;
+const OPS_TYPE_RE = /^(?=[A-Z0-9-]{2,8}$)[A-Z0-9]+(?:-[A-Z0-9]+)?$/;
+const OPS_EQUIP_RE = /^[A-Z0-9]{2,4}$/;
+const OPS_PLACE_RE = /^[A-Z]{3,4}$/;
+const OPS_HHMM_RE = /^([01][0-9]|2[0-3]):([0-5][0-9])$/;
+const OPS_FIX_KEY_RE = /^([A-Z0-9]{3,10})_(\d{4}-\d{2}-\d{2})$/;
+const OPS_TEST_ID_RE = /^[a-z0-9]{6,16}$/;
+
+// A code as typed: upper case, no spaces. Anything but a string or a number
+// is no code at all (null).
+function opsCode(v) {
+  if (v === undefined || v === null) return "";
+  if (typeof v !== "string" && typeof v !== "number") return null;
+  return String(v).trim().toUpperCase().replace(/\s+/g, "");
+}
+__name(opsCode, "opsCode");
+// The airport's time zone: the one this worker reads its feed in, else the
+// one the page sends from the boards' own table, when it is a real zone.
+function opsTz(code, sent) {
+  try {
+    const known = typeof AUTHORITY_HANDLERS !== "undefined" ? AUTHORITY_HANDLERS[String(code).toLowerCase()] : null;
+    if (known && typeof known.tz === "string") return known.tz;
+  } catch (e) { /* the sent zone, below */ }
+  const tz = typeof sent === "string" ? sent.trim() : "";
+  if (!/^(?:UTC|[A-Za-z]+(?:\/[A-Za-z0-9_+-]+){1,2})$/.test(tz)) return null;
+  try { new Intl.DateTimeFormat("en-CA", { timeZone: tz }); return tz; } catch (e) { return null; }
+}
+__name(opsTz, "opsTz");
+// HH:MM on the airport's calendar day `day`, in its zone; with `near`, the
+// day before or after when that is nearer (a new time of 00:30 for a
+// departure at 23:50 is the next morning).
+function opsWallTs(tz, day, hhmm, near) {
+  const m = OPS_HHMM_RE.exec(String(hhmm || ""));
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ""));
+  if (!m || !d) return null;
+  let ts = localTimeObjIn(tz, Number(d[1]), Number(d[2]), Number(d[3]), Number(m[1]), Number(m[2])).ts;
+  if (typeof near === "number") {
+    if (ts < near - 12 * 3600e3) ts = localTimeObjIn(tz, Number(d[1]), Number(d[2]), Number(d[3]) + 1, Number(m[1]), Number(m[2])).ts;
+    else if (ts > near + 12 * 3600e3) ts = localTimeObjIn(tz, Number(d[1]), Number(d[2]), Number(d[3]) - 1, Number(m[1]), Number(m[2])).ts;
+  }
+  return isFinite(ts) ? ts : null;
+}
+__name(opsWallTs, "opsWallTs");
+// The record's ops as kept: only what has not ended, at most the limits.
+function opsLive(ops, now) {
+  const out = { at: (ops && +ops.at) || 0, fixes: {}, tests: [] };
+  const fixes = ops && ops.fixes && typeof ops.fixes === "object" && !Array.isArray(ops.fixes) ? ops.fixes : {};
+  for (const k of Object.keys(fixes)) {
+    const f = fixes[k];
+    if (f && typeof f === "object" && typeof f.expires === "number" && f.expires > now && OPS_FIX_KEY_RE.test(k)) out.fixes[k] = f;
+  }
+  const tests = ops && Array.isArray(ops.tests) ? ops.tests : [];
+  for (const t of tests) if (t && typeof t === "object" && typeof t.until === "number" && t.until > now) out.tests.push(t);
+  return out;
+}
+__name(opsLive, "opsLive");
+// Read the airport's record, change its ops with `change`, write it back.
+// `change` returns an answer to refuse with, or nothing. A record that does
+// not parse is left as it is (500), never overwritten.
+async function opsChange(env, code, change) {
+  const raw = await env.FIDS_USERS.get(`airport:${code}`);
+  let cfg = {};
+  if (raw) {
+    try { cfg = JSON.parse(raw); } catch (e) { return { refused: { error: "The airport record does not read; nothing was changed" }, status: 500 }; }
+    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return { refused: { error: "The airport record does not read; nothing was changed" }, status: 500 };
+  }
+  const now = Date.now();
+  const ops = opsLive(cfg.ops, now);
+  const out = change(ops, now);
+  if (out && out.refused) return out;
+  ops.at = Math.max(now, (+ops.at || 0) + 1);
+  cfg.ops = ops;
+  // v24230 (review) — the store takes about one write a second to a key; a
+  // write it refuses is said, never lost without a word
+  try { await env.FIDS_USERS.put(`airport:${code}`, JSON.stringify(cfg)); }
+  catch (e) { return { refused: { error: "Not saved: the store is busy, try again in a moment" }, status: 503 }; }
+  return { ops, out };
+}
+__name(opsChange, "opsChange");
+async function opsBody(request) {
+  const raw = await request.text();
+  if (raw.length > OPS_BODY_MAX) return { tooBig: true };
+  try { const b = JSON.parse(raw); return b && typeof b === "object" && !Array.isArray(b) ? { body: b } : { body: null }; }
+  catch (e) { return { body: null }; }
+}
+__name(opsBody, "opsBody");
+function opsMethodRefused(origin, allow) {
+  const res = jsonResponse({ error: "This address takes " + allow + " only" }, 405, origin);
+  res.headers.set("Allow", allow);
+  return res;
+}
+__name(opsMethodRefused, "opsMethodRefused");
+const opsBad = /* @__PURE__ */ __name((what) => ({ refused: { error: what }, status: 400 }), "opsBad");
+
+// The correction of one departure, checked field by field. Every field is
+// optional but the flight and its schedule; an empty one is not corrected.
+function opsFixFrom(body, tz, now) {
+  const flight = opsCode(body.flight);
+  if (!flight || !OPS_FLIGHT_RE.test(flight)) return opsBad("The flight number is not one (two or three letters and its number, like AC1987)");
+  const sched = body.sched;
+  if (typeof sched !== "number" || !isFinite(sched) || sched < now - 24 * 3600e3 || sched > now + 3 * 24 * 3600e3) {
+    return opsBad("The departure's scheduled time is missing or not within a day of now");
+  }
+  const day = feedLocalDay(tz, sched);
+  const fix = { flight, day, sched };
+  const gate = opsCode(body.gate);
+  if (gate === null || (gate && !OPS_GATE_RE.test(gate))) return opsBad("A gate is a short code with a digit, like 4, 15B or C-3, or one letter");
+  if (gate) fix.gate = gate;
+  const aircraft = opsCode(body.aircraft);
+  if (aircraft === null || (aircraft && !OPS_TYPE_RE.test(aircraft))) return opsBad("An aircraft type is a short code, like B38M, DH8D or A321");
+  if (aircraft) fix.aircraft = aircraft;
+  const reg = opsCode(body.reg);
+  if (reg === null || (reg && !OPS_REG_RE.test(reg))) return opsBad("A registration is a short code, like C-FSNQ or N123AB");
+  if (reg) fix.reg = reg;
+  const equip = opsCode(body.equip);
+  if (equip === null || (equip && !OPS_EQUIP_RE.test(equip))) return opsBad("An equipment code is two to four letters or digits, like 7M8");
+  if (equip) fix.equip = equip;
+  const status = body.status === undefined || body.status === null ? "" : body.status;
+  if (status !== "" && OPS_STATUS.indexOf(status) === -1) return opsBad("The status is not one the boards know: " + OPS_STATUS.join(", "));
+  if (status) fix.status = status;
+  const revised = body.revised === undefined || body.revised === null ? "" : body.revised;
+  if (revised !== "") {
+    if (typeof revised !== "string" || !OPS_HHMM_RE.test(revised)) return opsBad("A new time is HH:MM, 24-hour, at the airport");
+    fix.revised = revised;
+    fix.revTs = opsWallTs(tz, day, revised, sched);
+    if (!fix.revTs) return opsBad("A new time is HH:MM, 24-hour, at the airport");
+  }
+  const msg = body.msg === undefined || body.msg === null ? "" : body.msg;
+  if (msg !== "" && OPS_MESSAGES.indexOf(msg) === -1) return opsBad("The message must be one of the ready-made gate messages");
+  if (msg) fix.msg = msg;
+  fix.expires = Math.max(sched, fix.revTs || 0) + OPS_ROW_KEEP_MS;
+  return { fix, key: flight + "_" + day, empty: !(fix.gate || fix.aircraft || fix.reg || fix.equip || fix.status || fix.revised || fix.msg) };
+}
+__name(opsFixFrom, "opsFixFrom");
+
+// A test flight, checked field by field. The destination is a place code:
+// the boards name the place from their own tables, in every language, so no
+// typed word reaches a screen.
+function opsTestFrom(body, tz, now) {
+  const flight = opsCode(body.flight);
+  if (!flight || !OPS_FLIGHT_RE.test(flight)) return opsBad("The flight number is not one (two or three letters and its number, like AC1234)");
+  const airline = opsCode(body.airline);
+  if (!airline || !OPS_AIRLINE_RE.test(airline)) return opsBad("The airline is its two-letter or three-letter code, like AC or JZA");
+  const gate = opsCode(body.gate);
+  if (!gate || !OPS_GATE_RE.test(gate)) return opsBad("A gate is a short code with a digit, like 4, 15B or C-3, or one letter");
+  const dest = opsCode(body.dest);
+  if (!dest || !OPS_PLACE_RE.test(dest)) return opsBad("The destination is its three-letter airport code, like YYZ");
+  const status = body.status === undefined || body.status === null || body.status === "" ? "ontime" : body.status;
+  if (OPS_TEST_STATUS.indexOf(status) === -1) return opsBad("The status is not one the boards know: " + OPS_TEST_STATUS.join(", "));
+  const time = body.time;
+  if (typeof time !== "string" || !OPS_HHMM_RE.test(time)) return opsBad("The time is HH:MM, 24-hour, at the airport");
+  // today at the airport, or tomorrow when that time was more than an hour ago
+  const today = feedLocalDay(tz, now);
+  let sched = opsWallTs(tz, today, time);
+  if (!sched) return opsBad("The time is HH:MM, 24-hour, at the airport");
+  if (sched < now - 3600e3) sched = opsWallTs(tz, feedLocalDay(tz, now, 1), time);
+  const t = { flight, airline, gate, dest, status, time, day: feedLocalDay(tz, sched), sched };
+  const equip = opsCode(body.equip);
+  if (equip === null || (equip && !OPS_EQUIP_RE.test(equip))) return opsBad("An equipment code is two to four letters or digits, like 7M8");
+  if (equip) t.equip = equip;
+  const operator = opsCode(body.operator);
+  if (operator === null || (operator && !OPS_AIRLINE_RE.test(operator))) return opsBad("The operating airline is its two-letter or three-letter code, like QK");
+  if (operator && operator !== airline) t.operator = operator;
+  const mins = body.minutes === undefined || body.minutes === null || body.minutes === "" ? OPS_TEST_MIN_DEFAULT : body.minutes;
+  if (typeof mins !== "number" || !Number.isInteger(mins) || mins < 1 || mins > OPS_TEST_MIN_MAX) {
+    return opsBad("A test flight shows for 1 to 240 minutes (30 unless chosen)");
+  }
+  t.until = now + mins * 60e3;
+  return { test: t };
+}
+__name(opsTestFrom, "opsTestFrom");
+
+async function handleAirportOps(request, env, payload, origin, codeRaw, kind, item) {
+  const code = String(codeRaw || "").toUpperCase();
+  if (!AIRPORT_CODE_RE.test(code)) return jsonResponse({ error: "Not an airport code" }, 400, origin);
+  const method = request.method;
+  // GET /api/airport-ops/{code}: anyone signed in reads them
+  if (!kind) {
+    if (method !== "GET") return opsMethodRefused(origin, "GET");
+    let cfg = null;
+    try { cfg = JSON.parse((await env.FIDS_USERS.get(`airport:${code}`)) || "null"); } catch (e) { cfg = null; }
+    return jsonResponse({ ops: withoutNames(opsLive(cfg && cfg.ops, Date.now())) }, 200, origin);
+  }
+  const allow = kind === "fixes" ? (item ? "DELETE" : "PUT") : (item ? "DELETE" : "POST");
+  if (method !== allow) return opsMethodRefused(origin, allow);
+  if (!canChangeAirport(payload, code)) return airportRefused(origin);
+  let r;
+  if (item) {
+    // remove one, in one tap
+    if (kind === "fixes" ? !OPS_FIX_KEY_RE.test(item) : !OPS_TEST_ID_RE.test(item)) return jsonResponse({ error: "Not one of ours" }, 400, origin);
+    r = await opsChange(env, code, (ops) => {
+      if (kind === "fixes") delete ops.fixes[item];
+      else ops.tests = ops.tests.filter((t) => t.id !== item);
+    });
+  } else {
+    const got = await opsBody(request);
+    if (got.tooBig) return jsonResponse({ error: "Too much at once" }, 413, origin);
+    const body = got.body;
+    if (!body) return jsonResponse({ error: "Body must be JSON" }, 400, origin);
+    const tz = opsTz(code, body.tz);
+    if (!tz) return jsonResponse({ error: "The airport's time zone is needed (its zone in the boards' table)" }, 400, origin);
+    const now = Date.now();
+    const made = kind === "fixes" ? opsFixFrom(body, tz, now) : opsTestFrom(body, tz, now);
+    if (made.refused) return jsonResponse(made.refused, made.status, origin);
+    r = await opsChange(env, code, (ops) => {
+      if (kind === "fixes") {
+        if (made.empty) { delete ops.fixes[made.key]; return { key: made.key, removed: true }; }
+        if (!ops.fixes[made.key] && Object.keys(ops.fixes).length >= OPS_FIXES_MAX) return { refused: { error: "At most " + OPS_FIXES_MAX + " corrections at once" }, status: 409 };
+        ops.fixes[made.key] = { ...made.fix, savedAt: now, updatedBy: payload.sub };
+        return { key: made.key };
+      }
+      if (ops.tests.length >= OPS_TESTS_MAX) return { refused: { error: "At most " + OPS_TESTS_MAX + " test flights at once" }, status: 409 };
+      const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+      ops.tests.push({ id, ...made.test, savedAt: now, updatedBy: payload.sub });
+      return { id };
+    });
+  }
+  if (r.refused) return jsonResponse(r.refused, r.status, origin);
+  return jsonResponse({ success: true, ...(r.out || {}), ops: withoutNames(r.ops) }, 200, origin);
+}
+__name(handleAirportOps, "handleAirportOps");
 
 // ── ONE FONT FOR MANY AIRPORTS (v23985) ───────────────────────────────────
 // Sets the board font for a list of airports in one request. It writes the
@@ -720,6 +1350,8 @@ async function handleGetBulkFont(env, payload, origin) {
   const airports = {};
   const rows = await _bfEach(names, (name) => _bfReadAirport(env, name.slice("airport:".length)));
   for (const r of rows) {
+    // v24230 (review) — nor is it an airport of the font list
+    if (!r.error && opsOnlyRecord(r.cfg)) continue;
     airports[r.code] = r.error
       ? { error: r.error }
       : { font: _bfFont(r.cfg.font), updatedAt: r.cfg.updatedAt || null };
@@ -888,7 +1520,7 @@ async function handleGetMediaConfig(env, origin) {
     // safely merge defaults without special-casing missing data.
     return jsonResponse({ airlines: {}, global: {}, updatedAt: null }, 200, origin);
   }
-  try { return jsonResponse(JSON.parse(data), 200, origin); }
+  try { return jsonResponse(withoutNames(JSON.parse(data)), 200, origin); }
   catch (e) { return jsonResponse({ error: "Corrupt media config" }, 500, origin); }
 }
 __name(handleGetMediaConfig, "handleGetMediaConfig");
@@ -919,7 +1551,7 @@ __name(handlePutMediaConfig, "handlePutMediaConfig");
 async function handleGetMediaLibrary(env, origin) {
   const data = await env.FIDS_USERS.get("media-library");
   if (!data) return jsonResponse({ items: [], updatedAt: null }, 200, origin);
-  try { return jsonResponse(JSON.parse(data), 200, origin); }
+  try { return jsonResponse(withoutNames(JSON.parse(data)), 200, origin); }
   catch (e) { return jsonResponse({ error: "Corrupt library" }, 500, origin); }
 }
 __name(handleGetMediaLibrary, "handleGetMediaLibrary");
@@ -953,6 +1585,33 @@ async function handleAddYouTubeLibraryItem(request, env, payload, origin) {
 }
 __name(handleAddYouTubeLibraryItem, "handleAddYouTubeLibraryItem");
 
+// v24225 — what a gate screen can play from a library item's playback, gently:
+//   duration  seconds on screen, 3 to 600: a number, or a string of digits
+//             with or without "s" ("30s", as the staff menu writes it), or
+//             "indefinite" (the old "stay until next flight", still on saved
+//             ads: the screens give it the usual time); null or "" takes it off
+//   loop      true or false; null takes it off (the screens then loop)
+// Anything else is refused with the reason; nothing already stored is touched.
+const MEDIA_SECONDS_MIN = 3, MEDIA_SECONDS_MAX = 600;
+function mediaPlaybackProblem(pb) {
+  if ("loop" in pb && pb.loop !== null && typeof pb.loop !== "boolean") return "loop must be true or false";
+  if (!("duration" in pb)) return "";
+  const d = pb.duration;
+  if (d === null || d === "" || d === undefined) return "";
+  let s = NaN;
+  if (typeof d === "number") s = d;
+  else if (typeof d === "string") {
+    const t = d.trim().toLowerCase();
+    if (t === "indefinite") return "";
+    if (/^\d+(\.\d+)?s?$/.test(t)) s = parseFloat(t);
+  }
+  if (!Number.isFinite(s) || s < MEDIA_SECONDS_MIN || s > MEDIA_SECONDS_MAX) {
+    return `duration must be ${MEDIA_SECONDS_MIN} to ${MEDIA_SECONDS_MAX} seconds`;
+  }
+  return "";
+}
+__name(mediaPlaybackProblem, "mediaPlaybackProblem");
+
 // Admin-only — update a library item's editable fields (label, playback
 // settings). Body keys: { label?, playback?: { loop, duration } }.
 // Source/type/id can't be changed; delete + re-add for that.
@@ -975,11 +1634,16 @@ async function handlePatchLibraryItem(request, env, payload, origin, itemId) {
     if (ALLOWED.includes(body.category)) item.category = body.category;
   }
   if (body.playback && typeof body.playback === "object") {
-    if (!item.playback) item.playback = {};
+    // v24225 — the gate screens play these now (time on screen, loop), so
+    // only what they can read is kept: see mediaPlaybackProblem.
+    const problem = mediaPlaybackProblem(body.playback);
+    if (problem) return jsonResponse({ error: problem }, 400, origin);
+    if (!item.playback || typeof item.playback !== "object") item.playback = {};
     if (typeof body.playback.loop === "boolean") item.playback.loop = body.playback.loop;
-    if (typeof body.playback.duration === "string" || typeof body.playback.duration === "number") {
-      item.playback.duration = body.playback.duration;
-    }
+    else if (body.playback.loop === null) delete item.playback.loop;
+    const dur = body.playback.duration;
+    if (dur === null || dur === "") delete item.playback.duration;
+    else if (dur !== undefined) item.playback.duration = typeof dur === "string" ? dur.trim().toLowerCase() : dur;
   }
   item.updatedAt = Date.now();
   lib.updatedAt = Date.now();
@@ -1090,7 +1754,7 @@ __name(handleDeleteLibraryItem, "handleDeleteLibraryItem");
 async function handleGetMediaAssignments(env, origin) {
   const data = await env.FIDS_USERS.get("media-assignments");
   if (!data) return jsonResponse({ airlines: {}, updatedAt: null }, 200, origin);
-  try { return jsonResponse(JSON.parse(data), 200, origin); }
+  try { return jsonResponse(withoutNames(JSON.parse(data)), 200, origin); }
   catch (e) { return jsonResponse({ error: "Corrupt assignments" }, 500, origin); }
 }
 __name(handleGetMediaAssignments, "handleGetMediaAssignments");
@@ -1127,7 +1791,7 @@ async function handleGetDryDock(env, origin, ctx) {
   let auto = { auto: [], autoInfo: {}, watch: {}, partial: {} };
   try { auto = await feedDockAuto(env, ctx); } catch (e) {}
   if (!data) return jsonResponse({ v: 1, docked: DRY_DOCK_DEFAULT.slice(), updatedAt: null, seeded: true, ...auto }, 200, origin);
-  try { return jsonResponse({ ...JSON.parse(data), ...auto }, 200, origin); }
+  try { return jsonResponse({ ...withoutNames(JSON.parse(data)), ...auto }, 200, origin); }
   catch (e) { return jsonResponse({ error: "Corrupt dry dock" }, 500, origin); }
 }
 __name(handleGetDryDock, "handleGetDryDock");
@@ -1145,6 +1809,103 @@ __name(handleGetDryDock, "handleGetDryDock");
 // long enough that guessing another screen's is not worth trying (32^6, about
 // a billion), while still being readable off a TV across a room.
 const SCREEN_ID_RE = /^[A-HJ-NP-Z2-9]{6}$/;   // no I/O/0/1 — they are read wrong off a screen
+
+// ── A TV'S OWN CHOICES (v24231) ───────────────────────────────────────────
+// Beside its airport, board and gate, a screen in the list can carry what
+// only that TV should do differently:
+//   belt     a baggage board: the belt it shows ("" lets the board choose)
+//   choices  langs   one or two of the board languages, the first the main one
+//            view    "dep" or "arr" on a departures and arrivals board;
+//                    none: the two take turns
+//            turned  "up" (upright, the TV turns its own picture), "90" (the
+//                    picture turned right, clockwise),
+//                    "270" (turned left); none: as the TV reports itself
+//            blocks  { aircraft, media, map } on or off, on a gate board;
+//                    none: all three
+// Each value is one the boards read (fidsScreenChoices in host-airport.js,
+// resolveLangs in board-strings.js, fids-core.js and gids-layout.js), and
+// anything else is refused with a 400. A choice at its usual value is not
+// stored. A request that leaves `belt` or `choices` out keeps what the
+// screen has (the old menu sends neither), minus what the board it is given
+// does not have. Who may change them is who may change the screen.
+const SCREEN_LANGS = ["en", "fr", "es", "de", "it", "pt", "ja", "zh", "ar"];   // BoardStrings.LANGS
+const SCREEN_VIEWS = ["dep", "arr"];
+const SCREEN_TURNS = ["up", "90", "270"];
+const SCREEN_BLOCKS = ["aircraft", "media", "map"];
+const SCREEN_CHOICE_KEYS = ["langs", "view", "turned", "blocks"];
+// The airports of Québec, where the boards put French first (FR_FIRST in
+// board-strings.js; tests/screen-own-choices.test.js keeps the two equal).
+// A TV there keeps French among its languages: the law and the boards both
+// want French on every public screen there (v24231).
+const SCREEN_FR_FIRST = new Set([
+  "YUL", "YQB", "YHU", "YRJ", "YMX", "YMY", "YBG", "YVO", "YZV", "YUY", "YGP", "YGL",
+  "YGW", "YKQ", "YPX", "YVP", "YHR", "YNA", "YBC", "YTF", "AKV", "YIK", "YZG", "YQC",
+  "YKG", "XGR", "SSQ", "YAH", "YAR", "YAU", "YBJ", "YBX", "YDO", "YEY", "YFE", "YFG",
+  "YGR", "YGV", "YIF", "YJN", "YKL", "YKU", "YLP", "YLQ", "YLS", "YME", "YML", "YMT",
+  "YMW", "YNC", "YND", "YNM", "YNS", "YOI", "YPH", "YPJ", "YPN", "YRI", "YRQ", "YSC",
+  "YTM", "YTQ", "YUD", "YVB", "YWB", "YWQ", "YXK", "YYY", "ZBM", "ZEM", "ZGS", "ZKG",
+  "ZLT", "ZTB",
+]);
+// a belt as the baggage boards name it: 2, 4A, or terminal and belt, 1-4
+const SCREEN_BELT_RE = /^[A-Z0-9]{1,3}(-[A-Z0-9]{1,3})?$/;
+
+/** { choices } (null: none) or { error } for what a request sends as `choices`. */
+function screenChoicesOf(raw, board) {
+  if (raw === null) return { choices: null };
+  if (typeof raw !== "object" || Array.isArray(raw)) return { error: "choices must be an object" };
+  for (const k of Object.keys(raw)) {
+    if (SCREEN_CHOICE_KEYS.indexOf(k) === -1) return { error: "choices can only be langs, view, turned and blocks" };
+  }
+  const out = {};
+  if (raw.langs !== undefined && raw.langs !== null) {
+    if (!Array.isArray(raw.langs) || raw.langs.length > 2) return { error: "langs must be a list of one or two languages" };
+    const langs = [];
+    for (const l of raw.langs) {
+      if (typeof l !== "string" || SCREEN_LANGS.indexOf(l) === -1) return { error: "langs can only be en, fr, es, de, it, pt, ja, zh or ar" };
+      if (langs.indexOf(l) !== -1) return { error: "langs has the same language twice" };
+      langs.push(l);
+    }
+    if (langs.length) out.langs = langs;
+  }
+  if (raw.view !== undefined && raw.view !== null && raw.view !== "" && raw.view !== "rotate") {
+    if (SCREEN_VIEWS.indexOf(raw.view) === -1) return { error: "view must be dep, arr or rotate" };
+    if (board !== "fids") return { error: "only a departures and arrivals board has a view" };
+    out.view = raw.view;
+  }
+  if (raw.turned !== undefined && raw.turned !== null && raw.turned !== "") {
+    if (SCREEN_TURNS.indexOf(raw.turned) === -1) return { error: "turned must be up, 90 or 270" };
+    out.turned = raw.turned;
+  }
+  if (raw.blocks !== undefined && raw.blocks !== null) {
+    const b = raw.blocks;
+    if (typeof b !== "object" || Array.isArray(b)) return { error: "blocks must be an object" };
+    const blocks = {};
+    for (const k of Object.keys(b)) {
+      if (SCREEN_BLOCKS.indexOf(k) === -1) return { error: "blocks can only be aircraft, media and map" };
+      if (typeof b[k] !== "boolean") return { error: "each block is true or false" };
+    }
+    for (const k of SCREEN_BLOCKS) blocks[k] = b[k] !== false;
+    const on = SCREEN_BLOCKS.filter((k) => blocks[k]).length;
+    if (!on) return { error: "a gate screen needs at least one block on" };
+    if (on < SCREEN_BLOCKS.length) {
+      if (board !== "gids") return { error: "only a gate board has gate blocks" };
+      out.blocks = blocks;
+    }
+  }
+  return { choices: Object.keys(out).length ? out : null };
+}
+__name(screenChoicesOf, "screenChoicesOf");
+
+/** The choices a screen keeps when its board changes: only what that board has. */
+function screenChoicesFor(choices, board) {
+  if (!choices || typeof choices !== "object") return null;
+  const out = {};
+  for (const k of SCREEN_CHOICE_KEYS) if (choices[k] !== undefined) out[k] = choices[k];
+  if (board !== "fids") delete out.view;
+  if (board !== "gids") delete out.blocks;
+  return Object.keys(out).length ? out : null;
+}
+__name(screenChoicesFor, "screenChoicesFor");
 
 async function _screensDoc(env) {
   const raw = await env.FIDS_USERS.get("screens");
@@ -1167,24 +1928,37 @@ async function handleGetScreen(env, origin, id) {
   // Unclaimed is a normal answer, not an error: it is what a new TV sees while
   // it waits to be claimed, and it must not look like a failure.
   if (!scr) return jsonResponse({ claimed: false, id }, 200, origin);
+  // v24231 — and its own choices, which the TV applies itself (fids-core.js,
+  // _fidsScreenChoicesTake): its belt rides in the address like the gate.
   return jsonResponse({
     claimed: true, id, name: scr.name, airport: scr.airport, board: scr.board,
-    gate: scr.gate || ""
+    gate: scr.gate || "", belt: scr.belt || "",
+    choices: screenChoicesFor(scr.choices, scr.board) || {}
   }, 200, origin);
 }
 __name(handleGetScreen, "handleGetScreen");
 
-// ADMIN. The whole estate — what is where and showing what.
+// The whole estate, what is where and showing what, for an Admin. A Manager
+// (v24227) gets the screens of their own airports, and no other.
 async function handleListScreens(env, payload, origin) {
-  if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
+  if (!isAdmin(payload) && !(payload && payload.role === "operator")) return jsonResponse({ error: "Only an Admin or a Manager can see the screens" }, 403, origin);
   const doc = await _screensDoc(env);
   if (!doc) return jsonResponse({ error: "Corrupt registry" }, 500, origin);
-  return jsonResponse(doc, 200, origin);
+  if (isAdmin(payload)) return jsonResponse(doc, 200, origin);
+  const mine = {};
+  for (const id of Object.keys(doc.screens)) {
+    const scr = doc.screens[id];
+    if (scr && canChangeAirport(payload, scr.airport)) mine[id] = scr;
+  }
+  // without the names of who changed them (withoutNames)
+  return jsonResponse(withoutNames({ ...doc, screens: mine }), 200, origin);
 }
 __name(handleListScreens, "handleListScreens");
 
+// An Admin, or a Manager of the airport the screen is given (v24227). A screen
+// another airport has is not theirs to take: it stays where it is.
 async function handlePutScreen(request, env, payload, origin, id) {
-  if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
+  if (!isAdmin(payload) && !(payload && payload.role === "operator" && payload.airports && payload.airports.length)) return airportRefused(origin);
   if (!SCREEN_ID_RE.test(id)) return jsonResponse({ error: "Bad screen id" }, 400, origin);
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") return jsonResponse({ error: "Body must be an object" }, 400, origin);
@@ -1210,6 +1984,25 @@ async function handlePutScreen(request, env, payload, origin, id) {
   if (gate && board !== "gids") {
     return jsonResponse({ error: "only a gate board has a gate" }, 400, origin);
   }
+  // v24231 — the belt of a baggage board, and the TV's own choices (above).
+  // Left out of the request, they stay as the screen has them.
+  let belt;
+  if (body.belt !== undefined) {
+    if (typeof body.belt !== "string" && body.belt !== null) return jsonResponse({ error: "belt must be text" }, 400, origin);
+    belt = body.belt === null ? "" : body.belt.trim().toUpperCase();
+    if (belt && !SCREEN_BELT_RE.test(belt)) return jsonResponse({ error: "belt should look like 2, 4A or 1-4" }, 400, origin);
+    if (belt && board !== "bids") return jsonResponse({ error: "only a baggage board has a belt" }, 400, origin);
+  }
+  let choices;
+  if (body.choices !== undefined) {
+    const c = screenChoicesOf(body.choices, board);
+    if (c.error) return jsonResponse({ error: c.error }, 400, origin);
+    choices = c.choices;
+  }
+
+  if (!canChangeAirport(payload, airport)) return airportRefused(origin);
+
+  if (!canChangeAirport(payload, airport)) return airportRefused(origin);
 
   const doc = await _screensDoc(env);
   // A corrupt registry must NOT be replaced by a fresh one holding a single
@@ -1217,12 +2010,28 @@ async function handlePutScreen(request, env, payload, origin, id) {
   if (!doc) return jsonResponse({ error: "Registry unreadable — refusing to overwrite it" }, 500, origin);
 
   const was = doc.screens[id];
+  if (was && !canChangeAirport(payload, was.airport)) return airportRefused(origin);
+  if (belt === undefined) belt = (was && board === "bids" && typeof was.belt === "string") ? was.belt : "";
+  if (choices === undefined) {
+    choices = was ? screenChoicesFor(was.choices, board) : null;
+    // A line moved to a Québec airport drops languages without French: the
+    // TV then speaks as the airport does, French first.
+    if (choices && choices.langs && SCREEN_FR_FIRST.has(airport) && choices.langs.indexOf("fr") === -1) {
+      const rest = { ...choices };
+      delete rest.langs;
+      choices = Object.keys(rest).length ? rest : null;
+    }
+  } else if (choices && choices.langs && SCREEN_FR_FIRST.has(airport) && choices.langs.indexOf("fr") === -1) {
+    return jsonResponse({ error: "A TV at a Québec airport keeps French: pick French as one of its two languages" }, 400, origin);
+  }
   doc.screens[id] = {
     name, airport, board, gate,
     claimedAt: (was && was.claimedAt) || Date.now(),
     updatedAt: Date.now(),
     updatedBy: payload.sub || "admin"
   };
+  if (belt) doc.screens[id].belt = belt;
+  if (choices) doc.screens[id].choices = choices;
   doc.v = 1;
   doc.updatedAt = Date.now();
   await env.FIDS_USERS.put("screens", JSON.stringify(doc));
@@ -1231,11 +2040,13 @@ async function handlePutScreen(request, env, payload, origin, id) {
 __name(handlePutScreen, "handlePutScreen");
 
 async function handleDeleteScreen(env, payload, origin, id) {
-  if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
+  if (!isAdmin(payload) && !(payload && payload.role === "operator" && payload.airports && payload.airports.length)) return airportRefused(origin);
   if (!SCREEN_ID_RE.test(id)) return jsonResponse({ error: "Bad screen id" }, 400, origin);
   const doc = await _screensDoc(env);
   if (!doc) return jsonResponse({ error: "Registry unreadable — refusing to overwrite it" }, 500, origin);
   if (!doc.screens[id]) return jsonResponse({ success: true, id, removed: false }, 200, origin);
+  // v24227 — an Admin, or a Manager of the airport the screen has
+  if (!canChangeAirport(payload, doc.screens[id].airport)) return airportRefused(origin);
   delete doc.screens[id];
   doc.updatedAt = Date.now();
   await env.FIDS_USERS.put("screens", JSON.stringify(doc));
@@ -1281,8 +2092,25 @@ async function handlePutMediaAssignments(request, env, payload, origin) {
   if (typeof body !== "object" || body === null) {
     return jsonResponse({ error: "Body must be an object" }, 400, origin);
   }
+  const airlines = body.airlines && typeof body.airlines === "object" && !Array.isArray(body.airlines) ? body.airlines : {};
+  // v24225 — the gate screens play each list as its way says, so the two
+  // fields they read are kept to what they understand: mode is "single" (one
+  // ad only) or "rotate" (take turns, also for anything else sent), and
+  // itemIds is a list of ids. primaryId (the main ad) and every other field
+  // pass through as sent.
+  for (const code of Object.keys(airlines)) {
+    const entry = airlines[code];
+    if (!entry || typeof entry !== "object") continue;
+    for (const slot of ["videos", "images"]) {
+      const s = entry[slot];
+      if (!s || typeof s !== "object" || Array.isArray(s)) continue;
+      s.mode = s.mode === "single" ? "single" : "rotate";
+      s.itemIds = Array.isArray(s.itemIds) ? s.itemIds.filter((x) => typeof x === "string" && x) : [];
+      if (s.primaryId !== undefined && s.primaryId !== null && typeof s.primaryId !== "string") s.primaryId = null;
+    }
+  }
   const cfg = {
-    airlines: body.airlines && typeof body.airlines === "object" ? body.airlines : {},
+    airlines,
     updatedAt: Date.now(),
     updatedBy: payload.sub || "admin"
   };
@@ -1534,20 +2362,30 @@ async function handleVecteezyImport(request, env, payload, origin) {
 }
 __name(handleVecteezyImport, "handleVecteezyImport");
 
+// The kinds of picture an airport logo may be (handleUploadAirportLogo), and
+// the type each is kept with.
+const AIRPORT_LOGO_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg" };
+const AIRPORT_LOGO_MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", gif: "image/gif", svg: "image/svg+xml" };
 async function handleUploadAirportLogo(request, env, payload, origin, code) {
-  if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
   const norm = normIata(code);
-  const ct = request.headers.get("Content-Type") || "";
-  const fileExt = extFromContentType(ct);
+  // v24227 — an Admin, or a Manager of this airport (canChangeAirport)
+  if (!canChangeAirport(payload, norm)) return airportRefused(origin);
+  // v24227 (review) — a picture of one of these kinds, kept with the type of
+  // its kind, never with the type the upload claims (a page type would let
+  // the file be opened as a page)
+  const ct = String(request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  const fileExt = Object.prototype.hasOwnProperty.call(AIRPORT_LOGO_TYPES, ct) ? AIRPORT_LOGO_TYPES[ct] : "";
+  if (!fileExt) return jsonResponse({ error: "The logo must be a PNG, JPEG, WebP, GIF or SVG picture" }, 415, origin);
   const r2Key = `airports/${norm.toLowerCase()}/logo.${fileExt}`;
   try {
     const body = await request.arrayBuffer();
     if (body.byteLength === 0) return jsonResponse({ error: "Empty body" }, 400, origin);
     if (body.byteLength > 5 * 1024 * 1024) return jsonResponse({ error: "Logo too large (max 5MB)" }, 413, origin);
-    await env.FIDS_ASSETS.put(r2Key, body, { httpMetadata: { contentType: ct || `image/${fileExt}` } });
+    await env.FIDS_ASSETS.put(r2Key, body, { httpMetadata: { contentType: AIRPORT_LOGO_MIME[fileExt] } });
     const publicUrl = `${R2_PUBLIC_BASE}/${r2Key}?v=${Date.now()}`;
     const existing = await env.FIDS_USERS.get(`airport:${norm}`);
     let cfg = existing ? JSON.parse(existing) : {};
+    const prevLogoSize = cfg.logo && AIRPORT_LOGO_SIZES.includes(cfg.logo.size) ? cfg.logo.size : "";
     cfg.logo = {
       url: publicUrl,
       r2Key: r2Key,
@@ -1555,10 +2393,12 @@ async function handleUploadAirportLogo(request, env, payload, origin, code) {
       maxHeight: (cfg.logo && cfg.logo.maxHeight) || 64,
       uploadedAt: Date.now()
     };
+    // a new picture keeps the size picked for the logo in the band
+    if (prevLogoSize) cfg.logo.size = prevLogoSize;
     cfg.updatedAt = Date.now();
     cfg.updatedBy = payload.sub;
     await env.FIDS_USERS.put(`airport:${norm}`, JSON.stringify(cfg));
-    return jsonResponse({ success: true, logo: cfg.logo, config: cfg }, 200, origin);
+    return jsonResponse({ success: true, logo: cfg.logo, config: isAdmin(payload) ? cfg : withoutNames(cfg) }, 200, origin);
   } catch (e) {
     return jsonResponse({ error: "Logo upload failed", details: e.message }, 500, origin);
   }
@@ -1568,7 +2408,7 @@ __name(handleUploadAirportLogo, "handleUploadAirportLogo");
 async function handleListAirlineOverrides(env, origin, airport) {
   const data = await env.FIDS_USERS.get(`overrides:${normIata(airport)}`);
   if (!data) return jsonResponse({ overrides: {} }, 200, origin);
-  try { return jsonResponse({ overrides: JSON.parse(data) }, 200, origin); }
+  try { return jsonResponse({ overrides: withoutNames(JSON.parse(data)) }, 200, origin); }
   catch (e) { return jsonResponse({ overrides: {} }, 200, origin); }
 }
 __name(handleListAirlineOverrides, "handleListAirlineOverrides");
@@ -2409,6 +3249,106 @@ async function yqmWithMemory(env, ctx, seg, text, now) {
   }
 }
 __name(yqmWithMemory, "yqmWithMemory");
+// BD 61 — THE LANDING OUR OWN LIVE DATA SAW, ON MONCTON'S ARRIVAL ROWS.
+// The note acTrackAppend keeps (live:v1:YQM:arr, see LIVE_MOVE_AIRPORTS) is
+// handed to the cyqm.ca row it belongs to as
+//   liveDown: { w, t, up, st, by: "fr24" }
+// (w and up: Moncton wall clock written as UTC, the frame of localTimestamp;
+// t: the touchdown fix in UTC epoch seconds; st: 1 once on a stand). The
+// board's adapter (feed-router.js yqmToAdbFlight) makes it the row the airport
+// itself sends for "Landed at 11:57 PM", unless the row already says Arrived
+// or Landed, where it only rides along for the gate's caption time.
+// A row takes a note when:
+//   - it is not a remembered row and is not cancelled or diverted;
+//   - FR24's label for the leg is one of the row's numbers (acMemKeysFor:
+//     AC1986 is also RV1986, an Express number also PB and QK), a revision
+//     letter ignored on both sides, and its callsign fits that label
+//     (acMemObsIsLeg): never the digits alone, so PAL's own PB924 never lands
+//     AC924;
+//   - the touchdown falls between 90 minutes before the earlier of its
+//     scheduled and expected times and 3 hours after the later;
+//   - of several notes, the one nearest the expected time.
+// Runs after yqmWithMemory, so a note is never remembered as the airport's
+// own Arrived, and never on the text the arrival sweep reads.
+const _liveMoveMem = {};
+function liveBaseFlight(s) {
+  const f = String(s || "").toUpperCase().replace(/\s+/g, "");
+  return f.replace(/^((?:[A-Z]{2}|[A-Z]\d|\d[A-Z])\d{1,4})[A-Z]$/, "$1");
+}
+__name(liveBaseFlight, "liveBaseFlight");
+function yqmLiveFold(rows, doc, now) {
+  const notes = [];
+  const kept = (doc && doc.rows && typeof doc.rows === "object") ? doc.rows : {};
+  for (const k of Object.keys(kept)) {
+    const e = kept[k];
+    if (e && typeof e === "object" && e.dn > 0 && e.fl && e.cs) notes.push(e);
+  }
+  if (!notes.length || !Array.isArray(rows)) return { rows, n: 0 };
+  let n = 0;
+  const out = rows.map((r) => {
+    if (!r || typeof r !== "object" || r.remembered === true || typeof r.localTimestamp !== "number") return r;
+    if (/cancel|divert/i.test(String(r.status || ""))) return r;
+    const flight = liveBaseFlight(yqmSeenFlight(r));
+    if (!AC_FLIGHT_RE.test(flight)) return r;
+    const keys = acMemKeysFor(flight);
+    const sched = r.localTimestamp, exp = yqmRowExpS(r);
+    const lo = Math.min(sched, exp) - 90 * 60, hi = Math.max(sched, exp) + 3 * 3600;
+    let best = null, bestD = Infinity;
+    for (const e of notes) {
+      const fl = liveBaseFlight(e.fl);
+      if (keys.indexOf(fl) < 0 || !acMemObsIsLeg({ cs: e.cs }, fl, flight)) continue;
+      const w = yqmMonctonWallS(e.dn * 1000);
+      if (w < lo || w > hi) continue;
+      if (Math.abs(w - exp) < bestD) { best = e; bestD = Math.abs(w - exp); }
+    }
+    if (!best) return r;
+    n++;
+    return Object.assign({}, r, { liveDown: {
+      w: yqmMonctonWallS(best.dn * 1000), t: best.dn,
+      up: best.up > 0 ? yqmMonctonWallS(best.up * 1000) : null,
+      st: best.st > 0 ? 1 : 0, by: "fr24" } });
+  });
+  return { rows: out, n };
+}
+__name(yqmLiveFold, "yqmLiveFold");
+// The note, read at most once per LIVE_READ_MS per isolate (the boards and
+// phones poll every few minutes, so reads do not multiply with screens);
+// null when it could not be read, and not asked again inside the window.
+async function liveMoveLoad(env, ap, now) {
+  const mem = _liveMoveMem[ap];
+  if (mem && now - mem.at < LIVE_READ_MS) return mem.doc;
+  let d = null;
+  try {
+    const got = await env.FIDS_LIVE_FLIGHTS.get(`${LIVE_KEY}${ap}:arr`, { type: "json" });
+    d = (got && typeof got === "object" && got.rows && typeof got.rows === "object") ? got : { v: 1, rows: {} };
+  } catch (e) { d = null; }
+  _liveMoveMem[ap] = { at: now, doc: d };
+  return d;
+}
+__name(liveMoveLoad, "liveMoveLoad");
+// One Moncton arrivals answer in, the same answer with the notes folded in.
+// Returns { text, n }; anything else, or any failure, returns the text as it came.
+async function yqmWithLive(env, seg, text, now) {
+  if (seg !== "arrivals" || !LIVE_MOVE_AIRPORTS.YQM || !env || !env.FIDS_LIVE_FLIGHTS) return { text, n: 0 };
+  let rows;
+  try { rows = JSON.parse(text); } catch (e) { return { text, n: 0 }; }
+  if (!Array.isArray(rows)) return { text, n: 0 };
+  try {
+    const doc = await liveMoveLoad(env, "YQM", now);
+    if (!doc) return { text, n: 0 };
+    const folded = yqmLiveFold(rows, doc, now);
+    if (!folded.n) return { text, n: 0 };
+    return { text: JSON.stringify(folded.rows), n: folded.n };
+  } catch (e) {
+    return { text, n: 0 };
+  }
+}
+__name(yqmWithLive, "yqmWithLive");
+// (tests start each case from a fresh isolate)
+function liveMoveReset() {
+  for (const k of Object.keys(_liveMoveMem)) delete _liveMoveMem[k];
+}
+__name(liveMoveReset, "liveMoveReset");
 // ════════════════════════════════════════════════════════════════════
 // GENERIC AUTHORITY-FEED MACHINERY (2026-09-05 overnight batch)
 // ════════════════════════════════════════════════════════════════════
@@ -3390,7 +4330,9 @@ const FAR_SHARED_ACCEPT_S = 360;
 async function authorityFarList(env, code, dir) {
   const h = AUTHORITY_HANDLERS[String(code || "").toLowerCase()];
   if (!h) return null;
-  if (!h.farShared) return h.list(dir, env);
+  // Rule 7: an airport that refused inside the last ten minutes is not asked
+  // by a far-end lookup either, and a refusal met here holds the boards too.
+  if (!h.farShared) return feedFarAsk(env, code, () => h.list(dir, env), dir);
   // A board renews its list every five minutes: a copy younger than six is
   // one a board is keeping fresh, and a far-end lookup takes it as it is
   // rather than asking the airport again.
@@ -3415,13 +4357,17 @@ async function farArrList(code, env, info) {
     return (j && Array.isArray(j.list)) ? j.list : null;
   };
   const some = (rows) => (Array.isArray(rows) && rows.length) ? rows : null;
+  // Rule 7: the own routes and Halifax are asked through feedFarAsk, like the
+  // registry feeds (authorityFarList): held while the airport is being left
+  // alone, and a refusal met here is remembered for everyone.
+  const ask = (fn) => feedFarAsk(env, k, fn, "arr");
   const read = async () => {
-    if (k === "yyz") return farArrYyzRows(await own(handleYyzFids));
-    if (k === "yul") return farArrYulRows(await own(handleYulFids, { noBelts: true }));
-    if (k === "yhu") return farArrYhuRows(await own(handleYhuFids));
-    if (k === "ytz") return farArrYtzRows(await own(handleYtzFids));
+    if (k === "yyz") return farArrYyzRows(await ask(() => own(handleYyzFids)));
+    if (k === "yul") return farArrYulRows(await ask(() => own(handleYulFids, { noBelts: true })));
+    if (k === "yhu") return farArrYhuRows(await ask(() => own(handleYhuFids)));
+    if (k === "ytz") return farArrYtzRows(await ask(() => own(handleYtzFids)));
     if (k === "yhz") {
-      const html = await yhzFetchPage("arr");
+      const html = await ask(() => yhzFetchPage("arr"));
       return html ? farArrFromAdb(yhzParseBoard(html, false, Date.now())) : null;
     }
     if (k === "yqm") {
@@ -3528,6 +4474,86 @@ function farArrKm(a, b) {
   return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 __name(farArrKm, "farArrKm");
+// ── LANDED FROM OUR OWN LIVE DATA (BD 61) ─────────────────────────────────
+// Moncton's own list (cyqm.ca) says Arrived some nine minutes after the
+// aeroplane is down, and until then it can still say "Delayed until 12:01 AM"
+// of a jet already on the ground. The FR24 fixes the screens already pay for
+// see the landing first. When one of them is ON THE GROUND AT OUR FIELD,
+// slow, a few minutes after an airborne fix of the same leg near the field,
+// acTrackAppend notes it once per leg in live:v1:<AP>:arr (liveMoveJudge,
+// liveMoveRecord), and the /yqm/flights/arrivals answer hands the note to the
+// matching row as liveDown (yqmLiveFold); the board's adapter then says
+// Landed with that time until the airport's own Arrived replaces it. No FR24
+// call is added: only fixes already bought are read.
+//
+// THE EVIDENCE, every piece on the one fix (liveMoveJudge):
+//   - the FR24 row is the flight asked for (adsbRowMatches), with FR24's own
+//     fr24_id and timestamp, at most LIVE_FRESH_S old when the worker got it
+//     and not stamped more than LIVE_SKEW_S ahead of the worker's clock
+//     (the worker's clock tests freshness only and is never printed);
+//   - alt exactly 0, gspeed present and at most LIVE_DOWN_MAX_KT, no vspeed
+//     of LIVE_VS_MAX_FPM or more: every scheduled type flies its final well
+//     above 70 kt (a PC-12 about 85, a Dash 8 about 115), so a fix on short
+//     final that reads 0 ft on a high-pressure day is refused;
+//   - within LIVE_DOWN_NM of an airport in LIVE_MOVE_AIRPORTS, and not within
+//     LIVE_ORIGIN_NM of the leg's origin when it is known;
+//   - the same leg had an airborne fix at most LIVE_APPROACH_S before this
+//     one and within LIVE_APPROACH_NM of the field: an inbound still parked
+//     at its origin, an aeroplane parked overnight or taxiing out has none,
+//     and the time printed is at most 5 minutes after the real touchdown;
+//   - FR24 does not call the position estimated (its `source`, read only
+//     when present), and the leg is not already noted down.
+// The time is that fix's own FR24 time: never before the touchdown. Nothing
+// withdraws it: on the ground at our field below 70 kt after its approach,
+// an aeroplane cannot go around. Only the airport's own word replaces it.
+//
+// ON ITS STAND (st), with or after the landing, either: this fix and the
+// leg's previous one both on the ground, at least LIVE_STOP_S apart and
+// within LIVE_STOP_M, this one under LIVE_STOP_MAX_KT (the gate map's own
+// parked rule); or this fix at 0 kt within LIVE_STAND_M of a stand in
+// LIVE_STANDS. It never changes a row's word or time; it only lets the gate
+// surfaces say At the gate.
+//
+// Switch: LIVE_MOVE_AIRPORTS. Removing YQM stops the notes and the fold.
+const LIVE_MOVE_AIRPORTS = { YQM: true };
+// The stands of fids-current/data/gates/YQM.json ([lat, lon]; OpenStreetMap
+// contributors, ODbL). A test keeps them equal to that file.
+const LIVE_STANDS = {
+  YQM: {
+    "1A": [46.11611, -64.6868], "1B": [46.11637, -64.68709], "2": [46.11635, -64.68705],
+    "5": [46.11529, -64.68813], "6A": [46.1149, -64.68823], "6B": [46.11516, -64.68868],
+    "BR1": [46.115603, -64.687737], "BR2": [46.115927, -64.687325]
+  }
+};
+const LIVE_NM_KM = 1.852;
+const LIVE_DOWN_NM = 3;
+const LIVE_ORIGIN_NM = 5;
+const LIVE_DOWN_MAX_KT = 70;
+const LIVE_VS_MAX_FPM = 200;
+const LIVE_FRESH_S = 180;
+const LIVE_SKEW_S = 60;
+const LIVE_APPROACH_S = 300;
+const LIVE_APPROACH_NM = 15;
+const LIVE_STOP_M = 30;
+const LIVE_STOP_S = 60;
+const LIVE_STOP_MAX_KT = 3;
+const LIVE_STAND_M = 25;
+// The per-airport note: live:v1:<AP>:arr, { v: 1, rows: { <fr24_id>: { fl,
+// cs, o, d, up, dn, st, at } } } in FR24 epoch seconds; kept 31 hours, rows
+// over 30 hours old dropped, at most LIVE_MAX_ROWS.
+const LIVE_KEY = "live:v1:";
+const LIVE_TTL_S = 31 * 3600;
+const LIVE_KEEP_S = 30 * 3600;
+const LIVE_MAX_ROWS = 200;
+const LIVE_READ_MS = 45000;
+// Great-circle kilometres between two points.
+function liveKm(lat1, lon1, lat2, lon2) {
+  const r = Math.PI / 180;
+  const dLat = (lat2 - lat1) * r, dLon = (lon2 - lon1) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+__name(liveKm, "liveKm");
 // The latest scheduled arrival, in ms after our scheduled departure, that can
 // still be our departure's row: 1.6 x the estimate + 90 min, at most 20 hours;
 // 20 hours when either airport has no coordinates (see above).
@@ -3613,7 +4639,122 @@ function acTrackAddPoint(rec, p, now) {
   };
 }
 __name(acTrackAddPoint, "acTrackAddPoint");
-async function acTrackAppend(env, p, now) {
+// BD 61 — IS THIS FIX THE LANDING, OR THE STAND (see LIVE_MOVE_AIRPORTS).
+// `rec` is the leg's track before this fix, `next` the one acTrackAddPoint
+// made with it (it keeps only f, o, d, pts), `ask` what the /adsb/ route was
+// asked ({ kind, subject, match }). The leg's markers (`mv`: ap, dn, up, st)
+// are carried from rec to next on every fix, and set here; /fltrack never
+// serves them. Answers "down", "stop", "down+stop", or "" for nothing new.
+// No KV, no fetch: liveMoveRecord writes the note.
+function liveMoveJudge(rec, next, p, ask, now) {
+  if (!next) return "";
+  const had = (rec && rec.mv && typeof rec.mv === "object") ? rec.mv : null;
+  const mv = had ? Object.assign({}, had) : {};
+  if (had) next.mv = mv;
+  if (!p || !ask || ask.match !== true) return "";
+  if (!String(p.fr24_id || "").replace(/[^A-Za-z0-9]/g, "")) return "";
+  const tms = p.timestamp ? Date.parse(p.timestamp) : NaN;
+  // (and never ahead of the worker's clock by more than LIVE_SKEW_S: a fix
+  // stamped in the future would print a landing time still to come)
+  if (!Number.isFinite(tms) || tms - now > LIVE_SKEW_S * 1000 || !(now - tms <= LIVE_FRESH_S * 1000)) return "";
+  if (p.source != null && /estim/i.test(String(p.source))) return "";
+  if (p.alt !== 0 || typeof p.lat !== "number" || typeof p.lon !== "number") return "";
+  let ap = "";
+  for (const a of Object.keys(LIVE_MOVE_AIRPORTS)) {
+    const c = FARARR_COORDS[a];
+    if (LIVE_MOVE_AIRPORTS[a] && c && liveKm(p.lat, p.lon, c[0], c[1]) <= LIVE_DOWN_NM * LIVE_NM_KM) { ap = a; break; }
+  }
+  if (!ap) return "";
+  const org = FARARR_COORDS[String((rec && rec.o) || next.o || p.orig_iata || "").toUpperCase()];
+  if (org && liveKm(p.lat, p.lon, org[0], org[1]) <= LIVE_ORIGIN_NM * LIVE_NM_KM) return "";
+  const ts = Math.round(tms / 1000);
+  const gs = (typeof p.gspeed === "number") ? p.gspeed : null;
+  const pts = (rec && Array.isArray(rec.pts)) ? rec.pts : [];
+  let said = "";
+  if (!(mv.dn > 0)) {
+    if (gs === null || gs > LIVE_DOWN_MAX_KT) return "";
+    if (typeof p.vspeed === "number" && Math.abs(p.vspeed) >= LIVE_VS_MAX_FPM) return "";
+    let up = null;
+    for (let i = pts.length - 1; i >= 0; i--) {
+      const q = pts[i];
+      if (q && typeof q[2] === "number" && q[2] > 0 && q[3] < ts) { up = q; break; }
+    }
+    const field = FARARR_COORDS[ap];
+    if (!up || ts - up[3] > LIVE_APPROACH_S) return "";
+    if (liveKm(up[0], up[1], field[0], field[1]) > LIVE_APPROACH_NM * LIVE_NM_KM) return "";
+    mv.ap = ap; mv.dn = ts; mv.up = up[3];
+    said = "down";
+  }
+  if (!(mv.st > 0) && gs !== null) {
+    let stop = false;
+    const last = pts[pts.length - 1];
+    if (gs < LIVE_STOP_MAX_KT && last && last[2] === 0 && ts - last[3] >= LIVE_STOP_S
+        && liveKm(p.lat, p.lon, last[0], last[1]) * 1000 <= LIVE_STOP_M) stop = true;
+    const stands = LIVE_STANDS[ap];
+    if (!stop && gs === 0 && stands) {
+      for (const k of Object.keys(stands)) {
+        if (liveKm(p.lat, p.lon, stands[k][0], stands[k][1]) * 1000 <= LIVE_STAND_M) { stop = true; break; }
+      }
+    }
+    if (stop) { mv.st = ts; said = said ? "down+stop" : "stop"; }
+  }
+  if (said) next.mv = mv;
+  return said;
+}
+__name(liveMoveJudge, "liveMoveJudge");
+// One leg's note merged into the airport's document: the earlier landing (its
+// dn with its up) is kept, and a stand once seen stays, so a marker lost when
+// two answers for one leg race on its trk record can at worst write the note
+// twice, never move its time later. Rows over LIVE_KEEP_S old are dropped,
+// and only the LIVE_MAX_ROWS latest landings kept.
+function liveMoveMerge(doc, id, entry, now) {
+  const nowS = Math.floor(now / 1000);
+  const prev = (doc && doc.rows && typeof doc.rows === "object") ? doc.rows : {};
+  const rows = {};
+  for (const k of Object.keys(prev)) {
+    const r = prev[k];
+    if (!r || typeof r !== "object" || !(r.dn > 0) || nowS - r.dn > LIVE_KEEP_S) continue;
+    rows[k] = r;
+  }
+  const e = Object.assign({}, entry);
+  const old = rows[id];
+  if (old) {
+    if (old.dn > 0 && old.dn <= e.dn) { e.dn = old.dn; e.up = old.up != null ? old.up : e.up; }
+    if (old.st > 0) e.st = old.st;
+    if (!e.fl && old.fl) e.fl = old.fl;
+    if (!e.cs && old.cs) e.cs = old.cs;
+  }
+  rows[id] = e;
+  const keys = Object.keys(rows);
+  if (keys.length > LIVE_MAX_ROWS) {
+    keys.sort((a, b) => rows[b].dn - rows[a].dn).slice(LIVE_MAX_ROWS).forEach((k) => { delete rows[k]; });
+  }
+  return { v: 1, rows };
+}
+__name(liveMoveMerge, "liveMoveMerge");
+// The note for one leg, written only when liveMoveJudge saw something new: one
+// read and one write of live:v1:<AP>:arr. Nothing is written over a document
+// that could not be read (that would drop every other leg's note); false then,
+// so the leg's markers are not kept and a later fix can try again.
+async function liveMoveRecord(env, id, next, p, now) {
+  const kv = env && env.FIDS_LIVE_FLIGHTS;
+  const mv = next && next.mv;
+  if (!kv || !id || !mv || !mv.ap || !(mv.dn > 0)) return false;
+  const key = `${LIVE_KEY}${mv.ap}:arr`;
+  let doc;
+  try { doc = await kv.get(key, { type: "json" }); } catch (e) { return false; }
+  const clean = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "") || null;
+  const entry = {
+    fl: clean(p && p.flight), cs: clean(p && p.callsign),
+    o: next.o || null, d: next.d || null,
+    up: mv.up > 0 ? mv.up : null, dn: mv.dn, st: mv.st > 0 ? mv.st : 0,
+    at: Math.floor(now / 1000)
+  };
+  await kv.put(key, JSON.stringify(liveMoveMerge(doc, id, entry, now)), { expirationTtl: LIVE_TTL_S });
+  return true;
+}
+__name(liveMoveRecord, "liveMoveRecord");
+async function acTrackAppend(env, p, now, ask) {
   try {
     if (!env || !env.FIDS_LIVE_FLIGHTS || !p) return;
     const f = String(p.flight || "").toUpperCase().replace(/\s+/g, "");
@@ -3624,6 +4765,15 @@ async function acTrackAppend(env, p, now) {
     const rec = await env.FIDS_LIVE_FLIGHTS.get(key, { type: "json" });
     const next = acTrackAddPoint(rec, p, now);
     if (!next) return;
+    // BD 61 — a landing or a stand at our field, judged on this fix; the
+    // markers ride in the track's own write below
+    let said = "";
+    try { said = liveMoveJudge(rec, next, p, ask, now); } catch (e) { said = ""; }
+    if (said) {
+      let ok = false;
+      try { ok = await liveMoveRecord(env, id, next, p, now); } catch (e) { ok = false; }
+      if (!ok) { if (rec && rec.mv) next.mv = rec.mv; else delete next.mv; }
+    }
     await env.FIDS_LIVE_FLIGHTS.put(key, JSON.stringify(next), { expirationTtl: TRK_TTL_S });
     await env.FIDS_LIVE_FLIGHTS.put(`trkix:v1:${f}`, id, { expirationTtl: TRK_INDEX_TTL_S });
   } catch (e) {}
@@ -3663,16 +4813,118 @@ __name(acTrackAppend, "acTrackAppend");
 //    FEED_FAIL_GAP_MS starts the run again, so two blips half an hour apart
 //    are two blips, not an outage, and one refused request (Moncton's firewall
 //    refuses about a third at random) costs nothing. GET /api/dry-dock adds
-//    auto: [codes blocked for 30 min or more]; the boards, the menu and the
+//    auto: [codes blocked for 30 min or more, or down for 3 h or more (see
+//    FEED_AUTODOCK_ERROR_MS)]; the boards, the menu and the
 //    rotator treat the manual list plus auto as docked. While an airport is
 //    auto-docked, that same poll re-probes its feed at most every 10 minutes
 //    (the probe's time is its own small key, "fp:v1:<IATA>", never the health
 //    document), and two good answers in a row undock it. Automation never
 //    writes the admin's manual "dry-dock" document.
-// No cron: tests/provider-ban.test.js forbids one in this worker, and the
+// 5. A LIST THE AIRPORT STOPPED WRITING IS NOT LIVE. On 2026-11-18 New
+//    Orleans answered 200 with well-formed JSON all morning while every row
+//    in it carried the same "updated_at" from 00:15: its importer had stopped
+//    and its endpoint kept serving the table. Arrivals held five rows, all
+//    over three hours old, departures from hours before still read On Time,
+//    and all of it went out under a LIVE stamp, because "ok" only ever meant
+//    that the airport answered. Where a feed carries its own stamp, the
+//    producer reads it (feedFrozen) and, when flights have come due since the
+//    airport last wrote its list, fails the answer with the stamp
+//    (feedNote "error", { dataAt }). The guard then does what it does for any
+//    failed feed, with ONE difference: the list is as old as the airport's
+//    stamp, not as old as our last fetch of it. So the last good list is
+//    served marked stale AS OF THE STAMP, and only while the stamp is under
+//    3 hours old; after that the answer is the 503, which carries the stamp
+//    too, so a screen holding its own copy can date it honestly. The stamp
+//    also goes out under its own name (_feed.dataAt): asOf by itself may be
+//    no more than the age of one isolate's copy, and a screen must not take
+//    that for the age of every copy.
+//    A rule on the rows alone ("every row is hours in the past") is NOT
+//    applied to every airport: a small airport whose list holds only today
+//    reads exactly like that on a quiet night, and would be called an outage
+//    every evening. The stamp is evidence; the rows alone are not.
+// 6. A COPY PAST THE LIMIT IS NEVER SERVED, HOWEVER IT IS HELD. The last good
+//    list is good for FEED_LASTGOOD_MAX_MS. A failed answer held in an
+//    isolate (the backoff) used to keep serving the copy it was made with
+//    until the hold ran out, up to five minutes past the limit; the hold is
+//    checked against the limit on every use now (feedHeldResult).
+// 7. AN AIRPORT THAT REFUSES BY A STANDING RULE IS NOT ASKED AGAIN FOR TEN
+//    MINUTES, BY ANYONE. This rule is for the airports listed in
+//    FEED_REFUSAL_HOLD and for no other: the five that turn this Worker away
+//    with a general anti-bot rule, each of which has been told in writing how
+//    the reader behaves. Every other airport is held exactly as before (a
+//    refusal two minutes by the isolate that met it, by every colo from the
+//    second in a row, for the direction that was refused).
+//    WHY ONLY THOSE. Applied to every airport, the hold was measured against
+//    a healthy feed that refuses one ask in twenty at random (a bot manager
+//    that refuses one ask and passes the next): the "last update" strip went
+//    from 2% of a board's polls to 11.5%, for 14% fewer asks. "Blocked" is a
+//    wide label (any 3xx, 401, 403, 407, 429, 451, HTML or an empty body
+//    where JSON was asked for), so one stray answer would have put both
+//    directions of a working airport on an old list for ten minutes. That
+//    price buys something only where the refusal is a standing one.
+//    WHAT IT DOES THERE. Until 2026-11-18 the far-end lookups (/fararr,
+//    /acinfo) and the dock probe were not held at all, and a refusing
+//    airport could be asked several times a minute between them. Now ONE
+//    refused answer (every answer labelled "blocked") is written to one
+//    small key per AIRPORT (FEED_REFUSED_PREFIX), and for
+//    FEED_REFUSAL_HOLD_S nothing in this Worker asks that airport again:
+//    not the other direction, not another colo, not a far-end lookup, not
+//    the dock probe. The boards get what any failed feed gets meanwhile: the
+//    last good list marked with its time, or the 503.
+//    HOW STRICT. The key crosses to other data centres in about a minute.
+//    Inside one data centre a second marker in the edge cache
+//    (feedRefusedUrl) is there at once, so an isolate that read "no hold"
+//    from the key's own 30 s cache a moment before does not ask too. So:
+//    about once every ten minutes, and in the first minute after a refusal
+//    another data centre may ask once.
+//    THE REFUSED DIRECTION DOES NOT ALWAYS GO FIRST. The hold is the
+//    airport's, and the next ask after it used to go to whichever direction
+//    polled first, which for a board that asks for departures and then
+//    arrivals is always departures. With departures refused and arrivals
+//    answering, the arrivals were asked once in four hours: their list aged
+//    to the three-hour limit and then went dark, at an airport that was
+//    answering. So the record names the direction that was refused, and a
+//    board that is held on ANOTHER direction leaves a mark on it (wait).
+//    When the ten minutes end with that mark set, the refused direction
+//    stands aside for FEED_REFUSAL_TURN_S more (one board poll and some
+//    slack), so the direction that was waiting asks first. A good answer
+//    starts no hold; a refusal starts the ten minutes again, in ITS name, so
+//    two refused directions take turns. With no other direction waiting
+//    there is no turn to give, and the refused one asks at ten minutes.
+//    The promise this keeps is the one made in writing: after a refusal the
+//    airport is not asked for ten minutes. A direction it answers is asked
+//    at its usual interval while no refusal is being held.
+//    A LATER DAY REFUSED BESIDE AN ANSWERED TODAY (feedVerdict) is held more
+//    narrowly: for the ten minutes that direction's later day is not asked
+//    again (feedLaterDay leaves it out, as it does a refused one), while
+//    today, which the airport is answering, is asked at its usual interval.
+//    The time of that refusal rides in the shared copy itself ("lr"), so it
+//    is one hold for every colo and costs no key. A far-end lookup keeps its
+//    own such hold in the airport's key ("later"), which only far-end
+//    lookups honour.
+//    WHAT A HELD REFUSAL IS NOT: evidence. One refused request still writes
+//    nothing to feed health (rule 4). A held answer keeps the run of failures
+//    going without adding to it, so the feed is written "blocked" when a
+//    SECOND ask is refused too, dated from the first; it docks 30 minutes
+//    after that first refusal, as before. The silence one run may hold is
+//    longer for these airports (feedFailGapMs): two asks of one direction
+//    can be sixteen minutes apart, and an isolate that served none of the
+//    held polls between them must still see one outage.
+//    Moncton's fast path (FEED_FAST) is outside this, as it is outside the
+//    shared backoff.
+// No cron of its own: the one schedule in this worker runs only the private
+// Wingbits sample (wingbitsTestCron, tests/provider-ban.test.js), and the
 // dock poll every board already makes is the clock.
 // ════════════════════════════════════════════════════════════════════════════
 const FEED_ALS = new AsyncLocalStorage();
+// THE NAME THIS READER GIVES. The airports that refuse the Worker by a general
+// anti-bot rule (Toronto Pearson, Reagan National, Dulles, Vancouver,
+// Manchester) are asked under this exact User-Agent and nothing that passes
+// for a browser or for a visit from the airport's own page: no browser
+// User-Agent, no Referer, no Origin, no client hints. It is the name given to
+// each airport in writing, so what the airport sees in its logs is what it
+// was told to look for, and it can allow it or refuse it by name.
+const FEED_READER_UA = "OrionConnected-FIDS/1.0 (+https://fids.orionconnected.com)";
 const FEED_LASTGOOD_MAX_MS = 3 * 3600 * 1000;
 const FEED_SHARE_DEFAULT_S = 180;
 // Feeds that publish slower than three minutes: asking them faster buys
@@ -3687,6 +4939,16 @@ const FEED_FAST_WRITE_MIN_S = 120;      // a changed fast feed is copied at most
 const FEED_FAST_REFRESH_S = 300;        // an unchanged one every 5 min
 const FEED_MEMO_OK_S = 60;              // per-isolate reuse of a good answer
 const FEED_BACKOFF_S = { error: 60, blocked: 120 };   // the least wait before asking a failing feed again (feedBackoffS)
+// Rule 7 — the airports that refuse this Worker by a standing anti-bot rule,
+// and have been told in writing how the reader behaves: one refusal, and the
+// airport is left alone for FEED_REFUSAL_HOLD_S by everything here. An
+// airport is added only with its letter; every other airport keeps the wait
+// above. FEED_REFUSAL_TURN_S: how long the refused direction then stands
+// aside for a direction that was kept waiting (a board asks every five
+// minutes, so six lets it go first).
+const FEED_REFUSAL_HOLD = { YYZ: true, DCA: true, IAD: true, YVR: true, MAN: true };
+const FEED_REFUSAL_HOLD_S = 600;
+const FEED_REFUSAL_TURN_S = 360;
 const FEED_FAIL_CONFIRM_MS = 3 * 60000;
 // The longest silence inside ONE run of failures. A board asks for its
 // airport every 5 minutes (fids-core.js fetchLive), and an airport with one or
@@ -3697,12 +4959,35 @@ const FEED_FAIL_CONFIRM_MS = 3 * 60000;
 // another's seen as a newer shared copy). Two blips half an hour apart are
 // still two blips.
 const FEED_FAIL_GAP_MS = 12 * 60000;
+// Rule 7 — at an airport held for its refusals the asks themselves are ten to
+// sixteen minutes apart (the hold, then the turn), and the poll that makes
+// the next one can land a board poll later still. A run there survives the
+// hold, the turn and two board polls, so an isolate that met two refusals in
+// a row and served none of the held polls between them (another isolate did)
+// still counts one outage. Under half an hour: two blips half an hour apart
+// are still two blips.
+function feedFailGapMs(code) {
+  return feedRefusalHeld(code) ? (FEED_REFUSAL_HOLD_S + FEED_REFUSAL_TURN_S + 2 * 300) * 1000 : FEED_FAIL_GAP_MS;
+}
+__name(feedFailGapMs, "feedFailGapMs");
 const FEED_AUTODOCK_MS = 30 * 60000;
+// v24217 — AN OUTAGE DOCKS TOO, ONCE THE LAST GOOD LIST HAS RUN OUT. Until
+// then a failing feed ("error": the airport's server answers 503, times out,
+// or stopped writing its list) still had its last good list on every board,
+// marked stale, so it was only watched. But it was never docked at all: on
+// 2026-12-15 Reykjavik's flight server had answered "Service Unavailable"
+// since 2026-11-18, and the airport tour still stopped there and put "Live
+// data unavailable" on air. After FEED_LASTGOOD_MAX_MS the boards have
+// nothing left to show but that message, so that is when an outage docks.
+// It undocks exactly as a block does: re-probed every 10 minutes, two good
+// answers in a row.
+const FEED_AUTODOCK_ERROR_MS = 3 * 3600 * 1000;   // = FEED_LASTGOOD_MAX_MS
 const FEED_PROBE_EVERY_MS = 10 * 60000;
 const FEED_UNDOCK_OKS = 2;
 const FEED_OK_SPACING_MS = 60000;       // two screens asking at once are not "two in a row"
 const FEED_HEALTH_KEY = "feed-health";
 const FEED_FAIL_PREFIX = "fx:v1:";      // FIDS_LIVE_FLIGHTS: the shared backoff, one small key per airport and direction
+const FEED_REFUSED_PREFIX = "fr:v1:";   // FIDS_LIVE_FLIGHTS: the last refusal, one small key per airport (rule 7)
 // Airports a blocked feed does not take off the air by itself, with the reason.
 // Moncton has a second source (the webhook cache answers its window URL) and
 // stream 1 is pinned to it: docking it would turn that stream into a tour.
@@ -3710,6 +4995,54 @@ const FEED_FAIL_PREFIX = "fx:v1:";      // FIDS_LIVE_FLIGHTS: the shared backoff
 const FEED_NO_AUTODOCK = { YQM: "second source; stream 1 is pinned here" };
 const FEED_EXPOSE = "X-Feed-State, X-Feed-Stale, X-Feed-Age, X-Feed-As-Of, X-Feed-Source, X-Feed-Partial";
 const FEED_CHALLENGE_RE = /perfdrive|shieldsquare|rdwr|radware|captcha|cf-chl|cf_chl|challenge-platform|just a moment|attention required|access denied|request unsuccessful|incapsula|pardon our interruption|are you a robot|bot protection|wp remote firewall|blocked because|ddos-guard|sucuri/i;
+
+// A FEED THAT CARRIES ITS OWN STAMP (rule 5). The list is frozen when the
+// airport last wrote it FEED_FROZEN_STAMP_MS ago or more AND a flight has
+// come due since: scheduled after the stamp, and FEED_FROZEN_DUE_MS or more
+// before now. Both halves are needed. The age alone would call a quiet night
+// an outage at an airport whose importer only writes when something changes;
+// a flight coming due alone would trip on an importer that runs once an
+// hour. Together they say: the list had this flight ahead of it, the flight's
+// time came and went, and the airport has not touched its list since before.
+// A THIRD WAY, ONLY WHERE THE PRODUCER ASKS FOR IT (silentMs): a list whose
+// importer stopped with nothing left ahead of it never has a flight come due,
+// and by the two halves alone would go out as live for ever, empty of
+// anything current. An airport busy enough that its list is never untouched
+// for silentMs says so, and a stamp that old is frozen whatever the rows say.
+// Never given for a small airport: there, a long silence is a quiet night.
+const FEED_FROZEN_STAMP_MS = 90 * 60000;
+const FEED_FROZEN_DUE_MS = 30 * 60000;
+/**
+ * Pure. stampMs: when the airport last wrote its list (its own stamp, epoch
+ * ms). times: every time the list holds for its rows, scheduled or expected
+ * (epoch ms). silentMs: optional, the silence no healthy night at this
+ * airport reaches. Returns the stamp when the list is frozen at nowMs, else
+ * null. No stamp, no verdict.
+ */
+function feedFrozen(stampMs, times, nowMs, silentMs) {
+  if (typeof stampMs !== "number" || !isFinite(stampMs) || stampMs <= 0) return null;
+  if (nowMs - stampMs < FEED_FROZEN_STAMP_MS) return null;
+  for (const t of times || []) {
+    if (typeof t === "number" && t > stampMs && t <= nowMs - FEED_FROZEN_DUE_MS) return stampMs;
+  }
+  if (typeof silentMs === "number" && silentMs >= FEED_FROZEN_STAMP_MS && nowMs - stampMs >= silentMs) return stampMs;
+  return null;
+}
+__name(feedFrozen, "feedFrozen");
+/**
+ * The airport's own time for the data behind a failed answer: the oldest
+ * dataAt among the notes that failed it (feedNote extra), or null. Only a
+ * producer that read the feed's own stamp says one.
+ */
+function feedNotesDataAt(notes) {
+  let at = null;
+  for (const n of notes || []) {
+    if (!n || n.state === "ok" || n.superseded) continue;
+    if (typeof n.dataAt === "number" && isFinite(n.dataAt) && n.dataAt > 0 && (at == null || n.dataAt < at)) at = n.dataAt;
+  }
+  return at;
+}
+__name(feedNotesDataAt, "feedNotesDataAt");
 
 /** Record one upstream answer's label in the current guarded request, if any. */
 function feedNote(state, why, extra) {
@@ -3745,6 +5078,14 @@ async function feedLaterDay(fn, tz, day) {
   const outer = FEED_ALS.getStore();
   const from = tz && day ? feedDayStartMs(tz, day) : null;
   const scope = { notes: outer && Array.isArray(outer.notes) ? outer.notes : [], later: true, day: day || null, from, mine: [] };
+  // Rule 7 — a later day of this airport was refused inside the last ten
+  // minutes: it is not asked again yet. The day is left out exactly as a
+  // refused one is (not whole), and the mark says it was held, not asked.
+  if (outer && outer.laterHeld) {
+    // The refusal's own words stay with the day it is still left out for.
+    FEED_ALS.run(scope, () => feedNote("blocked", outer.laterHeld.why || "recent refusal (held)", { held: true }));
+    return { value: null, whole: false };
+  }
   let value = null, threw = false;
   try { value = await FEED_ALS.run(scope, fn); }
   catch (e) {
@@ -4104,11 +5445,12 @@ __name(feedShareS, "feedShareS");
 /**
  * How long a failure stands before the airport is asked again, in seconds. A
  * block is asked no more often than a healthy feed is (its share interval:
- * a bot manager that refused us a minute ago will refuse us again); an error
- * (a timeout, a 5xx) is asked again after a minute.
+ * a bot manager that refused us a minute ago will refuse us again), and at an
+ * airport held for its refusals (rule 7) not for ten minutes; an error (a
+ * timeout, a 5xx) is asked again after a minute.
  */
 function feedBackoffS(code, state) {
-  if (state === "blocked") return Math.max(FEED_BACKOFF_S.blocked, feedShareS(code));
+  if (state === "blocked") return Math.max(feedRefusalHeld(code) ? FEED_REFUSAL_HOLD_S : FEED_BACKOFF_S.blocked, feedShareS(code));
   return FEED_BACKOFF_S[state] || 60;
 }
 __name(feedBackoffS, "feedBackoffS");
@@ -4120,6 +5462,188 @@ const _feedMemo = new Map();
 const _feedFailSeen = new Map();
 const _feedPartialSeen = new Map();
 const _feedProbeAt = new Map();
+const _feedRefused = new Map();
+/**
+ * Rule 7 — the refusal among these labelled answers, if any: the first one
+ * that still counts (not answered by a later step, feedSupersede; not the
+ * mark of a day left unasked, `held`), from index `from` on. Returns
+ * { why, later } or null; later is true when every refusal was a later
+ * day's (today answered, feedVerdict).
+ */
+function feedRefusalIn(notes, from) {
+  const hit = (notes || []).slice(from || 0).filter((n) => n && n.state === "blocked" && !n.superseded && !n.held);
+  if (!hit.length) return null;
+  return { why: String(hit[0].why || "").slice(0, 80), later: hit.every((n) => !!n.later) };
+}
+__name(feedRefusalIn, "feedRefusalIn");
+/** Rule 7 — is this airport one that is left alone after a refusal? */
+function feedRefusalHeld(code) {
+  const c = String(code || "").toUpperCase();
+  return !!c && !!FEED_REFUSAL_HOLD[c] && !FEED_FAST[c];
+}
+__name(feedRefusalHeld, "feedRefusalHeld");
+/** Rule 7 — where one data centre keeps the refusal, in its edge cache. */
+function feedRefusedUrl(code) { return `https://authority-feeds/refused/${String(code || "").toLowerCase()}`; }
+__name(feedRefusedUrl, "feedRefusedUrl");
+/** Rule 7 — a refusal record as read from anywhere, or null when it is not one or is over at `now`. */
+function feedRefusedRec(r, now) {
+  if (!r || typeof r !== "object" || typeof r.at !== "number" || !(r.at <= now)) return null;
+  if (now - r.at >= (FEED_REFUSAL_HOLD_S + FEED_REFUSAL_TURN_S) * 1000) return null;
+  const dir = /^(dep|arr|all)$/.test(String(r.dir || "")) ? String(r.dir) : null;
+  return { at: r.at, why: String(r.why || "").slice(0, 80), later: !!r.later, dir, wait: !!(r.wait || r.w) };
+}
+__name(feedRefusedRec, "feedRefusedRec");
+/**
+ * Rule 7 — the refusal this airport is still being left alone for at `now`,
+ * as it stands for a caller asking for `dir` (none: the airport as a whole):
+ * { at, why, later, dir, wait, until } or null.
+ *   - for FEED_REFUSAL_HOLD_S after a refusal: for every caller;
+ *   - for FEED_REFUSAL_TURN_S more: for the direction that was refused, when
+ *     another direction was kept waiting by it (wait), so that one asks first.
+ * later: only a later day was refused, to a far-end lookup; only far-end
+ * lookups leave their later days unasked for it (feedFarAsk). The boards'
+ * own later-day hold is per direction, in the shared copy (feedGuard).
+ * Read from this isolate's memory, then this data centre's edge cache, then
+ * the shared key; the newest refusal of today among them is the one that
+ * stands. Only for an airport in FEED_REFUSAL_HOLD, never for a fast path.
+ * A record dated ahead of this clock is no evidence and is ignored.
+ */
+async function feedRefusedHold(env, code, now, dir) {
+  code = String(code || "").toUpperCase();
+  if (!feedRefusalHeld(code)) return null;
+  const HOLD = FEED_REFUSAL_HOLD_S * 1000, TURN = FEED_REFUSAL_TURN_S * 1000;
+  const d = dir == null ? null : feedHealthDir(dir);
+  const until = (r) => r.at + HOLD + (!r.later && r.wait && d && r.dir === d ? TURN : 0);
+  const mine = feedRefusedRec(_feedRefused.get(code), now);
+  if (!mine) _feedRefused.delete(code);
+  // Inside the ten minutes of a refusal met or already read here: held, with
+  // nothing more to look up.
+  if (mine && !mine.later && now - mine.at < HOLD) return { ...mine, until: until(mine) };
+  let edge = null, far = null;
+  try {
+    const hit = typeof caches !== "undefined" && caches.default ? await caches.default.match(new Request(feedRefusedUrl(code))) : null;
+    if (hit) edge = feedRefusedRec(await hit.json(), now);
+  } catch (e) { edge = null; }
+  const kv = env && env.FIDS_LIVE_FLIGHTS;
+  try { far = kv ? feedRefusedRec(await kv.get(FEED_REFUSED_PREFIX + code, { type: "json", cacheTtl: 30 }), now) : null; } catch (e) { far = null; }
+  // The newest refusal of today; the same refusal read twice keeps its mark.
+  let today = null, late = null;
+  for (const r of [mine, edge, far]) {
+    if (!r) continue;
+    if (r.later) { if (!late || r.at > late.at) late = r; continue; }
+    if (!today || r.at > today.at) today = r;
+    else if (r.at === today.at && r.wait && !today.wait) today = { ...today, wait: true };
+  }
+  if (today) _feedRefused.set(code, today);
+  if (today && until(today) > now) return { ...today, until: until(today) };
+  if (late && now - late.at < HOLD) {
+    if (!today) _feedRefused.set(code, late);
+    return { ...late, until: late.at + HOLD };
+  }
+  return null;
+}
+__name(feedRefusedHold, "feedRefusedHold");
+/**
+ * Rule 7 — write a refusal record where the others read it: this data
+ * centre's edge cache (there at once, for every isolate in it) and the shared
+ * key (every data centre, in about a minute). Both gone by themselves when
+ * the hold and the turn are over.
+ */
+function feedRefusedWrite(env, ctx, code, rec, now) {
+  const leftS = Math.max(1, Math.ceil((rec.at + (FEED_REFUSAL_HOLD_S + FEED_REFUSAL_TURN_S) * 1000 - now) / 1000));
+  const body = JSON.stringify({ v: 1, at: rec.at, why: rec.why, ...(rec.later ? { later: 1 } : {}), ...(rec.dir ? { dir: rec.dir } : {}), ...(rec.wait ? { w: 1 } : {}) });
+  const jobs = [];
+  try {
+    if (typeof caches !== "undefined" && caches.default) {
+      jobs.push(Promise.resolve(caches.default.put(new Request(feedRefusedUrl(code)),
+        new Response(body, { headers: { "Content-Type": "application/json", "Cache-Control": `max-age=${leftS}` } }))).catch(() => {}));
+    }
+  } catch (e) {}
+  const kv = env && env.FIDS_LIVE_FLIGHTS;
+  if (kv) jobs.push(kv.put(FEED_REFUSED_PREFIX + code, body, { expirationTtl: leftS + 60 }).catch(() => {}));
+  if (!jobs.length) return null;
+  const w = Promise.all(jobs);
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(w);
+  return w;
+}
+__name(feedRefusedWrite, "feedRefusedWrite");
+/**
+ * Rule 7 — this airport refused an ask for `dir` made at `now`: remembered
+ * here and written for every other isolate. A later day's refusal never
+ * replaces a refusal of today that is still being held.
+ */
+function feedRefusedMark(env, ctx, code, now, refusal, dir) {
+  code = String(code || "").toUpperCase();
+  if (!feedRefusalHeld(code) || !refusal) return null;
+  const had = _feedRefused.get(code);
+  if (refusal.later && had && !had.later && now - had.at < FEED_REFUSAL_HOLD_S * 1000) return null;
+  const rec = { at: now, why: String(refusal.why || "").slice(0, 80), later: !!refusal.later, dir: dir == null ? null : feedHealthDir(dir), wait: false };
+  _feedRefused.delete(code);
+  _feedRefused.set(code, rec);
+  while (_feedRefused.size > 200) _feedRefused.delete(_feedRefused.keys().next().value);
+  return feedRefusedWrite(env, ctx, code, rec, now);
+}
+__name(feedRefusedMark, "feedRefusedMark");
+/**
+ * Rule 7 — a board asking for `dir` has just been held by a refusal of
+ * ANOTHER direction: the record is marked (once per isolate that learns of
+ * it), so the refused direction stands aside when the ten minutes end and
+ * this one asks first (feedRefusedHold). Nothing is marked for the refused
+ * direction itself, for a refusal that names no direction, or past the ten
+ * minutes.
+ */
+function feedRefusedWait(env, ctx, code, hold, dir, now) {
+  const d = feedHealthDir(dir);
+  if (!hold || hold.later || hold.wait || !hold.dir || hold.dir === d || now - hold.at >= FEED_REFUSAL_HOLD_S * 1000) return null;
+  const rec = _feedRefused.get(code);
+  if (!rec || rec.at !== hold.at || rec.later) return null;
+  rec.wait = true;
+  return feedRefusedWrite(env, ctx, code, rec, now);
+}
+__name(feedRefusedWait, "feedRefusedWait");
+/**
+ * Rule 7 — a refusal being held is not a new failure. It keeps this
+ * isolate's run of failures going (so a second refusal, ten minutes on, is
+ * the same outage as the first and is dated from it) and adds nothing to it:
+ * nothing is written to feed health for an answer nobody asked the airport
+ * for. `since`: when the held refusal was met, for an isolate that only ever
+ * saw it held.
+ */
+function feedRefusedKeep(code, since, now) {
+  const s = _feedFailSeen.get(code);
+  if (s) s.last = now;
+  else if (typeof since === "number") _feedFailSeen.set(code, { since, last: now });
+}
+__name(feedRefusedKeep, "feedRefusedKeep");
+/**
+ * Rule 7 for an ask made outside the guard (a far-end lookup: /fararr,
+ * /acinfo, the operator evidence). While the airport is being left alone it
+ * is not asked: the answer is null, labelled "blocked", which every caller
+ * already reads as "unavailable". While only its later days are, fn runs
+ * with those left out. A refusal among the answers fn gets is remembered
+ * for everyone. dir: the direction asked for, when the caller knows it (the
+ * refused direction's turn is honoured, and a refusal met is in its name).
+ * An airport outside FEED_REFUSAL_HOLD is asked as it always was.
+ */
+async function feedFarAsk(env, code, fn, dir) {
+  code = String(code || "").toUpperCase();
+  if (!feedRefusalHeld(code)) return fn();
+  const now = Date.now();
+  const hold = await feedRefusedHold(env, code, now, dir);
+  if (hold && !hold.later) {
+    feedNote("blocked", "recent refusal (held)", { held: true });
+    return null;
+  }
+  const outer = FEED_ALS.getStore();
+  const notes = outer && Array.isArray(outer.notes) ? outer.notes : [];
+  const from = notes.length;
+  try { return await FEED_ALS.run({ ...(outer || {}), notes, ...(hold ? { laterHeld: { why: hold.why } } : {}) }, fn); }
+  finally {
+    const refusal = feedRefusalIn(notes, from);
+    if (refusal) { try { await feedRefusedMark(env, null, code, now, refusal, dir); } catch (e) {} }
+  }
+}
+__name(feedFarAsk, "feedFarAsk");
 /**
  * This isolate saw the feed good as of `at`, by any road: its own answer, the
  * memo, or the shared copy another isolate wrote. A run of failures that began
@@ -4155,7 +5679,7 @@ function _feedMemoSet(k, res, ttlS, now) {
   while (_feedMemo.size > 12) _feedMemo.delete(_feedMemo.keys().next().value);
 }
 /** Test hook: forget every per-isolate memory. */
-function _feedResetMemory() { _feedMemo.clear(); _feedFailSeen.clear(); _feedPartialSeen.clear(); _feedProbeAt.clear(); }
+function _feedResetMemory() { _feedMemo.clear(); _feedFailSeen.clear(); _feedPartialSeen.clear(); _feedProbeAt.clear(); _feedRefused.clear(); }
 __name(_feedResetMemory, "_feedResetMemory");
 
 /**
@@ -4178,6 +5702,7 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
   const now = Date.now();
   const key = `fg:v1:${code}:${slot}:${dir}`;
   const fast = !!FEED_FAST[code];
+  const held7 = feedRefusalHeld(code);    // rule 7 applies to this airport
   const shareS = feedShareS(code);
   const rowsOf = opts.rows || ((p) => (Array.isArray(p) ? p.length : 0));
   if (!opts.force && !fast) {
@@ -4187,8 +5712,13 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
       // v23998 — a failure held here is still this isolate seeing the feed
       // fail: it keeps the run of failures going (feedHealthNote writes only
       // on a change), so a longer hold does not hide an outage from the health.
+      // Rule 7 — except a refusal at an airport held for them: held ten
+      // minutes, it keeps the run going and is no new evidence of one
+      // (feedRefusedKeep).
+      else if (m.failure === "blocked" && held7) feedRefusedKeep(code, null, now);
       else if (m.failure) feedHealthNote(env, ctx, code, m.failure, now, [{ state: m.failure, why: "recent failure (held)" }], m.asOf || null, null, dir);
-      return m;
+      // Rule 6: a held failure never serves its copy past the limit.
+      return feedHeldResult(m, now);
     }
   }
   const kv = env && env.FIDS_LIVE_FLIGHTS;
@@ -4202,15 +5732,37 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
     _feedMemoSet(key, res, Math.min(FEED_MEMO_OK_S, shareS - Math.floor((now - doc.at) / 1000)), now);
     return res;
   }
+  // Rule 7 — THE AIRPORT REFUSED WITHIN THE LAST TEN MINUTES: IT IS NOT ASKED.
+  // Whichever direction, colo or lookup met the refusal, this answer is the
+  // failed one: the last good list with its time, or nothing. It keeps the
+  // run of failures going and adds nothing to it (feedRefusedKeep). The same
+  // answer goes to the refused direction a little longer when another one
+  // was kept waiting (the turn, feedRefusedHold), and a board held here on
+  // another direction is what marks the record as waited on
+  // (feedRefusedWait; not a far-end lookup riding on the boards, acceptS).
+  // The dock probe (force) is held by feedDockAuto, before it starts one.
+  const hold = held7 ? await feedRefusedHold(env, code, now, dir) : null;
+  if (hold && !hold.later && !opts.force) {
+    feedRefusedKeep(code, hold.at, now);
+    if (!opts.acceptS) {
+      const w = feedRefusedWait(env, ctx, code, hold, dir, now);
+      if (w && !(ctx && typeof ctx.waitUntil === "function")) await w;
+    }
+    const res = feedFailedResult(doc, "blocked", now, null, hold.why || "recent refusal (held)");
+    _feedMemoSet(key, res, Math.max(1, Math.ceil((hold.until - now) / 1000)), now);
+    return res;
+  }
   // v23998 — THE BACKOFF IS SHARED TOO. A failure is written to its own small
   // key (FEED_FAIL_PREFIX, one write per upstream ask that failed, gone by
   // itself) and, once it is a second failure in a row, every colo honours it
   // for feedBackoffS: an airport that keeps refusing us is asked about as
   // often as a healthy one is, not once per isolate per two minutes. A single
-  // refusal is held only by the isolate that met it, so one blip does not keep
-  // every screen on the last good list for five minutes. A good answer newer
-  // than the failure (the shared copy) ends it. Never for the dock probe
-  // (force) or a fast path.
+  // refusal or outage is held only by the isolate that met it, so one blip
+  // does not keep every screen on the last good list for five minutes. At an
+  // airport held for its refusals (rule 7) a refusal never gets this far
+  // inside its ten minutes: it is held above, for the whole airport, from the
+  // first one. A good answer newer than the failure (the shared copy) ends
+  // it. Never for the dock probe (force) or a fast path.
   const failKey = `${FEED_FAIL_PREFIX}${code}:${slot}:${dir}`;
   let lastFail = null;
   if (kv && !opts.force && !fast) {
@@ -4220,18 +5772,38 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
       && (!doc || doc.at < f.at) ? f : null;
     lastFail = fl;
     const holdMs = fl ? feedBackoffS(code, fl.state) * 1000 - (now - fl.at) : 0;
-    if (fl && (fl.n || 1) >= 2 && holdMs > 0) {
-      feedHealthNote(env, ctx, code, fl.state, now, [{ state: fl.state, why: fl.why || "recent failure (shared)" }], doc ? doc.at : null, null, dir);
-      const res = feedFailedResult(doc, fl.state, now);
+    // Rule 7 — at an airport held for its refusals, a refused answer that
+    // left no airport-wide hold (today empty and only a later day refused)
+    // is still held by every colo from the first one, for this direction,
+    // and is no new evidence while held.
+    const first7 = fl && fl.state === "blocked" && held7;
+    if (fl && (fl.n || 1) >= (first7 ? 1 : 2) && holdMs > 0) {
+      if (first7) feedRefusedKeep(code, fl.at, now);
+      else feedHealthNote(env, ctx, code, fl.state, now, [{ state: fl.state, why: fl.why || "recent failure (shared)" }], doc ? doc.at : null, null, dir);
+      // The failure remembers the airport's own stamp, when it had one (rule 5).
+      const res = feedFailedResult(doc, fl.state, now, typeof fl.d === "number" ? fl.d : null, fl.why);
       _feedMemoSet(key, res, Math.ceil(holdMs / 1000), now);
       return res;
     }
   }
-  const store = { notes: [] };
+  // Rule 7 — this direction's later day was refused inside the last ten
+  // minutes (the shared copy says when, "lr"): today is asked as usual and
+  // the later day is left out unasked (feedLaterDay).
+  const laterAt = held7 && doc && typeof doc.lr === "number" && doc.lr <= now && now - doc.lr < FEED_REFUSAL_HOLD_S * 1000 ? doc.lr : null;
+  const store = { notes: [], ...(laterAt != null ? { laterHeld: { why: doc.lw || "" } } : {}) };
   let payload = null, threw = null;
   try { payload = await FEED_ALS.run(store, producer); } catch (e) { threw = e; payload = null; }
   const rows = payload == null ? null : rowsOf(payload);
   const state = feedVerdict(rows, store.notes, threw);
+  // Rule 7 — a refusal of today in what was just asked starts the ten
+  // minutes for the whole airport, in this direction's name. The probe's
+  // refusal counts too: it was an ask like any other. A later day's refusal
+  // is kept with the copy, below.
+  const refusal = held7 ? feedRefusalIn(store.notes, 0) : null;
+  if (refusal && !refusal.later) {
+    const w = feedRefusedMark(env, ctx, code, now, refusal, dir);
+    if (w && !(ctx && typeof ctx.waitUntil === "function")) await w;
+  }
   if (state === "ok") {
     if (payload == null) payload = opts.empty ? opts.empty() : [];
     const n = rowsOf(payload);
@@ -4265,7 +5837,11 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
         ? (changed ? age >= FEED_FAST_WRITE_MIN_S * 1000 : age >= FEED_FAST_REFRESH_S * 1000)
         : (changed || age >= shareS * 1000);
       if (due) {
-        const w = kv.put(key, `{"v":1,"at":${now},"h":${JSON.stringify(h)},"n":${n},${partial ? '"pt":1,' : ""}"p":${text}}`,
+        // Rule 7: when this direction's later day was refused, and in what
+        // words. Set by a refusal just met; carried while it is being held.
+        const lr = !partial ? null : refusal ? { at: now, why: refusal.why } : laterAt != null ? { at: laterAt, why: String(doc.lw || "") } : null;
+        const held = lr ? `"lr":${lr.at},"lw":${JSON.stringify(lr.why.slice(0, 80))},` : "";
+        const w = kv.put(key, `{"v":1,"at":${now},"h":${JSON.stringify(h)},"n":${n},${partial ? '"pt":1,' : ""}${held}"p":${text}}`,
           { expirationTtl: Math.ceil(FEED_LASTGOOD_MAX_MS / 1000) + 600 }).catch(() => {});
         if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(w); else await w;
       }
@@ -4278,18 +5854,25 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
   }
   // The shared copy's time is the latest good answer any isolate has had.
   feedHealthNote(env, ctx, code, state, now, store.notes, doc ? doc.at : null, null, dir);
-  const res = feedFailedResult(doc, state, now);
+  // Rule 5: a producer that read the feed's own stamp says how old the
+  // airport's data is; the copy is no younger than that, whenever we fetched it.
+  const dataAt = feedNotesDataAt(store.notes);
+  // The first failed answer's words ("HTTP 403", "the page is not the feed"):
+  // they go out with the answer (feedMeta), so what an airport said to us can
+  // be read off the route itself.
+  const why = String((store.notes || []).filter((x) => x && x.state === state && !x.superseded).map((x) => x.why).filter(Boolean)[0] || "").slice(0, 80);
+  const res = feedFailedResult(doc, state, now, dataAt, why);
   if (!fast && !opts.force) {
     // The count of failures in a row, any colo's: a good answer since (a newer
     // shared copy) or a long silence starts it again. A first failure is held
     // here only as long as before (FEED_BACKOFF_S); a repeated one as long as
-    // every colo holds it (feedBackoffS).
-    const n = lastFail && now - lastFail.at <= FEED_FAIL_GAP_MS ? (lastFail.n || 1) + 1 : 1;
-    _feedMemoSet(key, res, n >= 2 ? feedBackoffS(code, state) : (FEED_BACKOFF_S[state] || 60), now);
+    // every colo holds it (feedBackoffS); a refusal at an airport held for
+    // them (rule 7) that long from the first.
+    const n = lastFail && now - lastFail.at <= feedFailGapMs(code) ? (lastFail.n || 1) + 1 : 1;
+    _feedMemoSet(key, res, n >= 2 || (state === "blocked" && held7) ? feedBackoffS(code, state) : (FEED_BACKOFF_S[state] || 60), now);
     if (kv) {
-      const why = (store.notes || []).filter((x) => x && x.state === state && !x.superseded).map((x) => x.why).filter(Boolean)[0] || "";
-      const w = kv.put(failKey, JSON.stringify({ v: 1, at: now, n: Math.min(n, 99), state, why: String(why).slice(0, 80) }),
-        { expirationTtl: Math.max(60, Math.ceil(FEED_FAIL_GAP_MS / 1000)) }).catch(() => {});
+      const w = kv.put(failKey, JSON.stringify({ v: 1, at: now, n: Math.min(n, 99), state, why, ...(dataAt != null ? { d: dataAt } : {}) }),
+        { expirationTtl: Math.max(60, Math.ceil(feedFailGapMs(code) / 1000)) }).catch(() => {});
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(w); else await w;
     }
   }
@@ -4297,14 +5880,37 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
 }
 __name(feedGuard, "feedGuard");
 
-/** A failed guard's answer: the last good list (up to 3 h old), else nothing. */
-function feedFailedResult(doc, state, now) {
-  const lg = doc && now - doc.at <= FEED_LASTGOOD_MAX_MS ? doc : null;
+/**
+ * A failed guard's answer: the last good list (up to 3 h old), else nothing.
+ * dataAt (rule 5) is the airport's own stamp on a list it stopped writing:
+ * the copy is then as old as the stamp, however lately it was fetched, so the
+ * stamp is the time it is served with and the time the 3 hours are counted
+ * from. With nothing left to serve, the stamp still goes out with the 503.
+ * why: the failed answer's own words, carried to the answer's _feed.
+ */
+function feedFailedResult(doc, state, now, dataAt, why) {
+  const known = typeof dataAt === "number" && isFinite(dataAt) && dataAt > 0 ? dataAt : null;
+  const at = doc ? (known != null && known < doc.at ? known : doc.at) : null;
+  const lg = doc && now - at <= FEED_LASTGOOD_MAX_MS ? doc : null;
+  const extra = { ...(known != null ? { dataAt: known } : {}), ...(why ? { why: String(why).slice(0, 80) } : {}) };
   return lg
-    ? { state: "stale", failure: state, payload: lg.p, rows: lg.n || 0, asOf: lg.at, via: "lastgood", ...(lg.pt ? { partial: true } : {}) }
-    : { state, failure: state, payload: null, rows: 0, asOf: null, via: "none" };
+    ? { state: "stale", failure: state, payload: lg.p, rows: lg.n || 0, asOf: at, via: "lastgood", ...(lg.pt ? { partial: true } : {}), ...extra }
+    : { state, failure: state, payload: null, rows: 0, asOf: known, via: "none", ...extra };
 }
 __name(feedFailedResult, "feedFailedResult");
+
+/**
+ * Rule 6 — a result held in an isolate, as it may be served at `now`. A stale
+ * one whose copy has passed the limit while it was held is the failure with
+ * nothing to show; anything else is served as it was held.
+ */
+function feedHeldResult(m, now) {
+  if (m && m.state === "stale" && typeof m.asOf === "number" && now - m.asOf > FEED_LASTGOOD_MAX_MS) {
+    return feedFailedResult(null, m.failure || "error", now, m.dataAt, m.why);
+  }
+  return m;
+}
+__name(feedHeldResult, "feedHeldResult");
 
 /** Headers that say what a guarded answer is. */
 function feedHeaders(g, now) {
@@ -4327,7 +5933,16 @@ function feedMeta(g, now) {
     failure: g.failure || null,
     asOf: g.asOf ? new Date(g.asOf).toISOString() : null,
     ageS: g.asOf ? Math.max(0, Math.round(((now || Date.now()) - g.asOf) / 1000)) : null,
-    ...(g.partial ? { partial: "later-day" } : {})
+    ...(g.partial ? { partial: "later-day" } : {}),
+    // A failing feed says what the airport answered (never on a live answer).
+    ...(g.why && g.state !== "ok" ? { why: g.why } : {}),
+    // Rule 5: the airport's own stamp, under its own name. asOf alone cannot
+    // tell a screen which of two things it is reading: "this isolate's copy
+    // is from then" (another isolate may hold a newer one, and so may the
+    // screen) or "the airport has written nothing since then" (no copy
+    // anywhere is newer, whenever it was fetched). Only the second re-dates a
+    // screen's own copy (feed-router.js, _feedSettle).
+    ...(typeof g.dataAt === "number" && g.dataAt > 0 && g.state !== "ok" ? { dataAt: new Date(g.dataAt).toISOString() } : {})
   };
 }
 __name(feedMeta, "feedMeta");
@@ -4509,12 +6124,13 @@ __name(feedHealthNext, "feedHealthNext");
  * The run of failures this answer belongs to, in this isolate. A run is one
  * outage only while it is unbroken: a good answer since it began — this
  * isolate's own, or another isolate's, seen as a shared copy newer than the
- * run (lastGoodAt) — or a silence longer than FEED_FAIL_GAP_MS ends it, and
- * this failure starts a new one. Returns { since, last }.
+ * run (lastGoodAt) — or a silence longer than FEED_FAIL_GAP_MS (feedFailGapMs:
+ * longer at an airport held for its refusals) ends it, and this failure
+ * starts a new one. Returns { since, last }.
  */
 function feedFailRun(code, now, lastGoodAt) {
   let seen = _feedFailSeen.get(code) || null;
-  if (seen && ((typeof lastGoodAt === "number" && lastGoodAt >= seen.since) || now - seen.last > FEED_FAIL_GAP_MS)) seen = null;
+  if (seen && ((typeof lastGoodAt === "number" && lastGoodAt >= seen.since) || now - seen.last > feedFailGapMs(code))) seen = null;
   if (!seen) { seen = { since: now, last: now }; _feedFailSeen.set(code, seen); }
   else seen.last = now;
   return seen;
@@ -4598,7 +6214,8 @@ function feedHealthNote(env, ctx, code, kind, now, notes, lastGoodAt, info, dir)
 __name(feedHealthNote, "feedHealthNote");
 
 /**
- * Airports blocked for 30 minutes or more, from a health document. Pure.
+ * Airports blocked for 30 minutes or more, or down (error) for 3 hours or
+ * more (FEED_AUTODOCK_ERROR_MS), from a health document. Pure.
  * `watch` lists the feeds failing but not docked; v24002 — `partial` lists,
  * apart, the airports whose today is live with a later day missing (feed
  * health "partial"): never docked, and never read as failing by an older menu.
@@ -4626,11 +6243,13 @@ function feedAutoDocked(doc, now) {
       continue;
     }
     const entry = { state: e.state, since: new Date(e.since).toISOString() };
-    if (e.state === "blocked" && now - e.since >= FEED_AUTODOCK_MS && !FEED_NO_AUTODOCK[code]) {
+    const dockAfter = e.state === "blocked" ? FEED_AUTODOCK_MS : e.state === "error" ? FEED_AUTODOCK_ERROR_MS : Infinity;
+    if (now - e.since >= dockAfter && !FEED_NO_AUTODOCK[code]) {
       out.push(code);
       // v23998 — when it was docked, not only when the block began: the menu
-      // says "auto-docked since" the first, which is 30 minutes after the second.
-      entry.dockedAt = new Date(e.since + FEED_AUTODOCK_MS).toISOString();
+      // says "auto-docked since" the first, which is 30 minutes after the second
+      // (3 hours for an outage, v24217).
+      entry.dockedAt = new Date(e.since + dockAfter).toISOString();
       info[code] = entry;
     } else {
       if (FEED_NO_AUTODOCK[code]) entry.noAuto = FEED_NO_AUTODOCK[code];
@@ -4659,6 +6278,11 @@ async function feedDockAuto(env, ctx, now) {
     try { shared = kv ? Number(await kv.get(FEED_PROBE_PREFIX + code, { cacheTtl: 30 })) || 0 : 0; } catch (x) { shared = 0; }
     const last = Math.max(shared, _feedProbeAt.get(code) || 0, e.since || 0);
     if (now - last < FEED_PROBE_EVERY_MS) continue;
+    // Rule 7 — refused inside the last ten minutes (by a board's ask, a
+    // far-end lookup or the last probe): not probed yet, and not stamped, so
+    // the first dock poll after the ten minutes starts the probe.
+    const held = await feedRefusedHold(env, code, now);
+    if (held && !held.later) continue;
     _feedProbeAt.set(code, now);
     const stamp = kv
       ? kv.put(FEED_PROBE_PREFIX + code, String(now), { expirationTtl: Math.ceil(FEED_PROBE_EVERY_MS / 1000) * 3 }).catch(() => {})
@@ -4743,7 +6367,8 @@ async function fetchAuthorityText(cachePath, srcUrl, marker, ttlS, fetchOpts) {
   // XML one must close its root (feedBodyComplete). A body cut off mid-row
   // still carries the marker; so does a list followed by a PHP fatal error.
   const broken = text != null && !feedBodyComplete(text, expect);
-  let good = !!text && !broken && (!marker || text.indexOf(marker) !== -1);
+  // A list of markers: any one of them (a site that has had two markups).
+  let good = !!text && !broken && (!marker || [].concat(marker).some((m) => text.indexOf(m) !== -1));
   if (good && !marker && expect === "json" && !/^\s*[[{]/.test(text)) good = false;
   // A valid JSON answer with no rows: no row, so no marker (feedJsonEmpty).
   if (!good && !broken && text != null && kind === "ok" && expect === "json" && feedJsonEmpty(text)) good = true;
@@ -5874,6 +7499,12 @@ __name(seaFarIata, "seaFarIata");
 // handler is the experiment. Schema reconstructed from an archived
 // capture, so every read is defensive; if the wall holds, the handler
 // stays silent forever and costs nothing.
+// 2026-11-18 — THE WALL HOLDS, AND IS LEFT STANDING. The Worker is refused
+// as curl was (both directions "blocked" in that day's capture of every
+// board). Nothing here is changed to get round it; the board says "Live data
+// unavailable", and the way back is the airport's permission. The request
+// goes out under the reader's own name (FEED_READER_UA), the one given to the
+// airport in writing.
 function yvrParseFeed(jsonText, dir, nowMs) {
   const out = [];
   let j; try { j = JSON.parse(jsonText); } catch (e) { return out; }
@@ -6036,10 +7667,23 @@ function yqrParsePage(html, dir, nowMs) {
 }
 __name(yqrParsePage, "yqrParsePage");
 
-// YHM Hamilton — one page, #arrivals and #departures panes, each a set
-// of `.flight` divs carrying data-datetime (scheduled local), data-city
-// and data-airline (name). Status is the div's own class + a revised
-// "HH:MM / Mon DD" in the status cell. Eastern.
+// YHM Hamilton — one page, #arrivals and #departures panels. Each flight is
+// a `.hia-flight-status__row` carrying data-airline (name), data-airline-code
+// (IATA), data-city and data-flight-number, with one cell each for the place
+// "Halifax (YHZ)", the date "Nov 18", the time "11:00", the status word (in a
+// pill) and the estimate "11:32 / Nov 18". The same cells are repeated inside
+// a `__mobile` block as spans: only the div cells are read. No year on the
+// page: the nearest one. Eastern.
+// 2026-11-18 — THE PAGE WAS REBUILT (board plugin hia-flight-status 3.0.3,
+// its stylesheet dated 2026-10-29). Until then each flight was a `.flight`
+// div carrying data-datetime, and that attribute was the marker of the fetch:
+// the rebuilt page, a normal 200 with 27 flights on it, read as "not the
+// feed", and Hamilton had no flights, probably since that date. The fetch
+// takes either page now (YHM_MARKERS), and a panel with no rebuilt row in it
+// is read as the page before (yhmParseBoardSept). The status
+// is the WORD in the pill, never the pill's class ("Early" is classed
+// "landed"). The estimate is always printed, equal to the time until the
+// flight moves, and carries its own date.
 function yhmParseBoard(html, dir, nowMs) {
   const out = [];
   const paneId = dir === "dep" ? "departures" : "arrivals";
@@ -6048,10 +7692,63 @@ function yhmParseBoard(html, dir, nowMs) {
   // Everything from this pane's id to the start of the OTHER pane.
   const other = dir === "dep" ? "arrivals" : "departures";
   const pane = paneSplit[1].split(new RegExp(`id=["']${other}["']`))[0];
-  const blocks = pane.match(/<div class=['"]flight[\s\S]*?data-airline=['"][^'"]*['"]/g) || [];
-  // Re-split into whole flight blocks by the opening marker.
-  const chunks = pane.split(/<div class=['"]flight\b/).slice(1);
-  for (const chunk of chunks) {
+  const cell = (chunk, name) => yhzCellText((chunk.match(new RegExp(`<div class=["']hia-flight-status__${name}["'][^>]*>([\\s\\S]*?)</div>`)) || [, ""])[1]);
+  // An attribute ends at the quote it began with ("Chicago O'Hare" is one value).
+  const attr = (chunk, name) => yhzCellText((chunk.match(new RegExp(`\\sdata-${name}=(["'])([\\s\\S]*?)\\1`)) || [, "", ""])[2]);
+  const when = (mon, day, hh, mm) => {
+    const mo = AUTH_MONTHS[String(mon || "").slice(0, 3).toUpperCase()];
+    return mo ? localTimeObjIn("America/Toronto", nearestYear(mo, Number(day), nowMs), mo, Number(day), Number(hh), Number(mm)) : null;
+  };
+  for (const chunk of pane.split(/<div class=["']hia-flight-status__row["']/).slice(1)) {
+    const flightCell = cell(chunk, "flight");                       // "PD 2426"
+    const num = (attr(chunk, "flight-number").match(/\d{1,4}/) || flightCell.match(/\d{1,4}\s*$/) || [])[0];
+    const dm = cell(chunk, "date").match(/([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})/);
+    const tm = cell(chunk, "time").match(/(\d{1,2}):(\d{2})/);
+    if (!num || !dm || !tm) continue;
+    const sched = when(dm[1], dm[2], tm[1], tm[2]);
+    if (!sched) continue;
+    const airline = attr(chunk, "airline") || cell(chunk, "airline");
+    // A code is two characters with a letter among them ("PD", "F8", "3H"):
+    // two digits are the start of a flight number printed with no code
+    // ("2426" is not carrier "24"). A longer one ("WJA") is left to the name.
+    const code = (attr(chunk, "airline-code").match(YHM_CODE_RE) || flightCell.match(/^(?:[A-Z]{2}|[A-Z]\d|\d[A-Z])(?=\s*\d)/) || [])[0]
+      || AIRLINE_NAME_IATA[airline.toUpperCase()] || AIRLINE_NAME_IATA_SQUASHED[airline.toUpperCase().replace(/\s+/g, "")] || null;
+    // "Halifax (YHZ)": the place and its own code, as the airport prints them.
+    const pm = cell(chunk, "origin").match(/^(.*?)\s*\(([A-Z]{3})\)\s*$/);
+    const city = (pm ? pm[1] : (attr(chunk, "city") || cell(chunk, "origin"))).trim();
+    // The estimate is always printed, equal to the time when nothing moved.
+    const ev = cell(chunk, "estimate").match(/(\d{1,2}):(\d{2})\s*\/\s*([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})/);
+    const est = ev ? when(ev[3], ev[4], ev[1], ev[2]) : null;
+    out.push(authorityFlight({
+      dir, number: code ? `${code}${num}` : num,
+      status: yhzStatus(cell(chunk, "status")),
+      homeIata: "YHM", homeIcao: "CYHM", homeName: "Hamilton",
+      otherIata: (pm && pm[2]) || YHZ_CITY_IATA[city.toUpperCase()] || null, otherName: city || null,
+      airlineIata: code, airlineName: airline || (code ? (AIRLINE_IATA_NAME[code] || null) : null),
+      sched, revised: est && est.ts !== sched.ts ? est : null
+    }));
+  }
+  // No row of the rebuilt page in this panel: the page as it was until
+  // October 2026, should the airport put it back.
+  return out.length ? out : yhmParseBoardSept(pane, dir, nowMs);
+}
+__name(yhmParseBoard, "yhmParseBoard");
+const YHM_CODE_RE = /^(?:[A-Z]{2}|[A-Z]\d|\d[A-Z])$/;
+// What marks a Hamilton page as the board: a row's own attribute, of the
+// rebuilt page or of the one before it. A page with no row on it is not the
+// feed, so the last good list is kept rather than an empty board served as
+// live.
+const YHM_MARKERS = ["data-flight-number", "data-datetime"];
+// THE PAGE AS IT WAS UNTIL OCTOBER 2026, read from one panel: each flight a
+// `.flight` div carrying data-datetime (scheduled local, with its year),
+// data-city and data-airline (name). Status is the div's own class, and a
+// revised "HH:MM / Mon DD" sits in the status cell. Kept because a plugin
+// three weeks old can be rolled back, and then the board would be down again
+// for a page this worker read for months. Only reached when the panel holds
+// no row of the rebuilt page.
+function yhmParseBoardSept(pane, dir, nowMs) {
+  const out = [];
+  for (const chunk of String(pane || "").split(/<div class=['"]flight\b/).slice(1)) {
     const dm = chunk.match(/data-datetime=['"](\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/);
     const city = (chunk.match(/data-city=['"]([^'"]*)/) || [, ""])[1];
     const airline = (chunk.match(/data-airline=['"]([^'"]*)/) || [, ""])[1];
@@ -6078,7 +7775,7 @@ function yhmParseBoard(html, dir, nowMs) {
   }
   return out;
 }
-__name(yhmParseBoard, "yhmParseBoard");
+__name(yhmParseBoardSept, "yhmParseBoardSept");
 
 // ── US wave 2 (2026-09-05) ───────────────────────────────────────────
 // Small shared helper: parse an offset-less local ISO string as a wall
@@ -6791,6 +8488,52 @@ function msyParseFeed(jsonText, dir, nowMs) {
   return out;
 }
 __name(msyParseFeed, "msyParseFeed");
+// New Orleans stamps every row with the time its importer last wrote the
+// table ("updated_at", Central wall clock, the same on all rows). On
+// 2026-11-18 the importer stopped at 00:15:51 and the endpoint went on
+// answering 200 with that table for the rest of the morning: flights from
+// hours before still "On Time", and nothing new behind them. Returns the
+// stamp (epoch ms) when the list is frozen at nowMs (feedFrozen: the stamp is
+// 90 minutes old or more and a flight has come due since), else null.
+// BOTH TIMES OF A ROW COUNT AS ITS TIME, the scheduled and the expected
+// (actual_time, which holds the estimate until the flight has moved). A flight
+// that slips past midnight is filed under the next day, and its
+// scheduled_time then reads a day late: "2026-09-05 23:53" for a flight due
+// 2026-09-04 23:53, expected 00:34. Read by the scheduled time alone, a list
+// frozen in the evening with only such rows left was called frozen 23 hours
+// after its stamp; its expected times came due within the first two.
+// The stamp is the NEWEST updated_at on the list (one importer run stamps
+// every row alike; were they ever to differ, the last write is the newest).
+// A list with nothing at all after its stamp never has a flight come due:
+// MSY_FEED_SILENT_MS covers it. New Orleans flies from about 05:00 to past
+// 01:00 every day, so its list is never six hours untouched on a healthy
+// night, whatever the importer's rhythm.
+// NOT VERIFIED: that rhythm. Three answers of the airport are on record, with
+// two stamps: 2026-09-04 22:47:01, and 2026-11-18 00:15:51 (read at 09:41,
+// 09:43 and 10:38 Central, the same each time). One stamp on every row says
+// a run rewrites the whole table, so the stamp is the last run. If a healthy
+// night there ever has a pause of over two hours with a flight due inside it,
+// the board reads stale for that stretch and has nothing from three hours
+// after the stamp: the list would be that old, and is said to be. A look at
+// the stamp through one healthy night would settle it.
+const MSY_FEED_SILENT_MS = 6 * 3600000;
+function msyFeedFrozenAt(jsonText, nowMs) {
+  let j; try { j = JSON.parse(jsonText); } catch (e) { return null; }
+  const rows = Array.isArray(j) ? j : (j && Array.isArray(j.flights) ? j.flights : []);
+  let stamp = null;
+  const times = [];
+  for (const r of rows) {
+    if (!r) continue;
+    const u = localIsoObj("America/Chicago", r.updated_at);
+    if (u && (stamp == null || u.ts > stamp)) stamp = u.ts;
+    for (const v of [r.scheduled_time, r.actual_time]) {
+      const t = localIsoObj("America/Chicago", v);
+      if (t) times.push(t.ts);
+    }
+  }
+  return feedFrozen(stamp, times, nowMs, MSY_FEED_SILENT_MS);
+}
+__name(msyFeedFrozenAt, "msyFeedFrozenAt");
 
 // ── Iceland / UK / Washington batch (2026-09-05) ─────────────────────
 // KEF Keflavík — the dream feed: open JSON, CORS *, aircraft reg AND
@@ -6881,9 +8624,29 @@ __name(ediParseFeed, "ediParseFeed");
 // departures[] arrays; local ET strings with no offset; mwaaTime is the
 // revision. Parameterized by home code since Reagan and Dulles are byte
 // -identical in shape.
-// MWAA's Akamai edge tends to challenge datacenter egress on the
-// OrionConnected UA; a mainstream browser UA gets the JSON through.
-const MWAA_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
+// THE COOKIE, AND WHAT IT IS. The origin answers 401 to a request without
+// the cookie flight-info=1, and that cookie is the one the site's own flight
+// page sets in a visitor's browser: it marks a visitor who came through that
+// page. It is sent (MWAA_FEED_HEADERS) for one reason, which is that the
+// endpoint does not answer with its JSON without it. It is a fixed, public
+// value, the same for everyone; it is not a session and not a login. But it
+// is not a neutral parameter either, and nothing here calls it one: the
+// reader has not opened the page, and sends what the page would have set.
+// So it is said, here and in docs/AIRPORT-FEED-NOTICE.md, and both airports
+// are to be told of it in the same letter that names the reader. If that
+// cannot be said to them, the cookie goes (one line, MWAA_FEED_HEADERS) and
+// the 401 is taken for what it is, a refusal.
+// From September 2026 this feed was asked under a mainstream browser
+// User-Agent, because the edge refused the reader's own. That is gone
+// (2026-11-18): both airports are asked under FEED_READER_UA, the name given
+// to them in writing, and a refusal of that name is a refusal.
+// 2026-11-18 — REFUSED AGAIN, AND LEFT REFUSED. Both sites (one platform,
+// Cloudflare in front of it now) refuse this Worker's requests while the
+// same request from a home connection is answered: the feed is up and its
+// shape unchanged, and the parser reads it. Nothing here is changed to get
+// round that: no other header, no relay, no second source. The boards say
+// "Live data unavailable", and the way back is the airports' permission.
+const MWAA_FEED_HEADERS = { "Cookie": "flight-info=1", "User-Agent": FEED_READER_UA };
 const MWAA_STATUS = { INGATE: "arrived", ARRIVED: "arrived", INAIR: "active", ENROUTE: "active", SCHEDULED: "scheduled", DEPARTED: "departed", OUTGATE: "departed", CANCELLED: "cancelled", CANCELED: "cancelled", DELAYED: "delayed", DIVERTED: "diverted", BOARDING: "boarding" };
 function mwaaStatus(s) {
   const k = String(s || "").toUpperCase().replace(/[^A-Z]/g, "");
@@ -7010,6 +8773,12 @@ __name(mciParseFeed, "mciParseFeed");
 // airline.code are ICAO-form (EZY2064 / EZY), so a small ICAO→IATA map
 // recovers the code the boards key on; unknown carriers keep the ICAO
 // number, still legible.
+// 2026-11-18 — REFUSED, AND LEFT REFUSED. The endpoint's edge has turned this
+// Worker away since September (both directions "blocked" in that day's
+// capture of every board). Nothing here is changed to get round it; the
+// board says "Live data unavailable", and the way back is the airport's
+// permission. The request names its reader (FEED_READER_UA); until
+// 2026-11-18 it carried no User-Agent at all.
 const MAN_ICAO_IATA = {
   EZY: "U2", RYR: "FR", TOM: "BY", BAW: "BA", VIR: "VS", EXS: "LS", DLH: "LH",
   KLM: "KL", AFR: "AF", UAE: "EK", QTR: "QR", THY: "TK", SWR: "LX", TAP: "TP",
@@ -7085,7 +8854,9 @@ async function manFetch(dir) {
   try {
     const r = await feedFetch("https://d3ebfrkw2baepa.cloudfront.net", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      // Content-Type and Accept are the GraphQL call itself; the User-Agent is
+      // the reader's own name (a Worker's fetch sends none unless told to).
+      headers: { "Content-Type": "application/json", "Accept": "application/json", "User-Agent": FEED_READER_UA },
       body: JSON.stringify({ query, variables: { airportCode: "MAN", range: { startDate, endDate } } })
     }, "json");
     if (r.ok) text = await r.text();
@@ -8249,22 +10020,44 @@ function parseYygPage(html, dir, nowMs) {
 }
 __name(parseYygPage, "parseYygPage");
 
-// ── YKA Kamloops — kamloopsairport.com/starkapi.php (2026-09-06) ─────
-// A WordPress-root PHP shim in front of the airport's Stark FIDS; the
-// site's own React board (plugin ch-flight-data, Vantage Airport Group)
-// polls ?type=arrivals and ?type=departures every 60 s. One bare JSON
-// array per direction, from about now to +2 days (landed flights linger
-// briefly, then drop off), no auth, no cookies, no referer; Cloudflare-
-// fronted but unchallenged with the worker's own UA (verified live
-// 2026-09-05 23:06 PDT). Quirks: AirlineCode holds the carrier NAME
-// ("Air Canada" / "WestJet" / "Pacific Coastal") and FlightNumber the
-// bare digits; ScheduleTime/EstimatedTime read "Sep 5 - 22:13" (no year,
-// no offset — Pacific wall clock); ActualTime is [] until the flight
-// moves, then a bare "HH:MM"; Status is free text with the clock
-// embedded: "On Time", "Late at 22:50", "Early at 23:47", "Arrived at
-// 23:02". Gate on both directions; no terminal, belt, tail or type. A
-// missing ?type= answers a WP REST 404 JSON and an unknown one silently
-// falls back to departures — the ArrivalOrDeparture field guards that.
+// ── YKA Kamloops — the airport's flight plugin (ch-flight-data, Vantage
+// Airport Group) in front of its Stark FIDS ──────────────────────────────
+// 2026-11-18 — THE ADDRESS MOVED AND THE ROWS WERE RENAMED. Until the site
+// was rebuilt (its board script is dated 2026-10-22) the list came from a
+// PHP shim, /starkapi.php?type=arrivals|departures. That file is gone (a
+// plain 404), and the Kamloops boards had no flights, probably since that
+// day. The plugin now answers on WordPress REST routes, open to anyone (no
+// key, no nonce, no cookie; robots.txt allows the site):
+//   /wp-json/ch-flight-data/v1/flights/arrivals | departures   ← asked here
+//   /wp-json/ch-flight-data/v1/stark/both                      (its own board)
+// The board's own route was not taken: its rows carry a bare "09:47" with no
+// date, no gate and no airport code. The /flights/ routes carry all three.
+// One bare JSON array per direction, from about now to +2 days. Row names,
+// new (and the September shim's, still read so its captures keep parsing):
+//   flightNumber (FlightNumber)      bare digits
+//   airlineName (AirlineCode)        the carrier NAME: "Air Canada",
+//                                    "WestJet", "Pacific Coastal Airlines".
+//                                    The new airlineCode is read only when
+//                                    the name is missing or unknown: it is
+//                                    "AC" and "8P" but "WJA" (the ICAO code)
+//                                    for WestJet.
+//   direction (ArrivalOrDeparture)   "A" / "D"
+//   scheduleDisplay (ScheduleTime)   "Nov 18 - 09:47": no year, no offset,
+//                                    Pacific wall clock. flightDate
+//                                    ("20261118") + scheduledTime ("9:47 AM")
+//                                    stand in when it is missing.
+//   estimatedTime                    a bare "10:44" now, placed on the
+//                                    scheduled day (the shim's EstimatedTime
+//                                    carried its own date, "Sep 5 - 23:02").
+//   status (Status)                  free text: "On Time", "Late",
+//                                    "Delayed at 11:15", "Cancelled", and
+//                                    the shim's "Late at 22:50", "Early at
+//                                    23:47", "Arrived at 23:02".
+//   airportCode, airportCity (ViaAirportCode, ViaAirportCity); gate (Gate)
+// NEVER READ timestamp, localTimestamp or utcTimestamp: the three hold the
+// same number, and it is not the flight's instant (09:47 Pacific on Nov 18,
+// which is 17:47Z, came as 15:47Z). No terminal, belt, tail or type.
+// The direction field still guards a list answered for the wrong side.
 const YKA_TZ = "America/Vancouver";
 // Carriers the Kamloops board names that the shared map lacks (8P flies
 // YKA–YYJ today; 9M and Jazz for whenever they are back on the roster).
@@ -8301,8 +10094,21 @@ function ykaStatus(txt) {
   return yhzStatus(s);
 }
 __name(ykaStatus, "ykaStatus");
-// A bare "HH:MM" (ActualTime, or the clock inside Status) placed on the
-// scheduled day and settled across midnight.
+// "20261118" + "9:47 AM" (flightDate + scheduledTime): the scheduled time of
+// a row whose scheduleDisplay is missing. The date carries its own year.
+function ykaDateClock(date, clock) {
+  const dm = String(date || "").match(/^(\d{4})(\d{2})(\d{2})$/);
+  const cm = String(clock || "").match(/^\s*(\d{1,2}):(\d{2})\s*([AaPp][Mm])?\s*$/);
+  if (!dm || !cm) return null;
+  let hh = Number(cm[1]);
+  if (cm[3]) hh = (hh % 12) + (/p/i.test(cm[3]) ? 12 : 0);
+  const mo = Number(dm[2]), d = Number(dm[3]), mm = Number(cm[2]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || hh > 23 || mm > 59) return null;
+  return localTimeObjIn(YKA_TZ, Number(dm[1]), mo, d, hh, mm);
+}
+__name(ykaDateClock, "ykaDateClock");
+// A bare "HH:MM" (estimatedTime, ActualTime, or the clock inside Status)
+// placed on the scheduled day and settled across midnight.
 function ykaClockOn(sched, txt) {
   const m = String(txt || "").match(/(\d{1,2}):(\d{2})/);
   if (!m || !sched) return null;
@@ -8319,31 +10125,45 @@ function parseYkaFeed(jsonText, dir, nowMs) {
     // Each endpoint is one direction, but the field is there — and it is
     // what turns the shim's silent fallback to departures into an empty
     // (→ null → untouched) read instead of departures on the arrivals board.
-    const ad = String(r.ArrivalOrDeparture || "").trim().toUpperCase();
+    const ad = String(r.ArrivalOrDeparture || r.direction || "").trim().toUpperCase();
     if (ad && (dir === "dep") !== /^D/.test(ad)) continue;
-    const nm = String(r.FlightNumber || "").trim().toUpperCase().match(/^(?:([A-Z]\d|\d[A-Z]|[A-Z]{2})\s*)?(\d{1,4})[A-Z]?$/);
+    const nm = String(r.FlightNumber || r.flightNumber || "").trim().toUpperCase().match(/^(?:([A-Z]\d|\d[A-Z]|[A-Z]{2})\s*)?(\d{1,4})[A-Z]?$/);
     if (!nm) continue;
-    const sched = parseYkaTime(r.ScheduleTime, nowMs);
+    const sched = parseYkaTime(r.ScheduleTime || r.scheduleDisplay, nowMs) || ykaDateClock(r.flightDate, r.scheduledTime);
     if (!sched) continue;
-    const name = String(r.AirlineCode || "").trim();
+    // The carrier's NAME under either name of the field. The plugin's own
+    // airlineCode is never read FIRST: it is "WJA" for WestJet.
+    const name = String(r.AirlineCode || r.airlineName || "").trim();
     const key = name.toUpperCase();
+    // A name no map knows, or no name: the row's own code then, when it is
+    // one. Two characters with a letter among them are the code as printed
+    // ("H3"); three letters are the ICAO form, read through the Canadian map
+    // ("WJA" is WS) and otherwise left alone.
+    const own = String(r.airlineCode || "").trim().toUpperCase();
     const code = YKA_AIRLINE_IATA[key] || AIRLINE_NAME_IATA[key] || AIRLINE_NAME_IATA_SQUASHED[key.replace(/\s+/g, "")]
-      || (/^[A-Z0-9]{2}$/.test(key) ? key : null) || nm[1] || null;
+      || (/^[A-Z0-9]{2}$/.test(key) ? key : null)
+      || (/^(?:[A-Z]{2}|[A-Z]\d|\d[A-Z])$/.test(own) ? own : (YQX_ICAO_IATA[own] || null)) || nm[1] || null;
     // EstimatedTime carries its own date and is kept in step with the
     // status clock (verified: "Arrived at 23:02" ↔ "Sep 5 - 23:02");
     // ActualTime and the "at HH:MM" inside Status are the fallbacks.
+    // The plugin's estimatedTime is a bare clock, equal to the scheduled one
+    // until the flight moves: placed on the scheduled day, like ActualTime.
+    const statusText = String(r.Status || r.status || "");
     const est = parseYkaTime(r.EstimatedTime, nowMs);
     let revised = (est && est.ts !== sched.ts) ? est
-      : ykaClockOn(sched, typeof r.ActualTime === "string" ? r.ActualTime : "")
-        || ykaClockOn(sched, (String(r.Status || "").match(/\bat\s+(\d{1,2}:\d{2})/i) || [])[1]);
+      : ykaClockOn(sched, typeof r.estimatedTime === "string" ? r.estimatedTime : "");
+    if (!revised || revised.ts === sched.ts) {
+      revised = ykaClockOn(sched, typeof r.ActualTime === "string" ? r.ActualTime : "")
+        || ykaClockOn(sched, (statusText.match(/\bat\s+(\d{1,2}:\d{2})/i) || [])[1]);
+    }
     if (revised && revised.ts === sched.ts) revised = null;
-    const city = String(r.ViaAirportCity || r.Comments || "").trim();
+    const city = String(r.ViaAirportCity || r.airportCity || r.Comments || "").trim();
     out.push(authorityFlight({
       dir, number: code ? `${code}${nm[2]}` : nm[2],
-      status: ykaStatus(r.Status),
+      status: ykaStatus(statusText),
       homeIata: "YKA", homeIcao: "CYKA", homeName: "Kamloops",
-      gate: String(r.Gate || "").trim() || null,
-      otherIata: String(r.ViaAirportCode || "").trim().toUpperCase() || YHZ_CITY_IATA[city.toUpperCase()] || null,
+      gate: String(r.Gate || r.gate || "").trim() || null,
+      otherIata: String(r.ViaAirportCode || r.airportCode || "").trim().toUpperCase() || YHZ_CITY_IATA[city.toUpperCase()] || null,
       otherName: city || null,
       airlineIata: code,
       airlineName: (name && !/^[A-Z0-9]{2}$/.test(key)) ? name : (AIRLINE_IATA_NAME[code] || null),
@@ -9069,6 +10889,13 @@ function miaParseFeed(xmlText, dir, nowMs) {
     const homeSide = isDep ? fl.departure : fl.arrival;
     const term = g("terminal").toUpperCase();
     if (term && term !== "NO") homeSide.terminal = term;
+    // NO is Miami's word for a flight in no public terminal. It is never a
+    // terminal to print, and it is evidence: the boards and the phone app
+    // keep such a row off when it has no gate either (fidsRowOffBoard in
+    // fids-current/js/feed-router.js, which reads this mark). G6 6175 of
+    // 2026-11-18 (in from Maracay, out to Alexandria, Louisiana) stood on
+    // this list with a blank terminal and nothing to tell it by.
+    if (term === "NO") fl._noPublicTerminal = true;
     const bags = g("bags");
     if (!isDep && bags) fl.arrival.baggageBelt = bags;
     const ctr = g("CTR");
@@ -10056,13 +11883,13 @@ const AUTHORITY_HANDLERS = {
     return f.length ? f : null;
   } },
   dca: { tz: "America/New_York", source: "dca-authority", list: async (dir, env) => {
-    const t = await fetchAuthorityText("dca/all", "https://www.flyreagan.com/arrivals-and-departures/json", '"flightnumber"', 90, { headers: { "Cookie": "flight-info=1", "User-Agent": MWAA_UA } });
+    const t = await fetchAuthorityText("dca/all", "https://www.flyreagan.com/arrivals-and-departures/json", '"flightnumber"', 90, { headers: MWAA_FEED_HEADERS });
     if (!t) return null;
     const f = mwaaParseFeed(t, dir, "DCA", Date.now());
     return f.length ? f : null;
   } },
   iad: { tz: "America/New_York", source: "iad-authority", list: async (dir, env) => {
-    const t = await fetchAuthorityText("iad/all", "https://www.flydulles.com/arrivals-and-departures/json", '"flightnumber"', 90, { headers: { "Cookie": "flight-info=1", "User-Agent": MWAA_UA } });
+    const t = await fetchAuthorityText("iad/all", "https://www.flydulles.com/arrivals-and-departures/json", '"flightnumber"', 90, { headers: MWAA_FEED_HEADERS });
     if (!t) return null;
     const f = mwaaParseFeed(t, dir, "IAD", Date.now());
     return f.length ? f : null;
@@ -10094,6 +11921,14 @@ const AUTHORITY_HANDLERS = {
   msy: { tz: "America/Chicago", source: "msy-authority", list: async (dir, env) => {
     const t = await fetchAuthorityText("msy/all", "https://flymsy.com/wp-json/flight-status/flights", '"flight_number"', 90);
     if (!t) return null;
+    // A list the airport stopped writing is not live (feed protection, rule
+    // 5): the answer fails, dated by the feed's own stamp, and the guard
+    // shows the last list marked with that time, or nothing once it is old.
+    const frozenAt = msyFeedFrozenAt(t, Date.now());
+    if (frozenAt != null) {
+      feedNote("error", `the airport has not written its list since ${new Date(frozenAt).toISOString()}`, { dataAt: frozenAt });
+      return null;
+    }
     const f = msyParseFeed(t, dir, Date.now());
     return f.length ? f : null;
   } },
@@ -10126,7 +11961,7 @@ const AUTHORITY_HANDLERS = {
     return f.length ? f : null;
   } },
   yhm: { tz: "America/Toronto", source: "yhm-authority", list: async (dir, env) => {
-    const t = await fetchAuthorityText("yhm/page", "https://flyhamilton.ca/arrivals-departures/", "data-datetime", 120);
+    const t = await fetchAuthorityText("yhm/page", "https://flyhamilton.ca/arrivals-departures/", YHM_MARKERS, 120);
     if (!t) return null;
     const f = yhmParseBoard(t, dir, Date.now());
     return f.length ? f : null;
@@ -10183,7 +12018,7 @@ const AUTHORITY_HANDLERS = {
     return f.length ? f : null;
   } },
   yvr: { tz: "America/Vancouver", source: "yvr-authority", list: async (dir, env) => {
-    const t = await fetchAuthorityText("yvr/all", "https://www.yvr.ca/en/_api/Flights?$orderby=FlightScheduledTime", '"FlightType"', 120);
+    const t = await fetchAuthorityText("yvr/all", "https://www.yvr.ca/en/_api/Flights?$orderby=FlightScheduledTime", '"FlightType"', 120, { headers: { "User-Agent": FEED_READER_UA } });
     if (!t) return null;
     const f = yvrParseFeed(t, dir, Date.now());
     return f.length ? f : null;
@@ -10434,12 +12269,12 @@ const AUTHORITY_HANDLERS = {
     return f.length ? f : null;
   } },
   yka: { tz: "America/Vancouver", source: "yka-authority", list: async (dir, env) => {
-    // Cloudflare passes the query-string URL through uncached (fastcgi-cache
-    // BYPASS, cf-cache-status DYNAMIC), so every miss here reaches the
-    // airport's origin: the 90 s edge TTL is what stands between thirty
-    // polling screens and a WordPress box that already answers its own
-    // board every 60 s. ~12 KB per direction, ~18 movements a day.
-    const t = await fetchAuthorityText(`yka/${dir}`, `https://kamloopsairport.com/starkapi.php?type=${dir === "dep" ? "departures" : "arrivals"}`, '"FlightNumber"', 90);
+    // The REST route is passed through uncached (fastcgi-cache BYPASS,
+    // cf-cache-status DYNAMIC), so every miss here reaches the airport's
+    // origin: the 90 s edge TTL is what stands between thirty polling
+    // screens and a WordPress box that already answers its own board every
+    // 60 s. ~11 KB per direction, ~18 movements a day.
+    const t = await fetchAuthorityText(`yka/${dir}`, `https://kamloopsairport.com/wp-json/ch-flight-data/v1/flights/${dir === "dep" ? "departures" : "arrivals"}`, '"flightNumber"', 90);
     if (!t) return null;
     const f = parseYkaFeed(t, dir, Date.now());
     return f.length ? f : null;
@@ -10856,16 +12691,18 @@ __name(handleMcoFids, "handleMcoFids");
 // the browser (fetch throws "Failed to fetch"). It also sits behind Imperva.
 // This route fetches it SERVER-SIDE (no browser CORS restriction), merging
 // today + tomorrow for the direction, and returns the raw { list:[...] } to
-// the board — which already maps each row via yyzToAdbFlight(). We send
-// browser-ish headers (User-Agent / Referer / Accept) to look like the
-// airport's own site and give Imperva the best chance of letting us through.
+// the board — which already maps each row via yyzToAdbFlight().
+// 2026-11-18 — THE REQUEST SAYS WHO IS ASKING. It used to carry a Chrome
+// User-Agent, a browser's Accept and Accept-Language, and the Referer and
+// Origin of Pearson's own departures page, so as to pass for a visit from
+// that page. All of that is gone: the request names its reader
+// (FEED_READER_UA, the name given to the airport in writing) and asks for
+// JSON, and nothing else. If Pearson refuses that name, the board says so;
+// nothing is put back to get round the refusal.
 const YYZ_FEED_BASE = "https://www.torontopearson.com/api/flightsapidata/getflightlist";
 const YYZ_FEED_HEADERS = {
-  "Accept": "application/json, text/plain, */*",
-  "Accept-Language": "en-CA,en;q=0.9",
-  "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36",
-  "Referer": "https://www.torontopearson.com/en/departures",
-  "Origin": "https://www.torontopearson.com"
+  "Accept": "application/json",
+  "User-Agent": FEED_READER_UA
 };
 
 // GET /flights/yyz?direction=dep|arr  (or Departure|Arrival)
@@ -12142,7 +13979,9 @@ async function adsbAnswer(env, ctx, kind, subject, _near, origin, info) {
               }
             }
             // v23906 — and add this position to the flight's flown track.
-            try { ctx.waitUntil(acTrackAppend(env, _p, Date.now())); } catch (e) {}
+            // BD 61 — with what was asked, so a landing at our field is noted
+            // only from a row that is the flight asked for (liveMoveJudge).
+            try { ctx.waitUntil(acTrackAppend(env, _p, Date.now(), { kind, subject, match: _pMatch })); } catch (e) {}
             const _frBody = JSON.stringify({ ac: [_ac], _provider: "fr24" });
             // v24088 — a board's own inbound below 10,000 ft is held 90 s
             const _hold = (_near && typeof _ac.alt_baro === "number" && _ac.alt_baro < 10000) ? ADSB_NEAR_TTL : ADSB_TTL;
@@ -12302,6 +14141,21 @@ function yqmClockMin(t) {
   return h * 60 + Number(m[2]);
 }
 __name(yqmClockMin, "yqmClockMin");
+// A cyqm.ca row's expected time, in the wall-clock frame (s): the revised
+// clock when the row has one (across midnight either way), else its
+// scheduled time. The sweep and the live fold (yqmLiveFold) read the same.
+function yqmRowExpS(f) {
+  let exp = f.localTimestamp;
+  const sm = yqmClockMin(f.scheduledTime), am = yqmClockMin(f.actualTime);
+  if (sm != null && am != null && am !== sm) {
+    let d = am - sm;
+    if (d < -720) d += 1440;
+    else if (d > 720) d -= 1440;
+    exp = f.localTimestamp + d * 60;
+  }
+  return exp;
+}
+__name(yqmRowExpS, "yqmRowExpS");
 // The rows of one cyqm.ca arrivals list the sweep would ask about now:
 // [{ flight, sched, exp, left }] (sched / exp in the wall-clock frame, s;
 // left = seconds to the expected time).
@@ -12313,14 +14167,7 @@ function yqmArrSweepLegs(list, now) {
     if (/cancel|divert|arriv|land/i.test(String(f.status || ""))) continue;
     const flight = yqmSeenFlight(f);
     if (!/^(?:[A-Z]{2}|[A-Z]\d|\d[A-Z])\d{1,4}[A-Z]?$/.test(flight)) continue;
-    let exp = f.localTimestamp;
-    const sm = yqmClockMin(f.scheduledTime), am = yqmClockMin(f.actualTime);
-    if (sm != null && am != null && am !== sm) {
-      let d = am - sm;
-      if (d < -720) d += 1440;
-      else if (d > 720) d -= 1440;
-      exp = f.localTimestamp + d * 60;
-    }
+    const exp = yqmRowExpS(f);
     const left = exp - wall;
     if (left < ARRSWEEP_FROM_S || left > ARRSWEEP_TO_S) continue;
     out.push({ flight, sched: f.localTimestamp, exp, left });
@@ -12448,6 +14295,487 @@ async function arrSweepRun(env, ctx, kv, legs, now, out) {
   return out;
 }
 __name(arrSweepRun, "arrSweepRun");
+// ═══════════════════════════════════════════════════════════════════════════
+// 2026-12-07 — PRIVATE WINGBITS TRIAL AT MONCTON (wingbitsTestCron).
+// ═══════════════════════════════════════════════════════════════════════════
+// A side-by-side test of the Wingbits Flight Data API (Starter trial from
+// 2026-12-07: 20,000 requests a month, 12 a minute, HTTP 429 over the limit,
+// no overage billing) against what Flightradar24 already answered, for
+// Moncton arrivals and departures only. It is the ONLY work the one-minute
+// trigger in wrangler.fids-proxy.jsonc runs (scheduled(), at the end of the
+// file). Nothing it records reaches a board, the stream or a route: no route
+// reads or lists the wingbits-test/ keys, and /feeds/status does not count it.
+//
+// WHEN IT ASKS. Only with the WINGBITS_KEY secret bound (the board Worker,
+// which forwards scheduled() here, has none), only before
+// WINGBITS_TEST_UNTIL (a missing or unreadable date is a stop), and only in
+// a minute when a Moncton movement is in its window:
+//   - an arrival from 25 minutes before its expected time to 15 minutes
+//     after (expected = the revised clock when the row has one, else the
+//     scheduled time: yqmRowExpS);
+//   - a departure from 10 minutes before its scheduled time to 20 minutes
+//     after, and the same span around a revised time when the row has one
+//     (a delayed departure moves on its revised time).
+// The lists are the last-good copies feedGuard already keeps in KV
+// (fg:v1:YQM:cyqm:arrivals / departures, written while a board or the stream
+// polls Moncton); a copy older than FEED_LASTGOOD_MAX_MS is not used. Nothing
+// here asks cyqm.ca, and nothing here can reach Flightradar24.
+//
+// WHAT IT ASKS. One request per gated minute: GET /v1/flights by radius,
+// 40 km around the field, header x-api-key. The key is never logged.
+// It also sends a User-Agent (WBT_UA). A Workers fetch sends none of its
+// own, and Wingbits refuses a request without one at its edge, with an
+// HTML 403, before the key is even read. That is why the first two calls
+// on 2026-12-07 stopped the day with a 403 although the key was good.
+//
+// THE CAP. WINGBITS_DAILY_CAP requests per UTC day, never more than
+// WBT_CAP_CEIL whatever the var says (640 x 31 = 19,840, inside 20,000 a
+// month); a missing or unreadable cap is 0, so nothing is asked. Each call is
+// claimed in wingbits-test/n/<day> BEFORE it is made. A 401, 402 or 403
+// stops the day (to the next 00:00 UTC) and a 429 pauses until its
+// Retry-After (60 minutes without one), both in wingbits-test/pause, which
+// is read before the counter. One run per isolate at a time and one call
+// per cron minute (the counter keeps the last minute claimed). KV is
+// eventually consistent between locations, so the cap holds to within a
+// call or two; over the plan limit Wingbits answers 429, which costs nothing.
+//
+// ONE WRITE PER KEY PER RUN. KV takes one write a second to the same key and
+// throws on a second one (429), and a 401 or 403 comes back well inside a
+// second of the claim. So the counter is written once, by the claim, and
+// never again in the same run: the stop goes to the pause key, and each
+// sample's own st (with n null when nothing usable came back) is the record
+// of how the call went.
+//
+// WHAT IT KEEPS (KV FIDS_LIVE_FLIGHTS, 45 days, prefix wingbits-test/: no
+// four-letter upper-case prefix, so /flights/cached/ cannot list it):
+//   wingbits-test/n/<YYYY-MM-DD>   { req, last }: calls claimed that UTC
+//                                    day, and the last cron minute claimed
+//   wingbits-test/pause   { at, until, stop } (stop: the 401, 402 or 403 that
+//                         ended the day; absent on a 429 pause)
+//   wingbits-test/log/<YYYY-MM-DDTHH>   one per UTC hour:
+//     { v, h, s: [one sample per gated minute], legs: { <A|D>:<FLIGHT>:<sched s>:
+//       { the movement as cyqm.ca lists it, and what FR24 already answered } } }
+// A sample: { m cron minute (ms), at, st HTTP status (0 when the request
+// itself failed), n items returned (null when no usable answer came back:
+// an error), far, hi, legs, ac }, plus err { ct, b } on an answer that was
+// not 2xx: its content type and the first 160 characters of its body
+// (whitespace folded, the key cut out if it were ever echoed), so a refusal
+// at the edge (text/html) and one from the API (JSON) can be told apart.
+// A sample keeps every aircraft Wingbits returned within 40 km and below
+// WBT_ALT_CEIL_FT or on the ground (higher ones only counted, as hi), with
+// its own fields (h hex, f callsign, la, lo, ab baro ft, ag GNSS ft, og on
+// ground, gs kt, th heading, sq, c category, t source, ra last report, and a
+// vertical rate or track if the answer ever carries one), plus km from the
+// field, km to the nearer runway end and which end (rw, re), and km off the
+// extended 06/24 centreline (xt). An aircraft matched to a movement carries
+// its key (m) and how it matched (mb: hex, cs, or num for the digits only).
+// Per movement, FR24 answers the worker ALREADY stored for its own lookups,
+// read only: the last /adsb/ answer (adsbans), the Moncton landing note
+// (live:v1:YQM:arr) and the flown-track points within 40 km (trk:v1 through
+// trkix:v1). An hour log that cannot be read, or that lacks the minute
+// claimed before (a stale copy from another location), is not written over:
+// that minute goes to a key of its own, log/<hour>-<minute>.
+//
+// COST IN KV. Every minute with the key bound and before the end date: the
+// two list copies (read). A gated minute: the
+// pause key, the counter, the FR24 copies and the hour log (read); the
+// claim and the hour log (written). A 401, 402, 403 or 429 adds the pause
+// write. No key is written more than once in a run.
+const WBT_PREFIX = "wingbits-test/";
+const WBT_URL = "https://customer-api.wingbits.com/v1/flights?by=radius&la=46.1122&lo=-64.6786&rad=40&unit=km";
+const WBT_ARP = [46.1122, -64.6786];
+const WBT_RADIUS_KM = 40;
+// Runway ends from fids-current/js/airport-runways.js (YQM), copied: 06/24,
+// then 11/29, each as [end, lat, lon, other end, lat, lon].
+const WBT_RUNWAYS = [["06", 46.10599, -64.6943, "24", 46.1262, -64.66766],
+  ["11", 46.10684, -64.69436, "29", 46.1078, -64.66285]];
+const WBT_TTL_S = 45 * 86400;
+const WBT_CAP_CEIL = 640;
+const WBT_ALT_CEIL_FT = 25000;
+const WBT_ARR_BEFORE_S = 15 * 60;
+const WBT_ARR_AFTER_S = 15 * 60;
+const WBT_DEP_BEFORE_S = 10 * 60;
+const WBT_DEP_AFTER_S = 20 * 60;
+const WBT_PAUSE_S = 3600;
+const WBT_PAUSE_MAX_S = 31 * 86400;
+const WBT_TIMEOUT_MS = 15000;
+// The same User-Agent the worker sends elsewhere (no personal details).
+const WBT_UA = "OrionConnected-FIDS/1.0 (Cloudflare Worker; +https://fids.orionconnected.com)";
+
+// What a refused answer said, for the hour log: content type and the start of
+// the body, whitespace folded, the key cut out if it were ever echoed back.
+function wbtErrNote(r, text, key) {
+  let b = String(text || "");
+  if (key) b = b.split(String(key)).join("[key]");
+  b = b.replace(/\s+/g, " ").trim().slice(0, 160);
+  const ct = String((r && r.headers && r.headers.get("Content-Type")) || "").slice(0, 60);
+  return { ct, b };
+}
+const WBT_READ_TTL_S = 30;
+const WBT_MAX_ANS = 120;
+const WBT_MAX_PTS = 600;
+let _wbtBusy = false;
+// (tests start each case from a fresh isolate)
+function wingbitsTestReset() {
+  _wbtBusy = false;
+}
+__name(wingbitsTestReset, "wingbitsTestReset");
+// The rows of a feedGuard last-good copy, or null when it is missing, too old
+// or unreadable.
+function wbtListRows(doc, now) {
+  if (!doc || typeof doc !== "object" || !(now - Number(doc.at) <= FEED_LASTGOOD_MAX_MS)) return null;
+  try {
+    const j = typeof doc.p === "string" ? JSON.parse(doc.p) : doc.p;
+    return Array.isArray(j) ? j : (j && Array.isArray(j.flights) ? j.flights : null);
+  } catch (e) { return null; }
+}
+__name(wbtListRows, "wbtListRows");
+// The Moncton movements in their window now: [{ key, dir, fl, sch, exp, from,
+// st, gate, far }]. cyqm.ca times are Moncton wall clock written as UTC
+// (yqmMonctonWallS); sch, exp and from are turned into real UTC seconds.
+function wbtLegs(arrRows, depRows, now) {
+  const wall = yqmMonctonWallS(now);
+  const off = wall - Math.floor(now / 1000);
+  const out = [];
+  const add = (rows, dir) => {
+    for (const f of (Array.isArray(rows) ? rows : [])) {
+      if (!f || typeof f.localTimestamp !== "number" || f.remembered === true) continue;
+      if (/cancel|divert/i.test(String(f.status || ""))) continue;
+      const fl = yqmSeenFlight(f);
+      if (!AC_FLIGHT_RE.test(fl)) continue;
+      const sch = f.localTimestamp, exp = yqmRowExpS(f);
+      const spans = dir === "A"
+        ? [[exp - WBT_ARR_BEFORE_S, exp + WBT_ARR_AFTER_S]]
+        : [[sch - WBT_DEP_BEFORE_S, sch + WBT_DEP_AFTER_S], [exp - WBT_DEP_BEFORE_S, exp + WBT_DEP_AFTER_S]];
+      if (!spans.some((s) => wall >= s[0] && wall <= s[1])) continue;
+      const key = `${dir}:${fl}:${sch - off}`;
+      if (out.some((l) => l.key === key)) continue;
+      out.push({ key, dir, fl, sch: sch - off, exp: exp - off,
+        from: Math.min(...spans.map((s) => s[0])) - off,
+        st: String(f.status || "").slice(0, 40), gate: String(f.gate || "").slice(0, 8),
+        far: String(f.airportCode || "").slice(0, 4) });
+    }
+  };
+  add(arrRows, "A");
+  add(depRows, "D");
+  return out;
+}
+__name(wbtLegs, "wbtLegs");
+// km east and north of the field (flat: well under 0.1% off within 40 km).
+function wbtXY(la, lo) {
+  const k = 6371 * Math.PI / 180;
+  return [(lo - WBT_ARP[1]) * k * Math.cos(WBT_ARP[0] * Math.PI / 180), (la - WBT_ARP[0]) * k];
+}
+__name(wbtXY, "wbtXY");
+// A point against the field: km from it, km to the nearer runway end and
+// which end (06 and 11 are the west ends), km off the extended 06/24 line.
+function wbtGeo(la, lo) {
+  let rw = Infinity, re = "";
+  for (const r of WBT_RUNWAYS) {
+    for (const e of [[r[0], r[1], r[2]], [r[3], r[4], r[5]]]) {
+      const d = liveKm(la, lo, e[1], e[2]);
+      if (d < rw) { rw = d; re = e[0]; }
+    }
+  }
+  const p = wbtXY(la, lo), a = wbtXY(WBT_RUNWAYS[0][1], WBT_RUNWAYS[0][2]), b = wbtXY(WBT_RUNWAYS[0][4], WBT_RUNWAYS[0][5]);
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const xt = Math.abs((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / Math.hypot(dx, dy);
+  const r2 = (v) => Math.round(v * 100) / 100;
+  return { km: r2(liveKm(la, lo, WBT_ARP[0], WBT_ARP[1])), rw: r2(rw), re, xt: r2(xt) };
+}
+__name(wbtGeo, "wbtGeo");
+function wbtNum(v) {
+  if (typeof v === "number") return isFinite(v) ? v : null;
+  if (typeof v === "string" && v.trim() !== "" && isFinite(Number(v))) return Number(v);
+  return null;
+}
+__name(wbtNum, "wbtNum");
+// og has no type in the published schema: true, 1 and "true" are on the
+// ground, false, 0 and "false" are not, anything else is unknown (null).
+function wbtGround(v) {
+  if (v === true || v === 1) return 1;
+  if (v === false || v === 0) return 0;
+  const s = String(v == null ? "" : v).trim().toLowerCase();
+  if (s === "true" || s === "1" || s === "ground") return 1;
+  if (s === "false" || s === "0") return 0;
+  return null;
+}
+__name(wbtGround, "wbtGround");
+// One Wingbits radius item, kept with its own short field names.
+function wbtAircraft(a) {
+  if (!a || typeof a !== "object") return null;
+  const la = wbtNum(a.la), lo = wbtNum(a.lo);
+  if (la == null || lo == null || Math.abs(la) > 90 || Math.abs(lo) > 180) return null;
+  const out = { h: String(a.h || "").trim().toLowerCase().slice(0, 8),
+    la: Math.round(la * 1e5) / 1e5, lo: Math.round(lo * 1e5) / 1e5 };
+  const f = String(a.f || "").trim().toUpperCase().slice(0, 10);
+  if (f) out.f = f;
+  // a barometric altitude may come as the word "ground" (readsb style)
+  if (typeof a.ab === "string" && a.ab.trim().toLowerCase() === "ground") out.ab = "ground";
+  for (const k of ["ab", "ag", "gs", "th", "br", "gr", "tr"]) {
+    if (out[k] != null) continue;
+    const v = wbtNum(a[k]);
+    if (v != null) out[k] = Math.round(v * 10) / 10;
+  }
+  const og = wbtGround(a.og);
+  out.og = og != null ? og : (out.ab === "ground" ? 1 : null);
+  for (const k of ["sq", "c", "t", "ra"]) {
+    if (a[k] != null && a[k] !== "") out[k] = String(a[k]).slice(0, 32);
+  }
+  return Object.assign(out, wbtGeo(la, lo));
+}
+__name(wbtAircraft, "wbtAircraft");
+// Seconds to pause after a 429: its Retry-After (seconds or a date), at
+// least a minute, else WBT_PAUSE_S.
+function wbtRetryAfterS(v, now) {
+  const s = String(v == null ? "" : v).trim();
+  let n = NaN;
+  if (/^\d+$/.test(s)) n = Number(s);
+  else if (s) { const t = Date.parse(s); if (!isNaN(t)) n = Math.ceil((t - now) / 1000); }
+  if (!isFinite(n)) return WBT_PAUSE_S;
+  return Math.min(WBT_PAUSE_MAX_S, Math.max(60, n));
+}
+__name(wbtRetryAfterS, "wbtRetryAfterS");
+// What FR24 already answered for one movement, from the copies the worker
+// keeps for its own lookups (read only, no FR24 call): { hex, cs, r, ans,
+// live, trk }.
+async function wbtFr24For(kv, leg, liveDoc, now) {
+  const get = async (k, type) => {
+    try { return await kv.get(k, type ? { type } : undefined); } catch (e) { return null; }
+  };
+  const out = { hex: [], cs: [] };
+  const add = (list, v) => { if (v && list.indexOf(v) < 0) list.push(v); };
+  const clean = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  // AC7664 is filed by FR24 as PB7664 or QK7664 too (acMemKeysFor)
+  const names = acMemKeysFor(leg.fl);
+  // the callsign and tail the /adsb/ answers kept for this number, within 12 h
+  const mem = await get(`acmem:v1:${leg.fl}`, "json");
+  let obs = null;
+  for (const o of (mem && Array.isArray(mem.obs) ? mem.obs : [])) {
+    if (o && typeof o.ts === "number" && Math.abs(o.ts - now) <= 12 * 3600000 && (!obs || o.ts > obs.ts)) obs = o;
+  }
+  if (obs) { add(out.cs, clean(obs.cs)); if (obs.r) out.r = clean(obs.r); }
+  // the last /adsb/ answer under each name and that callsign: the newest
+  let best = null;
+  for (const s of names.map((n) => "flight:" + n).concat(out.cs.map((c) => "callsign:" + c))) {
+    const g = await get(`adsbans:v1:${s}`, "json");
+    if (g && typeof g.at === "number" && typeof g.body === "string" && (!best || g.at > best.g.at)) best = { g, s };
+  }
+  if (best) {
+    let row = null;
+    try {
+      const j = JSON.parse(best.g.body);
+      row = (j && Array.isArray(j.ac) ? j.ac : []).find((r) => r && typeof r.lat === "number" && typeof r.lon === "number"
+        && adsbRowMatches("flight", leg.fl, { flight: r.flight, callsign: r.flight, reg: r.r })) || null;
+    } catch (e) { row = null; }
+    const a = { at: best.g.at, by: best.s };
+    if (!row) a.q = 1;
+    else {
+      const pos = wbtNum(row.seen_pos);
+      Object.assign(a, { hex: String(row.hex || "").toLowerCase().slice(0, 8), cs: clean(row.flight), r: clean(row.r),
+        ty: String(row.t || "").slice(0, 4), la: row.lat, lo: row.lon,
+        alt: row.alt_baro === "ground" ? "ground" : wbtNum(row.alt_baro),
+        gs: wbtNum(row.gs), trk: wbtNum(row.track), vr: wbtNum(row.baro_rate),
+        pt: pos != null ? best.g.at - Math.round(pos * 1000) : null }, wbtGeo(row.lat, row.lon));
+      add(out.hex, a.hex);
+      add(out.cs, a.cs);
+    }
+    out.ans = a;
+  }
+  // the Moncton landing note (arrivals): the row for this number nearest the
+  // expected time, within 3 hours
+  if (leg.dir === "A" && liveDoc && liveDoc.rows && typeof liveDoc.rows === "object") {
+    let pick = null;
+    for (const id of Object.keys(liveDoc.rows)) {
+      const r = liveDoc.rows[id];
+      if (!r || !(r.dn > 0)) continue;
+      if (names.indexOf(clean(r.fl)) < 0 && out.cs.indexOf(clean(r.cs)) < 0) continue;
+      const d = Math.abs(r.dn - leg.exp);
+      if (d <= 3 * 3600 && (!pick || d < pick.d)) pick = { d, id, r };
+    }
+    if (pick) {
+      out.live = { id: pick.id, fl: pick.r.fl || null, cs: pick.r.cs || null,
+        up: pick.r.up || null, dn: pick.r.dn, st: pick.r.st || 0 };
+      add(out.cs, clean(pick.r.cs));
+    }
+  }
+  // the flown track: points within 40 km from 30 minutes before the window
+  const ids = [];
+  for (const n of names) {
+    const id = await get(`trkix:v1:${n}`);
+    if (id && typeof id === "string") add(ids, id);
+  }
+  if (out.live) add(ids, String(out.live.id || "").replace(/[^A-Za-z0-9]/g, ""));
+  for (const id of ids.slice(0, 3)) {
+    const t = await get(`trk:v1:${id}`, "json");
+    if (!t || !Array.isArray(t.pts)) continue;
+    const pts = t.pts.filter((p) => Array.isArray(p) && p.length >= 4 && typeof p[0] === "number" && typeof p[1] === "number"
+      && p[3] >= leg.from - 1800 && liveKm(p[0], p[1], WBT_ARP[0], WBT_ARP[1]) <= WBT_RADIUS_KM);
+    if (!pts.length) continue;
+    out.trk = { id, f: t.f || null, pts, mv: t.mv || null };
+    break;
+  }
+  return out;
+}
+__name(wbtFr24For, "wbtFr24For");
+// Which movement a Wingbits aircraft is: the FR24 hex first, then a callsign
+// FR24 or the acmem record gave, then the digits of the number alone.
+function wbtTag(a, legs, fr) {
+  const tries = [
+    ["hex", (L, F) => !!a.h && F.hex.indexOf(a.h) >= 0],
+    ["cs", (L, F) => !!a.f && F.cs.indexOf(a.f) >= 0],
+    ["num", (L) => !!a.f && /^[A-Z]{3}\d/.test(a.f) && adsbRowMatches("flight", L.fl, { callsign: a.f })]
+  ];
+  for (const [mb, ok] of tries) {
+    for (let i = 0; i < legs.length; i++) {
+      if (ok(legs[i], fr[i] || { hex: [], cs: [] })) { a.m = legs[i].key; a.mb = mb; return a; }
+    }
+  }
+  return a;
+}
+__name(wbtTag, "wbtTag");
+// One hour of the log with this minute added. One sample per minute; per
+// movement the latest listing, every distinct FR24 answer, the latest
+// landing note and the track points by time.
+function wbtLogMerge(doc, hour, sample, legs, fr) {
+  const d = (doc && doc.v === 1 && Array.isArray(doc.s) && doc.legs && typeof doc.legs === "object")
+    ? doc : { v: 1, h: hour, s: [], legs: {} };
+  if (!d.s.some((s) => s && s.m === sample.m)) d.s.push(sample);
+  legs.forEach((L, i) => {
+    const F = fr[i] || {};
+    const cur = d.legs[L.key] || { dir: L.dir, fl: L.fl, sch: L.sch };
+    if (!Array.isArray(cur.ans)) cur.ans = [];
+    if (!cur.trk || typeof cur.trk !== "object") cur.trk = {};
+    Object.assign(cur, { exp: L.exp, st: L.st, gate: L.gate, far: L.far, seen: sample.at });
+    if (F.r) cur.r = F.r;
+    cur.hex = Array.from(new Set((cur.hex || []).concat(F.hex || [])));
+    cur.cs = Array.from(new Set((cur.cs || []).concat(F.cs || [])));
+    if (F.ans && !cur.ans.some((a) => a && a.at === F.ans.at)) cur.ans = cur.ans.concat([F.ans]).slice(-WBT_MAX_ANS);
+    if (F.live) cur.live = F.live;
+    if (F.trk) {
+      const t = cur.trk[F.trk.id] || { f: F.trk.f, pts: [] };
+      const have = new Set(t.pts.map((p) => p[3]));
+      t.pts = t.pts.concat(F.trk.pts.filter((p) => !have.has(p[3]))).sort((x, y) => x[3] - y[3]).slice(-WBT_MAX_PTS);
+      if (F.trk.mv) t.mv = F.trk.mv;
+      cur.trk[F.trk.id] = t;
+    }
+    d.legs[L.key] = cur;
+  });
+  return d;
+}
+__name(wbtLogMerge, "wbtLogMerge");
+async function wingbitsTestCron(event, env) {
+  const out = { ran: false, why: "" };
+  const now = Date.now();
+  const key = env && env.WINGBITS_KEY;
+  if (!key) { out.why = "nokey"; return out; }
+  if (!(now < Date.parse(String(env.WINGBITS_TEST_UNTIL || "")))) { out.why = "ended"; return out; }
+  const kv = env.FIDS_LIVE_FLIGHTS;
+  if (!kv) { out.why = "nokv"; return out; }
+  if (_wbtBusy) { out.why = "busy"; return out; }
+  _wbtBusy = true;
+  try { return await wbtRun(event, env, kv, key, now, out); } finally { _wbtBusy = false; }
+}
+__name(wingbitsTestCron, "wingbitsTestCron");
+async function wbtRun(event, env, kv, key, now, out) {
+  const read = (k) => kv.get(k, { type: "json", cacheTtl: WBT_READ_TTL_S });
+  const get = async (k) => { try { return await read(k); } catch (e) { return null; } };
+  const legs = wbtLegs(wbtListRows(await get("fg:v1:YQM:cyqm:arrivals"), now),
+    wbtListRows(await get("fg:v1:YQM:cyqm:departures"), now), now);
+  out.legs = legs.length;
+  if (!legs.length) { out.why = "nowindow"; return out; }
+  // a pause key that cannot be read may hold a stop: no call
+  let pause;
+  try { pause = await read(WBT_PREFIX + "pause"); } catch (e) { out.why = "kv"; return out; }
+  if (pause && Number(pause.until) > now) { out.why = pause.stop ? "stopped" : "paused"; return out; }
+  // the cron minute names the day, the hour and the sample
+  const minute = Math.floor(Number((event && event.scheduledTime) || now) / 60000);
+  const day = new Date(minute * 60000).toISOString().slice(0, 10);
+  const nKey = `${WBT_PREFIX}n/${day}`;
+  let n;
+  // a counter that cannot be read is not zero: no call
+  try { n = await read(nKey); } catch (e) { out.why = "kv"; return out; }
+  n = (n && typeof n === "object") ? n : {};
+  const cap = Math.min(WBT_CAP_CEIL, Math.max(0, Math.floor(Number(env.WINGBITS_DAILY_CAP)) || 0));
+  const req = Number(n.req) || 0;
+  if (req >= cap) { out.why = "cap"; return out; }
+  if (Number(n.last) >= minute) { out.why = "minute"; return out; }
+  // CLAIM FIRST: the call is counted before it is made. This is the only
+  // write to the counter in this run (KV: one write a second per key).
+  const claim = { req: req + 1, last: minute };
+  try { await kv.put(nKey, JSON.stringify(claim), { expirationTtl: WBT_TTL_S }); } catch (e) { out.why = "kv"; return out; }
+  out.ran = true;
+  let status = 0, list = null, retry = null, err = null;
+  try {
+    let signal;
+    try { signal = AbortSignal.timeout(WBT_TIMEOUT_MS); } catch (e) { signal = undefined; }
+    const r = await fetch(WBT_URL, { headers: { "x-api-key": key, "Accept": "application/json", "User-Agent": WBT_UA }, signal });
+    status = r.status;
+    retry = r.headers.get("Retry-After");
+    const text = await r.text();
+    if (!r.ok) err = wbtErrNote(r, text, key);
+    if (r.ok) {
+      try {
+        const j = JSON.parse(text);
+        list = Array.isArray(j) ? j : (j && Array.isArray(j.data) ? j.data : null);
+      } catch (e) { list = null; }
+    }
+  } catch (e) { status = 0; }
+  out.status = status;
+  if (!list) {
+    // the stop and the pause go to the pause key, never to the counter just
+    // claimed (a second write to it inside a second throws and is lost)
+    let p = null;
+    if (status === 401 || status === 402 || status === 403) {
+      const end = Date.parse(day + "T00:00:00Z") + 86400000;
+      p = { body: { at: now, until: end, stop: status }, ttl: Math.max(60, Math.ceil((end - now) / 1000)) };
+    } else if (status === 429) {
+      const s = wbtRetryAfterS(retry, now);
+      p = { body: { at: now, until: now + s * 1000 }, ttl: s };
+    }
+    if (p) {
+      try { await kv.put(WBT_PREFIX + "pause", JSON.stringify(p.body), { expirationTtl: p.ttl }); } catch (e) {}
+    }
+    console.log(`[WINGBITS] no answer: ${status || "fetch"}`);
+  }
+  // FR24, read only, once the Wingbits answer is in (the same minute)
+  const liveDoc = legs.some((l) => l.dir === "A") ? await get(`${LIVE_KEY}YQM:arr`) : null;
+  const fr = [];
+  for (const L of legs) {
+    let F = null;
+    try { F = await wbtFr24For(kv, L, liveDoc, now); } catch (e) { F = null; }
+    fr.push(F || { hex: [], cs: [] });
+  }
+  const ac = [];
+  let hi = 0, far = 0;
+  for (const raw of (list || [])) {
+    const a = wbtAircraft(raw);
+    if (!a) continue;
+    if (a.km > WBT_RADIUS_KM) { far++; continue; }
+    const alt = typeof a.ab === "number" ? a.ab : a.ag;
+    if (a.og !== 1 && typeof alt === "number" && alt >= WBT_ALT_CEIL_FT) { hi++; continue; }
+    ac.push(wbtTag(a, legs, fr));
+  }
+  const sample = { m: minute * 60000, at: now, st: status, n: list ? list.length : null, far, hi,
+    legs: legs.map((l) => l.key), ac };
+  if (err) sample.err = err;
+  out.ac = ac.length;
+  // the hour log: read, add this minute, write once. A copy that cannot be
+  // read, or that lacks the minute claimed before this one in the same hour
+  // (a stale copy from another location, or a run that did not finish), is
+  // not written over: this minute goes to a key of its own.
+  const hour = new Date(minute * 60000).toISOString().slice(0, 13);
+  const lKey = `${WBT_PREFIX}log/${hour}`;
+  let doc, own = false;
+  try { doc = await read(lKey); } catch (e) { doc = null; own = true; }
+  const prev = (Number(n.last) || 0) * 60000;
+  if (!own && prev >= Date.parse(hour + ":00:00Z") && !(doc && Array.isArray(doc.s) && doc.s.some((x) => x && x.m === prev))) own = true;
+  const next = wbtLogMerge(own ? null : doc, hour, sample, legs, fr);
+  out.log = own ? `${lKey}-${minute}` : lKey;
+  try { await kv.put(out.log, JSON.stringify(next), { expirationTtl: WBT_TTL_S }); } catch (e) {}
+  return out;
+}
+__name(wbtRun, "wbtRun");
 // ═══════════════════════════════════════════════════════════════════════════
 // /osky/* — THE OPENSKY RELAY'S ROUTES (the "pull" design).
 //
@@ -13347,7 +15675,6 @@ var fids_proxy_default = {
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders(origin) });
     }
-    await seedAdmin(env);
     const path = url.pathname;
     if (path === "/auth/login" && request.method === "POST") {
       return handleLogin(request, env, origin);
@@ -13389,7 +15716,8 @@ var fids_proxy_default = {
       }
       // A screen reads its OWN assignment with no credentials — it has never
       // had a token and never will. Only the single-screen form is public; the
-      // list of every screen is admin, below the gate.
+      // list of the screens is below the gate (an Admin sees every screen, a
+      // Manager those of their own airports).
       {
         const ms = path.match(/^\/api\/screens\/([A-Za-z0-9]+)$/);
         if (ms && request.method === "GET") return handleGetScreen(env, origin, ms[1].toUpperCase());
@@ -13408,9 +15736,18 @@ var fids_proxy_default = {
         return jsonResponse({ error: "Authentication required" }, 401, origin);
       }
       const token = authHeader.replace("Bearer ", "");
-      const payload = await verifyJwt(token, env.JWT_SECRET);
+      const claims = await verifyJwt(token, env.JWT_SECRET);
+      // v24227 — every route below is handed the ACCOUNT as it is now, never
+      // the token: a removed account, or a sign-in older than a new password
+      // or a lower role, stops here (401); the role and the airports each
+      // handler checks are the account's (canChangeAirport, isAdmin).
+      const payload = claims && await accountOf(env, claims);
       if (!payload) {
         return jsonResponse({ error: "Invalid or expired token" }, 401, origin);
+      }
+      // who is signed in, and as what, read from the account itself
+      if (path === "/api/me" && request.method === "GET") {
+        return jsonResponse({ username: payload.sub, role: payload.role, displayName: payload.name || payload.sub, airports: payload.airports, expiresAt: payload.exp ? payload.exp * 1000 : null }, 200, origin);
       }
       if (path === "/auth/users" && request.method === "GET") {
         return handleListUsers(request, env, payload, origin);
@@ -13419,11 +15756,11 @@ var fids_proxy_default = {
         return handleCreateUser(request, env, payload, origin);
       }
       if (path.match(/^\/auth\/users\/[^/]+$/) && request.method === "PUT") {
-        const username = path.split("/").pop();
+        const username = userFromPath(path);
         return handleUpdateUser(request, env, payload, origin, username);
       }
       if (path.match(/^\/auth\/users\/[^/]+$/) && request.method === "DELETE") {
-        const username = path.split("/").pop();
+        const username = userFromPath(path);
         return handleDeleteUser(request, env, payload, origin, username);
       }
 
@@ -13431,7 +15768,12 @@ var fids_proxy_default = {
       if (path === "/api/airport-config" && request.method === "GET") return handleListAirports(env, origin);
       const apMatch = path.match(/^\/api\/airport-config\/([A-Za-z0-9]+)$/);
       if (apMatch && request.method === "PUT") return handlePutAirport(request, env, payload, origin, apMatch[1]);
-      if (apMatch && request.method === "DELETE") return handleDeleteAirport(env, payload, origin, apMatch[1]);
+      if (apMatch && request.method === "DELETE") return refuseDeleteAirport(origin);
+      // v24230 — the gate corrections and test flights of an airport
+      // (handleAirportOps: an Admin, or a Manager of that airport, writes;
+      // anyone signed in reads; any other method is 405)
+      const opsMatch = path.match(/^\/api\/airport-ops\/([A-Za-z0-9]+)(?:\/(fixes|tests)(?:\/([A-Za-z0-9_-]+))?)?$/);
+      if (opsMatch) return handleAirportOps(request, env, payload, origin, opsMatch[1], opsMatch[2] || "", opsMatch[3] || "");
       // ── One font for many airports (v23985) — admin only, enforced in each
       // handler; see handlePostBulkFont.
       if (path === "/api/bulk-font" && request.method === "GET") return handleGetBulkFont(env, payload, origin);
@@ -13751,100 +16093,11 @@ var fids_proxy_default = {
         return jsonResponse({ error: "Hotel image generation failed", details: e.message }, 500, origin);
       }
     }
-    if (path === "/ai/destination-info" && request.method === "GET") {
-      const iata = url.searchParams.get("iata");
-      const city = url.searchParams.get("city") || iata;
-      const lang = url.searchParams.get("lang") || "en";
-      if (!iata) {
-        return jsonResponse({ error: "iata parameter required" }, 400, origin);
-      }
-      const cacheKey = `destinfo2:${iata.toUpperCase()}:${lang}`;
-      try {
-        const cached = await env.CITY_BG_CACHE.get(cacheKey, { type: "text" });
-        if (cached) {
-          return jsonResponse(JSON.parse(cached), 200, origin);
-        }
-      } catch (e) {
-      }
-      const LANG_MAP = {
-        en: "Respond entirely in English.",
-        fr: "Respond entirely in French. ALL text in the JSON must be in French.",
-        es: "Respond entirely in Spanish. ALL text in the JSON must be in Spanish.",
-        de: "Respond entirely in German. ALL text in the JSON must be in German.",
-        it: "Respond entirely in Italian. ALL text in the JSON must be in Italian.",
-        pt: "Respond entirely in Portuguese. ALL text in the JSON must be in Portuguese.",
-        ja: "Respond entirely in Japanese. ALL text in the JSON must be in Japanese.",
-        zh: "Respond entirely in Simplified Chinese. ALL text in the JSON must be in Chinese.",
-        ar: "Respond entirely in Arabic. ALL text in the JSON must be in Arabic."
-      };
-      const langInstruction = LANG_MAP[lang] || LANG_MAP.en;
-      const prompt = `You are a travel information assistant for an airport flight display system. Generate interesting, useful destination information for passengers flying to ${city}. ${langInstruction}
-
-Return ONLY valid JSON with no markdown, no backticks, no explanation. Format:
-{
-  "funFacts": ["fact1", "fact2", "fact3", "fact4", "fact5"],
-  "travelTips": ["tip1", "tip2", "tip3"],
-  "quickInfo": {
-    "currency": "currency name and code",
-    "language": "main languages spoken",
-    "timezone": "timezone abbreviation and UTC offset",
-    "bestTime": "best months to visit",
-    "avgTemp": "typical temperature range"
-  },
-  "weatherTip": "One sentence about what to pack or expect weather-wise right now",
-  "airportTip": "One useful tip about the destination airport (connections, transit time, terminal info)",
-  "hotels": [
-    {"name": "Hotel Name", "brand": "Brand or chain", "stars": 5, "distance": "5 km from airport", "description": "One line about the hotel"},
-    {"name": "Hotel Name", "brand": "Brand", "stars": 4, "distance": "12 km", "description": "One line"},
-    {"name": "Hotel Name", "brand": "Brand", "stars": 4, "distance": "8 km", "description": "One line"},
-    {"name": "Hotel Name", "brand": "Brand", "stars": 3, "distance": "15 km", "description": "One line"}
-  ],
-  "attractions": [
-    {"name": "Attraction Name", "icon": "emoji", "category": "Landmark", "distance": "20 km from airport", "description": "One line about it"},
-    {"name": "Attraction Name", "icon": "emoji", "category": "Nature", "distance": "30 km", "description": "One line"},
-    {"name": "Attraction Name", "icon": "emoji", "category": "Culture", "distance": "18 km", "description": "One line"},
-    {"name": "Attraction Name", "icon": "emoji", "category": "Food & Dining", "distance": "15 km", "description": "One line"},
-    {"name": "Attraction Name", "icon": "emoji", "category": "Shopping", "distance": "10 km", "description": "One line"}
-  ]
-}
-
-IMPORTANT RULES:
-- Hotels must be REAL, well-known hotels that actually exist near ${city}. Include a mix of luxury (5-star), upscale (4-star), and mid-range (3-star). Do NOT include any Accor brand hotels (Fairmont, Sofitel, Novotel, Ibis, Mercure, Pullman, Swissotel, Movenpick, Raffles, MGallery, Banyan Tree, etc.) as those are handled separately. Focus on Marriott, Hilton, Hyatt, IHG, Four Seasons, Ritz-Carlton, Westin, Sheraton, Holiday Inn, Best Western, independent/boutique hotels.
-- Attractions must be REAL places that actually exist — landmarks, museums, parks, markets, beaches, neighborhoods, restaurants, viewpoints.
-- Use appropriate emoji icons for attractions.
-- Distances should be approximate distance from the airport.
-- Keep all text concise — one sentence maximum per description.
-- Fun facts should be interesting and surprising — things passengers would enjoy reading while waiting at the gate. Keep tips practical.
-- ALL text in the JSON must be in the requested language.`;
-      try {
-        const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
-          messages: [{ role: "user", content: prompt }],
-          max_tokens: 1200
-        });
-        let text = result.response || "";
-        text = text.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
-        let parsed;
-        try {
-          parsed = JSON.parse(text);
-        } catch (parseErr) {
-          const jsonMatch = text.match(/\{[\s\S]*\}/);
-          if (jsonMatch) {
-            parsed = JSON.parse(jsonMatch[0]);
-          } else {
-            return jsonResponse({ error: "AI returned invalid JSON", raw: text.substring(0, 200) }, 500, origin);
-          }
-        }
-        try {
-          await env.CITY_BG_CACHE.put(cacheKey, JSON.stringify(parsed), { expirationTtl: 2592e3 });
-        } catch (cacheErr) {
-        }
-        return jsonResponse(parsed, 200, origin);
-      } catch (e) {
-        console.error("destination-info", { iata, city, lang, error: e?.message || String(e) });
-return jsonResponse({ hotels: [], attractions: [], iata, city, lang, status: "unavailable" }, 200, origin);
-
-      }
-    }
+    // v24200 — /ai/destination-info is gone. Nothing has called it since v24170
+    // (the gate stopped asking; the hotel lists are checked data), and it put the
+    // caller's own city text and an unchecked lang into an AI prompt whose answer
+    // was cached for 30 days under the airport code, for every later caller.
+    // The path now answers 404 like any other unknown one.
     if (path === "/admin/clear-cache" && request.method === "GET") {
       // v23169 — was reachable with no credentials: the cache wipe — a GET with destructive side effects, so a crawler or link preview could fire it.
       { const _gate = requireOpsSecret(url, env, origin); if (_gate) return _gate; }
@@ -13861,7 +16114,7 @@ return jsonResponse({ hotels: [], attractions: [], iata, city, lang, status: "un
           }
           cursor = list.list_complete ? undefined : list.cursor;
         } while (cursor);
-        return jsonResponse({ success: true, deleted: deleted, message: `Cleared ${deleted} cached items. New images and destination info will regenerate on next request.` }, 200, origin);
+        return jsonResponse({ success: true, deleted: deleted, message: `Cleared ${deleted} cached items. New images will regenerate on next request.` }, 200, origin);
       } catch (e) {
         return jsonResponse({ error: "Cache clear failed", details: e.message }, 500, origin);
       }
@@ -14403,6 +16656,9 @@ return jsonResponse({ hotels: [], attractions: [], iata, city, lang, status: "un
     // ICAO code). Per ADB API: subjectType=FlightByAirportIcao, subjectId=CYQM.
     // ?useCredits=true uses the new credit-based system (no Tier 4 charge).
     if (path === "/subscriptions/create-yqm" && request.method === "POST") {
+      // v24200 — was reachable with no caller check (it only read the secret to
+      // build the webhook address): creating a paid subscription is an ops action.
+      { const _gate = requireOpsSecret(url, env, origin); if (_gate) return _gate; }
       const secret = (env.ADB_WEBHOOK_SECRET || "").trim();
       if (!secret) {
         return jsonResponse({ error: "ADB_WEBHOOK_SECRET not configured in worker secrets" }, 500, origin);
@@ -14756,6 +17012,13 @@ return jsonResponse({ hotels: [], attractions: [], iata, city, lang, status: "un
         // A failure there answers exactly what cyqm.ca sent, as before.
         let _mem = { text: _txt, added: 0 };
         try { _mem = await yqmWithMemory(env, ctx, _seg, _txt, Date.now()); } catch (e) { _mem = { text: _txt, added: 0 }; }
+        // BD 61 — an arrival our own live data saw land here carries the
+        // note (yqmWithLive), after the memory, so the note is never kept as
+        // the airport's word; the sweep below still reads cyqm.ca's own text.
+        let _live = { text: _mem.text, n: 0 };
+        if (_seg === "arrivals") {
+          try { _live = await yqmWithLive(env, _seg, _mem.text, Date.now()); } catch (e) { _live = { text: _mem.text, n: 0 }; }
+        }
         // v24169 — the arrival sweep (yqmArrSweep): one FR24 lookup per
         // arriving aircraft for every screen, after the answer, at most about
         // once a minute (its own lock). The rows cyqm.ca sent, never the
@@ -14763,20 +17026,30 @@ return jsonResponse({ hotels: [], attractions: [], iata, city, lang, status: "un
         if (_seg === "arrivals" && ctx && typeof ctx.waitUntil === "function") {
           try { ctx.waitUntil(yqmArrSweep(env, ctx, _txt, Date.now()).catch(() => {})); } catch (e) {}
         }
-        return new Response(_mem.text, { headers: {
+        return new Response(_live.text, { headers: {
           "Content-Type": "application/json",
           "Cache-Control": "public, max-age=30",
           "X-Feed-Source": "yqm-cyqm-proxy",
           "X-Feed-Remembered": String(_mem.added || 0),
+          "X-Feed-Live": String(_live.n || 0),
           ...feedHeaders(_g),
           ...corsHeaders(origin)
         } });
       }
       if (_wantLastGood && _g.state === "stale" && typeof _g.payload === "string") {
-        return new Response(_g.payload, { headers: {
+        // BD 61 — the last good copy carries the notes as well: the board's
+        // last try shows it whenever it is newer than the screen's own, and
+        // without them a random refusal put "Delayed until" back on a row
+        // that said Landed (and thawed a frozen Moncton belt).
+        let _lgLive = { text: _g.payload, n: 0 };
+        if (_seg === "arrivals") {
+          try { _lgLive = await yqmWithLive(env, _seg, _g.payload, Date.now()); } catch (e) { _lgLive = { text: _g.payload, n: 0 }; }
+        }
+        return new Response(_lgLive.text, { headers: {
           "Content-Type": "application/json",
           "Cache-Control": "no-store",
           "X-Feed-Source": "yqm-cyqm-lastgood",
+          "X-Feed-Live": String(_lgLive.n || 0),
           ...feedHeaders(_g),
           ...corsHeaders(origin)
         } });
@@ -15053,6 +17326,16 @@ return jsonResponse({ hotels: [], attractions: [], iata, city, lang, status: "un
   // Deliberately conservative: it only ever tops up to CEILING, never beyond,
   // so a bug here cannot drain the quota. Credits convert 1:1 from the plan's
   // API units, so the standing cost is a few thousand units a month.
+  //
+  // 2026-12-07 — THE ONE-MINUTE TRIGGER RUNS ONLY THE PRIVATE WINGBITS SAMPLE.
+  // wrangler.fids-proxy.jsonc schedules this every minute for one job:
+  // wingbitsTestCron (after arrSweepRun), the Moncton side-by-side test of the
+  // Wingbits API against stored FR24 answers. It is hard-capped
+  // (WINGBITS_DAILY_CAP a UTC day, never more than WBT_CAP_CEIL), stops by
+  // itself at WINGBITS_TEST_UNTIL, does nothing without the WINGBITS_KEY
+  // secret, and calls no other provider. The AeroDataBox routine below stays
+  // unreachable: the return right after the sampler comes first.
+  // tests/provider-ban.test.js holds both.
   async scheduled(event, env, ctx) {
     // ┌───────────────────────────────────────────────────────────────────────┐
     // │ DISABLED 2026-09-10 — THIS CRON WAS SPENDING MONEY ON AN UNAPPROVED   │
@@ -15075,7 +17358,11 @@ return jsonResponse({ hotels: [], attractions: [], iata, city, lang, status: "un
     // for RapidAPI under any circumstances. If flight-alert webhooks are ever
     // wanted again they have to be built on an APPROVED provider — today that
     // is Flightradar24 (FR24_KEY) — and with an agreed spend cap first.
-    console.log("[BALANCE] cron disabled 2026-09-10 — RapidAPI/AeroDataBox is not an approved provider");
+    //
+    // 2026-12-07 — the one-minute trigger runs ONLY the private Wingbits
+    // sample now. Its errors are caught here, and the return after it keeps
+    // everything below unreachable.
+    try { await wingbitsTestCron(event, env); } catch (e) { console.log(`[WINGBITS] error: ${e && e.message}`); }
     return;
     /* eslint-disable no-unreachable */
     const ADB = "https://aerodatabox.p.rapidapi.com";
@@ -15213,6 +17500,7 @@ export {
   dtwLocalMinutes,
   sanParseFeed,
   msyParseFeed,
+  msyFeedFrozenAt,
   kefParseFeed,
   ediParseFeed,
   mwaaParseFeed,
@@ -15275,6 +17563,12 @@ export {
   yqmArrSweep,
   yqmArrSweepLegs,
   yqmArrSweepReset,
+  wingbitsTestCron,
+  wingbitsTestReset,
+  wbtLegs,
+  wbtGeo,
+  wbtAircraft,
+  wbtRetryAfterS,
   yqmMonctonWallS,
   acFeedIndexRows,
   acFeedPick,
@@ -15312,6 +17606,18 @@ export {
   farArrAnswer,
   acTrackAddPoint,
   acTrackAppend,
+  liveMoveJudge,
+  liveMoveMerge,
+  liveMoveRecord,
+  liveMoveLoad,
+  liveMoveReset,
+  liveBaseFlight,
+  liveKm,
+  yqmLiveFold,
+  yqmWithLive,
+  yqmRowExpS,
+  LIVE_MOVE_AIRPORTS as _liveMoveAirports,
+  LIVE_STANDS as _liveStands,
   _authorityRosterHas,
   BULK_FONT_KEYS as _bulkFontKeys,
   feedClassifyResponse,
@@ -15319,6 +17625,16 @@ export {
   feedJsonEmpty,
   feedBodyComplete,
   feedBackoffS,
+  feedRefusalIn,
+  feedRefusedHold,
+  feedRefusalHeld,
+  feedFailGapMs,
+  feedFarAsk,
+  FEED_REFUSAL_HOLD,
+  FEED_REFUSAL_HOLD_S,
+  FEED_REFUSAL_TURN_S,
+  FEED_REFUSED_PREFIX,
+  FEED_READER_UA,
   feedVerdict,
   feedPartial,
   feedPartialInfo,
@@ -15332,7 +17648,14 @@ export {
   _feedResetMemory,
   FEED_LASTGOOD_MAX_MS,
   FEED_AUTODOCK_MS,
+  FEED_AUTODOCK_ERROR_MS,
   FEED_PROBE_EVERY_MS,
   FEED_FAIL_CONFIRM_MS,
-  FEED_FAIL_PREFIX
+  FEED_FAIL_PREFIX,
+  feedFrozen,
+  feedFailedResult,
+  feedHeldResult,
+  FEED_FROZEN_STAMP_MS,
+  FEED_FROZEN_DUE_MS,
+  MSY_FEED_SILENT_MS
 };

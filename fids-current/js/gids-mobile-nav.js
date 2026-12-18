@@ -56,7 +56,11 @@
     // Back -> picker (matches the existing nav convention)
     nav.querySelector('.gmn-back').addEventListener('click', function () {
       // Prefer the existing toolbar/menu if present; else go to picker.
-      if (typeof toggleToolbar === 'function') { try { toggleToolbar(); return; } catch (e) {} }
+      // v24200 — the toolbar is the staff menu: only for someone signed in
+      // (fidsSignedIn in fids-core.js). A visitor goes to the picker.
+      var staff = false;
+      try { staff = typeof window.fidsSignedIn === 'function' && window.fidsSignedIn(); } catch (e) {}
+      if (staff && typeof toggleToolbar === 'function') { try { toggleToolbar(); return; } catch (e) {} }
       window.location.href = 'picker.html';
     });
 

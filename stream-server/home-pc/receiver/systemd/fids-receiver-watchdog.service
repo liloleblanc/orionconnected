@@ -1,0 +1,35 @@
+[Unit]
+Description=ADS-B receiver watchdog: wakes readsb when the stick stops sending samples
+After=fids-receiver.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/fids-receiver/bin/fids-receiver-watchdog
+StateDirectory=fids-receiver-watchdog
+StateDirectoryMode=0700
+
+# Root, because it restarts fids-receiver and switches the stick off and on
+# through /sys (so /sys stays writable: no ProtectKernelTunables). It reads
+# local files only and has no network.
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+Nice=10
+CPUWeight=20
+IOWeight=20
+UMask=0077

@@ -20,6 +20,7 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '..', 'fids-current');
 const core = fs.readFileSync(path.join(root, 'js', 'fids-core.js'), 'utf8');
+const BoardStrings = require('../fids-current/js/board-strings.js');
 const gidsHtml = fs.readFileSync(path.join(root, 'gids.html'), 'utf8');
 
 // ── lifting real code out of the file ───────────────────────────────────────
@@ -134,6 +135,8 @@ function runUpdateSubScreens({ dep, search = '', inRotator = true, openOn = '', 
     fnSource('_fidsPinnedSub'),
     fnSource('_gateWalkActive'),
     liveGateChain(),
+    // v24200 (review) — the GATE x of each option is a store word (fidsBarSubName)
+    fnSource('fidsBarSubName'),
     fnSource('updateSubScreens'),
     'updateSubScreens();',
     'return { chosen: subScreenVal, selValue: subSelForTest.value, options: subSelForTest.options.map(function (o) { return o.value; }) };'
@@ -142,11 +145,11 @@ function runUpdateSubScreens({ dep, search = '', inRotator = true, openOn = '', 
   // `subScreenVal` is a module-level `let` in the real file; declare it the
   // same way here so assignments inside updateSubScreens land on it.
   const body = 'let subScreenVal = __sub0; const subSelForTest = document.getElementById("subScreenSel");\n' + src;
-  const fn = new Function('document', 'URLSearchParams', 'Date', 'screenType', 'data', 'window', '__sub0', 'nowMsForTest', body);
+  const fn = new Function('document', 'URLSearchParams', 'Date', 'screenType', 'data', 'window', '__sub0', 'nowMsForTest', 'BoardStrings', body);
   const realNow = Date.now;
   if (now) Date.now = () => now;
   try {
-    return fn(sandbox.document, URLSearchParams, Date, sandbox.screenType, sandbox.data, sandbox.window, openOn, now);
+    return fn(sandbox.document, URLSearchParams, Date, sandbox.screenType, sandbox.data, sandbox.window, openOn, now, BoardStrings);
   } finally {
     Date.now = realNow;
   }

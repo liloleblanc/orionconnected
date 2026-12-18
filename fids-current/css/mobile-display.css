@@ -540,72 +540,11 @@
   .cc-status.p-early        { background: rgba(96,165,250,0.15); color: #60a5fa; }
 }
 
-/* ─── EXPLICIT DARK MODE — overrides prefers-color-scheme (v218.6+) ───
-   When user picks "Dark" in Customize, set body[data-fids-mode="dark"].
-   Same token values as prefers-color-scheme: dark, but applied
-   regardless of the OS / browser setting. */
-@media (max-width: 640px) {
-  body[data-fids-mode="dark"] {
-    --m-bg-page: #0a0a0a;
-    --m-bg-card: #1a1a1a;
-    --m-bg-tag: rgba(255,255,255,0.06);
-    --m-bg-chip: rgba(255,255,255,0.06);
-    --m-bg-chip-active: rgba(255,255,255,0.12);
-    --m-text: #f5f5f5;
-    --m-text-muted: #b4b4b4;
-    --m-text-faint: #6b6b6b;
-    --m-border: rgba(255,255,255,0.1);
-    --m-divider: rgba(255,255,255,0.08);
-    --m-gate-bg: #1e6f50;
-    --m-gate-text: #ffffff;
-    --m-status-boarding: #4ade80;
-    --m-status-delayed: #fbbf24;
-    --m-status-cancelled: #fca5a5;
-    --m-status-final: #fca5a5;
-    --m-time-arrow: #fbbf24;
-  }
-  body[data-fids-mode="dark"] .cc-status.p-ontime,
-  body[data-fids-mode="dark"] .cc-status.p-boarding,
-  body[data-fids-mode="dark"] .hero-status.p-ontime,
-  body[data-fids-mode="dark"] .hero-status.p-boarding   { background: rgba(74,222,128,0.15); color: #4ade80; }
-  body[data-fids-mode="dark"] .cc-status.p-delayed,
-  body[data-fids-mode="dark"] .hero-status.p-delayed    { background: rgba(245,158,11,0.15); color: #fbbf24; }
-  body[data-fids-mode="dark"] .cc-status.p-cancelled,
-  body[data-fids-mode="dark"] .hero-status.p-cancelled  { background: rgba(239,68,68,0.15); color: #fca5a5; }
-  body[data-fids-mode="dark"] .cc-status.p-departed,
-  body[data-fids-mode="dark"] .cc-status.p-arrived,
-  body[data-fids-mode="dark"] .hero-status.p-departed,
-  body[data-fids-mode="dark"] .hero-status.p-arrived,
-  body[data-fids-mode="dark"] .cc-status.p-scheduled,
-  body[data-fids-mode="dark"] .hero-status.p-scheduled  { background: rgba(148,163,184,0.15); color: #cbd5e1; }
-  body[data-fids-mode="dark"] .cc-status.p-final,
-  body[data-fids-mode="dark"] .hero-status.p-final      { background: rgba(239,68,68,0.15); color: #fca5a5; }
-  body[data-fids-mode="dark"] .cc-status.p-landed,
-  body[data-fids-mode="dark"] .hero-status.p-landed     { background: rgba(74,222,128,0.15); color: #4ade80; }
-  body[data-fids-mode="dark"] .cc-status.p-early        { background: rgba(96,165,250,0.15); color: #60a5fa; }
-
-  /* Explicit LIGHT mode — overrides prefers-color-scheme: dark
-     when user picks "Light" in Customize. */
-  body[data-fids-mode="light"] {
-    --m-bg-page: #f6f6f3;
-    --m-bg-card: #ffffff;
-    --m-bg-tag: #f5f5f6;
-    --m-bg-chip: #f5f5f6;
-    --m-bg-chip-active: #e8e8e8;
-    --m-text: #0a0a0a;
-    --m-text-muted: #6b6b6b;
-    --m-text-faint: #9b9b9b;
-    --m-border: rgba(0,0,0,0.08);
-    --m-divider: rgba(0,0,0,0.06);
-    --m-gate-bg: #1e6f50;
-    --m-gate-text: #ffffff;
-    --m-status-boarding: #14532d;
-    --m-status-delayed: #d97706;
-    --m-status-cancelled: #dc2626;
-    --m-status-final: #dc2626;
-    --m-time-arrow: #d97706;
-  }
-}
+/* v24226 — the explicit dark and light blocks for body[data-fids-mode] are
+   gone with the Display Mode choice of the menu: the board turns that
+   attribute to the direction of its rows (dep or arr) at every draw, so
+   neither block ever reached a screen. The phone follows the phone
+   (prefers-color-scheme, above). */
 
 /* ─── UNIFIED INLINE EXPAND PANEL ─────────────────────────────────────
    Light/dark adaptive expand panel that appears below any tapped card.

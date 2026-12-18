@@ -165,7 +165,7 @@ function engine(opts) {
 const E0 = engine();
 
 const router = new Function([
-  fnIn(ROUTER, 'fidsNeutralWord'), fnIn(ROUTER, 'yqmTimeObj'), fnIn(ROUTER, 'yqmClockToMin'), fnIn(ROUTER, 'yqmStatus'),
+  fnIn(ROUTER, 'fidsNeutralWord'), fnIn(ROUTER, 'yqmMonctonOffsetMin'), fnIn(ROUTER, 'yqmTimeObj'), fnIn(ROUTER, 'yqmClockToMin'), fnIn(ROUTER, 'yqmStatus'),
   fnIn(ROUTER, 'yqmToAdbFlight'), fnIn(ROUTER, 'tpaStatus'), fnIn(ROUTER, 'yyzStatus'),
   'return { yqmToAdbFlight, yqmStatus, tpaStatus, yyzStatus };'].join('\n'))();
 
@@ -224,7 +224,8 @@ test('mapADB stamps whether a row\'s status is the feed\'s own word, and the de-
   assert.match(map, /const _stExplicit=_ADB_EXPLICIT_STATUS\.test\(String\(f\.status\|\|''\)\.replace\(\/\[\\s_-\]\+\/g,''\)\.toLowerCase\(\)\)&&!_adbClaimWithheld\(f,mode,st\);/);
   assert.equal((map.match(/_stInferred,_stExplicit,_pushStatus\}/g) || []).length, 2, 'both row shapes carry it');
   assert.match(fn('_fidsDedupeRows'), /prev\.status = r\.status;\s*prev\._stInferred = r\._stInferred;[^\n]*\n\s*prev\._stExplicit = r\._stExplicit;/);
-  assert.match(fn('applyOverrideToFlight'), /flight\.status = ov\.status; flight\._stInferred = false; flight\._stExplicit = true;/,
+  // v24230 — the correction of the airport (fidsOpsApplyFix) is the operator's word
+  assert.match(fn('fidsOpsApplyFix'), /if \(fx\.status\) \{ row\.status = fx\.status; row\._stInferred = false; row\._stExplicit = true; \}/,
     'an operator\'s status is an explicit word too');
 });
 const rawWord = (f) => String(f.status || '').replace(/[\s_-]+/g, '').toLowerCase();
@@ -415,6 +416,17 @@ test('(A) Moncton\'s rows on the boards: early, delayed and arrived leave on the
     const r = find(deps(E, pd, T(9, 30, hh, mm)), 'PD2382', 30);
     assert.equal(r.status, 'delayed');
     assert.equal(E._fidsBoardRowPlace(r, T(9, 30, hh, mm)), 'live', `PD2382 at ${hh}:${mm}`);
+  }
+  // v24216 — the same row with a takeoff our own receiver heard at 18:04
+  // (liveUp, see tests/live-departed-board.test.js): Departed, in the recent
+  // group 30 minutes from the takeoff, then gone.
+  const up = { w: Date.UTC(2026, 8, 30, 18, 4) / 1000, t: T(9, 30, 18, 4) / 1000, cs: 'POE2382', by: 'rx' };
+  const pdUp = pd.map((r) => (r.flightId === 'PD2382' && r.displayDate === 'Sep 30' ? Object.assign({}, r, { liveUp: up }) : r));
+  for (const [hh, mm, want] of [[18, 10, 'past'], [18, 34, 'past'], [18, 35, ''], [18, 45, '']]) {
+    const r = find(deps(E, pdUp, T(9, 30, hh, mm)), 'PD2382', 30);
+    assert.equal(r.status, 'departed', `PD2382 with the takeoff at ${hh}:${mm}`);
+    assert.equal(r.upd, '18:04');
+    assert.equal(E._fidsBoardRowPlace(r, T(9, 30, hh, mm)), want, `PD2382 with the takeoff at ${hh}:${mm}`);
   }
   // PD2381 Arrived at 9:47: the top group until 22:17.
   const p = (now) => find(arrs(E, YQM.arr28, now), 'PD2381', 28);
@@ -753,7 +765,8 @@ test('(C) the gate writes no time and no status onto the shared flight row', () 
   assert.doesNotMatch(UXG, /_inbDelayCarryOver/);
   assert.doesNotMatch(UXG, /currentFlight\.(upd|_revTs|status)\s*=(?!=)/);
   // Across the whole file, the only writers of a row's upd are a person's
-  // override and the de-dup that merges two copies of the same flight.
+  // override (v24230: the correction of the airport, fidsOpsApplyFix) and
+  // the de-dup that merges two copies of the same flight.
   const writers = [];
   const re = /\.upd\s*=(?!=)/g;
   let m;
@@ -764,7 +777,7 @@ test('(C) the gate writes no time and no status onto the shared flight row', () 
     const fnStart = before.lastIndexOf('\nfunction ');
     writers.push(CORE.slice(fnStart + 10, CORE.indexOf('(', fnStart)));
   }
-  assert.deepEqual([...new Set(writers)].sort(), ['_fidsDedupeRows', 'applyOverrideToFlight']);
+  assert.deepEqual([...new Set(writers)].sort(), ['_fidsDedupeRows', 'fidsOpsApplyFix']);
   // The departure's status and its "revised" flag come from its own row
   // only, and nothing else in uxgGateHtml assigns either — a late inbound
   // forcing "Delayed" back in would have to write one of these.

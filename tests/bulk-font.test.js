@@ -75,8 +75,11 @@ async function world(seed = {}) {
   const viewer = signToken(env.JWT_SECRET, { sub: 'wall', role: 'viewer', name: 'Wall' });
   // What a browser can make on its own: an admin claim it cannot sign.
   const forged = signToken(crypto.randomBytes(24).toString('hex'), { sub: 'admin', role: 'admin', name: 'Admin' });
-  // The worker seeds its default admin user on its first request. Make that
-  // request here, a read, so the cases below count only their own writes.
+  // The accounts those tokens speak for: the worker reads the role from the
+  // account on every request, never from the token.
+  kv.m.set('user:admin', JSON.stringify({ role: 'admin', displayName: 'Admin' }));
+  kv.m.set('user:wall', JSON.stringify({ role: 'viewer', displayName: 'Wall' }));
+  // One read first, so the cases below count only their own writes.
   const first = await call('GET', '/api/bulk-font', undefined, admin);
   assert.equal(first.status, 200, 'a token signed with the worker\'s secret is accepted');
   for (const [code, cfg] of Object.entries(seed)) {
@@ -387,7 +390,9 @@ test('the stated pickup time is the board\'s real poll', () => {
 // ── the board: a cleared font leaves a running board ──────────────────────
 test('a board showing an airport font drops it when the font is cleared, with no reload', () => {
   const a = CORE.indexOf("  var _urlFontKey = '';\n  try { _urlFontKey = String(new URLSearchParams(location.search).get('font')");
-  const b = CORE.indexOf('  // ── DISPLAY MODE OVERRIDE (v218.6+) ──', a);
+  // v24226 — the display mode block that followed the font block is gone (its
+  // menu choice was taken out); the note left in its place ends the block now
+  const b = CORE.indexOf('  // v24226 — the display mode override (Auto / Light / Dark) is gone from the', a);
   assert.ok(a > 0 && b > a, 'the font block of applyAirportConfigToBoard must be readable');
   const block = CORE.slice(a, b);
   const run = new Function('_pref', 'location', 'document', 'localStorage', 'restoreFontChoice', 'FIDS_FONT_STACKS', block);

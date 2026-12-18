@@ -723,7 +723,8 @@ test('on the row state that is the colour of its lettering, the row types the na
   for (const code of ['AC', 'WS', 'LH', 'DL']) for (const st of ['final-call', 'delayed']) assert.equal(types(st, WM[code]), false, code);
   assert.equal(types('final-call', undefined), false);
   // WHY: the colour cut the row asks for in that state is the colour of the row
-  const ROW = { 'final-call': ['#F28C00'], delayed: ['#EDBB00', '#F9D44C'] };
+  // (v24198: one yellow on every delayed row; the even rows were #F9D44C)
+  const ROW = { 'final-call': ['#F28C00'], delayed: ['#EDBB00'] };
   const css = ['css/fids.css', 'css/display-overrides.css'].map((f) => fs.readFileSync(path.join(FC, f), 'utf8')).join('\n').toUpperCase();
   for (const c of [].concat(...Object.values(ROW))) assert.ok(css.includes(c), 'the stylesheets paint a row ' + c);
 
@@ -754,7 +755,7 @@ test('on the row state that is the colour of its lettering, the row types the na
   for (const [ink, row] of [['#FF6600', '#EDBB00'], ['#FF6600', '#F9D44C'], ['#EB7302', '#EDBB00'], ['#EB7302', '#F9D44C']]) assert.equal(lost(ink, row), false, ink + ' on ' + row);
   assert.ok(apart('#FF6600', '#EDBB00') > 30 && apart('#EB7302', '#EDBB00') > 25 && apart('#EB7302', '#EDBB00') < 27);
   // a grey with light against the row reads; white, a grey with none, does not read on the yellow
-  assert.deepEqual([lost('#58595B', '#F28C00'), lost('#58595B', '#EDBB00'), lost('#FFFFFF', '#F9D44C')], [false, false, true]);
+  assert.deepEqual([lost('#58595B', '#F28C00'), lost('#58595B', '#EDBB00'), lost('#FFFFFF', '#EDBB00')], [false, false, true]);
 
   // THE SWEEP: every lettering, both states
   const bases = [...new Set(Object.values(WM))].sort(), found = { 'final-call': {}, delayed: {} }, kinds = {};
@@ -940,21 +941,20 @@ const fnText = (src, name) => {
 // in every state on each theme the board can use: _ALLOWED_THEMES, the others fall back to the teal):
 // the computed colour of the row behind the airline cell. A custom theme is judged at render against
 // its own configured row colour, by the same pass (_monogramFit reads the ground off the screen).
-// A cancelled and a diverted row are each two stripes, odd and even (the stylesheet paints the cells of
-// each: cancelled #A50D24 and #D42341, diverted #A61B2B and #DA3544), and a square sits on either.
+// v24198 — a status row is one colour wherever it stands on the board (tests/status-rows-one-colour.test.js):
+// the delayed rows are one yellow and the cancelled and the diverted rows one red each (they were two stripes,
+// odd and even), and the stylesheet paints the cells of each.
 const ROW_GROUNDS = {
   'tus-teal, odd row': '#1E7EB8', 'tus-teal and tus-teal-deep, even row': '#2DA4C4', 'tus-teal-deep, odd row': '#117C8A',
   'mist, odd row': '#E7E3DD', 'mist, even row': '#DDD7D0',
-  'final call': '#F28C00', 'delayed': '#F9D44C',
-  'cancelled, odd row': '#A50D24', 'cancelled, even row': '#D42341', 'diverted, odd row': '#A61B2B', 'diverted, even row': '#DA3544',
+  'final call': '#F28C00', 'delayed': '#EDBB00',
+  'cancelled': '#A50D24', 'diverted': '#A61B2B',
   'gate closed, departed and arrived, dark board': '#262D36', 'gate closed, departed and arrived, light board': '#AEB7C1'
 };
-// the selector each red stripe is painted under, in the stylesheets
-const STRIPE_RULES = {
-  'cancelled, odd row': /tr\.row-cancelled:nth-child\(n\) td(?:\.td-status)?[^{]*\{\s*background: #A50D24 !important;/,
-  'cancelled, even row': /tr\.row-cancelled:nth-child\(even\) td(?:\.td-status)?[^{]*\{\s*background: #D42341 !important;/,
-  'diverted, odd row': /tr\.row-diverted:nth-child\(odd\)[^{]*\{\s*background-color: #A61B2B !important;/,
-  'diverted, even row': /tr\.row-diverted:nth-child\(even\)[^{]*\{\s*background-color: #DA3544 !important;/
+// the selector each red is painted under, in the stylesheets
+const RED_RULES = {
+  'cancelled': /tr\.row-cancelled:nth-child\(n\) td(?:\.td-status)?[^{]*\{\s*background: #A50D24 !important;/,
+  'diverted': /tr\.row-diverted:nth-child\(n\)[^{]*\{\s*background-color: #A61B2B !important;/
 };
 // the navy rows of the board at Halifax (read off the screen at 1680 by 1050: odd and even), where the
 // squares of Sunwing, Tway and Japan Airlines went near black when they were stepped darker first
@@ -983,7 +983,8 @@ test('the monogram square stands clear of every row it can sit on, by one rule o
   // the grounds of the rows are the colours of the stylesheets
   const sheets = ['css/flight-display.css', 'css/display-overrides.css'].map((f) => fs.readFileSync(path.join(FC, f), 'utf8')).join('\n');
   for (const [k, g] of Object.entries(ROW_GROUNDS)) assert.ok(sheets.toUpperCase().includes(g), k + ': ' + g + ' in the stylesheets');
-  for (const [k, re] of Object.entries(STRIPE_RULES)) assert.match(sheets, re, k + ': painted in the stylesheets');
+  for (const [k, re] of Object.entries(RED_RULES)) assert.match(sheets, re, k + ': painted in the stylesheets');
+  assert.doesNotMatch(sheets.replace(/\/\*[\s\S]*?\*\//g, ''), /tr\.row-(cancelled|diverted|delayed):nth-child\((odd|even)\)/, 'no status row painted in two stripes');
   // the grounds of the tile in the app: the card and the page of its day and night themes
   const tg = /^const TILE_GROUNDS=(\[[^\]]+\]);$/m.exec(APP);
   assert.ok(tg, 'the tile grounds of the app');
@@ -1060,7 +1061,7 @@ test('the monogram square stands clear of every row it can sit on, by one rule o
       const start = the('_monogramColour')(code);
       assert.ok(['#1E7EB8', '#117C8A'].some((g) => B._orbDeltaE(hex(start), g) < 20), code + ' sank into a teal row');
     }
-    assert.ok(sank.before.some((x) => /gate closed, departed and arrived, dark board/.test(x)) && sank.before.some((x) => / on cancelled, (odd|even) row$/.test(x)), 'the status rows');
+    assert.ok(sank.before.some((x) => /gate closed, departed and arrived, dark board/.test(x)) && sank.before.some((x) => / on cancelled$/.test(x)), 'the status rows');
     assert.ok(stepped > 0 && stepped < codes.length * Object.keys(ROW_GROUNDS).length, stepped + ' steps');
     // AWAY FROM THE GROUND: on the navy rows of Halifax the squares of Sunwing, Tway and Japan Airlines
     // step lighter (they went to #06090E, #0C191D and #060C0E stepped darker first), and every square
@@ -1077,7 +1078,7 @@ test('the monogram square stands clear of every row it can sit on, by one rule o
       assert.ok(B._orbDeltaE(hex(sq), g) >= 20 && whiteOn(sq) >= 3 && (sq === start || B._orbLab(hex(sq))[0] >= 15), code + ' ' + sq + ' on Halifax ' + g);
     }
     // and on a light ground the step is darker first: the gold of a square on the yellow of a delayed row
-    assert.ok(B._orbLab(hex(boardStep('#C9A227', ['#F9D44C'])))[0] < B._orbLab('#C9A227')[0], 'darker first on a light ground');
+    assert.ok(B._orbLab(hex(boardStep('#C9A227', ['#EDBB00'])))[0] < B._orbLab('#C9A227')[0], 'darker first on a light ground');
     // a square already clear is its colour as it was, word for word
     assert.equal(boardStep('#0B1F3A', ['#1E7EB8']), '#0B1F3A');
     assert.equal(boardStep('hsl(151,42%,32%)', ['#1E7EB8']), 'hsl(151,42%,32%)');

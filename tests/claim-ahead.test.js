@@ -32,6 +32,9 @@ const root = path.join(__dirname, '..');
 const CORE = fs.readFileSync(path.join(root, 'fids-current', 'js', 'fids-core.js'), 'utf8');
 const ROUTER = fs.readFileSync(path.join(root, 'fids-current', 'js', 'feed-router.js'), 'utf8');
 const APP = fs.readFileSync(path.join(root, 'fids-current', 'app.html'), 'utf8');
+// the word's margins and its nearest day, which adbToCard and claimAheadMs
+// read (app.html copies them from the boards: tests/phone-same-as-boards)
+const APP_CLAIM = (APP.match(/\nconst CLAIM_AHEAD_TIMED_MS = [^\n]*\nconst CLAIM_AHEAD_UNTIMED_MS = [^\n]*\n/) || [''])[0];
 const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
 const MIN = 60000;
 
@@ -91,7 +94,7 @@ function core(localStorage) {
 }
 const C = core();
 const R = new Function([
-  fnIn(ROUTER, 'fidsNeutralWord'), fnIn(ROUTER, 'yqmTimeObj'), fnIn(ROUTER, 'yqmClockToMin'), fnIn(ROUTER, 'yqmStatus'),
+  fnIn(ROUTER, 'fidsNeutralWord'), fnIn(ROUTER, 'yqmMonctonOffsetMin'), fnIn(ROUTER, 'yqmTimeObj'), fnIn(ROUTER, 'yqmClockToMin'), fnIn(ROUTER, 'yqmStatus'),
   fnIn(ROUTER, 'yqmToAdbFlight'), fnIn(ROUTER, 'yyzIataFromId2'), fnIn(ROUTER, 'yyzStatus'), fnIn(ROUTER, 'yyzToAdbFlight'),
   'return { yqmToAdbFlight, yyzToAdbFlight };'].join('\n'))();
 
@@ -285,8 +288,8 @@ function appFn(name) {
   return braceFrom(APP, at + 1, name);
 }
 const card = new Function(['REGIONAL_FAM', 'AIRLINE', 'BRAND', 'REGIONAL_OP', 'wmUrls'],
-  appFn('adbHHMM') + appFn('inferOperator') + appFn('adbToCard') + '; return adbToCard;')({}, {}, {}, {}, () => null);
-const claimAheadMs = new Function(appFn('claimAheadMs') + '; return claimAheadMs;')();
+  appFn('adbHHMM') + appFn('inferOperator') + appFn('nearestDayTs') + APP_CLAIM + appFn('adbToCard') + '; return adbToCard;')({}, {}, {}, {}, () => null);
+const claimAheadMs = new Function(appFn('nearestDayTs') + APP_CLAIM + appFn('claimAheadMs') + '; return claimAheadMs;')();
 
 test('the companion app holds back the same words', () => {
   const now = Date.now();
@@ -306,7 +309,8 @@ test('the companion app holds back the same words', () => {
   assert.equal(card(arr('AS385', 'Arrived', 45, null, { _claimTimed: true }), 'arr').state, 'scheduled', 'the adapter\'s word alone');
   assert.equal(card(arr('UA1', 'Arrived', 45, null), 'arr').state, 'arrived', 'a schedule-only row 45 minutes early');
   // The list's margin reaches the cards.
-  assert.match(APP, /const _aheadMs=claimAheadMs\(raw,dir\);[^\n]*\n\s*let all=raw\.map\(x=>adbToCard\(x,dir,_aheadMs\)\)/);
+  // (the airport and the list go with it since the rows no passenger looks for left: tests/rows-off-board.test.js)
+  assert.match(APP, /const _aheadMs=claimAheadMs\(raw,dir\);[^\n]*\n\s*let all=raw\.map\(x=>adbToCard\(x,dir,_aheadMs,ap,raw\)\)/);
   // A revised time stamped a day late (an early landing across midnight) is
   // on the day nearest its schedule, as on the boards.
   assert.equal(card(arr('AC1986', 'Arrived', 16, -4 + 24 * 60, { _claimTimed: true }), 'arr').state, 'arrived');

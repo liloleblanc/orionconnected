@@ -35,8 +35,11 @@ Verification — this must return nothing:
 grep -n "fetch(" workers/fids-proxy.js | grep -i "aerodatabox\|adbUrl" | grep -v adbFetch
 ```
 
-`scheduled()` also returns immediately, and the cron trigger is removed from
-`workers/wrangler.fids-proxy.jsonc`.
+`scheduled()` never reaches the AeroDataBox routine: it runs only the private
+Wingbits trial sample (below) and returns before it. The one trigger in
+`workers/wrangler.fids-proxy.jsonc` is that one-minute sample; the board
+Worker config (`wrangler.jsonc`) schedules nothing. `tests/provider-ban.test.js`
+holds all three.
 
 ### What went wrong
 
@@ -176,6 +179,53 @@ The boards are not wired to it yet (nothing calls `oskyWant`). When they are
 `acmem`, `/acinfo`, `/opinfo`, the surrounding-traffic code (`/adsb/point/`),
 logs, fixtures and screenshots, and do not serve it on an open route (the
 Worker's CORS answers any origin outside `/osky/`).
+
+---
+
+## TRIAL, PRIVATE — Wingbits (Moncton side-by-side test, on no board)
+
+`WINGBITS_KEY` (Worker secret on fids-proxy) → `customer-api.wingbits.com`,
+header `x-api-key`. Starter plan, 30-day trial from 2026-12-07: 20,000
+requests a month, 12 a minute, HTTP 429 over the limit, no overage billing.
+
+What it is for: to judge whether Wingbits sees Moncton arrivals and
+departures lower, closer to the runway and on the ground better than
+Flightradar24 does. Nothing it returns is shown anywhere: no board, no stream,
+no route, and `/feeds/status` does not count it.
+
+How it runs (`wingbitsTestCron` in `workers/fids-proxy.js`, on the one-minute
+trigger in `workers/wrangler.fids-proxy.jsonc`):
+
+- only with `WINGBITS_KEY` bound, and only before `WINGBITS_TEST_UNTIL`
+  (`2027-01-06T04:00:00Z`, the end of the trial);
+- only in a minute when a Moncton movement is in its window: an arrival from
+  15 minutes before its expected time to 15 after, a departure from 10 minutes
+  before its scheduled (or revised) time to 20 after. The lists are the
+  last-good copies the worker already keeps in KV; it never asks cyqm.ca;
+- one request per such minute: `GET /v1/flights?by=radius&la=46.1122&lo=-64.6786&rad=40&unit=km`;
+- capped at `WINGBITS_DAILY_CAP` (640) a UTC day, never above 640 whatever the
+  var says (640 x 31 = 19,840, inside 20,000 a month), each call claimed in KV
+  before it is made; a 401, 402 or 403 stops the day (to 00:00 UTC), a 429
+  pauses until its `Retry-After` (an hour without one). Both are kept in
+  `wingbits-test/pause`, never in the counter: KV takes one write a second to
+  the same key, and a 401 or 403 answers well under a second after the claim;
+- it makes **no Flightradar24 call**. Beside each sample it copies only the
+  FR24 answers the worker already stored for its own lookups (the last
+  `/adsb/` answer, the Moncton landing note, the flown-track points near the
+  field).
+
+Where the log is: KV `FIDS_LIVE_FLIGHTS`, keys under `wingbits-test/` (kept 45
+days): `wingbits-test/n/<UTC day>` is the day's counter (calls claimed, last
+minute claimed), `wingbits-test/pause` the current pause or the day's stop,
+`wingbits-test/log/<UTC day>T<hour>` one object per UTC hour. Each sample in
+the hour log carries its own HTTP status (`st`, 0 when the request itself
+failed) and `n` null when no usable answer came back, so answers and errors
+are counted from the samples. No route serves them; read them with
+`wrangler kv key list/get --namespace-id <FIDS_LIVE_FLIGHTS id> --remote`.
+
+Ending it: it stops by itself at `WINGBITS_TEST_UNTIL`. To remove the trigger,
+set `"crons": []` in `workers/wrangler.fids-proxy.jsonc` (an absent `triggers`
+key leaves the deployed schedule running), and delete the `WINGBITS_KEY` secret.
 
 ---
 

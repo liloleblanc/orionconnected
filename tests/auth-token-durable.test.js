@@ -44,8 +44,15 @@ test('no media path reads the per-tab mirror alone', () => {
 });
 
 test('the Media tab admin check is durable too', () => {
-  const from = menu.indexOf('function _isAdmin()');
+  // v24200 — the admin tabs (Media among them) follow one helper, the role of
+  // the session token (_menuIsAdmin -> fidsSignedInRole -> fidsSession), and
+  // fidsSession reads the durable copy first, like _fidsAuthToken.
+  const from = menu.indexOf('function _menuIsAdmin()');
   assert.ok(from >= 0);
-  const body = menu.slice(from, from + 900);
-  assert.match(body, /_fidsAuthToken|localStorage\.getItem\('fids_token'\)/);
+  assert.match(menu.slice(from, from + 300), /fidsSignedInRole\(\) === 'admin'/);
+  assert.match(menu, /\['smTabAirport', 'smTabMedia', 'smTabUsers', 'smSectionAdmin'\]/);
+  const fn = core.slice(core.indexOf('function fidsSession()'), core.indexOf('function fidsSession()') + 300);
+  assert.ok(fn.indexOf("localStorage.getItem('fids_token')") >= 0
+    && fn.indexOf("localStorage.getItem('fids_token')") < fn.indexOf("sessionStorage.getItem('fids_token')"),
+    'the durable copy must be preferred over the per-tab mirror');
 });

@@ -3,10 +3,13 @@
   // The one store for passenger words (board-strings.js), loaded before this
   // file by the player and the Studio. docs/BOARD-LANGUAGES.md.
   const strings = root && root.BoardStrings || (typeof require === 'function' ? require('./board-strings.js') : null);
-  const api = factory(schema, strings);
+  // The page itself (window; globalThis under node): the tables of the
+  // boards that js/shared-names.js puts on it are read off it as a row is
+  // drawn (AIRLINES, below).
+  const api = factory(schema, strings, root);
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.OrionStudioRender = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Schema, Strings) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Schema, Strings, page) {
   'use strict';
 
   // ── PASSENGER WORDS ─────────────────────────────────────────────────────
@@ -56,23 +59,56 @@
     it: 'Partenze', pt: 'Partidas', zh: '出发', ja: '出発'
   });
 
-  const AIRLINE_NAMES = Object.freeze({
-    AC: 'Air Canada', RV: 'Air Canada Rouge', QK: 'Jazz', PD: 'Porter', P3: 'Porter',
-    PB: 'PAL Airlines', SP: 'PAL Airlines', WS: 'WestJet', WR: 'WestJet Encore',
-    TS: 'Air Transat', F8: 'Flair', WG: 'Sunwing', UA: 'United', AA: 'American', DL: 'Delta'
-  });
-
-  function airlineFromFlight(flightNumber) {
-    const token = String(flightNumber || '').trim().split(/\s+/)[0].toUpperCase();
-    const code = (/^[A-Z][A-Z0-9]$|^[A-Z0-9][A-Z]$|^[A-Z]{3}$/.test(token) ? token : token.replace(/[0-9]+$/, '')).slice(0, 3);
-    return { code: code, name: AIRLINE_NAMES[code] || code };
+  // ── AIRLINES: THE TABLES OF THE BOARDS ──────────────────────────────────
+  // A Studio row prints the name the boards print for its airline, beside the
+  // art the row of the board draws, or nothing of that airline at all: never
+  // its bare code. The Studio kept a table of its own (15 carriers) and asked
+  // for art by the code of the flight, so any other carrier printed its code
+  // twice, as its name and in its logo cell (9K, KG and VL on 2026-11-30).
+  // Both now come from js/shared-names.js, which the Studio and the player
+  // load before this file:
+  //   - FIDS_SHARED_AIRLINE is fids-core.js AIRLINE_NAME, whole;
+  //   - FIDS_SHARED_TILE is its IATA_TO_TILE_ICAO and FIDS_SHARED_EMBLEM its
+  //     IATA_TO_EMBLEM: the art of the row of the board, the tile first, as
+  //     the phone app reads them (app.html tileOf).
+  // tests/airline-names-every-row.test.js and tests/companion-app.test.js
+  // hold those copies equal to fids-core.js, and tests/studio-render.test.js
+  // draws a row for every code of AIRLINE_NAME. A page without the file
+  // names no airline and draws no art.
+  function ownValue(table, key) {
+    return table && typeof table === 'object' && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
   }
 
+  // The carrier of a flight number as studio-data.js reads it for the live
+  // list (rowOffEveryScreen): two or three letters, or a letter and a digit
+  // either way round (F8, 9K), before the digits of the number, with or
+  // without a space between; or that code alone.
+  function airlineCode(flightNumber) {
+    const number = String(flightNumber == null ? '' : flightNumber).trim().toUpperCase().replace(/\s+/g, '');
+    const designator = number.match(/^([A-Z]{2,3}|[A-Z][0-9]|[0-9][A-Z])(?=\d|$)/);
+    return designator ? designator[1] : '';
+  }
+
+  function airlineFromFlight(flightNumber) {
+    const code = airlineCode(flightNumber);
+    const name = code && page ? ownValue(page.FIDS_SHARED_AIRLINE, code) : undefined;
+    return { code: code, name: typeof name === 'string' ? name.trim() : '' };
+  }
+
+  function airlineArt(code) {
+    if (!code || !page) return '';
+    const tile = ownValue(page.FIDS_SHARED_TILE, code);
+    if (typeof tile === 'string' && tile) return tile;
+    const emblem = ownValue(page.FIDS_SHARED_EMBLEM, code);
+    return typeof emblem === 'string' ? emblem : '';
+  }
+
+  // A carrier with no art leaves its square empty, and art that does not
+  // load hides itself: the name beside it says whose flight it is.
   function airlineLogoHTML(code) {
-    const safe = escapeHTML(code);
-    return '<span class="fx-logo"><img src="../logos/airline-tiles/' + safe + '-glossy.svg" alt="" ' +
-      'onerror="if(!this.dataset.t){this.dataset.t=1;this.src=\'../logos/airline-tiles/' + safe + '.svg\'}else{this.style.display=\'none\';this.nextElementSibling.style.display=\'block\'}">' +
-      '<i>' + safe + '</i></span>';
+    const art = airlineArt(code);
+    if (!art) return '<span class="fx-logo"></span>';
+    return '<span class="fx-logo"><img src="' + escapeHTML(art) + '" alt="" onerror="this.style.visibility=\'hidden\'"></span>';
   }
 
   function escapeHTML(value) {
@@ -202,7 +238,7 @@
     const field = ' data-field="' + (fields[key] || 'flight') + '"';
     switch (key) {
       case 'logo': return airlineLogoHTML(airline.code);
-      case 'airline': return '<span' + field + '>' + escapeHTML(airline.name) + '</span>';
+      case 'airline': return '<span class="fx-airline"' + field + '>' + escapeHTML(airline.name) + '</span>';
       case 'destination': return '<span' + field + '>' + escapeHTML(String(row[1]).replace(/\s*\([A-Z]{3}\)$/, '')) + '</span>';
       case 'flight': return '<span' + field + '>' + escapeHTML(row[0]) + '</span>';
       case 'gate': return '<span class="fx-gate"' + field + '>' + escapeHTML(row[2]) + '</span>';

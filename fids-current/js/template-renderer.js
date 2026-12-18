@@ -59,13 +59,21 @@
     return null;
   }
 
+  // v24200 — a template replaces the whole board, and it is kept in this
+  // browser (designer.html writes it). Like every setting kept here, a
+  // signed-out screen shows it only when an editor saved it while signed in
+  // (fidsDeviceValue in fids-core.js; designer.js and screen-capture.js sign
+  // for what they write). One a visitor assigned before v24200 is not shown.
+  function _kept(key) {
+    try { return (typeof fidsDeviceValue === 'function') ? fidsDeviceValue(key) : null; } catch (e) { return null; }
+  }
   function load() {
     const display = whichDisplay();
     if (!display) return;
-    const id = localStorage.getItem('fids_template_assigned:' + display);
+    const id = _kept('fids_template_assigned:' + display);
     if (!id) return;
     let all;
-    try { all = JSON.parse(localStorage.getItem('fids_templates') || '{}') || {}; }
+    try { all = JSON.parse(_kept('fids_templates') || '{}') || {}; }
     catch (e) { return; }
     const tpl = all[id];
     if (!tpl || !Array.isArray(tpl.components) || tpl.components.length === 0) return;
@@ -283,7 +291,7 @@
     const d = new Date();
     const display = whichDisplay() || '';
     let gate = '';
-    try { gate = localStorage.getItem('fids_display_gate:' + display) || ''; } catch (e) {}
+    try { gate = _kept('fids_display_gate:' + display) || ''; } catch (e) {}
     let flight = {};
     try {
       const list = Array.isArray(window.flightsDep) ? window.flightsDep : [];
@@ -589,7 +597,9 @@
     try { ap = ((document.getElementById('apSel') || {}).value || localStorage.getItem('fids_airport') || '').toUpperCase(); } catch (e) {}
     if (ap) {
       try {
-        const raw = localStorage.getItem('fids_airline_override_' + ap + '_' + String(code).toUpperCase());
+        // v24200 — a browser override applies on a signed-out screen only when staff saved it
+        const k = 'fids_airline_override_' + ap + '_' + String(code).toUpperCase();
+        const raw = (typeof fidsDeviceValue === 'function') ? fidsDeviceValue(k) : null;
         if (raw) { const o = JSON.parse(raw); if (o && o.url) return o.url; }
       } catch (e) {}
     }

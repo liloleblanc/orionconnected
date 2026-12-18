@@ -28,7 +28,8 @@
    with its state or province and its country (searchPlace), so a Sydney is never the other
    one. The city is chosen as cityFor() chooses it (the city
    the flight goes to, then its stops from the last), for any code the board has a name for
-   (airportCityNameSafe_v21877, the names of every board); a code with no name, a city with a
+   (airportCityNameSafe_v21877, the names of every board), never from the words a feed sent with
+   the code alone, which the phone app has not got (findName); a code with no name, a city with a
    checked list, and a gate with no flight show no such card. Nothing anywhere else.
 
    A HUB CITY (v24177, HUBS: Toronto): a city of CITIES too big for the area cards shows two
@@ -301,13 +302,17 @@
     return '';
   }
   // The name of a city as the board writes it, for the card of a city without a list: '' when
-  // the board has no name for the code (airportCityNameSafe_v21877, the tables of every board),
-  // and then no card. Cased and spelled as the gate writes every city (_gateMapCity), without
-  // the airport's own name that a city with two of ours carries (Toronto, not Toronto · Pearson).
+  // the tables of the board have no name for the code (airportCityNameSafe_v21877, the tables of
+  // every board and the table of places), and then no card. Never a name read from the words a
+  // feed sent with the code alone (its fourth argument): the phone app the scan code opens names
+  // a code by its tables and the table of places and has no feed words, so such a card opened
+  // nothing there (Hotels in Ottawa for XDS, sent as Ottawa Train Station). Cased and spelled as
+  // the gate writes every city (_gateMapCity), without the airport's own name that a city with
+  // two of ours carries (Toronto, not Toronto · Pearson).
   function findName(iata, lg) {
     var c = up(iata), raw = '';
     if (!/^[A-Z0-9]{3}$/.test(c)) return '';
-    try { raw = (typeof root.airportCityNameSafe_v21877 === 'function') ? String(root.airportCityNameSafe_v21877(c, lg) || '') : ''; } catch (e) { raw = ''; }
+    try { raw = (typeof root.airportCityNameSafe_v21877 === 'function') ? String(root.airportCityNameSafe_v21877(c, lg, false, true) || '') : ''; } catch (e) { raw = ''; }
     if (!raw.trim()) return '';
     var n = cityName(c, lg) || raw;
     var cut = n.indexOf(' · ');

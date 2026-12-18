@@ -1,0 +1,72 @@
+# Deploy the Settings page (settings-site/) — the page staff sign in to.
+#
+# A workflow of its own, apart from "Deploy display site": a failure here
+# leaves the boards exactly as they were, and the boards' deploy never waits
+# on this one.
+#
+# BY HAND ONLY: run it from the Actions tab. A merge to main never ships this
+# page by itself; each settings-page release is a decision of its own.
+#
+# ONLY THE SETTINGS WORKER. settings-site/wrangler.jsonc configures
+# `fids-settings`, files only. The display site and the flight-data Worker are
+# deployed elsewhere — see docs/DEPLOYMENT.md.
+name: Deploy Settings page
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy of this page at a time, and never in the boards' group.
+concurrency:
+  group: deploy-settings
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Settings page test
+        run: node --test tests/settings-page.test.js
+
+      - name: Deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          # Pinned: the action's own default wrangler cannot read a .jsonc file.
+          wranglerVersion: '4.144.0'
+          workingDirectory: settings-site
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      # The address also matches the boards' wildcard route, which answers
+      # with a board page. So a 200 is not enough: the answer must be this
+      # page, with its own headers. The first run waits longer, while the new
+      # route reaches the edge.
+      - name: Smoke check the Settings page
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 20); do
+            code=$(curl -s -D /tmp/head.txt -o /tmp/page.html -w '%{http_code}' \
+              https://settings.orionconnected.com/ || echo 000)
+            if [ "$code" = "200" ] \
+              && grep -q '<title>Settings</title>' /tmp/page.html \
+              && grep -q 'src="settings.js"' /tmp/page.html \
+              && ! grep -q 'FIDS — ' /tmp/page.html \
+              && grep -qi "^content-security-policy:.*frame-ancestors 'none'" /tmp/head.txt; then
+              echo "the Settings page answered, with its own headers"
+              exit 0
+            fi
+            echo "attempt $i: got $code, not the Settings page yet; waiting"
+            sleep 15
+          done
+          echo "::error::settings.orionconnected.com does not answer with the Settings page"
+          exit 1
