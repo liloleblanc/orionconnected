@@ -346,9 +346,13 @@ test('the logo: a Manager names only a picture of ours, never another airport\'s
   assert.equal((await w.call('PUT', '/api/airport-config/YQM', { logo: { url: PICS + '/media-library/l.png' } }, admin0)).status, 200);
   assert.equal((await w.call('PUT', '/api/airport-config/YQM', { logo: { position: 'left' } }, admin0)).status, 200);
   assert.equal((await w.call('PUT', '/api/airport-config/YQM', { logo: { position: 'left' } }, yqm)).status, 400, 'a Manager sends a picture');
-  // its own file stays
+  // its own file stays: since v24247 an upload is a picture of the media
+  // library (with the airport logos), and the airport has it from there
   assert.equal((await w.call('POST', '/api/airport-config/YQM/logo', PNG, yqm, 'image/png')).status, 200);
-  assert.equal(w.kept('airport:YQM').logo.r2Key, 'airports/yqm/logo.png');
+  const up = w.kept('airport:YQM').logo;
+  assert.equal(up.r2Key, undefined, 'the file is the library item\'s');
+  const item = w.kept('media-library').items.find((i) => i.id === up.library_id);
+  assert.ok(item && item.category === 'airport-logo' && up.url === PICS + '/' + item.r2Key, JSON.stringify(up));
   // deleting an airport's whole settings is refused for every role (v24226):
   // nothing is removed, the record and its files stay
   w.files.set('media-library/pic.png', 'x');
@@ -359,7 +363,7 @@ test('the logo: a Manager names only a picture of ours, never another airport\'s
     assert.equal(r.status, 405, who);
     assert.equal(w.kv.m.get('airport:YQM'), keptYqm, who + ': the record stays');
   }
-  assert.equal(w.files.has('airports/yqm/logo.png'), true);
+  assert.equal(w.files.has(item.r2Key), true);
   assert.equal(w.files.has('media-library/pic.png'), true);
 });
 
@@ -457,8 +461,13 @@ test('an uploaded logo is kept as one of five kinds of picture, with the type of
     w.files.clear();
     const r = await up(type);
     assert.equal(r.status, 200, type);
-    assert.equal(w.types.get('airports/yqm/logo.' + ext), kept, type);
-    assert.match(w.kept('airport:YQM').logo.url, new RegExp('/airports/yqm/logo\\.' + ext + '\\?v=\\d+$'));
+    // v24247 — a picture of the media library, one file per upload
+    const key = [...w.files.keys()][0];
+    assert.match(key, new RegExp('^media-library/[0-9a-f-]{36}\\.' + ext + '$'), type);
+    assert.equal(w.files.size, 1, type);
+    assert.equal(w.types.get(key), kept, type);
+    assert.ok(w.kept('airport:YQM').logo.url.endsWith('/' + key), type);
+    assert.equal(w.kept('media-library').items.find((i) => i.r2Key === key).mimeType, kept, type);
   }
 });
 
