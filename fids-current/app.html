@@ -3620,8 +3620,9 @@ function detailNow(){
 // for the airport and serves it inside the public airport settings (ops), so
 // the phone reads them once per refresh, beside the feed, and shows the
 // departure as every board of the airport does. A correction applies to the
-// same flight number scheduled within 12 hours of the schedule it was saved
-// with, until it ends. Test flights are never shown on phones.
+// same flight number scheduled within 3 hours of the schedule it was saved
+// with (FIDS_OPS_MATCH_MS of the boards), until it ends. Test flights are
+// never shown on phones.
 const OPS={};
 async function fetchOps(ap){
   try{
@@ -3641,7 +3642,7 @@ function opsFixFor(c,ops,now){
     const fx=ops.fixes[k];
     if(!fx||fx.flight!==num||!(typeof fx.expires==='number'&&fx.expires>now))continue;
     const gap=(at&&typeof fx.sched==='number')?Math.abs(at-fx.sched):0;
-    if(gap>=12*3600000)continue;
+    if(gap>=3*3600000)continue;
     if(gap<bestGap){best=fx;bestGap=gap;}
   }
   return best;

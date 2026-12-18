@@ -405,6 +405,45 @@ test('an airport with no settings of its own gets a record of corrections that t
   assert.equal(list.status, 200);
   assert.ok(!JSON.stringify(list.json).includes('YYG'), 'a record that holds only corrections is not an airport with settings');
   assert.ok(JSON.stringify(list.json).includes('YQM'));
+  // (review) nor an airport of the font list of the Admin
+  const fonts = await w.call('GET', '/api/bulk-font', undefined, t);
+  assert.equal(fonts.status, 200);
+  assert.ok(!('YYG' in fonts.json.airports), 'the font list leaves it out');
+  assert.ok('YQM' in fonts.json.airports);
+});
+
+test('(review) a gate or a registration that is a word is refused: the boards print both as typed', async () => {
+  const w = await world();
+  const t = await w.token('yqm');
+  for (const [what, body] of Object.entries({
+    'a gate that is a word': fixBody({ gate: 'CLOSED' }),
+    'a gate of two letters': fixBody({ gate: 'NO' }),
+    'a registration that is two words': fixBody({ reg: 'CALL-AGENT' }),
+    'a registration that is one word': fixBody({ reg: 'DELAYED' })
+  })) {
+    const r = await w.call('PUT', '/api/airport-ops/YQM/fixes', body, t);
+    assert.equal(r.status, 400, what);
+    assert.equal(typeof r.json.error, 'string', what + ': says why');
+  }
+  assert.equal((await w.call('POST', '/api/airport-ops/YQM/tests', testBody({ gate: 'FULL' }), t)).status, 400, 'a test flight at gate FULL');
+  // real ones pass: a gate with a digit or of one letter, a mark and a dash, or one run with a digit
+  for (const [gate, reg] of [['4', 'C-FSNQ'], ['15B', 'N123AB'], ['C-3', '9H-AEO'], ['A', 'JA801A'], ['D24', 'B-18901']]) {
+    const r = await w.call('PUT', '/api/airport-ops/YQM/fixes', fixBody({ gate, reg }), t);
+    assert.equal(r.status, 200, gate + ' ' + reg);
+  }
+});
+
+test('(review) a write the store refuses is said (503, JSON), never lost without a word', async () => {
+  const w = await world();
+  const t = await w.token('yqm');
+  const before = w.kv.m.get('airport:YQM');
+  w.kv.put = async () => { throw new Error('KV PUT failed: 429 Too Many Requests'); };
+  const r = await w.call('PUT', '/api/airport-ops/YQM/fixes', fixBody({ gate: '7' }), t);
+  assert.equal(r.status, 503);
+  assert.match(r.json.error, /Not saved/, 'the panel shows why');
+  const tst = await w.call('POST', '/api/airport-ops/YQM/tests', testBody(), t);
+  assert.equal(tst.status, 503, 'a test flight too');
+  assert.equal(w.kv.m.get('airport:YQM'), before, 'the record is as it was');
 });
 
 // ═══ the boards ════════════════════════════════════════════════════════════
@@ -577,7 +616,8 @@ test('the ready-made gate messages: the same ids on the worker, the board and th
       assert.ok(html.length > 40, id + ' ' + L + ': shown');
       assert.match(html, new RegExp('lang="' + L + '"'), id + ' ' + L + ': marked with its language');
       if (L === 'ar') assert.match(html, /dir="rtl"/, id + ': Arabic reads right to left');
-      const words = html.replace(/<[^>]+>/g, '');
+      let words = html, was;
+      do { was = words; words = words.replace(/<[^>]*>/g, ''); } while (words !== was);
       assert.ok(words.trim().length > 3, id + ' ' + L + ': has words');
       seen.add(words);
     }
@@ -587,7 +627,8 @@ test('the ready-made gate messages: the same ids on the worker, the board and th
   B.ctx.langs = ['en', 'fr'];
   const row = depRow();
   row._opsFix = { flight: 'AC1987', day: '2026-12-01', sched: row._sortTs, msg: 'flightFull', expires: NOW + 3600000 };
-  const fr = B.ctx._fidsOpsMsgHtml(row, true).replace(/<[^>]+>/g, '|');
+  let fr = B.ctx._fidsOpsMsgHtml(row, true), frWas;
+  do { frWas = fr; fr = fr.replace(/<[^>]*>/g, '|'); } while (fr !== frWas);
   assert.ok(fr.indexOf('Ce vol est complet') < fr.indexOf('This flight is full'), 'French leads in Quebec');
   // a message that is not a ready-made one, kept anywhere, is never shown
   row._opsFix = { flight: 'AC1987', day: '2026-12-01', sched: row._sortTs, msg: 'Go to gate 9 now', expires: NOW + 3600000 };
@@ -633,6 +674,8 @@ test('the form: the time box opens as HH:MM, the airline keeps three letters, Op
     assert.match(html, /<option value="240">4 hours<\/option>/, file + ': 4 hours at most');
     assert.doesNotMatch(html, /<input id="tfDest"/, file + ': no destination typed as a name');
     assert.match(html, /<div id="tfList"><\/div>/, file + ': the test flights of the airport, listed with their end times');
+    // (review) no number of a real flight is typed in for staff: AC 1234 pulled real data for it
+    assert.match(html, /<input id="tfFlight" value="" maxlength="10"/, file + ': the flight number box opens empty');
   }
   assert.equal(vm.runInContext('_FIDS_TEST_OP_NAMES', B.ctx)['9X'], 'Mokulele');
   assert.match(CORE, /var _OPNAMES = \{[^}]*'9X':'Mokulele'/, 'the board names 9X Mokulele');
@@ -645,6 +688,174 @@ test('a correction kept in this browser before v24230 applies nowhere', () => {
   B.ctx._fidsAirportOpsSync('feed');
   assert.equal(B.ctx.data.dep[0].gate, '4');
   assert.equal(B.ctx.getOverrideForFlight('AC1987', B.ctx.data.dep[0]), null);
+});
+
+// ═══ the review round ══════════════════════════════════════════════════════
+
+test('(review) with no flight at the gate, SAVE says so, and the panel keeps no field of the flight that was there', async () => {
+  const w = await world();
+  const A = board(w, { token: await w.token('yqm') });
+  const $ = (id) => A.d.document.getElementById(id);
+  A.ctx.data.dep = [depRow()];
+  A.ctx._gateCurrentFlight = A.ctx.data.dep[0];
+  A.ctx.toggleOverridePanel();
+  $('govGate').value = '7';
+  $('govMessage').value = 'carryOn';
+  assert.equal((await A.ctx.saveOverride()).status, 200);
+  // the flight is at gate 7 now: this gate 4 screen has no flight
+  A.ctx._gateCurrentFlight = null;
+  A.ctx.loadOverrideFields();
+  assert.match($('govFlightTag').textContent, /no flight at this gate/, 'the panel says there is no flight');
+  assert.doesNotMatch($('govFlightTag').textContent, /AC1987/, 'and no longer names the flight that left');
+  for (const id of ['govGate', 'govAircraft', 'govReg', 'govEquipCode', 'govStatus', 'govRevisedTime', 'govMessage']) {
+    assert.equal($(id).value, '', id + ': no value of the flight that left');
+    assert.equal($(id).classList.contains('has-override'), false, id);
+  }
+  // SAVE now says so, and sends nothing
+  $('govStatus').value = 'boarding';
+  assert.equal(await A.ctx.saveOverride(), null);
+  assert.match($('govStatusMsg').textContent, /No flight at this gate/);
+  assert.equal($('govStatusMsg').style.color, '#ef4444', 'as a refusal');
+  const kept = w.kept('airport:YQM').ops.fixes;
+  assert.deepEqual(Object.keys(kept), ['AC1987_2026-12-02']);
+  assert.equal(kept['AC1987_2026-12-02'].status, undefined, 'the status typed with no flight went nowhere');
+});
+
+test('(review) a correction changes only the fields it holds: what a lookup writes on the row stays through every 10-second read, and a corrected type comes back on the next paint', () => {
+  const B = board(null, {});
+  let at = 1;
+  // each read is a new answer of the worker (new objects, the same correction)
+  const read = (fixes) => { B.ctx._fidsOpsTake('YQM', { at: at++, fixes: JSON.parse(JSON.stringify(fixes)), tests: [] }); return B.ctx._fidsAirportOpsSync('poll'); };
+  const key = 'AC1987_2026-12-02';
+  const gateFix = { [key]: { flight: 'AC1987', day: '2026-12-02', sched: AST(2, 0, 20), gate: '7', savedAt: 1, expires: AST(2, 3, 20) } };
+  B.ctx.data.dep = [depRow({ _aircraft: 'Airbus A320', _aircraftCode: '320' })];
+  const row = B.ctx.data.dep[0];
+  assert.equal(read(gateFix), true);
+  assert.equal(row.gate, '7');
+  assert.deepEqual(Array.from(row._opsOrig.keys), ['gate'], 'a gate correction holds the gate alone');
+  // the airframe of the day, written on the row by a lookup
+  row._reg = 'C-FDQQ'; row._aircraft = 'Airbus A320-211';
+  assert.equal(read(gateFix), false, 'the same correction read again changes nothing the rows show');
+  assert.equal(row._reg, 'C-FDQQ', 'the registration a lookup wrote stays');
+  assert.equal(row._aircraft, 'Airbus A320-211', 'and so does the type it wrote');
+  assert.equal(row.gate, '7');
+  // the correction saved again as a type only: the gate goes back to the feed, the type is the one saved
+  const typeFix = { [key]: { flight: 'AC1987', day: '2026-12-02', sched: AST(2, 0, 20), aircraft: 'DH8D', savedAt: 2, expires: AST(2, 3, 20) } };
+  assert.equal(read(typeFix), true);
+  assert.equal(row.gate, '4', 'the gate of the feed again');
+  assert.equal(row._aircraft, 'type DH8D');
+  assert.equal(row._reg, 'C-FDQQ');
+  // a lookup writes over the corrected type; the next paint of the gate puts it back
+  row._aircraft = 'Airbus A320-211'; row._aircraftCode = '320';
+  B.ctx.applyOverrideToFlight(row);
+  assert.equal(row._aircraft, 'type DH8D', 'what staff saved is painted');
+  row._aircraft = 'Airbus A320-211';
+  read(typeFix);
+  assert.equal(row._aircraft, 'type DH8D', 'and the next 10-second read keeps it too');
+  // removed: the fields it held go back to what was there before it, nothing else moves
+  read({});
+  assert.equal(row._aircraft, 'Airbus A320-211');
+  assert.equal(row._aircraftCode, '320');
+  assert.equal(row._reg, 'C-FDQQ');
+  assert.equal(row.gate, '4');
+  assert.equal(row._opsOrig, undefined);
+  assert.equal(row._opsFix, undefined);
+});
+
+test('(review) a correction lands on the departure it was saved for, not on the same number earlier that day', () => {
+  const B = board(null, {});
+  assert.equal(vm.runInContext('FIDS_OPS_MATCH_MS', B.ctx), 3 * 3600000, 'three hours each side of its schedule');
+  const morning = depRow({ gate: '4', _sortTs: AST(2, 6, 30), time: '06:30' });
+  const evening = depRow({ gate: '5', _sortTs: AST(2, 17, 0), time: '17:00' });
+  B.ctx.data.dep = [morning, evening];
+  B.ctx._fidsOpsTake('YQM', { at: 1, tests: [], fixes: { 'AC1987_2026-12-02': { flight: 'AC1987', day: '2026-12-02', sched: AST(2, 17, 0), gate: '9', status: 'delayed', savedAt: 1, expires: AST(2, 20, 0) } } });
+  B.ctx._fidsAirportOpsSync('poll');
+  assert.equal(evening.gate, '9');
+  assert.equal(evening.status, 'delayed');
+  assert.equal(morning.gate, '4', 'the morning departure is left as its feed has it');
+  assert.equal(morning.status, 'ontime');
+  // the phone reads it the same way (phone-same-as-boards)
+  assert.match(APP, /if\(gap>=3\*3600000\)continue;/);
+  assert.doesNotMatch(APP, /gap>=12\*3600000/);
+});
+
+test('(review) a heritage board shows a carrier of the past: no correction and no test flight of the airport of today', () => {
+  const B = board(null, {});
+  B.ctx._heritageCode = () => 'ANV';
+  B.ctx._fidsOpsTake('YQM', { at: 1,
+    fixes: { 'AC1987_2026-12-02': { flight: 'AC1987', day: '2026-12-02', sched: AST(2, 0, 20), gate: '9', savedAt: 1, expires: AST(2, 3, 20) } },
+    tests: [{ id: 'abcdef123456', flight: 'AC1234', airline: 'AC', gate: '3', dest: 'YYZ', time: '23:55', sched: AST(1, 23, 55), until: NOW + 3600000 }] });
+  B.ctx.data.dep = [depRow()];
+  B.ctx._fidsAirportOpsSync('demo');
+  assert.equal(B.ctx.data.dep.length, 1, 'no test flight');
+  assert.equal(B.ctx.data.dep[0].gate, '4', 'no correction');
+  B.ctx.applyOverrideToFlight(B.ctx.data.dep[0]);
+  assert.equal(B.ctx.data.dep[0].gate, '4', 'not on the paint of the gate either');
+  // the same board of today takes both
+  B.ctx._heritageCode = () => '';
+  B.ctx._fidsAirportOpsSync('demo');
+  assert.equal(B.ctx.data.dep.length, 2);
+  assert.equal(B.ctx.data.dep.find((f) => !f._opsTest).gate, '9');
+});
+
+test('(review) a gate corrected by the 10-second read is a gate change at once on a live board: the old gate says where the flight went', async () => {
+  const w = await world();
+  const A = board(w, { token: await w.token('yqm') });
+  const liftGateHistory = (X) => X.run([line(CORE, /var _GATE_HISTORY_KEY = '[^']+';/, '_GATE_HISTORY_KEY'),
+    ...['_gateRowKey', '_gcGate', 'getGateHistory', 'setGateHistory', '_gateLegacyRecord', 'trackGateChanges', 'getInboundGateRedirect'].map((n) => lift(CORE, n, 'fids-core.js')),
+    'var LIVE_MODE = true;'].join('\n'));
+  const B = board(w, {});
+  const D = board(w, {});
+  liftGateHistory(B); liftGateHistory(D);
+  D.ctx._fidsBoardIsDemo = true;
+  for (const X of [B, D]) { X.ctx.data.dep = [depRow()]; X.ctx.trackGateChanges(X.ctx.data.dep); }
+  assert.equal(B.ctx.getInboundGateRedirect('4'), null, 'the feed has it at gate 4');
+  // a Manager moves it to gate 7 on another screen
+  A.ctx.data.dep = [depRow()];
+  A.ctx._gateCurrentFlight = A.ctx.data.dep[0];
+  A.d.document.getElementById('govGate').value = '7';
+  assert.equal((await A.ctx.saveOverride()).status, 200);
+  await B.ctx.refreshAirportConfig('YQM');
+  assert.deepEqual(JSON.parse(JSON.stringify(B.ctx.getInboundGateRedirect('4'))), { flight: 'AC1987', fromGate: '4', toGate: '7', changedAt: NOW },
+    'gate 4 says AC1987 is at gate 7 now, not at the next feed refresh');
+  await D.ctx.refreshAirportConfig('YQM');
+  assert.equal(D.ctx.data.dep[0].gate, '7', 'a demo board shows the correction');
+  assert.equal(D.ctx.getInboundGateRedirect('4'), null, 'but a demo list is no feed: no gate change is recorded');
+});
+
+test('(review) the panel sends no aircraft the board cannot name, and the form no airline or place it cannot name: they would print as typed', async () => {
+  const w = await world();
+  const A = board(w, { token: await w.token('yqm') });
+  const $ = (id) => A.d.document.getElementById(id);
+  const NAMES = { DH8D: 'De Havilland Dash 8-400', '7M8': 'Boeing 737 MAX 8' };
+  A.ctx.formatAircraft = (c) => NAMES[c] || c;   // as the board does: a code it does not know comes back as typed
+  A.ctx.data.dep = [depRow()];
+  A.ctx._gateCurrentFlight = A.ctx.data.dep[0];
+  for (const [field, v] of [['govAircraft', 'delayed'], ['govEquipCode', 'FULL']]) {
+    for (const id of ['govAircraft', 'govEquipCode']) $(id).value = '';
+    $(field).value = v;
+    assert.equal(await A.ctx.saveOverride(), null, v + ' is not sent');
+    assert.match($('govStatusMsg').textContent, new RegExp('does not know the aircraft ' + v.toUpperCase()));
+  }
+  assert.equal(w.kept('airport:YQM').ops, undefined, 'nothing reached the airport');
+  $('govEquipCode').value = '';
+  $('govAircraft').value = 'dh8d';
+  assert.equal((await A.ctx.saveOverride()).status, 200, 'a type the board names is saved');
+  assert.equal(A.ctx.data.dep[0]._aircraft, 'De Havilland Dash 8-400');
+  // the test flight form: an airline or a destination the board does not name
+  const toast = () => A.d.document.body.children.map((c) => c.textContent).join(' ');
+  const fill = (o) => { for (const [id, v] of Object.entries(Object.assign({ tfGate: '3', tfAirline: 'AC', tfFlight: 'AC1234', tfDestIata: 'YYZ', tfTime: '23:55', tfMinutes: '30' }, o))) $(id).value = v; };
+  fill({ tfAirline: 'ZZ' });
+  assert.equal(await A.ctx.submitTestFlight(), null);
+  assert.match(toast(), /does not know the airline ZZ/);
+  fill({ tfDestIata: 'QQQ' });
+  assert.equal(await A.ctx.submitTestFlight(), null);
+  assert.match(toast(), /does not know the destination QQQ/);
+  assert.equal(w.kept('airport:YQM').ops.tests.length, 0, 'no test flight was sent');
+  assert.equal((A.ctx._testFlights || []).length, 0, 'none shown in this tab either');
+  assert.equal(A.ctx.data.dep.filter((f) => f._opsTest).length, 0);
+  fill({});
+  assert.equal((await A.ctx.submitTestFlight()).status, 200, 'an airline and a place the board names');
 });
 
 // ═══ the phone ═════════════════════════════════════════════════════════════

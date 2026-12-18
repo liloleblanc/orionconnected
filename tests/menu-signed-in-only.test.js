@@ -388,7 +388,7 @@ function opsPage(local, answer) {
     }
   });
   p.ctx._gateCurrentFlight = { flight: 'AC123' };
-  p.run(['var FIDS_OPS_MATCH_MS = 12 * 3600000;', 'var _fidsOpsCache = Object.create(null);',
+  p.run([line(CORE, /var FIDS_OPS_MATCH_MS = [^;]+;/, 'FIDS_OPS_MATCH_MS'), 'var _fidsOpsCache = Object.create(null);',
     line(CORE, /var _FIDS_OPS_FIELDS = \[[^\]]*\];/, '_FIDS_OPS_FIELDS'), line(CORE, /var FIDS_OPS_MESSAGES = \[[^\]]*\];/, 'FIDS_OPS_MESSAGES'),
     ...OPS_FNS.filter((n) => defines(CORE, n)).map((n) => lift(CORE, n, 'fids-core.js'))].join('\n'));
   return { p, panel, modal, sent };

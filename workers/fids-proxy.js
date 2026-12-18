@@ -779,6 +779,12 @@ function extFromContentType(ct) {
 }
 __name(extFromContentType, "extFromContentType");
 
+// v24230 — a record that holds only the gate corrections and test flights
+// of an airport (ops, handleAirportOps), and no setting of its own.
+function opsOnlyRecord(cfg) {
+  return !!(cfg && typeof cfg === "object" && !Array.isArray(cfg) && Object.keys(cfg).every((f) => f === "ops"));
+}
+__name(opsOnlyRecord, "opsOnlyRecord");
 async function handleListAirports(env, origin) {
   const list = await env.FIDS_USERS.list({ prefix: "airport:" });
   const airports = [];
@@ -789,7 +795,7 @@ async function handleListAirports(env, origin) {
         const cfg = JSON.parse(data);
         // v24230 — a record that holds only the gate corrections and test
         // flights of an airport (ops, handleAirportOps) is no airport setting
-        if (cfg && typeof cfg === "object" && Object.keys(cfg).every((f) => f === "ops")) continue;
+        if (opsOnlyRecord(cfg)) continue;
         airports.push({
           code: k.name.replace("airport:", ""),
           displayName: cfg.displayName || "",
@@ -998,8 +1004,13 @@ const OPS_TEST_MIN_DEFAULT = 30;
 const OPS_TEST_MIN_MAX = 240;
 const OPS_FLIGHT_RE = /^(?:[A-Z]{2,3}|[A-Z][0-9]|[0-9][A-Z])[0-9]{1,5}[A-Z]?$/;
 const OPS_AIRLINE_RE = /^(?:[A-Z]{2,3}|[A-Z][0-9]|[0-9][A-Z])$/;
-const OPS_GATE_RE = /^[A-Z0-9](?:[A-Z0-9-]{0,4}[A-Z0-9])?$/;
-const OPS_REG_RE = /^(?=[A-Z0-9-]{2,10}$)[A-Z0-9]+(?:-[A-Z0-9]+)?$/;
+// v24230 (review) — a gate holds a digit (4, 15B, C-3) or is one letter (A),
+// and a registration is a nationality mark of one or two characters, a dash
+// and up to five more (C-FSNQ, 9H-AEO), or one run with a digit (N123AB,
+// JA801A): the boards print both as typed, so a word (CLOSED, CALL-AGENT)
+// never passes for one.
+const OPS_GATE_RE = /^(?:[A-Z]|(?=[A-Z0-9-]*[0-9])[A-Z0-9](?:[A-Z0-9-]{0,4}[A-Z0-9])?)$/;
+const OPS_REG_RE = /^(?:[A-Z0-9]{1,2}-[A-Z0-9]{1,5}|(?=[A-Z0-9]*[0-9])[A-Z0-9]{2,7})$/;
 const OPS_TYPE_RE = /^(?=[A-Z0-9-]{2,8}$)[A-Z0-9]+(?:-[A-Z0-9]+)?$/;
 const OPS_EQUIP_RE = /^[A-Z0-9]{2,4}$/;
 const OPS_PLACE_RE = /^[A-Z]{3,4}$/;
@@ -1071,7 +1082,10 @@ async function opsChange(env, code, change) {
   if (out && out.refused) return out;
   ops.at = Math.max(now, (+ops.at || 0) + 1);
   cfg.ops = ops;
-  await env.FIDS_USERS.put(`airport:${code}`, JSON.stringify(cfg));
+  // v24230 (review) — the store takes about one write a second to a key; a
+  // write it refuses is said, never lost without a word
+  try { await env.FIDS_USERS.put(`airport:${code}`, JSON.stringify(cfg)); }
+  catch (e) { return { refused: { error: "Not saved: the store is busy, try again in a moment" }, status: 503 }; }
   return { ops, out };
 }
 __name(opsChange, "opsChange");
@@ -1102,7 +1116,7 @@ function opsFixFrom(body, tz, now) {
   const day = feedLocalDay(tz, sched);
   const fix = { flight, day, sched };
   const gate = opsCode(body.gate);
-  if (gate === null || (gate && !OPS_GATE_RE.test(gate))) return opsBad("A gate is a short code of letters and digits, like 4, 15B or C-3");
+  if (gate === null || (gate && !OPS_GATE_RE.test(gate))) return opsBad("A gate is a short code with a digit, like 4, 15B or C-3, or one letter");
   if (gate) fix.gate = gate;
   const aircraft = opsCode(body.aircraft);
   if (aircraft === null || (aircraft && !OPS_TYPE_RE.test(aircraft))) return opsBad("An aircraft type is a short code, like B38M, DH8D or A321");
@@ -1140,7 +1154,7 @@ function opsTestFrom(body, tz, now) {
   const airline = opsCode(body.airline);
   if (!airline || !OPS_AIRLINE_RE.test(airline)) return opsBad("The airline is its two-letter or three-letter code, like AC or JZA");
   const gate = opsCode(body.gate);
-  if (!gate || !OPS_GATE_RE.test(gate)) return opsBad("A gate is a short code of letters and digits, like 4, 15B or C-3");
+  if (!gate || !OPS_GATE_RE.test(gate)) return opsBad("A gate is a short code with a digit, like 4, 15B or C-3, or one letter");
   const dest = opsCode(body.dest);
   if (!dest || !OPS_PLACE_RE.test(dest)) return opsBad("The destination is its three-letter airport code, like YYZ");
   const status = body.status === undefined || body.status === null || body.status === "" ? "ontime" : body.status;
@@ -1336,6 +1350,8 @@ async function handleGetBulkFont(env, payload, origin) {
   const airports = {};
   const rows = await _bfEach(names, (name) => _bfReadAirport(env, name.slice("airport:".length)));
   for (const r of rows) {
+    // v24230 (review) — nor is it an airport of the font list
+    if (!r.error && opsOnlyRecord(r.cfg)) continue;
     airports[r.code] = r.error
       ? { error: r.error }
       : { font: _bfFont(r.cfg.font), updatedAt: r.cfg.updatedAt || null };

@@ -894,7 +894,8 @@ function fidsBagRowSize(iata) {
 // past the latest time known for its flight, the schedule, a revised time, or
 // now when that is later. An override saved late in the evening for a flight
 // around midnight stays with its flight past midnight. The same flight number
-// the next day is told apart by its own schedule (_gateOverrideFits).
+// the next day is told apart by its own schedule (since v24230 the gate
+// corrections of the airport do this in fidsOpsFixFor).
 var FIDS_FLIGHT_KEEP_MS = 12 * 3600000;
 function fidsFlightExpiry(flightTs, nowTs) {
   var now = (typeof nowTs === 'number') ? nowTs : Date.now();
@@ -1481,14 +1482,20 @@ try {
 // nowhere, and its typed message is never shown again.
 //
 // A correction applies to the departure it was saved for: the same flight
-// number, scheduled within FIDS_OPS_MATCH_MS of the schedule it was saved
-// with (the same number the next day is another departure), and only while
-// that departure is on the list of the board; it ends by itself when the
-// flight leaves the board (the worker ends it DEPART_TRAIL_HRS past its time).
-// It is written onto the row itself (fidsOpsApplyFix), with what the feed
-// said kept beside it (_opsOrig) and put back first on every pass, so the
+// number, scheduled within FIDS_OPS_MATCH_MS (3 hours) of the schedule it
+// was saved with (the same number the next day, or that evening, is another
+// departure), and only while that departure is on the list of the board; it
+// ends by itself when the flight leaves the board (the worker ends it
+// DEPART_TRAIL_HRS past its time). Only departure rows are corrected.
+// It is written onto the row itself (fidsOpsApplyFix): only the fields the
+// correction holds, with what the feed said of those kept beside it
+// (_opsOrig) and put back when the correction ends or changes, so the
 // departures board, every gate screen and the walk of the gates read one row:
 // a corrected gate MOVES the flight, the old gate screen no longer has it.
+// What other code writes on the row meanwhile (the airframe of the day from
+// a lookup) is never wiped by the next 10-second read.
+// A heritage board (a carrier of the past) takes no correction and no test
+// flight of the airport of today.
 // A message is the id of one of FIDS_OPS_MESSAGES, printed from the store in
 // the languages of the board (_fidsOpsMsgHtml), never typed text.
 //
@@ -1496,7 +1503,7 @@ try {
 // and NEVER on a screen that streams (fidsIsStreamScreen): the YouTube
 // streams run rotate.html, which puts each board in a frame and hands it its
 // own stream= parameter; tour.html frames its boards too.
-var FIDS_OPS_MATCH_MS = 12 * 3600000;
+var FIDS_OPS_MATCH_MS = 3 * 3600000;
 // The ready-made gate messages, by the id the worker keeps (OPS_MESSAGES in
 // workers/fids-proxy.js); their words, all nine languages, are the store
 // keys of _fidsOpsMsgPair. The list of the Override panel names them for
@@ -1553,15 +1560,21 @@ function fidsOpsFixFor(row, ops, nowMs) {
   }
   return best;
 }
-// The fields of a row a correction may change: what the feed said is kept
-// in _opsOrig before the first change, and put back by _fidsOpsRestore.
+// The fields of a row a correction may change. A correction changes only
+// the ones it holds: what the feed said of those is kept in _opsOrig before
+// the first change ({ keys, had }), and put back by _fidsOpsRestore when the
+// correction ends or another one takes its place. Every other field of the
+// row is left alone, so what a lookup wrote on it meanwhile (the airframe of
+// the day, its full type name) stays.
 var _FIDS_OPS_FIELDS = ['gate', '_aircraft', '_reg', '_aircraftCode', 'status', '_stInferred', '_stExplicit', 'upd', '_revTs'];
 function _fidsOpsRestore(row) {
   var o = row && row._opsOrig;
   if (!o) return;
-  for (var i = 0; i < _FIDS_OPS_FIELDS.length; i++) {
-    var f = _FIDS_OPS_FIELDS[i];
-    if (Object.prototype.hasOwnProperty.call(o, f)) row[f] = o[f]; else delete row[f];
+  var keys = Array.isArray(o.keys) ? o.keys : [];
+  var had = (o.had && typeof o.had === 'object') ? o.had : {};
+  for (var i = 0; i < keys.length; i++) {
+    var f = keys[i];
+    if (Object.prototype.hasOwnProperty.call(had, f)) row[f] = had[f]; else delete row[f];
   }
   delete row._opsOrig; delete row._opsFix; delete row._hasOverride;
 }
@@ -1571,15 +1584,29 @@ function _fidsOpsRestore(row) {
 // of the airport (revTs), never one read on this computer. The type and the
 // equipment follow each other when only one was corrected, so the name on
 // the screen and the art agree.
+// The same correction written again (the next 10-second read, or a gate
+// painting its flight) rewrites its own fields and keeps what the feed said
+// of them; another correction (or this one saved again) first puts back
+// what the one before it changed.
 function fidsOpsApplyFix(row, fx) {
   if (!row || !fx) return;
+  var was = row._opsFix;
+  var same = !!(was && was.flight === fx.flight && was.day === fx.day &&
+    (+was.sched || 0) === (+fx.sched || 0) && (+was.savedAt || 0) === (+fx.savedAt || 0));
+  if (was && !same) _fidsOpsRestore(row);
+  var hasTime = !!(fx.revised && typeof fx.revTs === 'number' && isFinite(fx.revTs));
   if (!row._opsOrig) {
-    var o = {};
+    var craft = !!(fx.aircraft || fx.equip);
+    var owns = { gate: !!fx.gate, _aircraft: craft, _aircraftCode: craft, _reg: !!fx.reg,
+      status: !!fx.status, _stInferred: !!fx.status, _stExplicit: !!fx.status, upd: hasTime, _revTs: hasTime };
+    var keys = [], had = {};
     for (var i = 0; i < _FIDS_OPS_FIELDS.length; i++) {
       var f = _FIDS_OPS_FIELDS[i];
-      if (Object.prototype.hasOwnProperty.call(row, f)) o[f] = row[f];
+      if (!owns[f]) continue;
+      keys.push(f);
+      if (Object.prototype.hasOwnProperty.call(row, f)) had[f] = row[f];
     }
-    row._opsOrig = o;
+    row._opsOrig = { keys: keys, had: had };
   }
   var named = function (c) { try { return (typeof formatAircraft === 'function' && formatAircraft(c)) || c; } catch (e) { return c; } };
   if (fx.gate) row.gate = fx.gate;
@@ -1594,7 +1621,7 @@ function fidsOpsApplyFix(row, fx) {
     row._aircraftCode = iata || fx.aircraft;
   }
   if (fx.status) { row.status = fx.status; row._stInferred = false; row._stExplicit = true; }
-  if (fx.revised && typeof fx.revTs === 'number' && isFinite(fx.revTs)) { row.upd = fx.revised; row._revTs = fx.revTs; }
+  if (hasTime) { row.upd = fx.revised; row._revTs = fx.revTs; }
   row._opsFix = fx;
   row._hasOverride = true;
 }
@@ -1671,23 +1698,26 @@ function _fidsOpsSig(rows) {
   return s.join('|');
 }
 // The corrections and test flights of the airport of this page, on the
-// departures it holds now (data.dep): every row back to what its feed said,
-// then the corrections that apply; every test-flight row out, then those
-// this screen shows. Returns true when what the rows show changed.
+// departures it holds now (data.dep): the correction that applies to each
+// row written on it (a row whose correction ended or was removed gets back
+// what its feed said); every test-flight row out, then those this screen
+// shows. A heritage board takes none of them (the test flights of this tab
+// excepted). Returns true when what the rows show changed.
 function _fidsAirportOpsSync(why) {
   try {
     if (typeof data === 'undefined' || !data || !Array.isArray(data.dep)) return false;
     var iata = (typeof _pageAirport === 'function') ? _pageAirport() : '';
-    var ops = _fidsOpsOf(iata);
+    var heritage = '';
+    try { heritage = (typeof _heritageCode === 'function' && _heritageCode()) || ''; } catch (eH) { heritage = ''; }
+    var ops = heritage ? null : _fidsOpsOf(iata);
     var now = Date.now();
     var before = _fidsOpsSig(data.dep);
     var kept = [];
     for (var i = 0; i < data.dep.length; i++) {
       var r = data.dep[i];
       if (!r || r._opsTest) continue;
-      _fidsOpsRestore(r);
       var fx = fidsOpsFixFor(r, ops, now);
-      if (fx) fidsOpsApplyFix(r, fx);
+      if (fx) fidsOpsApplyFix(r, fx); else _fidsOpsRestore(r);
       kept.push(r);
     }
     var tests = fidsOpsTestsShown(ops, now, fidsIsStreamScreen());
@@ -1702,7 +1732,14 @@ function _fidsAirportOpsSync(why) {
 }
 // Paint again once what the rows show changed: the board, and the gate
 // screen from scratch (its key does not read every corrected field).
+// On a live board a gate the airport corrected is a gate change at once
+// (trackGateChanges): the old gate says where its flight went now, not at
+// the next feed refresh up to 5 minutes later. A demo list is no feed.
 function _fidsOpsRepaint() {
+  try {
+    if (typeof LIVE_MODE !== 'undefined' && LIVE_MODE && !window._fidsBoardIsDemo && typeof trackGateChanges === 'function' &&
+        typeof data !== 'undefined' && data && Array.isArray(data.dep)) trackGateChanges(data.dep);
+  } catch (e) {}
   try { window._lastGateKey = ''; } catch (e) {}
   try { if (typeof dedicatedRenderKey !== 'undefined') dedicatedRenderKey = ''; } catch (e) {}
   try { if (typeof render === 'function') render(); } catch (e) {}
@@ -1914,13 +1951,15 @@ function scheduleAircraftPendingRetry(flightNumber, airportIata) {
 }
 
 // v24230 — the rows already carry the correction of their airport
-// (_fidsAirportOpsSync); this writes it onto a row that came another way.
+// (_fidsAirportOpsSync); this writes it again, on every paint of the gate,
+// onto its flight: a lookup that wrote over a corrected field since (a type
+// from the airframe of the day) does not undo what staff saved. Only the
+// fields the correction holds are written (fidsOpsApplyFix).
 function applyOverrideToFlight(flight) {
   if (!flight || !flight.flight) return;
+  try { if (typeof _heritageCode === 'function' && _heritageCode()) return; } catch (eH) {}
   var fx = fidsOpsFixFor(flight, _fidsOpsOf(_pageAirport()), Date.now());
-  if (!fx || flight._opsFix === fx) return;
-  _fidsOpsRestore(flight);
-  fidsOpsApplyFix(flight, fx);
+  if (fx) fidsOpsApplyFix(flight, fx);
 }
 // v24230 — WHO MAY OPEN THE PANEL AND THE FORM: an Admin, or a Manager of
 // the airport of this board (fidsCanChangeAirport, as the worker decides).
@@ -1939,10 +1978,18 @@ function toggleOverridePanel() {
 }
 function loadOverrideFields() {
   var cf = window._gateCurrentFlight;
+  // (the title of the panel names the flight of this gate, or says there is
+  // none: showAllOverrides paints it with the lists)
   try { showAllOverrides(true); } catch (e) {}
-  if (!cf) return;
   var tag = document.getElementById('govFlightTag');
-  tag.textContent = ' — ' + cf.flight;
+  if (!cf || !cf.flight) {
+    // v24230 (review) — no flight at this gate (a correction may just have
+    // moved it to another one): the panel keeps no field of the flight that
+    // was here.
+    document.querySelectorAll('#overridePanel .gov-input').forEach(function (inp) { inp.value = ''; inp.classList.remove('has-override'); });
+    return;
+  }
+  if (tag) tag.textContent = ' — ' + cf.flight;
   var ov = getOverrideForFlight(cf.flight, cf) || {};
   document.getElementById('govGate').value = ov.gate || '';
   document.getElementById('govAircraft').value = ov.aircraft || '';
@@ -2007,7 +2054,12 @@ function _fidsOpsHm(ts, tzIn) {
 function saveOverride() {
   if (!_fidsOpsMay()) return Promise.resolve(null);
   var cf = window._gateCurrentFlight;
-  if (!cf || !cf.flight) return Promise.resolve(null);
+  if (!cf || !cf.flight) {
+    // v24230 (review) — SAVE with no flight at the gate did nothing and said nothing
+    _fidsOpsNote('govStatusMsg', 'No flight at this gate: nothing to correct', true);
+    try { loadOverrideFields(); } catch (e) {}
+    return Promise.resolve(null);
+  }
   var iata = _pageAirport();
   var val = function (id) { var e = document.getElementById(id); return e ? String(e.value || '').trim() : ''; };
   var body = {
@@ -2017,6 +2069,21 @@ function saveOverride() {
     gate: val('govGate').toUpperCase(), aircraft: val('govAircraft').toUpperCase(), reg: val('govReg').toUpperCase(),
     equip: val('govEquipCode').toUpperCase(), status: val('govStatus'), revised: val('govRevisedTime'), msg: val('govMessage')
   };
+  // v24230 (review) — a type or an equipment code the board cannot name
+  // would print on every screen as typed (a word, or a bare code): only one
+  // the board names is sent. The worker checks the shape of every field.
+  var unnamed = function (c) {
+    if (!c) return false;
+    try {
+      var n = (typeof formatAircraft === 'function') ? String(formatAircraft(c) || '') : '';
+      return !n || n.toUpperCase().replace(/[^A-Z0-9]/g, '') === c.replace(/[^A-Z0-9]/g, '');
+    } catch (e) { return true; }
+  };
+  var odd = unnamed(body.aircraft) ? body.aircraft : (unnamed(body.equip) ? body.equip : '');
+  if (odd) {
+    _fidsOpsNote('govStatusMsg', 'Not saved: the board does not know the aircraft ' + odd + ' (use a code like B38M, DH8D or 7M8)', true);
+    return Promise.resolve(null);
+  }
   var why = function (r) { return r.error || (r.offline ? 'no answer from the server' : (r.status === 401 ? 'sign in again' : 'error ' + r.status)); };
   _fidsOpsNote('govStatusMsg', 'Saving…');
   return _fidsOpsSend('/fixes', { method: 'PUT', body: body }).then(function (r) {
@@ -2070,6 +2137,13 @@ function showAllOverrides(quiet) {
       return o ? o.textContent : id;
     } catch (e) { return id; }
   };
+  // v24230 (review) — the title of the panel: the flight of this gate, or
+  // that there is none (a correction may just have moved it to another gate)
+  var tagEl = document.getElementById('govFlightTag');
+  if (tagEl) {
+    var cfT = window._gateCurrentFlight;
+    tagEl.textContent = (cfT && cfT.flight) ? ' — ' + cfT.flight : ' — no flight at this gate';
+  }
   var gl = document.getElementById('govList');
   if (gl) {
     gl.textContent = '';
@@ -7363,6 +7437,19 @@ function submitTestFlight() {
   var mins = parseInt(val('tfMinutes') || '30', 10);
   if (!(mins >= 1 && mins <= 240)) mins = 30;
   if (!t.gate || !t.flight || !t.dest || !t.airline) { alert('Please fill in Gate, Airline, Flight # and Destination code'); return Promise.resolve(null); }
+  // v24230 (review) — basic info is never missing on a board: an airline or
+  // a place the board cannot name would print as a bare code on every screen
+  // of the airport, so only ones it names are sent (the form stays open).
+  var alShown = t.airline;
+  try { if (alShown.length === 3 && typeof CALLSIGN_TO_IATA !== 'undefined' && CALLSIGN_TO_IATA[alShown]) alShown = CALLSIGN_TO_IATA[alShown]; } catch (e) {}
+  var alNamed = false, placeNamed = false;
+  try { alNamed = typeof AIRLINE_NAME !== 'undefined' && !!AIRLINE_NAME[alShown]; } catch (e) { alNamed = false; }
+  // (the place as the row names it: the city table of the board, _fidsOpsTestRow)
+  try { placeNamed = typeof CITY !== 'undefined' && !!CITY[t.dest]; } catch (e) { placeNamed = false; }
+  if (!alNamed || !placeNamed) {
+    _fidsOpsToast('Test flight not added: the board does not know ' + (!alNamed ? 'the airline ' + t.airline : 'the destination ' + t.dest) + ' and would show a bare code', true);
+    return Promise.resolve(null);
+  }
   var iata = _pageAirport();
   var tz = _fidsOpsAirportTz();
   var now = Date.now();
