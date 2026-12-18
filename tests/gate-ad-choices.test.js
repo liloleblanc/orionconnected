@@ -337,9 +337,9 @@ test('a video played once ends its turn at its end, from the slide that is up on
 
 test('a YouTube frame played once is heard at its end; a playlist only at its last video', () => {
   let ended = [];
-  const frame = (end) => ({ contentWindow: { id: end }, getAttribute: () => end });
+  const frame = (end) => ({ contentWindow: { id: end }, getAttribute: (a) => (a === 'data-gad-end' ? end : null) });
   const one = frame('1'), list = frame('list');
-  const ctx = { JSON, document: { querySelectorAll: () => [one, list] }, _gateAdEnded: (f) => { ended.push(f.getAttribute()); return true; } };
+  const ctx = { JSON, document: { querySelectorAll: () => [one, list] }, _gateAdEnded: (f) => { ended.push(f.getAttribute('data-gad-end')); return true; } };
   vm.createContext(ctx);
   vm.runInContext(fnSource('_gateAdYouTubeMessage'), ctx);
   const say = (from, data, origin = 'https://www.youtube.com') => ctx._gateAdYouTubeMessage({ origin, source: from.contentWindow, data: JSON.stringify(data) });
