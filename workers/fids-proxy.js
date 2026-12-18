@@ -910,7 +910,7 @@ function uploadKindOf(b, whole) {
   const first = firstElementOf(low, !whole && b.length < UPLOAD_PROLOG_BYTES);
   if (first === null) return { more: true };
   if (first === "svg") return { kind: "svg" };
-  if (/<!doctype\s+html|<(html|head|body|script|iframe)[\s>]/.test(low)) return { found: "a web page" };
+  if (/<!doctype\s+html|<(html|head|body|script|iframe)[\s>]/i.test(low)) return { found: "a web page" };
   return { found: "" };
 }
 __name(uploadKindOf, "uploadKindOf");
@@ -960,11 +960,11 @@ __name(svgSaysUtf8, "svgSaysUtf8");
 /** What an SVG holds that would run, or fetch something, when it is opened,
  *  in words; "" for a plain drawing. `low`: its text in lower case. */
 function svgTrouble(low) {
-  if (/<!entity/.test(low)) return "an entity declaration (<!ENTITY>)";
-  if (/<([\w.-]+:)?script[\s>\/]/.test(low)) return "a script";
-  if (/<([\w.-]+:)?foreignobject[\s>\/]/.test(low)) return "a foreignObject (Illustrator editing data or a piece of a web page)";
-  if (/<([\w.-]+:)?(iframe|embed|object|frame|frameset|applet|handler|listener|link|meta|base)[\s>\/]/.test(low)) return "an embedded page or object";
-  if (/<\?xml-stylesheet/.test(low)) return "a link to another file";
+  if (/<!entity/i.test(low)) return "an entity declaration (<!ENTITY>)";
+  if (/<([\w.-]+:)?script[\s>\/]/i.test(low)) return "a script";
+  if (/<([\w.-]+:)?foreignobject[\s>\/]/i.test(low)) return "a foreignObject (Illustrator editing data or a piece of a web page)";
+  if (/<([\w.-]+:)?(iframe|embed|object|frame|frameset|applet|handler|listener|link|meta|base)[\s>\/]/i.test(low)) return "an embedded page or object";
+  if (/<\?xml-stylesheet/i.test(low)) return "a link to another file";
   const plain = readAsMeant(low);
   if (/(java|vb)script:/.test(plain)) return "a script";
   // an element of a web page (XHTML) in the drawing fetches files of its
