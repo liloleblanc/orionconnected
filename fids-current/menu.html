@@ -1,6 +1,5 @@
-<!-- ═══ MENU TRIGGER ═══ -->
-<button id="menuTrigger" class="menu-trigger show" data-operator onclick="openOverlayMenu()" title="Settings (ESC)">⚙</button>
-
+<!-- v24236 — the gear that opened this console (#menuTrigger) is gone: no
+     screen ever showed it. The menu bar opens what is here. -->
 <!-- ═══ FIDS CONSOLE — Settings Panel v218.99 ═══ -->
 <div id="overlayMenu" class="settings-sidebar">
 
@@ -8,7 +7,6 @@
   <div class="sm-header" data-operator>
     <div class="sm-header-left">
       <div class="sm-header-title">FIDS Console</div>
-      <div id="menuBadge" class="sm-header-badge demo">DEMO</div>
     </div>
     <div class="sm-header-right">
       <!-- v24226 — the settings page, in a new tab (menu.css draws none of the
@@ -20,11 +18,9 @@
   </div>
 
   <!-- Status strip -->
+  <!-- v24236 — the LIVE / DEMO word and its dot are gone: the boards are
+       always live, and the word said nothing a person could act on. -->
   <div class="sm-status" data-operator>
-    <div>
-      <span class="sm-status-dot" id="menuDot" style="background:#fbbf24;"></span>
-      <span id="menuModeLabel" class="sm-status-val">DEMO</span>
-    </div>
     <div>AP: <span id="menuApLabel" class="sm-status-val">YQM</span></div>
     <div><span id="menuDisplayLabel" class="sm-status-val">FIDS</span></div>
   </div>
@@ -33,14 +29,13 @@
   <div class="sm-body">
 
     <!-- Nav rail -->
+    <!-- v24236 — the Display and Search tabs are gone (never shown: their
+         parts are the Board and Search menus of the bar), and so is the
+         Operations tab, which opened no page (Operations is a menu of the
+         bar). Customize is the tab the console opens on. -->
     <div class="sm-tabs" data-operator>
       <div class="sm-section-label">DISPLAY</div>
-      <button class="sm-tab active" data-tab="display" onclick="smSwitchTab('display')">Display</button>
-      <button class="sm-tab" data-tab="search" onclick="smSwitchTab('search')">Search</button>
-      <button class="sm-tab" data-tab="customize" onclick="smSwitchTab('customize')">Customize</button>
-
-      <div class="sm-section-label">OPERATIONS</div>
-      <button class="sm-tab" data-tab="settings" onclick="smSwitchTab('settings')">Operations</button>
+      <button class="sm-tab active" data-tab="customize" onclick="smSwitchTab('customize')">Customize</button>
 
       <div class="sm-section-label sm-section-label-admin" id="smSectionAdmin" style="display:none;">ADMIN</div>
       <button class="sm-tab sm-tab-admin" data-tab="airport" id="smTabAirport" onclick="smSwitchTab('airport')" style="display:none;">Airport</button>
@@ -54,7 +49,7 @@
          Board dropdown), and all of Find a Flight (the Search dropdown).
          menu.css draws nothing else of these two sections for a visitor;
          menubar.js makes a section marked so a visitor dropdown. -->
-    <div id="smTab_display" class="sm-tab-content active mbar-visitor">
+    <div id="smTab_display" class="sm-tab-content mbar-visitor">
 
       <div class="sm-label" data-operator>Airport</div>
       <div data-operator style="position:relative;margin-bottom:8px;">
@@ -170,7 +165,7 @@
 
     </div>
 
-    <div id="smTab_customize" class="sm-tab-content" data-operator>
+    <div id="smTab_customize" class="sm-tab-content active" data-operator>
 
       <!-- v24200 — the Access Level lock (what a screen showed when nobody was
            signed in) is gone: signed out, the menu shows nothing at all, and
@@ -274,31 +269,14 @@
           <option value="cabinet-extrabold">Cabinet Grotesk — Extrabold</option>
           <option value="cabinet-black">Cabinet Grotesk — Black</option>
         </optgroup>
-        <optgroup label="Custom fonts" id="cuFontCustomGroup">
-          <!-- populated by JS from FIDS_CUSTOM_FONTS -->
-        </optgroup>
       </select>
-
-      <!-- v218.99.13 — custom font upload -->
-      <div style="display:flex;gap:6px;margin-bottom:14px;align-items:center;">
-        <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="cuOpenFontUpload()" style="flex:1;">+ Upload custom font…</button>
-        <button class="sm-btn sm-btn-secondary sm-btn-sm" id="cuFontDeleteBtn" onclick="cuDeleteCurrentFont()" style="display:none;" title="Delete the currently selected custom font">Delete</button>
-      </div>
+      <!-- v24236 — only the approved fonts: the uploaded fonts (their group,
+           + Upload custom font, the upload form and Delete) are gone. An
+           uploaded font lived in one browser and could be any font at all. -->
       <!-- v23985 — the same font, many airports at once (Airport tab). Shown
            only while the Airport tab is (menu.js, _bfSyncLink). -->
       <div id="cuBulkFontLink" style="display:none;margin:-6px 0 14px;font-size:12px;">
         <a href="#" onclick="bfOpenFromCustomize(event);return false;" style="color:#f0b429;text-decoration:none;">Apply a font to many airports… · Une police pour plusieurs aéroports…</a>
-      </div>
-      <div id="cuFontUploadPanel" style="display:none;background:var(--console-surface);border:1px solid var(--console-border);padding:12px;border-radius:8px;margin-bottom:14px;">
-        <div class="sm-label">Font file</div>
-        <input type="file" id="cuFontFile" accept=".woff,.woff2,.ttf,.otf" style="margin-bottom:10px;font-size:12px;color:var(--console-text-2);">
-        <div class="sm-label">Display name</div>
-        <input type="text" class="sm-input" id="cuFontName" placeholder="e.g. Frutiger LT, Boeing 737" style="margin-bottom:10px;">
-        <div style="display:flex;gap:6px;">
-          <button class="sm-btn sm-btn-primary sm-btn-sm" onclick="cuSubmitFontUpload()" style="flex:1;">Add font</button>
-          <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="cuOpenFontUpload(false)">Cancel</button>
-        </div>
-        <div id="cuFontUploadFlash" style="font-size:11px;margin-top:8px;min-height:14px;"></div>
       </div>
 
       <!-- v24226 — Display Mode (Auto / Light / Dark) taken out: it never
@@ -318,11 +296,10 @@
              a gate or baggage screen 641 to 700 px wide. A saved accent is kept
              as it is and saved again unchanged (menu.js _cuEditorAccent), so
              those chevrons draw as before. -->
-        <div class="sm-color-row">
-          <label>Header BG</label>
-          <input type="color" class="sm-color-input" id="cuColHdr" value="#27272a" oninput="cuColorChanged('cuColHdr','cuColHdrHex')">
-          <input class="sm-color-hex" id="cuColHdrHex" value="#27272a" oninput="cuColorChanged('cuColHdrHex','cuColHdr')">
-        </div>
+        <!-- v24236 — the Header BG swatch taken out too: the header band takes
+             the colours of the airport logo, so it never showed (checked with
+             bright green). A saved header colour is kept and saved again
+             unchanged (menu.js _cuEditorHdr). -->
         <div class="sm-color-row">
           <label>Header Text</label>
           <input type="color" class="sm-color-input" id="cuColHdrText" value="#ffffff" oninput="cuColorChanged('cuColHdrText','cuColHdrTextHex')">
@@ -356,10 +333,11 @@
 
       <!-- ─── 3. LAYOUT ─── -->
       <!-- v24226 — Center taken out: it always drew as Left. An airport that
-           saved it still draws as Left, and Left is shown lit for it. -->
+           saved it still draws as Left, and Left is shown lit for it.
+           v24236 — Default taken out: it was never sent, so it undid nothing.
+           Nothing saved draws as Left, and Left is lit for it. -->
       <div class="sm-label" data-sec="look-adv">Logo Position</div>
       <div class="sm-pills" style="margin-bottom:14px;">
-        <button class="sm-pill" id="cuPosDefault" onclick="cuSetPosition('')">Default</button>
         <button class="sm-pill" id="cuPosLeft"    onclick="cuSetPosition('left')">Left</button>
         <button class="sm-pill" id="cuPosRight"   onclick="cuSetPosition('right')">Right</button>
       </div>
@@ -433,36 +411,14 @@
         <button class="sm-btn sm-btn-sm" onclick="luSaveAirport()">Save</button>
         <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="luClearAirport()">Clear</button>
       </div>
-      <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;color:var(--console-text-3,#9ca3af);text-transform:uppercase;margin-bottom:4px;">Airline logo override</div>
-      <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap;align-items:center;">
-        <input type="text" id="luAlCode" placeholder="AC" maxlength="3" title="Airline code"
-          style="width:56px;background:var(--console-surface,#1f2430);color:var(--console-text,#e5e7eb);
-                 border:1px solid var(--console-border,#374151);border-radius:6px;padding:7px 8px;
-                 font-size:12px;text-transform:uppercase;">
-        <input type="text" id="luAlUrl" placeholder="https://…/air-canada.svg"
-          style="flex:1;min-width:150px;background:var(--console-surface,#1f2430);color:var(--console-text,#e5e7eb);
-                 border:1px solid var(--console-border,#374151);border-radius:6px;padding:7px 9px;font-size:12px;">
-        <button class="sm-btn sm-btn-sm" onclick="luAddAirline()">Add</button>
-      </div>
-      <div id="luFlash" style="font-size:11px;min-height:14px;margin-bottom:6px;"></div>
-      <div id="luList" style="margin-bottom:14px;"></div>
+      <div id="luFlash" style="font-size:11px;min-height:14px;margin-bottom:14px;"></div>
+      <!-- v24236 — the airline logo override of this browser is gone (it
+           changed the gate banner and watermark of one screen only). The
+           airline logos are the installed art; the Airport tab keeps the
+           override for the whole airport. -->
 
-      <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;color:var(--console-text-3,#9ca3af);text-transform:uppercase;margin-bottom:4px;">Media source (where logos &amp; wordmarks load from)</div>
-      <div style="font-size:11px;color:var(--console-text-muted,#9ca3af);margin-bottom:6px;">
-        If your logos/wordmarks live on a separate host, put its address here.
-        Fixes missing wordmarks. Leave empty to use this site.
-      </div>
-      <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap;align-items:center;">
-        <input type="text" id="mbBase" placeholder="https://media.orionconnected.com"
-          style="flex:1;min-width:170px;background:var(--console-surface,#1f2430);color:var(--console-text,#e5e7eb);
-                 border:1px solid var(--console-border,#374151);border-radius:6px;padding:7px 9px;font-size:12px;">
-        <label style="display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;" title="Tick if every file is in one /logos/ folder (no subfolders)">
-          <input type="checkbox" id="mbFlat" style="width:15px;height:15px;cursor:pointer;">Flat
-        </label>
-        <button class="sm-btn sm-btn-sm" onclick="mbSave()">Save</button>
-        <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="mbClear()">Use this site</button>
-      </div>
-      <div id="mbPreview" style="font-size:11px;color:var(--console-text-muted,#9ca3af);margin-bottom:14px;word-break:break-all;"></div>
+      <!-- v24236 — Media source (another address for the logos, Flat, Save)
+           is gone with js/media-base.js: every logo loads from this site. -->
 
       <!-- ─── 3d. MIDDLE-SCREEN MEDIA (videos / images) ─── -->
       <div class="sm-label" data-sec="admin">Middle-Screen Media
@@ -543,9 +499,12 @@
 
       <!-- (Legacy "Manage Video Collections" widget removed in v113 — videos are now managed in the Media tab Library/Assignments) -->
 
-      <!-- ─── 7. RESET ─── -->
+      <!-- ─── 7. CLEAR THIS SCREEN ─── v24236: named for what it does. It
+           clears what this browser keeps for itself (its own copy of the
+           look, its day and night schedule, its baggage row size) and changes
+           nothing for the airport. -->
       <div data-sec="admin" style="border-top:1px solid #374151;padding-top:14px;">
-        <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="cuResetAll()">Reset all to airport default</button>
+        <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="cuResetAll()" title="This screen only: the airport keeps its settings">Clear what this screen keeps for itself</button>
       </div>
 
     </div>

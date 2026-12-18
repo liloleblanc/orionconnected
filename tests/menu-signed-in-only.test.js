@@ -275,7 +275,8 @@ test('menu.css draws no part of the menu on a page that is not signed in, but th
   const at = MENU_CSS.indexOf('html:not(.fids-signed-in) body .ap-panel');
   assert.ok(at >= 0, 'the gate rule exists');
   const rule = MENU_CSS.slice(at, MENU_CSS.indexOf('}', at) + 1);
-  for (const sel of ['.ap-panel', '#apPanel', '#overlayMenu', '#menuTrigger', '#overridePanel', '#testFlightModal', '#mlPickerModal', '#fmpModal', '#mediaAdjustOverlay', '#customBgManager', '#customBgBackdrop']) {
+  // v24236 — #menuTrigger is gone from menu.html (tests/q12-leftovers-and-fonts.test.js)
+  for (const sel of ['.ap-panel', '#apPanel', '#overlayMenu', '#overridePanel', '#testFlightModal', '#mlPickerModal', '#fmpModal', '#mediaAdjustOverlay', '#customBgManager', '#customBgBackdrop']) {
     assert.ok(rule.includes('html:not(.fids-signed-in) body ' + sel + ',') || rule.includes('html:not(.fids-signed-in) body ' + sel + ' {'), sel + ' is gated');
   }
   // v24200 (visitors): of the bar, everything not marked mbar-visitor, at every level a visitor control sits

@@ -130,8 +130,6 @@ body {
   border-radius: 4px;
 }
 .btn:hover { background: #52525b; }
-.btn-demo { background: #001800; color: #10b981; border: 1px solid #10b981; }
-.btn-demo:hover { background: #002800; }
 .ctrl-spacer { flex: 1; min-width: 8px; }
 .ctrl-bg-group {
   display: flex; align-items: center; gap: 5px; margin-left: 8px;

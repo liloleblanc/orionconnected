@@ -499,9 +499,6 @@ html, body {
   .fids-loader-title { font-size: 32px; letter-spacing: 4px; }
   .fids-loader-bar { width: 160px; }
 
-  /* ═══ MENU TRIGGER COG — keep tappable size on mobile ═════════════════ */
-  .menu-trigger { width: 44px !important; height: 44px !important; }
-
   /* ═══ TEST FLIGHT MODAL & OVERRIDE PANEL — squeeze for narrow viewports
      (these have inline styles `width:420px/480px` with `max-width:94vw`
      so they already shrink, but let's tighten padding) */

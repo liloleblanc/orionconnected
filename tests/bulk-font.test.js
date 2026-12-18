@@ -375,10 +375,11 @@ test('the panel reports a refusal and re-reads the server, never shows a change 
   assert.match(refusal, /res\.status === 403/);
   const undo = sliceMenu('async function bfUndo() {');
   assert.match(undo, /body: JSON\.stringify\(\{ id: _bf\.last\.id \}\)/, 'the undo names the change it means');
-  // The picker list is the Customize picker's own, minus device-only uploads.
+  // The picker list is the Customize picker's own (v24236: the approved fonts
+  // only, so there are no device-only uploads to leave out).
   const fill = sliceMenu('function _bfFillFonts() {');
   assert.match(fill, /getElementById\('cuFontSelect'\)/);
-  assert.match(fill, /cuFontCustomGroup/);
+  assert.doesNotMatch(MENU_HTML, /cuFontCustomGroup/, 'the picker holds no uploaded fonts');
 });
 
 test('the stated pickup time is the board\'s real poll', () => {
