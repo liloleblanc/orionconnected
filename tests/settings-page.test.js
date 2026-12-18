@@ -167,6 +167,7 @@ async function server(password, more) {
   if (more) more(put, person);
 
   const sent = [];
+  const waits = [];   // what the server does after its answer (ctx.waitUntil)
   let fault = null;
   const fetch = async (url, o = {}) => {
     assert.ok(url.startsWith(addresses.API + '/'), 'a request to another address: ' + url);
@@ -176,10 +177,12 @@ async function server(password, more) {
     const f = fault && fault(method, p);
     if (f === 'offline') throw new TypeError('Failed to fetch');
     if (f) return new Response(JSON.stringify(f.body || { error: f.error }), { status: f.status });
-    return worker.fetch(new Request(url, { method, headers: o.headers, body: method === 'GET' ? undefined : o.body }), env, { waitUntil() {}, passThroughOnException() {} });
+    return worker.fetch(new Request(url, { method, headers: o.headers, body: method === 'GET' ? undefined : o.body }), env, { waitUntil(p) { waits.push(Promise.resolve(p).catch(() => {})); }, passThroughOnException() {} });
   };
   return {
     fetch, sent, files, env,
+    // until what the server does after its answers is done
+    idle: async () => { while (waits.length) await Promise.all(waits.splice(0)); },
     kept: (k) => JSON.parse(env.FIDS_USERS.m.get(k) || 'null'),
     // a sign-in made straight at the server, as another tab or TV would
     login: async (username, pass = password) => (await (await fetch(addresses.API + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password: pass }) })).json()).token,
@@ -1843,6 +1846,7 @@ test('a logo uploaded from a file goes into the library too, and the files earli
   for (const k of ['airports/yqm/logo.png', 'airports/yqm/logo.svg', 'airports/yqm/logo.webp', 'airports/yhz/logo.png']) ui.api.files.set(k, 'x');
   const n = ui.$('logo-file'); n.files = [new File(['<svg/>'], 'new.svg', { type: 'image/svg+xml' })]; send(n, 'change');
   assert.equal(await ui.line('logo', /^Saved/), 'Saved for the departures and arrivals boards at Moncton (YQM). Screens change within 2 minutes. It is in the library too, with the airport logos.');
+  await ui.api.idle();   // the old files are cleared after the answer
   const logo = ui.api.kept('airport:YQM').logo;
   const item = ui.api.kept('media-library').items.find((i) => i.id === logo.library_id);
   assert.deepEqual([item.category, item.type, item.source, item.label, item.mimeType], ['airport-logo', 'image', 'upload', 'YQM logo', 'image/svg+xml']);
@@ -1852,6 +1856,110 @@ test('a logo uploaded from a file goes into the library too, and the files earli
   // the page has it in the library at once: the picker shows it
   ui.click('logo-pick');
   assert.match(layerWords(ui), /YQM logo/);
+});
+
+test('the in-use check of a delete: by its file alone, an airline logo of the old staff menu, a record that is not an object; a record not read refuses it', async () => {
+  const PIC = make({}).addresses.PICTURES;
+  const ui = await open({ section: 'media' });
+  const admin = await ui.api.login('admin');
+  const del = async (id) => { const r = await ui.api.fetch(ui.page.addresses.API + '/api/media-library/' + id, { method: 'DELETE', headers: { Authorization: 'Bearer ' + admin } }); return { status: r.status, said: await r.json() }; };
+  const set = (k, v) => ui.api.env.FIDS_USERS.m.set(k, typeof v === 'string' ? v : JSON.stringify(v));
+  ui.api.files.set('media-library/pic.png', 'x');
+  // by its file alone (another address)
+  set('airport:YHZ', { logo: { url: PIC + 'media-library/elsewhere.png', r2Key: 'media-library/pic.png' } });
+  let r = await del('pic');
+  assert.deepEqual([r.status, r.said.airports, r.said.airlines], [409, ['YHZ'], []]);
+  set('airport:YHZ', {});
+  // an airline logo the old staff menu put on the boards of an airport
+  set('overrides:YQM', { AC: { url: PIC + 'media-library/pic.png?v=2', r2Key: null, library_id: null }, PD: { url: PIC + 'media-library/other.png' } });
+  r = await del('pic');
+  assert.deepEqual([r.status, r.said.airports, r.said.airlines], [409, [], [{ airline: 'AC', airport: 'YQM' }]]);
+  assert.equal(r.said.error, 'It is the airline logo of AC at YQM in the old staff menu: give it another logo, or take the logo off, first');
+  // the page says it in its words
+  ui.click('item-pic'); ui.click('delete-item'); ui.click('answer-yes');
+  assert.equal(await ui.line('library', /^Not deleted/), 'Not deleted: the old staff menu on a board has it as the logo of Air Canada (AC) at Moncton (YQM). Take it off there first. Then this one can be deleted.');
+  ui.api.env.FIDS_USERS.m.delete('overrides:YQM');
+  // a record that is not an object: its text names it, so it is taken as a use
+  set('airport:YUL', '{"logo":{"url":"' + PIC + 'media-library/pic.png"');
+  r = await del('pic');
+  assert.deepEqual([r.status, r.said.airports], [409, ['YUL']]);
+  set('airport:YUL', '{"displayName":"Montreal"');   // names nothing
+  // a record the store did not give: not known, so not deleted (503, try again)
+  const get = ui.api.env.FIDS_USERS.get;
+  ui.api.env.FIDS_USERS.get = async (k, o) => { if (k === 'airport:YOW') throw new Error('store busy'); return get(k, o); };
+  set('airport:YOW', {});
+  r = await del('pic');
+  assert.equal(r.status, 503);
+  assert.match(r.said.error, /not known whether this picture is a logo in use\. Try again in a minute$/);
+  assert.ok(ui.api.kept('media-library').items.some((i) => i.id === 'pic'));
+  assert.ok(ui.api.files.has('media-library/pic.png'));
+  // read again, nothing names it: it goes
+  ui.api.env.FIDS_USERS.get = get;
+  r = await del('pic');
+  assert.equal(r.status, 200);
+  assert.ok(!ui.api.kept('media-library').items.some((i) => i.id === 'pic'));
+  assert.ok(!ui.api.files.has('media-library/pic.png'));
+});
+
+test('the old logo files of an airport: one a Studio design, the library or an unreadable record names stays; a record not read leaves them all', async () => {
+  const PIC = make({}).addresses.PICTURES;
+  const api = await server(crypto.randomBytes(9).toString('hex'), (put) => {
+    put('airport:YQM', { logo: { url: PIC + 'airports/yqm/logo.png?v=1', r2Key: 'airports/yqm/logo.png' } });
+    put('studio:doc:YQM:d1', { els: [{ src: PIC + 'airports/yqm/logo.gif' }] });
+    put('airport:YUL', '{"logo":{"url":"' + PIC + 'airports/yqm/logo.webp');   // not an object, but it names one
+  });
+  const lib = api.kept('media-library');
+  lib.items.push({ id: 'jpg', type: 'image', category: 'airport-logo', source: 'upload', url: PIC + 'airports/yqm/logo.jpg', label: 'Old' });
+  api.env.FIDS_USERS.m.set('media-library', JSON.stringify(lib));
+  const OLD = ['png', 'gif', 'jpg', 'webp', 'svg'].map((x) => 'airports/yqm/logo.' + x);
+  const upload = async () => {
+    const t = await api.login('admin');
+    const r = await api.fetch(make({}).addresses.API + '/api/airport-config/YQM/logo', { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'image/png' }, body: 'picture' });
+    assert.equal(r.status, 200);
+    await api.idle();   // cleared after the answer
+    return api.kept('media-library').items.find((i) => i.id === api.kept('airport:YQM').logo.library_id).r2Key;
+  };
+  for (const k of OLD) api.files.set(k, 'x');
+  const first = await upload();
+  assert.deepEqual([...api.files.keys()].sort(), ['airports/yqm/logo.gif', 'airports/yqm/logo.jpg', 'airports/yqm/logo.webp', first].sort(),
+    'the one the airport had, and one nothing names, go; the Studio design\'s, the library\'s and the one the unreadable record names stay');
+  // an airport record the store did not give may name one: every file stays
+  for (const k of OLD) api.files.set(k, 'x');
+  const get = api.env.FIDS_USERS.get;
+  api.env.FIDS_USERS.get = async (k, o) => { if (k === 'airport:YUL') throw new Error('store busy'); return get(k, o); };
+  const second = await upload();
+  assert.deepEqual([...api.files.keys()].sort(), OLD.concat([first, second]).sort());
+});
+
+test('a person\'s row wraps in every window: a role not saved yet and four buttons never run off the card', () => {
+  const block = (q) => { const i = CSS.indexOf(q); assert.ok(i !== -1, q); return CSS.slice(i, CSS.indexOf('\n}', i)); };
+  const wide = block('@media (min-width: 801px) {');
+  assert.match(wide, /\.rows\.people > li \{ flex-wrap: wrap; \}/);
+  assert.match(wide, /\.rows\.people \.row-words \{ flex: 1 1 180px; \}/);
+  assert.match(wide, /\.rows\.people \.actions \{ flex: 0 1 auto; flex-wrap: wrap; margin-left: auto; \}/);
+  const phone = block('@media (max-width: 800px) {');
+  assert.match(phone, /\.rows > li \{ flex-wrap: wrap; \}/);
+  assert.match(phone, /\.rows \.actions \{ flex: 1 1 100%; flex-wrap: wrap;/);
+  // the two windows meet: nothing between 800 and 801 px is left to the one-line rule
+  assert.match(CSS, /\n\.rows \.actions \{ flex: none; flex-wrap: nowrap; \}/);
+});
+
+test('the airport name: an accent being composed is not drawn over, and Enter that ends it is no Save', async () => {
+  const ui = await open({ section: 'airport' });
+  const f = ui.$('name');
+  f.value = 'Moncté'; send(f, 'input', { isComposing: true });
+  assert.equal(ui.$('name'), f, 'the box is not drawn again in the middle of an accent');
+  assert.ok(!ui.has('name-not-yet'));
+  send(f, 'keydown', { key: 'Enter', isComposing: true });
+  send(f, 'compositionend');
+  assert.equal(ui.text('name-not-yet'), 'Not saved yet');
+  assert.deepEqual(ui.api.writes(), [], 'the Enter that ended the accent saved nothing');
+  // typing on draws only when the tag comes or goes
+  const now = ui.$('name');
+  now.value = 'Moncton'; send(now, 'input');
+  assert.equal(ui.$('name'), now);
+  ui.key('Enter', now);
+  await ui.line('name', /^Saved/);
 });
 
 test('a file can be added as each kind of the library: an airline logo and a background too, as pictures; still an Admin only', async () => {

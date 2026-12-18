@@ -1863,13 +1863,15 @@
     field = el('input', {
       type: 'text', id: 'name', class: 'field', maxlength: '60', placeholder: 'The usual name', disabled: !canChange(code), 'aria-label': 'Airport name',
       value: state.nameDraft && state.nameDraft.code === code ? state.nameDraft.text : kept,
-      on: { input: function () {
-        // drawn again only when Not saved yet comes or goes, so typing is not slowed
-        var was = nameTyped();
+      on: { input: function (e) {
+        // drawn again only when Not saved yet comes or goes, so typing is not
+        // slowed, and never in the middle of an accent being composed
         state.nameDraft = { code: code, text: field.value };
-        if (nameTyped() !== was) draw();
-      }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); press(); } } }
+        if (!e.isComposing) tagNow();
+      }, compositionend: function () { state.nameDraft = { code: code, text: field.value }; tagNow(); },
+      keydown: function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); press(); } } }
     });
+    function tagNow() { if (nameTyped() !== !!byId('name-not-yet')) draw(); }
     return card('Airport name', 'departures and arrivals', [
       el('div', { class: 'together' }, field, canChange(code) ? button('Save', { id: 'save-name', on: { click: press } }, 'primary') : null),
       canChange(code) && nameTyped() ? el('p', { class: 'not-yet', id: 'name-not-yet' }, 'Not saved yet') : null,
@@ -2505,7 +2507,12 @@
           send: function () { return { method: 'DELETE', path: '/api/media-library/' + encodeURIComponent(i.id) }; },
           why: function (a) {
             var codes = a.status === 409 && a.data ? codesOf(a.data.airports) : [];
-            return codes.length ? 'Not deleted: ' + logoWords(codes).replace(/^It/, 'it') + ' ' + logoInstead(codes) : '';
+            if (codes.length) return 'Not deleted: ' + logoWords(codes).replace(/^It/, 'it') + ' ' + logoInstead(codes);
+            // an airline logo the old staff menu put on the boards of an airport
+            var airlines = a.status === 409 && a.data && Array.isArray(a.data.airlines) ? a.data.airlines.filter(function (u) { return u && codesOf([u.airport]).length; }) : [];
+            return airlines.length ? 'Not deleted: the old staff menu on a board has it as the logo of ' + airlines.map(function (u) {
+              return (u.airline ? airlineName(u.airline) : 'an airline') + ' at ' + place(codesOf([u.airport])[0]);
+            }).join(', ') + '. Take it off there first. Then this one can be deleted.' : '';
           },
           kept: function (a) { return a.success === true && !hasItem(a, i.id); },
           done: function (a) { takeLibrary(a); loadMedia(true); }
