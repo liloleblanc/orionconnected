@@ -606,41 +606,19 @@ test('the old menu: on a TV with its own background or bag row size, those contr
   assert.deepEqual(seen.applied, ['small'], 'with none, as before');
   // and the menu lights the size the TV shows
   assert.match(lift(MENU, '_cuShownSize'), /if \(_cuOnBags\(\) && typeof _fidsTvBagSize === 'function' && _fidsTvBagSize\(\)\) _sz = _fidsTvBagSize\(\);/);
-  // the bar of controls on the gate goes grey too, and each button says where it is set
-  const bar = (tvBg, note) => {
-    const buttons = ['Photo', 'Airline', 'Custom (saved URLs)', 'Manage Custom URLs'].map((title) => ({ title, disabled: false, style: {} }));
-    const c = { bgCtrls: { querySelectorAll: () => buttons }, _fidsTvBg: () => tvBg };
-    if (note) c._CU_TV_SET = note;
-    vm.runInNewContext(barBlock(), c);
-    return buttons;
-  };
-  const NOTE = /var _CU_TV_SET = '([^']*)';/.exec(MENU)[1];
-  for (const b of bar({ mode: 'photo' }, NOTE)) assert.deepEqual([b.disabled, b.style.opacity, b.title], [true, '0.4', 'Set for this TV on the settings page.']);
-  assert.deepEqual(bar(null, NOTE).map((b) => [b.disabled, b.title]), [[false, 'Photo'], [false, 'Airline'], [false, 'Custom (saved URLs)'], [false, 'Manage Custom URLs']], 'with none, as before');
-  assert.deepEqual(bar({ mode: 'photo' }, null).map((b) => [b.disabled, b.title]), [[true, 'Photo'], [true, 'Airline'], [true, 'Custom (saved URLs)'], [true, 'Manage Custom URLs']], 'without the menu, switched off all the same');
-  // the note is the menu one: a top-level var of menu.js, which the gate page loads (not deferred) before the page is ready
-  assert.match(MENU, /\nvar _CU_TV_SET = 'Set for this TV on the settings page\.';/);
-  const GIDS_HTML = read('fids-current', 'gids.html');
-  assert.match(GIDS_HTML, /<script src="js\/menu\.js\?v=\d+"><\/script>/);
-  assert.ok(GIDS_HTML.indexOf('js/menu.js?v=') > GIDS_HTML.indexOf('js/fids-core.js?v='));
-  assert.match(GIDS_HTML, /id="ctrlBgGroup" data-operator/, 'a staff bar');
-});
-
-/** The block of the page-ready handler of fids-core.js that switches the gate control bar off. */
-function barBlock() {
-  const head = "if (bgCtrls && typeof _fidsTvBg === 'function' && _fidsTvBg()) {";
-  const at = CORE.indexOf(head);
-  assert.ok(at > 0, 'fids-core.js switches the gate control bar off on a TV with its own background');
-  let depth = 0;
-  for (let i = CORE.indexOf('{', at); i < CORE.length; i++) {
-    const ch = CORE[i];
-    if (ch === '/' && CORE[i + 1] === '/') { i = CORE.indexOf('\n', i); continue; }
-    if (ch === '"' || ch === "'") { for (i++; i < CORE.length; i++) { if (CORE[i] === '\\') { i++; continue; } if (CORE[i] === ch) break; } continue; }
-    if (ch === '{') depth++;
-    else if (ch === '}' && --depth === 0) return CORE.slice(at, i + 1);
+  // v24250 — the bar of the gate had a second copy of these controls (the
+  // Background squares and their gear, moved into Display of the menu bar),
+  // switched off the same way. It is gone: Customize > Background, above, is
+  // the one, and it is switched off on such a TV. Nothing on a board page or
+  // in fids-core.js builds or paints that copy now.
+  for (const f of ['fids.html', 'gids.html', 'bids.html', 'traffic.html']) {
+    assert.doesNotMatch(read('fids-current', f), /id="ctrlBgGroup"|class="ctrl-bg-(group|btn)"/, f + ' has no Background squares');
   }
-  throw new Error('unterminated');
-}
+  assert.doesNotMatch(CORE, /getElementById\('ctrlBgGroup'\)|\.ctrl-bg-btn|bgCtrls/, 'fids-core.js paints no copy');
+  assert.doesNotMatch(read('fids-current', 'js', 'menubar.js'), /move\('ctrlBgGroup'/, 'the bar moves none');
+  // the note is the menu one, a top-level var of menu.js
+  assert.match(MENU, /\nvar _CU_TV_SET = 'Set for this TV on the settings page\.';/);
+});
 
 test('the old menu says when an airline scene kept here is not one visitors get (it is signed for now)', () => {
   const run = (store) => {

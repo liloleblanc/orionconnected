@@ -283,17 +283,21 @@ test('the boards treat the admin\'s list plus the automatic one as docked', () =
   assert.deepEqual(run({ docked: [], auto: ['yyz'] }), ['YYZ']);
 });
 
-test('the menu shows the automatic dock and never saves it', () => {
-  assert.match(MENU, /auto-docked' \+ \(since \? ' since ' \+ since : ''\) \+ ' — feed ' \+ \(down \? 'down' : 'blocked'\)/,
-    '"auto-docked since 12:20 — feed blocked", or "— feed down" for an outage (v24217)');
-  assert.match(MENU, /var down = info\.state === 'error';/);
-  for (const fn of ['_ddSave', 'ddDock', 'ddUndock']) {
-    const at = MENU.indexOf('function ' + fn + '(');
-    const body = MENU.slice(at, MENU.indexOf('\n}\n', at));
-    assert.ok(at > 0, fn);
-    assert.doesNotMatch(body, /_ddAuto|_ddWatch|\.auto\b/, fn + ' builds its save from the manual list alone');
+// v24250 — the dock list left the old menu (an Admin copy of the Dry dock
+// card on the settings page, Airport): the same two promises are kept there.
+test('the settings page shows the automatic dock and never saves it', () => {
+  for (const gone of ['function _ddSave(', 'function ddDock(', 'function ddUndock(', '_ddAuto']) {
+    assert.equal(MENU.indexOf(gone), -1, gone + ' is gone from the old menu');
   }
-  assert.match(MENU, /_ddDocked = doc\.docked\.slice\(\);\n\s*_ddAuto = Array\.isArray\(doc\.auto\)/);
+  const S = fs.readFileSync(path.join(ROOT, 'settings-site', 'public', 'settings.js'), 'utf8');
+  const fn = (sig) => { const i = S.indexOf(sig); assert.ok(i >= 0, sig); return S.slice(i, S.indexOf('\n  }\n', i) + 4); };
+  const lists = fn('function dockLists(d) {');
+  assert.match(lists, /itself: codes\(d\.auto\)/, 'the automatic list is shown, apart from the staff one');
+  assert.match(lists, /'Its own flight list is ' \+ \(i\.state === 'error' \? 'down' : 'refusing us'\)/, 'an outage and a refusal read apart (v24217)');
+  // the save sends the manual list alone: the automatic one is the worker's
+  const dock = fn('function dock(code, into) {');
+  assert.match(dock, /var next = d\.docked\.filter\(function \(c\) \{ return c !== code; \}\);/);
+  assert.doesNotMatch(dock, /d\.auto|\.watch|\.partial/, 'the save is built from the manual list alone');
 });
 
 test('the rotator caches docked ∪ auto and still never touches the running list', () => {

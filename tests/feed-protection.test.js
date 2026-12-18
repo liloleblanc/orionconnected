@@ -1538,16 +1538,43 @@ test('one refusal is shared: the next colo does not ask for itself, a good answe
   });
 });
 
-test('the menu says when an airport was docked, not when its block began', () => {
+
+// v24250 — the dry dock list left the old menu (it was an Admin copy of the
+// Dry dock card of the settings page, Airport). Its words are checked where
+// staff read them now: dockLists on the settings page, run with its own
+// helpers.
+function settingsDockLists() {
+  const S = fs.readFileSync(path.join(ROOT, 'settings-site', 'public', 'settings.js'), 'utf8');
+  const fn = (sig) => {
+    const i = S.indexOf(sig);
+    assert.ok(i >= 0, sig);
+    let d = 0, j = S.indexOf('{', i);
+    for (; j < S.length; j++) { if (S[j] === '{') d++; else if (S[j] === '}' && --d === 0) break; }
+    return S.slice(i, j + 1);
+  };
+  return new Function(fn('function tidy(text)') + '\n' + fn('function when(value)') + '\n' + fn('function plainObject(v)') + '\n'
+    + fn('function dockLists(d)') + '\nreturn { dockLists, when };')();
+}
+function oldMenuHasNoDock() {
+  const MENU = fs.readFileSync(path.join(ROOT, 'fids-current', 'js', 'menu.js'), 'utf8');
+  for (const gone of ['function _ddRender(', 'function _ddHhmm(', 'function _ddCodeSafe(', '_ddPartial', '_ddAutoInfo']) {
+    assert.equal(MENU.indexOf(gone), -1, gone + ' is gone from the old menu');
+  }
+}
+
+test('the dock answer says when an airport was docked and when its block began; the settings page dates the block', () => {
   const t0 = Date.parse('2026-10-05T02:37:00Z');
   const r = feedAutoDocked({ v: 1, feeds: { YYZ: { state: 'blocked', since: t0, oks: 0 } } }, t0 + 45 * MIN);
   assert.equal(Date.parse(r.autoInfo.YYZ.since), t0);
   assert.equal(Date.parse(r.autoInfo.YYZ.dockedAt), t0 + FEED_AUTODOCK_MS);
-  const MENU = fs.readFileSync(path.join(ROOT, 'fids-current', 'js', 'menu.js'), 'utf8');
-  const block = MENU.slice(MENU.indexOf('html += (_ddAuto || [])'), MENU.indexOf('html += Object.keys(_ddWatch'));
-  assert.match(block, /var dockedIso = info\.dockedAt/);
-  assert.match(block, /var since = _ddHhmm\(dockedIso\);/);
-  assert.match(block, /Date\.parse\(info\.since\) \+ \(down \? 3 \* 3600000 : 30 \* 60000\)/, 'an older worker without dockedAt reads the same');
+  // v24250 — the old menu list is gone; the settings page says since when
+  // the flight list has refused, which is the start of the block
+  oldMenuHasNoDock();
+  const { dockLists, when } = settingsDockLists();
+  const l = dockLists({ docked: [], auto: ['YYZ'], autoInfo: r.autoInfo });
+  assert.deepEqual(l.itself.map((x) => x.code), ['YYZ']);
+  assert.equal(l.itself[0].words, 'Its own flight list is refusing us since ' + when(r.autoInfo.YYZ.since) + '. It comes back by itself when the list answers again.');
+  assert.ok(when(r.autoInfo.YYZ.since), 'a time is printed');
   // v24217 — an outage is dated 3 hours after it began.
   const e = feedAutoDocked({ v: 1, feeds: { KEF: { state: 'error', since: t0, oks: 0 } } }, t0 + 4 * 3600e3);
   assert.equal(Date.parse(e.autoInfo.KEF.dockedAt), t0 + FEED_AUTODOCK_ERROR_MS);
@@ -1741,35 +1768,29 @@ test('both directions partial: each side is its own, and the airport is healthy 
   });
 });
 
-test('the menu shows an airport served partial: which day, refused or failing, since when, and that today is live and nothing is docked', () => {
-  const MENU = fs.readFileSync(path.join(ROOT, 'fids-current', 'js', 'menu.js'), 'utf8');
-  const src = (name) => {
-    const i = MENU.indexOf('function ' + name + '(');
-    assert.ok(i >= 0, name);
-    let d = 0, j = MENU.indexOf('{', i);
-    for (; j < MENU.length; j++) { if (MENU[j] === '{') d++; else if (MENU[j] === '}' && --d === 0) break; }
-    return MENU.slice(i, j + 1);
-  };
-  const box = { innerHTML: '' };
-  const render = new Function('document', 'docked', 'partial', 'watch',
-    'var _ddDocked = docked, _ddAuto = [], _ddAutoInfo = {}, _ddWatch = watch, _ddPartial = partial;\n'
-    + src('_ddHhmm') + '\n' + src('_ddCodeSafe') + '\n' + src('_ddRender') + '\nreturn _ddRender;');
-  const doc = { getElementById: (id) => (id === 'ddList' ? box : null) };
-  render(doc, [], { YYZ: { state: 'partial', since: '2026-10-05T23:10:00Z', day: '2026-10-06', failure: 'blocked' } }, {})();
-  assert.match(box.innerHTML, /YYZ<span[^>]*>tomorrow \(2026-10-06\) blocked since \d\d:\d\d — today live, not docked<\/span>/);
-  assert.doesNotMatch(box.innerHTML, /feed failing|feed blocked|docks itself/, 'never read as a failing feed');
-  // Which side, when only one is partial; no prefix when both are, or the worker names none.
-  render(doc, [], { YYZ: { state: 'partial', since: '2026-10-05T23:10:00Z', day: '2026-10-06', failure: 'blocked', dirs: { dep: {} } } }, {})();
-  assert.match(box.innerHTML, /YYZ<span[^>]*>departures: tomorrow \(2026-10-06\) blocked since/);
-  render(doc, [], { YYZ: { state: 'partial', since: '2026-10-05T23:10:00Z', day: '2026-10-06', failure: 'error', dirs: { arr: {} } } }, {})();
-  assert.match(box.innerHTML, /YYZ<span[^>]*>arrivals: tomorrow \(2026-10-06\) failing since/);
-  render(doc, [], { YYZ: { state: 'partial', since: '2026-10-05T23:10:00Z', day: '2026-10-06', failure: 'error', dirs: { arr: {}, dep: {} } } }, {})();
-  assert.match(box.innerHTML, /YYZ<span[^>]*>tomorrow \(2026-10-06\) failing since/);
-  render(doc, [], { YYZ: { state: 'partial', day: '2026-10-06', failure: 'error', dirs: { '<b>': {} } } }, {})();
-  assert.doesNotMatch(box.innerHTML, /<b>/, 'a direction is one of two words, never printed as given');
-  render(doc, [], { 'X"><b>': { day: '<i>', failure: 'error' } }, {})();
-  assert.doesNotMatch(box.innerHTML, /<b>|<i>/, 'codes and days are checked before they are printed');
-  assert.match(MENU, /_ddPartial = \(doc\.partial && typeof doc\.partial === 'object'\) \? doc\.partial : \{\};/, 'read from the dock answer');
+test('the settings page shows an airport served partial: which side, since when, and that today is fine; it is never read as docked', () => {
+  // v24250 — the old menu list is gone (the settings page, Airport, Dry dock)
+  oldMenuHasNoDock();
+  const { dockLists, when } = settingsDockLists();
+  const since = '2026-10-05T23:10:00Z';
+  let l = dockLists({ docked: [], partial: { YYZ: { state: 'partial', since, day: '2026-10-06', failure: 'blocked' } } });
+  assert.deepEqual([l.staff, l.itself, l.trouble].map((x) => x.length), [0, 0, 0], 'never in dry dock, never a failing feed');
+  assert.equal(l.today[0].code, 'YYZ');
+  assert.equal(l.today[0].words, "Today's flights are fine. Tomorrow's are missing since " + when(since) + '.');
+  // Which side, when only one is partial; none named when both are, or the worker names none.
+  l = dockLists({ partial: { YYZ: { since, dirs: { dep: {} } } } });
+  assert.match(l.today[0].words, /^Today's flights are fine\. Tomorrow's departures are missing since /);
+  l = dockLists({ partial: { YYZ: { since, dirs: { arr: {} } } } });
+  assert.match(l.today[0].words, /^Today's flights are fine\. Tomorrow's arrivals are missing since /);
+  l = dockLists({ partial: { YYZ: { since, dirs: { arr: {}, dep: {} } } } });
+  assert.match(l.today[0].words, /^Today's flights are fine\. Tomorrow's are missing since /);
+  l = dockLists({ partial: { YYZ: { dirs: { '<b>': {} } } } });
+  assert.doesNotMatch(l.today[0].words, /<b>/, 'a direction is one of two words, never printed as given');
+  l = dockLists({ partial: { 'X"><b>': { day: '<i>', failure: 'error' } } });
+  assert.deepEqual(l.today, [], 'codes are checked before they are printed');
+  // and the page prints words as text, never as markup
+  const S = fs.readFileSync(path.join(ROOT, 'settings-site', 'public', 'settings.js'), 'utf8');
+  assert.match(S, /el\('span', \{\}, x\.words\)/);
 });
 
 test('/fararr: a far end with only its tomorrow missing is unavailable for a flight that would land on that tomorrow, and still answers for today', async () => {

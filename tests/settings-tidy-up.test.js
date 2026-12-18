@@ -109,9 +109,15 @@ test('a save from Customize sends none of the three, nor a display mode, and lea
   assert.match(CORE, /hasOwnProperty\.call\(_userCfgForStyle, 'airlineStyle'\)/, 'and airlineStyle');
 });
 
-test('Delete config is gone from the Airport tab, and Save airport config stays', () => {
+// v24250 — Save airport config went too: the Airport tab of the old menu
+// keeps the airline logo overrides only. The name and the logo of the airport
+// are saved on the settings page (Airport), by an Admin or a Manager of it.
+test('Delete config is gone from the Airport tab, and so is Save airport config: the settings page saves the name', () => {
   assert.doesNotMatch(noComments(MENU_HTML), /acDeleteAirportConfig|>Delete config</);
-  assert.match(MENU_HTML, /onclick="acSaveAirportConfig\(\)">Save airport config<\/button>/);
+  assert.doesNotMatch(noComments(MENU_HTML), /acSaveAirportConfig|>Save airport config</);
+  assert.doesNotMatch(noComments(MENU), /function acSaveAirportConfig\(/);
+  assert.match(MENU_HTML, /<a href="https:\/\/settings\.orionconnected\.com\/#airport"[^>]*>Airport<\/a>: the airport name, the airport logo and dry dock\./);
+  assert.match(PAGE, /save\(airportChange\('name', code, \{ displayName: name \}/, 'the settings page saves the name');
   for (const f of boardFiles()) assert.doesNotMatch(noComments(fs.readFileSync(f, 'utf8')), /acDeleteAirportConfig/, path.relative(ROOT, f));
   assert.doesNotMatch(MENU, /method: 'DELETE'[^\n]*airport-config|airport-config[^\n]*method: 'DELETE'/);
 });
@@ -246,11 +252,14 @@ test('the Accent swatch is gone; a saved palette keeps its accent when the other
   assert.match(CORE, /--fids-banner-accent/);
 });
 
-test('Long name is gone from the Airport tab; Short name stays, and a saved long name is not sent or changed', () => {
+// v24250 — the short name (Display Name) left the old menu as well: the
+// settings page has it (Airport, Airport name), and sends it alone.
+test('Long name is gone from the Airport tab; the name is the settings page one, and a saved long name is not sent or changed', () => {
   assert.doesNotMatch(noComments(MENU_HTML), /id="acLongName"|>Long name</);
-  assert.match(MENU_HTML, /<input class="sm-input" id="acDisplayName" placeholder="Greater Moncton" maxlength="60">/);
-  assert.doesNotMatch(noComments(MENU), /acLongName|longName/);
-  assert.match(lift(MENU, 'acSaveAirportConfig'), /var body = \{\s*displayName: document\.getElementById\('acDisplayName'\)\.value\.trim\(\)\s*\};/);
+  assert.doesNotMatch(noComments(MENU_HTML), /id="acDisplayName"/, 'the old menu has no name field');
+  assert.doesNotMatch(noComments(MENU), /acLongName|longName|acDisplayName/);
+  assert.match(PAGE, /type: 'text', id: 'name', class: 'field', maxlength: '60'/, 'the settings page field, 60 at most as before');
+  assert.match(PAGE, /airportChange\('name', code, \{ displayName: name \}/, 'the name is sent alone');
   // nothing on a board or in the menu shows one
   for (const f of boardFiles()) assert.doesNotMatch(noComments(fs.readFileSync(f, 'utf8')), /longName|acLongName/, path.relative(ROOT, f));
 });
