@@ -1975,7 +1975,7 @@ function smDeletePresetById(id) {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // ESC KEY
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// v24234 — a press the board already used to close something on top
+// v24232 — a press the board already used to close something on top
 // (_fidsEscape in fids-core.js marks it defaultPrevented) is not used here
 // again: one press of Esc closes one layer.
 document.addEventListener('keydown', function(e) {
@@ -5313,7 +5313,7 @@ function cuDeleteActivePreset() {
       }
       _libCache = window.FIDS_MEDIA.getLibrary();
       _renderLibrary();
-      mediaPickerClose();   // which puts back the Add Selected footer (v24234)
+      mediaPickerClose();   // which puts back the Add Selected footer (v24232)
     } catch (e) {
       _libFlash('Save failed: ' + e.message, 'error');
     }
@@ -5760,7 +5760,7 @@ function cuDeleteActivePreset() {
   window.mediaPickerClose = function() {
     var modal = document.getElementById('mlPickerModal');
     if (modal) modal.style.display = 'none';
-    // v24234 — the library editor borrows this window and puts Save in its
+    // v24232 — the library editor borrows this window and puts Save in its
     // footer. Closed any way but Save (Cancel, the x, Esc), the next pick
     // opened with Save and no Add Selected. Every close puts it back.
     var footer = modal && modal.querySelector
@@ -5875,7 +5875,7 @@ window.FIDS_MEDIA_PICKER = (function() {
     _state.options = options;
     _state.onPick = options.onPick || null;
     var modal = _ensureModal();
-    // v24234 — last on the page, so it is drawn over the window it was opened
+    // v24232 — last on the page, so it is drawn over the window it was opened
     // from (the background addresses window has the same z-index), and Esc,
     // which closes the picker first, closes what is seen on top
     try { if (document.body && modal.parentNode === document.body && document.body.lastElementChild !== modal) document.body.appendChild(modal); } catch (e) {}
@@ -6030,7 +6030,7 @@ window.FIDS_MEDIA_PICKER = (function() {
     _state.onPick = null;
   }
 
-  // ESC to close. v24234 — on the four boards fids-core.js loads before this
+  // ESC to close. v24232 — on the four boards fids-core.js loads before this
   // file, so the board (_fidsEscape) hears Esc first, closes this window
   // itself and marks the press used; this listener then leaves it alone and
   // does nothing. It only matters on a page that loads this file without

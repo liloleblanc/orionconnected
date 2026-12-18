@@ -1,6 +1,6 @@
 'use strict';
 
-// v24234 — ESC CLOSES WHAT IS OPEN AND NEVER TAKES STAFF OFF THE BOARD.
+// v24232 — ESC CLOSES WHAT IS OPEN AND NEVER TAKES STAFF OFF THE BOARD.
 //
 // The Esc handler of the boards (_fidsEscape in fids-core.js) knew only the
 // menus of the bar. Signed-in staff pressing Esc in the sign-in box, the

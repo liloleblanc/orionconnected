@@ -2297,7 +2297,7 @@ function returnToLobby() {
 // see it: the list of the Board section has no inline display until the
 // first click on the page, and Esc took that for an open list, so the first
 // press after load did nothing.
-// v24234 — ESC CLOSES WHAT IS OPEN AND NEVER TAKES STAFF OFF THE BOARD.
+// v24232 — ESC CLOSES WHAT IS OPEN AND NEVER TAKES STAFF OFF THE BOARD.
 // Esc knew only the menus of the bar, so staff pressing it in the sign-in
 // box, the library picker, the media pick or edit window, the framing window
 // or the background addresses window were sent to the picker, mid-edit. One
@@ -2311,7 +2311,7 @@ function returnToLobby() {
 // left alone, and a press used here is marked the same way, so the console
 // and the library picker of menu.js, which listen for Esc too, do not close a
 // second layer with it.
-// v24234 (review round) — A HELD ESC IS ONE PRESS. Held down, the key sends
+// v24232 (review round) — A HELD ESC IS ONE PRESS. Held down, the key sends
 // repeats; each one closed the next layer, and the last one took staff to
 // the picker after all. A repeat is now used and does nothing. And a window
 // on top takes Esc before a search field under it: a sign-in box that comes
@@ -5728,7 +5728,7 @@ try {
   }
 } catch (e) {}
 
-// v24234 — THE BACKGROUND ADDRESSES WINDOW GOES WITH ITS DARK LAYER. The
+// v24232 — THE BACKGROUND ADDRESSES WINDOW GOES WITH ITS DARK LAYER. The
 // close button and a second press of the gear took the window away and left
 // the dark layer over the whole screen: the board looked dimmed, and the
 // first click anywhere only took the layer away. The close button, the gear,
@@ -42984,7 +42984,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24234';
+var FIDS_BUILD_TAG = 'v24232';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had

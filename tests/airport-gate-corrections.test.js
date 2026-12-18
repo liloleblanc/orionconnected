@@ -196,7 +196,7 @@ function board(w, o) {
   const d = dom();
   for (const id of ['govGate', 'govAircraft', 'govReg', 'govEquipCode', 'govStatus', 'govRevisedTime', 'govMessage']) d.make('input', id, 'gov-input');
   for (const id of ['govFlightTag', 'govStatusMsg', 'govList', 'tfList', 'overrideBtn', 'testFlightBtn', 'screenTypeSel', 'overlayMenu']) d.make('div', id);
-  // v24234 — the airport panel closed, as the boards draw it (class ap-panel hidden):
+  // v24232 — the airport panel closed, as the boards draw it (class ap-panel hidden):
   // one press of Esc now closes one layer, so an airport panel left open here
   // took a press of its own
   d.make('div', 'apPanel', 'hidden');
