@@ -2846,8 +2846,7 @@ function _cuSave(prefs) {
 // worker whitelists theme/customColors/font/… since v23174) but nothing
 // here used it. Every Customize save now writes through to the airport
 // config when the operator is signed in; a preset id is resolved to its
-// REAL colours first because the cloud stores palettes, not ids. Fields the
-// worker does not carry (dayNight scheduling) stay device-local. Best
+// REAL colours first because the cloud stores palettes, not ids. Best
 // effort and debounced — a failed push never blocks the local save.
 // v23221 — the cloud-sync OUTCOME is visible
 // When no
@@ -3066,7 +3065,7 @@ function _cuReadForm() {
   if (p.theme === 'custom') {
     try {
       // ONLY read the editor once it has been PAINTED with the saved palette
-      // — same rule the Day & night block already follows. Every control in
+      // — the same painted-before-read rule as wxIcons and floor. Every control in
       // this panel routes through cuApplyAndSave(), so changing the font or a
       // toggle from the menu BAR (Customize tab never opened, colour inputs
       // still at their markup defaults: white Row Odd, #f4f4f5 Row Even) used
