@@ -207,37 +207,14 @@
         <button type="button" class="sm-btn sm-btn-sm" id="cuPublishLookBtn" onclick="cuPublishLook()" style="display:none;margin-top:6px;">Publish this look to the airport</button>
       </div>
 
-      <!-- ─── 1a. DAY & NIGHT ─── -->
+      <!-- ─── 1a. DAY & NIGHT ─── v24234: the night look is the airport's, chosen
+           on the settings page for every board of the airport. The schedule
+           this menu kept in one browser is gone (fids-core.js fidsDayNight);
+           this shows what the airport has. Painted by _cuPaintDayNight (menu.js). -->
       <div data-sec="look-basic" style="margin-bottom:14px;">
         <div class="sm-label">Day &amp; night</div>
-        <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#d1d5db;margin:2px 0 8px;cursor:pointer;">
-          <input type="checkbox" id="cuDnEnabled" onchange="cuDayNightChanged()"> Switch theme automatically by time of day
-        </label>
-        <div id="cuDnWrap" style="display:none;">
-          <div style="display:grid;grid-template-columns:44px 1fr 106px;gap:8px;align-items:center;margin-bottom:8px;">
-            <span style="font-size:12px;color:#9ca3af;">Day</span>
-            <select class="sm-select" id="cuDnDay" onchange="cuDayNightChanged()" style="margin:0;">
-              <option value="">Airport default (Teal)</option>
-              <option value="tus-teal">Teal</option>
-              <option value="tus-teal-deep">Teal Deep</option>
-              <option value="mist">Mist (light)</option>
-              <option value="custom">Custom colours</option>
-            </select>
-            <input type="time" class="sm-select" id="cuDnDayStart" value="07:00" onchange="cuDayNightChanged()" style="margin:0;">
-          </div>
-          <div style="display:grid;grid-template-columns:44px 1fr 106px;gap:8px;align-items:center;">
-            <span style="font-size:12px;color:#9ca3af;">Night</span>
-            <select class="sm-select" id="cuDnNight" onchange="cuDayNightChanged()" style="margin:0;">
-              <option value="">Airport default (Teal)</option>
-              <option value="tus-teal">Teal</option>
-              <option value="tus-teal-deep">Teal Deep</option>
-              <option value="mist">Mist (light)</option>
-              <option value="custom">Custom colours</option>
-            </select>
-            <input type="time" class="sm-select" id="cuDnNightStart" value="19:00" onchange="cuDayNightChanged()" style="margin:0;">
-          </div>
-          <div style="font-size:11px;color:#9ca3af;margin-top:6px;">Each theme starts at its time — airport local time.</div>
-        </div>
+        <div id="cuDnSummary" style="font-size:13px;line-height:1.5;color:#d1d5db;margin:2px 0 6px;"></div>
+        <div style="font-size:11px;line-height:1.5;color:#9ca3af;">Set for every board of this airport on the <a id="cuDnSettingsLink" href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer" style="color:#f0b429;">settings page</a> (Look, Night look), in airport time.</div>
       </div>
 
       <!-- ─── 1b. FONT ─── -->
@@ -381,21 +358,15 @@
         <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="cuResetGidsBlocks()">Reset blocks</button>
       </div>
 
-      <!-- ─── 3c. TICKER MESSAGE ─── v24200: shown to visitors on this screen,
-           so it is for editors (operator and admin), like the gate blocks -->
-      <div class="sm-label" data-sec="display-opts">Ticker Message
-        <span style="color:#9ca3af;font-weight:400;font-size:10px;">(this screen only)</span>
+      <!-- ─── 3c. TICKER MESSAGES ─── v24234: picked on the settings page for
+           every departures and arrivals board of the airport, from ready-made
+           messages in all nine board languages. The message typed here and kept
+           in one browser is gone (ui-options.js). Painted by cuRenderTicker (menu.js). -->
+      <div class="sm-label" data-sec="display-opts">Ticker Messages
+        <span style="color:#9ca3af;font-weight:400;font-size:10px;">(every departures and arrivals board)</span>
       </div>
-      <textarea id="cuTickerText" rows="3"
-        placeholder="Leave empty to use the default safety/info messages"
-        style="width:100%;box-sizing:border-box;background:var(--console-surface,#1f2430);
-               color:var(--console-text,#e5e7eb);border:1px solid var(--console-border,#374151);
-               border-radius:6px;padding:8px 10px;font-size:12px;font-family:inherit;
-               resize:vertical;margin-bottom:8px;"></textarea>
-      <div style="display:flex;gap:8px;margin-bottom:14px;">
-        <button class="sm-btn sm-btn-sm" onclick="cuSaveTicker()">Save message</button>
-        <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="cuResetTicker()">Use default</button>
-      </div>
+      <div id="cuTickerSummary" data-sec="display-opts" style="font-size:13px;line-height:1.5;color:#d1d5db;margin-bottom:6px;"></div>
+      <div data-sec="display-opts" style="font-size:11px;line-height:1.5;color:#9ca3af;margin-bottom:14px;">Picked on the <a id="cuTickerSettingsLink" href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer" style="color:#f0b429;">settings page</a> (Look, Messages on the scrolling bar), from ready-made messages written in all nine board languages.</div>
 
       <!-- ─── 3c1. TEMPLATE DESIGNER (entry point) ─── -->
       <a href="designer.html" class="dgn-menu-card" data-sec="look-adv">
