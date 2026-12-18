@@ -2364,7 +2364,6 @@ async function acRefreshPanel() {
   var statusEl = document.getElementById('acAirportStatus');
   // Reset the form to placeholder state
   document.getElementById('acDisplayName').value = '';
-  document.getElementById('acLongName').value = '';
   acSetPositionUI('left');
   _acSetLogoPreview(null);
   // Reset Phase 4 toggles to defaults
@@ -2381,7 +2380,6 @@ async function acRefreshPanel() {
       var cfg = await res.json();
       if (statusEl) { statusEl.textContent = 'configured'; statusEl.style.background = '#065f46'; statusEl.style.color = '#d1fae5'; }
       document.getElementById('acDisplayName').value = cfg.displayName || '';
-      document.getElementById('acLongName').value = cfg.longName || '';
       if (cfg.logo) {
         if (cfg.logo.url) _acSetLogoPreview(cfg.logo.url);
         if (cfg.logo.position) acSetPositionUI(cfg.logo.position);
@@ -2537,9 +2535,10 @@ function acSetPosition(pos) {
 // ── Save airport config (display names + position) ────────────────────
 async function acSaveAirportConfig() {
   var code = _acCurrentCode();
+  // v24226 — the Long name box is gone (nothing showed it); a stored long
+  // name is left as it is, because this save no longer names it.
   var body = {
-    displayName: document.getElementById('acDisplayName').value.trim(),
-    longName: document.getElementById('acLongName').value.trim()
+    displayName: document.getElementById('acDisplayName').value.trim()
   };
   // Phase 4 toggles
   var _t = document.getElementById('acThemeSelect');
@@ -2580,20 +2579,10 @@ async function acSaveAirportConfig() {
   }
 }
 
-async function acDeleteAirportConfig() {
-  var code = _acCurrentCode();
-  if (!confirm('Delete airport config for ' + code + '? This removes the saved name, logo URL, and position. (The board will fall back to defaults.)')) return;
-  _acFlash('Deleting…', false);
-  try {
-    var res = await _acFetch(_AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code), { method: 'DELETE' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    _acFlash('Deleted.', false);
-    try { delete window.FIDS_AIRPORT._cache[code]; } catch(e) {}
-    setTimeout(acRefreshPanel, 300);
-  } catch (e) {
-    _acFlash('Delete failed: ' + e.message, true);
-  }
-}
+// v24226 — Delete config is gone: one click wiped the airport's whole look
+// (theme, colours, font, row size, weather, gate blocks, ticker, logo and its
+// file) while its warning spoke of the name, logo and position only. The
+// worker refuses the request as well (fids-proxy.js).
 
 // ── Airline overrides ─────────────────────────────────────────────────
 async function acLoadOverrideList() {
@@ -2843,8 +2832,10 @@ function _cuCloudPush(code, prefs) {
       // click is taken when its save joins the waiting body (held.size).
       var sendSize = !!held.size;
       var body = {};
-      ['theme', 'customColors', 'font', 'logoPosition', 'logoSize',
-       'hideAirlinePrefix', 'hideWeather', 'airlineStyle', 'displayMode', 'wxIcons']
+      // v24226 — hideAirlinePrefix, hideWeather and airlineStyle (the three
+      // Display Options ticks) and displayMode are no longer sent from here:
+      // their controls are gone, and the settings page sets the first three.
+      ['theme', 'customColors', 'font', 'logoPosition', 'logoSize', 'wxIcons']
         .forEach(function (k) { if (prefs[k] !== undefined && (k !== 'logoSize' || sendSize)) body[k] = prefs[k]; });
       // v24200 (review) — a click on the size this device already holds (one
       // the airport never got) changes no field, so its save names no size:
@@ -3023,25 +3014,10 @@ function _cuReadForm() {
   }
   if (_cuCurrentPos) p.logoPosition = _cuCurrentPos;
   if (_cuCurrentSize) p.logoSize = _cuCurrentSize;
-  // Save the toggles' EXPLICIT state (true OR false) so the user can override
-  // an admin-set default. Without this, unchecking the box just removes the
-  // field, and the admin's airport-wide setting kicks back in.
-  // v23125 — ONLY once PAINTED
-  // These reads ran on EVERY save,
-  // including saves from the menu bar with the Customize tab never opened —
-  // writing the checkboxes' default states over the device's real settings.
-  // airlineStyle:'emblem' hides the airline names, so a stray save on one
-  // device erased the names there while another device kept them. Unpainted →
-  // carry the stored values forward, exactly like dayNight and the colours.
-  var hp = document.getElementById('cuHidePrefix');
-  if (hp && hp.dataset.painted === '1') p.hideAirlinePrefix = !!hp.checked;
-  else { var _pv0 = _cuLoad(); if (_pv0 && _pv0.hideAirlinePrefix !== undefined) p.hideAirlinePrefix = _pv0.hideAirlinePrefix; }
-  var hw = document.getElementById('cuHideWeather');
-  if (hw && hw.dataset.painted === '1') p.hideWeather = !!hw.checked;
-  else { var _pv1 = _cuLoad(); if (_pv1 && _pv1.hideWeather !== undefined) p.hideWeather = _pv1.hideWeather; }
-  var ae = document.getElementById('cuAirlineEmblem');
-  if (ae && ae.dataset.painted === '1') p.airlineStyle = ae.checked ? 'emblem' : 'full';
-  else { var _pv2 = _cuLoad(); if (_pv2 && _pv2.airlineStyle) p.airlineStyle = _pv2.airlineStyle; }
+  // v24226 — the three Display Options ticks (hide the airline code, hide the
+  // weather column, emblem only) are gone from this menu: the form reads none
+  // of them, so a save leaves what this browser keeps of them as it is
+  // (cuApplyAndSave merges the form over it) and sends none of them.
   // v24035 — the weather icons' look. v24042 — '' is nothing chosen, which the
   // boards draw as Day & night (the default); Classic is 'classic'.
   // Unpainted → carry forward.
@@ -3056,8 +3032,6 @@ function _cuReadForm() {
   // Font selection (v218.6+)
   var fontSel = document.getElementById('cuFontSelect');
   if (fontSel && fontSel.value) p.font = fontSel.value;
-  // Display mode override (v218.6+) — auto/light/dark
-  if (_cuCurrentMode && _cuCurrentMode !== 'auto') p.displayMode = _cuCurrentMode;
   // Diagnostic — tell the user what we're saving
   try { console.log('[FIDS Customize] Saved prefs:', JSON.stringify(p)); } catch (e) {}
   return p;
@@ -3079,17 +3053,11 @@ function _cuPaintForm(prefs) {
     try { _cuLoadPresetIntoEditor({ colors: prefs.customColors, name: (document.getElementById('cuPresetName') || {}).value || '' }); } catch (e) {}
   }
   try {
-    ['cuColAccent','cuColHdr','cuColHdrText','cuColBg','cuColRowOdd','cuColRowEven','cuColText'].forEach(function (id) {
+    ['cuColHdr','cuColHdrText','cuColBg','cuColRowOdd','cuColRowEven','cuColText'].forEach(function (id) {
       var el = document.getElementById(id); if (el) el.dataset.painted = '1';
     });
   } catch (e) {}
   cuSetPositionUI(prefs.logoPosition || '');
-  var hp = document.getElementById('cuHidePrefix');
-  if (hp) { hp.checked = !!prefs.hideAirlinePrefix; hp.dataset.painted = '1'; }
-  var hw = document.getElementById('cuHideWeather');
-  if (hw) { hw.checked = !!prefs.hideWeather; hw.dataset.painted = '1'; }
-  var ae = document.getElementById('cuAirlineEmblem');
-  if (ae) { ae.checked = (prefs.airlineStyle === 'emblem'); ae.dataset.painted = '1'; }
   var wi = document.getElementById('cuWxIcons');
   // v24042 — a saved 'daynight' (or a look the list no longer has) is the
   // default entry: the select has no separate Day & night line.
@@ -3152,8 +3120,6 @@ function _cuPaintForm(prefs) {
     if ((_e = document.getElementById('cuDnDayStart')))   _e.value = dn.dayStart || '07:00';
     if ((_e = document.getElementById('cuDnNightStart'))) _e.value = dn.nightStart || '19:00';
   }
-  // Display mode pill UI
-  cuSetDisplayModeUI(prefs.displayMode || 'auto');
 }
 
 // ── Day & night scheduling
@@ -3179,10 +3145,14 @@ function cuDayNightChanged() {
 var _cuCurrentPos = '';
 function cuSetPositionUI(pos) {
   _cuCurrentPos = pos || '';
-  ['Default','Left','Center','Right'].forEach(function(name) {
+  // v24226 — Center is no longer offered: it always drew as Left. A saved
+  // center is kept as it is (nothing is sent until another pill is picked),
+  // and Left is lit for it, since Left is what the board shows.
+  var shown = (_cuCurrentPos === 'center') ? 'left' : _cuCurrentPos;
+  ['Default','Left','Right'].forEach(function(name) {
     var el = document.getElementById('cuPos' + name);
     if (el) {
-      var match = (name === 'Default' && !_cuCurrentPos) || (name.toLowerCase() === _cuCurrentPos);
+      var match = (name === 'Default' && !shown) || (name.toLowerCase() === shown);
       el.classList.toggle('active', match);
     }
   });
@@ -3428,30 +3398,9 @@ function cuDeleteCurrentFont() {
   _cuApplyFont('');
 }
 
-// ── Display mode override (v218.6+) ──────────────────────────────────────
-// auto = respect prefers-color-scheme (default)
-// light/dark = force regardless of system preference
-// Implemented by setting body.dataset.fidsMode which mobile CSS reads.
-var _cuCurrentMode = 'auto';
-function cuSetDisplayModeUI(mode) {
-  _cuCurrentMode = mode || 'auto';
-  ['Auto','Light','Dark'].forEach(function(name) {
-    var el = document.getElementById('cuMode' + name);
-    if (el) el.classList.toggle('active', name.toLowerCase() === _cuCurrentMode);
-  });
-}
-function cuSetDisplayMode(mode) {
-  cuSetDisplayModeUI(mode);
-  _cuApplyDisplayMode(mode);
-  cuApplyAndSave();
-}
-function _cuApplyDisplayMode(mode) {
-  if (mode === 'light' || mode === 'dark') {
-    document.body.dataset.fidsMode = mode;
-  } else {
-    delete document.body.dataset.fidsMode;
-  }
-}
+// v24226 — the Display mode override (Auto / Light / Dark) is gone. It set
+// body[data-fids-mode], which the board turns to the direction of its rows
+// (dep or arr) at every draw, so Light and Dark never reached a screen.
 
 // Save form, then re-apply config to the live board
 var _cuThemeExplicitDefault = false;
@@ -3638,8 +3587,10 @@ window.FIDS_CUSTOMIZE = {
 // changed (_cuChangedFields), so an admin publishes the look kept here as a
 // whole with the button in the note: a deliberate act, never a side effect of
 // another save (cuPublishLook).
-var _CU_VISITOR_LOOK = ['theme', 'customColors', 'font', 'logoPosition', 'hideAirlinePrefix',
-  'hideWeather', 'airlineStyle', 'displayMode', 'wxIcons'];
+// v24226 — hideAirlinePrefix, hideWeather, airlineStyle and displayMode left
+// this list with their controls (the settings page sets the first three), so
+// the note never offers to publish what this menu no longer sends.
+var _CU_VISITOR_LOOK = ['theme', 'customColors', 'font', 'logoPosition', 'wxIcons'];
 function _cuDeviceKeys(code) {
   var c = String(code || '').toUpperCase();
   var keys = [
@@ -3697,8 +3648,7 @@ function _cuPaintVisitorNote() {
   if (!d.look.length && !d.keys.length) { el.style.display = 'none'; return; }
   var parts = [];
   var names = { theme: 'theme', customColors: 'colours', font: 'font', logoPosition: 'logo position',
-    hideAirlinePrefix: 'airline code prefix', hideWeather: 'weather', airlineStyle: 'airline names',
-    displayMode: 'display mode', wxIcons: 'weather icons' };
+    wxIcons: 'weather icons' };
   if (d.look.length) parts.push('this browser keeps a look the airport does not have (' + d.look.map(function (k) { return names[k] || k; }).join(', ') + '), and visitors see the airport look');
   if (d.keys.length) parts.push('kept here but not shown to visitors until an editor saves it again while signed in: ' + d.keys.join(', '));
   var txt = document.getElementById('cuVisitorNoteText');
@@ -4320,7 +4270,7 @@ function cuThemeChanged() {
     // painted so _cuReadForm is allowed to read them.
     _cuActivePresetId = null;
     try {
-      ['cuColAccent','cuColHdr','cuColHdrText','cuColBg','cuColRowOdd','cuColRowEven','cuColText'].forEach(function (id) {
+      ['cuColHdr','cuColHdrText','cuColBg','cuColRowOdd','cuColRowEven','cuColText'].forEach(function (id) {
         var el = document.getElementById(id); if (el) el.dataset.painted = '1';
       });
     } catch (e) {}
@@ -4349,10 +4299,16 @@ function cuThemeChanged() {
   cuApplyAndSave();
 }
 
+// v24226 — the Accent swatch is gone (no board shows the accent, apart from
+// faint banner chevrons on a gate or baggage screen 641 to 700 px wide). The accent
+// of the palette loaded last is held here and saved again unchanged, so a
+// stored palette keeps its accent; a new palette gets the swatch's old
+// starting value.
+var _cuEditorAccent = '';
 function _cuLoadPresetIntoEditor(p) {
   var c = (p && p.colors) || {};
+  _cuEditorAccent = c.accent || '';
   var pairs = [
-    ['cuColAccent','cuColAccentHex', c.accent || '#eab308'],
     ['cuColHdr','cuColHdrHex', c.hdr || '#27272a'],
     ['cuColHdrText','cuColHdrTextHex', c.hdrText || '#ffffff'],
     ['cuColBg','cuColBgHex', c.bg || '#0c0c0e'],
@@ -4373,7 +4329,7 @@ function _cuLoadPresetIntoEditor(p) {
 function _cuReadColorsFromEditor() {
   function v(id, fb) { var e = document.getElementById(id); return (e && e.value) ? e.value : fb; }
   return {
-    accent:  v('cuColAccent',  '#eab308'),
+    accent:  _cuEditorAccent || '#eab308',
     hdr:     v('cuColHdr',     '#27272a'),
     hdrText: v('cuColHdrText', '#ffffff'),
     bg:      v('cuColBg',      '#0c0c0e'),
@@ -4499,8 +4455,7 @@ function _cuContrastAudit(c) {
     ['Row Text', c.text, 'Odd Rows', c.rowOdd],
     ['Row Text', c.text, 'Even Rows', c.rowEven],
     ['Row Text', c.text, 'Board BG', c.bg],
-    ['Header Text', c.hdrText, 'Header BG', c.hdr],
-    ['Accent', c.accent, 'Header BG', c.hdr]
+    ['Header Text', c.hdrText, 'Header BG', c.hdr]
   ];
   var bad = [];
   pairs.forEach(function (p) {
