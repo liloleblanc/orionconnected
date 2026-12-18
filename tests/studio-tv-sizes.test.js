@@ -19,21 +19,32 @@
 //     Medium row (42 px at 1920).
 //   · NOTHING CUT: every word stands inside its module and inside every box
 //     on its way there that hides what passes it (a quarter of its size of
-//     slack up and down, where glyphs stand past their line), and no box
-//     ends its words with an ellipsis. On a TV the padding of a module once
-//     pushed its last line out under it (the weather word, the line under an
-//     ad).
+//     slack up and down, where glyphs stand past their line), no box that
+//     is fitted and hides what passes it has a line past its foot, and no
+//     box ends its words with an ellipsis. On a TV the padding of a module
+//     once pushed its last line out under it (the weather word, the line
+//     under an ad), and a text block of two lines in a module a little short
+//     for them lost the feet of its second line (size-clip).
+//   · ONE PIECE, ONE SIZE: a flight number, a gate or belt, a time and a
+//     name of one word (Mont-Joli) stand on one line (never AC / 1983, never
+//     MONT- / JOLI), and every cell of a column of a table
+//     is one size, its heads one size (as the boards draw every time of a
+//     list one size), in a table as narrow as 45 % of the canvas too
+//     (size-narrow; there the words may be under their targets, the table
+//     is too narrow for them, but never split and never cut).
 //   · NO SIDEWAYS SCROLL on the page.
 //   · THE WEATHER ICON: the weather card and the strip at the foot of a
 //     board show the boards' flat icon for the sky, and it loads.
 //
 // Every family of design is drawn (the departures and arrivals hall, the
 // gate, the belt, check-in, the baggage office), with the building blocks
-// (an ad, a text, a clock) and the emergency screen, in the languages with
-// the longest words (de, pt), French, and the scripts with their own fonts
-// (ja, zh, ar, right to left). The page is the player with a design from
-// this browser (?doc=, its sample flights and weather), every host but this
-// checkout's unreachable. It skips when no Chrome or Chromium is installed.
+// (an ad, a text, a clock), the emergency screen, a text block of two lines
+// in a module a little short for them and a narrow table, in all nine board
+// languages (the longest words are de and pt; ja, zh and ar have fonts of
+// their own, ar is right to left) at both sizes. The page is the player
+// with a design from this browser (?doc=, its sample flights and weather),
+// every host but this checkout's unreachable. It skips when no Chrome or
+// Chromium is installed.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -92,6 +103,25 @@ const SEED = `(function () {
   b.modules.push(S.normalizeModule({ id: 'blk-text', type: 'text', props: { text: words, size: 2.2 }, layout: { x: 3, y: 24, w: 60, h: 14 } }, 'fids', 10));
   b.modules.push(S.normalizeModule({ id: 'blk-clock', type: 'clock', props: { size: 4 }, layout: { x: 3, y: 42, w: 30, h: 22 } }, 'fids', 11));
   put(b);
+  // two lines of words at 4% of the canvas in a module a little short for
+  // them: the feet of the second line were cut, and nothing made it smaller
+  var c = S.newDocument({ family: 'fids', airport: ap, id: 'size-clip', name: 'size clip' });
+  c.modules = c.modules.filter(function (m) { return m.type === 'airport-header'; });
+  var long = { en: 'Welcome to the Moncton airport, enjoy jogging happy', fr: 'Bienvenue \u00e0 l\u2019a\u00e9roport de Moncton, bon voyage', es: 'Bienvenidos al aeropuerto de Moncton, buen viaje',
+    de: 'Willkommen am Flughafen Moncton, gute Reise', it: 'Benvenuti all\u2019aeroporto di Moncton, buon viaggio', pt: 'Bem-vindos ao aeroporto de Moncton, boa viagem',
+    ja: '\u30e2\u30f3\u30af\u30c8\u30f3\u7a7a\u6e2f\u3078\u3088\u3046\u3053\u305d\u3001\u826f\u3044\u65c5\u3092\u304a\u697d\u3057\u307f\u304f\u3060\u3055\u3044',
+    zh: '\u6b22\u8fce\u5149\u4e34\u8499\u514b\u987f\u673a\u573a\uff0c\u795d\u60a8\u65c5\u9014\u6109\u5feb\uff0c\u4e00\u8def\u5e73\u5b89\u987a\u5229',
+    ar: '\u0645\u0631\u062d\u0628\u064b\u0627 \u0628\u0643\u0645 \u0641\u064a \u0645\u0637\u0627\u0631 \u0645\u0648\u0646\u0643\u062a\u0648\u0646\u060c \u0631\u062d\u0644\u0629 \u0633\u0639\u064a\u062f\u0629' };
+  c.modules.push(S.normalizeModule({ id: 'blk-long', type: 'text', props: { text: long, size: 4, uppercase: false }, layout: { x: 3, y: 30, w: 60, h: 14.5 } }, 'fids', 10));
+  put(c);
+  // the hall's table at 45% of the canvas with eight rows
+  var n = S.newDocument({ family: 'fids', airport: ap, id: 'size-narrow', name: 'size narrow' });
+  n.modules.forEach(function (m) {
+    m.enabled = true;
+    if (m.type === 'flight-table') { m.layout.w = 45; m.props.maxRows = 8; }
+    if (m.type === 'advertisement') { m.layout.x = 50; m.layout.w = 48; }
+  });
+  put(n);
   var e = S.newDocument({ family: 'fids', airport: ap, id: 'size-emergency', name: 'size emergency' });
   e.scenes.forEach(function (sc) { if (sc.id === 'emergency') sc.rule = { kind: 'data', condition: 'any-boarding' }; });
   put(e);
@@ -99,7 +129,9 @@ const SEED = `(function () {
   return Object.keys(pub).length;
 })()`;
 
-const DOCS = ['size-fids', 'size-gids', 'size-bids', 'size-checkin', 'size-baggage', 'size-blocks', 'size-emergency'];
+const DOCS = ['size-fids', 'size-gids', 'size-bids', 'size-checkin', 'size-baggage', 'size-blocks', 'size-emergency', 'size-clip', 'size-narrow'];
+// a table too narrow for its words: they may be under their targets there
+const NARROW = { 'size-narrow': ['flight-table'] };
 
 // Read once the design is drawn and fitted (fitText runs at the end of each
 // draw), the fonts in and the icons loaded or failed.
@@ -121,7 +153,18 @@ const MEASURE = `(function () {
   boxes.forEach(function (box) {
     var m = box.el, mr = m.getBoundingClientRect();
     if (getComputedStyle(m).display === 'none' || !mr.width) return;
-    var rec = { type: box.type, texts: [], rows: [], icons: [] };
+    var rec = { type: box.type, id: m.getAttribute('data-module-id') || '', texts: [], rows: [], icons: [], clipped: [], cells: [] };
+    // a fitted box that hides what passes it, with a line past its foot
+    [].forEach.call(m.querySelectorAll('[data-fit]'), function (el) {
+      if (getComputedStyle(el).overflowY !== 'visible' && el.scrollHeight > el.clientHeight + 1) rec.clipped.push(el.textContent.replace(/\s+/g, ' ').trim().slice(0, 40) + ' (' + el.scrollHeight + ' in ' + el.clientHeight + ')');
+    });
+    // each fitted cell of a table: its column, its size, its lines
+    [].forEach.call(m.querySelectorAll('.fx-cols>[data-fit-group],.fx-row:not(.fx-row-blank)>[data-fit-group]'), function (el) {
+      var r = document.createRange(); r.selectNodeContents(el);
+      var tops = [];
+      [].forEach.call(r.getClientRects(), function (q) { if (q.width && !tops.some(function (y) { return Math.abs(y - q.top) < 2; })) tops.push(q.top); });
+      rec.cells.push({ group: el.getAttribute('data-fit-group'), field: el.getAttribute('data-field') || '', airline: el.classList.contains('fx-airline'), px: parseFloat(getComputedStyle(el).fontSize), lines: tops.length, t: el.textContent.trim().slice(0, 30) });
+    });
     var walk = document.createTreeWalker(m, NodeFilter.SHOW_TEXT);
     for (var n = walk.nextNode(); n; n = walk.nextNode()) {
       var t = n.nodeValue.replace(/\\s+/g, ' ').trim();
@@ -144,15 +187,18 @@ const MEASURE = `(function () {
       rec.texts.push({ t: t.slice(0, 40), px: px, cls: cls.trim(), tag: el.tagName.toLowerCase(), cut: cut });
     }
     [].forEach.call(m.querySelectorAll('.fx-row:not(.fx-row-blank)'), function (row) { rec.rows.push(row.getBoundingClientRect().height); });
+    // the word over a belt number is in the belt's dark, on its yellow
+    [].forEach.call(m.querySelectorAll('.mod-belt>small'), function (w) { if (getComputedStyle(w).color !== getComputedStyle(w.parentElement).color) rec.clipped.push('the word ' + w.textContent.trim() + ' over the belt is ' + getComputedStyle(w).color + ', not the colour of the belt ' + getComputedStyle(w.parentElement).color); });
     [].forEach.call(m.querySelectorAll('img.wx-icon'), function (i) { rec.icons.push({ src: i.getAttribute('src'), ok: i.complete && i.naturalWidth > 0, w: i.getBoundingClientRect().width }); });
     out.modules.push(rec);
   });
   return out;
 })()`;
 
+const LANGS = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'];
 const VIEWS = [
-  { w: 1920, h: 1080, langs: ['en', 'fr', 'de', 'pt', 'ja', 'zh', 'ar'] },
-  { w: 1680, h: 1050, langs: ['fr', 'de', 'ar'] }
+  { w: 1920, h: 1080, langs: LANGS },
+  { w: 1680, h: 1050, langs: LANGS }
 ];
 
 function judge(view, lang, doc, page) {
@@ -164,12 +210,26 @@ function judge(view, lang, doc, page) {
   for (const m of page.modules) {
     const want = TARGETS[m.type];
     assert.ok(want, `${where(m)}: a kind of module with no size here (add it to TARGETS)`);
+    const narrow = (NARROW[doc] || []).includes(m.type);
+    for (const c of m.clipped) problems.push(`${where(m)}: ${c.startsWith('the word ') ? c : 'a line past the foot of a box that hides it: ' + c}`);
     for (const t of m.texts) {
       if (t.cut) problems.push(`${where(m)}: "${t.t}" is cut (${t.cut})`);
+      if (narrow && t.cls.split(' ').includes('cell')) continue;
       let min = want.all;
       for (const k of Object.keys(want)) if (k !== 'all' && t.cls.split(' ').includes(k)) min = Math.max(min, want[k]);
       if (t.px < min * scale - 0.5) problems.push(`${where(m)}: "${t.t}" is ${t.px.toFixed(1)}px, under its ${(min * scale).toFixed(1)}px`);
     }
+    // a flight number, a gate or belt, a time: one line; a column: one size
+    const sizes = {};
+    for (const c of m.cells) {
+      const whole = (['flight', 'gate', 'time'].includes(c.field) && !c.airline) || (c.field === 'city' && !/\s/.test(c.t));
+      if (whole && c.lines > 1) problems.push(`${where(m)}: "${c.t}" is split over ${c.lines} lines`);
+      (sizes[c.group] = sizes[c.group] || []).push(c.px);
+    }
+    for (const [group, px] of Object.entries(sizes)) {
+      if (Math.max(...px) - Math.min(...px) > 0.1) problems.push(`${where(m)}: the column ${group} is in ${[...new Set(px.map((x) => x.toFixed(1)))].join(', ')}px, not one size`);
+    }
+    if ((m.type === 'flight-table' || m.type === 'claim-table') && !m.cells.length) problems.push(`${where(m)}: no fitted cells in the table`);
     for (const h of m.rows) if (h < ROW_MIN * scale - 0.5) problems.push(`${where(m)}: a row ${h.toFixed(1)}px tall, under the boards' ${(ROW_MIN * scale).toFixed(1)}px`);
     for (const i of m.icons) if (!i.ok) problems.push(`${where(m)}: the weather icon ${i.src} did not load`);
     if (m.type === 'gate-flight') {
@@ -185,7 +245,7 @@ function judge(view, lang, doc, page) {
     // a block that fits keeps the size staff gave it (the seed's: the clock
     // 4% of the canvas's width, the text 2.2%): nothing is made smaller that
     // does not need it
-    const given = { clock: ['b', 4], text: ['div', 2.2] }[m.type];
+    const given = { 'blk-clock': ['b', 4], 'blk-text': ['div', 2.2] }[m.id];
     if (given) {
       const t = m.texts.find((x) => x.tag === given[0]);
       const want = page.frameW * given[1] / 100;
@@ -248,26 +308,41 @@ test('a Studio design on a TV: board-size type in every module, nothing cut, no 
 });
 
 // The icon beside the weather's word is the boards' own: the name fids-core.js
-// gives the WMO code (_wmoAnimIcon), from the flat set of their weather card,
-// in its night form (_wxAnimIcon) when the sun is down where the reading is.
-test('the weather icon is the boards\' own: their name for each code, a file of the flat set, the night form after sunset', () => {
+// gives the WMO code (_wmoAnimIcon), in its night form (_wxAnimIcon) when the
+// sun is down where the reading is, both lifted from fids-core.js and run as
+// written, for every code; the file is of the boards' still flat set
+// (night-flat/, no animation in it).
+function fnSource(src, name) {
+  const i = src.indexOf('function ' + name + '(');
+  assert.ok(i >= 0, name + ' must exist in fids-core.js');
+  let depth = 0, j = src.indexOf('{', i);
+  for (; j < src.length; j++) {
+    if (src[j] === '{') depth++;
+    else if (src[j] === '}' && --depth === 0) break;
+  }
+  return src.slice(i, j + 1);
+}
+
+test('the weather icon is the boards\' own: their name for each code, day and night, a still file of their flat set', () => {
   const fs = require('node:fs');
+  const vm = require('node:vm');
   const Data = require('../fids-current/js/studio-data.js');
   const Render = require('../fids-current/js/studio-render.js');
-  const flat = path.join(__dirname, '..', 'fids-current', 'logos', 'weather', 'flat');
-  const BOARD = { 0: 'clear-day', 1: 'clear-day', 2: 'partly-cloudy-day', 3: 'overcast', 45: 'fog', 51: 'drizzle', 56: 'sleet', 61: 'rain',
-    65: 'extreme-rain', 71: 'snow', 75: 'extreme-snow', 95: 'thunderstorms-day-rain', 99: 'thunderstorms-day-rain' };
-  for (const [code, name] of Object.entries(BOARD)) assert.equal(Render.wxIconName({ code: Number(code) }), name, 'WMO ' + code);
-  for (const code of Object.keys(Data.WMO_KEY)) {
+  const CORE = fs.readFileSync(path.join(__dirname, '..', 'fids-current', 'js', 'fids-core.js'), 'utf8');
+  const BOARD = vm.runInNewContext(fnSource(CORE, '_wmoAnimIcon') + '\n' + fnSource(CORE, '_wxAnimIcon') + '\n({ _wxAnimIcon, _wmoAnimIcon });');
+  const dir = path.join(__dirname, '..', 'fids-current', 'logos', 'weather', 'night-flat');
+  for (let code = 0; code <= 99; code++) {
     for (const night of [false, true]) {
-      const name = Render.wxIconName({ code: Number(code), night });
-      assert.ok(name && fs.existsSync(path.join(flat, name + '.svg')), `WMO ${code}${night ? ' at night' : ''}: ${name}.svg is in the flat set`);
+      const name = Render.wxIconName({ code, night });
+      assert.equal(name, BOARD._wxAnimIcon(code, night), `WMO ${code}${night ? ' at night' : ''}: the boards' name`);
+      const file = path.join(dir, name + '.svg');
+      assert.ok(fs.existsSync(file), `WMO ${code}${night ? ' at night' : ''}: ${name}.svg is in the still flat set`);
+      assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /<animate/, name + '.svg never moves');
     }
   }
-  assert.equal(Render.wxIconName({ code: 0, night: true }), 'clear-night');
-  assert.equal(Render.wxIconName({ code: 2, night: true }), 'partly-cloudy-night');
-  assert.equal(Render.wxIconName({ code: 96, night: true }), 'thunderstorms-rain');
-  assert.equal(Render.wxIconName({ code: 71, night: true }), 'snow', 'snow has no night form');
+  const RENDER_SRC = fs.readFileSync(path.join(__dirname, '..', 'fids-current', 'js', 'studio-render.js'), 'utf8');
+  assert.match(RENDER_SRC, /const WX_ICON_DIR = '\/logos\/weather\/night-flat\/';/, 'the still set, not the flat set that turns');
+  for (const code of Object.keys(Data.WMO_KEY)) assert.ok(Render.wxIconName({ code: Number(code) }), 'WMO ' + code + ' of the words has an icon');
   // the editor's sample has words and no code: the code of its words
   assert.equal(Render.wxIconName({ temperature: 22, unit: 'C', condition: 'Clear' }), 'clear-day');
   assert.equal(Render.wxIconName({}), '', 'no reading, no icon');
@@ -280,4 +355,26 @@ test('the weather icon is the boards\' own: their name for each code, a file of 
   assert.equal(Data.sunDown(-33.95, 151.18, at('2026-12-18T08:50Z')), false, 'Sydney before sunset');
   assert.equal(Data.sunDown(-33.95, 151.18, at('2026-12-18T09:20Z')), true, 'Sydney after sunset');
   assert.equal(Data.sunDown('x', 0, 0), false, 'no place, no night');
+});
+
+// Right to left (ar) the header's stripes and every slanted edge are
+// mirrored, so each slant still faces into the screen; and where the fonts
+// come in after the first draw, everything drawn is fitted again with them:
+// the player's frame, and in the editor its canvas, the state thumbnails and
+// the full-screen preview.
+test('right to left the slants are mirrored; late fonts refit the player and every canvas of the editor', () => {
+  const fs = require('node:fs');
+  const rd = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+  const css = rd('fids-current/css/studio-modules.css');
+  assert.match(css, /\[data-direction="rtl"\] \.fx-motif\{transform:scaleX\(-1\)\}/);
+  assert.match(css, /\[data-direction="rtl"\] \.fx-brand\{[^}]*clip-path:polygon\(100% 0,0 0,4\.6em 100%,100% 100%\)\}/);
+  assert.match(css, /\[data-direction="rtl"\] \.fx-page\{[^}]*clip-path:polygon\(0 0,calc\(100% - 1\.05em\) 0,100% 100%,0 100%\)\}/);
+  assert.match(css, /\[data-direction="rtl"\] \.fx-chip\{[^}]*clip-path:polygon\(0 0,calc\(100% - \.87em\) 0,100% 100%,0 100%\)\}/);
+  const editor = rd('fids-current/js/studio.js');
+  const refit = editor.slice(editor.indexOf('const refitAll = function'), editor.indexOf('};', editor.indexOf('const refitAll = function')));
+  for (const where of ["$('#studioCanvas')", "'#studioScenes .scene-thumb'", "'.studio-preview-frame'"]) assert.ok(refit.includes(where), 'the editor refits ' + where);
+  assert.match(editor, /document\.fonts\.ready\.then\(refitAll\)/);
+  assert.match(editor, /document\.fonts\.addEventListener\('loadingdone', refitAll\)/);
+  const player = rd('fids-current/js/studio-player.js');
+  assert.match(player, /document\.fonts\.addEventListener\('loadingdone', refit\)/);
 });

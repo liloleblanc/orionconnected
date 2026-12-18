@@ -33,15 +33,20 @@
     return k ? T(k, context) : '';
   }
   // ── THE WEATHER ICON (v24237) ───────────────────────────────────────────
-  // The boards' own icon for the sky beside its word: the flat set of the
-  // weather card (logos/weather/flat/, fids-core.js _WX_ICON_DIR), named
-  // from the reading's WMO code as fids-core.js _wmoAnimIcon names it, and
-  // its night form where the set has one (_wxAnimIcon) when the reading
-  // says the sun is down (studio-player.js: the sun at that place, now). A
-  // reading with no code (the editor's sample) takes the code of its words
-  // (studio-data.js WMO_KEY, the WMO half of TIO_KEY); one with neither
-  // draws no icon, and an icon that does not load hides itself.
-  const WX_ICON_DIR = '/logos/weather/flat/';
+  // The boards' own icon for the sky beside its word, named from the
+  // reading's WMO code as fids-core.js _wmoAnimIcon names it, and its night
+  // form where there is one (_wxAnimIcon) when the reading says the sun is
+  // down (studio-player.js: the sun at that place, now). The files are the
+  // boards' still flat set (logos/weather/night-flat/, fids-core.js
+  // _WX_NIGHT_DIR): drawn for a dark ground and never moving. The set the
+  // boards' card names (logos/weather/flat/) turns and breathes and is lemon
+  // and blue as a file; the card makes it white and still before drawing it
+  // (_wxWhiteStill), and an <img> could not, so it is not used here: colour
+  // that moves is for a status, never decoration. A reading with no code
+  // (the editor's sample) takes the code of its words (studio-data.js
+  // WMO_KEY, the WMO half of TIO_KEY); one with neither draws no icon, and
+  // an icon that does not load hides itself.
+  const WX_ICON_DIR = '/logos/weather/night-flat/';
   const WX_NIGHT_FORM = Object.freeze({ 'clear-day': 'clear-night', 'partly-cloudy-day': 'partly-cloudy-night', 'thunderstorms-day-rain': 'thunderstorms-rain' });
   function wmoIcon(code) {
     const c = Number(code);
@@ -298,17 +303,23 @@
     { key: 'status', track: '1.9fr', label: function (arrivals, context) { return T('colStatus', context); } }
   ]);
 
-  // v24237 — every cell's words break between them onto a second line of
-  // the row; a word too long for its column makes that cell smaller
-  // (data-fit, fitText), never an ellipsis
-  function tableCell(key, row, context) {
+  // v24237 — a cell's words break between them onto a second line of the
+  // row; a flight number, a gate or belt, a time and a name with a hyphen
+  // never break
+  // (css/studio-modules.css). What is still too long for its column is made
+  // smaller (data-fit, fitText), never an ellipsis, and the whole column
+  // with it (data-fit-group: one size per column, as the boards draw every
+  // time of a list one size, tests/board-time-one-size.test.js)
+  function tableCell(key, row, context, group) {
     const airline = airlineFromFlight(row[0]);
     const fields = { logo: 'flight', airline: 'flight', destination: 'city', flight: 'flight', gate: 'gate', time: 'time', status: 'status' };
-    const field = ' data-field="' + (fields[key] || 'flight') + '" data-fit';
+    const field = ' data-field="' + (fields[key] || 'flight') + '" data-fit' + (group ? ' data-fit-group="' + escapeHTML(group + ':' + key) + '"' : '');
     switch (key) {
       case 'logo': return airlineLogoHTML(airline.code);
       case 'airline': return '<span class="fx-airline"' + field + '>' + escapeHTML(airline.name) + '</span>';
-      case 'destination': return '<span' + field + '>' + escapeHTML(String(row[1]).replace(/\s*\([A-Z]{3}\)$/, '')) + '</span>';
+      // a name with a hyphen in it is one word (Mont-Joli, never MONT- over
+      // JOLI): it stands whole and is made smaller whole
+      case 'destination': return '<span' + field + '>' + escapeHTML(String(row[1]).replace(/\s*\([A-Z]{3}\)$/, '')).replace(/\S*-\S*/g, function (word) { return '<span class="fx-whole">' + word + '</span>'; }) + '</span>';
       case 'flight': return '<span' + field + '>' + escapeHTML(row[0]) + '</span>';
       case 'gate': return '<span class="fx-gate"' + field + '>' + escapeHTML(row[2]) + '</span>';
       case 'time': return '<span' + field + '>' + escapeHTML(displayTime(row[3], context)) + '</span>';
@@ -345,14 +356,14 @@
     columns.forEach(function (column, index) {
       if (column.key === 'logo' && columns[index + 1] && columns[index + 1].key === 'airline') return;
       const span = column.key === 'airline' && index > 0 && columns[index - 1].key === 'logo' ? ' style="grid-column:span 2"' : '';
-      heads.push('<span data-fit' + span + '>' + escapeHTML(column.label(arrivals, context)) + '</span>');
+      heads.push('<span data-fit data-fit-group="' + escapeHTML(module.id + ':heads') + '"' + span + '>' + escapeHTML(column.label(arrivals, context)) + '</span>');
     });
     const header = '<div class="fx-cols" style="' + grid + '">' + heads.join('') + '</div>';
     let body = source.map(function (entry) {
       const row = entry.row;
       const editRef = context.editing ? ' data-flight-index="' + entry.index + '"' : '';
       return '<div class="fx-row' + rowSceneClass(context, row[4]) + '"' + editRef + ' style="' + grid + '">' +
-        columns.map(function (column) { return tableCell(column.key, row, context); }).join('') + '</div>';
+        columns.map(function (column) { return tableCell(column.key, row, context, module.id); }).join('') + '</div>';
     }).join('');
     for (let filler = source.length; source.length && filler < perPage; filler += 1) body += '<div class="fx-row fx-row-blank"></div>';
     // no rows because the feed could not be read is said so, not "no flights"
@@ -710,11 +721,17 @@
   // start side, which the scroll size does not count: a right-aligned title,
   // a centred panel), or its box past the box it sits in (a cell grown
   // taller than its row). Glyphs stand a little above and below their line
-  // (a clock's digits on a line as tall as they are), so up and down a word
-  // may pass by a third of its size.
+  // (a clock's digits on a line as tall as they are), so up and down the
+  // words and a box that shows what passes it may be passed by a third of
+  // the size. A box that hides what passes it is held to its lines: one
+  // line past its foot is a line cut (a text block of two lines in a module
+  // a little short for them lost the feet of its second line).
   function fitOverflows(el, size) {
     const slack = Math.max(1, size / 3);
-    if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + slack) return true;
+    if (el.scrollWidth > el.clientWidth + 1) return true;
+    const view = el.ownerDocument && el.ownerDocument.defaultView;
+    const hides = !!(view && view.getComputedStyle(el).overflowY !== 'visible');
+    if (el.scrollHeight > el.clientHeight + (hides ? 1 : slack)) return true;
     const a = el.getBoundingClientRect();
     const doc = el.ownerDocument;
     if (doc && typeof doc.createRange === 'function') {
@@ -734,6 +751,7 @@
     const width = root.clientWidth;
     if (!view || typeof view.getComputedStyle !== 'function' || !width) return 0;
     let shrunk = 0;
+    const groups = {};
     Array.prototype.forEach.call(root.querySelectorAll('[data-fit]'), function (el) {
       // from the size it was drawn at (its own style, if it has one)
       if (!el.hasAttribute('data-fit-from')) el.setAttribute('data-fit-from', el.style.fontSize || '');
@@ -747,6 +765,19 @@
         el.style.fontSize = (size / width * 100).toFixed(4) + 'cqw';
         shrunk += 1;
       }
+      const group = el.getAttribute('data-fit-group');
+      if (group) (groups[group] = groups[group] || []).push({ el: el, size: size });
+    });
+    // a group (a column of a table, its heads) is one size: the smallest
+    // any of it had to take
+    Object.keys(groups).forEach(function (key) {
+      const members = groups[key];
+      const least = Math.min.apply(null, members.map(function (m) { return m.size; }));
+      members.forEach(function (m) {
+        if (m.size - least < 0.05) return;
+        m.el.style.fontSize = (least / width * 100).toFixed(4) + 'cqw';
+        shrunk += 1;
+      });
     });
     return shrunk;
   }

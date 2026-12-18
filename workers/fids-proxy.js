@@ -2216,10 +2216,13 @@ const STUDIO_WORD_PROPS = {
   "airline-brand": ["counters"]
 };
 const STUDIO_WORD_MAX = 400;
-// The other properties, and what each may hold.
+// The other properties, and what each may hold. A text or clock block's
+// size (cqw of the canvas) is 1 at least, as the renderer draws it and the
+// editor offers it (studio-render.js textBlockContent, clockBlockContent):
+// 0.6 was 11 px on a 1920 TV.
 const STUDIO_PROP_RULES = {
   color: { colour: true }, fill: { colour: true }, bg: { colour: true }, accent: { colour: true },
-  size: { min: 0.6, max: 12 }, weight: { min: 300, max: 900 }, opacity: { min: 5, max: 100 },
+  size: { min: 1, max: 12 }, weight: { min: 300, max: 900 }, opacity: { min: 5, max: 100 },
   radius: { min: 0, max: 20 }, skew: { min: -45, max: 45 }, maxRows: { min: 3, max: 12 },
   pageSeconds: { min: 3, max: 60 },
   align: { one: ["", "left", "center", "right"] }, fit: { one: ["", "contain", "cover"] },

@@ -2279,8 +2279,16 @@
   canvasElement.addEventListener('pointercancel', onCanvasPointerUp);
   document.addEventListener('keydown', onKeyDown);
   window.addEventListener('resize', updateZoomLabel);
-  // what was fitted before the fonts came in is fitted again with them
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { Render.fitText($('#studioCanvas')); });
+  // what was fitted before the fonts came in is fitted again with them: the
+  // canvas, the state thumbnails and an open full-screen preview, as each
+  // font arrives (the player does the same, studio-player.js)
+  const refitAll = function () {
+    Render.fitText($('#studioCanvas'));
+    $$('#studioScenes .scene-thumb').forEach(function (thumb) { Render.fitText(thumb); });
+    $$('.studio-preview-frame').forEach(function (frame) { Render.fitText(frame); });
+  };
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(refitAll);
+  if (document.fonts && typeof document.fonts.addEventListener === 'function') document.fonts.addEventListener('loadingdone', refitAll);
   window.addEventListener('beforeunload', function () { saveDraft(); });
   clockTimer = setInterval(function () {
     if (pointerState.mode) return;

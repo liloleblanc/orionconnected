@@ -69,6 +69,10 @@
 .fx-row:nth-child(even){background:#12293f}
 .fx-row:nth-child(odd){background:#0e2236}
 .fx-cols>span,.fx-row>span{min-width:0;overflow:hidden}
+/* a flight number, a gate or belt, a time and a name with a hyphen are one
+   piece: never split over two lines (AC / 1983, MONT- / JOLI), made smaller
+   whole with their column instead */
+.fx-row>span[data-field="flight"]:not(.fx-airline),.fx-row>span[data-field="gate"],.fx-row>span[data-field="time"],.fx-row .fx-whole{white-space:nowrap}
 .fx-logo{width:calc(48 * var(--dp));height:calc(48 * var(--dp));border-radius:calc(7 * var(--dp));background:transparent;display:grid;place-items:center;overflow:hidden}
 .fx-logo img{width:100%;height:100%;object-fit:contain}
 .fx-gate{color:#6cc7ff}
@@ -90,6 +94,14 @@
 .fx-foot-right{display:flex;align-items:center;gap:2.3em;white-space:nowrap}
 .fx-foot-right small{color:#67809c;font-size:1.6em;letter-spacing:.14em;text-transform:uppercase}
 .fx-chip{display:flex;align-items:center;background:#f9c20b;color:#101820;font-weight:900;font-size:2.2em;padding:.44em .95em .44em 1.22em;clip-path:polygon(.87em 0,100% 0,100% 100%,0 100%);letter-spacing:.06em}
+/* right to left (ar), the slanted edges and the stripes behind the header
+   are mirrored: each slant still faces into the screen, as it does in the
+   other languages (the brand's toward the stripes, the page number's and the
+   language chip's toward the words) */
+[data-direction="rtl"] .fx-motif{transform:scaleX(-1)}
+[data-direction="rtl"] .fx-brand{padding:0 3.5em 0 6.1em;clip-path:polygon(100% 0,0 0,4.6em 100%,100% 100%)}
+[data-direction="rtl"] .fx-page{padding:.43em 1.45em .43em 1.05em;clip-path:polygon(0 0,calc(100% - 1.05em) 0,100% 100%,0 100%)}
+[data-direction="rtl"] .fx-chip{padding:.44em 1.22em .44em .95em;clip-path:polygon(0 0,calc(100% - .87em) 0,100% 100%,0 100%)}
 /* the building blocks: a text block and a clock take the size staff give
    them, in cqw of the canvas (the saved designs' own unit) */
 .fx-text{height:100%;display:flex;align-items:center;line-height:1.15;overflow:hidden}
@@ -104,10 +116,10 @@
 .fx-brand.is-dark .fx-orbit{border-color:#fff}
 
 /* ── THE WEATHER CARD ──────────────────────────────────────────────────────
-   Where the gate's next flight goes: the label 20, the board's own icon for
-   the sky (150, logos/weather/flat/, the set of the boards' weather card,
-   drawn for a dark ground, so the card is dark like theirs) beside the
-   temperature (96), the city 56, the word for the sky 32. */
+   Where the gate's next flight goes: the label 20, the boards' own icon for
+   the sky (150, logos/weather/night-flat/, their still flat set, drawn for a
+   dark ground, so the card is dark like theirs) beside the temperature (96),
+   the city 56, the word for the sky 32. */
 .wx-card{display:flex;flex-direction:column;gap:1em;padding:4.2em 4.6em;border:1px solid #24476d;border-radius:.6em;background:linear-gradient(160deg,#13315c,#0b1d31 72%);color:#fff;overflow:hidden}
 .wx-card .wx-label{font-size:2em;font-weight:800;letter-spacing:.14em;color:#8ecae6}
 .wx-card .wx-body{flex:1;display:flex;flex-direction:column;justify-content:center;gap:1em}

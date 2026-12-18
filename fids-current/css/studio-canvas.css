@@ -50,7 +50,9 @@
 .mod-band span{color:#e2e8f0}
 /* the belt number 120 under its word 24 */
 .mod-belt{align-self:flex-start;min-width:18em;margin-top:1.6em;padding:1em 2em;background:#f9c20b;color:#101820;border-radius:.8em;text-align:center}
-.mod-belt small{display:block;font-size:2.4em;font-weight:800;letter-spacing:.14em}
+/* the word takes the dark of the belt's yellow, in the baggage office's
+   panel too (whose small words are a pale blue meant for its dark ground) */
+.mod-belt small{display:block;font-size:2.4em;font-weight:800;letter-spacing:.14em;color:inherit}
 .mod-belt div{font-size:12em;font-weight:900;line-height:1}
 /* the flight at the counters 44, its status 36 */
 .mod-dark-panel{height:100%;display:flex;align-items:center;justify-content:space-between;gap:2em;padding:0 3%;background:#0b1728;color:#fff;border-radius:.6em;border:1px solid #24476d;overflow:hidden}
