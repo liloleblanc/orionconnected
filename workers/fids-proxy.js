@@ -1538,6 +1538,19 @@ const SCREEN_VIEWS = ["dep", "arr"];
 const SCREEN_TURNS = ["up", "90", "270"];
 const SCREEN_BLOCKS = ["aircraft", "media", "map"];
 const SCREEN_CHOICE_KEYS = ["langs", "view", "turned", "blocks"];
+// The airports of Québec, where the boards put French first (FR_FIRST in
+// board-strings.js; tests/screen-own-choices.test.js keeps the two equal).
+// A TV there keeps French among its languages: the law and the boards both
+// want French on every public screen there (v24231).
+const SCREEN_FR_FIRST = new Set([
+  "YUL", "YQB", "YHU", "YRJ", "YMX", "YMY", "YBG", "YVO", "YZV", "YUY", "YGP", "YGL",
+  "YGW", "YKQ", "YPX", "YVP", "YHR", "YNA", "YBC", "YTF", "AKV", "YIK", "YZG", "YQC",
+  "YKG", "XGR", "SSQ", "YAH", "YAR", "YAU", "YBJ", "YBX", "YDO", "YEY", "YFE", "YFG",
+  "YGR", "YGV", "YIF", "YJN", "YKL", "YKU", "YLP", "YLQ", "YLS", "YME", "YML", "YMT",
+  "YMW", "YNC", "YND", "YNM", "YNS", "YOI", "YPH", "YPJ", "YPN", "YRI", "YRQ", "YSC",
+  "YTM", "YTQ", "YUD", "YVB", "YWB", "YWQ", "YXK", "YYY", "ZBM", "ZEM", "ZGS", "ZKG",
+  "ZLT", "ZTB",
+]);
 // a belt as the baggage boards name it: 2, 4A, or terminal and belt, 1-4
 const SCREEN_BELT_RE = /^[A-Z0-9]{1,3}(-[A-Z0-9]{1,3})?$/;
 
@@ -1702,7 +1715,18 @@ async function handlePutScreen(request, env, payload, origin, id) {
   const was = doc.screens[id];
   if (was && !canChangeAirport(payload, was.airport)) return airportRefused(origin);
   if (belt === undefined) belt = (was && board === "bids" && typeof was.belt === "string") ? was.belt : "";
-  if (choices === undefined) choices = was ? screenChoicesFor(was.choices, board) : null;
+  if (choices === undefined) {
+    choices = was ? screenChoicesFor(was.choices, board) : null;
+    // A line moved to a Québec airport drops languages without French: the
+    // TV then speaks as the airport does, French first.
+    if (choices && choices.langs && SCREEN_FR_FIRST.has(airport) && choices.langs.indexOf("fr") === -1) {
+      const rest = { ...choices };
+      delete rest.langs;
+      choices = Object.keys(rest).length ? rest : null;
+    }
+  } else if (choices && choices.langs && SCREEN_FR_FIRST.has(airport) && choices.langs.indexOf("fr") === -1) {
+    return jsonResponse({ error: "A TV at a Québec airport keeps French: pick French as one of its two languages" }, 400, origin);
+  }
   doc.screens[id] = {
     name, airport, board, gate,
     claimedAt: (was && was.claimedAt) || Date.now(),
