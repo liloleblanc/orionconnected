@@ -230,7 +230,7 @@ function menuBarMarkup(dom) {
   dom.make('button', 'testFlightBtn', '', stw);
   dom.make('button', 'overrideBtn', '', stw);
   dom.make('button', 'btnAirport', 'btn', ctrl);
-  dom.make('div', 'ctrlBgGroup', 'ctrl-bg-group', ctrl);
+  // v24250 — no Background squares in the bar of the board any more
   dom.make('div', 'apPanel', 'ap-panel hidden');
   return ctrl;
 }
@@ -472,7 +472,8 @@ test('an override kept in this browser before v24230 applies nowhere, its typed 
 // ═══ the admin tabs and the Customize sections ══════════════════════════════
 
 test('the admin tabs follow the token role, not a role anyone can type', () => {
-  const ids = ['smTabAirport', 'smTabMedia', 'smTabUsers', 'smSectionAdmin'];
+  // v24250 — the Users tab is a link to People on the settings page (smUsersMoved)
+  const ids = ['smTabAirport', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'];
   const run = (local, session) => {
     const p = page({ local, session });
     ids.forEach((id) => { const e = p.dom.make('button', id); e.style.display = ''; });
@@ -1165,6 +1166,8 @@ function barControls(p) {
   const calling = (fn) => { for (const n of p.dom.html.walk()) if (n.getAttribute('onclick') === fn) return n; return assert.fail(fn + ' is on the page'); };
   const display = title('Display').parentNode;
   const options = title('Options').parentNode;
+  // (a RegExp for words with markup in them: this page keeps the text of each element alone)
+  const inside = (root, sel, text) => { const e = root.querySelectorAll(sel).find((x) => (text instanceof RegExp ? text.test(x.textContent) : x.textContent === text)); assert.ok(e, sel + ' ' + text); return e; };
   return {
     visitor: {
       'the bar': d.querySelector('.ctrl'), 'its hot zone': id('mbarHotzone'),
@@ -1178,14 +1181,19 @@ function barControls(p) {
     },
     staff: {
       'Operations': title('Operations'), 'Options': title('Options'), 'Customize': title('Customize'), 'Airport': title('Airport'),
-      'Media': title('Media'), 'Users': title('Users'),
+      // v24250 — Users is a link to People on the settings page, not a dropdown
+      'Media': title('Media'), 'the Users link': id('mbarUsersMoved'),
       'the Airport button': id('btnAirport'), 'the airport panel': id('apPanel'), 'its airport search': id('apSelInput'),
-      'the Background label': named('.mbar-sec', 'Background'), 'Background': id('ctrlBgGroup'), 'the Font label': named('.mbar-sec', 'Font'),
-      'Font': display.querySelector('select.mbar-theme'), 'the theme list': options.querySelector('select.mbar-theme'),
+      // v24250 — the Background squares, the Font list of Display and the Quick
+      // theme of Options are gone: one staff line each says where they are
+      'the line in Display': inside(display, '.mbar-moved', 'Font and background: Customize (Managers and Admins).'),
+      'the line in Options': inside(options, '.mbar-moved', 'Theme: Customize.'), 'the Customize link of Options': inside(options, '#mbarCustomize', 'Customize'),
       'Add flight': id('testFlightBtn'), 'Override': id('overrideBtn'),
       'Refresh live data': named('.mbar-link', 'Refresh live data'), 'Sign out': named('.mbar-link', 'Sign out'),
-      'the airport search of Board': id('menuApInput'), 'the FIDS pill': id('smDisplay_main'), 'the GIDS pill': id('smDisplay_gate'),
-      'the BIDS pill': id('smDisplay_baggage'), 'Languages': id('smLangPills'), 'the second gate list': id('menuSubScreen'),
+      // v24250 — the display-type pills and the second gate list of Board are
+      // gone (Display in the bar has them, for everyone): a staff line says so
+      'the airport search of Board': id('menuApInput'), 'the line in Board': inside(id('smTab_display'), 'div', /^Screen type, gate or belt, and Air traffic:/),
+      'Languages': id('smLangPills'),
       'View Mode': id('menuMode_dep'), 'Orientation': id('menuRot_0'), 'Copy Screen URL': id('menuCopyUrlBtn'),
       'the Customize theme': id('cuThemeSelect'),
       'the time of the last update': id('lastUp'), 'the feed': id('apiLabel'), 'the mode badge': id('modeBadge'), 'the live pill': d.querySelector('.live-pill'),
@@ -1263,9 +1271,33 @@ test('a window opened at 700 px or under and made wider has the whole visitor ba
   q.ctx.dispatchEvent({ type: 'resize' });
   q.ctx.dispatchEvent({ type: 'resize' });
   const titles = q.dom.document.querySelectorAll('.mbar-title').map((b) => String(b.innerHTML).split('<')[0]);
-  for (const t of ['Board', 'Search', 'Customize', 'Airport', 'Media', 'Users']) assert.equal(titles.filter((x) => x === t).length, 1, t + ' is in the bar once');
+  for (const t of ['Board', 'Search', 'Customize', 'Airport', 'Media']) assert.equal(titles.filter((x) => x === t).length, 1, t + ' is in the bar once');
+  // v24250 — Users is a link to People on the settings page now, in the bar once, and no dropdown
+  assert.equal(titles.filter((x) => x === 'Users').length, 0, 'no Users dropdown');
+  assert.equal(q.dom.document.querySelectorAll('#mbarUsersMoved').length, 1, 'the Users link is in the bar once');
   titleOf(q.dom, 'Customize').click();
   assert.deepEqual(openTitles(q), ['Customize']);
+});
+
+// v24250 — Quick theme and Custom colours left Options. On a screen of 700 px
+// or less a staff section is not built in the bar, so the plain Customize
+// link of Options is the way to the console there; where Customize is in the
+// bar, the link steps aside.
+test('on a narrow screen staff reach the console from Options, Customize; on a wide one the link steps aside', () => {
+  const q = boardPage({ width: 600, local: { fids_token: ADMIN } });
+  const link = q.dom.document.getElementById('mbarCustomize');
+  assert.ok(link, 'the link is in Options');
+  assert.equal(titleOf(q.dom, 'Customize'), undefined, 'no Customize dropdown at 600 px');
+  assert.notEqual(link.style.display, 'none', 'so the link is shown');
+  const seen = [];
+  q.ctx.openOverlayMenu = () => seen.push('open');
+  q.ctx.smSwitchTab = (t) => seen.push(t);
+  link.click();
+  assert.deepEqual(seen, ['open', 'customize'], 'it opens the console on Customize');
+  q.ctx.innerWidth = 1200;
+  q.ctx.dispatchEvent({ type: 'resize' });
+  assert.ok(titleOf(q.dom, 'Customize'), 'wide: Customize is in the bar');
+  assert.equal(link.style.display, 'none', 'and the link steps aside');
 });
 
 test('signed out on a wide screen, the top edge brings the visitor bar: Display, Search and Board open, no staff dropdown does', () => {
@@ -1283,7 +1315,8 @@ test('signed out on a wide screen, the top edge brings the visitor bar: Display,
   }
   d.querySelector('.ctrl').fire('mouseleave');
   assert.deepEqual(openTitles(p), ['Board'], 'and stays open when the pointer leaves the bar');
-  for (const t of ['Operations', 'Options', 'Customize', 'Airport', 'Media', 'Users']) {
+  // v24250 — Users is a link now, not a dropdown (barControls: never drawn for a visitor)
+  for (const t of ['Operations', 'Options', 'Customize', 'Airport', 'Media']) {
     titleOf(p.dom, t).click();
     assert.deepEqual(openTitles(p), [], t + ' never opens for a visitor');
   }

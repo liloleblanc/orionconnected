@@ -139,9 +139,10 @@ test('the airline logo override of one browser is gone, and the board reads only
   // #1267 deletes the whole Template Designer with both files, so they are
   // left for that PR to take out)
   nowhere(/fids_airline_override_/, 'nothing reads or writes the copy of one browser', ['fids-current/js/designer.js', 'fids-current/js/template-renderer.js']);
-  // the airport logo of Customize stays
-  assert.match(html, /id="luAirportLogo"/);
-  assert.match(html, /onclick="luSaveAirport\(\)"/);
+  // v24250 — the airport logo of one browser in Customize went too: Logos
+  // says where the airport logo is set (the settings page, Airport)
+  assert.doesNotMatch(html, /id="luAirportLogo"|luSaveAirport|luClearAirport/);
+  assert.match(html, /The airport logo: the <a [^>]*href="https:\/\/settings\.orionconnected\.com\/#airport"/);
   // the board, run: a copy this browser holds is not read; the airport override is
   const ctx = {
     _normAirportCode: (c) => String(c || '').trim().toUpperCase() || null,
@@ -209,8 +210,11 @@ test('the gear, the Display, Search and Operations tabs and the LIVE / DEMO word
   assert.doesNotMatch(MENU_CSS, /\.sm-tab\[data-tab="(display|search|settings|design)"\]/, 'no icon for a tab that is gone');
   // the tabs left all have a page, and the console opens on Customize
   const tabs = [...html.matchAll(/<button class="sm-tab[^"]*" data-tab="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(tabs, ['customize', 'airport', 'media', 'users']);
+  // v24250 — Users is a link to People on the settings page, not a tab
+  assert.deepEqual(tabs, ['customize', 'airport', 'media']);
   for (const t of tabs) assert.match(html, new RegExp('<div id="smTab_' + t + '" class="sm-tab-content'), t + ' has its page');
+  assert.doesNotMatch(html, /id="smTab_users"|data-tab="users"/, 'no Users page');
+  assert.match(html, /<a class="sm-tab sm-tab-admin" id="smUsersMoved" data-operator href="https:\/\/settings\.orionconnected\.com\/#people"/, 'the rail links to People');
   assert.match(html, /<button class="sm-tab active" data-tab="customize"/);
   assert.match(html, /<div id="smTab_customize" class="sm-tab-content active" data-operator>/);
   // the Board and Search sections a visitor meets in the bar are still there, unmarked active
@@ -241,8 +245,10 @@ test('the hidden LOAD LIVE and DEMO buttons are gone from the boards; Refresh li
 
 test('the old airline logo size of one browser is gone, with its replay at load', () => {
   nowhere(/menuSetLogoSize|fids_logo_size|logoSizeStyle|menuLogoSize/, 'nothing sets or replays it');
-  // the airport logo of this browser is still put back at load
-  assert.match(MENU, /\/\/ Restore the airport logo on load\n\(function\(\) \{\n  setTimeout\(function\(\) \{\n    try \{\n      var code = _getCurrentAirportCode\(\);\n      _loadAirportLogoForCode\(code\);/);
+  // v24250 — and so is the airport logo of this browser, with its replay at
+  // load: no board reads fids_airport_logo_ (only comments name it)
+  assert.doesNotMatch(noComments(MENU), /Restore the airport logo on load|_loadAirportLogoForCode|menuSetAirportLogo|_applyAirportLogo/);
+  nowhere(/fids_airport_logo_'/, 'nothing reads or writes the airport logo of one browser');
 });
 
 test('the ?src=oag source is gone: a board asks its feed for both directions', () => {

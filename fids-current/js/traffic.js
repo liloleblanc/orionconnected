@@ -1151,7 +1151,9 @@
   }
   function bannerHtml(ap) {
     var lg = '';
-    try { lg = root._fidsResolvedAirportLogo || (typeof fidsDeviceValue === 'function' ? fidsDeviceValue('fids_airport_logo_' + ap) : '') || ''; } catch (e) { lg = ''; }
+    // v24250 — the logo the board resolved from the airport record, never the
+    // copy one browser kept (fids_airport_logo_IATA, no board reads it now)
+    try { lg = root._fidsResolvedAirportLogo || ''; } catch (e) { lg = ''; }
     var tz = apInfo(ap).tz || null, now = new Date();
     var clock = '', date = '', iata = ap, name = '';
     try { clock = _ocClockTime1(now, tz); } catch (e) {}
