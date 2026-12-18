@@ -89,951 +89,14 @@ function smSwitchTab(tabId) {
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// DRY DOCK (v23797)
-//
-// Airports being integrated or repaired: out of every picker, off the stream
-// tours, still reachable by direct link.
-//
-// This panel is NOT a security boundary and is not written as if it were. The
-// three "is this an admin" checks available here all read unsigned local state
-// — one of them reports admin when nobody is signed in at all — so anyone who
-// wants the panel can have it. What stops a write is the worker returning 403,
-// and the job of this code is to REPORT that honestly rather than leave a
-// docked airport on screen as though the save had landed.
+// v24250 — DRY DOCK, SCREENS AND ONE FONT FOR MANY AIRPORTS ARE GONE FROM
+// THE AIRPORT TAB. They were Admin copies of what the settings page does for
+// the same people: Airport (dry dock), Screens, and Look, Font (The same font
+// at other airports). The worker routes they used (/api/dry-dock,
+// /api/screens, /api/bulk-font) stay, and still refuse anyone they refused:
+// the settings page uses them. The Airport tab says where each one went
+// (menu.html, acMoved).
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-var _ddDocked = null;          // null until the first read answers
-var _ddBusy = false;
-// v23996 — the AUTOMATIC dock, read beside the manual one and never mixed into
-// it: `auto` is what the worker docked because the airport's own feed has been
-// blocked for 30 minutes or more (it undocks itself after two good answers),
-// `watch` is feeds failing now but not docked. Neither is ever part of a save:
-// every PUT below is built from _ddDocked, the admin's list alone.
-var _ddAuto = [];
-var _ddAutoInfo = {};
-var _ddWatch = {};
-// v24002 — `partial` is airports whose today is live with a later day missing
-// (tomorrow failed or refused for three minutes or more). Never docked; shown
-// so it is never invisible.
-var _ddPartial = {};
-
-function _ddApi() {
-  try { if (typeof FIDS_API_BASE !== 'undefined') return FIDS_API_BASE; } catch (e) {}
-  return 'https://fids-proxy.n-leblanc1984.workers.dev';
-}
-function _ddSay(msg, bad) {
-  var el = document.getElementById('ddStatus');
-  if (!el) return;
-  el.textContent = msg || '';
-  el.style.color = bad ? '#f87171' : '#9ca3af';
-}
-
-// "12:20" in this browser's clock, from an ISO time; '' when unreadable.
-function _ddHhmm(iso) {
-  var t = Date.parse(iso || '');
-  if (isNaN(t)) return '';
-  try { return new Date(t).toLocaleTimeString('en-CA', { hour: '2-digit', minute: '2-digit', hour12: false }); } catch (e) { return ''; }
-}
-function _ddCodeSafe(c) { return /^[A-Z0-9]{3,4}$/.test(String(c || '')) ? String(c) : ''; }
-function _ddRender() {
-  var box = document.getElementById('ddList');
-  if (!box) return;
-  if (_ddDocked === null) { box.innerHTML = '<span style="font-size:11px;color:#6b7280;">loading…</span>'; return; }
-  var html = _ddDocked.map(function (c) {
-    return '<span style="display:inline-flex;align-items:center;gap:6px;background:#27272a;border:1px solid #52525b;'
-         + 'border-radius:12px;padding:3px 6px 3px 10px;font-size:12px;color:#e5e7eb;letter-spacing:.5px;">' + c
-         + '<button title="Undock ' + c + '" onclick="ddUndock(\'' + c + '\')" '
-         + 'style="background:none;border:none;color:#9ca3af;cursor:pointer;font-size:14px;line-height:1;padding:0 4px;">×</button></span>';
-  }).join('');
-  // Automatic entries: no × — the worker undocks them when the feed answers
-  // twice in a row, and a person cannot un-block an airport's firewall.
-  html += (_ddAuto || []).map(function (c) {
-    c = _ddCodeSafe(c);
-    if (!c) return '';
-    var info = (_ddAutoInfo || {})[c] || {};
-    // v23998 — the time it was DOCKED (dockedAt), not the time the block began
-    // (since), which is 30 minutes earlier; an older worker without dockedAt
-    // is read the same way.
-    // v24217 — an outage docks too (after 3 hours, when the last good list
-    // has run out), and says so: "feed down", not "feed blocked".
-    var down = info.state === 'error';
-    var dockedIso = info.dockedAt
-      || (Date.parse(info.since || '') ? new Date(Date.parse(info.since) + (down ? 3 * 3600000 : 30 * 60000)).toISOString() : '');
-    var since = _ddHhmm(dockedIso);
-    return '<span title="Docked automatically: this airport\'s own feed has been '
-         + (down ? 'down for 3 hours or more' : 'blocked for 30 minutes or more') + '. '
-         + 'It is re-checked every 10 minutes and undocks itself after two good answers." '
-         + 'style="display:inline-flex;align-items:center;gap:6px;background:#1f2933;border:1px dashed #6b7280;'
-         + 'border-radius:12px;padding:3px 10px;font-size:12px;color:#e5e7eb;letter-spacing:.5px;">' + c
-         + '<span style="color:#9ca3af;letter-spacing:0;">auto-docked' + (since ? ' since ' + since : '') + ' — feed ' + (down ? 'down' : 'blocked') + '</span></span>';
-  }).join('');
-  html += Object.keys(_ddWatch || {}).map(function (c) {
-    c = _ddCodeSafe(c);
-    if (!c) return '';
-    var w = _ddWatch[c] || {};
-    var since = _ddHhmm(w.since);
-    var what = w.state === 'blocked' ? 'feed blocked' : 'feed failing';
-    var tail = w.noAuto ? ' — not docked automatically (' + String(w.noAuto).replace(/[<>&"]/g, '') + ')'
-             : (w.state === 'blocked' ? ' — docks itself at 30 min' : ' — not docked (only a block docks)');
-    return '<span style="display:inline-flex;align-items:center;gap:6px;background:none;border:1px dotted #52525b;'
-         + 'border-radius:12px;padding:3px 10px;font-size:12px;color:#9ca3af;letter-spacing:.5px;">' + c
-         + '<span style="letter-spacing:0;">' + what + (since ? ' since ' + since : '') + tail + '</span></span>';
-  }).join('');
-  html += Object.keys(_ddPartial || {}).map(function (c) {
-    c = _ddCodeSafe(c);
-    if (!c) return '';
-    var p = _ddPartial[c] || {};
-    var since = _ddHhmm(p.since);
-    var day = /^\d{4}-\d{2}-\d{2}$/.test(String(p.day || '')) ? ' (' + p.day + ')' : '';
-    // Which side: the worker keeps it per direction (a refused departures'
-    // tomorrow beside arrivals answering whole). Both sides: no prefix.
-    var dk = Object.keys((p.dirs && typeof p.dirs === 'object') ? p.dirs : {}).filter(function (k) { return k === 'dep' || k === 'arr'; });
-    var side = dk.length === 1 ? (dk[0] === 'dep' ? 'departures: ' : 'arrivals: ') : '';
-    var what = side + 'tomorrow' + day + ' ' + (p.failure === 'blocked' ? 'blocked' : 'failing');
-    return '<span title="Today\'s flights answer and are shown live. The airport\'s next day did not come back whole, '
-         + 'so it is left off the board until it does. Never docked: only a blocked today docks." '
-         + 'style="display:inline-flex;align-items:center;gap:6px;background:none;border:1px dotted #52525b;'
-         + 'border-radius:12px;padding:3px 10px;font-size:12px;color:#9ca3af;letter-spacing:.5px;">' + c
-         + '<span style="letter-spacing:0;">' + what + (since ? ' since ' + since : '') + ' — today live, not docked</span></span>';
-  }).join('');
-  box.innerHTML = html || '<span style="font-size:11px;color:#6b7280;">nothing docked</span>';
-}
-
-async function ddLoad() {
-  try {
-    var res = await fetch(_ddApi() + '/api/dry-dock?_oc=' + Date.now(), { cache: 'no-store' });
-    if (!res.ok) { _ddSay('Could not read the dock (HTTP ' + res.status + ')', true); return; }
-    var doc = await res.json();
-    // Same rule as every other reader: only a correctly shaped document is
-    // allowed to become the list. A malformed body that parses to an empty
-    // array would show "nothing docked" over a dock that is not empty, and the
-    // next save would write that emptiness back.
-    if (!doc || typeof doc !== 'object' || !Array.isArray(doc.docked)) {
-      _ddSay('The dock came back in a shape this cannot read — not touching it', true);
-      return;
-    }
-    _ddDocked = doc.docked.slice();
-    _ddAuto = Array.isArray(doc.auto) ? doc.auto.slice() : [];
-    _ddAutoInfo = (doc.autoInfo && typeof doc.autoInfo === 'object') ? doc.autoInfo : {};
-    _ddWatch = (doc.watch && typeof doc.watch === 'object') ? doc.watch : {};
-    _ddPartial = (doc.partial && typeof doc.partial === 'object') ? doc.partial : {};
-    _ddRender();
-    _ddSay(doc.seeded ? 'Showing the starting list — no admin has saved one yet.' : '');
-  } catch (e) {
-    _ddSay('Could not read the dock: ' + e.message, true);
-  }
-}
-
-async function _ddSave(next, what) {
-  if (_ddBusy) return;
-  _ddBusy = true;
-  var before = _ddDocked ? _ddDocked.slice() : null;
-  try {
-    _ddSay(what + '…');
-    var res = await _acFetch(_ddApi() + '/api/dry-dock', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ docked: next })
-    });
-    if (!res.ok) {
-      var err = await res.json().catch(function () { return {}; });
-      // The refusal is the point. Put the list back to what the server still
-      // holds rather than leaving the screen showing a change that did not
-      // happen — that is the failure this panel exists to avoid.
-      _ddDocked = before;
-      _ddRender();
-      _ddSay(res.status === 403 ? 'Refused: this account is not an admin.'
-           : res.status === 401 ? 'Refused: sign in again.'
-           : ('Save failed: ' + (err.error || ('HTTP ' + res.status))), true);
-      return;
-    }
-    var out = await res.json().catch(function () { return null; });
-    _ddDocked = (out && out.config && Array.isArray(out.config.docked)) ? out.config.docked.slice() : next.slice();
-    _ddRender();
-    _ddSay('Saved.');
-  } catch (e) {
-    _ddDocked = before;
-    _ddRender();
-    _ddSay('Save failed: ' + e.message, true);
-  } finally { _ddBusy = false; }
-}
-
-function ddDock() {
-  var inp = document.getElementById('ddCode');
-  if (!inp) return;
-  var c = String(inp.value || '').trim().toUpperCase();
-  if (!/^[A-Z0-9]{3,4}$/.test(c)) { _ddSay('That is not an airport code.', true); return; }
-  if (_ddDocked === null) { _ddSay('Still reading the dock — try again in a moment.', true); return; }
-  if (_ddDocked.indexOf(c) !== -1) { _ddSay(c + ' is already docked.', true); return; }
-  inp.value = '';
-  _ddSave(_ddDocked.concat([c]), 'Docking ' + c);
-}
-function ddUndock(code) {
-  if (_ddDocked === null) return;
-  _ddSave(_ddDocked.filter(function (x) { return x !== code; }), 'Undocking ' + code);
-}
-try {
-  if (typeof window !== 'undefined') { window.ddDock = ddDock; window.ddUndock = ddUndock; window.ddLoad = ddLoad; }
-} catch (e) {}
-
-// Read it when the Airport tab is opened, the way Media loads on its own tab.
-try {
-  var _ddOrigSwitch = window.smSwitchTab;
-  window.smSwitchTab = function (tabId) {
-    if (typeof _ddOrigSwitch === 'function') _ddOrigSwitch(tabId);
-    if (tabId === 'airport') { try { ddLoad(); } catch (e) {} }
-  };
-} catch (e) {}
-
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// SCREENS (v23798)
-//
-// Every TV that has been claimed. A screen carries its own six-character code
-// and asks the server what to show; this panel is where that question gets an
-// answer. Nothing is configured on the TV itself.
-//
-// Same posture as the dry dock: the visibility of this panel is not what
-// enforces admin — every such check in the browser is forgeable. The worker's
-// 403 is. A refused change is reported and the list put back, never left
-// showing something that did not happen.
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-var _scScreens = null;
-var _scBusy = false;
-var SC_BOARDS = { gids: 'Gate board', fids: 'Departures', bids: 'Baggage' };
-
-function _scSay(msg, bad) {
-  var el = document.getElementById('scStatus');
-  if (!el) return;
-  el.textContent = msg || '';
-  el.style.color = bad ? '#f87171' : '#9ca3af';
-}
-
-function _scRender() {
-  var box = document.getElementById('scList');
-  if (!box) return;
-  if (_scScreens === null) { box.innerHTML = '<span style="font-size:11px;color:#6b7280;">loading…</span>'; return; }
-  var ids = Object.keys(_scScreens);
-  if (!ids.length) { box.innerHTML = '<span style="font-size:11px;color:#6b7280;">no screens claimed yet</span>'; return; }
-  ids.sort(function (a, b) {
-    var A = _scScreens[a], B = _scScreens[b];
-    return (A.airport + A.name).localeCompare(B.airport + B.name);
-  });
-  box.innerHTML = ids.map(function (id) {
-    var s = _scScreens[id];
-    return '<div style="display:flex;align-items:center;gap:10px;background:#27272a;border:1px solid #3f3f46;'
-      + 'border-radius:6px;padding:7px 10px;font-size:12.5px;color:#e5e7eb;">'
-      + '<span style="font-family:ui-monospace,Menlo,monospace;color:#f0b429;letter-spacing:1px;">' + id + '</span>'
-      + '<span style="font-weight:600;">' + _scEsc(s.name || '—') + '</span>'
-      + '<span style="color:#9ca3af;">' + _scEsc(s.airport || '') + ' · ' + (SC_BOARDS[s.board] || s.board || '')
-        + (s.gate ? ' · gate ' + _scEsc(s.gate) : '') + '</span>'
-      + '<button title="Forget this screen" onclick="scForget(\'' + id + '\')" '
-      + 'style="margin-left:auto;background:none;border:none;color:#9ca3af;cursor:pointer;font-size:15px;line-height:1;padding:0 4px;">×</button>'
-      + '</div>';
-  }).join('');
-}
-function _scEsc(v) {
-  return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
-    return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
-  });
-}
-
-async function scLoad() {
-  try {
-    var res = await _acFetch(_ddApi() + '/api/screens?_oc=' + Date.now(), { cache: 'no-store' });
-    if (res.status === 403) { _scSay('Sign in as an admin to see the screens.', true); return; }
-    if (!res.ok) { _scSay('Could not read the screens (HTTP ' + res.status + ')', true); return; }
-    var doc = await res.json();
-    // Same rule as everywhere else: only a correctly shaped document becomes
-    // the list. A malformed body that parsed to {} would show "no screens
-    // claimed yet" over a building full of them.
-    if (!doc || typeof doc !== 'object' || !doc.screens || typeof doc.screens !== 'object') {
-      _scSay('The registry came back in a shape this cannot read — not touching it', true);
-      return;
-    }
-    _scScreens = doc.screens;
-    _scRender();
-    _scSay('');
-  } catch (e) { _scSay('Could not read the screens: ' + e.message, true); }
-}
-
-async function _scWrite(id, payload, what, method) {
-  if (_scBusy) return;
-  _scBusy = true;
-  var before = _scScreens ? JSON.parse(JSON.stringify(_scScreens)) : null;
-  try {
-    _scSay(what + '…');
-    var opts = { method: method || 'PUT', headers: { 'Content-Type': 'application/json' } };
-    if (payload) opts.body = JSON.stringify(payload);
-    var res = await _acFetch(_ddApi() + '/api/screens/' + encodeURIComponent(id), opts);
-    if (!res.ok) {
-      var err = await res.json().catch(function () { return {}; });
-      _scScreens = before;                       // the server did not change; nor does the screen
-      _scRender();
-      _scSay(res.status === 403 ? 'Refused: this account is not an admin.'
-           : res.status === 401 ? 'Refused: sign in again.'
-           : ('Failed: ' + (err.error || ('HTTP ' + res.status))), true);
-      return false;
-    }
-    await scLoad();
-    _scSay('Saved. The display picks this up within a few seconds.');
-    return true;
-  } catch (e) {
-    _scScreens = before;
-    _scRender();
-    _scSay('Failed: ' + e.message, true);
-    return false;
-  } finally { _scBusy = false; }
-}
-
-function scClaim() {
-  var code = (document.getElementById('scCode') || {}).value || '';
-  var name = (document.getElementById('scName') || {}).value || '';
-  var ap = (document.getElementById('scAp') || {}).value || '';
-  var board = (document.getElementById('scBoard') || {}).value || 'gids';
-  var gate = String((document.getElementById('scGate') || {}).value || '').trim().toUpperCase();
-  code = String(code).trim().toUpperCase();
-  ap = String(ap).trim().toUpperCase();
-  name = String(name).trim();
-  // The alphabet has no I, O, 0 or 1 — they are the characters read back wrong
-  // off a television, so rejecting them here is a clearer error than a 400.
-  if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) { _scSay('That is not a screen code — six characters, no I, O, 0 or 1.', true); return; }
-  if (!/^[A-Z0-9]{3,4}$/.test(ap)) { _scSay('That is not an airport code.', true); return; }
-  if (!name) { _scSay('Give the screen a name — it is how you will find it later.', true); return; }
-  // Caught here rather than as a 400, because the useful message is about what
-  // the field is FOR: a name of "Gate 4" does not make a screen show gate 4.
-  if (gate && board !== 'gids') { _scSay('Only a gate board has a gate — clear it, or choose Gate board.', true); return; }
-  if (gate && !/^[A-Z]?[0-9]{1,3}[A-Z]?$/.test(gate)) { _scSay('Gate should look like 4, A4, C77 or 12B.', true); return; }
-  _scWrite(code, { name: name, airport: ap, board: board, gate: gate }, 'Claiming ' + code).then(function (ok) {
-    if (!ok) return;
-    try {
-      document.getElementById('scCode').value = '';
-      document.getElementById('scName').value = '';
-      document.getElementById('scGate').value = '';
-    } catch (e) {}
-  });
-}
-
-function scForget(id) {
-  _scWrite(id, null, 'Forgetting ' + id, 'DELETE');
-}
-
-// v23801 — THE GATE FIELD SHOWS WHEN IT APPLIES.
-// It only means something on a gate board, and the first version enforced that
-// by REFUSING the claim — so a screen set to Departures with a gate typed in
-// saved nothing, and the reason only appeared after pressing Claim. A rule you
-// discover by failing is a bad rule. The field now enables and disables with
-// the board type, so the constraint is visible before it is hit.
-function _scSyncGateField() {
-  try {
-    var board = (document.getElementById('scBoard') || {}).value || 'gids';
-    var g = document.getElementById('scGate');
-    if (!g) return;
-    var on = (board === 'gids');
-    g.disabled = !on;
-    g.style.opacity = on ? '' : '.35';
-    g.placeholder = on ? 'Gate' : '—';
-    g.title = on ? 'Gate boards only — 4, A4, C77. Leave empty to let the board choose.'
-                 : 'Only a gate board has a gate.';
-    if (!on) g.value = '';      // so a leftover value cannot refuse the next claim
-  } catch (e) {}
-}
-try {
-  document.addEventListener('change', function (e) {
-    if (e && e.target && e.target.id === 'scBoard') _scSyncGateField();
-  });
-} catch (e) {}
-
-try {
-  if (typeof window !== 'undefined') {
-    window.scClaim = scClaim; window.scForget = scForget; window.scLoad = scLoad; window._scSyncGateField = _scSyncGateField;
-  }
-} catch (e) {}
-
-// Loaded with the Airport tab, beside the dock.
-try {
-  var _scOrigSwitch = window.smSwitchTab;
-  window.smSwitchTab = function (tabId) {
-    if (typeof _scOrigSwitch === 'function') _scOrigSwitch(tabId);
-    if (tabId === 'airport') { try { scLoad(); } catch (e) {} }
-    if (tabId === 'airport') { try { _scSyncGateField(); } catch (e) {} }
-  };
-} catch (e) {}
-
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// ONE FONT FOR MANY AIRPORTS (v23985)
-//
-// Picks a font from the Customize picker's own list and sets it at every live
-// airport, at a group, or at a hand-picked list: a preview of each airport's
-// current font and the new one, a confirm, a per-airport report, and an undo
-// of the last bulk change. The worker (/api/bulk-font) writes each airport
-// config's `font` field, the same field the per-airport picker writes, so
-// boards and streams follow on their 10-second config poll with no restart.
-//
-// Same posture as the dry dock: this panel is not the security boundary. The
-// worker refuses a non-admin with a 403; the panel reports that refusal and
-// then shows what the server still holds, never the change it asked for.
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-var _bf = {
-  loaded: false,   // the airports' fonts have been read from the server
-  fonts: {},       // CODE -> font saved in the airport config ('' = Default)
-  bad: {},         // CODE -> why its config cannot be changed (unreadable)
-  last: null,      // the last bulk change, as the server reports it
-  tour: null,      // TOUR_DEFAULT read from rotate.html; false when unreadable
-  groups: [],
-  labels: {},
-  mode: 'all',
-  picked: {},      // CODE -> true, for "Pick airports"
-  plan: null,      // the previewed change; Apply sends exactly this
-  busy: false,
-  undoAsk: false
-};
-var BF_DEFAULT_LABEL = 'Default (Bricolage Grotesque)';
-var BF_NONE = '__none';
-
-function _bfEsc(v) {
-  return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
-    return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
-  });
-}
-function _bfSay(msg, bad) {
-  var el = document.getElementById('bfStatus');
-  if (!el) return;
-  el.textContent = msg || '';
-  el.className = 'bf-sub' + (bad ? ' bf-bad' : '');
-}
-function _bfLabel(key) {
-  if (!key) return BF_DEFAULT_LABEL;
-  return (_bf.labels && _bf.labels[key]) || String(key);
-}
-function _bfWhen(ms) {
-  try {
-    return new Date(+ms).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  } catch (e) { return ''; }
-}
-function _bfLive() {
-  try {
-    var s = (typeof window !== 'undefined' && window.FIDS_LIVE_AIRPORTS) || null;
-    return s ? Array.from(s).map(String).sort() : [];
-  } catch (e) { return []; }
-}
-function _bfTz() {
-  var out = {};
-  try {
-    if (typeof AP !== 'undefined' && AP) {
-      Object.keys(AP).forEach(function (c) { if (AP[c] && AP[c].tz) out[c] = AP[c].tz; });
-    }
-  } catch (e) {}
-  return out;
-}
-
-// Families for "everyone on …, any weight": a key belongs to a family when it
-// is the family key or starts with it and a hyphen.
-var BF_FAMILIES = [
-  ['ac-nord', 'AC Nord'], ['bricolage', 'Bricolage Grotesque'],
-  ['cabinet', 'Cabinet Grotesk']
-];
-
-// PURE. The groups a font can be aimed at, derived from data the boards
-// already carry: the live roster (FIDS_LIVE_AIRPORTS), each airport's time
-// zone (AP in fids-core), the stream tour (TOUR_DEFAULT in rotate.html) and
-// the font each airport has saved now. tests/bulk-font.test.js runs this
-// against the real roster.
-function bfBuildGroups(ctx) {
-  ctx = ctx || {};
-  var CODE = /^[A-Z0-9]{3,4}$/;
-  function uniq(list) {
-    var seen = {}, out = [];
-    (list || []).forEach(function (c) {
-      c = String(c || '').toUpperCase();
-      if (CODE.test(c) && !seen[c]) { seen[c] = 1; out.push(c); }
-    });
-    return out;
-  }
-  var live = uniq(ctx.live).sort();
-  var tz = ctx.tz || {};
-  var fonts = ctx.fonts || {};
-  var label = typeof ctx.label === 'function' ? ctx.label : function (k) { return k || 'Default'; };
-  function zone(c) { return String(tz[c] || ''); }
-  // Canadian IATA codes all start with Y (the same rule fids-core uses to
-  // derive an ICAO code); the time zone keeps Y-codes elsewhere out.
-  function canada(c) { return /^Y/.test(c) && /^America\//.test(zone(c)); }
-  var ATLANTIC = /^America\/(Halifax|Moncton|St_Johns|Goose_Bay|Glace_Bay)$/;
-  var US = /^(America\/(New_York|Chicago|Denver|Los_Angeles|Phoenix|Detroit|Anchorage|Boise|Juneau|Puerto_Rico|Indiana\/[A-Za-z_]+|Kentucky\/[A-Za-z_]+)|Pacific\/Honolulu)$/;
-  var EUROPE = /^(Europe\/[A-Za-z_]+|Atlantic\/(Reykjavik|Canary|Madeira|Azores|Faroe))$/;
-  var AUSPAC = /^(Australia\/[A-Za-z_]+|Pacific\/(?!Honolulu$)[A-Za-z_]+)$/;
-  var out = [];
-  function add(id, text, codes, kind) {
-    if (codes.length) out.push({ id: id, label: text, codes: codes, kind: kind });
-  }
-  add('region:canada', 'Canada', live.filter(canada), 'region');
-  add('region:atlantic', 'Atlantic Canada', live.filter(function (c) { return canada(c) && ATLANTIC.test(zone(c)); }), 'region');
-  add('region:us', 'United States', live.filter(function (c) { return !canada(c) && US.test(zone(c)); }), 'region');
-  add('region:europe', 'Europe', live.filter(function (c) { return EUROPE.test(zone(c)); }), 'region');
-  add('region:auspac', 'Australia / Pacific', live.filter(function (c) { return AUSPAC.test(zone(c)); }), 'region');
-  if (ctx.tour && ctx.tour.length) add('tour', 'Stream tour', uniq(ctx.tour), 'tour');
-  // By current font: every live airport, plus any airport that has a saved
-  // config without a live feed (its font is real even if nobody watches it).
-  var all = uniq(live.concat(Object.keys(fonts))).sort();
-  var byKey = {};
-  all.forEach(function (c) {
-    var k = fonts[c] ? String(fonts[c]) : '';
-    (byKey[k] = byKey[k] || []).push(c);
-  });
-  BF_FAMILIES.forEach(function (fam) {
-    var keys = Object.keys(byKey).filter(function (k) { return k === fam[0] || k.indexOf(fam[0] + '-') === 0; });
-    if (keys.length < 2) return;      // one key: its own group below says the same
-    var codes = [];
-    keys.forEach(function (k) { codes = codes.concat(byKey[k]); });
-    add('family:' + fam[0], 'Everyone on ' + fam[1] + ', any weight', codes.sort(), 'font');
-  });
-  Object.keys(byKey).filter(function (k) { return k; })
-    .sort(function (a, b) { return (byKey[b].length - byKey[a].length) || (a < b ? -1 : a > b ? 1 : 0); })
-    .forEach(function (k) { add('font:' + k, 'Everyone on ' + label(k), byKey[k].slice(), 'font'); });
-  if (byKey['']) add('font:', 'No font saved — ' + label(''), byKey[''].slice(), 'font');
-  return out;
-}
-
-// PURE. TOUR_DEFAULT out of rotate.html, comments stripped, or null. The
-// rotator is the only owner of the tour list; reading it here means the group
-// can never drift from what the stream actually plays.
-function bfParseTour(html) {
-  var m = /var TOUR_DEFAULT = \[([\s\S]*?)\];/.exec(String(html || ''));
-  if (!m) return null;
-  var body = m[1].replace(/\/\/[^\n]*/g, '');
-  var out = [], re = /'([A-Z0-9]{3,4})'/g, x;
-  while ((x = re.exec(body))) { if (out.indexOf(x[1]) < 0) out.push(x[1]); }
-  return out.length ? out : null;
-}
-
-// PURE. What Apply will send, split for the preview. Airports already on the
-// font are sent too: the write stamps their config newer than any copy a
-// screen saved for itself, so that screen switches as well.
-function bfPlan(codes, font, fonts) {
-  font = font ? String(font) : '';
-  var seen = {}, change = [], same = [];
-  (codes || []).forEach(function (c) {
-    c = String(c || '').toUpperCase();
-    if (!/^[A-Z0-9]{3,4}$/.test(c) || seen[c]) return;
-    seen[c] = 1;
-    var from = (fonts && fonts[c]) ? String(fonts[c]) : '';
-    (from === font ? same : change).push({ code: c, from: from, to: font });
-  });
-  return { font: font, change: change, same: same, codes: change.concat(same).map(function (r) { return r.code; }) };
-}
-
-function _bfFillFonts() {
-  var dst = document.getElementById('bfFont');
-  var src = document.getElementById('cuFontSelect');
-  if (!dst || !src) return false;
-  if (dst.options.length) return true;
-  var ph = document.createElement('option');
-  ph.value = BF_NONE; ph.textContent = 'Choose a font… · Choisir une police…'; ph.disabled = true; ph.selected = true;
-  dst.appendChild(ph);
-  Array.prototype.forEach.call(src.children, function (node) {
-    // v24236 — the picker holds the approved fonts only (no uploads)
-    if (node.tagName === 'OPTGROUP' || node.tagName === 'OPTION') dst.appendChild(node.cloneNode(true));
-  });
-  var labels = {};
-  Array.prototype.forEach.call(dst.options, function (o) {
-    if (o.value === '') o.textContent = BF_DEFAULT_LABEL + ' — clears the airport\'s font';
-    else if (o.value !== BF_NONE) labels[o.value] = o.textContent;
-  });
-  _bf.labels = labels;
-  dst.value = BF_NONE;
-  return true;
-}
-
-function _bfGroupOptions() {
-  var KIND = { region: 'Regions · Régions', tour: 'Streams · Diffusions', font: 'By current font · Selon la police actuelle' };
-  var html = '', kind = '';
-  _bf.groups.forEach(function (g) {
-    if (g.kind !== kind) {
-      if (kind) html += '</optgroup>';
-      html += '<optgroup label="' + _bfEsc(KIND[g.kind] || g.kind) + '">';
-      kind = g.kind;
-    }
-    html += '<option value="' + _bfEsc(g.id) + '">' + _bfEsc(g.label) + ' (' + g.codes.length + ')</option>';
-  });
-  if (kind) html += '</optgroup>';
-  if (_bf.tour === false) html += '<option value="" disabled>Stream tour — the tour list could not be read</option>';
-  return html;
-}
-function _bfGroup(id) {
-  for (var i = 0; i < _bf.groups.length; i++) if (_bf.groups[i].id === id) return _bf.groups[i];
-  return null;
-}
-
-function _bfTargets() {
-  if (_bf.mode === 'all') return _bfLive();
-  if (_bf.mode === 'group') {
-    var g = _bfGroup((document.getElementById('bfGroup') || {}).value || '');
-    return g ? g.codes.slice() : [];
-  }
-  return Object.keys(_bf.picked).filter(function (c) { return _bf.picked[c]; }).sort();
-}
-
-function _bfRender() {
-  _bf.groups = bfBuildGroups({ live: _bfLive(), tz: _bfTz(), tour: _bf.tour || null, fonts: _bf.fonts, label: _bfLabel });
-  var gs = document.getElementById('bfGroup');
-  if (gs) {
-    var keep = gs.value;
-    gs.innerHTML = _bfGroupOptions();
-    if (keep && _bfGroup(keep)) gs.value = keep;
-  }
-  var ca = document.getElementById('bfCustomAdd');
-  if (ca) ca.innerHTML = '<option value="">Add a group to the selection… · Ajouter un groupe…</option>' + _bfGroupOptions();
-  _bfRenderCustom();
-  _bfRenderTarget();
-  _bfRenderUndo();
-}
-
-function _bfRenderCustom() {
-  var box = document.getElementById('bfCustomList');
-  if (!box) return;
-  var live = _bfLive();
-  var all = live.concat(Object.keys(_bf.fonts).filter(function (c) { return live.indexOf(c) < 0; })).sort();
-  box.innerHTML = all.map(function (c) {
-    var on = !!_bf.picked[c];
-    var f = _bf.fonts[c] || '';
-    var sub = live.indexOf(c) < 0 ? 'not live' : (f ? _bfLabel(f) : 'Default');
-    return '<label class="bf-chip' + (on ? ' on' : '') + '" title="' + _bfEsc(c + ' — ' + _bfLabel(f)) + '">'
-      + '<input type="checkbox" data-code="' + _bfEsc(c) + '"' + (on ? ' checked' : '') + ' onchange="bfTogglePick(this)">'
-      + '<b>' + _bfEsc(c) + '</b><small>' + _bfEsc(sub) + '</small></label>';
-  }).join('');
-}
-
-function _bfRenderTarget() {
-  var el = document.getElementById('bfTargetNote');
-  if (!el) return;
-  var n = _bfTargets().length;
-  var what = _bf.mode === 'all' ? 'Every airport with a live feed'
-    : _bf.mode === 'group' ? 'This group'
-    : 'Your selection';
-  el.textContent = what + ': ' + n + ' airport' + (n === 1 ? '' : 's') + ' · ' + n + ' aéroport' + (n === 1 ? '' : 's');
-}
-
-function _bfClearPlan() {
-  _bf.plan = null;
-  var pb = document.getElementById('bfPreviewBox');
-  if (pb) { pb.style.display = 'none'; pb.innerHTML = ''; }
-}
-
-function _bfRow(code, left, right, cls) {
-  var live = _bfLive();
-  var mark = live.length && live.indexOf(code) < 0 ? '*' : '';
-  return '<div class="bf-row' + (cls ? ' ' + cls : '') + '"><span class="bf-c">' + _bfEsc(code) + mark + '</span>'
-    + '<span title="' + _bfEsc(left) + '">' + _bfEsc(left) + '</span><span class="bf-x">→</span>'
-    + '<span title="' + _bfEsc(right) + '">' + _bfEsc(right) + '</span></div>';
-}
-function _bfNote(code, text, cls) {
-  var live = _bfLive();
-  var mark = live.length && live.indexOf(code) < 0 ? '*' : '';
-  return '<div class="bf-row bf-wide"><span class="bf-c">' + _bfEsc(code) + mark + '</span>'
-    + '<span class="' + (cls || '') + '" title="' + _bfEsc(text) + '">' + _bfEsc(text) + '</span></div>';
-}
-function _bfFootnote(codes) {
-  var live = _bfLive();
-  var off = (codes || []).filter(function (c) { return live.length && live.indexOf(c) < 0; });
-  return off.length ? '<div class="bf-sub">* has a saved config but no live feed · configuration sans flux en direct</div>' : '';
-}
-
-function bfSetMode(mode) {
-  _bf.mode = (mode === 'group' || mode === 'custom') ? mode : 'all';
-  ['all', 'group', 'custom'].forEach(function (m) {
-    var b = document.getElementById('bfMode_' + m);
-    if (b) b.classList.toggle('active', m === _bf.mode);
-  });
-  var gw = document.getElementById('bfGroupWrap');
-  if (gw) gw.style.display = _bf.mode === 'group' ? '' : 'none';
-  var cw = document.getElementById('bfCustomWrap');
-  if (cw) cw.style.display = _bf.mode === 'custom' ? '' : 'none';
-  bfFormChanged();
-}
-function bfFormChanged() {
-  _bfClearPlan();
-  _bfRenderTarget();
-}
-function bfTogglePick(el) {
-  var c = el && el.getAttribute('data-code');
-  if (!c) return;
-  _bf.picked[c] = !!el.checked;
-  try { el.parentNode.classList.toggle('on', !!el.checked); } catch (e) {}
-  bfFormChanged();
-}
-function bfCustomAll(on) {
-  if (!on) _bf.picked = {};
-  _bfRenderCustom();
-  bfFormChanged();
-}
-function bfCustomAddGroup(id) {
-  var g = _bfGroup(id);
-  if (g) g.codes.forEach(function (c) { _bf.picked[c] = true; });
-  var ca = document.getElementById('bfCustomAdd');
-  if (ca) ca.value = '';
-  _bfRenderCustom();
-  bfFormChanged();
-}
-
-function bfPreview() {
-  _bfSay('');
-  if (!_bf.loaded) { _bfSay('Still reading the airports\' fonts — try again in a moment.', true); return; }
-  var font = (document.getElementById('bfFont') || {}).value;
-  if (font == null || font === BF_NONE) { _bfSay('Choose a font first. · Choisissez d\'abord une police.', true); return; }
-  var codes = _bfTargets();
-  if (!codes.length) { _bfSay('No airports selected. · Aucun aéroport choisi.', true); return; }
-  var plan = bfPlan(codes, font, _bf.fonts);
-  _bf.plan = plan;
-  var n = plan.codes.length;
-  var html = '<div class="bf-head">' + n + ' airport' + (n === 1 ? '' : 's') + ' will show ' + _bfEsc(_bfLabel(plan.font)) + '</div>'
-    + '<div class="bf-sub">' + plan.change.length + (plan.change.length === 1 ? ' changes font' : ' change font')
-    + (plan.same.length ? ' · ' + plan.same.length + (plan.same.length === 1 ? ' already uses it and is' : ' already use it and are')
-      + ' saved again, so a screen holding its own copy switches too' : '')
-    + ' · ' + n + (n === 1 ? ' aéroport affichera' : ' aéroports afficheront') + ' cette police</div>'
-    + '<div class="bf-rows">'
-    + plan.change.map(function (r) {
-        return _bf.bad[r.code] ? _bfNote(r.code, 'config unreadable — will be left alone', 'bf-warn')
-          : _bfRow(r.code, _bfLabel(r.from), _bfLabel(r.to));
-      }).join('')
-    + plan.same.map(function (r) {
-        return _bf.bad[r.code] ? _bfNote(r.code, 'config unreadable — will be left alone', 'bf-warn')
-          : _bfNote(r.code, 'already ' + _bfLabel(r.to), 'bf-sub');
-      }).join('')
-    + '</div>' + _bfFootnote(plan.codes)
-    + '<div class="bf-actions">'
-    + '<button class="sm-btn sm-btn-primary sm-btn-sm" id="bfApplyBtn" onclick="bfApply()">Apply to ' + n + ' airport' + (n === 1 ? '' : 's') + ' · Appliquer</button>'
-    + '<button class="sm-btn bf-btn2 sm-btn-sm" onclick="bfCancel()">Cancel · Annuler</button>'
-    + '</div>';
-  var pb = document.getElementById('bfPreviewBox');
-  if (pb) { pb.innerHTML = html; pb.style.display = ''; }
-  var rb = document.getElementById('bfResultBox');
-  if (rb) rb.style.display = 'none';
-}
-function bfCancel() { _bfClearPlan(); _bfSay(''); }
-
-function _bfRefusal(res, out, what) {
-  if (res.status === 403) return 'Refused: this account is not an admin. ' + what + ' · Refusé : ce compte n\'est pas administrateur.';
-  if (res.status === 401) return 'Refused: sign in again. ' + what + ' · Reconnectez-vous.';
-  return (out && out.error ? out.error : 'HTTP ' + res.status) + (out && out.bad ? ' (' + out.bad.join(', ') + ')' : '') + '. ' + what;
-}
-
-async function bfApply() {
-  if (_bf.busy || !_bf.plan) return;
-  var plan = _bf.plan;
-  _bf.busy = true;
-  var btn = document.getElementById('bfApplyBtn');
-  if (btn) btn.disabled = true;
-  _bfSay('Applying to ' + plan.codes.length + ' airports… · Application…');
-  try {
-    var res = await _acFetch(_ddApi() + '/api/bulk-font', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ font: plan.font, airports: plan.codes })
-    });
-    var out = await res.json().catch(function () { return null; });
-    if (!res.ok || !out || !Array.isArray(out.results)) {
-      // Refused before anything was written — the preview stays, so the
-      // operator can sign in and press Apply again.
-      _bfSay(res.ok ? 'The answer could not be read — reloading the list.' : _bfRefusal(res, out, 'Nothing was changed.'), true);
-      if (res.ok) await bfLoad(true);
-      return;
-    }
-    _bfClearPlan();
-    _bfShowApplied(out);
-    await bfLoad(true);
-    _bfSay(out.failed ? out.failed + ' airport' + (out.failed === 1 ? '' : 's') + ' could not be changed — see the list.' : '', !!out.failed);
-  } catch (e) {
-    _bfSay('No answer came back (' + e.message + ') — some airports may have changed. The list below is re-read from the server.', true);
-    try { await bfLoad(true); } catch (e2) {}
-  } finally {
-    _bf.busy = false;
-    var b2 = document.getElementById('bfApplyBtn');
-    if (b2) b2.disabled = false;
-  }
-}
-
-function _bfShowApplied(out) {
-  var rb = document.getElementById('bfResultBox');
-  if (!rb) return;
-  var ok = out.results.filter(function (r) { return r.ok; }).length;
-  var head = out.failed
-    ? '<div class="bf-head bf-warn">' + ok + ' changed, ' + out.failed + ' failed · ' + ok + ' modifiés, ' + out.failed + ' en échec</div>'
-    : '<div class="bf-head bf-ok">✓ Done: ' + ok + ' airport' + (ok === 1 ? '' : 's') + ' now on ' + _bfEsc(_bfLabel(out.font)) + ' · Terminé</div>';
-  rb.innerHTML = head
-    + '<div class="bf-sub">Screens and streams switch on their next config check (every 10 s), usually within a minute. · Les écrans suivent en moins d\'une minute.</div>'
-    + '<div class="bf-rows">' + out.results.map(function (r) {
-        return r.ok ? _bfRow(r.code, '✓ ' + _bfLabel(r.from), _bfLabel(r.to))
-          : _bfNote(r.code, '✗ ' + (r.error || 'failed'), 'bf-bad');
-      }).join('') + '</div>'
-    + _bfFootnote(out.results.map(function (r) { return r.code; }));
-  rb.style.display = '';
-}
-
-function _bfRenderUndo() {
-  var box = document.getElementById('bfUndoBox');
-  if (!box) return;
-  var L = _bf.last;
-  if (!L) { box.style.display = 'none'; box.innerHTML = ''; return; }
-  if (L.corrupt) {
-    box.innerHTML = '<div class="bf-sub bf-bad">The undo record could not be read, so the last bulk change cannot be undone from here.</div>';
-    box.style.display = '';
-    return;
-  }
-  var html = '<div class="bf-head">Last bulk change · Dernier changement groupé</div>'
-    + '<div class="bf-sub">' + _bfEsc(_bfLabel(L.font)) + ' at ' + L.count + ' airport' + (L.count === 1 ? '' : 's')
-    + ' · ' + _bfEsc(_bfWhen(L.at)) + (L.by ? ' · ' + _bfEsc(L.by) : '') + '</div>';
-  if (L.undone) {
-    html += '<div class="bf-sub" style="margin-top:4px;">Undone ' + _bfEsc(_bfWhen(L.undoneAt))
-      + (L.undoneBy ? ' by ' + _bfEsc(L.undoneBy) : '') + ' · Annulé</div>';
-  } else if (_bf.undoAsk) {
-    html += '<div style="margin-top:8px;">Put back the font each of these ' + L.count + ' airports had before? An airport whose font was changed since is left as it is. · Remettre la police précédente ?</div>'
-      + '<div class="bf-actions">'
-      + '<button class="sm-btn sm-btn-primary sm-btn-sm" id="bfUndoYes" onclick="bfUndo()">Yes, undo · Oui, annuler</button>'
-      + '<button class="sm-btn bf-btn2 sm-btn-sm" onclick="bfUndoAsk(false)">Keep it · Garder</button>'
-      + '</div>';
-  } else {
-    html += '<div class="bf-actions"><button class="sm-btn bf-btn2 sm-btn-sm" id="bfUndoBtn" onclick="bfUndoAsk(true)">Undo last bulk change · Annuler le dernier changement</button></div>';
-  }
-  box.innerHTML = html;
-  box.style.display = '';
-}
-function bfUndoAsk(on) { _bf.undoAsk = !!on; _bfRenderUndo(); }
-
-async function bfUndo() {
-  if (_bf.busy || !_bf.last || _bf.last.undone || _bf.last.corrupt) return;
-  _bf.busy = true;
-  var yes = document.getElementById('bfUndoYes');
-  if (yes) yes.disabled = true;
-  _bfSay('Undoing… · Annulation…');
-  try {
-    var res = await _acFetch(_ddApi() + '/api/bulk-font/undo', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: _bf.last.id })
-    });
-    var out = await res.json().catch(function () { return null; });
-    _bf.undoAsk = false;
-    if (!res.ok || !out || !Array.isArray(out.results)) {
-      await bfLoad(true);
-      _bfSay(res.ok ? 'The answer could not be read — the list was re-read.' : _bfRefusal(res, out, 'Nothing was undone.'), true);
-      return;
-    }
-    _bfShowUndone(out);
-    await bfLoad(true);
-    _bfSay(out.failed ? out.failed + ' airport' + (out.failed === 1 ? '' : 's') + ' could not be restored — Undo stays available to retry them.' : '', !!out.failed);
-  } catch (e) {
-    _bfSay('No answer came back (' + e.message + ') — the list below is re-read from the server.', true);
-    try { await bfLoad(true); } catch (e2) {}
-  } finally { _bf.busy = false; }
-}
-
-function _bfShowUndone(out) {
-  var rb = document.getElementById('bfResultBox');
-  if (!rb) return;
-  _bfClearPlan();
-  var head = '<div class="bf-head ' + (out.failed ? 'bf-warn' : 'bf-ok') + '">↩ Undone: ' + out.restored + ' restored'
-    + (out.kept ? ' · ' + out.kept + ' changed since, left as they are' : '')
-    + (out.unchanged ? ' · ' + out.unchanged + ' unchanged' : '')
-    + (out.failed ? ' · ' + out.failed + ' failed' : '') + ' · Annulé</div>';
-  rb.innerHTML = head
-    + '<div class="bf-sub">Screens and streams switch back on their next config check, usually within a minute.</div>'
-    + '<div class="bf-rows">' + out.results.map(function (r) {
-        if (r.status === 'restored') return _bfRow(r.code, '↩ ' + _bfLabel(r.from), _bfLabel(r.to));
-        if (r.status === 'kept') return _bfNote(r.code, 'changed since — kept ' + _bfLabel(r.font), 'bf-warn');
-        if (r.status === 'unchanged') return _bfNote(r.code, 'unchanged — ' + _bfLabel(r.font), 'bf-sub');
-        return _bfNote(r.code, '✗ ' + (r.error || 'failed'), 'bf-bad');
-      }).join('') + '</div>';
-  rb.style.display = '';
-}
-
-async function bfLoad(keepStatus) {
-  if (!document.getElementById('bfPanel')) return;
-  _bfFillFonts();
-  if (!_acGetToken()) {
-    _bfSay('Sign in as an admin to set fonts across airports. · Connectez-vous en tant qu\'administrateur.', true);
-    return;
-  }
-  try {
-    var res = await _acFetch(_ddApi() + '/api/bulk-font?_oc=' + Date.now(), { cache: 'no-store' });
-    if (!res.ok) {
-      _bfSay(res.status === 403 ? 'Sign in as an admin to set fonts across airports. · Réservé aux administrateurs.'
-           : 'Could not read the airports\' fonts (HTTP ' + res.status + ').', true);
-      return;
-    }
-    var doc = await res.json();
-    // Only a correctly shaped answer becomes the list: an empty one would
-    // preview every airport as Default when it is not.
-    if (!doc || typeof doc !== 'object' || !doc.airports || typeof doc.airports !== 'object') {
-      _bfSay('The fonts came back in a shape this cannot read — not touching anything.', true);
-      return;
-    }
-    var fonts = {}, bad = {};
-    Object.keys(doc.airports).forEach(function (c) {
-      var a = doc.airports[c] || {};
-      if (a.error) bad[c] = a.error; else fonts[c] = a.font ? String(a.font) : '';
-    });
-    _bf.fonts = fonts; _bf.bad = bad; _bf.last = doc.last || null; _bf.loaded = true;
-  } catch (e) {
-    _bfSay('Could not read the airports\' fonts: ' + e.message, true);
-    return;
-  }
-  if (_bf.tour === null) {
-    try {
-      var r = await fetch('rotate.html?_oc=' + Date.now(), { cache: 'no-store' });
-      _bf.tour = r.ok ? (bfParseTour(await r.text()) || false) : false;
-    } catch (e) { _bf.tour = false; }
-  }
-  _bfRender();
-  if (!keepStatus) _bfSay('');
-}
-
-// The link under the Customize font picker. On the desktop menu bar each
-// console tab is its own dropdown, so open the Airport one; on the mobile
-// console, switch tabs. Either way, land on this section.
-function bfOpenFromCustomize(ev) {
-  try {
-    var titles = document.querySelectorAll('.mbar-title');
-    for (var i = 0; i < titles.length; i++) {
-      if (titles[i].textContent.replace('▾', '').trim() === 'Airport') {
-        if (!titles[i].parentNode.classList.contains('open')) titles[i].click();
-        break;
-      }
-    }
-  } catch (e) {}
-  try { if (typeof window.smSwitchTab === 'function') window.smSwitchTab('airport'); } catch (e) {}
-  setTimeout(function () {
-    var s = document.getElementById('bfSection');
-    if (s && s.scrollIntoView) s.scrollIntoView({ block: 'start' });
-  }, 80);
-}
-
-// Shown exactly when the Airport tab is (its own admin check decides that).
-function _bfSyncLink() {
-  try {
-    var link = document.getElementById('cuBulkFontLink');
-    if (!link) return;
-    var tab = document.getElementById('smTabAirport');
-    var vis = !!tab && tab.style.display !== 'none' && getComputedStyle(tab).display !== 'none';
-    link.style.display = vis ? '' : 'none';
-  } catch (e) {}
-}
-try { if (typeof window !== 'undefined') setInterval(_bfSyncLink, 3000); } catch (e) {}
-
-try {
-  if (typeof window !== 'undefined') {
-    window.bfSetMode = bfSetMode; window.bfFormChanged = bfFormChanged; window.bfTogglePick = bfTogglePick;
-    window.bfCustomAll = bfCustomAll; window.bfCustomAddGroup = bfCustomAddGroup; window.bfPreview = bfPreview;
-    window.bfCancel = bfCancel; window.bfApply = bfApply; window.bfUndoAsk = bfUndoAsk; window.bfUndo = bfUndo;
-    window.bfLoad = bfLoad; window.bfOpenFromCustomize = bfOpenFromCustomize;
-  }
-} catch (e) {}
-
-// Loaded with the Airport tab, beside the dock and the screens.
-try {
-  var _bfOrigSwitch = window.smSwitchTab;
-  window.smSwitchTab = function (tabId) {
-    if (typeof _bfOrigSwitch === 'function') _bfOrigSwitch(tabId);
-    if (tabId === 'airport') { try { bfLoad(); } catch (e) {} }
-  };
-} catch (e) {}
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // THEME (v218.99.11)
@@ -1116,23 +179,18 @@ function closeOverlayMenu() {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // SYNC MENU STATE WITH BOARD
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// v24200 (review) — the display-type pills and the console label of the
-// screen type, staff controls: painted here, for _syncMenu and for
-// changeScreenType (fids-core.js) when the type changes
+// v24200 (review) — the console label of the screen type, a staff word:
+// painted here, for _syncMenu and for changeScreenType (fids-core.js) when the
+// type changes. v24250 — the display-type pills of Board are gone (Display in
+// the bar switches the screen type, for everyone), so there are none to light.
 function _menuSyncDisplay(val) {
-  ['main','gate','baggage','traffic'].forEach(function(t) {
-    var btn = document.getElementById('smDisplay_' + t);
-    if (btn) btn.classList.toggle('active', val === t);
-  });
   // The air traffic screen (traffic.html) is offered only at an airport that
-  // has one (window.FIDS_TRAFFIC_AIRPORTS, fids-core.js): its pill here and
-  // its button on the visitor bar (menubar.js).
+  // has one (window.FIDS_TRAFFIC_AIRPORTS, fids-core.js): its button on the
+  // visitor bar (menubar.js).
   var tAp = String((document.getElementById('apSel') || {}).value || '').toUpperCase();
   var tHas = !!(window.FIDS_TRAFFIC_AIRPORTS || {})[tAp];
-  ['smDisplay_traffic', 'mbarTraffic'].forEach(function(id) {
-    var el = document.getElementById(id);
-    if (el) el.style.display = tHas ? '' : 'none';
-  });
+  var tBtn = document.getElementById('mbarTraffic');
+  if (tBtn) tBtn.style.display = tHas ? '' : 'none';
   var dLabel = document.getElementById('menuDisplayLabel');
   if (dLabel) {
     if (val === 'traffic') {
@@ -1146,18 +204,11 @@ function _menuSyncDisplay(val) {
 }
 
 function _syncMenu() {
-  // Display type pills (and the console label)
+  // The console label of the screen type, and Air traffic in the bar
   _menuSyncDisplay(typeof screenType !== 'undefined' ? screenType : 'main');
 
-  // Sub-screen selector
-  var sub = document.getElementById('menuSubScreen');
-  var origSub = document.getElementById('subScreenSel');
-  var wrap = document.getElementById('smSubScreenWrap');
-  if (sub && origSub) {
-    sub.innerHTML = origSub.innerHTML;
-    sub.value = origSub.value;
-    if (wrap) wrap.style.display = origSub.options.length > 0 ? '' : 'none';
-  }
+  // v24250 — the second gate list of Board (Gate / Carousel) is gone: the
+  // gate or belt box of Display (subScreenSel) is the one, for everyone.
 
   // View mode
   ['dep','arr','rotate'].forEach(function(m) {
@@ -1273,10 +324,6 @@ function menuChangeDisplay(type) {
   setTimeout(function() {
     window.location.href = _menuBoardUrl(ap, target, { mode: mode });
   }, 200);
-}
-
-function menuChangeSubScreen(val) {
-  if (typeof changeSubScreen === 'function') changeSubScreen(val);
 }
 
 function menuSetViewMode(m) {
@@ -2099,80 +1146,13 @@ document.addEventListener('keydown', function(e) {
 // and the sizes of the logos are the row size and the airport logo size of
 // the airport (#1255). A saved fids_logo_size is left where it is, unread.
 
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// AIRPORT LOGO (shown in header next to airport name)
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function _getCurrentAirportCode() {
-  var el = document.getElementById('apSel');
-  if (el && el.value) return el.value.trim().toUpperCase();
-  if (window._gateIata) return window._gateIata;
-  var params = new URLSearchParams(window.location.search);
-  return (params.get('ap') || _menuHostAirport() || 'YQM').toUpperCase();
-}
-
-function menuSetAirportLogo(url) {
-  if (!_acCanEdit()) return;   // v24200 — editors only
-  url = (url || '').trim();
-  var code = _getCurrentAirportCode();
-  try {
-    localStorage.setItem('fids_airport_logo_' + code, url);
-    if (typeof fidsDeviceMark === 'function') fidsDeviceMark('fids_airport_logo_' + code);
-  } catch(e) {}
-  _applyAirportLogo(url);
-}
-
-function _applyAirportLogo(url) {
-  var el = document.getElementById('hdrAirportLogo');
-  var apName = document.getElementById('hdrApName');
-  if (!el) {
-    var hdrCenter = apName ? apName.parentNode : document.querySelector('.hdr-center') || document.querySelector('.hdr');
-    if (!hdrCenter) return;
-    el = document.createElement('img');
-    el.id = 'hdrAirportLogo';
-    el.style.cssText = 'height:44px;object-fit:contain;border-radius:4px;';
-    el.onerror = function() { 
-      this.style.display = 'none';
-      if (apName) apName.style.display = '';
-    };
-    if (apName) {
-      apName.parentNode.insertBefore(el, apName);
-    } else {
-      hdrCenter.insertBefore(el, hdrCenter.firstChild);
-    }
-  }
-  if (url) {
-    el.src = url;
-    el.style.display = '';
-    // Hide airport name text when logo is shown
-    if (apName) apName.style.display = 'none';
-  } else {
-    el.style.display = 'none';
-    el.src = '';
-    // Show airport name text when no logo
-    if (apName) apName.style.display = '';
-  }
-}
-
-function _loadAirportLogoForCode(code) {
-  try {
-    // v24200 — on a signed-out screen, only a logo staff saved (fidsDeviceValue)
-    var url = ((typeof fidsDeviceValue === 'function') ? fidsDeviceValue('fids_airport_logo_' + code) : null) || '';
-    var inp = document.getElementById('menuAirportLogo');
-    if (inp) inp.value = url;
-    _applyAirportLogo(url);
-  } catch(e) {}
-}
-
-// Restore the airport logo on load
-(function() {
-  setTimeout(function() {
-    try {
-      var code = _getCurrentAirportCode();
-      _loadAirportLogoForCode(code);
-    } catch(e) {}
-  }, 500);
-})();
-
+// v24250 — THE AIRPORT LOGO OF ONE BROWSER IS GONE (menuSetAirportLogo, its
+// restore at load, and the small logo it put beside the airport name). It was
+// kept in this browser only (fids_airport_logo_IATA), showed twice after a
+// reload, and fought the logo of the airport: a TV holding one kept showing
+// it after the logo was taken off on the settings page. No board reads that
+// key now (fids-core.js); the airport logo is the one of the airport record,
+// set on the settings page (Airport, Airport logo).
 
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
    PHASE 3 — AIRPORT ADMIN PANEL (admin-only)
@@ -2203,7 +1183,8 @@ function _menuMayPublish(code) {
 }
 function _menuSyncAdminTabs() {
   var admin = _menuIsAdmin();
-  ['smTabAirport', 'smTabMedia', 'smTabUsers', 'smSectionAdmin'].forEach(function (id) {
+  // v24250 — the Users tab is a link to People on the settings page (smUsersMoved)
+  ['smTabAirport', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'].forEach(function (id) {
     var el = document.getElementById(id);
     if (el) el.style.display = admin ? '' : 'none';
   });
@@ -2211,7 +1192,7 @@ function _menuSyncAdminTabs() {
   // (v24236: the first tab of the console; it has no Display tab any more).
   if (!admin) {
     var open = document.querySelector('.sm-tab-content.active');
-    if (open && /^smTab_(airport|media|users)$/.test(open.id || '') && typeof window.smSwitchTab === 'function') window.smSwitchTab('customize');
+    if (open && /^smTab_(airport|media)$/.test(open.id || '') && typeof window.smSwitchTab === 'function') window.smSwitchTab('customize');
   }
   return admin;
 }
@@ -2232,106 +1213,11 @@ function _menuSyncAdminTabs() {
   };
 })();
 
-/* ━━━ USERS ADMIN TAB ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-   Admin-only staff-login management: list / create / delete users via the
-   Worker /auth/users endpoints. Uses _acFetch (bearer token from the admin
-   session). Mirrors setupAirportAdminTab's admin gating. The Worker enforces
-   admin-only server-side; this UI just exposes it. */
-function _usEsc(s) {
-  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
-    return ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c];
-  });
-}
-var _US_ROLE_LABEL = { admin: 'Admin', operator: 'Manager', viewer: 'Regular', demo: 'Demo' };
-
-function usFlash(msg, isError) {
-  var el = document.getElementById('usFlash');
-  if (!el) return;
-  el.textContent = msg || '';
-  el.style.display = msg ? 'block' : 'none';
-  el.style.background = isError ? '#7f1d1d' : '#064e3b';
-  el.style.color = '#fff';
-  if (msg) setTimeout(function(){ if (el.textContent === msg) { el.style.display = 'none'; el.textContent = ''; } }, 4500);
-}
-
-async function usRefresh() {
-  var list = document.getElementById('usList');
-  if (!list) return;
-  list.innerHTML = '<div style="font-size:12px;color:#6b7280;font-style:italic;padding:14px;text-align:center;">Loading…</div>';
-  try {
-    var res = await _acFetch(_AC_WORKER_URL + '/auth/users', { cache: 'no-cache' });
-    if (res.status === 401 || res.status === 403) {
-      list.innerHTML = '<div style="font-size:12px;color:#fbbf24;padding:14px;text-align:center;">Log in as an admin to manage users.</div>';
-      return;
-    }
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    var data = await res.json();
-    var users = (data && data.users) || [];
-    if (!users.length) { list.innerHTML = '<div style="font-size:12px;color:#6b7280;padding:14px;text-align:center;">No users yet.</div>'; return; }
-    users.sort(function(a, b){ return String(a.username||'').localeCompare(String(b.username||'')); });
-    list.innerHTML = users.map(function(u){
-      var role = _US_ROLE_LABEL[u.role] || u.role || '';
-      var nm = _usEsc(u.username);
-      var disp = (u.displayName && u.displayName !== u.username) ? ' · ' + _usEsc(u.displayName) : '';
-      var del = (u.role === 'admin')
-        ? '<span style="font-size:10px;color:#6b7280;">protected</span>'
-        : '<button onclick="usDelete(&quot;' + nm + '&quot;)" class="sm-btn sm-btn-danger sm-btn-sm">Delete</button>';
-      return '<div style="display:flex;align-items:center;gap:8px;padding:7px 8px;border-bottom:1px solid #1f2937;">'
-        + '<div style="flex:1;min-width:0;">'
-        +   '<div style="font-size:13px;color:#e5e7eb;font-weight:600;">' + nm + '<span style="color:#9ca3af;font-weight:400;">' + disp + '</span></div>'
-        +   '<div style="font-size:11px;color:#9ca3af;">' + role + '</div>'
-        + '</div>' + del + '</div>';
-    }).join('');
-  } catch (e) {
-    list.innerHTML = '<div style="font-size:12px;color:#f87171;padding:14px;text-align:center;">Failed to load users.</div>';
-  }
-}
-
-async function usCreate() {
-  var name = ((document.getElementById('usNewName')||{}).value || '').trim();
-  var disp = ((document.getElementById('usNewDisplay')||{}).value || '').trim();
-  var pass = ((document.getElementById('usNewPass')||{}).value || '').trim();
-  var role = (document.getElementById('usNewRole')||{}).value || 'operator';
-  if (!name || !pass) { usFlash('Username and password are required.', true); return; }
-  try {
-    var res = await _acFetch(_AC_WORKER_URL + '/auth/users', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: name, password: pass, role: role, displayName: disp || name })
-    });
-    var data = {}; try { data = await res.json(); } catch (e) {}
-    if (res.status === 401 || res.status === 403) { usFlash('Admin access required — log in as an admin.', true); return; }
-    if (!res.ok) { usFlash(data.error || ('Failed (HTTP ' + res.status + ')'), true); return; }
-    usFlash('Created ' + name + ' (' + (_US_ROLE_LABEL[role] || role) + ').', false);
-    document.getElementById('usNewName').value = '';
-    document.getElementById('usNewDisplay').value = '';
-    document.getElementById('usNewPass').value = '';
-    usRefresh();
-  } catch (e) { usFlash('Network error creating user.', true); }
-}
-
-async function usDelete(username) {
-  if (!username) return;
-  if (!confirm('Delete user "' + username + '"? This cannot be undone.')) return;
-  try {
-    var res = await _acFetch(_AC_WORKER_URL + '/auth/users/' + encodeURIComponent(username), { method: 'DELETE' });
-    var data = {}; try { data = await res.json(); } catch (e) {}
-    if (res.status === 401 || res.status === 403) { usFlash('Admin access required.', true); return; }
-    if (!res.ok) { usFlash(data.error || ('Failed (HTTP ' + res.status + ')'), true); return; }
-    usFlash('Deleted ' + username + '.', false);
-    usRefresh();
-  } catch (e) { usFlash('Network error deleting user.', true); }
-}
-
-// Show the Users tab for admins; refresh it whenever it's opened.
-(function setupUsersAdminTab() {
-  // v24200 — shown and hidden with the other admin tabs (_menuSyncAdminTabs)
-  var _orig = window.smSwitchTab;
-  window.smSwitchTab = function(tabId) {
-    if (typeof _orig === 'function') _orig(tabId);
-    if (tabId === 'users') { try { usRefresh(); } catch (e) {} }
-  };
-})();
+// v24250 — THE USERS TAB IS GONE. Its list, Add User and Delete were an Admin
+// copy of People on the settings page, which also changes a role, the
+// airports of a Manager and a password. The worker routes (/auth/users) stay,
+// Admin only, as before. The nav rail and the bar link to People
+// (smUsersMoved, menubar.js).
 
 // ── Helper: get the airport code currently selected on the board ─────
 function _acCurrentCode() {
@@ -2358,12 +1244,6 @@ function _acGetToken() {
     if (typeof fidsSession === 'function') { var s = fidsSession(); return s ? s.token : null; }
   } catch (e) {}
   return null;
-}
-// v24200 — an editor: admin or operator (fidsCanEdit in fids-core.js). The
-// settings this browser keeps for visitors (logos, airline logos) are theirs
-// to change, never a read-only viewer.
-function _acCanEdit() {
-  try { return typeof fidsCanEdit === 'function' && fidsCanEdit() === true; } catch (e) { return false; }
 }
 
 // ── authFetch wrapper — works whether or not Auth module is loaded ───
@@ -2457,228 +1337,28 @@ function _acFlash(msg, isError) {
   }
 }
 
-// ── Refresh entire admin panel for current airport ───────────────────
+// ── Refresh the Airport tab for the current airport ──────────────────
+// v24250 — the header and the airline logo overrides: Display Name, Airport
+// Logo (Pick from Library, Remove), the logo position and Save airport config
+// are gone (the settings page, Airport). The airport record is read for the
+// header only, from the public route.
 async function acRefreshPanel() {
   var code = _acCurrentCode();
-  // Header
   var codeEl = document.getElementById('acAirportCode');
   if (codeEl) codeEl.textContent = code;
   var statusEl = document.getElementById('acAirportStatus');
-  // Reset the form to placeholder state
-  document.getElementById('acDisplayName').value = '';
-  acSetPositionUI('left');
-  _acSetLogoPreview(null);
-  // Reset Phase 4 toggles to defaults
-  var _t = document.getElementById('acThemeSelect');     if (_t) _t.value = 'navy-board';
-  var _hp = document.getElementById('acHidePrefix');     if (_hp) _hp.checked = false;
-  var _hw = document.getElementById('acHideWeather');    if (_hw) _hw.checked = false;
-  var _ae = document.getElementById('acAirlineEmblem');  if (_ae) _ae.checked = false;
-  // Fetch current config from Worker (public endpoint — works without admin)
   try {
     var res = await fetch(_AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code), { cache: 'no-cache' });
     if (res.status === 404) {
       if (statusEl) { statusEl.textContent = 'no config'; statusEl.style.background = '#374151'; statusEl.style.color = '#9ca3af'; }
     } else if (res.ok) {
-      var cfg = await res.json();
       if (statusEl) { statusEl.textContent = 'configured'; statusEl.style.background = '#065f46'; statusEl.style.color = '#d1fae5'; }
-      document.getElementById('acDisplayName').value = cfg.displayName || '';
-      if (cfg.logo) {
-        if (cfg.logo.url) _acSetLogoPreview(cfg.logo.url);
-        if (cfg.logo.position) acSetPositionUI(cfg.logo.position);
-      }
-      if (_t  && cfg.theme) _t.value = cfg.theme;
-      if (_hp) _hp.checked = !!cfg.hideAirlinePrefix;
-      if (_hw) _hw.checked = !!cfg.hideWeather;
-      if (_ae) _ae.checked = (cfg.airlineStyle === 'emblem');
     }
   } catch (e) {
     if (statusEl) { statusEl.textContent = 'load failed'; statusEl.style.background = '#7f1d1d'; statusEl.style.color = '#fecaca'; }
   }
   // Refresh airline overrides
   await acLoadOverrideList();
-}
-
-// ── Airport logo: preview helper for the redesigned card (v218.99.14) ──
-function _acSetLogoPreview(url, label) {
-  var img = document.getElementById('acLogoPreview');
-  var empty = document.getElementById('acLogoEmpty');
-  var lbl = document.getElementById('acLogoLabel');
-  var msg = document.getElementById('acLogoMsg');
-  if (!img || !empty) return;
-  if (url) {
-    img.src = url;
-    img.style.display = '';
-    empty.style.display = 'none';
-    if (lbl) lbl.textContent = label || 'Logo set';
-    if (msg) msg.textContent = 'From the Media Library.';
-  } else {
-    img.src = '';
-    img.style.display = 'none';
-    empty.style.display = '';
-    if (lbl) lbl.textContent = 'No logo set';
-    if (msg) msg.textContent = 'Pick from the Media Library or upload a new one.';
-  }
-}
-
-// v24221 — the logo saved for a pick from the library: the new picture, with
-// the rest of the logo as it was (its size in the band, its position). A PUT
-// replaces the whole logo, so sending the picture alone reset a size picked
-// in Settings to Large. The file of an uploaded logo is not this one any
-// more, so its r2Key and uploadedAt go, as in Settings (pickedLogo).
-function _acLogoForLibraryPick(old, item) {
-  var logo = {};
-  if (old && typeof old === 'object' && !Array.isArray(old)) {
-    Object.keys(old).forEach(function(k) { if (k !== 'r2Key' && k !== 'uploadedAt') logo[k] = old[k]; });
-  }
-  logo.url = item.url;
-  logo.library_id = item.id;
-  return logo;
-}
-
-// v218.99.14 — pick airport logo from the Media Library (replaces the old
-// direct-upload dropzone). The picker filters to category 'airport-logo'.
-function acPickLogoFromLibrary() {
-  if (!window.FIDS_MEDIA_PICKER) return;
-  window.FIDS_MEDIA_PICKER.open({
-    category: 'airport-logo',
-    type: 'image',
-    title: 'Pick airport logo',
-    allowUpload: true,
-    onPick: async function(item) {
-      var code = _acCurrentCode();
-      _acFlash('Saving logo…', false);
-      try {
-        // v24221 — the logo as stored now, so its other fields are kept. No
-        // record yet (404) is no logo; any other failed read saves nothing
-        // rather than wipe the size.
-        var oldRes = await fetch(_AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code), { cache: 'no-cache' });
-        if (!oldRes.ok && oldRes.status !== 404) throw new Error('could not read the airport (HTTP ' + oldRes.status + ')');
-        var oldCfg = oldRes.ok ? await oldRes.json() : {};
-        var res = await _acFetch(_AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code), {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ logo: _acLogoForLibraryPick(oldCfg && oldCfg.logo, item) })
-        });
-        if (!res.ok) {
-          var err = await res.json().catch(function() { return {}; });
-          throw new Error(err.error || ('HTTP ' + res.status));
-        }
-        _acSetLogoPreview(item.url, item.label);
-        _acFlash('Logo updated.', false);
-        try { delete window.FIDS_AIRPORT._cache[code]; window.FIDS_AIRPORT.load(code); } catch (e) {}
-      } catch (e) {
-        _acFlash('Save failed: ' + e.message, true);
-      }
-    }
-  });
-}
-
-// Legacy direct-upload handler — kept as a fallback if anything else still
-// calls it, but the UI no longer triggers it.
-async function acHandleLogoFile(file) {
-  if (!file) return;
-  if (file.size > 5 * 1024 * 1024) { _acFlash('Logo too large (max 5 MB).', true); return; }
-  var code = _acCurrentCode();
-  _acFlash('Uploading logo…', false);
-  try {
-    var res = await _acFetch(_AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code) + '/logo', {
-      method: 'POST',
-      headers: { 'Content-Type': file.type || 'application/octet-stream' },
-      body: file
-    });
-    if (!res.ok) {
-      var err = await res.json().catch(function() { return {}; });
-      throw new Error(err.error || ('HTTP ' + res.status));
-    }
-    var data = await res.json();
-    if (data && data.logo && data.logo.url) {
-      _acSetLogoPreview(data.logo.url);
-      _acFlash('Logo uploaded.', false);
-      try { delete window.FIDS_AIRPORT._cache[code]; } catch (e) {}
-      try { window.FIDS_AIRPORT.load(code); } catch (e) {}
-    }
-  } catch (e) {
-    _acFlash('Upload failed: ' + e.message, true);
-  }
-}
-
-async function acRemoveLogo() {
-  var code = _acCurrentCode();
-  // Just clear the logo field via PUT — we don't truly delete the R2 file here,
-  // it'll be replaced or orphaned. Cheaper than a separate delete endpoint.
-  try {
-    var res = await _acFetch(_AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code), {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ logo: null })
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    _acSetLogoPreview(null);
-    _acFlash('Logo cleared.', false);
-    try { delete window.FIDS_AIRPORT._cache[code]; window.FIDS_AIRPORT.load(code); } catch(e) {}
-  } catch (e) {
-    _acFlash('Clear failed: ' + e.message, true);
-  }
-}
-
-// ── Logo position toggle ──────────────────────────────────────────────
-var _acCurrentPosition = 'left';
-function acSetPositionUI(pos) {
-  _acCurrentPosition = pos;
-  ['Left','Center','Right'].forEach(function(name) {
-    var btn = document.getElementById('acPos' + name);
-    if (btn) btn.classList.toggle('active', name.toLowerCase() === pos);
-  });
-}
-function acSetPosition(pos) {
-  acSetPositionUI(pos);
-}
-
-// ── Save airport config (display names + position) ────────────────────
-async function acSaveAirportConfig() {
-  var code = _acCurrentCode();
-  // v24226 — the Long name box is gone (nothing showed it); a stored long
-  // name is left as it is, because this save no longer names it.
-  var body = {
-    displayName: document.getElementById('acDisplayName').value.trim()
-  };
-  // Phase 4 toggles
-  var _t = document.getElementById('acThemeSelect');
-  if (_t) body.theme = _t.value || 'navy-board';
-  var _hp = document.getElementById('acHidePrefix');
-  if (_hp) body.hideAirlinePrefix = !!_hp.checked;
-  var _hw = document.getElementById('acHideWeather');
-  if (_hw) body.hideWeather = !!_hw.checked;
-  var _ae = document.getElementById('acAirlineEmblem');
-  if (_ae) body.airlineStyle = _ae.checked ? 'emblem' : 'full';
-  // Merge position into the existing logo object so we don't overwrite the URL
-  try {
-    var existingRes = await fetch(_AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code), { cache: 'no-cache' });
-    var existing = existingRes.ok ? await existingRes.json() : {};
-    var logo = existing.logo || {};
-    logo.position = _acCurrentPosition;
-    body.logo = logo;
-  } catch (e) {
-    body.logo = { position: _acCurrentPosition };
-  }
-  _acFlash('Saving…', false);
-  try {
-    var res = await _acFetch(_AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code), {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    _acFlash('Saved.', false);
-    var statusEl = document.getElementById('acAirportStatus');
-    if (statusEl) { statusEl.textContent = 'configured'; statusEl.style.background = '#065f46'; statusEl.style.color = '#d1fae5'; }
-    // Bust resolver cache + force board to re-apply theme/layout/toggles
-    try { delete window.FIDS_AIRPORT._cache[code]; } catch(e) {}
-    try { await window.FIDS_AIRPORT.load(code); } catch(e) {}
-    try { if (typeof applyAirportConfigToBoard === 'function') applyAirportConfigToBoard(code); } catch(e) {}
-  } catch (e) {
-    _acFlash('Save failed: ' + e.message, true);
-  }
 }
 
 // v24226 — Delete config is gone: one click wiped the airport's whole look
@@ -2800,29 +1480,8 @@ async function acDeleteAirlineOverride(airlineCode) {
   }
 }
 
-// ── Drag-drop wiring (lazy — runs once when the airport tab opens first) ─
-(function wireDragDrop() {
-  var done = false;
-  function setupOnce() {
-    if (done) return;
-    var drop = document.getElementById('acLogoDrop');
-    if (!drop) return;       // not rendered yet
-    done = true;
-    drop.addEventListener('click', function() { document.getElementById('acLogoFile').click(); });
-    drop.addEventListener('dragover', function(e) { e.preventDefault(); drop.style.borderColor = '#3b82f6'; });
-    drop.addEventListener('dragleave', function() { drop.style.borderColor = '#4b5563'; });
-    drop.addEventListener('drop', function(e) {
-      e.preventDefault();
-      drop.style.borderColor = '#4b5563';
-      var f = e.dataTransfer.files && e.dataTransfer.files[0];
-      if (f) acHandleLogoFile(f);
-    });
-  }
-  // Try repeatedly until the dom is loaded
-  var t = setInterval(function() { setupOnce(); if (done) clearInterval(t); }, 500);
-  setTimeout(function() { clearInterval(t); }, 30000);
-})();
-
+// v24250 — the drag-drop wiring of the old airport logo upload (its drop
+// zone left menu.html long ago) is gone with the Airport Logo card.
 
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
    CUSTOMIZE TAB — appearance overrides for everyone (per-device)
@@ -3518,7 +2177,8 @@ function _cuDeviceKeys(code) {
     // v24234 — no ticker text: one typed here before is shown nowhere now
     ['fids_gids_blocks', 'gate blocks'],
     ['fids_local_media', 'middle-screen media'], ['fids_gate_bg_mode', 'background mode'],
-    ['fids_custom_bg_urls', 'custom backgrounds'], ['fids_airport_logo_' + c, 'airport logo'],
+    // v24250 — no airport logo: no board reads the one of this browser now
+    ['fids_custom_bg_urls', 'custom backgrounds'],
     // v24246 — the airline scene is signed for now, like the mode: one picked
     // before (or while signed out) is Auto for visitors until it is picked
     // again while signed in. Auto itself is what visitors get anyway.
@@ -4516,7 +3176,6 @@ function cuDeleteActivePreset() {
         if (typeof cuRenderTicker === 'function') cuRenderTicker();
         if (typeof _cuPaintDayNight === 'function') _cuPaintDayNight();
         if (typeof lmRenderList === 'function') lmRenderList();
-        if (typeof luRender === 'function') luRender();
         if (window.EditorRoles && typeof window.EditorRoles.apply === 'function') window.EditorRoles.apply();
         // (cuVideoStatus updater removed in v113 — widget gone)
       } catch (e) {}
@@ -4689,49 +3348,12 @@ window.cuRenderTicker = function () {
   };
 })();
 
-// ─── LOGOS UI (no-backend, uses the engine's own override seams) ──────────
-// Airport logo  → localStorage 'fids_airport_logo_<IATA>' (engine reads it)
-// v24236 — the airline logo override of this browser (Airline code, the
-// address, Add and its list) is gone, and the board no longer reads one
-// (getAirlineLogoOverride in fids-core.js): it changed the gate banner and
-// watermark of one screen only. The Airport tab keeps the override for the
-// whole airport (/api/airline-override).
-(function _luUI() {
-  function _ap() {
-    try { return (typeof _getCurrentAirportCode === 'function') ? _getCurrentAirportCode() : 'YQM'; }
-    catch (e) { return 'YQM'; }
-  }
-  function _flash(msg, bad) {
-    var f = document.getElementById('luFlash');
-    if (!f) return;
-    f.textContent = msg || '';
-    f.style.color = bad ? '#f87171' : '#4ade80';
-    if (msg) setTimeout(function () { if (f.textContent === msg) f.textContent = ''; }, 3000);
-  }
-  function _rebuild() {
-    try { if (typeof requestGateRebuild === 'function') requestGateRebuild(); } catch (e) {}
-  }
-
-  window.luSaveAirport = function () {
-    var v = (document.getElementById('luAirportLogo') || {}).value || '';
-    try { if (typeof menuSetAirportLogo === 'function') menuSetAirportLogo(v); } catch (e) {}
-    _flash(v.trim() ? 'Airport logo saved.' : 'Airport logo cleared.');
-    _rebuild();
-  };
-  window.luClearAirport = function () {
-    var i = document.getElementById('luAirportLogo'); if (i) i.value = '';
-    try { if (typeof menuSetAirportLogo === 'function') menuSetAirportLogo(''); } catch (e) {}
-    _flash('Airport logo cleared.');
-    _rebuild();
-  };
-
-  window.luRender = function () {
-    var apEl = document.getElementById('luAp');
-    if (apEl) apEl.textContent = _ap();
-    var inp = document.getElementById('luAirportLogo');
-    if (inp) { try { inp.value = localStorage.getItem('fids_airport_logo_' + _ap()) || ''; } catch (e) {} }
-  };
-})();
+// ─── LOGOS ─── v24250: the airport logo box of this browser (luSaveAirport,
+// luClearAirport, luRender) is gone, with menuSetAirportLogo. Customize >
+// Logos says where the airport logo is set: the settings page (Airport,
+// Airport logo). v24236 — the airline logo override of this browser went
+// before it; the Airport tab keeps the override for the whole airport, for
+// its gate screens (/api/airline-override).
 
 // v24236 — the Media source part of Customize (another address for the
 // logos, Flat, Save, Use this site) is gone with js/media-base.js, which

@@ -191,25 +191,28 @@ test('the baggage and air traffic band follow the logo size, at the same parts',
 
 // v24221 — the old staff menu (Airport, Pick from Library) sent the picture
 // alone, and a PUT replaces the whole logo: a size picked in Settings went
-// back to Large. It now keeps the rest of the logo, as Settings does.
+// back to Large. v24250 — the old menu does not set the airport logo at all
+// now (the Airport Logo card is gone: the settings page, Airport, Airport
+// logo), so nothing there can send a logo without its size. The settings page
+// keeps the rest of the logo when a picture is picked from the library.
 const MENU = fs.readFileSync(path.join(__dirname, '..', 'fids-current/js/menu.js'), 'utf8');
-function menuFn(name) {
-  const at = MENU.indexOf('function ' + name + '(');
-  assert.ok(at >= 0, name);
-  return MENU.slice(at, MENU.indexOf('\n}\n', at) + 2);
-}
+const MENU_HTML = fs.readFileSync(path.join(__dirname, '..', 'fids-current/menu.html'), 'utf8');
+const SETTINGS = fs.readFileSync(path.join(__dirname, '..', 'settings-site/public/settings.js'), 'utf8');
 
-test('a pick from the library in the old menu keeps the logo size and position', () => {
-  const merge = new Function(menuFn('_acLogoForLibraryPick') + 'return _acLogoForLibraryPick;')();
-  const item = { url: 'https://media.example/new.svg', id: 'lib-9' };
-  assert.deepEqual(
-    merge({ url: 'https://r2.example/old.png', r2Key: 'airport-logos/YQM.png', uploadedAt: 5, contentType: 'image/png', maxHeight: 64, size: 'small', position: 'center' }, item),
-    { url: item.url, library_id: 'lib-9', contentType: 'image/png', maxHeight: 64, size: 'small', position: 'center' });
-  for (const none of [undefined, null, 'x', []]) assert.deepEqual(merge(none, item), { url: item.url, library_id: 'lib-9' }, String(none));
-  const pick = menuFn('acPickLogoFromLibrary');
-  assert.match(pick, /_acLogoForLibraryPick\(oldCfg && oldCfg\.logo, item\)/, 'sends the merged logo');
-  assert.ok(pick.indexOf("cache: 'no-cache'") < pick.indexOf("method: 'PUT'"), 'reads the record before it writes');
-  assert.match(pick, /!oldRes\.ok && oldRes\.status !== 404\) throw/, 'a failed read saves nothing');
+test('the old menu sends no airport logo; a pick from the library on the settings page keeps the logo size and position', () => {
+  for (const gone of ['function acPickLogoFromLibrary(', 'function _acLogoForLibraryPick(', 'function acRemoveLogo(', 'function acHandleLogoFile(', 'function acSaveAirportConfig(']) {
+    assert.equal(MENU.indexOf(gone), -1, gone + ' is gone from the old menu');
+  }
+  assert.doesNotMatch(MENU, /logo\s*:\s*\{\s*url/, 'no logo record is built in the old menu');
+  assert.doesNotMatch(MENU_HTML, /id="acLogo|acPickLogoFromLibrary|acRemoveLogo/, 'no airport logo card in the Airport tab');
+  assert.match(MENU_HTML, /settings\.orionconnected\.com\/#airport/, 'the Airport tab says where the logo went');
+  // the settings page: the old logo is read first and kept, but for its file
+  const at = SETTINGS.indexOf('function pickedLogo(code, item)');
+  assert.ok(at >= 0, 'pickedLogo on the settings page');
+  const fn = SETTINGS.slice(at, SETTINGS.indexOf('\n  }\n', at) + 4);
+  assert.match(fn, /readAirport\(code\)\.then/, 'reads the record before it writes');
+  assert.match(fn, /k !== 'r2Key' && k !== 'uploadedAt'\) logo\[k\] = old\[k\]/, 'keeps size and position, drops the old file');
+  assert.match(fn, /logo\.url = item\.url; logo\.library_id = item\.id;/, 'the picked picture');
 });
 
 test('New Year: the year and the ball are placed from the logo, so without the skip the logo would shrink every pass', () => {

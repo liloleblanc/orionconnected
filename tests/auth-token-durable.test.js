@@ -50,7 +50,8 @@ test('the Media tab admin check is durable too', () => {
   const from = menu.indexOf('function _menuIsAdmin()');
   assert.ok(from >= 0);
   assert.match(menu.slice(from, from + 300), /fidsSignedInRole\(\) === 'admin'/);
-  assert.match(menu, /\['smTabAirport', 'smTabMedia', 'smTabUsers', 'smSectionAdmin'\]/);
+  // v24250 — the Users tab is a link to People on the settings page (smUsersMoved)
+  assert.match(menu, /\['smTabAirport', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'\]/);
   const fn = core.slice(core.indexOf('function fidsSession()'), core.indexOf('function fidsSession()') + 300);
   assert.ok(fn.indexOf("localStorage.getItem('fids_token')") >= 0
     && fn.indexOf("localStorage.getItem('fids_token')") < fn.indexOf("sessionStorage.getItem('fids_token')"),
