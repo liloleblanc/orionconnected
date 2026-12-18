@@ -805,6 +805,11 @@ async function handleListAirports(env, origin) {
           displayName: cfg.displayName || "",
           longName: cfg.longName || "",
           hasLogo: !!(cfg.logo && cfg.logo.url),
+          // v24247 — which picture it is (the same as GET /api/airport-config/{code}
+          // gives anyone): the settings page names the airports a library
+          // picture is the logo of, before the delete the server refuses
+          logoUrl: cfg.logo && typeof cfg.logo.url === "string" ? cfg.logo.url : "",
+          logoId: cfg.logo && typeof cfg.logo.library_id === "string" ? cfg.logo.library_id : "",
           updatedAt: cfg.updatedAt || null
         });
       } catch (e) {}
@@ -1816,8 +1821,93 @@ async function handleUploadLibraryItem(request, env, payload, origin, url) {
 }
 __name(handleUploadLibraryItem, "handleUploadLibraryItem");
 
+// v24247 — EVERY RECORD UNDER A PREFIX (airport:, overrides:), read in parts
+// as the bulk-font reader reads them. Each comes back with its text. One
+// whose text is not an object comes back unreadable (text only), and one the
+// store did not give comes back failed. The checks below are careful with
+// both: a failed read stops them, and an unreadable text is searched as text.
+async function recordsUnder(env, prefix) {
+  const names = [];
+  let cursor;
+  do {
+    const page = await env.FIDS_USERS.list(cursor ? { prefix, cursor } : { prefix });
+    for (const k of page.keys) names.push(k.name);
+    cursor = page.list_complete === false ? page.cursor : null;
+  } while (cursor);
+  const rows = await _bfEach(names, async (name) => {
+    const code = name.slice(prefix.length);
+    let raw;
+    try { raw = await env.FIDS_USERS.get(name); }
+    catch (e) { return { code, raw: "", failed: true }; }
+    if (raw === null || raw === undefined || raw === "") return null;
+    raw = String(raw);
+    let cfg = null;
+    try { cfg = JSON.parse(raw); } catch (e) {}
+    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return { code, raw, unreadable: true };
+    return { code, raw, cfg };
+  });
+  return rows.filter(Boolean);
+}
+__name(recordsUnder, "recordsUnder");
+
+// Every airport record, but an ops-only one, which is no airport setting.
+async function airportRecords(env) {
+  return (await recordsUnder(env, "airport:")).filter((r) => !r.cfg || !opsOnlyRecord(r.cfg));
+}
+__name(airportRecords, "airportRecords");
+
+// v24247 — is this logo that library picture? By its id (a pick from the
+// library), its address with or without ?v=, or its file. The same for an
+// airline logo of the old staff menu (overrides:<AP>), which keeps them alike.
+function logoUsesItem(logo, item) {
+  if (!logo || typeof logo !== "object" || !item || typeof item !== "object") return false;
+  const bare = (u) => String(u || "").split("?")[0];
+  if (item.id && logo.library_id === item.id) return true;
+  if (item.url && typeof logo.url === "string" && logo.url && bare(logo.url) === bare(item.url)) return true;
+  return !!(item.r2Key && logo.r2Key === item.r2Key);
+}
+__name(logoUsesItem, "logoUsesItem");
+
+// The same for a record that cannot be read as an object: does its text name
+// the picture anywhere? Then it is taken as a use.
+function textNamesItem(raw, item) {
+  if (typeof raw !== "string" || !raw || !item || typeof item !== "object") return false;
+  const bare = String(item.url || "").split("?")[0];
+  if (item.r2Key && raw.indexOf(item.r2Key) !== -1) return true;
+  if (bare && raw.indexOf(bare) !== -1) return true;
+  return !!(item.id && raw.indexOf('"library_id":' + JSON.stringify(item.id)) !== -1);
+}
+__name(textNamesItem, "textNamesItem");
+
+// v24247 — what would ask for a missing file if this picture went: the
+// airports whose logo it is (codes, in order), and the airline logos the old
+// staff menu put on the boards of an airport ({ airline, airport }, in
+// order). `failed`: a record the store did not give, so nothing is known.
+async function logoUsesOf(env, item) {
+  const airports = [], airlines = [];
+  let failed = false;
+  for (const r of await airportRecords(env)) {
+    if (r.failed) failed = true;
+    else if (r.cfg ? logoUsesItem(r.cfg.logo, item) : textNamesItem(r.raw, item)) airports.push(String(r.code).toUpperCase());
+  }
+  for (const r of await recordsUnder(env, "overrides:")) {
+    const airport = String(r.code).toUpperCase();
+    if (r.failed) failed = true;
+    else if (!r.cfg) { if (textNamesItem(r.raw, item)) airlines.push({ airline: "", airport }); }
+    else for (const al of Object.keys(r.cfg)) if (logoUsesItem(r.cfg[al], item)) airlines.push({ airline: String(al).toUpperCase(), airport });
+  }
+  airports.sort();
+  airlines.sort((a, b) => (a.airport + " " + a.airline).localeCompare(b.airport + " " + b.airline));
+  return { airports, airlines, failed };
+}
+__name(logoUsesOf, "logoUsesOf");
+
 // Admin-only — delete an item from the library. Removes the R2 object
 // (if any) and removes the item from any assignments referencing it.
+// v24247 — never the logo of an airport, or an airline logo of the old staff
+// menu: the boards would ask for a file that is gone. That is refused (409)
+// with the airports and airlines, which get another logo, or none, first.
+// A record that could not be read refuses it too (503): try again.
 async function handleDeleteLibraryItem(env, payload, origin, itemId) {
   if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
   const existing = await env.FIDS_USERS.get("media-library");
@@ -1828,6 +1918,21 @@ async function handleDeleteLibraryItem(env, payload, origin, itemId) {
   const idx = lib.items.findIndex(x => x.id === itemId);
   if (idx < 0) return jsonResponse({ error: "Item not found" }, 404, origin);
   const item = lib.items[idx];
+  const uses = await logoUsesOf(env, item);
+  if (uses.failed) {
+    return jsonResponse({ error: "Not deleted: a record could not be read just now, so it is not known whether this picture is a logo in use. Try again in a minute" }, 503, origin);
+  }
+  const usedBy = uses.airports.length + uses.airlines.length;
+  if (usedBy) {
+    const said = [];
+    if (uses.airports.length) said.push("the logo of " + uses.airports.join(", "));
+    if (uses.airlines.length) said.push("the airline logo of " + uses.airlines.map((u) => (u.airline || "an airline") + " at " + u.airport).join(", ") + " in the old staff menu");
+    return jsonResponse({
+      error: "It is " + said.join(", and ") + ": give " + (usedBy > 1 ? "them" : "it") + " another logo, or take the logo off, first",
+      airports: uses.airports,
+      airlines: uses.airlines
+    }, 409, origin);
+  }
   // Remove R2 object if it was an upload
   if (item.r2Key) {
     try { await env.FIDS_ASSETS.delete(item.r2Key); } catch (e) {}
@@ -1932,7 +2037,23 @@ const SCREEN_ID_RE = /^[A-HJ-NP-Z2-9]{6}$/;   // no I/O/0/1 — they are read wr
 //                    picture turned right, clockwise),
 //                    "270" (turned left); none: as the TV reports itself
 //            blocks  { aircraft, media, map } on or off, on a gate board;
-//                    none: all three
+//                    none: all three. v24246 — and `order`, the three
+//                    from left to right, when one is sent: kept even when
+//                    it is the usual one (aircraft, media, map), since it
+//                    puts the TV on that order over one kept in the
+//                    browser on it. An empty order is none.
+//            bg      v24246 — the background of a gate board:
+//                    { mode: "photo" } the city photo, { mode: "airline" }
+//                    the scenes of the airline, { mode: "custom", pics }
+//                    pictures of the library (their ids, 1 to
+//                    SCREEN_BG_PICS_MAX, in the order they take turns);
+//                    none: as the TV has it (the city photo, or what staff
+//                    picked in the menu on that TV)
+//            bagSize v24246 — the row size of a baggage board: small, medium
+//                    or large; none: as the TV has it. The settings page
+//                    offers no control for it yet: the belt sign of today
+//                    (bidsv3) sizes its rows by the width of the list, not
+//                    by this size, so it would change nothing on the TV.
 // Each value is one the boards read (fidsScreenChoices in host-airport.js,
 // resolveLangs in board-strings.js, fids-core.js and gids-layout.js), and
 // anything else is refused with a 400. A choice at its usual value is not
@@ -1943,7 +2064,11 @@ const SCREEN_LANGS = ["en", "fr", "es", "de", "it", "pt", "ja", "zh", "ar"];   /
 const SCREEN_VIEWS = ["dep", "arr"];
 const SCREEN_TURNS = ["up", "90", "270"];
 const SCREEN_BLOCKS = ["aircraft", "media", "map"];
-const SCREEN_CHOICE_KEYS = ["langs", "view", "turned", "blocks"];
+const SCREEN_BG_MODES = ["photo", "airline", "custom"];
+const SCREEN_BG_PICS_MAX = 12;
+const SCREEN_BG_PIC_ID_RE = /^[A-Za-z0-9-]{1,64}$/;   // a library item id (handleDeleteLibraryItem)
+const SCREEN_BAG_SIZES = ["small", "medium", "large"];   // data-fids-logo-size of a baggage board (not followed by the bidsv3 belt sign yet)
+const SCREEN_CHOICE_KEYS = ["langs", "view", "turned", "blocks", "bg", "bagSize"];
 // The airports of Québec, where the boards put French first (FR_FIRST in
 // board-strings.js; tests/screen-own-choices.test.js keeps the two equal).
 // A TV there keeps French among its languages: the law and the boards both
@@ -1966,7 +2091,7 @@ function screenChoicesOf(raw, board) {
   if (raw === null) return { choices: null };
   if (typeof raw !== "object" || Array.isArray(raw)) return { error: "choices must be an object" };
   for (const k of Object.keys(raw)) {
-    if (SCREEN_CHOICE_KEYS.indexOf(k) === -1) return { error: "choices can only be langs, view, turned and blocks" };
+    if (SCREEN_CHOICE_KEYS.indexOf(k) === -1) return { error: "choices can only be langs, view, turned, blocks, bg and bagSize" };
   }
   const out = {};
   if (raw.langs !== undefined && raw.langs !== null) {
@@ -1993,20 +2118,91 @@ function screenChoicesOf(raw, board) {
     if (typeof b !== "object" || Array.isArray(b)) return { error: "blocks must be an object" };
     const blocks = {};
     for (const k of Object.keys(b)) {
-      if (SCREEN_BLOCKS.indexOf(k) === -1) return { error: "blocks can only be aircraft, media and map" };
+      if (k === "order") continue;
+      if (SCREEN_BLOCKS.indexOf(k) === -1) return { error: "blocks can only be aircraft, media, map and their order" };
       if (typeof b[k] !== "boolean") return { error: "each block is true or false" };
     }
     for (const k of SCREEN_BLOCKS) blocks[k] = b[k] !== false;
     const on = SCREEN_BLOCKS.filter((k) => blocks[k]).length;
     if (!on) return { error: "a gate screen needs at least one block on" };
-    if (on < SCREEN_BLOCKS.length) {
+    // v24246 — the order, left to right: known blocks, each once; one left
+    // out goes after the others, in the usual order. An order sent is kept,
+    // the usual one too: it is how a TV is put back on the usual order when
+    // the browser on it keeps another. An empty list is no order.
+    let order = null;
+    if (b.order !== undefined && b.order !== null) {
+      if (!Array.isArray(b.order) || b.order.length > SCREEN_BLOCKS.length) return { error: "order must be a list of the gate blocks" };
+      const o = [];
+      for (const k of b.order) {
+        if (typeof k !== "string" || SCREEN_BLOCKS.indexOf(k) === -1) return { error: "order can only name aircraft, media and map" };
+        if (o.indexOf(k) !== -1) return { error: "order names the same block twice" };
+        o.push(k);
+      }
+      if (o.length) {
+        for (const k of SCREEN_BLOCKS) if (o.indexOf(k) === -1) o.push(k);
+        order = o;
+      }
+    }
+    if (on < SCREEN_BLOCKS.length || order) {
       if (board !== "gids") return { error: "only a gate board has gate blocks" };
+      if (order) blocks.order = order;
       out.blocks = blocks;
     }
+  }
+  // v24246 — the background of a gate TV (the pictures are checked against
+  // the library by handlePutScreen, which reads it)
+  if (raw.bg !== undefined && raw.bg !== null && raw.bg !== "") {
+    const g = raw.bg;
+    if (typeof g !== "object" || Array.isArray(g)) return { error: "bg must be an object" };
+    for (const k of Object.keys(g)) {
+      if (k !== "mode" && k !== "pics") return { error: "bg can only be a mode and its pictures" };
+    }
+    if (g.mode !== undefined && g.mode !== null && g.mode !== "") {
+      if (SCREEN_BG_MODES.indexOf(g.mode) === -1) return { error: "the background must be photo, airline or custom" };
+      const pics = [];
+      if (g.pics !== undefined && g.pics !== null) {
+        if (!Array.isArray(g.pics)) return { error: "pics must be a list of library pictures" };
+        for (const id of g.pics) {
+          if (typeof id !== "string" || !SCREEN_BG_PIC_ID_RE.test(id)) return { error: "pics must be a list of library pictures" };
+          if (pics.indexOf(id) !== -1) return { error: "pics has the same picture twice" };
+          pics.push(id);
+        }
+      }
+      if (g.mode === "custom") {
+        if (!pics.length) return { error: "a custom background needs at least one picture" };
+        if (pics.length > SCREEN_BG_PICS_MAX) return { error: `a custom background takes at most ${SCREEN_BG_PICS_MAX} pictures` };
+      } else if (pics.length) {
+        return { error: "pictures go with a custom background only" };
+      }
+      if (board !== "gids") return { error: "only a gate board has a background" };
+      out.bg = g.mode === "custom" ? { mode: "custom", pics } : { mode: g.mode };
+    } else if (g.pics !== undefined && g.pics !== null && !(Array.isArray(g.pics) && !g.pics.length)) {
+      return { error: "pictures go with a custom background only" };
+    }
+  }
+  // v24246 — the row size of a baggage TV
+  if (raw.bagSize !== undefined && raw.bagSize !== null && raw.bagSize !== "") {
+    if (SCREEN_BAG_SIZES.indexOf(raw.bagSize) === -1) return { error: "bagSize must be small, medium or large" };
+    if (board !== "bids") return { error: "only a baggage board has a bag row size" };
+    out.bagSize = raw.bagSize;
   }
   return { choices: Object.keys(out).length ? out : null };
 }
 __name(screenChoicesOf, "screenChoicesOf");
+
+/** v24246 — the ids of `pics` that are not pictures of the library ([] when
+ *  all are), or null when the library cannot be read. */
+async function screenBgPicsMissing(env, pics) {
+  let lib;
+  try {
+    const raw = await env.FIDS_USERS.get("media-library");
+    lib = raw ? JSON.parse(raw) : { items: [] };
+  } catch (e) { return null; }
+  const items = lib && Array.isArray(lib.items) ? lib.items : [];
+  return pics.filter((id) => !items.some((i) => i && i.id === id && i.type === "image"
+    && typeof i.url === "string" && /^https:\/\//.test(i.url)));
+}
+__name(screenBgPicsMissing, "screenBgPicsMissing");
 
 /** The choices a screen keeps when its board changes: only what that board has. */
 function screenChoicesFor(choices, board) {
@@ -2014,7 +2210,8 @@ function screenChoicesFor(choices, board) {
   const out = {};
   for (const k of SCREEN_CHOICE_KEYS) if (choices[k] !== undefined) out[k] = choices[k];
   if (board !== "fids") delete out.view;
-  if (board !== "gids") delete out.blocks;
+  if (board !== "gids") { delete out.blocks; delete out.bg; }
+  if (board !== "bids") delete out.bagSize;
   return Object.keys(out).length ? out : null;
 }
 __name(screenChoicesFor, "screenChoicesFor");
@@ -2130,6 +2327,12 @@ async function handlePutScreen(request, env, payload, origin, id) {
     const entry = index && index.docs[design];
     if (!entry || !entry.published) return jsonResponse({ error: "That design is not published for " + airport }, 400, origin);
     if (STUDIO_BOARD_FAMILY[board] !== entry.family) return jsonResponse({ error: "That design is made for another kind of screen" }, 400, origin);
+  }
+  // v24246 — the pictures of a custom background are pictures of the library
+  if (choices && choices.bg && choices.bg.pics) {
+    const missing = await screenBgPicsMissing(env, choices.bg.pics);
+    if (missing === null) return jsonResponse({ error: "The library could not be read: nothing was changed" }, 500, origin);
+    if (missing.length) return jsonResponse({ error: "Not a picture in the library: " + missing.join(", ") }, 400, origin);
   }
 
   const doc = await _screensDoc(env);
@@ -3205,7 +3408,14 @@ __name(handleVecteezyImport, "handleVecteezyImport");
 // the type each is kept with.
 const AIRPORT_LOGO_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg" };
 const AIRPORT_LOGO_MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", gif: "image/gif", svg: "image/svg+xml" };
-async function handleUploadAirportLogo(request, env, payload, origin, code) {
+// v24247 — AN UPLOADED LOGO GOES INTO THE MEDIA LIBRARY, with the airport
+// logos, and the airport takes it from there as a logo picked from the
+// library does (library_id): one file, kept once, that can be picked again
+// and is not deleted while an airport has it (handleDeleteLibraryItem).
+// Before, the file was kept in the airport's own folder as logo.<type>, and
+// an upload of another type left the older file behind. Those files go once
+// nothing names them (dropAirportLogoFiles).
+async function handleUploadAirportLogo(request, env, payload, origin, code, ctx) {
   const norm = normIata(code);
   // v24227 — an Admin, or a Manager of this airport (canChangeAirport)
   if (!canChangeAirport(payload, norm)) return airportRefused(origin);
@@ -3215,34 +3425,76 @@ async function handleUploadAirportLogo(request, env, payload, origin, code) {
   const ct = String(request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
   const fileExt = Object.prototype.hasOwnProperty.call(AIRPORT_LOGO_TYPES, ct) ? AIRPORT_LOGO_TYPES[ct] : "";
   if (!fileExt) return jsonResponse({ error: "The logo must be a PNG, JPEG, WebP, GIF or SVG picture" }, 415, origin);
-  const r2Key = `airports/${norm.toLowerCase()}/logo.${fileExt}`;
+  const id = crypto.randomUUID();
+  const r2Key = `media-library/${id}.${fileExt}`;
   try {
     const body = await request.arrayBuffer();
     if (body.byteLength === 0) return jsonResponse({ error: "Empty body" }, 400, origin);
     if (body.byteLength > 5 * 1024 * 1024) return jsonResponse({ error: "Logo too large (max 5MB)" }, 413, origin);
+    // the library is read first: one that cannot be read is not written over
+    const libRaw = await env.FIDS_USERS.get("media-library");
+    const lib = libRaw ? JSON.parse(libRaw) : { items: [] };
+    if (!lib || typeof lib !== "object" || Array.isArray(lib)) return jsonResponse({ error: "Corrupt library" }, 500, origin);
+    if (!Array.isArray(lib.items)) lib.items = [];
     await env.FIDS_ASSETS.put(r2Key, body, { httpMetadata: { contentType: AIRPORT_LOGO_MIME[fileExt] } });
-    const publicUrl = `${R2_PUBLIC_BASE}/${r2Key}?v=${Date.now()}`;
+    const publicUrl = `${R2_PUBLIC_BASE}/${r2Key}`;
+    const at = Date.now();
+    // named as the Display Studio names the logos it puts there
+    const item = { id, type: "image", category: "airport-logo", source: "upload", r2Key, url: publicUrl, mimeType: AIRPORT_LOGO_MIME[fileExt], sizeBytes: body.byteLength, label: `${norm} logo`, uploadedAt: at, uploadedBy: payload.sub || "admin" };
+    lib.items.push(item);
+    lib.updatedAt = at;
+    await env.FIDS_USERS.put("media-library", JSON.stringify(lib));
     const existing = await env.FIDS_USERS.get(`airport:${norm}`);
     let cfg = existing ? JSON.parse(existing) : {};
     const prevLogoSize = cfg.logo && AIRPORT_LOGO_SIZES.includes(cfg.logo.size) ? cfg.logo.size : "";
     cfg.logo = {
       url: publicUrl,
-      r2Key: r2Key,
+      library_id: id,
       position: (cfg.logo && cfg.logo.position) || "left",
       maxHeight: (cfg.logo && cfg.logo.maxHeight) || 64,
-      uploadedAt: Date.now()
+      uploadedAt: at
     };
     // a new picture keeps the size picked for the logo in the band
     if (prevLogoSize) cfg.logo.size = prevLogoSize;
-    cfg.updatedAt = Date.now();
+    cfg.updatedAt = at;
     cfg.updatedBy = payload.sub;
     await env.FIDS_USERS.put(`airport:${norm}`, JSON.stringify(cfg));
-    return jsonResponse({ success: true, logo: cfg.logo, config: isAdmin(payload) ? cfg : withoutNames(cfg) }, 200, origin);
+    // the logo is saved: the old files are cleared after the answer, and one
+    // that cannot be removed now is only left behind, as before
+    const clean = dropAirportLogoFiles(env, norm, libRaw).catch(() => {});
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(clean); else await clean;
+    const admin = isAdmin(payload);
+    return jsonResponse({ success: true, logo: cfg.logo, item: admin ? item : withoutNames(item), library: admin ? lib : withoutNames(lib), config: admin ? cfg : withoutNames(cfg) }, 200, origin);
   } catch (e) {
     return jsonResponse({ error: "Logo upload failed", details: e.message }, 500, origin);
   }
 }
 __name(handleUploadAirportLogo, "handleUploadAirportLogo");
+
+// v24247 — the files the uploads of an airport logo used to keep in the
+// airport's own folder (airports/<code>/logo.<type>, one per type), removed
+// once no airport record, library item or Display Studio design names one.
+// An airport record the store did not give may name one: then all stay.
+async function dropAirportLogoFiles(env, norm, libRaw) {
+  const folder = `airports/${norm.toLowerCase().replace(/[^a-z0-9]/g, "")}/logo.`;
+  let left = Array.from(new Set(Object.values(AIRPORT_LOGO_TYPES))).map((ext) => folder + ext);
+  const named = (raw) => { if (typeof raw === "string" && raw) left = left.filter((k) => raw.indexOf(k) === -1); };
+  named(libRaw);
+  for (const r of await airportRecords(env)) {
+    if (r.failed) return;
+    named(r.cfg ? JSON.stringify(r.cfg) : r.raw);
+  }
+  const studio = [];
+  let cursor;
+  do {
+    const page = await env.FIDS_USERS.list(cursor ? { prefix: "studio:", cursor } : { prefix: "studio:" });
+    for (const k of page.keys) if (/^studio:(doc|live|hist):/.test(k.name)) studio.push(k.name);
+    cursor = page.list_complete === false ? page.cursor : null;
+  } while (cursor);
+  for (const raw of await _bfEach(studio, (k) => env.FIDS_USERS.get(k))) named(raw);
+  for (const k of left) await env.FIDS_ASSETS.delete(k);
+}
+__name(dropAirportLogoFiles, "dropAirportLogoFiles");
 
 async function handleListAirlineOverrides(env, origin, airport) {
   const data = await env.FIDS_USERS.get(`overrides:${normIata(airport)}`);
@@ -16627,7 +16879,7 @@ var fids_proxy_default = {
       if (path === "/api/bulk-font/undo" && request.method === "POST") return handleUndoBulkFont(request, env, payload, origin);
 
       const apLogoMatch = path.match(/^\/api\/airport-config\/([A-Za-z0-9]+)\/logo$/);
-      if (apLogoMatch && request.method === "POST") return handleUploadAirportLogo(request, env, payload, origin, apLogoMatch[1]);
+      if (apLogoMatch && request.method === "POST") return handleUploadAirportLogo(request, env, payload, origin, apLogoMatch[1], ctx);
       const ovMatch = path.match(/^\/api\/airline-override\/([A-Za-z0-9]+)\/([A-Za-z0-9]+)$/);
       if (ovMatch && request.method === "PUT") return handlePutAirlineOverride(request, env, payload, origin, ovMatch[1], ovMatch[2]);
       if (ovMatch && request.method === "DELETE") return handleDeleteAirlineOverride(env, payload, origin, ovMatch[1], ovMatch[2]);
