@@ -1297,14 +1297,50 @@ body, body.gids-page, body.gate-page{
   flex-shrink:0 !important;
   position:relative !important;
   z-index:3 !important;
-  background:#ffffff !important;
-  border-top:1px solid rgba(10, 23, 42, 0.12) !important;
   padding:14px 28px !important;
   min-height:56px !important;
   display:flex !important;
   align-items:center !important;
   justify-content:space-between !important;
   gap:18px !important;
+}
+.g8-r5{
+  background:#ffffff !important;
+  border-top:1px solid rgba(10, 23, 42, 0.12) !important;
+}
+/* v24253 — THE FOOTER OF THE EMPTY GATE AND OF A GATE WITH ONLY AN ARRIVAL
+   BELONGS TO ITS SCREEN. The white above was written for the bottom banner
+   of the gate layout (.g8-r5, the light body of v218.78; that banner has
+   been hidden since June) and took .gate-footer with it, the airport name
+   and the date under the two screens that still draw one
+   (renderDedicatedScreen's empty gate, _gateArrivalOnlyHtml). Their text kept
+   the white of fids.css, so each screen ended in a white band, 72px at
+   1680x1050 and 115px at 1080x1920, with its words white on white.
+   The footer now takes the gate's own look: by day (html.fids-day, and a
+   board whose sun is not known yet) the dark frame of the gate cards
+   (#151A22), at night (html.fids-night, js/fids-sun.js) the night ground
+   (#0A0E16); the name in the second ink of the cards (#C9D0D8, 11.2:1 and
+   12.4:1) and the date white (17.5:1 and 19.3:1). Ids in the selectors, so
+   a board colour preset (the old menu's #dynamicTheme, made for the
+   departures band) no longer paints its header colour here. The change at
+   sunrise and sunset is the two-second crossfade of the other day and night
+   surfaces. */
+html body:not(#_) .gate-footer {
+  background: #151A22 !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.10) !important;
+}
+html.fids-night body:not(#_) .gate-footer {
+  background: #0A0E16 !important;
+}
+html body:not(#_) .gate-footer .gate-footer-left,
+html body:not(#_) .gate-footer .gate-footer-left span {
+  color: #C9D0D8 !important;
+}
+html body:not(#_) .gate-footer .gate-footer-right {
+  color: #FFFFFF !important;
+}
+html.fids-dn-ready body:not(#_) .gate-footer {
+  transition: background-color var(--fids-dn-fade, 2s) ease, border-color var(--fids-dn-fade, 2s) ease !important;
 }
 
 /* ── Bottom safety: ensure the V2 main row scrolls nothing ──────────── */
