@@ -1,0 +1,380 @@
+'use strict';
+
+// ═══════════════════════════════════════════════════════════════════════════
+// A TALL GATE, UPRIGHT OR TURNED: NO PHRASE CUT, NOTHING CLIPPED, THE ORB IN
+// ITS COLUMN, AND THE SAME SIZES EITHER WAY UP.
+//
+// The gate is drawn in headless Chrome from this checkout (every other host
+// unreachable, the board in its demonstration mode, nothing asked of any
+// flight or aircraft service) at the tall sizes the gates run at, 1080x1920
+// and 1050x1680, upright and turned both ways (?rot=90, ?rot=270, #1265), in
+// pairs of languages that between them are all nine, with long names
+// (Montréal-Trudeau, Charlottetown, Saint-Pierre, Frankfurt am Main,
+// Philadelphia, São Paulo-Guarulhos). For each of a departure on time, a
+// delayed one, the Your Aircraft card of an aircraft at the door, the
+// arrival card of a gate with only an arrival, and the empty gate (and the
+// Welcome card wherever the centre shows it), it judges what is on screen:
+//
+//   · EVERY PHRASE WHOLE: a phrase of the board (a word or words of its
+//     string tables, a status, a caption half, a line of the Welcome card)
+//     is drawn on one line. It was not: the status read On / Time / À /
+//     l'heure on four lines at 52px.
+//   · NOTHING CLIPPED: no text of the rails or the cards runs past a box
+//     that clips it (Destination | Destination was cut at its column, the
+//     second line of Aircraft From | Appareil en provenance de ran past the
+//     Your Aircraft card), nor past the screen.
+//   · THE ORB IN ITS COLUMN: the code drawn in the orb stays in the orb and
+//     clear of the city beside it ("YULMontréal" ran together), the flight
+//     number box does not overlap the orb, and no orb is cut at the rail.
+//   · THE SAME EITHER WAY UP: a turned gate is laid out as an upright one,
+//     so the orbs, the airline band, the arrival card, the empty gate and the
+//     Welcome card are the same size turned as upright (sizes written in the
+//     board code were read off the long side).
+//
+// And the wide gate (1680x1050, 1920x1080) is untouched: none of the tall
+// rules apply there (the before and after pictures are compared pixel for
+// pixel in the pull request). It skips when no Chrome or Chromium is
+// installed.
+// ═══════════════════════════════════════════════════════════════════════════
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const HARNESS = pathToFileURL(path.join(__dirname, 'render', 'words.mjs')).href;
+const ROOT = path.join(__dirname, '..', 'fids-current');
+
+// Installed in the page once it is up. Nothing from this file is spliced
+// into page code but the page's own constants below and whole numbers.
+const PAGE = `(function () {
+  var SETS = [['en', 'fr'], ['de', 'pt'], ['es', 'it'], ['ja', 'zh'], ['ar', 'en']];
+  var STATES = ['ontime', 'delayed', 'door', 'arrival', 'empty'];
+  // the long names: code, the city as a feed sends it, the carrier
+  var PLACES = [['YUL', 'MONTRÉAL', 'AC'], ['YYG', 'CHARLOTTETOWN', 'AC'], ['FSP', 'SAINT-PIERRE', 'PJ'],
+    ['FRA', 'FRANKFURT AM MAIN', 'LH'], ['PHL', 'PHILADELPHIA', 'AA'], ['GRU', 'SÃO PAULO', 'LA']];
+  var frames = function (n) { return new Promise(function (res) { (function f(k) { if (!k) return res(); requestAnimationFrame(function () { f(k - 1); }); })(n); }); };
+  var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  var r1 = function (v) { return Math.round(v * 10) / 10; };
+  var vis = function (rs) { return [].filter.call(rs, function (q) { return q.width > 0.5 && q.height > 0.5; }); };
+  // every phrase of the board in the languages on the screen
+  var phrases = function (L) {
+    var set = Object.create(null);
+    var add = function (o) { if (!o) return; for (var i = 0; i < L.length; i++) { var w = o[L[i]]; if (typeof w === 'string' && w.trim() && w.indexOf('{') < 0) set[w.replace(/\\s+/g, ' ').trim().toLowerCase()] = 1; } };
+    try { var S = BoardStrings.STR; Object.keys(S).forEach(function (k) { add(S[k]); }); } catch (e) {}
+    try { Object.keys(_GATE_LBL).forEach(function (k) { add(_GATE_LBL[k]); }); } catch (e) {}
+    try { Object.keys(SS).forEach(function (k) { add(SS[k]); }); } catch (e) {}
+    return set;
+  };
+  var flightRow = null, flightRowJson = '', orig = null;
+  window.__tallT = {
+    sets: SETS.length, states: STATES.length,
+    setLangs: function (si) { try { setBoardLangs(SETS[si]); } catch (e) {} return SETS[si].join(','); },
+    stateName: function (k) { return STATES[k]; },
+    placeName: function (p) { return PLACES[p][1]; },
+    // the state, as the board would draw it from its feeds
+    show: function (k, p) {
+      var kind = STATES[k], P = PLACES[p];
+      if (!orig) orig = { fa: window._gateFlightsAt, aa: window._gateArrivalsAt, ifd: window._gateInboundForDeparture };
+      window._gateFlightsAt = orig.fa; window._gateArrivalsAt = orig.aa; window._gateInboundForDeparture = orig.ifd;
+      if (!flightRow) { flightRow = window._gateCurrentFlight; flightRowJson = JSON.stringify(flightRow); }
+      if (!flightRow) return Promise.resolve('no flight at the gate');
+      var o = JSON.parse(flightRowJson);
+      Object.keys(o).forEach(function (key) { flightRow[key] = o[key]; });
+      flightRow._locIata = P[0]; flightRow.dest = P[1];
+      try { setGateHistory({}); } catch (e) {}
+      var tz = ((AP.YQM || {}).tz) || 'America/Moncton';
+      var hhmm = function (ts) { return new Date(ts).toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); };
+      var arriving = function (mins) {
+        var src = (data.arr || []).filter(function (r) { return r && r.flight; })[0] || {};
+        var r = JSON.parse(JSON.stringify(src));
+        r.flight = 'AC8657'; r._flightKey = 'AC8657'; r.airline = 'AC'; r._airlineName = 'AIR CANADA';
+        r.gate = String(flightRow.gate || subScreenVal); r._sortTs = flightRow._sortTs + mins * 60000; r.time = hhmm(r._sortTs);
+        r._revTs = null; r.upd = null; r.status = 'ontime'; r._locIata = P[0]; r.origin = P[1];
+        delete r._seenLandAt; delete r._seenLandCold;
+        return r;
+      };
+      if (kind === 'delayed') { flightRow.status = 'delayed'; flightRow._revTs = flightRow._sortTs + 45 * 60000; flightRow.upd = hhmm(flightRow._revTs); }
+      if (kind === 'empty') { window._gateFlightsAt = function () { return []; }; window._gateArrivalsAt = function () { return []; }; }
+      if (kind === 'arrival') { var a = arriving(-30); window._gateFlightsAt = function () { return []; }; window._gateArrivalsAt = function () { return [a]; }; }
+      if (kind === 'door') { var d = arriving(-50); window._gateInboundForDeparture = function () { return null; }; window._gateArrivalsAt = function () { return [d]; }; }
+      window._lastGateKey = null;
+      renderDedicatedScreen();
+      var gv = document.getElementById('gateView');
+      return frames(2).then(function () { try { gateAutofit(gv); gateAutofit(gv); } catch (e) {} try { fidsFitAll(); } catch (e) {} return wait(500); })
+        .then(function () { try { gateAutofit(gv); } catch (e) {} return frames(2); }).then(function () { return kind; });
+    },
+    // the problems on the screen, as words, and the sizes to hold turned against upright
+    judge: function (si) {
+      var out = [], sizes = {}, info = {};
+      var gv = document.getElementById('gateView');
+      var W = window.innerWidth, H = window.innerHeight;
+      var PH = phrases(SETS[si]);
+      var roots = [].slice.call(gv.querySelectorAll('.gad-aircraft-col, .gad-map-col-v2 .v2-rc-shelf-asleft, .gate-screen, .gwc'));
+      var seenNode = new Set();
+      roots.forEach(function (root) {
+        var tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), n;
+        while ((n = tw.nextNode())) {
+          if (seenNode.has(n)) continue; seenNode.add(n);
+          var txt = n.nodeValue.replace(/\\s+/g, ' ').trim();
+          if (!txt) continue;
+          var pe = n.parentElement;
+          if (!pe || pe.closest('.leaflet-container, .gate-bg, svg')) continue;
+          var cs = getComputedStyle(pe);
+          if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
+          var rg = document.createRange(); rg.selectNodeContents(n);
+          var rs = vis(rg.getClientRects());
+          if (!rs.length) continue;
+          var label = JSON.stringify(txt.slice(0, 40));
+          // one line: a phrase of the board, or a line of the Welcome card,
+          // or a half of a status or a caption
+          var isPhrase = PH[txt.toLowerCase()] === 1 || !!pe.closest('.gwc-ph, .v2-fi-st2, .v2-fi-lbl-en, .v2-fi-lbl-2');
+          if (isPhrase && !pe.closest('.v2-fi-code, .v2-fi-sep')) {
+            var tops = [];
+            rs.forEach(function (q) { if (!tops.some(function (t) { return Math.abs(t - q.top) < q.height * 0.5; })) tops.push(q.top); });
+            if (tops.length > 1) out.push(label + ' is cut over ' + tops.length + ' lines');
+          }
+          // nothing clipped: inside every box that clips it, and the screen
+          var fsz = parseFloat(cs.fontSize) || 0;
+          rs.forEach(function (q) {
+            if (q.left < -0.5 || q.right > W + 0.5 || q.top < -0.5 || q.bottom > H + 0.5) out.push(label + ' runs off the screen');
+            for (var a = pe; a && a !== document.body; a = a.parentElement) {
+              var acs = getComputedStyle(a);
+              var cx = acs.overflowX !== 'visible', cy = acs.overflowY !== 'visible';
+              if (!cx && !cy) continue;
+              var b = a.getBoundingClientRect();
+              var L0 = b.left + a.clientLeft, T0 = b.top + a.clientTop;
+              if (cx && (q.left < L0 - 1 || q.right > L0 + a.clientWidth + 1)) { out.push(label + ' is clipped across by ' + (a.className && a.className.baseVal == null ? String(a.className).split(' ')[0] : a.tagName)); break; }
+              // (down, the letters are held to their em: a line box of 1.1 em
+              // holds its letters, while the text box is the whole height of
+              // the face, accents and all, and stands past it)
+              var slack = Math.max(0, (q.height - fsz) / 2) + 1;
+              if (cy && (q.top < T0 - slack || q.bottom > T0 + a.clientHeight + slack)) { out.push(label + ' is clipped down by ' + (a.className && a.className.baseVal == null ? String(a.className).split(' ')[0] : a.tagName)); break; }
+            }
+          });
+          if (pe.getAttribute('data-fx-over') || (pe.closest('[data-fx-over]') && pe.closest('.v2-fi-title, .gate-arr-card'))) out.push(label + ': its fitter reports it does not fit');
+        }
+      });
+      // the orbs of the rail: inside their column, the code clear of the city,
+      // the flight number clear of the orb
+      var rows = gv.querySelectorAll('.gad-aircraft-col .v2-flightinfo-block > .v2-fi-row');
+      [].forEach.call(rows, function (row, ri) {
+        var orb = row.querySelector('.v2-fi-iconcol > .v2-fi-icon-wrap');
+        var tc = row.querySelector('.v2-fi-textcol');
+        var col = row.closest('.gad-aircraft-col');
+        if (!orb || !tc || !col) return;
+        var O = orb.getBoundingClientRect(), T = tc.getBoundingClientRect(), C = col.getBoundingClientRect();
+        sizes['orb' + ri] = [r1(O.width), r1(O.height)];
+        if (O.left < C.left - 0.5 || O.right > C.right + 0.5) out.push('row ' + ri + ': the orb is cut at the rail (' + r1(O.left) + '-' + r1(O.right) + ' in ' + r1(C.left) + '-' + r1(C.right) + ')');
+        if (O.right > T.left + 0.5) out.push('row ' + ri + ': the orb runs ' + r1(O.right - T.left) + 'px into the text column');
+        var fn = row.querySelector('.v2-fi-flight-number');
+        if (fn) {
+          var F = fn.getBoundingClientRect();
+          info.flight = r1(F.left - O.right);
+          if (F.left < O.right && F.right > O.left && F.top < O.bottom && F.bottom > O.top) out.push('the flight number box overlaps the orb by ' + r1(O.right - F.left) + 'px');
+        }
+        var code = orb.querySelector('.v2-fi-orbcode');
+        var dest = row.querySelector('.v2-fi-dest');
+        if (code && dest) {
+          var cr = document.createRange(); cr.selectNodeContents(code);
+          var K = vis(cr.getClientRects())[0];
+          var dr = document.createRange(); dr.selectNodeContents(dest);
+          var D = vis(dr.getClientRects()).filter(function (q) { return q.bottom > O.top && q.top < O.bottom; });
+          if (K) {
+            sizes.orbcode = [r1(parseFloat(getComputedStyle(code).fontSize) * (O.width / (orb.offsetWidth || O.width)))];
+            if (K.left < O.left - 0.5 || K.right > O.right + 0.5) out.push('the code ' + JSON.stringify(code.textContent.trim()) + ' runs out of its orb');
+            if (D.length) {
+              var gap = Math.min.apply(null, D.map(function (q) { return q.left; })) - K.right;
+              info.codeGap = r1(gap);
+              if (gap < 6) out.push('the code and the city run together (' + r1(gap) + 'px apart)');
+            }
+          }
+        }
+      });
+      // the sizes to hold turned against upright: type and boxes written by
+      // the board, in each surface
+      var put = function (key, el, box) {
+        if (!el) return;
+        var b = el.getBoundingClientRect();
+        if (!(b.width > 0.5)) return;
+        sizes[key] = box ? [r1(b.width), r1(b.height)] : [r1(parseFloat(getComputedStyle(el).fontSize))];
+      };
+      put('band-logo', gv.querySelector('.g8-r1-logoslot'), true);
+      put('emblem-img', gv.querySelector('.gad-aircraft-col .v2-fi-emblem-img'), true);
+      [].forEach.call(gv.querySelectorAll('.gad-aircraft-col .v2-fi-value'), function (v, i) { put('value' + i, v); });
+      var card = gv.querySelector('.gate-arr-card');
+      if (card) {
+        [].forEach.call(card.children, function (c, i) { put('arr' + i, c); });
+        put('arr-orb', card.querySelector('.gl-gc-orb'), true);
+      }
+      if (gv.querySelector('.gate-screen') && !card) {
+        put('empty-time', gv.querySelector('#dedicatedEmptyTime'));
+        put('empty-name', gv.querySelector('.ffn-foot-name > div'));
+      }
+      var gwc = gv.querySelector('.gwc');
+      if (gwc) {
+        info.welcome = 1;
+        [].forEach.call(gwc.querySelectorAll('.gwc-ph'), function (p, i) { put('gwc-ph' + i, p); });
+        put('gwc-mid', gwc.querySelector('.gwc-mid'), true);
+      }
+      return { problems: out, sizes: sizes, info: info };
+    },
+    // the wide gate: none of the tall rules may apply
+    wide: function () {
+      var out = [], gv = document.getElementById('gateView');
+      var de = document.documentElement;
+      if (getComputedStyle(de).getPropertyValue('--oc-tvh').trim()) out.push('the turned units are defined on an upright page');
+      if (/var\\(--oc-t/.test(gv.innerHTML)) out.push('a size written by the board was rewritten on an upright page');
+      [].forEach.call(gv.querySelectorAll('.gad-aircraft-col .v2-fi-iconcol > .v2-fi-icon-wrap'), function (o) {
+        if (o.style.getPropertyValue('scale') || o.dataset.tallScale) out.push('a rail orb is scaled on a wide gate');
+      });
+      if (gv.querySelector('.g8-fi-row-stack')) out.push('a card is stacked on a wide gate');
+      if (gv.querySelector('.gate-arr-card .gac-kick, .gate-arr-card .gac-verb, .gate-arr-card .fx-unit')) out.push('the arrival card is written as on a tall gate');
+      var row = gv.querySelector('.gad-aircraft-col .v2-flightinfo-block > .v2-fi-row');
+      if (row) {
+        var g = getComputedStyle(row).gridTemplateColumns.split(' ').map(parseFloat);
+        if (!(g.length === 2 && Math.abs(g[0] / (g[0] + g[1]) - 0.25) < 0.01)) out.push('the rail grid is ' + getComputedStyle(row).gridTemplateColumns + ', not 25% 75%');
+      }
+      var st = gv.querySelector('.gad-aircraft-col .v2-fi-st2');
+      if (st && getComputedStyle(st).whiteSpace === 'nowrap') out.push('the tall status rule applies on a wide gate');
+      var dt = gv.querySelector('.gad-aircraft-col .v2-fi-dest');
+      var dtitle = dt && dt.parentElement && dt.parentElement.querySelector('.v2-fi-title');
+      if (dtitle && (dtitle.querySelector('.v2-fi-lbl-2') || !dtitle.querySelector('.v2-fi-lbl-en .v2-fi-sep'))) out.push('the Destination caption is not the one piece a wide gate draws');
+      return out;
+    }
+  };
+  return 1;
+})()`;
+
+const TALL = [[1080, 1920], [1050, 1680]];
+const MODES = ['', '&rot=90', '&rot=270'];
+const WIDE = [[1680, 1050], [1920, 1080]];
+
+async function openGate(b, port, w, h, q) {
+  const { targetInfos } = await b.send('Target.getTargets');
+  const page = targetInfos.find((x) => x.type === 'page');
+  const tid = page ? page.targetId : (await b.send('Target.createTarget', { url: 'about:blank' })).targetId;
+  const { sessionId } = await b.send('Target.attachToTarget', { targetId: tid, flatten: true });
+  const S = (m, p, ms) => b.send(m, p, sessionId, ms);
+  const ev = async (expression, ms) => {
+    const r = await S('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, ms);
+    if (r && r.exceptionDetails) throw new Error('page threw: ' + JSON.stringify(r.exceptionDetails).slice(0, 400));
+    return r && r.result && r.result.value;
+  };
+  await S('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+  await S('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await S('Page.enable'); await S('Runtime.enable');
+  await S('Page.navigate', { url: `http://127.0.0.1:${port}/gids.html?ap=YQM&mode=demo&gate=4${q}` });
+  const up = await ev(`new Promise(function (res) { var t0 = Date.now(), held = false; (function poll() {
+    try { if (!held && Date.now() - t0 > 3000 && typeof loadDemo === 'function' && data
+        && (window._initialFetchDone === true || Date.now() - t0 > 50000)) { held = true; LIVE_MODE = false; loadDemo(); } } catch (e) {}
+    try { if (held && typeof gateAutofit === 'function' && typeof renderDedicatedScreen === 'function' && window._gateCurrentFlight
+      && document.querySelector('.gad-aircraft-col .v2-fi-row') && document.fonts && document.fonts.status === 'loaded') return res(1); } catch (e) {}
+    if (Date.now() - t0 > 65000) return res(0); setTimeout(poll, 400); })(); })`, 75000);
+  return { ev, up };
+}
+
+test('a tall gate, upright or turned: every phrase whole, nothing clipped, the orb in its column, the same sizes either way up', { timeout: 30 * 60 * 1000 }, async (t) => {
+  const { serve, browser, CHROME } = await import(HARNESS);
+  if (!CHROME) { t.skip('no Chrome or Chromium installed'); return; }
+  const server = await serve();
+  const port = server.address().port;
+  const findings = [];
+  const seen = [];
+  const upright = new Map();
+  let welcome = 0;
+  const runTall = async (w, h, q) => {
+    const b = await browser(300);
+    try {
+      // a turned screen is a wide panel standing on its side: the window is
+      // wide, and the page is laid out tall inside it
+      const { ev, up } = await openGate(b, port, q ? h : w, q ? w : h, q);
+      const mode = q ? q.slice(1) : 'upright';
+      assert.equal(up, 1, `${w}x${h} ${mode}: the gate came up`);
+      assert.equal(await ev(PAGE), 1);
+      assert.equal(await ev('window.innerHeight > window.innerWidth'), true, `${w}x${h} ${mode}: the page is laid out tall`);
+      const nSets = await ev('window.__tallT.sets'), nStates = await ev('window.__tallT.states');
+      for (let si = 0; si < nSets; si++) {
+        const set = await ev(`window.__tallT.setLangs(${si | 0})`);
+        await ev('new Promise(function (r) { setTimeout(r, 700); })');
+        for (let k = 0; k < nStates; k++) {
+          const p = (si * nStates + k) % 6;
+          const kind = await ev(`window.__tallT.show(${k | 0}, ${p | 0})`, 30000);
+          const place = await ev(`window.__tallT.placeName(${p | 0})`);
+          const r = await ev(`window.__tallT.judge(${si | 0})`);
+          const id = `${w}x${h} ${mode} ${set} ${kind} ${place}`;
+          seen.push(`${id}: ${JSON.stringify(r.info)}`);
+          if (r.info.welcome) welcome++;
+          for (const pr of r.problems) findings.push(`${id}: ${pr}`);
+          const key = `${w}x${h} ${set} ${kind}`;
+          if (!q) upright.set(key, r.sizes);
+          else if (upright.has(key)) {
+            const u = upright.get(key);
+            for (const [name, v] of Object.entries(r.sizes)) {
+              if (!u[name]) continue;
+              const tol = v.length === 1 ? 0.6 : 2;
+              if (v.some((x, i) => Math.abs(x - u[name][i]) > tol)) findings.push(`${id}: ${name} is ${v.join('x')} turned, ${u[name].join('x')} upright`);
+            }
+          }
+        }
+      }
+    } finally {
+      b.close();
+    }
+  };
+  const wide = [];
+  const runWide = async (w, h) => {
+    const b = await browser(300);
+    try {
+      const { ev, up } = await openGate(b, port, w, h, '');
+      assert.equal(up, 1, `${w}x${h}: the gate came up`);
+      assert.equal(await ev(PAGE), 1);
+      await ev('window.__tallT.setLangs(0)');
+      for (const k of [0, 2, 3]) {
+        await ev(`window.__tallT.show(${k | 0}, 0)`, 30000);
+        for (const pr of await ev('window.__tallT.wide()')) wide.push(`${w}x${h} ${k}: ${pr}`);
+      }
+    } finally {
+      b.close();
+    }
+  };
+  try {
+    for (const [w, h] of TALL) for (const q of MODES) await runTall(w, h, q);
+    for (const [w, h] of WIDE) await runWide(w, h);
+  } finally {
+    server.close();
+  }
+  if (process.env.TALL_GATE_LOG) fs.writeFileSync(process.env.TALL_GATE_LOG, seen.join('\n') + '\n\n' + findings.join('\n') + '\n' + wide.join('\n') + '\n');
+  assert.ok(seen.length >= TALL.length * MODES.length * 5 * 5, 'every case was drawn: ' + seen.length);
+  assert.ok(welcome > 0, 'the Welcome card was on the screen in at least one case');
+  assert.deepEqual(findings, [], '\n' + findings.slice(0, 60).join('\n'));
+  assert.deepEqual(wide, [], '\n' + wide.join('\n'));
+});
+
+// What makes the wide gate safe, in the source: every tall rule sits under a
+// tall media query or behind a tall check, and the turned page alone
+// rewrites the sizes the board writes.
+test('the tall rules are written for tall and turned pages only', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'css', 'gate-display.css'), 'utf8');
+  const at = css.indexOf('/* v24237 — A TALL GATE KEEPS EVERY PHRASE WHOLE');
+  assert.ok(at > 0, 'the tall block is in gate-display.css');
+  const media = css.slice(at, css.indexOf('/* v24237 — THE YOUR AIRCRAFT CARD STACKS'));
+  assert.match(media, /@media \(orientation: portrait\) and \(min-width: 700px\) \{/);
+  for (const sel of ['.v2-fi-value .v2-fi-st2', '.gad-aircraft-col .v2-flightinfo-block > .v2-fi-row', '.g8-fi-title-2line .v2-fi-lbl-2 .v2-fi-sep']) {
+    const i = media.indexOf(sel);
+    assert.ok(i > media.indexOf('@media'), sel + ' is inside the tall media rule');
+  }
+  const core = fs.readFileSync(path.join(ROOT, 'js', 'fids-core.js'), 'utf8');
+  const orbs = core.slice(core.indexOf('function _gateTallOrbs('), core.indexOf('function _gateTallOrbs(') + 1600);
+  assert.match(orbs, /var tall = H > W && W >= 700;/);
+  assert.match(core, /var _railTall = \(window\.innerHeight \|\| 0\) > \(window\.innerWidth \|\| 0\);\s*\n\s*var _destPair = _railTall \? _railPair\('dest'\) : \[_destLabel, ''\];/);
+  assert.match(core, /_gateTitleFit\(root\);\s*\n\s*_gateTallOrbs\(root\);/);
+  const card = core.slice(core.indexOf('function _gateArrivalOnlyHtml('), core.indexOf('function _gateLaterKeyNow('));
+  assert.match(card, /var tallCard = \(window\.innerHeight \|\| 0\) > \(window\.innerWidth \|\| 0\);/);
+  assert.match(card, /var bar = tallCard \? ' <span class="fx-brk">\|<\/span> ' : ' \| ';/, 'a wide gate keeps its plain bar');
+  const gids = fs.readFileSync(path.join(ROOT, 'gids.html'), 'utf8');
+  const turned = gids.slice(gids.indexOf("if (rot === '90' || rot === '270') {"), gids.indexOf("} else if (orient === 'portrait') {"));
+  assert.match(turned, /var vvar = function \(v\)/, 'the size rewrite is in the turned branch');
+  assert.match(turned, /html\.fids-rot90,html\.fids-rot270\{/);
+});
