@@ -5423,7 +5423,7 @@ html body .g8-wrap .gad-map-col-v2 .v2-rc-fi-tval.v2-rc-tval-old {
   opacity: .72 !important;
 }
 
-/* v24237 — A TALL GATE KEEPS EVERY PHRASE WHOLE AND EVERY ORB IN ITS COLUMN.
+/* v24239 — A TALL GATE KEEPS EVERY PHRASE WHOLE AND EVERY ORB IN ITS COLUMN.
    An upright tall gate (1080x1920, 1050x1680), and a turned one, which is
    laid out the same, had three faults the wide gate never shows:
    · the status was fitted by its box alone, so "On Time | A l'heure" came
@@ -5453,7 +5453,7 @@ html body .g8-wrap .gad-map-col-v2 .v2-rc-fi-tval.v2-rc-tval-old {
     font-weight: 600 !important;
   }
 }
-/* v24237 — THE YOUR AIRCRAFT CARD STACKS WHEN ITS CAPTION CANNOT SIT BESIDE
+/* v24239 — THE YOUR AIRCRAFT CARD STACKS WHEN ITS CAPTION CANNOT SIT BESIDE
    ITS ORB. On a tall gate the card is 217px wide, and its caption has 176px
    of it beside the orb: "Appareil en provenance de" is 194px at the readable
    floor, so its second line ran past the card. _gateTitleFit adds
