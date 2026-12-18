@@ -10,7 +10,7 @@
   /* The gate's own day and night, as the phone gate draws it
      (_gateDayNightTheme in fids-core.js: a pinned ?theme=, else the sun at
      the board's airport, else the hour).
-     v24238 — the console's moon and sun (fids_console_theme) are the
+     v24248 — the console's moon and sun (fids_console_theme) are the
      console's: this read them first, so the old staff menu held the phone
      gate of that browser light or dark at every hour, for visitors too. */
   function decideTheme() {

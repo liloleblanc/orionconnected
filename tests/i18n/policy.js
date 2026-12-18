@@ -39,7 +39,7 @@ const PASSENGER_PAGES = [
   // bar, so its words are checked like a page's; the staff parts carry
   // data-operator
   'fids-current/menu.html',
-  // v24238 — the screen picker: the homepage's Open the live boards lands
+  // v24248 — the screen picker: the homepage's Open the live boards lands
   // here, so a visitor reads it; its words are the store's, the staff parts
   // (the LIVE and DEMO badges, the signed-in line) carry data-operator
   'fids-current/picker.html'

@@ -130,7 +130,7 @@ test('_gateDayNightTheme is left alone for the consumers that want it', () => {
   // It is the day and night of the phone gate and baggage screens, and two
   // mobile surfaces rely on exactly that. Changing its 19:00 constant to fix
   // the weather card would have been the wrong repair in the wrong place.
-  // (v24238: the sun at the airport decides first now, the hour after it;
+  // (v24248: the sun at the airport decides first now, the hour after it;
   // the console's own light or dark no longer reaches it.)
   const at = SRC.indexOf('function _gateDayNightTheme');
   assert.ok(at >= 0, '_gateDayNightTheme must still exist');

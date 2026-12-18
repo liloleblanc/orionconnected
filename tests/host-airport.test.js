@@ -148,7 +148,7 @@ test('the handover is the first thing on the page', () => {
   // Ahead of the theme resolve: on .app that theme belongs to the page being
   // left, and reading it first only delays the handover by a frame.
   const app = INDEX.indexOf('orionconnected.app');
-  // (v24238: the theme resolve reads the ground a board recorded, no longer
+  // (v24248: the theme resolve reads the ground a board recorded, no longer
   // the console's light or dark)
   const theme = INDEX.indexOf("localStorage.getItem('fids_boot_ground')");
   assert.ok(app > 0 && theme > 0, 'both blocks must be present');

@@ -10,7 +10,7 @@
   <script>
   (function () {
     try {
-      /* v24238 — THE CONSOLE'S LIGHT OR DARK IS THE CONSOLE'S. The theme here
+      /* v24248 — THE CONSOLE'S LIGHT OR DARK IS THE CONSOLE'S. The theme here
          was the console's moon/sun choice (fids_console_theme), else the hour,
          so the old staff menu turned this page light or dark in that browser,
          for visitors too and after sign-out. It follows the ground a board
@@ -54,13 +54,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FIDS — Choose a screen</title>
-  <!-- v24238 — Japanese, Chinese and Arabic, as on the boards and the opener:
+  <!-- v24248 — Japanese, Chinese and Arabic, as on the boards and the opener:
        the page speaks the board languages now. The browser fetches only the
        slices the page uses. -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&family=Noto+Sans+SC:wght@400;700;900&family=Noto+Sans+Arabic:wght@400;700;900&display=swap">
-  <link rel="stylesheet" href="css/shared.css?v=24238">
+  <link rel="stylesheet" href="css/shared.css?v=24248">
   <link rel="stylesheet" href="css/font.css?v=335">
   <link rel="stylesheet" href="css/entry.css?v=35">
   <link rel="stylesheet" href="css/mobile.css?v=1">
@@ -71,7 +71,7 @@
      SCREEN PICKER
      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ -->
 <div id="pickerScreen" class="picker-screen show">
-  <!-- v24238 — EVERY WORD HERE IN THE NINE BOARD LANGUAGES. The homepage's
+  <!-- v24248 — EVERY WORD HERE IN THE NINE BOARD LANGUAGES. The homepage's
        Open the live boards lands on this page, so its words are the store's
        (js/board-strings.js), in the languages of the airport's boards, French
        first at a Québec airport: data-i18n lines in the first language,
@@ -160,7 +160,7 @@
       font-size:clamp(13px,1.15vw,19px); font-weight:600; color:rgba(255,255,255,.62); }
     #pickerScreen .ocb-code{ font-family:'AC Nord Display','AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
       font-size:clamp(34px,3.1vw,58px); font-weight:800; color:#fff; line-height:1; }
-    /* v24238 — the rail names the page in the first language, a word that
+    /* v24248 — the rail names the page in the first language, a word that
        wraps where a code did not (as on the air traffic screen) */
     #pickerScreen .ocb-code.ocb-word{ font-size:clamp(28px,2.4vw,44px); line-height:1.1; overflow-wrap:break-word; }
     #pickerScreen .ocb-name{ margin-top:10px; font-family:'AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
@@ -194,7 +194,7 @@
     #pickerScreen .ocb-card-code{ font-family:'AC Nord Display','AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
       font-size:clamp(24px,2vw,34px); font-weight:800; color:#0f172a; line-height:1; }
     #pickerScreen .ocb-card:hover .ocb-card-code{ color:#d97706; }
-    /* v24238 — the card in the visitor's languages: the letters and what
+    /* v24248 — the card in the visitor's languages: the letters and what
        they spell (the brand), then the screen's name and its line in the
        first language, the big ones, then the name in the second */
     #pickerScreen .ocb-card-brand{ margin-top:8px; font-family:'AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
@@ -203,7 +203,7 @@
       font-size:clamp(15px,1.3vw,21px); font-weight:800; color:#0f172a; line-height:1.25; }
     #pickerScreen .ocb-card-desc{ margin-top:8px; font-family:'AC Nord Text',system-ui,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;
       font-size:clamp(12px,.95vw,15px); color:#475569; line-height:1.45; }
-    /* v24238 — the line in the second language sits at one height on the
+    /* v24248 — the line in the second language sits at one height on the
        three cards: the cards of a row are as tall as the tallest, and the
        first language's line takes the room left over, however many lines
        it runs to in that language */
@@ -261,13 +261,13 @@
 
 <!-- v24145 — the one link helper (fidsBoardUrl): a screen picked here opens on
      its airport address, or stays on this origin for an admin signed in here -->
-<script src="js/host-airport.js?v=24238"></script>
-<!-- v24238 — the one store for passenger words: every word on this page -->
-<script src="js/board-strings.js?v=24238"></script>
-<script src="js/auth.js?v=24238"></script>
+<script src="js/host-airport.js?v=24248"></script>
+<!-- v24248 — the one store for passenger words: every word on this page -->
+<script src="js/board-strings.js?v=24248"></script>
+<script src="js/auth.js?v=24248"></script>
 <script>
   // ── Words: the store's, in the board's languages ──────────────────────
-  // v24238 — the page speaks the languages of the airport's boards, as the
+  // v24248 — the page speaks the languages of the airport's boards, as the
   // store resolves them before a board has loaded (BoardStrings.bootLangs:
   // ?langs= or ?lang=, the TV's own languages, the saved choice, the
   // airport's default), French first at a Québec airport (FR_FIRST), one
@@ -311,7 +311,7 @@
   const mode = sessionStorage.getItem('fids_mode') || 'live';
   const signedIn = !!Auth.init();
 
-  // v24238 — NO DEMO BADGE FOR VISITORS: the boards are always live. Every
+  // v24248 — NO DEMO BADGE FOR VISITORS: the boards are always live. Every
   // visitor saw a grey DEMO beside the title, though the boards the cards open
   // show live flights. The badges are for staff (data-operator): LIVE for
   // someone signed in, DEMO only in a demo session, whose boards are the demo
@@ -355,7 +355,7 @@
     // v24145 — through the one link helper: the airport address of this
     // tab airport on .com and .ca; the plain page where there is none, or for
     // an admin signed in on this origin (sign-in is per origin)
-    // v24238 — the airport the words follow (pickerAirport: ?ap= first, then
+    // v24248 — the airport the words follow (pickerAirport: ?ap= first, then
     // this tab's), so picker?ap=YQB in French opens the boards of YQB too
     let to = fileMap[screen] || '/fids';
     try {
@@ -367,7 +367,7 @@
     }, 400);
   }
 
-  // v24238 — BACK GOES BACK, AND SIGNS NOBODY OUT. Back ran Auth.logout()
+  // v24248 — BACK GOES BACK, AND SIGNS NOBODY OUT. Back ran Auth.logout()
   // first: whoever pressed it was signed out in every tab, without a word,
   // then sent to the opener. It now returns to the board the person came
   // from (a board page of this site, as the browser reports it), else to the
@@ -410,7 +410,7 @@
   }
 
   // ── Keyboard ──────────────────────────────────────────────────────────
-  // v24238 — ESC DOES NOTHING HERE. It called goBack(), which signed the
+  // v24248 — ESC DOES NOTHING HERE. It called goBack(), which signed the
   // person out and left the page. Esc closes what is open (the rule of the
   // boards since v24232), and nothing opens on this page, so it has no key.
 

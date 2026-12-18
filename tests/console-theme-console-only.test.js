@@ -1,6 +1,6 @@
 'use strict';
 
-// v24238 — THE CONSOLE LIGHT OR DARK SWITCH THEMES ONLY THE CONSOLE.
+// v24248 — THE CONSOLE LIGHT OR DARK SWITCH THEMES ONLY THE CONSOLE.
 //
 // The moon and sun of the old staff menu save their choice in this browser
 // (localStorage fids_console_theme). The gate and baggage day and night
