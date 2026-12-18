@@ -10,7 +10,7 @@
    nobody signed in (fidsSignedIn in fids-core.js: a valid, unexpired session
    token) a visitor gets four things of the bar and nothing else: the screen
    type and the gate or belt (Display), the search box in the bar (on the
-   departures and arrivals board: v24235), Find a Flight (Search) and the
+   departures and arrivals board: v24233), Find a Flight (Search) and the
    Show only filters with Clear Filters (Board). What
    a visitor may use carries the class mbar-visitor (marked here for the bar,
    in menu.html for the two sections), and menu.css draws nothing else of the
@@ -237,7 +237,7 @@
     // belt are for visitors, the rest of it (Airport, Background, Font) is not
     var gDisplay = group('Display', true, 'barDisplay');
     move('screenTypeSel', gDisplay.panel, 'Screen type', true, 'barScreenType');
-    // v24235 — THE GATE OR BELT BOX HAS A HEADING: Gate over the gates of a
+    // v24233 — THE GATE OR BELT BOX HAS A HEADING: Gate over the gates of a
     // gate screen, Belt over the belts of the baggage hall, store words in the
     // lead language of the board (gateWord, appBelt), shown with the box
     // (syncScreen below). A visitor saw a bare GATE 3 with nothing saying it
@@ -477,7 +477,7 @@
     var sw = ctrl.querySelector('.search-wrap');
     if (sw) sw.classList.add(VISITOR);
 
-    // v24235 — THE SEARCH BOX OF THE BAR IS FOR THE DEPARTURES AND ARRIVALS
+    // v24233 — THE SEARCH BOX OF THE BAR IS FOR THE DEPARTURES AND ARRIVALS
     // BOARD. It narrows the rows of that board (onSearch feeds render() in
     // fids-core.js) and sat there doing nothing on a gate screen, the baggage
     // hall and the air traffic screen: it is not shown there now. Find a
@@ -572,7 +572,7 @@
       document.body.classList.add('mbar-hidden');
     }
     function armHide() {
-      // v24235 — the search box and the gate or belt heading for the screen
+      // v24233 — the search box and the gate or belt heading for the screen
       // type of the board as it is now (an added flight turns the board to its
       // gate without changeScreenType)
       syncScreen();

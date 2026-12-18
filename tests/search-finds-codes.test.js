@@ -1,7 +1,7 @@
 'use strict';
 // WHY THIS EXISTS
 //
-// v24235. SEARCH FINDS AIRPORT CODES AND SPACED FLIGHT NUMBERS. A read of
+// v24233. SEARCH FINDS AIRPORT CODES AND SPACED FLIGHT NUMBERS. A read of
 // every menu feature found, of the two searches of a board:
 //   - the search box of the bar (applySearch, fids-core.js) checked a query of
 //     one to three letters only as an airline code or the start of a flight

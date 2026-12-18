@@ -6257,7 +6257,7 @@ function changeScreenType(val) {
   // type (kept when still valid, else first available), so the URL never
   // carries a gate number from the previous screen type.
   _fidsSyncUrl(val, (val === 'main') ? '' : (typeof subScreenVal !== 'undefined' ? subScreenVal : ''));
-  // v24235 — and the menu bar hears of it (menubar.js): the search box of the
+  // v24233 — and the menu bar hears of it (menubar.js): the search box of the
   // bar is for the departures and arrivals board only, and the gate or belt
   // box takes the heading of the new type
   try { window.dispatchEvent(new CustomEvent('fids-screen-type-change', { detail: { type: val } })); } catch (e) {}
@@ -42873,7 +42873,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24235';
+var FIDS_BUILD_TAG = 'v24233';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -53772,7 +53772,7 @@ function updateFilterCount() {
   el.style.display = n > 0 ? 'inline-block' : 'none';
 }
 
-// v24235 — WHAT A SEARCH READS OF THE AIRPORT AT THE OTHER END OF A ROW.
+// v24233 — WHAT A SEARCH READS OF THE AIRPORT AT THE OTHER END OF A ROW.
 // The search box of the board (applySearch) and Find a Flight (menu.js) both
 // ask here, from the flights already loaded: no request, no lookup of its own.
 //
@@ -53878,7 +53878,7 @@ function applySearch(flights) {
   // codeshare pass shows Sea-Tac's 1:45 PM to Amsterdam once, as DL142, and a
   // search for KL6032 or "virgin", or a board filtered to ?airline=AF, still
   // finds it.
-  // v24235 — AND THE AIRPORT AT THE OTHER END. A short query is also that
+  // v24233 — AND THE AIRPORT AT THE OTHER END. A short query is also that
   // airport by its code (YYZ finds the rows to or from Toronto Pearson: the
   // codes of the row, fidsRowPlaceCodes), and a long one finds the city in English and
   // in the languages of the board, accents aside (fidsRowPlaceNames). A
