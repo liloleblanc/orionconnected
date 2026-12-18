@@ -130,8 +130,6 @@ function gatePage(opts) {
     _getGateAdDwellMs: () => 15000,
     _preloadGateAdMediaForSlide: () => {},
     getGateAds: () => [],
-    startDestinationVideoScheduler: () => {},
-    stopDestinationVideoScheduler: () => {},
     console
   });
   vm.runInContext(DECK_VARS + '\n' + DECK, ctx, { filename: 'fids-core.js (deck)' });

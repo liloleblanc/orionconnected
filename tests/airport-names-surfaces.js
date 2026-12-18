@@ -59,7 +59,6 @@ const GATE_SRC = [
   // heading and its empty line, in the language of the board
   'var __stays = function (f) { ' + line(/\n    (const _named = [^\n]*;\n    const cityName = _named [^\n]*;)/) + ' return cityName; };',
   // the ads that print the destination
-  'var __adVideo = function (destIata, cf) { ' + line(/\n  (var destCity = \(typeof CITY !== 'undefined' && CITY\[destIata\]\) [^\n]*;)/) + ' return tc(destCity); };',
   'var __adHotel = function (destIata, cf) { var destCity = ""; ' + line(/\n      (destCity = \(typeof CITY !== 'undefined' && CITY\[destIata\]\) [^\n]*;)/) + ' return tc(destCity); };',
   'var __adFull = function (_gIata) { var _gCity = ""; ' + line(/\n      (_gCity = \(typeof CITY !== 'undefined' && CITY\[_gIata\]\)\n[^;]*;)/) + ' return tc(_gCity); };'
 ].join('\n');
@@ -122,7 +121,7 @@ function gateSurfaces(B, c, f) {
   p('weather card title', B.__wxCard(c));
   p('weather strip label', B.tc(B._cityForIata(c)));
   p('3D map place', B.tc(B.__map3dCity(c)));
-  p('stays panel', B.__stays(f)); p('ad: video', B.__adVideo(c, f)); p('ad: hotels', B.__adHotel(c, f)); p('ad: full', B.__adFull(c));
+  p('stays panel', B.__stays(f)); p('ad: hotels', B.__adHotel(c, f)); p('ad: full', B.__adFull(c));
   return out;
 }
 // the gate map's note under the flight ('To Río Hato · 4:05pm')

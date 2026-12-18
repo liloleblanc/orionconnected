@@ -1103,10 +1103,6 @@ function openOverlayMenu() {
   _smInitTheme();
   m.classList.add('open');
   document.body.classList.add('sidebar-open');
-  // Hide any playing video/image so it doesn't bleed through the menu and
-  // doesn't get stuck visible after the menu closes. The scheduler will
-  // re-pick a new piece of media after the cooldown expires.
-  try { if (typeof _hideDestinationVideoOverlay === 'function') _hideDestinationVideoOverlay(); } catch (e) {}
   _syncMenu();
 }
 
@@ -1115,8 +1111,6 @@ function closeOverlayMenu() {
   if (!m) return;
   m.classList.remove('open');
   document.body.classList.remove('sidebar-open');
-  // Reset cooldown so the scheduler can re-pick media right away
-  try { window._lastVideoEndedAt = 0; } catch (e) {}
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
