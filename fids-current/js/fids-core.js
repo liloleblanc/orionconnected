@@ -5905,7 +5905,14 @@ function render() {
       +   '<button onclick="closeCustomBgManager()" style="background:transparent;border:none;color:#a1a1aa;font-size:22px;cursor:pointer;line-height:1;">&times;</button>'
       + '</div>'
       + '<p style="font-size:12px;color:#a1a1aa;margin:0 0 14px 0;line-height:1.4;">'
-      +   'Add image URLs here. When the background mode is set to Custom, all screens will rotate through these images. URLs are saved in this browser.'
+      // v24252 - the list lives in this browser, so it is this screen alone
+      // (boards in one browser share it, other browsers and TVs do not); a
+      // gate TV with its own background on its line in the Screens list (since
+      // v24246, _fidsTvBg) shows that one: the line wins over this list. Such
+      // a TV never gets this window (the return above), and the choices of a
+      // TV are read once when the page starts (a change reloads it), so the
+      // general sentence is the one that says it
+      +   'Add picture addresses here. When Background is set to Custom, this screen takes turns through these pictures. The list is kept in this browser only, so other browsers and TVs do not get it. A TV with its own background on its line in the Screens list (settings page) shows that one instead.'
       + '</p>'
       + '<div style="display:flex;gap:8px;margin-bottom:14px;">'
       +   '<input id="newCustomBgUrl" type="text" placeholder="https://example.com/image.jpg" '
