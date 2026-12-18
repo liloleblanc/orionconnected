@@ -1131,9 +1131,28 @@ function _fidsScreenBoardPage(board) {
   return board === 'fids' ? 'fids.html' : board === 'bids' ? 'bids.html' : 'gids.html';
 }
 
+// v24232 - A STUDIO DESIGN ON THE TV. A line in the Screens list may name a
+// published Studio design instead of the normal board: the TV then runs the
+// Studio player for it (studio/player.html), which reads the design from the
+// server and keeps following the line the same way. When the player could not
+// play the design (gone, broken, failed to draw) it comes back here and leaves
+// a note (oc_screen_design_off), and for ten minutes this board stays on the
+// TV rather than sending it straight back.
+var FIDS_SCREEN_DESIGN_OFF_MS = 600000;
+
 /** Where this screen's assignment says it should be, or '' if it is already there. */
 function _fidsScreenDrift(doc, id) {
   if (!doc || !doc.claimed || !doc.airport || !doc.board) return '';
+  // v24232 - a design named on the line: the Studio player plays it
+  if (typeof doc.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.design)) {
+    var off = null;
+    try { off = JSON.parse(localStorage.getItem('oc_screen_design_off') || 'null'); } catch (e) {}
+    var played = off && off.id === id && off.design === doc.design && Date.now() - Number(off.at || 0) < FIDS_SCREEN_DESIGN_OFF_MS;
+    if (!played) {
+      return '/studio/player.html?ap=' + encodeURIComponent(doc.airport) + '&screen=' + encodeURIComponent(id)
+           + '&design=' + encodeURIComponent(doc.design);
+    }
+  }
   var here = window.location.pathname.replace(/^\//, '').replace(/\.html$/, '');
   var want = _fidsScreenBoardPage(doc.board).replace(/\.html$/, '');
   var p = new URLSearchParams(window.location.search);
@@ -42492,7 +42511,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24231';
+var FIDS_BUILD_TAG = 'v24232';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had

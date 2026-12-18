@@ -438,7 +438,50 @@
     return '<div class="fx-clockblock" style="color:' + safeColor(props.color, '#ffffff') + '"><b style="font-size:' + size + 'cqw">' + escapeHTML(context.clock.time) + '</b>' + date + '</div>';
   }
 
+  // ── WORDS STAFF TYPE (v24232) ───────────────────────────────────────────
+  // A word a passenger reads that staff typed (a headline, a message, a
+  // text block) is a map of the board languages, { en, fr, ... }, and the
+  // canvas shows the one for the language on screen. A plain string, from a
+  // design made before, is in one language only: the editor shows it, a TV
+  // (context.strictWords) never does, so no line reaches a passenger in one
+  // language while the rest of the screen reads in another. The Studio and
+  // the server ask for all nine before a design goes on a TV.
+  const WORD_PROPS = Object.freeze({
+    text: ['text'],
+    advertisement: ['headline', 'body'],
+    'airport-header': ['title', 'brandName'],
+    weather: ['ticker'],
+    'boarding-state': ['body'],
+    'queue-guidance': ['body'],
+    'oversize-message': ['title', 'body'],
+    'passenger-message': ['title', 'body'],
+    'airline-brand': ['counters']
+  });
+
+  function wordsFor(value, context) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const lang = langOf(context);
+      if (typeof value[lang] === 'string' && value[lang]) return value[lang];
+      if (context && context.strictWords) return '';
+      // the editor, a language not filled in yet: the first there is
+      const first = Object.keys(value).find(function (key) { return typeof value[key] === 'string' && value[key]; });
+      return first ? value[first] : '';
+    }
+    if (typeof value === 'string') return context && context.strictWords ? '' : value;
+    return '';
+  }
+
+  function withWords(module, context) {
+    const keys = WORD_PROPS[module.type];
+    const props = module.props || {};
+    if (!keys || !keys.some(function (key) { return props[key] !== undefined; })) return module;
+    const shown = Object.assign({}, props);
+    keys.forEach(function (key) { if (props[key] !== undefined) shown[key] = wordsFor(props[key], context); });
+    return Object.assign({}, module, { props: shown });
+  }
+
   function moduleContent(module, context) {
+    module = withWords(module, context || {});
     switch (module.type) {
       case 'text': return textBlockContent(module, context);
       case 'box': return boxBlockContent(module);
@@ -565,6 +608,8 @@
     airlineFromFlight,
     escapeHTML,
     resolveTokens,
+    WORD_PROPS,
+    wordsFor,
     tokenReference,
     moduleContent,
     moduleHTML,

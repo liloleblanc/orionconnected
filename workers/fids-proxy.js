@@ -440,6 +440,10 @@ __name(passwordProblem, "passwordProblem");
 //    font, rows, ticker...)
 //   the screens of an airport GET  /api/screens (only theirs)
 //                             PUT, DELETE /api/screens/{id}
+//   the Studio designs of an  PUT, DELETE /api/studio/designs/{code}/{id}
+//   airport (v24232)          POST .../publish, POST .../rollback
+//                             (a User and a Manager of another airport
+//                             open and look: GET /api/studio/designs/...)
 //
 // Everything else that writes stays with an Admin: people, deleting an
 // airport's settings, a font for many airports, the dry dock, the media
@@ -1622,11 +1626,15 @@ async function handleGetScreen(env, origin, id) {
   if (!scr) return jsonResponse({ claimed: false, id }, 200, origin);
   // v24231 — and its own choices, which the TV applies itself (fids-core.js,
   // _fidsScreenChoicesTake): its belt rides in the address like the gate.
-  return jsonResponse({
+  const out = {
     claimed: true, id, name: scr.name, airport: scr.airport, board: scr.board,
     gate: scr.gate || "", belt: scr.belt || "",
     choices: screenChoicesFor(scr.choices, scr.board) || {}
-  }, 200, origin);
+  };
+  // v24232 — a Studio design the TV plays instead of its normal board (the
+  // TV reads it from /api/studio/live, studio/player.html). Only when set.
+  if (typeof scr.design === "string" && scr.design) out.design = scr.design;
+  return jsonResponse(out, 200, origin);
 }
 __name(handleGetScreen, "handleGetScreen");
 
@@ -1691,8 +1699,22 @@ async function handlePutScreen(request, env, payload, origin, id) {
     if (c.error) return jsonResponse({ error: c.error }, 400, origin);
     choices = c.choices;
   }
+  // v24232 — the Studio design the TV plays ("" or null: its normal board).
+  // Left out, it stays, as long as the airport and the board stay too.
+  let design;
+  if (body.design !== undefined) {
+    if (body.design !== null && typeof body.design !== "string") return jsonResponse({ error: "design must be the id of a design" }, 400, origin);
+    design = body.design === null ? "" : body.design.trim();
+    if (design && !STUDIO_ID_RE.test(design)) return jsonResponse({ error: "design must be the id of a design" }, 400, origin);
+  }
 
   if (!canChangeAirport(payload, airport)) return airportRefused(origin);
+  if (design) {
+    const index = await studioIndex(env, airport);
+    const entry = index && index.docs[design];
+    if (!entry || !entry.published) return jsonResponse({ error: "That design is not published for " + airport }, 400, origin);
+    if (STUDIO_BOARD_FAMILY[board] !== entry.family) return jsonResponse({ error: "That design is made for another kind of screen" }, 400, origin);
+  }
 
   const doc = await _screensDoc(env);
   // A corrupt registry must NOT be replaced by a fresh one holding a single
@@ -1703,6 +1725,7 @@ async function handlePutScreen(request, env, payload, origin, id) {
   if (was && !canChangeAirport(payload, was.airport)) return airportRefused(origin);
   if (belt === undefined) belt = (was && board === "bids" && typeof was.belt === "string") ? was.belt : "";
   if (choices === undefined) choices = was ? screenChoicesFor(was.choices, board) : null;
+  if (design === undefined) design = (was && was.airport === airport && was.board === board && typeof was.design === "string") ? was.design : "";
   doc.screens[id] = {
     name, airport, board, gate,
     claimedAt: (was && was.claimedAt) || Date.now(),
@@ -1711,6 +1734,7 @@ async function handlePutScreen(request, env, payload, origin, id) {
   };
   if (belt) doc.screens[id].belt = belt;
   if (choices) doc.screens[id].choices = choices;
+  if (design) doc.screens[id].design = design;
   doc.v = 1;
   doc.updatedAt = Date.now();
   await env.FIDS_USERS.put("screens", JSON.stringify(doc));
@@ -1734,6 +1758,514 @@ async function handleDeleteScreen(env, payload, origin, id) {
   return jsonResponse({ success: true, id, removed: true }, 200, origin);
 }
 __name(handleDeleteScreen, "handleDeleteScreen");
+
+// ── STUDIO DESIGNS, SAVED FOR THE AIRPORT (v24232) ─────────────────────────
+// A design made in the Display Studio (fids-current/studio/) is kept here,
+// per airport, and its published versions are what a TV plays
+// (studio/player.html?screen=...). Before this the Studio kept everything in
+// the one browser it was made in, and nothing could reach a real screen.
+//
+//   studio:index:{AP}      { v, docs: { id: { id, name, family, updatedAt,
+//                            published: { version, publishedAt } | null } } }
+//   studio:doc:{AP}:{id}   the design as last saved (the working copy)
+//   studio:live:{AP}:{id}  { version, publishedAt, document }: what TVs play
+//   studio:hist:{AP}:{id}  { versions: [ the last 5 published ] }
+//
+// Rights are those of an airport's look (canChangeAirport): an Admin, or a
+// Manager of that airport, saves, publishes, rolls back and deletes; anyone
+// signed in opens and looks; a TV reads only a published version, with no
+// sign-in, one storage read per refresh. What is stored is rebuilt here from
+// what the request sends, field by field (studioCleanDocument): known modules
+// only, numbers clamped, colours in hex, no markup or script in any text,
+// pictures by their address in the asset or media library and never pasted
+// in, and 256 KB at most. Publishing also asks for every passenger word in
+// all nine board languages (studioMissingWords), so a design never puts a
+// line on a screen in one language only.
+const STUDIO_DOC_MAX_BYTES = 256 * 1024;
+const STUDIO_DOCS_PER_AIRPORT = 60;
+const STUDIO_HISTORY_KEEP = 5;
+// an id is never a name an object already has (__proto__, constructor)
+const STUDIO_ID_RE = /^(?!(?:__proto__|constructor|prototype|hasOwnProperty|toString|valueOf)$)[A-Za-z0-9_-]{3,64}$/;
+const STUDIO_LANGS = SCREEN_LANGS;
+const STUDIO_FAMILIES = ["fids", "gids", "bids", "checkin", "baggage"];
+// the board a family plays on: a check-in or ramp design has no TV board yet
+const STUDIO_BOARD_FAMILY = { fids: "fids", gids: "gids", bids: "bids" };
+// studio-schema.js MODULE_REGISTRY and BUILDING_BLOCKS (a test keeps them equal)
+const STUDIO_MODULE_TYPES = {
+  fids: ["airport-header", "flight-table", "advertisement", "weather"],
+  gids: ["airport-header", "gate-flight", "destination-weather", "boarding-state", "advertisement"],
+  bids: ["airport-header", "claim-table", "belt-hero", "oversize-message"],
+  checkin: ["airline-brand", "flight-assignment", "counter-status", "queue-guidance", "passenger-message"],
+  baggage: ["airport-header", "ramp-milestones", "transfer-bags", "belt-health", "passenger-preview"]
+};
+const STUDIO_BLOCK_TYPES = ["text", "box", "image", "clock"];
+const STUDIO_SCENE_CONDITIONS = ["any-boarding", "any-delayed", "any-cancelled", "no-flights", "arrivals-active"];
+// The words staff type that a passenger reads, by module (studio-render.js).
+// Each is a map of the nine languages; a plain string from an older design
+// is one language only. An airline name on a check-in screen is a name.
+const STUDIO_WORD_PROPS = {
+  text: ["text"],
+  advertisement: ["headline", "body"],
+  "airport-header": ["title", "brandName"],
+  weather: ["ticker"],
+  "boarding-state": ["body"],
+  "queue-guidance": ["body"],
+  "oversize-message": ["title", "body"],
+  "passenger-message": ["title", "body"],
+  "airline-brand": ["counters"]
+};
+const STUDIO_WORD_MAX = 400;
+// The other properties, and what each may hold.
+const STUDIO_PROP_RULES = {
+  color: { colour: true }, fill: { colour: true }, bg: { colour: true }, accent: { colour: true },
+  size: { min: 0.6, max: 12 }, weight: { min: 300, max: 900 }, opacity: { min: 5, max: 100 },
+  radius: { min: 0, max: 20 }, skew: { min: -45, max: 45 }, maxRows: { min: 3, max: 12 },
+  pageSeconds: { min: 3, max: 60 },
+  align: { one: ["", "left", "center", "right"] }, fit: { one: ["", "contain", "cover"] },
+  surface: { one: ["", "glass", "solid"] }, panel: { one: ["", "dark", "light"] },
+  direction: { one: ["departures", "arrivals"] }, sort: { one: ["", "manual"] },
+  uppercase: { yes: true }, lockAspect: { yes: true }, keepSafe: { yes: true }, showDate: { yes: true },
+  columns: { columns: ["logo", "airline", "destination", "flight", "gate", "time", "status"] },
+  src: { picture: true },
+  gate: { gate: true },
+  airline: { name: 48 }
+};
+const STUDIO_HEX_RE = /^#[0-9a-fA-F]{3,8}$/;
+// markup, a script address, or an inline picture inside text
+const STUDIO_MARKUP_RE = /<\s*[a-zA-Z/!?]|javascript\s*:|vbscript\s*:|data\s*:\s*[a-z]+\/|\bon[a-z]+\s*=/i;
+const STUDIO_BAD_KEYS = ["__proto__", "constructor", "prototype"];
+// a picture of ours by its address: a file of the site's asset library, or
+// one in the media library or an airport logo in our bucket
+const STUDIO_ASSET_PATH_RE = /^\/(logos|assets|images)\/[A-Za-z0-9._~%@&+\/-]+\.(svg|png|jpe?g|webp|gif)(\?v=\d{1,12})?$/i;
+const STUDIO_R2_RE = new RegExp("^" + R2_PUBLIC_BASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/(media-library|airports/[A-Z0-9]{3,4})/[A-Za-z0-9._-]+\\.(svg|png|jpe?g|webp|gif)(\\?v=\\d{1,15})?$", "i");
+
+class StudioRefused extends Error {}
+__name(StudioRefused, "StudioRefused");
+function studioRefuse(msg) { throw new StudioRefused(msg); }
+__name(studioRefuse, "studioRefuse");
+
+/** Refuses a key that could reach an object's prototype, at any depth. */
+function studioNoBadKeys(v, depth) {
+  if ((depth || 0) > 12) studioRefuse("The design is nested too deeply");
+  if (Array.isArray(v)) { for (const x of v) studioNoBadKeys(x, (depth || 0) + 1); return; }
+  if (!v || typeof v !== "object") return;
+  for (const k of Object.keys(v)) {
+    if (STUDIO_BAD_KEYS.indexOf(k) !== -1) studioRefuse("The design has a field named " + k + ", which is not allowed");
+    studioNoBadKeys(v[k], (depth || 0) + 1);
+  }
+}
+__name(studioNoBadKeys, "studioNoBadKeys");
+
+function studioNum(v, min, max, fallback) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n * 100) / 100));
+}
+__name(studioNum, "studioNum");
+
+/** Plain text: control characters out, no markup, at most `cap` characters. */
+function studioText(v, cap, where) {
+  if (v === undefined || v === null) return "";
+  if (typeof v !== "string" && typeof v !== "number") studioRefuse(where + " must be text");
+  const s = String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim();
+  if (STUDIO_MARKUP_RE.test(s)) studioRefuse(where + " has markup or a script in it. Type plain words only");
+  if (s.length > cap) studioRefuse(where + " is longer than " + cap + " characters");
+  return s;
+}
+__name(studioText, "studioText");
+
+function studioColour(v, where, fallback) {
+  if (v === undefined || v === null || v === "") return fallback;
+  if (typeof v !== "string" || !STUDIO_HEX_RE.test(v.trim())) studioRefuse(where + " must be a colour written like #1a2b3c");
+  return v.trim();
+}
+__name(studioColour, "studioColour");
+
+/** The address of a picture, or "" for none. Never a picture pasted in. */
+function studioPicture(v, where) {
+  if (v === undefined || v === null || v === "") return "";
+  if (typeof v !== "string") studioRefuse(where + " must be the address of a picture");
+  const s = v.trim();
+  if (/^data:/i.test(s)) studioRefuse(where + " is a picture pasted into the design. Upload it to the media library, then pick it from there");
+  if (s.length > 400 || s.indexOf("..") !== -1 || s.indexOf("//", 1) !== -1 && !STUDIO_R2_RE.test(s)) studioRefuse(where + " must be a picture from the asset library or the media library");
+  if (STUDIO_ASSET_PATH_RE.test(s) || STUDIO_R2_RE.test(s)) return s;
+  return studioRefuse(where + " must be a picture from the asset library or the media library");
+}
+__name(studioPicture, "studioPicture");
+
+/** Words a passenger reads: { en, fr, ... } (a plain string stays one string). */
+function studioWords(v, where) {
+  if (v === undefined || v === null || v === "") return "";
+  if (typeof v === "string") return studioText(v, STUDIO_WORD_MAX, where);
+  if (typeof v !== "object" || Array.isArray(v)) studioRefuse(where + " must be words in the board languages");
+  const out = {};
+  for (const k of Object.keys(v)) {
+    if (STUDIO_LANGS.indexOf(k) === -1) studioRefuse(where + " has a language the boards do not show: " + String(k).slice(0, 8));
+    const t = studioText(v[k], STUDIO_WORD_MAX, where + " (" + k + ")");
+    if (t) out[k] = t;
+  }
+  return Object.keys(out).length ? out : "";
+}
+__name(studioWords, "studioWords");
+
+function studioProps(raw, type, where) {
+  const out = {};
+  if (raw === undefined || raw === null) return out;
+  if (typeof raw !== "object" || Array.isArray(raw)) studioRefuse(where + " settings must be an object");
+  const words = STUDIO_WORD_PROPS[type] || [];
+  for (const k of Object.keys(raw)) {
+    const v = raw[k];
+    const at = where + " " + k;
+    if (words.indexOf(k) !== -1) { const w = studioWords(v, at); if (w) out[k] = w; continue; }
+    if (k === "counters" && type === "counter-status") { out.counters = Math.round(studioNum(v, 2, 8, 4)); continue; }
+    const rule = STUDIO_PROP_RULES[k];
+    if (!rule) continue;                      // an unknown setting is left out
+    if (v === undefined || v === null || v === "") continue;
+    if (rule.colour) out[k] = studioColour(v, at);
+    else if (rule.min !== undefined) out[k] = studioNum(v, rule.min, rule.max, rule.min);
+    else if (rule.one) { if (rule.one.indexOf(v) === -1) studioRefuse(at + " cannot be " + String(v).slice(0, 20)); out[k] = v; }
+    else if (rule.yes) { if (typeof v !== "boolean") studioRefuse(at + " must be true or false"); out[k] = v; }
+    else if (rule.columns) {
+      if (typeof v !== "object" || Array.isArray(v)) studioRefuse(at + " must be an object");
+      const c = {};
+      for (const col of rule.columns) if (v[col] !== undefined) c[col] = v[col] !== false;
+      out[k] = c;
+    } else if (rule.picture) out[k] = studioPicture(v, at);
+    else if (rule.gate) {
+      const g = String(v).trim().toUpperCase();
+      if (!/^[A-Z]?[0-9]{1,3}[A-Z]?$/.test(g)) studioRefuse(at + " should look like 4, A4, C77 or 12B");
+      out[k] = g;
+    } else if (rule.name) out[k] = studioText(v, rule.name, at);
+  }
+  return out;
+}
+__name(studioProps, "studioProps");
+
+function studioLayout(raw) {
+  const s = raw && typeof raw === "object" ? raw : {};
+  const l = { x: studioNum(s.x, 0, 96, 30), y: studioNum(s.y, 0, 96, 30), w: studioNum(s.w, 4, 100, 40), h: studioNum(s.h, 4, 100, 30) };
+  l.w = Math.min(l.w, 100 - l.x);
+  l.h = Math.min(l.h, 100 - l.y);
+  return l;
+}
+__name(studioLayout, "studioLayout");
+
+function studioModuleId(v, where) {
+  const s = String(v || "");
+  if (!STUDIO_ID_RE.test(s)) studioRefuse(where + " has an id that is not letters, digits, - or _");
+  return s;
+}
+__name(studioModuleId, "studioModuleId");
+
+/**
+ * The design as stored: rebuilt from what was sent, field by field. Throws
+ * StudioRefused with the reason a person can act on.
+ */
+function studioCleanDocument(raw, ap, id) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) studioRefuse("The design must be an object");
+  studioNoBadKeys(raw, 0);
+  const family = STUDIO_FAMILIES.indexOf(raw.family) !== -1 ? raw.family : studioRefuse("The design has an unknown display type");
+  const name = studioText(raw.name, 80, "The name") || studioRefuse("The design needs a name");
+  const a = raw.airport && typeof raw.airport === "object" ? raw.airport : {};
+  const tz = typeof a.timezone === "string" && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(a.timezone) ? a.timezone : "";
+  const host = typeof a.siteHost === "string" && /^[a-z0-9.-]{1,80}$/.test(a.siteHost) ? a.siteHost : "";
+  const airport = { id: ap.toLowerCase(), iata: ap, name: studioText(a.name, 120, "The airport name"), timezone: tz, siteHost: host };
+  const c = raw.canvas && typeof raw.canvas === "object" ? raw.canvas : {};
+  const canvas = { width: Math.round(studioNum(c.width, 640, 3840, 1920)), height: Math.round(studioNum(c.height, 360, 2160, 1080)), safeArea: c.safeArea !== false };
+  const b = raw.brand && typeof raw.brand === "object" ? raw.brand : {};
+  const bc = b.colors && typeof b.colors === "object" ? b.colors : {};
+  const brand = {
+    kitId: typeof b.kitId === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(b.kitId) ? b.kitId : "",
+    logo: studioPicture(b.logo, "The logo"),
+    fontFamily: typeof b.fontFamily === "string" && /^[A-Za-z0-9 -]{1,40}$/.test(b.fontFamily) ? b.fontFamily : "",
+    colors: {
+      background: studioColour(bc.background, "The background colour", "#06101f"),
+      surface: studioColour(bc.surface, "The surface colour", "#0c1b2d"),
+      accent: studioColour(bc.accent, "The accent colour", "#fbbf24"),
+      text: studioColour(bc.text, "The text colour", "#f8fafc")
+    }
+  };
+  const lg = raw.languages && typeof raw.languages === "object" ? raw.languages : {};
+  const enabled = (Array.isArray(lg.enabled) ? lg.enabled : STUDIO_LANGS).filter((l, i, all) => STUDIO_LANGS.indexOf(l) !== -1 && all.indexOf(l) === i);
+  const languages = {
+    enabled: enabled.length ? enabled : ["en"],
+    primary: STUDIO_LANGS.indexOf(lg.primary) !== -1 ? lg.primary : "en",
+    rotationSeconds: Math.round(studioNum(lg.rotationSeconds, 4, 60, 12)),
+    fallback: STUDIO_LANGS.indexOf(lg.fallback) !== -1 ? lg.fallback : "en"
+  };
+  const types = STUDIO_MODULE_TYPES[family].concat(STUDIO_BLOCK_TYPES);
+  if (raw.modules !== undefined && !Array.isArray(raw.modules)) studioRefuse("The modules must be a list");
+  const rawModules = Array.isArray(raw.modules) ? raw.modules : [];
+  if (rawModules.length > 60) studioRefuse("A design can have 60 modules at most");
+  const seen = {};
+  const modules = rawModules.map((m, i) => {
+    if (!m || typeof m !== "object") studioRefuse("Module " + (i + 1) + " is not a module");
+    if (types.indexOf(m.type) === -1) studioRefuse("Module " + (i + 1) + " is of a kind the Studio does not have: " + String(m.type).slice(0, 30));
+    const mid = studioModuleId(m.id, "Module " + (i + 1));
+    if (seen[mid]) studioRefuse("Two modules have the same id");
+    seen[mid] = m.type;
+    return { id: mid, type: m.type, enabled: m.enabled !== false, order: Math.round(studioNum(m.order, 0, 999, i)), props: studioProps(m.props, m.type, "Module " + (i + 1) + " (" + m.type + ")"), layout: studioLayout(m.layout) };
+  });
+  if (raw.scenes !== undefined && !Array.isArray(raw.scenes)) studioRefuse("The states must be a list");
+  const rawScenes = Array.isArray(raw.scenes) ? raw.scenes : [];
+  if (rawScenes.length > 12) studioRefuse("A design can have 12 states at most");
+  const scenes = rawScenes.map((sc, i) => {
+    if (!sc || typeof sc !== "object") studioRefuse("State " + (i + 1) + " is not a state");
+    const sid = studioModuleId(sc.id, "State " + (i + 1));
+    const r = sc.rule && typeof sc.rule === "object" ? sc.rule : {};
+    let rule = { kind: "none" };
+    if (r.kind === "data" && STUDIO_SCENE_CONDITIONS.indexOf(r.condition) !== -1) rule = { kind: "data", condition: r.condition };
+    else if (r.kind === "time") {
+      const t = /^([01]?\d|2[0-3]):[0-5]\d$/;
+      rule = { kind: "time", from: t.test(r.from || "") ? r.from : "22:00", to: t.test(r.to || "") ? r.to : "05:00" };
+    }
+    const overrides = {};
+    const ov = sc.overrides && typeof sc.overrides === "object" && !Array.isArray(sc.overrides) ? sc.overrides : {};
+    for (const mid of Object.keys(ov)) {
+      if (!seen[mid]) continue;                // a module the design no longer has
+      const e = ov[mid] && typeof ov[mid] === "object" ? ov[mid] : {};
+      const o = {};
+      if (typeof e.enabled === "boolean") o.enabled = e.enabled;
+      if (e.layout && typeof e.layout === "object") o.layout = studioLayout(e.layout);
+      if (e.props && typeof e.props === "object") o.props = studioProps(e.props, seen[mid], "State " + (i + 1) + " module " + seen[mid]);
+      if (Object.keys(o).length) overrides[mid] = o;
+    }
+    const sceneName = studioText(sc.label, 60, "State " + (i + 1) + " name") || sid;
+    return { id: sid, label: sceneName, priority: Math.round(studioNum(sc.priority, 0, 1000, 50)), rule, overrides };
+  });
+  // the editor's own test flights: kept for the editor, never shown on a TV
+  const d = raw.data && typeof raw.data === "object" ? raw.data : {};
+  const flights = (Array.isArray(d.flights) ? d.flights : []).slice(0, 40).map((f, i) => {
+    const r = f && typeof f === "object" ? f : {};
+    const at = "Test flight " + (i + 1);
+    return { flight: studioText(r.flight, 12, at), city: studioText(r.city, 40, at), gate: studioText(r.gate, 6, at), time: studioText(r.time, 12, at), status: studioText(r.status, 16, at) };
+  });
+  const cp = raw.compatibility && typeof raw.compatibility === "object" ? raw.compatibility : {};
+  return {
+    schema: "orion.airport-display-studio", schemaVersion: 1, id, name, family, airport,
+    deployment: { siteMode: "airport-subdomain", host: host, displayGroupIds: [] },
+    status: "draft", canvas, brand, languages, scenes, data: { flights }, modules,
+    compatibility: {
+      legacyFallback: cp.legacyFallback !== false,
+      legacyTemplateId: typeof cp.legacyTemplateId === "string" && STUDIO_ID_RE.test(cp.legacyTemplateId) ? cp.legacyTemplateId : null,
+      minimumPlayerBuild: typeof cp.minimumPlayerBuild === "string" && /^v\d{3,6}$/.test(cp.minimumPlayerBuild) ? cp.minimumPlayerBuild : "v24232"
+    },
+    updatedAt: new Date().toISOString()
+  };
+}
+__name(studioCleanDocument, "studioCleanDocument");
+
+/**
+ * What a design still lacks before it may go on a TV: each passenger word
+ * that is not in all nine board languages, and each picture block with no
+ * picture. [{ module, type, prop, scene, missing: [codes] }]
+ */
+function studioMissingWords(doc) {
+  const out = [];
+  const check = (m, props, scene) => {
+    for (const k of STUDIO_WORD_PROPS[m.type] || []) {
+      const v = props[k];
+      if (v === undefined || v === "") continue;
+      const have = typeof v === "string" ? {} : v;
+      const missing = STUDIO_LANGS.filter((l) => !have[l]);
+      // a translation left as the English, in a language with its own script
+      const en = String(have.en || "").replace(/\{[a-z.]+\}/gi, "");
+      if (/\p{Ll}{3,}/u.test(en)) for (const l of ["ja", "zh", "ar"]) if (have[l] && have[l] === have.en && missing.indexOf(l) === -1) missing.push(l);
+      if (missing.length) out.push({ module: m.id, type: m.type, prop: k, scene: scene || "", missing });
+    }
+  };
+  for (const m of doc.modules || []) {
+    if (m.enabled !== false) check(m, m.props || {}, "");
+    if (m.type === "image" && m.enabled !== false && !(m.props && m.props.src)) out.push({ module: m.id, type: m.type, prop: "src", scene: "", missing: ["picture"] });
+  }
+  const byId = {};
+  for (const m of doc.modules || []) byId[m.id] = m;
+  for (const sc of doc.scenes || []) for (const mid of Object.keys(sc.overrides || {})) {
+    const o = sc.overrides[mid];
+    if (o.props && byId[mid]) check(byId[mid], o.props, sc.id);
+  }
+  return out;
+}
+__name(studioMissingWords, "studioMissingWords");
+
+function studioAp(code) {
+  const ap = String(code || "").toUpperCase();
+  return AIRPORT_CODE_RE.test(ap) ? ap : "";
+}
+__name(studioAp, "studioAp");
+
+async function studioIndex(env, ap) {
+  const raw = await env.FIDS_USERS.get("studio:index:" + ap);
+  if (!raw) return { v: 1, docs: {} };
+  try {
+    const d = JSON.parse(raw);
+    return d && typeof d === "object" && d.docs && typeof d.docs === "object" ? d : null;
+  } catch (e) { return null; }
+}
+__name(studioIndex, "studioIndex");
+
+async function studioRead(env, key) {
+  const raw = await env.FIDS_USERS.get(key);
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (e) { return null; }
+}
+__name(studioRead, "studioRead");
+
+// GET /api/studio/live/{AP}/{id} — PUBLIC: what a TV plays. One read.
+async function handleStudioLive(env, origin, code, id) {
+  const ap = studioAp(code);
+  if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
+  const live = await studioRead(env, "studio:live:" + ap + ":" + id);
+  if (!live || !live.document) return jsonResponse({ error: "No published design here" }, 404, origin);
+  return jsonResponse({ id, airport: ap, version: live.version, publishedAt: live.publishedAt, document: live.document }, 200, origin);
+}
+__name(handleStudioLive, "handleStudioLive");
+
+// GET /api/studio/designs/{AP} — anyone signed in: the list, no names.
+async function handleStudioList(env, payload, origin, code) {
+  const ap = studioAp(code);
+  if (!ap) return jsonResponse({ error: "Bad airport code" }, 400, origin);
+  const index = await studioIndex(env, ap);
+  if (!index) return jsonResponse({ error: "The list of designs is unreadable" }, 500, origin);
+  return jsonResponse({ airport: ap, canChange: canChangeAirport(payload, ap), docs: withoutNames(index.docs) }, 200, origin);
+}
+__name(handleStudioList, "handleStudioList");
+
+// GET /api/studio/designs/{AP}/{id} — anyone signed in: the working copy and
+// the published versions it can go back to.
+async function handleStudioGet(env, payload, origin, code, id) {
+  const ap = studioAp(code);
+  if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
+  const doc = await studioRead(env, "studio:doc:" + ap + ":" + id);
+  if (!doc) return jsonResponse({ error: "No design here" }, 404, origin);
+  const hist = await studioRead(env, "studio:hist:" + ap + ":" + id);
+  const versions = (hist && Array.isArray(hist.versions) ? hist.versions : []).map((v) => ({ version: v.version, publishedAt: v.publishedAt, name: v.document && v.document.name || "" }));
+  const index = await studioIndex(env, ap);
+  const entry = index && index.docs[id];
+  return jsonResponse({ airport: ap, canChange: canChangeAirport(payload, ap), document: doc, published: entry && entry.published || null, versions }, 200, origin);
+}
+__name(handleStudioGet, "handleStudioGet");
+
+async function studioBody(request) {
+  const text = await request.text().catch(() => "");
+  if (text.length > STUDIO_DOC_MAX_BYTES) return { error: "The design is larger than 256 KB. Pictures belong in the media library, not in the design", status: 413 };
+  try {
+    const body = JSON.parse(text);
+    if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "Body must be an object", status: 400 };
+    return { body };
+  } catch (e) { return { error: "Body must be JSON", status: 400 }; }
+}
+__name(studioBody, "studioBody");
+
+// PUT /api/studio/designs/{AP}/{id} — save the working copy.
+async function handleStudioSave(request, env, payload, origin, code, id) {
+  const ap = studioAp(code);
+  if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
+  if (!canChangeAirport(payload, ap)) return airportRefused(origin);
+  const got = await studioBody(request);
+  if (got.error) return jsonResponse({ error: got.error }, got.status, origin);
+  const raw = got.body.document !== undefined ? got.body.document : got.body;
+  if (raw && raw.id !== undefined && raw.id !== id) return jsonResponse({ error: "The design id does not match its address" }, 400, origin);
+  let doc;
+  try { doc = studioCleanDocument(raw, ap, id); }
+  catch (e) { if (e instanceof StudioRefused) return jsonResponse({ error: e.message }, 400, origin); throw e; }
+  const index = await studioIndex(env, ap);
+  if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
+  const was = index.docs[id];
+  if (!was && Object.keys(index.docs).length >= STUDIO_DOCS_PER_AIRPORT) return jsonResponse({ error: "This airport has " + STUDIO_DOCS_PER_AIRPORT + " designs. Delete one first" }, 409, origin);
+  if (was && was.family !== doc.family && was.published) return jsonResponse({ error: "A published design keeps its display type. Duplicate it instead" }, 409, origin);
+  await env.FIDS_USERS.put("studio:doc:" + ap + ":" + id, JSON.stringify(doc));
+  index.docs[id] = { id, name: doc.name, family: doc.family, updatedAt: Date.now(), updatedBy: payload.sub || "", published: was && was.published || null };
+  index.v = 1;
+  await env.FIDS_USERS.put("studio:index:" + ap, JSON.stringify(index));
+  return jsonResponse({ success: true, id, airport: ap, document: doc, published: index.docs[id].published, missing: studioMissingWords(doc) }, 200, origin);
+}
+__name(handleStudioSave, "handleStudioSave");
+
+async function studioPutLive(env, ap, id, index, doc, version, by) {
+  const publishedAt = Date.now();
+  const live = { version, publishedAt, document: { ...doc, status: "published" } };
+  const hist = await studioRead(env, "studio:hist:" + ap + ":" + id);
+  const versions = (hist && Array.isArray(hist.versions) ? hist.versions : []).filter((v) => v && v.version !== version);
+  versions.unshift(live);
+  await env.FIDS_USERS.put("studio:live:" + ap + ":" + id, JSON.stringify(live));
+  await env.FIDS_USERS.put("studio:hist:" + ap + ":" + id, JSON.stringify({ versions: versions.slice(0, STUDIO_HISTORY_KEEP) }));
+  index.docs[id] = { ...(index.docs[id] || { id }), name: doc.name, family: doc.family, published: { version, publishedAt }, updatedAt: Date.now(), updatedBy: by || "" };
+  index.v = 1;
+  await env.FIDS_USERS.put("studio:index:" + ap, JSON.stringify(index));
+  return live;
+}
+__name(studioPutLive, "studioPutLive");
+
+// POST /api/studio/designs/{AP}/{id}/publish — the saved copy goes live.
+async function handleStudioPublish(env, payload, origin, code, id) {
+  const ap = studioAp(code);
+  if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
+  if (!canChangeAirport(payload, ap)) return airportRefused(origin);
+  const doc = await studioRead(env, "studio:doc:" + ap + ":" + id);
+  if (!doc) return jsonResponse({ error: "Save the design before publishing it" }, 404, origin);
+  let clean;
+  try { clean = studioCleanDocument(doc, ap, id); }
+  catch (e) { if (e instanceof StudioRefused) return jsonResponse({ error: e.message }, 400, origin); throw e; }
+  const missing = studioMissingWords(clean);
+  if (missing.length) {
+    return jsonResponse({ error: "Not published: every word a passenger reads needs all nine languages (en, fr, es, de, it, pt, ja, zh, ar), and every picture block a picture", missing }, 422, origin);
+  }
+  const index = await studioIndex(env, ap);
+  if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
+  const was = index.docs[id] && index.docs[id].published;
+  const live = await studioPutLive(env, ap, id, index, clean, (was && was.version || 0) + 1, payload.sub);
+  return jsonResponse({ success: true, id, airport: ap, version: live.version, publishedAt: live.publishedAt }, 200, origin);
+}
+__name(handleStudioPublish, "handleStudioPublish");
+
+// POST /api/studio/designs/{AP}/{id}/rollback { version } — an earlier
+// published version goes live again, as a new version number.
+async function handleStudioRollback(request, env, payload, origin, code, id) {
+  const ap = studioAp(code);
+  if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
+  if (!canChangeAirport(payload, ap)) return airportRefused(origin);
+  const body = await readJsonBody(request);
+  const want = body && Number(body.version);
+  if (!Number.isInteger(want) || want < 1) return jsonResponse({ error: "version must be a number" }, 400, origin);
+  const hist = await studioRead(env, "studio:hist:" + ap + ":" + id);
+  const old = (hist && Array.isArray(hist.versions) ? hist.versions : []).find((v) => v && v.version === want);
+  if (!old || !old.document) return jsonResponse({ error: "Version " + want + " is not one of the last " + STUDIO_HISTORY_KEEP + " published" }, 404, origin);
+  const index = await studioIndex(env, ap);
+  if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
+  const now = index.docs[id] && index.docs[id].published;
+  const live = await studioPutLive(env, ap, id, index, old.document, (now && now.version || want) + 1, payload.sub);
+  // the working copy follows, so the next save starts from what is on the TVs
+  await env.FIDS_USERS.put("studio:doc:" + ap + ":" + id, JSON.stringify({ ...old.document, status: "draft", updatedAt: new Date().toISOString() }));
+  return jsonResponse({ success: true, id, airport: ap, version: live.version, from: want, document: { ...old.document, status: "draft" } }, 200, origin);
+}
+__name(handleStudioRollback, "handleStudioRollback");
+
+// DELETE /api/studio/designs/{AP}/{id} — the design, its versions, and the
+// screens that played it go back to their normal board.
+async function handleStudioDelete(env, payload, origin, code, id) {
+  const ap = studioAp(code);
+  if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
+  if (!canChangeAirport(payload, ap)) return airportRefused(origin);
+  const index = await studioIndex(env, ap);
+  if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
+  const screens = await _screensDoc(env);
+  if (screens) {
+    let changed = false;
+    for (const sid of Object.keys(screens.screens)) {
+      const s = screens.screens[sid];
+      if (s && s.airport === ap && s.design === id) { delete s.design; changed = true; }
+    }
+    if (changed) { screens.updatedAt = Date.now(); await env.FIDS_USERS.put("screens", JSON.stringify(screens)); }
+  }
+  delete index.docs[id];
+  await env.FIDS_USERS.put("studio:index:" + ap, JSON.stringify(index));
+  await env.FIDS_USERS.delete("studio:doc:" + ap + ":" + id);
+  await env.FIDS_USERS.delete("studio:live:" + ap + ":" + id);
+  await env.FIDS_USERS.delete("studio:hist:" + ap + ":" + id);
+  return jsonResponse({ success: true, id, removed: true }, 200, origin);
+}
+__name(handleStudioDelete, "handleStudioDelete");
 
 async function handlePutDryDock(request, env, payload, origin) {
   if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
@@ -15401,6 +15933,13 @@ var fids_proxy_default = {
         const ms = path.match(/^\/api\/screens\/([A-Za-z0-9]+)$/);
         if (ms && request.method === "GET") return handleGetScreen(env, origin, ms[1].toUpperCase());
       }
+      // v24232 — the published Studio design a TV plays, with no credentials
+      // (studio/player.html?screen=...). Only what was published: a working
+      // copy and the earlier versions stay below the gate.
+      {
+        const ml = path.match(/^\/api\/studio\/live\/([A-Za-z0-9]{3,4})\/([A-Za-z0-9_-]{3,64})$/);
+        if (ml && request.method === "GET") return handleStudioLive(env, origin, ml[1], ml[2]);
+      }
     }
 
     // ⚠️ THIS GATE IS OPT-IN, NOT DEFAULT-DENY. It only protects paths under
@@ -15505,6 +16044,19 @@ var fids_proxy_default = {
         if (ms2 && request.method === "DELETE") {
           return handleDeleteScreen(env, payload, origin, ms2[1].toUpperCase());
         }
+      }
+      // v24232 — the Studio designs of an airport (handleStudioSave and the
+      // rest, above): anyone signed in looks; an Admin, or a Manager of the
+      // airport, changes
+      {
+        const sl = path.match(/^\/api\/studio\/designs\/([A-Za-z0-9]{3,4})$/);
+        if (sl && request.method === "GET") return handleStudioList(env, payload, origin, sl[1]);
+        const sd = path.match(/^\/api\/studio\/designs\/([A-Za-z0-9]{3,4})\/([A-Za-z0-9_-]{3,64})(\/publish|\/rollback)?$/);
+        if (sd && !sd[3] && request.method === "GET") return handleStudioGet(env, payload, origin, sd[1], sd[2]);
+        if (sd && !sd[3] && request.method === "PUT") return handleStudioSave(request, env, payload, origin, sd[1], sd[2]);
+        if (sd && !sd[3] && request.method === "DELETE") return handleStudioDelete(env, payload, origin, sd[1], sd[2]);
+        if (sd && sd[3] === "/publish" && request.method === "POST") return handleStudioPublish(env, payload, origin, sd[1], sd[2]);
+        if (sd && sd[3] === "/rollback" && request.method === "POST") return handleStudioRollback(request, env, payload, origin, sd[1], sd[2]);
       }
       if (path === "/api/media-assignments" && request.method === "PUT") {
         return handlePutMediaAssignments(request, env, payload, origin);

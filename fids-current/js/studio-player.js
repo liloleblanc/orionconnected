@@ -8,12 +8,35 @@
   if (!Schema || !Render || !Airports || !StudioData) throw new Error('Display player dependencies did not load.');
 
   const PUBLISHED_KEY = 'orion_studio_published:v1';
-  const DISPLAYS_KEY = 'orion_studio_displays:v1';
 
   const params = new URLSearchParams(location.search);
-  const airport = Airports.resolve(location.hostname, location.search);
+  // ── ON A TV (v24232) ────────────────────────────────────────────────────
+  // A paired TV whose line in the Screens list names a Studio design opens
+  // here: ?ap=YQM&screen=ABC234&design=<id> (fids-core.js _fidsScreenDrift,
+  // screen.html and rotate.html send it). It plays the published version,
+  // read from the server, and keeps following its line with the refresh of
+  // the boards: the design cleared or changed, the line moved or forgotten,
+  // it goes where the line says within the same 30 seconds. A design that is
+  // missing, broken or fails to draw sends it to its normal board, with a
+  // note kept here so the board does not send it straight back (for ten
+  // minutes). On a TV the flights are the live rows of the airport only,
+  // never the samples of the preview or the test flights of the editor, the
+  // words are the design's own in each language (never one language for
+  // all), and nothing of the operator is drawn. ?design= without ?screen= is
+  // the same published design for staff to look at.
+  const API = 'https://fids-proxy.n-leblanc1984.workers.dev';
+  const SCREEN_RE = /^[A-HJ-NP-Z2-9]{6}$/;
+  const DESIGN_RE = /^[A-Za-z0-9_-]{3,64}$/;
+  const OFF_KEY = 'oc_screen_design_off';
+  const FOLLOW_MS = 30000;
+  const DESIGN_MS = 60000;
+  const DOCK_MS = 300000;
+  const tvScreen = SCREEN_RE.test(params.get('screen') || '') ? params.get('screen') : '';
+  const liveDesign = DESIGN_RE.test(params.get('design') || '') ? params.get('design') : '';
+  const liveAirport = /^[A-Za-z0-9]{3,4}$/.test(params.get('ap') || '') ? params.get('ap') : '';
+  const tvMode = !!(tvScreen && liveDesign && liveAirport);
+  const airport = liveDesign && liveAirport ? Airports.contextForCode(liveAirport) : Airports.resolve(location.hostname, location.search);
   const requestedDataMode = StudioData.runtimeMode(location.search);
-  const displayId = params.get('display') || '';
   const directDocumentId = params.get('doc') || '';
   const fixedLanguage = params.get('lang') || '';
 
@@ -31,33 +54,19 @@
   let flightRowsLoaded = false;
   let weatherNow = null;
   let languageIndex = 0;
+  let tvLine = null;
+  let tvLanguages = null;
+  let leaving = false;
 
   function readStore(baseKey) {
     try { return JSON.parse(localStorage.getItem(Schema.airportStorageKey(baseKey, airport)) || '{}') || {}; }
     catch (error) { return {}; }
   }
 
+  // A staff preview from this browser (?doc=): its published copy, else its
+  // draft. A TV reads the server instead (?screen=, below).
   function resolveDocument() {
     const published = readStore(PUBLISHED_KEY);
-    const displays = (function () {
-      try {
-        const raw = localStorage.getItem(Schema.airportStorageKey(DISPLAYS_KEY, airport));
-        const list = raw ? JSON.parse(raw) : null;
-        return Array.isArray(list) ? list : [];
-      } catch (error) { return []; }
-    })();
-    if (displayId) {
-      const display = displays.find(function (item) { return item.id === displayId; });
-      if (display && display.assignment && published[display.assignment.documentId]) {
-        const entry = published[display.assignment.documentId];
-        displayName = display.name;
-        documentVersion = entry.version || 1;
-        documentIsDraft = false;
-        return Schema.normalizeDocument(entry.document);
-      }
-      displayName = display ? display.name : displayId;
-      return null;
-    }
     if (directDocumentId) {
       if (published[directDocumentId]) {
         const entry = published[directDocumentId];
@@ -77,24 +86,14 @@
 
   function renderSetup() {
     const published = readStore(PUBLISHED_KEY);
-    const displays = (function () {
-      try {
-        const raw = localStorage.getItem(Schema.airportStorageKey(DISPLAYS_KEY, airport));
-        const list = raw ? JSON.parse(raw) : null;
-        return Array.isArray(list) ? list : [];
-      } catch (error) { return []; }
-    })();
-    const playable = displays.filter(function (display) { return display.assignment && published[display.assignment.documentId]; });
     const publishedIds = Object.keys(published);
     $('#playerFrame').hidden = true;
     $('#playerBadge').hidden = true;
     $('#playerSetup').hidden = false;
-    $('#playerSetupCopy').textContent = displayId
-      ? 'Nothing is published for “' + (displayName || displayId) + '” yet. Stage a document to it in the Studio’s Displays section, publish, then reload.'
-      : (publishedIds.length ? 'Pick a published display below, or pass ?display=<id>.' : 'Design a display in the Studio, publish it, and stage it to a display. This player then runs it full-screen.');
-    $('#playerSetupList').innerHTML = playable.map(function (display) {
-      return '<a href="player.html?display=' + encodeURIComponent(display.id) + '">' + Render.escapeHTML(display.name) + '<small>' + Render.escapeHTML(display.assignment.documentName) + '</small></a>';
-    }).join('') + publishedIds.map(function (documentId) {
+    $('#playerSetupCopy').textContent = liveDesign
+      ? 'The design “' + liveDesign + '” is not published for ' + airport.iata + '. Publish it in the Studio, then reload.'
+      : 'A TV plays a Studio design when its line in the Screens list names one (the Studio, Displays). Designs published from this browser can be looked at below.';
+    $('#playerSetupList').innerHTML = publishedIds.map(function (documentId) {
       const entry = published[documentId];
       return '<a href="player.html?doc=' + encodeURIComponent(documentId) + '">' + Render.escapeHTML(entry.document && entry.document.name || documentId) + '<small>v' + (entry.version || 1) + ' · direct document</small></a>';
     }).join('') || '<a href="index.html">Open the Studio →</a>';
@@ -126,10 +125,13 @@
   }
 
   function baseRows(direction) {
-    if (direction !== 'arrivals' && documentModel && documentModel.data && Array.isArray(documentModel.data.flights) && documentModel.data.flights.length) {
+    if (!liveDesign && direction !== 'arrivals' && documentModel && documentModel.data && Array.isArray(documentModel.data.flights) && documentModel.data.flights.length) {
       return documentModel.data.flights.map(function (flight) { return [flight.flight, flight.city, flight.gate, flight.time, flight.status]; });
     }
-    const rows = direction === 'arrivals' ? arrivalRows : flightRows;
+    let rows = direction === 'arrivals' ? arrivalRows : flightRows;
+    // a gate TV shows the flights of its own gate (its line in the list)
+    const gate = liveDesign && tvLine && tvLine.board === 'gids' && tvLine.gate ? String(tvLine.gate).toUpperCase() : '';
+    if (gate && direction !== 'arrivals') rows = rows.filter(function (flight) { return String(flight.gate || '').toUpperCase() === gate; });
     if (flightRowsLoaded) return rows.map(function (flight) {
       const location = direction === 'arrivals' ? (flight.belt || '—') : (flight.gate || flight.belt || '—');
       return [flight.flight, flight.city + (flight.airport ? ' (' + flight.airport + ')' : ''), location, flight.time, flight.status];
@@ -137,15 +139,23 @@
     return [];
   }
 
+  // the languages the canvas turns through: the TV's own (its line in the
+  // Screens list), else the design's, French first at a Quebec airport
+  function languagesShown() {
+    const own = tvLanguages && tvLanguages.length ? tvLanguages : documentModel.languages.enabled;
+    const list = own.length ? own : ['en'];
+    return liveDesign ? BoardStrings.frenchFirst(list, airport.iata) : list;
+  }
+
   function activeLanguage() {
     if (fixedLanguage) return fixedLanguage;
-    const enabled = documentModel.languages.enabled.length ? documentModel.languages.enabled : ['en'];
+    const enabled = languagesShown();
     return enabled[languageIndex % enabled.length];
   }
 
   function nextLanguageLabel() {
     if (fixedLanguage) return '';
-    const enabled = documentModel.languages.enabled;
+    const enabled = languagesShown();
     if (enabled.length < 2) return '';
     // the next language's code alone: the footer chip is on the passenger
     // screen, and 'FR in 12s' was English whatever was showing
@@ -187,13 +197,14 @@
       // the scene's name is the operator's; the canvas shows it only in the
       // editor (studio-render.js weatherFooterContent)
       sceneLabel: sceneEntry ? sceneEntry.label : '',
-      dataBadge: badge.canvas,
+      dataBadge: liveDesign ? '' : badge.canvas,
       clock: clock,
       weather: weatherNow,
       rows: rows,
       nextLanguage: nextLanguageLabel(),
       brandLogo: documentModel.brand && documentModel.brand.logo || '',
       nowMs: Date.now(),
+      strictWords: liveDesign ? true : false,
       selectedId: null,
       editing: false,
       showGrid: false,
@@ -204,6 +215,7 @@
     badgeNode.className = 'player-badge' + (badge.fallback ? ' is-fallback' : '');
     badgeNode.innerHTML = '<i></i><b>' + Render.escapeHTML(displayName || documentModel.name) + '</b> ' +
       Render.escapeHTML((documentIsDraft ? 'draft preview' : 'v' + documentVersion) + ' · ' + badge.label + ' · ' + documentModel.airport.iata); // i18n-ok: operator
+    if (tvMode) badgeNode.hidden = true;
   }
 
   function ensurePilotRouter() {
@@ -223,7 +235,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24231';
+      names.src = '../js/shared-names.js?v=24232';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -231,7 +243,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24231';
+      script.src = '../js/feed-router.js?v=24232';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -244,6 +256,7 @@
   }
 
   async function refreshData() {
+    if (liveDesign) { await refreshLiveData(); return; }
     try {
       const departures = await dataAdapter.flights('departures');
       const departureHealth = await dataAdapter.health();
@@ -276,12 +289,147 @@
     renderFrame();
   }
 
+  // A frame that fails to draw on a TV is a broken design: the TV goes to
+  // its normal board (the editor and a staff preview show what they can).
+  function drawFrame() {
+    try { renderFrame(); }
+    catch (error) {
+      if (tvMode) { toBoard(tvLine, true); return; }
+      throw error;
+    }
+  }
+
+  function boardAddress(line) {
+    const page = line.board === 'fids' ? 'fids.html' : line.board === 'bids' ? 'bids.html' : 'gids.html';
+    let address = '/' + page + '?ap=' + encodeURIComponent(line.airport) + '&screen=' + encodeURIComponent(tvScreen);
+    if (line.gate) address += '&gate=' + encodeURIComponent(line.gate);
+    if (line.belt && line.board === 'bids') address += '&belt=' + encodeURIComponent(line.belt);
+    return address;
+  }
+
+  // Leaves for where the line says: its board (with its own choices kept
+  // for it, as screen.html keeps them), another design, or the pairing page.
+  function toBoard(line, failed) {
+    if (leaving || !tvMode) return;
+    leaving = true;
+    try {
+      if (failed) localStorage.setItem(OFF_KEY, JSON.stringify({ id: tvScreen, design: liveDesign, at: Date.now() }));
+      if (line && line.claimed) {
+        const own = line.choices && typeof line.choices === 'object' && !Array.isArray(line.choices) ? line.choices : {};
+        localStorage.setItem('oc_screen_choices', JSON.stringify({ id: tvScreen, choices: own, at: Date.now() }));
+      }
+    } catch (error) {}
+    location.replace(line && line.claimed && line.airport && line.board ? boardAddress(line) : '/screen.html');
+  }
+
+  function readJson(address) {
+    return fetch(address + (address.indexOf('?') === -1 ? '?' : '&') + '_oc=' + Date.now(), { cache: 'no-store' })
+      .then(function (response) { return response.ok ? response.json() : { missing: response.status }; }, function () { return null; });
+  }
+
+  // The TV's line: null when it could not be read (offline: stay as it is).
+  function followLine() {
+    return readJson(API + '/api/screens/' + tvScreen).then(function (line) {
+      if (!line || typeof line !== 'object' || line.missing) return null;
+      if (line.claimed === false) { toBoard(null, false); return null; }
+      tvLine = line;
+      const langs = line.choices && Array.isArray(line.choices.langs) ? line.choices.langs.filter(function (code) { return BoardStrings.isLang(code); }) : [];
+      tvLanguages = langs.length ? langs : null;
+      const moved = !line.design || line.design !== liveDesign || String(line.airport || '').toUpperCase() !== airport.iata;
+      if (moved) {
+        if (line.design && line.airport) {
+          leaving = true;
+          location.replace('/studio/player.html?ap=' + encodeURIComponent(line.airport) + '&screen=' + encodeURIComponent(tvScreen) + '&design=' + encodeURIComponent(line.design));
+        } else toBoard(line, false);
+        return null;
+      }
+      return line;
+    });
+  }
+
+  // The published design, from the server. A design that is gone, or that
+  // the schema cannot read, or is not for this kind of screen, is broken.
+  function loadLiveDesign() {
+    return readJson(API + '/api/studio/live/' + encodeURIComponent(airport.iata) + '/' + encodeURIComponent(liveDesign)).then(function (answer) {
+      if (!answer) return false;                                    // offline: keep what is on screen
+      if (answer.missing || !answer.document) { if (tvMode) toBoard(tvLine, true); return false; }
+      let next = null, validation = { valid: false };
+      try {
+        next = Schema.normalizeDocument(answer.document);
+        validation = Schema.validateDocument(next);
+      } catch (error) { next = null; }
+      const fits = !!next && (!tvLine || !tvLine.board || next.family === tvLine.board);
+      if (!validation.valid || !fits) { if (tvMode) toBoard(tvLine, true); return false; }
+      if (answer.document.airport && answer.document.airport.timezone) airport.timezone = answer.document.airport.timezone;
+      documentModel = next;
+      documentVersion = answer.version || 1;
+      documentIsDraft = false;
+      displayName = tvLine && tvLine.name || '';
+      return true;
+    });
+  }
+
+  // A docked airport takes its registered screens to the tour, as the
+  // boards do (fids-core.js _fidsDockedSelfCheck); the tour brings the TV
+  // back here once the airport is out of the dock (rotate.html checkHome).
+  function checkDock() {
+    if (!tvMode || window.self !== window.top) return;
+    readJson(API + '/api/dry-dock').then(function (dock) {
+      if (!dock || !Array.isArray(dock.docked)) return;
+      const off = dock.docked.concat(Array.isArray(dock.auto) ? dock.auto : []).map(function (code) { return String(code || '').toUpperCase(); });
+      if (off.indexOf(airport.iata) === -1 || leaving) return;
+      leaving = true;
+      location.replace('/rotate?tour=1&screen=' + encodeURIComponent(tvScreen));
+    });
+  }
+
+  // The live rows of the airport, through the router the boards use. No
+  // samples: rows that cannot be read keep the last good ones.
+  async function refreshLiveData() {
+    if (!dataAdapter || dataAdapter.id !== 'operational-read-only') {
+      let routerFetch = null;
+      try { routerFetch = await ensurePilotRouter(); } catch (error) {}
+      if (!routerFetch) { if (tvMode) toBoard(tvLine, true); return; }
+      dataAdapter = StudioData.operationalReadOnlyAdapter(routerFetch, airport);
+    }
+    try { flightRows = await dataAdapter.flights('departures'); } catch (error) {}
+    try { arrivalRows = await dataAdapter.flights('arrivals'); } catch (error) {}
+    flightRowsLoaded = true;
+    dataHealth = { ok: true, source: 'operational-read-only', fallback: false };
+    drawFrame();
+  }
+
+  async function startLive() {
+    $('#playerSetup').hidden = true;
+    if (tvMode) {
+      // offline at the start: the design alone, and the line on the next turn
+      await followLine();
+      if (leaving) return;
+    }
+    const loaded = await loadLiveDesign();
+    if (leaving) return;
+    if (!loaded && !documentModel) {
+      if (!tvMode) { displayName = liveDesign; renderSetup(); }
+      else setTimeout(function () { if (!documentModel) toBoard(tvLine, true); }, FOLLOW_MS);
+      return;
+    }
+    drawFrame();
+    await refreshLiveData();
+    if (tvMode) {
+      setInterval(function () { if (!leaving) followLine(); }, FOLLOW_MS);
+      setInterval(function () { if (!leaving) loadLiveDesign().then(function (fresh) { if (fresh) drawFrame(); }); }, DESIGN_MS);
+      setTimeout(checkDock, 8000);
+      setInterval(checkDock, DOCK_MS);
+    }
+  }
+
   window.addEventListener('storage', function (event) {
-    if (!event.key) return;
-    if (event.key.indexOf(PUBLISHED_KEY) === 0 || event.key.indexOf(DISPLAYS_KEY) === 0) reloadDocument();
+    if (!event.key || liveDesign) return;
+    if (event.key.indexOf(PUBLISHED_KEY) === 0) reloadDocument();
   });
 
   setInterval(function () {
+    if (liveDesign) { if (documentModel) drawFrame(); return; }
     if (!documentModel) { reloadDocument(); return; }
     renderFrame();
   }, 20000);
@@ -294,23 +442,25 @@
       const perPage = Math.min(12, Math.max(3, Number(module.props.maxRows) || 5));
       return baseRows(direction).length > perPage;
     });
-    if (paging) renderFrame();
+    if (paging) drawFrame();
   }, 2000);
 
   let rotationCounter = 0;
   setInterval(function () {
     if (!documentModel || fixedLanguage) return;
-    if (documentModel.languages.enabled.length < 2) return;
+    if (languagesShown().length < 2) return;
     rotationCounter += 1;
     if (rotationCounter < (documentModel.languages.rotationSeconds || 12)) return;
     rotationCounter = 0;
-    languageIndex = (languageIndex + 1) % documentModel.languages.enabled.length;
-    renderFrame();
+    languageIndex = (languageIndex + 1) % languagesShown().length;
+    drawFrame();
   }, 1000);
 
   setInterval(function () { if (documentModel) refreshData(); }, 60000);
 
+
   (async function start() {
+    if (liveDesign) { await startLive(); return; }
     reloadDocument();
     if (requestedDataMode === 'pilot') {
       let routerFetch = null;

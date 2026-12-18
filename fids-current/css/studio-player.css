@@ -13,3 +13,5 @@
 .player-badge b{color:#c8d4e4;font-weight:700}
 .player-badge i{width:6px;height:6px;border-radius:50%;background:#24c9a0}
 .player-badge.is-fallback i{background:#f9c20b}
+/* v24232 — on a TV the badge (operator words) is not drawn at all */
+.player-badge[hidden]{display:none}
