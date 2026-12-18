@@ -5157,7 +5157,7 @@ var FIDS_FIT_RULES = [
   { sel: '.gl-strip .gl-sub', box: '.gl-slot', lines: 2, hWrap: true, group: '.gl-list', h: function (el) { return _GL_FIT_SUB.h(el); } },
   // the destination's code in the left rail's round badge (YMM, MET)
   { sel: '.v2-fi-orbcode', box: '.v2-fi-icon-badge', lines: 1 },
-  // v24244 — the arrival card of a gate with only an arrival
+  // v24249 — the arrival card of a gate with only an arrival
   // (_gateArrivalOnlyHtml): its kicker and its caption are pairs of whole
   // phrases, one line where they fit and else one language a line, never
   // parted inside a phrase. Each is the inner block of the line that carries
@@ -16321,7 +16321,7 @@ function _gateArrivalOnlyHtml(inb, iata, timeStr, dateDisplay, feedDown) {
   try { tz = (typeof AP !== 'undefined' && AP[iata] && AP[iata].tz) || ''; } catch (e1) { tz = ''; }
   try { apName = (typeof AP !== 'undefined' && AP[iata] && AP[iata].name) || iata || ''; } catch (e2) { apName = iata || ''; }
   try { apCity = (typeof cityCode === 'function') ? (cityCode(iata) || iata || '') : (iata || ''); } catch (e3) { apCity = iata || ''; }
-  // v24244 — ON A TALL GATE each half is a whole phrase (.fx-unit, nowrap)
+  // v24249 — ON A TALL GATE each half is a whole phrase (.fx-unit, nowrap)
   // and the bar a break the fitter may take and drop (.fx-brk): the card
   // parted Provenant de and Prochaine arrivée across two lines. The kicker
   // and the caption are fitted (FIDS_FIT_RULES, .gac-kick and .gac-verb,
@@ -20334,7 +20334,7 @@ function _buildV2AircraftCol(ctx, vars) {
       // code stapled on. _codeSeg is left defined — the right-hand shelves
       // still use that shape.
       var _destLabel = _gateLbl('dest', _frF, function (w) { return w; }, ' <span class="v2-fi-sep">|</span> ', true);
-      // v24244 — on a tall gate the Destination and Arrival captions are the
+      // v24249 — on a tall gate the Destination and Arrival captions are the
       // two halves every other caption of the rail is (.v2-fi-lbl-en, the bar,
       // .v2-fi-lbl-2), so _gateTitleFit can set them on two lines, one language
       // a line. Written as one piece, the two-line rule could not part them:
@@ -20426,7 +20426,7 @@ function _buildV2AircraftCol(ctx, vars) {
             var _arrT = _arrP[0]
               + (_arrP[1] ? ' <span class="v2-fi-sep">|</span> ' + _arrP[1] : '')
               + _codeSeg(_orbCode);
-            // v24244 — on a tall gate, the halves (see _railTall): the code
+            // v24249 — on a tall gate, the halves (see _railTall): the code
             // rides with the second language, Arrival over Arrivée | YUL
             var _arr2 = '';
             if (_railTall) {
@@ -28341,7 +28341,7 @@ function gateAutofit(root) {
   _gateCodeInk(root);
 }
 
-// v24244 — ON A TALL GATE THE ORB STAYS IN ITS COLUMN. The rail orbs are
+// v24249 — ON A TALL GATE THE ORB STAYS IN ITS COLUMN. The rail orbs are
 // 92px across on a tall screen (7.48vh, at its cap), and the icon column was
 // 57px (it is 72px now, 32% of the row, gate-display.css): the orb ran into
 // the text beside it, the code in it reading into the city and the flight
@@ -28801,7 +28801,7 @@ function _gateTitleFit(root) {
       // put the two languages on their own lines at full size and let the pill be
       // as tall as it needs. Taller and readable beats short and cut.
       t.classList.remove('g8-fi-title-2line');
-      // v24244 — and the Your Aircraft card is measured with its orb beside
+      // v24249 — and the Your Aircraft card is measured with its orb beside
       // the caption again (g8-fi-row-stack, below)
       var _stackRow = t.closest('.v2-rc-shelf-asleft .v2-fi-row');
       if (_stackRow) _stackRow.classList.remove('g8-fi-row-stack');
@@ -28838,7 +28838,7 @@ function _gateTitleFit(root) {
           }
           if (!_any) break;
         }
-        // v24244 — THE CARD STACKS RATHER THAN CUT. On a tall gate the Your
+        // v24249 — THE CARD STACKS RATHER THAN CUT. On a tall gate the Your
         // Aircraft card gives its caption 176px beside the orb, and
         // Appareil en provenance de is 194px at the floor: its second line
         // ran past the card. The orb takes a line of its own above the
@@ -43135,7 +43135,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24244';
+var FIDS_BUILD_TAG = 'v24249';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -69634,7 +69634,7 @@ function _welcomeCardSizes(o) {
 }
 
 /** A phrase too wide for the card shrinks (to 62%), then wraps between words. Never cut. */
-// v24244 — the shrink is taken again until the phrase fits (at most four
+// v24249 — the shrink is taken again until the phrase fits (at most four
 // times): the face is drawn a little wider for its size as the size comes
 // down (Bricolage Grotesque sets its optical size by the size), so one step
 // by the ratio fell short. Willkommen an Bord, 1050x1680 under a WestJet
@@ -72006,7 +72006,7 @@ window.ALLIANCE_SIZE_OVERRIDE_V21864 = {
         if(/novotel/i.test(logo.alt||logo.src)){ logo.classList.add('is-novotel'); }
       }
       var name=ad.querySelector('.accor6-name');
-      // v24244 — the size by setProperty: a turned gate reads its 3vw off the
+      // v24249 — the size by setProperty: a turned gate reads its 3vw off the
       // short side of the screen (gids.html), as an upright gate does.
       if(name){
         name.style.whiteSpace='normal'; name.style.overflow='visible'; name.style.textOverflow='clip';

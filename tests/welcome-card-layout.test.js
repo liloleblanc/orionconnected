@@ -399,7 +399,7 @@ test('the fitter: a typed name holds the same rule, and a phrase shrinks then wr
   const ph = fnSource('_welcomeCardFitPhrases');
   assert.match(ph, /least = size \* 0\.62/, 'shrinks to 62% at most');
   // by the ratio, taken again until it fits (the face is a little wider for
-  // its size as the size comes down, so one step fell short: v24244)
+  // its size as the size comes down, so one step fell short: v24249)
   assert.match(ph, /for \(var k = 0; k < 4 && w > W \+ 0\.5 && fs > least; k\+\+\) \{\s*fs = Math\.max\(least, fs \* W \/ w - 0\.5\);/, 'shrinks by the ratio until it fits');
   assert.match(ph, /classList\.add\('gwc-wrap'\)/, 'then wraps');
   // the card is never left hidden
