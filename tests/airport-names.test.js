@@ -466,8 +466,9 @@ test('every place of the table prints its name on the gate, the gate map, the ro
     }
   }
   assert.deepEqual(bad, []);
-  // (one surface a place fewer since v24241: the 5-minute destination video break of the gate is gone)
-  assert.ok(checked > 245000, checked + ' prints');
+  // (one surface a place fewer since v24241: the 5-minute destination video
+  // break of the gate is gone; 248144 at v24241)
+  assert.ok(checked > 248000, checked + ' prints');
   // THE NAMES THE BOARD'S CASING CANNOT WRITE BACK from the capitals its
   // tables hold (it reads every name so): written out, and none of the
   // 1,055 of v24152. The map prints them as the table writes them.

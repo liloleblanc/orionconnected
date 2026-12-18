@@ -31,6 +31,7 @@
     // paints them again with the rest of the page (BoardStrings.langsChanged)
     try { if (typeof BoardStrings !== 'undefined' && BoardStrings.applyStatic) BoardStrings.applyStatic(container); } catch (e) {}
     // Initialize after insertion — menu elements now exist
+    _cuWireStudioLink(container);
     if (typeof _syncMenu === 'function') _syncMenu();
     if (typeof smRenderPresets === 'function') smRenderPresets();
     // Late repaint: the airport code resolves after boot, so paint the form
@@ -47,6 +48,33 @@
     console.error('[menu] Failed to load menu.html:', err);
   }
 })();
+
+// v24238 — THE DISPLAY STUDIO, the one designer. The Template Designer
+// (designer.html), its board side (template-renderer.js) and its screen copy
+// (screen-capture.js) are retired: Customize carries one link, which opens
+// the Studio for the airport this board shows. Its ?ap= is written when the
+// link is pressed, so a board that changed airport since the menu loaded
+// opens the right one. The Studio decides who may change a design (Admin, or
+// a Manager of that airport); everyone else looks.
+function cuStudioAddress() {
+  var ap = '';
+  try {
+    ap = String((document.getElementById('apSel') || {}).value || sessionStorage.getItem('fids_airport') || localStorage.getItem('fids_airport') || '');
+  } catch (e) {}
+  ap = ap.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+  return 'studio/' + (ap.length >= 3 ? '?ap=' + encodeURIComponent(ap) : '');
+}
+function _cuWireStudioLink(root) {
+  var a = root && root.querySelector ? root.querySelector('#cuStudioLink') : null;
+  if (!a || a._studioWired) return;
+  a._studioWired = true;
+  var paint = function () { a.setAttribute('href', cuStudioAddress()); };
+  paint();
+  // before the browser follows it (the bar's dropdown keeps its own clicks)
+  a.addEventListener('pointerdown', paint);
+  a.addEventListener('focus', paint);
+  a.addEventListener('click', paint);
+}
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // TAB SWITCHING

@@ -14,6 +14,7 @@
 //      shared casing (tc) keeps a place's small words small, and three
 //      surfaces that cased a city on their own (the phone gate's title, the
 //      destination video's caption, the gate's hotel ads) take it now too.
+//      (The destination video break of the gate is gone since v24241.)
 //   3. A row whose feed gives the name and no code. The board's name index
 //      (_normCityKey) dropped an accented letter instead of folding it, so
 //      our 'ÎLES-DE-LA-MADELEINE' keyed as 'lesdelamadeleine' and no feed's
@@ -133,7 +134,7 @@ test('the shared casing writes each name as the place does', () => {
   assert.equal(tc('ILES-DE-LA-MADELEINE'), 'Iles-de-la-Madeleine', 'never "Iles-De-La-Madeleine"');
 });
 
-test('the casing a surface did on its own is gone: the phone gate, the destination video, the hotel ads', () => {
+test('the casing a surface did on its own is gone: the phone gate, the hotel ads (the destination video is gone since v24241)', () => {
   const js = CORE.replace(/^\s*\/\/.*$/gm, '');
   assert.doesNotMatch(js, /_fidsTitleCase\(\s*(s|destCity)\.toLowerCase\(\)\s*\)/,
     'a city cased word by word reads "Îles-De-La-Madeleine"; use tc()');

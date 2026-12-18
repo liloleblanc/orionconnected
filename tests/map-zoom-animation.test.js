@@ -44,7 +44,8 @@ function mapCreations(src) {
 
 test('every non-interactive map disables zoom animation', () => {
   const offenders = [];
-  for (const f of ['fids-core.js', 'designer.js', 'template-renderer.js']) {
+  // (designer.js and template-renderer.js made maps too, until v24238)
+  for (const f of ['fids-core.js']) {
     for (const call of mapCreations(read(f))) {
       // Only maps that are already non-interactive — an interactive map may
       // legitimately want the animation.

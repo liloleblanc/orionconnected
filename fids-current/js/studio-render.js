@@ -189,6 +189,12 @@
       'date': context.clock.date,
       'language': String(context.language || 'en').toUpperCase(),
       'flight.flight': departure[0],
+      // v24238 — the airline's name as the boards print it (never its bare
+      // code: blank when the boards have no name for it), and the gate: the
+      // TV's own on a gate screen, else the next departure's. Two of the
+      // retired Template Designer's placeholders, kept.
+      'flight.airline': airlineFromFlight(departure[0]).name,
+      'gate': context.gate || (departure[2] && departure[2] !== '—' ? departure[2] : ''),
       'flight.city': departure[1],
       'flight.gate': departure[2],
       'flight.time': displayTime(departure[3], context),
@@ -212,8 +218,8 @@
   }
 
   function tokenReference() {
-    return ['airport.iata', 'airport.name', 'time', 'date', 'language', 'flight.flight', 'flight.city',
-      'flight.gate', 'flight.time', 'flight.status', 'arrival.flight', 'arrival.belt', 'weather.temp', 'weather.condition'];
+    return ['airport.iata', 'airport.name', 'time', 'date', 'language', 'flight.flight', 'flight.airline', 'flight.city',
+      'flight.gate', 'flight.time', 'flight.status', 'gate', 'arrival.flight', 'arrival.belt', 'weather.temp', 'weather.condition'];
   }
 
   function surfaceClass(module) {
@@ -346,9 +352,7 @@
       });
     }
     const pages = Math.max(1, Math.ceil(indexed.length / perPage));
-    const pageSeconds = Math.min(60, Math.max(3, Number(module.props.pageSeconds) || 8));
-    const nowMs = Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
-    const page = pages > 1 ? Math.floor(nowMs / 1000 / pageSeconds) % pages : 0;
+    const page = turnAt(pages, tablePageSeconds(module.props), context);
     const source = indexed.slice(page * perPage, page * perPage + perPage);
     // the airline's head stands over its logo and its name (the logo's own
     // head is empty): Fluggesellschaft whole at the size of the others
@@ -374,7 +378,58 @@
     return '<div class="fx-table' + surfaceClass(module) + '">' + header + body + pager + editPill + '</div>';
   }
 
+  // v24238 — an ad's pictures, from the asset or media library, shown in
+  // turn (the retired Template Designer's rotating ad): which one is on
+  // screen follows the clock, as the table's pages do, so the editor, the
+  // player and every TV playing the design show the same picture.
+  const AD_PICTURES_MAX = 8;
+  function adPictures(props) {
+    return (Array.isArray(props.images) ? props.images : []).filter(safePicture).slice(0, AD_PICTURES_MAX);
+  }
+  function adSeconds(props) { return safeNumber(props.seconds, 3, 120, 8); }
+  function adPictureNow(props, context) {
+    const pictures = adPictures(props);
+    if (!pictures.length) return '';
+    return pictures[turnAt(pictures.length, adSeconds(props), context)];
+  }
+
+  // Which of `count` pages or pictures is on screen, each `seconds` long, by
+  // the clock of the context (one formula for the tables and the ads).
+  function turnAt(count, seconds, context) {
+    if (!(count > 1)) return 0;
+    const nowMs = context && Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
+    return Math.floor(nowMs / 1000 / seconds) % count;
+  }
+  function tablePageSeconds(props) { return Math.min(60, Math.max(3, Number(props && props.pageSeconds) || 8)); }
+
+  // v24238 — the page of a table or the picture of an ad on screen now, ''
+  // for a module that does not turn: the player and the editor draw again
+  // when this changes, not on every tick of their clock.
+  function turnOf(module, context) {
+    if (!module || module.enabled === false) return '';
+    const props = module.props || {};
+    if (module.type === 'advertisement') {
+      const count = adPictures(props).length;
+      return count > 1 ? String(turnAt(count, adSeconds(props), context)) : '';
+    }
+    if (module.type !== 'flight-table' && module.type !== 'claim-table') return '';
+    const direction = props.direction || (context.family === 'bids' || context.family === 'baggage' ? 'arrivals' : 'departures');
+    const perPage = Math.min(12, Math.max(3, Number(props.maxRows) || 5));
+    const count = (context.rows && context.rows[direction] || []).length;
+    return count > perPage ? String(turnAt(Math.ceil(count / perPage), tablePageSeconds(props), context)) : '';
+  }
+
   function advertisementContent(module, context) {
+    const picture = adPictureNow(module.props, context);
+    if (picture) {
+      // the picture fills the zone; words typed for it sit on it, in the
+      // language on screen (no greeting over a picture nobody captioned)
+      const words = (module.props.headline ? '<b>' + resolveTokens(module.props.headline, context) + '</b>' : '') +
+        (module.props.body ? '<span>' + resolveTokens(module.props.body, context) + '</span>' : '');
+      return '<div class="fx-image fx-ad-picture" style="position:relative">' +
+        '<img src="' + escapeHTML(picture) + '" alt="" style="object-fit:cover">' +
+        (words ? '<div class="mod-band" style="position:absolute;left:0;right:0;bottom:0;height:auto;padding:.7em 3%;border-radius:0;background:rgba(6,16,31,.84)">' + words + '</div>' : '') + '</div>';
+    }
     // v23970 — an ad with no copy yet greets in the screen's language; the
     // English sample lines it carried showed on any screen left unedited.
     const headline = module.props.headline ? resolveTokens(module.props.headline, context) : escapeHTML(T('greetBoard', context));
@@ -492,6 +547,15 @@
     return /^#[0-9a-fA-F]{3,8}$/.test(String(value || '')) ? value : fallback;
   }
 
+  // A picture address the server would keep (fids-proxy.js studioPicture):
+  // the site's own files or the media library, never markup, a quote or a
+  // pasted picture, so it is safe inside url() and src. A site path is one
+  // slash: //host/x.png is another site's picture, as the server says.
+  function safePicture(value) {
+    const text = String(value || '');
+    return text.length > 0 && text.length <= 400 && /^(\/(?!\/)|https:\/\/)[A-Za-z0-9._~%@&+\/:?=-]+$/.test(text) && text.indexOf('..') === -1;
+  }
+
   function safeNumber(value, minimum, maximum, fallback) {
     const number = Number(value);
     if (!Number.isFinite(number)) return fallback;
@@ -528,7 +592,12 @@
     // the hint is the editor's; a screen shows nothing where no picture is
     if (!props.src) return context && context.editing ? '<div class="mod-placeholder">Image — choose from the asset library</div>' : '';
     const fit = props.fit === 'cover' ? 'cover' : 'contain';
-    return '<div class="fx-image" style="background:' + safeColor(props.bg, '#00000000').replace('#00000000', 'transparent') + '">' +
+    // v24238 — corner radius and opacity, as the box block has (the retired
+    // Template Designer's picture had both)
+    const radius = safeNumber(props.radius, 0, 20, 0);
+    const opacity = safeNumber(props.opacity, 5, 100, 100);
+    return '<div class="fx-image" style="background:' + safeColor(props.bg, '#00000000').replace('#00000000', 'transparent') +
+      (radius ? ';border-radius:' + radius + 'cqw' : '') + (opacity < 100 ? ';opacity:' + (opacity / 100) : '') + '">' +
       '<img src="' + escapeHTML(props.src) + '" alt="" style="object-fit:' + fit + '"></div>';
   }
 
@@ -536,7 +605,11 @@
     const props = module.props;
     const size = safeNumber(props.size, 1, 12, 3.2);
     const date = props.showDate === false ? '' : '<small>' + escapeHTML(context.clock.date) + '</small>';
-    return '<div class="fx-clockblock" style="color:' + safeColor(props.color, '#ffffff') + '"><b data-fit style="font-size:' + size + 'cqw">' + escapeHTML(context.clock.time) + '</b>' + date + '</div>';
+    // v24238 — a 24-hour clock on any language when staff choose it (the
+    // retired Template Designer's 12/24 choice); otherwise the language on
+    // screen decides, as on the boards (5:35pm in English, 17:35 in the rest)
+    const time = props.clock24 === true && context.clock.time24 ? context.clock.time24 : context.clock.time;
+    return '<div class="fx-clockblock" style="color:' + safeColor(props.color, '#ffffff') + '"><b data-fit style="font-size:' + size + 'cqw">' + escapeHTML(time) + '</b>' + date + '</div>';
   }
 
   // ── WORDS STAFF TYPE (v24237) ───────────────────────────────────────────
@@ -689,10 +762,31 @@
       escapeHTML(context.airport.name || context.airport.iata) + '</p></div></div>';
   }
 
+  // v24238 — THE CANVAS BACKGROUND: a colour and a picture under every
+  // module (the retired Template Designer's background, with its cover,
+  // contain, centre and tile). Nothing is drawn when neither is set, so a
+  // design made before keeps the look of the page it plays on.
+  const BACKDROP_FITS = Object.freeze({
+    cover: 'background-size:cover;background-repeat:no-repeat',
+    contain: 'background-size:contain;background-repeat:no-repeat',
+    center: 'background-size:auto;background-repeat:no-repeat',
+    tile: 'background-size:auto;background-repeat:repeat'
+  });
+  function backdropHTML(canvas) {
+    const source = canvas && typeof canvas === 'object' ? canvas : {};
+    const colour = /^#[0-9a-fA-F]{3,8}$/.test(String(source.background || '')) ? source.background : '';
+    const picture = safePicture(source.backgroundImage) ? source.backgroundImage : '';
+    if (!colour && !picture) return '';
+    const fit = Object.prototype.hasOwnProperty.call(BACKDROP_FITS, source.backgroundFit) ? source.backgroundFit : 'cover';
+    return '<div class="cm-backdrop" aria-hidden="true" style="position:absolute;inset:0;z-index:0;pointer-events:none;' +
+      (colour ? 'background-color:' + colour + ';' : '') +
+      (picture ? 'background-image:url(&quot;' + escapeHTML(picture) + '&quot;);background-position:center;' + BACKDROP_FITS[fit] + ';' : '') + '"></div>';
+  }
+
   function canvasHTML(documentModel, context) {
     const modules = effectiveModules(documentModel, context.scene).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
     const visible = modules.filter(function (module) { return module.enabled !== false; });
-    let html = visible.map(function (module) { return moduleHTML(module, context); }).join('');
+    let html = backdropHTML(documentModel.canvas) + visible.map(function (module) { return moduleHTML(module, context); }).join('');
     if (!visible.length && context.editing) {
       html += '<div class="cm-blank"><b>Blank display</b><span>Add modules and building blocks from the Build pane, or press ＋.</span></div>';
     }
@@ -792,6 +886,10 @@
     WORD_PROPS,
     wordsFor,
     tokenReference,
+    safePicture,
+    adPictures,
+    turnOf,
+    backdropHTML,
     moduleContent,
     moduleHTML,
     effectiveModules,

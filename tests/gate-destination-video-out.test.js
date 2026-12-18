@@ -112,7 +112,7 @@ test('the break, its players, its stored key and the rules of its frame are gone
   for (const f of files) {
     const text = fs.readFileSync(f, 'utf8');
     for (const name of GONE) {
-      const re = new RegExp('(^|[^A-Za-z0-9_$])' + name.replace(/\$/g, '\\$') + '(?![A-Za-z0-9_$])');
+      const re = new RegExp('(^|[^A-Za-z0-9_$])' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z0-9_$])');
       if (re.test(text)) left.push(path.relative(ROOT, f) + ': ' + name);
     }
   }
@@ -125,10 +125,23 @@ test('the break, its players, its stored key and the rules of its frame are gone
 });
 
 test('the element it played into has not been on a gate page since v23168: why nothing played', () => {
+  // No page, script or stylesheet makes it, whatever the way (an id in the
+  // page, .id =, setAttribute): the name is in no board file but fids-core.js,
+  // and there only in the three lookups of the gate background photo, which
+  // fall back to the layers that are on the page (#gateWelcomePhotoBg,
+  // #gateBgDiv). A fourth mention is a new way to make it, or a new reader.
+  const where = [];
   for (const f of boardFiles()) {
-    const text = fs.readFileSync(f, 'utf8');
-    assert.doesNotMatch(text, /id=["']gatePhotoBg["']|\.id = ['"]gatePhotoBg['"]/, path.relative(ROOT, f));
+    const n = (fs.readFileSync(f, 'utf8').match(/gatePhotoBg/g) || []).length;
+    if (n) where.push(path.relative(FC, f).split(path.sep).join('/') + ' ' + n);
   }
+  assert.deepEqual(where, ['js/fids-core.js 3']);
+  const lookups = CORE.split('\n').filter((ln) => /gatePhotoBg/.test(ln)).map((ln) => ln.trim());
+  assert.deepEqual(lookups, [
+    "var ids = ['gatePhotoBg','gateWelcomePhotoBg','gateBgDiv'];",
+    "var ids = ['gatePhotoBg','gateWelcomePhotoBg','gateBgDiv'];",
+    "var _photoBg = document.getElementById('gatePhotoBg') || document.getElementById('gateBgDiv');"
+  ]);
 });
 
 // ── NO TIMER OF ITS OWN ON THE GATE SCREEN ─────────────────────────────────
