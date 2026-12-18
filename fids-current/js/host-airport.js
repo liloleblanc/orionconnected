@@ -569,10 +569,13 @@
  *   turned  up (upright, the TV turns its own picture), 90 (the picture
  *           turned right, clockwise), 270 (turned left)
  *   blocks  { aircraft, media, map }: the gate screen blocks on or off (gids);
- *           v24246, with `order` (the three, left to right) when not the usual
+ *           v24246, with `order` (the three, left to right) when the line
+ *           has one, the usual order too (it outranks the browser order)
  *   bg      v24246 — { mode: photo | airline | custom, pics }: the background
  *           of a gate screen (gids), pics the library pictures of custom
- *   bagSize v24246 — small, medium or large: the rows of a baggage board (bids)
+ *   bagSize v24246 — small, medium or large: the rows of a baggage board
+ *           (bids). Not offered by the settings page yet: the belt sign of
+ *           today does not follow a size.
  *
  * Some of them decide the page before anything is drawn (a turned screen is
  * laid out in the head, before layout), so the last choices read are kept in
@@ -645,17 +648,21 @@
         if (b[BLOCKS[k]]) on++;
       }
       // v24246 — the order, left to right: known blocks once each, the rest
-      // after them in the usual order; the usual order is no order
+      // after them in the usual order. One on the line is kept, the usual
+      // order too (it outranks the order this browser keeps); a list naming
+      // no known block is no order
       if (Array.isArray(c.blocks.order)) {
         var o = [];
         for (var n = 0; n < c.blocks.order.length; n++) {
           var w = c.blocks.order[n];
           if (BLOCKS.indexOf(w) !== -1 && o.indexOf(w) === -1) o.push(w);
         }
-        for (var r = 0; r < BLOCKS.length; r++) if (o.indexOf(BLOCKS[r]) === -1) o.push(BLOCKS[r]);
-        if (o.join() !== BLOCKS.join()) b.order = o;
+        if (o.length) {
+          for (var r = 0; r < BLOCKS.length; r++) if (o.indexOf(BLOCKS[r]) === -1) o.push(BLOCKS[r]);
+          b.order = o;
+        }
       }
-      // all three on in the usual order is the usual; none on is never a board
+      // all three on with no order is the usual; none on is never a board
       if (on && (on < BLOCKS.length || b.order)) out.blocks = b;
     }
     // v24246 — the background of a gate TV; custom needs its pictures

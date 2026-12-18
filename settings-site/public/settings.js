@@ -250,10 +250,14 @@
     { value: 'media', label: 'Advertisement' },
     { value: 'map', label: 'Map and weather' }
   ];
-  // v24246 — the background of a gate TV and the row size of a baggage TV
-  // (bg and bagSize in screenChoicesOf, the worker; fidsScreenChoices in
-  // host-airport.js). Custom takes up to SCREEN_BG_PICS_MAX pictures of the
-  // library, which take turns in the order picked.
+  // v24246 — the background of a gate TV (bg in screenChoicesOf, the worker;
+  // fidsScreenChoices in host-airport.js). Custom takes up to
+  // SCREEN_BG_PICS_MAX pictures of the library, which take turns in the order
+  // picked. The server and the boards also know a bag row size for a baggage
+  // TV (bagSize), but this page offers none: the belt sign of today (bidsv3)
+  // sizes its rows by the width of the list, not by a size, so the choice
+  // would change nothing on the TV. It comes here once the belt sign follows
+  // a size.
   var SCREEN_BGS = [
     { value: '', label: 'As the TV has it' },
     { value: 'photo', label: 'City photo' },
@@ -261,12 +265,6 @@
     { value: 'custom', label: 'Pictures from the library' }
   ];
   var SCREEN_BG_PICS_MAX = 12;
-  var SCREEN_BAG_SIZES = [
-    { value: '', label: 'As the TV has it' },
-    { value: 'small', label: 'Small' },
-    { value: 'medium', label: 'Medium' },
-    { value: 'large', label: 'Large' }
-  ];
   var ROLES = [
     { value: 'admin', label: 'Admin' },
     { value: 'operator', label: 'Manager' },
@@ -2058,23 +2056,24 @@
   // checks every 30 seconds), and an address typed with
   // ?langs=, ?mode= or ?rot= still decides on that page.
   /** The choices a screen has, as the page works with them. v24246 — with
-   *  the order of the gate blocks (left to right), the background of a gate
-   *  TV and its pictures, and the row size of a baggage TV. */
+   *  the order of the gate blocks (left to right; `ordered` when the line
+   *  has an order of its own), and the background of a gate TV and its
+   *  pictures. A bag row size on a line is not read: the page offers none,
+   *  and a save from here leaves it out (the TV is then back on its own). */
   function screenChoices(raw, board) {
-    var c = plainObject(raw), out = { langs: [], view: '', turned: '', blocks: { aircraft: true, media: true, map: true }, order: usualOrder(), bg: '', pics: [], bagSize: '' };
+    var c = plainObject(raw), out = { langs: [], view: '', turned: '', blocks: { aircraft: true, media: true, map: true }, order: usualOrder(), ordered: false, bg: '', pics: [] };
     if (Array.isArray(c.langs)) c.langs.forEach(function (l) { if (labelOf(SCREEN_LANGS, l) && out.langs.indexOf(l) === -1 && out.langs.length < 2) out.langs.push(l); });
     if (board === 'fids' && labelOf(SCREEN_VIEWS, c.view)) out.view = c.view;
     if (labelOf(SCREEN_TURNS, c.turned)) out.turned = c.turned;
     if (board === 'gids' && c.blocks && typeof c.blocks === 'object') {
       SCREEN_BLOCKS.forEach(function (b) { out.blocks[b.value] = c.blocks[b.value] !== false; });
-      if (Array.isArray(c.blocks.order)) out.order = blockOrder(c.blocks.order);
+      if (Array.isArray(c.blocks.order) && c.blocks.order.length) { out.order = blockOrder(c.blocks.order); out.ordered = true; }
     }
     var bg = plainObject(c.bg);
     if (board === 'gids' && bg.mode && labelOf(SCREEN_BGS, bg.mode)) {
       out.bg = bg.mode;
       if (bg.mode === 'custom' && Array.isArray(bg.pics)) bg.pics.forEach(function (id) { if (typeof id === 'string' && id && out.pics.indexOf(id) === -1) out.pics.push(id); });
     }
-    if (board === 'bids' && c.bagSize && labelOf(SCREEN_BAG_SIZES, c.bagSize)) out.bagSize = c.bagSize;
     return out;
   }
   /** The usual order of the gate blocks, from the left of the screen. */
@@ -2086,20 +2085,21 @@
     usualOrder().forEach(function (k) { if (o.indexOf(k) === -1) o.push(k); });
     return o;
   }
-  /** What is sent: only what differs from the usual (the server keeps no more). */
+  /** What is sent: only what differs from the usual (the server keeps no
+   *  more). v24246 — an order of its own is sent even when it is the usual
+   *  one: it puts the TV on that order, over one kept in the browser on it. */
   function choicesBody(c, board) {
     var out = {};
     if (c.langs.length) out.langs = c.langs.slice(0, 2);
     if (board === 'fids' && c.view) out.view = c.view;
     if (c.turned) out.turned = c.turned;
-    var ordered = board === 'gids' && c.order.join() !== usualOrder().join();
+    var ordered = board === 'gids' && !!c.ordered;
     if (board === 'gids' && (ordered || SCREEN_BLOCKS.some(function (b) { return !c.blocks[b.value]; }))) {
       out.blocks = {};
       SCREEN_BLOCKS.forEach(function (b) { out.blocks[b.value] = !!c.blocks[b.value]; });
       if (ordered) out.blocks.order = c.order.slice();
     }
     if (board === 'gids' && c.bg) out.bg = c.bg === 'custom' ? { mode: 'custom', pics: c.pics.slice() } : { mode: c.bg };
-    if (board === 'bids' && c.bagSize) out.bagSize = c.bagSize;
     return Object.keys(out).length ? out : null;
   }
   /** The choices of a TV in a line of words, or '' when it has none. */
@@ -2112,11 +2112,10 @@
       var off = SCREEN_BLOCKS.filter(function (b) { return !c.blocks[b.value]; }).map(function (b) { return b.label.toLowerCase(); });
       if (off.length) said.push('Without the ' + off.join(' or the '));
       var shown = c.order.filter(function (k) { return c.blocks[k]; });
-      if (c.order.join() !== usualOrder().join() && shown.length > 1) said.push('From the left: ' + shown.map(function (k) { return labelOf(SCREEN_BLOCKS, k).toLowerCase(); }).join(', then '));
+      if (c.ordered && shown.length > 1) said.push('From the left: ' + shown.map(function (k) { return labelOf(SCREEN_BLOCKS, k).toLowerCase(); }).join(', then '));
       if (c.bg === 'custom') said.push('Background: ' + count(c.pics.length, 'picture', 'pictures') + ' from the library');
       else if (c.bg) said.push('Background: ' + labelOf(SCREEN_BGS, c.bg).toLowerCase());
     }
-    if (board === 'bids' && c.bagSize) said.push(labelOf(SCREEN_BAG_SIZES, c.bagSize) + ' rows');
     return said.length ? 'Own choices: ' + said.join('. ') + '.' : '';
   }
   /** What is wrong with a TV's choices, or ''. */
@@ -2135,10 +2134,11 @@
     var move = function (k, step) {
       var at = c.order.indexOf(k), to = at + step;
       if (at < 0 || to < 0 || to >= c.order.length) return;
-      c.order.splice(at, 1); c.order.splice(to, 0, k); keep();
+      c.order.splice(at, 1); c.order.splice(to, 0, k); c.ordered = true; keep();
     };
     return el('div', { class: 'ask' }, el('span', { class: 'over' }, 'Gate screen blocks'),
       el('p', { class: 'hint' }, 'From the left of the screen: the first one here is on the left. Up and Down move a block.'),
+      c.ordered ? null : el('p', { class: 'hint', id: 'block-order-tv-' + code }, 'No order of its own yet: the TV shows the order kept on it, which is this one unless staff moved a block in the menu on that TV. Moving a block here gives this TV its own order.'),
       el('ul', { class: 'rows order' }, c.order.map(function (k, n) {
         var b = { value: k, label: labelOf(SCREEN_BLOCKS, k) }, id = 'block-' + k + '-' + code;
         return el('li', {},
@@ -2154,7 +2154,8 @@
     var code = s.code;
     var kids = [el('span', { class: 'over' }, 'Background'),
       choice({ id: 'bg-' + code, label: 'Background of ' + s.name, options: SCREEN_BGS, value: c.bg, disabled: !may, pick: function (v) { c.bg = v; keep(); } }),
-      el('p', { class: 'hint' }, c.bg ? 'Behind the gate on this TV, over what was picked in the menu on it.' : 'The city photo, or what staff picked in the menu on this TV.')];
+      el('p', { class: 'hint' }, (c.bg ? 'For this TV, over what was picked in the menu on it.' : 'The city photo, or what staff picked in the menu on this TV.') +
+        ' It shows where a gate shows a picture: when no flight is at the gate, at a gate for arrivals only, and on the welcome panel.')];
     if (c.bg === 'custom') {
       var lib = state.library;
       if (!ready(lib) && !(lib && (lib.loading || lib.failed))) loadMedia();
@@ -2186,6 +2187,9 @@
       draw: function () {
         if (!ready(state.library)) return waiting(state.library, 'the library', function () { loadMedia(true); });
         var items = state.library.data.filter(function (i) { return i.type === 'image' && pictureUrl(i.url) && c.pics.indexOf(i.id) === -1 && fold(i.label).indexOf(fold(words)) !== -1; });
+        // the pictures kept as backgrounds first, then the rest (ads and logos
+        // carry words or a mark, so they come last), each in library order
+        items = items.filter(function (i) { return i.category === 'background'; }).concat(items.filter(function (i) { return i.category !== 'background'; }));
         return [
           searchField({ id: 'bgpick-words', placeholder: 'Find by name', 'aria-label': 'Find a picture by name', value: words }, function (t) { words = t; shown = 24; panel.draw(); }),
           items.length ? el('ul', { class: 'grid' }, items.slice(0, shown).map(function (i, n) {
@@ -2271,9 +2275,6 @@
         el('p', { class: 'hint' }, 'For a TV hung on its side. Upright when the TV turns its own picture; if it does not, the turn that shows the board the right way up (right is the way a clock turns).')),
       s.board === 'gids' ? blocksChoice(s, c, may, keep) : null,
       s.board === 'gids' ? backgroundChoice(s, c, may, keep) : null,
-      s.board === 'bids' ? el('div', { class: 'ask' }, el('span', { class: 'over' }, 'Row size'),
-        choice({ id: 'bagsize-' + code, label: 'Row size of ' + s.name, options: SCREEN_BAG_SIZES, value: c.bagSize, disabled: !may, pick: function (v) { c.bagSize = v; keep(); } }),
-        el('p', { class: 'hint' }, 'The belt rows of this TV. As the TV has it: small, or the size staff picked in the menu on this TV.')) : null,
       s.board === 'bids' ? el('div', { class: 'ask' }, el('label', { for: 'belt-' + code }, 'Belt'),
         el('input', { type: 'text', id: 'belt-' + code, class: 'field short', value: draft.belt, maxlength: '7', autocomplete: 'off', spellcheck: 'false', disabled: !may,
           on: { input: function (e) { draft.belt = e.target.value; state.screenDrafts[code] = draft; if (changed !== (tidy(draft.belt).toUpperCase() !== s.belt)) draw(); } } }),
@@ -3157,7 +3158,7 @@
       SCREEN_BOARDS: SCREEN_BOARDS, SCREEN_LANGS: SCREEN_LANGS, SCREEN_VIEWS: SCREEN_VIEWS, SCREEN_TURNS: SCREEN_TURNS, SCREEN_BLOCKS: SCREEN_BLOCKS, BELT: BELT, ROLES: ROLES, MEDIA_KINDS: MEDIA_KINDS, UPLOAD_KINDS: UPLOAD_KINDS, LIMITS: LIMITS, SCREEN_CODE: SCREEN_CODE, GATE: GATE,
       COLOUR_KEYS: COLOUR_KEYS, COLOUR_PARTS: COLOUR_PARTS, AIRLINES: AIRLINES, AD_MODES: AD_MODES, AD_SECONDS: AD_SECONDS, TICKER_MESSAGES: TICKER_MESSAGES, DAY_NIGHT_LOOKS: DAY_NIGHT_LOOKS,
       BOARD_LANGS: BOARD_LANGS, QUEBEC: QUEBEC, ENGLISH_SPANISH: ENGLISH_SPANISH,
-      SCREEN_BGS: SCREEN_BGS, SCREEN_BAG_SIZES: SCREEN_BAG_SIZES, SCREEN_BG_PICS_MAX: SCREEN_BG_PICS_MAX
+      SCREEN_BGS: SCREEN_BGS, SCREEN_BG_PICS_MAX: SCREEN_BG_PICS_MAX
     },
     words: { savedLine: savedLine, notSavedLine: notSavedLine, outcome: outcome, place: place, dockLists: dockLists, screenProblem: screenProblem, choicesProblem: choicesProblem, choicesWords: choicesWords, fileProblem: fileProblem, youtubeId: youtubeId, youtubeRef: youtubeRef, adSeconds: adSeconds, PASSWORD_REFUSED: PASSWORD_REFUSED, USER_NAME: USER_NAME, madePassword: madePassword, NOT_SENT: NOT_SENT, usualLangs: usualLangs, langsOf: langsOf, langsProblem: langsProblem },
     colours: { readable: readable, contrast: contrast },

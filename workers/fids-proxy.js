@@ -1933,8 +1933,10 @@ const SCREEN_ID_RE = /^[A-HJ-NP-Z2-9]{6}$/;   // no I/O/0/1 — they are read wr
 //                    "270" (turned left); none: as the TV reports itself
 //            blocks  { aircraft, media, map } on or off, on a gate board;
 //                    none: all three. v24246 — and `order`, the three
-//                    from left to right, when it is not the usual one
-//                    (aircraft, media, map)
+//                    from left to right, when one is sent: kept even when
+//                    it is the usual one (aircraft, media, map), since it
+//                    puts the TV on that order over one kept in the
+//                    browser on it. An empty order is none.
 //            bg      v24246 — the background of a gate board:
 //                    { mode: "photo" } the city photo, { mode: "airline" }
 //                    the scenes of the airline, { mode: "custom", pics }
@@ -1943,7 +1945,10 @@ const SCREEN_ID_RE = /^[A-HJ-NP-Z2-9]{6}$/;   // no I/O/0/1 — they are read wr
 //                    none: as the TV has it (the city photo, or what staff
 //                    picked in the menu on that TV)
 //            bagSize v24246 — the row size of a baggage board: small, medium
-//                    or large; none: as the TV has it
+//                    or large; none: as the TV has it. The settings page
+//                    offers no control for it yet: the belt sign of today
+//                    (bidsv3) sizes its rows by the width of the list, not
+//                    by this size, so it would change nothing on the TV.
 // Each value is one the boards read (fidsScreenChoices in host-airport.js,
 // resolveLangs in board-strings.js, fids-core.js and gids-layout.js), and
 // anything else is refused with a 400. A choice at its usual value is not
@@ -1957,7 +1962,7 @@ const SCREEN_BLOCKS = ["aircraft", "media", "map"];
 const SCREEN_BG_MODES = ["photo", "airline", "custom"];
 const SCREEN_BG_PICS_MAX = 12;
 const SCREEN_BG_PIC_ID_RE = /^[A-Za-z0-9-]{1,64}$/;   // a library item id (handleDeleteLibraryItem)
-const SCREEN_BAG_SIZES = ["small", "medium", "large"];   // the bag rows: 68, 98 and 132 px
+const SCREEN_BAG_SIZES = ["small", "medium", "large"];   // data-fids-logo-size of a baggage board (not followed by the bidsv3 belt sign yet)
 const SCREEN_CHOICE_KEYS = ["langs", "view", "turned", "blocks", "bg", "bagSize"];
 // The airports of Québec, where the boards put French first (FR_FIRST in
 // board-strings.js; tests/screen-own-choices.test.js keeps the two equal).
@@ -2016,8 +2021,9 @@ function screenChoicesOf(raw, board) {
     const on = SCREEN_BLOCKS.filter((k) => blocks[k]).length;
     if (!on) return { error: "a gate screen needs at least one block on" };
     // v24246 — the order, left to right: known blocks, each once; one left
-    // out goes after the others, in the usual order. The usual order is
-    // not kept.
+    // out goes after the others, in the usual order. An order sent is kept,
+    // the usual one too: it is how a TV is put back on the usual order when
+    // the browser on it keeps another. An empty list is no order.
     let order = null;
     if (b.order !== undefined && b.order !== null) {
       if (!Array.isArray(b.order) || b.order.length > SCREEN_BLOCKS.length) return { error: "order must be a list of the gate blocks" };
@@ -2027,8 +2033,10 @@ function screenChoicesOf(raw, board) {
         if (o.indexOf(k) !== -1) return { error: "order names the same block twice" };
         o.push(k);
       }
-      for (const k of SCREEN_BLOCKS) if (o.indexOf(k) === -1) o.push(k);
-      if (o.join() !== SCREEN_BLOCKS.join()) order = o;
+      if (o.length) {
+        for (const k of SCREEN_BLOCKS) if (o.indexOf(k) === -1) o.push(k);
+        order = o;
+      }
     }
     if (on < SCREEN_BLOCKS.length || order) {
       if (board !== "gids") return { error: "only a gate board has gate blocks" };

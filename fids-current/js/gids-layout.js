@@ -51,10 +51,10 @@
       return on ? e : null;
     } catch (e2) { return null; }
   }
-  // v24246 — and their order, left to right, when its line has one: the
-  // three blocks, each once. Null when it has none; the order is then the
-  // one this browser keeps, as before (the usual one unless staff moved a
-  // block in the menu on that TV).
+  // v24246 — and their order, left to right, when its line has one (the
+  // usual order too, when staff put it there): the three blocks, each once.
+  // Null when it has none; the order is then the one this browser keeps, as
+  // before (the usual one unless staff moved a block in the menu on that TV).
   function ownOrder() {
     try {
       var b = window.fidsScreenChoices && window.fidsScreenChoices.blocks();

@@ -392,6 +392,9 @@ img.broken { visibility: hidden; }
   .rows .row-words { flex: 1 1 60%; }
   .rows .actions { flex: 1 1 100%; justify-content: flex-start; }
   .rows.people .segments { flex: 1 1 100%; }
+  /* v24246 — on a phone the gate blocks keep one shape: the name on its
+     line, Up and Down under it on every row, as in the other lists */
+  .rows.order .actions { flex: 1 1 100%; }
   .choices { margin-left: 0; }
 }
 @media (max-width: 480px) {

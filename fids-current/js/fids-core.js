@@ -839,7 +839,9 @@ function fidsDayNight(iata) {
 // (choices.bagSize, read by fidsScreenChoices in host-airport.js) shows that
 // one, over the size picked on it in the menu and the start size: the first
 // paint, applyAirportConfigToBoard and the menu all ask here. The menu pills
-// are then switched off (menu.js). A TV with none does as before.
+// are then switched off (menu.js). A TV with none does as before. Kept ready
+// but not offered on the settings page yet: the belt sign of today (bidsv3)
+// sizes its rows by the width of the list (_b3FitList), not by this size.
 function _fidsTvBagSize() {
   try {
     var C = (typeof window !== 'undefined') ? window.fidsScreenChoices : null;
@@ -55554,9 +55556,17 @@ window.addEventListener('DOMContentLoaded', () => {
   try { restoreFontChoice('Bricolage Grotesque'); } catch (e) {} // i18n-ok: code
   const bgCtrls = document.getElementById('ctrlBgGroup');
   if (bgCtrls && screenType === 'gate') bgCtrls.style.display = 'flex';
-  // v24246 — switched off on a TV with its own background (the menu says where it is set)
+  // v24246 — switched off on a TV with its own background, and each button
+  // says where it is set: the same staff note as the menu (_CU_TV_SET in
+  // menu.js, which every gate page loads before this runs)
   if (bgCtrls && typeof _fidsTvBg === 'function' && _fidsTvBg()) {
-    try { Array.prototype.forEach.call(bgCtrls.querySelectorAll('button'), function (b) { b.disabled = true; b.style.opacity = '0.4'; }); } catch (eB) {}
+    try {
+      var _tvSetNote = (typeof _CU_TV_SET === 'string') ? _CU_TV_SET : '';
+      Array.prototype.forEach.call(bgCtrls.querySelectorAll('button'), function (b) {
+        b.disabled = true; b.style.opacity = '0.4'; b.style.cursor = 'not-allowed';
+        if (_tvSetNote) b.title = _tvSetNote;
+      });
+    } catch (eB) {}
   }
   // If airline mode was restored from localStorage, kick off rotation.
   if (GATE_BG_MODE === 'airline') {

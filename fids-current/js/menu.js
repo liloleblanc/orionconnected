@@ -3518,7 +3518,11 @@ function _cuDeviceKeys(code) {
     // v24234 — no ticker text: one typed here before is shown nowhere now
     ['fids_gids_blocks', 'gate blocks'],
     ['fids_local_media', 'middle-screen media'], ['fids_gate_bg_mode', 'background mode'],
-    ['fids_custom_bg_urls', 'custom backgrounds'], ['fids_airport_logo_' + c, 'airport logo']
+    ['fids_custom_bg_urls', 'custom backgrounds'], ['fids_airport_logo_' + c, 'airport logo'],
+    // v24246 — the airline scene is signed for now, like the mode: one picked
+    // before (or while signed out) is Auto for visitors until it is picked
+    // again while signed in. Auto itself is what visitors get anyway.
+    ['fids_airline_bg_pick', 'airline scene', 'auto']
   ];
 }
 function _cuVisitorDiff(code) {
@@ -3544,7 +3548,7 @@ function _cuVisitorDiff(code) {
   _cuDeviceKeys(c).forEach(function (pair) {
     var v = null;
     try { v = localStorage.getItem(pair[0]); } catch (e) {}
-    if (v !== null && v !== '' && !has(pair[0])) out.keys.push(pair[1]);
+    if (v !== null && v !== '' && v !== pair[2] && !has(pair[0])) out.keys.push(pair[1]);
   });
   return out;
 }
