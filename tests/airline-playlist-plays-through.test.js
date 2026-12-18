@@ -65,7 +65,7 @@ const DECK_VARS = (() => {
 const CODE = [
   DECK_VARS,
   ['FIDS_AD_SECONDS_MIN', 'FIDS_AD_SECONDS_MAX', 'FIDS_AD_VIDEO_CAP_MS', 'FIDS_AD_END_GRACE_MS', 'FIDS_AD_STALL_MS',
-    'FIDS_AD_REVEAL_MS', 'FIDS_AD_LIST_STORE', '_gadListBook', '_GATE_CARD_TYPES', '_GATE_CARD_DWELL_MS', 'GATE_ADS'].map(topVar).join('\n'),
+    'FIDS_AD_REVEAL_MS', 'FIDS_AD_LIST_STORE', '_gadListBook', '_gadListMemOnly', '_GATE_CARD_TYPES', '_GATE_CARD_DWELL_MS', 'GATE_ADS'].map(topVar).join('\n'),
   ...['fidsAdSlotPlan', 'fidsAdSeconds', 'fidsAdLoops', 'fidsAdYouTubeSrc', '_gateAdEnded', '_gateAdWatchEnd', '_gateAdYouTubeMessage',
     '_gateAdRetime', '_gateAdOwnMs', '_gateAdListId', '_gateAdListBookNow', '_gateAdListKey', 'fidsAdListPlace', 'fidsAdListSeen',
     '_gateAdListTurnAt', '_gateAdListenSrc', '_gateAdShowFrame', '_gateAdVideoUp', '_gateAdVideoHoldMs', '_gateAdKeepVideo',
@@ -166,7 +166,10 @@ function page(opts = {}) {
   carousel.querySelector = find;
   carousel.contains = (n) => carousel.kids.includes(n);
   const body = node('body', {});
-  const storage = { getItem: (k) => (o.store.has(k) ? o.store.get(k) : null), setItem: (k, v) => { o.store.set(k, String(v)); } };
+  // storageOff: a browser that keeps nothing (private mode, or a TV with storage turned off)
+  const storage = o.storageOff
+    ? { getItem: () => { throw new Error('storage off'); }, setItem: () => { throw new Error('storage off'); } }
+    : { getItem: (k) => (o.store.has(k) ? o.store.get(k) : null), setItem: (k, v) => { o.store.set(k, String(v)); } };
   const ctx = {
     console, JSON, Math, Array, Object, String, Number, parseInt, isFinite, encodeURIComponent, URL, URLSearchParams,
     Date: { now: () => now },
@@ -251,16 +254,29 @@ function page(opts = {}) {
 // moment after they are sent, as real ones do. A play is counted as seen
 // once it has played a second in sight. Painting the frame again (a reload)
 // starts a new player in it; the old one goes quiet.
+// As YouTube does, a single video says it is at no place in a list
+// (playlist null, playlistIndex -1), and a single looping video (loop=1 with
+// playlist=its id) is a list of one. The order of its messages can be set to
+// the other orders a real player may use:
+//   indexFirst: at the end of a video, the index of the next one is told
+//     first (the last state told is still 1), then state 0;
+//   noEndState: no state 0 at the end of a video of the list, only the next
+//     video, its index and its state 1 in one message;
+//   stateFirst: a video that begins tells its state 1 first, then its index
+//     with no state, and no state again until its end (a player tells only
+//     what changed).
 const LOAD_MS = 600;
 const GAP = 300;
 function player(P, frame, lengths, opts = {}) {
-  const o = { silent: false, quietAfterEnd: false, failAt: null, deaf: [], ...opts };
+  const o = { silent: false, quietAfterEnd: false, failAt: null, deaf: [], indexFirst: false, noEndState: false, stateFirst: false, ...opts };
   const gen = (frame._pgen = (frame._pgen || 0) + 1);
   const alive = () => frame._pgen === gen && frame.isConnected;
   const q = new URL(frame.src).searchParams;
   const isList = !!q.get('list');
-  const ids = lengths.map((_, i) => 'vid' + i);
   const loop = q.get('loop') === '1';
+  const loopOne = !isList && loop && !!q.get('playlist');
+  const ids = isList ? lengths.map((_, i) => 'vid' + i) : (loopOne ? ['one'] : null);
+  const idxOf = (i) => (isList ? i : (loopOne ? 0 : -1));
   let k = 0, t = 0, state = -1, listening = false, events = false, ticking = null, quiet = false, cur = null;
   const say = (m) => {
     if (!listening || o.silent || quiet || !alive()) return;
@@ -269,21 +285,30 @@ function player(P, frame, lengths, opts = {}) {
   };
   const info = (extra) => say({ event: 'infoDelivery', info: extra });
   const stopTick = () => { if (ticking) P.ctx.clearTimeout(ticking); ticking = null; };
-  const play = (i, from = 0) => {
+  const play = (i, from = 0, told = false) => {
     if (!alive()) return;
     stopTick();
     k = i; t = from;
     if (o.failAt === k) {
       state = -1;
-      info({ playlistIndex: isList ? k : undefined });
+      info({ playlistIndex: idxOf(k) });
       if (events) say({ event: 'onError', info: 150 });
       return;
     }
     cur = { t: P.now, play: true, node: frame, video: k + 1, seen: false };
     P.log.push(cur);
     state = 1;
-    info({ playlistIndex: isList ? k : undefined, duration: lengths[k], currentTime: t, playerState: 1 });
-    if (events) say({ event: 'onStateChange', info: 1 });
+    if (told) {
+      // its index was told already (indexFirst)
+      info({ currentTime: t, playerState: 1 });
+      if (events) say({ event: 'onStateChange', info: 1 });
+    } else if (o.stateFirst) {
+      if (events) say({ event: 'onStateChange', info: 1 });
+      info({ playlistIndex: idxOf(k), duration: lengths[k], currentTime: t });
+    } else {
+      info({ playlistIndex: idxOf(k), duration: lengths[k], currentTime: t, playerState: 1 });
+      if (events) say({ event: 'onStateChange', info: 1 });
+    }
     const step = () => {
       ticking = null;
       if (!alive()) return;
@@ -291,11 +316,21 @@ function player(P, frame, lengths, opts = {}) {
       if (frame.style.opacity !== '0' && cur) cur.seen = true;
       if (t < lengths[k]) { info({ currentTime: t }); ticking = P.setT(step, S); return; }
       P.log.push({ t: P.now, ended: true, node: frame, video: k + 1 });
+      if (o.quietAfterEnd) { state = 0; quiet = true; return; }
+      const next = isList ? (k < lengths.length - 1 ? k + 1 : (loop ? 0 : -1)) : (loop ? 0 : -1);
+      if (isList && next >= 0 && next !== k && o.indexFirst) {
+        info({ playlistIndex: next, duration: lengths[next], currentTime: 0 });
+        P.setT(() => { if (!alive()) return; state = 0; info({ playerState: 0 }); if (events) say({ event: 'onStateChange', info: 0 }); }, 50);
+        P.setT(() => play(next, 0, true), GAP);
+        return;
+      }
+      if (isList && next >= 0 && next !== k && o.noEndState) {
+        P.setT(() => play(next), GAP);
+        return;
+      }
       state = 0;
-      if (o.quietAfterEnd) { quiet = true; return; }
       info({ playerState: 0 });
       if (events) say({ event: 'onStateChange', info: 0 });
-      const next = isList ? (k < lengths.length - 1 ? k + 1 : (loop ? 0 : -1)) : (loop ? 0 : -1);
       if (next >= 0) P.setT(() => play(next), GAP);
     };
     ticking = P.setT(step, S);
@@ -305,7 +340,7 @@ function player(P, frame, lengths, opts = {}) {
       if (!alive()) return;
       if (m.event === 'listening' && !listening) {
         listening = true;
-        say({ event: 'initialDelivery', info: { playlist: isList ? ids : null, playlistIndex: isList ? k : undefined, playerState: state, duration: lengths[k], currentTime: t } });
+        say({ event: 'initialDelivery', info: { playlist: ids, playlistIndex: idxOf(k), playerState: state, duration: lengths[k], currentTime: t } });
         say({ event: 'onReady' });
       }
       if (m.event === 'command' && m.func === 'addEventListener' && m.args[0] === 'onStateChange') events = true;
@@ -320,6 +355,39 @@ function player(P, frame, lengths, opts = {}) {
 }
 
 const near = (a, b, tol = 1200) => Math.abs(a - b) <= tol;
+
+// ── A FAKE YOUTUBE LIVE STREAM ─────────────────────────────────────────────
+// The iframe API gives a live stream a length that is the time since it
+// began, growing as it runs, with the second close behind it; it never ends.
+// grows: false keeps the length still, so only videoData.isLive tells it.
+function livePlayer(P, frame, opts = {}) {
+  const o = { isLive: false, grows: true, base: 3600, ...opts };
+  const alive = () => frame.isConnected;
+  let listening = false, t0 = null;
+  const say = (m) => {
+    if (!listening || !alive()) return;
+    const data = JSON.stringify({ ...m, id: 'gad', channel: 'widget' });
+    P.setT(() => { if (alive()) P.ctx._gateAdYouTubeMessage({ origin: 'https://www.youtube.com', source: frame.contentWindow, data }); }, 0);
+  };
+  const where = () => {
+    const ran = (P.now - t0) / 1000;
+    return o.grows ? { duration: o.base + ran, currentTime: o.base + ran - 4 } : { duration: o.base, currentTime: ran };
+  };
+  const tick = () => { if (!alive()) return; say({ event: 'infoDelivery', info: where() }); P.setT(tick, S); };
+  frame.player = {
+    hear(m) {
+      if (m.event === 'listening' && !listening) {
+        listening = true;
+        say({ event: 'initialDelivery', info: { playlist: null, playlistIndex: -1, playerState: 1, videoData: { video_id: 'live', isLive: o.isLive }, ...where() } });
+        say({ event: 'onStateChange', info: 1 });
+        P.setT(tick, S);
+      }
+    }
+  };
+  P.setT(() => { if (!alive()) return; t0 = P.now; frame.fire('load'); }, LOAD_MS);
+}
+const single = (extra = {}) => ({ id: 'yt1', type: 'video', category: 'ads', source: 'youtube', ytType: 'video', ytId: 'abcdefghijk', label: 'One video', ...extra });
+const moves = (P) => P.sent.filter((s) => s.m.func === 'playVideoAt' || s.m.func === 'loadPlaylist' || s.m.func === 'setLoop');
 
 // ── THE ORDER ACROSS TURNS ─────────────────────────────────────────────────
 test('the playlist plays 1, 2, 3 and back to 1, one turn after the other, each video to its end', () => {
@@ -469,7 +537,7 @@ test('a short video: loop not set plays on (the next video of the playlist) and 
   assert.equal(lists[2].at, '0', 'and the one after at video 1 again');
 });
 
-test('a film is held 10 minutes at most past the time of its turn, and the list then goes on; a live stream is timed as before', () => {
+test('a film is held 10 minutes at most past the time of its turn, and the list then goes on; a stream that tells no length is timed as before', () => {
   const P = page().deck([playlist(), picture('promo')]);
   P.onFrame((f) => player(P, f, [7200, 30]));
   P.start().runTo(22 * S + 600 * S - 2 * S);
@@ -479,7 +547,7 @@ test('a film is held 10 minutes at most past the time of its turn, and the list 
   P.runTo(22 * S + 600 * S + 30 * S);
   assert.equal(P.frames[1].getAttribute('data-gad-at'), '1', 'the next turn goes on at the next video');
   assert.equal(P.ctx.FIDS_AD_VIDEO_CAP_MS, 600000);
-  // a live stream: no length, no end to wait for
+  // a stream that tells no length: no end to wait for
   const L = page().deck([playlist(), picture('promo')]);
   L.onFrame((f) => player(L, f, [Infinity, 30]));
   L.start().runTo(22 * S + 100);
@@ -509,6 +577,8 @@ test('a player that does not move is asked again (loadPlaylist, as the destinati
   assert.deepEqual(asked.map((s) => s.m.func), ['playVideoAt', 'loadPlaylist']);
   assert.deepEqual(asked[1].m.args, [{ list: LIST, listType: 'playlist', index: 2 }]);
   assert.ok(asked[1].t - asked[0].t >= 3 * S, 'three seconds apart');
+  const loopAgain = P.sent.filter((s) => s.m.func === 'setLoop');
+  assert.deepEqual(loopAgain.map((s) => [s.t, s.m.args]), [[asked[1].t, [true]]], 'a looping list loaded again is told to loop, with it');
   assert.deepEqual(P.turns()[0].plays, [3], 'video 3, the one of the turn');
   assert.ok(P.turns()[0].to > 52 * S, 'played to its end');
 
@@ -524,6 +594,126 @@ test('a player that does not move is asked again (loadPlaylist, as the destinati
   assert.equal(JSON.parse(store2.get('fids_ad_list_at'))['YQM-4|' + LIST].at, 1, 'the place counts the video that played (video 1: the next turn asks for video 2 again)');
   P.runTo(41 * S + LOAD_MS + 100);
   assert.equal(P.up(), 'promo.png', 'at its end');
+
+  // a list played once, loaded again: never told to loop
+  const store3 = new Map([['fids_ad_list_at', JSON.stringify({ ['YQM-4|' + LIST]: { at: 1, n: 3, t: 1 } })]]);
+  P = page({ store: store3 }).deck([playlist({ playback: { loop: false } }), picture('promo')]);
+  P.onFrame((f) => player(P, f, [41, 33, 52], { deaf: ['playVideoAt'] }));
+  P.start().runTo(30 * S);
+  assert.deepEqual(P.sent.filter((s) => s.m.func === 'loadPlaylist').length, 1);
+  assert.deepEqual(P.sent.filter((s) => s.m.func === 'setLoop'), []);
+});
+
+test('a YouTube live stream is timed as before: its growing length, or YouTube saying it is live, is no end to wait for', () => {
+  // its length grows as it runs: once seen growing it is live
+  let P = page().deck([single(), picture('promo')]);
+  P.onFrame((f) => livePlayer(P, f));
+  P.start().runTo(22 * S + 100);
+  assert.equal(P.frames[0]._gadLive, true, 'seen growing');
+  assert.equal(P.up(), 'promo.png', 'the usual 22 s, never held to the 10-minute cap');
+  P.runTo(200 * S);
+  const t = P.turns().filter((x) => x.what === 'iframe' && x.to);
+  assert.ok(t.length >= 3);
+  for (const x of t) assert.ok(near(x.to - x.from, 22 * S, 100), 'every turn of it 22 s: ' + (x.to - x.from));
+  // YouTube says isLive, and the length it tells stays still
+  P = page().deck([single(), picture('promo')]);
+  P.onFrame((f) => livePlayer(P, f, { isLive: true, grows: false }));
+  P.start().runTo(22 * S + 100);
+  assert.equal(P.up(), 'promo.png', 'isLive: the usual 22 s');
+  // the same length kept still with no isLive is a film (held), so it is the flag that counts
+  P = page().deck([single(), picture('promo')]);
+  P.onFrame((f) => livePlayer(P, f, { isLive: false, grows: false }));
+  P.start().runTo(22 * S + 100);
+  assert.equal(P.up(), 'iframe', 'a long video without the flag is held');
+  // and with its own time on screen, a live stream keeps it
+  P = page().deck([single({ playback: { duration: 40 } }), picture('promo')]);
+  P.onFrame((f) => livePlayer(P, f));
+  P.start().runTo(40 * S + 100);
+  assert.equal(P.up(), 'promo.png', 'its own 40 s');
+});
+
+test('a single YouTube video (not a playlist) is never asked to move: its player says -1; played once, its end ends the turn', () => {
+  // played once, 6 s: v24225 ends its turn at its end
+  let P = page().deck([single({ playback: { loop: false } }), picture('promo')]);
+  P.onFrame((f) => player(P, f, [6]));
+  P.start().runTo(40 * S);
+  assert.equal(P.frames[0].getAttribute('data-gad-list'), null, 'no list on a single video');
+  assert.equal(P.frames[0]._gadListAt, undefined, '-1 is no place in a list');
+  assert.deepEqual(moves(P), [], 'no playVideoAt, no loadPlaylist: it is not steered');
+  let first = P.turns()[0];
+  assert.deepEqual(first.plays, [1]);
+  assert.ok(near(first.to, LOAD_MS + 6 * S, 100), 'the turn ends at the end of the video, 6.6 s in: ' + first.to);
+  assert.equal(P.frames[0]._paintOpacity, '', 'painted in sight');
+  assert.notEqual(P.frames[0].style.opacity, '0', 'and never hidden');
+  // looping (loop not set), 30 s: a list of one at 0; held at 22 s to the end of its play
+  P = page().deck([single(), picture('promo')]);
+  P.onFrame((f) => player(P, f, [30]));
+  P.start().runTo(80 * S);
+  assert.equal(new URL(P.frames[0].src).searchParams.get('playlist'), 'abcdefghijk');
+  assert.deepEqual(moves(P), [], 'never steered');
+  first = P.turns()[0];
+  assert.ok(near(first.to, LOAD_MS + 30 * S, 100), 'not cut at 22 s, ended at the end of the play: ' + first.to);
+  // a single video played once, 40 s: never cut at 22 s either
+  P = page().deck([single({ playback: { loop: false } }), picture('promo')]);
+  P.onFrame((f) => player(P, f, [40]));
+  P.start().runTo(80 * S);
+  assert.deepEqual(moves(P), []);
+  assert.ok(near(P.turns()[0].to, LOAD_MS + 40 * S, 100));
+});
+
+test('the next index told before the end of the video before it: no video is skipped, in any order the player tells it', () => {
+  const LEN = [16, 16, 16, 16, 16, 16, 16];   // seven clips of about 16 s, as Air Canada
+  const starts = (opts) => {
+    const P = page().deck([playlist(), picture('promo')]);
+    P.onFrame((f) => player(P, f, LEN, opts));
+    P.start().runTo(260 * S);
+    return P.turns().filter((x) => x.what === 'iframe').slice(0, 5);
+  };
+  const base = starts({});
+  assert.deepEqual(base.map((x) => x.at), ['0', '2', '4', '6', '1'], 'two clips a turn: each turn starts after the last one that began');
+  for (const opts of [{ indexFirst: true }, { noEndState: true }, { stateFirst: true }]) {
+    const t = starts(opts);
+    assert.deepEqual(t.map((x) => x.at), ['0', '2', '4', '6', '1'], JSON.stringify(opts) + ': the same places, nothing skipped');
+    assert.deepEqual(t.map((x) => x.plays), base.map((x) => x.plays), JSON.stringify(opts) + ': the same videos played');
+    for (const x of t) assert.ok(x.to - x.from > 22 * S, JSON.stringify(opts) + ': never cut at 22 s');
+  }
+});
+
+test('a state told before the index of its video: the video is counted, and held, once its second is seen moving on', () => {
+  const LEN = [41, 33, 52];
+  const P = page().deck([playlist(), picture('promo')]);
+  P.onFrame((f) => player(P, f, LEN, { stateFirst: true }));
+  P.start().runTo(400 * S);
+  const lists = P.turns().filter((x) => x.what === 'iframe');
+  assert.deepEqual(lists.slice(0, 4).map((x) => x.plays[0]), [1, 2, 3, 1], 'video 1, then 2, then 3, then 1 again');
+  for (const x of lists.slice(0, 3)) {
+    assert.ok(x.to - x.from > 22 * S, 'never cut at 22 s');
+    assert.ok(near(x.to, x.ends[0], 50), 'ended at the end of its video');
+  }
+});
+
+test('two boards in one browser never put back an old copy of the place of the other', () => {
+  const store = new Map();
+  const LEN = [41, 33, 52];
+  const A = page({ store, gate: '4' }).deck([playlist(), picture('promo')]);
+  A.onFrame((f) => player(A, f, LEN));
+  const B = page({ store, gate: '5' }).deck([playlist(), picture('promo')]);
+  B.onFrame((f) => player(B, f, LEN));
+  A.start().runTo(30 * S);   // gate 4 begins video 1: its place moves to 2
+  B.start().runTo(30 * S);   // gate 5 begins video 1
+  A.runTo(110 * S);          // gate 4 begins video 2: it writes again
+  const book = JSON.parse(store.get('fids_ad_list_at'));
+  assert.equal(book['YQM-4|' + LIST].at, 2, 'gate 4 at video 3');
+  assert.equal(book['YQM-5|' + LIST] && book['YQM-5|' + LIST].at, 1, 'gate 5 kept: not overwritten by the old copy gate 4 read first');
+});
+
+test('a browser that keeps nothing: the place is kept in the page, and the list still goes on', () => {
+  const P = page({ storageOff: true }).deck([playlist(), picture('promo')]);
+  P.onFrame((f) => player(P, f, [41, 33, 52]));
+  P.start().runTo(400 * S);
+  const lists = P.turns().filter((x) => x.what === 'iframe');
+  assert.deepEqual(lists.slice(0, 4).map((x) => x.plays[0]), [1, 2, 3, 1]);
+  assert.equal(P.ctx._gadListMemOnly, true);
 });
 
 test('the standby lists still take the centre on their minute, video or not', () => {
@@ -666,6 +856,7 @@ test('the wiring in the page: the rebuild, the painter, the tick', () => {
   const a = CORE.indexOf('// v24240 — A PLAYLIST GOES ON FROM TURN TO TURN');
   const b = CORE.indexOf('\nfunction _gateAdPutVideoBack(', a);
   assert.ok(a > 0 && b > a);
-  const notes = CORE.slice(a, b).split('\n').filter((l) => /^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n');
+  const notes = [CORE.slice(a, b), topFn('_gateAdYouTubeMessage'), topFn('_gateAdWatchEnd')].join('\n')
+    .split('\n').filter((l) => /^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n');
   assert.doesNotMatch(notes, /'/);
 });

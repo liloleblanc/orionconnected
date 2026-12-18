@@ -70979,6 +70979,7 @@ function _gateAdWatchEnd(el) {
     // a new player: what the last one said no longer holds
     n._gadListAt = undefined; n._gadTime = undefined; n._gadTimeAt = 0;
     n._gadState = undefined; n._gadStateAt = 0; n._gadAligned = false; n._gadAskedAt = 0; n._gadAsks = 0;
+    n._gadDur0 = 0; n._gadLive = false;
     ask(); setTimeout(ask, 1500); setTimeout(ask, 4000);
     setTimeout(function () { _gateAdShowFrame(n); }, FIDS_AD_REVEAL_MS);
   });
@@ -71008,20 +71009,44 @@ function _gateAdYouTubeMessage(e) {
     if (f.closest && f.closest('[data-ad-fading]')) return;
     // its turn is over: the video the player goes on to is not seen, the place stays
     if (f._gadDone) return;
-    var now = Date.now(), info = d.info, state = null, failed = false;
+    var now = Date.now(), info = d.info, state = null, failed = false, idxNew = false;
     var wasOn = !!f._gadAligned, wasAt = f._gadListAt, wasT = f._gadTime;
     if (d.event === 'onStateChange' && typeof info === 'number') state = info;
     else if (d.event === 'onError') failed = true;
     else if ((d.event === 'infoDelivery' || d.event === 'initialDelivery') && info && typeof info === 'object') {
       if (Array.isArray(info.playlist)) f._gadListN = info.playlist.length;
-      if (typeof info.playlistIndex === 'number') {
-        // another video: the length heard was of the one before
-        if (info.playlistIndex !== f._gadListAt && !(info.duration > 0)) f._gadDur = 0;
-        f._gadListAt = info.playlistIndex;
-      }
       if (typeof info.playerState === 'number') state = info.playerState;
-      if (typeof info.duration === 'number' && info.duration > 0) f._gadDur = info.duration;
-      if (typeof info.currentTime === 'number') { f._gadTime = info.currentTime; f._gadTimeAt = now; }
+      if (typeof info.playlistIndex === 'number') {
+        // -1 is a single video, not a playlist: no place in a list to keep or to move to
+        var idx = info.playlistIndex >= 0 ? info.playlistIndex : undefined;
+        if (idx !== f._gadListAt) {
+          // another video: the length, the second and the state heard were of
+          // the one before. A player can tell the index of its next video
+          // while the last state it told is still playing (before the end of
+          // the one before): the new video begins on its own state 1, or when
+          // its second is seen moving on (below), never on that old state
+          idxNew = true;
+          if (!(info.duration > 0)) f._gadDur = 0;
+          if (typeof info.currentTime !== 'number') f._gadTime = undefined;
+          if (state === null) f._gadState = undefined;
+          f._gadDur0 = 0; f._gadLive = false;
+        }
+        f._gadListAt = idx;
+      }
+      // a live stream has no end to wait for. YouTube says so (videoData.isLive),
+      // and its length is the time since the stream began, growing as it runs
+      if (info.videoData && typeof info.videoData === 'object' && info.videoData.isLive === true) f._gadLive = true;
+      if (typeof info.duration === 'number' && info.duration > 0) {
+        if (!idxNew && f._gadDur0 > 0 && info.duration > f._gadDur0 + 1.5) f._gadLive = true;
+        if (!(f._gadDur0 > 0)) f._gadDur0 = info.duration;
+        f._gadDur = info.duration;
+      }
+      if (typeof info.currentTime === 'number') {
+        // its second moving on at the same video: it plays, when no state has
+        // been heard for this video (a player tells only what changed)
+        if (state === null && f._gadState === undefined && !idxNew && typeof f._gadTime === 'number' && info.currentTime > f._gadTime) state = 1;
+        f._gadTime = info.currentTime; f._gadTimeAt = now;
+      }
     }
     if (state !== null) { f._gadState = state; f._gadStateAt = now; }
     var n = f._gadListN || 0, at = f._gadListAt;
@@ -71032,17 +71057,21 @@ function _gateAdYouTubeMessage(e) {
       try { f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: func, args: args, id: 'gad', channel: 'widget' }), new URL(f.src).origin); } catch (x) {}
     };
     if (!wasOn) {
-      if (typeof at === 'number' && at !== want && (f._gadAsks || 0) < 4) {
-        // at another video than the one this turn starts at: asked to go there,
-        // again every 3 s while it has not (the second time as the destination
-        // player above did it, loadPlaylist with the index); nothing it says
-        // meanwhile ends a turn. After four asks it is taken where it is.
+      var _lid = f.getAttribute('data-gad-list');
+      if (_lid && typeof at === 'number' && at !== want && (f._gadAsks || 0) < 4) {
+        // a playlist at another video than the one this turn starts at: asked
+        // to go there, again every 3 s while it has not (the second time as
+        // the destination player above did it, loadPlaylist with the index,
+        // and a looping list told to loop again, as a new list may not);
+        // nothing it says meanwhile ends a turn. After four asks it is taken
+        // where it is. A single video is never asked: it has no list to move in.
         if (!(f._gadAskedAt && now - f._gadAskedAt < 3000)) {
           f._gadAskedAt = now;
           f._gadAsks = (f._gadAsks || 0) + 1;
-          var _lid = f.getAttribute('data-gad-list');
-          if (_lid && f._gadAsks % 2 === 0) tell('loadPlaylist', [{ list: _lid, listType: 'playlist', index: want }]);
-          else tell('playVideoAt', [want]);
+          if (f._gadAsks % 2 === 0) {
+            tell('loadPlaylist', [{ list: _lid, listType: 'playlist', index: want }]);
+            if (!f.getAttribute('data-gad-end')) tell('setLoop', [true]);
+          } else tell('playVideoAt', [want]);
         }
         return;
       }
@@ -71059,12 +71088,14 @@ function _gateAdYouTubeMessage(e) {
     }
     if (!f._gadAligned) return;
     var list = f.getAttribute('data-gad-list');
-    if (list && typeof at === 'number' && (f._gadState === 1 || failed) && typeof fidsAdListSeen === 'function') fidsAdListSeen(list, at, n);
-    if (failed) { _gateAdEnded(f); return; }
     var moved = wasOn && typeof wasAt === 'number' && typeof at === 'number' && at !== wasAt;
     var back = wasOn && !moved && typeof wasT === 'number' && typeof f._gadTime === 'number' && f._gadTime + 1.5 < wasT;
-    if (state !== 0 && !moved && !back) return;
-    if (f._gadHold) { _gateAdEnded(f); return; }
+    // held to the end of the play under way: that end takes the turn, before
+    // anything is counted, so the video the player goes on to (its index and
+    // its state may come in one message) stays the place of the next turn
+    if (f._gadHold && !failed && (state === 0 || moved || back)) { _gateAdEnded(f); return; }
+    if (list && typeof at === 'number' && (f._gadState === 1 || failed) && typeof fidsAdListSeen === 'function') fidsAdListSeen(list, at, n);
+    if (failed) { _gateAdEnded(f); return; }
     if (state !== 0) return;
     var once = f.getAttribute('data-gad-end');
     if (once === 'list' && !(f._gadListN > 0 && f._gadListAt >= f._gadListN - 1)) return;
@@ -71114,7 +71145,10 @@ function _gateAdOwnMs(slide) {
 //   - The most a video is held past its time: FIDS_AD_VIDEO_CAP_MS, 10 min
 //     (the longest time on screen the menu offers). Only a film reaches it;
 //     the playlist then starts its next turn further on. A live stream has
-//     no end to wait for: it is timed as before.
+//     no end to wait for (YouTube says isLive, or its length grows as it
+//     runs): it is timed as before.
+//   - A single YouTube video (not a playlist) is never asked to move: its
+//     player says it is at no place in a list (-1).
 //   - A player that never speaks (blocked messages) is timed as before: its
 //     time on screen, or 22 s. One that fails ends its turn at once.
 //   - A board rebuild keeps the frame playing (moveBefore, where the browser
@@ -71130,17 +71164,29 @@ var FIDS_AD_STALL_MS = 20000;
 var FIDS_AD_REVEAL_MS = 6000;
 var FIDS_AD_LIST_STORE = 'fids_ad_list_at';
 var _gadListBook = null;
+var _gadListMemOnly = false;
 
 /** The playlist id of a library item, as the embed takes it. */
 function _gateAdListId(item) {
   return String((item && item.ytId) || '').replace(/[^A-Za-z0-9_-]/g, '');
 }
-/** Where this screen is in its playlists, read once from this browser. */
+/**
+ * Where the screens of this browser are in their playlists, read from it each
+ * time: the boards of one browser (rotate.html keeps three) share the book and
+ * each writes only its own places, so none puts back an old copy of another.
+ * Kept in this page alone when the browser keeps nothing (storage off or full).
+ */
 function _gateAdListBookNow() {
-  if (_gadListBook) return _gadListBook;
-  var o = null;
-  try { o = JSON.parse(localStorage.getItem(FIDS_AD_LIST_STORE) || 'null'); } catch (e) { o = null; }
-  _gadListBook = (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
+  if (!_gadListMemOnly) {
+    var raw = null;
+    try { raw = localStorage.getItem(FIDS_AD_LIST_STORE); } catch (e) { _gadListMemOnly = true; }
+    if (!_gadListMemOnly) {
+      var o = null;
+      try { o = JSON.parse(raw || 'null'); } catch (e) { o = null; }
+      _gadListBook = (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
+    }
+  }
+  if (!_gadListBook) _gadListBook = {};
   return _gadListBook;
 }
 /** One place per airport, gate and playlist: two gates in one browser keep their own. */
@@ -71172,7 +71218,7 @@ function fidsAdListSeen(listId, index, n) {
     keys.sort(function (a, b) { return ((book[a] && book[a].t) || 0) - ((book[b] && book[b].t) || 0); });
     for (var i = 0; i < keys.length - 40; i++) delete book[keys[i]];
   }
-  try { localStorage.setItem(FIDS_AD_LIST_STORE, JSON.stringify(book)); } catch (e) {}
+  if (!_gadListMemOnly) { try { localStorage.setItem(FIDS_AD_LIST_STORE, JSON.stringify(book)); } catch (e) { _gadListMemOnly = true; } }
   return true;
 }
 /**
@@ -71211,7 +71257,8 @@ function _gateAdVideoUp() {
  * The time of the turn is up. A video in the middle of a play holds the turn
  * to the end of that play: how long to wait, or 0 to take the turn now (no
  * video up, it has ended, it never said it plays, it stopped moving, it has
- * no length (a live stream), or it has been held FIDS_AD_VIDEO_CAP_MS already). An uploaded video is told to
+ * no length or is a live stream (_gadLive), or it has been held
+ * FIDS_AD_VIDEO_CAP_MS already). An uploaded video is told to
  * stop looping, so its end comes; a YouTube player ends the turn at its next
  * end (_gateAdYouTubeMessage). The wait is the rest of the video as last
  * heard, and FIDS_AD_END_GRACE_MS more, so a lost end never holds the panel:
@@ -71233,7 +71280,8 @@ function _gateAdVideoHoldMs(now) {
     }
     var st = n._gadState;
     going = !!n._gadAligned && (st === 1 || (st === 3 && (now - (n._gadStateAt || now)) < FIDS_AD_STALL_MS));
-    if (n._gadDur > 0) {
+    // a live stream (_gadLive) has no end: timed as before
+    if (n._gadDur > 0 && !n._gadLive) {
       // its second not heard yet: the whole video is left
       var pos = (typeof n._gadTime === 'number') ? n._gadTime + (st === 1 ? Math.max(0, now - (n._gadTimeAt || now)) / 1000 : 0) : 0;
       left = (n._gadDur - pos) * 1000;
