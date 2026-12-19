@@ -70398,11 +70398,13 @@ function _buildGateAdSlideList() {
   // at the end of the deck without them), on a gate whose flight goes to a
   // city with a list of them. On since v24267: the one line PLACES_ON of
   // js/hotel-list-card.js is the switch (off, placesDue answers only to its
-  // review link, ?placelist=YQM&scene=placelist).
+  // review link, ?placelist=YQM&scene=placelist). On a rotating screen every
+  // second load has them before the hotel lists (placesFirst): it leaves the
+  // gate as the hotel lists end, so a slide after them is never reached there.
   try {
     if (typeof HotelListCard !== 'undefined' && typeof HotelListCard.placesDue === 'function' && HotelListCard.placesDue()) {
       var _plAt = deck.length;
-      for (var _plI = 0; _plI < deck.length; _plI++) if (deck[_plI] && deck[_plI].type === 'hotellist') _plAt = _plI + 1;
+      for (var _plI = 0; _plI < deck.length; _plI++) if (deck[_plI] && deck[_plI].type === 'hotellist') { _plAt = _plI + (HotelListCard.placesFirst() ? 0 : 1); break; }
       deck.splice(_plAt, 0, { type: 'placelist' });
     }
   } catch (e) {}

@@ -24,7 +24,7 @@ Never edit the copy by hand.
 
 ## Where they show, and the switch
 
-On since v24267: the gate of a flight that goes to Moncton, or stops there, shows them after the hotel list: things to see on one pass of the deck, places to eat on the next. A board that loads the gate page afresh each time it shows it (`rotate.html`, the stream tour) is on its first pass every time, so each load starts at a turn of its own (`PLACES_START`) and both groups come up there too.
+On since v24267: the gate of a flight that goes to Moncton, or stops there, shows them after the hotel list: things to see on one pass of the deck, places to eat on the next. A board that loads the gate page afresh each time it shows it (`rotate.html`, the stream tour) is on its first pass every time, so each load starts at a turn of its own (`PLACES_START`), and both groups come up there too. Such a board also leaves the gate at the first slide to end after its minute, most often the hotel list, so on every second load the places come before the hotel list (`placesFirst`). A wall gate always has them after it.
 
 They have no choice of their own on the settings page, as the hotel lists have none. The switch for every airport is one line in `fids-current/js/hotel-list-card.js`:
 

@@ -369,6 +369,13 @@
   // on pass 0 and would show things to see every time, so each load starts at a turn of its own.
   var PLACES_START = Math.floor(Math.random() * 1000);
   function placesPass() { return PLACES_START + passNow(); }
+  // On a rotating screen the gate leaves at the first slide to end after its minute, and that is
+  // most often the end of the hotel list: the slide after it is never reached. There (the gate is
+  // in a frame, the test the deck makes before it posts a boundary) every second start puts the
+  // places before the hotel list. A wall gate always has them after it.
+  function placesFirst() {
+    try { return root.self !== root.top && Math.floor(PLACES_START / 2) % 2 === 1; } catch (e) { return false; }
+  }
   function placesNow(c) { return placesShown(placesGet(c), { pass: placesPass(), tz: tzOf(c), all: !!placesReview() }); }
   function placesDue() {
     var c = placesCity();
@@ -1199,6 +1206,7 @@
     placesCity: placesCity,
     placeCards: placeCards,
     placesDue: placesDue,
+    placesFirst: placesFirst,
     placesDwellMs: placesDwellMs,
     buildPlaces: buildPlaces,
     renderPlaces: renderPlaces

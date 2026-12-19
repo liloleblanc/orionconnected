@@ -221,6 +221,14 @@ test('a screen that loads the gate afresh each visit gets both groups in turn, a
   assert.deepEqual([group(at(0, 0)), group(at(0.001, 0))], [see, eat]);
   // one load, pass after pass: never the same group twice running
   for (const r of [0, 0.001, 0.5, 0.999]) assert.notEqual(group(at(r, 0)), group(at(r, 1)), 'start ' + r);
+  // in the frame of a rotating screen, half the starts have the places before the hotel lists, and
+  // each group gets both; a wall gate, which is the top window, never does
+  const start = (n, frame) => {
+    const M = Object.create(Math); M.random = () => (n + 0.5) / 1000;
+    const r = board(Object.assign({ Math: M, _gateAccorPass: 0 }, frame)); return [r.placesFirst(), group(r.placesPass())];
+  };
+  assert.deepEqual([0, 1, 2, 3].map((n) => start(n, { self: {}, top: {} })), [[false, see], [false, eat], [true, see], [true, eat]]);
+  assert.deepEqual([0, 1, 2, 3].map((n) => start(n)[0]), [false, false, false, false]);
   // the length of the slot and the cards drawn use the same turn
   assert.match(SRC, /placesShown\(placesGet\(c\), \{ pass: placesPass\(\)/);
   assert.match(SRC, /buildPlaces\(placesGet\(c\), boardPair\(\), \{ pass: placesPass\(\)/);
@@ -286,12 +294,12 @@ test('the deck: a slot of its own right after the hotel lists, absent when not d
   const i = CORE.indexOf('function _buildGateAdSlideList(');
   let d = 0, end = -1;
   for (let k = CORE.indexOf('{', i); k < CORE.length; k++) { if (CORE[k] === '{') d++; else if (CORE[k] === '}' && !--d) { end = k + 1; break; } }
-  const deck = (places, hotels) => {
+  const deck = (places, hotels, first) => {
     const ctx = {
       window: { _gateCurrentAirline: 'AC', _gateCurrentFlight: null, _gateAccorPass: 0 },
       document: { documentElement: { classList: { contains: () => false } } }, location: { search: '' }, URLSearchParams,
       getGateAds: () => [{ headline: 'airline 1' }, { isAccorHotel: true, hotelId: 'A' }, { isAccorHotel: true, hotelId: 'B' }],
-      HotelListCard: { due: () => hotels, placesDue: () => places }
+      HotelListCard: { due: () => hotels, placesDue: () => places, placesFirst: () => !!first }
     };
     vm.createContext(ctx);
     vm.runInContext(CORE.slice(i, end) + '\nthis.deck = _buildGateAdSlideList();', ctx);
@@ -301,6 +309,10 @@ test('the deck: a slot of its own right after the hotel lists, absent when not d
   assert.ok(!none.includes('placelist'));
   assert.equal(both.indexOf('placelist'), both.indexOf('hotellist') + 1);
   assert.deepEqual(both.filter((t) => t !== 'placelist'), none);
+  // a rotating screen leaves as the hotel lists end: there, every second load has the places first
+  const first = deck(true, true, true);
+  assert.equal(first.indexOf('placelist'), first.indexOf('hotellist') - 1);
+  assert.deepEqual(first.filter((t) => t !== 'placelist'), none);
   const alone = deck(true, false);
   assert.equal(alone.filter((t) => t === 'placelist').length, 1, 'without the hotel lists, still there once');
   assert.match(CORE, /slide\.type === 'placelist'\) \{\n[^\n]*\n[^\n]*\n\s*if \(typeof HotelListCard !== 'undefined' && HotelListCard\.renderPlaces\(el\)\) return;/);
