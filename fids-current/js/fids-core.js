@@ -15761,6 +15761,8 @@ function _gateLaterPairHtml(key, frF, sub) {
 // sent people right for gate 1, which is on their left. Where the order of
 // the doors is known (left to right, as a passenger facing them sees it) the
 // arrow follows it; everywhere else it stays the plain arrow it always was.
+// It always points AT the new gate: to the right it stands before the gate,
+// to the left it stands after it (Gate 1 ←).
 var _GATE_DOOR_ORDER = { YQM: ['1', '2', '3', '4'] };
 function _gateMoveArrow(ap, from, to) {
   var row = _GATE_DOOR_ORDER[String(ap || '').toUpperCase()] || [];
@@ -15780,9 +15782,10 @@ function _gateLaterSlotHtml(x, m, frF) {
   if (x.to) {
     // (B) the feed moved it away: the new gate, never a time.
     var now = _gateLbl('nowGate', frF, function (w) { return '<span class="gl-now-w">' + fidsEscHtml(w) + '</span>'; }, '');
+    var left = _gateMoveArrow(m && m.ap, m && m.sub, x.to) === '←';
     return '<div class="gl-slot gl-moved" data-gl-to="' + fidsEscHtml(x.to) + '">'
-      + '<div class="gl-top"><span class="gl-arrow">' + _gateMoveArrow(m && m.ap, m && m.sub, x.to) + '</span><span class="gl-now">' + now + '</span>'
-      + '<span class="gl-pill">' + fidsEscHtml(x.to) + '</span></div>'
+      + '<div class="gl-top">' + (left ? '' : '<span class="gl-arrow">→</span>') + '<span class="gl-now">' + now + '</span>'
+      + '<span class="gl-pill">' + fidsEscHtml(x.to) + '</span>' + (left ? '<span class="gl-arrow gl-arrow-after">←</span>' : '') + '</div>'
       + sub + '</div>';
   }
   var dw = _gateLaterDayWords(f, m);
@@ -16068,6 +16071,7 @@ function _gateChangeNoticeHtml(m) {
   var dw = _gateLaterDayWords(f, m);
   var gateW = _gateLbl('gate', frF, function (w) { return '<span>' + fidsEscHtml(w) + '</span>'; }, '');
   var acc3 = _gateChangeAccent3(code, acc);
+  var toLeft = _gateMoveArrow(m.ap, m.sub, to) === '←';
   // THE CARD OF THE NOTICE. It is drawn on the card it always had (the card of the gate it covers,
   // or as the whole screen the card of its carrier), and changes only where its orb breaks the rule
   // there (window._gateNoticeLook: the orb holds its own look, or the notice takes a plate of its
@@ -16088,7 +16092,7 @@ function _gateChangeNoticeHtml(m) {
     +           '<span class="gl-gc-fl">' + fidsEscHtml(f.flight || '') + '</span>'
     +           '<span class="gl-gc-city">' + _gateLaterPlaceHtml(pl) + '</span>'
     +         '</div>'
-    +         '<div class="gl-gc-to"><span class="gl-gc-arrow">' + _gateMoveArrow(m.ap, m.sub, to) + '</span><span class="gl-gc-pill"><span class="gl-gc-plbl">' + gateW + '</span><span class="gl-gc-pnum">' + fidsEscHtml(to) + '</span></span></div>'
+    +         '<div class="gl-gc-to">' + (toLeft ? '' : '<span class="gl-gc-arrow">→</span>') + '<span class="gl-gc-pill"><span class="gl-gc-plbl">' + gateW + '</span><span class="gl-gc-pnum">' + fidsEscHtml(to) + '</span></span>' + (toLeft ? '<span class="gl-gc-arrow">←</span>' : '') + '</div>'
     +         '<div class="gl-gc-msg">' + _gateLbl('gateMovedProceed', frF, function (w) {
               return '<span class="gl-u gl-line">' + fidsEscHtml(String(w).split('{GATE}').join(to)) + '</span>';
             }, '') + '</div>'
