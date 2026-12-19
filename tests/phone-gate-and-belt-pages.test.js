@@ -78,8 +78,8 @@ function app(opts) {
     DETAIL_F: null, DETAIL_K: '', WX_ON: true, ACI: {}, AIRLINE: { AC: 'Air Canada', WS: 'WestJet', UA: 'United' }, TRK_DOOR: '', IC_CAL: '', IC_OFF: '', BoardStrings: BS,
     langRes: () => opts.lang || 'en', T: (k) => k, esc: (s) => String(s), svg: () => '', capFirst: (s) => s,
     dayLabel: (d) => 'DAY ' + d, apToday: () => '2026-12-18', statusOf: (f) => ({ c: f.state, t: f.state }), timeAt: () => '', clk: (s) => s,
-    skeletonHtml: () => 'WAIT', emptyHtml: (a, t) => t, feedDownText: () => 'FEED DOWN', feedDownName: () => '', timeHtml: (f) => f.schedTime, slotHtml: (f) => ' SLOT ' + f.gate,
-    tileHtml: () => '', wmHtml: () => '', airlineName: (f) => f.airline, placeHtml: (f) => f, cardPlace: (f) => f.cityIata, rowSubParts: (f) => f.flight, dispIata: (c) => c,
+    skeletonHtml: () => 'WAIT', emptyHtml: (a, t) => t, feedDownText: () => 'FEED DOWN', feedDownName: () => '', CITY: { YSJ: 'Saint John' },
+    tileHtml: () => '', wmHtml: () => '', airlineName: (f) => f.airline, placeHtml: (f) => f, cardPlace: (f) => f.cityIata, dispIata: (c) => c,
     heroColors: () => ({ bg: '#000', ink: '#fff' }), heroBrand: () => '', opLogoHtml: () => '', liveryImg: () => '', acPlane: () => ({ nm: 'PLANE' }), wxCodeOf: (f) => f.cityIata, wxTemp: () => '',
     wxKick: (c) => calls.push('wx ' + c.join()), acKick: (f) => calls.push('ac ' + f.flight), trkStop() {}, detailNow: () => null,
     openFlight: (f) => { const open = el('detail')._c.has('show'); ctx.DETAIL_F = f; ctx.DETAIL_K = ctx.flightKey(f); el('detail')._c.add('show'); calls.push('open ' + f.flight);
@@ -88,7 +88,7 @@ function app(opts) {
   };
   vm.createContext(ctx);
   vm.runInContext([line(/^const TRK_FRESH_MS=[^\n]*/m), line(/^const TRK_WINDOW_MS=[^\n]*/m), line(/^const TRK_TAXI_MS=[^\n]*/m), line(/^var BIDS_WINDOW_TRAIL_MS = [^\n]*/m),
-    fnOf('adbTs'), fnOf('b5LandedTs'), fnOf('inboundHasArrived'), fnOf('inboundOnStand'), fnOf('trkBoardRow'), fnOf('trkKm'), fnOf('followSteps'), fnOf('isDone'), fnOf('flightKey'), fnOf('trkFill'),
+    fnOf('adbTs'), fnOf('b5LandedTs'), fnOf('inboundHasArrived'), fnOf('inboundOnStand'), fnOf('trkBoardRow'), fnOf('trkKm'), fnOf('followSteps'), fnOf('isDone'), fnOf('movedTime'), fnOf('flightKey'), fnOf('trkFill'),
     PAGES, 'this.at=()=>PL&&{kind:PL.kind,key:PL.key,term:PL.term,q:PL.q,name:PL.name};this.rows=()=>PL_ROWS;this.NOTE=PL_NOTE;this.TWICE=PL_TWICE;'].join('\n'), ctx);
   ctx.body = () => els.plBody ? els.plBody.innerHTML : '';
   ctx.url = () => steps[cur].url; ctx.step = () => cur; ctx.up = (id) => !!(els[id] && els[id]._c.has('show'));
@@ -144,18 +144,19 @@ test('a gate reads the same however it is written: 53 B, 53-b; a dash is no gate
   assert.equal(names(app({ list }).plRows(list, P('gate', '53'))), 'AC2');
 });
 
+const SLOT5 = '<div class="slot"><div class="k">gate</div><div class="v">5</div></div>';
 test('a moved flight is on the page of its new gate, and the page it left says so to the reader who saw it there', () => {
   const f = dep('AC1', 30, '4'), other = dep('AC2', 90, '4');
   const A = app({ list: [f, other] });
   A.openPlace(P('gate', '4'));
-  assert.doesNotMatch(A.body(), /SLOT/);
+  assert.doesNotMatch(A.body(), /class="slot"/);
   f.gate = '5'; A.plDraw();
-  assert.ok(A.body().includes(BS.bs('gateChange', 'en')) && A.body().includes('SLOT 5'));
-  assert.ok(A.body().indexOf('SLOT 5') < A.body().indexOf('PLANE'), 'the move is said first');
+  assert.ok(A.body().includes(BS.bs('gateChange', 'en')) && A.body().includes(SLOT5));
+  assert.ok(A.body().indexOf(SLOT5) < A.body().indexOf('PLANE'), 'the move is said first');
   assert.equal(A.plModel(P('gate', '5'), [f, other], NOW).next.flight, 'AC1');
   // somebody who never saw it at gate 4 is told nothing about it
   const B = app({ list: [f, other] }); B.openPlace(P('gate', '4'));
-  assert.doesNotMatch(B.body(), /SLOT/);
+  assert.doesNotMatch(B.body(), /class="slot"/);
 });
 
 test('a belt: bags on it, landed, still to come, by the tracker\'s own steps', () => {
@@ -437,6 +438,24 @@ test('a card under the page of its gate is not drawn again by a refresh, so it a
 });
 
 // ── 5. THE WORDS ─────────────────────────────────────────────────────────
+// v24267 — the card of the list was drawn anew; the pages keep the rows they had
+test('the short rows are the page\'s own: nothing of the list\'s card draws or sizes them', () => {
+  const A = app({ list: [dep('AC1', 30, '4')] });
+  const row = A.plRow(dep('AC2', 90, '4', { state: 'delayed', schedTime: '18:50', estTime: '19:20', via: ['YSJ'] }), 1);
+  assert.match(row, /^<div class="plr" data-k="AC2\|[^"]+" role="button" tabindex="0" onclick="plOpen\(1\)" onkeydown="if\(event\.key==='Enter'\)plOpen\(1\)">/);
+  assert.match(row, /<div class="tcol"><div class="was">18:50<\/div><div class="hh moved">19:20<\/div><\/div>/, 'the new time big, the printed one struck');
+  assert.match(row, /<span class="sx"><b>YUL<\/b> · <span class="fno">AC2<\/span> · via Saint John<\/span><span class="st delayed">/);
+  assert.equal(A.plParts({ cityIata: '', flight: '4N527' }), '<span class="fno">4N527</span>', 'a part that is missing leaves no dot');
+  assert.equal(A.plTime({ schedTime: '08:00', estTime: '08:00', state: 'ontime' }), '<div class="tcol"><div class="hh">08:00</div></div>');
+  assert.match(A.plTime({ schedTime: '16:50', estTime: '17:05', state: 'arrived' }), /<div class="hh">17:05</, 'one that has gone is not amber');
+  // neither the markup nor the sheet of the pages leans on the card, and the lettering of
+  // the card (the file inside it gives its width) shows on the card alone
+  assert.doesNotMatch(PAGES.replace(/\/\/[^\n]*/g, ''), /fcard|timeHtml|slotHtml|pillHtml|rowHtml/);
+  assert.doesNotMatch(APP, /\.(?:pl-[a-z]+|plr)\b[^{}\n]*\.fcard|\.fcard\b[^{}\n]*\.(?:pl-rows|plr)\b/);
+  assert.match(APP, /\n  span\.wm img\{display:none;\}\n  \.fcard span\.wm\{width:auto;\}/);
+  assert.doesNotMatch(APP, /rowSubParts/);
+});
+
 test('every word of the two pages is in the store in the nine languages', () => {
   const used = new Set([...PAGES.matchAll(/(?:\bw|BoardStrings\.bs|trkFill)\(([^()]*)/g)].flatMap((m) => [...m[1].matchAll(/'([a-z]\w+)'/g)].map((x) => x[1])));
   for (const k of ['appAwaitNext', 'appNoGate', 'appNoBelt', 'beltIdle', 'nextDepGate', 'laterAtGate', 'laterLbl', 'nextArrival', 'appTrkBags', 'stLanded', 'gateChange', 'back']) assert.ok(used.has(k), k);

@@ -144,11 +144,11 @@ export const MEASURE = `(function(){
     if(q.some(function(x){return Math.abs(x.top-q[0].top)>4;}))say('the word of the sign over two lines',e,e.textContent);
     if(e.scrollWidth>e.clientWidth+1)say('the word of the sign out of its place',e,e.textContent);});
   page.querySelectorAll('button,[role="button"]').forEach(function(e){var b=e.getBoundingClientRect();if(b.width<44||b.height<44)say('a target of '+Math.round(b.width)+'x'+Math.round(b.height),e,e.textContent);});
-  page.querySelectorAll('.pl-mk,.fcard .al').forEach(function(e){var i=e.querySelector('img,svg');if(!i)return;var h=0,j=i.getBoundingClientRect().height;
+  page.querySelectorAll('.pl-mk,.plr .al').forEach(function(e){var i=e.querySelector('img,svg');if(!i)return;var h=0,j=i.getBoundingClientRect().height;
     e.querySelectorAll('span,div').forEach(function(s){if(!s.children.length&&s.textContent.trim())h=Math.max(h,parseFloat(getComputedStyle(s).fontSize));});
     if(j&&h&&j<h-0.5)say('a mark of '+Math.round(j)+' beside text of '+h,e,e.textContent);});
   // two things of one row over each other, and a symbol out of its size
-  page.querySelectorAll('.fcard,.pl-card,.pl-sign').forEach(function(c){
+  page.querySelectorAll('.plr,.pl-card,.pl-sign').forEach(function(c){
     var k=[].slice.call(c.querySelectorAll('.tcol,.al,.city,.sx,.st,.slot,.pl-mk,.pl-city,.pl-sub,.pl-when,.dt-hero,.pl-what,.pl-num')).map(function(e){return [e,e.getBoundingClientRect()];});
     for(var i=0;i<k.length;i++)for(var j=i+1;j<k.length;j++){var a=k[i][1],b=k[j][1];if(k[i][0].contains(k[j][0])||k[j][0].contains(k[i][0]))continue;
       if(/pl-city/.test(k[i][0].className+k[j][0].className))continue;   // (its box is padded over its neighbours; its text is read above)
