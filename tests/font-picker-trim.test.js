@@ -31,35 +31,36 @@ const MENU_HTML = rd('fids-current/menu.html');
 const FONT_CSS = rd('fids-current/css/font.css');
 const WORKER = rd('workers/fids-proxy.js');
 
+// v24260 — the picker is the one of the settings page (Look, Font); the old
+// menu has none any more
+const PAGE = rd('settings-site/public/settings.js');
 const picker = () => {
-  const a = MENU_HTML.indexOf('id="cuFontSelect"');
-  const b = MENU_HTML.indexOf('</select>', a);
-  return [...MENU_HTML.slice(a, b).matchAll(/<option value="([^"]*)">/g)].map((m) => m[1]);
+  const a = PAGE.indexOf('  var FONTS = [');
+  return [...PAGE.slice(a, PAGE.indexOf('\n  ];', a)).matchAll(/\{ value: '([^']+)'/g)].map((m) => m[1]);
 };
 const GONE = /^(?:tr-tahoma|ginto-nord(?:-[a-z]+)?|abc-(?:areal|ginto-rounded|gravity)[a-z0-9-]*|airport|airport-x)$/;
 
-test('the picker offers Default, Possibility, AC Nord, Bricolage and Cabinet Grotesk only', () => {
+test('the picker offers Possibility, AC Nord, Bricolage and Cabinet Grotesk only', () => {
   const keys = picker();
-  assert.equal(keys[0], '', 'Default comes first');
-  for (const k of keys.slice(1)) {
+  assert.ok(keys.length > 20, 'the list was read');
+  for (const k of keys) {
     assert.match(k, /^(?:possibility|ac-nord-[a-z-]+|bricolage(?:-[a-z]+)?|cabinet(?:-[a-z]+)?)$/, `${k} is not one of the kept families`);
   }
   for (const k of ['possibility', 'ac-nord-display', 'ac-nord-text-heavy', 'bricolage', 'bricolage-cond', 'cabinet-extrabold']) {
     assert.ok(keys.includes(k), `${k} must still be offered`);
   }
   // v24236 — only the approved fonts: the uploaded fonts and their group are gone
-  assert.doesNotMatch(MENU_HTML, /cuFontCustomGroup|label="Custom fonts"/, 'no group of uploaded fonts');
+  assert.doesNotMatch(MENU_HTML, /cuFontCustomGroup|label="Custom fonts"|cuFontSelect/, 'no group of uploaded fonts, and no second picker in the old menu');
 });
 
 // The airport-config pass (fids-core's second table) is what puts a saved
-// font on a board. AC Nord has never been in the first table, the one a
-// device's own Customize copy and ?font= read, and is deliberately not added
-// now: a screen still holding an old local copy would go back to AC Nord.
+// font on a board. AC Nord has never been in the first table, the one ?font=
+// reads.
 test('every key the picker offers draws on the boards', () => {
-  for (const k of picker().filter(Boolean)) {
+  for (const k of picker()) {
     const n = (CORE.match(new RegExp(`^\\s*'${k}':\\s*"`, 'gm')) || []).length;
     assert.equal(n, /^ac-nord/.test(k) ? 1 : 2, `${k} in the fids-core tables`);
-    assert.equal((MENU.match(new RegExp(`^\\s*'${k}':\\s*"`, 'gm')) || []).length, 1, `${k} in menu.js`);
+    assert.equal((MENU.match(new RegExp(`^\\s*'${k}':\\s*"`, 'gm')) || []).length, 0, `${k}: the old menu draws no font`);
   }
 });
 
@@ -71,7 +72,7 @@ test('the removed keys are gone from every table, the bulk tool and the worker',
   const m = WORKER.match(/const BULK_FONT_KEYS = new Set\(\[([\s\S]*?)\]\);/);
   assert.ok(m, 'BULK_FONT_KEYS parsed');
   const bulk = [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
-  assert.deepEqual(bulk.slice().sort(), picker().filter(Boolean).sort(), 'the worker accepts exactly the picker keys');
+  assert.deepEqual(bulk.slice().sort(), picker().sort(), 'the worker accepts exactly the picker keys');
   assert.doesNotMatch(MENU, /\['(?:ginto-nord|abc-areal|abc-ginto-rounded|abc-gravity)',/, 'the bulk tool groups no removed family');
 });
 

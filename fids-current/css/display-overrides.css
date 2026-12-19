@@ -2455,7 +2455,7 @@ html.fids-stream .ticker { flex: 0 0 auto !important; }
    streamed board — `--font-primary` and a `font-family: … !important` sweep
    under html.fids-stream — whatever font the airport was assigned. They were
    written when AC Nord was the face of every board. Since then the face is
-   chosen per airport in Customize (stored with the airport config, Bricolage
+   chosen per airport (stored with the airport config, Bricolage
    Grotesque when none is chosen), and the sweep kept overriding that choice
    on the streams only: Moncton's live board showed its assigned Cabinet
    Grotesk while the Moncton stream showed AC Nord, and every touring stream
@@ -21824,7 +21824,7 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
    side (76px of 976); sizes are container-query widths of the overlay so the
    lockup scales with the panel. The hero size and tracking are set by
    _wxFitIntroPaint, not here. No font-family is named: the title sets in
-   whatever face the board is set to — the Customize pick applies through a
+   whatever face the board is set to — the airport's font applies through a
    zero-specificity *:where() rule that any family pinned here would outrank,
    and a title in one face over a board in another is not "the default font".
    NOTHING animated carries !important.
@@ -23781,7 +23781,7 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
   pointer-events: none;
 }
 
-/* ══ v24035 — THE WEATHER ICONS' LOOK (Customize → Weather icons) ══════════════
+/* ══ v24035 — THE WEATHER ICONS' LOOK (settings page, Weather icons) ══════════════
    fids-v2.js wxIconHtml. (The departures and arrivals rows wear their own
    two sets since v24054: see that block.) On the gate
    screens the icon's own round background is the circle: white with
@@ -27186,7 +27186,7 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
    skyline (v23146, YQM) and the world-network picture (every themed board but
    YQM and MCO) are not deleted: they show only while html carries
    data-fids-floor-pref=classic, which fids-core.js sets from the airport
-   Customize choice Classic (the airport config, never a device copy) or from
+   choice Classic (the airport config, never a device copy) or from
    ?floor=classic for review. Everywhere else the board shows its plain ground
    wherever no planet is up: before the first one, on a screen under 800 px
    (a phone, a narrow window, a zoomed browser), when the pictures fail, after

@@ -96,7 +96,7 @@
        never set, the boards show their plain ground (the old backdrop only
        where the airport chose Classic, v24144).
      · ?floor=classic | ?floor=earth on one screen (review, emergencies), then
-       the airport's Customize choice (html[data-fids-floor-pref], set by
+       the airport's own choice (html[data-fids-floor-pref], set by
        fids-core.js from the field floor: '' or earth is Earth, classic is the
        earlier backdrop).
      · html[data-fids-floor=earth] is set only once a planet has painted (or

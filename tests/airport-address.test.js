@@ -7,11 +7,11 @@
 //   fids.orionconnected.com/fids?ap=YYG  ->  https://yyg.orionconnected.com/fids
 //
 // localStorage is per origin, so one airport opened on two addresses kept two
-// device copies of its settings. A device copy of the Customize field "Bottom
-// of the board" (Classic) outranked the airport and showed the old backdrop
-// on one address and not the other. Both halves are pinned here:
+// device copies of its settings. A device copy of the old Customize field
+// "Bottom of the board" (Classic) outranked the airport and showed the old
+// backdrop on one address and not the other. Both halves are pinned here:
 //   · airportAddress() in host-airport.js (pure), and its thin caller;
-//   · _fidsAirportFloorOf() in fids-core.js and the device copy retired.
+//   · _fidsAirportFloorOf() in fids-core.js, and no device copy read.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -24,6 +24,9 @@ const ROOT = path.resolve(__dirname, '..');
 const rd = (p) => fs.readFileSync(path.join(ROOT, 'fids-current', p), 'utf8');
 const CORE = rd('js/fids-core.js');
 const MENU = rd('js/menu.js');
+// HTML comments are stripped until none is left: a marker split around a
+// comment cannot survive one pass
+const noHtmlComments = (s) => { let prev; do { prev = s; s = s.replace(/<!--[\s\S]*?-->/g, ''); } while (s !== prev); return s; };
 
 // The address half (v24144, made strict in v24145: every board on its airport
 // address, .app the app only, the phone asked at every arrival, one link
@@ -57,30 +60,19 @@ test('the old backdrop is the airport choice only: classic in the cloud config, 
   assert.doesNotMatch(CORE, /_pref\('floor'\)/);
 });
 
-test('a device copy of the floor is retired where it is read, and Customize no longer keeps one', () => {
-  assert.match(CORE, /if \(_userCfg && _userCfg\.floor !== undefined\) \{\s*delete _userCfg\.floor;/);
-  assert.match(CORE, /if \(_flObj && _flObj\.floor !== undefined\) \{\s*delete _flObj\.floor;\s*localStorage\.setItem\(_flKey, JSON\.stringify\(_flObj\)\);/);
-  // _cuSave writes the device copy without the floor; the cloud push still gets it
-  const at = MENU.indexOf('function _cuSave(prefs) {');
-  const end = MENU.indexOf('\n}\n', at) + 2;
-  const store = {};
-  const box = { localStorage: { setItem: (k, v) => { store[k] = v; } }, _cuStorageKey: () => 'fids_customize_YYG', Date };
-  vm.runInNewContext(MENU.slice(at, end) + '\nthis.save = _cuSave;', box);
-  const prefs = { theme: 'navy', floor: 'classic', wxIcons: '' };
-  box.save(prefs);
-  const kept = JSON.parse(store.fids_customize_YYG);
-  assert.equal(kept.floor, undefined, 'not in the device copy');
-  assert.equal(kept.theme, 'navy');
-  assert.equal(prefs.floor, 'classic', 'still there for the cloud push');
-  assert.match(MENU, /if \(prefs\.floor !== undefined\) body\.floor = prefs\.floor;/);
-});
-
-test('signed out, the floor control is shown disabled with the reason, since only a signed-in save reaches the airport', () => {
-  // v24145 — review note on #1141: Classic picked while signed out did nothing visible
-  const at = MENU.indexOf('function _cuPaintForm(prefs) {');
-  const fn = MENU.slice(at, MENU.indexOf('\n}\n', at));
-  assert.match(fn, /var _flSigned = !!_acGetToken\(\);\s*fl\.disabled = !_flSigned;/);
-  assert.match(fn, /_flNote\.textContent = _flSigned \? '' : 'Set for the whole airport\. Sign in \(Login\) to change it\.';/);
-  const MENU_HTML = rd('menu.html');
-  assert.ok(MENU_HTML.indexOf('id="cuFloorNote"') > MENU_HTML.indexOf('id="cuFloor"'), 'the note sits under the control');
+test('a device copy of the floor is read by nothing, and Customize has no floor control: the settings page does', () => {
+  // v24260 — the copy of one browser (fidsDeviceLook) hands over no floor any
+  // more, signed in or not, so nothing has to take it out of the store
+  const box = {
+    document: { body: { dataset: { page: '' } } }, JSON,
+    localStorage: { getItem: () => JSON.stringify({ savedAt: 5, floor: 'classic', logoPosition: 'right' }) },
+    fidsSignedIn: () => true
+  };
+  vm.runInNewContext(liftCore('function fidsDeviceLook(iata)') + '\nthis.f = fidsDeviceLook;', box);
+  assert.deepEqual(JSON.parse(JSON.stringify(box.f('YYG'))), { savedAt: 5, logoPosition: 'right' });
+  const MENU_HTML = noHtmlComments(rd('menu.html'));
+  assert.doesNotMatch(MENU_HTML, /cuFloor/, 'no control in the old menu');
+  assert.doesNotMatch(MENU, /cuFloor|\bfloor\b\s*[:=]/, 'and nothing of it in menu.js');
+  const PAGE = fs.readFileSync(path.join(ROOT, 'settings-site', 'public', 'settings.js'), 'utf8');
+  assert.match(PAGE, /simpleCard\(\{ key: 'floor', title: 'Bottom of the board', boards: 'departures and arrivals', field: 'floor', options: FLOORS/);
 });

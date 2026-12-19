@@ -238,7 +238,7 @@ function getAirportConfig(code) {
 
 // v24144 — THE BOTTOM OF THE BOARD, AS THE AIRPORT CHOSE IT.
 // 'classic' only when the airport config itself (the cloud copy, saved from
-// Customize by a signed-in operator) says classic; anything else is ''
+// the settings page) says classic; anything else is ''
 // (Earth, now). Neither the device Customize copy nor a per-browser
 // fids_airport_override_ is read: both live on one origin of one browser,
 // and the old backdrop is shown only when the airport asked for it.
@@ -446,8 +446,8 @@ window.FIDS_AIRPORT = {
 // v23751 — AND ONLY AN ACTUALLY-DEAD TOKEN MAY END THE SESSION.
 //
 // Reported: uploading works, then assigning that media to an airline throws
-// the operator out. saveMediaAssignments already called this rescue, and this
-// rescue ended the session on ANY 401 — so a 401 raised for reasons that have
+// the operator out. The save of the airline lists already called this rescue,
+// and it ended the session on ANY 401 — so a 401 raised for reasons that have
 // nothing to do with the token logs you out mid-edit and loses the assignment.
 //
 // _acFetch (menu.js:1207) learned this in v23170 and decides it from the token
@@ -515,7 +515,7 @@ function _fidsTokenExpired(tok) {
 // and sessionStorage is per-TAB. Open the board in a second tab and the console
 // says you are signed in, Customize still syncs to the cloud (it goes through
 // _acGetToken), and every upload throws 'Not authenticated' — while _isAdmin,
-// reading the same per-tab key, can hide the Media tab outright.
+// reading the same per-tab key, can hide Stock pictures outright.
 //
 // Durable first, per-tab mirror second, same order as _acGetToken.
 function _fidsAuthToken() {
@@ -828,13 +828,26 @@ function fidsDeviceValue(key) {
 // The Customize copy of this browser (fids_customize_IATA) layers over the
 // airport config only while someone is signed in. On a signed-out screen the
 // airport look, the cloud copy, is the look.
+// v24260 — AND ONLY FOR WHAT THE MENU CAN STILL SET ON ONE SCREEN: the logo
+// position and, on a baggage screen, its row size. The theme, the colours,
+// the font, the weather icons, the bottom of the board, the row size of the
+// departures and arrivals, the flight numbers and the airline and weather
+// columns are set on the settings page for the whole airport. A copy saved
+// before may still hold some of them, with nothing left here to change it
+// back, so they are not read any more: the airport wins. They stay stored
+// (Customize offers the colours to the airport, _cuKeptSets in menu.js).
 function fidsDeviceLook(iata) {
   var k = String(iata || '').toUpperCase();
   if (!k || !fidsSignedIn()) return null;
   try {
     var raw = localStorage.getItem('fids_customize_' + k);
     var p = raw ? JSON.parse(raw) : null;
-    return (p && typeof p === 'object') ? p : null;
+    if (!p || typeof p !== 'object') return null;
+    var bags = !!(document.body && document.body.dataset && document.body.dataset.page === 'bids');
+    var out = {};
+    (bags ? ['savedAt', 'logoPosition', 'logoSize'] : ['savedAt', 'logoPosition'])
+      .forEach(function (f) { if (p[f] !== undefined) out[f] = p[f]; });
+    return out;
   } catch (e) { return null; }
 }
 // v24234 — THE DAY AND NIGHT SCHEDULE IS THE AIRPORT RECORD (dayNight),
@@ -920,13 +933,10 @@ window.FIDS_MEDIA = {
   getLibrary: getMediaLibrary,
   loadAssignments: loadMediaAssignments,
   getAssignments: getMediaAssignments,
-  addYouTube: addYouTubeLibraryItem,
   uploadFile: uploadLibraryFile,
   vecteezySearch: vecteezySearchStock,
   vecteezyImport: vecteezyImportLibraryItem,
   updateItem: updateLibraryItem,
-  deleteItem: deleteLibraryItem,
-  saveAssignments: saveMediaAssignments,
   // Resolved view: returns library items currently assigned to an airline
   getAssignedVideosForAirline: getAssignedVideosForAirline,
   getAssignedImagesForAirline: getAssignedImagesForAirline,
@@ -1331,28 +1341,6 @@ try {
   }
 } catch (e) {}
 
-// Admin: add a YouTube ref to the library. Returns the new item.
-async function addYouTubeLibraryItem(ytType, ytId, label) {
-  var token = _fidsAuthToken();
-  if (!token) throw new Error('Not authenticated');
-  var res = await fetch(FIDS_API_BASE + '/api/media-library/youtube', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-    body: JSON.stringify({ ytType: ytType, ytId: ytId, label: label || '' })
-  });
-  if (!res.ok) {
-    // v23751 — an expired token is much the commonest cause of a 401 here,
-    // and a bare HTTP 401 leaves no way back. Prompt for a sign-in instead.
-    if (_fidsSaveAuthRescue(res)) throw new Error('Your login expired — sign in, then try again');
-    var err = ''; try { err = (await res.json()).error || ''; } catch (e) {}
-    throw new Error('Add failed: HTTP ' + res.status + (err ? ' — ' + err : ''));
-  }
-  var json = await res.json();
-  _mediaLibCache = json.library;
-  _mediaPending = null;
-  return json.item;
-}
-
 // Admin: upload a binary file (video/image). file is a File or Blob.
 async function uploadLibraryFile(file, label, category) {
   var token = _fidsAuthToken();
@@ -1440,8 +1428,9 @@ async function vecteezyImportLibraryItem(resourceId, label, category, contentTyp
   return json.item;
 }
 
-// Admin: update a library item's playback settings (loop, duration) or label.
-// patch body: { label?, playback?: { loop, duration } }
+// Admin: change a library item. The old menu sends a new kind (Stock pictures,
+// Sort the library): patch body { category }. Its name, its time on screen and
+// its loop are changed on the settings page.
 async function updateLibraryItem(itemId, patch) {
   var token = _fidsAuthToken();
   if (!token) throw new Error('Not authenticated');
@@ -1461,47 +1450,6 @@ async function updateLibraryItem(itemId, patch) {
   _mediaLibCache = json.library;
   _mediaPending = null;
   return json.item;
-}
-
-// Admin: delete a library item by id.
-async function deleteLibraryItem(itemId) {
-  var token = _fidsAuthToken();
-  if (!token) throw new Error('Not authenticated');
-  var res = await fetch(FIDS_API_BASE + '/api/media-library/' + encodeURIComponent(itemId), {
-    method: 'DELETE',
-    headers: { 'Authorization': 'Bearer ' + token }
-  });
-  if (!res.ok) {
-    // v23751 — an expired token is much the commonest cause of a 401 here,
-    // and a bare HTTP 401 leaves no way back. Prompt for a sign-in instead.
-    if (_fidsSaveAuthRescue(res)) throw new Error('Your login expired — sign in, then try again');
-    var err = ''; try { err = (await res.json()).error || ''; } catch (e) {}
-    throw new Error('Delete failed: HTTP ' + res.status + (err ? ' — ' + err : ''));
-  }
-  var json = await res.json();
-  _mediaLibCache = json.library;
-  _mediaPending = null;
-  return json;
-}
-
-// Admin: save the airline → item id assignments map.
-async function saveMediaAssignments(cfg) {
-  var token = _fidsAuthToken();
-  if (!token) throw new Error('Not authenticated');
-  var res = await fetch(FIDS_API_BASE + '/api/media-assignments', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-    body: JSON.stringify(cfg)
-  });
-  if (!res.ok) {
-    if (_fidsSaveAuthRescue(res)) throw new Error('Your login expired — sign in, then save again');
-    var err = ''; try { err = (await res.json()).error || ''; } catch (e) {}
-    throw new Error('Save failed: HTTP ' + res.status + (err ? ' — ' + err : ''));
-  }
-  var json = await res.json();
-  _mediaAssignCache = json.config;
-  _mediaPending = null;
-  return json;
 }
 
 // ── Resolved-view helpers ──
@@ -2368,8 +2316,8 @@ function returnToLobby() {
 // press after load did nothing.
 // v24232 — ESC CLOSES WHAT IS OPEN AND NEVER TAKES STAFF OFF THE BOARD.
 // Esc knew only the menus of the bar, so staff pressing it in the sign-in
-// box, the library picker, the media pick or edit window, the framing window
-// or the background addresses window were sent to the picker, mid-edit. One
+// box, the library picker, the framing window or the background addresses
+// window were sent to the picker, mid-edit. One
 // press now closes the topmost thing open, and only that: the windows first,
 // top first (the list below), then the menus of the bar, which stay
 // one layer closed together as v24200 made them. Only with nothing open at
@@ -2422,14 +2370,6 @@ function _fidsEscape(e) {
       if (!w.length) return false;
       try { if (typeof closeCustomBgManager === 'function') closeCustomBgManager(); } catch (x) {}
       w.forEach(drop);
-      return true;
-    },
-    // the media pick or edit window (menu.js): as Cancel, which puts back Add Selected
-    function () {
-      const m = byId('mlPickerModal');
-      if (!shown(m)) return false;
-      try { if (typeof mediaPickerClose === 'function') mediaPickerClose(); } catch (x) {}
-      m.style.display = 'none';
       return true;
     },
     // the sign-in box, also when it came up because a sign-in ran out
@@ -2667,14 +2607,10 @@ function changeFont(f) {
   // Without the :not() guards this universal !important nuked those fonts
   //
   s.textContent = `*:where(:not(.axr):not(.axr *):not(.ac-ico)), *:where(:not(.axr):not(.axr *):not(.ac-ico))::before, *:where(:not(.axr):not(.axr *):not(.ac-ico))::after { font-family: ${fam} !important; }`;
-  // Persist the choice — page load used to hard-reset to one font, wiping
-  // whatever the user picked; a newly added font vanished on the next load.
-  try { localStorage.setItem('fids_font_choice', f); } catch (e) {}
-  try { var _fs = document.getElementById('fontSel'); if (_fs && _fs.value !== f) _fs.value = f; } catch (e) {}
 }
 
-// Font stacks shared by the control-bar dropdown AND the FIDS Console
-// Customize panel (same keys the Customize <select> saves).
+// Font stacks by key: the keys of the approved fonts (the settings page, Look,
+// Font), and the system face for a ?font= preview.
 var FIDS_FONT_STACKS = {
   // v23880 — Cabinet Grotesk (Indian Type Foundry, Fontshare). The variable
   // face carries 100-900 in one file; the named weights below pin a single
@@ -2726,75 +2662,35 @@ var FIDS_APPROVED_FONT_STACKS = {
   'ac-nord-text-bold':       "'AC Nord Text Bold', 'AC Nord Text', sans-serif",
   'ac-nord-text-heavy':      "'AC Nord Text Heavy', 'AC Nord Text', sans-serif"
 };
-// Re-apply the saved font on page load. Priority:
-//   1. FIDS Console → Customize panel pick (per-airport pref) — the UI users
-//      actually use. The GATE screen never applied this on load (only the
-//      board render did), so the font vanished on refresh until the panel
-//      was reopened. Apply it here for every screen type.
-//   2. Control-bar FONT dropdown pick (fids_font_choice).
-//   3. defaultFont (page default), then Bricolage Grotesque.
-// ── THE OLD DEFAULT WAS SAVED AS IF IT HAD BEEN CHOSEN ─────────────────────
-// v23872. changeFont() persists EVERY call, including the one that applies
-// the page default when nobody has picked anything. So every board that has
-// ever loaded carries fids_font_choice='Possibility' — written by the old
-// default, not by a person — and a saved pick outranks the page default.
-//
-// The consequence is that changing the default changed nothing: a new board
-// would take Bricolage and every existing one would keep Possibility forever,
-// which is the opposite of a default.
-//
-// One shot, then never again: a stored value equal to the OLD default is
-// cleared once, so those boards fall through to the current default. The flag
-// is set whether or not anything was cleared, so a deliberate pick of
-// Possibility made after this runs is kept — this can only ever discard the
-// value the code wrote for itself, and only on the first load that sees it.
-try {
-  if (!localStorage.getItem('fids_font_default_migrated')) {
-    if (localStorage.getItem('fids_font_choice') === 'Possibility') {
-      localStorage.removeItem('fids_font_choice');
-    }
-    localStorage.setItem('fids_font_default_migrated', '1');
-  }
-} catch (eFD) {}
+// The font at page load, before the airport record is read: a ?font= preview,
+// else the default of the page, else Bricolage Grotesque. The font of the
+// airport lands with its record (applyAirportConfigToBoard).
+// v24260 — no font of one browser. A pick of Customize (fids_customize_IATA)
+// and one of the old font list (fids_font_choice, which changeFont also wrote
+// for the default itself) outranked the default on that screen for good, and
+// nothing is left in the menu to change them back. Both stay stored, unread.
 function restoreFontChoice(defaultFont) {
   try {
-    var _iata = String((window._gateIata || (document.getElementById('apSel') || {}).value || '')).toUpperCase();
-    // v23774 — ?font=<stack key> previews a font on any screen without
-    // touching the saved picks: it outranks the Customize pick for this
-    // load only and is never written anywhere. The link is the review.
+    // v23774 — ?font=<stack key> previews a font on any screen for this load
+    // only and is never written anywhere. The link is the review.
     var _urlFont = '';
     try { _urlFont = String(new URLSearchParams(location.search).get('font') || '').toLowerCase(); } catch (eU) {}
-    if (_urlFont && !FIDS_FONT_STACKS[_urlFont]) _urlFont = '';
-    if (_iata || _urlFont) {
-      // v24200 — the device copy only while signed in (fidsDeviceLook)
-      var _cfg = _iata ? fidsDeviceLook(_iata) : null;
-      var _stack = null;
-      if (_urlFont) {
-        _stack = FIDS_FONT_STACKS[_urlFont];
-      } else if (_cfg && typeof _cfg.font === 'string' && Object.prototype.hasOwnProperty.call(FIDS_APPROVED_FONT_STACKS, _cfg.font) && FIDS_FONT_STACKS[_cfg.font]) {
-        // v24236 — an approved font of the table only. An uploaded font
-        // (custom:Name) is no longer drawn: the uploads are gone from the
-        // menu. Nor is the system face, which only a ?font= preview draws.
-        _stack = FIDS_FONT_STACKS[_cfg.font];
-      }
-      if (_stack) {
-        // v23386 made this non-important so it would yield to a stream-only
-        // AC Nord rule in display-overrides.css. v23950 removed that rule, so
-        // the stream now shows this same configured font; non-important still
-        // beats the :root default, which is all it has to do.
-        _stack = BoardStrings.withScripts(_stack);
-        document.body.style.setProperty('--font-primary', _stack);
-        var s = document.getElementById('fids-font-override');
-        if (!s) { s = document.createElement('style'); s.id = 'fids-font-override'; document.head.appendChild(s); }
-        // .axr exempt — Accor brand ads keep brand typography (see changeFont).
-        s.textContent = '*:where(:not(.axr):not(.axr *):not(.ac-ico)), *:where(:not(.axr):not(.axr *):not(.ac-ico))::before, *:where(:not(.axr):not(.axr *):not(.ac-ico))::after { font-family: ' + _stack + " !important; }";
-        return;
-      }
+    if (_urlFont && FIDS_FONT_STACKS[_urlFont]) {
+      var _stack = FIDS_FONT_STACKS[_urlFont];
+      // v23386 made this non-important so it would yield to a stream-only
+      // AC Nord rule in display-overrides.css. v23950 removed that rule, so
+      // the stream now shows this same font; non-important still beats the
+      // :root default, which is all it has to do.
+      _stack = BoardStrings.withScripts(_stack);
+      document.body.style.setProperty('--font-primary', _stack);
+      var s = document.getElementById('fids-font-override');
+      if (!s) { s = document.createElement('style'); s.id = 'fids-font-override'; document.head.appendChild(s); }
+      // .axr exempt — Accor brand ads keep brand typography (see changeFont).
+      s.textContent = '*:where(:not(.axr):not(.axr *):not(.ac-ico)), *:where(:not(.axr):not(.axr *):not(.ac-ico))::before, *:where(:not(.axr):not(.axr *):not(.ac-ico))::after { font-family: ' + _stack + " !important; }";
+      return;
     }
   } catch (e) {}
-  var f = '';
-  try { f = localStorage.getItem('fids_font_choice') || ''; } catch (e) {}
-  changeFont(f || defaultFont || 'Bricolage Grotesque');  // the board default // i18n-ok: code
+  changeFont(defaultFont);   // with none named, changeFont draws the board default
 }
 
 // Start / stop the airline background rotation timer. Runs only when
@@ -6336,15 +6232,11 @@ try {
   }
 } catch (e) {}
 
-// v24199 — THE ROW SIZE A BOARD OF THIS AIRPORT SHOWS. Customize, Row size
-// saves logoSize on the device and, for a signed-in admin, in the airport
-// config, the same as the theme and the font. The airport copy was saved but
-// never read, and the newer-wins block of applyAirportConfigToBoard deletes the
-// device copy as soon as the airport config is newer, so a pick reached no other
-// screen and went back to small on its own screen after the next save of
-// anything. It is layered now like every other look: the size picked on this
-// device, else the size of the airport, else the start size above. The menu
-// lights its pills from the same function.
+// v24199 — THE ROW SIZE A BOARD OF THIS AIRPORT SHOWS: the size of the airport
+// (logoSize, settings page, Look, Row size), else the start size above. v24260 —
+// the size one device picked comes first on a baggage screen only: the old menu
+// sets no other any more, and fidsDeviceLook hands over no other. The menu
+// lights its buttons from the same function.
 function _fidsRowSize(iata, userCfg, adminCfg) {
   var ok = function (v) { return v === 'small' || v === 'medium' || v === 'large'; };
   if (userCfg && ok(userCfg.logoSize)) return userCfg.logoSize;
@@ -52375,7 +52267,8 @@ function _apHeaderNameSet(el, iata, adminCfg) {
 // Layering:
 //   1. Built-in V2_AIRPORT_THEME (factory defaults)
 //   2. Admin KV config (airport-wide, overrides #1)         — loaded by Phase 2 resolver
-//   3. Local Customize prefs (per-device, overrides #2)     — from window.FIDS_CUSTOMIZE
+//   3. What this screen has of its own while someone is signed in (v24260: the
+//      logo position, and the row size of a baggage screen) — fidsDeviceLook
 function applyAirportConfigToBoard(iata) {
   if (!iata) return;
   const apData = AP[iata] || { name: iata };
@@ -52387,8 +52280,7 @@ function applyAirportConfigToBoard(iata) {
   } catch (e) {}
   // v218.39 FIX: fids-core.js loads before menu.js, so window.FIDS_CUSTOMIZE
   // may not exist during the first board paint. Read localStorage directly as
-  // a fallback so BIDS/FIDS custom colors and toggles apply on initial load,
-  // not only after opening the Customize tab.
+  // a fallback.
   // v24200 — and the same rule as the menu: the device copy layers over the
   // airport config only while someone is signed in (fidsDeviceLook). On a
   // signed-out screen the airport look is the look.
@@ -52396,82 +52288,39 @@ function applyAirportConfigToBoard(iata) {
     try { _userCfg = fidsDeviceLook(iata); } catch (e) {}
   }
   // v23214 — THE CLOUD IS THE GLOBAL TRUTH (settings were not saving
-  // globally; they must save on Cloudflare and the colours must work
-  // properly). The Customize panel and preset grid now WRITE THROUGH to
-  // the airport config; here the other half: when the cloud carries a
-  // NEWER save than this device's local prefs, the cloud's appearance
-  // fields win — otherwise every device that ever customized kept
-  // shadowing the airport-wide choice with its stale local copy forever.
-  // The superseded local fields are cleared and the local stamp aligned,
-  // so the panel paints what the screen actually shows; device-only
-  // extras the cloud does not carry (dayNight scheduling) stay local.
+  // globally; they must save on Cloudflare). When the cloud carries a NEWER
+  // save than the copy of this browser, what the copy has of its own gives
+  // way: otherwise every device that ever customized kept shadowing the
+  // airport-wide choice with its stale local copy forever. It is taken out of
+  // the stored copy and the local stamp aligned, so the panel paints what the
+  // screen actually shows. v24260 — the copy has only the logo position and
+  // the row size of a baggage screen left to give up (fidsDeviceLook); the
+  // rest of what it may hold is read by no board and is left where it is.
+  // Both are looked up in the stored copy, on every kind of screen: only a
+  // baggage screen is handed the row size, so a departures board moved the
+  // stamp up and left an old row size behind, which then passed for a newer
+  // one on the baggage screen of the same browser.
   try {
     if (_adminCfg && _adminCfg.updatedAt && _userCfg
         && (+_userCfg.savedAt || 0) < +_adminCfg.updatedAt) {
-      var _cloudOwned = ['theme', 'themePresetId', 'customColors', 'font',
-        'logoPosition', 'logoSize', 'hideAirlinePrefix', 'hideWeather',
-        'airlineStyle', 'displayMode', 'wxIcons'];
-      _cloudOwned.push('floor');   // the bottom of the departures and arrivals (Earth, now | Classic)
-      var _shed = false;
-      for (var _coI = 0; _coI < _cloudOwned.length; _coI++) {
-        if (_userCfg[_cloudOwned[_coI]] !== undefined) { delete _userCfg[_cloudOwned[_coI]]; _shed = true; }
-      }
-      if (_shed) {
-        _userCfg.savedAt = +_adminCfg.updatedAt;
+      var _cuKey = 'fids_customize_' + String(iata || '').toUpperCase();
+      var _cuRaw = {};
+      try { _cuRaw = JSON.parse(localStorage.getItem(_cuKey) || '{}') || {}; } catch (e0) {}
+      var _own = ['logoPosition', 'logoSize'].filter(function (f) { return _cuRaw[f] !== undefined || _userCfg[f] !== undefined; });
+      if (_own.length) {
+        _own.forEach(function (f) { delete _userCfg[f]; delete _cuRaw[f]; });
         try {
-          localStorage.setItem('fids_customize_' + String(iata || '').toUpperCase(), JSON.stringify(_userCfg));
+          _cuRaw.savedAt = +_adminCfg.updatedAt;
+          localStorage.setItem(_cuKey, JSON.stringify(_cuRaw));
           console.log('[FIDS Theme] Newer cloud config adopted for ' + iata + ' (cloud updatedAt ' + _adminCfg.updatedAt + ')');
         } catch (e1) {}
       }
     }
   } catch (e) {}
-  // If the Customize dropdown saved a preset id but not a full color object,
-  // hydrate customColors from the saved preset library. Supports both the new
-  // fids_presets format ({colors:{...}}) and the older fids_user_presets format
-  // ({accent,hdr,bg,rowOdd,rowEven,text,...}).
-  if (_userCfg && _userCfg.theme === 'custom' && !_userCfg.customColors && _userCfg.themePresetId) {
-    try {
-      function _findPresetFrom(key) {
-        var list = JSON.parse(localStorage.getItem(key) || '[]');
-        for (var _pi = 0; _pi < list.length; _pi++) {
-          if (list[_pi] && list[_pi].id === _userCfg.themePresetId) return list[_pi];
-        }
-        return null;
-      }
-      var _preset = _findPresetFrom('fids_presets') || _findPresetFrom('fids_user_presets');
-      if (_preset) {
-        var _pc = _preset.colors || _preset;
-        _userCfg.customColors = {
-          accent:  _pc.accent  || '#eab308',
-          hdr:     _pc.hdr     || '#27272a',
-          hdrText: _pc.hdrText || '#ffffff',
-          bg:      _pc.bg      || '#0c0c0e',
-          rowOdd:  _pc.rowOdd  || _pc.bg || '#0c0c0e',
-          rowEven: _pc.rowEven || _pc.bg || '#111827',
-          text:    _pc.text    || '#ffffff'
-        };
-      }
-    } catch (e) {}
-  }
-  // v24144 — the bottom of the board is an airport choice, never a device
-  // one (see _fidsAirportFloor). A device copy of the field is retired here,
-  // in memory and in this origin localStorage, so the Customize panel paints
-  // what the airport chose and no later save writes it back.
-  try {
-    if (_userCfg && _userCfg.floor !== undefined) {
-      delete _userCfg.floor;
-      var _flKey = 'fids_customize_' + String(iata || '').toUpperCase();
-      var _flRaw = localStorage.getItem(_flKey);
-      var _flObj = _flRaw ? JSON.parse(_flRaw) : null;
-      if (_flObj && _flObj.floor !== undefined) {
-        delete _flObj.floor;
-        localStorage.setItem(_flKey, JSON.stringify(_flObj));
-      }
-    }
-  } catch (eFlRetire) {}
-  // Convenience: read field from layered config — user prefs win, then admin, then null
+  // A field of the airport record, or undefined. v24260 — the look is the one of
+  // the airport on every screen, signed in or not: no copy of one browser is
+  // layered over it here any more (fidsDeviceLook).
   function _pref(field) {
-    if (_userCfg && _userCfg[field] !== undefined && _userCfg[field] !== '' && _userCfg[field] !== null) return _userCfg[field];
     if (_adminCfg && _adminCfg[field] !== undefined && _adminCfg[field] !== null) return _adminCfg[field];
     return undefined;
   }
@@ -52544,7 +52393,7 @@ function applyAirportConfigToBoard(iata) {
   // Display name (pill sub-label) — in the board's languages (v24069)
   _apHeaderNameSet(document.getElementById('hdrApName'), iata, _adminCfg);
 
-  // Theme + layout — user customize > admin KV > built-in defaults
+  // Theme + layout — admin KV > built-in defaults
   const _builtin = V2_AIRPORT_THEME[iata] || { theme: 'tus-teal', layout: 'left' };
   let _theme  = _pref('theme') || _builtin.theme;
   // Day/night scheduling (the settings page, Look, Night look) overrides the single
@@ -52569,17 +52418,13 @@ function applyAirportConfigToBoard(iata) {
     // The stream
     // URLs pin ?theme=mist, and the pin outranked everything — so changing
     // the theme in the menu on those screens did nothing, forever. The pin
-    // still gives a wiped kiosk a deterministic look; the moment an operator
-    // SAVES a theme on the device, that choice outranks the pin.
-    // v23182 — and a theme saved on the AIRPORT counts as a saved choice too.
-    // v23125 only consulted _userCfg, which is this browser's localStorage. A
-    // stream box boots a clean profile every time, so _userCfg is always empty
-    // there and the pin won again — which is why YQM's cloud palette
-    // (theme:"custom" + customColors, confirmed live in KV) never reached the
-    // screen. The airport module is the thing being saved to the cloud; it has
-    // to outrank a URL default the same way a local save does.
+    // still gives a wiped kiosk a deterministic look.
+    // v23182 — and a theme saved on the AIRPORT is a saved choice, which
+    // outranks the pin: a stream box boots a clean profile every time, and the
+    // pin won there over the cloud palette of YQM (theme:"custom" +
+    // customColors, confirmed live in KV), which never reached the screen.
     var _urlTheme = new URLSearchParams(location.search).get('theme');
-    var _savedThemeChoice = (_userCfg && _userCfg.theme) || (_adminCfg && _adminCfg.theme);
+    var _savedThemeChoice = _adminCfg && _adminCfg.theme;
     // v24234 — and so does the look the night look schedule names for the
     // period now (the stream screens pin a theme on the URL, and every board
     // of the airport follows the schedule chosen for it). A period set to the
@@ -52588,8 +52433,12 @@ function applyAirportConfigToBoard(iata) {
     if (typeof _dnT !== 'undefined' && _dnT) _savedThemeChoice = _savedThemeChoice || _dnT;
     if (_urlTheme && _ALLOWED_THEMES[_urlTheme] && !_savedThemeChoice) _theme = _urlTheme;
   } catch (e) {}
-  // Logo position is nested under .logo.position in admin KV but flat in user prefs
-  const _layout = _pref('logoPosition')
+  // The logo position: the pick of this screen while someone is signed in, else
+  // the one of the airport, else the older one saved with its logo. v24260 —
+  // the band every board wears (silk, display-overrides.css) keeps the logo in
+  // its middle, so Left and Right draw the same board today.
+  const _layout = (_userCfg && _userCfg.logoPosition)
+                || _pref('logoPosition')
                 || (_adminCfg && _adminCfg.logo && _adminCfg.logo.position)
                 || _builtin.layout;
   document.body.dataset.fidsTheme  = _theme;
@@ -52617,7 +52466,7 @@ function applyAirportConfigToBoard(iata) {
     }
   } catch (e) {}
   // Diagnostic
-  try { console.log('[FIDS Theme APPLY] body.dataset.fidsTheme =', _theme, '(from userCfg=', _userCfg && _userCfg.theme, ', adminCfg=', _adminCfg && _adminCfg.theme, ', builtin=', _builtin.theme, ')'); } catch (e) {}
+  try { console.log('[FIDS Theme APPLY] body.dataset.fidsTheme =', _theme, '(from adminCfg=', _adminCfg && _adminCfg.theme, ', builtin=', _builtin.theme, ')'); } catch (e) {}
   // Wordmark ink (color vs white) is chosen at render time from the actual
   // row background — when the theme really changes, re-bake the rows after
   // the new theme CSS takes effect so every wordmark flips variant with it.
@@ -52629,7 +52478,7 @@ function applyAirportConfigToBoard(iata) {
   } catch (e) {}
 
   // ── FONT (v218.6+) ──
-  // User-chosen font wins over admin > built-in (Bricolage default from CSS).
+  // The font of the airport, else the built-in (Bricolage default from CSS).
   // The font key maps to a CSS font stack we write to --font-primary, PLUS
   // a *, *::before, *::after { !important } override so the font also
   // applies to hardcoded inline styles and JS-generated content.
@@ -52642,17 +52491,13 @@ function applyAirportConfigToBoard(iata) {
   // v24236 — ONLY THE APPROVED FONTS DRAW (FIDS_APPROVED_FONT_STACKS, the keys
   // the picker offers and the worker accepts). A stored font that is not one
   // of them (an uploaded custom:Name face that lived in one browser, a retired
-  // key, the system face) is no font of that layer, and each layer is checked
-  // on its own: a signed-in screen whose own copy holds such a font draws the
-  // airport font, as every other screen of the airport does, and only when
-  // neither layer holds an approved font does the board take the fall-through
+  // key, the system face) is no font, and the board takes the fall-through
   // below, the board default (Bricolage Grotesque). An empty value or null is
   // Default, as before. A ?font= preview key outside the approved table (the
   // system face) is drawn from FIDS_FONT_STACKS as before.
   var _fontStack = null;
   var _fontOk = function (v) { return typeof v === 'string' && Object.prototype.hasOwnProperty.call(FIDS_APPROVED_FONT_STACKS, v); };
   const _font = _urlFontKey
-    || (_userCfg && _fontOk(_userCfg.font) ? _userCfg.font : '')
     || (_adminCfg && _fontOk(_adminCfg.font) ? _adminCfg.font : '');
   if (_font) {
     if (_fontOk(_font)) _fontStack = FIDS_APPROVED_FONT_STACKS[_font];
@@ -52677,33 +52522,15 @@ function applyAirportConfigToBoard(iata) {
     // .axr exempt — Accor brand ads keep brand typography (see changeFont).
     _ovr.textContent = '*:where(:not(.axr):not(.axr *):not(.ac-ico)), *:where(:not(.axr):not(.axr *):not(.ac-ico))::before, *:where(:not(.axr):not(.axr *):not(.ac-ico))::after { font-family: ' + _stack + " !important; }";
   } else {
-    // No board-pref font — but NEVER nuke a font the user picked via the
-    // FONT dropdown (fids_font_choice). This remove ran right after page
-    // load and was wiping the restored font until the user re-picked one.
-    //
-    // v23985 — AN AIRPORT FONT THAT WAS CLEARED LEAVES THE RUNNING BOARD.
-    // This branch is also where a board lands when its airport's font is
-    // cleared (the Customize picker's Default, or a bulk change to Default)
-    // while the board is showing it. It used to restore the manual pick only
-    // when no override existed, and changeFont() saves a fids_font_choice on
-    // every boot, so the old airport face stayed in #fids-font-override (and
-    // in data-fids-font) until the board was reloaded. Measured in a local
-    // harness: the cleared config arrived on the 10-second poll, the
-    // device's own copy was shed, and the board still drew AC Nord. Now the
-    // airport key is dropped and the fall-through runs: the control-bar pick,
-    // else the default. restoreFontChoice() is idempotent for a board whose
-    // pick is already on screen.
+    // No font for the airport: the board default.
+    // v23985 — AN AIRPORT FONT THAT WAS CLEARED LEAVES THE RUNNING BOARD. This
+    // branch is also where a board lands when its airport's font is cleared (a
+    // bulk change to Default) while the board is showing it: the airport key is
+    // dropped and the default drawn over it. restoreFontChoice() is idempotent
+    // for a board already on the default. v24260 — it reads no pick of one
+    // browser any more, so this is the default on every screen.
     delete document.body.dataset.fidsFont;
-    var _manualFont = null;
-    try { _manualFont = localStorage.getItem('fids_font_choice'); } catch (e) {}
-    if (_manualFont) {
-      if (typeof restoreFontChoice === 'function') restoreFontChoice();
-    } else {
-      document.body.style.removeProperty('--font-primary');
-      delete document.body.dataset.fidsFont;
-      var _existingOvr = document.getElementById('fids-font-override');
-      if (_existingOvr) _existingOvr.remove();
-    }
+    if (typeof restoreFontChoice === 'function') restoreFontChoice();
   }
 
   // v24226 — the display mode override (Auto / Light / Dark) is gone from the
@@ -52721,15 +52548,13 @@ function applyAirportConfigToBoard(iata) {
   // theme rules match 'custom'. Built-in themes don't need this — their
   // CSS rules use [data-fids-theme="navy"] etc. selectors.
   if (_theme === 'custom') {
-    var _cc = (_userCfg && _userCfg.customColors) || (_adminCfg && _adminCfg.customColors);
+    var _cc = _adminCfg && _adminCfg.customColors;
     // v23214 — a CLOUD-sourced palette must not sit under a stale legacy
     // #dynamicTheme block (injected by an old grid activation on this
     // device): its !important body rules out-cascade every later cloud
     // change, so the screen sticks on the old colours however many times
-    // the airport theme is saved. When the palette comes from the cloud,
-    // the vars + _fidsCustomThemeRules own the paint. A device showing its
-    // OWN local palette keeps its block — same colours, no visual change.
-    if (_cc && !(_userCfg && _userCfg.customColors)) {
+    // the airport theme is saved. The vars + _fidsCustomThemeRules own the paint.
+    if (_cc) {
       try { var _dtStale = document.getElementById('dynamicTheme'); if (_dtStale) _dtStale.remove(); } catch (e) {}
     }
     if (_cc) {
@@ -52888,7 +52713,7 @@ function applyAirportConfigToBoard(iata) {
     var _existing2 = document.getElementById('_fidsCustomThemeRules');
     if (_existing2) _existing2.remove();
     // v218.35 FIX: also remove #dynamicTheme. This block is injected by
-    // setTheme() (fids-core.js) and smActivatePreset() (menu.js) and writes
+    // setTheme() (and, before v24260, by the old theme grid) and writes
     // a high-specificity `body { --fids-banner-bg: ... !important }` rule.
     // If the user ever activated a builtin preset (e.g. Midnight, Light),
     // the block stays in <head> for the rest of the session and shadows the
@@ -52898,15 +52723,7 @@ function applyAirportConfigToBoard(iata) {
     if (_existing3) _existing3.remove();
   }
 
-  // Toggles — user customize > admin KV. User's explicit setting wins,
-  // including explicit "false" / "full". If user hasn't set the field at
-  // all, fall back to admin.
-  function _toggleVal(field) {
-    if (_userCfg && Object.prototype.hasOwnProperty.call(_userCfg, field)) return _userCfg[field];
-    if (_adminCfg && Object.prototype.hasOwnProperty.call(_adminCfg, field)) return _adminCfg[field];
-    return undefined;
-  }
-  var _hideWx = _toggleVal('hideWeather');
+  var _hideWx = _pref('hideWeather');
   if (_hideWx === true || _hideWx === 1 || _hideWx === '1') {
     document.body.dataset.fidsHideWx = '1';
   } else {
@@ -52916,31 +52733,25 @@ function applyAirportConfigToBoard(iata) {
   // weather card (_wxCardIconDir): 'daynight', 'classic', 'colour', 'solid'.
   // ?wxicons= overrides it for review.
   // v24042 — Day & night is the default. Nothing chosen (unset, the '' an
-  // earlier Customize save left, or a look the boards don't know) is Day &
+  // earlier save left, or a look the boards don't know) is Day &
   // night; Classic is now its own value, 'classic', so an airport that
   // picks it keeps it. The attribute is always stamped, so the page says
   // which look it is running.
-  // The layers are read with _pref, which passes over a device's '' to the
-  // airport's choice: '' now means nothing chosen, and every Customize save
-  // writes the field, so a device holding '' must not hide the airport's
-  // Classic, Colour or Solid behind the default (_toggleVal would, since it
-  // keeps any value a device holds).
   try {
     var _wxiUrl = new URLSearchParams(location.search).get('wxicons');
     var _wxi = _wxiUrl !== null ? _wxiUrl : _pref('wxIcons');
     if (_WX_ICON_STYLES.indexOf(_wxi) < 0) _wxi = _WX_ICON_STYLES[0];
     document.documentElement.setAttribute('data-fids-wx-icons', _wxi);
   } catch (eWxi) {}
-  // The bottom of the departures and arrivals boards (Customize: Bottom of
-  // the board): '' (nothing chosen) and 'earth' draw Earth, now
+  // The bottom of the departures and arrivals boards (settings page, Look,
+  // Bottom of the board): '' (nothing chosen) and 'earth' draw Earth, now
   // (js/fids-earth.js); 'classic' keeps the earlier backdrop. ?floor=
   // overrides it for review (the module reads it too).
-  // v24144 — THE AIRPORT CHOICE ONLY. This was read with _pref, so a device
-  // copy (fids_customize_<IATA>, per origin) outranked the airport: a screen
-  // that ever saved Classic while signed out, or whose save the cloud did not
-  // keep, showed the old backdrop on that one address for good. It is now
-  // read from the airport config alone (_fidsAirportFloor), and the device
-  // copy of the field is shed where it was loaded above.
+  // v24144 — THE AIRPORT CHOICE ONLY. A device copy (fids_customize_<IATA>, per
+  // origin) outranked the airport: a screen that ever saved Classic while
+  // signed out, or whose save the cloud did not keep, showed the old backdrop
+  // on that one address for good. It is read from the airport config alone
+  // (_fidsAirportFloor).
   try {
     var _flUrl = new URLSearchParams(location.search).get('floor');
     var _fl = _flUrl !== null ? _flUrl : _fidsAirportFloor(iata);
@@ -52950,18 +52761,16 @@ function applyAirportConfigToBoard(iata) {
   // Look, Colours, Row colours): empty (nothing chosen) keeps the theme rows,
   // airport paints them in the airport logo colours (_fidsRowPalPaint, run by
   // the render below). THE AIRPORT CHOICE ONLY (_fidsAirportRowPal), like the
-  // bottom of the board: read with _pref, a device holding an empty choice
-  // would fall through to the airport choice, so a screen could turn the rows
-  // on but never off. ?rowpal=on or off decides it for one load, for review.
+  // bottom of the board. ?rowpal=on or off decides it for one load, for review.
   try { _fidsRowPalSetting(_fidsAirportRowPal(iata)); } catch (eRp) {}
-  var _aStyle = _toggleVal('airlineStyle');
+  var _aStyle = _pref('airlineStyle');
   if (_aStyle && _aStyle !== 'full') {
     document.body.dataset.fidsAirlineStyle = _aStyle;
   } else {
     delete document.body.dataset.fidsAirlineStyle;
   }
   // Hide airline prefix — BIDS renderer reads body.dataset.fidsHidePrefix
-  var _hPrefix = _toggleVal('hideAirlinePrefix');
+  var _hPrefix = _pref('hideAirlinePrefix');
   if (_hPrefix === true || _hPrefix === 1 || _hPrefix === '1') {
     document.body.dataset.fidsHidePrefix = 'true';
   } else {
@@ -72997,7 +72806,7 @@ function _wxAnimIcon(code, night) {
 // forecast-card references the card is being styled after. The animated set
 // stays on disk for the other boards.
 var _WX_ICON_DIR = '/logos/weather/flat/';
-// v24035 — the operator's weather-icon look (Customize → Weather icons):
+// v24035 — the weather-icon look of the airport (settings page, Weather icons):
 // 'daynight' (Colour by day, Solid at night), 'classic', 'colour', 'solid'.
 // On the card, Colour is the colour icon on a white circle and Solid the
 // glyph in the airline's brand colour on its deep colour (_wxDiscPair, set

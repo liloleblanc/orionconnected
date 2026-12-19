@@ -193,8 +193,9 @@ test('the guard reads the visitor words: menu.html is a passenger page, its staf
     assert.match(bar, /<div class="live-pill" data-operator>/, f + ': the live pill is staff-only');
   }
   // v24236 — the gear (#menuTrigger) is gone from menu.html (tests/q12-leftovers-and-fonts.test.js)
-  // v24250 — the Users page is a link to People on the settings page (smUsersMoved)
-  for (const m of ['id="smTab_customize"', 'id="smTab_airport"', 'id="smTab_media"', 'id="smUsersMoved"', 'class="sm-header"', 'class="sm-tabs"', 'class="sm-footer"', 'class="sm-status"']) {
+  // v24250 — the Users page is a link to People on the settings page (smUsersMoved),
+  // v24260 — and Media a link to Media there (smMediaMoved)
+  for (const m of ['id="smTab_customize"', 'id="smTab_airport"', 'id="smTab_media"', 'id="smMediaMoved"', 'id="smUsersMoved"', 'class="sm-header"', 'class="sm-tabs"', 'class="sm-footer"', 'class="sm-status"']) {
     const at = MENU_HTML.indexOf(m);
     assert.ok(at > 0, m);
     const tag = MENU_HTML.slice(MENU_HTML.lastIndexOf('<', at), MENU_HTML.indexOf('>', at));
@@ -256,7 +257,7 @@ test('the menu bar titles and the Screen type label follow the languages of the 
   // the dropdown titles carry a caret (innerHTML); Sign in is a plain word (textContent)
   const titles = () => d.querySelectorAll('.mbar-title').map((b) => String(b.innerHTML || b.textContent).split('<')[0]);
   // v24250 — Users is a plain link to People on the settings page, not a dropdown title
-  assert.deepEqual(titles(), ['Affichage', 'Operations', 'Tableau', 'Recherche', 'Customize', 'Airport', 'Media', 'Options', 'Se connecter'],
+  assert.deepEqual(titles(), ['Affichage', 'Operations', 'Tableau', 'Recherche', 'Customize', 'Airport', 'Stock pictures', 'Options', 'Se connecter'],
     'the visitor titles lead in French; staff titles stay English; Sign in ends the bar (v24204)');
   const users = d.getElementById('mbarUsersMoved');
   assert.ok(users && String(users.textContent).indexOf('Users') === 0, 'the Users link, in English');
@@ -269,7 +270,7 @@ test('the menu bar titles and the Screen type label follow the languages of the 
   // v24250 — Background and Font left Display; the staff lines that say where they went stay English
   assert.ok(!sec.includes('Background') && !sec.includes('Font'), 'no Background or Font label in the bar');
   const moved = d.querySelectorAll('.mbar-moved').map((s) => s.textContent);
-  assert.deepEqual(moved, ['Font and background: Customize (Managers and Admins).', 'Theme: Customize.'], 'staff lines stay English');
+  assert.deepEqual(moved, ['Font: the settings page (Look). Background: Customize (Managers and Admins).', 'Theme: the settings page (Look).'], 'staff lines stay English');
   assert.equal(d.querySelector('.mbar-title').getAttribute('lang'), 'fr');
   // the board changes languages (toggleLang, the airport config): painted again
   p.set(['en', 'fr']);
