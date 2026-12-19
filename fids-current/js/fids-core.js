@@ -43065,7 +43065,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24260';
+var FIDS_BUILD_TAG = 'v24265';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -54390,6 +54390,7 @@ function renderMobile() {
   window._mobilePageFlights = page;
   const restHtml = page.map(f => renderMobileCompactCard(f, isDep, iata, tz, nowTs)).join('');
   document.getElementById('mobileCards').innerHTML = restHtml;
+  _fidsPhoneFitCards();
 }
 
 // ─── NEW MOBILE RENDERER (v216) ─────────────────────────────────────────────
@@ -54403,6 +54404,40 @@ function renderMobile() {
 // Single source of truth: this function. Helpers are pure render fns that
 // take a flight object and return HTML strings — no DOM mutation outside
 // the final innerHTML assignment.
+
+// v24265 — the layout of the phone list: the status beside the airline, or, when one card of
+// the list has no room for both, every status on the last line of its card
+// (.cc-tight, phone.css). Read in the task that draws the cards, so no card is ever
+// painted with a name under a status. A lettering still loading counts as its widest
+// (100px), and the list is read again once it is in.
+function _fidsPhoneFitCards() {
+  const box = document.getElementById('mobileCards');
+  if (!box || !box.querySelector('.cc-top')) return;
+  box.classList.remove('cc-tight');
+  const tops = box.querySelectorAll('.cc-top');
+  let tight = false;
+  for (let i = 0; i < tops.length && !tight; i++) {
+    const row = tops[i].firstElementChild, st = tops[i].lastElementChild;
+    const im = row.querySelector('img');
+    let w = row.getBoundingClientRect().width;
+    if (im && !im.complete) {
+      w = Math.max(w, 100);
+      im.addEventListener('load', _fidsPhoneFitSoon, { once: true });
+      im.addEventListener('error', _fidsPhoneFitSoon, { once: true });
+    }
+    tight = w + 8 + st.getBoundingClientRect().width > tops[i].getBoundingClientRect().width + 0.5;
+  }
+  box.classList.toggle('cc-tight', tight);
+}
+let _fidsPhoneFitT = 0;
+function _fidsPhoneFitSoon() {
+  if (_fidsPhoneFitT) return;
+  _fidsPhoneFitT = setTimeout(function () { _fidsPhoneFitT = 0; _fidsPhoneFitCards(); }, 60);
+}
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('resize', _fidsPhoneFitSoon);
+  try { document.fonts.addEventListener('loadingdone', _fidsPhoneFitSoon); } catch (e) {}
+}
 
 function _mobileBuildContext(f, isDep) {
   // Common fields used by both hero and compact renderers.
@@ -54464,6 +54499,9 @@ function renderMobileCompactCard(f, isDep, iata, tz, nowTs) {
     timeSub = `<span class="cc-time-arrow">→ ${_mClock(f.upd)}</span>`;
   }
 
+  // v24265 — a status that takes two lines breaks between its phrases, never inside one
+  const stWhole = String(stTxt || '').replace(/([^\s·]) (?=[^\s·])/g, '$1\u00a0');
+
   const dirAttr = isDep ? 'dep' : 'arr';
   // Tap any flight → go straight to its gate (departures) or
   // carousel (arrivals) screen. No inline panels, no buttons,
@@ -54477,7 +54515,10 @@ function renderMobileCompactCard(f, isDep, iata, tz, nowTs) {
       ${timeSub}
     </div>
     <div class="cc-mid">
-      <div class="cc-logo-row">${airlineLogo}</div>
+      <div class="cc-top">
+        <div class="cc-logo-row">${airlineLogo}</div>
+        <div class="cc-status ${cls}">${stWhole}</div>
+      </div>
       <div class="cc-city">${String(cityDisplay || '—').replace(/\s\|\s/g, '\u00a0|\u00a0')}</div>
       <div class="cc-meta">
         <span class="cc-meta-flight">${flightDisplay}</span>
@@ -54485,7 +54526,6 @@ function renderMobileCompactCard(f, isDep, iata, tz, nowTs) {
         ${wxStr ? `<span class="cc-meta-sep">·</span>${wxStr}` : ''}
       </div>
     </div>
-    <div class="cc-status ${cls}">${stTxt}</div>
   </div>`;
 }
 
