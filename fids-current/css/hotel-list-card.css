@@ -157,6 +157,10 @@
 .hlc-stack .hlc-sep{ display:none; }
 .hlc-stack .hlc-fit .bs-h{ display:block; }
 
+/* ── things to see and places to eat (.hlc--places, v24264): the same card with no logo cell. The
+   second name of a pair goes whole when the two cannot share the line at the floor (the fitter) ── */
+.hlc .hlc-name.hlc-drop .hlc-also{ display:none; }
+
 /* ── the card of a city without a list (.hlc--find): heading, one large code, the foot ── */
 .hlc .hlc-find{ align-items:stretch; text-align:center; }
 .hlc-find-head{ flex:0 0 auto; padding:calc(44 * var(--hlc-px)) var(--hlc-pad) 0; }

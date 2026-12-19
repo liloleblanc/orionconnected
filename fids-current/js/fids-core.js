@@ -43173,7 +43173,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24259';
+var FIDS_BUILD_TAG = 'v24264';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -68573,6 +68573,10 @@ function renderGateAd(index) {
       // 2026-11-16 — the hotel lists of the destination (js/hotel-list-card.js),
       // which pass their slot over until the list of the city is loaded
       if (typeof HotelListCard !== 'undefined' && HotelListCard.render(el)) return;
+    } else if (slide.type === 'placelist') {
+      // v24264 — the things to see and places to eat of the destination (the
+      // places part of js/hotel-list-card.js)
+      if (typeof HotelListCard !== 'undefined' && HotelListCard.renderPlaces(el)) return;
     } else if (slide.type === 'algonquin') {
       // v24148 — the page of the Algonquin Resort (js/algonquin-card.js), which
       // passes its slot over when it is not due at this gate
@@ -69095,6 +69099,7 @@ function _getGateAdDwellMs(slide) {
   // 2026-11-16 — the hotel lists: one card a view at the ten seconds of the
   // hotel pager, the last one held (the module counts the cards of the city).
   if (slide.type === 'hotellist') return (typeof HotelListCard !== 'undefined' && HotelListCard.dwellMs()) || 44000;
+  if (slide.type === 'placelist') return (typeof HotelListCard !== 'undefined' && HotelListCard.placesDwellMs()) || 44000;
   // v24012 — the centre cards: a minute each, as the weather card.
   if (_GATE_CARD_TYPES.indexOf(slide.type) >= 0) return _GATE_CARD_DWELL_MS;
   // v218.96: custom slides from the Gate Theme editor carry their own
@@ -70465,6 +70470,17 @@ function _buildGateAdSlideList() {
       }
       if (_hlAt >= 0) deck.splice(_hlAt + 1, 0, { type: 'hotellist' });
       else deck.push({ type: 'hotellist' });
+    }
+  } catch (e) {}
+  // v24264 — THINGS TO SEE AND PLACES TO EAT, right after the hotel lists (or
+  // at the end of the deck without them). Off until the one line PLACES_ON of
+  // js/hotel-list-card.js says otherwise: before that placesDue answers only
+  // to its review link (?placelist=YQM&scene=placelist).
+  try {
+    if (typeof HotelListCard !== 'undefined' && typeof HotelListCard.placesDue === 'function' && HotelListCard.placesDue()) {
+      var _plAt = deck.length;
+      for (var _plI = 0; _plI < deck.length; _plI++) if (deck[_plI] && deck[_plI].type === 'hotellist') _plAt = _plI + 1;
+      deck.splice(_plAt, 0, { type: 'placelist' });
     }
   } catch (e) {}
   // ── 9. v24012 — THE CENTRE CARDS, before boarding only (_gateCardsModel,
