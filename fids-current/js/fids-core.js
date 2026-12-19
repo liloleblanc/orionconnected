@@ -15756,6 +15756,19 @@ function _gateLaterPairHtml(key, frF, sub) {
   }, '<span class="gl-sep"> | </span>');
 }
 
+// v24276 — THE ARROW OF A MOVED FLIGHT POINTS THE WAY TO WALK. It was always
+// drawn to the right, and a passenger reads it as a sign: gate 3 at Moncton
+// sent people right for gate 1, which is on their left. Where the order of
+// the doors is known (left to right, as a passenger facing them sees it) the
+// arrow follows it; everywhere else it stays the plain arrow it always was.
+var _GATE_DOOR_ORDER = { YQM: ['1', '2', '3', '4'] };
+function _gateMoveArrow(ap, from, to) {
+  var row = _GATE_DOOR_ORDER[String(ap || '').toUpperCase()] || [];
+  var at = function (g) { return row.indexOf(String(g == null ? '' : g).toUpperCase().replace(/^GATE\s*/, '').replace(/^0+(?=\d)/, '').replace(/[A-Z\s]+$/, '')); };
+  var a = at(from), b = at(to);
+  return (a >= 0 && b >= 0 && b < a) ? '←' : '→';
+}
+
 function _gateLaterSlotHtml(x, m, frF) {
   var f = x.f;
   var pl = _gateLaterPlace(f);
@@ -15768,7 +15781,7 @@ function _gateLaterSlotHtml(x, m, frF) {
     // (B) the feed moved it away: the new gate, never a time.
     var now = _gateLbl('nowGate', frF, function (w) { return '<span class="gl-now-w">' + fidsEscHtml(w) + '</span>'; }, '');
     return '<div class="gl-slot gl-moved" data-gl-to="' + fidsEscHtml(x.to) + '">'
-      + '<div class="gl-top"><span class="gl-arrow">→</span><span class="gl-now">' + now + '</span>'
+      + '<div class="gl-top"><span class="gl-arrow">' + _gateMoveArrow(m && m.ap, m && m.sub, x.to) + '</span><span class="gl-now">' + now + '</span>'
       + '<span class="gl-pill">' + fidsEscHtml(x.to) + '</span></div>'
       + sub + '</div>';
   }
@@ -16075,7 +16088,7 @@ function _gateChangeNoticeHtml(m) {
     +           '<span class="gl-gc-fl">' + fidsEscHtml(f.flight || '') + '</span>'
     +           '<span class="gl-gc-city">' + _gateLaterPlaceHtml(pl) + '</span>'
     +         '</div>'
-    +         '<div class="gl-gc-to"><span class="gl-gc-arrow">→</span><span class="gl-gc-pill"><span class="gl-gc-plbl">' + gateW + '</span><span class="gl-gc-pnum">' + fidsEscHtml(to) + '</span></span></div>'
+    +         '<div class="gl-gc-to"><span class="gl-gc-arrow">' + _gateMoveArrow(m.ap, m.sub, to) + '</span><span class="gl-gc-pill"><span class="gl-gc-plbl">' + gateW + '</span><span class="gl-gc-pnum">' + fidsEscHtml(to) + '</span></span></div>'
     +         '<div class="gl-gc-msg">' + _gateLbl('gateMovedProceed', frF, function (w) {
               return '<span class="gl-u gl-line">' + fidsEscHtml(String(w).split('{GATE}').join(to)) + '</span>';
             }, '') + '</div>'
@@ -43060,7 +43073,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24275';
+var FIDS_BUILD_TAG = 'v24276';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
