@@ -11066,6 +11066,16 @@ const AIRLINE_BRAND = {
   // v24150 — Air Creebec, from the supplied palette: the near black #272626 for the field, the
   // peach #FDD49A for the accent (the cream #FCF8E3 is the body of its gate, data/airline-colors.js).
   'YN': { bg1:'#272626', bg2:'#171616', bg3:'#3a3838', accent:'#FDD49A', name:'Air Creebec' },
+  // Cape Air, from the supplied emblem: the blue of its gulls and its lettering for the field (white words
+  // read on it), a darker step of that blue, and the light blue of the ground of its tile for the accent.
+  '9K': { bg1:'#1F4FA2', bg2:'#14346B', bg3:'#255FC2', accent:'#A6D5EC', name:'Cape Air' },
+  // Lufthansa City Airlines, from the supplied lettering and emblem: the navy of Lufthansa for the field (white
+  // words read on it), a darker step of it, and the yellow of its tile, the ground of the Lufthansa tile, for the accent.
+  'VL': { bg1:'#05164D', bg2:'#030D2E', bg3:'#0A2470', accent:'#FFAD00', name:'Lufthansa City Airlines' },
+  // Denver Air Connection, from the supplied drawings: the navy of Air in its lettering for the field (white
+  // words read on it), a darker step of it, and the navy of the ground of its tile for the accent, the colour
+  // of its rail (its tile is navy and green in two halves, so the rail takes the navy).
+  'KG': { bg1:'#072F67', bg2:'#051F44', bg3:'#004B85', accent:'#004B85', name:'Denver Air Connection' },
   // The carriers with no row here: their Welcome card was the house navy. The ground of the card runs from
   // bg1, a dark colour of the airline, to bg2, white words on both; the accent is the colour of the rail
   // and of the frame of the card. bg1 is not the accent, but for Air Cote d Ivoire: the darkest green of
@@ -11080,6 +11090,13 @@ const AIRLINE_BRAND = {
   'FD': { bg1:'#8D1414', bg2:'#2C2B2F', bg3:'#E51837', accent:'#E32526', name:'Thai AirAsia' },
   // Central Mountain Air: the deeper red of its buttons to its black, its button red #DC2F27.
   '9M': { bg1:'#B52720', bg2:'#000000', bg3:'#DC2F27', accent:'#D42E12', name:'Central Mountain Air' },
+  // Eastern Air Express: the navy of goeasternair.com from one end to the other (its stylesheet states one
+  // navy and no darker step of it, so none is made up here), its sky blue as the third colour.
+  'BBQ': { bg1:'#010F3C', bg2:'#010F3C', bg3:'#68B1CD', accent:'#010F3C', name:'Eastern Air Express' },
+  // Contour: the navy of its header bar to its deep navy, its bright blue.
+  'LF': { bg1:'#003082', bg2:'#001871', bg3:'#005EB8', accent:'#003082', name:'Contour Airlines' },
+  // Advanced Air: its deep blue to its midnight, the slate blue of its site icon.
+  'AN': { bg1:'#0C233F', bg2:'#0A1423', bg3:'#313E64', accent:'#313E64', name:'Advanced Air' },
   // Royal Brunei: its browns #563C18 to #412D12, the brown #645138 of its rail (its yellow is a line only).
   'BI': { bg1:'#563C18', bg2:'#412D12', bg3:'#645138', accent:'#645138', name:'Royal Brunei' },
   // Air Cote d Ivoire: its dark green #027031 to its black, its primary green #1BA455.
@@ -11152,6 +11169,12 @@ var LOCAL_LOGOS = {
   'AV': '/logos/airlines/asian-other/avianca.svg',                // Avianca (Colombian carrier with condor logo)
   'YN': '/logos/airlines/canadian-regional/air-creebec-wordmark-dark.svg', // v24150 — Air Creebec: its own lettering, so no path fetches outside art for it
   'DM': '/logos/airlines/asian-other/arajet.svg',                 // v24150 — Arajet: the supplied colour lockup, so no path fetches outside art for it
+  // The supplied lettering in its white cut, for the surfaces that ask carrierLogoUrl alone: the
+  // logo cell of the Studio flight list (a dark canvas) and the sky watermark of the gate. Rows,
+  // belt, band and orbs draw from the tile and lettering tables and never reach these rows.
+  '9K': '/logos/airlines/us-regional/cape-air-wordmark-light.svg',                  // Cape Air
+  'VL': '/logos/airlines/european/lufthansa-city-airlines-wordmark-light.svg',      // Lufthansa City Airlines
+  'KG': '/logos/airlines/us-regional/denver-air-connection-wordmark-light.svg',     // Denver Air Connection
   'QF': '/logos/airlines/asian-other/qantas.png'
 };
 
@@ -13219,6 +13242,9 @@ const AIRLINE_ACCENT = {
   '3H':'#231F20',   // v24150 — Air Inuit: the charcoal of its brand guide for the frames and banners of the gate, so its orange stays the one focal colour (the guide gives it a tenth of the surface)
   'DM':'#520E77',   // v24150 — Arajet: the purple of its emblem and of its own site, the ground of its tile
   'YN':'#272626',   // v24150 — Air Creebec: the near black of the supplied palette (the ink of its emblem). The peach of the palette is too light for the white figures of the gate tab and the white glyphs of the rail
+  '9K':'#1F4FA2',   // Cape Air: the blue of its gulls and its lettering. The light blue of its ground is too light for the white figures of the gate tab
+  'VL':'#05164D',   // Lufthansa City Airlines: the navy of its lettering and its crane. The yellow of its tile does not hold the white figures of the gate tab
+  'KG':'#004B85',   // Denver Air Connection: the navy of the ground of its tile. Its green holds the white figures of the gate tab at 3.2 to 1 only
   'FI':'#001B71',
   // ITA Airways. Held back when the tile was wired, because the only value
   // available then was the tile's own ground — and a tile agreeing with itself
@@ -13518,6 +13544,10 @@ const AIRLINE_ACCENT = {
   // the white words of the tabs at 1.27 to 1), Air Cote d Ivoire its dark green (white words read on it,
   // not on its bright green), ASKY its brown.
   'VJ':'#D91A21','D7':'#E32526','FD':'#E32526','9M':'#D42E12','BI':'#645138','HF':'#027031','KP':'#6C321A',
+  // Three more, each read off the site of the airline (data/airline-colors.js says where, beside its row):
+  // Eastern Air Express the navy of goeasternair.com, Contour the navy of its header bar, Advanced Air the
+  // slate blue of its own site icon.
+  'BBQ':'#010F3C','LF':'#003082','AN':'#313E64',
 };
 
 
@@ -16886,6 +16916,15 @@ window._BADGE_TILE_BRANDS = {
   // (it is a disc cut by its own square; set inside a margin it showed a flat white side).
   '3H':  { bg: '#FFFFFF', icon: '/logos/airlines/canadian-regional/airinuit-emblem.svg', fill: true },
   'AIE': { bg: '#FFFFFF', icon: '/logos/airlines/canadian-regional/airinuit-emblem.svg', fill: true },
+  // Eastern Air Express: the emblem of goeasternair.com, a whole square of its bands (navy, sky blue,
+  // gold and white) and the only form the site serves it in, a bitmap. It fills the orb as it is, with
+  // no disc behind it; the five badges take the sky blue its stylesheet states (#68B1CD, its sub-headings).
+  // The picture is a soft crop the site made, and its sky band measures #7DB2C2, 4 from the stated value
+  // by CIEDE2000: the stylesheet is what the tables take, never a sampled picture.
+  'BBQ': { bg: '#68B1CD', icon: '/logos/airlines/us-regional/eastern-air-express-emblem.png', fill: true },
+  // Advanced Air: the square icon of its own site, its white winged A on its slate blue, a bitmap. It
+  // fills the orb as it is; the five badges take that slate blue.
+  'AN':  { bg: '#313E64', icon: '/logos/airlines/us-regional/advanced-air-emblem.png', fill: true },
   // White outside, the emblem in its own colours inside, for marks that were inked white on a disc
   // or set on a disc that swallowed them. STARLUX: two golds. Korean Air: its dark blue taegeuk
   // of 2025. Asiana: its red wing, which sat on a blue that is not an Asiana colour. Thai: gold,
@@ -16932,30 +16971,30 @@ window._ORB_TILE_GROUNDS = {
   'HKE':'#702B91', 'HVN':'#005E80', 'IAW':'#12470D', 'IBB':'#3DAF29', 'IBE':'#DC1C2E', 'ICE':'#001B71',
   'IGO':'#001B94', 'IOS':'#A29490', 'ITY':'#0171CF', 'IYE':'#174191', 'JAL':'#E50012', 'JBU':'#003876',
   'JJA':'#F15A22', 'JST':'#FF5111', 'JSX':'#E53835', 'JTD':'#034EA1', 'JZA':'#CE3728', 'KAC':'#1C2A5B',
-  'KAL':'#57BBEB', 'KHV':'#5F3781', 'KLM':'#009FD9', 'KMM':'#AA0000', 'KNE':'#00BBB4', 'KOR':'#0000FF',
-  'KQA':'#ED1C24', 'KZR':'#1C2B4F', 'LAM':'#DC1F02', 'LAN':'#0A004F', 'LAO':'#3660AB', 'LBT':'#0054A5',
-  'LGL':'#00ABBF', 'LOG':'#E2241C', 'LOT':'#252668', 'LXJ':'#96262C', 'LZB':'#DCDDDE', 'MAS':'#174887',
-  'MAU':'#BE2239', 'MEA':'#007B5E', 'MGL':'#164194', 'MSR':'#00265D', 'MXY':'#001633', 'NAX':'#EB0324',
-  'NBT':'#C0DBF9', 'NJE':'#55555C', 'NKS':'#FFEC00', 'NOK':'#FFCC08', 'NOS':'#279BD4', 'NOZ':'#E6222E',
-  'NPT':'#1E2E5D', 'NSA':'#FFFFFF', 'NZ-Emblem':'#231F20', 'OMA':'#00728E', 'PAL':'#FFCC05', 'PAO':'#1A488D',
-  'PCM':'#0B3D91', 'PGT':'#FDC33C', 'PIA':'#064D2F', 'PSC':'#1F5FBF', 'PTR':'#042444', 'RAM':'#C20831',
-  'RBA':'#FFE600', 'REU':'#005695', 'RJA':'#6B6969', 'RNA':'#FA260F', 'ROT':'#003366', 'RWD':'#F9E20E',
-  'RXA':'#003F74', 'RYR':'#073590', 'RZO':'#6ECEF0', 'SAA':'#003DA5', 'SAS':'#2B3087', 'SBI':'#BED600',
-  'SCX':'#034484', 'SEJ':'#E51937', 'SEY':'#0065A4', 'SIA':'#1D4886', 'SJX':'#0F2D3C', 'SKU':'#59237F',
-  'SKW':'#1C4E9C', 'SKY':'#1E398D', 'SLM':'#CC1719', 'SOL':'#F9B617', 'SRQ':'#8ECAE0', 'STP':'#019901',
-  'SUD':'#EFE900', 'SVA':'#0A6937', 'SWA':'#304CB2', 'SWR':'#E60005', 'SXS':'#EE5F2A', 'SYR':'#172983',
-  'SZN':'#D41219', 'TAP':'#46A41A', 'TAR':'#D40000', 'TCV':'#6B4AA8', 'TGW':'#FFE900', 'TGZ':'#EB1F37',
-  'THA':'#370E62', 'THT':'#2DCCD3', 'THY':'#C90019', 'TKJ':'#008FDA', 'TOM':'#70CBF4', 'TRA':'#05CE78',
-  'TSC':'#00B3F0', 'TUA':'#009D3F', 'TUI':'#0B2D71', 'TVS':'#004289', 'TWI':'#00ACC8', 'UAE':'#D71921',
-  'UAL-sq':'#1414D2', 'UBA':'#582900', 'UPS':'#301506', 'UTY':'#0D2240', 'UZB':'#F8DA55', 'VBW':'#000000',
-  'VCV':'#EC6A18', 'VIR':'#66164A', 'VKG':'#383834', 'VLG':'#FFCC00', 'VOE':'#452325', 'VOI':'#000000',
-  'VOZ':'#E10A0A', 'VTE':'#003082', 'WIF':'#00602C', 'WJA':'#00AAA6', 'WSG':'#FFFFFF', 'ZMIL_AIO':'#1A1E3B',
-  'ZMIL_AME':'#C60B1E', 'ZMIL_ASF':'#C8102E', 'ZMIL_ASY':'#002F5E', 'ZMIL_BAF':'#ED2939', 'ZMIL_BFW':'#FFFFFF', 'ZMIL_BRS':'#000066',
-  'ZMIL_CEF':'#11457E', 'ZMIL_CFC':'#00005B', 'ZMIL_DAF':'#D00C33', 'ZMIL_EEF':'#000000', 'ZMIL_EGY':'#CE1126', 'ZMIL_FAF':'#C80000',
-  'ZMIL_FAG':'#74ACDF', 'ZMIL_FNF':'#FFFFFF', 'ZMIL_FPR':'#D91023', 'ZMIL_HAF':'#052355', 'ZMIL_HRZ':'#00288C', 'ZMIL_HVK':'#E30A17',
-  'ZMIL_IAF':'#FFFFFF', 'ZMIL_IAM':'#CE2B37', 'ZMIL_IFC':'#F15B25', 'ZMIL_KIW':'#002B5C', 'ZMIL_LAF':'#A00C1A', 'ZMIL_LYF':'#000000',
-  'ZMIL_NGR':'#008751', 'ZMIL_NOW':'#002868', 'ZMIL_RFF':'#DE0000', 'ZMIL_RFR':'#012169', 'ZMIL_RMF':'#3296FF', 'ZMIL_ROF':'#CE1126',
-  'ZMIL_RSF':'#00562A', 'ZMIL_SIV':'#FFFFFF', 'ZMIL_SUI':'#D52B1E'
+  'KAL':'#57BBEB', 'KAP':'#A6D5EC', 'KHV':'#5F3781', 'KLM':'#009FD9', 'KMM':'#AA0000', 'KNE':'#00BBB4',
+  'KOR':'#0000FF', 'KQA':'#ED1C24', 'KZR':'#1C2B4F', 'LAM':'#DC1F02', 'LAN':'#0A004F', 'LAO':'#3660AB',
+  'LBT':'#0054A5', 'LGL':'#00ABBF', 'LOG':'#E2241C', 'LOT':'#252668', 'LXJ':'#96262C', 'LZB':'#DCDDDE',
+  'LufthansaCityAirlines-Emblem':'#FFAD00', 'MAS':'#174887', 'MAU':'#BE2239', 'MEA':'#007B5E', 'MGL':'#164194', 'MSR':'#00265D',
+  'MXY':'#001633', 'NAX':'#EB0324', 'NBT':'#C0DBF9', 'NJE':'#55555C', 'NKS':'#FFEC00', 'NOK':'#FFCC08',
+  'NOS':'#279BD4', 'NOZ':'#E6222E', 'NPT':'#1E2E5D', 'NSA':'#FFFFFF', 'NZ-Emblem':'#231F20', 'OMA':'#00728E',
+  'PAL':'#FFCC05', 'PAO':'#1A488D', 'PCM':'#0B3D91', 'PGT':'#FDC33C', 'PIA':'#064D2F', 'PSC':'#1F5FBF',
+  'PTR':'#042444', 'RAM':'#C20831', 'RBA':'#FFE600', 'REU':'#005695', 'RJA':'#6B6969', 'RNA':'#FA260F',
+  'ROT':'#003366', 'RWD':'#F9E20E', 'RXA':'#003F74', 'RYR':'#073590', 'RZO':'#6ECEF0', 'SAA':'#003DA5',
+  'SAS':'#2B3087', 'SBI':'#BED600', 'SCX':'#034484', 'SEJ':'#E51937', 'SEY':'#0065A4', 'SIA':'#1D4886',
+  'SJX':'#0F2D3C', 'SKU':'#50015C', 'SKW':'#1C4E9C', 'SKY':'#1E398D', 'SLM':'#CC1719', 'SOL':'#F9B617',
+  'SRQ':'#8ECAE0', 'STP':'#019901', 'SUD':'#EFE900', 'SVA':'#0A6937', 'SWA':'#304CB2', 'SWR':'#E60005',
+  'SXS':'#EE5F2A', 'SYR':'#172983', 'SZN':'#D41219', 'TAP':'#46A41A', 'TAR':'#D40000', 'TCV':'#6B4AA8',
+  'TGW':'#FFE900', 'TGZ':'#EB1F37', 'THA':'#370E62', 'THT':'#2DCCD3', 'THY':'#C90019', 'TKJ':'#008FDA',
+  'TOM':'#70CBF4', 'TRA':'#05CE78', 'TSC':'#00B3F0', 'TUA':'#009D3F', 'TUI':'#0B2D71', 'TVS':'#004289',
+  'TWI':'#00ACC8', 'UAE':'#D71921', 'UAL-sq':'#1414D2', 'UBA':'#582900', 'UPS':'#301506', 'UTY':'#0D2240',
+  'UZB':'#F8DA55', 'VBW':'#000000', 'VCV':'#EC6A18', 'VIR':'#66164A', 'VKG':'#383834', 'VLG':'#FFCC00',
+  'VOE':'#452325', 'VOI':'#000000', 'VOZ':'#E10A0A', 'VTE':'#003082', 'WIF':'#00602C', 'WJA':'#00AAA6',
+  'WSG':'#FFFFFF', 'ZMIL_AIO':'#1A1E3B', 'ZMIL_AME':'#C60B1E', 'ZMIL_ASF':'#C8102E', 'ZMIL_ASY':'#002F5E', 'ZMIL_BAF':'#ED2939',
+  'ZMIL_BFW':'#FFFFFF', 'ZMIL_BRS':'#000066', 'ZMIL_CEF':'#11457E', 'ZMIL_CFC':'#00005B', 'ZMIL_DAF':'#D00C33', 'ZMIL_EEF':'#000000',
+  'ZMIL_EGY':'#CE1126', 'ZMIL_FAF':'#C80000', 'ZMIL_FAG':'#74ACDF', 'ZMIL_FNF':'#FFFFFF', 'ZMIL_FPR':'#D91023', 'ZMIL_HAF':'#052355',
+  'ZMIL_HRZ':'#00288C', 'ZMIL_HVK':'#E30A17', 'ZMIL_IAF':'#FFFFFF', 'ZMIL_IAM':'#CE2B37', 'ZMIL_IFC':'#F15B25', 'ZMIL_KIW':'#002B5C',
+  'ZMIL_LAF':'#A00C1A', 'ZMIL_LYF':'#000000', 'ZMIL_NGR':'#008751', 'ZMIL_NOW':'#002868', 'ZMIL_RFF':'#DE0000', 'ZMIL_RFR':'#012169',
+  'ZMIL_RMF':'#3296FF', 'ZMIL_ROF':'#CE1126', 'ZMIL_RSF':'#00562A', 'ZMIL_SIV':'#FFFFFF', 'ZMIL_SUI':'#D52B1E'
 };
 // The tiles that are a flat square with a code set as text, and the code each one letters.
 window._ORB_TILE_LETTERS = {
@@ -17007,6 +17046,8 @@ window._GATE_ORB_LOOKS = {
   'F8':  { ground: '#7AFF94', ink: '#141414', code: '#1B2430' },
   'YN':  { ink: '#272626' },
   'DM':  { ink: '#520E77' },
+  '9K':  { ink: '#1F4FA2' },
+  'VL':  { ink: '#05164D' },
   '3H':  { ink: '#F1471D', code: '#231F20' },
   'AIE': { ink: '#F1471D', code: '#231F20' },
   // approved as drawn: a white mark and white glyphs on the blue of the brand
@@ -17124,7 +17165,20 @@ window._GATE_ORB_LOOKS = {
   // Republic flies for three mainlines and has no emblem: its orb is the gate carrier, never
   // letters. GoJet, Air Wisconsin, CommuteAir and Compass the same: regionals in the livery of a
   // mainline, with no emblem of their own on disk.
-  'YX': { none: 1 }, 'G7': { none: 1 }, 'ZW': { none: 1 }, 'C5': { none: 1 }, 'CP': { none: 1 }
+  'YX': { none: 1 }, 'G7': { none: 1 }, 'ZW': { none: 1 }, 'C5': { none: 1 }, 'CP': { none: 1 },
+  // Two airlines whose mark came from their own site, each a square bitmap.
+  // Eastern Air Express: glyphs in its navy on the sky blue of its badges. Its emblem is a whole square
+  // of bands and fills the orb, so the orb meets a panel with each band it carries to its edge: rim is
+  // the navy band and the gold band (a quarter and a tenth of the edge of the orb; the rest of the edge is
+  // that sky blue, and white, which no panel hides), each as its stylesheet states it, a step or two from
+  // the picture. The navy is the navy of its own panel, and the gold is lost on the brown panel of another
+  // gate.
+  // window._gateLowerPair reads it and gives the Your Aircraft panel a flat both stand clear of, and
+  // window._gateCardOrb does the same where the airline flies for another.
+  // Advanced Air: its site icon is a slate blue square, which sinks into every dark card, so its column
+  // is white and carries the navy cut of the same winged A that its site serves for light grounds.
+  'BBQ': { ink: '#010F3C', rim: ['#010F3C', '#FFB340'] },
+  'AN': { whiteArt: '/logos/airlines/us-regional/advanced-air-symbol-blue.png' }
 };
 
 // One ink for a ground: white where white reads on it at 3 to 1 or better, else a dark ink.
@@ -17747,11 +17801,15 @@ window._ORB_ART_GROUNDS = {
   '/logos/airlines/canadian-regional/airinuit-emblem.svg': { line: '#F1471D' },
   '/logos/airlines/canadian/flair-dot.svg': { ground: '#7AFF94' },
   '/logos/airlines/european/level-emblem.svg': { ground: '#3FA74D', second: '#00AADB' },
+  // Cape Air: the whole emblem, its line of words included, on the light blue of its own square
+  '/logos/airlines/us-regional/cape-air-emblem.svg': { ground: '#A6D5EC' },
   '/logos/airline-tiles/ASA-orb-glossy.svg': { ground: '#FFFFFF', inner: '#0C4368' },
   '/logos/airline-tiles/AUA.svg': { ground: '#D81E05', second: '#FFFFFF' },
   // two tiles a white disc carried inside its ring, which fill their orb now (window._gateOrbBadge):
   // the blue lines of Copa over its white (the rim 83 hundredths blue), the gold of PAL
   '/logos/airline-tiles/CMP.svg': { ground: '#0032A0', second: '#FFFFFF' },
+  // Denver Air Connection: a navy ground over a green wave, the rim 47 hundredths navy and 53 green
+  '/logos/airline-tiles/DenverAirConnection-Emblem.svg': { ground: '#004B85', second: '#58AE41' },
   '/logos/airline-tiles/PB.svg': { ground: '#FFA300' },
   '/logos/airline-tiles/PCO.svg': { ground: '#0B3371', second: '#F5891D' },
   '/logos/airline-tiles/QFA.svg': { ground: '#BE0000', second: '#FF0000' },
@@ -18109,7 +18167,13 @@ window._gateLowerPair = function (code) {
     var ringC = '';
     try { var KR = window._gateCardPaint(raw, true); ringC = window._gateColumnRing(raw, KR.at, KR.kind === 'dark'); } catch (eR) { ringC = ''; }
     if (ringC) disc = ringC;
-    if (!window._gateDiscSinks(disc, p.b) && window._gateRingClear(ringC, [p.b])) return out;
+    // A PICTURE THAT FILLS ITS ORB WITH BANDS OF MORE THAN ONE COLOUR meets the panel with every band
+    // it carries to its edge, not only with the ground its badges take (rim, in its row of the table of
+    // looks). Where one of those bands would be lost in the panel, the panel takes the first flat every
+    // band stands clear of, as it does for a round badge, the grey of the grey wave among them.
+    var rims = [].concat((window._GATE_ORB_LOOKS && window._GATE_ORB_LOOKS[D.carrier] && window._GATE_ORB_LOOKS[D.carrier].rim) || []);
+    var rimLost = function (d) { return rims.some(function (r) { return window._gateDiscSinks(r, d); }); };
+    if (!window._gateDiscSinks(disc, p.b) && window._gateRingClear(ringC, [p.b]) && !rimLost(p.b)) return out;
     var words = (typeof RC2_B_WORDS !== 'undefined') ? RC2_B_WORDS : ['#FFFFFF'];
     var list = [window._gateCardFlat(raw), window._GATE_CARD_DARKS[D.carrier], window._GATE_CARD_DARK];
     // a column whose orb is a round badge (window._gateOrbBadge) has no white disc to fall back on: its
@@ -18117,13 +18181,13 @@ window._gateLowerPair = function (code) {
     // where its discs meet it, as the panel of the Your Aircraft orb of an operator is (window._gateCardOrb),
     // and where none will do it takes, of those that hold the words, the one its discs differ from most
     // (a ring mark is offered the same grey, and takes the flat its ring differs from most likewise)
-    var badge = !!window._gateOrbBadge(raw) || !!ringC;
+    var badge = !!window._gateOrbBadge(raw) || !!ringC || rims.length > 0;
     if (badge) list.push(window._GATE_CARD_GREY);
     var far = '', farE = window._orbDeltaE(disc, p.b);
     for (var i = 0; i < list.length; i++) {
       var d = list[i];
       if (!d || words.some(function (w) { return _rc2Contrast(d, w) < 4.5; })) continue;
-      if (window._gateDiscSinks(disc, d) || !window._gateRingClear(ringC, [d])) {
+      if (window._gateDiscSinks(disc, d) || !window._gateRingClear(ringC, [d]) || rimLost(d)) {
         if (badge && window._orbDeltaE(disc, d) > farE) { farE = window._orbDeltaE(disc, d); far = String(d).toUpperCase(); }
         continue;
       }
@@ -18723,7 +18787,12 @@ window._gateCardOrb = function (gateCode, opCode) {
       ringP = window._gateOrbRingInk(P.path, keepsWhite ? imgStyle : String(imgStyle).replace('filter:brightness(0) invert(1);', ''));
       if (ringP) shown = ringP;
     }
-    if (lower && (window._gateDiscSinks(shown, lower) || !window._gateRingClear(ringP, [lower]))) {
+    // A PICTURE OF BANDS (rim, in the table of looks: window._gateLowerPair) that an operator brings to the
+    // gate of another airline meets the panel with every band too. It fills its orb, as a round badge does:
+    // never set in a white disc, and the panel takes the first flat every band stands clear of.
+    var rims = own ? [] : [].concat((window._GATE_ORB_LOOKS && window._GATE_ORB_LOOKS[c] && window._GATE_ORB_LOOKS[c].rim) || []);
+    var rimLost = function (d) { return rims.some(function (r) { return window._gateDiscSinks(r, d); }); };
+    if (lower && (window._gateDiscSinks(shown, lower) || !window._gateRingClear(ringP, [lower]) || rimLost(lower))) {
       var whose = onGateDisc ? gate : code;
       var NW = window._gateOrbNatural(whose);
       var W = window._gateOrbWhite(code, P, window._gateWhiteInk(whose, NW.ground));
@@ -18751,7 +18820,7 @@ window._gateCardOrb = function (gateCode, opCode) {
           if (!panel && farRD) { panel = farRD; panelOpen = true; }
           ringNow = true;
         }
-      } else if (W.inset && !(Aw.line && !Aw.ground)) {
+      } else if (rims.length || (W.inset && !(Aw.line && !Aw.ground))) {
         // NO CIRCLE INSIDE A CIRCLE (window._gateOrbBadge): the white disc would carry a round badge
         // inside its ring. The badge fills the orb instead, edge to edge on a clear box, and the panel
         // under it gives the contrast: the first flat dark it does not sink into (the flat dark of the
@@ -18768,7 +18837,7 @@ window._gateCardOrb = function (gateCode, opCode) {
         for (var fi = 0; fi < flats.length; fi++) {
           var fd = flats[fi];
           if (!fd || (typeof _rc2Contrast === 'function' && words.some(function (wd) { return _rc2Contrast(fd, wd) < 4.5; }))) continue;
-          if (window._gateDiscSinks(bShown, fd) || (Bp.second && window._gateDiscSinks(Bp.second, fd)) || (window._gateWarm(bShown) && window._gateBrown(fd))) {
+          if (window._gateDiscSinks(bShown, fd) || (Bp.second && window._gateDiscSinks(Bp.second, fd)) || rimLost(fd) || (window._gateWarm(bShown) && window._gateBrown(fd))) {
             if (window._orbDeltaE(bShown, fd) > farE) { farE = window._orbDeltaE(bShown, fd); farD = String(fd).toUpperCase(); }
             continue;
           }
@@ -18971,7 +19040,20 @@ var AIRLINE_EMBLEM_FILES = window._AIRLINE_EMBLEM_FILES = {
         '4N':  '/logos/airline-tiles/AirNorth-Emblem.svg',   // Air North
         '3H':  '/logos/airline-tiles/AIE.svg',               // v24150 — Air Inuit: its tile named here, where it was reached only after a missing file
         'DM':  '/logos/airline-tiles/DWI.svg',               // v24150 — Arajet: its tile, as supplied (the orb printed the letters DM before)
+        'BBQ': '/logos/airlines/us-regional/eastern-air-express-emblem.png',   // Eastern Air Express: the emblem of its own site (the orb printed the letters BBQ before)
+        'AN':  '/logos/airlines/us-regional/advanced-air-emblem.png',          // Advanced Air: the icon of its own site (the orb printed the letters AN before)
         'YN':  '/logos/airline-tiles/CRQ.svg',               // v24150 — Air Creebec: its tile, as supplied art on its own ground; the emblem is black and is never inked white
+        // Cape Air: its two gulls on the light blue of its emblem, the supplied emblem with its line of
+        // words left out, the gulls set 0.9 of their size so the round orb keeps the wing tips (the
+        // farthest point 0.95 of the radius). The whole emblem is drawn on the map hold alone, the one
+        // surface large enough to read its words and the one that never turns like a coin.
+        '9K':  '/logos/airline-tiles/KAP.svg',
+        // Lufthansa City Airlines: its crane on the yellow of the Lufthansa tile, as DLH.svg draws the crane of
+        // Lufthansa, the ring of the supplied emblem left out: the edge of the orb is its one circle.
+        'VL':  '/logos/airline-tiles/LufthansaCityAirlines-Emblem.svg',
+        // Denver Air Connection: its tile as drawn for the boards, the white italic DAC on a navy ground over
+        // a green wave. The rim is two colours, so its five discs take the navy of the accent table.
+        'KG':  '/logos/airline-tiles/DenverAirConnection-Emblem.svg',
         // US majors — symbol-only emblems (rendered white on the accent badge)
         // v23394 — was united-globe-clean.svg, which is fill="#FFFFFF" and
         // NOTHING else. Every surface falling through to this map drew a white
@@ -22284,7 +22366,10 @@ function _buildV2MapCol(ctx, vars) {
     // v23123 (reintroduced from the reverted v23113) —
     // The colour widget.
     'DL': '/logos/airlines/us-major/delta-emblem-colour.svg',
-    'DAL': '/logos/airlines/us-major/delta-emblem-colour.svg'
+    'DAL': '/logos/airlines/us-major/delta-emblem-colour.svg',
+    // Cape Air: the whole emblem, its line of words included. The hold is about 305 px square, so the
+    // capitals of the line are 16 px tall here; the sky plate (142 px) and the turning marks keep the gulls
+    '9K': '/logos/airlines/us-regional/cape-air-emblem.svg'
   };
   // v23312 — through the shared resolver. On the Cathay gate C30: this orb
   // rendered a lettered 'CX' chip while the inbound card beside it wore the
@@ -23429,6 +23514,21 @@ function uxgGateHtml(ctx) {
           + '" alt="' + ALLIANCE_NAMES.star + '" onload="this.classList.add(\'loaded\')" onerror="this.style.display=\'none\';">';
       }
     }
+    // 2026 — THE HUNDREDTH YEAR OF LUFTHANSA. While a Lufthansa flight boards, up to 31 Dec 2026 on
+    // the calendar of the airport (_lhCentennialOn), the strip wears the centenary mark of Lufthansa
+    // on the left of the words, in the place of the mark of the carrier: the number 100 with the crane
+    // across its 1, over 1926 | 2026, in the navy of Lufthansa on the white strip. It keeps still where
+    // the mark it stands for turns like a coin, as its dates would read mirrored halfway round. The
+    // Star Alliance star is the divider between the two languages (after the words with one language),
+    // as on a United gate in its hundredth year.
+    var _lh100 = !_u100 && /^(boarding|finalcall|final-call|final)$/.test(String(_stripState || ''))
+      && (typeof _lhCentennialOn === 'function') && _lhCentennialOn(airlineCode, tz, Date.now());
+    if (_lh100 && !_bwStar) {
+      // a row filed under DLH has no ALLIANCE_MAP entry and so no star of its own; Lufthansa is a
+      // Star Alliance member, so the divider is still the star
+      _bwStar = '<img class="g8-r1-star g8-r1-alliance-star" src="' + ALLIANCE_LOGOS.star.replace('star-3d-tile.jpg', 'star-3d-symbol.webp')
+        + '" alt="' + ALLIANCE_NAMES.star + '" onload="this.classList.add(\'loaded\')" onerror="this.style.display=\'none\';">';
+    }
     // Middle: NOW BOARDING while boarding is actually on; Welcome otherwise.
     var _bwMidWords;
     if (/^(boarding|finalcall|final-call|final)$/.test(String(_stripState || ''))) {
@@ -23441,6 +23541,8 @@ function uxgGateHtml(ctx) {
       // On a United gate in its hundredth year the Star Alliance star is the
       // divider between the two halves instead of the bar.
       if (_u100 && _bwStar) _bwMidWords = _gateLbl('nowBoarding', _frF, function (w) { return w; }, ' <span class="g8-bw-star g8-bw-star-mid">' + _bwStar + '</span> ', true);
+      // and on a Lufthansa gate in its hundredth year
+      if (_lh100 && _bwStar) _bwMidWords = _gateLbl('nowBoarding', _frF, function (w) { return w; }, ' <span class="g8-bw-star g8-bw-star-mid">' + _bwStar + '</span> ', true);
     } else {
       _bwMidWords = _gateLbl('welcome', _frF, function(w){ return w; }, ' <span class="g8-bw-sep">\u00b7</span> ');
     }
@@ -23459,13 +23561,18 @@ function uxgGateHtml(ctx) {
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar && !_u100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '')
         + '<img class="g8-bw-u100-words"' + _u100T + ' src="/logos/airlines/us-major/united-100-years-words.png?v=24215" width="212" height="161" alt="">';
+    } else if (_lh100) {
+      var _lh100StarMid = _bwMidWords.indexOf('g8-bw-star-mid') >= 0;
+      _bwMid = '<img class="g8-bw-lh100" src="/logos/airlines/european/lufthansa-100-years.svg?v=24191" width="598" height="385" alt="">'
+        + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
+        + (_bwStar && !_lh100StarMid ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '');
     } else {
       _bwMid = (_bwEmb ? '<img class="g8-bw-emblem"' + _bwSpin + ' src="' + _bwEmb + '" alt=""' + window._gateMarkAttrs(_bwPick) + '>' : '')
         + '<div class="g8-bw-text">' + _bwMidWords + '</div>'
         + (_bwStar ? '<span class="g8-bw-star">' + _bwStar + '</span>' : '');
     }
     return '<div class="g8-board-welcome g8-bw-clocked">'
-      + _bwClock.replace('::MID::', '<div class="g8-bw-mid' + (_u100 ? ' g8-bw-u100-mid' : '') + '">' + _bwMid + '</div>')
+      + _bwClock.replace('::MID::', '<div class="g8-bw-mid' + (_u100 ? ' g8-bw-u100-mid' : '') + (_lh100 ? ' g8-bw-lh100-mid' : '') + '">' + _bwMid + '</div>')
       + '</div>';
   }
 
@@ -30187,6 +30294,19 @@ function _uaCentennialOn(airline, tz, ts) {
     if (!UA_CENTENNIAL.airlines[String(airline || '').trim().toUpperCase()]) return false;
     var key = fidsLocalDateKey(ts, tz);
     return /^\d{4}-\d{2}-\d{2}$/.test(String(key || '')) && key <= UA_CENTENNIAL.last;
+  } catch (e) { return false; }
+}
+// 2026 — the hundredth year of Lufthansa, 1926 to 2026. The boarding strip on a Lufthansa gate wears
+// its centenary mark (_boardWelcomeStripHtml) through the last day below, on the calendar of the
+// airport, and drops it by itself at the midnight of that airport, as the strip of a United gate wears
+// the United one. Only the codes of Lufthansa itself: Lufthansa City Airlines, CityLine, Eurowings,
+// Discover and the other airlines of the group keep the plain strip. Pure (tests/lufthansa-centennial.test.js).
+var LH_CENTENNIAL = { airlines: { LH: 1, DLH: 1 }, last: '2026-12-31' };
+function _lhCentennialOn(airline, tz, ts) {
+  try {
+    if (!LH_CENTENNIAL.airlines[String(airline || '').trim().toUpperCase()]) return false;
+    var key = fidsLocalDateKey(ts, tz);
+    return /^\d{4}-\d{2}-\d{2}$/.test(String(key || '')) && key <= LH_CENTENNIAL.last;
   } catch (e) { return false; }
 }
 // True when `now` falls on 1–15 August on Moncton's calendar. Pure: the
@@ -38470,6 +38590,7 @@ const AIRLINE_NAME = {
   'ITY': 'ITA Airways',             // same shape: the ICAO form of AZ
   'LF':  'Contour Airlines',        // 39 flights at DEN
   'KG':  'Denver Air Connection',   // 32 at DEN
+  'VL':  'Lufthansa City Airlines', // of the Lufthansa group, in its own name and lettering
   'JX':  'STARLUX Airlines',        // has symbols/airlines/JX.svg already
   'AN':  'Advanced Air',
   '4B':  'Boutique Air',
@@ -38568,7 +38689,7 @@ const AIRLINE_NAME = {
   'JJ':'LATAM BRASIL','AD':'AZUL',         'LA':'LATAM',       'JA':'JETSMART',    'AR':'AEROLINEAS',
   'CM':'COPA',        'AV':'AVIANCA',      'MX':'BREEZE',      'AM':'AEROMEXICO',  'XN':'MEXICANA',  'G3':'GOL',
   'Y4':'VOLARIS',     'VB':'VIVAAEROBUS', 'UP':'BAHAMASAIR',  '4C':'LATAM',
-  'H2':'SKY AIRLINE', 'ZP':'PARANAIR',     /* v23230 — MIA feed rows that rendered as raw codes in the app */
+  'H2':'SKY AIRLINE', 'H8':'SKY AIRLINE', 'ZP':'PARANAIR',     /* v23230 — MIA feed rows that rendered as raw codes in the app */
   // 4T is Rise Air of Saskatoon (the code of Transwest Air before the two
   // northern Saskatchewan airlines merged in 2021), as the worker files it
   // (YXE_AIRLINE_IATA) and as Saskatoon names it on every 4T row. The table
@@ -38659,8 +38780,11 @@ const IATA_TO_TILE_ICAO = {
   'B6':'JBU',  'AS':'ASA',  'F9':'FFT',  'G4':'AAY',  'HA':'HAL',
   'SY':'SCX',  'OO':'SKW',  'YV':'ASH',
   'MX':'MXY',   // Breeze — MXY.svg tile existed but the map never learned it
+  '9K':'KAP',   // Cape Air: its two gulls on the light blue of the supplied emblem, the line of words left out
+  'KG':'DenverAirConnection-Emblem',   // Denver Air Connection: its DAC tile as drawn for the boards, filed under a name that is not a designator
   // Europe
   'LH':'DLH',  'BA':'BAW',  'AF':'AFR',  'KL':'KLM',  'VS':'VIR',
+  'VL':'LufthansaCityAirlines-Emblem',   // Lufthansa City Airlines: its crane on the yellow of the Lufthansa tile, the ring of the supplied emblem left out
   // AZ is ITA Airways, not Alitalia: Alitalia stopped flying in October 2021
   // and ITA took over the code. Both name tables already said ITA and the ICAO
   // normaliser already folded ITY into AZ — only this pointer still named
@@ -38714,6 +38838,9 @@ const IATA_TO_TILE_ICAO = {
   'LA':'LAN',  'JJ':'LAN',  'AD':'AZU',  'AR':'ARG',  'CM':'CMP',
   'AV':'AVA',  'AM':'AMX',  'Y4':'VOI',  'G3':'GLO',  'UP':'BHS',
   'DM':'DWI',   // v24150 — Arajet: the supplied tile, its macaw on the purple of the airline
+  // Contour drew a lettered square. Its tile is the emblem its own site serves, its paths as served, on a
+  // ground that site paints behind it (docs/assets/airline-mark-sources.md names the file and the page).
+  'LF':'VTE',   // Contour: the emblem of its header logo on the navy of its header bar
   // Bolivia — Boliviana de Aviación. IATA OB → ICAO BOV (BOV.svg).
   // NOTE: LZB.svg is Bulgaria Air, NOT BoA — do not map OB to LZB.
   'OB':'BOV',
@@ -38726,7 +38853,7 @@ const IATA_TO_TILE_ICAO = {
   'JX':'SJX',  'N0':'NBT',  'Z0':'NBT',  'KC':'KZR',  'KM':'KMM',  'HY':'UZB',  'UX':'AEA',  'MF':'CXA',
   'S4':'RZO',  'XQ':'SXS',  'UL':'ALK',  'PK':'PIA',  'KX':'CAY',  'TN':'THT',  'FJ':'FJI',  'PX':'ANG',
   'OM':'MGL',  'ZL':'RXA',  '5J':'CEB',  'GS':'GCR',  'HX':'CRK',  'JD':'CBJ',  'SB':'ACI',
-  'AH':'DAH',  'KU':'KAC',  'XY':'KNE',  'ZH':'CSZ',  'QS':'TVS',  'NO':'NOS',  'H2':'SKU',  'BG':'BBC',
+  'AH':'DAH',  'KU':'KAC',  'XY':'KNE',  'ZH':'CSZ',  'QS':'TVS',  'NO':'NOS',  'H2':'SKU',  'H8':'SKU',  'BG':'BBC',
   'FB':'LZB',  'XC':'CAI',  'XR':'CAI',
   // TUI: the smile, filed under TUI Airways. TUI fly drew a square with TUI typed on it.
   'BY':'TOM',  'TB':'TOM',  'X3':'TOM',
@@ -38917,6 +39044,7 @@ const IATA_TO_WORDMARK = {
   // white. The file is already tight: its ink fills 100% of the box, so it
   // needed no crop the way easyJet and Etihad did.
   'LH': 'lufthansa',
+  'VL': 'lufthansa-city-airlines',   // Lufthansa City Airlines: the supplied lettering, Lufthansa in its navy and City Airlines in its blue grey for light grounds, white for dark
   // v23371 - Austrian. Red #dc0d15, so -light is reversed to white.
   'OS': 'austrian',
   // v23374 - SAS. Supplied fill #000099 is a deep blue that would disappear
@@ -38978,6 +39106,8 @@ const IATA_TO_WORDMARK = {
   'PT':'piedmont',         // Piedmont Airlines (IATA: PT, ICAO: PDT — flies as American Eagle)
   // YV (Mesa Airlines) and 9E (Endeavor Air) have no wordmark files yet — falls back to text
   '9X':'mokulele',  // Mokulele / Southern Airways Express
+  '9K':'cape-air',  // Cape Air: the supplied lettering, its blue for light grounds and white for dark
+  'KG':'denver-air-connection',  // Denver Air Connection: the supplied lettering, green Denver and navy Air over CONNECTION, white for dark grounds
   // Europe
   'BA':'british-airways',  'AF':'air-france',  'KL':'klm',
   'FI':'icelandair',       // official Commons artwork, lettering split from the tail-fin (Jul 2026)
@@ -39180,6 +39310,9 @@ const LOGO_SUBFOLDER = {
   'gol-wordmark-light.svg':'airlines/asian-other', 'gol-wordmark-dark.svg':'airlines/asian-other',
   'copa-wordmark-light.svg':'airlines/asian-other', 'copa-wordmark-dark.svg':'airlines/asian-other',
   'arajet-wordmark-light.svg':'airlines/asian-other', 'arajet-wordmark-dark.svg':'airlines/asian-other', 'arajet.svg':'airlines/asian-other',
+  'cape-air-wordmark-light.svg':'airlines/us-regional', 'cape-air-wordmark-dark.svg':'airlines/us-regional',
+  'denver-air-connection-wordmark-light.svg':'airlines/us-regional', 'denver-air-connection-wordmark-dark.svg':'airlines/us-regional',
+  'lufthansa-city-airlines-wordmark-light.svg':'airlines/european', 'lufthansa-city-airlines-wordmark-dark.svg':'airlines/european',
   'british-airways-speedmarque.svg':'airlines/european',
   'clarion.png':'hotels/choice-le-meridien', 'comair-logo.jpg':'airlines/us-regional', 'comfort-inn.png':'hotels/choice-le-meridien', 'courtyard.png':'hotels/marriott',
   'courtyard.svg':'hotels/marriott', 'crowne-plaza.png':'hotels/ihg', 'crowne-plaza.svg':'hotels/ihg', 'days-inn.jpg':'hotels/wyndham',
@@ -39468,6 +39601,7 @@ const LOGO_ASPECT = {
   '/logos/airline-tiles/DAL-red.svg': 1,
   '/logos/airline-tiles/DLH.svg': 1,
   '/logos/airline-tiles/DWI.svg': 1,
+  '/logos/airline-tiles/DenverAirConnection-Emblem.svg': 1,
   '/logos/airline-tiles/EDW.svg': 1,
   '/logos/airline-tiles/EIN.svg': 1,
   '/logos/airline-tiles/ETD.svg': 1,
@@ -39497,6 +39631,7 @@ const LOGO_ASPECT = {
   '/logos/airline-tiles/JZA.svg': 1,
   '/logos/airline-tiles/KAC.svg': 1,
   '/logos/airline-tiles/KAL.svg': 1,
+  '/logos/airline-tiles/KAP.svg': 1,
   '/logos/airline-tiles/KLM.svg': 1,
   '/logos/airline-tiles/KMM.svg': 1,
   '/logos/airline-tiles/KNE.svg': 1,
@@ -39506,6 +39641,7 @@ const LOGO_ASPECT = {
   '/logos/airline-tiles/LOG.svg': 1,
   '/logos/airline-tiles/LOT.svg': 1,
   '/logos/airline-tiles/LZB.svg': 1,
+  '/logos/airline-tiles/LufthansaCityAirlines-Emblem.svg': 1,
   '/logos/airline-tiles/MAS.svg': 1,
   '/logos/airline-tiles/MEA.svg': 1,
   '/logos/airline-tiles/MGL.svg': 1,
@@ -39561,6 +39697,7 @@ const LOGO_ASPECT = {
   '/logos/airline-tiles/VLG.svg': 1,
   '/logos/airline-tiles/VOI.svg': 1,
   '/logos/airline-tiles/VOZ.svg': 1,
+  '/logos/airline-tiles/VTE.svg': 1,
   '/logos/airline-tiles/WJA.svg': 1,
   '/logos/airline-tiles/WSG.svg': 1,
   '/logos/airline-tiles/WZZ.svg': 1,
@@ -39701,6 +39838,8 @@ const LOGO_ASPECT = {
   '/logos/airlines/european/level-wordmark-dark.svg': 3.4068,
   '/logos/airlines/european/level-wordmark-light.svg': 3.4068,
   '/logos/airlines/european/level.svg': 5.528,
+  '/logos/airlines/european/lufthansa-city-airlines-wordmark-dark.svg': 10.8551,
+  '/logos/airlines/european/lufthansa-city-airlines-wordmark-light.svg': 10.8551,
   '/logos/airlines/european/lufthansa-wordmark-dark.svg': 6.0345,
   '/logos/airlines/european/lufthansa-wordmark-light.svg': 6.0345,
   '/logos/airlines/european/pegasus-wordmark-dark.svg': 5.6704,
@@ -39807,6 +39946,12 @@ const LOGO_ASPECT = {
   '/logos/airlines/us-major/united-wordmark-color.svg': 7.7482,
   '/logos/airlines/us-major/united-wordmark-light.svg': 7.705,
   '/logos/airlines/us-major/united.svg': 5.416,
+  '/logos/airlines/us-regional/advanced-air-emblem.png': 1,
+  '/logos/airlines/us-regional/cape-air-wordmark-dark.svg': 2.8593,
+  '/logos/airlines/us-regional/cape-air-wordmark-light.svg': 2.8593,
+  '/logos/airlines/us-regional/denver-air-connection-wordmark-dark.svg': 2.9548,
+  '/logos/airlines/us-regional/denver-air-connection-wordmark-light.svg': 2.9548,
+  '/logos/airlines/us-regional/eastern-air-express-emblem.png': 1,
   '/logos/airlines/us-regional/piedmont-wordmark-dark.svg': 10.1351,
   '/logos/airlines/us-regional/piedmont-wordmark-light.svg': 10.1351,
   '/logos/airlines/us-regional/skywest-airlines-wordmark-dark.svg': 4.2854,
@@ -39873,6 +40018,11 @@ try { if (typeof window !== 'undefined') { window._logoAspect = _logoAspect; win
 // all of that.
 var WM_STACK_MAX_AR = 4;   // only art narrower than 4:1 is read
 var WM_STACK_MAX_K = 2;    // never more than twice the one-line slot
+// A ONE-LINE WORDMARK WHOSE CAPITALS FILL ONLY PART OF ITS BOX, with the slot multiplier that draws
+// those capitals as tall as the letters of every other one-line wordmark. Cape Air: its capitals reach
+// 0.70 of its height, the descender of its p the rest, so at the one-line slot its name read at 70 per
+// cent of the size of the names beside it. 1 / 0.70 = 1.429, under the ceiling of twice the slot.
+var WM_BELT_K_SET = { '/logos/airlines/us-regional/cape-air-wordmark-light.svg': 1.429, '/logos/airlines/us-regional/cape-air-wordmark-dark.svg': 1.429 };
 var _WM_STACK_K = {};      // artwork path (no query) -> slot multiplier; 1 = one line
 function _wmArtKey(src) {
   return String(src || '').split('#')[0].split('?')[0];
@@ -39928,6 +40078,7 @@ function _wmLinesK(p) {
 // multiplier once it has been read, nothing before that or for one line.
 function _wmStackAttrs(src) {
   var k = _WM_STACK_K[_wmArtKey(src)];
+  if (typeof k !== 'number' && typeof WM_BELT_K_SET !== 'undefined' && typeof WM_BELT_K_SET[_wmArtKey(src)] === 'number') k = _WM_STACK_K[_wmArtKey(src)] = WM_BELT_K_SET[_wmArtKey(src)];
   return (typeof k === 'number' && k > 1)
     ? { cls: ' wm-stacked', style: ' style="--wm-k:' + k.toFixed(3) + '"' }
     : { cls: '', style: '' };
@@ -39937,6 +40088,7 @@ function _wmStackOnLoad(img) {
   try {
     var key = _wmArtKey(img.getAttribute('src'));
     var k = _WM_STACK_K[key];
+    if (typeof k !== 'number' && typeof WM_BELT_K_SET !== 'undefined' && typeof WM_BELT_K_SET[key] === 'number') k = _WM_STACK_K[key] = WM_BELT_K_SET[key];
     if (typeof k !== 'number') {
       var p = _wmLineProfile(img);
       if (!p) return;   // not readable: one line, and asked again next time
@@ -40066,6 +40218,9 @@ const IATA_TO_EMBLEM = {
   // also restores the emblem beside the banner wordmark.
   '4N': '/logos/airline-tiles/AirNorth-Emblem.svg',   // Air North — blue mark on its orange ground
   'DM': '/logos/airlines/asian-other/arajet-emblem.svg', // v24150 — Arajet: the macaw alone beside its lettering in the gate header (the rows keep its tile)
+  '9K': '/logos/airline-tiles/KAP.svg',               // Cape Air: its gull tile, the file its orbs draw
+  'VL': '/logos/airline-tiles/LufthansaCityAirlines-Emblem.svg',   // Lufthansa City Airlines: its crane tile, the file its orbs draw
+  'KG': '/logos/airline-tiles/DenverAirConnection-Emblem.svg',   // Denver Air Connection: its DAC tile, the file its orbs draw
   // v23770 — Canadian North, the same hole: the orb had this tile since
   // v23738 and the row never did. Both forms, as the feeds send either.
   '5T': '/logos/airline-tiles/CanadianNorth-Emblem.svg',   // Canadian North — white mark on its red ground
@@ -40087,6 +40242,10 @@ const IATA_TO_EMBLEM = {
   'MX': '/logos/airlines/us-major/breeze-airways-emblem.png',  // Breeze checkmark on navy square
   'VB': '/logos/airlines/asian-other/vivaaerobus-emblem.webp',  // Viva green leaf-shape "a" emblem
   'BW': '/logos/airlines/asian-other/caribbean-emblem.png',     // Caribbean hummingbird (official brand art; no tile exists)
+  // Two airlines whose own site serves the emblem as a square bitmap and nothing else: the row, the belt
+  // and the phone draw that square as they draw a tile (mkLogo, the emblem with no lettering).
+  'BBQ': '/logos/airlines/us-regional/eastern-air-express-emblem.png',   // Eastern Air Express, as Miami files it
+  'AN': '/logos/airlines/us-regional/advanced-air-emblem.png',            // Advanced Air
   // US majors — these render wordmark-alone (TILE_SKIP_WORDMARK_ONLY), but the
   // wordmark text by itself loses the iconic brand symbol. Show the symbol in
   // the emblem slot ALONGSIDE the existing wordmark (wordmark text untouched).
@@ -40404,6 +40563,16 @@ function mkLogo(code, faName) {
     return `<img class="full-logo" data-code="${_cAttr}" data-logo-set="tile" alt="${_nameAttr}" src="/logos/airline-tiles/${IATA_TO_TILE_ICAO[c]}.svg" onerror="logoFallback(this)">`;
   }
   
+  // AN EMBLEM AND NO LETTERING: THE EMBLEM IS THE MARK OF THE ROW. The branch at the top reads the
+  // emblem map only beside lettering, so an airline with an emblem on disk and no lettering fell to
+  // the lettered square. Two airlines serve their emblem as a square bitmap on their own site and
+  // nothing a tile could be made from (a tile is paths only): Eastern Air Express and Advanced Air.
+  // The row and the belt draw that square whole and in its own colours, as they draw a tile, with
+  // no filter; a file that fails to load falls to the lettered square, as a tile does.
+  if (IATA_TO_EMBLEM[c]) {
+    return `<img class="full-logo airline-emblem" data-code="${_cAttr}" data-logo-set="emblem" alt="${_nameAttr}" src="${IATA_TO_EMBLEM[c]}" onerror="logoFallback(this)">`;
+  }
+
   // PRIORITY 2: existing local transparent wordmark (legacy).
   // These are full lockups (logo+name) so the separate text label is
   // suppressed — data-logo-set="wordmark" triggers the CSS rule that
@@ -69247,9 +69416,21 @@ var WELCOME_CARD_NO_EMBLEM = {
   // v23994 — as Icelandair: the navy square sinks into the card, and so does
   // the dark-blue half of the bird inside it (#1c4093, 1.7:1 on the card).
   'A3':  "Aegean's navy square and the dark half of its bird sink into the card",
+  // Cape Air: the white lettering alone on its blue. Its gulls sit on the light blue square of its tile,
+  // which would be a pale box on the card, and its full emblem carries a line of words too small to read there.
+  '9K':  'Cape Air: its gulls sit on a light blue square, a pale box on the blue card',
+  // Denver Air Connection: as Aegean, the navy half of its tile reads at 1.5 to 1 on its navy card and sinks into it
+  'KG':  'Denver Air Connection: the navy half of its tile sinks into the navy card',
   // v24091 — the orb's ASA-orb.svg (the face in a white ring) would be a
   // white disc on the card, and the face's own navy square sinks into it.
-  'AS':  "Alaska's face is a navy square that sinks into the card, or a white ring"
+  'AS':  "Alaska's face is a navy square that sinks into the card, or a white ring",
+  // Advanced Air: the icon of its site is a slate blue square, a box on its deep blue card that reads
+  // at 7 per cent there. The card types its name alone.
+  'AN':  'the site icon of Advanced Air is a slate blue square that sinks into its deep blue card',
+  // Eastern Air Express: its emblem is a whole square of bands, and its navy band (#020C3C, a quarter
+  // of the picture and most of the edge that faces the name) is the navy of its own card to the eye
+  // (CIEDE2000 1). The card types its name alone.
+  'BBQ': 'the navy band of the Eastern Air Express emblem is the navy of its own card, and the edge of the picture that faces the name goes with it'
 };
 
 // Lettering this card draws where the board's wordmark table names another
@@ -69300,8 +69481,11 @@ var WELCOME_CARD_LETTER_HEIGHT = {
   'VB':  0.65,  // viva, with the mark above its a
   '2L':  0.67,  // helvetic over airways
   'QR':  0.67,  // QATAR over AIRWAYS
+  '9K':  0.70,  // Cape Air: one line, the descender of its p under the baseline
   'PD':  0.72,  // porter: a descender below, an ascender above
   'AV':  0.73,  // avianca: lower case with no ascender, under the dot of its i
+  'VL':  0.77,  // Lufthansa City Airlines: one line, its capitals L and A to their baseline, the y of City under it
+  'KG':  0.49,  // Denver Air Connection: the capitals of Denver Air, under its arc, over CONNECTION
   'QK':  0.84   // Jazz: a script with a long tail
 };
 

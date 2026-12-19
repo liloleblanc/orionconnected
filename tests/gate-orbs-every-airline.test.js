@@ -442,6 +442,8 @@ const LEDGER = {
   // white ring. NO CIRCLE INSIDE A CIRCLE (decision of 15 November 2026): the tile fills its orb on the
   // dark plate, beside five discs of its navy half, and is the case Level is.
   '8P': 'PCO.svg is navy and orange in two halves: no single ground. Its tile fills the orb on the dark plate beside five navy discs (no white ring round it since the decision of 15 November 2026 against a circle inside a circle). It needs a mark on one ground.',
+  // Denver Air Connection: its tile, drawn for the boards, is the case Pacific Coastal is
+  'KG': 'DenverAirConnection-Emblem.svg is a navy ground over a green wave, the rim in two halves: no single ground. Its tile fills the orb beside five discs of its navy, the value of the accent table. It needs a mark on one ground.',
   'W6': GRADIENT, 'W4': GRADIENT,
   // Austrian: the red of its tile holds two thirds of the rim; a white band crosses the rest and
   // fills more of the disc than the red does. Beside five red discs the orb reads half white.
@@ -472,7 +474,9 @@ const LEDGER = {
 // tile fills its orb on the dark plate, and it is back in the ledger beside Level.)
 // (World Atlantic as Miami files it, WAL, was the eighth. It is its two-letter code now, by the
 // callsign table, and is in the ledger beside WL: see below.)
-const WHITE_SETTLED = { letters: ['BBQ', 'C5', 'CP', 'G7', 'YX', 'ZW'] };
+// (Eastern Air Express, BBQ, lettered itself on a white disc here until the emblem of its own site was
+// installed: a column of its sky blue now, tests/charter-marks-brand.test.js)
+const WHITE_SETTLED = { letters: ['C5', 'CP', 'G7', 'YX', 'ZW'] };
 // And one tile is plainly the mark of its airline and still not named: the black S of Spirit on
 // its yellow. Spirit stopped flying and its rows are kept off every board (FILTER_OUT), and a
 // code kept off keeps no tile pointer (tests/carrier-branding-contract.test.js).
@@ -480,7 +484,9 @@ const TILE_OFF_BOARD = 'NKS.svg is plainly the mark of Spirit, the black S on it
 const REFUSED_TILES = { BI: 'RBA', NK: 'NKS' };
 LEDGER.BI = TILE_REFUSED;
 LEDGER.NK = TILE_OFF_BOARD;
-for (const c of ('2T 3K 4B 4T 5F 7F 8M 8T 9C 9K AN AX BJ BM DO EM EV FD H4 IV JA KA KG KO LF LR MT NF OK '
+// (AN and LF left this list with v24261: each draws the mark its own site serves,
+// tests/charter-marks-brand.test.js)
+for (const c of ('2T 3K 4B 4T 5F 7F 8M 8T 9C AX BJ BM DO EM EV FD H4 IV JA KA KO LR MT NF OK '
   + 'P4 PA PJ RP S5 SM W3 W8 WG WL XN ZG').split(' ')) LEDGER[c] = NO_ART;
 // named since (the airlines every row now names, tests/airline-names-every-row.test.js): a name, and
 // no art yet under the code
@@ -554,7 +560,7 @@ test('the ledger says why, and its kinds are what they claim', () => {
   const kinds = (code) => broken(code).map((s) => s.split(':')[0]);
   // no art: the only rule broken is the missing art
   const none = Object.keys(LEDGER).filter((c) => LEDGER[c] === NO_ART);
-  assert.equal(none.length, 58, 'codes with no art of any kind');
+  assert.equal(none.length, 54, 'codes with no art of any kind');
   for (const code of none) {
     assert.deepEqual(kinds(code), ['the orb art is not on disk'], code);
     // and the tile folder names nothing for it, or names the tile of another operator
@@ -586,9 +592,9 @@ test('the ledger says why, and its kinds are what they claim', () => {
   // Wizz: one break, the gradient
   for (const code of ['W6', 'W4']) assert.deepEqual(kinds(code), ['the orb art has a gradient at its rim'], code);
   // two grounds
-  for (const code of ['LL', '8P']) assert.ok(broken(code).length === 3 && broken(code).every((s) => /two colours/.test(s)), code + ': ' + broken(code).join('; '));
+  for (const code of ['LL', '8P', 'KG']) assert.ok(broken(code).length === 3 && broken(code).every((s) => /two colours/.test(s)), code + ': ' + broken(code).join('; '));
   // these five are on the dark plate with their own discs, which is why their art is asked again
-  for (const code of ['OS', 'W6', 'W4', 'LL', '8P']) assert.deepEqual([W._gateCardPaint(code).kind, column(code).L.white], ['dark', false], code);
+  for (const code of ['OS', 'W6', 'W4', 'LL', '8P', 'KG']) assert.deepEqual([W._gateCardPaint(code).kind, column(code).L.white], ['dark', false], code);
   // Lufthansa: no break since its ring is the edge of its orb (window._ORB_RING_MARKS): its Your Aircraft
   // orb is its top orb, the white ring of the crane round its navy, and that ring stands clear of the panel
   assert.equal(LEDGER.LH, undefined);
@@ -810,7 +816,9 @@ const KEPT_KINDS = {
   'line mark': 'Lufthansa and TAROM: a line mark of one navy, white on a disc of that navy and white on the dark frame of the cards, where it was navy lines in a clear box and on the dark frame',
   'own letters': 'a code that drew the mark of another code letters itself: Norwegian under D8 and DI drew the tile that prints DY, and Central Mountain Air, an airline of its own and not a feeder of Air Canada, wore the roundel of Air Canada (its centre cards draw the monogram of its rows)',
   'named tile': 'a carrier whose finished tile the row table names since (each tile looked at) draws that tile where its symbol is missing, as every carrier with a row tile does: it drew its letters, and TUI fly the square that typed TUI',
+  'site emblem': 'Advanced Air draws the square icon of its own site, its white winged A on its slate blue, where it drew its letters or nothing: the only form of its emblem alone that its site serves on a ground, a bitmap, so no tile could be made of it',
   'second code': 'Chair under its second code, GM, draws the fin filed under CS, where it drew its letters or nothing',
+  'supplied art': 'a carrier whose own art was supplied since draws it where it drew its letters or nothing: Cape Air its gulls on the light blue of its emblem, and its whole emblem, its line of words included, on the map hold, the one surface large enough to read it; Denver Air Connection its tile',
   'ring mark': 'a mark set in a ring line (the crane of LOT, the lines of Paranair) is drawn on the gate change notice with its ring as the edge of its orb and the white of a disc inside it, where it was lines in a clear box: no circle inside a circle, decision of 15 November 2026',
   'cut disc': 'the disc of Transavia has its t cut out of it, and the discs of Copa and JAL their lines, so the card showed through the cuts where the notice drew them in a clear box, filling it or padded (and the disc the Delta and PAL gates paint showed round them): the gate change notice draws their finished tiles, opaque, as their gates do',
   'column tile': 'the gate change notice of a carrier whose symbol would be inked white on a disc where white reads under 3 to 1 draws the finished tile of its column, as the rail and the shelf of its gate do: KLM, Singapore and flynas, whose symbol was white on their light accent (the carriers whose symbol was never drawn took that same tile after a miss, and the notice now names it at once: no difference)'
@@ -900,8 +908,18 @@ test('the plates, the notice and the centre cards draw what origin/main drew, bu
   assert.deepEqual(codesOf('own colours'), ['VS']);
   assert.deepEqual(codesOf('line mark'), ['LH', 'RO']);
   assert.deepEqual(codesOf('own letters'), ['9M', 'D8', 'DI']);
-  assert.deepEqual(codesOf('named tile'), '5J BG BY GS H2 HX HY JD KM KX N0 NO OM PK PX QS S4 SB TB TN UL X3 XC XQ XR Z0 ZH ZL'.split(' '));
+  assert.deepEqual(codesOf('named tile'), '5J BG BY GS H2 HX HY JD KM KX LF N0 NO OM PK PX QS S4 SB TB TN UL X3 XC XQ XR Z0 ZH ZL'.split(' '));
+  assert.deepEqual(codesOf('site emblem'), ['AN']);
   assert.deepEqual(codesOf('second code'), ['GM']);
+  // supplied art: letters or nothing on origin/main, and now the file its emblem table names (the whole
+  // emblem of Cape Air on the map hold, the one surface that reads its line of words)
+  assert.deepEqual(codesOf('supplied art'), ['9K', 'KG']);
+  for (const r of of('supplied art')) {
+    assert.match(r.was, /^letters |^nothing$/, r.code + ', ' + r.surface);
+    const want = (r.code === '9K' && r.surface === 'map hold') ? 'airlines/us-regional/cape-air-emblem.svg' : O.FILES[r.code].replace(/^\/logos\//, '');
+    assert.equal(file(r.now), want, r.code + ', ' + r.surface);
+    assert.ok(fs.existsSync(path.join(FC, 'logos', want)), want);
+  }
   // Central Mountain Air: the roundel of Air Canada on origin/main on every surface, and now its own
   // letters on every one, the centre cards included (the monogram of its rows, as a disc: they drew
   // nothing for one round, the one surface where a mark became nothing); the code folds to no other
@@ -920,7 +938,7 @@ test('the plates, the notice and the centre cards draw what origin/main drew, bu
   assert.equal(String(orbFacts(W._gateCardOrb('9M', '').html).bg).toUpperCase(), O.ACCENT['9M'], 'the Your Aircraft orb of its gate: the same disc');
   assert.ok(contrast('#FFFFFF', O.ACCENT['9M']) >= 4.5, 'its letters read on it');
   assert.equal(O.fold('9M'), '9M');
-  assert.deepEqual([...new Set([...kept.values()].filter((r) => r.code.length !== 3).map((r) => r.kind))].sort(), ['column tile', 'cut disc', 'line mark', 'named tile', 'own colours', 'own letters', 'partner', 'ring mark', 'second code', 'white outside']);
+  assert.deepEqual([...new Set([...kept.values()].filter((r) => r.code.length !== 3).map((r) => r.kind))].sort(), ['column tile', 'cut disc', 'line mark', 'named tile', 'own colours', 'own letters', 'partner', 'ring mark', 'second code', 'site emblem', 'supplied art', 'white outside']);
   // a ring mark, and the discs with their mark cut out of them (the t of Transavia, the lines of Copa and
   // JAL), on the notice alone (decision of 15 November 2026)
   assert.deepEqual(codesOf('ring mark'), ['LO', 'ZP']);
@@ -1148,7 +1166,13 @@ const APPROVED_WHITE = ['TS', 'WR', 'WS'];
 test('every row of the table of looks: art that is on disk, inks that are colours, a hand ground that is the rim of the art', () => {
   const neutral = [];
   for (const [code, row] of Object.entries(LOOKS)) {
-    for (const k of Object.keys(row)) assert.ok(['art', 'ground', 'ink', 'code', 'css', 'cssInk', 'cssCode', 'none', 'whiteArt', 'whiteInk'].includes(k), code + '.' + k);
+    for (const k of Object.keys(row)) assert.ok(['art', 'ground', 'ink', 'code', 'css', 'cssInk', 'cssCode', 'none', 'whiteArt', 'whiteInk', 'rim'].includes(k), code + '.' + k);
+    // rim: the bands a picture that fills its orb carries to its edge beside the ground its badges take
+    // (read by window._gateLowerPair alone). Colours, and only on a row whose art is such a picture.
+    if (row.rim) {
+      assert.ok(Array.isArray(row.rim) && row.rim.length > 0 && row.rim.every((h) => HEX.test(full(h))), code + '.rim');
+      assert.ok(W._BADGE_TILE_BRANDS[code] && W._BADGE_TILE_BRANDS[code].fill === true, code + ': a rim is named only for a picture that fills its orb');
+    }
     for (const k of ['ground', 'ink', 'code', 'cssInk', 'cssCode', 'whiteInk']) if (row[k]) assert.match(full(row[k]), HEX, code + '.' + k);
     if (row.art) assert.ok(fs.existsSync(path.join(FC, row.art)), code + ': ' + row.art);
     // the art and the ink of a white disc: read only by the function that draws one (the column
@@ -1179,7 +1203,7 @@ test('every row of the table of looks: art that is on disk, inks that are colour
   assert.deepEqual(Object.keys(LOOKS).filter((c) => LOOKS[c].ground && LOOKS[c].art && !LOOKS[c].css && LEDGER[c]).sort(), ['OS', 'W4', 'W6']);
   // the rows that name art or an ink for the white disc
   const WHITE_ART = Object.keys(LOOKS).filter((c) => LOOKS[c].whiteArt).sort();
-  assert.deepEqual(WHITE_ART, ['6E', 'EK', 'FI', 'FR', 'KC', 'KL', 'KU', 'LA', 'LO', 'MH', 'PB', 'PD', 'QF', 'TS', 'XP']);
+  assert.deepEqual(WHITE_ART, ['6E', 'AN', 'EK', 'FI', 'FR', 'KC', 'KL', 'KU', 'LA', 'LO', 'MH', 'PB', 'PD', 'QF', 'TS', 'XP']);
   // THE TILE WHERE NO MARK OF THE AIRLINE READS ON WHITE. Qantas, and four carriers whose own gate
   // is left as drawn: their column never goes white, but their mark lands in the Your Aircraft orb of
   // another gate, and is judged there like any operator. The p of Porter, the star of Transat and the
@@ -1210,7 +1234,11 @@ test('every row of the table of looks: art that is on disk, inks that are colour
   // the corners of its box, every colour of it reading on white at 3 to 1 (but the two stripes of
   // Avelo, above), and the colour that
   // fills most of it within 30 degrees of hue of the ink beside it or the ink itself.
-  for (const code of WHITE_ART.filter((c) => !WHITE_TILE.includes(c))) {
+  // (Advanced Air: its mark is a bitmap, the navy cut of its winged A that its own site serves for light
+  // grounds, which this reader of vector art cannot open. tests/charter-marks-brand.test.js decodes it:
+  // one navy on a clear ground, reading on white.)
+  assert.match(LOOKS.AN.whiteArt, /^\/logos\/airlines\/us-regional\/advanced-air-symbol-blue\.png$/);
+  for (const code of WHITE_ART.filter((c) => !WHITE_TILE.includes(c) && c !== 'AN')) {
     const p = LOOKS[code].whiteArt, A = art(p);
     assert.ok(!/airline-tiles/.test(p) && A.exists && A.colours.length >= 1, code + ': ' + p);
     if (code !== 'XP') assert.ok(A.colours.every((c) => contrast(c, THE_WHITE) >= 3), code + ': every colour of ' + p + ' reads on white: ' + A.colours.join(' '));
@@ -1586,7 +1614,7 @@ test('a three-letter designator in the airline slot is its carrier: the callsign
   }
   // where two codes share a tile the designator is the first the table names, and they wear one look
   const ties = Object.entries(shared).filter(([d, l]) => l.length > 1 && !O.CALL[d] && !O.TILE[d]);
-  assert.deepEqual(ties.map(([d]) => d).sort(), ['AXM', 'CAI', 'LAN', 'NAX', 'NBT', 'TOM', 'TRA', 'WSG']);
+  assert.deepEqual(ties.map(([d]) => d).sort(), ['AXM', 'CAI', 'LAN', 'NAX', 'NBT', 'SKU', 'TOM', 'TRA', 'WSG']);
   for (const [d, list] of ties) {
     // (inset goes with the art: Norwegian under DY draws its tile inside the ring, and under D8 its letters)
     const look = (c) => { const L = Object.assign({}, W._gateColumnLook(c)); delete L.carrier; delete L.art; delete L.letters; delete L.inset; return L; };
@@ -1680,7 +1708,9 @@ test('the boarding shelf takes the look of the rail: the ground of its emblem or
   // (121 while fourteen codes with a tile on disk had no pointer to it and wore the blue of no airline: 107)
   // (27 columns whose round badge sat inside a white ring are on the dark plate now: no circle inside a
   // circle, decision of 15 November 2026)
-  assert.ok(whiteShelves >= 70 && whiteShelves <= 90, whiteShelves + ' white shelves');
+  // (69 since Eastern Air Express, Contour, Cape Air and Denver Air Connection, which lettered themselves
+  // on a white disc, draw their own mark)
+  assert.ok(whiteShelves >= 69 && whiteShelves <= 90, whiteShelves + ' white shelves');
   // PAL, under both its codes, is the carrier the stylesheet paints whose row names an ink: its gold
   // has no ink rule of its own on this shelf, and white read on it at 2 to 1
   assert.deepEqual(cssInked.sort(), ['PB', 'SP']);
@@ -1847,9 +1877,13 @@ test('the Your Aircraft orb, every gate carrier with every operator: a mark neve
   // was counted under FJ already. And nineteen fewer of each, one more: nineteen codes asked for a
   // symbol that was never drawn and draw a finished tile since the row table names one, a tile that
   // fills the box and is not inked (0N BG BY FB GM H2 HX JD KM N0 NO QS SB TB WP XC XR Z0 ZH); and
-  // WAL is World Atlantic by the callsign table, and asks for the symbol WL asks for.)
-  assert.deepEqual(Object.fromEntries(Object.entries(whiteBox).map(([k, v]) => [k, v.size])), { 'AA letters': 3, 'AA marks': 95, 'PD letters': 3, 'PD marks': 93 });
+  // WAL is World Atlantic by the callsign table, and asks for the symbol WL asks for. And four fewer
+  // of each, an emblem or a tile that fills the box and is never inked: AN and LF draw the mark of their
+  // own site, and Cape Air, 9K, and Denver Air Connection, KG, the tile of their supplied art.)
+  assert.deepEqual(Object.fromEntries(Object.entries(whiteBox).map(([k, v]) => [k, v.size])), { 'AA letters': 3, 'AA marks': 91, 'PD letters': 3, 'PD marks': 89 });
+  for (const op of ['9K', 'KG']) assert.ok(!whiteBox['AA marks'].has(op) && !whiteBox['PD marks'].has(op), op + ' draws the tile of its supplied art');
   for (const op of '0N BG BY FB GM H2 HX JD KM N0 NO QS SB TB WP XC XR Z0 ZH'.split(' ')) assert.ok(!whiteBox['AA marks'].has(op) && !whiteBox['PD marks'].has(op), op + ' draws a tile or the fin of its first code');
+  for (const op of ['AN', 'BBQ', 'LF']) assert.ok(!whiteBox['AA marks'].has(op) && !whiteBox['PD marks'].has(op), op + ' draws the mark of its own site, which fills the box');
   assert.ok(whiteBox['AA marks'].has('WAL') && whiteBox['AA marks'].has('WL') && whiteBox['PD marks'].has('WAL') && whiteBox['PD marks'].has('WL'));
   assert.ok(whiteBox['AA marks'].has('FJ') && whiteBox['AA marks'].has('FJI') && whiteBox['PD marks'].has('FJ') && whiteBox['PD marks'].has('FJI'));
   // every one of them is an operator whose own mark is inked white for a disc of its own colour, or
@@ -2238,7 +2272,7 @@ test('an ink that is not white is written to win over the stylesheet: the whole 
     assert.deepEqual(cardBreaks('XYZ', ''), []);
   } finally { delete O.ACCENT.XYZ; }
   // and on the white disc of rule 6: the colour of the brand, with !important
-  for (const code of ['XYZ', 'YX', 'BBQ']) {
+  for (const code of ['XYZ', 'YX', 'G7']) {
     const f = orbFacts(W._gateCardOrb(code, '').html);
     assert.equal(f.lettersStyle, 'color:' + W._gateColumnLook(code).ink + ' !important;', code);
     assert.ok(inkWins(f.lettersStyle) && contrast(full(f.lettersInk), THE_WHITE) >= 3, code);
@@ -2268,7 +2302,7 @@ test('an ink that is not white is written to win over the stylesheet: the whole 
   // the destination code, whose colour and fill colour the stylesheet both set with !important
   const chip = CSS.indexOf('.v2-fi-icon-badge[style*="--orb-code-ink"] .v2-fi-orbcode:not(.v2-fi-orbcode-onaccent) {');
   assert.match(CSS.slice(chip, CSS.indexOf('}', chip)), /color: var\(--orb-code-ink\) !important;\s*-webkit-text-fill-color: var\(--orb-code-ink\) !important;/);
-  for (const code of ['P6', 'D8', 'DI', 'YX', 'BBQ']) {
+  for (const code of ['P6', 'D8', 'DI', 'YX', 'G7']) {
     const { emb, L } = column(code), ink = L.ink;
     assert.equal(emb.lettersStyle, 'color:' + ink + ' !important;-webkit-text-fill-color:' + ink + ' !important;', code);
     assert.ok(inkWins(emb.lettersStyle, true), code);
@@ -2314,8 +2348,9 @@ test('an ink that is not white is written to win over the stylesheet: the whole 
   }
   // (74 before fifteen of them were pointed at a tile on disk; 58 before six of them took the colours
   // of their own sites, November 2026: VietJet, AirAsia X, Thai AirAsia, Central Mountain Air, Royal
-  // Brunei and Air Cote d Ivoire, whose discs stand clear of the dark plate)
-  assert.ok(ran >= 50, ran + ' white columns whose top orb the handler draws');
+  // Brunei and Air Cote d Ivoire, whose discs stand clear of the dark plate; 48 since Eastern Air
+  // Express, Contour, Cape Air and Denver Air Connection draw their own mark, not their letters)
+  assert.ok(ran >= 48, ran + ' white columns whose top orb the handler draws');
   // what it is handed is limited to the shape it has: letters and digits, three at most, and a hex
   // colour, with the dark ink of the boards where the colour is not one; and it never sets two spans
   const odd = railFailed('q<n>"9x', 'red').kids[0];
@@ -2822,14 +2857,26 @@ test('rule 6, the paint of the card is the paint on the gate screens of November
   // (and two columns of letters on a disc of their own colour since they took the colours of their own
   // sites, November 2026: the Your Aircraft orb is a darker shade of one hue below it, VietJet red on its
   // maroon and Royal Brunei yellow on its brown, so the panel takes a flat dark and the band keeps the pair)
-  const letterPair = movedPair.filter((c) => !W._gateOrbBadge(c) && !column(c).L.white && !['BQ', 'KL', 'SQ'].includes(c) && !ringPair.includes(c));
+  // (and one picture that fills its orb with bands of more than one colour, v24261: the emblem
+  // of Eastern Air Express carries a navy band to its edge, the navy of its own pair, so the panel takes
+  // the grey of the grey wave, which every band of it stands clear of, and the band keeps the pair)
+  const rimOf = (c) => (LOOKS[O.fold(c)] || {}).rim || [];
+  const rimPair = movedPair.filter((c) => rimOf(c).length > 0);
+  assert.deepEqual(rimPair, ['BBQ']);
+  for (const c of rimPair) {
+    const p = W._gateLowerPair(c), disc = W._gateColumnDisc(c).disc;
+    assert.ok(!sinks(disc, p.own) && rimOf(c).some((r) => sinks(r, p.own)), c + ': a band of its picture sank into ' + p.own);
+    assert.ok(p.b === W._GATE_CARD_GREY && !sinks(disc, p.b) && !rimOf(c).some((r) => sinks(r, p.b)), c + ': every band stands out on ' + p.b);
+    assert.deepEqual([p.own, p.a, p.ink], [O.pair(c).b, O.pair(c).a, O.pair(c).ink], c + ': the band keeps the pair');
+  }
+  const letterPair = movedPair.filter((c) => !W._gateOrbBadge(c) && !column(c).L.white && !['BQ', 'KL', 'SQ'].includes(c) && !ringPair.includes(c) && !rimPair.includes(c));
   assert.deepEqual(letterPair, ['BI', 'VJ']);
   for (const c of letterPair) {
     const p = W._gateLowerPair(c), disc = W._gateColumnDisc(c).disc;
     assert.ok(sinks(disc, p.own) && !sinks(disc, p.b) && [HOUSE_DARK, W._GATE_CARD_DARKS[O.fold(c)], W._gateCardFlat(c)].includes(p.b), c + ': ' + disc + ' sank into ' + p.own + ', stands out on ' + p.b);
     assert.deepEqual([p.own, p.a, p.ink], [O.pair(c).b, O.pair(c).a, O.pair(c).ink], c + ': the band keeps the pair');
   }
-  const badgePair = movedPair.filter((c) => !['BQ', 'KL', 'SQ'].includes(c) && !ringPair.includes(c) && !letterPair.includes(c));
+  const badgePair = movedPair.filter((c) => !['BQ', 'KL', 'SQ'].includes(c) && !ringPair.includes(c) && !letterPair.includes(c) && !rimPair.includes(c));
   assert.deepEqual(movedPair.filter((c) => ['BQ', 'KL', 'SQ'].includes(c)), ['BQ', 'KL', 'SQ']);
   assert.deepEqual(ringPair, ['KE', 'LO', 'RO']);
   for (const c of ringPair) assert.deepEqual([W._gateLowerPair(c).b, sinks(W._gateCardOrb(c, '').ring, W._GATE_CARD_GREY)], [W._GATE_CARD_GREY, false], c);
@@ -3015,7 +3062,7 @@ test('rule 6, every code: no disc sinks into the paint behind it; the dark plate
       // Austrian and the magenta of Wizz are grounds written by hand beside tiles that show more.)
       const S = O.shelf(code), sBg = styleProp(S.badge, 'background'), own = orbFacts(W._gateCardOrb(code, '').html);
       const discs = { 'the five badges': c.badgeBg, 'the shelf badges': isVar(sBg) ? c.accent : sBg, 'the Your Aircraft orb': HEX.test(full(own.bg)) ? own.bg : isVar(own.bg) ? c.accent : c.top };
-      if (code === 'LL' || code === '8P') assert.ok(LEDGER[code] && !same(c.top, c.badgeBg), code + ': two grounds, in the ledger');
+      if (code === 'LL' || code === '8P' || code === 'KG') assert.ok(LEDGER[code] && !same(c.top, c.badgeBg), code + ': two grounds, in the ledger');
       else for (const [what, g] of Object.entries(discs)) assert.equal(full(g).toUpperCase(), full(c.top).toUpperCase(), code + ': ' + what + ' ' + g + ' beside a top orb of ' + c.top);
       for (const g of [c.top].concat(Object.values(discs))) assert.ok(!same(g, THE_WHITE) && contrast(full(g), THE_WHITE) > 1.15, code + ': ' + g + ' is not white');
       continue;
@@ -3057,9 +3104,13 @@ test('rule 6, every code: no disc sinks into the paint behind it; the dark plate
   assert.ok(isKept('GM') && O.fold('GM') === 'CS');
   // (80, 118 and 24 before those codes were pointed at their art; 9M is new to the white columns and
   // WAL is its two-letter code)
-  // (27 white columns of dark discs, their round badge inside the ring, are on the dark plate now)
-  assert.ok(tally.dark.length >= 113 && tally.dark.length <= 128, tally.dark.length + ' gates on the dark plate');
-  assert.ok(tally.whiteDark.length >= 69 && tally.whiteDark.length <= 84, tally.whiteDark.length + ' white columns of dark discs');
+  // (27 white columns of dark discs, their round badge inside the ring, are on the dark plate now; and
+  // the airlines whose own art was supplied since are on it with their own discs, where their column was
+  // white with their letters: Cape Air and Denver Air Connection; and Contour, Sky under H8 and Eastern
+  // Air Express, with the mark of their own site: 130)
+  assert.ok(tally.dark.length >= 113 && tally.dark.length <= 130, tally.dark.length + ' gates on the dark plate');
+  // (66 since BBQ, LF, 9K and KG, which lettered themselves on a white disc, draw their own mark)
+  assert.ok(tally.whiteDark.length >= 66 && tally.whiteDark.length <= 84, tally.whiteDark.length + ' white columns of dark discs');
   assert.ok(tally.stay.length >= 22 && tally.stay.length <= 28, tally.stay.length + ' gates that stand out as their art draws them');
   // THE PICTURE THAT STAYS UNDER A WHITE COLUMN: the navy of Air France, under its navy discs, which
   // stand clear of no dark. Lufthansa and Qatar stand out on theirs. KLM and Emirates, whose discs
@@ -3129,15 +3180,19 @@ test('rule 6, every code: no disc sinks into the paint behind it; the dark plate
       // (a round badge, never set in a white ring now, is offered the grey of the grey wave too, and
       // where it stands clear of no flat it takes the one it differs from most: the open items)
       const badge = !!W._gateOrbBadge(code);
-      assert.ok(sinks(disc, pair.b) && (!sinks(disc, K.lower) || (badge && OPEN_BADGE_COLUMNS[code])), code + ': ' + disc + ' sank into ' + pair.b + ' and stands out on ' + K.lower);
+      // (a picture that fills its orb meets the panel with every band it carries to its edge: the rim of
+      // its row of the table of looks, judged beside its ground, and offered the grey as a badge is)
+      const rim = (LOOKS[O.fold(code)] || {}).rim || [], lost = (p) => sinks(disc, p) || rim.some((r) => sinks(r, p));
+      assert.ok(lost(pair.b) && (!lost(K.lower) || (badge && OPEN_BADGE_COLUMNS[code])), code + ': ' + disc + ' sank into ' + pair.b + ' and stands out on ' + K.lower);
       assert.ok(PANEL_WORDS.every((w) => contrast(w, K.lower) >= 4.5), code + ': every word of the panel reads on ' + K.lower);
-      assert.ok(K.lower === HOUSE_DARK || K.lower === W._GATE_CARD_DARKS[O.fold(code)] || ((badge || own.ring) && K.lower === W._GATE_CARD_GREY), code + ': ' + K.lower);
+      assert.ok(K.lower === HOUSE_DARK || K.lower === W._GATE_CARD_DARKS[O.fold(code)] || ((badge || own.ring || rim.length) && K.lower === W._GATE_CARD_GREY), code + ': ' + K.lower);
       assert.deepEqual([W._gateLowerPair(code).a, W._gateLowerPair(code).ink, W._gateLowerPair(code).own], [pair.a, pair.ink, pair.b], code + ': the first colour and its ink do not move');
     } else assert.ok(!sinks(disc, pair.b) || own.white, code + ': ' + disc + ' on ' + pair.b);
     if (own.white && !L.white) orbAlone.push(code);
   }
   // (and VietJet and Royal Brunei, their letters on a disc of the hue of their pair: see the pairs above)
-  assert.deepEqual(panel.filter((c) => (!W._gateOrbBadge(c) || ['BQ', 'SQ'].includes(c)) && !W._gateCardOrb(c, '').ring).sort(), ['BI', 'BQ', 'KL', 'SQ', 'VJ']);
+  // (and Eastern Air Express, the navy band of its emblem on the grey of the grey wave: the rim pair above)
+  assert.deepEqual(panel.filter((c) => (!W._gateOrbBadge(c) || ['BQ', 'SQ'].includes(c)) && !W._gateCardOrb(c, '').ring).sort(), ['BBQ', 'BI', 'BQ', 'KL', 'SQ', 'VJ']);
   // the ring marks whose ring sank into the second colour of their pair: the grey of the grey wave
   assert.deepEqual(panel.filter((c) => W._gateCardOrb(c, '').ring).sort(), ['KE', 'LO', 'RO']);
   assert.ok(panel.filter((c) => W._gateOrbBadge(c) && !['BQ', 'SQ'].includes(c)).every((c) => !column(c).L.white), 'the others: a round badge that was set in a white ring');
@@ -3287,8 +3342,9 @@ test('rule 6, the white of every white column is the same literal', () => {
     check(styleProp(S.orb.badge, 'background'), code + ', the shelf orb');
     for (const op of OPS) check(orbFacts(W._gateCardOrb(code, op).html).bg, code + ' operated by ' + (op || 'itself'));
   }
-  // (1811 before six white columns of the blue of no airline took the colours of their own sites)
-  assert.ok(whites >= 1755, whites + ' white discs');
+  // (1811 before six white columns of the blue of no airline took the colours of their own sites; 1741
+  // since BBQ, LF, 9K and KG, which lettered themselves on a white disc, draw their own mark)
+  assert.ok(whites >= 1740, whites + ' white discs');
   // the second, greyer white is gone from every column: the light disc of the ten carriers that had it
   for (const code of ['2L', '4Y', 'BA', 'CJ', 'ET', 'HA', 'LY', 'PR', 'WN']) assert.deepEqual([column(code).emb.bg, column(code).badge.bg], [THE_WHITE, THE_WHITE], code);
   assert.match(block('window._gateOrbNatural = function'), /var LIGHT = plain \? '#F2F4F7' : '#FFFFFF';/, 'only the surfaces beside the orbs keep the disc they drew');
@@ -3349,7 +3405,8 @@ test('rule 6, the depth of a white disc reaches every white column: keyed on wha
     if (is) light++;
     if (L.white) { whiteCols++; assert.equal(is, true, code + ': the treatment reaches this white column'); }
   }
-  assert.ok(whiteCols >= 70 && light === whiteCols + CODES.filter((c) => TEN.includes(O.fold(c))).length, light + ' light gates, ' + whiteCols + ' of them white columns');
+  // (69 since BBQ, LF, 9K and KG draw their own mark)
+  assert.ok(whiteCols >= 69 && light === whiteCols + CODES.filter((c) => TEN.includes(O.fold(c))).length, light + ' light gates, ' + whiteCols + ' of them white columns');
   // a gate approved as drawn is where it was: light only under the ten (American and the regionals
   // that print it), so Porter, Arajet and Air Inuit keep the white discs they drew, as they drew them
   for (const code of CODES) if (isKept(code)) assert.equal(W._gateDiscsLight(code), O.fold(code) === 'AA', code);
@@ -3516,7 +3573,8 @@ test('rule 6, the ink of a white column is the colour of the brand, and reads on
   }
   // (27 columns whose round badge sat inside a white ring are on the dark plate now: no circle inside a
   // circle, decision of 15 November 2026)
-  assert.ok(n >= 70 && n <= 90, n + ' white columns');
+  // (69 since BBQ, LF, 9K and KG draw their own mark)
+  assert.ok(n >= 69 && n <= 90, n + ' white columns');
   // A WHITE COLUMN IS A COLUMN OF DARK DISCS, so its colour reads on white as it is: none needs a
   // deeper shade now, and the lowest ink is the blue of KLM set in its navy
   assert.deepEqual(deeper, []);

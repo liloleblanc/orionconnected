@@ -55,9 +55,19 @@ window.AIRLINE_BRAND_COLORS = {
   'B6': { r1:'#003876', r1Text:'#FFFFFF', r2:'#00A1DE', body:'#EAF0F7', bodyText:'#003876' }, // JetBlue
   'HA': { r1:'#4B286D', r1Text:'#FFFFFF', r2:'#E0218A', body:'#F4EFF7', bodyText:'#4B286D' }, // Hawaiian
   'F9': { r1:'#0E5FB0', r1Text:'#FFFFFF', r2:'#0F6744', body:'#F1F7FC', bodyText:'#0A3D6B' }, // Frontier — r1 stays deep blue for --banner-bg (dark card ink); the VISIBLE top banner is lightened to Frontier sky-blue in fids-core (green wordmark reads on it). Accent green / white body.
+  // Cape Air, from the supplied emblem and lettering: the blue of its gulls and its name for the bar and
+  // the tabs, the light blue of its ground as the third colour, a pale tint of that light blue for the body.
+  '9K': { r1:'#1F4FA2', r1Text:'#FFFFFF', r2:'#1F4FA2', r3:'#A6D5EC', body:'#EDF6FB', bodyText:'#1F4FA2' }, // Cape Air
+  // Denver Air Connection, from the supplied drawings: the navy of Air in its lettering for the bar, the navy of
+  // the ground of its tile for the tabs, its green as the third colour (white words read on the green at 3.2 to 1
+  // only, so it carries no words), a pale tint of the navy for the body.
+  'KG': { r1:'#072F67', r1Text:'#FFFFFF', r2:'#004B85', r3:'#52A221', body:'#EEF3F8', bodyText:'#072F67' }, // Denver Air Connection
 
   /* ── International ──────────────────────────────────────────────────── */
   'LH': { r1:'#05164D', r1Text:'#FFFFFF', r2:'#FFB81C', body:'#F1F2F4', bodyText:'#05164D' }, // Lufthansa
+  // Lufthansa City Airlines, from the supplied lettering and emblem: the navy of Lufthansa for the bar, the yellow
+  // of its tile (the ground of the Lufthansa tile) for the tabs, the blue grey of City Airlines as the third colour.
+  'VL': { r1:'#05164D', r1Text:'#FFFFFF', r2:'#FFAD00', r3:'#6E8BB7', body:'#F1F2F4', bodyText:'#05164D' }, // Lufthansa City Airlines
   'BA': { r1:'#075AAA', r1Text:'#FFFFFF', r2:'#EB2226', body:'#EEF3F8', bodyText:'#075AAA' }, // British Airways
   'AF': { r1:'#051039', r1Text:'#FFFFFF', r2:'#ED1C24', body:'#EFF2F7', bodyText:'#051039' }, // Air France — bar in navy PMS 296 C, the value of the accent table and of its site
   'KL': { r1:'#003876', r1Text:'#FFFFFF', r2:'#00A1DE', body:'#EAF0F7', bodyText:'#003876' }, // KLM
@@ -94,6 +104,20 @@ window.AIRLINE_BRAND_COLORS = {
   'LA': { r1:'#1B0088', r1Text:'#FFFFFF', r2:'#ED1650', body:'#EEEDF7', bodyText:'#1B0088' }, // LATAM
   '4C': { r1:'#1B0088', r1Text:'#FFFFFF', r2:'#ED1650', body:'#EEEDF7', bodyText:'#1B0088' }, // LATAM Colombia — prints LATAM, takes its row
   'CM': { r1:'#0032A0', r1Text:'#FFFFFF', r2:'#0E68FF', body:'#EAEDF7', bodyText:'#0032A0' }, // Copa — bar and tabs in Copa blue and the bright blue of its site
+  /* ── Charter and regional airlines, each read off its own site ──
+     (the file and the rule each value came from: docs/assets/airline-mark-sources.md) */
+  // Every value below is one the site itself states, the pale ground of the body included: none is a
+  // brand colour thinned by hand.
+  // Eastern Air Express — goeasternair.com: the navy #010F3C of its footer and buttons (white type on it),
+  // the gold #FFB340 of its footer headings, the pale blue grey #E2E5ED behind the tiles of its logo grid.
+  'BBQ': { r1:'#010F3C', r1Text:'#FFFFFF', r2:'#010F3C', r3:'#FFB340', body:'#E2E5ED', bodyText:'#010F3C' }, // Eastern Air Express
+  // Contour — contourairlines.com (template.css): the navy #003082 of its header bar and footer bar (the bar
+  // and the tabs, one navy with its accent), the sky blue #0097D9 of its buttons, the pale #F3F5F8 of its
+  // search fields. Its bright blue #005EB8 is the third colour of its Welcome card.
+  'LF': { r1:'#003082', r1Text:'#FFFFFF', r2:'#003082', r3:'#0097D9', body:'#F3F5F8', bodyText:'#003082' }, // Contour Airlines
+  // Advanced Air — advancedairlines.com (homepage.css): --deep-blue #0C233F (nav, footer), --slate-blue
+  // #313E64 (the ground of its own site icon), --sky-blue #97BEE5, the pale #EEF2F7 of its calendar.
+  'AN': { r1:'#0C233F', r1Text:'#FFFFFF', r2:'#313E64', r3:'#97BEE5', body:'#EEF2F7', bodyText:'#0C233F' }, // Advanced Air
   'DM': { r1:'#520E77', r1Text:'#FFFFFF', r2:'#733C90', r3:'#FEC404', body:'#F6F3F8', bodyText:'#370850' }, // Arajet — the purples and the yellow of its emblem; the pale tint and the dark purple of its own site
   'AM': { r1:'#0B2343', r1Text:'#FFFFFF', r2:'#007DC5', body:'#EAEDF2', bodyText:'#0B2343' }  // Aeroméxico
 };

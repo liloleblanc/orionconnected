@@ -275,6 +275,8 @@
   .fcard .fno{font-size:17px;font-weight:800;line-height:20px;letter-spacing:-.01em;color:var(--txt);white-space:nowrap;direction:ltr;unicode-bidi:isolate;}
   .tile{width:22px;height:22px;border-radius:6px;flex:none;object-fit:cover;display:block;}
   .tile.emb{object-fit:contain;border-radius:0;}
+  /* an emblem that is a whole opaque square (tileOf says which) is drawn as a tile is: filled, with its corners */
+  .tile.emb.sq{object-fit:cover;border-radius:6px;}
   .tile.mono{display:inline-flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:800;color:#ffffff;letter-spacing:.02em;}
   /* the airline's own wordmark: its colours by day, white lettering at night */
   .wm{display:block;flex:none;height:15px;}
@@ -444,8 +446,16 @@
   @media(prefers-color-scheme:dark){:root[data-theme="auto"] .dt-hero{background:var(--hero-n,var(--hero,#0b1f3a));color:var(--hero-ink-n,var(--hero-ink,#ffffff));}}
   .dt-brand{display:flex;align-items:center;justify-content:center;gap:10px;min-height:34px;}
   .dt-brand .tile{width:34px;height:34px;border-radius:9px;}
+  .dt-brand .tile.emb.sq{border-radius:9px;}
   .dt-brand .tile.mono{font-size:12px;}
   .dt-brand .wm{height:22px;}
+  /* the lettering alone (HERO_LETTERING_ALONE): as tall as the tile it stands in for */
+  .dt-brand.wm-alone .wm{height:34px;}
+  /* Denver Air Connection: its capitals fill 0.49 of its lettering (WELCOME_CARD_LETTER_HEIGHT in
+     fids-core.js), so at 34px Denver Air stood 16.5px under the 30px flight number, whose capitals
+     are 21.6px. Drawn as the Welcome card draws such lettering beside its greeting, its letters at
+     0.8 of the type: 0.8 x 30 / 0.49 = 49px, Denver Air 23.8px, 145px wide. */
+  .dt-brand.wm-alone img.wm[src*="denver-air-connection-wordmark"]{height:49px;}
   .dt-brand img.wm{max-width:58vw;object-position:center;}
   .dt-brand span.wm{width:160px;-webkit-mask-position:center;mask-position:center;}
   .dt-name{font-size:17px;font-weight:750;}
@@ -1373,7 +1383,11 @@ const WM_INK={AC:'#111111',WS:'#00AC9D',PD:'#152C53',TS:'#16335F',F8:'#2BA84A',P
 function tileOf(code){
   const c=String(code||'').toUpperCase();
   const t=window.FIDS_SHARED_TILE&&FIDS_SHARED_TILE[c]; if(t)return {u:t,k:'tile'};
-  const e=window.FIDS_SHARED_EMBLEM&&FIDS_SHARED_EMBLEM[c]; if(e)return {u:e,k:'emb'};
+  // Two emblems are a whole opaque square, the form each airline serves on its own site (Eastern Air
+  // Express, Advanced Air): the lists draw them as they draw a tile, filled and with its corners
+  // (.tile.emb.sq), where an emblem on a clear ground is set whole inside a square box.
+  const square={BBQ:1,AN:1};
+  const e=window.FIDS_SHARED_EMBLEM&&FIDS_SHARED_EMBLEM[c]; if(e)return {u:e,k:square[c]?'emb sq':'emb'};
   return null;
 }
 function _lum(h){const m=/^#?([0-9a-f]{6})$/i.exec(String(h||''));if(!m)return 0;const n=parseInt(m[1],16);return (0.2126*((n>>16)&255)+0.7152*((n>>8)&255)+0.0722*(n&255))/255;}
@@ -1570,8 +1584,21 @@ function heroColors(code){
   }
   return {bg:bg, ink:(b&&b.r1Text)||'#ffffff', light:light, night:night};
 }
+// THE LETTERING ALONE ON THE FLIGHT PAGE. The header is the bar colour of the airline (heroColors),
+// and for these two the tile does not stand on it, so the white lettering stands alone there, as
+// tall as the tile it replaces, as on the Welcome card of the boards (WELCOME_CARD_NO_EMBLEM in
+// fids-core.js). Every other carrier keeps its tile beside its lettering.
+//   9K  Cape Air: its gulls sit on a light blue square, a pale box on its blue header.
+//   KG  Denver Air Connection: the navy half of its tile reads at 1.5 to 1 on its navy header.
+const HERO_LETTERING_ALONE={'9K':1,KG:1};
 function heroBrand(code,name,light,ground){
+  // The hero is the bar colour of the airline. An emblem that is a square of bands, one of them that
+  // same colour, loses that band there (Eastern Air Express: its navy band on its navy bar, and the
+  // edge of the picture with it), so the hero types the name alone, as the Welcome card of the gate
+  // does (WELCOME_CARD_NO_EMBLEM in fids-core.js). The lists keep the emblem.
+  const nameAlone={BBQ:1};
   const u=wmUrls(code), nm=esc(name);
+  const alone=!!(u&&HERO_LETTERING_ALONE[String(code||'').toUpperCase()]);
   let wm;
   if(!u) wm=name===code?'':'<div class="dt-name">'+nm+'</div>';
   else {
@@ -1585,7 +1612,8 @@ function heroBrand(code,name,light,ground){
         :'<img class="wm wm-l" src="'+u[0]+'" alt="'+nm+'">')+white;
     } else wm=white;
   }
-  return '<div class="dt-brand">'+tileHtml(code,ground)+wm+'</div>';
+  if(alone) return '<div class="dt-brand wm-alone">'+wm+'</div>';
+  return '<div class="dt-brand">'+(nameAlone[String(code||'').toUpperCase()]?'':tileHtml(code,ground))+wm+'</div>';
 }
 // ── THE AIRCRAFT, AS THE BOARDS NAME AND DRAW IT (BD 6) ──────────────────────
 // The app named and drew an aircraft with short tables of its own, made from

@@ -39,3 +39,6 @@ because their hashes match.
 
 The old hand-maintained inventory was removed because it became stale. The
 generated manifest is now the source of truth.
+
+Where an airline mark and its colours came from is recorded in
+[`airline-mark-sources.md`](airline-mark-sources.md).
