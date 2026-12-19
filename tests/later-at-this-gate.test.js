@@ -7,7 +7,7 @@
 // lists the next departures from the same door: their time (with the day
 // when it is not today), flight number and city, and which airport for a city
 // with two. A departure the airport's feed moves AWAY from the gate stays in
-// the strip as "→ now Gate 2 | maintenant porte 2" until it leaves; when it
+// the strip as "now Gate 2 | maintenant porte 2 ←" until it leaves; when it
 // was the flight the door would be showing and nothing else leaves from there
 // that day, the whole body of the screen says so. A departure moved TO the
 // gate is simply one of its flights. With nothing later the strip is not
@@ -92,11 +92,12 @@ function board({ now, dep, hist = {}, langs = ['en', 'fr'], ap = 'YQM', extra = 
     '_gateMovedAway', '_gateLaterTz', '_gateLaterDay', '_gateLaterModel', '_gateLaterHHMM', '_gateLaterTs',
     '_gateLaterClock', '_gateLaterPlace', '_gateLaterPlaceHtml', '_gateLaterDayWords', '_gateLaterKey',
     '_apSublineForms', '_apSublineNames', '_apQcBoard', '_apSubLang', '_apSubline', '_apCitySpelling', '_cityAp', '_cityApHtml',
-    '_gateLaterPairHtml', '_gateLaterSlotHtml', '_gateLaterStripHtml', '_gateChangeAccent', '_gateChangeAccent3', '_orbEmblemCarrier', '_orbMono', '_gateChangeOrbHtml',
+    '_gateLaterPairHtml', '_gateMoveArrow', '_gateLaterSlotHtml', '_gateLaterStripHtml', '_gateChangeAccent', '_gateChangeAccent3', '_orbEmblemCarrier', '_orbMono', '_gateChangeOrbHtml',
     '_gateChangeNoticeHtml', '_gateLaterFitBox', '_gateLaterScale', '_gateLaterInkOver', '_gateLaterAlign',
     '_gateChangeSoloHtml'];
   const code = [CORE.match(/^var _GATE_HISTORY_KEY = .*;$/m)[0], CORE.match(/^var _CITY_CODE_TAIL = .*;$/m)[0], src('var _GATE_LBL = {'),
     'var GATE_LATER_MAX = 3;',
+    src('var _GATE_DOOR_ORDER = {'),
     // the airport under-names: AP's `sub` (data), indexed at load
     'var AIRPORT_SUBLINE = (' + fnSrc('_apSublineTable') + ')(' + src('const AP = {').replace(/^const AP = /, '') + ');',
     CORE.match(/^var AIRPORT_SUBLINE_PERSON = .*;$/m)[0], 'var _AP_SUB_ALL = null;']
@@ -245,7 +246,7 @@ test('(B) a flight moved away shows "now Gate 2 | maintenant porte 2", never a t
   const slot = html.split('<div class="gl-slot').slice(1)[1];
   assert.match(slot, /^ gl-moved" data-gl-to="2">/);
   // each word marked with its language (v23995)
-  assert.match(slot, /<span class="gl-arrow">→<\/span><span class="gl-now"><span class="gl-now-w" lang="en">now Gate<\/span><span class="gl-now-w" lang="fr">maintenant porte<\/span><\/span><span class="gl-pill">2<\/span>/);
+  assert.match(slot, /<div class="gl-top"><span class="gl-now"><span class="gl-now-w" lang="en">now Gate<\/span><span class="gl-now-w" lang="fr">maintenant porte<\/span><\/span><span class="gl-pill">2<\/span><span class="gl-arrow gl-arrow-after">←<\/span><\/div>/);
   assert.doesNotMatch(slot, /gl-time/, 'a moved flight shows where it went, not when');
   assert.equal(text(slot.slice(slot.indexOf('<div class="gl-sub">'))), 'AC1987 · Toronto ·\u00a0Pearson');
   // Shown at the old door for as long as it would have stayed on its own screen: gone once it leaves.
@@ -257,6 +258,35 @@ test('(B) a flight moved away shows "now Gate 2 | maintenant porte 2", never a t
   const b2 = board({ now: ADT(5, 5, 0), dep: dep2, hist: moved(moved({}, ac2037, '4', '1', 1), ac659, '4', '3', 1) });
   assert.deepEqual(b2._gateLaterModel('4', ADT(5, 5, 0), 'YQM').entries.map((e) => e.f.flight + (e.to ? '>' + e.to : '')),
     ['AC2037>1', 'AC7753', 'AC659>3']);
+});
+
+// v24276 — the arrow is read as a sign. Gate 3 at Moncton pointed right for
+// gate 1, which is on the left of a passenger facing the doors (1 2 3 4).
+test('the arrow of a moved flight points the way to walk at Moncton', () => {
+  const b = board({ now: ADT(4, 18, 0), dep: [] });
+  const LEFT = [['3', '1'], ['2', '1'], ['4', '1'], ['3', '2'], ['4', '3'], ['Gate 3', '01'], ['3A', '1B']];
+  for (const [from, to] of LEFT) {
+    assert.equal(b._gateMoveArrow('YQM', from, to), '←', `gate ${from} to ${to}`);
+    assert.equal(b._gateMoveArrow('YQM', to, from), '→', `gate ${to} to ${from}`);
+  }
+  // no order known: the plain arrow it always was
+  for (const [ap, from, to] of [['YUL', '3', '1'], ['YQM', '3', 'B7'], ['YQM', '', '1'], ['', '3', '1'], ['YQM', '1', '1']]) {
+    assert.equal(b._gateMoveArrow(ap, from, to), '→', `${ap} ${from} to ${to}`);
+  }
+  // both signs draw it, from the gate the screen stands at, and it points AT
+  // the new gate: before it when it points right, after it when it points left
+  for (const [from, to, left] of [['3', '1', true], ['1', '3', false]]) {
+    const f = row('AC1987', to, 4, 18, 15, 'YYZ');
+    const solo = board({ now: ADT(4, 18, 0), dep: [f], hist: moved({}, f, from, to, ADT(4, 17, 30)) });
+    const notice = solo._gateChangeSoloHtml(solo._gateLaterModel(from, ADT(4, 18, 0), 'YQM'), '6:00PM');
+    const signs = /<div class="gl-gc-to">([\s\S]*?)<\/div>/.exec(notice)[1];
+    assert.equal(text(signs), left ? 'GatePorte1←' : '→GatePorte3', `notice at ${from}`);
+    const f2 = row('AC1987', to, 4, 20, 15, 'YYZ');
+    const strip = board({ now: ADT(4, 18, 0), dep: [row('AC659', from, 4, 19, 0, 'YUL'), f2], hist: moved({}, f2, from, to, ADT(4, 17, 30)) });
+    const bar = strip._gateLaterStripHtml(strip._gateLaterModel(from, ADT(4, 18, 0), 'YQM'));
+    const top = /gl-moved"[^>]*><div class="gl-top">([\s\S]*?)<\/div>/.exec(bar)[1];
+    assert.equal(text(top), left ? 'now Gatemaintenant porte1←' : '→now Gatemaintenant porte3', `strip at ${from}`);
+  }
 });
 
 test('(C) the moved flight was the one on screen and nothing else leaves from here that day: the whole screen says so', () => {
