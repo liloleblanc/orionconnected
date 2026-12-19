@@ -300,6 +300,11 @@
      jetBlue previously carried heavy canvas padding — compensate here. */
   img.wm[src*="southwest-wordmark"]{height:12px;}
   img.wm[src*="jetblue-wordmark"]{height:13px;}
+  /* v24267: a stacked lockup and a script stand taller on a card: at 15px their
+     capitals were smaller than the flight number beside them. Both fit the
+     22px line of the tile, so no card grows */
+  .fcard img.wm[src*="denver-air-connection-wordmark"]{height:22px;}
+  .fcard img.wm[src*="cape-air-wordmark"]{height:19px;}
   /* v23962 — a name is never cut: an airline name too long for the card's
      line takes a second one at a space or hyphen ('Pacific Coastal…'). */
   .wm-txt{font-weight:750;font-size:13.5px;color:var(--txt);letter-spacing:-0.005em;line-height:1.15;

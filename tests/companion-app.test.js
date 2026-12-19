@@ -916,3 +916,14 @@ test('at 320 px both tabs and every word over a gate fit, in all nine languages 
   assert.match(APP, /\.seg button\{[^}]*padding:0 8px;[^}]*font-size:14px;font-weight:750;/);
   assert.match(APP, /\.gt \.k\{display:block;font-size:12px;font-weight:650;/);
 });
+
+test('a card: the Denver Air and Cape Air letterings stand taller, inside the line of the tile', () => {
+  const page = require('fs').readFileSync(require('path').join(__dirname, '../fids-current/app.html'), 'utf8');
+  const line = Number(page.match(/\n  \.fcard \.an\.mk\{[^}]*min-height:(\d+)px/)[1]);
+  const usual = Number(page.match(/\n  \.wm\{display:block;flex:none;height:(\d+)px;\}/)[1]);
+  for (const name of ['denver-air-connection', 'cape-air']) {
+    const rule = page.match(new RegExp('\\n  \\.fcard img\\.wm\\[src\\*="' + name + '-wordmark"\\]\\{height:(\\d+)px;\\}'));
+    assert.ok(rule, name + ' has a height of its own on a card');
+    assert.ok(Number(rule[1]) > usual && Number(rule[1]) <= line, name + ': ' + rule[1] + 'px, over ' + usual + ' and within ' + line);
+  }
+});
