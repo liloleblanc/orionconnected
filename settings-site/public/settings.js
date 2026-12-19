@@ -3293,6 +3293,17 @@
       var kept = String(root.localStorage.getItem(AIRPORT_KEY) || '');
       if (airportName(kept)) state.airport = kept;
     } catch (e) {}
+    // a link on a board names the airport of that board (?ap=): it is the one
+    // chosen here, and remembered as if picked. Then it leaves the address, so
+    // a reload keeps the airport picked since.
+    try {
+      var asked = /[?&]ap=([A-Za-z0-9]{3,4})(?:&|$)/.exec(String(root.location.search || ''));
+      if (asked && airportName(asked[1].toUpperCase())) {
+        state.airport = asked[1].toUpperCase();
+        root.localStorage.setItem(AIRPORT_KEY, state.airport);
+      }
+      if (asked) root.history.replaceState(root.history.state, '', String(root.location.pathname || '/') + String(root.location.hash || ''));
+    } catch (e) {}
     var hash = String((root.location && root.location.hash) || '').slice(1);
     if (sectionOf(hash)) state.section = hash;
     state.session = readSession();
