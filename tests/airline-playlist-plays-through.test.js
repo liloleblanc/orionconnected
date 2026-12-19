@@ -68,7 +68,7 @@ const CODE = [
     'FIDS_AD_REVEAL_MS', 'FIDS_AD_LIST_STORE', '_gadListBook', '_gadListMemOnly', '_GATE_CARD_TYPES', '_GATE_CARD_DWELL_MS', 'GATE_ADS'].map(topVar).join('\n'),
   ...['fidsAdSlotPlan', 'fidsAdSeconds', 'fidsAdLoops', 'fidsAdYouTubeSrc', '_gateAdEnded', '_gateAdWatchEnd', '_gateAdYouTubeMessage',
     '_gateAdRetime', '_gateAdOwnMs', '_gateAdListId', '_gateAdListBookNow', '_gateAdListKey', 'fidsAdListPlace', 'fidsAdListSeen',
-    '_gateAdListTurnAt', '_gateAdListenSrc', '_gateAdShowFrame', '_gateAdVideoUp', '_gateAdVideoHoldMs', '_gateAdKeepVideo',
+    '_gateAdListKeep', '_gateAdListTurnAt', '_gateAdListenSrc', '_gateAdShowFrame', '_gateAdVideoUp', '_gateAdVideoHoldMs', '_gateAdKeepVideo',
     '_gateAdPutVideoBack', '_getGateAdDwellMs', 'renderGateAd', '_restartGateAdsTimer'].map(topFn)
 ].join('\n');
 
