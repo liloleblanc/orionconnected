@@ -60,7 +60,7 @@
           read yet; and MET, which
           OurAirports gives to Moreton in Queensland, is not read at all: the
           boards print MET for Montréal Saint-Hubert, YHU, host-airport.js).
-   ZONE   the clock of each of 7702 places with no zone in AP or ZONE_LIST
+   ZONE   the clock of each of 7701 places with no zone in AP or ZONE_LIST
           (IANA tz database 2026e, zone.tab: the zone of the airport's
           country, and of its state, province or region where the country has
           more than one, by OurAirports' iso_region; the lines inside a state
@@ -1498,7 +1498,7 @@
                    'MEH MJF MOL MQN NTB OLA OSY RET RRS RVK SDN SKN SOG SOJ SRP SSJ SVG SVJ TOS TRD TRF VAW VDS VRY',
     'Europe/Paris': 'AGF AHZ AJA ANE ANG AUF AUR AVN BAE BES BIA BIC BOU BVE BYF BZR CEQ CER CET CFE CFR CHR CMF CMR ' +
                     'CNG CQF CSF CTT CVF DCM DIJ DLE DNR DPE EBU EDM ENC EPL ETZ EVX FSC GAT GFR GNB HZB IDY JAH LAI ' +
-                    'LBG LBI LBY LDV LEH LIG LIL LME LPY LRH LRT LSO LTQ LTT LVA LYN MCU MEN MFX MPL MVV MXN NCY NIT ' +
+                    'LBI LBY LDV LEH LIG LIL LME LPY LRH LRT LSO LTQ LTT LVA LYN MCU MEN MFX MPL MVV MXN NCY NIT ' +
                     'NVS OBS ORE OUI PGF PGX PIS POX PRP PUF RCO RDZ RNE RNS RYN SBK SCP SNR SOZ SXB SYT TLN TNF TUF ' +
                     'UIP URO VAF VHY VIY VNE XCR ZAO',
     'Europe/Podgorica': 'IVG TIV',

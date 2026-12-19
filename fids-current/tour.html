@@ -9,7 +9,7 @@
   <title>Orion Airport Tour</title>
   <link rel="stylesheet" href="css/font.css?v=335">
   <!-- The one store for passenger words and times (board-strings.js). -->
-  <script src="js/board-strings.js?v=24268"></script>
+  <script src="js/board-strings.js?v=24270"></script>
   <style>
     html, body { margin: 0; height: 100%; width: 100%; overflow: hidden;
                  background: #0b1a2b; cursor: none; }
@@ -320,7 +320,6 @@
         zh: ['抵达',           '当地时间'],
         ar: ['الوصول إلى',      'التوقيت المحلي']
       };
-      var langCache = {};
       // A forwarded ?langs= outranks everything on the BOARDS (it is the top of
       // their four-layer chain, and it is how the old single-airport stream
       // pinned en/es) — so it must outrank everything on the card too, or the
@@ -334,36 +333,12 @@
         var _cl = BoardStrings.resolveLangs({ search: String(location.search || '') });
         if (_cl.source === 'url') cardLangs = _cl.langs;
       } catch (e) {}
-      // Same borrow-from-an-iframe trick readAp() uses, and for the same reason:
-      // one resolver in fids-core.js, never a second copy of the rule here.
+      // v24270 — the rule of the boards itself (board-strings.js, the one
+      // boardLangsFor() in fids-core.js asks too). It used to be borrowed from a
+      // board in a frame, so the first card after a restart, before any board had
+      // loaded, spoke English alone, at a Québec airport too.
       function langsFor(code) {
-        if (cardLangs) return BoardStrings.pairLangs(cardLangs, code);
-        if (langCache[code]) return langCache[code];
-        for (var p in frameFor) {
-          try {
-            var w = frameFor[p].contentWindow;
-            if (w && typeof w.boardLangsFor === 'function') {
-              var l = w.boardLangsFor(code);
-              // Copy to OUR OWN primitives before caching. The array the child
-              // returns belongs to the iframe's realm; holding it would pin
-              // that realm's whole document alive after the src changes — a
-              // slow leak of one detached board per airport on a page that
-              // runs for weeks.
-              if (l && l.length) {
-                var own = BoardStrings.pairLangs([].slice.call(l).map(String), code);
-                langCache[code] = own; return own;
-              }
-            }
-          } catch (e) { /* not loaded yet */ }
-        }
-        // No frame has loaded yet (cold start: every iframe is still
-        // about:blank when the FIRST card paints). Guessing en/fr here put
-        // 'Arrivée à' on a San Juan opening card for the seconds until a board
-        // parsed, then swapped it mid-announce — a visible language flip on
-        // every stream restart. English alone is never wrong, and paintCard
-        // already drops the divider when there is no second half; the per-beat
-        // repaint fills the real pair in the moment a board can answer.
-        return ['en'];
+        return BoardStrings.pairLangs(cardLangs || BoardStrings.defaultLangs(code), code);
       }
 
       function paintCard(code) {

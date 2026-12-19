@@ -2787,7 +2787,7 @@ const STUDIO_AIRPORT_TZ = {
   IST: "Europe/Istanbul", ITM: "Asia/Tokyo", JER: "Europe/Jersey", JFK: "America/New_York",
   JNB: "Africa/Johannesburg", KEF: "Atlantic/Reykjavik", KGL: "Africa/Kigali", KIN: "America/Jamaica",
   KIR: "Europe/Dublin", KIX: "Asia/Tokyo", KRK: "Europe/Warsaw", KUL: "Asia/Kuala_Lumpur", KWI: "Asia/Kuwait",
-  LAS: "America/Los_Angeles", LAX: "America/Los_Angeles", LBA: "Europe/London", LCA: "Asia/Nicosia",
+  LAS: "America/Los_Angeles", LAX: "America/Los_Angeles", LBA: "Europe/London", LBG: "Europe/Paris", LCA: "Asia/Nicosia",
   LCJ: "Europe/Warsaw", LCY: "Europe/London", LDY: "Europe/London", LGA: "America/New_York",
   LGW: "Europe/London", LHR: "Europe/London", LIM: "America/Lima", LIN: "Europe/Rome", LIS: "Europe/Lisbon",
   LOS: "Africa/Lagos", LPB: "America/La_Paz", LPL: "Europe/London", LST: "Australia/Hobart",
@@ -18304,9 +18304,11 @@ var fids_proxy_default = {
         });
         const ub = await ur.text();
         const resp = new Response(ub, { status: ur.status, headers: {
-          "Content-Type": "application/json", "Cache-Control": "public, max-age=300",
+          // v24270: a failure is held too, for a minute: this page is public, and
+          // each repeat of a failed one went to Flightradar24 with our key
+          "Content-Type": "application/json", "Cache-Control": ur.ok ? "public, max-age=300" : "public, max-age=60",
           "X-Fr24-Usage-Cache": "miss", ...corsHeaders(origin) } });
-        if (ur.ok) { try { await caches.default.put(_uKey, resp.clone()); } catch (e) {} }
+        try { await caches.default.put(_uKey, resp.clone()); } catch (e) {}
         return resp;
       } catch (e) {
         return jsonResponse({ error: "fr24 usage fetch failed", detail: e && e.message }, 502, origin);

@@ -35203,7 +35203,7 @@ const AP = {
   BHD:{ name:'George Best Belfast City Airport',                    sub:'City', tz:'Europe/London' },
   DWC:{ name:'Dubai Al Maktoum International Airport',              sub:'Al Maktoum', tz:'Asia/Dubai' },
   BFI:{ name:'Seattle Boeing Field (King County International Airport)', sub:'Boeing Field', tz:'America/Los_Angeles' },
-  LBG:{ name:'Paris Le Bourget Airport',                            sub:'Le Bourget' },
+  LBG:{ name:'Paris Le Bourget Airport',                            tz:'Europe/Paris', sub:'Le Bourget' },
   // ── THE EARTH FLOOR'S PLACES: 73 DESTINATIONS THAT HAD NO ZONE ──────────
   // The planet under the departures and arrivals (js/fids-earth.js) prints
   // the time it is in each place it names, and reads the zone from here
@@ -43306,7 +43306,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24268';
+var FIDS_BUILD_TAG = 'v24270';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had

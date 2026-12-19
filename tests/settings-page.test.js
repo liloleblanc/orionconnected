@@ -175,7 +175,7 @@ async function server(password, more) {
   const sent = [];
   const waits = [];   // what the server does after its answer (ctx.waitUntil)
   let fault = null;
-  const fetch = async (url, o = {}) => {
+  const answer = async (url, o = {}) => {
     assert.ok(url.startsWith(addresses.API + '/'), 'a request to another address: ' + url);
     const p = url.slice(addresses.API.length), method = o.method || 'GET';
     let body; try { body = typeof o.body === 'string' ? JSON.parse(o.body) : o.body; } catch (e) { body = o.body; }
@@ -185,8 +185,10 @@ async function server(password, more) {
     if (f) return new Response(JSON.stringify(f.body || { error: f.error }), { status: f.status });
     return worker.fetch(new Request(url, { method, headers: o.headers, body: method === 'GET' ? undefined : o.body }), env, { waitUntil(p) { waits.push(Promise.resolve(p).catch(() => {})); }, passThroughOnException() {} });
   };
+  let asked = 0;   // requests without an answer yet
+  const fetch = async (url, o) => { asked++; try { return await answer(url, o); } finally { asked--; } };
   return {
-    fetch, sent, files, env,
+    fetch, sent, files, env, asked: () => asked,
     // until what the server does after its answers is done
     idle: async () => { while (waits.length) await Promise.all(waits.splice(0)); },
     kept: (k) => JSON.parse(env.FIDS_USERS.m.get(k) || 'null'),
@@ -211,7 +213,13 @@ async function open({ who = 'admin', section = 'look', signIn = true, more = nul
     ...b, page, api, $, password,
     has: (id) => !!b.doc.getElementById(id),
     text: (id) => $(id).textContent,
-    settled: async (ms = 25) => { await new Promise((r) => setTimeout(r, ms)); },
+    // the time given, then until the page has had every answer it asked for (a
+    // slow machine can take longer than the time given to make one)
+    settled: async (ms = 25) => {
+      const rest = (n) => new Promise((r) => setTimeout(r, n));
+      await rest(ms);
+      for (let quiet = 0, i = 0; quiet < 2 && i < 600; i++) { await rest(5); quiet = api.asked() ? 0 : quiet + 1; }
+    },
     until: async (f, what) => { for (let i = 0; i < 300; i++) { if (f()) return; await new Promise((r) => setTimeout(r, 10)); } assert.fail('waited too long for ' + what); },
     click: (id) => { const n = $(id); assert.ok(!n.disabled, '#' + id + ' is switched off'); return send(n, 'click'); },
     choose: (id) => { const n = $(id); assert.ok(!n.disabled, '#' + id + ' is switched off'); n.checked = true; return send(n, 'change'); },

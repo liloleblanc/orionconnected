@@ -533,8 +533,10 @@
     var ua = navigator.userAgent || '';
     return /iPhone|iPod|iPad|Windows Phone/i.test(ua) || (/Android/i.test(ua) && /Mobile/i.test(ua));
   }
-  function paintLinks() {
-    var to = isPhone() ? PHONE_BOARDS : LIVE_BOARDS;
+  // v24270: the screen picker opens in the language the reader reads here
+  // (it takes ?lang=); the boards it opens keep the languages of their airport
+  function paintLinks(l) {
+    var to = isPhone() ? PHONE_BOARDS : LIVE_BOARDS + '?lang=' + encodeURIComponent(l);
     var ls = doc.querySelectorAll('[data-boards-link]');
     for (var i = 0; i < ls.length; i++) ls[i].href = to;
   }
@@ -575,6 +577,7 @@
     paintLangs(l);
     paintSwitch(l);
     paintPageLinks(l);
+    paintLinks(l);
     holdWordsWhole();
   }
   S.onLangs(paint);
@@ -647,7 +650,6 @@
     // applyStatic (board-strings.js) has run on this event already, in the
     // page's language; the rest is painted here
     paint([lang]);
-    paintLinks();
     paintAddresses();
     loadDock();
     doc.addEventListener('click', function (e) {
