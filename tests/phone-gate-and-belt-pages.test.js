@@ -1,0 +1,332 @@
+'use strict';
+// ════════════════════════════════════════════════════════════════════════
+// PHONE: A PAGE FOR A GATE, A PAGE FOR A BELT (v24262)
+//
+// Tapping the gate (or the belt) on a flight's card of fids-current/app.html
+// opens the page of that gate (belt); ?gate=4 and ?belt=2 open it directly.
+//   1. Which flights a gate lists (seeded days, past midnight, a moved gate,
+//      a cancelled flight, boarding first) and which a belt lists (two on one
+//      belt, landed, still to come), from the rows the app's list has, by the
+//      app's own rules (followSteps, isDone), with no second one.
+//   2. The links: a gate, a belt, a flight number, a terminal, what is not a
+//      gate; one nobody names says so, and nothing is guessed.
+//   3. Back returns to the step the reader came from, at every depth.
+//   4. No new request: the page asks for what a card asks for, no more.
+//   5. Every new word in the nine languages; the empty gate says the wall's
+//      own words.
+// Drawn, at two sizes and in four languages:
+// tests/phone-gate-and-belt-pages-render.test.js.
+// ════════════════════════════════════════════════════════════════════════
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const BS = require('../fids-current/js/board-strings.js');
+
+const ROOT = path.resolve(__dirname, '..');
+const rd = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const APP = rd('fids-current/app.html');
+const MIN = 60000, H = 3600000;
+const NOW = Date.UTC(2026, 11, 18, 21, 20);   // 17:20 in Moncton
+
+function fnOf(name) {
+  const at = APP.search(new RegExp('\\n(?:async )?function ' + name + '\\('));
+  assert.ok(at >= 0, name + ' must exist');
+  let i = APP.indexOf('{', APP.indexOf(')', at)), d = 0;
+  for (; i < APP.length; i++) {
+    const c = APP[i];
+    if (c === "'" || c === '"') { const q = c; for (i++; i < APP.length && APP[i] !== q; i++) if (APP[i] === '\\') i++; continue; }
+    if (c === '/' && APP[i + 1] === '/') { i = APP.indexOf('\n', i); continue; }
+    if (c === '{') d++; else if (c === '}' && --d === 0) return APP.slice(at + 1, i + 1) + '\n';
+  }
+  throw new Error(name + ' never closes');
+}
+const line = (re) => { const m = re.exec(APP); assert.ok(m, String(re)); return m[0] + '\n'; };
+// the pages' own part of the app, whole
+const AT = APP.indexOf('// ── v24262 — A PAGE FOR A GATE, A PAGE FOR A BELT');
+const END = APP.indexOf("window.addEventListener('popstate',function(){closeFlight(true);closeHotels(true);});", AT);
+assert.ok(AT > 0 && END > AT, 'the pages stand before the old popstate rule');
+const PAGES = APP.slice(AT, END);
+
+// The pages' code over a small stand-in for the document and the history:
+// what is drawn is not the subject here (the rendered check draws it).
+function app(opts) {
+  const els = {};
+  const el = (id) => els[id] || (els[id] = { id, _c: new Set(), scrollTop: 0, innerHTML: '', hidden: false, textContent: '', style: {},
+    classList: { add: (c) => els[id]._c.add(c), remove: (c) => els[id]._c.delete(c), contains: (c) => els[id]._c.has(c), toggle: (c, on) => { if (on) els[id]._c.add(c); else els[id]._c.delete(c); } },
+    setAttribute() {}, getAttribute: () => null, querySelector: () => null, querySelectorAll: () => [], cloneNode: () => ({ removeAttribute() {}, outerHTML: '' }) });
+  const steps = [{ state: null, url: 'https://app.test/app?ap=' + (opts.ap || 'YQM') + (opts.q || '') }]; let cur = 0;
+  const listeners = { popstate: [], keydown: [] };
+  const go = (n) => { const to = cur + n; if (to < 0 || to >= steps.length || !n) return; cur = to; ctx.location.href = steps[cur].url;
+    const e = { state: steps[cur].state, stopImmediatePropagation() { this.stopped = true; } };
+    for (const f of listeners.popstate) { f(e); if (e.stopped) return; }
+    ctx.closeFlight(true); };   // the app's own rule, after the pages'
+  const calls = [];
+  const ctx = {
+    URL, Date, console, calls, els, location: { href: steps[0].url },
+    history: { get state() { return steps[cur].state; },
+      pushState: (s, _t, u) => { steps.splice(cur + 1); steps.push({ state: JSON.parse(JSON.stringify(s)), url: u ? String(u) : steps[cur].url }); cur++; ctx.location.href = steps[cur].url; },
+      replaceState: (s, _t, u) => { steps[cur] = { state: s == null ? null : JSON.parse(JSON.stringify(s)), url: u ? String(u) : steps[cur].url }; ctx.location.href = steps[cur].url; },
+      back: () => go(-1), go },
+    document: { getElementById: el, querySelectorAll: () => [], addEventListener: (t, f) => listeners[t] && listeners[t].push(f), fonts: { addEventListener() {} } },
+    window: { addEventListener: (t, f) => listeners[t] && listeners[t].push(f) },
+    getComputedStyle: () => ({ fontSize: '0' }), setTimeout: () => 0, clearTimeout() {},
+    CURAP: opts.ap || 'YQM', DIR: opts.dir || 'dep', FLIGHTS: opts.list || [], LOADED: opts.loaded !== false, CACHE: opts.cache || {}, FEED: null,
+    YQM_BELT_MAIN: '2', YQM_BELT_OVERFLOW: '1', BOOT_GATE: opts.gate || '', BOOT_BELT: opts.belt || '',
+    DETAIL_F: null, DETAIL_K: '', WX_ON: true, ACI: {}, AIRLINE: {}, TRK_DOOR: '', IC_CAL: '', IC_OFF: '', BoardStrings: BS,
+    langRes: () => opts.lang || 'en', T: (k) => k, esc: (s) => String(s), svg: () => '', capFirst: (s) => s,
+    dayLabel: (d) => 'DAY ' + d, apToday: () => '2026-12-18', statusOf: (f) => ({ c: f.state, t: f.state }), timeAt: () => '', clk: (s) => s,
+    skeletonHtml: () => 'WAIT', emptyHtml: (a, t) => t, feedDownText: () => 'FEED DOWN', feedDownName: () => '', timeHtml: (f) => f.schedTime, slotHtml: (f) => ' SLOT ' + f.gate,
+    tileHtml: () => '', wmHtml: () => '', airlineName: (f) => f.airline, placeHtml: (f) => f, cardPlace: (f) => f.cityIata, rowSubParts: (f) => f.flight, dispIata: (c) => c,
+    heroColors: () => ({ bg: '#000', ink: '#fff' }), heroBrand: () => '', opLogoHtml: () => '', liveryImg: () => '', acPlane: () => ({ nm: 'PLANE' }), wxCodeOf: (f) => f.cityIata, wxTemp: () => '',
+    wxKick: (c) => calls.push('wx ' + c.join()), acKick: (f) => calls.push('ac ' + f.flight), trkStop() {}, detailNow: () => null,
+    openFlight: (f) => { const open = el('detail')._c.has('show'); ctx.DETAIL_F = f; ctx.DETAIL_K = ctx.flightKey(f); el('detail')._c.add('show'); calls.push('open ' + f.flight);
+      if (!open) ctx.history.pushState({ appDetail: 1, k: ctx.DETAIL_K, n: ctx.plDepth() + 1 }, ''); },
+    closeFlight: (fromPop) => { if (!el('detail')._c.has('show')) return; if (!fromPop && ctx.history.state && ctx.history.state.appDetail) { ctx.history.back(); return; } el('detail')._c.delete('show'); ctx.DETAIL_F = null; ctx.DETAIL_K = ''; }
+  };
+  vm.createContext(ctx);
+  vm.runInContext([line(/^const TRK_FRESH_MS=[^\n]*/m), line(/^const TRK_WINDOW_MS=[^\n]*/m), line(/^const TRK_TAXI_MS=[^\n]*/m), line(/^var BIDS_WINDOW_TRAIL_MS = [^\n]*/m),
+    fnOf('adbTs'), fnOf('b5LandedTs'), fnOf('inboundHasArrived'), fnOf('inboundOnStand'), fnOf('trkBoardRow'), fnOf('trkKm'), fnOf('followSteps'), fnOf('isDone'), fnOf('flightKey'), fnOf('trkFill'),
+    PAGES, 'this.at=()=>PL&&{kind:PL.kind,key:PL.key,term:PL.term,q:PL.q,name:PL.name};this.rows=()=>PL_ROWS;this.NOTE=PL_NOTE;'].join('\n'), ctx);
+  ctx.body = () => els.plBody ? els.plBody.innerHTML : '';
+  ctx.url = () => steps[cur].url; ctx.step = () => cur; ctx.up = (id) => !!(els[id] && els[id]._c.has('show'));
+  // what is on the screen: the page, or a flight's card, whichever is on top
+  ctx.seen = () => (ctx.up('plPage') && !(ctx.up('detail') && els.detail._c.has('over'))) ? 'page ' + ctx.at().kind + ' ' + ctx.at().key : ctx.up('detail') ? 'card ' + ctx.DETAIL_F.flight : 'list';
+  return ctx;
+}
+const hm = (t) => new Date(t - 4 * H).toISOString().slice(11, 16), dayOf = (t) => new Date(t - 4 * H).toISOString().slice(0, 10);
+function dep(flight, off, gate, extra) {
+  const ts = NOW + off * MIN;
+  return Object.assign({ dir: 'dep', flight, airline: flight.slice(0, 2), state: 'ontime', _ts: ts, _revTs: null, _effTs: ts, schedTime: hm(ts), estTime: hm(ts), schedDate: dayOf(ts), gate, belt: '', terminal: '', cityIata: 'YUL', codeshares: [] }, extra || {});
+}
+function arr(flight, off, belt, extra) { return Object.assign(dep(flight, off, '3'), { dir: 'arr', belt, _offAct: 0, _offEst: 0, _actualArrTime: null, _liveDown: null, _stExplicit: false }, extra || {}); }
+const DOWN = (off, st) => ({ state: st ? 'arrived' : 'landed', _stExplicit: true, _revTs: NOW + off * MIN, _liveDown: { t: NOW + off * MIN, st: st ? 1 : 0 } });
+const P = (kind, key, term) => ({ kind, key, term: term || '', q: key });
+const names = (l) => l.map((f) => f.flight).join(' ');
+
+// ── 1. WHICH FLIGHTS ─────────────────────────────────────────────────────
+test('a gate lists what still leaves from it, in the order it leaves', () => {
+  const list = [
+    dep('AC1', -20, '4', { state: 'departed' }),
+    dep('AC2', 45, '4', { state: 'delayed', _revTs: NOW + 200 * MIN }),    // moved past the next one
+    dep('AC3', 60, '4', { state: 'cancelled' }),
+    dep('AC4', 70, '4'),
+    dep('AC5', 80, '5'),
+    dep('AC6', 90, ''),                                                     // no gate yet: at no gate's page
+    dep('AC7', 12 * 60 + 10, '4'),                                          // 05:30 tomorrow
+    dep('AC8', 100, '4', { state: 'diverted' })
+  ];
+  const A = app({ list });
+  const m = A.plModel(P('gate', '4'), list, NOW);
+  assert.equal(m.next.flight, 'AC4', 'the first by the airport\'s new times');
+  assert.equal(names(m.later), 'AC2 AC7');
+  assert.equal(m.known, true);
+  // the day line before tomorrow's flight, and none before today's
+  A.openPlace(P('gate', '4'));
+  assert.equal((A.body().match(/DAY /g) || []).length, 1);
+  assert.match(A.body(), /DAY 2026-12-19/);
+});
+
+test('the flight the airport is boarding is the gate\'s flight, whatever is due before it', () => {
+  for (const state of ['boarding', 'final', 'gateclosed']) {
+    const list = [dep('AC1', 10, '4'), dep('AC2', 25, '4', { state })];
+    assert.equal(app({ list }).plModel(P('gate', '4'), list, NOW).next.flight, 'AC2', state);
+  }
+});
+
+test('a gate reads the same however it is written: 53 B, 53-b; a dash is no gate', () => {
+  const A = app({});
+  assert.deepEqual(['53 B', '53-b', '53B', ' 4 ', '-', '\u2014', '', null].map((v) => A.plFlat(v)), ['53B', '53B', '53B', '4', '', '', '', '']);
+  const list = [dep('AC1', 10, '53 B'), dep('AC2', 30, '53')];
+  assert.equal(names(app({ list }).plRows(list, P('gate', '53B'))), 'AC1');
+  assert.equal(names(app({ list }).plRows(list, P('gate', '53'))), 'AC2');
+});
+
+test('a moved flight is on the page of its new gate, and the page it left says so to the reader who saw it there', () => {
+  const f = dep('AC1', 30, '4'), other = dep('AC2', 90, '4');
+  const A = app({ list: [f, other] });
+  A.openPlace(P('gate', '4'));
+  assert.doesNotMatch(A.body(), /SLOT/);
+  f.gate = '5'; A.plDraw();
+  assert.ok(A.body().includes(BS.bs('gateChange', 'en')) && A.body().includes('SLOT 5'));
+  assert.ok(A.body().indexOf('SLOT 5') < A.body().indexOf('PLANE'), 'the move is said first');
+  assert.equal(A.plModel(P('gate', '5'), [f, other], NOW).next.flight, 'AC1');
+  // somebody who never saw it at gate 4 is told nothing about it
+  const B = app({ list: [f, other] }); B.openPlace(P('gate', '4'));
+  assert.doesNotMatch(B.body(), /SLOT/);
+});
+
+test('a belt: bags on it, landed, still to come, by the tracker\'s own steps', () => {
+  const list = [
+    arr('AC1', -50, '2', DOWN(-48, 1)),    // past the belt's 45 minutes
+    arr('AC2', -20, '2', DOWN(-18, 1)),
+    arr('AC3', -12, '2', DOWN(-9, 1)),     // two flights on one belt
+    arr('AC4', -5, '2', DOWN(-3, 0)),      // down, not on its stand
+    arr('AC5', 40, '2', { state: 'delayed', _revTs: NOW + 95 * MIN }),
+    arr('AC6', 60, '2'), arr('AC7', 30, '1'), arr('AC8', 35, '2', { state: 'cancelled' }), arr('AC9', 400, '2')
+  ];
+  const A = app({ list, dir: 'arr' }), m = A.plModel(P('belt', '2'), list, NOW);
+  assert.equal(names(m.on), 'AC2 AC3');
+  assert.equal(names(m.down), 'AC4');
+  assert.equal(m.next.flight, 'AC6');
+  assert.equal(names(m.later), 'AC5 AC9');
+  // each exactly where the tracker's card has it
+  for (const f of m.on) assert.equal(A.followSteps(f, null, NOW).steps[4].st, 'now');
+  assert.match(PAGES, /const s=followSteps\(f,null,now\)/);
+  assert.doesNotMatch(PAGES, /yqmBeltPass\(|inboundOnStand\(|inboundHasArrived\(/, 'no second rule');
+});
+
+test('bags still on the belt when the list has dropped the flight (30 minutes) stay on its page for 45', () => {
+  const gone = arr('AC1', -40, '2', DOWN(-38, 1)), list = [arr('AC6', 60, '2')];
+  const A = app({ list, dir: 'arr' });
+  A.plNote('YQM', 'arr', [gone].concat(list)); A.plDown([gone].concat(list));
+  assert.equal(names(A.plModel(P('belt', '2'), A.plList(P('belt', '2')), NOW).on), 'AC1');
+  // and one the list still has is not listed twice
+  A.plNote('YQM', 'arr', [gone].concat(list)); A.plDown([gone].concat(list)); A.FLIGHTS = [gone].concat(list);
+  assert.equal(A.plList(P('belt', '2')).length, 2);
+  // rows of a list nobody noted (a test, another caller) change nothing
+  A.plDown([arr('AC77', -1, '2', DOWN(-1, 1))]);
+  assert.equal(A.plList(P('belt', '2')).length, 2);
+});
+
+test('past midnight: the gate\'s next flight is tomorrow\'s, under its day', () => {
+  const list = [dep('AC649', 12 * 60 + 10, '4')];
+  const A = app({ list }); A.openPlace(P('gate', '4'));
+  assert.equal(A.plModel(P('gate', '4'), list, NOW).next.flight, 'AC649');
+  assert.match(A.body(), /class="dy"[\s\S]*DAY 2026-12-19/);
+});
+
+test('one row per flight: the page reads the list\'s merged rows, codeshares and all', () => {
+  // the rows come from FLIGHTS (or CACHE for the other side) and nowhere else
+  const list = [dep('AC1', 30, '4', { codeshares: ['UA8001'] })];
+  const A = app({ list: [], dir: 'arr', cache: { 'YQM|dep': { list, feed: null } } });
+  assert.equal(A.plList(P('gate', '4')), list);
+  assert.equal(app({ list: [], dir: 'arr' }).plList(P('gate', '4')), null, 'not loaded: it waits, it does not say the gate is empty');
+});
+
+test('one number in two terminals: the reader says which', () => {
+  const list = [arr('AC1', 20, '1', { terminal: 'A' }), arr('AC2', 30, '1', { terminal: 'B' }), arr('AC3', 40, '1', { terminal: 'T3' })];
+  const A = app({ list, dir: 'arr', ap: 'BOS' });
+  const m = A.plModel(P('belt', '1'), list, NOW);
+  assert.deepEqual([...m.terms], ['3', 'A', 'B']);
+  assert.equal(m.next, null, 'no flight is shown until it is said');
+  // the boards' own belt=A-1 is that terminal's belt
+  assert.equal(names(A.plRows(list, A.plFrom('belt', 'A-1'))), 'AC1');
+  A.openPlace(P('belt', '1')); A.plTerminal(1);
+  assert.equal(A.at().term, 'A'); assert.match(A.url(), /belt=A-1/); assert.equal(A.step(), 1, 'the choice is not a step of its own');
+  assert.equal(names(A.rows().filter((r) => r.flight)), 'AC1');
+});
+
+// ── 2. THE LINKS ─────────────────────────────────────────────────────────
+test('?gate=4 and ?belt=2 open the page, over the list', () => {
+  const G = app({ list: [], loaded: false, q: '&gate=4&screen=gate', gate: '4' });
+  G.plLink(null);
+  assert.equal(G.seen(), 'page gate 4'); assert.match(G.body(), /WAIT/, 'at once, while the list loads');
+  assert.equal(G.url(), 'https://app.test/app?ap=YQM&gate=4');
+  G.closePlace();
+  assert.equal(G.seen(), 'list'); assert.equal(G.url(), 'https://app.test/app?ap=YQM');
+  const B = app({ list: [], loaded: false, dir: 'arr', q: '&belt=2&screen=baggage', belt: '2' });
+  B.plLink(null);
+  assert.equal(B.seen(), 'page belt 2'); assert.equal(B.url(), 'https://app.test/app?ap=YQM&belt=2');
+  // a gate on a link to the arrivals is no page (the boards' own screens write it with a belt)
+  const N = app({ list: [arr('AC1', 20, '2')], dir: 'arr', gate: '4' }); N.plLink(null); N.plBoot();
+  assert.equal(N.seen(), 'list');
+});
+
+test('loaded again on the page, it is the same page, with the list still under it', () => {
+  const G = app({ list: [dep('AC1', 30, '4')], gate: '4', q: '&gate=4' });
+  G.plLink({ appPlace: { kind: 'gate', key: '4', term: '', q: '4' }, n: 1 });
+  assert.equal(G.seen(), 'page gate 4'); assert.equal(G.step(), 0, 'no second step');
+});
+
+test('a flight number in gate= (a gate screen kept by flight) opens that flight', () => {
+  const list = [dep('AC649', 30, ''), dep('AC650', 60, '', { codeshares: ['UA 8001'] })];
+  for (const [g, want] of [['AC649', 'AC649'], ['ua8001', 'AC650']]) {
+    const A = app({ list, gate: g }); A.plLink(null);
+    assert.equal(A.seen(), 'list', 'it waits for the list');
+    A.plBoot(); assert.equal(A.seen(), 'card ' + want);
+    A.plBoot(); assert.equal(A.step(), 1, 'once');
+  }
+});
+
+test('a gate or belt the feed does not name says so and offers the list; nothing is guessed', () => {
+  const list = [dep('AC1', 30, '4')];
+  const A = app({ list, gate: '14' }); A.plLink(null); A.plBoot();
+  assert.ok(A.body().includes('Gate <bdi>14</bdi> is not on the list of departures'), A.body());
+  assert.match(A.body(), /onclick="plToList\(\)"/);
+  assert.doesNotMatch(A.body(), /PLANE/);
+  const B = app({ list: [arr('AC1', 30, '2')], dir: 'arr', belt: '9' }); B.plLink(null);
+  assert.ok(B.body().includes('Belt <bdi>9</bdi> is not on the list of arrivals'));
+  // a gate of the feed whose flights have all left is a gate, with nothing left
+  const C = app({ list }); C.plNote('YQM', 'dep', [dep('AC9', -400, '2')]); C.openPlace(P('gate', '2'));
+  assert.ok(C.body().includes('Awaiting Next Flight'));
+  // Moncton has two belts whatever is on them
+  for (const k of ['1', '2']) { const D = app({ list: [], dir: 'arr' }); D.openPlace(P('belt', k)); assert.ok(D.body().includes('No flight now')); }
+  // what cannot be a gate is not shown as one
+  for (const bad of ['', '-', '<b>', 'a'.repeat(13), '4"onload']) assert.equal(A.plFrom('gate', bad), null, bad);
+});
+
+test('the address keeps a gate and a belt until another airport is picked', () => {
+  const set = fnOf('setAirport');
+  // (the gate belonged to the airport before: it is dropped on a pick, never at boot)
+  assert.match(set, /if\(!_boot\)\{[\s\S]*\['gate','belt','carousel','sub','screen','flight'\][\s\S]*BOOT_GATE='';BOOT_BELT='';/);
+  assert.match(set, /if\(!_boot\)plHide\(\);/);
+  // a phone that opens a gate or belt screen of the wall is sent on with it
+  const HOST = rd('fids-current/js/host-airport.js'), OPEN = rd('fids-current/index.html');
+  for (const s of [HOST, OPEN]) assert.match(s, /'gate'[^\n]*'belt'/);
+});
+
+// ── 3. BACK ──────────────────────────────────────────────────────────────
+test('back returns to where the reader was, at every depth', () => {
+  const list = [dep('AC1', 30, '4'), dep('AC2', 60, '4'), dep('AC3', 90, '5')];
+  const A = app({ list });
+  A.openFlight(list[0]); A.els.detail.scrollTop = 120;
+  A.openPlaceHere(); assert.equal(A.seen(), 'page gate 4');
+  A.els.plPage.scrollTop = 340;
+  A.plOpen(1); assert.equal(A.seen(), 'card AC2');
+  // its gate is the page under it: one step back, not a third one
+  A.openPlaceHere(); assert.equal(A.seen(), 'page gate 4'); assert.equal(A.step(), 2);
+  assert.equal(A.els.plPage.scrollTop, 340, 'where it was scrolled to');
+  A.closePlace(); assert.equal(A.seen(), 'card AC1'); assert.equal(A.els.detail.scrollTop, 120);
+  A.closeFlight(); assert.equal(A.seen(), 'list');
+  // and forward again
+  A.history.go(1); A.history.go(1);
+  assert.equal(A.seen(), 'page gate 4');
+  // the button to the list goes all the way, from any depth
+  A.plOpen(1); A.plToList();
+  assert.equal(A.seen(), 'list'); assert.equal(A.step(), 0);
+});
+
+// ── 4. NOTHING NEW IS ASKED ──────────────────────────────────────────────
+test('the page asks for the weather and the aircraft of one flight, as its card does, and for nothing else', () => {
+  assert.doesNotMatch(PAGES, /\bfetch\(|XMLHttpRequest|setInterval\(|\/(?:adsb|fr24|acinfo|reg|opinfo|fltrack|follow)\b/);
+  const list = [dep('AC1', 30, '4'), dep('AC2', 60, '4'), dep('AC3', 90, '4')];
+  const A = app({ list }); A.openPlace(P('gate', '4'));
+  assert.deepEqual([...A.calls], ['ac AC1', 'wx YUL']);
+  const B = app({ list: [arr('AC1', 30, '2')], dir: 'arr' }); B.openPlace(P('belt', '2'));
+  assert.deepEqual([...B.calls], []);
+});
+
+// ── 5. THE WORDS ─────────────────────────────────────────────────────────
+test('every word of the two pages is in the store in the nine languages', () => {
+  const used = new Set([...PAGES.matchAll(/(?:\bw|BoardStrings\.bs|trkFill)\(([^()]*)/g)].flatMap((m) => [...m[1].matchAll(/'([a-z]\w+)'/g)].map((x) => x[1])));
+  for (const k of ['appAwaitNext', 'appNoGate', 'appNoBelt', 'beltIdle', 'nextDepGate', 'laterAtGate', 'laterLbl', 'nextArrival', 'appTrkBags', 'stLanded', 'gateChange', 'back']) assert.ok(used.has(k), k);
+  for (const k of used) for (const l of BS.LANGS) assert.ok(BS.STR[k] && BS.STR[k][l], k + ' in ' + l);
+  for (const k of ['appNoGate', 'appNoBelt']) for (const l of BS.LANGS) assert.equal((BS.STR[k][l].match(/\{N\}/g) || []).length, 1, k + ' in ' + l);
+});
+
+test('an empty gate says what the gate screen says, word for word', () => {
+  const m = /awaitingNextFlight:\s*\{([^}]*)\}/.exec(rd('fids-current/js/fids-core.js'));
+  assert.ok(m);
+  const wall = vm.runInNewContext('({' + m[1] + '})');
+  for (const l of BS.LANGS) assert.equal(BS.STR.appAwaitNext[l], wall[l], l);
+});
+
+test('the box on the card: a button with a mark, for a gate or belt the feed gives, and for nothing else', () => {
+  const open = fnOf('openFlight');
+  assert.match(open, /plFlat\(gv\)\?'openPlaceHere\(\)':''/);
+  assert.match(APP, /\.dt-cell\.go\{[^}]*min-height:44px/);
+  // (a plain yes or no, so a failure does not print the page)
+  assert.ok(/@media \(prefers-reduced-motion: ?reduce\)\{\.detail,\.detail\.show\{transition:none;\}\}/.test(APP), 'the slide stands still with reduced motion');
+});

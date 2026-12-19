@@ -647,7 +647,9 @@ test('a card of the phone app cut from an ICAO code has no weather of another pl
   // credit and its own asking)
   assert.match(appFn('rowHtml'), /\+rowSubParts\(f\)\+wxHtml\(wxCodeOf\(f\)\)\+/);
   const kicks = APP.match(/[^\n]*\bwxKick\([^\n]*/g).filter((l) => !/^\s*\/\//.test(l) && !/^function wxKick\(/.test(l)).map((l) => /wxKick\([^;]*\);/.exec(l)[0]);
-  assert.deepEqual(kicks, ['wxKick(list.slice(0,n).map(wxCodeOf));', 'wxKick(RENDERED.slice(from,to).map(wxCodeOf));', 'wxKick([oc]);']);
+  assert.deepEqual(kicks, ['wxKick(list.slice(0,n).map(wxCodeOf));', 'wxKick(RENDERED.slice(from,to).map(wxCodeOf));', 'wxKick([oc]);', 'wxKick([wc]);']);
+  // (the last is the next flight on a gate's page, through wxCodeOf too)
+  assert.match(appFn('plGateCard'), /wc=String\(wxCodeOf\(f\)\|\|''\);/);
   const open = appFn('openFlight');
   assert.match(open, /\n  const oc=String\(wxCodeOf\(f\)\|\|''\);\n/);
   assert.match(open, /data-wx="'\+esc\(oc\)\+'">'\+\(wxTemp\(oc\)\?'<bdi>'\+esc\(wxTemp\(oc\)\)\+'<\/bdi>':''\)/);
