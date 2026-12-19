@@ -68632,7 +68632,7 @@ try {
 //     its time on screen if that comes first.
 //   A YouTube playlist plays as a playlist (embed videoseries), looping over
 //     the whole list when loop is on.
-//   Which flights (playback.to, v24274): a list of airports, like YQM. The ad
+//   Which flights (playback.to, v24275): a list of airports, like YQM. The ad
 //     plays only on a gate whose flight goes to one of them or stops there on
 //     the way (fidsAdForFlight): a video about Moncton plays to the people
 //     going to Moncton, at any airport, and not to the ones leaving it. No
@@ -69206,7 +69206,7 @@ function _buildGateAdSlideList() {
       // plays nothing) is left out before the plan, so one ad only never
       // picks a main ad that cannot play and shows nothing: the first ad
       // that plays takes its place
-      // v24274 — and so is an ad for other flights than the one on this gate
+      // v24275 — and so is an ad for other flights than the one on this gate
       // (playback.to): read again at each turn, so a gate that goes to its next
       // flight plays the ads of that flight from its next slide on
       var _goesTo = fidsAdFlightCodes(window._gateCurrentFlight, window._gateIata);

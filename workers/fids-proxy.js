@@ -2027,7 +2027,7 @@ __name(handleAddYouTubeLibraryItem, "handleAddYouTubeLibraryItem");
 //             "indefinite" (the old "stay until next flight", still on saved
 //             ads: the screens give it the usual time); null or "" takes it off
 //   loop      true or false; null takes it off (the screens then loop)
-//   to        v24274 — the flights it plays on, by where they go: 1 to 20
+//   to        v24275 — the flights it plays on, by where they go: 1 to 20
 //             airport codes, like ["YQM"], kept in capitals, each once. null or
 //             [] takes it off (every flight of the airline, as with none)
 // Anything else is refused with the reason; nothing already stored is touched.

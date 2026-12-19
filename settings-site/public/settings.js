@@ -2521,7 +2521,7 @@
    * loop (v24240). When the time is up, the video under way plays to its end.
    * A single video played once ends its turn at its own end, whatever its
    * time: a short one before it, a long one after it. A playlist starts each
-   * turn at its next video. Then the flights it is kept to, when it is (v24274).
+   * turn at its next video. Then the flights it is kept to, when it is (v24275).
    */
   function playWords(i) {
     var cities = adCities(i);
@@ -2666,7 +2666,7 @@
         admin && video ? el('div', { class: 'actions left' }, button('Save', { id: 'save-playback', on: { click: pressPlay } }, 'primary')) : null,
         line('playback'));
     }
-    // v24274 — which flights it plays on, by where they go (playback.to): a
+    // v24275 — which flights it plays on, by where they go (playback.to): a
     // video about a city plays to the people going there, not to the ones
     // leaving it. It has its own Save, beside what it saves.
     function flightControls(admin) {
@@ -2681,7 +2681,7 @@
               admin ? button('Remove', { id: 'flight-off-' + c, 'aria-label': 'Remove ' + place(c), on: { click: function () { cities.splice(cities.indexOf(c), 1); changed(); focusAgain('save-flights'); } } }, 'quiet-danger') : null);
           })) : null,
           admin ? el('div', { class: 'ask' }, el('label', { for: 'flights-find' }, add),
-            finder({ id: 'flights-find', label: add, hint: 'Type a name or code', free: /^[A-Z]{3}$/, none: 'No airport of ours by that name. Its three-letter code works too.',
+            finder({ id: 'flights-find', label: add, hint: 'Type a name or code', free: /^[A-Z]{3}$/, none: 'No airport of ours by that name. Its own three-letter code works too: JFK, not NYC.',
               options: AIRPORTS.filter(function (a) { return cities.indexOf(a[0]) === -1; }),
               pick: function (c) { if (cities.indexOf(c) === -1) cities.push(c); changed(); } })) : null
         ] : null,

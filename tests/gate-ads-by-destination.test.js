@@ -1,7 +1,7 @@
 'use strict';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// AN AD CAN BE FOR THE FLIGHTS TO A CITY (v24274).
+// AN AD CAN BE FOR THE FLIGHTS TO A CITY (v24275).
 //
 // The ads of a gate screen were picked by airline alone, the same at every
 // airport. A library item can now say where the flights it plays on go
