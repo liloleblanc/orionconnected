@@ -9359,7 +9359,15 @@ function _b5RowFit(row) {
     var k = parseFloat(row.style.getPropertyValue('--b5-k')) || 1;
     var need = l1.scrollWidth, room = main.clientWidth;
     if (need > room + 1 && room > 0) {
-      row.style.setProperty('--b5-k', Math.max(0.5, k * room / need).toFixed(3));
+      // v24266 — and read again at the new size: type does not shrink in exact step
+      // with its size, so one step left a long typed name a few pixels too wide on a
+      // very large screen. It stops where the line fits, or where a step no longer helps
+      for (var n = 0, last = Infinity; n < 6 && need > room + 1 && need < last && k > 0.5; n++) {
+        last = need;
+        k = Math.max(0.5, Math.floor(1000 * k * room / need + (n ? 0 : 0.5)) / 1000);
+        row.style.setProperty('--b5-k', k.toFixed(3));
+        need = l1.scrollWidth;
+      }
       var fx = row.querySelectorAll('.fx-fit');
       for (var i = 0; i < fx.length; i++) fx[i].__fxKey = null;
       if (typeof _fidsSchedulePairPass === 'function') _fidsSchedulePairPass();
