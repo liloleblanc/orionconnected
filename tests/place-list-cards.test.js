@@ -198,6 +198,22 @@ test('one group a pass of the deck, things to see then places to eat; the review
   assert.ok(!nature(0).includes('fundy-national-park') && nature(2).includes('fundy-national-park'));
 });
 
+test('a screen that loads the gate afresh each visit gets both groups in turn, and a wall gate still alternates', () => {
+  const at = (r, pass) => {
+    const M = Object.create(Math); M.random = () => r;
+    return board({ Math: M, _gateAccorPass: pass }).placesPass();
+  };
+  const group = (pass) => areas(H.buildPlaces(RUN, ['en'], { date: JUL, pass }))[0];
+  const see = H.PLACE_AREAS.see[0], eat = H.PLACE_AREAS.eat[0];
+  // pass 0 on two loads: the start of each load picks the group
+  assert.deepEqual([group(at(0, 0)), group(at(0.001, 0))], [see, eat]);
+  // one load, pass after pass: never the same group twice running
+  for (const r of [0, 0.001, 0.5, 0.999]) assert.notEqual(group(at(r, 0)), group(at(r, 1)), 'start ' + r);
+  // the length of the slot and the cards drawn use the same turn
+  assert.match(SRC, /placesShown\(placesGet\(c\), \{ pass: placesPass\(\)/);
+  assert.match(SRC, /buildPlaces\(placesGet\(c\), boardPair\(\), \{ pass: placesPass\(\)/);
+});
+
 test('a card: the city, the category in each language, the names, the scan code, no logo cell, no advertising', () => {
   const html = build(['en', 'fr']);
   const v = views(html);

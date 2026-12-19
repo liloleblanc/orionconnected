@@ -67,8 +67,8 @@
    both, in the order of the board, as every pair on it. The navy foot says what the list is:
    free guest information, no endorsement. Its scan code opens the whole list in the phone app
    (app.html?places=<code>&area=<category>). One group a pass of the deck, things to see then
-   places to eat, so the slot is never longer than the hotel lists. Nothing closed for the
-   season, nothing held back.
+   places to eat, so the slot is never longer than the hotel lists; which comes first changes
+   from one page load to the next. Nothing closed for the season, nothing held back.
    OFF: the cards show under their review link only (?placelist=YQM&scene=placelist, both groups
    one after the other) until PLACES_ON is true, the line that puts them in the deck.
    DATA: data/places/<code>.json, made by scripts/places/build-runtime.js from the checked file
@@ -363,7 +363,12 @@
     var one = list.filter(function (c) { return c.group === g; });
     return one.length ? one : list;
   }
-  function placesNow(c) { return placesShown(placesGet(c), { pass: passNow(), tz: tzOf(c), all: !!placesReview() }); }
+  // Where the turns of the places start on this page load. A wall gate counts its passes from 0;
+  // a screen that loads the gate afresh on each visit (a rotating TV, the stream tour) is always
+  // on pass 0 and would show things to see every time, so each load starts at a turn of its own.
+  var PLACES_START = Math.floor(Math.random() * 1000);
+  function placesPass() { return PLACES_START + passNow(); }
+  function placesNow(c) { return placesShown(placesGet(c), { pass: placesPass(), tz: tzOf(c), all: !!placesReview() }); }
   function placesDue() {
     var c = placesCity();
     if (!c) return false;
@@ -1108,7 +1113,7 @@
       var BS = store();
       if (!el || !BS || typeof BS.pairLangs !== 'function' || !placesDue()) return false;
       var c = placesCity();
-      return paint(el, buildPlaces(placesGet(c), boardPair(), { pass: passNow(), home: String(root._gateIata || ''), tz: tzOf(c), all: !!placesReview() }));
+      return paint(el, buildPlaces(placesGet(c), boardPair(), { pass: placesPass(), home: String(root._gateIata || ''), tz: tzOf(c), all: !!placesReview() }));
     } catch (e) { return false; }
   }
   // The logos of the city's list, for the deck to warm before the slot comes round (a hub city:
@@ -1182,6 +1187,7 @@
     PLACES: PLACES,
     PLACES_ON: PLACES_ON,
     PLACES_MIN: PLACES_MIN,
+    placesPass: placesPass,
     PLACE_GROUPS: PLACE_GROUPS,
     PLACE_AREAS: PLACE_AREAS,
     PLACE_HEAD: PLACE_HEAD,

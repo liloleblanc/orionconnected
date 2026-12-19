@@ -30,4 +30,4 @@ The cards are off. The switch is one line in `fids-current/js/hotel-list-card.js
 
 The same change must also update the test that holds the cards off ("off by default" in `tests/place-list-cards.test.js`, and its `SWITCH` line) and the build number, as any change to the boards does.
 
-With `true`, the gate of a flight to Moncton shows them after the hotel list: things to see on one pass of the deck, places to eat on the next. A board that loads the gate page afresh each time it shows it (`rotate.html`, the stream tour) starts at the first pass every time, so it shows things to see and seldom places to eat: settle that before turning the cards on.
+With `true`, the gate of a flight to Moncton shows them after the hotel list: things to see on one pass of the deck, places to eat on the next. A board that loads the gate page afresh each time it shows it (`rotate.html`, the stream tour) is on its first pass every time, so each load starts at a turn of its own (`PLACES_START`) and both groups come up there too.
