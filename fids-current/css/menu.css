@@ -376,6 +376,9 @@ body:not(.sidebar-open) #fidsBoard {
   -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z'/></svg>");
           mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z'/></svg>");
 }
+/* v24260 — Media is a link of the rail too (Media on the settings page): the
+   picture icon stands by it, and by Stock pictures, what is left of the tab */
+#smMediaMoved::before,
 .sm-tab[data-tab="media"]::before {
   -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z'/></svg>");
           mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z'/></svg>");
@@ -613,21 +616,6 @@ body:not(.sidebar-open) #fidsBoard {
   color: var(--console-btn-text);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.2) inset;
 }
-
-/* ─── COLOR PICKER WIDGETS ─────────────────────────────────────────── */
-.sm-color-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.sm-color-input {
-  width: 36px; height: 36px;
-  border: 1px solid var(--console-border-hi);
-  border-radius: 8px;
-  background: transparent;
-  cursor: pointer;
-  padding: 0;
-  overflow: hidden;
-}
-.sm-color-input::-webkit-color-swatch-wrapper { padding: 0; }
-.sm-color-input::-webkit-color-swatch { border: none; border-radius: 6px; }
-.sm-color-hex { flex: 1; font-family: var(--font-mono); font-size: 12px; }
 
 /* ─── EMPTY STATE ──────────────────────────────────────────────────── */
 .sm-empty {
@@ -911,13 +899,8 @@ body:not(.sidebar-open) #fidsBoard {
    dark board. Applied to the console, which is a LIGHT panel, they produced
    exactly what was reported: labels painted rgba(255,255,255,0.6) on a white
    background (invisible — measured on the live board, contrast 0.0), and dark
-   input boxes floating on a light panel. Every colour row in Customize
-   rendered as a swatch and a hex field with no visible name, so there was no
-   way to tell which colour you were editing.
-
-   Nothing was missing from the markup: all seven labels are present with the
-   correct text (Accent, Header BG, Header Text, Board BG, Row Odd, Row Even,
-   Row Text). They were simply painted the same colour as the panel.
+   input boxes floating on a light panel. The colour rows Customize had then
+   (gone since v24260) showed as a swatch and a hex field with no visible name.
 
    The console already ships a complete light/dark token set (--console-*) and
    a [data-theme="dark"] variant. It only ever needed to outrank the board, so
@@ -933,16 +916,6 @@ body:not(.sidebar-open) #fidsBoard {
   text-transform: none;
 }
 
-/* Colour rows: give the name a fixed column so the seven rows align and the
-   label can never be squeezed out by the swatch and hex field beside it. */
-#overlayMenu .sm-color-row label {
-  flex: 0 0 96px;
-  min-width: 96px;
-  color: var(--console-text);
-  font-size: 12px;
-  font-weight: 650;
-}
-
 #overlayMenu input,
 #overlayMenu select,
 #overlayMenu textarea {
@@ -950,16 +923,6 @@ body:not(.sidebar-open) #fidsBoard {
   color: var(--console-text);
   border: 1px solid var(--console-border-hi);
   border-radius: 8px;
-}
-
-/* The colour swatch is a control, not a text field — it must keep its size and
-   show the colour rather than inheriting the card background. */
-#overlayMenu input[type="color"] {
-  background: transparent;
-  padding: 0;
-  width: 36px;
-  min-width: 36px;
-  height: 32px;
 }
 
 #overlayMenu select option {
@@ -982,6 +945,11 @@ body:not(.sidebar-open) #fidsBoard {
 
 /* v24250 — the styles of One font for many airports (.bf-*) are gone with
    the panel: the settings page has it (Look, Font). */
+
+/* v24260 — the row size buttons set a baggage screen only, so they show on
+   one only (menu.js cuSetSize); the size of the departures and arrivals is
+   set on the settings page. */
+body:not([data-page="bids"]) #cuBagSize { display: none; }
 
 /* v24250 — THE LINES THAT SAY WHERE A PART WENT (.sm-moved, menu.html), and
    the note under Airline Logo Overrides. They are drawn in two places, like
@@ -1019,7 +987,7 @@ body:not(.sidebar-open) #fidsBoard {
    before.
    Nothing else of the menu is drawn for a visitor: the airport panel, the
    console, the gate override panel, the added-flight dialog and the dialogs
-   the menu opens (media picker, media framing, custom backgrounds). Not drawn
+   the menu opens (library picker, media framing, custom backgrounds). Not drawn
    means nothing to see, hover, click or reach with the keyboard. The login
    dialog (#loginModal) is the one exception: login in the address opens it.
    (0,2,2) and an id, and (0,3,2) and up for the bar, beat the bar's own
@@ -1029,7 +997,6 @@ html:not(.fids-signed-in) body #apPanel,
 html:not(.fids-signed-in) body #overlayMenu,
 html:not(.fids-signed-in) body #overridePanel,
 html:not(.fids-signed-in) body #testFlightModal,
-html:not(.fids-signed-in) body #mlPickerModal,
 html:not(.fids-signed-in) body #fmpModal,
 html:not(.fids-signed-in) body #mediaAdjustOverlay,
 html:not(.fids-signed-in) body #customBgManager,

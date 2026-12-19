@@ -98,15 +98,16 @@ server refuses a session (for example after its signing secret is replaced),
 the next save signs that screen out and opens the login dialog.
 
 Roles: Operations (Override, Add flight) and every setting a signed-out screen
-shows need an operator or an admin; a viewer account is read-only. Only an
-admin saves the look for the whole airport.
+shows need an operator or an admin; a viewer account is read-only. The look of
+an airport (theme, colours, font, row size, weather icons, the bottom of the
+board) is set on the settings page, settings.orionconnected.com, Look, by an
+admin or an operator of that airport. Customize on a board keeps what belongs
+to one screen.
 
 What a signed-out screen shows:
 
-- the airport look saved to the cloud, never a look kept in that browser
-  (while signed in, Customize says which parts of what you see visitors do
-  not get, and an admin can publish the look kept on that screen to the
-  airport in one step);
+- the airport look saved to the cloud, never a look kept in that browser. A
+  signed-in screen shows the same look;
 - settings kept in that browser (ticker text, gate blocks, middle-screen
   media, logo overrides, the media host, custom backgrounds, the Day and night
   schedule) only when an operator or admin saved them while signed in (a
@@ -117,10 +118,10 @@ What a signed-out screen shows:
 Kept in the browser and applied whoever set them, on purpose: the board
 languages (no risk, and the render checks set them), the console theme (the
 menu only), the custom font files (they only register a font), the airport
-override key (nothing writes it), the board font chosen in the old font
-dropdown, the airline background slide, the city-code accent and the last
-screen type (cosmetic or navigation only: no text, media or flight data), and
-the logo size (owned by the one-size logos change).
+override key (nothing writes it), the airline background slide, the city-code
+accent and the last screen type (cosmetic or navigation only: no text, media
+or flight data), and the logo size (owned by the one-size logos change). A
+theme, colours or a board font kept in a browser are read by no board.
 
 ## Documentation
 

@@ -1,8 +1,9 @@
 # Vecteezy stock search & import
 
-The Media Library (Console → Media → Library) can search Vecteezy's
-royalty-free library and import photos, PNGs, vectors, and videos directly
-into the FIDS media pipeline. Everything goes through the fids-proxy worker —
+The old staff menu (Stock pictures, for Admins) can search Vecteezy's
+royalty-free library and import photos, PNGs and videos directly into the
+media library. The library itself, and the ads each airline plays, are on the
+settings page (Media). Everything goes through the fids-proxy worker —
 the browser never sees the Vecteezy credentials, and imported files are
 copied into R2 like any other upload, so displays keep working even if the
 Vecteezy resource later disappears.
@@ -69,8 +70,8 @@ players, delete — R2 object is removed with the item).
   on explicit clicks and never auto-refreshes results.
 - Free-tier resources can require attribution. The import stores
   `attribution.required` / `attribution.url` on the library item and the
-  library list shows "credit required" on such items — check before putting
-  one on a public display.
+  list under Stock pictures, Sort the library shows "credit required" on such
+  items — check before putting one on a public display.
 
 ## Gate card plates
 

@@ -4,14 +4,14 @@
 //
 // The Esc handler of the boards (_fidsEscape in fids-core.js) knew only the
 // menus of the bar. Signed-in staff pressing Esc in the sign-in box, the
-// library picker, the media pick or edit window, the framing window or the
+// library picker, the framing window or the
 // background addresses window were sent to the airport and screen picker,
 // off the board, in the middle of an edit. One press now closes the topmost
 // thing open, and only that; only with nothing open at all does someone
 // signed in go to the picker. A visitor never leaves the board.
 //
 // These tests run the real code: _fidsEscape and the windows of fids-core.js,
-// the library picker, the console listener and the media windows of menu.js,
+// the library picker and the console listener of menu.js,
 // and the whole of media-adjust.js, against a small DOM that parses the real
 // markup of the boards and of menu.html. Each key press goes through the
 // keydown listeners of the page in the order the pages load them
@@ -317,28 +317,12 @@ function boardPage(o) {
     ${lift(CORE, 'gidsNavToggle')}
     ${lift(CORE, '_fidsEscape')}
   `);
-  // menu.js: the console, the library picker, the media pick and edit window
+  // menu.js: the console and the library picker
   const menuPart = `
     ${lift(MENU, 'closeOverlayMenu')}
-    ${lift(MENU, '_fidsDetachModal')}
     ${liftFrom(MENU, "document.addEventListener('keydown', function(e) {\n  if (e.key === 'Escape'", ');')}
     window.FIDS_MEDIA = { loadLibrary: async function () { return { items: [] }; }, getLibrary: function () { return { items: [] }; } };
     ${liftModule(MENU, 'window.FIDS_MEDIA_PICKER = (function() {')}
-    var _libCache = { items: [
-      { id: 'lib1', type: 'image', label: 'Moncton sunset', url: 'https://example.com/a.jpg', category: 'ads', playback: {} },
-      { id: 'lib2', type: 'video', label: 'Terminal walk', url: 'https://example.com/b.mp4', category: 'ads', playback: {} }
-    ] };
-    var _assignWorking = { airlines: { AC: { videos: { mode: 'rotate', itemIds: [], primaryId: null }, images: { mode: 'rotate', itemIds: [], primaryId: null } } } };
-    var _currentAirline = 'AC', _pickerSlot = null, _pickerSelected = {};
-    // _esc of menu.js, as it reads (not lifted: the brace matcher cannot walk its regex of a quote)
-    function _esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
-    function _libFlash() {}
-    ${lift(MENU, '_renderPicker')}
-    ${lift(MENU, '_pickerClearFlash')}
-    ${liftFrom(MENU, 'window.mediaAssignPickItem = function', ';')}
-    ${liftFrom(MENU, 'window.mediaLibEdit = function', ';')}
-    ${liftFrom(MENU, 'window.mediaPickerClose = function', ';')}
-    ${lift(MENU, '_pickerAddSelectedFooter')}
   `;
   const boardListens = "document.addEventListener('keydown', _fidsEscape);";
   assert.ok(CORE.includes('\n' + boardListens + '\n'), 'fids-core.js listens with _fidsEscape');
@@ -384,26 +368,6 @@ test('signed in: one Esc closes each window, the board stays; with nothing open 
   esc();
   assert.equal(shows('fmpModal'), false, 'one press closes the library picker');
   staysOn('the library picker');
-
-  // the media pick window (Media, pick items for an airline)
-  B.ctx.mediaAssignPickItem('videos');
-  assert.equal(shows('mlPickerModal'), true, 'the media pick window is open');
-  assert.deepEqual(B.buttons($('mlPickerFooter')), ['Add Selected', 'Cancel']);
-  esc();
-  assert.equal(shows('mlPickerModal'), false, 'one press closes it');
-  staysOn('the media pick window');
-
-  // the media edit window (Media, Library, Edit), which borrows the same window
-  B.ctx.mediaLibEdit('lib1');
-  assert.equal(shows('mlPickerModal'), true, 'the edit window is open');
-  assert.deepEqual(B.buttons($('mlPickerFooter')), ['Save', 'Cancel'], 'with Save in its footer');
-  esc();
-  assert.equal(shows('mlPickerModal'), false, 'one press closes it');
-  staysOn('the media edit window');
-  assert.deepEqual(B.buttons($('mlPickerFooter')), ['Add Selected', 'Cancel'], 'and Add Selected is back in the footer');
-  B.ctx.mediaAssignPickItem('images');
-  assert.deepEqual(B.buttons($('mlPickerFooter')), ['Add Selected', 'Cancel'], 'the next pick opens with Add Selected');
-  esc();
 
   // the framing window (Customize, Middle-Screen Media, Adjust)
   B.ctx.MediaAdjust.open('ad1');
@@ -510,9 +474,9 @@ test('a window over the sign-in box closes first, then the sign-in box, then the
   const { $, shows, esc, went } = B;
   $('testFlightModal').style.display = 'flex';
   B.ctx.showLoginModal();
-  B.ctx.mediaLibEdit('lib2');
+  await B.ctx.FIDS_MEDIA_PICKER.open({ category: 'background' });
   esc();
-  assert.deepEqual([shows('mlPickerModal'), shows('loginModal'), shows('testFlightModal')], [false, true, true], 'the media edit window (drawn over the sign-in box)');
+  assert.deepEqual([shows('fmpModal'), shows('loginModal'), shows('testFlightModal')], [false, true, true], 'the library picker (drawn over the sign-in box)');
   esc();
   assert.deepEqual([shows('loginModal'), shows('testFlightModal')], [false, true], 'then the sign-in box');
   esc();
@@ -549,17 +513,17 @@ test('Esc in Find a Flight inside the console empties the field and leaves the c
 
 // ═══ review round: a held Esc, and a window over a search field ══════════════
 
-test('a held Esc is one press: its repeats close nothing more and never go to the picker', () => {
+test('a held Esc is one press: its repeats close nothing more and never go to the picker', async () => {
   const B = boardPage();
   const { $, shows, esc, held, went } = B;
   $('overlayMenu').classList.add('open');
   $('testFlightModal').style.display = 'flex';
   B.ctx.showLoginModal();
-  B.ctx.mediaLibEdit('lib1');
+  await B.ctx.FIDS_MEDIA_PICKER.open({ category: 'background' });
 
   // the key goes down: the top window closes
   esc();
-  assert.deepEqual([shows('mlPickerModal'), shows('loginModal'), shows('testFlightModal')], [false, true, true], 'the first press closes the media edit window only');
+  assert.deepEqual([shows('fmpModal'), shows('loginModal'), shows('testFlightModal')], [false, true, true], 'the first press closes the library picker only');
   // and stays down: the repeats it sends close nothing
   for (let i = 0; i < 6; i++) {
     const e = held();
@@ -672,5 +636,4 @@ test('every board page hears Esc on the board first, carries the windows Esc clo
     for (const id of ['loginModal', 'testFlightModal', 'overridePanel', 'apPanel']) assert.ok(page.includes('id="' + id + '"'), f + ': carries #' + id);
   }
   assert.match(ADJ, /window\.MediaAdjust = \{ open: open, close: closeAll \};/);
-  assert.match(MENU_HTML, /<div id="mlPickerFooter" style="margin-top:12px;display:flex;gap:8px;">/, 'the footer Esc puts back is still found by its id');
 });
