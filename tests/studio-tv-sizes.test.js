@@ -378,3 +378,15 @@ test('right to left the slants are mirrored; late fonts refit the player and eve
   const player = rd('fids-current/js/studio-player.js');
   assert.match(player, /document\.fonts\.addEventListener\('loadingdone', refit\)/);
 });
+
+test('the time of a row is written as the clock of the header: 3:00am, never 3:00AM (v24272)', () => {
+  const fs = require('node:fs');
+  const CSS = fs.readFileSync(path.join(__dirname, '../fids-current/css/studio-modules.css'), 'utf8');
+  const Strings = require('../fids-current/js/board-strings.js');
+  assert.equal(Strings.clockText('03:00', 'en'), '3:00am', 'the one clock writes it small');
+  const row = /^\.fx-row\{[^}]*text-transform:uppercase/m.exec(CSS);
+  const time = /^\.fx-row>span\[data-field="time"\]\{text-transform:none\}/m.exec(CSS);
+  assert.ok(row, 'a row is in capitals');
+  assert.ok(time && time.index > row.index, 'its time is not, and the rule stands after the row');
+  assert.doesNotMatch(CSS, /\.fx-clock\{[^}]*uppercase/, 'nor is the clock of the header');
+});
