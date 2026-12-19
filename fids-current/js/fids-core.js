@@ -34859,7 +34859,7 @@ const AP = {
   YYC:{ name:'Calgary International Airport',                        tz:'America/Edmonton'   },
   YEG:{ name:'Edmonton International Airport',                       tz:'America/Edmonton'   },
   YOW:{ name:'Ottawa Macdonald-Cartier International Airport',       tz:'America/Toronto'    },
-  YQM:{ name:'Greater Moncton Roméo LeBlanc International Airport',  tz:'America/Moncton'    },
+  YQM:{ name:'Greater Moncton Roméo LeBlanc International Airport',  tz:'America/Moncton', hdrKey:'apHdrYQM' },
   YHZ:{ name:'Halifax Stanfield International Airport',              tz:'America/Halifax'    },
   YQB:{ name:'Québec City Jean Lesage International Airport',        tz:'America/Toronto', hdrKey:'apHdrYQB' },
   YWG:{ name:'Winnipeg James Armstrong Richardson International',    tz:'America/Winnipeg'   },
