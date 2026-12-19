@@ -66,7 +66,7 @@ function surfaceOf(e) {
   if (/index\.html/.test(f)) return 'Opening page';
   if (/tour\.html|rotate\.html/.test(f)) return 'Stream';
   if (/\.css$/.test(f)) return 'Stylesheets';
-  if (/gids-mobile-nav|mobile/i.test(f + fn) || /^(renderMobile|renderHero|toggleCardExpand|flightCards|_mobileNav|renderFromCache|initHeroMap|toggleHeroSection|_acR3|locDisplay|twx)/.test(fn)) return 'Phone layout';
+  if (/gids-mobile-nav|mobile/i.test(f + fn) || /^(renderMobile|renderHero|flightCards|_mobileNav|renderFromCache|initHeroMap|toggleHeroSection|_acR3|locDisplay|twx)/.test(fn)) return 'Phone layout';
   if (/_renderWxCard|_wx|_sideL|_mlbl|_fc|_factsWhen|tioLabel|gateWeatherWidget|_destWx|TIO_LABEL/.test(fn + ' ' + e.text)) return 'Weather card and strips';
   if (/heritage|Heritage/.test(fn)) return 'Heritage card';
   if (/Accor|accor|_badge|_stars|buildGateAdHtml|_dineT|_isMidscale|_scanFor|AD_I18N|GATE_ADS/.test(fn + ' ' + e.text)) return 'Advertising';

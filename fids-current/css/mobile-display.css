@@ -520,6 +520,8 @@
   .cc-status.p-landed,
   .hero-status.p-landed     { background: rgba(74,222,128,0.15); color: #4ade80; }
   .cc-status.p-early        { background: rgba(96,165,250,0.15); color: #60a5fa; }
+  .cc-status.p-gateclosed   { background: rgba(167,139,250,0.18); color: #c4b5fd; }
+  .cc-status.p-diverted     { background: rgba(251,146,60,0.16); color: #fdba74; }
 }
 
 /* v24226 — the explicit dark and light blocks for body[data-fids-mode] are
@@ -528,72 +530,8 @@
    neither block ever reached a screen. The phone follows the phone
    (prefers-color-scheme, above). */
 
-/* ─── UNIFIED INLINE EXPAND PANEL ─────────────────────────────────────
-   Light/dark adaptive expand panel that appears below any tapped card.
-   Reveals: gate, terminal, time, status, aircraft, route, weather. */
+/* A card is a link to its gate or its carousel: no grey flash of the phone under the tap */
 @media (max-width: 640px) {
   .mobile-hero,
   .mobile-compact { -webkit-tap-highlight-color: transparent; }
-  .mobile-hero.expanded,
-  .mobile-compact.expanded {
-    /* Visual feedback that this card is open */
-    box-shadow: 0 0 0 2px rgba(96,165,250,0.18) inset;
-  }
-  .card-expand-panel {
-    grid-column: 1 / -1;
-    margin-top: 12px;
-    padding-top: 12px;
-    border-top: 0.5px solid var(--m-divider);
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 6px;
-    animation: cep-fade-in 0.18s ease-out;
-  }
-  .cep-row {
-    display: grid;
-    grid-template-columns: 110px 1fr;
-    gap: 12px;
-    align-items: baseline;
-    padding: 4px 0;
-  }
-  .cep-label {
-    color: var(--m-text-muted);
-    font-size: 11px;
-    letter-spacing: 0.6px;
-    text-transform: uppercase;
-    font-weight: 500;
-  }
-  .cep-value {
-    color: var(--m-text);
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 1.35;
-    word-break: break-word;
-  }
-  @keyframes cep-fade-in {
-    from { opacity: 0; transform: translateY(-3px); }
-    to   { opacity: 1; transform: translateY(0); }
-  }
-}
-
-/* Action button at the bottom of the expand panel — links to /gids or /bids */
-@media (max-width: 640px) {
-  .cep-action {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    margin-top: 12px;
-    padding: 12px 14px;
-    background: var(--m-text);
-    color: var(--m-bg-card);
-    border-radius: 10px;
-    font-size: 13px;
-    font-weight: 500;
-    text-decoration: none;
-    letter-spacing: 0.2px;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .cep-action:active { opacity: 0.85; }
-  .cep-action .ti { font-size: 14px; }
 }

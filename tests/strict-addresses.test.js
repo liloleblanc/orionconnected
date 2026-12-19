@@ -691,7 +691,7 @@ test('every board link goes through the one helper; frames and the rotator are u
   }
   assert.doesNotMatch(CORE, /'(gids|bids)\.html\?ap=' \+/, 'fids-core.js builds no gids.html?ap= link itself');
   assert.match(CORE, /function _fidsBoardLink\(code, page, params\) \{\s*try \{ if \(typeof window\.fidsBoardUrl === 'function'\) return window\.fidsBoardUrl\(code, page, params\);/);
-  assert.ok(CORE.includes("screenUrl = _fidsBoardLink(homeIata, 'gids', { gate: f.gate });"), 'the phone departures card');
+  assert.ok(CORE.includes("_fidsBoardLink(ap, dir === 'dep' ? 'gids' : 'bids', dir === 'dep' ? { gate: to } : { belt: to });"), 'a tap on a row or a phone card, where menu.js is not there');
   assert.ok(CORE.includes("var _swTo = window.fidsBoardUrl(code, _swPage, _swQ);"), 'the airport picker');
   assert.match(rd('fids.html'), /SAFARI FIRST-LOAD TEST SWITCH/, 'the Safari test switch is kept (tests/safari-test-switch.test.js)');
   assert.match(rd('js/home.js'), /var u = window\.fidsBoardUrl\(code, 'fids'\);/);
