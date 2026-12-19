@@ -216,6 +216,7 @@ const PAGE = `(function () {
         }
         var code = orb.querySelector('.v2-fi-orbcode');
         var dest = row.querySelector('.v2-fi-dest');
+        if (code && parseFloat(getComputedStyle(code).fontWeight) < 600) out.push(rn + ': the code ' + JSON.stringify(code.textContent.trim()) + ' is drawn thin on its badge');
         if (code && dest) {
           var cr = document.createRange(); cr.selectNodeContents(code);
           var K = vis(cr.getClientRects())[0];
