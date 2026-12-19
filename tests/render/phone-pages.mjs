@@ -9,7 +9,7 @@
 // MEASURE reads the page that is open, and names every fault a reader would
 // see: anything wider than the screen, a text cut by its box, a word broken
 // over two lines, a button under 44 px, small type, a mark lower than the
-// text beside it.
+// text beside it, two things over each other, a symbol out of its size.
 //
 // tests/phone-gate-and-belt-pages-render.test.js runs it.
 
@@ -118,12 +118,23 @@ export const MEASURE = `(function(){
   page.querySelectorAll('.pl-mk,.fcard .al').forEach(function(e){var i=e.querySelector('img,svg');if(!i)return;var h=0,j=i.getBoundingClientRect().height;
     e.querySelectorAll('span,div').forEach(function(s){if(!s.children.length&&s.textContent.trim())h=Math.max(h,parseFloat(getComputedStyle(s).fontSize));});
     if(j&&h&&j<h-0.5)say('a mark of '+Math.round(j)+' beside text of '+h,e,e.textContent);});
+  // two things of one row over each other, and a symbol out of its size
+  page.querySelectorAll('.fcard,.pl-card,.pl-sign').forEach(function(c){
+    var k=[].slice.call(c.querySelectorAll('.tcol,.al,.city,.sx,.st,.slot,.pl-mk,.pl-city,.pl-sub,.pl-when,.dt-hero,.pl-what,.pl-num')).map(function(e){return [e,e.getBoundingClientRect()];});
+    for(var i=0;i<k.length;i++)for(var j=i+1;j<k.length;j++){var a=k[i][1],b=k[j][1];if(k[i][0].contains(k[j][0])||k[j][0].contains(k[i][0]))continue;
+      if(/pl-city/.test(k[i][0].className+k[j][0].className))continue;   // (its box is padded over its neighbours; its text is read above)
+      if(Math.min(a.right,b.right)-Math.max(a.left,b.left)>2&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2)say('over <'+k[j][0].className+'>',k[i][0],k[i][0].textContent);}});
+  page.querySelectorAll('.tsv,.tic,.ic').forEach(function(e){var b=e.getBoundingClientRect();if(b.width>66||b.height>66)say('a symbol of '+Math.round(b.width)+'x'+Math.round(b.height),e.parentElement,'');});
   return out;
 })()`;
-// The pages the check opens: the link, the arrivals of the day, what the page
-// must hold
+// What can come to an open page: a flight moved to another gate (its notice),
+// one belt number in two terminals (the choice)
+const MOVED = "(function(){FLIGHTS.find(function(f){return f.flight==='AC1987';}).gate='5';plDraw();})()";
+const TERMS = "(function(){FLIGHTS.forEach(function(f,i){f.terminal=i%2?'B':'A';});plDraw();})()";
+// The pages the check opens: the link, the arrivals of the day, and what comes
+// to the page
 export const PAGES = [
   ['YQM', 'gate=4', 'down'], ['YQM', 'gate=3', 'down'], ['YQM', 'gate=2', 'down'], ['YQM', 'gate=14', 'down'],
   ['YQM', 'belt=2', 'down'], ['YQM', 'belt=2', 'coming'], ['YQM', 'belt=1', 'coming'], ['YQM', 'belt=9', 'down'],
-  ['YUL', 'gate=53', 'down'], ['YUL', 'belt=7', 'down'],
+  ['YUL', 'gate=53', 'down'], ['YUL', 'belt=7', 'down'], ['YQM', 'gate=4', 'down', MOVED], ['YUL', 'belt=7', 'down', TERMS],
 ];

@@ -5,7 +5,7 @@
 // The real app.html at 390x844 and 360x740, in English, French, German and
 // Arabic: every page of tests/render/phone-pages.mjs (a gate with a flight,
 // boarding, empty, unknown; a belt with bags, with flights to come, empty,
-// unknown; Montreal) opens from its link, with nothing sideways, nothing cut,
+// unknown; Montreal; a flight moved away; one belt number in two terminals) opens from its link, with nothing sideways, nothing cut,
 // no word over two lines, every target 44 px or more and every mark at least
 // as tall as the text beside it. Arabic runs right to left with the codes and
 // times left to right. Every host but this checkout is unreachable
@@ -44,14 +44,15 @@ test('the phone pages of a gate and a belt: nothing cut, nothing sideways, in fo
     let last = null;
     for (const [width, height] of [[390, 844], [360, 740]]) {
       await S('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
-      for (const lang of ['en', 'fr', 'de', 'ar']) for (const [ap, q, arrivals] of P.PAGES) {
-        const what = `${ap} ${q} (${arrivals}) in ${lang} at ${width}x${height}`;
+      for (const lang of ['en', 'fr', 'de', 'ar']) for (const [ap, q, arrivals, then] of P.PAGES) {
+        const what = `${ap} ${q} (${arrivals}${then ? ', changed' : ''}) in ${lang} at ${width}x${height}`;
         if (last) await S('Page.removeScriptToEvaluateOnNewDocument', { identifier: last });
         last = (await S('Page.addScriptToEvaluateOnNewDocument', { source: P.BOOT({ lang, arrivals, theme: width === 390 ? 'light' : 'dark' }) })).identifier;
         const from = await ev('performance.timeOrigin');
         await S('Page.navigate', { url: `${base}/app.html?ap=${ap}&${q}` });
         for (let i = 0; i < 200 && await ev('performance.timeOrigin').catch(() => from) === from; i++) await new Promise((r) => setTimeout(r, 25));
         assert.equal(await ev(P.READY), 1, what + ': the page opens from its link');
+        if (then) await ev(then);
         for (const f of await ev(P.MEASURE)) faults.push(what + ': ' + f);
         const seen = await ev(`({ dir: document.documentElement.dir || 'ltr', url: location.search, asked: window.Asked,
           num: (document.querySelector('.pl-num') || {}).textContent || '', h: document.querySelectorAll('.pl-h').length,
