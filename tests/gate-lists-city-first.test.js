@@ -74,11 +74,11 @@ const DECK_VARS = (() => {
 })();
 const CITY_FNS = ['fidsAdCityVideos', 'fidsAdAwayTable', '_gateAdHome', '_gateAdCityTable', 'fidsAdCityTogether', '_gateAdCityTogether', 'fidsAdCityStart', 'fidsAdCityNext', 'fidsAdCityFailed', '_gateAdCityBook',
   'fidsAdCityKeep', '_gateAdCityKept', '_gateAdCityCodes', '_gateAdSameFlight', '_gateAdIsList', '_gateAdCityTurn', '_gateAdCityItem',
-  '_gateAdMixOut', '_gateAdMixOutOf', 'fidsAdShuffle', '_gateAdMixHad', 'fidsAdMixOrder', 'fidsAdMixSeen', '_gateAdMixMove'];
+  '_gateAdMixOut', '_gateAdMixOutOf', 'fidsAdShuffle', '_gateAdMixHad', 'fidsAdMixOrder', 'fidsAdMixSeen', '_gateAdMixMove', '_gateAdWakeFrame'];
 const CODE = [
   DECK_VARS,
   ['FIDS_AD_SECONDS_MIN', 'FIDS_AD_SECONDS_MAX', 'FIDS_AD_VIDEO_CAP_MS', 'FIDS_AD_END_GRACE_MS', 'FIDS_AD_STALL_MS',
-    'FIDS_AD_REVEAL_MS', 'FIDS_AD_LIST_STORE', '_gadListBook', '_gadListMemOnly', 'FIDS_AD_CITY_STORE', 'FIDS_AD_MIX_MIN', '_gadCityState', '_gadCityPick',
+    'FIDS_AD_REVEAL_MS', 'FIDS_AD_LIST_STORE', '_gadListBook', '_gadListMemOnly', 'FIDS_AD_CITY_STORE', 'FIDS_AD_MIX_MIN', 'FIDS_AD_WAKE_MS', '_gadCityState', '_gadCityPick',
     '_GATE_CARD_TYPES', '_GATE_CARD_DWELL_MS', 'GATE_ADS'].map(topVar).join('\n'),
   ...['fidsAdSlotPlan', 'fidsAdSeconds', 'fidsAdLoops', 'fidsAdYouTubeSrc', '_gateAdEnded', '_gateAdWatchEnd', '_gateAdYouTubeMessage',
     '_gateAdRetime', '_gateAdOwnMs', '_gateAdListId', '_gateAdListBookNow', '_gateAdListKey', 'fidsAdListPlace', 'fidsAdListSeen',
@@ -105,11 +105,19 @@ const mathFrom = (seed) => { const m = Object.create(Math); m.random = rng(seed)
 // a playlist goes on to its next video with state -1 and tells no 0. Given an
 // order of videos (loadPlaylist with their ids), it tells that order with the
 // video it had still up, goes back to the list of its address once, as that one
-// lands, and keeps the order when it is given again.
-const LOAD_MS = 500, LEN = 15;
+// lands, and keeps the order when it is given again. Every order starts the
+// load of its first video over (startMs, the time it takes to start; it goes on
+// telling that it loads). Of a playlist that is private or gone it tells no
+// videos, no place and one error.
+// The browser draws nothing of a frame at opacity 0: what it shows first of it
+// after that is the last picture it had, of the video the player opened at,
+// until it has drawn it again (DRAW_MS; a screenshot of the real one had it in
+// 11 turns of 24). Below a twentieth nobody sees it, but it is drawn.
+const LOAD_MS = 500, LEN = 15, DRAW_MS = 300;
+const unseen = (op) => !!op && Number(op) < 0.05;
 let pages = 0;
 function page(opts = {}) {
-  const o = { table: TABLE, store: new Map(), fails: [], moveBefore: false, flight: null, len: LEN, langs: ['en', 'fr'], seed: ++pages, ...opts };
+  const o = { table: TABLE, store: new Map(), fails: [], gone: [], startMs: 700, moveBefore: false, flight: null, len: LEN, langs: ['en', 'fr'], seed: ++pages, ...opts };
   let now = 0, seq = 0;
   const timers = new Map();
   const setT = (fn, ms) => { const id = ++seq; timers.set(id, { id, fn, due: now + Math.max(0, Number(ms) || 0) }); return id; };
@@ -142,10 +150,16 @@ function page(opts = {}) {
     if (tag === 'iframe') {
       n.src = attrs.src;
       // what is up in the player when the frame comes in sight, or while it is
-      let op = style.opacity;
-      Object.defineProperty(style, 'opacity', { get: () => op, set: (v) => { const was = op; op = v; if (was === '0' && v !== '0' && n.up) n.sees(n.up()); } });
+      let op = style.opacity, drawnFrom = 0;
+      Object.defineProperty(style, 'opacity', { get: () => op, set: (v) => {
+        const was = op; op = v;
+        if (was === '0' && v !== '0') drawnFrom = now;
+        if (!unseen(was) || unseen(v) || !n.up) return;
+        if (now - drawnFrom < DRAW_MS) n.sees(n.openedAt);
+        n.sees(n.up());
+      } });
       n.sees = (id) => {
-        if (op === '0' || !id || !n.isConnected) return;
+        if (unseen(op) || !id || !n.isConnected) return;
         if (n.closest('[data-ad-fading]')) n.copySeen = true;
         if (n.inSight[n.inSight.length - 1] !== id) n.inSight.push(id);
       };
@@ -167,11 +181,12 @@ function page(opts = {}) {
     if (frame.closest('[data-ad-fading]')) frame.copied = true;
     const alive = () => frame.gen === gen && frame.isConnected;
     const u = new URL(frame.src), listId = u.searchParams.get('list');
-    const own = listId ? Object.keys(o.table[listId] || { v1xxxxxxxxx: '', v2xxxxxxxxx: '', v3xxxxxxxxx: '' }) : null;
-    const one = listId ? null : u.pathname.split('/').pop();
+    const gone = o.gone.includes(listId);
+    const own = listId && !gone ? Object.keys(o.table[listId] || { v1xxxxxxxxx: '', v2xxxxxxxxx: '', v3xxxxxxxxx: '' }) : null;
+    const one = own ? null : u.pathname.split('/').pop();
     let ids = own, orders = 0, up = own ? own[0] : one;
     const loops = u.searchParams.get('loop') === '1';
-    let k = 0, t = 0, state = 3, hears = false, tick = null;
+    let k = 0, t = 0, state = gone ? -1 : 3, hears = false, tick = null;
     const id = () => (ids ? ids[k] : one);
     const say = (event, info) => {
       if (!hears || !alive()) return;
@@ -181,13 +196,14 @@ function page(opts = {}) {
     const place = () => ({ ...(o.tellsNoList ? {} : { playlist: ids }), playlistIndex: ids ? k : -1, videoData: { video_id: up, isLive: false } });
     const tells = (st) => { state = st; say('infoDelivery', { currentTime: t, duration: o.len, playerState: st, ...place() }); say('onStateChange', st); };
     frame.up = () => up;
+    frame.openedAt = up;
     const step = () => {
       tick = null;
       if (!alive()) return;
       t += 1;
       const p = frame.plays[frame.plays.length - 1];
       p.to = t;
-      if (frame.style.opacity !== '0') p.seen += 1;
+      if (!unseen(frame.style.opacity)) p.seen += 1;
       if (t < o.len) { say('infoDelivery', { currentTime: t }); tick = setT(step, S); return; }
       p.ended = now;
       if (ids && (k < ids.length - 1 || loops)) {
@@ -202,6 +218,7 @@ function page(opts = {}) {
       say('onStateChange', 0);
     };
     const play = () => {
+      if (gone) return;
       if (tick) clearT(tick);
       up = id();
       frame.sees(up);
@@ -216,8 +233,8 @@ function page(opts = {}) {
       if (!alive()) return;
       if (m.event === 'listening' && !hears) {
         hears = true;
-        say('initialDelivery', { currentTime: t, duration: o.len, playerState: state, ...place() });
-        if (o.fails.includes(id())) say('onError', 150);
+        say('initialDelivery', { currentTime: t, duration: gone ? 0 : o.len, playerState: state, ...place() });
+        if (gone || o.fails.includes(id())) say('onError', 150);
       }
       if (m.func === 'playVideoAt') { k = m.args[0]; t = 0; play(); }
       if (m.func === 'loadPlaylist' && Array.isArray(m.args[0]) && !o.takesNoOrder) {
@@ -229,7 +246,8 @@ function page(opts = {}) {
         } else {
           setT(() => { if (still()) tells(1); }, 120);   // the one it had, a last time
           setT(() => { if (!still()) return; if (tick) clearT(tick); up = id(); t = 0; frame.sees(up); tells(-1); }, 250);
-          setT(() => { if (still()) play(); }, 700);
+          for (let ms = S; ms < o.startMs; ms += S) setT(() => { if (still()) tells(3); }, ms);
+          setT(() => { if (still()) play(); }, o.startMs);
         }
       }
       if (m.func === 'seekTo') t = m.args[0];
@@ -740,6 +758,52 @@ test('a player that does not take the order is asked four times, then shown wher
   assert.equal(M.frames[0].style.opacity, '');
 });
 
+test('a frame at random is drawn before it is shown, so the video its player opened at never flashes', () => {
+  const P = page().deck([acEn(), picture('promo')]).start(), f = P.frames[0], ops = [];
+  for (let t = 0; t <= 4 * S; t += 10) { P.runTo(t); if (!ops.length || ops[ops.length - 1][1] !== f.style.opacity) ops.push([t, f.style.opacity]); }
+  assert.deepEqual(ops.map((x) => x[1]), ['0', '0.01', '']);
+  assert.ok(ops[1][0] - f.plays[0].at <= 20, 'drawn as its first video starts');
+  assert.ok(ops[2][0] - ops[1][0] >= 400 && ops[2][0] - ops[1][0] <= 420);
+  assert.deepEqual(f.inSight, [f._gadQueue[0]]);
+  // out of sight again in between (it is taken by the copy that dissolves): it stays so
+  const Q = page().deck([acEn(), picture('promo')]).start(), g = Q.frames[0];
+  while (g.style.opacity !== '0.01') Q.runTo(Q.now + 10);
+  g.style.opacity = '0';
+  Q.runTo(Q.now + 2 * S);
+  assert.equal(g.style.opacity, '0');
+  // a playlist that is not in the table comes in sight as it did
+  const W = page({ store: new Map([['fids_ad_list_at', JSON.stringify({ 'YQM-4|PLanother-airline-list': { at: 1, n: 3, t: 1 } })]]) }).deck([list('other', 'PLanother-airline-list')]).start(), h = W.frames[0], had = [];
+  for (let t = 0; t <= 4 * S; t += 10) { W.runTo(t); if (had[had.length - 1] !== h.style.opacity) had.push(h.style.opacity); }
+  assert.deepEqual(had, ['0', '']);
+});
+
+test('a slow link: a player at the first video of its order is left to load it, never asked again', () => {
+  const ids = Object.keys(TABLE[EN]), firstLeft = () => new Map([['fids_ad_list_at', JSON.stringify({ ['YQM-4|' + EN]: { at: 0, n: 0, t: 1, seen: ids.slice(1) } })]]);
+  // the last one: only the first video of the playlist is left, so the first order is at it before the player goes back to its list
+  for (const [startMs, store] of [[700], [2900], [3500], [8000], [3500, firstLeft()]]) {
+    const P = page({ startMs, store: store || new Map() }).deck([acEn(), picture('promo')]).start().toTurn(2);
+    const t = P.turns()[0], f = t.f, label = 'starts after ' + startMs + ' ms: ';
+    const orders = P.sent.filter((s) => s.frame === f && s.m.func === 'loadPlaylist');
+    assert.equal(orders.length, 2, label + 'the order once, and once more as the player goes back to its list');
+    assert.equal(t.plays.find((x) => x.seen).at, orders[1].t + startMs, label + 'in sight the moment it starts');
+    assert.deepEqual(t.seen, orders[1].m.args[0].slice(0, startMs < 5000 ? 2 : 1), label + 'the videos the time of the turn has room for');
+    assert.deepEqual(t.inSight, t.seen, label + 'and no other');
+    if (store) assert.equal(t.seen[0], ids[0]);
+  }
+  // longer than the 12 s a frame stays out of sight: shown as it loads, and the video is still whole
+  const P = page({ startMs: 14000 }).deck([acEn(), picture('promo')]).start().runTo(12 * S);
+  const f = P.frames[0];
+  assert.equal(f.style.opacity, '0');
+  P.runTo(13 * S);
+  assert.equal(f.style.opacity, '');
+  P.toTurn(2);
+  assert.deepEqual(P.turns()[0].plays.filter((x) => x.seen).map((x) => [x.from, x.to]), [[0, LEN]]);
+  assert.equal(P.sent.filter((s) => s.frame === f && s.m.func === 'loadPlaylist').length, 2);
+  // one that never starts: the turn ends at its time
+  const N = page({ startMs: 600 * S }).deck([acEn(), picture('promo')]).start().toTurn(2);
+  assert.ok(N.turns()[0].to >= 22 * S && N.turns()[0].to < 22.1 * S, 'ended after ' + N.turns()[0].to);
+});
+
 // ── A NEW FLIGHT ───────────────────────────────────────────────────────────
 test('a new flight starts with a city round; one that comes between the two languages has the city at once, then a whole round', () => {
   const YUL_EN = 'ftbKSINl-eA', YUL_FR = 'm4JzH5FdIl4';
@@ -1012,6 +1076,30 @@ test('a video that fails in an ordinary turn ends the turn, and has had its turn
   assert.equal(new Set(had).size, had.length);
   assert.ok(had.filter((v) => ids.indexOf(v) < 30).length >= 5);
   P.turns().slice(0, 19).forEach((t) => assert.ok(t.to - t.from < 45 * S));
+});
+
+test('a playlist that fails as a whole (private, or gone) ends its turn at once, at any place kept', () => {
+  const kept = (id) => new Map([['fids_ad_list_at', JSON.stringify({ ['YQM-4|' + id]: { at: 4, n: 54, t: 1 } })]]);
+  for (const store of [new Map(), kept(EN)]) {
+    const P = page({ gone: [EN], store }).deck(bothDeck()).start().toTurn(5);
+    assert.deepEqual(P.shown().slice(0, 6), ['list EN', 'map', 'list FR', 'promo', 'list EN', 'map']);
+    [0, 2].forEach((i) => assert.ok(P.turns()[i].to - P.turns()[i].from < S, 'not 22 s of a black panel: ' + (P.turns()[i].to - P.turns()[i].from)));
+    [1, 3].forEach((i) => ordinary(P.turns()[i], FR, []));
+  }
+  // its city video is a video by itself: it plays, and the ordinary turn after it ends at once
+  const C = page({ gone: [EN], flight: flight('AC123', 'YYZ') }).deck(bothDeck()).start().toTurn(5);
+  assert.deepEqual(C.kinds(4), ['city EN', 'city FR', 'list EN', 'list FR']);
+  assert.deepEqual(C.turns()[0].seen, [YYZ_EN]);
+  assert.ok(C.turns()[2].to - C.turns()[2].from < S);
+  ordinary(C.turns()[3], FR, [YYZ_FR]);
+  // the first video of the list alone cannot play: the videos were told, the order of the turn goes on
+  const F = page({ fails: [Object.keys(TABLE[EN])[0]], seed: 4 }).deck([acEn(), picture('promo')]).start().toTurn(2);
+  ordinary(F.turns()[0], EN, [Object.keys(TABLE[EN])[0]]);
+  // a playlist that is not in the table: as it was, at the first place and further on
+  for (const store of [() => new Map(), () => kept('PLanother-airline-list')]) {
+    const turn = (noTable) => { const t = page({ noTable, gone: ['PLanother-airline-list'], store: store() }).deck([list('other', 'PLanother-airline-list'), picture('promo')]).start().toTurn(2).turns()[0]; return t.to - t.from; };
+    assert.equal(turn(false), turn(true));
+  }
 });
 
 // ── A BOARD REBUILD ────────────────────────────────────────────────────────
