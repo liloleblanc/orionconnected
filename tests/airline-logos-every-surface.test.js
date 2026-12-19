@@ -248,9 +248,12 @@ test('the reader of pictures: a drawing, a png, a png inside a drawing, and the 
   assert.equal(ku.lines.length, 3);
   assert.ok(Math.abs(ku.lines[0] - 0.515) < 0.01 && Math.abs(ku.lines[1] - 0.245) < 0.01 && ku.lines[2] < 0.08, ku.lines.map((x) => x.toFixed(3)).join(' '));
   // a png, and a png inside a drawing
-  const wal = picture(the('wordmarkSrc')('world-atlantic', 'dark')), lx = picture(the('wordmarkSrc')('swiss', 'dark'));
-  assert.deepEqual([wal.kind, lx.kind, lx.inks[0][0].slice(0, 3)], ['raster', 'raster', '#E6']);
-  assert.ok(wal.inks.length >= 2 && wal.lines.length === 2, 'World Atlantic over Airlines');
+  const bw = picture(the('wordmarkSrc')('caribbean', 'dark')), lx = picture(the('wordmarkSrc')('swiss', 'dark'));
+  assert.deepEqual([bw.kind, lx.kind, lx.inks[0][0].slice(0, 3)], ['raster', 'raster', '#E6']);
+  // a drawing of two lines in two inks
+  const wal = picture(the('wordmarkSrc')('world-atlantic', 'dark'));
+  assert.deepEqual([wal.kind, wal.inks.map((i) => i[0]).slice(0, 2)], ['drawing', ['#0A2D79', '#94C11F']]);
+  assert.equal(wal.lines.length, 2, 'World Atlantic over Airlines');
   // what it cannot read is named, and is such a file
   for (const [file, row] of Object.entries(MASKED)) {
     assert.ok(onDisk(file) && /<mask\b/.test(read(file)) && /<image\b/.test(read(file)), file);
@@ -773,7 +776,7 @@ test('on the row state that is the colour of its lettering, the row types the na
     }
   }
   assert.ok(bases.length >= 80, bases.length + ' letterings read');
-  assert.deepEqual(kinds, { drawing: bases.length - 6, raster: 4, masked: 2 }, 'how each cut was read');
+  assert.deepEqual(kinds, { drawing: bases.length - 5, raster: 3, masked: 2 }, 'how each cut was read');
   // every cut that is lost on a row is in the table, and the table names no other
   assert.deepEqual(found, TABLE);
   assert.deepEqual([Object.keys(TABLE['final-call']).sort(), Object.keys(TABLE.delayed).sort()], [['easyjet', 'etihad', 'gol', 'oman-air'], ['etihad', 'oman-air']]);
@@ -1219,18 +1222,18 @@ test('the Welcome card has the letter height of every lettering whose tallest li
 });
 
 // ── 11. lettering and no mark; Pascan under its second code ────────────────
-test('lettering and no mark of any kind is the monogram, never an empty slot; a regional keeps the slot of its airline', () => {
+test('lettering is never beside an empty slot; a regional keeps the slot of its airline', () => {
   const mk = the('mkLogo');
-  // World Atlantic: lettering, and no tile, emblem or lockup. Miami files it under its designator,
-  // and both codes draw the monogram of its two-letter code beside the lettering
+  // World Atlantic: lettering, and the emblem of its own site as its tile. Miami files it under its
+  // designator, and both codes draw the one tile beside the lettering (it was the monogram WL before)
   for (const code of ['WL', 'WAL']) {
     assert.equal(WM[code], 'world-atlantic', code);
-    assert.ok(!TILE[code] && !EMBLEM[code] && !the('LOCAL_LOGOS')[code], code + ': no mark of any kind');
-    assert.match(mk(code, ''), /^<div class="full-logo logo-monogram" data-code="WL" style="background:[^"]+;">WL<\/div>$/, code);
+    assert.deepEqual([TILE[code], EMBLEM[code], the('LOCAL_LOGOS')[code]], ['WAL', undefined, undefined], code + ': its tile and no other mark');
+    assert.equal(srcOf(mk(code, '')), '/logos/airline-tiles/WAL.svg', code);
     const hall = the('_b5Airline')({ airline: code, _airlineName: 'World Atlantic' });
-    assert.match(hall, /^<span class="b5-emb"><div class="full-logo logo-monogram"[^>]*>WL<\/div><\/span><span class="b5-wm" data-name="WORLD ATLANTIC">/, code + ': the belt line');
+    assert.match(hall, /^<span class="b5-emb"><img [^>]*src="\/logos\/airline-tiles\/WAL\.svg"[^>]*><\/span><span class="b5-wm" data-name="WORLD ATLANTIC">/, code + ': the belt line');
   }
-  assert.equal(mk('WAL', ''), mk('WL', ''), 'one airline, one square');
+  assert.equal(srcOf(mk('WAL', '')), srcOf(mk('WL', '')), 'one airline, one mark');
   // FOR EVERY CODE WITH LETTERING: a mark in the slot, but for the regionals that wear the lettering
   // of the airline they fly for (the rows hand the code of that airline here, never theirs) and a
   // carrier with a lockup on file, which keep the empty slot they had

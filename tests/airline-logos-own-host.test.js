@@ -185,7 +185,7 @@ test('every surface, for every code: no airline mark asks an outside host', () =
 });
 
 test('a carrier with no art here is a monogram on the row and a typed name on the band and the card', () => {
-  for (const code of ['IV', 'ZG', 'SM', '4T', 'FC', 'M6', 'KP', 'HF', 'IZ', 'QN', 'FP', 'OD', 'HO', '3U', 'A1', 'ZZ']) {
+  for (const code of ['IV', 'ZG', 'SM', 'FC', 'M6', 'KP', 'HF', 'IZ', 'QN', 'FP', 'OD', 'HO', '3U', 'A1', 'ZZ']) {
     assert.match(the('mkLogo')(code, 'Some Airline'), /^<div class="full-logo logo-monogram" data-code="[A-Z0-9]{2}" style="background:[^"]+;">[A-Z0-9]{2}<\/div>$/, code);
     assert.equal(the('carrierLogoUrl')(code), '', code + ': the band is handed no address, and types the name');
     assert.match(the('mkCardLogo')(code, 'Some Airline'), /^<span class="card-logo-fb">[^<]+<\/span>$/, code);

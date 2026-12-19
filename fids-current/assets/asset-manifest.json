@@ -2,10 +2,10 @@
   "_meta": {
     "description": "Unified, browsable catalog of all static assets. Regenerable data per docs/ARCHITECTURE.md — run python3 scripts/assets/build-manifest.py fids-current; never hand-edit.",
     "generator": "scripts/assets/build-manifest.py",
-    "total": 3056,
+    "total": 3058,
     "by_category": {
       "ad": 9,
-      "airline": 1256,
+      "airline": 1258,
       "background": 193,
       "brand": 5,
       "hotel": 971,
@@ -8586,6 +8586,17 @@
       "ext": "svg"
     },
     {
+      "path": "/logos/airline-tiles/GXA.svg",
+      "file": "GXA.svg",
+      "category": "airline",
+      "subcategory": "tile",
+      "group": "Airline tile logos (row icons)",
+      "name": "GlobalX Airlines",
+      "iata": "G6",
+      "country": "United States",
+      "ext": "svg"
+    },
+    {
       "path": "/logos/airline-tiles/HAL.svg",
       "file": "HAL.svg",
       "category": "airline",
@@ -9433,6 +9444,17 @@
       "ext": "svg"
     },
     {
+      "path": "/logos/airline-tiles/RiseAir-Emblem.svg",
+      "file": "RiseAir-Emblem.svg",
+      "category": "airline",
+      "subcategory": "tile",
+      "group": "Airline tile logos (row icons)",
+      "name": "Rise Air",
+      "iata": "4T",
+      "country": "Canada",
+      "ext": "svg"
+    },
+    {
       "path": "/logos/airline-tiles/RJA.svg",
       "file": "RJA.svg",
       "category": "airline",
@@ -10199,6 +10221,17 @@
       "group": "Airline tile logos (row icons)",
       "name": "Contour Airlines",
       "iata": "LF",
+      "country": "United States",
+      "ext": "svg"
+    },
+    {
+      "path": "/logos/airline-tiles/WAL.svg",
+      "file": "WAL.svg",
+      "category": "airline",
+      "subcategory": "tile",
+      "group": "Airline tile logos (row icons)",
+      "name": "World Atlantic Airlines",
+      "iata": "WL",
       "country": "United States",
       "ext": "svg"
     },
@@ -12601,37 +12634,26 @@
       "ext": "svg"
     },
     {
-      "path": "/logos/airlines/us-regional/world-atlantic-wordmark-color.png",
-      "file": "world-atlantic-wordmark-color.png",
+      "path": "/logos/airlines/us-regional/world-atlantic-wordmark-color.svg",
+      "file": "world-atlantic-wordmark-color.svg",
       "category": "airline",
       "subcategory": "us-regional",
       "group": "Airlines — US regional",
       "name": "world atlantic wordmark color",
       "iata": "",
       "country": "",
-      "ext": "png"
+      "ext": "svg"
     },
     {
-      "path": "/logos/airlines/us-regional/world-atlantic-wordmark-dark.png",
-      "file": "world-atlantic-wordmark-dark.png",
-      "category": "airline",
-      "subcategory": "us-regional",
-      "group": "Airlines — US regional",
-      "name": "world atlantic wordmark dark",
-      "iata": "",
-      "country": "",
-      "ext": "png"
-    },
-    {
-      "path": "/logos/airlines/us-regional/world-atlantic-wordmark-light.png",
-      "file": "world-atlantic-wordmark-light.png",
+      "path": "/logos/airlines/us-regional/world-atlantic-wordmark-light.svg",
+      "file": "world-atlantic-wordmark-light.svg",
       "category": "airline",
       "subcategory": "us-regional",
       "group": "Airlines — US regional",
       "name": "world atlantic wordmark light",
       "iata": "",
       "country": "",
-      "ext": "png"
+      "ext": "svg"
     },
     {
       "path": "/logos/wordmarks/6E.svg",

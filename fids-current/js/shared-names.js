@@ -1324,8 +1324,8 @@ window.FIDS_SHARED_WORDMARK = {
 "/logos/airlines/us-major/avelo-wordmark-light.svg"
 ],
 "WL": [
-"/logos/airlines/us-regional/world-atlantic-wordmark-color.png",
-"/logos/airlines/us-regional/world-atlantic-wordmark-light.png"
+"/logos/airlines/us-regional/world-atlantic-wordmark-color.svg",
+"/logos/airlines/us-regional/world-atlantic-wordmark-light.svg"
 ],
 "LL": [
 "/logos/airlines/european/level-wordmark-dark.svg",
@@ -1480,8 +1480,8 @@ window.FIDS_SHARED_WORDMARK = {
 "/logos/airlines/canadian-regional/wasaya-wordmark-light.svg"
 ],
 "WAL": [
-"/logos/airlines/us-regional/world-atlantic-wordmark-color.png",
-"/logos/airlines/us-regional/world-atlantic-wordmark-light.png"
+"/logos/airlines/us-regional/world-atlantic-wordmark-color.svg",
+"/logos/airlines/us-regional/world-atlantic-wordmark-light.svg"
 ]
 };
 
@@ -1523,7 +1523,8 @@ window.FIDS_SHARED_TILE = {
   "VA":"/logos/airline-tiles/VOZ.svg", "LA":"/logos/airline-tiles/LAN.svg", "JJ":"/logos/airline-tiles/LAN.svg", "AD":"/logos/airline-tiles/AZU.svg",
   "AR":"/logos/airline-tiles/ARG.svg", "CM":"/logos/airline-tiles/CMP.svg", "AV":"/logos/airline-tiles/AVA.svg", "AM":"/logos/airline-tiles/AMX.svg",
   "Y4":"/logos/airline-tiles/VOI.svg", "G3":"/logos/airline-tiles/GLO.svg", "UP":"/logos/airline-tiles/BHS.svg", "DM":"/logos/airline-tiles/DWI.svg",
-  "LF":"/logos/airline-tiles/VTE.svg", "OB":"/logos/airline-tiles/BOV.svg", "JX":"/logos/airline-tiles/SJX.svg", "N0":"/logos/airline-tiles/NBT.svg", "Z0":"/logos/airline-tiles/NBT.svg",
+  "LF":"/logos/airline-tiles/VTE.svg", "G6":"/logos/airline-tiles/GXA.svg", "WL":"/logos/airline-tiles/WAL.svg", "WAL":"/logos/airline-tiles/WAL.svg", "4T":"/logos/airline-tiles/RiseAir-Emblem.svg",
+  "OB":"/logos/airline-tiles/BOV.svg", "JX":"/logos/airline-tiles/SJX.svg", "N0":"/logos/airline-tiles/NBT.svg", "Z0":"/logos/airline-tiles/NBT.svg",
   "KC":"/logos/airline-tiles/KZR.svg", "KM":"/logos/airline-tiles/KMM.svg", "HY":"/logos/airline-tiles/UZB.svg", "UX":"/logos/airline-tiles/AEA.svg",
   "MF":"/logos/airline-tiles/CXA.svg", "S4":"/logos/airline-tiles/RZO.svg", "XQ":"/logos/airline-tiles/SXS.svg", "UL":"/logos/airline-tiles/ALK.svg",
   "PK":"/logos/airline-tiles/PIA.svg", "KX":"/logos/airline-tiles/CAY.svg", "TN":"/logos/airline-tiles/THT.svg", "FJ":"/logos/airline-tiles/FJI.svg",

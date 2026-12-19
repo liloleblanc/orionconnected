@@ -2,7 +2,8 @@
 
 Two kinds of art are recorded here, each under its own rule:
 
-1. art taken from the own site of the airline: Eastern Air Express, Contour, Advanced Air and Sky;
+1. art taken from the own site of the airline: Eastern Air Express, Contour, Advanced Air, Sky, GlobalX,
+   World Atlantic and Rise Air;
 2. art supplied for the boards as finished drawings: Cape Air, Lufthansa City Airlines, Denver Air
    Connection, and the hundredth year of Lufthansa.
 
@@ -21,7 +22,9 @@ the same site paints behind them. Marks are loaded as image files, never pasted 
 `tests/charter-marks-brand.test.js` holds the files and the table rows to this record.
 
 The first build of these files was lost before it was pushed. Each file installed here was
-rebuilt from the record of that day, and its SHA-256 equals the one written down then.
+rebuilt from the record of that day, and its SHA-256 equals the one written down then. For GlobalX,
+World Atlantic and Rise Air the files of the airlines were fetched again on 2026-12-19: their MD5
+equals the MD5 of 2026-11-18 (the third table), and so do the tiles and the lettering built from them.
 
 ### Installed
 
@@ -32,6 +35,11 @@ rebuilt from the record of that day, and its SHA-256 equals the one written down
 | AN | Advanced Air | `airlines/us-regional/advanced-air-emblem.png` | `flyadvancedair.com/wp-content/uploads/2024/06/Advanced-Air-Site-Icon.png` | Its site icon: the white winged A on its slate blue `#313E64`. A bitmap; metadata removed. |
 | AN | Advanced Air | `airlines/us-regional/advanced-air-symbol-blue.png` | `flyadvancedair.com/wp-content/uploads/2024/04/Advanced-Air-Brand-Symbol-Blue@4x.png` | The winged A in one navy on a clear ground, for a white disc. Served by the airline's site beside its white twin; no page read that day links it. |
 | H2, H8 | Sky Airline (Chile, Peru) | `airline-tiles/SKU.svg` | `www.skyairline.com`: the logo its header draws on violet, `sky-logo-white.svg`, at the address the airline's content endpoint gives (`butter-cache-bl.skyairline.com/v1/page?name=header`, field `sky_logo_white`: `cdn.buttercms.com/cache=expiry:31506000/3NEUXDKARdO0vOpV8Dwp`) | The chevron of that logo, its one path as served, green `#46DC28`, on the violet `#50015C` of the header it is drawn on (`--primary800`). The Peru and Chile header pages name the same two logo files, so both codes wear it. The file replaces a tile of unrecorded origin that was neither the shape nor the colours of the site (ground `#59237F`, chevron `#5DBC5E`). |
+| G6 | GlobalX Airlines | `airline-tiles/GXA.svg` | `globalxair.com/wp-content/uploads/2025/01/X-blue-2.svg` | Its brush X, one path, blue `#0096DB`, on white: the X alone on white is the icon of its investor site. The file is served by the site; its home page does not link it (the icon of that site is another shape, a tail fin). |
+| WL, WAL | World Atlantic Airlines | `airline-tiles/WAL.svg` | `www.flywaa.com/waa-isotype.svg` | Its emblem in its own colours, on the navy `#0A2D79` of its footer, where the site shows the emblem in colour. |
+| WL, WAL | World Atlantic Airlines | `airlines/us-regional/world-atlantic-wordmark-color.svg` | `www.flywaa.com/waa-imagotype.svg` (the header logo) | Its lettering for light grounds: every path of the logo after the emblem, path data as served, in a frame cut to the letters. Navy `#0A2D79` letters over a lime `#94C11F` Airlines. |
+| WL, WAL | World Atlantic Airlines | `airlines/us-regional/world-atlantic-wordmark-light.svg` | `www.flywaa.com/waa-imagotype-white.svg` (the footer logo) | The same lettering for dark grounds, as the site draws it on its navy footer: white letters, Airlines stays lime. The two files replace three bitmaps of an earlier lettering (another typeface, in a blue no page of the airline states) whose origin was an archive, not the site. |
+| 4T | Rise Air | `airline-tiles/RiseAir-Emblem.svg` | `riseair.ca`, the logo drawn inline in the header of its pages | The goose of that logo, its two paths as served, in the two colours the site gives them (blue `#5BB8E7`, grey `#66686D`), on white: the round icon of the site shows the goose alone on white. Filed under a name that is not a designator. |
 
 | File | SHA-256 |
 | --- | --- |
@@ -40,6 +48,19 @@ rebuilt from the record of that day, and its SHA-256 equals the one written down
 | `advanced-air-symbol-blue.png` | `e5a7401b93583f9c28e78dcb38ea728b524d8addf89777cee0256bcb1e442348` |
 | `VTE.svg` | `5571af2fd51c6ac05bdffde0b5436c7752d0596d270b4fd3d15bbef6464aed7b` |
 | `SKU.svg` | `709e22e2ce5048343a5d28b1ee22451fd8183cac507be9a4279fe6f41bda4faf` |
+| `GXA.svg` | `d495f465b258ff2e48d3b12d920026b44cbf18389f2fc710cf9e4cb278d8454d` |
+| `WAL.svg` | `4be88b253112136b16aed91ede337951924ec6e9c22b7dfa7f54e61f9628589f` |
+| `world-atlantic-wordmark-color.svg` | `5e395d1b3b5e68d614e1ac28b6f76a801245f3a774b0049e69a286358ac4a8b4` |
+| `world-atlantic-wordmark-light.svg` | `82f1c4252b07fc0871c3020ffc25827f2fd17e5966c805187a2061d968592ff3` |
+| `RiseAir-Emblem.svg` | `0cfb9f544500985969aff431985c923abc432f1e458787c024c7d8f96e6ef97c` |
+
+| Address | MD5 of the file as served, 2026-11-18 and 2026-12-19 |
+| --- | --- |
+| `globalxair.com/wp-content/uploads/2025/01/X-blue-2.svg` | `a8dd678d8008f03c6e51e2cb39d89db0` |
+| `www.flywaa.com/waa-isotype.svg` | `37b12597f0fc9750bb6d0435d535a75c` |
+| `www.flywaa.com/waa-imagotype.svg` | `b609480cd59aceea3af1a7fc588fa326` |
+| `www.flywaa.com/waa-imagotype-white.svg` | `3450e47e59c5e40364e0786b2256d3c4` |
+| `riseair.ca`, the first inline logo of its page (`<svg class="riseair-header__logo" ...>`, the element alone) | `52116916d0cff9546f178a8ac90f3ca0` |
 
 ### Colours
 
@@ -49,20 +70,9 @@ rebuilt from the record of that day, and its SHA-256 equals the one written down
 | LF | navy `#003082` (the accent and the tabs), blue `#005EB8`, sky blue `#0097D9`, deep navy `#001871`, pale `#F3F5F8` | `www.contourairlines.com/templates/hititcs/css/template.css` |
 | AN | deep blue `#0C233F`, slate blue `#313E64`, midnight `#0A1423`, sky blue `#97BEE5`, pale `#EEF2F7` | `advancedairlines.com/wp-content/themes/advanced-air-child/css/homepage.css` |
 | H2, H8 | violet `#50015C` (the ground of the tile, and through it the colour of the gate) | `www.skyairline.com`, the root tokens of its design system (`--primary800`). No row in the colour tables yet: its bar and its Welcome card are the house defaults. |
-
-### Found, and waiting for their files
-
-Marks read on 2026-11-18 whose whole file was not kept in the record of that day. They are not
-installed and not redrawn. The address and the checksum of each are kept here, so a file taken
-again from the airline can be proved to be the same one.
-
-| Code | Airline | Address | MD5 of the file as served |
-| --- | --- | --- | --- |
-| G6 | GlobalX Airlines | `globalxair.com/wp-content/uploads/2025/01/X-blue-2.svg` (its brush X, one path, blue `#0096DB`) | `a8dd678d8008f03c6e51e2cb39d89db0` |
-| WL, WAL | World Atlantic Airlines | `www.flywaa.com/waa-isotype.svg` (its emblem) | `37b12597f0fc9750bb6d0435d535a75c` |
-| WL, WAL | World Atlantic Airlines | `www.flywaa.com/waa-imagotype.svg` (its lettering for light grounds) | `b609480cd59aceea3af1a7fc588fa326` |
-| WL, WAL | World Atlantic Airlines | `www.flywaa.com/waa-imagotype-white.svg` (its lettering for dark grounds) | `3450e47e59c5e40364e0786b2256d3c4` |
-| 4T | Rise Air | `riseair.ca`, the logo drawn inline in its header (the goose) | `52116916d0cff9546f178a8ac90f3ca0` |
+| G6 | navy `#001A2A` (the accent: white words read on it at 17.8 to 1), blue `#0096DB` (third colour and the ink of its glyphs: white words read on it at 3.3 to 1 only), slate `#303E49`, light tint `#D8E4EB` | `globalxair.com`, the design tokens of `elementor/css/post-4.css` |
+| WL, WAL | navy `#0A2D79` (wa-blue), teal `#0097B2`, green `#65A050`, pale grey `#F9FAFB` (bg-gray-50); emblem lime `#94C11F`, sky `#23B0E6`, dark teal `#124E65` | `www.flywaa.com`, `assets/index-*.css` and the emblem file. The colour tables carry a row for each code: they are read by the code of the row. |
+| 4T | slate `#222832` (footer), dark slate `#1C2026`, blue `#3FB3E2`, pale `#EEF0F3` (`--riseair-menu-overlay-bg`) | `riseair.ca`, the theme stylesheet `main.css` |
 
 ## 2. Supplied for the boards
 
