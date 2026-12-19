@@ -316,6 +316,27 @@ test('a Montréal gate prints the airport name French first, a language a line, 
   assert.equal(seen.length, 4, 'two sizes, two language sets');
 });
 
+// v24259 — Moncton had its English name alone; its pair is the longest of the
+// store, so it is read whole at the tall size and at a narrow one.
+test('a Moncton gate prints the airport name in both languages, each whole', { timeout: 6 * 60 * 1000 }, async (t) => {
+  const findings = [], seen = [];
+  const ran = await onEachSize(t, async ({ w, h, ev }) => {
+    for (const st of ['empty', 'arrival']) {
+      assert.equal(await ev(`window.__gfT.show('${st}')`, 20000), 'ok', `${w}x${h} ${st}`);
+      const p = await ev('window.__gfT.pieces()');
+      const where = `${w}x${h} en,fr ${st}`;
+      seen.push(where);
+      assert.equal(p.count, 1, where);
+      wholeLines(findings, where, p, w);
+      const names = p.pieces.filter((x) => x.where === 'name').map((x) => x.lang + ': ' + x.t);
+      assert.deepEqual(names, ['en: Greater Moncton Roméo LeBlanc International Airport', 'fr: Aéroport international Roméo-LeBlanc du Grand Moncton'], `${where}: the footer`);
+    }
+  }, { sizes: [[1080, 1920, 'night'], [1024, 768, 'day']] });
+  if (!ran) return;
+  assert.deepEqual(findings, []);
+  assert.equal(seen.length, 4, 'two sizes, two screens');
+});
+
 test('the airport mark in the band is whole while boarding, at the final call and with the gate closed', { timeout: 8 * 60 * 1000 }, async (t) => {
   const findings = [], seen = [];
   const ran = await onEachSize(t, async ({ w, h, ev }) => {
