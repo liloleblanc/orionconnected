@@ -48,8 +48,6 @@
     { "name": "LOGIN_LIMIT", "namespace_id": "24219", "simple": { "limit": 10, "period": 60 } }
   ],
 
-  "ai": { "binding": "AI" },
-
   // 2026-09-04 — ADB QUOTA KILL SWITCH. v23255 put AeroDataBox first in line
   // for every live-position lookup; on gate screens that poll every 60 s,
   // 24/7, against a 40 s cache, that burned through the RapidAPI plan (the

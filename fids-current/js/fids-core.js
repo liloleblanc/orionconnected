@@ -7952,7 +7952,7 @@ function getUnsplashFallbackUrl(iata) {
   return 'https://images.unsplash.com/' + id + '?w=1920&q=80&auto=format';
 }
 
-// ── AI CITY BACKGROUND via Cloudflare Worker (FLUX) ──────────────────────
+// ── The flight-data Worker ───────────────────────────────────────────────
 var FIDS_PROXY = 'https://fids-proxy.n-leblanc1984.workers.dev';
 
 var DEST_TYPE_MAP = {
@@ -8001,67 +8001,6 @@ function getSmartFallbackGradient(locIata) {
   var tod = getDestTod(locIata);
   var typeMap = SMART_FALLBACK[type] || SMART_FALLBACK.urban_na;
   return typeMap[tod] || typeMap.day;
-}
-
-async function fetchAICityBg(locIata) {
-  if (!locIata) return null;
-  try {
-    var parts = locIata.split('|');
-    var iataOnly = parts[0];
-    var tod = parts[1] || 'day';
-    var resp = await fetch(FIDS_PROXY + '/ai/citybg?iata=' + encodeURIComponent(iataOnly) + '&tod=' + tod);
-    if (!resp.ok) return null;
-    var ct = (resp.headers.get('Content-Type') || '').toLowerCase();
-    if (!ct.startsWith('image/')) return null;
-    var blob = await resp.blob();
-    if (blob.size < 1000) return null;
-    return URL.createObjectURL(blob);
-  } catch (e) {
-    console.log('[FIDS-BG] AI fetch failed for ' + locIata + ':', e.message);
-    return null;
-  }
-}
-
-// AI-generated hotel exterior photos for non-Accor hotels (Hilton, Marriott,
-// Holiday Inn, etc.) when no photo URL is available from the dest info AI.
-// Uses the same FLUX worker pattern as city backgrounds, with a hotel-
-// specific prompt server-side. Cached client-side by hotel name + city.
-var _aiHotelBgCache = {}; // key: "hotelName|city" -> blob URL
-var _aiHotelBgPending = {}; // key -> in-flight Promise (dedup)
-
-async function fetchAIHotelBg(hotelName, city) {
-  if (!hotelName) return null;
-  var key = (hotelName + '|' + (city || '')).toLowerCase();
-  if (_aiHotelBgCache[key]) return _aiHotelBgCache[key];
-  if (_aiHotelBgCache[key] === false) return null; // negative cache
-  // The slide deck is rebuilt several times per rotation tick, and each
-  // build re-requested any photo-less hotel: dozens of parallel fetches,
-  // each of whose .then re-painted the carousel. One in-flight promise per
-  // hotel, shared by every caller.
-  if (_aiHotelBgPending[key]) return _aiHotelBgPending[key];
-  var p = (async function () {
-    try {
-      var url = FIDS_PROXY + '/ai/hotelbg?name=' + encodeURIComponent(hotelName)
-              + '&city=' + encodeURIComponent(city || '');
-      var resp = await fetch(url);
-      if (!resp.ok) { _aiHotelBgCache[key] = false; return null; }
-      var ct = (resp.headers.get('Content-Type') || '').toLowerCase();
-      if (!ct.startsWith('image/')) { _aiHotelBgCache[key] = false; return null; }
-      var blob = await resp.blob();
-      if (blob.size < 1000) { _aiHotelBgCache[key] = false; return null; }
-      var blobUrl = URL.createObjectURL(blob);
-      _aiHotelBgCache[key] = blobUrl;
-      return blobUrl;
-    } catch (e) {
-      console.log('[FIDS-HOTEL-BG] AI fetch failed for ' + hotelName + ':', e.message);
-      _aiHotelBgCache[key] = false;
-      return null;
-    } finally {
-      delete _aiHotelBgPending[key];
-    }
-  })();
-  _aiHotelBgPending[key] = p;
-  return p;
 }
 
 async function fetchOpenversePhoto(cityName) {
@@ -8322,29 +8261,8 @@ async function setGateBg(bgDiv, locIata) {
     if (ok) { bgDiv._hasPhoto = true; _gateBgCredit(bgDiv, BG_PHOTO_CREDIT[locIata]); return; }
   }
 
-  // 1. AI-generated destination city photo via Cloudflare Worker (FLUX) —
-  // PRIMARY SOURCE. The destination city is what passengers actually want
-  // to see; airline stock photos come last.
-  // Time of day for correct image selection
-  var _hr = new Date().getHours();
-  var _tod = _hr >= 20 || _hr < 6 ? 'night' : (_hr >= 17 ? 'evening' : 'day');
-  var aiUrl = await fetchAICityBg(locIata + '|' + _tod);
-  if (aiUrl) {
-    bgDiv.style.backgroundImage = "url('" + aiUrl + "')";
-    bgDiv.style.backgroundSize = 'cover';
-    bgDiv.style.backgroundRepeat = 'no-repeat';
-    bgDiv.style.backgroundPosition = 'center center';
-    bgDiv.classList.remove('no-photo');
-    bgDiv.style.background = '';
-    BG_PHOTO_CACHE[locIata] = aiUrl;
-    setBgCache(locIata, aiUrl, null);
-    bgDiv._hasPhoto = true;
-    bgDiv._loadingIata = null;
-    console.log('[FIDS-BG] AI background loaded for ' + locIata);
-    return;
-  }
-
-  // 2. Unsplash hardcoded (~50 airports) — city photo fallback
+  // 1. Unsplash, about 50 airports: a real photo of the city. v24258: the
+  // AI-made city picture that stood before it is gone, with its route.
   var unsplashUrl = getUnsplashFallbackUrl(locIata);
   if (unsplashUrl) {
     var ok2 = await tryLoadImage(bgDiv, unsplashUrl);
@@ -8355,7 +8273,7 @@ async function setGateBg(bgDiv, locIata) {
     }
   }
 
-  // 3. Openverse — city photo fallback, credited (v24037: the Wikipedia
+  // 2. Openverse — city photo fallback, credited (v24037: the Wikipedia
   // step that stood before it is gone — no licence or author to credit)
   // (the tables alone, as before: a name of the table of places is
   // never searched for a picture, _placeName)
@@ -8374,7 +8292,7 @@ async function setGateBg(bgDiv, locIata) {
     }
   }
 
-  // 5. Airline-branded background — FINAL fallback when no city photo
+  // 3. Airline-branded background — FINAL fallback when no city photo
   // could be loaded. Uses `cover` sizing to match every other background
   // so the visual frame is consistent regardless of which fallback tier
   // ultimately loaded. Deterministic pick by flight number so the same
@@ -8398,7 +8316,7 @@ async function setGateBg(bgDiv, locIata) {
     }
   } catch (e) { console.warn('[FIDS-BG] Airline fallback error:', e); }
 
-  // 6. Smart gradient already showing
+  // 4. Smart gradient already showing
   console.log('[FIDS-BG] Using smart gradient for ' + locIata);
 }
 
@@ -37338,7 +37256,7 @@ const COORDS = {
   YBL:[49.95,-125.27], YZP:[53.25,-131.81],
   YXH:[50.02,-110.72], YQL:[49.63,-112.80], YQF:[52.18,-113.89],
   YYN:[50.29,-107.69], OGG:[20.90,-156.43], SAN:[32.73,-117.19],
-  // Hawaiian airports — full set added v189 so weather, AI city backgrounds,
+  // Hawaiian airports — full set added v189 so weather, city photos,
   // and destination panels work for all inter-island routes (Hana, Molokai,
   // Lanai, Kalaupapa, Kapalua, etc.). Coordinates per FAA airport database.
   KOA:[19.74,-156.05],  // Kona International (Big Island west)
@@ -37385,7 +37303,7 @@ const COORDS = {
   YMT:[49.78,-74.53],
   // ── US AIRPORTS (Part 139 + scheduled service) — added v207 from OurAirports CSV
   // Covers all US airports with regular passenger service. Source: OurAirports.
-  // Used by Tomorrow.io weather, AI city backgrounds, and destination panels.
+  // Used by Tomorrow.io weather, city photos, and destination panels.
   ABE:[40.65,-75.44], ABI:[32.41,-99.68], ABL:[67.11,-157.86], ABR:[45.45,-98.42],
   ABY:[31.53,-84.2], ACK:[41.25,-70.06], ACT:[31.61,-97.23], ACV:[40.98,-124.11],
   ACY:[39.46,-74.58], ADK:[51.88,-176.64], ADQ:[57.75,-152.49], AET:[66.55,-152.62],
@@ -43255,7 +43173,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24257';
+var FIDS_BUILD_TAG = 'v24258';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -68894,8 +68812,7 @@ function renderGateAd(index) {
 // long form; the property's own name says which brand it is. Each rule is
 // [brand as sent, test on the property's name (null: always), brand to use],
 // applied in order, each to the result of the one before. These are brand
-// names — data, the same in every language. _buildDestHotelAdObj and
-// buildDestInfoSlide each carried the same 52 rules as inline ifs.
+// names — data, the same in every language, in one copy.
 var HOTEL_BRAND_RULES = [
   ['Holiday Inn', /express/i, 'Holiday Inn Express'],
   ['Hilton', /garden/i, 'Hilton Garden Inn'],
@@ -68960,83 +68877,6 @@ function _normHotelBrand(brand, name) {
   if (/^hard.rock\b/i.test(b) || /^seminole hard rock/i.test(b)) b = 'Hard Rock'; // i18n-ok: data
   return b;
 }
-
-function _buildDestHotelAdObj(info, cityName) {
-  var hotels = info.hotels || [];
-  if (!hotels.length) return null;
-  // Cycle through hotels using the same idx as the legacy renderer
-  window._destHotelIdx = ((window._destHotelIdx || 0) + 1) % hotels.length;
-  var h = hotels[window._destHotelIdx];
-  if (!h) return null;
-  // Brand normalization: _normHotelBrand (one copy, shared with buildDestInfoSlide)
-  var brandKey = _normHotelBrand(h.brand, h.name);
-  // Logo slug + path - use KNOWN_LOGO_EXT to pick the right format
-  var logoSlug = brandKey.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  if (!logoSlug || !LOGO_TREATMENT[logoSlug]) return null; // skip if no logo treatment
-  var logoExt = (KNOWN_LOGO_EXT && KNOWN_LOGO_EXT[logoSlug]) || 'png';
-  var logoPath_resolved = logoPath(logoSlug + '.' + logoExt);
-  // Strip brand prefix from property name to avoid duplication
-  var displayName = h.name || '';
-  if (brandKey) {
-    var brandRegex = new RegExp('^(The\\s+)?' + brandKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+', 'i');
-    var stripped = displayName.replace(brandRegex, '').trim();
-    if (stripped && stripped.length >= 3) displayName = stripped;
-  }
-  // Subtitle: city + distance + stars
-  var starStr = '';
-  for (var si = 0; si < (h.stars || 0); si++) starStr += '\u2605';
-  var subtitle = cityName || '';
-  if (h.distance) subtitle += (subtitle ? '  \u00b7  ' : '') + h.distance;
-  if (starStr) subtitle += '  \u00b7  ' + starStr;
-  // Photo for the middle slot. Priority:
-  //   1. h.photo / h.image from the dest info AI (if provided)
-  //   2. Already-cached AI-generated photo (from a previous fetch)
-  //   3. Brand-tinted gradient fallback while the AI fetch is in flight
-  var photoUrl = h.photo || h.image || '';
-  if (!photoUrl) {
-    // Check if we already have an AI-generated photo cached
-    var _hotelKey = (h.name + '|' + (cityName || '')).toLowerCase();
-    if (_aiHotelBgCache[_hotelKey] && _aiHotelBgCache[_hotelKey] !== false) {
-      photoUrl = _aiHotelBgCache[_hotelKey];
-    } else if (_aiHotelBgCache[_hotelKey] !== false) {
-      // Kick off the AI fetch in the background — next render will pick it up
-      fetchAIHotelBg(h.name, cityName).then(function(url) {
-        if (!url) return;
-        // Repaint ONLY when a hotel ad is what's on screen right now — and
-        // repaint the CURRENT slot, never a hardcoded one. This callback
-        // used to call renderGateAd(_gateAdCurrentIdx || 0) with an index
-        // nothing ever assigned, so every resolved photo yanked the
-        // carousel back to slide 0 in the middle of whatever ad had just
-        // started
-        // If another slide is showing, the cached
-        // photo is simply picked up the next time this hotel renders.
-        var idx = window._gateAdCurrentIdx;
-        if (typeof idx !== 'number') return;
-        try {
-          var _curSlide = _getGateAdSlideAt(idx);
-          if (!_curSlide || _curSlide.type !== 'ad' || !_curSlide.data || !_curSlide.data.isAccorHotel) return;
-          renderGateAd(idx);
-        } catch (e) {}
-      });
-    }
-  }
-  var bg;
-  if (photoUrl) {
-    bg = 'linear-gradient(0deg,rgba(0,0,0,0.5) 0%,rgba(0,0,0,0.1) 60%,rgba(0,0,0,0) 100%), url(' + photoUrl + ')';
-  } else {
-    bg = 'linear-gradient(135deg,#1e2846 0%,#141e37 100%)';
-  }
-  return {
-    isAccorHotel: true,        // share the rendering path
-    brand: null,               // no Accor brand code
-    _customLogo: logoPath_resolved,     // explicit override so left panel uses this
-    bg: bg,
-    headline: displayName,
-    sub: subtitle,
-    logo: logoPath_resolved
-  };
-}
-
 
 // of whatever ad is in the middle. For hotels, also shows the property
 // name underneath the logo. Sized to dominate the 280px panel.
@@ -71312,7 +71152,7 @@ function buildDestInfoSlide(info, type, cityName) {
     if (!h) return '';
     var starStr = '';
     for (var si = 0; si < (h.stars || 0); si++) starStr += '\u2605';
-    // Brand normalization: _normHotelBrand (one copy, shared with _buildDestHotelAdObj)
+    // Brand normalization: _normHotelBrand
     var brandKey = _normHotelBrand(h.brand, h.name);
     // Hotel logo — local file in /logos/ folder, slug from brand name
     var logoSlug = brandKey.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

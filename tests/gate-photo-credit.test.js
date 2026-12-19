@@ -3,8 +3,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // v24037 — A CITY PHOTO ON THE EMPTY-GATE SCREEN CARRIES THE CREDIT IT OWES.
 //
-// The gate's city backdrop comes from, in order: our own AI picture, a fixed
-// Unsplash photo (no credit asked), or Openverse, which hands back CC0 and
+// The gate's city backdrop comes from, in order: a fixed Unsplash photo (no
+// credit asked), or Openverse, which hands back CC0 and
 // CC BY photos. CC BY asks for the photographer and the licence, so a CC BY
 // photo now shows "Photo: name · CC BY 4.0" in the board's pair of
 // languages, in small white lettering in the photo's own corner. A CC BY
@@ -116,7 +116,7 @@ test('every step that paints a backdrop says what credit it owes, and a cached p
   const clear = fn.indexOf('_gateBgCredit(bgDiv, null);');
   assert.ok(clear > 0 && clear < fn.indexOf('getCachedBgUrl(locIata)'), 'the old line goes before any new photo is tried');
   assert.match(fn, /if \(ok\) \{ bgDiv\._hasPhoto = true; _gateBgCredit\(bgDiv, BG_PHOTO_CREDIT\[locIata\]\); return; \}/);
-  assert.match(fn, /setBgCache\(locIata, aiUrl, null\)/);
+  assert.doesNotMatch(fn, /aiUrl/, 'no AI-made picture is painted any more (v24258)');
   assert.match(fn, /setBgCache\(locIata, unsplashUrl, null\)/);
   assert.match(fn, /setBgCache\(locIata, ov\.url, ov\.credit\);[\s\S]{0,80}_gateBgCredit\(bgDiv, ov\.credit\);/);
   assert.match(CORE, /const _BG_LS_KEY = 'fids_bg_cache_v2';/, 'photos cached before credits existed are not reused');
