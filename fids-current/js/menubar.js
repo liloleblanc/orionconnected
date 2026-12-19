@@ -34,6 +34,25 @@
   var WIDE_PX = 700;
   // v24226 — the settings page, linked first in the bar for staff
   var SETTINGS_PAGE = 'https://settings.orionconnected.com/';
+  // v24266 — a link to the settings page opens it on the airport of this board,
+  // not on the last airport used there. Its ?ap= is written when the link is
+  // pressed (by mouse, finger or key), so a board that changed airport since
+  // the menu loaded opens the right one, and every link has it: those of the
+  // bar here and those of the console in menu.html.
+  function settingsAddress(href) {
+    var ap = '';
+    try { ap = String((document.getElementById('apSel') || {}).value || sessionStorage.getItem('fids_airport') || localStorage.getItem('fids_airport') || ''); } catch (e) {}
+    ap = ap.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+    var at = String(href || '').indexOf('#');
+    return SETTINGS_PAGE + (ap.length >= 3 ? '?ap=' + encodeURIComponent(ap) : '') + (at < 0 ? '' : String(href).slice(at));
+  }
+  function settingsForThisBoard(e) {
+    try {
+      var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (a && String(a.href).indexOf(SETTINGS_PAGE) === 0) a.href = settingsAddress(a.href);
+    } catch (err) {}
+  }
+  ['pointerdown', 'focusin', 'click'].forEach(function (t) { document.addEventListener(t, settingsForThisBoard, true); });
 
   function signedIn() {
     try { return typeof window.fidsSignedIn === 'function' && window.fidsSignedIn() === true; } catch (e) { return false; }

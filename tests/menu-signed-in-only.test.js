@@ -1547,3 +1547,37 @@ test('staff find the Settings page first in the bar and in the head of the conso
   bar.click();
   assert.deepEqual(openTitles(p), [], 'the open dropdown closes');
 });
+
+// v24266 — the settings page opens on the airport of the board the link is on
+test('every link of the menu to the settings page names the airport of this board when it is pressed', () => {
+  const PAGE = 'https://settings.orionconnected.com/';
+  const p = boardPage({ local: { fids_token: ADMIN } });
+  const d = p.dom.document;
+  const at = /\n  function settingsAddress\(href\) \{[\s\S]*?\n  \['pointerdown', 'focusin', 'click'\]\.forEach\(function \(t\) \{ document\.addEventListener\(t, settingsForThisBoard, true\); \}\);\n/.exec(MENUBAR);
+  assert.ok(at, 'written on the press, before the browser follows the link, whatever pressed it');
+  const on = {}, sel = { value: 'YHZ' };
+  const doc = { getElementById: (id) => (id === 'apSel' ? sel : null), addEventListener: (t, f, capture) => { assert.equal(capture, true); on[t] = f; } };
+  const none = { getItem: () => null };
+  new Function('document', 'SETTINGS_PAGE', 'sessionStorage', 'localStorage', at[0])(doc, PAGE, none, none);
+  assert.deepEqual(Object.keys(on), ['pointerdown', 'focusin', 'click']);
+  const press = (href, t) => { const a = { href }; on[t || 'click']({ target: { closest: (s) => (s === 'a[href]' ? a : null) } }); return a.href; };
+  // the links that are there: the bar and the console
+  const links = [...MENU_HTML.matchAll(/href="(https:\/\/settings\.orionconnected\.com\/[^"]*)"/g)].map((m) => m[1])
+    .concat([d.getElementById('mbarSettingsPage').href, PAGE + '#media', PAGE + '#people']);
+  assert.ok(links.length > 15);
+  for (const href of links) {
+    const hash = href.slice(PAGE.length);
+    assert.match(hash, /^(#[a-z]+)?$/, href);
+    for (const t of Object.keys(on)) assert.equal(press(href, t), PAGE + '?ap=YHZ' + hash);
+  }
+  // pressed again after the board changed airport
+  const first = press(PAGE + '#look');
+  sel.value = 'YQM';
+  assert.equal(press(first), PAGE + '?ap=YQM#look');
+  // no airport known: the plain address; any other link is left alone
+  sel.value = '';
+  assert.equal(press(PAGE + '#look'), PAGE + '#look');
+  sel.value = 'YQM';
+  for (const href of ['https://fids.orionconnected.com/studio/?ap=YUL', 'https://settings.orionconnected.com.example/', '/fids']) assert.equal(press(href), href);
+  assert.doesNotThrow(() => on.click({ target: d }));
+});
