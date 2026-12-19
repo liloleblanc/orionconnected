@@ -1120,7 +1120,7 @@ function barControls(p) {
       'Refresh live data': named('.mbar-link', 'Refresh live data'), 'Sign out': named('.mbar-link', 'Sign out'),
       // v24250 — the display-type pills and the second gate list of Board are
       // gone (Display in the bar has them, for everyone): a staff line says so
-      'the airport search of Board': id('menuApInput'), 'the line in Board': inside(id('smTab_display'), 'div', /^Screen type, gate or belt, and Air traffic:/),
+      'the airport search of Board': id('menuApInput'), 'the line in Board': inside(id('smTab_display'), 'div', /^Screen type, gate or carousel, and Air traffic:/),
       'Languages': id('smLangPills'),
       'View Mode': id('menuMode_dep'), 'Orientation': id('menuRot_0'), 'Copy Screen URL': id('menuCopyUrlBtn'),
       'the Customize theme line': inside(id('smTab_customize'), 'div', /^The theme, your own colours and the colour sets:/), 'the Customize row size line': inside(id('smTab_customize'), 'div', /^The departures and arrivals boards: the/),

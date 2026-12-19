@@ -205,7 +205,7 @@ test('Users is a link to People on the settings page, in the rail and in the bar
 test('Board: the display-type pills and the second gate list are gone; Display in the bar has each job, for everyone', () => {
   assert.doesNotMatch(HTML, /id="smDisplay_(main|gate|baggage|traffic)"|id="menuSubScreen"|id="smSubScreenWrap"/);
   assert.doesNotMatch(MENU_CODE, /function menuChangeSubScreen\(|smDisplay_|menuSubScreen/);
-  assert.match(HTML, /<div data-operator[^>]*>Screen type, gate or belt, and Air traffic: <b>Display<\/b>, in the bar\.<\/div>/);
+  assert.match(HTML, /<div data-operator[^>]*>Screen type, gate or carousel, and Air traffic: <b>Display<\/b>, in the bar\.<\/div>/);
   // the visitor Display: the screen type, the gate or belt, Air traffic
   assert.match(BAR, /move\('screenTypeSel', gDisplay\.panel, 'Screen type', true, 'barScreenType'\);/);
   assert.match(BAR, /move\('subScreenSel', gDisplay\.panel, '', true\);/);
@@ -409,7 +409,7 @@ test('no board reads the airport logo one browser kept; only the airport record 
 test('the where-it-went lines and the overrides note take the console colours, so they read in the light console of a phone', () => {
   const CSS = read('fids-current', 'css', 'menu.css');
   const lines = [
-    ['Board', /<div data-operator class="sm-moved" style="([^"]*)">Screen type, gate or belt, and Air traffic:/],
+    ['Board', /<div data-operator class="sm-moved" style="([^"]*)">Screen type, gate or carousel, and Air traffic:/],
     ['Theme', /<div class="sm-moved" style="([^"]*)">The theme, your own colours and the colour sets: the <a ([^>]*)>settings page<\/a>/],
     ['Font', /<div class="sm-moved" style="([^"]*)">The font of every screen of the airport: the <a ([^>]*)>settings page<\/a>/],
     ['Row size', /<div class="sm-moved" style="([^"]*)">The departures and arrivals boards: the <a ([^>]*)>settings page<\/a>/],

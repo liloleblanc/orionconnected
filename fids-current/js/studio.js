@@ -2230,7 +2230,7 @@
       const screens = (cloud.screens || []).filter(function (screen) { return screen.airport === iata; });
       const playing = screens.filter(function (screen) { return screen.design; }).length;
       const rows = screens.map(function (screen) {
-        const where = screen.board === 'gids' ? (screen.gate ? 'Gate ' + screen.gate : 'A gate the TV picks') : screen.board === 'bids' && screen.belt ? 'Belt ' + screen.belt : (BOARD_WORDS[screen.board] || screen.board);
+        const where = screen.board === 'gids' ? (screen.gate ? 'Gate ' + screen.gate : 'A gate the TV picks') : screen.board === 'bids' && screen.belt ? 'Carousel ' + screen.belt : (BOARD_WORDS[screen.board] || screen.board);
         const options = designOptions(screen.board, screen.design);
         const chosen = cloud.docs[screen.design];
         const select = '<select data-screen-design="' + escapeHTML(screen.code) + '" aria-label="Design of ' + escapeHTML(screen.name) + '"' + (cloud.canChange ? '' : ' disabled') + '>' +

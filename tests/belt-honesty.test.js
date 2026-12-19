@@ -216,6 +216,7 @@ test('the "to be announced" key survives the sub-screen sanitizer, and markup st
   const safe = new Function(lift('_fidsSafeSub') + '\nreturn _fidsSafeSub;')();
   assert.equal(safe(BIDS_UNASSIGNED), BIDS_UNASSIGNED, 'stripped, the screen\'s key became "" and it listed nobody');
   assert.equal(safe('A-1'), 'A-1');
+  assert.equal(safe('C-C4, C5'), 'C-C4, C5', 'bags on two belts: the whole name, or the hall opens on its first belt');
   assert.equal(safe('<img src=x onerror=alert(1)>'), 'img srcx onerroralert1');
   assert.equal(safe('"4"&'), '4');
 });

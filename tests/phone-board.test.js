@@ -90,7 +90,7 @@ function cards(lang) {
     _mDayPlus: () => ''
   };
   const k = Object.keys(env);
-  return new Function(...k, fn('_mClock') + fn('_mobilePlaceToGo') + fn('_mobileFlightNo') + fn('renderMobileCompactCard') + '; return renderMobileCompactCard;')(...k.map((x) => env[x]));
+  return new Function(...k, fn('_mClock') + fn('_fidsRowBelt') + fn('_mobilePlaceToGo') + fn('_mobileFlightNo') + fn('renderMobileCompactCard') + '; return renderMobileCompactCard;')(...k.map((x) => env[x]));
 }
 // The card as its boxes: a name for each element by its class, with its text
 // and the boxes it stands in
@@ -190,25 +190,55 @@ test('a status on two lines breaks between its phrases, never inside one', () =>
   assert.equal(whole(''), '');
 });
 
-test('a tap on an arrival names its carousel and opens it, never the gate the plane parks at', () => {
-  const STORE = require('../fids-current/js/board-strings.js');
-  const tap = (o, dir) => {
-    const f = flight(o); let html = '';
-    const card = { querySelector: () => null, getAttribute: (k) => (k === 'data-flight' ? f.flight : dir), classList: { add() {} }, insertAdjacentHTML: (w, h) => { html = h; } };
-    const env = {
-      window: { _mobilePageFlights: [f] }, document: { getElementById: () => ({ value: 'YQM' }) }, TL: (k) => (LS[k] ? LS[k].en : k), SL: (x) => x, lang: 'en', BoardStrings: STORE,
-      cityCode: (c) => c, formatAircraft: (x) => x, _acResolvedGet: () => null, AIRLINE_NAME: {}, TOMORROW_WX: {}, displayTemp: (t) => t, tc: (x) => x,
-      _fidsBoardLink: (ap, page, q) => page + '?' + JSON.stringify(q)
-    };
-    const k = Object.keys(env);
-    new Function(...k, fn('_mobilePlaceToGo') + fn('toggleCardExpand') + '; return toggleCardExpand;')(...k.map((x) => env[x]))(card);
-    const row = /<span class="cep-label">(Gate|Carousel)<\/span><span class="cep-value">([^<]*)</.exec(html), a = /<a class="cep-action" href="([^"]*"[^"]*"[^"]*"[^"]*"[^"]*)" onclick[^>]*>\s*<span[^>]*><\/span>\s*([^<]*)<\/a>/.exec(html);
-    return [row ? row[1] + ' ' + row[2] : '', a ? a[1] : '', a ? a[2] : ''];
+// v24268 — the tap as a person makes it: the card as it is drawn, its own onclick, the road of
+// menu.js to the screen. The flight was rebuilt from the card, which carried no belt, so a card
+// that read Carousel 2 answered "has no carousel yet"
+const MENU = rd('fids-current/js/menu.js');
+function menuFn(name) {
+  const at = MENU.indexOf('\nfunction ' + name + '('); assert.ok(at >= 0, name + ' in menu.js');
+  return MENU.slice(at + 1, MENU.indexOf('\n}\n', at) + 2);
+}
+function tapped(html, withMenu) {
+  const tag = /<(?:div class="mobile-compact|tr)[^>]*>/.exec(html)[0];
+  const at = {}; for (const m of tag.matchAll(/ ([a-z-]+)="([^"]*)"/g)) at[m[1]] = m[2].replace(/&quot;/g, '"');
+  const el = { getAttribute: (k) => (k in at ? at[k] : null) }, out = { went: '', said: '' };
+  const window = { location: { set href(v) { out.went = v; } } };
+  const env = {
+    window, el, event: { stopPropagation() {} }, document: { getElementById: (id) => (id === 'apSel' ? { value: 'YQM' } : null) },
+    data: { dep: [{ gate: '4' }], arr: [] }, alert: (t) => { out.said = t; }, _flightToast: (t) => { out.said = t; },
+    fidsBarNotYet: (dir, flight) => dir + ' ' + flight + ' not yet'
   };
-  assert.deepEqual(tap({ gate: '4', _belt: '2' }, 'arr'), ['Carousel 2', 'bids?{"belt":"2"}', 'Open carousel 2 screen']);
-  assert.deepEqual(tap({ gate: '4', _belt: 'T3-12' }, 'arr'), ['Carousel 12', 'bids?{"belt":"T3-12"}', 'Open carousel 12 screen'], 'the screen is asked by the whole name of the belt');
-  assert.deepEqual(tap({ gate: '4', _belt: '' }, 'arr'), ['Gate 4', '', ''], 'no carousel known: the gate under its own word, and no button');
-  assert.deepEqual(tap({ gate: '4', _belt: '2' }, 'dep'), ['Gate 4', 'gids?{"gate":"4"}', 'Open gate 4 screen']);
+  const k = Object.keys(env);
+  new Function(...k, fn('_fidsBoardLink') + fn('fidsRowClick') + fn('fidsMobileCardClick')
+    + (withMenu ? menuFn('_navigateToFlight') + menuFn('_menuBoardUrl') : '')
+    + '; (function () { ' + at.onclick + ' }).call(el);')(...k.map((x) => env[x]));
+  return out.went || out.said;
+}
+
+test('a tap on an arrival opens the carousel its card shows, never the gate the plane parks at', () => {
+  const draw = cards();
+  const tap = (o, dep, menu) => tapped(draw(flight(o), dep, 'YQM', 'America/Moncton', 0), menu);
+  for (const menu of [true, false]) {
+    assert.equal(tap({ gate: '4', _belt: '2' }, false, menu), 'bids.html?ap=YQM&belt=2');
+    assert.equal(tap({ gate: '4', _belt: 'T3-12' }, false, menu), 'bids.html?ap=YQM&belt=T3-12', 'the screen is asked by the whole name of the belt');
+    assert.equal(tap({ gate: '4', _belt: 'C-C4, C5' }, false, menu), 'bids.html?ap=YQM&belt=C-C4%2C%20C5', 'bags on two belts');
+    for (const none of ['', null, '—']) assert.equal(tap({ gate: '4', _belt: none }, false, menu), 'arr AC8998 not yet', 'no carousel known: it says so, and the gate is not one');
+    assert.equal(tap({ gate: '4', _belt: '2' }, true, menu), 'gids.html?ap=YQM&gate=4');
+    assert.equal(tap({ gate: '', _belt: '2' }, true, menu), 'dep AC8998 not yet');
+  }
+});
+
+test('a row of the wide board carries the same belt', () => {
+  const m = /var _rowAttrs = ([\s\S]*?);\n/.exec(CORE);
+  const row = (f, isDep) => new Function('f', 'isDep', '_rowDir', '_rowGate', fn('_fidsRowBelt') + '; return ' + m[1] + ';')(f, isDep, isDep ? 'dep' : 'arr', String(f.gate || ''));
+  const tap = (f, isDep, menu) => tapped('<tr' + row(f, isDep) + '>', menu);
+  for (const menu of [true, false]) {
+    assert.equal(tap({ flight: 'AC8998', origin: 'Toronto', gate: '4', _belt: '2' }, false, menu), 'bids.html?ap=YQM&belt=2');
+    assert.equal(tap({ flight: 'AC8998', origin: 'Toronto', gate: '4', _belt: null }, false, menu), 'arr AC8998 not yet');
+    assert.equal(tap({ flight: 'AC8998', dest: 'Toronto', gate: '4', _belt: '2' }, true, menu), 'gids.html?ap=YQM&gate=4');
+  }
+  // what a feed writes in a belt stays inside its attribute
+  assert.match(row({ flight: 'X1', gate: '', _belt: '2" onclick="x' }, false), / data-belt="2&quot; onclick=&quot;x"/);
 });
 
 test('one word for the carousel on the phone and the boards, in the nine languages', () => {

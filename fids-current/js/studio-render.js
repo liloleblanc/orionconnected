@@ -540,7 +540,7 @@
   function passengerPreviewContent(module, context) {
     const arrival = firstRow(context, 'arrivals');
     return '<div class="preview-panel mod-fill mod-pad ops-panel" data-fit><small>PASSENGER DISPLAY</small><h3>' + escapeHTML(arrival[0]) + ' · ' + escapeHTML(arrival[1]) + '</h3>' +
-      '<div class="mod-belt"><small>BELT</small><div>' + escapeHTML(arrival[2]) + '</div></div><p class="status-good">Bags arriving now</p></div>';
+      '<div class="mod-belt"><small>CAROUSEL</small><div>' + escapeHTML(arrival[2]) + '</div></div><p class="status-good">Bags arriving now</p></div>';
   }
 
   function safeColor(value, fallback) {
