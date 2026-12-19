@@ -162,3 +162,13 @@ test('destination-info no longer puts the caller city text into an AI prompt (th
     assert.ok(!fs.readFileSync(path.join(ROOT, 'fids-current', 'js', f), 'utf8').includes("'/ai/destination-info"), f);
   }
 });
+
+test('the AI picture routes are gone too: 404, and no model is run', async () => {
+  for (const p of ['/ai/citybg?iata=YQM&tod=day', '/ai/hotelbg?name=Some%20Hotel&city=Moncton']) {
+    const runs = [];
+    const env = makeEnv({ JWT_SECRET: LONG_SECRET, AI: { run: async (model) => { runs.push(model); return { image: 'AAAA' }; } } });
+    const r = await call(env, p);
+    assert.equal(r.status, 404, p);
+    assert.equal(runs.length, 0, p + ' runs no model');
+  }
+});

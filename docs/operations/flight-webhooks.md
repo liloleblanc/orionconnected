@@ -115,7 +115,9 @@ status. No events = ADB isn't pushing (check #1 for `isActive` and #2 for credit
    CORS header** instead of returning its graceful fallback. Fixed → the endpoint
    now returns **200** with `{"hotels":[],"attractions":[],...,"status":"unavailable"}`
    when the AI is down, and the gate's repeating red console errors are gone.
-   - **Open follow-up:** `status:"unavailable"` means the Workers **AI** call
+   - **Closed (v24258):** every `/ai/` route is gone: destination text in v24200,
+     city and hotel pictures in v24258. What follows is history.
+     `status:"unavailable"` means the Workers **AI** call
      itself still fails — the destination hotels/attractions panel stays blank
      (no error now, just empty). Likely the daily **Neuron** quota, burned by the
      heavy `/ai/citybg` + `/ai/hotelbg` image generation (flux-1-schnell / SDXL).
