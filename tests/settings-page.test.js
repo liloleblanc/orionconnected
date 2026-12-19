@@ -80,7 +80,7 @@ class Element extends Node {
 }
 function* walk(n) { yield n; for (const c of n.childNodes) yield* walk(c); }
 
-function browser({ fetch, storage = {}, hash = '' }) {
+function browser({ fetch, storage = {}, hash = '', search = '' }) {
   const doc = new Node(null, '#document');
   doc.ownerDocument = doc; doc.listeners = {}; doc.hidden = false; doc.title = '';
   doc.addEventListener = (t, f) => { (doc.listeners[t] = doc.listeners[t] || []).push(f); };
@@ -91,17 +91,21 @@ function browser({ fetch, storage = {}, hash = '' }) {
   const body = doc.createElement('body'); doc.body = body; doc.activeElement = body; doc.appendChild(body);
   for (const id of ['signin', 'app', 'layers', 'announcer']) { const d = doc.createElement('div'); d.setAttribute('id', id); body.appendChild(d); }
   const store = new Map(Object.entries(storage));
-  const steps = [{ state: null, hash }]; let at = 0;
+  const steps = [{ state: null, hash, search }]; let at = 0;
   const listeners = {};
   const fire = (t, e) => (listeners[t] || []).forEach((f) => f(e || {}));
   const win = {
     document: doc, setTimeout, clearTimeout, atob, scrollTo() {}, crypto: globalThis.crypto,
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); } },
-    get location() { return { hash: steps[at].hash }; },
+    get location() { return { hash: steps[at].hash, search: steps[at].search, pathname: '/' }; },
     history: {
       get state() { return steps[at].state; },
-      pushState(s) { steps.splice(at + 1); steps.push({ state: s, hash: steps[at].hash }); at++; },
-      replaceState(s, t, url) { steps[at] = { state: s, hash: url || steps[at].hash }; },
+      pushState(s) { steps.splice(at + 1); steps.push({ state: s, hash: steps[at].hash, search: steps[at].search }); at++; },
+      // as a browser reads the address: '#look' changes the hash alone, '/#look' takes the ?… away too
+      replaceState(s, t, url) {
+        const u = url == null ? null : new URL(url, 'https://settings.orionconnected.com/' + steps[at].search + steps[at].hash);
+        steps[at] = { state: s, hash: u ? u.hash : steps[at].hash, search: u ? u.search : steps[at].search };
+      },
       back() { setTimeout(() => { if (at > 0) { at--; fire('popstate'); } else win.left = true; }, 0); }
     },
     addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); },
@@ -194,10 +198,10 @@ async function server(password, more) {
   };
 }
 
-async function open({ who = 'admin', section = 'look', signIn = true, more = null, tuning = {} } = {}) {
+async function open({ who = 'admin', section = 'look', signIn = true, more = null, tuning = {}, search = '', storage = {} } = {}) {
   const password = crypto.randomBytes(9).toString('hex');
   const api = await server(password, more);
-  const b = browser({ fetch: api.fetch, hash: '#' + section });
+  const b = browser({ fetch: api.fetch, hash: '#' + section, search, storage });
   const page = make(b.win);
   page.tuning.writeGapMs = 0; page.tuning.againMs = 0;
   Object.assign(page.tuning, tuning);
@@ -1674,6 +1678,24 @@ test('another airport is found by name, accents or not, or by code, and is remem
   assert.equal(ui.panels(), 1, 'a pick that is not saved is not dropped without asking');
   ui.click('answer-no');
   assert.equal(ui.$('airport').value, 'Québec City (YQB)');
+});
+
+// v24266 — the links on a board name the airport of that board
+test('a link from a board opens the page on the airport of that board, and a reload keeps the one picked since', async () => {
+  const ui = await open({ search: '?ap=YHZ', storage: { settings_airport: 'YUL' } });
+  assert.ok(ui.$('airport').value.endsWith('(YHZ)'), 'the airport of the board, not the last one used here');
+  assert.equal(ui.store.get('settings_airport'), 'YHZ', 'remembered as if picked');
+  assert.deepEqual([ui.win.location.search, ui.win.location.hash], ['', '#look'], 'gone from the address, the section kept');
+  // nothing asked for, or an airport the page does not have: the last one used here
+  for (const search of ['', '?ap=', '?ap=ZZZ', '?ap=%3Cb%3E', '?lap=YHZ', '?ap=YHZYHZ']) {
+    const other = await open({ search, storage: { settings_airport: 'YUL' } });
+    assert.ok(other.$('airport').value.endsWith('(YUL)'), search + ': the last one used here');
+    assert.equal(other.store.get('settings_airport'), 'YUL');
+  }
+  // small letters, and other words in the address
+  const low = await open({ search: '?x=1&ap=yqb', section: 'airport' });
+  assert.ok(low.$('airport').value.endsWith('(YQB)'));
+  assert.equal(low.win.location.hash, '#airport');
 });
 
 // ═══ WHAT WAS BROKEN ON THE PAGE (v24247) ═════════════════════════════════

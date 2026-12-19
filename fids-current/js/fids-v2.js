@@ -170,7 +170,7 @@
   };
 
   // ── v24035 — THE WEATHER ICONS' LOOK ──────────────────────────────────
-  // Customize → Weather icons (html[data-fids-wx-icons], set per airport by
+  // Settings page, Weather icons (html[data-fids-wx-icons], set per airport by
   // applyAirportConfigToBoard): 'classic', 'colour', 'solid', or 'daynight'
   // (Colour by day, Solid at night, by the board airport's own sunrise and
   // sunset: html.fids-day / html.fids-night from js/fids-sun.js).

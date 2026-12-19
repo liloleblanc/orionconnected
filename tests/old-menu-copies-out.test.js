@@ -8,6 +8,8 @@
 // browser in Customize) and copies of controls the board already has (the
 // display-type pills and the second gate list of Board, Font and the
 // Background squares of Display, Quick theme and Custom colours of Options).
+// The look of Customize itself moved in v24260:
+// tests/old-customize-look-moves.test.js.
 // A copy is taken out only where the same job is done today, for the same
 // people, on the settings page that is live or elsewhere on the board.
 //
@@ -183,7 +185,7 @@ for (const [name, src] of [['this tree', SETTINGS_HERE], ['the live copy (' + LI
 
 test('the old menu gave those copies to Admins only, from the token', () => {
   const sync = lift(MENU, '_menuSyncAdminTabs');
-  assert.match(sync, /\['smTabAirport', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'\]/);
+  assert.match(sync, /\['smTabAirport', 'smMediaMoved', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'\]/);
   assert.match(lift(MENU, '_menuIsAdmin'), /fidsSignedInRole\(\) === 'admin'/);
   // the airport logo of one browser sat under Logos, a look-adv part of Customize
   assert.match(ROLES, /'look-adv':\s+RANK\.operator/);
@@ -214,34 +216,29 @@ test('Board: the display-type pills and the second gate list are gone; Display i
   assert.match(CORE, /onchange="changeScreenType\(this\.value\)"|getElementById\('screenTypeSel'\)/);
 });
 
-test('Display: Font and the Background squares are gone; Customize has both, for Managers and Admins', () => {
+test('Display: Font and the Background squares are gone; Customize has the second for Managers and Admins, the settings page the first', () => {
   assert.doesNotMatch(BAR_CODE, /move\('ctrlBgGroup'|'Font'|cuFontSelect/);
-  assert.match(BAR, /note\(gDisplay\.panel, 'Font and background: Customize \(Managers and Admins\)\.'\);/);
+  // v24260 — the font left Customize too (tests/old-customize-look-moves.test.js)
+  assert.match(BAR, /note\(gDisplay\.panel, 'Font: the ', ' \(Look\)\. Background: Customize \(Managers and Admins\)\.'\);/);
   for (const f of ['fids.html', 'gids.html', 'bids.html', 'traffic.html']) assert.doesNotMatch(read('fids-current', f), /id="ctrlBgGroup"/, f);
   assert.doesNotMatch(noComments(CORE), /ctrlBgGroup|ctrl-bg-btn/);
   assert.doesNotMatch(noComments(read('fids-current', 'css', 'fids.css')), /\.ctrl-bg-(group|btn)/);
-  // Customize keeps them: Font is look-adv, Background is display-opts, both
-  // Manager and up; the Background squares of the bar did nothing for anyone
-  // else (setGateBgMode returns unless fidsCanEdit)
+  // Customize keeps Background in display-opts, Manager and up; the squares of
+  // the bar did nothing for anyone else (setGateBgMode returns unless fidsCanEdit)
   const section = (id) => {
     const at = HTML.indexOf('id="' + id + '"');
     assert.ok(at > 0, id);
     const label = HTML.lastIndexOf('<div class="sm-label" data-sec="', at);
     return /data-sec="([a-z-]+)"/.exec(HTML.slice(label, label + 60))[1];
   };
-  assert.equal(section('cuFontSelect'), 'look-adv');
   for (const id of ['smBg_photo', 'smBg_airline', 'smBg_custom', 'smBgManage']) assert.equal(section(id), 'display-opts', id);
   assert.match(ROLES, /'display-opts':\s+RANK\.operator/);
   assert.match(lift(CORE, 'setGateBgMode'), /if \(!fidsCanEdit\(\)\) return;/);
 });
 
-test('Options: Quick theme and Custom colours are gone; Customize, Theme has it for the same people; a narrow screen keeps its way to the console', () => {
+test('Options: Quick theme and Custom colours are gone, and a line says where the theme is; a narrow screen keeps its way to the console', () => {
   assert.doesNotMatch(BAR_CODE, /Quick theme|Custom colours|cuThemeSelect|mbar-theme/);
-  assert.match(BAR, /note\(gOptions\.panel, 'Theme: Customize\.'\);/);
-  // the theme of Customize is look-basic: everyone signed in, as Options was
-  const at = HTML.indexOf('id="cuThemeSelect"');
-  assert.match(HTML.slice(HTML.lastIndexOf('<div class="sm-label"', at), at), /data-sec="look-basic">Theme</);
-  assert.match(ROLES, /'look-basic':\s+RANK\.viewer/);
+  assert.match(BAR, /note\(gOptions\.panel, 'Theme: the ', ' \(Look\)\.'\);/);
   // at 700 px and under no staff section is in the bar: the Customize link of
   // Options opens the console there, and steps aside where Customize is built
   assert.match(BAR, /var custLink = link\(gOptions\.panel, 'Customize', function \(\) \{/);
@@ -413,7 +410,9 @@ test('the where-it-went lines and the overrides note take the console colours, s
   const CSS = read('fids-current', 'css', 'menu.css');
   const lines = [
     ['Board', /<div data-operator class="sm-moved" style="([^"]*)">Screen type, gate or belt, and Air traffic:/],
-    ['Font', /<div class="sm-moved" style="([^"]*)">One font for many airports at once: the <a ([^>]*)>settings page<\/a>/],
+    ['Theme', /<div class="sm-moved" style="([^"]*)">The theme, your own colours and the colour sets: the <a ([^>]*)>settings page<\/a>/],
+    ['Font', /<div class="sm-moved" style="([^"]*)">The font of every screen of the airport: the <a ([^>]*)>settings page<\/a>/],
+    ['Row size', /<div class="sm-moved" style="([^"]*)">The departures and arrivals boards: the <a ([^>]*)>settings page<\/a>/],
     ['Logos', /<div class="sm-moved" style="([^"]*)">The airport logo: the <a ([^>]*)>settings page<\/a>/],
     ['Airport tab', /<div id="acMoved" class="sm-field sm-moved" style="([^"]*)">/],
     ['Overrides note', /<div class="sm-moved" style="([^"]*)">\s*Override an airline's logo only at this airport/]

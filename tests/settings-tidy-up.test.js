@@ -78,35 +78,35 @@ function boardFiles() {
 
 // ── q4: the two risky things ───────────────────────────────────────────────
 
-test('the three Display Options tick boxes are gone from Customize, and the two lists beside them stay', () => {
+test('the three Display Options tick boxes are gone from Customize, and the section says where each choice is', () => {
   const html = noComments(MENU_HTML);
   for (const id of ['cuHidePrefix', 'cuHideWeather', 'cuAirlineEmblem']) {
     assert.doesNotMatch(html, new RegExp('id="' + id + '"'), id + ' is not in the menu');
     assert.doesNotMatch(noComments(MENU), new RegExp(id), id + ' is not read or painted');
   }
   assert.doesNotMatch(html, /Hide airline code in flight #|Hide weather column|Airline column: emblem only/);
-  // the section keeps its other two choices, and says where the three are now
+  // v24260 — the two lists beside them (Weather icons, Bottom of the board)
+  // went to the settings page too: tests/old-customize-look-moves.test.js
   const at = html.indexOf('data-sec="display-opts">Display Options</div>');
   assert.ok(at > 0, 'the Display Options section stays');
   const sec = html.slice(at, html.indexOf('data-sec=', at + 30));
-  assert.match(sec, /id="cuWxIcons"/, 'Weather icons stays');
-  assert.match(sec, /id="cuFloor"/, 'the bottom of the board stays');
-  assert.match(sec, /Flight numbers, the airline column and the weather column are set on the <a href="https:\/\/settings\.orionconnected\.com\/" target="_blank" rel="noopener noreferrer"/);
+  assert.match(sec, /Flight numbers, the airline column, the weather column, the weather icons and the bottom of the board: the <a href="https:\/\/settings\.orionconnected\.com\/#look" target="_blank" rel="noopener noreferrer"/);
 });
 
-test('a save from Customize sends none of the three, nor a display mode, and leaves what this browser keeps of them', () => {
-  // the fields the old menu sends to the airport
-  const push = /\['theme', 'customColors', 'font', 'logoPosition', 'logoSize', 'wxIcons'\]\s*\.forEach\(/.exec(MENU);
-  assert.ok(push, 'the list of fields the menu sends');
-  assert.doesNotMatch(lift(MENU, '_cuReadForm'), /hideAirlinePrefix|hideWeather|airlineStyle|displayMode/, 'the form reads none of them');
-  assert.doesNotMatch(lift(MENU, '_cuPaintForm'), /hideAirlinePrefix|hideWeather|airlineStyle|displayMode/, 'nor paints them');
-  assert.match(MENU, /var _CU_VISITOR_LOOK = \['theme', 'customColors', 'font', 'logoPosition', 'wxIcons'\];/, 'nor offers to publish them');
-  // a save merges the form over the copy this browser keeps, so a stored value stays as it was
-  assert.match(lift(MENU, 'cuApplyAndSave'), /Object\.assign\(\{\}, saved, form\)|Object\.assign\(\{\}, _saved, form\)|Object\.assign\(\{\}, prev, form\)/);
+test('Customize sends none of the three, nor a display mode, and a copy one browser kept of them shows nowhere', () => {
+  // v24260 — what the old menu sends to the airport record: the logo position,
+  // and a colour set of this browser when its button is pressed
+  const bodies = [...noComments(MENU).matchAll(/body: JSON\.stringify\((\{[^}]*\})\)/g)].map((m) => m[1].replace(/\s+/g, ' '));
+  assert.ok(bodies.includes('{ logoPosition: held.pos }') && bodies.includes('{ presets: list.concat(set) }'), bodies.join(' | '));
+  for (const b of bodies) assert.doesNotMatch(b, /hideAirlinePrefix|hideWeather|airlineStyle|displayMode/);
+  // the copy of one browser hands none of them to a board, and stays stored
+  const kept = { savedAt: 5, hideAirlinePrefix: true, hideWeather: true, airlineStyle: 'emblem', displayMode: 'dark' };
+  const ctx = { document: { body: { dataset: {} } }, fidsSignedIn: () => true, localStorage: { getItem: () => JSON.stringify(kept) } };
+  vm.createContext(ctx);
+  vm.runInContext(lift(CORE, 'fidsDeviceLook') + ';this.look = fidsDeviceLook;', ctx);
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.look('YQM'))), { savedAt: 5 });
   // the board still reads them: they are set on the settings page and kept per airport
-  assert.match(CORE, /hasOwnProperty\.call\(_userCfg, 'hideAirlinePrefix'\)/, 'the board still reads hideAirlinePrefix');
-  assert.match(CORE, /var _hideWx = _toggleVal\('hideWeather'\);/, 'and hideWeather');
-  assert.match(CORE, /hasOwnProperty\.call\(_userCfgForStyle, 'airlineStyle'\)/, 'and airlineStyle');
+  assert.match(CORE, /var _hideWx = _pref\('hideWeather'\);/);
 });
 
 // v24250 — Save airport config went too: the Airport tab of the old menu
@@ -211,43 +211,29 @@ test('Logo Position: Center is gone; an airport that saved it is shown Left, as 
   // tests/q12-leftovers-and-fonts.test.js
   for (const id of ['cuPosLeft', 'cuPosRight']) assert.match(MENU_HTML, new RegExp('id="' + id + '"'), id + ' stays');
   assert.doesNotMatch(noComments(BAGS_CSS), /data-fids-logo-position="center"/);
-  // the pills, run: a saved center lights Left and is kept as it is until another is picked
+  // the pills, run: a saved center lights Left, and painting writes nothing
   const pills = {};
   for (const n of ['Left', 'Right']) pills['cuPos' + n] = { on: false, classList: { toggle(c, v) { pills['cuPos' + n].on = !!v; } } };
-  const ctx = { document: { getElementById: (id) => pills[id] || null }, _cuCurrentPos: '' };
+  const ctx = { document: { getElementById: (id) => pills[id] || null } };   // no store: a write would throw
   vm.createContext(ctx);
   vm.runInContext(lift(MENU, 'cuSetPositionUI'), ctx);
   ctx.cuSetPositionUI('center');
   assert.deepEqual([pills.cuPosLeft.on, pills.cuPosRight.on], [true, false], 'Left is lit');
-  assert.equal(ctx._cuCurrentPos, 'center', 'and the stored value is not changed by painting');
   ctx.cuSetPositionUI('right');
   assert.deepEqual([pills.cuPosLeft.on, pills.cuPosRight.on], [false, true]);
   ctx.cuSetPositionUI('');
   assert.deepEqual([pills.cuPosLeft.on, pills.cuPosRight.on], [true, false], 'nothing saved: Left, as the board draws it');
-  assert.equal(ctx._cuCurrentPos, '', 'and nothing is saved by painting');
 });
 
-test('the Accent swatch is gone; a saved palette keeps its accent when the other colours are saved', () => {
+test('the Accent swatch is gone; a palette keeps its accent when the other colours are saved on the settings page', () => {
   assert.doesNotMatch(noComments(MENU_HTML), /id="cuColAccent"|id="cuColAccentHex"|<label>Accent<\/label>/);
-  // v24236 — the Header BG swatch (cuColHdr) is gone the same way:
-  // tests/q12-leftovers-and-fonts.test.js
-  for (const id of ['cuColHdrText', 'cuColBg', 'cuColRowOdd', 'cuColRowEven', 'cuColText']) assert.match(MENU_HTML, new RegExp('id="' + id + '"'), id + ' stays');
   assert.doesNotMatch(noComments(MENU), /cuColAccent/);
-  // the editor, run: load a palette, read it back
-  const inputs = {};
-  for (const id of ['cuColHdrText', 'cuColBg', 'cuColRowOdd', 'cuColRowEven', 'cuColText']) { inputs[id] = { value: '' }; inputs[id + 'Hex'] = { value: '' }; }
-  inputs.cuPresetName = { value: '' };
-  const ctx = { document: { getElementById: (id) => inputs[id] || null }, _cuContrastAudit() {} };
-  vm.createContext(ctx);
-  vm.runInContext(/var _cuEditorAccent = '';/.exec(MENU)[0] + /var _cuEditorHdr = '';/.exec(MENU)[0] + lift(MENU, '_cuLoadPresetIntoEditor') + lift(MENU, '_cuReadColorsFromEditor')
-    + ';this.load = _cuLoadPresetIntoEditor; this.readBack = _cuReadColorsFromEditor;', ctx);
-  assert.equal(ctx.readBack().accent, '#eab308', 'nothing loaded: the old starting value of the swatch');
-  ctx.load({ colors: { accent: '#0d0d0d', hdr: '#123456', bg: '#000000' } });
-  const c = ctx.readBack();
-  assert.equal(c.accent, '#0d0d0d', 'the stored accent rides along unchanged');
-  assert.equal(c.hdr, '#123456');
-  ctx.load({ colors: { hdr: '#222222' } });
-  assert.equal(ctx.readBack().accent, '#eab308', 'a palette with no accent gets the old starting value');
+  // v24260 — the colours are edited on the settings page only (the old editor
+  // is gone): five are offered, and every stored one goes back with them
+  assert.match(PAGE, /var COLOUR_KEYS = \['accent', 'hdr', 'hdrText', 'bg', 'rowOdd', 'rowEven', 'text'\];/);
+  assert.match(PAGE, /COLOUR_KEYS\.forEach\(function \(k\) \{ next\[k\] = k === part\.key \? v : colours\[k\]; \}\);/, 'the accent and the header colour ride along unchanged');
+  const parts = PAGE.slice(PAGE.indexOf('var COLOUR_PARTS = ['), PAGE.indexOf('];', PAGE.indexOf('var COLOUR_PARTS = [')));
+  assert.deepEqual([...parts.matchAll(/key: '(\w+)'/g)].map((m) => m[1]), ['rowOdd', 'rowEven', 'text', 'hdrText', 'bg']);
   // the board code that reads an accent is left as it was (nothing visible paints it)
   assert.match(CORE, /--fids-banner-accent/);
 });

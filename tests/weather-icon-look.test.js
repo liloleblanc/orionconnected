@@ -1,10 +1,10 @@
 'use strict';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// v24035 — THE WEATHER ICONS' LOOK, A CHOICE IN THE CUSTOMIZE MENU.
+// v24035 — THE WEATHER ICONS' LOOK, A CHOICE FOR THE WHOLE AIRPORT.
 //
-// Three Vecteezy packs, combined. Customize → Weather icons, per airport like
-// the font: Day & night (Colour by day, Solid at night, by the board
+// Three Vecteezy packs, combined. Settings page → Look, Weather icons, per
+// airport like the font (in the old Customize menu too until v24260): Day & night (Colour by day, Solid at night, by the board
 // airport's own sunrise and sunset; the default since v24042), Classic (the
 // original icons, value 'classic'), Colour or Solid. The departures and arrivals rows never take a circle: they show
 // their own two sets, white on a dark row and colour on a light one (v24054; v24086 the flat set in the style of
@@ -26,6 +26,7 @@ const V2 = rd('fids-current/js/fids-v2.js');
 const CORE = rd('fids-current/js/fids-core.js');
 const MENU = rd('fids-current/js/menu.js');
 const MENU_HTML = rd('fids-current/menu.html');
+const PAGE = rd('settings-site/public/settings.js');
 const PROXY = rd('workers/fids-proxy.js');
 const CSS = rd('fids-current/css/display-overrides.css');
 
@@ -82,10 +83,10 @@ test('Classic, chosen, keeps the original icons on the rows, the gate and the ca
 });
 
 // the resolver in applyAirportConfigToBoard, run as written: what the airport
-// chose (or ?wxicons=) → html[data-fids-wx-icons]. The two layers are this
-// device's Customize prefs and the airport's cloud config, read through the
-// function's own _pref.
-function resolve(saved, query = '', admin) {
+// chose (or ?wxicons=) → html[data-fids-wx-icons], read through the function's
+// own _pref. `device`: a copy one browser kept from the old Customize menu
+// (v24260: read by no board).
+function resolve(saved, query = '', device) {
   const at = CORE.indexOf("    var _wxiUrl = new URLSearchParams(location.search).get('wxicons');");
   const end = CORE.indexOf('} catch (eWxi) {}', at);
   assert.ok(at > 0 && end > at, 'the resolver is in fids-core.js');
@@ -94,7 +95,7 @@ function resolve(saved, query = '', admin) {
   const prefAt = CORE.indexOf('  function _pref(field) {');
   assert.ok(prefAt > 0 && prefAt < at, '_pref is in the same function, above the resolver');
   const pref = new Function('_userCfg', '_adminCfg', CORE.slice(prefAt, CORE.indexOf('\n  }\n', prefAt) + 4) + '\nreturn _pref;')(
-    saved === undefined ? {} : { wxIcons: saved }, admin === undefined ? null : { wxIcons: admin });
+    device === undefined ? null : { wxIcons: device }, saved === undefined ? {} : { wxIcons: saved });
   const attrs = {};
   const doc = { documentElement: { setAttribute: (k, v) => { attrs[k] = v; }, removeAttribute: (k) => { delete attrs[k]; } } };
   new Function('location', 'document', '_pref', '_WX_ICON_STYLES', 'URLSearchParams', CORE.slice(at, end))(
@@ -116,14 +117,13 @@ test('the board resolves nothing chosen to Day & night, and keeps every look tha
   assert.equal(resolve('classic', '?wxicons='), 'daynight');
 });
 
-test("a device's '' (nothing chosen) does not hide the airport's look; a device's own look still wins", () => {
-  assert.equal(resolve('', '', 'classic'), 'classic', "every Customize save writes '': it must not cover the airport's Classic");
-  assert.equal(resolve('', '', 'solid'), 'solid');
-  assert.equal(resolve(undefined, '', 'colour'), 'colour', 'nothing on the device: the airport decides');
-  assert.equal(resolve('', '', ''), 'daynight', 'nothing chosen anywhere');
-  assert.equal(resolve(undefined, '', ''), 'daynight', "the cloud's earlier '' is nothing chosen too");
-  assert.equal(resolve('solid', '', 'classic'), 'solid', 'a device that chose a look keeps it');
-  assert.equal(resolve('', '?wxicons=colour', 'classic'), 'colour', 'the review override stays on top');
+test('a look kept in one browser never covers the airport look, whatever it is', () => {
+  for (const kept of ['', 'classic', 'solid', 'colour', 'daynight']) {
+    assert.equal(resolve('classic', '', kept), 'classic', 'kept here: ' + kept);
+    assert.equal(resolve('solid', '', kept), 'solid');
+    assert.equal(resolve(undefined, '', kept), 'daynight', 'nothing chosen for the airport: the usual one');
+  }
+  assert.equal(resolve('classic', '?wxicons=colour', 'solid'), 'colour', 'the review override stays on top');
 });
 
 test('the rows take their own sets with no circle, in every look but Classic', () => {
@@ -229,96 +229,22 @@ test('the weather card follows the look, and its circles keep their own colours'
   assert.match(CORE, /img\.closest\('\.wxcard-wrap'\) && !\/\\\/\(disc-\(day\|night\)\|night-flat\)\\\/\/\.test\(img\.getAttribute\('src'\) \|\| ''\)\) rawTxt = _wxWhiteStill/, 'not drawn white and still');
 });
 
-test('the choice lives in Customize, saves per airport like the font, and the board applies it', () => {
-  const sel = MENU_HTML.slice(MENU_HTML.indexOf('<select class="sm-select" id="cuWxIcons"'), MENU_HTML.indexOf('</select>', MENU_HTML.indexOf('id="cuWxIcons"')));
-  assert.deepEqual([...sel.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]), ['', 'classic', 'colour', 'solid']);
-  assert.match(sel, /<option value="">Day &amp; night \(default\): Colour by day, Solid at night<\/option>/, 'the first entry is the default, and says so');
-  assert.match(sel, /<option value="classic">Classic \(the original icons\)<\/option>/);
-  assert.match(sel, /onchange="cuApplyAndSave\(\)"/);
-  assert.match(MENU, /if \(wi && wi\.dataset\.painted === '1'\) p\.wxIcons = wi\.value;/, 'read from the form');
-  // v24226 — the three Display Options ticks and the display mode left the list with their controls
-  assert.match(MENU, /\['theme', 'customColors', 'font', 'logoPosition', 'logoSize', 'wxIcons'\]/, 'sent to the cloud');
+test('the choice lives on the settings page, saves per airport like the font, and the board applies it', () => {
+  // v24260 — the old menu had the same list (Customize, Weather icons): gone
+  const at = PAGE.indexOf('  var WEATHER_ICONS = [');
+  const list = PAGE.slice(at, PAGE.indexOf('\n  ];', at));
+  assert.deepEqual([...list.matchAll(/\{ value: '([^']*)', label: '([^']*)'/g)].map((m) => [m[1], m[2]]),
+    [['', 'Day and night'], ['classic', 'Classic'], ['colour', 'Colour'], ['solid', 'Solid']]);
+  assert.match(list, /value: '', label: 'Day and night', same: \['daynight'\]/, 'the first is the default, by either of its two stored words');
+  assert.match(PAGE, /key: 'icons', title: 'Weather icons', boards: 'gate screens, departures and arrivals', field: 'wxIcons', options: WEATHER_ICONS/);
+  assert.doesNotMatch(MENU_HTML + MENU, /cuWxIcons|wxDropped/, 'nothing of it is left in the old menu');
   assert.match(PROXY, /"wxIcons",/, 'the worker keeps it');
   assert.match(PROXY, /if \(cfg\.wxIcons !== undefined && !\["", "classic", "daynight", "colour", "solid"\]\.includes\(cfg\.wxIcons\)\) delete cfg\.wxIcons;/, 'and only a look the boards know, Classic among them');
-  assert.match(CORE, /'airlineStyle', 'displayMode', 'wxIcons'\];/, 'a newer cloud copy wins over a device copy');
   assert.match(CORE, /var _WX_ICON_STYLES = \['daynight', 'classic', 'colour', 'solid'\];/, 'the first is the default');
   assert.match(CORE, /if \(_WX_ICON_STYLES\.indexOf\(_wxi\) < 0\) _wxi = _WX_ICON_STYLES\[0\];\s*document\.documentElement\.setAttribute\('data-fids-wx-icons', _wxi\);/);
   assert.match(V2, /let v = root\.getAttribute\('data-fids-wx-icons'\) \|\| 'daynight';/, 'a page with no look stamped yet draws the default too');
   assert.match(CORE, /window\.fidsWxIcon\(tw\.current\.code, 48, \{ row: true, at: _wxAt \}\)/, 'the board rows say they are rows (v24054: and where their weather is)');
   assert.match(V2, /wxIconHtml\(f\._wxCode, 36, \{ row: true \}\)/);
-});
-
-// v24042 — the Customize select paints what the board shows: this device's
-// look, else the airport's. Run as written against a select that behaves as
-// a browser's does (a value it has no option for selects nothing).
-function paintWx(prefs, airportCfg) {
-  const at = MENU.indexOf('  if (wi) {\n    var _wiv = prefs.wxIcons;');
-  assert.ok(at > 0, 'the paint is in menu.js');
-  const end = MENU.indexOf("wi.dataset.painted = '1';\n  }\n", at) + "wi.dataset.painted = '1';\n  }\n".length;
-  const sel = MENU_HTML.slice(MENU_HTML.indexOf('<select class="sm-select" id="cuWxIcons"'), MENU_HTML.indexOf('</select>', MENU_HTML.indexOf('id="cuWxIcons"')));
-  const values = [...sel.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]);
-  let v = 'solid', idx = values.indexOf('solid');
-  const wi = { dataset: {}, get value() { return v; }, set value(x) { idx = values.indexOf(String(x)); v = idx < 0 ? '' : String(x); }, get selectedIndex() { return idx; } };
-  new Function('prefs', 'wi', 'getAirportConfig', '_acCurrentCode', MENU.slice(at, end))(
-    prefs, wi, (code) => (code === 'YQM' ? airportCfg : null), () => 'YQM');
-  return { value: wi.value, painted: wi.dataset.painted };
-}
-
-test("Customize paints the look the board runs: the device's, else the airport's", () => {
-  assert.deepEqual(paintWx({ wxIcons: 'colour' }, { wxIcons: 'classic' }), { value: 'colour', painted: '1' }, "the device's own look");
-  assert.equal(paintWx({}, { wxIcons: 'classic' }).value, 'classic', "a newer cloud save cleared the device's copy: the airport's Classic, not the default");
-  assert.equal(paintWx({ wxIcons: '' }, { wxIcons: 'solid' }).value, 'solid', "a device's '' is nothing chosen");
-  assert.equal(paintWx({}, null).value, '', 'no airport config yet: the default entry');
-  assert.equal(paintWx({}, { wxIcons: '' }).value, '', "the cloud's earlier '' is the default entry");
-  assert.equal(paintWx({ wxIcons: 'daynight' }, null).value, '', "a saved 'daynight' is the default entry");
-  assert.equal(paintWx({}, { wxIcons: 'daynight' }).value, '', "and so is the airport's");
-  assert.equal(paintWx({ wxIcons: 'not-a-look' }, null).value, '');
-});
-
-// v24042 — the cloud save says what the cloud KEPT. _cuSyncNote and
-// _cuCloudPush run as written against two workers: the one live before this
-// change (it deletes 'classic', the look stored before it with it, and still
-// answers with a stamp) and the one in workers/fids-proxy.js.
-async function push(prefs, allowed, selValue) {
-  const at = MENU.indexOf('function _cuSyncNote(kind) {');
-  const fnAt = MENU.indexOf('function _cuCloudPush(code, prefs) {');
-  const end = MENU.indexOf('\n}\n', fnAt) + 3;
-  assert.ok(at > 0 && fnAt > at, 'the sync note and the cloud push are in menu.js');
-  const note = { style: {}, textContent: '' };
-  const sel = { value: selValue === undefined ? '' : selValue };
-  const store = { fids_customize_YQM: JSON.stringify(Object.assign({}, prefs, { savedAt: 100 })) };
-  const ls = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v2) => { store[k] = String(v2); } };
-  const doc = { getElementById: (id) => (id === 'cuCloudSyncNote' ? note : id === 'cuWxIcons' ? sel : null) };
-  const fetch = (url, opts) => {
-    const cfg = Object.assign({ wxIcons: 'solid' }, JSON.parse(opts.body));     // the look the airport held before
-    if (cfg.wxIcons !== undefined && !allowed.includes(cfg.wxIcons)) delete cfg.wxIcons;
-    cfg.updatedAt = 200;
-    return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, config: cfg }) });
-  };
-  new Function('document', 'localStorage', '_acGetToken', '_acFetch', '_AC_WORKER_URL', 'setTimeout', 'clearTimeout', 'console',
-    MENU.slice(at, MENU.indexOf('\n}\n', at) + 3) + MENU.slice(MENU.indexOf('var _cuCloudTimer = null;'), end) + '\n_cuCloudPush("YQM", ' + JSON.stringify(prefs) + ');')(
-    doc, ls, () => 'token', fetch, '', (fn) => { fn(); return 1; }, () => {}, { log() {}, warn() {} });
-  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
-  return { note: note.textContent, savedAt: JSON.parse(store.fids_customize_YQM).savedAt, sel: sel.value };
-}
-const OLD_WORKER = ['', 'daynight', 'colour', 'solid'];
-const NEW_WORKER = JSON.parse(/!(\[[^\]]+\])\.includes\(cfg\.wxIcons\)/.exec(PROXY)[1]);
-
-test('a cloud save that drops the weather icons says so, and the screen follows the cloud', async () => {
-  let r = await push({ wxIcons: 'classic', font: 'Bricolage' }, OLD_WORKER, 'classic');
-  assert.match(r.note, /^⚠ Saved to the airport cloud, except the weather icons/, 'not "Saved"');
-  assert.equal(r.savedAt, 100, "this device's stamp is not aligned, so the newer cloud copy wins on the next read");
-  assert.equal(r.sel, '', 'the select goes back to the default entry');
-  assert.deepEqual(NEW_WORKER, ['', 'classic', 'daynight', 'colour', 'solid']);
-  r = await push({ wxIcons: 'classic', font: 'Bricolage' }, NEW_WORKER, 'classic');
-  assert.match(r.note, /^✓ Saved to the airport cloud/, 'a worker that knows Classic keeps it');
-  assert.equal(r.savedAt, 200, 'stamps aligned');
-  assert.equal(r.sel, 'classic');
-  r = await push({ wxIcons: '', font: 'Bricolage' }, OLD_WORKER, '');
-  assert.match(r.note, /^✓ Saved/, "nothing chosen ('') is kept by either worker");
-  r = await push({ font: 'Bricolage' }, OLD_WORKER);
-  assert.match(r.note, /^✓ Saved/, 'a save without the field is not checked for it');
-  assert.match(MENU, /wxDropped: \['#f87171', /);
 });
 
 test('the gate circle is the icon\'s own round background (the rows pick their set by ground since v24054)', () => {

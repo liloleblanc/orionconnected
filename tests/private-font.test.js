@@ -76,7 +76,7 @@ test('the Worker serves the webfont on our site only: .com, .ca and .app', async
 test('every stack falls back to Bricolage, and phones use the board font', () => {
   const stack = "'Possibility', 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif";
   assert.equal(rd('fids-current/js/fids-core.js').split(stack).length - 1, 2);
-  assert.equal(rd('fids-current/js/menu.js').split(stack).length - 1, 1);
+  assert.equal(rd('fids-current/js/menu.js').split(stack).length - 1, 0, 'the old menu draws no font (v24260)');
   assert.match(rd('fids-current/css/font.css'), /--font-possibility:\s+'Possibility', 'Bricolage Grotesque'/);
   assert.doesNotMatch(rd('fids-current/css/mobile-display.css'), /--font-possibility/);
 });

@@ -22,7 +22,11 @@ const SRC = fs.readFileSync(path.join(__dirname, '..', 'fids-current', 'js', 'fi
 test('every table render fits its status cells', () => {
   const at = SRC.indexOf('tbody.innerHTML = _newHtml;');
   assert.ok(at > 0);
-  const after = SRC.slice(at, at + 1600);
+  // the rest of the render after the swap, to the code that follows the table:
+  // a count of characters here failed whenever a line or a comment was added
+  const end = SRC.indexOf('window.flightsDep =', at);
+  assert.ok(end > at && end - at < 6000, 'the end of the table part of render()');
+  const after = SRC.slice(at, end);
   assert.match(after, /boardAutofit\(true\)[\s\S]*_fidsNoStatusClip\(document\.getElementById\('fidsTable'\)\)/,
     'the swap is followed by the status fit');
   assert.match(after, /setTimeout\(function \(\) \{ boardAutofit\(false\); try \{ _fidsNoStatusClip\(document\.getElementById\('fidsTable'\)\); \} catch \(e2\) \{\} \}, 350\)/,
