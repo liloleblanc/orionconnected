@@ -595,7 +595,7 @@
   .trk-steps .tm small{font-size:.52em;font-weight:800;margin-inline-start:2px;}
   .trk-steps .big{display:block;font-size:21px;font-weight:800;letter-spacing:-.01em;color:var(--brd-ink);line-height:1.1;white-space:normal;max-width:9.5em;}
   .trk-steps .slot{grid-column:auto;grid-row:auto;align-self:center;min-width:62px;max-width:none;min-height:52px;padding:4px 7px;}
-  .trk-steps .slot .v{font-size:23px;}
+  .trk-steps .slot .v{font-size:23px;contain:none;}   /* (the box grows with a long gate) */
   .trk-steps li.now .slot{background:var(--trk-now);color:#ffffff;}
   .trk-steps li.now .slot .k{color:#ffffff;opacity:.82;}
   .trk-steps li.done .lbl .w bdi,.trk-steps .lbl .sub bdi,.trk-steps .big bdi{unicode-bidi:isolate;}
@@ -716,7 +716,8 @@
   .plr.mv .sub{grid-column:2;}
   .plr .slot{grid-column:3;grid-row:2 / 4;align-self:stretch;min-width:66px;max-width:88px;min-height:44px;padding:4px;}
   .plr .slot .k{font-size:13px;color:var(--slot-ink);}
-  .plr .slot .v{font-size:30px;}
+  /* a long gate (E71B, C241A) steps down and stays inside its box */
+  .plr .slot .v{font-size:30px;contain:none;} .plr .slot .v.l4{font-size:26px;} .plr .slot .v.l5{font-size:22px;} .plr .slot .v.l6{font-size:17px;}
   .pl-rows .day{top:calc(env(safe-area-inset-top) + 64px);margin:8px 0 0;padding:4px 0;}
   .pl-rows .day span{font-size:15px;padding:7px 14px;}
   /* the narrowest phones (320): room for the word beside a belt of three, and
@@ -727,6 +728,8 @@
     .plr.mv{grid-template-columns:72px minmax(0,1fr) auto;column-gap:8px;padding-inline:10px;}
     .plr.mv .hh{font-size:21px;}
   }
+  /* phones under 390: the status goes under the box of the new gate, never against it */
+  @media (max-width:389px){ .plr.mv .slot{grid-row:1 / 3;} .plr.mv .sub{grid-column:2 / 4;} }
   /* a flight that was on this page and now has another gate */
   .pl-h.chg{color:var(--moved);}
   /* nothing to show: the boards' word for it, and the list */
@@ -5373,12 +5376,14 @@ function plParts(f){
 }
 // A short row, without the box of the gate the page is about (a moved flight
 // has the box, with its new gate)
+// the size of a gate in a row's box, by its length
+function plLong(v){const n=String(v||'').trim().length;return n>3?' l'+Math.min(n,6):'';}
 function plRow(f,i,moved){
   return '<div class="plr'+(moved?' mv':'')+'" data-k="'+esc(flightKey(f))+plGo('plOpen('+i+')')+plTime(f)
     +'<div class="l1"><span class="al">'+tileHtml(f.airline)+wmHtml(f.airline,airlineName(f))+'</span></div>'
     +'<div class="city">'+placeHtml(cardPlace(f))+'</div>'
     +'<div class="sub"><span class="sx">'+plParts(f)+'</span>'+plPill(f)+'</div>'
-    +(moved?'<div class="slot"><div class="k">'+esc(T('gate'))+'</div><div class="v">'+esc(f.gate)+'</div></div>':'')+'</div>';
+    +(moved?'<div class="slot"><div class="k">'+esc(T('gate'))+'</div><div class="v'+plLong(f.gate)+'">'+esc(f.gate)+'</div></div>':'')+'</div>';
 }
 function plHead(cls,ic,txt){return '<h2 class="pl-h'+cls+'">'+ic+'<span>'+esc(txt)+'</span></h2>';}
 function plNone(ic,html){return '<div class="pl-none" role="status">'+ic+'<div class="h">'+html+'</div></div>';}

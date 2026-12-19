@@ -695,6 +695,8 @@ test('every word of the tracker is in the store, in all nine languages', () => {
   // the gate and belt boxes are the app's own words (T: gate, belt)
   assert.match(fnOf('trkStepsHtml'), /trkSlot\(T\('gate'\),s\.gate\)/);
   assert.match(fnOf('trkStepsHtml'), /trkSlot\(T\('belt'\),s\.belt\)/);
+  // the box grows with a long gate (C241A): its number never stands out of it
+  assert.match(APP, /\.trk-steps \.slot \.v\{[^}]*contain:none;\}/);
   // the same words as the boards and the maps
   const coreAtGate = new Function('return ' + /atGateLbl:\s*(\{[^}]*\})/.exec(CORE)[1])();
   for (const L of BS.LANGS) {
