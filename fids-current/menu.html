@@ -166,35 +166,24 @@
            signed in) is gone: signed out, the menu shows nothing at all, and
            a signed-in role decides the sections (js/editor-roles.js). -->
 
-      <!-- ─── 1. THEME ─── -->
-      <div class="sm-label" data-sec="look-basic">Theme</div>
-      <select class="sm-select" id="cuThemeSelect" style="margin-bottom:14px;" onchange="cuThemeChanged()">
-        <option value="">Use airport default (Teal)</option>
-        <optgroup label="Teal">
-          <option value="tus-teal">Teal</option>
-          <option value="tus-teal-deep">Teal Deep</option>
-        </optgroup>
-        <optgroup label="Light">
-          <option value="mist">Mist (light)</option>
-        </optgroup>
-        <optgroup label="Custom">
-          <option value="custom">Custom (edit colors below)</option>
-        </optgroup>
-        <optgroup label="Saved presets" id="cuPresetGroup"></optgroup>
-      </select>
+      <!-- ─── 1. THEME AND COLOURS ─── v24255: the theme, the Custom Colors
+           editor and its presets are gone: the settings page has the same
+           looks, the same five colours and the sets of the airport (Look,
+           Colours), for Admins and for Managers of the airport. -->
+      <div class="sm-label" data-sec="look-basic">Theme and colours</div>
+      <div class="sm-moved" style="font-size:11px;line-height:1.5;margin-bottom:14px;">The theme, your own colours and the colour sets: the <a href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer">settings page</a> (Look, Colours), for every screen of the airport.</div>
 
-      <!-- v23221 — cloud sync status: says
-           whether this look reached the airport's cloud settings or stayed
-           device-local because no one is signed in. Driven by _cuCloudPush. -->
-      <div id="cuCloudSyncNote" data-sec="look-basic" style="display:none;margin:-8px 0 14px;font-size:12px;line-height:1.5;"></div>
+      <!-- v24255 — the colour sets only this browser holds (saved here before
+           they went to the airport), each with one button that adds it to the
+           airport. Drawn by _cuPaintKeptSets (menu.js); nothing to offer,
+           nothing shown. -->
+      <div id="cuKeptSets" data-sec="look-adv" style="display:none;margin:-6px 0 14px;font-size:12px;line-height:1.5;"></div>
 
       <!-- v24200 — what visitors do not get of what this signed-in screen
-           shows: a look kept in this browser, settings not signed for. An
-           admin publishes the look kept here in one step. Driven by
-           _cuPaintVisitorNote / cuPublishLook (menu.js). -->
+           shows: settings of this browser not signed for. Driven by
+           _cuPaintVisitorNote (menu.js). -->
       <div id="cuVisitorNote" data-sec="look-basic" style="display:none;margin:-6px 0 14px;font-size:12px;line-height:1.5;color:#fbbf24;">
         <div id="cuVisitorNoteText"></div>
-        <button type="button" class="sm-btn sm-btn-sm" id="cuPublishLookBtn" onclick="cuPublishLook()" style="display:none;margin-top:6px;">Publish this look to the airport</button>
       </div>
 
       <!-- ─── 1a. DAY & NIGHT ─── v24234: the night look is the airport's, chosen
@@ -207,121 +196,51 @@
         <div style="font-size:11px;line-height:1.5;color:#9ca3af;">Set for every board of this airport on the <a id="cuDnSettingsLink" href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer" style="color:#f0b429;">settings page</a> (Look, Night look), in airport time.</div>
       </div>
 
-      <!-- ─── 1b. FONT ─── -->
+      <!-- ─── 1b. FONT ─── v24255: the font list is gone. The settings page has
+           the same fonts (Look, Font), for this airport, and for an Admin the
+           same font at many airports at once. -->
       <div class="sm-label" data-sec="look-adv">Font</div>
-      <select class="sm-select" id="cuFontSelect" style="margin-bottom:14px;" onchange="cuFontChanged()">
-        <option value="">Default (Bricolage Grotesque)</option>
-        <option value="possibility">Possibility — brand (bold)</option>
-        <option value="ac-nord-display">AC Nord Display — Air Canada brand</option>
-        <option value="ac-nord-text">AC Nord Text — Air Canada body</option>
-        <optgroup label="AC Nord — Display weights">
-          <option value="ac-nord-display-regular">AC Nord Display — Regular</option>
-          <option value="ac-nord-display-medium">AC Nord Display — Medium</option>
-          <option value="ac-nord-display-bold">AC Nord Display — Bold</option>
-          <option value="ac-nord-display-heavy">AC Nord Display — Heavy</option>
-        </optgroup>
-        <optgroup label="AC Nord — Text weights">
-          <option value="ac-nord-text-light">AC Nord Text — Light</option>
-          <option value="ac-nord-text-regular">AC Nord Text — Regular</option>
-          <option value="ac-nord-text-italic">AC Nord Text — Italic</option>
-          <option value="ac-nord-text-medium">AC Nord Text — Medium</option>
-          <option value="ac-nord-text-bold">AC Nord Text — Bold</option>
-          <option value="ac-nord-text-heavy">AC Nord Text — Heavy</option>
-        </optgroup>
-        <optgroup label="Bricolage Grotesque">
-          <option value="bricolage">Bricolage Grotesque</option>
-          <option value="bricolage-semicond">Bricolage — Semi Condensed</option>
-          <option value="bricolage-cond">Bricolage — Condensed</option>
-        </optgroup>
-        <optgroup label="Cabinet Grotesk">
-          <option value="cabinet">Cabinet Grotesk</option>
-          <option value="cabinet-light">Cabinet Grotesk — Light</option>
-          <option value="cabinet-medium">Cabinet Grotesk — Medium</option>
-          <option value="cabinet-bold">Cabinet Grotesk — Bold</option>
-          <option value="cabinet-extrabold">Cabinet Grotesk — Extrabold</option>
-          <option value="cabinet-black">Cabinet Grotesk — Black</option>
-        </optgroup>
-      </select>
-      <!-- v24236 — only the approved fonts: the uploaded fonts (their group,
-           + Upload custom font, the upload form and Delete) are gone. An
-           uploaded font lived in one browser and could be any font at all. -->
-      <!-- v24250 — Font for many airports left the Airport tab, and this link
-           to it with it: the settings page has it (Look, Font, The same font
-           at other airports), for Admins, as the Airport tab was. -->
-      <div class="sm-moved" style="margin:-6px 0 14px;font-size:11px;line-height:1.5;">One font for many airports at once: the <a href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer">settings page</a> (Look, Font), for Admins.</div>
+      <div class="sm-moved" style="font-size:11px;line-height:1.5;margin-bottom:14px;">The font of every screen of the airport: the <a href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer">settings page</a> (Look, Font). One font for many airports at once is there too, for Admins.</div>
 
       <!-- v24226 — Display Mode (Auto / Light / Dark) taken out: it never
            changed a screen (the board turns the same attribute to the
            direction of its rows at every draw). A saved value stays stored
            and is read by nothing. -->
 
-      <!-- ─── 2. CUSTOM COLORS (only when Theme = Custom or editing a preset) ─── -->
-      <div id="cuColorsWrap" data-sec="look-adv" style="display:none;border-top:1px solid #374151;padding-top:14px;margin-bottom:14px;">
-        <div class="sm-label" style="display:flex;align-items:center;gap:8px;">
-          Custom Colors
-          <input class="sm-input" id="cuPresetName" placeholder="Preset name (optional)" style="flex:1;font-size:12px;height:28px;">
-        </div>
-        <!-- v24226 — the Accent swatch taken out: no part of the departures,
-             gate or baggage boards shows the accent (checked against a second
-             accent, screen by screen), apart from the faint banner chevrons on
-             a gate or baggage screen 641 to 700 px wide. A saved accent is kept
-             as it is and saved again unchanged (menu.js _cuEditorAccent), so
-             those chevrons draw as before. -->
-        <!-- v24236 — the Header BG swatch taken out too: the header band takes
-             the colours of the airport logo, so it never showed (checked with
-             bright green). A saved header colour is kept and saved again
-             unchanged (menu.js _cuEditorHdr). -->
-        <div class="sm-color-row">
-          <label>Header Text</label>
-          <input type="color" class="sm-color-input" id="cuColHdrText" value="#ffffff" oninput="cuColorChanged('cuColHdrText','cuColHdrTextHex')">
-          <input class="sm-color-hex" id="cuColHdrTextHex" value="#ffffff" oninput="cuColorChanged('cuColHdrTextHex','cuColHdrText')">
-        </div>
-        <div class="sm-color-row">
-          <label>Board BG</label>
-          <input type="color" class="sm-color-input" id="cuColBg" value="#0c0c0e" oninput="cuColorChanged('cuColBg','cuColBgHex')">
-          <input class="sm-color-hex" id="cuColBgHex" value="#0c0c0e" oninput="cuColorChanged('cuColBgHex','cuColBg')">
-        </div>
-        <div class="sm-color-row">
-          <label>Row Odd</label>
-          <input type="color" class="sm-color-input" id="cuColRowOdd" value="#ffffff" oninput="cuColorChanged('cuColRowOdd','cuColRowOddHex')">
-          <input class="sm-color-hex" id="cuColRowOddHex" value="#ffffff" oninput="cuColorChanged('cuColRowOddHex','cuColRowOdd')">
-        </div>
-        <div class="sm-color-row">
-          <label>Row Even</label>
-          <input type="color" class="sm-color-input" id="cuColRowEven" value="#f4f4f5" oninput="cuColorChanged('cuColRowEven','cuColRowEvenHex')">
-          <input class="sm-color-hex" id="cuColRowEvenHex" value="#f4f4f5" oninput="cuColorChanged('cuColRowEvenHex','cuColRowEven')">
-        </div>
-        <div class="sm-color-row">
-          <label>Row Text</label>
-          <input type="color" class="sm-color-input" id="cuColText" value="#18181b" oninput="cuColorChanged('cuColText','cuColTextHex')">
-          <input class="sm-color-hex" id="cuColTextHex" value="#18181b" oninput="cuColorChanged('cuColTextHex','cuColText')">
-        </div>
-        <div class="sm-row" style="gap:6px;margin-top:10px;">
-          <button class="sm-btn sm-btn-primary sm-btn-sm" onclick="cuSavePreset()">Save as preset</button>
-          <button class="sm-btn sm-btn-danger sm-btn-sm" id="cuDeletePresetBtn" onclick="cuDeleteActivePreset()" style="display:none;">Delete preset</button>
-        </div>
-      </div>
-
       <!-- ─── 3. LAYOUT ─── -->
       <!-- v24226 — Center taken out: it always drew as Left. An airport that
            saved it still draws as Left, and Left is shown lit for it.
            v24236 — Default taken out: it was never sent, so it undid nothing.
-           Nothing saved draws as Left, and Left is lit for it. -->
+           Nothing saved draws as Left, and Left is lit for it.
+           v24255 — kept, though both draw the same board today: the band
+           every board wears keeps the logo in its middle. The settings page
+           has no such choice, so nothing here moved. -->
       <div class="sm-label" data-sec="look-adv">Logo Position</div>
       <div class="sm-pills" style="margin-bottom:14px;">
         <button class="sm-pill" id="cuPosLeft"    onclick="cuSetPosition('left')">Left</button>
         <button class="sm-pill" id="cuPosRight"   onclick="cuSetPosition('right')">Right</button>
       </div>
+      <!-- v23221 — whether the position reached the airport, or stayed in this
+           browser. Driven by _cuSyncNote (menu.js). -->
+      <div id="cuCloudSyncNote" style="display:none;margin:-8px 0 14px;font-size:12px;line-height:1.5;"></div>
 
-      <div class="sm-label">Row size <span style="color:#9ca3af;font-weight:400;font-size:10px;">(the rows and their logos)</span></div>
-      <div class="sm-pills" style="margin-bottom:6px;">
-        <button class="sm-pill" id="cuSizeSmall"  onclick="cuSetSize('small')">Small</button>
-        <button class="sm-pill" id="cuSizeMedium" onclick="cuSetSize('medium')">Medium</button>
-        <button class="sm-pill" id="cuSizeLarge"  onclick="cuSetSize('large')">Large</button>
+      <!-- v24255 — the row size of the departures and arrivals boards is gone
+           from here: the settings page has it (Look, Row size). A baggage
+           screen keeps a size of its own, which only these buttons set, so
+           they show on a baggage screen only (css/menu.css #cuBagSize). -->
+      <div class="sm-label">Row size</div>
+      <div class="sm-moved" style="font-size:11px;line-height:1.5;margin-bottom:14px;">The departures and arrivals boards: the <a href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer">settings page</a> (Look, Row size), for every screen of the airport.</div>
+      <div id="cuBagSize">
+        <div class="sm-label">Row size of this baggage screen</div>
+        <div class="sm-pills" style="margin-bottom:6px;">
+          <button class="sm-pill" id="cuSizeSmall"  onclick="cuSetSize('small')">Small</button>
+          <button class="sm-pill" id="cuSizeMedium" onclick="cuSetSize('medium')">Medium</button>
+          <button class="sm-pill" id="cuSizeLarge"  onclick="cuSetSize('large')">Large</button>
+        </div>
+        <div id="cuSizeNote" style="margin:0 0 14px;font-size:11px;line-height:1.5;color:#9ca3af;">This screen only. It keeps the size when nobody is signed in.</div>
+        <!-- v24246 — a baggage TV with its own row size on its line in the Screens list (menu.js _cuTvChoiceLocks) -->
+        <div id="cuSizeTv" style="display:none;margin:0 0 14px;font-size:11px;line-height:1.5;color:#9ca3af;">Set for this TV on the settings page. This TV is in the Screens list: its row size is set on its line there.</div>
       </div>
-      <div id="cuSizeNote" style="margin:0 0 14px;font-size:11px;line-height:1.5;color:#9ca3af;">Signed in as admin: every screen at this airport changes within 10 seconds and keeps it. Not signed in: this screen only.</div>
-      <!-- v24246 — a baggage TV with its own row size on its line in the Screens list (menu.js _cuTvChoiceLocks) -->
-      <div id="cuSizeTv" style="display:none;margin:0 0 14px;font-size:11px;line-height:1.5;color:#9ca3af;">Set for this TV on the settings page. This TV is in the Screens list: its row size is set on its line there.</div>
 
       <!-- ─── 3b. GIDS GATE BLOCKS ─── -->
       <div class="sm-label" data-sec="blocks">GIDS Gate Blocks
@@ -407,27 +326,9 @@
              switching the airport's other two off on every screen. Flight
              numbers, the airline column and the weather column are set on the
              settings page. -->
-        <div style="font-size:11px;line-height:1.5;color:#9ca3af;">Flight numbers, the airline column and the weather column are set on the <a href="https://settings.orionconnected.com/" target="_blank" rel="noopener noreferrer" style="color:#f0b429;">settings page</a>.</div>
-        <!-- v24035 — the weather icons' look (fids-v2.js wxIconHtml, fids-core.js _wxCardIconDir).
-             v24042 — Day & night is the default, so it is the "nothing chosen" entry (value "");
-             Classic is a choice of its own (value "classic"). -->
-        <label for="cuWxIcons" style="display:block;font-size:13px;margin-top:10px;margin-bottom:4px;">Weather icons</label>
-        <select class="sm-select" id="cuWxIcons" onchange="cuApplyAndSave()">
-          <option value="">Day &amp; night (default): Colour by day, Solid at night</option>
-          <option value="classic">Classic (the original icons)</option>
-          <option value="colour">Colour: white circles at the gate</option>
-          <option value="solid">Solid: the airline's two colours at the gate</option>
-        </select>
-        <div style="font-size:11px;opacity:.7;margin-top:4px;">The departures and arrivals rows show the solid glyph, no circle, in every choice but Classic.</div>
-        <!-- The bottom of the departures and arrivals boards (js/fids-earth.js).
-             Earth, now is the default, so it is the "nothing chosen" entry (value "");
-             Classic keeps the earlier backdrop (the Moncton skyline, the world map). -->
-        <label for="cuFloor" style="display:block;font-size:13px;margin-top:12px;margin-bottom:4px;">Bottom of the board</label>
-        <select class="sm-select" id="cuFloor" onchange="cuApplyAndSave()">
-          <option value="">Earth, now (default): the planet as it is now, with today&#39;s flights</option>
-          <option value="classic">Classic: the earlier backdrop</option>
-        </select>
-        <div id="cuFloorNote" style="display:none;font-size:11px;color:#fbbf24;margin-top:4px;"></div>
+        <!-- v24255 — Weather icons and Bottom of the board are gone from here:
+             the settings page has both, with the same choices. -->
+        <div class="sm-moved" style="font-size:11px;line-height:1.5;">Flight numbers, the airline column, the weather column, the weather icons and the bottom of the board: the <a href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer">settings page</a> (Look), for every screen of the airport.</div>
       </div>
 
       <!-- ─── 5. BACKGROUND ─── -->

@@ -144,7 +144,7 @@ test('a bulk write merges: only font, updatedAt and updatedBy move', async () =>
   assert.deepEqual(r.json.results, [{ code: 'YQM', ok: true, from: 'cabinet-extrabold', to: 'bricolage', created: false, updatedAt: after.updatedAt }]);
 });
 
-test('Default clears the font, the same value the Customize picker\'s Default writes', async () => {
+test('Default clears the font: the empty key, which the board reads as no airport font', async () => {
   const w = await world({ ORD: { font: 'ac-nord-display-bold', theme: 'mist', updatedAt: OLD } });
   const r = await w.call('POST', '/api/bulk-font', { font: '', airports: ['ORD', 'YQX'] }, w.admin);
   assert.equal(r.json.success, true);
@@ -155,12 +155,10 @@ test('Default clears the font, the same value the Customize picker\'s Default wr
   assert.equal(w.cfg('YQX').font, '');
   assert.ok(w.cfg('YQX').updatedAt >= Date.now() - 5000);
   assert.equal(r.json.results.find((x) => x.code === 'YQX').created, true);
-  // The board treats that empty key as "no airport font": v24236 reads each
-  // layer on its own and takes only an approved key (a string of the approved
-  // table), so "" is never one, and the font block runs on `if (_font)`.
-  assert.match(CORE, /var _fontOk = function \(v\) \{ return typeof v === 'string' && Object\.prototype\.hasOwnProperty\.call\(FIDS_APPROVED_FONT_STACKS, v\); \};\n  const _font = _urlFontKey\n    \|\| \(_userCfg && _fontOk\(_userCfg\.font\) \? _userCfg\.font : ''\)\n    \|\| \(_adminCfg && _fontOk\(_adminCfg\.font\) \? _adminCfg\.font : ''\);\n  if \(_font\) \{/);
-  // and the picker's own Default is the same empty value
-  assert.match(MENU_HTML, /<option value="">Default \(Bricolage Grotesque\)<\/option>/);
+  // The board treats that empty key as "no airport font": it takes only an
+  // approved key (a string of the approved table, v24236), so "" is never one,
+  // and the font block runs on `if (_font)`.
+  assert.match(CORE, /var _fontOk = function \(v\) \{ return typeof v === 'string' && Object\.prototype\.hasOwnProperty\.call\(FIDS_APPROVED_FONT_STACKS, v\); \};\n  const _font = _urlFontKey\n    \|\| \(_adminCfg && _fontOk\(_adminCfg\.font\) \? _adminCfg\.font : ''\);\n  if \(_font\) \{/);
 });
 
 test('the cloud stamp moves past any copy a screen saved, even a stamp from the future', async () => {
@@ -175,10 +173,11 @@ test('the cloud stamp moves past any copy a screen saved, even a stamp from the 
   const again = await w.call('POST', '/api/bulk-font', { font: 'cabinet', airports: ['ABC'] }, w.admin);
   assert.equal(again.json.results[0].from, 'cabinet');
   assert.ok(w.cfg('ABC').updatedAt > t);
-  // The board side of that rule: a cloud stamp newer than the device's
-  // savedAt sheds the device's font.
+  // The board side of that rule: what a screen keeps of its own gives way to a
+  // newer stamp. A font is no such thing any more (v24255): the font of the
+  // airport is the only one a board reads.
   assert.match(CORE, /\(\+_userCfg\.savedAt \|\| 0\) < \+_adminCfg\.updatedAt\)/);
-  assert.match(CORE, /var _cloudOwned = \['theme', 'themePresetId', 'customColors', 'font',/);
+  assert.match(CORE, /var _own = \['logoPosition', 'logoSize'\]/);
 });
 
 test('bad input refuses the whole change before anything is written', async () => {
@@ -204,9 +203,9 @@ test('bad input refuses the whole change before anything is written', async () =
 
 test('every font the per-airport picker offers is accepted, and only those families', async () => {
   const { _bulkFontKeys } = await import(workerPath);
-  const at = MENU_HTML.indexOf('id="cuFontSelect"');
-  const sel = MENU_HTML.slice(at, MENU_HTML.indexOf('</select>', at));
-  const offered = [...sel.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]).filter((v) => v);
+  // v24255 — the picker is the one of the settings page (Look, Font)
+  const at = SETTINGS.indexOf('  var FONTS = [');
+  const offered = [...SETTINGS.slice(at, SETTINGS.indexOf('\n  ];', at)).matchAll(/\{ value: '([^']+)'/g)].map((m) => m[1]);
   assert.ok(offered.length > 20, 'the picker list was read');
   for (const k of offered) assert.ok(_bulkFontKeys.has(k), `the picker offers "${k}"; the bulk change must accept it`);
   for (const k of _bulkFontKeys) assert.doesNotMatch(k, /^custom:/);
@@ -304,7 +303,7 @@ test('the old menu holds no font-for-many-airports panel, and says where it went
   assert.doesNotMatch(MENU_HTML, /id="bf[A-Z]|bfApply\(|bfUndo\(|cuBulkFontLink/, 'no panel, no Customize link to it');
   // the pointers: the Airport tab and Customize, Font
   assert.match(MENU_HTML, /href="https:\/\/settings\.orionconnected\.com\/#look"[^>]*>Look, Font<\/a>: one font for many airports at once\./);
-  assert.match(MENU_HTML, /One font for many airports at once: the <a [^>]*href="https:\/\/settings\.orionconnected\.com\/#look"/);
+  assert.match(MENU_HTML, /The font of every screen of the airport: the <a href="https:\/\/settings\.orionconnected\.com\/#look"[^>]*>settings page<\/a> \(Look, Font\)\. One font for many airports at once is there too, for Admins\./);
 });
 
 test('the settings page does the same job for the same people: Admins, with the way back', () => {
@@ -351,15 +350,14 @@ test('a board showing an airport font drops it when the font is cleared, with no
     const calls = [];
     return { doc, ls, ovr, style, calls, restore: () => calls.push('restore') };
   }
-  // The usual board: changeFont() saved a pick at boot.
-  const b1 = board('Bricolage Grotesque');
+  // v24255 — whatever one browser kept before, the board default is drawn over
+  // the cleared font (restoreFontChoice), on every screen
+  const b1 = board('Possibility');
   run(null, { font: '' }, { search: '' }, b1.doc, b1.ls, b1.restore, {}, {});
   assert.equal(b1.doc.body.dataset.fidsFont, undefined, 'the cleared airport key is gone');
   assert.deepEqual(b1.calls, ['restore'], 'the fall-through runs even though an override was on screen');
-  // No saved pick at all: back to the stylesheet default.
   const b2 = board(null);
   run(null, {}, { search: '' }, b2.doc, b2.ls, b2.restore, {}, {});
-  assert.equal(b2.ovr.removed, true);
   assert.equal(b2.doc.body.dataset.fidsFont, undefined);
-  assert.deepEqual(b2.calls, []);
+  assert.deepEqual(b2.calls, ['restore']);
 });

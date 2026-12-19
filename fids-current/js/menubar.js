@@ -151,6 +151,8 @@
       // v24250 — a plain line in a dropdown saying where a control went
       + '.mbar-moved{font-size:12px;line-height:1.4;color:#9ca3af;padding:2px 9px;}'
       + 'body.fids-light-board .mbar-moved{color:#5b6b80;}'
+      + '.mbar-moved a{color:#f0b429;}'
+      + 'body.fids-light-board .mbar-moved a{color:#16283C;}'
       // v24204 — Sign in: at the right end, outlined, and only while signed out
       + '.ctrl .mbar-signin{margin-left:auto;border:1px solid rgba(255,255,255,.35);}'
       + 'body.fids-light-board .ctrl .mbar-signin{border-color:rgba(13,36,64,.35);}'
@@ -234,8 +236,15 @@
       return b;
     }
     // v24250 — one plain staff line in a dropdown: where a control went
-    function note(panel, text) {
+    // v24255 — with a link to the settings page in it (Look) where it went there
+    function note(panel, text, after) {
       var n = document.createElement('div'); n.className = 'mbar-moved'; n.textContent = text;
+      var a = document.createElement('a');
+      a.href = SETTINGS_PAGE + '#look'; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      a.textContent = 'settings page';
+      n.appendChild(a);
+      var rest = document.createElement('span'); rest.textContent = after;
+      n.appendChild(rest);
       panel.appendChild(n);
       return n;
     }
@@ -246,7 +255,8 @@
     // v24200 — Display is a visitor dropdown: the screen type and the gate or
     // belt are for visitors, the rest of it (the Airport button) is not.
     // v24250 — Background (the three squares and the gear) and Font are gone
-    // from it: Customize has both, for the people who may change them.
+    // from it: Customize has the first, the settings page the second, for the
+    // people who may change them.
     var gDisplay = group('Display', true, 'barDisplay');
     move('screenTypeSel', gDisplay.panel, 'Screen type', true, 'barScreenType');
     // v24233 — THE GATE OR BELT BOX HAS A HEADING: Gate over the gates of a
@@ -286,7 +296,8 @@
     // with their gear, moved out of the bar of the board, and a second Font
     // list) are gone. A User could change the font here although Customize
     // keeps it for Managers and Admins. One plain line says where they are.
-    note(gDisplay.panel, 'Font and background: Customize (Managers and Admins).');
+    // v24255 — the font is set on the settings page alone now.
+    note(gDisplay.panel, 'Font: the ', ' (Look). Background: Customize (Managers and Admins).');
 
     var gOps = group('Operations');
     move('testFlightBtn', gOps.panel);
@@ -305,14 +316,14 @@
     window.addEventListener('fids-signed-in-change', syncOps);
 
     var gOptions = group('Options');
-    // v24250 — Quick theme and Custom colours are gone: both were copies of
-    // the Theme of Customize, for the same people, and an Admin changed every
-    // screen of the airport with one click here. One plain line says where.
+    // v24250 — Quick theme and Custom colours are gone: both were copies, and
+    // an Admin changed every screen of the airport with one click here. One
+    // plain line says where the theme is (v24255: on the settings page alone).
     // On a screen of 700 px or less Customize is not in the bar (a staff
     // section is built on a wide screen only), so there this link is the way
     // to it: it opens the console on Customize. Where Customize is in the bar
     // the link is hidden (buildSections below).
-    note(gOptions.panel, 'Theme: Customize.');
+    note(gOptions.panel, 'Theme: the ', ' (Look).');
     var custLink = link(gOptions.panel, 'Customize', function () {
       var titles = document.querySelectorAll('.mbar-title');
       for (var i = 0; i < titles.length; i++) {

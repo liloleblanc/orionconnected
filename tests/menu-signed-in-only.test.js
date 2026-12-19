@@ -518,74 +518,16 @@ test('Customize with no token is no editing at all, never the old admin lock', (
 
 // ═══ what a signed-out save left behind ═════════════════════════════════════
 
-test('a signed-in save publishes what it changed, never the fields saved while signed out', () => {
-  // This browser holds a look nobody signed in for: a font, a palette and a
-  // toggle. Staff sign in and pick Teal Deep. The panel was painted from the
-  // device copy, so the form reads the font and the toggle back unchanged.
-  const stored = { theme: 'custom', customColors: { bg: '#ff00ff', text: '#00ff00' }, font: 'comic-sans', hideWeather: true, savedAt: 1 };
-  const ls = new Map([['fids_customize_YQM', JSON.stringify(stored)]]);
-  const out = { pushed: null, saved: null };
-  const env = {
-    document: { getElementById: () => null },
-    localStorage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => ls.set(k, String(v)) },
-    _cuStorageKey: () => 'fids_customize_YQM',
-    _cuReadForm: () => ({ theme: 'tus-teal-deep', font: 'comic-sans', hideWeather: true }),
-    _cuSave: (p) => { out.saved = JSON.parse(JSON.stringify(p)); },
-    _acCurrentCode: () => 'YQM', _acGetToken: () => ADMIN, _cuSyncNote: () => {},
-    _acFetch: (url, init) => { out.pushed = JSON.parse(init.body); return { then: () => ({ then: () => ({ catch: () => {} }) }) }; },
-    setTimeout: (fn) => { fn(); return 1; }, clearTimeout: () => {}
-  };
-  const slice = (from, to) => { const a = MENU.indexOf(from); assert.ok(a >= 0, from); return MENU.slice(a, MENU.indexOf(to, a) + to.length); };
-  const names = Object.keys(env);
-  const hooks = new Function(...names,
-    'var _AC_WORKER_URL = "https://worker.test"; var _cuCloudTimer = null, _cuCloudPending = null; var applyAirportConfigToBoard, render;\n'
-    + slice('function _cuCloudPush(code, prefs) {', '\n}\n') + slice('var _cuThemeExplicitDefault = false;', '\n}\n')
-    + 'return { cuApplyAndSave: cuApplyAndSave };')(...names.map((n) => env[n]));
-  hooks.cuApplyAndSave();
-  assert.equal(out.saved.theme, 'tus-teal-deep', 'the device copy takes the pick');
-  assert.deepEqual(out.pushed, { theme: 'tus-teal-deep' }, 'the airport gets the pick, and only the pick');
-});
-
-test('a signed-in preset save publishes that preset, never the rest of the library of this browser', async () => {
-  const cloud = [{ id: 'p_cloud', name: 'Airport', colors: { bg: '#003366' }, savedAt: 5 }];
-  const local = cloud.concat([{ id: 'p_junk', name: 'Left by a visitor', colors: { bg: '#ff00ff' }, savedAt: 9 }]);
-  const puts = [];
-  const el = (v) => ({ value: v, style: {}, trim() { return v; } });
-  const doc = { cuPresetName: { value: 'Night' }, cuThemeSelect: el(''), cuDeletePresetBtn: el('') };
-  const env = {
-    document: { getElementById: (id) => doc[id] || null },
-    localStorage: { getItem: () => null, setItem: () => {} },
-    _cuPresetsAll: () => JSON.parse(JSON.stringify(local)),
-    _cuReadColorsFromEditor: () => ({ bg: '#101820', text: '#ffffff' }),
-    _cuRenderPresetGroup: () => {}, cuApplyAndSave: () => {},
-    _acGetToken: () => ADMIN, _acCurrentCode: () => 'YQM',
-    _acFetch: (url, init) => { puts.push(JSON.parse(init.body)); return Promise.resolve({ ok: true }); },
-    fetch: () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ presets: cloud }) }),
-    setTimeout: (fn) => { fn(); return 1; }, clearTimeout: () => {}, console: { log() {}, warn() {} }
-  };
-  const names = Object.keys(env);
-  const from = MENU.indexOf('var _cuPresetPushTimer = null;');
-  const hooks = new Function(...names,
-    'var _AC_WORKER_URL = "https://worker.test"; var _cuActivePresetId = null;\n'
-    + lift(MENU, '_cuPresetsSave', 'menu.js') + '\n' + MENU.slice(from, MENU.indexOf('function _cuPresetsPull()', from)) + '\n'
-    + lift(MENU, 'cuSavePreset', 'menu.js') + '\nreturn { cuSavePreset: cuSavePreset };')(...names.map((n) => env[n]));
-  hooks.cuSavePreset();
-  for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
-  assert.equal(puts.length, 1, 'one push');
-  const ids = puts[0].presets.map((p) => p.id);
-  assert.ok(ids.includes('p_cloud'), 'the airport keeps its library');
-  assert.ok(ids.some((id) => /^p_\d+_/.test(id)), 'and gains the palette just saved');
-  assert.ok(!ids.includes('p_junk'), 'a palette this browser kept from a signed-out save is not published');
-});
-
 test('on a signed-out screen the airport look is the look, and browser settings apply only when staff saved them', () => {
-  const look = JSON.stringify({ theme: 'custom', customColors: { bg: '#ff00ff' } });
+  const look = JSON.stringify({ theme: 'custom', customColors: { bg: '#ff00ff' }, logoPosition: 'right', savedAt: 5 });
   // the look
   let p = page({ local: { fids_customize_YQM: look } });
   p.run(MENU.slice(MENU.indexOf('window.FIDS_CUSTOMIZE = {'), MENU.indexOf('};', MENU.indexOf('window.FIDS_CUSTOMIZE = {')) + 2));
   assert.equal(p.ctx.FIDS_CUSTOMIZE.load('YQM'), null, 'signed out: the device copy does not layer over the airport');
   p.ctx.localStorage.setItem('fids_token', ADMIN);
-  assert.equal(p.ctx.FIDS_CUSTOMIZE.load('YQM').theme, 'custom', 'signed in: it does');
+  // v24255 — signed in, only what the menu still sets on one screen: the theme
+  // and the colours are the airport's (tests/old-customize-look-moves.test.js)
+  assert.deepEqual(JSON.parse(JSON.stringify(p.ctx.FIDS_CUSTOMIZE.load('YQM'))), { logoPosition: 'right', savedAt: 5 }, 'signed in: the logo position does');
   // the gate blocks, saved before v24200 (no signature). v24234: and a ticker
   // text typed here is shown nowhere, signed for or not: the messages of the
   // scrolling bar are the airport's, picked on the settings page
@@ -695,8 +637,6 @@ test('the Day and night schedule is the airport record on every screen, and no b
   assert.match(CORE, /var dn = fidsDayNight\(iata\);/);
   // Customize no longer reads, keeps or sends a schedule: it shows the airport one
   assert.equal(defines(MENU, '_cuSaveDayNight'), false);
-  assert.doesNotMatch(lift(MENU, '_cuReadForm', 'menu.js').replace(/\/\/.*$/gm, ''), /dayNight|cuDn/);
-  assert.doesNotMatch(lift(MENU, 'cuApplyAndSave', 'menu.js'), /dayNight/);
   assert.doesNotMatch(MENU, /localStorage\.setItem\(['"]fids_daynight_/);
   const html = fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8');
   assert.doesNotMatch(html, /id="cuDnEnabled"|id="cuDnDay"|id="cuDnNight"|cuDayNightChanged/);
@@ -818,32 +758,38 @@ test('a viewer account changes nothing visitors see: no Operations, no override,
   assert.doesNotMatch(menuHtml, /id="cuTickerText"|cuSaveTicker|cuResetTicker|<textarea[^>]*cuTicker/);
 });
 
-test('an operator look is not sent to the airport (the worker refuses it) and the panel says where it shows', () => {
+test('a Manager with no airport sends no logo position (the worker refuses it) and the panel says where it shows', () => {
   const p = page({ local: { fids_token: OPERATOR } });
   const notes = []; const pushed = [];
   Object.assign(p.ctx, { _cuSyncNote: (k) => notes.push(k), _acGetToken: () => 'token', _acFetch: (u, o) => { pushed.push(o); return Promise.resolve({ ok: true, json: () => ({}) }); }, _AC_WORKER_URL: '' });
-  p.run('var _cuCloudTimer = null;\n' + lift(MENU, '_cuCloudPush', 'menu.js'));
-  p.ctx._cuCloudPush('YQM', { theme: 'mist' });
+  p.run('var _cuCloudTimer = null, _cuCloudPending = null;\n' + ['_menuIsAdmin', '_menuMayPublish', '_cuCloudSend', '_cuCloudPush'].map((n) => lift(MENU, n, 'menu.js')).join('\n'));
+  p.ctx._cuCloudPush('YQM', 'right');
+  p.timers.splice(0).forEach((t) => t.fn());
   assert.deepEqual(notes, ['notAdmin'], 'told plainly');
   assert.equal(pushed.length, 0, 'and nothing is sent');
-  assert.match(MENU, /notAdmin: \['#fbbf24', '⚠ Only an admin, or a manager of this airport, can save the look for the airport\./);
+  assert.match(MENU, /notAdmin: \['#fbbf24', '⚠ Kept in this browser only: an Admin, or a Manager of this airport, sets it for the airport\.'\]/);
 });
 
 // v24227 — a Manager saves the look of their own airports, and no other
-test('a Manager of Moncton saves the look of Moncton to the airport, and not the look of Halifax', () => {
+// (v24255 — in the menu, the logo position; the rest of the look is saved on the
+// settings page, for the same people)
+test('a Manager of Moncton saves the logo position of Moncton, and not the one of Halifax', async () => {
   const MANAGER = jwtWith({ role: 'operator', airports: ['YQM'] });
   for (const [code, sent] of [['YQM', true], ['YHZ', false]]) {
     const p = page({ local: { fids_token: MANAGER } });
     const notes = []; const pushed = [];
-    Object.assign(p.ctx, { _cuSyncNote: (k) => notes.push(k), _acGetToken: () => 'token', _acFetch: (u, o) => { pushed.push({ u, o }); return Promise.resolve({ ok: true, json: () => ({}) }); }, _AC_WORKER_URL: 'https://worker.test' });
-    p.run('var _cuCloudTimer = null, _cuCloudPending = null, _cuSizePush = false;\n' + lift(MENU, '_cuCloudPush', 'menu.js'));
+    Object.assign(p.ctx, { _cuSyncNote: (k) => notes.push(k), _acGetToken: () => 'token', _AC_WORKER_URL: 'https://worker.test',
+      _acFetch: (u, o) => { pushed.push({ u, o }); return Promise.resolve({ ok: true, json: () => ({ config: Object.assign(JSON.parse(o.body), { updatedAt: 7 }) }) }); } });
+    p.run('var _cuCloudTimer = null, _cuCloudPending = null;\n' + ['_menuIsAdmin', '_menuMayPublish', '_cuCloudSend', '_cuCloudPush'].map((n) => lift(MENU, n, 'menu.js')).join('\n'));
     assert.equal(p.ctx.fidsCanChangeAirport(code), sent, code);
-    p.ctx._cuCloudPush(code, { theme: 'mist' });
+    p.ctx._cuCloudPush(code, 'right');
     p.timers.splice(0).forEach((t) => t.fn());
+    for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
     if (sent) {
-      assert.deepEqual(notes.filter((n) => n === 'notAdmin'), [], code + ': not refused');
+      assert.deepEqual(notes, ['saved'], code + ': sent, and said');
       assert.equal(pushed.length, 1, code + ': sent to the airport');
       assert.match(pushed[0].u, /\/api\/airport-config\/YQM$/);
+      assert.deepEqual(JSON.parse(pushed[0].o.body), { logoPosition: 'right' }, 'the position, and nothing else of this browser');
     } else {
       assert.deepEqual(notes, ['notAdmin'], code + ': told plainly');
       assert.equal(pushed.length, 0, code + ': nothing is sent');
@@ -856,9 +802,6 @@ test('a Manager of Moncton saves the look of Moncton to the airport, and not the
   assert.equal(viewer.ctx.fidsCanChangeAirport('YQM'), false, 'a viewer, whatever the token lists');
   const admin = page({ local: { fids_token: jwtWith({ role: 'admin' }) } });
   assert.equal(admin.ctx.fidsCanChangeAirport('YHZ'), true);
-  // the colour sets of the airport too
-  const body = lift(MENU, '_cuPresetsPush', 'menu.js');
-  assert.match(body, /fidsSignedInRole\(\) === 'operator' && typeof fidsCanChangeAirport === 'function' && fidsCanChangeAirport\(code\)/);
 });
 
 test('once a minute, a signed-in screen asks the worker who it is: a 401 signs it out, a new role or airports show', async () => {
@@ -979,37 +922,27 @@ test('typing login on a board opens the dialog, for a kiosk without an address b
   assert.match(CORE, /document\.addEventListener\('keydown', _fidsLoginKey\)/);
 });
 
-// F10 — what visitors see, and publishing the look
-test('Customize says what visitors do not get, and an admin publishes the look kept here in one step', () => {
-  const look = { theme: 'custom', customColors: { bg: '#102030' }, font: 'ac-nord-display-bold', savedAt: 5 };
+// F10 — what visitors see. v24255: a look kept in one browser shows on no screen
+// any more, so the note names only the settings not signed for, and there is
+// nothing to publish from here.
+test('Customize says what visitors do not get of the settings kept in this browser', () => {
+  const look = { theme: 'custom', customColors: { bg: '#102030' }, font: 'ac-nord-display-bold', logoPosition: 'right', savedAt: 5 };
   const p = page({ local: { fids_token: ADMIN, fids_customize_YQM: JSON.stringify(look), fids_ticker_custom: 'Old text', fids_gids_blocks: '{}' } });
   p.ctx.getAirportConfig = () => ({ theme: 'mist', updatedAt: 9 });
-  const notes = []; const pushed = [];
-  const el = (id) => p.dom.make('div', id);
-  ['cuVisitorNote', 'cuVisitorNoteText'].forEach(el); p.dom.make('button', 'cuPublishLookBtn');
-  Object.assign(p.ctx, { _acCurrentCode: () => 'YQM', _cuSyncNote: (k) => notes.push(k), _cuCloudPush: (c, prefs) => pushed.push(prefs),
-    _cuLoad: () => JSON.parse(p.ctx.localStorage.getItem('fids_customize_YQM') || '{}') });
-  p.run(['_acGetToken', '_menuIsAdmin', '_menuMayPublish', '_cuFontOffered', '_cuDeviceKeys', '_cuVisitorDiff', '_cuPaintVisitorNote', 'cuPublishLook']
-    .filter((n) => defines(MENU, n)).map((n) => lift(MENU, n, 'menu.js')).join('\n') + '\nvar _CU_VISITOR_LOOK = ' + JSON.stringify(['theme', 'customColors', 'font']) + ';');
-  assert.equal(typeof p.ctx._cuVisitorDiff, 'function', 'menu.js compares what this screen shows with what visitors get');
+  ['cuVisitorNote', 'cuVisitorNoteText'].forEach((id) => p.dom.make('div', id));
+  p.ctx._acCurrentCode = () => 'YQM';
+  p.run(['_acGetToken', '_cuDeviceKeys', '_cuVisitorDiff', '_cuPaintVisitorNote'].map((n) => lift(MENU, n, 'menu.js')).join('\n'));
+  const note = p.dom.document.getElementById('cuVisitorNote');
   // the ticker was signed for; the gate blocks were not
   p.ctx.localStorage.setItem('fids_signed_in_keys', JSON.stringify({ fids_ticker_custom: 1 }));
-  const d = p.ctx._cuVisitorDiff('YQM');
-  assert.deepEqual(Array.from(d.look), ['theme', 'customColors', 'font'], 'the look kept here is not the airport look');
-  assert.deepEqual(Array.from(d.keys), ['gate blocks'], 'kept here, not signed for');
+  assert.deepEqual(JSON.parse(JSON.stringify(p.ctx._cuVisitorDiff('YQM'))), { keys: ['gate blocks'] }, 'kept here, not signed for; the older look is no difference');
   p.ctx._cuPaintVisitorNote();
-  assert.equal(p.dom.document.getElementById('cuVisitorNote').style.display, '', 'the note shows');
-  assert.match(p.dom.document.getElementById('cuVisitorNoteText').textContent, /gate blocks/);
-  assert.equal(p.dom.document.getElementById('cuPublishLookBtn').style.display, '', 'with the button, for an admin');
-  p.ctx.setTimeout = () => 0;
-  p.ctx.cuPublishLook();
-  assert.deepEqual(JSON.parse(JSON.stringify(pushed)), [{ theme: 'custom', customColors: { bg: '#102030' }, font: 'ac-nord-display-bold' }], 'the whole look kept here, in one step');
-  // an operator cannot: the worker would refuse it
-  p.ctx.localStorage.setItem('fids_token', OPERATOR);
-  p.ctx.cuPublishLook();
-  assert.equal(pushed.length, 1);
-  assert.deepEqual(notes, ['notAdmin']);
-  assert.match(fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8'), /id="cuPublishLookBtn" onclick="cuPublishLook\(\)"/);
+  assert.equal(note.style.display, '', 'the note shows');
+  assert.match(p.dom.document.getElementById('cuVisitorNoteText').textContent, /gate blocks\.$/);
+  p.ctx.localStorage.setItem('fids_signed_in_keys', JSON.stringify({ fids_gids_blocks: 1 }));
+  p.ctx._cuPaintVisitorNote();
+  assert.equal(note.style.display, 'none', 'nothing to say: no note');
+  for (const src of [MENU, fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8')]) assert.doesNotMatch(src, /cuPublishLook/, 'no Publish this look');
 });
 
 // ═══ visitors: the screen, the gate, search and filters (v24200) ════════════
@@ -1186,8 +1119,9 @@ function barControls(p) {
       'the Airport button': id('btnAirport'), 'the airport panel': id('apPanel'), 'its airport search': id('apSelInput'),
       // v24250 — the Background squares, the Font list of Display and the Quick
       // theme of Options are gone: one staff line each says where they are
-      'the line in Display': inside(display, '.mbar-moved', 'Font and background: Customize (Managers and Admins).'),
-      'the line in Options': inside(options, '.mbar-moved', 'Theme: Customize.'), 'the Customize link of Options': inside(options, '#mbarCustomize', 'Customize'),
+      // (v24255: the font and the theme on the settings page)
+      'the line in Display': inside(display, '.mbar-moved', /^Font: the /),
+      'the line in Options': inside(options, '.mbar-moved', /^Theme: the /), 'the Customize link of Options': inside(options, '#mbarCustomize', 'Customize'),
       'Add flight': id('testFlightBtn'), 'Override': id('overrideBtn'),
       'Refresh live data': named('.mbar-link', 'Refresh live data'), 'Sign out': named('.mbar-link', 'Sign out'),
       // v24250 — the display-type pills and the second gate list of Board are
@@ -1195,7 +1129,7 @@ function barControls(p) {
       'the airport search of Board': id('menuApInput'), 'the line in Board': inside(id('smTab_display'), 'div', /^Screen type, gate or belt, and Air traffic:/),
       'Languages': id('smLangPills'),
       'View Mode': id('menuMode_dep'), 'Orientation': id('menuRot_0'), 'Copy Screen URL': id('menuCopyUrlBtn'),
-      'the Customize theme': id('cuThemeSelect'),
+      'the Customize theme line': inside(id('smTab_customize'), 'div', /^The theme, your own colours and the colour sets:/), 'the logo position': id('cuPosLeft'),
       'the time of the last update': id('lastUp'), 'the feed': id('apiLabel'), 'the mode badge': id('modeBadge'), 'the live pill': d.querySelector('.live-pill'),
       // v24226 — the links to the settings page: the bar, and the head of the console
       'the Settings page link': id('mbarSettingsPage'), 'the Settings page link of the console': id('smSettingsPage'),

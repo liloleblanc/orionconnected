@@ -269,7 +269,7 @@ test('the menu bar titles and the Screen type label follow the languages of the 
   // v24250 — Background and Font left Display; the staff lines that say where they went stay English
   assert.ok(!sec.includes('Background') && !sec.includes('Font'), 'no Background or Font label in the bar');
   const moved = d.querySelectorAll('.mbar-moved').map((s) => s.textContent);
-  assert.deepEqual(moved, ['Font and background: Customize (Managers and Admins).', 'Theme: Customize.'], 'staff lines stay English');
+  assert.deepEqual(moved, ['Font: the settings page (Look). Background: Customize (Managers and Admins).', 'Theme: the settings page (Look).'], 'staff lines stay English');
   assert.equal(d.querySelector('.mbar-title').getAttribute('lang'), 'fr');
   // the board changes languages (toggleLang, the airport config): painted again
   p.set(['en', 'fr']);

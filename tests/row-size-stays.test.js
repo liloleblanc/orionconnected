@@ -12,16 +12,14 @@
 //     board on Small when it had none;
 //   - opening Customize saved the whole look of the device again, so a browser that
 //     had not caught up pushed its older size back over the airport.
-// Now the board layers the size like every other look (this device, else the
-// airport, else the start size), the menu only lights its pills from that same
-// rule, opening the menu saves nothing, a save carries only the pick of the device,
-// and the worker keeps only a size the boards know.
-//
-// v24200. The board menu is for signed-in staff, and the Customize copy of a
-// browser layers over the airport look only while someone is signed in
-// (fidsDeviceLook). So a pick of this device shows while staff are signed in
-// here; a signed-out board shows the size of the airport, else the start size,
-// and a click needs a session.
+// Since then the size of the departures and arrivals is the airport's. v24255: it
+// is set on the settings page alone (Look, Row size), for every screen of the
+// airport, and no copy one browser kept has a say, signed in or not. The old menu
+// keeps the size of a baggage screen only (its belt rows are 68, 98 and 132 px, a
+// tier of its own): the three buttons show on a baggage screen, change that screen,
+// and never send anything to the airport. It shows there while staff are signed in
+// (fidsDeviceLook) and, when an editor picked it, for visitors too (v24200).
+// Opening the menu saves nothing, and the worker keeps only a size the boards know.
 //
 // Everything here reads the real files and runs the real functions.
 
@@ -46,15 +44,6 @@ function fnSource(src, name) {
   for (; j < src.length; j++) { if (src[j] === '{') depth++; else if (src[j] === '}' && --depth === 0) break; }
   return src.slice(i, j + 1);
 }
-// a function kept in a var (var name = function (...) { ... };)
-function varFnSource(src, name) {
-  const i = src.indexOf('var ' + name + ' = function');
-  assert.ok(i >= 0, name + ' must exist');
-  let depth = 0, j = src.indexOf('{', i);
-  for (; j < src.length; j++) { if (src[j] === '{') depth++; else if (src[j] === '}' && --depth === 0) break; }
-  return src.slice(i, j + 1) + ';';
-}
-
 // a session token as the worker issues it: role and expiry, read by fidsSession
 function token(role) {
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -82,6 +71,7 @@ function rowSizeFn(defaults) {
   return ctx.f;
 }
 
+// (the size picked on this device comes from a baggage screen only, fidsDeviceLook)
 test('one rule: the size picked on this device, else the size of the airport, else the start size', () => {
   const f = rowSizeFn();
   assert.equal(f('YQM', { logoSize: 'medium' }, { logoSize: 'large' }), 'medium', 'this device wins');
@@ -133,20 +123,31 @@ test('the board takes the size of the airport: a TV or a stream with no copy of 
   assert.equal(b.apply(), 'small');
 });
 
-test('a pick on this device stays until the airport has a newer one, then the airport wins', () => {
+test('departures and arrivals: a size one browser kept never covers the size of the airport', () => {
   const b = board();
-  b.signIn();   // a pick of this device shows while staff are signed in here (v24200)
-  b.setDevice({ logoSize: 'medium', savedAt: 5000 });
-  b.setCloud({ updatedAt: 5000, logoSize: 'medium' });
-  assert.equal(b.apply(), 'medium');
-  assert.equal(b.device().logoSize, 'medium', 'the same save: nothing is deleted');
-  b.setDevice({ logoSize: 'medium', savedAt: 6000 });
-  b.setCloud({ updatedAt: 5000, logoSize: 'small' });
-  assert.equal(b.apply(), 'medium', 'this device is newer: it wins');
+  b.setDevice({ logoSize: 'medium', savedAt: 9000 });
+  b.setCloud({ updatedAt: 5000, logoSize: 'large' });
+  assert.equal(b.apply(), 'large', 'signed out');
+  for (const role of ['admin', 'operator', 'viewer']) {
+    b.signIn(role);
+    assert.equal(b.apply(), 'large', role + ': the airport, though this browser holds a newer pick');
+    b.signOut();
+  }
+  b.signIn();
+  b.setCloud({ updatedAt: 5000 });
+  assert.equal(b.apply(), 'small', 'no size for the airport: the start size, never the copy');
+  assert.equal(b.device().logoSize, 'medium', 'the copy is left as it was');
+});
+
+test('a bag screen: the pick made on it stays until the airport has a newer save, and the rest of the copy is kept', () => {
+  const b = board('bids');
+  b.signIn();
+  b.setDevice({ logoSize: 'medium', theme: 'mist', customColors: { bg: '#102030' }, savedAt: 6000 });
+  b.setCloud({ updatedAt: 5000, logoSize: 'large' });
+  assert.equal(b.apply(), 'medium', 'this screen is newer');
   b.setCloud({ updatedAt: 7000, logoSize: 'large' });
-  assert.equal(b.apply(), 'large', 'the airport is newer: its size, not Small');
-  assert.equal(b.device().logoSize, undefined, 'the older device copy gave its size up');
-  assert.equal(b.apply(), 'large', 'and it keeps it');
+  assert.equal(b.apply(), 'small', 'the airport has a newer save: the start size of a bag screen, not the size of the departures');
+  assert.deepEqual(b.device(), { theme: 'mist', customColors: { bg: '#102030' }, savedAt: 7000 }, 'only the size went; the older colours are still there to hand over');
 });
 
 test('a bag screen keeps its own size: a pick for the departures board is no pick for 68 to 132 px belt rows', () => {
@@ -168,168 +169,45 @@ test('the size is set right after the newer-wins block and before the rows are d
   assert.ok(draw > size, 'and the rows are drawn again after it');
 });
 
-function menuSave() {
-  const calls = { save: 0, push: 0, apply: 0, render: 0 };
-  const ctx = {
-    localStorage: { getItem: () => '{}', setItem() {} },
-    _cuStorageKey: () => 'fids_customize_YQM', _acCurrentCode: () => 'YQM',
-    _acGetToken: () => 'tok',   // Customize saves for signed-in staff only (v24200)
-    _cuReadForm: () => ({ theme: 'mist' }),
-    _cuSave() { calls.save++; }, _cuCloudPush() { calls.push++; },
-    applyAirportConfigToBoard() { calls.apply++; }, render() { calls.render++; },
-    _cuThemeExplicitDefault: false, _cuFontExplicitDefault: false
-  };
-  // the save sends the airport what it changed (v24200), through the real _cuChangedFields
-  vm.runInNewContext('var _cuRestoring = false;' + varFnSource(MENU, '_cuChangedFields') + fnSource(MENU, '_cuRestoreOnly') + fnSource(MENU, 'cuApplyAndSave')
-    + ';this.restore = _cuRestoreOnly; this.save = cuApplyAndSave; this.flag = function () { return _cuRestoring; };', ctx);
-  return { ctx, calls };
-}
-
-test('opening Customize paints the saved look back and saves nothing', () => {
-  const { ctx, calls } = menuSave();
-  ctx.restore(() => ctx.save());
-  assert.deepEqual(calls, { save: 0, push: 0, apply: 1, render: 1 }, 'a restore only applies');
-  assert.equal(ctx.flag(), false);
-  assert.throws(() => ctx.restore(() => { throw new Error('x'); }));
-  assert.equal(ctx.flag(), false, 'a restore that fails leaves saving on');
-  ctx.restore(() => { ctx._cuThemeExplicitDefault = true; ctx.save(); });
-  assert.equal(ctx._cuThemeExplicitDefault, false, 'a saved theme the select does not list is not a pick of Default');
-  ctx.save();
-  assert.equal(calls.save, 1, 'a real change still saves');
-  assert.equal(calls.push, 1, 'and still goes to the airport');
-  const at = MENU.indexOf('(function _cuInitTheme()');
+test('opening Customize paints and saves nothing', () => {
+  const paint = fnSource(MENU, '_cuPaintForm');
+  assert.match(paint, /_cuLightSize\(_cuShownSize\(prefs\)\);/);
+  assert.doesNotMatch(paint, /_cuKeep\(|_cuSaveBagSize\(|_cuCloudPush\(|_applyLogoSize\(|setItem/);
+  const at = MENU.indexOf('(function _cuInitOnTabOpen() {');
   assert.ok(at > 0);
-  const open = MENU.slice(at, at + 2600);
-  assert.ok(open.includes('_cuRestoreOnly(cuThemeChanged)'));
-  assert.ok(!/^\s*cuThemeChanged\(\);/m.test(open), 'no bare cuThemeChanged() on opening the menu');
+  const open = MENU.slice(at, MENU.indexOf('})();', at));
+  assert.match(open, /_cuPaintForm\(_cuLoad\(\)\)/);
+  assert.doesNotMatch(open, /_cuKeep\(|cuSetSize\(|_cuCloudPush\(/);
 });
 
-function realForm() {
-  const a = MENU.indexOf('// Hook into the existing _cuReadForm/Paint flow');
-  const b = MENU.indexOf('function _cuFormSize(');
-  assert.ok(a > 0 && b > a, 'the wrappers sit between these two marks');
-  const state = { device: {} };
-  const ctx = {
-    document: { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] },
-    _cuCurrentPos: '', _cuCurrentMode: '', _cuCurrentSize: '', _cuSizeClicked: false,
-    _cuPaintForm() {}, _cuReadColorsFromEditor: () => ({}),
-    _cuLoad: () => state.device,
-    getAirportConfig: () => null, _acCurrentCode: () => 'YQM',
-    BOARD_DENSITY_DEFAULTS: {}, BOARD_DENSITY_FALLBACK: 'small'
+test('a click on a bag screen keeps the size there and sends nothing; elsewhere, or signed out, it does nothing', () => {
+  const click = (o) => {
+    const seen = { applied: [], lit: [], kept: [], bag: [] };
+    vm.runInNewContext(fnSource(MENU, 'cuSetSize') + ';cuSetSize("large");', {
+      _acGetToken: () => o.tok, _cuOnBags: () => o.bags, _acCurrentCode: () => 'YQM',
+      _cuLightSize(s) { seen.lit.push(s); }, _applyLogoSize(s) { seen.applied.push(s); },
+      _cuSaveBagSize(c, s) { seen.bag.push(c + ' ' + s); }, _cuKeep(f) { seen.kept.push(JSON.stringify(f)); }, _cuApplyHere() {}
+    });
+    return seen;
   };
-  vm.runInNewContext(fnSource(MENU, '_cuReadForm') + fnSource(MENU, '_cuLightSize') + fnSource(MENU, '_cuOnBags') + fnSource(MENU, '_cuShownSize')
-    + fnSource(CORE, '_fidsRowSize') + MENU.slice(a, b) + fnSource(MENU, '_cuFormSize')
-    + ';this.read = function () { return _cuReadForm(); }; this.paint = function (p) { _cuPaintForm(p); };', ctx);
-  return { ctx, state };
-}
-
-test('a save of the form, through the real form reader, carries a size only while it is the pick of this device', () => {
-  const { ctx, state } = realForm();
-  state.device = { logoSize: 'large' };
-  ctx.paint(state.device);
-  assert.equal(ctx.read().logoSize, 'large', 'painted from the device copy');
-  state.device = {};
-  assert.equal('logoSize' in ctx.read(), false, 'a newer airport pick shed it, the panel was not painted again: not saved again');
-  ctx._cuCurrentSize = 'medium'; ctx._cuSizeClicked = true;
-  assert.equal(ctx.read().logoSize, 'medium', 'the click being saved');
-  ctx._cuSizeClicked = false; state.device = { logoSize: 'medium' };
-  assert.equal(ctx.read().logoSize, 'medium', 'kept while the device copy holds it');
-  state.device = {};
-  assert.equal('logoSize' in ctx.read(), false, 'dropped once a newer airport pick shed it');
+  const none = { applied: [], lit: [], kept: [], bag: [] };
+  assert.deepEqual(click({ tok: 'tok', bags: true }), { applied: ['large'], lit: ['large'], kept: ['{"logoSize":"large"}'], bag: ['YQM large'] });
+  assert.deepEqual(click({ tok: 'tok', bags: false }), none, 'not a bag screen');
+  assert.deepEqual(click({ tok: null, bags: true }), none, 'signed out');
+  // nothing here reaches the airport record
+  for (const fn of ['cuSetSize', '_cuKeep', '_cuSaveBagSize']) assert.doesNotMatch(fnSource(MENU, fn), /_acFetch|fetch\(|airport-config|_cuCloudPush/, fn);
+  // _cuKeep, run: it adds to the copy and dates it
+  const store = { fids_customize_YQM: JSON.stringify({ theme: 'mist', savedAt: 1 }) };
+  const c = { localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } }, _acCurrentCode: () => 'YQM', Date: { now: () => 77 } };
+  vm.runInNewContext(fnSource(MENU, '_cuStorageKey') + fnSource(MENU, '_cuLoad') + fnSource(MENU, '_cuKeep') + ';_cuKeep({ logoSize: "large" });', c);
+  assert.deepEqual(JSON.parse(store.fids_customize_YQM), { theme: 'mist', savedAt: 77, logoSize: 'large' });
 });
 
-test('a click is saved with its own save, and only a click sends a size to the airport', async () => {
-  const click = (onBags) => {
-    const seen = {};
-    const ctx = {
-      _cuCurrentSize: '', _cuSizeClicked: false, _cuSizePush: false,
-      _acGetToken: () => 'tok',   // signed in: a click needs a session (v24200)
-      _cuLightSize() {}, _applyLogoSize() {}, _cuOnBags: () => onBags,
-      cuApplyAndSave() { seen.clicked = ctx._cuSizeClicked; seen.push = ctx._cuSizePush; }
-    };
-    vm.runInNewContext(fnSource(MENU, 'cuSetSize') + ';cuSetSize("large");', ctx);
-    return { seen, ctx };
-  };
-  const dep = click(false);
-  assert.deepEqual(dep.seen, { clicked: true, push: true });
-  assert.equal(dep.ctx._cuSizeClicked, false, 'after its own save the click is over');
-  assert.equal(dep.ctx._cuSizePush, true, 'the push is still to come');
-  const bags = click(true);
-  assert.deepEqual(bags.seen, { clicked: true, push: false }, 'a click on a bag screen is saved there and never sent to the airport');
-
-  const push = (token, flag, prefs) => {
-    const sent = [];
-    const c = {
-      _acGetToken: () => token, _cuSyncNote() {}, _cuSizePush: flag,
-      setTimeout: (fn) => { fn(); return 1; }, clearTimeout() {},
-      localStorage: { getItem: () => null, setItem() {} },
-      _AC_WORKER_URL: 'https://worker.test', console: { log() {}, warn() {} },
-      _acFetch: (url, opts) => { sent.push(JSON.parse(opts.body)); return new Promise(() => {}); }
-    };
-    vm.runInNewContext('var _cuCloudTimer = null;' + fnSource(MENU, '_cuCloudPush') + ';_cuCloudPush("YQM", ' + JSON.stringify(prefs) + ');', c);
-    return { sent, flag: c._cuSizePush };
-  };
-  const look = { theme: 'mist', font: 'bricolage', logoSize: 'large' };
-  const plain = push('tok', false, look);
-  assert.equal(plain.sent.length, 1);
-  assert.equal('logoSize' in plain.sent[0], false, 'a change of another look never sends the size of this device');
-  assert.equal(plain.sent[0].theme, 'mist');
-  const clicked = push('tok', true, look);
-  assert.equal(clicked.sent[0].logoSize, 'large', 'a click does');
-  assert.equal(clicked.flag, false, 'once');
-  const settle = async (flag, device, cloudSize) => {
-    const store = { fids_customize_YQM: JSON.stringify(device) };
-    const calls = { refresh: 0 };
-    const c = {
-      _acGetToken: () => 'tok', _cuSyncNote() {}, _cuSizePush: flag, document: { getElementById: () => null },
-      setTimeout: (fn) => { fn(); return 1; }, clearTimeout() {},
-      localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
-      _AC_WORKER_URL: 'https://worker.test', console: { log() {}, warn() {} },
-      refreshAirportConfig() { calls.refresh++; },
-      _acFetch: (url, opts) => {
-        const sent = JSON.parse(opts.body);
-        const config = Object.assign({ logoSize: cloudSize }, sent, { updatedAt: 9000 });
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, config }) });
-      }
-    };
-    vm.runInNewContext('var _cuCloudTimer = null;' + fnSource(MENU, '_cuCloudPush') + ';_cuCloudPush("YQM", ' + JSON.stringify(Object.assign({ theme: 'mist' }, device)) + ');', c);
-    for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
-    return { device: JSON.parse(store.fids_customize_YQM), calls };
-  };
-  const stale = await settle(false, { logoSize: 'medium', savedAt: 100 }, 'large');
-  assert.equal(stale.device.logoSize, undefined, 'a save of the theme gives an older size of this device up');
-  assert.equal(stale.device.savedAt, 9000, 'and the stamps line up');
-  assert.equal(stale.calls.refresh, 1, 'and the screen takes the airport size at once');
-  const same = await settle(false, { logoSize: 'large', savedAt: 100 }, 'large');
-  assert.equal(same.device.logoSize, 'large', 'the same size as the airport stays');
-  const picked = await settle(true, { logoSize: 'medium', savedAt: 100 }, 'large');
-  assert.equal(picked.device.logoSize, 'medium', 'a click that was sent stays (the airport took it)');
-  const out = push('', true, look);
-  assert.equal(out.sent.length, 0, 'signed out: nothing goes to the airport');
-  assert.equal(out.flag, false, 'and a signed-out click is not sent later by the next signed-in save');
-});
-
-// v24200 — THE ROW SIZE FOLLOWS THE SIGNED-IN RULE. applyAirportConfigToBoard hands
-// _fidsRowSize the device layer of the rest of the look (fidsDeviceLook), which is
-// empty on a signed-out board, so a visitor sees the size of the airport, else the
-// start size. A click needs a session, and a size an operator clicked (the worker
-// refuses the push) is not sent later by an admin save or Publish on that screen.
-test('signed out, the row size is the size of the airport: no copy of this device and no click of this screen sets it', () => {
-  // the real board: the pick of this device waits for staff, and nothing of it is deleted
-  const b = board();
-  b.setDevice({ logoSize: 'large', savedAt: 9000 });
-  b.setCloud({ updatedAt: 5000, logoSize: 'medium' });
-  assert.equal(b.apply(), 'medium', 'signed out: the airport size, though this device holds a newer pick');
-  assert.equal(b.device().logoSize, 'large', 'the pick is kept for staff, not deleted');
-  b.signIn();
-  assert.equal(b.apply(), 'large', 'signed in: the pick of this device');
-  b.signOut();
-  assert.equal(b.apply(), 'medium', 'signed out again: the airport size');
-  b.setCloud({ updatedAt: 5000 });
-  assert.equal(b.apply(), 'small', 'no airport size: the start size, never the device copy');
-  // a bag screen: its own pick while staff are signed in; for visitors the size an
-  // editor picked on it (v24200 review: fids_bag_size_IATA, signed for), else the
-  // start size, never the size of the airport
+// v24200 — a size picked on a bag screen shows while staff are signed in there
+// (fidsDeviceLook, empty on a signed-out board); for visitors, the size an editor
+// picked on it (fids_bag_size_IATA, signed for), else the start size, never the
+// size of the airport.
+test('signed out, a bag screen shows the size an editor picked on it, else the start size', () => {
   const g = board('bids');
   g.setDevice({ logoSize: 'medium', savedAt: 3000 });
   g.setCloud({ updatedAt: 2000, logoSize: 'large' });
@@ -344,39 +222,6 @@ test('signed out, the row size is the size of the airport: no copy of this devic
   assert.equal(g.saveBagSize(null), true, 'Reset takes it away');
   g.signOut();
   assert.equal(g.apply(), 'small', 'signed out after a Reset: the start size');
-
-  // a click on a signed-out screen sets nothing and leaves nothing waiting to be sent
-  const seen = { applied: [], lit: [], saves: 0 };
-  const c = {
-    _cuCurrentSize: '', _cuSizeClicked: false, _cuSizePush: false, _acGetToken: () => null,
-    _cuLightSize(s) { seen.lit.push(s); }, _applyLogoSize(s) { seen.applied.push(s); }, _cuOnBags: () => false,
-    cuApplyAndSave() { seen.saves++; }
-  };
-  vm.runInNewContext(fnSource(MENU, 'cuSetSize') + ';cuSetSize("large");', c);
-  assert.deepEqual(seen, { applied: [], lit: [], saves: 0 }, 'signed out: the rows keep the airport size');
-  assert.equal(c._cuCurrentSize, '');
-  assert.equal(c._cuSizePush, false, 'no size waits for the next signed-in save');
-
-  // an operator clicks a size: the airport is not sent it, then or later
-  const sent = [], notes = [];
-  const p = {
-    role: 'operator', _acGetToken: () => 'tok', _cuSyncNote: (k) => notes.push(k), _cuSizePush: true,
-    setTimeout: (fn) => { fn(); return 1; }, clearTimeout() {},
-    localStorage: { getItem: () => null, setItem() {} },
-    _AC_WORKER_URL: 'https://worker.test', console: { log() {}, warn() {} },
-    _acFetch: (url, opts) => { sent.push(JSON.parse(opts.body)); return new Promise(() => {}); }
-  };
-  p.fidsSignedInRole = () => p.role;
-  vm.runInNewContext('var _cuCloudTimer = null;' + fnSource(MENU, '_cuCloudPush') + ';this.push = _cuCloudPush;', p);
-  p.push('YQM', { logoSize: 'large' });
-  assert.equal(sent.length, 0, 'the worker refuses an operator: nothing is sent');
-  assert.deepEqual(notes, ['notAdmin']);
-  assert.equal(p._cuSizePush, false, 'and the click is dropped like a signed-out one');
-  p.role = 'admin';   // an admin signs in on this screen and publishes the look kept here
-  p.push('YQM', { theme: 'mist', logoSize: 'large' });
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].theme, 'mist');
-  assert.equal('logoSize' in sent[0], false, 'the size the operator clicked is not sent with it');
 });
 
 // v24200 (review) — THE BAG SCREENS KEEP THEIR ROW SIZE WHEN NOBODY IS SIGNED IN,
@@ -418,37 +263,29 @@ test('signed in, a bag screen whose copy lost its size to a newer airport save k
   assert.equal(g.device().logoSize, undefined, 'the copy gave its size up to the newer airport save');
 });
 
-test('the menu lights the size the board shows and never sets the board by painting', () => {
-  const shown = (prefs, cloud, page) => {
-    const ctx = {
-      BOARD_DENSITY_DEFAULTS: {}, BOARD_DENSITY_FALLBACK: 'small',
-      document: { body: { dataset: page ? { page } : {} } },
-      _acCurrentCode: () => 'YQM', getAirportConfig: () => cloud
-    };
-    vm.runInNewContext(fnSource(CORE, '_fidsRowSize') + fnSource(MENU, '_cuOnBags') + fnSource(MENU, '_cuShownSize') + ';this.out = _cuShownSize(' + JSON.stringify(prefs) + ');', ctx);
-    return ctx.out;
-  };
-  assert.equal(shown({}, { logoSize: 'large' }), 'large', 'no pick here: the pill of the airport size lights');
-  assert.equal(shown({}, { logoSize: 'large' }, 'bids'), 'small', 'a bag screen lights its own size');
-  assert.equal(shown({ logoSize: 'medium' }, { logoSize: 'large' }), 'medium');
-  assert.equal(shown({}, null), 'small');
-  const wrap = MENU.slice(MENU.indexOf('if (_origPaintForm) {'), MENU.indexOf('function _cuFormSize('));
-  assert.ok(wrap.includes('_cuLightSize(_cuShownSize(prefs))'));
-  assert.ok(!wrap.includes('_applyLogoSize('), 'painting the form does not set the board');
+test('the menu lights the size the bag screen shows', () => {
+  const shown = (o) => vm.runInNewContext(fnSource(CORE, '_fidsRowSize') + fnSource(MENU, '_cuShownSize') + ';_cuShownSize(' + JSON.stringify(o.prefs || {}) + ');', {
+    BOARD_DENSITY_DEFAULTS: {}, BOARD_DENSITY_FALLBACK: 'small', _acCurrentCode: () => 'YQM',
+    _fidsTvBagSize: () => o.tv || '', fidsBagRowSize: () => o.kept || ''
+  });
+  assert.equal(shown({}), 'small', 'nothing picked: the start size');
+  assert.equal(shown({ kept: 'large' }), 'large', 'the size kept for this screen');
+  assert.equal(shown({ prefs: { logoSize: 'medium' }, kept: 'large' }), 'medium', 'the pick of this browser first, as the board draws it');
+  assert.equal(shown({ prefs: { logoSize: 'medium' }, tv: 'large' }), 'large', 'the size on the line of this TV (Screens) before both');
+  assert.equal(shown({ prefs: { logoSize: 'huge' } }), 'small');
   assert.ok(!/function _initLogoSize/.test(MENU), 'the 600 ms pass that put boards on Small is gone');
-  assert.ok(!MENU.includes("_applyLogoSize((p && p.logoSize) || 'small')"));
-  assert.match(fnSource(MENU, 'cuSetSize'), /_applyLogoSize\(_cuCurrentSize\);[\s\S]*cuApplyAndSave\(\);/, 'a click still applies at once and saves');
 });
 
-test('the menu says what the buttons set and where it goes', () => {
-  assert.match(MENU_HTML, /<div class="sm-label">Row size <span[^>]*>\(the rows and their logos\)<\/span><\/div>/);
-  assert.ok(!MENU_HTML.includes('Logo Size <span'), 'the old name is gone');
-  const note = /<div id="cuSizeNote"[^>]*>([^<]+)<\/div>/.exec(MENU_HTML);
+test('the buttons are on a baggage screen only, and the other sizes are named with their place on the settings page', () => {
+  const box = MENU_HTML.slice(MENU_HTML.indexOf('<div id="cuBagSize"'), MENU_HTML.indexOf('id="cuSizeTv"'));
+  assert.match(box, /Row size of this baggage screen/);
+  for (const n of ['Small', 'Medium', 'Large']) assert.match(box, new RegExp('id="cuSize' + n + '"'), n);
+  const note = /<div id="cuSizeNote"[^>]*>([^<]+)<\/div>/.exec(box);
   assert.ok(note, 'a note under the buttons');
-  assert.match(note[1], /every screen at this airport/);
-  assert.match(note[1], /this screen only/);
-  const pills = MENU_HTML.indexOf('id="cuSizeLarge"');
-  assert.ok(pills > 0 && note.index > pills, 'the note sits under the buttons');
+  assert.equal(note[1].trim(), 'This screen only. It keeps the size when nobody is signed in.');
+  const css = fs.readFileSync(path.join(root, 'css', 'menu.css'), 'utf8');
+  assert.match(css, /body:not\(\[data-page="bids"\]\) #cuBagSize \{ display: none; \}/);
+  assert.match(MENU_HTML, /The departures and arrivals boards: the <a href="https:\/\/settings\.orionconnected\.com\/#look"[^>]*>settings page<\/a> \(Look, Row size\)/);
 });
 
 test('the worker keeps only a size the boards know', async () => {

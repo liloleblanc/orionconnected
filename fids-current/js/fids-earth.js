@@ -96,7 +96,7 @@
        never set, the boards show their plain ground (the old backdrop only
        where the airport chose Classic, v24144).
      · ?floor=classic | ?floor=earth on one screen (review, emergencies), then
-       the airport's Customize choice (html[data-fids-floor-pref], set by
+       the airport's own choice (html[data-fids-floor-pref], set by
        fids-core.js from the field floor: '' or earth is Earth, classic is the
        earlier backdrop).
      · html[data-fids-floor=earth] is set only once a planet has painted (or
@@ -156,7 +156,7 @@
   var BLOB_BUDGET = 8e6;            // compressed pictures kept at hand, bytes
   var RETRY_MS = 600000;            // a floor with no picture is tried again after this
   var WAIT_MS = 60000;              // a planet not up by then: the old backdrop meanwhile
-  var PLACES_URL = '/js/earth-places.js?v=24254';   // every other place's position and zone (loadPlaces)
+  var PLACES_URL = '/js/earth-places.js?v=24255';   // every other place's position and zone (loadPlaces)
   var PLACES_WAIT_MS = 6000;        // the most a floor waits for them before it is drawn without
   var HALO = '#020a1c';
 

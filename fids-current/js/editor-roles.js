@@ -31,8 +31,8 @@
 
   // Minimum role rank required to see each section capability.
   var CAP_MIN = {
-    'look-basic':   RANK.viewer,    // theme, ticker
-    'look-adv':     RANK.operator,  // fonts, custom colours, layout
+    'look-basic':   RANK.viewer,    // where the theme is set, the night look (shown)
+    'look-adv':     RANK.operator,  // logo position, the Display Studio link
     'blocks':       RANK.operator,  // GIDS gate blocks
     'display-opts': RANK.operator,  // display options, background
     'admin':        RANK.admin      // middle-screen media, reset-all
@@ -72,7 +72,7 @@
         if (!allowed) {
           if (el.getAttribute('data-er-hidden') !== '1') {
             // Save the element's own inline display once so we can restore
-            // it exactly (important for JS-toggled blocks like cuColorsWrap).
+            // it exactly (important for JS-toggled blocks like cuVisitorNote).
             el.setAttribute('data-er-disp', el.style.display || '');
             el.setAttribute('data-er-hidden', '1');
             el.style.display = 'none';

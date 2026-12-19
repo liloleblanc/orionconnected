@@ -751,10 +751,10 @@ test('no stylesheet paints a status row by its place on the board', () => {
 });
 
 test('the palettes a board is given leave every status row to the grammar', () => {
-  // The airport palette (fids-core.js) and the Customize preview (menu.js)
-  // write zebra rules of their own at run time; each skips exactly the rows
-  // of FIDS_STATUS_ROW_SEL (tests/delayed-ink-menu-palette.test.js runs
-  // them). The theme rules applyTheme writes are in the sweep above.
+  // The airport palette (fids-core.js) writes zebra rules of its own at run
+  // time; each skips exactly the rows of FIDS_STATUS_ROW_SEL. The theme rules
+  // applyTheme writes are in the sweep above. The Customize preview (menu.js)
+  // wrote some too until v24255: it writes none now.
   const nsF = (/var _nsF = '([^']+)'/.exec(CORE) || [])[1];
   const nsB = (/var _nsB = '([^']+)'/.exec(CORE) || [])[1];
   const of = (s) => [...String(s).matchAll(/:not\(\.([\w-]+)\)/g)].map((m) => m[1]).sort();
@@ -766,10 +766,11 @@ test('the palettes a board is given leave every status row to the grammar', () =
       if (!/:nth-child\((odd|even)\)/.test(line) || !/background/.test(line) || !/(tbody tr|bidsv2-flight-row)/.test(line)) continue;
       zebras++;
       if (/\$\{t\.row(Odd|Even)\}/.test(line)) continue;   // applyTheme, swept above
-      assert.match(line, /_nsF|_nsB|_cuNsF|_cuNsB/, file + ': a zebra written at run time skips the status rows: ' + line.trim().slice(0, 160));
+      assert.equal(file, 'fids-core.js', 'the menu writes no row rule: ' + line.trim().slice(0, 160));
+      assert.match(line, /_nsF|_nsB/, file + ': a zebra written at run time skips the status rows: ' + line.trim().slice(0, 160));
     }
   }
-  assert.ok(zebras >= 6, zebras + ' zebra rules written at run time');
+  assert.ok(zebras >= 4, zebras + ' zebra rules written at run time');
 });
 
 test('no note beside the rules still describes a second stripe of a status row', () => {

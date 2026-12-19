@@ -596,16 +596,19 @@ test('the old menu: on a TV with its own background or bag row size, those contr
   assert.match(MENU, /_cuLightSize\(_cuShownSize\(prefs\)\);\s*try \{ _cuTvChoiceLocks\(\); \} catch \(eL\) \{\}/);
   // a size click on such a baggage TV does nothing
   const seen = { applied: [], saves: 0 };
-  const c = { _cuCurrentSize: '', _acGetToken: () => 'tok', _cuOnBags: () => true, _fidsTvBagSize: () => 'large',
-    _cuLightSize() {}, _applyLogoSize(s) { seen.applied.push(s); }, cuApplyAndSave() { seen.saves++; } };
+  const c = { _acGetToken: () => 'tok', _cuOnBags: () => true, _fidsTvBagSize: () => 'large', _acCurrentCode: () => 'YQM',
+    _cuLightSize() {}, _applyLogoSize(s) { seen.applied.push(s); }, _cuKeep() { seen.saves++; }, _cuApplyHere() {} };
   vm.runInNewContext(lift(MENU, 'cuSetSize') + ';cuSetSize("small");', c);
   assert.deepEqual(seen, { applied: [], saves: 0 });
   c._fidsTvBagSize = () => '';
   c._cuSaveBagSize = () => true;
   vm.runInNewContext(lift(MENU, 'cuSetSize') + ';cuSetSize("small");', c);
-  assert.deepEqual(seen.applied, ['small'], 'with none, as before');
+  assert.deepEqual(seen, { applied: ['small'], saves: 1 }, 'with none, as before');
   // and the menu lights the size the TV shows
-  assert.match(lift(MENU, '_cuShownSize'), /if \(_cuOnBags\(\) && typeof _fidsTvBagSize === 'function' && _fidsTvBagSize\(\)\) _sz = _fidsTvBagSize\(\);/);
+  const lit = (tv) => vm.runInNewContext(lift(MENU, '_cuShownSize') + ';_cuShownSize({ logoSize: "medium" });',
+    { _fidsTvBagSize: () => tv, _acCurrentCode: () => 'YQM', fidsBagRowSize: () => '', _fidsRowSize: () => 'small' });
+  assert.equal(lit('large'), 'large');
+  assert.equal(lit(''), 'medium');
   // v24250 — the bar of the gate had a second copy of these controls (the
   // Background squares and their gear, moved into Display of the menu bar),
   // switched off the same way. It is gone: Customize > Background, above, is
@@ -624,7 +627,7 @@ test('the old menu says when an airline scene kept here is not one visitors get 
   const run = (store) => {
     const c = { localStorage: { getItem: (k) => (k in store ? store[k] : null) }, getAirportConfig: () => null, document: { getElementById: () => null } };
     vm.createContext(c);
-    vm.runInContext(/var _CU_VISITOR_LOOK = \[[^\]]*\];/.exec(MENU)[0] + lift(MENU, '_cuFontOffered') + lift(MENU, '_cuDeviceKeys') + lift(MENU, '_cuVisitorDiff') + ';this.diff = _cuVisitorDiff;', c);
+    vm.runInContext(lift(MENU, '_cuDeviceKeys') + lift(MENU, '_cuVisitorDiff') + ';this.diff = _cuVisitorDiff;', c);
     return Array.from(c.diff('YQM').keys);
   };
   assert.deepEqual(run({ fids_airline_bg_pick: '2' }), ['airline scene'], 'a scene picked before v24246, or while signed out');
