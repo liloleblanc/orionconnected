@@ -116,6 +116,17 @@
       + 'body.fids-light-board .mbar-panel option,'
       + 'body.fids-light-board .mbar-panel input,'
       + 'body.fids-light-board .mbar-panel textarea{color:#16283C !important;background:#ffffff !important;border-color:#C7D2DD !important;}'
+      // v24260 — the boxes of Stock pictures that stay dark on a light board
+      // (the library list, the stock found, the move box, the three filters,
+      // the line after Add) have white ink: the navy above was navy on navy
+      // there, about 1:1. Apply is amber and keeps the navy.
+      + 'body.fids-light-board .mbar-panel #mlLibraryList *,'
+      + 'body.fids-light-board .mbar-panel #mlVzResults *,'
+      + 'body.fids-light-board .mbar-panel #mlLibFlash,'
+      + 'body.fids-light-board .mbar-panel #mlBulkPanel *:not(select):not(option):not(.sm-btn),'
+      + 'body.fids-light-board .mbar-panel #mlFilterAll,'
+      + 'body.fids-light-board .mbar-panel #mlFilterVideo,'
+      + 'body.fids-light-board .mbar-panel #mlFilterImage{color:#ffffff !important;}'
       + 'body.fids-light-board .mbar-panel .sm-sec-title,'
       + 'body.fids-light-board .mbar-panel .mbar-sec{color:#6b7c92 !important;}'
       // v24250 — no .mbar-theme rule: the Quick theme and Font lists it drew are gone
@@ -151,6 +162,8 @@
       // v24250 — a plain line in a dropdown saying where a control went
       + '.mbar-moved{font-size:12px;line-height:1.4;color:#9ca3af;padding:2px 9px;}'
       + 'body.fids-light-board .mbar-moved{color:#5b6b80;}'
+      + '.mbar-moved a{color:#f0b429;}'
+      + 'body.fids-light-board .mbar-moved a{color:#16283C;}'
       // v24204 — Sign in: at the right end, outlined, and only while signed out
       + '.ctrl .mbar-signin{margin-left:auto;border:1px solid rgba(255,255,255,.35);}'
       + 'body.fids-light-board .ctrl .mbar-signin{border-color:rgba(13,36,64,.35);}'
@@ -193,10 +206,25 @@
         if (!was && typeof window._syncMenu === 'function') {
           try { window._syncMenu(); } catch (err) {}
         }
+        if (!was) keepOnScreen(p);
         armHide();
       });
       g.appendChild(b); g.appendChild(p);
       return { root: g, panel: p };
+    }
+    // v24260 — A DROPDOWN STAYS ON THE SCREEN. It opens from the left edge of
+    // its title, and the titles of an Admin now reach far enough right that
+    // Stock pictures and Options ran off a screen 1280 wide. One that would
+    // pass the right edge moves left by just what is missing, and never past
+    // the left edge.
+    function keepOnScreen(p) {
+      try {
+        p.style.left = '0px';
+        var r = p.getBoundingClientRect();
+        var over = Math.ceil(r.right - (document.documentElement.clientWidth - 8));
+        over = Math.min(over, Math.floor(r.left - 8));
+        if (over > 0) p.style.left = -over + 'px';
+      } catch (e) {}
     }
     function closeAll() {
       document.querySelectorAll('.mbar-group.open').forEach(function (x) { x.classList.remove('open'); });
@@ -234,8 +262,15 @@
       return b;
     }
     // v24250 — one plain staff line in a dropdown: where a control went
-    function note(panel, text) {
+    // v24260 — with a link to the settings page in it (Look) where it went there
+    function note(panel, text, after) {
       var n = document.createElement('div'); n.className = 'mbar-moved'; n.textContent = text;
+      var a = document.createElement('a');
+      a.href = SETTINGS_PAGE + '#look'; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      a.textContent = 'settings page';
+      n.appendChild(a);
+      var rest = document.createElement('span'); rest.textContent = after;
+      n.appendChild(rest);
       panel.appendChild(n);
       return n;
     }
@@ -246,7 +281,8 @@
     // v24200 — Display is a visitor dropdown: the screen type and the gate or
     // belt are for visitors, the rest of it (the Airport button) is not.
     // v24250 — Background (the three squares and the gear) and Font are gone
-    // from it: Customize has both, for the people who may change them.
+    // from it: Customize has the first, the settings page the second, for the
+    // people who may change them.
     var gDisplay = group('Display', true, 'barDisplay');
     move('screenTypeSel', gDisplay.panel, 'Screen type', true, 'barScreenType');
     // v24233 — THE GATE OR BELT BOX HAS A HEADING: Gate over the gates of a
@@ -286,7 +322,8 @@
     // with their gear, moved out of the bar of the board, and a second Font
     // list) are gone. A User could change the font here although Customize
     // keeps it for Managers and Admins. One plain line says where they are.
-    note(gDisplay.panel, 'Font and background: Customize (Managers and Admins).');
+    // v24260 — the font is set on the settings page alone now.
+    note(gDisplay.panel, 'Font: the ', ' (Look). Background: Customize (Managers and Admins).');
 
     var gOps = group('Operations');
     move('testFlightBtn', gOps.panel);
@@ -305,14 +342,14 @@
     window.addEventListener('fids-signed-in-change', syncOps);
 
     var gOptions = group('Options');
-    // v24250 — Quick theme and Custom colours are gone: both were copies of
-    // the Theme of Customize, for the same people, and an Admin changed every
-    // screen of the airport with one click here. One plain line says where.
+    // v24250 — Quick theme and Custom colours are gone: both were copies, and
+    // an Admin changed every screen of the airport with one click here. One
+    // plain line says where the theme is (v24260: on the settings page alone).
     // On a screen of 700 px or less Customize is not in the bar (a staff
     // section is built on a wide screen only), so there this link is the way
     // to it: it opens the console on Customize. Where Customize is in the bar
     // the link is hidden (buildSections below).
-    note(gOptions.panel, 'Theme: Customize.');
+    note(gOptions.panel, 'Theme: the ', ' (Look).');
     var custLink = link(gOptions.panel, 'Customize', function () {
       var titles = document.querySelectorAll('.mbar-title');
       for (var i = 0; i < titles.length; i++) {
@@ -350,12 +387,17 @@
       // it, for Admins, as it was. In its place, a plain link to People,
       // shown to Admins with the other admin sections (the rail link
       // smUsersMoved in menu.html says when).
+      // v24260 — so is the Media dropdown: the library and the ads of each
+      // airline are Media on the settings page (the rail link smMediaMoved),
+      // and Stock pictures holds the two jobs the settings page does not have
+      // (the Vecteezy stock search, and sorting the library).
       var SECTIONS = [
         { title: 'Board',     tab: 'smTab_display', key: 'barBoard' },
         { title: 'Search',    tab: 'smTab_search',  key: 'barSearch' },
         { title: 'Customize', tab: 'smTab_customize' },
         { title: 'Airport',   tab: 'smTab_airport', gateBtn: 'smTabAirport' },
-        { title: 'Media',     tab: 'smTab_media',   gateBtn: 'smTabMedia' },
+        { title: 'Media',     tab: 'mbarMediaMoved', gateBtn: 'smMediaMoved', href: SETTINGS_PAGE + '#media' },
+        { title: 'Stock pictures', tab: 'smTab_media', gateBtn: 'smTabMedia' },
         { title: 'Users',     tab: 'mbarUsersMoved', gateBtn: 'smUsersMoved', href: SETTINGS_PAGE + '#people' }
       ];
       var made = {};
@@ -543,12 +585,11 @@
     });
     ctrl.appendChild(signIn);
 
-    // v24223 — a window the console opens over the page (the Media picker,
-    // the library editor, Pick from Library, the ad framing window) is moved
-    // to the page body, outside the dropdown, so its clicks reached this
-    // closer: ticking a video shut Media, and opening Media again reloaded it
-    // and dropped the picks before Save. Clicks inside such a window
-    // (marked data-mbar-keep) leave the dropdowns as they are.
+    // v24223 — a window the console opens over the page (Pick from Library,
+    // the ad framing window) is on the page body, outside the dropdown, so its
+    // clicks reached this closer and shut the dropdown it was opened from.
+    // Clicks inside such a window (marked data-mbar-keep) leave the dropdowns
+    // as they are.
     function inKeptWindow(t) {
       return !!(t && t.closest && t.closest('[data-mbar-keep]'));
     }

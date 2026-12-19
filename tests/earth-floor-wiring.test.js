@@ -144,22 +144,17 @@ test('the stylesheet: behind the switch, Orlando and the belts untouched, still,
   assert.match(rules, /#fidsBoard > \.content-area > #ocFloor \{[^}]*direction: ltr;/);
 });
 
-test('the Customize choice travels: panel, cloud, and the board layers', () => {
-  const menuHtml = rd('fids-current/menu.html'), menuJs = rd('fids-current/js/menu.js'), proxy = rd('workers/fids-proxy.js');
-  assert.match(menuHtml, /<select class="sm-select" id="cuFloor" onchange="cuApplyAndSave\(\)">/);
-  assert.match(menuHtml, /<option value="">Earth, now \(default\)/);
-  assert.match(menuHtml, /<option value="classic">Classic/);
-  // the panel reads the field only once it has painted it, and carries it forward otherwise
-  assert.match(menuJs, /if \(fl && fl\.dataset\.painted === '1'\) p\.floor = fl\.value;/);
-  assert.match(menuJs, /fl\.dataset\.painted = '1';/);
-  assert.match(menuJs, /if \(prefs\.floor !== undefined\) body\.floor = prefs\.floor;/, 'the cloud save sends it');
-  assert.match(menuJs, /_cuSyncNote\('floorDropped'\)/, 'a cloud that did not keep it says so');
-  assert.match(menuJs, /floorDropped: \[/);
-  // the cloud stores it, and only a value the boards know
+test('the choice travels: the settings page, the airport record, and the board', () => {
+  // v24260 — chosen on the settings page (Look, Bottom of the board); the old
+  // menu had the same choice, which is gone
+  const page = rd('settings-site/public/settings.js'), proxy = rd('workers/fids-proxy.js');
+  assert.match(page, /var FLOORS = \[\s*\{ value: '', label: 'Earth, now', same: \['earth'\] \},\s*\{ value: 'classic', label: 'Classic' \}\s*\];/);
+  assert.match(page, /simpleCard\(\{ key: 'floor', title: 'Bottom of the board', boards: 'departures and arrivals', field: 'floor', options: FLOORS/);
+  assert.doesNotMatch(rd('fids-current/js/menu.js'), /cuFloor|floorDropped/);
+  // the record stores it, and only a value the boards know
   assert.match(proxy, /\n\s*"floor",/);
   assert.match(proxy, /if \(cfg\.floor !== undefined && !\["", "earth", "classic"\]\.includes\(cfg\.floor\)\) delete cfg\.floor;/);
-  // the core sheds a device's copy for a newer cloud save, and sets the layer the module reads
-  assert.match(CORE, /_cloudOwned\.push\('floor'\);/);
+  // the core sets the layer the module reads, from the airport alone
   assert.match(CORE, /var _fl = _flUrl !== null \? _flUrl : _fidsAirportFloor\(iata\);/, 'the airport choice, never a device copy (v24144)');
   assert.match(CORE, /setAttribute\('data-fids-floor-pref', _fl === 'classic' \? 'classic' : 'earth'\)/);
   assert.match(MOD, /getAttribute\('data-fids-floor-pref'\) !== 'classic'/);

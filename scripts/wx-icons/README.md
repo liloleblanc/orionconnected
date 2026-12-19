@@ -1,6 +1,6 @@
 # Weather icons: Solid, Colour and the flat set
 
-The boards' **Weather icons** choice (Customize menu, per airport) draws on
+The boards' **Weather icons** choice (settings page, Look, per airport) draws on
 three Vecteezy packs for the day circles: solid black glyphs (87176261),
 flat colour icons (76738870) and white line icons on teal circles
 (50207959). The departures and arrivals rows, and every circle at night,
