@@ -3,7 +3,8 @@
 // video (a video keeps its id when the list is put in another order). The codes are
 // the airports the video is for: a video about a province, a state or a country
 // stands for its airports that have no video of their own. Read from the titles of
-// the lists on YouTube on 19 December 2026. A list that is not here plays in order.
+// the lists on YouTube on 19 December 2026. The other videos of a list that is here
+// play at random between the turns of the city; a list that is not here plays in order.
 window.FIDS_AD_CITY_VIDEOS = {
   // Air Canada, Nice travels (English)
   'PL361KjVt-YbLqNnKC78j1NsK4JZtIMsCw': {
@@ -123,4 +124,12 @@ window.FIDS_AD_CITY_VIDEOS = {
     'QoHmqoi1p0E': 'YFC', // Fredericton
     '6NRhRwUeY58': 'YSJ', // Saint John
   },
+};
+
+// The language of each of those lists: on a gate with two of them for the same city,
+// the language the board puts first leads (English, French at a Quebec airport).
+window.FIDS_AD_LIST_LANG = {
+  'PL361KjVt-YbLqNnKC78j1NsK4JZtIMsCw': 'en',
+  'PL361KjVt-YbJ9rU7cwcvSj-LJ2oRfFZmP': 'fr',
+  'PL4KCaIm0vYQCW56pJR5o60lJA_gJJfLhO': 'en',
 };
