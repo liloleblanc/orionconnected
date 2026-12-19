@@ -828,11 +828,14 @@ function fidsDeviceValue(key) {
 // The Customize copy of this browser (fids_customize_IATA) layers over the
 // airport config only while someone is signed in. On a signed-out screen the
 // airport look, the cloud copy, is the look.
-// v24260 — AND ONLY FOR WHAT THE MENU CAN STILL SET ON ONE SCREEN: the logo
-// position and, on a baggage screen, its row size. The theme, the colours,
-// the font, the weather icons, the bottom of the board, the row size of the
-// departures and arrivals, the flight numbers and the airline and weather
-// columns are set on the settings page for the whole airport. A copy saved
+// v24260 — AND ONLY FOR TWO PICKS OF ONE SCREEN: the logo position and, on a
+// baggage screen, its row size. v24267 — the menu has no button for either any
+// more (neither changed a picture on any screen). One saved before is still
+// handed over here, draws the same picture as none, and goes with Clear what
+// this screen keeps for itself (menu.js). The theme, the colours, the font,
+// the weather icons, the bottom of the board, the row size of the departures
+// and arrivals, the flight numbers and the airline and weather columns are
+// set on the settings page for the whole airport. A copy saved
 // before may still hold some of them, with nothing left here to change it
 // back, so they are not read any more: the airport wins. They stay stored
 // (Customize offers the colours to the airport, _cuKeptSets in menu.js).
@@ -882,19 +885,19 @@ function fidsDayNight(iata) {
 // px, so a size picked for the departures board is no pick for it). That pick
 // lived in the Customize copy of this browser, which shows only while someone
 // is signed in (fidsDeviceLook), so a wall screen went back to the start size
-// as soon as staff signed out. An editor click on a bag screen is also kept
-// under fids_bag_size_IATA now, signed for like the Day and night schedule
-// (fidsDeviceMark, written by _cuSaveBagSize in menu.js), and the board reads
-// it when the copy shown names no size: signed out, or after a newer airport
-// save took the size out of the copy. A value nobody signed for, or a size the
-// boards do not know, is no size.
+// as soon as staff signed out. An editor click on a bag screen was also kept
+// under fids_bag_size_IATA, signed for like the Day and night schedule
+// (fidsDeviceMark), until v24267, when the buttons left the menu: the belt
+// sign and the hall board draw the same at every size. The board still reads
+// one saved before when the copy shown names no size: signed out, or after a
+// newer airport save took the size out of the copy. A value nobody signed for,
+// or a size the boards do not know, is no size.
 // v24246 — A BAGGAGE TV WITH ITS OWN ROW SIZE ON ITS LINE IN THE SCREENS LIST
 // (choices.bagSize, read by fidsScreenChoices in host-airport.js) shows that
-// one, over the size picked on it in the menu and the start size: the first
-// paint, applyAirportConfigToBoard and the menu all ask here. The menu pills
-// are then switched off (menu.js). A TV with none does as before. Kept ready
-// but not offered on the settings page yet: the belt sign of today (bidsv3)
-// sizes its rows by the width of the list (_b3FitList), not by this size.
+// one, over a size picked on it before v24267 and the start size: the first
+// paint and applyAirportConfigToBoard ask here. A TV with none does as before.
+// Kept ready but not offered on the settings page yet: the belt sign of today
+// (bidsv3) sizes its rows by the width of the list (_b3FitList), not by this.
 function _fidsTvBagSize() {
   try {
     var C = (typeof window !== 'undefined') ? window.fidsScreenChoices : null;
@@ -6205,9 +6208,9 @@ let subScreenVal = '';
 // means the Hetzner console, which splits pasted lines mid-command.
 //
 // A default that lives in the code survives the wipe. A saved pref still wins:
-// menu.js only calls _applyLogoSize when fids_customize_<IATA> exists, and the
-// guard below only fills in an UNSET attribute — so any screen can still be
-// customised, and every airport not listed here is untouched.
+// the guard below only fills in an UNSET attribute, and applyAirportConfigToBoard
+// sets the size of the airport over it. Every airport not listed here is
+// untouched.
 // v23114 — SMALL IS THE DEFAULT EVERYWHERE
 // Only Orlando was listed, so
 // every other airport fell through to 'medium' — 66px board rows / 98px BAGS
@@ -6234,9 +6237,8 @@ try {
 
 // v24199 — THE ROW SIZE A BOARD OF THIS AIRPORT SHOWS: the size of the airport
 // (logoSize, settings page, Look, Row size), else the start size above. v24260 —
-// the size one device picked comes first on a baggage screen only: the old menu
-// sets no other any more, and fidsDeviceLook hands over no other. The menu
-// lights its buttons from the same function.
+// the size one device picked comes first on a baggage screen only: fidsDeviceLook
+// hands over no other (v24267: one saved before, the menu sets none any more).
 function _fidsRowSize(iata, userCfg, adminCfg) {
   var ok = function (v) { return v === 'small' || v === 'medium' || v === 'large'; };
   if (userCfg && ok(userCfg.logoSize)) return userCfg.logoSize;
@@ -52471,7 +52473,8 @@ function _apHeaderNameSet(el, iata, adminCfg) {
 //   1. Built-in V2_AIRPORT_THEME (factory defaults)
 //   2. Admin KV config (airport-wide, overrides #1)         — loaded by Phase 2 resolver
 //   3. What this screen has of its own while someone is signed in (v24260: the
-//      logo position, and the row size of a baggage screen) — fidsDeviceLook
+//      logo position, and the row size of a baggage screen; v24267: only one
+//      saved before, the menu sets neither any more) — fidsDeviceLook
 function applyAirportConfigToBoard(iata) {
   if (!iata) return;
   const apData = AP[iata] || { name: iata };
@@ -52639,7 +52642,8 @@ function applyAirportConfigToBoard(iata) {
   // The logo position: the pick of this screen while someone is signed in, else
   // the one of the airport, else the older one saved with its logo. v24260 —
   // the band every board wears (silk, display-overrides.css) keeps the logo in
-  // its middle, so Left and Right draw the same board today.
+  // its middle, so Left and Right draw the same board today. v24267 — the menu
+  // has no button for it any more; one saved before is still read here.
   const _layout = (_userCfg && _userCfg.logoPosition)
                 || _pref('logoPosition')
                 || (_adminCfg && _adminCfg.logo && _adminCfg.logo.position)
@@ -54658,7 +54662,6 @@ function renderMobile() {
   window._mobilePageFlights = page;
   const restHtml = page.map(f => renderMobileCompactCard(f, isDep, iata, tz, nowTs)).join('');
   document.getElementById('mobileCards').innerHTML = restHtml;
-  _fidsPhoneFitCards();
 }
 
 // ─── NEW MOBILE RENDERER (v216) ─────────────────────────────────────────────
@@ -54672,40 +54675,6 @@ function renderMobile() {
 // Single source of truth: this function. Helpers are pure render fns that
 // take a flight object and return HTML strings — no DOM mutation outside
 // the final innerHTML assignment.
-
-// v24265 — the layout of the phone list: the status beside the airline, or, when one card of
-// the list has no room for both, every status on the last line of its card
-// (.cc-tight, phone.css). Read in the task that draws the cards, so no card is ever
-// painted with a name under a status. A lettering still loading counts as its widest
-// (100px), and the list is read again once it is in.
-function _fidsPhoneFitCards() {
-  const box = document.getElementById('mobileCards');
-  if (!box || !box.querySelector('.cc-top')) return;
-  box.classList.remove('cc-tight');
-  const tops = box.querySelectorAll('.cc-top');
-  let tight = false;
-  for (let i = 0; i < tops.length && !tight; i++) {
-    const row = tops[i].firstElementChild, st = tops[i].lastElementChild;
-    const im = row.querySelector('img');
-    let w = row.getBoundingClientRect().width;
-    if (im && !im.complete) {
-      w = Math.max(w, 100);
-      im.addEventListener('load', _fidsPhoneFitSoon, { once: true });
-      im.addEventListener('error', _fidsPhoneFitSoon, { once: true });
-    }
-    tight = w + 8 + st.getBoundingClientRect().width > tops[i].getBoundingClientRect().width + 0.5;
-  }
-  box.classList.toggle('cc-tight', tight);
-}
-let _fidsPhoneFitT = 0;
-function _fidsPhoneFitSoon() {
-  if (_fidsPhoneFitT) return;
-  _fidsPhoneFitT = setTimeout(function () { _fidsPhoneFitT = 0; _fidsPhoneFitCards(); }, 60);
-}
-if (typeof window !== 'undefined' && window.addEventListener) {
-  window.addEventListener('resize', _fidsPhoneFitSoon);
-  try { document.fonts.addEventListener('loadingdone', _fidsPhoneFitSoon); } catch (e) {}
-}
 
 function _mobileBuildContext(f, isDep) {
   // Common fields used by both hero and compact renderers.
@@ -54745,6 +54714,32 @@ function _mobileBuildContext(f, isDep) {
   return { loc, cityDisplay, acc, cls, _hasGate, stTxt, flightDisplay };
 }
 
+// v24267 — where the passenger goes, under the time of the card: the gate of a departure; the
+// carousel of an arrival, as the Carousel column of the board prints it (the belt, without its
+// terminal). f.gate of an arrival is the gate it parks at: it stands there while no carousel is
+// known, under the word Gate, never under Carousel.
+function _mobilePlaceToGo(f, isDep) {
+  const gate = (f.gate && f.gate !== '—') ? String(f.gate).trim() : '';
+  if (!isDep) {
+    const m = f._belt ? /^(\w+)-(.+)$/.exec(String(f._belt)) : null;
+    const belt = String(m ? m[2] : (f._belt || '')).trim();
+    if (belt && belt !== '—') return { key: 'gateArr', val: belt };
+  }
+  return gate ? { key: 'gateDep', val: gate } : null;
+}
+
+// v24267 — the flight number as the card prints it, right after its airline: without the code
+// of the airline (AC8998 is 8998, 4N527 is 527, U28500 is 8500, EZY123 is 123). What is not a
+// code and a flight number (a tail number) stays whole.
+function _mobileFlightNo(flight) {
+  return String(flight || '').replace(/^(?!N\d+[A-Z]+$)(?:[A-Z]{3}|[A-Z]{2}|[A-Z]\d|\d[A-Z])[\s-]*(?=\d{1,4}[A-Z]?$)/i, '');
+}
+
+// v24267 — the card of the phone list: the time, named (Departure, Arrival), with the status
+// on its line; under it the gate, as big; beside the gate the airline with its flight number,
+// then the place. The new time of a delayed flight stands in its status, with its word, and
+// nowhere else. No long airline name shares a line with the status, so one layout holds for
+// every airline and every language
 function renderMobileCompactCard(f, isDep, iata, tz, nowTs) {
   const ctx = _mobileBuildContext(f, isDep);
   const { cityDisplay, acc, cls, _hasGate, stTxt, flightDisplay } = ctx;
@@ -54756,19 +54751,18 @@ function renderMobileCompactCard(f, isDep, iata, tz, nowTs) {
 
   const twx = TOMORROW_WX[f._locIata];
   const wxStr = twx && twx.current && twx.current.temp !== undefined
-    ? `<span class="cc-meta-wx">${displayTemp(Math.round(twx.current.temp))}</span>`
+    ? `<span class="cc-meta-wx" dir="ltr">${displayTemp(Math.round(twx.current.temp))}</span>`
     : '';
 
-  // Updated time inline arrow
   // v24029 — in the board's own clock, with the wall board's "+1"
-  let timeMain = _mClock(f.time) + _mDayPlus(f, tz);
-  let timeSub = '';
-  if (f.upd && (f.status === 'delayed' || f.status === 'early')) {
-    timeSub = `<span class="cc-time-arrow">→ ${_mClock(f.upd)}</span>`;
-  }
+  const timeMain = _mClock(f.time) + _mDayPlus(f, tz);
 
   // v24265 — a status that takes two lines breaks between its phrases, never inside one
   const stWhole = String(stTxt || '').replace(/([^\s·]) (?=[^\s·])/g, '$1\u00a0');
+
+  // the airline stands right before its number; with no airline to print, the number keeps its code
+  const flightNo = (airlineCode || f._airlineName) ? _mobileFlightNo(flightDisplay) : flightDisplay;
+  const toGo = _mobilePlaceToGo(f, isDep);
 
   const dirAttr = isDep ? 'dep' : 'arr';
   // Tap any flight → go straight to its gate (departures) or
@@ -54779,19 +54773,19 @@ function renderMobileCompactCard(f, isDep, iata, tz, nowTs) {
 
   return `<div class="mobile-compact ${acc} ${faded} ${cardFlash}${_hasGate ? ' has-gate' : ''} status-${f.status}" onclick="${click}"${cardAttrs}>
     <div class="cc-time">
+      <div class="cc-time-l">${TLbi(isDep ? 'depTime' : 'arrTime')}</div>
       <div class="cc-time-main">${timeMain}</div>
-      ${timeSub}
+      ${toGo ? `<div class="cc-gate"><span class="cc-gate-l">${TLbi(toGo.key)}</span><b><bdi dir="ltr">${fidsEscHtml(toGo.val)}</bdi></b></div>` : ''}
     </div>
     <div class="cc-mid">
+      <div class="cc-status ${cls}">${stWhole}</div>
       <div class="cc-top">
         <div class="cc-logo-row">${airlineLogo}</div>
-        <div class="cc-status ${cls}">${stWhole}</div>
+        <span class="cc-meta-flight">${fidsEscHtml(flightNo)}</span>
       </div>
-      <div class="cc-city">${String(cityDisplay || '—').replace(/\s\|\s/g, '\u00a0|\u00a0')}</div>
-      <div class="cc-meta">
-        <span class="cc-meta-flight">${flightDisplay}</span>
-        ${_hasGate ? `<span class="cc-meta-sep">·</span><span class="cc-meta-gate">${TLbi('gateDep')} ${f.gate}</span>` : ''}
-        ${wxStr ? `<span class="cc-meta-sep">·</span>${wxStr}` : ''}
+      <div class="cc-place">
+        <div class="cc-city">${String(cityDisplay || '—').replace(/\s\|\s/g, '\u00a0|\u00a0')}</div>
+        ${wxStr}
       </div>
     </div>
   </div>`;
@@ -68690,6 +68684,10 @@ function renderGateAd(index) {
       // 2026-11-16 — the hotel lists of the destination (js/hotel-list-card.js),
       // which pass their slot over until the list of the city is loaded
       if (typeof HotelListCard !== 'undefined' && HotelListCard.render(el)) return;
+    } else if (slide.type === 'placelist') {
+      // v24264 — the things to see and places to eat of the destination (the
+      // places part of js/hotel-list-card.js)
+      if (typeof HotelListCard !== 'undefined' && HotelListCard.renderPlaces(el)) return;
     } else if (slide.type === 'algonquin') {
       // v24148 — the page of the Algonquin Resort (js/algonquin-card.js), which
       // passes its slot over when it is not due at this gate
@@ -69212,6 +69210,7 @@ function _getGateAdDwellMs(slide) {
   // 2026-11-16 — the hotel lists: one card a view at the ten seconds of the
   // hotel pager, the last one held (the module counts the cards of the city).
   if (slide.type === 'hotellist') return (typeof HotelListCard !== 'undefined' && HotelListCard.dwellMs()) || 44000;
+  if (slide.type === 'placelist') return (typeof HotelListCard !== 'undefined' && HotelListCard.placesDwellMs()) || 44000;
   // v24012 — the centre cards: a minute each, as the weather card.
   if (_GATE_CARD_TYPES.indexOf(slide.type) >= 0) return _GATE_CARD_DWELL_MS;
   // v218.96: custom slides from the Gate Theme editor carry their own
@@ -70597,6 +70596,20 @@ function _buildGateAdSlideList() {
       }
       if (_hlAt >= 0) deck.splice(_hlAt + 1, 0, { type: 'hotellist' });
       else deck.push({ type: 'hotellist' });
+    }
+  } catch (e) {}
+  // v24264 — THINGS TO SEE AND PLACES TO EAT, right after the hotel lists (or
+  // at the end of the deck without them), on a gate whose flight goes to a
+  // city with a list of them. On since v24267: the one line PLACES_ON of
+  // js/hotel-list-card.js is the switch (off, placesDue answers only to its
+  // review link, ?placelist=YQM&scene=placelist). On a rotating screen every
+  // second load has them before the hotel lists (placesFirst): it leaves the
+  // gate as the hotel lists end, so a slide after them is never reached there.
+  try {
+    if (typeof HotelListCard !== 'undefined' && typeof HotelListCard.placesDue === 'function' && HotelListCard.placesDue()) {
+      var _plAt = deck.length;
+      for (var _plI = 0; _plI < deck.length; _plI++) if (deck[_plI] && deck[_plI].type === 'hotellist') { _plAt = _plI + (HotelListCard.placesFirst() ? 0 : 1); break; }
+      deck.splice(_plAt, 0, { type: 'placelist' });
     }
   } catch (e) {}
   // ── 9. v24012 — THE CENTRE CARDS, before boarding only (_gateCardsModel,

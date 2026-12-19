@@ -982,6 +982,27 @@ const HUB_PIN = `new Promise(function (res) {
 })`;
 const HUB_PAGE = (pg) => `(function () { var ps = document.querySelectorAll('#gateAdCarousel .hlc--hub .axr-page'); for (var k = 0; k < ps.length; k++) ps[k].classList.toggle('axr-page-on', k === ${Number(pg) | 0}); return ps.length; })()`;
 const HUB_UNPIN = `(function () { try { var u = new URL(location.href); u.searchParams.delete('hotellist'); u.searchParams.delete('scene'); history.replaceState(null, '', u.toString()); } catch (e) {} })()`;
+// v24264 — THINGS TO SEE AND PLACES TO EAT (HotelListCard.PLACES, Moncton). On the gates of
+// flights to Moncton, one group a pass; under their review pin, ?placelist=YQM, the deck shows every
+// card of the list: each is read in turn, and the pin comes off.
+const PLACES_PIN = `new Promise(function (res) {
+  try {
+    var u = new URL(location.href); u.searchParams.set('placelist', 'YQM'); u.searchParams.set('scene', 'placelist'); history.replaceState(null, '', u.toString());
+    Promise.resolve(HotelListCard.placesLoad('YQM')).then(function (doc) {
+      try {
+        if (!doc) return res('the list of YQM did not load');
+        var sl = _buildGateAdSlideList(), i = -1;
+        for (var k = 0; k < sl.length; k++) if (sl[k] && sl[k].type === 'placelist') { i = k; break; }
+        if (i < 0) return res('the deck has no places slot under the pin (' + sl.map(function (x) { return x && x.type; }).join(',') + ')');
+        _gateAdIndex = i; window._gateAdAuthChange = true; renderGateAd(i); window._gateAdAuthChange = false;
+        var n = document.querySelectorAll('#gateAdCarousel .hlc--places .axr-page').length;
+        res(n >= 2 ? n : 'the places slot shows ' + n + ' cards');
+      } catch (e) { window._gateAdAuthChange = false; res('error ' + e.message); }
+    }, function (e) { res('error ' + e); });
+  } catch (e) { res('error ' + e.message); }
+})`;
+const PLACES_PAGE = (pg) => `(function () { var ps = document.querySelectorAll('#gateAdCarousel .hlc--places .axr-page'); for (var k = 0; k < ps.length; k++) ps[k].classList.toggle('axr-page-on', k === ${Number(pg) | 0}); return ps.length; })()`;
+const PLACES_UNPIN = `(function () { try { var u = new URL(location.href); u.searchParams.delete('placelist'); u.searchParams.delete('scene'); history.replaceState(null, '', u.toString()); } catch (e) {} })()`;
 // 2026-10-20 — THE DECK TURNS WHEN THIS CHECK TURNS IT, AND EVERY TURN IS
 // READ. The gate's centre deck turns on its own clock (a turn at least every
 // 22 s, _restartGateAdsTimer), and for about a second of each turn the slide
@@ -1481,6 +1502,20 @@ async function runChunk(port, name, spec, sets) {
             }
           }
           await evalv(HUB_UNPIN);
+        }
+        // the cards of things to see and places to eat, under their review pin, each read (v24264)
+        if (spec.hub) {
+          const n = await evalv(PLACES_PIN, 20000);
+          if (typeof n !== 'number') problems.push(`the things to see and places to eat: ${n}`);
+          else {
+            await evalv(SETTLE(1500));
+            for (let pg = 0; pg < n; pg++) {
+              await evalv(PLACES_PAGE(pg));
+              await evalv(SETTLE(400));
+              problems.push(...await read(set, `placelist YQM p${pg}`));
+            }
+          }
+          await evalv(PLACES_UNPIN);
         }
         await evalv(CARD_RESET);
       }

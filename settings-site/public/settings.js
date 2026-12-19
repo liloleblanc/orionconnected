@@ -3298,8 +3298,10 @@
     // a reload keeps the airport picked since.
     try {
       var asked = /[?&]ap=([A-Za-z0-9]{3,4})(?:&|$)/.exec(String(root.location.search || ''));
-      if (asked && airportName(asked[1].toUpperCase())) {
-        state.airport = asked[1].toUpperCase();
+      // the code goes on from the list above, never the text of the address
+      var ours = asked && AIRPORTS.filter(function (a) { return a[0] === asked[1].toUpperCase(); })[0];
+      if (ours) {
+        state.airport = ours[0];
         root.localStorage.setItem(AIRPORT_KEY, state.airport);
       }
       if (asked) root.history.replaceState(root.history.state, '', String(root.location.pathname || '/') + String(root.location.hash || ''));

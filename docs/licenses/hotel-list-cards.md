@@ -251,6 +251,20 @@ white lettering, on the navy foot of the Moncton cards only.
 Hotels with no logo on the column (no official file, or only a white file that cannot read on
 cream) start their line with the empty cream cell; each says why in `logo_missing`.
 
+## Things to see and places to eat (v24264, on since v24267)
+
+The same cards, with no logo cell, for the things to see and places to eat of a city (Moncton YQM so far,
+`HotelListCard.PLACES`): a slot of their own (`placelist`) after the hotel lists, one card a category, a name, a
+street address and a telephone a line, at least two lines a card. Free guest information: no price, offer, slogan,
+rating or opening hours, and no logo, so nothing of a place is reproduced but its name. They show
+on every gate whose flight goes to the city or stops there (`PLACES_ON`), and on any gate under their review link,
+`gids.html?ap=<any>&gate=<n>&placelist=YQM&scene=placelist`; the whole list is in the phone app at `app.html?places=YQM`.
+
+The checked file is `scripts/places/data/yqm.json`, with the page and the day each fact was read (the place's own
+site, or the City of Moncton's), what was left out and why; the site serves the slim copy
+`fids-current/data/places/yqm.json`, made by `node scripts/places/build-runtime.js`. The rules are in
+`scripts/places/README.md`, the test in `tests/place-list-cards.test.js`.
+
 ## The faces: `fids-current/fonts/playfair-display/`, `fids-current/fonts/montserrat/`
 
 Playfair Display (names and headings) and Montserrat (everything else), Google Fonts builds

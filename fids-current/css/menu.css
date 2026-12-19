@@ -946,11 +946,6 @@ body:not(.sidebar-open) #fidsBoard {
 /* v24250 — the styles of One font for many airports (.bf-*) are gone with
    the panel: the settings page has it (Look, Font). */
 
-/* v24260 — the row size buttons set a baggage screen only, so they show on
-   one only (menu.js cuSetSize); the size of the departures and arrivals is
-   set on the settings page. */
-body:not([data-page="bids"]) #cuBagSize { display: none; }
-
 /* v24250 — THE LINES THAT SAY WHERE A PART WENT (.sm-moved, menu.html), and
    the note under Airline Logo Overrides. They are drawn in two places, like
    the panel above was: the dropdowns of the desktop menu bar (#1b2230,

@@ -57,7 +57,23 @@
    REVIEW: ?hotellist=YYG shows that city on any gate (inert without it), with ?scene=hotellist;
    ?hotellist=YYZ the two pages of a hub city; ?hotellist=YOW (a city without a list) shows its
    "Hotels in {CITY}" card; a code the board has no name for is no link (the gate shows what it
-   shows without one). */
+   shows without one).
+
+   THINGS TO SEE AND PLACES TO EAT (v24264): the same cards for a city of PLACES (Moncton), in a
+   slot of their own (the slide type is placelist) after the hotel lists, by category
+   (PLACE_AREAS): a line for each place with its name, street address and telephone, five a card.
+   A category with fewer than PLACES_MIN places open on the day has no card; the phone lists it.
+   No logo, so a card has no logo cell. A place with an official English and French name shows
+   both, in the order of the board, as every pair on it. The navy foot says what the list is:
+   free guest information, no endorsement. Its scan code opens the whole list in the phone app
+   (app.html?places=<code>&area=<category>). One group a pass of the deck, things to see then
+   places to eat, so the slot is never longer than the hotel lists; which comes first changes
+   from one page load to the next. Nothing closed for the season, nothing held back.
+   WHERE (v24267): on every gate whose flight goes to a city of PLACES, or stops there, as the
+   hotel lists (PLACES_ON). REVIEW: ?placelist=YQM&scene=placelist, on any gate, shows both
+   groups one after the other.
+   DATA: data/places/<code>.json, made by scripts/places/build-runtime.js from the checked file
+   (scripts/places/data/<code>.json: the page each fact was read on, and the day). */
 (function (root, factory) {
   var api = factory(root);
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -99,6 +115,25 @@
   // the trim of a card hotel's logo: its four sides in per cent, top right bottom left (crops
   // places only this form, so hubLogo takes only this form)
   var TRIM = /^inset\(([\d.]+)% ([\d.]+)% ([\d.]+)% ([\d.]+)%\)$/;
+  // THINGS TO SEE AND PLACES TO EAT. This line is the switch: true, they take their turn on every
+  // gate whose flight goes to a city of PLACES, after the hotel lists (on since v24267); false,
+  // they show under their review link only (?placelist=YQM). A change of it also updates the test
+  // that holds it (tests/place-list-cards.test.js, on by default) and the build number.
+  var PLACES_ON = true;
+  // a card only for a category with at least this many places open: one line alone is a blank card
+  var PLACES_MIN = 2;
+  // The cities with a checked list of places (data/places/<code>.json): the build step
+  // (scripts/places/build-runtime.js), the phone app and the tests read this one.
+  var PLACES = ['YQM'];
+  // The two groups, the categories of each in the order their cards take turns, the key of the
+  // heading of a category, and the key of the title of a group in the phone app.
+  var PLACE_GROUPS = ['see', 'eat'];
+  var PLACE_AREAS = { see: ['museums', 'nature', 'outings', 'shows'], eat: ['cafes', 'seafood', 'family', 'restaurants'] };
+  var PLACE_HEAD = {
+    museums: 'placesMuseums', nature: 'placesNature', outings: 'placesOutings', shows: 'placesShows',
+    cafes: 'placesCafes', seafood: 'placesSeafood', family: 'placesFamily', restaurants: 'placesRestaurants'
+  };
+  var PLACE_TITLE = { see: 'placesSeeIn', eat: 'placesEatIn' };
   // The pager of the hotel cards (fids-core.js) turns a card every ten seconds.
   var VIEW_MS = 10000;
   // The smallest text of a card, in pixels of the 1680x1050 screen the stylesheet is written at.
@@ -130,6 +165,9 @@
 
   var DATA = Object.create(null);
   var ASKED = Object.create(null);
+  // the lists of things to see and places to eat
+  var PLACE_DATA = Object.create(null);
+  var PLACE_ASKED = Object.create(null);
 
   // Material Icons (Google), Apache 2.0: the same family as the icons of the board
   var ICON = {
@@ -157,10 +195,11 @@
     try { t = String(root.FIDS_BUILD_TAG || '').replace(/^v/, ''); } catch (e) { t = ''; }
     return t;
   }
-  function dataUrl(iata) {
+  function fileUrl(dir, iata) {
     var t = tag();
-    return '/data/hotels/' + String(iata || '').toLowerCase() + '.json' + (t ? '?v=' + t : '');
+    return '/data/' + dir + '/' + String(iata || '').toLowerCase() + '.json' + (t ? '?v=' + t : '');
   }
+  function dataUrl(iata) { return fileUrl('hotels', iata); }
   // The list of a city, once loaded; null before (the deck passes the slot over until then).
   function get(iata) { return DATA[up(iata)] || null; }
   // A list handed in directly (the tests, and the app once it has read the file).
@@ -170,13 +209,25 @@
     var c = up(iata);
     if (CITIES.indexOf(c) < 0) return Promise.resolve(null);
     if (DATA[c]) return Promise.resolve(DATA[c]);
-    if (ASKED[c]) return ASKED[c];
+    return ask(ASKED, c, dataUrl(c), put);
+  }
+  function ask(asked, c, url, keep) {
+    if (asked[c]) return asked[c];
     if (typeof root.fetch !== 'function') return Promise.resolve(null);
-    ASKED[c] = root.fetch(dataUrl(c), { cache: 'no-cache' })
+    asked[c] = root.fetch(url, { cache: 'no-cache' })
       .then(function (r) { return r && r.ok ? r.json() : null; })
-      .then(function (doc) { return put(c, doc); })
-      .catch(function () { ASKED[c] = null; return null; });
-    return ASKED[c];
+      .then(function (doc) { return keep(c, doc); })
+      .catch(function () { asked[c] = null; return null; });
+    return asked[c];
+  }
+  // The places of a city, the same three ways.
+  function placesGet(iata) { return PLACE_DATA[up(iata)] || null; }
+  function placesPut(iata, doc) { if (doc && Array.isArray(doc.places)) PLACE_DATA[up(iata)] = doc; return placesGet(iata); }
+  function placesLoad(iata) {
+    var c = up(iata);
+    if (PLACES.indexOf(c) < 0) return Promise.resolve(null);
+    if (PLACE_DATA[c]) return Promise.resolve(PLACE_DATA[c]);
+    return ask(PLACE_ASKED, c, fileUrl('places', c), placesPut);
   }
 
   // ── THE RULES ─────────────────────────────────────────────────────────────
@@ -268,6 +319,75 @@
     return out;
   }
 
+  // ── THINGS TO SEE AND PLACES TO EAT ───────────────────────────────────────
+  // The names of a place for a board of those languages: its official name in each one that has
+  // one, in the order of the board; the one name it has where the board speaks neither.
+  function placeNames(p, L) {
+    var out = [];
+    if (p.names) (L || []).forEach(function (lg) { var n = p.names[lg]; if (n && out.indexOf(n) < 0) out.push(n); });
+    return out.length ? out : [p.name];
+  }
+  // The cards of the places of a city on that day: each category with a place open, its lines as
+  // the cards and the phone app draw them (also: the second name of a pair).
+  function placeCards(doc, date, tz, L) {
+    var out = [];
+    if (!doc || !Array.isArray(doc.places)) return out;
+    PLACE_GROUPS.forEach(function (g) {
+      PLACE_AREAS[g].forEach(function (a) {
+        var rows = doc.places.filter(function (p) { return p.area === a && isOpen(p, date, tz); }).map(function (p) {
+          var n = placeNames(p, L);
+          return { id: p.id, area: a, name: n[0], also: n[1] || '', address: p.address, phone: p.phone, website: p.website };
+        });
+        if (rows.length) out.push({ area: a, group: g, key: PLACE_HEAD[a], hotels: rows });
+      });
+    });
+    return out;
+  }
+  // The city of the review link of the places (?placelist=), or ''.
+  function placesReview() {
+    try {
+      var c = up(new URLSearchParams(root.location && root.location.search || '').get('placelist') || '');
+      return PLACES.indexOf(c) >= 0 ? c : '';
+    } catch (e) { return ''; }
+  }
+  // The city whose places a gate shows: the review link's; else, while the cards are on, the one
+  // its flight goes to, as for the hotels.
+  function placesCity() { return placesReview() || (PLACES_ON ? goesTo(PLACES) : ''); }
+  // The cards of one turn of the slot, each with at least PLACES_MIN places open (the phone app
+  // lists the others too, from placeCards): under the review link every card; on a gate, one
+  // group a pass of the deck (the other one when it has no card).
+  function placesShown(doc, o) {
+    var list = placeCards(doc, o.date == null ? null : o.date, o.tz, o.L)
+      .filter(function (c) { return c.hotels.length >= PLACES_MIN; });
+    if (o.all) return list;
+    var g = PLACE_GROUPS[Math.max(0, Number(o.pass) || 0) % PLACE_GROUPS.length];
+    var one = list.filter(function (c) { return c.group === g; });
+    return one.length ? one : list;
+  }
+  // Where the turns of the places start on this page load. A wall gate counts its passes from 0;
+  // a screen that loads the gate afresh on each visit (a rotating TV, the stream tour) is always
+  // on pass 0 and would show things to see every time, so each load starts at a turn of its own.
+  var PLACES_START = Math.floor(Math.random() * 1000);
+  function placesPass() { return PLACES_START + passNow(); }
+  // On a rotating screen the gate leaves at the first slide to end after its minute, and that is
+  // most often the end of the hotel list: the slide after it is never reached. There (the gate is
+  // in a frame, the test the deck makes before it posts a boundary) every second start puts the
+  // places before the hotel list. A wall gate always has them after it.
+  function placesFirst() {
+    try { return root.self !== root.top && Math.floor(PLACES_START / 2) % 2 === 1; } catch (e) { return false; }
+  }
+  function placesNow(c) { return placesShown(placesGet(c), { pass: placesPass(), tz: tzOf(c), all: !!placesReview() }); }
+  function placesDue() {
+    var c = placesCity();
+    if (!c) return false;
+    if (!placesGet(c)) { placesLoad(c); return false; }
+    return placesNow(c).length > 0;
+  }
+  function placesDwellMs() {
+    var c = placesCity();
+    return Math.max(1, c ? placesNow(c).length : 1) * VIEW_MS + 4000;
+  }
+
   // ── WHERE ─────────────────────────────────────────────────────────────────
   // The city of a review link (?hotellist=): a city with a list, or a code without one that the
   // board has a name for. Any other code is no link: the gate shows what it shows without one.
@@ -286,16 +406,19 @@
   function cityFor() {
     var r = review();
     if (r) return CITIES.indexOf(r) >= 0 ? r : '';
+    return goesTo(CITIES);
+  }
+  function goesTo(list) {
     try {
       var cf = root._gateCurrentFlight;
       if (!cf) return '';
       var dest = up(cf._locIata);
-      if (CITIES.indexOf(dest) >= 0) return dest;
+      if (list.indexOf(dest) >= 0) return dest;
       var legs = (typeof root._flightLegs === 'function') ? root._flightLegs(cf) : [];
       if (Array.isArray(legs)) {
         for (var i = legs.length - 1; i >= 0; i--) {
           var l = up(legs[i]);
-          if (CITIES.indexOf(l) >= 0 && HUBS.indexOf(l) < 0) return l;
+          if (list.indexOf(l) >= 0 && HUBS.indexOf(l) < 0) return l;
         }
       }
     } catch (e) {}
@@ -390,14 +513,14 @@
   }
   // The address the scan code opens: the full list of the city in the phone app, at the card's
   // area, with the airport of the screen as the app's own airport; for a city without a list,
-  // where it is (whereOf), for its map search.
-  function qrUrl(city, area, home, where) {
+  // where it is (whereOf), for its map search. what: the list it opens (hotels, or places).
+  function qrUrl(city, area, home, where, what) {
     var base = APP_HOST;
     try {
       var h = String(root.location && root.location.hostname || '');
       if (h && !/(^|\.)orionconnected\.(com|ca|app)$/i.test(h)) base = String(root.location.origin || '') + '/app';
     } catch (e) {}
-    return base + '?' + (home ? 'ap=' + encodeURIComponent(up(home)) + '&' : '') + 'hotels=' + encodeURIComponent(up(city))
+    return base + '?' + (home ? 'ap=' + encodeURIComponent(up(home)) + '&' : '') + (what || 'hotels') + '=' + encodeURIComponent(up(city))
       + (area ? '&area=' + encodeURIComponent(area) : '') + (WHERE.test(up(where)) ? '&in=' + up(where) : '');
   }
   // A name without its accents and its case, to compare two names.
@@ -519,6 +642,9 @@
       + '<div class="hlc-name"><span class="hlc-fit"><bdi translate="no">' + esc(h.name) + '</bdi>'
       + (tail || '') + '</span>' + (rest || '') + '</div>';
   }
+  // The second name of a pair, after the bar every pair of the board has. It may give way, whole
+  // (hlc-hub-cut, the mark the fitter looks for), when the two cannot share the line at the floor.
+  function alsoOf(name) { return '<span class="hlc-also hlc-hub-cut"><b class="hlc-sep"></b>' + dataOf(name) + '</span>'; }
   function line(h, L, city, BS) {
     var info = infoOf(h, true);
     // a resort: the drive from the airport, by road, after its name (a figure and its unit:
@@ -529,7 +655,7 @@
     }
     return '<li class="hlc-row" data-hotel="' + esc(h.id) + '">' + logoCell(h)
       + '<div class="hlc-text">'
-      +   nameOf(h, h.shuttle && h.shuttle.mark === true ? ico('shuttle', 'hlc-mark') : '', drive)
+      +   nameOf(h, (h.also ? alsoOf(h.also) : '') + (h.shuttle && h.shuttle.mark === true ? ico('shuttle', 'hlc-mark') : ''), drive)
       +   '<div class="hlc-info"><span class="hlc-fit">' + info + '</span></div>'
       + '</div></li>';
   }
@@ -541,7 +667,8 @@
     var bare = !rows.some(function (h) { return h.logo && h.logo.file; });
     var mark = rows.some(function (h) { return h.shuttle && h.shuttle.mark === true; });
     var osm = rows.some(function (h) { return h.drive && /OpenStreetMap/.test(String(h.drive.credit || '')); });
-    var head = linesOf(L, function (lg) { return BS.bs(HEAD[c.area], lg); }, HEAD[c.area]);
+    var key = c.key || HEAD[c.area], what = c.key ? 'places' : 'hotels';
+    var head = linesOf(L, function (lg) { return BS.bs(key, lg); }, key);
     var where = pairOf(L, function (lg) { return cityName(city, lg); });
     var scan = pairOf(L, function (lg) { return BS.bs('hotelListScan', lg); }, 'hotelListScan');
     var legend = mark ? '<span class="hlc-legend hlc-pairfit">' + ico('shuttle', 'hlc-mark') + '<span class="hlc-fit">'
@@ -557,11 +684,13 @@
       +     '<div class="hlc-title">' + head + '</div>'
       +     '<div class="hlc-say"><span class="hlc-fit">' + scan + '</span></div>'
       +   '</div>'
-      +   '<div class="hlc-scan"><div class="hlc-qr" data-qr-url="' + esc(qrUrl(city, c.area, o.home)) + '"></div></div>'
+      +   '<div class="hlc-scan"><div class="hlc-qr" data-qr-url="' + esc(qrUrl(city, c.area, o.home, '', what)) + '"></div></div>'
       + '</div>'
       + '<ol class="hlc-list' + (bare ? ' hlc-list--bare' : '') + '" style="--hlc-rows:' + rows.length + '">'
       +   rows.map(function (h) { return line(h, L, city, BS); }).join('') + '</ol>'
-      + '<div class="hlc-foot">' + legend + credit + (marks ? '<span class="hlc-marks">' + marks + '</span>' : '') + '</div>'
+      // the places: what the list is, one line for each language, as the foot of a hub city
+      + (c.key ? '<div class="hlc-foot hlc-hub-foot">' + linesOf(L, function (lg) { return BS.bs('hotelsNoEndorse', lg); }, 'hotelsNoEndorse') + '</div>'
+        : '<div class="hlc-foot">' + legend + credit + (marks ? '<span class="hlc-marks">' + marks + '</span>' : '') + '</div>')
       + '</div>';
   }
   // ── A HUB CITY ────────────────────────────────────────────────────────────
@@ -720,6 +849,19 @@
     }).join('');
     return '<div class="hlc' + (hub ? ' hlc--hub' : '') + (L.length < 2 ? ' hlc--one' : '') + '" data-city="' + esc(city) + '">'
       + '<div class="axr-pages hlc-views">' + html + '</div></div>';
+  }
+  // The slot of the places: a card a view. o.pass, o.date, o.home, o.tz as build(); o.all, every
+  // card (the review link). The lines of a card turn when its own group comes round again.
+  function buildPlaces(doc, L, o) {
+    o = o || {};
+    var city = up(doc && doc.iata), p = Math.max(0, Number(o.pass) || 0);
+    var list = placesShown(doc, { date: o.date, tz: o.tz || tzOf(city), pass: p, all: o.all, L: L });
+    if (!list.length) return '';
+    var rows = o.all ? p : Math.floor(p / PLACE_GROUPS.length);
+    return '<div class="hlc hlc--places' + (L.length < 2 ? ' hlc--one' : '') + '" data-city="' + esc(city) + '">'
+      + '<div class="axr-pages hlc-views">' + list.map(function (c, i) {
+        return card(doc, c, L, { pass: rows, home: o.home, first: i === 0 });
+      }).join('') + '</div></div>';
   }
   // The picture of the city behind the card: the same checked photograph the weather card shows
   // for it (fids-core's _wxCityPic, the day picture), only from the board's own set of pictures
@@ -955,19 +1097,31 @@
         : buildFind(findCity(), boardPair(), { home: String(root._gateIata || '') });
       // a hub city with no page open on the day: its "Hotels in" card
       if (!html && hubFind(c, doc)) html = buildFind(c, boardPair(), { home: String(root._gateIata || '') });
-      if (!html) return false;
-      if (el.__hlcHtml !== html || !el.querySelector(':scope > .hlc')) {
-        el.innerHTML = html;
-        el.__hlcHtml = html;
-        watch(el);
-      }
-      fit(el);
-      codes(el);
-      crops(el);
-      // the QR library may arrive after the first paint: draw the codes once it has
-      if (typeof root.QRCode === 'undefined' && root.setTimeout) root.setTimeout(function () { codes(el); }, 2500);
-      try { if (typeof root._axrPageSync === 'function') root._axrPageSync(); } catch (e2) {}
-      return true;
+      return paint(el, html);
+    } catch (e) { return false; }
+  }
+  function paint(el, html) {
+    if (!html) return false;
+    if (el.__hlcHtml !== html || !el.querySelector(':scope > .hlc')) {
+      el.innerHTML = html;
+      el.__hlcHtml = html;
+      watch(el);
+    }
+    fit(el);
+    codes(el);
+    crops(el);
+    // the QR library may arrive after the first paint: draw the codes once it has
+    if (typeof root.QRCode === 'undefined' && root.setTimeout) root.setTimeout(function () { codes(el); }, 2500);
+    try { if (typeof root._axrPageSync === 'function') root._axrPageSync(); } catch (e2) {}
+    return true;
+  }
+  // The slot of the places, drawn as the hotel lists are. False when nothing is due.
+  function renderPlaces(el) {
+    try {
+      var BS = store();
+      if (!el || !BS || typeof BS.pairLangs !== 'function' || !placesDue()) return false;
+      var c = placesCity();
+      return paint(el, buildPlaces(placesGet(c), boardPair(), { pass: placesPass(), home: String(root._gateIata || ''), tz: tzOf(c), all: !!placesReview() }));
     } catch (e) { return false; }
   }
   // The logos of the city's list, for the deck to warm before the slot comes round (a hub city:
@@ -988,6 +1142,7 @@
   // A review link (?hotellist=) asks for its list at once, so the pinned scene has it on its
   // first paint.
   try { if (review()) load(review()); } catch (e) {}
+  try { if (placesReview()) placesLoad(placesReview()); } catch (e) {}
 
   return {
     CITIES: CITIES,
@@ -1036,6 +1191,24 @@
     fit: fit,
     crops: crops,
     render: render,
-    media: media
+    media: media,
+    PLACES: PLACES,
+    PLACES_ON: PLACES_ON,
+    PLACES_MIN: PLACES_MIN,
+    placesPass: placesPass,
+    PLACE_GROUPS: PLACE_GROUPS,
+    PLACE_AREAS: PLACE_AREAS,
+    PLACE_HEAD: PLACE_HEAD,
+    PLACE_TITLE: PLACE_TITLE,
+    placesGet: placesGet,
+    placesPut: placesPut,
+    placesLoad: placesLoad,
+    placesCity: placesCity,
+    placeCards: placeCards,
+    placesDue: placesDue,
+    placesFirst: placesFirst,
+    placesDwellMs: placesDwellMs,
+    buildPlaces: buildPlaces,
+    renderPlaces: renderPlaces
   };
 });

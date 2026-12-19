@@ -196,7 +196,7 @@ test('the row of the board draws its capitals at least as tall as the digits of 
     return +(src.slice(at).match(/\{\s*height:\s*(\d+)px/) || [])[1];
   };
   const PHONE = read('fids-current/css/phone.css');
-  assert.ok(PHONE.includes('.mobile-compact .cc-logo-row { flex: 0 0 auto !important; height: auto !important; min-height: 24px !important;'), 'the line of the lettering on the phone card');
+  assert.ok(PHONE.includes('.mobile-compact .cc-top { display: block !important; margin: 6px 0 2px !important; min-height: 24px !important;'), 'the line of the lettering on the phone card');
   assert.ok(PHONE.includes('.mobile-compact .cc-city { font-size: 17px !important;'), 'the type of the city name under it');
   const card = groupOf('fids.css', '.card-logo.card-wordmark', '9K');
   assert.equal(card, groupOf('fids.css', '.card-logo.card-wordmark', 'WS'), 'at the height of WestJet, as on the row');

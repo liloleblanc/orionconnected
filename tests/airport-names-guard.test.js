@@ -61,8 +61,8 @@ const board = () => B_ || (B_ = H.LIST.board(H.ROOT));
 const theApp = () => A_ || (A_ = H.app(true));
 // a feed row read by the phone app (app.html adbToCard): its card
 const phoneCard = (A, ap, dep) => A.adbToCard(H.feedRow(ap, 0, dep), dep === false ? 'arr' : 'dep');
-// the text of the app's line under the city (rowSubParts)
-const lineOf = (A, card) => { let s = String(A.rowSubParts(card)), was; do { was = s; s = s.replace(/<[^>]*>/g, ''); } while (s !== was); return s.replace(/&#39;/g, "'").replace(/&amp;/g, '&'); };
+// the text of the app's line under the place: its stops on the way (viaHtml)
+const lineOf = (A, card) => { let s = String(A.viaHtml(card)), was; do { was = s; s = s.replace(/<[^>]*>/g, ''); } while (s !== was); return s.replace(/&#39;/g, "'").replace(/&amp;/g, '&'); };
 
 // what is a name of a place, not its code: something, never a dash, and
 // read without the code after it never the code itself, unless the place

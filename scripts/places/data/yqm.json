@@ -1,0 +1,1838 @@
+{
+ "schema": 1,
+ "iata": "YQM",
+ "city": "Moncton",
+ "province": "NB",
+ "built": "2026-12-18",
+ "about": "Things to see and places to eat in and around Moncton, for the cards of the gate centre deck and the list in the phone app (HotelListCard, the places part). Guest information only: a name, a street address and a telephone.",
+ "runtime": "fids-current/data/places/yqm.json, made by node scripts/places/build-runtime.js. Edit this file, never that one.",
+ "rules": {
+  "source": "Every fact was read on the place’s own site, or on the site of the City of Moncton for a place in the city, on the day in \"checked\"; a note says where the page prints it another way. The two tourism boards refused automated reading, so nothing comes from them. Never a map service or a review site.",
+  "status": "A place is listed only when its own page shows it is trading: opening hours, shows on sale, or a season with its days.",
+  "season": "A place with a season has its days (from, to: both open) and the year they were printed for. It shows on those days only.",
+  "one_line": "One line for a name: a place with more than one address has the Moncton one, the others are in other_addresses.",
+  "order": "Inside a category by town (Moncton, Dieppe, Riverview, Shediac, Pointe-du-Chêne, Memramcook, Alma), then by name. Nobody is first by choice.",
+  "names": "names holds the official English and French names when both were read on the place’s own site or on the City of Moncton’s; a board shows both, in its own order. Otherwise the one name there is.",
+  "never": "No price, no offer, no slogan, no rating, no opening hours on a card; no bar or brewery; nothing about oil or gas."
+ },
+ "towns": [
+  "Moncton",
+  "Dieppe",
+  "Riverview",
+  "Shediac",
+  "Pointe-du-Chêne",
+  "Memramcook",
+  "Alma"
+ ],
+ "refused": [
+  {
+   "site": "https://destinationmonctondieppe.ca/",
+   "answer": "HTTP 403 to an automated reader",
+   "checked": "2026-12-18"
+  },
+  {
+   "site": "https://tourismnewbrunswick.ca/",
+   "answer": "HTTP 403 to an automated reader",
+   "checked": "2026-12-18"
+  },
+  {
+   "site": "https://fr.avenircentre.com/",
+   "answer": "HTTP 403 to an automated reader",
+   "checked": "2026-12-18"
+  }
+ ],
+ "excluded": [
+  {
+   "group": "see",
+   "name": "Riverfront Park",
+   "kind": "duplicate",
+   "reason": "The same riverside as the tidal bore at Bore Park; its French name was not read.",
+   "source": "https://www.moncton.ca/en/things-do/parks/riverfront-park",
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "see",
+   "name": "Hopewell Rocks Provincial Park",
+   "kind": "season",
+   "reason": "Closed for the season; the page gives \"May to October\" and no days, so the day it opens again is not known.",
+   "source": "https://www.parcsnbparks.ca/parks/hopewell-rocks/",
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "see",
+   "name": "Fort Beauséjour – Fort Cumberland National Historic Site",
+   "kind": "season",
+   "reason": "Its 2026 season has ended and the 2027 days are not printed yet.",
+   "source": "https://parks.canada.ca/lhn-nhs/nb/beausejour",
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "see",
+   "name": "Magic Mountain",
+   "kind": "season",
+   "reason": "Closed, with no opening days printed.",
+   "source": "https://magicmountain.ca/",
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "see",
+   "name": "Aberdeen Cultural Centre",
+   "kind": "incomplete",
+   "reason": "Its own page gives events and no address or telephone as text; the address is only on another page.",
+   "source": "https://www.centreculturelaberdeen.com/evenements/",
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "see",
+   "name": "New Brunswick Railway Museum",
+   "kind": "incomplete",
+   "reason": "No page of its own was found.",
+   "source": null,
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "see",
+   "name": "Le Pays de la Sagouine",
+   "kind": "unreadable",
+   "reason": "Its own site did not open (its certificate is for another name).",
+   "source": null,
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "see",
+   "name": "The giant lobster of Shediac",
+   "kind": "incomplete",
+   "reason": "No official page about it was read.",
+   "source": null,
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "eat",
+   "name": "Catch22 Lobster Bar",
+   "kind": "incomplete",
+   "reason": "Its own page prints no address and no telephone.",
+   "source": "https://www.catch22lobsterbar.com/",
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "eat",
+   "name": "Lobster Deck",
+   "kind": "incomplete",
+   "reason": "Found only in a local business list, and seasonal.",
+   "source": null,
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "eat",
+   "name": "The Fishermen Restaurant",
+   "kind": "incomplete",
+   "reason": "Found only in a local business list.",
+   "source": null,
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "eat",
+   "name": "Captain Dan’s",
+   "kind": "season",
+   "reason": "Its own page says closed for the 2026 season, with no day to open again.",
+   "source": null,
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "eat",
+   "name": "Epoch Chemistry Coffee House",
+   "kind": "incomplete",
+   "reason": "Its own page prints no address and no telephone.",
+   "source": "https://epoch.coffee/pages/cafe-hours-roasting-days-shipping-days",
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "eat",
+   "name": "Les Brumes du Coude",
+   "kind": "incomplete",
+   "reason": "Its own page prints no address and no telephone.",
+   "source": null,
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "eat",
+   "name": "Café Cognito",
+   "kind": "unreadable",
+   "reason": "Its old address on the web now belongs to someone else.",
+   "source": null,
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "eat",
+   "name": "Café C’est la Vie",
+   "kind": "unreadable",
+   "reason": "Its own site did not open.",
+   "source": null,
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "eat",
+   "name": "Calactus",
+   "kind": "incomplete",
+   "reason": "Its own page prints no address.",
+   "source": null,
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "eat",
+   "name": "Clémentine",
+   "kind": "incomplete",
+   "reason": "Its own page says it is launching soon.",
+   "source": null,
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "eat",
+   "name": "Stacked",
+   "kind": "unreadable",
+   "reason": "Its own site answered with an error.",
+   "source": "https://stacked.ca/restaurant/moncton",
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "eat",
+   "name": "Fancy Pokket",
+   "kind": "incomplete",
+   "reason": "Its own page prints only its head office.",
+   "source": null,
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "eat",
+   "name": "Taj Mahal, Cinta Ria, Dandelion, Jitter Bean, Hynes, Brix, Halo, Rosoi",
+   "kind": "incomplete",
+   "reason": "No page of their own was found.",
+   "source": null,
+   "checked": "2026-12-18"
+  },
+  {
+   "group": "eat",
+   "name": "Pump House, Tide & Boar, Gahan House, St. James’ Gate, Gallagher’s",
+   "kind": "kind",
+   "reason": "Pubs and breweries: not a category of these cards.",
+   "source": null,
+   "checked": "2026-12-18"
+  }
+ ],
+ "places": [
+  {
+   "id": "acadian-museum",
+   "group": "see",
+   "area": "museums",
+   "name": "Acadian Museum",
+   "names": {
+    "en": "Acadian Museum",
+    "fr": "Musée acadien de l’Université de Moncton"
+   },
+   "address": {
+    "street": "405 Université Avenue",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": null,
+    "display": "405 Université Avenue, Moncton"
+   },
+   "phone": "(506) 858-4088",
+   "website": "https://www.umoncton.ca/umcm-maum/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.umoncton.ca/umcm-maum/accueil",
+    "note": "Opening hours for June to September and for October to May, so open all year."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.umoncton.ca/umcm-maum/node/25",
+     "checked": "2026-12-18",
+     "note": "The page prints the French name with \"(Acadian Museum)\" after it."
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.umoncton.ca/umcm-maum/node/19",
+     "checked": "2026-12-18",
+     "note": "The page prints \"405, avenue Université\"; the English form is the one the gallery in the same building prints."
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.umoncton.ca/umcm-maum/node/25",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.umoncton.ca/umcm-maum/accueil",
+     "checked": "2026-12-18",
+     "note": "Opening hours for June to September and for October to May, so open all year."
+    },
+    "name_fr": {
+     "verified": true,
+     "source": "https://www.umoncton.ca/umcm-maum/node/25",
+     "checked": "2026-12-18"
+    }
+   }
+  },
+  {
+   "id": "galerie-cohen",
+   "group": "see",
+   "area": "museums",
+   "name": "Galerie d’art Louise-et-Reuben-Cohen",
+   "address": {
+    "street": "405 Université Avenue",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": null,
+    "display": "405 Université Avenue, Moncton"
+   },
+   "phone": "(506) 858-4088",
+   "website": "https://www.umoncton.ca/umcm-ga/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.umoncton.ca/umcm-ga/node/118",
+    "note": "Opening hours for October to May and for June to September, so open all year."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.umoncton.ca/umcm-ga/node/118",
+     "checked": "2026-12-18",
+     "note": "Only a French name is printed, so only that one is shown."
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.umoncton.ca/umcm-ga/node/118",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.umoncton.ca/umcm-ga/node/118",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.umoncton.ca/umcm-ga/node/118",
+     "checked": "2026-12-18",
+     "note": "Opening hours for October to May and for June to September, so open all year."
+    }
+   }
+  },
+  {
+   "id": "resurgo-place",
+   "group": "see",
+   "area": "museums",
+   "name": "Resurgo Place",
+   "names": {
+    "en": "Resurgo Place",
+    "fr": "Place Resurgo"
+   },
+   "address": {
+    "street": "20 Mountain Road",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": "E1C 2J8",
+    "display": "20 Mountain Road, Moncton"
+   },
+   "phone": "(506) 856-4383",
+   "website": "https://www.resurgo.ca/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.resurgo.ca/information",
+    "note": "Open Tuesday to Sunday; closed 4 to 8 January 2027 for maintenance, and on holidays."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.resurgo.ca/information",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.resurgo.ca/information",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.resurgo.ca/information",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.resurgo.ca/information",
+     "checked": "2026-12-18",
+     "note": "Open Tuesday to Sunday; closed 4 to 8 January 2027 for maintenance, and on holidays."
+    },
+    "name_fr": {
+     "verified": true,
+     "source": "https://www.resurgo.ca/fr/information",
+     "checked": "2026-12-18"
+    }
+   }
+  },
+  {
+   "id": "thomas-williams-house",
+   "group": "see",
+   "area": "museums",
+   "name": "Thomas Williams House",
+   "names": {
+    "en": "Thomas Williams House",
+    "fr": "Maison Thomas-Williams"
+   },
+   "address": {
+    "street": "103 Park Street",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": null,
+    "display": "103 Park Street, Moncton"
+   },
+   "phone": "(506) 857-0590",
+   "website": "https://www.resurgo.ca/our-heritage-landmarks",
+   "season": {
+    "year_round": false,
+    "open": [
+     {
+      "from": "07-15",
+      "to": "08-23"
+     }
+    ],
+    "year": 2026,
+    "source": "https://www.resurgo.ca/our-heritage-landmarks",
+    "note": "Open 15 July to 23 August in 2026: closed now."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.resurgo.ca/our-heritage-landmarks",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.resurgo.ca/our-heritage-landmarks",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.resurgo.ca/our-heritage-landmarks",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.resurgo.ca/our-heritage-landmarks",
+     "checked": "2026-12-18",
+     "note": "Open 15 July to 23 August in 2026: closed now."
+    },
+    "name_fr": {
+     "verified": true,
+     "source": "https://www.resurgo.ca/fr/nos-lieux-patrimoniaux",
+     "checked": "2026-12-18"
+    }
+   }
+  },
+  {
+   "id": "monument-lefebvre",
+   "group": "see",
+   "area": "museums",
+   "name": "Monument-Lefebvre",
+   "address": {
+    "street": "480 Centrale Street",
+    "town": "Memramcook",
+    "province": "NB",
+    "postal_code": "E4K 3S6",
+    "display": "480 Centrale Street, Memramcook"
+   },
+   "phone": "(506) 758-9808",
+   "website": "https://monumentlefebvre.ca/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://monumentlefebvre.ca/en/visitez-en/tarifs-et-heures-d-ouverture",
+    "note": "Opening hours for every season; September to April, Thursday to Sunday."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://monumentlefebvre.ca/en/visitez-en/tarifs-et-heures-d-ouverture",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://monumentlefebvre.ca/en/visitez-en/tarifs-et-heures-d-ouverture",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://monumentlefebvre.ca/en/visitez-en/tarifs-et-heures-d-ouverture",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://monumentlefebvre.ca/en/visitez-en/tarifs-et-heures-d-ouverture",
+     "checked": "2026-12-18",
+     "note": "Opening hours for every season; September to April, Thursday to Sunday."
+    }
+   }
+  },
+  {
+   "id": "centennial-park",
+   "group": "see",
+   "area": "nature",
+   "name": "Centennial Park",
+   "names": {
+    "en": "Centennial Park",
+    "fr": "Parc du Centenaire"
+   },
+   "address": {
+    "street": "801 St. George Boulevard",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": null,
+    "display": "801 St. George Boulevard, Moncton"
+   },
+   "phone": "(506) 853-3333",
+   "website": "https://www.moncton.ca/en/things-do/parks/centennial-park",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.moncton.ca/en/things-do/parks/centennial-park",
+    "note": "Open dawn to dusk, with activities in every season."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/things-do/parks/centennial-park",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/things-do/parks/centennial-park",
+     "checked": "2026-12-18",
+     "note": "The page prints \"801 St. George Blvd.\"."
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/things-do/parks/centennial-park",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/things-do/parks/centennial-park",
+     "checked": "2026-12-18",
+     "note": "Open dawn to dusk, with activities in every season."
+    },
+    "name_fr": {
+     "verified": true,
+     "source": "https://www.moncton.ca/fr/a-faire-et-a-voir/parcs/parc-du-centenaire",
+     "checked": "2026-12-18"
+    }
+   }
+  },
+  {
+   "id": "irishtown-nature-park",
+   "group": "see",
+   "area": "nature",
+   "name": "Irishtown Nature Park",
+   "names": {
+    "en": "Irishtown Nature Park",
+    "fr": "Parc naturel d’Irishtown"
+   },
+   "address": {
+    "street": "1155 Elmwood Drive",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": null,
+    "display": "1155 Elmwood Drive, Moncton"
+   },
+   "phone": "(506) 853-3333",
+   "website": "https://www.moncton.ca/en/irishtown-nature-park",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.moncton.ca/en/irishtown-nature-park",
+    "note": "Open dawn to dusk all year."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/irishtown-nature-park",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/irishtown-nature-park",
+     "checked": "2026-12-18",
+     "note": "The page prints \"1155 Elmwood Dr.\"."
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/irishtown-nature-park",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/irishtown-nature-park",
+     "checked": "2026-12-18",
+     "note": "Open dawn to dusk all year."
+    },
+    "name_fr": {
+     "verified": true,
+     "source": "https://www.moncton.ca/fr/parc-naturel-irishtown",
+     "checked": "2026-12-18"
+    }
+   }
+  },
+  {
+   "id": "mapleton-park",
+   "group": "see",
+   "area": "nature",
+   "name": "Mapleton Park",
+   "names": {
+    "en": "Mapleton Park",
+    "fr": "Parc Mapleton"
+   },
+   "address": {
+    "street": "600 Mapleton Road",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": null,
+    "display": "600 Mapleton Road, Moncton"
+   },
+   "phone": "(506) 853-3333",
+   "website": "https://www.moncton.ca/en/things-do/parks/mapleton-park",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.moncton.ca/fr/a-faire-et-a-voir/parcs/parc-mapleton",
+    "note": "The French page says it is open all year (\"Ouvert toute l’année\"); dawn to dusk."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/things-do/parks/mapleton-park",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/things-do/parks/mapleton-park",
+     "checked": "2026-12-18",
+     "note": "The page prints \"600 Mapleton Rd.\"."
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/things-do/parks/mapleton-park",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.moncton.ca/fr/a-faire-et-a-voir/parcs/parc-mapleton",
+     "checked": "2026-12-18",
+     "note": "The French page says it is open all year (\"Ouvert toute l’année\"); dawn to dusk."
+    },
+    "name_fr": {
+     "verified": true,
+     "source": "https://www.moncton.ca/fr/a-faire-et-a-voir/parcs/parc-mapleton",
+     "checked": "2026-12-18"
+    }
+   }
+  },
+  {
+   "id": "tidal-bore",
+   "group": "see",
+   "area": "nature",
+   "name": "Tidal Bore, Bore Park",
+   "names": {
+    "en": "Tidal Bore, Bore Park",
+    "fr": "Le mascaret, parc du Mascaret"
+   },
+   "address": {
+    "street": "10 Bendview Court",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": null,
+    "display": "10 Bendview Court, Moncton"
+   },
+   "phone": "(506) 853-3333",
+   "website": "https://www.moncton.ca/en/things-do/tidal-bore",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.moncton.ca/en/things-do/tidal-bore",
+    "note": "The bore arrives twice daily; the page gave the two arrival times of the day it was read."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/things-do/tidal-bore",
+     "checked": "2026-12-18",
+     "note": "The title of the page, then the place it sends visitors to."
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/things-do/tidal-bore",
+     "checked": "2026-12-18",
+     "note": "The page prints \"Bore Park, 10 Bendview Ct.\"."
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/things-do/tidal-bore",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/things-do/tidal-bore",
+     "checked": "2026-12-18",
+     "note": "The bore arrives twice daily; the page gave the two arrival times of the day it was read."
+    },
+    "name_fr": {
+     "verified": true,
+     "source": "https://www.moncton.ca/fr/a-faire-et-a-voir/le-mascaret",
+     "checked": "2026-12-18"
+    }
+   }
+  },
+  {
+   "id": "parlee-beach",
+   "group": "see",
+   "area": "nature",
+   "name": "Parlee Beach Provincial Park",
+   "names": {
+    "en": "Parlee Beach Provincial Park",
+    "fr": "Parc provincial Plage Parlee"
+   },
+   "address": {
+    "street": "45 Parlee Beach Road",
+    "town": "Pointe-du-Chêne",
+    "province": "NB",
+    "postal_code": null,
+    "display": "45 Parlee Beach Road, Pointe-du-Chêne"
+   },
+   "phone": "(506) 533-3363",
+   "website": "https://www.parcsnbparks.ca/parks/parlee-beach-provincial-park/",
+   "season": {
+    "year_round": false,
+    "open": [
+     {
+      "from": "05-15",
+      "to": "10-12"
+     }
+    ],
+    "year": 2026,
+    "source": "https://www.parcsnbparks.ca/parks/parlee-beach-provincial-park/",
+    "note": "Open 15 May to 12 October in 2026: closed now."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.parcsnbparks.ca/parks/parlee-beach-provincial-park/",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.parcsnbparks.ca/parks/parlee-beach-provincial-park/",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.parcsnbparks.ca/parks/parlee-beach-provincial-park/",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.parcsnbparks.ca/parks/parlee-beach-provincial-park/",
+     "checked": "2026-12-18",
+     "note": "Open 15 May to 12 October in 2026: closed now."
+    },
+    "name_fr": {
+     "verified": true,
+     "source": "https://www.parcsnbparks.ca/fr/parcs/parc-provincial-de-la-plage-parlee/",
+     "checked": "2026-12-18"
+    }
+   }
+  },
+  {
+   "id": "fundy-national-park",
+   "group": "see",
+   "area": "nature",
+   "name": "Fundy National Park",
+   "names": {
+    "en": "Fundy National Park",
+    "fr": "Parc national Fundy"
+   },
+   "address": {
+    "street": "8642 Route 114",
+    "town": "Alma",
+    "province": "NB",
+    "postal_code": "E4H 4V2",
+    "display": "8642 Route 114, Alma"
+   },
+   "phone": "(506) 887-6000",
+   "website": "https://parks.canada.ca/pn-np/nb/fundy",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://parks.canada.ca/pn-np/nb/fundy/visit/heures-hours",
+    "note": "The page says the park is open all year."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://parks.canada.ca/pn-np/nb/fundy",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://parks.canada.ca/pn-np/nb/fundy",
+     "checked": "2026-12-18",
+     "note": "The page prints \"Visitor Centre, 8642 Route 114, Fundy National Park, NB E4H 4V2\", with no town; the town on the card is the village beside the park (town, below)."
+    },
+    "town": {
+     "verified": true,
+     "source": "https://parks.canada.ca/pn-np/nb/fundy/visit",
+     "checked": "2026-12-18",
+     "note": "The page gives the park’s postal address in Alma, N.B., and says the park is located near the Village of Alma, on Highway 114."
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://parks.canada.ca/pn-np/nb/fundy",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://parks.canada.ca/pn-np/nb/fundy/visit/heures-hours",
+     "checked": "2026-12-18",
+     "note": "The page says the park is open all year."
+    },
+    "name_fr": {
+     "verified": true,
+     "source": "https://parcs.canada.ca/pn-np/nb/fundy",
+     "checked": "2026-12-18"
+    }
+   }
+  },
+  {
+   "id": "magnetic-hill-illusion",
+   "group": "see",
+   "area": "outings",
+   "name": "Magnetic Hill Illusion",
+   "names": {
+    "en": "Magnetic Hill Illusion",
+    "fr": "Illusion de la Côte magnétique"
+   },
+   "address": {
+    "street": "2846 Mountain Road",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": "E1G 2W7",
+    "display": "2846 Mountain Road, Moncton"
+   },
+   "phone": "(506) 877-7720",
+   "website": "https://www.moncton.ca/en/magnetic-hill-illusion",
+   "season": {
+    "year_round": false,
+    "open": [
+     {
+      "from": "05-02",
+      "to": "09-30"
+     }
+    ],
+    "year": 2026,
+    "source": "https://www.moncton.ca/en/magnetic-hill-illusion",
+    "note": "Open 2 May to 30 September in 2026; the page says it is closed for the fall and winter."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/magnetic-hill-illusion",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/magnetic-hill-illusion",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/magnetic-hill-illusion",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.moncton.ca/en/magnetic-hill-illusion",
+     "checked": "2026-12-18",
+     "note": "Open 2 May to 30 September in 2026; the page says it is closed for the fall and winter."
+    },
+    "name_fr": {
+     "verified": true,
+     "source": "https://www.moncton.ca/fr/illusion-de-la-cote-magnetique",
+     "checked": "2026-12-18"
+    }
+   }
+  },
+  {
+   "id": "magnetic-hill-zoo",
+   "group": "see",
+   "area": "outings",
+   "name": "Magnetic Hill Zoo",
+   "names": {
+    "en": "Magnetic Hill Zoo",
+    "fr": "Zoo de Magnetic Hill"
+   },
+   "address": {
+    "street": "125 Magic Mountain Road",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": "E1G 4V7",
+    "display": "125 Magic Mountain Road, Moncton"
+   },
+   "phone": "(506) 877-7720",
+   "website": "https://www.zoodemagnetichillzoo.ca/",
+   "season": {
+    "year_round": false,
+    "open": [
+     {
+      "from": "03-01",
+      "to": "01-02"
+     }
+    ],
+    "year": 2026,
+    "source": "https://www.zoodemagnetichillzoo.ca/hours-fees",
+    "note": "Opening days listed from 1 March to 2 January; none from 3 January to the end of February."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.zoodemagnetichillzoo.ca/hours-fees",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.zoodemagnetichillzoo.ca/hours-fees",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.zoodemagnetichillzoo.ca/hours-fees",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.zoodemagnetichillzoo.ca/hours-fees",
+     "checked": "2026-12-18",
+     "note": "Opening days listed from 1 March to 2 January; none from 3 January to the end of February."
+    },
+    "name_fr": {
+     "verified": true,
+     "source": "https://www.zoodemagnetichillzoo.ca/fr",
+     "checked": "2026-12-18"
+    }
+   }
+  },
+  {
+   "id": "sky-zone",
+   "group": "see",
+   "area": "outings",
+   "name": "Sky Zone Moncton",
+   "address": {
+    "street": "615 St. George Boulevard",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": "E1E 2C2",
+    "display": "615 St. George Boulevard, Moncton"
+   },
+   "phone": "(506) 386-3863",
+   "website": "https://www.skyzone.com/ca-moncton/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.skyzone.com/ca-moncton/",
+    "note": "An indoor park with opening hours for every day of the week."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.skyzone.com/ca-moncton/",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.skyzone.com/ca-moncton/",
+     "checked": "2026-12-18",
+     "note": "In the business details the page itself carries (\"615 St George Blvd\"), not printed as a line of text in the page as it was read."
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.skyzone.com/ca-moncton/",
+     "checked": "2026-12-18",
+     "note": "In the business details the page itself carries, as its address is."
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.skyzone.com/ca-moncton/",
+     "checked": "2026-12-18",
+     "note": "An indoor park with opening hours for every day of the week."
+    }
+   }
+  },
+  {
+   "id": "avenir-centre",
+   "group": "see",
+   "area": "shows",
+   "name": "Avenir Centre",
+   "names": {
+    "en": "Avenir Centre",
+    "fr": "Centre Avenir"
+   },
+   "address": {
+    "street": "150 Canada Street",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": "E1C 0V2",
+    "display": "150 Canada Street, Moncton"
+   },
+   "phone": "(506) 962-4545",
+   "website": "https://www.avenircentre.com/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.avenircentre.com/",
+    "note": "Events listed for December 2026 and January 2027."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.avenircentre.com/venue-info/contact/",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.avenircentre.com/venue-info/contact/",
+     "checked": "2026-12-18",
+     "note": "Read again the same day on the City of Moncton’s page about the centre, https://www.moncton.ca/en/things-do-arenas/avenir-centre (\"150 Canada St., Moncton\"); the centre’s own site refused a second automated reading."
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.avenircentre.com/venue-info/contact/",
+     "checked": "2026-12-18",
+     "note": "The same telephone on the City of Moncton’s page about the centre."
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.avenircentre.com/",
+     "checked": "2026-12-18",
+     "note": "Events listed for December 2026 and January 2027."
+    },
+    "name_fr": {
+     "verified": true,
+     "source": "https://www.moncton.ca/fr/a-faire-et-a-voir-arenas/centre-avenir",
+     "checked": "2026-12-18",
+     "note": "The title of the City of Moncton’s own page about the centre; the French site of the centre itself refuses automated readers and was not read."
+    }
+   }
+  },
+  {
+   "id": "capitol-theatre",
+   "group": "see",
+   "area": "shows",
+   "name": "Capitol Theatre",
+   "names": {
+    "en": "Capitol Theatre",
+    "fr": "Théâtre Capitol"
+   },
+   "address": {
+    "street": "811 Main Street",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": "E1C 1G1",
+    "display": "811 Main Street, Moncton"
+   },
+   "phone": "(506) 856-4379",
+   "website": "https://www.capitol.nb.ca/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.capitol.nb.ca/",
+    "note": "Shows on sale on the day it was read."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.capitol.nb.ca/",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.capitol.nb.ca/",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.capitol.nb.ca/",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.capitol.nb.ca/",
+     "checked": "2026-12-18",
+     "note": "Shows on sale on the day it was read."
+    },
+    "name_fr": {
+     "verified": true,
+     "source": "https://www.capitol.nb.ca/",
+     "checked": "2026-12-18"
+    }
+   }
+  },
+  {
+   "id": "moncton-market",
+   "group": "see",
+   "area": "shows",
+   "name": "Marché Moncton Market",
+   "address": {
+    "street": "120 Westmorland Street",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": "E1C 0R9",
+    "display": "120 Westmorland Street, Moncton"
+   },
+   "phone": "(506) 389-5969",
+   "website": "https://www.marchemonctonmarket.ca/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.marchemonctonmarket.ca/",
+    "note": "The page says it is open every Saturday, all year round."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.marchemonctonmarket.ca/",
+     "checked": "2026-12-18",
+     "note": "One name in both languages."
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.marchemonctonmarket.ca/",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.marchemonctonmarket.ca/",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.marchemonctonmarket.ca/",
+     "checked": "2026-12-18",
+     "note": "The page says it is open every Saturday, all year round."
+    }
+   }
+  },
+  {
+   "id": "dieppe-market",
+   "group": "see",
+   "area": "shows",
+   "name": "Dieppe Farmer’s Market",
+   "names": {
+    "en": "Dieppe Farmer’s Market",
+    "fr": "Marché des Fermiers de Dieppe"
+   },
+   "address": {
+    "street": "232 Gauvin Road",
+    "town": "Dieppe",
+    "province": "NB",
+    "postal_code": "E1A 1M1",
+    "display": "232 Gauvin Road, Dieppe"
+   },
+   "phone": "(506) 317-0321",
+   "website": "https://www.marchedieppemarket.com/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.marchedieppemarket.com/",
+    "note": "The page says it is open all year."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.marchedieppemarket.com/",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.marchedieppemarket.com/",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.marchedieppemarket.com/",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.marchedieppemarket.com/",
+     "checked": "2026-12-18",
+     "note": "The page says it is open all year."
+    },
+    "name_fr": {
+     "verified": true,
+     "source": "https://www.marchedieppemarket.com/",
+     "checked": "2026-12-18"
+    }
+   }
+  },
+  {
+   "id": "cafe-archibald",
+   "group": "eat",
+   "area": "cafes",
+   "name": "Café Archibald",
+   "address": {
+    "street": "221 Mountain Road",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": null,
+    "display": "221 Mountain Road, Moncton"
+   },
+   "phone": "(506) 853-8819",
+   "website": "https://www.cafearchibald.com/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.cafearchibald.com/contact",
+    "note": "Opening hours for every day of the week."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.cafearchibald.com/contact",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.cafearchibald.com/contact",
+     "checked": "2026-12-18",
+     "note": "The page prints \"221 Mountain rd.\"."
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.cafearchibald.com/contact",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.cafearchibald.com/contact",
+     "checked": "2026-12-18",
+     "note": "Opening hours for every day of the week."
+    }
+   },
+   "other_addresses": [
+    "216 Gauvin Road, Dieppe, (506) 853-7974"
+   ]
+  },
+  {
+   "id": "tonys-bistro",
+   "group": "eat",
+   "area": "cafes",
+   "name": "Tony’s Bistro & Pâtisserie",
+   "address": {
+    "street": "137 McLaughlin Drive",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": "E1A 4P4",
+    "display": "137 McLaughlin Drive, Moncton"
+   },
+   "phone": "(506) 384-8669",
+   "website": "https://www.tonysbistro.ca/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.tonysbistro.ca/contact",
+    "note": "Current opening hours on its page."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.tonysbistro.ca/contact",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.tonysbistro.ca/contact",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.tonysbistro.ca/contact",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.tonysbistro.ca/contact",
+     "checked": "2026-12-18",
+     "note": "Current opening hours on its page."
+    }
+   }
+  },
+  {
+   "id": "adorable-chocolat",
+   "group": "eat",
+   "area": "cafes",
+   "name": "Adorable Chocolat",
+   "address": {
+    "street": "395 Main Street",
+    "town": "Shediac",
+    "province": "NB",
+    "postal_code": "E4P 2B6",
+    "display": "395 Main Street, Shediac"
+   },
+   "phone": "(506) 351-0367",
+   "website": "https://www.adorablechocolat.ca/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.adorablechocolat.ca/",
+    "note": "Open every day, with winter and summer closing times."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.adorablechocolat.ca/",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.adorablechocolat.ca/",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.adorablechocolat.ca/",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.adorablechocolat.ca/",
+     "checked": "2026-12-18",
+     "note": "Open every day, with winter and summer closing times."
+    }
+   }
+  },
+  {
+   "id": "skipper-jacks",
+   "group": "eat",
+   "area": "seafood",
+   "name": "Skipper Jack’s",
+   "address": {
+    "street": "211 Mapleton Road",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": "E1C 0E9",
+    "display": "211 Mapleton Road, Moncton"
+   },
+   "phone": "(506) 389-3474",
+   "website": "https://www.skipperjacks.ca/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.skipperjacks.ca/find-us",
+    "note": "Opening hours for the week in the business details of the page; dine-in and takeout on its menu page."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.skipperjacks.ca/find-us",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.skipperjacks.ca/find-us",
+     "checked": "2026-12-18",
+     "note": "In the business details the page itself carries (its own structured data), not printed as a line of text on it."
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.skipperjacks.ca/find-us",
+     "checked": "2026-12-18",
+     "note": "In the business details the page itself carries, as its address is. Worth one look by a person."
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.skipperjacks.ca/find-us",
+     "checked": "2026-12-18",
+     "note": "Opening hours for the week in the business details of the page; dine-in and takeout on its menu page."
+    }
+   }
+  },
+  {
+   "id": "moque-tortue",
+   "group": "eat",
+   "area": "seafood",
+   "name": "Bistro Le Moque-Tortue",
+   "address": {
+    "street": "402 Main Street",
+    "town": "Shediac",
+    "province": "NB",
+    "postal_code": "E4P 2G1",
+    "display": "402 Main Street, Shediac"
+   },
+   "phone": "(506) 532-4911",
+   "website": "https://moquetortue.ca/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://moquetortue.ca/",
+    "note": "The page says it is open every day of the year except eight holidays. Its page leads with lobster."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://moquetortue.ca/visit/",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://moquetortue.ca/visit/",
+     "checked": "2026-12-18",
+     "note": "The page prints \"402 rue Main\", and \"Main Street\" in its text."
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://moquetortue.ca/visit/",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://moquetortue.ca/",
+     "checked": "2026-12-18",
+     "note": "The page says it is open every day of the year except eight holidays. Its page leads with lobster."
+    }
+   }
+  },
+  {
+   "id": "cora",
+   "group": "eat",
+   "area": "family",
+   "name": "Cora",
+   "address": {
+    "street": "730 Main Street",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": "E1C 1E4",
+    "display": "730 Main Street, Moncton"
+   },
+   "phone": "(506) 382-2672",
+   "website": "https://www.chezcora.com/en/restaurants/moncton/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.chezcora.com/en/restaurants/moncton/",
+    "note": "Current opening hours on its page."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.chezcora.com/en/restaurants/moncton/",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.chezcora.com/en/restaurants/moncton/",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.chezcora.com/en/restaurants/moncton/",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.chezcora.com/en/restaurants/moncton/",
+     "checked": "2026-12-18",
+     "note": "Current opening hours on its page."
+    }
+   }
+  },
+  {
+   "id": "deluxe-french-fries",
+   "group": "eat",
+   "area": "family",
+   "name": "Deluxe French Fries",
+   "address": {
+    "street": "857 Mountain Road",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": "E1C 2R9",
+    "display": "857 Mountain Road, Moncton"
+   },
+   "phone": "(506) 858-8310",
+   "website": "https://www.deluxefrenchfries.com/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.deluxefrenchfries.com/locations/",
+    "note": "Listed with its telephone and opening hours."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.deluxefrenchfries.com/locations/",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.deluxefrenchfries.com/locations/",
+     "checked": "2026-12-18",
+     "note": "The page prints \"857 Mountain Rd\"."
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.deluxefrenchfries.com/locations/",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.deluxefrenchfries.com/locations/",
+     "checked": "2026-12-18",
+     "note": "Listed with its telephone and opening hours."
+    }
+   },
+   "other_addresses": [
+    "355 Elmwood Drive, Moncton, (506) 383-9872",
+    "450 Paul Street, Dieppe, (506) 388-1920",
+    "683 Coverdale Road, Riverview, (506) 384-5740"
+   ]
+  },
+  {
+   "id": "homestead",
+   "group": "eat",
+   "area": "family",
+   "name": "The Homestead Restaurant",
+   "address": {
+    "street": "358 Coverdale Road",
+    "town": "Riverview",
+    "province": "NB",
+    "postal_code": "E1B 3J5",
+    "display": "358 Coverdale Road, Riverview"
+   },
+   "phone": "(506) 386-1907",
+   "website": "https://www.homesteadrestaurant.ca/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.homesteadrestaurant.ca/",
+    "note": "Current opening hours on its page; also in the business list of the Town of Riverview (https://townofriverview.ca/riverview-businesses/homestead)."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.homesteadrestaurant.ca/",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.homesteadrestaurant.ca/",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.homesteadrestaurant.ca/",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.homesteadrestaurant.ca/",
+     "checked": "2026-12-18",
+     "note": "Current opening hours on its page; also in the business list of the Town of Riverview (https://townofriverview.ca/riverview-businesses/homestead)."
+    }
+   }
+  },
+  {
+   "id": "gusto",
+   "group": "eat",
+   "area": "restaurants",
+   "name": "Güsto",
+   "address": {
+    "street": "130 Westmorland Street",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": null,
+    "display": "130 Westmorland Street, Moncton"
+   },
+   "phone": "(506) 204-7177",
+   "website": "https://www.gustoitaliangrill.ca/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.gustoitaliangrill.ca/",
+    "note": "Current opening hours on its page."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.gustoitaliangrill.ca/",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.gustoitaliangrill.ca/",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.gustoitaliangrill.ca/",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.gustoitaliangrill.ca/",
+     "checked": "2026-12-18",
+     "note": "Current opening hours on its page."
+    }
+   }
+  },
+  {
+   "id": "keg-moncton",
+   "group": "eat",
+   "area": "restaurants",
+   "name": "The Keg Steakhouse + Bar",
+   "address": {
+    "street": "576 Main Street",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": "E1C 0M6",
+    "display": "576 Main Street, Moncton"
+   },
+   "phone": "(506) 386-4534",
+   "website": "https://thekeg.com/en/locations/moncton",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://thekeg.com/en/locations/moncton",
+    "note": "Current opening hours on its page."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://thekeg.com/en/locations/moncton",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://thekeg.com/en/locations/moncton",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://thekeg.com/en/locations/moncton",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://thekeg.com/en/locations/moncton",
+     "checked": "2026-12-18",
+     "note": "Current opening hours on its page."
+    }
+   }
+  },
+  {
+   "id": "moxies",
+   "group": "eat",
+   "area": "restaurants",
+   "name": "Moxies",
+   "address": {
+    "street": "10 Wyse Street",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": null,
+    "display": "10 Wyse Street, Moncton"
+   },
+   "phone": "(506) 386-0000",
+   "website": "https://moxies.ca/restaurants/moncton/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://moxies.ca/restaurants/moncton/",
+    "note": "Current opening hours on its page."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://moxies.ca/restaurants/moncton/",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://moxies.ca/restaurants/moncton/",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://moxies.ca/restaurants/moncton/",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://moxies.ca/restaurants/moncton/",
+     "checked": "2026-12-18",
+     "note": "Current opening hours on its page."
+    }
+   }
+  },
+  {
+   "id": "red-satay",
+   "group": "eat",
+   "area": "restaurants",
+   "name": "Red Satay",
+   "address": {
+    "street": "883 Main Street",
+    "town": "Moncton",
+    "province": "NB",
+    "postal_code": null,
+    "display": "883 Main Street, Moncton"
+   },
+   "phone": "(506) 855-5398",
+   "website": "https://www.redsatay.ca/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.redsatay.ca/contact",
+    "note": "Current contact page for its two addresses."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.redsatay.ca/contact",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.redsatay.ca/contact",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.redsatay.ca/contact",
+     "checked": "2026-12-18",
+     "note": "The contact page gives this number to the Moncton address."
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.redsatay.ca/contact",
+     "checked": "2026-12-18",
+     "note": "Current contact page for its two addresses."
+    }
+   },
+   "other_addresses": [
+    "790 Dieppe Boulevard, Dieppe, (506) 854-8088"
+   ]
+  },
+  {
+   "id": "atelier-tony",
+   "group": "eat",
+   "area": "restaurants",
+   "name": "Atelier Tony",
+   "address": {
+    "street": "50 rue du Marché",
+    "town": "Dieppe",
+    "province": "NB",
+    "postal_code": "E1A 1M1",
+    "display": "50 rue du Marché, Dieppe"
+   },
+   "phone": "(506) 384-4218",
+   "website": "https://www.ateliertony.ca/",
+   "season": {
+    "year_round": true,
+    "open": null,
+    "source": "https://www.ateliertony.ca/",
+    "note": "Open seven days a week."
+   },
+   "listed": true,
+   "not_listed_reason": null,
+   "verified": {
+    "name": {
+     "verified": true,
+     "source": "https://www.ateliertony.ca/contact",
+     "checked": "2026-12-18"
+    },
+    "street": {
+     "verified": true,
+     "source": "https://www.ateliertony.ca/contact",
+     "checked": "2026-12-18"
+    },
+    "phone": {
+     "verified": true,
+     "source": "https://www.ateliertony.ca/contact",
+     "checked": "2026-12-18"
+    },
+    "status": {
+     "verified": true,
+     "source": "https://www.ateliertony.ca/",
+     "checked": "2026-12-18",
+     "note": "Open seven days a week."
+    }
+   }
+  }
+ ]
+}
