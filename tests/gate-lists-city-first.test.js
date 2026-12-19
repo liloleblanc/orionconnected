@@ -27,6 +27,7 @@
 //     a board rebuild,
 //   - a screen whose page loads again on the same flight (a reload, or the
 //     ?rotate= of the board pages, a new page every 30 s): on from there,
+//   - a video about the airport of the gate itself never plays there,
 //   - and that a playlist that is not in the table, and a page without the
 //     table, are painted as before, to the letter.
 // Chance is drawn from a seed (rng), the same in every run.
@@ -48,6 +49,8 @@ const EN = 'PL361KjVt-YbLqNnKC78j1NsK4JZtIMsCw';
 const FR = 'PL361KjVt-YbJ9rU7cwcvSj-LJ2oRfFZmP';
 const PORTER = 'PL4KCaIm0vYQCW56pJR5o60lJA_gJJfLhO';
 const YYZ_EN = 'D9kZNXBq6S8', YYZ_FR = 'W9psm0674Mg';
+// the airport of the gate, unless a test says another: one that no video is about
+const HOME = 'HBA';
 
 // ── THE REAL CODE ──────────────────────────────────────────────────────────
 function topFn(name) {
@@ -69,7 +72,7 @@ const DECK_VARS = (() => {
   assert.ok(a > 0 && b > a, 'the state of the deck');
   return CORE.slice(a, b + last.length);
 })();
-const CITY_FNS = ['fidsAdCityVideos', 'fidsAdCityTogether', '_gateAdCityTogether', 'fidsAdCityStart', 'fidsAdCityNext', 'fidsAdCityFailed', '_gateAdCityBook',
+const CITY_FNS = ['fidsAdCityVideos', 'fidsAdAwayTable', '_gateAdHome', '_gateAdCityTable', 'fidsAdCityTogether', '_gateAdCityTogether', 'fidsAdCityStart', 'fidsAdCityNext', 'fidsAdCityFailed', '_gateAdCityBook',
   'fidsAdCityKeep', '_gateAdCityKept', '_gateAdCityCodes', '_gateAdSameFlight', '_gateAdIsList', '_gateAdCityTurn', '_gateAdCityItem',
   '_gateAdMixOut', '_gateAdMixOutOf', 'fidsAdShuffle', '_gateAdMixHad', 'fidsAdMixOrder', 'fidsAdMixSeen', '_gateAdMixMove'];
 const CODE = [
@@ -277,7 +280,7 @@ function page(opts = {}) {
     _adTechFrameHtml: () => '', _adGlobeBackdrop: () => '', _preloadGateAdMediaForSlide: () => {}, _fidsMediaApplyPending: () => false, subScreenVal: '4'
   };
   ctx.window = ctx; ctx.self = ctx; ctx.top = ctx;
-  ctx._gateIata = 'YQM'; ctx._gateCurrentFlight = o.flight; ctx.FIDS_AD_CITY_VIDEOS = o.table; ctx.FIDS_AD_LIST_LANG = LANGS;
+  ctx._gateIata = o.home || HOME; ctx._gateCurrentFlight = o.flight; ctx.FIDS_AD_CITY_VIDEOS = o.table; ctx.FIDS_AD_LIST_LANG = LANGS;
   ctx._boardLangPair = () => o.langs;
   if (o.noTable) { delete ctx.FIDS_AD_CITY_VIDEOS; delete ctx.FIDS_AD_LIST_LANG; }
   vm.createContext(ctx);
@@ -307,7 +310,7 @@ function page(opts = {}) {
     },
     // to the paint of the n-th video turn (counted from 1), and a moment into it
     toTurn(n, into = 0) { for (let i = 0; i < 4000 && frames.length < n; i++) P.runTo(now + S); assert.ok(frames.length >= n, 'video turn ' + n + ' came'); return P.runTo(Math.max(now, paints.find((p) => p.frame === frames[n - 1]).t + into)); },
-    book: (ytId) => JSON.parse(o.store.get('fids_ad_list_at') || '{}')['YQM-4|' + ytId] || {},
+    book: (ytId) => JSON.parse(o.store.get('fids_ad_list_at') || '{}')[HOME + '-4|' + ytId] || {},
     // every slide shown so far, in short
     shown: () => paints.map((p) => (p.frame ? short(P.turns()[frames.indexOf(p.frame)]) : p.what.replace('.png', ''))),
     // the video turns, in short: city <video> or list <EN or FR> from its place
@@ -463,7 +466,7 @@ function builder(o = {}) {
     getGateAds: () => hotels, _gateCardsDue: () => o.cards || {}, _gateCardsLive: () => null, _welcomeCardData: () => ({}),
     _map3dFlightCtx: () => ({}), TOMORROW_WX: { YYZ: { current: { temp: 1 } }, FRA: { current: { temp: 1 } } }, _wxFetchDaily: () => {},
     HotelListCard: { due: () => true },
-    _gateCurrentAirline: 'AC', _gateCurrentFlight: o.flight === undefined ? flight('AC123', 'YYZ') : o.flight, _gateAccorPass: o.pass || 0,
+    _gateIata: o.home || HOME, _gateCurrentAirline: 'AC', _gateCurrentFlight: o.flight === undefined ? flight('AC123', 'YYZ') : o.flight, _gateAccorPass: o.pass || 0,
     FIDS_AD_CITY_VIDEOS: TABLE, FIDS_AD_LIST_LANG: LANGS, _boardLangPair: () => o.langs || ['en', 'fr'],
     FIDS_MEDIA: {
       getAssignedVideosForAirline: () => items.map((item) => ({ item, mode: o.mode || 'rotate', primaryId: o.main || null })),
@@ -472,7 +475,7 @@ function builder(o = {}) {
   };
   ctx.window = ctx;
   vm.createContext(ctx);
-  const fns = ['fidsAdSlotPlan', 'fidsAdLoops', 'fidsAdYouTubeSrc', '_flightLegs', '_gateAdListId', '_gateAdIsList', '_gateAdCityCodes', 'fidsAdCityVideos', 'fidsAdCityTogether'];
+  const fns = ['fidsAdSlotPlan', 'fidsAdLoops', 'fidsAdYouTubeSrc', '_flightLegs', '_gateAdListId', '_gateAdIsList', '_gateAdCityCodes', 'fidsAdCityVideos', 'fidsAdAwayTable', '_gateAdHome', '_gateAdCityTable', 'fidsAdCityTogether'];
   vm.runInContext([...fns.map(topFn), o.without ? '' : topFn('_gateAdCityTogether'), build].join('\n'), ctx);
   return () => Array.from(ctx._buildGateAdSlideList());
 }
@@ -702,7 +705,7 @@ test('the city shown to one flight waits for the others before it comes at rando
 });
 
 test('loop off: the turn ends with the last video left, as it did with the last one of the list', () => {
-  const ids = Object.keys(TABLE[EN]), store = new Map([['fids_ad_list_at', JSON.stringify({ ['YQM-4|' + EN]: { at: 0, n: 0, t: 1, seen: ids.slice(0, 51) } })]]);
+  const ids = Object.keys(TABLE[EN]), store = new Map([['fids_ad_list_at', JSON.stringify({ [HOME + '-4|' + EN]: { at: 0, n: 0, t: 1, seen: ids.slice(0, 51) } })]]);
   const P = page({ store }).deck([acEn({ playback: { loop: false, duration: 600 } }), picture('promo')]).start().toTurn(2);
   const t = P.turns()[0];
   assert.deepEqual(t.seen.slice().sort(), ids.slice(51).sort(), 'the three left');
@@ -711,7 +714,7 @@ test('loop off: the turn ends with the last video left, as it did with the last 
 });
 
 test('a player that does not tell its videos: the playlist in its order, from the place kept, as before', () => {
-  const ids = Object.keys(TABLE[EN]), store = new Map([['fids_ad_list_at', JSON.stringify({ ['YQM-4|' + EN]: { at: 4, n: 54, t: 1 } })]]);
+  const ids = Object.keys(TABLE[EN]), store = new Map([['fids_ad_list_at', JSON.stringify({ [HOME + '-4|' + EN]: { at: 4, n: 54, t: 1 } })]]);
   const P = page({ store, tellsNoList: true, flight: flight('AC123', 'YYZ') }).deck([acEn(), picture('promo')]).start().toTurn(5);
   const t = P.turns();
   assert.deepEqual(P.kinds(4), ['city EN', 'list EN', 'city EN', 'list EN']);
@@ -804,7 +807,7 @@ test('the round survives a reload: the rest of a city round first, then an ordin
   page(o).deck(bothDeck()).start().runTo(10 * S);
   const P = page(o).deck(bothDeck()).start().runTo(5 * S);
   assert.deepEqual(P.frames[0].getAttribute('data-gad-city'), FR);
-  assert.deepEqual(JSON.parse(store.get(CITY_STORE))['YQM-4|'].failed, { [FR]: true });
+  assert.deepEqual(JSON.parse(store.get(CITY_STORE))[HOME + '-4|'].failed, { [FR]: true });
 });
 
 test('a page that loads again for another flight, on another gate or half a day later starts with the city', () => {
@@ -819,7 +822,7 @@ test('a page that loads again for another flight, on another gate or half a day 
   assert.equal(first(toronto), 'list EN', 'and gate 4 goes on from its own');
   assert.equal(first({ flight: flight('AC7', 'YUL') }), 'city EN ftbKSINl-eA', 'the next flight');
   assert.equal(first({ flight: flight('AC7', 'YUL', [], 1e12 + DAY) }), 'city EN ftbKSINl-eA', 'the same number a day later');
-  const set = (change) => { const b = JSON.parse(store.get(CITY_STORE)); change(b['YQM-4|']); store.set(CITY_STORE, JSON.stringify(b)); };
+  const set = (change) => { const b = JSON.parse(store.get(CITY_STORE)); change(b[HOME + '-4|']); store.set(CITY_STORE, JSON.stringify(b)); };
   const next = { flight: flight('AC7', 'YUL', [], 1e12 + DAY) };
   set((e) => { e.t = -DAY; });
   assert.equal(first(next), 'city EN ftbKSINl-eA', 'what was kept a day ago is not read');
@@ -865,13 +868,13 @@ test('a browser that keeps nothing, or something damaged: the turns of one page 
   assert.deepEqual(full.kinds(5), want);
   const t = full.turns().filter((x) => x.kind === 'list' && x.of === EN).slice(0, 2).flatMap((x) => x.seen);
   assert.equal(new Set(t).size, 4);
-  for (const bad of ['"x"', '[]', '{', JSON.stringify({ 'YQM-4|': 7 }), JSON.stringify({ 'YQM-4|': { t: 0 } }),
-    JSON.stringify({ 'YQM-4|': { flight: { no: 'AC123', dest: 'YYZ', at: 1e12 }, t: 0, round: -3, city: 'x', place: null, whole: 4, failed: 'yes' } })]) {
+  for (const bad of ['"x"', '[]', '{', JSON.stringify({ [HOME + '-4|']: 7 }), JSON.stringify({ [HOME + '-4|']: { t: 0 } }),
+    JSON.stringify({ [HOME + '-4|']: { flight: { no: 'AC123', dest: 'YYZ', at: 1e12 }, t: 0, round: -3, city: 'x', place: null, whole: 4, failed: 'yes' } })]) {
     const B = page({ store: new Map([[CITY_STORE, bad]]), flight: flight('AC123', 'YYZ') }).deck(bothDeck()).start().toTurn(6);
     assert.deepEqual(B.kinds(5), want, bad);
   }
   for (const seen of ['x', 7, { a: 1 }, ['" onload="x', 5, null, YYZ_EN], [[YYZ_EN]]]) {
-    const B = page({ store: new Map([['fids_ad_list_at', JSON.stringify({ ['YQM-4|' + EN]: { at: 'x', n: -1, t: 1, seen } })]]) }).deck([acEn()]).start().toTurn(3);
+    const B = page({ store: new Map([['fids_ad_list_at', JSON.stringify({ [HOME + '-4|' + EN]: { at: 'x', n: -1, t: 1, seen } })]]) }).deck([acEn()]).start().toTurn(3);
     B.turns().slice(0, 2).forEach((x) => assert.equal(x.seen.length, 2, JSON.stringify(seen)));
     assert.ok(!B.html.some((h) => /onload/.test(h)), 'nothing of it reaches the page');
   }
@@ -884,7 +887,7 @@ test('at most 40 gates are kept, and nothing is kept where the city has no part'
   page({ store, flight: flight('AC123', 'YYZ') }).deck(bothDeck()).start().runTo(5 * S);
   const left = Object.keys(JSON.parse(store.get(CITY_STORE)));
   assert.equal(left.length, 40);
-  assert.ok(left.includes('YQM-4|') && !left.includes('YYZ-5|') && left.includes('YYZ-6|'), 'the oldest go first');
+  assert.ok(left.includes(HOME + '-4|') && !left.includes('YYZ-5|') && left.includes('YYZ-6|'), 'the oldest go first');
   for (const fl of [null, flight('AC872', 'FRA')]) assert.equal(page({ flight: fl }).deck(bothDeck()).start().toTurn(3).store.has(CITY_STORE), false);
   // a flight with a city, then one without: what was kept is left as it was
   const P = page({ flight: flight('AC123', 'YYZ') }).deck([acEn()]).start().toTurn(1, 5 * S), was = P.store.get(CITY_STORE);
@@ -928,6 +931,57 @@ test('a gate without a flight, and a flight to a city without a video: the two p
     P.turns().slice(0, 4).forEach((t) => ordinary(t, t.of, []));
     assert.equal(P.frames[0].getAttribute('data-gad-mix'), '');
   }
+});
+
+// ── NEVER AT ITS OWN AIRPORT ───────────────────────────────────────────────
+const MONCTON = 'thb5rjKQJ2Y', FREDERICTON = 'QoHmqoi1p0E', SAINT_JOHN = '6NRhRwUeY58';
+
+// to a far turn, 60 turns at a time (toTurn gives up after 4000 seconds)
+const farTurn = (P, n) => { for (let i = 60; i < n; i += 60) P.toTurn(i); return P.toTurn(n); };
+
+test('a video about the airport of the gate does not play there: Moncton not in Moncton, Saint John not in Saint John, all three elsewhere', () => {
+  for (const [home, out] of [['YQM', MONCTON], ['YFC', FREDERICTON], ['YSJ', SAINT_JOHN], ['YOW', '']]) {
+    for (const fl of [null, flight('PD2470', 'YTZ')]) {
+      const P = page({ home, flight: fl, seed: 3 }).deck([list('pd', PORTER), picture('promo')]).start().toTurn(13);
+      const t = P.turns().slice(0, 12), seen = t.flatMap((x) => x.seen);
+      assert.deepEqual([...new Set(seen)].sort(), [MONCTON, FREDERICTON, SAINT_JOHN].filter((v) => v !== out).sort(), home);
+      t.forEach((x) => { assert.equal(x.kind, 'list', home); assert.deepEqual(x.inSight, x.seen, home + ': nor in sight for a moment'); assert.ok(!x.f.copySeen, home); });
+    }
+  }
+});
+
+test('the city of the flight still comes first at another airport, and the airport of the gate never comes after it', () => {
+  const P = page({ home: 'YSJ', flight: flight('PD1', 'YQM') }).deck([list('pd', PORTER), picture('promo')]).start().toTurn(9);
+  const t = P.turns().slice(0, 8);
+  assert.deepEqual(t.map((x) => x.kind), ['city', 'list', 'city', 'list', 'city', 'list', 'city', 'list']);
+  t.forEach((x) => (x.kind === 'city' ? assert.equal(x.video, MONCTON) : assert.ok(x.seen.length && x.seen.every((v) => v === FREDERICTON))));
+  // Air Canada from Toronto to Montreal: Montreal in both languages, and Toronto in neither, over two whole rounds of the playlists
+  const A = farTurn(page({ home: 'YYZ', flight: flight('AC400', 'YUL') }).deck([acEn(), acFr()]).start(), 221), a = A.turns().slice(0, 220);
+  assert.deepEqual(a.slice(0, 2).map((x) => x.video), [vids(EN, ['YUL'])[0], vids(FR, ['YUL'])[0]]);
+  const seen = new Set(a.flatMap((x) => (x.kind === 'city' ? [x.video] : x.seen)));
+  assert.ok(!seen.has(YYZ_EN) && !seen.has(YYZ_FR));
+  assert.equal(seen.size, Object.keys(TABLE[EN]).length + Object.keys(TABLE[FR]).length - 2, 'all the others play');
+});
+
+test('a video of a whole province does not play in it: from Calgary to Edmonton no city turn, and no Alberta at random', () => {
+  const alberta = [...vids(EN, ['YYC']), ...vids(FR, ['YYC'])];
+  assert.equal(alberta.length, 2);
+  const P = farTurn(page({ home: 'YYC', flight: flight('AC8130', 'YEG') }).deck(bothDeck()).start(), 121), t = P.turns().slice(0, 120);
+  assert.deepEqual(P.shown().slice(0, 4), ['list EN', 'map', 'list FR', 'promo'], 'the deck stays as it was');
+  assert.ok(t.every((x) => x.kind === 'list' && x.seen.every((v) => !alberta.includes(v))));
+  assert.equal(new Set(t.flatMap((x) => x.seen)).size, Object.keys(TABLE[EN]).length * 2 - 2);
+  // the same flight number to the same city from another province has it
+  assert.deepEqual(page({ home: 'YYZ', flight: flight('AC8130', 'YEG') }).deck(bothDeck()).start().toTurn(3).turns().slice(0, 2).map((x) => x.video), alberta);
+});
+
+test('the table of a gate: the videos about its airport are out, every playlist and every other video stays, the table itself is not touched', () => {
+  const was = JSON.stringify(TABLE), away = pure.fidsAdAwayTable(TABLE, 'YQM');
+  assert.deepEqual(Object.keys(away), Object.keys(TABLE));
+  assert.deepEqual(Object.keys(away[PORTER]), [FREDERICTON, SAINT_JOHN]);
+  for (const l of Object.keys(TABLE)) for (const v of Object.keys(TABLE[l])) assert.equal(away[l][v], TABLE[l][v].split(' ').includes('YQM') ? undefined : TABLE[l][v]);
+  for (const none of ['', 'HBA']) assert.equal(JSON.stringify(pure.fidsAdAwayTable(TABLE, none)), was);
+  assert.equal(JSON.stringify(pure.fidsAdAwayTable(undefined, 'YQM')), '{}', 'a page without the table');
+  assert.equal(JSON.stringify(TABLE), was);
 });
 
 // ── A CITY VIDEO THAT FAILS ────────────────────────────────────────────────

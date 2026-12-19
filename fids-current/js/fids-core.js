@@ -69095,6 +69095,12 @@ function _gateAdListTurnAt(item, slot) {
 // on to is the next of that order and no other is seen. A player that tells no
 // videos plays the playlist in its order, from the place kept, as in v24240.
 //
+// NEVER AT ITS OWN AIRPORT. A video about the airport of this gate is for the
+// people who come there, not for the ones who leave from it: the Moncton video
+// does not play in Moncton, nor the Toronto one in Toronto, nor the Alberta one
+// in Calgary. It has no city turn there (fidsAdAwayTable) and is left out of the
+// turns at random (_gateAdMixOut). It plays at any other airport.
+//
 // A playlist that is not in the table, any other ad and the stream, which plays
 // no videos, are as they were. Nothing is asked of a server.
 // ════════════════════════════════════════════════════════════════════════
@@ -69116,6 +69122,26 @@ function fidsAdCityVideos(listId, codes, table) {
     if (codes[c] && out.length) return out;
   }
   return [];
+}
+/** The table without the videos about this airport: every playlist stays in it. */
+function fidsAdAwayTable(table, home) {
+  var out = {};
+  for (var l in table || {}) {
+    if (!Object.prototype.hasOwnProperty.call(table, l)) continue;
+    out[l] = {};
+    for (var v in table[l]) {
+      if (Object.prototype.hasOwnProperty.call(table[l], v) && !(home && (' ' + table[l][v] + ' ').indexOf(' ' + home + ' ') >= 0)) out[l][v] = table[l][v];
+    }
+  }
+  return out;
+}
+/** The airport of this gate, as the table writes it. */
+function _gateAdHome() {
+  return String(window._gateIata || '').toUpperCase();
+}
+/** The table for the city turns of this gate. */
+function _gateAdCityTable() {
+  return fidsAdAwayTable(window.FIDS_AD_CITY_VIDEOS, _gateAdHome());
 }
 /**
  * The deck with its playlists of the city side by side: the first turn of each
@@ -69156,7 +69182,7 @@ function fidsAdCityTogether(deck, codes, first, table, langs) {
 function _gateAdCityTogether(deck) {
   try {
     var pair = (typeof _boardLangPair === 'function') ? _boardLangPair() : null;
-    return fidsAdCityTogether(deck, _gateAdCityCodes(window._gateCurrentFlight || null), (pair && pair[0]) || 'en', null, window.FIDS_AD_LIST_LANG);
+    return fidsAdCityTogether(deck, _gateAdCityCodes(window._gateCurrentFlight || null), (pair && pair[0]) || 'en', _gateAdCityTable(), window.FIDS_AD_LIST_LANG);
   } catch (e) { return deck; }
 }
 /**
@@ -69271,8 +69297,8 @@ function _gateAdCityTurn(item, slides, fresh) {
   var fl = cf ? { no: String(cf.flight || ''), at: Number(cf._sortTs) || 0, dest: codes[0] || '' } : null;
   var seq = window._gateAdTurnSeq || 0, m = _gadCityPick;
   if (m && m.seq === seq && m.id === item.id && (!fresh || _gateAdSameFlight(m.flight, fl))) return m.turn;
-  var listId = _gateAdListId(item), turn = null;
-  if (fidsAdCityVideos(listId, codes).length) {
+  var listId = _gateAdListId(item), turn = null, table = _gateAdCityTable();
+  if (fidsAdCityVideos(listId, codes, table).length) {
     var key = _gateAdListKey('');
     if (!_gadCityState || !_gateAdSameFlight(_gadCityState.flight, fl)) {
       // another flight, or a page that loaded again: on from what was kept of this one
@@ -69284,7 +69310,7 @@ function _gateAdCityTurn(item, slides, fresh) {
     (slides || []).forEach(function (s) {
       var id = (s && s.type === 'custom' && _gateAdIsList(s.item)) ? _gateAdListId(s.item) : '';
       if (!id || videos[id]) return;
-      videos[id] = fidsAdCityVideos(id, codes);
+      videos[id] = fidsAdCityVideos(id, codes, table);
       if (videos[id].length) lists.push(id);
     });
     turn = fidsAdCityNext(_gadCityState, listId, lists, videos);
@@ -69303,13 +69329,15 @@ function _gateAdCityItem(item, video) {
 }
 /**
  * The videos a playlist leaves out of its turns at random: those of the city of
- * the flight of this gate (none without one). Null for a playlist that is not
- * in the table, which plays in its order.
+ * the flight of this gate (none without one), and those about the airport of the
+ * gate itself. Null for a playlist that is not in the table, which plays in its
+ * order.
  */
 function _gateAdMixOut(item) {
   var t = window.FIDS_AD_CITY_VIDEOS, id = _gateAdIsList(item) ? _gateAdListId(item) : '';
   if (!id || !t || !Object.prototype.hasOwnProperty.call(t, id)) return null;
-  return fidsAdCityVideos(id, _gateAdCityCodes(window._gateCurrentFlight || null));
+  return fidsAdCityVideos(id, _gateAdCityCodes(window._gateCurrentFlight || null), _gateAdCityTable())
+    .concat(fidsAdCityVideos(id, [_gateAdHome()]));
 }
 /** The same, as the frame was painted with them. */
 function _gateAdMixOutOf(f) {
