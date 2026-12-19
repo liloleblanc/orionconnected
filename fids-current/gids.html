@@ -357,6 +357,61 @@
         if (mm) {
           try { window.matchMedia = function (q) { return mm.call(window, swapMedia(q)); }; } catch (e7) {}
         }
+        // v24254 — AND THE SIZES THE BOARD WRITES ON ITS OWN ELEMENTS. The
+        // stylesheets were turned, but a size written in the board code
+        // itself (the style of an element: the arrival card, the empty gate,
+        // the orbs, the airline band) was still read off the long side, so a
+        // turned gate drew them larger than an upright tall one. Each such
+        // size is now written against the page as it lies: 5vh reads
+        // calc(5 * var(--oc-tvh)), and on a turned page --oc-tvh is 1vw. The
+        // form cannot be turned twice (no number stands before a vh in it),
+        // so a style read back and written again stays right. Only a turned
+        // page does this: an upright or wide gate is untouched.
+        // A minus goes inside the calc (-2vh reads calc(-2 * ...), not
+        // -calc(...), which no browser reads), and a number that is the end
+        // of a name (--x-2vh, a2vh) is not a size and is left alone.
+        var vvar = function (v) {
+          return String(v).replace(/(^|[^\w.-])(-?\d*\.?\d+)([sld]?)v([wh])\b/g, function (m, b, n, k, a) {
+            return b + 'calc(' + n + ' * var(--oc-t' + k + 'v' + a + '))';
+          });
+        };
+        var hasV = function (v) { return typeof v === 'string' && /\d[sld]?v[wh]\b/.test(v); };
+        var vHtml = function (html) {
+          if (!hasV(html)) return html;
+          return html.replace(/(\sstyle\s*=\s*)("[^"]*"|'[^']*')/gi, function (m, a, v) { return a + vvar(v); });
+        };
+        try {
+          var vs = document.createElement('style');
+          var vd = '';
+          ['', 's', 'l', 'd'].forEach(function (k) { vd += '--oc-t' + k + 'vh:1' + k + 'vw;--oc-t' + k + 'vw:1' + k + 'vh;'; });
+          vs.textContent = 'html.fids-rot90,html.fids-rot270{' + vd + '}';
+          (document.head || de).appendChild(vs);
+        } catch (e9) {}
+        try {
+          var EP = Element.prototype;
+          ['innerHTML', 'outerHTML'].forEach(function (p) {
+            var d = Object.getOwnPropertyDescriptor(EP, p);
+            if (!d || !d.set) return;
+            Object.defineProperty(EP, p, { configurable: true, enumerable: d.enumerable, get: d.get,
+              set: function (v) { d.set.call(this, typeof v === 'string' ? vHtml(v) : v); } });
+          });
+          var iah = EP.insertAdjacentHTML;
+          if (iah) EP.insertAdjacentHTML = function (pos, html) { return iah.call(this, pos, typeof html === 'string' ? vHtml(html) : html); };
+          var sat = EP.setAttribute;
+          EP.setAttribute = function (n, v) {
+            return sat.call(this, n, (String(n).toLowerCase() === 'style' && hasV(v)) ? vvar(v) : v);
+          };
+          var SD = window.CSSStyleDeclaration && CSSStyleDeclaration.prototype;
+          if (SD) {
+            var sp = SD.setProperty;
+            SD.setProperty = function (p, v, pr) {
+              return sp.call(this, p, (hasV(v) && !this.parentRule) ? vvar(v) : v, pr);
+            };
+            var ctd = Object.getOwnPropertyDescriptor(SD, 'cssText');
+            if (ctd && ctd.set) Object.defineProperty(SD, 'cssText', { configurable: true, enumerable: ctd.enumerable, get: ctd.get,
+              set: function (v) { ctd.set.call(this, (hasV(v) && !this.parentRule) ? vvar(v) : v); } });
+          }
+        } catch (e10) {}
       } else if (orient === 'portrait') {
         // asked for only: a gate page never took the tall layout by itself,
         // and does not start to now
