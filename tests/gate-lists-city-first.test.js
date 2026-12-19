@@ -74,11 +74,11 @@ const DECK_VARS = (() => {
 })();
 const CITY_FNS = ['fidsAdCityVideos', 'fidsAdAwayTable', '_gateAdHome', '_gateAdCityTable', 'fidsAdCityTogether', '_gateAdCityTogether', 'fidsAdCityStart', 'fidsAdCityNext', 'fidsAdCityFailed', '_gateAdCityBook',
   'fidsAdCityKeep', '_gateAdCityKept', '_gateAdCityCodes', '_gateAdSameFlight', '_gateAdIsList', '_gateAdCityTurn', '_gateAdCityItem',
-  '_gateAdMixOut', '_gateAdMixHome', '_gateAdIsHome', '_gateAdHomeUp', '_gateAdHomeEnd', '_gateAdMixOutOf', 'fidsAdShuffle', '_gateAdMixHad', 'fidsAdMixOrder', 'fidsAdMixSeen', '_gateAdMixMove', '_gateAdWakeFrame'];
+  '_gateAdMixOut', '_gateAdMixHome', '_gateAdIsHome', '_gateAdHomeUp', '_gateAdHomeEnd', '_gateAdMixFrom', '_gateAdMixVain', '_gateAdMixOutOf', 'fidsAdShuffle', '_gateAdMixHad', 'fidsAdMixOrder', 'fidsAdMixSeen', '_gateAdMixMove', '_gateAdWakeFrame'];
 const CODE = [
   DECK_VARS,
   ['FIDS_AD_SECONDS_MIN', 'FIDS_AD_SECONDS_MAX', 'FIDS_AD_VIDEO_CAP_MS', 'FIDS_AD_END_GRACE_MS', 'FIDS_AD_STALL_MS',
-    'FIDS_AD_REVEAL_MS', 'FIDS_AD_LIST_STORE', '_gadListBook', '_gadListMemOnly', 'FIDS_AD_CITY_STORE', 'FIDS_AD_MIX_MIN', 'FIDS_AD_WAKE_MS', '_gadCityState', '_gadCityPick', '_gadMixNoAt',
+    'FIDS_AD_REVEAL_MS', 'FIDS_AD_LIST_STORE', '_gadListBook', '_gadListMemOnly', 'FIDS_AD_CITY_STORE', 'FIDS_AD_MIX_MIN', 'FIDS_AD_WAKE_MS', '_gadCityState', '_gadCityPick', '_gadMixNo', '_gadHomeEndAt',
     '_GATE_CARD_TYPES', '_GATE_CARD_DWELL_MS', 'GATE_ADS'].map(topVar).join('\n'),
   ...['fidsAdSlotPlan', 'fidsAdSeconds', 'fidsAdLoops', 'fidsAdYouTubeSrc', '_gateAdEnded', '_gateAdWatchEnd', '_gateAdYouTubeMessage',
     '_gateAdRetime', '_gateAdOwnMs', '_gateAdListId', '_gateAdListBookNow', '_gateAdListKey', 'fidsAdListPlace', 'fidsAdListSeen',
@@ -107,7 +107,9 @@ const mathFrom = (seed) => { const m = Object.create(Math); m.random = rng(seed)
 // video it had still up, goes back to the list of its address once, as that one
 // lands, and keeps the order when it is given again. Every order starts the
 // load of its first video over (startMs, the time it takes to start; it goes on
-// telling that it loads); a slow one says its first word late (lateMs). Of a playlist that is private or gone it tells no
+// telling that it loads); a slow one says its first word late (lateMs), or takes longer over its orders
+// (netMs). Asked to go to a place, it tells that place at once with the video it
+// had, and the video there as it plays. Of a playlist that is private or gone it tells no
 // videos, no place and one error.
 // The browser draws nothing of a frame at opacity 0: what it shows first of it
 // after that is the last picture it had, of the video the player opened at,
@@ -117,7 +119,7 @@ const LOAD_MS = 500, LEN = 15, DRAW_MS = 300;
 const unseen = (op) => !!op && Number(op) < 0.05;
 let pages = 0;
 function page(opts = {}) {
-  const o = { table: TABLE, store: new Map(), fails: [], gone: [], startMs: 700, lateMs: 0, moveBefore: false, flight: null, len: LEN, langs: ['en', 'fr'], seed: ++pages, ...opts };
+  const o = { table: TABLE, store: new Map(), fails: [], gone: [], startMs: 700, lateMs: 0, netMs: 0, moveBefore: false, flight: null, len: LEN, langs: ['en', 'fr'], seed: ++pages, ...opts };
   let now = 0, seq = 0;
   const timers = new Map();
   const setT = (fn, ms) => { const id = ++seq; timers.set(id, { id, fn, due: now + Math.max(0, Number(ms) || 0) }); return id; };
@@ -231,24 +233,32 @@ function page(opts = {}) {
     };
     frame.hear = (m) => {
       if (!alive()) return;
-      if (m.event === 'listening' && !hears && o.lateMs && !m.late) { if (!waits) { waits = true; setT(() => frame.hear({ ...m, late: true }), o.lateMs); } return; }
+      const late = typeof o.lateMs === 'function' ? o.lateMs(now) : o.lateMs;
+      if (m.event === 'listening' && !hears && late && !m.late && !waits) { waits = true; setT(() => frame.hear({ ...m, late: true }), late); }
+      if (m.event === 'listening' && waits && !m.late) return;
       if (m.event === 'listening' && !hears) {
         hears = true;
         say('initialDelivery', { currentTime: t, duration: gone ? 0 : o.len, playerState: state, ...place() });
         if (gone || o.fails.includes(id())) say('onError', 150);
       }
-      if (m.func === 'playVideoAt') { k = m.args[0]; t = 0; play(); }
+      if (m.func === 'playVideoAt' || (m.func === 'loadPlaylist' && !Array.isArray(m.args[0]))) {
+        // the place it goes to first, with the video it had; the one there as it plays
+        if (tick) clearT(tick);
+        k = m.func === 'playVideoAt' ? m.args[0] : m.args[0].index; t = 0; const go = ++orders;
+        tells(-1);
+        setT(() => { if (alive() && orders === go) play(); }, 500);
+      }
       if (m.func === 'loadPlaylist' && Array.isArray(m.args[0]) && !o.takesNoOrder) {
-        const turn = ++orders, still = () => alive() && orders === turn;
+        const turn = ++orders, still = () => alive() && orders === turn, net = typeof o.netMs === 'function' ? o.netMs(now) : o.netMs;
         ids = m.args[0].slice(); k = 0;
         say('infoDelivery', { currentTime: t, duration: o.len, playerState: state, ...place() });
         if (turn === 1) {
-          setT(() => { if (!still()) return; ids = own; k = Math.max(0, own.indexOf(m.args[0][0])); t = 0; tells(-1); setT(() => { if (still()) play(); }, 400); }, 130);
+          setT(() => { if (!still()) return; ids = own; k = Math.max(0, own.indexOf(m.args[0][0])); t = 0; tells(-1); setT(() => { if (still()) play(); }, 400); }, 130 + net);
         } else {
-          setT(() => { if (still()) tells(1); }, 120);   // the one it had, a last time
-          setT(() => { if (!still()) return; if (tick) clearT(tick); up = id(); t = 0; frame.sees(up); tells(-1); }, 250);
+          setT(() => { if (still()) tells(1); }, 120 + net);   // the one it had, a last time
+          setT(() => { if (!still()) return; if (tick) clearT(tick); up = id(); t = 0; frame.sees(up); tells(-1); }, 250 + net);
           for (let ms = S; ms < o.startMs; ms += S) setT(() => { if (still()) tells(3); }, ms);
-          setT(() => { if (still()) play(); }, o.startMs);
+          setT(() => { if (still()) play(); }, o.startMs + net);
         }
       }
       if (m.func === 'seekTo') t = m.args[0];
@@ -327,6 +337,8 @@ function page(opts = {}) {
       now = T;
       return P;
     },
+    // a board rebuild: the ad panel out of the page and back in it
+    rebuild() { const kept = P.ctx._gateAdKeepVideo(carousel), up = carousel.parentNode; up.removeChild(carousel); up.appendChild(carousel); P.ctx._gateAdPutVideoBack(kept); return P; },
     // to the paint of the n-th video turn (counted from 1), and a moment into it
     toTurn(n, into = 0) { for (let i = 0; i < 4000 && frames.length < n; i++) P.runTo(now + S); assert.ok(frames.length >= n, 'video turn ' + n + ' came'); return P.runTo(Math.max(now, paints.find((p) => p.frame === frames[n - 1]).t + into)); },
     book: (ytId) => JSON.parse(o.store.get('fids_ad_list_at') || '{}')[HOME + '-4|' + ytId] || {},
@@ -349,7 +361,7 @@ function page(opts = {}) {
   return P;
 }
 const pure = (() => { const c = { window: {}, Math: mathFrom(7), Object, Array, String, console, localStorage: { getItem: () => null, setItem: () => {} } }; vm.createContext(c); vm.runInContext([topFn('_flightLegs'), topFn('_gateAdListId'), topFn('_gateAdListKey'), topFn('_gateAdListBookNow'), topFn('_gateAdListKeep'), 'Date = { now: function () { return 1; } };',
-  ...['FIDS_AD_LIST_STORE', 'FIDS_AD_MIX_MIN', '_gadListBook', '_gadListMemOnly', '_gadCityState', '_gadCityPick', '_gadMixNoAt'].map(topVar)].concat(CITY_FNS.map(topFn)).join('\n'), c); return c; })();
+  ...['FIDS_AD_LIST_STORE', 'FIDS_AD_MIX_MIN', '_gadListBook', '_gadListMemOnly', '_gadCityState', '_gadCityPick', '_gadMixNo', '_gadHomeEndAt'].map(topVar)].concat(CITY_FNS.map(topFn)).join('\n'), c); return c; })();
 const vids = (id, codes) => Array.from(pure.fidsAdCityVideos(id, codes, TABLE));
 const short = (t) => (t.kind === 'city' ? 'city ' : 'list ') + (t.of === EN ? 'EN' : t.of === FR ? 'FR' : t.of === PORTER ? 'PD' : t.of) + (t.kind === 'city' ? ' ' + t.video : '');
 
@@ -1084,12 +1096,56 @@ test('a playlist that shrinks: nothing left but the airport of the gate and the 
   Q.turns().slice(0, 3).forEach((t) => { assert.deepEqual(t.inSight, []); assert.ok(t.to - t.from <= 13 * S); });
 });
 
-test('a player that takes no order plays the playlist on in its order: not the same two videos at every turn', () => {
-  const P = page({ takesNoOrder: true }).deck([acEn(), picture('promo')]).start().toTurn(6), ids = Object.keys(TABLE[EN]), t = P.turns().slice(0, 5);
-  const firsts = t.map((x) => x.seen[0]);
-  assert.equal(new Set(firsts).size, 5, firsts.join());
-  assert.deepEqual(t.slice(1).flatMap((x) => x.seen), ids.slice(ids.indexOf(t[1].seen[0]), ids.indexOf(t[1].seen[0]) + 8));
-  assert.equal(P.sent.filter((s) => s.frame !== P.frames[0] && s.m.func === 'loadPlaylist' && Array.isArray(s.m.args[0])).length, 0, 'asked for no order in the next hour');
+test('a player that takes no order plays the playlist on in its order, from its third turn: not the same two videos at every turn', () => {
+  const P = page({ takesNoOrder: true }).deck([acEn(), picture('promo')]).start().toTurn(7), ids = Object.keys(TABLE[EN]), t = P.turns().slice(0, 6);
+  const on = t.slice(2).flatMap((x) => x.seen), from = ids.indexOf(on[0]);
+  assert.ok(from > 0, 'on from the place kept');
+  assert.deepEqual(on, ids.slice(from, from + 8));
+  const asked = P.frames.map((f) => P.sent.filter((s) => s.frame === f && s.m.func === 'loadPlaylist' && Array.isArray(s.m.args[0])).length);
+  assert.deepEqual(asked.slice(0, 2), [4, 4]);
+  assert.ok(asked.slice(2).every((x) => x === 0), 'asked for no order in the next hour: ' + asked);
+  // and it does not start with the city of the flight, which has turns of its own
+  const spot = ids.indexOf(YYZ_EN), store = new Map([['fids_ad_list_at', JSON.stringify({ [HOME + '-4|' + EN]: { at: spot, n: 54, t: 1 } })]]);
+  const C = page({ takesNoOrder: true, store, flight: flight('AC123', 'YYZ') }).deck([acEn(), picture('promo')]);
+  C.ctx._gateAdMixVain(EN, 1); C.ctx._gateAdMixVain(EN, 1);
+  C.start().toTurn(3);
+  assert.deepEqual(C.kinds(2), ['city EN', 'list EN']);
+  assert.equal(C.turns()[1].seen[0], ids[spot + 1]);
+});
+
+test('one slow turn changes nothing after it: the others at random again, at any airport', () => {
+  // the orders of the first turn take 4 s to land, or its first word comes late
+  for (const [label, opts] of [['orders', { netMs: (now) => (now < 14 * S ? 4 * S : 0) }], ['first word', { lateMs: (now) => (now < 5 * S ? 11.5 * S : 0) }]]) {
+    const P = page({ home: 'YQM', ...opts }).deck([list('pd', PORTER), picture('promo')]).start().toTurn(13), t = P.turns().slice(1, 12);
+    t.forEach((x, i) => { assert.ok(x.inSight.length, label + ', Porter at Moncton: turn ' + (i + 2) + ' shows a video'); assert.ok(!x.inSight.includes(MONCTON)); });
+    const A = page({ flight: flight('AC1', 'YYZ'), netMs: (now) => (now < 110 * S ? 4 * S : 0) }).deck([acEn(), acFr(), picture('promo')]).start().toTurn(30), ids = Object.keys(TABLE[EN]);
+    const late = A.turns().filter((x) => x.from > 130 * S && x.kind === 'list' && x.of === EN).flatMap((x) => x.seen.slice(1).map((v, i) => ids.indexOf(v) - ids.indexOf(x.seen[i])));
+    assert.ok(late.length >= 4 && late.filter((d) => d === 1).length <= late.length / 2, label + ', in order: ' + late);
+    assert.ok(A.turns().filter((x) => x.kind === 'list').every((x) => !x.seen.includes(YYZ_EN) && !x.seen.includes(YYZ_FR)), 'the city only in its own turns');
+  }
+});
+
+test('a board rebuild at any moment, or a slide taken off early, never brings the airport of the gate in sight', () => {
+  for (const opts of [{}, { startMs: 8 * S }, { startMs: 14 * S }]) for (let at = 1 * S; at <= 16 * S; at += 100) {
+    const P = page({ home: 'YQM', seed: 5, ...opts }).deck([list('pd', PORTER), picture('promo')]).start().runTo(at);
+    if (P.frames[0].isConnected) P.rebuild();
+    P.runTo(at + 14 * S);
+    if (!opts.startMs && at <= 11 * S) assert.ok(P.frames[0].inSight.length || P.frames.length > 1, 'and its turn goes on, rebuilt at ' + at);
+    P.frames.forEach((f) => assert.ok(!f.inSight.includes(MONCTON), 'rebuilt at ' + at + ' ' + JSON.stringify(opts)));
+  }
+});
+
+test('a late player that takes no order is out of sight again as its list moves on to the airport of the gate', () => {
+  for (const [home, own] of [['YFC', FREDERICTON], ['YSJ', SAINT_JOHN], ['YQM', MONCTON]]) for (const late of [4, 5, 7, 9, 10, 11]) {
+    const P = page({ home, lateMs: late * S, takesNoOrder: true }).deck([list('pd', PORTER), picture('promo')]).start().runTo(240 * S);
+    P.frames.forEach((f) => assert.ok(!f.inSight.includes(own), home + ', ' + late + ' s late'));
+  }
+});
+
+test('a playlist by itself in the deck with only the airport of the gate left does not open one player after the other', () => {
+  const P = page({ home: 'YQM', table: { [PORTER]: { [MONCTON]: 'YQM' } } }).deck([list('pd', PORTER)]).start().runTo(120 * S);
+  assert.ok(P.frames.length <= 45, P.frames.length + ' frames in 2 minutes');
+  P.frames.forEach((f) => assert.deepEqual(f.inSight, []));
 });
 
 test('the table of a gate: the videos about its airport are out, every playlist and every other video stays, the table itself is not touched', () => {
