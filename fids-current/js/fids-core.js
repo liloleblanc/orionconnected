@@ -5253,6 +5253,12 @@ var FIDS_FIT_RULES = [
   { sel: '.gl-strip .gl-sub', box: '.gl-slot', lines: 2, hWrap: true, group: '.gl-list', h: function (el) { return _GL_FIT_SUB.h(el); } },
   // the destination's code in the left rail's round badge (YMM, MET)
   { sel: '.v2-fi-orbcode', box: '.v2-fi-icon-badge', lines: 1 },
+  // v24254 — the arrival card of a gate with only an arrival
+  // (_gateArrivalOnlyHtml): its kicker and its caption are pairs of whole
+  // phrases, one line where they fit and else one language a line, never
+  // parted inside a phrase. Each is the inner block of the line that carries
+  // the size of the design, so the size it is fitted from is that one.
+  { sel: '.gate-arr-card .gac-kick, .gate-arr-card .gac-verb', lines: 2, units: true },
   // v24066 — the aircraft shelf's 'image pending' notice (gate-visual-
   // integrity.js), in the sky the caption band leaves (its box is that sky:
   // display-overrides.css, v24066): the pair on one line at its size while
@@ -16435,8 +16441,18 @@ function _gateArrivalOnlyHtml(inb, iata, timeStr, dateDisplay, feedDown) {
   var apNameHtml = '';
   try { apNameHtml = _apHeaderNameHtml(iata) || fidsEscHtml(apName); } catch (e2b) { apNameHtml = fidsEscHtml(apName); }
   try { apCity = (typeof cityCode === 'function') ? (cityCode(iata) || iata || '') : (iata || ''); } catch (e3) { apCity = iata || ''; }
-  var span = function (w) { return '<span>' + fidsEscHtml(w) + '</span>'; };
-  var gateW = _gateLbl('gate', frF, span, ' | ');
+  // v24254 — ON A TALL GATE each half is a whole phrase (.fx-unit, nowrap)
+  // and the bar a break the fitter may take and drop (.fx-brk): the card
+  // parted Provenant de and Prochaine arrivée across two lines. The kicker
+  // and the caption are fitted (FIDS_FIT_RULES, .gac-kick and .gac-verb,
+  // inner blocks of the lines that carry the sizes of the design). A wide
+  // gate is written exactly as before, and so is a window under 700px wide
+  // (a phone, a small preview), where the tall rules do not apply.
+  var tallCard = (window.innerHeight || 0) > (window.innerWidth || 0) && (window.innerWidth || 0) >= 700;
+  var span = function (w) { return '<span' + (tallCard ? ' class="fx-unit"' : '') + '>' + fidsEscHtml(w) + '</span>'; };
+  var bar = tallCard ? ' <span class="fx-brk">|</span> ' : ' | ';
+  var fitIn = function (cls, html) { return tallCard ? '<div class="' + cls + '">' + html + '</div>' : html; };
+  var gateW = _gateLbl('gate', frF, span, bar);
   var code = String(inb.airline || '').toUpperCase();
   var acc = '';
   try { acc = _gateChangeAccent(code) || ''; } catch (e4) { acc = ''; }
@@ -16445,11 +16461,13 @@ function _gateArrivalOnlyHtml(inb, iata, timeStr, dateDisplay, feedDown) {
     card = '<div class="ffn-inview ffn-inview--gate" role="status" style="align-self:center;">' + feedDown + '</div>';
   } else {
     var pl = _gateLaterPlace(inb);
-    var verb = _gateLbl(_gateInbCaptionKey(inb, now), frF, span, ' | ');
+    var verb = _gateLbl(_gateInbCaptionKey(inb, now), frF, span, bar);
     var orb = '';
     try { orb = _gateChangeOrbHtml(code); } catch (e5) { orb = ''; }
-    var eyebrow = BoardStrings.pair('nextArrival', { frFirst: frF, langs: (typeof langs !== 'undefined' && Array.isArray(langs)) ? langs : undefined });
-    var flightW = _gateLbl('flight', frF, span, ' | ');
+    var eyebrowO = { frFirst: frF, langs: (typeof langs !== 'undefined' && Array.isArray(langs)) ? langs : undefined };
+    if (tallCard) { eyebrowO.cls = 'fx-unit'; eyebrowO.sep = ' <span class="bs-sep fx-brk">|</span> '; }
+    var eyebrow = BoardStrings.pair('nextArrival', eyebrowO);
+    var flightW = _gateLbl('flight', frF, span, bar);
     // the times: the schedule, struck through when the airport gives a new one
     // (the board clock, BoardStrings.boardTime, 1:58 PM rather than 01:58 PM)
     var clock = function (ts) { return String(BoardStrings.boardTime(new Date(ts), tz || 'UTC', { hour: '2-digit' }) || '').replace(/^0(\d)/, '$1'); };
@@ -16472,15 +16490,15 @@ function _gateArrivalOnlyHtml(inb, iata, timeStr, dateDisplay, feedDown) {
     card = '<div class="gate-arr-card g8-airline-' + fidsEscHtml(code) + '" style="flex:1 1 320px;max-width:600px;min-width:0;background:rgba(0,0,0,0.45);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(100,160,250,0.35);padding:clamp(16px,2.4vw,32px);display:flex;flex-direction:column;justify-content:center;gap:clamp(6px,1vw,14px);color:#fff;' + (acc ? '--airline-accent:' + fidsEscHtml(acc) + ';' : '') + '">'
       +   '<div style="display:flex;align-items:center;gap:clamp(10px,1.4vw,20px);">'
       +     (orb ? '<span style="display:inline-flex;flex:0 0 auto;">' + orb + '</span>' : '')
-      +     '<div style="font-size:max(var(--fx-floor,12px),clamp(12px,1.5vw,18px));font-weight:800;letter-spacing:2px;text-transform:uppercase;color:rgba(255,255,255,0.7);">' + eyebrow + '</div>'
+      +     '<div style="' + (tallCard ? 'min-width:0;' : '') + 'font-size:max(var(--fx-floor,12px),clamp(12px,1.5vw,18px));font-weight:800;letter-spacing:2px;text-transform:uppercase;color:rgba(255,255,255,0.7);">' + fitIn('gac-kick', eyebrow) + '</div>'
       +   '</div>'
-      +   '<div style="font-size:max(var(--fx-floor,12px),clamp(16px,2vw,26px));font-weight:700;color:rgba(255,255,255,0.8);">' + verb + '</div>'
+      +   '<div style="font-size:max(var(--fx-floor,12px),clamp(16px,2vw,26px));font-weight:700;color:rgba(255,255,255,0.8);">' + fitIn('gac-verb', verb) + '</div>'
       +   '<div style="font-size:clamp(30px,4.4vw,64px);font-weight:900;line-height:1.05;letter-spacing:-0.01em;">' + _gateLaterPlaceHtml(pl) + '</div>'
       +   '<div style="display:flex;align-items:baseline;gap:0.5em;flex-wrap:wrap;font-size:clamp(20px,2.6vw,36px);font-weight:800;">'
       +     '<span style="font-size:0.6em;font-weight:700;color:rgba(255,255,255,0.65);">' + flightW + '</span><span>' + fidsEscHtml(inb.flight || '') + '</span>'
       +   '</div>'
       +   ((sched || revised) ? '<div' + _screenLangAttrs() + ' style="display:flex;align-items:baseline;gap:0.5em;flex-wrap:wrap;font-size:clamp(16px,2vw,26px);font-weight:700;font-variant-numeric:tabular-nums;">'
-      +     '<span style="color:rgba(255,255,255,0.65);">' + fidsEscHtml(timeLbl) + '</span>' + timeVal
+      +     '<span' + (tallCard ? ' class="fx-unit"' : '') + ' style="color:rgba(255,255,255,0.65);">' + fidsEscHtml(timeLbl) + '</span>' + timeVal
       +     (lateW ? '<span style="color:#ffb347;font-weight:800;margin-left:0.4em;">' + fidsEscHtml(lateW) + '</span>' : '')
       +   '</div>' : '')
       +   '<div id="gateArrEta"' + _screenLangAttrs() + ' style="font-size:clamp(18px,2.2vw,30px);font-weight:800;color:' + (down ? '#1bbf74' : 'rgba(140,190,255,1)') + ';' + (eta ? '' : 'display:none;') + '">' + fidsEscHtml(eta) + '</div>'
@@ -20436,6 +20454,17 @@ function _buildV2AircraftCol(ctx, vars) {
       // code stapled on. _codeSeg is left defined — the right-hand shelves
       // still use that shape.
       var _destLabel = _gateLbl('dest', _frF, function (w) { return w; }, ' <span class="v2-fi-sep">|</span> ', true);
+      // v24254 — on a tall gate the Destination and Arrival captions are the
+      // two halves every other caption of the rail is (.v2-fi-lbl-en, the bar,
+      // .v2-fi-lbl-2), so _gateTitleFit can set them on two lines, one language
+      // a line. Written as one piece, the two-line rule could not part them:
+      // Destination | Destination ran past its 170px column at the readable
+      // floor and was cut. A wide gate keeps the one piece it has always drawn,
+      // and so does a narrow window (a phone, a small preview): under 700px
+      // wide the tall rules of gate-display.css do not apply, and they are what
+      // set the halves and the bar between them.
+      var _railTall = (window.innerHeight || 0) > (window.innerWidth || 0) && (window.innerWidth || 0) >= 700;
+      var _destPair = _railTall ? _railPair('dest') : [_destLabel, ''];
       var _destValue = _dfCity || _destCityHtml || _destIataDisp;
       var _durValue = (ctx && ctx.durationStr) ? ctx.durationStr : '—';
       // Time format to match the picture: "8:00am" — lowercase am/pm, no space.
@@ -20495,7 +20524,7 @@ function _buildV2AircraftCol(ctx, vars) {
         + _shelf(_badge(_orbCode
                           ? '<span class="v2-fi-orbcode">' + _orbCode + '</span>'
                           : _svgGlobe),
-                 _destLabel, '', (_destValue || '—'), 'v2-fi-dest')
+                 _destPair[0], _destPair[1], (_destValue || '—'), 'v2-fi-dest')
         // v23195 — the STATUS shelf's row carries the status class, so its
         // banner can take the status colour the way the reference design shows it:
         // "Status | Statut" on an amber bar while the flight is delayed. Only
@@ -20517,10 +20546,18 @@ function _buildV2AircraftCol(ctx, vars) {
             var _arrT = _arrP[0]
               + (_arrP[1] ? ' <span class="v2-fi-sep">|</span> ' + _arrP[1] : '')
               + _codeSeg(_orbCode);
+            // v24254 — on a tall gate, the halves (see _railTall): the code
+            // rides with the second language, Arrival over Arrivée | YUL
+            var _arr2 = '';
+            if (_railTall) {
+              _arr2 = _arrP[1] ? _arrP[1] + _codeSeg(_orbCode)
+                : (_orbCode ? '<span class="v2-fi-code v2-rc-iata">' + _dispIata(_orbCode) + '</span>' : '');
+              _arrT = _arrP[0];
+            }
             // v23946 — under the time: its day (when not today), then the
             // destination's terminal and arrival gate (_gateArrPlaceHtml),
             // which takes only the room the time leaves (_gateArrPlaceFit).
-            return _shelf(_badge(_svgArrive), _arrT, '', (_amPm(_arrShow || (typeof window.fidsFormatTime12 === 'function' ? window.fidsFormatTime12(ctx.arrTimeStr || '') : (ctx.arrTimeStr || ''))) || '—'), 'v2-fi-time', _revRowCls(_fiArr), _gateDayLineHtml(vars && vars.dayArrive) + ((vars && vars.arrPlace) || ''));
+            return _shelf(_badge(_svgArrive), _arrT, _arr2, (_amPm(_arrShow || (typeof window.fidsFormatTime12 === 'function' ? window.fidsFormatTime12(ctx.arrTimeStr || '') : (ctx.arrTimeStr || ''))) || '—'), 'v2-fi-time', _revRowCls(_fiArr), _gateDayLineHtml(vars && vars.dayArrive) + ((vars && vars.arrPlace) || ''));
           })()
         + '</div>';
     }
@@ -28417,7 +28454,45 @@ function gateAutofit(root) {
   } catch (e) {}
   gateLanguageLayout(root);
   _gateTitleFit(root);
+  _gateTallOrbs(root);
   _gateCodeInk(root);
+}
+
+// v24254 — ON A TALL GATE THE ORB STAYS IN ITS COLUMN. The rail orbs are
+// 92px across on a tall screen (7.48vh, at its cap), and the icon column was
+// 57px (it is 72px now, 32% of the row, gate-display.css): the orb ran into
+// the text beside it, the code in it reading into the city and the flight
+// number touching it, and its far side was cut at the edge of the rail. The
+// four shelves across the top while boarding (the board-info row) had the
+// same 92px orbs in 63px columns: their column is 32% of the row too, and
+// their orbs are held the same way. Each orb is drawn at the width of its
+// column less 5px a side. It is scaled, not resized, so every mark keeps its
+// own padding and ring (no circle inside a circle) and the code in it keeps
+// its fitted size in the scaled box (fidsFitText reads the scale). The scale
+// is a transform, which every kiosk browser draws: the scale property is
+// Chrome 104 and later, and some kiosks are older, where it did nothing and
+// the orb stayed 92px. A wide gate, where the orb fits its column, is left as
+// it is.
+function _gateTallOrbs(root) {
+  try {
+    var W = window.innerWidth || 0, H = window.innerHeight || 0;
+    var tall = H > W && W >= 700;
+    var orbs = (root || document).querySelectorAll(
+      '.gad-aircraft-col .v2-fi-iconcol > .v2-fi-icon-badge, .gad-aircraft-col .v2-fi-iconcol > .v2-fi-emblem-wrap,'
+      + ' .g8-board-info-row .v2-fi-iconcol > .v2-fi-icon-badge, .g8-board-info-row .v2-fi-iconcol > .v2-fi-emblem-wrap');
+    for (var i = 0; i < orbs.length; i++) {
+      var o = orbs[i], col = o.parentElement, v = '';
+      if (tall && col) {
+        var cs = getComputedStyle(col);
+        var room = col.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0) - 10;
+        var w = o.offsetWidth;
+        if (w > 0 && room > 0 && room < w - 0.5) v = (room / w).toFixed(4);
+      }
+      if ((o.dataset.tallScale || '') === v) continue;
+      if (v) { o.style.setProperty('transform', 'scale(' + v + ')', 'important'); o.dataset.tallScale = v; }
+      else { o.style.removeProperty('transform'); delete o.dataset.tallScale; }
+    }
+  } catch (e) {}
 }
 
 // v23476 — THE BILINGUAL GATE TITLES FIT INSTEAD OF BEING CUT.
@@ -28843,6 +28918,10 @@ function _gateTitleFit(root) {
       // put the two languages on their own lines at full size and let the pill be
       // as tall as it needs. Taller and readable beats short and cut.
       t.classList.remove('g8-fi-title-2line');
+      // v24254 — and the Your Aircraft card is measured with its orb beside
+      // the caption again (g8-fi-row-stack, below)
+      var _stackRow = t.closest('.v2-rc-shelf-asleft .v2-fi-row');
+      if (_stackRow) _stackRow.classList.remove('g8-fi-row-stack');
       var ratio = 1, guard = 26;
       // v23962 — never under the shared readable floor on the way
       var _tFl0 = fidsFitFloor();
@@ -28875,6 +28954,28 @@ function _gateTitleFit(root) {
             parts[j].style.setProperty('font-size', _px.toFixed(2) + 'px', 'important');
           }
           if (!_any) break;
+        }
+        // v24254 — THE CARD STACKS RATHER THAN CUT. On a tall gate the Your
+        // Aircraft card gives its caption 176px beside the orb, and
+        // Appareil en provenance de is 194px at the floor: its second line
+        // ran past the card. The orb takes a line of its own above the
+        // caption (gate-display.css, g8-fi-row-stack), the caption has the
+        // whole card, and its two lines are fitted again in it.
+        if (_wide() && _stackRow) {
+          _stackRow.classList.add('g8-fi-row-stack');
+          for (j = 0; j < parts.length; j++) parts[j].style.removeProperty('font-size');
+          ratio = 1; guard = 40;
+          while (_wide() && guard-- > 0) {
+            ratio -= 0.03;
+            var _any2 = false;
+            for (j = 0; j < parts.length; j++) {
+              var _px2 = Math.max(_tFloor, bases[j] * ratio);
+              if (_px2 < bases[j] * (ratio + 0.03) - 0.01) _any2 = true;
+              parts[j].style.setProperty('font-size', _px2.toFixed(2) + 'px', 'important');
+            }
+            if (!_any2) break;
+          }
+          t.dataset.titleFitKey = (t.textContent || '') + '|' + Math.round(t.clientWidth);
         }
         if (_wide()) _fxReport(t, (t.textContent || '').trim(), _tFloor);
       }
@@ -43154,7 +43255,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24253';
+var FIDS_BUILD_TAG = 'v24254';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -69654,6 +69755,12 @@ function _welcomeCardSizes(o) {
 }
 
 /** A phrase too wide for the card shrinks (to 62%), then wraps between words. Never cut. */
+// v24254 — the shrink is taken again until the phrase fits (at most four
+// times): the face is drawn a little wider for its size as the size comes
+// down (Bricolage Grotesque sets its optical size by the size), so one step
+// by the ratio fell short. Willkommen an Bord, 1050x1680 under a WestJet
+// card: 532px at 54.6px in a 452px card, 452.6px at the 45.9px of the one
+// step, and it was parted over two lines at 84% of its size.
 function _welcomeCardFitPhrases(card, W, size) {
   var ps = card.querySelectorAll('.gwc-ph');
   for (var i = 0; i < ps.length; i++) {
@@ -69662,9 +69769,13 @@ function _welcomeCardFitPhrases(card, W, size) {
     p.style.removeProperty('font-size');
     var w = p.scrollWidth;
     if (w > W + 0.5) {
-      var fs = Math.max(size * 0.62, size * W / w - 0.5);
-      p.style.setProperty('font-size', fs.toFixed(1) + 'px', 'important');
-      if (p.scrollWidth > W + 0.5) p.classList.add('gwc-wrap');
+      var fs = size, least = size * 0.62;
+      for (var k = 0; k < 4 && w > W + 0.5 && fs > least; k++) {
+        fs = Math.max(least, fs * W / w - 0.5);
+        p.style.setProperty('font-size', fs.toFixed(1) + 'px', 'important');
+        w = p.scrollWidth;
+      }
+      if (w > W + 0.5) p.classList.add('gwc-wrap');
     }
   }
 }
@@ -72016,9 +72127,11 @@ window.ALLIANCE_SIZE_OVERRIDE_V21864 = {
         if(/novotel/i.test(logo.alt||logo.src)){ logo.classList.add('is-novotel'); }
       }
       var name=ad.querySelector('.accor6-name');
+      // v24254 — the size by setProperty: a turned gate reads its 3vw off the
+      // short side of the screen (gids.html), as an upright gate does.
       if(name){
         name.style.whiteSpace='normal'; name.style.overflow='visible'; name.style.textOverflow='clip';
-        name.style.fontSize='clamp(36px,3vw,56px)'; name.style.lineHeight='1.04'; name.style.letterSpacing='-0.035em';
+        name.style.setProperty('font-size','clamp(36px,3vw,56px)'); name.style.lineHeight='1.04'; name.style.letterSpacing='-0.035em';
       }
       var desc=ad.querySelector('.accor6-description,.accor6-desc');
       if(desc){
