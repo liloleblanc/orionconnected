@@ -302,8 +302,9 @@ test('each plate: the paints its discs meet are the paints measured, and every d
   // the dark card is the gates it was before the plates (93 of the codes the name tables know), and the
   // round badges that sat inside a white ring, and the airlines whose own mark was installed since, whose
   // discs stand clear of it where their column was white with their letters (133: Contour, Sky under H8 and
-  // Eastern Air Express from their own sites, Cape Air and Denver Air Connection from their supplied art)
-  assert.ok(dark.length >= 113 && dark.length <= 133, dark.length + ' gates of the dark card');
+  // Eastern Air Express from their own sites, Cape Air and Denver Air Connection from their supplied art;
+  // 135 with World Atlantic, under both its codes, on the navy tile of its own site)
+  assert.ok(dark.length >= 113 && dark.length <= 135, dark.length + ' gates of the dark card');
   // every plate given is used, and the two set first for most gates carry most of them
   assert.deepEqual(Object.keys(by).sort(), [...Object.keys(PLATES)].sort());
   assert.ok(by['grey-wave'].length >= 40 && by['black-faint-waves'].length >= 30, JSON.stringify(Object.fromEntries(Object.entries(by).map(([k, v]) => [k, v.length]))));
@@ -355,8 +356,9 @@ test('the gates left as drawn and the white columns show with the plates exactly
   for (const c of ['RO', 'LO']) assert.deepEqual([W._gateColumnLook(c).white, W._gateCardPaint(c).plate], [true, 'grey-wave'], c);
   // (27 columns whose round badge sat inside a white ring are on the dark plate now: no circle inside a
   // circle, decision of 15 November 2026; and one more for each airline that lettered itself on a white
-  // disc and draws its own mark since: Eastern Air Express, Contour, Cape Air, Denver Air Connection, 66 left)
-  assert.ok(kept.length >= 30 && white.length >= 66, kept.length + ' kept, ' + white.length + ' white');
+  // disc and draws its own mark since: Eastern Air Express, Contour, Cape Air, Denver Air Connection, 66 left;
+  // GlobalX, World Atlantic under both its codes and Rise Air, 62 left)
+  assert.ok(kept.length >= 30 && white.length >= 62, kept.length + ' kept, ' + white.length + ' white');
   const withPlates = Object.fromEntries(kept.concat(white).map((c) => [c, snap(c)]));
   // no plate at all: the plate tables emptied
   const saved = Object.assign({}, PLATES);

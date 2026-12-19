@@ -111,6 +111,19 @@ window.AIRLINE_BRAND_COLORS = {
   // Eastern Air Express — goeasternair.com: the navy #010F3C of its footer and buttons (white type on it),
   // the gold #FFB340 of its footer headings, the pale blue grey #E2E5ED behind the tiles of its logo grid.
   'BBQ': { r1:'#010F3C', r1Text:'#FFFFFF', r2:'#010F3C', r3:'#FFB340', body:'#E2E5ED', bodyText:'#010F3C' }, // Eastern Air Express
+  // GlobalX — globalxair.com, its design tokens: the navy #001A2A of its header and footer (the bar and the
+  // tabs: white words read on it at 17.8 to 1, on its blue at 3.3 to 1), its blue #0096DB (55d46c1) as the
+  // third colour, the light tint #D8E4EB (849c93b). Its slate #303E49 is the far end of its Welcome card.
+  'G6': { r1:'#001A2A', r1Text:'#FFFFFF', r2:'#001A2A', r3:'#0096DB', body:'#D8E4EB', bodyText:'#001A2A' }, // GlobalX Airlines
+  // World Atlantic — flywaa.com, its tokens: wa-blue #0A2D79 (footer, headings, the letters of its logo),
+  // wa-green #65A050 (footer headings), the pale grey #F9FAFB of its light panels (bg-gray-50). The second
+  // row is the designator Miami files it under: this table is read by the code of the row, so the
+  // designator has the row of its carrier (tests/charter-marks-brand.test.js holds the two equal).
+  'WL': { r1:'#0A2D79', r1Text:'#FFFFFF', r2:'#0A2D79', r3:'#65A050', body:'#F9FAFB', bodyText:'#0A2D79' }, // World Atlantic
+  'WAL': { r1:'#0A2D79', r1Text:'#FFFFFF', r2:'#0A2D79', r3:'#65A050', body:'#F9FAFB', bodyText:'#0A2D79' }, // World Atlantic, as Miami files it
+  // Rise Air — riseair.ca (main.css): the dark slate #1C2026 of its pages, the slate #222832 of its footer,
+  // its blue #3FB3E2 (--bs-primary), the pale #EEF0F3 of its menu panel (--riseair-menu-overlay-bg).
+  '4T': { r1:'#1C2026', r1Text:'#FFFFFF', r2:'#222832', r3:'#3FB3E2', body:'#EEF0F3', bodyText:'#1C2026' }, // Rise Air
   // Contour — contourairlines.com (template.css): the navy #003082 of its header bar and footer bar (the bar
   // and the tabs, one navy with its accent), the sky blue #0097D9 of its buttons, the pale #F3F5F8 of its
   // search fields. Its bright blue #005EB8 is the third colour of its Welcome card.

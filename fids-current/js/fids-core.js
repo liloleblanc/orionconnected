@@ -11091,6 +11091,17 @@ const AIRLINE_BRAND = {
   // Eastern Air Express: the navy of goeasternair.com from one end to the other (its stylesheet states one
   // navy and no darker step of it, so none is made up here), its sky blue as the third colour.
   'BBQ': { bg1:'#010F3C', bg2:'#010F3C', bg3:'#68B1CD', accent:'#010F3C', name:'Eastern Air Express' },
+  // GlobalX: the navy of its header to the slate of its footer band, its blue as the third colour. Its
+  // accent is that navy: white words read on it at 17.8 to 1, and on its blue at 3.3 to 1.
+  'G6': { bg1:'#001A2A', bg2:'#303E49', bg3:'#0096DB', accent:'#001A2A', name:'GlobalX Airlines' },
+  // World Atlantic: the navy of its footer to the dark teal of its emblem, its teal as the third colour.
+  // The second row is the designator Miami files it under: the Welcome card, the lower right pair and
+  // the notice read this table by the code of the row, so the designator has the row of its carrier
+  // (tests/charter-marks-brand.test.js holds the two equal).
+  'WL': { bg1:'#0A2D79', bg2:'#124E65', bg3:'#0097B2', accent:'#0A2D79', name:'World Atlantic' },
+  'WAL': { bg1:'#0A2D79', bg2:'#124E65', bg3:'#0097B2', accent:'#0A2D79', name:'World Atlantic' },
+  // Rise Air: the slate of its footer to the dark slate of its pages, its blue as the third colour.
+  '4T': { bg1:'#222832', bg2:'#1C2026', bg3:'#3FB3E2', accent:'#222832', name:'Rise Air' },
   // Contour: the navy of its header bar to its deep navy, its bright blue.
   'LF': { bg1:'#003082', bg2:'#001871', bg3:'#005EB8', accent:'#003082', name:'Contour Airlines' },
   // Advanced Air: its deep blue to its midnight, the slate blue of its site icon.
@@ -13478,11 +13489,10 @@ const AIRLINE_ACCENT = {
   'DL':'#003366','AA':'#0078D2','UA':'#0033A0','WN':'#304CB2',
   'AS':'#01426A','B6':'#003876','TS':'#00B3F0',
   'LL':'#00B7C8',
-  // v22737 — World Atlantic (Caribbean Sun Airlines), the MD-83 charter
-  // operator at Miami
-  // Navy taken from their aircraft titles; swap in the exact hex when
-  // an official kit turns up, same arc Avelo followed.
-  'WL':'#004280',
+  // World Atlantic, the MD-83 charter operator at Miami: the navy of its own site (flywaa.com, the
+  // token wa-blue: its footer, its headings and the letters of its logo). It was a blue taken from the
+  // titles of its aircraft, which no page of the airline states.
+  'WL':'#0A2D79',
   // Read again from each airline in November 2026: KLM Blue #00A1DE; Qatar burgundy #5C0931
   // (the value AIRLINE_BRAND already had); Cathay Jade #005D63; Korean Air #051766, the dark
   // blue of its 2025 identity; Asiana red #D60815 (the blue #008FD5 is nowhere on its site);
@@ -13542,10 +13552,13 @@ const AIRLINE_ACCENT = {
   // the white words of the tabs at 1.27 to 1), Air Cote d Ivoire its dark green (white words read on it,
   // not on its bright green), ASKY its brown.
   'VJ':'#D91A21','D7':'#E32526','FD':'#E32526','9M':'#D42E12','BI':'#645138','HF':'#027031','KP':'#6C321A',
-  // Three more, each read off the site of the airline (data/airline-colors.js says where, beside its row):
+  // Five more, each read off the site of the airline (data/airline-colors.js says where, beside its row):
   // Eastern Air Express the navy of goeasternair.com, Contour the navy of its header bar, Advanced Air the
-  // slate blue of its own site icon.
-  'BBQ':'#010F3C','LF':'#003082','AN':'#313E64',
+  // slate blue of its own site icon, GlobalX the navy of the header of globalxair.com (white words read on
+  // it at 17.8 to 1; on its blue, the colour of its X, at 3.3 to 1, under the 4.5 the tabs and the boarding
+  // panel ask: the blue stays the third colour and the ink of its glyphs), Rise Air the slate of its footer
+  // (white words read on it, not on its blue).
+  'BBQ':'#010F3C','LF':'#003082','AN':'#313E64','G6':'#001A2A','4T':'#222832',
 };
 
 
@@ -16966,33 +16979,34 @@ window._ORB_TILE_GROUNDS = {
   'EXS':'#E2231A', 'EZE':'#262262', 'EZY':'#FF6600', 'FBU':'#00ACE7', 'FDX':'#2A007C', 'FFM':'#EF5713',
   'FFT':'#0F6744', 'FHY':'#F68B1F', 'FIA':'#224099', 'FIN':'#0C0243', 'FJI':'#473729', 'FLE':'#0B0D0F',
   'FLI':'#25407B', 'GCR':'#ED1C24', 'GFA':'#A38E5D', 'GIA':'#008B99', 'GLO':'#FF7020', 'GRL':'#C10A27',
-  'HKE':'#702B91', 'HVN':'#005E80', 'IAW':'#12470D', 'IBB':'#3DAF29', 'IBE':'#DC1C2E', 'ICE':'#001B71',
-  'IGO':'#001B94', 'IOS':'#A29490', 'ITY':'#0171CF', 'IYE':'#174191', 'JAL':'#E50012', 'JBU':'#003876',
-  'JJA':'#F15A22', 'JST':'#FF5111', 'JSX':'#E53835', 'JTD':'#034EA1', 'JZA':'#CE3728', 'KAC':'#1C2A5B',
-  'KAL':'#57BBEB', 'KAP':'#A6D5EC', 'KHV':'#5F3781', 'KLM':'#009FD9', 'KMM':'#AA0000', 'KNE':'#00BBB4',
-  'KOR':'#0000FF', 'KQA':'#ED1C24', 'KZR':'#1C2B4F', 'LAM':'#DC1F02', 'LAN':'#0A004F', 'LAO':'#3660AB',
-  'LBT':'#0054A5', 'LGL':'#00ABBF', 'LOG':'#E2241C', 'LOT':'#252668', 'LXJ':'#96262C', 'LZB':'#DCDDDE',
-  'LufthansaCityAirlines-Emblem':'#FFAD00', 'MAS':'#174887', 'MAU':'#BE2239', 'MEA':'#007B5E', 'MGL':'#164194', 'MSR':'#00265D',
-  'MXY':'#001633', 'NAX':'#EB0324', 'NBT':'#C0DBF9', 'NJE':'#55555C', 'NKS':'#FFEC00', 'NOK':'#FFCC08',
-  'NOS':'#279BD4', 'NOZ':'#E6222E', 'NPT':'#1E2E5D', 'NSA':'#FFFFFF', 'NZ-Emblem':'#231F20', 'OMA':'#00728E',
-  'PAL':'#FFCC05', 'PAO':'#1A488D', 'PCM':'#0B3D91', 'PGT':'#FDC33C', 'PIA':'#064D2F', 'PSC':'#1F5FBF',
-  'PTR':'#042444', 'RAM':'#C20831', 'RBA':'#FFE600', 'REU':'#005695', 'RJA':'#6B6969', 'RNA':'#FA260F',
-  'ROT':'#003366', 'RWD':'#F9E20E', 'RXA':'#003F74', 'RYR':'#073590', 'RZO':'#6ECEF0', 'SAA':'#003DA5',
-  'SAS':'#2B3087', 'SBI':'#BED600', 'SCX':'#034484', 'SEJ':'#E51937', 'SEY':'#0065A4', 'SIA':'#1D4886',
-  'SJX':'#0F2D3C', 'SKU':'#50015C', 'SKW':'#1C4E9C', 'SKY':'#1E398D', 'SLM':'#CC1719', 'SOL':'#F9B617',
-  'SRQ':'#8ECAE0', 'STP':'#019901', 'SUD':'#EFE900', 'SVA':'#0A6937', 'SWA':'#304CB2', 'SWR':'#E60005',
-  'SXS':'#EE5F2A', 'SYR':'#172983', 'SZN':'#D41219', 'TAP':'#46A41A', 'TAR':'#D40000', 'TCV':'#6B4AA8',
-  'TGW':'#FFE900', 'TGZ':'#EB1F37', 'THA':'#370E62', 'THT':'#2DCCD3', 'THY':'#C90019', 'TKJ':'#008FDA',
-  'TOM':'#70CBF4', 'TRA':'#05CE78', 'TSC':'#00B3F0', 'TUA':'#009D3F', 'TUI':'#0B2D71', 'TVS':'#004289',
-  'TWI':'#00ACC8', 'UAE':'#D71921', 'UAL-sq':'#1414D2', 'UBA':'#582900', 'UPS':'#301506', 'UTY':'#0D2240',
-  'UZB':'#F8DA55', 'VBW':'#000000', 'VCV':'#EC6A18', 'VIR':'#66164A', 'VKG':'#383834', 'VLG':'#FFCC00',
-  'VOE':'#452325', 'VOI':'#000000', 'VOZ':'#E10A0A', 'VTE':'#003082', 'WIF':'#00602C', 'WJA':'#00AAA6',
-  'WSG':'#FFFFFF', 'ZMIL_AIO':'#1A1E3B', 'ZMIL_AME':'#C60B1E', 'ZMIL_ASF':'#C8102E', 'ZMIL_ASY':'#002F5E', 'ZMIL_BAF':'#ED2939',
-  'ZMIL_BFW':'#FFFFFF', 'ZMIL_BRS':'#000066', 'ZMIL_CEF':'#11457E', 'ZMIL_CFC':'#00005B', 'ZMIL_DAF':'#D00C33', 'ZMIL_EEF':'#000000',
-  'ZMIL_EGY':'#CE1126', 'ZMIL_FAF':'#C80000', 'ZMIL_FAG':'#74ACDF', 'ZMIL_FNF':'#FFFFFF', 'ZMIL_FPR':'#D91023', 'ZMIL_HAF':'#052355',
-  'ZMIL_HRZ':'#00288C', 'ZMIL_HVK':'#E30A17', 'ZMIL_IAF':'#FFFFFF', 'ZMIL_IAM':'#CE2B37', 'ZMIL_IFC':'#F15B25', 'ZMIL_KIW':'#002B5C',
-  'ZMIL_LAF':'#A00C1A', 'ZMIL_LYF':'#000000', 'ZMIL_NGR':'#008751', 'ZMIL_NOW':'#002868', 'ZMIL_RFF':'#DE0000', 'ZMIL_RFR':'#012169',
-  'ZMIL_RMF':'#3296FF', 'ZMIL_ROF':'#CE1126', 'ZMIL_RSF':'#00562A', 'ZMIL_SIV':'#FFFFFF', 'ZMIL_SUI':'#D52B1E'
+  'GXA':'#FFFFFF', 'HKE':'#702B91', 'HVN':'#005E80', 'IAW':'#12470D', 'IBB':'#3DAF29', 'IBE':'#DC1C2E',
+  'ICE':'#001B71', 'IGO':'#001B94', 'IOS':'#A29490', 'ITY':'#0171CF', 'IYE':'#174191', 'JAL':'#E50012',
+  'JBU':'#003876', 'JJA':'#F15A22', 'JST':'#FF5111', 'JSX':'#E53835', 'JTD':'#034EA1', 'JZA':'#CE3728',
+  'KAC':'#1C2A5B', 'KAL':'#57BBEB', 'KAP':'#A6D5EC', 'KHV':'#5F3781', 'KLM':'#009FD9', 'KMM':'#AA0000',
+  'KNE':'#00BBB4', 'KOR':'#0000FF', 'KQA':'#ED1C24', 'KZR':'#1C2B4F', 'LAM':'#DC1F02', 'LAN':'#0A004F',
+  'LAO':'#3660AB', 'LBT':'#0054A5', 'LGL':'#00ABBF', 'LOG':'#E2241C', 'LOT':'#252668', 'LXJ':'#96262C',
+  'LZB':'#DCDDDE', 'LufthansaCityAirlines-Emblem':'#FFAD00', 'MAS':'#174887', 'MAU':'#BE2239', 'MEA':'#007B5E', 'MGL':'#164194',
+  'MSR':'#00265D', 'MXY':'#001633', 'NAX':'#EB0324', 'NBT':'#C0DBF9', 'NJE':'#55555C', 'NKS':'#FFEC00',
+  'NOK':'#FFCC08', 'NOS':'#279BD4', 'NOZ':'#E6222E', 'NPT':'#1E2E5D', 'NSA':'#FFFFFF', 'NZ-Emblem':'#231F20',
+  'OMA':'#00728E', 'PAL':'#FFCC05', 'PAO':'#1A488D', 'PCM':'#0B3D91', 'PGT':'#FDC33C', 'PIA':'#064D2F',
+  'PSC':'#1F5FBF', 'PTR':'#042444', 'RAM':'#C20831', 'RBA':'#FFE600', 'REU':'#005695', 'RJA':'#6B6969',
+  'RNA':'#FA260F', 'ROT':'#003366', 'RWD':'#F9E20E', 'RXA':'#003F74', 'RYR':'#073590', 'RZO':'#6ECEF0',
+  'RiseAir-Emblem':'#FFFFFF', 'SAA':'#003DA5', 'SAS':'#2B3087', 'SBI':'#BED600', 'SCX':'#034484', 'SEJ':'#E51937',
+  'SEY':'#0065A4', 'SIA':'#1D4886', 'SJX':'#0F2D3C', 'SKU':'#50015C', 'SKW':'#1C4E9C', 'SKY':'#1E398D',
+  'SLM':'#CC1719', 'SOL':'#F9B617', 'SRQ':'#8ECAE0', 'STP':'#019901', 'SUD':'#EFE900', 'SVA':'#0A6937',
+  'SWA':'#304CB2', 'SWR':'#E60005', 'SXS':'#EE5F2A', 'SYR':'#172983', 'SZN':'#D41219', 'TAP':'#46A41A',
+  'TAR':'#D40000', 'TCV':'#6B4AA8', 'TGW':'#FFE900', 'TGZ':'#EB1F37', 'THA':'#370E62', 'THT':'#2DCCD3',
+  'THY':'#C90019', 'TKJ':'#008FDA', 'TOM':'#70CBF4', 'TRA':'#05CE78', 'TSC':'#00B3F0', 'TUA':'#009D3F',
+  'TUI':'#0B2D71', 'TVS':'#004289', 'TWI':'#00ACC8', 'UAE':'#D71921', 'UAL-sq':'#1414D2', 'UBA':'#582900',
+  'UPS':'#301506', 'UTY':'#0D2240', 'UZB':'#F8DA55', 'VBW':'#000000', 'VCV':'#EC6A18', 'VIR':'#66164A',
+  'VKG':'#383834', 'VLG':'#FFCC00', 'VOE':'#452325', 'VOI':'#000000', 'VOZ':'#E10A0A', 'VTE':'#003082',
+  'WAL':'#0A2D79', 'WIF':'#00602C', 'WJA':'#00AAA6', 'WSG':'#FFFFFF', 'ZMIL_AIO':'#1A1E3B', 'ZMIL_AME':'#C60B1E',
+  'ZMIL_ASF':'#C8102E', 'ZMIL_ASY':'#002F5E', 'ZMIL_BAF':'#ED2939', 'ZMIL_BFW':'#FFFFFF', 'ZMIL_BRS':'#000066', 'ZMIL_CEF':'#11457E',
+  'ZMIL_CFC':'#00005B', 'ZMIL_DAF':'#D00C33', 'ZMIL_EEF':'#000000', 'ZMIL_EGY':'#CE1126', 'ZMIL_FAF':'#C80000', 'ZMIL_FAG':'#74ACDF',
+  'ZMIL_FNF':'#FFFFFF', 'ZMIL_FPR':'#D91023', 'ZMIL_HAF':'#052355', 'ZMIL_HRZ':'#00288C', 'ZMIL_HVK':'#E30A17', 'ZMIL_IAF':'#FFFFFF',
+  'ZMIL_IAM':'#CE2B37', 'ZMIL_IFC':'#F15B25', 'ZMIL_KIW':'#002B5C', 'ZMIL_LAF':'#A00C1A', 'ZMIL_LYF':'#000000', 'ZMIL_NGR':'#008751',
+  'ZMIL_NOW':'#002868', 'ZMIL_RFF':'#DE0000', 'ZMIL_RFR':'#012169', 'ZMIL_RMF':'#3296FF', 'ZMIL_ROF':'#CE1126', 'ZMIL_RSF':'#00562A',
+  'ZMIL_SIV':'#FFFFFF', 'ZMIL_SUI':'#D52B1E'
 };
 // The tiles that are a flat square with a code set as text, and the code each one letters.
 window._ORB_TILE_LETTERS = {
@@ -17164,6 +17178,10 @@ window._GATE_ORB_LOOKS = {
   // letters. GoJet, Air Wisconsin, CommuteAir and Compass the same: regionals in the livery of a
   // mainline, with no emblem of their own on disk.
   'YX': { none: 1 }, 'G7': { none: 1 }, 'ZW': { none: 1 }, 'C5': { none: 1 }, 'CP': { none: 1 },
+  // GlobalX and Rise Air: a tile on white, as each shows its emblem alone, so the column is white and its
+  // glyphs take the colour of the brand (the blue of GlobalX reads on white at 3.3 to 1, over the 3 to 1
+  // asked of a glyph; the slate of Rise Air where its blue does not).
+  'G6': { ink: '#0096DB' }, '4T': { ink: '#222832' },
   // Two airlines whose mark came from their own site, each a square bitmap.
   // Eastern Air Express: glyphs in its navy on the sky blue of its badges. Its emblem is a whole square
   // of bands and fills the orb, so the orb meets a panel with each band it carries to its edge: rim is
@@ -38836,9 +38854,12 @@ const IATA_TO_TILE_ICAO = {
   'LA':'LAN',  'JJ':'LAN',  'AD':'AZU',  'AR':'ARG',  'CM':'CMP',
   'AV':'AVA',  'AM':'AMX',  'Y4':'VOI',  'G3':'GLO',  'UP':'BHS',
   'DM':'DWI',   // v24150 — Arajet: the supplied tile, its macaw on the purple of the airline
-  // Contour drew a lettered square. Its tile is the emblem its own site serves, its paths as served, on a
-  // ground that site paints behind it (docs/assets/airline-mark-sources.md names the file and the page).
+  // Four airlines drew a lettered square. Each tile is the emblem its own site serves, its paths as served,
+  // on a ground that site shows it on (docs/assets/airline-mark-sources.md names the file and the page).
   'LF':'VTE',   // Contour: the emblem of its header logo on the navy of its header bar
+  'G6':'GXA',   // GlobalX: its brush X, blue on white, as the icon of its investor site shows it alone
+  'WL':'WAL',  'WAL':'WAL',   // World Atlantic, and the designator Miami files it under: its emblem in its colours on the navy of its footer
+  '4T':'RiseAir-Emblem',   // Rise Air: its goose in its colours on white, as the round icon of its own site shows it alone
   // Bolivia — Boliviana de Aviación. IATA OB → ICAO BOV (BOV.svg).
   // NOTE: LZB.svg is Bulgaria Air, NOT BoA — do not map OB to LZB.
   'OB':'BOV',
@@ -39095,7 +39116,7 @@ const IATA_TO_WORDMARK = {
   'WN':'southwest',  'B6':'jetblue',
   'F9':'frontier',  // Frontier Airlines — official green wordmark + emblem, supplied
   'XP':'avelo',     // Avelo Airlines — official wordmark set (white / black / purple), supplied
-  'WL':'world-atlantic',  // World Atlantic Airlines (Caribbean Sun) — official wordmark from the supplied Archive.zip
+  'WL':'world-atlantic',  // World Atlantic Airlines: the lettering of the logo its own site serves (www.flywaa.com), outlines, cut from that file without its emblem
   'LL':'level',     // LEVEL — official wordmark set, supplied; dark lettering IS the brand (like Flair), so no COLOR_WORDMARKS entry
   // NK (Spirit) — ceased operations May 2 2026
   'AS':'alaska-airlines',  'HA':'hawaiian',
@@ -39494,12 +39515,14 @@ const WORDMARK_RASTER = {
                 dark:  '/logos/airlines/canadian-regional/airinuit.svg' },
   'caribbean': { light: '/logos/airlines/asian-other/caribbean-wordmark-light.png',
                  dark:  '/logos/airlines/asian-other/caribbean-wordmark-color.png' },
-  // v22738 — World Atlantic: the supplied SVG wraps a raster, so it lives
-  // here. 'dark' is their own navy+green artwork for light surfaces; 'light'
-  // is the same letterforms in white for dark boards (alpha preserved, so the
-  // shapes are the airline's, not redrawn).
-  'world-atlantic': { light: '/logos/airlines/us-regional/world-atlantic-wordmark-light.png',
-                      dark:  '/logos/airlines/us-regional/world-atlantic-wordmark-color.png' }
+  // World Atlantic: the lettering of the two logo files its own site serves (www.flywaa.com,
+  // waa-imagotype.svg for light grounds and waa-imagotype-white.svg for dark ones), every path after
+  // the emblem, path data as served. The pair is named here because its file for light grounds is the
+  // colour cut: navy letters over a lime Airlines; on dark grounds the letters are white and Airlines
+  // keeps its lime, as the footer of that site draws it. (It was a bitmap of an earlier lettering, in a
+  // blue no page of the airline states.)
+  'world-atlantic': { light: '/logos/airlines/us-regional/world-atlantic-wordmark-light.svg',
+                      dark:  '/logos/airlines/us-regional/world-atlantic-wordmark-color.svg' }
 };
 function wordmarkSrc(base, forceVariant) {
   // v191: route through logoPath() so reorganized logos resolve correctly
@@ -39617,6 +39640,7 @@ const LOGO_ASPECT = {
   '/logos/airline-tiles/GFA.svg': 1,
   '/logos/airline-tiles/GIA.svg': 1,
   '/logos/airline-tiles/GLO.svg': 1,
+  '/logos/airline-tiles/GXA.svg': 1,
   '/logos/airline-tiles/HAL.svg': 1,
   '/logos/airline-tiles/HVN.svg': 1,
   '/logos/airline-tiles/IBE.svg': 1,
@@ -39667,6 +39691,7 @@ const LOGO_ASPECT = {
   '/logos/airline-tiles/RXA.svg': 1,
   '/logos/airline-tiles/RYR.svg': 1,
   '/logos/airline-tiles/RZO.svg': 1,
+  '/logos/airline-tiles/RiseAir-Emblem.svg': 1,
   '/logos/airline-tiles/SAA.svg': 1,
   '/logos/airline-tiles/SAS.svg': 1,
   '/logos/airline-tiles/SCX.svg': 1,
@@ -39696,6 +39721,7 @@ const LOGO_ASPECT = {
   '/logos/airline-tiles/VOI.svg': 1,
   '/logos/airline-tiles/VOZ.svg': 1,
   '/logos/airline-tiles/VTE.svg': 1,
+  '/logos/airline-tiles/WAL.svg': 1,
   '/logos/airline-tiles/WJA.svg': 1,
   '/logos/airline-tiles/WSG.svg': 1,
   '/logos/airline-tiles/WZZ.svg': 1,
@@ -39954,8 +39980,8 @@ const LOGO_ASPECT = {
   '/logos/airlines/us-regional/piedmont-wordmark-light.svg': 10.1351,
   '/logos/airlines/us-regional/skywest-airlines-wordmark-dark.svg': 4.2854,
   '/logos/airlines/us-regional/skywest-airlines-wordmark-light.svg': 4.2873,
-  '/logos/airlines/us-regional/world-atlantic-wordmark-color.png': 5.751,
-  '/logos/airlines/us-regional/world-atlantic-wordmark-light.png': 5.751,
+  '/logos/airlines/us-regional/world-atlantic-wordmark-color.svg': 4.0902,
+  '/logos/airlines/us-regional/world-atlantic-wordmark-light.svg': 4.0902,
   '/logos/past/air-atlantic/air-atlantic.svg': 4.8466,
   '/logos/past/air-nova/air-nova-1986.svg': 3.3573,
   '/logos/past/canadian/canadian-airlines.svg': 4.6664,
@@ -43302,7 +43328,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24267';
+var FIDS_BUILD_TAG = 'v24268';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -69473,11 +69499,11 @@ var WELCOME_CARD_LETTER_HEIGHT = {
   'AH':  0.44,  // Air Algerie: its name in Arabic script over AIR ALGERIE, capitals to baseline
   'NK':  0.47,  // spirit: lower case, its ascenders to its baseline
   '8P':  0.48,  // Pacific Coastal: the script over a small AIRLINES
+  'WL':  0.5,   // World Atlantic over a small Airlines set lower right: its ascenders to its baseline
   'RV':  0.5,   // rouge: lower case with a long tail
   '4Y':  0.52,  // "discover." over "airlines"
   'WT':  0.55,  // Wasaya under its syllabics, with a descender
   'AZ':  0.58,  // ITA over AIRWAYS
-  'WL':  0.58,  // World Atlantic over Airlines
   'SN':  0.62,  // brussels over a small AIRLINES: lower case, its ascenders to its baseline
   'VB':  0.65,  // viva, with the mark above its a
   '2L':  0.67,  // helvetic over airways

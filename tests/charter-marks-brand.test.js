@@ -3,9 +3,10 @@
 // ══════════════════════════════════════════════════════════════════════════
 // THE CHARTER AND REGIONAL AIRLINES THAT SHOWED NOTHING OF THEIR OWN
 //
-// Eastern Air Express on the Miami boards, and Contour, Advanced Air and Sky
-// under its Peru code elsewhere, drew a lettered square in the blue of no
-// airline where every other airline had its mark and its colours. Each now
+// Eastern Air Express, GlobalX and World Atlantic on the Miami boards, and
+// Contour, Advanced Air, Rise Air and Sky under its Peru code elsewhere, drew a
+// lettered square, most of them in the blue of no airline, where every other
+// airline had its mark and its colours. Each now
 // draws the mark its own site serves, as served, and wears the colours of that
 // site. docs/assets/airline-mark-sources.md names the file and the page of
 // each; this test holds the files and the table rows to that record.
@@ -101,7 +102,7 @@ const PHONE = (() => {
   // the names of the app: its own few, then the shared table of the boards
   const nameFrom = APP.indexOf('const AIRLINE={'), nameTo = APP.indexOf('let CURAP=', nameFrom);
   assert.ok(nameFrom > 0 && nameTo > nameFrom, 'app.html: the table of names');
-  vm.runInContext(APP.slice(nameFrom, nameTo) + '\n' + APP.slice(from, to) + '\n;globalThis.__app = { heroBrand: heroBrand, heroColors: heroColors, tileOf: tileOf, tileHtml: tileHtml, airlineName: airlineName, TILE: window.FIDS_SHARED_TILE, EMBLEM: window.FIDS_SHARED_EMBLEM };', ctx);
+  vm.runInContext(APP.slice(nameFrom, nameTo) + '\n' + APP.slice(from, to) + '\n;globalThis.__app = { heroBrand: heroBrand, heroColors: heroColors, tileOf: tileOf, tileHtml: tileHtml, airlineName: airlineName, TILE: window.FIDS_SHARED_TILE, WORDMARK: window.FIDS_SHARED_WORDMARK, EMBLEM: window.FIDS_SHARED_EMBLEM };', ctx);
   return ctx.__app;
 })();
 
@@ -148,6 +149,12 @@ const hex = (p) => '#' + p.slice(0, 3).map((v) => v.toString(16).padStart(2, '0'
 // number of paths of that file, and the checksum of the tile as it was built from it
 const TILES = {
   'VTE': { ground: '#003082', rect: /<rect fill="#003082" width="400" height="400"\/>/, fills: ['#005EB8', '#0067C7', '#0077C8', '#00A3E0', '#014FB7', '#0195DF', '#082C88', '#71C5E8', '#FFFFFF'], paths: 9, sum: '5571af2fd51c6ac05bdffde0b5436c7752d0596d270b4fd3d15bbef6464aed7b' },
+  // GlobalX: its brush X, one path, blue on white, as the icon of its investor site shows it alone
+  'GXA': { ground: '#FFFFFF', rect: /<rect fill="#FFFFFF" width="400" height="400"\/>/, fills: ['#0096DB'], paths: 1, sum: 'd495f465b258ff2e48d3b12d920026b44cbf18389f2fc710cf9e4cb278d8454d' },
+  // World Atlantic: its emblem in its own four colours, on the navy of the footer of its site
+  'WAL': { ground: '#0A2D79', rect: /<rect fill="#0A2D79" width="400" height="400"\/>/, fills: ['#124E65', '#23B0E6', '#94C11F', '#9DC633'], paths: 5, sum: '4be88b253112136b16aed91ede337951924ec6e9c22b7dfa7f54e61f9628589f' },
+  // Rise Air: its goose in its two colours on white, as the round icon of its own site shows it alone
+  'RiseAir-Emblem': { ground: '#FFFFFF', rect: /<rect fill="#FFFFFF" width="400" height="400"\/>/, fills: ['#5BB8E7', '#66686D'], paths: 2, sum: '0cfb9f544500985969aff431985c923abc432f1e458787c024c7d8f96e6ef97c' },
   // Sky, both its codes: the chevron of the logo its site draws on its violet header, its one path as
   // served, on that violet. (It was a tile of unrecorded origin: another purple, another green, a
   // chevron of other proportions, its fill written in a style attribute.)
@@ -220,6 +227,44 @@ test('the Sky tile is the chevron of the site: its path, its green, its violet',
   for (const code of ['H2', 'H8']) assert.equal(up(O.accent(code)), '#50015C', code);
 });
 
+// ── the lettering of World Atlantic ────────────────────────────────────────
+const WA_COLOR = '/logos/airlines/us-regional/world-atlantic-wordmark-color.svg';
+const WA_LIGHT = '/logos/airlines/us-regional/world-atlantic-wordmark-light.svg';
+
+test('the lettering of World Atlantic is the lettering of its own logo files: outlines only, navy and lime for light grounds, white and lime for dark', () => {
+  const color = fs.readFileSync(path.join(FC, WA_COLOR), 'utf8'), light = fs.readFileSync(path.join(FC, WA_LIGHT), 'utf8');
+  for (const [name, svg, fills] of [['colour', color, ['#0A2D79', '#94C11F']], ['light', light, ['#94C11F', '#FFFFFF']]]) {
+    // a frame cut to the letters (wider than 4 to 1: one slot on the belt, as a line of lettering), paths only
+    assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="166 8\.8 459\.74 112\.4">/, name);
+    assert.doesNotMatch(svg, /<text|<style|<image|<script|class=|href|url\(|<use|<foreignObject|\son[a-z]+=|<rect/i, name);
+    assert.deepEqual([...new Set((svg.match(/<([a-zA-Z]+)/g) || []).map((t) => t.slice(1)))].sort(), ['path', 'svg'], name);
+    const tags = svg.match(/<path\b[^>]*>/g) || [];
+    assert.equal(tags.length, 21, name + ': the 13 shapes of World Atlantic and the 8 of Airlines, no emblem (the tile beside it is the emblem)');
+    for (const tag of tags) assert.match(tag, /^<path fill="#[0-9A-F]{6}" d="[MmLlHhVvCcSsQqTtAaZz0-9eE.,\s+-]+"\/>$/, name);
+    assert.deepEqual([...new Set(tags.map((t) => /fill="([^"]+)"/.exec(t)[1]))].sort(), fills, name);
+  }
+  // one drawing: the cut for dark grounds is the cut for light ones with its navy letters white, as the
+  // footer logo of the site is its header logo with that one fill changed. Airlines keeps its lime.
+  assert.equal(color.split('#0A2D79').join('#FFFFFF'), light);
+  assert.equal((color.match(/fill="#0A2D79"/g) || []).length, 13);
+  assert.deepEqual([sha(WA_COLOR.slice(1)), sha(WA_LIGHT.slice(1))], [
+    '5e395d1b3b5e68d614e1ac28b6f76a801245f3a774b0049e69a286358ac4a8b4',
+    '82f1c4252b07fc0871c3020ffc25827f2fd17e5966c805187a2061d968592ff3']);
+  // every surface names these two files, under both codes; the bitmaps of the earlier lettering are gone
+  assert.deepEqual([the('wordmarkSrc')('world-atlantic', 'light').split('?')[0], the('wordmarkSrc')('world-atlantic', 'dark').split('?')[0]], [WA_LIGHT, WA_COLOR]);
+  for (const code of ['WL', 'WAL']) {
+    assert.equal(the('IATA_TO_WORDMARK')[code], 'world-atlantic', code);
+    assert.deepEqual(plain(PHONE.WORDMARK[code]), [WA_COLOR, WA_LIGHT], code + ': the phone app');
+    assert.equal(the('_welcomeCardData')(code).wordmark.split('?')[0], WA_LIGHT, code + ': the Welcome card');
+  }
+  for (const cut of ['color', 'dark', 'light']) assert.ok(!fs.existsSync(path.join(FC, 'logos/airlines/us-regional/world-atlantic-wordmark-' + cut + '.png')), cut);
+  for (const src of [CORE, SHARED, APP]) assert.doesNotMatch(src, /world-atlantic-wordmark-[a-z]+\.png|#004280/i);
+  // white letters on its navy card, and its lime beside them, read
+  assert.ok(contrast('#94C11F', '#0A2D79') >= 4.5 && contrast('#0A2D79', '#FFFFFF') >= 7);
+  // the share of the height of the picture its main line fills, as the Welcome card is told (ascenders to baseline)
+  assert.equal(the('WELCOME_CARD_LETTER_HEIGHT').WL, 0.5);
+});
+
 // ── every surface ──────────────────────────────────────────────────────────
 const EAE = '/logos/airlines/us-regional/eastern-air-express-emblem.png';
 const ADV = '/logos/airlines/us-regional/advanced-air-emblem.png';
@@ -227,12 +272,14 @@ const ADV = '/logos/airlines/us-regional/advanced-air-emblem.png';
 test('every surface reads the mark: the row and belt tables, the orb table and the phone app', () => {
   // rows, belt, strip, countdown: the tile table, keyed as the rows carry the code
   assert.deepEqual([O.TILE.LF, O.TILE.H8, O.TILE.H2], ['VTE', 'SKU', 'SKU']);
+  assert.deepEqual([O.TILE.G6, O.TILE.WL, O.TILE.WAL, O.TILE['4T']], ['GXA', 'WAL', 'WAL', 'RiseAir-Emblem']);
   // the two bitmaps: the emblem table of the rows and the emblem table of the orb name the same file
   assert.deepEqual([the('IATA_TO_EMBLEM').BBQ, the('IATA_TO_EMBLEM').AN], [EAE, ADV]);
   assert.deepEqual([O.FILES.BBQ, O.FILES.AN], [EAE, ADV]);
   // the row draws the mark itself, whole and in its own colours: never the lettered square, never inked white
   const mk = the('mkLogo');
-  for (const [code, src, set] of [['BBQ', EAE, 'emblem'], ['AN', ADV, 'emblem'], ['LF', '/logos/airline-tiles/VTE.svg', 'tile'], ['H8', '/logos/airline-tiles/SKU.svg', 'tile'], ['H2', '/logos/airline-tiles/SKU.svg', 'tile']]) {
+  for (const [code, src, set] of [['BBQ', EAE, 'emblem'], ['AN', ADV, 'emblem'], ['LF', '/logos/airline-tiles/VTE.svg', 'tile'], ['H8', '/logos/airline-tiles/SKU.svg', 'tile'], ['H2', '/logos/airline-tiles/SKU.svg', 'tile'],
+    ['G6', '/logos/airline-tiles/GXA.svg', 'tile'], ['WL', '/logos/airline-tiles/WAL.svg', 'tile'], ['WAL', '/logos/airline-tiles/WAL.svg', 'tile'], ['4T', '/logos/airline-tiles/RiseAir-Emblem.svg', 'tile']]) {
     const html = mk(code, '');
     assert.ok(html.startsWith('<img class="full-logo') && html.includes('src="' + src + '"') && html.includes('data-logo-set="' + set + '"'), code + ': ' + html.slice(0, 200));
     assert.doesNotMatch(html, /data-needs-invert|logo-monogram/, code);
@@ -248,26 +295,52 @@ test('every surface reads the mark: the row and belt tables, the orb table and t
   assert.deepEqual(alone.sort(), ['AN', 'BBQ']);
   // the phone app: the same tiles and the same emblems
   assert.deepEqual([PHONE.TILE.LF, PHONE.TILE.H8, PHONE.TILE.H2], ['/logos/airline-tiles/VTE.svg', '/logos/airline-tiles/SKU.svg', '/logos/airline-tiles/SKU.svg']);
+  assert.deepEqual([PHONE.TILE.G6, PHONE.TILE.WL, PHONE.TILE.WAL, PHONE.TILE['4T']], ['/logos/airline-tiles/GXA.svg', '/logos/airline-tiles/WAL.svg', '/logos/airline-tiles/WAL.svg', '/logos/airline-tiles/RiseAir-Emblem.svg']);
   assert.deepEqual([PHONE.EMBLEM.BBQ, PHONE.EMBLEM.AN], [EAE, ADV]);
   // Sky under its Peru code is named as Sky under its Chile code, on the boards and in the app
   for (const src of [CORE, SHARED]) assert.match(src, /'H2':'SKY AIRLINE', 'H8':'SKY AIRLINE',/);
   // every new file is in the generated manifest
   const manifest = read('fids-current/assets/asset-manifest.json');
-  for (const f of ['eastern-air-express-emblem.png', 'advanced-air-emblem.png', 'advanced-air-symbol-blue.png']) assert.ok(manifest.includes('logos/airlines/us-regional/' + f), f + ': run npm run assets:build');
+  for (const f of ['eastern-air-express-emblem.png', 'advanced-air-emblem.png', 'advanced-air-symbol-blue.png', 'world-atlantic-wordmark-color.svg', 'world-atlantic-wordmark-light.svg']) assert.ok(manifest.includes('logos/airlines/us-regional/' + f), f + ': run npm run assets:build');
+  for (const f of ['GXA', 'WAL', 'RiseAir-Emblem']) assert.ok(manifest.includes('/logos/airline-tiles/' + f + '.svg'), f + ': run npm run assets:build');
   // the lists of the tile folder name Contour for the tile that is its emblem, and Vietravel for none
   const LIST = read('fids-current/logos/airline-tiles/MANIFEST.csv'), JLIST = read('fids-current/logos/airline-tiles/MANIFEST.json');
   assert.match(LIST, /^VTE,LF,Contour Airlines,United States,VTE\.svg$/m);
   assert.match(LIST, /^SKU,H2,Sky Airline,Chile,SKU\.svg$/m);
   for (const l of [LIST, JLIST, manifest]) assert.ok(l.includes('Contour Airlines') && !l.includes('Vietravel'));
+  // and a row for each tile of GlobalX, World Atlantic and Rise Air, the same in the two lists
+  const J = JSON.parse(JLIST).commercial;
+  for (const [file, iata, name, country] of [['GXA', 'G6', 'GlobalX Airlines', 'United States'], ['WAL', 'WL', 'World Atlantic Airlines', 'United States'], ['RiseAir-Emblem', '4T', 'Rise Air', 'Canada']]) {
+    assert.ok(LIST.split('\n').includes([file, iata, name, country, file + '.svg'].join(',')), file + ': MANIFEST.csv');
+    assert.deepEqual(J[file], { iata, name, country, file: file + '.svg' }, file + ': MANIFEST.json');
+  }
 });
 
-test('an airline whose file was not recovered has no mark of its own: nothing is drawn in its place', () => {
+test('the designator Miami files wears every colour of its carrier: the Welcome card, the lower right pair, the phone header', () => {
+  const card = (c) => the('_welcomeCardData')(c);
+  assert.deepEqual(AB.WAL, AB.WL, 'data/airline-colors.js: one row, under both codes');
+  assert.deepEqual(O.BRAND.WAL, O.BRAND.WL, 'AIRLINE_BRAND: one row, under both codes');
+  assert.deepEqual([O.ACCENT.WL, O.ACCENT.WAL, up(O.accent('WAL'))], ['#0A2D79', undefined, '#0A2D79'], 'the accent folds to WL');
+  assert.equal(card('WAL').bg, 'linear-gradient(135deg,#0A2D79 0%,#124E65 100%)');
+  assert.equal(card('WAL').bg, card('WL').bg);
+  assert.deepEqual(plain(the('_rc2Pair')('WAL')), plain(the('_rc2Pair')('WL')));
+  assert.deepEqual(plain(B._gateLowerPair('WAL')), plain(B._gateLowerPair('WL')));
+  assert.deepEqual(plain(B._gateCardPaint('WAL')), plain(B._gateCardPaint('WL')));
+  assert.deepEqual(plain(PHONE.heroColors('WAL')), plain(PHONE.heroColors('WL')));
+  assert.equal(up(PHONE.heroColors('WAL').bg), '#0A2D79');
+  // and none of the three falls to a house default on these surfaces
   for (const code of ['G6', 'WL', 'WAL', '4T']) {
-    assert.deepEqual([O.TILE[code], the('IATA_TO_EMBLEM')[code], PHONE.TILE[code], PHONE.EMBLEM[code]], [undefined, undefined, undefined, undefined], code);
-    assert.match(the('mkLogo')(code, ''), /logo-monogram/, code + ': its lettered square, as before');
-    assert.ok(DOC.split('## Found, and waiting for their files')[1].includes('| ' + (code === 'WAL' ? 'WL, WAL' : code)), code + ' is in the record');
+    assert.doesNotMatch(card(code).bg, /#14213d|#0b1020/i, code + ': the Welcome card');
+    assert.notEqual(String(PHONE.heroColors(code).bg).toLowerCase(), '#0b1f3a', code + ': the phone header');
   }
-  for (const f of ['GXA', 'WAL', 'RiseAir-Emblem']) assert.ok(!fs.existsSync(path.join(FC, 'logos/airline-tiles', f + '.svg')), f);
+});
+
+test('the name of each is the name in the casing of the airline, on the boards and on the phone', () => {
+  for (const [code, name] of [['G6', 'GlobalX Airlines'], ['WL', 'World Atlantic'], ['WAL', 'World Atlantic'], ['4T', 'Rise Air']]) {
+    assert.equal(the('tcAirline')(the('AIRLINE_NAME')[code], code), name, code + ' on the boards');
+    assert.equal(O.BRAND[code].name, name, code + ' on the Welcome card');
+    assert.equal(PHONE.airlineName({ airline: code, alName: name }), name, code + ' on the phone');
+  }
 });
 
 // ── the gate: the orb, its five badges, and the card behind them ───────────
@@ -277,7 +350,7 @@ const standsClear = (code) => { const { L, K } = orbOf(code); return K.at.every(
 test('the gate orb of each: the mark in its own colours, no white filter, no disc round a mark that fills, no disc the colour of its card', () => {
   // a tile on the navy or the violet of the airline: it fills the orb, the five badges take its ground,
   // and the card behind them is the dark plate, which that ground stands clear of
-  for (const [code, tile, ground] of [['LF', 'VTE', '#003082'], ['H8', 'SKU', '#50015C'], ['H2', 'SKU', '#50015C']]) {
+  for (const [code, tile, ground] of [['LF', 'VTE', '#003082'], ['H8', 'SKU', '#50015C'], ['H2', 'SKU', '#50015C'], ['WL', 'WAL', '#0A2D79'], ['WAL', 'WAL', '#0A2D79']]) {
     const { L, P, K } = orbOf(code);
     assert.deepEqual([L.art, up(L.ground), L.white, L.whitened, K.kind], ['/logos/airline-tiles/' + tile + '.svg', ground, false, false, 'dark'], code);
     assert.match(P.badge, /background:transparent;padding:0;/, code + ': nothing drawn behind a mark that fills its orb');
@@ -285,6 +358,17 @@ test('the gate orb of each: the mark in its own colours, no white filter, no dis
     assert.doesNotMatch(P.imgStyle, /invert|brightness/, code);
     assert.ok(contrast('#FFFFFF', ground) >= 3 && /^#f{3,6}$/i.test(L.ink), code + ': white glyphs on its discs');
     assert.ok(standsClear(code), code + ': ' + ground + ' on ' + K.at.join(' '));
+  }
+  // a tile on white, as each airline shows its emblem alone: the tile fills the orb, the five badges are
+  // that white, the glyphs take the colour of the brand, and the card is a shade of that colour
+  for (const [code, tile, ink] of [['G6', 'GXA', '#0096DB'], ['4T', 'RiseAir-Emblem', '#222832']]) {
+    const { L, P, K } = orbOf(code);
+    assert.deepEqual([L.art, up(L.ground), up(L.ink), L.whitened, L.inset, K.kind], ['/logos/airline-tiles/' + tile + '.svg', '#FFFFFF', ink, false, false, 'shade'], code);
+    assert.match(P.badge, /background:transparent;padding:0;/, code + ': the tile is the disc, no ring round it');
+    assert.match(P.imgStyle, /object-fit:cover;border-radius:50%;/, code);
+    assert.doesNotMatch(P.imgStyle, /invert|brightness/, code);
+    assert.ok(contrast(ink, '#FFFFFF') >= 3, code + ': ' + ink + ' on white at ' + contrast(ink, '#FFFFFF').toFixed(2));
+    assert.ok(standsClear(code), code + ': white on ' + K.at.join(' '));
   }
   // Eastern Air Express: its square of bands fills the orb (no disc behind it), the five badges take the
   // sky blue its stylesheet states (the band of the picture is 4 from it by CIEDE2000), the glyphs its
@@ -390,7 +474,7 @@ test('the phone app draws the two square emblems as it draws a tile: filled, wit
   const others = Object.keys(PHONE.EMBLEM).filter((c) => !PHONE.TILE[c] && c !== 'BBQ' && c !== 'AN');
   assert.ok(others.length >= 3, others.join(' '));
   for (const code of others) assert.equal(PHONE.tileOf(code).k, 'emb', code);
-  for (const code of ['LF', 'H8', 'H2']) assert.equal(PHONE.tileOf(code).k, 'tile', code);
+  for (const code of ['LF', 'H8', 'H2', 'G6', 'WL', 'WAL', '4T']) assert.equal(PHONE.tileOf(code).k, 'tile', code);
   assert.match(APP, /\n  \.tile\.emb\{object-fit:contain;border-radius:0;\}\n[^\n]*\n  \.tile\.emb\.sq\{object-fit:cover;border-radius:6px;\}\n/);
   assert.match(APP, /\n  \.dt-brand \.tile\{width:34px;height:34px;border-radius:9px;\}\n  \.dt-brand \.tile\.emb\.sq\{border-radius:9px;\}\n/);
   // both files are opaque from corner to corner: nothing shows through a filled box
@@ -408,7 +492,13 @@ const LOOK = {
   LF: { site: 'contourairlines.com', accent: '#003082', row: { r1: '#003082', r1Text: '#FFFFFF', r2: '#003082', r3: '#0097D9', body: '#F3F5F8', bodyText: '#003082' },
     brand: { bg1: '#003082', bg2: '#001871', bg3: '#005EB8', accent: '#003082', name: 'Contour Airlines' } },
   AN: { site: 'advancedairlines.com', accent: '#313E64', row: { r1: '#0C233F', r1Text: '#FFFFFF', r2: '#313E64', r3: '#97BEE5', body: '#EEF2F7', bodyText: '#0C233F' },
-    brand: { bg1: '#0C233F', bg2: '#0A1423', bg3: '#313E64', accent: '#313E64', name: 'Advanced Air' } }
+    brand: { bg1: '#0C233F', bg2: '#0A1423', bg3: '#313E64', accent: '#313E64', name: 'Advanced Air' } },
+  G6: { site: 'globalxair.com', accent: '#001A2A', row: { r1: '#001A2A', r1Text: '#FFFFFF', r2: '#001A2A', r3: '#0096DB', body: '#D8E4EB', bodyText: '#001A2A' },
+    brand: { bg1: '#001A2A', bg2: '#303E49', bg3: '#0096DB', accent: '#001A2A', name: 'GlobalX Airlines' } },
+  WL: { site: 'flywaa.com', accent: '#0A2D79', row: { r1: '#0A2D79', r1Text: '#FFFFFF', r2: '#0A2D79', r3: '#65A050', body: '#F9FAFB', bodyText: '#0A2D79' },
+    brand: { bg1: '#0A2D79', bg2: '#124E65', bg3: '#0097B2', accent: '#0A2D79', name: 'World Atlantic' } },
+  '4T': { site: 'riseair.ca', accent: '#222832', row: { r1: '#1C2026', r1Text: '#FFFFFF', r2: '#222832', r3: '#3FB3E2', body: '#EEF0F3', bodyText: '#1C2026' },
+    brand: { bg1: '#222832', bg2: '#1C2026', bg3: '#3FB3E2', accent: '#222832', name: 'Rise Air' } }
 };
 
 test('each airline wears the colours of its own site in the three colour tables, and the stand-in blue is gone from its gate', () => {
@@ -419,7 +509,7 @@ test('each airline wears the colours of its own site in the three colour tables,
     assert.equal(O.ACCENT[code], c.accent, code + ': AIRLINE_ACCENT');
     // the site each value was read from is named beside its row, and in the record with every value
     assert.ok(COLORS.includes(c.site) && DOC.includes(c.site), code + ': ' + c.site);
-    const line = DOC.split('## Colours')[1].split('\n').find((l) => l.startsWith('| ' + code + ' |'));
+    const line = DOC.split('## Colours')[1].split('\n').find((l) => l.startsWith('| ' + (code === 'WL' ? 'WL, WAL' : code) + ' |'));
     for (const v of [c.row.r1, c.row.r2, c.row.r3, c.row.body, c.brand.bg1, c.brand.bg2, c.brand.bg3]) assert.ok(line.includes(v), code + ': ' + v + ' is in the record');
     // one brand is one colour in the three tables, never two shades of one hue
     assert.deepEqual([c.brand.accent, c.row.r2], [c.accent, c.accent], code);
@@ -449,12 +539,19 @@ test('the record names every installed file with the site it came from and its c
     ['airlines/us-regional/eastern-air-express-emblem.png', 'goeasternair.com'],
     ['airline-tiles/VTE.svg', 'www.contourairlines.com'],
     ['airline-tiles/SKU.svg', 'www.skyairline.com'],
+    ['airline-tiles/GXA.svg', 'globalxair.com/wp-content/uploads/2025/01/X-blue-2.svg'],
+    ['airline-tiles/WAL.svg', 'www.flywaa.com/waa-isotype.svg'],
+    ['airlines/us-regional/world-atlantic-wordmark-color.svg', 'www.flywaa.com/waa-imagotype.svg'],
+    ['airlines/us-regional/world-atlantic-wordmark-light.svg', 'www.flywaa.com/waa-imagotype-white.svg'],
+    ['airline-tiles/RiseAir-Emblem.svg', 'riseair.ca'],
     ['airlines/us-regional/advanced-air-emblem.png', 'flyadvancedair.com'],
     ['airlines/us-regional/advanced-air-symbol-blue.png', 'flyadvancedair.com']]) {
     const line = DOC.split('\n').find((l) => l.includes('`' + file + '`'));
     assert.ok(line && line.includes(host), file + ' is in docs/assets/airline-mark-sources.md with ' + host);
     assert.ok(DOC.includes('| `' + path.basename(file) + '` | `' + sha('logos/' + file) + '` |'), file + ': its checksum');
   }
+  // and the checksum of each file as GlobalX, World Atlantic and Rise Air served it
+  for (const served of ['a8dd678d8008f03c6e51e2cb39d89db0', '37b12597f0fc9750bb6d0435d535a75c', 'b609480cd59aceea3af1a7fc588fa326', '3450e47e59c5e40364e0786b2256d3c4', '52116916d0cff9546f178a8ac90f3ca0']) assert.ok(DOC.includes('`' + served + '`'), served);
   // an address is written as it answers: the Eastern file name holds a narrow no-break space, percent-encoded
   assert.ok(DOC.includes('cropped-Screenshot-2024-04-15-at-3.42.12%E2%80%AFPM.png') && !/3\.42\.12[ \u202f]PM/.test(DOC));
   // no mark from a collection of logos or an encyclopaedia is named as a source of this part (the second

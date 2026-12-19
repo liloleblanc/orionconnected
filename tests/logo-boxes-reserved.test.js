@@ -99,7 +99,8 @@ test('the reader takes the shape a browser takes', () => {
   assert.equal(A.webpRatio(webp), 3);
   // files whose shape was checked by hand
   assert.equal(TABLE['/logos/airlines/european/edelweiss-wordmark-light.svg'], 8.4851, '132.29167mm by 15.590983mm');
-  assert.equal(TABLE['/logos/airlines/us-regional/world-atlantic-wordmark-light.png'], 5.751, '1455 by 253 pixels');
+  assert.equal(TABLE['/logos/airlines/us-regional/world-atlantic-wordmark-light.svg'], 4.0902, '459.74 by 112.4');
+  assert.equal(TABLE['/logos/airlines/asian-other/caribbean-wordmark-light.png'], A.round(A.ratioOf(path.join(FC, 'logos/airlines/asian-other/caribbean-wordmark-light.png'))), 'a bitmap lettering');
   assert.equal(A.round(A.ratioOf(path.join(FC, 'logos/airlines/us-major/united-100-globe.webp'))), 55, 'a webp of 7370 by 134 pixels');
   assert.equal(A.round(A.ratioOf(path.join(FC, 'logos/airlines/alliances/star-3d.webp'))), 6.4449, 'a webp of 1521 by 236 pixels');
 });

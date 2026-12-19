@@ -2,8 +2,8 @@
   "_meta": {
     "description": "ACTIVE catalog of airline tile logos used by FIDS row tiles",
     "source": "AirlineIcons-main",
-    "count": 284,
-    "commercial_count": 239,
+    "count": 287,
+    "commercial_count": 242,
     "military_count": 45,
     "usage": "Deep-fallback library; resolved via ICAO->IATA at runtime",
     "naming": "{ICAO}.svg for civilian, ZMIL_{code}.svg for military",
@@ -721,6 +721,12 @@
       "country": "United States",
       "file": "GTI.svg"
     },
+    "GXA": {
+      "iata": "G6",
+      "name": "GlobalX Airlines",
+      "country": "United States",
+      "file": "GXA.svg"
+    },
     "HAL": {
       "iata": "HA",
       "name": "Hawaiian Airlines",
@@ -1117,6 +1123,12 @@
       "country": "Portugal",
       "file": "RZO.svg"
     },
+    "RiseAir-Emblem": {
+      "iata": "4T",
+      "name": "Rise Air",
+      "country": "Canada",
+      "file": "RiseAir-Emblem.svg"
+    },
     "SAA": {
       "iata": "SA",
       "name": "South African Airways",
@@ -1422,6 +1434,12 @@
       "name": "Contour Airlines",
       "country": "United States",
       "file": "VTE.svg"
+    },
+    "WAL": {
+      "iata": "WL",
+      "name": "World Atlantic Airlines",
+      "country": "United States",
+      "file": "WAL.svg"
     },
     "WIF": {
       "iata": "WF",
