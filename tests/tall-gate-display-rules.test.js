@@ -291,7 +291,28 @@ const TALL = [[1080, 1920], [1050, 1680]];
 const MODES = ['', '&rot=90', '&rot=270'];
 const WIDE = [[1680, 1050], [1920, 1080]];
 
-async function openGate(b, port, w, h, q, noRail) {
+// THE CLOCK EVERY PAGE STARTS AT. The sizes of a turned page are held against
+// those of an upright page drawn minutes before it, and the board writes real
+// times: on the real clock the upright page could draw 9:59PM and the turned
+// one 10:00PM, a wider time in a smaller size, and the test failed for it.
+// Each page starts at the same time of today (13:20 UTC, so the demonstration
+// departure and its delay are both four-digit times at Moncton) and runs on.
+const CLOCK = new Date(new Date().toISOString().slice(0, 10) + 'T13:20:05Z').getTime();
+const pinClock = (start) => `(function () {
+  var Real = Date, shift = ${Number(start)} - Real.now();
+  function Pinned(a, b, c, d, e, f, g) {
+    var n = arguments.length;
+    if (!(this instanceof Pinned)) return new Real(Real.now() + shift).toString();
+    if (n === 0) return new Real(Real.now() + shift);
+    if (n === 1) return new Real(a);
+    return new Real(a, b, c === undefined ? 1 : c, d || 0, e || 0, f || 0, g || 0);
+  }
+  Pinned.prototype = Real.prototype; Pinned.UTC = Real.UTC; Pinned.parse = Real.parse;
+  Pinned.now = function () { return Real.now() + shift; };
+  window.Date = Pinned;
+})()`;
+
+async function openGate(b, port, w, h, q, noRail, start = CLOCK) {
   const { targetInfos } = await b.send('Target.getTargets');
   const page = targetInfos.find((x) => x.type === 'page');
   const tid = page ? page.targetId : (await b.send('Target.createTarget', { url: 'about:blank' })).targetId;
@@ -305,6 +326,7 @@ async function openGate(b, port, w, h, q, noRail) {
   await S('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
   await S('Emulation.setFocusEmulationEnabled', { enabled: true });
   await S('Page.enable'); await S('Runtime.enable');
+  await S('Page.addScriptToEvaluateOnNewDocument', { source: pinClock(start) });
   await S('Page.navigate', { url: `http://127.0.0.1:${port}/gids.html?ap=YQM&mode=demo&gate=4${q}` });
   const up = await ev(`new Promise(function (res) { var t0 = Date.now(), held = false; (function poll() {
     try { if (!held && Date.now() - t0 > 3000 && typeof loadDemo === 'function' && data
