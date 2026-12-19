@@ -718,7 +718,8 @@
   .pl-rows .wm{height:18px;}
   .plr span.wm,.pl-mk.al span.wm{width:auto;}
   .plr span.wm img,.pl-mk.al span.wm img{display:block;height:100%;width:auto;visibility:hidden;}
-  .plr img.wm,.plr span.wm img{max-width:132px;} .pl-mk.al img.wm,.pl-mk.al span.wm img{max-width:176px;}
+  /* (beside a new gate the lettering is as wide as on the list's card, so the number stays on its line) */
+  .plr img.wm,.plr span.wm img{max-width:132px;} .plr.mv img.wm,.plr.mv span.wm img{max-width:104px;} .pl-mk.al img.wm,.pl-mk.al span.wm img{max-width:176px;}
   .plr img.wm[src*="denver-air-connection-wordmark"]{height:26px;}
   .plr img.wm[src*="cape-air-wordmark"]{height:23px;}
   .pl-rows .day{top:calc(env(safe-area-inset-top) + 64px);margin:8px 0 0;padding:4px 0;}
@@ -729,6 +730,7 @@
     .pl-num.l3{font-size:78px;} .pl-num.l4{font-size:64px;}
     .plr{grid-template-columns:90px minmax(0,1fr);column-gap:10px;padding-inline:12px;}
     .plr .hh,.plr .gt .v{font-size:25px;}
+    .plr.mv img.wm,.plr.mv span.wm img{max-width:78px;} .pl-mk.al img.wm,.pl-mk.al span.wm img{max-width:138px;}
   }
   /* a flight that was on this page and now has another gate */
   .pl-h.chg{color:var(--moved);}
