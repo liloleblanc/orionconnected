@@ -70395,9 +70395,10 @@ function _buildGateAdSlideList() {
     }
   } catch (e) {}
   // v24264 — THINGS TO SEE AND PLACES TO EAT, right after the hotel lists (or
-  // at the end of the deck without them). Off until the one line PLACES_ON of
-  // js/hotel-list-card.js says otherwise: before that placesDue answers only
-  // to its review link (?placelist=YQM&scene=placelist).
+  // at the end of the deck without them), on a gate whose flight goes to a
+  // city with a list of them. On since v24267: the one line PLACES_ON of
+  // js/hotel-list-card.js is the switch (off, placesDue answers only to its
+  // review link, ?placelist=YQM&scene=placelist).
   try {
     if (typeof HotelListCard !== 'undefined' && typeof HotelListCard.placesDue === 'function' && HotelListCard.placesDue()) {
       var _plAt = deck.length;

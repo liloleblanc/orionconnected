@@ -8,7 +8,8 @@
 // city (Moncton first), by category: a name, a street address and a telephone
 // a line, no logo, one scan code a card to the whole list in the phone app.
 // Every fact was read on the site of the place or of its city, with the day.
-// Off: the cards answer only to their review link until PLACES_ON is true.
+// On since v24267: the gates of flights that go to Moncton, or stop there
+// (PLACES_ON). The review link shows them on any gate.
 // ══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -28,11 +29,11 @@ const APP = read('fids-current/app.html');
 const LANGS = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'];
 const DOC = JSON.parse(read('scripts/places/data/yqm.json'));
 const RUN = JSON.parse(read('fids-current/data/places/yqm.json'));
-const SWITCH = 'var PLACES_ON = false;';
+const SWITCH = 'var PLACES_ON = true;';
 const DEC = new Date(2026, 11, 18, 12), JUL = new Date(2026, 6, 20, 12), JAN = new Date(2027, 0, 20, 12);
 
-// The module on a board of its own: its globals, and the switch as given.
-function board(g, on) {
+// The module on a board of its own: its globals; off, the switch turned off.
+function board(g, off) {
   const ctx = Object.assign({
     BoardStrings: B, URLSearchParams, Intl, Promise,
     location: { search: '', hostname: 'orionconnected.com', origin: 'https://orionconnected.com' },
@@ -41,7 +42,7 @@ function board(g, on) {
   }, g || {});
   ctx.window = ctx;
   vm.createContext(ctx);
-  vm.runInContext(on ? SRC.replace(SWITCH, SWITCH.replace('false', 'true')) : SRC, ctx);
+  vm.runInContext(off ? SRC.replace(SWITCH, SWITCH.replace('true', 'false')) : SRC, ctx);
   ctx.HotelListCard.placesPut('YQM', RUN);
   return ctx.HotelListCard;
 }
@@ -162,26 +163,37 @@ test('a category with one place open has no card on a gate, and the phone still 
   assert.equal(H.buildPlaces(few((p) => p.id === 'sky-zone'), ['en'], { date: JAN, all: true }), '');
 });
 
-test('off by default: no gate shows the cards, only the review link', () => {
-  // the change that turns the cards on updates SWITCH, above, and this test with it
+test('on by default: the gates of flights to Moncton show the cards, no other gate; the review link shows them on any', () => {
+  // a change of the switch updates SWITCH, above, and this test with it
   assert.equal(SRC.split(SWITCH).length, 2, 'the switch is one line');
-  assert.equal(H.PLACES_ON, false);
-  const flight = { _gateCurrentFlight: { _locIata: 'YQM' } };
-  assert.equal(board(flight).placesDue(), false, 'a flight to Moncton shows none');
+  assert.equal(H.PLACES_ON, true);
+  const flight = { _gateCurrentFlight: { _locIata: 'YQM' } }, other = { _gateCurrentFlight: { _locIata: 'YOW' } };
+  // a flight that goes to Moncton, or stops there as for the hotels; a hub, another city with a
+  // hotel list, a city with none, no flight, and a departure from Moncton show none
+  assert.equal(board(flight).placesDue(), true, 'a flight to Moncton');
+  assert.equal(board({ _gateCurrentFlight: { _locIata: 'YVR' }, _flightLegs: () => ['YQM', 'YVR'] }).placesDue(), true, 'a stop in Moncton counts, as for the hotels');
+  for (const cf of [null, {}, { _locIata: 'YHZ' }, { _locIata: 'YYZ' }, { _locIata: 'YOW' }]) assert.equal(board({ _gateCurrentFlight: cf }).placesDue(), false, JSON.stringify(cf));
+  assert.equal(board({ _gateIata: 'YQM', _gateCurrentFlight: { _locIata: 'YUL' } }).placesDue(), false, 'not on a departure from Moncton');
   const at = (q, g) => Object.assign({ location: { search: q, hostname: 'orionconnected.com', origin: 'https://orionconnected.com' } }, g || {});
   assert.equal(board(at('?placelist=YQM')).placesDue(), true, 'the review link, on any gate');
-  for (const q of ['?placelist=YHZ', '?placelist=', '?placelist=toolong', '?hotellist=YQM']) assert.equal(board(at(q, flight)).placesDue(), false, q);
-  // the line turned on: the gates of flights to Moncton, and no other
-  assert.equal(board(flight, true).placesDue(), true);
-  assert.equal(board({ _gateCurrentFlight: { _locIata: 'YVR' }, _flightLegs: () => ['YQM', 'YVR'] }, true).placesDue(), true, 'a stop in Moncton counts, as for the hotels');
-  for (const cf of [null, { _locIata: 'YHZ' }]) assert.equal(board({ _gateCurrentFlight: cf }, true).placesDue(), false);
-  assert.equal(board({ _gateIata: 'YQM', _gateCurrentFlight: { _locIata: 'YUL' } }, true).placesDue(), false, 'not on a departure from Moncton');
-  // nothing is asked for before it is due: a gate with the cards off fetches no list
-  let asked = 0;
-  const b = { fetch: () => { asked++; return Promise.resolve({ ok: false }); } };
-  const quiet = Object.assign({}, b, flight);
-  board(quiet).placesDue();
-  assert.equal(asked, 0);
+  for (const q of ['?placelist=YHZ', '?placelist=', '?placelist=toolong', '?hotellist=YQM']) assert.equal(board(at(q, other)).placesDue(), false, q + ' is no link to them');
+  // the line turned off: the review link alone
+  assert.equal(board(flight, true).placesDue(), false);
+  assert.equal(board(at('?placelist=YQM'), true).placesDue(), true);
+  // the list is asked for only where it is due, once, from this site: a gate to another city asks
+  // for nothing, and until it is in the slot is passed over
+  const asked = [];
+  const net = { fetch: (u) => { asked.push(u); return new Promise(() => {}); } };
+  const bare = (g) => {
+    const ctx = Object.assign({ BoardStrings: B, URLSearchParams, Intl, Promise, location: { search: '' } }, net, g);
+    ctx.window = ctx; vm.createContext(ctx); vm.runInContext(SRC, ctx);
+    return ctx.HotelListCard;
+  };
+  bare(other).placesDue();
+  assert.deepEqual(asked, []);
+  const wait = bare(flight);
+  assert.deepEqual([wait.placesDue(), wait.placesDue()], [false, false], 'not before its list is in');
+  assert.deepEqual(asked, ['/data/places/yqm.json']);
 });
 
 test('one group a pass of the deck, things to see then places to eat; the review link shows every card', () => {
@@ -191,7 +203,7 @@ test('one group a pass of the deck, things to see then places to eat; the review
   assert.deepEqual(areas(build(['en', 'fr'], { date: JUL })), see.concat(eat));
   // as long as its cards at the ten seconds of the pager: never longer than the hotel lists
   const g = { _gateCurrentFlight: { _locIata: 'YQM' } };
-  for (const pass of [0, 1]) assert.equal(board(Object.assign({ _gateAccorPass: pass }, g), true).placesDwellMs(), 44000);
+  for (const pass of [0, 1]) assert.equal(board(Object.assign({ _gateAccorPass: pass }, g)).placesDwellMs(), 44000);
   // five lines a card; the sixth of the parks comes when the group comes round again
   const nature = (pass) => views(H.buildPlaces(RUN, ['en'], { date: JUL, pass })).find((v) => v.includes('data-area="nature"'));
   for (const pass of [0, 2]) assert.equal((nature(pass).match(/<li /g) || []).length, 5);

@@ -69,8 +69,9 @@
    (app.html?places=<code>&area=<category>). One group a pass of the deck, things to see then
    places to eat, so the slot is never longer than the hotel lists; which comes first changes
    from one page load to the next. Nothing closed for the season, nothing held back.
-   OFF: the cards show under their review link only (?placelist=YQM&scene=placelist, both groups
-   one after the other) until PLACES_ON is true, the line that puts them in the deck.
+   WHERE (v24267): on every gate whose flight goes to a city of PLACES, or stops there, as the
+   hotel lists (PLACES_ON). REVIEW: ?placelist=YQM&scene=placelist, on any gate, shows both
+   groups one after the other.
    DATA: data/places/<code>.json, made by scripts/places/build-runtime.js from the checked file
    (scripts/places/data/<code>.json: the page each fact was read on, and the day). */
 (function (root, factory) {
@@ -114,11 +115,11 @@
   // the trim of a card hotel's logo: its four sides in per cent, top right bottom left (crops
   // places only this form, so hubLogo takes only this form)
   var TRIM = /^inset\(([\d.]+)% ([\d.]+)% ([\d.]+)% ([\d.]+)%\)$/;
-  // THINGS TO SEE AND PLACES TO EAT. This line is the switch: false, the cards show under their
-  // review link only (?placelist=YQM); true, they take their turn on every gate whose flight goes
-  // to a city of PLACES, after the hotel lists. The change that turns them on also updates the
-  // test that holds them off (tests/place-list-cards.test.js, off by default) and the build number.
-  var PLACES_ON = false;
+  // THINGS TO SEE AND PLACES TO EAT. This line is the switch: true, they take their turn on every
+  // gate whose flight goes to a city of PLACES, after the hotel lists (on since v24267); false,
+  // they show under their review link only (?placelist=YQM). A change of it also updates the test
+  // that holds it (tests/place-list-cards.test.js, on by default) and the build number.
+  var PLACES_ON = true;
   // a card only for a category with at least this many places open: one line alone is a blank card
   var PLACES_MIN = 2;
   // The cities with a checked list of places (data/places/<code>.json): the build step
@@ -349,7 +350,7 @@
       return PLACES.indexOf(c) >= 0 ? c : '';
     } catch (e) { return ''; }
   }
-  // The city whose places a gate shows: the review link's; else, once the cards are on, the one
+  // The city whose places a gate shows: the review link's; else, while the cards are on, the one
   // its flight goes to, as for the hotels.
   function placesCity() { return placesReview() || (PLACES_ON ? goesTo(PLACES) : ''); }
   // The cards of one turn of the slot, each with at least PLACES_MIN places open (the phone app

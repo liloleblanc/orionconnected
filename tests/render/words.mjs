@@ -982,8 +982,8 @@ const HUB_PIN = `new Promise(function (res) {
 })`;
 const HUB_PAGE = (pg) => `(function () { var ps = document.querySelectorAll('#gateAdCarousel .hlc--hub .axr-page'); for (var k = 0; k < ps.length; k++) ps[k].classList.toggle('axr-page-on', k === ${Number(pg) | 0}); return ps.length; })()`;
 const HUB_UNPIN = `(function () { try { var u = new URL(location.href); u.searchParams.delete('hotellist'); u.searchParams.delete('scene'); history.replaceState(null, '', u.toString()); } catch (e) {} })()`;
-// v24264 — THINGS TO SEE AND PLACES TO EAT (HotelListCard.PLACES, Moncton). The cards are off
-// (PLACES_ON), so the deck has them only under their review pin, ?placelist=YQM, which shows every
+// v24264 — THINGS TO SEE AND PLACES TO EAT (HotelListCard.PLACES, Moncton). On the gates of
+// flights to Moncton, one group a pass; under their review pin, ?placelist=YQM, the deck shows every
 // card of the list: each is read in turn, and the pin comes off.
 const PLACES_PIN = `new Promise(function (res) {
   try {

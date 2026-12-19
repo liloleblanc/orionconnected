@@ -22,12 +22,12 @@ Never edit the copy by hand.
 - Gate: `gids.html?ap=YYZ&gate=C30&placelist=YQM&scene=placelist` shows every card in turn. A category with fewer than two places open on the day has no card (`PLACES_MIN`); the phone still lists it.
 - Phone: `app.html?places=YQM`, and `&area=cafes` to open at one category.
 
-## Turning them on
+## Where they show, and the switch
 
-The cards are off. The switch is one line in `fids-current/js/hotel-list-card.js`:
+On since v24267: the gate of a flight that goes to Moncton, or stops there, shows them after the hotel list: things to see on one pass of the deck, places to eat on the next. A board that loads the gate page afresh each time it shows it (`rotate.html`, the stream tour) is on its first pass every time, so each load starts at a turn of its own (`PLACES_START`) and both groups come up there too.
 
-    var PLACES_ON = false;
+They have no choice of their own on the settings page, as the hotel lists have none. The switch for every airport is one line in `fids-current/js/hotel-list-card.js`:
 
-The same change must also update the test that holds the cards off ("off by default" in `tests/place-list-cards.test.js`, and its `SWITCH` line) and the build number, as any change to the boards does.
+    var PLACES_ON = true;
 
-With `true`, the gate of a flight to Moncton shows them after the hotel list: things to see on one pass of the deck, places to eat on the next. A board that loads the gate page afresh each time it shows it (`rotate.html`, the stream tour) is on its first pass every time, so each load starts at a turn of its own (`PLACES_START`) and both groups come up there too.
+With `false` they show under their review link only. The same change must also update the test that holds the line ("on by default" in `tests/place-list-cards.test.js`, and its `SWITCH` line) and the build number, as any change to the boards does.
