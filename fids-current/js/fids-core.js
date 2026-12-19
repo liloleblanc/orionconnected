@@ -68764,7 +68764,7 @@ function _gateAdWatchEnd(el) {
     ask(); setTimeout(ask, 1500); setTimeout(ask, 4000);
     setTimeout(function () {
       // v24275 — a player on its way to the order of its turn has as long again
-      if (n._gadQueue && !n._gadAligned) setTimeout(function () { _gateAdShowFrame(n); }, FIDS_AD_REVEAL_MS);
+      if (n._gadQueue && !n._gadAligned) setTimeout(function () { _gateAdWakeFrame(n); }, FIDS_AD_REVEAL_MS);
       else _gateAdShowFrame(n);
     }, FIDS_AD_REVEAL_MS);
   });
@@ -68867,15 +68867,18 @@ function _gateAdYouTubeMessage(e) {
         }
         return;
       }
-      // a playlist turn that starts further on waits to hear which video is up
-      var needAt = !!f.getAttribute('data-gad-list') && (want > 0 || mix);
+      // a playlist turn that starts further on waits to hear which video is up;
+      // so does one at random, but a player that fails and told no videos has no
+      // playlist to play (private, or gone): its turn ends at once
+      var needAt = !!f.getAttribute('data-gad-list') && (want > 0 || mix) && !(mix && failed && !f._gadListIds);
       if (typeof at === 'number' || ((state === 1 || failed) && !needAt)) {
         f._gadAligned = true;
         // a second heard before the move was of another video
         if (!(info && typeof info === 'object' && typeof info.currentTime === 'number')) f._gadTime = undefined;
         // a frame loaded again by a board rebuild goes back to the second it was at
         if (f._gadFrom > 1) { tell('seekTo', [f._gadFrom, true]); f._gadFrom = 0; }
-        if (f.style && f.style.opacity === '0') f.style.opacity = '';
+        if (mix) _gateAdWakeFrame(f);
+        else if (f.style && f.style.opacity === '0') f.style.opacity = '';
       }
     }
     if (!f._gadAligned) return;
@@ -69100,6 +69103,7 @@ function _gateAdListTurnAt(item, slot) {
 // ════════════════════════════════════════════════════════════════════════
 var FIDS_AD_CITY_STORE = 'fids_ad_city_at';
 var FIDS_AD_MIX_MIN = 60;
+var FIDS_AD_WAKE_MS = 400;
 var _gadCityState = null;
 var _gadCityPick = null;
 
@@ -69374,7 +69378,9 @@ function fidsAdMixSeen(listId, id, all, out) {
  * given the order of this turn (loadPlaylist with the videos themselves). The
  * real player takes the first such order, then goes back to the list of its
  * address as that one lands (heard on 19 Dec 2026, each time), so it is told
- * again as soon as it does, and every 3 s while it has not come to it.
+ * again as soon as it does, and every 3 s while it has not come to it. Once it
+ * is at the first video of the order it is left to load it: each order starts
+ * that load over, and a slow link would keep the panel black so much longer.
  * Answers wait on the way, on once the first video of the order plays (or
  * fails), and nothing when the turn is to play as a playlist in its order does:
  * no videos told, or four asks in vain (the player is then taken where it is).
@@ -69388,7 +69394,8 @@ function _gateAdMixMove(f, tell, failed, now) {
   }
   var took = !!ids && ids.join() === q.join(), left = !took && f._gadTook;
   if (took) f._gadTook = true;
-  if (took && f._gadListAt === 0 && f._gadVid === q[0] && (f._gadState === 1 || failed)) return 'on';
+  // at the first video of the order: not asked again while it loads
+  if (took && f._gadListAt === 0 && f._gadVid === q[0]) return (f._gadState === 1 || failed) ? 'on' : 'wait';
   if (f._gadAskedAt && !left && now - f._gadAskedAt < 3000) return 'wait';
   if ((f._gadAsks || 0) >= 4) { f._gadQueue = null; return ''; }
   f._gadAskedAt = now;
@@ -69406,6 +69413,18 @@ function _gateAdListenSrc(src, origin) {
 /** A frame kept out of sight while its player moves to the right video. */
 function _gateAdShowFrame(f) {
   try { if (f && f.style && f.style.opacity === '0') f.style.opacity = ''; } catch (e) {}
+}
+/**
+ * The frame of a turn at random comes in sight. A browser draws nothing of a
+ * frame at opacity 0, and what it shows first when it draws again is the last
+ * picture it had of it: the video the player opened at, for a moment (about one
+ * turn in two, 19 Dec 2026). So the frame is drawn at a hundredth first, which
+ * nobody sees, and shown FIDS_AD_WAKE_MS later.
+ */
+function _gateAdWakeFrame(f) {
+  if (!f || !f.style || f.style.opacity !== '0') return;
+  f.style.opacity = '0.01';
+  setTimeout(function () { if (f.style.opacity === '0.01') f.style.opacity = ''; }, FIDS_AD_WAKE_MS);
 }
 /** The video of the slide up, if the deck watches one (never the copy dissolving away). */
 function _gateAdVideoUp() {
