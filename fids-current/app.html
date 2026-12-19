@@ -732,6 +732,14 @@
      (css/hotel-list-card.css). The marks of the city's tourism bodies are white lettering, so
      they sit on the navy foot whatever the theme. ── */
   .hl-body{padding:6px 0 0;font-family:'HL Montserrat','Helvetica Neue',Arial,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;}
+  /* the title of a group: things to see, places to eat */
+  .hl-g{margin:24px 16px 0;font-family:'HL Playfair Display',Georgia,'Times New Roman',var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),serif;
+    font-size:27px;font-weight:600;line-height:1.18;color:var(--txt);}
+  .hl-g [lang="ja"],.hl-g [lang|="zh"],.hl-g [lang="ar"]{font-family:var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;}
+  .hl-g:first-child{margin-top:12px;}
+  /* a title of two lines breaks near its middle, never with one word alone on the second */
+  .hl-g{text-wrap:balance;}
+  .hl-g{scroll-margin-top:72px;}
   .hl-legend{display:flex;align-items:center;gap:8px;margin:-2px 4px 8px;font-size:13px;font-weight:600;color:var(--muted);}
   .hl-legend .hl-ico{color:#b8862f;width:20px;height:20px;}
   .hl-sec{margin:14px 12px 0;scroll-margin-top:72px;}
@@ -5029,7 +5037,11 @@ document.addEventListener('visibilitychange',function(){
 // Apple's is asked around the city's airport too (js/airport-coords.js, the
 // point the app has for every city: the boards' table of city centres is
 // not loaded here).
+// v24264 — ?places=YQM opens the things to see and places to eat of a city the
+// same way (HL_PLACES): a title for each group, a list for each category, the
+// same rows and buttons, a name in the phone's language where it has one.
 let HL_CITY='',HL_AREA='',HL_FIND=false,HL_WHERE='';
+let HL_PLACES=false;
 function hlIco(k){const s=(window.HotelListCard&&HotelListCard.ICON&&HotelListCard.ICON[k])||'';return s?'<i class="hl-ico">'+s+'</i>':'';}
 const HL_GLOBE='<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"/></svg>';
 // tel: digits only, a North American number with its country code
@@ -5040,20 +5052,22 @@ function hlWeb(u){u=String(u||'');return /^https?:\/\/[^\s"'<>]+$/i.test(u)?u:''
 function renderHotels(){
   const body=document.getElementById('hlBody');if(!body)return;
   const L=langRes(),BS=window.BoardStrings,H=window.HotelListCard;
-  const city=HL_CITY,doc=H&&H.get(city);
+  const city=HL_CITY,doc=H&&(HL_PLACES?H.placesGet(city):H.get(city));
   const cityName=placeOf(city).c;
   const ttl=document.getElementById('hlTtl');
-  if(ttl)ttl.textContent=BS?BS.fmt('hotelsInCity',L,{CITY:cityName},true):'';
+  if(ttl)ttl.textContent=HL_PLACES?cityName:(BS?BS.fmt('hotelsInCity',L,{CITY:cityName},true):'');
   if(HL_FIND){body.innerHTML=hlFindHtml(city,cityName,L,HL_WHERE);return;}
   if(!doc){body.innerHTML='<div class="empty"><div class="p">'+esc(BS?BS.bs('appLoading',L):'')+'</div></div>';return;}
   const tz=(AIRPORTS[city]&&AIRPORTS[city].tz)||'';
-  const cards=H.cards(doc,null,tz);
+  const cards=HL_PLACES?H.placeCards(doc,null,tz,[L]):H.cards(doc,null,tz);
   const osm=cards.some(c=>c.hotels.some(h=>h.drive&&/OpenStreetMap/.test(String(h.drive.credit||''))));
-  let html='';
+  let html='',grp='';
   cards.forEach(function(c){
+    const hk=c.key||H.HEAD[c.area];
+    if(c.group&&c.group!==grp){grp=c.group;html+='<h1 class="hl-g">'+BS.half(L,esc(BS.fmt(H.PLACE_TITLE[grp],L,{CITY:cityName},true)),'',{key:H.PLACE_TITLE[grp]})+'</h1>';}
     // the legend of the shuttle mark under the heading of a list that shows one
     const mk=c.hotels.some(h=>h.shuttle&&h.shuttle.mark===true);
-    html+='<section class="hl-sec" id="hl-'+esc(c.area)+'"><h2 class="hl-h">'+BS.half(L,esc(BS.bs(H.HEAD[c.area],L)),'',{key:H.HEAD[c.area]})+'</h2>'
+    html+='<section class="hl-sec" id="hl-'+esc(c.area)+'"><h2 class="hl-h">'+BS.half(L,esc(BS.bs(hk,L)),'',{key:hk})+'</h2>'
       +(mk?'<div class="hl-legend">'+hlIco('shuttle')+'<span>'+esc(BS.bs('hotelShuttle',L))+'</span></div>':'')
       +'<ol class="hl-list'+(c.hotels.some(h=>h.logo&&h.logo.file)?'':' hl-list--bare')+'">';
     c.hotels.forEach(function(h){
@@ -5073,7 +5087,7 @@ function renderHotels(){
     html+='</ol></section>';
   });
   const marks=(doc.foot_marks||[]).map(m=>'<img alt="" loading="lazy" src="'+esc(m.file)+'">').join('');
-  html+='<div class="hl-foot">'+marks+(osm?'<div class="hl-cred">'+esc(BS.bs('credOsmLine',L))+'</div>':'')+'</div>';
+  html+='<div class="hl-foot">'+marks+(HL_PLACES?'<div class="hl-cred">'+esc(BS.bs('hotelsNoEndorse',L))+'</div>':'')+(osm?'<div class="hl-cred">'+esc(BS.bs('credOsmLine',L))+'</div>':'')+'</div>';
   body.innerHTML=html;
 }
 // The map searches of a city without a list: big buttons, each opening its
@@ -5094,7 +5108,7 @@ function openHotelSearch(c,where){
   const nm=placeOf(c).c;
   if(!/^[A-Z0-9]{3}$/.test(c)||!nm||nm===c||nm==='—')return;
   const w=String(where||'').toUpperCase(),own=AIRPORTS[c]&&/^(CA|US)$/.test(AIRPORTS[c].r)?AIRPORTS[c].r:'';
-  HL_CITY=c; HL_AREA=''; HL_FIND=true; HL_WHERE=/^[A-Z]{2}(-[A-Z]{2})?$/.test(w)?w:own;
+  HL_PLACES=false; HL_CITY=c; HL_AREA=''; HL_FIND=true; HL_WHERE=/^[A-Z]{2}(-[A-Z]{2})?$/.test(w)?w:own;
   const d=document.getElementById('hotels'),wasOpen=d.classList.contains('show');
   renderHotels();
   d.classList.add('show');d.setAttribute('aria-hidden','false');
@@ -5106,20 +5120,45 @@ function openHotels(city,area,where){
   const H=window.HotelListCard; if(!H)return;
   const c=String(city||'').toUpperCase();
   if(H.CITIES.indexOf(c)<0){openHotelSearch(c,where);return;}
+  HL_PLACES=false;
   HL_CITY=c; HL_FIND=false; HL_WHERE=''; HL_AREA=H.AREAS.indexOf(String(area||''))>=0?String(area):'';
   const d=document.getElementById('hotels'),wasOpen=d.classList.contains('show');
   renderHotels();
   d.classList.add('show');d.setAttribute('aria-hidden','false');
   if(!wasOpen){try{history.pushState({appHotels:1},'');}catch(e){}}
   H.load(c).then(function(){
-    if(HL_CITY!==c)return;
+    if(HL_CITY!==c||HL_PLACES)return;
     renderHotels();
     if(HL_AREA){const s=document.getElementById('hl-'+HL_AREA);if(s)try{s.scrollIntoView({block:'start'});}catch(e){}}
   });
 }
+// The things to see and places to eat of a city that has them (HotelListCard.PLACES), in the
+// same page, at the category of the card whose scan code was read. Any other city opens nothing.
+function openPlaces(city,area){
+  const H=window.HotelListCard,c=String(city||'').toUpperCase(); if(!H||H.PLACES.indexOf(c)<0)return;
+  HL_PLACES=true; HL_CITY=c; HL_FIND=false; HL_WHERE=''; HL_AREA=H.PLACE_HEAD[String(area||'')]?String(area):'';
+  const d=document.getElementById('hotels'),wasOpen=d.classList.contains('show');
+  renderHotels();
+  d.classList.add('show');d.setAttribute('aria-hidden','false');
+  if(!wasOpen){try{history.pushState({appHotels:1},'');}catch(e){}}
+  H.placesLoad(c).then(function(){
+    if(HL_CITY!==c||!HL_PLACES)return;
+    renderHotels();
+    if(!HL_AREA)return;
+    // the first category of a group opens at the title of the group, the others at their own; and
+    // again once the type is in, which moves the lines, unless the visitor has begun to scroll
+    const go=function(){let s=document.getElementById('hl-'+HL_AREA);const g=s&&s.previousElementSibling;if(g&&g.classList.contains('hl-g'))s=g;if(s)try{s.scrollIntoView({block:'start'});}catch(e){}};
+    let moved=false; const area=HL_AREA,mine=function(){moved=true;};
+    go();
+    if(document.fonts&&document.fonts.ready){
+      ['touchstart','wheel','keydown'].forEach(function(n){d.addEventListener(n,mine,{once:true,passive:true});});
+      document.fonts.ready.then(function(){if(!moved&&HL_PLACES&&HL_AREA===area)go();});
+    }
+  });
+}
 function closeHotels(fromHistory){
   const d=document.getElementById('hotels'); if(!d||!d.classList.contains('show'))return;
-  d.classList.remove('show');d.setAttribute('aria-hidden','true');HL_CITY='';HL_FIND=false;HL_WHERE='';
+  d.classList.remove('show');d.setAttribute('aria-hidden','true');HL_CITY='';HL_FIND=false;HL_WHERE='';HL_PLACES=false;
   if(!fromHistory){try{if(history.state&&history.state.appHotels)history.back();}catch(e){}}
 }
 // ── v24262 — A PAGE FOR A GATE, A PAGE FOR A BELT ─────────────────────────
@@ -5659,7 +5698,9 @@ let BOOT_GATE='',BOOT_BELT='';
   setAirport(ap||'YQM',true);
   plLink(was);   // v24262 — the page of the link's gate or belt, while its list loads
   // the scan code of a hotel card: the list of that city, at that card's area
-  try{const q=new URLSearchParams(location.search),hl=(q.get('hotels')||'').toUpperCase();if(hl)openHotels(hl,q.get('area')||'',q.get('in')||'');}catch(e){}
+  try{const q=new URLSearchParams(location.search),hl=(q.get('hotels')||'').toUpperCase();if(hl)openHotels(hl,q.get('area')||'',q.get('in')||'');
+    // the scan code of a card of things to see or places to eat
+    else if(q.get('places'))openPlaces(q.get('places'),q.get('area')||'');}catch(e){}
 })();
 // Refresh the list (every 3 min), holding the reader's place; the clock every 15 s.
 setInterval(()=>{ refresh(); },180000);
