@@ -1555,10 +1555,13 @@ function _flightToast(msg) {
    ROW SIZE OF A BAGGAGE SCREEN (Customize)
    v24255 — the row size of the departures and arrivals boards is the
    airport's, set on the settings page (Look, Row size). A baggage screen
-   keeps a size of its own (its belt rows are 68, 98 and 132 px), and only
-   these buttons set it, so they show on a baggage screen only (menu.css,
-   #cuBagSize) and change that screen only. A baggage TV with a size on its
-   line in the Screens list takes that one (_cuTvChoiceLocks).
+   keeps a size of its own, and only these buttons set it, so they show on a
+   baggage screen only (menu.css, #cuBagSize) and change that screen only. A
+   baggage TV with a size on its line in the Screens list takes that one
+   (_cuTvChoiceLocks).
+   THE BAGGAGE SCREENS DRAW THE SAME AT ALL THREE TODAY: the hall board and
+   the belt sign (bidsv3) size their rows by the room they have. The 68, 98
+   and 132 px rows belong to the sign before them. The panel says so.
    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 
 function cuSetSize(size) {
@@ -1662,15 +1665,19 @@ function _applyLogoSize(size) {
 
 
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-   COLOUR SETS ONLY THIS BROWSER HAS (Customize)
+   COLOUR SETS THIS BROWSER HOLDS (Customize)
    v24255 — the colour sets of an airport are made, used and removed on the
    settings page (Look, Colours), by an Admin or a Manager of the airport.
    Until v24227 a set a Manager saved here stayed in this browser, and so did
    the sets of the older preset grid and the own colours of one screen. The
-   settings page cannot see them, so they are listed here, for whoever may
-   change this airport, each with one button that adds it to the sets of the
-   airport. Nothing is sent before the button is pressed, the look of the
-   boards does not change, and with nothing to offer nothing shows.
+   settings page cannot see them, so the ones that are not in the list of this
+   airport are offered here, to whoever may change it, each with one button
+   that adds it to that list. That is all the list says of them: the old menu
+   also copied the sets of every airport opened in this browser, so one of
+   them may be in the list of another airport, or have been taken off this
+   one since. Remove takes a set out of this browser alone, after a question.
+   Nothing is sent before Add is pressed, the look of the boards does not
+   change, and with nothing to offer nothing shows.
    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 
 // The seven colours of a set, as the boards drew a set with some missing (the
@@ -1731,7 +1738,7 @@ function _cuPaintKeptSets() {
   if (sets.length) {
     var box = make('details');
     if (wasOpen) box.open = true;
-    box.appendChild(make('summary', 'cursor:pointer;', (sets.length === 1 ? 'One colour set is' : sets.length + ' colour sets are') + ' only in this browser, not at ' + code + '.'));
+    box.appendChild(make('summary', 'cursor:pointer;', (sets.length === 1 ? 'This browser holds one colour set' : 'This browser holds ' + sets.length + ' colour sets') + ' that ' + (sets.length === 1 ? 'is' : 'are') + ' not in the list of ' + code + '.'));
     sets.forEach(function (p) {
       var row = make('div', 'display:flex;align-items:center;gap:8px;margin-top:6px;');
       var bar = make('span', 'display:inline-flex;flex:0 0 auto;border:1px solid #6b7280;border-radius:4px;overflow:hidden;');
@@ -1744,6 +1751,14 @@ function _cuPaintKeptSets() {
       add.disabled = _cuKeptBusy;
       add.onclick = function () { cuAddKeptSet(p.id); };
       row.appendChild(add);
+      // in the ink of the words beside it: it reads on the bar and in either console
+      var drop = make('button', 'background:transparent;color:inherit;border:1px solid currentColor;', 'Remove');
+      drop.type = 'button';
+      drop.className = 'sm-btn sm-btn-sm';
+      drop.title = 'From this browser only';
+      drop.disabled = _cuKeptBusy;
+      drop.onclick = function () { cuDropKeptSet(p.id); };
+      row.appendChild(drop);
       box.appendChild(row);
     });
     host.appendChild(box);
@@ -1762,6 +1777,7 @@ function cuAddKeptSet(id) {
     _cuKeptSaid = { code: code, text: text, bad: !!bad };
     try { _cuPaintKeptSets(); } catch (e) {}
   };
+  var asked = set.name, name = asked;
   _cuKeptBusy = true;
   _cuPaintKeptSets();
   return fetch(url, { cache: 'no-cache' })
@@ -1772,6 +1788,10 @@ function cuAddKeptSet(id) {
     })
     .then(function (cfg) {
       var list = (cfg && Array.isArray(cfg.presets) ? cfg.presets : []).filter(function (p) { return p && p.id !== set.id; });
+      // one name, one set, as on the settings page: a name in use gets a number
+      var used = list.map(function (p) { return _cuSetName(p.name).toLowerCase(); });
+      for (var n = 2; used.indexOf(name.toLowerCase()) >= 0; n++) name = asked.slice(0, 36) + ' ' + n;
+      set.name = name;
       return _acFetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ presets: list.concat(set) }) });
     })
     .then(function (res) { return res.ok ? res.json() : null; })
@@ -1781,8 +1801,35 @@ function cuAddKeptSet(id) {
       // this screen reads the airport again, so the set leaves this list
       return (typeof refreshAirportConfig === 'function') ? refreshAirportConfig(code) : null;
     })
-    .then(function () { end('✓ "' + set.name + '" is now one of the colour sets of ' + code + ' on the settings page (Look, Colours). The boards did not change.'); })
-    .catch(function () { end('⚠ "' + set.name + '" was not added. Check the connection or sign in again, then press it once more.', true); });
+    .then(function () { end('✓ "' + name + '" is now one of the colour sets of ' + code + ' on the settings page (Look, Colours). The boards did not change.'); })
+    .catch(function () { end('⚠ "' + asked + '" was not added. Check the connection or sign in again, then press it once more.', true); });
+}
+// Take one out of this browser: the set, the repeats of it that the list does
+// not show, and the own colours of this screen when they are the same seven.
+// Nothing is sent, and no board reads what goes.
+function cuDropKeptSet(id) {
+  var code = _acCurrentCode();
+  if (_cuKeptBusy || !_acGetToken() || !_menuMayPublish(code)) return;
+  var set = _cuKeptSets(code).filter(function (p) { return p.id === id; })[0];
+  if (!set || !confirm('Remove "' + set.name + '" from this browser? It cannot be brought back here. The colour sets of the airports and the boards stay as they are.')) return;
+  var look = function (p) { return JSON.stringify([_cuSetName(p.name).toLowerCase() || 'no name', _cuSetColours(p)]); };
+  var gone = look(set), read = function (key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } };
+  var text = '"' + set.name + '" is no longer in this browser.', bad = false;
+  try {
+    var mine = 'fids_customize_' + code, own = read(mine);
+    if (own && own.customColors && JSON.stringify(_cuSetColours(own.customColors)) === JSON.stringify(set.colors)) {
+      delete own.customColors;
+      localStorage.setItem(mine, JSON.stringify(own));
+    }
+    ['fids_presets', 'fids_user_presets'].forEach(function (key) {
+      var list = read(key);
+      if (!Array.isArray(list)) return;
+      var left = list.filter(function (p) { return !p || !p.id || (String(p.id) !== id && look(p) !== gone); });
+      if (left.length !== list.length) localStorage.setItem(key, JSON.stringify(left));
+    });
+  } catch (e) { bad = true; text = '⚠ "' + set.name + '" was not removed: this browser did not save the change.'; }
+  _cuKeptSaid = { code: code, text: text, bad: bad };
+  _cuPaintKeptSets();
 }
 
 // When the Customize tab opens, draw what is set elsewhere and shown here

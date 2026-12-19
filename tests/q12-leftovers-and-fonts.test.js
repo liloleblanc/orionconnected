@@ -382,6 +382,7 @@ test('the boot draws the board default, or a ?font= preview, and nothing one bro
   assert.doesNotMatch(noComments(body), /custom:|fids_custom_fonts|fids_font_choice|fidsDeviceLook|localStorage/);
   // the boot writes nothing either: it used to keep the default as if it had been picked
   assert.doesNotMatch(noComments(lift(CORE, 'changeFont')), /localStorage/);
+  const drawnFont = new Function('f', 'FIDS_FONT_STACKS', /var FIDS_SERVED_FONT = .+;/.exec(CORE)[0] + /function changeFont\(f\) \{\n(.+;)\n/.exec(CORE)[1] + ' return f;');
   const changed = [];
   const styles = [];
   const ctx = {
@@ -396,7 +397,8 @@ test('the boot draws the board default, or a ?font= preview, and nothing one bro
     FIDS_FONT_STACKS: CORE_STACKS,
     FIDS_APPROVED_FONT_STACKS: APPROVED_STACKS,
     BoardStrings: BS,
-    changeFont: (f) => changed.push(f)
+    // the first line of changeFont, run: a font it does not know, or none, is the board default
+    changeFont: (f) => changed.push(drawnFont(f, CORE_STACKS))
   };
   vm.createContext(ctx);
   vm.runInContext(body + ';this.restore = restoreFontChoice;', ctx);

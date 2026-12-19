@@ -282,7 +282,7 @@ test('the buttons are on a baggage screen only, and the other sizes are named wi
   for (const n of ['Small', 'Medium', 'Large']) assert.match(box, new RegExp('id="cuSize' + n + '"'), n);
   const note = /<div id="cuSizeNote"[^>]*>([^<]+)<\/div>/.exec(box);
   assert.ok(note, 'a note under the buttons');
-  assert.equal(note[1].trim(), 'This screen only. It keeps the size when nobody is signed in.');
+  assert.equal(note[1].trim(), 'This screen only, kept when nobody is signed in. The baggage screens of today look the same at all three sizes.');
   const css = fs.readFileSync(path.join(root, 'css', 'menu.css'), 'utf8');
   assert.match(css, /body:not\(\[data-page="bids"\]\) #cuBagSize \{ display: none; \}/);
   assert.match(MENU_HTML, /The departures and arrivals boards: the <a href="https:\/\/settings\.orionconnected\.com\/#look"[^>]*>settings page<\/a> \(Look, Row size\)/);

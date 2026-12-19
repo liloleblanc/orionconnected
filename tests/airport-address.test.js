@@ -24,6 +24,9 @@ const ROOT = path.resolve(__dirname, '..');
 const rd = (p) => fs.readFileSync(path.join(ROOT, 'fids-current', p), 'utf8');
 const CORE = rd('js/fids-core.js');
 const MENU = rd('js/menu.js');
+// HTML comments are stripped until none is left: a marker split around a
+// comment cannot survive one pass
+const noHtmlComments = (s) => { let prev; do { prev = s; s = s.replace(/<!--[\s\S]*?-->/g, ''); } while (s !== prev); return s; };
 
 // The address half (v24144, made strict in v24145: every board on its airport
 // address, .app the app only, the phone asked at every arrival, one link
@@ -67,7 +70,7 @@ test('a device copy of the floor is read by nothing, and Customize has no floor 
   };
   vm.runInNewContext(liftCore('function fidsDeviceLook(iata)') + '\nthis.f = fidsDeviceLook;', box);
   assert.deepEqual(JSON.parse(JSON.stringify(box.f('YYG'))), { savedAt: 5, logoPosition: 'right' });
-  const MENU_HTML = rd('menu.html').replace(/<!--[\s\S]*?-->/g, '');
+  const MENU_HTML = noHtmlComments(rd('menu.html'));
   assert.doesNotMatch(MENU_HTML, /cuFloor/, 'no control in the old menu');
   assert.doesNotMatch(MENU, /cuFloor|\bfloor\b\s*[:=]/, 'and nothing of it in menu.js');
   const PAGE = fs.readFileSync(path.join(ROOT, 'settings-site', 'public', 'settings.js'), 'utf8');

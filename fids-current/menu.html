@@ -171,12 +171,12 @@
            looks, the same five colours and the sets of the airport (Look,
            Colours), for Admins and for Managers of the airport. -->
       <div class="sm-label" data-sec="look-basic">Theme and colours</div>
-      <div class="sm-moved" style="font-size:11px;line-height:1.5;margin-bottom:14px;">The theme, your own colours and the colour sets: the <a href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer">settings page</a> (Look, Colours), for every screen of the airport.</div>
+      <div class="sm-moved" style="font-size:11px;line-height:1.5;margin-bottom:14px;">The theme, your own colours and the colour sets: the <a href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer">settings page</a> (Look, Colours), for every screen of the airport. On the settings page, pick the airport at the top first.</div>
 
-      <!-- v24255 — the colour sets only this browser holds (saved here before
-           they went to the airport), each with one button that adds it to the
-           airport. Drawn by _cuPaintKeptSets (menu.js); nothing to offer,
-           nothing shown. -->
+      <!-- v24255 — the colour sets this browser holds that are not in the list
+           of the airport, each with one button that adds it to the airport and
+           one that takes it out of this browser. Drawn by _cuPaintKeptSets
+           (menu.js); nothing to offer, nothing shown. -->
       <div id="cuKeptSets" data-sec="look-adv" style="display:none;margin:-6px 0 14px;font-size:12px;line-height:1.5;"></div>
 
       <!-- v24200 — what visitors do not get of what this signed-in screen
@@ -227,7 +227,9 @@
       <!-- v24255 — the row size of the departures and arrivals boards is gone
            from here: the settings page has it (Look, Row size). A baggage
            screen keeps a size of its own, which only these buttons set, so
-           they show on a baggage screen only (css/menu.css #cuBagSize). -->
+           they show on a baggage screen only (css/menu.css #cuBagSize). They
+           are kept, though all three draw the same screen today: the hall
+           board and the belt sign size their rows by the room they have. -->
       <div class="sm-label">Row size</div>
       <div class="sm-moved" style="font-size:11px;line-height:1.5;margin-bottom:14px;">The departures and arrivals boards: the <a href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer">settings page</a> (Look, Row size), for every screen of the airport.</div>
       <div id="cuBagSize">
@@ -237,7 +239,7 @@
           <button class="sm-pill" id="cuSizeMedium" onclick="cuSetSize('medium')">Medium</button>
           <button class="sm-pill" id="cuSizeLarge"  onclick="cuSetSize('large')">Large</button>
         </div>
-        <div id="cuSizeNote" style="margin:0 0 14px;font-size:11px;line-height:1.5;color:#9ca3af;">This screen only. It keeps the size when nobody is signed in.</div>
+        <div id="cuSizeNote" class="sm-moved" style="margin:0 0 14px;font-size:11px;line-height:1.5;">This screen only, kept when nobody is signed in. The baggage screens of today look the same at all three sizes.</div>
         <!-- v24246 — a baggage TV with its own row size on its line in the Screens list (menu.js _cuTvChoiceLocks) -->
         <div id="cuSizeTv" style="display:none;margin:0 0 14px;font-size:11px;line-height:1.5;color:#9ca3af;">Set for this TV on the settings page. This TV is in the Screens list: its row size is set on its line there.</div>
       </div>

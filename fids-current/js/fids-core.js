@@ -2763,7 +2763,7 @@ function restoreFontChoice(defaultFont) {
       return;
     }
   } catch (e) {}
-  changeFont(defaultFont || 'Bricolage Grotesque');  // the board default // i18n-ok: code
+  changeFont(defaultFont);   // with none named, changeFont draws the board default
 }
 
 // Start / stop the airline background rotation timer. Runs only when
@@ -52386,16 +52386,20 @@ function applyAirportConfigToBoard(iata) {
   // screen actually shows. v24255 — the copy has only the logo position and
   // the row size of a baggage screen left to give up (fidsDeviceLook); the
   // rest of what it may hold is read by no board and is left where it is.
+  // Both are looked up in the stored copy, on every kind of screen: only a
+  // baggage screen is handed the row size, so a departures board moved the
+  // stamp up and left an old row size behind, which then passed for a newer
+  // one on the baggage screen of the same browser.
   try {
     if (_adminCfg && _adminCfg.updatedAt && _userCfg
         && (+_userCfg.savedAt || 0) < +_adminCfg.updatedAt) {
-      var _own = ['logoPosition', 'logoSize'].filter(function (f) { return _userCfg[f] !== undefined; });
+      var _cuKey = 'fids_customize_' + String(iata || '').toUpperCase();
+      var _cuRaw = {};
+      try { _cuRaw = JSON.parse(localStorage.getItem(_cuKey) || '{}') || {}; } catch (e0) {}
+      var _own = ['logoPosition', 'logoSize'].filter(function (f) { return _cuRaw[f] !== undefined || _userCfg[f] !== undefined; });
       if (_own.length) {
-        _own.forEach(function (f) { delete _userCfg[f]; });
+        _own.forEach(function (f) { delete _userCfg[f]; delete _cuRaw[f]; });
         try {
-          var _cuKey = 'fids_customize_' + String(iata || '').toUpperCase();
-          var _cuRaw = JSON.parse(localStorage.getItem(_cuKey) || '{}') || {};
-          _own.forEach(function (f) { delete _cuRaw[f]; });
           _cuRaw.savedAt = +_adminCfg.updatedAt;
           localStorage.setItem(_cuKey, JSON.stringify(_cuRaw));
           console.log('[FIDS Theme] Newer cloud config adopted for ' + iata + ' (cloud updatedAt ' + _adminCfg.updatedAt + ')');
