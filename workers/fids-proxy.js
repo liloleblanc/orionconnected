@@ -2787,7 +2787,7 @@ const STUDIO_AIRPORT_TZ = {
   IST: "Europe/Istanbul", ITM: "Asia/Tokyo", JER: "Europe/Jersey", JFK: "America/New_York",
   JNB: "Africa/Johannesburg", KEF: "Atlantic/Reykjavik", KGL: "Africa/Kigali", KIN: "America/Jamaica",
   KIR: "Europe/Dublin", KIX: "Asia/Tokyo", KRK: "Europe/Warsaw", KUL: "Asia/Kuala_Lumpur", KWI: "Asia/Kuwait",
-  LAS: "America/Los_Angeles", LAX: "America/Los_Angeles", LBA: "Europe/London", LCA: "Asia/Nicosia",
+  LAS: "America/Los_Angeles", LAX: "America/Los_Angeles", LBA: "Europe/London", LBG: "Europe/Paris", LCA: "Asia/Nicosia",
   LCJ: "Europe/Warsaw", LCY: "Europe/London", LDY: "Europe/London", LGA: "America/New_York",
   LGW: "Europe/London", LHR: "Europe/London", LIM: "America/Lima", LIN: "Europe/Rome", LIS: "Europe/Lisbon",
   LOS: "Africa/Lagos", LPB: "America/La_Paz", LPL: "Europe/London", LST: "Australia/Hobart",
