@@ -2283,15 +2283,8 @@ let tickInterval = null;
 // taken off on the settings page. The no-op loader that stood here, and its
 // one caller, are gone with it.
 
-// enterFIDS() and returnToLobby() are legacy entry points. In v11p the lobby
-// is its own page (picker.html) — so these just navigate back to it.
-function enterFIDS() {
-  // No-op: page-level init scripts already bootstrap the board.
-  // Ensure ADD FLIGHT button is shown (it's hidden by default on some layouts).
-  var btn = document.getElementById('testFlightBtn');
-  if (btn) btn.style.display = 'inline-block';
-}
-
+// returnToLobby() is a legacy entry point. In v11p the lobby is its own page
+// (picker.html) — so this just navigates back to it.
 function returnToLobby() {
   // Persist current airport + view mode so picker/next page can pick them up
   try {
@@ -10808,13 +10801,6 @@ function getTzAbbr(tz) {
   } catch(e) { return ''; }
 }
 
-function getTimeInTz(ts, tz) {
-  if (!ts || !tz) return '';
-  try {
-    return BoardStrings.boardTime(ts, tz, { hour: '2-digit' });
-  } catch(e) { return ''; }
-}
-
 // ── MULTI-CITY DESTINATION FLIP
 // Through-flights like UA611 TPA→SFO→LAS
 // crammed 'San Francisco, Las Vegas' into one shelf and truncated the
@@ -11883,6 +11869,8 @@ var WATERMARK_INK_COMP = { 'LO': 0.49, 'AT': 0.73, 'AF': 0.77, 'B6': 0.80, 'AS':
 // brand names ("Novotel", "Sofitel", "Fairmont"). Maps every brand we
 // have a logo for, plus a few we don't (in case of unbranded display).
 var ACCOR_BRAND_NAMES = {
+  // the group itself, the name where a hotel sends none (no hotel code reads this key)
+  '_group': 'Accor',
   // Luxury
   'FAI': 'Fairmont',
   'SOF': 'Sofitel',
@@ -12160,67 +12148,6 @@ function resolveAccorHotelLogo(brandCode, brandName, rawHotelName, cleanedHotelN
   return '/logos/hotels/accor-corporate/all-accor.svg';
 }
 
-// Hotel logo sizing helper. Wide wordmarks were visually too large and some
-// square/stacked logos did not fit comfortably in the left panel.
-function getHotelLogoSizing(logoPath, ad) {
-  var lp = String(logoPath || '').toLowerCase();
-  var wide = /(all-accor|fairmont|sofitel|movenpick|grand-mercure|swissotel|the-hoxton|the-sebel|tribe|pullman|mercure|novotel|raffles|ibis-budget|ibis-styles|ibis)/.test(lp);
-  var tall = /(emblems|faena|banyan-tree|mantis|jo-and-joe|our-habitas)/.test(lp);
-  var propertyLockup = !!(ad && ad._propertyLockup);
-  if (propertyLockup) return 'width:88%;max-width:88%;height:auto;max-height:70%;';
-  if (wide) return 'width:82%;max-width:82%;height:auto;max-height:34%;';
-  if (tall) return 'width:64%;max-width:64%;height:auto;max-height:42%;';
-  return 'width:74%;max-width:74%;height:auto;max-height:38%;';
-}
-
-
-// v218.61: property-specific Accor ad correction.
-// Prevents generic/nearby hotel creatives from showing when a known property is intended.
-function resolveAccorPropertySpecificAd_v21861(ad, airportCode, contextText) {
-  try {
-    var hay = [
-      ad && ad.hotelName,
-      ad && ad.name,
-      ad && ad.title,
-      ad && ad.subtitle,
-      ad && ad.brandName,
-      ad && ad.brand,
-      airportCode,
-      contextText
-    ].filter(Boolean).join(' | ').toLowerCase();
-
-    var out = {};
-
-    // Fairmont Pacific Rim, Vancouver/YVR.
-    if (/\bpacific\s*rim\b/.test(hay) || /\bfairmont\s+pacific\s+rim\b/.test(hay)) {
-      out.hotelName = 'Fairmont Pacific Rim'; // i18n-ok: data
-      out.brand = 'FAI';
-      out.brandName = 'Fairmont';
-      out.logo = '/logos/hotels/accor-luxury/fairmont-monochrome-white.svg';
-      out._customLogo = '/logos/hotels/accor-luxury/fairmont-monochrome-white.svg';
-      out._propertyLockup = '/logos/hotels/accor-luxury/fairmont/outlined_svg_white/017_Fairmont_Pacific_Rim.svg';
-      out._forceProperty = true;
-      return Object.assign({}, ad || {}, out);
-    }
-
-    // YVR/Vancouver should prefer Fairmont Pacific Rim when the feed gives a generic
-    // Fairmont/Accor Vancouver hotel ad without a specific lockup.
-    if ((/\byvr\b|\bvancouver\b/.test(hay)) && /\bfairmont\b/.test(hay) && !/\bwaterfront\b|\bairport\b/.test(hay)) {
-      out.hotelName = 'Fairmont Pacific Rim'; // i18n-ok: data
-      out.brand = 'FAI';
-      out.brandName = 'Fairmont';
-      out.logo = '/logos/hotels/accor-luxury/fairmont-monochrome-white.svg';
-      out._customLogo = '/logos/hotels/accor-luxury/fairmont-monochrome-white.svg';
-      out._propertyLockup = '/logos/hotels/accor-luxury/fairmont/outlined_svg_white/017_Fairmont_Pacific_Rim.svg';
-      out._forceProperty = true;
-      return Object.assign({}, ad || {}, out);
-    }
-
-    return ad;
-  } catch(e) {
-    return ad;
-  }
-}
 
 // ── FAIRMONT PER-PROPERTY LOCKUPS ──────────────────────────────────────
 // Fairmont brand standards use full lockups (script wordmark + property name
@@ -12890,52 +12817,6 @@ function makeEmblemsLockupSvgDataUri(propertyName) {
 }
 
 
-
-// Whatever prefers .svg over .png when both exist. Given a base path like
-// "/logos/air-france", returns the best-available extension. Callers pass
-// the path WITHOUT extension; the map below holds all known logos we ship.
-// NOTE: since the browser can't introspect the filesystem, we hardcode the
-// known-good list so the carousel doesn't flash a broken-image → fallback.
-var KNOWN_LOGO_EXT = {
-  // Airlines
-  'air-canada': 'png', 'air-france': 'svg', 'air-transat': 'svg',
-  'alaska-airlines': 'svg', 'american-airlines': 'svg', 'british-airways': 'svg',
-  'delta': 'svg', 'flair': 'png', 'jetblue': 'svg', 'lufthansa': 'svg',
-  'hawaiian-airlines': 'svg',
-  'porter': 'svg', 'southwest': 'svg', 'spirit': 'svg', 'united': 'svg',
-  'westjet': 'svg', 'aeroplan': 'svg', 'jazz': 'svg',
-  // Alliances & connectivity
-  'starlink': 'svg', 'star-alliance': 'svg', 'skyteam': 'png',
-  // Skyteam routes to skyteam-white.png which is pre-rendered white for dark ad bg
-  // Hotels with .svg available
-  'sofitel': 'svg', 'mandarin-oriental': 'svg', 'shangri-la': 'svg',
-  'fairmont': 'svg', 'swissotel': 'svg', 'movenpick': 'svg',
-  'novotel': 'svg', 'ibis': 'svg', 'ibis-styles': 'svg',
-  'all-accor': 'svg', 'sofitel-white': 'svg', 'fairmont-full': 'svg',
-  // Accor Luxury, Lifestyle, Premium, Midscale brands (added 2026)
-  'orient-express': 'svg', 'raffles': 'svg', 'faena': 'png',
-  'emblems-collection': 'svg', 'banyan-tree': 'svg',
-  'pullman': 'svg', 'mantis': 'svg', 'angsana': 'svg',
-  'grand-mercure': 'svg', 'art-series': 'svg', 'peppers': 'svg', 'the-sebel': 'svg',
-  'mercure': 'svg', 'mantra': 'svg', 'tribe': 'svg', 'handwritten-collection': 'svg',
-  'ibis-budget': 'svg', 'jo-and-joe': 'svg', 'greet': 'svg',
-  'breakfree': 'svg', 'hotelf1': 'svg',
-  // Ennismore lifestyle brands (under Accor umbrella)
-  '21c-museum-hotel': 'svg', '25hours': 'svg', 'delano': 'svg',
-  'hyde': 'svg', 'mama-shelter': 'svg', 'mondrian': 'svg',
-  'morgans-originals': 'svg', 'rixos': 'svg', 'sls': 'svg',
-  'so': 'svg', 'the-hoxton': 'svg', 'our-habitas': 'svg',
-  // Partner brand sometimes distributed via Accor
-  'hard-rock': 'svg',
-  // Other hotel chains
-  'holiday-inn': 'svg',
-  'delta-hotels': 'svg',
-  // (all other hotel logos default to .png — see fallback below)
-};
-
-// Resolve a logo URL by "slug" (basename without extension). Prefers .svg
-// when in KNOWN_LOGO_EXT, else .png. Keeps the existing /logos/xxx.png
-// legacy ad entries working even if the file is actually .svg.
 // ── LOGO RENDERING SYSTEM ────────────────────────────────────────────
 // Each logo is classified so it renders correctly on any background:
 //   invert          = dark ink on transparent bg → CSS invert to pure white
@@ -13141,62 +13022,6 @@ function getLogoTreatment(slugOrPath) {
   // 'invert' (which turns any near-white background into a white blob).
   // Explicit entries in LOGO_TREATMENT still win.
   return LOGO_TREATMENT[s] || 'color_card';
-}
-
-// Returns CSS style string and optional wrapper-class hint for a logo.
-// Usage: var s = getLogoStyles(slug, 180); <img src=... style=s.imgStyle>
-function getLogoStyles(slug, widthPx) {
-  var t = getLogoTreatment(slug);
-  var w = widthPx || 220;
-  // Base: cap visual height aggressively so logos never spill past the ad box (~170px strip).
-  var base = 'max-width:'+w+'px;width:auto;max-height:90px;height:auto;object-fit:contain;display:block;';
-  var out = { imgStyle: base, wrapStyle: '', needsCard: false };
-  if (t === 'invert') {
-    out.imgStyle = base + 'filter:brightness(0) invert(1);';
-  } else if (t === 'white_bg_invert') {
-    out.imgStyle = base + 'filter:brightness(0) invert(1);mix-blend-mode:screen;';
-  } else if (t === 'color_card' || t === 'white_card') {
-    out.imgStyle = 'max-width:'+w+'px;width:auto;max-height:72px;height:auto;object-fit:contain;display:block;';
-    out.wrapStyle = 'background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);border-radius:12px;padding:8px 16px;display:inline-flex;align-items:center;justify-content:center;max-width:90%;max-height:96px;overflow:hidden;';
-    out.needsCard = true;
-  } else {
-    // no_filter — render as-is
-    out.imgStyle = base;
-  }
-  return out;
-}
-
-function resolveLogo(input) {
-  if (!input) return '';
-  // Already absolute URL or data URI — leave untouched
-  if (/^(https?:|data:)/i.test(input)) return input;
-  // Extract slug (basename without extension) from "/logos/xxx.png" or just "xxx"
-  var m = String(input).match(/(?:^|\/)([^\/]+?)(?:\.(png|svg|jpg|jpeg|webp))?$/i);
-  if (!m) return input;
-  var slug = m[1];
-  // Slug remaps — route some slugs to a specific alternate filename
-  // (e.g. 'skyteam' → the pre-rendered white version for dark ad backgrounds)
-  var SLUG_REMAP = {
-    'skyteam': 'skyteam-white',
-    'Skyteam': 'skyteam-white',
-    'acaeroplanstar': 'ACAEROPLANStar-white',
-    'ACAEROPLANStar': 'ACAEROPLANStar-white',
-    'aaadvantage': 'aaadvantage-white',
-    // Hotel brands with problematic color logos — use white-ified versions for dark ad bg
-    'holiday-inn': 'holiday-inn-white',
-    'holiday-inn-express': 'holiday-inn-express-white',
-    'hampton': 'hampton-white',
-    'hampton-inn': 'hampton-inn-white',
-    'hyatt': 'hyatt-white',
-    'hyatt-place': 'hyatt-place-white',
-    'hyatt-regency': 'hyatt-regency-white',
-    'grand-hyatt': 'grand-hyatt-white',
-    'marriott': 'marriott-white',
-    'marriott-bonvoy': 'marriott-bonvoy-white',
-  };
-  if (SLUG_REMAP[slug]) slug = SLUG_REMAP[slug];
-  var ext = KNOWN_LOGO_EXT[slug] || 'png';
-  return logoPath(slug + '.' + ext);
 }
 
 
@@ -14095,12 +13920,6 @@ function getAirlineBackground(airlineCode, flightNum) {
   return pool[Math.abs(n) % pool.length];
 }
 
-function darkenHex(hex, factor) {
-  var r = parseInt(hex.slice(1,3),16), g = parseInt(hex.slice(3,5),16), b = parseInt(hex.slice(5,7),16);
-  r = Math.round(r * factor); g = Math.round(g * factor); b = Math.round(b * factor);
-  return '#' + ((1<<24)|(r<<16)|(g<<8)|b).toString(16).slice(1);
-}
-
 // BOARDING SEQUENCES — the made-up zone and group counts per carrier
 // (AIRLINE_ZONES, getZoneCount: the generic sign called Group 1, then jumped
 // to N−1) are retired. Each airline's published calls live in
@@ -14376,16 +14195,6 @@ function formatAircraft(raw) {
   return out;
 }
 
-
-// ── SKY BACKGROUND BY TIME OF DAY ──────────────────────────────────────
-function getSkyClass() {
-  const h = new Date().getHours();
-  if (h >= 5 && h < 7) return 'g5-sky-dawn';
-  if (h >= 7 && h < 17) return 'g5-sky-day';
-  if (h >= 17 && h < 19) return 'g5-sky-golden';
-  if (h >= 19 && h < 21) return 'g5-sky-dusk';
-  return 'g5-sky-night';
-}
 
 // Build an airline-themed sky gradient using the carrier accent color.
 // Produces the same visual idea as getSkyClass (vertical gradient) but
@@ -15117,14 +14926,6 @@ window._detectPlaneFacing = function(img) {
   } catch (e) {}
 };
 
-
-function gateAircraftFallbackTag(airlineCode, equipLabel) {
-  // DISABLED — no cartoon SVG aircraft fallback on real airport displays.
-  // Returns empty string. Callers will render nothing when the real
-  // livery PNG is unavailable, which is the correct behaviour for
-  // production gate screens.
-  return '';
-}
 
 // THE PHONE LAYOUT IS THE SAME BOARD, AND IT WAS NOT ESCAPED EITHER.
 //
@@ -32933,11 +32734,7 @@ const gView = document.getElementById('gateView');
 
       // Only rebuild gate HTML if flight data changed (preserves map)
       // v23925 — the pick above (_gateFlightsAt → _gateFlightLive) already
-      // decided this flight is still the gate's, hold included. This used to
-      // run its own rounded ten-minute clock, which flipped to the welcome
-      // screen about 30 s before the pick dropped the flight and would have
-      // hidden every held one. The welcome branch below is now unreachable.
-      var _showFlight = !!currentFlight;
+      // decided this flight is still the gate's, hold included.
 
       // Re-render key: includes reg-based inbound identifiers so the panel
       // rebuilds when loadFlight() populates window._gateInbound asynchronously.
@@ -32993,51 +32790,6 @@ const gView = document.getElementById('gateView');
       var _gateKey = _computeGateKey();
       if (window._lastGateKey !== _gateKey) {
         window._lastGateKey = _gateKey;
-
-        if (!_showFlight) {
-          // Full welcome/idle screen — replaces entire gate view
-          var _apCity = _cityForIata(iata) || iata;
-          // Build weather widget for welcome screen
-          var _welcomeWx = '';
-          var _tioIdle = TOMORROW_WX[iata];
-          if (_tioIdle && _tioIdle.current && _tioIdle.current.temp !== undefined) {
-            _welcomeWx = '<div style="margin-top:20px;background:rgba(255,255,255,0.06);border-radius:0;padding:16px 24px;backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;gap:16px;border:1px solid rgba(100,160,250,0.35);">'
-              + tioIcon(_tioIdle.current.code, 64)
-              + '<div style="text-align:left;">'
-              + '<div style="font-size:clamp(32px,4vw,48px);font-weight:800;color:#fff;">' + displayTemp(Math.round(_tioIdle.current.temp)) + '</div>'
-              + '<div style="font-size:15px;font-weight:600;color:rgba(255,255,255,0.6);">' + tioLabel(_tioIdle.current.code) + '</div>'
-              + '</div></div>';
-          }
-          var _apName = (AP[iata]||{}).name || '';
-          var _gateNum = currentFlight.gate || subScreenVal || '';
-          var _nextInfo = '';
-          if (currentFlight) {
-            var _nLoc = tc(currentFlight.dest || currentFlight._locCity || '');
-            _nextInfo = '<div style="font-size:clamp(20px,2.2vw,30px);font-weight:700;color:rgba(255,255,255,0.7);letter-spacing:0.04em;margin-top:8px;">'
-              + BoardStrings.fmt('flightToCity', lang, { FLIGHT: currentFlight.flight, CITY: _nLoc }) + ' · ' + (currentFlight.time||'') + '</div>';
-          }
-          gView.innerHTML = '<div style="width:100%;height:100vh;display:flex;flex-direction:column;background:linear-gradient(160deg,rgba(15,23,42,0.6) 0%,rgba(30,41,59,0.4) 35%,rgba(15,23,42,0.6) 70%,rgba(2,6,23,0.7) 100%);overflow:hidden;">'
-            // Top bar with gate number
-            + '<div style="display:flex;align-items:center;justify-content:space-between;padding:28px 48px;">'
-            +   '<div style="font-size:22px;font-weight:700;color:rgba(255,255,255,0.4);letter-spacing:0.04em;">' + _apName + '</div>'
-            +   '<div style="font-size:clamp(36px,4vw,56px);font-weight:900;color:rgba(255,255,255,0.15);letter-spacing:-0.02em;">' + TL('gateDep') + ' ' + _gateNum + '</div>'
-            + '</div>'
-            // Center welcome
-            + '<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:40px;">'
-            +   '<div style="font-size:clamp(24px,2.5vw,36px);font-weight:700;color:rgba(255,255,255,0.9);letter-spacing:0.02em;margin-bottom:20px;">' + TL('welcomeTo') + '</div>'
-            +   '<div style="font-size:clamp(72px,10vw,140px);font-weight:900;color:#fff;letter-spacing:-0.03em;line-height:1;text-align:center;">' + _apCity + '</div>'
-            +   '<div style="width:80px;height:4px;background:rgba(255,255,255,0.15);border-radius:2px;margin:28px 0;"></div>'
-            +   _welcomeWx
-            +   '<div style="font-size:clamp(18px,2vw,26px);font-weight:600;color:rgba(255,255,255,0.25);letter-spacing:0.06em;margin-bottom:24px;margin-top:28px;">' + BoardStrings.bs('nextDepGate', lang) + '</div>'
-            +   _nextInfo
-            + '</div>'
-            // Bottom clock
-            + '<div style="display:flex;align-items:center;justify-content:center;padding:24px 48px;border-top:1px solid rgba(255,255,255,0.06);">'
-            +   '<div style="font-size:clamp(40px,4vw,64px);font-weight:800;color:rgba(255,255,255,0.12);font-variant-numeric:tabular-nums;" id="dedicatedBannerClock">' + timeStr + '</div>'
-            + '</div>'
-            + '</div>';
-          return;
-        }
 
         // Preserve map across rebuilds: detach, rebuild, re-attach.
         // Take Leaflet's OWN container, not getElementById('gateMapBox') —
@@ -40162,9 +39914,8 @@ function _boardRowGrounds() {
   } catch (e) {}
   if (!(out[0] && out[1])) {
     try {
-      var t = !(document.body && document.body.dataset && document.body.dataset.fidsTheme) && document.getElementById('dynamicTheme') && THEMES[currentTheme];
       var tb = document.getElementById('fidsTable');
-      var fill = t ? [t.rowOdd, t.rowEven] : ((tb || document.body) ? [solid(tb || document.body), solid(tb || document.body)] : [null, null]);
+      var fill = (tb || document.body) ? [solid(tb || document.body), solid(tb || document.body)] : [null, null];
       out = [out[0] || fill[0], out[1] || fill[1]];
     } catch (e) {}
   }
@@ -40893,7 +40644,6 @@ let mode = 'dep';
 let currentPage = 0;
 let tempUnit = 'C';   // the board's unit (boardTempUnitFor), set by the paging clock
 let data = { dep:[], arr:[] };
-let currentTheme = 'gold';
 
 // v24069 — the airport's unit, whichever language is on the screen
 function displayTemp(c) {
@@ -42283,28 +42033,6 @@ function startLangRotation() {
     if (data.dep.length || data.arr.length) render();
     _shownLangChanged();
   }, 15000);
-}
-function _startLangRotation_WITHDRAWN() {
-  if (langRotateTimer) clearInterval(langRotateTimer);
-  if (langs.length <= 1) return;
-  langRotateTimer = setInterval(() => {
-    // The MAIN board's paging clock (tick_carousel: EN page → FR page →
-    // advance) OWNS the language there. This second timer flipping lang on
-    // its own 30s beat produced 15 seconds English, 1 second French
- // depending on phase offset. It now only serves screens the
-    // paging clock doesn't cover.
-    if (screenType === 'main' && typeof pageTimer !== 'undefined' && pageTimer) return;
-    langIdx = (langIdx + 1) % langs.length;
-    lang = langs[langIdx];
-    updateTicker();
-    if (screenType === 'main' && (data.dep.length || data.arr.length)) render();
-    if (screenType !== 'main') {
-      // v22158 — do NOT force a full gate rebuild here: the v2 gate is
-      // bilingual-simultaneous, and the rebuild on every 30s flip made the
- // whole screen visibly bounce.
-      // Widgets with their own timers (ticker, clock, ads) keep rotating.
-    }
-  }, 30000); // flip every 30 seconds
 }
 
 function toggleLang(l) {
@@ -44029,340 +43757,6 @@ function updateTicker() {
     var _tkStd = BoardStrings.list('ticker', BoardStrings.pairLangs(langs, _tkAp)[0]).length || 1;
     var _tkDur = _tkN ? Math.round(FIDS_TICKER_SECONDS * (_tkStd + _tkN) / _tkStd) + 's' : '';
     if (ticker.style && ticker.style.animationDuration !== _tkDur) ticker.style.animationDuration = _tkDur;
-  } catch (e) {}
-}
-
-// ── THEME PRESETS ────────────────────────────────────────────────────────
-const THEMES = {
-  // ── CORE THEMES ──
-  gold: {
-    bg:'#18181b',hdr:'#27272a',accent:'#eab308',accentText:'#18181b',
-    rowOdd:'#ffffff',rowEven:'#f4f4f5',rowText:'#18181b',rowMuted:'#71717a',
-    hdrText:'#ffffff',hdrMuted:'rgba(255,255,255,0.55)',border:'#e4e4e7',lightRows:true
-  },
-  classic: {
-    bg:'#111827',hdr:'#1f2937',accent:'#f59e0b',accentText:'#111827',
-    rowOdd:'#1f2937',rowEven:'#111827',rowText:'#f3f4f6',rowMuted:'#9ca3af',
-    hdrText:'#f3f4f6',hdrMuted:'rgba(243,244,246,0.45)',border:'#374151',lightRows:false
-  },
-  light: {
-    bg:'#f8fafc',hdr:'#0f172a',accent:'#334155',accentText:'#ffffff',
-    rowOdd:'#ffffff',rowEven:'#f1f5f9',rowText:'#0f172a',rowMuted:'#64748b',
-    hdrText:'#f1f5f9',hdrMuted:'rgba(241,245,249,0.55)',border:'#e2e8f0',lightRows:true
-  },
-  midnight: {
-    bg:'#020617',hdr:'#0f172a',accent:'#818cf8',accentText:'#020617',
-    rowOdd:'#0f172a',rowEven:'#020617',rowText:'#e2e8f0',rowMuted:'#94a3b8',
-    hdrText:'#e2e8f0',hdrMuted:'rgba(226,232,240,0.4)',border:'#1e293b',lightRows:false
-  },
-  slate: {
-    bg:'#f8fafc',hdr:'#475569',accent:'#0ea5e9',accentText:'#ffffff',
-    rowOdd:'#ffffff',rowEven:'#f1f5f9',rowText:'#1e293b',rowMuted:'#64748b',
-    hdrText:'#ffffff',hdrMuted:'rgba(255,255,255,0.55)',border:'#e2e8f0',lightRows:true
-  },
-  terminal: {
-    bg:'#0a0a0a',hdr:'#171717',accent:'#22c55e',accentText:'#0a0a0a',
-    rowOdd:'#171717',rowEven:'#0a0a0a',rowText:'#d4d4d4',rowMuted:'#737373',
-    hdrText:'#d4d4d4',hdrMuted:'rgba(212,212,212,0.4)',border:'#262626',lightRows:false
-  },
-  // ── AIRLINE-INSPIRED ──
-  aircanada: {
-    bg:'#fafafa',hdr:'#1a1a1a',accent:'#D82F2E',accentText:'#ffffff',
-    rowOdd:'#ffffff',rowEven:'#f5f5f5',rowText:'#1c1c1c',rowMuted:'#737373',
-    hdrText:'#ffffff',hdrMuted:'rgba(255,255,255,0.5)',border:'#e5e5e5',lightRows:true
-  },
-  westjet: {
-    bg:'#f0faf6',hdr:'#00454A',accent:'#00B251',accentText:'#ffffff',
-    rowOdd:'#ffffff',rowEven:'#ecf7f2',rowText:'#00363A',rowMuted:'#4a7c6a',
-    hdrText:'#e6f5ef',hdrMuted:'rgba(230,245,239,0.5)',border:'#d0e8dd',lightRows:true
-  },
-  delta: {
-    bg:'#f5f5f5',hdr:'#003a70',accent:'#c8102e',accentText:'#ffffff',
-    rowOdd:'#ffffff',rowEven:'#eef2f7',rowText:'#003a70',rowMuted:'#5a7a9a',
-    hdrText:'#ffffff',hdrMuted:'rgba(255,255,255,0.5)',border:'#d5dfe8',lightRows:true
-  },
-  united: {
-    bg:'#f5f7fa',hdr:'#002244',accent:'#005DAA',accentText:'#ffffff',
-    rowOdd:'#ffffff',rowEven:'#eef3f8',rowText:'#002244',rowMuted:'#4a6a8a',
-    hdrText:'#ffffff',hdrMuted:'rgba(255,255,255,0.5)',border:'#d0dce8',lightRows:true
-  },
-  emirates: {
-    bg:'#faf8f5',hdr:'#8b0000',accent:'#c5a55a',accentText:'#4a0000',
-    rowOdd:'#ffffff',rowEven:'#f8f5f0',rowText:'#3a1010',rowMuted:'#8a6a4a',
-    hdrText:'#faf0e0',hdrMuted:'rgba(250,240,224,0.5)',border:'#e8ddd0',lightRows:true
-  },
-  porter: {
-    bg:'#f5f7fa',hdr:'#1C3E6E',accent:'#FAC120',accentText:'#1C3E6E',
-    rowOdd:'#ffffff',rowEven:'#f5f5ef',rowText:'#1C3E6E',rowMuted:'#5a6a8a',
-    hdrText:'#ffffff',hdrMuted:'rgba(255,255,255,0.5)',border:'#ddddd0',lightRows:true
-  },
-  british: {
-    bg:'#f5f5f8',hdr:'#0a1650',accent:'#ba0c2f',accentText:'#ffffff',
-    rowOdd:'#ffffff',rowEven:'#eef0f5',rowText:'#0a1650',rowMuted:'#5a6080',
-    hdrText:'#ffffff',hdrMuted:'rgba(255,255,255,0.5)',border:'#d0d5e0',lightRows:true
-  },
-  singapore: {
-    bg:'#faf9f5',hdr:'#1a1a3a',accent:'#c89030',accentText:'#1a1a3a',
-    rowOdd:'#ffffff',rowEven:'#f5f4ef',rowText:'#1a1a3a',rowMuted:'#6a6a80',
-    hdrText:'#f0ece0',hdrMuted:'rgba(240,236,224,0.5)',border:'#dddad0',lightRows:true
-  },
-  // ── ADDITIONAL AIRLINES ──
-  southwest: {
-    bg:'#f5f5fa',hdr:'#1B2D5B',accent:'#FFBF27',accentText:'#1B2D5B',
-    rowOdd:'#ffffff',rowEven:'#eef0f8',rowText:'#1B2D5B',rowMuted:'#5a6a8a',
-    hdrText:'#ffffff',hdrMuted:'rgba(255,255,255,0.5)',border:'#d5d8e5',lightRows:true
-  },
-  jetblue: {
-    bg:'#f5f7fc',hdr:'#003DA5',accent:'#0033A0',accentText:'#ffffff',
-    rowOdd:'#ffffff',rowEven:'#eef2fa',rowText:'#002A6E',rowMuted:'#5a6a9a',
-    hdrText:'#ffffff',hdrMuted:'rgba(255,255,255,0.5)',border:'#d0d8ec',lightRows:true
-  },
-  alaska: {
-    bg:'#f5f7fa',hdr:'#01426A',accent:'#64CCC9',accentText:'#01426A',
-    rowOdd:'#ffffff',rowEven:'#eef3f8',rowText:'#01426A',rowMuted:'#4a6a8a',
-    hdrText:'#ffffff',hdrMuted:'rgba(255,255,255,0.5)',border:'#d0dce8',lightRows:true
-  },
-  airtransat: {
-    bg:'#f5f7fc',hdr:'#003087',accent:'#00A1DE',accentText:'#ffffff',
-    rowOdd:'#ffffff',rowEven:'#eef2fa',rowText:'#003087',rowMuted:'#5a6a9a',
-    hdrText:'#ffffff',hdrMuted:'rgba(255,255,255,0.5)',border:'#d0d8ec',lightRows:true
-  },
-  flair: {
-    bg:'#faf8fc',hdr:'#411E75',accent:'#FFD600',accentText:'#411E75',
-    rowOdd:'#ffffff',rowEven:'#f5f2f8',rowText:'#411E75',rowMuted:'#7a5a9a',
-    hdrText:'#ffffff',hdrMuted:'rgba(255,255,255,0.5)',border:'#ddd0e8',lightRows:true
-  },
-  american: {
-    bg:'#f5f5f8',hdr:'#0D2C54',accent:'#B6252A',accentText:'#ffffff',
-    rowOdd:'#ffffff',rowEven:'#eef0f5',rowText:'#0D2C54',rowMuted:'#5a6080',
-    hdrText:'#ffffff',hdrMuted:'rgba(255,255,255,0.5)',border:'#d0d5e0',lightRows:true
-  },
-  lufthansa: {
-    bg:'#f8f8f5',hdr:'#05164D',accent:'#FDC500',accentText:'#05164D',
-    rowOdd:'#ffffff',rowEven:'#f5f5f0',rowText:'#05164D',rowMuted:'#5a5a70',
-    hdrText:'#ffffff',hdrMuted:'rgba(255,255,255,0.5)',border:'#ddddd0',lightRows:true
-  },
-  airfrance: {
-    bg:'#f5f5f8',hdr:'#002157',accent:'#ED2939',accentText:'#ffffff',
-    rowOdd:'#ffffff',rowEven:'#eef0f5',rowText:'#002157',rowMuted:'#5a6080',
-    hdrText:'#ffffff',hdrMuted:'rgba(255,255,255,0.5)',border:'#d0d5e0',lightRows:true
-  },
-};
-const THEME_LIST = ['gold','classic','light','midnight','slate','terminal','aircanada','westjet','porter','delta','united','american','southwest','jetblue','alaska','airtransat','flair','lufthansa','airfrance','emirates','british','singapore'];
-// Airline logos for themed headers: the row tile of each carrier, a file of ours
-// (they were fifteen addresses on an outside host).
-const THEME_LOGOS = {
-  aircanada: '/logos/airline-tiles/ACA-black.svg',
-  westjet:   '/logos/airline-tiles/WJA.svg',
-  delta:     '/logos/airline-tiles/DAL-red.svg',
-  united:    '/logos/airline-tiles/UAL-sq.svg',
-  emirates:  '/logos/airline-tiles/UAE.svg',
-  porter:    'data:image/png;base64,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',
-  british:   '/logos/airline-tiles/BAW.svg',
-  singapore: '/logos/airline-tiles/SIA.svg',
-  southwest: '/logos/airline-tiles/SWA.svg',
-  jetblue:   '/logos/airline-tiles/JBU.svg',
-  alaska:    '/logos/airline-tiles/ASA.svg',
-  airtransat:'/logos/airline-tiles/TSC.svg',
-  flair:     '/logos/airline-tiles/FLE.svg',
-  american:  '/logos/airline-tiles/AAL.svg',
-  lufthansa: '/logos/airline-tiles/DLH.svg',
-  airfrance: '/logos/airline-tiles/AFR.svg',
-};
-
-function setTheme(name, _noPersist) {
-  // v23215 — THE BOARD THEMES FINALLY WORK FROM THE PICKER
-  // tus-teal /
-  // tus-teal-deep / mist are CSS-rule themes driven by
-  // body[data-fids-theme]; they have NEVER existed in the legacy THEMES map
-  // below, so picking one here fell through `THEMES[name] || THEMES.gold`
-  // and injected gold's LIGHT palette as #dynamicTheme over an unchanged
-  // dataset — the all-white board, every time, for years. They now activate
-  // the way the resolver does (dataset + clean slate), the choice is
-  // PERSISTED so applyAirportConfigToBoard keeps it instead of reverting to
-  // the airport config on the next cycle, and the persist hook pushes it to
-  // the cloud so every screen follows. _noPersist marks replay/boot calls.
-  if (/^(tus-teal|tus-teal-deep|mist)$/.test(String(name || ''))) {
-    currentTheme = name;
-    try { var _dtM = document.getElementById('dynamicTheme'); if (_dtM) _dtM.remove(); } catch (e) {}
-    try { var _crM = document.getElementById('_fidsCustomThemeRules'); if (_crM) _crM.remove(); } catch (e) {}
-    document.body.dataset.fidsTheme = name;
-    ['--fids-banner-bg', '--fids-banner-text', '--fids-banner-accent',
-     '--fids-bg', '--fids-text', '--fids-stripe', '--fids-divider', '--fids-row-odd']
-      .forEach(function (k) { try { document.body.style.removeProperty(k); } catch (e) {} });
-    if (!_noPersist) {
-      try { if (typeof window._fidsPersistTheme === 'function') window._fidsPersistTheme(name); } catch (e) {}
-    }
-    try { if (typeof render === 'function') setTimeout(function () { try { render(); } catch (e) {} }, 60); } catch (e) {}
-    return;
-  }
-  // A pinned URL theme (kiosk/stream, e.g. ?theme=mist) is authoritative and is
-  // driven by the CSS theme rules. Never let a saved custom/legacy preset
-  // re-inject a #dynamicTheme block (body{background:…!important}) that shadows
-  // it — that leak forced the BAGGAGE screen dark (#544f4f) on ?theme=mist even
-  // though the board resolved to mist. Enforce the pin and bail.
-  // v23182 — the leak this guards against is the LEGACY #dynamicTheme block, so
-  // that one still goes unconditionally. What must not go with it is a resolved
-  // custom palette: applyAirportConfigToBoard has already stamped
-  // body.dataset.fidsTheme, so when it reads 'custom' the airport's own colours
-  // won the resolution above and this pin is only a boot default. Stripping
-  // #_fidsCustomThemeRules and the eight --fids-* variables here is what wiped
-  // YQM's saved palette ~0.3s after every load on the ?theme=mist stream URLs.
-  try {
-    var _pin = (new URLSearchParams(window.location.search).get('theme') || '').trim().toLowerCase();
-    if (/^(mist|tus-teal|tus-teal-deep)$/.test(_pin)) {
-      var _dt = document.getElementById('dynamicTheme'); if (_dt) _dt.remove();
-      if ((document.body.dataset.fidsTheme || '') === 'custom') return;
-      currentTheme = _pin;
-      var _cr = document.getElementById('_fidsCustomThemeRules'); if (_cr) _cr.remove();
-      document.body.dataset.fidsTheme = _pin;
-      ['--fids-banner-bg','--fids-banner-text','--fids-banner-accent',
-       '--fids-bg','--fids-text','--fids-stripe','--fids-divider','--fids-row-odd']
-        .forEach(function (k) { document.body.style.removeProperty(k); });
-      return;
-    }
-  } catch (e) {}
-  currentTheme = name;
-  const t = THEMES[name] || THEMES.gold;
-  THEME_LIST.forEach(n => {
-    const btn = document.getElementById('t_' + n);
-    if (btn) btn.classList.toggle('active', n === name);
-  });
-  // Airline logo in header
-  const logoEl = document.getElementById('hdrAirlineLogo');
-  if (logoEl) {
-    const logoUrl = THEME_LOGOS[name];
-    if (logoUrl) {
-      logoEl.src = logoUrl;
-      logoEl.style.display = 'block';
-    } else {
-      logoEl.style.display = 'none';
-      logoEl.src = '';
-    }
-  }
-  const old = document.getElementById('dynamicTheme');
-  if (old) old.remove();
-  const s = document.createElement('style');
-  s.id = 'dynamicTheme';
-  s.textContent = `
-    body { background: ${t.bg} !important; }
-    .hdr { background: ${t.hdr} !important; border-bottom-color: ${t.accent} !important; }
-    .hdr-board, .hdr-clock { color: ${t.accent} !important; }
-    .hdr-apname { color: ${t.hdrText} !important; }
-    .hdr-date, .hdr-fc-day .fc-label { color: ${t.hdrMuted} !important; }
-    .hdr-fc-now, .hdr-fc-day .fc-temp { color: ${t.hdrText} !important; }
-    .hdr-temp svg { stroke: ${t.hdrMuted} !important; }
-    .subbar { background: ${t.hdr} !important; }
-    .subbar-other { color: ${t.hdrMuted} !important; }
-    .view-tab { color: ${t.hdrMuted} !important; }
-    .view-tab.active { color: ${t.accent} !important; border-bottom-color: ${t.accent} !important; }
-    thead tr { background: ${t.lightRows ? t.rowEven : t.hdr} !important; }
-    thead th { color: ${t.lightRows ? '#52525b' : t.hdrMuted} !important; }
-    tbody tr:nth-child(odd) { background: ${t.rowOdd} !important; }
-    tbody tr:nth-child(even) { background: ${t.rowEven} !important; }
-    .td-date, .td-time, .td-dest, .td-flight { color: ${t.rowText} !important; }
-    /* v2 cells — airline name, gate, weather temp all use rowText
-       so dark themes get light text and light themes get dark text. */
-    .td-airline, .fids-airline-name, .td-gate,
-    .td-wx .fids-cell-weather span:not(.fids-wx-cell) {
-      color: ${t.rowText} !important;
-    }
-    /* Statuses: base = plain row ink; EARLY ALONE gets the rich green so
- it stands out (twice revised: Scheduled and On time both read
-       neutral — On Time was still green). */
-    .td-status { color: ${t.rowText} !important; }
-    .td-status.fids-status-early { color: ${t.lightRows ? '#15803D' : '#2FD467'} !important; }
-    /* Faded statuses (Arrived/Departed/Gate closed) — slightly muted vs
-       the active rows but still readable on whichever theme is picked. */
-    .td-status.fids-status-departed,
-    .td-status.fids-status-arrived,
-    .td-status.fids-status-gate-closed,
-    tbody tr.faded td {
-      color: ${t.rowMuted} !important;
-    }
-    /* Delayed/now/final status — amber on every theme for visibility. */
-    .td-status.fids-status-now,
-    .td-status.fids-status-delayed,
-    .td-status.fids-status-final {
-      color: ${t.lightRows ? '#b45309' : '#fbbf24'} !important;
-    }
-    .logo-fallback { color: ${t.rowText} !important; }
-    .wx-temp { color: ${t.rowMuted} !important; }
-    tbody td { border-bottom-color: ${t.lightRows ? '#e4e4e7' : t.border} !important; }
-    ${!t.lightRows ? `
-      /* Logos on dark FIDS rows: transparent by default.
-         v23986 — the [data-needs-invert="1"] whitening is gone from here: a
-         .full-logo lockup carries its emblem, and an emblem is never
-         whitened (and no board renders .td-logo or .bag-logo-cell today). */
-      .td-logo .full-logo { background: transparent !important; padding: 0 !important; border-radius: 0 !important; }
-    ` : ''}
-    .ticker { background: ${t.hdr} !important; border-top-color: ${t.accent} !important; }
-    .ticker span { color: ${t.hdrMuted} !important; }
-    .ctrl { background: ${t.hdr} !important; }
-    .ctrl label, .ctrl-info { color: ${t.hdrMuted} !important; }
-    .dot.on { background: ${t.accent} !important; }
-    .gate-redline-top, .gate-redline-bottom, .gate-separator { background: ${t.accent} !important; }
-    .gate-footer, .gate-footer-next { background: ${t.hdr} !important; }
-    .gate-footer-left span, .gate-footer-right { color: ${t.hdrMuted} !important; }
-    .gate-footer-next-val { color: ${t.accent} !important; }
-    .ac-hdr { background: ${t.hdr} !important; border-bottom-color: ${t.accent} !important; }
-    .ac-hdr span { color: ${t.hdrText} !important; }
-    .ac-bag-list { background: ${t.bg} !important; }
-    .ac-bag-hdr { background: ${t.lightRows ? '#f1f5f9' : t.hdr} !important; color: ${t.lightRows ? '#52525b' : t.hdrMuted} !important; border-bottom-color: ${t.border} !important; }
-    .ac-bag-row { color: ${t.rowText} !important; border-bottom-color: ${t.border} !important; }
-    .ac-bag-row:nth-child(odd)  { background: ${t.rowOdd} !important; }
-
-    /* ── v2 banner: drive CSS variables so the legacy theme picker
-       still controls the new banner's color. The v2 banner uses
-       --fids-banner-bg / --fids-banner-accent / --fids-banner-text;
-       map them to the picked theme's hdr color (background) and
-       accent color (chevrons + plane icon background tint). */
-    body {
-      /* Only set --fids-* variables when the theme exists in the JS THEMES
-         palette. For CSS-only themes (tus-teal, etc.), let CSS theme rules
-         define them — otherwise the JS fallback overrides correct values. */
-      ${THEMES[name] ? `
-      --fids-banner-bg: ${t.hdr} !important;
-      --fids-banner-accent: ${t.accent} !important;
-      --fids-banner-text: ${t.hdrText} !important;
-      --fids-bg: ${t.bg} !important;
-      ` : ''}
-      --fids-text: ${t.lightRows ? t.rowText : '#ffffff'} !important;
-      --fids-stripe: ${t.lightRows ? t.rowEven : 'rgba(255,255,255,0.025)'} !important;
-    }
-    /* The board label and time/date inherit --fids-banner-text but
-       force it again here at higher specificity in case any other
-       rule overrides it. */
-    .fids-board-label, .fids-banner-time, .fids-banner-date,
-    .fids-airport-iata { color: ${t.hdrText} !important; }
-    .fids-airport-name { color: rgba(0,0,0,0.6) !important; }
-    /* Pill stays white card on every theme */
-    .fids-airport-pill, .fids-board-icon { background: #ffffff !important; }
-    .fids-airport-iata { color: ${t.hdr} !important; }
-    .fids-board-icon svg { fill: ${t.hdr} !important; }
-    .ac-bag-row:nth-child(even) { background: ${t.rowEven} !important; }
-    .bag-flight-num { color: ${t.rowText} !important; }
-    .bag-time { color: ${t.accent} !important; }
-    .bag-status-arrived { color: ${t.lightRows ? '#16a34a' : '#4ade80'} !important; }
-    .bag-status-other   { color: ${t.lightRows ? '#52525b' : '#94a3b8'} !important; }
-    .bag-logo-cell .logo-fallback { color: ${t.rowText} !important; }
-    .bag-logo-cell .full-logo { background: none !important; padding: 0 !important; margin: 0 !important; mix-blend-mode: ${t.lightRows ? 'multiply' : 'normal'} !important; }
-    .status-msg { color: ${t.rowMuted} !important; }
-    .flight-card { background: ${t.rowOdd} !important; }
-    .card-time, .card-city { color: ${t.rowText} !important; }
-    .card-flight { color: ${t.rowMuted} !important; }
-    .mobile-cards-scroll { background: ${t.bg} !important; }
-  `;
-  document.head.appendChild(s);
-
-  // Theme change requires re-rendering the table because wordmark <img>
-  // src URLs are baked into the row HTML at render time. wordmarkSrc()
-  // returns -dark.svg for light themes and -light.svg for dark themes;
-  // when the theme changes those URLs need to be regenerated. Reset the
-  // diff cache so the render isn't skipped as a no-op.
-  try {
-    _lastTbodyHtml = '';
-    if (typeof render === 'function') render();
   } catch (e) {}
 }
 
@@ -49256,10 +48650,6 @@ var _fleetFetching = {};
 // ── AIRCRAFT IMAGE CACHE ──────────────────────────────────────────────────────
 var _aircraftImageCache = {};
 
-// ── LIVE FLIGHT TRACKING ─────────────────────────────────────────────────────
-
-var _regCache = {};
-var _regFetching = {}; // Guard against duplicate concurrent requests
 // ── ADB REQUEST REGULATOR ───────────────────────────────────────────────
 // The MEGA plan has plenty of MONTHLY units (441k/600k left) but a
 // PER-SECOND cap. The boards fire bursts (every gate asks for flight, reg,
@@ -49307,265 +48697,6 @@ function adbPacedFetch(url, opts) {
     _adbQ.push({ url: url, opts: opts, resolve: resolve, reject: reject });
     _adbPump();
   });
-}
-
-var _regNegTs = {}; // flight → when a "no reg" answer was cached
-async function fetchFlightReg(flightNumber) {
-  if (!flightNumber) return null;
-  // A negative answer expires after 10 min — regs get assigned hours before
-  // departure, so "none yet" must never mean "none for the whole session".
-  if (_regCache[flightNumber] === null
-      && Date.now() - (_regNegTs[flightNumber] || 0) > 600000) {
-    delete _regCache[flightNumber];
-  }
-  if (_regCache[flightNumber] !== undefined) return _regCache[flightNumber];
-  if (_regFetching[flightNumber]) return null; // Already fetching
-  _regFetching[flightNumber] = true;
-  try {
-    var _regTz = ((typeof AP !== 'undefined' && AP[window._gateIata || '']) ? AP[window._gateIata || ''].tz : '') || 'UTC';
-    var dateStr = fidsLocalDateKey(Date.now(), _regTz);
-    var path = '/flights/number/' + encodeURIComponent(flightNumber) + '/' + dateStr;
-    var url = ADB_BASE + path;
-    console.log('[FIDS] Fetching flight reg for:', flightNumber);
-    var r = await adbPacedFetch(url.replace(ADB_BASE, 'https://fids-proxy.n-leblanc1984.workers.dev'));
-    // NOTE: the early return must release the in-flight guard, or one bad
-    // response poisons this flight number for the whole session ("Already
-    // fetching" forever). Same for the catch below — both go through it.
-    if (!r.ok) {
-      console.warn('[FIDS] Flight reg fetch failed:', r.status);
-      delete _regFetching[flightNumber];
-      return null;
-    }
-    var data = await r.json();
-    if (Array.isArray(data)) {
-      for (var i = 0; i < data.length; i++) {
-        var leg = data[i];
-        if (leg.aircraft) {
-          var reg = leg.aircraft.reg || leg.aircraft.registration || '';
-          var model = leg.aircraft.model || leg.aircraft.typeName || '';
-          var iata = leg.aircraft.iataCode || leg.aircraft.iata || '';
-          console.log('[FIDS] Flight', flightNumber, 'aircraft:', JSON.stringify(leg.aircraft));
-          if (reg || model) {
-            var result = { reg: reg, model: model, iata: iata };
-            // Extract callsign and operating carrier from this leg
-            result.callSign = (leg.callSign || '').trim().toUpperCase();
-            // Check if departure/arrival airline differs (operating carrier)
-            var depAl = leg.departure && leg.departure.airline ? leg.departure.airline : null;
-            var mktAl = leg.airline ? leg.airline.iata : '';
-            if (depAl && depAl.iata && depAl.iata.toUpperCase() !== mktAl.toUpperCase()) {
-              result.opCode = depAl.iata.toUpperCase();
-              result.opName = (depAl.name || '').trim();
-            }
-            _regCache[flightNumber] = result;
-            delete _regFetching[flightNumber];
-            console.log('[FIDS] ✓ Got reg for', flightNumber, ':', reg, model, result.callSign ? 'cs:'+result.callSign : '', result.opCode ? 'op:'+result.opCode : '');
-            return result;
-          }
-        }
-      }
-    }
-    console.log('[FIDS] ✗ No reg found for', flightNumber);
-    _regCache[flightNumber] = null;
-    _regNegTs[flightNumber] = Date.now();
-    delete _regFetching[flightNumber];
-    return null;
-  } catch(e) {
-    console.warn('[FIDS] Flight reg error:', e.message);
-    delete _regFetching[flightNumber];
-    return null;
-  }
-}
-
-// ── INBOUND BY REGISTRATION ─────────────────────────────────────────────────
-// Given an aircraft reg (e.g. C-GWSX) and the current airport IATA,
-// find the most recent flight that arrived at this airport on that aircraft.
-// This is the REAL inbound — no gate matching, no guessing.
-var _inboundByRegCache = {};
-async function fetchInboundByReg(reg, airportIata) {
-  if (!reg || !airportIata) return null;
-  var cacheKey = reg + '_' + airportIata;
-  if (_inboundByRegCache[cacheKey] !== undefined) return _inboundByRegCache[cacheKey];
-  try {
-    var cleanReg = reg.replace(/[-\s]/g,'');
-    var _inbRegTz = ((typeof AP !== 'undefined' && AP[airportIata]) ? AP[airportIata].tz : '') || 'UTC';
-    var dateStr = fidsLocalDateKey(Date.now(), _inbRegTz);
-    // The API specification defaults withLocation to false. This helper reads
-    // location below, so request it explicitly instead of waiting for a field
-    // the endpoint will otherwise omit.
-    var path = '/flights/reg/' + encodeURIComponent(cleanReg) + '/' + dateStr + '?withLocation=true';
-    var proxyUrl = 'https://fids-proxy.n-leblanc1984.workers.dev' + path;
-    console.log('[FIDS] Looking up inbound by reg:', cleanReg, 'at', airportIata);
-    var r = await adbPacedFetch(proxyUrl);
-    if (!r.ok) {
-      var _rbSnip = ''; try { _rbSnip = (await r.text()).slice(0, 200); } catch (e2) {}
-      window._adbHealth = { failStatus: r.status, failPath: path, failBody: _rbSnip, failTs: Date.now() };
-      console.warn('[ADB-HEALTH] reg lookup FAILED', r.status, cleanReg, _rbSnip || '(no body)');
-      _inboundByRegCache[cacheKey] = null; return null;
-    }
-    var flights = await r.json();
-    if (!Array.isArray(flights) || !flights.length) { _inboundByRegCache[cacheKey] = null; return null; }
-    
-    // Find flights that arrived at our airport
-    var now = Date.now();
-    var inboundCandidates = flights.filter(function(f) {
-      var arrIata = (f.arrival && f.arrival.airport) ? (f.arrival.airport.iata || '') : '';
-      return arrIata.toUpperCase() === airportIata.toUpperCase();
-    });
-    
-    if (!inboundCandidates.length) { 
-      console.log('[FIDS] No inbound found for', cleanReg, 'at', airportIata);
-      _inboundByRegCache[cacheKey] = null; 
-      return null; 
-    }
-    
-    // Pick the most recent arrival (closest to now, but in the past or near-future)
-    var best = null;
-    var bestTs = 0;
-    for (var i = 0; i < inboundCandidates.length; i++) {
-      var c = inboundCandidates[i];
-      var arrTime = (c.arrival.revisedTime || c.arrival.scheduledTime || {});
-      var arrTs = new Date(arrTime.utc || arrTime.local || '').getTime();
-      if (arrTs && arrTs <= now + 3600000 && arrTs > bestTs) { // arrived or arriving within 1h
-        best = c;
-        bestTs = arrTs;
-      }
-    }
-    
-    if (!best) { _inboundByRegCache[cacheKey] = null; return null; }
-    
-    // Build inbound data object
-    var depAp = (best.departure && best.departure.airport) || {};
-    var arrAp = (best.arrival && best.arrival.airport) || {};
-    var depSchedTime = (best.departure.scheduledTime || {});
-    var depRevTime = (best.departure.revisedTime || {});
-    var arrSchedTime = (best.arrival.scheduledTime || {});
-    var arrRevTime = (best.arrival.revisedTime || {});
-    var st = fidsAdbStatusKey(best.status);
-    
-    // Calculate timestamps
-    var arrSchedTs = new Date(arrSchedTime.utc || arrSchedTime.local || '').getTime() || 0;
-    var arrRevTs = arrRevTime.utc ? new Date(arrRevTime.utc || arrRevTime.local || '').getTime() : null;
-    var depSchedTs = new Date(depSchedTime.utc || depSchedTime.local || '').getTime() || 0;
-    var depRevTs = depRevTime.utc ? new Date(depRevTime.utc || depRevTime.local || '').getTime() : null;
-    
-    // Format times for display (HH:MM)
-    function fmtHM(isoStr) { if (!isoStr) return ''; var m = isoStr.match(/(\d{2}):(\d{2})/); return m ? m[1]+':'+m[2] : ''; }
-    
-    var result = {
-      flight: best.number || '',
-      airline: (best.number || '').replace(/[0-9].*/,'').trim(),
-      origin: depAp.name || depAp.municipalityName || '',
-      // (v24195: four letters are an ICAO code, never cut: _feedIata)
-      _locIata: _feedIata(depAp.iata),
-      _fromCity: depAp.municipalityName || depAp.name || '',
-      status: st,
-      time: fmtHM(arrSchedTime.local || arrSchedTime.utc),
-      upd: arrRevTime.local ? fmtHM(arrRevTime.local || arrRevTime.utc) : null,
-      _sortTs: arrSchedTs,
-      _revTs: arrRevTs || null,
-      _depSchedLocal: depSchedTime.local || '',
-      _depRevLocal: depRevTime.local || '',
-      _arrSchedLocal: arrSchedTime.local || '',
-      _arrRevLocal: arrRevTime.local || '',
-      _reg: reg,
-      _aircraft: best.aircraft ? formatAircraft(best.aircraft.model || best.aircraft.typeName || '') : '',
-      _aircraftCode: best.aircraft ? (best.aircraft.iataCodeShort || '') : '',
-      _liveLat: _adbLat(best.location),
-      _liveLng: _adbLng(best.location),
-      _liveAlt: _adbAltFt(best.location),
-      _liveSpd: _adbSpdKt(best.location),
-      _liveOnGround: _adbOnGround(best.location),
-      // departure.runwayTime = actual/estimated WHEELS-UP (the spec's
-      // definitive take-off signal) — feeds fidsInboundAirborne.
-      _actualDepTime: (best.departure && best.departure.runwayTime
-        && (best.departure.runwayTime.local || best.departure.runwayTime.utc)) || null,
-      _inboundSource: 'reg-lookup' // flag for debugging
-    };
-    
-    console.log('[FIDS] ✓ Inbound found for', cleanReg, ':', result.flight, 'from', result._locIata, 'status:', result.status);
-    _inboundByRegCache[cacheKey] = result;
-    return result;
-  } catch(e) {
-    console.warn('[FIDS] Inbound by reg error:', e.message);
-    _inboundByRegCache[cacheKey] = null;
-    return null;
-  }
-}
-
-var _trackCache = {};
-var _trackFetching = {}; // Guard against duplicate concurrent requests
-async function fetchFlightPosition(flightNumber, dateStr) {
-  if (!flightNumber) return null;
-  var cacheKey = flightNumber + '_' + dateStr;
-  // Cache for 5 minutes (was 2 — reduced API spam)
-  if (_trackCache[cacheKey] && (Date.now() - _trackCache[cacheKey]._ts < 300000)) {
-    return _trackCache[cacheKey];
-  }
-  if (_trackFetching[cacheKey]) return _trackCache[cacheKey] || null;
-  _trackFetching[cacheKey] = true;
-  try {
-    // ADB endpoint: GET /flights/number/{flightNumber}/{dateLocal}
-    var path = '/flights/number/' + encodeURIComponent(flightNumber) + '/' + dateStr + '?withLocation=true';
-    var url = ADB_BASE + path;
-    console.log('[FIDS] Fetching flight position:', url);
-    var r = await adbPacedFetch(url.replace(ADB_BASE, 'https://fids-proxy.n-leblanc1984.workers.dev'));
-    if (!r.ok) { console.warn('[FIDS] Flight track fetch failed:', r.status); return null; }
-    var data = await r.json();
-    console.log('[FIDS] Flight track response:', JSON.stringify(data).substring(0, 500));
-    // Response is an array of FlightContract objects
-    if (Array.isArray(data)) {
-      for (var i = 0; i < data.length; i++) {
-        var leg = data[i];
-        // Extract aircraft registration and type if available
-        if (leg.aircraft) {
-          var acReg = leg.aircraft.reg || leg.aircraft.registration || '';
-          var acModel = leg.aircraft.model || leg.aircraft.typeName || '';
-          if (acReg) {
-            window._gateFlightReg = acReg;
-            console.log('[FIDS] ✓ Flight aircraft reg:', acReg, acModel);
-          }
-          if (acModel) {
-            window._gateFlightAircraftModel = acModel;
-          }
-        }
-        var pos = null;
-        // FlightLocationContract: check multiple possible field paths
-        if (leg.location) {
-          var loc = leg.location;
-          pos = {
-            lat: _adbLat(loc),
-            lng: _adbLng(loc)
-          };
-        }
-        // Also check top-level lat/lon fields
-        if (!pos || !pos.lat) {
-          if (leg.lat && (leg.lon || leg.lng)) {
-            pos = { lat: leg.lat, lng: leg.lon || leg.lng };
-          }
-        }
-        // Check live position nested structure  
-        if (!pos || !pos.lat) {
-          if (leg.live) {
-            pos = { lat: leg.live.lat || leg.live.latitude, lng: leg.live.lon || leg.live.lng || leg.live.longitude };
-          }
-        }
-        if (pos && pos.lat && pos.lng) {
-          pos._ts = Date.now();
-          _trackCache[cacheKey] = pos;
-          delete _trackFetching[cacheKey];
-          console.log('[FIDS] ✓ Live position for', flightNumber, ':', pos.lat.toFixed(4), pos.lng.toFixed(4));
-          return pos;
-        }
-      }
-    }
-    console.log('[FIDS] ✗ No live position in response for', flightNumber);
-    delete _trackFetching[cacheKey];
-    return null;
-  } catch(e) {
-    console.warn('[FIDS] Flight track error:', e.message);
-    delete _trackFetching[cacheKey];
-    return null;
-  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -49896,19 +49027,6 @@ function _gateTrackPush(key, lat, lng) {
   }
   pts.push({ lat: lat, lng: lng });
   if (pts.length > 80) pts.shift();
-}
-// Perpendicular (cross-track) distance in km from point P to the segment A→B,
-// using a local planar approximation (fine for regional distances).
-function _crossTrackKm(plat, plng, alat, alng, blat, blng) {
-  var latRef = ((alat + blat) / 2) * Math.PI / 180;
-  var kx = 111 * Math.cos(latRef), ky = 111;
-  var ax = alng * kx, ay = alat * ky, bx = blng * kx, by = blat * ky, px = plng * kx, py = plat * ky;
-  var dx = bx - ax, dy = by - ay;
-  var seg2 = dx * dx + dy * dy;
-  var t = seg2 ? (((px - ax) * dx + (py - ay) * dy) / seg2) : 0;
-  t = Math.max(0, Math.min(1, t));
-  var ex = px - (ax + t * dx), ey = py - (ay + t * dy);
-  return Math.sqrt(ex * ex + ey * ey);
 }
 // ── v22887 — ADS-B LIVE TELEMETRY (airplanes.live) ──────────────────────
 // Restores the secondary position source that the note below says was
@@ -52743,14 +51861,6 @@ function applyAirportConfigToBoard(iata) {
   // CSS rules use [data-fids-theme="navy"] etc. selectors.
   if (_theme === 'custom') {
     var _cc = _adminCfg && _adminCfg.customColors;
-    // v23214 — a CLOUD-sourced palette must not sit under a stale legacy
-    // #dynamicTheme block (injected by an old grid activation on this
-    // device): its !important body rules out-cascade every later cloud
-    // change, so the screen sticks on the old colours however many times
-    // the airport theme is saved. The vars + _fidsCustomThemeRules own the paint.
-    if (_cc) {
-      try { var _dtStale = document.getElementById('dynamicTheme'); if (_dtStale) _dtStale.remove(); } catch (e) {}
-    }
     if (_cc) {
       var st = document.body.style;
       if (_cc.hdr)     st.setProperty('--fids-banner-bg',     _cc.hdr,     'important');
@@ -52871,11 +51981,6 @@ function applyAirportConfigToBoard(iata) {
         _CA + '#fidsTable tbody tr' + _nsF + ':nth-child(even) .td-status.fids-status-early { color:' + _okEven + ' !important; }' +
         _CA + '#fidsTable tbody tr' + _nsF + ' :is(.td-status.fids-status-departed,.td-status.fids-status-arrived,.td-status.fids-status-gate-closed) { color:' + _inkOdd + ' !important; opacity:.7 !important; }' +
         _CA + '#fidsTable tbody tr' + _nsF + ':nth-child(even) :is(.td-status.fids-status-departed,.td-status.fids-status-arrived,.td-status.fids-status-gate-closed) { color:' + _inkEven + ' !important; opacity:.7 !important; }';
-      // The built-in theme's #dynamicTheme block stays behind when a custom
-      // palette takes over, and its direct span rules (.wx-temp, .td-status
-      // colours from mist/gold) beat the custom td ink by targeting the span
-      // itself. A custom board owns every ink above — the leftover goes.
-      try { var _dtStale = document.getElementById('dynamicTheme'); if (_dtStale) _dtStale.remove(); } catch (e) {}
       document.head.appendChild(_styleEl);
       // --fids-text feeds rules outside this block (ticker, footer, chips), so
       // it takes the floored ink too — otherwise the raw pick leaks back in.
@@ -52906,15 +52011,6 @@ function applyAirportConfigToBoard(iata) {
     // Also remove the dynamic style block if it exists
     var _existing2 = document.getElementById('_fidsCustomThemeRules');
     if (_existing2) _existing2.remove();
-    // v218.35 FIX: also remove #dynamicTheme. This block is injected by
-    // setTheme() (and, before v24260, by the old theme grid) and writes
-    // a high-specificity `body { --fids-banner-bg: ... !important }` rule.
-    // If the user ever activated a builtin preset (e.g. Midnight, Light),
-    // the block stays in <head> for the rest of the session and shadows the
-    // correct CSS-only theme variables (like tus-teal's #0e6cb5). Strip it
-    // here so airport theme changes get a clean slate.
-    var _existing3 = document.getElementById('dynamicTheme');
-    if (_existing3) _existing3.remove();
   }
 
   var _hideWx = _pref('hideWeather');
@@ -53451,7 +52547,6 @@ function _boardFilterChipHtml() {
 //   Time In <City> | Heure à <City>
 //   6:26PM | 18 h 26
 //   Thursday, July 23rd | Jeudi, le 23 juillet
-function _ocOrdinal(n) { var s = ['th', 'st', 'nd', 'rd'], v = n % 100; return s[(v - 20) % 10] || s[v] || s[0]; }
 // Single 12h time '10:29PM' — for the FIDS/BIDS
 // banner clocks. (_ocClockTime stays DUAL for the rail shelf clocks.)
 // v24042 — every clock helper reads BoardStrings.clockNow: 10:10 on a demo
@@ -65739,23 +64834,6 @@ function buildGateAdHtml(ad) {
   if (!ad) return '';
   // v23994 — the Welcome card: phrase / emblem + airline / phrase.
   if (ad && ad.adLayout === 'welcome-card') return _welcomeCardHtml(ad);
-  // ── HELPER: render a logo using the per-brand treatment map ────────────
-  // When `compact` is true, skip the white card wrapper. Used by layouts
-  // that already provide their own backdrop (e.g. Accor hotel cards with
-  // a full-bleed photo) where the card becomes a redundant "square box".
-  function _renderAdLogo(logoPath, widthPx, compact) {
-    if (!logoPath) return '';
-    var resolved = resolveLogo(logoPath);
-    // UNIFORM ad logo sizing: every ad uses the SAME logo box size regardless
-    // of which airline/brand the logo belongs to. Width is what the caller
-    // asked for (or 220 default). Height is capped so tall/square logos don't
-    // tower over wide ones. object-fit:contain preserves aspect ratio inside
-    // that fixed box. Result: every ad's logo takes the same visual footprint.
-    var w = widthPx || 220;
-    var h = compact ? 70 : 90;
-    var uniformStyle = 'max-width:' + w + 'px;width:auto;max-height:' + h + 'px;height:auto;object-fit:contain;display:block;filter:drop-shadow(0 2px 6px rgba(0,0,0,0.55));';
-    return '<img src="' + resolved + '" style="' + uniformStyle + '" onerror="this.style.display=\'none\';">';
-  }
 
   // ── FULL CREATIVE (image-only) ────────────────────────────────────────
   // The background image is a FINISHED ad — branding/copy is baked into the
@@ -68795,256 +67873,6 @@ function renderGateAd(index) {
 // into an ad-like object so it can ride the regular hotel rendering path
 // (logo on the left, photo in the middle). Returns null if we can't
 // resolve a usable logo file for the brand.
-// v23970 — HOTEL BRAND NORMALISATION, ONE COPY. A hotel feed's brand field
-// often names the parent group (Hilton, Marriott, IHG, Accor, Ennismore) or a
-// long form; the property's own name says which brand it is. Each rule is
-// [brand as sent, test on the property's name (null: always), brand to use],
-// applied in order, each to the result of the one before. These are brand
-// names — data, the same in every language, in one copy.
-var HOTEL_BRAND_RULES = [
-  ['Holiday Inn', /express/i, 'Holiday Inn Express'],
-  ['Hilton', /garden/i, 'Hilton Garden Inn'],
-  ['Hilton', /doubletree/i, 'DoubleTree'],
-  ['Hilton', /hampton/i, 'Hampton'],
-  ['Hilton', /embassy/i, 'Embassy Suites'],
-  ['Hilton', /homewood/i, 'Homewood Suites'],
-  ['Marriott', /courtyard/i, 'Courtyard'],
-  ['Marriott', /fairfield/i, 'Fairfield Inn'],
-  ['Marriott', /residence inn/i, 'Residence Inn'],
-  ['Marriott', /springhill/i, 'SpringHill Suites'],
-  ['Marriott', /westin/i, 'Westin'],
-  ['Marriott', /sheraton/i, 'Sheraton'],
-  ['Marriott', /ritz/i, 'Ritz-Carlton'],
-  ['IHG', /holiday inn express/i, 'Holiday Inn Express'],
-  ['IHG', /holiday inn/i, 'Holiday Inn'],
-  ['IHG', /crowne/i, 'Crowne Plaza'],
-  ['IHG', /intercontinental/i, 'InterContinental'],
-  ['Marriott', /delta hotels?/i, 'Delta Hotels'],
-  ['Delta', null, 'Delta Hotels'],
-  ['Delta Hotels and Resorts', null, 'Delta Hotels'],
-  ['Accor', /orient express/i, 'Orient Express'],
-  ['Accor', /faena/i, 'Faena'],
-  ['Accor', /raffles/i, 'Raffles'],
-  ['Accor', /sofitel/i, 'Sofitel'],
-  ['Accor', /fairmont/i, 'Fairmont'],
-  ['Accor', /pullman/i, 'Pullman'],
-  ['Accor', /swiss(o|ô)tel/i, 'Swissotel'],
-  ['Accor', /ibis budget/i, 'ibis budget'],
-  ['Accor', /ibis styles/i, 'ibis Styles'],
-  ['Accor', /\bibis\b/i, 'ibis'],
-  ['Accor', /novotel/i, 'Novotel'],
-  ['Accor', /mercure/i, 'Mercure'],
-  ['Accor', /m(ö|o)venpick/i, 'Movenpick'],
-  ['Ennismore', /mondrian/i, 'Mondrian'],
-  ['Ennismore', /hyde/i, 'Hyde'],
-  ['Ennismore', /sls/i, 'SLS'],
-  ['Ennismore', /delano/i, 'Delano'],
-  ['Ennismore', /the hoxton/i, 'The Hoxton'],
-  ['Ennismore', /mama shelter/i, 'Mama Shelter'],
-  ['Ennismore', /25hours/i, '25hours'],
-  ['Ennismore', /rixos/i, 'Rixos'],
-  ['Ennismore', /morgans/i, 'Morgans Originals'],
-  ['Ennismore', /21c/i, '21c Museum Hotel'],
-  ['Mövenpick', null, 'Movenpick'],
-  ['Swissôtel', null, 'Swissotel'],
-  ['SO/', null, 'so'],
-  ['SO', null, 'so'],
-  ['21c Museum Hotels', null, '21c Museum Hotel'],
-  ['Emblems', null, 'Emblems Collection'],
-  ['Emblems Collection by Accor', null, 'Emblems Collection'],
-  ['Hoxton', null, 'The Hoxton']
-];
-function _normHotelBrand(brand, name) {
-  var b = String(brand || '').trim(), n = String(name || '').toLowerCase();
-  for (var i = 0; i < HOTEL_BRAND_RULES.length; i++) {
-    var r = HOTEL_BRAND_RULES[i];
-    if (b === r[0] && (!r[1] || r[1].test(n))) b = r[2];
-  }
-  // Hard Rock — a partner brand Accor distributes in some markets: every
-  // variant ("Hard Rock Hotel", "Seminole Hard Rock" …) is the one slug.
-  if (/^hard.rock\b/i.test(b) || /^seminole hard rock/i.test(b)) b = 'Hard Rock'; // i18n-ok: data
-  return b;
-}
-
-// of whatever ad is in the middle. For hotels, also shows the property
-// name underneath the logo. Sized to dominate the 280px panel.
-function buildAdLogoPanelHtml(ad) {
-  if (typeof resolveAccorPropertySpecificAd_v21861 === 'function') ad = resolveAccorPropertySpecificAd_v21861(ad, (window.CURRENT_AIRPORT || window.AP_CODE || ''), document && document.body ? document.body.textContent : '');
-
-  if (!ad) return '';
-
-  // ── CUSTOM VIDEO LOGO MODE ──
-  // When the ad supplies _customLogoVideo, render an inline muted-autoplay-loop
-  // <video> element in the logo panel instead of an <img>. Used for the AC
-  // Wi-Fi pulse animation which lives in this slot while the ad's text copy
-  // sits in the middle panel. Panel background is overridden to match the
-  // ad's bgColor so the left and middle look like one continuous surface.
-  if (ad._customLogoVideo) {
-    var _bgMatch = ad.bgColor || '#000000';
-    return '<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;padding:8px;box-sizing:border-box;background:' + _bgMatch + ';">'
-      + '<video src="' + ad._customLogoVideo + '" autoplay muted loop playsinline '
-      +   'style="width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;background:transparent;display:block;"></video>'
-      + '</div>';
-  }
-
-  // ── PROPERTY LOCKUP MODE (Fairmont per-property full lockups, etc.) ──
-  // When the ad carries a _propertyLockup path, the SVG already contains the
-  // full brand-team lockup (script wordmark + property name + underline rule).
-  // Render the lockup big, no separate name text, just the rating subtitle.
-  if (ad._propertyLockup) {
-    // Sofitel / Fairmont: render the lockup INLINE (not <img>) so the property
-    // name paints in the real property-name font (Rebelton Extended / The
-    // Seasons) — a font embedded in an <img>-rendered SVG never loads. Already
-    // white-filled, so no invert filter.
-    var _inlineLockup = ad._sofitelInlineSvg || ad._fairmontInlineSvg;
-    // Fairmont: logo pinned LEFT; Sofitel stays centered.
-    var _lkAlign = ad._fairmontInlineSvg ? 'flex-start' : 'center';
-    if (_inlineLockup) {
-      return '<div style="width:100%;height:100%;display:flex;flex-direction:column;align-items:' + _lkAlign + ';justify-content:center;padding:14px 16px;box-sizing:border-box;gap:12px;">'
-        + '<div style="width:90%;height:64%;display:flex;align-items:center;justify-content:' + _lkAlign + ';">' + _inlineLockup + '</div>'
-        + (ad.sub
-            ? '<div style="font-size:12px;font-weight:500;color:rgba(255,255,255,0.7);letter-spacing:0.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;text-align:center;">' + ad.sub + '</div>'
-            : '')
-        + '</div>';
-    }
-    // Some brand-team lockups are already designed for dark backgrounds
-    // (white fill) — applying the brightness(0) invert(1) filter would turn
-    // them BLACK and invisible. Detect "white" property lockups and skip
-    // the filter for those. Also: data-URI generated lockups (fairmont/emblems)
-    // are black-fill and DO need the filter to render white.
-    var _isAlreadyWhite = /[-_]white\.svg(?:\?|$)/i.test(ad._propertyLockup)
-                       || /\/outlined_svg_white\//i.test(ad._propertyLockup)  // Fairmont brand-team white pack
-                       || /rimrock-banff\.svg/i.test(ad._propertyLockup);
-    var _lockupFilter = _isAlreadyWhite ? '' : 'filter:brightness(0) invert(1);';
-    // Fairmont lockups pinned LEFT; other brands stay centered.
-    var _imgAlign = (String(ad.brand || '').toUpperCase() === 'FAI') ? 'flex-start' : 'center';
-    return '<div style="width:100%;height:100%;display:flex;flex-direction:column;align-items:' + _imgAlign + ';justify-content:center;padding:14px 16px;box-sizing:border-box;gap:12px;">'
-      + '<img src="' + ad._propertyLockup + '" alt="' + (ad.headline || '') + '" '
-      +   'style="width:88%;max-width:88%;height:auto;max-height:70%;object-fit:contain;' + _lockupFilter + '">'
-      + (ad.sub
-          ? '<div style="font-size:12px;font-weight:500;color:rgba(255,255,255,0.7);letter-spacing:0.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;text-align:center;">' + ad.sub + '</div>'
-          : '')
-      + '</div>';
-  }
-
-  var logoPath = null;
-  if (ad._customLogo) {
-    logoPath = ad._customLogo;
-  } else if (ad.isAccorHotel && ad.brand && ACCOR_BRAND_LOGOS[ad.brand]) {
-    logoPath = ACCOR_BRAND_LOGOS[ad.brand];
-  } else if (ad.logo) {
-    logoPath = ad.logo;
-  }
-  if (!logoPath) return '';
-
-  // For hotels: bigger logo + property name in serif. Logo gets the white
-  // filter so any-color brand mark renders crisp on the dark panel.
-  if (ad.isAccorHotel || ad._customLogo) {
-    // Luxury serif brands — Fairmont, Four Seasons, Ritz-Carlton, etc.
-    // A roman serif for property names.
-    var serifBrands = {
-      'FAI': true,            // Fairmont (Accor brand code)
-      'four-seasons': true,   // Four Seasons (slug)
-      'ritz-carlton': true,   // Ritz-Carlton (slug)
-      'st-regis': true,       // St. Regis (slug)
-      'park-hyatt': true      // Park Hyatt (slug)
-    };
-    // Detect by Accor brand code OR by logo path slug
-    var _slug = '';
-    if (ad._customLogo) {
-      var m = ad._customLogo.match(/\/logos\/([^.\/]+)\./);
-      _slug = m ? m[1] : '';
-    }
-    var isSerifBrand = !!(serifBrands[ad.brand] || serifBrands[_slug]);
-
-    // Color-card brands (Emblems Collection, Holiday Inn, ibis, Marriott,
-    // Hampton, etc.) ship with their own brand colors baked in — applying
-    // the white-invert filter destroys them. The LOGO_TREATMENT table is
-    // the canonical source of truth for which logos need which filtering;
-    // consult it first, then fall back to the existing heuristics.
-    var _logoTreatment = (typeof getLogoTreatment === 'function')
-      ? getLogoTreatment(logoPath) : 'invert';
-    var _hotelIsColorCard = (_logoTreatment === 'color_card')
-                          || (_logoTreatment === 'no_filter')
-                          || (_logoTreatment === 'white_card')
-                          || !!(ad.brand && ad.brand === 'EMB')
-                          || /emblems/i.test(_slug);
-    // Same blend-mode handling as the non-hotel branch — white_bg_invert
-    // logos (dark ink on white BG) need mix-blend-mode:screen so the
-    // white background is erased and only the inverted ink shows.
-    var _hotelFilter;
-    if (_hotelIsColorCard) {
-      _hotelFilter = '';
-    } else if (_logoTreatment === 'white_bg_invert') {
-      _hotelFilter = 'filter:brightness(0) invert(1);mix-blend-mode:screen;';
-    } else {
-      _hotelFilter = 'filter:brightness(0) invert(1);';
-    }
-
-    // Logo sizing: now that SVGs are properly cropped (no internal whitespace),
-    // we can use straightforward width-based sizing. The natural aspect ratio
-    // of the cropped SVG drives the height. Serif brands (Fairmont) tend to
-    // have wider wordmarks; horizontal Accor wordmarks (Novotel, Sofitel) sit
-    // naturally at the same width constraint.
-    var _logoSizing = (typeof getHotelLogoSizing === 'function')
-      ? getHotelLogoSizing(logoPath, ad)
-      : 'width:74%;max-width:74%;height:auto;max-height:38%;';
-
-    // Property name: serif brands get a roman serif; others get Helvetica. Slightly
-    // lighter weight + reduced opacity so it reads as subordinate to the logo.
-    var nameStyle = isSerifBrand
-      ? "font-family:Georgia,'Times New Roman',serif;font-size:clamp(12px,1.1vw,15px);font-weight:500;letter-spacing:0.18em;"
-      : "font-family:'Helvetica Neue','Arial',sans-serif;font-size:clamp(12px,1.1vw,15px);font-weight:400;letter-spacing:0.14em;";
-    return '<div style="width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px 18px;box-sizing:border-box;gap:10px;">'
-      + '<img src="' + logoPath + '" alt="" '
-      +   'style="' + _logoSizing + 'object-fit:contain;' + _hotelFilter + '">'
-      + '<div style="display:flex;flex-direction:column;align-items:center;gap:4px;max-width:100%;">'
-      +   '<div style="' + nameStyle + 'line-height:1.15;color:rgba(255,255,255,0.92);text-transform: none;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'
-      +     (ad.headline || '')
-      +   '</div>'
-      +   (ad.sub
-            ? '<div style="font-size:10px;font-weight:500;color:rgba(255,255,255,0.55);letter-spacing:0.4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">' + ad.sub + '</div>'
-            : '')
-      + '</div>'
-      + '</div>';
-  }
-
-  // For non-hotel ads (Aeroplan, etc.): big centered logo. Apply the white
-  // filter UNLESS the file is already a "-white" pre-rendered version
-  // (which has its own brand colors baked in like the Aeroplan logo with
-  // red maple leaf and silver Star Alliance), OR the LOGO_TREATMENT table
-  // marks it as no_filter / color_card.
-  var _isPreWhite = /-white\./i.test(logoPath);
-  var _nhTreatment = (typeof getLogoTreatment === 'function')
-    ? getLogoTreatment(logoPath) : 'invert';
-  var _skipFilter = _isPreWhite
-                 || _nhTreatment === 'no_filter'
-                 || _nhTreatment === 'color_card'
-                 || _nhTreatment === 'white_card';
-  // For 'white_bg_invert' (e.g. Starlink: dark line-art on white BG) the
-  // plain brightness(0)+invert(1) filter turns the whole image into a
-  // solid white blob because the white background also becomes white
-  // after invert. mix-blend-mode:screen on the IMG against the dark
-  // panel parent erases the white BG so only the inverted line-art
-  // shows. Note: the parent container must NOT have its own filter,
-  // transform, or opacity — those create a new stacking context that
-  // breaks blend modes.
-  var _filter;
-  if (_skipFilter) {
-    _filter = '';
-  } else if (_nhTreatment === 'white_bg_invert') {
-    _filter = 'filter:brightness(0) invert(1);mix-blend-mode:screen;';
-  } else {
-    _filter = 'filter:brightness(0) invert(1);';
-  }
-  // isolation:isolate on the wrapper would CREATE a new stacking context
-  // and break mix-blend-mode. Don't add it here.
-  return '<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;padding:14px 22px;box-sizing:border-box;">'
-    + '<img src="' + logoPath + '" alt="" '
-    +   'style="max-width:92%;max-height:88%;object-fit:contain;' + _filter + '">'
-    + '</div>';
-}
-
 // Restart the rotation interval (split out for potential future reuse).
 // Per-slide dwell time based on the content density of the slide.
 // Hotel ads (with photo + brand + property name) need more time to read
@@ -71113,131 +69941,6 @@ function stopGateAds() {
     try { clearTimeout(_gateAdFadeTimer); } catch(e) {}
     _gateAdFadeTimer = null;
   }
-}
-
-// ── DESTINATION INFO SLIDE: draws an info object of the old AI route. Since v24170
-// the gate no longer asks that route (fetchDestInfo and loadDestInfoForGate are gone),
-// and nothing calls this renderer.
-function buildDestInfoSlide(info, type, cityName) {
-  if (!info) return '';
-  // Single flowing card — the intro label ("Did You Know?", "Travel Tip",
-  // "Local Info", "Airport Info") is rendered in the LEFT logo panel by
-  // renderGateAd, NOT here. The middle slide just shows the content text
-  // centered and full-width, like the High Park attraction pattern.
-  var _wrap = 'display:flex;align-items:center;justify-content:center;height:100%;'
-            + 'padding:18px 32px;box-sizing:border-box;overflow:hidden;';
-  var _text = 'font-size:clamp(18px,2vw,24px);font-weight:600;color:#fff;line-height:1.35;'
-            + 'overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;'
-            + 'text-align:center;max-width:100%;';
-  var html = '';
-  if (type === 'funfact') {
-    var facts = info.funFacts || [];
-    var fact = facts[Math.floor(Math.random() * facts.length)] || '';
-    if (!fact) return '';
-    html = '<div style="' + _wrap + '"><div style="' + _text + '">' + fact + '</div></div>';
-  } else if (type === 'quickinfo') {
-    var q = info.quickInfo || {};
-    var _qiLabelStyle = 'font-size:11px;color:rgba(255,255,255,0.55);font-weight:700;letter-spacing:0.4px;text-transform: none;';
-    var _qiValueStyle = 'font-size:20px;color:#fff;font-weight:700;line-height:1.2;';
-    var _qiCellStyle  = 'text-align:center;flex:0 1 auto;padding:0 4px;';
-    html = '<div style="display:flex;align-items:center;justify-content:space-around;gap:18px;padding:18px 24px;height:100%;box-sizing:border-box;flex-wrap:wrap;overflow:hidden;">'
-      + (cityName ? '<div style="' + _qiCellStyle + '"><div style="' + _qiLabelStyle + '">' + cityName + '</div></div>' : '')
-      + (q.currency ? '<div style="' + _qiCellStyle + '"><div style="' + _qiLabelStyle + '">' + adTL('Currency') + '</div><div style="' + _qiValueStyle + '">' + q.currency + '</div></div>' : '')
-      + (q.language ? '<div style="' + _qiCellStyle + '"><div style="' + _qiLabelStyle + '">' + adTL('Language') + '</div><div style="' + _qiValueStyle + '">' + q.language + '</div></div>' : '')
-      + (q.timezone ? '<div style="' + _qiCellStyle + '"><div style="' + _qiLabelStyle + '">' + adTL('Time Zone') + '</div><div style="' + _qiValueStyle + '">' + q.timezone + '</div></div>' : '')
-      + (q.avgTemp ? '<div style="' + _qiCellStyle + '"><div style="' + _qiLabelStyle + '">' + adTL('Typical Temp') + '</div><div style="' + _qiValueStyle + '">' + q.avgTemp + '</div></div>' : '')
-      + '</div>';
-  } else if (type === 'traveltip') {
-    var tips = info.travelTips || [];
-    var tip = tips[Math.floor(Math.random() * tips.length)] || '';
-    if (!tip) return '';
-    html = '<div style="' + _wrap + '"><div style="' + _text + '">' + tip + '</div></div>';
-  } else if (type === 'airporttip') {
-    var atip = info.airportTip || '';
-    if (!atip) return '';
-    html = '<div style="' + _wrap + '"><div style="' + _text + '">' + atip + '</div></div>';
-  } else if (type === 'hotel') {
-    var hotels = (info.hotels || []).filter(function(hh) {
-      // Filter out hotels more than 50km from airport
-      var distStr = (hh.distance || '').toLowerCase();
-      var distMatch = distStr.match(/(\d+)/);
-      if (distMatch && parseInt(distMatch[1]) > 50) return false;
-      return true;
-    });
-    if (!hotels.length) return '';
-    window._destHotelIdx = ((window._destHotelIdx || 0) + 1) % hotels.length;
-    var h = hotels[window._destHotelIdx];
-    if (!h) return '';
-    var starStr = '';
-    for (var si = 0; si < (h.stars || 0); si++) starStr += '\u2605';
-    // Brand normalization: _normHotelBrand
-    var brandKey = _normHotelBrand(h.brand, h.name);
-    // Hotel logo — local file in /logos/ folder, slug from brand name
-    var logoSlug = brandKey.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    // Try PNG first (transparent bg works with filter), then SVG, then webp
-    var logoPng = logoSlug ? logoPath(logoSlug + '.png') : '';
-    var logoSvg = logoSlug ? logoPath(logoSlug + '.svg') : '';
-    var logoWebp = logoSlug ? logoPath(logoSlug + '.webp') : '';
-    var logoHtml = logoPng
-      ? '<img src="' + logoPng + '" style="height:72px;max-width:200px;object-fit:contain;" onerror="if(this.src.endsWith(\'.png\')){this.onerror=function(){if(this.src.endsWith(\'.svg\')){this.src=\'' + logoWebp + '\';}else{this.style.display=\'none\';}};this.src=\'' + logoSvg + '\';}else{this.style.display=\'none\';}">'
-      : '';
-    // NEW hotel ad layout — logo on top (big, white, centered), property name below.
-    // Brand name is stripped from property name when we have a logo to avoid duplication.
-    // Works for any hotel chain worldwide, not just Accor.
-    var _hasLogoFile = !!logoSlug; // we'll confirm at img.onload but use this for name-stripping decision
-    var _displayName = h.name || '';
-    if (_hasLogoFile && brandKey) {
-      // Strip brand name from the start of the property name if it's there
-      // e.g. "Westin Ottawa" + Westin logo → display as "Ottawa"
-      //      "The Westin Ottawa" + Westin logo → display as "The ... Ottawa" → clean up → "Ottawa"
-      //      "Fairmont Chateau Laurier" + Fairmont logo → "Chateau Laurier"
-      // Only strip the START of the name so we don't clobber unrelated occurrences.
-      var _brandRegex = new RegExp('^(The\\s+)?' + brandKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+', 'i');
-      var _stripped = _displayName.replace(_brandRegex, '').trim();
-      // Only use stripped version if something remained
-      if (_stripped && _stripped.length >= 3) _displayName = _stripped;
-    }
-    // Hotel ad — centered stack: brand logo on top (per-treatment), property name, city/distance/stars subtitle.
-    // Uses getLogoStyles() so each hotel brand renders correctly on the dark ad bg.
-    var logoHtmlBig = '';
-    if (logoPng && logoSlug && LOGO_TREATMENT[logoSlug]) {
-      // Only render logo if we actually have a treatment mapping for this brand
-      var _hStyle = getLogoStyles(logoSlug, 260);
-      var _hImg = '<img src="' + logoPng + '" style="' + _hStyle.imgStyle + '" onerror="if(this.src.endsWith(\'.png\')){this.onerror=function(){if(this.src.endsWith(\'.svg\')){this.src=\'' + logoWebp + '\';}else{this.style.display=\'none\';}};this.src=\'' + logoSvg + '\';}else{this.style.display=\'none\';}">';
-      logoHtmlBig = _hStyle.needsCard
-        ? '<div style="' + _hStyle.wrapStyle + '">' + _hImg + '</div>'
-        : _hImg;
-    }
-    html = '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;width:100%;padding:12px 24px;gap:6px;overflow:hidden;background:linear-gradient(135deg,rgba(30,40,70,0.92),rgba(20,30,55,0.96));box-sizing:border-box;">'
-      + (logoHtmlBig ? '<div style="flex-shrink:0;display:flex;align-items:center;justify-content:center;">' + logoHtmlBig + '</div>' : '')
-      + '<div style="flex-shrink:0;text-align:center;max-width:100%;">'
-      + '<div style="font-size:clamp(20px,2.4vw,30px);font-weight:700;color:#fff;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">' + _displayName + '</div>'
-      + '<div style="font-size:clamp(11px,1.2vw,14px);font-weight:500;color:rgba(255,255,255,0.7);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:0.3px;">'
-      + (cityName ? cityName : '')
-      + ((h.distance) ? (cityName ? '  \u00b7  ' : '') + h.distance : '')
-      + (starStr ? '  \u00b7  ' + starStr : '')
-      + '</div></div></div>';
-  } else if (type === 'attraction') {
-    var attractions = info.attractions || [];
-    if (!attractions.length) return '';
-    window._destAttrIdx = ((window._destAttrIdx || 0) + 1) % attractions.length;
-    var a = attractions[window._destAttrIdx];
-    if (!a) return '';
-    var catIcons = {'\uD83C\uDFDB':'landmark','\uD83C\uDFDE':'nature','\uD83C\uDF74':'food','\uD83D\uDED2':'shopping','\uD83C\uDFA8':'culture','\uD83C\uDFD6':'beach'};
-    var icon = a.icon || '\uD83D\uDCCD';
-    // Note: the "Explore {city}" header used to live here in the middle.
-    // It was moved to the LEFT logo panel by renderGateAd to avoid the
-    // double-label problem. The middle now shows only the icon, the
-    // attraction name, and the meta line.
-    html = '<div style="display:flex;align-items:center;height:100%;padding:0 32px;gap:20px;overflow:hidden;background:linear-gradient(135deg,rgba(25,50,45,0.9),rgba(15,35,30,0.95));">'
-      + '<div style="flex-shrink:0;width:48px;height:48px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.1);border-radius:10px;font-size:28px;">' + icon + '</div>'
-      + '<div style="flex:1;min-width:0;overflow:hidden;">'
-      + '<div style="font-size:clamp(24px,3vw,36px);font-weight:900;color:#fff;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + a.name + '</div>'
-      + '<div style="font-size:clamp(14px,1.5vw,18px);font-weight:500;color:rgba(255,255,255,0.65);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'
-      + (a.distance || '') + (a.category ? ' \u00b7 ' + a.category : '') + (a.description ? ' \u00b7 ' + a.description : '')
-      + '</div></div></div>';
-  }
-  return html;
 }
 
 

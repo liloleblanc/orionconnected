@@ -248,17 +248,6 @@
     return hour * 60 + Number(match[2]);
   }
 
-  function sortRowsByTime(rows) {
-    return rows.map(function (row, index) { return { row: row, index: index, minutes: timeToMinutes(row[3]) }; })
-      .sort(function (a, b) {
-        if (a.minutes == null && b.minutes == null) return a.index - b.index;
-        if (a.minutes == null) return 1;
-        if (b.minutes == null) return -1;
-        return a.minutes - b.minutes || a.index - b.index;
-      })
-      .map(function (entry) { return entry.row; });
-  }
-
   function rowSceneClass(context, status) {
     if (context.scene === 'delay' && (status === 'Delayed' || status === 'Cancelled')) return ' row-alert';
     if (context.scene === 'highlight' && status === 'Boarding') return ' row-focus';

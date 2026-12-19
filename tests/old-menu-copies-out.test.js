@@ -265,7 +265,7 @@ test('the airline logo overrides stay in the Airport tab, labelled gate screens 
   assert.match(gate, /var r1LogoSrc = _bannerOverrideFile \|\| carrierLogoUrl\(_bannerBrandCode \|\| airlineCode\);/);
   assert.match(tab, /onclick="acPickAirlineOverrideFromLibrary\(\)"/);
   assert.match(tab, /id="acOverrideList"/);
-  for (const fn of ['acLoadOverrideList', 'acPickAirlineOverrideFromLibrary', 'acHandleAirlineLogoFile', 'acDeleteAirlineOverride']) {
+  for (const fn of ['acLoadOverrideList', 'acPickAirlineOverrideFromLibrary', 'acDeleteAirlineOverride']) {
     assert.ok(MENU.includes('function ' + fn + '('), fn + ' stays');
   }
   // the rows never read an override: only carrierLogoUrl does, for the gate
