@@ -85,7 +85,7 @@ test('the three Display Options tick boxes are gone from Customize, and the sect
     assert.doesNotMatch(noComments(MENU), new RegExp(id), id + ' is not read or painted');
   }
   assert.doesNotMatch(html, /Hide airline code in flight #|Hide weather column|Airline column: emblem only/);
-  // v24255 — the two lists beside them (Weather icons, Bottom of the board)
+  // v24260 — the two lists beside them (Weather icons, Bottom of the board)
   // went to the settings page too: tests/old-customize-look-moves.test.js
   const at = html.indexOf('data-sec="display-opts">Display Options</div>');
   assert.ok(at > 0, 'the Display Options section stays');
@@ -94,7 +94,7 @@ test('the three Display Options tick boxes are gone from Customize, and the sect
 });
 
 test('Customize sends none of the three, nor a display mode, and a copy one browser kept of them shows nowhere', () => {
-  // v24255 — what the old menu sends to the airport record: the logo position,
+  // v24260 — what the old menu sends to the airport record: the logo position,
   // and a colour set of this browser when its button is pressed
   const bodies = [...noComments(MENU).matchAll(/body: JSON\.stringify\((\{[^}]*\})\)/g)].map((m) => m[1].replace(/\s+/g, ' '));
   assert.ok(bodies.includes('{ logoPosition: held.pos }') && bodies.includes('{ presets: list.concat(set) }'), bodies.join(' | '));
@@ -228,7 +228,7 @@ test('Logo Position: Center is gone; an airport that saved it is shown Left, as 
 test('the Accent swatch is gone; a palette keeps its accent when the other colours are saved on the settings page', () => {
   assert.doesNotMatch(noComments(MENU_HTML), /id="cuColAccent"|id="cuColAccentHex"|<label>Accent<\/label>/);
   assert.doesNotMatch(noComments(MENU), /cuColAccent/);
-  // v24255 — the colours are edited on the settings page only (the old editor
+  // v24260 — the colours are edited on the settings page only (the old editor
   // is gone): five are offered, and every stored one goes back with them
   assert.match(PAGE, /var COLOUR_KEYS = \['accent', 'hdr', 'hdrText', 'bg', 'rowOdd', 'rowEven', 'text'\];/);
   assert.match(PAGE, /COLOUR_KEYS\.forEach\(function \(k\) \{ next\[k\] = k === part\.key \? v : colours\[k\]; \}\);/, 'the accent and the header colour ride along unchanged');

@@ -174,7 +174,7 @@ test('the cloud stamp moves past any copy a screen saved, even a stamp from the 
   assert.equal(again.json.results[0].from, 'cabinet');
   assert.ok(w.cfg('ABC').updatedAt > t);
   // The board side of that rule: what a screen keeps of its own gives way to a
-  // newer stamp. A font is no such thing any more (v24255): the font of the
+  // newer stamp. A font is no such thing any more (v24260): the font of the
   // airport is the only one a board reads.
   assert.match(CORE, /\(\+_userCfg\.savedAt \|\| 0\) < \+_adminCfg\.updatedAt\)/);
   assert.match(CORE, /var _own = \['logoPosition', 'logoSize'\]/);
@@ -203,7 +203,7 @@ test('bad input refuses the whole change before anything is written', async () =
 
 test('every font the per-airport picker offers is accepted, and only those families', async () => {
   const { _bulkFontKeys } = await import(workerPath);
-  // v24255 — the picker is the one of the settings page (Look, Font)
+  // v24260 — the picker is the one of the settings page (Look, Font)
   const at = SETTINGS.indexOf('  var FONTS = [');
   const offered = [...SETTINGS.slice(at, SETTINGS.indexOf('\n  ];', at)).matchAll(/\{ value: '([^']+)'/g)].map((m) => m[1]);
   assert.ok(offered.length > 20, 'the picker list was read');
@@ -350,7 +350,7 @@ test('a board showing an airport font drops it when the font is cleared, with no
     const calls = [];
     return { doc, ls, ovr, style, calls, restore: () => calls.push('restore') };
   }
-  // v24255 — whatever one browser kept before, the board default is drawn over
+  // v24260 — whatever one browser kept before, the board default is drawn over
   // the cleared font (restoreFontChoice), on every screen
   const b1 = board('Possibility');
   run(null, { font: '' }, { search: '' }, b1.doc, b1.ls, b1.restore, {}, {});

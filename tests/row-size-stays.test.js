@@ -12,7 +12,7 @@
 //     board on Small when it had none;
 //   - opening Customize saved the whole look of the device again, so a browser that
 //     had not caught up pushed its older size back over the airport.
-// Since then the size of the departures and arrivals is the airport's. v24255: it
+// Since then the size of the departures and arrivals is the airport's. v24260: it
 // is set on the settings page alone (Look, Row size), for every screen of the
 // airport, and no copy one browser kept has a say, signed in or not. The old menu
 // keeps the size of a baggage screen only (its belt rows are 68, 98 and 132 px, a

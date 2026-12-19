@@ -1,6 +1,6 @@
 'use strict';
 // ═══════════════════════════════════════════════════════════════════════════
-// v24255 — THE LOOK LEAVES THE OLD CUSTOMIZE PANEL.
+// v24260 — THE LOOK LEAVES THE OLD CUSTOMIZE PANEL.
 //
 // Customize (menu.html, menu.js) held copies of the Look of the settings page:
 // Theme, the Custom Colors editor with its sets, Font, Publish this look, the

@@ -31,7 +31,7 @@ const MENU_HTML = rd('fids-current/menu.html');
 const FONT_CSS = rd('fids-current/css/font.css');
 const WORKER = rd('workers/fids-proxy.js');
 
-// v24255 — the picker is the one of the settings page (Look, Font); the old
+// v24260 — the picker is the one of the settings page (Look, Font); the old
 // menu has none any more
 const PAGE = rd('settings-site/public/settings.js');
 const picker = () => {

@@ -61,7 +61,7 @@ test('the old backdrop is the airport choice only: classic in the cloud config, 
 });
 
 test('a device copy of the floor is read by nothing, and Customize has no floor control: the settings page does', () => {
-  // v24255 — the copy of one browser (fidsDeviceLook) hands over no floor any
+  // v24260 — the copy of one browser (fidsDeviceLook) hands over no floor any
   // more, signed in or not, so nothing has to take it out of the store
   const box = {
     document: { body: { dataset: { page: '' } } }, JSON,

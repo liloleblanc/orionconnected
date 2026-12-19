@@ -145,7 +145,7 @@ test('the stylesheet: behind the switch, Orlando and the belts untouched, still,
 });
 
 test('the choice travels: the settings page, the airport record, and the board', () => {
-  // v24255 — chosen on the settings page (Look, Bottom of the board); the old
+  // v24260 — chosen on the settings page (Look, Bottom of the board); the old
   // menu had the same choice, which is gone
   const page = rd('settings-site/public/settings.js'), proxy = rd('workers/fids-proxy.js');
   assert.match(page, /var FLOORS = \[\s*\{ value: '', label: 'Earth, now', same: \['earth'\] \},\s*\{ value: 'classic', label: 'Classic' \}\s*\];/);

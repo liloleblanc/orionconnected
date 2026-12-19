@@ -8,7 +8,7 @@
 // browser in Customize) and copies of controls the board already has (the
 // display-type pills and the second gate list of Board, Font and the
 // Background squares of Display, Quick theme and Custom colours of Options).
-// The look of Customize itself moved in v24255:
+// The look of Customize itself moved in v24260:
 // tests/old-customize-look-moves.test.js.
 // A copy is taken out only where the same job is done today, for the same
 // people, on the settings page that is live or elsewhere on the board.
@@ -185,7 +185,7 @@ for (const [name, src] of [['this tree', SETTINGS_HERE], ['the live copy (' + LI
 
 test('the old menu gave those copies to Admins only, from the token', () => {
   const sync = lift(MENU, '_menuSyncAdminTabs');
-  assert.match(sync, /\['smTabAirport', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'\]/);
+  assert.match(sync, /\['smTabAirport', 'smMediaMoved', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'\]/);
   assert.match(lift(MENU, '_menuIsAdmin'), /fidsSignedInRole\(\) === 'admin'/);
   // the airport logo of one browser sat under Logos, a look-adv part of Customize
   assert.match(ROLES, /'look-adv':\s+RANK\.operator/);
@@ -218,7 +218,7 @@ test('Board: the display-type pills and the second gate list are gone; Display i
 
 test('Display: Font and the Background squares are gone; Customize has the second for Managers and Admins, the settings page the first', () => {
   assert.doesNotMatch(BAR_CODE, /move\('ctrlBgGroup'|'Font'|cuFontSelect/);
-  // v24255 — the font left Customize too (tests/old-customize-look-moves.test.js)
+  // v24260 — the font left Customize too (tests/old-customize-look-moves.test.js)
   assert.match(BAR, /note\(gDisplay\.panel, 'Font: the ', ' \(Look\)\. Background: Customize \(Managers and Admins\)\.'\);/);
   for (const f of ['fids.html', 'gids.html', 'bids.html', 'traffic.html']) assert.doesNotMatch(read('fids-current', f), /id="ctrlBgGroup"/, f);
   assert.doesNotMatch(noComments(CORE), /ctrlBgGroup|ctrl-bg-btn/);

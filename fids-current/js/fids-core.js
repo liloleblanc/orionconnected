@@ -446,8 +446,8 @@ window.FIDS_AIRPORT = {
 // v23751 — AND ONLY AN ACTUALLY-DEAD TOKEN MAY END THE SESSION.
 //
 // Reported: uploading works, then assigning that media to an airline throws
-// the operator out. saveMediaAssignments already called this rescue, and this
-// rescue ended the session on ANY 401 — so a 401 raised for reasons that have
+// the operator out. The save of the airline lists already called this rescue,
+// and it ended the session on ANY 401 — so a 401 raised for reasons that have
 // nothing to do with the token logs you out mid-edit and loses the assignment.
 //
 // _acFetch (menu.js:1207) learned this in v23170 and decides it from the token
@@ -515,7 +515,7 @@ function _fidsTokenExpired(tok) {
 // and sessionStorage is per-TAB. Open the board in a second tab and the console
 // says you are signed in, Customize still syncs to the cloud (it goes through
 // _acGetToken), and every upload throws 'Not authenticated' — while _isAdmin,
-// reading the same per-tab key, can hide the Media tab outright.
+// reading the same per-tab key, can hide Stock pictures outright.
 //
 // Durable first, per-tab mirror second, same order as _acGetToken.
 function _fidsAuthToken() {
@@ -828,7 +828,7 @@ function fidsDeviceValue(key) {
 // The Customize copy of this browser (fids_customize_IATA) layers over the
 // airport config only while someone is signed in. On a signed-out screen the
 // airport look, the cloud copy, is the look.
-// v24255 — AND ONLY FOR WHAT THE MENU CAN STILL SET ON ONE SCREEN: the logo
+// v24260 — AND ONLY FOR WHAT THE MENU CAN STILL SET ON ONE SCREEN: the logo
 // position and, on a baggage screen, its row size. The theme, the colours,
 // the font, the weather icons, the bottom of the board, the row size of the
 // departures and arrivals, the flight numbers and the airline and weather
@@ -933,13 +933,10 @@ window.FIDS_MEDIA = {
   getLibrary: getMediaLibrary,
   loadAssignments: loadMediaAssignments,
   getAssignments: getMediaAssignments,
-  addYouTube: addYouTubeLibraryItem,
   uploadFile: uploadLibraryFile,
   vecteezySearch: vecteezySearchStock,
   vecteezyImport: vecteezyImportLibraryItem,
   updateItem: updateLibraryItem,
-  deleteItem: deleteLibraryItem,
-  saveAssignments: saveMediaAssignments,
   // Resolved view: returns library items currently assigned to an airline
   getAssignedVideosForAirline: getAssignedVideosForAirline,
   getAssignedImagesForAirline: getAssignedImagesForAirline,
@@ -1344,28 +1341,6 @@ try {
   }
 } catch (e) {}
 
-// Admin: add a YouTube ref to the library. Returns the new item.
-async function addYouTubeLibraryItem(ytType, ytId, label) {
-  var token = _fidsAuthToken();
-  if (!token) throw new Error('Not authenticated');
-  var res = await fetch(FIDS_API_BASE + '/api/media-library/youtube', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-    body: JSON.stringify({ ytType: ytType, ytId: ytId, label: label || '' })
-  });
-  if (!res.ok) {
-    // v23751 — an expired token is much the commonest cause of a 401 here,
-    // and a bare HTTP 401 leaves no way back. Prompt for a sign-in instead.
-    if (_fidsSaveAuthRescue(res)) throw new Error('Your login expired — sign in, then try again');
-    var err = ''; try { err = (await res.json()).error || ''; } catch (e) {}
-    throw new Error('Add failed: HTTP ' + res.status + (err ? ' — ' + err : ''));
-  }
-  var json = await res.json();
-  _mediaLibCache = json.library;
-  _mediaPending = null;
-  return json.item;
-}
-
 // Admin: upload a binary file (video/image). file is a File or Blob.
 async function uploadLibraryFile(file, label, category) {
   var token = _fidsAuthToken();
@@ -1453,8 +1428,9 @@ async function vecteezyImportLibraryItem(resourceId, label, category, contentTyp
   return json.item;
 }
 
-// Admin: update a library item's playback settings (loop, duration) or label.
-// patch body: { label?, playback?: { loop, duration } }
+// Admin: change a library item. The old menu sends a new kind (Stock pictures,
+// Sort the library): patch body { category }. Its name, its time on screen and
+// its loop are changed on the settings page.
 async function updateLibraryItem(itemId, patch) {
   var token = _fidsAuthToken();
   if (!token) throw new Error('Not authenticated');
@@ -1474,47 +1450,6 @@ async function updateLibraryItem(itemId, patch) {
   _mediaLibCache = json.library;
   _mediaPending = null;
   return json.item;
-}
-
-// Admin: delete a library item by id.
-async function deleteLibraryItem(itemId) {
-  var token = _fidsAuthToken();
-  if (!token) throw new Error('Not authenticated');
-  var res = await fetch(FIDS_API_BASE + '/api/media-library/' + encodeURIComponent(itemId), {
-    method: 'DELETE',
-    headers: { 'Authorization': 'Bearer ' + token }
-  });
-  if (!res.ok) {
-    // v23751 — an expired token is much the commonest cause of a 401 here,
-    // and a bare HTTP 401 leaves no way back. Prompt for a sign-in instead.
-    if (_fidsSaveAuthRescue(res)) throw new Error('Your login expired — sign in, then try again');
-    var err = ''; try { err = (await res.json()).error || ''; } catch (e) {}
-    throw new Error('Delete failed: HTTP ' + res.status + (err ? ' — ' + err : ''));
-  }
-  var json = await res.json();
-  _mediaLibCache = json.library;
-  _mediaPending = null;
-  return json;
-}
-
-// Admin: save the airline → item id assignments map.
-async function saveMediaAssignments(cfg) {
-  var token = _fidsAuthToken();
-  if (!token) throw new Error('Not authenticated');
-  var res = await fetch(FIDS_API_BASE + '/api/media-assignments', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-    body: JSON.stringify(cfg)
-  });
-  if (!res.ok) {
-    if (_fidsSaveAuthRescue(res)) throw new Error('Your login expired — sign in, then save again');
-    var err = ''; try { err = (await res.json()).error || ''; } catch (e) {}
-    throw new Error('Save failed: HTTP ' + res.status + (err ? ' — ' + err : ''));
-  }
-  var json = await res.json();
-  _mediaAssignCache = json.config;
-  _mediaPending = null;
-  return json;
 }
 
 // ── Resolved-view helpers ──
@@ -2381,8 +2316,8 @@ function returnToLobby() {
 // press after load did nothing.
 // v24232 — ESC CLOSES WHAT IS OPEN AND NEVER TAKES STAFF OFF THE BOARD.
 // Esc knew only the menus of the bar, so staff pressing it in the sign-in
-// box, the library picker, the media pick or edit window, the framing window
-// or the background addresses window were sent to the picker, mid-edit. One
+// box, the library picker, the framing window or the background addresses
+// window were sent to the picker, mid-edit. One
 // press now closes the topmost thing open, and only that: the windows first,
 // top first (the list below), then the menus of the bar, which stay
 // one layer closed together as v24200 made them. Only with nothing open at
@@ -2435,14 +2370,6 @@ function _fidsEscape(e) {
       if (!w.length) return false;
       try { if (typeof closeCustomBgManager === 'function') closeCustomBgManager(); } catch (x) {}
       w.forEach(drop);
-      return true;
-    },
-    // the media pick or edit window (menu.js): as Cancel, which puts back Add Selected
-    function () {
-      const m = byId('mlPickerModal');
-      if (!shown(m)) return false;
-      try { if (typeof mediaPickerClose === 'function') mediaPickerClose(); } catch (x) {}
-      m.style.display = 'none';
       return true;
     },
     // the sign-in box, also when it came up because a sign-in ran out
@@ -2738,7 +2665,7 @@ var FIDS_APPROVED_FONT_STACKS = {
 // The font at page load, before the airport record is read: a ?font= preview,
 // else the default of the page, else Bricolage Grotesque. The font of the
 // airport lands with its record (applyAirportConfigToBoard).
-// v24255 — no font of one browser. A pick of Customize (fids_customize_IATA)
+// v24260 — no font of one browser. A pick of Customize (fids_customize_IATA)
 // and one of the old font list (fids_font_choice, which changeFont also wrote
 // for the default itself) outranked the default on that screen for good, and
 // nothing is left in the menu to change them back. Both stay stored, unread.
@@ -6246,7 +6173,7 @@ try {
 } catch (e) {}
 
 // v24199 — THE ROW SIZE A BOARD OF THIS AIRPORT SHOWS: the size of the airport
-// (logoSize, settings page, Look, Row size), else the start size above. v24255 —
+// (logoSize, settings page, Look, Row size), else the start size above. v24260 —
 // the size one device picked comes first on a baggage screen only: the old menu
 // sets no other any more, and fidsDeviceLook hands over no other. The menu
 // lights its buttons from the same function.
@@ -43138,7 +43065,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24259';
+var FIDS_BUILD_TAG = 'v24260';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -52275,7 +52202,7 @@ function _apHeaderNameSet(el, iata, adminCfg) {
 // Layering:
 //   1. Built-in V2_AIRPORT_THEME (factory defaults)
 //   2. Admin KV config (airport-wide, overrides #1)         — loaded by Phase 2 resolver
-//   3. What this screen has of its own while someone is signed in (v24255: the
+//   3. What this screen has of its own while someone is signed in (v24260: the
 //      logo position, and the row size of a baggage screen) — fidsDeviceLook
 function applyAirportConfigToBoard(iata) {
   if (!iata) return;
@@ -52301,7 +52228,7 @@ function applyAirportConfigToBoard(iata) {
   // way: otherwise every device that ever customized kept shadowing the
   // airport-wide choice with its stale local copy forever. It is taken out of
   // the stored copy and the local stamp aligned, so the panel paints what the
-  // screen actually shows. v24255 — the copy has only the logo position and
+  // screen actually shows. v24260 — the copy has only the logo position and
   // the row size of a baggage screen left to give up (fidsDeviceLook); the
   // rest of what it may hold is read by no board and is left where it is.
   // Both are looked up in the stored copy, on every kind of screen: only a
@@ -52325,7 +52252,7 @@ function applyAirportConfigToBoard(iata) {
       }
     }
   } catch (e) {}
-  // A field of the airport record, or undefined. v24255 — the look is the one of
+  // A field of the airport record, or undefined. v24260 — the look is the one of
   // the airport on every screen, signed in or not: no copy of one browser is
   // layered over it here any more (fidsDeviceLook).
   function _pref(field) {
@@ -52442,7 +52369,7 @@ function applyAirportConfigToBoard(iata) {
     if (_urlTheme && _ALLOWED_THEMES[_urlTheme] && !_savedThemeChoice) _theme = _urlTheme;
   } catch (e) {}
   // The logo position: the pick of this screen while someone is signed in, else
-  // the one of the airport, else the older one saved with its logo. v24255 —
+  // the one of the airport, else the older one saved with its logo. v24260 —
   // the band every board wears (silk, display-overrides.css) keeps the logo in
   // its middle, so Left and Right draw the same board today.
   const _layout = (_userCfg && _userCfg.logoPosition)
@@ -52535,7 +52462,7 @@ function applyAirportConfigToBoard(iata) {
     // branch is also where a board lands when its airport's font is cleared (a
     // bulk change to Default) while the board is showing it: the airport key is
     // dropped and the default drawn over it. restoreFontChoice() is idempotent
-    // for a board already on the default. v24255 — it reads no pick of one
+    // for a board already on the default. v24260 — it reads no pick of one
     // browser any more, so this is the default on every screen.
     delete document.body.dataset.fidsFont;
     if (typeof restoreFontChoice === 'function') restoreFontChoice();
@@ -52721,7 +52648,7 @@ function applyAirportConfigToBoard(iata) {
     var _existing2 = document.getElementById('_fidsCustomThemeRules');
     if (_existing2) _existing2.remove();
     // v218.35 FIX: also remove #dynamicTheme. This block is injected by
-    // setTheme() (and, before v24255, by the old theme grid) and writes
+    // setTheme() (and, before v24260, by the old theme grid) and writes
     // a high-specificity `body { --fids-banner-bg: ... !important }` rule.
     // If the user ever activated a builtin preset (e.g. Midnight, Light),
     // the block stays in <head> for the rest of the session and shadows the

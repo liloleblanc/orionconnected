@@ -4,7 +4,7 @@
 // v24035 — THE WEATHER ICONS' LOOK, A CHOICE FOR THE WHOLE AIRPORT.
 //
 // Three Vecteezy packs, combined. Settings page → Look, Weather icons, per
-// airport like the font (in the old Customize menu too until v24255): Day & night (Colour by day, Solid at night, by the board
+// airport like the font (in the old Customize menu too until v24260): Day & night (Colour by day, Solid at night, by the board
 // airport's own sunrise and sunset; the default since v24042), Classic (the
 // original icons, value 'classic'), Colour or Solid. The departures and arrivals rows never take a circle: they show
 // their own two sets, white on a dark row and colour on a light one (v24054; v24086 the flat set in the style of
@@ -85,7 +85,7 @@ test('Classic, chosen, keeps the original icons on the rows, the gate and the ca
 // the resolver in applyAirportConfigToBoard, run as written: what the airport
 // chose (or ?wxicons=) → html[data-fids-wx-icons], read through the function's
 // own _pref. `device`: a copy one browser kept from the old Customize menu
-// (v24255: read by no board).
+// (v24260: read by no board).
 function resolve(saved, query = '', device) {
   const at = CORE.indexOf("    var _wxiUrl = new URLSearchParams(location.search).get('wxicons');");
   const end = CORE.indexOf('} catch (eWxi) {}', at);
@@ -230,7 +230,7 @@ test('the weather card follows the look, and its circles keep their own colours'
 });
 
 test('the choice lives on the settings page, saves per airport like the font, and the board applies it', () => {
-  // v24255 — the old menu had the same list (Customize, Weather icons): gone
+  // v24260 — the old menu had the same list (Customize, Weather icons): gone
   const at = PAGE.indexOf('  var WEATHER_ICONS = [');
   const list = PAGE.slice(at, PAGE.indexOf('\n  ];', at));
   assert.deepEqual([...list.matchAll(/\{ value: '([^']*)', label: '([^']*)'/g)].map((m) => [m[1], m[2]]),

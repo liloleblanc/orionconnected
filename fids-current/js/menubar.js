@@ -116,6 +116,17 @@
       + 'body.fids-light-board .mbar-panel option,'
       + 'body.fids-light-board .mbar-panel input,'
       + 'body.fids-light-board .mbar-panel textarea{color:#16283C !important;background:#ffffff !important;border-color:#C7D2DD !important;}'
+      // v24260 — the boxes of Stock pictures that stay dark on a light board
+      // (the library list, the stock found, the move box, the three filters,
+      // the line after Add) have white ink: the navy above was navy on navy
+      // there, about 1:1. Apply is amber and keeps the navy.
+      + 'body.fids-light-board .mbar-panel #mlLibraryList *,'
+      + 'body.fids-light-board .mbar-panel #mlVzResults *,'
+      + 'body.fids-light-board .mbar-panel #mlLibFlash,'
+      + 'body.fids-light-board .mbar-panel #mlBulkPanel *:not(select):not(option):not(.sm-btn),'
+      + 'body.fids-light-board .mbar-panel #mlFilterAll,'
+      + 'body.fids-light-board .mbar-panel #mlFilterVideo,'
+      + 'body.fids-light-board .mbar-panel #mlFilterImage{color:#ffffff !important;}'
       + 'body.fids-light-board .mbar-panel .sm-sec-title,'
       + 'body.fids-light-board .mbar-panel .mbar-sec{color:#6b7c92 !important;}'
       // v24250 — no .mbar-theme rule: the Quick theme and Font lists it drew are gone
@@ -195,10 +206,25 @@
         if (!was && typeof window._syncMenu === 'function') {
           try { window._syncMenu(); } catch (err) {}
         }
+        if (!was) keepOnScreen(p);
         armHide();
       });
       g.appendChild(b); g.appendChild(p);
       return { root: g, panel: p };
+    }
+    // v24260 — A DROPDOWN STAYS ON THE SCREEN. It opens from the left edge of
+    // its title, and the titles of an Admin now reach far enough right that
+    // Stock pictures and Options ran off a screen 1280 wide. One that would
+    // pass the right edge moves left by just what is missing, and never past
+    // the left edge.
+    function keepOnScreen(p) {
+      try {
+        p.style.left = '0px';
+        var r = p.getBoundingClientRect();
+        var over = Math.ceil(r.right - (document.documentElement.clientWidth - 8));
+        over = Math.min(over, Math.floor(r.left - 8));
+        if (over > 0) p.style.left = -over + 'px';
+      } catch (e) {}
     }
     function closeAll() {
       document.querySelectorAll('.mbar-group.open').forEach(function (x) { x.classList.remove('open'); });
@@ -236,7 +262,7 @@
       return b;
     }
     // v24250 — one plain staff line in a dropdown: where a control went
-    // v24255 — with a link to the settings page in it (Look) where it went there
+    // v24260 — with a link to the settings page in it (Look) where it went there
     function note(panel, text, after) {
       var n = document.createElement('div'); n.className = 'mbar-moved'; n.textContent = text;
       var a = document.createElement('a');
@@ -296,7 +322,7 @@
     // with their gear, moved out of the bar of the board, and a second Font
     // list) are gone. A User could change the font here although Customize
     // keeps it for Managers and Admins. One plain line says where they are.
-    // v24255 — the font is set on the settings page alone now.
+    // v24260 — the font is set on the settings page alone now.
     note(gDisplay.panel, 'Font: the ', ' (Look). Background: Customize (Managers and Admins).');
 
     var gOps = group('Operations');
@@ -318,7 +344,7 @@
     var gOptions = group('Options');
     // v24250 — Quick theme and Custom colours are gone: both were copies, and
     // an Admin changed every screen of the airport with one click here. One
-    // plain line says where the theme is (v24255: on the settings page alone).
+    // plain line says where the theme is (v24260: on the settings page alone).
     // On a screen of 700 px or less Customize is not in the bar (a staff
     // section is built on a wide screen only), so there this link is the way
     // to it: it opens the console on Customize. Where Customize is in the bar
@@ -361,12 +387,17 @@
       // it, for Admins, as it was. In its place, a plain link to People,
       // shown to Admins with the other admin sections (the rail link
       // smUsersMoved in menu.html says when).
+      // v24260 — so is the Media dropdown: the library and the ads of each
+      // airline are Media on the settings page (the rail link smMediaMoved),
+      // and Stock pictures holds the two jobs the settings page does not have
+      // (the Vecteezy stock search, and sorting the library).
       var SECTIONS = [
         { title: 'Board',     tab: 'smTab_display', key: 'barBoard' },
         { title: 'Search',    tab: 'smTab_search',  key: 'barSearch' },
         { title: 'Customize', tab: 'smTab_customize' },
         { title: 'Airport',   tab: 'smTab_airport', gateBtn: 'smTabAirport' },
-        { title: 'Media',     tab: 'smTab_media',   gateBtn: 'smTabMedia' },
+        { title: 'Media',     tab: 'mbarMediaMoved', gateBtn: 'smMediaMoved', href: SETTINGS_PAGE + '#media' },
+        { title: 'Stock pictures', tab: 'smTab_media', gateBtn: 'smTabMedia' },
         { title: 'Users',     tab: 'mbarUsersMoved', gateBtn: 'smUsersMoved', href: SETTINGS_PAGE + '#people' }
       ];
       var made = {};
@@ -554,12 +585,11 @@
     });
     ctrl.appendChild(signIn);
 
-    // v24223 — a window the console opens over the page (the Media picker,
-    // the library editor, Pick from Library, the ad framing window) is moved
-    // to the page body, outside the dropdown, so its clicks reached this
-    // closer: ticking a video shut Media, and opening Media again reloaded it
-    // and dropped the picks before Save. Clicks inside such a window
-    // (marked data-mbar-keep) leave the dropdowns as they are.
+    // v24223 — a window the console opens over the page (Pick from Library,
+    // the ad framing window) is on the page body, outside the dropdown, so its
+    // clicks reached this closer and shut the dropdown it was opened from.
+    // Clicks inside such a window (marked data-mbar-keep) leave the dropdowns
+    // as they are.
     function inKeptWindow(t) {
       return !!(t && t.closest && t.closest('[data-mbar-keep]'));
     }

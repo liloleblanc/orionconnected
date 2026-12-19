@@ -754,7 +754,7 @@ test('the palettes a board is given leave every status row to the grammar', () =
   // The airport palette (fids-core.js) writes zebra rules of its own at run
   // time; each skips exactly the rows of FIDS_STATUS_ROW_SEL. The theme rules
   // applyTheme writes are in the sweep above. The Customize preview (menu.js)
-  // wrote some too until v24255: it writes none now.
+  // wrote some too until v24260: it writes none now.
   const nsF = (/var _nsF = '([^']+)'/.exec(CORE) || [])[1];
   const nsB = (/var _nsB = '([^']+)'/.exec(CORE) || [])[1];
   const of = (s) => [...String(s).matchAll(/:not\(\.([\w-]+)\)/g)].map((m) => m[1]).sort();
