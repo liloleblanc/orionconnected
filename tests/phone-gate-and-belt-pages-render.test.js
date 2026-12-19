@@ -56,7 +56,10 @@ test('the phone pages of a gate and a belt: nothing cut, nothing sideways, in fo
         await S('Page.navigate', { url: `${base}/app.html?ap=${ap}&${q}` });
         for (let i = 0; i < 200 && await ev('performance.timeOrigin').catch(() => from) === from; i++) await new Promise((r) => setTimeout(r, 25));
         assert.equal(await ev(P.READY), 1, what + ': the page opens from its link');
-        if (then) await ev(then);
+        // what comes to the page is measured once it is drawn: the rows have
+        // content-visibility:auto, and before their first frame they stand in a
+        // box of the size they are guessed at, one part over another
+        if (then) await ev(`new Promise(function(ok){${then};requestAnimationFrame(function(){requestAnimationFrame(function(){ok(1);});});})`);
         for (const f of await ev(P.MEASURE)) faults.push(what + ': ' + f);
         const seen = await ev(`({ dir: document.documentElement.dir || 'ltr', url: location.search, asked: window.Asked,
           num: (document.querySelector('.pl-num') || {}).textContent || '', h: document.querySelectorAll('.pl-h').length,
