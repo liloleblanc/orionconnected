@@ -196,6 +196,18 @@ test('a card: the city, the category in each language, the names, the scan code,
   for (const p of RUN.places) assert.ok(!p.name.includes('<'));
 });
 
+test('no type under 18 px at 1680x1050, whatever the number of lines, and fewer lines are larger', () => {
+  const CSS = read('fids-current/css/hotel-list-card.css');
+  const m = /\.hlc--places \.hlc-list\{ --hlc-name:calc\(\(([\d.]+) - ([\d.]+) \* var\(--hlc-rows\)\) \* var\(--hlc-px\)\); --hlc-info:calc\(\(([\d.]+) - ([\d.]+) \* var\(--hlc-rows\)\) \* var\(--hlc-px\)\); \}/.exec(CSS);
+  assert.ok(m);
+  const size = (rows) => [m[1] - m[2] * rows, m[3] - m[4] * rows];
+  assert.deepEqual(size(H.PER_CARD), [28, 20], 'a full card reads as a hotel card');
+  for (let rows = 1; rows < H.PER_CARD; rows++) { assert.ok(size(rows)[0] > size(rows + 1)[0] && size(rows)[1] > size(rows + 1)[1]); assert.ok(size(rows)[1] >= 18); }
+  // the fitter never takes a name under seven tenths of itself, nor anything under the floor
+  assert.ok(0.7 * size(H.PER_CARD)[0] >= 18 && H.FLOOR === 18);
+  for (const v of views(build(['en', 'fr']))) assert.equal(Number(/--hlc-rows:(\d)/.exec(v)[1]), (v.match(/<li /g) || []).length);
+});
+
 test('every word is in the store in nine languages, and each language reads its own', () => {
   const keys = Object.values(H.PLACE_HEAD).concat(Object.values(H.PLACE_TITLE), ['hotelsNoEndorse', 'hotelListScan', 'hotelCall']);
   assert.equal(keys.length, 13);
@@ -284,4 +296,10 @@ test('the phone app: the whole list by group and category, a button to call and 
     assert.equal(hot.el.hlTtl.textContent, B.fmt('hotelsInCity', 'en', { CITY: 'Moncton' }, true));
     assert.match(APP, /else if\(q\.get\('places'\)\)openPlaces\(q\.get\('places'\),q\.get\('area'\)\|\|''\);/);
   })();
+});
+
+test('the rendered language check reads every card under the review pin, in every language', () => {
+  const W = read('tests/render/words.mjs');
+  assert.match(W, /searchParams\.set\('placelist', 'YQM'\)/);
+  assert.match(W, /for \(let pg = 0; pg < n; pg\+\+\) \{\s*await evalv\(PLACES_PAGE\(pg\)\);/);
 });

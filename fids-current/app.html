@@ -4986,7 +4986,8 @@ function openPlaces(city,area){
   H.placesLoad(c).then(function(){
     if(HL_CITY!==c||!HL_PLACES)return;
     renderHotels();
-    if(HL_AREA){const s=document.getElementById('hl-'+HL_AREA);if(s)try{s.scrollIntoView({block:'start'});}catch(e){}}
+    // the first category of a group opens at the title of the group, the others at their own
+    if(HL_AREA){let s=document.getElementById('hl-'+HL_AREA);const g=s&&s.previousElementSibling;if(g&&g.classList.contains('hl-g'))s=g;if(s)try{s.scrollIntoView({block:'start'});}catch(e){}}
   });
 }
 function closeHotels(fromHistory){
