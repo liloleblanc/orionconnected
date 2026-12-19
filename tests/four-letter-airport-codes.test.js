@@ -235,6 +235,6 @@ test('four letters are read by the board tables alone: its own ICAO codes, K for
     n++;
   }
   assert.ok(n > 1000, n + ' codes');
-  // the inbound lookups by registration read the feed code the same way
-  assert.equal((CORE.match(/\n\s*_locIata: _feedIata\(depAp\.iata\),\n/g) || []).length, 2);
+  // the inbound lookup by registration reads the feed code the same way (the second copy, never called, went in v24272)
+  assert.equal((CORE.match(/\n\s*_locIata: _feedIata\(depAp\.iata\),\n/g) || []).length, 1);
 });

@@ -509,10 +509,7 @@ body[data-fids-airline-name="off"] .fids-cell-airline {
    That's a light theme. v2 is dark-mode, so we override at high
    specificity. */
 /* ── Dark theme baseline ─────────────────────────────────────────────
-   These rules use CSS variables that setTheme() sets per theme. We do
-   NOT override with !important here — that lets the legacy theme picker
-   (which writes <style id="dynamicTheme"> with !important rules) win
-   and actually change colors when the user picks a different theme.
+   These rules use CSS variables that the airport's theme sets.
    Defaults are dark navy if no theme has been applied yet. */
 body {
   background: var(--fids-bg);
