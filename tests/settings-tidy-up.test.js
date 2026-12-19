@@ -12,7 +12,8 @@
 //   - Delete config of the Airport tab. One click wiped the whole look of the
 //     airport while its warning named three things. The worker refuses it.
 //   - four options that did nothing on any screen: Display Mode (Auto, Light,
-//     Dark), Logo Position: Center (it drew as Left), the Accent swatch of
+//     Dark), Logo Position: Center (it drew as Left; v24267 took Left and
+//     Right out too, menu-idle-buttons-gone.test.js), the Accent swatch of
 //     Custom Colors (nothing paints the accent), and Long name (nothing shows
 //     it).
 // Stored values are left as they are: nothing here deletes or rewrites them.
@@ -94,11 +95,12 @@ test('the three Display Options tick boxes are gone from Customize, and the sect
 });
 
 test('Customize sends none of the three, nor a display mode, and a copy one browser kept of them shows nowhere', () => {
-  // v24260 — what the old menu sends to the airport record: the logo position,
-  // and a colour set of this browser when its button is pressed
+  // v24267 — what the old menu sends to the airport record: a colour set of
+  // this browser when its button is pressed, and nothing else (the logo
+  // position went with its buttons)
   const bodies = [...noComments(MENU).matchAll(/body: JSON\.stringify\((\{[^}]*\})\)/g)].map((m) => m[1].replace(/\s+/g, ' '));
-  assert.ok(bodies.includes('{ logoPosition: held.pos }') && bodies.includes('{ presets: list.concat(set) }'), bodies.join(' | '));
-  for (const b of bodies) assert.doesNotMatch(b, /hideAirlinePrefix|hideWeather|airlineStyle|displayMode/);
+  assert.ok(bodies.includes('{ presets: list.concat(set) }'), bodies.join(' | '));
+  for (const b of bodies) assert.doesNotMatch(b, /hideAirlinePrefix|hideWeather|airlineStyle|displayMode|logoPosition|logoSize/);
   // the copy of one browser hands none of them to a board, and stays stored
   const kept = { savedAt: 5, hideAirlinePrefix: true, hideWeather: true, airlineStyle: 'emblem', displayMode: 'dark' };
   const ctx = { document: { body: { dataset: {} } }, fidsSignedIn: () => true, localStorage: { getItem: () => JSON.stringify(kept) } };
@@ -205,24 +207,9 @@ test('Display Mode (phone light or dark) is gone from the menu, the board and th
   }
 });
 
-test('Logo Position: Center is gone; an airport that saved it is shown Left, as its board draws it, and keeps it', () => {
-  assert.doesNotMatch(noComments(MENU_HTML), /id="cuPosCenter"|cuSetPosition\('center'\)/);
-  // v24236 — Default is gone too (it was never sent, so it undid nothing):
-  // tests/q12-leftovers-and-fonts.test.js
-  for (const id of ['cuPosLeft', 'cuPosRight']) assert.match(MENU_HTML, new RegExp('id="' + id + '"'), id + ' stays');
+test('Logo Position: Center is gone, and since v24267 the whole choice; no style draws a center', () => {
+  assert.doesNotMatch(noComments(MENU_HTML), /id="cuPos|cuSetPosition|Logo Position/);
   assert.doesNotMatch(noComments(BAGS_CSS), /data-fids-logo-position="center"/);
-  // the pills, run: a saved center lights Left, and painting writes nothing
-  const pills = {};
-  for (const n of ['Left', 'Right']) pills['cuPos' + n] = { on: false, classList: { toggle(c, v) { pills['cuPos' + n].on = !!v; } } };
-  const ctx = { document: { getElementById: (id) => pills[id] || null } };   // no store: a write would throw
-  vm.createContext(ctx);
-  vm.runInContext(lift(MENU, 'cuSetPositionUI'), ctx);
-  ctx.cuSetPositionUI('center');
-  assert.deepEqual([pills.cuPosLeft.on, pills.cuPosRight.on], [true, false], 'Left is lit');
-  ctx.cuSetPositionUI('right');
-  assert.deepEqual([pills.cuPosLeft.on, pills.cuPosRight.on], [false, true]);
-  ctx.cuSetPositionUI('');
-  assert.deepEqual([pills.cuPosLeft.on, pills.cuPosRight.on], [true, false], 'nothing saved: Left, as the board draws it');
 });
 
 test('the Accent swatch is gone; a palette keeps its accent when the other colours are saved on the settings page', () => {

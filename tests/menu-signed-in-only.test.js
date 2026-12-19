@@ -545,8 +545,9 @@ test('on a signed-out screen the airport look is the look, and browser settings 
   p.run(MENU.slice(MENU.indexOf('window.FIDS_CUSTOMIZE = {'), MENU.indexOf('};', MENU.indexOf('window.FIDS_CUSTOMIZE = {')) + 2));
   assert.equal(p.ctx.FIDS_CUSTOMIZE.load('YQM'), null, 'signed out: the device copy does not layer over the airport');
   p.ctx.localStorage.setItem('fids_token', ADMIN);
-  // v24260 — signed in, only what the menu still sets on one screen: the theme
-  // and the colours are the airport's (tests/old-customize-look-moves.test.js)
+  // v24260 — signed in, only the two picks of one screen (v24267: one saved
+  // before, the menu sets neither any more): the theme and the colours are the
+  // airport's (tests/old-customize-look-moves.test.js)
   assert.deepEqual(JSON.parse(JSON.stringify(p.ctx.FIDS_CUSTOMIZE.load('YQM'))), { logoPosition: 'right', savedAt: 5 }, 'signed in: the logo position does');
   // the gate blocks, saved before v24200 (no signature). v24234: and a ticker
   // text typed here is shown nowhere, signed for or not: the messages of the
@@ -778,44 +779,17 @@ test('a viewer account changes nothing visitors see: no Operations, no override,
   assert.doesNotMatch(menuHtml, /id="cuTickerText"|cuSaveTicker|cuResetTicker|<textarea[^>]*cuTicker/);
 });
 
-test('a Manager with no airport sends no logo position (the worker refuses it) and the panel says where it shows', () => {
-  const p = page({ local: { fids_token: OPERATOR } });
-  const notes = []; const pushed = [];
-  Object.assign(p.ctx, { _cuSyncNote: (k) => notes.push(k), _acGetToken: () => 'token', _acFetch: (u, o) => { pushed.push(o); return Promise.resolve({ ok: true, json: () => ({}) }); }, _AC_WORKER_URL: '' });
-  p.run('var _cuCloudTimer = null, _cuCloudPending = null;\n' + ['_menuIsAdmin', '_menuMayPublish', '_cuCloudSend', '_cuCloudPush'].map((n) => lift(MENU, n, 'menu.js')).join('\n'));
-  p.ctx._cuCloudPush('YQM', 'right');
-  p.timers.splice(0).forEach((t) => t.fn());
-  assert.deepEqual(notes, ['notAdmin'], 'told plainly');
-  assert.equal(pushed.length, 0, 'and nothing is sent');
-  assert.match(MENU, /notAdmin: \['#fbbf24', '⚠ Kept in this browser only: an Admin, or a Manager of this airport, sets it for the airport\.'\]/);
-});
-
-// v24227 — a Manager saves the look of their own airports, and no other
-// (v24260 — in the menu, the logo position; the rest of the look is saved on the
-// settings page, for the same people)
-test('a Manager of Moncton saves the logo position of Moncton, and not the one of Halifax', async () => {
-  const MANAGER = jwtWith({ role: 'operator', airports: ['YQM'] });
-  for (const [code, sent] of [['YQM', true], ['YHZ', false]]) {
-    const p = page({ local: { fids_token: MANAGER } });
-    const notes = []; const pushed = [];
-    Object.assign(p.ctx, { _cuSyncNote: (k) => notes.push(k), _acGetToken: () => 'token', _AC_WORKER_URL: 'https://worker.test',
-      _acFetch: (u, o) => { pushed.push({ u, o }); return Promise.resolve({ ok: true, json: () => ({ config: Object.assign(JSON.parse(o.body), { updatedAt: 7 }) }) }); } });
-    p.run('var _cuCloudTimer = null, _cuCloudPending = null;\n' + ['_menuIsAdmin', '_menuMayPublish', '_cuCloudSend', '_cuCloudPush'].map((n) => lift(MENU, n, 'menu.js')).join('\n'));
-    assert.equal(p.ctx.fidsCanChangeAirport(code), sent, code);
-    p.ctx._cuCloudPush(code, 'right');
-    p.timers.splice(0).forEach((t) => t.fn());
-    for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
-    if (sent) {
-      assert.deepEqual(notes, ['saved'], code + ': sent, and said');
-      assert.equal(pushed.length, 1, code + ': sent to the airport');
-      assert.match(pushed[0].u, /\/api\/airport-config\/YQM$/);
-      assert.deepEqual(JSON.parse(pushed[0].o.body), { logoPosition: 'right' }, 'the position, and nothing else of this browser');
-    } else {
-      assert.deepEqual(notes, ['notAdmin'], code + ': told plainly');
-      assert.equal(pushed.length, 0, code + ': nothing is sent');
-    }
+// v24227 — a Manager saves their own airports, and no other. (v24267 — the one
+// look the menu still sent, the logo position, is gone with its buttons; what
+// it sends now is a colour set, tests/old-customize-look-moves.test.js, and the
+// worker decides each save itself.)
+test('a Manager of Moncton may change Moncton, and not Halifax; a Manager with no airport and a viewer change nothing; an Admin every airport', () => {
+  const p = page({ local: { fids_token: jwtWith({ role: 'operator', airports: ['YQM'] }) } });
+  p.run(['_menuIsAdmin', '_menuMayPublish'].map((n) => lift(MENU, n, 'menu.js')).join('\n'));
+  for (const [code, may] of [['YQM', true], ['YHZ', false]]) {
+    assert.equal(p.ctx.fidsCanChangeAirport(code), may, code);
+    assert.equal(p.ctx._menuMayPublish(code), may, code + ': the menu asks the same');
   }
-  // a Manager with no airport, and a viewer, change nothing; an Admin every airport
   const none = page({ local: { fids_token: jwtWith({ role: 'operator', airports: [] }) } });
   assert.equal(none.ctx.fidsCanChangeAirport('YQM'), false);
   const viewer = page({ local: { fids_token: jwtWith({ role: 'viewer', airports: ['YQM'] }) } });
@@ -1149,7 +1123,7 @@ function barControls(p) {
       'the airport search of Board': id('menuApInput'), 'the line in Board': inside(id('smTab_display'), 'div', /^Screen type, gate or belt, and Air traffic:/),
       'Languages': id('smLangPills'),
       'View Mode': id('menuMode_dep'), 'Orientation': id('menuRot_0'), 'Copy Screen URL': id('menuCopyUrlBtn'),
-      'the Customize theme line': inside(id('smTab_customize'), 'div', /^The theme, your own colours and the colour sets:/), 'the logo position': id('cuPosLeft'),
+      'the Customize theme line': inside(id('smTab_customize'), 'div', /^The theme, your own colours and the colour sets:/), 'the Customize row size line': inside(id('smTab_customize'), 'div', /^The departures and arrivals boards: the/),
       'the time of the last update': id('lastUp'), 'the feed': id('apiLabel'), 'the mode badge': id('modeBadge'), 'the live pill': d.querySelector('.live-pill'),
       // v24226 — the links to the settings page: the bar, and the head of the console
       'the Settings page link': id('mbarSettingsPage'), 'the Settings page link of the console': id('smSettingsPage'),

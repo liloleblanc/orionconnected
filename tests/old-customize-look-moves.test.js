@@ -15,8 +15,10 @@
 //   3. the colour sets only a browser holds are offered to the airport, with
 //      one press each, to the people who may change that airport, and can be
 //      taken out of the browser;
-//   4. what stays in Customize works: the logo position, and the row size of a
-//      baggage screen on that screen alone.
+//   4. what one browser kept before of the two choices that followed in v24267
+//      (the logo position, the row size of a baggage screen) still reaches the
+//      board the same way, on that screen alone. The buttons are gone
+//      (tests/menu-idle-buttons-gone.test.js).
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -451,36 +453,9 @@ test('a set from the older grid goes over with the seven colours a board drew fo
   assert.deepEqual(p.names(), ['Old grid']);
 });
 
-// ── 4. what stays in Customize ────────────────────────────────────────────
+// ── 4. what one screen kept before ─────────────────────────────────────────
 
-test('the logo position: a click is sent alone, once, after the last one, and the panel says what happened', async () => {
-  const run = async (o) => {
-    const store = {}, sent = [], notes = [], timers = [];
-    const ctx = {
-      localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
-      _acCurrentCode: () => o.code || 'YQM', _acGetToken: () => (o.signed === false ? null : 'tok'), _menuMayPublish: () => o.may !== false,
-      _AC_WORKER_URL: 'https://worker.test', _cuSyncNote: (k) => notes.push(k), _cuApplyHere() {}, cuSetPositionUI() {}, console: { warn() {} },
-      setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: (i) => { if (timers[i - 1]) timers[i - 1].fn = () => {}; },
-      _acFetch: (u, req) => { sent.push([req.method, u, req.body]); return Promise.resolve(o.answer ? o.answer(JSON.parse(req.body)) : { ok: true, json: () => Promise.resolve({ config: Object.assign({ theme: 'mist' }, JSON.parse(req.body), { updatedAt: 500 }) }) }); },
-      Date: { now: () => 400 }
-    };
-    vm.createContext(ctx);
-    vm.runInContext('var _cuCloudTimer = null, _cuCloudPending = null;' + ['_cuStorageKey', '_cuLoad', '_cuKeep', '_cuCloudSend', '_cuCloudPush', 'cuSetPosition'].map((n) => lift(MENU, n)).join('\n') + ';this.set = cuSetPosition;', ctx);
-    (o.clicks || ['right']).forEach((c) => ctx.set(c));
-    timers.forEach((t) => { assert.equal(t.ms, 900); t.fn(); });
-    for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
-    return { store: JSON.parse(store.fids_customize_YQM || 'null'), sent, notes };
-  };
-  const PUT = (v) => ['PUT', 'https://worker.test/api/airport-config/YQM', JSON.stringify({ logoPosition: v })];
-  assert.deepEqual(await run({}), { store: { logoPosition: 'right', savedAt: 500 }, sent: [PUT('right')], notes: ['saved'] });
-  assert.deepEqual((await run({ clicks: ['right', 'left', 'right', 'left'] })).sent, [PUT('left')], 'four quick clicks are one save');
-  assert.deepEqual((await run({ may: false })), { store: { logoPosition: 'right', savedAt: 400 }, sent: [], notes: ['notAdmin'] }, 'a User, or a Manager of another airport: here only, and told');
-  assert.deepEqual((await run({ signed: false })), { store: null, sent: [], notes: [] }, 'signed out: nothing');
-  for (const answer of [() => ({ ok: false }), () => ({ ok: true, json: () => Promise.resolve({ config: { updatedAt: 500, logoPosition: 'left' } }) }), () => { throw new Error('offline'); }]) {
-    const r = await run({ answer: (b) => { try { return answer(b); } catch (e) { return Promise.reject(e); } } });
-    assert.deepEqual(r.notes, ['failed'], 'never "saved" when the airport does not have it');
-  }
-  // the copy of this screen is drawn while someone is signed in there
+test('a logo position one screen kept before is still read there while someone is signed in', () => {
   assert.match(CORE, /const _layout = \(_userCfg && _userCfg\.logoPosition\)/);
 });
 
@@ -511,9 +486,8 @@ test('a row size older than the airport save is given up on every kind of screen
   assert.equal(stamped({ cfg, store: b.store, role: 'admin', page: 'bids' }).data.fidsLogoSize, 'large');
 });
 
-test('the panel says that the settings page opens on the airport picked there, and that the row size of a baggage screen shows no difference today', () => {
+test('the panel says that the settings page opens on the airport picked there, and the row size of a baggage screen changes no picture today', () => {
   assert.match(HTML, /The theme, your own colours and the colour sets: the <a [^>]*>settings page<\/a> \(Look, Colours\), for every screen of the airport\. On the settings page, pick the airport at the top first\.<\/div>/);
-  assert.match(HTML, /<div id="cuSizeNote"[^>]*>This screen only, kept when nobody is signed in\. The baggage screens of today look the same at all three sizes\.<\/div>/);
   // true while the hall board is the default and returns before the size is read,
   // and no style of it or of the belt sign (b3-, b5-) follows the size
   const at = CORE.indexOf('if (_bids5On(iata)) { _b5Render(bView, iata, now); return; }');

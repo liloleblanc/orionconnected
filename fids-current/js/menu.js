@@ -36,7 +36,7 @@
     // Late repaint: the airport code resolves after boot, so Customize is
     // painted again once it is known.
     setTimeout(function () {
-      try { if (typeof _cuPaintForm === 'function') _cuPaintForm(_cuLoad()); } catch (e) {}
+      try { if (typeof _cuPaintForm === 'function') _cuPaintForm(); } catch (e) {}
     }, 2500);
   } catch (err) {
     console.error('[menu] Failed to load menu.html:', err);
@@ -222,12 +222,12 @@ function _syncMenu() {
   try { _cuTvChoiceLocks(); } catch (e) {}
 }
 
-// v24246 — A TV IN THE SCREENS LIST WITH ITS OWN BACKGROUND OR BAG ROW SIZE.
-// Its line there decides them (fids-core.js _fidsTvBg and _fidsTvBagSize), as
-// it decides its languages, its turn and its gate blocks (v24231), so the
-// controls for them here are switched off on that TV and say where they are
-// set. The gate blocks and their order say so in their own panel
-// (cuRenderGidsBlocks). A TV with none keeps every control as before.
+// v24246 — A TV IN THE SCREENS LIST WITH ITS OWN BACKGROUND. Its line there
+// decides it (fids-core.js _fidsTvBg), as it decides its languages, its turn
+// and its gate blocks (v24231), so the controls for it here are switched off
+// on that TV and say where it is set. The gate blocks and their order say so
+// in their own panel (cuRenderGidsBlocks). A TV with none keeps every control
+// as before.
 var _CU_TV_SET = 'Set for this TV on the settings page.';
 function _cuTvLock(id, locked) {
   var b = document.getElementById(id);
@@ -239,18 +239,12 @@ function _cuTvLock(id, locked) {
   else if (b.getAttribute('title') === _CU_TV_SET) b.removeAttribute('title');
 }
 function _cuTvChoiceLocks() {
-  var bg = false, size = false;
+  var bg = false;
   try { bg = typeof _fidsTvBg === 'function' && !!_fidsTvBg(); } catch (e) {}
-  try { size = typeof _fidsTvBagSize === 'function' && !!_fidsTvBagSize(); } catch (e) {}
   ['smBg_photo', 'smBg_airline', 'smBg_custom', 'smBgManage'].forEach(function (id) { _cuTvLock(id, bg); });
-  ['cuSizeSmall', 'cuSizeMedium', 'cuSizeLarge'].forEach(function (id) { _cuTvLock(id, size); });
   var bn = document.getElementById('smBgTv');
   if (bn) bn.style.display = bg ? '' : 'none';
-  var sn = document.getElementById('cuSizeTv');
-  if (sn) sn.style.display = size ? '' : 'none';
-  var note = document.getElementById('cuSizeNote');
-  if (note) note.style.display = size ? 'none' : '';
-  return { bg: bg, size: size };
+  return { bg: bg };
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -1006,8 +1000,11 @@ async function acDeleteAirlineOverride(airlineCode) {
    theme, the colours and the colour sets, the font, the row size of the
    departures and arrivals, the weather icons and the bottom of the board.
    They were here too, twice over. What stays here is what one screen has of
-   its own (the row size of a baggage screen, the gate blocks, the
-   background), the logo position, and the link to the Display Studio.
+   its own (the gate blocks, the background) and the link to the Display
+   Studio.
+   v24267 — the logo position and the row size of a baggage screen are gone
+   too: neither changed a picture on any screen. A value saved before stays
+   where it is (the airport record, or this browser) and draws the same.
    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 
 // Storage key — per-airport so different airports can have different prefs
@@ -1016,101 +1013,9 @@ function _cuStorageKey() {
   return 'fids_customize_' + code;
 }
 
-function _cuLoad() {
-  try {
-    var p = JSON.parse(localStorage.getItem(_cuStorageKey()) || 'null');
-    return (p && typeof p === 'object') ? p : {};
-  } catch (e) { return {}; }
-}
-
-// Keep what one click changed (the logo position, or the row size of a
-// baggage screen) in this browser, over what it already holds.
-// v23214 — stamped WHEN: the airport record carries its own updatedAt, and
-// the board gives an older copy of this browser up when the airport has a
-// newer save (applyAirportConfigToBoard). Of the older looks this copy may
-// still hold, only these two are read (fidsDeviceLook in fids-core.js).
-function _cuKeep(fields) {
-  var prefs = _cuLoad();
-  Object.keys(fields).forEach(function (k) { prefs[k] = fields[k]; });
-  prefs.savedAt = Date.now();
-  try { localStorage.setItem(_cuStorageKey(), JSON.stringify(prefs)); } catch (e) {}
-}
-// And show it here at once, without waiting for the next draw.
-function _cuApplyHere() {
-  try {
-    if (typeof applyAirportConfigToBoard === 'function') applyAirportConfigToBoard(_acCurrentCode());
-    if (typeof render === 'function') render();
-  } catch (e) {}
-  try { _cuPaintVisitorNote(); } catch (e) {}
-}
-
-// v23221 — whether the logo position reached the airport is said under its
-// buttons: a pick kept in one browser looked saved for all of them.
-function _cuSyncNote(kind) {
-  var el = document.getElementById('cuCloudSyncNote');
-  if (!el) return;
-  var m = {
-    saved:    ['#34d399', '✓ Saved for the airport.'],
-    failed:   ['#f87171', '⚠ Not saved for the airport, kept in this browser only. Check the connection or sign in again, then press it once more.'],
-    notAdmin: ['#fbbf24', '⚠ Kept in this browser only: an Admin, or a Manager of this airport, sets it for the airport.']
-  }[kind];
-  if (!m) { el.style.display = 'none'; return; }
-  el.style.color = m[0];
-  el.textContent = m[1];
-  el.style.display = '';
-}
-
-// v23214 — the logo position is the airport's: a click is sent to the airport
-// record, so every screen of the airport has it. The wait of 900 ms makes one
-// save of a few clicks (the last one counts); a click still waiting for
-// another airport is sent first. v24227 — by an Admin, or a Manager of that
-// airport (_menuMayPublish); the worker decides each save itself.
-var _cuCloudTimer = null;
-var _cuCloudPending = null;   // { code, pos }
-function _cuCloudSend() {
-  if (_cuCloudTimer) clearTimeout(_cuCloudTimer);
-  _cuCloudTimer = null;
-  var held = _cuCloudPending;
-  _cuCloudPending = null;
-  if (!held) return;
-  _acFetch(_AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(held.code), {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ logoPosition: held.pos })
-  }).then(function (res) { return res.ok ? res.json() : null; })
-    .then(function (out) {
-      if (!out || !out.config || !out.config.updatedAt || out.config.logoPosition !== held.pos) { _cuSyncNote('failed'); return; }
-      _cuSyncNote('saved');
-      // The copy of this browser and the airport record are the same save:
-      // give both the same stamp, so neither gives way to the other.
-      try {
-        var key = 'fids_customize_' + held.code;
-        var cur = JSON.parse(localStorage.getItem(key) || 'null') || {};
-        cur.savedAt = +out.config.updatedAt;
-        localStorage.setItem(key, JSON.stringify(cur));
-      } catch (e) {}
-    })
-    .catch(function (e) {
-      _cuSyncNote('failed');
-      try { console.warn('[FIDS Customize] The airport did not take the logo position:', e && e.message); } catch (e2) {}
-    });
-}
-function _cuCloudPush(code, pos) {
-  if (_cuCloudPending && _cuCloudPending.code !== code) _cuCloudSend();
-  if (_cuCloudTimer) clearTimeout(_cuCloudTimer);
-  _cuCloudTimer = null;
-  _cuCloudPending = null;
-  if (!_acGetToken()) return;
-  if (!_menuMayPublish(code)) { _cuSyncNote('notAdmin'); return; }
-  _cuCloudPending = { code: code, pos: pos };
-  _cuCloudTimer = setTimeout(_cuCloudSend, 900);
-}
-
 // Paint Customize from what this browser holds and what the airport has.
 // Painting saves nothing.
-function _cuPaintForm(prefs) {
-  cuSetPositionUI((prefs && prefs.logoPosition) || '');
-  _cuLightSize(_cuShownSize(prefs));
+function _cuPaintForm() {
   try { _cuTvChoiceLocks(); } catch (eL) {}
   // Day & night: the airport's, shown (v24234)
   try { _cuPaintDayNight(); } catch (e) {}
@@ -1137,64 +1042,41 @@ function _cuPaintDayNight() {
     : 'Off at ' + (code || 'this airport') + ': the boards keep one look all day.';
 }
 
-// Logo position (Customize). v24260 — kept, though Left and Right draw the same
-// board today: the band every board wears keeps the logo in its middle. The
-// settings page has no such choice.
-function cuSetPositionUI(pos) {
-  // v24226 — Center is no longer offered: it always drew as Left. A saved
-  // center is kept as it is (nothing is sent until another pill is picked),
-  // and Left is lit for it, since Left is what the board shows.
-  // v24236 — and Default is gone: it was never sent, so it undid nothing.
-  // With no position of this screen, the pill lit is the one the board
-  // draws: the position the airport keeps (its look, then its logo), else
-  // Left. Lighting it saves nothing.
-  var shown = pos || '';
-  if (!shown) {
-    try {
-      var _apc = (typeof getAirportConfig === 'function' && typeof _acCurrentCode === 'function') ? getAirportConfig(_acCurrentCode()) : null;
-      shown = (_apc && (_apc.logoPosition || (_apc.logo && _apc.logo.position))) || '';
-    } catch (e) { shown = ''; }
-  }
-  if (shown !== 'right') shown = 'left';
-  ['Left','Right'].forEach(function(name) {
-    var el = document.getElementById('cuPos' + name);
-    if (el) el.classList.toggle('active', name.toLowerCase() === shown);
-  });
-}
-function cuSetPosition(pos) {
-  if (!_acGetToken()) return;   // v24200 — staff only
-  cuSetPositionUI(pos);
-  _cuKeep({ logoPosition: pos });
-  _cuCloudPush(_acCurrentCode(), pos);
-  _cuApplyHere();
-}
-
 // v24236 — "Clear what this screen keeps for itself" (it was named Reset all
 // to airport default, which it never did): clears what this browser keeps for
-// the airport, its own copy of the look, its day and night schedule and its
-// baggage row size, so the airport settings show here again. The airport
-// itself is not changed.
+// the airport, its own copy of the look, its day and night schedule and the
+// baggage row size an older menu kept, so the airport settings show here
+// again. The airport itself is not changed.
 function cuResetAll() {
   if (!_acGetToken()) return;   // v24200 — staff only
   try { localStorage.removeItem(_cuStorageKey()); } catch (e) {}
-  try { _cuSaveBagSize(_acCurrentCode(), null); } catch (e) {}    // and the bag screen size kept for them
-  _cuPaintForm({});
+  // v24267 — and the row size of a baggage screen kept for visitors, with its
+  // signature (fids_bag_size_IATA, fidsBagRowSize in fids-core.js): no button
+  // saves one any more, and this is still the way to take an old one out
+  try {
+    var bagKey = 'fids_bag_size_' + _acCurrentCode();
+    if (typeof fidsCanEdit === 'function' && fidsCanEdit()) {
+      localStorage.removeItem(bagKey);
+      if (typeof fidsDeviceUnmark === 'function') fidsDeviceUnmark(bagKey);
+    }
+  } catch (e) {}
+  _cuPaintForm();
   try {
     var code = _acCurrentCode();
     if (typeof applyAirportConfigToBoard === 'function') applyAirportConfigToBoard(code);
   } catch (e) {}
 }
 
-// Initial paint — when Customize tab opens, show the saved values
+// Initial paint — when the Customize tab opens
 (function _cuInitOnTabOpen() {
   var prevSwitch = window.smSwitchTab;
   window.smSwitchTab = function(tab) {
     if (typeof prevSwitch === 'function') prevSwitch(tab);
-    if (tab === 'customize') { try { _cuPaintForm(_cuLoad()); } catch (e) {} }
+    if (tab === 'customize') { try { _cuPaintForm(); } catch (e) {} }
   };
   // and again when the airport record arrives or changes, once the board has
   // taken it (applyAirportConfigToBoard, which runs right after the event)
-  try { window.addEventListener('fids-airport-config-ready', function () { setTimeout(function () { try { _cuPaintForm(_cuLoad()); } catch (e) {} }, 0); }); } catch (e) {}
+  try { window.addEventListener('fids-airport-config-ready', function () { setTimeout(function () { try { _cuPaintForm(); } catch (e) {} }, 0); }); } catch (e) {}
 })();
 
 // Expose the read function so fids-core.js can merge prefs at render time.
@@ -1534,119 +1416,6 @@ function _flightToast(msg) {
   t.style.display = '';
   setTimeout(function() { if (t) t.style.display = 'none'; }, 4000);
 }
-
-
-/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-   ROW SIZE OF A BAGGAGE SCREEN (Customize)
-   v24260 — the row size of the departures and arrivals boards is the
-   airport's, set on the settings page (Look, Row size). A baggage screen
-   keeps a size of its own, and only these buttons set it, so they show on a
-   baggage screen only (menu.css, #cuBagSize) and change that screen only. A
-   baggage TV with a size on its line in the Screens list takes that one
-   (_cuTvChoiceLocks).
-   THE BAGGAGE SCREENS DRAW THE SAME AT ALL THREE TODAY: the hall board and
-   the belt sign (bidsv3) size their rows by the room they have. The 68, 98
-   and 132 px rows belong to the sign before them. The panel says so.
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
-
-function cuSetSize(size) {
-  // v24200 — staff only
-  if (!_acGetToken() || !_cuOnBags()) return;
-  // v24246 — a baggage TV with its own row size on its line in the Screens list
-  if (typeof _fidsTvBagSize === 'function' && _fidsTvBagSize()) return;
-  _cuLightSize(size);
-  _applyLogoSize(size);
-  // v24200 (review) — and it goes on showing when staff sign out
-  try { _cuSaveBagSize(_acCurrentCode(), size); } catch (e) {}
-  _cuKeep({ logoSize: size });
-  _cuApplyHere();
-}
-
-// v24200 (review) — THE ROW SIZE OF A BAG SCREEN GOES ON SHOWING WHEN STAFF
-// SIGN OUT. The size picked on a bag screen is kept in the Customize copy of
-// this browser, which shows only while someone is signed in (fidsDeviceLook).
-// It is also kept under fids_bag_size_IATA, signed for like the Day and night
-// schedule (fidsDeviceMark), and a signed-out bag screen takes it
-// (fidsBagRowSize in fids-core.js). Editors only: a viewer pick stays in the
-// Customize copy and shows only while signed in.
-function _cuSaveBagSize(code, size) {
-  if (!code || typeof fidsCanEdit !== 'function' || !fidsCanEdit()) return false;
-  var key = 'fids_bag_size_' + String(code).toUpperCase();
-  try {
-    if (size === 'small' || size === 'medium' || size === 'large') {
-      localStorage.setItem(key, size);
-      if (typeof fidsDeviceMark === 'function') fidsDeviceMark(key);
-    } else {
-      localStorage.removeItem(key);
-      if (typeof fidsDeviceUnmark === 'function') fidsDeviceUnmark(key);
-    }
-  } catch (e) { return false; }
-  return true;
-}
-
-function _cuLightSize(size) {
-  ['Small','Medium','Large'].forEach(function(name) {
-    var el = document.getElementById('cuSize' + name);
-    if (el) el.classList.toggle('active', name.toLowerCase() === size);
-  });
-}
-
-// v24199 — the bags page keeps the size of its own device (applyAirportConfigToBoard)
-function _cuOnBags() {
-  try { return !!(document.body && document.body.dataset && document.body.dataset.page === 'bids'); } catch (e) { return false; }
-}
-
-// v24199 — the size this baggage screen shows, as applyAirportConfigToBoard
-// draws it: the one on its line in the Screens list (v24246), else the pick of
-// this browser, else the size kept for this screen (v24200), else the start size.
-function _cuShownSize(prefs) {
-  try {
-    var tv = (typeof _fidsTvBagSize === 'function') ? _fidsTvBagSize() : '';
-    if (tv) return tv;
-    var own = prefs && prefs.logoSize;
-    if (own === 'small' || own === 'medium' || own === 'large') return own;
-    var code = _acCurrentCode();
-    return fidsBagRowSize(code) || _fidsRowSize(code, null, null);
-  } catch (e) { return 'small'; }
-}
-
-function _applyLogoSize(size) {
-  // ONE SOURCE OF TRUTH for the tier heights: the CSS, keyed on
-  // body[data-fids-logo-size]. flight-display.css pins the board at 36/42/48 (v24186) and
-  // baggage-display.css pins the bags screen at 68/98/132, each with height,
-  // min-height and max-height locked !important — a set height no matter what.
-  //
-  // This function used to ALSO write --fids-logo-size/--fids-row-h on :root,
-  // with a different set of numbers (44/52/60). Those never took effect,
-  // because the CSS declares the same variables on `body` with !important and
-  // a body declaration out-ranks an inherited :root one — so the pills read as
-  // dead controls while a stale second set of numbers sat in the DOM looking
-  // authoritative. Clear them and let the tier own the geometry.
-  try {
-    document.documentElement.style.removeProperty('--fids-logo-size');
-    document.documentElement.style.removeProperty('--fids-row-h');
-  } catch (e) {}
-  var _prevSize = document.body.dataset.fidsLogoSize || '';
-  document.body.dataset.fidsLogoSize = size || 'small';
-  // v24186 — a CHANGE of tier rebuilds the rows. The text, the wordmarks and the
-  // airline column now grow with the tier, and the fitters that already ran only
-  // ever shrink from what they found (and keep it), so the board starts again
-  // from the new tier: the columns first (the stretch reads the tier), then the
-  // rows. The same tier again does nothing.
-  if (_prevSize !== document.body.dataset.fidsLogoSize) {
-    try {
-      if (typeof _fidsDestColumn === 'function') _fidsDestColumn();
-      if (typeof _lastTbodyHtml !== 'undefined') _lastTbodyHtml = '';
-      if (typeof render === 'function') render();
-    } catch (e2) {}
-  }
-}
-
-// v24199 — the size at page load is applied by the board itself
-// (applyAirportConfigToBoard in fids-core, at boot and whenever the airport
-// config arrives or changes). The pass that sat here read this device only,
-// 600 ms in, for the airport the picker named before the boot had set it, and
-// put the board on Small when that copy had no size.
 
 
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

@@ -828,11 +828,14 @@ function fidsDeviceValue(key) {
 // The Customize copy of this browser (fids_customize_IATA) layers over the
 // airport config only while someone is signed in. On a signed-out screen the
 // airport look, the cloud copy, is the look.
-// v24260 — AND ONLY FOR WHAT THE MENU CAN STILL SET ON ONE SCREEN: the logo
-// position and, on a baggage screen, its row size. The theme, the colours,
-// the font, the weather icons, the bottom of the board, the row size of the
-// departures and arrivals, the flight numbers and the airline and weather
-// columns are set on the settings page for the whole airport. A copy saved
+// v24260 — AND ONLY FOR TWO PICKS OF ONE SCREEN: the logo position and, on a
+// baggage screen, its row size. v24267 — the menu has no button for either any
+// more (neither changed a picture on any screen). One saved before is still
+// handed over here, draws the same picture as none, and goes with Clear what
+// this screen keeps for itself (menu.js). The theme, the colours, the font,
+// the weather icons, the bottom of the board, the row size of the departures
+// and arrivals, the flight numbers and the airline and weather columns are
+// set on the settings page for the whole airport. A copy saved
 // before may still hold some of them, with nothing left here to change it
 // back, so they are not read any more: the airport wins. They stay stored
 // (Customize offers the colours to the airport, _cuKeptSets in menu.js).
@@ -882,19 +885,19 @@ function fidsDayNight(iata) {
 // px, so a size picked for the departures board is no pick for it). That pick
 // lived in the Customize copy of this browser, which shows only while someone
 // is signed in (fidsDeviceLook), so a wall screen went back to the start size
-// as soon as staff signed out. An editor click on a bag screen is also kept
-// under fids_bag_size_IATA now, signed for like the Day and night schedule
-// (fidsDeviceMark, written by _cuSaveBagSize in menu.js), and the board reads
-// it when the copy shown names no size: signed out, or after a newer airport
-// save took the size out of the copy. A value nobody signed for, or a size the
-// boards do not know, is no size.
+// as soon as staff signed out. An editor click on a bag screen was also kept
+// under fids_bag_size_IATA, signed for like the Day and night schedule
+// (fidsDeviceMark), until v24267, when the buttons left the menu: the belt
+// sign and the hall board draw the same at every size. The board still reads
+// one saved before when the copy shown names no size: signed out, or after a
+// newer airport save took the size out of the copy. A value nobody signed for,
+// or a size the boards do not know, is no size.
 // v24246 — A BAGGAGE TV WITH ITS OWN ROW SIZE ON ITS LINE IN THE SCREENS LIST
 // (choices.bagSize, read by fidsScreenChoices in host-airport.js) shows that
-// one, over the size picked on it in the menu and the start size: the first
-// paint, applyAirportConfigToBoard and the menu all ask here. The menu pills
-// are then switched off (menu.js). A TV with none does as before. Kept ready
-// but not offered on the settings page yet: the belt sign of today (bidsv3)
-// sizes its rows by the width of the list (_b3FitList), not by this size.
+// one, over a size picked on it before v24267 and the start size: the first
+// paint and applyAirportConfigToBoard ask here. A TV with none does as before.
+// Kept ready but not offered on the settings page yet: the belt sign of today
+// (bidsv3) sizes its rows by the width of the list (_b3FitList), not by this.
 function _fidsTvBagSize() {
   try {
     var C = (typeof window !== 'undefined') ? window.fidsScreenChoices : null;
@@ -6205,9 +6208,9 @@ let subScreenVal = '';
 // means the Hetzner console, which splits pasted lines mid-command.
 //
 // A default that lives in the code survives the wipe. A saved pref still wins:
-// menu.js only calls _applyLogoSize when fids_customize_<IATA> exists, and the
-// guard below only fills in an UNSET attribute — so any screen can still be
-// customised, and every airport not listed here is untouched.
+// the guard below only fills in an UNSET attribute, and applyAirportConfigToBoard
+// sets the size of the airport over it. Every airport not listed here is
+// untouched.
 // v23114 — SMALL IS THE DEFAULT EVERYWHERE
 // Only Orlando was listed, so
 // every other airport fell through to 'medium' — 66px board rows / 98px BAGS
@@ -6234,9 +6237,8 @@ try {
 
 // v24199 — THE ROW SIZE A BOARD OF THIS AIRPORT SHOWS: the size of the airport
 // (logoSize, settings page, Look, Row size), else the start size above. v24260 —
-// the size one device picked comes first on a baggage screen only: the old menu
-// sets no other any more, and fidsDeviceLook hands over no other. The menu
-// lights its buttons from the same function.
+// the size one device picked comes first on a baggage screen only: fidsDeviceLook
+// hands over no other (v24267: one saved before, the menu sets none any more).
 function _fidsRowSize(iata, userCfg, adminCfg) {
   var ok = function (v) { return v === 'small' || v === 'medium' || v === 'large'; };
   if (userCfg && ok(userCfg.logoSize)) return userCfg.logoSize;
@@ -43133,7 +43135,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24266';
+var FIDS_BUILD_TAG = 'v24267';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -52276,7 +52278,8 @@ function _apHeaderNameSet(el, iata, adminCfg) {
 //   1. Built-in V2_AIRPORT_THEME (factory defaults)
 //   2. Admin KV config (airport-wide, overrides #1)         — loaded by Phase 2 resolver
 //   3. What this screen has of its own while someone is signed in (v24260: the
-//      logo position, and the row size of a baggage screen) — fidsDeviceLook
+//      logo position, and the row size of a baggage screen; v24267: only one
+//      saved before, the menu sets neither any more) — fidsDeviceLook
 function applyAirportConfigToBoard(iata) {
   if (!iata) return;
   const apData = AP[iata] || { name: iata };
@@ -52444,7 +52447,8 @@ function applyAirportConfigToBoard(iata) {
   // The logo position: the pick of this screen while someone is signed in, else
   // the one of the airport, else the older one saved with its logo. v24260 —
   // the band every board wears (silk, display-overrides.css) keeps the logo in
-  // its middle, so Left and Right draw the same board today.
+  // its middle, so Left and Right draw the same board today. v24267 — the menu
+  // has no button for it any more; one saved before is still read here.
   const _layout = (_userCfg && _userCfg.logoPosition)
                 || _pref('logoPosition')
                 || (_adminCfg && _adminCfg.logo && _adminCfg.logo.position)

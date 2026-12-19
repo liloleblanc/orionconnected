@@ -558,7 +558,7 @@ function menuBox(tv) {
   const els = {};
   const el = (id) => (els[id] = els[id] || { id, disabled: false, style: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }, removeAttribute(k) { delete this.attrs[k]; } });
   const box = {
-    document: { getElementById: (id) => (/^(smBg_|smBgManage|smBgTv|cuSize|cuSizeTv|cuSizeNote)/.test(id) ? el(id) : null) },
+    document: { getElementById: (id) => (/^(smBg_|smBgManage|smBgTv)/.test(id) ? el(id) : null) },
     _fidsTvBg: () => tv.bg || null, _fidsTvBagSize: () => tv.bagSize || ''
   };
   vm.createContext(box);
@@ -566,49 +566,32 @@ function menuBox(tv) {
   return { box, els, el };
 }
 
-test('the old menu: on a TV with its own background or bag row size, those controls are switched off and say where they are set', () => {
+// (v24267 — the row size buttons of a baggage screen left the menu: the size on
+// the line of a baggage TV is read by the board alone, _fidsTvBagSize)
+test('the old menu: on a TV with its own background, those controls are switched off and say where they are set', () => {
   assert.match(MENU, /var _CU_TV_SET = 'Set for this TV on the settings page\.';/);
   const on = menuBox({ bg: { mode: 'airline' }, bagSize: 'large' });
-  assert.deepEqual(JSON.parse(JSON.stringify(on.box.locks())), { bg: true, size: true });
-  for (const id of ['smBg_photo', 'smBg_airline', 'smBg_custom', 'smBgManage', 'cuSizeSmall', 'cuSizeMedium', 'cuSizeLarge']) {
+  assert.deepEqual(JSON.parse(JSON.stringify(on.box.locks())), { bg: true });
+  for (const id of ['smBg_photo', 'smBg_airline', 'smBg_custom', 'smBgManage']) {
     assert.equal(on.els[id].disabled, true, id);
     assert.equal(on.els[id].getAttribute('title'), 'Set for this TV on the settings page.', id);
   }
   assert.equal(on.els.smBgTv.style.display, '');
-  assert.equal(on.els.cuSizeTv.style.display, '');
-  assert.equal(on.els.cuSizeNote.style.display, 'none', 'the note about the airport size is not this TV');
   const off = menuBox({});
   off.el('smBg_custom').setAttribute('title', 'Set for this TV on the settings page.');
-  assert.deepEqual(JSON.parse(JSON.stringify(off.box.locks())), { bg: false, size: false });
-  for (const id of ['smBg_photo', 'smBg_airline', 'smBg_custom', 'smBgManage', 'cuSizeSmall', 'cuSizeMedium', 'cuSizeLarge']) {
+  assert.deepEqual(JSON.parse(JSON.stringify(off.box.locks())), { bg: false });
+  for (const id of ['smBg_photo', 'smBg_airline', 'smBg_custom', 'smBgManage']) {
     assert.equal(off.els[id].disabled, false, id);
     assert.equal(off.els[id].getAttribute('title'), null, id);
   }
   assert.equal(off.els.smBgTv.style.display, 'none');
-  assert.equal(off.els.cuSizeTv.style.display, 'none');
   // the notes are in the staff part of the menu, with the controls they name
   const tab = MENU_HTML.slice(MENU_HTML.indexOf('id="smTab_customize"'), MENU_HTML.indexOf('id="smTab_airport"'));
   assert.match(MENU_HTML, /id="smTab_customize" class="sm-tab-content active" data-operator/);
-  assert.match(tab, /id="cuSizeLarge"[\s\S]{0,600}<div id="cuSizeTv" style="display:none;[^"]*">Set for this TV on the settings page\./);
   assert.match(tab, /<button class="sm-pill" id="smBgManage" onclick="manageCustomBgUrls\(\)"[\s\S]{0,300}<div id="smBgTv" style="display:none;[^"]*">Set for this TV on the settings page\./);
   // painted when the menu opens and when Customize is painted
   assert.match(lift(MENU, '_syncMenu'), /_cuTvChoiceLocks\(\);/);
-  assert.match(MENU, /_cuLightSize\(_cuShownSize\(prefs\)\);\s*try \{ _cuTvChoiceLocks\(\); \} catch \(eL\) \{\}/);
-  // a size click on such a baggage TV does nothing
-  const seen = { applied: [], saves: 0 };
-  const c = { _acGetToken: () => 'tok', _cuOnBags: () => true, _fidsTvBagSize: () => 'large', _acCurrentCode: () => 'YQM',
-    _cuLightSize() {}, _applyLogoSize(s) { seen.applied.push(s); }, _cuKeep() { seen.saves++; }, _cuApplyHere() {} };
-  vm.runInNewContext(lift(MENU, 'cuSetSize') + ';cuSetSize("small");', c);
-  assert.deepEqual(seen, { applied: [], saves: 0 });
-  c._fidsTvBagSize = () => '';
-  c._cuSaveBagSize = () => true;
-  vm.runInNewContext(lift(MENU, 'cuSetSize') + ';cuSetSize("small");', c);
-  assert.deepEqual(seen, { applied: ['small'], saves: 1 }, 'with none, as before');
-  // and the menu lights the size the TV shows
-  const lit = (tv) => vm.runInNewContext(lift(MENU, '_cuShownSize') + ';_cuShownSize({ logoSize: "medium" });',
-    { _fidsTvBagSize: () => tv, _acCurrentCode: () => 'YQM', fidsBagRowSize: () => '', _fidsRowSize: () => 'small' });
-  assert.equal(lit('large'), 'large');
-  assert.equal(lit(''), 'medium');
+  assert.match(lift(MENU, '_cuPaintForm'), /_cuTvChoiceLocks\(\);/);
   // v24250 — the bar of the gate had a second copy of these controls (the
   // Background squares and their gear, moved into Display of the menu bar),
   // switched off the same way. It is gone: Customize > Background, above, is
