@@ -2834,6 +2834,7 @@ html #fidsTable .td-airline .fids-cell-typed > .fids-airline-wordmark-slot {
   width: 100% !important;
   max-width: 100% !important;
   padding-right: 0 !important; /* 44px of cell padding stand before the flight number */
+  overflow: clip visible !important; /* cuts at its sides only: the cell holds the row (below, two lines) */
 }
 /* (the box of the name does not clip: it is as tall as its line, and the tails
    of g and y in AC Nord hang half a pixel below that, so they were shaved off;
@@ -2854,6 +2855,14 @@ html #fidsTable .fids-airline-name { font-size-adjust: none; }
 /* a name on two lines is broken evenly (fidsFitText puts it there only where
    two lines in the row read bigger than one) */
 html #fidsTable .fids-airline-name.fx-wrap { text-wrap: balance; }
+/* and stands 2px higher, in the part of the row above its line: the last 4px of
+   every row, at any size of row or screen, are the line between two rows. Two
+   lines fill the row, and centred in the whole of it the tails of y, p and g
+   ended 1.5px from its end, white on the light edge of that line. A centred box
+   4px shorter at its top moves up by half of that. The slot starts 2px inside
+   the row and would shave the capitals of Cabinet Grotesk Black there, so it
+   cuts at its sides only (above). */
+html #fidsTable td.td-airline .fids-cell-typed .fids-airline-name.fx-wrap { margin-top: -4px !important; }
 
 /* Inline-block so the shared fitter can measure the span: as a plain inline
    its box has no width of its own. */

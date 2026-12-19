@@ -18,8 +18,10 @@
 // The first tests read the code. The last draws the real board in headless
 // Chrome (tests/render/words.mjs serve/browser: no host but this checkout can
 // be reached) with the feed answered from inside the page, and types the
-// longest names of the board's own tables at 1920x1080 and 1680x1050. It
-// skips when no Chrome is installed.
+// longest names of the board's own tables at 1920x1080, 1680x1050 and 1280x720
+// (where most names stand on two lines), on Small, Medium and Large rows, then
+// takes the lettering files of three airlines away. It skips when no Chrome is
+// installed.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -58,7 +60,7 @@ test('one fitter has the typed name of a row, and the two-second scan does not',
 test('the names are fitted in the task that draws the rows, before they are painted', () => {
   const at = CORE.indexOf('tbody.innerHTML = _newHtml;');
   assert.ok(at > 0);
-  const after = CORE.slice(at, at + 3000);
+  const after = CORE.slice(at, CORE.indexOf('window.flightsDep =', at));   // the rest of render() that is about the table
   const cols = after.indexOf('_fidsDestColumn()'), fit = after.indexOf("_fidsFitRowNames(document.getElementById('fidsTable'))"), timer = after.indexOf('setTimeout');
   assert.ok(cols > 0 && fit > cols, 'after the columns have their widths');
   assert.ok(timer < 0 || fit < timer, 'and not from a timer: the new rows would be painted once with a cut name');
@@ -78,6 +80,9 @@ test('a lettering that does not load becomes a whole name: asked once more, then
   assert.match(CSS, /html #fidsTable \.fids-airline-name \{ font-size-adjust: none; \}/, 'and the width its size says');
   // the box of the name is as tall as its line: clipping there shaves the tails of g and y (AC Nord)
   assert.match(CSS, /html #fidsTable td\.td-airline \.fids-cell-typed \.fids-airline-name \{[^}]*overflow: visible !important;/);
+  // two lines stand above the line between two rows (measured on the board, below)
+  assert.match(CSS, /html #fidsTable td\.td-airline \.fids-cell-typed \.fids-airline-name\.fx-wrap \{ margin-top: -4px !important; \}/);
+  assert.match(CSS, /html #fidsTable \.td-airline \.fids-cell-typed > \.fids-airline-wordmark-slot \{[^}]*overflow: clip visible !important;/);
 });
 
 test('the search never answers with a size it did not measure as fitting', () => {
@@ -124,7 +129,9 @@ const STUB = `(function () {
   };
 })()`;
 
-// every typed name on the list: its size, its lines, and how far its letters run past what clips them
+// every typed name on the list: its size, its lines, how far its letters run past what clips them,
+// how far its ink (the top of a capital, the tail of a y) is from the end of its row, and how much of it
+// is past what clips it above and below
 const NAMES = `(function () {
   return [].map.call(document.querySelectorAll('#fidsTable tbody .fids-airline-name'), function (el) {
     var t = el.firstChild, g = document.createRange(), tr = el.closest('tr').getBoundingClientRect(), L = 1e9, R = -1e9, T = 1e9, B = -1e9, tops = {}, broken = 0;
@@ -132,16 +139,21 @@ const NAMES = `(function () {
     [].forEach.call(g.getClientRects(), function (q) { if (q.width < 0.5) return; L = Math.min(L, q.left); R = Math.max(R, q.right); T = Math.min(T, q.top); B = Math.max(B, q.bottom); tops[Math.round(q.top)] = 1; });
     var r = /[^\\s-]+/g, m;
     while ((m = r.exec(t.nodeValue))) { g.setStart(t, m.index); g.setEnd(t, m.index + m[0].length); if ([].filter.call(g.getClientRects(), function (q) { return q.width > 0.5; }).length > 1) broken++; }
-    var left = -1e9, right = el.closest('td').getBoundingClientRect().right;
+    var cs = getComputedStyle(el), cv = window.__cv || (window.__cv = document.createElement('canvas').getContext('2d')), hi = 1e9, lo = -1e9;
+    cv.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily; r.lastIndex = 0;
+    while ((m = r.exec(t.nodeValue))) { g.setStart(t, m.index); g.setEnd(t, m.index + m[0].length); var k = cv.measureText(m[0]), bl = g.getBoundingClientRect().bottom - k.fontBoundingBoxDescent; hi = Math.min(hi, bl - k.actualBoundingBoxAscent); lo = Math.max(lo, bl + k.actualBoundingBoxDescent); }
+    var ceil = -1e9, foot = 1e9, left = -1e9, right = el.closest('td').getBoundingClientRect().right;
     for (var a = el; a && a.tagName !== 'TABLE'; a = a.parentElement) {
-      if (getComputedStyle(a).overflowX === 'visible') continue;
-      var b = a.getBoundingClientRect(); left = Math.max(left, b.left); right = Math.min(right, b.right);
+      var b = a.getBoundingClientRect(), s = getComputedStyle(a);
+      if (s.overflowY !== 'visible') { ceil = Math.max(ceil, b.top); foot = Math.min(foot, b.bottom); }
+      if (s.overflowX === 'visible') continue;
+      left = Math.max(left, b.left); right = Math.min(right, b.right);
     }
-    return { t: el.textContent, px: parseFloat(getComputedStyle(el).fontSize), lines: Object.keys(tops).length, w: R - L, cut: Math.max(R - right, left - L), tall: (B - T) - tr.height, broken: broken, clips: getComputedStyle(el).overflowY !== 'visible' };
+    return { t: el.textContent, px: parseFloat(getComputedStyle(el).fontSize), lines: Object.keys(tops).length, w: R - L, cut: Math.max(R - right, left - L), tall: (B - T) - tr.height, broken: broken, inkEnd: tr.bottom - lo, shaved: Math.max(ceil - hi, lo - foot), clips: cs.overflowY !== 'visible' };
   });
 })()`;
 
-test('on the board at 1920x1080 and 1680x1050: every name whole when it is drawn, and one size after', { timeout: 6 * 60 * 1000 }, async (t) => {
+test('on the board at 1920x1080, 1680x1050 and 1280x720, in three row sizes: every name whole when it is drawn, and one size after', { timeout: 6 * 60 * 1000 }, async (t) => {
   const { serve, browser, CHROME } = await import(HARNESS);
   if (!CHROME) { t.skip('no Chrome or Chromium installed'); return; }
   const server = await serve();
@@ -160,7 +172,7 @@ test('on the board at 1920x1080 and 1680x1050: every name whole when it is drawn
     await S('Page.enable'); await S('Runtime.enable');
     await S('Emulation.setFocusEmulationEnabled', { enabled: true });
     await S('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
-    for (const [w, h, floor] of [[1920, 1080, 14.25], [1680, 1050, 13.75]]) {
+    for (const [w, h, floor] of [[1920, 1080, 14.25], [1680, 1050, 13.75], [1280, 720, 12]]) {
       const at = `${w}x${h}`;
       await S('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
       await S('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/fids.html?ap=MIA&norotate=1&t=${w}` });
@@ -171,13 +183,12 @@ test('on the board at 1920x1080 and 1680x1050: every name whole when it is drawn
       // the list as it draws itself, handed names: no slide and no poll of its own
       const names = await ev(`(function () {
         clearInterval(pageTimer); window.__held = true; window.fetchLive = function () { return Promise.resolve(); };
-        document.body.setAttribute('data-fids-logo-size', 'small'); window.dispatchEvent(new Event('resize'));
         var seen = {}, typed = [], all = [];
         [AIRLINE_NAME, _AIRLINE_NAME_OVERRIDE, window.FIDS_SHARED_AIRLINE || {}].forEach(function (tb) { Object.keys(tb).forEach(function (c) {
           var n = tcAirline(tb[c], c); if (!n || seen[n]) return; seen[n] = 1; (IATA_TO_WORDMARK[c] ? all : typed).push([c, tb[c], n]); }); });
         Object.keys(IATA_TO_WORDMARK).forEach(function (c) { delete IATA_TO_WORDMARK[c]; });
         var long = function (a, b) { return b[2].length - a[2].length; };
-        var first = ['Contour Airlines', 'Eastern Air Express', 'GlobalX Airlines', 'World Atlantic Airlines'].map(function (n) { return ['ZZ', n, n]; });
+        var first = ['Contour Airlines', 'Eastern Air Express', 'GlobalX Airlines', 'World Atlantic Airlines', 'PAN AM World Airways Dominicana', 'A.P.G. Distribution Systems'].map(function (n) { return ['ZZ', n, n]; });
         window.__names = first.concat(typed.sort(long).slice(0, 30), all.sort(long).slice(0, 30));
         var tpl = data.dep[0];
         window.__show = function (list) {
@@ -188,38 +199,55 @@ test('on the board at 1920x1080 and 1680x1050: every name whole when it is drawn
       assert.ok(names >= 60, at + ': ' + names + ' names');
       const got = await ev(`(async function () {
         var two = function () { return new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); }); };
-        await two(); var out = [];
-        for (var i = 0; i < window.__names.length; i += 10) {
-          var list = window.__names.slice(i, i + 10), want = list.map(function (x) { return x[2]; }).join(), names = function (l) { return l.map(function (x) { return x.t; }).join(); };
-          var drawn, after, n = 0;
-          // (an answer already on its way when the test took over can still put its own rows up: shown again)
-          do {
-            window.__show(list); drawn = ${NAMES}; await two();
-            fidsFitAll(document); window.dispatchEvent(new Event('resize')); await two();
-            after = ${NAMES};
-          } while ((names(drawn) !== want || names(after) !== want) && ++n < 8);
-          out.push({ want: want, drawn: drawn, after: after });
+        var out = [];
+        // the board's own face in the three row sizes, then the face that stands tallest in a Small row
+        for (var [size, face] of [['small', ''], ['medium', ''], ['large', ''], ['small', 'Cabinet Grotesk Black']]) {
+          document.body.setAttribute('data-fids-logo-size', size);
+          if (face) {
+            document.head.appendChild(document.createElement('style')).textContent = '#fidsTable .fids-airline-name { font-family: "' + face + '" !important; }';
+            if (!(await document.fonts.load('20px "' + face + '"')).length) throw new Error('no face ' + face);
+          }
+          window.dispatchEvent(new Event('resize')); await two();
+          for (var i = 0; i < window.__names.length; i += 10) {
+            var list = window.__names.slice(i, i + 10), want = list.map(function (x) { return x[2]; }).join(), names = function (l) { return l.map(function (x) { return x.t; }).join(); };
+            var drawn, after, n = 0;
+            // (an answer already on its way when the test took over can still put its own rows up: shown again)
+            do {
+              window.__show(list); drawn = ${NAMES}; await two();
+              fidsFitAll(document); window.dispatchEvent(new Event('resize')); await two();
+              after = ${NAMES};
+            } while ((names(drawn) !== want || names(after) !== want) && ++n < 8);
+            out.push({ size: size, face: face, rowH: document.querySelector('#fidsTable tbody tr').offsetHeight, want: want, drawn: drawn, after: after });
+          }
         }
-        return out; })()`, 60000);
+        document.head.lastElementChild.remove();
+        return out; })()`, 120000);
+      assert.equal(new Set(got.map((s) => s.rowH)).size, 3, at + ': three row heights: ' + got.map((s) => s.rowH));
       const bad = [];
       for (const s of got) {
         for (const l of [s.drawn, s.after]) assert.equal(l.map((x) => x.t).join(), s.want, at + ': every name is on the list');
         for (const x of s.drawn.concat(s.after)) {
-          const say = `${x.t}: ${x.px}px on ${x.lines} line(s), ${x.w.toFixed(1)}px wide`;
+          const say = `${s.size} rows, ${s.face}${s.face ? ', ' : ''}${x.t}: ${x.px}px on ${x.lines} line(s), ${x.w.toFixed(1)}px wide`;
           if (x.cut > 0.02) bad.push(say + `, cut by ${x.cut.toFixed(2)}px`);
           if (x.px < floor) bad.push(say + `, under the ${floor}px floor`);
           if (x.lines > 2 || x.tall > 0.5) bad.push(say + ', taller than its row');
           if (x.broken) bad.push(say + ', broken inside a word');
           if (x.clips) bad.push(say + ', in a box that clips the tails of its letters');
+          // the last 4px of a row are the line between two rows. Two lines ended 1.5px from the row end, and end
+          // 3.5px from it at the least (2.7 here: another system rounds the same face by half a pixel)
+          if (x.lines === 2 && x.inkEnd < 2.7) bad.push(say + `, its tails on the line under the row (${x.inkEnd.toFixed(1)}px from its end)`);
+          if (x.shaved > 0.02) bad.push(say + `, shaved by ${x.shaved.toFixed(2)}px above or below`);
         }
-        s.drawn.forEach((x, i) => { const y = s.after[i]; if (!y || y.px !== x.px || y.lines !== x.lines) bad.push(`${x.t}: ${x.px}px when drawn, ${y && y.px}px after`); });
+        s.drawn.forEach((x, i) => { const y = s.after[i]; if (!y || y.px !== x.px || y.lines !== x.lines) bad.push(`${s.size} rows, ${x.t}: ${x.px}px when drawn, ${y && y.px}px after`); });
       }
       assert.deepEqual(bad, [], at + ':\n' + bad.join('\n'));
-      const of = (n) => got.flatMap((s) => s.drawn).find((x) => x.t === n);
+      for (const face of ['', 'Cabinet Grotesk Black']) assert.ok(got.some((s) => s.face === face && s.drawn.some((x) => x.lines === 2)), at + ': some names are on two lines ' + face);
+      const of = (n) => got.filter((s) => s.size === 'small' && !s.face).flatMap((s) => s.drawn).find((x) => x.t === n);
       assert.equal(of('Contour Airlines').lines, 1);
       if (w === 1920) assert.equal(of('Contour Airlines').px, 26, 'at the size of every other typed name');
       // the fraction of a pixel: a box a fifth of a pixel short of the name still never cuts it
       const frac = await ev(`(async function () {
+        document.body.setAttribute('data-fids-logo-size', 'small'); window.dispatchEvent(new Event('resize'));
         window.__show(window.__names.slice(0, 1));
         var el = document.querySelector('#fidsTable tbody .fids-airline-name'), slot = el.closest('.fids-airline-wordmark-slot');
         var g = document.createRange(); g.selectNodeContents(el); var w0 = g.getBoundingClientRect().width, pad = parseFloat(getComputedStyle(slot).paddingLeft) + parseFloat(getComputedStyle(slot).paddingRight);
@@ -229,6 +257,30 @@ test('on the board at 1920x1080 and 1680x1050: every name whole when it is drawn
         return { w0: w0, room: el.getBoundingClientRect().width, now: ${NAMES}[0] }; })()`);
       assert.ok(Math.abs(frac.w0 - frac.room - 0.2) < 0.05, at + ': the box is a fifth of a pixel short of the name: ' + JSON.stringify(frac));
       assert.ok(frac.now.cut <= 0.02, at + ': and the name is whole in it: ' + JSON.stringify(frac));
+      // a lettering file that is not there: asked for once more, then the name, whole from the first frame it is in
+      const lost = await ev(`(async function () {
+        var two = function () { return new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); }); };
+        // (three codes no airline holds: a known code brings its own name)
+        var codes = ['ZZ', 'ZY', 'ZV', 'ZQ', 'QZ', 'XZ'].filter(function (c) { return tcAirline('Eastern Air Express', c) === 'Eastern Air Express'; }).slice(0, 3), asked = [];
+        codes.forEach(function (c) { IATA_TO_WORDMARK[c] = 'no-such-lettering-' + c.toLowerCase(); });
+        document.addEventListener('error', function (e) { if (e.target.closest('#fidsTable') && /no-such-lettering/.test(e.target.src || '')) asked.push(e.target.src.split('/').pop().replace(/=.*/, '')); }, true);
+        window.__show(window.__names.slice(1, 4).map(function (x, i) { return [codes[i], x[1], x[2]]; }));
+        var pictures = document.querySelectorAll('#fidsTable tbody img.fids-airline-wordmark').length, frames = 0, cut = [], typed = 0, t0 = performance.now();
+        while (performance.now() - t0 < 20000) {
+          await new Promise(requestAnimationFrame); frames++;
+          var l = ${NAMES}; l.forEach(function (x) { if (x.cut > 0.02) cut.push(x.t + ' ' + x.cut.toFixed(1)); });
+          if (l.length === 3 && ++typed > 5) break;
+        }
+        var was = ${NAMES}; fidsFitAll(document); await two(); var now = ${NAMES};
+        codes.forEach(function (c) { delete IATA_TO_WORDMARK[c]; });
+        return { pictures: pictures, asked: asked, cut: cut, was: was, now: now, typedCells: document.querySelectorAll('#fidsTable tbody .fids-cell-typed .fids-airline-name').length }; })()`, 40000);
+      assert.equal(lost.pictures, 3, at + ': the three rows started with a lettering file: ' + JSON.stringify(lost));
+      assert.equal(lost.asked.length, 6, at + ': each file was asked for twice: ' + lost.asked);
+      assert.equal(lost.asked.filter((x) => /\?r$/.test(x)).length, 3, at + ': the second time past the cache: ' + lost.asked);
+      assert.deepEqual(lost.was.map((x) => x.t), ['Eastern Air Express', 'GlobalX Airlines', 'World Atlantic Airlines'], at + ': then each is its name');
+      assert.equal(lost.typedCells, 3, at + ': in the cell of a typed name');
+      assert.deepEqual(lost.cut, [], at + ': never cut, in any frame');
+      assert.deepEqual(lost.now.map((x) => x.px), lost.was.map((x) => x.px), at + ': and one size from the start');
     }
   } finally {
     b.close();

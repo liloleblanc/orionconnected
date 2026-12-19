@@ -5149,11 +5149,13 @@ function _gcLineRoom(el, part) {
 // and again only when its text, its box, the screen or the fonts change. In
 // order: the size of every other typed name; smaller on its one line; and two
 // lines, broken at a space and never in a word, from the size where two lines
-// in the row read bigger than one (keep: 1). That size is the floor of a name,
-// the largest type the row holds twice: 15.25px on a Small row, 17.5px on a
-// Medium one, 20.25px on a Large one, where the floor of a 1680x1050 screen
-// (fidsFitFloor) is 13.75px. The cell gives a typed name the width the mark
-// leaves of its column, not the 218px slot of the lettering files
+// in the row read bigger than one (keep: 1): the largest type the row holds
+// twice. In the default typeface, where the name is not also limited by its
+// width, that is 15.25px on a Small row, 17.5px on a Medium one and 20.25px on
+// a Large one. A name too wide for that on two lines goes on down, and other
+// typefaces hold a little less. The floor of a name is the floor of the screen
+// (fidsFitFloor: 13.75px at 1680x1050). The cell gives a typed name the width
+// the mark leaves of its column, not the 218px slot of the lettering files
 // (.fids-cell-typed, display-overrides.css), so most names keep the full size.
 // tests/airline-names-never-cut.test.js
 var _FIDS_ROW_NAME_FIT = { sel: '#fidsTable tbody .fids-airline-name', box: '.fids-airline-wordmark-slot', lines: 2, keep: 1, h: _fxBoardCellH, hWrap: true };
