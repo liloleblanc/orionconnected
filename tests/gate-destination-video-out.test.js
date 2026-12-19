@@ -222,7 +222,8 @@ test('the console no longer hides a video overlay when it opens, nor resets a vi
 const PURE = [
   line(/\nvar FIDS_AD_SECONDS_MIN = \d+;/, 'the least time on screen'),
   line(/\nvar FIDS_AD_SECONDS_MAX = \d+;/, 'the most time on screen'),
-  fnSource('fidsAdSlotPlan'), fnSource('fidsAdSeconds'), fnSource('fidsAdLoops'), fnSource('fidsAdYouTubeSrc')
+  fnSource('fidsAdSlotPlan'), fnSource('fidsAdSeconds'), fnSource('fidsAdLoops'), fnSource('fidsAdYouTubeSrc'),
+  fnSource('fidsAdForFlight'), fnSource('fidsAdFlightCodes')
 ].join('\n');
 
 function deckFor({ assign, stream = false }) {

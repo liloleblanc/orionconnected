@@ -68632,6 +68632,11 @@ try {
 //     its time on screen if that comes first.
 //   A YouTube playlist plays as a playlist (embed videoseries), looping over
 //     the whole list when loop is on.
+//   Which flights (playback.to, v24274): a list of airports, like YQM. The ad
+//     plays only on a gate whose flight goes to one of them or stops there on
+//     the way (fidsAdForFlight): a video about Moncton plays to the people
+//     going to Moncton, at any airport, and not to the ones leaving it. No
+//     list, or an empty one: every flight of the airline, as before.
 // Links pasted on one screen (local-media.js, marked local) are not part of
 // the airline lists: they keep their turn after them, as before.
 // ════════════════════════════════════════════════════════════════════════
@@ -68678,6 +68683,42 @@ function fidsAdSeconds(item) {
 function fidsAdLoops(item) {
   var pb = item && item.playback;
   return !(pb && pb.loop === false);
+}
+
+/**
+ * Whether an ad plays on a flight that goes to these airports (codes, from
+ * fidsAdFlightCodes). An ad with no list of its own plays on every flight, and
+ * so does one whose list holds nothing that is an airport code: a broken entry
+ * is passed over. An ad with a list plays nowhere without a flight.
+ */
+function fidsAdForFlight(item, codes) {
+  var to = item && item.playback && item.playback.to, only = [];
+  if (Array.isArray(to)) {
+    to.forEach(function (c) {
+      var k = (typeof c === 'string') ? c.trim().toUpperCase() : '';
+      if (/^[A-Z]{3}$/.test(k)) only.push(k);
+    });
+  }
+  if (!only.length) return true;
+  return Array.isArray(codes) && only.some(function (k) { return codes.indexOf(k) >= 0; });
+}
+
+/**
+ * The airports the flight of the gate goes to: its destination and each stop
+ * on the way, as the Algonquin page and the hotel lists read them (_locIata,
+ * _flightLegs). Never the airport of the screen itself: people are leaving it.
+ * No flight on the gate: none.
+ */
+function fidsAdFlightCodes(cf, home) {
+  var out = [], here = String(home || '').toUpperCase();
+  if (!cf) return out;
+  var legs = [];
+  try { legs = (typeof _flightLegs === 'function') ? _flightLegs(cf) : []; } catch (e) { legs = []; }
+  [cf._locIata].concat(Array.isArray(legs) ? legs : []).forEach(function (c) {
+    var k = String(c || '').trim().toUpperCase();
+    if (k && k !== here && out.indexOf(k) < 0) out.push(k);
+  });
+  return out;
 }
 
 /** The YouTube embed address for a library video or playlist, or empty when it cannot play. */
@@ -69165,9 +69206,13 @@ function _buildGateAdSlideList() {
       // plays nothing) is left out before the plan, so one ad only never
       // picks a main ad that cannot play and shows nothing: the first ad
       // that plays takes its place
+      // v24274 — and so is an ad for other flights than the one on this gate
+      // (playback.to): read again at each turn, so a gate that goes to its next
+      // flight plays the ads of that flight from its next slide on
+      var _goesTo = fidsAdFlightCodes(window._gateCurrentFlight, window._gateIata);
       var _plays = function (e) {
         var it = e && e.item;
-        return !!(it && (it.url || it.ytId) && !(it.source === 'youtube' && !fidsAdYouTubeSrc(it, '')));
+        return !!(it && (it.url || it.ytId) && !(it.source === 'youtube' && !fidsAdYouTubeSrc(it, '')) && fidsAdForFlight(it, _goesTo));
       };
       vids = Array.isArray(vids) ? vids.filter(_plays) : [];
       imgs = Array.isArray(imgs) ? imgs.filter(_plays) : [];

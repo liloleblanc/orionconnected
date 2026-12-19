@@ -2027,10 +2027,31 @@ __name(handleAddYouTubeLibraryItem, "handleAddYouTubeLibraryItem");
 //             "indefinite" (the old "stay until next flight", still on saved
 //             ads: the screens give it the usual time); null or "" takes it off
 //   loop      true or false; null takes it off (the screens then loop)
+//   to        v24274 — the flights it plays on, by where they go: 1 to 20
+//             airport codes, like ["YQM"], kept in capitals, each once. null or
+//             [] takes it off (every flight of the airline, as with none)
 // Anything else is refused with the reason; nothing already stored is touched.
-const MEDIA_SECONDS_MIN = 3, MEDIA_SECONDS_MAX = 600;
+const MEDIA_SECONDS_MIN = 3, MEDIA_SECONDS_MAX = 600, MEDIA_CITIES_MAX = 20;
+// The airport codes of playback.to as they are kept, or null when one of them
+// is not a code (or it is no list at all).
+function mediaCities(to) {
+  if (!Array.isArray(to)) return null;
+  const out = [];
+  for (const c of to) {
+    const code = typeof c === "string" ? c.trim().toUpperCase() : "";
+    if (!/^[A-Z]{3}$/.test(code)) return null;
+    if (!out.includes(code)) out.push(code);
+  }
+  return out;
+}
+__name(mediaCities, "mediaCities");
 function mediaPlaybackProblem(pb) {
   if ("loop" in pb && pb.loop !== null && typeof pb.loop !== "boolean") return "loop must be true or false";
+  if (pb.to !== undefined && pb.to !== null) {
+    const cities = mediaCities(pb.to);
+    if (!cities) return "to must be a list of three-letter airport codes, like YQM";
+    if (cities.length > MEDIA_CITIES_MAX) return `to must be ${MEDIA_CITIES_MAX} airports at most`;
+  }
   if (!("duration" in pb)) return "";
   const d = pb.duration;
   if (d === null || d === "" || d === undefined) return "";
@@ -2049,7 +2070,8 @@ function mediaPlaybackProblem(pb) {
 __name(mediaPlaybackProblem, "mediaPlaybackProblem");
 
 // Admin-only — update a library item's editable fields (label, playback
-// settings). Body keys: { label?, playback?: { loop, duration } }.
+// settings). Body keys: { label?, playback?: { loop, duration, to } }; a key
+// of playback that is not sent stays as it is.
 // Source/type/id can't be changed; delete + re-add for that.
 async function handlePatchLibraryItem(request, env, payload, origin, itemId) {
   if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
@@ -2080,6 +2102,11 @@ async function handlePatchLibraryItem(request, env, payload, origin, itemId) {
     const dur = body.playback.duration;
     if (dur === null || dur === "") delete item.playback.duration;
     else if (dur !== undefined) item.playback.duration = typeof dur === "string" ? dur.trim().toLowerCase() : dur;
+    if (body.playback.to !== undefined) {
+      const cities = mediaCities(body.playback.to || []);
+      if (cities.length) item.playback.to = cities;
+      else delete item.playback.to;
+    }
   }
   item.updatedAt = Date.now();
   lib.updatedAt = Date.now();
