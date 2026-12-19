@@ -439,7 +439,7 @@ test('a card under the page of its gate is not drawn again by a refresh, so it a
 });
 
 // ── 5. THE WORDS ─────────────────────────────────────────────────────────
-// v24267 — the card of the list was drawn anew. v24271: the short rows and the
+// v24267 — the card of the list was drawn anew. v24273: the short rows and the
 // card of a flight on the belt have its arrangement, in a sheet of their own
 test('a short row is arranged as the list\'s card is, in styles of its own', () => {
   const A = app({ list: [dep('AC1', 30, '4')] });
