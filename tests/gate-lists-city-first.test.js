@@ -475,7 +475,7 @@ function builder(o = {}) {
   };
   ctx.window = ctx;
   vm.createContext(ctx);
-  const fns = ['fidsAdSlotPlan', 'fidsAdLoops', 'fidsAdYouTubeSrc', '_flightLegs', '_gateAdListId', '_gateAdIsList', '_gateAdCityCodes', 'fidsAdCityVideos', 'fidsAdAwayTable', '_gateAdHome', '_gateAdCityTable', 'fidsAdCityTogether'];
+  const fns = ['fidsAdSlotPlan', 'fidsAdForFlight', 'fidsAdFlightCodes', 'fidsAdLoops', 'fidsAdYouTubeSrc', '_flightLegs', '_gateAdListId', '_gateAdIsList', '_gateAdCityCodes', 'fidsAdCityVideos', 'fidsAdAwayTable', '_gateAdHome', '_gateAdCityTable', 'fidsAdCityTogether'];
   vm.runInContext([...fns.map(topFn), o.without ? '' : topFn('_gateAdCityTogether'), build].join('\n'), ctx);
   return () => Array.from(ctx._buildGateAdSlideList());
 }
