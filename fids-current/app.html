@@ -6,7 +6,7 @@
 <!-- v24145 — host-airport.js first: the desktop request below builds its
      board link with fidsBoardUrl, and the note above the title says why the
      app loads this file at all. -->
-<script src="js/host-airport.js?v=24259"></script>
+<script src="js/host-airport.js?v=24261"></script>
 <script>
 /* v24139 — A PHONE THAT ASKS ITS BROWSER FOR THE DESKTOP SITE GETS THE BOARD.
    Request desktop site on the app only reloaded the app: the browser asks
@@ -52,7 +52,7 @@
      before the app resolves its airport, hence the head. -->
 <title>Airport Companion</title>
 <!-- the two faces of the hotel lists (Playfair Display, Montserrat: SIL OFL), shared with the cards of the gates -->
-<link rel="stylesheet" href="css/hotel-list-card.css?v=24259">
+<link rel="stylesheet" href="css/hotel-list-card.css?v=24261">
 <style>
   /* v24030 — the boards' own face, Bricolage Grotesque (SIL OFL), from this
      site's own files (the boards' font.css faces), not Inter from Google */
@@ -265,6 +265,8 @@
   .fcard .al{display:flex;align-items:center;gap:7px;min-width:0;}
   .tile{width:22px;height:22px;border-radius:6px;flex:none;object-fit:cover;display:block;}
   .tile.emb{object-fit:contain;border-radius:0;}
+  /* an emblem that is a whole opaque square (tileOf says which) is drawn as a tile is: filled, with its corners */
+  .tile.emb.sq{object-fit:cover;border-radius:6px;}
   .tile.mono{display:inline-flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:800;color:#ffffff;letter-spacing:.02em;}
   /* the airline's own wordmark: its colours by day, white lettering at night */
   .wm{display:block;flex:none;height:15px;}
@@ -434,6 +436,7 @@
   @media(prefers-color-scheme:dark){:root[data-theme="auto"] .dt-hero{background:var(--hero-n,var(--hero,#0b1f3a));color:var(--hero-ink-n,var(--hero-ink,#ffffff));}}
   .dt-brand{display:flex;align-items:center;justify-content:center;gap:10px;min-height:34px;}
   .dt-brand .tile{width:34px;height:34px;border-radius:9px;}
+  .dt-brand .tile.emb.sq{border-radius:9px;}
   .dt-brand .tile.mono{font-size:12px;}
   .dt-brand .wm{height:22px;}
   .dt-brand img.wm{max-width:58vw;object-position:center;}
@@ -728,15 +731,15 @@
 </div>
 
 <!-- v24030 — the boards' store: the clock rule (boardTime) and their words -->
-<script src="js/board-strings.js?v=24259"></script>
-<script src="js/shared-names.js?v=24259"></script>
+<script src="js/board-strings.js?v=24261"></script>
+<script src="js/shared-names.js?v=24261"></script>
 <!-- the names of the places, anywhere, that the shared names do not have (placeOf) -->
-<script src="js/earth-places.js?v=24259"></script>
-<script src="data/airline-colors.js?v=24259"></script>
-<script src="js/feed-router.js?v=24259"></script>
+<script src="js/earth-places.js?v=24261"></script>
+<script src="data/airline-colors.js?v=24261"></script>
+<script src="js/feed-router.js?v=24261"></script>
 <!-- the hotel lists: the lists of a city and their rules (season, areas), shared with the
      cards of the gates -->
-<script src="js/hotel-list-card.js?v=24259"></script>
+<script src="js/hotel-list-card.js?v=24261"></script>
 <script>
 const PROXY='https://fids-proxy.n-leblanc1984.workers.dev';
 const SVG={
@@ -1200,7 +1203,11 @@ const WM_INK={AC:'#111111',WS:'#00AC9D',PD:'#152C53',TS:'#16335F',F8:'#2BA84A',P
 function tileOf(code){
   const c=String(code||'').toUpperCase();
   const t=window.FIDS_SHARED_TILE&&FIDS_SHARED_TILE[c]; if(t)return {u:t,k:'tile'};
-  const e=window.FIDS_SHARED_EMBLEM&&FIDS_SHARED_EMBLEM[c]; if(e)return {u:e,k:'emb'};
+  // Two emblems are a whole opaque square, the form each airline serves on its own site (Eastern Air
+  // Express, Advanced Air): the lists draw them as they draw a tile, filled and with its corners
+  // (.tile.emb.sq), where an emblem on a clear ground is set whole inside a square box.
+  const square={BBQ:1,AN:1};
+  const e=window.FIDS_SHARED_EMBLEM&&FIDS_SHARED_EMBLEM[c]; if(e)return {u:e,k:square[c]?'emb sq':'emb'};
   return null;
 }
 function _lum(h){const m=/^#?([0-9a-f]{6})$/i.exec(String(h||''));if(!m)return 0;const n=parseInt(m[1],16);return (0.2126*((n>>16)&255)+0.7152*((n>>8)&255)+0.0722*(n&255))/255;}
@@ -1398,6 +1405,11 @@ function heroColors(code){
   return {bg:bg, ink:(b&&b.r1Text)||'#ffffff', light:light, night:night};
 }
 function heroBrand(code,name,light,ground){
+  // The hero is the bar colour of the airline. An emblem that is a square of bands, one of them that
+  // same colour, loses that band there (Eastern Air Express: its navy band on its navy bar, and the
+  // edge of the picture with it), so the hero types the name alone, as the Welcome card of the gate
+  // does (WELCOME_CARD_NO_EMBLEM in fids-core.js). The lists keep the emblem.
+  const nameAlone={BBQ:1};
   const u=wmUrls(code), nm=esc(name);
   let wm;
   if(!u) wm=name===code?'':'<div class="dt-name">'+nm+'</div>';
@@ -1412,7 +1424,7 @@ function heroBrand(code,name,light,ground){
         :'<img class="wm wm-l" src="'+u[0]+'" alt="'+nm+'">')+white;
     } else wm=white;
   }
-  return '<div class="dt-brand">'+tileHtml(code,ground)+wm+'</div>';
+  return '<div class="dt-brand">'+(nameAlone[String(code||'').toUpperCase()]?'':tileHtml(code,ground))+wm+'</div>';
 }
 // ── THE AIRCRAFT, AS THE BOARDS NAME AND DRAW IT (BD 6) ──────────────────────
 // The app named and drew an aircraft with short tables of its own, made from
@@ -2159,7 +2171,7 @@ function wxHtml(code){if(!WX_ON||!code)return '';const t=wxTemp(code);return '<s
 function _coords(){
   if(window.AIRPORT_COORDS)return Promise.resolve(window.AIRPORT_COORDS);
   if(!_coordsP)_coordsP=new Promise(function(ok){
-    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24259';
+    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24261';
     sc.onload=function(){ok(window.AIRPORT_COORDS||{});};sc.onerror=function(){_coordsP=null;ok({});};
     document.head.appendChild(sc);
   });

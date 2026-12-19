@@ -2,10 +2,10 @@
   "_meta": {
     "description": "Unified, browsable catalog of all static assets. Regenerable data per docs/ARCHITECTURE.md — run python3 scripts/assets/build-manifest.py fids-current; never hand-edit.",
     "generator": "scripts/assets/build-manifest.py",
-    "total": 3042,
+    "total": 3045,
     "by_category": {
       "ad": 9,
-      "airline": 1242,
+      "airline": 1245,
       "background": 193,
       "brand": 5,
       "hotel": 971,
@@ -10131,9 +10131,9 @@
       "category": "airline",
       "subcategory": "tile",
       "group": "Airline tile logos (row icons)",
-      "name": "Vietravel Airlines",
-      "iata": "--",
-      "country": "Vietnam",
+      "name": "Contour Airlines",
+      "iata": "LF",
+      "country": "United States",
       "ext": "svg"
     },
     {
@@ -12084,6 +12084,28 @@
       "ext": "svg"
     },
     {
+      "path": "/logos/airlines/us-regional/advanced-air-emblem.png",
+      "file": "advanced-air-emblem.png",
+      "category": "airline",
+      "subcategory": "us-regional",
+      "group": "Airlines — US regional",
+      "name": "advanced air emblem",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
+      "path": "/logos/airlines/us-regional/advanced-air-symbol-blue.png",
+      "file": "advanced-air-symbol-blue.png",
+      "category": "airline",
+      "subcategory": "us-regional",
+      "group": "Airlines — US regional",
+      "name": "advanced air symbol blue",
+      "iata": "",
+      "country": "",
+      "ext": "png"
+    },
+    {
       "path": "/logos/airlines/us-regional/comair-logo.jpg",
       "file": "comair-logo.jpg",
       "category": "airline",
@@ -12093,6 +12115,17 @@
       "iata": "",
       "country": "",
       "ext": "jpg"
+    },
+    {
+      "path": "/logos/airlines/us-regional/eastern-air-express-emblem.png",
+      "file": "eastern-air-express-emblem.png",
+      "category": "airline",
+      "subcategory": "us-regional",
+      "group": "Airlines — US regional",
+      "name": "eastern air express emblem",
+      "iata": "",
+      "country": "",
+      "ext": "png"
     },
     {
       "path": "/logos/airlines/us-regional/endeavor-air-monochrome-black.svg",

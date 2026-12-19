@@ -11118,6 +11118,13 @@ const AIRLINE_BRAND = {
   'FD': { bg1:'#8D1414', bg2:'#2C2B2F', bg3:'#E51837', accent:'#E32526', name:'Thai AirAsia' },
   // Central Mountain Air: the deeper red of its buttons to its black, its button red #DC2F27.
   '9M': { bg1:'#B52720', bg2:'#000000', bg3:'#DC2F27', accent:'#D42E12', name:'Central Mountain Air' },
+  // Eastern Air Express: the navy of goeasternair.com from one end to the other (its stylesheet states one
+  // navy and no darker step of it, so none is made up here), its sky blue as the third colour.
+  'BBQ': { bg1:'#010F3C', bg2:'#010F3C', bg3:'#68B1CD', accent:'#010F3C', name:'Eastern Air Express' },
+  // Contour: the navy of its header bar to its deep navy, its bright blue.
+  'LF': { bg1:'#003082', bg2:'#001871', bg3:'#005EB8', accent:'#003082', name:'Contour Airlines' },
+  // Advanced Air: its deep blue to its midnight, the slate blue of its site icon.
+  'AN': { bg1:'#0C233F', bg2:'#0A1423', bg3:'#313E64', accent:'#313E64', name:'Advanced Air' },
   // Royal Brunei: its browns #563C18 to #412D12, the brown #645138 of its rail (its yellow is a line only).
   'BI': { bg1:'#563C18', bg2:'#412D12', bg3:'#645138', accent:'#645138', name:'Royal Brunei' },
   // Air Cote d Ivoire: its dark green #027031 to its black, its primary green #1BA455.
@@ -13556,6 +13563,10 @@ const AIRLINE_ACCENT = {
   // the white words of the tabs at 1.27 to 1), Air Cote d Ivoire its dark green (white words read on it,
   // not on its bright green), ASKY its brown.
   'VJ':'#D91A21','D7':'#E32526','FD':'#E32526','9M':'#D42E12','BI':'#645138','HF':'#027031','KP':'#6C321A',
+  // Three more, each read off the site of the airline (data/airline-colors.js says where, beside its row):
+  // Eastern Air Express the navy of goeasternair.com, Contour the navy of its header bar, Advanced Air the
+  // slate blue of its own site icon.
+  'BBQ':'#010F3C','LF':'#003082','AN':'#313E64',
 };
 
 
@@ -16924,6 +16935,15 @@ window._BADGE_TILE_BRANDS = {
   // (it is a disc cut by its own square; set inside a margin it showed a flat white side).
   '3H':  { bg: '#FFFFFF', icon: '/logos/airlines/canadian-regional/airinuit-emblem.svg', fill: true },
   'AIE': { bg: '#FFFFFF', icon: '/logos/airlines/canadian-regional/airinuit-emblem.svg', fill: true },
+  // Eastern Air Express: the emblem of goeasternair.com, a whole square of its bands (navy, sky blue,
+  // gold and white) and the only form the site serves it in, a bitmap. It fills the orb as it is, with
+  // no disc behind it; the five badges take the sky blue its stylesheet states (#68B1CD, its sub-headings).
+  // The picture is a soft crop the site made, and its sky band measures #7DB2C2, 4 from the stated value
+  // by CIEDE2000: the stylesheet is what the tables take, never a sampled picture.
+  'BBQ': { bg: '#68B1CD', icon: '/logos/airlines/us-regional/eastern-air-express-emblem.png', fill: true },
+  // Advanced Air: the square icon of its own site, its white winged A on its slate blue, a bitmap. It
+  // fills the orb as it is; the five badges take that slate blue.
+  'AN':  { bg: '#313E64', icon: '/logos/airlines/us-regional/advanced-air-emblem.png', fill: true },
   // White outside, the emblem in its own colours inside, for marks that were inked white on a disc
   // or set on a disc that swallowed them. STARLUX: two golds. Korean Air: its dark blue taegeuk
   // of 2025. Asiana: its red wing, which sat on a blue that is not an Asiana colour. Thai: gold,
@@ -16979,7 +16999,7 @@ window._ORB_TILE_GROUNDS = {
   'PCM':'#0B3D91', 'PGT':'#FDC33C', 'PIA':'#064D2F', 'PSC':'#1F5FBF', 'PTR':'#042444', 'RAM':'#C20831',
   'RBA':'#FFE600', 'REU':'#005695', 'RJA':'#6B6969', 'RNA':'#FA260F', 'ROT':'#003366', 'RWD':'#F9E20E',
   'RXA':'#003F74', 'RYR':'#073590', 'RZO':'#6ECEF0', 'SAA':'#003DA5', 'SAS':'#2B3087', 'SBI':'#BED600',
-  'SCX':'#034484', 'SEJ':'#E51937', 'SEY':'#0065A4', 'SIA':'#1D4886', 'SJX':'#0F2D3C', 'SKU':'#59237F',
+  'SCX':'#034484', 'SEJ':'#E51937', 'SEY':'#0065A4', 'SIA':'#1D4886', 'SJX':'#0F2D3C', 'SKU':'#50015C',
   'SKW':'#1C4E9C', 'SKY':'#1E398D', 'SLM':'#CC1719', 'SOL':'#F9B617', 'SRQ':'#8ECAE0', 'STP':'#019901',
   'SUD':'#EFE900', 'SVA':'#0A6937', 'SWA':'#304CB2', 'SWR':'#E60005', 'SXS':'#EE5F2A', 'SYR':'#172983',
   'SZN':'#D41219', 'TAP':'#46A41A', 'TAR':'#D40000', 'TCV':'#6B4AA8', 'TGW':'#FFE900', 'TGZ':'#EB1F37',
@@ -17162,7 +17182,17 @@ window._GATE_ORB_LOOKS = {
   // Republic flies for three mainlines and has no emblem: its orb is the gate carrier, never
   // letters. GoJet, Air Wisconsin, CommuteAir and Compass the same: regionals in the livery of a
   // mainline, with no emblem of their own on disk.
-  'YX': { none: 1 }, 'G7': { none: 1 }, 'ZW': { none: 1 }, 'C5': { none: 1 }, 'CP': { none: 1 }
+  'YX': { none: 1 }, 'G7': { none: 1 }, 'ZW': { none: 1 }, 'C5': { none: 1 }, 'CP': { none: 1 },
+  // Two airlines whose mark came from their own site, each a square bitmap.
+  // Eastern Air Express: glyphs in its navy on the sky blue of its badges. Its emblem is a whole square
+  // of bands and fills the orb, so the orb meets a panel with each band it carries to its edge: rim is
+  // the navy band as the picture paints it (a quarter of the rim of the orb), which is the navy of its
+  // own panel to the eye. window._gateLowerPair reads it and gives the Your Aircraft panel a flat that
+  // band stands clear of.
+  // Advanced Air: its site icon is a slate blue square, which sinks into every dark card, so its column
+  // is white and carries the navy cut of the same winged A that its site serves for light grounds.
+  'BBQ': { ink: '#010F3C', rim: ['#020C3C'] },
+  'AN': { whiteArt: '/logos/airlines/us-regional/advanced-air-symbol-blue.png' }
 };
 
 // One ink for a ground: white where white reads on it at 3 to 1 or better, else a dark ink.
@@ -18147,7 +18177,13 @@ window._gateLowerPair = function (code) {
     var ringC = '';
     try { var KR = window._gateCardPaint(raw, true); ringC = window._gateColumnRing(raw, KR.at, KR.kind === 'dark'); } catch (eR) { ringC = ''; }
     if (ringC) disc = ringC;
-    if (!window._gateDiscSinks(disc, p.b) && window._gateRingClear(ringC, [p.b])) return out;
+    // A PICTURE THAT FILLS ITS ORB WITH BANDS OF MORE THAN ONE COLOUR meets the panel with every band
+    // it carries to its edge, not only with the ground its badges take (rim, in its row of the table of
+    // looks). Where one of those bands would be lost in the panel, the panel takes the first flat every
+    // band stands clear of, as it does for a round badge, the grey of the grey wave among them.
+    var rims = [].concat((window._GATE_ORB_LOOKS && window._GATE_ORB_LOOKS[D.carrier] && window._GATE_ORB_LOOKS[D.carrier].rim) || []);
+    var rimLost = function (d) { return rims.some(function (r) { return window._gateDiscSinks(r, d); }); };
+    if (!window._gateDiscSinks(disc, p.b) && window._gateRingClear(ringC, [p.b]) && !rimLost(p.b)) return out;
     var words = (typeof RC2_B_WORDS !== 'undefined') ? RC2_B_WORDS : ['#FFFFFF'];
     var list = [window._gateCardFlat(raw), window._GATE_CARD_DARKS[D.carrier], window._GATE_CARD_DARK];
     // a column whose orb is a round badge (window._gateOrbBadge) has no white disc to fall back on: its
@@ -18155,13 +18191,13 @@ window._gateLowerPair = function (code) {
     // where its discs meet it, as the panel of the Your Aircraft orb of an operator is (window._gateCardOrb),
     // and where none will do it takes, of those that hold the words, the one its discs differ from most
     // (a ring mark is offered the same grey, and takes the flat its ring differs from most likewise)
-    var badge = !!window._gateOrbBadge(raw) || !!ringC;
+    var badge = !!window._gateOrbBadge(raw) || !!ringC || rims.length > 0;
     if (badge) list.push(window._GATE_CARD_GREY);
     var far = '', farE = window._orbDeltaE(disc, p.b);
     for (var i = 0; i < list.length; i++) {
       var d = list[i];
       if (!d || words.some(function (w) { return _rc2Contrast(d, w) < 4.5; })) continue;
-      if (window._gateDiscSinks(disc, d) || !window._gateRingClear(ringC, [d])) {
+      if (window._gateDiscSinks(disc, d) || !window._gateRingClear(ringC, [d]) || rimLost(d)) {
         if (badge && window._orbDeltaE(disc, d) > farE) { farE = window._orbDeltaE(disc, d); far = String(d).toUpperCase(); }
         continue;
       }
@@ -19009,6 +19045,8 @@ var AIRLINE_EMBLEM_FILES = window._AIRLINE_EMBLEM_FILES = {
         '4N':  '/logos/airline-tiles/AirNorth-Emblem.svg',   // Air North
         '3H':  '/logos/airline-tiles/AIE.svg',               // v24150 — Air Inuit: its tile named here, where it was reached only after a missing file
         'DM':  '/logos/airline-tiles/DWI.svg',               // v24150 — Arajet: its tile, as supplied (the orb printed the letters DM before)
+        'BBQ': '/logos/airlines/us-regional/eastern-air-express-emblem.png',   // Eastern Air Express: the emblem of its own site (the orb printed the letters BBQ before)
+        'AN':  '/logos/airlines/us-regional/advanced-air-emblem.png',          // Advanced Air: the icon of its own site (the orb printed the letters AN before)
         'YN':  '/logos/airline-tiles/CRQ.svg',               // v24150 — Air Creebec: its tile, as supplied art on its own ground; the emblem is black and is never inked white
         // US majors — symbol-only emblems (rendered white on the accent badge)
         // v23394 — was united-globe-clean.svg, which is fill="#FFFFFF" and
@@ -38606,7 +38644,7 @@ const AIRLINE_NAME = {
   'JJ':'LATAM BRASIL','AD':'AZUL',         'LA':'LATAM',       'JA':'JETSMART',    'AR':'AEROLINEAS',
   'CM':'COPA',        'AV':'AVIANCA',      'MX':'BREEZE',      'AM':'AEROMEXICO',  'XN':'MEXICANA',  'G3':'GOL',
   'Y4':'VOLARIS',     'VB':'VIVAAEROBUS', 'UP':'BAHAMASAIR',  '4C':'LATAM',
-  'H2':'SKY AIRLINE', 'ZP':'PARANAIR',     /* v23230 — MIA feed rows that rendered as raw codes in the app */
+  'H2':'SKY AIRLINE', 'H8':'SKY AIRLINE', 'ZP':'PARANAIR',     /* v23230 — MIA feed rows that rendered as raw codes in the app */
   // 4T is Rise Air of Saskatoon (the code of Transwest Air before the two
   // northern Saskatchewan airlines merged in 2021), as the worker files it
   // (YXE_AIRLINE_IATA) and as Saskatoon names it on every 4T row. The table
@@ -38752,6 +38790,9 @@ const IATA_TO_TILE_ICAO = {
   'LA':'LAN',  'JJ':'LAN',  'AD':'AZU',  'AR':'ARG',  'CM':'CMP',
   'AV':'AVA',  'AM':'AMX',  'Y4':'VOI',  'G3':'GLO',  'UP':'BHS',
   'DM':'DWI',   // v24150 — Arajet: the supplied tile, its macaw on the purple of the airline
+  // Contour drew a lettered square. Its tile is the emblem its own site serves, its paths as served, on a
+  // ground that site paints behind it (docs/assets/airline-mark-sources.md names the file and the page).
+  'LF':'VTE',   // Contour: the emblem of its header logo on the navy of its header bar
   // Bolivia — Boliviana de Aviación. IATA OB → ICAO BOV (BOV.svg).
   // NOTE: LZB.svg is Bulgaria Air, NOT BoA — do not map OB to LZB.
   'OB':'BOV',
@@ -38764,7 +38805,7 @@ const IATA_TO_TILE_ICAO = {
   'JX':'SJX',  'N0':'NBT',  'Z0':'NBT',  'KC':'KZR',  'KM':'KMM',  'HY':'UZB',  'UX':'AEA',  'MF':'CXA',
   'S4':'RZO',  'XQ':'SXS',  'UL':'ALK',  'PK':'PIA',  'KX':'CAY',  'TN':'THT',  'FJ':'FJI',  'PX':'ANG',
   'OM':'MGL',  'ZL':'RXA',  '5J':'CEB',  'GS':'GCR',  'HX':'CRK',  'JD':'CBJ',  'SB':'ACI',
-  'AH':'DAH',  'KU':'KAC',  'XY':'KNE',  'ZH':'CSZ',  'QS':'TVS',  'NO':'NOS',  'H2':'SKU',  'BG':'BBC',
+  'AH':'DAH',  'KU':'KAC',  'XY':'KNE',  'ZH':'CSZ',  'QS':'TVS',  'NO':'NOS',  'H2':'SKU',  'H8':'SKU',  'BG':'BBC',
   'FB':'LZB',  'XC':'CAI',  'XR':'CAI',
   // TUI: the smile, filed under TUI Airways. TUI fly drew a square with TUI typed on it.
   'BY':'TOM',  'TB':'TOM',  'X3':'TOM',
@@ -39599,6 +39640,7 @@ const LOGO_ASPECT = {
   '/logos/airline-tiles/VLG.svg': 1,
   '/logos/airline-tiles/VOI.svg': 1,
   '/logos/airline-tiles/VOZ.svg': 1,
+  '/logos/airline-tiles/VTE.svg': 1,
   '/logos/airline-tiles/WJA.svg': 1,
   '/logos/airline-tiles/WSG.svg': 1,
   '/logos/airline-tiles/WZZ.svg': 1,
@@ -39845,6 +39887,8 @@ const LOGO_ASPECT = {
   '/logos/airlines/us-major/united-wordmark-color.svg': 7.7482,
   '/logos/airlines/us-major/united-wordmark-light.svg': 7.705,
   '/logos/airlines/us-major/united.svg': 5.416,
+  '/logos/airlines/us-regional/advanced-air-emblem.png': 1,
+  '/logos/airlines/us-regional/eastern-air-express-emblem.png': 1,
   '/logos/airlines/us-regional/piedmont-wordmark-dark.svg': 10.1351,
   '/logos/airlines/us-regional/piedmont-wordmark-light.svg': 10.1351,
   '/logos/airlines/us-regional/skywest-airlines-wordmark-dark.svg': 4.2854,
@@ -40125,6 +40169,10 @@ const IATA_TO_EMBLEM = {
   'MX': '/logos/airlines/us-major/breeze-airways-emblem.png',  // Breeze checkmark on navy square
   'VB': '/logos/airlines/asian-other/vivaaerobus-emblem.webp',  // Viva green leaf-shape "a" emblem
   'BW': '/logos/airlines/asian-other/caribbean-emblem.png',     // Caribbean hummingbird (official brand art; no tile exists)
+  // Two airlines whose own site serves the emblem as a square bitmap and nothing else: the row, the belt
+  // and the phone draw that square as they draw a tile (mkLogo, the emblem with no lettering).
+  'BBQ': '/logos/airlines/us-regional/eastern-air-express-emblem.png',   // Eastern Air Express, as Miami files it
+  'AN': '/logos/airlines/us-regional/advanced-air-emblem.png',            // Advanced Air
   // US majors — these render wordmark-alone (TILE_SKIP_WORDMARK_ONLY), but the
   // wordmark text by itself loses the iconic brand symbol. Show the symbol in
   // the emblem slot ALONGSIDE the existing wordmark (wordmark text untouched).
@@ -40446,6 +40494,16 @@ function mkLogo(code, faName) {
   // These are full lockups (logo+name) so the separate text label is
   // suppressed — data-logo-set="wordmark" triggers the CSS rule that
   // hides .fids-airline-name when this attr is present on the img.
+  // AN EMBLEM AND NO LETTERING: THE EMBLEM IS THE MARK OF THE ROW. The branch at the top reads the
+  // emblem map only beside lettering, so an airline with an emblem on disk and no lettering fell to
+  // the lettered square. Two airlines serve their emblem as a square bitmap on their own site and
+  // nothing a tile could be made from (a tile is paths only): Eastern Air Express and Advanced Air.
+  // The row and the belt draw that square whole and in its own colours, as they draw a tile, with
+  // no filter; a file that fails to load falls to the lettered square, as a tile does.
+  if (IATA_TO_EMBLEM[c]) {
+    return `<img class="full-logo airline-emblem" data-code="${_cAttr}" data-logo-set="emblem" alt="${_nameAttr}" src="${IATA_TO_EMBLEM[c]}" onerror="logoFallback(this)">`;
+  }
+
   if (LOCAL_TRANSPARENT_LOGOS[c]) {
     return `<img class="full-logo" data-code="${_cAttr}"${_invertAttr} data-logo-set="wordmark" alt="${_nameAttr}" src="${LOCAL_TRANSPARENT_LOGOS[c]}" onerror="logoFallback(this)">`;
   }
@@ -43173,7 +43231,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24259';
+var FIDS_BUILD_TAG = 'v24261';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -69328,7 +69386,14 @@ var WELCOME_CARD_NO_EMBLEM = {
   'A3':  "Aegean's navy square and the dark half of its bird sink into the card",
   // v24091 — the orb's ASA-orb.svg (the face in a white ring) would be a
   // white disc on the card, and the face's own navy square sinks into it.
-  'AS':  "Alaska's face is a navy square that sinks into the card, or a white ring"
+  'AS':  "Alaska's face is a navy square that sinks into the card, or a white ring",
+  // Advanced Air: the icon of its site is a slate blue square, a box on its deep blue card that reads
+  // at 7 per cent there. The card types its name alone.
+  'AN':  'the site icon of Advanced Air is a slate blue square that sinks into its deep blue card',
+  // Eastern Air Express: its emblem is a whole square of bands, and its navy band (#020C3C, a quarter
+  // of the picture and most of the edge that faces the name) is the navy of its own card to the eye
+  // (CIEDE2000 1). The card types its name alone.
+  'BBQ': 'the navy band of the Eastern Air Express emblem is the navy of its own card, and the edge of the picture that faces the name goes with it'
 };
 
 // Lettering this card draws where the board's wordmark table names another

@@ -94,6 +94,20 @@ window.AIRLINE_BRAND_COLORS = {
   'LA': { r1:'#1B0088', r1Text:'#FFFFFF', r2:'#ED1650', body:'#EEEDF7', bodyText:'#1B0088' }, // LATAM
   '4C': { r1:'#1B0088', r1Text:'#FFFFFF', r2:'#ED1650', body:'#EEEDF7', bodyText:'#1B0088' }, // LATAM Colombia — prints LATAM, takes its row
   'CM': { r1:'#0032A0', r1Text:'#FFFFFF', r2:'#0E68FF', body:'#EAEDF7', bodyText:'#0032A0' }, // Copa — bar and tabs in Copa blue and the bright blue of its site
+  /* ── Charter and regional airlines, each read off its own site ──
+     (the file and the rule each value came from: docs/assets/airline-mark-sources.md) */
+  // Every value below is one the site itself states, the pale ground of the body included: none is a
+  // brand colour thinned by hand.
+  // Eastern Air Express — goeasternair.com: the navy #010F3C of its footer and buttons (white type on it),
+  // the gold #FFB340 of its footer headings, the pale blue grey #E2E5ED behind the tiles of its logo grid.
+  'BBQ': { r1:'#010F3C', r1Text:'#FFFFFF', r2:'#010F3C', r3:'#FFB340', body:'#E2E5ED', bodyText:'#010F3C' }, // Eastern Air Express
+  // Contour — contourairlines.com (template.css): the navy #003082 of its header bar and footer bar (the bar
+  // and the tabs, one navy with its accent), the sky blue #0097D9 of its buttons, the pale #F3F5F8 of its
+  // search fields. Its bright blue #005EB8 is the third colour of its Welcome card.
+  'LF': { r1:'#003082', r1Text:'#FFFFFF', r2:'#003082', r3:'#0097D9', body:'#F3F5F8', bodyText:'#003082' }, // Contour Airlines
+  // Advanced Air — advancedairlines.com (homepage.css): --deep-blue #0C233F (nav, footer), --slate-blue
+  // #313E64 (the ground of its own site icon), --sky-blue #97BEE5, the pale #EEF2F7 of its calendar.
+  'AN': { r1:'#0C233F', r1Text:'#FFFFFF', r2:'#313E64', r3:'#97BEE5', body:'#EEF2F7', bodyText:'#0C233F' }, // Advanced Air
   'DM': { r1:'#520E77', r1Text:'#FFFFFF', r2:'#733C90', r3:'#FEC404', body:'#F6F3F8', bodyText:'#370850' }, // Arajet — the purples and the yellow of its emblem; the pale tint and the dark purple of its own site
   'AM': { r1:'#0B2343', r1Text:'#FFFFFF', r2:'#007DC5', body:'#EAEDF2', bodyText:'#0B2343' }  // Aeroméxico
 };
