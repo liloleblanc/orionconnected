@@ -570,7 +570,7 @@
         var shown = (kind === 'gate' || kind === 'baggage') && !(sel && sel.style && sel.style.display === 'none');
         if (shown) {
           subPaint.key = (kind === 'baggage') ? 'appBelt' : 'gateWord';
-          subPaint.en = (kind === 'baggage') ? 'Belt' : 'Gate';
+          subPaint.en = (kind === 'baggage') ? 'Carousel' : 'Gate';
           paint(subPaint);
         }
         subHead.style.display = shown ? '' : 'none';

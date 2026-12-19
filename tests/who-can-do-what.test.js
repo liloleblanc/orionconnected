@@ -499,6 +499,22 @@ test('the boards site shows a logo as a picture only, never as a page that runs 
   }
 });
 
+test('the logo address reads from our own bucket only', async () => {
+  const before = globalThis.fetch; let asked = 0;
+  globalThis.fetch = async () => { asked++; return new Response('x', { status: 200, headers: { 'Content-Type': 'image/png' } }); };
+  try {
+    const mod = await import(path.join(ROOT, 'worker-entry.js'));
+    const get = async (u) => (await mod.default.fetch(new Request('https://fids.orionconnected.com/logoimg?u=' + encodeURIComponent(u)), {}, { waitUntil() {} })).status;
+    const own = 'pub-e392224bda1a4096843ed05df504ca91.r2.dev';
+    for (const u of ['https://someone.r2.cloudflarestorage.com/bucket/a.png', 'https://pub-0.r2.dev/a.png', 'https://' + own + '.example.com/a.png', 'https://example.com/?' + own, 'http://' + own + '/a.png', 'https://' + own + '@example.com/a.png']) assert.equal(await get(u), 403, u);
+    assert.equal(asked, 0, 'nothing was asked of another host');
+    assert.equal(await get('https://' + own + '/airports/yqm/logo.png'), 200);
+    assert.equal(asked, 1);
+  } finally {
+    globalThis.fetch = before;
+  }
+});
+
 test('a Manager sends at most 256 KB to an airport, and is not told who else changed it', async () => {
   const w = await world();
   const yqm = await w.token('yqm');

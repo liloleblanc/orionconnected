@@ -168,7 +168,7 @@ const MOVED = moved('5');
 // word for a belt is the longest, beside a belt of three characters)
 export const PAGES = [
   ['YQM', 'gate=4', 'down'], ['YQM', 'gate=3', 'down'], ['YQM', 'gate=2', 'down'], ['YQM', 'gate=14', 'down'],
-  ['YQM', 'belt=2', 'down'], ['YQM', 'belt=2', 'coming'], ['YQM', 'belt=1', 'coming'], ['YQM', 'belt=9', 'down'],
+  ['YQM', 'belt=2', 'down', '', ['es']], ['YQM', 'belt=2', 'coming'], ['YQM', 'belt=1', 'coming'], ['YQM', 'belt=9', 'down', '', ['es']],
   ['YUL', 'gate=53', 'down'], ['YUL', 'belt=7', 'down'], ['YQM', 'gate=4', 'down', MOVED, ['pt']],
-  ['YQM', 'gate=4', 'down', moved('E71B', "f.state='boarding';"), ['pt']], ['YQM', 'gate=4', 'down', moved('C241A', "f.state='boarding';"), ['pt']], ['JFK', 'gate=5', 'down', '', ['pt']], ['IAH', 'belt=C12', 'down', '', ['ja']],
+  ['YQM', 'gate=4', 'down', moved('E71B', "f.state='boarding';"), ['pt']], ['YQM', 'gate=4', 'down', moved('C241A', "f.state='boarding';"), ['pt']], ['JFK', 'gate=5', 'down', '', ['pt']], ['IAH', 'belt=C12', 'down', '', ['ja', 'es']],
 ];

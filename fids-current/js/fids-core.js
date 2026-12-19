@@ -6516,8 +6516,10 @@ function changeSubScreen(val) {
 // v24005 — except the em dash, the key of the hall's "to be announced" screen
 // (BIDS_UNASSIGNED): stripped, that screen's key became '' and it listed
 // nobody. It is one inert character, never markup.
+// v24268 — and except the comma: a flight with bags on two belts is listed on
+// the screen named "C-C4, C5"; stripped, the hall opened on its first belt.
 function _fidsSafeSub(val) {
-  return String(val == null ? '' : val).replace(/[^A-Za-z0-9 ./\-\u2014]/g, '');
+  return String(val == null ? '' : val).replace(/[^A-Za-z0-9 .,/\-\u2014]/g, '');
 }
 
 // v23270 — WHICH SUB-SCREEN WAS THIS DISPLAY OPENED TO?
@@ -43330,7 +43332,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24268';
+var FIDS_BUILD_TAG = 'v24269';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -45189,6 +45191,7 @@ function render() {
     var _rowAttrs = ' data-flight="' + (f.flight||'').replace(/"/g,'&quot;') + '"'
                   + ' data-dir="' + _rowDir + '"'
                   + ' data-gate="' + _rowGate.replace(/"/g,'&quot;') + '"'
+                  + ' data-belt="' + (isDep ? '' : _fidsRowBelt(f).replace(/"/g,'&quot;')) + '"'
                   + ' data-loc="' + ((isDep?f.dest:f.origin)||'').replace(/"/g,'&quot;') + '"'
                   + ' data-iata="' + (String(f._locIata||'').toUpperCase()) + '"'
                   + ' onclick="if(typeof fidsRowClick===\'function\')fidsRowClick(this)"';
@@ -45243,12 +45246,21 @@ function _fidsBoardLink(code, page, params) {
   return page + '.html?' + q;
 }
 
+// v24268 — the whole name of the belt of an arrival (T3-12, as bids.html asks for it), or
+// nothing. The rows and the phone cards left it out, so a tap on a flight whose carousel
+// stood in the row said it had none yet
+function _fidsRowBelt(f) {
+  var b = (f && f._belt) ? String(f._belt).trim() : '';
+  return b === '—' ? '' : b;
+}
+
 // Click handler — invoked by every row's onclick
 function fidsRowClick(tr) {
   if (!tr) return;
   var f = {
     flight: tr.getAttribute('data-flight'),
     gate: tr.getAttribute('data-gate'),
+    _belt: tr.getAttribute('data-belt'),
     _locIata: tr.getAttribute('data-iata')
   };
   var dir = tr.getAttribute('data-dir');
@@ -45259,12 +45271,13 @@ function fidsRowClick(tr) {
   } else {
     // Fallback if menu.js isn't loaded
     var ap = document.getElementById('apSel') ? document.getElementById('apSel').value : '';
-    if (!f.gate || f.gate === '—') {
-      alert('Flight ' + f.flight + ' is not currently at a gate.');
+    var to = dir === 'dep' ? f.gate : f._belt;
+    if (!to || to === '—') {
+      alert(fidsBarNotYet(dir === 'dep' ? 'dep' : 'arr', f.flight, (dir === 'dep' ? f.dest : f.origin) || f._locIata || ''));
       return;
     }
     // v24145 — through the one link helper (host-airport.js fidsBoardUrl)
-    var url = _fidsBoardLink(ap, dir === 'dep' ? 'gids' : 'bids', dir === 'dep' ? { gate: f.gate } : { belt: f.gate });
+    var url = _fidsBoardLink(ap, dir === 'dep' ? 'gids' : 'bids', dir === 'dep' ? { gate: to } : { belt: to });
     window.location.href = url;
   }
 }
@@ -54769,7 +54782,7 @@ function renderMobileCompactCard(f, isDep, iata, tz, nowTs) {
   // carousel (arrivals) screen. No inline panels, no buttons,
   // no extra steps. The card IS the link.
   const click = `event.stopPropagation(); fidsMobileCardClick(this);`;
-  const cardAttrs = ` data-flight="${(f.flight || '').replace(/"/g, '&quot;')}" data-dir="${dirAttr}" data-gate="${_hasGate ? String(f.gate).replace(/"/g, '&quot;') : ''}" data-loc="${(ctx.loc || '').replace(/"/g, '&quot;')}" data-iata="${String(f._locIata || '').toUpperCase()}"`;
+  const cardAttrs = ` data-flight="${(f.flight || '').replace(/"/g, '&quot;')}" data-dir="${dirAttr}" data-gate="${_hasGate ? String(f.gate).replace(/"/g, '&quot;') : ''}" data-belt="${isDep ? '' : _fidsRowBelt(f).replace(/"/g, '&quot;')}" data-loc="${(ctx.loc || '').replace(/"/g, '&quot;')}" data-iata="${String(f._locIata || '').toUpperCase()}"`;
 
   return `<div class="mobile-compact ${acc} ${faded} ${cardFlash}${_hasGate ? ' has-gate' : ''} status-${f.status}" onclick="${click}"${cardAttrs}>
     <div class="cc-time">
@@ -54790,121 +54803,6 @@ function renderMobileCompactCard(f, isDep, iata, tz, nowTs) {
     </div>
   </div>`;
 }
-
-// ─── UNIFIED CARD EXPAND/COLLAPSE ──────────────────────────────────────
-// One simple behavior: tap any card → expand inline panel with flight
-// details below the card body. Tap again → collapse. No page navigation.
-// Used by both hero and compact cards via the same onclick handler.
-function toggleCardExpand(card) {
-  if (!card) return;
-  // Find or create the inline details panel inside this card
-  var panel = card.querySelector('.card-expand-panel');
-  if (panel) {
-    // Already expanded — close it
-    panel.remove();
-    card.classList.remove('expanded');
-    return;
-  }
-  // Find the flight by its data-flight key in the currently rendered page
-  var flightKey = card.getAttribute('data-flight') || '';
-  var f = (window._mobilePageFlights || []).find(function(x){
-    return (x.flight || '').replace(/\s/g, '') === flightKey;
-  });
-  if (!f) return;
-
-  // Build a clean info panel — only show fields that have data.
-  var rows = [];
-  var TLs = (typeof TL === 'function') ? TL : function(k){ return k; };
-  var iataEl = document.getElementById('apSel');
-  var homeIata = iataEl ? iataEl.value : '';
-  var dir = card.getAttribute('data-dir') || 'dep';
-  var isDep = dir === 'dep';
-
-  // Gate / Terminal
-  if (f.gate && f.gate !== '—') {
-    var gateLabel = isDep ? TLs('gateDep') : TLs('gateArr');
-    rows.push({ label: gateLabel, value: f.gate });
-  }
-  if (f.terminal && f.terminal !== '—') {
-    rows.push({ label: TLs('termDep'), value: f.terminal });
-  }
-  // Time
-  if (f.time) {
-    var timeLabel = isDep ? TLs('depTime') : TLs('arrTime');
-    var timeVal = f.upd && (f.status === 'delayed' || f.status === 'early')
-      ? (f.time + ' → ' + f.upd)
-      : f.time;
-    rows.push({ label: timeLabel, value: timeVal });
-  }
-  // Status
-  rows.push({ label: TLs('status'), value: SL(f.status) });
-  // Aircraft
-  var equipName = f._aircraft || (f._aircraftCode ? (typeof formatAircraft === 'function' ? formatAircraft(f._aircraftCode) : f._aircraftCode) : '');
-  if (!equipName) {
-    var _acR3 = (typeof _acResolvedGet === 'function') ? _acResolvedGet(f) : null;
-    if (_acR3) equipName = _acR3.nm || _acR3.cd || '';
-  }
-  if (equipName) rows.push({ label: TLs('aircraftLbl'), value: equipName });
-  if (f._reg) rows.push({ label: TLs('registrationLbl'), value: f._reg });
-  // Route — use cityCode() which produces properly-cased "Toronto-YYZ"
-  // strings the rest of the app uses. Don't reglue the IATA after.
-  var loc = isDep ? f.dest : f.origin;
-  if (loc || f._locIata) {
-    var routeLabel = isDep ? TLs('destDep') : TLs('destArr');
-    var locDisplay;
-    if (f._locIata && typeof cityCode === 'function') {
-      locDisplay = cityCode(f._locIata, null, (typeof lang !== 'undefined' ? lang : 'en'));
-    } else {
-      locDisplay = (typeof tc === 'function') ? tc(loc || '') : (loc || '');
-    }
-    rows.push({ label: routeLabel, value: locDisplay });
-  }
-  // Operator (if codeshare)
-  var opName = f._opName || (f._opCode && (typeof AIRLINE_NAME !== 'undefined' && AIRLINE_NAME[f._opCode]));
-  if (opName && f._opCode && f._opCode !== f.airline) {
-    rows.push({ label: TLs('operatedBy'), value: opName });
-  }
-  // Weather at the other end
-  var twx = (typeof TOMORROW_WX !== 'undefined') ? TOMORROW_WX[f._locIata] : null;
-  if (twx && twx.current && twx.current.temp !== undefined) {
-    var t = (typeof displayTemp === 'function') ? displayTemp(Math.round(twx.current.temp)) : (Math.round(twx.current.temp) + '°');
-    rows.push({ label: TLs('wx'), value: t });
-  }
-
-  if (!rows.length) {
-    rows.push({ label: TLs('flightN'), value: f.flight || '—' });
-  }
-
-  // Action button — for departures with a gate, link to the gate screen.
-  // For arrivals with a carousel, link to the baggage screen. This restores
-  // the ability to jump to the dedicated gate/baggage display per flight,
-  // which was the original v218.5 navigation behavior.
-  var actionBtn = '';
-  if (homeIata && f.gate && f.gate !== '—') {
-    var screenUrl, btnLabel;
-    if (isDep) {
-      screenUrl = _fidsBoardLink(homeIata, 'gids', { gate: f.gate });
-      btnLabel = BoardStrings.fmt('openGateScreen', lang, { GATE: f.gate });
-    } else {
-      screenUrl = _fidsBoardLink(homeIata, 'bids', { belt: f.gate });
-      btnLabel = BoardStrings.fmt('openCarouselScreen', lang, { GATE: f.gate });
-    }
-    actionBtn = '<a class="cep-action" href="' + screenUrl + '" onclick="event.stopPropagation();">' +
-      '<span class="ti ti-external-link"></span> ' + btnLabel +
-    '</a>';
-  }
-
-  var html = '<div class="card-expand-panel">' +
-    rows.map(function(r){
-      return '<div class="cep-row"><span class="cep-label">' + r.label + '</span><span class="cep-value">' + r.value + '</span></div>';
-    }).join('') +
-    actionBtn +
-  '</div>';
-  card.insertAdjacentHTML('beforeend', html);
-  card.classList.add('expanded');
-}
-window.toggleCardExpand = toggleCardExpand;
-
 
 // with the rendered HTML for the requested section, OR clears it if the
 // same section was already showing (so the chip toggles).
@@ -55245,6 +55143,7 @@ function fidsMobileCardClick(card) {
   var f = {
     flight: card.getAttribute('data-flight'),
     gate: card.getAttribute('data-gate'),
+    _belt: card.getAttribute('data-belt'),
     _locIata: card.getAttribute('data-iata')
   };
   var dir = card.getAttribute('data-dir');

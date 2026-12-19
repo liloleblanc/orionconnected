@@ -103,7 +103,7 @@ const CARRIERS = {
 // THE CARRIERS OF THE NAME TABLES THAT STILL WEAR THE STAND-IN BLUE, and why. Shrink it, never grow it.
 const NOT_LOOKED_UP = 'not yet read off its own site';
 const UNCONFIRMED = Object.assign(Object.fromEntries(
-  // (AN, BBQ and LF left the list with v24261, 4T and G6 with v24268: each was read off its own site, the
+  // (AN, BBQ and LF left the list with v24261, 4T and G6 with v24269: each was read off its own site, the
   // site and the rule named beside its row in data/airline-colors.js and in docs/assets/airline-mark-sources.md)
   ('2T 3K 4B 4O 5F 7F 8M 8T 9C AX BJ BM C5 CP DO EM EV FP G7 H4 IV IZ JA KA KO LR MT NF NK '
     + 'OD OK P4 PA PJ RP S5 SM TW VF W3 W8 XN YX ZG ZP ZW').split(' ').map((c) => [c, NOT_LOOKED_UP])), {

@@ -484,7 +484,7 @@ const TILE_OFF_BOARD = 'NKS.svg is plainly the mark of Spirit, the black S on it
 const REFUSED_TILES = { BI: 'RBA', NK: 'NKS' };
 LEDGER.BI = TILE_REFUSED;
 LEDGER.NK = TILE_OFF_BOARD;
-// (AN and LF left this list with v24261, and 4T, WL and G6, of the next list, with v24268: each draws
+// (AN and LF left this list with v24261, and 4T, WL and G6, of the next list, with v24269: each draws
 // the mark its own site serves, tests/charter-marks-brand.test.js)
 for (const c of ('2T 3K 4B 5F 7F 8M 8T 9C AX BJ BM DO EM EV FD H4 IV JA KA KO LR MT NF OK '
   + 'P4 PA PJ RP S5 SM W3 W8 WG XN ZG').split(' ')) LEDGER[c] = NO_ART;

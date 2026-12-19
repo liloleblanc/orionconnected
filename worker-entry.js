@@ -989,9 +989,10 @@ export default {
       const raw = url.searchParams.get('u') || '';
       let target;
       try { target = new URL(raw); } catch (e) { return new Response('Bad url', { status: 400, headers: NO_STORE }); }
-      const hostOk = target.protocol === 'https:'
-        && (target.hostname === 'pub-e392224bda1a4096843ed05df504ca91.r2.dev'
-            || target.hostname.endsWith('.r2.cloudflarestorage.com'));
+      // v24268 — the public address of our own bucket and nothing else: the
+      // .r2.cloudflarestorage.com ending it also took is every bucket of every
+      // Cloudflare account
+      const hostOk = target.protocol === 'https:' && target.hostname === 'pub-e392224bda1a4096843ed05df504ca91.r2.dev';
       if (!hostOk) return new Response('Host not allowed', { status: 403, headers: NO_STORE });
       try {
         const r = await fetch(target.toString(), { cf: { cacheEverything: true, cacheTtl: DAY } });

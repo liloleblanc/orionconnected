@@ -9,7 +9,7 @@
 // belt of flights from three) opens from its link, with nothing sideways,
 // nothing cut, no word over two lines, every target 44 px or more and every
 // mark at least as tall as the text beside it. The two choices that are the
-// tightest are read in Portuguese too, and the belt in Japanese. Arabic runs
+// tightest are read in Portuguese too, and the belt in Japanese and Spanish. Arabic runs
 // right to left with the codes and times left to right. Every host but this checkout is unreachable
 // (tests/render/words.mjs serve/browser), and every answer comes from the
 // page's own fixtures. It skips when no Chrome or Chromium is installed, and
@@ -19,7 +19,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const FOUR = ['en', 'fr', 'de', 'ar'], LANGS = FOUR.concat('pt', 'ja');
+const FOUR = ['en', 'fr', 'de', 'ar'], LANGS = FOUR.concat('pt', 'ja', 'es');
 const url = (f) => pathToFileURL(path.join(__dirname, 'render', f)).href;
 
 test('the phone pages of a gate and a belt: nothing cut, nothing sideways, in four languages at two sizes', { timeout: 6 * 60 * 1000 }, async (t) => {

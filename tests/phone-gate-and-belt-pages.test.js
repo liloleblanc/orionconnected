@@ -376,7 +376,7 @@ test('a gate or belt the feed does not name says so and offers the list; nothing
   assert.match(A.body(), /onclick="plToList\(\)"/);
   assert.doesNotMatch(A.body(), /PLANE/);
   const B = app({ list: [arr('AC1', 30, '2')], dir: 'arr', belt: '9' }); B.plLink(null);
-  assert.ok(B.body().includes('Belt <bdi>9</bdi> is not on the list of arrivals'));
+  assert.ok(B.body().includes('Carousel <bdi>9</bdi> is not on the list of arrivals'));
   // a gate of the feed whose flights have all left is a gate, with nothing left
   const C = app({ list }); C.plNote('YQM', 'dep', [dep('AC9', -400, '2')]); C.openPlace(P('gate', '2'));
   assert.ok(C.body().includes('Awaiting Next Flight'));

@@ -203,7 +203,7 @@ test('Display Mode (phone light or dark) is gone from the menu, the board and th
   // and the two blocks of the phone styles that only served it are gone
   assert.doesNotMatch(noComments(MOBILE_CSS), /data-fids-mode="(light|dark)"/);
   for (const f of ['fids.html', 'bids.html', 'gids.html', 'traffic.html']) {
-    assert.match(read('fids-current', f), /css\/mobile-display\.css\?v=315"/, f + ' asks for the new phone styles');
+    assert.match(read('fids-current', f), /css\/mobile-display\.css\?v=316"/, f + ' asks for the new phone styles');
   }
 });
 

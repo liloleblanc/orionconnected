@@ -127,7 +127,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24268';
+      names.src = '../js/shared-names.js?v=24269';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -135,7 +135,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24268';
+      script.src = '../js/feed-router.js?v=24269';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -2230,7 +2230,7 @@
       const screens = (cloud.screens || []).filter(function (screen) { return screen.airport === iata; });
       const playing = screens.filter(function (screen) { return screen.design; }).length;
       const rows = screens.map(function (screen) {
-        const where = screen.board === 'gids' ? (screen.gate ? 'Gate ' + screen.gate : 'A gate the TV picks') : screen.board === 'bids' && screen.belt ? 'Belt ' + screen.belt : (BOARD_WORDS[screen.board] || screen.board);
+        const where = screen.board === 'gids' ? (screen.gate ? 'Gate ' + screen.gate : 'A gate the TV picks') : screen.board === 'bids' && screen.belt ? 'Carousel ' + screen.belt : (BOARD_WORDS[screen.board] || screen.board);
         const options = designOptions(screen.board, screen.design);
         const chosen = cloud.docs[screen.design];
         const select = '<select data-screen-design="' + escapeHTML(screen.code) + '" aria-label="Design of ' + escapeHTML(screen.name) + '"' + (cloud.canChange ? '' : ' disabled') + '>' +
