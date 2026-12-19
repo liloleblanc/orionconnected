@@ -147,6 +147,9 @@ export const MEASURE = `(function(){
   page.querySelectorAll('.pl-mk,.plr .al').forEach(function(e){var i=e.querySelector('img,svg');if(!i)return;var h=0,j=i.getBoundingClientRect().height;
     e.querySelectorAll('span,div').forEach(function(s){if(!s.children.length&&s.textContent.trim())h=Math.max(h,parseFloat(getComputedStyle(s).fontSize));});
     if(j&&h&&j<h-0.5)say('a mark of '+Math.round(j)+' beside text of '+h,e,e.textContent);});
+  // a gate or a belt wider than the box it stands in
+  page.querySelectorAll('.slot .v').forEach(function(e){r.selectNodeContents(e);var b=r.getBoundingClientRect(),c=e.parentElement.getBoundingClientRect();
+    if(b.left<c.left+1||b.right>c.right-1)say('a gate out of its box, '+Math.round(b.width)+' in '+Math.round(c.width),e,e.textContent);});
   // two things of one row over each other, and a symbol out of its size
   page.querySelectorAll('.plr,.pl-card,.pl-sign').forEach(function(c){
     var k=[].slice.call(c.querySelectorAll('.tcol,.al,.city,.sx,.st,.slot,.pl-mk,.pl-city,.pl-sub,.pl-when,.dt-hero,.pl-what,.pl-num')).map(function(e){return [e,e.getBoundingClientRect()];});
@@ -156,13 +159,16 @@ export const MEASURE = `(function(){
   page.querySelectorAll('.tsv,.tic,.ic').forEach(function(e){var b=e.getBoundingClientRect();if(b.width>66||b.height>66)say('a symbol of '+Math.round(b.width)+'x'+Math.round(b.height),e.parentElement,'');});
   return out;
 })()`;
-// What can come to an open page: a flight moved to another gate (its notice)
-const MOVED = "(function(){FLIGHTS.find(function(f){return f.flight==='AC1987';}).gate='5';plDraw();})()";
+// What can come to an open page: a flight moved to another gate (its notice),
+// with a short gate, and boarding at a gate of four or five characters
+const moved = (gate, more = '') => `(function(){var f=FLIGHTS.find(function(f){return f.flight==='AC1987';});f.gate='${gate}';${more}plDraw();})()`;
+const MOVED = moved('5');
 // The pages the check opens: the link, the arrivals of the day, what comes to
 // the page, and the languages it is read in beside the four (Japanese, whose
 // word for a belt is the longest, beside a belt of three characters)
 export const PAGES = [
   ['YQM', 'gate=4', 'down'], ['YQM', 'gate=3', 'down'], ['YQM', 'gate=2', 'down'], ['YQM', 'gate=14', 'down'],
   ['YQM', 'belt=2', 'down'], ['YQM', 'belt=2', 'coming'], ['YQM', 'belt=1', 'coming'], ['YQM', 'belt=9', 'down'],
-  ['YUL', 'gate=53', 'down'], ['YUL', 'belt=7', 'down'], ['YQM', 'gate=4', 'down', MOVED, ['pt']], ['JFK', 'gate=5', 'down', '', ['pt']], ['IAH', 'belt=C12', 'down', '', ['ja']],
+  ['YUL', 'gate=53', 'down'], ['YUL', 'belt=7', 'down'], ['YQM', 'gate=4', 'down', MOVED, ['pt']],
+  ['YQM', 'gate=4', 'down', moved('E71B', "f.state='boarding';"), ['pt']], ['YQM', 'gate=4', 'down', moved('C241A', "f.state='boarding';"), ['pt']], ['JFK', 'gate=5', 'down', '', ['pt']], ['IAH', 'belt=C12', 'down', '', ['ja']],
 ];
