@@ -152,7 +152,7 @@ export const MEASURE = `(function(){
     if(b.left<c.left+1||b.right>c.right-1)say('a gate out of its box, '+Math.round(b.width)+' in '+Math.round(c.width),e,e.textContent);});
   // two things of one row over each other, and a symbol out of its size
   page.querySelectorAll('.plr,.pl-card,.pl-sign').forEach(function(c){
-    var k=[].slice.call(c.querySelectorAll('.tcol,.al,.city,.sx,.st,.slot,.pl-mk,.pl-city,.pl-sub,.pl-when,.dt-hero,.pl-what,.pl-num')).map(function(e){return [e,e.getBoundingClientRect()];});
+    var k=[].slice.call(c.querySelectorAll('.tl,.hh,.gt,.tcol,.al,.city,.sub,.st,.slot,.pl-mk,.pl-city,.pl-sub,.pl-when,.dt-hero,.pl-what,.pl-num')).map(function(e){return [e,e.getBoundingClientRect()];});
     for(var i=0;i<k.length;i++)for(var j=i+1;j<k.length;j++){var a=k[i][1],b=k[j][1];if(k[i][0].contains(k[j][0])||k[j][0].contains(k[i][0]))continue;
       if(/pl-city/.test(k[i][0].className+k[j][0].className))continue;   // (its box is padded over its neighbours; its text is read above)
       if(Math.min(a.right,b.right)-Math.max(a.left,b.left)>2&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2)say('over <'+k[j][0].className+'>',k[i][0],k[i][0].textContent);}});

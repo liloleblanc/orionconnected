@@ -72,6 +72,29 @@ test('the phone pages of a gate and a belt: nothing cut, nothing sideways, in fo
         pages++;
       }
     }
+    // v24273: on the narrow phones the widest flight number stays on the line of
+    // every lettering, and a city keeps its code: a moved flight has the least room
+    for (const [width, height] of [[320, 640], [360, 740]]) for (const [ap, q, arrivals, then] of [P.PAGES.find((p) => /^gate=/.test(p[1]) && p[3]), P.PAGES.find((p) => /^belt=2$/.test(p[1]))]) {
+      await S('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
+      await S('Page.removeScriptToEvaluateOnNewDocument', { identifier: last });
+      last = (await S('Page.addScriptToEvaluateOnNewDocument', { source: P.BOOT({ lang: 'en', arrivals, theme: width === 320 ? 'light' : 'dark' }) })).identifier;
+      const from = await ev('performance.timeOrigin');
+      await S('Page.navigate', { url: `${base}/app.html?ap=${ap}&${q}` });
+      for (let i = 0; i < 200 && await ev('performance.timeOrigin').catch(() => from) === from; i++) await new Promise((r) => setTimeout(r, 25));
+      assert.equal(await ev(P.READY), 1, `${ap} ${q} at ${width}`);
+      const r = await ev(`(async function(){ ${then || ''};
+        const frame=()=>new Promise((ok)=>requestAnimationFrame(()=>requestAnimationFrame(ok))); await frame();
+        const box=document.querySelector('${then ? '.plr.mv' : '.pl-card.m'}'), al=box.querySelector('.al'), city=box.querySelector('.city,.pl-city');
+        const add=(m,html)=>{const d=m.cloneNode(false);d.innerHTML=html;m.parentNode.appendChild(d);return d;};
+        const rows=Object.keys(AIRLINE).filter((c)=>wmUrls(c)).map((c)=>[c,add(al,plName({airline:c,flight:c+'8888'}))]);
+        await Promise.all(rows.flatMap((x)=>[...x[1].querySelectorAll('img')].map((g)=>g.complete?1:Promise.race([g.decode().catch(()=>{}),new Promise((ok)=>setTimeout(ok,4000))])))); await frame();
+        const under=rows.filter((x)=>{const w=[...x[1].querySelectorAll('.wm')].find((y)=>y.getClientRects().length);return w&&x[1].querySelector('.fno').getBoundingClientRect().top>=w.getBoundingClientRect().bottom-2;}).map((x)=>x[0]);
+        const end=(t)=>{const g=document.createRange();g.setStart(t,t.data.length-1);g.setEnd(t,t.data.length);return g.getBoundingClientRect().top;};
+        const apart=['YYG','YFC','PHL','YZF','IAD','MSP'].map((c)=>add(city,placeHtml(cardPlace({cityIata:c,cityName:CITY[c],stops:[]}),[c]))).filter((e)=>{const k=e.querySelector('.pl-k'),t=k.previousSibling;return Math.abs(end(t.nodeType===3?t:t.lastChild)-end(k.firstChild))>4;}).map((e)=>e.textContent);
+        return {n:rows.length,under,apart};})()`);
+      assert.ok(r.n > 60, 'the letterings were tried: ' + r.n);
+      assert.deepEqual([r.under, r.apart], [[], []], `${ap} ${q} at ${width}: a number under its lettering, or a code away from its city`);
+    }
     assert.deepEqual(faults, [], faults.slice(0, 20).join('\n'));
     assert.equal(pages, 2 * P.PAGES.reduce((n, p) => n + FOUR.length + (p[4] || []).length, 0));
     assert.deepEqual(b.errors.filter((e) => !/Failed to load resource/.test(e)), []);
