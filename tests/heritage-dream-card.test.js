@@ -80,11 +80,16 @@ const WHAT_IF_CARDS = ['air-canada-dc9-2017', 'air-canada-747-305-2017', KEY];
 // (tests/heritage-canadian-737-card.test.js) straight after Air Nova: the pools are twenty-one and
 // eighteen, the widebodies make no back-to-back pair in either (the 737 parts the Dream livery
 // 747 and the 1987 TriStar elsewhere), and fin 305 comes 7, 7 and 7 apart and 6, 6 and 6.
+// 2026-11-29 — then a Boeing 737-200 of Canadian Pacific Air Lines in the 1986 livery, a picture
+// shown in place of the sky (tests/heritage-canadian-pacific-737-card.test.js), joined it after the
+// 1980 DC-9 and before the Dream livery 747, the nearest place ahead of the Canadian 737 where no
+// two 737s meet: the pools are twenty-two and nineteen, still no widebody pair in either, and fin
+// 305 comes 8, 7 and 7 apart and 7, 6 and 6.
 const AIR_CANADA_SET = [
   'air-atlantic', 'air-canada-747-305-80', 'air-nova-timetable-1987', 'air-canada', 'air-canada-767', 'air-canada-dc8', 'canadian-airlines',
-  'air-canada-caps', 'air-canada-747-305-2017', 'air-nova', 'canadian-airlines-737', 'air-canada-l1011-87', 'air-canada-dc9-93',
-  'air-canada-a350-1000', 'air-canada-727-80', 'air-canada-747-305-93', 'air-canada-dc8-80', 'air-canada-767-87', 'air-canada-dc9-2017',
-  'air-canada-l1011-93', 'air-canada-727-87'
+  'air-canada-caps', 'canadian-pacific-737', 'air-canada-747-305-2017', 'air-nova', 'canadian-airlines-737', 'air-canada-l1011-87',
+  'air-canada-dc9-93', 'air-canada-a350-1000', 'air-canada-727-80', 'air-canada-747-305-93', 'air-canada-dc8-80', 'air-canada-767-87',
+  'air-canada-dc9-2017', 'air-canada-l1011-93', 'air-canada-727-87'
 ];
 
 function lift(name) {

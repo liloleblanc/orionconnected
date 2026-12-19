@@ -95,7 +95,8 @@ test('every file in the past logos folder is either used or deliberately not', (
     '/logos/past/air-nova/air-nova-1986-connector.svg': 'the 1986 mark with the Connector line under it, its leaf filled white: an empty outline on the pale gate band, so the gate draws the two-tone leaf of the cover',
     '/logos/past/air-nova/air-nova-1993.svg': 'the airNova mark beside the rondelle of 1993: no card of that period yet',
     '/logos/past/air-nova/air-nova.svg': 'the earlier trace of the mark with the Connector line, drawn until the 1986 drawings (2026-11-29)',
-    '/logos/past/air-toronto/AirToronto.svg': 'Air Toronto, the Connector at Toronto: no card of its own'
+    '/logos/past/air-toronto/AirToronto.svg': 'Air Toronto, the Connector at Toronto: no card of its own',
+    '/logos/past/canadian-pacific/canadian-pacific-1986-dark.svg': 'the 1986 Canadian Pacific mark for a dark ground, made from the supplied file (white lettering, silver stripes, the red triangle as supplied): every surface that draws the mark today is light'
   };
   for (const f of Object.keys(KEPT)) assert.ok(onDisk.includes(f), f + ' is recorded as kept and is on disk');
   assert.deepEqual(onDisk.filter((f) => !drawn.has(f)).sort(), Object.keys(KEPT).sort(),
