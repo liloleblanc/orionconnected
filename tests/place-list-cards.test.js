@@ -303,3 +303,11 @@ test('the rendered language check reads every card under the review pin, in ever
   assert.match(W, /searchParams\.set\('placelist', 'YQM'\)/);
   assert.match(W, /for \(let pg = 0; pg < n; pg\+\+\) \{\s*await evalv\(PLACES_PAGE\(pg\)\);/);
 });
+
+test('a scan opens the phone list clear of the top bar, and the place is set again once the type is in', () => {
+  const APP = read('fids-current/app.html');
+  assert.match(APP, /\.hl-sec\{[^}]*scroll-margin-top:72px;/);
+  assert.match(APP, /\.hl-g\{scroll-margin-top:72px;\}/, 'the title of a group stands clear of the bar as a category does');
+  const open = APP.slice(APP.indexOf('function openPlaces('), APP.indexOf('function closeHotels('));
+  assert.match(open, /document\.fonts\.ready\.then\(function\(\)\{if\(!moved&&HL_PLACES&&HL_AREA===area\)go\(\);\}\)/);
+});

@@ -590,6 +590,7 @@
     font-size:27px;font-weight:600;line-height:1.18;color:var(--txt);}
   .hl-g [lang="ja"],.hl-g [lang|="zh"],.hl-g [lang="ar"]{font-family:var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;}
   .hl-g:first-child{margin-top:12px;}
+  .hl-g{scroll-margin-top:72px;}
   .hl-legend{display:flex;align-items:center;gap:8px;margin:-2px 4px 8px;font-size:13px;font-weight:600;color:var(--muted);}
   .hl-legend .hl-ico{color:#b8862f;width:20px;height:20px;}
   .hl-sec{margin:14px 12px 0;scroll-margin-top:72px;}
@@ -4986,8 +4987,16 @@ function openPlaces(city,area){
   H.placesLoad(c).then(function(){
     if(HL_CITY!==c||!HL_PLACES)return;
     renderHotels();
-    // the first category of a group opens at the title of the group, the others at their own
-    if(HL_AREA){let s=document.getElementById('hl-'+HL_AREA);const g=s&&s.previousElementSibling;if(g&&g.classList.contains('hl-g'))s=g;if(s)try{s.scrollIntoView({block:'start'});}catch(e){}}
+    if(!HL_AREA)return;
+    // the first category of a group opens at the title of the group, the others at their own; and
+    // again once the type is in, which moves the lines, unless the visitor has begun to scroll
+    const go=function(){let s=document.getElementById('hl-'+HL_AREA);const g=s&&s.previousElementSibling;if(g&&g.classList.contains('hl-g'))s=g;if(s)try{s.scrollIntoView({block:'start'});}catch(e){}};
+    let moved=false; const area=HL_AREA,mine=function(){moved=true;};
+    go();
+    if(document.fonts&&document.fonts.ready){
+      ['touchstart','wheel','keydown'].forEach(function(n){d.addEventListener(n,mine,{once:true,passive:true});});
+      document.fonts.ready.then(function(){if(!moved&&HL_PLACES&&HL_AREA===area)go();});
+    }
   });
 }
 function closeHotels(fromHistory){
