@@ -1457,6 +1457,10 @@
     appReconnB: { en: 'Reconnecting…', fr: 'Reconnexion…', es: 'Reconectando…', de: 'Verbindung wird wiederhergestellt…', it: 'Riconnessione…', pt: 'Restabelecendo a conexão…', ja: '再接続中…', zh: '正在重新连接…', ar: 'جارٍ إعادة الاتصال…' },
     appBagHint: { en: 'Arriving flights & baggage belts', fr: 'Vols à l’arrivée et carrousels', es: 'Vuelos que llegan y bandas de equipaje', de: 'Ankommende Flüge und Gepäckbänder', it: 'Voli in arrivo e nastri bagagli', pt: 'Voos chegando e esteiras de bagagem', ja: '到着便と手荷物受取所', zh: '到达航班与行李转盘', ar: 'الرحلات القادمة وسيور الأمتعة' },
     appBagOffline: { en: 'Baggage info offline', fr: 'Info bagages hors ligne', es: 'Info de equipaje sin conexión', de: 'Gepäckinformationen nicht verfügbar', it: 'Informazioni bagagli non disponibili', pt: 'Informações de bagagem indisponíveis', ja: '手荷物情報を取得できません', zh: '行李信息暂不可用', ar: 'معلومات الأمتعة غير متاحة' },
+    // v24267 — what the time of a card is, over the time: the boards' own words
+    // for it (fids-core.js LS depTime, arrTime)
+    appDepTime: { en: 'Departure', fr: 'Départ', es: 'Salida', de: 'Abflug', it: 'Partenza', pt: 'Partida', ja: '出発', zh: '出发', ar: 'المغادرة' },
+    appArrTime: { en: 'Arrival', fr: 'Arrivée', es: 'Llegada', de: 'Ankunft', it: 'Arrivo', pt: 'Chegada', ja: '到着', zh: '到达', ar: 'الوصول' },
     appDeparts: { en: 'Departs', fr: 'Départ', es: 'Sale', de: 'Abflug', it: 'Partenza', pt: 'Parte', ja: '出発', zh: '出发', ar: 'يغادر' },
     appArrives: { en: 'Arrives', fr: 'Arrivée', es: 'Llega', de: 'Ankunft', it: 'Arrivo', pt: 'Chega', ja: '到着', zh: '到达', ar: 'وصول' },
     appArrShort: { en: 'Arr', fr: 'Arr', es: 'Lleg', de: 'Ank.', it: 'Arrivo', pt: 'Cheg.', ja: '着', zh: '到', ar: 'وصول' },

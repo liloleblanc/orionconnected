@@ -645,7 +645,7 @@ test('a card of the phone app cut from an ICAO code has no weather of another pl
   // EVERY WAY TO A TEMPERATURE in the app goes through it: the row, the two
   // lists that ask, and the route card (its code, its temperature, its
   // credit and its own asking)
-  assert.match(appFn('rowHtml'), /\+rowSubParts\(f\)\+wxHtml\(wxCodeOf\(f\)\)\+/);
+  assert.match(appFn('rowHtml'), /\+wxHtml\(wxCodeOf\(f\)\)\+/);
   const kicks = APP.match(/[^\n]*\bwxKick\([^\n]*/g).filter((l) => !/^\s*\/\//.test(l) && !/^function wxKick\(/.test(l)).map((l) => /wxKick\([^;]*\);/.exec(l)[0]);
   assert.deepEqual(kicks, ['wxKick(list.slice(0,n).map(wxCodeOf));', 'wxKick(RENDERED.slice(from,to).map(wxCodeOf));', 'wxKick([oc]);']);
   const open = appFn('openFlight');
