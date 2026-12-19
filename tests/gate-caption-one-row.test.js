@@ -253,9 +253,10 @@ function fitCaption({ model, reg, op, nameFixedPx }) {
 
 test('a long operator name gives way; the model is never cut', () => {
   const cases = [
-    { model: 'Bombardier CRJ200', reg: 'N438AW', op: 'Air Wisconsin Airlines', long: true },
+    // The CRJ family is printed Canadair (tests/crj-canadair.test.js).
+    { model: 'Canadair CRJ200', reg: 'N438AW', op: 'Air Wisconsin Airlines', long: true },
     { model: 'Beechcraft 1900D', reg: 'C-GCMJ', op: 'Central Mountain Air', long: true },
-    { model: 'Mitsubishi CRJ900', reg: '', op: 'Jazz Aviation LP', long: true },
+    { model: 'Canadair CRJ900', reg: '', op: 'Jazz Aviation LP', long: true },
     { model: 'De Havilland Dash 8-100', reg: 'C-FPAE', op: 'PAL Airlines', long: true },
     { model: 'Embraer E175', reg: 'N21144', op: 'CommuteAir' },
   ];
@@ -278,8 +279,10 @@ test('a long operator name gives way; the model is never cut', () => {
 test('a model without a registration holds at 1.25x its label while the row comes down', () => {
   // Each of these needs the row below v23904's size (step 5) in this model.
   for (const c of [
-    { model: 'Mitsubishi CRJ900', reg: '', op: 'Jazz Aviation LP' },
-    { model: 'Bombardier CRJ200', reg: '', op: 'Air Wisconsin' },
+    { model: 'Canadair CRJ900', reg: '', op: 'Jazz Aviation LP' },
+    { model: 'Canadair CRJ200', reg: '', op: 'Air Wisconsin' },
+    // the longest CRJ name the gate prints, beside an airline that flies it
+    { model: 'Canadair CRJ1000', reg: '', op: 'Air Nostrum' },
     { model: 'Embraer E175', reg: '', op: 'Air Wisconsin Airlines' },
   ]) {
     const r = fitCaption(c);

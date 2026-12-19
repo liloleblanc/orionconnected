@@ -22,14 +22,63 @@
   var STORAGE_KEY = 'fids_gids_blocks';
   var KNOWN = ['aircraft', 'media', 'map'];
 
+  // v24200 — the layout is kept in this browser. Changing it is for a
+  // signed-in editor, admin or operator (fidsCanEdit in fids-core.js; a viewer
+  // is read-only), and a signed-out screen follows it only when an editor
+  // saved it (fidsDeviceValue): one a visitor set before v24200 no longer
+  // rearranges the gate. Without fids-core.js, the default.
+  function canEdit() {
+    try { return typeof window.fidsCanEdit === 'function' && window.fidsCanEdit() === true; } catch (e) { return false; }
+  }
+  function stored() {
+    try { return (typeof window.fidsDeviceValue === 'function') ? window.fidsDeviceValue(STORAGE_KEY) : null; } catch (e) { return null; }
+  }
+
   function defaults() {
     return { order: KNOWN.slice(), enabled: { aircraft: true, media: true, map: true } };
   }
 
-  // Returns a sanitized config. ANY problem → defaults (fail-safe).
-  function get() {
+  // v24231 — a TV paired through the Screens list may have its own blocks on
+  // its line there (fidsScreenChoices in host-airport.js). They decide which
+  // blocks show on that TV, over what this browser keeps. Null when the TV
+  // has none.
+  function own() {
     try {
-      var raw = localStorage.getItem(STORAGE_KEY);
+      var b = window.fidsScreenChoices && window.fidsScreenChoices.blocks();
+      if (!b) return null;
+      var e = {}, on = 0;
+      KNOWN.forEach(function (k) { e[k] = b[k] !== false; if (e[k]) on++; });
+      return on ? e : null;
+    } catch (e2) { return null; }
+  }
+  // v24246 — and their order, left to right, when its line has one (the
+  // usual order too, when staff put it there): the three blocks, each once.
+  // Null when it has none; the order is then the one this browser keeps, as
+  // before (the usual one unless staff moved a block in the menu on that TV).
+  function ownOrder() {
+    try {
+      var b = window.fidsScreenChoices && window.fidsScreenChoices.blocks();
+      if (!b || !own() || !Array.isArray(b.order)) return null;
+      var o = [];
+      b.order.forEach(function (k) { if (KNOWN.indexOf(k) !== -1 && o.indexOf(k) === -1) o.push(k); });
+      KNOWN.forEach(function (k) { if (o.indexOf(k) === -1) o.push(k); });
+      return o;
+    } catch (e) { return null; }
+  }
+
+  // Returns a sanitized config: the TV's own blocks, and their order, when
+  // it has them.
+  function get() {
+    var cfg = kept();
+    var e = own();
+    if (e) cfg = { order: ownOrder() || cfg.order.slice(), enabled: e };
+    return cfg;
+  }
+
+  // Returns a sanitized config. ANY problem → defaults (fail-safe).
+  function kept() {
+    try {
+      var raw = stored();
       if (!raw) return defaults();
       var p = JSON.parse(raw);
       if (!p || typeof p !== 'object') return defaults();
@@ -61,16 +110,19 @@
   }
 
   function set(cfg) {
+    if (!canEdit()) return;
     try {
-      var clean = get.call(null); // start from a sane base
+      var clean = kept(); // start from a sane base (this browser, not the TV list)
       if (cfg && Array.isArray(cfg.order)) clean.order = cfg.order;
       if (cfg && cfg.enabled) clean.enabled = cfg.enabled;
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ order: clean.order, enabled: clean.enabled }));
+      window.fidsDeviceMark(STORAGE_KEY);
     } catch (e) { /* storage may be unavailable — non-fatal */ }
   }
 
   function reset() {
-    try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    if (!canEdit()) return;
+    try { localStorage.removeItem(STORAGE_KEY); window.fidsDeviceUnmark(STORAGE_KEY); } catch (e) {}
   }
 
   // Given a map of { blockName: htmlString }, return the column HTML joined
@@ -92,6 +144,10 @@
     KNOWN: KNOWN.slice(),
     defaults: defaults,
     get: get,
+    /** True when the Screens list decides the blocks of this TV (v24231). */
+    fromScreen: function () { return !!own(); },
+    /** True when it decides their order too (v24246). */
+    orderFromScreen: function () { return !!ownOrder(); },
     set: set,
     reset: reset,
     assemble: assemble

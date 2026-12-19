@@ -44,7 +44,9 @@ test('positions append to the flight\'s own track, oldest first, without repeats
 
 test('the track is recorded on the FR24 hit, at no extra call, and served publicly', () => {
   const hit = WORKER.indexOf('const _frBody = JSON.stringify({ ac: [_ac], _provider: "fr24" });');
-  assert.match(WORKER.slice(hit - 800, hit), /ctx\.waitUntil\(acTrackAppend\(env, _p, Date\.now\(\)\)\)/);
+  // (BD 61 — with what was asked as a fourth argument, so a landing is noted
+  // only from a row that is the flight asked for: tests/live-landed.test.js)
+  assert.match(WORKER.slice(hit - 800, hit), /ctx\.waitUntil\(acTrackAppend\(env, _p, Date\.now\(\), \{ kind, subject, match: _pMatch \}\)\)/);
   const at = WORKER.indexOf('path.match(/^\\/fltrack\\/([A-Za-z0-9]{3,8})$/)');
   assert.ok(at > 0 && at < WORKER.indexOf('if (path.startsWith("/adsb/"))'), '/fltrack/ declared before /adsb/');
   assert.doesNotMatch(WORKER.slice(at, at + 2500), /fr24api\.flightradar24\.com/, 'serving a track never calls FR24');

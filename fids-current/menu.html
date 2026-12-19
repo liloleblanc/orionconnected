@@ -1,27 +1,26 @@
-<!-- ═══ MENU TRIGGER ═══ -->
-<button id="menuTrigger" class="menu-trigger show" onclick="openOverlayMenu()" title="Settings (ESC)">⚙</button>
-
+<!-- v24236 — the gear that opened this console (#menuTrigger) is gone: no
+     screen ever showed it. The menu bar opens what is here. -->
 <!-- ═══ FIDS CONSOLE — Settings Panel v218.99 ═══ -->
 <div id="overlayMenu" class="settings-sidebar">
 
   <!-- Header -->
-  <div class="sm-header">
+  <div class="sm-header" data-operator>
     <div class="sm-header-left">
       <div class="sm-header-title">FIDS Console</div>
-      <div id="menuBadge" class="sm-header-badge demo">DEMO</div>
     </div>
     <div class="sm-header-right">
+      <!-- v24226 — the settings page, in a new tab (menu.css draws none of the
+           console for a visitor) -->
+      <a class="sm-close-btn sm-settings-page" id="smSettingsPage" href="https://settings.orionconnected.com/" target="_blank" rel="noopener noreferrer" title="Opens the settings page in a new tab" style="white-space:nowrap;text-decoration:none;">Settings page ↗</a>
       <button class="sm-close-btn sm-theme-toggle" id="smThemeToggle" onclick="smToggleTheme()" title="Toggle light/dark"><span id="smThemeToggleIcon">☾</span></button>
       <button class="sm-close-btn" onclick="closeOverlayMenu()">✕ Close</button>
     </div>
   </div>
 
   <!-- Status strip -->
-  <div class="sm-status">
-    <div>
-      <span class="sm-status-dot" id="menuDot" style="background:#fbbf24;"></span>
-      <span id="menuModeLabel" class="sm-status-val">DEMO</span>
-    </div>
+  <!-- v24236 — the LIVE / DEMO word and its dot are gone: the boards are
+       always live, and the word said nothing a person could act on. -->
+  <div class="sm-status" data-operator>
     <div>AP: <span id="menuApLabel" class="sm-status-val">YQM</span></div>
     <div><span id="menuDisplayLabel" class="sm-status-val">FIDS</span></div>
   </div>
@@ -30,26 +29,33 @@
   <div class="sm-body">
 
     <!-- Nav rail -->
-    <div class="sm-tabs">
+    <!-- v24236 — the Display and Search tabs are gone (never shown: their
+         parts are the Board and Search menus of the bar), and so is the
+         Operations tab, which opened no page (Operations is a menu of the
+         bar). Customize is the tab the console opens on. -->
+    <div class="sm-tabs" data-operator>
       <div class="sm-section-label">DISPLAY</div>
-      <button class="sm-tab active" data-tab="display" onclick="smSwitchTab('display')">Display</button>
-      <button class="sm-tab" data-tab="search" onclick="smSwitchTab('search')">Search</button>
-      <button class="sm-tab" data-tab="customize" onclick="smSwitchTab('customize')">Customize</button>
-
-      <div class="sm-section-label">OPERATIONS</div>
-      <button class="sm-tab" data-tab="settings" onclick="smSwitchTab('settings')">Operations</button>
+      <button class="sm-tab active" data-tab="customize" onclick="smSwitchTab('customize')">Customize</button>
 
       <div class="sm-section-label sm-section-label-admin" id="smSectionAdmin" style="display:none;">ADMIN</div>
       <button class="sm-tab sm-tab-admin" data-tab="airport" id="smTabAirport" onclick="smSwitchTab('airport')" style="display:none;">Airport</button>
       <button class="sm-tab sm-tab-admin" data-tab="media" id="smTabMedia" onclick="smSwitchTab('media')" style="display:none;">Media</button>
-      <button class="sm-tab sm-tab-admin" data-tab="users" id="smTabUsers" onclick="smSwitchTab('users')" style="display:none;">Users</button>
+      <!-- v24250 — the Users tab is gone: people who sign in, their roles and
+           their passwords are on the settings page (People), for Admins, as
+           they were here. This link stands where the tab was. -->
+      <a class="sm-tab sm-tab-admin" id="smUsersMoved" data-operator href="https://settings.orionconnected.com/#people" target="_blank" rel="noopener noreferrer" title="Moved to the settings page: People. Opens in a new tab" style="display:none;text-decoration:none;">Users ↗</a>
     </div>
 
     <!-- Content area: all six panels stitched in as-is -->
-    <div id="smTab_display" class="sm-tab-content active">
+    <!-- v24200 — mbar-visitor marks what a visitor (nobody signed in) may use
+         in the menu bar: here the Show Only filters and Clear Filters (the
+         Board dropdown), and all of Find a Flight (the Search dropdown).
+         menu.css draws nothing else of these two sections for a visitor;
+         menubar.js makes a section marked so a visitor dropdown. -->
+    <div id="smTab_display" class="sm-tab-content mbar-visitor">
 
-      <div class="sm-label">Airport</div>
-      <div style="position:relative;margin-bottom:8px;">
+      <div class="sm-label" data-operator>Airport</div>
+      <div data-operator style="position:relative;margin-bottom:8px;">
         <input class="sm-input" id="menuApInput" placeholder="Search airport name or code…"
                autocomplete="off" spellcheck="false"
                oninput="apAutoSearch(this.value,'menu')"
@@ -57,12 +63,11 @@
         <div id="apDropdownMenu" class="sm-dropdown"></div>
       </div>
 
-      <div class="sm-label">Display Type</div>
-      <div class="sm-pills" style="margin-bottom:10px;">
-        <button class="sm-pill active" id="smDisplay_main" onclick="menuChangeDisplay('main')">FIDS</button>
-        <button class="sm-pill" id="smDisplay_gate" onclick="menuChangeDisplay('gate')">GIDS</button>
-        <button class="sm-pill" id="smDisplay_baggage" onclick="menuChangeDisplay('baggage')">BIDS</button>
-      </div>
+      <!-- v24250 — Display Type (FIDS / GIDS / BIDS and the air traffic pill)
+           and Gate / Carousel are gone from here: they repeated Display in
+           the bar, which everyone has (the screen type, the gate or belt
+           box, and Air traffic where an airport has it). -->
+      <div data-operator class="sm-moved" style="font-size:11px;margin:0 0 12px;line-height:1.4;">Screen type, gate or belt, and Air traffic: <b>Display</b>, in the bar.</div>
 
       <!-- v22946 — LANGUAGES. This block was missing entirely: _syncMenu() has
            always looked for menuLang_en .. menuLang_ar and got null every
@@ -72,8 +77,8 @@
            Pick one or two — the second click adds, a third replaces the
            oldest. The cap lives in toggleLang() so it holds however the value
            is set, not just from these buttons. -->
-      <div class="sm-label">Languages <span style="opacity:.6;font-weight:600;">— pick 1 or 2</span></div>
-      <div class="sm-pills" id="smLangPills" style="margin-bottom:10px;flex-wrap:wrap;">
+      <div class="sm-label" data-operator>Languages <span style="opacity:.6;font-weight:600;">— pick 1 or 2</span></div>
+      <div class="sm-pills" id="smLangPills" data-operator style="margin-bottom:10px;flex-wrap:wrap;">
         <button class="sm-pill" id="menuLang_en" onclick="menuToggleLang('en')">EN</button>
         <button class="sm-pill" id="menuLang_fr" onclick="menuToggleLang('fr')">FR</button>
         <button class="sm-pill" id="menuLang_es" onclick="menuToggleLang('es')">ES</button>
@@ -85,13 +90,8 @@
         <button class="sm-pill" id="menuLang_ar" onclick="menuToggleLang('ar')">العربية</button>
       </div>
 
-      <div id="smSubScreenWrap" style="display:none;">
-        <div class="sm-label">Gate / Carousel</div>
-        <select class="sm-select" id="menuSubScreen" onchange="menuChangeSubScreen(this.value)"></select>
-      </div>
-
-      <div class="sm-label">View Mode</div>
-      <div class="sm-pills">
+      <div class="sm-label" data-operator>View Mode</div>
+      <div class="sm-pills" data-operator>
         <button class="sm-pill" id="menuMode_dep" onclick="menuSetViewMode('dep')">Departures</button>
         <button class="sm-pill" id="menuMode_arr" onclick="menuSetViewMode('arr')">Arrivals</button>
         <button class="sm-pill active" id="menuMode_rotate" onclick="menuSetViewMode('rotate')">Rotate</button>
@@ -103,14 +103,14 @@
            control still WRITES that URL (address bar, via replaceState),
            so 'Copy Screen URL' hands you exactly what to paste into the
            next kiosk. -->
-      <div class="sm-label" style="margin-top:16px;">Orientation</div>
-      <div class="sm-pills" style="margin-bottom:10px;">
+      <div class="sm-label" data-operator style="margin-top:16px;">Orientation</div>
+      <div class="sm-pills" data-operator style="margin-bottom:10px;">
         <button class="sm-pill active" id="menuRot_0"   onclick="menuSetOrientation('0')">Auto</button>
         <button class="sm-pill"        id="menuRot_up"  onclick="menuSetOrientation('up')">Force Upright</button>
         <button class="sm-pill"        id="menuRot_90"  onclick="menuSetOrientation('90')">Turned ↻</button>
         <button class="sm-pill"        id="menuRot_270" onclick="menuSetOrientation('270')">Turned ↺</button>
       </div>
-      <div style="font-size:11px;color:#9ca3af;margin:-4px 0 12px;line-height:1.4;">
+      <div data-operator style="font-size:11px;color:#9ca3af;margin:-4px 0 12px;line-height:1.4;">
         <b>Auto</b> — the board works out its own shape. Right for nearly every screen.<br>
         <b>Force Upright</b> — the screen IS portrait but the board didn't notice. Use this
         if an upright monitor is still showing the wide layout.<br>
@@ -118,61 +118,53 @@
         set to landscape.
       </div>
 
-      <div class="sm-label">Show Only</div>
-      <div class="sm-field" style="margin-bottom:8px;">
+      <div class="sm-label mbar-visitor" data-i18n="barShowOnly" data-i18n-one>Show only</div>
+      <div class="sm-field mbar-visitor" style="margin-bottom:8px;">
         <select class="sm-select" id="menuFilterTerminal" onchange="menuSetScreenFilter('terminal', this.value)"></select>
       </div>
-      <div class="sm-field" style="margin-bottom:8px;">
+      <div class="sm-field mbar-visitor" style="margin-bottom:8px;">
         <select class="sm-select" id="menuFilterAirline" onchange="menuSetScreenFilter('airline', this.value)"></select>
       </div>
-      <div class="sm-field" style="margin-bottom:8px;">
+      <div class="sm-field mbar-visitor" style="margin-bottom:8px;">
         <select class="sm-select" id="menuFilterRegion" onchange="menuSetScreenFilter('region', this.value)">
-          <option value="">All traffic</option>
-          <option value="dom">Domestic only</option>
-          <option value="trans">Transborder only</option>
-          <option value="intl">International only</option>
-          <option value="dom,trans">Domestic + Transborder</option>
+          <option value="" data-i18n="barAllFlights" data-i18n-one>All flights</option>
+          <option value="dom" data-i18n="barDomOnly" data-i18n-one>Domestic only</option>
+          <option value="trans" data-i18n="barTransOnly" data-i18n-one>Transborder only</option>
+          <option value="intl" data-i18n="barIntlOnly" data-i18n-one>International only</option>
+          <option value="dom,trans" data-i18n="barDomTrans" data-i18n-one>Domestic and transborder</option>
         </select>
       </div>
-      <div class="sm-pills" style="margin-bottom:6px;">
-        <button class="sm-pill" onclick="menuCopyScreenUrl()" id="menuCopyUrlBtn">Copy Screen URL</button>
-        <button class="sm-pill" onclick="menuClearScreenFilters()">Clear Filters</button>
+      <div class="sm-pills mbar-visitor" style="margin-bottom:6px;">
+        <button class="sm-pill" data-operator onclick="menuCopyScreenUrl()" id="menuCopyUrlBtn">Copy Screen URL</button>
+        <button class="sm-pill mbar-visitor" onclick="menuClearScreenFilters()" data-i18n="barClearFilters" data-i18n-one>Clear filters</button>
       </div>
-      <div style="font-size:11px;color:#9ca3af;line-height:1.4;">
+      <div data-operator style="font-size:11px;color:#9ca3af;line-height:1.4;">
         Filters apply to this screen straight away. Paste the copied URL into another
         kiosk to set it up the same way.
       </div>
 
     </div>
 
-    <div id="smTab_search" class="sm-tab-content">
+    <div id="smTab_search" class="sm-tab-content mbar-visitor">
 
-      <div class="sm-label">Find a Flight</div>
-      <div class="sm-field" style="margin-bottom:8px;">
-        <input class="sm-input" id="menuFlightSearch" placeholder="Try: AC1606 · 1606 · AC · Toronto · YYZ"
+      <div class="sm-label mbar-visitor" data-i18n="barFindFlight" data-i18n-one>Find a flight</div>
+      <div class="sm-field mbar-visitor" style="margin-bottom:8px;">
+        <input class="sm-input" id="menuFlightSearch" placeholder="Find your flight — number or city" data-i18n="appFindFlight" data-i18n-one data-i18n-attr="placeholder"
                autocomplete="off" spellcheck="false"
                oninput="menuSearchFlight()" onkeydown="if(event.key==='Enter')menuSearchPickFirst()">
       </div>
-      <div style="font-size:11px;color:#9ca3af;margin-bottom:8px;line-height:1.4;">
-        Searches today's departures and arrivals. Click a result to jump to its gate or carousel.
-      </div>
+      <div class="mbar-visitor" data-i18n="barFindHelp" data-i18n-one style="font-size:11px;color:#9ca3af;margin-bottom:8px;line-height:1.4;">Searches today’s departures and arrivals. Click a result to open its gate or belt.</div>
 
-      <div id="menuFlightResult" style="margin-top:8px;"></div>
-      <div id="menuFlightEmpty" class="sm-empty">Start typing to find a flight.</div>
+      <div id="menuFlightResult" class="mbar-visitor" style="margin-top:8px;"></div>
+      <div id="menuFlightEmpty" class="sm-empty mbar-visitor" data-i18n="barFindEmpty" data-i18n-one>Start typing to find a flight.</div>
 
     </div>
 
-    <div id="smTab_customize" class="sm-tab-content">
+    <div id="smTab_customize" class="sm-tab-content active" data-operator>
 
-      <!-- ─── 0. ACCESS LEVEL (admin only) ─── -->
-      <div data-sec="admin">
-        <div class="sm-label">Access Level <span style="color:#9ca3af;font-weight:400;font-size:10px;">(this screen, when not logged in)</span></div>
-        <div class="sm-pills" style="margin-bottom:14px;">
-          <button class="sm-pill" id="erLockViewer"   onclick="erSetLock('viewer')">Regular</button>
-          <button class="sm-pill" id="erLockOperator" onclick="erSetLock('operator')">Manager</button>
-          <button class="sm-pill" id="erLockAdmin"    onclick="erSetLock('admin')">Admin</button>
-        </div>
-      </div>
+      <!-- v24200 — the Access Level lock (what a screen showed when nobody was
+           signed in) is gone: signed out, the menu shows nothing at all, and
+           a signed-in role decides the sections (js/editor-roles.js). -->
 
       <!-- ─── 1. THEME ─── -->
       <div class="sm-label" data-sec="look-basic">Theme</div>
@@ -196,37 +188,23 @@
            device-local because no one is signed in. Driven by _cuCloudPush. -->
       <div id="cuCloudSyncNote" data-sec="look-basic" style="display:none;margin:-8px 0 14px;font-size:12px;line-height:1.5;"></div>
 
-      <!-- ─── 1a. DAY & NIGHT ─── -->
+      <!-- v24200 — what visitors do not get of what this signed-in screen
+           shows: a look kept in this browser, settings not signed for. An
+           admin publishes the look kept here in one step. Driven by
+           _cuPaintVisitorNote / cuPublishLook (menu.js). -->
+      <div id="cuVisitorNote" data-sec="look-basic" style="display:none;margin:-6px 0 14px;font-size:12px;line-height:1.5;color:#fbbf24;">
+        <div id="cuVisitorNoteText"></div>
+        <button type="button" class="sm-btn sm-btn-sm" id="cuPublishLookBtn" onclick="cuPublishLook()" style="display:none;margin-top:6px;">Publish this look to the airport</button>
+      </div>
+
+      <!-- ─── 1a. DAY & NIGHT ─── v24234: the night look is the airport's, chosen
+           on the settings page for every board of the airport. The schedule
+           this menu kept in one browser is gone (fids-core.js fidsDayNight);
+           this shows what the airport has. Painted by _cuPaintDayNight (menu.js). -->
       <div data-sec="look-basic" style="margin-bottom:14px;">
         <div class="sm-label">Day &amp; night</div>
-        <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#d1d5db;margin:2px 0 8px;cursor:pointer;">
-          <input type="checkbox" id="cuDnEnabled" onchange="cuDayNightChanged()"> Switch theme automatically by time of day
-        </label>
-        <div id="cuDnWrap" style="display:none;">
-          <div style="display:grid;grid-template-columns:44px 1fr 106px;gap:8px;align-items:center;margin-bottom:8px;">
-            <span style="font-size:12px;color:#9ca3af;">Day</span>
-            <select class="sm-select" id="cuDnDay" onchange="cuDayNightChanged()" style="margin:0;">
-              <option value="">Airport default (Teal)</option>
-              <option value="tus-teal">Teal</option>
-              <option value="tus-teal-deep">Teal Deep</option>
-              <option value="mist">Mist (light)</option>
-              <option value="custom">Custom colours</option>
-            </select>
-            <input type="time" class="sm-select" id="cuDnDayStart" value="07:00" onchange="cuDayNightChanged()" style="margin:0;">
-          </div>
-          <div style="display:grid;grid-template-columns:44px 1fr 106px;gap:8px;align-items:center;">
-            <span style="font-size:12px;color:#9ca3af;">Night</span>
-            <select class="sm-select" id="cuDnNight" onchange="cuDayNightChanged()" style="margin:0;">
-              <option value="">Airport default (Teal)</option>
-              <option value="tus-teal">Teal</option>
-              <option value="tus-teal-deep">Teal Deep</option>
-              <option value="mist">Mist (light)</option>
-              <option value="custom">Custom colours</option>
-            </select>
-            <input type="time" class="sm-select" id="cuDnNightStart" value="19:00" onchange="cuDayNightChanged()" style="margin:0;">
-          </div>
-          <div style="font-size:11px;color:#9ca3af;margin-top:6px;">Each theme starts at its time — airport local time.</div>
-        </div>
+        <div id="cuDnSummary" style="font-size:13px;line-height:1.5;color:#d1d5db;margin:2px 0 6px;"></div>
+        <div style="font-size:11px;line-height:1.5;color:#9ca3af;">Set for every board of this airport on the <a id="cuDnSettingsLink" href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer" style="color:#f0b429;">settings page</a> (Look, Night look), in airport time.</div>
       </div>
 
       <!-- ─── 1b. FONT ─── -->
@@ -263,40 +241,19 @@
           <option value="cabinet-extrabold">Cabinet Grotesk — Extrabold</option>
           <option value="cabinet-black">Cabinet Grotesk — Black</option>
         </optgroup>
-        <optgroup label="Custom fonts" id="cuFontCustomGroup">
-          <!-- populated by JS from FIDS_CUSTOM_FONTS -->
-        </optgroup>
       </select>
+      <!-- v24236 — only the approved fonts: the uploaded fonts (their group,
+           + Upload custom font, the upload form and Delete) are gone. An
+           uploaded font lived in one browser and could be any font at all. -->
+      <!-- v24250 — Font for many airports left the Airport tab, and this link
+           to it with it: the settings page has it (Look, Font, The same font
+           at other airports), for Admins, as the Airport tab was. -->
+      <div class="sm-moved" style="margin:-6px 0 14px;font-size:11px;line-height:1.5;">One font for many airports at once: the <a href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer">settings page</a> (Look, Font), for Admins.</div>
 
-      <!-- v218.99.13 — custom font upload -->
-      <div style="display:flex;gap:6px;margin-bottom:14px;align-items:center;">
-        <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="cuOpenFontUpload()" style="flex:1;">+ Upload custom font…</button>
-        <button class="sm-btn sm-btn-secondary sm-btn-sm" id="cuFontDeleteBtn" onclick="cuDeleteCurrentFont()" style="display:none;" title="Delete the currently selected custom font">Delete</button>
-      </div>
-      <!-- v23985 — the same font, many airports at once (Airport tab). Shown
-           only while the Airport tab is (menu.js, _bfSyncLink). -->
-      <div id="cuBulkFontLink" style="display:none;margin:-6px 0 14px;font-size:12px;">
-        <a href="#" onclick="bfOpenFromCustomize(event);return false;" style="color:#f0b429;text-decoration:none;">Apply a font to many airports… · Une police pour plusieurs aéroports…</a>
-      </div>
-      <div id="cuFontUploadPanel" style="display:none;background:var(--console-surface);border:1px solid var(--console-border);padding:12px;border-radius:8px;margin-bottom:14px;">
-        <div class="sm-label">Font file</div>
-        <input type="file" id="cuFontFile" accept=".woff,.woff2,.ttf,.otf" style="margin-bottom:10px;font-size:12px;color:var(--console-text-2);">
-        <div class="sm-label">Display name</div>
-        <input type="text" class="sm-input" id="cuFontName" placeholder="e.g. Frutiger LT, Boeing 737" style="margin-bottom:10px;">
-        <div style="display:flex;gap:6px;">
-          <button class="sm-btn sm-btn-primary sm-btn-sm" onclick="cuSubmitFontUpload()" style="flex:1;">Add font</button>
-          <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="cuOpenFontUpload(false)">Cancel</button>
-        </div>
-        <div id="cuFontUploadFlash" style="font-size:11px;margin-top:8px;min-height:14px;"></div>
-      </div>
-
-      <!-- ─── 1c. DISPLAY MODE (mobile / browser theme override) ─── -->
-      <div class="sm-label" data-sec="look-basic">Display Mode <span style="color:#9ca3af;font-weight:400;font-size:10px;">(mobile + light/dark)</span></div>
-      <div class="sm-pills" style="margin-bottom:14px;">
-        <button class="sm-pill" id="cuModeAuto"  onclick="cuSetDisplayMode('auto')">Auto</button>
-        <button class="sm-pill" id="cuModeLight" onclick="cuSetDisplayMode('light')">Light</button>
-        <button class="sm-pill" id="cuModeDark"  onclick="cuSetDisplayMode('dark')">Dark</button>
-      </div>
+      <!-- v24226 — Display Mode (Auto / Light / Dark) taken out: it never
+           changed a screen (the board turns the same attribute to the
+           direction of its rows at every draw). A saved value stays stored
+           and is read by nothing. -->
 
       <!-- ─── 2. CUSTOM COLORS (only when Theme = Custom or editing a preset) ─── -->
       <div id="cuColorsWrap" data-sec="look-adv" style="display:none;border-top:1px solid #374151;padding-top:14px;margin-bottom:14px;">
@@ -304,16 +261,16 @@
           Custom Colors
           <input class="sm-input" id="cuPresetName" placeholder="Preset name (optional)" style="flex:1;font-size:12px;height:28px;">
         </div>
-        <div class="sm-color-row">
-          <label>Accent</label>
-          <input type="color" class="sm-color-input" id="cuColAccent" value="#eab308" oninput="cuColorChanged('cuColAccent','cuColAccentHex')">
-          <input class="sm-color-hex" id="cuColAccentHex" value="#eab308" oninput="cuColorChanged('cuColAccentHex','cuColAccent')">
-        </div>
-        <div class="sm-color-row">
-          <label>Header BG</label>
-          <input type="color" class="sm-color-input" id="cuColHdr" value="#27272a" oninput="cuColorChanged('cuColHdr','cuColHdrHex')">
-          <input class="sm-color-hex" id="cuColHdrHex" value="#27272a" oninput="cuColorChanged('cuColHdrHex','cuColHdr')">
-        </div>
+        <!-- v24226 — the Accent swatch taken out: no part of the departures,
+             gate or baggage boards shows the accent (checked against a second
+             accent, screen by screen), apart from the faint banner chevrons on
+             a gate or baggage screen 641 to 700 px wide. A saved accent is kept
+             as it is and saved again unchanged (menu.js _cuEditorAccent), so
+             those chevrons draw as before. -->
+        <!-- v24236 — the Header BG swatch taken out too: the header band takes
+             the colours of the airport logo, so it never showed (checked with
+             bright green). A saved header colour is kept and saved again
+             unchanged (menu.js _cuEditorHdr). -->
         <div class="sm-color-row">
           <label>Header Text</label>
           <input type="color" class="sm-color-input" id="cuColHdrText" value="#ffffff" oninput="cuColorChanged('cuColHdrText','cuColHdrTextHex')">
@@ -346,20 +303,25 @@
       </div>
 
       <!-- ─── 3. LAYOUT ─── -->
+      <!-- v24226 — Center taken out: it always drew as Left. An airport that
+           saved it still draws as Left, and Left is shown lit for it.
+           v24236 — Default taken out: it was never sent, so it undid nothing.
+           Nothing saved draws as Left, and Left is lit for it. -->
       <div class="sm-label" data-sec="look-adv">Logo Position</div>
       <div class="sm-pills" style="margin-bottom:14px;">
-        <button class="sm-pill" id="cuPosDefault" onclick="cuSetPosition('')">Default</button>
         <button class="sm-pill" id="cuPosLeft"    onclick="cuSetPosition('left')">Left</button>
-        <button class="sm-pill" id="cuPosCenter"  onclick="cuSetPosition('center')">Center</button>
         <button class="sm-pill" id="cuPosRight"   onclick="cuSetPosition('right')">Right</button>
       </div>
 
-      <div class="sm-label">Logo Size <span style="color:#9ca3af;font-weight:400;font-size:10px;">(also sets row height)</span></div>
-      <div class="sm-pills" style="margin-bottom:14px;">
+      <div class="sm-label">Row size <span style="color:#9ca3af;font-weight:400;font-size:10px;">(the rows and their logos)</span></div>
+      <div class="sm-pills" style="margin-bottom:6px;">
         <button class="sm-pill" id="cuSizeSmall"  onclick="cuSetSize('small')">Small</button>
         <button class="sm-pill" id="cuSizeMedium" onclick="cuSetSize('medium')">Medium</button>
         <button class="sm-pill" id="cuSizeLarge"  onclick="cuSetSize('large')">Large</button>
       </div>
+      <div id="cuSizeNote" style="margin:0 0 14px;font-size:11px;line-height:1.5;color:#9ca3af;">Signed in as admin: every screen at this airport changes within 10 seconds and keeps it. Not signed in: this screen only.</div>
+      <!-- v24246 — a baggage TV with its own row size on its line in the Screens list (menu.js _cuTvChoiceLocks) -->
+      <div id="cuSizeTv" style="display:none;margin:0 0 14px;font-size:11px;line-height:1.5;color:#9ca3af;">Set for this TV on the settings page. This TV is in the Screens list: its row size is set on its line there.</div>
 
       <!-- ─── 3b. GIDS GATE BLOCKS ─── -->
       <div class="sm-label" data-sec="blocks">GIDS Gate Blocks
@@ -370,87 +332,42 @@
         <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="cuResetGidsBlocks()">Reset blocks</button>
       </div>
 
-      <!-- ─── 3c. TICKER MESSAGE ─── -->
-      <div class="sm-label" data-sec="look-basic">Ticker Message
-        <span style="color:#9ca3af;font-weight:400;font-size:10px;">(scrolling bar, all screens)</span>
+      <!-- ─── 3c. TICKER MESSAGES ─── v24234: picked on the settings page for
+           every departures and arrivals board of the airport, from ready-made
+           messages in all nine board languages. The message typed here and kept
+           in one browser is gone (ui-options.js). Painted by cuRenderTicker (menu.js). -->
+      <div class="sm-label" data-sec="display-opts">Ticker Messages
+        <span style="color:#9ca3af;font-weight:400;font-size:10px;">(every departures and arrivals board)</span>
       </div>
-      <textarea id="cuTickerText" rows="3"
-        placeholder="Leave empty to use the default safety/info messages"
-        style="width:100%;box-sizing:border-box;background:var(--console-surface,#1f2430);
-               color:var(--console-text,#e5e7eb);border:1px solid var(--console-border,#374151);
-               border-radius:6px;padding:8px 10px;font-size:12px;font-family:inherit;
-               resize:vertical;margin-bottom:8px;"></textarea>
-      <div style="display:flex;gap:8px;margin-bottom:14px;">
-        <button class="sm-btn sm-btn-sm" onclick="cuSaveTicker()">Save message</button>
-        <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="cuResetTicker()">Use default</button>
-      </div>
+      <div id="cuTickerSummary" data-sec="display-opts" style="font-size:13px;line-height:1.5;color:#d1d5db;margin-bottom:6px;"></div>
+      <div data-sec="display-opts" style="font-size:11px;line-height:1.5;color:#9ca3af;margin-bottom:14px;">Picked on the <a id="cuTickerSettingsLink" href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer" style="color:#f0b429;">settings page</a> (Look, Messages on the scrolling bar), from ready-made messages written in all nine board languages.</div>
 
-      <!-- ─── 3c1. TEMPLATE DESIGNER (entry point) ─── -->
-      <a href="designer.html" class="dgn-menu-card" data-sec="look-adv">
-        <span class="dgn-menu-card-icon">✎</span>
-        <span class="dgn-menu-card-text">
-          <span class="dgn-menu-card-title">Open Template Designer</span>
-          <span class="dgn-menu-card-sub">Build a custom layout for this screen on a blank canvas. Drag in components, edit text, save, apply.</span>
+      <!-- ─── 3c1. DISPLAY STUDIO ─── v24238: the one designer. The Template
+           Designer and its "Copy this screen into a template" are retired;
+           this link opens the Studio for the airport this board shows
+           (menu.js cuStudioAddress sets its ?ap= when it is pressed). -->
+      <a href="studio/" id="cuStudioLink" class="studio-menu-card" data-sec="look-adv" target="_blank" rel="noopener">
+        <span class="studio-menu-card-icon">✎</span>
+        <span class="studio-menu-card-text">
+          <span class="studio-menu-card-title">Open the Display Studio</span>
+          <span class="studio-menu-card-sub">Design a screen for this airport, then pick which TVs play it. Opens in a new tab.</span>
         </span>
-        <span class="dgn-menu-card-arrow">→</span>
+        <span class="studio-menu-card-arrow">→</span>
       </a>
-      <button type="button" class="dgn-menu-card" data-sec="look-adv" id="dgnCaptureBtn"
-              style="border:0;width:100%;text-align:left;cursor:pointer;background:linear-gradient(135deg,#0f766e,#14b8a6);">
-        <span class="dgn-menu-card-icon">⎘</span>
-        <span class="dgn-menu-card-text">
-          <span class="dgn-menu-card-title">Copy this screen into a template</span>
-          <span class="dgn-menu-card-sub">Snapshots the screen you're viewing now — flight list, headings, clock, logos, map — into an editable template, then opens the Designer.</span>
-        </span>
-        <span class="dgn-menu-card-arrow">→</span>
-      </button>
 
-      <!-- ─── 3c2. LOGOS ─── -->
-      <div class="sm-label" data-sec="look-adv">Logos
-        <span style="color:#9ca3af;font-weight:400;font-size:10px;">(airport <span id="luAp">—</span> · no backend)</span>
-      </div>
-      <div style="font-size:11px;color:var(--console-text-muted,#9ca3af);margin-bottom:8px;">
-        Paste an image URL (PNG/SVG). Saved on this screen only — replaces
-        the logo instantly, no upload needed.
-      </div>
-      <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;color:var(--console-text-3,#9ca3af);text-transform:uppercase;margin-bottom:4px;">Airport logo</div>
-      <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
-        <input type="text" id="luAirportLogo" placeholder="https://…/airport-logo.svg"
-          style="flex:1;min-width:160px;box-sizing:border-box;background:var(--console-surface,#1f2430);
-                 color:var(--console-text,#e5e7eb);border:1px solid var(--console-border,#374151);
-                 border-radius:6px;padding:7px 9px;font-size:12px;">
-        <button class="sm-btn sm-btn-sm" onclick="luSaveAirport()">Save</button>
-        <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="luClearAirport()">Clear</button>
-      </div>
-      <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;color:var(--console-text-3,#9ca3af);text-transform:uppercase;margin-bottom:4px;">Airline logo override</div>
-      <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap;align-items:center;">
-        <input type="text" id="luAlCode" placeholder="AC" maxlength="3" title="Airline code"
-          style="width:56px;background:var(--console-surface,#1f2430);color:var(--console-text,#e5e7eb);
-                 border:1px solid var(--console-border,#374151);border-radius:6px;padding:7px 8px;
-                 font-size:12px;text-transform:uppercase;">
-        <input type="text" id="luAlUrl" placeholder="https://…/air-canada.svg"
-          style="flex:1;min-width:150px;background:var(--console-surface,#1f2430);color:var(--console-text,#e5e7eb);
-                 border:1px solid var(--console-border,#374151);border-radius:6px;padding:7px 9px;font-size:12px;">
-        <button class="sm-btn sm-btn-sm" onclick="luAddAirline()">Add</button>
-      </div>
-      <div id="luFlash" style="font-size:11px;min-height:14px;margin-bottom:6px;"></div>
-      <div id="luList" style="margin-bottom:14px;"></div>
+      <!-- ─── 3c2. LOGOS ─── v24250: the airport logo box of this browser
+           (Save, Clear) is gone, and no board reads what it kept
+           (fids_airport_logo_IATA): the airport logo is set once on the
+           settings page, for every screen of the airport. -->
+      <div class="sm-label" data-sec="look-adv">Logos</div>
+      <div class="sm-moved" style="font-size:11px;line-height:1.5;margin-bottom:14px;">The airport logo: the <a href="https://settings.orionconnected.com/#airport" target="_blank" rel="noopener noreferrer">settings page</a> (Airport, Airport logo), for every screen of the airport.</div>
+      <!-- v24236 — the airline logo override of this browser is gone (it
+           changed the gate banner and watermark of one screen only). The
+           airline logos are the installed art; the Airport tab keeps the
+           override for the whole airport. -->
 
-      <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;color:var(--console-text-3,#9ca3af);text-transform:uppercase;margin-bottom:4px;">Media source (where logos &amp; wordmarks load from)</div>
-      <div style="font-size:11px;color:var(--console-text-muted,#9ca3af);margin-bottom:6px;">
-        If your logos/wordmarks live on a separate host, put its address here.
-        Fixes missing wordmarks. Leave empty to use this site.
-      </div>
-      <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap;align-items:center;">
-        <input type="text" id="mbBase" placeholder="https://media.orionconnected.com"
-          style="flex:1;min-width:170px;background:var(--console-surface,#1f2430);color:var(--console-text,#e5e7eb);
-                 border:1px solid var(--console-border,#374151);border-radius:6px;padding:7px 9px;font-size:12px;">
-        <label style="display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;" title="Tick if every file is in one /logos/ folder (no subfolders)">
-          <input type="checkbox" id="mbFlat" style="width:15px;height:15px;cursor:pointer;">Flat
-        </label>
-        <button class="sm-btn sm-btn-sm" onclick="mbSave()">Save</button>
-        <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="mbClear()">Use this site</button>
-      </div>
-      <div id="mbPreview" style="font-size:11px;color:var(--console-text-muted,#9ca3af);margin-bottom:14px;word-break:break-all;"></div>
+      <!-- v24236 — Media source (another address for the logos, Flat, Save)
+           is gone with js/media-base.js: every logo loads from this site. -->
 
       <!-- ─── 3d. MIDDLE-SCREEN MEDIA (videos / images) ─── -->
       <div class="sm-label" data-sec="admin">Middle-Screen Media
@@ -484,22 +401,17 @@
       <!-- ─── 4. DISPLAY OPTIONS ─── -->
       <div class="sm-label" data-sec="display-opts">Display Options</div>
       <div class="sm-field" style="margin-bottom:14px;">
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-          <input type="checkbox" id="cuHidePrefix" style="width:16px;height:16px;cursor:pointer;" onchange="cuApplyAndSave()">
-          <span style="font-size:13px;">Hide airline code in flight # ("1606" not "AC1606")</span>
-        </label>
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:8px;">
-          <input type="checkbox" id="cuHideWeather" style="width:16px;height:16px;cursor:pointer;" onchange="cuApplyAndSave()">
-          <span style="font-size:13px;">Hide weather column</span>
-        </label>
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:8px;">
-          <input type="checkbox" id="cuAirlineEmblem" style="width:16px;height:16px;cursor:pointer;" onchange="cuApplyAndSave()">
-          <span style="font-size:13px;">Airline column: emblem only (no name)</span>
-        </label>
+        <!-- v24226 — the three tick boxes (Hide airline code in flight #, Hide
+             weather column, Airline column: emblem only) taken out. They showed
+             unticked on a fresh browser, and one click sent all three as shown,
+             switching the airport's other two off on every screen. Flight
+             numbers, the airline column and the weather column are set on the
+             settings page. -->
+        <div style="font-size:11px;line-height:1.5;color:#9ca3af;">Flight numbers, the airline column and the weather column are set on the <a href="https://settings.orionconnected.com/" target="_blank" rel="noopener noreferrer" style="color:#f0b429;">settings page</a>.</div>
         <!-- v24035 — the weather icons' look (fids-v2.js wxIconHtml, fids-core.js _wxCardIconDir).
              v24042 — Day & night is the default, so it is the "nothing chosen" entry (value "");
              Classic is a choice of its own (value "classic"). -->
-        <label for="cuWxIcons" style="display:block;font-size:13px;margin-top:12px;margin-bottom:4px;">Weather icons</label>
+        <label for="cuWxIcons" style="display:block;font-size:13px;margin-top:10px;margin-bottom:4px;">Weather icons</label>
         <select class="sm-select" id="cuWxIcons" onchange="cuApplyAndSave()">
           <option value="">Day &amp; night (default): Colour by day, Solid at night</option>
           <option value="classic">Classic (the original icons)</option>
@@ -524,187 +436,72 @@
         <button class="sm-pill active" id="smBg_photo" onclick="menuSetBg('photo')">Photo</button>
         <button class="sm-pill" id="smBg_airline" onclick="menuSetBg('airline')">Airline</button>
         <button class="sm-pill" id="smBg_custom" onclick="menuSetBg('custom')">Custom</button>
-        <button class="sm-pill" onclick="manageCustomBgUrls()" style="padding:4px 10px;">⚙ Manage URLs</button>
+        <button class="sm-pill" id="smBgManage" onclick="manageCustomBgUrls()" style="padding:4px 10px;">⚙ Manage URLs</button>
       </div>
+      <!-- v24246 — a gate TV with its own background on its line in the Screens list (menu.js _cuTvChoiceLocks) -->
+      <div id="smBgTv" style="display:none;margin:0 0 10px;font-size:11px;line-height:1.5;color:#9ca3af;">Set for this TV on the settings page. This TV is in the Screens list: its background and its pictures are set on its line there.</div>
       <div id="smAirlineBgPickWrap" style="display:none;margin-bottom:14px;">
         <select class="sm-select" id="smAirlineBgPick"
                 onchange="if(typeof setAirlineBgPick==='function')setAirlineBgPick(this.value);">
-          <option value="auto">Auto (rotate every 10s)</option>
+          <option value="auto">Auto (rotate every 45s)</option>
         </select>
       </div>
       <div style="margin-bottom:14px;"></div>
 
       <!-- (Legacy "Manage Video Collections" widget removed in v113 — videos are now managed in the Media tab Library/Assignments) -->
 
-      <!-- ─── 7. RESET ─── -->
+      <!-- ─── 7. CLEAR THIS SCREEN ─── v24236: named for what it does. It
+           clears what this browser keeps for itself (its own copy of the
+           look, its day and night schedule, its baggage row size) and changes
+           nothing for the airport. -->
       <div data-sec="admin" style="border-top:1px solid #374151;padding-top:14px;">
-        <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="cuResetAll()">Reset all to airport default</button>
+        <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="cuResetAll()" title="This screen only: the airport keeps its settings">Clear what this screen keeps for itself</button>
       </div>
 
     </div>
 
-    <div id="smTab_airport" class="sm-tab-content">
+    <div id="smTab_airport" class="sm-tab-content" data-operator>
 
-      <!-- ── DRY DOCK ────────────────────────────────────────────────────
-           Airports being integrated or repaired. Docked means "not offered":
-           out of every picker and off the stream tours, still reachable by
-           direct link so it can be built and tested.
-
-           This control is DECORATION as far as security goes. Every
-           "is this an admin" test available to the browser is forgeable, and
-           one of them reports admin when nobody is signed in at all — so the
-           panel can be made to appear by anyone who wants to. The 403 from
-           the worker is what actually stops a write, and the status line
-           below reports that refusal rather than pretending it worked. -->
-      <div class="sm-label" style="margin-top:4px;">Dry Dock</div>
-      <div class="sm-field" style="margin-bottom:14px;">
-        <div style="font-size:11px;color:#9ca3af;margin-bottom:8px;">
-          Docked airports are hidden from the airport picker and never tour on the
-          streams. They keep their feed and stay reachable by direct link.
-        </div>
-        <div class="sm-row" style="align-items:center;gap:8px;">
-          <input id="ddCode" type="text" maxlength="4" placeholder="IATA"
-                 autocomplete="off" autocorrect="off" spellcheck="false"
-                 style="width:84px;text-transform:uppercase;background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 10px;border-radius:6px;">
-          <button id="ddAdd" class="sm-btn" onclick="ddDock()">Dock</button>
-          <span id="ddStatus" style="font-size:11px;color:#9ca3af;"></span>
-        </div>
-        <div id="ddList" style="margin-top:10px;display:flex;flex-wrap:wrap;gap:6px;"></div>
-      </div>
-
-      <!-- ── SCREENS ─────────────────────────────────────────────────────
-           Every TV that has been claimed, and what it shows. A screen carries
-           its own six-character code; you type that code here once, name it,
-           and say what it displays. Nothing is configured on the TV.
-
-           Like the dry dock above, this control is not what enforces admin —
-           the worker's 403 is. A refused change is reported, never faked. -->
-      <div class="sm-label">Screens</div>
-      <div class="sm-field" style="margin-bottom:14px;">
-        <div style="font-size:11px;color:#9ca3af;margin-bottom:8px;">
-          A new display shows a six-character code. Enter it here to claim it.
-        </div>
-        <div class="sm-row" style="align-items:center;gap:8px;flex-wrap:wrap;">
-          <input id="scCode" type="text" maxlength="6" placeholder="CODE"
-                 autocomplete="off" autocorrect="off" spellcheck="false"
-                 style="width:96px;text-transform:uppercase;letter-spacing:2px;background:#27272a;color:#f0b429;border:1px solid #52525b;padding:5px 10px;border-radius:6px;">
-          <input id="scName" type="text" maxlength="48" placeholder="Name, e.g. Gate 2"
-                 autocomplete="off"
-                 style="width:150px;background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 10px;border-radius:6px;">
-          <input id="scAp" type="text" maxlength="4" placeholder="IATA"
-                 autocomplete="off" autocorrect="off" spellcheck="false"
-                 style="width:74px;text-transform:uppercase;background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 10px;border-radius:6px;">
-          <input id="scGate" type="text" maxlength="5" placeholder="Gate"
-                 autocomplete="off" autocorrect="off" spellcheck="false"
-                 title="Gate boards only — 4, A4, C77. Leave empty to let the board choose."
-                 style="width:70px;text-transform:uppercase;background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 10px;border-radius:6px;">
-          <select id="scBoard" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:6px;">
-            <option value="gids">Gate board</option>
-            <option value="fids">Departures</option>
-            <option value="bids">Baggage</option>
-          </select>
-          <button id="scAdd" class="sm-btn" onclick="scClaim()">Claim</button>
-        </div>
-        <div id="scStatus" style="font-size:11px;color:#9ca3af;margin-top:6px;"></div>
-        <div id="scList" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;"></div>
-      </div>
-
-      <!-- ── ONE FONT FOR MANY AIRPORTS (v23985) ─────────────────────────
-           Sets the board font at every live airport, at a group of them, or
-           at a hand-picked list, through the same airport config field the
-           Customize font picker writes. Boards and streams take it on their
-           next config check.
-
-           Same posture as the dry dock and the screens above: this panel is
-           not what enforces admin. The worker refuses a non-admin with a 403,
-           and the panel reports that refusal rather than showing a change
-           that did not happen. -->
-      <div class="sm-label" id="bfSection">Font for many airports <span style="font-weight:400;opacity:.75;">· Police pour plusieurs aéroports</span></div>
-      <div class="sm-field" id="bfPanel" style="margin-bottom:14px;">
-        <div class="bf-sub" style="margin-bottom:10px;">
-          Sets the board font at many airports at once. Every screen and stream at those airports switches on its next config check (every 10&nbsp;s), usually within a minute.
-        </div>
-        <div class="bf-step">1 · Font <span>· Police</span></div>
-        <select class="sm-select" id="bfFont" onchange="bfFormChanged()" style="margin-bottom:12px;"></select>
-        <div class="bf-step">2 · Airports <span>· Aéroports</span></div>
-        <div class="sm-pills" id="bfModePills" style="margin-bottom:8px;">
-          <button class="sm-pill active" id="bfMode_all" onclick="bfSetMode('all')">All live airports</button>
-          <button class="sm-pill" id="bfMode_group" onclick="bfSetMode('group')">A group</button>
-          <button class="sm-pill" id="bfMode_custom" onclick="bfSetMode('custom')">Pick airports</button>
-        </div>
-        <div id="bfGroupWrap" style="display:none;margin-bottom:8px;">
-          <select class="sm-select" id="bfGroup" onchange="bfFormChanged()" style="margin:0;"></select>
-        </div>
-        <div id="bfCustomWrap" style="display:none;margin-bottom:8px;">
-          <div style="display:flex;gap:6px;margin-bottom:6px;align-items:center;flex-wrap:wrap;">
-            <select class="sm-select" id="bfCustomAdd" onchange="bfCustomAddGroup(this.value)" style="margin:0;flex:1;min-width:150px;"></select>
-            <button class="sm-btn bf-btn2 sm-btn-sm" onclick="bfCustomAll(false)">Clear · Effacer</button>
-          </div>
-          <div id="bfCustomList" class="bf-grid"></div>
-        </div>
-        <div id="bfTargetNote" class="bf-sub" style="margin-bottom:10px;"></div>
-        <button class="sm-btn sm-btn-primary sm-btn-sm" id="bfPreviewBtn" onclick="bfPreview()">Preview the change · Aperçu</button>
-        <div id="bfPreviewBox" class="bf-box" style="display:none;"></div>
-        <div id="bfResultBox" class="bf-box" style="display:none;"></div>
-        <div id="bfStatus" class="bf-sub" style="margin-top:8px;"></div>
-        <div id="bfUndoBox" class="bf-box" style="display:none;"></div>
+      <!-- v24250 — MOVED TO THE SETTINGS PAGE. Dry Dock, Screens, Font for
+           many airports, Display Name, Airport Logo and Save airport config
+           were copies of what the settings page does, for the same people
+           (Admins here; the settings page also lets a Manager of an airport
+           change its name, logo and screens). The worker routes they used
+           stay: the settings page uses them. Airline Logo Overrides stay
+           here: the settings page has no counterpart (its general note points
+           to the old staff menu). sm-moved (menu.css) inks these lines for the
+           console theme they sit in, light or dark, and for the bar. -->
+      <div class="sm-label" style="margin-top:4px;">Moved to the settings page</div>
+      <div id="acMoved" class="sm-field sm-moved" style="margin-bottom:14px;font-size:12px;line-height:1.7;">
+        <div><a href="https://settings.orionconnected.com/#airport" target="_blank" rel="noopener noreferrer">Airport</a>: the airport name, the airport logo and dry dock.</div>
+        <div><a href="https://settings.orionconnected.com/#screens" target="_blank" rel="noopener noreferrer">Screens</a>: every TV, its code and what it shows.</div>
+        <div><a href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer">Look, Font</a>: one font for many airports at once.</div>
+        <div><a href="https://settings.orionconnected.com/#people" target="_blank" rel="noopener noreferrer">People</a>: who can sign in, and what they may do.</div>
+        <div>On the settings page, pick the airport at the top first.</div>
       </div>
 
       <div class="sm-label">Current Airport</div>
       <div class="sm-field" style="margin-bottom:14px;">
         <div class="sm-row" style="align-items:center;gap:8px;">
-          <span id="acAirportCode" style="font-size:18px;font-weight:600;letter-spacing:1px;color:#fff;">—</span>
+          <span id="acAirportCode" style="font-size:18px;font-weight:600;letter-spacing:1px;">—</span>
           <span id="acAirportStatus" style="font-size:11px;padding:3px 8px;border-radius:10px;background:#374151;color:#9ca3af;">no config</span>
         </div>
-        <div style="font-size:11px;color:#9ca3af;margin-top:4px;">Switch airport from the Display tab to configure a different one.</div>
+        <!-- v24236 — the console has no Display tab any more: the airport is
+             switched with Picker (below) or Display in the menu bar. -->
+        <div class="sm-moved" style="font-size:11px;margin-top:4px;">Switch airport with Picker, or with Display in the menu bar, to configure a different one.</div>
       </div>
 
-      <div class="sm-label">Display Names</div>
-      <div class="sm-grid-2" style="margin-bottom:14px;">
-        <div class="sm-field">
-          <label>Short name</label>
-          <input class="sm-input" id="acDisplayName" placeholder="Greater Moncton" maxlength="60">
-        </div>
-        <div class="sm-field">
-          <label>Long name</label>
-          <input class="sm-input" id="acLongName" placeholder="Greater Moncton Roméo-LeBlanc Intl" maxlength="120">
-        </div>
-      </div>
-
-      <div class="sm-label">Airport Logo</div>
-      <div class="sm-field" style="margin-bottom:14px;">
-        <div id="acLogoPreviewCard" style="display:flex;align-items:center;gap:14px;padding:14px;background:var(--console-surface);border:1px solid var(--console-border);border-radius:8px;">
-          <div id="acLogoPreviewBox" style="flex:0 0 96px;height:64px;display:flex;align-items:center;justify-content:center;background:var(--console-surface-lo);border-radius:6px;overflow:hidden;">
-            <img id="acLogoPreview" src="" alt="" style="display:none;max-height:60px;max-width:92px;object-fit:contain;">
-            <span id="acLogoEmpty" style="font-size:11px;color:var(--console-text-muted);">no logo</span>
-          </div>
-          <div style="flex:1;min-width:0;">
-            <div id="acLogoLabel" style="font-size:13px;font-weight:600;color:var(--console-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">No logo set</div>
-            <div id="acLogoMsg" style="font-size:11px;color:var(--console-text-3);margin-top:2px;">Pick from the Media Library or upload a new one.</div>
-          </div>
-          <div style="display:flex;flex-direction:column;gap:6px;">
-            <button class="sm-btn sm-btn-primary sm-btn-sm" onclick="acPickLogoFromLibrary()">Pick from Library…</button>
-            <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="acRemoveLogo()">Remove</button>
-          </div>
-        </div>
-      </div>
-
-      <div style="font-size:11px;color:#9ca3af;margin-bottom:14px;line-height:1.4;padding:10px;background:#1f2937;border-radius:4px;">
-        💡 Theme, colors, logo position, hide-options and emblem-only mode all live in the
-        <strong>Customize</strong> tab. This tab is for airport-wide identity (name, logo, airline overrides) saved to the cloud.
-      </div>
-
-      <div class="sm-row" style="margin-bottom:18px;gap:6px;">
-        <button class="sm-btn sm-btn-primary sm-btn-sm" onclick="acSaveAirportConfig()">Save airport config</button>
-        <button class="sm-btn sm-btn-danger sm-btn-sm"  onclick="acDeleteAirportConfig()">Delete config</button>
-      </div>
-
-      <div style="border-top:1px solid #374151;padding-top:14px;"></div>
-
-      <div class="sm-label">Airline Logo Overrides</div>
-      <div style="font-size:11px;color:var(--console-text-3);margin-bottom:8px;">
-        Override an airline's logo only at this airport. Useful for sponsors, regional brands, or special events.
-        Falls through to the global logo otherwise.
+      <!-- v24250 — gate screens only: the gate banner and the picture behind
+           the gate read an override (carrierLogoUrl in fids-core.js) where no
+           art made for the airline comes first (BANNER_LIGHT_LOGO, the
+           wordmarks, WATERMARK_OVERRIDE); the departures, arrivals and
+           baggage rows never do. The gate screens read the overrides again
+           every 5 minutes (loadAirlineOverrides) and paint the gate again
+           when the set changed. -->
+      <div class="sm-label">Airline Logo Overrides <span class="sm-moved" style="font-weight:400;font-size:10px;">(gate screens only)</span></div>
+      <div class="sm-moved" style="font-size:11px;margin-bottom:8px;">
+        Override an airline's logo only at this airport, on its gate screens, where they draw its ordinary logo file: the banner of an airline with no banner art of its own, and the picture behind the gate (Background, Airline). Art made for an airline's banner or background stays.
+        The departures, arrivals and baggage rows keep the airline's own logo. Gate screens take a change within 5 minutes.
       </div>
       <div class="sm-row" style="margin-bottom:8px;gap:6px;">
         <input class="sm-input" id="acAirlineCode" placeholder="Airline IATA (AC, WS, PD…)" maxlength="3" style="width:140px;text-transform:uppercase;">
@@ -716,7 +513,7 @@
       <div id="acFlash" style="display:none;margin-top:12px;padding:8px 10px;border-radius:4px;font-size:12px;"></div>
     </div>
 
-    <div id="smTab_media" class="sm-tab-content">
+    <div id="smTab_media" class="sm-tab-content" data-operator>
 
       <!-- Sub-tab strip -->
       <div style="display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid #374151;padding-bottom:8px;">
@@ -785,9 +582,9 @@
         <details style="background:#1f2937;padding:10px;border-radius:6px;">
           <summary style="cursor:pointer;font-size:12px;font-weight:600;color:#e5e7eb;">+ Upload Video or Image File</summary>
           <div style="margin-top:10px;">
-            <input id="mlUploadFile" type="file" accept="video/mp4,video/webm,image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.svg" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:11px;width:100%;margin-bottom:6px;">
+            <input id="mlUploadFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:11px;width:100%;margin-bottom:6px;">
             <input id="mlUploadLabel" type="text" placeholder="Label (e.g. 'Aeroplan Promo')" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:12px;width:100%;margin-bottom:6px;">
-            <div style="font-size:10px;color:#6b7280;margin-bottom:6px;">Max 100MB for videos, 25MB for images. MP4/WebM/PNG/JPG/WebP supported.</div>
+            <div style="font-size:10px;color:#6b7280;margin-bottom:6px;">Pictures: PNG, JPEG, WebP or GIF, 25 MB at most. Videos: MP4 or WebM, 100 MB at most. An SVG goes in as a logo only.</div>
             <button onclick="mediaLibUpload()" class="sm-btn sm-btn-primary sm-btn-sm" style="width:100%;">Upload</button>
             <div id="mlUploadProgress" style="display:none;margin-top:6px;font-size:11px;color:#93c5fd;"></div>
           </div>
@@ -807,7 +604,7 @@
               <button onclick="mediaLibVecteezySearch()" class="sm-btn sm-btn-primary sm-btn-sm">Search</button>
             </div>
             <div style="font-size:10px;color:#6b7280;margin-bottom:6px;">
-              Searches Vecteezy through the FIDS worker. "Add" downloads the file into the Media Library (category: Ads — recategorize via Edit).
+              Searches Vecteezy through the FIDS worker. "Add" downloads the file into the Media Library (category: Ads — recategorize via Edit). Photos, PNGs and videos are added. Vectors come as ZIP, EPS or AI packages, which are refused.
             </div>
             <div id="mlVzResults" style="display:none;max-height:320px;overflow-y:auto;background:#0f1419;border:1px solid #1f2937;border-radius:6px;padding:6px;"></div>
             <div id="mlVzStatus" style="display:none;margin-top:6px;font-size:11px;color:#93c5fd;"></div>
@@ -908,43 +705,13 @@
 
     </div>
 
-    <!-- ── USERS (admin only) ──────────────────────────────────────────── -->
-    <div id="smTab_users" class="sm-tab-content">
-      <div class="sm-label">User Accounts</div>
-      <div style="font-size:11px;color:#9ca3af;margin-bottom:12px;line-height:1.5;">
-        <b style="color:#e5e7eb;">Manager</b> can change look, layout &amp; live-data settings — but not manage users or reset.
-        <b style="color:#e5e7eb;">Regular</b> is read-only. <b style="color:#e5e7eb;">Admin</b> has full access.
-      </div>
-      <div id="usFlash" style="display:none;padding:8px 10px;border-radius:4px;font-size:12px;margin-bottom:10px;"></div>
-
-      <!-- existing users -->
-      <div id="usList" style="margin-bottom:14px;max-height:260px;overflow-y:auto;background:#0f1419;padding:6px;border-radius:6px;border:1px solid #1f2937;">
-        <div style="font-size:12px;color:#6b7280;font-style:italic;padding:14px;text-align:center;">Open this tab to load users…</div>
-      </div>
-
-      <!-- add user -->
-      <div style="background:#1f2937;padding:12px;border-radius:6px;">
-        <div class="sm-label" style="margin-top:0;">Add User</div>
-        <input id="usNewName" type="text" placeholder="username" autocomplete="off" autocapitalize="none" spellcheck="false"
-               style="background:#27272a;color:#fff;border:1px solid #52525b;padding:6px 9px;border-radius:4px;font-size:12px;width:100%;margin-bottom:6px;box-sizing:border-box;">
-        <input id="usNewDisplay" type="text" placeholder="display name (optional)" autocomplete="off"
-               style="background:#27272a;color:#fff;border:1px solid #52525b;padding:6px 9px;border-radius:4px;font-size:12px;width:100%;margin-bottom:6px;box-sizing:border-box;">
-        <input id="usNewPass" type="text" placeholder="password" autocomplete="new-password"
-               style="background:#27272a;color:#fff;border:1px solid #52525b;padding:6px 9px;border-radius:4px;font-size:12px;width:100%;margin-bottom:6px;box-sizing:border-box;">
-        <select id="usNewRole"
-               style="background:#27272a;color:#fff;border:1px solid #52525b;padding:6px 9px;border-radius:4px;font-size:12px;width:100%;margin-bottom:8px;box-sizing:border-box;">
-          <option value="operator">Manager (can edit, no admin)</option>
-          <option value="viewer">Regular (read-only)</option>
-          <option value="admin">Admin (full access)</option>
-        </select>
-        <button onclick="usCreate()" class="sm-btn sm-btn-primary sm-btn-sm" style="width:100%;">Create user</button>
-      </div>
-    </div>
+    <!-- v24250 — the Users panel is gone: People on the settings page
+         (the link in the nav rail, and in the bar). -->
 
   </div>
 
   <!-- Footer -->
-  <div class="sm-footer">
+  <div class="sm-footer" data-operator>
     <div class="sm-footer-left">
       <button class="sm-back-btn" onclick="closeOverlayMenu()">← Back to Display</button>
       <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="menuGoToPicker()">Picker</button>

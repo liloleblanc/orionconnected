@@ -23,6 +23,11 @@ const vm = require('node:vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const APP = fs.readFileSync(path.join(ROOT, 'fids-current/app.html'), 'utf8');
+// the word's margins and its nearest day, which adbToCard and claimAheadMs
+// read (app.html copies them from the boards: tests/phone-same-as-boards)
+const APP_CLAIM = (APP.match(/\nconst CLAIM_AHEAD_TIMED_MS = [^\n]*\nconst CLAIM_AHEAD_UNTIMED_MS = [^\n]*\n/) || [''])[0];
+// mapADB's trail behind, which cardList cuts by
+const APP_TRAIL = (APP.match(/\nconst DEPART_TRAIL_HRS = \d+;\n/) || [''])[0];
 const SHARED = fs.readFileSync(path.join(ROOT, 'fids-current/js/shared-names.js'), 'utf8');
 
 // A function's source, from the line it starts on to its closing brace
@@ -75,7 +80,7 @@ const strip = (html) => {
 
 // adbToCard with the tables it reads stubbed (as tests/companion-app.test.js)
 const card = new Function(['REGIONAL_FAM', 'AIRLINE', 'BRAND', 'REGIONAL_OP', 'wmUrls'],
-  fn('adbHHMM') + fn('inferOperator') + fn('adbToCard') + '; return adbToCard;')({}, {}, {}, {}, () => null);
+  fn('adbHHMM') + fn('inferOperator') + fn('nearestDayTs') + APP_CLAIM + fn('adbToCard') + '; return adbToCard;')({}, {}, {}, {}, () => null);
 
 // A row as the worker's authority feeds send it (authorityFlight): the other
 // end as {iata, name}, the home side with its gate
@@ -114,7 +119,7 @@ test('the line under the city never draws a separator beside an empty part', () 
   assert.equal(strip(ctx.rowSubParts({ cityIata: 'YXY', flight: '4N527' }) + ctx.wxHtml('YXY')), 'YXY · 4N527 · 3°C');
   // the row draws the line through it, and the old fixed '·' is gone
   const rh = fn('rowHtml');
-  assert.match(rh, /'<div class="sub"><span class="sx">'\+rowSubParts\(f\)\+wxHtml\(f\.cityIata\)\+'<\/span>'\+pill\+'<\/div>'/);
+  assert.match(rh, /'<div class="sub"><span class="sx">'\+rowSubParts\(f\)\+wxHtml\(wxCodeOf\(f\)\)\+'<\/span>'\+pill\+'<\/div>'/);
   assert.doesNotMatch(APP, /'<\/b> · <span class="fno">'/);
 });
 
@@ -185,9 +190,13 @@ test('a name with no code reads on the app as it did in v24066, every name of ei
 
 // ── 2. CODESHARES ──────────────────────────────────────────────────────────
 
-const cardList = new Function(fn('_cityKey') + fn('_fltNum') + fn('sameFlight') + fn('_appCsLearn') + fn('oneRowPerFlight') + fn('cardList') + '; return cardList;')();
+const cardList = new Function(APP_TRAIL + fn('_cityKey') + fn('_fltNum') + fn('sameFlight') + fn('_appCsLearn') + fn('oneRowPerFlight') + fn('rowPlace') + fn('dedupeRows') + fn('collapseRevisions') + fn('adbFmt') + fn('localDateKey') + fn('cardList') + '; return cardList;')();
 const NOW = Date.parse('2026-10-12T11:05:00-07:00');
-const list = (rows, dir) => cardList(rows.map((r) => card(r, dir || 'dep')).filter(Boolean), dir || 'dep', NOW);
+// (these rows are about the codeshare pass, some days ahead of NOW: the list
+// is let reach them. How far ahead it reaches on the phone is the boards'
+// lookahead, held in tests/phone-same-as-boards.)
+const WIDE = { la: 24 * 365 };
+const list = (rows, dir) => cardList(rows.map((r) => card(r, dir || 'dep')).filter(Boolean), dir || 'dep', NOW, WIDE);
 const flights = (out) => out.map((f) => f.schedTime + ' ' + f.flight);
 
 // Sea-Tac's departures to Amsterdam on 2026-10-12, as the worker served them
@@ -323,9 +332,14 @@ test('arrivals: one belt and one minute from one city is one flight, two belts a
 
 test('the list keeps its other rules: the cutoff, one row per flight per day, in time order', () => {
   const cl = fn('cardList');
-  assert.match(cl, /return oneRowPerFlight\(all\.filter\(f=>!f\._effTs \|\| f\._effTs>=cutoff\)/);
-  assert.match(cl, /\.sort\(\(a,b\)=>a\._ts-b\._ts\);/);
-  // a row with no far end at all is never grouped
+  // (BD 6: the cutoff, the order and the duplicates are the boards' own:
+  // tests/phone-same-as-boards)
+  assert.match(cl, /oneRowPerFlight\(dedupeRows\(all\.filter\(/);
+  assert.match(cl, /\.sort\(\(a,b\)=>a\._ts-b\._ts\),dir\),all\)/);
+  // a row with no far end at all, neither a code nor a name, is on no board
+  // (mapADB returns null for it), so it is on no phone list either
   const out = list([feedRow({ number: 'XY1', code: 'XY', gate: '1', to: null, toName: null }), feedRow({ number: 'ZQ2', code: 'ZQ', gate: '1', to: null, toName: null })]);
-  assert.equal(out.length, 2);
+  assert.equal(out.length, 0);
+  const CORE_MAPADB_DROP = fs.readFileSync(path.join(ROOT, 'fids-current/js/fids-core.js'), 'utf8');
+  assert.match(CORE_MAPADB_DROP, /if \(!locIata && \(!cityName \|\| \/\^unknown\$\/i\.test\(String\(cityName\)\.trim\(\)\)\)\) return null;/);
 });

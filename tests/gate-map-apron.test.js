@@ -94,7 +94,7 @@ function store() {
 
 // feed-router's own mapping of a cyqm row, and its split of the remembered rows.
 const router = new Function(
-  [fnSourceIn(ROUTER, 'fidsNeutralWord'), fnSourceIn(ROUTER, 'yqmTimeObj'), fnSourceIn(ROUTER, 'yqmClockToMin'), fnSourceIn(ROUTER, 'yqmStatus'),
+  [fnSourceIn(ROUTER, 'fidsNeutralWord'), fnSourceIn(ROUTER, 'yqmMonctonOffsetMin'), fnSourceIn(ROUTER, 'yqmTimeObj'), fnSourceIn(ROUTER, 'yqmClockToMin'), fnSourceIn(ROUTER, 'yqmStatus'),
    fnSourceIn(ROUTER, 'yqmToAdbFlight'), fnSourceIn(ROUTER, 'yqmSplitRemembered'),
    'return { yqmToAdbFlight, yqmSplitRemembered, yqmStatus };'].join('\n'))();
 
@@ -124,6 +124,8 @@ const FNS = [
   // v24130 — one door, two spellings (15B is door 15): the pairing, the claim
   // rules, the lookup guard and the own-gate reference read these
   '_gateDoorBase', '_gateDoorOwn', '_gateSameDoor', '_gateDoorFold',
+  // v24211 — the turn across two doors (Moncton), so the apron runs the pairing production runs
+  '_gateSplitDoorTurn', '_gateSplitDoorAirport',
 ];
 const EXPORTS = FNS.map((n) => n + ': ' + n).join(', ');
 // The board's own table of airport points (GATE_AP) rounds Moncton to two decimals.

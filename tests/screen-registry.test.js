@@ -25,6 +25,16 @@ const ROOT = path.resolve(__dirname, '..');
 const WORKER = fs.readFileSync(path.join(ROOT, 'workers', 'fids-proxy.js'), 'utf8');
 const PAGE = fs.readFileSync(path.join(ROOT, 'fids-current', 'screen.html'), 'utf8');
 const MENU_JS = fs.readFileSync(path.join(ROOT, 'fids-current', 'js', 'menu.js'), 'utf8');
+// v24250 — the Screens panel left the old menu: it was an Admin copy of
+// Screens on the settings page, which an Admin and a Manager of an airport
+// use. The console checks below pin its removal and the same promises on the
+// settings page.
+const SETTINGS = fs.readFileSync(path.join(ROOT, 'settings-site', 'public', 'settings.js'), 'utf8');
+function settingsFn(sig) {
+  const at = SETTINGS.indexOf(sig);
+  assert.ok(at >= 0, 'settings.js must contain ' + sig);
+  return SETTINGS.slice(at, SETTINGS.indexOf('\n  }\n', at) + 4);
+}
 
 test('a screen reads its own assignment, and writes nothing', () => {
   const gate = WORKER.indexOf('if (path.startsWith("/auth/users") || path.startsWith("/api/"))');
@@ -47,14 +57,19 @@ test('a screen reads its own assignment, and writes nothing', () => {
     'wall-mounted TV is not something to leave lying around');
 });
 
-test('every admin verb checks the role, not just the token', () => {
+test('every verb checks the role and the airport, not just the token', () => {
   // The gate only proves a token is valid; any signed-in viewer clears it.
+  // v24227: an Admin, or a Manager of the airport the screen has (and, for a
+  // change, the airport it is given); tests/who-can-do-what.test.js calls
+  // each as every kind of person.
   for (const fn of ['handleListScreens', 'handlePutScreen', 'handleDeleteScreen']) {
     const at = WORKER.indexOf('async function ' + fn);
     assert.ok(at > 0, `${fn} must exist`);
     const head = WORKER.slice(at, at + 400);
-    assert.match(head, /if \(!isAdmin\(payload\)\) return jsonResponse\(\{ error: "Admin access required" \}, 403/,
-      `${fn} must refuse a non-admin itself`);
+    assert.match(head, /if \(!isAdmin\(payload\) && !\(payload && payload\.role === "operator"[^)]*\)\) return (jsonResponse\(\{ error: "[^"]+" \}, 403|airportRefused\(origin\))/,
+      `${fn} must refuse a User itself`);
+    const body = WORKER.slice(at, WORKER.indexOf('__name(' + fn, at));
+    assert.match(body, /canChangeAirport\(payload, /, `${fn} must check the airport`);
   }
 });
 
@@ -118,25 +133,33 @@ test('the handover goes to the board that was assigned', () => {
     'pairing screen with a Back button');
 });
 
-test('the console reports a refused change instead of faking it', () => {
-  const at = MENU_JS.indexOf('async function _scWrite');
-  const body = MENU_JS.slice(at, MENU_JS.indexOf('finally { _scBusy = false; }', at));
-  assert.match(body, /var before = _scScreens \?/, 'the previous list is kept');
-  assert.match(body, /if \(!res\.ok\) \{[\s\S]*?_scScreens = before;/,
-    'and put back when the server refuses');
-  assert.match(body, /403 \? 'Refused: this account is not an admin\.'/);
-  assert.match(body, /401 \? 'Refused: sign in again\.'/);
-  assert.match(body, /_acFetch\(/, 'writes carry the token');
+test('the old menu holds no Screens panel; screen.html sends the installer to the settings page', () => {
+  for (const gone of ['async function _scWrite', 'function _scRender', 'function scClaim', 'function _scSyncGateField', 'function _scEsc', "'/api/screens'"]) {
+    assert.equal(MENU_JS.indexOf(gone), -1, gone + ' is gone from menu.js');
+  }
+  // the pairing screen names the place where the code is typed now
+  assert.match(PAGE, /On the settings page, <strong>settings\.orionconnected\.com<\/strong>, go to\s+<strong>Screens<\/strong>, press <strong>Add a screen<\/strong>/);
+  assert.doesNotMatch(PAGE, /Open the console/, 'not the retired console');
 });
 
-test('the console escapes what it renders', () => {
-  // Screen names are typed by a person and rendered into innerHTML. This is
-  // the one place in this feature where user text reaches markup.
-  assert.match(MENU_JS, /function _scEsc\(v\)/, 'there must be an escaper');
-  const at = MENU_JS.indexOf('function _scRender');
-  const body = MENU_JS.slice(at, MENU_JS.indexOf('\n}', at));
-  assert.match(body, /_scEsc\(s\.name/, 'the name is escaped');
-  assert.match(body, /_scEsc\(s\.airport/, 'and so is the airport');
+test('the settings page reports a refused change instead of faking it', () => {
+  const panel = settingsFn('function screenPanel(s) {');
+  assert.match(panel, /send: function \(\) \{ return \{ method: 'PUT', path: '\/api\/screens\/' \+ send\.code, body: body \}; \}/);
+  // only what the server kept is shown as saved
+  assert.match(panel, /kept: function \(a\) \{ var k = plainObject\(a\.screen\); return Object\.keys\(body\)\.every\(function \(n\) \{ return k\[n\] === body\[n\]; \}\); \}/);
+  assert.match(panel, /done: function \(a\) \{ state\.screens\.data\[send\.code\] = a\.screen;/, 'the list is the server answer');
+  const attempt = settingsFn('function attempt(change, mayRepeat) {');
+  assert.match(attempt, /if \(kind !== 'ok'\) \{ report\(change, 'bad'/, 'a refusal is said');
+  assert.match(attempt, /if \(!kept\) \{ report\(change, 'bad', notSavedLine\(200\)\); return false; \}/, 'and a change the server did not keep is not shown');
+  assert.match(SETTINGS, /if \(used\) headers\.Authorization = 'Bearer ' \+ used;/, 'writes carry the token');
+});
+
+test('the settings page prints what a person typed as text, never as markup', () => {
+  // Screen names are typed by a person. The page builds every node with el(),
+  // which takes words as text and refuses an html property.
+  const el = settingsFn('function el(tag, props) {');
+  assert.match(el, /if \(k === 'html' \|\| k === 'style' \|\| \/\^on\/\.test\(k\)\) throw new Error\('not here: ' \+ k\);/);
+  assert.doesNotMatch(SETTINGS, /\.innerHTML\s*=/, 'no innerHTML anywhere on the page');
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -185,35 +208,25 @@ test('an empty gate still means "let the board choose"', () => {
     'an empty gate= is not the same as no gate= and must not be sent');
 });
 
-test('the console explains the field rather than letting the server refuse it', () => {
-  const at = MENU_JS.indexOf('function scClaim');
-  const body = MENU_JS.slice(at, MENU_JS.indexOf('\n}', at));
-  assert.match(body, /if \(gate && board !== 'gids'\)/,
+test('the settings page explains the field rather than letting the server refuse it', () => {
+  const problem = settingsFn('function screenProblem(f, taken) {');
+  assert.match(problem, /if \(f\.board === 'gids' && f\.gate && !GATE\.test\(f\.gate\)\) return 'A gate looks like 4, A4, C77 or 12B\.';/,
     'the useful message is about what the field is for, not a 400');
-  assert.match(body, /Gate should look like 4, A4, C77 or 12B/);
-  assert.match(body, /gate: gate/, 'and it is actually sent');
-  const render = MENU_JS.slice(MENU_JS.indexOf('function _scRender'));
-  assert.match(render.slice(0, render.indexOf('\n}')), /s\.gate \? ' · gate ' \+ _scEsc\(s\.gate\)/,
+  const panel = settingsFn('function screenPanel(s) {');
+  assert.match(panel, /var body = \{ name: send\.name, airport: send\.airport, board: send\.board, gate: send\.gate \};/, 'and it is actually sent');
+  const shows = settingsFn('function showsWords(s) {');
+  assert.match(shows, /s\.board === 'gids' \? \(s\.gate \? 'Gate ' \+ s\.gate : 'A gate the TV picks by itself'\)/,
     'and shown in the list, so a wrong gate is visible without walking to the TV');
 });
 
 test('the gate field shows only when it applies', () => {
-  // v23801 — the constraint was previously enforced by REFUSING the claim, so
-  // a screen set to Departures with a gate typed in saved nothing and the
-  // reason appeared only after pressing Claim. A rule you discover by failing
-  // is a bad rule.
-  const at = MENU_JS.indexOf('function _scSyncGateField');
-  assert.ok(at > 0, 'the sync must exist');
-  const body = MENU_JS.slice(at, MENU_JS.indexOf('\n}', at));
-  assert.match(body, /var on = \(board === 'gids'\)/, 'gate boards only');
-  assert.match(body, /g\.disabled = !on/, 'the field is disabled rather than silently ignored');
-  assert.match(body, /if \(!on\) g\.value = ''/,
-    'and cleared — a leftover value would refuse the NEXT claim for a reason ' +
-    'that is no longer on screen');
-  assert.match(MENU_JS, /e\.target\.id === 'scBoard'\) _scSyncGateField\(\)/,
-    'it follows the board type as it changes');
-  assert.match(MENU_JS, /if \(tabId === 'airport'\) \{ try \{ _scSyncGateField\(\); \} catch \(e\) \{\} \}/,
-    'and is correct the moment the tab opens, not only after a change');
+  // v23801 — the constraint was previously enforced by REFUSING the claim. On
+  // the settings page the field is drawn for a gate board only, and a gate is
+  // sent for a gate board only, so a leftover value never refuses a save.
+  const panel = settingsFn('function screenPanel(s) {');
+  assert.match(panel, /f\.board === 'gids' \? text\('screen-gate', 'Gate', 'gate'/, 'gate boards only');
+  assert.match(panel, /gate: f\.board === 'gids' \? tidy\(f\.gate\)\.toUpperCase\(\) : ''/, 'and nothing is sent for another board');
+  assert.match(panel, /pick: function \(v\) \{ f\.board = v; panel\.draw\(\); \}/, 'it follows the board type as it changes');
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -248,7 +261,9 @@ test('it compares against the URL it is on, not remembered state', () => {
   assert.match(body, /window\.location\.pathname/, 'the current page is the comparison');
   assert.match(body, /p\.get\('ap'\)/);
   assert.match(body, /p\.get\('gate'\)/, 'the gate counts too — a re-gated screen must move');
-  assert.match(body, /if \(sameBoard && sameAp && sameGate\) return '';/,
+  // v24231 — and the belt of a baggage screen, set on its line in the list
+  assert.match(body, /p\.get\('belt'\)/, 'a baggage screen given another belt must move');
+  assert.match(body, /if \(sameBoard && sameAp && sameGate && sameBelt\) return '';/,
     'no drift, no navigation — otherwise every poll reloads the board');
 });
 

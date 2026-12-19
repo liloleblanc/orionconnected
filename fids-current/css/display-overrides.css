@@ -491,7 +491,9 @@ body[data-fids-logo-size] {
 #fidsTable .td-airline .fids-airline-wordmark[data-code="AF"],
 #fidsTable .td-airline .fids-airline-wordmark[data-code="F9"] { --wm-h: 20px; }
 #fidsTable .td-airline .fids-airline-wordmark[data-code="PT"] { --wm-h: 18px; }
-#fidsTable .td-airline .fids-airline-wordmark[data-code="AC"],
+/* v24206 — AIR CANADA one step up (17px to 18px, 24px on Large): beside 37px
+   row type its letters read small; Rouge keeps 17px */
+#fidsTable .td-airline .fids-airline-wordmark[data-code="AC"] { --wm-h: 18px; }
 #fidsTable .td-airline .fids-airline-wordmark[data-code="RV"] { --wm-h: 17px; }
 #fidsTable .td-airline .fids-airline-wordmark[data-code="OB"],
 #fidsTable .td-airline .fids-airline-wordmark[data-code="YX"] { --wm-h: 16px; }
@@ -2001,10 +2003,9 @@ html .wxcard-col .wxc-lo { font-size: clamp(14px, 2.2vh, 27px) !important; }
    screenshot). Highest specificity, both palettes, end of cascade. ── */
 html body.fids-light-board .bidsv2-flight-row.bidsv2-row-delayed:nth-child(n),
 html body:not(.fids-light-board) .bidsv2-flight-row.bidsv2-row-delayed:nth-child(n) { background: #EDBB00 !important; }
-/* Two-yellow striping on the bags board too — consecutive delayed
-   rows alternate like the regular striping instead of fusing into a slab. */
-html body.fids-light-board .bidsv2-flight-row.bidsv2-row-delayed:nth-child(even),
-html body:not(.fids-light-board) .bidsv2-flight-row.bidsv2-row-delayed:nth-child(even) { background: #F9D44C !important; }
+/* v24198 — one yellow on the bags board too: the even rows' lighter yellow
+   is gone, and the line under every row (.bidsv2-flight-row, the inset
+   line, below) tells two delayed rows apart, as it does the plain rows. */
 html body .bidsv2-flight-row.bidsv2-row-delayed, html body .bidsv2-flight-row.bidsv2-row-delayed * { color: #102437 !important; }
 html body.fids-light-board .bidsv2-flight-row.bidsv2-row-cancelled:nth-child(n),
 html body:not(.fids-light-board) .bidsv2-flight-row.bidsv2-row-cancelled:nth-child(n) { background: #C8102E !important; }
@@ -3528,22 +3529,19 @@ html body .g8-wrap .g8-board-welcome .g8-bw-star img[src*="star-3d-symbol"] {
   margin-left: clamp(10px, 1vw, 22px) !important;
 }
 
-/* ══ CANCELLED = TWO SHADES OF RED, NO STRIKE, ALL-WHITE LETTERING ══════════
-
-
-) A cancellation wave turned the board into one
-   flat red slab — consecutive rows now alternate a deep and a lighter red
-   exactly like the delayed rows' two yellows, every glyph (times, city,
-   airline NAME, status word) is white, and nothing is struck through. */
+/* ══ CANCELLED = ONE RED, NO STRIKE, ALL-WHITE LETTERING ═══════════════════
+   Every glyph (times, city, airline NAME, status word) is white, and nothing
+   is struck through.
+   v24198 — ONE RED. A cancellation wave had its rows alternate a deep and a
+   lighter red, like the two yellows the delayed rows had, and two
+   cancelled rows in two reds read on the board as a glitch.
+   Every cancelled row is #A50D24 now; the line under every row (the inset
+   line on each cell, below) tells one from the next, as on the plain rows. */
 /* FIDS board rows */
 html body #fidsTable tbody tr.row-cancelled:nth-child(n),
 html body #fidsTable tbody tr.row-cancelled:nth-child(n) td,
 html body.fids-light-board #fidsTable tbody tr.row-cancelled:nth-child(n),
 html body.fids-light-board #fidsTable tbody tr.row-cancelled:nth-child(n) td { background: #A50D24 !important; }
-html body #fidsTable tbody tr.row-cancelled:nth-child(even),
-html body #fidsTable tbody tr.row-cancelled:nth-child(even) td,
-html body.fids-light-board #fidsTable tbody tr.row-cancelled:nth-child(even),
-html body.fids-light-board #fidsTable tbody tr.row-cancelled:nth-child(even) td { background: #D42341 !important; }
 html body #fidsTable tbody tr.row-cancelled td,
 html body #fidsTable tbody tr.row-cancelled td *,
 html body #fidsTable tbody tr.row-cancelled .fids-airline-name,
@@ -3559,11 +3557,9 @@ html body #fidsTable tbody tr.row-cancelled td.td-time-sched.is-revised { text-d
    builder forces the white-ink wordmark variant (fids-core _rowWmVariant),
    the same mechanism delayed/final rows use for dark ink. No filters here —
    filters wreck raster art (the Breeze white-square lesson). */
-/* Baggage-hall rows: same two-red striping (delayed already stripes). */
+/* Baggage-hall rows: the same one red (v24198). */
 html body.fids-light-board .bidsv2-flight-row.bidsv2-row-cancelled:nth-child(n),
 html body:not(.fids-light-board) .bidsv2-flight-row.bidsv2-row-cancelled:nth-child(n) { background: #A50D24 !important; }
-html body.fids-light-board .bidsv2-flight-row.bidsv2-row-cancelled:nth-child(even),
-html body:not(.fids-light-board) .bidsv2-flight-row.bidsv2-row-cancelled:nth-child(even) { background: #D42341 !important; }
 html body .bidsv2-flight-row.bidsv2-row-cancelled,
 html body .bidsv2-flight-row.bidsv2-row-cancelled * { color: #ffffff !important; text-decoration: none !important; }
 
@@ -3677,6 +3673,26 @@ html body .bidsv2-flight-row.bidsv2-row-cancelled * { color: #ffffff !important;
   }
   body[data-fids-banner="silk"] .fids-airport-pill > *,
   body[data-fids-banner="silk-acadian"] .fids-airport-pill > * { transform: none !important; }
+  /* v24221 — the logo SIZE picked in Settings (Airport logo) on the baggage
+     and air traffic screens. Their band (.bidsv2-fids-banner) is drawn by
+     its own renderer, and the measured fit of the departures band
+     (_fidsAirportLogoFit) never sees it: the main #fidsBanner is hidden on
+     those screens. The body stamp (data-fids-ap-logo-size, set by
+     applyAirportConfigToBoard) takes the 104px x 420px box above to 85%
+     (medium) or 70% (small), the same parts as _fidsApLogoScale; large, or
+     nothing chosen, keeps the box above. Fixed numbers, never measured, so
+     nothing here can shrink pass after pass. The width cap shrinks with
+     the height, or a wide logo held by the width would not change at all. */
+  html body:is([data-fids-banner="silk"], [data-fids-banner="silk-acadian"])[data-fids-ap-logo-size="medium"]:not(#_) .bidsv2-fids-banner .fids-airport-pill .fids-airport-logo-img {
+    height: calc(104px * 0.85) !important;
+    max-height: calc(104px * 0.85) !important;
+    max-width: calc(420px * 0.85) !important;
+  }
+  html body:is([data-fids-banner="silk"], [data-fids-banner="silk-acadian"])[data-fids-ap-logo-size="small"]:not(#_) .bidsv2-fids-banner .fids-airport-pill .fids-airport-logo-img {
+    height: calc(104px * 0.7) !important;
+    max-height: calc(104px * 0.7) !important;
+    max-width: calc(420px * 0.7) !important;
+  }
   /* no-logo fallback: IATA + name text may show again (three-tab hides it) */
   body[data-fids-banner="silk"] .fids-airport-pill:not(.has-logo) .fids-airport-text,
   body[data-fids-banner="silk-acadian"] .fids-airport-pill:not(.has-logo) .fids-airport-text {
@@ -4211,8 +4227,7 @@ html .g8-board-welcome img[src*="skyteam"] {
 #gateAdCarousel .ad-tech-media {
   z-index: 2 !important;
 }
-#gateAdCarousel .ad-tech-frame,
-#fidsMediaFrame .ad-tech-frame {
+#gateAdCarousel .ad-tech-frame {
   z-index: 4 !important;
 }
 .ad-tech-frame.g8-ad-safe-ready {
@@ -4278,8 +4293,7 @@ html body .g8-wrap .gad-media-col.g8-static-page-ad #gateAdCarousel .ad-tech-med
 html body #gateAdCarousel .ad-tech-media {
   z-index: 2 !important;
 }
-html body #gateAdCarousel .ad-tech-frame,
-html body #fidsMediaFrame .ad-tech-frame {
+html body #gateAdCarousel .ad-tech-frame {
   z-index: 4 !important;
 }
 
@@ -5635,7 +5649,7 @@ and on the row lines: they were too faint.
    the <td> with the background SHORTHAND and !important — which is opaque
    over the row's layer AND resets background-image to none. Two id-levels
    here to outrank the widest of those (html body.fids-light-board #fidsTable
-   tbody tr.row-cancelled:nth-child(even) td).
+   tbody tr.row-cancelled:nth-child(n) td).
 
    Why a SEPARATE, fainter file rather than a blend-mode change. Measured on
    the live yellow row with its dark ink:
@@ -5840,8 +5854,6 @@ All three, and the alignment is the one that makes it work.
        gate-closed #AEB7C1          7.70 -> 5.47      2.03 -> 2.86
      dark grounds, 0.48 ink                           white text
        cancelled   #A50D24                            7.83 -> 14.66
-       cancelled   #D42341                            5.10 -> 11.82
-       diverted    #A61B2B                            7.47 -> 14.25
        diverted    #A61B2B                            7.47 -> 14.25
        gate-closed #262D36                           13.90 -> 17.92
 
@@ -6016,24 +6028,18 @@ html:not(#_) body.fids-light-board:not(#_) #fidsTable tbody tr.row-final td.td-s
 /* v22656b — I put `transparent` here in v22655 and re-created the exact
    hole I had just fixed: the crimson is on the CELLS, so a transparent
    status cell falls through to the page, not to the row. The status cell
-   takes the same crimson its siblings have, matched per nth-child. The
-   amber final-status background is also fenced to row-final, which is the
-   only reason a cancelled cell could have been amber in the first place. */
+   takes the same crimson its siblings have. The amber final-status
+   background is also fenced to row-final, which is the only reason a
+   cancelled cell could have been amber in the first place.
+   v24198 — one red per state on every row (the even rows' lighter reds
+   are gone with the rows' own: see CANCELLED above). */
 html:not(#_) body:not(#_) #fidsTable tbody tr.row-cancelled:nth-child(n) td.td-status,
 html:not(#_) body:not(#_) #fidsTable tbody tr.row-cancelled:nth-child(n) td.td-status.fids-status-final {
   background: #A50D24 !important;
 }
-html:not(#_) body:not(#_) #fidsTable tbody tr.row-cancelled:nth-child(even) td.td-status,
-html:not(#_) body:not(#_) #fidsTable tbody tr.row-cancelled:nth-child(even) td.td-status.fids-status-final {
-  background: #D42341 !important;
-}
 html:not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(n) td.td-status,
 html:not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(n) td.td-status.fids-status-final {
   background: #A61B2B !important;
-}
-html:not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(even) td.td-status,
-html:not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(even) td.td-status.fids-status-final {
-  background: #DA3544 !important;
 }
 /* every logo image on a cancelled/diverted row renders white — tile,
    emblem, monogram and wordmark alike */
@@ -7694,6 +7700,69 @@ html:not(#_):not(#_) body.fids-light-board:not(#_) #fidsTable tbody tr:not(.row-
   background-color: #DDD7D0 !important;
 }
 
+/* ══ ROWS IN THE AIRPORT LOGO COLOURS (settings: Row colours) ════════════
+   v24222 - an airport choice, off by default, picked on the settings page
+   (Look, Colours, Row colours). With it on, the body carries
+   data-fids-row-palette="airport", and fids-core (_fidsRowPalPaint) derives
+   the grounds from the palette the banner reads out of the airport logo,
+   with the inks that read on them, and writes them on the body:
+     --fids-rowpal-odd, --fids-rowpal-even   the two stripes, in one hue
+     --fids-rowpal-head                      the column titles
+     --fids-rowpal-amber, -green, -rev       Boarding, Early and the revised
+                                             time, held at 7 to 1
+   It says what it painted in data-fids-row-palette-state: rows (the rows and
+   the column titles) or head (the column titles alone, when the logo colours
+   read as status colours). With no palette there is no such state and none
+   of this applies: the theme rows stay.
+   The grounds carry six id levels, one more than the custom palette painter,
+   and set background-color only, so the rail and the Orlando pattern stay
+   on them. The words take white at six, and the status words and times their
+   own inks at seven, which outranks that white whatever the class count. The
+   seven state rows (Delayed, Final call, Cancelled, Diverted, Departed,
+   Arrived, Gate closed) are left to the status grammar, and the NEW GATE
+   badge, the airport code and the weather icons keep their own painters. */
+html:not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) {
+  background-color: var(--fids-rowpal-odd) !important;
+  --fids-text: #ffffff !important;
+}
+html:not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed):nth-child(even) {
+  background-color: var(--fids-rowpal-even) !important;
+}
+html:not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td,
+html:not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td *:not(.gate-changed-badge):not(.dest-iata):not(.dest-iata-sep):not(.fids-wx-cell) {
+  color: #ffffff !important;
+}
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-status:is(.fids-status-boarding, .fids-status-final, .fids-status-now, .fids-status-delayed),
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-status:is(.fids-status-boarding, .fids-status-final, .fids-status-now, .fids-status-delayed) * {
+  color: var(--fids-rowpal-amber) !important;
+}
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-time-rev.has-rev,
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-time-rev.has-rev * {
+  color: var(--fids-rowpal-rev) !important;
+}
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-status.fids-status-early,
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-status.fids-status-early *,
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr.row-early:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-time-rev.has-rev,
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr.row-early:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-time-rev.has-rev * {
+  color: var(--fids-rowpal-green) !important;
+}
+/* the superseded time stays dimmer than the revised one at 8 to 1, and the
+   time inside a portrait status cell is not dimmed at all */
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-time-sched.is-revised {
+  opacity: 0.85 !important;
+}
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-status .fids-status-rev {
+  opacity: 1 !important;
+}
+/* the column titles: the band colour at full strength under the gloss of
+   the gunmetal bar, white at 7 to 1 or better */
+html:not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="rows"]:not(#_):not(#_) #fidsTable thead th,
+html:not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row-palette-state="head"]:not(#_):not(#_) #fidsTable thead th {
+  background-color: var(--fids-rowpal-head) !important;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.16) 100%) !important;
+  color: #ffffff !important;
+}
+
 
 /* ── v22820 — AIRPLANE DATA AT READABLE SIZE ON AIR CANADA
 AC was excluded from the v22798
@@ -8068,6 +8137,22 @@ html.fids-rot90 body, html.fids-rot270 body {
 }
 html.fids-rot90 body  { transform: rotate(90deg) translateY(-100%) !important; }
 html.fids-rot270 body { transform: rotate(-90deg) translateX(-100%) !important; }
+/* v24231 — THE GATE AND BELT SCREENS TURN TOO. Their view is as tall as the
+   viewport (100vh), which on a turned TV is the short side, so a turned gate
+   showed its top half on a blank page. The page lies on its side: the view
+   takes the long side (100vw), less the fixed feed strip when it shows. */
+html.fids-rot90 #gateView, html.fids-rot270 #gateView,
+html.fids-rot90 #baggageView, html.fids-rot270 #baggageView {
+  height: 100vw !important;
+  max-height: 100vw !important;
+}
+html.fids-rot90 body.fids-feed-notice-fixed-on #gateView,
+html.fids-rot270 body.fids-feed-notice-fixed-on #gateView,
+html.fids-rot90 body.fids-feed-notice-fixed-on #baggageView,
+html.fids-rot270 body.fids-feed-notice-fixed-on #baggageView {
+  height: calc(100vw - var(--ffn-h, 46px)) !important;
+  max-height: calc(100vw - var(--ffn-h, 46px)) !important;
+}
 
 /* Portrait polish, both paths: the banner was tuned for a wide screen —
    in a 1080-wide column it gets a trimmer height so the extra vertical
@@ -10407,7 +10492,7 @@ html body:is([data-gate-airline="TS"],[data-gate-airline="TSC"],[data-gate-airli
    inside a slate grey frame. The tricolore streaks were too busy behind text on a screen;
    plate-af-tricolore.jpg stays on disk as the one-line rollback. */
 html body:is([data-gate-airline="AF"],[data-gate-airline="AFR"],[data-gate-airline*="AIR FRANCE"]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {
-  --plate-tex: url('/textures/plate-af-navy-lines.jpg?v=24191');
+  --plate-tex: url('/textures/plate-af-navy-lines.jpg?v=24215');
   --plate-base: #051039;
   --plate-blend: normal;
   --plate-ink: #ffffff;
@@ -13035,19 +13120,16 @@ html body .g8-wrap .gad-map-col-v2 .v2-rc-aircraft-hold-text {
 }
 
 /* Diverted is an irregular-operation alarm, not an airline/theme colour.
-   Keep every FIDS and BIDS cell on the same alternating red strip so a
-   theme's ordinary blue row cannot split the row from its Status cell.
-   v23967 — the even strip is #DA3544, not #DE4B58: the same hue one step
-   darker, so its white lettering is 4.59:1 instead of 4.00:1. */
-html:not(#_):not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(odd),
-html:not(#_):not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(odd) > td,
-html:not(#_):not(#_) body:not(#_) .bidsv2-flight-row.bidsv2-row-diverted:nth-child(odd) {
+   Keep every FIDS and BIDS cell on the same red so a theme's ordinary blue
+   row cannot split the row from its Status cell.
+   v24198 — ONE RED ON EVERY ROW. The rows alternated this red and a lighter
+   one (v23967), and two diverted rows in two reds read on the board as a
+   glitch. Every diverted row is #A61B2B (white lettering 7.47:1); the line
+   under every row tells two of them apart, as on the plain rows. */
+html:not(#_):not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(n),
+html:not(#_):not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(n) > td,
+html:not(#_):not(#_) body:not(#_) .bidsv2-flight-row.bidsv2-row-diverted:nth-child(n) {
   background-color: #A61B2B !important;
-}
-html:not(#_):not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(even),
-html:not(#_):not(#_) body:not(#_) #fidsTable tbody tr.row-diverted:nth-child(even) > td,
-html:not(#_):not(#_) body:not(#_) .bidsv2-flight-row.bidsv2-row-diverted:nth-child(even) {
-  background-color: #DA3544 !important;
 }
 html:not(#_):not(#_) body:not(#_) #fidsTable tbody tr.row-diverted > td,
 html:not(#_):not(#_) body:not(#_) #fidsTable tbody tr.row-diverted > td *:not(.gate-changed-badge),
@@ -15723,6 +15805,21 @@ html body.g8-header-is-light:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not
 html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-ap-YQM .g8-r1-timebox-silk .octb-clockrow .octb-apmark {
   background-image: url('/logos/airports/mark-CYQM-colour.svg') !important;
   filter: none !important;
+}
+/* v24253 — THE MARK IS NEVER TALLER THAN ITS ROW. Boarding, the final call
+   and the closed gate draw the band 112px tall, so the clock row under its
+   date strip is 77px on a tall gate (1080x1920) and 80px on a wide one, while
+   the mark kept the height it has on the ordinary band (9.2vh: 120px tall,
+   97px at 1680x1050). The row clips (overflow hidden, v23460) and centres
+   it, so the top of the mark and the letters YQM under it were cut off, 22px
+   at each end on the tall gate. The mark keeps its size where the row has
+   the room (the ordinary band: its row is the mark's own height) and is
+   otherwise drawn whole at the row's height, its width following from its
+   shape (312x350, the 0.891 above): smaller, never cropped. */
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-ap-YQM .octb-clockrow .octb-apmark {
+  max-height: 100% !important;
+  width: auto !important;
+  aspect-ratio: 0.891 !important;
 }
 /* THE TIME GETS THE ROOM. The row is baseline-aligned for letters; with a
    mark in it, centre is right. */
@@ -19349,7 +19446,7 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
   flex: 0 0 auto !important;
   width: clamp(44px, 6.4vh, 80px) !important;
   height: clamp(44px, 6.4vh, 80px) !important;
-  background-image: url('/logos/airlines/us-major/united-100-globe.webp?v=24191');
+  background-image: url('/logos/airlines/us-major/united-100-globe.webp?v=24215');
   background-size: 5500% 100%;
   background-repeat: no-repeat;
   background-position: 0% 0%;
@@ -20422,6 +20519,89 @@ html body .ffn-inview.ffn-inview--belt {
     white-space: normal;
     overflow-wrap: break-word;
   }
+}
+/* 2026-11-18 — an airport that will not share its flight list is named
+   (fids-core.js _fidsFeedPairHtml, .ffn-notice): a sentence where "Live data
+   unavailable" stood, in the same ink on the same grounds, no new colour. A
+   sentence can be longer than its column, where three words never were: each
+   language is still one block, it stays on one line wherever it fits, and
+   where it cannot it wraps between words in balanced lines with the airport
+   name kept whole. An Arabic half holds the name in its own direction (bdi).
+   TWO SENTENCES NEVER SHARE A LINE. Two of them side by side fit no screen
+   (not one pair of languages does at 1680), so the pair used to break
+   between the two by itself and leave the bar that separates them hanging
+   at the end of the first line. They are stacked on purpose instead, each
+   language a block of its own, and the bar after a sentence is not drawn:
+   the line break is the separator. */
+html body #fidsFeedNotice .ffn-half.ffn-notice,
+html body #panelEmpty.fids-feed-down .ffn-half.ffn-notice,
+html body .mobile-empty .ffn-half.ffn-notice,
+html body .ffn-inview .ffn-half.ffn-notice {
+  display: block;
+  flex: 0 0 100%;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+html body .ffn-half.ffn-notice + .bs-sep {
+  display: none;
+}
+html body .ffn-notice .ffn-ap {
+  white-space: nowrap;
+}
+/* A Chinese sentence breaks at its punctuation, never inside a word (it
+   stands on one line on a wall screen; on a phone it wraps after the comma).
+   A run too long for the line still wraps, by the rule above. */
+html body .ffn-half.ffn-notice:lang(zh) {
+  word-break: keep-all;
+}
+/* On the empty gate the line hangs under the clock, in a column that shares
+   its row with the airport name. A sentence too wide to sit beside the name
+   takes the column down to a row of its own: it keeps to the right edge
+   there, the clock above it where it always is, rather than sliding left.
+   The row, the name and the clock column carry their own classes for this
+   (fids-core.js, the empty gate: ffn-foot, ffn-foot-name, ffn-foot-clock).
+   2026-11-30: NEVER A :has() ON A BARE div. These two rules were first
+   written on div:has(...), with div steps inside the :has() as well. Chrome
+   then tested every div of the page on every style pass, and every div
+   added anywhere made it test them again: the gate screens drew two to four
+   times slower in the rendered checks, and five of them ran out of time.
+   On their own classes the rules are looked at only where they can apply. */
+html body .ffn-foot-clock:has(.ffn-notice) {
+  margin-left: auto;
+}
+/* The small airport name at the left of that row gives way while the
+   sentence stands: the sentence opens with the same name, so it was on
+   screen twice, and when the sentence took a row of its own the label was
+   left floating above the clock, in the middle of the picture. */
+html body .ffn-foot:has(.ffn-notice) > .ffn-foot-name {
+  display: none;
+}
+/* On a phone the name is one block: whole on its line wherever it fits
+   there (balanced lines otherwise cut "Aeroporto Internacional de / Vancouver"
+   with room to spare), wrapping inside itself only on a screen narrower than
+   the name. Its colon is inside it (_fidsFeedNoticeHalfHtml). */
+@media (max-width: 700px) {
+  html body .ffn-notice .ffn-ap {
+    white-space: normal;
+    display: inline-block;
+    max-width: 100%;
+  }
+}
+/* With a last good list on screen the strip and the phone line say the
+   sentence, then the time of the list on a line of its own. */
+html body #fidsFeedNotice .ffn-line,
+html body .mobile-empty .ffn-line {
+  display: block;
+  flex: 0 0 100%;
+  max-width: 100%;
+}
+html body #fidsFeedNotice .ffn-line-sub,
+html body .mobile-empty .ffn-line-sub {
+  margin-top: 2px;
+  font-weight: 500;
+  opacity: 0.85;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -22746,13 +22926,19 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
    paper. A cover that fails to load marks the card (hcard-noplane) and takes
    its frame away, leaving the card without a picture, as a missing aeroplane
    does. Every clamp carries a width term, per the v23730 rule.
+   2026-11-29 — EACH PICTURE GIVES THE FRAME ITS OWN PROPORTIONS. A record that
+   gives the size of its poster (posterSize: [W, H]) has the renderer write
+   them on the frame as --hcard-poster-ar (the 1986 Canadian Pacific 737,
+   2272 / 1524), and the aspect-ratio below reads it; a record that gives none
+   keeps the default, the 2272 / 1719 of the timetable cover. The height is
+   still the 42% of the sky window, so a wider picture makes a wider frame.
    ═════════════════════════════════════════════════════════════════════════ */
 html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .hcard-wrap .hcard-poster {
   display: block !important;
   position: relative !important;
   flex: 0 0 auto !important;
   height: 42% !important;                  /* of the card, as the sky window */
-  aspect-ratio: 2272 / 1719 !important;    /* the cover */
+  aspect-ratio: var(--hcard-poster-ar, 2272 / 1719) !important;    /* its own picture, else the cover */
   width: auto !important;
   max-width: 100% !important;
   min-width: 0 !important;
@@ -23239,7 +23425,7 @@ html body.gate-acsky:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not
    ═════════════════════════════════════════════════════════════════════════════════════════ */
 html body.gate-acsky:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap .v2-rc-shelf-illus > #gateCloudsBg {
   right: 0 !important; width: 100% !important;
-  background: url('/textures/gate-sky-model.jpg?v=24191') 0 0 / 100% 100% no-repeat !important;
+  background: url('/textures/gate-sky-model.jpg?v=24215') 0 0 / 100% 100% no-repeat !important;
   animation: none !important;
   transform-origin: 50% 0 !important; transform: scale(-1.2, 1.2) !important;
 }
@@ -23726,6 +23912,18 @@ img.fids-wx-disc {
 #bigCraftMap .gate-map-note {
   font-size: clamp(var(--fx-floor, 12px), min(1.7vh, 0.95vw), 18px);
   padding: 4px 10px;
+}
+/* Another arrival landing at this door, followed by the small gate map for
+   the minutes it lands and taxis in (_gateVisitCapSync, fids-core.js): the
+   same chip as the stand label, named for that flight ("Arriving From
+   Montréal · AC7994 | Provenant de Montréal · AC7994"), pinned to the top of
+   the map over the aeroplanes (the map panes stack at 400; the attribution
+   and the estimate badge keep the bottom corners) instead of under a stand. */
+.leaflet-container > .gate-map-note.gate-map-visit {
+  left: 50%;
+  top: 8px;
+  transform: translateX(-50%);
+  z-index: 650;
 }
 
 /* ══ v23916 — THE AEROPLANE ON THE GATE MAPS AT ITS REAL SIZE ═══════════════
@@ -24908,7 +25106,7 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
    break at its own spaces onto two lines, beside the two label lines, and
    the block padding (scaled with the band) makes two lines too tall for the
    band until the fitter has stepped the model down to 1.25x its labels or
-   so: 'Mitsubishi / CRJ900' beside Jazz's mark, never a word cut. */
+   so: 'Canadair / CRJ900' beside Jazz's mark, never a word cut. */
 html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(._):not(._):not(._):not(._):not(._):not(._):not(._):not(._):not(._):not(._):not(._):not(._) .g8-wrap .gad-map-col-v2 .v2-rc-shelf-illus .v2-rc-acb-cap .v2-rc-acb-actype {
   line-height: 1.1 !important;
   padding-block: calc(var(--acb-h) * 0.143) !important;
@@ -25918,6 +26116,10 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
      ('Sicht / · / Visibilidade') and pushed the value down. */
 .gate-map-note.fx-wrap:not(.fx-loose) > .fx-unit { display: block !important; }
 .gate-map-note.fx-wrap:not(.fx-loose) > .fx-brk { display: none !important; }
+/* (and the big map chip naming another arrival at this door, the same
+   phrases as the small map note: stacked one language a line) */
+.bigcraft-flightcap.bigcraft-cap-visit.fx-wrap:not(.fx-loose) > .fx-unit { display: block !important; }
+.bigcraft-flightcap.bigcraft-cap-visit.fx-wrap:not(.fx-loose) > .fx-brk { display: none !important; }
 html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .wxcard-wrap .wxc-mon-city.fx-wrap .wxc-mon-name { white-space: normal !important; }
 
 /* ══ v23997 — NO NAME IS CUT, FOURTH PASS ═══════════════════════════════════
@@ -26410,6 +26612,142 @@ html body[data-fids-holiday="thanksgiving-ca"]:not(#_):not(#_):not(#_):not(#_):n
   background: url("/logos/holiday/thanksgiving/maple-bouquet.svg") center / contain no-repeat; }
 html body[data-fids-holiday="thanksgiving-ca"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap > .tg-bq.tg-bq-l { transform-origin: 0 0; }
 html body[data-fids-holiday="thanksgiving-ca"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap > .tg-bq.tg-bq-l::before { transform: scaleX(-1); }
+
+/* ══ v24219 — A HOLIDAY LOOK: CHRISTMAS, "WINTER SNOW" ═══════════════════════
+   1 to 30 December, on the airport's own calendar day, at airports in the
+   countries where Christmas Day is a public holiday, keyed on
+   body[data-fids-holiday="christmas-snow"] (fids-core.js _fidsHolidayFor and
+   _fidsChristmasOn); gone on 31 December, which New Year Eve takes. No words,
+   so nothing to translate. The silk band runs midnight blue under the title
+   to winter blue, into a near-white centre where the airport's logo sits as
+   always, and back out to midnight blue under the clock; its colours go in
+   through the band's palette hook (HOLIDAY_BAND), so white text still clears
+   the silk. Ice-white snowflakes fill the banner's two free gaps, title to
+   logo and logo to clock, their edges fading into the silk, and an ice
+   ribbon runs along the banner's bottom edge. On the gate the band keeps the
+   airline's colour (cream for Air Canada and Porter): one panel of winter-blue
+   flakes fills the free span between the airline's artwork and the airport's
+   mark, and a blue-to-ice ribbon sits on the date bar's top edge, under the
+   airline's artwork (a lockup drawn to the band's foot sits over it). On baggage,
+   ice flakes in the free space above the welcome line and the ice ribbon on
+   the band's bottom edge. Each panel is placed by measuring the free space it
+   sits in (_fidsXmasLayers), 24px clear of every word, logo, clock and date,
+   and is hidden where it does not fit; boards under 701px wide get no panel
+   and no ribbon. The flakes are still, like everything else on the boards.
+   They are licensed artwork, Vecteezy item 51570906, recoloured ice white and
+   winter blue (holidays/christmas/, docs/licenses/holiday-snowflakes.md). */
+@media (min-width: 701px) {
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner.fids-banner {
+    background: linear-gradient(100deg,
+      var(--fids-band-1) 0%, var(--fids-band-1) var(--fids-band-s1, 11%),
+      var(--fids-band-2) var(--fids-band-m1, 24%),
+      #F5FAFF var(--fids-band-w1, 39%), #F5FAFF var(--fids-band-w2, 54%),
+      var(--fids-band-3) var(--fids-band-m2, 62%),
+      var(--fids-band-4) var(--fids-band-s2, 68%), var(--fids-band-4) 100%) !important;
+  }
+}
+html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsBanner > .xs-flakes-a, html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsBanner > .xs-flakes-b, html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsBanner > .xs-ribbon,
+html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > .xs-flakes, html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > .xs-ribbon,
+html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .b5-band > .xs-flakes, html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .b5-band > .xs-ribbon { display: none; position: absolute; pointer-events: none; }
+@media (min-width: 701px) {
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > .xs-flakes-a, html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > .xs-flakes-b {
+    display: block; z-index: 1; opacity: .85;
+    background: url("/holidays/christmas/snowflakes-ice.webp?v=24219") 30% 45% / 640px auto repeat;
+    -webkit-mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > .xs-flakes-b { background-position: 72% 40%; }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > .xs-ribbon { display: block; z-index: 2; left: 0; right: 0; bottom: 0; height: 7px;
+    background: linear-gradient(90deg, #9FC4E8, #FFFFFF 35%, #C9DDF0 60%, #7FA9D4); }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > .xs-flakes { display: block; z-index: 1; opacity: .7;
+    background: url("/holidays/christmas/snowflakes-blue.webp?v=24219") 30% 45% / 640px auto repeat;
+    -webkit-mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > .xs-ribbon { display: block; z-index: 0; left: 0; bottom: 27px; height: 7px;
+    background: linear-gradient(90deg, #1D4C86, #9FC4E8 45%, #FFFFFF 60%, #5E93C6); }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #baggageView .b5 .b5-band > .xs-flakes { display: block; z-index: 1; opacity: .9;
+    background: url("/holidays/christmas/snowflakes-ice.webp?v=24219") 30% 45% / 512px auto repeat;
+    -webkit-mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); mask: radial-gradient(ellipse 50% 62% at 50% 45%, #000 45%, transparent 100%); }
+  html body[data-fids-holiday="christmas-snow"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #baggageView .b5 .b5-band > .xs-ribbon { display: block; z-index: 2; left: 0; right: 0; bottom: 0; height: 7px;
+    background: linear-gradient(90deg, #9FC4E8, #FFFFFF 35%, #C9DDF0 60%, #7FA9D4); }
+}
+
+/* ══ v24224 — A HOLIDAY LOOK: NEW YEAR, "THE BALL DROP" ═════════════════════
+   31 December and 1 January, on the airport's own calendar day and clock, at
+   airports in the countries where 1 January is a public holiday, keyed on
+   body[data-fids-holiday="new-year"] (fids-core.js _fidsHolidayFor and
+   _fidsNewYearOn). No words, so nothing to translate: the year is drawn
+   from pictures of digits, and the countdown is digits beside an hourglass.
+   The silk band goes midnight navy, ivory only behind the airport's logo, its
+   colours through the band's palette hook (HOLIDAY_BAND), and a fine gold
+   line runs along its bottom edge. On 31 December a glitter-gold year sits
+   between the title and the logo, and between the logo and the clock a gold
+   ball on a short gold mast with a small star, over a dark capsule with a
+   gold outline holding an hourglass and the countdown to the airport's
+   midnight (H:MM:SS, about 18px, weight 500, gold, in the board font). The
+   ball slides down the mast over the last minute and reaches its foot at
+   00:00:00; the last ten seconds the capsule shows the seconds alone, bigger
+   and brighter. At midnight the digits that change flip, the timer goes, the
+   ball lights and the bursts open one after another; on 1 January the lit
+   ball stays a minute and fades by 00:01:02, a large burst in its place,
+   and the rest of the day keeps the new year and its bursts. On the gate the
+   band keeps the airline's colour; the year, a smaller ball and the timer sit
+   between the airline's artwork and the airport's mark, and a gold line on
+   the date bar's top edge, under the artwork. Nothing red, so nothing red
+   beside Air Canada's maple. On baggage, the year and the timer above the
+   welcome line, the gold line on the band's bottom edge. Every piece is
+   placed and moved by _fidsNewYearLayers, measured 24px clear of every word,
+   logo, clock and date, and left out where it does not fit; boards under
+   701px wide get none of it. The pictures are licensed artwork
+   (holidays/new-year/: ball, burst, digit-0 to digit-9). */
+@media (min-width: 701px) {
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner.fids-banner {
+    background: linear-gradient(100deg,
+      var(--fids-band-1) 0%, var(--fids-band-1) var(--fids-band-s1, 11%),
+      var(--fids-band-2) var(--fids-band-m1, 24%),
+      #FFF8E8 var(--fids-band-w1, 39%), #FFF8E8 var(--fids-band-w2, 54%),
+      var(--fids-band-3) var(--fids-band-m2, 62%),
+      var(--fids-band-4) var(--fids-band-s2, 68%), var(--fids-band-4) 100%) !important;
+  }
+}
+html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsBanner > div.ny-art, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #fidsBanner > div.ny-ribbon,
+html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > div.ny-art, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > div.ny-ribbon,
+html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .b5-band > div.ny-art, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .b5-band > div.ny-ribbon { display: none; position: absolute; pointer-events: none; }
+@media (min-width: 701px) {
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > div.ny-art, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > div.ny-art, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #baggageView .b5 .b5-band > div.ny-art {
+    display: block; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 3; }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_)[data-fids-banner="silk"] #fidsBanner > div.ny-ribbon { display: block; z-index: 2; left: 0; right: 0; bottom: 0; height: 7px;
+    background: linear-gradient(90deg, #6E4F10 0%, #B8862B 18%, #F3D98A 45%, #FFF4CF 55%, #D7AE4E 75%, #7A5A12 100%); box-shadow: 0 -1px 0 rgba(0, 0, 0, .25); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-r1 > div.ny-ribbon { display: block; z-index: 0; left: 0; bottom: 27px; height: 7px;
+    background: linear-gradient(90deg, #6E4F10 0%, #B8862B 18%, #F3D98A 45%, #FFF4CF 55%, #D7AE4E 75%, #7A5A12 100%); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #baggageView .b5 .b5-band > div.ny-ribbon { display: block; z-index: 2; left: 0; right: 0; bottom: 0; height: 7px;
+    background: linear-gradient(90deg, #6E4F10 0%, #B8862B 18%, #F3D98A 45%, #FFF4CF 55%, #D7AE4E 75%, #7A5A12 100%); box-shadow: 0 -1px 0 rgba(0, 0, 0, .25); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div { position: absolute; box-sizing: border-box; margin: 0; border: 0; }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-cap > div { position: relative; flex: none; }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-dg, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-ball, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-burst { background-position: 50% 100%; background-size: 100%; background-repeat: no-repeat; }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-dg { transform-origin: 50% 50%; backface-visibility: hidden; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .45)); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-ball { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-burst { background-position: 50% 50%; filter: drop-shadow(0 0 6px rgba(255, 214, 120, .55)); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art.ny-light div.ny-burst { filter: saturate(1.7) drop-shadow(0 0 .7px rgba(96, 66, 10, .95)) drop-shadow(0 0 2px rgba(140, 100, 24, .5)); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-glow { border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 222, 140, .75) 0%, rgba(255, 206, 110, .28) 38%, rgba(255, 200, 100, 0) 70%); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-mast { border-radius: 2px; background: linear-gradient(90deg, #7A5A12, #F3D98A 45%, #FFF4CF 55%, #B8862B);
+    box-shadow: 0 0 3px rgba(255, 214, 120, .35); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-base { border-radius: 2px; background: linear-gradient(90deg, #6E4F10 0%, #B8862B 18%, #F3D98A 45%, #FFF4CF 55%, #D7AE4E 75%, #7A5A12 100%); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art.ny-light div.ny-mast, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art.ny-light div.ny-base { box-shadow: 0 0 0 .6px rgba(90, 62, 12, .55); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-fin, html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-glint { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 20 20'%3E%3Cpath d='M0-10L1.5-1.5 10 0 1.5 1.5 0 10-1.5 1.5-10 0-1.5-1.5Z' fill='%23FFF8E2'/%3E%3C/svg%3E") 50% 50% / 100% no-repeat; }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-cap { display: flex; align-items: center; white-space: nowrap; border-radius: 999px;
+    background: linear-gradient(180deg, rgba(14, 24, 46, .94), rgba(4, 9, 22, .94));
+    box-shadow: inset 0 0 0 1px rgba(232, 196, 110, .62), 0 1px 3px rgba(0, 0, 0, .45); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-cap.ny-big { box-shadow: inset 0 0 0 1.5px rgba(255, 220, 140, .9), 0 0 10px rgba(255, 200, 100, .45); }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-hg {
+    /* the hourglass: its gradient stroke is written url%28%23g%29, which the picture reads as url(#g),
+       so the check of local references never takes #g for a file (tests/static-references.test.js) */
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 16'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1'%3E%3Cstop offset='0' stop-color='%23B8862B'/%3E%3Cstop offset='.5' stop-color='%23FFF1C4'/%3E%3Cstop offset='1' stop-color='%23C99A3A'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M2 1.2h8M2 14.8h8M3 1.2c0 4.2 6 4.6 6 6.8s-6 2.6-6 6.8M9 1.2c0 4.2-6 4.6-6 6.8s6 2.6 6 6.8' stroke='url%28%23g%29' fill='none' stroke-width='1.3' stroke-linecap='round'/%3E%3Cpath d='M4.1 13.9h3.8L6 11.2z' fill='%23E9C46A'/%3E%3Cpath d='M4.6 4.6h2.8L6 6.6z' fill='%23E9C46A' opacity='.8'/%3E%3C/svg%3E") 50% 50% / 100% no-repeat; }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-num { font-family: var(--font-primary); font-variant-numeric: tabular-nums lining-nums; line-height: 1;
+    font-weight: 500; letter-spacing: .05em; color: transparent;
+    background: linear-gradient(180deg, #FFF3CC 0%, #F2D27E 45%, #C9962F 100%); -webkit-background-clip: text; background-clip: text; }
+  html body[data-fids-holiday="new-year"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) div.ny-art div.ny-cap.ny-big div.ny-num { font-weight: 650; letter-spacing: .02em;
+    background: linear-gradient(180deg, #FFFBEA 0%, #FFE08A 50%, #E7B347 100%); -webkit-background-clip: text; background-clip: text;
+    filter: drop-shadow(0 0 5px rgba(255, 214, 120, .95)); }
+}
 
 /* ══ BOARDING SEQUENCES — THE LANE LINE SITS AT THE FOOT OF EVERY PANEL ═════
    A panel with no big number (pre-boarding with its list, an airline's own

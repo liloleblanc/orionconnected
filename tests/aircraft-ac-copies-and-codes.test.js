@@ -51,14 +51,16 @@ function lift(src, name) {
 const boardCode = new Function('return (' + lift(CORE, 'aircraftCodeToIata') + ')')();
 const appCode = new Function('return (' + lift(APP, 'acType') + ')')();
 // the app's whole picture path: its type, its registration paint, its <img>
+// (BD 6: the app's aircraft block, the boards' code copied: ACTYPE to liveryImg)
 const appImg = (() => {
-  const at = APP.indexOf('const LIVERY_BY_REG={');
-  assert.ok(at >= 0, 'app.html must declare LIVERY_BY_REG');
-  const table = APP.slice(at, APP.indexOf('\n};', at) + 3);
-  const code = [table, lift(APP, 'acType'), lift(APP, 'liveryByReg'), lift(APP, 'liveryImg')].join('\n');
-  return new Function(code + '\nreturn liveryImg;')();
+  const at = APP.indexOf('// ── THE AIRCRAFT, AS THE BOARDS NAME AND DRAW IT');
+  assert.ok(at >= 0, 'app.html must hold its aircraft block');
+  return new Function(APP.slice(at, APP.indexOf('\nfunction fmtDur', at)) + '\nreturn liveryImg;')();
 })();
 const srcOf = (html) => (/\ssrc="([^"]*)"/.exec(html) || [])[1] || '';
+// the file a phone shows: the first of src and data-fb (the rest, in order) that exists
+const drawnOf = (html) => [srcOf(html)].concat(((/\sdata-fb="([^"]*)"/.exec(html) || [])[1] || '').split(' ').filter(Boolean))
+  .find((p) => p && fs.existsSync(path.join(ROOT, 'fids-current', p))) || '';
 const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(path.join(AC, f))).digest('hex');
 const hasArt = (code) => fs.existsSync(path.join(AC, code + '.png'));
 
@@ -113,14 +115,16 @@ test('the phone app draws a Beech for a Beech, and an A321neo for an A321neo', (
 test('on the phone app an Air Canada flight asks for the batch-3 pictures by any of their names', () => {
   const want = {
     '/aircraft/AC/BEH.png': BEECH_1900,
-    '/aircraft/AC/77W.png': ['77W', 'B77W', 'Boeing 777-300ER'],
+    // (BD 6: in the boards' order, the -300ER's engines file first, the same
+    // drawing as AC/77W.png: the first test)
+    '/aircraft/AC/77W-ge.png': ['77W', 'B77W', 'Boeing 777-300ER'],
     '/aircraft/AC/773.png': ['773', 'B773'],
     '/aircraft/AC/E75.png': ['E75', 'E75L', 'E175', 'Embraer 175'],
     '/aircraft/AC/32Q.png': ['32Q', 'A21N', 'Airbus A321XLR', 'A321-271NX', 'Airbus A321neo'],
   };
   for (const [src, raws] of Object.entries(want)) {
     assert.ok(fs.existsSync(path.join(ROOT, 'fids-current', src)), src + ' must exist');
-    for (const raw of raws) assert.equal(srcOf(appImg('AC', raw, '', '')), src, raw);
+    for (const raw of raws) assert.equal(drawnOf(appImg('AC', raw, '', '')), src, raw);
   }
 });
 

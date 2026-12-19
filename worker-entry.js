@@ -1,4 +1,7 @@
 import proxy from "./workers/fids-proxy.js";
+import { homePlanes } from "./workers/home-planes.js";
+import { trafficLandings } from "./workers/traffic-landings.js";
+import { phoneFollow } from "./workers/phone-follow.js";
 
 /**
  * FIDS static-site Worker entry.
@@ -182,12 +185,19 @@ async function privateFont(url, env) {
 }
 
 // v24031 — an airport's own aerial photo under its gate maps, from our own
-// storage. Moncton's is New Brunswick's GeoNB Imagery Basemap (2021, Open
-// Government Licence - New Brunswick) with the aircraft parked that day
-// painted out (scripts/geonb-photo/), cut to the web map's tiles at zooms
-// 14-18 and kept in R2 under maptiles/<set>/<z>/<x>/<y>. A tile the photo
-// does not reach is a 404 and the street map under it shows through.
-const PHOTO_TILE_SETS = { YQM: 'geonb-yqm' };
+// storage, kept in R2 under maptiles/<set>/<z>/<x>/<y>, cut to the web map's
+// tiles at zooms 14-18. A tile the photo does not reach is a 404 and the
+// street map under it shows through.
+// Moncton (v24208): GeoNB's 2025 orthoimagery, flown 29 September 2025 (Open
+// Government Licence - New Brunswick), with the aircraft parked that day
+// painted out (scripts/geonb-photo/). It replaced the GeoNB Imagery Basemap
+// (2021; flown in 2020 at the airport), which showed the 2023 de-icing pad as
+// grass. The old set, geonb-yqm, stays in R2 to go back to.
+// v24209: gate 3's jet bridge was out for rebuilding the day of the 2025
+// flight, so it is put back from the 2024 flight, with the apron vehicles
+// painted out (scripts/geonb-photo/gate3-yqm-2025.py). New set
+// geonb-yqm-2025b; geonb-yqm-2025 stays in R2 to go back to.
+const PHOTO_TILE_SETS = { YQM: 'geonb-yqm-2025b' };
 async function photoTile(path, env) {
   const m = /^\/tiles\/photo\/([A-Z]{3})\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})$/.exec(path);
   if (!m) return null;
@@ -248,6 +258,17 @@ async function homePage(request, url, page, env) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
 
+// v24238 — the retired Template Designer's addresses (fetch, below). A path
+// the asset server no longer has, so it reaches this Worker.
+const DESIGNER_PATHS = ['/designer', '/designer/', '/designer.html'];
+function designerRedirect(url) {
+  if (DESIGNER_PATHS.indexOf(url.pathname) < 0) return null;
+  return new Response(null, {
+    status: 302,
+    headers: { 'Location': url.origin + '/studio/' + url.search, 'Cache-Control': 'no-store' }
+  });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -258,6 +279,23 @@ export default {
     // handed back to the asset server exactly as it would have served them.
     const home = homeRoute(url);
     if (home) return homePage(request, url, home, env);
+    // The home receiver's planes map (acadiecentre.orionconnected.com, also
+    // adsb.orionconnected.com) and its pushes
+    // (workers/home-planes.js). null for every other request, which goes on
+    // exactly as before.
+    const rx = await homePlanes(request, env, ctx);
+    if (rx) return rx;
+    // The air traffic screen's landings (workers/traffic-landings.js): the
+    // FR24 fixes the boards already paid for, read from KV and nothing else.
+    // null for every other request.
+    const tl = await trafficLandings(request, env, ctx);
+    if (tl) return tl;
+    // v24229 — the phone's follow-a-flight (workers/phone-follow.js): where
+    // the plane is, from the FR24 fixes the boards already paid for and the
+    // Moncton receiver's last push, read and never asked for. null for every
+    // other request.
+    const fw = await phoneFollow(request, env, ctx);
+    if (fw) return fw;
     if (HOME_RUN_FIRST.indexOf(path) >= 0 && env && env.ASSETS && typeof env.ASSETS.fetch === 'function') {
       return env.ASSETS.fetch(request);
     }
@@ -960,12 +998,19 @@ export default {
         if (!r.ok) return new Response('Logo upstream ' + r.status, { status: 502, headers: NO_STORE });
         const ct = r.headers.get('Content-Type') || '';
         if (!/^image\//.test(ct)) return new Response('Not an image', { status: 415, headers: NO_STORE });
+        // v24227 (review) — a picture only, never a page of this origin: an
+        // SVG opened at this address runs no script, loads nothing from
+        // elsewhere, and is sandboxed away from the sign-ins kept here. As an
+        // <img>, and in the canvas the colours are read from, it draws as
+        // before (its own styles and data: pictures stay allowed).
         return new Response(r.body, {
           status: 200,
           headers: {
             'Content-Type': ct,
             'Cache-Control': 'public, max-age=' + DAY,
             'Access-Control-Allow-Origin': '*',
+            'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+            'X-Content-Type-Options': 'nosniff',
           },
         });
       } catch (e) {
@@ -1151,6 +1196,15 @@ export default {
         return new Response('Tile fetch failed', { status: 502, headers: NO_STORE });
       }
     }
+
+    // ── THE TEMPLATE DESIGNER IS RETIRED (v24238) ──────────────────────
+    // designer.html is gone: the Display Studio is the one designer. An old
+    // bookmark of /designer (with or without .html, or a trailing slash)
+    // lands on the Studio, with what it asked kept (?ap= names the airport;
+    // without one the Studio takes the airport of the address, or the one
+    // this browser last showed on a board: studio-airports.js resolve).
+    const retired = designerRedirect(url);
+    if (retired) return retired;
 
     // ── A LOST QUESTION MARK STILL FINDS THE BOARD ─────────────────────
     // The stream boxes are configured through a web console that silently

@@ -25,6 +25,11 @@ const BS = require('../fids-current/js/board-strings.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const APP = fs.readFileSync(path.join(ROOT, 'fids-current/app.html'), 'utf8');
+// the word's margins and its nearest day, which adbToCard and claimAheadMs
+// read (app.html copies them from the boards: tests/phone-same-as-boards)
+const APP_CLAIM = (APP.match(/\nconst CLAIM_AHEAD_TIMED_MS = [^\n]*\nconst CLAIM_AHEAD_UNTIMED_MS = [^\n]*\n/) || [''])[0];
+// mapADB's trail behind, which cardList cuts by
+const APP_TRAIL = (APP.match(/\nconst DEPART_TRAIL_HRS = \d+;\n/) || [''])[0];
 
 function fn(name) {
   const at = APP.search(new RegExp('\\nfunction ' + name + '\\('));
@@ -42,7 +47,7 @@ const line = (re) => { const m = APP.match(re); assert.ok(m, String(re)); return
 
 // adbToCard with the tables it reads stubbed
 const card = new Function(['REGIONAL_FAM', 'AIRLINE', 'BRAND', 'REGIONAL_OP', 'wmUrls'],
-  fn('adbHHMM') + fn('inferOperator') + fn('adbToCard') + '; return adbToCard;')({}, {}, {}, {}, () => null);
+  fn('adbHHMM') + fn('inferOperator') + fn('nearestDayTs') + APP_CLAIM + fn('adbToCard') + '; return adbToCard;')({}, {}, {}, {}, () => null);
 const MIN = 60000;
 const iso = (ms) => new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + 'Z';
 const loc = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
@@ -205,6 +210,9 @@ function harness() {
     function T(k){return k;}
     function openFlight(){}
     function fetchDir(dir,ap){ return new Promise(r=>pending.push({dir,ap,r})); }
+    // v24230 — the corrections of the airport, asked for beside the feed (none here)
+    function fetchOps(){ return Promise.resolve(); }
+    function applyOps(list){ return list; }
     ${src('feedState')}${src('showList')}${src('load')}
     return { load, pending, drawn, set(ap,dir){CURAP=ap;DIR=dir;}, get FLIGHTS(){return FLIGHTS;}, get FEED(){return FEED;} };`;
   return new Function('document', 'window', code)(
@@ -256,10 +264,14 @@ test('switching airport or direction clears the old list, it does not linger und
 function hint(state) {
   const els = { hint: { textContent: '' }, liveDot: { className: '' } };
   const keys = new Function(line(/^const APP_KEY=\{[^\n]*\};/m) + '; return APP_KEY;')();
-  const f = new Function('document', 'BoardStrings', 'langRes', 'T', 'timeAt', 'LOADED', 'FEED', 'FLIGHTS', 'DIR',
+  // 2026-11-18: the words for a down feed come from the boards' one helper
+  // (feed-router.js fidsFeedDownText, through the app's feedDownText). Here
+  // it is the store's own words, as with no airport in AIRPORT_FEED_NOTICE.
+  const feedDownText = (L, time) => (time ? BS.fmt('feedStale', L, { TIME: time }, true) : BS.bs('feedUnavailable', L));
+  const f = new Function('document', 'BoardStrings', 'langRes', 'T', 'timeAt', 'LOADED', 'FEED', 'FLIGHTS', 'DIR', 'feedDownText',
     src('paintHint') + '; paintHint();')(
     { getElementById: (id) => els[id] }, BS, () => 'en', (k) => BS.bs(keys[k], 'en'), () => '3:01 AM',
-    state.loaded, state.feed, state.flights || [], state.dir || 'dep');
+    state.loaded, state.feed, state.flights || [], state.dir || 'dep', feedDownText);
   return { dot: els.liveDot.className, text: els.hint.textContent };
 }
 
@@ -288,7 +300,8 @@ test('the feed line is green and says Live only when the feed is live', () => {
   assert.match(src('render'), /else cards\.innerHTML=emptyHtml\(IC_PLANE,isArr\?T\('noArr'\):T\('noDep'\)\);/);
   for (const s of [loading, down, stale]) assert.doesNotMatch(s.text, /^Live (departures|arrivals)/);
   // and the list reads the same word: an unavailable feed is never "no flights"
-  assert.match(src('render'), /else if\(FEED&&FEED\.state==='unavailable'\) cards\.innerHTML=emptyHtml\(IC_OFF,BoardStrings\.bs\('feedUnavailable',langRes\(\)\)\)/);
+  assert.match(src('render'), /else if\(FEED&&FEED\.state==='unavailable'\) cards\.innerHTML=emptyHtml\(IC_OFF,feedDownText\(langRes\(\)\),'',feedDownName\(langRes\(\)\)\)/);
+  assert.match(src('feedDownText'), /return fidsFeedDownText\(CURAP,L,\{time:time\|\|'',name:pickerName\(CURAP\)\}\);/, 'the boards\' own helper');
   assert.match(src('load'), /const feed=feedState\(ap,dir\);/);
 });
 
@@ -299,7 +312,7 @@ test('a carrier code is never cut to one letter, and the feed\'s airline name co
     assert.equal(card(r(num), 'dep').airline, code, num);
   }
   const known = new Function(['REGIONAL_FAM', 'AIRLINE', 'BRAND', 'REGIONAL_OP', 'wmUrls'],
-    fn('adbHHMM') + fn('inferOperator') + fn('adbToCard') + '; return adbToCard;')({}, { F9: 'Frontier' }, {}, {}, () => null);
+    fn('adbHHMM') + fn('inferOperator') + fn('nearestDayTs') + APP_CLAIM + fn('adbToCard') + '; return adbToCard;')({}, { F9: 'Frontier' }, {}, {}, () => null);
   assert.equal(known(r('F91204', 'F'), 'dep').airline, 'F9', 'MIA\'s split F + 91204 is still Frontier');
   const c = card(r('TK 18', 'TK', 'Turkish Airlines'), 'dep');
   assert.equal(c.alName, 'Turkish Airlines');
@@ -547,7 +560,7 @@ test('the cutoff runs first, and a duplicate is the same flight on the same day'
   // with it (YUL departures: 224 of 439 shown). At 22:30 Moncton showed no
   // departures while the feed carried 9 for the morning.
   // (with the codeshare pass it hands its rows to: tests/companion-app-rows.test.js)
-  const cardList = new Function(fn('_cityKey') + fn('_fltNum') + fn('sameFlight') + fn('oneRowPerFlight') + fn('cardList') + '; return cardList;')();
+  const cardList = new Function(APP_TRAIL + fn('_cityKey') + fn('_fltNum') + fn('sameFlight') + fn('oneRowPerFlight') + fn('rowPlace') + fn('dedupeRows') + fn('collapseRevisions') + fn('adbFmt') + fn('localDateKey') + fn('cardList') + '; return cardList;')();
   const now = Date.parse('2026-10-12T22:30:00-03:00');
   const H = 3600000;
   const mk = (flight, date, time, ts) => ({ flight, schedDate: date, schedTime: time, _ts: ts, _effTs: ts });
@@ -567,7 +580,7 @@ test('the cutoff runs first, and a duplicate is the same flight on the same day'
   assert.equal(eve.length, 1);
   assert.equal(eve[0].schedDate, '2026-10-13');
   // fetchDir hands its rows to it; the old key is gone
-  assert.match(src('fetchDir'), /return cardList\(all,dir,Date\.now\(\)\);/);
+  assert.match(src('fetchDir'), /return cardList\(all,dir,Date\.now\(\),\{la:_la,tz:TZ\[ap\]\}\);/);
   assert.doesNotMatch(APP, /const k=f\.flight\+'\|'\+f\.schedTime;/);
 });
 
@@ -634,7 +647,7 @@ test('a place is never cut inside its name', () => {
   ctx.window = ctx;   // as in a page: window's properties are globals
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'fids-current/js/shared-names.js'), 'utf8'), ctx);
   vm.runInNewContext('var langRes=function(){return LANG;};' + fn('esc') + line(/^const CITY=\{[\s\S]*?\};/m).replace('const CITY', 'var CITY')
-    + fn('_tcCity') + line(/^if\(window\.FIDS_SHARED_CITY\)[^\n]*/m) + fn('apSub') + fn('placeOf') + fn('cityOf') + fn('placeHtml'), ctx);
+    + fn('_tcCity') + line(/^if\(window\.FIDS_SHARED_CITY\)[^\n]*/m) + fn('apSub') + fn('placeOf') + fn('stopName') + fn('cardPlace') + fn('cityOf') + fn('placeHtml'), ctx);
   assert.equal(ctx.placeHtml(ctx.placeOf('YTZ')), '<span class="pl-in"><span class="pl-c">Toronto</span><span class="pl-q"><span>Billy Bishop</span></span></span>');
   assert.equal(ctx.placeHtml(ctx.placeOf('YOW')), '<span class="pl-in"><span class="pl-c">Ottawa</span></span>');
   assert.equal(ctx.cityOf({ cityIata: 'LGA' }), 'New York · LaGuardia', 'the board\'s name, not the catalogue\'s');
@@ -650,9 +663,15 @@ test('a place is never cut inside its name', () => {
   assert.match(APP, /\.pl-in\{display:block;margin-inline-start:-\.8em;\}/);
   // (v24152: with the card's own note that its code was cut from an ICAO
   // code, which the feed did not send: placeOf then reads the app's own
-  // names alone for it; tests/americas-airport-names.test.js)
-  assert.match(src('rowHtml'), /placeHtml\(placeOf\(f\.cityIata,f\.cityName,f\.cityCut===true\)\)/);
-  assert.match(src('openFlight'), /placeHtml\(placeOf\(f\.cityIata,f\.cityName,f\.cityCut===true\)\)/);
+  // names alone for it; tests/airport-names.test.js)
+  // (both read the card's place, cardPlace: that note, or every stop of a
+  // card of several stops, Ottawa's Canadian North fields, in the field's
+  // order, a line breaking between two stops and never inside a name;
+  // tests/airport-names-guard.test.js)
+  assert.match(src('rowHtml'), /placeHtml\(cardPlace\(f\)\)/);
+  assert.match(src('openFlight'), /placeHtml\(cardPlace\(f\)\)/);
+  assert.match(src('cardPlace'), /return placeOf\(f\.cityIata,f\.cityName,f\.cityCut===true\);/);
+  assert.equal(ctx.placeHtml(ctx.cardPlace({ cityIata: 'YFB', stops: ['YFB', 'YRT', 'YZF'] })), '<span class="pl-in"><span class="pl-c">Iqaluit, Rankin&nbsp;Inlet, Yellowknife</span></span>');
   // no city in the app's own table carries an airport's name any more
   for (const [k, v] of Object.entries(ctx.CITY)) assert.doesNotMatch(String(v), / · /, k);
 });
@@ -780,7 +799,7 @@ test('the detail carries what the boards show: the weather there, the aircraft b
   // MET's credit wherever a temperature shows
   assert.match(src('wxPaint'), /BoardStrings\.bs\('wxCredit',langRes\(\)\)/);
   assert.match(src('openFlight'), /BoardStrings\.bs\('wxCredit',langRes\(\)\)/);
-  assert.match(src('rowHtml'), /wxHtml\(f\.cityIata\)/);
+  assert.match(src('rowHtml'), /wxHtml\(wxCodeOf\(f\)\)/);
   // an airport whose boards hide the weather hides it here
   assert.match(APP, /\.no-wx \.wx,\.no-wx #wxCredit,\.no-wx \.dt-credit\{display:none !important;\}/);
   assert.match(src('applyBrand'), /WX_ON=!\(b&&b\.hw\); root\.classList\.toggle\('no-wx',!WX_ON\);/);

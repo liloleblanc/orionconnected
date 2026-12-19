@@ -200,6 +200,10 @@
     'proxy', 'edge', 'ns', 'mx', 'vpn', 'git', 'docs', 'blog', 'shop', 'go'
   ];
   var BOARD_PATH = /^\/(fids|gids|bids)(\.html)?\/?$/;
+  // The air traffic screen (traffic.html) moves to the address of its airport
+  // like a board, but it is no board: no phone question, no tab memory, and
+  // nothing of it on .app.
+  var TRAFFIC_PATH = /^\/(traffic)(\.html)?\/?$/;
   // The screen registry id, exactly as fids-core.js (_fidsScreenId) reads it.
   var REGISTRY_ID = /^[A-HJ-NP-Z2-9]{6}$/;
   var KIOSK_KEYS = ['stream', 'yt', 'compact'];
@@ -252,6 +256,10 @@
     var m = BOARD_PATH.exec(String(pathname || ''));
     return m ? m[1] : '';
   }
+  /** A page that moves to the address of its airport: a board, or the air traffic screen. */
+  function movePageOf(pathname) {
+    return pageOf(pathname) || (TRAFFIC_PATH.test(String(pathname || '')) ? 'traffic' : '');
+  }
   function hostCode(z, hostAirport) {
     if (!z || SITE_LABELS.indexOf(z.label) !== -1) return '';
     try { return typeof hostAirport === 'function' ? String(hostAirport(z.label + '.' + z.zone) || '') : ''; } catch (e) { return ''; }
@@ -274,7 +282,7 @@
     if (!loc || ctx.framed || ctx.admin) return '';
     var z = zoneOf(loc.hostname);
     if (!z || z.zone === APP_ZONE) return '';
-    var page = pageOf(loc.pathname);
+    var page = movePageOf(loc.pathname);
     if (!page) return '';
     var here = '';
     if (SITE_LABELS.indexOf(z.label) === -1) {
@@ -368,7 +376,11 @@
     var z = zoneOf(loc.hostname);
     if (z && z.zone === APP_ZONE) return none;    // anything else on .app is left alone
     var page = pageOf(loc.pathname);
-    if (!page) return none;
+    if (!page) {
+      // the air traffic screen: to the address of its airport, and nothing else
+      if (movePageOf(loc.pathname) !== 'traffic') return none;
+      return { to: airportAddress(loc, { admin: ctx.admin, fallback: ctx.fallback, demo: ctx.demo }, hostAirport, realIata), mark: false, phoneBoard: false };
+    }
     var search = String(loc.search || '');
     // The same reading as the viewport script of the page: nomobile=1 is the
     // board answer wherever it is; the tab memory is one too, except on a
@@ -418,7 +430,7 @@
    */
   function boardUrlFor(code, page, params, env, realIata) {
     env = env || {};
-    var p = pageOf('/' + String(page || '').replace(/^\//, '')) || 'fids';
+    var p = movePageOf('/' + String(page || '').replace(/^\//, '')) || 'fids';
     var c = codeOf(code, realIata);
     var q = [];
     try {
@@ -459,8 +471,23 @@
   function framedNow() {
     try { return window.top !== window.self; } catch (e) { return true; }
   }
+  // v24200 — a token whose own expiry has passed is no session: on a public
+  // screen it stayed in storage and kept the screen from its address. This
+  // runs in the head, before fids-core.js, which then drops such a copy for
+  // good (_fidsSignedInSync). A token this cannot read still counts here.
+  function liveToken(tok) {
+    if (!tok) return false;
+    try {
+      var p = JSON.parse(window.atob(String(tok).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      if (p && typeof p.exp === 'number' && Date.now() / 1000 > p.exp) return false;
+    } catch (e) { /* unreadable: counted, as before */ }
+    return true;
+  }
   function adminNow() {
-    try { return !!(window.localStorage.getItem('fids_token') || window.sessionStorage.getItem('fids_token')); } catch (e) { return false; }
+    var l = null, s = null;
+    try { l = window.localStorage.getItem('fids_token'); } catch (e) {}
+    try { s = window.sessionStorage.getItem('fids_token'); } catch (e) {}
+    return liveToken(l) || liveToken(s);
   }
   /** This page is a registered screen or a kiosk: it keeps its origin. */
   function pinnedNow() {
@@ -527,5 +554,212 @@
       window.__ocAddressMove = r.to;
       window.location.replace(r.to);
     }
+  } catch (e) {}
+})();
+
+/* ───────────────────────────────────────────────────────────────────────────
+ * A PAIRED TV'S OWN CHOICES  (v24231)
+ *
+ * A TV paired through the Screens list carries its code in its address
+ * (?screen=<six characters>), with its airport, board and gate or belt. Its
+ * other choices are on its line in the Screens list too, and the server
+ * sends them with the screen's record (GET /api/screens/<code>, `choices`):
+ *   langs   one or two board languages, the first the main one
+ *   view    dep or arr: departures only or arrivals only (fids)
+ *   turned  up (upright, the TV turns its own picture), 90 (the picture
+ *           turned right, clockwise), 270 (turned left)
+ *   blocks  { aircraft, media, map }: the gate screen blocks on or off (gids);
+ *           v24246, with `order` (the three, left to right) when the line
+ *           has one, the usual order too (it outranks the browser order)
+ *   bg      v24246 — { mode: photo | airline | custom, pics }: the background
+ *           of a gate screen (gids), pics the library pictures of custom
+ *   bagSize v24246 — small, medium or large: the rows of a baggage board
+ *           (bids). Not offered by the settings page yet: the belt sign of
+ *           today does not follow a size.
+ *
+ * Some of them decide the page before anything is drawn (a turned screen is
+ * laid out in the head, before layout), so the last choices read are kept in
+ * this browser (localStorage oc_screen_choices, with the code they belong to)
+ * and every board reads them from here as it starts. fids-core.js asks the
+ * server again as the board starts and with the screen's own 30-second check
+ * (_fidsScreenChoicesTake), keeps the new answer here, and reloads the page
+ * when what it shows would change.
+ *
+ * THEY OUTRANK what this browser keeps for the old menu (the saved languages,
+ * the gate blocks), and never the address: ?langs= / ?lang=, ?mode=dep|arr,
+ * ?rot= / ?orient= written in an address still decide on that page (the
+ * stream screens are set up that way). ?rot=0 is the address saying "as the
+ * TV reports itself". A page in a frame, or with no code, has no choices.
+ *
+ * No words here: languages are kept as the two letters sent and matched
+ * against the store's list where they are used (BoardStrings.resolveLangs).
+ * ─────────────────────────────────────────────────────────────────────────── */
+(function () {
+  'use strict';
+  var KEY = 'oc_screen_choices';
+  var REGISTRY_ID = /^[A-HJ-NP-Z2-9]{6}$/;
+  var TWO_LETTERS = /^[a-z]{2}$/;
+  var VIEWS = ['dep', 'arr'];
+  var TURNS = ['up', '90', '270'];
+  var BLOCKS = ['aircraft', 'media', 'map'];
+  var BG_MODES = ['photo', 'airline', 'custom'];
+  var BG_PIC = /^[A-Za-z0-9-]{1,64}$/;
+  var BG_PICS_MAX = 12;
+  var BAG_SIZES = ['small', 'medium', 'large'];
+
+  function query() {
+    try { return new URLSearchParams(window.location.search); } catch (e) { return null; }
+  }
+  function framed() {
+    try { return window.top !== window.self; } catch (e) { return true; }
+  }
+  /** The code of this paired TV, or '' (no code, or a page in a frame). */
+  function screenId() {
+    if (framed()) return '';
+    var q = query();
+    var v = q ? (q.get('screen') || '') : '';
+    return REGISTRY_ID.test(v) ? v : '';
+  }
+  /** fids, gids or bids: the board this page is. */
+  function boardPage() {
+    try {
+      var m = /^\/(fids|gids|bids)(\.html)?\/?$/.exec(String(window.location.pathname || ''));
+      return m ? m[1] : '';
+    } catch (e) { return ''; }
+  }
+  /** Only what a board reads, from whatever was kept or sent. */
+  function clean(raw) {
+    var c = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+    var out = {};
+    if (Array.isArray(c.langs)) {
+      var l = [];
+      for (var i = 0; i < c.langs.length && l.length < 2; i++) {
+        var v = String(c.langs[i] == null ? '' : c.langs[i]);
+        if (TWO_LETTERS.test(v) && l.indexOf(v) === -1) l.push(v);
+      }
+      if (l.length) out.langs = l;
+    }
+    if (VIEWS.indexOf(c.view) !== -1) out.view = c.view;
+    if (TURNS.indexOf(c.turned) !== -1) out.turned = c.turned;
+    if (c.blocks && typeof c.blocks === 'object') {
+      var b = {}, on = 0;
+      for (var k = 0; k < BLOCKS.length; k++) {
+        b[BLOCKS[k]] = c.blocks[BLOCKS[k]] !== false;
+        if (b[BLOCKS[k]]) on++;
+      }
+      // v24246 — the order, left to right: known blocks once each, the rest
+      // after them in the usual order. One on the line is kept, the usual
+      // order too (it outranks the order this browser keeps); a list naming
+      // no known block is no order
+      if (Array.isArray(c.blocks.order)) {
+        var o = [];
+        for (var n = 0; n < c.blocks.order.length; n++) {
+          var w = c.blocks.order[n];
+          if (BLOCKS.indexOf(w) !== -1 && o.indexOf(w) === -1) o.push(w);
+        }
+        if (o.length) {
+          for (var r = 0; r < BLOCKS.length; r++) if (o.indexOf(BLOCKS[r]) === -1) o.push(BLOCKS[r]);
+          b.order = o;
+        }
+      }
+      // all three on with no order is the usual; none on is never a board
+      if (on && (on < BLOCKS.length || b.order)) out.blocks = b;
+    }
+    // v24246 — the background of a gate TV; custom needs its pictures
+    if (c.bg && typeof c.bg === 'object' && BG_MODES.indexOf(c.bg.mode) !== -1) {
+      if (c.bg.mode !== 'custom') out.bg = { mode: c.bg.mode };
+      else if (Array.isArray(c.bg.pics)) {
+        var pics = [];
+        for (var q = 0; q < c.bg.pics.length && pics.length < BG_PICS_MAX; q++) {
+          var id = c.bg.pics[q];
+          if (typeof id === 'string' && BG_PIC.test(id) && pics.indexOf(id) === -1) pics.push(id);
+        }
+        if (pics.length) out.bg = { mode: 'custom', pics: pics };
+      }
+    }
+    if (BAG_SIZES.indexOf(c.bagSize) !== -1) out.bagSize = c.bagSize;
+    return out;
+  }
+  /** The choices kept in this browser for this TV. */
+  function stored() {
+    var id = screenId();
+    if (!id) return {};
+    try {
+      var s = JSON.parse(window.localStorage.getItem(KEY) || 'null');
+      if (!s || s.id !== id) return {};
+      return clean(s.choices);
+    } catch (e) { return {}; }
+  }
+  /** The choices the address of this page decides itself. */
+  function pinned() {
+    var q = query(), out = {};
+    if (!q) return out;
+    if (q.get('langs') || q.get('lang')) out.langs = true;
+    var m = q.get('mode');
+    if (m === 'dep' || m === 'arr') out.view = true;
+    if (q.get('rot') || q.get('orient')) out.turned = true;
+    return out;
+  }
+  /** What this page follows of `choices` (the kept ones when none are given):
+   *  the ones its address leaves open, and only those its board has. */
+  function effective(choices) {
+    var c = choices ? clean(choices) : stored(), pin = pinned(), page = boardPage(), out = {};
+    if (!page) return out;
+    if (c.langs && !pin.langs) out.langs = c.langs;
+    if (c.view && !pin.view && page === 'fids') out.view = c.view;
+    if (c.turned && !pin.turned) out.turned = c.turned;
+    if (c.blocks && page === 'gids') out.blocks = c.blocks;
+    if (c.bg && page === 'gids') out.bg = c.bg;
+    if (c.bagSize && page === 'bids') out.bagSize = c.bagSize;
+    return out;
+  }
+  // What this page follows from the moment it starts; a change reloads it.
+  var atStart = effective();
+  /** Keeps the choices the server sent for this TV. True when they stuck. */
+  function keep(choices) {
+    var id = screenId();
+    if (!id) return false;
+    var c = clean(choices);
+    try {
+      window.localStorage.setItem(KEY, JSON.stringify({ id: id, choices: c, at: Date.now() }));
+      return JSON.stringify(stored()) === JSON.stringify(c);
+    } catch (e) { return false; }
+  }
+  function same(a, b) { return JSON.stringify(a || {}) === JSON.stringify(b || {}); }
+
+  try {
+    window.fidsScreenChoices = {
+      id: screenId,
+      clean: clean,
+      stored: stored,
+      effective: effective,
+      keep: keep,
+      same: same,
+      /** What the page started with. */
+      atStart: function () { return atStart; },
+      /** The TV's languages, as text for the store's resolver ('' when none). */
+      langs: function () { return atStart.langs ? atStart.langs.join(',') : ''; },
+      /** dep, arr, or '' (the board's own: the two take turns). */
+      view: function () { return atStart.view || ''; },
+      /** up, 90, 270, or '' (as the TV reports itself). */
+      turned: function () { return atStart.turned || ''; },
+      /** { aircraft, media, map } on or off, or null (the board's own).
+       *  v24246 — with `order` when the TV has its own order. */
+      blocks: function () {
+        if (!atStart.blocks) return null;
+        var b = { aircraft: atStart.blocks.aircraft, media: atStart.blocks.media, map: atStart.blocks.map };
+        if (atStart.blocks.order) b.order = atStart.blocks.order.slice();
+        return b;
+      },
+      /** v24246 — { mode, pics } (pics with custom only), or null (as the TV has it). */
+      bg: function () {
+        if (!atStart.bg) return null;
+        var g = { mode: atStart.bg.mode };
+        if (atStart.bg.pics) g.pics = atStart.bg.pics.slice();
+        return g;
+      },
+      /** v24246 — small, medium, large, or '' (as the TV has it). */
+      bagSize: function () { return atStart.bagSize || ''; }
+    };
   } catch (e) {}
 })();

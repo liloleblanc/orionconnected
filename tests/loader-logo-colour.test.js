@@ -16,7 +16,7 @@
 // artwork. The rule for a logo on a dark ground is white lettering, never a
 // white box behind it, and an emblem is never whitened.
 //
-// The loader block is copied by hand into five pages, so one stray copy of
+// The loader block is copied by hand into six pages, so one stray copy of
 // the old filter would turn the gold white again without anyone noticing.
 // This guard fails if:
 //   1. a page's loader logo draws any other file;
@@ -43,11 +43,12 @@ const ASSET = read('logos/brand/orion-connected-on-dark.svg');
 const OFFICIAL = read('logos/brand/orion-connected-colors.svg');
 const GOLD = ['#e0a022', '#deb71b'];
 
-// The five pages and the element each one's loader lives in.
+// The pages and the element each one's loader lives in.
 const PAGES = [
   ['fids.html', '#fidsLoader'],
   ['gids.html', '#fidsLoader'],
   ['bids.html', '#fidsLoader'],
+  ['traffic.html', '#fidsLoader'],
   ['index.html', '#entryScreen'],
   ['picker.html', '#pickerScreen'],
 ];

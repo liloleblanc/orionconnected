@@ -75,8 +75,11 @@ async function world(seed = {}) {
   const viewer = signToken(env.JWT_SECRET, { sub: 'wall', role: 'viewer', name: 'Wall' });
   // What a browser can make on its own: an admin claim it cannot sign.
   const forged = signToken(crypto.randomBytes(24).toString('hex'), { sub: 'admin', role: 'admin', name: 'Admin' });
-  // The worker seeds its default admin user on its first request. Make that
-  // request here, a read, so the cases below count only their own writes.
+  // The accounts those tokens speak for: the worker reads the role from the
+  // account on every request, never from the token.
+  kv.m.set('user:admin', JSON.stringify({ role: 'admin', displayName: 'Admin' }));
+  kv.m.set('user:wall', JSON.stringify({ role: 'viewer', displayName: 'Wall' }));
+  // One read first, so the cases below count only their own writes.
   const first = await call('GET', '/api/bulk-font', undefined, admin);
   assert.equal(first.status, 200, 'a token signed with the worker\'s secret is accepted');
   for (const [code, cfg] of Object.entries(seed)) {
@@ -152,9 +155,10 @@ test('Default clears the font, the same value the Customize picker\'s Default wr
   assert.equal(w.cfg('YQX').font, '');
   assert.ok(w.cfg('YQX').updatedAt >= Date.now() - 5000);
   assert.equal(r.json.results.find((x) => x.code === 'YQX').created, true);
-  // The board treats that empty key as "no airport font": _pref skips only
-  // undefined/null, and the font block runs on `if (_font)`.
-  assert.match(CORE, /const _font = _urlFontKey \|\| _pref\('font'\);\n  if \(_font\) \{/);
+  // The board treats that empty key as "no airport font": v24236 reads each
+  // layer on its own and takes only an approved key (a string of the approved
+  // table), so "" is never one, and the font block runs on `if (_font)`.
+  assert.match(CORE, /var _fontOk = function \(v\) \{ return typeof v === 'string' && Object\.prototype\.hasOwnProperty\.call\(FIDS_APPROVED_FONT_STACKS, v\); \};\n  const _font = _urlFontKey\n    \|\| \(_userCfg && _fontOk\(_userCfg\.font\) \? _userCfg\.font : ''\)\n    \|\| \(_adminCfg && _fontOk\(_adminCfg\.font\) \? _adminCfg\.font : ''\);\n  if \(_font\) \{/);
   // and the picker's own Default is the same empty value
   assert.match(MENU_HTML, /<option value="">Default \(Bricolage Grotesque\)<\/option>/);
 });
@@ -279,118 +283,60 @@ test('undo restores the previous fonts, keeps a later choice, and runs once', as
   assert.equal((await w.call('GET', '/api/bulk-font', undefined, w.admin)).json.last.undone, true);
 });
 
-// ── the menu: groups, tour, plan ──────────────────────────────────────────
-function sliceMenu(startMarker) {
-  const at = MENU_JS.indexOf(startMarker);
-  assert.ok(at >= 0, 'menu.js must contain ' + startMarker);
-  const end = MENU_JS.indexOf('\n}\n', at);
-  return MENU_JS.slice(at, end + 3);
+// ── the menu: one font for many airports moved to the settings page ───────
+// v24250 — the old menu panel (groups by region, by font and the stream tour,
+// the plan, Apply and Undo) was an Admin copy of Look, Font, The same font at
+// other airports on the settings page, for the same people (Admins). It is
+// gone from the Airport tab; one line there and one in Customize say where it
+// went. The worker routes above are the ones the settings page sends to.
+const SETTINGS = fs.readFileSync(path.join(ROOT, 'settings-site', 'public', 'settings.js'), 'utf8');
+function settingsFn(sig) {
+  const at = SETTINGS.indexOf(sig);
+  assert.ok(at >= 0, 'settings.js must contain ' + sig);
+  return SETTINGS.slice(at, SETTINGS.indexOf('\n  }\n', at) + 4);
 }
-const fams = MENU_JS.slice(MENU_JS.indexOf('var BF_FAMILIES = ['), MENU_JS.indexOf('];', MENU_JS.indexOf('var BF_FAMILIES = [')) + 2);
-const pure = new Function(fams + '\n' + sliceMenu('function bfBuildGroups(ctx) {') + sliceMenu('function bfParseTour(html) {') +
-  sliceMenu('function bfPlan(codes, font, fonts) {') + '\nreturn { bfBuildGroups, bfParseTour, bfPlan };')();
 
-const LIVE = (() => {
-  const a = CORE.indexOf('const FIDS_LIVE_AIRPORTS = new Set([');
-  const body = CORE.slice(a, CORE.indexOf(']);', a)).replace(/\/\/[^\n]*/g, '');
-  return [...body.matchAll(/'([A-Z0-9]{3,4})'/g)].map((m) => m[1]);
-})();
-const TZ = (() => {
-  const a = CORE.indexOf('const AP = {');
-  const body = CORE.slice(a, CORE.indexOf('\n};', a));
-  const out = {};
-  for (const m of body.matchAll(/^\s+([A-Z0-9]{3,4}):\{ name:.*?tz:'([^']+)'/gm)) out[m[1]] = m[2];
-  return out;
-})();
-const TOUR = pure.bfParseTour(ROTATE);
-
-test('the stream tour group is read from rotate.html itself', () => {
-  assert.ok(Array.isArray(TOUR) && TOUR.length >= 10, 'TOUR_DEFAULT parsed out of rotate.html');
-  const lit = ROTATE.slice(ROTATE.indexOf('var TOUR_DEFAULT = ['), ROTATE.indexOf('];', ROTATE.indexOf('var TOUR_DEFAULT = [')));
-  assert.deepEqual(TOUR, [...lit.replace(/\/\/[^\n]*/g, '').matchAll(/'([A-Z0-9]{3,4})'/g)].map((m) => m[1]));
-  for (const c of TOUR) assert.ok(LIVE.includes(c), c + ' tours, so it is live');
-  assert.equal(pure.bfParseTour('<html>no tour here</html>'), null, 'an unreadable page gives no group, not an empty one');
-  assert.deepEqual(pure.bfParseTour("var TOUR_DEFAULT = [\n // 'XXX' in a comment\n 'ORD', 'YHZ', 'ORD'\n];"), ['ORD', 'YHZ']);
-});
-
-test('the region groups resolve against the real roster and time zones', () => {
-  assert.ok(LIVE.length >= 50, 'roster read');
-  for (const c of LIVE) assert.ok(TZ[c], c + ' has a time zone in AP');
-  const groups = pure.bfBuildGroups({ live: LIVE, tz: TZ, tour: TOUR, fonts: {} });
-  const g = Object.fromEntries(groups.map((x) => [x.id, x.codes]));
-  // every live airport is in exactly one region
-  const regions = ['region:canada', 'region:us', 'region:europe', 'region:auspac'];
-  for (const c of LIVE) {
-    const hits = regions.filter((r) => (g[r] || []).includes(c));
-    assert.equal(hits.length, 1, `${c} (${TZ[c]}) must be in exactly one region, got ${hits.join(',') || 'none'}`);
+test('the old menu holds no font-for-many-airports panel, and says where it went', () => {
+  for (const gone of ['var BF_FAMILIES', 'function bfBuildGroups(', 'function bfParseTour(', 'function bfPlan(', 'function bfApply(',
+    'function bfUndo(', 'function _bfRefusal(', 'function _bfFillFonts(', 'function bfLoad(', "'/api/bulk-font'"]) {
+    assert.equal(MENU_JS.indexOf(gone), -1, gone + ' is gone from menu.js');
   }
-  for (const c of ['YQM', 'YHZ', 'YYT', 'YSJ', 'YFC', 'YYG', 'YQY']) assert.ok(g['region:atlantic'].includes(c), c + ' is Atlantic Canada');
-  for (const c of g['region:atlantic']) assert.ok(g['region:canada'].includes(c));
-  for (const c of ['YOW', 'YYZ', 'YUL', 'YYC', 'YEG', 'YZF']) assert.ok(!g['region:atlantic'].includes(c) && g['region:canada'].includes(c), c);
-  for (const c of ['ORD', 'JFK', 'SFO', 'MIA', 'PHX']) assert.ok(g['region:us'].includes(c), c + ' is US');
-  for (const c of ['LHR', 'DUB', 'EDI', 'KEF', 'ZRH']) assert.ok(g['region:europe'].includes(c), c + ' is Europe');
-  assert.deepEqual(g['region:auspac'], ['HBA', 'SYD']);
-  assert.deepEqual(g.tour, TOUR);
+  assert.doesNotMatch(MENU_HTML, /id="bf[A-Z]|bfApply\(|bfUndo\(|cuBulkFontLink/, 'no panel, no Customize link to it');
+  // the pointers: the Airport tab and Customize, Font
+  assert.match(MENU_HTML, /href="https:\/\/settings\.orionconnected\.com\/#look"[^>]*>Look, Font<\/a>: one font for many airports at once\./);
+  assert.match(MENU_HTML, /One font for many airports at once: the <a [^>]*href="https:\/\/settings\.orionconnected\.com\/#look"/);
 });
 
-test('the font groups find everyone on a font, including a configured airport with no feed', () => {
-  const fonts = {
-    ORD: 'ac-nord-text-bold', DEN: 'ac-nord-display-bold', SFO: 'ac-nord-display-bold',
-    YQM: 'cabinet-extrabold', YOW: 'bricolage', YVR: 'ac-nord-display-medium', BOS: ''
-  };
-  const label = (k) => (k ? 'L:' + k : 'Default');
-  const groups = pure.bfBuildGroups({ live: LIVE, tz: TZ, tour: null, fonts, label });
-  const g = Object.fromEntries(groups.map((x) => [x.id, x]));
-  assert.deepEqual(g['family:ac-nord'].codes, ['DEN', 'ORD', 'SFO', 'YVR'], 'every AC Nord weight, YVR included');
-  assert.equal(g['family:ac-nord'].label, 'Everyone on AC Nord, any weight');
-  assert.deepEqual(g['font:ac-nord-display-bold'].codes, ['DEN', 'SFO']);
-  assert.equal(g['font:ac-nord-display-bold'].label, 'Everyone on L:ac-nord-display-bold');
-  assert.ok(!g['family:cabinet'], 'one key in use: its own group says it, no family duplicate');
-  assert.deepEqual(g['font:cabinet-extrabold'].codes, ['YQM']);
-  // no font saved: every live airport without a config, plus BOS ('' saved)
-  assert.ok(g['font:'].codes.includes('BOS') && g['font:'].codes.includes('LHR'));
-  assert.ok(!g['font:'].codes.includes('ORD') && !g['font:'].codes.includes('YVR'));
-  assert.equal(g['font:'].codes.length, LIVE.length - 5, 'the live airports minus the five on a font');
-  assert.ok(!g.tour, 'no tour list read: no tour group');
-});
-
-test('the plan sends every target, split into changes and those already on the font', () => {
-  const p = pure.bfPlan(['ORD', 'yhz', 'ORD', 'bad code', 'YQM'], 'bricolage', { ORD: 'ac-nord-text-bold', YHZ: 'bricolage' });
-  assert.deepEqual(p.change, [{ code: 'ORD', from: 'ac-nord-text-bold', to: 'bricolage' }, { code: 'YQM', from: '', to: 'bricolage' }]);
-  assert.deepEqual(p.same, [{ code: 'YHZ', from: 'bricolage', to: 'bricolage' }]);
-  assert.deepEqual(p.codes, ['ORD', 'YQM', 'YHZ']);
-  const d = pure.bfPlan(['BOS'], '', {});
-  assert.deepEqual(d.same, [{ code: 'BOS', from: '', to: '' }], 'Default on an airport with no font is "already"');
-});
-
-test('the panel reports a refusal and re-reads the server, never shows a change that did not happen', () => {
-  const apply = sliceMenu('async function bfApply() {');
-  assert.match(apply, /_acFetch\(_ddApi\(\) \+ '\/api\/bulk-font'/);
-  assert.match(apply, /_bfRefusal\(res, out, 'Nothing was changed\.'\)/);
-  assert.match(apply, /await bfLoad\(true\)/, 'after a write, the list is what the server holds');
-  const refusal = sliceMenu('function _bfRefusal(res, out, what) {');
-  assert.match(refusal, /res\.status === 403/);
-  const undo = sliceMenu('async function bfUndo() {');
-  assert.match(undo, /body: JSON\.stringify\(\{ id: _bf\.last\.id \}\)/, 'the undo names the change it means');
-  // The picker list is the Customize picker's own, minus device-only uploads.
-  const fill = sliceMenu('function _bfFillFonts() {');
-  assert.match(fill, /getElementById\('cuFontSelect'\)/);
-  assert.match(fill, /cuFontCustomGroup/);
+test('the settings page does the same job for the same people: Admins, with the way back', () => {
+  const card = SETTINGS.slice(SETTINGS.indexOf("isAdmin() ? el('div', { class: 'actions left' }, button('The same font at other airports'"), SETTINGS.indexOf("'card-font');"));
+  assert.ok(card.length > 0, 'the button sits on the Font card, for Admins only');
+  const open = settingsFn('function openFonts() {');
+  assert.match(open, /button\('Tick all'/, 'every airport in one press');
+  const put = settingsFn('function putFonts(font, codes, retry, sent) {');
+  assert.match(put, /path: '\/api\/bulk-font', body: \{ font: font, airports: codes \}/);
+  assert.match(put, /Not changed: /, 'a refusal is said, airport by airport');
+  const undo = settingsFn('function undoFonts(last) {');
+  assert.match(undo, /path: '\/api\/bulk-font\/undo', body: \{ id: last\.id \}/, 'the undo names the change it means');
 });
 
 test('the stated pickup time is the board\'s real poll', () => {
-  assert.match(CORE, /window\._fidsCfgPoll = window\._fidsCfgPoll \|\| setInterval\(function \(\) \{[\s\S]{0,200}refreshAirportConfig\(_code\);[\s\S]{0,40}\}, 10000\);/,
+  assert.match(CORE, /window\._fidsCfgPoll = window\._fidsCfgPoll \|\| setInterval\(function \(\) \{[\s\S]{0,200}refreshAirportConfig\(_code\);[\s\S]{0,200}\}, 10000\);/,
     'boards re-read their airport config every 10 s');
-  assert.match(MENU_HTML, /next config check \(every 10&nbsp;s\)/);
+  // v24250 — the words are the settings page's now: within 2 minutes, which
+  // the 10 s poll keeps (the worker caches the record for at most a minute)
+  assert.match(SETTINGS, /var SOON = 'Screens change within 2 minutes\.';/);
+  assert.doesNotMatch(MENU_HTML, /next config check/, 'the old panel and its words are gone');
 });
 
 // ── the board: a cleared font leaves a running board ──────────────────────
 test('a board showing an airport font drops it when the font is cleared, with no reload', () => {
   const a = CORE.indexOf("  var _urlFontKey = '';\n  try { _urlFontKey = String(new URLSearchParams(location.search).get('font')");
-  const b = CORE.indexOf('  // ── DISPLAY MODE OVERRIDE (v218.6+) ──', a);
+  // v24226 — the display mode block that followed the font block is gone (its
+  // menu choice was taken out); the note left in its place ends the block now
+  const b = CORE.indexOf('  // v24226 — the display mode override (Auto / Light / Dark) is gone from the', a);
   assert.ok(a > 0 && b > a, 'the font block of applyAirportConfigToBoard must be readable');
   const block = CORE.slice(a, b);
-  const run = new Function('_pref', 'location', 'document', 'localStorage', 'restoreFontChoice', 'FIDS_FONT_STACKS', block);
+  const run = new Function('_userCfg', '_adminCfg', 'location', 'document', 'localStorage', 'restoreFontChoice', 'FIDS_FONT_STACKS', 'FIDS_APPROVED_FONT_STACKS', block);
 
   function board(choice) {
     const style = { props: {}, setProperty(k, v) { this.props[k] = v; }, removeProperty(k) { delete this.props[k]; } };
@@ -407,12 +353,12 @@ test('a board showing an airport font drops it when the font is cleared, with no
   }
   // The usual board: changeFont() saved a pick at boot.
   const b1 = board('Bricolage Grotesque');
-  run(() => '', { search: '' }, b1.doc, b1.ls, b1.restore, {});
+  run(null, { font: '' }, { search: '' }, b1.doc, b1.ls, b1.restore, {}, {});
   assert.equal(b1.doc.body.dataset.fidsFont, undefined, 'the cleared airport key is gone');
   assert.deepEqual(b1.calls, ['restore'], 'the fall-through runs even though an override was on screen');
   // No saved pick at all: back to the stylesheet default.
   const b2 = board(null);
-  run(() => undefined, { search: '' }, b2.doc, b2.ls, b2.restore, {});
+  run(null, {}, { search: '' }, b2.doc, b2.ls, b2.restore, {}, {});
   assert.equal(b2.ovr.removed, true);
   assert.equal(b2.doc.body.dataset.fidsFont, undefined);
   assert.deepEqual(b2.calls, []);

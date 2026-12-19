@@ -1,0 +1,30 @@
+#!/bin/bash
+# Makes a new private link to the planes map for its owner: the map plus the
+# planes heard without a position, each with a circle of where it most likely
+# is. Any link made before stops working. The link is printed once, on
+# standard output, and kept nowhere on this computer (only its SHA-256 goes to
+# the site).
+# Usage: sudo new-map-link            a new link
+#        sudo new-map-link --forget   no private link works any more
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Run it with sudo: sudo new-map-link" >&2; exit 1; }
+MODE=--new-link
+case "${1:-}" in
+  "") ;;
+  --forget) MODE=--forget-link ;;
+  *) echo "Usage: sudo new-map-link [--forget]" >&2; exit 2 ;;
+esac
+KEYFILE=/etc/fids-home/rx-push.key
+ENVFILE=/etc/fids-home/rx-push.env
+APP=/opt/fids-rx-push
+if [ ! -s "$KEYFILE" ] || [ ! -s "$ENVFILE" ] || [ ! -x "$APP/bin/fids-rx-push" ]; then
+  echo "The planes map sender is not installed here (no program, key or address)." >&2
+  exit 1
+fi
+# The sender run once, in the same sandbox as the unit and with the same key
+# and address (as for the takedown in install.sh).
+exec systemd-run --quiet --wait --pipe --collect --unit=fids-rx-push-link \
+  -p DynamicUser=yes -p "LoadCredential=rx-push.key:$KEYFILE" -p "EnvironmentFile=$ENVFILE" \
+  -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes -p NoNewPrivileges=yes \
+  -p "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" \
+  "$APP/bin/fids-rx-push" "$MODE"

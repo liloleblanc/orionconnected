@@ -15,6 +15,12 @@
 //      30 minutes docks itself (beside the admin's list, never in it), the dock
 //      poll re-probes it at most every 10 minutes, and two good answers in a
 //      row undock it.
+//   7. (2026-11-18) one of the five airports that refuse by a standing rule
+//      (Pearson among them) is not asked again for ten minutes by anything in
+//      the Worker; the Pearson tests that used to ask it again inside ten
+//      minutes now wait them out, and say so. Every other airport is held as
+//      before (Sydney, below). The rule's own tests are in
+//      tests/refused-airport-hold.test.js.
 // Nothing here reaches a network: fetch, the Cache API and KV are all fakes.
 // ═══════════════════════════════════════════════════════════════════════════
 import { test } from 'node:test';
@@ -24,8 +30,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import worker, {
   feedClassifyResponse, feedClassifyBody, feedJsonEmpty, feedVerdict, feedPartial, feedHealthNext, feedAutoDocked,
-  feedBodyComplete, feedBackoffS,
-  _feedResetMemory, FEED_LASTGOOD_MAX_MS, FEED_AUTODOCK_MS, FEED_PROBE_EVERY_MS, FEED_FAIL_CONFIRM_MS, FEED_FAIL_PREFIX
+  feedBodyComplete, feedBackoffS, feedFailGapMs,
+  _feedResetMemory, FEED_LASTGOOD_MAX_MS, FEED_AUTODOCK_MS, FEED_AUTODOCK_ERROR_MS, FEED_PROBE_EVERY_MS, FEED_FAIL_CONFIRM_MS, FEED_FAIL_PREFIX,
+  feedFailedResult, feedHeldResult
 } from '../workers/fids-proxy.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -384,7 +391,17 @@ test('a registry airport behind a challenge: 503 "blocked", then its last good l
     assert.equal(j0.error, 'blocked');
     assert.ok(!f.calls.some((c) => /rapidapi|aerodatabox/.test(c)), 'no fall-through to the disconnected provider');
 
+    // 2026-11-18 — Sydney is not one of the airports held for their refusals
+    // (rule 7, FEED_REFUSAL_HOLD): one refusal there is held by the isolate
+    // that met it and by nobody else. Three minutes on, another colo asks
+    // the other direction, and then this one, and both answer.
     up.syd = 'ok'; W.tick(3 * MIN); W.colo();
+    const asked = f.calls.length;
+    const ra = await W.get(env, makeCtx(), win.replace('direction=Departure', 'direction=Arrival'));
+    assert.equal(ra.status, 200, 'the arrivals are not held by the departures\' one refusal');
+    assert.equal(ra.headers.get('X-Feed-State'), 'live');
+    assert.ok(f.calls.length > asked, 'Sydney was asked for them');
+    assert.ok(![...env.FIDS_LIVE_FLIGHTS.m.keys()].some((k) => k.startsWith('fr:v1:')), 'and no airport-wide refusal was recorded');
     const r1 = await W.get(env, makeCtx(), win);
     assert.equal(r1.status, 200);
     assert.equal(r1.headers.get('X-Feed-Source'), 'syd-authority');
@@ -467,19 +484,26 @@ test('feed health: written only on a change, one refused request costs nothing, 
   assert.equal(feedHealthNext(one, 'ok', t + 40 * MIN + 30000, { since: t }), undefined);
 });
 
-test('auto-dock: blocked for 30 minutes or more; an error never; Moncton never automatically', () => {
+test('auto-dock: blocked for 30 minutes or more; down (error) for 3 hours or more; Moncton never automatically', () => {
   const now = 1e12;
   const doc = { feeds: {
     YYZ: { state: 'blocked', since: now - FEED_AUTODOCK_MS },
     YOW: { state: 'blocked', since: now - FEED_AUTODOCK_MS + MIN },
-    PHL: { state: 'error', since: now - 5 * 3600e3 },
+    PHL: { state: 'error', since: now - 2 * 3600e3 },
+    KEF: { state: 'error', since: now - FEED_AUTODOCK_ERROR_MS },
     YQM: { state: 'blocked', since: now - 5 * 3600e3 }
   } };
   const r = feedAutoDocked(doc, now);
-  assert.deepEqual(r.auto, ['YYZ']);
+  assert.deepEqual(r.auto, ['KEF', 'YYZ']);
   assert.deepEqual(Object.keys(r.watch).sort(), ['PHL', 'YOW', 'YQM']);
   assert.ok(r.watch.YQM.noAuto, 'its health is shown, with the reason it stays on air');
   assert.equal(r.autoInfo.YYZ.state, 'blocked');
+  assert.equal(r.autoInfo.YYZ.dockedAt, new Date(now).toISOString());
+  assert.equal(r.autoInfo.KEF.state, 'error', 'the menu can say the feed is down, not blocked');
+  assert.equal(r.autoInfo.KEF.dockedAt, new Date(now).toISOString(), 'docked when the last good list ran out');
+  assert.equal(FEED_AUTODOCK_ERROR_MS, FEED_LASTGOOD_MAX_MS, 'an outage docks exactly when the boards have nothing left to show');
+  // Moncton stays on air through an outage too.
+  assert.deepEqual(feedAutoDocked({ feeds: { YQM: { state: 'error', since: now - 9 * 3600e3 } } }, now).auto, []);
   assert.deepEqual(feedAutoDocked(null, now).auto, []);
 });
 
@@ -499,6 +523,8 @@ test('blocked for 30 minutes docks itself beside the manual list; the poll re-pr
     const health = writes.filter((w) => w.k === 'feed-health');
     assert.equal(health.length, 1, 'feed health written once, when the state changed');
     assert.equal(JSON.parse(env.FIDS_USERS.m.get('feed-health').v).feeds.YYZ.since, t0, 'dated from the first refusal');
+    // Rule 7: seventeen polls, four asks (minutes 0, 10, 20 and 30).
+    assert.equal(f.calls.length, 4, 'a refusing Pearson is asked once in ten minutes, however often the board polls');
 
     const asked = f.calls.length;
     const d1 = await (await W.get(env, makeCtx(), '/api/dry-dock?_oc=1')).json();
@@ -506,6 +532,11 @@ test('blocked for 30 minutes docks itself beside the manual list; the poll re-pr
     assert.deepEqual(d1.auto, ['YYZ']);
     assert.equal(Date.parse(d1.autoInfo.YYZ.since), t0);
     assert.ok(!writes.some((w) => w.k === 'dry-dock'), 'automation never writes the manual dock');
+    assert.equal(f.calls.length, asked, 'refused four minutes ago by the board: the probe waits the ten minutes out too');
+    assert.ok(!writes.some((w) => w.k === 'fp:v1:YYZ'), 'and a probe that did not ask is not stamped as one');
+    // Ten minutes after that refusal the next dock poll starts the probe.
+    W.tick(7 * MIN);
+    await W.get(env, makeCtx(), '/api/dry-dock?_oc=1b');
     assert.equal(f.calls.length, asked + 1, 'the poll re-probed Toronto (today, refused, and so not tomorrow)');
 
     // Boards poll the dock every minute; the probe waits its ten.
@@ -541,7 +572,14 @@ test('one refused request among good ones writes nothing to feed health', async 
     await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
     up.yyz = 'radware'; W.tick(6 * MIN); W.colo();
     assert.equal((await W.get(env, makeCtx(), '/flights/yyz?direction=dep')).headers.get('X-Feed-State'), 'stale');
-    up.yyz = 'ok'; W.tick(2 * MIN); W.colo();
+    // Rule 7: the refusal is held ten minutes, by every colo and by one that
+    // keeps being asked; held, it is still one refused request and no state.
+    up.yyz = 'ok';
+    for (let m = 2; m <= 8; m += 2) {
+      W.tick(2 * MIN); if (m === 2) W.colo();
+      assert.equal((await W.get(env, makeCtx(), '/flights/yyz?direction=dep')).headers.get('X-Feed-State'), 'stale', `held, minute ${m}`);
+    }
+    W.tick(3 * MIN); W.colo();
     assert.equal((await W.get(env, makeCtx(), '/flights/yyz?direction=dep')).headers.get('X-Feed-State'), 'live');
     W.tick(10 * MIN); W.colo();
     await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
@@ -560,8 +598,10 @@ test('the protection is wired into every own-feed route and the registry, and no
   assert.match(win, /const g = await feedGuard\(env, ctx, code, dir, "win", \(\) => h\.list\(dir, env\)\);/);
   assert.match(win, /if \(!g\.payload\) return feedDownResponse\(code, g, origin\);/, 'a failed registry feed no longer falls through');
   assert.match(WORKER_SRC, /const g = await feedGuard\(env, ctx, "YHZ", kind, "win"/);
-  // provider-ban: no scheduled trigger came back with this.
-  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'workers', 'wrangler.fids-proxy.jsonc'), 'utf8'), /"crons"/);
+  // provider-ban: no scheduled trigger came back with this. The one schedule
+  // in the config is the private Wingbits sample (tests/provider-ban.test.js).
+  const _cfg = fs.readFileSync(path.join(ROOT, 'workers', 'wrangler.fids-proxy.jsonc'), 'utf8');
+  assert.ok([JSON.stringify(['"crons": ["* * * * *"]']), JSON.stringify(['"crons": []'])].includes(JSON.stringify(_cfg.match(/"crons"\s*:\s*\[[^\]]*\]/g))));
 });
 
 // ── 5. what the first review of this branch found ────────────────────────────
@@ -585,7 +625,8 @@ test('two blips half an hour apart, with good answers between from another isola
     up.yyz = 'ok';
     for (let m = 5; m < 40; m++) {
       at(m + 1 / 60);
-      assert.equal((await ask(B, '/flights/yyz?direction=dep')).headers.get('X-Feed-State'), 'live');
+      // Rule 7: A's refusal holds B too, for ten minutes; then B keeps Toronto fresh.
+      assert.equal((await ask(B, '/flights/yyz?direction=dep')).headers.get('X-Feed-State'), m < 15 ? 'stale' : 'live', `B, minute ${m}`);
       const ra = await ask(A, '/flights/yyz?direction=dep');
       assert.equal(ra.status, 200);
     }
@@ -605,15 +646,26 @@ test('a run of failures is one outage only while unbroken: after a long silence 
     globalThis.fetch = upstream({ yyz: 'radware' });
     const t0 = W.now;
     await W.get(env, makeCtx(), '/flights/yyz?direction=dep');          // a blip at 0
-    W.tick(20 * MIN);                                                    // nobody asks for 20 minutes
-    for (let m = 20; m <= 26; m += 2) {
+    // Rule 7: at Pearson, held for its refusals, one run of failures spans a
+    // silence of 26 minutes (feedFailGapMs: its asks are ten to sixteen
+    // minutes apart). Longer than that, and the clock starts again.
+    assert.equal(feedFailGapMs('YYZ'), 26 * MIN);
+    W.tick(27 * MIN);                                                    // nobody asks for 27 minutes
+    for (let m = 27; m <= 33; m += 2) {
+      await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
+      W.tick(2 * MIN);
+    }
+    // The refusal at minute 27 is held to minute 37, and held it is no new
+    // evidence. The second refusal of this run, at 37, writes it.
+    assert.equal(writes.filter((w) => w.k === 'feed-health').length, 0, 'one refusal and its ten minutes: nothing written yet');
+    for (let m = 35; m <= 39; m += 2) {
       await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
       W.tick(2 * MIN);
     }
     const h = writes.filter((w) => w.k === 'feed-health');
-    assert.equal(h.length, 1, 'written once, three minutes into the unbroken run');
-    assert.equal(JSON.parse(env.FIDS_USERS.m.get('feed-health').v).feeds.YYZ.since, t0 + 20 * MIN,
-      'dated from the start of this run, not from the blip twenty minutes before it');
+    assert.equal(h.length, 1, 'written once, at the second refusal of the unbroken run');
+    assert.equal(JSON.parse(env.FIDS_USERS.m.get('feed-health').v).feeds.YYZ.since, t0 + 27 * MIN,
+      'dated from the start of this run, not from the blip 27 minutes before it');
   });
 });
 
@@ -704,7 +756,7 @@ test('Toronto: today refused and tomorrow answered is not a live list of tomorro
     // v24002 — the rule covers a REFUSED tomorrow too: today answered whole,
     // so today's rows are live; tomorrow behind the challenge is left out.
     up.yyzDay = { today: 'ok', tomorrow: 'radware' };
-    W.tick(6 * MIN); W.colo();
+    W.tick(11 * MIN); W.colo();   // rule 7: the refused today is not asked again for ten minutes
     const before = writes.length;
     const r2 = await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
     assert.equal(r2.status, 200);
@@ -717,9 +769,10 @@ test('Toronto: today refused and tomorrow answered is not a live list of tomorro
     assert.ok(!writes.slice(before).some((w) => w.k.startsWith(FEED_FAIL_PREFIX)), 'no backoff: today is asked as usual');
     assert.equal(JSON.parse(env.FIDS_LIVE_FLIGHTS.m.get('fg:v1:YYZ:list:dep').v).pt, 1, 'the shared copy is today, marked partial');
     up.yyzDay = null;
-    W.tick(6 * MIN); W.colo();
+    W.tick(11 * MIN); W.colo();   // rule 7: nor is the refused tomorrow
     const r3 = await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
     assert.equal(r3.headers.get('X-Feed-State'), 'live', 'both days answered: live again');
+    assert.equal(r3.headers.get('X-Feed-Partial'), null, 'and whole');
   });
 });
 
@@ -1423,7 +1476,7 @@ test('the end of a paginated list is not a failure, a refused next page is; a se
   }, Date.parse('2026-09-05T17:00:00Z'));
 });
 
-test('the backoff is shared: a refusing airport is asked about as often as a healthy one by every colo together, and a refused today costs no tomorrow', async () => {
+test('the backoff is shared: a refusing airport is asked once in ten minutes by every colo together, and a refused today costs no tomorrow', async () => {
   const isos = [];
   for (const k of ['sbA', 'sbB', 'sbC']) isos.push(await import(new URL('../workers/fids-proxy.js?iso=' + k, import.meta.url).href));
   await world(async (W) => {
@@ -1439,11 +1492,10 @@ test('the backoff is shared: a refusing airport is asked about as often as a hea
       W.tick(30000);
     }
     assert.ok(!f.calls.some((c) => /day=tomorrow/.test(c)), 'tomorrow is never asked once today is refused');
-    // The first refusal in each isolate is its own; from the second in a row,
-    // every colo holds it for Pearson's five minutes.
-    assert.ok(f.calls.length <= 10, `${f.calls.length} asks in 30 minutes (was 60)`);
-    assert.equal(feedBackoffS('YYZ', 'blocked'), 300, "a block waits Pearson's own five minutes");
-    assert.equal(feedBackoffS('YLW', 'blocked'), 180);
+    // Rule 7: the first refusal is every colo's, for ten minutes.
+    assert.equal(f.calls.length, 3, `${f.calls.length} asks in 30 minutes: minutes 0, 10 and 20 (was 60, then 10)`);
+    assert.equal(feedBackoffS('YYZ', 'blocked'), 600, 'a refusal by one of the five waits ten minutes');
+    assert.equal(feedBackoffS('YLW', 'blocked'), 180, 'any other airport waits its own share interval, as before');
     assert.equal(feedBackoffS('YLW', 'error'), 60, 'an outage is asked again after a minute');
     const failWrites = writes.filter((w) => w.k === FEED_FAIL_PREFIX + 'YYZ:list:dep').length;
     assert.equal(failWrites, f.calls.length, 'one small write per refused ask, no more');
@@ -1452,7 +1504,7 @@ test('the backoff is shared: a refusing airport is asked about as often as a hea
   });
 });
 
-test('one refusal is not shared: the next colo asks for itself, and a good answer ends any shared hold', async () => {
+test('one refusal is shared: the next colo does not ask for itself, a good answer elsewhere does not end the hold, and the dock probe waits it out too', async () => {
   await world(async (W) => {
     const { env } = makeEnv();
     const up = { yyz: 'ok' };
@@ -1461,40 +1513,71 @@ test('one refusal is not shared: the next colo asks for itself, and a good answe
     await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
     up.yyz = 'radware'; W.tick(6 * MIN); W.colo();
     assert.equal((await W.get(env, makeCtx(), '/flights/yyz?direction=dep')).headers.get('X-Feed-State'), 'stale');
-    up.yyz = 'ok'; W.tick(30000); W.colo();
-    const before = f.calls.length;
-    const r = await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
-    assert.equal(f.calls.length, before + 2, 'asked, not held by the other colo\'s one refusal');
-    assert.equal(r.headers.get('X-Feed-State'), 'live');
-    // Two refusals in a row are held everywhere — until a good answer lands.
-    up.yyz = 'radware'; W.tick(6 * MIN); W.colo();
-    await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
-    W.tick(30000); W.colo();
-    await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
+    // Rule 7 (it used to be: asked, not held by the other colo's one refusal).
     up.yyz = 'ok'; W.tick(30000); W.colo();
     const held = f.calls.length;
-    assert.equal((await W.get(env, makeCtx(), '/flights/yyz?direction=dep')).headers.get('X-Feed-State'), 'stale');
-    assert.equal(f.calls.length, held, 'held by the shared backoff');
-    // The dock probe is never held: it asks, Pearson answers, the copy is new.
+    const r = await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
+    assert.equal(f.calls.length, held, 'not asked: one refusal is every colo\'s for ten minutes');
+    assert.equal(r.headers.get('X-Feed-State'), 'stale');
+    // The other direction is the same airport: not asked either, and with no list of its own it says why.
+    const ra = await W.get(env, makeCtx(), '/flights/yyz?direction=arr');
+    assert.equal(ra.status, 503);
+    assert.equal((await ra.json())._feed.why, 'HTTP 302', 'the refusal\'s own words, on the direction that was not asked');
+    assert.equal(f.calls.length, held, 'arrivals not asked');
+    // The dock probe waits the ten minutes out as well (it used never to be held).
     await env.FIDS_USERS.put('feed-health', JSON.stringify({ v: 1, feeds: { YYZ: { state: 'blocked', since: W.now - 40 * MIN, oks: 0, okAt: null } } }));
+    await W.get(env, makeCtx(), '/api/dry-dock');
+    assert.equal(f.calls.length, held, 'the probe did not ask');
+    // Ten minutes after the refusal: the probe asks, Pearson answers, the copy is new.
+    W.tick(10 * MIN);
     await W.get(env, makeCtx(), '/api/dry-dock');
     assert.ok(f.calls.length > held, 'the probe asked');
     W.colo();
     assert.equal((await W.get(env, makeCtx(), '/flights/yyz?direction=dep')).headers.get('X-Feed-State'), 'live',
-      'the good answer, newer than the refusal, ends the hold');
+      'the hold is over and the copy is the probe\'s good answer');
   });
 });
 
-test('the menu says when an airport was docked, not when its block began', () => {
+
+// v24250 — the dry dock list left the old menu (it was an Admin copy of the
+// Dry dock card of the settings page, Airport). Its words are checked where
+// staff read them now: dockLists on the settings page, run with its own
+// helpers.
+function settingsDockLists() {
+  const S = fs.readFileSync(path.join(ROOT, 'settings-site', 'public', 'settings.js'), 'utf8');
+  const fn = (sig) => {
+    const i = S.indexOf(sig);
+    assert.ok(i >= 0, sig);
+    let d = 0, j = S.indexOf('{', i);
+    for (; j < S.length; j++) { if (S[j] === '{') d++; else if (S[j] === '}' && --d === 0) break; }
+    return S.slice(i, j + 1);
+  };
+  return new Function(fn('function tidy(text)') + '\n' + fn('function when(value)') + '\n' + fn('function plainObject(v)') + '\n'
+    + fn('function dockLists(d)') + '\nreturn { dockLists, when };')();
+}
+function oldMenuHasNoDock() {
+  const MENU = fs.readFileSync(path.join(ROOT, 'fids-current', 'js', 'menu.js'), 'utf8');
+  for (const gone of ['function _ddRender(', 'function _ddHhmm(', 'function _ddCodeSafe(', '_ddPartial', '_ddAutoInfo']) {
+    assert.equal(MENU.indexOf(gone), -1, gone + ' is gone from the old menu');
+  }
+}
+
+test('the dock answer says when an airport was docked and when its block began; the settings page dates the block', () => {
   const t0 = Date.parse('2026-10-05T02:37:00Z');
   const r = feedAutoDocked({ v: 1, feeds: { YYZ: { state: 'blocked', since: t0, oks: 0 } } }, t0 + 45 * MIN);
   assert.equal(Date.parse(r.autoInfo.YYZ.since), t0);
   assert.equal(Date.parse(r.autoInfo.YYZ.dockedAt), t0 + FEED_AUTODOCK_MS);
-  const MENU = fs.readFileSync(path.join(ROOT, 'fids-current', 'js', 'menu.js'), 'utf8');
-  const block = MENU.slice(MENU.indexOf('html += (_ddAuto || [])'), MENU.indexOf('html += Object.keys(_ddWatch'));
-  assert.match(block, /var dockedIso = info\.dockedAt/);
-  assert.match(block, /var since = _ddHhmm\(dockedIso\);/);
-  assert.match(block, /Date\.parse\(info\.since\) \+ 30 \* 60000/, 'an older worker without dockedAt reads the same');
+  // v24250 — the old menu list is gone; the settings page says since when
+  // the flight list has refused, which is the start of the block
+  oldMenuHasNoDock();
+  const { dockLists, when } = settingsDockLists();
+  const l = dockLists({ docked: [], auto: ['YYZ'], autoInfo: r.autoInfo });
+  assert.deepEqual(l.itself.map((x) => x.code), ['YYZ']);
+  assert.equal(l.itself[0].words, 'Its own flight list is refusing us since ' + when(r.autoInfo.YYZ.since) + '. It comes back by itself when the list answers again.');
+  assert.ok(when(r.autoInfo.YYZ.since), 'a time is printed');
+  // v24217 — an outage is dated 3 hours after it began.
+  const e = feedAutoDocked({ v: 1, feeds: { KEF: { state: 'error', since: t0, oks: 0 } } }, t0 + 4 * 3600e3);
+  assert.equal(Date.parse(e.autoInfo.KEF.dockedAt), t0 + FEED_AUTODOCK_ERROR_MS);
 });
 
 // ── v24002 — a partial answer is visible, and /fararr reads the same rule ────
@@ -1639,9 +1722,10 @@ test('one direction left partial while the other answers whole is still not invi
       assert.deepEqual(Object.keys(dd.partial), ['YYZ'], what + ': listed as partial');
       assert.deepEqual(Object.keys(dd.partial.YYZ.dirs), ['dep'], what + ': the departures side');
       assert.deepEqual([Date.parse(dd.partial.YYZ.dirs.dep.since), dd.partial.YYZ.dirs.dep.day, dd.partial.YYZ.dirs.dep.failure], [t0, tmw, failure], what);
-      // Tomorrow's departures answer again: the next whole DEPARTURES answer clears it.
+      // Tomorrow's departures answer again: the next whole DEPARTURES answer clears it
+      // (asked once the ten minutes of a refused tomorrow are up, rule 7).
       up.yyzMood = null;
-      W.tick(6 * MIN); W.colo();
+      W.tick(11 * MIN); W.colo();
       await W.get(env, makeCtx(), '/flights/yyz?direction=arr');
       assert.ok('YYZ' in JSON.parse(env.FIDS_USERS.m.get('feed-health').v).feeds, what + ': an arrivals answer does not clear it');
       const r = await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
@@ -1669,7 +1753,7 @@ test('both directions partial: each side is its own, and the airport is healthy 
     // The departures' tomorrow answers again; the arrivals' is still refused.
     up.yyzDay = null;
     up.yyzMood = (type, day) => (type === 'ARR' && day === 'tomorrow' ? 'radware' : null);
-    W.tick(6 * MIN); W.colo();
+    W.tick(11 * MIN); W.colo();   // rule 7: a refused tomorrow is asked again after ten minutes
     await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
     await W.get(env, makeCtx(), '/flights/yyz?direction=arr');
     assert.deepEqual(Object.keys(health().dirs), ['arr'], 'departures whole: only the arrivals side is left');
@@ -1678,41 +1762,35 @@ test('both directions partial: each side is its own, and the airport is healthy 
     assert.deepEqual(Object.keys(dd.partial.YYZ.dirs), ['arr']);
     // …and the arrivals' too.
     up.yyzMood = null;
-    W.tick(6 * MIN); W.colo();
+    W.tick(11 * MIN); W.colo();
     await W.get(env, makeCtx(), '/flights/yyz?direction=arr');
     assert.ok(!('YYZ' in JSON.parse(env.FIDS_USERS.m.get('feed-health').v).feeds), 'both whole: healthy');
   });
 });
 
-test('the menu shows an airport served partial: which day, refused or failing, since when, and that today is live and nothing is docked', () => {
-  const MENU = fs.readFileSync(path.join(ROOT, 'fids-current', 'js', 'menu.js'), 'utf8');
-  const src = (name) => {
-    const i = MENU.indexOf('function ' + name + '(');
-    assert.ok(i >= 0, name);
-    let d = 0, j = MENU.indexOf('{', i);
-    for (; j < MENU.length; j++) { if (MENU[j] === '{') d++; else if (MENU[j] === '}' && --d === 0) break; }
-    return MENU.slice(i, j + 1);
-  };
-  const box = { innerHTML: '' };
-  const render = new Function('document', 'docked', 'partial', 'watch',
-    'var _ddDocked = docked, _ddAuto = [], _ddAutoInfo = {}, _ddWatch = watch, _ddPartial = partial;\n'
-    + src('_ddHhmm') + '\n' + src('_ddCodeSafe') + '\n' + src('_ddRender') + '\nreturn _ddRender;');
-  const doc = { getElementById: (id) => (id === 'ddList' ? box : null) };
-  render(doc, [], { YYZ: { state: 'partial', since: '2026-10-05T23:10:00Z', day: '2026-10-06', failure: 'blocked' } }, {})();
-  assert.match(box.innerHTML, /YYZ<span[^>]*>tomorrow \(2026-10-06\) blocked since \d\d:\d\d — today live, not docked<\/span>/);
-  assert.doesNotMatch(box.innerHTML, /feed failing|feed blocked|docks itself/, 'never read as a failing feed');
-  // Which side, when only one is partial; no prefix when both are, or the worker names none.
-  render(doc, [], { YYZ: { state: 'partial', since: '2026-10-05T23:10:00Z', day: '2026-10-06', failure: 'blocked', dirs: { dep: {} } } }, {})();
-  assert.match(box.innerHTML, /YYZ<span[^>]*>departures: tomorrow \(2026-10-06\) blocked since/);
-  render(doc, [], { YYZ: { state: 'partial', since: '2026-10-05T23:10:00Z', day: '2026-10-06', failure: 'error', dirs: { arr: {} } } }, {})();
-  assert.match(box.innerHTML, /YYZ<span[^>]*>arrivals: tomorrow \(2026-10-06\) failing since/);
-  render(doc, [], { YYZ: { state: 'partial', since: '2026-10-05T23:10:00Z', day: '2026-10-06', failure: 'error', dirs: { arr: {}, dep: {} } } }, {})();
-  assert.match(box.innerHTML, /YYZ<span[^>]*>tomorrow \(2026-10-06\) failing since/);
-  render(doc, [], { YYZ: { state: 'partial', day: '2026-10-06', failure: 'error', dirs: { '<b>': {} } } }, {})();
-  assert.doesNotMatch(box.innerHTML, /<b>/, 'a direction is one of two words, never printed as given');
-  render(doc, [], { 'X"><b>': { day: '<i>', failure: 'error' } }, {})();
-  assert.doesNotMatch(box.innerHTML, /<b>|<i>/, 'codes and days are checked before they are printed');
-  assert.match(MENU, /_ddPartial = \(doc\.partial && typeof doc\.partial === 'object'\) \? doc\.partial : \{\};/, 'read from the dock answer');
+test('the settings page shows an airport served partial: which side, since when, and that today is fine; it is never read as docked', () => {
+  // v24250 — the old menu list is gone (the settings page, Airport, Dry dock)
+  oldMenuHasNoDock();
+  const { dockLists, when } = settingsDockLists();
+  const since = '2026-10-05T23:10:00Z';
+  let l = dockLists({ docked: [], partial: { YYZ: { state: 'partial', since, day: '2026-10-06', failure: 'blocked' } } });
+  assert.deepEqual([l.staff, l.itself, l.trouble].map((x) => x.length), [0, 0, 0], 'never in dry dock, never a failing feed');
+  assert.equal(l.today[0].code, 'YYZ');
+  assert.equal(l.today[0].words, "Today's flights are fine. Tomorrow's are missing since " + when(since) + '.');
+  // Which side, when only one is partial; none named when both are, or the worker names none.
+  l = dockLists({ partial: { YYZ: { since, dirs: { dep: {} } } } });
+  assert.match(l.today[0].words, /^Today's flights are fine\. Tomorrow's departures are missing since /);
+  l = dockLists({ partial: { YYZ: { since, dirs: { arr: {} } } } });
+  assert.match(l.today[0].words, /^Today's flights are fine\. Tomorrow's arrivals are missing since /);
+  l = dockLists({ partial: { YYZ: { since, dirs: { arr: {}, dep: {} } } } });
+  assert.match(l.today[0].words, /^Today's flights are fine\. Tomorrow's are missing since /);
+  l = dockLists({ partial: { YYZ: { dirs: { '<b>': {} } } } });
+  assert.doesNotMatch(l.today[0].words, /<b>/, 'a direction is one of two words, never printed as given');
+  l = dockLists({ partial: { 'X"><b>': { day: '<i>', failure: 'error' } } });
+  assert.deepEqual(l.today, [], 'codes are checked before they are printed');
+  // and the page prints words as text, never as markup
+  const S = fs.readFileSync(path.join(ROOT, 'settings-site', 'public', 'settings.js'), 'utf8');
+  assert.match(S, /el\('span', \{\}, x\.words\)/);
 });
 
 test('/fararr: a far end with only its tomorrow missing is unavailable for a flight that would land on that tomorrow, and still answers for today', async () => {
@@ -1805,4 +1883,309 @@ test("Chicago's roll is read against its midnight, worked out once — not a dat
   assert.match(ord, /parts\.every\(\(f\) => f\._authTs >= calStart\)/);
   assert.doesNotMatch(ord, /parts\.every\(\(f\) => feedLocalDay\(/);
   assert.match(WORKER_SRC, /let f = _feedDayFmt\.get\(tz\);/, 'and feedLocalDay keeps one formatter per zone');
+});
+
+// ── 8. A LIST THE AIRPORT STOPPED WRITING, AND A COPY PAST ITS LIMIT (2026-11-18) ──
+// New Orleans answered 200 with well-formed JSON all morning while every row
+// carried the same updated_at from 00:15: at 14:33Z the worker called it live
+// with five arrivals, all over three hours old, and departures from hours
+// before still On Time. "ok" only ever meant that the airport answered.
+// Toronto, the same morning, ran on a copy 24 to 35 minutes old because
+// Pearson was refusing the worker: that one was said honestly (stale, with
+// its age), and stays so.
+const MSY_BODY = fx('msy-frozen-2026-11-18.json');
+const MSY_STAMP = Date.parse('2026-11-18T06:15:00Z');      // "2026-11-18 00:15:51" Central, to the minute
+const msyWin = (dir) => `/flights/airports/iata/MSY/2026-11-17T18:00/2026-11-18T18:00?direction=${dir === 'arr' ? 'Arrival' : 'Departure'}`;
+function msyUpstream(st) {
+  const f = async (url) => {
+    const u = new URL(String(url && url.url || url));
+    f.calls.push(u.hostname + u.pathname);
+    if (u.hostname === 'flymsy.com') return new Response(st.body, { status: 200, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
+    throw new Error('test: no network for ' + u.hostname);
+  };
+  f.calls = [];
+  return f;
+}
+
+test('New Orleans: a list the airport stopped writing is live only while it is still true, then stale as of the airport\'s own stamp, then nothing — never five old rows under LIVE', async () => {
+  await world(async (W) => {
+    const { env } = makeEnv();
+    const st = { body: MSY_BODY };
+    globalThis.fetch = msyUpstream(st);
+    // 00:20 in New Orleans: written five minutes ago. Live.
+    const r0 = await W.get(env, makeCtx(), msyWin('arr'));
+    assert.equal(r0.status, 200);
+    assert.equal(r0.headers.get('X-Feed-State'), 'live');
+    const j0 = await r0.json();
+    const rows = j0.arrivals;
+    assert.equal(rows.length, 5);
+    assert.ok(!('why' in j0._feed), 'a live answer has no reason to give');
+    // 02:00: the stamp is 105 minutes old and the 01:48 arrival is 12 minutes past. A late flight is not a dead importer: live.
+    W.tick(Date.parse('2026-11-18T08:00:00Z') - W.now); W.colo();
+    const r1 = await W.get(env, makeCtx(), msyWin('arr'));
+    assert.equal(r1.headers.get('X-Feed-State'), 'live');
+    const lastFetch = W.now;
+    // 02:20: that flight came due half an hour ago and the list was last written at 00:15. Not live any more.
+    W.tick(20 * MIN); W.colo();
+    const r2 = await W.get(env, makeCtx(), msyWin('arr'));
+    assert.equal(r2.status, 200);
+    assert.equal(r2.headers.get('X-Feed-State'), 'stale');
+    assert.equal(r2.headers.get('X-Feed-Stale'), '1');
+    assert.equal(r2.headers.get('Cache-Control'), 'no-store');
+    const j2 = await r2.json();
+    assert.equal(j2._feed.state, 'stale');
+    assert.equal(j2._feed.failure, 'error');
+    // As of the airport's stamp — 00:15 — not as of our last fetch of it at 02:00.
+    assert.equal(Date.parse(j2._feed.asOf), MSY_STAMP);
+    assert.notEqual(Date.parse(j2._feed.asOf), lastFetch);
+    assert.equal(j2._feed.why, 'the airport has not written its list since 2026-11-18T06:15:00.000Z');
+    // The stamp also goes out under its own name: it is what tells a screen that no copy anywhere is newer.
+    assert.equal(j2._feed.dataAt, new Date(MSY_STAMP).toISOString());
+    assert.equal(r2.headers.get('X-Feed-As-Of'), new Date(MSY_STAMP).toISOString());
+    assert.equal(r2.headers.get('X-Feed-Age'), String((W.now - MSY_STAMP) / 1000));
+    assert.deepEqual(j2.arrivals.map((f) => f.number), rows.map((f) => f.number), 'the last list, marked');
+    // The other direction is the same feed: the same answer.
+    const d2 = await W.get(env, makeCtx(), msyWin('dep'));
+    assert.equal(d2.status, 503, 'no departures copy was ever kept: nothing, rather than frozen rows as live');
+    // 03:16: three hours after the STAMP (our own copy is 76 minutes old). Nothing honest is left to show.
+    W.tick(Date.parse('2026-11-18T09:16:00Z') - W.now); W.colo();
+    const r3 = await W.get(env, makeCtx(), msyWin('arr'));
+    assert.equal(r3.status, 503);
+    const j3 = await r3.json();
+    assert.equal(j3.error, 'error');
+    assert.equal(j3._feed.state, 'error');
+    assert.equal(Date.parse(j3._feed.asOf), MSY_STAMP, 'the 503 says since when, so a screen can date its own copy');
+    assert.equal(j3._feed.dataAt, new Date(MSY_STAMP).toISOString());
+    assert.equal(r3.headers.get('X-Feed-State'), 'error');
+    // 08:33:58, the moment of the capture: the five arrivals are all over three hours old. 503 both ways, never 200 live.
+    W.tick(Date.parse('2026-11-18T14:33:58Z') - W.now); W.colo();
+    for (const dir of ['arr', 'dep']) {
+      const r = await W.get(env, makeCtx(), msyWin(dir));
+      assert.equal(r.status, 503, dir);
+      assert.notEqual(r.headers.get('X-Feed-State'), 'live', dir);
+      assert.equal((await r.json()).error, 'error', dir + ': an outage of the list, not a refusal');
+    }
+    assert.ok(globalThis.fetch.calls.every((c) => c === 'flymsy.com/wp-json/flight-status/flights'), 'only the airport was asked');
+  }, Date.parse('2026-11-18T06:20:00Z'));
+});
+
+test('New Orleans: the frozen list is written to feed health as an error (never a block; docked only after 3 hours), and is live again the moment the airport writes it', async () => {
+  await world(async (W) => {
+    const { env, writes } = makeEnv();
+    const st = { body: MSY_BODY };
+    globalThis.fetch = msyUpstream(st);
+    // One screen, one isolate, polling every 90 seconds through the morning.
+    for (let i = 0; i < 5; i++) {
+      const r = await W.get(env, makeCtx(), msyWin('dep'));
+      assert.equal(r.status, 503);
+      W.tick(90000);
+    }
+    const health = JSON.parse(env.FIDS_USERS.m.get('feed-health').v).feeds.MSY;
+    assert.equal(health.state, 'error');
+    assert.match(health.why, /has not written its list since 2026-11-18T06:15:00\.000Z/);
+    const dock = feedAutoDocked({ feeds: { MSY: { ...health, since: W.now - 2 * 3600000 } } }, W.now);
+    assert.deepEqual(dock.auto, [], 'an outage under 3 hours does not dock: its last good list is still on the boards');
+    assert.equal(dock.watch.MSY.state, 'error', 'it is on the watch list the menu shows');
+    assert.deepEqual(feedAutoDocked({ feeds: { MSY: { ...health, since: W.now - 6 * 3600000 } } }, W.now).auto, ['MSY'],
+      'after 3 hours it docks (v24217)');
+    // The shared failure remembers the stamp, so a colo that only honours the hold says the same time.
+    const fail = JSON.parse(env.FIDS_LIVE_FLIGHTS.m.get(FEED_FAIL_PREFIX + 'MSY:win:dep').v);
+    assert.equal(fail.state, 'error');
+    assert.equal(fail.d, MSY_STAMP);
+    // The importer runs again: every row restamped a few minutes ago.
+    st.body = MSY_BODY.replace(/"updated_at":"2026-11-18 00:15:51"/g, '"updated_at":"2026-11-18 09:40:02"');
+    W.tick(2 * MIN); W.colo();
+    const ok = await W.get(env, makeCtx(), msyWin('dep'));
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get('X-Feed-State'), 'live');
+    assert.ok((await ok.json()).departures.length >= 1);
+    assert.ok(writes.some((w) => w.k === 'fg:v1:MSY:win:dep'), 'and it is the shared copy again');
+    // A slow importer is not a dead one. 09:55, the list last written at 09:00: the 09:05 departure came
+    // due 50 minutes ago and nothing was written since, but the stamp is 55 minutes old, not 90. Live.
+    st.body = MSY_BODY.replace(/"updated_at":"2026-11-18 00:15:51"/g, '"updated_at":"2026-11-18 09:00:07"');
+    W.tick(Date.parse('2026-11-18T15:55:00Z') - W.now); W.colo();
+    const slow = await W.get(env, makeCtx(), msyWin('dep'));
+    assert.equal(slow.status, 200);
+    assert.equal(slow.headers.get('X-Feed-State'), 'live', 'both halves of the rule are needed on the route too');
+    // 10:31: the same list, the stamp now 91 minutes old. Stale, as of 09:00.
+    W.tick(Date.parse('2026-11-18T16:31:00Z') - W.now); W.colo();
+    const dead = await W.get(env, makeCtx(), msyWin('dep'));
+    assert.equal(dead.headers.get('X-Feed-State'), 'stale');
+    assert.equal((await dead.json())._feed.dataAt, '2026-11-18T15:00:00.000Z');
+  }, Date.parse('2026-11-18T15:41:00Z'));
+});
+
+test('New Orleans: a colo that only honours the shared failure (it never asked the airport) dates the copy by the airport\'s stamp too, and stops at three hours from it', async () => {
+  await world(async (W) => {
+    const { env } = makeEnv();
+    globalThis.fetch = msyUpstream({ body: MSY_BODY });
+    const failKey = FEED_FAIL_PREFIX + 'MSY:win:arr';
+    const feedOf = async (r) => (await r.json())._feed;
+    // 02:00 Central, colo A: still live (the 01:48 arrival is 12 minutes past). The shared copy is from now.
+    const a = await W.get(env, makeCtx(), msyWin('arr'));
+    assert.equal(a.headers.get('X-Feed-State'), 'live');
+    const copyAt = W.now;
+    // 02:20, colo B, then colo C a minute later: two failures in a row. The second one is shared.
+    W.tick(20 * MIN); W.colo();
+    assert.equal((await W.get(env, makeCtx(), msyWin('arr'))).headers.get('X-Feed-State'), 'stale');
+    W.tick(61000); W.colo();
+    assert.equal((await W.get(env, makeCtx(), msyWin('arr'))).headers.get('X-Feed-State'), 'stale');
+    const fail = JSON.parse(env.FIDS_LIVE_FLIGHTS.m.get(failKey).v);
+    assert.equal(fail.n, 2);
+    assert.equal(fail.d, MSY_STAMP);
+    // Colo D, ten seconds on: it holds nothing, reads the shared failure, and does not ask New Orleans.
+    const asked = globalThis.fetch.calls.length;
+    W.tick(10000); W.colo();
+    const d = await W.get(env, makeCtx(), msyWin('arr'));
+    assert.equal(globalThis.fetch.calls.length, asked, 'the airport was not asked: this is the path most colos take');
+    assert.equal(d.status, 200);
+    assert.equal(d.headers.get('X-Feed-State'), 'stale');
+    const fd = await feedOf(d);
+    assert.equal(Date.parse(fd.asOf), MSY_STAMP, 'as of the stamp read back from the shared failure');
+    assert.notEqual(Date.parse(fd.asOf), copyAt, 'not as of the fetch at 02:00');
+    assert.equal(fd.dataAt, new Date(MSY_STAMP).toISOString());
+    assert.equal(fd.why, 'the airport has not written its list since 2026-11-18T06:15:00.000Z');
+    // 03:16:30, three hours after the stamp; the copy itself is 76 minutes old. Colos E and F fail in a row,
+    // colo G honours their shared failure: 503 with the stamp, never the five rows again.
+    W.tick(Date.parse('2026-11-18T09:16:30Z') - W.now); W.colo();
+    assert.equal((await W.get(env, makeCtx(), msyWin('arr'))).status, 503);
+    W.tick(61000); W.colo();
+    assert.equal((await W.get(env, makeCtx(), msyWin('arr'))).status, 503);
+    const asked2 = globalThis.fetch.calls.length;
+    W.tick(10000); W.colo();
+    const g = await W.get(env, makeCtx(), msyWin('arr'));
+    assert.equal(globalThis.fetch.calls.length, asked2);
+    assert.equal(g.status, 503, 'three hours past the stamp, on the shared hold as well');
+    const jg = await g.json();
+    assert.ok(!('arrivals' in jg));
+    assert.equal(Date.parse(jg._feed.asOf), MSY_STAMP);
+  }, Date.parse('2026-11-18T08:00:00Z'));
+});
+
+test('the last good list is dated by the airport\'s stamp when it has one: served as of it, and counted against the three hours from it', () => {
+  const now = Date.parse('2026-11-18T08:20:00Z');
+  const doc = { at: now - 20 * MIN, p: [{ n: 1 }], n: 1 };
+  // No stamp: as before, the copy's own time.
+  assert.deepEqual(feedFailedResult(doc, 'blocked', now), { state: 'stale', failure: 'blocked', payload: doc.p, rows: 1, asOf: doc.at, via: 'lastgood' });
+  assert.deepEqual(feedFailedResult(null, 'blocked', now), { state: 'blocked', failure: 'blocked', payload: null, rows: 0, asOf: null, via: 'none' });
+  // A stamp older than the copy: the list is as old as the stamp.
+  const stamp = now - 125 * MIN;
+  const g = feedFailedResult(doc, 'error', now, stamp);
+  assert.equal(g.state, 'stale');
+  assert.equal(g.asOf, stamp);
+  assert.equal(g.payload, doc.p);
+  // Past three hours by the stamp, whatever the copy's time: nothing, and the stamp goes out with it.
+  const old = feedFailedResult(doc, 'error', now, now - FEED_LASTGOOD_MAX_MS - 1000);
+  assert.equal(old.state, 'error');
+  assert.equal(old.payload, null);
+  assert.equal(old.asOf, now - FEED_LASTGOOD_MAX_MS - 1000);
+  // A stamp NEWER than the copy never makes the copy younger than it is.
+  assert.equal(feedFailedResult(doc, 'error', now, now - MIN).asOf, doc.at);
+  // The 503 carries the time in its body and headers; a failure with no stamp carries none, as before.
+  const wide = WORKER_SRC.slice(WORKER_SRC.indexOf('function feedDownResponse('), WORKER_SRC.indexOf('__name(feedDownResponse'));
+  assert.match(wide, /_feed: feedMeta\(g\)/);
+  assert.match(wide, /\.\.\.feedHeaders\(g\)/);
+});
+
+test('Toronto: a copy 24 to 35 minutes old while Pearson refuses is stale with its age, never live — and a copy past three hours is never served, even from a held answer', async () => {
+  await world(async (W) => {
+    const { env } = makeEnv();
+    const up = { yyz: 'ok' };
+    globalThis.fetch = upstream(up);
+    const r0 = await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
+    assert.equal(r0.headers.get('X-Feed-State'), 'live');
+    const good = (await r0.json()).list;
+    const t0 = W.now;
+    // Pearson's bot manager turns the worker away. 24, 31 and 35 minutes on, as on 2026-11-18.
+    up.yyz = 'radware';
+    for (const min of [24, 31, 35]) {
+      W.tick(t0 + min * MIN - W.now); W.colo();
+      const r = await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
+      assert.equal(r.status, 200);
+      assert.equal(r.headers.get('X-Feed-State'), 'stale', min + ' minutes: not live');
+      assert.equal(r.headers.get('X-Feed-Stale'), '1');
+      assert.equal(r.headers.get('X-Feed-Age'), String(min * 60));
+      assert.equal(r.headers.get('X-Feed-As-Of'), new Date(t0).toISOString());
+      assert.equal(r.headers.get('Cache-Control'), 'no-store', 'and no cache keeps it past its time');
+      const j = await r.json();
+      assert.equal(j._feed.state, 'stale');
+      assert.equal(j._feed.failure, 'blocked');
+      assert.equal(j._feed.why, 'HTTP 302');
+      assert.ok(!('dataAt' in j._feed), 'the age of our copy is not a stamp of the airport: a screen keeps a newer list of its own');
+      assert.equal(j._feed.ageS, min * 60);
+      assert.deepEqual(j.list, good);
+    }
+    // Two asks in a row just inside the limit: the second failure is held by this isolate for five minutes.
+    W.tick(t0 + FEED_LASTGOOD_MAX_MS - 4 * MIN - W.now); W.colo();
+    assert.equal((await W.get(env, makeCtx(), '/flights/yyz?direction=dep')).headers.get('X-Feed-State'), 'stale');
+    W.tick(3 * MIN);                                    // same isolate: one minute inside the limit
+    const held = await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
+    assert.equal(held.headers.get('X-Feed-State'), 'stale');
+    assert.equal(held.headers.get('X-Feed-Age'), String(FEED_LASTGOOD_MAX_MS / 1000 - 60));
+    const asked = globalThis.fetch.calls.length;
+    // Two minutes later the copy is past three hours and the hold has not run out. It used to be served on.
+    W.tick(2 * MIN);
+    const late = await W.get(env, makeCtx(), '/flights/yyz?direction=dep');
+    assert.equal(globalThis.fetch.calls.length, asked, 'still the held answer: Pearson was not asked again');
+    assert.equal(late.status, 503, 'but the copy it was made with is past the limit');
+    const jl = await late.json();
+    assert.equal(jl.error, 'blocked');
+    assert.equal(jl._feed.asOf, null);
+  });
+  // The rule itself.
+  const now = Date.parse('2026-11-18T15:41:00Z');
+  const stale = { state: 'stale', failure: 'blocked', payload: { list: [1] }, rows: 1, asOf: now - FEED_LASTGOOD_MAX_MS + 1000, via: 'lastgood' };
+  assert.equal(feedHeldResult(stale, now), stale, 'inside the limit: as held');
+  assert.deepEqual(feedHeldResult(stale, now + 2000), { state: 'blocked', failure: 'blocked', payload: null, rows: 0, asOf: null, via: 'none' });
+  const live = { state: 'ok', failure: null, payload: [], rows: 0, asOf: now, via: 'live' };
+  assert.equal(feedHeldResult(live, now + 10 * 3600000), live, 'only a stale copy has a limit to pass');
+  // A held stale answer dated by the airport's stamp (New Orleans): past the limit it is the 503, and the 503 keeps the stamp.
+  const stamp = now - FEED_LASTGOOD_MAX_MS + 1000;
+  const stamped = { state: 'stale', failure: 'error', payload: { arrivals: [1] }, rows: 1, asOf: stamp, via: 'lastgood', dataAt: stamp, why: 'the airport has not written its list' };
+  assert.equal(feedHeldResult(stamped, now), stamped);
+  assert.deepEqual(feedHeldResult(stamped, now + 2000),
+    { state: 'error', failure: 'error', payload: null, rows: 0, asOf: stamp, via: 'none', dataAt: stamp, why: 'the airport has not written its list' });
+});
+
+test('the airports that refuse us or are down are answered honestly: Keflavik\'s outage is "error", the refusals of Washington, Manchester and Vancouver "blocked", and nothing is asked a second way', async () => {
+  await world(async (W) => {
+    const { env } = makeEnv();
+    const asked = [];
+    globalThis.fetch = async (url, init) => {
+      const u = new URL(String(url && url.url || url));
+      asked.push({ host: u.hostname, path: u.pathname, headers: Object.keys((init && init.headers) || {}).sort().join(','), ua: ((init && init.headers) || {})['User-Agent'] });
+      // fids.kefairport.is on 2026-11-18: a load balancer with nothing behind it.
+      if (u.hostname === 'fids.kefairport.is') return new Response('<html><body><b>Http/1.1 Service Unavailable</b></body> </html>', { status: 503, headers: { 'Content-Type': 'text/html' } });
+      // flyreagan.com and flydulles.com: the edge refuses the worker.
+      if (u.hostname === 'www.flyreagan.com' || u.hostname === 'www.flydulles.com') return new Response('', { status: 403, headers: { 'Content-Type': 'text/html' } });
+      // Manchester (its GraphQL host) and Vancouver (yvr.ca): refused since September, and in the same capture of 2026-11-18.
+      if (u.hostname === 'd3ebfrkw2baepa.cloudfront.net' || u.hostname === 'www.yvr.ca') return new Response('<html><body>403 Forbidden</body></html>', { status: 403, headers: { 'Content-Type': 'text/html' } });
+      throw new Error('test: no network for ' + u.hostname);
+    };
+    const win = (code) => `/flights/airports/iata/${code}/2026-11-18T06:00/2026-11-18T18:00?direction=Departure`;
+    for (const [code, kind] of [['KEF', 'error'], ['DCA', 'blocked'], ['IAD', 'blocked'], ['MAN', 'blocked'], ['YVR', 'blocked']]) {
+      const r = await W.get(env, makeCtx(), win(code));
+      assert.equal(r.status, 503, code);
+      assert.equal(r.headers.get('X-Feed-State'), kind, code);
+      const j = await r.json();
+      assert.equal(j.error, kind, code);
+      assert.equal(j._feed.asOf, null, code + ': no list, and no time invented for one');
+      // What the airport answered is on the route itself: no dashboard needed to tell a 403 from a 429.
+      assert.equal(j._feed.why, kind === 'error' ? 'HTTP 503' : 'HTTP 403', code);
+      assert.ok(!('departures' in j), code + ': never an empty list');
+    }
+    // One ask per airport, to the address it always had: no second route, no other source.
+    // 2026-11-18: the four that refuse are asked under the reader's own name
+    // (tests/honest-reader.test.js holds every header); Manchester, which
+    // sent no User-Agent at all, now sends it.
+    assert.deepEqual(asked.map((a) => a.host), ['fids.kefairport.is', 'www.flyreagan.com', 'www.flydulles.com', 'd3ebfrkw2baepa.cloudfront.net', 'www.yvr.ca']);
+    for (const i of [1, 2, 3, 4]) assert.equal(asked[i].ua, 'OrionConnected-FIDS/1.0 (+https://fids.orionconnected.com)', asked[i].host);
+    assert.equal(asked[3].headers, 'Accept,Content-Type,User-Agent');
+    assert.equal(asked[4].headers, 'Accept,User-Agent');
+    assert.equal(asked[1].path, '/arrivals-and-departures/json');
+    assert.equal(asked[1].headers, 'Accept,Cookie,User-Agent');
+    assert.equal(asked[2].headers, 'Accept,Cookie,User-Agent');
+    assert.equal(asked[0].headers, 'Accept,User-Agent');
+  }, Date.parse('2026-11-18T15:41:00Z'));
+  assert.doesNotMatch(WORKER_SRC, /kefairport\.is\/flug/, 'the public pages of Keflavik are not read in its place');
 });

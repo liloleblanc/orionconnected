@@ -31,14 +31,20 @@ now fixes that, so anyone can deploy it.
 ```
 FIDS_USERS         KV  1ed38d7f081a4b58bd2811b12e217050   users, airport cfg, overrides, media
 FIDS_LIVE_FLIGHTS  KV  23d2a25c9a614f07b7dc860ec4c89e3f   webhook flight cache (36h TTL)
-CITY_BG_CACHE      KV  9aa58d273cc64dc08992a35b3c508c8f   AI backgrounds, destination info
+CITY_BG_CACHE      KV  9aa58d273cc64dc08992a35b3c508c8f   stream probes, gate maps (no AI pictures since v24258)
 FIDS_ASSETS        R2  fids-assets                        logos, uploaded media
-AI                 Workers AI                             city/hotel images, destination text
 ```
 
 Secrets (persist across deploys, never in config):
 `JWT_SECRET`, `SEED_ADMIN_PASSWORD`, `ADB_KEY`, `ADB_WEBHOOK_SECRET`,
 `AEROAPI_KEY`, `ACCOR_KEY`, `NINJAS_KEY`, `MCO_FEED_KEY`.
+
+`JWT_SECRET` signs every session. Since v24200 the worker refuses to sign in,
+and refuses every token, when it is missing or blank, and logs a warning when
+it is shorter than 32 characters. Make it a random value of 32 characters or
+more; replacing it signs everyone out once (a signed-in board signs out and
+opens its login dialog at its next save from the menu). Once the live secret
+is that long, the floor can be raised in the worker.
 
 > ⚠️ The comment at the top of `fids-proxy.js` lists `FIDS_AIRPORT_CONFIG` and
 > `FIDS_MEDIA` — **neither exists**; the code never touches them. It also omits
@@ -83,7 +89,7 @@ All now require `?secret=<ADB_WEBHOOK_SECRET>`:
 
 | Route | What it could do |
 |---|---|
-| `GET /admin/clear-cache` | wipe every AI background — and a **GET**, so a crawler or link preview could fire it |
+| `GET /admin/clear-cache` | empty `CITY_BG_CACHE` — and a **GET**, so a crawler or link preview could fire it |
 | `POST /subscriptions/refill` | spend real API credits |
 | `DELETE /subscriptions/webhook/:id` | **stop live flight data reaching the boards** |
 | `DELETE /flights/cached/:icao` | empty the live-flight cache |
@@ -97,7 +103,7 @@ All now require `?secret=<ADB_WEBHOOK_SECRET>`:
   those prefixes is public *by construction*. Put new admin routes under
   `/api/`, or they inherit nothing.
 - **`/proxy/`, `/airlines/`, `/airports/`, `/aircrafts/`, `/accor/`,
-  `/weather/`, `/ai/*` are open and burn metered keys.** They cannot simply be
+  `/weather/` are open and burn metered keys.** They cannot simply be
   authenticated — the boards are anonymous kiosks with no credential. The
   control is rate limiting or an origin check, not auth.
 - **CORS echoes any `Origin`** with no allowlist, so any web page can call the

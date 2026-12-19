@@ -1297,14 +1297,95 @@ body, body.gids-page, body.gate-page{
   flex-shrink:0 !important;
   position:relative !important;
   z-index:3 !important;
-  background:#ffffff !important;
-  border-top:1px solid rgba(10, 23, 42, 0.12) !important;
   padding:14px 28px !important;
   min-height:56px !important;
   display:flex !important;
   align-items:center !important;
   justify-content:space-between !important;
   gap:18px !important;
+}
+.g8-r5{
+  background:#ffffff !important;
+  border-top:1px solid rgba(10, 23, 42, 0.12) !important;
+}
+/* v24253 — THE FOOTER OF THE EMPTY GATE AND OF A GATE WITH ONLY AN ARRIVAL
+   BELONGS TO ITS SCREEN. The white above was written for the bottom banner
+   of the gate layout (.g8-r5, the light body of v218.78; that banner has
+   been hidden since June) and took .gate-footer with it, the airport name
+   and the date under the two screens that still draw one
+   (renderDedicatedScreen's empty gate, _gateArrivalOnlyHtml). Their text kept
+   the white of fids.css, so each screen ended in a white band, 68px at
+   1680x1050 and 107px at 1080x1920, with its words white on white.
+   The footer now takes the gate's own look: by day (html.fids-day, and a
+   board whose sun is not known yet) the dark frame of the gate cards
+   (#151A22), at night (html.fids-night, js/fids-sun.js) the night ground
+   (#0A0E16); the name in the second ink of the cards (#C9D0D8, 11.2:1 and
+   12.4:1) and the date white (17.5:1 and 19.3:1). Ids in the selectors, so
+   a board colour preset (the old menu's #dynamicTheme, made for the
+   departures band) no longer paints its header colour here. The change at
+   sunrise and sunset is the two-second crossfade of the other day and night
+   surfaces. */
+html body:not(#_) .gate-footer {
+  background: #151A22 !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.10) !important;
+}
+html.fids-night body:not(#_) .gate-footer {
+  background: #0A0E16 !important;
+}
+html body:not(#_) .gate-footer .gate-footer-left,
+html body:not(#_) .gate-footer .gate-footer-left span {
+  color: #C9D0D8 !important;
+}
+html body:not(#_) .gate-footer .gate-footer-right {
+  color: #FFFFFF !important;
+}
+html.fids-dn-ready body:not(#_) .gate-footer {
+  transition: background-color var(--fids-dn-fade, 2s) ease, border-color var(--fids-dn-fade, 2s) ease !important;
+}
+/* v24253 — AND EVERY LINE OF IT WHOLE. Readable now, the footer showed where
+   it broke its words: on a tall gate (1080x1920) "Sexta-feira, 18 de dezembro
+   de" over "2026  10:10", "Viernes, 18 de diciembre de" over "2026", the
+   airport name with "Airport" alone on a second line, and at 1024x768 the
+   German date cut the same way. On a wall board the name and the date line
+   are each one piece that never breaks inside itself; when the two do not
+   fit side by side, the date line takes a row of its own under the name,
+   at the right edge. The phone footer (up to 700px: gids-mobile.css,
+   mobile.css, flight-display.css) keeps its own rules. */
+@media (min-width: 701px) {
+  html body:not(#_) .gate-footer {
+    flex-wrap: wrap !important;
+    row-gap: 6px !important;
+  }
+  html body:not(#_) .gate-footer .gate-footer-left,
+  html body:not(#_) .gate-footer .gate-footer-right {
+    white-space: nowrap !important;
+  }
+  html body:not(#_) .gate-footer .gate-footer-right {
+    margin-left: auto !important;
+    text-align: right !important;
+  }
+}
+/* The airport name, here and in small letters over the clock row
+   (.gate-ap-name), is the departures header name (fids-core.js
+   _apHeaderNameHtml, v24069): in the board's languages, French first in
+   Québec, so a Montréal board reads "Aéroport international Montréal-Trudeau"
+   before the English. As under the header's code, a language a line, each
+   whole, with no bar between them. */
+html body:not(#_) .gate-footer .gate-footer-left .ap-hdr-h,
+html body:not(#_) .gate-ap-name .ap-hdr-h {
+  display: block;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+html body:not(#_) .gate-footer .gate-footer-left .bs-sep,
+html body:not(#_) .gate-ap-name .bs-sep {
+  display: none;
+}
+@media (max-width: 700px) {
+  html body:not(#_) .gate-footer .gate-footer-left .ap-hdr-h,
+  html body:not(#_) .gate-ap-name .ap-hdr-h {
+    white-space: normal;
+  }
 }
 
 /* ── Bottom safety: ensure the V2 main row scrolls nothing ──────────── */
@@ -5202,13 +5283,9 @@ html body:is([data-gate-airline="AC"],[data-gate-airline="ACA"],[data-gate-airli
   position: absolute !important;
   z-index: 3 !important;
 }
-#gateAdCarousel .ad-tech-frame,
-#fidsMediaFrame .ad-tech-frame {
+#gateAdCarousel .ad-tech-frame {
   z-index: 1 !important;
   pointer-events: none !important;
-}
-#fidsMediaFrame {
-  z-index: 5 !important;
 }
 
 
@@ -5421,6 +5498,84 @@ html body .g8-wrap .gad-map-col-v2 .v2-rc-fi-tval.v2-rc-tval-old {
  /* v22852: original times are dimmed, never barred */
   text-decoration: none !important;
   opacity: .72 !important;
+}
+
+/* v24254 — A TALL GATE KEEPS EVERY PHRASE WHOLE AND EVERY ORB IN ITS COLUMN.
+   An upright tall gate (1080x1920, 1050x1680), and a turned one, which is
+   laid out the same, had three faults the wide gate never shows:
+   · the status was fitted by its box alone, so "On Time | A l'heure" came
+     out at 52px on four lines, "On / Time / A / l'heure": each phrase now
+     keeps to one line (nowrap) and the box fitter (_boxAssign) brings the
+     size down until the widest one fits. Each line is as wide as its words
+     and never narrower than the box (max-content, min-width 100%), so a
+     phrase too long for the box runs out at the far side the fitter
+     measures (scrollWidth). Without that a right-to-left line (Arabic,
+     dir=rtl) ran out to the left, where scrollWidth does not reach, and was
+     cut unseen wherever its font is wider than the one it was fitted with;
+   · the orb, 92px across, sat in a 57px icon column: it ran 18px into the
+     text, so the code in it read into the city ("YULMontreal") and the
+     flight number touched it, and its far side was cut at the edge of the
+     rail. The icon column takes 32% of the row here, and the orb is drawn
+     at the size of its column (_gateTallOrbs scales it, so every mark keeps
+     its own padding and ring). The same for the four shelves across the top
+     while boarding, at final call and with the gate closed (the board-info
+     row): their orbs were 92px in 63px columns and ran 14px into the flight
+     number, the city and both times;
+   · a caption that carries a code keeps its bar on the second line
+     ("Arrival / Arrivee | YUL"), where the two-line rule hides the bar
+     between the languages.
+   Only a tall page: the wide gate is drawn exactly as before. */
+@media (orientation: portrait) and (min-width: 700px) {
+  html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap .v2-fi-value .v2-fi-st2 {
+    white-space: nowrap !important;
+    width: max-content !important;
+    min-width: 100% !important;
+    max-width: none !important;
+  }
+  html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap .gad-aircraft-col .v2-flightinfo-block > .v2-fi-row,
+  html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap .g8-board-info-row .v2-flightinfo-block > .v2-fi-row {
+    grid-template-columns: 32% minmax(0, 68%) !important;
+  }
+  html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap .v2-fi-title.g8-fi-title-2line .v2-fi-lbl-2 .v2-fi-sep {
+    display: inline !important;
+    opacity: 0.55 !important;
+    font-weight: 600 !important;
+  }
+}
+/* v24254 — THE YOUR AIRCRAFT CARD STACKS WHEN ITS CAPTION CANNOT SIT BESIDE
+   ITS ORB. On a tall gate the card is 217px wide, and its caption has 176px
+   of it beside the orb: "Appareil en provenance de" is 194px at the readable
+   floor, so its second line ran past the card. _gateTitleFit adds
+   g8-fi-row-stack only then: the orb takes a line of its own above the
+   caption, which has the whole width of the card. The grid of the card is
+   set by a rule of 255 ids in display-overrides.css: these carry as many,
+   and more classes. */
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(._):not(._):not(._):not(._):not(._):not(._):not(._):not(._) .g8-wrap .gad-map-col-v2 .v2-fi-row.g8-fi-row-stack {
+  grid-template-columns: minmax(0, 1fr) !important;
+  grid-template-rows: auto auto minmax(0, 1fr) !important;
+  align-content: start !important;
+  row-gap: 4px !important;
+}
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(._):not(._):not(._):not(._):not(._):not(._):not(._):not(._) .g8-wrap .gad-map-col-v2 .v2-fi-row.g8-fi-row-stack > .v2-fi-iconcol {
+  grid-column: 1 / -1 !important;
+  grid-row: 1 !important;
+  justify-self: center !important;
+}
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(._):not(._):not(._):not(._):not(._):not(._):not(._):not(._) .g8-wrap .gad-map-col-v2 .v2-fi-row.g8-fi-row-stack .v2-fi-title {
+  grid-column: 1 / -1 !important;
+  grid-row: 2 !important;
+  align-self: start !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  justify-self: stretch !important;
+  width: auto !important;
+  max-width: 100% !important;
+}
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(._):not(._):not(._):not(._):not(._):not(._):not(._):not(._) .g8-wrap .gad-map-col-v2 .v2-fi-row.g8-fi-row-stack .v2-fi-value {
+  grid-column: 1 / -1 !important;
+  grid-row: 3 !important;
+  align-self: start !important;
+  margin-top: 0 !important;
 }
 
 /* v22358 — stylesheet-alive sentinel. Deliberately the LAST rule in the

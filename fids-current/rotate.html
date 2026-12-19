@@ -714,6 +714,22 @@
             var page = doc.board === 'fids' ? 'fids.html' : doc.board === 'bids' ? 'bids.html' : 'gids.html';
             var u = '/' + page + '?ap=' + encodeURIComponent(ap) + '&screen=' + encodeURIComponent(_homeScreen);
             if (doc.gate) u += '&gate=' + encodeURIComponent(doc.gate);
+            // v24231 — and the belt a baggage screen shows (its line in the list)
+            if (doc.belt && doc.board === 'bids') u += '&belt=' + encodeURIComponent(doc.belt);
+            // v24237 — a line that names a Studio design goes back to it (the
+            // player falls back to the board above if it cannot play it)
+            if (typeof doc.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.design)) {
+              u = '/studio/player.html?ap=' + encodeURIComponent(ap) + '&screen=' + encodeURIComponent(_homeScreen) + '&design=' + encodeURIComponent(doc.design) + '&board=' + encodeURIComponent(doc.board);
+              if (doc.gate) u += '&gate=' + encodeURIComponent(doc.gate);
+              if (doc.belt && doc.board === 'bids') u += '&belt=' + encodeURIComponent(doc.belt);
+            }
+            // v24231 — and its own choices, kept for the board to start with
+            // (the same key screen.html keeps them under; the board checks
+            // every value it reads there, fidsScreenChoices in host-airport.js)
+            try {
+              var own = (doc.choices && typeof doc.choices === 'object' && !Array.isArray(doc.choices)) ? doc.choices : {};
+              localStorage.setItem('oc_screen_choices', JSON.stringify({ id: _homeScreen, choices: own, at: Date.now() }));
+            } catch (eK) {}
             try { console.log('[DOCK] ' + ap + ' is back — screen ' + _homeScreen + ' returns to its board'); } catch (e) {}
             location.replace(u);
           }, function () {});

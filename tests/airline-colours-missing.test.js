@@ -53,7 +53,7 @@ const heroColors = new Function('window', 'AIRLINE_BRAND_COLORS', 'WM_INK',
 // the builders of an airline mark in app.html, as they stand, over the tables the app loads (the stretch
 // tests/airline-logos-own-host.test.js runs), and the square-stepping rule and colour measure they use
 const APPB = (() => {
-  const from = APP.indexOf('function esc(s){'), to = APP.indexOf('// Normalise an aircraft code/model to the livery file code');
+  const from = APP.indexOf('function esc(s){'), to = APP.indexOf('// ── THE AIRCRAFT, AS THE BOARDS NAME AND DRAW IT');
   assert.ok(from > 0 && to > from);
   const ctx = {};
   ctx.window = ctx; ctx.globalThis = ctx;

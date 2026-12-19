@@ -69,7 +69,8 @@ test('only supported production pages sit at the public root', () => {
     .filter((name) => name.endsWith('.html'))
     .sort();
   assert.deepEqual(pages, [
-    'app.html', 'bids.html', 'designer.html', 'fids.html', 'gids.html',
+    // (designer.html, the Template Designer, retired in v24238)
+    'app.html', 'bids.html', 'fids.html', 'gids.html',
     // The homepage of www.orionconnected.com and its Credits & Contact page,
     // served at "/" and "/credits" on that host and the bare domain
     // (worker-entry.js homeRoute; tests/homepage.test.js).
@@ -99,6 +100,10 @@ test('only supported production pages sit at the public root', () => {
     // ever loads, often over an airport network, and it must work when the
     // registry does not answer.
     'screen.html',
+    // The air traffic screen: the planes the airport receiver hears around
+    // the airport, on a map beside their list (js/traffic.js), for an
+    // airport listed in FIDS_TRAFFIC_AIRPORTS (fids-core.js).
+    'traffic.html',
     // v23265 — the multi-airport tour: rotate.html's scene rotation plus an
     // airport layer and an arrival card between them.
     'tour.html'

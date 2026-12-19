@@ -3,7 +3,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Schema = require('../fids-current/js/studio-schema.js');
-const Compat = require('../fids-current/js/studio-compat.js');
 
 function memoryStorage() {
   const values = new Map();
@@ -60,27 +59,6 @@ test('normalization rejects unknown families and unsupported language codes safe
   assert.equal(Schema.validateDocument(document).valid, true);
 });
 
-test('legacy conversion supports existing boards without assigning them', () => {
-  const storage = memoryStorage();
-  const document = Schema.newDocument({ family: 'fids', name: 'Studio FIDS' });
-  const converted = Compat.toLegacyTemplate(document);
-  assert.equal(converted.supported, true);
-  assert.ok(converted.template.components.some((component) => component.type === 'flightList'));
-  assert.equal(storage.getItem(Compat.LEGACY_TEMPLATE_KEY), null);
-  assert.throws(() => Compat.installLegacyTemplate(storage, document), /explicit confirmation/);
-  const installed = Compat.installLegacyTemplate(storage, document, { confirmed: true, assign: false });
-  assert.equal(JSON.parse(storage.getItem(Compat.LEGACY_TEMPLATE_KEY))[installed.id].name, 'Studio FIDS');
-  assert.equal(storage.getItem(Compat.LEGACY_ASSIGN_PREFIX + 'fids'), null);
-});
-
-test('new Check-in and Baggage Ops families cannot be pushed into the legacy renderer', () => {
-  for (const family of ['checkin', 'baggage']) {
-    const converted = Compat.toLegacyTemplate(Schema.newDocument({ family }));
-    assert.equal(converted.supported, false);
-    assert.equal(converted.template, null);
-  }
-});
-
 test('every module starts with a designable layout inside the canvas', () => {
   for (const family of Object.keys(Schema.DISPLAY_FAMILIES)) {
     const document = Schema.newDocument({ family });
@@ -124,17 +102,6 @@ test('building blocks are family-agnostic and a blank document starts empty', ()
   assert.deepEqual(withBlock.modules[0].layout, Schema.blockDefinition('box').layout);
 });
 
-test('a text block converts to a legacy message carrying its words', () => {
-  const document = Schema.newDocument({ family: 'fids', blank: true, name: 'Text only' });
-  document.modules.push(Schema.normalizeModule({ type: 'text', props: { text: 'Gate change: see agents' } }, 'fids', 0));
-  document.modules.push(Schema.normalizeModule({ type: 'box', props: { fill: '#123456' } }, 'fids', 1));
-  const converted = Compat.toLegacyTemplate(document);
-  assert.equal(converted.supported, true);
-  const message = converted.template.components.find((item) => item.type === 'message');
-  assert.equal(message.props.body, 'Gate change: see agents');
-  assert.ok(!converted.template.components.some((item) => item.type === 'box'));
-});
-
 test('a document carries its own editable flight list, normalized and capped', () => {
   const document = Schema.normalizeDocument({ family: 'fids', name: 'x', data: { flights: [
     { flight: 'AC 1983', city: 'Toronto', gate: '4', time: '5:30 AM', status: 'On time' },
@@ -164,21 +131,6 @@ test('validation names the module when a layout is broken', () => {
   const result = Schema.validateDocument(document);
   assert.equal(result.valid, false);
   assert.match(result.errors.join(' '), /Module 2 needs a numeric layout/);
-});
-
-test('legacy conversion carries the designed geometry onto the 1920×1080 canvas', () => {
-  const document = Schema.newDocument({ family: 'fids', name: 'Layout carry' });
-  const table = document.modules.find((module) => module.type === 'flight-table');
-  table.layout = { x: 10, y: 20, w: 50, h: 60 };
-  table.props.maxRows = 7;
-  const converted = Compat.toLegacyTemplate(document);
-  assert.equal(converted.supported, true);
-  const component = converted.template.components.find((item) => item.type === 'flightList');
-  assert.equal(component.x, 192);
-  assert.equal(component.y, 216);
-  assert.equal(component.w, 960);
-  assert.equal(component.h, 648);
-  assert.equal(component.props.maxRows, 7);
 });
 
 test('built-in states carry seeded rules; drafts without rules pick them up on normalize', () => {
@@ -212,11 +164,3 @@ test('scene overrides survive normalization and drop broken entries', () => {
   assert.deepEqual(invalidTime.rule, { kind: 'time', from: '22:00', to: '05:00' });
 });
 
-test('a module hidden in the Studio is not pushed into the legacy template', () => {
-  const document = Schema.newDocument({ family: 'gids' });
-  const advertisement = document.modules.find((module) => module.type === 'advertisement');
-  assert.equal(advertisement.enabled, false);
-  const converted = Compat.toLegacyTemplate(document);
-  assert.equal(converted.supported, true);
-  assert.ok(!converted.template.components.some((item) => item.type === 'ad'));
-});

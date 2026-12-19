@@ -236,7 +236,8 @@ test('the choice lives in Customize, saves per airport like the font, and the bo
   assert.match(sel, /<option value="classic">Classic \(the original icons\)<\/option>/);
   assert.match(sel, /onchange="cuApplyAndSave\(\)"/);
   assert.match(MENU, /if \(wi && wi\.dataset\.painted === '1'\) p\.wxIcons = wi\.value;/, 'read from the form');
-  assert.match(MENU, /'hideAirlinePrefix', 'hideWeather', 'airlineStyle', 'displayMode', 'wxIcons'\]/, 'sent to the cloud');
+  // v24226 — the three Display Options ticks and the display mode left the list with their controls
+  assert.match(MENU, /\['theme', 'customColors', 'font', 'logoPosition', 'logoSize', 'wxIcons'\]/, 'sent to the cloud');
   assert.match(PROXY, /"wxIcons",/, 'the worker keeps it');
   assert.match(PROXY, /if \(cfg\.wxIcons !== undefined && !\["", "classic", "daynight", "colour", "solid"\]\.includes\(cfg\.wxIcons\)\) delete cfg\.wxIcons;/, 'and only a look the boards know, Classic among them');
   assert.match(CORE, /'airlineStyle', 'displayMode', 'wxIcons'\];/, 'a newer cloud copy wins over a device copy');

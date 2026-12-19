@@ -128,6 +128,8 @@ const FNS = [
   '_gateDoorBase', '_gateDoorOwn', '_gateSameDoor', '_gateDoorFold',
   // v24130 — the arrivals-only list and what it reads
   '_gateArrivalsAt', 'fidsInboundHasArrived', '_fidsBoardRowPlace', '_gateCsPick',
+  // v24211 — the turn across two doors (Moncton) and its lookup guard
+  '_gateSplitDoorTurn', '_gateSplitDoorAirport',
 ];
 const EXPORTS = FNS.map((n) => n + ': ' + n).join(', ');
 const COORDS = { YHZ: [44.8808, -63.5086], YUL: [45.4706, -73.7408], YOW: [45.3225, -75.6692], LHR: [51.47, -0.4543], YYZ: [43.6772, -79.6306] };
@@ -302,7 +304,8 @@ function board({ now, langs = ['en', 'fr'], lang = 'en', ap = 'YHZ', sub = '3', 
   const ctx = {
     window: Object.assign({ _gateIata: ap, _gateOrbParts: (c) => ({ path: `/logos/${c}.svg`, badge: 'width:1px;', imgStyle: '', native: false }) }, win),
     langs, lang, console: { log() {} },
-    AP: { YHZ: { tz: 'America/Halifax', name: 'Halifax Stanfield International' }, YOW: { tz: 'America/Toronto', name: 'Ottawa Macdonald-Cartier International' } },
+    AP: { YHZ: { tz: 'America/Halifax', name: 'Halifax Stanfield International' }, YOW: { tz: 'America/Toronto', name: 'Ottawa Macdonald-Cartier International' },
+      YUL: { tz: 'America/Toronto', name: 'Montréal-Trudeau International Airport', hdrKey: 'apHdrYUL' } },
     subScreenVal: sub,
     Date: class extends Date { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } },
     frFirstAirport: () => false,
@@ -324,7 +327,8 @@ function board({ now, langs = ['en', 'fr'], lang = 'en', ap = 'YHZ', sub = '3', 
   };
   const names = ['_gateArrivalOnlyHtml', '_gateArrivalOnlyEta', '_gateLbl', '_gateInbCaptionKey', 'fidsInboundHasArrived', 'fidsInboundOnStand',
     '_gateRawStatus', '_gateRawAirborne', '_gatePushLeft', '_gateOutboundAtGate', '_fidsBoardRowPlace', '_gateLaterTs',
-    '_gateLegGone', 'adbTs', '_screenLangAttrs', 'fidsEscHtml', '_gateLaterPlace', '_gateLaterPlaceHtml', '_gateChangeOrbHtml', '_ssEntry'];
+    '_gateLegGone', 'adbTs', '_screenLangAttrs', 'fidsEscHtml', '_gateLaterPlace', '_gateLaterPlaceHtml', '_gateChangeOrbHtml', '_ssEntry',
+    '_apHeaderNameHtml'];
   const code = [declSource('var _GATE_LBL = {'), declSource('const LS = {'), declSource('const SS = {'),
     declSource('const TL = k => {'), declSource('const SL = k => {'),
     lineSource('var BOARDING_HOLD_MIN = '), lineSource('var GATE_GRACE_MIN = '), lineSource('var BOARD_TRAIL_MIN = '),
@@ -370,6 +374,38 @@ test('the markup: the incoming aircraft beside its map, the empty-gate ids, and 
   assert.match(early, /Arrives in 10 min/);
   // more than an hour out: hours and minutes
   assert.match(textOf(board({ now: AT(11, 30) })._gateArrivalOnlyHtml(PD2327(), 'YHZ', '11:30 AM', '')), /Arrives in 2h 28m/);
+});
+
+// v24253 — the footer under the screen is readable now (gate-display.css), so
+// the airport name on it is the departures header name (_apHeaderNameHtml,
+// v24069): in the board languages, French first in Québec. A Montréal board
+// in English and French printed "Montréal-Trudeau International Airport"
+// there, and in small letters over the clock row.
+test('the airport name over the clock and in the footer is in the board languages, French first in Québec', () => {
+  const name = (html, cls) => {
+    const i = html.indexOf(cls);
+    assert.ok(i > 0, cls + ' is drawn');
+    return html.slice(i, html.indexOf('</div>', i));
+  };
+  const yul = board({ now: AT(13, 30), ap: 'YUL', sub: 'A50' })._gateArrivalOnlyHtml(PD2327({ gate: 'A50' }), 'YUL', '1:30 PM', 'Vendredi 7 novembre 2026');
+  for (const cls of ['class="gate-ap-name"', 'class="gate-footer-left"']) {
+    const h = name(yul, cls);
+    assert.match(h, /<span class="bs-h ap-hdr-h" lang="fr">Aéroport international Montréal-Trudeau<\/span> <span class="bs-sep">\|<\/span> <span class="bs-h ap-hdr-h" lang="en">Montréal-Trudeau International Airport<\/span>/, cls);
+  }
+  // a German board: the German name alone, in its language
+  const de = board({ now: AT(13, 30), ap: 'YUL', sub: 'A50', langs: ['de'], lang: 'de' })._gateArrivalOnlyHtml(PD2327({ gate: 'A50' }), 'YUL', '13:30', '');
+  assert.match(name(de, 'class="gate-footer-left"'), /<span class="bs-h ap-hdr-h" lang="de">Internationaler Flughafen Montréal-Trudeau<\/span><\/span>/);
+  assert.doesNotMatch(textOf(de), /International Airport/);
+  // an airport the store does not name: the name from AP, as before
+  const yhz = board({ now: AT(13, 30) })._gateArrivalOnlyHtml(PD2327(), 'YHZ', '1:30 PM', '');
+  assert.match(name(yhz, 'class="gate-footer-left"'), /<span>Halifax Stanfield International<\/span>/);
+  assert.match(name(yhz, 'class="gate-ap-name"'), />Halifax Stanfield International$/);
+  // and the empty gate prints the same name in the same two places
+  const empty = CORE.slice(CORE.indexOf('// Empty gate — show airport city photo'), CORE.indexOf('// Load airport\'s own city photo'));
+  assert.match(empty, /const apNameHtml = _apHeaderNameHtml\(iata\) \|\| fidsEscHtml\(\(AP\[iata\]\|\|\{\}\)\.name \|\| iata\);/);
+  assert.match(empty, /<div class="gate-ap-name" [^>]*>\$\{apNameHtml\}<\/div>/);
+  assert.match(empty, /<div class="gate-footer-left"><span>\$\{apNameHtml\}<\/span><\/div>/);
+  assert.doesNotMatch(empty, /\$\{apName\}/);
 });
 
 test('the markup once it is down: Arrived From, Landed while it taxis, At the gate on its blocks', () => {
