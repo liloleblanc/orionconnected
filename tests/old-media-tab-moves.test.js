@@ -54,16 +54,17 @@ const MODULE = (() => {
 })();
 
 const LIVE_COMMIT = '51885aa7';
-const PAGES = [['this tree', read('settings-site', 'public', 'settings.js')], ['the live copy (' + LIVE_COMMIT + ')', (() => {
+const at51 = (file) => {
   try {
-    return execFileSync('git', ['show', LIVE_COMMIT + ':settings-site/public/settings.js'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return execFileSync('git', ['show', LIVE_COMMIT + ':' + file], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] });
   } catch (e) { return null; }
-})()]];
+};
+const PAGES = [['this tree', read('settings-site', 'public', 'settings.js')], ['the live copy (' + LIVE_COMMIT + ')', at51('settings-site/public/settings.js')]];
 
 // Each control taken out, the field it wrote, and the control of the settings
 // page that writes the same one.
 const MOVED = [
-  { what: 'the airline list and the custom code box', gone: /mlAssignAirline|mlAssignCustom|mediaAssignCustomCode/,
+  { what: 'the airline list and the custom code box', gone: /mlAssignAirline|mlAssignCustom/,
     there: [/finder\(\{ id: 'ads-airline', label: 'Airline'[^\n]*free: \/\^\[A-Z0-9\]\{2\}\$\//, /id: 'ads-' \+ c, class: 'pill'/] },
   { what: 'adding an item to an airline (itemIds)', gone: /mlPickerModal|mediaAssignPickItem|mediaPickerConfirm/,
     there: [/button\('Add from the library', \{ id: 'add-ads'/] },
@@ -75,7 +76,7 @@ const MOVED = [
   { what: 'the main ad (primaryId)', gone: /mediaAssignSetPrimary/, there: [/mine\[slot\]\.primaryId = id/] },
   { what: 'Save Assignments (PUT /api/media-assignments)', gone: /mediaAssignSave|saveAssignments|saveMediaAssignments/,
     there: [/method: 'PUT', path: '\/api\/media-assignments', body: \{ airlines: all \}/] },
-  { what: 'Add YouTube (video or playlist)', gone: /mlYouTube|mlYt|mediaLibAddYouTube|addYouTubeLibraryItem/,
+  { what: 'Add YouTube (video or playlist)', gone: /mlYT|mediaLibAddYouTube|addYouTubeLibraryItem/,
     there: [/button\('Add a YouTube video or playlist', \{ id: 'add-youtube'/, /method: 'POST', path: '\/api\/media-library\/youtube', body: \{ ytType: ref\.ytType, ytId: id, label: label \}/] },
   { what: 'Upload, with a label', gone: /mlUpload|mediaLibUpload/,
     there: [/button\('Add a file', \{ id: 'add-file'/, /path: '\/api\/media-library\/upload\?label=' \+ encodeURIComponent\(label\) \+ '&category=' \+ forWhat/] },
@@ -92,6 +93,13 @@ test('the Library and Airlines controls are gone from the old menu, with the cod
   assert.doesNotMatch(code, /mediaSubSwitch|mlSubLib|mlSubAssign|_fidsDetachModal|_assignWorking/);
   // no script of the old menu sends a list of the airlines any more
   for (const src of [MENU, BAR, CORE]) assert.doesNotMatch(noComments(src), /method: 'PUT'[\s\S]{0,200}media-assignments|media-assignments'[^)]{0,80}method: 'PUT'/);
+});
+
+test('each of those names was in the old menu, so its absence says something', (t) => {
+  const was = ['fids-current/menu.html', 'fids-current/js/menu.js', 'fids-current/js/fids-core.js'].map(at51);
+  if (was.some((s) => !s)) { t.skip('git does not hold ' + LIVE_COMMIT + ' here (a shallow checkout)'); return; }
+  const all = was.join('\n');
+  for (const m of MOVED) for (const name of m.gone.source.split('|')) assert.ok(all.includes(name), name + ' (' + m.what + ')');
 });
 
 for (const [name, src] of PAGES) {
@@ -137,11 +145,15 @@ const LIB = () => ({ items: [
   { id: 'vz', type: 'image', source: 'vecteezy', url: 'https://example.com/v.jpg', sizeBytes: 2048, label: 'Harbour <b>"x"', category: 'ads', attribution: { required: true } },
   { id: 'up', type: 'image', source: 'upload', url: 'https://example.com/u.png', sizeBytes: 900, label: 'Tail', category: 'airline-logo' }
 ] });
-function stock() {
+function stock(o) {
   const els = {}, calls = [], asked = [];
   const el = (id) => els[id] || (els[id] = { id, style: {}, value: '', textContent: '', innerHTML: '' });
+  el('mlBulkCategory').options = [...PANEL.slice(PANEL.indexOf('<select id="mlBulkCategory"')).split('</select>')[0].matchAll(/<option value="([^"]+)">([^<]+)</g)].map((m) => ({ value: m[1], text: m[2].replace('&amp;', '&') }));
+  Object.defineProperty(els.mlBulkCategory, 'selectedIndex', { get() { return this.options.findIndex((o) => o.value === this.value); } });
   ['mlLibraryList', 'mlItemCount', 'mlBulkCount', 'mlBulkCategory', 'mlBulkFlash', 'mlVzTerm', 'mlVzType', 'mlVzResults', 'mlVzStatus', 'mlLibFlash', 'mlFilterAll', 'mlFilterVideo', 'mlFilterImage'].forEach(el);
-  let lib = LIB();
+  // fail: the server does not answer. The boards then get an empty list that is
+  // not the one they keep (loadMediaLibrary, fids-core.js).
+  let lib = o && o.nothingYet ? null : LIB(), fail = false;
   const refuse = (what) => () => { throw new Error('Stock pictures touched ' + what); };
   const ctx = {
     document: { getElementById: (id) => els[id] || null },
@@ -151,7 +163,7 @@ function stock() {
   ctx.window = ctx;
   ctx.smSwitchTab = (t) => calls.push(['tab', t]);
   ctx.FIDS_MEDIA = {
-    loadLibrary: async (fresh) => { calls.push(['load', fresh]); return lib; }, getLibrary: () => lib,
+    loadLibrary: async (fresh) => { calls.push(['load', fresh]); if (fail) return { items: [] }; lib = lib || LIB(); return lib; }, getLibrary: () => lib,
     loadAssignments: refuse('the airline lists'), getAssignments: refuse('the airline lists'),
     updateItem: async (id, patch) => {
       calls.push(['update', id, JSON.stringify(patch)]);
@@ -163,7 +175,7 @@ function stock() {
   };
   vm.createContext(ctx);
   vm.runInContext(MODULE, ctx);
-  return { ctx, els, calls, asked };
+  return { ctx, els, calls, asked, down: (v) => { fail = v; } };
 }
 const settle = () => new Promise((r) => setImmediate(r));
 
@@ -192,7 +204,7 @@ test('the sort moves one item, or all that show, to another kind, and writes not
   S.els.mlBulkCategory.value = 'ads';
   await S.ctx.mediaLibBulkApply();
   assert.deepEqual(S.calls.filter((c) => c[0] === 'update'), [['update', 'up', '{"category":"ads"}']]);
-  assert.equal(S.asked.length, 1, 'it asks first');
+  assert.deepEqual(S.asked, ['Move 1 item to Ads & Slides?'], 'it asks first, with the kind by its name');
   assert.match(S.els.mlBulkFlash.textContent, /Moved 1 item\./);
   // all that show: the pictures, not the playlist
   S.ctx.mediaLibFilter('image');
@@ -214,6 +226,62 @@ test('a tick on an item that is gone from the library is dropped when the part o
   S.ctx.smSwitchTab('media');
   await settle();
   assert.equal(S.els.mlBulkCount.textContent, 1);
+});
+
+test('a ticked item that the filter hides moves too, and the question says so', async () => {
+  const S = stock();
+  S.ctx.smSwitchTab('media');
+  await settle();
+  S.ctx.mediaLibBulkSelect('yt', true);
+  S.ctx.mediaLibBulkSelect('up', true);
+  S.ctx.mediaLibFilter('image');
+  S.els.mlBulkCategory.value = 'background';
+  await S.ctx.mediaLibBulkApply();
+  assert.deepEqual(S.asked, ['Move 2 items to Background? The filter hides 1 of them now.']);
+});
+
+test('a library that cannot be read is not an empty one: the list and the ticks stay, and a line says so', async () => {
+  const S = stock();
+  S.ctx.smSwitchTab('media');
+  await settle();
+  S.ctx.mediaLibBulkSelect('yt', true);
+  S.ctx.mediaLibBulkSelect('up', true);
+  S.down(true);
+  S.ctx.smSwitchTab('media');
+  await settle();
+  assert.equal(S.els.mlBulkCount.textContent, 2, 'the ticks stay');
+  assert.equal(S.els.mlItemCount.textContent, '3 items');
+  assert.match(S.els.mlLibraryList.innerHTML, /^<div role="status"[^>]*>The library could not be read just now\. This is the list from before\. Close this and open it again\.<\/div>/);
+  assert.equal((S.els.mlLibraryList.innerHTML.match(/data-item-id="\w+" checked/g) || []).length, 2);
+  // and it goes with the next good read
+  S.down(false);
+  S.ctx.smSwitchTab('media');
+  await settle();
+  assert.doesNotMatch(S.els.mlLibraryList.innerHTML, /could not be read/);
+  assert.equal(S.els.mlBulkCount.textContent, 2);
+});
+
+test('with nothing read yet, a failed read never says the library is empty', async () => {
+  const S = stock({ nothingYet: true });
+  S.down(true);
+  S.ctx.smSwitchTab('media');
+  await settle();
+  assert.match(S.els.mlLibraryList.innerHTML, />The library could not be read\. Close this and open it again\.</);
+  assert.doesNotMatch(S.els.mlLibraryList.innerHTML, /Nothing here/);
+  assert.equal(S.els.mlItemCount.textContent, '', 'and no count of 0');
+  // the boards do hand back such a list: not the one they keep
+  const load = CORE.slice(CORE.indexOf('async function loadMediaLibrary('), CORE.indexOf('function getMediaLibrary('));
+  assert.equal((load.match(/return \{ items: \[\] \};/g) || []).length, 2);
+  assert.match(CORE, /function getMediaLibrary\(\) \{ return _mediaLibCache; \}/);
+});
+
+test('on a light board the boxes that stay dark have white ink', () => {
+  // menubar.js paints every word of a dropdown navy on a light board; these
+  // selectors carry an id, so they win over that rule
+  assert.match(BAR, /'body\.fids-light-board \.mbar-panel \.sm-tab-content \*\{color:#16283C !important;\}'/);
+  for (const id of ['#mlLibraryList \\*', '#mlVzResults \\*', '#mlLibFlash', '#mlFilterAll', '#mlFilterVideo',
+    '#mlBulkPanel \\*:not\\(select\\):not\\(option\\):not\\(\\.sm-btn\\)']) assert.match(BAR, new RegExp("'body\\.fids-light-board \\.mbar-panel " + id + ",'"));
+  assert.match(BAR, /'body\.fids-light-board \.mbar-panel #mlFilterImage\{color:#ffffff !important;\}'/);
 });
 
 test('the four kinds of the sort are the kinds the server knows, and the stock search keeps its four kinds', () => {

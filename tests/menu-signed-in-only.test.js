@@ -362,6 +362,25 @@ test('signed in, the same bar works, and folds the moment the session ends', () 
   assert.equal(p.dom.document.querySelectorAll('.mbar-group.open').length, 0, 'every dropdown shut');
 });
 
+// v24256 — the titles of an Admin reach far enough right that a dropdown opened
+// from the left edge of its title ran off a screen 1280 wide.
+test('a dropdown that would pass the right edge of the screen moves left by what is missing', () => {
+  const p = menuBarPage({ fids_token: OPERATOR });
+  p.dom.document.documentElement.clientWidth = 1280;
+  const open = (name, at, width) => {
+    const title = titleOf(p.dom, name);
+    const panel = title.parentNode.querySelector('.mbar-panel');
+    panel.getBoundingClientRect = () => { const left = at + (parseFloat(panel.style.left) || 0); return { left, right: left + width }; };
+    title.click();
+    assert.equal(title.parentNode.classList.contains('open'), true, name + ' opens');
+    return panel.style.left;
+  };
+  assert.equal(open('Options', 1063, 250), '-41px', '1313 becomes 1272, 8 px inside');
+  assert.equal(open('Operations', 248, 250), '0px', 'one that fits stays under its title');
+  assert.equal(open('Options', 900, 250), '0px', 'and the next opening measures from the title again');
+  assert.equal(open('Operations', 40, 1300), '-32px', 'never past the left edge');
+});
+
 // ═══ Operations ═════════════════════════════════════════════════════════════
 
 // v24230 — gate corrections and test flights are kept by the worker for the

@@ -3367,6 +3367,7 @@ window.cuRenderTicker = function () {
   var _libCache = null;          // full library doc { items: [...] }
   var _libFilter = 'all';        // 'all' | 'video' | 'image'
   var _bulkSelected = {};        // itemId -> true
+  var _libUnread = false;        // the last read of the library failed
 
   // Hook into tab switch — read the library when the tab opens
   var _origSwitch = window.smSwitchTab;
@@ -3376,16 +3377,25 @@ window.cuRenderTicker = function () {
   };
 
   async function _onStockTabOpen() {
+    // v24256 — A READ THAT FAILED IS NOT AN EMPTY LIBRARY. loadLibrary gives an
+    // empty list when the server does not answer, and keeps what it last read:
+    // only a read it kept is a real one. After a failed read the list and the
+    // ticks from before stay, and a line says so.
+    var read = null;
     try {
-      _libCache = await window.FIDS_MEDIA.loadLibrary(true);
+      read = await window.FIDS_MEDIA.loadLibrary(true);
     } catch (e) {
       console.error('[stock pictures open]', e);
-      if (!_libCache) _libCache = { items: [] };
     }
-    // a tick on an item that has been deleted since is dropped
-    var here = {};
-    _libItems().forEach(function(it) { here[it.id] = true; });
-    Object.keys(_bulkSelected).forEach(function(id) { if (!here[id]) delete _bulkSelected[id]; });
+    var kept = window.FIDS_MEDIA.getLibrary();
+    _libUnread = !read || read !== kept;
+    if (kept) _libCache = kept;
+    if (!_libUnread) {
+      // a tick on an item that has been deleted since is dropped
+      var here = {};
+      _libItems().forEach(function(it) { here[it.id] = true; });
+      Object.keys(_bulkSelected).forEach(function(id) { if (!here[id]) delete _bulkSelected[id]; });
+    }
     _bulkUpdateCount();
     _renderLibrary();
   }
@@ -3429,12 +3439,19 @@ window.cuRenderTicker = function () {
     var count = document.getElementById('mlItemCount');
     if (!list) return;
     var filtered = _libShown();
-    if (count) count.textContent = filtered.length + ' item' + (filtered.length === 1 ? '' : 's');
-    if (filtered.length === 0) {
-      list.innerHTML = '<div style="font-size:12px;color:#9ca3af;font-style:italic;padding:16px;text-align:center;">Nothing here.</div>';
+    if (count) count.textContent = (_libUnread && !_libCache) ? '' : filtered.length + ' item' + (filtered.length === 1 ? '' : 's');
+    var unread = !_libUnread ? '' : '<div role="status" style="font-size:12px;color:#fca5a5;line-height:1.4;padding:8px 10px;">'
+      + (_libCache ? 'The library could not be read just now. This is the list from before.' : 'The library could not be read.')
+      + ' Close this and open it again.</div>';
+    if (_libUnread && !_libCache) {
+      list.innerHTML = unread;
       return;
     }
-    list.innerHTML = filtered.map(function(it) {
+    if (filtered.length === 0) {
+      list.innerHTML = unread + '<div style="font-size:12px;color:#9ca3af;font-style:italic;padding:16px;text-align:center;">Nothing here.</div>';
+      return;
+    }
+    list.innerHTML = unread + filtered.map(function(it) {
       var thumb;
       if (it.type === 'video') {
         if (it.source === 'youtube' && it.ytType === 'video') {
@@ -3563,6 +3580,7 @@ window.cuRenderTicker = function () {
     try {
       await window.FIDS_MEDIA.vecteezyImport(r.id, r.title || '', 'ads', r.contentType === 'video' ? 'video' : '');
       _libCache = window.FIDS_MEDIA.getLibrary();
+      _libUnread = false;
       _renderLibrary();
       if (btn) { btn.textContent = 'Added ✓'; btn.style.background = '#166534'; btn.style.color = '#bbf7d0'; }
       _vzStatus('');
@@ -3615,7 +3633,14 @@ window.cuRenderTicker = function () {
     var target = catEl.value;
     var ids = Object.keys(_bulkSelected).filter(function(k) { return _bulkSelected[k]; });
     if (!ids.length) return _bulkFlash('Nothing selected.', 'error');
-    if (!confirm('Move ' + ids.length + ' item' + (ids.length === 1 ? '' : 's') + ' to "' + target + '"?')) return;
+    // v24256 — the kind by its name, not its code, and the number of ticked
+    // items the filter hides: they move too
+    var opt = catEl.options && catEl.options[catEl.selectedIndex];
+    var shown = {};
+    _libShown().forEach(function(it) { shown[it.id] = true; });
+    var hidden = ids.filter(function(id) { return !shown[id]; }).length;
+    if (!confirm('Move ' + ids.length + ' item' + (ids.length === 1 ? '' : 's') + ' to ' + ((opt && opt.text) || target) + '?'
+      + (hidden ? ' The filter hides ' + hidden + ' of them now.' : ''))) return;
 
     // ─── Probe worker on first item ───
     // The OLD worker (pre-categorize support) returns 200 OK on PATCH but
@@ -3649,6 +3674,7 @@ window.cuRenderTicker = function () {
       _bulkFlash('Applying… ' + (i + 1) + '/' + ids.length, 'info');
     }
     _libCache = window.FIDS_MEDIA.getLibrary();
+    _libUnread = false;
     _bulkSelected = {};
     _bulkUpdateCount();
     _renderLibrary();

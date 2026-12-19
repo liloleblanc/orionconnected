@@ -116,6 +116,17 @@
       + 'body.fids-light-board .mbar-panel option,'
       + 'body.fids-light-board .mbar-panel input,'
       + 'body.fids-light-board .mbar-panel textarea{color:#16283C !important;background:#ffffff !important;border-color:#C7D2DD !important;}'
+      // v24256 — the boxes of Stock pictures that stay dark on a light board
+      // (the library list, the stock found, the move box, the three filters,
+      // the line after Add) have white ink: the navy above was navy on navy
+      // there, about 1:1. Apply is amber and keeps the navy.
+      + 'body.fids-light-board .mbar-panel #mlLibraryList *,'
+      + 'body.fids-light-board .mbar-panel #mlVzResults *,'
+      + 'body.fids-light-board .mbar-panel #mlLibFlash,'
+      + 'body.fids-light-board .mbar-panel #mlBulkPanel *:not(select):not(option):not(.sm-btn),'
+      + 'body.fids-light-board .mbar-panel #mlFilterAll,'
+      + 'body.fids-light-board .mbar-panel #mlFilterVideo,'
+      + 'body.fids-light-board .mbar-panel #mlFilterImage{color:#ffffff !important;}'
       + 'body.fids-light-board .mbar-panel .sm-sec-title,'
       + 'body.fids-light-board .mbar-panel .mbar-sec{color:#6b7c92 !important;}'
       // v24250 — no .mbar-theme rule: the Quick theme and Font lists it drew are gone
@@ -193,10 +204,25 @@
         if (!was && typeof window._syncMenu === 'function') {
           try { window._syncMenu(); } catch (err) {}
         }
+        if (!was) keepOnScreen(p);
         armHide();
       });
       g.appendChild(b); g.appendChild(p);
       return { root: g, panel: p };
+    }
+    // v24256 — A DROPDOWN STAYS ON THE SCREEN. It opens from the left edge of
+    // its title, and the titles of an Admin now reach far enough right that
+    // Stock pictures and Options ran off a screen 1280 wide. One that would
+    // pass the right edge moves left by just what is missing, and never past
+    // the left edge.
+    function keepOnScreen(p) {
+      try {
+        p.style.left = '0px';
+        var r = p.getBoundingClientRect();
+        var over = Math.ceil(r.right - (document.documentElement.clientWidth - 8));
+        over = Math.min(over, Math.floor(r.left - 8));
+        if (over > 0) p.style.left = -over + 'px';
+      } catch (e) {}
     }
     function closeAll() {
       document.querySelectorAll('.mbar-group.open').forEach(function (x) { x.classList.remove('open'); });
