@@ -574,7 +574,14 @@ test('the flight number follows its airline without the code of the airline', ()
   // a typed name and its number are one run of text, so a name of two lines keeps it after its last word
   assert.match(cardOf(FL(), false, 'en', { typed: true, name: 'World Atlantic Airlines' }), /<span class="an"><span class="wm-txt">World Atlantic Airlines<\/span>&nbsp;<span class="fno">8998<\/span><\/span>/);
   assert.match(cardOf(FL(), false), /<span class="an mk"><img class="wm"><span class="fno">8998<\/span><\/span>/);
-  const px = (sel) => +new RegExp('\\n  ' + sel.replace(/[.]/g, '\\.') + '\\{[^}]*font-size:([\\d.]+)px').exec(APP)[1];
+  // with large text set on the phone the pair can be wider than the line: the card, which
+  // clips what stands past its edge, cut 1107 to '110'. The number may go on to the next
+  // line, and neither the name nor the number is broken inside itself
+  const rule = (sel) => new RegExp('\\n  ' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{([^}]*)\\}').exec(APP)[1];
+  assert.match(rule('.fcard .an'), /(^|;)overflow-wrap:anywhere;/);
+  assert.match(rule('.fcard .alname'), /white-space:normal;overflow-wrap:normal;word-break:normal;/);
+  assert.match(rule('.fcard .fno'), /white-space:nowrap;/);
+  const px = (sel) => +/font-size:([\d.]+)px/.exec(rule(sel))[1];
   assert.ok(px('.fcard .fno') >= px('.fcard .alname'), 'as big as the name');
   assert.equal(px('.fcard .hh'), px('.gt .v'), 'and the gate as big as the time');
 });

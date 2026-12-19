@@ -264,10 +264,13 @@
   /* the airline, and right after it its flight number, as big as the
      lettering. A name of two lines keeps the number after its last word, so
      a typed name and its number are one run of text; a lettering and its
-     number stand on one line (.mk) */
+     number stand on one line (.mk). Where the last word and the number are
+     wider than the line (large text set on the phone), the number goes on to
+     the next line, whole: the break is in the space between them, never in the
+     name (.alname) and never in the number (.fno) */
   .fcard .to{grid-column:2;grid-row:3;min-width:0;margin-top:6px;}
   .fcard .al{display:flex;align-items:flex-start;gap:7px;min-width:0;min-height:22px;margin-bottom:3px;}
-  .fcard .an{flex:1 1 auto;min-width:0;line-height:20px;padding-top:1px;text-wrap:balance;}
+  .fcard .an{flex:1 1 auto;min-width:0;line-height:20px;padding-top:1px;text-wrap:balance;overflow-wrap:anywhere;}
   .fcard .an.mk{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;min-height:22px;padding-top:0;}
   .fcard .fno{font-size:17px;font-weight:800;line-height:20px;letter-spacing:-.01em;color:var(--txt);white-space:nowrap;direction:ltr;unicode-bidi:isolate;}
   .tile{width:22px;height:22px;border-radius:6px;flex:none;object-fit:cover;display:block;}

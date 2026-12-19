@@ -170,7 +170,7 @@ test('the status is never in a box with the airline: it stands on the line of th
   // no second layout, and nothing that measures the list to choose one
   assert.doesNotMatch(CSS + CORE, /cc-tight|_fidsPhoneFit/);
   // the number, the time and the gate: 17 px beside the lettering, 24 and 24
-  const px = (sel) => +new RegExp('body \\.mobile-compact ' + sel.replace(/[.]/g, '\\.') + ' \\{[^}]*font-size: (\\d+)px').exec(rules)[1];
+  const px = (sel) => +new RegExp('body \\.mobile-compact ' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{[^}]*font-size: (\\d+)px').exec(rules)[1];
   assert.equal(px('.cc-time-main'), px('.cc-gate b'), 'the gate as big as the time');
   assert.ok(px('.cc-meta-flight') >= px('.card-logo-fb'), 'the number as big as the name');
 });
