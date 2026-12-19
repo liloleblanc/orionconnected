@@ -68879,6 +68879,11 @@ function _gateAdYouTubeMessage(e) {
     // its state may come in one message) stays the place of the next turn
     if (f._gadHold && !failed && (state === 0 || moved || back)) { _gateAdEnded(f); return; }
     if (list && typeof at === 'number' && (f._gadState === 1 || failed) && typeof fidsAdListSeen === 'function') fidsAdListSeen(list, at, n);
+    // v24274 — a turn counted among the city turns has begun: kept, once
+    if (f._gadState === 1 && !f._gadCityKept && (list || f.getAttribute('data-gad-city')) && typeof fidsAdCityKeep === 'function') {
+      f._gadCityKept = true;
+      fidsAdCityKeep();
+    }
     if (failed) {
       // v24274 — a city video that cannot play: its list is played as it is for the rest of the flight
       var _cityList = f.getAttribute('data-gad-city');
@@ -69049,9 +69054,14 @@ function _gateAdListTurnAt(item, slot) {
 // A new flight starts again with a city turn. A city video that fails ends its
 // turn at once, and its playlist has ordinary turns for the rest of the flight.
 // Without a flight, a playlist in the table or a video of the city, nothing
-// here changes the turn. All of it is kept in this page: nothing is asked of a
-// server, and a page that loads again starts with the city.
+// here changes the turn. Which turn it is stays in this page, and is kept per
+// airport and gate in this browser too (FIDS_AD_CITY_STORE), beside the places
+// of the playlists: a page that loads again on the same flight goes on with the
+// next turn. A screen that changes its page every 30 s (?rotate=) is a new page
+// each time, and would show the city video alone, over and over. A turn is kept
+// once its video has begun, as a place is. Nothing is asked of a server.
 // ════════════════════════════════════════════════════════════════════════
+var FIDS_AD_CITY_STORE = 'fids_ad_city_at';
 var _gadCityState = null;
 var _gadCityPick = null;
 
@@ -69112,7 +69122,41 @@ function fidsAdCityFailed(listId, state) {
   st.failed[listId] = true;
   st.last[listId] = '';
   st.first = -1;
+  if (st === _gadCityState) fidsAdCityKeep();
   return true;
+}
+/** What this browser keeps of the city turns: one flight per airport and gate. Empty when it keeps nothing. */
+function _gateAdCityBook() {
+  var o = null;
+  try { o = JSON.parse(localStorage.getItem(FIDS_AD_CITY_STORE) || 'null'); } catch (e) { o = null; }
+  return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
+}
+/** The turn up has begun: the count it was taken from is kept for a page that loads again. */
+function fidsAdCityKeep() {
+  var st = _gadCityState;
+  if (!st || !st.key || !_gadCityPick || !_gadCityPick.turn) return false;
+  var book = _gateAdCityBook();
+  st.t = Date.now();
+  book[st.key] = st;
+  // at most 40 gates: the ones least recently kept go first
+  var keys = Object.keys(book);
+  if (keys.length > 40) {
+    keys.sort(function (a, b) { return ((book[a] && book[a].t) || 0) - ((book[b] && book[b].t) || 0); });
+    for (var i = 0; i < keys.length - 40; i++) delete book[keys[i]];
+  }
+  try { localStorage.setItem(FIDS_AD_CITY_STORE, JSON.stringify(book)); } catch (e) { return false; }
+  return true;
+}
+/** What was kept at this airport and gate for this flight in the last half a day, or null. */
+function _gateAdCityKept(key, flight) {
+  var b = _gateAdCityBook()[key];
+  if (!b || typeof b !== 'object' || !_gateAdSameFlight(b.flight, flight) || !(Math.abs(Date.now() - b.t) < 43200000)) return null;
+  var st = fidsAdCityStart(), k;
+  if (b.first >= 0 && b.round >= 0 && b.place >= 0) { st.first = Number(b.first); st.round = Number(b.round); st.place = Number(b.place); }
+  for (k in b.shown || {}) if (b.shown[k] > 0) st.shown[k] = Math.floor(b.shown[k]);
+  for (k in b.last || {}) if (/^[A-Za-z0-9_-]{11}$/.test(b.last[k])) st.last[k] = b.last[k];
+  for (k in b.failed || {}) if (b.failed[k] === true) st.failed[k] = true;
+  return st;
 }
 /** The airports a flight goes to: its destination, then its stops from the last one back. */
 function _gateAdCityCodes(cf) {
@@ -69151,10 +69195,13 @@ function _gateAdCityTurn(item, slides, fresh) {
   if (m && m.seq === seq && m.id === item.id && (!fresh || _gateAdSameFlight(m.flight, fl))) return m.turn;
   var listId = _gateAdListId(item), videos = fidsAdCityVideos(listId, codes), turn = null;
   if (videos.length) {
+    var key = _gateAdListKey('');
     if (!_gadCityState || !_gateAdSameFlight(_gadCityState.flight, fl)) {
-      _gadCityState = fidsAdCityStart();
+      // another flight, or a page that loaded again: on from what was kept of this one
+      _gadCityState = _gateAdCityKept(key, fl) || fidsAdCityStart();
       _gadCityState.flight = fl;
     }
+    _gadCityState.key = key;
     var lists = [];
     (slides || []).forEach(function (s) {
       var id = (s && s.type === 'custom' && _gateAdIsList(s.item)) ? _gateAdListId(s.item) : '';

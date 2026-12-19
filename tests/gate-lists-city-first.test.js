@@ -20,6 +20,8 @@
 //     and the turn ends with it; then the playlist from the place this screen
 //     kept, which a city turn never moves; two playlists staggered; a new
 //     flight; a video that fails; one ad only; a board rebuild,
+//   - a screen whose page loads again on the same flight (a reload, or the
+//     ?rotate= of the board pages, a new page every 30 s): on with the next turn,
 //   - and that without a flight, a playlist in the table or a video of the
 //     city, what is painted is what was painted before, to the letter.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -60,12 +62,13 @@ const DECK_VARS = (() => {
   assert.ok(a > 0 && b > a, 'the state of the deck');
   return CORE.slice(a, b + last.length);
 })();
+const KEEP_FNS = ['_gateAdCityBook', 'fidsAdCityKeep', '_gateAdCityKept'];
 const CITY_FNS = ['fidsAdCityVideos', 'fidsAdCityStart', 'fidsAdIsCityTurn', 'fidsAdCityNext', 'fidsAdCityFailed', '_gateAdCityCodes',
-  '_gateAdSameFlight', '_gateAdIsList', '_gateAdCityTurn', '_gateAdCityItem'];
+  '_gateAdSameFlight', '_gateAdIsList', '_gateAdCityTurn', '_gateAdCityItem'].concat(KEEP_FNS);
 const CODE = [
   DECK_VARS,
   ['FIDS_AD_SECONDS_MIN', 'FIDS_AD_SECONDS_MAX', 'FIDS_AD_VIDEO_CAP_MS', 'FIDS_AD_END_GRACE_MS', 'FIDS_AD_STALL_MS',
-    'FIDS_AD_REVEAL_MS', 'FIDS_AD_LIST_STORE', '_gadListBook', '_gadListMemOnly', '_gadCityState', '_gadCityPick',
+    'FIDS_AD_REVEAL_MS', 'FIDS_AD_LIST_STORE', '_gadListBook', '_gadListMemOnly', 'FIDS_AD_CITY_STORE', '_gadCityState', '_gadCityPick',
     '_GATE_CARD_TYPES', '_GATE_CARD_DWELL_MS', 'GATE_ADS'].map(topVar).join('\n'),
   ...['fidsAdSlotPlan', 'fidsAdSeconds', 'fidsAdLoops', 'fidsAdYouTubeSrc', '_gateAdEnded', '_gateAdWatchEnd', '_gateAdYouTubeMessage',
     '_gateAdRetime', '_gateAdOwnMs', '_gateAdListId', '_gateAdListBookNow', '_gateAdListKey', 'fidsAdListPlace', 'fidsAdListSeen',
@@ -214,7 +217,10 @@ function page(opts = {}) {
     console, JSON, Math, Array, Object, String, Number, parseInt, isFinite, encodeURIComponent, URL, URLSearchParams,
     Date: { now: () => now }, setTimeout: setT, clearTimeout: clearT, clearInterval: clearT, requestAnimationFrame: (fn) => setT(fn, 16),
     getComputedStyle: () => ({ position: 'relative' }),
-    localStorage: { getItem: (k) => (o.store.has(k) ? o.store.get(k) : null), setItem: (k, v) => { o.store.set(k, String(v)); } },
+    localStorage: {
+      getItem: (k) => { if (o.noStorage) throw new Error('storage is off'); return o.store.has(k) ? o.store.get(k) : null; },
+      setItem: (k, v) => { if (o.noStorage) throw new Error('storage is off'); o.store.set(k, String(v)); }
+    },
     location: { search: '', origin: 'https://fids.orionconnected.com' },
     document: {
       body,
@@ -502,6 +508,127 @@ test('a repaint inside the turn paints nothing new, city or ordinary', () => {
   assert.deepEqual(P.kinds(4), ['city EN', 'list EN', 'city EN', 'list EN'], 'and counts no turn');
 });
 
+// ── THE PAGE LOADS AGAIN ───────────────────────────────────────────────────
+// n visits of the same screen, each a new page of so many seconds, one browser
+const CITY_STORE = 'fids_ad_city_at';
+const short = (t) => (t.kind === 'city' ? 'city ' : 'list ') + (t.of === EN ? 'EN' : 'FR') + ' ' + (t.kind === 'city' ? t.video : t.at);
+function visits(n, secs, opts, deck) {
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(page(opts).deck(deck()).start().runTo(secs * S).turns());
+  return out;
+}
+const acDeck = () => [acEn(), acFr(), picture('promo')];
+
+test('a screen whose page changes every 30 s: the city, then the others, not the city video alone each time', () => {
+  const store = new Map(), keys = Object.keys(TABLE[EN]);
+  const v = visits(6, 30, { store, flight: flight('AC123', 'YYZ') }, acDeck);
+  assert.deepEqual(v.map((t) => short(t[0])), ['city EN ' + YYZ_EN, 'list EN 0', 'city EN ' + YYZ_EN, 'list EN 2', 'city EN ' + YYZ_EN, 'list EN 4']);
+  assert.deepEqual([v[1], v[3], v[5]].map((t) => t[0].seen), [[keys[0], keys[1]], [keys[2], keys[3]], [keys[4], keys[5]]], 'two videos of the playlist each, as before there were city videos');
+  assert.deepEqual([v[0], v[2], v[4]].map((t) => short(t[1])), ['list FR 0', 'list FR 1', 'list FR 2'], 'and the French playlist after the city, from its place');
+});
+
+test('pages that stay long enough for both playlists: each visit has the city once, in English, then in French', () => {
+  const v = visits(4, 55, { store: new Map(), flight: flight('AC123', 'YYZ') }, acDeck);
+  assert.deepEqual(v.map((t) => t.slice(0, 2).map(short)), [
+    ['city EN ' + YYZ_EN, 'list FR 0'], ['list EN 0', 'city FR ' + YYZ_FR], ['city EN ' + YYZ_EN, 'list FR 2'], ['list EN 2', 'city FR ' + YYZ_FR]]);
+});
+
+test('a reload keeps the two videos of one city in turn, and passes over the one just shown', () => {
+  const at = indexIn(EN, 'KmZ4jMNtCRc'), keys = Object.keys(TABLE[EN]);
+  const store = new Map([['fids_ad_list_at', JSON.stringify({ ['YQM-4|' + EN]: { at, n: 54, t: 1 } })]]);
+  const v = visits(4, 30, { store, flight: flight('AC33', 'SYD') }, () => [acEn()]);
+  // one playlist alone in the deck: the second turn of a visit begins within its 30 s, so it counts
+  assert.deepEqual(v.map((t) => t.map(short).join(', ')), [
+    'city EN KmZ4jMNtCRc, list EN ' + at, 'city EN S5J26x1hFMM, list EN ' + (at + 2), 'city EN KmZ4jMNtCRc, list EN ' + (at + 3), 'city EN S5J26x1hFMM, list EN ' + (at + 4)]);
+  assert.deepEqual(v[0][1].seen, [keys[at + 1]], 'the city video just shown passed over');
+  // the same with the page gone between the two turns
+  const again = new Map([['fids_ad_list_at', JSON.stringify({ ['YQM-4|' + EN]: { at, n: 54, t: 1 } })]]);
+  const w = visits(2, 15, { store: again, flight: flight('AC33', 'SYD') }, () => [acEn()]);
+  assert.deepEqual(w.map((t) => t.map(short)), [['city EN KmZ4jMNtCRc'], ['list EN ' + at]]);
+  assert.deepEqual(w[1][0].seen, [keys[at + 1]]);
+});
+
+test('a page that loads again for another flight, on another gate or half a day later starts with the city', () => {
+  const store = new Map(), first = (opts, gate) => {
+    const P = page({ store, ...opts }).deck(acDeck());
+    if (gate) P.ctx.subScreenVal = gate;
+    return short(P.start().runTo(10 * S).turns()[0]);
+  };
+  const toronto = { flight: flight('AC123', 'YYZ') };
+  assert.equal(first(toronto), 'city EN ' + YYZ_EN);
+  assert.equal(first(toronto, '5'), 'city EN ' + YYZ_EN, 'gate 5 has its own count');
+  assert.equal(first(toronto), 'list EN 0', 'and gate 4 goes on from its own');
+  assert.equal(first({ flight: flight('AC7', 'YUL') }), 'city EN ftbKSINl-eA', 'the next flight');
+  assert.equal(first({ flight: flight('AC7', 'YUL', [], 1e12 + DAY) }), 'city EN ftbKSINl-eA', 'the same number a day later');
+  const set = (change) => { const b = JSON.parse(store.get(CITY_STORE)); change(b['YQM-4|']); store.set(CITY_STORE, JSON.stringify(b)); };
+  const next = { flight: flight('AC7', 'YUL', [], 1e12 + DAY) };
+  set((e) => { e.t = -DAY; });
+  assert.equal(first(next), 'city EN ftbKSINl-eA', 'what was kept a day ago is not read');
+  assert.equal(first(next), 'list EN 1');
+});
+
+test('a page that goes away before the video of its turn begins has counted nothing', () => {
+  const store = new Map(), o = { store, flight: flight('AC123', 'YYZ') };
+  page(o).deck(acDeck()).start().runTo(600);
+  assert.equal(store.has(CITY_STORE), false);
+  assert.equal(short(page(o).deck(acDeck()).start().runTo(10 * S).turns()[0]), 'city EN ' + YYZ_EN);
+  // the boot of a gate screen can draw another gate first: that one is not counted either
+  const P = page({ store: new Map(), flight: flight('AC7', 'YUL') }).deck(acDeck());
+  P.repaint(0); P.carousel.kids = []; P.ctx._gateCurrentFlight = flight('AC123', 'YYZ');
+  P.repaint(0); P.carousel.kids = []; P.ctx._gateCurrentFlight = flight('AC7', 'YUL');
+  P.repaint(0);
+  assert.equal(P.turns().pop().video, 'ftbKSINl-eA');
+});
+
+test('one page that goes from gate to gate and back goes on with the turns of each', () => {
+  const P = page({ flight: flight('AC123', 'YYZ') }).deck([acEn(), picture('promo')]).start().toTurn(1, 5 * S);
+  const show = (gate, fl) => {
+    P.ctx.subScreenVal = gate; P.ctx._gateCurrentFlight = fl; P.carousel.kids.forEach((k) => { k.isConnected = false; }); P.carousel.kids = [];
+    P.repaint(0); P.runTo(P.now + 5 * S);
+    return short(P.turns().pop());
+  };
+  assert.equal(show('5', flight('AC7', 'YUL')), 'city EN ftbKSINl-eA');
+  assert.equal(show('4', flight('AC123', 'YYZ')), 'list EN 0');
+  assert.equal(show('5', flight('AC7', 'YUL')), 'list EN 0', 'from the place of gate 5');
+  assert.equal(show('4', flight('AC123', 'YYZ')), 'city EN ' + YYZ_EN);
+});
+
+test('a city video that failed is not tried again by a page that loads again on the same flight', () => {
+  const store = new Map(), o = { store, flight: flight('AC123', 'YYZ'), fails: [YYZ_EN] };
+  const v = visits(3, 30, o, () => [acEn(), picture('promo')]);
+  assert.deepEqual(v.map((t) => short(t[0])), ['city EN ' + YYZ_EN, 'list EN 1', 'list EN 3'], 'the first visit goes on to the playlist at once');
+  assert.equal(short(page({ ...o, flight: flight('AC7', 'YUL') }).deck(acDeck()).start().runTo(5 * S).turns()[0]), 'city EN ftbKSINl-eA', 'the next flight tries its own');
+});
+
+test('a browser that keeps nothing, or something damaged: the turns of one page are as they were', () => {
+  const want = ['city EN', 'list FR', 'list EN', 'city FR'];
+  assert.deepEqual(page({ noStorage: true, flight: flight('AC123', 'YYZ') }).deck(acDeck()).start().toTurn(5).kinds(4), want);
+  for (const bad of ['"x"', '[]', '{', JSON.stringify({ 'YQM-4|': 7 }), JSON.stringify({ 'YQM-4|': { t: 0 } }),
+    JSON.stringify({ 'YQM-4|': { flight: { no: 'AC123', dest: 'YYZ', at: 1e12 }, t: 0, first: 'a', round: -3, place: null, shown: 4, last: { [EN]: '" onload="x' }, failed: 'yes' } })]) {
+    const P = page({ store: new Map([[CITY_STORE, bad]]), flight: flight('AC123', 'YYZ') }).deck(acDeck()).start().toTurn(5);
+    assert.deepEqual(P.kinds(4), want, bad);
+    assert.ok(!P.html.some((h) => /onload/.test(h)), 'nothing of it reaches the page');
+  }
+});
+
+test('at most 40 gates are kept, and nothing is kept where the city has no part', () => {
+  const many = {};
+  for (let i = 0; i < 45; i++) many['YYZ-' + i + '|'] = { flight: { no: 'AC1', dest: 'YUL', at: 1 }, t: -100 + i };
+  const store = new Map([[CITY_STORE, JSON.stringify(many)]]);
+  page({ store, flight: flight('AC123', 'YYZ') }).deck(acDeck()).start().runTo(5 * S);
+  const left = Object.keys(JSON.parse(store.get(CITY_STORE)));
+  assert.equal(left.length, 40);
+  assert.ok(left.includes('YQM-4|') && !left.includes('YYZ-5|') && left.includes('YYZ-6|'), 'the oldest go first');
+  for (const fl of [null, flight('AC872', 'FRA')]) assert.equal(page({ flight: fl }).deck(acDeck()).start().toTurn(3).store.has(CITY_STORE), false);
+  // a flight with a city, then one without: what was kept is left as it was
+  const P = page({ flight: flight('AC123', 'YYZ') }).deck([acEn()]).start().toTurn(1, 5 * S), was = P.store.get(CITY_STORE);
+  assert.ok(was);
+  P.ctx._gateCurrentFlight = flight('AC872', 'FRA');
+  P.toTurn(3, 5 * S);
+  assert.deepEqual(P.kinds(3), ['city EN', 'list EN', 'list EN']);
+  assert.equal(P.store.get(CITY_STORE), was);
+});
+
 // ── NOTHING TO DO: AS BEFORE ───────────────────────────────────────────────
 test('no flight, no city video, a playlist that is not in the table, or no table: painted as before, to the letter', () => {
   const seen = (opts, deck) => { const P = page(opts).deck(deck()).start().toTurn(5); return { html: P.html, sent: P.sent.map((s) => [s.t, s.m]) }; };
@@ -600,8 +727,10 @@ test('a board rebuild in an ordinary turn never passes over the video it was at'
 
 // ── THE WIRING ─────────────────────────────────────────────────────────────
 test('nothing is asked of a server, and the new comments carry no apostrophes', () => {
-  const code = CITY_FNS.map(topFn).join('\n');
-  assert.doesNotMatch(code, /fetch\(|XMLHttpRequest|FIDS_API_BASE|sendBeacon|localStorage/);
+  assert.doesNotMatch(CITY_FNS.map(topFn).join('\n'), /fetch\(|XMLHttpRequest|FIDS_API_BASE|sendBeacon/);
+  // the browser keeps the count through two functions, and the places of the playlists are not theirs
+  assert.deepEqual(CITY_FNS.filter((f) => /localStorage/.test(topFn(f))), ['_gateAdCityBook', 'fidsAdCityKeep']);
+  assert.doesNotMatch(CITY_FNS.map(topFn).join('\n'), /FIDS_AD_LIST_STORE|_gateAdListBookNow|fidsAdListSeen/);
   const a = CORE.indexOf('// v24274 — THE CITY OF THE FLIGHT FIRST.');
   const b = CORE.indexOf('\nfunction _gateAdListenSrc(', a);
   assert.ok(a > 0 && b > a);
