@@ -9,7 +9,8 @@
 //      belt, landed, still to come), from the rows the app's list has, by the
 //      app's own rules (followSteps, isDone), with no second one.
 //   2. The links: a gate, a belt, a flight number, a terminal, what is not a
-//      gate; one nobody names says so, and nothing is guessed.
+//      gate; one nobody names says so, and nothing is guessed. A terminal parts
+//      a number only where it is two doors, by the airports' own captured feeds.
 //   3. Back returns to the step the reader came from, at every depth.
 //   4. No new request: the page asks for what a card asks for, no more.
 //   5. Every new word in the nine languages; the empty gate says the wall's
@@ -74,7 +75,7 @@ function app(opts) {
     getComputedStyle: () => ({ fontSize: '0' }), setTimeout: () => 0, clearTimeout() {},
     CURAP: opts.ap || 'YQM', DIR: opts.dir || 'dep', FLIGHTS: opts.list || [], LOADED: opts.loaded !== false, CACHE: opts.cache || {}, FEED: null,
     YQM_BELT_MAIN: '2', YQM_BELT_OVERFLOW: '1', BOOT_GATE: opts.gate || '', BOOT_BELT: opts.belt || '',
-    DETAIL_F: null, DETAIL_K: '', WX_ON: true, ACI: {}, AIRLINE: {}, TRK_DOOR: '', IC_CAL: '', IC_OFF: '', BoardStrings: BS,
+    DETAIL_F: null, DETAIL_K: '', WX_ON: true, ACI: {}, AIRLINE: { AC: 'Air Canada', WS: 'WestJet', UA: 'United' }, TRK_DOOR: '', IC_CAL: '', IC_OFF: '', BoardStrings: BS,
     langRes: () => opts.lang || 'en', T: (k) => k, esc: (s) => String(s), svg: () => '', capFirst: (s) => s,
     dayLabel: (d) => 'DAY ' + d, apToday: () => '2026-12-18', statusOf: (f) => ({ c: f.state, t: f.state }), timeAt: () => '', clk: (s) => s,
     skeletonHtml: () => 'WAIT', emptyHtml: (a, t) => t, feedDownText: () => 'FEED DOWN', feedDownName: () => '', timeHtml: (f) => f.schedTime, slotHtml: (f) => ' SLOT ' + f.gate,
@@ -88,7 +89,7 @@ function app(opts) {
   vm.createContext(ctx);
   vm.runInContext([line(/^const TRK_FRESH_MS=[^\n]*/m), line(/^const TRK_WINDOW_MS=[^\n]*/m), line(/^const TRK_TAXI_MS=[^\n]*/m), line(/^var BIDS_WINDOW_TRAIL_MS = [^\n]*/m),
     fnOf('adbTs'), fnOf('b5LandedTs'), fnOf('inboundHasArrived'), fnOf('inboundOnStand'), fnOf('trkBoardRow'), fnOf('trkKm'), fnOf('followSteps'), fnOf('isDone'), fnOf('flightKey'), fnOf('trkFill'),
-    PAGES, 'this.at=()=>PL&&{kind:PL.kind,key:PL.key,term:PL.term,q:PL.q,name:PL.name};this.rows=()=>PL_ROWS;this.NOTE=PL_NOTE;'].join('\n'), ctx);
+    PAGES, 'this.at=()=>PL&&{kind:PL.kind,key:PL.key,term:PL.term,q:PL.q,name:PL.name};this.rows=()=>PL_ROWS;this.NOTE=PL_NOTE;this.TWICE=PL_TWICE;'].join('\n'), ctx);
   ctx.body = () => els.plBody ? els.plBody.innerHTML : '';
   ctx.url = () => steps[cur].url; ctx.step = () => cur; ctx.up = (id) => !!(els[id] && els[id]._c.has('show'));
   // what is on the screen: the page, or a flight's card, whichever is on top
@@ -218,6 +219,101 @@ test('one number in two terminals: the reader says which', () => {
   assert.equal(names(A.rows().filter((r) => r.flight)), 'AC1');
 });
 
+// The rows of an airport's captured feed, as the worker writes them, in the
+// few fields a page reads
+const SAID = { departed: 'departed', landed: 'landed', arrived: 'arrived', boarding: 'boarding', 'gate closed': 'gateclosed', gateclosed: 'gateclosed', canceled: 'cancelled', cancelled: 'cancelled', diverted: 'diverted' };
+function feedRows(list, dir) {
+  return list.map((x) => {
+    const here = dir === 'arr' ? x.arrival : x.departure, at = (o) => (o && (o.utc || o.local) ? Date.parse(String(o.utc || o.local).replace(' ', 'T')) : 0);
+    return Object.assign(dep(x.number, 0, here.gate || ''), { dir, belt: here.baggageBelt || '', terminal: here.terminal || '', state: SAID[String(x.status).toLowerCase()] || 'ontime',
+      _ts: at(here.scheduledTime), _revTs: at(here.revisedTime) || null, schedDate: String(here.scheduledTime.local).slice(0, 10), _stExplicit: true });
+  });
+}
+const worker = () => import('../workers/fids-proxy.js');
+const fx = (f) => rd('tests/fixtures/' + f);
+// every gate (belt) of a list: how many flights it has, and in which terminals
+function doors(A, list, kind) {
+  const by = {};
+  for (const f of list) { const k = A.plFlat(kind === 'belt' ? f.belt : f.gate); if (!k) continue; const d = by[k] = by[k] || { n: 0, t: new Set() }; d.n++; if (A.plTerm(f)) d.t.add(A.plTerm(f)); }
+  return by;
+}
+
+test('Zurich: the check-in area of a departure does not part a gate, and the next flight there is the next one', async () => {
+  const now = Date.parse('2026-09-06T08:17:56+02:00');
+  const list = feedRows((await worker()).zrhParseFeed(fx('zrh-sample-2026-09-06.json'), 'dep', now), 'dep');
+  const A = app({ list, ap: 'ZRH' }), by = doors(A, list, 'gate');
+  assert.ok(Object.values(by).filter((d) => d.t.size > 1).length >= 10, 'the capture has gates of several areas');
+  for (const k of Object.keys(by)) {
+    const m = A.plModel(P('gate', k), list, now);
+    assert.deepEqual([...m.terms], [], k + ' asks nothing'); assert.equal(m.term, '', k + ' names no terminal');
+    assert.equal(A.plRows(list, P('gate', k)).length, by[k].n, k + ' has every flight of the gate');
+  }
+  // from the card of LX2066 (09:45, area 1) the page has U22987 (08:30) first
+  A.openFlight(list.find((f) => f.flight === 'LX2066')); A.openPlaceHere();
+  assert.equal(A.at().key, 'A85'); assert.equal(A.at().term, '');
+  const m = A.plModel(A.at(), list, now);
+  assert.equal(m.next.flight, 'U22987');
+  assert.ok(m.later.some((f) => f.flight === 'LX2066'), names(m.later));
+});
+
+test('Houston: one belt has every flight on it, whatever terminal their gates are in', async () => {
+  const list = feedRows((await worker()).parseIahFeed(fx('iah-arr-sample.json'), 'arr', Date.parse('2026-09-06T01:15:42-05:00')), 'arr');
+  const A = app({ list, ap: 'IAH', dir: 'arr' }), by = doors(A, list, 'belt');
+  assert.deepEqual([...by.C12.t].sort(), ['A', 'B', 'C', 'D', 'E'], 'the capture has belt C12 under five terminals');
+  for (const f of list) {
+    const k = A.plFlat(f.belt); if (!k) continue;
+    A.DETAIL_F = f; A.DETAIL_K = A.flightKey(f); A.openPlaceHere();
+    assert.equal(A.plRows(list, A.at()).length, by[k].n, f.flight + ': every flight on ' + k);
+    assert.doesNotMatch(A.body(), /plTerminal\(/, f.flight + ' is asked nothing');
+    A.DETAIL_F = null; A.DETAIL_K = '';
+  }
+  // the belt as the boards write it, with the terminal in front, is that belt
+  const t = [...by.C9.t][0], at = A.plFrom('belt', t + '-C9');
+  assert.equal(A.plRows(list, at).length, by.C9.n);
+  assert.equal(A.plModel(at, list, NOW).name, 'C9');
+});
+
+test('New York JFK: one gate number is a door in each of several terminals, and the page asks which', async () => {
+  const list = feedRows((await worker()).parseJfkFeed(fx('jfk-dep-sample.json'), 'dep', Date.parse('2026-09-06T03:20:00-04:00')), 'dep');
+  const A = app({ list, ap: 'JFK' }), by = doors(A, list, 'gate');
+  const two = Object.keys(by).filter((k) => by[k].t.size > 1).sort();
+  assert.deepEqual(two, ['1', '2', '3', '4', '5', '6', '8'], 'in the capture');
+  for (const k of Object.keys(by)) assert.deepEqual([...A.plModel(P('gate', k), list, NOW).terms], by[k].t.size > 1 ? [...by[k].t].sort() : [], k);
+  A.openPlace(P('gate', '5')); assert.match(A.body(), /onclick="plTerminal\(0\)"/);
+  A.plTerminal(0);
+  assert.equal(A.at().term, '1');
+  assert.ok(A.plRows(list, A.at()).length && A.plRows(list, A.at()).every((f) => A.plTerm(f) === '1'));
+  // and from a flight's card it is that flight's door, with nothing to ask
+  const f = list.find((x) => x.gate === '5' && A.plTerm(x) === '7');
+  A.openFlight(f); A.openPlaceHere();
+  assert.equal(A.at().term, '7'); assert.doesNotMatch(A.body(), /plTerminal\(/);
+});
+
+test('the airports where a number is two doors are the ones whose own feeds show it', async () => {
+  const W = await worker(), A = app({});
+  const two = (list, kind) => Object.values(doors(A, list, kind)).some((d) => d.t.size > 1);
+  const PHX = feedRows(W.phxParseFeed(fx('phx-sample.json'), 'arr', Date.parse('2026-09-06T08:00:00Z')), 'arr');
+  const BOS = feedRows(W.bosParseFeed(JSON.stringify(JSON.parse(fx('bos-sample.json')).arr), 'arr', Date.parse('2026-09-05T01:00:00-04:00')), 'arr');
+  const YYZ = JSON.parse(fx('yyz-arr-2026-11-02-1918.json')).list.map((r) => ({ belt: r.carousel, terminal: r.term }));
+  for (const [ap, l] of [['PHX', PHX], ['BOS', BOS], ['YYZ', YYZ]]) { assert.ok(two(l, 'belt'), ap + ' in its capture'); assert.equal(A.TWICE.belt[ap], 1, ap); }
+  assert.match(fx('san-arr-sample.json'), /"BAGGAGE_CLAIM": ?"T2-1"/); assert.equal(A.TWICE.belt.SAN, 1);
+  // Miami and Orlando, and the two above: several terminals on one door, and one door all the same
+  const MIA = feedRows(W.miaParseFeed(fx('mia-arr-sample.xml'), 'arr', Date.now()), 'arr'), MCO = feedRows(W.mcoParseFeed(fx('mco-dep-sample.json'), 'dep', Date.now()), 'dep');
+  assert.ok(two(MIA, 'belt') && two(MCO, 'gate'));
+  for (const ap of ['MIA', 'IAH', 'KEF', 'MCO', 'ZRH']) assert.ok(!A.TWICE.gate[ap] && !A.TWICE.belt[ap], ap);
+});
+
+test('bags on two belts (4, 5): the flight is on the page of each, and on its own', () => {
+  const list = [arr('AC1', 20, '4, 5'), arr('AC2', 30, '4'), arr('AC3', 40, '14')];
+  const A = app({ list, dir: 'arr', ap: 'IAH' }), see = (q) => { const p = A.plFrom('belt', q), m = A.plModel(p, list, NOW); return m.name + ': ' + names(A.plRows(list, p)); };
+  assert.deepEqual(['4', '5', '4, 5', '14'].map(see), ['4: AC1 AC2', '5: AC1', '4, 5: AC1 AC2', '14: AC3']);
+  // its link opens it again, and a belt it alone has named is still a belt when it has gone
+  A.openFlight(list[0]); A.openPlaceHere();
+  assert.ok(A.plFrom('belt', new URL(A.url()).searchParams.get('belt')));
+  A.plNote('IAH', 'arr', list);
+  assert.equal(A.plModel(P('belt', '5'), [list[1]], NOW).known, true);
+});
+
 // ── 2. THE LINKS ─────────────────────────────────────────────────────────
 test('?gate=4 and ?belt=2 open the page, over the list', () => {
   const G = app({ list: [], loaded: false, q: '&gate=4&screen=gate', gate: '4' });
@@ -229,6 +325,11 @@ test('?gate=4 and ?belt=2 open the page, over the list', () => {
   const B = app({ list: [], loaded: false, dir: 'arr', q: '&belt=2&screen=baggage', belt: '2' });
   B.plLink(null);
   assert.equal(B.seen(), 'page belt 2'); assert.equal(B.url(), 'https://app.test/app?ap=YQM&belt=2');
+  // the list under a belt is the arrivals, and stays so when the phone loads it
+  // again: its address has the word the app reads at boot
+  B.closePlace();
+  assert.equal(B.seen(), 'list'); assert.equal(B.url(), 'https://app.test/app?ap=YQM&screen=baggage');
+  assert.match(APP, /if\(scr==='baggage'\|\|q\.get\('belt'\)[^\n]*\n\s*DIR='arr';/);
   // a gate on a link to the arrivals is no page (the boards' own screens write it with a belt)
   const N = app({ list: [arr('AC1', 20, '2')], dir: 'arr', gate: '4' }); N.plLink(null); N.plBoot();
   assert.equal(N.seen(), 'list');
@@ -248,6 +349,23 @@ test('a flight number in gate= (a gate screen kept by flight) opens that flight'
     A.plBoot(); assert.equal(A.seen(), 'card ' + want);
     A.plBoot(); assert.equal(A.step(), 1, 'once');
   }
+});
+
+test('a flight number whose flight has gone is never read as a gate: the list, and no "Gate AC1234"', () => {
+  const list = [dep('AC649', 30, '')];
+  for (const g of ['AC1234', 'ws 813', 'UA8001']) {
+    const A = app({ list, gate: g, q: '&gate=' + encodeURIComponent(g) }); A.plLink(null); A.plBoot();
+    assert.equal(A.seen(), 'list', g); assert.equal(A.url(), 'https://app.test/app?ap=YQM', g);
+    A.plBoot(); assert.equal(A.step(), 0, g + ': said once');
+  }
+  // a gate of the same shape (a letter, a digit, two more) is still a gate
+  for (const g of ['E108', 'C127']) {
+    const A = app({ list, gate: g }); A.plLink(null); A.plBoot();
+    assert.ok(A.body().includes('Gate <bdi>' + g + '</bdi> is not on the list of departures'), g);
+  }
+  // and one the feed has named is, whoever's code it begins with
+  const K = app({ list, gate: 'AC12' }); K.plNote('YQM', 'dep', [dep('WS1', -400, 'AC12')]); K.plLink(null); K.plBoot();
+  assert.equal(K.seen(), 'page gate AC12');
 });
 
 test('a gate or belt the feed does not name says so and offers the list; nothing is guessed', () => {
@@ -306,6 +424,16 @@ test('the page asks for the weather and the aircraft of one flight, as its card 
   assert.deepEqual([...A.calls], ['ac AC1', 'wx YUL']);
   const B = app({ list: [arr('AC1', 30, '2')], dir: 'arr' }); B.openPlace(P('belt', '2'));
   assert.deepEqual([...B.calls], []);
+});
+
+test('a card under the page of its gate is not drawn again by a refresh, so it asks for no position', () => {
+  const list = [dep('AC1', 30, '4'), dep('AC2', 60, '4')];
+  const A = app({ list }); let stops = 0; A.trkStop = () => stops++;
+  assert.equal(A.plCovers(), false);
+  A.openFlight(list[0]); assert.equal(A.plCovers(), false, 'a card alone');
+  A.openPlaceHere(); assert.equal(A.plCovers(), true); assert.ok(stops > 0, 'its tracker stops');
+  A.plOpen(1); assert.equal(A.plCovers(), false, 'a card on top of the page');
+  assert.match(fnOf('showList'), /&&!\(typeof plCovers==='function'&&plCovers\(\)\)\)\{const g=detailNow\(\);if\(g\)openFlight\(g\);\}/);
 });
 
 // ── 5. THE WORDS ─────────────────────────────────────────────────────────

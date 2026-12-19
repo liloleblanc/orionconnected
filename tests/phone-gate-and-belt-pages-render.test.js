@@ -5,10 +5,12 @@
 // The real app.html at 390x844 and 360x740, in English, French, German and
 // Arabic: every page of tests/render/phone-pages.mjs (a gate with a flight,
 // boarding, empty, unknown; a belt with bags, with flights to come, empty,
-// unknown; Montreal; a flight moved away; one belt number in two terminals) opens from its link, with nothing sideways, nothing cut,
-// no word over two lines, every target 44 px or more and every mark at least
-// as tall as the text beside it. Arabic runs right to left with the codes and
-// times left to right. Every host but this checkout is unreachable
+// unknown; Montreal; a flight moved away; one gate number in two terminals; one
+// belt of flights from three) opens from its link, with nothing sideways,
+// nothing cut, no word over two lines, every target 44 px or more and every
+// mark at least as tall as the text beside it. The two choices that are the
+// tightest are read in Portuguese too, and the belt in Japanese. Arabic runs
+// right to left with the codes and times left to right. Every host but this checkout is unreachable
 // (tests/render/words.mjs serve/browser), and every answer comes from the
 // page's own fixtures. It skips when no Chrome or Chromium is installed, and
 // outside CI unless PHONE_RENDER=1 (a Mac someone is working on).
@@ -17,6 +19,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const FOUR = ['en', 'fr', 'de', 'ar'], LANGS = FOUR.concat('pt', 'ja');
 const url = (f) => pathToFileURL(path.join(__dirname, 'render', f)).href;
 
 test('the phone pages of a gate and a belt: nothing cut, nothing sideways, in four languages at two sizes', { timeout: 6 * 60 * 1000 }, async (t) => {
@@ -44,7 +47,8 @@ test('the phone pages of a gate and a belt: nothing cut, nothing sideways, in fo
     let last = null;
     for (const [width, height] of [[390, 844], [360, 740]]) {
       await S('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
-      for (const lang of ['en', 'fr', 'de', 'ar']) for (const [ap, q, arrivals, then] of P.PAGES) {
+      for (const lang of LANGS) for (const [ap, q, arrivals, then, more] of P.PAGES) {
+        if (!FOUR.includes(lang) && !(more || []).includes(lang)) continue;
         const what = `${ap} ${q} (${arrivals}${then ? ', changed' : ''}) in ${lang} at ${width}x${height}`;
         if (last) await S('Page.removeScriptToEvaluateOnNewDocument', { identifier: last });
         last = (await S('Page.addScriptToEvaluateOnNewDocument', { source: P.BOOT({ lang, arrivals, theme: width === 390 ? 'light' : 'dark' }) })).identifier;
@@ -66,7 +70,7 @@ test('the phone pages of a gate and a belt: nothing cut, nothing sideways, in fo
       }
     }
     assert.deepEqual(faults, [], faults.slice(0, 20).join('\n'));
-    assert.equal(pages, 8 * P.PAGES.length);
+    assert.equal(pages, 2 * P.PAGES.reduce((n, p) => n + FOUR.length + (p[4] || []).length, 0));
     assert.deepEqual(b.errors.filter((e) => !/Failed to load resource/.test(e)), []);
   } finally {
     b.close();

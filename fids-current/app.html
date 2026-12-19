@@ -602,9 +602,9 @@
     padding:14px max(18px,env(safe-area-inset-right)) 14px max(18px,env(safe-area-inset-left));}
   .pl-what{min-width:0;}
   .pl-what .tsv,.pl-what .tic{display:block;width:46px;height:46px;}
-  .pl-what .w{display:block;margin-top:8px;font-size:30px;font-weight:800;line-height:1.05;letter-spacing:-.01em;}
+  .pl-what .w{display:block;margin-top:8px;white-space:nowrap;font-size:30px;font-weight:800;line-height:1.05;letter-spacing:-.01em;}
   .pl-what .tm{display:block;margin-top:5px;font-size:18px;font-weight:700;line-height:1.15;}
-  .pl-num{flex:none;font-size:132px;font-weight:800;line-height:.86;letter-spacing:-.04em;white-space:nowrap;direction:ltr;unicode-bidi:isolate;}
+  .pl-num{flex:none;font-size:132px;font-weight:800;line-height:.86;letter-spacing:-.015em;white-space:nowrap;direction:ltr;unicode-bidi:isolate;}
   .pl-num.l3{font-size:104px;} .pl-num.l4{font-size:82px;} .pl-num.l5{flex:0 1 auto;min-width:0;font-size:44px;line-height:1;letter-spacing:-.01em;white-space:normal;}
   .pl-in2{max-width:640px;margin:0 auto;padding:0 max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left));}
   #plPage .hint{padding:12px 4px 0;font-size:15px;font-weight:700;color:var(--txt);}
@@ -684,6 +684,13 @@
   .pl-rows .fcard .slot .v{font-size:30px;}
   .pl-rows .day{top:calc(env(safe-area-inset-top) + 64px);margin:8px 0 0;padding:4px 0;}
   .pl-rows .day span{font-size:15px;padding:7px 14px;}
+  /* the narrowest phones (320): room for the word beside a belt of three, and
+     for the status beside the box of a new gate */
+  @media (max-width:359px){
+    .pl-num.l3{font-size:78px;} .pl-num.l4{font-size:64px;}
+    .pl-rows .fcard.mv{grid-template-columns:72px minmax(0,1fr) auto;column-gap:8px;padding-inline:10px;}
+    .pl-rows .fcard.mv .hh{font-size:21px;}
+  }
   /* a flight that was on this page and now has another gate */
   .pl-h.chg{color:var(--moved);}
   /* nothing to show: the boards' word for it, and the list */
@@ -692,7 +699,7 @@
   .pl-none .h{font-size:27px;font-weight:800;line-height:1.2;letter-spacing:-.01em;text-wrap:balance;}
   .pl-btn{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:60px;margin:24px 0 0;padding:12px 18px;border:0;border-radius:16px;
     background:var(--band);color:#ffffff;font-size:20px;font-weight:800;line-height:1.15;text-align:center;}
-  .pl-btn .tic{width:26px;height:26px;}
+  .pl-btn .tic,.pl-btn .tsv{flex:none;width:26px;height:26px;}
   .pl-btn + .pl-btn{margin-top:12px;}
   :lang(ja) .pl-none .h,:lang(ja) .pl-h{word-break:auto-phrase;line-break:strict;}
   :lang(zh) .pl-none .h,:lang(zh) .pl-h{word-break:keep-all;overflow-wrap:anywhere;}
@@ -3832,7 +3839,8 @@ function showList(ap,dir,list,feed,o){
   // the Departed fold is closed, and its open page kept saying Boarding.
   // A flight the feed no longer sends keeps its page as last drawn.
   try{const d=document.getElementById('detail');
-    if(DETAIL_K&&d&&d.classList.contains('show')){const g=detailNow();if(g)openFlight(g);}}catch(e){}
+    // (a card under the page of its gate is drawn when the reader is back on it)
+    if(DETAIL_K&&d&&d.classList.contains('show')&&!(typeof plCovers==='function'&&plCovers())){const g=detailNow();if(g)openFlight(g);}}catch(e){}
   // v24262 — and the page of a gate or a belt, from the same new list
   try{if(typeof plDraw==='function')plDraw();}catch(e){}
   return true;
@@ -5136,6 +5144,21 @@ function plUp(id){const e=plEl(id);return !!(e&&e.classList.contains('show'));}
 function plFlat(v){return String(v==null?'':v).toUpperCase().replace(/[\s\-\u2010-\u2015]+/g,'');}
 // a terminal as the boards write it before a belt: T1 is 1
 function plTerm(f){return plFlat(f&&f.terminal).replace(/^T(?=.)/,'');}
+// Where one number is two doors, or two belts, one in each terminal: there the
+// terminal is part of the page, and the reader is asked which. Read off the
+// airports' own feeds (tests/fixtures): New York JFK's gates 1 to 6 and 8 are
+// each in two or three terminals; Toronto's belts 2 and 4 to 9 are in both, as
+// Phoenix's 3 to 5; Boston's 3 is in A and in C; San Diego writes the terminal
+// into the claim (T2-1). Heathrow and Dublin are listed without a captured day
+// to show it: a baggage hall in every terminal, its belts counted from 1, and
+// at Heathrow the gates of terminals 3 and 4 as well.
+// EVERYWHERE ELSE A NUMBER IS ONE DOOR, whatever the feed calls a terminal:
+// Zurich gives a departure its check-in area and Houston an arrival the
+// terminal of its gate, so flights of one gate A85, and of one belt C12, carry
+// several; Keflavik gives the aircraft's stand. Parted by that word, a page
+// left out flights of its own gate (and named the wrong one as next).
+const PL_TWICE={gate:{JFK:1,LHR:1},belt:{YYZ:1,PHX:1,BOS:1,SAN:1,DUB:1,LHR:1}};
+function plHall(f,kind){return PL_TWICE[kind][CURAP]?plTerm(f):'';}
 function plId(p){return p?p.kind+'|'+p.key+'|'+(p.term||''):'';}
 function plDepth(){try{return (history.state&&history.state.n)||0;}catch(e){return 0;}}
 // Kept from each answer, beside the list (fetchDir): every gate or belt the
@@ -5146,7 +5169,7 @@ function plDepth(){try{return (history.state&&history.state.n)||0;}catch(e){retu
 let PL_FRESH=null;
 function plNote(ap,dir,all){
   const arr=dir==='arr', names={};
-  for(const f of (all||[])){const k=plFlat(arr?f.belt:f.gate);if(k){names[k]=1;if(arr&&plTerm(f))names[plTerm(f)+k]=1;}}
+  for(const f of (all||[])){const w=plFlat(arr?f.belt:f.gate);if(w)for(const k of [w].concat(w.split(','))){names[k]=1;if(arr&&plTerm(f))names[plTerm(f)+k]=1;}}
   PL_FRESH=PL_NOTE[ap+'|'+dir]={names:names,down:[]};
 }
 // cardList, called right after it, hands over its rows before it cuts them
@@ -5160,23 +5183,30 @@ function plList(p){
   return n.down.filter(f=>!have.has(flightKey(f))).concat(list);
 }
 // The flights at this gate, or on this belt. A belt can be written with its
-// terminal in front, as the boards write it (belt=A-1); and where two
-// terminals each have a 1, only the one asked for.
+// terminal in front, as the boards write it (belt=A-1): where two terminals
+// each have a 1 (plHall) that is the one asked for, elsewhere it is the belt
+// with every flight on it. Bags on two belts are written together (4, 5): the
+// flight is on the page of each.
 function plRows(list,p){
   const arr=p.kind==='belt', v=f=>plFlat(arr?f.belt:f.gate), mine=(list||[]).filter(f=>f&&(f.dir==='arr')===arr&&v(f));
-  let rows=mine.filter(f=>v(f)===p.key);
-  if(arr&&!rows.length)rows=mine.filter(f=>plTerm(f)&&plTerm(f)+v(f)===p.key);
-  return p.term?rows.filter(f=>!plTerm(f)||plTerm(f)===p.term):rows;
+  const want=p.key.split(',');
+  let rows=mine.filter(f=>v(f).split(',').some(k=>want.includes(k)));
+  if(arr&&!rows.length){
+    const hit=mine.find(f=>plTerm(f)&&plTerm(f)+v(f)===p.key);
+    if(hit)rows=mine.filter(f=>v(f)===v(hit)&&plHall(f,p.kind)===plHall(hit,p.kind));
+  }
+  return p.term?rows.filter(f=>!plHall(f,p.kind)||plHall(f,p.kind)===p.term):rows;
 }
 // What the page says: its name and terminal, or the terminals to choose from;
 // on (bags on belt), down (landed), next, later; and the flights seen here
 // that the airport has since moved to another gate
 function plModel(p,list,now,seen){
   const arr=p.kind==='belt', rows=plRows(list,p), eff=f=>f._revTs||f._ts||0;
-  const terms=[...new Set(rows.map(plTerm).filter(Boolean))];
+  const terms=[...new Set(rows.map(f=>plHall(f,p.kind)).filter(Boolean))];
   const names=(PL_NOTE[CURAP+'|'+(arr?'arr':'dep')]||{}).names||{};
+  const as=rows.length?String(arr?rows[0].belt:rows[0].gate).trim():'';
   const m={known:rows.length>0||!!names[p.key]||(arr&&CURAP==='YQM'&&(p.key===YQM_BELT_MAIN||p.key===YQM_BELT_OVERFLOW)),
-    name:rows.length?String(arr?rows[0].belt:rows[0].gate).trim():p.q, term:terms.length===1?terms[0]:'',
+    name:as&&!/,/.test(as+p.key)?as:p.q, term:terms.length===1?terms[0]:'',
     terms:terms.length>1?terms.sort():[], on:[], down:[], next:null, later:[], moved:[]};
   if(m.terms.length)return m;
   const door=f=>/^(boarding|final|gateclosed)$/.test(f.state), to=[];
@@ -5305,14 +5335,16 @@ function plDraw(){
   PL_ROWS=rows;p.name=name;
   plFit();
   // a flight's card under this page asks for no position while it is covered
-  if(plUp('detail')&&plEl('plPage').classList.contains('over'))trkStop();
+  if(plCovers())trkStop();
 }
-// The city as big as its box takes it, with no word cut
+// The city, and the word of the sign (a Japanese belt beside C12), as big as
+// the box takes them, with no word cut
 function plFit(){
-  document.querySelectorAll('#plBody .pl-city').forEach(function(el){
+  document.querySelectorAll('#plBody .pl-city,#plBody .pl-what .w').forEach(function(el){
     el.style.fontSize='';
     let z=parseFloat(getComputedStyle(el).fontSize)||0;
-    while(z>22&&el.scrollWidth>el.clientWidth){z-=1;el.style.fontSize=z+'px';}
+    const least=el.className==='w'?18:22;
+    while(z>least&&el.scrollWidth>el.clientWidth){z-=1;el.style.fontSize=z+'px';}
   });
 }
 let _plRz=0;
@@ -5323,6 +5355,8 @@ try{document.fonts.addEventListener('loadingdone',plFit);}catch(e){}
 // in it what it is (appPlace, or appDetail with the flight's key k) and how
 // many steps from the list it is (n). Back draws the step it lands on
 // (plPop), with the place the reader had scrolled to.
+// a page is open on top of a flight's card
+function plCovers(){return !!(PL&&plUp('detail')&&plEl('plPage').classList.contains('over'));}
 function plOver(id){plEl('detail').classList.toggle('over',id==='detail');plEl('plPage').classList.toggle('over',id==='plPage');}
 function plStill(id,fn){const e=plEl(id);e.classList.add('still');fn(e);void e.offsetWidth;e.classList.remove('still');}
 function plUrl(p){
@@ -5351,7 +5385,7 @@ function openPlace(p){
 // is the page under it: back to it.
 function openPlaceHere(){
   const f=DETAIL_F; if(!f)return;
-  const arr=f.dir==='arr', kind=arr?'belt':'gate', q=String((arr?f.belt:f.gate)||'').trim(), key=plFlat(q), t=plTerm(f);
+  const arr=f.dir==='arr', kind=arr?'belt':'gate', q=String((arr?f.belt:f.gate)||'').trim(), key=plFlat(q), t=plHall(f,kind);
   if(!key)return;
   if(PL&&PL.kind===kind&&plFlat(PL.name)===key&&PL_ROWS.some(r=>r&&r.flight&&flightKey(r)===DETAIL_K)){closeFlight();return;}
   openPlace({kind:kind,key:key,term:t,q:(arr&&t?t+'-':'')+q});
@@ -5410,13 +5444,15 @@ function plPop(st){
 // ── the link ──
 function plFrom(kind,raw){
   const q=String(raw||'').trim(), key=plFlat(q);
-  return (key&&q.length<=12&&/^[\p{L}\p{N}\s.\/\-]+$/u.test(q))?{kind:kind,key:key,term:'',q:q}:null;
+  return (key&&q.length<=12&&/^[\p{L}\p{N}\s.,\/\-]+$/u.test(q))?{kind:kind,key:key,term:'',q:q}:null;
 }
 function plAsked(){return plFrom(BOOT_BELT?'belt':'gate',BOOT_BELT||(DIR==='dep'?BOOT_GATE:''));}
-// the list is the step under the page, with the gate out of its address
+// the list is the step under the page, with the gate out of its address. Under
+// a belt it is the list of arrivals, and its address says so (screen=baggage,
+// the wall's own word, read at boot): a phone that wakes loads it again.
 function plStart(p){
   BOOT_GATE='';BOOT_BELT='';
-  try{history.replaceState(null,'',plUrl(null));}catch(e){}
+  try{const u=plUrl(null);if(p.kind==='belt')u.searchParams.set('screen','baggage');history.replaceState(null,'',u);}catch(e){}
   openPlace(p);
 }
 // At boot, while the list loads. was: this step's state before the page was
@@ -5434,6 +5470,13 @@ function plBoot(){
   const p=plAsked(); if(!p||!FLIGHTS.length)return;
   const list=plList(p)||[], f=plRows(list,p).length?null:list.find(x=>plFlat(x.flight)===p.key||(x.codeshares||[]).some(n=>plFlat(n)===p.key));
   if(f){BOOT_GATE='';BOOT_BELT='';openFlight(f);}
+  // a flight that has gone from the list is no gate: the list, and its number
+  // out of the address. (An airline's code in front tells it from a gate the
+  // feed does not name, E108, which has its line.)
+  else if(p.kind==='gate'&&PL_FNO.test(p.key)&&AIRLINE[p.key.slice(0,2)]&&!plModel(p,list,Date.now()).known){
+    BOOT_GATE='';
+    try{history.replaceState(null,'',plUrl(null));}catch(e){}
+  }
   else plStart(p);
 }
 window.addEventListener('popstate',function(e){if(plPop(e.state))e.stopImmediatePropagation();});

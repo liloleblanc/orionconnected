@@ -59,6 +59,28 @@ const YUL = [
   yul('A', 'TS731', 'Air Transat', 'PUJ', 'Punta Cana', '16:50', '57', '7', 'Delayed', '17:35'),
   yul('A', 'AF344', 'Air France', 'CDG', 'Paris', '18:05', '51', '7', 'On time'),
 ];
+// a row of an airport whose feed the worker writes in the boards' own shape:
+// New York JFK (gate 5 in terminals 1 and 8, two doors) and Houston (belt C12,
+// one belt, its flights from gates of three terminals)
+function row(no, name, city, place, hm, zone, o) {
+  const t = new Date(Date.UTC(2026, 11, 18, +hm.slice(0, 2) + zone, +hm.slice(3))).toISOString();
+  const here = { airport: { iata: o.ap, icao: 'K' + o.ap }, terminal: o.terminal,
+    scheduledTime: { utc: t.slice(0, 10) + ' ' + t.slice(11, 16) + 'Z', local: `2026-12-18 ${hm}-0${zone}:00` } };
+  const far = { airport: { iata: city, name: place } };
+  if (o.gate) here.gate = o.gate;
+  if (o.belt) here.baggageBelt = o.belt;
+  return { number: no, status: o.status || 'scheduled', codeshareStatus: 'IsOperator', airline: { iata: no.slice(0, 2), name },
+    departure: o.belt ? far : here, arrival: o.belt ? here : far };
+}
+const JFK = [
+  row('AA100', 'American Airlines', 'LHR', 'London', '18:30', 5, { ap: 'JFK', terminal: '8', gate: '5' }),
+  row('AF11', 'Air France', 'CDG', 'Paris', '19:10', 5, { ap: 'JFK', terminal: '1', gate: '5' }),
+];
+const IAH = [
+  row('UA2491', 'United', 'DEN', 'Denver', '15:50', 6, { ap: 'IAH', terminal: 'C', belt: 'C12' }),
+  row('UA1735', 'United', 'ORD', 'Chicago', '16:25', 6, { ap: 'IAH', terminal: 'E', belt: 'C12' }),
+  row('UA6120', 'United', 'AUS', 'Austin', '17:05', 6, { ap: 'IAH', terminal: 'A', belt: 'C12' }),
+];
 // arrivals: 'down', two on the belt and three to come; 'coming', only those to come
 export function answers(arrivals) {
   return {
@@ -66,6 +88,8 @@ export function answers(arrivals) {
     '/yqm/flights/arrivals': { flights: arrivals === 'coming' ? COMING : ARR.concat(COMING) },
     '/flights/yul?direction=dep': { list: YUL }, '/flights/yul?direction=arr': { list: YUL },
     '/api/airport-config/YQM': { font: 'possibility', theme: 'custom', customColors: { hdr: '#28364d' }, logo: { url: '/logos/airports/mark-CYQM-colour.svg' } },
+    '/flights/airports/iata/JFK/': { departures: JFK, arrivals: [] }, '/flights/panynj': { departures: [], arrivals: [] },
+    '/flights/airports/iata/IAH/': { departures: [], arrivals: IAH },
     '/api/airport-config/YUL': { theme: 'custom', customColors: { hdr: '#27272a' } },
     '/flights/cached/': { flights: [] },
     '/acinfo?f=AC8897': { type: 'DH8D', basis: 'usual' }, '/acinfo?f=AC870': { type: 'B77W', basis: 'usual' },
@@ -114,6 +138,11 @@ export const MEASURE = `(function(){
     while((m=re.exec(t))){r.setStart(n,m.index);r.setEnd(n,m.index+m[0].length);var q=[].slice.call(r.getClientRects()).filter(function(x){return x.width>0.5;});
       if(q.some(function(x){return Math.abs(x.top-q[0].top)>4;}))say('a word over two lines',e,m[0]);}
   }
+  // (the rule above reads words with spaces or letters of their own: the one
+  // word of the sign is whole in every script, on one line and in its place)
+  page.querySelectorAll('.pl-what .w').forEach(function(e){r.selectNodeContents(e);var q=[].slice.call(r.getClientRects()).filter(function(x){return x.width>0.5;});
+    if(q.some(function(x){return Math.abs(x.top-q[0].top)>4;}))say('the word of the sign over two lines',e,e.textContent);
+    if(e.scrollWidth>e.clientWidth+1)say('the word of the sign out of its place',e,e.textContent);});
   page.querySelectorAll('button,[role="button"]').forEach(function(e){var b=e.getBoundingClientRect();if(b.width<44||b.height<44)say('a target of '+Math.round(b.width)+'x'+Math.round(b.height),e,e.textContent);});
   page.querySelectorAll('.pl-mk,.fcard .al').forEach(function(e){var i=e.querySelector('img,svg');if(!i)return;var h=0,j=i.getBoundingClientRect().height;
     e.querySelectorAll('span,div').forEach(function(s){if(!s.children.length&&s.textContent.trim())h=Math.max(h,parseFloat(getComputedStyle(s).fontSize));});
@@ -127,14 +156,13 @@ export const MEASURE = `(function(){
   page.querySelectorAll('.tsv,.tic,.ic').forEach(function(e){var b=e.getBoundingClientRect();if(b.width>66||b.height>66)say('a symbol of '+Math.round(b.width)+'x'+Math.round(b.height),e.parentElement,'');});
   return out;
 })()`;
-// What can come to an open page: a flight moved to another gate (its notice),
-// one belt number in two terminals (the choice)
+// What can come to an open page: a flight moved to another gate (its notice)
 const MOVED = "(function(){FLIGHTS.find(function(f){return f.flight==='AC1987';}).gate='5';plDraw();})()";
-const TERMS = "(function(){FLIGHTS.forEach(function(f,i){f.terminal=i%2?'B':'A';});plDraw();})()";
-// The pages the check opens: the link, the arrivals of the day, and what comes
-// to the page
+// The pages the check opens: the link, the arrivals of the day, what comes to
+// the page, and the languages it is read in beside the four (Japanese, whose
+// word for a belt is the longest, beside a belt of three characters)
 export const PAGES = [
   ['YQM', 'gate=4', 'down'], ['YQM', 'gate=3', 'down'], ['YQM', 'gate=2', 'down'], ['YQM', 'gate=14', 'down'],
   ['YQM', 'belt=2', 'down'], ['YQM', 'belt=2', 'coming'], ['YQM', 'belt=1', 'coming'], ['YQM', 'belt=9', 'down'],
-  ['YUL', 'gate=53', 'down'], ['YUL', 'belt=7', 'down'], ['YQM', 'gate=4', 'down', MOVED], ['YUL', 'belt=7', 'down', TERMS],
+  ['YUL', 'gate=53', 'down'], ['YUL', 'belt=7', 'down'], ['YQM', 'gate=4', 'down', MOVED, ['pt']], ['JFK', 'gate=5', 'down', '', ['pt']], ['IAH', 'belt=C12', 'down', '', ['ja']],
 ];
