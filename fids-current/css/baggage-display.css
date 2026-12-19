@@ -172,11 +172,6 @@ body[data-fids-logo-size="medium"] .bidsv2-col-from { font-size: 29px; }
 body[data-fids-logo-size="medium"] .bidsv2-col-time { font-size: 26px; }
 body[data-fids-logo-size="medium"] .bidsv2-col-status { font-size: 26px; }
 
-/* ─── Logo position (responds to body[data-fids-logo-position]) ──── */
-/* v24226 — the center rule is gone with the Center choice (nothing sets this
-   attribute; a saved center draws as Left). */
-body[data-fids-logo-position="right"]  .bidsv2-banner-left { margin-left: auto; padding-right: 32px; }
-
 /* ─── Page indicator at bottom of flight list ─────────────────────── */
 .bidsv2-page-indicator {
   margin-top: auto;

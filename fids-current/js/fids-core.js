@@ -32734,11 +32734,7 @@ const gView = document.getElementById('gateView');
 
       // Only rebuild gate HTML if flight data changed (preserves map)
       // v23925 — the pick above (_gateFlightsAt → _gateFlightLive) already
-      // decided this flight is still the gate's, hold included. This used to
-      // run its own rounded ten-minute clock, which flipped to the welcome
-      // screen about 30 s before the pick dropped the flight and would have
-      // hidden every held one. The welcome branch below is now unreachable.
-      var _showFlight = !!currentFlight;
+      // decided this flight is still the gate's, hold included.
 
       // Re-render key: includes reg-based inbound identifiers so the panel
       // rebuilds when loadFlight() populates window._gateInbound asynchronously.
@@ -32794,51 +32790,6 @@ const gView = document.getElementById('gateView');
       var _gateKey = _computeGateKey();
       if (window._lastGateKey !== _gateKey) {
         window._lastGateKey = _gateKey;
-
-        if (!_showFlight) {
-          // Full welcome/idle screen — replaces entire gate view
-          var _apCity = _cityForIata(iata) || iata;
-          // Build weather widget for welcome screen
-          var _welcomeWx = '';
-          var _tioIdle = TOMORROW_WX[iata];
-          if (_tioIdle && _tioIdle.current && _tioIdle.current.temp !== undefined) {
-            _welcomeWx = '<div style="margin-top:20px;background:rgba(255,255,255,0.06);border-radius:0;padding:16px 24px;backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;gap:16px;border:1px solid rgba(100,160,250,0.35);">'
-              + tioIcon(_tioIdle.current.code, 64)
-              + '<div style="text-align:left;">'
-              + '<div style="font-size:clamp(32px,4vw,48px);font-weight:800;color:#fff;">' + displayTemp(Math.round(_tioIdle.current.temp)) + '</div>'
-              + '<div style="font-size:15px;font-weight:600;color:rgba(255,255,255,0.6);">' + tioLabel(_tioIdle.current.code) + '</div>'
-              + '</div></div>';
-          }
-          var _apName = (AP[iata]||{}).name || '';
-          var _gateNum = currentFlight.gate || subScreenVal || '';
-          var _nextInfo = '';
-          if (currentFlight) {
-            var _nLoc = tc(currentFlight.dest || currentFlight._locCity || '');
-            _nextInfo = '<div style="font-size:clamp(20px,2.2vw,30px);font-weight:700;color:rgba(255,255,255,0.7);letter-spacing:0.04em;margin-top:8px;">'
-              + BoardStrings.fmt('flightToCity', lang, { FLIGHT: currentFlight.flight, CITY: _nLoc }) + ' · ' + (currentFlight.time||'') + '</div>';
-          }
-          gView.innerHTML = '<div style="width:100%;height:100vh;display:flex;flex-direction:column;background:linear-gradient(160deg,rgba(15,23,42,0.6) 0%,rgba(30,41,59,0.4) 35%,rgba(15,23,42,0.6) 70%,rgba(2,6,23,0.7) 100%);overflow:hidden;">'
-            // Top bar with gate number
-            + '<div style="display:flex;align-items:center;justify-content:space-between;padding:28px 48px;">'
-            +   '<div style="font-size:22px;font-weight:700;color:rgba(255,255,255,0.4);letter-spacing:0.04em;">' + _apName + '</div>'
-            +   '<div style="font-size:clamp(36px,4vw,56px);font-weight:900;color:rgba(255,255,255,0.15);letter-spacing:-0.02em;">' + TL('gateDep') + ' ' + _gateNum + '</div>'
-            + '</div>'
-            // Center welcome
-            + '<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:40px;">'
-            +   '<div style="font-size:clamp(24px,2.5vw,36px);font-weight:700;color:rgba(255,255,255,0.9);letter-spacing:0.02em;margin-bottom:20px;">' + TL('welcomeTo') + '</div>'
-            +   '<div style="font-size:clamp(72px,10vw,140px);font-weight:900;color:#fff;letter-spacing:-0.03em;line-height:1;text-align:center;">' + _apCity + '</div>'
-            +   '<div style="width:80px;height:4px;background:rgba(255,255,255,0.15);border-radius:2px;margin:28px 0;"></div>'
-            +   _welcomeWx
-            +   '<div style="font-size:clamp(18px,2vw,26px);font-weight:600;color:rgba(255,255,255,0.25);letter-spacing:0.06em;margin-bottom:24px;margin-top:28px;">' + BoardStrings.bs('nextDepGate', lang) + '</div>'
-            +   _nextInfo
-            + '</div>'
-            // Bottom clock
-            + '<div style="display:flex;align-items:center;justify-content:center;padding:24px 48px;border-top:1px solid rgba(255,255,255,0.06);">'
-            +   '<div style="font-size:clamp(40px,4vw,64px);font-weight:800;color:rgba(255,255,255,0.12);font-variant-numeric:tabular-nums;" id="dedicatedBannerClock">' + timeStr + '</div>'
-            + '</div>'
-            + '</div>';
-          return;
-        }
 
         // Preserve map across rebuilds: detach, rebuild, re-attach.
         // Take Leaflet's OWN container, not getElementById('gateMapBox') —
