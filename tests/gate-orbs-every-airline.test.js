@@ -1636,9 +1636,11 @@ test('the boarding shelf takes the look of the rail: the ground of its emblem or
   assert.match(SHELF_BADGES, /var _birRailInk = _birF8 \? '#141414' : '#fff';\s*\n\s*if \(!_birF8 && _birLook && \(!_birLook\.css \|\| !\/\^#f\{3\}\(f\{3\}\)\?\$\/i\.test\(_birLook\.ink\)\)\) _birRailInk = _birLook\.ink;/,
     'the ink of the look wherever the gate writes its own discs, and wherever the row names an ink that is not white');
   assert.match(CORE, /_birParts\.badge \+ 'color:' \+ _birRailInk \+ ';'/, 'the emblem orb of the shelf carries the ink of its badges');
-  // the shelf chip has no ink rule of its own: it takes the colour of its badge (the base rule and the rule of
-  // the column both leave it out, and the only rules that reach it are American and Porter, whose badges the stylesheet paints)
-  const chipRules = CSS.replace(/\/\*[\s\S]*?\*\//g, '').split('}').map((r) => r.slice(0, r.indexOf('{'))).filter((sel) => /\.v2-fi-orbcode\b/.test(sel) && !/:not\(\.v2-fi-orbcode-onaccent\)/.test(sel));
+  // the shelf chip has no ink rule of its own: it takes the colour of its badge (the white of the base and the rule
+  // of the column both leave it out, and the only inks that reach it are American and Porter, whose badges the
+  // stylesheet paints). The type of the code, its size and its weight, is one rule for both badges and sets no ink
+  // (tests/orb-code-ink.test.js).
+  const chipRules = CSS.replace(/\/\*[\s\S]*?\*\//g, '').split('}').filter((r) => /(?:^|[\s;{])(?:color|-webkit-text-fill-color)\s*:/.test(r.slice(r.indexOf('{')))).map((r) => r.slice(0, r.indexOf('{'))).filter((sel) => /\.v2-fi-orbcode\b/.test(sel) && !/:not\(\.v2-fi-orbcode-onaccent\)/.test(sel));
   assert.ok(chipRules.length >= 2 && chipRules.every((sel) => /data-gate-airline[*]?="(PD|AA|AAL|AMERICAN)"/.test(sel)), chipRules.map((r) => r.replace(/:not\(#_\)/g, '').trim()).join(' | '));
   let n = 0;
   const white = [], inked = [], cssInked = [];

@@ -18487,7 +18487,7 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
    characters is the whole design space here — every IATA code is exactly
    three — so it can be set tight and centred without a fitter.
    ═════════════════════════════════════════════════════════════════════════ */
-html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap .v2-fi-iconcol .v2-fi-orbcode:not(.v2-fi-orbcode-onaccent) {
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap .v2-fi-iconcol .v2-fi-orbcode {
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -18498,9 +18498,14 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
   font-weight: 700 !important;
   letter-spacing: 0.5px !important;
   line-height: 1 !important;
+  white-space: nowrap !important;
+}
+/* v24259: the white is the only part the boarding shelf leaves out (its chip takes the colour its badge
+   writes). The mark that says so used to leave out the whole rule, so the code on the boarding shelf
+   fell to the plain 16px of the page, thin, beside 31px bold on the rail. */
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap .v2-fi-iconcol .v2-fi-orbcode:not(.v2-fi-orbcode-onaccent) {
   color: #ffffff !important;
   -webkit-text-fill-color: #ffffff !important;
-  white-space: nowrap !important;
 }
 
 /* ══ THE BILINGUAL SEPARATOR, KEYED TO THE ELEMENT — THIRD TIME ══════════

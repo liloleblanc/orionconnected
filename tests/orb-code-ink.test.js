@@ -126,3 +126,20 @@ test('_gateOrbParts still gives those ten a light disc', () => {
   assert.match(SRC, /var DISC = \(!isTile && LIGHT_DISC\[c\]\) \? LIGHT : ACC;/,
     'the light disc must still be conditional on !isTile');
 });
+
+test('the boarding shelf draws the code of its badge in the type of the rail: one size, one weight', () => {
+  // the mark of the shelf's chip leaves out the ink of the rail, never its type: with the size and the
+  // weight left out too, the code was drawn at the plain 16px of the page, thin, in a 79px badge
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'fids-current', 'css', 'display-overrides.css'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = css.split('}').map((r) => [r.slice(0, r.indexOf('{')).trim(), r.slice(r.indexOf('{') + 1)])
+    .filter(([sel]) => /\.g8-wrap \.v2-fi-iconcol \.v2-fi-orbcode(?::not\(\.v2-fi-orbcode-onaccent\))?$/.test(sel) && !/data-gate-airline/.test(sel));
+  const type = rules.filter(([, body]) => /font-size:/.test(body));
+  assert.equal(type.length, 1, 'one rule sets the type of the code');
+  assert.doesNotMatch(type[0][0], /onaccent/, 'it reaches the badge of the rail and the badge of the shelf');
+  assert.match(type[0][1], /font-weight: 700 !important/);
+  assert.doesNotMatch(type[0][1], /(^|[\s;])color:|text-fill-color/, 'and it sets no ink');
+  const white = rules.filter(([, body]) => /color: #ffffff !important/.test(body));
+  assert.equal(white.length, 1);
+  assert.match(white[0][0], /:not\(\.v2-fi-orbcode-onaccent\)$/, 'the white stays the rail\'s own');
+});
