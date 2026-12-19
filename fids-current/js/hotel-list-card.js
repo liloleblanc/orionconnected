@@ -60,8 +60,9 @@
    shows without one).
 
    THINGS TO SEE AND PLACES TO EAT (v24264): the same cards for a city of PLACES (Moncton), in a
-   slot of their own (the slide type is placelist) right after the hotel lists, by category
+   slot of their own (the slide type is placelist) after the hotel lists, by category
    (PLACE_AREAS): a line for each place with its name, street address and telephone, five a card.
+   A category with fewer than PLACES_MIN places open on the day has no card; the phone lists it.
    No logo, so a card has no logo cell. A place with an official English and French name shows
    both, in the order of the board, as every pair on it. The navy foot says what the list is:
    free guest information, no endorsement. Its scan code opens the whole list in the phone app
@@ -69,7 +70,7 @@
    places to eat, so the slot is never longer than the hotel lists. Nothing closed for the
    season, nothing held back.
    OFF: the cards show under their review link only (?placelist=YQM&scene=placelist, both groups
-   one after the other) until PLACES_ON is true, the one line that puts them in the deck.
+   one after the other) until PLACES_ON is true, the line that puts them in the deck.
    DATA: data/places/<code>.json, made by scripts/places/build-runtime.js from the checked file
    (scripts/places/data/<code>.json: the page each fact was read on, and the day). */
 (function (root, factory) {
@@ -115,8 +116,11 @@
   var TRIM = /^inset\(([\d.]+)% ([\d.]+)% ([\d.]+)% ([\d.]+)%\)$/;
   // THINGS TO SEE AND PLACES TO EAT. This line is the switch: false, the cards show under their
   // review link only (?placelist=YQM); true, they take their turn on every gate whose flight goes
-  // to a city of PLACES, right after the hotel lists. Nothing else has to change.
+  // to a city of PLACES, after the hotel lists. The change that turns them on also updates the
+  // test that holds them off (tests/place-list-cards.test.js, off by default) and the build number.
   var PLACES_ON = false;
+  // a card only for a category with at least this many places open: one line alone is a blank card
+  var PLACES_MIN = 2;
   // The cities with a checked list of places (data/places/<code>.json): the build step
   // (scripts/places/build-runtime.js), the phone app and the tests read this one.
   var PLACES = ['YQM'];
@@ -348,10 +352,12 @@
   // The city whose places a gate shows: the review link's; else, once the cards are on, the one
   // its flight goes to, as for the hotels.
   function placesCity() { return placesReview() || (PLACES_ON ? goesTo(PLACES) : ''); }
-  // The cards of one turn of the slot: under the review link every card; on a gate, one group a
-  // pass of the deck (the other one when it has nothing open).
+  // The cards of one turn of the slot, each with at least PLACES_MIN places open (the phone app
+  // lists the others too, from placeCards): under the review link every card; on a gate, one
+  // group a pass of the deck (the other one when it has no card).
   function placesShown(doc, o) {
-    var list = placeCards(doc, o.date == null ? null : o.date, o.tz, o.L);
+    var list = placeCards(doc, o.date == null ? null : o.date, o.tz, o.L)
+      .filter(function (c) { return c.hotels.length >= PLACES_MIN; });
     if (o.all) return list;
     var g = PLACE_GROUPS[Math.max(0, Number(o.pass) || 0) % PLACE_GROUPS.length];
     var one = list.filter(function (c) { return c.group === g; });
@@ -1175,6 +1181,7 @@
     media: media,
     PLACES: PLACES,
     PLACES_ON: PLACES_ON,
+    PLACES_MIN: PLACES_MIN,
     PLACE_GROUPS: PLACE_GROUPS,
     PLACE_AREAS: PLACE_AREAS,
     PLACE_HEAD: PLACE_HEAD,

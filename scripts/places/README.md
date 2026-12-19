@@ -9,22 +9,25 @@ Never edit the copy by hand.
 
 ## Adding or checking a place
 
-- Read the name, street address, telephone and status again on the page of the place itself, or on the listing of the tourism board. Write down the address of the page and the day it was read, for each fact, under `verified`.
+- Read the name, street address, telephone and status again on the site of the place itself, on the site of its city, or on the listing of the tourism board. Write down the address of the page and the day it was read, for each fact, under `verified`.
 - Never take a fact from a map service or a review site. A site that refuses automated reading is left alone (`refused`).
 - A place whose status cannot be read is not listed. Set `listed` to `false` and say why in `not_listed_reason`, or put it under `excluded`.
 - A place that closes for part of the year has its opening days under `season`. It is shown only on those days. The days are those of one year, so they are read again before the next season.
 - No prices, offers, slogans, ratings or opening hours. No bars, and no alcohol brand as a place.
-- `names.en` and `names.fr` only when the place gives both names itself.
+- `names.en` and `names.fr` only when the place, or the city it is in, gives both names on its own site.
+- Where the page prints an address another way than the card shows it, or prints no town, say so in a `note`, with the page the town was read on under `verified.town`.
 
 ## Looking at the cards
 
-- Gate: `gids.html?ap=YYZ&gate=C30&placelist=YQM&scene=placelist` shows every card in turn.
+- Gate: `gids.html?ap=YYZ&gate=C30&placelist=YQM&scene=placelist` shows every card in turn. A category with fewer than two places open on the day has no card (`PLACES_MIN`); the phone still lists it.
 - Phone: `app.html?places=YQM`, and `&area=cafes` to open at one category.
 
 ## Turning them on
 
-The cards are off. One line turns them on, in `fids-current/js/hotel-list-card.js`:
+The cards are off. The switch is one line in `fids-current/js/hotel-list-card.js`:
 
     var PLACES_ON = false;
 
-With `true`, the gate of a flight to Moncton shows them right after the hotel list: things to see on one pass, places to eat on the next.
+The same change must also update the test that holds the cards off ("off by default" in `tests/place-list-cards.test.js`, and its `SWITCH` line) and the build number, as any change to the boards does.
+
+With `true`, the gate of a flight to Moncton shows them after the hotel list: things to see on one pass of the deck, places to eat on the next. A board that loads the gate page afresh each time it shows it (`rotate.html`, the stream tour) starts at the first pass every time, so it shows things to see and seldom places to eat: settle that before turning the cards on.

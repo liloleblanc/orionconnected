@@ -7,12 +7,12 @@
  "about": "Things to see and places to eat in and around Moncton, for the cards of the gate centre deck and the list in the phone app (HotelListCard, the places part). Guest information only: a name, a street address and a telephone.",
  "runtime": "fids-current/data/places/yqm.json, made by node scripts/places/build-runtime.js. Edit this file, never that one.",
  "rules": {
-  "source": "Every fact was read on the place’s own page on the day in \"checked\". The two tourism boards refused automated reading, so nothing comes from them. Never a map service or a review site.",
+  "source": "Every fact was read on the place’s own site, or on the site of the City of Moncton for a place in the city, on the day in \"checked\"; a note says where the page prints it another way. The two tourism boards refused automated reading, so nothing comes from them. Never a map service or a review site.",
   "status": "A place is listed only when its own page shows it is trading: opening hours, shows on sale, or a season with its days.",
   "season": "A place with a season has its days (from, to: both open) and the year they were printed for. It shows on those days only.",
   "one_line": "One line for a name: a place with more than one address has the Moncton one, the others are in other_addresses.",
   "order": "Inside a category by town (Moncton, Dieppe, Riverview, Shediac, Pointe-du-Chêne, Memramcook, Alma), then by name. Nobody is first by choice.",
-  "names": "names holds the official English and French names when both were read; a board shows both, in its own order. Otherwise the one name there is.",
+  "names": "names holds the official English and French names when both were read on the place’s own site or on the City of Moncton’s; a board shows both, in its own order. Otherwise the one name there is.",
   "never": "No price, no offer, no slogan, no rating, no opening hours on a card; no bar or brewery; nothing about oil or gas."
  },
  "towns": [
@@ -807,7 +807,14 @@
     "street": {
      "verified": true,
      "source": "https://parks.canada.ca/pn-np/nb/fundy",
-     "checked": "2026-12-18"
+     "checked": "2026-12-18",
+     "note": "The page prints \"Visitor Centre, 8642 Route 114, Fundy National Park, NB E4H 4V2\", with no town; the town on the card is the village beside the park (town, below)."
+    },
+    "town": {
+     "verified": true,
+     "source": "https://parks.canada.ca/pn-np/nb/fundy/visit",
+     "checked": "2026-12-18",
+     "note": "The page gives the park’s postal address in Alma, N.B., and says the park is located near the Village of Alma, on Highway 114."
     },
     "phone": {
      "verified": true,
@@ -981,12 +988,13 @@
      "verified": true,
      "source": "https://www.skyzone.com/ca-moncton/",
      "checked": "2026-12-18",
-     "note": "The page prints \"615 St George Blvd\"."
+     "note": "In the business details the page itself carries (\"615 St George Blvd\"), not printed as a line of text in the page as it was read."
     },
     "phone": {
      "verified": true,
      "source": "https://www.skyzone.com/ca-moncton/",
-     "checked": "2026-12-18"
+     "checked": "2026-12-18",
+     "note": "In the business details the page itself carries, as its address is."
     },
     "status": {
      "verified": true,
@@ -1031,12 +1039,14 @@
     "street": {
      "verified": true,
      "source": "https://www.avenircentre.com/venue-info/contact/",
-     "checked": "2026-12-18"
+     "checked": "2026-12-18",
+     "note": "Read again the same day on the City of Moncton’s page about the centre, https://www.moncton.ca/en/things-do-arenas/avenir-centre (\"150 Canada St., Moncton\"); the centre’s own site refused a second automated reading."
     },
     "phone": {
      "verified": true,
      "source": "https://www.avenircentre.com/venue-info/contact/",
-     "checked": "2026-12-18"
+     "checked": "2026-12-18",
+     "note": "The same telephone on the City of Moncton’s page about the centre."
     },
     "status": {
      "verified": true,
@@ -1046,9 +1056,9 @@
     },
     "name_fr": {
      "verified": true,
-     "source": "https://www.moncton.ca/fr/a-faire-et-a-voir/le-mascaret",
+     "source": "https://www.moncton.ca/fr/a-faire-et-a-voir-arenas/centre-avenir",
      "checked": "2026-12-18",
-     "note": "The French name in the menu of the City of Moncton site; the French site of the centre itself refuses automated readers and was not read."
+     "note": "The title of the City of Moncton’s own page about the centre; the French site of the centre itself refuses automated readers and was not read."
     }
    }
   },

@@ -590,6 +590,8 @@
     font-size:27px;font-weight:600;line-height:1.18;color:var(--txt);}
   .hl-g [lang="ja"],.hl-g [lang|="zh"],.hl-g [lang="ar"]{font-family:var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;}
   .hl-g:first-child{margin-top:12px;}
+  /* a title of two lines breaks near its middle, never with one word alone on the second */
+  .hl-g{text-wrap:balance;}
   .hl-g{scroll-margin-top:72px;}
   .hl-legend{display:flex;align-items:center;gap:8px;margin:-2px 4px 8px;font-size:13px;font-weight:600;color:var(--muted);}
   .hl-legend .hl-ico{color:#b8862f;width:20px;height:20px;}

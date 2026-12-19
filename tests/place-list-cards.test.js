@@ -7,8 +7,8 @@
 // The cards of the hotel lists for the things to see and places to eat of a
 // city (Moncton first), by category: a name, a street address and a telephone
 // a line, no logo, one scan code a card to the whole list in the phone app.
-// Every fact was read on the own page of the place, with the day. Off: the
-// cards answer only to their review link until PLACES_ON is true.
+// Every fact was read on the site of the place or of its city, with the day.
+// Off: the cards answer only to their review link until PLACES_ON is true.
 // ══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -80,6 +80,11 @@ test('every listed place has its facts, the page each was read on, and the day',
   // what was left out says why
   assert.ok(DOC.excluded.length > 10);
   for (const e of DOC.excluded) { assert.ok(e.name && e.reason && e.kind, e.name); assert.ok(!names.includes(e.name), e.name + ' is not listed'); }
+  // an address shown with a town its page does not print says where the town was read
+  const fundy = DOC.places.find((p) => p.id === 'fundy-national-park').verified;
+  assert.ok(/8642 Route 114/.test(fundy.street.note) && fundy.town.verified === true && /Alma/.test(fundy.town.note));
+  // a French name comes from the place or from its city, never from a menu or a page about something else
+  assert.match(DOC.places.find((p) => p.id === 'avenir-centre').verified.name_fr.source, /\/centre-avenir$/);
   // a site that refused an automated reader is the source of nothing
   for (const r of DOC.refused) for (const p of DOC.places) for (const f of Object.values(p.verified)) assert.ok(!f.source.startsWith(r.site), p.id + ' rests on ' + r.site);
 });
@@ -137,7 +142,28 @@ test('nothing closed for the season, nothing held back, nothing unverified', () 
   }
 });
 
-test('off by default: no gate shows the cards, only the review link, and one line turns them on', () => {
+test('a category with one place open has no card on a gate, and the phone still lists it', () => {
+  assert.equal(H.PLACES_MIN, 2);
+  // in January the zoo is closed, so Sky Zone is alone under Family outings
+  const alone = H.placeCards(RUN, JAN).find((c) => c.area === 'outings');
+  assert.deepEqual(Array.from(alone.hotels, (h) => h.id), ['sky-zone'], 'the phone lists it');
+  assert.ok(!areas(build(['en', 'fr'], { date: JAN })).includes('outings'), 'not under the review link');
+  assert.deepEqual(areas(H.buildPlaces(RUN, ['en', 'fr'], { date: JAN, pass: 0 })), ['museums', 'nature', 'shows'], 'not on a gate');
+  assert.ok(areas(build(['en', 'fr'])).includes('outings'), 'two places in December: the card is there');
+  // no day of the year leaves a card of one line, or a pass with no card
+  for (let d = 0; d < 366; d++) for (const pass of [0, 1]) {
+    const v = views(H.buildPlaces(RUN, ['en'], { date: new Date(2028, 0, 1 + d, 12), pass }));
+    assert.ok(v.length >= 2 && v.every((x) => x.split('<li ').length > 2), 'day ' + d + ', pass ' + pass);
+  }
+  // a group with no card of its own gives its pass to the other; nothing at all is an empty slot
+  const few = (keep) => Object.assign({}, RUN, { places: RUN.places.filter(keep) });
+  const eatOnly = few((p) => H.PLACE_AREAS.eat.includes(p.area) || p.id === 'sky-zone');
+  assert.deepEqual(areas(H.buildPlaces(eatOnly, ['en'], { date: JAN, pass: 0 })), Array.from(H.PLACE_AREAS.eat));
+  assert.equal(H.buildPlaces(few((p) => p.id === 'sky-zone'), ['en'], { date: JAN, all: true }), '');
+});
+
+test('off by default: no gate shows the cards, only the review link', () => {
+  // the change that turns the cards on updates SWITCH, above, and this test with it
   assert.equal(SRC.split(SWITCH).length, 2, 'the switch is one line');
   assert.equal(H.PLACES_ON, false);
   const flight = { _gateCurrentFlight: { _locIata: 'YQM' } };
@@ -200,6 +226,8 @@ test('no type under 18 px at 1680x1050, whatever the number of lines, and fewer 
   const CSS = read('fids-current/css/hotel-list-card.css');
   const m = /\.hlc--places \.hlc-list\{ --hlc-name:calc\(\(([\d.]+) - ([\d.]+) \* var\(--hlc-rows\)\) \* var\(--hlc-px\)\); --hlc-info:calc\(\(([\d.]+) - ([\d.]+) \* var\(--hlc-rows\)\) \* var\(--hlc-px\)\); \}/.exec(CSS);
   assert.ok(m);
+  // the lines share the whole height of the list, two of them half each: no empty half
+  assert.match(CSS, /\.hlc--places \.hlc-row\{ flex:1 1 0; max-height:50%; \}/);
   const size = (rows) => [m[1] - m[2] * rows, m[3] - m[4] * rows];
   assert.deepEqual(size(H.PER_CARD), [28, 20], 'a full card reads as a hotel card');
   for (let rows = 1; rows < H.PER_CARD; rows++) { assert.ok(size(rows)[0] > size(rows + 1)[0] && size(rows)[1] > size(rows + 1)[1]); assert.ok(size(rows)[1] >= 18); }
@@ -219,6 +247,8 @@ test('every word is in the store in nine languages, and each language reads its 
     assert.ok(html.includes('lang="' + l + '"'));
     assert.equal(/dir="rtl"/.test(html), l === 'ar', l + ': right to left only in Arabic');
   }
+  // the list goes out to Shediac, Memramcook and Alma, so a title never says the city alone
+  for (const k of Object.values(H.PLACE_TITLE)) assert.deepEqual([B.STR[k].en.includes('in and around {CITY}'), B.STR[k].fr.includes('à {CITY} et aux environs'), B.STR[k].de.includes('im Raum {CITY}')], [true, true, true], k);
   // a heading that is the same word in both languages is said once
   const r = views(build(['en', 'fr'])).find((v) => v.includes('data-area="restaurants"'));
   assert.equal(text(r).split(/\bRestaurants\b/).length - 1, 1);
@@ -307,6 +337,7 @@ test('the rendered language check reads every card under the review pin, in ever
 test('a scan opens the phone list clear of the top bar, and the place is set again once the type is in', () => {
   const APP = read('fids-current/app.html');
   assert.match(APP, /\.hl-sec\{[^}]*scroll-margin-top:72px;/);
+  assert.match(APP, /\.hl-g\{text-wrap:balance;\}/, 'a title of two lines is not left with one word on the second');
   assert.match(APP, /\.hl-g\{scroll-margin-top:72px;\}/, 'the title of a group stands clear of the bar as a category does');
   const open = APP.slice(APP.indexOf('function openPlaces('), APP.indexOf('function closeHotels('));
   assert.match(open, /document\.fonts\.ready\.then\(function\(\)\{if\(!moved&&HL_PLACES&&HL_AREA===area\)go\(\);\}\)/);
