@@ -520,7 +520,7 @@ test('where the box is not shown, Find a Flight is: every board keeps a way to s
   }
 });
 
-test('the gate or belt box has a heading: Gate on a gate screen, Belt in the baggage hall, none on the main board', () => {
+test('the gate or belt box has a heading: Gate on a gate screen, Carousel in the baggage hall, none on the main board', () => {
   const b = boardBar('fids.html');
   const head = b.head();
   assert.ok(head, 'the heading is built');
@@ -531,7 +531,7 @@ test('the gate or belt box has a heading: Gate on a gate screen, Belt in the bag
   assert.equal(b.hidden(head), false);
   assert.equal(head.textContent, 'Gate');
   b.p.ctx.changeScreenType('baggage');
-  assert.equal(head.textContent, 'Belt');
+  assert.equal(head.textContent, 'Carousel');
   b.p.ctx.changeScreenType('main');
   assert.equal(b.hidden(head), true);
   const t = boardBar('traffic.html');

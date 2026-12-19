@@ -43304,7 +43304,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24267';
+var FIDS_BUILD_TAG = 'v24268';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -54794,11 +54794,9 @@ function toggleCardExpand(card) {
   var dir = card.getAttribute('data-dir') || 'dep';
   var isDep = dir === 'dep';
 
-  // Gate / Terminal
-  if (f.gate && f.gate !== '—') {
-    var gateLabel = isDep ? TLs('gateDep') : TLs('gateArr');
-    rows.push({ label: gateLabel, value: f.gate });
-  }
+  // Gate, or on arrivals the carousel: the one the card shows, with its word
+  var goTo = _mobilePlaceToGo(f, isDep);
+  if (goTo) rows.push({ label: TLs(goTo.key), value: goTo.val });
   if (f.terminal && f.terminal !== '—') {
     rows.push({ label: TLs('termDep'), value: f.terminal });
   }
@@ -54850,18 +54848,19 @@ function toggleCardExpand(card) {
   }
 
   // Action button — for departures with a gate, link to the gate screen.
-  // For arrivals with a carousel, link to the baggage screen. This restores
+  // For arrivals with a carousel, link to the baggage screen: the carousel the
+  // card shows (_belt), never the gate the plane parks at. This restores
   // the ability to jump to the dedicated gate/baggage display per flight,
   // which was the original v218.5 navigation behavior.
   var actionBtn = '';
-  if (homeIata && f.gate && f.gate !== '—') {
+  if (homeIata && goTo && goTo.key === (isDep ? 'gateDep' : 'gateArr')) {
     var screenUrl, btnLabel;
     if (isDep) {
       screenUrl = _fidsBoardLink(homeIata, 'gids', { gate: f.gate });
       btnLabel = BoardStrings.fmt('openGateScreen', lang, { GATE: f.gate });
     } else {
-      screenUrl = _fidsBoardLink(homeIata, 'bids', { belt: f.gate });
-      btnLabel = BoardStrings.fmt('openCarouselScreen', lang, { GATE: f.gate });
+      screenUrl = _fidsBoardLink(homeIata, 'bids', { belt: f._belt });
+      btnLabel = BoardStrings.fmt('openCarouselScreen', lang, { GATE: goTo.val });
     }
     actionBtn = '<a class="cep-action" href="' + screenUrl + '" onclick="event.stopPropagation();">' +
       '<span class="ti ti-external-link"></span> ' + btnLabel +

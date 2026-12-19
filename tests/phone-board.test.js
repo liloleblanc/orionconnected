@@ -189,3 +189,39 @@ test('a status on two lines breaks between its phrases, never inside one', () =>
   assert.equal(whole('On time'), 'On\u00a0time');
   assert.equal(whole(''), '');
 });
+
+test('a tap on an arrival names its carousel and opens it, never the gate the plane parks at', () => {
+  const STORE = require('../fids-current/js/board-strings.js');
+  const tap = (o, dir) => {
+    const f = flight(o); let html = '';
+    const card = { querySelector: () => null, getAttribute: (k) => (k === 'data-flight' ? f.flight : dir), classList: { add() {} }, insertAdjacentHTML: (w, h) => { html = h; } };
+    const env = {
+      window: { _mobilePageFlights: [f] }, document: { getElementById: () => ({ value: 'YQM' }) }, TL: (k) => (LS[k] ? LS[k].en : k), SL: (x) => x, lang: 'en', BoardStrings: STORE,
+      cityCode: (c) => c, formatAircraft: (x) => x, _acResolvedGet: () => null, AIRLINE_NAME: {}, TOMORROW_WX: {}, displayTemp: (t) => t, tc: (x) => x,
+      _fidsBoardLink: (ap, page, q) => page + '?' + JSON.stringify(q)
+    };
+    const k = Object.keys(env);
+    new Function(...k, fn('_mobilePlaceToGo') + fn('toggleCardExpand') + '; return toggleCardExpand;')(...k.map((x) => env[x]))(card);
+    const row = /<span class="cep-label">(Gate|Carousel)<\/span><span class="cep-value">([^<]*)</.exec(html), a = /<a class="cep-action" href="([^"]*"[^"]*"[^"]*"[^"]*"[^"]*)" onclick[^>]*>\s*<span[^>]*><\/span>\s*([^<]*)<\/a>/.exec(html);
+    return [row ? row[1] + ' ' + row[2] : '', a ? a[1] : '', a ? a[2] : ''];
+  };
+  assert.deepEqual(tap({ gate: '4', _belt: '2' }, 'arr'), ['Carousel 2', 'bids?{"belt":"2"}', 'Open carousel 2 screen']);
+  assert.deepEqual(tap({ gate: '4', _belt: 'T3-12' }, 'arr'), ['Carousel 12', 'bids?{"belt":"T3-12"}', 'Open carousel 12 screen'], 'the screen is asked by the whole name of the belt');
+  assert.deepEqual(tap({ gate: '4', _belt: '' }, 'arr'), ['Gate 4', '', ''], 'no carousel known: the gate under its own word, and no button');
+  assert.deepEqual(tap({ gate: '4', _belt: '2' }, 'dep'), ['Gate 4', 'gids?{"gate":"4"}', 'Open gate 4 screen']);
+});
+
+test('one word for the carousel on the phone and the boards, in the nine languages', () => {
+  const STORE = require('../fids-current/js/board-strings.js');
+  for (const L of LANGS) assert.equal(STORE.bs('appBelt', L), STORE.bs('colBelt', L), L);
+});
+
+test('in the dark every status of the phone list has colours of its own', () => {
+  const css = rd('fids-current/css/mobile-display.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const at = css.indexOf('(prefers-color-scheme: dark)');
+  assert.ok(at > 0);
+  const of = (t) => new Set([...t.matchAll(/\.cc-status\.(p-[a-z]+)/g)].map((m) => m[1]));
+  const light = of(css.slice(0, at)), dark = of(css.slice(at));
+  assert.ok(light.size >= 12, 'the statuses are read: ' + light.size);
+  assert.deepEqual([...light].filter((c) => !dark.has(c)), []);
+});
