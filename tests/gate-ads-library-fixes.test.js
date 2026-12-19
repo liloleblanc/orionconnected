@@ -3,15 +3,12 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // v24252 — GATE ADS AND THE LIBRARY IN THE OLD MENU: SMALL FIXES.
 //
-//  1. The pick window (Media, Airlines, + Pick from Library) is borrowed by
-//     the library editor (Edit), which puts its own Save in the footer. A pick
-//     opened after an edit that was left any way but its own Cancel showed
-//     Save: pressing it saved the earlier library item, added nothing and said
-//     Saved. Opening a pick now puts Add Selected back (every close already did,
-//     v24232).
-//  2. The library editor and the bulk tool told staff to run a programmer
-//     command (wrangler deploy) when the server did not take a category: they
-//     now say what to do in plain words.
+//  1. (The pick window of the Media tab and the library editor that borrowed
+//     it: both are on the settings page since v24256 and gone from this menu,
+//     old-media-tab-moves.test.js.)
+//  2. The bulk tool (Stock pictures, Sort the library since v24256) told staff
+//     to run a programmer command (wrangler deploy) when the server did not
+//     take a category: it now says what to do in plain words.
 //  3. The library picker (Pick from Library) wrote the label, the address and
 //     the id of each item into its grid as they were: a label with markup in it
 //     (a stock search title) broke its card. They are escaped.
@@ -176,129 +173,15 @@ function makeDom() {
   return { document, El, body };
 }
 
-// ═══ 1. the pick window after a library edit ════════════════════════════════
-
-// The Media tab as it is: the pick window of menu.html, and the real
-// functions of menu.js that open, edit, close and confirm it.
-function mediaTab() {
-  const dom = makeDom();
-  const d = dom.document;
-  const at = read('menu.html').indexOf('<div id="mlPickerModal"');
-  assert.ok(at >= 0, 'menu.html has the pick window');
-  // the window markup, up to its own closing div
-  const re = /<div\b|<\/div>/g; re.lastIndex = at; let depth = 0, m, end = -1;
-  while ((m = re.exec(read('menu.html')))) { depth += m[0] === '</div>' ? -1 : 1; if (depth === 0) { end = re.lastIndex; break; } }
-  const host = d.createElement('div');
-  host.innerHTML = read('menu.html').slice(at, end);
-  dom.body.appendChild(host);
-  const sel = d.createElement('select'); sel.id = 'mlAssignAirline'; sel.value = 'AC'; dom.body.appendChild(sel);
-  const calls = { updateItem: [], assignFlash: [], libFlash: [] };
-  const src = `
-    var _libCache = { items: [
-      { id: 'lib-ad', type: 'image', label: 'Air Nova spread', url: 'https://example.com/a.png', category: 'ads', playback: {} },
-      { id: 'lib-vid', type: 'video', label: 'Sky loop', url: 'https://example.com/b.mp4', category: 'ads', playback: {} },
-      { id: 'lib-vid2', type: 'video', label: 'Cloud day', url: 'https://example.com/c.mp4', category: 'ads', playback: {} }
-    ] };
-    var _assignWorking = { airlines: { AC: { videos: { mode: 'rotate', itemIds: ['lib-vid'], primaryId: 'lib-vid' }, images: { mode: 'rotate', itemIds: [], primaryId: null } } } };
-    var _currentAirline = 'AC', _pickerSlot = null, _pickerSelected = {};
-    function _esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
-    function _libFlash(m) { calls.libFlash.push(m); }
-    function _assignFlash(m) { calls.assignFlash.push(m); }
-    function _assignTouched() {}
-    function _renderAssignList() {}
-    function _renderLibrary() {}
-    window.FIDS_MEDIA = { updateItem: async function (id, patch) { calls.updateItem.push(id); return Object.assign({ id: id }, patch); }, getLibrary: function () { return _libCache; } };
-    ${lift(MENU, '_fidsDetachModal')}
-    ${lift(MENU, '_renderPicker')}
-    ${lift(MENU, '_pickerFlash')}
-    ${lift(MENU, '_pickerClearFlash')}
-    ${lift(MENU, '_pickerAddSelectedFooter')}
-    ${liftWindow(MENU, 'mediaAssignPickItem')}
-    ${liftWindow(MENU, 'mediaLibEdit')}
-    ${liftWindow(MENU, 'mediaLibEditSave')}
-    ${liftWindow(MENU, 'mediaPickerToggle')}
-    ${liftWindow(MENU, 'mediaPickerConfirm')}
-    ${liftWindow(MENU, 'mediaPickerClose')}
-    var mediaPickerClose = window.mediaPickerClose;
-    return { working: function () { return _assignWorking; } };
-  `;
-  const win = {};
-  const state = new Function('document', 'window', 'calls', 'alert', 'console', src)(d, win, calls, () => {}, { warn() {}, error() {}, log() {} });
-  // a click on a footer button runs what its onclick names, as the page would
-  const press = (label) => {
-    const b = d.getElementById('mlPickerFooter').querySelectorAll('button').find((x) => x.textContent.trim() === label);
-    assert.ok(b, 'the footer has ' + label);
-    const call = /^(\w+)\((?:'([^']*)')?\)$/.exec(b.getAttribute('onclick').replace(/&#39;/g, "'").trim());
-    assert.ok(call && typeof win[call[1]] === 'function', 'the button calls a function of the page: ' + b.getAttribute('onclick'));
-    return win[call[1]](call[2]);
-  };
-  const footer = () => d.getElementById('mlPickerFooter').querySelectorAll('button').map((b) => b.textContent.trim());
-  const shown = () => d.getElementById('mlPickerModal').style.display !== 'none';
-  return { d, win, calls, state, press, footer, shown };
-}
-
-test('a cancelled library edit, then a pick: Add Selected adds the picked item', async () => {
-  const T = mediaTab();
-  T.win.mediaLibEdit('lib-ad');
-  assert.deepEqual(T.footer(), ['Save', 'Cancel'], 'the edit window has Save');
-  T.press('Cancel');
-  assert.equal(T.shown(), false, 'Cancel closes it');
-  T.win.mediaAssignPickItem('videos');
-  assert.deepEqual(T.footer(), ['Add Selected', 'Cancel'], 'the pick opens with Add Selected');
-  T.win.mediaPickerToggle('lib-vid2', true);
-  await T.press('Add Selected');
-  assert.deepEqual(T.state.working().airlines.AC.videos.itemIds, ['lib-vid', 'lib-vid2'], 'the picked video is added');
-  assert.deepEqual(T.calls.updateItem, [], 'the earlier library item is not saved again');
-  assert.match(T.calls.assignFlash.join(' '), /Added 1 item to AC/);
-  assert.deepEqual(T.calls.libFlash, [], 'and nothing says Saved');
-});
-
-test('an edit window left any other way: the next pick still opens with Add Selected', async () => {
-  const T = mediaTab();
-  T.win.mediaLibEdit('lib-ad');
-  // hidden without its own Cancel, x or Esc (the case the old open missed)
-  T.d.getElementById('mlPickerModal').style.display = 'none';
-  assert.deepEqual(T.footer(), ['Save', 'Cancel'], 'the edit footer is still there');
-  T.win.mediaAssignPickItem('videos');
-  assert.equal(T.shown(), true);
-  assert.deepEqual(T.footer(), ['Add Selected', 'Cancel'], 'opening a pick puts Add Selected back');
-  T.win.mediaPickerToggle('lib-vid2', true);
-  await T.press('Add Selected');
-  assert.deepEqual(T.state.working().airlines.AC.videos.itemIds, ['lib-vid', 'lib-vid2']);
-  assert.deepEqual(T.calls.updateItem, [], 'Save of the earlier item is never pressed');
-  assert.equal(T.shown(), false, 'and the window closes');
-});
-
-test('the library editor still saves with its own Save, and the window comes back as a pick window', async () => {
-  const T = mediaTab();
-  T.win.mediaLibEdit('lib-ad');
-  await T.press('Save');
-  assert.deepEqual(T.calls.updateItem, ['lib-ad'], 'Save of the editor saves its item');
-  assert.deepEqual(T.footer(), ['Add Selected', 'Cancel'], 'and the footer is the pick footer again');
-});
-
 // ═══ 2. no programmer command in what staff read ════════════════════════════
 
-test('the library editor and the bulk tool say what to do in plain words, not wrangler', () => {
-  for (const name of ['mediaLibEditSave', 'mediaLibBulkApply']) {
-    const body = liftWindow(MENU, name);
-    const said = (body.match(/_(lib|bulk)Flash\('([^']*)'/g) || []).join(' ');
-    assert.doesNotMatch(body, /wrangler|fids-proxy|redeploy|hard-refresh/i, name + ' names no programmer command');
-    assert.match(said, /Reload this page and try once more/, name + ' says what to do');
-    assert.match(said, /tell the person who looks after the boards/, name + ' says who to tell when it still fails');
-  }
+test('the bulk tool says what to do in plain words, not wrangler', () => {
+  const body = liftWindow(MENU, 'mediaLibBulkApply');
+  const said = (body.match(/_bulkFlash\('([^']*)'/g) || []).join(' ');
+  assert.doesNotMatch(body, /wrangler|fids-proxy|redeploy|hard-refresh/i, 'it names no programmer command');
+  assert.match(said, /Reload this page and try once more/, 'it says what to do');
+  assert.match(said, /tell the person who looks after the boards/, 'and who to tell when it still fails');
   assert.doesNotMatch(MENU, /wrangler deploy/, 'menu.js tells nobody to run wrangler deploy');
-});
-
-test('a category the server did not take: the editor says so in words, and still closes', async () => {
-  const T = mediaTab();
-  // a server that answers 200 and drops the category (an old worker)
-  T.win.FIDS_MEDIA.updateItem = async function (id, patch) { T.calls.updateItem.push(id); return { id, label: patch.label, category: 'ads' }; };
-  T.win.mediaLibEdit('lib-ad');
-  T.d.getElementById('mlEditCategory').value = 'background';
-  await T.press('Save');
-  assert.match(T.calls.libFlash.join(' '), /The name is saved, but the category is not: the server did not take it\. Reload this page/);
-  assert.equal(T.shown(), false);
 });
 
 // ═══ 3 and 4. the library picker: escaped cards, the upload strip by role ═══

@@ -210,7 +210,9 @@ test('the gear, the Display, Search and Operations tabs and the LIVE / DEMO word
   assert.doesNotMatch(MENU_CSS, /\.sm-tab\[data-tab="(display|search|settings|design)"\]/, 'no icon for a tab that is gone');
   // the tabs left all have a page, and the console opens on Customize
   const tabs = [...html.matchAll(/<button class="sm-tab[^"]*" data-tab="([a-z]+)"/g)].map((m) => m[1]);
-  // v24250 — Users is a link to People on the settings page, not a tab
+  // v24250 — Users is a link to People on the settings page, not a tab;
+  // v24256 — Media is a link to Media there, and the tab that kept its name in
+  // the code is Stock pictures
   assert.deepEqual(tabs, ['customize', 'airport', 'media']);
   for (const t of tabs) assert.match(html, new RegExp('<div id="smTab_' + t + '" class="sm-tab-content'), t + ' has its page');
   assert.doesNotMatch(html, /id="smTab_users"|data-tab="users"/, 'no Users page');
@@ -265,7 +267,7 @@ test('the boards no longer download the old media document at start; the media l
   nowhere(/loadMediaConfig|getMediaConfig|saveMediaConfig|getAirlineVideos|getAirlineAdImages|_mediaCfg|fids-media-config-ready|\/api\/media-config/, 'nothing loads, reads or saves it');
   assert.match(CORE, /\ntry \{ loadMediaLibrary\(\); \} catch \(e\) \{\}\ntry \{ loadMediaAssignments\(\); \} catch \(e\) \{\}\n/);
   const media = CORE.slice(CORE.indexOf('window.FIDS_MEDIA = {'), CORE.indexOf('};', CORE.indexOf('window.FIDS_MEDIA = {')));
-  for (const k of ['loadLibrary', 'loadAssignments', 'getAssignedVideosForAirline', 'getAssignedImagesForAirline', 'saveAssignments']) assert.match(media, new RegExp('\\b' + k + ':'), k + ' stays');
+  for (const k of ['loadLibrary', 'loadAssignments', 'getAssignedVideosForAirline', 'getAssignedImagesForAirline']) assert.match(media, new RegExp('\\b' + k + ':'), k + ' stays');
   for (const k of ['load', 'get', 'save', 'getAirlineVideos', 'getAirlineAdImages']) assert.doesNotMatch(media, new RegExp('\\n\\s*' + k + ':'), k + ' is gone');
   // the gate ad still repaints when the assignments arrive
   assert.match(CORE, /window\.addEventListener\('fids-media-assignments-ready', function\(\)\{\n    if \(document\.getElementById\('gateAdCarousel'\)\) \{/);

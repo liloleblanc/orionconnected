@@ -284,8 +284,8 @@ test('the turn takes the held lists first; the poll never repaints the slide up;
   const poll = fnSource('_fidsMediaPoll');
   assert.doesNotMatch(poll, /dispatchEvent|renderGateAd/, 'the ready events repaint the slide up: the poll sends none');
   assert.match(CORE, /setInterval\(function \(\) \{ try \{ _fidsMediaPoll\(\); \} catch \(e\) \{\} \}, FIDS_MEDIA_POLL_MS\);/);
-  for (const fn of ['addYouTubeLibraryItem', 'uploadLibraryFile', 'vecteezyImportLibraryItem', 'updateLibraryItem', 'deleteLibraryItem', 'saveMediaAssignments']) {
-    assert.match(fnSource(fn), /_media(Lib|Assign)Cache = json\.(library|config);\n\s*_mediaPending = null;/, fn);
+  for (const fn of ['uploadLibraryFile', 'vecteezyImportLibraryItem', 'updateLibraryItem']) {
+    assert.match(fnSource(fn), /_mediaLibCache = json\.library;\n\s*_mediaPending = null;/, fn);
   }
   // a fresh read (the menu reloads the lists) drops the held copy of the same list only
   assert.match(fnSource('loadMediaLibrary'), /_mediaLibCache = await res\.json\(\);\n.*\n\s*try \{ if \(_mediaPending\) _mediaPending\.lib = null; \} catch/);
@@ -399,16 +399,12 @@ test('an ad that a skip brings up in the middle of a turn keeps its own time, on
 // ── THE WORDS THAT PROMISED IT ─────────────────────────────────────────────
 test('the save messages say what now happens: within about 5 minutes', () => {
   assert.doesNotMatch(MENU, /within a few minutes/);
-  assert.match(MENU, /_assignFlash\('Saved\. The gate screens take the change within about 5 minutes\.', 'success'\);/);
   assert.doesNotMatch(MENU, /always plays the first item|Loop is not applicable|Stay until next flight/);
-  assert.match(MENU, /'<input id="mlEditLoop" type="checkbox"' \+ \(pb\.loop !== false \? ' checked' : ''\)/, 'the menu shows a video looping, as it plays, when loop was never set');
-  assert.match(MENU, /'<option value=""' \+ \(!dur \? ' selected' : ''\) \+ '>Usual \(22 seconds\)<\/option>'/, 'and a picture with no time of its own at the usual 22 s');
-  // indefinite (still on a live Air Canada picture) is the usual: the menu shows and keeps it so
-  assert.match(MENU, /if \(dur === 'indefinite'\) dur = '';/, 'the edit dialog opens it on Usual');
-  assert.match(MENU, /\(!dur \|\| dur === 'indefinite'\) \? 'Usual \(22s\)'/, 'the list says Usual');
-  assert.doesNotMatch(MENU, /<option value="indefinite"/, 'the menu no longer writes indefinite');
-  assert.match(MENU, /'<option value="600s"' \+ \(dur === '600s' \? ' selected' : ''\) \+ '>10 minutes \(the longest\)<\/option>'/);
-  assert.match(MENU, /\+ durOther\n\s*\+ '<\/select>'/, 'a time set on the settings page is kept by a save here');
+  // v24256 — the loop and the time on screen of an item, and the lists of the
+  // airlines, are changed on the settings page alone: it shows a video looping
+  // when loop was never set, and indefinite (still on a live picture) as the
+  // usual 22 s, as the gate plays them (settings-page.test.js)
+  assert.doesNotMatch(MENU, /mlEditLoop|mlEditDuration|value="indefinite"/, 'the old menu writes neither');
   assert.match(PAGE, /var GATE_LATER = 'The gate screens take the change within about 5 minutes\.';/);
   assert.doesNotMatch(PAGE, /next time its page opens|cannot play a whole playlist/);
 });

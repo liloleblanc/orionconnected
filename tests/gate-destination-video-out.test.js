@@ -26,7 +26,7 @@
 //     gate-ad-choices.test.js): an uploaded video and a YouTube video reach the
 //     deck from the airline list, the stream still drops them, and the loop and
 //     time on screen the break once read are still read by the deck and still
-//     set in the old menu, on the settings page and in Middle-Screen Media.
+//     set on the settings page and in Middle-Screen Media.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -287,9 +287,10 @@ test('loop and time on screen, the settings the break once read, are read by the
   assert.equal(box.fidsAdLoops({ playback: { loop: false } }), false);
   assert.equal(box.fidsAdLoops({}), true);
   assert.equal(box.fidsAdSeconds({ playback: { duration: '30s' } }), 30);
-  // the old menu edit window, the settings page and Middle-Screen Media
-  assert.match(MENU, /id="mlEditLoop"/);
-  assert.match(MENU, /id="mlEditDuration"/);
+  // the settings page (the edit window of the old menu moved there, v24256)
+  // and Middle-Screen Media
   assert.match(PAGE, /function adLoops\(i\)/);
+  assert.match(PAGE, /id: 'item-loop'/);
+  assert.match(PAGE, /id: 'item-seconds'/);
   assert.match(LOCAL, /base\.playback = \{ loop: !!rec\.loop \};/);
 });

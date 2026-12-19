@@ -39,7 +39,12 @@
 
       <div class="sm-section-label sm-section-label-admin" id="smSectionAdmin" style="display:none;">ADMIN</div>
       <button class="sm-tab sm-tab-admin" data-tab="airport" id="smTabAirport" onclick="smSwitchTab('airport')" style="display:none;">Airport</button>
-      <button class="sm-tab sm-tab-admin" data-tab="media" id="smTabMedia" onclick="smSwitchTab('media')" style="display:none;">Media</button>
+      <!-- v24256 — the Media tab is gone: the library and the ads of each
+           airline are on the settings page (Media), for Admins, as they were
+           here. This link stands where the tab was, and Stock pictures keeps
+           the two jobs the settings page does not have. -->
+      <a class="sm-tab sm-tab-admin" id="smMediaMoved" data-operator href="https://settings.orionconnected.com/#media" target="_blank" rel="noopener noreferrer" title="Moved to the settings page: Media. Opens in a new tab" style="display:none;text-decoration:none;">Media ↗</a>
+      <button class="sm-tab sm-tab-admin" data-tab="media" id="smTabMedia" onclick="smSwitchTab('media')" style="display:none;">Stock pictures</button>
       <!-- v24250 — the Users tab is gone: people who sign in, their roles and
            their passwords are on the settings page (People), for Admins, as
            they were here. This link stands where the tab was. -->
@@ -448,7 +453,7 @@
       </div>
       <div style="margin-bottom:14px;"></div>
 
-      <!-- (Legacy "Manage Video Collections" widget removed in v113 — videos are now managed in the Media tab Library/Assignments) -->
+      <!-- (Legacy "Manage Video Collections" widget removed in v113 — the videos and pictures of each airline are on the settings page, Media) -->
 
       <!-- ─── 7. CLEAR THIS SCREEN ─── v24236: named for what it does. It
            clears what this browser keeps for itself (its own copy of the
@@ -513,193 +518,72 @@
       <div id="acFlash" style="display:none;margin-top:12px;padding:8px 10px;border-radius:4px;font-size:12px;"></div>
     </div>
 
+    <!-- v24256 — STOCK PICTURES: what is left of the Media tab. The Library
+         (add a file or a YouTube video or playlist, edit, delete) and the
+         Airlines part (the ads the gate screens of an airline play) were
+         copies of Media on the settings page, for the same people (Admins).
+         The search of Vecteezy stock and the sorting of the library are not
+         there, so they stay. The panel keeps its old id, so anything that
+         opened Media opens it, on the lines that say where the rest went. -->
     <div id="smTab_media" class="sm-tab-content" data-operator>
 
-      <!-- Sub-tab strip -->
-      <div style="display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid #374151;padding-bottom:8px;">
-        <button id="mlSubLibBtn" onclick="mediaSubSwitch('library')" style="background:#3b82f6;color:#fff;border:none;padding:6px 14px;border-radius:4px;font-size:12px;cursor:pointer;">Library</button>
-        <button id="mlSubAssignBtn" onclick="mediaSubSwitch('assign')" style="background:#27272a;color:#9ca3af;border:none;padding:6px 14px;border-radius:4px;font-size:12px;cursor:pointer;">Airlines</button>
+      <div class="sm-label" style="margin-top:4px;">Moved to the settings page</div>
+      <div id="mlMoved" class="sm-field sm-moved" style="margin-bottom:14px;font-size:12px;line-height:1.7;">
+        <div><a href="https://settings.orionconnected.com/#media" target="_blank" rel="noopener noreferrer">Media, Ads by airline</a>: the pictures and videos each airline's gate screens play, their order, the main ad, taking turns or one ad only.</div>
+        <div><a href="https://settings.orionconnected.com/#media" target="_blank" rel="noopener noreferrer">Media, Library</a>: add a file, or a YouTube video or playlist; an item's name, time on screen and loop; delete an item.</div>
       </div>
 
-      <!-- LIBRARY sub-panel: browse + add items -->
-      <div id="mlSubLib">
+      <div class="sm-label">Search Vecteezy stock</div>
+      <div class="sm-moved" style="font-size:11px;line-height:1.5;margin-bottom:8px;">
+        Add copies the file into the library, as an ad. Photos, PNGs and videos are added. Vectors come as ZIP, EPS or AI packages, which are refused.
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap;">
+        <input id="mlVzTerm" type="text" aria-label="Words to search Vecteezy stock for" placeholder="Search royalty-free stock (e.g. 'airport timelapse')" onkeydown="if(event.key==='Enter')mediaLibVecteezySearch()" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:12px;flex:1 1 100%;min-width:0;">
+        <select id="mlVzType" aria-label="Kind of stock" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:12px;flex:1;">
+          <option value="video">Videos</option>
+          <option value="photo">Photos</option>
+          <option value="png">PNGs</option>
+          <option value="vector">Vectors</option>
+        </select>
+        <button onclick="mediaLibVecteezySearch()" class="sm-btn sm-btn-primary sm-btn-sm">Search</button>
+      </div>
+      <div id="mlVzResults" style="display:none;max-height:320px;overflow-y:auto;background:#0f1419;border:1px solid #1f2937;border-radius:6px;padding:6px;"></div>
+      <div id="mlVzStatus" style="display:none;margin-top:6px;font-size:11px;color:#93c5fd;"></div>
+      <div id="mlLibFlash" style="display:none;margin-top:6px;padding:8px 10px;border-radius:4px;font-size:12px;"></div>
 
-        <div class="sm-label">Media Library</div>
-        <div style="font-size:11px;color:#9ca3af;margin-bottom:10px;">
-          All available videos and images. Add items here, then assign them to airlines under the Airlines tab.
-        </div>
-
-        <!-- Filter row -->
-        <div style="display:flex;gap:6px;margin-bottom:10px;align-items:center;flex-wrap:wrap;">
-          <button id="mlFilterAll" onclick="mediaLibFilter('all')" style="background:#3b82f6;color:#fff;border:none;padding:5px 11px;border-radius:4px;font-size:11px;cursor:pointer;">All</button>
-          <button id="mlFilterVideo" onclick="mediaLibFilter('video')" style="background:#27272a;color:#9ca3af;border:none;padding:5px 11px;border-radius:4px;font-size:11px;cursor:pointer;">Videos</button>
-          <button id="mlFilterImage" onclick="mediaLibFilter('image')" style="background:#27272a;color:#9ca3af;border:none;padding:5px 11px;border-radius:4px;font-size:11px;cursor:pointer;">Images</button>
-          <button id="mlBulkRecatBtn" onclick="mediaLibBulkToggle()" style="background:#27272a;color:#9ca3af;border:1px solid #374151;padding:5px 11px;border-radius:4px;font-size:11px;cursor:pointer;">Bulk recategorize</button>
-          <span style="margin-left:auto;font-size:11px;color:#9ca3af;" id="mlItemCount">0 items</span>
-        </div>
-
-        <!-- v218.99.17 — Bulk recategorize panel -->
-        <div id="mlBulkPanel" style="display:none;background:#1f2937;border:1px solid #374151;border-radius:6px;padding:10px;margin-bottom:10px;">
-          <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
-            <span style="font-size:11px;color:#9ca3af;font-weight:600;">Selected:</span>
-            <span id="mlBulkCount" style="font-size:11px;color:#e5e7eb;font-weight:700;">0</span>
-            <button onclick="mediaLibBulkSelectAll(true)" style="background:transparent;color:#3b82f6;border:none;padding:3px 8px;font-size:11px;cursor:pointer;">Select all visible</button>
-            <button onclick="mediaLibBulkSelectAll(false)" style="background:transparent;color:#9ca3af;border:none;padding:3px 8px;font-size:11px;cursor:pointer;">Clear</button>
-          </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <span style="font-size:11px;color:#9ca3af;">Move to:</span>
-            <select id="mlBulkCategory" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:12px;">
-              <option value="ads">Ads &amp; Slides</option>
-              <option value="airport-logo">Airport Logo</option>
-              <option value="airline-logo">Airline Logo</option>
-              <option value="background">Background</option>
-            </select>
-            <button onclick="mediaLibBulkApply()" class="sm-btn sm-btn-primary sm-btn-sm">Apply</button>
-            <button onclick="mediaLibBulkToggle()" class="sm-btn sm-btn-secondary sm-btn-sm">Cancel</button>
-            <span id="mlBulkFlash" style="font-size:11px;color:#9ca3af;margin-left:auto;"></span>
-          </div>
-        </div>
-
-        <!-- Library list -->
-        <div id="mlLibraryList" style="margin-bottom:14px;max-height:340px;overflow-y:auto;background:#0f1419;padding:6px;border-radius:6px;border:1px solid #1f2937;">
-          <div style="font-size:12px;color:#9ca3af;font-style:italic;padding:14px;text-align:center;">Loading…</div>
-        </div>
-
-        <!-- Add new item — collapsed by default -->
-        <details style="background:#1f2937;padding:10px;border-radius:6px;margin-bottom:8px;">
-          <summary style="cursor:pointer;font-size:12px;font-weight:600;color:#e5e7eb;">+ Add YouTube Video or Playlist</summary>
-          <div style="margin-top:10px;">
-            <select id="mlYTType" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:12px;width:100%;margin-bottom:6px;">
-              <option value="video">Single video</option>
-              <option value="playlist">Playlist (multiple videos)</option>
-            </select>
-            <input id="mlYTUrl" type="text" placeholder="YouTube URL or ID (e.g. https://youtube.com/playlist?list=…)" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:12px;width:100%;margin-bottom:6px;">
-            <input id="mlYTLabel" type="text" placeholder="Label (e.g. 'Explore Hawaii')" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:12px;width:100%;margin-bottom:6px;">
-            <button onclick="mediaLibAddYouTube()" class="sm-btn sm-btn-primary sm-btn-sm" style="width:100%;">Add to Library</button>
-          </div>
-        </details>
-
-        <details style="background:#1f2937;padding:10px;border-radius:6px;">
-          <summary style="cursor:pointer;font-size:12px;font-weight:600;color:#e5e7eb;">+ Upload Video or Image File</summary>
-          <div style="margin-top:10px;">
-            <input id="mlUploadFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:11px;width:100%;margin-bottom:6px;">
-            <input id="mlUploadLabel" type="text" placeholder="Label (e.g. 'Aeroplan Promo')" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:12px;width:100%;margin-bottom:6px;">
-            <div style="font-size:10px;color:#6b7280;margin-bottom:6px;">Pictures: PNG, JPEG, WebP or GIF, 25 MB at most. Videos: MP4 or WebM, 100 MB at most. An SVG goes in as a logo only.</div>
-            <button onclick="mediaLibUpload()" class="sm-btn sm-btn-primary sm-btn-sm" style="width:100%;">Upload</button>
-            <div id="mlUploadProgress" style="display:none;margin-top:6px;font-size:11px;color:#93c5fd;"></div>
-          </div>
-        </details>
-
-        <details style="background:#1f2937;padding:10px;border-radius:6px;margin-top:8px;">
-          <summary style="cursor:pointer;font-size:12px;font-weight:600;color:#e5e7eb;">+ Search Vecteezy Stock</summary>
-          <div style="margin-top:10px;">
-            <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap;">
-              <input id="mlVzTerm" type="text" placeholder="Search royalty-free stock (e.g. 'airport timelapse')" onkeydown="if(event.key==='Enter')mediaLibVecteezySearch()" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:12px;flex:1 1 100%;min-width:0;">
-              <select id="mlVzType" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:12px;flex:1;">
-                <option value="video">Videos</option>
-                <option value="photo">Photos</option>
-                <option value="png">PNGs</option>
-                <option value="vector">Vectors</option>
-              </select>
-              <button onclick="mediaLibVecteezySearch()" class="sm-btn sm-btn-primary sm-btn-sm">Search</button>
-            </div>
-            <div style="font-size:10px;color:#6b7280;margin-bottom:6px;">
-              Searches Vecteezy through the FIDS worker. "Add" downloads the file into the Media Library (category: Ads — recategorize via Edit). Photos, PNGs and videos are added. Vectors come as ZIP, EPS or AI packages, which are refused.
-            </div>
-            <div id="mlVzResults" style="display:none;max-height:320px;overflow-y:auto;background:#0f1419;border:1px solid #1f2937;border-radius:6px;padding:6px;"></div>
-            <div id="mlVzStatus" style="display:none;margin-top:6px;font-size:11px;color:#93c5fd;"></div>
-          </div>
-        </details>
-
-        <div id="mlLibFlash" style="display:none;margin-top:10px;padding:8px 10px;border-radius:4px;font-size:12px;"></div>
+      <div class="sm-label" style="margin-top:18px;">Sort the library</div>
+      <div class="sm-moved" style="font-size:11px;line-height:1.5;margin-bottom:8px;">
+        The kind of an item decides where it can be picked: an ad, an airport logo, an airline logo or a background. Tick the items, then move them.
       </div>
 
-      <!-- ASSIGNMENTS sub-panel: per-airline configuration -->
-      <div id="mlSubAssign" style="display:none;">
+      <div style="display:flex;gap:6px;margin-bottom:8px;align-items:center;flex-wrap:wrap;">
+        <button id="mlFilterAll" onclick="mediaLibFilter('all')" style="background:#3b82f6;color:#fff;border:none;padding:5px 11px;border-radius:4px;font-size:11px;cursor:pointer;">All</button>
+        <button id="mlFilterVideo" onclick="mediaLibFilter('video')" style="background:#27272a;color:#9ca3af;border:none;padding:5px 11px;border-radius:4px;font-size:11px;cursor:pointer;">Videos</button>
+        <button id="mlFilterImage" onclick="mediaLibFilter('image')" style="background:#27272a;color:#9ca3af;border:none;padding:5px 11px;border-radius:4px;font-size:11px;cursor:pointer;">Images</button>
+        <span class="sm-moved" style="margin-left:auto;font-size:11px;" id="mlItemCount">0 items</span>
+      </div>
 
-        <div class="sm-label">Airline Assignments</div>
-        <div style="font-size:11px;color:#9ca3af;margin-bottom:10px;">
-          Pick which library items play for each airline, and choose rotation mode.
+      <div id="mlLibraryList" style="margin-bottom:8px;max-height:210px;overflow-y:auto;background:#0f1419;padding:6px;border-radius:6px;border:1px solid #1f2937;">
+        <div style="font-size:12px;color:#9ca3af;font-style:italic;padding:14px;text-align:center;">Loading…</div>
+      </div>
+
+      <div id="mlBulkPanel" style="background:#1f2937;border:1px solid #374151;border-radius:6px;padding:10px;">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+          <span style="font-size:11px;color:#9ca3af;font-weight:600;">Selected:</span>
+          <span id="mlBulkCount" style="font-size:11px;color:#e5e7eb;font-weight:700;">0</span>
+          <button onclick="mediaLibBulkSelectAll(true)" style="background:transparent;color:#60a5fa;border:none;padding:3px 8px;font-size:11px;cursor:pointer;">Select all visible</button>
+          <button onclick="mediaLibBulkSelectAll(false)" style="background:transparent;color:#9ca3af;border:none;padding:3px 8px;font-size:11px;cursor:pointer;">Clear</button>
         </div>
-
-        <!-- Airline picker -->
-        <div class="sm-field" style="margin-bottom:14px;">
-          <select id="mlAssignAirline" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:6px 10px;border-radius:4px;font-size:13px;width:100%;">
-            <option value="">— Select an airline —</option>
-            <option value="AC">AC — Air Canada</option>
-            <option value="WS">WS — WestJet</option>
-            <option value="PD">PD — Porter</option>
-            <option value="TS">TS — Air Transat</option>
-            <option value="F8">F8 — Flair</option>
-            <option value="PB">PB — PAL Airlines</option>
-            <option value="AA">AA — American Airlines</option>
-            <option value="UA">UA — United Airlines</option>
-            <option value="DL">DL — Delta</option>
-            <option value="AS">AS — Alaska Airlines</option>
-            <option value="HA">HA — Hawaiian Airlines</option>
-            <option value="B6">B6 — JetBlue</option>
-            <option value="WN">WN — Southwest</option>
-            <option value="LH">LH — Lufthansa</option>
-            <option value="BA">BA — British Airways</option>
-            <option value="AF">AF — Air France</option>
-            <option value="KL">KL — KLM</option>
-            <option value="CUSTOM">+ Custom airline code…</option>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <label for="mlBulkCategory" style="font-size:11px;color:#9ca3af;">Move to:</label>
+          <select id="mlBulkCategory" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:12px;">
+            <option value="ads">Ads &amp; Slides</option>
+            <option value="airport-logo">Airport Logo</option>
+            <option value="airline-logo">Airline Logo</option>
+            <option value="background">Background</option>
           </select>
-          <div id="mlAssignCustomWrap" style="display:none;margin-top:8px;">
-            <input id="mlAssignCustom" type="text" maxlength="3" placeholder="e.g. NK" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:6px 10px;border-radius:4px;font-size:13px;width:100%;text-transform:uppercase;">
-          </div>
-        </div>
-
-        <div id="mlAssignEditor" style="display:none;">
-
-          <!-- VIDEOS for this airline -->
-          <div class="sm-label" style="margin-top:6px;">Videos for this airline</div>
-          <div style="display:flex;gap:6px;margin-bottom:8px;align-items:center;flex-wrap:wrap;">
-            <span style="font-size:11px;color:#9ca3af;">Mode:</span>
-            <button id="mlVidModeRotate" onclick="mediaAssignSetMode('videos','rotate')" style="background:#3b82f6;color:#fff;border:none;padding:4px 10px;border-radius:4px;font-size:11px;cursor:pointer;">Rotate</button>
-            <button id="mlVidModeSingle" onclick="mediaAssignSetMode('videos','single')" style="background:#27272a;color:#9ca3af;border:none;padding:4px 10px;border-radius:4px;font-size:11px;cursor:pointer;">Single</button>
-            <span id="mlVidModeHint" style="font-size:10px;color:#6b7280;"></span>
-          </div>
-          <div id="mlAssignVideoList" style="margin-bottom:8px;background:#0f1419;border:1px solid #1f2937;border-radius:6px;padding:6px;min-height:60px;"></div>
-          <button onclick="mediaAssignPickItem('videos')" class="sm-btn sm-btn-secondary sm-btn-sm" style="width:100%;">+ Pick from Library</button>
-
-          <!-- IMAGES for this airline -->
-          <div class="sm-label" style="margin-top:18px;">Images for this airline</div>
-          <div style="display:flex;gap:6px;margin-bottom:8px;align-items:center;flex-wrap:wrap;">
-            <span style="font-size:11px;color:#9ca3af;">Mode:</span>
-            <button id="mlImgModeRotate" onclick="mediaAssignSetMode('images','rotate')" style="background:#3b82f6;color:#fff;border:none;padding:4px 10px;border-radius:4px;font-size:11px;cursor:pointer;">Rotate</button>
-            <button id="mlImgModeSingle" onclick="mediaAssignSetMode('images','single')" style="background:#27272a;color:#9ca3af;border:none;padding:4px 10px;border-radius:4px;font-size:11px;cursor:pointer;">Single</button>
-            <span id="mlImgModeHint" style="font-size:10px;color:#6b7280;"></span>
-          </div>
-          <div id="mlAssignImageList" style="margin-bottom:8px;background:#0f1419;border:1px solid #1f2937;border-radius:6px;padding:6px;min-height:60px;"></div>
-          <button onclick="mediaAssignPickItem('images')" class="sm-btn sm-btn-secondary sm-btn-sm" style="width:100%;">+ Pick from Library</button>
-
-          <!-- Save -->
-          <div style="margin-top:18px;padding-top:12px;border-top:1px solid #374151;">
-            <button onclick="mediaAssignSave()" class="sm-btn sm-btn-primary" style="width:100%;">Save Assignments</button>
-            <div id="mlAssignFlash" style="display:none;margin-top:10px;padding:8px 10px;border-radius:4px;font-size:12px;"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Library item picker modal — shown when user clicks "Pick from Library" -->
-      <div id="mlPickerModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9999;align-items:center;justify-content:center;">
-        <div style="background:var(--console-card);border:1px solid var(--console-border);box-shadow:var(--console-shadow);border-radius:10px;padding:18px;max-width:560px;width:92%;max-height:80vh;overflow-y:auto;">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-            <div style="font-weight:600;font-size:15px;color:var(--console-text);" id="mlPickerTitle">Pick items</div>
-            <button onclick="mediaPickerClose()" style="background:transparent;color:var(--console-text-3);border:none;font-size:20px;cursor:pointer;line-height:1;">×</button>
-          </div>
-          <div id="mlPickerList"></div>
-          <!-- v23752 — the picker had no way to report a failure, so its only
-               way of failing was to close and discard the whole selection. -->
-          <div id="mlPickerFlash" style="display:none;margin-top:10px;padding:8px 10px;border-radius:4px;font-size:12px;background:#7f1d1d;color:#fca5a5;"></div>
-          <!-- The id is new; the style attribute must stay byte-identical,
-               because menu.js finds this element with
-               div[style*="margin-top:12px"] to swap the footer buttons. -->
-          <div id="mlPickerFooter" style="margin-top:12px;display:flex;gap:8px;">
-            <button onclick="mediaPickerConfirm()" class="sm-btn sm-btn-primary sm-btn-sm" style="flex:1;">Add Selected</button>
-            <button onclick="mediaPickerClose()" class="sm-btn sm-btn-secondary sm-btn-sm">Cancel</button>
-          </div>
+          <button onclick="mediaLibBulkApply()" class="sm-btn sm-btn-primary sm-btn-sm">Apply</button>
+          <span id="mlBulkFlash" style="font-size:11px;color:#9ca3af;margin-left:auto;"></span>
         </div>
       </div>
 

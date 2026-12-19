@@ -350,12 +350,17 @@
       // it, for Admins, as it was. In its place, a plain link to People,
       // shown to Admins with the other admin sections (the rail link
       // smUsersMoved in menu.html says when).
+      // v24256 — so is the Media dropdown: the library and the ads of each
+      // airline are Media on the settings page (the rail link smMediaMoved),
+      // and Stock pictures holds the two jobs the settings page does not have
+      // (the Vecteezy stock search, and sorting the library).
       var SECTIONS = [
         { title: 'Board',     tab: 'smTab_display', key: 'barBoard' },
         { title: 'Search',    tab: 'smTab_search',  key: 'barSearch' },
         { title: 'Customize', tab: 'smTab_customize' },
         { title: 'Airport',   tab: 'smTab_airport', gateBtn: 'smTabAirport' },
-        { title: 'Media',     tab: 'smTab_media',   gateBtn: 'smTabMedia' },
+        { title: 'Media',     tab: 'mbarMediaMoved', gateBtn: 'smMediaMoved', href: SETTINGS_PAGE + '#media' },
+        { title: 'Stock pictures', tab: 'smTab_media', gateBtn: 'smTabMedia' },
         { title: 'Users',     tab: 'mbarUsersMoved', gateBtn: 'smUsersMoved', href: SETTINGS_PAGE + '#people' }
       ];
       var made = {};
@@ -543,12 +548,11 @@
     });
     ctrl.appendChild(signIn);
 
-    // v24223 — a window the console opens over the page (the Media picker,
-    // the library editor, Pick from Library, the ad framing window) is moved
-    // to the page body, outside the dropdown, so its clicks reached this
-    // closer: ticking a video shut Media, and opening Media again reloaded it
-    // and dropped the picks before Save. Clicks inside such a window
-    // (marked data-mbar-keep) leave the dropdowns as they are.
+    // v24223 — a window the console opens over the page (Pick from Library,
+    // the ad framing window) is on the page body, outside the dropdown, so its
+    // clicks reached this closer and shut the dropdown it was opened from.
+    // Clicks inside such a window (marked data-mbar-keep) leave the dropdowns
+    // as they are.
     function inKeptWindow(t) {
       return !!(t && t.closest && t.closest('[data-mbar-keep]'));
     }

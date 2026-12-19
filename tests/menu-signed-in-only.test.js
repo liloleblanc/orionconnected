@@ -277,7 +277,7 @@ test('menu.css draws no part of the menu on a page that is not signed in, but th
   assert.ok(at >= 0, 'the gate rule exists');
   const rule = MENU_CSS.slice(at, MENU_CSS.indexOf('}', at) + 1);
   // v24236 — #menuTrigger is gone from menu.html (tests/q12-leftovers-and-fonts.test.js)
-  for (const sel of ['.ap-panel', '#apPanel', '#overlayMenu', '#overridePanel', '#testFlightModal', '#mlPickerModal', '#fmpModal', '#mediaAdjustOverlay', '#customBgManager', '#customBgBackdrop']) {
+  for (const sel of ['.ap-panel', '#apPanel', '#overlayMenu', '#overridePanel', '#testFlightModal', '#fmpModal', '#mediaAdjustOverlay', '#customBgManager', '#customBgBackdrop']) {
     assert.ok(rule.includes('html:not(.fids-signed-in) body ' + sel + ',') || rule.includes('html:not(.fids-signed-in) body ' + sel + ' {'), sel + ' is gated');
   }
   // v24200 (visitors): of the bar, everything not marked mbar-visitor, at every level a visitor control sits
@@ -472,8 +472,9 @@ test('an override kept in this browser before v24230 applies nowhere, its typed 
 // ═══ the admin tabs and the Customize sections ══════════════════════════════
 
 test('the admin tabs follow the token role, not a role anyone can type', () => {
-  // v24250 — the Users tab is a link to People on the settings page (smUsersMoved)
-  const ids = ['smTabAirport', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'];
+  // v24250 — the Users tab is a link to People on the settings page (smUsersMoved);
+  // v24256 — so is Media (smMediaMoved), and smTabMedia is Stock pictures
+  const ids = ['smTabAirport', 'smMediaMoved', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'];
   const run = (local, session) => {
     const p = page({ local, session });
     ids.forEach((id) => { const e = p.dom.make('button', id); e.style.display = ''; });
@@ -1089,7 +1090,7 @@ function boardPage(o) {
   p.dom.body.insertBefore(box, p.dom.body.firstChild);
   parseHtmlInto(p.dom, box, MENU_HTML);
   // the dialogs the menu makes when it opens them: stand-ins where the markup has none
-  ['mlPickerModal', 'fmpModal', 'mediaAdjustOverlay', 'customBgManager', 'customBgBackdrop']
+  ['fmpModal', 'mediaAdjustOverlay', 'customBgManager', 'customBgBackdrop']
     .forEach((id) => { if (!p.dom.document.getElementById(id)) p.dom.make('div', id); });
   p.ctx._fidsSignedInSync();
   p.run(MENUBAR);
@@ -1182,7 +1183,7 @@ function barControls(p) {
     staff: {
       'Operations': title('Operations'), 'Options': title('Options'), 'Customize': title('Customize'), 'Airport': title('Airport'),
       // v24250 — Users is a link to People on the settings page, not a dropdown
-      'Media': title('Media'), 'the Users link': id('mbarUsersMoved'),
+      'the Media link': id('mbarMediaMoved'), 'Stock pictures': title('Stock pictures'), 'the Users link': id('mbarUsersMoved'),
       'the Airport button': id('btnAirport'), 'the airport panel': id('apPanel'), 'its airport search': id('apSelInput'),
       // v24250 — the Background squares, the Font list of Display and the Quick
       // theme of Options are gone: one staff line each says where they are
@@ -1200,7 +1201,7 @@ function barControls(p) {
       // v24226 — the links to the settings page: the bar, and the head of the console
       'the Settings page link': id('mbarSettingsPage'), 'the Settings page link of the console': id('smSettingsPage'),
       'the console': id('overlayMenu'), 'the override panel': id('overridePanel'), 'the added-flight dialog': id('testFlightModal'),
-      'the media picker': id('mlPickerModal'), 'the media framing': id('mediaAdjustOverlay'), 'the custom backgrounds': id('customBgManager')
+      'the media framing': id('mediaAdjustOverlay'), 'the custom backgrounds': id('customBgManager')
     }
   };
 }
@@ -1271,7 +1272,7 @@ test('a window opened at 700 px or under and made wider has the whole visitor ba
   q.ctx.dispatchEvent({ type: 'resize' });
   q.ctx.dispatchEvent({ type: 'resize' });
   const titles = q.dom.document.querySelectorAll('.mbar-title').map((b) => String(b.innerHTML).split('<')[0]);
-  for (const t of ['Board', 'Search', 'Customize', 'Airport', 'Media']) assert.equal(titles.filter((x) => x === t).length, 1, t + ' is in the bar once');
+  for (const t of ['Board', 'Search', 'Customize', 'Airport', 'Stock pictures']) assert.equal(titles.filter((x) => x === t).length, 1, t + ' is in the bar once');
   // v24250 — Users is a link to People on the settings page now, in the bar once, and no dropdown
   assert.equal(titles.filter((x) => x === 'Users').length, 0, 'no Users dropdown');
   assert.equal(q.dom.document.querySelectorAll('#mbarUsersMoved').length, 1, 'the Users link is in the bar once');
@@ -1316,7 +1317,7 @@ test('signed out on a wide screen, the top edge brings the visitor bar: Display,
   d.querySelector('.ctrl').fire('mouseleave');
   assert.deepEqual(openTitles(p), ['Board'], 'and stays open when the pointer leaves the bar');
   // v24250 — Users is a link now, not a dropdown (barControls: never drawn for a visitor)
-  for (const t of ['Operations', 'Options', 'Customize', 'Airport', 'Media']) {
+  for (const t of ['Operations', 'Options', 'Customize', 'Airport', 'Stock pictures']) {
     titleOf(p.dom, t).click();
     assert.deepEqual(openTitles(p), [], t + ' never opens for a visitor');
   }

@@ -446,8 +446,8 @@ window.FIDS_AIRPORT = {
 // v23751 — AND ONLY AN ACTUALLY-DEAD TOKEN MAY END THE SESSION.
 //
 // Reported: uploading works, then assigning that media to an airline throws
-// the operator out. saveMediaAssignments already called this rescue, and this
-// rescue ended the session on ANY 401 — so a 401 raised for reasons that have
+// the operator out. The save of the airline lists already called this rescue,
+// and it ended the session on ANY 401 — so a 401 raised for reasons that have
 // nothing to do with the token logs you out mid-edit and loses the assignment.
 //
 // _acFetch (menu.js:1207) learned this in v23170 and decides it from the token
@@ -515,7 +515,7 @@ function _fidsTokenExpired(tok) {
 // and sessionStorage is per-TAB. Open the board in a second tab and the console
 // says you are signed in, Customize still syncs to the cloud (it goes through
 // _acGetToken), and every upload throws 'Not authenticated' — while _isAdmin,
-// reading the same per-tab key, can hide the Media tab outright.
+// reading the same per-tab key, can hide Stock pictures outright.
 //
 // Durable first, per-tab mirror second, same order as _acGetToken.
 function _fidsAuthToken() {
@@ -920,13 +920,10 @@ window.FIDS_MEDIA = {
   getLibrary: getMediaLibrary,
   loadAssignments: loadMediaAssignments,
   getAssignments: getMediaAssignments,
-  addYouTube: addYouTubeLibraryItem,
   uploadFile: uploadLibraryFile,
   vecteezySearch: vecteezySearchStock,
   vecteezyImport: vecteezyImportLibraryItem,
   updateItem: updateLibraryItem,
-  deleteItem: deleteLibraryItem,
-  saveAssignments: saveMediaAssignments,
   // Resolved view: returns library items currently assigned to an airline
   getAssignedVideosForAirline: getAssignedVideosForAirline,
   getAssignedImagesForAirline: getAssignedImagesForAirline,
@@ -1331,28 +1328,6 @@ try {
   }
 } catch (e) {}
 
-// Admin: add a YouTube ref to the library. Returns the new item.
-async function addYouTubeLibraryItem(ytType, ytId, label) {
-  var token = _fidsAuthToken();
-  if (!token) throw new Error('Not authenticated');
-  var res = await fetch(FIDS_API_BASE + '/api/media-library/youtube', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-    body: JSON.stringify({ ytType: ytType, ytId: ytId, label: label || '' })
-  });
-  if (!res.ok) {
-    // v23751 — an expired token is much the commonest cause of a 401 here,
-    // and a bare HTTP 401 leaves no way back. Prompt for a sign-in instead.
-    if (_fidsSaveAuthRescue(res)) throw new Error('Your login expired — sign in, then try again');
-    var err = ''; try { err = (await res.json()).error || ''; } catch (e) {}
-    throw new Error('Add failed: HTTP ' + res.status + (err ? ' — ' + err : ''));
-  }
-  var json = await res.json();
-  _mediaLibCache = json.library;
-  _mediaPending = null;
-  return json.item;
-}
-
 // Admin: upload a binary file (video/image). file is a File or Blob.
 async function uploadLibraryFile(file, label, category) {
   var token = _fidsAuthToken();
@@ -1440,8 +1415,9 @@ async function vecteezyImportLibraryItem(resourceId, label, category, contentTyp
   return json.item;
 }
 
-// Admin: update a library item's playback settings (loop, duration) or label.
-// patch body: { label?, playback?: { loop, duration } }
+// Admin: change a library item. The old menu sends a new kind (Stock pictures,
+// Sort the library): patch body { category }. Its name, its time on screen and
+// its loop are changed on the settings page.
 async function updateLibraryItem(itemId, patch) {
   var token = _fidsAuthToken();
   if (!token) throw new Error('Not authenticated');
@@ -1461,47 +1437,6 @@ async function updateLibraryItem(itemId, patch) {
   _mediaLibCache = json.library;
   _mediaPending = null;
   return json.item;
-}
-
-// Admin: delete a library item by id.
-async function deleteLibraryItem(itemId) {
-  var token = _fidsAuthToken();
-  if (!token) throw new Error('Not authenticated');
-  var res = await fetch(FIDS_API_BASE + '/api/media-library/' + encodeURIComponent(itemId), {
-    method: 'DELETE',
-    headers: { 'Authorization': 'Bearer ' + token }
-  });
-  if (!res.ok) {
-    // v23751 — an expired token is much the commonest cause of a 401 here,
-    // and a bare HTTP 401 leaves no way back. Prompt for a sign-in instead.
-    if (_fidsSaveAuthRescue(res)) throw new Error('Your login expired — sign in, then try again');
-    var err = ''; try { err = (await res.json()).error || ''; } catch (e) {}
-    throw new Error('Delete failed: HTTP ' + res.status + (err ? ' — ' + err : ''));
-  }
-  var json = await res.json();
-  _mediaLibCache = json.library;
-  _mediaPending = null;
-  return json;
-}
-
-// Admin: save the airline → item id assignments map.
-async function saveMediaAssignments(cfg) {
-  var token = _fidsAuthToken();
-  if (!token) throw new Error('Not authenticated');
-  var res = await fetch(FIDS_API_BASE + '/api/media-assignments', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-    body: JSON.stringify(cfg)
-  });
-  if (!res.ok) {
-    if (_fidsSaveAuthRescue(res)) throw new Error('Your login expired — sign in, then save again');
-    var err = ''; try { err = (await res.json()).error || ''; } catch (e) {}
-    throw new Error('Save failed: HTTP ' + res.status + (err ? ' — ' + err : ''));
-  }
-  var json = await res.json();
-  _mediaAssignCache = json.config;
-  _mediaPending = null;
-  return json;
 }
 
 // ── Resolved-view helpers ──
@@ -2368,8 +2303,8 @@ function returnToLobby() {
 // press after load did nothing.
 // v24232 — ESC CLOSES WHAT IS OPEN AND NEVER TAKES STAFF OFF THE BOARD.
 // Esc knew only the menus of the bar, so staff pressing it in the sign-in
-// box, the library picker, the media pick or edit window, the framing window
-// or the background addresses window were sent to the picker, mid-edit. One
+// box, the library picker, the framing window or the background addresses
+// window were sent to the picker, mid-edit. One
 // press now closes the topmost thing open, and only that: the windows first,
 // top first (the list below), then the menus of the bar, which stay
 // one layer closed together as v24200 made them. Only with nothing open at
@@ -2422,14 +2357,6 @@ function _fidsEscape(e) {
       if (!w.length) return false;
       try { if (typeof closeCustomBgManager === 'function') closeCustomBgManager(); } catch (x) {}
       w.forEach(drop);
-      return true;
-    },
-    // the media pick or edit window (menu.js): as Cancel, which puts back Add Selected
-    function () {
-      const m = byId('mlPickerModal');
-      if (!shown(m)) return false;
-      try { if (typeof mediaPickerClose === 'function') mediaPickerClose(); } catch (x) {}
-      m.style.display = 'none';
       return true;
     },
     // the sign-in box, also when it came up because a sign-in ran out
@@ -43255,7 +43182,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24254';
+var FIDS_BUILD_TAG = 'v24256';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had

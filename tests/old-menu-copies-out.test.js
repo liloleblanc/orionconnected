@@ -183,7 +183,7 @@ for (const [name, src] of [['this tree', SETTINGS_HERE], ['the live copy (' + LI
 
 test('the old menu gave those copies to Admins only, from the token', () => {
   const sync = lift(MENU, '_menuSyncAdminTabs');
-  assert.match(sync, /\['smTabAirport', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'\]/);
+  assert.match(sync, /\['smTabAirport', 'smMediaMoved', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'\]/);
   assert.match(lift(MENU, '_menuIsAdmin'), /fidsSignedInRole\(\) === 'admin'/);
   // the airport logo of one browser sat under Logos, a look-adv part of Customize
   assert.match(ROLES, /'look-adv':\s+RANK\.operator/);

@@ -139,23 +139,6 @@ function _smInitTheme() {
   smApplyTheme(theme);
 }
 
-// v23484 — THE PICKER HAS TO LIVE ON THE BODY, NOT INSIDE THE PANEL.
-// #mlPickerModal is position:fixed;inset:0, which
-// should centre it on the viewport — except it is markup inside menu.html, which
-// is injected into .ctrl, and fids.css:45 gives .ctrl.show `transform:
-// translateY(0)` for its slide-in. ANY transform other than `none` makes that
-// element the containing block for fixed-position descendants, so inset:0
-// resolved against the panel's box instead of the screen and the dialog hung off
-// the top edge with its first rows unreachable.
-// Re-parenting to <body> on open is immune to that, and to any future ancestor
-// that picks up a transform/filter/will-change. Cheap: the node moves once.
-function _fidsDetachModal(modal) {
-  try { if (modal && modal.parentElement !== document.body) document.body.appendChild(modal); } catch (e) {}
-  // v24223 — a click inside it must not shut the menu bar dropdown it came from
-  try { if (modal) modal.setAttribute('data-mbar-keep', ''); } catch (e) {}
-  return modal;
-}
-
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // OPEN / CLOSE — push layout
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -1162,7 +1145,7 @@ document.addEventListener('keydown', function(e) {
    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 
 // v24200 — THE ADMIN TABS FOLLOW THE SESSION TOKEN, ALL THE TIME.
-// Airport, Media and Users showed from browser state anyone can type
+// Airport, Stock pictures (Media until v24256) and Users showed from browser state anyone can type
 // (sessionStorage fids_user.role, Auth.isAdmin, or a token payload read with
 // no expiry check), and were checked for eight seconds after load, then never
 // again. They follow fidsSignedInRole now (fids-core.js): the role named by a
@@ -1183,8 +1166,10 @@ function _menuMayPublish(code) {
 }
 function _menuSyncAdminTabs() {
   var admin = _menuIsAdmin();
-  // v24250 — the Users tab is a link to People on the settings page (smUsersMoved)
-  ['smTabAirport', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'].forEach(function (id) {
+  // v24250 — the Users tab is a link to People on the settings page (smUsersMoved).
+  // v24256 — so is Media (smMediaMoved); smTabMedia is Stock pictures, what is
+  // left of it
+  ['smTabAirport', 'smMediaMoved', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'].forEach(function (id) {
     var el = document.getElementById(id);
     if (el) el.style.display = admin ? '' : 'none';
   });
@@ -2830,7 +2815,7 @@ function _cuPresetsPull() {
   } catch (e) {}
 }
 
-// Pull the library when the Customize tab opens — same hook the Media tab uses.
+// Pull the library when the Customize tab opens — same hook Stock pictures uses.
 (function () {
   var _origSw = window.smSwitchTab;
   window.smSwitchTab = function (tabId) {
@@ -3361,70 +3346,48 @@ window.cuRenderTicker = function () {
 // fids_media_flat). Every logo loads from this site; a saved address is left
 // where it is, unread.
 
-// ── MEDIA ADMIN (LIBRARY + ASSIGNMENTS) ────────────────────────────────
-// New unified UI replacing the simple per-airline editor. Two sub-tabs:
-//   1. Library — browse, upload, and add YouTube refs to the master pool
-//   2. Airlines — pick which library items each airline plays + rotation
-// Backed by /api/media-library + /api/media-assignments. Admin-only.
-(function _initMediaAdminV2() {
-  // Working state — populated when tab opens, mutated as user edits
+// ── STOCK PICTURES (v24256) ─────────────────────────────────────────────
+// What is left of the Media tab. Its Library (add a file, add a YouTube video
+// or playlist, the name, the time on screen and the loop of an item, delete)
+// and its Airlines part (which items the gate screens of an airline play, in
+// which order, one ad only or taking turns, the main ad) were copies of Media
+// on the settings page, for the same people, and are gone from here. Two jobs
+// the settings page does not have stay:
+//   1. the Vecteezy stock search, which copies a picture or a video into the
+//      library;
+//   2. sorting the library: moving many items, or one, to another kind (an
+//      ad, an airport logo, an airline logo, a background).
+// Nothing here reads or writes the lists of the airlines
+// (/api/media-assignments): what each airline plays stays as it was saved.
+// The worker takes the search, the copy and a new kind from an Admin alone,
+// and the tab shows for an Admin alone (_menuSyncAdminTabs, above). The tab
+// keeps its old name in the code (media), so whatever opened Media opens this
+// part, whose first lines say where the rest went.
+(function _initStockPictures() {
   var _libCache = null;          // full library doc { items: [...] }
-  var _assignWorking = null;     // working copy of assignments doc
   var _libFilter = 'all';        // 'all' | 'video' | 'image'
-  var _bulkMode = false;         // v218.99.17 — bulk recategorize mode
   var _bulkSelected = {};        // itemId -> true
-  var _currentSubTab = 'library';
-  var _currentAirline = null;
-  var _pickerSlot = null;        // 'videos' | 'images' — set when picker opens
-  var _pickerSelected = {};      // {itemId: true} during picker session
-  // v24200 — the Media tab is shown and hidden with the other admin tabs, from
-  // the session token role, continuously (_menuSyncAdminTabs, above).
 
-  // Hook into tab switch — load fresh data when Media tab opens
+  // Hook into tab switch — read the library when the tab opens
   var _origSwitch = window.smSwitchTab;
   window.smSwitchTab = function(tabId) {
     if (typeof _origSwitch === 'function') _origSwitch(tabId);
-    if (tabId === 'media') _onMediaTabOpen();
+    if (tabId === 'media') _onStockTabOpen();
   };
 
-  // v24223 — changes made to the airline lists and not saved yet. Opening
-  // Media again (the menu bar fires this every time its dropdown opens) used
-  // to reload the saved lists over them, so picks vanished before Save.
-  var _assignDirty = false;
-  function _assignTouched() {
-    _assignDirty = true;
-  }
-
-  async function _onMediaTabOpen() {
-    var keep = _assignDirty && _assignWorking && _assignWorking.airlines;
+  async function _onStockTabOpen() {
     try {
       _libCache = await window.FIDS_MEDIA.loadLibrary(true);
-      if (!keep) {
-        var assigns = await window.FIDS_MEDIA.loadAssignments(true);
-        _assignWorking = JSON.parse(JSON.stringify(assigns || { airlines: {} }));
-        if (!_assignWorking.airlines) _assignWorking.airlines = {};
-      }
     } catch (e) {
-      console.error('[media v2 open]', e);
+      console.error('[stock pictures open]', e);
       if (!_libCache) _libCache = { items: [] };
-      if (!keep) _assignWorking = { airlines: {} };
     }
+    // a tick on an item that has been deleted since is dropped
+    var here = {};
+    _libItems().forEach(function(it) { here[it.id] = true; });
+    Object.keys(_bulkSelected).forEach(function(id) { if (!here[id]) delete _bulkSelected[id]; });
+    _bulkUpdateCount();
     _renderLibrary();
-    if (keep && _currentAirline && _assignWorking.airlines[_currentAirline]) {
-      // the airline being edited stays on screen with its unsaved changes
-      var sel0 = document.getElementById('mlAssignAirline');
-      if (sel0 && sel0.querySelector('option[value="' + _currentAirline + '"]')) sel0.value = _currentAirline;
-      var ed0 = document.getElementById('mlAssignEditor');
-      if (ed0) ed0.style.display = '';
-      _renderAssignEditor();
-      _assignFlash('Not saved yet. Press Save Assignments to keep it.', 'info');
-      return;
-    }
-    // Reset assignments side
-    var sel = document.getElementById('mlAssignAirline');
-    if (sel) sel.value = '';
-    _currentAirline = null;
-    _hideAssignEditor();
   }
 
   // ── HTML escaping helpers ──
@@ -3439,42 +3402,13 @@ window.cuRenderTicker = function () {
     if (b < 1024*1024) return (b/1024).toFixed(1) + ' KB';
     return (b/1024/1024).toFixed(1) + ' MB';
   }
-  function _ytId(input, type) {
-    var s = String(input || '').trim();
-    if (!s) return '';
-    if (type === 'playlist') {
-      var m = s.match(/[?&]list=([A-Za-z0-9_-]+)/);
-      if (m) return m[1];
-      if (/^[A-Za-z0-9_-]{10,}$/.test(s)) return s;
-      return '';
-    }
-    var m1 = s.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([A-Za-z0-9_-]{11})/);
-    if (m1) return m1[1];
-    if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
-    return '';
+
+  // ── THE LIBRARY, TO SORT IT ──
+  function _libItems() { return (_libCache && Array.isArray(_libCache.items)) ? _libCache.items : []; }
+  function _libShown() {
+    return _libItems().filter(function(it) { return _libFilter === 'all' || it.type === _libFilter; });
   }
 
-  // ── SUB-TAB SWITCHING ──
-  window.mediaSubSwitch = function(which) {
-    _currentSubTab = which;
-    var libBtn = document.getElementById('mlSubLibBtn');
-    var asBtn = document.getElementById('mlSubAssignBtn');
-    var libPnl = document.getElementById('mlSubLib');
-    var asPnl = document.getElementById('mlSubAssign');
-    if (which === 'library') {
-      if (libPnl) libPnl.style.display = '';
-      if (asPnl) asPnl.style.display = 'none';
-      if (libBtn) { libBtn.style.background = '#3b82f6'; libBtn.style.color = '#fff'; }
-      if (asBtn) { asBtn.style.background = '#27272a'; asBtn.style.color = '#9ca3af'; }
-    } else {
-      if (libPnl) libPnl.style.display = 'none';
-      if (asPnl) asPnl.style.display = '';
-      if (libBtn) { libBtn.style.background = '#27272a'; libBtn.style.color = '#9ca3af'; }
-      if (asBtn) { asBtn.style.background = '#3b82f6'; asBtn.style.color = '#fff'; }
-    }
-  };
-
-  // ── LIBRARY: render, filter, add, upload, delete ──
   window.mediaLibFilter = function(kind) {
     _libFilter = kind;
     ['mlFilterAll','mlFilterVideo','mlFilterImage'].forEach(function(id) {
@@ -3494,14 +3428,10 @@ window.cuRenderTicker = function () {
     var list = document.getElementById('mlLibraryList');
     var count = document.getElementById('mlItemCount');
     if (!list) return;
-    var items = (_libCache && _libCache.items) || [];
-    var filtered = items.filter(function(it) {
-      if (_libFilter === 'all') return true;
-      return it.type === _libFilter;
-    });
+    var filtered = _libShown();
     if (count) count.textContent = filtered.length + ' item' + (filtered.length === 1 ? '' : 's');
     if (filtered.length === 0) {
-      list.innerHTML = '<div style="font-size:12px;color:#6b7280;font-style:italic;padding:16px;text-align:center;">No items yet. Add a YouTube link or upload a file below.</div>';
+      list.innerHTML = '<div style="font-size:12px;color:#9ca3af;font-style:italic;padding:16px;text-align:center;">Nothing here.</div>';
       return;
     }
     list.innerHTML = filtered.map(function(it) {
@@ -3515,7 +3445,7 @@ window.cuRenderTicker = function () {
           thumb = '<div style="width:48px;height:32px;background:#3b82f6;color:#fff;display:flex;align-items:center;justify-content:center;border-radius:3px;font-size:9px;font-weight:700;">VID</div>';
         }
       } else {
-        thumb = '<img src="' + _esc(it.url || '') + '" style="width:48px;height:32px;object-fit:contain;border-radius:3px;background:#374151;" onerror="this.style.opacity=0.3">';
+        thumb = '<img src="' + _esc(it.url || '') + '" loading="lazy" style="width:48px;height:32px;object-fit:contain;border-radius:3px;background:#374151;" onerror="this.style.opacity=0.3">';
       }
       var meta = it.source === 'youtube'
         ? (it.ytType === 'playlist' ? 'YouTube Playlist' : 'YouTube Video') + ' · ' + (it.ytId || '').slice(0, 14)
@@ -3530,86 +3460,23 @@ window.cuRenderTicker = function () {
         + 'color:' + (catColors[category] || '#9ca3af') + ';'
         + 'border:1px solid ' + (catColors[category] || '#374151') + '55;'
         + 'text-transform:uppercase;white-space:nowrap;">'
-        + (catLabels[category] || category) + '</span>';
-      // Playback summary — shown in small text under the meta
-      // v24225 — what the gate screens do with it: a video loops unless loop
-      // is set off; a picture stays its own time, or the usual 22 s
-      var pb = it.playback || {};
-      var pbSummary = '';
-      if (it.type === 'video') {
-        pbSummary = pb.loop === false ? 'Plays once' : '🔁 Loop';
-      } else {
-        // Image
-        // 'indefinite' (the old menu choice to stay until the next flight) is the usual 22 s
-        var dur = pb.duration || '';
-        pbSummary = '⏱ ' + ((!dur || dur === 'indefinite') ? 'Usual (22s)' : dur === '600s' ? '10 min' : String(dur).replace(/s$/, '') + 's');
-      }
-      return '<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;background:#1f2937;border-radius:4px;margin-bottom:4px;">'
-        + (_bulkMode
-            ? '<input type="checkbox" class="ml-bulk-cb" data-item-id="' + _esc(it.id) + '" '
-              + (_bulkSelected[it.id] ? 'checked' : '')
-              + ' onchange="mediaLibBulkSelect(\'' + _esc(it.id) + '\', this.checked)" '
-              + 'style="margin:0;flex-shrink:0;">'
-            : '')
+        + _esc(catLabels[category] || category) + '</span>';
+      return '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;background:#1f2937;border-radius:4px;margin-bottom:4px;cursor:pointer;">'
+        + '<input type="checkbox" class="ml-bulk-cb" data-item-id="' + _esc(it.id) + '" '
+        +   (_bulkSelected[it.id] ? 'checked' : '')
+        +   ' onchange="mediaLibBulkSelect(this.getAttribute(\'data-item-id\'), this.checked)" '
+        +   'style="margin:0;flex-shrink:0;">'
         + thumb
         + '<div style="flex:1;min-width:0;">'
         + '<div style="display:flex;align-items:center;gap:6px;">'
         +   '<div style="font-size:12px;color:#e5e7eb;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">' + _esc(label) + '</div>'
         +   catBadge
         + '</div>'
-        + '<div style="font-size:10px;color:#9ca3af;">' + _esc(meta) + (pbSummary ? ' · ' + _esc(pbSummary) : '') + '</div>'
+        + '<div style="font-size:10px;color:#9ca3af;">' + _esc(meta) + '</div>'
         + '</div>'
-        + (_bulkMode ? '' : '<button onclick="mediaLibEdit(\'' + _esc(it.id) + '\')" style="background:#374151;color:#9ca3af;border:none;padding:3px 8px;border-radius:3px;font-size:10px;cursor:pointer;">Edit</button>')
-        + (_bulkMode ? '' : '<button onclick="mediaLibDelete(\'' + _esc(it.id) + '\')" style="background:#7f1d1d;color:#fca5a5;border:none;padding:3px 8px;border-radius:3px;font-size:10px;cursor:pointer;">Delete</button>')
-        + '</div>';
+        + '</label>';
     }).join('');
   }
-
-  window.mediaLibAddYouTube = async function() {
-    var typeEl = document.getElementById('mlYTType');
-    var urlEl = document.getElementById('mlYTUrl');
-    var lblEl = document.getElementById('mlYTLabel');
-    if (!typeEl || !urlEl) return;
-    var ytType = typeEl.value;
-    var raw = urlEl.value;
-    var label = lblEl ? lblEl.value.trim() : '';
-    var id = _ytId(raw, ytType);
-    if (!id) return _libFlash('Could not parse a YouTube ' + ytType + ' from that input.', 'error');
-    try {
-      _libFlash('Adding…', 'info');
-      await window.FIDS_MEDIA.addYouTube(ytType, id, label);
-      // Refresh from server (cache was updated by save)
-      _libCache = window.FIDS_MEDIA.getLibrary();
-      _renderLibrary();
-      urlEl.value = ''; if (lblEl) lblEl.value = '';
-      _libFlash('Added to library.', 'success');
-    } catch (e) {
-      _libFlash('Failed: ' + e.message, 'error');
-    }
-  };
-
-  window.mediaLibUpload = async function() {
-    var fileEl = document.getElementById('mlUploadFile');
-    var lblEl = document.getElementById('mlUploadLabel');
-    var prog = document.getElementById('mlUploadProgress');
-    if (!fileEl || !fileEl.files || !fileEl.files[0]) {
-      return _libFlash('Pick a file first.', 'error');
-    }
-    var file = fileEl.files[0];
-    var label = lblEl ? lblEl.value.trim() : '';
-    if (prog) { prog.style.display = ''; prog.textContent = 'Uploading ' + file.name + ' (' + _bytesH(file.size) + ')…'; }
-    try {
-      await window.FIDS_MEDIA.uploadFile(file, label);
-      _libCache = window.FIDS_MEDIA.getLibrary();
-      _renderLibrary();
-      fileEl.value = ''; if (lblEl) lblEl.value = '';
-      if (prog) prog.style.display = 'none';
-      _libFlash('Uploaded.', 'success');
-    } catch (e) {
-      if (prog) prog.style.display = 'none';
-      _libFlash('Upload failed: ' + e.message, 'error');
-    }
-  };
 
   // ── Vecteezy stock search — worker-proxied (/api/vecteezy/*), admin-only.
   // Results render as a card list under the search box; "Add" asks the worker
@@ -3699,140 +3566,17 @@ window.cuRenderTicker = function () {
       _renderLibrary();
       if (btn) { btn.textContent = 'Added ✓'; btn.style.background = '#166534'; btn.style.color = '#bbf7d0'; }
       _vzStatus('');
-      _libFlash('Imported from Vecteezy.', 'success');
+      _libFlash('Added to the library, as an ad. Pick an airline for it on the settings page: Media, Ads by airline.', 'success');
     } catch (e) {
       if (btn) { btn.disabled = false; btn.textContent = 'Add'; btn.style.background = '#3b82f6'; btn.style.color = '#fff'; }
       _vzStatus('Import failed: ' + e.message, true);
     }
   };
 
-  // Open an edit modal for a library item — set label, loop (videos),
-  // or display duration (images). Renders into the picker modal area
-  // since we already have one. Reuses _libCache for lookup.
-  window.mediaLibEdit = function(itemId) {
-    var lib = (_libCache && _libCache.items) || [];
-    var it = lib.find(function(x) { return x.id === itemId; });
-    if (!it) return _libFlash('Item not found', 'error');
-    var modal = _fidsDetachModal(document.getElementById('mlPickerModal'));
-    var title = document.getElementById('mlPickerTitle');
-    var listEl = document.getElementById('mlPickerList');
-    if (!modal || !listEl) return;
-    title.textContent = 'Edit: ' + (it.label || '(no label)');
-    var pb = it.playback || {};
-    var html = '<div style="font-size:12px;color:#9ca3af;margin-bottom:10px;">' + (it.type === 'video' ? 'Video settings' : 'Image settings') + '</div>';
-    html += '<label style="display:block;margin-bottom:10px;">'
-         + '<div style="font-size:11px;color:#9ca3af;margin-bottom:4px;">Label</div>'
-         + '<input id="mlEditLabel" type="text" value="' + _esc(it.label || '') + '" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:12px;width:100%;">'
-         + '</label>';
-    // v218.99.14 — category selector
-    var currentCat = it.category || 'ads';
-    html += '<label style="display:block;margin-bottom:10px;">'
-         + '<div style="font-size:11px;color:#9ca3af;margin-bottom:4px;">Category</div>'
-         + '<select id="mlEditCategory" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:12px;width:100%;">'
-         +   '<option value="ads"' + (currentCat === 'ads' ? ' selected' : '') + '>Ads &amp; Slides</option>'
-         +   '<option value="airport-logo"' + (currentCat === 'airport-logo' ? ' selected' : '') + '>Airport Logo</option>'
-         +   '<option value="airline-logo"' + (currentCat === 'airline-logo' ? ' selected' : '') + '>Airline Logo</option>'
-         +   '<option value="background"' + (currentCat === 'background' ? ' selected' : '') + '>Background</option>'
-         + '</select>'
-         + '<div style="font-size:10px;color:#6b7280;margin-top:3px;">Category determines which picker this item shows up in.</div>'
-         + '</label>';
-    if (it.type === 'video') {
-      // v24225 — a video or a whole playlist loops on the gate screens unless
-      // this is unticked; unticked, it plays once and the screen moves on.
-      var isPlaylist = (it.source === 'youtube' && it.ytType === 'playlist');
-      html += '<label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">'
-           + '<input id="mlEditLoop" type="checkbox"' + (pb.loop !== false ? ' checked' : '') + '>'
-           + '<span style="font-size:12px;color:#e5e7eb;">' + (isPlaylist ? 'Loop the playlist (start it again after its last video)' : 'Loop video (replay from beginning when it ends)') + '</span>'
-           + '</label>';
-    } else {
-      // Image — offer duration choices (v24225: unset is the usual 22 s, and so
-      // is 'indefinite', the old menu choice to stay until the next flight,
-      // still on saved ads)
-      var dur = pb.duration || '';
-      if (dur === 'indefinite') dur = '';
-      dur = String(dur);
-      // a time set on the settings page (any 3 to 600 s) is shown as it is,
-      // so saving here never puts it back to the usual by accident
-      var durOther = (dur && ['5s', '10s', '15s', '30s', '60s', '600s'].indexOf(dur) === -1)
-        ? '<option value="' + _esc(dur) + '" selected>' + _esc(dur.replace(/s$/, '')) + ' seconds</option>' : '';
-      html += '<label style="display:block;margin-bottom:10px;">'
-           + '<div style="font-size:11px;color:#9ca3af;margin-bottom:4px;">Display duration</div>'
-           + '<select id="mlEditDuration" style="background:#27272a;color:#fff;border:1px solid #52525b;padding:5px 8px;border-radius:4px;font-size:12px;width:100%;">'
-           + '<option value=""' + (!dur ? ' selected' : '') + '>Usual (22 seconds)</option>'
-           + '<option value="5s"' + (dur === '5s' ? ' selected' : '') + '>5 seconds</option>'
-           + '<option value="10s"' + (dur === '10s' ? ' selected' : '') + '>10 seconds</option>'
-           + '<option value="15s"' + (dur === '15s' ? ' selected' : '') + '>15 seconds</option>'
-           + '<option value="30s"' + (dur === '30s' ? ' selected' : '') + '>30 seconds</option>'
-           + '<option value="60s"' + (dur === '60s' ? ' selected' : '') + '>1 minute</option>'
-           + '<option value="600s"' + (dur === '600s' ? ' selected' : '') + '>10 minutes (the longest)</option>'
-           + durOther
-           + '</select>'
-           + '</label>';
-    }
-    listEl.innerHTML = html;
-    // Override the modal buttons for edit mode
-    var footer = modal.querySelector('div[style*="margin-top:12px"]');
-    if (footer) {
-      footer.innerHTML = '<button onclick="mediaLibEditSave(\'' + _esc(itemId) + '\')" class="sm-btn sm-btn-primary sm-btn-sm" style="flex:1;">Save</button>'
-        + '<button onclick="mediaPickerClose()" class="sm-btn sm-btn-secondary sm-btn-sm">Cancel</button>';
-    }
-    modal.style.display = 'flex';
-  };
-
-  window.mediaLibEditSave = async function(itemId) {
-    var lib = (_libCache && _libCache.items) || [];
-    var it = lib.find(function(x) { return x.id === itemId; });
-    if (!it) return _libFlash('Item not found', 'error');
-    var labelEl = document.getElementById('mlEditLabel');
-    var catEl = document.getElementById('mlEditCategory');
-    var loopEl = document.getElementById('mlEditLoop');
-    var durEl = document.getElementById('mlEditDuration');
-    var patch = {};
-    if (labelEl) patch.label = labelEl.value;
-    if (catEl) patch.category = catEl.value;
-    patch.playback = {};
-    if (loopEl) patch.playback.loop = loopEl.checked;
-    if (durEl) patch.playback.duration = durEl.value;
-    try {
-      var saved = await window.FIDS_MEDIA.updateItem(itemId, patch);
-      // v218.99.18 — verify the worker actually applied the category. Old
-      // workers return 200 OK but silently drop unknown fields.
-      if (patch.category && saved && saved.category !== patch.category) {
-        // v24252 — said in plain words: staff cannot run a programmer command
-        _libFlash('The name is saved, but the category is not: the server did not take it. Reload this page and try once more. If it still does not save, leave the category as it is and tell the person who looks after the boards.', 'error');
-        // still close the modal and refresh so they see the partial state
-      } else {
-        _libFlash('Saved.', 'success');
-      }
-      _libCache = window.FIDS_MEDIA.getLibrary();
-      _renderLibrary();
-      mediaPickerClose();   // which puts back the Add Selected footer (v24232)
-    } catch (e) {
-      _libFlash('Save failed: ' + e.message, 'error');
-    }
-  };
-
-  window.mediaLibDelete = async function(itemId) {
-    if (!confirm('Delete this item? It will also be removed from any airline assignments.')) return;
-    try {
-      await window.FIDS_MEDIA.deleteItem(itemId);
-      _libCache = window.FIDS_MEDIA.getLibrary();
-      // Reload assignments since the worker stripped references
-      var assigns = await window.FIDS_MEDIA.loadAssignments(true);
-      _assignWorking = JSON.parse(JSON.stringify(assigns || { airlines: {} }));
-      _renderLibrary();
-      if (_currentAirline) _renderAssignEditor();
-      _libFlash('Deleted.', 'success');
-    } catch (e) {
-      _libFlash('Delete failed: ' + e.message, 'error');
-    }
-  };
-
-  // ─── BULK RECATEGORIZE (v218.99.17) ───────────────────────────────────
-  // Migration helper: when uploads happen before the worker is redeployed
-  // with category support, items get saved without a category. This tool
-  // lets you batch-fix that by selecting items and moving them to the
-  // right category in one shot.
+  // ─── SORT THE LIBRARY (bulk recategorize, v218.99.17) ─────────────────
+  // Moves the ticked items, one or many, to another kind. v24256 — the list
+  // always has its tick boxes: Edit and Delete, the other things it offered,
+  // are on the settings page. The kind of an item is changed here only.
 
   function _bulkUpdateCount() {
     var n = Object.keys(_bulkSelected).filter(function(k) { return _bulkSelected[k]; }).length;
@@ -3848,21 +3592,6 @@ window.cuRenderTicker = function () {
     el.textContent = msg || '';
   }
 
-  window.mediaLibBulkToggle = function() {
-    _bulkMode = !_bulkMode;
-    _bulkSelected = {};
-    var panel = document.getElementById('mlBulkPanel');
-    var btn = document.getElementById('mlBulkRecatBtn');
-    if (panel) panel.style.display = _bulkMode ? '' : 'none';
-    if (btn) {
-      btn.style.background = _bulkMode ? '#3b82f6' : '#27272a';
-      btn.style.color = _bulkMode ? '#fff' : '#9ca3af';
-    }
-    _bulkUpdateCount();
-    _bulkFlash('', '');
-    _renderLibrary();
-  };
-
   window.mediaLibBulkSelect = function(itemId, checked) {
     if (checked) _bulkSelected[itemId] = true;
     else delete _bulkSelected[itemId];
@@ -3874,11 +3603,7 @@ window.cuRenderTicker = function () {
       _bulkSelected = {};
     } else {
       // Select all VISIBLE items (i.e., matching the current filter)
-      var items = (_libCache && _libCache.items) || [];
-      items.filter(function(it) {
-        if (_libFilter === 'all') return true;
-        return it.type === _libFilter;
-      }).forEach(function(it) { _bulkSelected[it.id] = true; });
+      _libShown().forEach(function(it) { _bulkSelected[it.id] = true; });
     }
     _bulkUpdateCount();
     _renderLibrary();
@@ -3934,367 +3659,20 @@ window.cuRenderTicker = function () {
     }
   };
 
-  function _libFlash(msg, kind) { _flashEl('mlLibFlash', msg, kind); }
-  function _assignFlash(msg, kind) { _flashEl('mlAssignFlash', msg, kind); }
-  function _flashEl(id, msg, kind) {
-    var el = document.getElementById(id);
+  function _libFlash(msg, kind) {
+    var el = document.getElementById('mlLibFlash');
     if (!el) return;
     el.style.display = '';
     el.textContent = msg;
     var bg = '#1f2937', fg = '#9ca3af';
     if (kind === 'success') { bg = '#064e3b'; fg = '#6ee7b7'; }
     if (kind === 'error') { bg = '#7f1d1d'; fg = '#fca5a5'; }
-    if (kind === 'info') { bg = '#1e3a8a'; fg = '#93c5fd'; }
     el.style.background = bg;
     el.style.color = fg;
-    if (kind === 'success' || kind === 'info') {
-      setTimeout(function() { if (el) el.style.display = 'none'; }, 4000);
+    if (kind === 'success') {
+      setTimeout(function() { if (el) el.style.display = 'none'; }, 8000);
     }
   }
-
-  // ── ASSIGNMENTS ──
-  document.addEventListener('change', function(e) {
-    if (e.target && e.target.id === 'mlAssignAirline') {
-      var wrap = document.getElementById('mlAssignCustomWrap');
-      if (e.target.value === 'CUSTOM') {
-        if (wrap) wrap.style.display = '';
-        _hideAssignEditor();
-      } else {
-        if (wrap) wrap.style.display = 'none';
-        if (e.target.value) _selectAirline(e.target.value);
-        else _hideAssignEditor();
-      }
-    }
-    if (e.target && e.target.id === 'mlAssignCustom') {
-      var v = String(e.target.value || '').trim().toUpperCase();
-      if (v.length >= 2 && v.length <= 3) _selectAirline(v);
-    }
-  });
-
-  function _hideAssignEditor() {
-    var ed = document.getElementById('mlAssignEditor');
-    if (ed) ed.style.display = 'none';
-  }
-
-  function _selectAirline(code) {
-    var c = String(code || '').toUpperCase().trim();
-    if (!c) return;
-    // picked before the saved lists have loaded: start from an empty set
-    // rather than failing (the lists load when Media opens)
-    if (!_assignWorking) _assignWorking = { airlines: {} };
-    if (!_assignWorking.airlines) _assignWorking.airlines = {};
-    _currentAirline = c;
-    if (!_assignWorking.airlines[c]) {
-      _assignWorking.airlines[c] = {
-        videos: { mode: 'rotate', itemIds: [], primaryId: null },
-        images: { mode: 'rotate', itemIds: [], primaryId: null }
-      };
-    }
-    // Backfill missing slots if airline existed but had no videos/images key
-    if (!_assignWorking.airlines[c].videos) _assignWorking.airlines[c].videos = { mode: 'rotate', itemIds: [], primaryId: null };
-    if (!_assignWorking.airlines[c].images) _assignWorking.airlines[c].images = { mode: 'rotate', itemIds: [], primaryId: null };
-    var ed = document.getElementById('mlAssignEditor');
-    if (ed) ed.style.display = '';
-    _renderAssignEditor();
-  }
-
-  function _renderAssignEditor() {
-    if (!_currentAirline) return;
-    var entry = _assignWorking.airlines[_currentAirline];
-    _renderModePills('videos', entry.videos.mode);
-    _renderModePills('images', entry.images.mode);
-    _renderAssignList('videos');
-    _renderAssignList('images');
-  }
-
-  function _renderModePills(slot, mode) {
-    var prefix = slot === 'videos' ? 'mlVidMode' : 'mlImgMode';
-    var rotateBtn = document.getElementById(prefix + 'Rotate');
-    var singleBtn = document.getElementById(prefix + 'Single');
-    var hint = document.getElementById(prefix + 'Hint');
-    if (rotateBtn && singleBtn) {
-      if (mode === 'single') {
-        rotateBtn.style.background = '#27272a'; rotateBtn.style.color = '#9ca3af';
-        singleBtn.style.background = '#3b82f6'; singleBtn.style.color = '#fff';
-        if (hint) hint.textContent = '— plays only the starred (★) item, or the first when none is starred';
-      } else {
-        rotateBtn.style.background = '#3b82f6'; rotateBtn.style.color = '#fff';
-        singleBtn.style.background = '#27272a'; singleBtn.style.color = '#9ca3af';
-        if (hint) hint.textContent = '— each takes its turn, from the starred (★) one';
-      }
-    }
-  }
-
-  function _renderAssignList(slot) {
-    var listId = slot === 'videos' ? 'mlAssignVideoList' : 'mlAssignImageList';
-    var list = document.getElementById(listId);
-    if (!list || !_currentAirline) return;
-    var entry = _assignWorking.airlines[_currentAirline][slot];
-    var ids = entry.itemIds || [];
-    if (ids.length === 0) {
-      list.innerHTML = '<div style="font-size:11px;color:#6b7280;font-style:italic;padding:10px;text-align:center;">No items assigned. Click "Pick from Library" below.</div>';
-      return;
-    }
-    var lib = (_libCache && _libCache.items) || [];
-    list.innerHTML = ids.map(function(id, i) {
-      var it = lib.find(function(x) { return x.id === id; });
-      var thumb, label, meta;
-      if (!it) {
-        thumb = '<div style="width:36px;height:24px;background:#374151;border-radius:3px;"></div>';
-        label = '(missing item ' + id.slice(0,8) + '…)';
-        meta = '';
-      } else {
-        if (it.type === 'image') {
-          thumb = '<img src="' + _esc(it.url || '') + '" style="width:36px;height:24px;object-fit:contain;border-radius:3px;background:#374151;" onerror="this.style.opacity=0.3">';
-        } else {
-          var lbl = it.source === 'youtube' ? (it.ytType === 'playlist' ? 'PL' : 'YT') : 'VID';
-          var bg = it.source === 'youtube' ? (it.ytType === 'playlist' ? '#dc2626' : '#ef4444') : '#3b82f6';
-          thumb = '<div style="width:36px;height:24px;background:'+bg+';color:#fff;display:flex;align-items:center;justify-content:center;border-radius:3px;font-size:9px;font-weight:700;">'+lbl+'</div>';
-        }
-        label = it.label || '(no label)';
-        meta = it.source === 'youtube' ? (it.ytType === 'playlist' ? 'Playlist' : 'Video') : (it.type === 'video' ? 'Video upload' : 'Image upload');
-      }
-      var primaryStar = (entry.primaryId === id) ? '<span style="color:#fbbf24;font-size:11px;margin-right:4px;" title="Primary (single mode default)">★</span>' : '';
-      return '<div style="display:flex;align-items:center;gap:6px;padding:5px 6px;background:#1f2937;border-radius:4px;margin-bottom:3px;">'
-        + thumb
-        + '<div style="flex:1;min-width:0;">'
-        + primaryStar
-        + '<span style="font-size:11px;color:#e5e7eb;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;max-width:200px;vertical-align:middle;">' + _esc(label) + '</span>'
-        + '<div style="font-size:9px;color:#6b7280;">' + _esc(meta) + '</div>'
-        + '</div>'
-        + (i > 0 ? '<button onclick="mediaAssignMove(\''+slot+'\','+i+',-1)" style="background:#374151;color:#9ca3af;border:none;padding:2px 6px;border-radius:3px;font-size:11px;cursor:pointer;">↑</button>' : '')
-        + (i < ids.length - 1 ? '<button onclick="mediaAssignMove(\''+slot+'\','+i+',1)" style="background:#374151;color:#9ca3af;border:none;padding:2px 6px;border-radius:3px;font-size:11px;cursor:pointer;">↓</button>' : '')
-        + (entry.primaryId !== id ? '<button onclick="mediaAssignSetPrimary(\''+slot+'\',\''+_esc(id)+'\')" style="background:#374151;color:#fbbf24;border:none;padding:2px 6px;border-radius:3px;font-size:10px;cursor:pointer;" title="Mark as primary">★</button>' : '')
-        + '<button onclick="mediaAssignRemove(\''+slot+'\','+i+')" style="background:#7f1d1d;color:#fca5a5;border:none;padding:2px 6px;border-radius:3px;font-size:10px;cursor:pointer;">×</button>'
-        + '</div>';
-    }).join('');
-  }
-
-  window.mediaAssignSetMode = function(slot, mode) {
-    if (!_currentAirline) return;
-    _assignWorking.airlines[_currentAirline][slot].mode = mode;
-    _assignTouched();
-    _renderModePills(slot, mode);
-  };
-
-  window.mediaAssignMove = function(slot, idx, delta) {
-    if (!_currentAirline) return;
-    var ids = _assignWorking.airlines[_currentAirline][slot].itemIds;
-    var ni = idx + delta;
-    if (ni < 0 || ni >= ids.length) return;
-    var tmp = ids[idx]; ids[idx] = ids[ni]; ids[ni] = tmp;
-    _assignTouched();
-    _renderAssignList(slot);
-  };
-
-  window.mediaAssignRemove = function(slot, idx) {
-    if (!_currentAirline) return;
-    var entry = _assignWorking.airlines[_currentAirline][slot];
-    var removedId = entry.itemIds[idx];
-    entry.itemIds.splice(idx, 1);
-    _assignTouched();
-    if (entry.primaryId === removedId) entry.primaryId = entry.itemIds[0] || null;
-    _renderAssignList(slot);
-  };
-
-  window.mediaAssignSetPrimary = function(slot, itemId) {
-    if (!_currentAirline) return;
-    _assignWorking.airlines[_currentAirline][slot].primaryId = itemId;
-    _assignTouched();
-    _renderAssignList(slot);
-  };
-
-  // ── PICKER MODAL ──
-  window.mediaAssignPickItem = function(slot) {
-    if (!_currentAirline) return;
-    _pickerSlot = slot;
-    _pickerSelected = {};
-    var titleEl = document.getElementById('mlPickerTitle');
-    if (titleEl) titleEl.textContent = 'Pick ' + (slot === 'videos' ? 'videos' : 'images') + ' for ' + _currentAirline;
-    _renderPicker();
-    var modal = _fidsDetachModal(document.getElementById('mlPickerModal'));
-    // v24252 — the library editor borrows this window and puts its own Save
-    // in the footer. Opened for a pick, the window always has Add Selected,
-    // whichever way the editor was left (every close puts it back as well)
-    _pickerAddSelectedFooter(modal);
-    _pickerClearFlash();
-    if (modal) modal.style.display = 'flex';
-  };
-
-  function _renderPicker() {
-    var list = document.getElementById('mlPickerList');
-    if (!list) return;
-    var items = (_libCache && _libCache.items) || [];
-    var matchType = _pickerSlot === 'videos' ? 'video' : 'image';
-    var filtered = items.filter(function(it) { return it.type === matchType; });
-    var alreadyAssigned = _currentAirline ? (_assignWorking.airlines[_currentAirline][_pickerSlot].itemIds || []) : [];
-    if (filtered.length === 0) {
-      list.innerHTML = '<div style="font-size:12px;color:#6b7280;font-style:italic;padding:14px;text-align:center;">No '+matchType+' items in library yet. Add some under the Library tab first.</div>';
-      return;
-    }
-    list.innerHTML = filtered.map(function(it) {
-      var isAssigned = alreadyAssigned.indexOf(it.id) !== -1;
-      var thumb;
-      if (it.type === 'image') {
-        thumb = '<img src="' + _esc(it.url || '') + '" style="width:54px;height:36px;object-fit:contain;border-radius:4px;flex:0 0 auto;background:var(--console-surface);" onerror="this.style.opacity=0.3">';
-      } else {
-        var lbl = it.source === 'youtube' ? (it.ytType === 'playlist' ? 'PL' : 'YT') : 'VID';
-        var bg = it.source === 'youtube' ? (it.ytType === 'playlist' ? '#dc2626' : '#ef4444') : '#3b82f6';
-        thumb = '<div style="width:54px;height:36px;background:'+bg+';color:#fff;display:flex;align-items:center;justify-content:center;border-radius:4px;font-size:12px;font-weight:700;flex:0 0 auto;">'+lbl+'</div>';
-      }
-      var label = it.label || '(no label)';
- // v23478 — The row was
-      // 12px of #e5e7eb on a hardcoded #1f2937, inside a hardcoded #18181b card
-      // that never followed the console theme. Tokens now, so the picker is light
-      // when the console is light, and a size you can actually read a filename at.
-      return '<label style="display:flex;align-items:center;gap:10px;padding:9px 10px;background:'+(isAssigned?'var(--console-accent-bg)':'var(--console-surface-hi)')+';border:1px solid var(--console-border);border-radius:6px;margin-bottom:5px;cursor:'+(isAssigned?'default':'pointer')+';opacity:'+(isAssigned?'0.6':'1')+';">'
-        + '<input type="checkbox"' + (isAssigned ? ' checked disabled' : (' onchange="mediaPickerToggle(\''+_esc(it.id)+'\', this.checked)"')) + ' style="margin:0;width:16px;height:16px;flex:0 0 auto;">'
-        + thumb
-        + '<span style="flex:1;font-size:13.5px;font-weight:500;color:var(--console-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + _esc(label) + (isAssigned ? ' <em style="color:var(--console-text-3);font-weight:400;">(already added)</em>' : '') + '</span>'
-        + '</label>';
-    }).join('');
-  }
-
-  window.mediaPickerToggle = function(itemId, checked) {
-    if (checked) _pickerSelected[itemId] = true;
-    else delete _pickerSelected[itemId];
-  };
-
-  // v23752 — ADD SELECTED MUST NEVER DISCARD THE SELECTION IN SILENCE.
-  //
-  // Reported as the picker throwing the operator out the moment Add Selected
-  // was pressed, with nothing assigned and no message. This function was the
-  // reason it was undiagnosable: if either piece of picker state had gone
-  // missing it called mediaPickerClose() and returned — closing the dialog,
-  // dropping every tick, and saying nothing. From the outside that is
-  // indistinguishable from a crash, a logout, or a misclick, which is why it
-  // was first reported as an auth problem.
-  //
-  // Two changes. It now RECOVERS rather than surrendering: the airline is
-  // re-read from the visible <select> and its entry rebuilt if the working copy
-  // lost it (_onMediaTabOpen replaces _assignWorking wholesale and nulls
-  // _currentAirline, so anything that re-enters the Media tab while the picker
-  // is open strands it exactly this way). And when it genuinely cannot
-  // proceed, it says so and LEAVES THE DIALOG OPEN with the ticks intact,
-  // rather than throwing the work away.
-  window.mediaPickerConfirm = function() {
-    try {
-      var slot = _pickerSlot;
-      if (!slot) {
-        return _pickerFlash('Pick images or videos first, then press Add Selected.');
-      }
-      // Recover the airline from the control that is actually on screen.
-      var code = _currentAirline;
-      if (!code) {
-        var sel = document.getElementById('mlAssignAirline');
-        code = sel && sel.value ? String(sel.value).toUpperCase().trim() : '';
-      }
-      if (!code) {
-        return _pickerFlash('No airline is selected. Close this, choose an airline, then try again.');
-      }
-      // Rebuild the working entry if it went missing, so a reloaded
-      // assignments doc cannot strand a selection that is already made.
-      if (!_assignWorking) _assignWorking = { airlines: {} };
-      if (!_assignWorking.airlines) _assignWorking.airlines = {};
-      if (!_assignWorking.airlines[code]) {
-        _assignWorking.airlines[code] = {
-          videos: { mode: 'rotate', itemIds: [], primaryId: null },
-          images: { mode: 'rotate', itemIds: [], primaryId: null }
-        };
-      }
-      if (!_assignWorking.airlines[code][slot]) {
-        _assignWorking.airlines[code][slot] = { mode: 'rotate', itemIds: [], primaryId: null };
-      }
-      _currentAirline = code;
-
-      var entry = _assignWorking.airlines[code][slot];
-      if (!Array.isArray(entry.itemIds)) entry.itemIds = [];
-      var added = 0;
-      Object.keys(_pickerSelected).forEach(function(id) {
-        if (entry.itemIds.indexOf(id) === -1) { entry.itemIds.push(id); added++; }
-      });
-      if (!added) {
-        return _pickerFlash('Nothing new was ticked — those items are already assigned.');
-      }
-      if (!entry.primaryId && entry.itemIds.length) entry.primaryId = entry.itemIds[0];
-      _assignTouched();
-      _renderAssignList(slot);
-      mediaPickerClose();
-      _assignFlash('Added ' + added + ' item' + (added === 1 ? '' : 's') +
-        ' to ' + code + '. Press Save Assignments to keep it.', 'success');
-    } catch (e) {
-      // Anything unforeseen is now readable instead of being a dialog that
-      // vanishes. The selection stays ticked so nothing has to be redone.
-      _pickerFlash('Could not add: ' + (e && e.message ? e.message : String(e)));
-      try { console.error('[media assign] Add Selected failed', e); } catch (e2) {}
-    }
-  };
-
-  // The picker had no way to say anything. Without one, every failure above
-  // could only be expressed by closing the dialog.
-  function _pickerFlash(msg) {
-    var el = document.getElementById('mlPickerFlash');
-    if (!el) {
-      // The modal's markup is replaced wholesale by the library editor, so the
-      // flash element can genuinely be absent. Rebuild it rather than going
-      // silent — going silent is the defect this whole change exists to fix.
-      var host = document.getElementById('mlPickerModal');
-      var anchor = host && (host.querySelector('#mlPickerFooter')
-        || host.querySelector('div[style*="margin-top:12px"]'));
-      if (!anchor || !anchor.parentNode) {
-        try { console.warn('[media assign] ' + msg); } catch (e) {}
-        try { alert(msg); } catch (e) {}   // last resort: never lose the reason
-        return;
-      }
-      el = document.createElement('div');
-      el.id = 'mlPickerFlash';
-      el.style.cssText = 'margin-top:10px;padding:8px 10px;border-radius:4px;'
-        + 'font-size:12px;background:#7f1d1d;color:#fca5a5;';
-      anchor.parentNode.insertBefore(el, anchor);
-    }
-    el.style.display = '';
-    el.textContent = msg;
-  }
-
-  window.mediaPickerClose = function() {
-    var modal = document.getElementById('mlPickerModal');
-    if (modal) modal.style.display = 'none';
-    // v24232 — the library editor borrows this window and puts Save in its
-    // footer. Closed any way but Save (Cancel, the x, Esc), the next pick
-    // opened with Save and no Add Selected. Every close puts it back.
-    _pickerAddSelectedFooter(modal);
-    _pickerClearFlash();
-    _pickerSlot = null;
-    _pickerSelected = {};
-  };
-
-  // The footer of the pick window: Add Selected and Cancel (menu.html has the
-  // same two). The library editor (mediaLibEdit) swaps in Save and Cancel.
-  function _pickerAddSelectedFooter(modal) {
-    var footer = modal && modal.querySelector
-      && (modal.querySelector('#mlPickerFooter') || modal.querySelector('div[style*="margin-top:12px"]'));
-    if (footer) {
-      footer.innerHTML = '<button onclick="mediaPickerConfirm()" class="sm-btn sm-btn-primary sm-btn-sm" style="flex:1;">Add Selected</button>'
-        + '<button onclick="mediaPickerClose()" class="sm-btn sm-btn-secondary sm-btn-sm">Cancel</button>';
-    }
-  }
-
-  function _pickerClearFlash() {
-    var el = document.getElementById('mlPickerFlash');
-    if (el) { el.style.display = 'none'; el.textContent = ''; }
-  }
-
-  window.mediaAssignSave = async function() {
-    if (!_assignWorking) return _assignFlash('Nothing to save.', 'error');
-    try {
-      _assignFlash('Saving…', 'info');
-      await window.FIDS_MEDIA.saveAssignments(_assignWorking);
-      _assignDirty = false;
-      _assignFlash('Saved. The gate screens take the change within about 5 minutes.', 'success');
-    } catch (e) {
-      _assignFlash('Save failed: ' + e.message, 'error');
-    }
-  };
 })();
 
 
@@ -4304,6 +3682,8 @@ window.cuRenderTicker = function () {
 //
 // One reusable picker that any tab can call to choose an image/video from the
 // Media Library. Replaces the scattered upload dropzones throughout the app.
+// Its callers: the background addresses window (fids-core.js) and Airline Logo
+// Overrides (the Airport tab, above).
 //
 // Usage:
 //   FIDS_MEDIA_PICKER.open({
@@ -4382,7 +3762,11 @@ window.FIDS_MEDIA_PICKER = (function() {
       +   '</div>'
       +   '<div id="fmpUploadWho" style="display:none;border-top:1px solid var(--console-border);padding:12px 20px;background:var(--console-surface-lo);font-size:12px;line-height:1.5;color:var(--console-text-2);"></div>'
       + '</div>';
-    modal.setAttribute('data-mbar-keep', '');   // v24223 — see _fidsDetachModal
+    // v24223 — a click inside it must not shut the menu bar dropdown it came
+    // from. v23484 — it lives on the body, not in the panel: .ctrl.show has a
+    // transform, which makes it the containing block of anything fixed in it,
+    // so a window inside the panel hung off the top edge of the screen.
+    modal.setAttribute('data-mbar-keep', '');
     document.body.appendChild(modal);
     modal.addEventListener('click', function(e) {
       if (e.target === modal) close();

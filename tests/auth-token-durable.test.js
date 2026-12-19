@@ -43,15 +43,16 @@ test('no media path reads the per-tab mirror alone', () => {
   }
 });
 
-test('the Media tab admin check is durable too', () => {
-  // v24200 — the admin tabs (Media among them) follow one helper, the role of
+test('the Stock pictures tab (Media) admin check is durable too', () => {
+  // v24200 — the admin tabs (Stock pictures, the old Media, among them) follow one helper, the role of
   // the session token (_menuIsAdmin -> fidsSignedInRole -> fidsSession), and
   // fidsSession reads the durable copy first, like _fidsAuthToken.
   const from = menu.indexOf('function _menuIsAdmin()');
   assert.ok(from >= 0);
   assert.match(menu.slice(from, from + 300), /fidsSignedInRole\(\) === 'admin'/);
-  // v24250 — the Users tab is a link to People on the settings page (smUsersMoved)
-  assert.match(menu, /\['smTabAirport', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'\]/);
+  // v24250 — the Users tab is a link to People on the settings page (smUsersMoved);
+  // v24256 — so is Media (smMediaMoved)
+  assert.match(menu, /\['smTabAirport', 'smMediaMoved', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'\]/);
   const fn = core.slice(core.indexOf('function fidsSession()'), core.indexOf('function fidsSession()') + 300);
   assert.ok(fn.indexOf("localStorage.getItem('fids_token')") >= 0
     && fn.indexOf("localStorage.getItem('fids_token')") < fn.indexOf("sessionStorage.getItem('fids_token')"),
