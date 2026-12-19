@@ -300,9 +300,9 @@ test('each plate: the paints its discs meet are the paints measured, and every d
   assert.deepEqual(openBadge.sort(), ['Q6', 'Y4', 'YV'], 'the round badges that stand clear of no plate');
   assert.deepEqual(ringGates.sort(), ['LO', 'RO'], 'the white columns of a ring mark on a plate');
   // the dark card is the gates it was before the plates (93 of the codes the name tables know), and the
-  // round badges that sat inside a white ring
-  // (131 with the airlines that took the mark of their own site in v24261: Contour, Sky under H8 and
-  // Eastern Air Express)
+  // round badges that sat inside a white ring, and the airlines whose own mark was installed since, whose
+  // discs stand clear of it where their column was white with their letters (133: Contour, Sky under H8 and
+  // Eastern Air Express from their own sites, Cape Air and Denver Air Connection from their supplied art)
   assert.ok(dark.length >= 113 && dark.length <= 133, dark.length + ' gates of the dark card');
   // every plate given is used, and the two set first for most gates carry most of them
   assert.deepEqual(Object.keys(by).sort(), [...Object.keys(PLATES)].sort());
@@ -354,9 +354,8 @@ test('the gates left as drawn and the white columns show with the plates exactly
   const white = CODES.filter((c) => !W._gateColumnKept(c) && W._gateColumnLook(c).white && !W._gateColumnRing(c, []));
   for (const c of ['RO', 'LO']) assert.deepEqual([W._gateColumnLook(c).white, W._gateCardPaint(c).plate], [true, 'grey-wave'], c);
   // (27 columns whose round badge sat inside a white ring are on the dark plate now: no circle inside a
-  // circle, decision of 15 November 2026)
-  // (68 white since Eastern Air Express and Contour, which lettered themselves on a white disc, draw the
-  // mark of their own site)
+  // circle, decision of 15 November 2026; and one more for each airline that lettered itself on a white
+  // disc and draws its own mark since: Eastern Air Express, Contour, Cape Air, Denver Air Connection, 66 left)
   assert.ok(kept.length >= 30 && white.length >= 66, kept.length + ' kept, ' + white.length + ' white');
   const withPlates = Object.fromEntries(kept.concat(white).map((c) => [c, snap(c)]));
   // no plate at all: the plate tables emptied

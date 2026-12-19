@@ -457,6 +457,9 @@ test('the record names every installed file with the site it came from and its c
   }
   // an address is written as it answers: the Eastern file name holds a narrow no-break space, percent-encoded
   assert.ok(DOC.includes('cropped-Screenshot-2024-04-15-at-3.42.12%E2%80%AFPM.png') && !/3\.42\.12[ \u202f]PM/.test(DOC));
-  // no mark from a collection of logos or an encyclopaedia is named as a source
-  assert.doesNotMatch(DOC.split('## Installed')[1], /wikipedia|wikimedia|seeklogo|brandsoftheworld|logos-world|1000logos|vectorlogo/i);
+  // no mark from a collection of logos or an encyclopaedia is named as a source of this part (the second
+  // part of the record is the art supplied for the boards, each original named by its own file name)
+  const taken = DOC.split('## Installed')[1].split('## 2. Supplied for the boards');
+  assert.equal(taken.length, 2, 'the record has its two parts');
+  assert.doesNotMatch(taken[0], /wikipedia|wikimedia|seeklogo|brandsoftheworld|logos-world|1000logos|vectorlogo/i);
 });

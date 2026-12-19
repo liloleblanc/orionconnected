@@ -818,6 +818,13 @@
     ["notice","LF","letters LF on the accent disc, after a miss","airline-tiles/VTE.svg filling the orb","named tile"],
     ["sky plate, last plate, map hold","AN","letters AN, after a miss","airlines/us-regional/advanced-air-emblem.png","site emblem"],
     ["notice","AN","letters AN on the accent disc, after a miss","airlines/us-regional/advanced-air-emblem.png filling the orb","site emblem"],
-    ["standby card","AN","nothing","airlines/us-regional/advanced-air-emblem.png","site emblem"]
+    ["standby card","AN","nothing","airlines/us-regional/advanced-air-emblem.png","site emblem"],
+    ["sky plate, last plate","9K","letters 9K, after a miss","airline-tiles/KAP.svg","supplied art"],
+    ["map hold","9K","letters 9K, after a miss","airlines/us-regional/cape-air-emblem.svg","supplied art"],
+    ["notice","9K","letters 9K on the accent disc, after a miss","airline-tiles/KAP.svg filling the orb","supplied art"],
+    ["standby card","9K","nothing","airline-tiles/KAP.svg","supplied art"],
+    ["sky plate, last plate, map hold","KG","letters KG, after a miss","airline-tiles/DenverAirConnection-Emblem.svg","supplied art"],
+    ["notice","KG","letters KG on the accent disc, after a miss","airline-tiles/DenverAirConnection-Emblem.svg filling the orb","supplied art"],
+    ["standby card","KG","nothing","airline-tiles/DenverAirConnection-Emblem.svg","supplied art"]
   ]
 }
