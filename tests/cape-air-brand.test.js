@@ -130,7 +130,7 @@ test('the flight page of the phone app: its white lettering alone on its blue, a
   // the builders of app.html as they stand, over the tables the app loads (the stretch
   // tests/airline-colours-missing.test.js runs)
   const page = read('fids-current/app.html');
-  const from = page.indexOf('function esc(s){'), to = page.indexOf('// Normalise an aircraft code/model to the livery file code');
+  const from = page.indexOf('function esc(s){'), to = page.indexOf('// ── THE AIRCRAFT, AS THE BOARDS NAME AND DRAW IT');
   assert.ok(from > 0 && to > from);
   const ctx = {};
   ctx.window = ctx; ctx.globalThis = ctx;

@@ -114,7 +114,7 @@ test('the flight page of the phone app: its white lettering alone on its navy, a
   // the header is its bar colour #072F67, day and night; the navy half of its tile reads at 1.5 to 1
   // on it (as on its navy Welcome card), so the header draws the white lettering alone
   const page = read('fids-current/app.html');
-  const from = page.indexOf('function esc(s){'), to = page.indexOf('// Normalise an aircraft code/model to the livery file code');
+  const from = page.indexOf('function esc(s){'), to = page.indexOf('// ── THE AIRCRAFT, AS THE BOARDS NAME AND DRAW IT');
   assert.ok(from > 0 && to > from);
   const ctx = {};
   ctx.window = ctx; ctx.globalThis = ctx;
