@@ -1,5 +1,5 @@
 {
- "_about": "Measured in headless Chrome at 320 x 700 on 2026-10-12 (scratchpad tool fit9.js): app.html at Moncton (Possibility) and Montreal-Trudeau (Bricolage Grotesque), departures (gate) and arrivals (belt), every board language. text = the tab word's width, room = the tab's width inside its padding; slotK = the gate box's word (font px, width) and the box. tests/companion-app.test.js holds every one to fit.",
+ "_about": "Measured in headless Chrome at 320 x 700 on 2026-12-19, on the card of v24267: app.html at Moncton (Possibility) and Montreal-Trudeau (Bricolage Grotesque), departures (gate) and arrivals (carousel), every board language. text = the tab word's width, room = the tab's width inside its padding; slotK = the word over a gate (font px, width) and the column of the card it stands in. tests/companion-app.test.js holds every one to fit.",
  "runs": {
   "YQM-dep": {
    "w": 320,
@@ -12,15 +12,15 @@
       "over": false
      },
      "arr": {
-      "text": 52.2,
+      "text": 52.1,
       "room": 90,
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Gate",
-      "w": 30,
-      "box": 58
+      "w": 27.9,
+      "box": 84
      }
     },
     "fr": {
@@ -30,15 +30,15 @@
       "over": false
      },
      "arr": {
-      "text": 56.3,
+      "text": 56.2,
       "room": 90,
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Porte",
-      "w": 38,
-      "box": 58
+      "w": 31.9,
+      "box": 84
      }
     },
     "es": {
@@ -53,10 +53,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Puerta",
-      "w": 44,
-      "box": 58
+      "w": 39.5,
+      "box": 84
      }
     },
     "de": {
@@ -66,20 +66,20 @@
       "over": false
      },
      "arr": {
-      "text": 61.3,
+      "text": 61.2,
       "room": 90,
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Gate",
-      "w": 30,
-      "box": 58
+      "w": 27.9,
+      "box": 84
      }
     },
     "it": {
      "dep": {
-      "text": 61,
+      "text": 60.9,
       "room": 90,
       "over": false
      },
@@ -89,10 +89,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Gate",
-      "w": 30,
-      "box": 58
+      "w": 27.9,
+      "box": 84
      }
     },
     "pt": {
@@ -102,15 +102,15 @@
       "over": false
      },
      "arr": {
-      "text": 66.6,
+      "text": 66.5,
       "room": 90,
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Portão",
-      "w": 46,
-      "box": 58
+      "w": 39.5,
+      "box": 84
      }
     },
     "ja": {
@@ -125,10 +125,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "ゲート",
-      "w": 32,
-      "box": 58
+      "w": 35.6,
+      "box": 84
      }
     },
     "zh": {
@@ -143,10 +143,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "登机口",
-      "w": 32,
-      "box": 58
+      "w": 36,
+      "box": 84
      }
     },
     "ar": {
@@ -161,10 +161,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "البوابة",
-      "w": 27,
-      "box": 58
+      "w": 32.3,
+      "box": 84
      }
     }
    }
@@ -180,15 +180,15 @@
       "over": false
      },
      "arr": {
-      "text": 52.2,
+      "text": 52.1,
       "room": 90,
       "over": false
      },
      "slotK": {
-      "px": 10,
-      "word": "Belt",
-      "w": 28,
-      "box": 58
+      "px": 12,
+      "word": "Carousel",
+      "w": 50.3,
+      "box": 84
      }
     },
     "fr": {
@@ -198,15 +198,15 @@
       "over": false
      },
      "arr": {
-      "text": 56.3,
+      "text": 56.2,
       "room": 90,
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Carrousel",
-      "w": 67,
-      "box": 75
+      "w": 55.4,
+      "box": 84
      }
     },
     "es": {
@@ -221,10 +221,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
-      "word": "Banda",
-      "w": 39,
-      "box": 58
+      "px": 12,
+      "word": "Carrusel",
+      "w": 48.3,
+      "box": 84
      }
     },
     "de": {
@@ -234,20 +234,20 @@
       "over": false
      },
      "arr": {
-      "text": 61.3,
+      "text": 61.2,
       "room": 90,
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Band",
-      "w": 31,
-      "box": 58
+      "w": 30.1,
+      "box": 84
      }
     },
     "it": {
      "dep": {
-      "text": 61,
+      "text": 60.9,
       "room": 90,
       "over": false
      },
@@ -257,10 +257,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Nastro",
-      "w": 46,
-      "box": 58
+      "w": 38.9,
+      "box": 84
      }
     },
     "pt": {
@@ -270,15 +270,15 @@
       "over": false
      },
      "arr": {
-      "text": 66.6,
+      "text": 66.5,
       "room": 90,
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Esteira",
-      "w": 47,
-      "box": 58
+      "w": 41.3,
+      "box": 84
      }
     },
     "ja": {
@@ -293,10 +293,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "ターンテーブル",
-      "w": 74,
-      "box": 81
+      "w": 82.7,
+      "box": 84
      }
     },
     "zh": {
@@ -311,10 +311,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
-      "word": "转盘",
-      "w": 22,
-      "box": 58
+      "px": 12,
+      "word": "行李转盘",
+      "w": 48,
+      "box": 84
      }
     },
     "ar": {
@@ -329,10 +329,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
-      "word": "السير",
-      "w": 23,
-      "box": 58
+      "px": 12,
+      "word": "سير الأمتعة",
+      "w": 56.2,
+      "box": 84
      }
     }
    }
@@ -353,10 +353,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Gate",
-      "w": 29,
-      "box": 58
+      "w": 27.3,
+      "box": 84
      }
     },
     "fr": {
@@ -366,33 +366,33 @@
       "over": false
      },
      "arr": {
-      "text": 58.3,
+      "text": 58.2,
       "room": 90,
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Porte",
-      "w": 36,
-      "box": 58
+      "w": 32.1,
+      "box": 84
      }
     },
     "es": {
      "dep": {
-      "text": 50.3,
+      "text": 50.2,
       "room": 90,
       "over": false
      },
      "arr": {
-      "text": 60.9,
+      "text": 60.8,
       "room": 90,
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Puerta",
-      "w": 43,
-      "box": 58
+      "w": 39.2,
+      "box": 84
      }
     },
     "de": {
@@ -402,15 +402,15 @@
       "over": false
      },
      "arr": {
-      "text": 64.5,
+      "text": 64.4,
       "room": 90,
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Gate",
-      "w": 29,
-      "box": 58
+      "w": 27.3,
+      "box": 84
      }
     },
     "it": {
@@ -420,20 +420,20 @@
       "over": false
      },
      "arr": {
-      "text": 38.2,
+      "text": 38.1,
       "room": 90,
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Gate",
-      "w": 29,
-      "box": 58
+      "w": 27.3,
+      "box": 84
      }
     },
     "pt": {
      "dep": {
-      "text": 58.2,
+      "text": 58.1,
       "room": 90,
       "over": false
      },
@@ -443,10 +443,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Portão",
-      "w": 44,
-      "box": 58
+      "w": 39.4,
+      "box": 84
      }
     },
     "ja": {
@@ -461,10 +461,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "ゲート",
-      "w": 32,
-      "box": 58
+      "w": 35.6,
+      "box": 84
      }
     },
     "zh": {
@@ -479,10 +479,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "登机口",
-      "w": 32,
-      "box": 58
+      "w": 36,
+      "box": 84
      }
     },
     "ar": {
@@ -497,10 +497,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "البوابة",
-      "w": 27,
-      "box": 58
+      "w": 32.3,
+      "box": 84
      }
     }
    }
@@ -521,10 +521,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
-      "word": "Belt",
-      "w": 26,
-      "box": 58
+      "px": 12,
+      "word": "Carousel",
+      "w": 51.8,
+      "box": 84
      }
     },
     "fr": {
@@ -534,33 +534,33 @@
       "over": false
      },
      "arr": {
-      "text": 58.3,
+      "text": 58.2,
       "room": 90,
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Carrousel",
-      "w": 66,
-      "box": 73
+      "w": 56.9,
+      "box": 84
      }
     },
     "es": {
      "dep": {
-      "text": 50.3,
+      "text": 50.2,
       "room": 90,
       "over": false
      },
      "arr": {
-      "text": 60.9,
+      "text": 60.8,
       "room": 90,
       "over": false
      },
      "slotK": {
-      "px": 10,
-      "word": "Banda",
-      "w": 39,
-      "box": 58
+      "px": 12,
+      "word": "Carrusel",
+      "w": 49.7,
+      "box": 84
      }
     },
     "de": {
@@ -570,15 +570,15 @@
       "over": false
      },
      "arr": {
-      "text": 64.5,
+      "text": 64.4,
       "room": 90,
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Band",
-      "w": 32,
-      "box": 58
+      "w": 30.3,
+      "box": 84
      }
     },
     "it": {
@@ -588,20 +588,20 @@
       "over": false
      },
      "arr": {
-      "text": 38.2,
+      "text": 38.1,
       "room": 90,
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Nastro",
-      "w": 45,
-      "box": 58
+      "w": 39.9,
+      "box": 84
      }
     },
     "pt": {
      "dep": {
-      "text": 58.2,
+      "text": 58.1,
       "room": 90,
       "over": false
      },
@@ -611,10 +611,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "Esteira",
-      "w": 47,
-      "box": 58
+      "w": 40.9,
+      "box": 84
      }
     },
     "ja": {
@@ -629,10 +629,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
+      "px": 12,
       "word": "ターンテーブル",
-      "w": 74,
-      "box": 81
+      "w": 82.7,
+      "box": 84
      }
     },
     "zh": {
@@ -647,10 +647,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
-      "word": "转盘",
-      "w": 22,
-      "box": 58
+      "px": 12,
+      "word": "行李转盘",
+      "w": 48,
+      "box": 84
      }
     },
     "ar": {
@@ -665,10 +665,10 @@
       "over": false
      },
      "slotK": {
-      "px": 10,
-      "word": "السير",
-      "w": 23,
-      "box": 58
+      "px": 12,
+      "word": "سير الأمتعة",
+      "w": 55.8,
+      "box": 84
      }
     }
    }

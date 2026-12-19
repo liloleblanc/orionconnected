@@ -66,7 +66,8 @@ function page(v66) {
     + line(/^if\(window\.FIDS_SHARED_CITY\)[^\n]*/m)
     + line(/^for\(var _ck in AIRPORTS\)[^\n]*/m)
     + 'var _CITY_CODE=null;' + fn('_cityKey') + fn('cityCodeOf')
-    + fn('wxUnit') + fn('wxTemp') + fn('wxHtml') + fn('rowSubParts'),
+    + fn('wxUnit') + fn('wxTemp') + fn('wxHtml')
+    + 'var airlineName=function(f){return f.airline===undefined||f.airline?"An Airline":"";};' + fn('placeHtml') + fn('placeCodes') + fn('viaHtml') + fn('flightNo'),
     ctx);
   return ctx;
 }
@@ -101,25 +102,27 @@ function feedRow(o) {
 
 // ── 1. THE HANGING DOT ─────────────────────────────────────────────────────
 
-test('the line under the city never draws a separator beside an empty part', () => {
+test('no part of a card that is empty leaves its separator behind', () => {
   const ctx = page();
-  const parts = (f) => strip(ctx.rowSubParts(f));
-  // the code, the flight, the stops: a '·' only between two that are there
-  assert.equal(parts({ cityIata: 'YYC', flight: 'WS266' }), 'YYC · WS266');
-  assert.equal(parts({ cityIata: '', flight: '4N527' }), '4N527', 'no code: no dot in front of the flight');
-  assert.equal(parts({ cityIata: '', flight: '4N527', via: ['YXY'] }), '4N527 · via Whitehorse');
-  assert.equal(parts({ cityIata: 'YVR', flight: 'AC8152', via: [] }), 'YVR · AC8152');
+  // v24267 — the code stands after the place, the flight number after its airline, the stops on
+  // a line of their own: a '|' only between a name and a code that are both there
+  const place = (f) => strip(ctx.placeHtml({ c: f.name || ctx.CITY[f.cityIata] || '' }, ctx.placeCodes(f))).replace(/&nbsp;/g, ' ');
+  assert.equal(place({ cityIata: 'YYC' }), 'Calgary | YYC');
+  assert.equal(place({ cityIata: '', name: 'Whitehorse' }), 'Whitehorse', 'no code: nothing after the name');
+  assert.equal(place({ cityIata: 'QQQ', name: 'QQQ' }), 'QQQ', 'a place with no other name than its code says it once');
+  assert.equal(strip(ctx.viaHtml({ via: ['YXY'] })), 'via Whitehorse');
+  for (const via of [[], null, undefined]) assert.equal(ctx.viaHtml({ via }), '', 'no stops: no line');
   for (const f of [{ cityIata: '', flight: '4N527' }, { cityIata: 'YXY', flight: '' }, { cityIata: '', flight: '' }]) {
-    const p = parts(f);
-    assert.doesNotMatch(p, /^\s*·|·\s*$|·\s*·/, JSON.stringify(f) + ' → ' + JSON.stringify(p));
+    for (const p of [place(Object.assign({ name: 'Whitehorse' }, f)), ctx.flightNo(f), strip(ctx.viaHtml(f))]) assert.doesNotMatch(p, /^\s*[·|]|[·|]\s*$|[·|]\s*[·|]/, JSON.stringify(f) + ' → ' + JSON.stringify(p));
   }
-  // the temperature brings its own '·', and only beside a code
+  // the temperature stands alone at the end of the line of the place, and only beside a code
   assert.equal(ctx.wxHtml(''), '');
   ctx.WX.YXY = { t: 3.4 };
-  assert.equal(strip(ctx.rowSubParts({ cityIata: 'YXY', flight: '4N527' }) + ctx.wxHtml('YXY')), 'YXY · 4N527 · 3°C');
-  // the row draws the line through it, and the old fixed '·' is gone
+  assert.equal(strip(ctx.wxHtml('YXY')), '3°C');
+  assert.match(APP, /\.fcard \.wx:empty\{display:none;\}/);
+  assert.match(fn('wxPaint'), /el\.innerHTML='<bdi>'\+esc\(t\)\+'<\/bdi>';/, 'and the same when it comes later');
   const rh = fn('rowHtml');
-  assert.match(rh, /'<div class="sub"><span class="sx">'\+rowSubParts\(f\)\+wxHtml\(wxCodeOf\(f\)\)\+'<\/span>'\+pill\+'<\/div>'/);
+  assert.match(rh, /'<div class="pc"><div class="city">'\+placeHtml\(cardPlace\(f\),placeCodes\(f\)\)\+'<\/div>'\+wxHtml\(wxCodeOf\(f\)\)\+'<\/div>'/);
   assert.doesNotMatch(APP, /'<\/b> · <span class="fno">'/);
 });
 
@@ -147,7 +150,8 @@ test('a far end the feed names without its code gets the code from the boards\' 
   const fill = new Function('cityCodeOf', 'all', line(/^\s*for\(const f of all\)\{ if\(!f\.cityIata&&f\.cityName\) f\.cityIata=cityCodeOf\(f\.cityName\); \}/m));
   fill(ctx.cityCodeOf, [c]);
   assert.equal(c.cityIata, 'YXY');
-  assert.equal(strip(ctx.rowSubParts(c)), 'YXY · 4N527');
+  assert.equal(ctx.placeCodes(c).join(), 'YXY');
+  assert.equal(ctx.flightNo(c), '527');
   // fetchDir fills it before the list is made
   const fd = fn('fetchDir');
   assert.ok(fd.indexOf('f.cityIata=cityCodeOf(f.cityName)') > 0 && fd.indexOf('f.cityIata=cityCodeOf(f.cityName)') < fd.indexOf('return cardList('));

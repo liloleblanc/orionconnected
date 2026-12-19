@@ -165,12 +165,12 @@ function app(places) {
     + ln(/^const _CODE_SENT=Object\.create\(null\);/m).replace('const _CODE_SENT', 'var _CODE_SENT') + fn('placeOf') + fn('stopName') + fn('cardPlace') + fn('cityOf') + fn('ensureOption'), ctx);
   // and how it reads a feed row into a card (adbToCard, the airline tables
   // it reads left empty), the code a card has its weather by (wxCodeOf), the
-  // line under the city (rowSubParts) and the city line's markup (placeHtml),
+  // stops under its place (viaHtml) and the markup of the place (placeHtml),
   // in the language of the moment; and its search (matches, the airline's
   // name left out)
   vm.runInContext('var REGIONAL_FAM={},AIRLINE={},BRAND={},REGIONAL_OP={};var wmUrls=function(){return null;};var I18N={en:{}};'
     + ln(/^const APP_KEY=\{[^\n]*\};/m).replace('const APP_KEY', 'var APP_KEY') + fn('T') + ln(/^function esc\(s\)[^\n]*/m) + fn('adbHHMM') + fn('inferOperator') + fn('nearestDayTs') + APP_CLAIM + fn('adbToCard')
-    + fn('wxCodeOf') + fn('rowSubParts') + fn('placeHtml') + 'var airlineName=function(){return \'\';};' + fn('matches'), ctx);
+    + fn('wxCodeOf') + fn('viaHtml') + fn('placeHtml') + 'var airlineName=function(){return \'\';};' + fn('matches'), ctx);
   return ctx;
 }
 

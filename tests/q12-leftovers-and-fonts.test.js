@@ -153,31 +153,9 @@ test('Media source and js/media-base.js are gone: every logo loads from this sit
 
 // ── Customize: Logo Position ──────────────────────────────────────────────
 
-test('Logo Position: Default is gone; with nothing saved the pill the board draws is lit, and painting saves nothing', () => {
-  const html = noComments(MENU_HTML);
-  assert.doesNotMatch(html, /id="cuPosDefault"|cuSetPosition\(''\)/);
-  assert.match(html, /id="cuPosLeft"\s+onclick="cuSetPosition\('left'\)"/);
-  assert.match(html, /id="cuPosRight"\s+onclick="cuSetPosition\('right'\)"/);
-  const run = (airport) => {
-    const pills = {};
-    for (const n of ['Left', 'Right']) pills['cuPos' + n] = { on: false, classList: { toggle(c, v) { pills['cuPos' + n].on = !!v; } } };
-    const ctx = { document: { getElementById: (id) => pills[id] || null } };   // no store here: painting writes nothing
-    if (airport !== undefined) { ctx.getAirportConfig = () => airport; ctx._acCurrentCode = () => 'YQM'; }
-    vm.createContext(ctx);
-    vm.runInContext(lift(MENU, 'cuSetPositionUI'), ctx);
-    return { lit: (p) => { ctx.cuSetPositionUI(p); return [pills.cuPosLeft.on, pills.cuPosRight.on]; } };
-  };
-  const none = run();
-  assert.deepEqual(none.lit(''), [true, false], 'nothing saved anywhere: Left');
-  assert.deepEqual(none.lit('right'), [false, true]);
-  assert.deepEqual(none.lit('center'), [true, false], 'a saved center draws as Left');
-  // the airport keeps a position of its own (its look, or the logo of the Airport tab)
-  assert.deepEqual(run({ logo: { position: 'right' } }).lit(''), [false, true], 'the board draws Right for the airport');
-  assert.deepEqual(run({ logoPosition: 'left', logo: { position: 'right' } }).lit(''), [true, false]);
-  assert.deepEqual(run({ logoPosition: 'right' }).lit(''), [false, true]);
-  // and only a click sends a position: painting calls neither of these
-  assert.doesNotMatch(lift(MENU, '_cuPaintForm') + lift(MENU, 'cuSetPositionUI'), /_cuKeep\(|_cuCloudPush\(|localStorage\.setItem/);
-  assert.match(lift(MENU, 'cuSetPosition'), /_cuKeep\(\{ logoPosition: pos \}\);\s*_cuCloudPush\(_acCurrentCode\(\), pos\);/);
+test('Logo Position: Default is gone, and since v24267 Left and Right with it', () => {
+  // (the whole of it, and the saved values: tests/menu-idle-buttons-gone.test.js)
+  assert.doesNotMatch(noComments(MENU_HTML), /id="cuPos|cuSetPosition/);
 });
 
 // ── The console ───────────────────────────────────────────────────────────
@@ -269,7 +247,7 @@ test('"Reset all to airport default" is named for what it does, and changes noth
   assert.match(body, /localStorage\.removeItem\(_cuStorageKey\(\)\)/, 'it clears the copy of this browser');
   // (v24234 — this browser keeps no night look of its own any more: the airport has it)
   assert.doesNotMatch(body, /_cuSaveDayNight/);
-  assert.match(body, /_cuSaveBagSize\(_acCurrentCode\(\), null\)/);
+  assert.match(body, /var bagKey = 'fids_bag_size_' \+ _acCurrentCode\(\);/, 'and the row size of a baggage screen an older menu kept');
   assert.doesNotMatch(body, /_cuCloudPush|_acFetch|fetch\(|airport-config/, 'and sends nothing to the airport');
 });
 

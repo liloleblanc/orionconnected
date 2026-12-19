@@ -157,6 +157,20 @@
 .hlc-stack .hlc-sep{ display:none; }
 .hlc-stack .hlc-fit .bs-h{ display:block; }
 
+/* ── things to see and places to eat (.hlc--places, v24264): the same card with no logo cell. A
+   card with fewer lines sets them larger, and its lines share the whole height of the list: the
+   name 28 px at five lines, 31 at four, 34 at three, 37 at two, the address 20 to 24.5. A card
+   has two lines at least (PLACES_MIN in the script): one alone would leave it blank ── */
+.hlc--places .hlc-list{ --hlc-name:calc((43 - 3 * var(--hlc-rows)) * var(--hlc-px)); --hlc-info:calc((27.5 - 1.5 * var(--hlc-rows)) * var(--hlc-px)); }
+.hlc--places .hlc-row{ flex:1 1 0; max-height:50%; }
+/* the second name of a pair goes whole when the two cannot share the line at the floor (the fitter) */
+.hlc .hlc-name.hlc-drop .hlc-also{ display:none; }
+/* room inside the line box for the tails of g and y and for the accent of a capital */
+.hlc--places .hlc-tl, .hlc--places .hlc-name{ padding-block:.1em; margin-block:-.1em; }
+/* the telephone on the line of the address, its mark standing on it */
+.hlc--places .hlc-tel{ align-items:baseline; }
+.hlc--places .hlc-tel .hlc-ico{ align-self:baseline; transform:translateY(.12em); }
+
 /* ── the card of a city without a list (.hlc--find): heading, one large code, the foot ── */
 .hlc .hlc-find{ align-items:stretch; text-align:center; }
 .hlc-find-head{ flex:0 0 auto; padding:calc(44 * var(--hlc-px)) var(--hlc-pad) 0; }

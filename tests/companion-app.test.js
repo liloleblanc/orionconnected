@@ -489,7 +489,7 @@ test('nothing on screen leads nowhere', () => {
   assert.doesNotMatch(APP, /<nav class="nav"|id="view-explore"|id="view-trip"|function personalize|alert\(/);
   // the belt is on every arrival, where the gate is on a departure, and the
   // boards' baggage links open Arrivals
-  assert.match(src('slotHtml'), /isArr\?T\('belt'\):T\('gate'\)/);
+  assert.match(src('slotHtml'), /isArr\?T\('carousel'\):T\('gate'\)/);
   assert.match(APP, /if\(scr==='baggage'\|\|q\.get\('belt'\)\|\|q\.get\('carousel'\)\)\{\n\s*DIR='arr';/);
   // and every row opens its flight
   assert.match(src('rowHtml'), /onclick="openFlight\('\+i\+'\)"/);
@@ -508,25 +508,120 @@ test('a big airport is drawn a page at a time, and search waits for the typing t
   assert.match(src('render'), /const anchor=o\.keepScroll\?anchorGet\(\):null;/);
 });
 
-test('a cancelled flight is the board\'s red row; a moved time puts the new time in the big slot', () => {
-  const th = new Function('clk', fn('isDone') + fn('movedTime') + fn('timeHtml') + '; return timeHtml;')((t) => t);
-  // a flight that has gone carries the time it went, when that is 5 minutes
-  // off its printed one — v24043: in plain ink; amber is for a time still to come
-  assert.match(th({ schedTime: '22:03', estTime: '01:50', state: 'arrived' }), /<div class="was">22:03<\/div><div class="hh">01:50<\/div>/);
-  assert.match(th({ schedTime: '08:00', estTime: '08:30', state: 'delayed' }), /<div class="was">08:00<\/div><div class="hh moved">08:30<\/div>/);
-  assert.match(th({ schedTime: '22:03', estTime: '22:05', state: 'arrived' }), /^<div class="tcol"><div class="hh">22:03<\/div><\/div>$/);
-  assert.match(th({ schedTime: '08:00', estTime: '08:30', state: 'scheduled' }), /^<div class="tcol"><div class="hh">08:00<\/div><\/div>$/, 'a moved time with no word from the airport is not shown as moved');
-  assert.equal(th({ schedTime: '06:55', estTime: '06:46', state: 'early' }), '<div class="tcol"><div class="was">06:55</div><div class="hh moved">06:46</div></div>');
-  assert.equal(th({ schedTime: '06:55', estTime: '06:55', state: 'scheduled' }), '<div class="tcol"><div class="hh">06:55</div></div>');
-  assert.match(src('rowHtml'), /\(f\.state==='cancelled'\?' cx':''\)/);
+// v24267 — the card of the list, drawn by the app's own code: its words from
+// the store, the airline and the place over stubs
+const APP_WORDS = new Function(line(/^const APP_KEY=\{[^\n]*\};/m) + '; return APP_KEY;')();
+function cardOf(f, isArr, lang, o) {
+  o = o || {};
+  const L = lang || 'en', env = {
+    T: (k) => BS.bs(APP_WORDS[k], L) || k, clk: (t) => t, clkText: (t) => t, esc: (x) => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;'),
+    ST_WORD: {}, statusOf: (x) => ({ c: 's-' + x.state, t: x.word || x.state }), capFirst: (x) => x.charAt(0).toUpperCase() + x.slice(1),
+    airlineName: (x) => (o.name === undefined ? 'Air Canada' : o.name), wmUrls: () => (o.typed ? null : ['/d.svg', '/l.svg']), CITY: { YSJ: 'Saint John', YYT: "St. John's" },
+    tileHtml: () => '<span class="tile"></span>', wmHtml: (c, n) => (o.typed ? '<span class="wm-txt">' + n + '</span>' : '<img class="wm">'),
+    cardPlace: () => ({ c: 'Santo Domingo' }), dispIata: (c) => c, wxCodeOf: (x) => x.cityIata, wxHtml: (c) => (c ? '<span class="wx" data-wx="' + c + '">-3°C</span>' : '')
+  };
+  const k = Object.keys(env);
+  return new Function(...k, ['isDone', 'movedTime', 'timeHtml', 'pillHtml', 'slotHtml', 'flightNo', 'flightKey', 'placeHtml', 'placeCodes', 'viaHtml', 'rowHtml'].map(fn).join('\n') + '; return rowHtml;')(...k.map((x) => env[x]))(f, 0, isArr);
+}
+// the card as its boxes: each element by its first class, its text, and what it stands in
+function boxesOf(html) {
+  const out = {}, open = []; let m;
+  const re = /<(\/?)([a-z]+)((?:"[^"]*"|[^">])*)>|([^<]+)/g;
+  while ((m = re.exec(html))) {
+    if (m[4] !== undefined) { for (const e of open) e.text += m[4]; continue; }
+    if (m[1]) { open.pop(); continue; }
+    const c = /class="([^"]*)"/.exec(m[3]), e = { cls: c ? c[1].trim().split(/\s+/)[0] : m[2], all: c ? c[1] : '', text: '', within: open.map((x) => x.cls) };
+    if (!out[e.cls]) out[e.cls] = e; if (m[2] !== 'img') open.push(e);
+  }
+  assert.equal(open.length, 0, 'every box closed');
+  for (const e of Object.values(out)) e.text = e.text.replace(/&nbsp;|\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+  return out;
+}
+const FL = (o) => Object.assign({ airline: 'AC', flight: 'AC8998', cityIata: 'SDQ', schedTime: '15:09', estTime: '16:25', state: 'delayed', word: 'delayed', gate: 'E71B', belt: '7', schedDate: '2026-12-19' }, o);
+
+test('every time on a card has its word, in all nine languages: the printed one under Departure or Arrival, the new one in the status', () => {
+  const WORD = { depTime: 'appDepTime', arrTime: 'appArrTime' };
+  for (const k of Object.keys(WORD)) assert.equal(APP_WORDS[k], WORD[k]);
+  for (const L of BS.LANGS) for (const isArr of [false, true]) {
+    const html = cardOf(FL(), isArr, L), b = boxesOf(html);
+    const w = BS.bs(isArr ? 'appArrTime' : 'appDepTime', L);
+    assert.ok(w, L); assert.equal(b.tl.text, w, L);
+    assert.equal(b.hh.text, '15:09');
+    assert.ok(html.indexOf('class="tl"') < html.indexOf('class="hh"'), 'the word first');
+    assert.equal(html.split('16:25').length - 1, 1, 'the new time stands once');
+    assert.equal(b.st.text, 'Delayed · 16:25', 'with the word of the status');
+    for (const [c, e] of Object.entries(b)) if (/\d\d:\d\d/.test(e.text)) assert.ok(/^(fcard|hh|st|span|bdi)$/.test(c), c);
+  }
+  // the words are the boards' own (fids-core.js LS)
+  const CORE = fs.readFileSync(path.join(ROOT, 'fids-current/js/fids-core.js'), 'utf8');
+  for (const k of Object.keys(WORD)) { const m = new RegExp('\\n\\s*' + k + '\\s*:\\s*(\\{[^}]*\\})').exec(CORE); assert.ok(m, k); const t = new Function('return ' + m[1])(); for (const L of BS.LANGS) assert.equal(BS.bs(WORD[k], L), t[L], k + ' ' + L); }
+  // which flights show a new time: late and early whatever the minutes, one that has gone or is
+  // on its way at five minutes or more, and never one the airport has no word for
+  const pill = (o) => boxesOf(cardOf(FL(o), false)).st.text;
+  assert.equal(pill({ schedTime: '06:55', estTime: '06:46', state: 'early', word: 'early' }), 'Early · 06:46');
+  assert.equal(pill({ schedTime: '22:03', estTime: '01:50', state: 'arrived', word: 'arrived' }), 'Arrived · 01:50');
+  assert.equal(pill({ schedTime: '22:03', estTime: '22:05', state: 'arrived', word: 'arrived' }), 'Arrived');
+  assert.equal(pill({ schedTime: '08:00', estTime: '08:30', state: 'scheduled', word: 'scheduled' }), 'Scheduled', 'a moved time with no word from the airport is not shown as moved');
+  assert.equal(pill({ schedTime: '06:55', estTime: '06:55', state: 'ontime', word: 'on time' }), 'On time');
+  // a status of two parts breaks between them, never inside one
+  assert.match(cardOf(FL({ word: 'en retard' }), false), /En&nbsp;retard · <bdi>16:25<\/bdi>/);
+});
+
+test('the flight number follows its airline without the code of the airline', () => {
+  const no = (f, o) => (boxesOf(cardOf(FL({ flight: f }), false, 'en', o)).fno || { text: '' }).text;
+  for (const [f, n] of [['AC8998', '8998'], ['4N527', '527'], ['9K1234', '1234'], ['U28500', '8500'], ['B6123', '123'], ['EZY123', '123'], ['AC8800Z', '8800Z'], ['AC 77', '77'], ['527', '527'], ['N123AB', 'N123AB'], ['CGABC', 'CGABC'], ['', '']]) assert.equal(no(f), n, f);
+  assert.equal(no('QX2211', { name: '', typed: true }), 'QX2211', 'no airline to print: the number keeps its code');
+  // a typed name and its number are one run of text, so a name of two lines keeps it after its last word
+  assert.match(cardOf(FL(), false, 'en', { typed: true, name: 'World Atlantic Airlines' }), /<span class="an"><span class="wm-txt">World Atlantic Airlines<\/span>&nbsp;<span class="fno">8998<\/span><\/span>/);
+  assert.match(cardOf(FL(), false), /<span class="an mk"><img class="wm"><span class="fno">8998<\/span><\/span>/);
+  // with large text set on the phone the pair can be wider than the line: the card, which
+  // clips what stands past its edge, cut 1107 to '110'. The number may go on to the next
+  // line, and neither the name nor the number is broken inside itself
+  const rule = (sel) => new RegExp('\\n  ' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{([^}]*)\\}').exec(APP)[1];
+  assert.match(rule('.fcard .an'), /(^|;)overflow-wrap:anywhere;/);
+  assert.match(rule('.fcard .alname'), /white-space:normal;overflow-wrap:normal;word-break:normal;/);
+  assert.match(rule('.fcard .fno'), /white-space:nowrap;/);
+  const px = (sel) => +/font-size:([\d.]+)px/.exec(rule(sel))[1];
+  assert.ok(px('.fcard .fno') >= px('.fcard .alname'), 'as big as the name');
+  assert.equal(px('.fcard .hh'), px('.gt .v'), 'and the gate as big as the time');
+});
+
+test('the status is never in a box with the airline; a card has one layout', () => {
+  // At 340 px and below the pill fell to a line of its own on every row (rows
+  // of 88, 97, 112 and 121 px), and a name could stand under it. It ends the line of the time now.
+  const b = boxesOf(cardOf(FL({ via: ['YSJ', 'YYT'] }), false));
+  assert.deepEqual(b.st.within, ['fcard']); assert.deepEqual(b.hh.within, ['fcard']); assert.deepEqual(b.gt.within, ['fcard']);
+  for (const k of ['tile', 'wm', 'fno']) assert.deepEqual(b[k].within.slice(0, 3), ['fcard', 'to', 'al'], k);
+  assert.match(APP, /\.fcard \.hh\{grid-column:1;grid-row:2;/);
+  assert.match(APP, /\.fcard \.st\{grid-column:2;grid-row:2;justify-self:end;/);
+  assert.match(APP, /\.fcard \.gt\{grid-column:1;grid-row:3;/);
+  assert.match(APP, /\.fcard \.to\{grid-column:2;grid-row:3;/);
+  // nothing measures the list to choose another layout
+  assert.doesNotMatch(APP, /fitRows|\.tight\b|classList\.(?:add|toggle)\('tight'/);
+  // the place with its code, its weather at the end of the line, its stops under it
+  assert.equal(b.city.text, 'Santo Domingo | SDQ');
+  assert.equal(b.wx.text, '-3°C'); assert.ok(b.wx.within.includes('pc') && b.city.within.includes('pc'));
+  assert.equal(b.sub.text, "Via Saint John, St. John's");
+  assert.ok(!boxesOf(cardOf(FL(), false)).sub, 'no stops: no line');
+  // the whole card opens the flight, by touch and by key, and holds the reader's place
+  assert.match(cardOf(FL(), false), /^<div class="fcard" role="button" tabindex="0" data-k="[^"]+" onclick="openFlight\(0\)" onkeydown="if\(event\.key==='Enter'\)openFlight\(0\)">/);
+});
+
+test('a cancelled flight is the board\'s red row, its time struck; the gate and the carousel under their words', () => {
+  assert.match(cardOf(FL({ state: 'cancelled' }), false), /^<div class="fcard cx"/);
   assert.match(APP, /\.fcard\.cx\{background:var\(--cx\);/);
   assert.match(APP, /\.fcard\.cx \.hh::after/, 'the cancelled time is struck');
-  // the gate has its own box, TBD until the airport names one, none when cancelled
-  const slot = new Function('T', 'esc', fn('slotHtml') + '; return slotHtml;')((k) => ({ gate: 'Gate', belt: 'Belt', tbd: 'TBD' })[k], String);
-  assert.match(slot({ gate: 'A12', state: 'scheduled' }, false), /<div class="k">Gate<\/div><div class="v l3">A12<\/div>/);
-  assert.match(slot({ gate: '', state: 'scheduled' }, false), /<div class="v tbd">TBD<\/div>/);
-  assert.match(slot({ belt: '7', state: 'arrived' }, true), /<div class="k">Belt<\/div><div class="v">7<\/div>/);
-  assert.match(slot({ gate: '4', state: 'cancelled' }, false), /<div class="v tbd">—<\/div>/);
+  // a gate has its word over it, TBD until the airport names one, none when cancelled;
+  // an arrival has the carousel of the boards' own column, never a gate
+  const slot = (o, isArr, L) => { const b = boxesOf(cardOf(FL(o), isArr, L)); return b.k.text + ' ' + b.v.text; };
+  assert.equal(slot({ gate: 'A12' }, false), 'Gate A12');
+  assert.equal(slot({ gate: '' }, false), 'Gate TBD');
+  assert.equal(slot({ belt: '7', state: 'arrived' }, true), 'Carousel 7');
+  assert.equal(slot({ belt: '', gate: 'A12' }, true), 'Carousel TBD');
+  assert.equal(slot({ state: 'cancelled' }, false), 'Gate —');
+  assert.match(cardOf(FL({ gate: '' }), false), /<span class="v tbd">TBD<\/span>/);
+  assert.equal(APP_WORDS.carousel, 'colBelt');
+  for (const L of BS.LANGS) { assert.equal(slot({}, true, L), BS.bs('colBelt', L) + ' 7', L); assert.equal(slot({}, false, L), BS.bs('gateWord', L) + ' E71B', L); }
   // and the detail does not offer a cancelled flight's gate or its time as if it were going
   const det = src('openFlight');
   assert.match(det, /if\(!cx\)\{const gv=/);
@@ -668,10 +763,17 @@ test('a place is never cut inside its name', () => {
   // card of several stops, Ottawa's Canadian North fields, in the field's
   // order, a line breaking between two stops and never inside a name;
   // tests/airport-names-guard.test.js)
-  assert.match(src('rowHtml'), /placeHtml\(cardPlace\(f\)\)/);
+  assert.match(src('rowHtml'), /placeHtml\(cardPlace\(f\),placeCodes\(f\)\)/);
   assert.match(src('openFlight'), /placeHtml\(cardPlace\(f\)\)/);
   assert.match(src('cardPlace'), /return placeOf\(f\.cityIata,f\.cityName,f\.cityCut===true\);/);
   assert.equal(ctx.placeHtml(ctx.cardPlace({ cityIata: 'YFB', stops: ['YFB', 'YRT', 'YZF'] })), '<span class="pl-in"><span class="pl-c">Iqaluit, Rankin&nbsp;Inlet, Yellowknife</span></span>');
+  // v24267: on a card the code of its airport after each, kept with its last word, and not
+  // after a place that has no other name than its code
+  assert.equal(ctx.placeHtml(ctx.cardPlace({ cityIata: 'YFB', stops: ['YFB', 'YRT'] }), ['YFB', 'YRT']), '<span class="pl-in"><span class="pl-c">Iqaluit<span class="pl-k">&nbsp;|&nbsp;YFB</span>, Rankin&nbsp;Inlet<span class="pl-k">&nbsp;|&nbsp;YRT</span></span></span>');
+  assert.equal(ctx.placeHtml({ c: 'Toronto', q: 'Billy Bishop' }, ['YTZ']), '<span class="pl-in"><span class="pl-c">Toronto</span><span class="pl-q"><span>Billy Bishop</span><span class="pl-k">&nbsp;|&nbsp;YTZ</span></span></span>');
+  assert.equal(ctx.placeHtml({ c: 'QQQ' }, ['QQQ']), '<span class="pl-in"><span class="pl-c">QQQ</span></span>');
+  assert.equal(ctx.placeHtml({ c: 'Moncton' }, ['']), ctx.placeHtml({ c: 'Moncton' }));
+  assert.match(APP, /\.pl-k\{white-space:nowrap;\}/);
   // no city in the app's own table carries an airport's name any more
   for (const [k, v] of Object.entries(ctx.CITY)) assert.doesNotMatch(String(v), / · /, k);
 });
@@ -711,54 +813,35 @@ test('the airport picker speaks the app\'s language, one bracket per line', () =
   assert.match(src('buildAirportOptions'), /esc\(pickerName\(k\)\)\+' \('\+esc\(dispIata\(k\)\)\+'\)<\/option>'/);
 });
 
-test('the status keeps its line: one layout for the whole list', () => {
-  // At 340 px and below the pill fell to a line of its own on every row (rows
-  // of 88, 97, 112 and 121 px); at 360 px in Spanish, Portuguese and Italian too.
-  const rh = src('rowHtml');
-  assert.match(rh, /'<div class="l1">.*\+pill\+'<\/div>'/);
-  assert.match(rh, /'<div class="sub"><span class="sx">.*<\/span>'\+pill\+'<\/div>'/);
-  assert.match(APP, /\.fcard \.sub \.st\{display:none;\}/);
-  assert.match(APP, /\.cards\.tight \.fcard \.l1 \.st\{display:none;\}/);
-  assert.match(APP, /\.cards\.tight \.fcard \.sub \.st\{display:inline-flex;\}/);
-  assert.match(APP, /\.cards\.tight \.slot\{grid-row:1 \/ 3;\}/);
-  const fr = src('fitRows');
-  assert.match(fr, /if\(window\.innerWidth<360\)\{c\.classList\.add\('tight'\);return;\}/);
-  assert.match(fr, /offsetHeight>34/);
-  assert.match(src('render'), /fitRows\(true\);/);
-  assert.match(src('showMore'), /fitRows\(false\);/);
-  // a small phone: 62 px time column with AM/PM under it, the mark capped at 88 x 13
-  assert.match(APP, /@media \(max-width:359\.98px\)\{\n\s*\.fcard\{grid-template-columns:62px minmax\(0,1fr\) auto;/);
-  assert.match(APP, /\.fcard \.hh small\{display:block;/);
-  assert.match(APP, /img\.wm\{max-width:88px;height:13px;\}/);
-});
-
 test('one line through the whole time, never text-decoration', () => {
   // the line struck '7:10' and ran under the smaller AM, which read as a typo
   assert.doesNotMatch(APP, /text-decoration:\s*line-through/);
-  assert.match(APP, /\.fcard \.was::after,\.fcard\.cx \.hh::after,\.dt-cell \.v\.strike \.ltr::after,\.dt-cell \.v\.was \.ltr::after\{content:'';position:absolute;left:-1px;right:-1px;top:\.68em;height:2px;/);
+  assert.match(APP, /\.fcard\.cx \.hh::after,\.dt-cell \.v\.strike \.ltr::after,\.dt-cell \.v\.was \.ltr::after\{content:'';position:absolute;left:-1px;right:-1px;top:\.68em;height:2px;/);
   assert.match(APP, /\.fcard\.cx \.hh\{display:inline-block;position:relative;\}/);
 });
 
-test('the gate box\'s word is 10 px or more, in every language', () => {
+test('the word over a gate is 10 px or more, in every language', () => {
   // it was 8.5 px, and 7.5 px for CARROUSEL
-  const sizes = [...APP.matchAll(/\.slot \.k(?:\.[a-z]+)?\{[^}]*font-size:([\d.]+)px/g)].map((m) => +m[1]);
-  assert.ok(sizes.length >= 1);
+  const sizes = [...APP.matchAll(/\.(?:slot|gt) \.k(?:\.[a-z]+)?\{[^}]*font-size:([\d.]+)px/g)].map((m) => +m[1]);
+  assert.ok(sizes.length >= 2, 'the card and the tracker');
   for (const s of sizes) assert.ok(s >= 10, s + 'px');
   assert.doesNotMatch(APP, /\.slot \.k\.long|' long':''/);
-  // the column takes the word's width (CARROUSEL, ターンテーブル) and no value widens it
-  assert.match(APP, /\.fcard\{display:grid;grid-template-columns:74px minmax\(0,1fr\) auto;/);
-  assert.match(APP, /\.slot\{[^}]*min-width:58px;max-width:88px;/);
+  // the column of the card holds the longest word (CARROUSEL, ターンテーブル) at 12 px, and no
+  // value widens it: one that is wider goes on to a second line
+  assert.match(APP, /\.fcard\{display:grid;grid-template-columns:clamp\(90px,26vw,104px\) minmax\(0,1fr\);/);
+  assert.match(APP, /@media \(max-width:359\.98px\)\{\n\s*\.fcard\{grid-template-columns:84px minmax\(0,1fr\);/);
+  assert.match(APP, /\.gt \.k\{display:block;font-size:12px;/);
+  assert.match(APP, /\.gt \.v\{[^}]*overflow-wrap:anywhere;\}/);
   assert.match(APP, /\.slot \.v\{contain:inline-size;/);
-  // the longest label at 10 px with its spacing fits the widest box
-  for (const L of BS.LANGS) for (const k of ['gateWord', 'appBelt']) {
-    const w = [...BS.bs(k, L)].reduce((a, ch) => a + (ch.charCodeAt(0) > 0x2e80 ? 10 : 7.2), 0) * 1.06;
-    assert.ok(w + 8 <= 88, k + ' ' + L + ' ' + w.toFixed(1));
+  for (const L of BS.LANGS) for (const k of ['gateWord', 'colBelt']) {
+    const w = [...BS.bs(k, L)].reduce((a, ch) => a + (ch.charCodeAt(0) > 0x2e80 ? 12 : 7.8), 0);
+    assert.ok(w <= 88, k + ' ' + L + ' ' + w.toFixed(1));
   }
 });
 
 test('a flight that has gone is quieter in ink, not faded, and departures fold it', () => {
   assert.doesNotMatch(APP, /\.fcard\.done\{opacity/);
-  assert.match(APP, /\.fcard\.done \.hh,\.fcard\.done \.city,\.fcard\.done \.sub b\{color:var\(--muted\);\}/);
+  assert.match(APP, /\.fcard\.done \.hh,\.fcard\.done \.city,\.fcard\.done \.fno\{color:var\(--muted\);\}/);
   // --muted on the card is held to 4.5:1 by the contrast test above
   const r = src('render');
   assert.match(r, /else if\(!isArr&&!SHOW_GONE\)\{const left=list\.filter\(f=>!isDone\(f\)\);/, 'departures only: a landed flight is the one whose belt people want');
@@ -778,10 +861,14 @@ test('the detail: flat hero, night colours for a light carrier, nothing half-emp
   assert.deepEqual(hc('PD'), { bg: '#EFE8DA', ink: '#152C53', light: true, night: '#152C53' });
   assert.equal(hc('AC').night, '');
   // both marks drawn on a light carrier's hero; the theme shows one
-  const hb = new Function('wmUrls', 'esc', 'tileHtml', '_wmOnlyWhite', 'WM_INK', fn('heroBrand') + '; return heroBrand;')(
-    () => ['/d.svg', '/l.svg'], String, () => '', () => false, {});
+  const hb = new Function('wmUrls', 'esc', 'tileHtml', '_wmOnlyWhite', 'WM_INK', 'HERO_LETTERING_ALONE', fn('heroBrand') + '; return heroBrand;')(
+    () => ['/d.svg', '/l.svg'], String, () => '<span class="tile"></span>', () => false, {}, { '9K': 1 });
   assert.match(hb('PD', 'Porter', true), /<img class="wm wm-l" src="\/d\.svg"[^>]*><img class="wm wm-d" src="\/l\.svg"/);
   assert.doesNotMatch(hb('AC', 'Air Canada', false), /wm-l/);
+  // the tile beside the lettering, but where the tile does not stand on the header (HERO_LETTERING_ALONE)
+  assert.match(hb('AC', 'Air Canada', false), /^<div class="dt-brand"><span class="tile"><\/span><img class="wm"/);
+  assert.equal(hb('9K', 'Cape Air', false), '<div class="dt-brand wm-alone"><img class="wm" src="/l.svg" alt="Cape Air"></div>');
+  assert.match(APP, /\n  \.dt-brand\.wm-alone \.wm\{height:34px;\}\n/, 'as tall as the tile (34 px) it stands in for');
 });
 
 test('the detail carries what the boards show: the weather there, the aircraft before it flies', () => {
@@ -804,7 +891,7 @@ test('the detail carries what the boards show: the weather there, the aircraft b
   assert.equal(AT.DH8C, 'De Havilland Dash 8-300');
 });
 
-test('at 320 px both tabs and every gate box word fit, in all nine languages and both faces', () => {
+test('at 320 px both tabs and every word over a gate fit, in all nine languages and both faces', () => {
   // Measured on the rendered app (tests/fixtures/app-phone-fit-320.json):
   // English 'Departures' ran 2 px past its white pill at 320 px. The CSS the
   // measurement was taken with is held too, so a change to it is measured again.
@@ -820,12 +907,23 @@ test('at 320 px both tabs and every gate box word fit, in all nine languages and
         assert.equal(m[t].over, false, `${k} ${L} ${t} tab overflows`);
         assert.ok(m[t].text <= m[t].room, `${k} ${L} ${t}: ${m[t].text} > ${m[t].room}`);
       }
-      assert.ok(m.slotK.px >= 10, `${k} ${L} gate word ${m.slotK.px}px`);
-      assert.ok(m.slotK.w <= m.slotK.box, `${k} ${L} gate word ${m.slotK.w} in a ${m.slotK.box} box`);
+      assert.ok(m.slotK.px >= 12, `${k} ${L} gate word ${m.slotK.px}px`);
+      assert.ok(m.slotK.w <= m.slotK.box, `${k} ${L} gate word ${m.slotK.w} in a ${m.slotK.box} column`);
       // the word measured is the store's
-      assert.equal(m.slotK.word, BS.bs(k.endsWith('arr') ? 'appBelt' : 'gateWord', L), k + ' ' + L);
+      assert.equal(m.slotK.word, BS.bs(k.endsWith('arr') ? 'colBelt' : 'gateWord', L), k + ' ' + L);
     }
   }
   assert.match(APP, /\.seg button\{[^}]*padding:0 8px;[^}]*font-size:14px;font-weight:750;/);
-  assert.match(APP, /\.slot \.k\{font-size:10px;letter-spacing:\.06em;/);
+  assert.match(APP, /\.gt \.k\{display:block;font-size:12px;font-weight:650;/);
+});
+
+test('a card: the Denver Air and Cape Air letterings stand taller, inside the line of the tile', () => {
+  const page = require('fs').readFileSync(require('path').join(__dirname, '../fids-current/app.html'), 'utf8');
+  const line = Number(page.match(/\n  \.fcard \.an\.mk\{[^}]*min-height:(\d+)px/)[1]);
+  const usual = Number(page.match(/\n  \.wm\{display:block;flex:none;height:(\d+)px;\}/)[1]);
+  for (const name of ['denver-air-connection', 'cape-air']) {
+    const rule = page.match(new RegExp('\\n  \\.fcard img\\.wm\\[src\\*="' + name + '-wordmark"\\]\\{height:(\\d+)px;\\}'));
+    assert.ok(rule, name + ' has a height of its own on a card');
+    assert.ok(Number(rule[1]) > usual && Number(rule[1]) <= line, name + ': ' + rule[1] + 'px, over ' + usual + ' and within ' + line);
+  }
 });

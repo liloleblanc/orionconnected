@@ -6,7 +6,7 @@
 <!-- v24145 — host-airport.js first: the desktop request below builds its
      board link with fidsBoardUrl, and the note above the title says why the
      app loads this file at all. -->
-<script src="js/host-airport.js?v=24266"></script>
+<script src="js/host-airport.js?v=24267"></script>
 <script>
 /* v24139 — A PHONE THAT ASKS ITS BROWSER FOR THE DESKTOP SITE GETS THE BOARD.
    Request desktop site on the app only reloaded the app: the browser asks
@@ -52,7 +52,7 @@
      before the app resolves its airport, hence the head. -->
 <title>Airport Companion</title>
 <!-- the two faces of the hotel lists (Playfair Display, Montserrat: SIL OFL), shared with the cards of the gates -->
-<link rel="stylesheet" href="css/hotel-list-card.css?v=24266">
+<link rel="stylesheet" href="css/hotel-list-card.css?v=24267">
 <style>
   /* v24030 — the boards' own face, Bricolage Grotesque (SIL OFL), from this
      site's own files (the boards' font.css faces), not Inter from Google */
@@ -91,6 +91,7 @@
     --shadow:0 1px 2px rgba(11,31,58,.05);
     --hdr-h:112px;
     --app-font:'Bricolage Grotesque',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+    --pl-thermo:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M12 1.8a3.4 3.4 0 0 0-3.4 3.4v8.2a5.2 5.2 0 1 0 6.8 0V5.2A3.4 3.4 0 0 0 12 1.8zm0 1.9c.8 0 1.5.7 1.5 1.5v9.1l.4.3a3.3 3.3 0 1 1-3.8 0l.4-.3V5.2c0-.8.7-1.5 1.5-1.5zm-.9 5.1v6.2a2.3 2.3 0 1 0 1.8 0V8.8z'/%3E%3C/svg%3E");
   }
   /* ── Night: the boards' navy (forced, or auto via system) ───── */
   :root[data-theme="dark"]{
@@ -237,34 +238,45 @@
 
   /* ── The rows ────────────────────────────────────── */
   .cards{padding:4px 12px 8px;display:flex;flex-direction:column;gap:8px;}
-  /* v24043 — the gate column is as wide as its word needs (CARROUSEL,
-     ターンテーブル) and never narrower than 58 px; the word is the same on every
-     row of a list, so every row's column is the same width. A value never
-     widens it (contain: a long TBD wraps inside the box). */
-  .fcard{display:grid;grid-template-columns:74px minmax(0,1fr) auto;grid-template-rows:auto auto auto;column-gap:10px;row-gap:0;
-    align-items:center;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
-    padding:8px 10px 9px 12px;box-shadow:var(--shadow);cursor:pointer;position:relative;
-    content-visibility:auto;contain-intrinsic-size:auto 80px;}
+  /* v24267 — THE CARD, ONE LAYOUT FOR EVERY AIRLINE, LANGUAGE AND WIDTH. What
+     the time is; the time, with the status at the end of its line; under the
+     time the gate (the belt on arrivals), as big; beside it the airline with
+     its flight number, then the place with its airport code. The new time of
+     a late or early flight stands in the status, beside its word, and nowhere
+     else. No name shares a line with the status, so nothing has to make way
+     and the list has no second layout. The phone list of the boards
+     (fids.html, css/phone.css) draws the same card. */
+  .fcard{display:grid;grid-template-columns:clamp(90px,26vw,104px) minmax(0,1fr);grid-template-rows:auto auto auto;column-gap:10px;row-gap:0;
+    align-items:start;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:10px 12px 11px;box-shadow:var(--shadow);cursor:pointer;position:relative;
+    content-visibility:auto;contain-intrinsic-size:auto 116px;}
   .fcard:active{transform:scale(.995);}
-  .fcard .tcol{grid-column:1;grid-row:1 / 4;align-self:center;min-width:0;}
-  .fcard .hh{font-size:21px;font-weight:800;letter-spacing:-.025em;line-height:1;color:var(--txt);white-space:nowrap;direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums;}
+  .fcard .tl{grid-column:1 / -1;grid-row:1;font-size:12px;font-weight:650;line-height:15px;margin-bottom:2px;color:var(--muted);}
+  .fcard .hh{grid-column:1;grid-row:2;justify-self:start;font-size:24px;font-weight:800;letter-spacing:-.025em;line-height:1;color:var(--txt);white-space:nowrap;direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums;}
   .fcard .hh small,.dt-cell .v small{font-size:.52em;font-weight:800;margin-left:2px;letter-spacing:0;}
-  /* a moved time: the airport's new time is the big one, the printed one struck above it */
-  .fcard .was{display:inline-block;position:relative;font-size:12.5px;font-weight:700;line-height:1;color:var(--muted);margin-bottom:4px;white-space:nowrap;direction:ltr;unicode-bidi:isolate;}
-  .fcard .was small{font-size:.75em;margin-left:1px;}
-  .fcard .hh.moved{color:var(--moved);}
   /* v24043 — ONE LINE THROUGH THE WHOLE TIME. text-decoration struck the
      digits and drew its line under the smaller AM, which read as a typo; the
      line is now drawn once, across the time and its AM/PM together. */
   /* its height: through the lower middle of the digits and the upper middle
      of the smaller AM, the one height that crosses both */
-  .fcard .was::after,.fcard.cx .hh::after,.dt-cell .v.strike .ltr::after,.dt-cell .v.was .ltr::after{content:'';position:absolute;left:-1px;right:-1px;top:.68em;height:2px;margin-top:-1px;background:currentColor;pointer-events:none;}
-  .fcard .was::after{height:1.5px;top:.6em;}
+  .fcard.cx .hh::after,.dt-cell .v.strike .ltr::after,.dt-cell .v.was .ltr::after{content:'';position:absolute;left:-1px;right:-1px;top:.68em;height:2px;margin-top:-1px;background:currentColor;pointer-events:none;}
   .dt-cell .v.was .ltr::after{top:.6em;}
-  .fcard .l1{grid-column:2 / 4;grid-row:1;display:flex;align-items:center;gap:7px;flex-wrap:wrap;row-gap:4px;min-width:0;min-height:22px;margin-bottom:3px;}
-  .fcard .al{display:flex;align-items:center;gap:7px;min-width:0;}
+  /* the airline, and right after it its flight number, as big as the
+     lettering. A name of two lines keeps the number after its last word, so
+     a typed name and its number are one run of text; a lettering and its
+     number stand on one line (.mk). Where the last word and the number are
+     wider than the line (large text set on the phone), the number goes on to
+     the next line, whole: the break is in the space between them, never in the
+     name (.alname) and never in the number (.fno) */
+  .fcard .to{grid-column:2;grid-row:3;min-width:0;margin-top:6px;}
+  .fcard .al{display:flex;align-items:flex-start;gap:7px;min-width:0;min-height:22px;margin-bottom:3px;}
+  .fcard .an{flex:1 1 auto;min-width:0;line-height:20px;padding-top:1px;text-wrap:balance;overflow-wrap:anywhere;}
+  .fcard .an.mk{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;min-height:22px;padding-top:0;}
+  .fcard .fno{font-size:17px;font-weight:800;line-height:20px;letter-spacing:-.01em;color:var(--txt);white-space:nowrap;direction:ltr;unicode-bidi:isolate;}
   .tile{width:22px;height:22px;border-radius:6px;flex:none;object-fit:cover;display:block;}
   .tile.emb{object-fit:contain;border-radius:0;}
+  /* an emblem that is a whole opaque square (tileOf says which) is drawn as a tile is: filled, with its corners */
+  .tile.emb.sq{object-fit:cover;border-radius:6px;}
   .tile.mono{display:inline-flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:800;color:#ffffff;letter-spacing:.02em;}
   /* the airline's own wordmark: its colours by day, white lettering at night */
   .wm{display:block;flex:none;height:15px;}
@@ -273,6 +285,11 @@
     -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
     -webkit-mask-position:left center;mask-position:left center;
     -webkit-mask-size:contain;mask-size:contain;}
+  /* on a card, as wide as its lettering (the file itself, unseen, gives the
+     width), so the flight number stands right after it; nowhere else */
+  span.wm img{display:none;}
+  .fcard span.wm{width:auto;}
+  .fcard span.wm img{display:block;height:100%;width:auto;max-width:104px;visibility:hidden;}
   [dir="rtl"] img.wm{object-position:right center;}
   [dir="rtl"] span.wm{-webkit-mask-position:right center;mask-position:right center;}
   img.wm.inv{filter:brightness(0) invert(1);}
@@ -283,11 +300,16 @@
      jetBlue previously carried heavy canvas padding — compensate here. */
   img.wm[src*="southwest-wordmark"]{height:12px;}
   img.wm[src*="jetblue-wordmark"]{height:13px;}
+  /* v24267: a stacked lockup and a script stand taller on a card: at 15px their
+     capitals were smaller than the flight number beside them. Both fit the
+     22px line of the tile, so no card grows */
+  .fcard img.wm[src*="denver-air-connection-wordmark"]{height:22px;}
+  .fcard img.wm[src*="cape-air-wordmark"]{height:19px;}
   /* v23962 — a name is never cut: an airline name too long for the card's
      line takes a second one at a space or hyphen ('Pacific Coastal…'). */
   .wm-txt{font-weight:750;font-size:13.5px;color:var(--txt);letter-spacing:-0.005em;line-height:1.15;
     white-space:normal;overflow-wrap:normal;word-break:normal;overflow:visible;text-overflow:clip;}
-  .fcard .alname{font-weight:750;font-size:13.5px;line-height:1.15;white-space:normal;overflow-wrap:normal;word-break:normal;overflow:visible;text-overflow:clip;}
+  .fcard .alname{font-weight:750;font-size:15px;line-height:20px;margin-inline-end:4px;white-space:normal;overflow-wrap:normal;word-break:normal;overflow:visible;text-overflow:clip;}
   /* v24043 — THE PLACE, NEVER CUT INSIDE A NAME. The city and the airport's
      own name are two units, as the board sets them ('Toronto · Billy
      Bishop', the airport a step smaller): a line breaks only between them,
@@ -295,80 +317,75 @@
      on the airport's name, in the room the city's line is shifted by, so on a
      second line it falls outside the box and is not drawn (the board drops
      it there too). A unit wider than the whole line still wraps, never cut. */
-  .fcard .city{grid-column:2;grid-row:2;font-size:16px;font-weight:750;line-height:1.15;letter-spacing:-.01em;min-width:0;overflow:hidden;padding-bottom:1px;}
+  /* the temperature at the end of the line of the place, or under it where
+     there is no room for both */
+  .fcard .pc{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:1px 8px;min-width:0;}
+  .fcard .city{flex:0 1 auto;font-size:17px;font-weight:750;line-height:1.15;letter-spacing:-.01em;min-width:0;overflow:hidden;padding-bottom:1px;}
   .pl-in{display:block;margin-inline-start:-.8em;}
   .pl-c,.pl-q{display:inline-block;max-width:100%;white-space:normal;overflow-wrap:break-word;vertical-align:baseline;}
   .pl-c{padding-inline-start:.8em;}
   .pl-q{padding-inline-start:.8em;position:relative;}
   .pl-q::before{content:'·';position:absolute;inset-inline-start:0;width:.8em;text-align:center;}
   .pl-q > span{font-size:.84em;font-weight:650;}
-  .fcard .sub{grid-column:2;grid-row:3;color:var(--muted);font-size:12.5px;font-weight:600;margin-top:1px;min-width:0;}
-  .fcard .sub b{color:var(--txt);font-weight:800;letter-spacing:.02em;}
-  .fcard .sub .fno{direction:ltr;unicode-bidi:isolate;white-space:nowrap;}
-  /* the temperature is isolated on its own, its ' · ' outside it, so in
-     Arabic the line reads 'YYZ · AC1983 · 11°C' from the right, never
-     '· 11°CAC1983' */
+  /* the code of the airport stays with the last word of its name */
+  .pl-k{white-space:nowrap;}
+  /* the stops on the way, under the place */
+  .fcard .sub{color:var(--muted);font-size:12.5px;font-weight:600;line-height:1.3;margin-top:1px;min-width:0;}
   .wx{white-space:nowrap;}
   .wx bdi{direction:ltr;unicode-bidi:isolate;}
-  .fcard .sub .st{display:none;}
-  /* the gate (a belt on arrivals) in its own box, TBD until the airport says */
-  .slot{grid-column:3;grid-row:2 / 4;align-self:stretch;display:flex;flex-direction:column;align-items:center;justify-content:center;
-    min-width:58px;max-width:88px;min-height:44px;border-radius:10px;background:var(--slot);color:var(--slot-ink);padding:4px 4px;text-align:center;}
-  /* v24043 — the box's word is 10 px or more in every language (it was 8.5,
-     and 7.5 for CARROUSEL); the box widens for a long word instead */
+  .fcard .wx{flex:none;color:var(--muted);font-size:12.5px;font-weight:600;}
+  .fcard .wx:empty{display:none;}
+  /* the gate (a belt on arrivals) under its time: its word, then the number
+     as big as the time; TBD, a step smaller, until the airport says. A value
+     wider than the column goes on to a second line, never onto the airline */
+  .fcard .gt{grid-column:1;grid-row:3;min-width:0;margin-top:6px;}
+  .gt .k{display:block;font-size:12px;font-weight:650;line-height:15px;color:var(--muted);}
+  .gt .v{display:block;font-size:24px;font-weight:800;line-height:26px;letter-spacing:-.02em;color:var(--txt);overflow-wrap:anywhere;}
+  .gt .v bdi{direction:ltr;unicode-bidi:isolate;}
+  .gt .v.tbd{font-size:16px;font-weight:750;color:var(--muted);letter-spacing:0;overflow-wrap:normal;}
+  /* the number of a gate or a belt in its own box: the tracker's */
+  .slot{display:flex;flex-direction:column;align-items:center;justify-content:center;
+    border-radius:10px;background:var(--slot);color:var(--slot-ink);text-align:center;}
+  /* v24043 — the box's word is 10 px or more in every language */
   .slot .k{font-size:10px;letter-spacing:.06em;text-transform:uppercase;font-weight:750;color:var(--muted);line-height:1.1;white-space:nowrap;}
-  .slot .v{contain:inline-size;align-self:stretch;font-size:21px;font-weight:800;line-height:1.05;letter-spacing:-.02em;margin-top:2px;white-space:nowrap;direction:ltr;unicode-bidi:isolate;}
-  .slot .v.l3{font-size:18px;} .slot .v.l4{font-size:15px;} .slot .v.l5{font-size:12.5px;}
-  .slot .v.tbd{font-size:12px;font-weight:750;color:var(--muted);letter-spacing:0;white-space:normal;}
+  .slot .v{contain:inline-size;align-self:stretch;font-weight:800;line-height:1.05;letter-spacing:-.02em;margin-top:2px;white-space:nowrap;direction:ltr;unicode-bidi:isolate;}
   /* status: one solid pill, its own background — never the airline's colour under it */
   .st{display:inline-flex;align-items:center;gap:5px;font-weight:750;font-size:11.5px;line-height:1.2;white-space:nowrap;
     padding:3px 8px 3px 7px;border-radius:999px;margin-inline-start:auto;}
   .st .d{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none;}
   .st.ontime{color:var(--ok-ink);background:var(--ok-bg);} .st.delayed,.st.early{color:var(--late-ink);background:var(--late-bg);}
   .st.cancelled{color:var(--cx-ink);background:var(--cx-bg);} .st.boarding{color:var(--brd-ink);background:var(--brd-bg);}
+  /* on a card: at the end of the line of the time. A status of two parts (its
+     word, its new time) breaks between them where it must, never inside one */
+  .fcard .st{grid-column:2;grid-row:2;justify-self:end;max-width:100%;margin:2px 0 0;white-space:normal;text-align:center;}
   /* v24030 — Scheduled / Expected: the airport's neutral word, no status colour */
   .st.neutral{color:var(--muted);}
   .st.neutral{background:var(--neu-bg);}
   /* v24043 — a flight that has gone: still listed, in the sheet's own quieter
      ink (4.5:1 or better), not faded (opacity .66 took its words to 3:1);
      the time it went is plain, amber is for a flight still to go */
-  .fcard.done .hh,.fcard.done .city,.fcard.done .sub b{color:var(--muted);}
+  .fcard.done .hh,.fcard.done .city,.fcard.done .fno{color:var(--muted);}
   /* the departures that have gone, folded into one line above the list */
   .gone{display:flex;align-items:center;gap:8px;width:100%;padding:10px 14px;border:1px dashed var(--line2);border-radius:var(--radius);
     background:none;color:var(--muted);font-size:13px;font-weight:700;text-align:start;}
   .gone .ic{width:16px;height:16px;stroke-width:2.2;flex:none;}
   /* cancelled: the board's red row — the whole card, the time struck */
   .fcard.cx{background:var(--cx);border-color:transparent;}
-  .fcard.cx .hh,.fcard.cx .city,.fcard.cx .sub b,.fcard.cx .wm-txt{color:#ffffff;}
+  .fcard.cx .hh,.fcard.cx .city,.fcard.cx .fno,.fcard.cx .wm-txt{color:#ffffff;}
   .fcard.cx .hh{display:inline-block;position:relative;}
-  .fcard.cx .sub{color:rgba(255,255,255,.86);}
+  .fcard.cx .tl,.fcard.cx .sub,.fcard.cx .wx,.fcard.cx .gt .k,.fcard.cx .gt .v{color:rgba(255,255,255,.86);}
   .fcard.cx .st{background:rgba(0,0,0,.24);color:#ffffff;}
-  .fcard.cx .slot{background:rgba(255,255,255,.14);color:#ffffff;}
-  .fcard.cx .slot .k,.fcard.cx .slot .v.tbd{color:rgba(255,255,255,.86);}
   .fcard.cx .wm-l{display:none !important;} .fcard.cx .wm-d{display:block !important;}
-  /* v24043 — WHEN THE STATUS HAS NO ROOM BESIDE THE AIRLINE. On a small phone
-     (and at 360 px in the longer languages: 'Programado', 'Gate
-     geschlossen') the status pill dropped to a line of its own on every row
-     and the rows jumped between four heights. Then the whole list (.tight,
-     set by fitRows when any row's pill would wrap, and always under 360 px)
-     takes the same three lines: the airline; the place; the code and flight
-     number with the status at the end, under the gate box. The row's
-     temperature stays on the flight's own page there: on the row it pushed
-     the status to a fourth line. */
-  .cards.tight .fcard .l1{grid-column:2;}
-  .cards.tight .fcard .l1 .st{display:none;}
-  .cards.tight .slot{grid-row:1 / 3;}
-  .cards.tight .fcard .sub{grid-column:2 / 4;display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;margin-top:4px;}
-  .cards.tight .fcard .sub .sx{min-width:0;}
-  .cards.tight .fcard .sub .st{display:inline-flex;}
-  .cards.tight .fcard .sub .wx{display:none;}
-  /* a small phone (under 360 px): the time column narrows to 62 px with
-     AM/PM under its digits, and the airline's mark is capped at 88 x 13 */
+  /* a small phone (under 360 px): the time, the gate and the place a step
+     smaller, and the airline's mark is capped at 88 x 13 */
   @media (max-width:359.98px){
-    .fcard{grid-template-columns:62px minmax(0,1fr) auto;column-gap:8px;padding:8px 9px 9px 10px;}
-    .fcard .hh small{display:block;margin:3px 0 0;font-size:.55em;}
+    .fcard{grid-template-columns:84px minmax(0,1fr);column-gap:8px;padding:10px 10px 11px;}
+    .fcard .hh,.gt .v{font-size:21px;}
+    .fcard .city{font-size:16px;}
+    .fcard .alname{font-size:14px;}
     img.wm{max-width:88px;height:13px;}
     span.wm{width:88px;height:13px;}
+    .fcard span.wm img{max-width:88px;}
     img.wm[src*="southwest-wordmark"]{height:11px;}
     img.wm[src*="jetblue-wordmark"]{height:12px;}
   }
@@ -381,11 +398,11 @@
   .day::after{content:'';flex:1;height:1px;background:var(--line2);}
   .more{height:1px;}
   /* loading: the rows' own shape, no words to misread */
-  .sk{display:grid;grid-template-columns:74px minmax(0,1fr) 58px;column-gap:10px;align-items:center;height:80px;padding:12px;
+  .sk{display:grid;grid-template-columns:clamp(90px,26vw,104px) minmax(0,1fr);column-gap:10px;align-items:center;height:116px;padding:12px;
     background:var(--card);border:1px solid var(--line);border-radius:var(--radius);}
   .sk i{display:block;height:12px;border-radius:6px;background:var(--line2);}
-  .sk .a{height:20px;width:58px;} .sk .m i+i{margin-top:9px;} .sk .m i:first-child{width:60%;} .sk .m i:nth-child(2){width:85%;height:15px;} .sk .m i:nth-child(3){width:45%;}
-  .sk .s{height:46px;border-radius:10px;}
+  .sk .l{grid-column:1 / -1;width:60px;height:9px;} .sk .a{height:20px;width:74px;} .sk .s{justify-self:end;height:20px;width:86px;border-radius:999px;}
+  .sk .g{height:22px;width:46px;} .sk .m i+i{margin-top:8px;} .sk .m i:first-child{width:65%;} .sk .m i:nth-child(2){width:85%;height:15px;}
   .sk i{background-image:linear-gradient(90deg,transparent 0,rgba(255,255,255,.35) 50%,transparent 100%);background-size:200% 100%;background-repeat:no-repeat;animation:sheen 1.4s ease-in-out infinite;}
   :root[data-theme="dark"] .sk i{background-image:linear-gradient(90deg,transparent 0,rgba(255,255,255,.07) 50%,transparent 100%);}
   @media(prefers-color-scheme:dark){:root[data-theme="auto"] .sk i{background-image:linear-gradient(90deg,transparent 0,rgba(255,255,255,.07) 50%,transparent 100%);}}
@@ -434,8 +451,16 @@
   @media(prefers-color-scheme:dark){:root[data-theme="auto"] .dt-hero{background:var(--hero-n,var(--hero,#0b1f3a));color:var(--hero-ink-n,var(--hero-ink,#ffffff));}}
   .dt-brand{display:flex;align-items:center;justify-content:center;gap:10px;min-height:34px;}
   .dt-brand .tile{width:34px;height:34px;border-radius:9px;}
+  .dt-brand .tile.emb.sq{border-radius:9px;}
   .dt-brand .tile.mono{font-size:12px;}
   .dt-brand .wm{height:22px;}
+  /* the lettering alone (HERO_LETTERING_ALONE): as tall as the tile it stands in for */
+  .dt-brand.wm-alone .wm{height:34px;}
+  /* Denver Air Connection: its capitals fill 0.49 of its lettering (WELCOME_CARD_LETTER_HEIGHT in
+     fids-core.js), so at 34px Denver Air stood 16.5px under the 30px flight number, whose capitals
+     are 21.6px. Drawn as the Welcome card draws such lettering beside its greeting, its letters at
+     0.8 of the type: 0.8 x 30 / 0.49 = 49px, Denver Air 23.8px, 145px wide. */
+  .dt-brand.wm-alone img.wm[src*="denver-air-connection-wordmark"]{height:49px;}
   .dt-brand img.wm{max-width:58vw;object-position:center;}
   .dt-brand span.wm{width:160px;-webkit-mask-position:center;mask-position:center;}
   .dt-name{font-size:17px;font-weight:750;}
@@ -570,13 +595,153 @@
   .trk-steps .tm small{font-size:.52em;font-weight:800;margin-inline-start:2px;}
   .trk-steps .big{display:block;font-size:21px;font-weight:800;letter-spacing:-.01em;color:var(--brd-ink);line-height:1.1;white-space:normal;max-width:9.5em;}
   .trk-steps .slot{grid-column:auto;grid-row:auto;align-self:center;min-width:62px;max-width:none;min-height:52px;padding:4px 7px;}
-  .trk-steps .slot .v{font-size:23px;}
+  .trk-steps .slot .v{font-size:23px;contain:none;}   /* (the box grows with a long gate) */
   .trk-steps li.now .slot{background:var(--trk-now);color:#ffffff;}
   .trk-steps li.now .slot .k{color:#ffffff;opacity:.82;}
   .trk-steps li.done .lbl .w bdi,.trk-steps .lbl .sub bdi,.trk-steps .big bdi{unicode-bidi:isolate;}
   :lang(ja) .trk-steps .lbl .w,:lang(ja) .trk-map .foot{word-break:auto-phrase;line-break:strict;}
   :lang(zh) .trk-steps .lbl .w,:lang(zh) .trk-map .foot{word-break:keep-all;overflow-wrap:anywhere;}
   @media (prefers-reduced-motion: reduce){.trk-map .foot .live{animation:none;}}
+
+  /* ── v24262 — THE PAGE OF A GATE AND THE PAGE OF A BELT (plDraw): the
+     sign first, as the wall has it (the airport's band, the number as big as
+     it goes), then the flight, then the ones after it as short rows. A page
+     is a .detail layer like a flight's, so it slides and scrolls the same;
+     .over is the layer on top of the two, .still moves one with no slide. ── */
+  .detail.over{z-index:61;}
+  .detail.still{transition:none !important;}
+  @media (prefers-reduced-motion: reduce){.detail,.detail.show{transition:none;}}
+  /* the gate (or belt) on a flight's card opens its page: the whole box */
+  .dt-cell.go{position:relative;cursor:pointer;min-height:44px;padding-inline-end:38px;border-color:var(--line2);}
+  .dt-cell.go .ic{position:absolute;inset-inline-end:10px;top:50%;width:24px;height:24px;margin-top:-12px;stroke-width:2.4;color:var(--txt);}
+  [dir="rtl"] .dt-cell.go .ic{transform:scaleX(-1);}
+  .dt-cell.go:focus-visible,.plr:focus-visible,.pl-mv:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  #plPage .back{width:44px;height:44px;}
+  #plPage .back .ic{width:26px;height:26px;stroke-width:2.2;}
+  #plPage .brand{flex:1 1 auto;}
+  #plPage .brand .apn{display:block;font-size:17px;}
+  #plPage .brand.has-logo .apn{display:none;}
+  #plPage .clock .t{font-size:24px;}
+  .pl-sign{display:flex;align-items:center;justify-content:space-between;gap:14px;background:var(--band);color:#ffffff;
+    padding:14px max(18px,env(safe-area-inset-right)) 14px max(18px,env(safe-area-inset-left));}
+  .pl-what{min-width:0;}
+  .pl-what .tsv,.pl-what .tic{display:block;width:46px;height:46px;}
+  .pl-what .w{display:block;margin-top:8px;white-space:nowrap;font-size:30px;font-weight:800;line-height:1.05;letter-spacing:-.01em;}
+  .pl-what .tm{display:block;margin-top:5px;font-size:18px;font-weight:700;line-height:1.15;}
+  .pl-num{flex:none;font-size:132px;font-weight:800;line-height:.86;letter-spacing:-.015em;white-space:nowrap;direction:ltr;unicode-bidi:isolate;}
+  .pl-num.l3{font-size:104px;} .pl-num.l4{font-size:82px;} .pl-num.l5{flex:0 1 auto;min-width:0;font-size:44px;line-height:1;letter-spacing:-.01em;white-space:normal;}
+  .pl-in2{max-width:640px;margin:0 auto;padding:0 max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left));}
+  #plPage .hint{padding:12px 4px 0;font-size:15px;font-weight:700;color:var(--txt);}
+  #plPage .hint .live{width:10px;height:10px;}
+  .pl-h{display:flex;align-items:center;gap:10px;margin:22px 4px 10px;font-size:20px;font-weight:800;line-height:1.15;letter-spacing:-.01em;color:var(--txt);}
+  .pl-h .tic,.pl-h .tsv,.pl-h .ic{flex:none;width:26px;height:26px;}
+  .pl-h .ic{stroke-width:2.2;}
+  .tic.tmr{-webkit-mask-image:url('logos/icons/timer.svg');mask-image:url('logos/icons/timer.svg');}
+  .pl-card{display:block;margin:14px 0 0;border-radius:18px;overflow:hidden;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);cursor:pointer;color:var(--txt);}
+  .pl-h + .pl-card{margin-top:0;}
+  .pl-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  .pl-card .dt-hero{margin:0;border-radius:0;padding:18px 14px 16px;}
+  .pl-card .dt-brand{min-height:42px;gap:12px;}
+  .pl-card .dt-brand .tile{width:42px;height:42px;border-radius:11px;}
+  .pl-card .dt-brand .wm{height:30px;}
+  .pl-card .dt-brand img.wm{max-width:56vw;}
+  .pl-card .dt-brand span.wm{width:190px;}
+  .pl-card .dt-name{font-size:24px;font-weight:800;line-height:1.1;}
+  .pl-card .dt-hero .al-op{font-size:15px;font-weight:650;opacity:1;margin-top:6px;}
+  .pl-card .dt-illus{width:100%;max-width:330px;margin:14px auto 0;}
+  .pl-card .acn{margin-top:8px;font-size:16px;font-weight:700;line-height:1.2;}
+  .pl-bd{padding:16px 18px 18px;}
+  .pl-mk{display:flex;align-items:center;gap:10px;min-height:34px;margin-bottom:12px;}
+  .pl-mk .tile{width:34px;height:34px;border-radius:9px;}
+  .pl-mk .wm{height:24px;}
+  .pl-mk img.wm{max-width:60%;}
+  .pl-mk span.wm{width:170px;}
+  .pl-mk .wm-txt{font-size:21px;font-weight:800;}
+  /* the city: as big as it fits, its longest word whole (plFit) */
+  .pl-city{overflow:hidden;margin:-.14em 0;padding:.14em 0;font-size:42px;font-weight:800;line-height:1.04;letter-spacing:-.02em;}
+  .pl-card.m .pl-city{font-size:34px;}
+  .pl-city .pl-c,.pl-city .pl-q{overflow-wrap:normal;}
+  .pl-city .pl-q > span{font-size:.62em;font-weight:750;letter-spacing:-.01em;}
+  .pl-sub{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-top:8px;font-size:21px;font-weight:800;line-height:1.15;}
+  .pl-sub .fno{direction:ltr;unicode-bidi:isolate;white-space:nowrap;}
+  .pl-sub .wx{white-space:nowrap;}
+  .pl-sub .wx:empty{display:none;}
+  .pl-sub .wx::before{content:'';display:inline-block;width:20px;height:20px;margin-inline-end:5px;vertical-align:-.12em;background:currentColor;-webkit-mask:var(--pl-thermo) center/contain no-repeat;mask:var(--pl-thermo) center/contain no-repeat;}
+  .pl-when{margin-top:14px;}
+  .pl-when .k{font-size:17px;font-weight:750;line-height:1.15;}
+  .pl-when .tcol{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;margin-top:3px;}
+  .pl-when .hh{order:1;font-size:50px;font-weight:800;line-height:1;letter-spacing:-.03em;white-space:nowrap;direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums;}
+  .pl-card.m .pl-when .hh{font-size:40px;}
+  .pl-when .hh small{font-size:.46em;font-weight:800;margin-left:4px;letter-spacing:0;}
+  .pl-when .hh.moved{color:var(--moved);}
+  .pl-when .was{order:2;position:relative;display:inline-block;font-size:24px;font-weight:750;line-height:1.1;white-space:nowrap;direction:ltr;unicode-bidi:isolate;}
+  .pl-when .was small{font-size:.6em;margin-left:2px;}
+  .pl-when .was::after{content:'';position:absolute;left:-2px;right:-2px;top:.62em;height:2.5px;margin-top:-1px;background:currentColor;pointer-events:none;}
+  .pl-when .dy{margin-top:8px;font-size:18px;font-weight:750;display:flex;align-items:center;gap:8px;}
+  .pl-when .dy .ic{width:21px;height:21px;flex:none;stroke-width:2;}
+  /* the status word: the whole foot of the card, in its own colours */
+  .pl-card > .st{display:flex;justify-content:center;gap:11px;margin:0;padding:14px 16px;border-radius:0;font-size:24px;font-weight:800;line-height:1.15;white-space:normal;text-align:center;}
+  .pl-card > .st .d{width:13px;height:13px;}
+  .pl-card > .st.neutral{color:var(--txt);}
+  /* the short rows, read at arm's length: the time, the airline, the place,
+     then its code, the flight and the status, without the box of the gate the
+     page is about. A row of their own (.plr, plRow), not the list's card: a
+     change of one leaves the other as it is */
+  .pl-rows{display:flex;flex-direction:column;gap:8px;}
+  .plr{display:grid;grid-template-columns:88px minmax(0,1fr);grid-template-rows:auto auto auto;column-gap:12px;row-gap:0;align-items:center;
+    min-height:76px;padding:12px 12px 12px 14px;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);cursor:pointer;position:relative;content-visibility:auto;contain-intrinsic-size:auto 80px;}
+  .plr:active{transform:scale(.995);}
+  .plr.mv{grid-template-columns:88px minmax(0,1fr) auto;}
+  .plr .tcol{grid-column:1;grid-row:1 / 4;align-self:center;min-width:0;}
+  .plr .hh{font-size:24px;font-weight:800;letter-spacing:-.025em;line-height:1;color:var(--txt);white-space:nowrap;direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums;}
+  .plr .hh.moved{color:var(--moved);}
+  .plr .hh small{font-size:.58em;font-weight:800;margin-left:2px;letter-spacing:0;}
+  .plr .was{display:inline-block;position:relative;font-size:15px;font-weight:700;line-height:1;color:var(--txt);margin-bottom:4px;white-space:nowrap;direction:ltr;unicode-bidi:isolate;}
+  .plr .was small{font-size:.75em;margin-left:1px;}
+  .plr .was::after{content:'';position:absolute;left:-1px;right:-1px;top:.6em;height:1.5px;margin-top:-1px;background:currentColor;pointer-events:none;}
+  [dir="rtl"] .plr .tcol,[dir="rtl"] .plr .hh{text-align:right;}
+  .plr .l1{grid-column:2;grid-row:1;display:flex;align-items:center;gap:7px;flex-wrap:wrap;row-gap:4px;min-width:0;min-height:22px;margin-bottom:5px;}
+  .plr .al{display:flex;align-items:center;gap:7px;min-width:0;}
+  .pl-rows .tile{width:26px;height:26px;}
+  .pl-rows .wm{height:18px;}
+  .plr .wm-txt{font-size:16px;font-weight:800;}
+  .plr .city{grid-column:2;grid-row:2;font-size:20px;font-weight:800;line-height:1.12;letter-spacing:-.01em;min-width:0;overflow:hidden;padding-bottom:1px;}
+  .plr .sub{grid-column:2 / -1;grid-row:3;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:5px;min-width:0;font-size:15.5px;font-weight:700;color:var(--txt);}
+  .plr .sub b{font-weight:800;letter-spacing:.02em;}
+  .plr .sub .fno{direction:ltr;unicode-bidi:isolate;white-space:nowrap;}
+  .plr .sub .st{font-size:14.5px;padding:5px 11px 5px 9px;}
+  .plr .sub .st.neutral{color:var(--txt);}
+  .plr .sub .st .d{width:8px;height:8px;}
+  .plr.mv .sub{grid-column:2;}
+  .plr .slot{grid-column:3;grid-row:2 / 4;align-self:stretch;min-width:66px;max-width:88px;min-height:44px;padding:4px;}
+  .plr .slot .k{font-size:13px;color:var(--slot-ink);}
+  /* a long gate (E71B, C241A) steps down and stays inside its box */
+  .plr .slot .v{font-size:30px;contain:none;} .plr .slot .v.l4{font-size:26px;} .plr .slot .v.l5{font-size:22px;} .plr .slot .v.l6{font-size:17px;}
+  .pl-rows .day{top:calc(env(safe-area-inset-top) + 64px);margin:8px 0 0;padding:4px 0;}
+  .pl-rows .day span{font-size:15px;padding:7px 14px;}
+  /* the narrowest phones (320): room for the word beside a belt of three, and
+     for the status beside the box of a new gate */
+  @media (max-width:359px){
+    .pl-num.l3{font-size:78px;} .pl-num.l4{font-size:64px;}
+    .plr .hh small{display:block;margin:3px 0 0;}
+    .plr.mv{grid-template-columns:72px minmax(0,1fr) auto;column-gap:8px;padding-inline:10px;}
+    .plr.mv .hh{font-size:21px;}
+  }
+  /* phones under 390: the status goes under the box of the new gate, never against it */
+  @media (max-width:389px){ .plr.mv .slot{grid-row:1 / 3;} .plr.mv .sub{grid-column:2 / 4;} }
+  /* a flight that was on this page and now has another gate */
+  .pl-h.chg{color:var(--moved);}
+  /* nothing to show: the boards' word for it, and the list */
+  .pl-none{padding:44px 16px 10px;text-align:center;color:var(--txt);}
+  .pl-none .tic,.pl-none .tsv,.pl-none .ic{width:64px;height:64px;margin:0 auto 18px;color:var(--txt);}
+  .pl-none .h{font-size:27px;font-weight:800;line-height:1.2;letter-spacing:-.01em;text-wrap:balance;}
+  .pl-btn{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:60px;margin:24px 0 0;padding:12px 18px;border:0;border-radius:16px;
+    background:var(--band);color:#ffffff;font-size:20px;font-weight:800;line-height:1.15;text-align:center;}
+  .pl-btn .tic,.pl-btn .tsv{flex:none;width:26px;height:26px;}
+  .pl-btn + .pl-btn{margin-top:12px;}
+  :lang(ja) .pl-none .h,:lang(ja) .pl-h{word-break:auto-phrase;line-break:strict;}
+  :lang(zh) .pl-none .h,:lang(zh) .pl-h{word-break:keep-all;overflow-wrap:anywhere;}
 
   /* ── The hotel lists (2026-11-16): the full list of a city, opened by the scan code of a
      hotel card on a gate (app.html?hotels=YQM&area=downtown). Guest information: the logo on
@@ -585,6 +750,14 @@
      (css/hotel-list-card.css). The marks of the city's tourism bodies are white lettering, so
      they sit on the navy foot whatever the theme. ── */
   .hl-body{padding:6px 0 0;font-family:'HL Montserrat','Helvetica Neue',Arial,var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;}
+  /* the title of a group: things to see, places to eat */
+  .hl-g{margin:24px 16px 0;font-family:'HL Playfair Display',Georgia,'Times New Roman',var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),serif;
+    font-size:27px;font-weight:600;line-height:1.18;color:var(--txt);}
+  .hl-g [lang="ja"],.hl-g [lang|="zh"],.hl-g [lang="ar"]{font-family:var(--fids-script-fonts,'Noto Sans JP','Noto Sans SC','Noto Sans Arabic'),sans-serif;}
+  .hl-g:first-child{margin-top:12px;}
+  /* a title of two lines breaks near its middle, never with one word alone on the second */
+  .hl-g{text-wrap:balance;}
+  .hl-g{scroll-margin-top:72px;}
   .hl-legend{display:flex;align-items:center;gap:8px;margin:-2px 4px 8px;font-size:13px;font-weight:600;color:var(--muted);}
   .hl-legend .hl-ico{color:#b8862f;width:20px;height:20px;}
   .hl-sec{margin:14px 12px 0;scroll-margin-top:72px;}
@@ -707,6 +880,17 @@
   <div id="detailBody"></div>
 </div>
 
+<!-- v24262 — the page of a gate and the page of a belt (plDraw): the airport's logo and
+     clock, as the header has them, then the sign. Every word is written from the store. -->
+<div class="detail" id="plPage" aria-hidden="true">
+  <div class="dt-top">
+    <button class="back" id="plBack" onclick="closePlace()"><svg class="ic" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg></button>
+    <div class="brand" id="plBrand"></div>
+    <div class="clock"><div class="t" id="plClk"></div></div>
+  </div>
+  <div id="plBody"></div>
+</div>
+
 <!-- The hotel lists (2026-11-16): the full list of a city, opened by the scan code of a hotel
      card on a gate. Every word is written from the store when it opens. -->
 <div class="detail" id="hotels" aria-hidden="true">
@@ -728,15 +912,15 @@
 </div>
 
 <!-- v24030 — the boards' store: the clock rule (boardTime) and their words -->
-<script src="js/board-strings.js?v=24266"></script>
-<script src="js/shared-names.js?v=24266"></script>
+<script src="js/board-strings.js?v=24267"></script>
+<script src="js/shared-names.js?v=24267"></script>
 <!-- the names of the places, anywhere, that the shared names do not have (placeOf) -->
-<script src="js/earth-places.js?v=24266"></script>
-<script src="data/airline-colors.js?v=24266"></script>
-<script src="js/feed-router.js?v=24266"></script>
+<script src="js/earth-places.js?v=24267"></script>
+<script src="data/airline-colors.js?v=24267"></script>
+<script src="js/feed-router.js?v=24267"></script>
 <!-- the hotel lists: the lists of a city and their rules (season, areas), shared with the
      cards of the gates -->
-<script src="js/hotel-list-card.js?v=24266"></script>
+<script src="js/hotel-list-card.js?v=24267"></script>
 <script>
 const PROXY='https://fids-proxy.n-leblanc1984.workers.dev';
 const SVG={
@@ -1003,8 +1187,13 @@ function cityOf(f){const p=cardPlace(f);return p.q?p.c+' · '+p.q:p.c;}
 // The same as markup: the city and the airport's name as two units that a
 // line can break between and never inside (see .pl-in in the stylesheet);
 // a list of stops breaks between two stops, never inside a name
-function placeHtml(p){if(p.stops)return '<span class="pl-in"><span class="pl-c">'+p.stops.map(n=>esc(n).replace(/ /g,'&nbsp;')).join(', ')+'</span></span>';
-  return '<span class="pl-in"><span class="pl-c">'+esc(p.c)+'</span>'+(p.q?'<span class="pl-q"><span>'+esc(p.q)+'</span></span>':'')+'</span>';}
+// codes (the cards of the list): the code of its airport after a place, as
+// the boards print it ('Santo Domingo | SDQ'), kept with its last word; after
+// each stop of a card of several
+function placeHtml(p,codes){
+  const k=(i,n)=>{const c=String((codes&&codes[i])||'').trim();return c&&c!==n?'<span class="pl-k">&nbsp;|&nbsp;'+esc(c)+'</span>':'';};
+  if(p.stops)return '<span class="pl-in"><span class="pl-c">'+p.stops.map((n,i)=>esc(n).replace(/ /g,'&nbsp;')+k(i,n)).join(', ')+'</span></span>';
+  return '<span class="pl-in"><span class="pl-c">'+esc(p.c)+(p.q?'':k(0,p.c))+'</span>'+(p.q?'<span class="pl-q"><span>'+esc(p.q)+'</span>'+k(0,p.c)+'</span>':'')+'</span>';}
 const AIRLINE={AC:'Air Canada',PD:'Porter',WS:'WestJet',TS:'Air Transat',PB:'PAL Airlines',F8:'Flair',
   B6:'jetBlue',DL:'Delta',AA:'American',UA:'United',WN:'Southwest',F9:'Frontier',MX:'Breeze',
   JV:'Bearskin',WT:'Wasaya',NSA:'North Star Air',UX:'Air Europa'};
@@ -1058,7 +1247,7 @@ en:{dep:'Departures',arr:'Arrivals',findFlight:'Find your flight — number or c
  liveDep:'Live departures',liveArr:'Live arrivals',flightsN:'flights',noDep:'No departures right now',noArr:'No arrivals right now',
  noMatch:'No flights match',noArrMatch:'No arrivals match',reconn:'reconnecting…',reconnB:'Reconnecting…',
  bagHint:'Arriving flights & baggage belts',bagOffline:'Baggage info offline',
- departs:'Departs',arrives:'Arrives',arrShort:'Arr',depShort:'Dep',gate:'Gate',belt:'Belt',tbd:'TBD',terminal:'Terminal',via:'Via',
+ depTime:'Departure',arrTime:'Arrival',departs:'Departs',arrives:'Arrives',arrShort:'Arr',depShort:'Dep',gate:'Gate',belt:'Belt',carousel:'Carousel',tbd:'TBD',terminal:'Terminal',via:'Via',
  estimated:'Estimated',flightTime:'Flight time',bagBelt:'Baggage belt',depOrigin:'Departs origin',aircraft:'Aircraft',reg:'Reg',
  operatedBy:'Operated by',details:'Flight details',tabFlights:'Flights',tabExplore:'Explore',tabBag:'Baggage',tabTrip:'Trip',
  exploreH:'Explore the airport',exploreP:'Find shops, food, lounges and washrooms — and how to get to them.',soon:'Coming soon',
@@ -1069,7 +1258,7 @@ fr:{dep:'Départs',arr:'Arrivées',findFlight:'Trouvez votre vol — numéro ou 
  liveDep:'Départs en direct',liveArr:'Arrivées en direct',flightsN:'vols',noDep:'Aucun départ pour le moment',noArr:'Aucune arrivée pour le moment',
  noMatch:'Aucun vol ne correspond à',noArrMatch:'Aucune arrivée ne correspond à',reconn:'reconnexion…',reconnB:'Reconnexion…',
  bagHint:'Vols à l’arrivée et carrousels',bagOffline:'Info bagages hors ligne',
- departs:'Départ',arrives:'Arrivée',arrShort:'Arr',depShort:'Dép',gate:'Porte',belt:'Carrousel',tbd:'À conf.',terminal:'Aérogare',via:'Via',
+ depTime:'Départ',arrTime:'Arrivée',departs:'Départ',arrives:'Arrivée',arrShort:'Arr',depShort:'Dép',gate:'Porte',belt:'Carrousel',carousel:'Carrousel',tbd:'À conf.',terminal:'Aérogare',via:'Via',
  estimated:'Estimé',flightTime:'Durée du vol',bagBelt:'Carrousel à bagages',depOrigin:'Départ de l’origine',aircraft:'Appareil',reg:'Imm.',
  operatedBy:'Exploité par',details:'Détails du vol',tabFlights:'Vols',tabExplore:'Explorer',tabBag:'Bagages',tabTrip:'Voyage',
  exploreH:'Explorez l’aéroport',exploreP:'Boutiques, restos, salons et toilettes — et comment s’y rendre.',soon:'Bientôt',
@@ -1080,7 +1269,7 @@ es:{dep:'Salidas',arr:'Llegadas',findFlight:'Busca tu vuelo — número o ciudad
  liveDep:'Salidas en vivo',liveArr:'Llegadas en vivo',flightsN:'vuelos',noDep:'No hay salidas por ahora',noArr:'No hay llegadas por ahora',
  noMatch:'Ningún vuelo coincide con',noArrMatch:'Ninguna llegada coincide con',reconn:'reconectando…',reconnB:'Reconectando…',
  bagHint:'Vuelos que llegan y bandas de equipaje',bagOffline:'Info de equipaje sin conexión',
- departs:'Sale',arrives:'Llega',arrShort:'Lleg',depShort:'Sal',gate:'Puerta',belt:'Banda',tbd:'Por conf.',terminal:'Terminal',via:'Vía',
+ depTime:'Salida',arrTime:'Llegada',departs:'Sale',arrives:'Llega',arrShort:'Lleg',depShort:'Sal',gate:'Puerta',belt:'Banda',carousel:'Carrusel',tbd:'Por conf.',terminal:'Terminal',via:'Vía',
  estimated:'Estimado',flightTime:'Duración',bagBelt:'Banda de equipaje',depOrigin:'Sale del origen',aircraft:'Avión',reg:'Mat.',
  operatedBy:'Operado por',details:'Detalles del vuelo',tabFlights:'Vuelos',tabExplore:'Explorar',tabBag:'Equipaje',tabTrip:'Viaje',
  exploreH:'Explora el aeropuerto',exploreP:'Tiendas, comida, salas y baños — y cómo llegar.',soon:'Próximamente',
@@ -1100,7 +1289,7 @@ function langRes(){
 // v24030 — every word comes from the boards' store, in all nine languages
 // (APP_KEY: the store's key for each of the app's words); I18N, frozen at
 // English, French and Spanish, is only what is left if the store is missing
-const APP_KEY={dep:'appDep',arr:'appArr',findFlight:'appFindFlight',findArr:'appFindArr',liveDep:'appLiveDep',liveArr:'appLiveArr',flightsN:'appFlightsN',noDep:'appNoDep',noArr:'appNoArr',noMatch:'appNoMatch',noArrMatch:'appNoArrMatch',reconn:'appReconn',reconnB:'appReconnB',bagHint:'appBagHint',bagOffline:'appBagOffline',departs:'appDeparts',arrives:'appArrives',arrShort:'appArrShort',depShort:'appDepShort',gate:'gateWord',belt:'appBelt',tbd:'appTbd',terminal:'terminal',via:'appVia',estimated:'estimated',flightTime:'appFlightTime',bagBelt:'appBagBelt',depOrigin:'appDepOrigin',aircraft:'appAircraft',reg:'appReg',operatedBy:'appOperatedBy',details:'appDetails',tabFlights:'appTabFlights',tabExplore:'appTabExplore',tabBag:'appTabBag',tabTrip:'appTabTrip',exploreH:'appExploreH',exploreP:'appExploreP',soon:'appSoon',tripH:'appTripH',tripP:'appTripP',members:'appMembers',stOnTime:'stOnTime',stDelayed:'stDelayed',stEarly:'appStEarly',stCancelled:'stCancelled',stDeparted:'stDeparted',stArrived:'stArrived',stLanded:'stLanded',stBoarding:'stBoarding',stFinal:'stFinalCall',stClosed:'stGateClosed',stScheduled:'stScheduled',stExpected:'stExpected',stEnRoute:'stEnRoute',stDiverted:'stDiverted',loading:'appLoading',regionCA:'appRegionCA',regionUS:'appRegionUS',regionINT:'appRegionINT'};
+const APP_KEY={dep:'appDep',arr:'appArr',findFlight:'appFindFlight',findArr:'appFindArr',liveDep:'appLiveDep',liveArr:'appLiveArr',flightsN:'appFlightsN',noDep:'appNoDep',noArr:'appNoArr',noMatch:'appNoMatch',noArrMatch:'appNoArrMatch',reconn:'appReconn',reconnB:'appReconnB',bagHint:'appBagHint',bagOffline:'appBagOffline',depTime:'appDepTime',arrTime:'appArrTime',departs:'appDeparts',arrives:'appArrives',arrShort:'appArrShort',depShort:'appDepShort',gate:'gateWord',belt:'appBelt',carousel:'colBelt',tbd:'appTbd',terminal:'terminal',via:'appVia',estimated:'estimated',flightTime:'appFlightTime',bagBelt:'appBagBelt',depOrigin:'appDepOrigin',aircraft:'appAircraft',reg:'appReg',operatedBy:'appOperatedBy',details:'appDetails',tabFlights:'appTabFlights',tabExplore:'appTabExplore',tabBag:'appTabBag',tabTrip:'appTabTrip',exploreH:'appExploreH',exploreP:'appExploreP',soon:'appSoon',tripH:'appTripH',tripP:'appTripP',members:'appMembers',stOnTime:'stOnTime',stDelayed:'stDelayed',stEarly:'appStEarly',stCancelled:'stCancelled',stDeparted:'stDeparted',stArrived:'stArrived',stLanded:'stLanded',stBoarding:'stBoarding',stFinal:'stFinalCall',stClosed:'stGateClosed',stScheduled:'stScheduled',stExpected:'stExpected',stEnRoute:'stEnRoute',stDiverted:'stDiverted',loading:'appLoading',regionCA:'appRegionCA',regionUS:'appRegionUS',regionINT:'appRegionINT'};
 function T(k){
   const L=langRes();
   try{if(APP_KEY[k]&&window.BoardStrings){const w=BoardStrings.bs(APP_KEY[k],L);if(w)return w;}}catch(e){}
@@ -1139,6 +1328,8 @@ function applyLang(){
   // another flight's. A flight the list no longer holds is drawn as it was.
   try{if(DETAIL_K&&document.getElementById('detail').classList.contains('show')){const g=detailNow()||DETAIL_F;if(g)openFlight(g);}}catch(e){}
   try{if(HL_CITY&&document.getElementById('hotels').classList.contains('show'))renderHotels();}catch(e){}
+  // v24262 — and the page of a gate or a belt
+  try{plDraw();}catch(e){}
   try{measureHeader();}catch(e){}
 }
 function svg(p){return '<svg class="ic" viewBox="0 0 24 24">'+p+'</svg>';}
@@ -1200,7 +1391,11 @@ const WM_INK={AC:'#111111',WS:'#00AC9D',PD:'#152C53',TS:'#16335F',F8:'#2BA84A',P
 function tileOf(code){
   const c=String(code||'').toUpperCase();
   const t=window.FIDS_SHARED_TILE&&FIDS_SHARED_TILE[c]; if(t)return {u:t,k:'tile'};
-  const e=window.FIDS_SHARED_EMBLEM&&FIDS_SHARED_EMBLEM[c]; if(e)return {u:e,k:'emb'};
+  // Two emblems are a whole opaque square, the form each airline serves on its own site (Eastern Air
+  // Express, Advanced Air): the lists draw them as they draw a tile, filled and with its corners
+  // (.tile.emb.sq), where an emblem on a clear ground is set whole inside a square box.
+  const square={BBQ:1,AN:1};
+  const e=window.FIDS_SHARED_EMBLEM&&FIDS_SHARED_EMBLEM[c]; if(e)return {u:e,k:square[c]?'emb sq':'emb'};
   return null;
 }
 function _lum(h){const m=/^#?([0-9a-f]{6})$/i.exec(String(h||''));if(!m)return 0;const n=parseInt(m[1],16);return (0.2126*((n>>16)&255)+0.7152*((n>>8)&255)+0.0722*(n&255))/255;}
@@ -1377,7 +1572,7 @@ function wmHtml(code,name){
   if(!u) return name===code?'':'<span class="wm-txt alname">'+nm+'</span>';
   const white=_wmOnlyWhite(u), onlyDark=u[0]===u[1]&&!white, ink=WM_INK[code];
   const day=(ink||white)
-    ?'<span class="wm wm-l" role="img" aria-label="'+nm+'" style="background:'+(ink||'#0b1f3a')+';-webkit-mask-image:url(\''+u[0]+'\');mask-image:url(\''+u[0]+'\')"></span>'
+    ?'<span class="wm wm-l" role="img" aria-label="'+nm+'" style="background:'+(ink||'#0b1f3a')+';-webkit-mask-image:url(\''+u[0]+'\');mask-image:url(\''+u[0]+'\')"><img src="'+u[0]+'" alt="" loading="lazy"></span>'
     :'<img class="wm wm-l" src="'+u[0]+'" alt="'+nm+'" loading="lazy">';
   return day+'<img class="wm wm-d'+(onlyDark?' inv':'')+'" src="'+u[1]+'" alt="'+nm+'" loading="lazy">';
 }
@@ -1397,8 +1592,21 @@ function heroColors(code){
   }
   return {bg:bg, ink:(b&&b.r1Text)||'#ffffff', light:light, night:night};
 }
+// THE LETTERING ALONE ON THE FLIGHT PAGE. The header is the bar colour of the airline (heroColors),
+// and for these two the tile does not stand on it, so the white lettering stands alone there, as
+// tall as the tile it replaces, as on the Welcome card of the boards (WELCOME_CARD_NO_EMBLEM in
+// fids-core.js). Every other carrier keeps its tile beside its lettering.
+//   9K  Cape Air: its gulls sit on a light blue square, a pale box on its blue header.
+//   KG  Denver Air Connection: the navy half of its tile reads at 1.5 to 1 on its navy header.
+const HERO_LETTERING_ALONE={'9K':1,KG:1};
 function heroBrand(code,name,light,ground){
+  // The hero is the bar colour of the airline. An emblem that is a square of bands, one of them that
+  // same colour, loses that band there (Eastern Air Express: its navy band on its navy bar, and the
+  // edge of the picture with it), so the hero types the name alone, as the Welcome card of the gate
+  // does (WELCOME_CARD_NO_EMBLEM in fids-core.js). The lists keep the emblem.
+  const nameAlone={BBQ:1};
   const u=wmUrls(code), nm=esc(name);
+  const alone=!!(u&&HERO_LETTERING_ALONE[String(code||'').toUpperCase()]);
   let wm;
   if(!u) wm=name===code?'':'<div class="dt-name">'+nm+'</div>';
   else {
@@ -1412,7 +1620,8 @@ function heroBrand(code,name,light,ground){
         :'<img class="wm wm-l" src="'+u[0]+'" alt="'+nm+'">')+white;
     } else wm=white;
   }
-  return '<div class="dt-brand">'+tileHtml(code,ground)+wm+'</div>';
+  if(alone) return '<div class="dt-brand wm-alone">'+wm+'</div>';
+  return '<div class="dt-brand">'+(nameAlone[String(code||'').toUpperCase()]?'':tileHtml(code,ground))+wm+'</div>';
 }
 // ── THE AIRCRAFT, AS THE BOARDS NAME AND DRAW IT (BD 6) ──────────────────────
 // The app named and drew an aircraft with short tables of its own, made from
@@ -1880,11 +2089,12 @@ function clk(hhmm){
 }
 function clkText(hhmm){return clk(hhmm).replace(/<\/?small>/g,' ').replace(/\s+/g,' ').trim();}
 // ── THE LIST ─────────────────────────────────────────────────────────
-// v24043 — one row per flight in the board's order of reading: the time
-// first, the airline's tile and wordmark, the place, the status on its own
-// pill, and the gate (a belt on arrivals) in its own box with TBD until the
-// airport names one. A moved time puts the airport's NEW time in the big
-// slot and strikes the printed one; a cancelled flight is the board's red row.
+// v24267 — one card per flight, read as it is asked: when (the time with its
+// word, Departure or Arrival), how it stands (the status at the end of that
+// line, with the new time of a late or early flight beside its word), where
+// to go (the gate, the belt on arrivals, under the time and as big, TBD until
+// the airport names one), and which flight it is (the airline with its
+// number, the place with its code). A cancelled flight is the board's red row.
 const IC_SEARCH='<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>';
 const IC_PLANE='<path d="M21 15.5 14 11V4.5a2 2 0 0 0-4 0V11l-7 4.5V17l7-2v4l-2 1.3v1.2l4-1 4 1v-1.2L14 19v-4l7 2z"/>';
 const IC_OFF='<path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5.2-2.8"/><path d="M19 12.9a10 10 0 0 0-2.3-1.7"/><path d="M2 8.8a15 15 0 0 1 4.2-2.6"/><path d="M22 8.8a15 15 0 0 0-11.3-3.7"/><circle cx="12" cy="20" r=".6"/>';
@@ -1920,48 +2130,54 @@ function movedTime(f){
 }
 // A flight that has gone (left this airport, or landed here)
 function isDone(f){return f.state==='departed'||f.state==='arrived'||f.state==='landed';}
-// v24043 — amber is for a time still to come; once a flight has gone, the
-// time it went is in the row's plain ink (an amber 02:57 beside a green
-// 'Arrived' read as two different stories)
-function timeHtml(f){
-  const sched=(f.schedTime||'').slice(0,5), est=(f.estTime||'').slice(0,5);
-  if(movedTime(f))
-    return '<div class="tcol"><div class="was">'+clk(sched)+'</div><div class="hh'+(isDone(f)?'':' moved')+'">'+clk(est)+'</div></div>';
-  return '<div class="tcol"><div class="hh">'+clk(sched)+'</div></div>';
+// v24267 — NO TIME WITHOUT ITS WORD. The time of the schedule, under the word
+// for what it is; the new time of a flight the airport moved stands in the
+// status ('Delayed · 4:25 PM', 'Departed · 4:25 PM'), never beside the other
+// with nothing to say which is which.
+function timeHtml(f,isArr){
+  return '<div class="tl">'+esc(T(isArr?'arrTime':'depTime'))+'</div><div class="hh">'+(clk((f.schedTime||'').slice(0,5))||'—')+'</div>';
 }
+function pillHtml(f){
+  const s=statusOf(f), nb=x=>esc(x).replace(/ /g,'&nbsp;');
+  return '<span class="st '+s.c+'"><span class="d"></span><span>'+nb(capFirst(s.t))
+    +(movedTime(f)?' · <bdi>'+nb(clkText((f.estTime||'').slice(0,5)))+'</bdi>':'')+'</span></span>';
+}
+// The gate, or on arrivals the carousel: the word over it is the boards' own,
+// as their Gate and Carousel columns print it
 function slotHtml(f,isArr){
-  const k=isArr?T('belt'):T('gate'), v=String((isArr?f.belt:f.gate)||'').trim();
-  let vh;
-  if(f.state==='cancelled') vh='<div class="v tbd">—</div>';
-  else if(v){const n=v.length;vh='<div class="v'+(n>=5?' l5':n===4?' l4':n===3?' l3':'')+'">'+esc(v)+'</div>';}
-  else vh='<div class="v tbd">'+esc(T('tbd'))+'</div>';
-  return '<div class="slot"><div class="k">'+esc(k)+'</div>'+vh+'</div>';
+  const k=isArr?T('carousel'):T('gate'), v=String((isArr?f.belt:f.gate)||'').trim();
+  const vh=f.state==='cancelled'?'<span class="v tbd">—</span>'
+    :v?'<span class="v"><bdi>'+esc(v)+'</bdi></span>':'<span class="v tbd">'+esc(T('tbd'))+'</span>';
+  return '<div class="gt"><span class="k">'+esc(k)+'</span>'+vh+'</div>';
+}
+// The flight number as a card prints it, right after its airline: without the
+// code of the airline (AC8998 is 8998 after AIR CANADA; 4N527, 9K1234, U28500,
+// B6123 and EZY123 are 527, 1234, 8500, 123 and 123). A number that is not a
+// code and a flight number (a tail number) stays whole, and so does one whose
+// airline the card cannot name.
+function flightNo(f){
+  const s=String((f&&f.flight)||'').trim();
+  return airlineName(f)?s.replace(/^(?!N\d+[A-Z]+$)(?:[A-Z]{3}|[A-Z]{2}|[A-Z]\d|\d[A-Z])[\s-]*(?=\d{1,4}[A-Z]?$)/i,''):s;
 }
 function flightKey(f){return (f.flight||'')+'|'+(f.schedDate||'')+'|'+(f.schedTime||'');}
-// v24044 — the line under the city is its parts with a '·' BETWEEN two that
-// are there: the far end's code, the flight, the stops. A part the feed did
-// not give leaves no '·' behind ('· 4N527' at Victoria, where the code was
-// missing). The temperature brings its own '·', after the flight number.
-function rowSubParts(f){
-  const p=[], code=String(dispIata(f.cityIata||'')||'').trim(), fno=String(f.flight||'').trim();
-  if(code)p.push('<b>'+esc(code)+'</b>');
-  if(fno)p.push('<span class="fno">'+esc(fno)+'</span>');
-  if(f.via&&f.via.length)p.push(esc(T('via'))+' '+esc(f.via.map(c=>CITY[c]||c).join(', ')));
-  return p.join(' · ');
+// The stops on the way, under the place (a place the app names is never cut
+// inside its name)
+function viaHtml(f){
+  if(!f.via||!f.via.length)return '';
+  return '<div class="sub">'+esc(T('via'))+' '+f.via.map(c=>esc(CITY[c]||c).replace(/ /g,'&nbsp;')).join(', ')+'</div>';
 }
-// v24043 — the status is drawn twice and shown once: beside the airline, or,
-// in a list where it has no room there (.tight, see fitRows), at the end of
-// the code line under the gate box
+// The codes after the names of a card's place (placeHtml): the far end's, or
+// those of its stops
+function placeCodes(f){return (Array.isArray(f.stops)&&f.stops.length>1?f.stops:[f.cityIata]).map(c=>String(dispIata(c||'')||'').trim());}
 function rowHtml(f,i,isArr){
-  const s=statusOf(f), name=airlineName(f);
-  const pill='<span class="st '+s.c+'"><span class="d"></span>'+esc(capFirst(s.t))+'</span>';
+  const no=flightNo(f), mk=!!wmUrls(f.airline);
   return '<div class="fcard'+(f.state==='cancelled'?' cx':'')+(isDone(f)?' done':'')
     +'" role="button" tabindex="0" data-k="'+esc(flightKey(f))+'" onclick="openFlight('+i+')" onkeydown="if(event.key===\'Enter\')openFlight('+i+')">'
-    +timeHtml(f)
-    +'<div class="l1"><span class="al">'+tileHtml(f.airline)+wmHtml(f.airline,name)+'</span>'+pill+'</div>'
-    +'<div class="city">'+placeHtml(cardPlace(f))+'</div>'
-    +'<div class="sub"><span class="sx">'+rowSubParts(f)+wxHtml(wxCodeOf(f))+'</span>'+pill+'</div>'
-    +slotHtml(f,isArr)+'</div>';
+    +timeHtml(f,isArr)+pillHtml(f)+slotHtml(f,isArr)
+    +'<div class="to"><div class="al">'+tileHtml(f.airline)+'<span class="an'+(mk?' mk':'')+'">'+wmHtml(f.airline,airlineName(f))
+    +(no?(mk?'':'&nbsp;')+'<span class="fno">'+esc(no)+'</span>':'')+'</span></div>'
+    +'<div class="pc"><div class="city">'+placeHtml(cardPlace(f),placeCodes(f))+'</div>'+wxHtml(wxCodeOf(f))+'</div>'
+    +viaHtml(f)+'</div></div>';
 }
 // Rows from..to, with a day line wherever the date changes (the first row's
 // date is held against the airport's today: YUL's 11:40 PM Madrid was
@@ -1987,7 +2203,7 @@ function goneHtml(n){
   return '<button class="gone" type="button" onclick="showGone()">'+svg(IC_DOWN)+'<span>'+esc(BoardStrings.fmt('appGoneDep',L,{N:ns},true))+'</span></button>';
 }
 function showGone(){SHOW_GONE=true;render({keep:true});}
-function skeletonHtml(){let h='';for(let i=0;i<6;i++)h+='<div class="sk" aria-hidden="true"><i class="a"></i><div class="m"><i></i><i></i><i></i></div><i class="s"></i></div>';return h;}
+function skeletonHtml(){let h='';for(let i=0;i<6;i++)h+='<div class="sk" aria-hidden="true"><i class="l"></i><i class="a"></i><i class="s"></i><i class="g"></i><div class="m"><i></i><i></i></div></div>';return h;}
 // keep: a part of the heading that is not to be cut in two across lines
 // (the airport name in a feed notice); the heading is text either way.
 function emptyHtml(ic,h,p,keep){
@@ -2049,7 +2265,6 @@ function render(o){
   const n=Math.min(list.length,Math.max(PAGE,SHOWN));
   SHOWN=n;
   cards.innerHTML=(gone?goneHtml(gone):'')+rowsHtml(list,0,n,isArr)+(n<list.length?'<div class="more" id="more"></div>':'');
-  fitRows(true);
   watchMore();
   if(anchor)anchorSet(anchor);
   wxCredit();
@@ -2058,20 +2273,9 @@ function render(o){
 function showMore(){
   const s=document.getElementById('more'); if(!s)return;
   const from=SHOWN, to=Math.min(RENDERED.length,SHOWN+PAGE);
-  if(to>from){SHOWN=to;s.insertAdjacentHTML('beforebegin',rowsHtml(RENDERED,from,to,DIR==='arr'));fitRows(false);wxKick(RENDERED.slice(from,to).map(wxCodeOf));}
+  if(to>from){SHOWN=to;s.insertAdjacentHTML('beforebegin',rowsHtml(RENDERED,from,to,DIR==='arr'));wxKick(RENDERED.slice(from,to).map(wxCodeOf));}
   if(SHOWN>=RENDERED.length){s.remove();return;}
   if(_io){_io.unobserve(s);_io.observe(s);}
-}
-// The list's layout: .tight when the status has no room beside the airline
-// on some row (or always under 360 px). fresh: a new list, measured afresh;
-// otherwise only the rows just added can make it tight.
-function fitRows(fresh){
-  const c=document.getElementById('cards'); if(!c)return;
-  if(window.innerWidth<360){c.classList.add('tight');return;}
-  if(fresh)c.classList.remove('tight');
-  else if(c.classList.contains('tight'))return;
-  const ls=c.querySelectorAll('.fcard .l1');
-  for(let i=fresh?0:Math.max(0,ls.length-PAGE);i<ls.length;i++){if(ls[i].offsetHeight>34){c.classList.add('tight');return;}}
 }
 let _io=null;
 function watchMore(){
@@ -2133,6 +2337,7 @@ function tickClock(){
   let s='';try{s=String(BoardStrings.boardTime(now,tz,{list:[L]})||'');}catch(e){}
   const m=/^(\d{1,2}:\d{2})\s*(\S+)$/.exec(s);
   t.innerHTML=m?esc(m[1])+'<small>'+esc(m[2])+'</small>':esc(s);
+  const pc=document.getElementById('plClk');if(pc)pc.innerHTML=t.innerHTML;   // the same clock on a gate's page
   let ds='';try{ds=BoardStrings.date(now,L,DAY_FMT,tz)||'';}catch(e){}
   d.textContent=ds;
 }
@@ -2155,11 +2360,11 @@ function measureHeader(){const tb=document.getElementById('topbar');if(tb)docume
 const WX={}, WX_TRY={}; let WX_Q=[], WX_RUN=0, WX_ON=true, _coordsP=null;
 function wxUnit(){const a=AIRPORTS[String(CURAP||'').toUpperCase()];return BoardStrings.tempUnit('',a?a.tz:'');}
 function wxTemp(code){const w=WX[String(code||'').toUpperCase()];return (w&&typeof w.t==='number')?BoardStrings.temp(w.t,wxUnit()):'';}
-function wxHtml(code){if(!WX_ON||!code)return '';const t=wxTemp(code);return '<span class="wx" data-wx="'+esc(code)+'">'+(t?' · <bdi>'+esc(t)+'</bdi>':'')+'</span>';}
+function wxHtml(code){if(!WX_ON||!code)return '';const t=wxTemp(code);return '<span class="wx" data-wx="'+esc(code)+'">'+(t?'<bdi>'+esc(t)+'</bdi>':'')+'</span>';}
 function _coords(){
   if(window.AIRPORT_COORDS)return Promise.resolve(window.AIRPORT_COORDS);
   if(!_coordsP)_coordsP=new Promise(function(ok){
-    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24266';
+    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24267';
     sc.onload=function(){ok(window.AIRPORT_COORDS||{});};sc.onerror=function(){_coordsP=null;ok({});};
     document.head.appendChild(sc);
   });
@@ -2223,7 +2428,7 @@ async function _wxPump(){
 }
 function wxPaint(c){
   const t=wxTemp(c); if(!t)return;
-  document.querySelectorAll('.wx[data-wx="'+c+'"]').forEach(function(el){el.innerHTML=(el.classList.contains('ep-wx')?'':' · ')+'<bdi>'+esc(t)+'</bdi>';});
+  document.querySelectorAll('.wx[data-wx="'+c+'"]').forEach(function(el){el.innerHTML='<bdi>'+esc(t)+'</bdi>';});
   const cr=BoardStrings.bs('wxCredit',langRes());
   document.querySelectorAll('.dt-credit[data-wxc="'+c+'"]').forEach(function(el){el.textContent=cr;});
   wxCredit();
@@ -2255,6 +2460,7 @@ function acKick(f){
       ACI[k]={type:String(j.type),reg:j.basis==='feed'?String(j.reg||''):''};
       const d=document.getElementById('detail');
       if(DETAIL_K===k&&d&&d.classList.contains('show')){const g=detailNow()||DETAIL_F;if(g)openFlight(g);}
+      if(typeof plDraw==='function')plDraw();   // v24262 — the next flight on a gate's page
     }).catch(function(){});
 }
 // ── LIVE FLIGHTS ──────────────────────────────────────────────────────
@@ -3360,6 +3566,8 @@ async function fetchDir(dir,ap){
   // that lift fetchDir alone keep running)
   if(dir==='arr'&&ap==='YQM'&&typeof yqmBeltPass==='function'){const _nb=Date.now(),_lb=(_la>0?_la:24)*3600000;
     yqmBeltPass(all.filter(f=>!f._ts||(_nb-f._ts<=DEPART_TRAIL_HRS*3600000&&f._ts-_nb<=_lb)));}
+  // v24262 — what a gate's or a belt's page reads beside the list (plNote)
+  if(typeof plNote==='function')plNote(ap,dir,all);
   return cardList(all,dir,Date.now(),{la:_la,tz:TZ[ap]});
 }
 // v24043 — THE CUTOFF FIRST, THEN ONE ROW PER FLIGHT PER DAY.
@@ -3414,6 +3622,7 @@ function cardList(all,dir,now,o){
   // (mapADB's own cut: DEPART_TRAIL_HRS behind, the lookahead ahead)
   const rows=collapseRevisions(oneRowPerFlight(dedupeRows(all.filter(f=>!f._ts||(now-f._ts<=DEPART_TRAIL_HRS*3600000&&f._ts-now<=la))
     .sort((a,b)=>a._ts-b._ts),dir),all),o.tz);
+  if(typeof plDown==='function')plDown(rows);   // v24262 — the same rows, before the list's own cuts
   const gone=rows.filter(f=>rowPlace(f,now)==='past').sort((a,b)=>b._ts-a._ts).slice(0,MAX_DEPARTED).reverse();
   return gone.concat(rows.filter(f=>!f._ts||(rowPlace(f,now)==='live'&&f._ts-now<=la)));
 }
@@ -3695,7 +3904,10 @@ function showList(ap,dir,list,feed,o){
   // the Departed fold is closed, and its open page kept saying Boarding.
   // A flight the feed no longer sends keeps its page as last drawn.
   try{const d=document.getElementById('detail');
-    if(DETAIL_K&&d&&d.classList.contains('show')){const g=detailNow();if(g)openFlight(g);}}catch(e){}
+    // (a card under the page of its gate is drawn when the reader is back on it)
+    if(DETAIL_K&&d&&d.classList.contains('show')&&!(typeof plCovers==='function'&&plCovers())){const g=detailNow();if(g)openFlight(g);}}catch(e){}
+  // v24262 — and the page of a gate or a belt, from the same new list
+  try{if(typeof plDraw==='function')plDraw();}catch(e){}
   return true;
 }
 // The open flight as the newest list has it: the row of FLIGHTS with its key
@@ -3798,6 +4010,7 @@ async function load(o){
     if(LOADED&&FLIGHTS.length){hint.textContent=(isArr?T('liveArr'):T('liveDep'))+' · '+T('reconn');}
     else{hint.textContent=T('reconnB');}
     if(hint.parentNode)hint.parentNode.hidden=false;
+    if(typeof plLine==='function')plLine('wait',hint.textContent);   // v24262
     return;
   }
   // v24043 — an answer for another airport or direction, or older than the one
@@ -3810,27 +4023,10 @@ async function load(o){
   const feed=feedState(ap,dir);
   CACHE[ap+'|'+dir]={list:mapped,feed:feed,at:Date.now()};
   showList(ap,dir,mapped,feed,o);
-  // Deep link: a board handoff carrying ?gate=95 opens that gate's next
-  // departure automatically. Loose match (case/space/dash) like the boards.
-  // One-shot — cleared after the first render with real flights, so closing
-  // the detail doesn't get re-opened by the 3-minute refresh.
-  if(BOOT_GATE&&DIR==='dep'&&RENDERED.length){
-    try{
-      const g=BOOT_GATE.toUpperCase().replace(/[\s-]/g,'');
-      let hit=-1;
-      for(let i=0;i<RENDERED.length;i++){
-        const fg=String(RENDERED[i].gate||'').toUpperCase().replace(/[\s-]/g,'');
-        if(fg&&fg===g){hit=i;break;}
-      }
-      // v24143 - a gate screen picked by flight (?gate=AC8215, an airport whose
-      // feed gives no gates) hands over the flight number: open that flight
-      if(hit<0)for(let i=0;i<RENDERED.length;i++){
-        if(String(RENDERED[i].flight||'').toUpperCase().replace(/[\s-]/g,'')===g){hit=i;break;}
-      }
-      if(hit>=0)openFlight(hit);
-    }catch(e){}
-    BOOT_GATE='';
-  }
+  // Deep link: a board handoff carrying ?gate=95 or ?belt=2 opens the page of
+  // that gate or belt (v24262; it opened the gate's next flight). One-shot,
+  // so closing the page does not get it re-opened by the 3-minute refresh.
+  if(typeof plBoot==='function')plBoot();
 }
 // The 3-minute refresh: the same list, redrawn with the reader's row held still
 function refresh(){load({keepScroll:true});}
@@ -3908,7 +4104,7 @@ function _logoCode(code){
   const el=document.getElementById('apLogo'); if(!el)return;
   el.removeAttribute('data-night');el.removeAttribute('data-src');
   document.getElementById('brand').classList.remove('has-logo');
-  el.textContent=dispIata(code);measureHeader();
+  el.textContent=dispIata(code);measureHeader();plTop();
 }
 function _logoDraw(code,u){
   const el=document.getElementById('apLogo');
@@ -3916,7 +4112,7 @@ function _logoDraw(code,u){
   document.getElementById('brand').classList.add('has-logo');
   el.innerHTML='<img src="'+esc(u)+'" alt="'+esc(dispIata(code))+'"><span class="lcode">'+esc(dispIata(code))+'</span>';
   const im=el.querySelector('img'); if(im)im.onerror=function(){if(code===CURAP)_logoCode(code);};
-  measureHeader();
+  measureHeader();plTop();
 }
 // remembered: drawn at once; new: the code stays until the logo has arrived
 function applyBrand(code,b,remembered){
@@ -3925,7 +4121,7 @@ function applyBrand(code,b,remembered){
   root.style.setProperty('--band',(b&&b.band)||'');
   const fs=b&&FONT_STACK[b.font];
   root.style.setProperty('--app-font',fs||'');
-  if(fs){try{document.fonts.load("700 16px 'Possibility'").then(function(){measureHeader();fitRows(true);});}catch(e){}}
+  if(fs){try{document.fonts.load("700 16px 'Possibility'").then(function(){measureHeader();});}catch(e){}}
   WX_ON=!(b&&b.hw); root.classList.toggle('no-wx',!WX_ON);
   const el=document.getElementById('apLogo');
   if(!b||!b.u){_logoCode(code);return;}
@@ -3975,7 +4171,7 @@ function setAirport(code,_boot){
       // Manual airport switch: the gate/screen the link carried belonged to
       // the OLD airport — drop them so a re-shared link isn't stale.
       ['gate','belt','carousel','sub','screen','flight'].forEach(k=>u.searchParams.delete(k));
-      BOOT_GATE='';
+      BOOT_GATE='';BOOT_BELT='';
     }
     history.replaceState(null,'',u);
   }catch(e){}
@@ -3984,6 +4180,7 @@ function setAirport(code,_boot){
   applyBrand(code,brandGet(code),true);
   paintHeader();
   closeFlight(true);
+  if(!_boot)plHide();
   const q=document.getElementById('q'); if(q&&!_boot)q.value='';
   window.scrollTo(0,0);
   startView();
@@ -4046,13 +4243,14 @@ function openFlight(i){
   const opLine=!!(f.operatedBy&&f.operatedBy.toUpperCase()!==name.toUpperCase()&&f.operatedBy.toUpperCase()!==String(AIRLINE[f.airline]||'').toUpperCase());
   function cell(k,v,o){o=o||{};
     const vc=(o.big?' big':'')+(o.moved?' moved':'')+(o.tbd?' tbd':'')+(o.strike?' strike':'');
-    return '<div class="dt-cell'+(o.key?' key':'')+'"><div class="k">'+esc(k)+'</div><div class="v'+vc+'">'+(o.html?v:esc(v))+'</div>'
+    return '<div class="dt-cell'+(o.key?' key':'')+(o.go?' go" role="button" tabindex="0" onclick="'+o.go+'" onkeydown="if(event.key===\'Enter\')'+o.go:'')+'">'
+      +(o.go?svg('<polyline points="9 18 15 12 9 6"/>'):'')+'<div class="k">'+esc(k)+'</div><div class="v'+vc+'">'+(o.html?v:esc(v))+'</div>'
       +(o.was?'<div class="v was">'+o.was+'</div>':'')+(o.sub?'<div class="sub">'+esc(o.sub)+'</div>':'')+'</div>';}
   const tLbl=isArr?T('arrives'):T('departs');
   let cells='';
   if(moved) cells+=cell(tLbl,'<span class="ltr">'+clk(est)+'</span>',{html:true,big:true,moved:!done,was:'<span class="ltr">'+clk(sched)+'</span>'});
   else cells+=cell(tLbl,sched?'<span class="ltr">'+clk(sched)+'</span>':'—',{html:true,big:true,strike:cx});
-  if(!cx){const gv=String((isArr?f.belt:f.gate)||'').trim();cells+=cell(isArr?T('bagBelt'):T('gate'),gv||T('tbd'),{key:true,big:!!gv,tbd:!gv});}
+  if(!cx){const gv=String((isArr?f.belt:f.gate)||'').trim();cells+=cell(isArr?T('bagBelt'):T('gate'),gv||T('tbd'),{key:true,big:!!gv,tbd:!gv,go:plFlat(gv)?'openPlaceHere()':''});}
   if(f.terminal&&!cx) cells+=cell(T('terminal'),f.terminal);
   // v24030 — only a real far-end time (both legs' times known, a flight time
   // above zero): a feed that repeats this airport's time there printed
@@ -4120,7 +4318,8 @@ function openFlight(i){
   // v24229 — where the plane is, asked now and while the flight stays open
   if(trk)trkStart(f);else trkStop();
   // the phone's own Back closes the flight, not the app
-  if(!wasOpen){try{history.pushState({appDetail:1},'');}catch(e){}}
+  // (k and n: plPop, the way back through a gate's page)
+  if(!wasOpen){try{history.pushState({appDetail:1,k:key,n:plDepth()+1},'');}catch(e){}}
 }
 function closeFlight(fromHistory){
   const d=document.getElementById('detail'); if(!d||!d.classList.contains('show'))return;
@@ -4874,7 +5073,11 @@ document.addEventListener('visibilitychange',function(){
 // Apple's is asked around the city's airport too (js/airport-coords.js, the
 // point the app has for every city: the boards' table of city centres is
 // not loaded here).
+// v24264 — ?places=YQM opens the things to see and places to eat of a city the
+// same way (HL_PLACES): a title for each group, a list for each category, the
+// same rows and buttons, a name in the phone's language where it has one.
 let HL_CITY='',HL_AREA='',HL_FIND=false,HL_WHERE='';
+let HL_PLACES=false;
 function hlIco(k){const s=(window.HotelListCard&&HotelListCard.ICON&&HotelListCard.ICON[k])||'';return s?'<i class="hl-ico">'+s+'</i>':'';}
 const HL_GLOBE='<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"/></svg>';
 // tel: digits only, a North American number with its country code
@@ -4885,20 +5088,22 @@ function hlWeb(u){u=String(u||'');return /^https?:\/\/[^\s"'<>]+$/i.test(u)?u:''
 function renderHotels(){
   const body=document.getElementById('hlBody');if(!body)return;
   const L=langRes(),BS=window.BoardStrings,H=window.HotelListCard;
-  const city=HL_CITY,doc=H&&H.get(city);
+  const city=HL_CITY,doc=H&&(HL_PLACES?H.placesGet(city):H.get(city));
   const cityName=placeOf(city).c;
   const ttl=document.getElementById('hlTtl');
-  if(ttl)ttl.textContent=BS?BS.fmt('hotelsInCity',L,{CITY:cityName},true):'';
+  if(ttl)ttl.textContent=HL_PLACES?cityName:(BS?BS.fmt('hotelsInCity',L,{CITY:cityName},true):'');
   if(HL_FIND){body.innerHTML=hlFindHtml(city,cityName,L,HL_WHERE);return;}
   if(!doc){body.innerHTML='<div class="empty"><div class="p">'+esc(BS?BS.bs('appLoading',L):'')+'</div></div>';return;}
   const tz=(AIRPORTS[city]&&AIRPORTS[city].tz)||'';
-  const cards=H.cards(doc,null,tz);
+  const cards=HL_PLACES?H.placeCards(doc,null,tz,[L]):H.cards(doc,null,tz);
   const osm=cards.some(c=>c.hotels.some(h=>h.drive&&/OpenStreetMap/.test(String(h.drive.credit||''))));
-  let html='';
+  let html='',grp='';
   cards.forEach(function(c){
+    const hk=c.key||H.HEAD[c.area];
+    if(c.group&&c.group!==grp){grp=c.group;html+='<h1 class="hl-g">'+BS.half(L,esc(BS.fmt(H.PLACE_TITLE[grp],L,{CITY:cityName},true)),'',{key:H.PLACE_TITLE[grp]})+'</h1>';}
     // the legend of the shuttle mark under the heading of a list that shows one
     const mk=c.hotels.some(h=>h.shuttle&&h.shuttle.mark===true);
-    html+='<section class="hl-sec" id="hl-'+esc(c.area)+'"><h2 class="hl-h">'+BS.half(L,esc(BS.bs(H.HEAD[c.area],L)),'',{key:H.HEAD[c.area]})+'</h2>'
+    html+='<section class="hl-sec" id="hl-'+esc(c.area)+'"><h2 class="hl-h">'+BS.half(L,esc(BS.bs(hk,L)),'',{key:hk})+'</h2>'
       +(mk?'<div class="hl-legend">'+hlIco('shuttle')+'<span>'+esc(BS.bs('hotelShuttle',L))+'</span></div>':'')
       +'<ol class="hl-list'+(c.hotels.some(h=>h.logo&&h.logo.file)?'':' hl-list--bare')+'">';
     c.hotels.forEach(function(h){
@@ -4918,7 +5123,7 @@ function renderHotels(){
     html+='</ol></section>';
   });
   const marks=(doc.foot_marks||[]).map(m=>'<img alt="" loading="lazy" src="'+esc(m.file)+'">').join('');
-  html+='<div class="hl-foot">'+marks+(osm?'<div class="hl-cred">'+esc(BS.bs('credOsmLine',L))+'</div>':'')+'</div>';
+  html+='<div class="hl-foot">'+marks+(HL_PLACES?'<div class="hl-cred">'+esc(BS.bs('hotelsNoEndorse',L))+'</div>':'')+(osm?'<div class="hl-cred">'+esc(BS.bs('credOsmLine',L))+'</div>':'')+'</div>';
   body.innerHTML=html;
 }
 // The map searches of a city without a list: big buttons, each opening its
@@ -4939,7 +5144,7 @@ function openHotelSearch(c,where){
   const nm=placeOf(c).c;
   if(!/^[A-Z0-9]{3}$/.test(c)||!nm||nm===c||nm==='—')return;
   const w=String(where||'').toUpperCase(),own=AIRPORTS[c]&&/^(CA|US)$/.test(AIRPORTS[c].r)?AIRPORTS[c].r:'';
-  HL_CITY=c; HL_AREA=''; HL_FIND=true; HL_WHERE=/^[A-Z]{2}(-[A-Z]{2})?$/.test(w)?w:own;
+  HL_PLACES=false; HL_CITY=c; HL_AREA=''; HL_FIND=true; HL_WHERE=/^[A-Z]{2}(-[A-Z]{2})?$/.test(w)?w:own;
   const d=document.getElementById('hotels'),wasOpen=d.classList.contains('show');
   renderHotels();
   d.classList.add('show');d.setAttribute('aria-hidden','false');
@@ -4951,22 +5156,447 @@ function openHotels(city,area,where){
   const H=window.HotelListCard; if(!H)return;
   const c=String(city||'').toUpperCase();
   if(H.CITIES.indexOf(c)<0){openHotelSearch(c,where);return;}
+  HL_PLACES=false;
   HL_CITY=c; HL_FIND=false; HL_WHERE=''; HL_AREA=H.AREAS.indexOf(String(area||''))>=0?String(area):'';
   const d=document.getElementById('hotels'),wasOpen=d.classList.contains('show');
   renderHotels();
   d.classList.add('show');d.setAttribute('aria-hidden','false');
   if(!wasOpen){try{history.pushState({appHotels:1},'');}catch(e){}}
   H.load(c).then(function(){
-    if(HL_CITY!==c)return;
+    if(HL_CITY!==c||HL_PLACES)return;
     renderHotels();
     if(HL_AREA){const s=document.getElementById('hl-'+HL_AREA);if(s)try{s.scrollIntoView({block:'start'});}catch(e){}}
   });
 }
+// The things to see and places to eat of a city that has them (HotelListCard.PLACES), in the
+// same page, at the category of the card whose scan code was read. Any other city opens nothing.
+function openPlaces(city,area){
+  const H=window.HotelListCard,c=String(city||'').toUpperCase(); if(!H||H.PLACES.indexOf(c)<0)return;
+  HL_PLACES=true; HL_CITY=c; HL_FIND=false; HL_WHERE=''; HL_AREA=H.PLACE_HEAD[String(area||'')]?String(area):'';
+  const d=document.getElementById('hotels'),wasOpen=d.classList.contains('show');
+  renderHotels();
+  d.classList.add('show');d.setAttribute('aria-hidden','false');
+  if(!wasOpen){try{history.pushState({appHotels:1},'');}catch(e){}}
+  H.placesLoad(c).then(function(){
+    if(HL_CITY!==c||!HL_PLACES)return;
+    renderHotels();
+    if(!HL_AREA)return;
+    // the first category of a group opens at the title of the group, the others at their own; and
+    // again once the type is in, which moves the lines, unless the visitor has begun to scroll
+    const go=function(){let s=document.getElementById('hl-'+HL_AREA);const g=s&&s.previousElementSibling;if(g&&g.classList.contains('hl-g'))s=g;if(s)try{s.scrollIntoView({block:'start'});}catch(e){}};
+    let moved=false; const area=HL_AREA,mine=function(){moved=true;};
+    go();
+    if(document.fonts&&document.fonts.ready){
+      ['touchstart','wheel','keydown'].forEach(function(n){d.addEventListener(n,mine,{once:true,passive:true});});
+      document.fonts.ready.then(function(){if(!moved&&HL_PLACES&&HL_AREA===area)go();});
+    }
+  });
+}
 function closeHotels(fromHistory){
   const d=document.getElementById('hotels'); if(!d||!d.classList.contains('show'))return;
-  d.classList.remove('show');d.setAttribute('aria-hidden','true');HL_CITY='';HL_FIND=false;HL_WHERE='';
+  d.classList.remove('show');d.setAttribute('aria-hidden','true');HL_CITY='';HL_FIND=false;HL_WHERE='';HL_PLACES=false;
   if(!fromHistory){try{if(history.state&&history.state.appHotels)history.back();}catch(e){}}
 }
+// ── v24262 — A PAGE FOR A GATE, A PAGE FOR A BELT ─────────────────────────
+// The wall has a screen at every gate and a sign at every belt; the phone had
+// neither, only a box on a flight's card. That box now opens the page of its
+// gate or belt, and so does a link (?gate=4, ?belt=2: a code printed at the
+// door can carry it, and a phone that opens a gate or belt screen of the
+// wall is sent here with the same words).
+//
+// NOTHING ON A PAGE IS ASKED FOR ANEW. It is read off the list this app has
+// loaded (FLIGHTS, or CACHE for the other direction): the same rows the list
+// shows, with the status, time, place, aircraft and codeshares the list's own
+// functions gave them. The weather and the aircraft of the next flight are
+// asked for as its card asks for them (wxKick, acKick). A page is drawn again
+// with each refresh of the list, and no faster.
+//
+// A GATE lists the departures of the list that still leave from it: not the
+// ones that have left, not the cancelled or diverted (the gate's own screen
+// drops those too). The next one is the one the airport is boarding, else
+// the one whose time, its new time when it has one, comes first. A flight
+// the airport has moved is on the page of its new gate, and for a reader
+// who had it on this page the move is said at the top, as the wall's screen
+// says it.
+// A BELT's flights are what the tracker says of each (followSteps, the
+// boards' own rules): Bags on belt while its bags step is the step it is on,
+// Landed while it is down and not yet on its stand, then the ones still to
+// come. Moncton's belts are the ones yqmBeltPass gave the cards.
+//
+// A gate or belt the airport's feed does not name says so in one line and
+// offers the list; nothing is ever guessed. One it names, with nothing left,
+// says it in the wall's words (Awaiting Next Flight, No flight now).
+const PL_PARAMS=['gate','belt','carousel','sub','screen','flight'];
+// what a link's gate may look like when it is a flight number (the wall keeps
+// a gate screen by flight where the feed names no gate, v24143): read when the
+// list is there to tell the two apart
+const PL_FNO=/^([A-Z]{2}|[A-Z]\d|\d[A-Z])\d{2,4}[A-Z]?$/;
+let PL=null, PL_ROWS=[];   // the page: {kind,key,term,q}; the rows it draws
+const PL_BACK={}, PL_TOP={}, PL_SEEN={}, PL_NOTE={};
+function plEl(id){return document.getElementById(id);}
+function plUp(id){const e=plEl(id);return !!(e&&e.classList.contains('show'));}
+// a gate as it is compared: capitals, no spaces, no dashes (53 B, 53-b); a
+// gate made only of dashes is no gate (v24144)
+function plFlat(v){return String(v==null?'':v).toUpperCase().replace(/[\s\-\u2010-\u2015]+/g,'');}
+// a terminal as the boards write it before a belt: T1 is 1
+function plTerm(f){return plFlat(f&&f.terminal).replace(/^T(?=.)/,'');}
+// Where one number is two doors, or two belts, one in each terminal: there the
+// terminal is part of the page, and the reader is asked which. Read off the
+// airports' own feeds (tests/fixtures): New York JFK's gates 1 to 6 and 8 are
+// each in two or three terminals; Toronto's belts 2 and 4 to 9 are in both, as
+// Phoenix's 3 to 5; Boston's 3 is in A and in C; San Diego writes the terminal
+// into the claim (T2-1). Heathrow and Dublin are listed without a captured day
+// to show it: a baggage hall in every terminal, its belts counted from 1, and
+// at Heathrow the gates of terminals 3 and 4 as well.
+// EVERYWHERE ELSE A NUMBER IS ONE DOOR, whatever the feed calls a terminal:
+// Zurich gives a departure its check-in area and Houston an arrival the
+// terminal of its gate, so flights of one gate A85, and of one belt C12, carry
+// several; Keflavik gives the aircraft's stand. Parted by that word, a page
+// left out flights of its own gate (and named the wrong one as next).
+const PL_TWICE={gate:{JFK:1,LHR:1},belt:{YYZ:1,PHX:1,BOS:1,SAN:1,DUB:1,LHR:1}};
+function plHall(f,kind){return PL_TWICE[kind][CURAP]?plTerm(f):'';}
+function plId(p){return p?p.kind+'|'+p.key+'|'+(p.term||''):'';}
+function plDepth(){try{return (history.state&&history.state.n)||0;}catch(e){return 0;}}
+// Kept from each answer, beside the list (fetchDir): every gate or belt the
+// feed names, also on the flights the list has dropped, so a gate whose last
+// flight left an hour ago is still a gate; and the arrivals that are down,
+// which the list drops after 30 minutes, and past the newest five, while a
+// belt keeps its bags for 45.
+let PL_FRESH=null;
+function plNote(ap,dir,all){
+  const arr=dir==='arr', names={};
+  for(const f of (all||[])){const w=plFlat(arr?f.belt:f.gate);if(w)for(const k of [w].concat(w.split(','))){names[k]=1;if(arr&&plTerm(f))names[plTerm(f)+k]=1;}}
+  PL_FRESH=PL_NOTE[ap+'|'+dir]={names:names,down:[]};
+}
+// cardList, called right after it, hands over its rows before it cuts them
+function plDown(rows){if(PL_FRESH)PL_FRESH.down=rows.filter(f=>f.dir==='arr'&&isDone(f));PL_FRESH=null;}
+// The rows a page reads, or null while they load
+function plList(p){
+  const dir=p.kind==='belt'?'arr':'dep', c=CACHE[CURAP+'|'+dir], n=PL_NOTE[CURAP+'|'+dir];
+  const list=DIR===dir?(LOADED?FLIGHTS:null):c?c.list:null;
+  if(!list||!n||!n.down.length)return list;
+  const have=new Set(list.map(flightKey));
+  return n.down.filter(f=>!have.has(flightKey(f))).concat(list);
+}
+// The flights at this gate, or on this belt. A belt can be written with its
+// terminal in front, as the boards write it (belt=A-1): where two terminals
+// each have a 1 (plHall) that is the one asked for, elsewhere it is the belt
+// with every flight on it. Bags on two belts are written together (4, 5): the
+// flight is on the page of each.
+function plRows(list,p){
+  const arr=p.kind==='belt', v=f=>plFlat(arr?f.belt:f.gate), mine=(list||[]).filter(f=>f&&(f.dir==='arr')===arr&&v(f));
+  const want=p.key.split(',');
+  let rows=mine.filter(f=>v(f).split(',').some(k=>want.includes(k)));
+  if(arr&&!rows.length){
+    const hit=mine.find(f=>plTerm(f)&&plTerm(f)+v(f)===p.key);
+    if(hit)rows=mine.filter(f=>v(f)===v(hit)&&plHall(f,p.kind)===plHall(hit,p.kind));
+  }
+  return p.term?rows.filter(f=>!plHall(f,p.kind)||plHall(f,p.kind)===p.term):rows;
+}
+// What the page says: its name and terminal, or the terminals to choose from;
+// on (bags on belt), down (landed), next, later; and the flights seen here
+// that the airport has since moved to another gate
+function plModel(p,list,now,seen){
+  const arr=p.kind==='belt', rows=plRows(list,p), eff=f=>f._revTs||f._ts||0;
+  const terms=[...new Set(rows.map(f=>plHall(f,p.kind)).filter(Boolean))];
+  const names=(PL_NOTE[CURAP+'|'+(arr?'arr':'dep')]||{}).names||{};
+  const as=rows.length?String(arr?rows[0].belt:rows[0].gate).trim():'';
+  const m={known:rows.length>0||!!names[p.key]||(arr&&CURAP==='YQM'&&(p.key===YQM_BELT_MAIN||p.key===YQM_BELT_OVERFLOW)),
+    name:as&&!/,/.test(as+p.key)?as:p.q, term:terms.length===1?terms[0]:'',
+    terms:terms.length>1?terms.sort():[], on:[], down:[], next:null, later:[], moved:[]};
+  if(m.terms.length)return m;
+  const door=f=>/^(boarding|final|gateclosed)$/.test(f.state), to=[];
+  for(const f of rows){
+    if(f.state==='cancelled'||f.state==='diverted')continue;
+    if(!arr){if(!isDone(f))to.push(f);continue;}
+    const s=followSteps(f,null,now), bags=s.steps[s.steps.length-1].st;
+    if(bags==='now')m.on.push(f);
+    else if(s.landed){if(bags==='wait'&&now-(s.landAt||eff(f))<=BIDS_WINDOW_TRAIL_MS)m.down.push(f);}
+    else if(!isDone(f))to.push(f);
+  }
+  const byTime=(a,b)=>eff(a)-eff(b);
+  m.on.sort(byTime);m.down.sort(byTime);
+  to.sort((a,b)=>(door(b)-door(a))||byTime(a,b));
+  m.next=to[0]||null;m.later=to.slice(1);
+  if(!arr&&seen)m.moved=(list||[]).filter(f=>f.dir!=='arr'&&seen[flightKey(f)]&&!isDone(f)&&f.state!=='cancelled'&&f.state!=='diverted'
+    &&plFlat(f.gate)&&plFlat(f.gate)!==plFlat(m.name));
+  return m;
+}
+// ── drawing ──
+function plTic(k){return '<span class="tic '+k+'" aria-hidden="true"></span>';}
+function plPill(f){const s=statusOf(f);return '<span class="st '+s.c+'"><span class="d"></span>'+esc(capFirst(s.t))+'</span>';}
+function plGo(fn){return '" role="button" tabindex="0" onclick="'+fn+'" onkeydown="if(event.key===\'Enter\')'+fn+'">';}
+// The time of a page: the airport's new time big, the printed one struck
+// beside it; amber is for a time still to come
+function plTime(f){
+  const sched=(f.schedTime||'').slice(0,5), est=(f.estTime||'').slice(0,5);
+  return '<div class="tcol">'+(movedTime(f)?'<div class="was">'+clk(sched)+'</div><div class="hh'+(isDone(f)?'':' moved')+'">'+clk(est):'<div class="hh">'+clk(sched))+'</div></div>';
+}
+function plWhen(f,prev){
+  const d=f.schedDate||'';
+  return '<div class="pl-when">'+(isDone(f)?'':'<div class="k">'+esc(f.dir==='arr'?T('arrives'):T('departs'))+'</div>')+plTime(f)
+    +(d&&prev&&d!==prev?'<div class="dy">'+svg(IC_CAL)+'<span>'+esc(dayLabel(d))+'</span></div>':'')+'</div>';
+}
+// The gate's next flight: the airline's own colours with its mark, number and
+// aeroplane, then the city, the weather there, the time, and the word
+function plGateCard(f,i){
+  const name=airlineName(f), hc=heroColors(f.airline), key=flightKey(f), aci=ACI[key]||null;
+  const raw=f.aircraft||(aci&&aci.type)||'', reg=f.reg||(aci&&aci.reg)||'', wc=String(wxCodeOf(f)||'');
+  if(!raw)acKick(f);
+  if(WX_ON&&wc)wxKick([wc]);
+  const ac=acPlane(f.airline,f.opCode,raw).nm, op=String(f.operatedBy||''), same=x=>op.toUpperCase()===String(x||'').toUpperCase();
+  const code=String(dispIata(f.cityIata||'')||'').trim();
+  return '<div class="pl-card'+plGo('plOpen('+i+')')
+    +'<div class="dt-hero" style="--hero:'+esc(hc.bg)+';--hero-ink:'+esc(hc.ink)+(hc.night?';--hero-n:'+esc(hc.night)+';--hero-ink-n:#ffffff':'')+'">'
+    +heroBrand(f.airline,name,hc.light,[hc.bg].concat(hc.night?[hc.night]:[]))+'<div class="flt">'+esc(f.flight)+'</div>'
+    +(op&&!same(name)&&!same(AIRLINE[f.airline])?'<div class="al-op">'+esc(T('operatedBy'))+' '+(opLogoHtml(op,hc.light)||esc(op))+'</div>':'')
+    +liveryImg(f.airline,raw,f.operatedBy,reg,f.opCode)+(ac?'<div class="acn">'+esc(ac)+'</div>':'')+'</div>'
+    +'<div class="pl-bd"><div class="pl-city">'+placeHtml(cardPlace(f))+'</div>'
+    +'<div class="pl-sub">'+(code?'<span class="fno">'+esc(code)+'</span>':'')
+    +(WX_ON?'<span class="wx ep-wx" data-wx="'+esc(wc)+'">'+(wxTemp(wc)?'<bdi>'+esc(wxTemp(wc))+'</bdi>':'')+'</span>':'')+'</div>'
+    +plWhen(f,apToday())+'</div>'+plPill(f)+'</div>'
+    +'<div class="dt-credit" data-wxc="'+esc(wc)+'">'+(WX_ON&&wxTemp(wc)?esc(BoardStrings.bs('wxCredit',langRes())):'')+'</div>';
+}
+// A flight on the belt: its mark, city, number, time and word
+function plBeltCard(f,i){
+  const code=String(dispIata(f.cityIata||'')||'').trim();
+  return '<div class="pl-card m'+plGo('plOpen('+i+')')+'<div class="pl-bd"><div class="pl-mk">'+tileHtml(f.airline)+wmHtml(f.airline,airlineName(f))+'</div>'
+    +'<div class="pl-city">'+placeHtml(cardPlace(f))+'</div>'
+    +'<div class="pl-sub">'+(code?'<span class="fno">'+esc(code)+'</span>':'')+'<span class="fno">'+esc(f.flight)+'</span></div>'
+    +plWhen(f,apToday())+'</div>'+plPill(f)+'</div>';
+}
+// The line under the place of a short row: its parts with a '·' BETWEEN two
+// that are there (the code of the far end, the flight, the stops)
+function plParts(f){
+  const p=[], code=String(dispIata(f.cityIata||'')||'').trim(), fno=String(f.flight||'').trim();
+  if(code)p.push('<b>'+esc(code)+'</b>');
+  if(fno)p.push('<span class="fno">'+esc(fno)+'</span>');
+  if(f.via&&f.via.length)p.push(esc(T('via'))+' '+esc(f.via.map(c=>CITY[c]||c).join(', ')));
+  return p.join(' · ');
+}
+// A short row, without the box of the gate the page is about (a moved flight
+// has the box, with its new gate)
+// the size of a gate in a row's box, by its length
+function plLong(v){const n=String(v||'').trim().length;return n>3?' l'+Math.min(n,6):'';}
+function plRow(f,i,moved){
+  return '<div class="plr'+(moved?' mv':'')+'" data-k="'+esc(flightKey(f))+plGo('plOpen('+i+')')+plTime(f)
+    +'<div class="l1"><span class="al">'+tileHtml(f.airline)+wmHtml(f.airline,airlineName(f))+'</span></div>'
+    +'<div class="city">'+placeHtml(cardPlace(f))+'</div>'
+    +'<div class="sub"><span class="sx">'+plParts(f)+'</span>'+plPill(f)+'</div>'
+    +(moved?'<div class="slot"><div class="k">'+esc(T('gate'))+'</div><div class="v'+plLong(f.gate)+'">'+esc(f.gate)+'</div></div>':'')+'</div>';
+}
+function plHead(cls,ic,txt){return '<h2 class="pl-h'+cls+'">'+ic+'<span>'+esc(txt)+'</span></h2>';}
+function plNone(ic,html){return '<div class="pl-none" role="status">'+ic+'<div class="h">'+html+'</div></div>';}
+// The line under the sign: an older list, or a list that is being asked for again
+function plLine(cls,txt){const e=plEl('plLine');if(e){e.hidden=!txt;e.innerHTML='<span class="live '+cls+'"></span><span>'+esc(txt)+'</span>';}}
+// The airport's logo and clock, as the header has them
+function plTop(){
+  const b=plEl('plBrand'), l=plEl('apLogo'), h=document.getElementById('brand'), n=plEl('apName'), t=plEl('clkT'), c=plEl('plClk');
+  if(c&&t)c.innerHTML=t.innerHTML;
+  if(!b||!l||!h)return;
+  const x=l.cloneNode(true);x.removeAttribute('id');
+  const s=x.outerHTML+'<b class="apn">'+esc(n?n.textContent:'')+'</b>';
+  b.className=h.className;
+  if(b._s!==s){b._s=s;b.innerHTML=s;}
+}
+function plDraw(){
+  const box=plEl('plBody'), p=PL; if(!p||!box)return;
+  const arr=p.kind==='belt', dir=arr?'arr':'dep', L=langRes(), w=k=>BoardStrings.bs(k,L);
+  plTop();
+  plEl('plBack').setAttribute('aria-label',w('back'));
+  const list=plList(p), feed=DIR===dir?FEED:(CACHE[CURAP+'|'+dir]||{}).feed, id=plId(p), seen=PL_SEEN[id]=PL_SEEN[id]||{};
+  const m=list?plModel(p,list,Date.now(),seen):null, name=m?m.name:p.q, term=m?m.term:p.term;
+  const rows=[], at=f=>rows.push(f)-1, ico=arr?plTic('bag'):TRK_DOOR;
+  const toList='<button class="pl-btn" type="button" onclick="plToList()">'+plTic(dir)+'<span>'+esc(T(dir))+'</span></button>';
+  // rows with a day line wherever the date changes, as the list draws them
+  const many=(fs,prev)=>{let h='';for(const f of fs){const d=f.schedDate||'';
+    if(d&&prev&&d!==prev)h+='<div class="day"><span>'+svg(IC_CAL)+esc(dayLabel(d))+'</span></div>';
+    if(d)prev=d;h+=plRow(f,at(f));}return '<div class="pl-rows">'+h+'</div>';};
+  let body='';
+  if(!m)body='<div class="pl-rows" style="margin-top:14px">'+skeletonHtml()+'</div>';
+  else if(!list.length&&feed&&feed.state==='unavailable')body=emptyHtml(IC_OFF,feedDownText(L),'',feedDownName(L));
+  else if(m.terms.length)body=m.terms.map(t=>'<button class="pl-btn" type="button" onclick="plTerminal('+at(t)+')">'+ico+'<span>'+esc(T('terminal'))+' <bdi>'+esc(t)+'</bdi></span></button>').join('');
+  else{
+    if(m.moved.length)body+=plHead(' chg',TRK_DOOR,w('gateChange'))+'<div class="pl-rows">'+m.moved.map(f=>plRow(f,at(f),true)).join('')+'</div>';
+    if(!m.known)body+=plNone(ico,trkFill(arr?'appNoBelt':'appNoGate',{N:name}));
+    else if(!m.next&&!m.on.length&&!m.down.length)body+=plNone(ico,esc(w(arr?'beltIdle':'appAwaitNext')));
+    if(m.on.length)body+=plHead('',plTic('bag'),w('appTrkBags'))+m.on.map(f=>plBeltCard(f,at(f))).join('');
+    if(m.down.length)body+=plHead('',plTic('arr'),w('stLanded'))+m.down.map(f=>plBeltCard(f,at(f))).join('');
+    if(m.next){
+      // with bags on the belt, the next arrival is a short row like the rest
+      if(arr)body+=plHead('',plTic('arr'),w('nextArrival'))+((m.on.length||m.down.length)?many([m.next],apToday()):plBeltCard(m.next,at(m.next)));
+      else body+=plHead('',plTic('dep'),w('nextDepGate'))+plGateCard(m.next,at(m.next));
+      if(m.later.length)body+=plHead('',plTic('tmr'),w(arr?'laterLbl':'laterAtGate'))+many(m.later,m.next.schedDate||apToday());
+    }
+    for(const f of (arr?[]:[m.next].concat(m.later)))if(f)seen[flightKey(f)]=1;
+    body+=toList;
+  }
+  const old=box.querySelector('img.dt-illus'), n=String(name||'').length;
+  box.innerHTML='<div class="pl-sign" role="heading" aria-level="1"><div class="pl-what">'+ico+'<span class="w">'+esc(arr?T('belt'):T('gate'))+'</span>'
+    +(term?'<span class="tm">'+esc(T('terminal'))+' <bdi>'+esc(term)+'</bdi></span>':'')+'</div>'
+    +'<div class="pl-num'+(n>=5?' l5':n===4?' l4':n===3?' l3':'')+'">'+esc(name)+'</div></div>'
+    +'<div class="pl-in2"><div class="hint" id="plLine" hidden></div>'+body+'</div>';
+  // the picture already on screen stays, as on the card (RT 2, openFlight)
+  const nu=box.querySelector('img.dt-illus');
+  if(old&&nu&&old.getAttribute('data-ac')===nu.getAttribute('data-ac')){
+    if(old.style.display!=='none'&&!(old.complete&&!old.naturalWidth))nu.replaceWith(old);
+    else{nu.style.display='none';nu.addEventListener('load',function(){nu.style.display='';},{once:true});}
+  }
+  if(feed&&m&&list.length){
+    if(feed.state==='stale')plLine('stale',feedDownText(L,feed.asOf?timeAt(feed.asOf):''));
+    else if(feed.state==='unavailable')plLine('down',feedDownText(L));
+  }
+  PL_ROWS=rows;p.name=name;
+  plFit();
+  // a flight's card under this page asks for no position while it is covered
+  if(plCovers())trkStop();
+}
+// The city, and the word of the sign (a Japanese belt beside C12), as big as
+// the box takes them, with no word cut
+function plFit(){
+  document.querySelectorAll('#plBody .pl-city,#plBody .pl-what .w').forEach(function(el){
+    el.style.fontSize='';
+    let z=parseFloat(getComputedStyle(el).fontSize)||0;
+    const least=el.className==='w'?18:22;
+    while(z>least&&el.scrollWidth>el.clientWidth){z-=1;el.style.fontSize=z+'px';}
+  });
+}
+let _plRz=0;
+window.addEventListener('resize',function(){clearTimeout(_plRz);_plRz=setTimeout(plFit,150);});
+try{document.fonts.addEventListener('loadingdone',plFit);}catch(e){}
+// ── opening, and the way back ──
+// Every page and every card is a step of the phone's own history, and says
+// in it what it is (appPlace, or appDetail with the flight's key k) and how
+// many steps from the list it is (n). Back draws the step it lands on
+// (plPop), with the place the reader had scrolled to.
+// a page is open on top of a flight's card
+function plCovers(){return !!(PL&&plUp('detail')&&plEl('plPage').classList.contains('over'));}
+function plOver(id){plEl('detail').classList.toggle('over',id==='detail');plEl('plPage').classList.toggle('over',id==='plPage');}
+function plStill(id,fn){const e=plEl(id);e.classList.add('still');fn(e);void e.offsetWidth;e.classList.remove('still');}
+function plUrl(p){
+  const u=new URL(location.href);
+  PL_PARAMS.forEach(k=>u.searchParams.delete(k));
+  if(p)u.searchParams.set(p.kind,p.q);
+  return u;
+}
+function plShow(p,top){
+  const e=plEl('plPage');
+  if(PL)PL_TOP[plId(PL)]=e.scrollTop;
+  PL=p;plDraw();
+  e.classList.add('show');e.setAttribute('aria-hidden','false');
+  plFit();
+  e.scrollTop=top||0;
+}
+function openPlace(p){
+  if(!p)return;
+  const d=plEl('detail');
+  if(plUp('detail')&&DETAIL_F)PL_BACK[DETAIL_K]={f:DETAIL_F,top:d.scrollTop};
+  plOver('plPage');
+  plShow(p,0);
+  try{history.pushState({appPlace:{kind:p.kind,key:p.key,term:p.term,q:p.q},n:plDepth()+1},'',plUrl(p));}catch(e){}
+}
+// The box on a flight's card. On a card opened from this very page, its gate
+// is the page under it: back to it.
+function openPlaceHere(){
+  const f=DETAIL_F; if(!f)return;
+  const arr=f.dir==='arr', kind=arr?'belt':'gate', q=String((arr?f.belt:f.gate)||'').trim(), key=plFlat(q), t=plHall(f,kind);
+  if(!key)return;
+  if(PL&&PL.kind===kind&&plFlat(PL.name)===key&&PL_ROWS.some(r=>r&&r.flight&&flightKey(r)===DETAIL_K)){closeFlight();return;}
+  openPlace({kind:kind,key:key,term:t,q:(arr&&t?t+'-':'')+q});
+}
+// A row or a card of the page: its flight, over the page
+function plOpen(i){
+  const f=PL_ROWS[i]; if(!f||!f.flight)return;
+  if(plUp('detail'))plStill('detail',function(e){e.classList.remove('show');DETAIL_F=null;DETAIL_K='';trkStop();});
+  plOver('detail');
+  openFlight(f);
+}
+// One number in two terminals: the reader says which
+function plTerminal(i){
+  const t=PL_ROWS[i]; if(!PL||typeof t!=='string')return;
+  const p={kind:PL.kind,key:PL.key,term:t,q:(PL.kind==='belt'?t+'-':'')+PL.q};
+  plShow(p,0);
+  try{history.replaceState({appPlace:p,n:plDepth()},'',plUrl(p));}catch(e){}
+}
+function plHide(){
+  const e=plEl('plPage'); if(!e||!PL)return;
+  PL_TOP[plId(PL)]=e.scrollTop;PL=null;
+  e.classList.remove('show');e.setAttribute('aria-hidden','true');
+}
+function closePlace(){
+  try{if(history.state&&history.state.appPlace){history.back();return;}}catch(e){}
+  plHide();
+}
+function plToList(){
+  const n=plDepth();
+  if(n>0){try{history.go(-n);return;}catch(e){}}
+  closeFlight(true);plHide();
+}
+// The step Back (or Forward) has landed on. True when it is drawn here; a
+// step with no page on either side of it is the old rule's, below.
+function plPop(st){
+  const to=st&&st.appPlace;
+  if(to&&to.key){
+    const up=plUp('detail'), same=PL&&plId(PL)===plId(to), top=PL_TOP[plId(to)]||0;
+    plOver(up?'detail':'plPage');
+    if(!same){if(up)plStill('plPage',function(){plShow(to,top);});else plShow(to,top);}
+    closeFlight(true);
+    return true;
+  }
+  if(!PL)return false;
+  const was=st&&st.appDetail&&PL_BACK[st.k];
+  if(!was){plHide();return false;}
+  // the card the page was opened from goes back under it before it slides off
+  plOver('plPage');
+  plStill('detail',function(e){e.classList.add('show');});
+  DETAIL_F=was.f;DETAIL_K=st.k;
+  openFlight(detailNow()||was.f);
+  plEl('detail').scrollTop=was.top;
+  plHide();
+  return true;
+}
+// ── the link ──
+function plFrom(kind,raw){
+  const q=String(raw||'').trim(), key=plFlat(q);
+  return (key&&q.length<=12&&/^[\p{L}\p{N}\s.,\/\-]+$/u.test(q))?{kind:kind,key:key,term:'',q:q}:null;
+}
+function plAsked(){return plFrom(BOOT_BELT?'belt':'gate',BOOT_BELT||(DIR==='dep'?BOOT_GATE:''));}
+// the list is the step under the page, with the gate out of its address. Under
+// a belt it is the list of arrivals, and its address says so (screen=baggage,
+// the wall's own word, read at boot): a phone that wakes loads it again.
+function plStart(p){
+  BOOT_GATE='';BOOT_BELT='';
+  try{const u=plUrl(null);if(p.kind==='belt')u.searchParams.set('screen','baggage');history.replaceState(null,'',u);}catch(e){}
+  openPlace(p);
+}
+// At boot, while the list loads. was: this step's state before the page was
+// loaded again (the steps under it are still there).
+function plLink(was){
+  const p=plAsked(), st=was&&was.appPlace; if(!p||PL_FNO.test(p.key))return;
+  if(st&&st.kind===p.kind&&plFlat(st.q)===p.key){
+    BOOT_GATE='';BOOT_BELT='';
+    plOver('plPage');plShow(st,0);
+    try{history.replaceState(was,'',location.href);}catch(e){}
+  }else plStart(p);
+}
+// With the list: a gate, or the flight number a screen of the wall is kept by
+function plBoot(){
+  const p=plAsked(); if(!p||!FLIGHTS.length)return;
+  const list=plList(p)||[], f=plRows(list,p).length?null:list.find(x=>plFlat(x.flight)===p.key||(x.codeshares||[]).some(n=>plFlat(n)===p.key));
+  if(f){BOOT_GATE='';BOOT_BELT='';openFlight(f);}
+  // a flight that has gone from the list is no gate: the list, and its number
+  // out of the address. (An airline's code in front tells it from a gate the
+  // feed does not name, E108, which has its line.)
+  else if(p.kind==='gate'&&PL_FNO.test(p.key)&&AIRLINE[p.key.slice(0,2)]&&!plModel(p,list,Date.now()).known){
+    BOOT_GATE='';
+    try{history.replaceState(null,'',plUrl(null));}catch(e){}
+  }
+  else plStart(p);
+}
+window.addEventListener('popstate',function(e){if(plPop(e.state))e.stopImmediatePropagation();});
+document.addEventListener('keydown',function(e){
+  if(e.key==='Escape'&&PL&&!(plUp('detail')&&plEl('detail').classList.contains('over'))){e.stopImmediatePropagation();closePlace();}
+});
 window.addEventListener('popstate',function(){closeFlight(true);closeHotels(true);});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'){closeFlight();closeHotels();}});
 function bannerTap(){showFullAd();}
@@ -5070,17 +5700,20 @@ buildAirportOptions();
 // The app joins the same URL state the boards write:
 //   ?ap=MCO                  → that airport (else the tab's fids_airport,
 //                              else the app's last airport, else YQM)
-//   ?screen=baggage / ?belt= → open Arrivals, where every belt now is
-//   ?gate=95                 → auto-open that gate's next departure
+//   ?screen=baggage          → open Arrivals, where every belt now is
+//   ?belt=2 (or ?carousel=2) → open the page of that belt, over Arrivals
+//   ?gate=95                 → open the page of that gate, over Departures
+//   ?gate=AC8215             → a screen kept by flight: that flight's card
 // Board links opened on a phone land here (fids-core hands off to app.html)
 // with their query intact — same link, same screen, phone gets the app.
 // v24043 — the link's airport is the airport shown. A code the catalogue did
 // not know used to fall through to Moncton and rewrite the link to ?ap=YQM;
 // now a live airport opens, and any other code opens as itself with no live
 // data, said in so many words.
-let BOOT_GATE='';
+let BOOT_GATE='',BOOT_BELT='';
 (function(){
-  let ap='';
+  let ap='',was=null;
+  try{was=history.state;}catch(e){}
   try{
     const q=new URLSearchParams(location.search);
     let uAp=(q.get('ap')||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
@@ -5096,19 +5729,22 @@ let BOOT_GATE='';
     const scr=(q.get('screen')||'').toLowerCase();
     if(scr==='baggage'||q.get('belt')||q.get('carousel')){
       DIR='arr';
+      BOOT_BELT=String(q.get('belt')||q.get('carousel')||'').trim();
     }
     paintSeg();
   }catch(e){ap='YQM';}
   setAirport(ap||'YQM',true);
+  plLink(was);   // v24262 — the page of the link's gate or belt, while its list loads
   // the scan code of a hotel card: the list of that city, at that card's area
-  try{const q=new URLSearchParams(location.search),hl=(q.get('hotels')||'').toUpperCase();if(hl)openHotels(hl,q.get('area')||'',q.get('in')||'');}catch(e){}
+  try{const q=new URLSearchParams(location.search),hl=(q.get('hotels')||'').toUpperCase();if(hl)openHotels(hl,q.get('area')||'',q.get('in')||'');
+    // the scan code of a card of things to see or places to eat
+    else if(q.get('places'))openPlaces(q.get('places'),q.get('area')||'');}catch(e){}
 })();
 // Refresh the list (every 3 min), holding the reader's place; the clock every 15 s.
 setInterval(()=>{ refresh(); },180000);
 setInterval(()=>{ tickClock(); },15000);
-let _rzT=0;
-window.addEventListener('resize',()=>{ measureHeader(); clearTimeout(_rzT); _rzT=setTimeout(function(){fitRows(true);},150); });
-try{document.fonts.ready.then(()=>{ measureHeader(); fitRows(true); });}catch(e){}
+window.addEventListener('resize',()=>{ measureHeader(); });
+try{document.fonts.ready.then(()=>{ measureHeader(); });}catch(e){}
 // v23230 — iOS RESUME WATCHDOG, same rule the boards carry (the reference 20:05
 // screenshot: cards frozen at 18:20 — iOS suspends a background tab's
 // timers, and a frozen WebKit context never fires them again). A heartbeat

@@ -767,6 +767,8 @@ then the decision was to restore Porter to its previous
    Medium and Large every mark keeps these proportions to its neighbours. */
 #fidsTable .td-airline .fids-airline-wordmark[data-code="AV"] { height: 32px; }
 #fidsTable .td-airline .fids-airline-wordmark[data-code="3H"],
+#fidsTable .td-airline .fids-airline-wordmark[data-code="9K"],
+#fidsTable .td-airline .fids-airline-wordmark[data-code="KG"],
 #fidsTable .td-airline .fids-airline-wordmark[data-code="WS"] { height: 30px; }
 /* (3H: Air Inuit's two-line lockup, its files now cropped to the art, at
    WestJet's height. It sat in Air Canada's group, a height for one line of

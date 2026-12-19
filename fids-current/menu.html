@@ -212,42 +212,15 @@
            direction of its rows at every draw). A saved value stays stored
            and is read by nothing. -->
 
-      <!-- ─── 3. LAYOUT ─── -->
-      <!-- v24226 — Center taken out: it always drew as Left. An airport that
-           saved it still draws as Left, and Left is shown lit for it.
-           v24236 — Default taken out: it was never sent, so it undid nothing.
-           Nothing saved draws as Left, and Left is lit for it.
-           v24260 — kept, though both draw the same board today: the band
-           every board wears keeps the logo in its middle. The settings page
-           has no such choice, so nothing here moved. -->
-      <div class="sm-label" data-sec="look-adv">Logo Position</div>
-      <div class="sm-pills" style="margin-bottom:14px;">
-        <button class="sm-pill" id="cuPosLeft"    onclick="cuSetPosition('left')">Left</button>
-        <button class="sm-pill" id="cuPosRight"   onclick="cuSetPosition('right')">Right</button>
-      </div>
-      <!-- v23221 — whether the position reached the airport, or stayed in this
-           browser. Driven by _cuSyncNote (menu.js). -->
-      <div id="cuCloudSyncNote" style="display:none;margin:-8px 0 14px;font-size:12px;line-height:1.5;"></div>
-
-      <!-- v24260 — the row size of the departures and arrivals boards is gone
-           from here: the settings page has it (Look, Row size). A baggage
-           screen keeps a size of its own, which only these buttons set, so
-           they show on a baggage screen only (css/menu.css #cuBagSize). They
-           are kept, though all three draw the same screen today: the hall
-           board and the belt sign size their rows by the room they have. -->
+      <!-- ─── 3. ROW SIZE ─── v24260: the row size of the departures and
+           arrivals boards is set on the settings page (Look, Row size).
+           v24267 — Logo Position (Left, Right) and the row size of a baggage
+           screen (Small, Medium, Large) are gone: neither changed a screen.
+           The band of every board keeps the logo in its middle, and the hall
+           board and the belt sign size their rows by the room they have. A
+           value saved before stays stored and draws the same. -->
       <div class="sm-label">Row size</div>
       <div class="sm-moved" style="font-size:11px;line-height:1.5;margin-bottom:14px;">The departures and arrivals boards: the <a href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer">settings page</a> (Look, Row size), for every screen of the airport.</div>
-      <div id="cuBagSize">
-        <div class="sm-label">Row size of this baggage screen</div>
-        <div class="sm-pills" style="margin-bottom:6px;">
-          <button class="sm-pill" id="cuSizeSmall"  onclick="cuSetSize('small')">Small</button>
-          <button class="sm-pill" id="cuSizeMedium" onclick="cuSetSize('medium')">Medium</button>
-          <button class="sm-pill" id="cuSizeLarge"  onclick="cuSetSize('large')">Large</button>
-        </div>
-        <div id="cuSizeNote" class="sm-moved" style="margin:0 0 14px;font-size:11px;line-height:1.5;">This screen only, kept when nobody is signed in. The baggage screens of today look the same at all three sizes.</div>
-        <!-- v24246 — a baggage TV with its own row size on its line in the Screens list (menu.js _cuTvChoiceLocks) -->
-        <div id="cuSizeTv" style="display:none;margin:0 0 14px;font-size:11px;line-height:1.5;color:#9ca3af;">Set for this TV on the settings page. This TV is in the Screens list: its row size is set on its line there.</div>
-      </div>
 
       <!-- ─── 3b. GIDS GATE BLOCKS ─── -->
       <div class="sm-label" data-sec="blocks">GIDS Gate Blocks
@@ -360,8 +333,8 @@
 
       <!-- ─── 7. CLEAR THIS SCREEN ─── v24236: named for what it does. It
            clears what this browser keeps for itself (its own copy of the
-           look, its day and night schedule, its baggage row size) and changes
-           nothing for the airport. -->
+           look, its day and night schedule, the baggage row size an older
+           menu kept) and changes nothing for the airport. -->
       <div data-sec="admin" style="border-top:1px solid #374151;padding-top:14px;">
         <button class="sm-btn sm-btn-secondary sm-btn-sm" onclick="cuResetAll()" title="This screen only: the airport keeps its settings">Clear what this screen keeps for itself</button>
       </div>

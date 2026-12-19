@@ -916,6 +916,7 @@ window.FIDS_SHARED_AIRLINE = {
   'ITY': 'ITA Airways',
   'LF':  'Contour Airlines',
   'KG':  'Denver Air Connection',
+  'VL':  'Lufthansa City Airlines',
   'JX':  'STARLUX Airlines',
   'AN':  'Advanced Air',
   '4B':  'Boutique Air',
@@ -999,7 +1000,7 @@ window.FIDS_SHARED_AIRLINE = {
   'JJ':'LATAM BRASIL','AD':'AZUL',         'LA':'LATAM',       'JA':'JETSMART',    'AR':'AEROLINEAS',
   'CM':'COPA',        'AV':'AVIANCA',      'MX':'BREEZE',      'AM':'AEROMEXICO',  'XN':'MEXICANA',  'G3':'GOL',
   'Y4':'VOLARIS',     'VB':'VIVAAEROBUS', 'UP':'BAHAMASAIR',  '4C':'LATAM',
-  'H2':'SKY AIRLINE', 'ZP':'PARANAIR',     /* v23230 — MIA feed rows that rendered as raw codes in the app */
+  'H2':'SKY AIRLINE', 'H8':'SKY AIRLINE', 'ZP':'PARANAIR',     /* v23230 — MIA feed rows that rendered as raw codes in the app */
   '4T':'RISE AIR',    'LR':'LACSA',        'BM':'BMI',
   'BG':'BIMAN',        'DO':'SKY HIGH',
   'LY':'EL AL',       'TN':'AIR TAHITI NUI', 'NF':'AIR VANUATU',  'FJ':'FIJI',
@@ -1077,6 +1078,18 @@ window.FIDS_SHARED_WORDMARK = {
 "YN": [
 "/logos/airlines/canadian-regional/air-creebec-wordmark-dark.svg",
 "/logos/airlines/canadian-regional/air-creebec-wordmark-light.svg"
+],
+"9K": [
+"/logos/airlines/us-regional/cape-air-wordmark-dark.svg",
+"/logos/airlines/us-regional/cape-air-wordmark-light.svg"
+],
+"VL": [
+"/logos/airlines/european/lufthansa-city-airlines-wordmark-dark.svg",
+"/logos/airlines/european/lufthansa-city-airlines-wordmark-light.svg"
+],
+"KG": [
+"/logos/airlines/us-regional/denver-air-connection-wordmark-dark.svg",
+"/logos/airlines/us-regional/denver-air-connection-wordmark-light.svg"
 ],
 "5T": [
 "/logos/airlines/canadian-regional/canadian-north-wordmark-dark.svg",
@@ -1479,7 +1492,7 @@ window.FIDS_SHARED_WORDMARK = {
 // maps above; tests/companion-app.test.js fails the moment either drifts from
 // fids-core.js. The app knew eleven carriers' art before this.
 window.FIDS_SHARED_TILE = {
-  "BF":"/logos/airline-tiles/FBU.svg", "3H":"/logos/airline-tiles/AIE.svg", "YN":"/logos/airline-tiles/CRQ.svg", "AC":"/logos/airline-tiles/ACA-black.svg",
+  "BF":"/logos/airline-tiles/FBU.svg", "3H":"/logos/airline-tiles/AIE.svg", "YN":"/logos/airline-tiles/CRQ.svg", "9K":"/logos/airline-tiles/KAP.svg", "VL":"/logos/airline-tiles/LufthansaCityAirlines-Emblem.svg", "KG":"/logos/airline-tiles/DenverAirConnection-Emblem.svg", "AC":"/logos/airline-tiles/ACA-black.svg",
   "WS":"/logos/airline-tiles/WJA.svg", "TS":"/logos/airline-tiles/TSC.svg", "PD":"/logos/airline-tiles/PTR.svg", "F8":"/logos/airline-tiles/FLE.svg",
   "QK":"/logos/airline-tiles/JZA.svg", "PB":"/logos/airline-tiles/PB.svg", "MO":"/logos/airline-tiles/CAV.svg", "YP":"/logos/airline-tiles/PCM.svg",
   "BQ":"/logos/airline-tiles/PSC.svg", "JV":"/logos/airline-tiles/BLS.svg", "WT":"/logos/airline-tiles/WSG.svg", "NSA":"/logos/airline-tiles/NSA.svg",
@@ -1510,14 +1523,14 @@ window.FIDS_SHARED_TILE = {
   "VA":"/logos/airline-tiles/VOZ.svg", "LA":"/logos/airline-tiles/LAN.svg", "JJ":"/logos/airline-tiles/LAN.svg", "AD":"/logos/airline-tiles/AZU.svg",
   "AR":"/logos/airline-tiles/ARG.svg", "CM":"/logos/airline-tiles/CMP.svg", "AV":"/logos/airline-tiles/AVA.svg", "AM":"/logos/airline-tiles/AMX.svg",
   "Y4":"/logos/airline-tiles/VOI.svg", "G3":"/logos/airline-tiles/GLO.svg", "UP":"/logos/airline-tiles/BHS.svg", "DM":"/logos/airline-tiles/DWI.svg",
-  "OB":"/logos/airline-tiles/BOV.svg", "JX":"/logos/airline-tiles/SJX.svg", "N0":"/logos/airline-tiles/NBT.svg", "Z0":"/logos/airline-tiles/NBT.svg",
+  "LF":"/logos/airline-tiles/VTE.svg", "OB":"/logos/airline-tiles/BOV.svg", "JX":"/logos/airline-tiles/SJX.svg", "N0":"/logos/airline-tiles/NBT.svg", "Z0":"/logos/airline-tiles/NBT.svg",
   "KC":"/logos/airline-tiles/KZR.svg", "KM":"/logos/airline-tiles/KMM.svg", "HY":"/logos/airline-tiles/UZB.svg", "UX":"/logos/airline-tiles/AEA.svg",
   "MF":"/logos/airline-tiles/CXA.svg", "S4":"/logos/airline-tiles/RZO.svg", "XQ":"/logos/airline-tiles/SXS.svg", "UL":"/logos/airline-tiles/ALK.svg",
   "PK":"/logos/airline-tiles/PIA.svg", "KX":"/logos/airline-tiles/CAY.svg", "TN":"/logos/airline-tiles/THT.svg", "FJ":"/logos/airline-tiles/FJI.svg",
   "PX":"/logos/airline-tiles/ANG.svg", "OM":"/logos/airline-tiles/MGL.svg", "ZL":"/logos/airline-tiles/RXA.svg", "5J":"/logos/airline-tiles/CEB.svg",
   "GS":"/logos/airline-tiles/GCR.svg", "HX":"/logos/airline-tiles/CRK.svg", "JD":"/logos/airline-tiles/CBJ.svg", "SB":"/logos/airline-tiles/ACI.svg",
   "AH":"/logos/airline-tiles/DAH.svg", "KU":"/logos/airline-tiles/KAC.svg", "XY":"/logos/airline-tiles/KNE.svg", "ZH":"/logos/airline-tiles/CSZ.svg",
-  "QS":"/logos/airline-tiles/TVS.svg", "NO":"/logos/airline-tiles/NOS.svg", "H2":"/logos/airline-tiles/SKU.svg", "BG":"/logos/airline-tiles/BBC.svg",
+  "QS":"/logos/airline-tiles/TVS.svg", "NO":"/logos/airline-tiles/NOS.svg", "H2":"/logos/airline-tiles/SKU.svg", "H8":"/logos/airline-tiles/SKU.svg", "BG":"/logos/airline-tiles/BBC.svg",
   "FB":"/logos/airline-tiles/LZB.svg", "XC":"/logos/airline-tiles/CAI.svg", "XR":"/logos/airline-tiles/CAI.svg", "BY":"/logos/airline-tiles/TOM.svg",
   "TB":"/logos/airline-tiles/TOM.svg", "X3":"/logos/airline-tiles/TOM.svg", "CJ":"/logos/airline-tiles/BAW.svg", "0N":"/logos/airline-tiles/NSA.svg",
   "WP":"/logos/airline-tiles/WSG.svg"
@@ -1525,11 +1538,11 @@ window.FIDS_SHARED_TILE = {
 window.FIDS_SHARED_EMBLEM = {
   "LY":"/logos/symbols/airlines/LY.svg", "2L":"/logos/airlines/european/helvetic-emblem-tile.svg", "CS":"/logos/symbols/airlines/CS.png", "GM":"/logos/symbols/airlines/CS.png",
   "EW":"/logos/symbols/airlines/EW.svg", "A3":"/logos/symbols/airlines/A3.svg", "PC":"/logos/symbols/airlines/PC.svg", "JV":"/logos/airlines/canadian-regional/bearskin-emblem.svg",
-  "WT":"/logos/airlines/canadian-regional/wasaya-emblem.svg", "NSA":"/logos/airlines/canadian-regional/north-star-emblem.svg", "4N":"/logos/airline-tiles/AirNorth-Emblem.svg", "DM":"/logos/airlines/asian-other/arajet-emblem.svg",
+  "WT":"/logos/airlines/canadian-regional/wasaya-emblem.svg", "NSA":"/logos/airlines/canadian-regional/north-star-emblem.svg", "4N":"/logos/airline-tiles/AirNorth-Emblem.svg", "DM":"/logos/airlines/asian-other/arajet-emblem.svg", "9K":"/logos/airline-tiles/KAP.svg", "VL":"/logos/airline-tiles/LufthansaCityAirlines-Emblem.svg", "KG":"/logos/airline-tiles/DenverAirConnection-Emblem.svg",
   "5T":"/logos/airline-tiles/CanadianNorth-Emblem.svg", "MPE":"/logos/airline-tiles/CanadianNorth-Emblem.svg", "8P":"/logos/airline-tiles/PCO.svg", "SP":"/logos/airline-tiles/PB.svg",
   "QTR":"/logos/airline-tiles/QTR.svg", "PCO":"/logos/airline-tiles/PCO.svg", "9X":"/logos/airlines/us-major/mokulele-emblem.svg", "4Y":"/logos/airlines/european/discover-airlines-emblem.svg",
   "F9":"/logos/airlines/us-major/frontier-emblem.svg", "XP":"/logos/airlines/us-major/avelo-emblem.svg", "LL":"/logos/airlines/european/level-emblem.svg", "MX":"/logos/airlines/us-major/breeze-airways-emblem.png",
-  "VB":"/logos/airlines/asian-other/vivaaerobus-emblem.webp", "BW":"/logos/airlines/asian-other/caribbean-emblem.png", "DL":"/logos/airlines/us-major/delta-widget-red.svg", "HA":"/logos/airlines/us-major/hawaiian-pualani.svg",
+  "VB":"/logos/airlines/asian-other/vivaaerobus-emblem.webp", "BW":"/logos/airlines/asian-other/caribbean-emblem.png", "BBQ":"/logos/airlines/us-regional/eastern-air-express-emblem.png", "AN":"/logos/airlines/us-regional/advanced-air-emblem.png", "DL":"/logos/airlines/us-major/delta-widget-red.svg", "HA":"/logos/airlines/us-major/hawaiian-pualani.svg",
   "AA":"/logos/airlines/us-major/american-flight-symbol.svg", "UA":"/logos/airline-tiles/UA-globe-glossy.png?v=22350", "LA":"/logos/airlines/asian-other/latam-spark.svg", "AC":"/logos/symbols/airlines/AC.svg",
   "WS":"/logos/symbols/airlines/WS.svg"
 };

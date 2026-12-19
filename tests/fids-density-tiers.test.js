@@ -135,21 +135,15 @@ test('_fidsDestColumn: keyed on the first col and the tier, grows only the airli
   assert.match(CORE, /img\.dataset\.wmCap = '1';/);
 });
 
-test('a change of tier rebuilds the rows; the same tier does nothing', () => {
-  const run = (from, to) => {
-    const calls = { render: 0, cols: 0 };
-    const ctx = {
-      document: { documentElement: { style: { removeProperty() {} } }, body: { dataset: from ? { fidsLogoSize: from } : {} } },
-      render() { calls.render++; }, _fidsDestColumn() { calls.cols++; }
-    };
-    vm.runInNewContext('var _lastTbodyHtml = "<tr></tr>";' + fnSource(MENU, '_applyLogoSize') + ';_applyLogoSize(' + JSON.stringify(to) + ');', ctx);
-    return { calls, tbody: ctx._lastTbodyHtml, size: ctx.document.body.dataset.fidsLogoSize };
-  };
-  const same = run('small', 'small');
-  assert.equal(same.calls.render, 0); assert.equal(same.tbody, '<tr></tr>');
-  const up = run('small', 'medium');
-  assert.equal(up.calls.render, 1); assert.equal(up.calls.cols, 1); assert.equal(up.tbody, ''); assert.equal(up.size, 'medium');
-  assert.equal(run('medium', '').size, 'small', 'an empty size is Small');
+// (until v24267 the menu had a second path to a size, _applyLogoSize, for its
+// buttons of a baggage screen; the board is the only one now)
+test('a change of tier rebuilds the rows: the board sets the size, the columns again, and draws every row again', () => {
+  const src = fnSource(CORE, 'applyAirportConfigToBoard');
+  const set = src.indexOf('document.body.dataset.fidsLogoSize = _rowSz;');
+  const cols = src.indexOf('_fidsDestColumn();', set), clear = src.indexOf("_lastTbodyHtml = '';", set), draw = src.lastIndexOf("if (typeof render === 'function') render();");
+  assert.ok(set > 0 && cols > set && clear > cols && draw > clear, [set, cols, clear, draw].join(' '));
+  assert.match(src, /if \(document\.body\.dataset\.fidsLogoSize !== _rowSz\) \{/, 'the same tier sets nothing');
+  assert.doesNotMatch(MENU, /fidsLogoSize/, 'the menu sets none');
 });
 
 test('the baggage board is untouched by the new tiers', () => {

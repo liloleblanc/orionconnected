@@ -404,7 +404,6 @@ const SAME_ACROSS = {
   'King Bed': { langs: ['es', 'pt'], why: 'code: Cama King, as hotels in both write it' },
   'Date': { langs: ['it', 'pt'], why: 'code: Data in both' },
   'Sched.': { langs: ['es', 'pt'], why: 'code: Prog. (Programado) in both' },
-  'Restaurants': { langs: ['es', 'pt'], why: 'code: Restaurantes in both' },
   'Ecocertified': { langs: ['es', 'pt'], why: 'code: Ecocertificado in both' },
   'Language': { langs: ['es', 'pt'], why: 'code: Idioma in both' },
   'Typical Temp': { langs: ['es', 'pt'], why: 'code: Temp. típica in both' }

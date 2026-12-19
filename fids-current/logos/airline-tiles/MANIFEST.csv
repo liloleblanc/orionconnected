@@ -26,7 +26,7 @@ AMU,NX,Air Macau,Macau,AMU.svg
 AMX,AM,Aeroméxico,Mexico,AMX.svg
 ANA,NH,All Nippon Airways,Japan,ANA.svg
 ANG,PX,Air Niugini,Papua New Guinea,ANG.svg
-ANO,VL,Air Nostrum,Spain,ANO.svg
+ANO,TL,Airnorth,Australia,ANO.svg
 ANZ,NZ,Air New Zealand,New Zealand,ANZ.svg
 APJ,MM,Peach Aviation,Japan,APJ.svg
 ARG,AR,Aerolíneas Argentinas,Argentina,ARG.svg
@@ -234,7 +234,7 @@ VLG,VY,Vueling,Spain,VLG.svg
 VOE,V7,Volotea,Spain,VOE.svg
 VOI,Y4,Volaris,Mexico,VOI.svg
 VOZ,VA,Virgin Australia,Australia,VOZ.svg
-VTE,--,Vietravel Airlines,Vietnam,VTE.svg
+VTE,LF,Contour Airlines,United States,VTE.svg
 WIF,WF,Widerøe,Norway,WIF.svg
 WJA,WS,WestJet,Canada,WJA.svg
 WZZ,W6,Wizz Air,Hungary,WZZ.svg
