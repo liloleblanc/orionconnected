@@ -67734,7 +67734,12 @@ function renderGateAd(index) {
         // v24275 — a playlist of the table plays its videos at random, without
         // those of the city of the flight (data-gad-mix, _gateAdMixMove)
         try { _mixOut = _gateAdMixOut(item); } catch (eMx) { _mixOut = null; }
-        if (_mixOut) _watchAttr += ' data-gad-mix="' + _mixOut.join(' ') + '"';
+        if (_mixOut) {
+          _watchAttr += ' data-gad-mix="' + _mixOut.join(' ') + '"';
+          // and the ones about the airport of this gate, never to be seen here (_gateAdHomeUp)
+          var _mixHome = _gateAdMixHome(item);
+          if (_mixHome.length) _watchAttr += ' data-gad-home="' + _mixHome.join(' ') + '"';
+        }
       }
       if (_cityTurn && _cityTurn.video) _watchAttr += ' data-gad-city="' + _cityTurn.list + '"';
     }
@@ -68803,10 +68808,21 @@ function _gateAdWatchEnd(el) {
     n._gadDur0 = 0; n._gadLive = false;
     n._gadListIds = undefined; n._gadVid = undefined; n._gadTook = false;
     ask(); setTimeout(ask, 1500); setTimeout(ask, 4000);
+    var load = n._gadLoads = (n._gadLoads || 0) + 1;
     setTimeout(function () {
-      // v24275 — a player on its way to the order of its turn has as long again
-      if (n._gadQueue && !n._gadAligned) setTimeout(function () { _gateAdWakeFrame(n); }, FIDS_AD_REVEAL_MS);
-      else _gateAdShowFrame(n);
+      // v24275 — a player on its way to the order of its turn has as long again.
+      // One that is then at a video about the airport of this gate, or has not
+      // told which video it is at, is not shown: its turn ends (_gateAdHomeUp)
+      if ((n._gadQueue || n.getAttribute('data-gad-home')) && !n._gadAligned) {
+        setTimeout(function () {
+          if (!n._gadAligned && n.getAttribute('data-gad-home') && _gateAdHomeUp(n)) {
+            // not the clock of an earlier load, nor of a slide that has left the panel
+            if (n._gadLoads !== load || n._gadDone || !n.isConnected || (n.closest && n.closest('[data-ad-fading]'))) return;
+            if (n._gadQueue) _gadMixNoAt = Date.now();   // asked all this time in vain (_gateAdMixMove)
+            _gateAdHomeEnd(n, n._gadListAt, n._gadListN || 0);
+          } else _gateAdWakeFrame(n);
+        }, FIDS_AD_REVEAL_MS);
+      } else _gateAdShowFrame(n);
     }, FIDS_AD_REVEAL_MS);
   });
 }
@@ -68891,6 +68907,8 @@ function _gateAdYouTubeMessage(e) {
       var _lid = f.getAttribute('data-gad-list');
       var _mixed = mix ? _gateAdMixMove(f, tell, failed, now) : '';
       if (_mixed === 'wait') return;
+      // in its order after all: from the next video that is not about this airport
+      if (mix && f._gadListIds) for (var _h = 0; _h < n && _gateAdIsHome(f, f._gadListIds[want]); _h++) want = (want + 1) % n;
       if (!_mixed && _lid && typeof at === 'number' && at !== want && (f._gadAsks || 0) < 4) {
         // a playlist at another video than the one this turn starts at: asked
         // to go there, again every 3 s while it has not (the second time as
@@ -68913,6 +68931,9 @@ function _gateAdYouTubeMessage(e) {
       // playlist to play (private, or gone): its turn ends at once
       var needAt = !!f.getAttribute('data-gad-list') && (want > 0 || mix) && !(mix && failed && !f._gadListIds);
       if (typeof at === 'number' || ((state === 1 || failed) && !needAt)) {
+        // a video about the airport of this gate, or one not told: never in
+        // sight, the turn ends and the next one starts after it
+        if (mix && !failed && _gateAdHomeUp(f)) { _gateAdHomeEnd(f, at, n); return; }
         f._gadAligned = true;
         // a second heard before the move was of another video
         if (!(info && typeof info === 'object' && typeof info.currentTime === 'number')) f._gadTime = undefined;
@@ -68930,6 +68951,8 @@ function _gateAdYouTubeMessage(e) {
     // anything is counted, so the video the player goes on to (its index and
     // its state may come in one message) stays the place of the next turn
     if (f._gadHold && !failed && (state === 0 || moved || back)) { _gateAdEnded(f); return; }
+    // the video it goes on to: about the airport of this gate, or one it does not name
+    if (mix && wasOn && !failed && f.getAttribute('data-gad-home') && ((moved && !f._gadListIds) || _gateAdHomeUp(f))) { _gateAdHomeEnd(f, at, n); return; }
     if (list && typeof at === 'number' && (f._gadState === 1 || failed)) {
       // v24275 — at random, the video itself has had its turn, not a place in the list
       if (mix && f._gadAll && f._gadListIds && f._gadListIds[at]) fidsAdMixSeen(list, f._gadListIds[at], f._gadAll, _gateAdMixOutOf(f));
@@ -69143,7 +69166,9 @@ function _gateAdListTurnAt(item, slot) {
 // people who come there, not for the ones who leave from it: the Moncton video
 // does not play in Moncton, nor the Toronto one in Toronto, nor the Alberta one
 // in Calgary. It has no city turn there (fidsAdAwayTable) and is left out of the
-// turns at random (_gateAdMixOut). It plays at any other airport.
+// turns at random (_gateAdMixOut). It plays at any other airport. A player that
+// takes no order, or tells nothing, may be at it all the same: such a frame
+// stays out of sight and its turn ends (_gateAdHomeUp).
 //
 // A playlist that is not in the table, any other ad and the stream, which plays
 // no videos, are as they were. Nothing is asked of a server.
@@ -69153,6 +69178,7 @@ var FIDS_AD_MIX_MIN = 60;
 var FIDS_AD_WAKE_MS = 400;
 var _gadCityState = null;
 var _gadCityPick = null;
+var _gadMixNoAt = 0;
 
 /** The videos of a playlist for the first of these airports that has any, in the order of the table. */
 function fidsAdCityVideos(listId, codes, table) {
@@ -69382,7 +69408,32 @@ function _gateAdMixOut(item) {
   var t = window.FIDS_AD_CITY_VIDEOS, id = _gateAdIsList(item) ? _gateAdListId(item) : '';
   if (!id || !t || !Object.prototype.hasOwnProperty.call(t, id)) return null;
   return fidsAdCityVideos(id, _gateAdCityCodes(window._gateCurrentFlight || null), _gateAdCityTable())
-    .concat(fidsAdCityVideos(id, [_gateAdHome()]));
+    .concat(_gateAdMixHome(item));
+}
+/** The videos of a playlist slide about the airport of this gate. */
+function _gateAdMixHome(item) {
+  return fidsAdCityVideos(_gateAdListId(item), [_gateAdHome()]);
+}
+/** Whether a video is one of those, as the frame was painted with them (data-gad-home). */
+function _gateAdIsHome(f, id) {
+  return !!id && (' ' + (f.getAttribute('data-gad-home') || '') + ' ').indexOf(' ' + id + ' ') >= 0;
+}
+/**
+ * Whether the video up in a frame is about the airport of this gate, or may be:
+ * its player told neither the video nor the place of it in the videos it has.
+ * Never so for a playlist without a video about this airport.
+ */
+function _gateAdHomeUp(f) {
+  if (!f.getAttribute('data-gad-home')) return false;
+  var ids = f._gadListIds, there = (ids && typeof f._gadListAt === 'number') ? ids[f._gadListAt] : '';
+  return (!f._gadVid && !there) || _gateAdIsHome(f, f._gadVid) || _gateAdIsHome(f, there);
+}
+/** The turn of such a frame ends, out of sight. The next one starts after that video when it is about this airport, else at it. */
+function _gateAdHomeEnd(f, at, n) {
+  try { f.style.opacity = '0'; } catch (e) {}
+  var ids = f._gadListIds;
+  if (typeof at === 'number' && _gateAdIsHome(f, ids ? ids[at] : f._gadVid)) fidsAdListSeen(f.getAttribute('data-gad-list'), at, n);
+  _gateAdEnded(f);
 }
 /** The same, as the frame was painted with them. */
 function _gateAdMixOutOf(f) {
@@ -69408,11 +69459,13 @@ function _gateAdMixHad(listId) {
  * (never the same video twice in a row), to FIDS_AD_MIX_MIN videos, more than
  * the longest turn plays. With loop off the turn ends with the last one left,
  * as it does with the last video of a list. all: the videos the player told;
- * out: the ones left out.
+ * out: the ones left out; home: those of them about the airport of the gate,
+ * which stay out when nothing else is left but the city of the flight.
  */
-function fidsAdMixOrder(listId, all, out, loops) {
+function fidsAdMixOrder(listId, all, out, loops, home) {
   var had = _gateAdMixHad(listId), last = had.filter(function (v) { return out.indexOf(v) < 0; }).pop() || '';
   var pool = all.filter(function (v, i) { return all.indexOf(v) === i && out.indexOf(v) < 0; });
+  if (!pool.length) pool = all.filter(function (v) { return !home || home.indexOf(v) < 0; });
   if (!pool.length) pool = all.slice();
   var order = fidsAdShuffle(pool.filter(function (v) { return had.indexOf(v) < 0; }));
   while (!order.length || (loops && order.length < FIDS_AD_MIX_MIN)) {
@@ -69457,16 +69510,22 @@ function fidsAdMixSeen(listId, id, all, out) {
 function _gateAdMixMove(f, tell, failed, now) {
   var ids = f._gadListIds, q = f._gadQueue, loops = !f.getAttribute('data-gad-end');
   if (!q) {
-    if (!ids || ids.length < 2) return '';
+    if (!ids || ids.length < 2 || (_gadMixNoAt && now - _gadMixNoAt < 3600000)) return '';
     f._gadAll = ids.slice();
-    q = f._gadQueue = fidsAdMixOrder(f.getAttribute('data-gad-list'), f._gadAll, _gateAdMixOutOf(f), loops);
+    q = f._gadQueue = fidsAdMixOrder(f.getAttribute('data-gad-list'), f._gadAll, _gateAdMixOutOf(f), loops,
+      f._gadAll.filter(function (v) { return _gateAdIsHome(f, v); }));
   }
   var took = !!ids && ids.join() === q.join(), left = !took && f._gadTook;
   if (took) f._gadTook = true;
   // at the first video of the order: not asked again while it loads
   if (took && f._gadListAt === 0 && f._gadVid === q[0]) return (f._gadState === 1 || failed) ? 'on' : 'wait';
   if (f._gadAskedAt && !left && now - f._gadAskedAt < 3000) return 'wait';
-  if ((f._gadAsks || 0) >= 4) { f._gadQueue = null; return ''; }
+  if ((f._gadAsks || 0) >= 4) {
+    // it takes no order: counted as a playlist in its order, so the place moves
+    // on, and the turns of the next hour are not asked for one
+    f._gadQueue = null; f._gadAll = null; _gadMixNoAt = now;
+    return '';
+  }
   f._gadAskedAt = now;
   f._gadAsks = (f._gadAsks || 0) + 1;
   f._gadTook = false;
