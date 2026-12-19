@@ -18304,9 +18304,11 @@ var fids_proxy_default = {
         });
         const ub = await ur.text();
         const resp = new Response(ub, { status: ur.status, headers: {
-          "Content-Type": "application/json", "Cache-Control": "public, max-age=300",
+          // v24270: a failure is held too, for a minute: this page is public, and
+          // each repeat of a failed one went to Flightradar24 with our key
+          "Content-Type": "application/json", "Cache-Control": ur.ok ? "public, max-age=300" : "public, max-age=60",
           "X-Fr24-Usage-Cache": "miss", ...corsHeaders(origin) } });
-        if (ur.ok) { try { await caches.default.put(_uKey, resp.clone()); } catch (e) {} }
+        try { await caches.default.put(_uKey, resp.clone()); } catch (e) {}
         return resp;
       } catch (e) {
         return jsonResponse({ error: "fr24 usage fetch failed", detail: e && e.message }, 502, origin);

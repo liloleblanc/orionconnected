@@ -153,7 +153,7 @@ const NAMES = `(function () {
   });
 })()`;
 
-test('on the board at 1920x1080, 1680x1050 and 1280x720, in three row sizes: every name whole when it is drawn, and one size after', { timeout: 6 * 60 * 1000 }, async (t) => {
+test('on the board at 1920x1080, 1680x1050 and 1280x720, in three row sizes: every name whole when it is drawn, and one size after', { timeout: 15 * 60 * 1000 }, async (t) => {
   const { serve, browser, CHROME } = await import(HARNESS);
   if (!CHROME) { t.skip('no Chrome or Chromium installed'); return; }
   const server = await serve();
@@ -221,7 +221,7 @@ test('on the board at 1920x1080, 1680x1050 and 1280x720, in three row sizes: eve
           }
         }
         document.head.lastElementChild.remove();
-        return out; })()`, 120000);
+        return out; })()`, 300000);   // (27 s in all here, 57 to 85 on a usual CI machine, over 200 on a slow one: the time is no part of what is checked)
       assert.equal(new Set(got.map((s) => s.rowH)).size, 3, at + ': three row heights: ' + got.map((s) => s.rowH));
       const bad = [];
       for (const s of got) {
