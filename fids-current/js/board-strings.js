@@ -322,6 +322,10 @@
       $ctx: 'airport' },
     apHdrYGR: { en: 'Îles-de-la-Madeleine Airport', fr: 'Aéroport des Îles-de-la-Madeleine', es: 'Aeropuerto de las Islas de la Magdalena', de: 'Flughafen Magdalenen-Inseln', it: 'Aeroporto delle Îles-de-la-Madeleine', pt: 'Aeroporto das Ilhas da Madalena', ja: 'Îles-de-la-Madeleine空港', zh: 'Îles-de-la-Madeleine机场', ar: 'مطار Îles-de-la-Madeleine',
       $ctx: 'airport' },
+    // v24259 the name of the airport at Moncton, as the airport writes it in
+    // English and in French. Its gate screens printed the English name alone.
+    apHdrYQM: { en: 'Greater Moncton Roméo LeBlanc International Airport', fr: 'Aéroport international Roméo-LeBlanc du Grand Moncton', es: 'Aeropuerto Internacional Roméo LeBlanc del Gran Moncton', de: 'Internationaler Flughafen Greater Moncton Roméo LeBlanc', it: 'Aeroporto internazionale Roméo LeBlanc di Greater Moncton', pt: 'Aeroporto Internacional Roméo LeBlanc de Greater Moncton', ja: 'Greater Moncton Roméo LeBlanc国際空港', zh: 'Greater Moncton Roméo LeBlanc国际机场', ar: 'مطار Greater Moncton Roméo LeBlanc الدولي',
+      $ctx: 'airport' },
     apHdrYXX: { en: 'Abbotsford International Airport', fr: 'Aéroport international d’Abbotsford', es: 'Aeropuerto Internacional de Abbotsford', de: 'Internationaler Flughafen Abbotsford', it: 'Aeroporto internazionale di Abbotsford', pt: 'Aeroporto Internacional de Abbotsford', ja: 'Abbotsford国際空港', zh: 'Abbotsford国际机场', ar: 'مطار Abbotsford الدولي',
       $ctx: 'airport' },
     // Vancouver's name for the feed notice (feed-router.js

@@ -35,6 +35,5 @@
     { "binding": "FIDS_ASSETS", "bucket_name": "fids-assets" },
     // v24027 — licensed files kept out of the public repository (worker-entry.js privateFont)
     { "binding": "FIDS_PRIVATE", "bucket_name": "fids-private" }
-  ],
-  "ai": { "binding": "AI" }
+  ]
 }

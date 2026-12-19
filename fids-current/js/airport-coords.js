@@ -57,7 +57,7 @@ window.AIRPORT_COORDS = {
   YBL:[49.95,-125.27], YZP:[53.25,-131.81],
   YXH:[50.02,-110.72], YQL:[49.63,-112.80], YQF:[52.18,-113.89],
   YYN:[50.29,-107.69], OGG:[20.90,-156.43], SAN:[32.73,-117.19],
-  // Hawaiian airports — full set added v189 so weather, AI city backgrounds,
+  // Hawaiian airports — full set added v189 so weather, city photos,
   // and destination panels work for all inter-island routes (Hana, Molokai,
   // Lanai, Kalaupapa, Kapalua, etc.). Coordinates per FAA airport database.
   KOA:[19.74,-156.05],  // Kona International (Big Island west)
@@ -102,7 +102,7 @@ window.AIRPORT_COORDS = {
   YMT:[49.78,-74.53],
   // ── US AIRPORTS (Part 139 + scheduled service) — added v207 from OurAirports CSV
   // Covers all US airports with regular passenger service. Source: OurAirports.
-  // Used by Tomorrow.io weather, AI city backgrounds, and destination panels.
+  // Used by Tomorrow.io weather, city photos, and destination panels.
   ABE:[40.65,-75.44], ABI:[32.41,-99.68], ABL:[67.11,-157.86], ABR:[45.45,-98.42],
   ABY:[31.53,-84.2], ACK:[41.25,-70.06], ACT:[31.61,-97.23], ACV:[40.98,-124.11],
   ACY:[39.46,-74.58], ADK:[51.88,-176.64], ADQ:[57.75,-152.49], AET:[66.55,-152.62],
