@@ -76,6 +76,8 @@ test('a lettering that does not load becomes a whole name: asked once more, then
   assert.match(CSS, /#fidsTable \.td-airline \.fids-cell-airline\.fids-cell-typed \{\s*grid-template-columns: var\(--fids-logo-tile-size\) minmax\(0, 1fr\) !important;/,
     'a typed name has the whole column beside the mark');
   assert.match(CSS, /html #fidsTable \.fids-airline-name \{ font-size-adjust: none; \}/, 'and the width its size says');
+  // the box of the name is as tall as its line: clipping there shaves the tails of g and y (AC Nord)
+  assert.match(CSS, /html #fidsTable td\.td-airline \.fids-cell-typed \.fids-airline-name \{[^}]*overflow: visible !important;/);
 });
 
 test('the search never answers with a size it did not measure as fitting', () => {
@@ -135,7 +137,7 @@ const NAMES = `(function () {
       if (getComputedStyle(a).overflowX === 'visible') continue;
       var b = a.getBoundingClientRect(); left = Math.max(left, b.left); right = Math.min(right, b.right);
     }
-    return { t: el.textContent, px: parseFloat(getComputedStyle(el).fontSize), lines: Object.keys(tops).length, w: R - L, cut: Math.max(R - right, left - L), tall: (B - T) - tr.height, broken: broken };
+    return { t: el.textContent, px: parseFloat(getComputedStyle(el).fontSize), lines: Object.keys(tops).length, w: R - L, cut: Math.max(R - right, left - L), tall: (B - T) - tr.height, broken: broken, clips: getComputedStyle(el).overflowY !== 'visible' };
   });
 })()`;
 
@@ -208,6 +210,7 @@ test('on the board at 1920x1080 and 1680x1050: every name whole when it is drawn
           if (x.px < floor) bad.push(say + `, under the ${floor}px floor`);
           if (x.lines > 2 || x.tall > 0.5) bad.push(say + ', taller than its row');
           if (x.broken) bad.push(say + ', broken inside a word');
+          if (x.clips) bad.push(say + ', in a box that clips the tails of its letters');
         }
         s.drawn.forEach((x, i) => { const y = s.after[i]; if (!y || y.px !== x.px || y.lines !== x.lines) bad.push(`${x.t}: ${x.px}px when drawn, ${y && y.px}px after`); });
       }

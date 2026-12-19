@@ -2835,9 +2835,13 @@ html #fidsTable .td-airline .fids-cell-typed > .fids-airline-wordmark-slot {
   max-width: 100% !important;
   padding-right: 0 !important; /* 44px of cell padding stand before the flight number */
 }
+/* (the box of the name does not clip: it is as tall as its line, and the tails
+   of g and y in AC Nord hang half a pixel below that, so they were shaved off;
+   the fitter keeps the name inside its slot) */
 html #fidsTable td.td-airline .fids-cell-typed .fids-airline-name {
   width: 100% !important;
   max-width: 100% !important;
+  overflow: visible !important;
 }
 /* and it is drawn at the size it is given. The table carries font-size-adjust
    (flight-display.css, for fallback faces): the size drawn is worked out from
