@@ -907,6 +907,100 @@ test('Media: time on screen and loop are saved on the item, checked first, and a
   assert.equal(ui.api.kept('media-library').items.find((i) => i.id === 'pic').playback.duration, 12);
 });
 
+test('Media: an ad can be kept to the flights to some cities, saved on the item alone, and the airline list says so', async () => {
+  const ui = await open({ section: 'media', more: (put) => {
+    put('media-library', { items: [{ id: 'film', type: 'video', category: 'ads', source: 'youtube', ytType: 'video', ytId: 'abcDEF12345', label: 'Film', uploadedAt: 4, playback: { duration: 30, loop: false } }] });
+  } });
+  const film = () => ui.api.kept('media-library').items.find((i) => i.id === 'film');
+  const add = (words) => { send(ui.$('flights-find'), 'click'); ui.type('flights-find', words); ui.key('Enter', ui.$('flights-find')); };
+  ui.click('ads-AC');
+  assert.doesNotMatch(ui.words(), /Only on flights/);
+  ui.click('item-film');
+  assert.match(ui.text('item-flights-part'), /^Which flights.*Every flight of the airline.*Only flights to these cities/);
+  assert.equal(ui.$('item-flights-0').checked, true, 'every flight, until told otherwise');
+  assert.ok(!ui.has('flights-find'), 'no cities to pick yet');
+
+  // only some cities, and none picked: it says what is missing, and nothing goes
+  ui.choose('item-flights-1');
+  assert.ok(ui.has('flights-find'));
+  assert.equal(ui.$('flights-find').getAttribute('aria-label'), 'Add a city');
+  ui.click('save-flights');
+  assert.equal(ui.text('line-flights'), 'Not saved: no city is picked. Add one, or choose "Every flight of the airline".');
+  await ui.settled();
+  assert.deepEqual(ui.api.writes(), []);
+
+  // a city by its name or its code, shown by both; one no board of ours runs at, by its code
+  add('monc');
+  assert.match(ui.text('item-flights-part'), /Moncton \(YQM\)/);
+  assert.equal(ui.$('flight-off-YQM').getAttribute('aria-label'), 'Remove Moncton (YQM)');
+  assert.equal(ui.text('line-flights'), '', 'the warning goes with the pick');
+  add('yhz'); add('cun');
+  assert.ok(ui.has('flight-off-YHZ') && ui.has('flight-off-CUN'));
+  ui.click('flight-off-YHZ');
+  assert.ok(!ui.has('flight-off-YHZ'));
+  ui.click('save-flights');
+  assert.equal(await ui.line('flights', /^Saved/), 'Saved. It plays only on flights to Moncton (YQM), CUN. The gate screens take the change within about 5 minutes.');
+  assert.deepEqual(ui.api.writes().map((w) => [w.method, w.path, w.body]), [['PATCH', '/api/media-library/film', { playback: { to: ['YQM', 'CUN'] } }]]);
+  assert.deepEqual(film().playback, { duration: 30, loop: false, to: ['YQM', 'CUN'] }, 'its time and its loop are untouched');
+  // the time is saved on its own, and leaves the cities as they are
+  ui.type('item-seconds', '45'); ui.click('save-playback');
+  await ui.line('playback', /^Saved/);
+  assert.deepEqual(film().playback, { duration: 45, loop: false, to: ['YQM', 'CUN'] });
+  ui.key('Escape');
+  assert.match(ui.words(), /Film.*Plays once, to its end\. Only on flights to Moncton \(YQM\), CUN\./, 'the airline list');
+
+  // opened again it stands as saved; a city taken off and put back is no change
+  ui.click('item-film');
+  assert.equal(ui.$('item-flights-1').checked, true);
+  assert.equal(leaving(ui), false);
+  ui.click('flight-off-YQM'); assert.equal(leaving(ui), true);
+  add('yqm'); assert.equal(leaving(ui), false);
+  // the last city taken off is not every flight
+  ui.click('flight-off-YQM'); ui.click('flight-off-CUN'); ui.click('save-flights');
+  assert.match(ui.text('line-flights'), /^Not saved: no city is picked/);
+  assert.deepEqual(film().playback.to, ['YQM', 'CUN']);
+  // every flight again takes it off the item
+  ui.choose('item-flights-0'); ui.click('save-flights');
+  assert.match(await ui.line('flights', /^Saved/), /^Saved\. It plays on every flight of its airline\./);
+  assert.deepEqual(ui.api.writes().pop().body, { playback: { to: null } });
+  assert.deepEqual(film().playback, { duration: 45, loop: false });
+
+  // a server that answers without keeping it is no save
+  ui.api.breaks((m) => (m === 'PATCH' ? { status: 200, body: { success: true, item: { id: 'film', playback: {} } } } : null));
+  ui.choose('item-flights-1'); add('yqm'); ui.click('save-flights');
+  assert.equal(await ui.line('flights', /^Not saved: the server/), 'Not saved: the server answered, but it did not keep this change. Try again.');
+  // more cities than the server takes
+  ui.api.breaks(null);
+  const sent = ui.api.writes().length, { lists } = make({});
+  assert.equal(lists.AD_CITIES_MOST, Number(/MEDIA_CITIES_MAX = (\d+)/.exec(WORKER)[1]), 'the limit is the one of the server');
+  const more = lists.AIRPORTS.map((a) => a[0]).filter((c) => c !== 'YQM').slice(0, lists.AD_CITIES_MOST);
+  more.forEach(add);
+  ui.click('save-flights');
+  assert.equal(ui.text('line-flights'), 'Not saved: that is 21 cities. Pick 20 at most.');
+  await ui.settled();
+  assert.equal(ui.api.writes().length, sent);
+});
+
+test('Media: the words of an ad kept to some flights, as a gate screen reads its list', () => {
+  const { words } = make({});
+  const pic = (playback) => ({ id: 'x', type: 'image', playback });
+  assert.equal(words.playWords(pic()), 'On screen the usual 22 seconds');
+  assert.equal(words.playWords(pic({ to: [] })), 'On screen the usual 22 seconds');
+  assert.equal(words.playWords(pic({ duration: 8, to: ['YQM'] })), 'On screen 8 seconds. Only on flights to Moncton (YQM)');
+  assert.equal(words.playWords(pic({ to: ['yqm', 'YQM', 7, 'Moncton', 'YHZ'] })), 'On screen the usual 22 seconds. Only on flights to Moncton (YQM), Halifax (YHZ)');
+  for (const junk of ['YQM', 7, {}, [null, 'x']]) assert.equal(words.adCities(pic({ to: junk })).length, 0, JSON.stringify(junk));
+});
+
+test('Media: one ad only whose main ad is for some flights: the hint says what plays on the others', async () => {
+  const ui = await open({ section: 'look' });
+  const lib = ui.api.kept('media-library');
+  ui.api.env.FIDS_USERS.m.set('media-library', JSON.stringify({ ...lib, items: lib.items.map((i) => (i.id === 'pic' ? { ...i, playback: { to: ['YQM'] } } : i)) }));
+  ui.click('nav-media'); await ui.until(() => ui.has('ads-AC'), 'the ads');
+  ui.click('ads-AC');
+  assert.match(ui.words(), /Only the main ad plays, every time the pictures come round\. On a flight it is not for, the first ad for that flight plays instead\./);
+  await ui.settled();
+});
+
 test('Media: "indefinite", the old menu\'s stay until the next flight, is the usual 22 seconds, as on the gate screens', () => {
   const { words } = make({});
   const t = (duration) => words.adSeconds({ playback: { duration } });
@@ -937,8 +1031,72 @@ test('Media: only an Admin has the ad controls', async () => {
   ui.click('item-film');
   assert.equal(ui.$('item-seconds').disabled, true);
   assert.ok(!ui.has('save-playback'));
+  assert.equal(ui.$('item-flights-0').disabled, true, 'which flights: shown, not offered');
+  assert.ok(!ui.has('save-flights'));
   await ui.settled();
   assert.deepEqual(ui.api.writes(), []);
+});
+
+test('Media: without an Admin the cities of an ad are named, and cannot be changed', async () => {
+  for (const who of ['desk', 'lobby']) {
+    const ui = await open({ who, section: 'media', more: (put) => put('media-library', { items: [{ id: 'pic', type: 'image', category: 'ads', source: 'upload', url: make({}).addresses.PICTURES + 'media-library/pic.png', label: 'Beach', playback: { to: ['YQM'] } }] }) });
+    ui.click('item-pic');
+    assert.equal(ui.$('item-flights-1').checked, true, who);
+    for (const id of ['item-flights-0', 'item-flights-1']) assert.equal(ui.$(id).disabled, true, who + ' ' + id);
+    assert.match(ui.text('item-flights-part'), /Moncton \(YQM\)/);
+    for (const id of ['flights-find', 'flight-off-YQM', 'save-flights']) assert.ok(!ui.has(id), who + ' ' + id);
+    // and the server refuses them whatever the page shows
+    const token = await ui.api.login(who, ui.password);
+    const r = await ui.api.fetch(make({}).addresses.API + '/api/media-library/pic', { method: 'PATCH', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ playback: { to: null } }) });
+    assert.equal(r.status, 403, who);
+    assert.deepEqual(ui.api.kept('media-library').items[0].playback, { to: ['YQM'] });
+  }
+});
+
+test('Media: the server keeps the cities of an ad as codes, refuses anything else, and hands them to the gate screens', async () => {
+  const ui = await open({ section: 'media' });
+  const token = await ui.api.login('admin', ui.password), API = make({}).addresses.API;
+  const patch = async (body) => { const r = await ui.api.fetch(API + '/api/media-library/film', { method: 'PATCH', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, json: await r.json() }; };
+  const film = () => ui.api.kept('media-library').items.find((i) => i.id === 'film');
+  const codes = (n) => Array.from({ length: n }, (_, i) => 'Y' + String.fromCharCode(65 + Math.floor(i / 26)) + String.fromCharCode(65 + (i % 26)));
+
+  // taken: trimmed, in capitals, each once
+  let r = await patch({ playback: { to: [' yqm ', 'YFC', 'YQM', 'yfc'], duration: 30 } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.item.playback, { duration: 30, to: ['YQM', 'YFC'] });
+  assert.deepEqual(film().playback, { duration: 30, to: ['YQM', 'YFC'] });
+  // the public answer the gate screens read has them, with no sign-in
+  const open1 = await (await ui.api.fetch(API + '/api/media-library')).json();
+  assert.deepEqual(open1.items.find((i) => i.id === 'film').playback, { duration: 30, to: ['YQM', 'YFC'] });
+
+  // a change that does not name them leaves them (a name, a kind, a time, a loop)
+  for (const body of [{ label: 'Film two' }, { category: 'ads' }, { playback: {} }, { playback: { loop: false, duration: 45 } }]) {
+    assert.equal((await patch(body)).status, 200);
+    assert.deepEqual(film().playback.to, ['YQM', 'YFC'], JSON.stringify(body));
+  }
+  // refused with the reason, and nothing of that change is kept
+  const before = JSON.stringify(ui.api.kept('media-library'));
+  for (const bad of ['YQM', '', 7, true, false, {}, ['Moncton'], ['YQ'], ['CYQM'], ['Y1M'], [''], [null], [7], ['YQM', 'x'], [['YQM']], codes(21)]) {
+    r = await patch({ label: 'Other', playback: { to: bad, duration: 60 } });
+    assert.equal(r.status, 400, JSON.stringify(bad));
+    assert.match(r.json.error, /^to must be (a list of three-letter airport codes, like YQM|20 airports at most)$/, JSON.stringify(bad));
+    assert.equal(JSON.stringify(ui.api.kept('media-library')), before, JSON.stringify(bad));
+  }
+  // twenty is the most, counted once each
+  r = await patch({ playback: { to: codes(20).concat(codes(5)) } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(film().playback.to, codes(20));
+  // none, or an empty list, takes them off: every flight again
+  for (const none of [null, []]) {
+    await patch({ playback: { to: ['YQM'] } });
+    assert.deepEqual(film().playback.to, ['YQM']);
+    assert.equal((await patch({ playback: { to: none } })).status, 200);
+    assert.deepEqual(film().playback, { duration: 45, loop: false }, JSON.stringify(none));
+  }
+  // the time and the loop are still checked beside them
+  assert.match((await patch({ playback: { to: ['YQM'], duration: 2 } })).json.error, /seconds/);
+  assert.match((await patch({ playback: { to: ['YQM'], loop: 1 } })).json.error, /true or false/);
+  assert.equal(film().playback.to, undefined);
 });
 
 test('Media: the server keeps only what a gate screen can play', async () => {
@@ -1754,6 +1912,7 @@ test('leaving with something typed and not saved asks first: the airport name, a
     ['media', 'add-file', () => { const n = ui.$('file'); n.files = [new File([PNG_BYTES], 'sale.png', { type: 'image/png' })]; send(n, 'change'); }],
     ['media', 'add-youtube', () => ui.type('youtube-address', 'https://youtu.be/abcDEF12345')],
     ['media', 'item-film', () => ui.type('item-seconds', '30')],
+    ['media', 'item-film', () => ui.choose('item-flights-1')],
     ['media', 'item-pic', () => ui.type('item-name', 'Winter sale')],
     ['people', 'add-person', () => ui.type('person-name', 'gate.two')],
     ['people', 'password-desk', () => ui.type('pass-1', 'x')]

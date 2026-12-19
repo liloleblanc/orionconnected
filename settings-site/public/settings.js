@@ -300,6 +300,8 @@
   ];
   // Time on screen, in seconds, as the server keeps it (mediaPlaybackProblem).
   var AD_SECONDS = { least: 3, most: 600, usual: 22 };
+  // The most cities one ad may be kept to (playback.to, MEDIA_CITIES_MAX there).
+  var AD_CITIES_MOST = 20;
   // What a file may be, as the server takes it (UPLOAD_USES in
   // workers/fids-proxy.js, which reads the kind from the file itself, v24251):
   // pictures for everything, videos for ads only, an SVG for a logo only.
@@ -532,6 +534,13 @@
     return n > 0 ? Math.round(Math.max(AD_SECONDS.least, Math.min(AD_SECONDS.most, n))) : 0;
   }
   function adLoops(i) { return plainObject(i && i.playback).loop !== false; }
+  /** The airports an ad is kept to (playback.to), as the gate screens read them
+   *  (fidsAdForFlight, fids-core.js): none means every flight of the airline. */
+  function adCities(i) {
+    var to = plainObject(i && i.playback).to, out = [];
+    (Array.isArray(to) ? to : []).forEach(function (c) { c = typeof c === 'string' ? c.trim().toUpperCase() : ''; if (/^[A-Z]{3}$/.test(c) && out.indexOf(c) === -1) out.push(c); });
+    return out;
+  }
   function fileSize(bytes) {
     var n = Number(bytes) || 0;
     if (!n) return '';
@@ -883,7 +892,7 @@
     fill(node, [mark ? el('span', { class: 'mark' }, mark) : null, el('span', {}, now.text)]);
   }
   // A panel's line, and the line of the section it was opened from.
-  var HOMES = { screen: 'screens', item: 'library', playback: 'library', file: 'library', youtube: 'library', 'ads-add': 'ads', 'drop-set': 'colours', many: 'font', person: 'people', password: 'people', airports: 'people' };
+  var HOMES = { screen: 'screens', item: 'library', playback: 'library', flights: 'library', file: 'library', youtube: 'library', 'ads-add': 'ads', 'drop-set': 'colours', many: 'font', person: 'people', password: 'people', airports: 'people' };
   /** The result of a save, under its control; when that is in a panel that
    *  has closed since (Esc, Back, Cancel), on the section's own line too. */
   function report(change, kind, text) {
@@ -2512,9 +2521,13 @@
    * loop (v24240). When the time is up, the video under way plays to its end.
    * A single video played once ends its turn at its own end, whatever its
    * time: a short one before it, a long one after it. A playlist starts each
-   * turn at its next video.
+   * turn at its next video. Then the flights it is kept to, when it is (v24275).
    */
   function playWords(i) {
+    var cities = adCities(i);
+    return timeWords(i) + (cities.length ? '. Only on flights to ' + cities.map(place).join(', ') : '');
+  }
+  function timeWords(i) {
     var secs = adSeconds(i), time = secs ? secs + ' seconds' : 'the usual ' + AD_SECONDS.usual + ' seconds';
     if (i.type !== 'video') return 'On screen ' + time;
     if (!adLoops(i) && !isPlaylist(i)) return 'Plays once, to its end';
@@ -2566,9 +2579,11 @@
   function itemPanel(id) {
     var first = itemById(id), name = first ? tidy(first.label) : '';
     if (!first) return;
-    state.lines.item = null; state.lines.playback = null;
+    state.lines.item = null; state.lines.playback = null; state.lines.flights = null;
     // the time on screen as typed ('' is the usual), and the loop (videos)
     var seconds = adSeconds(first) ? String(adSeconds(first)) : '', loops = adLoops(first);
+    // the flights: every one of the airline, or only those to the cities picked
+    var cities = adCities(first), only = cities.length > 0;
     var press = function () {
       var label = tidy(name).slice(0, 80);
       if (!label) { say('item', 'bad', 'Give it a name.'); return; }
@@ -2595,13 +2610,28 @@
         done: takeLibrary
       });
     };
+    var pressFlights = function () {
+      var i = itemById(id), sent = only ? cities.slice() : [];
+      if (!i) return;
+      // never saved as every flight without a word
+      if (only && !sent.length) { say('flights', 'bad', 'Not saved: no city is picked. Add one, or choose "Every flight of the airline".'); return; }
+      if (sent.length > AD_CITIES_MOST) { say('flights', 'bad', 'Not saved: that is ' + sent.length + ' cities. Pick ' + AD_CITIES_MOST + ' at most.'); return; }
+      save({
+        line: 'flights', record: 'library', what: 'The flights of "' + itemName(i) + '"',
+        words: 'Saved. It plays ' + (sent.length ? 'only on flights to ' + sent.map(place).join(', ') : 'on every flight of its airline') + '. ' + GATE_LATER,
+        send: function () { return { method: 'PATCH', path: '/api/media-library/' + encodeURIComponent(id), body: { playback: { to: sent.length ? sent : null } } }; },
+        kept: function (a) { return !!plainObject(a.item).id && sameCities(adCities(a.item), sent); },
+        done: takeLibrary
+      });
+    };
     openPanel({
       title: 'Library item', wide: true,
-      // a new name, or a time on screen or loop, typed and not saved
+      // a new name, a time on screen or loop, or other flights, not saved
       typed: function () {
         var i = itemById(id);
         if (!i || !isAdmin()) return false;
-        var play = (i.category || 'ads') === 'ads' && (tidy(seconds) !== (adSeconds(i) ? String(adSeconds(i)) : '') || (i.type === 'video' && loops !== adLoops(i)));
+        var play = (i.category || 'ads') === 'ads' && (tidy(seconds) !== (adSeconds(i) ? String(adSeconds(i)) : '') || (i.type === 'video' && loops !== adLoops(i))
+          || only !== adCities(i).length > 0 || (only && !sameCities(cities, adCities(i))));
         return tidy(name) !== tidy(i.label) || play;
       },
       draw: function () {
@@ -2614,7 +2644,7 @@
             el('input', { type: 'text', id: 'item-name', class: 'field', maxlength: '80', value: name, disabled: !admin, on: { input: function (e) { name = e.target.value; }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); press(); } } } }),
             admin ? button('Save', { id: 'save-item', on: { click: press } }, 'primary') : null)),
           line('item'),
-          (i.category || 'ads') === 'ads' ? playControls(i, admin) : null,
+          (i.category || 'ads') === 'ads' ? [playControls(i, admin), flightControls(admin)] : null,
           el('p', { class: 'quiet' }, itemWords(i) + '. ' + (labelOf(MEDIA_KINDS, i.category || 'ads') || 'Gate screen ads') + '. Added ' + (when(Number(i.uploadedAt)) || 'some time ago') + '.'),
           el('p', { class: 'quiet' }, used.length ? 'Plays on the gate screens of ' + used.map(airlineName).join(', ') + '.' : 'No airline plays it.'),
           logos.length ? el('p', { class: 'quiet', id: 'item-logo-of' }, logoWords(logos)) : null,
@@ -2636,6 +2666,29 @@
         admin && video ? el('div', { class: 'actions left' }, button('Save', { id: 'save-playback', on: { click: pressPlay } }, 'primary')) : null,
         line('playback'));
     }
+    // v24275 — which flights it plays on, by where they go (playback.to): a
+    // video about a city plays to the people going there, not to the ones
+    // leaving it. It has its own Save, beside what it saves.
+    function flightControls(admin) {
+      var changed = function () { say('flights', '', ''); draw(); }, add = cities.length ? 'Add another city' : 'Add a city';
+      return el('div', { class: 'ask', id: 'item-flights-part' },
+        el('span', { class: 'over' }, 'Which flights'),
+        choice({ id: 'item-flights', label: 'Which flights', options: [{ value: 'every', label: 'Every flight of the airline' }, { value: 'only', label: 'Only flights to these cities' }], value: only ? 'only' : 'every', disabled: !admin, pick: function (v) { only = v === 'only'; changed(); } }),
+        only ? [
+          el('p', { class: 'hint' }, 'It plays at the gate of a flight that goes there, or stops there on the way, at any airport.'),
+          cities.length ? el('ul', { class: 'rows', 'aria-label': 'Cities picked' }, cities.map(function (c) {
+            return el('li', {}, el('span', { class: 'row-words' }, el('b', {}, place(c))),
+              admin ? button('Remove', { id: 'flight-off-' + c, 'aria-label': 'Remove ' + place(c), on: { click: function () { cities.splice(cities.indexOf(c), 1); changed(); focusAgain('save-flights'); } } }, 'quiet-danger') : null);
+          })) : null,
+          admin ? el('div', { class: 'ask' }, el('label', { for: 'flights-find' }, add),
+            finder({ id: 'flights-find', label: add, hint: 'Type a name or code', free: /^[A-Z]{3}$/, none: 'No airport of ours by that name. Its own three-letter code works too: JFK, not NYC.',
+              options: AIRPORTS.filter(function (a) { return cities.indexOf(a[0]) === -1; }),
+              pick: function (c) { if (cities.indexOf(c) === -1) cities.push(c); changed(); } })) : null
+        ] : null,
+        admin ? el('div', { class: 'actions left' }, button('Save', { id: 'save-flights', 'aria-label': 'Save which flights', on: { click: pressFlights } }, 'primary')) : null,
+        line('flights'));
+    }
+    function sameCities(a, b) { return a.slice().sort().join() === b.slice().sort().join(); }
   }
   // v24247 — THE LOGO OF AN AIRPORT IS NOT DELETED. The server refuses it
   // (handleDeleteLibraryItem, 409 with the airports); this page names them
@@ -2779,7 +2832,7 @@
     return el('div', { class: 'ad-list' },
       el('h4', {}, slot === 'videos' ? 'Videos' : 'Pictures'),
       choice({ id: 'ads-mode-' + slot, label: 'How the ' + what + ' play', options: AD_MODES, value: mode, disabled: !admin, pick: function (v) { adsMode(code, slot, v); } }),
-      el('p', { class: 'hint' }, mode === 'single' ? 'Only the main ad plays, every time the ' + what + ' come round.' : 'Each takes its turn, in this order, starting from the main ad.'),
+      el('p', { class: 'hint' }, mode === 'single' ? 'Only the main ad plays, every time the ' + what + ' come round.' + (adCities(itemById(main)).length ? ' On a flight it is not for, the first ad for that flight plays instead.' : '') : 'Each takes its turn, in this order, starting from the main ad.'),
       el('ul', { class: 'rows' }, list.map(function (id, k) {
         var i = itemById(id), n = from + k, name = i ? itemName(i) : 'it', isMain = id === main;
         return el('li', {}, i ? thumb(i) : null,
@@ -3321,11 +3374,11 @@
     lists: {
       AIRPORTS: AIRPORTS, THEMES: THEMES, FONTS: FONTS, ROW_SIZES: ROW_SIZES, LOGO_SIZES: LOGO_SIZES, WEATHER_ICONS: WEATHER_ICONS, FLOORS: FLOORS, ROW_COLOURS: ROW_COLOURS, AIRLINE_COLUMN: AIRLINE_COLUMN,
       SCREEN_BOARDS: SCREEN_BOARDS, SCREEN_LANGS: SCREEN_LANGS, SCREEN_VIEWS: SCREEN_VIEWS, SCREEN_TURNS: SCREEN_TURNS, SCREEN_BLOCKS: SCREEN_BLOCKS, BELT: BELT, ROLES: ROLES, MEDIA_KINDS: MEDIA_KINDS, UPLOAD_KINDS: UPLOAD_KINDS, LIMITS: LIMITS, SCREEN_CODE: SCREEN_CODE, GATE: GATE,
-      COLOUR_KEYS: COLOUR_KEYS, COLOUR_PARTS: COLOUR_PARTS, AIRLINES: AIRLINES, AD_MODES: AD_MODES, AD_SECONDS: AD_SECONDS, TICKER_MESSAGES: TICKER_MESSAGES, DAY_NIGHT_LOOKS: DAY_NIGHT_LOOKS,
+      COLOUR_KEYS: COLOUR_KEYS, COLOUR_PARTS: COLOUR_PARTS, AIRLINES: AIRLINES, AD_MODES: AD_MODES, AD_SECONDS: AD_SECONDS, AD_CITIES_MOST: AD_CITIES_MOST, TICKER_MESSAGES: TICKER_MESSAGES, DAY_NIGHT_LOOKS: DAY_NIGHT_LOOKS,
       BOARD_LANGS: BOARD_LANGS, QUEBEC: QUEBEC, ENGLISH_SPANISH: ENGLISH_SPANISH,
       SCREEN_BGS: SCREEN_BGS, SCREEN_BG_PICS_MAX: SCREEN_BG_PICS_MAX
     },
-    words: { savedLine: savedLine, notSavedLine: notSavedLine, outcome: outcome, place: place, dockLists: dockLists, screenProblem: screenProblem, choicesProblem: choicesProblem, choicesWords: choicesWords, fileProblem: fileProblem, fileTypes: fileTypes, fileWords: fileWords, youtubeId: youtubeId, youtubeRef: youtubeRef, adSeconds: adSeconds, PASSWORD_REFUSED: PASSWORD_REFUSED, USER_NAME: USER_NAME, madePassword: madePassword, NOT_SENT: NOT_SENT, usualLangs: usualLangs, langsOf: langsOf, langsProblem: langsProblem },
+    words: { savedLine: savedLine, notSavedLine: notSavedLine, outcome: outcome, place: place, dockLists: dockLists, screenProblem: screenProblem, choicesProblem: choicesProblem, choicesWords: choicesWords, fileProblem: fileProblem, fileTypes: fileTypes, fileWords: fileWords, youtubeId: youtubeId, youtubeRef: youtubeRef, adSeconds: adSeconds, adCities: adCities, playWords: playWords, PASSWORD_REFUSED: PASSWORD_REFUSED, USER_NAME: USER_NAME, madePassword: madePassword, NOT_SENT: NOT_SENT, usualLangs: usualLangs, langsOf: langsOf, langsProblem: langsProblem },
     colours: { readable: readable, contrast: contrast },
     addresses: { API: API, PICTURES: PICTURES }
   };

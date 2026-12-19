@@ -329,6 +329,9 @@ img.broken { visibility: hidden; }
 .panel-body > .actions:last-child { margin-top: 20px; }
 .panel-body > .between { margin-top: 18px; }
 .panel .found { position: static; margin-top: 6px; max-height: 220px; box-shadow: none; }
+/* the list opens inside the finder here, so its icon stays beside the field, not halfway down both */
+.panel .finder > .icon { top: 22px; }
+.panel-body > .ask + .quiet { margin-top: 16px; }
 .viewer { display: grid; place-items: center; min-height: 160px; padding: 10px; border-radius: 10px; background: #e9edf1; }
 .viewer img, .viewer video { max-height: 340px; width: auto; }
 .viewer .quiet { color: #52637a; }

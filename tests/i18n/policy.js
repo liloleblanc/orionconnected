@@ -89,7 +89,10 @@ const PASSENGER_SCRIPTS = [
   // codes, numbers, zone names and place names, no words of its own
   'fids-current/js/earth-places.js',
   'fids-current/js/studio-airports.js',
-  'fids-current/data/airline-colors.js'
+  'fids-current/data/airline-colors.js',
+  // which video of a YouTube list is about which city: video ids and airport
+  // codes, no words
+  'fids-current/data/ad-city-videos.js'
 ];
 
 // Stylesheets passenger pages load. Checked for CSS `content:` text (B9).
