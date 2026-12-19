@@ -447,7 +447,8 @@ test('home.js paints the homepage: the index, the nine languages, the switch, th
   // the boards' links go to the screen picker on a computer; on a phone to
   // the address of the boards, whose opener asks board or app (v24145: a
   // phone is asked at every arrival, so this link no longer answers for it)
-  for (const a of p.$$('[data-boards-link]')) assert.equal(a.href, 'https://fids.orionconnected.com/picker');
+  // v24270: in the language the reader reads here
+  for (const a of p.$$('[data-boards-link]')) assert.equal(a.href, 'https://fids.orionconnected.com/picker?lang=en');
   for (const page of ['home.html', 'credits.html']) {
     const links = loadPage(page, { ua: IPHONE }).$$('[data-boards-link]');
     assert.ok(links.length >= 2, page);
@@ -565,6 +566,8 @@ test('the next page speaks the same language, even when the choice cannot be sav
   for (const a of s.$$('a[href^="/credits"]')) assert.equal(a.getAttribute('href'), '/credits?lang=de');
   // a link to a file, to a part of the page, to another site or an address stays as written
   const c = loadPage('credits.html', { url: 'https://www.orionconnected.com/credits?lang=pt' });
+  // v24270: the screen picker too, from both pages
+  for (const x of [s, c]) for (const b of x.$$('[data-boards-link]')) assert.equal(b.href, 'https://fids.orionconnected.com/picker?lang=' + x.html.getAttribute('lang'));
   assert.deepEqual(pageLinks(c).map((a) => a.getAttribute('href')), ['/?lang=pt', '/credits?lang=pt']);
   for (const h of ['/logos/icons/LICENSE-Apache-2.0.txt', '/logos/weather/animated/LICENSE-MIT.txt', '/fonts/bricolage/OFL.txt', '#main',
     'mailto:contact@orionconnected.com', 'https://epcotfont.com', 'https://orionconnected.app']) {
@@ -838,7 +841,7 @@ test('the links go where they should', () => {
   assert.match(HOME, /href="https:\/\/fids\.orionconnected\.com\/picker" data-boards-link/, 'the live boards');
   assert.match(JS, /var LIVE_BOARDS = 'https:\/\/fids\.orionconnected\.com\/picker';/);
   assert.match(JS, /var PHONE_BOARDS = 'https:\/\/fids\.orionconnected\.com\/';/);
-  assert.match(JS, /var to = isPhone\(\) \? PHONE_BOARDS : LIVE_BOARDS;/);
+  assert.match(JS, /var to = isPhone\(\) \? PHONE_BOARDS : LIVE_BOARDS \+ '\?lang=' \+ encodeURIComponent\(l\);/);
   assert.doesNotMatch(JS, /PHONE_APP/, 'no link of the homepage decides board or app for a phone');
   // a phone is told apart by the boards' own rule (fids-core.js PHONE
   // HANDOFF): the user agent alone

@@ -252,7 +252,7 @@ test('a change of languages draws the words at once and never runs the refill in
   assert.match(CORE, /function _shownLangChanged\(\) \{\s*try \{ if \(typeof window !== 'undefined' && typeof window\.ocfEarthWords === 'function'\) window\.ocfEarthWords\(\); \} catch \(e\) \{\}/);
   const tick = CORE.slice(CORE.indexOf('function tick_carousel() {'), CORE.indexOf('function startPaging() {'));
   assert.match(tick, /lang = \(langs && langs\[_slideIdx\]\) \|\| 'en';[\s\S]*render\(\);[\s\S]*_shownLangChanged\(\);\s*\}/);
-  const rot = CORE.slice(CORE.indexOf('function startLangRotation() {'), CORE.indexOf('function _startLangRotation_WITHDRAWN() {'));
+  const rot = CORE.slice(CORE.indexOf('function startLangRotation() {'), CORE.indexOf('function toggleLang(l) {'));
   assert.match(rot, /lang = langs\[langIdx\];\s*updateTicker\(\);\s*if \(data\.dep\.length \|\| data\.arr\.length\) render\(\);\s*_shownLangChanged\(\);/);
   // and a change of the board's languages reaches the floor whatever the
   // buttons, the ticker or the rotation do before it

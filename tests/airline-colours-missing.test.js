@@ -268,21 +268,21 @@ test('the flight page keeps the square of every other page, unless that square s
 // to 4.24 to 1 on the pale even rows of the light presets, and at 3.2 to 1 on the even row of mist.
 const fnBody = (src, from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a + from.length); assert.ok(a >= 0 && b > a, from); return src.slice(a, b); };
 const fidsContrast = new Function(fnBody(CORE, 'function _fidsRelLum(c) {', 'function _fidsInk(') + '\nreturn _fidsContrast;')();
-const THEMES = new Function(fnBody(CORE, 'const THEMES = {', 'const THEME_LIST') + '\nreturn THEMES;')();
-const groundsOf = new Function('document', 'getComputedStyle', 'THEMES', 'currentTheme',
+const THEMES = require('./old-preset-rows.js');
+const groundsOf = new Function('document', 'getComputedStyle',
   fnBody(CORE, 'function _boardRowGrounds() {', '// IATA → emblem-only icon URL') + '\nreturn _boardRowGrounds;');
 const nameInk = new Function('_brandColor', '_nameGrounds', '_fidsContrast', 'wordmarkVariant', '_hexLum',
   fnBody(CORE, '      if (_brandColor && _nameGrounds.length === 2) {', '    } catch (e) {}') + '\nreturn _brandColor;');
 // a board of stand-in elements: the computed background of each is its own, as getComputedStyle gives it
-function board(rowBgs, tableBg, dynamic, sheetTheme) {
+function board(rowBgs, tableBg, sheetTheme) {
   const el = (bg, parent) => ({ nodeType: 1, bg, parentElement: parent });
   const html = el('rgba(0, 0, 0, 0)', null), body = el('rgb(0, 0, 0)', html), table = el(tableBg, body), tbody = el('rgba(0, 0, 0, 0)', table);
   body.dataset = sheetTheme ? { fidsTheme: sheetTheme } : {};
   const rows = rowBgs.map((bg) => { const tr = el(bg, tbody), td = el('rgba(0, 0, 0, 0)', tr); tr.querySelector = (q) => (/^td/.test(q) ? td : null); return tr; });
   tbody.children = rows;
-  return { body, querySelectorAll: () => rows, getElementById: (id) => (id === 'fidsTable' ? table : (id === 'dynamicTheme' && dynamic) ? {} : null) };
+  return { body, querySelectorAll: () => rows, getElementById: (id) => (id === 'fidsTable' ? table : null) };
 }
-const read = (doc, theme) => groundsOf(doc, (e) => ({ backgroundColor: e.bg }), THEMES, theme || 'gold')();
+const read = (doc) => groundsOf(doc, (e) => ({ backgroundColor: e.bg }))();
 
 test('the typed row name: the stripes of the board as painted, read once a page', () => {
   assert.match(CORE, /const _nameGrounds = _boardRowGrounds\(\);\n  const _newHtml = pageFlights\.map\(f => \{/);
@@ -290,10 +290,9 @@ test('the typed row name: the stripes of the board as painted, read once a page'
   assert.deepEqual(read(board(['rgb(231, 227, 221)', 'rgb(221, 215, 208)', 'rgb(231, 227, 221)'], 'rgb(199, 210, 221)')), ['#e7e3dd', '#ddd7d0']);
   // a see-through stripe laid over the table under it (the default board: no odd ground, a 2.5 per cent white even one)
   assert.deepEqual(read(board(['rgba(0, 0, 0, 0)', 'rgba(255, 255, 255, 0.025)'], 'rgb(12, 30, 58)')), ['#0c1e3a', '#12243f']);
-  // no row yet: the preset in use where no stylesheet theme paints the rows, else the ground of the table
-  assert.deepEqual(read(board([], 'rgb(12, 30, 58)', true), 'gold'), [THEMES.gold.rowOdd, THEMES.gold.rowEven]);
-  assert.deepEqual(read(board([], 'rgb(199, 210, 221)', true, 'mist'), 'gold'), ['#c7d2dd', '#c7d2dd']);
-  assert.deepEqual(read(board([], 'rgb(12, 30, 58)', false)), ['#0c1e3a', '#0c1e3a']);
+  // no row yet: the ground of the table
+  assert.deepEqual(read(board([], 'rgb(199, 210, 221)', 'mist')), ['#c7d2dd', '#c7d2dd']);
+  assert.deepEqual(read(board([], 'rgb(12, 30, 58)')), ['#0c1e3a', '#0c1e3a']);
 });
 
 test('the typed row name keeps its accent only where it reads at 4.5 to 1 on both stripes', () => {

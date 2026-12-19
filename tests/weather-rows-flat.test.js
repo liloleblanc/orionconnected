@@ -294,7 +294,7 @@ test('the chooser: never the white set where white would vanish; otherwise the s
 test('every airline palette and every board preset: white set only where white holds 3:1, colour set wherever it would vanish', () => {
   const INK = vm.runInNewContext(['_fidsRelLum', '_fidsContrast', '_fidsInk'].map((n) => fnSource(CORE, n)).join('\n') + '\n({ _fidsInk });');
   const AB = new Function('window', rd('fids-current/data/airline-colors.js') + '\nreturn window.AIRLINE_BRAND_COLORS;')({});
-  const THEMES = table('THEMES');
+  const THEMES = require('./old-preset-rows.js');
   const cases = [];
   for (const [code, p] of Object.entries(AB)) {
     for (const k of ['r1', 'r2', 'r3', 'body']) {
@@ -461,7 +461,7 @@ test('each icon wears the drawing where half of each of its parts stands at 3:1,
 test('every airline palette, every board preset and every status: what each icon wears can be seen', () => {
   const INK = vm.runInNewContext(['_fidsRelLum', '_fidsContrast', '_fidsInk'].map((n) => fnSource(CORE, n)).join('\n') + '\n({ _fidsInk });');
   const AB = new Function('window', rd('fids-current/data/airline-colors.js') + '\nreturn window.AIRLINE_BRAND_COLORS;')({});
-  const THEMES = table('THEMES');
+  const THEMES = require('./old-preset-rows.js');
   const cases = [];
   for (const [code, p] of Object.entries(AB)) {
     for (const k of ['r1', 'r2', 'r3', 'body']) {

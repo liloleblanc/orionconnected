@@ -77,7 +77,7 @@ function app(opts) {
     YQM_BELT_MAIN: '2', YQM_BELT_OVERFLOW: '1', BOOT_GATE: opts.gate || '', BOOT_BELT: opts.belt || '',
     DETAIL_F: null, DETAIL_K: '', WX_ON: true, ACI: {}, AIRLINE: { AC: 'Air Canada', WS: 'WestJet', UA: 'United' }, TRK_DOOR: '', IC_CAL: '', IC_OFF: '', BoardStrings: BS,
     langRes: () => opts.lang || 'en', T: (k) => k, esc: (s) => String(s), svg: () => '', capFirst: (s) => s,
-    dayLabel: (d) => 'DAY ' + d, apToday: () => '2026-12-18', statusOf: (f) => ({ c: f.state, t: f.state }), timeAt: () => '', clk: (s) => s,
+    dayLabel: (d) => 'DAY ' + d, apToday: () => '2026-12-18', statusOf: (f) => ({ c: f.state, t: f.state }), timeAt: () => '', clk: (s) => s, clkText: (s) => s, wmUrls: () => null,
     skeletonHtml: () => 'WAIT', emptyHtml: (a, t) => t, feedDownText: () => 'FEED DOWN', feedDownName: () => '', CITY: { YSJ: 'Saint John' },
     tileHtml: () => '', wmHtml: () => '', airlineName: (f) => f.airline, placeHtml: (f) => f, cardPlace: (f) => f.cityIata, dispIata: (c) => c,
     heroColors: () => ({ bg: '#000', ink: '#fff' }), heroBrand: () => '', opLogoHtml: () => '', liveryImg: () => '', acPlane: () => ({ nm: 'PLANE' }), wxCodeOf: (f) => f.cityIata, wxTemp: () => '',
@@ -89,6 +89,7 @@ function app(opts) {
   vm.createContext(ctx);
   vm.runInContext([line(/^const TRK_FRESH_MS=[^\n]*/m), line(/^const TRK_WINDOW_MS=[^\n]*/m), line(/^const TRK_TAXI_MS=[^\n]*/m), line(/^var BIDS_WINDOW_TRAIL_MS = [^\n]*/m),
     fnOf('adbTs'), fnOf('b5LandedTs'), fnOf('inboundHasArrived'), fnOf('inboundOnStand'), fnOf('trkBoardRow'), fnOf('trkKm'), fnOf('followSteps'), fnOf('isDone'), fnOf('movedTime'), fnOf('flightKey'), fnOf('trkFill'),
+    fnOf('timeHtml'), fnOf('pillHtml'), fnOf('slotHtml'), fnOf('flightNo'), fnOf('viaHtml'), fnOf('placeCodes'),
     PAGES, 'this.at=()=>PL&&{kind:PL.kind,key:PL.key,term:PL.term,q:PL.q,name:PL.name};this.rows=()=>PL_ROWS;this.NOTE=PL_NOTE;this.TWICE=PL_TWICE;'].join('\n'), ctx);
   ctx.body = () => els.plBody ? els.plBody.innerHTML : '';
   ctx.url = () => steps[cur].url; ctx.step = () => cur; ctx.up = (id) => !!(els[id] && els[id]._c.has('show'));
@@ -144,7 +145,7 @@ test('a gate reads the same however it is written: 53 B, 53-b; a dash is no gate
   assert.equal(names(app({ list }).plRows(list, P('gate', '53'))), 'AC2');
 });
 
-const SLOT5 = '<div class="slot"><div class="k">gate</div><div class="v">5</div></div>';
+const SLOT5 = '<div class="gt"><span class="k">gate</span><span class="v"><bdi>5</bdi></span></div>';
 test('a moved flight is on the page of its new gate, and the page it left says so to the reader who saw it there', () => {
   const f = dep('AC1', 30, '4'), other = dep('AC2', 90, '4');
   const A = app({ list: [f, other] });
@@ -438,19 +439,29 @@ test('a card under the page of its gate is not drawn again by a refresh, so it a
 });
 
 // ── 5. THE WORDS ─────────────────────────────────────────────────────────
-// v24267 — the card of the list was drawn anew; the pages keep the rows they had
-test('the short rows are the page\'s own: nothing of the list\'s card draws or sizes them', () => {
+// v24267 — the card of the list was drawn anew. v24273: the short rows and the
+// card of a flight on the belt have its arrangement, in a sheet of their own
+test('a short row is arranged as the list\'s card is, in styles of its own', () => {
   const A = app({ list: [dep('AC1', 30, '4')] });
   const row = A.plRow(dep('AC2', 90, '4', { state: 'delayed', schedTime: '18:50', estTime: '19:20', via: ['YSJ'] }), 1);
   assert.match(row, /^<div class="plr" data-k="AC2\|[^"]+" role="button" tabindex="0" onclick="plOpen\(1\)" onkeydown="if\(event\.key==='Enter'\)plOpen\(1\)">/);
-  assert.match(row, /<div class="tcol"><div class="was">18:50<\/div><div class="hh moved">19:20<\/div><\/div>/, 'the new time big, the printed one struck');
-  assert.match(row, /<span class="sx"><b>YUL<\/b> · <span class="fno">AC2<\/span> · via Saint John<\/span><span class="st delayed">/);
-  assert.equal(A.plParts({ cityIata: '', flight: '4N527' }), '<span class="fno">4N527</span>', 'a part that is missing leaves no dot');
+  assert.match(row, /<div class="tl">depTime<\/div><div class="hh">18:50<\/div><span class="st delayed">/, 'the time says what it is, the status on its line');
+  assert.match(row, /delayed · <bdi>19:20<\/bdi>/, 'the new time stands in the status');
+  assert.match(row, /<span class="fno">2<\/span>/, 'the number after its airline, without the code');
+  assert.doesNotMatch(row, /AC2</); assert.doesNotMatch(row, /class="gt"/, 'the gate is the page');
+  assert.match(row, /<div class="sub">via Saint&nbsp;John<\/div>/);
+  // a flight that was moved has its new gate under its time
+  assert.match(A.plRow(dep('AC2', 90, '5'), 1, true), /^<div class="plr mv"[\s\S]*<div class="gt"><span class="k">gate<\/span><span class="v"><bdi>5<\/bdi><\/span><\/div><div class="to">/);
+  // on the belt: the number beside its airline, the code beside its city, and the time named, also of a flight that is down
+  const on = A.plBeltCard(arr('AC3', -10, '2', { state: 'arrived' }), 0);
+  assert.match(on, /<div class="pl-mk al">[\s\S]*<span class="fno">3<\/span><\/span><\/div><div class="pl-city">/);
+  assert.match(on, /<div class="pl-when"><div class="k">arrTime<\/div>/);
+  assert.match(A.plBeltCard(arr('AC3', 30, '2'), 0), /<div class="pl-when"><div class="k">arrives<\/div>/);
   assert.equal(A.plTime({ schedTime: '08:00', estTime: '08:00', state: 'ontime' }), '<div class="tcol"><div class="hh">08:00</div></div>');
   assert.match(A.plTime({ schedTime: '16:50', estTime: '17:05', state: 'arrived' }), /<div class="hh">17:05</, 'one that has gone is not amber');
-  // neither the markup nor the sheet of the pages leans on the card, and the lettering of
-  // the card (the file inside it gives its width) shows on the card alone
-  assert.doesNotMatch(PAGES.replace(/\/\/[^\n]*/g, ''), /fcard|timeHtml|slotHtml|pillHtml|rowHtml/);
+  // one wording for both (timeHtml, pillHtml, slotHtml, flightNo); the sheet is the pages' own:
+  // a size changed on the card leaves the pages as they are
+  assert.doesNotMatch(PAGES.replace(/\/\/[^\n]*/g, ''), /fcard|rowHtml/);
   assert.doesNotMatch(APP, /\.(?:pl-[a-z]+|plr)\b[^{}\n]*\.fcard|\.fcard\b[^{}\n]*\.(?:pl-rows|plr)\b/);
   assert.match(APP, /\n  span\.wm img\{display:none;\}\n  \.fcard span\.wm\{width:auto;\}/);
   assert.doesNotMatch(APP, /rowSubParts/);

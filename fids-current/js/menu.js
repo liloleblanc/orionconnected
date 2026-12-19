@@ -948,35 +948,6 @@ function acPickAirlineOverrideFromLibrary() {
   });
 }
 
-// Legacy direct-upload handler — kept as a fallback but the UI no longer
-// triggers it. Will be removed once Phase 2 is verified.
-async function acHandleAirlineLogoFile(file) {
-  if (!file) return;
-  var alInput = document.getElementById('acAirlineCode');
-  var al = (alInput.value || '').toUpperCase().trim();
-  if (!al || al.length < 2 || al.length > 3) { _acFlash('Enter a 2-3 letter airline IATA code first.', true); return; }
-  if (file.size > 5 * 1024 * 1024) { _acFlash('Logo too large (max 5 MB).', true); return; }
-  var code = _acCurrentCode();
-  _acFlash('Uploading override for ' + al + '…', false);
-  try {
-    var res = await _acFetch(_AC_WORKER_URL + '/api/airline-override/' + encodeURIComponent(code) + '/' + encodeURIComponent(al) + '/logo', {
-      method: 'POST',
-      headers: { 'Content-Type': file.type || 'application/octet-stream' },
-      body: file
-    });
-    if (!res.ok) {
-      var err = await res.json().catch(function() { return {}; });
-      throw new Error(err.error || ('HTTP ' + res.status));
-    }
-    _acFlash('Override saved.', false);
-    alInput.value = '';
-    try { delete window.FIDS_AIRPORT._airlineCache[code]; window.FIDS_AIRPORT.loadAirlineOverrides(code); } catch (e) {}
-    await acLoadOverrideList();
-  } catch (e) {
-    _acFlash('Upload failed: ' + e.message, true);
-  }
-}
-
 async function acDeleteAirlineOverride(airlineCode) {
   var code = _acCurrentCode();
   if (!confirm('Remove override for ' + airlineCode + ' at ' + code + '?')) return;
