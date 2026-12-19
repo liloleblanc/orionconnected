@@ -73,6 +73,9 @@
    piece: never split over two lines (AC / 1983, MONT- / JOLI), made smaller
    whole with their column instead */
 .fx-row>span[data-field="flight"]:not(.fx-airline),.fx-row>span[data-field="gate"],.fx-row>span[data-field="time"],.fx-row .fx-whole{white-space:nowrap}
+/* v24272: a row is in capitals, its time is not: '3:00am' as the clock of the
+   header and the boards write it, never '3:00AM' under '2:36am' */
+.fx-row>span[data-field="time"]{text-transform:none}
 .fx-logo{width:calc(48 * var(--dp));height:calc(48 * var(--dp));border-radius:calc(7 * var(--dp));background:transparent;display:grid;place-items:center;overflow:hidden}
 .fx-logo img{width:100%;height:100%;object-fit:contain}
 .fx-gate{color:#6cc7ff}

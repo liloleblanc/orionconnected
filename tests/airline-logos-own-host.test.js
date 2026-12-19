@@ -272,13 +272,6 @@ test('no line of code names a host that serves airline logos', () => {
     });
   }
   assert.deepEqual(found, []);
-  // the header themes name tiles of ours (they named fifteen Google addresses)
-  const THEME_LOGOS = the('THEME_LOGOS');
-  assert.ok(Object.keys(THEME_LOGOS).length >= 16);
-  for (const [name, u] of Object.entries(THEME_LOGOS)) {
-    assert.equal(outside(u), false, name + ': ' + String(u).slice(0, 60));
-    if (!/^data:/.test(u)) assert.ok(fs.existsSync(path.join(FC, u)), name + ': ' + u);
-  }
   // the app's copies are paths of ours
   const win = {};
   vm.runInNewContext(fs.readFileSync(path.join(JS, 'shared-names.js'), 'utf8'), { window: win });

@@ -230,7 +230,7 @@ test('tc() cases the city and keeps the code a code: "Montreal | MET", never "Mo
   // The phone gate's Next departure line read "PD2382 · Montreal | Met ·
   // 17:20": tc() title-cased the stored 'MONTREAL | MET' whole. The same
   // tc() feeds the phone gate's destination weather ('in ' + dest), the TV
-  // gate's next-departure footers and the welcome screen's line.
+  // gate's next-departure footers (the old welcome screen went in v24272).
   const win = hostWindow();
   const upAt = JS.indexOf('const _UPPER_TOKENS');
   const src = [
@@ -270,7 +270,6 @@ test('tc() cases the city and keeps the code a code: "Montreal | MET", never "Mo
   assert.match(mob, /const dest = tc\(loc \|\| currentFlight\.dest \|\| currentFlight\._locCity \|\| '—'\);/);
   assert.match(JS, /var nLoc = tc\(nextFlight\.dest \|\| '—'\);/);
   assert.match(JS, /const nLoc = tc\(nextFlight\.dest \|\| '—'\);/);
-  assert.match(JS, /var _nLoc = tc\(currentFlight\.dest \|\| currentFlight\._locCity \|\| ''\);/);
 });
 
 test('an airport logo\'s alt text names the display code too (screen readers read it out)', () => {

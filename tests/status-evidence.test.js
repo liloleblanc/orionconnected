@@ -664,8 +664,8 @@ test('(B) every reader of the gate\'s flight asks the same list', () => {
     assert.doesNotMatch(src, /> 10 \* 60000/, name + ' keeps no ten-minute copy of its own');
   }
   assert.match(fn('_gateLiveGates'), /if \(!_gateFlightLive\(f, now\)\) return;/, 'the walking pick shares the rule');
-  const showLine = line(CORE, /var _showFlight = [^;]+;/, '_showFlight');
-  assert.equal(showLine, 'var _showFlight = !!currentFlight;');
+  // (v24272: the second question, _showFlight, and the welcome screen only it could open are gone)
+  assert.doesNotMatch(CORE, /_showFlight/, 'the pick is asked once');
   assert.doesNotMatch(CORE, /_minsToDep3h/, 'no rounded clock of its own');
 });
 

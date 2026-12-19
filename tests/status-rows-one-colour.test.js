@@ -365,8 +365,7 @@ function hasOk(el, rel) {
 // ── 2. THE PAGES' STYLESHEETS ──────────────────────────────────────────────
 
 // every <link rel=stylesheet> and <style> of a page, in the page's order
-// (its scripts and comments set aside), then the theme rules fids-core.js
-// writes itself (applyTheme's dynamicTheme, its ${...} values filled in)
+// (its scripts and comments set aside)
 function pageRules(page) {
   const out = [];
   const html = read(page).replace(/<script\b[\s\S]*?<\/script[^>]*>|<!--[\s\S]*?--!?>/gi, (m) => m.replace(/[^\n]/g, ' '));
@@ -379,10 +378,6 @@ function pageRules(page) {
       sheetRules(read(href.replace(/^\//, '').split('?')[0]), href.split('?')[0], out);
     } else sheetRules(m[1], page + ' <style>', out);
   }
-  const a = CORE.indexOf("s.id = 'dynamicTheme';"), b = CORE.indexOf('s.textContent = `', a), e = CORE.indexOf('`;', b);
-  assert.ok(a > 0 && b > a && e > b, 'the theme rules applyTheme writes');
-  let n = 0;
-  sheetRules(CORE.slice(b + 's.textContent = `'.length, e).replace(/\$\{[^}]*\}/g, () => '#' + (0x203040 + 0x010203 * (n++)).toString(16)), 'fids-core.js applyTheme', out);
   return out;
 }
 const PROPS = new Set(['background', 'background-color', 'background-image', 'box-shadow']);
@@ -752,9 +747,8 @@ test('no stylesheet paints a status row by its place on the board', () => {
 
 test('the palettes a board is given leave every status row to the grammar', () => {
   // The airport palette (fids-core.js) writes zebra rules of its own at run
-  // time; each skips exactly the rows of FIDS_STATUS_ROW_SEL. The theme rules
-  // applyTheme writes are in the sweep above. The Customize preview (menu.js)
-  // wrote some too until v24260: it writes none now.
+  // time; each skips exactly the rows of FIDS_STATUS_ROW_SEL. The Customize preview
+  // (menu.js) wrote some too until v24260, and setTheme until v24272.
   const nsF = (/var _nsF = '([^']+)'/.exec(CORE) || [])[1];
   const nsB = (/var _nsB = '([^']+)'/.exec(CORE) || [])[1];
   const of = (s) => [...String(s).matchAll(/:not\(\.([\w-]+)\)/g)].map((m) => m[1]).sort();
@@ -765,12 +759,11 @@ test('the palettes a board is given leave every status row to the grammar', () =
     for (const line of src.split('\n')) {
       if (!/:nth-child\((odd|even)\)/.test(line) || !/background/.test(line) || !/(tbody tr|bidsv2-flight-row)/.test(line)) continue;
       zebras++;
-      if (/\$\{t\.row(Odd|Even)\}/.test(line)) continue;   // applyTheme, swept above
       assert.equal(file, 'fids-core.js', 'the menu writes no row rule: ' + line.trim().slice(0, 160));
       assert.match(line, /_nsF|_nsB/, file + ': a zebra written at run time skips the status rows: ' + line.trim().slice(0, 160));
     }
   }
-  assert.ok(zebras >= 4, zebras + ' zebra rules written at run time');
+  assert.equal(zebras, 2, 'the zebra rules written at run time: one for the board, one for the belts');
 });
 
 test('no note beside the rules still describes a second stripe of a status row', () => {
