@@ -43133,7 +43133,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24266';
+var FIDS_BUILD_TAG = 'v24267';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -54463,7 +54463,6 @@ function renderMobile() {
   window._mobilePageFlights = page;
   const restHtml = page.map(f => renderMobileCompactCard(f, isDep, iata, tz, nowTs)).join('');
   document.getElementById('mobileCards').innerHTML = restHtml;
-  _fidsPhoneFitCards();
 }
 
 // ─── NEW MOBILE RENDERER (v216) ─────────────────────────────────────────────
@@ -54477,40 +54476,6 @@ function renderMobile() {
 // Single source of truth: this function. Helpers are pure render fns that
 // take a flight object and return HTML strings — no DOM mutation outside
 // the final innerHTML assignment.
-
-// v24265 — the layout of the phone list: the status beside the airline, or, when one card of
-// the list has no room for both, every status on the last line of its card
-// (.cc-tight, phone.css). Read in the task that draws the cards, so no card is ever
-// painted with a name under a status. A lettering still loading counts as its widest
-// (100px), and the list is read again once it is in.
-function _fidsPhoneFitCards() {
-  const box = document.getElementById('mobileCards');
-  if (!box || !box.querySelector('.cc-top')) return;
-  box.classList.remove('cc-tight');
-  const tops = box.querySelectorAll('.cc-top');
-  let tight = false;
-  for (let i = 0; i < tops.length && !tight; i++) {
-    const row = tops[i].firstElementChild, st = tops[i].lastElementChild;
-    const im = row.querySelector('img');
-    let w = row.getBoundingClientRect().width;
-    if (im && !im.complete) {
-      w = Math.max(w, 100);
-      im.addEventListener('load', _fidsPhoneFitSoon, { once: true });
-      im.addEventListener('error', _fidsPhoneFitSoon, { once: true });
-    }
-    tight = w + 8 + st.getBoundingClientRect().width > tops[i].getBoundingClientRect().width + 0.5;
-  }
-  box.classList.toggle('cc-tight', tight);
-}
-let _fidsPhoneFitT = 0;
-function _fidsPhoneFitSoon() {
-  if (_fidsPhoneFitT) return;
-  _fidsPhoneFitT = setTimeout(function () { _fidsPhoneFitT = 0; _fidsPhoneFitCards(); }, 60);
-}
-if (typeof window !== 'undefined' && window.addEventListener) {
-  window.addEventListener('resize', _fidsPhoneFitSoon);
-  try { document.fonts.addEventListener('loadingdone', _fidsPhoneFitSoon); } catch (e) {}
-}
 
 function _mobileBuildContext(f, isDep) {
   // Common fields used by both hero and compact renderers.
@@ -54550,6 +54515,32 @@ function _mobileBuildContext(f, isDep) {
   return { loc, cityDisplay, acc, cls, _hasGate, stTxt, flightDisplay };
 }
 
+// v24267 — where the passenger goes, under the time of the card: the gate of a departure; the
+// carousel of an arrival, as the Carousel column of the board prints it (the belt, without its
+// terminal). f.gate of an arrival is the gate it parks at: it stands there while no carousel is
+// known, under the word Gate, never under Carousel.
+function _mobilePlaceToGo(f, isDep) {
+  const gate = (f.gate && f.gate !== '—') ? String(f.gate).trim() : '';
+  if (!isDep) {
+    const m = f._belt ? /^(\w+)-(.+)$/.exec(String(f._belt)) : null;
+    const belt = String(m ? m[2] : (f._belt || '')).trim();
+    if (belt && belt !== '—') return { key: 'gateArr', val: belt };
+  }
+  return gate ? { key: 'gateDep', val: gate } : null;
+}
+
+// v24267 — the flight number as the card prints it, right after its airline: without the code
+// of the airline (AC8998 is 8998, 4N527 is 527, U28500 is 8500, EZY123 is 123). What is not a
+// code and a flight number (a tail number) stays whole.
+function _mobileFlightNo(flight) {
+  return String(flight || '').replace(/^(?!N\d+[A-Z]+$)(?:[A-Z]{3}|[A-Z]{2}|[A-Z]\d|\d[A-Z])[\s-]*(?=\d{1,4}[A-Z]?$)/i, '');
+}
+
+// v24267 — the card of the phone list: the time, named (Departure, Arrival), with the status
+// on its line; under it the gate, as big; beside the gate the airline with its flight number,
+// then the place. The new time of a delayed flight stands in its status, with its word, and
+// nowhere else. No long airline name shares a line with the status, so one layout holds for
+// every airline and every language
 function renderMobileCompactCard(f, isDep, iata, tz, nowTs) {
   const ctx = _mobileBuildContext(f, isDep);
   const { cityDisplay, acc, cls, _hasGate, stTxt, flightDisplay } = ctx;
@@ -54561,19 +54552,18 @@ function renderMobileCompactCard(f, isDep, iata, tz, nowTs) {
 
   const twx = TOMORROW_WX[f._locIata];
   const wxStr = twx && twx.current && twx.current.temp !== undefined
-    ? `<span class="cc-meta-wx">${displayTemp(Math.round(twx.current.temp))}</span>`
+    ? `<span class="cc-meta-wx" dir="ltr">${displayTemp(Math.round(twx.current.temp))}</span>`
     : '';
 
-  // Updated time inline arrow
   // v24029 — in the board's own clock, with the wall board's "+1"
-  let timeMain = _mClock(f.time) + _mDayPlus(f, tz);
-  let timeSub = '';
-  if (f.upd && (f.status === 'delayed' || f.status === 'early')) {
-    timeSub = `<span class="cc-time-arrow">→ ${_mClock(f.upd)}</span>`;
-  }
+  const timeMain = _mClock(f.time) + _mDayPlus(f, tz);
 
   // v24265 — a status that takes two lines breaks between its phrases, never inside one
   const stWhole = String(stTxt || '').replace(/([^\s·]) (?=[^\s·])/g, '$1\u00a0');
+
+  // the airline stands right before its number; with no airline to print, the number keeps its code
+  const flightNo = (airlineCode || f._airlineName) ? _mobileFlightNo(flightDisplay) : flightDisplay;
+  const toGo = _mobilePlaceToGo(f, isDep);
 
   const dirAttr = isDep ? 'dep' : 'arr';
   // Tap any flight → go straight to its gate (departures) or
@@ -54584,19 +54574,19 @@ function renderMobileCompactCard(f, isDep, iata, tz, nowTs) {
 
   return `<div class="mobile-compact ${acc} ${faded} ${cardFlash}${_hasGate ? ' has-gate' : ''} status-${f.status}" onclick="${click}"${cardAttrs}>
     <div class="cc-time">
+      <div class="cc-time-l">${TLbi(isDep ? 'depTime' : 'arrTime')}</div>
       <div class="cc-time-main">${timeMain}</div>
-      ${timeSub}
+      ${toGo ? `<div class="cc-gate"><span class="cc-gate-l">${TLbi(toGo.key)}</span><b><bdi dir="ltr">${fidsEscHtml(toGo.val)}</bdi></b></div>` : ''}
     </div>
     <div class="cc-mid">
+      <div class="cc-status ${cls}">${stWhole}</div>
       <div class="cc-top">
         <div class="cc-logo-row">${airlineLogo}</div>
-        <div class="cc-status ${cls}">${stWhole}</div>
+        <span class="cc-meta-flight">${fidsEscHtml(flightNo)}</span>
       </div>
-      <div class="cc-city">${String(cityDisplay || '—').replace(/\s\|\s/g, '\u00a0|\u00a0')}</div>
-      <div class="cc-meta">
-        <span class="cc-meta-flight">${flightDisplay}</span>
-        ${_hasGate ? `<span class="cc-meta-sep">·</span><span class="cc-meta-gate">${TLbi('gateDep')} ${f.gate}</span>` : ''}
-        ${wxStr ? `<span class="cc-meta-sep">·</span>${wxStr}` : ''}
+      <div class="cc-place">
+        <div class="cc-city">${String(cityDisplay || '—').replace(/\s\|\s/g, '\u00a0|\u00a0')}</div>
+        ${wxStr}
       </div>
     </div>
   </div>`;

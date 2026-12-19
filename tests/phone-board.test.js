@@ -56,9 +56,7 @@ test('times in the board\'s own clock, with the wall board\'s +1', () => {
   const plus = day({ FIDSGateDate: { dayOffset: () => 1 } });
   assert.equal(plus({ _sortTs: 1 }, 'America/Moncton'), '<sup class="cc-dayplus">+1</sup>');
   assert.equal(day({ FIDSGateDate: { dayOffset: () => 0 } })({ _sortTs: 1 }, 'America/Moncton'), '');
-  const card = fn('renderMobileCompactCard');
-  assert.match(card, /let timeMain = _mClock\(f\.time\) \+ _mDayPlus\(f, tz\);/);
-  assert.match(card, /→ \$\{_mClock\(f\.upd\)\}/);
+  assert.match(fn('renderMobileCompactCard'), /const timeMain = _mClock\(f\.time\) \+ _mDayPlus\(f, tz\);/);
 });
 
 test('a place name is never cut, and its code stays with it', () => {
@@ -72,40 +70,115 @@ test('the header is slim: the logo with nothing behind it, the clock, the band',
   assert.match(CSS, /\.fids-banner \{[^}]*position: sticky !important;/);
 });
 
+// ── v24267 — THE CARD ──────────────────────────────────────────────────────
+// What the time is; the time, big, with the status at the end of its line;
+// under the time the gate, as big; beside the gate the airline with its
+// flight number, then the place. The card is drawn here by the board's own
+// code (its words, its clock and its flight number), over a stub of the look-ups.
+const LS = (() => {
+  const at = CORE.indexOf('\n  depTime:'), from = CORE.lastIndexOf('\nconst LS', at) < 0 ? -1 : CORE.lastIndexOf('\nconst LS', at);
+  const word = (k) => { const m = new RegExp('\\n\\s*' + k + '\\s*:\\s*(\\{[^}]*\\})').exec(CORE.slice(from < 0 ? 0 : from)); assert.ok(m, k); return new Function('return ' + m[1])(); };
+  return { depTime: word('depTime'), arrTime: word('arrTime'), gateDep: word('gateDep'), gateArr: word('gateArr') };
+})();
+const LANGS = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'];
+function cards(lang) {
+  const env = {
+    window: {}, TOMORROW_WX: { SDQ: { current: { temp: -3 } } }, displayTemp: (t) => t + '°C',
+    TLbi: (k) => LS[k][lang || 'en'], fidsEscHtml: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;'),
+    mkCardLogo: (code, name) => (code ? '<img class="lg" alt="' + (name || code) + '">' : (name ? '<span class="card-logo-fb">' + name + '</span>' : '')),
+    _mobileBuildContext: (f) => ({ loc: 'x', cityDisplay: 'Santo Domingo | SDQ', acc: 'a', cls: 's-x', _hasGate: !!(f.gate && f.gate !== '—'), stTxt: f.st, flightDisplay: f.flight }),
+    _mDayPlus: () => ''
+  };
+  const k = Object.keys(env);
+  return new Function(...k, fn('_mClock') + fn('_mobilePlaceToGo') + fn('_mobileFlightNo') + fn('renderMobileCompactCard') + '; return renderMobileCompactCard;')(...k.map((x) => env[x]));
+}
+// The card as its boxes: a name for each element by its class, with its text
+// and the boxes it stands in
+function boxes(html) {
+  const out = {}, open = []; let m;
+  const re = /<(\/?)([a-z]+)((?:"[^"]*"|[^">])*)>|([^<]+)/g;
+  while ((m = re.exec(html))) {
+    if (m[4] !== undefined) { for (const o of open) o.text += m[4]; continue; }
+    if (m[1]) { open.pop(); continue; }
+    const c = /class="([^"]*)"/.exec(m[3]), e = { cls: c ? c[1].trim().split(/\s+/)[0] : m[2], text: '', attrs: m[3], within: open.map((o) => o.cls) };
+    out[e.cls] = e; if (m[2] !== 'img') open.push(e);
+  }
+  assert.equal(open.length, 0, 'every box closed');
+  for (const e of Object.values(out)) e.text = e.text.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+  return out;
+}
+const flight = (o) => Object.assign({ flight: 'AC8998', airline: 'AC', time: '15:09', upd: '16:25', status: 'delayed', st: 'Delayed · 16:25', gate: 'E71B', _locIata: 'SDQ' }, o);
+
+test('every time on the card has its word: Departure or Arrival over the scheduled one, the status beside the new one', () => {
+  for (const L of LANGS) {
+    const draw = cards(L);
+    for (const dep of [true, false]) {
+      const html = draw(flight(), dep, 'YQM', 'America/Moncton', 0), b = boxes(html);
+      assert.equal(b['cc-time-l'].text, LS[dep ? 'depTime' : 'arrTime'][L], L);
+      assert.equal(b['cc-time-main'].text, '15:09');
+      assert.ok(html.indexOf('cc-time-l') < html.indexOf('cc-time-main'), 'the word first');
+      // the new time once, in the status, and no arrow to a time with nothing to say what it is
+      assert.equal(html.split('16:25').length - 1, 1, 'the new time stands once');
+      assert.equal(b['cc-status'].text, 'Delayed · 16:25');
+      assert.doesNotMatch(html, /→|cc-time-arrow/);
+    }
+  }
+  // every time printed is inside one of the two
+  const b = boxes(cards()(flight(), true, 'YQM', 'America/Moncton', 0));
+  for (const [k, e] of Object.entries(b)) if (/\d\d:\d\d/.test(e.text)) assert.ok(/^(mobile-compact|cc-time|cc-time-main|cc-mid|cc-status)$/.test(k), k);
+});
+
+test('the gate under its word; on arrivals the carousel, as the board prints it', () => {
+  const draw = cards(), at = (o, dep) => boxes(draw(flight(o), dep, 'YQM', 'America/Moncton', 0));
+  const says = (b) => (b['cc-gate'] ? b['cc-gate-l'].text + ' ' + b.bdi.text : '');
+  assert.equal(says(at({}, true)), 'Gate E71B');
+  assert.equal(says(at({ _belt: '4' }, false)), 'Carousel 4');
+  assert.equal(says(at({ _belt: 'T3-12' }, false)), 'Carousel 12', 'without its terminal, as the Carousel column');
+  assert.equal(says(at({ _belt: '4' }, true)), 'Gate E71B', 'a departure has no carousel');
+  // the gate an arrival parks at keeps the word Gate: it was read as a carousel's number
+  assert.equal(says(at({ _belt: '' }, false)), 'Gate E71B');
+  for (const gate of ['', '—', null]) for (const dep of [true, false]) assert.equal(says(at({ gate }, dep)), '', 'nothing known: no word alone');
+  for (const L of LANGS) assert.equal(boxes(cards(L)(flight({ _belt: '4' }), false, 'YQM', 'America/Moncton', 0))['cc-gate-l'].text, LS.gateArr[L], L);
+  // right to left, a gate of two parts and a temperature keep their order
+  assert.match(draw(flight(), true, 'YQM', 'America/Moncton', 0), /<b><bdi dir="ltr">E71B<\/bdi><\/b>/);
+  assert.match(draw(flight(), true, 'YQM', 'America/Moncton', 0), /<span class="cc-meta-wx" dir="ltr">-3°C<\/span>/);
+});
+
+test('the flight number stands after its airline without the code of the airline', () => {
+  const draw = cards(), no = (o) => boxes(draw(flight(o), true, 'YQM', 'America/Moncton', 0))['cc-meta-flight'];
+  for (const [f, n] of [['AC8998', '8998'], ['AC 8998', '8998'], ['4N527', '527'], ['9K1234', '1234'], ['U28500', '8500'], ['B6123', '123'], ['EZY123', '123'], ['AC8800Z', '8800Z'], ['ac-77', '77'],
+    ['527', '527'], ['N123AB', 'N123AB'], ['CGABC', 'CGABC'], ['', '']]) assert.equal(no({ flight: f }).text, n, f);
+  // an airline by its name alone loses the code too; a flight with no airline to print keeps it
+  assert.equal(no({ airline: '', _airlineName: 'Air North', flight: '4N527' }).text, '527');
+  assert.equal(no({ airline: '', _airlineName: '', flight: 'QX2211' }).text, 'QX2211');
+  // right after the airline, in its box, so a name of two lines keeps it after its last word
+  assert.match(draw(flight(), true, 'YQM', 'America/Moncton', 0), /<div class="cc-logo-row"><img[^>]*><\/div>\s*<span class="cc-meta-flight">8998<\/span>\s*<\/div>/);
+  const rules = CSS.replace(/(:not\(#_\))+/g, '');
+  for (const sel of ['.cc-logo-row', '.card-logo-fb']) assert.match(rules, new RegExp('body \\.mobile-compact \\' + sel + ' \\{ display: inline !important;'), sel + ' runs on into the number');
+});
+
 // v24265 — a status pill stood on the airline's name or lettering: on a 390px phone with
 // two languages one card in three had its name under "Delayed · En retard · 4:25 PM".
-test('the airline and the status never share a spot: beside each other, or the whole list in the other layout', () => {
-  const card = fn('renderMobileCompactCard');
-  assert.match(card, /<div class="cc-top">\s*<div class="cc-logo-row">\$\{airlineLogo\}<\/div>\s*<div class="cc-status \$\{cls\}">\$\{stWhole\}<\/div>\s*<\/div>/, 'both on the first line, in one box');
-  assert.match(fn('renderMobile'), /\.innerHTML = restHtml;\n\s*_fidsPhoneFitCards\(\);/, 'fitted in the task that draws them');
+test('the status is never in a box with the airline: it stands on the line of the time, one layout for all', () => {
+  const b = boxes(cards()(flight(), true, 'YQM', 'America/Moncton', 0));
+  assert.deepEqual(b['cc-status'].within, ['mobile-compact', 'cc-mid']);
+  for (const k of ['lg', 'cc-logo-row', 'cc-meta-flight']) assert.ok(b[k].within.includes('cc-top'), k);
+  assert.ok(!b['cc-status'].within.includes('cc-top'));
   const rules = CSS.replace(/(:not\(#_\))+/g, '');
-  assert.match(rules, /body \.mobile-compact \.cc-top \{ display: flex !important;/);
-  assert.match(rules, /body \.cc-tight \.mobile-compact \.cc-top \{ display: contents !important; \}/);
-  assert.match(rules, /body \.cc-tight \.mobile-compact \.cc-logo-row \{ flex: 0 0 100% !important;/);
-  assert.match(rules, /body \.cc-tight \.mobile-compact \.cc-status \{ order: 2 !important;/);
   assert.doesNotMatch(rules, /\.cc-status \{[^}]*(grid-column|position:|z-index)/, 'never laid over the name');
+  assert.match(rules, /\.cc-status \{[^}]*margin-inline-start: auto !important;/, 'at the end of its line');
+  // no second layout, and nothing that measures the list to choose one
+  assert.doesNotMatch(CSS + CORE, /cc-tight|_fidsPhoneFit/);
+  // the number, the time and the gate: 17 px beside the lettering, 24 and 24
+  const px = (sel) => +new RegExp('body \\.mobile-compact ' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{[^}]*font-size: (\\d+)px').exec(rules)[1];
+  assert.equal(px('.cc-time-main'), px('.cc-gate b'), 'the gate as big as the time');
+  assert.ok(px('.cc-meta-flight') >= px('.card-logo-fb'), 'the number as big as the name');
+});
 
-  // the list: a card is its name width, its status width and its line
-  const run = (cards) => {
-    const later = [], cls = new Set(['cc-tight']);
-    const el = (w, extra) => Object.assign({ getBoundingClientRect: () => ({ width: w }), querySelector: () => null }, extra || {});
-    const tops = cards.map(([name, st, line, im]) => el(line, {
-      firstElementChild: el(name, { querySelector: () => (im ? { complete: im === 'in', addEventListener: (e) => later.push(e) } : null) }),
-      lastElementChild: el(st)
-    }));
-    const box = {
-      querySelector: () => tops[0] || null, querySelectorAll: () => tops,
-      classList: { remove: (c) => cls.delete(c), toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)) }
-    };
-    new Function('document', '_fidsPhoneFitSoon', fn('_fidsPhoneFitCards') + '; _fidsPhoneFitCards();')({ getElementById: () => box }, () => {});
-    return { tight: cls.has('cc-tight'), later };
-  };
-  assert.equal(run([[100, 64, 242], [80, 121, 242]]).tight, false, 'every card has room: the status beside the airline');
-  assert.equal(run([[100, 64, 242], [144, 91, 242]]).tight, true, 'one card without room takes the whole list');
-  assert.equal(run([[143, 91, 242]]).tight, false, 'the eight pixels between them counted once');
-  const wait = run([[0, 140, 242, 'loading']]);
-  assert.deepEqual([wait.tight, wait.later], [true, ['load', 'error']], 'a lettering on its way counts at its widest, and the list is read again');
-  assert.equal(run([[60, 140, 242, 'in']]).tight, false);
+test('the rules of the card before this one are gone', () => {
+  const old = rd('fids-current/css/mobile-display.css');
+  for (const c of ['cc-time-arrow', 'cc-meta-sep', 'cc-meta-gate']) for (const [n, t] of [['mobile-display.css', old], ['phone.css', CSS], ['fids-core.js', CORE]]) assert.ok(!t.includes(c), c + ' in ' + n);
+  assert.doesNotMatch(old, /\.cc-meta \{/);
 });
 
 test('a status on two lines breaks between its phrases, never inside one', () => {

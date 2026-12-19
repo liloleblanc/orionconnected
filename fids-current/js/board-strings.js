@@ -1457,6 +1457,10 @@
     appReconnB: { en: 'Reconnecting…', fr: 'Reconnexion…', es: 'Reconectando…', de: 'Verbindung wird wiederhergestellt…', it: 'Riconnessione…', pt: 'Restabelecendo a conexão…', ja: '再接続中…', zh: '正在重新连接…', ar: 'جارٍ إعادة الاتصال…' },
     appBagHint: { en: 'Arriving flights & baggage belts', fr: 'Vols à l’arrivée et carrousels', es: 'Vuelos que llegan y bandas de equipaje', de: 'Ankommende Flüge und Gepäckbänder', it: 'Voli in arrivo e nastri bagagli', pt: 'Voos chegando e esteiras de bagagem', ja: '到着便と手荷物受取所', zh: '到达航班与行李转盘', ar: 'الرحلات القادمة وسيور الأمتعة' },
     appBagOffline: { en: 'Baggage info offline', fr: 'Info bagages hors ligne', es: 'Info de equipaje sin conexión', de: 'Gepäckinformationen nicht verfügbar', it: 'Informazioni bagagli non disponibili', pt: 'Informações de bagagem indisponíveis', ja: '手荷物情報を取得できません', zh: '行李信息暂不可用', ar: 'معلومات الأمتعة غير متاحة' },
+    // v24267 — what the time of a card is, over the time: the boards' own words
+    // for it (fids-core.js LS depTime, arrTime)
+    appDepTime: { en: 'Departure', fr: 'Départ', es: 'Salida', de: 'Abflug', it: 'Partenza', pt: 'Partida', ja: '出発', zh: '出发', ar: 'المغادرة' },
+    appArrTime: { en: 'Arrival', fr: 'Arrivée', es: 'Llegada', de: 'Ankunft', it: 'Arrivo', pt: 'Chegada', ja: '到着', zh: '到达', ar: 'الوصول' },
     appDeparts: { en: 'Departs', fr: 'Départ', es: 'Sale', de: 'Abflug', it: 'Partenza', pt: 'Parte', ja: '出発', zh: '出发', ar: 'يغادر' },
     appArrives: { en: 'Arrives', fr: 'Arrivée', es: 'Llega', de: 'Ankunft', it: 'Arrivo', pt: 'Chega', ja: '到着', zh: '到达', ar: 'وصول' },
     appArrShort: { en: 'Arr', fr: 'Arr', es: 'Lleg', de: 'Ank.', it: 'Arrivo', pt: 'Cheg.', ja: '着', zh: '到', ar: 'وصول' },
@@ -1496,6 +1500,16 @@
     // the map's credit for a position the Flightradar24 fixes gave, the
     // maps' own credFr24Line word for word (app.html names no FR24 key)
     appTrkCredPos: { en: 'Flight positions: Flightradar24', fr: 'Positions des vols : Flightradar24', es: 'Posiciones de los vuelos: Flightradar24', de: 'Flugpositionen: Flightradar24', it: 'Posizioni dei voli: Flightradar24', pt: 'Posições dos voos: Flightradar24', ja: '航空機の位置：Flightradar24', zh: '航班位置：Flightradar24', ar: 'مواقع الرحلات: Flightradar24' },
+    // v24262 — the page of a gate and the page of a belt (app.html plDraw).
+    // appAwaitNext is the gate screen's own awaitingNextFlight (fids-core.js),
+    // word for word; a belt with nothing left says beltIdle, above. {N} is a
+    // gate (4, A13) or a belt, as the airport writes it.
+    appAwaitNext: { $ctx: 'the phone page of a gate: no more departures from it, as its screen says', en: 'Awaiting Next Flight', fr: 'En attente du prochain vol', es: 'Esperando el próximo vuelo', de: 'Warten auf den nächsten Flug', it: 'In attesa del prossimo volo', pt: 'Aguardando o próximo voo', ja: '次の便をお待ちしています', zh: '等待下一航班', ar: 'في انتظار الرحلة التالية',
+      $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    appNoGate: { $ctx: 'the phone page of a gate the departures list does not name: one line, over a button to the list', en: 'Gate {N} is not on the list of departures', fr: 'La porte {N} n’est pas sur la liste des départs', es: 'La puerta {N} no está en la lista de salidas', de: 'Gate {N} steht nicht auf der Liste der Abflüge', it: 'Il gate {N} non è nell’elenco delle partenze', pt: 'O portão {N} não está na lista de partidas', ja: 'ゲート{N}は出発便の一覧にありません', zh: '出发航班列表中没有{N}号登机口', ar: 'البوابة {N} غير موجودة في قائمة المغادرات',
+      $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
+    appNoBelt: { $ctx: 'the phone page of a baggage belt the arrivals list does not name: one line, over a button to the list', en: 'Belt {N} is not on the list of arrivals', fr: 'Le carrousel {N} n’est pas sur la liste des arrivées', es: 'La banda {N} no está en la lista de llegadas', de: 'Band {N} steht nicht auf der Liste der Ankünfte', it: 'Il nastro {N} non è nell’elenco degli arrivi', pt: 'A esteira {N} não está na lista de chegadas', ja: 'ターンテーブル{N}は到着便の一覧にありません', zh: '到达航班列表中没有{N}号转盘', ar: 'السير {N} غير موجود في قائمة الوصول',
+      $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     appTabFlights: { $ctx: 'the tab bar: the flights screen', en: 'Flights', fr: 'Vols', es: 'Vuelos', de: 'Flüge', it: 'Voli', pt: 'Voos', ja: 'フライト', zh: '航班', ar: 'الرحلات' },
     appTabExplore: { en: 'Explore', fr: 'Explorer', es: 'Explorar', de: 'Entdecken', it: 'Esplora', pt: 'Descobrir', ja: '探す', zh: '探索', ar: 'استكشاف' },
     appTabBag: { en: 'Baggage', fr: 'Bagages', es: 'Equipaje', de: 'Gepäck', it: 'Bagagli', pt: 'Bagagem', ja: '手荷物', zh: '行李', ar: 'الأمتعة' },
