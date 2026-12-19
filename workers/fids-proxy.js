@@ -1690,9 +1690,9 @@ __name(handleAirportOps, "handleAirportOps");
 //    is superseded at the same moment, exactly as any per-airport cloud save
 //    already does.
 //
-// Font keys are the Customize picker's list (menu.html #cuFontSelect). ""
-// is Default: it clears the airport's font, the same value the picker's
-// Default writes (v23950), and the board falls back to Bricolage Grotesque.
+// Font keys are the approved fonts (FIDS_APPROVED_FONT_STACKS in fids-core.js,
+// the list the settings page offers). "" is Default: it clears the airport's
+// font, and the board falls back to Bricolage Grotesque.
 // A device-uploaded "custom:" face is refused: its file lives in one
 // browser's storage, so no other screen could draw it.
 //

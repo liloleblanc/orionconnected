@@ -383,7 +383,7 @@ const NOT_LOGO_HOSTS = {
   // videos
   'img.youtube.com': { why: 'the still of a video, in the list of the menu', at: ['/vi/'] },
   'www.youtube.com': { why: 'the video player', at: ['/embed/'] },
-  'youtube.com': { why: 'an example typed as the hint of a field in the menu', at: ['/watch?v=', '/playlist?list='] },
+  'youtube.com': { why: 'an example typed as the hint of a field in the menu', at: ['/watch?v='] },
   // the rest
   'example.com': { why: 'an example typed as the hint of the address field of a background', at: ['/image.jpg'] },
   'www.w3.org': { why: 'the name space of an inline drawing (svg), not an address that is fetched', at: ['/2000/svg', '/1999/xlink'] }

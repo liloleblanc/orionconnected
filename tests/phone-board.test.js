@@ -71,3 +71,48 @@ test('the header is slim: the logo with nothing behind it, the clock, the band',
   assert.match(CSS, /\.fids-board-icon \{[^}]*background: none !important;/, 'no disc behind the board glyph');
   assert.match(CSS, /\.fids-banner \{[^}]*position: sticky !important;/);
 });
+
+// v24265 — a status pill stood on the airline's name or lettering: on a 390px phone with
+// two languages one card in three had its name under "Delayed · En retard · 4:25 PM".
+test('the airline and the status never share a spot: beside each other, or the whole list in the other layout', () => {
+  const card = fn('renderMobileCompactCard');
+  assert.match(card, /<div class="cc-top">\s*<div class="cc-logo-row">\$\{airlineLogo\}<\/div>\s*<div class="cc-status \$\{cls\}">\$\{stWhole\}<\/div>\s*<\/div>/, 'both on the first line, in one box');
+  assert.match(fn('renderMobile'), /\.innerHTML = restHtml;\n\s*_fidsPhoneFitCards\(\);/, 'fitted in the task that draws them');
+  const rules = CSS.replace(/(:not\(#_\))+/g, '');
+  assert.match(rules, /body \.mobile-compact \.cc-top \{ display: flex !important;/);
+  assert.match(rules, /body \.cc-tight \.mobile-compact \.cc-top \{ display: contents !important; \}/);
+  assert.match(rules, /body \.cc-tight \.mobile-compact \.cc-logo-row \{ flex: 0 0 100% !important;/);
+  assert.match(rules, /body \.cc-tight \.mobile-compact \.cc-status \{ order: 2 !important;/);
+  assert.doesNotMatch(rules, /\.cc-status \{[^}]*(grid-column|position:|z-index)/, 'never laid over the name');
+
+  // the list: a card is its name width, its status width and its line
+  const run = (cards) => {
+    const later = [], cls = new Set(['cc-tight']);
+    const el = (w, extra) => Object.assign({ getBoundingClientRect: () => ({ width: w }), querySelector: () => null }, extra || {});
+    const tops = cards.map(([name, st, line, im]) => el(line, {
+      firstElementChild: el(name, { querySelector: () => (im ? { complete: im === 'in', addEventListener: (e) => later.push(e) } : null) }),
+      lastElementChild: el(st)
+    }));
+    const box = {
+      querySelector: () => tops[0] || null, querySelectorAll: () => tops,
+      classList: { remove: (c) => cls.delete(c), toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)) }
+    };
+    new Function('document', '_fidsPhoneFitSoon', fn('_fidsPhoneFitCards') + '; _fidsPhoneFitCards();')({ getElementById: () => box }, () => {});
+    return { tight: cls.has('cc-tight'), later };
+  };
+  assert.equal(run([[100, 64, 242], [80, 121, 242]]).tight, false, 'every card has room: the status beside the airline');
+  assert.equal(run([[100, 64, 242], [144, 91, 242]]).tight, true, 'one card without room takes the whole list');
+  assert.equal(run([[143, 91, 242]]).tight, false, 'the eight pixels between them counted once');
+  const wait = run([[0, 140, 242, 'loading']]);
+  assert.deepEqual([wait.tight, wait.later], [true, ['load', 'error']], 'a lettering on its way counts at its widest, and the list is read again');
+  assert.equal(run([[60, 140, 242, 'in']]).tight, false);
+});
+
+test('a status on two lines breaks between its phrases, never inside one', () => {
+  const m = /const stWhole = (String\(stTxt[^\n]*);\n/.exec(CORE);
+  const whole = new Function('stTxt', 'return ' + m[1] + ';');
+  assert.equal(whole('Letzter Aufruf · Última chamada'), 'Letzter\u00a0Aufruf · Última\u00a0chamada');
+  assert.equal(whole('Delayed · En retard · 4:25 PM'), 'Delayed · En\u00a0retard · 4:25\u00a0PM');
+  assert.equal(whole('On time'), 'On\u00a0time');
+  assert.equal(whole(''), '');
+});

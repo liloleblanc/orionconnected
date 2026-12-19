@@ -524,16 +524,13 @@ test('who may upload is as before, and is decided before the file is looked at',
 });
 
 // ── THE WORDS ON THE OLD STAFF MENU ────────────────────────────────────────
-test('the old staff menu says what a library upload may be, and its chooser offers only that', () => {
+test('the old staff menu says what a library upload may be, in its picker, and what the stock search adds', () => {
   const HTML = read('fids-current', 'menu.html');
   const MENU = read('fids-current', 'js', 'menu.js');
-  const input = HTML.match(/<input id="mlUploadFile" type="file" accept="([^"]*)"/);
-  assert.ok(input, 'the upload chooser');
-  assert.deepEqual(input[1].split(','), ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'video/mp4', 'video/webm'], 'an ad: no SVG');
-  const block = HTML.slice(HTML.indexOf('id="mlUploadFile"'), HTML.indexOf('mediaLibUpload()'));
-  assert.match(block, /Pictures: PNG, JPEG, WebP or GIF, 25 MB at most\. Videos: MP4 or WebM, 100 MB at most\. An SVG goes in as a logo only\./);
+  // v24260 — the upload form of the library is on the settings page alone
+  assert.doesNotMatch(HTML, /mlUploadFile|mediaLibUpload/);
   // Vecteezy: what it adds, and what it refuses
-  const vz = HTML.slice(HTML.indexOf('id="mlVzType"'), HTML.indexOf('id="mlVzResults"'));
+  const vz = HTML.slice(HTML.indexOf('Search Vecteezy stock'), HTML.indexOf('id="mlVzResults"'));
   assert.match(vz, /Photos, PNGs and videos are added\. Vectors come as ZIP, EPS or AI packages, which are refused\./);
   // the picker's upload: per kind of the library, the same lists as the worker
   const hint = MENU.slice(MENU.indexOf('FMP_UPLOAD_TYPES'), MENU.indexOf('// Load library and render'));
