@@ -267,6 +267,31 @@ test('the hall line is fitted as it is drawn, before any picture of it has loade
   assert.equal(h.rows[1].props['--b5-k'], '0.800');
 });
 
+// v24266 — type does not shrink in exact step with its size (a tracked name, the fixed gaps of
+// the line), so one step left the longest typed names up to 24 px too wide on a 3840 px screen,
+// the flight number on the time beside it
+test('a hall line still too wide after one step is taken down again until it fits', () => {
+  const line = (wide, room, fixed) => {
+    const h = hall([[0, room, 'typed']]), row = h.rows[0], seen = [];
+    Object.defineProperty(row.querySelector('.b5-l1'), 'scrollWidth', {
+      get() { const k = parseFloat(row.props['--b5-k']) || 1; seen.push(k); return Math.round(fixed + (wide - fixed) * k); },
+    });
+    the('_b5Render')(h.view, 'YQM', new Date());
+    return { k: parseFloat(row.props['--b5-k']), end: row.querySelector('.b5-l1').scrollWidth, seen };
+  };
+  // 1300 px of line in a cell of 944, 80 px of it the same at any size: one step ends 22 px past it
+  const one = Math.round(80 + 1220 * (944 / 1300));
+  assert.ok(one > 944 + 20, 'the case: one step is not enough (' + one + ')');
+  const long = line(1300, 944, 80);
+  assert.ok(long.end <= 945, 'ends in its cell: ' + long.end);
+  assert.ok(long.k > 0.69 && long.k < 0.72, 'and no smaller than it needs: ' + long.k);
+  // never under half size, and never a loop without an end
+  const huge = line(5000, 944, 900);
+  assert.equal(huge.k, 0.5);
+  assert.ok(huge.seen.length < 12, huge.seen.length + ' reads');
+  assert.ok(Number.isNaN(line(900, 944, 80).k), 'a line that fits is left as it is');
+});
+
 // ── 4. the gate band ─────────────────────────────────────────────────────────
 test('the gate band: the wordmark, and the member lockup, carry the shape of their file before it loads', () => {
   const r1 = /r1LogoHtml = '<img class="g8-r1-logo" src="' \+ r1LogoSrc \+ '" alt="' \+ airlineName \+ '" style="' \+ _logoStyle \+ \(typeof _logoBoxStyle === 'function' \? _logoBoxStyle\(r1LogoSrc\) : ''\) \+ '" onerror="g8LogoFail\(this\)"/;

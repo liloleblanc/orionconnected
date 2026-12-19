@@ -4407,7 +4407,12 @@ function _fxSearch(lo, hi, test) {
     var mid = (good + hi) / 2;
     if (test(mid)) good = mid; else hi = mid;
   }
-  return Math.max(lo, Math.floor(good * 4) / 4);
+  // v24263: the quarter pixel below is a size nobody measured, and a face can
+  // be wider there than just above it (font-size-adjust on the table draws a
+  // size from an x-height in whole pixels). It is measured before it is used;
+  // where it does not hold, the size that did is the answer.
+  var q = Math.max(lo, Math.floor(good * 4) / 4);
+  return (q === good || q === lo || test(q)) ? q : good;
 }
 // Separators (.fx-brk) that a line break landed beside: at the end of a line
 // or at the start of the next. Marked .fx-brk-off, which draws nothing and
@@ -5023,6 +5028,58 @@ function _gcLineRoom(el, part) {
     return 0;
   } catch (e) { return 0; }
 }
+// v24263 — THE NAME OF AN AIRLINE ON A BOARD ROW IS WHOLE. A carrier with no
+// lettering file (or one that did not load) has its name typed, and two
+// faults ended it in an ellipsis:
+//   1. its fitter (_scanAndUpgrade) compared scrollWidth with clientWidth,
+//      both whole pixels. Contour Airlines is 198.203px wide at 26px and its
+//      box 198px: 198 against 198 read as fitting, and the browser cut the
+//      name for the fifth of a pixel, on every 1920x1080 board, for good;
+//   2. that fitter ran every two seconds, and the rows are rebuilt on every
+//      slide, so each new row showed its longer names cut (Eastern Air
+//      Express, GlobalX Airlines at 1680x1050) until its next turn, then at
+//      the smaller size: cut and redrawn every 12 s. It also went down to 35
+//      percent of the size (9.1px), which nobody reads from a hall.
+// The shared fitter has the name now, by its own line boxes (_fxMeasure, to a
+// fiftieth of a pixel), in the task that draws the rows (_fidsFitRowNames)
+// and again only when its text, its box, the screen or the fonts change. In
+// order: the size of every other typed name; smaller on its one line; and two
+// lines, broken at a space and never in a word, from the size where two lines
+// in the row read bigger than one (keep: 1): the largest type the row holds
+// twice. In the default typeface, where the name is not also limited by its
+// width, that is 15.25px on a Small row, 17.5px on a Medium one and 20.25px on
+// a Large one. A name too wide for that on two lines goes on down, and other
+// typefaces hold a little less. The floor of a name is the floor of the screen
+// (fidsFitFloor: 13.75px at 1680x1050). The cell gives a typed name the width
+// the mark leaves of its column, not the 218px slot of the lettering files
+// (.fids-cell-typed, display-overrides.css), so most names keep the full size.
+// tests/airline-names-never-cut.test.js
+var _FIDS_ROW_NAME_FIT = { sel: '#fidsTable tbody .fids-airline-name', box: '.fids-airline-wordmark-slot', lines: 2, keep: 1, h: _fxBoardCellH, hWrap: true };
+function _fidsFitRowNames(tbl) {
+  try {
+    var els = (tbl || document).querySelectorAll('tbody .fids-airline-name');
+    for (var i = 0; i < els.length; i++) fidsFitText(els[i], _FIDS_ROW_NAME_FIT);
+  } catch (e) {}
+}
+// A LETTERING FILE THAT DID NOT LOAD ON A BOARD ROW: asked once more past the
+// cache (a hiccup must not cost the airline its lettering), then the name,
+// typed in the ink the row gives it (data-ink), in the cell of a typed name,
+// and fitted before it is painted.
+function fidsRowMarkFail(img) {
+  try {
+    if (!img.dataset.r) { img.dataset.r = '1'; img.src = img.src.split('?')[0] + '?r=' + Date.now(); return; }
+    if (!img.parentNode) return;
+    var span = document.createElement('span');
+    span.className = 'fids-airline-name';
+    var ink = img.getAttribute('data-ink') || '';
+    if (ink) span.style.setProperty('color', ink, 'important');
+    span.textContent = img.getAttribute('alt') || '';
+    var cell = img.closest('.fids-cell-airline');
+    if (cell) cell.classList.add('fids-cell-typed');
+    img.parentNode.replaceChild(span, img);
+    fidsFitText(span, _FIDS_ROW_NAME_FIT);
+  } catch (e) {}
+}
 // Every name on every surface, and the room its box has. A selector here is
 // fitted by fidsFitText and by nothing else.
 var FIDS_FIT_RULES = [
@@ -5053,6 +5110,9 @@ var FIDS_FIT_RULES = [
   { sel: '#fidsTable tbody td.td-gate', lines: 1 },
   // v23998 — and the flight number: never an ellipsis, whatever its column
   { sel: '#fidsTable tbody td.td-flight', lines: 1 },
+  // v24263 — and the name of an airline with no lettering file, typed beside
+  // its mark (_FIDS_ROW_NAME_FIT, above)
+  _FIDS_ROW_NAME_FIT,
   // the belts
   { sel: '.bidsv3 .b3-from', lines: 2, h: function (el) { var r = el.closest('.b3-row'); return r ? r.clientHeight * 0.86 : 0; } },
   // (the name may have the row's height less the flight number under it: a
@@ -9299,7 +9359,15 @@ function _b5RowFit(row) {
     var k = parseFloat(row.style.getPropertyValue('--b5-k')) || 1;
     var need = l1.scrollWidth, room = main.clientWidth;
     if (need > room + 1 && room > 0) {
-      row.style.setProperty('--b5-k', Math.max(0.5, k * room / need).toFixed(3));
+      // v24266 — and read again at the new size: type does not shrink in exact step
+      // with its size, so one step left a long typed name a few pixels too wide on a
+      // very large screen. It stops where the line fits, or where a step no longer helps
+      for (var n = 0, last = Infinity; n < 6 && need > room + 1 && need < last && k > 0.5; n++) {
+        last = need;
+        k = Math.max(0.5, Math.floor(1000 * k * room / need + (n ? 0 : 0.5)) / 1000);
+        row.style.setProperty('--b5-k', k.toFixed(3));
+        need = l1.scrollWidth;
+      }
       var fx = row.querySelectorAll('.fx-fit');
       for (var i = 0; i < fx.length; i++) fx[i].__fxKey = null;
       if (typeof _fidsSchedulePairPass === 'function') _fidsSchedulePairPass();
@@ -43065,7 +43133,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24264';
+var FIDS_BUILD_TAG = 'v24267';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -44687,13 +44755,16 @@ function render() {
     const _rowTypesName = _rowStateTypesName(stKey, _wordmarkBase);
     const _wmOne = (WORDMARK_ONE_OK && !_wordmarkBase) ? (IATA_WORDMARK_ONE[_airlineCodeForLogo] || '') : '';
     const _airlineLabelHtml = (_airlineStyleForRow === 'emblem') ? '' : ((_wordmarkBase && !_rowTypesName)
-      ? `<img class="fids-airline-wordmark" data-code="${_airlineCodeForLogo}" alt="${_airlineDisplay}" src="${wordmarkSrc(_wordmarkBase, _rowWmVariant)}" onerror="if(!this.dataset.r){this.dataset.r='1';this.src=this.src.split('?')[0]+'?r='+Date.now();}else{this.outerHTML='<span class=&quot;fids-airline-name&quot;${(_brandColor && _brandInkOk) ? ' style=&quot;color:' + _brandColor + ' !important;&quot;' : ''}>${_airlineDisplay}</span>';}">`
+      ? `<img class="fids-airline-wordmark" data-code="${_airlineCodeForLogo}" alt="${_airlineDisplay}" src="${wordmarkSrc(_wordmarkBase, _rowWmVariant)}" data-ink="${(_brandColor && _brandInkOk) ? _brandColor : ''}" onerror="fidsRowMarkFail(this)">`
       : _wmOne
-      ? `<img class="fids-airline-wordmark fids-wm-mono" data-code="${_airlineCodeForLogo}" alt="${_airlineDisplay}" src="${_wmOne}" onerror="this.outerHTML='<span class=&quot;fids-airline-name&quot;>' + this.alt + '</span>'">`
+      ? `<img class="fids-airline-wordmark fids-wm-mono" data-code="${_airlineCodeForLogo}" alt="${_airlineDisplay}" src="${_wmOne}" onerror="fidsRowMarkFail(this)">`
       : `<span class="fids-airline-name"${_nameStyle}>${_airlineDisplay}</span>`);
     // (Operated-by label lives on the GATE screen only — it must not appear
     // on the main board; the enforced Express matrix still drives the gate.)
-    const airlineCellHtml = '<td class="td-airline"><div class="fids-cell-airline">'
+    // v24263 — a cell whose name is typed says so: the name may use the whole
+    // of its column beside the mark (.fids-cell-typed)
+    const _nameIsTyped = _airlineStyleForRow !== 'emblem' && (!_wordmarkBase || _rowTypesName) && !_wmOne;
+    const airlineCellHtml = '<td class="td-airline"><div class="fids-cell-airline' + (_nameIsTyped ? ' fids-cell-typed' : '') + '">'
       +   '<div class="fids-airline-logo">' + mkLogo(_airlineCodeForLogo, f._airlineName) + '</div>'
       +   '<div class="fids-airline-wordmark-slot">' + _airlineLabelHtml + '</div>'
       + '</div></td>';
@@ -44937,6 +45008,8 @@ function render() {
     // task → one paint → the new language arrives already fitted.
     try { _fidsDestColumn(); } catch (eDC) {} // v24186 — the columns before the wordmark fit
     try { boardAutofit(true); } catch (e) {}
+    // v24263 — and every typed airline name is whole in that first paint
+    try { _fidsFitRowNames(document.getElementById('fidsTable')); } catch (eRN) {}
     // v23967 — and already inked, by the same rule: the code accent and the
     // legibility floor used to arrive on their own timers 1.2 s and 5 s
     // later, so every slide (°C/°F, language, poll, page) flashed every row's
@@ -54390,6 +54463,7 @@ function renderMobile() {
   window._mobilePageFlights = page;
   const restHtml = page.map(f => renderMobileCompactCard(f, isDep, iata, tz, nowTs)).join('');
   document.getElementById('mobileCards').innerHTML = restHtml;
+  _fidsPhoneFitCards();
 }
 
 // ─── NEW MOBILE RENDERER (v216) ─────────────────────────────────────────────
@@ -54403,6 +54477,40 @@ function renderMobile() {
 // Single source of truth: this function. Helpers are pure render fns that
 // take a flight object and return HTML strings — no DOM mutation outside
 // the final innerHTML assignment.
+
+// v24265 — the layout of the phone list: the status beside the airline, or, when one card of
+// the list has no room for both, every status on the last line of its card
+// (.cc-tight, phone.css). Read in the task that draws the cards, so no card is ever
+// painted with a name under a status. A lettering still loading counts as its widest
+// (100px), and the list is read again once it is in.
+function _fidsPhoneFitCards() {
+  const box = document.getElementById('mobileCards');
+  if (!box || !box.querySelector('.cc-top')) return;
+  box.classList.remove('cc-tight');
+  const tops = box.querySelectorAll('.cc-top');
+  let tight = false;
+  for (let i = 0; i < tops.length && !tight; i++) {
+    const row = tops[i].firstElementChild, st = tops[i].lastElementChild;
+    const im = row.querySelector('img');
+    let w = row.getBoundingClientRect().width;
+    if (im && !im.complete) {
+      w = Math.max(w, 100);
+      im.addEventListener('load', _fidsPhoneFitSoon, { once: true });
+      im.addEventListener('error', _fidsPhoneFitSoon, { once: true });
+    }
+    tight = w + 8 + st.getBoundingClientRect().width > tops[i].getBoundingClientRect().width + 0.5;
+  }
+  box.classList.toggle('cc-tight', tight);
+}
+let _fidsPhoneFitT = 0;
+function _fidsPhoneFitSoon() {
+  if (_fidsPhoneFitT) return;
+  _fidsPhoneFitT = setTimeout(function () { _fidsPhoneFitT = 0; _fidsPhoneFitCards(); }, 60);
+}
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('resize', _fidsPhoneFitSoon);
+  try { document.fonts.addEventListener('loadingdone', _fidsPhoneFitSoon); } catch (e) {}
+}
 
 function _mobileBuildContext(f, isDep) {
   // Common fields used by both hero and compact renderers.
@@ -54464,6 +54572,9 @@ function renderMobileCompactCard(f, isDep, iata, tz, nowTs) {
     timeSub = `<span class="cc-time-arrow">→ ${_mClock(f.upd)}</span>`;
   }
 
+  // v24265 — a status that takes two lines breaks between its phrases, never inside one
+  const stWhole = String(stTxt || '').replace(/([^\s·]) (?=[^\s·])/g, '$1\u00a0');
+
   const dirAttr = isDep ? 'dep' : 'arr';
   // Tap any flight → go straight to its gate (departures) or
   // carousel (arrivals) screen. No inline panels, no buttons,
@@ -54477,7 +54588,10 @@ function renderMobileCompactCard(f, isDep, iata, tz, nowTs) {
       ${timeSub}
     </div>
     <div class="cc-mid">
-      <div class="cc-logo-row">${airlineLogo}</div>
+      <div class="cc-top">
+        <div class="cc-logo-row">${airlineLogo}</div>
+        <div class="cc-status ${cls}">${stWhole}</div>
+      </div>
       <div class="cc-city">${String(cityDisplay || '—').replace(/\s\|\s/g, '\u00a0|\u00a0')}</div>
       <div class="cc-meta">
         <span class="cc-meta-flight">${flightDisplay}</span>
@@ -54485,7 +54599,6 @@ function renderMobileCompactCard(f, isDep, iata, tz, nowTs) {
         ${wxStr ? `<span class="cc-meta-sep">·</span>${wxStr}` : ''}
       </div>
     </div>
-    <div class="cc-status ${cls}">${stTxt}</div>
   </div>`;
 }
 
@@ -71324,7 +71437,9 @@ window.ALLIANCE_SIZE_OVERRIDE_V21864 = {
     // it ticking 25px<->23px forever: this shrinker kept clearing the board
     // fitter's size and the fitter kept restoring it — the last live
     // oscillator behind the still-doing-it report). The board fitter owns ALL
-    // #fidsTable cells now; the name-span fallback keeps this shrinker.
+    // #fidsTable cells now, and the typed airline name left this list in
+    // v24263: the shared fitter owns it (_FIDS_ROW_NAME_FIT). This one reads
+    // whole pixels, and left a name a fifth of a pixel too wide cut for good.
     // Room names are excluded: they wrap to two lines at a FIXED size instead
     // of being shrunk to one line, so every room card's headline is the same
     // size ( — a long French room name had shrunk below
@@ -71336,7 +71451,6 @@ window.ALLIANCE_SIZE_OVERRIDE_V21864 = {
     try { if (typeof _axrFitBubbleNames === 'function') _axrFitBubbleNames(); } catch (e) {}
     var ones = document.querySelectorAll('.axr-one-line,'
       + ' .g8-bir-val, .g8-bir-title, .g8-board-grp-wrap,'
-      + ' #fidsTable .fids-airline-name,'
       + ' .bigcraft-side .v2-rc-fi-tval');
     for (var j = 0; j < ones.length; j++) {
       var el = ones[j];

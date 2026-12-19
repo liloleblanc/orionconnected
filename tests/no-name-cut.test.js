@@ -120,6 +120,9 @@ test('one fitter: every surface hands its names to fidsFitText through FIDS_FIT_
     '.v2-fi-mline1', '.v2-rc-fi-tval', '.octb-date',                                         // held to the floor
     '.g8-band .g8-band-ln'                                                                    // the boarding screen's band (v24006)
   ]) assert.ok(rules.includes(sel), `${sel} is not in FIDS_FIT_RULES`);
+  // and the typed name of an airline on a board row (v24263), by the rule the render itself uses
+  assert.match(rules, /^\s*_FIDS_ROW_NAME_FIT,$/m);
+  assert.match(CORE, /var _FIDS_ROW_NAME_FIT = \{ sel: '#fidsTable tbody \.fids-airline-name',/);
   // one pass fits them all, after every render, language change, resize and font load
   assert.match(CORE, /_fidsPairT = requestAnimationFrame\(function \(\) \{\s*_fidsPairT = null; try \{ fidsFitAll\(document\); \} catch \(e\) \{\}\s*_fidsPairSeparators\(document\);/);
   assert.match(CORE, /document\.fonts\.addEventListener\('loadingdone'/);
