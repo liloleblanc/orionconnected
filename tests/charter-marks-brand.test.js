@@ -23,7 +23,13 @@
 //     orb, the phone app, the colour row, the Welcome card;
 //   · white words on the accent read at 4.5 to 1, with no airline excused;
 //   · a picture that fills its orb is never set on a panel one of its bands
-//     is lost in, and is left off a card of that colour;
+//     is lost in, on its own gate or on the gate of an airline it flies for,
+//     and is left off a card of that colour. (The gates left as drawn keep
+//     their panel under every operator, window._gateColumnKept: Delta,
+//     American, Porter, Air Canada and the others. There the picture fills
+//     its orb, and its navy band may be near the colour of the panel);
+//   · Sky prints its whole name under both its codes, whatever short name the
+//     airport sends;
 //   · an airline whose file could not be recovered has no mark and no row:
 //     nothing is drawn in its place.
 // ══════════════════════════════════════════════════════════════════════════
@@ -92,7 +98,10 @@ const PHONE = (() => {
   assert.ok(from > 0 && to > from, 'app.html: the functions of the lists and of the header');
   const ctx = {}; ctx.window = ctx; ctx.globalThis = ctx; vm.createContext(ctx);
   vm.runInContext(SHARED, ctx); vm.runInContext(COLORS, ctx);
-  vm.runInContext(APP.slice(from, to) + '\n;globalThis.__app = { heroBrand: heroBrand, heroColors: heroColors, tileOf: tileOf, tileHtml: tileHtml, TILE: window.FIDS_SHARED_TILE, EMBLEM: window.FIDS_SHARED_EMBLEM };', ctx);
+  // the names of the app: its own few, then the shared table of the boards
+  const nameFrom = APP.indexOf('const AIRLINE={'), nameTo = APP.indexOf('let CURAP=', nameFrom);
+  assert.ok(nameFrom > 0 && nameTo > nameFrom, 'app.html: the table of names');
+  vm.runInContext(APP.slice(nameFrom, nameTo) + '\n' + APP.slice(from, to) + '\n;globalThis.__app = { heroBrand: heroBrand, heroColors: heroColors, tileOf: tileOf, tileHtml: tileHtml, airlineName: airlineName, TILE: window.FIDS_SHARED_TILE, EMBLEM: window.FIDS_SHARED_EMBLEM };', ctx);
   return ctx.__app;
 })();
 
@@ -299,6 +308,10 @@ test('the gate orb of each: the mark in its own colours, no white filter, no dis
   assert.deepEqual(plain(W._BADGE_TILE_BRANDS.BBQ), { bg: '#68B1CD', icon: EAE, fill: true });
 });
 
+// the bands of the Eastern picture, each as the stylesheet of the airline states it and as the picture
+// paints it (the two navies are one to the eye, and a panel near black stood clear of one and not the other)
+const BANDS = ['#010F3C', '#020C3C', '#68B1CD', '#7DB2C2', '#FFB340', '#F2B743', '#FFFFFF'];
+
 test('the Eastern emblem is never set on its own navy: no emblem on its Welcome card or its phone header, and a panel its navy band stands clear of', () => {
   // the picture: a quarter of it is one navy, and that navy holds most of the edge that faces a name
   const e = png('logos/airlines/us-regional/eastern-air-express-emblem.png');
@@ -306,10 +319,14 @@ test('the Eastern emblem is never set on its own navy: no emblem on its Welcome 
   for (let k = 0; k < e.px.length; k += 4) if (hex([e.px[k], e.px[k + 1], e.px[k + 2]]) === '#020C3C') navy++;
   for (let y = 0; y < e.h; y++) if (hex(e.at(e.w - 2, y)) === '#020C3C') right++;
   assert.ok(navy / (e.w * e.h) > 0.2 && right / e.h > 0.6, 'navy ' + (navy / (e.w * e.h)).toFixed(3) + ', of the right edge ' + (right / e.h).toFixed(3));
+  // the bands that reach the edge of the round orb: white, navy, sky blue (the ground of its row) and gold
+  const edge = {};
+  for (let i = 0; i < 3600; i++) { const t = Math.PI * i / 1800, k = hex(e.at(Math.floor(256 + 253 * Math.cos(t)), Math.floor(256 + 253 * Math.sin(t)))); edge[k] = (edge[k] || 0) + 1; }
+  assert.deepEqual(Object.keys(edge).filter((k) => edge[k] > 180).sort(), ['#020C3C', '#7DB2C2', '#F2B743', '#FFFFFF'], 'each over 5 per cent of it');
   // that navy is the navy of its card, its panel and its bar to the eye
   const NAVY = '#020C3C', OWN = '#010F3C';
   assert.ok(B._orbDeltaE(NAVY, OWN) < 2 && B._gateDiscSinks(NAVY, OWN));
-  assert.deepEqual(plain(B._GATE_ORB_LOOKS.BBQ), { ink: '#010F3C', rim: [NAVY] });
+  assert.deepEqual(plain(B._GATE_ORB_LOOKS.BBQ), { ink: '#010F3C', rim: [OWN, '#FFB340'] });
   // the Welcome card types the name alone, on its navy (as Advanced Air, whose square sinks likewise)
   const card = the('_welcomeCardData')('BBQ');
   assert.deepEqual([card.emblem, card.emblemKind, card.name, card.bg], ['', 'none', 'Eastern Air Express', 'linear-gradient(135deg,#010F3C 0%,#010F3C 100%)']);
@@ -318,7 +335,7 @@ test('the Eastern emblem is never set on its own navy: no emblem on its Welcome 
   // the first flat every band of the picture stands clear of, which every word of the panel reads on
   const pair = B._gateLowerPair('BBQ'), lower = B._gateCardPaint('BBQ').lower;
   assert.deepEqual([pair.own, pair.b, lower], [OWN, '#444645', '#444645']);
-  for (const band of [NAVY, '#68B1CD', '#7DB2C2', '#F2B743', '#FFFFFF']) assert.ok(!B._gateDiscSinks(band, lower), band + ' on ' + lower);
+  for (const band of BANDS) assert.ok(!B._gateDiscSinks(band, lower), band + ' on ' + lower);
   for (const w of the('RC2_B_WORDS')) assert.ok(contrast(w, lower) >= 4.5, w + ' on ' + lower);
   // the orb of that panel is the emblem as it is, on no disc, with no filter
   const orb = B._gateCardOrb('BBQ', '');
@@ -333,6 +350,38 @@ test('the Eastern emblem is never set on its own navy: no emblem on its Welcome 
   assert.equal(up(PHONE.heroColors('BBQ').bg), OWN);
   assert.equal(PHONE.heroBrand('BBQ', 'Eastern Air Express', false, [OWN]), '<div class="dt-brand"><div class="dt-name">Eastern Air Express</div></div>');
   assert.match(PHONE.tileHtml('BBQ'), /^<img class="tile emb sq" src="\/logos\/airlines\/us-regional\/eastern-air-express-emblem\.png"/);
+});
+
+test('Eastern flying for another airline: the picture fills the orb of that gate, never inside a white disc, on a panel every band stands clear of', () => {
+  const gates = [...new Set([...Object.keys(O.TILE), ...Object.keys(O.FILES), ...Object.keys(B._GATE_ORB_LOOKS)])].filter((g) => g !== 'BBQ');
+  let judged = 0, kept = 0;
+  for (const g of gates) {
+    const r = B._gateCardOrb(g, 'BBQ'), at = g + ' flown by Eastern: ';
+    assert.deepEqual([r.src, r.white, r.whitened, r.inset, r.panelOpen], [EAE, false, false, false, false], at + 'its picture as it is');
+    assert.match(r.html, /padding:0;/, at + 'no ring of padding round it');
+    assert.doesNotMatch(r.html, /background:#FFFFFF|object-fit:contain|invert|brightness/i, at + 'no white disc, no filter');
+    assert.match(r.html, /object-fit:cover;border-radius:50%;/, at + 'it fills the orb');
+    // a gate left as drawn keeps its panel under every operator
+    if (B._gateColumnKept(g)) { assert.equal(r.panel, '', at + 'the panel of a gate left as drawn'); kept++; continue; }
+    const on = r.panel || B._gateCardPaint(g).lower;
+    for (const band of BANDS) assert.ok(!B._gateDiscSinks(band, on), at + band + ' on ' + on);
+    for (const w of the('RC2_B_WORDS')) assert.ok(contrast(w, on) >= 4.5, at + w + ' on ' + on);
+    judged++;
+  }
+  assert.ok(judged > 100 && kept >= 6, judged + ' judged, ' + kept + ' left as drawn');
+  // the panels that had it in a white ring: a deep blue its sky blue sinks into (Advanced Air, Frontier)
+  for (const g of ['AN', 'F9']) assert.equal(B._gateCardOrb(g, 'BBQ').panel, '#444645', g);
+});
+
+test('Sky under its Peru code: Miami sends the short name, the board and the phone print the whole one', () => {
+  const sent = JSON.parse(read('tests/fixtures/rows-off-board-2026-11-18.json'));
+  const names = new Set();
+  (function walk(v) { if (v && typeof v === 'object') { if (v.CXR === 'H8') names.add(v.airlineName); Object.values(v).forEach(walk); } })(sent);
+  assert.deepEqual([...names], ['Sky'], 'the name the airport sends');
+  // the table is read before the name of the feed (tests/rows-off-board.test.js runs whole rows)
+  assert.equal(the('tcAirline')(the('AIRLINE_NAME').H8, 'H8'), 'Sky Airline');
+  assert.equal(the('tcAirline')('SKY', 'H8'), 'Sky', 'what a row printed with no name on file');
+  for (const code of ['H8', 'H2']) assert.equal(PHONE.airlineName({ airline: code, alName: 'Sky' }), 'Sky Airline', code + ' on the phone');
 });
 
 test('the phone app draws the two square emblems as it draws a tile: filled, with its corners', () => {

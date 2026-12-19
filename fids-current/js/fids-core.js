@@ -17186,12 +17186,15 @@ window._GATE_ORB_LOOKS = {
   // Two airlines whose mark came from their own site, each a square bitmap.
   // Eastern Air Express: glyphs in its navy on the sky blue of its badges. Its emblem is a whole square
   // of bands and fills the orb, so the orb meets a panel with each band it carries to its edge: rim is
-  // the navy band as the picture paints it (a quarter of the rim of the orb), which is the navy of its
-  // own panel to the eye. window._gateLowerPair reads it and gives the Your Aircraft panel a flat that
-  // band stands clear of.
+  // the navy band and the gold band (a quarter and a tenth of the edge of the orb; the rest of the edge is
+  // that sky blue, and white, which no panel hides), each as its stylesheet states it, a step or two from
+  // the picture. The navy is the navy of its own panel, and the gold is lost on the brown panel of another
+  // gate.
+  // window._gateLowerPair reads it and gives the Your Aircraft panel a flat both stand clear of, and
+  // window._gateCardOrb does the same where the airline flies for another.
   // Advanced Air: its site icon is a slate blue square, which sinks into every dark card, so its column
   // is white and carries the navy cut of the same winged A that its site serves for light grounds.
-  'BBQ': { ink: '#010F3C', rim: ['#020C3C'] },
+  'BBQ': { ink: '#010F3C', rim: ['#010F3C', '#FFB340'] },
   'AN': { whiteArt: '/logos/airlines/us-regional/advanced-air-symbol-blue.png' }
 };
 
@@ -18797,7 +18800,12 @@ window._gateCardOrb = function (gateCode, opCode) {
       ringP = window._gateOrbRingInk(P.path, keepsWhite ? imgStyle : String(imgStyle).replace('filter:brightness(0) invert(1);', ''));
       if (ringP) shown = ringP;
     }
-    if (lower && (window._gateDiscSinks(shown, lower) || !window._gateRingClear(ringP, [lower]))) {
+    // A PICTURE OF BANDS (rim, in the table of looks: window._gateLowerPair) that an operator brings to the
+    // gate of another airline meets the panel with every band too. It fills its orb, as a round badge does:
+    // never set in a white disc, and the panel takes the first flat every band stands clear of.
+    var rims = own ? [] : [].concat((window._GATE_ORB_LOOKS && window._GATE_ORB_LOOKS[c] && window._GATE_ORB_LOOKS[c].rim) || []);
+    var rimLost = function (d) { return rims.some(function (r) { return window._gateDiscSinks(r, d); }); };
+    if (lower && (window._gateDiscSinks(shown, lower) || !window._gateRingClear(ringP, [lower]) || rimLost(lower))) {
       var whose = onGateDisc ? gate : code;
       var NW = window._gateOrbNatural(whose);
       var W = window._gateOrbWhite(code, P, window._gateWhiteInk(whose, NW.ground));
@@ -18825,7 +18833,7 @@ window._gateCardOrb = function (gateCode, opCode) {
           if (!panel && farRD) { panel = farRD; panelOpen = true; }
           ringNow = true;
         }
-      } else if (W.inset && !(Aw.line && !Aw.ground)) {
+      } else if (rims.length || (W.inset && !(Aw.line && !Aw.ground))) {
         // NO CIRCLE INSIDE A CIRCLE (window._gateOrbBadge): the white disc would carry a round badge
         // inside its ring. The badge fills the orb instead, edge to edge on a clear box, and the panel
         // under it gives the contrast: the first flat dark it does not sink into (the flat dark of the
@@ -18842,7 +18850,7 @@ window._gateCardOrb = function (gateCode, opCode) {
         for (var fi = 0; fi < flats.length; fi++) {
           var fd = flats[fi];
           if (!fd || (typeof _rc2Contrast === 'function' && words.some(function (wd) { return _rc2Contrast(fd, wd) < 4.5; }))) continue;
-          if (window._gateDiscSinks(bShown, fd) || (Bp.second && window._gateDiscSinks(Bp.second, fd)) || (window._gateWarm(bShown) && window._gateBrown(fd))) {
+          if (window._gateDiscSinks(bShown, fd) || (Bp.second && window._gateDiscSinks(Bp.second, fd)) || rimLost(fd) || (window._gateWarm(bShown) && window._gateBrown(fd))) {
             if (window._orbDeltaE(bShown, fd) > farE) { farE = window._orbDeltaE(bShown, fd); farD = String(fd).toUpperCase(); }
             continue;
           }
@@ -40490,10 +40498,6 @@ function mkLogo(code, faName) {
     return `<img class="full-logo" data-code="${_cAttr}" data-logo-set="tile" alt="${_nameAttr}" src="/logos/airline-tiles/${IATA_TO_TILE_ICAO[c]}.svg" onerror="logoFallback(this)">`;
   }
   
-  // PRIORITY 2: existing local transparent wordmark (legacy).
-  // These are full lockups (logo+name) so the separate text label is
-  // suppressed — data-logo-set="wordmark" triggers the CSS rule that
-  // hides .fids-airline-name when this attr is present on the img.
   // AN EMBLEM AND NO LETTERING: THE EMBLEM IS THE MARK OF THE ROW. The branch at the top reads the
   // emblem map only beside lettering, so an airline with an emblem on disk and no lettering fell to
   // the lettered square. Two airlines serve their emblem as a square bitmap on their own site and
@@ -40504,6 +40508,10 @@ function mkLogo(code, faName) {
     return `<img class="full-logo airline-emblem" data-code="${_cAttr}" data-logo-set="emblem" alt="${_nameAttr}" src="${IATA_TO_EMBLEM[c]}" onerror="logoFallback(this)">`;
   }
 
+  // PRIORITY 2: existing local transparent wordmark (legacy).
+  // These are full lockups (logo+name) so the separate text label is
+  // suppressed — data-logo-set="wordmark" triggers the CSS rule that
+  // hides .fids-airline-name when this attr is present on the img.
   if (LOCAL_TRANSPARENT_LOGOS[c]) {
     return `<img class="full-logo" data-code="${_cAttr}"${_invertAttr} data-logo-set="wordmark" alt="${_nameAttr}" src="${LOCAL_TRANSPARENT_LOGOS[c]}" onerror="logoFallback(this)">`;
   }
