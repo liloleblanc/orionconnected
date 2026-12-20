@@ -441,7 +441,7 @@ test('the sentences of the editor are short, and none says its title again', () 
   const easy = read('fids-current', 'js', 'studio.js'), boards = read('fids-current', 'js', 'studio-board.js');
   const plain = (words) => words.replace(/'\s*\+[\s\S]*?\+\s*'/g, 'X').replace(/<[^>]*>/g, ' ');
   const long = (words) => plain(words).split(/(?<=[.?!])\s+/).filter((one) => one.trim().split(/\s+/).length > 12);
-  const said = [];      // of studio.js the simple view; More tools is for whoever opens it
+  const said = [];
   for (const source of [boards, easy.slice(easy.indexOf('── THE EASY WAY'))]) for (const m of source.matchAll(/<p(?: class="[^"]*")?>([^<]*)<\/p>/g)) if (/[a-z]{3}/.test(plain(m[1]))) said.push(m[1]);
   for (const m of boards.matchAll(/line: '([^']+)'/g)) said.push(m[1]);
   for (const m of /function noteWords[\s\S]*?\n  }/.exec(boards)[0].matchAll(/return '([^']+)'/g)) said.push(m[1]);
@@ -749,7 +749,7 @@ var a=d.querySelector('.b5-welcome'),c=d.querySelector('.b5-clockwx');if(a&&c){v
     await s.press('Add words'); assert.equal((await s.state()).page, 'Words');
     let d = await s.now();
     assert.deepEqual(d.modules.map((m) => [m.type, m.place, m.span]), [['text', 'left', 3]]);
-    assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('#easyPanel .board-row > span'),function(n){return n.textContent;})`), ['Line up', 'Place', 'Width', 'Height'], 'no row has the name of the page');
+    assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('#easyPanel .board-row > span'),function(n){return n.textContent;})`), ['Line up', 'Place', 'Width'], 'no row has the name of the page');
     await s.press('← All parts'); assert.match((await s.state()).panel, /Your words take all the room\. Make them narrower first\./);
     await s.part('Words');
     const ready = d.modules[0].props.text;
@@ -1012,7 +1012,7 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
     await s.home();
   });
 
-  await t.test('no tool that does nothing: no More tools here, and Full screen is the board itself', async () => {
+  await t.test('no tool that does nothing: no second editor, and Full screen is the board itself', async () => {
     await s.fresh(); await s.make('bids');
     assert.equal(await s.js(`[].some.call(document.querySelectorAll('button'),function(b){return b.getClientRects().length&&/More tools/.test(b.textContent);})`), false);
     await s.press('Full screen', '.easy-bar');
@@ -1057,22 +1057,14 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
     await s.till('its card says so', () => s.js(`/On TV/.test(document.querySelector('#easyDesigns').innerText)`));
   });
 
-  await t.test('every link to a published design made on a board opens that board, a gate at its gate; the player is for the other kinds', async () => {
-    const design = s.screen('GATE44').boardDesign, there = '../gids?ap=YQM&design=' + design;
-    const old = Schema.newDocument({ airport: AIR, family: 'checkin', name: 'Desk', id: 'the-desk' });
-    old.modules = old.modules.filter((m) => m.type === 'flight-assignment');
-    for (const [m, at, body] of [['PUT', '', { document: old }], ['POST', '/publish', undefined]]) { const r = await s.call(m, '/api/studio/designs/YQM/the-desk' + at, body, 'Bearer ' + s.token); assert.equal(r.status, 200, JSON.stringify(r.json)); }
+  await t.test('every link to a design made on a board opens that board, a gate at its gate; the player is for the other kinds', async () => {
+    // the address of every link of the Studio comes from one place
+    const easy = read('fids-current', 'js', 'studio.js'), play = new Function('airportContext', 'Boards', /function playAddress[\s\S]*?\n  }/.exec(easy)[0] + '\nreturn playAddress;')({ iata: 'YQM' }, Board);
+    assert.deepEqual([play('look-1', 'gids', 'board', 'A4'), play('look-1', 'gids', 'board', ''), play('look-1', 'fids', 'board', '4'), play('look-1', 'bids', 'board'), play('look-1', 'checkin', undefined), play('look-1', 'gids', undefined, '4')],
+      ['../gids?ap=YQM&design=look-1&gate=A4', '../gids?ap=YQM&design=look-1', '../fids?ap=YQM&design=look-1', '../bids?ap=YQM&design=look-1', 'player.html?ap=YQM&design=look-1', 'player.html?ap=YQM&design=look-1']);
+    assert.deepEqual([...easy.matchAll(/(?:player\.html|\.\.\/(?:fids|gids|bids)\b)/g)].length, 1, 'no other place writes one');
     await s.fresh();
-    await s.js(`localStorage.setItem('orion_studio_documents:v1:yqm',${JSON.stringify(JSON.stringify({ 'the-desk': old }))})`); await s.go();
-    await s.till('its card', () => s.js(`!!document.querySelector('[data-open="the-desk"]')`)); await s.js(`document.querySelector('[data-open="the-desk"]').click()`);
-    await s.till('the panel', () => s.js(`/More tools/.test(document.querySelector('#easyPanel').innerText)`)); await s.press('More tools', '#easyPanel');
-    const links = async (section) => { await s.js(`document.querySelector('.rail-item[data-section="${section}"]').click()`); return s.till('the links of ' + section, async () => { const all = await s.js(`[].map.call(document.querySelectorAll('#studioSectionView a[href]'),function(a){return a.getAttribute('href');})`); return all.length ? all : null; }); };
-    assert.deepEqual((await links('displays')).filter((x) => x.includes(design)), [there + '&gate=4'], 'the list of the TVs');
-    const list = await links('templates');
-    assert.ok(list.includes(there), JSON.stringify(list)); assert.ok(list.includes('player.html?ap=YQM&design=the-desk'), 'a check-in design plays in the player');
-    assert.equal(list.filter((x) => /player/.test(x)).length, list.filter((x) => !/^\.\.\/(fids|gids|bids)\?/.test(x)).length);
     // on this computer, opened from a gate board: the new tab shows that gate
-    await s.js(`document.querySelector('#studioSimple').click()`); await s.home();
     await s.js(`history.replaceState(null,'','?ap=YQM&from=gids&gate=3')`); await s.make('gids');
     await s.js(`window.__tab={closed:false,close:function(){},location:{href:''}};window.open=function(){return window.__tab;};1`);
     await s.press('Put it on a TV', '.easy-bar'); await s.window('Just show it on this computer'); await s.press('Just show it on this computer', 'dialog[open]'); await s.window('It is in the new tab');
@@ -1160,9 +1152,9 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
     await s.js(`document.querySelector('[data-make="checkin"]').click()`);
     await s.till('its panel', () => s.js(`document.querySelectorAll('#easyPanel .easy-parts button').length===2`));
     for (const part of ['Airline', 'Counters']) { await s.press(part, '#easyPanel .easy-parts'); await s.press('← All parts'); }
-    await s.press('More tools', '#easyPanel'); await s.js(`[].forEach.call(document.querySelectorAll('#studioModules [data-module]'),function(n){n.click();})`);
+    await s.js(`[].forEach.call(document.querySelectorAll('#easyPanel details'),function(n){n.open=true;})`);
     await s.till('the Studio at rest', async () => { const n = s.asked.length; await new Promise((r) => setTimeout(r, 700)); return s.asked.length === n; });
-    await s.js(`document.querySelector('#studioSimple').click()`); await s.home();
+    await s.home();
     addresses = [...new Set(s.asked)].filter((x) => !/^GET \/[^?]+\.(js|css|svg|png|jpe?g|webp|gif|ico|woff2?|mp4)$/.test(x) && !/^GET \/data\/(gates|taxi)\/[A-Za-z]{3}\.json$/.test(x) && !/^(GET|PUT) [a-z0-9.-]+\/api\/studio\/designs\/YQM\/[a-z0-9_-]+$/.test(x));
     assert.ok(addresses.some((x) => /airport-config/.test(x)), 'it does hear what is asked');
     // of a design on a TV, the version the TV shows (our own store)
@@ -1170,7 +1162,7 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
   });
   await t.test('no hotel catalogue either', () => { assert.deepEqual(addresses.filter((x) => HOTELS.test(x)), []); });
 
-  await t.test('an older design says so in small letters, opens as before with all its tools, and is never turned into the new kind', async () => {
+  await t.test('an older design says so in small letters, opens as before, and is never turned into the new kind', async () => {
     await s.fresh();
     const old = Schema.newDocument({ airport: AIR, family: 'fids', name: 'From before', id: 'from-before' });
     const desk = Schema.newDocument({ airport: AIR, family: 'checkin', name: 'Desk', id: 'desk' });
@@ -1182,7 +1174,7 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
     assert.equal(await label('from-before'), 'Older kind'); assert.equal(await label('desk'), '', 'check-in is as it was');
     await s.js(`document.querySelector('[data-open="from-before"]').click()`);
     await s.till('the Studio draws it', () => s.js(`document.querySelector('#boardStage').hidden&&!document.querySelector('#studioCanvas').hidden&&document.querySelectorAll('#studioCanvas [data-module-id],#studioCanvas .canvas-module').length>0`));
-    assert.equal(await s.js(`[].some.call(document.querySelectorAll('#easyPanel button'),function(b){return /More tools/.test(b.textContent);})`), true);
+    await s.till('its parts are in the panel', () => s.js(`document.querySelectorAll('#easyPanel .easy-parts button').length===${old.modules.filter((m) => m.enabled).length}`));
     await s.home();
     assert.equal((await s.kept()).find((d) => d.id === 'from-before').base, undefined);
   });

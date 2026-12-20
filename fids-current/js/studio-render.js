@@ -298,7 +298,7 @@
       '<div class="fx-headright" data-fit><div class="fx-clock">' + escapeHTML(context.clock.time) + '</div>' +
       '<div class="fx-title">' + title + '<span class="fx-plane">✈</span></div>' +
       // the data badge (PREVIEW, READ-ONLY FLIGHTS) is the operator's, not a word for passengers
-      '<div class="fx-headmeta">' + escapeHTML(context.clock.date) + (context.dataBadge ? '<span class="fx-databadge" data-operator> · ' + escapeHTML(context.dataBadge) + '</span>' : '') + ' · ' + escapeHTML(String(context.language).toUpperCase()) + '</div></div></div>';
+      '<div class="fx-headmeta">' + escapeHTML(context.clock.date) + ' · ' + escapeHTML(String(context.language).toUpperCase()) + '</div></div></div>';
   }
 
   const TABLE_COLUMNS = Object.freeze([
@@ -340,7 +340,7 @@
   }
 
   function tableContent(module, context) {
-    const direction = module.props.direction || (context.family === 'bids' || context.family === 'baggage' ? 'arrivals' : 'departures');
+    const direction = module.props.direction || (context.family === 'bids' ? 'arrivals' : 'departures');
     const arrivals = direction === 'arrivals';
     const hidden = module.props.columns && typeof module.props.columns === 'object' ? module.props.columns : {};
     const columns = TABLE_COLUMNS.filter(function (column) { return hidden[column.key] !== false; });
@@ -371,17 +371,14 @@
     const header = '<div class="fx-cols" style="' + grid + '">' + heads.join('') + '</div>';
     let body = source.map(function (entry) {
       const row = entry.row;
-      const editRef = context.editing ? ' data-flight-index="' + entry.index + '"' : '';
-      return '<div class="fx-row' + rowSceneClass(context, row[4]) + '"' + editRef + ' style="' + grid + '">' +
+      return '<div class="fx-row' + rowSceneClass(context, row[4]) + '" style="' + grid + '">' +
         columns.map(function (column) { return tableCell(column.key, row, context, module.id); }).join('') + '</div>';
     }).join('');
     for (let filler = source.length; source.length && filler < perPage; filler += 1) body += '<div class="fx-row fx-row-blank"></div>';
     // no rows because the feed could not be read is said so, not "no flights"
     if (!source.length) body = '<div class="fx-empty" data-fit>' + escapeHTML(T(context.feedDown ? 'feedUnavailable' : 'noScheduled', context)) + '</div>';
     const pager = pages > 1 ? '<span class="fx-page">' + escapeHTML(TU('colPage', context)) + ' ' + (page + 1) + ' / ' + pages + '</span>' : '';
-    const editPill = context.editing && context.selectedId === module.id
-      ? '<button type="button" class="cm-edit-pill" data-edit-flights>✎ Edit flights</button>' : ''; // i18n-ok: operator
-    return '<div class="fx-table' + surfaceClass(module) + '">' + header + body + pager + editPill + '</div>';
+    return '<div class="fx-table' + surfaceClass(module) + '">' + header + body + pager + '</div>';
   }
 
   // v24238 — an ad's pictures, from the asset or media library, shown in
@@ -419,7 +416,7 @@
       return count > 1 ? String(turnAt(count, adSeconds(props), context)) : '';
     }
     if (module.type !== 'flight-table' && module.type !== 'claim-table') return '';
-    const direction = props.direction || (context.family === 'bids' || context.family === 'baggage' ? 'arrivals' : 'departures');
+    const direction = props.direction || (context.family === 'bids' ? 'arrivals' : 'departures');
     const perPage = Math.min(12, Math.max(3, Number(props.maxRows) || 5));
     const count = (context.rows && context.rows[direction] || []).length;
     return count > perPage ? String(turnAt(Math.ceil(count / perPage), tablePageSeconds(props), context)) : '';
@@ -451,7 +448,8 @@
     const chip = context.nextLanguage ? escapeHTML(context.nextLanguage) : escapeHTML(String(context.language || 'EN').toUpperCase());
     return '<div class="fx-footer"><span class="fx-temp">' + wxIconHTML(weather) + escapeHTML(temperature) + '<small>' + escapeHTML(wxWord(weather, context)) + '</small></span>' +
       '<span class="fx-ticker" data-fit>' + ticker + '</span>' +
-      '<span class="fx-foot-right"><small>' + escapeHTML(context.editing ? (context.sceneLabel || '') : '') + '</small><span class="fx-chip">' + chip + '</span></span></div>';
+      // (the empty place is part of the line: without it the chip would move)
+      '<span class="fx-foot-right"><small></small><span class="fx-chip">' + chip + '</span></span></div>';
   }
 
   function destinationWeatherContent(module, context) {
@@ -1842,28 +1840,6 @@
     return ckLine(halves, module, context);
   }
 
-  function rampMilestonesContent(module, context) {
-    const arrival = firstRow(context, 'arrivals');
-    return '<div class="preview-panel mod-fill mod-pad ops-panel" data-fit><h3>Ramp milestones</h3>' +
-      '<p class="status-good">● Aircraft on blocks · 21:08</p><p class="status-good">● First bag scanned · 21:15</p>' +
-      '<p style="color:var(--blue)">● 50% bags delivered · In progress</p><p>● Last bag · Target 21:39</p>' +
-      '<small style="color:var(--muted)">' + escapeHTML(arrival[0]) + ' · ' + escapeHTML(arrival[1]) + '</small></div>';
-  }
-
-  function transferBagsContent() {
-    return '<div class="preview-panel mod-fill mod-pad ops-panel" data-fit><small>TRANSFERS</small><h2>12 bags</h2><p class="status-warn">4 priority</p></div>';
-  }
-
-  function beltHealthContent() {
-    return '<div class="preview-panel mod-fill mod-pad ops-panel" data-fit><small>BELT HEALTH</small><h2 class="status-good">Online</h2><p>BHS · BSM · PLC</p></div>';
-  }
-
-  function passengerPreviewContent(module, context) {
-    const arrival = firstRow(context, 'arrivals');
-    return '<div class="preview-panel mod-fill mod-pad ops-panel" data-fit><small>PASSENGER DISPLAY</small><h3>' + escapeHTML(arrival[0]) + ' · ' + escapeHTML(arrival[1]) + '</h3>' +
-      '<div class="mod-belt"><small>CAROUSEL</small><div>' + escapeHTML(arrival[2]) + '</div></div><p class="status-good">Bags arriving now</p></div>';
-  }
-
   function safeColor(value, fallback) {
     return /^#[0-9a-fA-F]{3,8}$/.test(String(value || '')) ? value : fallback;
   }
@@ -2033,11 +2009,8 @@
       case 'flight-assignment': return flightAssignmentContent(given, context);
       case 'counter-status': return counterStatusContent(given, context);
       case 'queue-guidance': return queueGuidanceContent(given, context);
-      case 'ramp-milestones': return rampMilestonesContent(module, context);
-      case 'transfer-bags': return transferBagsContent();
-      case 'belt-health': return beltHealthContent();
-      case 'passenger-preview': return passengerPreviewContent(module, context);
-      default: return '<div class="mod-placeholder">' + escapeHTML(module.type) + '</div>';
+      // a part of a kind that is gone (the baggage office) draws nothing
+      default: return '';
     }
   }
 
@@ -2127,8 +2100,8 @@
       ['n', 'e', 's', 'w'].map(function (side) { return '<i class="cm-edge cm-edge-' + side + '"></i>'; }).join('') + handlesHTML() + '</div>';
   }
 
-  // v24278 — HOW A PART COMES ON (the Motion tab): it fades in or slides up
-  // when the screen starts, and when a state switches it on. The page keeps
+  // v24278 — HOW A PART COMES ON ("Comes on" in its panel): it fades in or
+  // slides up when the screen starts, and when a state switches it on. The page keeps
   // since when each part is on (partsSince) from one picture to the next, so
   // a picture drawn again while a part comes on goes on from where it was,
   // and a new language or a changed flight moves nothing.
@@ -2198,10 +2171,8 @@
     const picked = context.editing && visible.find(function (module) { return module.id === context.selectedId; });
     let html = backdropHTML(documentModel.canvas) + ground + visible.map(function (module) { return moduleHTML(module, context); }).join('') + (picked ? frameHTML(picked) : '');
     if (!visible.length && context.editing) {
-      html += '<div class="cm-blank"><b>Blank display</b><span>Add modules and building blocks from the Build pane, or press ＋.</span></div>';
+      html += '<div class="cm-blank"><b>An empty screen</b><span>Add words, a picture, a clock or a colour box.</span></div>';
     }
-    if (context.showGrid) html += '<div class="cm-grid"></div>';
-    if (context.showSafe) html += '<div class="cm-safe"></div>';
     if (context.scene === 'emergency') html += emergencyOverlayHTML(context);
     return html;
   }

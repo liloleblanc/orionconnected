@@ -10,7 +10,7 @@ site is [fids.orionconnected.com](https://fids.orionconnected.com).
 | FIDS | `fids-current/fids.html` | Departures and arrivals board |
 | GIDS | `fids-current/gids.html` | Gate-specific flight display |
 | BIDS | `fids-current/bids.html` | Baggage carousel display |
-| Airport Display Studio | `fids-current/studio/index.html` | The one designer, for FIDS, GIDS, BIDS, Check-in, and Baggage Ops — drag-and-resize modules, live data tokens, states, undo/redo; designs are saved for the airport and a TV plays the one its Screens line names (`studio/player.html`). The older Template Designer was retired in v24238: `/designer` lands here |
+| Airport Display Studio | `fids-current/studio/index.html` | The one designer: the flight list, the gate and the baggage belt on the real boards, and Check-in, Emergency and an empty screen drawn part by part, with live words, other looks at certain times, earlier versions and undo/redo. Designs are saved for the airport and a TV plays the one its Screens line names (`studio/player.html` for the drawn ones). It has one view: the second, full editor was retired after everything in it had its place here, and the older Template Designer in v24238 (`/designer` lands here) |
 | Companion | `fids-current/app.html` | Phone-friendly passenger view |
 | Rotator | `fids-current/rotate.html` | Unattended multi-screen rotation |
 
@@ -29,18 +29,9 @@ display or `http://127.0.0.1:8099/studio/` for the isolated Studio.
 Use `http://127.0.0.1:8099/studio/?airport=yhz` to preview another airport's
 isolated site context during local development.
 
-The private YQM data pilot is opt-in:
-
-```text
-http://127.0.0.1:8099/studio/?airport=yqm&data=pilot
-```
-
-That link reads the same shared flight router as the current displays, but it
-has no publish or assignment path. The Studio labels operational data as
-`READ-ONLY FLIGHTS`. If the router is unavailable, it visibly switches to
-`PREVIEW FALLBACK` so sample data cannot be mistaken for a live feed. Ordinary
-Studio links remain on preview data. Check-in and Baggage Ops stay visibly in
-preview until their dedicated data contracts are connected.
+The Studio shows example flights on the screens it draws, and says so under the
+picture; only a TV (`studio/player.html?ap=YQM&design=...`) reads the live ones,
+through the same shared flight router as the boards.
 
 Useful checks:
 
@@ -131,7 +122,6 @@ theme, colours or a board font kept in a browser are read by no board.
 - [Deployment](docs/DEPLOYMENT.md)
 - [Long-term design direction](docs/DESIGN-DIRECTION.md)
 - [Flight webhook operations](docs/operations/flight-webhooks.md)
-- [Studio private-pilot runbook](docs/operations/studio-pilot.md)
 - [Asset library](docs/assets/logo-library.md)
 
 ## Safety

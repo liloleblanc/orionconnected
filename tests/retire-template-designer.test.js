@@ -274,32 +274,12 @@ function context(extra) {
 }
 const mod = (type, props) => ({ id: 'm1', type, enabled: true, order: 1, props: props || {}, layout: { x: 10, y: 10, w: 30, h: 20 } });
 
-test('the six align buttons, the snap step and the guides of the editor', () => {
-  const box = {};
-  vm.createContext(box);
-  vm.runInContext(lift(STUDIO, 'alignedLayout') + '\nthis.alignedLayout = alignedLayout;', box);
-  const L = { x: 10, y: 20, w: 30, h: 40 };
-  const where = (w) => JSON.parse(JSON.stringify(box.alignedLayout(L, w)));
-  assert.deepEqual(where('left'), { x: 0, y: 20, w: 30, h: 40 });
-  assert.deepEqual(where('center'), { x: 35, y: 20, w: 30, h: 40 });
-  assert.deepEqual(where('right'), { x: 70, y: 20, w: 30, h: 40 });
-  assert.deepEqual(where('top'), { x: 10, y: 0, w: 30, h: 40 });
-  assert.deepEqual(where('middle'), { x: 10, y: 30, w: 30, h: 40 });
-  assert.deepEqual(where('bottom'), { x: 10, y: 60, w: 30, h: 40 });
-  assert.match(STUDIO, /\['left', '⇤ Left'\], \['center', '↔ Centre'\], \['right', 'Right ⇥'\], \['top', '⤒ Top'\], \['middle', '↕ Middle'\], \['bottom', 'Bottom ⤓'\]/);
-  assert.match(STUDIO, /commitLayout\(module, clampLayout\(alignedLayout\(effective\.layout, button\.dataset\.align\), moduleKeepsSafe\(module\)\)\);/, 'the safe area still holds');
-  // the snap step: 0.5 % as before, off, or 5 to 50 pixels of the canvas
-  const snapBox = { documentModel: { canvas: { width: 1920, height: 1080 } }, snapStep: '0.5%' };
+test('the small step and the guides of the editor', () => {
+  // half a percent of the screen, as before (the six Line up buttons: tests/studio-easy.test.js)
+  const snapBox = {};
   vm.createContext(snapBox);
-  vm.runInContext(lift(STUDIO, 'snap') + '\nthis.snap = snap;', snapBox);
-  assert.equal(snapBox.snap(10.3, 'x'), 10.5);
-  snapBox.snapStep = 'off';
-  assert.equal(snapBox.snap(10.337, 'x'), 10.34);
-  snapBox.snapStep = '50';
-  assert.equal(snapBox.snap(10, 'x'), 10.42, '200 px is 4 steps of 50 px');
-  assert.equal(snapBox.snap(10, 'y'), 9.26, 'the height is its own: 100 px, 2 steps of 50');
-  assert.match(STUDIO_PAGE, /<select id="studioSnap"[^>]*><option value="0\.5%">0\.5 %<\/option><option value="off">Off<\/option><option value="5">5 px<\/option><option value="10">10 px<\/option><option value="20">20 px<\/option><option value="50">50 px<\/option><\/select>/);
-  assert.match(STUDIO, /const SNAP_STEPS = \['0\.5%', 'off', '5', '10', '20', '50'\];/);
+  vm.runInContext(/\n  const SNAP = .*\n/.exec(STUDIO)[0] + lift(STUDIO, 'snap') + '\nthis.snap = snap;', snapBox);
+  assert.deepEqual([10.3, 10.24, 0, 99.8].map(snapBox.snap), [10.5, 10, 0, 100]);
   // the guides: an edge or a centre near another one, or the canvas centre, goes there
   const guideBox = { GUIDE_PULL: 0.6, guideLines: () => [0, 50, 100, 20, 35, 50] };
   vm.createContext(guideBox);
@@ -388,7 +368,7 @@ test('the player and the editor draw again only when a page or a picture changes
   const doc = Schema.newDocument({ family: 'fids' });
   const adModule = doc.modules.find((m) => m.type === 'advertisement');
   adModule.props = {};
-  doc.scenes.find((s) => s.id === 'highlight').overrides = { [adModule.id]: { props: { images: pics } } };
+  doc.scenes.push({ id: 'highlight', label: 'At night', priority: 20, rule: { kind: 'none' }, overrides: { [adModule.id]: { props: { images: pics } } } });
   const turnsIn = (scene, ms) => Render.effectiveModules(doc, scene).map((m) => Render.turnOf(m, ctx(ms))).join('|');
   assert.equal(turnsIn('default', 0), turnsIn('default', 8000), 'the design alone: nothing turns');
   assert.notEqual(turnsIn('highlight', 0), turnsIn('highlight', 8000), 'in the state: the next picture is drawn');
@@ -489,25 +469,24 @@ test('designs kept at fids.orionconnected.com/studio/ before move to the airport
   assert.equal(({}).polluted, undefined);
   assert.deepEqual(Object.keys(JSON.parse(odd.getItem(D + ':yhz'))), ['display-x']);
 
-  // the Studio moves them before it reads its draft; the player for a staff preview, never on a TV
+  // the Studio moves them before it reads its draft; the player reads no design of this browser
   const at = STUDIO.indexOf('Schema.adoptStrandedDesigns(localStorage, Airports.strandedLabel(location.hostname), airportContext)');
   assert.ok(at > STUDIO.indexOf('const airportContext = ') && at < STUDIO.indexOf('let documentModel = loadDraft();'));
   const PLAYER = read('fids-current', 'js', 'studio-player.js');
-  assert.match(PLAYER, /if \(!liveDesign\) \{ try \{ Schema\.adoptStrandedDesigns\(localStorage, Airports\.strandedLabel\(location\.hostname\), airport\); \} catch \(error\) \{\} \}/);
-  // the keys are the Studio's and the player's own
-  for (const [name, value] of [['PUBLISHED_KEY', Schema.PUBLISHED_KEY], ['SYNCED_KEY', Schema.SYNCED_KEY], ['OFFERED_KEY', Schema.OFFERED_KEY]]) {
+  assert.doesNotMatch(PLAYER, /adoptStrandedDesigns|PUBLISHED_KEY|orion_studio_/);
+  // the keys are the Studio's own (what was offered before is kept for the airport without asking now)
+  for (const [name, value] of [['PUBLISHED_KEY', Schema.PUBLISHED_KEY], ['SYNCED_KEY', Schema.SYNCED_KEY]]) {
     assert.ok(STUDIO.includes('const ' + name + " = '" + value + "';"), name);
   }
-  assert.ok(PLAYER.includes("const PUBLISHED_KEY = '" + Schema.PUBLISHED_KEY + "';"));
   // the changed files are asked for again
   for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), /studio-schema\.js\?v=11"/, page);
 });
 
-test('the player opens for the airport the Studio opens for, and its list keeps it', () => {
+test('the player opens for the airport the Studio opens for, and its link to the Studio keeps it', () => {
   const PLAYER = read('fids-current', 'js', 'studio-player.js');
   assert.match(PLAYER, /Airports\.resolve\(location\.hostname, location\.search, rememberedAirport\(\)\)/);
   assert.equal(lift(PLAYER, 'rememberedAirport'), lift(STUDIO, 'rememberedAirport'), 'the same airport this browser last showed');
-  assert.match(lift(PLAYER, 'renderSetup'), /'<a href="player\.html\?ap=' \+ encodeURIComponent\(airport\.iata\) \+ '&doc=' \+ encodeURIComponent\(documentId\) \+ '">'/);
+  assert.match(lift(PLAYER, 'renderSetup'), /'<a href="index\.html' \+ \(liveAirport \? '\?ap=' \+ encodeURIComponent\(airport\.iata\) : ''\) \+ '">Open the Studio<\/a>'/);
   // a TV still plays the airport of its own line
   assert.match(PLAYER, /const airport = liveDesign && liveAirport \? Airports\.contextForCode\(liveAirport\) :/);
 });
@@ -517,15 +496,21 @@ test('a state can turn off the 24-hour clock and take an ad\'s pictures off, and
   doc.modules.push({ id: 'clock-1', type: 'clock', enabled: true, order: 9, props: { clock24: true }, layout: { x: 1, y: 1, w: 10, h: 10 } });
   const adModule = doc.modules.find((m) => m.type === 'advertisement');
   adModule.props = { images: ['/assets/a.png', '/assets/b.png'] };
-  doc.scenes.find((s) => s.id === 'delay').overrides = { 'clock-1': { props: { clock24: false } }, [adModule.id]: { props: { images: [] } } };
+  doc.scenes.push({ id: 'delay', label: 'Delay emphasis', priority: 30, rule: { kind: 'data', condition: 'any-delayed' }, overrides: { 'clock-1': { props: { clock24: false } }, [adModule.id]: { props: { images: [] } } } });
   const inState = (scene, id) => Render.effectiveModules(doc, scene).find((m) => m.id === id);
   assert.match(Render.moduleContent(inState('default', 'clock-1'), context()), />17:35</);
   assert.match(Render.moduleContent(inState('delay', 'clock-1'), context()), />5:35 PM</, 'off in the state');
   assert.match(Render.moduleContent(inState('default', adModule.id), context()), /fx-ad-picture/);
   assert.match(Render.moduleContent(inState('delay', adModule.id), context()), /preview-ad/, 'the ad without its pictures in the state');
   // the editor says off in a state rather than forgetting it
-  assert.match(STUDIO, /commitProp\(module, 'clock24', effective\.props\.clock24 === true \? \(overrideTargetScene\(\) && module\.props\.clock24 === true \? false : null\) : true\);/);
-  assert.match(STUDIO, /commitProp\(module, 'images', pictures\.length \? pictures : overrideTargetScene\(\) && Render\.adPictures\(module\.props\)\.length \? \[\] : null\);/);
+  const state = { overrides: {} }, box = { overrideTargetScene: () => state, overrideEntry: (id) => state.overrides[id] || (state.overrides[id] = {}) };
+  vm.createContext(box);
+  vm.runInContext(lift(STUDIO, 'commitProp') + lift(STUDIO, 'commitChoice') + '\nthis.choice = commitChoice;', box);
+  box.choice({ id: 'clock-1', props: { clock24: true } }, 'clock24', false, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(state.overrides)), { 'clock-1': { props: { clock24: false } } });
+  box.choice({ id: 'clock-1', props: {} }, 'clock24', false, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(state.overrides)), {}, 'as in the usual look: nothing of its own');
+  assert.match(STUDIO, /commitProp\(module, 'images', pictures\.length \|\| overrideTargetScene\(\) && Render\.adPictures\(module\.props\)\.length \? pictures : null\);/);
   assert.match(lift(STUDIO, 'commitProp'), /if \(value === '' \|\| value == null\) delete entry\.props\[key\];/, 'false and [] are kept in a state');
 });
 
@@ -640,7 +625,7 @@ test('the server keeps an ad\'s pictures, a 24-hour clock and the canvas backgro
   const off = await save((doc) => {
     ad(doc).props = { images: ['/assets/a.png'] };
     doc.modules.push({ id: 'clock-3', type: 'clock', enabled: true, order: 9, props: { clock24: true }, layout: { x: 1, y: 1, w: 10, h: 10 } });
-    doc.scenes.find((sc) => sc.id === 'delay').overrides = { 'clock-3': { props: { clock24: false } }, [ad(doc).id]: { props: { images: [] } } };
+    doc.scenes.push({ id: 'delay', label: 'Delay emphasis', priority: 30, rule: { kind: 'data', condition: 'any-delayed' }, overrides: { 'clock-3': { props: { clock24: false } }, [ad(doc).id]: { props: { images: [] } } } });
   });
   assert.equal(off.status, 200, JSON.stringify(off.json));
   const delay = off.json.document.scenes.find((sc) => sc.id === 'delay');

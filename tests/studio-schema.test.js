@@ -19,7 +19,8 @@ test('Studio documents start separately with all display families and nine langu
   assert.equal(document.schemaVersion, 1);
   assert.equal(document.airport.iata, 'YQM');
   assert.equal(document.deployment.host, 'yqm.orionconnected.com');
-  assert.equal(Object.keys(Schema.DISPLAY_FAMILIES).length, 5);
+  assert.deepEqual(Object.keys(Schema.DISPLAY_FAMILIES), ['fids', 'gids', 'bids', 'checkin']);
+  assert.deepEqual(Object.keys(Schema.MODULE_REGISTRY), Object.keys(Schema.DISPLAY_FAMILIES));
   assert.deepEqual(document.languages.enabled, ['en', 'fr', 'ar', 'es', 'de', 'it', 'pt', 'zh', 'ja']);
   assert.equal(document.compatibility.legacyFallback, true);
   assert.ok(document.modules.some((module) => module.type === 'weather'));
@@ -133,11 +134,51 @@ test('validation names the module when a layout is broken', () => {
   assert.match(result.errors.join(' '), /Module 2 needs a numeric layout/);
 });
 
-test('built-in states carry seeded rules; drafts without rules pick them up on normalize', () => {
-  const fresh = Schema.newDocument({ family: 'fids' });
-  assert.deepEqual(fresh.scenes.find((scene) => scene.id === 'delay').rule, { kind: 'data', condition: 'any-delayed' });
-  assert.deepEqual(fresh.scenes.find((scene) => scene.id === 'highlight').rule, { kind: 'data', condition: 'any-boarding' });
-  assert.deepEqual(fresh.scenes.find((scene) => scene.id === 'default').rule, { kind: 'none' });
+test('a new design has the usual look and no other, of every kind', () => {
+  for (const family of Object.keys(Schema.DISPLAY_FAMILIES)) for (const blank of [false, true]) {
+    const fresh = Schema.newDocument({ family, blank });
+    assert.deepEqual(fresh.scenes, [{ id: 'default', label: 'Default', priority: 10, rule: { kind: 'none' }, overrides: {} }], family);
+    assert.deepEqual(Schema.normalizeDocument(fresh).scenes, fresh.scenes, family + ': and gets none when it is read again');
+  }
+  assert.deepEqual(Schema.normalizeDocument({ family: 'fids' }).scenes.map((scene) => scene.id), ['default']);
+});
+
+test('a saved design keeps its states: the three ready ones with the rules a TV follows, their changes and their order', () => {
+  const was = [
+    { id: 'default', label: 'Default', priority: 10, rule: { kind: 'none' }, overrides: {} },
+    { id: 'highlight', label: 'Operational highlight', priority: 20, rule: { kind: 'data', condition: 'any-boarding' }, overrides: { m1: { enabled: false } } },
+    { id: 'delay', label: 'Delay emphasis', priority: 30, rule: { kind: 'data', condition: 'any-delayed' }, overrides: { m1: { props: { headline: 'Held' } } } },
+    { id: 'emergency', label: 'Emergency override', priority: 100, rule: { kind: 'none' }, overrides: {} }
+  ];
+  const modules = [{ id: 'm1', type: 'advertisement', enabled: true, order: 0, props: {}, layout: { x: 1, y: 1, w: 10, h: 10 } }];
+  const read = (scenes) => Schema.normalizeDocument(Object.assign({ family: 'fids', name: 'x', modules }, scenes === undefined ? {} : { scenes })).scenes;
+  assert.deepEqual(read(was), was);
+  // no rule on any of them: the two that had one have it
+  assert.deepEqual(read(was.map(({ rule, ...rest }) => rest)), was);
+  // as the server writes a state that was sent with no rule: none, and none stays
+  const off = was.map((scene) => ({ ...scene, rule: { kind: 'none' } }));
+  assert.deepEqual(read(off), off);
+  // with no list at all it is read with the four; an empty list is an empty list
+  assert.deepEqual(read(undefined).map((scene) => [scene.id, scene.priority, scene.rule, scene.overrides]), was.map((scene) => [scene.id, scene.priority, scene.rule, {}]));
+  assert.deepEqual(read([]).map((scene) => scene.id), ['default']);
+  assert.deepEqual(read(null).map((scene) => scene.id), ['default', 'highlight', 'delay', 'emergency']);
+});
+
+test('a kind of screen that is gone: no new one, a saved one keeps its kind and its name, and it goes on no TV', () => {
+  assert.equal(Schema.newDocument({ family: 'baggage' }).family, 'fids');
+  const saved = { schema: 'orion.airport-display-studio', schemaVersion: 1, id: 'ramp', name: 'Ramp', family: 'baggage', canvas: { width: 2560, height: 1080 }, modules: [{ id: 'm1', type: 'ramp-milestones', enabled: true, order: 0, props: {}, layout: { x: 2, y: 21, w: 44, h: 68 } }] };
+  const document = Schema.normalizeDocument(saved);
+  assert.deepEqual([document.family, document.canvas.width, document.modules[0].type, document.modules[0].layout], ['baggage', 2560, 'ramp-milestones', { x: 2, y: 21, w: 44, h: 68 }]);
+  assert.deepEqual(Schema.validateDocument(document), { valid: false, errors: ['This kind of screen cannot go on a TV.'] });
+  assert.deepEqual([Schema.isRetired('baggage'), Schema.isRetired('fids'), Schema.isRetired('toString'), Schema.isRetired(undefined)], [true, false, false, false]);
+  assert.deepEqual(['baggage', 'checkin', 'toString', '', undefined].map(Schema.familyLabel), ['Baggage office', 'Check-in', '', '', '']);
+  assert.equal(Schema.normalizeDocument({ family: 'toString' }).family, 'fids');
+  // a part with no place of its own, and one with no parts at all
+  assert.ok(Schema.normalizeDocument({ family: 'baggage', modules: [{ type: 'belt-health' }] }).modules[0].layout.w > 0);
+  assert.equal(Schema.normalizeDocument({ family: 'baggage' }).family, 'baggage');
+});
+
+test('drafts without rules pick up the rules of the ready states on normalize', () => {
   const migrated = Schema.normalizeDocument({ family: 'fids', name: 'x', scenes: [
     { id: 'default', label: 'Default', priority: 10 },
     { id: 'delay', label: 'Delay emphasis', priority: 30 },

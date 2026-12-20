@@ -5,8 +5,8 @@
 //   the start page   "What do you want to make?": four kinds of screen drawn
 //                    by the Studio's renderer, and every design there is, the
 //                    ones only in this browser included
-//   the simple view  one bar, the picture, one panel with plain words; More
-//                    tools leads to the whole Studio, and back
+//   the editor       one bar, the picture, one panel with plain words: the
+//                    whole Studio, with what its second editor once had
 //   Put it on a TV   one window, one question at a time; published once, so a
 //                    TV that did not take it is asked again without publishing
 //                    again; every failure says what to do and keeps the work
@@ -69,13 +69,34 @@ function constant(name) {
   assert.ok(m, 'studio.js has ' + name);
   return m[0];
 }
+// What a function of studio.js calls is lifted with it, unless the test hands it
+// something of its own; so are the tables and the plain starting values it reads.
+const FUNCTIONS = new Set([...STUDIO.matchAll(/\n  (?:async )?function ([A-Za-z$]+)\(/g)].map((m) => m[1]));
+const TABLES = new Set([...STUDIO.matchAll(/\n  const ([A-Z][A-Z_0-9]+) = /g)].map((m) => m[1]));
+const STARTS = Object.fromEntries([...STUDIO.matchAll(/\n  let ([a-zA-Z]+) = ([^;\n]+);/g)].map((m) => [m[1], m[2]]));
+function withHelpers(names, constants, box) {
+  const run = names.slice(), tables = (constants || []).slice();
+  const read = (code) => {
+    for (const m of code.replace(/(^|\s)\/\/[^\n]*/g, '').matchAll(/(?<![.\w$])([A-Za-z$][\w$]*)/g)) {
+      const word = m[1];
+      if (word in box) continue;
+      if (FUNCTIONS.has(word) && !run.includes(word)) { run.push(word); read(lift(STUDIO, word)); }
+      else if (TABLES.has(word) && !tables.includes(word)) { tables.push(word); read(constant(word)); }
+      else if (Object.prototype.hasOwnProperty.call(STARTS, word)) { try { box[word] = vm.runInNewContext('(' + STARTS[word] + ')', {}); } catch (e) { /* a start made with the page */ } }
+    }
+  };
+  run.slice().forEach((name) => read(lift(STUDIO, name)));
+  tables.sort((a, b) => STUDIO.indexOf('\n  const ' + a + ' = ') - STUDIO.indexOf('\n  const ' + b + ' = '));
+  return { run, tables };
+}
 // functions of studio.js, run together over what they read
 function studio(names, constants, given) {
   const box = Object.assign({ NINE, Schema, Render, Boards, JSON, Promise, URLSearchParams, setTimeout, clearTimeout, console,
     // a design on a real board has an editor of its own (studio-board-editor.test.js); nothing here is one
-    typedHere: '', boardEditor: null, freshOne: null, onHistory() {}, onBoard: () => Boards.isBoard(box.documentModel), untouched: () => false, keepFresh() {}, nothingIn: () => false, dropUnchanged() {}, tvsBehind: () => [], keepCopy() {} }, given);
+    typedHere: '', boardEditor: null, freshOne: null, selectedScene: 'default', onHistory() {}, onBoard: () => Boards.isBoard(box.documentModel), untouched: () => false, keepFresh() {}, nothingIn: () => false, dropUnchanged() {}, tvsBehind: () => [], keepCopy() {} }, given);
+  const all = withHelpers(names, constants, box);
   vm.createContext(box);
-  vm.runInContext((constants || []).map(constant).join('').replace(/\n  const /g, '\n  var ') + names.map((n) => lift(STUDIO, n)).join('\n'), box);
+  vm.runInContext(all.tables.map(constant).join('').replace(/\n  const /g, '\n  var ') + all.run.map((n) => lift(STUDIO, n)).join('\n'), box);
   return box;
 }
 const nine = (word) => Object.fromEntries(NINE.map((l) => [l, word + ' ' + l]));
@@ -100,7 +121,7 @@ function page() {
   const body = node('div'); let html = '';
   Object.defineProperty(body, 'innerHTML', { get: () => html, set(v) {
     html = v; drawn.length = 0;
-    for (const m of v.matchAll(/<(h2|button|input|textarea|select|form|a)\b([^>]*)>([^<]*)/g)) {
+    for (const m of v.matchAll(/<(h2|button|input|textarea|select|form|a|(?:p|div)(?=[^>]*\sid="))\b([^>]*)>([^<]*)/g)) {
       drawn.push(node(m[1], Object.fromEntries([...m[2].matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map((a) => [a[1], a[2] || ''])), m[3]));
     }
   } });
@@ -166,7 +187,7 @@ test('the page opens on "What do you want to make?" with four kinds, an empty sc
   assert.match(HTML, /<h1 id="easyStartTitle"[^>]*>What do you want to make\?<\/h1>/);
   assert.match(HTML, /<div class="studio-app" id="studioApp" hidden>/, 'the editor waits');
   assert.ok(HTML.indexOf('id="easyKinds"') < HTML.indexOf('id="easyDesigns"'), 'the kinds, then the designs');
-  assert.match(HTML, /id="easyBlank">[^<]*empty screen</, 'the empty screen is still a start');
+  assert.match(HTML, /id="easyEmergency"[\s\S]*id="easyBlank"/, 'the empty screen is still a start');
   const box = studio([], ['KINDS'], {});
   assert.deepEqual(plain(box.KINDS), [{ family: 'fids', label: 'Flight list' }, { family: 'gids', label: 'Gate' }, { family: 'bids', label: 'Baggage belt' }, { family: 'checkin', label: 'Check-in' }]);
   assert.match(lift(STUDIO, 'renderStart'), /pictureOf\(startDocument\(kind\.family, false, kind\.label\)\)/, 'each card shows what it makes');
@@ -334,7 +355,7 @@ test('signed in, what is only in this browser is saved for the airport with no q
   assert.equal(await studio(['saveLocalQuietly'], [], given(true)).saveLocalQuietly(), 2);
   assert.deepEqual(saved, ['two', 'one'], 'the open one first');
   assert.equal(await studio(['saveLocalQuietly'], [], given(false)).saveLocalQuietly(), 0, 'somebody who only looks saves nothing');
-  assert.match(lift(STUDIO, 'refreshCloud'), /if \(view === 'full'\) return offerLocalOnce\(\); saveLocalQuietly\(\);/, 'and nobody waits for it');
+  assert.match(lift(STUDIO, 'refreshCloud'), /settleOpenDocument\(\)\.then\(saveLocalQuietly\)/, 'and nobody waits for it');
 });
 
 test('a change still waiting to be sent is sent before another design opens', () => {
@@ -390,18 +411,17 @@ test('the way back goes where the Studio was opened from, and only to places of 
 
 test('Esc closes what is on top, one thing at a time, then goes one page back', () => {
   const calls = [];
-  const state = { overlay: true, menu: true, section: true };
+  const state = { overlay: true, menu: true };
   const box = studio(['stepBack'], [], {
-    $: (q) => q === '.studio-preview-overlay' ? (state.overlay ? { closePreview() { state.overlay = false; calls.push('preview'); } } : null) : { hidden: !state.section },
+    $: (q) => q === '.studio-preview-overlay' ? (state.overlay ? { closePreview() { state.overlay = false; calls.push('preview'); } } : null) : { hidden: true },
     closeMenu() { if (!state.menu) return false; state.menu = false; calls.push('menu'); return true; },
     closeSection() { state.section = false; calls.push('section'); }, leaveStudio: () => calls.push('leave'), goStart() { box.view = 'start'; calls.push('start'); },
-    view: 'full', selectedModuleId: 'm', renderModulesPane() {}, renderCanvas() {}, renderInspector() { calls.push('let go'); }
+    view: 'simple', selectedModuleId: 'm', renderCanvas() {}, renderEasyPanel() { calls.push('let go'); }
   });
-  for (let i = 0; i < 6; i++) box.stepBack();
-  assert.deepEqual(calls, ['preview', 'menu', 'section', 'let go', 'start', 'leave']);
+  for (let i = 0; i < 5; i++) box.stepBack();
+  assert.deepEqual(calls, ['preview', 'menu', 'let go', 'start', 'leave']);
   assert.match(HTML, /id="easyHome">← All screens</);
-  assert.match(HTML, /id="studioExit">← All screens</);
-  assert.match(lift(STUDIO, 'wireEasyWay'), /\$\('#easyHome'\)\.addEventListener\('click', goStart\);\s+\$\('#studioExit'\)\.addEventListener\('click', goStart\);/, 'the buttons do what Esc does');
+  assert.match(lift(STUDIO, 'wireEasyWay'), /\$\('#easyHome'\)\.addEventListener\('click', goStart\);/, 'the buttons do what Esc does');
   assert.match(lift(STUDIO, 'goStart'), /saveDraft\(\);\s+dropUnchanged\(\);\s+showView\('start'\);/, 'the work is kept, and what is none is not');
 });
 
@@ -435,7 +455,7 @@ test('Esc: a window nobody typed in closes at the first; typed in, it says so fi
 // ═══ THE SIMPLE VIEW ══════════════════════════════════════════════════════
 
 const panelBox = (doc) => studio(
-  ['partControls', 'wordControl', 'languageLine', 'wordsLine', 'languageNames', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
+  ['renderEasyPanel', 'partControls', 'wordControl', 'languageLine', 'wordsLine', 'languageNames', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
   ['PLAIN_NAMES', 'WORD_LABELS', 'PART_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST', 'MAIN_CODES', 'STAYS_PUT'],
   { documentModel: doc, escapeHTML: Render.escapeHTML, previewLanguage: 'en', window: SHARED }
 );
@@ -451,10 +471,10 @@ test('the simple panel speaks plainly: no pixels, percentages, tokens or Studio 
       assert.doesNotMatch(seen + box.PLAIN_NAMES[module.type], /\bpx\b|%|\{|\btoken|\bmodule|\bcanvas|\blayer|\bschema|\bpublish|coming soon/i, family + ' ' + module.type);
     }
   }
-  assert.match(CSS, /\.is-simple \.studio-workspace\{grid-template-columns:minmax\(0,1fr\) 320px\}/);
-  assert.match(lift(STUDIO, 'renderEasyPanel'), /Click anything on the picture to change it\./);
-  for (const word of ['Words', 'Picture', 'Clock', 'Colour box']) assert.ok(lift(STUDIO, 'renderEasyPanel').includes("'" + word + "'"), word);
-  assert.match(lift(STUDIO, 'renderEasyPanel'), /<h3>Background<\/h3>/);
+  assert.match(CSS, /\.studio-workspace\{[^}]*grid-template-columns:minmax\(0,1fr\) 320px/);
+  assert.match(lift(STUDIO, 'screenPanel'), /Click anything on the picture to change it\./);
+  for (const word of ['Words', 'Picture', 'Clock', 'Colour box']) assert.ok(lift(STUDIO, 'screenPanel').includes("'" + word + "'"), word);
+  assert.match(lift(STUDIO, 'screenPanel'), /<h3>Background<\/h3>/);
 });
 
 test('the counters and the band of the airline have no Copy, Hide, in front or behind: one of each, in its place; Delete can be taken back', () => {
@@ -463,7 +483,6 @@ test('the counters and the band of the airline have no Copy, Hide, in front or b
     const panel = { dataset: {}, contains: () => false, innerHTML: '' };
     const box = panelBox(doc);
     Object.assign(box, { view: 'simple', document: {}, $: () => panel, selectedModule: () => doc.modules.find((m) => m.type === type), moduleDefinition: () => ({ label: '' }), bindEasyPanel() {} });
-    require('node:vm').runInContext(lift(STUDIO, 'renderEasyPanel'), box);
     box.renderEasyPanel(true);
     return [...panel.innerHTML.matchAll(/data-easy="(copy|hide|delete|front|behind)"/g)].map((m) => m[1]);
   };
@@ -475,7 +494,6 @@ test('the counters and the band of the airline have no Copy, Hide, in front or b
     doc.modules = kept;
   }
   assert.deepEqual(foot('flight-assignment'), ['front', 'behind', 'copy', 'hide', 'delete']);
-  for (const action of ['data-action="duplicate"', 'data-action="remove"']) assert.ok(STUDIO.includes(action), 'More tools has it: ' + action);
 });
 
 test('"Example flights" stands under the picture only where there are flights on it', () => {
@@ -491,24 +509,6 @@ test('"Example flights" stands under the picture only where there are flights on
   assert.match(HTML, /<p class="easy-example">Example flights\./);
 });
 
-test('nothing left the Studio: More tools opens all of it, with a way back, and the choice is remembered', () => {
-  for (const id of ['studioAddScene', 'studioUndo', 'studioRedo', 'studioPreview', 'studioAddModule', 'studioFlights', 'studioForward', 'studioBackward', 'studioDelete', 'studioRules',
-    'studioScenes', 'studioFamilies', 'studioInspectorTabs', 'studioSearch', 'studioModules', 'studioZoomOut', 'studioZoomIn', 'studioGrid', 'studioSafe', 'studioSnap', 'studioState', 'studioCloud', 'studioPublish']) {
-    assert.ok(HTML.includes('id="' + id + '"'), id);
-  }
-  for (const section of ['studio', 'templates', 'assets', 'displays', 'live']) assert.ok(HTML.includes('data-section="' + section + '"'), section);
-  for (const tab of ['build', 'design', 'data', 'languages', 'motion']) assert.ok(HTML.includes('data-tab="' + tab + '"'), tab);
-  assert.match(HTML, /id="studioSimple">← Simple view</);
-  assert.match(lift(STUDIO, 'renderEasyPanel'), /data-easy="more">More tools</);
-  assert.match(lift(STUDIO, 'bindEasyPanel'), /if \(what === 'more'\) \{ showView\('full'\); return; \}/);
-  const kept = {};
-  const store = { getItem: (k) => kept[k] || null, setItem: (k, v) => { kept[k] = v; } };
-  const { rememberedView } = studio(['rememberedView'], ['VIEW_KEY'], { localStorage: store });
-  assert.equal(rememberedView(), 'simple', 'the simple view until somebody chose');
-  kept['orion_studio_view:v1'] = 'full';
-  assert.equal(rememberedView(), 'full');
-  assert.match(lift(STUDIO, 'showView'), /localStorage\.setItem\(VIEW_KEY, next\)/);
-});
 
 test('counters: from, to, the ones that are closed, in the names the TVs read; 1 to 99 and 12 at most', () => {
   const { counterRange, countersOf } = studio(['counterRange', 'countersOf'], ['COUNTERS_MOST'], {});
@@ -537,8 +537,8 @@ test('airlines: every passenger airline of the boards by name, and All airlines;
   assert.ok(!codes.includes('5X') && !codes.some((code) => SHARED.FIDS_SHARED_OFF_BOARD.includes(code)), 'cargo stays out');
   assert.ok(choices.every((a) => a.name && /^[A-Z0-9]{2}$/.test(a.code)));
   assert.deepEqual(choices.map((a) => a.name), choices.map((a) => a.name).sort((a, b) => a.localeCompare(b, 'en')));
-  // one way to the live flights is left: the data badge of More tools, when somebody asks for it
-  assert.equal((STUDIO.match(/ensurePilotRouter\(\)/g) || []).length, 2, 'its definition, and the data somebody switched on');
+  // and no way to the live ones is left: they are on a TV
+  assert.doesNotMatch(STUDIO, /ensurePilotRouter|adbFetch/);
   const doc = design('checkin', 'A', 'a');
   const box = studio(['setAirline', 'airlineNow', 'sayAllAirlines', 'allAirlinesSaid', 'commitProp', 'overrideTargetScene', 'overrideEntry'], ['ALL_AIRLINES_KEY'], { documentModel: doc, selectedScene: 'default', localStorage: store({}) });
   box.setAirline('PD');
@@ -641,8 +641,7 @@ test('words on a check-in screen are one more message, two things share a row, a
   assert.equal(d.last().props.size, undefined, 'a clock is as big as its place');
   d.box.duplicateModule(first);
   assert.deepEqual(onEachOther(d.doc), []); assert.equal(d.last().props.title.en, 'Welcome');
-  // nothing of it on the other kinds, in More tools, or in a state
-  for (const given of [{ view: 'full' }, { selectedScene: design('checkin', 'A', 'a').scenes[1].id }]) assert.equal(desk(given).box.makesRoom(), false);
+  // nothing of it on the other kinds, or in another look
   const list = design('fids', 'A', 'a'); assert.equal(desk({ documentModel: list }).box.makesRoom(), false);
   // a screen somebody arranged: what stands between the flights and the counters is not moved
   const own = desk(); own.doc.modules.push(Schema.normalizeModule({ type: 'image', id: 'own', props: {}, layout: { x: 60, y: 40, w: 20, h: 20 } }, 'checkin', 9));
@@ -650,7 +649,7 @@ test('words on a check-in screen are one more message, two things share a row, a
 });
 test('a part that is shown again on a check-in screen is not put over what took its place', () => {
   const source = lift(STUDIO, 'bindEasyPanel');
-  assert.match(source, /boxesMeet\(module\.layout, back\.layout\)[\s\S]{0,80}checkinRoom\(documentModel\.modules, back\.type\)/);
+  assert.match(source, /boxesMeet\(module\.layout, at\)[\s\S]{0,80}checkinRoom\(placed\(\), back\.type\)/);
   assert.match(source, /taken && !room && [^\n]*toast\(NO_ROOM\); return;/, 'on a full screen that is said');
   const d = desk(); d.box.easyAdd('clock'); const clock = d.last();
   // Hide gives the row back, as Delete does
@@ -837,7 +836,7 @@ test('the two languages of a check-in screen: those of the airport until somebod
   assert.deepEqual([doc.languages.enabled.length, doc.languages.primary], [9, 'en']);
   box.pickPair(1, 'ja'); box.setCheckinPair('', '');
   assert.equal(doc.languages.enabled.length, 9, 'Back to the usual');
-  // a design narrowed to more than two in More tools says so
+  // a design an older Studio narrowed to more than two says so
   doc.languages.enabled = ['en', 'fr', 'es', 'ja'];
   assert.match(box.pairControls(), /Takes turns with Español, 日本語\./);
   // Quebec: French is first and stays, whatever is picked second
@@ -952,7 +951,6 @@ test('one question at a time: the sign-in, then the words that lack a language, 
   assert.deepEqual(await run({ missingWords: () => [{ module: 'a', prop: 'text', missing: ['fr'] }] }), ['words']);
   assert.deepEqual(await run({}), ['Which TV?', 'which']);
   assert.match((await run({ cloud: { signedIn: true, canChange: true, screens: null, docs: {} } }))[1], /^which: The list of TVs could not be read\./);
-  assert.deepEqual(await run({ documentModel: { family: 'baggage' } }), ['here'], 'a baggage office screen has no TV');
 });
 
 test('a new TV is checked as the settings page checks it', () => {
@@ -1278,7 +1276,7 @@ function saver(doc, given) {
     cloud: { signedIn: true, canChange: true, docs: {}, refused: {}, error: '', saving: false },
     loadDocuments: () => local.list, writeDocuments: (list) => { local.list = list; },
     persistDraft() { local.list = local.list.filter((d) => d.id !== box.documentModel.id).concat([plain(box.documentModel)]); return true; },
-    toast: (t) => said.push(t), nameAddress: (id) => said.push('address ' + id), updateHistoryButtons() {}, renderScenes() {}, renderCloudChip() {}, renderStart() { said.push('start'); }, wordsToMaps: (d) => d,
+    toast: (t) => said.push(t), nameAddress: (id) => said.push('address ' + id), updateHistoryButtons() {}, renderAccount() {}, renderStart() { said.push('start'); }, wordsToMaps: (d) => d,
     movePastedLogo: () => Promise.resolve(true), pastedPicture: () => false, adoptZone() {}, adoptDocument(next) { box.documentModel = next; said.push('replaced'); },
     api(method, url, body) { sent.push(method + ' ' + url); return Promise.resolve(box.answer(method, body)); }, answer: () => ({ status: 200, data: { updatedAt: 5 } }),
     // no test waits: what would go later is asked for by hand
@@ -1286,18 +1284,18 @@ function saver(doc, given) {
   }, given));
   vm.runInContext('documentSnapshot();', box);
   box.historySnapshot = box.documentSnapshot();
-  p.$('#studioName').value = p.$('#easyName').value = doc.name;
+  p.$('#easyName').value = p.$('#easyName').value = doc.name;
   return Object.assign(p, { box, said, sent, local, store });
 }
 
 test('a design opened on a TV from the start page keeps its name: the name field has it only while it is on screen', () => {
-  assert.match(HTML, /<input id="studioName" aria-label=/, 'no name of its own');
+  
   const s = saver(design('fids', 'Hall left', 'a'), { view: 'start' });
-  for (const left of ['', 'YQM Departures · Master', 'Another one']) { s.$('#studioName').value = left; s.box.saveDraft(); assert.equal(s.box.documentModel.name, 'Hall left'); }
+  for (const left of ['', 'YQM Departures · Master', 'Another one']) { s.$('#easyName').value = left; s.box.saveDraft(); assert.equal(s.box.documentModel.name, 'Hall left'); }
   s.box.view = 'simple';
-  s.$('#studioName').value = 'Hall right'; s.box.saveDraft();
+  s.$('#easyName').value = 'Hall right'; s.box.saveDraft();
   assert.equal(s.box.documentModel.name, 'Hall right');
-  s.$('#studioName').value = '  '; s.box.saveDraft();
+  s.$('#easyName').value = '  '; s.box.saveDraft();
   assert.equal(s.box.documentModel.name, 'Untitled display');
 });
 
@@ -1312,7 +1310,7 @@ test('what somebody who may only look changes becomes a copy of their own, named
   s.box.saveDraft();
   const mine = s.box.documentModel;
   assert.notEqual(mine.id, 'a');
-  assert.deepEqual([mine.name, s.$('#easyName').value, s.$('#studioName').value], ['Airport hall copy', 'Airport hall copy', 'Airport hall copy']);
+  assert.deepEqual([mine.name, s.$('#easyName').value], ['Airport hall copy', 'Airport hall copy']);
   assert.deepEqual(s.said, ['address ' + mine.id, 'You can look at “Airport hall”, not change it. Your changes are in “Airport hall copy”, on this computer.']);
   assert.equal(s.$('#easySaved').textContent, 'Saved on this computer');
   assert.deepEqual(plain(s.local.list.map((d) => [d.id, d.canvas.background])), [[mine.id, '#123456']], 'the airport\'s own copy is read again, as it was');
@@ -1363,7 +1361,7 @@ test('not saved says why and what happens to the work, under the bar; what anoth
   assert.match(lift(STUDIO, 'renderStart'), /cloud\.refused\[entry\.id\] \? '<p class="easy-why">' \+ escapeHTML\(iata \+ ' did not keep it: '/);
   assert.match(STUDIO, /addEventListener\('online', function \(\) \{ if \(cloud\.refused\[documentModel\.id\] && cloudTimer\) sendWaitingSave\(\); \}\)/);
   assert.match(HTML, /<p class="easy-problem" id="easyProblem" role="alert" hidden>/);
-  assert.match(CSS, /\.is-simple \.easy-bar\{display:flex;flex-wrap:wrap/, 'whole, on a line of its own');
+  assert.match(CSS, /\.easy-bar\{[^}]*display:flex;flex-wrap:wrap/, 'whole, on a line of its own');
 });
 
 test('a check-in message: the sentence first, the words after it on the same line, and each says what an empty one shows, as the TV draws it', () => {
@@ -1397,44 +1395,26 @@ test('nothing is off to the side: no least width, side by side from 1000 px, one
   assert.doesNotMatch(CSS, /(html|body|\.studio-app)[^{}]*\{[^}]*min-(width|height):\s*(7|11)\d\dpx/, 'the page has no least size');
   assert.doesNotMatch(CSS, /grid-template-columns:[^;}]*minmax\([6-9]\d\dpx/, 'the canvas gives way');
   const small = CSS.slice(CSS.indexOf('@media(max-width:999px)'));
-  assert.match(small, /\.studio-workspace,\.is-simple \.studio-workspace\{display:block\}/);
-  assert.match(small, /\.studio-bottombar\{position:sticky;bottom:0/, 'Save & publish stays in sight');
-  for (const bar of ['studio-topbar', 'studio-toolbar', 'studio-bottombar']) assert.match(CSS, new RegExp('\\.' + bar + '\\{display:flex;flex-wrap:wrap'), bar);
+  assert.match(small, /\.studio-workspace,\.studio-main\{display:block\}/);
   assert.match(HTML, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
 });
 
-// ═══ EVERY CONTROL DOES WHAT IT SAYS (both views) ═════════════════════════
+// ═══ EVERY CONTROL DOES WHAT IT SAYS ══════════════════════════════════════
 
 const ordered = (doc) => doc.modules.slice().sort((a, b) => a.order - b.order).map((m) => m.type);
-test('Forward and Backward pass the next part the picked one lies on, and say when there is none left', () => {
-  const doc = design('fids', 'A', 'a');
-  const add = (type, order, layout) => { const m = Schema.normalizeModule({ type, order, props: {}, layout }, 'fids', order); doc.modules.push(m); return m; };
-  const box = add('box', 10, { x: 0, y: 0, w: 20, h: 20 }), far = add('clock', 11, { x: 70, y: 70, w: 20, h: 20 }), over = add('text', 12, { x: 10, y: 10, w: 20, h: 20 });
-  const run = studio(['stepInOrder', 'topOrder'], [], { documentModel: doc });
-  const touches = (o) => o === over || o.type === 'airport-header';
-  assert.equal(run.stepInOrder(box, 1, touches), true);
-  assert.ok(ordered(doc).indexOf('box') > ordered(doc).indexOf('text'), 'past the clock it does not touch, over the words');
-  assert.equal(run.stepInOrder(box, 1, touches), false, 'in front already');
-  assert.equal(new Set(doc.modules.map((m) => m.order)).size, doc.modules.length, 'each has its own place');
-  assert.equal(run.topOrder(), doc.modules.length);
-  assert.ok(far);
-  const shift = lift(STUDIO, 'shiftSelected');
-  assert.match(shift, /in front of everything already/); assert.match(shift, /behind everything already/);
-});
 
-test('a deleted part leaves nothing picked, so a second press deletes nothing else; the states forget it', () => {
-  for (const view of ['simple', 'full']) {
-    const doc = design('fids', 'A', 'a');
-    const [head, table] = doc.modules;
-    doc.scenes[1].overrides = { [table.id]: { enabled: false } };
-    const said = [];
-    const box = studio(['removeModule', 'overrideTargetScene'], [], { documentModel: doc, selectedScene: 'default', selectedModuleId: table.id, view, makesRoom: () => false, renderModulesPane() {}, renderCanvas() {}, renderInspector() {}, saveDraft: (m) => said.push(m) });
-    box.removeModule(table);
-    assert.equal(box.selectedModuleId, null, view);
-    assert.ok(doc.modules.length >= 2 && doc.modules.includes(head) && !doc.modules.includes(table));
-    assert.ok(!(table.id in (doc.scenes[1].overrides || {})));
-    assert.equal(said.length, 1);
-  }
+test('a deleted part leaves nothing picked, so a second press deletes nothing else; the other looks forget it', () => {
+  const doc = design('fids', 'A', 'a');
+  const [head, table] = doc.modules;
+  doc.scenes.push({ id: 'x', label: 'X', priority: 11, rule: { kind: 'none' }, overrides: {} });
+  doc.scenes[1].overrides = { [table.id]: { enabled: false } };
+  const said = [];
+  const box = studio(['removeModule', 'overrideTargetScene'], [], { documentModel: doc, selectedScene: 'default', selectedModuleId: table.id, view: 'simple', renderEasyPanel() {}, renderCanvas() {}, saveDraft: (m) => said.push(m) });
+  box.removeModule(table);
+  assert.equal(box.selectedModuleId, null);
+  assert.ok(doc.modules.length >= 2 && doc.modules.includes(head) && !doc.modules.includes(table));
+  assert.ok(!(table.id in (doc.scenes[1].overrides || {})));
+  assert.equal(said.length, 1);
   assert.match(lift(STUDIO, 'onKeyDown'), /event\.key === 'Delete' \|\| event\.key === 'Backspace'[\s\S]{0,80}removeModule\(module\)/);
 });
 
@@ -1449,7 +1429,6 @@ test('one step back gives the panel the design it went back to, also with the cu
 
 test('the safe area is where the templates are: touching a part never makes it narrower', () => {
   const SAFE = /const SAFE_INSET = (\d+);/.exec(STUDIO)[1];
-  assert.match(read('fids-current', 'css', 'studio-canvas.css'), new RegExp('\\.cm-safe\\{position:absolute;inset:' + SAFE + '%;'), 'the line drawn is the one that is kept');
   for (const family of Object.keys(Schema.DISPLAY_FAMILIES)) {
     const doc = design(family, 'A', 'a');
     const box = studio(['clampLayout', 'moduleKeepsSafe'], ['SAFE_INSET'], { documentModel: doc, moduleDefinition: (m) => Schema.MODULE_REGISTRY[family].find((d) => d.type === m.type) });
@@ -1458,36 +1437,7 @@ test('the safe area is where the templates are: touching a part never makes it n
   assert.match(lift(STUDIO, 'onKeyDown'), /It is at the edge of the screen already\./, 'an arrow that cannot move it says so');
 });
 
-test('every tab, section and button of More tools does something: no promise, no stand-in', () => {
-  const seen = STUDIO.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/[^\n]*/g, '') + HTML.split('<!--').map((piece, i) => (i ? piece.slice(piece.indexOf('-->') + 3) : piece)).join('');
-  assert.doesNotMatch(seen, /coming soon|arrives? (?:with|in) |will connect|publishing phase|not (?:yet )?available|next phase|Validation<\/|Create a module/i);
-  // Blocks: each free block, with a button that adds it
-  const blocks = lift(STUDIO, 'renderModulesPane');
-  assert.match(blocks, /Schema\.BUILDING_BLOCKS\.filter/); assert.match(blocks, /addModuleOfType\(button\.dataset\.addHere\)/);
-  assert.match(STUDIO, /\$\('#studioAddHere'\)\.addEventListener\('click', openModulePalette\)/);
-  // a column is a column: its handler reached every chip of the tab (align, picture)
-  assert.match(lift(STUDIO, 'bindInspector'), /'#studioInspectorBody \[data-col\]'/);
-  // the seconds of a language are the player's
-  assert.match(lift(STUDIO, 'bindInspector'), /languages\.rotationSeconds = Math\.min\(60, Math\.max\(4,/);
-  assert.match(read('fids-current', 'js', 'studio-player.js'), /rotationCounter < \(documentModel\.languages\.rotationSeconds \|\| 12\)/);
-  // a section has the picture's place: the tools of the picture go with it
-  assert.match(lift(STUDIO, 'showSection'), /has-tools-away/); assert.match(lift(STUDIO, 'closeSection'), /remove\('has-tools-away'\)/);
-  assert.match(CSS, /\.has-tools-away \.studio-toolbar,\.has-tools-away \.bottom-tools\{display:none\}/);
-});
 
-test('More tools has the airline and the counters of a check-in screen, as the simple view', () => {
-  const doc = design('checkin', 'A', 'a');
-  const brand = doc.modules.find((m) => m.type === 'airline-brand'), desk = doc.modules.find((m) => m.type === 'counter-status');
-  brand.props.airline = 'PD'; desk.props = { counterFrom: 5, counterTo: 7, closedCounters: [6] };
-  const box = studio(['propsFields', 'counterControls', 'countersOf', 'counterRange', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices'], ['COUNTERS_MOST', 'MAIN_CODES'],
-    { documentModel: doc, escapeHTML: Render.escapeHTML, window: SHARED, wordField: (m, k) => '[' + k + ']' });
-  assert.match(box.propsFields(brand), /<select data-airline>[\s\S]*<option value="PD" selected>/);
-  assert.doesNotMatch(box.propsFields(brand), /\[counters\]/, 'the words of an older design only where it has them');
-  brand.props.counters = 'Counters 5-7';
-  assert.match(box.propsFields(brand), /\[counters\]/);
-  assert.match(box.propsFields(desk), /data-counter="6" aria-pressed="true"/);
-  for (const view of ['bindEasyPanel', 'bindInspector']) assert.match(lift(STUDIO, view), /bindCounters\(/, view);
-});
 
 test('the airlines seen at the airport stand first in the list, each airline once', () => {
   const Examples = require('../fids-current/js/studio-examples.js');
@@ -1541,6 +1491,7 @@ test('in a state, the counters and the airline of that state only', () => {
   const doc = design('checkin', 'A', 'a');
   const desk = doc.modules.find((m) => m.type === 'counter-status');
   desk.props = { counterFrom: 1, counterTo: 4, closedCounters: [2] };
+  doc.scenes.push({ id: 'x', label: 'X', priority: 11, rule: { kind: 'none' }, overrides: {} });
   const scene = doc.scenes[1];
   const heard = {};
   const chip = { dataset: { counter: '2' }, addEventListener: (k, f) => { heard[k] = f; }, focus() {} };
@@ -1553,38 +1504,20 @@ test('in a state, the counters and the airline of that state only', () => {
   assert.deepEqual(plain(Render.effectiveModules(doc, scene.id).find((m) => m.id === desk.id).props.closedCounters), [], 'all open in the state');
 });
 
-test('new words start whole in nine languages in both views; typed over in the main language, the old ones go', () => {
-  const doc = design('fids', 'A', 'a');
-  const given = { documentModel: doc, airportContext: AIR, window: { BoardStrings: Strings, FIDS_SHARED_CITY: SHARED.FIDS_SHARED_CITY }, selectModule() {}, renderScenes() {}, saveDraft() {}, openAssetPicker() {} };
-  const box = studio(['addModuleOfType', 'newWords', 'topOrder', 'readyWords', 'readyList', 'isReady'], ['READY_MESSAGES', 'CITY_IN_FRENCH', 'WORD_SIZES'], given);
-  box.addModuleOfType('text');
-  const added = doc.modules[doc.modules.length - 1];
-  assert.equal(added.type, 'text');
-  assert.deepEqual(NINE.filter((l) => !added.props.text[l]), [], 'what the picture says, a TV says');
-  assert.ok(box.isReady(added.props.text));
-  assert.equal(added.order, Math.max(...doc.modules.map((m) => m.order)), 'in front');
-  assert.match(lift(STUDIO, 'bindInspector'), /previewLanguage === mainLanguage\(\) && isReady\(words\) \? typedWords\(words, previewLanguage, typed, true\)/);
-});
 
 test('the emergency starter is the red screen, its words whole in nine languages from the store', () => {
-  const box = studio(['templateDocument'], [], { airportContext: AIR, window: { BoardStrings: Strings } });
-  const doc = box.templateDocument({ id: 'emergency-override', family: 'fids', name: 'Emergency' });
+  const box = studio(['emergencyDocument', 'startDocument'], [], { airportContext: AIR, window: { BoardStrings: Strings } });
+  const doc = box.emergencyDocument('Emergency');
   assert.equal(doc.canvas.background, '#7f1114');
   assert.deepEqual([...new Set(doc.modules.map((m) => m.type))], ['text']);
   for (const m of doc.modules) for (const l of NINE) assert.ok(m.props.text[l], l);
   assert.equal(doc.modules[1].props.text.fr, Strings.bs('followStaff', 'fr'));
   assert.ok(Schema.validateDocument(doc).valid);
-  const blank = box.templateDocument({ id: 'blank', family: 'fids', name: 'x' });
+  const blank = box.startDocument('fids', true, 'x');
   assert.equal(blank.modules.filter((m) => m.enabled !== false).length, 0);
 });
 
-test('the Assets section puts a picture on the screen and takes one from this computer, for an Admin, in the media library', async () => {
-  const assets = lift(STUDIO, 'renderAssetWorkspace');
-  assert.match(assets, /addModuleOfType\('image', \{ src: path \}\)/);
-  assert.match(assets, /pictureFromHere\(UPLOAD_KINDS\[selected\]/);
-  const KINDS = studio([], ['UPLOAD_KINDS'], {}).UPLOAD_KINDS;
-  const worker = read('workers', 'fids-proxy.js');
-  for (const kind of new Set(Object.values(plain(KINDS)))) assert.ok(worker.includes("'" + kind + "'") || worker.includes('"' + kind + '"'), 'the server has ' + kind);
+test('a picture of this computer goes in the media library, for an Admin alone; anybody else is told what to do', async () => {
   const sent = [], said = [];
   const up = (cloud) => studio(['uploadPicture'], [], { cloud, toast: (t) => said.push(t), encodeURIComponent, mediaLibrary: [], cloudRefusal: () => '', api: (m, p) => { sent.push(m + ' ' + p); return Promise.resolve({ status: 200, data: { item: { url: '/x.png' } } }); } });
   const png = { type: 'image/png', size: 10 };
@@ -1612,4 +1545,292 @@ test('the picture has its clock and its date in the language it is shown in, as 
   assert.match(mine('fr').date, /dimanche 20 décembre/);
   assert.equal(mine('en').minutes, 14 * 60 + 5);
   assert.match(lift(STUDIO, 'renderContext'), /clock: clockNow\(language\.code\)/);
+});
+
+// ═══ WHAT THE SECOND EDITOR HAD, IN ITS NEW PLACE ═════════════════════════
+// The page had a second, full editor behind a button. Everything in it that a
+// person used is on the one page now; the rest is gone. (The same things with a
+// real mouse, a TV and a server: tests/studio-one-editor.test.js.)
+
+test('there is one editor: nothing of the second one is on the page or in its script, and what it kept in a browser is taken away', () => {
+  for (const name of ['studio-pilot.css', 'studio-sections.css']) { assert.ok(!fs.existsSync(path.join(ROOT, 'fids-current', 'css', name)), name); assert.ok(!HTML.includes(name), name); }
+  const seen = STUDIO.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/[^\n]*/g, '') + HTML;
+  assert.doesNotMatch(seen, /More tools|Simple view|'full'|data-section=|data-tab=|rail-item|bottom-tools|studio-toolbar|id="studio(?:Simple|Snap|Grid|Safe|Zoom|Forward|Backward|Scenes|Inspector|Modules|Publish|Cloud|Rules|Flights)/);
+  for (const gone of ['renderInspector', 'bindInspector', 'renderModulesPane', 'renderTemplateWorkspace', 'renderAssetWorkspace', 'renderDisplaysWorkspace', 'renderScenes', 'showSection', 'publishReview', 'rememberedView', 'templateDocument', 'shiftSelected', 'alignedLayout']) assert.ok(!FUNCTIONS.has(gone), gone);
+  assert.doesNotMatch(seen, /coming soon|arrives? (?:with|in) |will connect|publishing phase|next phase|Validation<\/|Create a module/i, 'no promise, no stand-in');
+  // the choice of the second editor, and a step of 50 pixels picked there
+  const kept = { 'orion_studio_view:v1': 'full', 'orion_studio_snap:v1': '50', 'orion_studio_documents:v1:yqm': '[]' };
+  const line = /\n  try \{ \['orion_studio_view:v1'[^\n]*\n/.exec(STUDIO);
+  assert.ok(line, 'it is done as the page opens');
+  vm.runInNewContext(line[0], { localStorage: store(kept) });
+  assert.deepEqual(Object.keys(kept), ['orion_studio_documents:v1:yqm']);
+  assert.ok(line.index < STUDIO.indexOf('let documentModel = loadDraft();'));
+  // only two views there are
+  assert.deepEqual([...new Set([...STUDIO.matchAll(/showView\('([a-z]+)'\)/g)].map((m) => m[1]))].sort(), ['simple', 'start']);
+});
+
+test('the two slim cards make the red screen and the empty one; no card makes a kind that is gone', () => {
+  assert.match(HTML, /<button type="button" class="easy-kind easy-slim" id="easyEmergency">[\s\S]*?<button type="button" class="easy-kind easy-slim" id="easyBlank">/);
+  const cards = {};
+  const box = studio(['drawSlimCards'], [], { airportContext: AIR, window: { BoardStrings: Strings }, $: (id) => (cards[id] = cards[id] || {}), pictureOf: (doc) => '[' + doc.modules.length + ' ' + (doc.canvas.background || '') + ']' });
+  box.drawSlimCards();
+  assert.deepEqual([cards['#easyEmergency'].innerHTML, cards['#easyBlank'].innerHTML], ['[3 #7f1114]<span><strong>Emergency screen</strong><small>Red. It says: follow the staff.</small></span>', '[0 ]<span><strong>Empty screen</strong><small>Put on it what you want.</small></span>']);
+  // a new screen is one of four kinds, and has the usual look alone
+  assert.deepEqual(Object.keys(Schema.DISPLAY_FAMILIES), ['fids', 'gids', 'bids', 'checkin']);
+  for (const doc of [box.emergencyDocument('E'), box.startDocument('fids', true, 'B'), box.startDocument('checkin', false, 'C')]) assert.deepEqual(doc.scenes.map((s) => s.id), ['default'], doc.name);
+  assert.equal(Schema.newDocument({ family: 'baggage' }).family, 'fids', 'no new baggage office');
+  for (const family of ['fids', 'gids', 'bids']) assert.equal(box.startDocument(family, false, 'A').base, 'board', family + ': the real board, never the old drawing of one');
+  // one that was saved is named, and can only be copied off the list or deleted
+  assert.equal(Schema.isRetired('baggage'), true); assert.equal(Schema.isRetired('checkin'), false); assert.equal(Schema.familyLabel('baggage'), 'Baggage office');
+});
+
+// the panel of one part of a drawn screen, with the folds closed
+const panelOf = (type, props, family, more) => {
+  const doc = design(family || 'fids', 'A', 'a');
+  const module = Schema.normalizeModule({ type, order: 50, props: props || {}, layout: { x: 10, y: 20, w: 30, h: 40 } }, family || 'fids', 50);
+  doc.modules.push(module);
+  return studio(['partControls'], [], Object.assign({ documentModel: doc, escapeHTML: Render.escapeHTML, window: SHARED, languageLine: () => '', foldsOpen: {} }, more)).partControls(module);
+};
+const pressed = (html, choice) => [...html.matchAll(new RegExp('data-choice="' + choice + '" data-value="([^"]+)" aria-pressed="(true|false)"[^>]*>([^<]*)<', 'g'))].map((m) => [m[1], m[3], m[2] === 'true']);
+
+test('words: how thick, and how they line up; a clock: its date and 24 hours; a picture: all of it, or the whole place filled', () => {
+  assert.deepEqual(pressed(panelOf('text'), 'weight'), [['400', 'Thin', false], ['700', 'Normal', true], ['900', 'Bold', false]]);
+  assert.deepEqual(pressed(panelOf('text', { weight: 800, align: 'right' }), 'weight').filter((x) => x[2]).map((x) => x[1]), ['Normal'], 'a thickness of the second editor is the nearest one');
+  assert.deepEqual(pressed(panelOf('text', { align: 'right' }), 'align'), [['left', 'Left', false], ['center', 'Middle', false], ['right', 'Right', true]]);
+  const on = (html, name) => new RegExp('data-onoff="' + name + '" aria-checked="(true|false)"').exec(html)[1];
+  assert.deepEqual([on(panelOf('clock'), 'showDate'), on(panelOf('clock'), 'clock24'), on(panelOf('clock', { showDate: false, clock24: true }), 'showDate'), on(panelOf('clock', { showDate: false, clock24: true }), 'clock24')], ['true', 'false', 'false', 'true']);
+  assert.deepEqual(pressed(panelOf('image'), 'fit'), [['contain', 'Show all of it', true], ['cover', 'Fill the place', false]]);
+  assert.equal(pressed(panelOf('image', { fit: 'cover' }), 'fit')[1][2], true);
+  // the usual answer is not written in a design, the other one is
+  const box = studio(['commitChoice'], [], { documentModel: design('fids', 'A', 'a') }), module = { id: 'm', props: {} };
+  box.commitChoice(module, 'align', 'right', 'left'); box.commitChoice(module, 'showDate', false, true); box.commitChoice(module, 'fit', 'cover', 'contain');
+  assert.deepEqual(module.props, { align: 'right', showDate: false, fit: 'cover' });
+  box.commitChoice(module, 'align', 'left', 'left'); box.commitChoice(module, 'showDate', true, true); box.commitChoice(module, 'fit', 'contain', 'contain');
+  assert.deepEqual(module.props, {});
+  // and the TV draws what the panel says
+  const drawn = (type, props) => Render.moduleContent({ id: 'm', type, enabled: true, order: 1, props, layout: { x: 1, y: 1, w: 30, h: 20 } }, { language: 'en', languages: ['en'], clock: { time: '5:35pm', time24: '17:35', date: 'Sunday, December 20' }, rows: { departures: [], arrivals: [] }, weather: {}, nowMs: 0, airport: AIR });
+  assert.match(drawn('clock', {}), /Sunday, December 20/); assert.doesNotMatch(drawn('clock', { showDate: false }), /December/); assert.match(drawn('clock', { clock24: true }), /17:35/);
+});
+
+test('the exact place and size: pixels of the screen, the finish, and the edge, in a fold of their own', () => {
+  const html = panelOf('box');
+  assert.match(html, /<details class="easy-fold" data-fold="exact"><summary>Exact place and size<\/summary>/, 'closed until somebody opens it');
+  assert.deepEqual([...html.matchAll(/data-place="([xywh])" value="(\d+)"/g)].map((m) => [m[1], m[2]]), [['x', '192'], ['y', '216'], ['w', '576'], ['h', '432']], '10, 20, 30 and 40 percent of 1920 by 1080');
+  const slides = (type, props) => [...panelOf(type, props).matchAll(/data-slide="([a-z]+)" min="(-?\d+)" max="(\d+)" step="1" value="(-?\d+)"/g)].map((m) => m.slice(1).join(' '));
+  assert.deepEqual(slides('box'), ['radius 0 20 0', 'opacity 0 95 0', 'skew -45 45 0']);
+  assert.deepEqual(slides('image', { opacity: 40, radius: 6 }), ['radius 0 20 6', 'opacity 0 95 60'], 'see-through, the other way round from what the design keeps');
+  assert.deepEqual(slides('text'), []);
+  assert.deepEqual(pressed(panelOf('text', { surface: 'solid' }), 'surface'), [['none', 'Nothing', false], ['glass', 'Half dark', false], ['solid', 'Dark', true]]);
+  // the numbers typed there are the place, kept inside the screen and, unless it may touch the edge, off its rim
+  const { percentFromPx, clampLayout } = studio(['percentFromPx', 'clampLayout'], ['SAFE_INSET'], { documentModel: design('fids', 'A', 'a') });
+  assert.equal(percentFromPx(960, 'x'), 50); assert.equal(percentFromPx(270, 'y'), 25); assert.equal(percentFromPx('', 'x'), 0);
+  assert.deepEqual(plain(clampLayout({ x: 0, y: 95, w: 20, h: 20 }, true)), { x: 2, y: 78, w: 20, h: 20 });
+  assert.deepEqual(plain(clampLayout({ x: 0, y: 95, w: 20, h: 20 }, false)), { x: 0, y: 80, w: 20, h: 20 });
+  // the counters and the band of the airline have no numbers: one of each, in its place
+  for (const type of ['airline-brand', 'counter-status']) { const doc = design('checkin', 'A', 'a'); assert.doesNotMatch(panelBox(doc).partControls(doc.modules.find((m) => m.type === type)), /data-place/, type); }
+});
+
+test('something live goes into the words where the cursor is, and stands in nine languages by itself', () => {
+  const groups = (family) => { const doc = design(family, 'A', 'a'); return [...studio(['liveList'], [], { documentModel: doc, foldsOpen: {} }).liveList('text').matchAll(/<p>([^<]+)<\/p>|data-live="([^"]+)"/g)].map((m) => m[1] || m[2]); };
+  assert.deepEqual(groups('fids'), ['The next flight out', '{flight.flight}', '{flight.airline}', '{flight.city}', '{gate}', '{flight.time}', '{flight.status}', 'The airport', '{airport.name}', '{date}', '{time}', '{weather.condition}', '{weather.temp}']);
+  assert.equal(groups('gids')[0], 'The next flight at the gate');
+  assert.deepEqual(groups('bids').slice(0, 6), ['The next flight in', '{arrival.flight}', '{arrival.city}', '{arrival.belt}', '{arrival.time}', '{arrival.status}']);
+  assert.deepEqual(groups('checkin').slice(0, 2), ['The airport', '{airport.name}']);
+  // every one of them is filled in by the TV
+  for (const token of new Set(['fids', 'bids'].flatMap(groups).filter((x) => x[0] === '{'))) assert.equal(Render.resolveTokens(token, { language: 'en', airport: AIR, clock: { time: '5:35pm', date: 'Sunday' }, weather: { key: 'wxClear', temperature: 2, unit: 'C' }, rows: { departures: [['AC 1', 'Toronto (YYZ)', '4', '5:50pm', 'Boarding']], arrivals: [['AC 2', 'Toronto (YYZ)', '2', '5:50pm', 'Landed']] } }).includes('{'), false, token);
+  const said = [], { putLive, sameEverywhere, byItself, inNine } = studio(['putLive', 'sameEverywhere', 'byItself', 'inNine'], [], { toast: (m) => said.push(m), window: { BoardStrings: Strings, FIDS_SHARED_CITY: SHARED.FIDS_SHARED_CITY }, airportContext: AIR });
+  const field = (value, at, more) => Object.assign({ value, dataset: at == null ? {} : { been: 'yes' }, selectionStart: at, selectionEnd: at, maxLength: -1, focus() {}, setSelectionRange(a) { this.at = a; } }, more);
+  const one = field('Gate open', 4); assert.equal(putLive(one, '{gate}'), false); assert.equal(one.value, 'Gate {gate} open'); assert.equal(one.at, 11);
+  const end = field('Welcome'); assert.equal(putLive(end, '{airport.name}'), true); assert.equal(end.value, 'Welcome {airport.name}', 'a field nobody was in yet: at the end');
+  const full = field('12345', 5, { maxLength: 8 }); assert.equal(putLive(full, '{gate}'), false); assert.equal(full.value, '12345'); assert.deepEqual(said, ['There is no room for more words.']);
+  assert.deepEqual(['{time}', '{gate} / {flight.time}', 'At {time}', '', '10:10'].map(sameEverywhere), [true, true, false, false, true]);
+  assert.equal(byItself(inNine(() => '{time}')), true); assert.equal(byItself({ en: '{time}' }), false); assert.equal(byItself(inNine((l) => 'Word ' + l)), false);
+});
+
+test('a screen that shows languages in turn says how long each stays, 4 to 60 seconds, as the player counts them', () => {
+  const turns = (family, enabled, seconds) => { const doc = design(family, 'A', 'a'); doc.languages.enabled = enabled; if (seconds) doc.languages.rotationSeconds = seconds; return studio(['turnsControl'], [], { documentModel: doc, escapeHTML: Render.escapeHTML }).turnsControl(); };
+  assert.match(turns('fids', ['en', 'fr']), /English and Français take turns\.[\s\S]*Seconds in each language<\/span><input type="number" inputmode="numeric" min="4" max="60" data-seconds value="12"/);
+  assert.match(turns('checkin', ['en', 'fr', 'de', 'it'], 20), /Seconds for each two languages[\s\S]*data-seconds value="20"/);
+  assert.equal(turns('fids', ['en']), ''); assert.equal(turns('checkin', ['en', 'fr']), '', 'two languages stand together on a check-in screen');
+  assert.match(lift(STUDIO, 'bindEasyPanel'), /languages\.rotationSeconds = Math\.min\(60, Math\.max\(4, Math\.round\(Number\(input\.value\)\) \|\| 12\)\);/);
+  assert.match(read('fids-current', 'js', 'studio-player.js'), /rotationCounter < \(documentModel\.languages\.rotationSeconds \|\| 12\)/);
+  // the language under the picture is to look at: it is no part of a design
+  assert.match(lift(STUDIO, 'renderUnder'), /Only to look:/);
+  assert.match(lift(STUDIO, 'wireEasyWay'), /if \(name === 'look'\) pickLook\(value\); else \{ previewLanguage = value; renderCanvas\(\); \}/);
+});
+
+test('what is picked goes in front of everything, or behind everything; the order has no gaps and no two the same', () => {
+  const doc = design('fids', 'A', 'a');
+  const add = (type, order) => { const m = Schema.normalizeModule({ type, order, props: {}, layout: { x: 1, y: 1, w: 20, h: 20 } }, 'fids', order); doc.modules.push(m); return m; };
+  const box = add('box', 10), words = add('text', 10);
+  const order = () => doc.modules.slice().sort((a, b) => a.order - b.order);
+  const { putInOrder } = studio(['putInOrder'], [], { documentModel: doc });
+  putInOrder(box, true); assert.equal(order().pop(), box);
+  putInOrder(words, false); assert.equal(order()[0], words); assert.equal(order().pop(), box);
+  assert.deepEqual(doc.modules.map((m) => m.order).sort((a, b) => a - b), doc.modules.map((m, i) => i));
+});
+
+// Another look: the same screen, other words or colours between two hours or
+// while the flights say so.
+const lookBox = (doc, given) => {
+  const p = page(), kept = [];
+  const box = studio(['lookWindow', 'lowerLook', 'deleteLook', 'looksOf', 'lookWhen'], [], Object.assign({ $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, documentModel: doc, selectedScene: 'default', selectedModuleId: null, window: { BoardStrings: Strings }, render() {}, renderCanvas() {}, renderEasyPanel() {}, saveDraft: (m) => kept.push(m || '') }, given));
+  return Object.assign(p, { box, kept });
+};
+
+test('another look: a name and when it shows, added, changed and deleted; the TV plays it by its rule', () => {
+  const doc = design('fids', 'A', 'a'), words = Schema.normalizeModule({ type: 'text', id: 'hello', order: 9, props: { text: nine('Good day') }, layout: { x: 5, y: 5, w: 50, h: 20 } }, 'fids', 9);
+  doc.modules.push(words);
+  const p = lookBox(doc);
+  p.box.lookWindow(null);
+  assert.equal(p.title(), 'Another look at certain times');
+  const press = (label, line) => { p.button(label).click(); assert.equal(p.dialog.open ? p.$('#lookLine').textContent : 'closed', line); };
+  press('Add it', 'Give it a name.');
+  p.$('#lookName').value = ' <Night> '; press('Add it', 'Say when it shows.');
+  p.$('#lookWhen').value = 'time'; p.$('#lookFrom').value = '22:00'; press('Add it', 'Say from when to when.');
+  p.$('#lookTo').value = '22:00'; press('Add it', 'From and To are the same hour.');
+  p.$('#lookTo').value = '05:30'; press('Add it', 'closed');
+  assert.deepEqual(plain(doc.scenes[1]), { id: 'scene_night', label: 'Night', priority: 11, rule: { kind: 'time', from: '22:00', to: '05:30' }, overrides: {} }, 'no < or > in a name: the server takes none');
+  assert.equal(p.box.selectedScene, 'scene_night', 'and it is the one that is changed now');
+  assert.equal(p.box.lookWhen(doc.scenes[1]), 'Every day, 10:00pm to 5:30am');
+  // what is changed in it is of that look alone
+  const there = studio(['commitProp'], [], { documentModel: doc, selectedScene: 'scene_night' });
+  there.commitProp(words, 'text', nine('Good night'));
+  assert.deepEqual([words.props.text.en, doc.scenes[1].overrides.hello.props.text.fr], ['Good day en', 'Good night fr']);
+  // a second one, on top of the first; the same name is refused
+  p.box.lookWindow(null); p.$('#lookName').value = 'night'; p.$('#lookWhen').value = 'any-delayed'; press('Add it', 'There is a look with that name already.');
+  p.$('#lookName').value = 'Late'; press('Add it', 'closed');
+  assert.deepEqual(plain(doc.scenes.slice(2).map((s) => [s.id, s.priority, s.rule])), [['scene_late', 12, { kind: 'data', condition: 'any-delayed' }]]);
+  assert.deepEqual(plain(p.box.looksOf(doc).map((s) => s.label)), ['Night', 'Late']);
+  // the TV, by the clock and by the flights: lower in the list wins
+  const on = (clock, status) => Render.evaluateStateRules(doc, { clock: { minutes: clock }, rows: { departures: [['AC 1', 'Toronto', '4', '5:50pm', status]], arrivals: [] } });
+  assert.deepEqual([on(21 * 60 + 59, 'OnTime'), on(22 * 60, 'OnTime'), on(5 * 60 + 29, 'OnTime'), on(5 * 60 + 30, 'OnTime'), on(12 * 60, 'Delayed'), on(23 * 60, 'Delayed')].map(String), ['default', 'scene_night', 'scene_night', 'default', 'scene_late', 'scene_late']);
+  p.box.lowerLook('scene_night');
+  assert.deepEqual(plain(p.box.looksOf(doc).map((s) => s.label)), ['Late', 'Night']);
+  assert.equal(on(23 * 60, 'Delayed'), 'scene_night');
+  // changed: its name and its rule, never what is on it
+  p.box.lookWindow(doc.scenes[1]); assert.equal(p.title(), 'Change “Night”');
+  p.$('#lookWhen').value = 'time'; p.$('#lookName').value = 'Evening'; p.$('#lookFrom').value = '18:00'; press('Keep it', 'closed');
+  assert.deepEqual([doc.scenes[1].id, doc.scenes[1].label, doc.scenes[1].rule.from, doc.scenes[1].overrides.hello.props.text.en], ['scene_night', 'Evening', '18:00', 'Good night en']);
+  // deleted: the usual look stays as it was, a part that stood in it alone goes with it
+  const extra = Schema.normalizeModule({ type: 'box', id: 'extra', enabled: false, order: 10, props: {}, layout: { x: 5, y: 5, w: 5, h: 5 } }, 'fids', 10);
+  doc.modules.push(extra); doc.scenes[1].overrides.extra = { enabled: true };
+  p.box.selectedScene = 'scene_night'; p.box.deleteLook(doc.scenes[1]);
+  assert.deepEqual([doc.scenes.map((s) => s.id), p.box.selectedScene, doc.modules.includes(words), doc.modules.some((m) => m.id === 'extra'), words.props.text.en], [['default', 'scene_late'], 'default', true, false, 'Good day en']);
+  // twelve looks are what the server keeps of one screen: said before a thirteenth
+  for (let i = 0; i < 10; i++) doc.scenes.push(Schema.normalizeScene({ id: 'l' + i, label: 'L' + i, priority: 20 + i, rule: { kind: 'data', condition: 'no-flights' } }, 2));
+  p.box.lookWindow(null); assert.equal(p.title(), 'No more looks fit on this screen');
+  assert.match(read('workers', 'fids-proxy.js'), /if \(rawScenes\.length > 12\)/);
+});
+
+test('a saved design with the ready states of before plays as it did; only those that change something are in the list', () => {
+  const doc = design('fids', 'A', 'a'), table = doc.modules.find((m) => m.type === 'flight-table');
+  const ready = [['highlight', 'Operational highlight', 20, { kind: 'data', condition: 'any-boarding' }], ['delay', 'Delay emphasis', 30, { kind: 'data', condition: 'any-delayed' }], ['emergency', 'Emergency override', 100, { kind: 'none' }]];
+  doc.scenes.push(...ready.map(([id, label, priority, rule]) => ({ id, label, priority, rule, overrides: {} })));
+  doc.scenes[1].overrides[table.id] = { props: { maxRows: 3 } };
+  const read2 = Schema.normalizeDocument(plain(doc));
+  assert.deepEqual(plain(read2.scenes), plain(doc.scenes), 'it is read and kept as it was');
+  const at = (statuses) => Render.evaluateStateRules(read2, { clock: { minutes: 600 }, rows: { departures: statuses.map((s) => ['AC 1', 'Toronto', '4', '5:50pm', s]), arrivals: [] } });
+  assert.deepEqual([at(['OnTime']), at(['Boarding']), at(['Boarding', 'Delayed'])], ['default', 'highlight', 'delay']);
+  assert.equal(Render.effectiveModules(read2, 'highlight').find((m) => m.id === table.id).props.maxRows, 3);
+  const p = lookBox(read2);
+  assert.deepEqual(plain(p.box.looksOf(read2).map(p.box.lookName)), ['Boarding'], 'the others change nothing on a TV');
+  read2.scenes[3].rule = { kind: 'data', condition: 'any-cancelled' };
+  assert.deepEqual(plain(p.box.looksOf(read2).map((look) => [p.box.lookName(look), p.box.lookWhen(look)])), [['Boarding', 'When a flight is boarding'], ['Emergency', 'When a flight is cancelled']]);
+  // a new look goes on top of them, and the red one goes on winning
+  p.box.keepLook(null, 'Night', { kind: 'time', from: '22:00', to: '05:00' });
+  assert.equal(read2.scenes[4].priority, 31);
+});
+
+test('the words about another look are the page\'s own, never "state", also when the server says no', () => {
+  const { ofLooks } = studio(['ofLooks'], [], {});
+  assert.equal(ofLooks('State 2 name has markup or a script in it. Type plain words only'), 'The name of a look has markup or a script in it. Type plain words only');
+  assert.equal(ofLooks('State 3 module hello text is longer than 400 characters'), 'In another look, the text is longer than 400 characters');
+  assert.equal(ofLooks('A design can have 12 states at most'), 'A design can have 12 looks at most');
+  assert.equal(ofLooks('The name is longer than 80 characters'), 'The name is longer than 80 characters');
+  // what the script puts on the screen: the text between tags and in its sentences
+  const words = [...STUDIO.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/[^\n]*/g, '').matchAll(/'((?:[^'\\\n]|\\.)*)'/g)].map((m) => m[1].replace(/<[^>]*>/g, ' '));
+  assert.deepEqual(words.filter((s) => /\bstates?\b/i.test(s) && /\s/.test(s.trim())), []);
+  assert.doesNotMatch(HTML.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, ' '), /\bstates?\b/i);
+});
+
+test('earlier versions: the list, what is lost, and back to one, for a check-in screen and for one on a real board', async () => {
+  for (const [family, base] of [['checkin', undefined], ['fids', 'board']]) {
+    const make = (n) => (base ? { ...plain(Boards.newDocument(Schema, { airport: AIR, family, name: 'A' })), id: 'a', changes: { v: 1, theme: n === 1 ? 'midnight' : 'cream' } } : Object.assign(plain(whole(family, 'A', 'a')), { canvas: { width: 1920, height: 1080, safeArea: true, background: n === 1 ? '#101010' : '#202020' } }));
+    const now = make(2), old = make(1), p = page(), calls = [], written = [];
+    const day = Date.parse('2026-12-20T15:36:00');
+    const versions = [{ version: 1, publishedAt: day - 3 * 86400000 }, { version: 2, publishedAt: day - 86400000 }];
+    const cloud = { docs: { a: { id: 'a', name: 'A', family, base, published: { version: 2 } } }, refused: {}, screens: null };
+    const box = studio(['versionsWindow', 'tvLine'], [], { $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, airportContext: AIR, cloud, view: 'simple', documentModel: Schema.normalizeDocument(now), cloudTimer: setTimeout(() => calls.push('a save that waited'), 20), copiesKept: {}, keepCopy: (which, id, mark) => calls.push('kept ' + which + ' ' + mark), copyOf: () => null,
+      adoptDocument(doc) { box.documentModel = doc; calls.push('drawn'); }, markSynced: (doc, at) => calls.push('synced ' + at), publishLocalCopy: (doc, v) => calls.push('here ' + v), loadDocuments: () => [{ id: 'a' }, { id: 'b' }], writeDocuments: (list) => written.push(list.map((x) => x.id)), renderStart: () => calls.push('start'), updateSaveState() {},
+      Date: class extends Date { constructor(...a) { super(...(a.length ? a : [day])); } static now() { return day; } },
+      api(method, url, body) {
+        calls.push([method + ' ' + url, body && plain(body)]);
+        if (url === '/api/screens') return Promise.resolve({ status: 200, data: { screens: { HALL22: { name: 'Hall', airport: 'YQM', board: family, [base ? 'boardDesign' : 'design']: 'a', design: 'a' } } } });
+        return Promise.resolve({ status: 200, data: method === 'POST' ? { document: old, version: 3, updatedAt: 777 } : { document: now, versions, published: { version: 2 } } });
+      } });
+    box.versionsWindow('a');
+    await soon();
+    assert.equal(p.title(), 'Earlier versions');
+    assert.match(p.says(), /Each time it was sent to the TVs\. Yesterday, 3:36pm On the TVs now Thursday, December 17, 3:36pm Go back to this one/, family);
+    assert.equal(p.$$('#easyDialogBody [data-version]').length, 1, 'not the one that is there');
+    p.button('Go back to this one').click();
+    assert.equal(p.title(), 'Go back to this one?');
+    assert.match(p.says(), /This is the one of Thursday, December 17, 3:36pm\. Hall changes within about a minute\./);
+    p.button('Back').click(); assert.equal(p.title(), 'Earlier versions', 'one step back');
+    p.button('Go back to this one').click(); p.$('#easyDialogBody .easy-go').click();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(p.title(), 'Done'); assert.match(p.says(), /Hall shows it within about a minute\./);
+    assert.deepEqual(calls.filter((c) => Array.isArray(c) && /^POST/.test(c[0])), [['POST /api/studio/designs/YQM/a/rollback', { version: 1 }]], 'asked once');
+    assert.ok(!calls.includes('a save that waited'), 'nothing puts back what was just left');
+    assert.ok(calls.includes('drawn') && calls.includes('here 3') && calls.includes('synced 777'), JSON.stringify(calls));
+    assert.equal(cloud.docs.a.published.version, 3);
+    assert.deepEqual(base ? plain(box.documentModel.changes.theme) : box.documentModel.canvas.background, base ? 'midnight' : '#101010', family);
+    // over the start page the list has it too
+    Object.assign(box, { view: 'start', documentModel: { id: 'other', modules: [] } });
+    assert.equal(await box.goBackTo('a', 1), ''); assert.deepEqual(written, [['a', 'b']]);
+  }
+  // from the menu of the design, where there is one to go back to
+  assert.match(STUDIO, /data-menu-do="versions"/);
+});
+
+test('"Just show it on this computer" asks first when a TV shows the design and would change', async () => {
+  const open = async (published, changed) => {
+    const doc = whole('checkin', 'Desk', 'a'), tvs = TVS(), tabs = [];
+    tvs.DESK24.design = 'a';
+    const step = tvStep(doc, tvs, { window: { addEventListener() {}, open() { const tab = { location: {}, close() {} }; tabs.push(tab); return tab; } }, location: { href: 'https://x.test/studio/', search: '' }, URL, gateAsked: () => '',
+      copyOf: () => (published ? Object.assign(JSON.parse(JSON.stringify(doc)), changed ? { canvas: { width: 1920, height: 1080, background: '#000001' } } : {}) : null), openLivePreview() { step.looked = true; }, showView() {} });
+    step.box.cloud.docs.a = { id: 'a', name: 'Desk', family: 'checkin', published: { version: 4 } };
+    await step.box.loadScreensList();
+    step.box.showHere();
+    await soon();
+    return Object.assign(step, { tabs });
+  };
+  const asks = await open(true, true);
+  assert.equal(asks.title(), 'A TV shows this design too'); assert.match(asks.says(), /Porter desk still shows the earlier version\. To show the change here, it is sent there too\./);
+  assert.deepEqual([asks.tabs.length, asks.sent], [0, []], 'nothing is sent, no tab is open');
+  asks.button('Only look').click(); assert.ok(asks.looked); assert.deepEqual(asks.sent, []);
+  const sends = await open(true, true); sends.button('Send the change and show it').click(); await soon(); await soon();
+  assert.deepEqual([sends.sent, sends.tabs.length, sends.title()], [['publish'], 1, 'It is in the new tab']);
+  const same = await open(true, false); await soon(); await soon();
+  assert.equal(same.title(), 'It is in the new tab', 'the TV has it as it is: nothing to ask');
+});
+
+test('new words start whole in nine languages, in front of what is there; a picture is picked first', () => {
+  const doc = design('fids', 'A', 'a'), asked = [];
+  const box = studio(['easyAdd', 'isReady'], [], { documentModel: doc, airportContext: AIR, selectedModuleId: null, view: 'simple', window: { BoardStrings: Strings, FIDS_SHARED_CITY: SHARED.FIDS_SHARED_CITY }, renderCanvas() {}, renderEasyPanel() {}, saveDraft() {}, toast() {}, openAssetPicker: (then) => asked.push(then) });
+  box.easyAdd('text');
+  const added = doc.modules[doc.modules.length - 1];
+  assert.equal(added.type, 'text');
+  assert.deepEqual(NINE.filter((l) => !added.props.text[l]), [], 'what the picture says, a TV says');
+  assert.ok(box.isReady(added.props.text));
+  assert.equal(added.order, Math.max(...doc.modules.map((m) => m.order)), 'in front');
+  assert.equal(box.selectedModuleId, added.id);
+  const before = doc.modules.length;
+  box.easyAdd('image'); assert.equal(doc.modules.length, before, 'never an empty picture'); asked[0]('/assets/a.png'); assert.equal(doc.modules[before].props.src, '/assets/a.png');
+  // made in another look, it stands in that look alone
+  doc.scenes.push(Schema.normalizeScene({ id: 'scene_night', label: 'Night', priority: 11, rule: { kind: 'time', from: '22:00', to: '05:00' } }, 1));
+  box.selectedScene = 'scene_night'; box.easyAdd('box');
+  const own = doc.modules[doc.modules.length - 1];
+  assert.deepEqual([own.enabled, plain(doc.scenes[1].overrides[own.id])], [false, { enabled: true }]);
 });

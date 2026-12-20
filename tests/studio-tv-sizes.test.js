@@ -43,12 +43,13 @@
 //     board show the boards' flat icon for the sky, and it loads.
 //
 // Every family of design is drawn (the departures and arrivals hall, the
-// gate, the belt, check-in, the baggage office), with the building blocks
-// (an ad, a text, a clock), the emergency screen, a text block of two lines
-// in a module a little short for them and a narrow table, in all nine board
-// languages (the longest words are de and pt; ja, zh and ar have fonts of
-// their own, ar is right to left) at both sizes. The page is the player
-// with a design from this browser (?doc=, its sample flights and weather),
+// gate, the belt, check-in), with the building blocks (an ad, a text, a
+// clock), the emergency screen, a text block of two lines in a module a
+// little short for them and a narrow table, in all nine board languages (the
+// longest words are de and pt; ja, zh and ar have fonts of their own, ar is
+// right to left) at both sizes. The page is the player as staff open it
+// (?design=), at ten past ten of a December morning in Moncton: the server,
+// the router of the boards and the weather are answered in the page (SERVER),
 // every host but this checkout's unreachable. It skips when no Chrome or
 // Chromium is installed.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -79,10 +80,6 @@ const TARGETS = {
   'airline-brand': { all: 26, 'ck-name': 56, 'ck-word': 56, 'ck-clock': 56 },
   'flight-assignment': { all: 30, 'ck-number': 36, 'ck-city': 36, 'ck-code': 36, 'ck-gate': 36 },
   'counter-status': { all: 26 },
-  'ramp-milestones': { all: 20 },
-  'transfer-bags': { all: 20 },
-  'belt-health': { all: 20 },
-  'passenger-preview': { all: 20 },
   'text': { all: 18 },
   'clock': { all: 18 },
   'emergency': { all: 24 }
@@ -91,15 +88,15 @@ const ROW_MIN = 42;
 // a row of the check-in screen: the rows of a departures list on the same wall
 const DESK_ROW_MIN = 70;
 
-// The designs, put in the airport's published store before the player
-// loads: the starter of each family, a hall with every building block that
+// The designs, as the server has them published, made when the player asks for
+// the first: the starter of each family, a hall with every building block that
 // shows words, the gate with its ad, and the emergency screen.
-const SEED = `(function () {
+const DESIGNS = `function () {
   var S = window.OrionStudioSchema, A = window.OrionStudioAirports;
   var ap = A.resolve(location.hostname, location.search);
   var pub = {};
   var put = function (d) { pub[d.id] = { version: 1, document: d }; };
-  ['fids', 'gids', 'bids', 'checkin', 'baggage'].forEach(function (fam) {
+  ['fids', 'gids', 'bids', 'checkin'].forEach(function (fam) {
     var d = S.newDocument({ family: fam, airport: ap, id: 'size-' + fam, name: 'size ' + fam });
     d.modules.forEach(function (m) { m.enabled = true; });
     put(d);
@@ -131,7 +128,7 @@ const SEED = `(function () {
   });
   put(n);
   var e = S.newDocument({ family: 'fids', airport: ap, id: 'size-emergency', name: 'size emergency' });
-  e.scenes.forEach(function (sc) { if (sc.id === 'emergency') sc.rule = { kind: 'data', condition: 'any-boarding' }; });
+  e.scenes.push({ id: 'emergency', label: 'Emergency', priority: 100, rule: { kind: 'data', condition: 'any-boarding' }, overrides: {} });
   put(e);
   // v24278 — check-in: a queue line is drawn once it has words; then the desks
   // of one airline (twelve counters, some closed) and an airline with no
@@ -155,34 +152,58 @@ const SEED = `(function () {
     if (x[5]) k.languages.enabled = x[5];
     put(k);
   });
-  localStorage.setItem(S.airportStorageKey('orion_studio_published:v1', ap), JSON.stringify(pub));
-  return Object.keys(pub).length;
-})()`;
+  return pub;
+}`;
 
-const DOCS = ['size-fids', 'size-gids', 'size-bids', 'size-checkin', 'size-baggage', 'size-blocks', 'size-emergency', 'size-clip', 'size-narrow', 'size-desk', 'size-desk-none', 'size-desk-one', 'size-desk-bare'];
+const DOCS = ['size-fids', 'size-gids', 'size-bids', 'size-checkin', 'size-blocks', 'size-emergency', 'size-clip', 'size-narrow', 'size-desk', 'size-desk-none', 'size-desk-one', 'size-desk-bare'];
 // the check-in screens, and those of two languages (opened without ?lang=,
 // which is one language alone)
 const DESKS = DOCS.filter((doc) => doc === 'size-checkin' || doc.startsWith('size-desk'));
 const PAIRS = ['size-pair-fr', 'size-pair-de', 'size-pair-ar', 'size-pair-ja'];
-// ?rows=long: the longest words a row of a departures list has had to carry
-const LONG = `(function () {
-  if (!/[?&]rows=long/.test(location.search)) return;
-  var rows = [['AC 8657', 'Dallas-Fort Worth International', 'DFW', 'B22A', '11:55 PM', 'Gate closed'], ['AC 649', 'Saint-Pierre et Miquelon', 'FSP', '4', '12:15 PM', 'Final call'],
-    ['9K 1234', 'Grand Falls-Windsor', 'YGF', '', '3:10 PM', 'Cancelled'], ['PB 9231', 'Happy Valley-Goose Bay', 'YYR', '12', '10:40 PM', 'Delayed'], ['AC 651', 'Rio de Janeiro', 'GIG', 'C101', '10:45 PM', 'Boarding']]
-    .map(function (x) { return { flight: x[0], airline: x[0].slice(0, 2), city: x[1], airport: x[2], gate: x[3], time: x[4], status: x[5] }; });
-  var real;
-  Object.defineProperty(window, 'OrionStudioData', { configurable: true, get: function () { return real; }, set: function (v) {
-    real = Object.assign({}, v, { choose: function (o) { return Object.assign({}, v.choose(o), { flights: async function (way) { return way === 'arrivals' ? [] : JSON.parse(JSON.stringify(rows)); } }); } });
-  } });
+// The flights of the morning, as the router of the boards hands them over, and
+// with ?rows=long the longest words a row of a departures list has had to carry
+const DEPARTURES = [['AC 7995', 'Montréal', 'YUL', '4', '09:55', 'Departed'], ['PD 2294', 'Toronto', 'YTZ', '3', '10:20', 'FinalCall'], ['PB 923', 'Mont-Joli', 'YYY', '2', '10:35', 'Boarding'],
+  ['WS 813', 'Calgary', 'YYC', '1', '10:50', 'Delayed'], ['AC 647', 'Toronto', 'YYZ', '4', '11:10', 'OnTime'], ['AC 7753', 'Ottawa', 'YOW', '4', '11:25', 'OnTime'], ['PB 924', 'Deer Lake', 'YDF', '2', '11:45', 'OnTime'],
+  ['AC 659', 'Montréal', 'YUL', '4', '13:15', 'OnTime'], ['WS 815', 'Edmonton', 'YEG', '1', '14:00', 'OnTime'], ['AC 649', 'Toronto', 'YYZ', '4', '15:00', 'OnTime'], ['AC 1987', 'Toronto', 'YYZ', '4', '16:10', 'OnTime']];
+const ARRIVALS = [['AC 7992', 'Montréal', 'YUL', '2', '09:35', 'Arrived'], ['PB 925', 'Deer Lake', 'YDF', '2', '10:00', 'Landed'], ['AC 644', 'Toronto', 'YYZ', '2', '10:20', 'OnTime'], ['PD 2293', 'Toronto', 'YTZ', '2', '10:35', 'Delayed'],
+  ['AC 656', 'Montréal', 'YUL', '2', '10:50', 'OnTime'], ['PD 2371', 'Ottawa', 'YOW', '2', '11:05', 'OnTime']];
+const LONG = [['AC 8657', 'Dallas-Fort Worth International', 'DFW', 'B22A', '23:55', 'GateClosed'], ['AC 649', 'Saint-Pierre et Miquelon', 'FSP', '4', '12:15', 'FinalCall'],
+  ['9K 1234', 'Grand Falls-Windsor', 'YGF', '', '15:10', 'Cancelled'], ['PB 9231', 'Happy Valley-Goose Bay', 'YYR', '12', '22:40', 'Delayed'], ['AC 651', 'Rio de Janeiro', 'GIG', 'C101', '22:45', 'Boarding']];
+// What the player asks for, answered in the page before any script of it runs:
+// the published designs, the rows of the airport, the weather, and the clock of
+// that morning. Anything else goes on to the network, where only this checkout
+// answers (the record of the airport does not come in).
+const SERVER = `(function () {
+  var started = Date.parse('2026-12-20T10:10:00-04:00'), Real = Date;
+  var Morning = class extends Real { constructor() { if (arguments.length) super(...arguments); else super(Morning.now()); } static now() { return Math.round(started + performance.now()); } };
+  window.Date = Morning;
+  var long = /[?&]rows=long/.test(location.search), pub = null, real = window.fetch;
+  var rows = function (list, way) {
+    return list.map(function (x) {
+      var here = { airport: { iata: 'YQM' }, scheduledTime: { local: '2026-12-20 ' + x[4] + '-04:00' }, airline: { iata: x[0].slice(0, 2) } };
+      here[way === 'arrivals' ? 'baggageBelt' : 'gate'] = x[3];
+      var far = { airport: { iata: x[2], name: x[1] } };
+      return { number: x[0], status: x[5], airline: here.airline, departure: way === 'arrivals' ? far : here, arrival: way === 'arrivals' ? here : far };
+    });
+  };
+  window.adbFetch = async function () { return long ? { departures: rows(${JSON.stringify(LONG)}, 'departures'), arrivals: [] } : { departures: rows(${JSON.stringify(DEPARTURES)}, 'departures'), arrivals: rows(${JSON.stringify(ARRIVALS)}, 'arrivals') }; };
+  window.fetch = function (address) {
+    var u = String(address), says = function (body) { return Promise.resolve({ ok: true, status: 200, json: async function () { return JSON.parse(JSON.stringify(body)); } }); };
+    var wanted = /\\/api\\/studio\\/live\\/YQM\\/([\\w-]+)/.exec(u);
+    if (wanted) { pub = pub || (${DESIGNS})(); window.__designs = Object.keys(pub).length; return says(pub[wanted[1]]); }
+    if (u.indexOf('/wxcurrent?') === 0) { window.__weather = true; return says({ current: { temperature_2m: -10, weather_code: 73 } }); }
+    return real.apply(this, arguments);
+  };
 })()`;
 // a table too narrow for its words: they may be under their targets there
 const NARROW = { 'size-narrow': ['flight-table'] };
 
 // Read once the design is drawn and fitted (fitText runs at the end of each
-// draw), the fonts in and the icons loaded or failed.
+// draw) with the flights and the weather, which is asked for last, the fonts
+// in and the icons loaded or failed.
 const UP = `new Promise(function (res) { var t0 = Date.now(); (function poll() {
   var f = document.getElementById('playerFrame');
-  var ok = f && f.querySelector('.canvas-module') && document.fonts && document.fonts.status === 'loaded'
+  var ok = f && window.__weather && f.querySelector('.canvas-module') && document.fonts && document.fonts.status === 'loaded'
     && [].every.call(f.querySelectorAll('img'), function (i) { return i.complete; });
   if (ok) return requestAnimationFrame(function () { requestAnimationFrame(function () { res(1); }); });
   if (Date.now() - t0 > 20000) return res(0);
@@ -359,17 +380,16 @@ test('a Studio design on a TV: board-size type in every module, nothing cut, no 
         };
         await S('Emulation.setDeviceMetricsOverride', { width: view.w, height: view.h, deviceScaleFactor: 1, mobile: false });
         await S('Page.enable'); await S('Runtime.enable');
-        await S('Page.addScriptToEvaluateOnNewDocument', { source: LONG });
+        await S('Page.addScriptToEvaluateOnNewDocument', { source: SERVER });
         const go = async (url) => {
           await S('Page.navigate', { url });
           await ev(`new Promise(function (r) { (function w() { if (document.readyState === 'complete' && window.OrionStudioSchema) return r(1); setTimeout(w, 100); })(); })`, 30000);
         };
-        await go(`http://127.0.0.1:${port}/studio/player.html?ap=YQM`);
-        assert.equal(await ev(SEED), DOCS.length + PAIRS.length, 'the designs are in the store');
         for (const { doc, lang, rows } of view.pages) {
-          await go(`http://127.0.0.1:${port}/studio/player.html?ap=YQM&doc=${doc}${lang ? '&lang=' + lang : ''}${rows ? '&rows=' + rows : ''}`);
+          await go(`http://127.0.0.1:${port}/studio/player.html?ap=YQM&design=${doc}${lang ? '&lang=' + lang : ''}${rows ? '&rows=' + rows : ''}`);
           const what = (lang || 'two languages') + (rows ? ' (' + rows + ' rows)' : '');
           assert.equal(await ev(UP, 30000), 1, `${view.w}x${view.h} ${what} ${doc}: the design came up`);
+          assert.equal(await ev('window.__designs'), DOCS.length + PAIRS.length, 'every design is published');
           const page = await ev(MEASURE);
           assert.ok(page.modules.length, `${view.w}x${view.h} ${what} ${doc}: modules on the screen`);
           for (const m of page.modules) seen.add(m.type);
@@ -441,8 +461,8 @@ test('the weather icon is the boards\' own: their name for each code, day and ni
 // Right to left (ar) the header's stripes and every slanted edge are
 // mirrored, so each slant still faces into the screen; and where the fonts
 // come in after the first draw, everything drawn is fitted again with them:
-// the player's frame, and in the editor its canvas, the state thumbnails and
-// the full-screen preview.
+// the player's frame, and in the editor its canvas, the small pictures of the
+// start page and the full-screen preview.
 test('right to left the slants are mirrored; late fonts refit the player and every canvas of the editor', () => {
   const fs = require('node:fs');
   const rd = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
@@ -453,7 +473,7 @@ test('right to left the slants are mirrored; late fonts refit the player and eve
   assert.match(css, /\[data-direction="rtl"\] \.fx-chip\{[^}]*clip-path:polygon\(0 0,calc\(100% - \.87em\) 0,100% 100%,0 100%\)\}/);
   const editor = rd('fids-current/js/studio.js');
   const refit = editor.slice(editor.indexOf('const refitAll = function'), editor.indexOf('};', editor.indexOf('const refitAll = function')));
-  for (const where of ["$('#studioCanvas')", "'#studioScenes .scene-thumb'", "'.studio-preview-frame'"]) assert.ok(refit.includes(where), 'the editor refits ' + where);
+  for (const where of ["$('#studioCanvas')", "'#easyStart .scene-thumb'", "'.studio-preview-frame'"]) assert.ok(refit.includes(where), 'the editor refits ' + where);
   assert.match(editor, /document\.fonts\.ready\.then\(refitAll\)/);
   assert.match(editor, /document\.fonts\.addEventListener\('loadingdone', refitAll\)/);
   const player = rd('fids-current/js/studio-player.js');

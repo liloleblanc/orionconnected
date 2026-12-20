@@ -265,7 +265,9 @@ test('the rule is one function of the shared data layer, and every mapper asks i
   // the Studio player: its live list asks it too, and loads the lists of the boards beside the router
   assert.match(STUDIO, /page\.fidsRowOffBoard\(f, mode, home, named, list\)/);
   assert.match(STUDIO, /values\.filter\(function \(flight\) \{ return !rowOffEveryScreen\(flight, mode, context\.iata \|\| '', values, page\); \}\)/);
-  for (const file of ['studio-player.js', 'studio.js']) {
+  // (the editor shows the example flights alone, and loads neither file)
+  assert.doesNotMatch(read('fids-current/js/studio.js'), /feed-router\.js|adbFetch/);
+  for (const file of ['studio-player.js']) {
     const src = read('fids-current/js/' + file);
     assert.match(src, /names\.src = '\.\.\/js\/shared-names\.js\?v=\d+';/, file + ' loads the code list of the boards for its live list');
     assert.match(src, /namesReady\.then\(function \(\) \{ resolve\(window\.adbFetch\); \}\)/, file + ' hands the router over once the list is in');

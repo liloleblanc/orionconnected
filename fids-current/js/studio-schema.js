@@ -25,9 +25,21 @@
     fids: { label: 'FIDS', description: 'Flight information displays', format: '1920 × 1080' },
     gids: { label: 'GIDS', description: 'Gate information displays', format: '1920 × 1080' },
     bids: { label: 'BIDS', description: 'Baggage information displays', format: '1920 × 1080' },
-    checkin: { label: 'Check-in', description: 'Counter and common-use displays', format: '1920 × 1080' },
-    baggage: { label: 'Baggage Ops', description: 'Ramp and reclaim operations', format: '2560 × 1080' }
+    checkin: { label: 'Check-in', description: 'Counter and common-use displays', format: '1920 × 1080' }
   });
+
+  // A kind of screen that is gone: no new ones, and it goes on no TV. A design
+  // saved as one keeps its kind, so that the start page can name it and delete
+  // it; its parts are known to nobody and draw nothing.
+  const RETIRED_FAMILIES = Object.freeze({
+    baggage: { label: 'Baggage office' }
+  });
+  function has(table, key) { return typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key); }
+  function isRetired(family) { return has(RETIRED_FAMILIES, family); }
+  // the name of a kind of screen, for every design there is; '' for no kind
+  function familyLabel(family) {
+    return has(DISPLAY_FAMILIES, family) ? DISPLAY_FAMILIES[family].label : isRetired(family) ? RETIRED_FAMILIES[family].label : '';
+  }
 
   const LANGUAGES = Object.freeze([
     { code: 'en', label: 'English', direction: 'ltr' },
@@ -67,13 +79,6 @@
       { type: 'counter-status', label: 'Counters', description: 'Which counters are open or closed', ask: 'Which counters?', layout: { x: 2, y: 60, w: 96, h: 28 } },
       { type: 'queue-guidance', label: 'Queue message', description: 'Your own words for the queue; with none, the TV shows nothing here', ask: 'Words for the queue?', layout: { x: 2, y: 90, w: 47.5, h: 8 } },
       { type: 'passenger-message', label: 'Passenger message', description: 'A line for the passengers, in the languages of the screen', legacyType: 'message', layout: { x: 50.5, y: 90, w: 47.5, h: 8 } }
-    ],
-    baggage: [
-      { type: 'airport-header', label: 'Airport header', description: 'Logo, title and clock', keepSafe: false, layout: { x: 0, y: 0, w: 100, h: 18 } },
-      { type: 'ramp-milestones', label: 'Ramp milestones', description: 'Unload and delivery progress', layout: { x: 2, y: 21, w: 44, h: 68 } },
-      { type: 'transfer-bags', label: 'Transfer bags', description: 'Connections and priority bags', layout: { x: 48, y: 21, w: 24, h: 32 } },
-      { type: 'belt-health', label: 'Belt health', description: 'BHS, BSM and PLC status', layout: { x: 48, y: 57, w: 24, h: 32 } },
-      { type: 'passenger-preview', label: 'Passenger preview', description: 'Linked BIDS output', layout: { x: 74, y: 21, w: 24, h: 68 } }
     ]
   });
 
@@ -292,9 +297,21 @@
     return moved;
   }
 
+  // The one look every design has, and the three that each design was given to
+  // v24278. New designs have none of the three. A saved design has its own
+  // list, also an empty one; one saved with no list is read with these four,
+  // as a TV reads it today.
+  const USUAL_SCENE = Object.freeze({ id: 'default', label: 'Default', priority: 10 });
+  const SAVED_WITHOUT_SCENES = Object.freeze([
+    USUAL_SCENE,
+    { id: 'highlight', label: 'Operational highlight', priority: 20 },
+    { id: 'delay', label: 'Delay emphasis', priority: 30 },
+    { id: 'emergency', label: 'Emergency override', priority: 100 }
+  ]);
+
   function newDocument(options) {
     const input = options || {};
-    const family = DISPLAY_FAMILIES[input.family] ? input.family : 'fids';
+    const family = has(DISPLAY_FAMILIES, input.family) ? input.family : 'fids';
     const airport = Object.assign({}, DEFAULT_AIRPORT, input.airport || {});
     airport.id = String(airport.id || airport.iata || 'airport').toLowerCase();
     airport.iata = String(airport.iata || '').toUpperCase();
@@ -307,15 +324,11 @@
       airport,
       deployment: { siteMode: 'airport-subdomain', host: airport.siteHost, displayGroupIds: [] },
       status: 'draft',
-      canvas: { width: family === 'baggage' ? 2560 : 1920, height: 1080, safeArea: true },
+      canvas: { width: 1920, height: 1080, safeArea: true },
       brand: { kitId: 'yqm-default', logo: '', fontFamily: 'SF Pro', colors: { background: '#06101f', surface: '#0c1b2d', accent: '#fbbf24', text: '#f8fafc' } },
       languages: { enabled: LANGUAGES.map(function (language) { return language.code; }), primary: 'en', rotationSeconds: 12, fallback: 'en' },
-      scenes: [
-        { id: 'default', label: 'Default', priority: 10 },
-        { id: 'highlight', label: 'Operational highlight', priority: 20 },
-        { id: 'delay', label: 'Delay emphasis', priority: 30 },
-        { id: 'emergency', label: 'Emergency override', priority: 100 }
-      ].map(normalizeScene),
+      // the usual look, and no other until somebody makes one
+      scenes: [normalizeScene(USUAL_SCENE, 0)],
       data: { flights: [] },
       modules: input.blank ? [] : modulesFor(family).map(function (module, index) {
         return { id: id('module'), type: module.type, enabled: module.defaultEnabled !== false, order: index, props: {}, layout: normalizeLayout(module.layout, family, module.type) };
@@ -331,7 +344,7 @@
     const merged = Object.assign(base, source);
     merged.schema = 'orion.airport-display-studio';
     merged.schemaVersion = SCHEMA_VERSION;
-    merged.family = DISPLAY_FAMILIES[merged.family] ? merged.family : 'fids';
+    merged.family = has(DISPLAY_FAMILIES, merged.family) || isRetired(merged.family) ? merged.family : 'fids';
     merged.airport = Object.assign({}, DEFAULT_AIRPORT, source.airport || {});
     merged.airport.id = String(merged.airport.id || merged.airport.iata || 'airport').toLowerCase();
     merged.airport.iata = String(merged.airport.iata || '').toUpperCase();
@@ -348,9 +361,9 @@
       return normalizeModule(module, merged.family, index);
     });
     merged.data = normalizeDocumentData(source.data);
-    merged.scenes = (Array.isArray(source.scenes) && source.scenes.length ? source.scenes : base.scenes).map(normalizeScene);
+    merged.scenes = (Array.isArray(source.scenes) ? source.scenes : Array.isArray(source.modules) ? SAVED_WITHOUT_SCENES : [USUAL_SCENE]).map(normalizeScene);
     if (!merged.scenes.some(function (scene) { return scene.id === 'default'; })) {
-      merged.scenes.unshift(normalizeScene({ id: 'default', label: 'Default', priority: 10 }, 0));
+      merged.scenes.unshift(normalizeScene(USUAL_SCENE, 0));
     }
     merged.compatibility = Object.assign(base.compatibility, source.compatibility || {});
     merged.updatedAt = new Date().toISOString();
@@ -362,7 +375,8 @@
     if (!value || typeof value !== 'object') return { valid: false, errors: ['Document must be an object.'] };
     if (value.schema !== 'orion.airport-display-studio') errors.push('Unsupported Studio schema.');
     if (value.schemaVersion !== SCHEMA_VERSION) errors.push('Unsupported Studio schema version.');
-    if (!DISPLAY_FAMILIES[value.family]) errors.push('Unknown display family.');
+    if (isRetired(value.family)) errors.push('This kind of screen cannot go on a TV.');
+    else if (!has(DISPLAY_FAMILIES, value.family)) errors.push('Unknown display family.');
     if (!value.name || typeof value.name !== 'string') errors.push('Display name is required.');
     if (!value.airport || !/^[A-Z0-9]{3,4}$/.test(value.airport.iata || '')) errors.push('A valid airport code is required.');
     if (!Array.isArray(value.modules)) errors.push('Modules must be an array.');
@@ -384,6 +398,9 @@
     OFFERED_KEY,
     DEFAULT_AIRPORT,
     DISPLAY_FAMILIES,
+    RETIRED_FAMILIES,
+    isRetired,
+    familyLabel,
     LANGUAGES,
     MODULE_REGISTRY,
     BUILDING_BLOCKS,
