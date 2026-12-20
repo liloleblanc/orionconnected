@@ -1291,12 +1291,15 @@
   }
 
   function duplicateModule(module) {
+    const room = makesRoom() ? checkinRoom(documentModel.modules, module.type) : null;
+    if (!room && makesRoom() && roomGivers(documentModel.modules).length) { toast(NO_ROOM); return; }
+    if (room) moveAll(room.moves);
     const copy = Schema.normalizeModule({
       type: module.type,
       enabled: module.enabled,
       order: topOrder(),
       props: JSON.parse(JSON.stringify(module.props)),
-      layout: clampLayout({ x: module.layout.x + 2, y: module.layout.y + 2, w: module.layout.w, h: module.layout.h }, moduleKeepsSafe(module))
+      layout: room ? room.layout : clampLayout({ x: module.layout.x + 2, y: module.layout.y + 2, w: module.layout.w, h: module.layout.h }, moduleKeepsSafe(module))
     }, documentModel.family, documentModel.modules.length);
     documentModel.modules.push(copy);
     selectModule(copy.id);
@@ -1311,6 +1314,7 @@
       saveDraft('Hidden in “' + stateScene.label + '” only. Remove it in the Default state to delete it everywhere.');
       return;
     }
+    if (makesRoom()) moveAll(checkinClose(documentModel.modules, module));
     documentModel.modules = documentModel.modules.filter(function (item) { return item.id !== module.id; });
     documentModel.scenes.forEach(function (scene) {
       if (scene.overrides) delete scene.overrides[module.id];
@@ -3964,9 +3968,11 @@
     }
     if (type === 'image') html += '<div class="easy-row"><button type="button" class="easy-button" data-easy="picture">Choose another picture</button></div>';
     if (type === 'airport-header') html += logoControl();
-    if (type === 'text' || type === 'clock') html += '<h3>Colour</h3>' + swatches('color', props.color || '#ffffff');
+    // a clock on a check-in screen is as big as its place, in the ink of the other cards
+    const card = type === 'clock' && documentModel.family === 'checkin';
+    if (type === 'text' || type === 'clock') html += '<h3>Colour</h3>' + swatches('color', props.color || (card ? '' : '#ffffff'));
     if (type === 'box') html += '<h3>Colour</h3>' + swatches('fill', props.fill || '#f9c20b');
-    if (['text', 'clock', 'box', 'image'].indexOf(type) !== -1) {
+    if (['text', 'clock', 'box', 'image'].indexOf(type) !== -1 && !card) {
       html += '<h3>Size</h3>' + choiceRow('size', SIZES, sizeNow(module));
     }
     if (documentModel.modules.length > 1 && STAYS_PUT.indexOf(type) === -1) {
@@ -4071,11 +4077,12 @@
     on('[data-easy-add]', 'click', function (button) { easyAdd(button.dataset.easyAdd); });
     on('[data-show-part]', 'click', function (button) {
       const part = hidden[Number(button.dataset.showPart)];
-      if (part.id) { const back = moduleById(part.id); back.enabled = true; selectedModuleId = back.id; }
-      else {
-        const back = Schema.normalizeModule({ type: part.type, order: topOrder(), layout: Schema.moduleLayoutDefaults(documentModel.family, part.type) }, documentModel.family, documentModel.modules.length);
-        documentModel.modules.push(back); selectedModuleId = back.id;
-      }
+      const back = part.id ? moduleById(part.id) : Schema.normalizeModule({ type: part.type, order: topOrder(), layout: Schema.moduleLayoutDefaults(documentModel.family, part.type) }, documentModel.family, documentModel.modules.length);
+      // its place was given away since: it gets a new one, not a place over another part
+      const room = makesRoom() && onPicture(documentModel.modules).some(function (module) { return module !== back && boxesMeet(module.layout, back.layout); }) ? checkinRoom(documentModel.modules, back.type) : null;
+      if (room) { moveAll(room.moves); back.layout = room.layout; }
+      if (part.id) back.enabled = true; else documentModel.modules.push(back);
+      selectedModuleId = back.id;
       shown();
     });
     on('[data-part]', 'click', function (button) { selectModule(button.dataset.part); });
@@ -4088,7 +4095,7 @@
       if (what === 'copy') { duplicateModule(module); return; }
       if (what === 'delete') { removeModule(module); return; }
       if (what === 'front' || what === 'behind') { putInOrder(module, what === 'front'); shown(); again('[data-easy="' + what + '"]'); return; }
-      if (what === 'hide') { commitEnabled(module, false); selectedModuleId = null; shown('Hidden. Show it again under “Not on the picture”.'); return; }
+      if (what === 'hide') { if (makesRoom()) moveAll(checkinClose(documentModel.modules, module)); commitEnabled(module, false); selectedModuleId = null; shown('Hidden. Show it again under “Not on the picture”.'); return; }
       if (what === 'picture') { openAssetPicker(function (path) { commitProp(module, 'src', path); shown(); }); return; }
       if (what === 'ad-picture') { openAssetPicker(function (path) { commitProp(module, 'images', Render.adPictures(module.props).concat([path]).slice(0, 8)); shown(); }); return; }
       if (what === 'logo') { openAssetPicker(function (path) { documentModel.brand.logo = path; shown(); }); return; }
@@ -4128,8 +4135,118 @@
   function newWords() {
     return { text: readyWords('greetBoard', airportContext.iata, window.BoardStrings, {}) || { en: 'Welcome' }, size: WORD_SIZES.text.medium };
   }
+  // ── ROOM ON A CHECK-IN SCREEN (v24278) ──────────────────────────────────
+  // Its parts fill it from top to bottom, so something new has no free corner
+  // to land in: it was put over the flights and the counters. It gets a place
+  // of its own instead. A part alone in its row gives it the right half; else
+  // it gets a new row under the counters, for which the flights, and then the
+  // counters, give some of their height. Nothing when there is none left.
+  const ROOM = { image: [12, 18], 'flight-assignment': [24, 38], 'counter-status': [18, 28], 'queue-guidance': [8, 8] };
+  const GIVES = { 'flight-assignment': 24, 'counter-status': 18 };
+  const WAS = { 'flight-assignment': 38, 'counter-status': 28 };
+  function tidyBox(box) {
+    const round = function (value) { return Math.round(value * 100) / 100; };
+    return { x: round(box.x), y: round(box.y), w: round(box.w), h: round(box.h) };
+  }
+  function boxesMeet(a, b) { return a.x < b.x + b.w - 0.3 && b.x < a.x + a.w - 0.3 && a.y < b.y + b.h - 0.3 && b.y < a.y + a.h - 0.3; }
+  function onPicture(modules) { return modules.filter(function (module) { return module.enabled !== false; }); }
+  // the flights and the counters, the upper one first, when they stand across the screen
+  function roomGivers(modules) {
+    return onPicture(modules).filter(function (module) { return GIVES[module.type] && module.layout.w >= 85; }).sort(function (a, b) { return a.layout.y - b.layout.y; });
+  }
+  // Where it goes, and what moves for it: { layout, moves: [[module, layout]] }, or null.
+  function checkinRoom(modules, type) {
+    const least = (ROOM[type] || [8, 12])[0], most = (ROOM[type] || [8, 12])[1], gap = 2;
+    const there = onPicture(modules), givers = roomGivers(modules);
+    // the right half of a row that one part has to itself
+    const alone = there.find(function (module) {
+      const at = module.layout;
+      return !GIVES[module.type] && module.type !== 'airline-brand' && at.w >= 85 && at.h >= least && at.h <= 30 && !there.some(function (other) { return other !== module && boxesMeet(other.layout, at); });
+    });
+    if (alone && !GIVES[type]) {
+      const at = alone.layout, half = (at.w - 1) / 2;
+      return { layout: tidyBox({ x: at.x + half + 1, y: at.y, w: half, h: at.h }), moves: [[alone, tidyBox({ x: at.x, y: at.y, w: half, h: at.h })]] };
+    }
+    if (!givers.length) return null;
+    const first = givers[0], last = givers[givers.length - 1], end = last.layout.y + last.layout.h;
+    // something of their own stands between them: the column is not ours to move
+    const column = { x: last.layout.x, y: first.layout.y, w: last.layout.w, h: end - first.layout.y };
+    if (there.some(function (module) { return givers.indexOf(module) === -1 && boxesMeet(module.layout, column); })) return null;
+    const spare = givers.reduce(function (sum, module) { return sum + Math.max(0, module.layout.h - GIVES[module.type]); }, 0);
+    const high = Math.min(most, spare - gap);
+    if (high < least) return null;
+    let need = high + gap;
+    const taken = new Map();
+    Object.keys(GIVES).forEach(function (name) {
+      givers.filter(function (module) { return module.type === name; }).forEach(function (module) {
+        const some = Math.min(need, Math.max(0, module.layout.h - GIVES[name]));
+        taken.set(module, some); need -= some;
+      });
+    });
+    let up = 0;
+    const moves = givers.map(function (module) {
+      const at = module.layout, now = tidyBox({ x: at.x, y: at.y - up, w: at.w, h: at.h - taken.get(module) });
+      up += taken.get(module);
+      return [module, now];
+    });
+    return { layout: tidyBox({ x: last.layout.x, y: end - high, w: last.layout.w, h: high }), moves: moves };
+  }
+  // The other way round, for a part that was deleted or hidden: the one beside
+  // it takes its half, or its row goes back to the flights and the counters.
+  function checkinClose(modules, gone) {
+    const at = gone.layout, there = onPicture(modules).filter(function (module) { return module !== gone; });
+    const made = (Schema.MODULE_REGISTRY.checkin.find(function (part) { return part.type === gone.type; }) || {}).layout;
+    // a part in the place it was made in: the TV gives that away by itself,
+    // and it comes back there with "Show"
+    if (made && ['x', 'y', 'w', 'h'].every(function (key) { return Math.abs(made[key] - at[key]) < 0.5; })) return [];
+    const beside = there.filter(function (module) { return module.layout.y < at.y + at.h - 0.3 && at.y < module.layout.y + module.layout.h - 0.3; });
+    if (beside.length === 1) {
+      const other = beside[0].layout;
+      return Math.abs(other.y - at.y) < 0.3 && Math.abs(other.h - at.h) < 0.3 && at.w < 50 && other.w < 50 && !boxesMeet(other, at)
+        ? [[beside[0], tidyBox({ x: Math.min(other.x, at.x), y: other.y, w: Math.max(other.x + other.w, at.x + at.w) - Math.min(other.x, at.x), h: other.h })]] : [];
+    }
+    const givers = roomGivers(there);
+    if (beside.length || !givers.length || at.w < 85) return [];
+    const last = givers[givers.length - 1], end = last.layout.y + last.layout.h;
+    if (at.y < end - 0.3) return [];
+    const between = there.filter(function (module) { return givers.indexOf(module) === -1 && module.layout.y >= end - 0.3 && module.layout.y < at.y; });
+    const back = at.h + 2, given = new Map();
+    let left = back;
+    Object.keys(WAS).forEach(function (name) {
+      const module = givers.find(function (item) { return item.type === name; });
+      const some = module ? Math.min(left, Math.max(0, WAS[name] - module.layout.h)) : 0;
+      if (module) given.set(module, some);
+      left -= some;
+    });
+    given.set(givers[0], (given.get(givers[0]) || 0) + left);
+    let down = 0;
+    return givers.map(function (module) {
+      const box = module.layout, now = tidyBox({ x: box.x, y: box.y + down, w: box.w, h: box.h + (given.get(module) || 0) });
+      down += given.get(module) || 0;
+      return [module, now];
+    }).concat(between.map(function (module) { const box = module.layout; return [module, tidyBox({ x: box.x, y: box.y + back, w: box.w, h: box.h })]; }));
+  }
+  function moveAll(moves) { moves.forEach(function (move) { move[0].layout = move[1]; }); }
+  // only where its parts are placed as everybody sees them: not in a state of More tools
+  function makesRoom() { return view === 'simple' && documentModel.family === 'checkin' && !overrideTargetScene(); }
+  const NO_ROOM = 'There is no room left on this screen. Delete or hide a part first.';
+
   function easyAdd(type) {
+    // on a check-in screen words are one more message, in the look of the one at its foot
+    const kind = type === 'text' && makesRoom() ? 'passenger-message' : type;
+    const full = function () { return makesRoom() && roomGivers(documentModel.modules).length > 0 && !checkinRoom(documentModel.modules, kind); };
+    if (full()) { toast(NO_ROOM); return; }
     const place = function (props) {
+      const room = makesRoom() ? checkinRoom(documentModel.modules, kind) : null;
+      if (room) {
+        const order = topOrder();
+        const added = Schema.normalizeModule({ type: kind, order: order, props: kind === 'passenger-message' ? { title: props.text } : type === 'clock' ? {} : props, layout: room.layout }, documentModel.family, order);
+        moveAll(room.moves);
+        documentModel.modules.push(added);
+        selectedModuleId = added.id;
+        renderCanvas(); renderEasyPanel(true); saveDraft();
+        return;
+      }
       const layout = Schema.moduleLayoutDefaults(documentModel.family, type);
       const ratio = documentModel.canvas.width / documentModel.canvas.height;
       const sized = type === 'text' || type === 'clock' ? sizedLayout(type, layout, 'medium', ratio) : layout;

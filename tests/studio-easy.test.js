@@ -594,6 +594,73 @@ test('something new lands beside the words that are there, not on them', () => {
   assert.ok(y >= 50 && x >= 0, 'the empty half');
 });
 
+// the Add buttons, Copy, Hide, Show and Delete on a check-in screen, as they are in studio.js
+const ROOM_NAMES = ['easyAdd', 'newWords', 'readyWords', 'topOrder', 'freePlace', 'sizedLayout', 'clampLayout', 'removeModule', 'duplicateModule', 'moduleById', 'overrideTargetScene', 'moduleKeepsSafe', 'moduleDefinition',
+  'checkinRoom', 'checkinClose', 'roomGivers', 'onPicture', 'boxesMeet', 'tidyBox', 'moveAll', 'makesRoom'];
+function desk(given) {
+  const doc = design('checkin', 'A', 'a'), said = [];
+  const box = studio(ROOM_NAMES, ['ROOM', 'GIVES', 'WAS', 'NO_ROOM', 'WORD_SIZES', 'BOX_SIZES', 'CITY_IN_FRENCH'], Object.assign({ documentModel: doc, airportContext: AIR, window: { BoardStrings: Strings }, selectedScene: 'default', selectedModuleId: null, view: 'simple', SAFE_INSET: 4,
+    selectModule(id) { box.selectedModuleId = id; }, renderModulesPane() {}, renderCanvas() {}, renderInspector() {}, renderEasyPanel() {}, saveDraft() {}, toast: (m) => said.push(m), openAssetPicker: (then) => then('/logos/a.png') }, given));
+  return { box, doc, said, part: (type) => doc.modules.filter((m) => m.type === type && m.enabled !== false), last: () => doc.modules[doc.modules.length - 1], places: () => doc.modules.filter((m) => m.enabled !== false).map((m) => [m.type, m.layout.x, m.layout.y, m.layout.w, m.layout.h].join(' ')) };
+}
+const onEachOther = (doc) => {
+  const on = doc.modules.filter((m) => m.enabled !== false), bad = [];
+  on.forEach((a, i) => on.slice(i + 1).forEach((b) => { const p = a.layout, q = b.layout; if (p.x < q.x + q.w - 0.01 && q.x < p.x + p.w - 0.01 && p.y < q.y + q.h - 0.01 && q.y < p.y + p.h - 0.01) bad.push(a.type + ' on ' + b.type); }));
+  on.forEach((m) => { if (m.layout.x < 0 || m.layout.y < 0 || m.layout.x + m.layout.w > 100 || m.layout.y + m.layout.h > 100) bad.push(m.type + ' off the screen'); });
+  return bad;
+};
+test('what is added to a check-in screen gets a place of its own: never over the flights or the counters, until it is full, and that is said', () => {
+  for (const order of [['text', 'clock', 'text', 'image'], ['image', 'text', 'box', 'clock'], ['clock', 'clock', 'clock'], ['box', 'image', 'image']]) {
+    const d = desk(); const before = d.places();
+    let added = 0;
+    for (const type of [...order, 'text', 'text', 'text', 'text']) {
+      const was = d.places(); d.box.easyAdd(type);
+      assert.deepEqual(onEachOther(d.doc), [], order.join() + ', then ' + type);
+      if (d.said.length) { assert.deepEqual(d.places(), was, 'nothing moves for what does not come'); break; }
+      added++;
+      assert.equal(d.last().id, d.box.selectedModuleId, 'it is picked');
+      assert.ok(d.part('flight-assignment')[0].layout.h >= 24 && d.part('counter-status')[0].layout.h >= 18, 'the flights and the counters stay readable');
+    }
+    // (a picture takes a taller row, and leaves room for one thing beside it)
+    assert.ok(added >= (order.includes('image') ? 2 : 4), order.join() + ': ' + added + ' fit');
+    assert.deepEqual(d.said, ['There is no room left on this screen. Delete or hide a part first.']);
+    // deleted again, in any order: the screen it was
+    const ids = d.doc.modules.slice(before.length).map((m) => m.id);
+    for (const id of order.length % 2 ? ids : ids.slice().reverse()) { d.box.removeModule(d.box.moduleById(id)); assert.deepEqual(onEachOther(d.doc), []); }
+    const back = d.places(); assert.equal(back.length, before.length);
+    assert.deepEqual(back, before, order.join() + ': as it was');
+  }
+});
+test('words on a check-in screen are one more message, two things share a row, and a copy gets its own place', () => {
+  const d = desk(); d.box.easyAdd('text');
+  const first = d.last();
+  assert.equal(first.type, 'passenger-message'); assert.equal(first.props.title.en, 'Welcome'); assert.equal(first.props.title.fr, 'Bienvenue');
+  assert.deepEqual(plain(first.layout), { x: 2, y: 76, w: 96, h: 12 }, 'a row under the counters');
+  d.box.easyAdd('clock');
+  assert.deepEqual([plain(first.layout), plain(d.last().layout)], [{ x: 2, y: 76, w: 47.5, h: 12 }, { x: 50.5, y: 76, w: 47.5, h: 12 }], 'beside each other');
+  assert.equal(d.last().props.size, undefined, 'a clock is as big as its place');
+  d.box.duplicateModule(first);
+  assert.deepEqual(onEachOther(d.doc), []); assert.equal(d.last().props.title.en, 'Welcome');
+  // nothing of it on the other kinds, in More tools, or in a state
+  for (const given of [{ view: 'full' }, { selectedScene: design('checkin', 'A', 'a').scenes[1].id }]) assert.equal(desk(given).box.makesRoom(), false);
+  const list = design('fids', 'A', 'a'); assert.equal(desk({ documentModel: list }).box.makesRoom(), false);
+  // a screen somebody arranged: what stands between the flights and the counters is not moved
+  const own = desk(); own.doc.modules.push(Schema.normalizeModule({ type: 'image', id: 'own', props: {}, layout: { x: 60, y: 40, w: 20, h: 20 } }, 'checkin', 9));
+  const was = own.places(); own.box.easyAdd('text'); assert.deepEqual(own.places(), was); assert.equal(own.said.length, 1);
+});
+test('a part that is shown again on a check-in screen is not put over what took its place', () => {
+  const source = lift(STUDIO, 'bindEasyPanel');
+  assert.match(source, /boxesMeet\(module\.layout, back\.layout\)[\s\S]{0,80}checkinRoom\(documentModel\.modules, back\.type\)/);
+  const d = desk(); d.box.easyAdd('clock'); const clock = d.last();
+  // Hide gives the row back, as Delete does
+  d.box.moveAll(d.box.checkinClose(d.doc.modules, clock)); clock.enabled = false;
+  assert.equal(d.part('flight-assignment')[0].layout.h, 38);
+  const there = d.doc.modules.some((m) => m !== clock && m.enabled !== false && d.box.boxesMeet(m.layout, clock.layout));
+  assert.equal(there, true, 'the counters have its place');
+  const room = d.box.checkinRoom(d.doc.modules, 'clock'); d.box.moveAll(room.moves); clock.layout = room.layout; clock.enabled = true;
+  assert.deepEqual(onEachOther(d.doc), []);
+});
+
 test('the picture list holds pictures: a film is no tile', () => {
   const source = lift(STUDIO, 'openAssetPicker');
   const rule = /if \(!(\/.+?\/i)\.test\(item\.path\)\) return false;/.exec(source);
@@ -1346,7 +1413,7 @@ test('a deleted part leaves nothing picked, so a second press deletes nothing el
     const [head, table] = doc.modules;
     doc.scenes[1].overrides = { [table.id]: { enabled: false } };
     const said = [];
-    const box = studio(['removeModule', 'overrideTargetScene'], [], { documentModel: doc, selectedScene: 'default', selectedModuleId: table.id, view, renderModulesPane() {}, renderCanvas() {}, renderInspector() {}, saveDraft: (m) => said.push(m) });
+    const box = studio(['removeModule', 'overrideTargetScene'], [], { documentModel: doc, selectedScene: 'default', selectedModuleId: table.id, view, makesRoom: () => false, renderModulesPane() {}, renderCanvas() {}, renderInspector() {}, saveDraft: (m) => said.push(m) });
     box.removeModule(table);
     assert.equal(box.selectedModuleId, null, view);
     assert.ok(doc.modules.length >= 2 && doc.modules.includes(head) && !doc.modules.includes(table));

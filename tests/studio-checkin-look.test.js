@@ -630,8 +630,50 @@ test('words and a clock added to a check-in screen speak its two languages toget
   html = own({ text: bags }, 'text', pair(['ja', 'zh']));
   assert.match(html, /Bags here/, 'a screen in other languages than its words shows them in the ones they have');
   html = own({}, 'clock', pair(['en', 'fr']));
-  assert.match(html, /Sunday, December 20.*[Dd]imanche 20 décembre/s);
+  assert.match(html, /Sunday, December 20.*Dimanche 20 décembre/s, 'with the capital of the top band');
+  assert.match(html, /class="ck-line ck-time[^"]*"[^>]*font-family:/, 'on the card of the other parts, in their letters');
+  assert.match(html, />1:20PM</);
+  assert.match(own({ clock24: true }, 'clock', pair(['en', 'fr'])), />13:20</);
+  assert.match(own({ color: '#f9c20b' }, 'clock', pair(['en', 'fr'])), /color:#f9c20b/);
+  assert.doesNotMatch(own({ color: 'red;x:url(evil)' }, 'clock', pair(['en', 'fr'])), /evil/);
+  const size = (made) => Number(/font-size:([\d.]+)em/.exec(made)[1]);
+  assert.ok(size(own({ size: 1.5 }, 'clock', pair(['en', 'fr']))) < size(html), 'a size of More tools makes it smaller');
+  assert.match(own({ text: bags }, 'text', pair(['en', 'fr'])), /class="fx-text"[^>]*font-family:[^>]*Bricolage/, 'words too');
+  assert.match(own({ text: bags }, 'text', { context: { languages: ['ar', 'en'], direction: 'rtl' }, language: 'ar' }), /justify-content:flex-end;text-align:right/, 'from the right where the screen is read from there');
   assert.doesNotMatch(own({ showDate: false }, 'clock', pair(['en', 'fr'])), /December|décembre/);
+});
+
+test('a long message is written on more lines, big enough to read on the wall, and a short one stays on its line', () => {
+  const card = (title, layout, more) => {
+    const doc = (d) => { const m = d.modules.find((x) => x.type === 'passenger-message'); m.props.title = title; Object.assign(m.layout, layout); if (more && more.upright) { d.canvas.width = 1080; d.canvas.height = 1920; } };
+    const html = screen({}, { change: doc, context: { languages: (more && more.langs) || ['en', 'fr'] } }).parts['passenger-message'].html;
+    return { size: Number(/font-size:([\d.]+)em/.exec(html)[1]) * 10, wrapped: /is-wrapped/.test(html), html };
+  };
+  const long = { en: 'Please have your passport and your boarding pass ready', fr: 'Veuillez avoir votre passeport et votre carte d’embarquement à la main', ja: 'パスポートと搭乗券をお手元にご用意ください。よろしくお願いいたします' };
+  const half = { x: 2, y: 76, w: 47.5, h: 12 };
+  let c = card(long, half); assert.ok(c.wrapped && c.size >= 24, 'beside another card: ' + c.size);
+  c = card(long, half, { upright: true }); assert.ok(c.wrapped && c.size >= 24, 'upright: ' + c.size);
+  c = card(long, half, { upright: true, langs: ['ja', 'en'] }); assert.ok(c.size >= 22, 'Japanese: ' + c.size);
+  c = card({ en: 'Welcome', fr: 'Bienvenue' }, half); assert.ok(!c.wrapped && /bs-sep/.test(c.html) && c.size > 55, 'a short one is as it was');
+  c = card({ en: 'Donaudampfschifffahrtsgesellschaftskapitänskajütentürschloss' }, half, { upright: true, langs: ['en'] }); assert.ok(c.size > 8 && Number.isFinite(c.size), 'one word wider than the card');
+});
+
+test('a row staff added moves along when the flights take the place of a part a TV shows nothing in', () => {
+  const placed = (props) => {
+    const picture = screen(props, { change: (doc) => {
+      const part = (type) => doc.modules.find((m) => m.type === type);
+      part('flight-assignment').layout.h = 24; part('counter-status').layout.y = 46;
+      doc.modules.push(Schema.normalizeModule({ type: 'clock', id: 'own', order: 20, props: {}, layout: { x: 2, y: 76, w: 96, h: 12 } }, 'checkin', 20));
+    } });
+    return Object.fromEntries(Object.entries(picture.parts).map(([type, p]) => [type, [p.x, p.y, p.w, p.h]]));
+  };
+  let at = placed({ 'counter-status': { counterFrom: 5, counterTo: 8 } });
+  assert.deepEqual(at['flight-assignment'], [2, 20, 96, 24]); assert.deepEqual(at.clock, [2, 76, 96, 12]);
+  at = placed({});   // no counters chosen
+  const flights = at['flight-assignment'], clock = at.clock;
+  assert.ok(flights[3] > 50, 'the flights have the place of the counters: ' + flights[3]);
+  assert.ok(Math.abs(flights[1] + flights[3] + 2 - clock[1]) < 0.1 && clock[3] === 12, 'and the clock stands right under them');
+  assert.ok(clock[1] + clock[3] <= at['passenger-message'][1] - 1.9, 'above the line at the foot');
 });
 
 test('the other kinds of screen are drawn as they were before', () => {

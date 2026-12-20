@@ -439,6 +439,13 @@
 /* a line of words at the foot */
 .ck-line{height:100%;display:flex;align-items:center;justify-content:center;padding:0 .9em;border-radius:calc(14 * var(--dp));font-weight:700;line-height:1.16;text-align:center;overflow:hidden}
 .ck-line.ck-example,.ck-ask{border:calc(2 * var(--dp)) dashed #7C8CA0;background:rgba(6,16,31,.35);box-shadow:none;color:#B9C6D6}
+.ck-line.is-wrapped{text-wrap:balance}
+.ck-line.is-wrapped .ck-line-half+.ck-line-half{margin-top:.2em}
+.ck-time{gap:.5em;line-height:1}
+.ck-time.is-over{flex-direction:column;gap:.1em}
+.ck-time b{font-weight:800;white-space:nowrap}
+.ck-days{font-size:.42em;line-height:1.2;text-align:start;white-space:nowrap}
+.ck-time.is-over .ck-days{text-align:center}
 .ck-ask{height:100%;display:grid;place-items:center;border-radius:calc(14 * var(--dp));font-size:4.4em;font-weight:700}
 
 /* the baggage office (ramp, transfers, belt health, the passenger

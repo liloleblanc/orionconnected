@@ -870,6 +870,13 @@
     const now = new Date(Number.isFinite(context.nowMs) ? context.nowMs : Date.now());
     return Strings ? Strings.date(now, lang, { weekday: 'long', month: 'long', day: 'numeric' }, zone || undefined) : '';
   }
+  // the day in both languages, as on the boards: Dimanche 20 décembre
+  function ckDays(context) {
+    return ckHalves(ckLangs(context).map(function (lang) {
+      const said = ckDate(context, lang), date = said.charAt(0).toUpperCase() + said.slice(1);
+      return { lang: lang, text: date, html: escapeHTML(date) };
+    }));
+  }
   // A clock on a board is the first language's own: 1:20PM, or 13:20.
   function ckClock(context, lang) {
     const minutes = timeToMinutes(context.clock && (context.clock.time24 || context.clock.time));
@@ -1176,6 +1183,14 @@
       const made = ckMade(type);
       if (made.layout && !parts.some(function (module) { return module.type === type; })) parts.push({ id: '', type: type, layout: made.layout });
     });
+    // a row staff added (studio.js checkinRoom: a clock, a picture) is a row of
+    // the column too: it moves along, and what stands over a part does not
+    const top = Math.min.apply(null, parts.map(function (module) { return box(module).y; }));
+    const foot = Math.max.apply(null, parts.map(function (module) { return box(module).b; }));
+    drawn.filter(function (module) {
+      const at = box(module);
+      return CK_PARTS.indexOf(module.type) === -1 && at.y >= top - 0.2 && at.b <= foot + 0.2 && !parts.some(function (part) { return meet(box(part), at); });
+    }).forEach(function (module) { parts.push(module); });
     const free = parts.filter(function (module) {
       return drawn.indexOf(module) === -1 && !drawn.some(function (other) { return meet(box(module), box(other)); });
     });
@@ -1190,7 +1205,7 @@
         if (last && at.y < last.b - 0.2) { last.parts.push(module); last.b = Math.max(last.b, at.b); last.x = Math.min(last.x, at.x); last.r = Math.max(last.r, at.r); last.even = last.even && Math.abs(at.y - last.y) < 0.3 && Math.abs(at.b - last.b) < 0.3; }
         else rows.push({ y: at.y, b: at.b, x: at.x, r: at.r, parts: [module], even: true });
       });
-    const others = drawn.filter(function (module) { return CK_PARTS.indexOf(module.type) === -1; });
+    const others = drawn.filter(function (module) { return parts.indexOf(module) === -1; });
     const placed = {};
     const open = rows.map(function (row) {
       const here = row.parts.filter(function (module) { return drawn.indexOf(module) !== -1; });
@@ -1301,11 +1316,7 @@
     const title = ckWord('checkinWord', context);
     const longest = ckLongest(title);
     const langs = ckLangs(context);
-    const dates = ckHalves(langs.map(function (lang) {
-      let date = ckDate(context, lang);
-      date = date.charAt(0).toUpperCase() + date.slice(1);   // as on the boards: Dimanche 20 décembre
-      return { lang: lang, text: date, html: escapeHTML(date) };
-    }));
+    const dates = ckDays(context);
     const clock = escapeHTML(ckClock(context, ckLead(context)).replace(/\s+/g, '').toUpperCase());
     const range = context.checkin && context.checkin.counters;
     const typed = props.counters ? ckTyped(props.counters, context) : [];
@@ -1614,11 +1625,54 @@
   }
 
   // ── A LINE OF WORDS at the foot, as the gate sign has one ────────────────
+  // How many lines words take at a width, in ems: they break between words
+  // (Japanese and Chinese anywhere). Infinity when one word is wider.
+  function ckLinesOf(text, ems) {
+    let lines = 1, line = '';
+    for (const word of String(text || '').trim().split(/\s+/)) {
+      const longer = line ? line + ' ' + word : word;
+      if (ckEms(longer) <= ems) { line = longer; continue; }
+      const wide = ckEms(word);
+      if (line) lines += 1;
+      if (wide > ems) {
+        if (!/[\u3040-\u30ff\u3400-\u9fff]/.test(word)) return Infinity;
+        lines += Math.ceil(wide / ems) - 1; line = '';
+      } else line = word;
+    }
+    return lines;
+  }
+  // The size at which every half fits on as many lines as it needs.
+  function ckWrapped(halves, box) {
+    for (let size = 62; size >= 12; size -= 1) {
+      const ems = (box.w - 10) / size - 1.9;
+      const lines = halves.reduce(function (sum, half) { return sum + ckLinesOf(half.text, ems); }, 0);
+      if ((lines * 1.16 + (halves.length - 1) * 0.2) * size <= box.h * 0.9) return size;
+    }
+    return 0;
+  }
   function ckLine(halves, module, context, example) {
     const box = ckBox(module, context, 96, 8);
     const side = Math.min(box.h * 0.5, 62, (box.w - 90) / Math.max(1, ckTogether(halves)));
     const stack = Math.min(box.h * 0.36, 62, (box.w - 90) / Math.max(1, ckLongest(halves)));
-    return '<div class="ck-line' + (example ? ' ck-example' : '') + '" data-fit style="' + ckVars(context) + 'font-size:' + ckEm(Math.max(side, stack)) + '"><span>' + (halves.length < 2 || side >= stack ? ckSide(halves) : ckStack(halves)) + '</span></div>';
+    // a long message on one line was too small to read: on more lines, when that makes it bigger
+    const wrapped = ckWrapped(halves, box), most = Math.max(side, stack), more = wrapped > most * 1.1;
+    return '<div class="ck-line' + (more ? ' is-wrapped' : '') + (example ? ' ck-example' : '') + '" data-fit style="' + ckVars(context) + 'font-size:' + ckEm(more ? wrapped : most) + '"><span>' + (!more && (halves.length < 2 || side >= stack) ? ckSide(halves) : ckStack(halves)) + '</span></div>';
+  }
+  // A clock somebody adds: the same card, the time and the day in both
+  // languages, as big as its place lets it be.
+  function ckClockCard(module, context) {
+    const props = module.props || {};
+    const box = ckBox(module, context, 96, 12);
+    const first = ckLead(context);
+    const time = (props.clock24 === true && context.clock.time24 ? context.clock.time24 : ckClock(context, first)).replace(/\s+/g, '').toUpperCase();
+    const days = props.showDate === false ? [] : ckDays(context);
+    const wide = ckEms(time), day = 0.42, lines = days.length * day * 1.2, longest = ckLongest(days) * day;
+    const most = props.size ? safeNumber(props.size, 1, 12, 3.2) / 100 * (Number((context.canvas || {}).width) || 1920) : Infinity;
+    // the day beside the time, or under it: whichever can be bigger
+    const beside = Math.min(box.h * 0.82 / Math.max(1.05, lines), (box.w - 60) / (wide + (days.length ? 0.5 + longest : 0)));
+    const under = Math.min(box.h * 0.86 / (1.05 + (days.length ? 0.1 + lines : 0)), (box.w - 60) / Math.max(wide, longest));
+    return '<div class="ck-line ck-time' + (under > beside ? ' is-over' : '') + '" data-fit style="' + ckVars(context) + 'font-size:' + ckEm(Math.min(most, Math.max(beside, under))) + (props.color ? ';color:' + safeColor(props.color, '#ffffff') : '') + '">' +
+      '<b dir="ltr">' + escapeHTML(time) + '</b>' + (days.length ? '<span class="ck-days">' + ckStack(days) + '</span>' : '') + '</div>';
   }
   function queueGuidanceContent(module, context) {
     const words = module.props && module.props.body ? ckTyped(module.props.body, context) : [];
@@ -1692,14 +1746,17 @@
   // as everything on it does (given: the block with its words in every language).
   function textBlockContent(module, context, given) {
     const props = module.props;
-    const both = context.family === 'checkin' && given && given.props && typedLangs(given.props.text).length ? ckTyped(given.props.text, context) : [];
+    const desk = context.family === 'checkin';
+    const both = desk && given && given.props && typedLangs(given.props.text).length ? ckTyped(given.props.text, context) : [];
+    // in the letters of that screen, and from the side it is read from
+    const right = props.align === 'right' || desk && !props.align && context.direction === 'rtl';
     // v24237 — never under 1cqw (19 px on a 1920 TV): 0.6, the smallest the
     // editor offered, was 11 px on the wall
-    const style = 'font-size:' + safeNumber(props.size, 1, 12, 2) + 'cqw;' +
+    const style = (desk ? 'font-family:' + escapeHTML(ckFont(context)) + ';direction:ltr;' : '') + 'font-size:' + safeNumber(props.size, 1, 12, 2) + 'cqw;' +
       'font-weight:' + safeNumber(props.weight, 300, 900, 700) + ';' +
       'color:' + safeColor(props.color, '#ffffff') + ';' +
-      'justify-content:' + (props.align === 'center' ? 'center' : props.align === 'right' ? 'flex-end' : 'flex-start') + ';' +
-      'text-align:' + (props.align === 'center' ? 'center' : props.align === 'right' ? 'right' : 'left') + ';' +
+      'justify-content:' + (props.align === 'center' ? 'center' : right ? 'flex-end' : 'flex-start') + ';' +
+      'text-align:' + (props.align === 'center' ? 'center' : right ? 'right' : 'left') + ';' +
       (props.uppercase === false ? '' : 'text-transform:uppercase;letter-spacing:.04em;');
     // the placeholder is for the editor only; a published screen shows nothing
     // the editor's hint for an empty block, never on a passenger screen — i18n-ok: operator
@@ -1731,11 +1788,10 @@
   }
 
   function clockBlockContent(module, context) {
+    if (context.family === 'checkin') return ckClockCard(module, context);
     const props = module.props;
     const size = safeNumber(props.size, 1, 12, 3.2);
-    // on a check-in screen in both its languages, one over the other
-    const days = context.family === 'checkin' ? ckHalves(ckLangs(context).map(function (lang) { const day = ckDate(context, lang); return { lang: lang, text: day, html: escapeHTML(day) }; })) : [];
-    const date = props.showDate === false ? '' : '<small>' + (days.length > 1 ? ckStack(days) : escapeHTML(context.clock.date)) + '</small>';
+    const date = props.showDate === false ? '' : '<small>' + escapeHTML(context.clock.date) + '</small>';
     // v24238 — a 24-hour clock on any language when staff choose it (the
     // retired Template Designer's 12/24 choice); otherwise the language on
     // screen decides, as on the boards (5:35pm in English, 17:35 in the rest)
