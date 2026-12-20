@@ -37,6 +37,7 @@ const SETTINGS = read('settings-site', 'public', 'settings.js');
 const Strings = require('../fids-current/js/board-strings.js');
 const Schema = require('../fids-current/js/studio-schema.js');
 const Render = require('../fids-current/js/studio-render.js');
+const Boards = require('../fids-current/js/studio-board.js');
 const NINE = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'];
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
@@ -68,7 +69,9 @@ function constant(name) {
 }
 // functions of studio.js, run together over what they read
 function studio(names, constants, given) {
-  const box = Object.assign({ NINE, Schema, Render, JSON, Promise, URLSearchParams, setTimeout, clearTimeout, console }, given);
+  const box = Object.assign({ NINE, Schema, Render, Boards, JSON, Promise, URLSearchParams, setTimeout, clearTimeout, console,
+    // a design on a real board has an editor of its own (studio-board-editor.test.js); nothing here is one
+    boardEditor: null, freshOne: null, onHistory() {}, onBoard: () => Boards.isBoard(box.documentModel), untouched: () => false, keepFresh() {} }, given);
   vm.createContext(box);
   vm.runInContext((constants || []).map(constant).join('').replace(/\n  const /g, '\n  var ') + names.map((n) => lift(STUDIO, n)).join('\n'), box);
   return box;
@@ -124,11 +127,11 @@ function page() {
 // what the TV step, its windows and its way back are made of, with a server
 // that answers as told and a store that counts what is kept
 const TV_STEP = ['easyWindow', 'easyClose', 'easyBusy', 'errorLine', 'plainRefusal', 'tvNext', 'tvWords', 'tvWhich', 'tvAdd', 'newTvProblem', 'putItOn', 'publishOnce', 'publishedNow', 'notPublished', 'tvDone', 'offDone', 'askOff', 'offWhich', 'tvsWith', 'screensHere',
-  'putNormalBack', 'normalLine', 'normalWords', 'tvLine', 'showsNow', 'loadScreensList', 'wordHome', 'nineFields', 'languagesLeft', 'wordIn', 'mainLanguage', 'languageOf', 'missingWords', 'keepSoon', 'keepNow', 'lookAddress', 'wireEasyWay', 'signInWindow', 'showHere'];
+  'putNormalBack', 'normalLine', 'normalWords', 'tvLine', 'showsNow', 'loadScreensList', 'wordHome', 'nineFields', 'languagesLeft', 'wordIn', 'mainLanguage', 'languageOf', 'missingWords', 'keepSoon', 'keepNow', 'playAddress', 'lookAddress', 'wireEasyWay', 'signInWindow', 'showHere'];
 function tvStep(doc, screens, given) {
   const p = page(), sent = [], saves = [];
   const box = studio(TV_STEP, ['publishedAs', 'BOARD_WORDS', 'SHOWS'], Object.assign({
-    $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, documentModel: doc, airportContext: AIR, Sign: { token: 't' }, view: 'simple', selectedModuleId: null, keepTimer: null, hushed: false, window: {}, document: { addEventListener() {} },
+    $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, documentModel: doc, airportContext: AIR, Sign: { token: 't' }, view: 'simple', selectedModuleId: null, keepTimer: null, hushed: false, window: { addEventListener() {} }, document: { addEventListener() {} },
     tv: { words: null, at: 0, code: '', change: null, added: '', error: '' }, cloud: { loaded: true, signedIn: true, canChange: true, docs: {}, refused: {}, error: '', screens: null },
     moduleById: (id) => doc.modules.find((m) => m.id === id), documentSnapshot: () => JSON.stringify(doc), readPublished: () => ({}), refreshCloud: () => Promise.resolve(),
     saveDraft() { clearTimeout(box.keepTimer); box.keepTimer = null; saves.push(JSON.stringify(doc)); },
@@ -161,7 +164,14 @@ test('the page opens on "What do you want to make?" with four kinds, an empty sc
   assert.match(HTML, /id="easyBlank">[^<]*empty screen</, 'the empty screen is still a start');
   const box = studio([], ['KINDS'], {});
   assert.deepEqual(plain(box.KINDS), [{ family: 'fids', label: 'Flight list' }, { family: 'gids', label: 'Gate' }, { family: 'bids', label: 'Baggage belt' }, { family: 'checkin', label: 'Check-in' }]);
-  assert.match(lift(STUDIO, 'renderStart'), /pictureOf\(Schema\.newDocument\(\{ airport: airportContext, family: kind\.family/, 'each kind is drawn by the renderer');
+  assert.match(lift(STUDIO, 'renderStart'), /pictureOf\(startDocument\(kind\.family, false, kind\.label\)\)/, 'each card shows what it makes');
+  const { startDocument } = studio(['startDocument'], [], { airportContext: AIR });
+  for (const family of ['fids', 'gids', 'bids']) {
+    const made = startDocument(family, false, 'A');
+    assert.deepEqual([made.base, plain(made.changes), made.modules.length], ['board', { v: 1 }, 0], family + ' starts as the board the airport has');
+    assert.deepEqual([startDocument(family, true, 'A').base, startDocument(family, true, 'A').modules.length], [undefined, 0], 'the empty screen is empty');
+  }
+  assert.ok(startDocument('checkin', false, 'A').modules.length > 2 && !startDocument('checkin', false, 'A').base, 'check-in is the screen the Studio draws');
   assert.match(lift(STUDIO, 'pictureOf'), /Render\.canvasHTML\(doc, renderContext\(/);
   assert.match(lift(STUDIO, 'pictureOf'), /finally \{ documentModel = open; \}/, 'drawing one never changes the design that is open');
   assert.match(CSS, /\.easy-start \.scene-thumb\{text-align:start\}/, 'a button centres its words, a TV does not');
@@ -493,6 +503,8 @@ test('"In N of 9 languages" counts as the check before a TV does', () => {
   for (const value of [{ en: 'Welcome' }, { en: 'Welcome', fr: 'Bienvenue' }, same, Object.fromEntries(NINE.map((l) => [l, 'AC 305'])), nine('Hello'), { fr: 'Salut' }]) {
     const asked = missing({ modules: [{ id: 't', type: 'text', enabled: true, props: { text: value } }], scenes: [] });
     assert.deepEqual(plain(box.languagesLeft(value)).sort(), plain(asked[0] ? asked[0].missing : []).sort(), JSON.stringify(value));
+    const board = missing({ base: 'board', family: 'fids', modules: [{ id: 't', type: 'text', enabled: true, place: 'left', span: 1, props: { text: value } }], scenes: [] });
+    assert.deepEqual(plain(board), plain(asked), 'the same on a real board');
   }
 });
 
@@ -624,8 +636,11 @@ test('the green button names the TV; after it: Look at it, and the normal board 
   assert.match(done, /shows it within about a minute\./);
   assert.match(done, />Look at it</);
   assert.match(done, /'Put the normal board back'/);
-  const { lookAddress } = studio(['lookAddress'], [], { airportContext: AIR, documentModel: { id: 'a b' } });
+  const { lookAddress } = studio(['playAddress', 'lookAddress'], [], { airportContext: AIR, documentModel: { id: 'a b' } });
   assert.equal(lookAddress(), 'player.html?ap=YQM&design=a%20b');
+  // a design on a real board is played by that board, at the gate of the TV
+  const at = (family, gate) => studio(['playAddress', 'lookAddress'], [], { airportContext: AIR, documentModel: { id: 'a', family, base: 'board' } }).lookAddress(gate);
+  assert.deepEqual([at('fids'), at('gids', '4'), at('bids', '4')], ['../fids?ap=YQM&design=a', '../gids?ap=YQM&design=a&gate=4', '../bids?ap=YQM&design=a']);
 });
 
 const TVS = () => ({

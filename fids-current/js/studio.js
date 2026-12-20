@@ -1,11 +1,16 @@
 (function () {
   'use strict';
 
-  const Schema = window.OrionStudioSchema;
+  // a design on the real board (base: 'board') is kept in order by its own
+  // editor, js/studio-board.js; every other one by the schema, as before
+  const Boards = window.OrionStudioBoard;
+  const Schema = !Boards || !window.OrionStudioSchema ? window.OrionStudioSchema : Object.assign({}, window.OrionStudioSchema, {
+    normalizeDocument: function (value) { return Boards.isBoard(value) ? Boards.normalize(value, window.OrionStudioSchema.normalizeDocument) : window.OrionStudioSchema.normalizeDocument(value); }
+  });
   const Airports = window.OrionStudioAirports;
   const StudioData = window.OrionStudioData;
   const Render = window.OrionStudioRender;
-  if (!Schema || !Airports || !StudioData || !Render) throw new Error('Airport Display Studio dependencies did not load.');
+  if (!Schema || !Boards || !Airports || !StudioData || !Render) throw new Error('Airport Display Studio dependencies did not load.');
   // v24042 — the Studio's canvas is a preview, an example of a screen: its
   // clock reads 10:10 (BoardStrings.clockNow, the watch-advert convention).
   // The scene rules still run on the real minutes. ?clock=live shows the time.
@@ -68,6 +73,9 @@
   // the designs there are), the simple view (one panel, plain words) and the
   // full view (More tools: everything the Studio has). See THE EASY WAY below.
   let view = 'start';
+  // the editor of the real boards (js/studio-board.js), made with the page
+  let boardEditor = null;
+  function onBoard() { return Boards.isBoard(documentModel); }
   let selectedModuleId = null;
   let selectedTab = 'design';
   let selectedScene = 'default';
@@ -189,7 +197,26 @@
     return Schema.newDocument({ airport: airportContext, name: airportContext.iata + ' Departures · Master' });
   }
 
+  // NOTHING IS KEPT BEFORE THE FIRST CHANGE. A screen just made is only on
+  // this page: not in the list, not in the address, not at the airport. The
+  // first change, or putting it on a TV, keeps it (keepFresh).
+  let freshOne = null;
+  function untouched() { return !!freshOne && freshOne.id === documentModel.id && (freshOne.was === null || freshOne.was === documentSnapshot()); }
+  function keepFresh() {
+    if (!freshOne || freshOne.id !== documentModel.id) return;
+    freshOne = null;
+    createdHere[documentModel.id] = true;
+    if (view !== 'start') nameAddress(documentModel.id);
+    persistDraft();
+  }
+  function startFresh(created, message) {
+    freshOne = { id: created.id, was: null };
+    adoptDocument(created, message);
+    freshOne.was = documentSnapshot();
+  }
+
   function persistDraft() {
+    if (untouched()) return true;
     try {
       const draftKey = Schema.airportStorageKey(Schema.DRAFT_KEY, documentModel.airport);
       const documentsKey = Schema.airportStorageKey(Schema.STORAGE_KEY, documentModel.airport);
@@ -214,6 +241,8 @@
     }
     clearTimeout(keepTimer);
     keepTimer = null;
+    if (untouched()) { if (message) toast(message); return; }
+    keepFresh();
     documentModel.updatedAt = new Date().toISOString();
     if (captureHistory()) { if (lookOnly()) ownCopy(); else noteChange(documentModel.id, true); }
     if (!persistDraft()) return;
@@ -508,6 +537,9 @@
   function renderCanvas() {
     if (view === 'start') return;
     const canvas = $('#studioCanvas');
+    canvas.hidden = onBoard();
+    if (onBoard()) { boardEditor.draw(); return; }
+    boardEditor.hide();
     const context = renderContext();
     canvas.dataset.direction = context.direction;
     canvas.style.aspectRatio = documentModel.canvas.width + ' / ' + documentModel.canvas.height;
@@ -1031,7 +1063,8 @@
     });
   }
 
-  function openAssetPicker(onPick, requestedQuery) {
+  // (allowed: which addresses fit, for a part of a real board)
+  function openAssetPicker(onPick, requestedQuery, allowed) {
     const query = String(requestedQuery || '').trim().toLowerCase();
     function body() {
       if (!assetManifest || !Array.isArray(assetManifest.items)) return '<div class="section-empty">' + (view === 'full' ? 'Loading the asset catalog…' : 'Loading the pictures…') + '</div>';
@@ -1039,10 +1072,12 @@
         if (item.category === 'weather') return false;
         // a film in the library is not a picture: it showed as an empty tile
         if (!/\.(svg|png|jpe?g|webp|gif)$/i.test(item.path)) return false;
+        if (allowed && !allowed(item.path)) return false;
         if (!query) return true;
         return [item.name, item.file, item.iata, item.group, item.category].some(function (value) { return String(value || '').toLowerCase().includes(query); });
       }).slice(0, 60);
       const library = (mediaLibrary || []).filter(function (item) {
+        if (allowed && !allowed(item.url)) return false;
         if (!query) return true;
         return [item.label, item.category].some(function (value) { return String(value || '').toLowerCase().includes(query); });
       }).slice(0, 30);
@@ -1062,7 +1097,7 @@
     if (!$('#studioDialog').open) $('#studioDialog').showModal();
     const search = $('#pickerSearch');
     search.addEventListener('input', function () {
-      openAssetPicker(onPick, search.value);
+      openAssetPicker(onPick, search.value, allowed);
       const next = $('#pickerSearch');
       next.focus();
       next.setSelectionRange(next.value.length, next.value.length);
@@ -1079,7 +1114,7 @@
     readAssets(function () {
       if (!$('#studioDialog').open || !$('#pickerBody')) return;
       const typing = document.activeElement === $('#pickerSearch');
-      openAssetPicker(onPick, $('#pickerSearch').value);
+      openAssetPicker(onPick, $('#pickerSearch').value, allowed);
       if (typing) $('#pickerSearch').focus();
     });
   }
@@ -1453,6 +1488,7 @@
       if (event.shiftKey) redo(); else undo();
       return;
     }
+    if (onBoard()) { boardEditor.key(event); return; }
     const module = selectedModule();
     if (!module) return;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd') {
@@ -1486,6 +1522,7 @@
   /* ── Full-screen preview ───────────────────────────────────────────── */
 
   function openLivePreview() {
+    if (onBoard()) { boardEditor.wholeScreen(); return; }
     const overlay = document.createElement('div');
     overlay.className = 'studio-preview-overlay';
     const ratio = documentModel.canvas.width / documentModel.canvas.height;
@@ -1574,6 +1611,7 @@
   }
 
   function adoptDocument(next, message) {
+    if (boardEditor) boardEditor.fresh();
     sendWaitingSave();
     documentModel = wordsToMaps(next);
     selectedModuleId = firstPick();
@@ -1583,7 +1621,8 @@
     historyUndo = []; historyRedo = []; historySnapshot = documentSnapshot(); updateHistoryButtons();
     persistDraft();
     closeSection();
-    render();
+    // a design on the real board has one view (More tools is for the others)
+    if (view === 'full' && onBoard()) showView('simple'); else render();
     updateSaveState();
     if (message && view !== 'start') toast(message);
   }
@@ -1623,7 +1662,7 @@
           '<span class="display-meta">' + (entry.canvas ? entry.canvas.width + ' × ' + entry.canvas.height : '') + '</span>' +
           where +
           '<span class="display-actions">' +
-          (release ? '<a class="player-link" href="player.html?ap=' + encodeURIComponent(iata) + '&design=' + encodeURIComponent(entry.id) + '" target="_blank" rel="noopener">▶ Play</a>' : '') +
+          (release ? '<a class="player-link" href="' + escapeHTML(playAddress(entry.id, entry.family, entry.base || (cloud.docs[entry.id] || {}).base)) + '" target="_blank" rel="noopener">▶ Play</a>' : '') +
           (!saved && cloud.canChange ? '<button class="assign" data-save-document="' + escapeHTML(entry.id) + '">Save to the airport</button>' : '') +
           '<button class="assign" data-open-document="' + escapeHTML(entry.id) + '"' + (current ? ' disabled title="Already open"' : '') + '>Open</button>' +
           '<button data-copy-document="' + escapeHTML(entry.id) + '">Duplicate</button>' +
@@ -1637,19 +1676,13 @@
     bindCloudNotice(function () { renderTemplateWorkspace(selected); });
     $$('.template-picture .scene-thumb').forEach(function (thumb) { Render.fitText(thumb); });
     $('#newTemplate').addEventListener('click', function () {
-      const created = Schema.newDocument({ airport: airportContext, family: 'fids', name: documentModel.airport.iata + ' Untitled display' });
-      createdHere[created.id] = true;
-      adoptDocument(created, 'New display created.');
-      saveDraft();
+      startFresh(Schema.newDocument({ airport: airportContext, family: 'fids', name: documentModel.airport.iata + ' Untitled display' }), 'New display created.');
     });
     $$('[data-template-filter]').forEach(function (button) { button.addEventListener('click', function () { renderTemplateWorkspace(button.dataset.templateFilter); }); });
     $$('[data-use-template]').forEach(function (button) { button.addEventListener('click', function () {
       const template = templateCatalog.find(function (item) { return item.id === button.dataset.useTemplate; });
       if (!template) return;
-      const created = templateDocument(template);
-      createdHere[created.id] = true;
-      adoptDocument(created, template.id === 'blank' ? 'Blank canvas ready — press ＋ to start building.' : 'Starter copied into a new document.');
-      saveDraft();
+      startFresh(templateDocument(template), template.id === 'blank' ? 'Blank canvas ready — press ＋ to start building.' : 'Starter copied into a new document.');
     }); });
     $$('[data-save-document]').forEach(function (button) { button.addEventListener('click', function () {
       const entry = loadDocuments().find(function (item) { return item.id === button.dataset.saveDocument; });
@@ -1722,15 +1755,22 @@
 
   function readAssets(done) {
     if (!assetManifest) fetch('../assets/asset-manifest.json').then(function (response) { return response.json(); }).then(function (manifest) { assetManifest = manifest; done(); }).catch(function () { toast('The pictures of the site could not be read. Try again.'); });
-    if (!mediaLibrary) {
+    if (!mediaLibrary) readLibrary().then(done);
+  }
+
+  // the pictures of the media library, read once (and again after an upload)
+  let libraryAsked = null;
+  function readLibrary() {
+    if (!mediaLibrary || !libraryAsked) {
       mediaLibrary = [];
-      api('GET', '/api/media-library').then(function (answer) {
+      libraryAsked = api('GET', '/api/media-library').then(function (answer) {
         mediaLibrary = (Array.isArray(answer.data.items) ? answer.data.items : []).filter(function (item) {
           return item && item.type === 'image' && typeof item.url === 'string' && PICTURE_FILE.test(item.url);
         });
-        done();
+        return mediaLibrary;
       });
     }
+    return libraryAsked;
   }
 
   // a picture of this computer, put in the media library (an Admin): `then`
@@ -2064,7 +2104,7 @@
           return false;
         }
         nowKept(model);
-        cloud.docs[model.id] = { id: model.id, name: model.name, family: model.family, updatedAt: Number(answer.data.updatedAt) || Date.now(), published: answer.data.published || null };
+        cloud.docs[model.id] = { id: model.id, name: model.name, family: model.family, base: model.base, updatedAt: Number(answer.data.updatedAt) || Date.now(), published: answer.data.published || null };
         markSynced(model, answer.data.updatedAt);
         adoptZone(model, answer.data.document);
         delete createdHere[model.id];
@@ -2404,7 +2444,7 @@
         if (taken) {
           // the working copy is saved for the airport either way
           nowKept(model);
-          cloud.docs[id] = Object.assign({}, cloud.docs[id], { id: id, name: model.name, family: model.family, updatedAt: Number(answer.data.updatedAt) || Date.now() });
+          cloud.docs[id] = Object.assign({}, cloud.docs[id], { id: id, name: model.name, family: model.family, base: model.base, updatedAt: Number(answer.data.updatedAt) || Date.now() });
           markSynced(model, answer.data.updatedAt);
           adoptZone(model, answer.data.document);
           delete createdHere[id];
@@ -2459,7 +2499,7 @@
     node.title = problem;
     const look = !refused && !!saved && !cloud.canChange;
     const easy = $('#easySaved');
-    easy.textContent = refused ? 'Not saved' : cloud.saving ? 'Saving…' : look ? 'Look only' : saved ? 'Saved' : 'Saved on this computer';
+    easy.textContent = untouched() ? 'Nothing changed yet' : refused ? 'Not saved' : cloud.saving ? 'Saving…' : look ? 'Look only' : saved ? 'Saved' : 'Saved on this computer';
     easy.title = look ? 'What you change goes in a copy of your own, on this computer.' : '';
     easy.classList.toggle('is-bad', !!refused);
     easy.classList.toggle('is-look', look);
@@ -2557,7 +2597,7 @@
           '<span class="family-chip">' + escapeHTML((Schema.DISPLAY_FAMILIES[screen.board] || { label: screen.board }).label) + '</span>' +
           (screen.design ? '<span class="status-chip is-online"><i></i>Studio design</span>' : '<span class="status-chip is-legacy"><i></i>Normal board</span>') +
           '<span class="display-actions"><label class="design-pick">Design ' + select + '</label>' +
-          (screen.design ? '<a class="player-link" href="player.html?ap=' + encodeURIComponent(iata) + '&design=' + encodeURIComponent(screen.design) + '" target="_blank" rel="noopener">▶ Look</a>' : '') +
+          (screen.design ? '<a class="player-link" href="' + escapeHTML(playAddress(screen.design, chosen ? chosen.family : screen.board, chosen ? chosen.base : '')) + '" target="_blank" rel="noopener">▶ Look</a>' : '') +
           '</span></div>';
       }).join('');
       view.innerHTML = sectionShell('Displays', 'The TVs of ' + iata + ' in the Screens list, and what each one plays. A TV takes a new Design within about a minute.', '<button class="section-button" id="displaysRefresh">↻ Refresh</button>') +
@@ -2765,8 +2805,38 @@
       params.delete('doc');
       if (id) params.set('design', id); else params.delete('design');
       const query = params.toString();
-      history.replaceState(null, '', location.pathname + (query ? '?' + query : ''));
+      history.replaceState(history.state, '', location.pathname + (query ? '?' + query : ''));
     } catch (error) {}
+  }
+
+  // THE BACK BUTTON OF THE BROWSER goes from a design to the start page, as
+  // Esc and "All screens" do: opening a design adds one step to the history
+  // of the tab, and the step behind it is the start page.
+  function editing() { try { return !!history.state && history.state.studio === 'edit'; } catch (error) { return false; } }
+  function enterEditing() {
+    if (editing()) return;
+    try { nameAddress(''); history.pushState({ studio: 'edit' }, '', location.href); } catch (error) {}
+  }
+  function onHistory() {
+    if (editing()) {
+      // Forward: the design it names again, when it is still there
+      const id = new URLSearchParams(location.search).get('design') || '';
+      if (view === 'start' && id && yourDesigns().some(function (entry) { return entry.id === id; })) openDesign(id);
+      return;
+    }
+    if (view === 'start') return;
+    if (anyWindowOpen()) {
+      // what is on top goes first, as with Esc; a window that is busy stays
+      const id = new URLSearchParams(location.search).get('design') || (untouched() ? '' : documentModel.id);
+      try { history.pushState({ studio: 'edit' }, '', location.href); } catch (error) {}
+      nameAddress(id);
+      const preview = $('.studio-preview-overlay');
+      if (preview) preview.closePreview();
+      else if ($('#studioDialog').open) $('#studioDialog').close();
+      else if (!$('#easyDialog').dataset.busy) easyClose();
+      return;
+    }
+    goStart();
   }
 
   function rememberedView() {
@@ -2775,19 +2845,22 @@
 
   function showView(next) {
     const was = view;
+    if (onBoard() && next === 'full') next = 'simple';
+    if (next === 'start' && was !== 'start' && onBoard()) boardEditor.leave();
     view = next;
-    if (next !== 'start') { try { localStorage.setItem(VIEW_KEY, next); } catch (error) {} }
+    if (next !== 'start') { if (!onBoard()) { try { localStorage.setItem(VIEW_KEY, next); } catch (error) {} } boardEditor.rest(); enterEditing(); }
     $('#easyStart').hidden = next !== 'start';
     $('#studioApp').hidden = next === 'start';
     $('#studioApp').classList.toggle('is-simple', next === 'simple');
+    $('#studioApp').classList.toggle('is-board', onBoard());
     closeSection();
-    if (next === 'start') { nameAddress(''); renderStart(); window.scrollTo(0, 0); return; }
+    if (next === 'start') { if (editing()) history.back(); else nameAddress(''); renderStart(); window.scrollTo(0, 0); return; }
     if (was !== next) {
       selectedModuleId = firstPick();
       // the simple view shows and changes the design itself, not a state of it
       if (next === 'simple') { stateMode = 'manual'; selectedScene = 'default'; previewLanguage = mainLanguage(); }
     }
-    nameAddress(documentModel.id);
+    nameAddress(untouched() ? '' : documentModel.id);
     render();
     updateSaveState();
   }
@@ -2823,6 +2896,7 @@
     if (closeMenu()) return;
     if (view === 'start') { leaveStudio(); return; }
     if (!$('#studioSectionView').hidden) { closeSection(); return; }
+    if (onBoard() && boardEditor.back()) return;
     if (selectedModuleId) { selectedModuleId = null; renderModulesPane(); renderCanvas(); renderInspector(); return; }
     goStart();
   }
@@ -2832,6 +2906,7 @@
   // a design as the TVs draw it, small: the Studio's own renderer, with the
   // example flights
   function pictureOf(doc) {
+    if (Boards.isBoard(doc)) return boardEditor.pictureHtml(doc);
     const open = documentModel;
     documentModel = doc;
     try {
@@ -2853,11 +2928,21 @@
     const asked = new URLSearchParams(location.search);
     const gate = String(asked.get('gate') || '').toUpperCase();
     const wanted = blank ? 'Empty screen' : family === 'gids' && asked.get('from') === 'gids' && /^[A-Z]?[0-9]{1,3}[A-Z]?$/.test(gate) ? 'Gate ' + gate : kind.label;
-    const created = Schema.newDocument({ airport: airportContext, family: family, blank: !!blank, name: freshName(wanted, yourDesigns().map(function (entry) { return entry.name; })) });
-    createdHere[created.id] = true;
-    adoptDocument(created);
-    showView(rememberedView());
-    saveDraft();
+    startFresh(startDocument(family, blank, freshName(wanted, yourDesigns().map(function (entry) { return entry.name; }))));
+    showView(blank || !Boards.isBoard(documentModel) ? rememberedView() : 'simple');
+  }
+
+  // what a card of the start page makes: the board the airport has today, or
+  // the Studio's own check-in screen, or an empty screen
+  function startDocument(family, blank, name) {
+    return !blank && Boards.FAMILIES.indexOf(family) !== -1 ? Boards.newDocument(Schema, { airport: airportContext, family: family, name: name })
+      : Schema.newDocument({ airport: airportContext, family: family, blank: !!blank, name: name });
+  }
+
+  // a flight list, a gate or a belt the Studio drew itself, from before the
+  // designs stood on the real boards: it opens as it always did
+  function olderKind(doc) {
+    return !!doc && doc !== 'none' && !Boards.isBoard(doc) && Boards.FAMILIES.indexOf(doc.family) !== -1 && (doc.modules || []).some(function (module) { return ['text', 'image', 'clock', 'box'].indexOf(module.type) === -1; });
   }
 
   // every design of the airport: the ones it keeps and the ones in this browser
@@ -2910,13 +2995,16 @@
           if (answer.status !== 200 || !answer.data.document) { copiesRead[entry.id + '|' + entry.at] = 'none'; return; }
           copiesRead[entry.id + '|' + entry.at] = wordsToMaps(Schema.normalizeDocument(answer.data.document));
           const spot = $('#easyDesigns [data-picture="' + entry.id + '"]');
-          if (spot) { spot.innerHTML = pictureOf(copiesRead[entry.id + '|' + entry.at]); Render.fitText(spot.firstChild); }
+          if (spot) { spot.innerHTML = pictureOf(copiesRead[entry.id + '|' + entry.at]); Render.fitText(spot.firstChild); boardEditor.fill(); }
+          const older = $('#easyDesigns [data-older="' + entry.id + '"]');
+          if (older) older.hidden = !olderKind(copiesRead[entry.id + '|' + entry.at]);
         });
       });
     }, Promise.resolve()).then(function () { readingCopies = false; });
   }
 
   let kindPictures = null;
+  let picturesShown = '';
   function renderStart() {
     const iata = airportContext.iata;
     $('#easyLeave').href = backAddress(location.search, iata);
@@ -2924,7 +3012,7 @@
     $('#easyWhere').textContent = 'Screens of ' + iata;
     renderAccount();
     if (!kindPictures) {
-      kindPictures = KINDS.map(function (kind) { return pictureOf(Schema.newDocument({ airport: airportContext, family: kind.family, name: kind.label })); });
+      kindPictures = KINDS.map(function (kind) { return pictureOf(startDocument(kind.family, false, kind.label)); });
       $('#easyKinds').innerHTML = KINDS.map(function (kind, index) {
         return '<button type="button" class="easy-kind" data-make="' + kind.family + '">' + kindPictures[index] + '<strong>' + kind.label + '</strong></button>';
       }).join('');
@@ -2936,19 +3024,35 @@
     const checking = !!(Sign && Sign.token) && !cloud.loaded;
     const note = checking ? '' : cloud.failed ? '<p class="easy-line is-bad">The designs kept for ' + escapeHTML(iata) + ' could not be read just now. <button type="button" class="easy-link" data-start="again">Try again</button></p>'
       : !cloud.signedIn && list.length ? '<p class="easy-line">Sign in to keep your designs for ' + escapeHTML(iata) + ' and put them on a TV. <button type="button" class="easy-link" data-start="signin">Sign in</button></p>' : '';
-    $('#easyDesigns').innerHTML = note + (list.length ? '<div class="easy-grid">' + list.map(function (entry) {
+    const cards = list.map(function (entry) {
       const status = checking ? 'Checking…' : designStatus(entry.id, cloud.docs[entry.id], screens);
       const doc = entry.local ? wordsToMaps(Schema.normalizeDocument(entry.local)) : copiesRead[entry.id + '|' + entry.at];
-      return '<article class="easy-design"><button type="button" class="easy-picture" data-open="' + escapeHTML(entry.id) + '" data-picture="' + escapeHTML(entry.id) + '" tabindex="-1" aria-hidden="true">' +
-        (doc && doc !== 'none' ? pictureOf(doc) : '<span class="scene-thumb" style="aspect-ratio:16 / 9"></span>') + '</button>' +
-        '<div class="easy-about"><h3>' + escapeHTML(entry.name || 'No name') + '</h3><p class="easy-status' + (/^On TV/.test(status) ? ' is-on' : '') + '">' + escapeHTML(status) + '</p>' +
-        (cloud.refused[entry.id] ? '<p class="easy-why">' + escapeHTML(iata + ' did not keep it: ' + cloud.refused[entry.id].why) + '.</p>' : '') +
-        '<div class="easy-row"><button type="button" class="easy-button" data-open="' + escapeHTML(entry.id) + '">Open</button>' +
-        '<button type="button" class="easy-button easy-go" data-put="' + escapeHTML(entry.id) + '">' + (entry.family === 'baggage' ? 'Show it' : 'Put it on a TV') + '</button>' +
-        '<span class="easy-menu-at"><button type="button" class="easy-button easy-dots" data-menu="' + escapeHTML(entry.id) + '" aria-label="More for ' + escapeHTML(entry.name || 'No name') + '" aria-haspopup="true" aria-expanded="false">⋯</button></span></div></div></article>';
-    }).join('') + '</div>' : checking ? '<p class="easy-line">Looking for your designs…</p>' : '<p class="easy-line">Nothing yet. What you make shows up here.</p>');
+      return {
+        picture: '<button type="button" class="easy-picture" data-open="' + escapeHTML(entry.id) + '" data-picture="' + escapeHTML(entry.id) + '" tabindex="-1" aria-hidden="true">' +
+          (doc && doc !== 'none' ? pictureOf(doc) : '<span class="scene-thumb" style="aspect-ratio:16 / 9"></span>') + '</button>',
+        about: '<h3>' + escapeHTML(entry.name || 'No name') + '</h3><p class="easy-status' + (/^On TV/.test(status) ? ' is-on' : '') + '">' + escapeHTML(status) +
+          '<small class="easy-older" data-older="' + escapeHTML(entry.id) + '"' + (olderKind(doc) ? '' : ' hidden') + '>Older kind</small></p>' +
+          (cloud.refused[entry.id] ? '<p class="easy-why">' + escapeHTML(iata + ' did not keep it: ' + cloud.refused[entry.id].why) + '.</p>' : '') +
+          '<div class="easy-row"><button type="button" class="easy-button" data-open="' + escapeHTML(entry.id) + '">Open</button>' +
+          '<button type="button" class="easy-button easy-go" data-put="' + escapeHTML(entry.id) + '">' + (entry.family === 'baggage' ? 'Show it' : 'Put it on a TV') + '</button>' +
+          '<span class="easy-menu-at"><button type="button" class="easy-button easy-dots" data-menu="' + escapeHTML(entry.id) + '" aria-label="More for ' + escapeHTML(entry.name || 'No name') + '" aria-haspopup="true" aria-expanded="false">⋯</button></span></div>'
+      };
+    });
+    // Drawn again while the server answers: a card whose picture is the same
+    // keeps it, and only its words are written anew.
+    const shown = cards.map(function (card) { return card.picture; }).join('|');
+    const there = $$('#easyDesigns .easy-about');
+    if (list.length && shown === picturesShown && there.length === cards.length) {
+      $('#easyDesigns .easy-note').innerHTML = note;
+      there.forEach(function (about, index) { about.innerHTML = cards[index].about; });
+    } else {
+      $('#easyDesigns').innerHTML = '<div class="easy-note">' + note + '</div>' + (list.length ? '<div class="easy-grid">' + cards.map(function (card) {
+        return '<article class="easy-design">' + card.picture + '<div class="easy-about">' + card.about + '</div></article>';
+      }).join('') + '</div>' : checking ? '<p class="easy-line">Looking for your designs…</p>' : '<p class="easy-line">Nothing yet. What you make shows up here.</p>');
+    }
+    picturesShown = shown;
     $$('#easyDesigns .scene-thumb').forEach(function (thumb) { Render.fitText(thumb); });
-    $$('#easyDesigns [data-open]').forEach(function (button) { button.addEventListener('click', function () { openDesign(button.dataset.open); }); });
+    $$('#easyDesigns [data-open]').forEach(function (button) { button.onclick = function () { openDesign(button.dataset.open); }; });
     $$('#easyDesigns [data-put]').forEach(function (button) { button.addEventListener('click', function () {
       takeDesign(button.dataset.put).then(function (ok) { if (ok) putOnTv(); });
     }); });
@@ -2957,6 +3061,7 @@
       if (button.dataset.start === 'again') { cloud.loaded = false; renderStart(); refreshCloud(); } else signInDialog();
     }); });
     readCopies(list);
+    boardEditor.fill();
   }
 
   function renderAccount() {
@@ -3242,7 +3347,7 @@
     });
   }
 
-  function mainLanguage() { return NINE.indexOf(documentModel.languages.primary) !== -1 ? documentModel.languages.primary : 'en'; }
+  function mainLanguage() { if (onBoard() && boardEditor) return boardEditor.mainLanguage(); return NINE.indexOf(documentModel.languages.primary) !== -1 ? documentModel.languages.primary : 'en'; }
   function languageOf(code) { return Schema.LANGUAGES.find(function (item) { return item.code === code; }) || { label: code, direction: 'ltr' }; }
 
   // What typing makes of a word. Typed over a ready message, the other eight
@@ -3294,21 +3399,23 @@
   }
 
   // the list of ready messages, in this window; done(map) or back
-  function pickReady(done, back) {
-    const list = readyList();
-    easyWindow('Pick a ready message', '<p>Each one is ready in all nine languages.</p><div class="easy-list">' + list.map(function (map, index) {
+  // (most: the letters its place takes, on the strip of a real board)
+  function pickReady(done, back, most) {
+    const every = readyList();
+    const list = most ? every.filter(function (map) { return Boards.longest(map) <= most; }) : every;
+    easyWindow('Pick a ready message', '<p>Each one is ready in all nine languages.' + (list.length < every.length ? ' Longer ones show here when the words have more room.' : '') + '</p><div class="easy-list">' + list.map(function (map, index) {
       return '<button type="button" class="easy-choice" data-ready="' + index + '"><strong>' + escapeHTML(map.en) + '</strong><small lang="fr">' + escapeHTML(map.fr) + '</small></button>';
     }).join('') + '</div>', [['Back', back]]);
     $$('#easyDialogBody [data-ready]').forEach(function (button) { button.addEventListener('click', function () { done(Object.assign({}, list[Number(button.dataset.ready)])); }); });
   }
 
   // the nine fields, one under the other; put(map or '') keeps them as typed
-  function nineFields(codes, value, put) {
+  function nineFields(codes, value, put, most) {
     const now = value && typeof value === 'object' ? Object.assign({}, value) : {};
     return {
       html: '<div class="easy-nine">' + codes.map(function (code) {
         const language = languageOf(code);
-        return '<label class="easy-field"><span>' + escapeHTML(language.label) + '</span><textarea data-nine="' + code + '" rows="2" maxlength="400" lang="' + code + '" dir="' + language.direction + '">' + escapeHTML(wordIn(value, code)) + '</textarea></label>';
+        return '<label class="easy-field"><span>' + escapeHTML(language.label) + '</span><textarea data-nine="' + code + '" rows="2" maxlength="' + (most || 400) + '" lang="' + code + '" dir="' + language.direction + '">' + escapeHTML(wordIn(value, code)) + '</textarea></label>';
       }).join('') + '</div>',
       bind: function () {
         $$('#easyDialogBody [data-nine]').forEach(function (field) {
@@ -3534,6 +3641,7 @@
   function renderEasyPanel(always) {
     const box = $('#easyPanel');
     if (view !== 'simple' || !box) return;
+    if (onBoard()) { boardEditor.panel(always); return; }
     const module = selectedModule();
     const key = module ? module.id : '';
     // someone is typing in it: what they type is on the picture already
@@ -3750,13 +3858,14 @@
       easyWindow('A picture is missing' + count, '<p>One picture on this screen is still empty.</p>' + (home.src ? '<p class="easy-preview"><img src="' + escapeHTML(home.src) + '" alt=""></p>' : '') + errorLine(error) +
         '<div class="easy-row"><button type="button" class="easy-button" data-tv="picture">' + (home.src ? 'Choose another picture' : 'Choose a picture') + '</button><button type="button" class="easy-button" data-tv="off">Take it off the screen</button></div>',
         [['Back', back], ['Next', function () { if (home.src) next(); else tvWords('Choose a picture, or take it off the screen.'); }, 'go']]);
-      $('#easyDialogBody [data-tv="picture"]').addEventListener('click', function () { openAssetPicker(function (path) { home.src = path; keepSoon(); tvWords(''); }); });
+      $('#easyDialogBody [data-tv="picture"]').addEventListener('click', function () { openAssetPicker(function (path) { home.src = path; keepSoon(); tvWords(''); }, '', onBoard() ? Boards.picture : null); });
       $('#easyDialogBody [data-tv="off"]').addEventListener('click', takeOff);
       return;
     }
     const value = home[item.prop];
     const said = wordIn(value, mainLanguage()) || NINE.map(function (code) { return wordIn(value, code); }).filter(Boolean)[0] || '';
-    const fields = nineFields(item.missing, value, function (map) { home[item.prop] = map || { }; keepSoon(); });
+    const most = onBoard() ? Boards.mostLetters(module) : 0;
+    const fields = nineFields(item.missing, value, function (map) { home[item.prop] = map || { }; keepSoon(); }, most);
     easyWindow('Some words are missing' + count, '<p>Passengers read this screen in nine languages. Fill in the ones below, or pick a ready message.</p>' +
       (said ? '<blockquote>' + escapeHTML(said) + '</blockquote>' : '') + errorLine(error) +
       '<div class="easy-row"><button type="button" class="easy-button" data-tv="ready">Pick a ready message</button><button type="button" class="easy-button" data-tv="off">Take these words off</button></div>' + fields.html,
@@ -3765,7 +3874,7 @@
         if (left.length) tvWords('Still to fill in: ' + left.map(function (code) { return languageOf(code).label; }).join(', ') + '.'); else next();
       }, 'go']]);
     fields.bind();
-    $('#easyDialogBody [data-tv="ready"]').addEventListener('click', function () { pickReady(function (map) { home[item.prop] = map; next(); }, function () { tvWords(''); }); });
+    $('#easyDialogBody [data-tv="ready"]').addEventListener('click', function () { pickReady(function (map) { home[item.prop] = map; next(); }, function () { tvWords(''); }, most); });
     $('#easyDialogBody [data-tv="off"]').addEventListener('click', takeOff);
   }
 
@@ -3867,6 +3976,7 @@
     return !!copy && copy.version === live.version && plain(copy.document) === plain(documentModel);
   }
   function publishOnce() {
+    keepFresh();
     const id = documentModel.id;
     if (publishedNow(id)) return Promise.resolve(true);
     hushed = true;
@@ -3910,7 +4020,14 @@
     });
   }
 
-  function lookAddress() { return 'player.html?ap=' + encodeURIComponent(airportContext.iata) + '&design=' + encodeURIComponent(documentModel.id); }
+  // where a published design is looked at: the board itself, or the player
+  function playAddress(id, family, base) {
+    const asked = '?ap=' + encodeURIComponent(airportContext.iata) + '&design=' + encodeURIComponent(id);
+    return base === 'board' && Boards.FAMILIES.indexOf(family) !== -1 ? '../' + family + asked : 'player.html' + asked;
+  }
+  function lookAddress(gate) {
+    return playAddress(documentModel.id, documentModel.family, documentModel.base) + (onBoard() && documentModel.family === 'gids' && gate ? '&gate=' + encodeURIComponent(gate) : '');
+  }
 
   // Done, with the way back beside it: the TV's line from before, its gate,
   // its belt and its choices, and the name it had.
@@ -3919,7 +4036,7 @@
     const draw = function (error) {
       easyWindow('Done', '<p class="easy-done">' + escapeHTML(screen.name) + ' shows it within about a minute.</p>' +
         (tv.added === screen.code ? '<p class="easy-line">If the TV still shows a code after that, check that it is ' + escapeHTML(screen.code) + '.</p>' : '') + errorLine(error) +
-        '<div class="easy-row"><a class="easy-button" href="' + escapeHTML(lookAddress()) + '" target="_blank" rel="noopener">Look at it</a><button type="button" class="easy-button" data-tv="back">' +
+        '<div class="easy-row"><a class="easy-button" href="' + escapeHTML(lookAddress(screen.gate)) + '" target="_blank" rel="noopener">Look at it</a><button type="button" class="easy-button" data-tv="back">' +
         ((screen.before || screen).board === 'checkin' ? 'Show the departures instead' : 'Put the normal board back') + '</button></div>', [['Close', close, 'go']]);
       $('#easyDialogBody [data-tv="back"]').addEventListener('click', function () {
         easyBusy('Close');
@@ -3981,6 +4098,29 @@
       else { clearTimeout(cloudTimer); cloudTimer = null; cloudSave(documentModel); }
     });
     document.addEventListener('click', function (event) { if (!event.target.closest('.easy-menu-at')) closeMenu(); });
+    window.addEventListener('popstate', onHistory);
+  }
+
+  // What the editor of the real boards (js/studio-board.js) works with.
+  function startBoardEditor() {
+    boardEditor = Boards.editor({
+      airport: airportContext, document: function () { return documentModel; }, view: function () { return view; }, escape: escapeHTML, toast: toast,
+      keep: saveDraft, keepSoon: keepSoon, window: easyWindow, close: easyClose,
+      // the last design the board took, and the step it refused out of the history
+      goBack: function (good) {
+        documentModel = Schema.normalizeDocument(good);
+        const now = documentSnapshot();
+        while (historyUndo.length && historyUndo[historyUndo.length - 1] === now) historyUndo.pop();
+        historySnapshot = now;
+        updateHistoryButtons(); persistDraft(); render(); renderEasyPanel(true); scheduleCloudSave();
+      },
+      language: languageOf, wordIn: wordIn, languagesLeft: languagesLeft, isReady: isReady, nineFields: nineFields, pickReady: pickReady,
+      readyWords: function (key) { return readyWords(key, airportContext.iata, window.BoardStrings, window.FIDS_SHARED_CITY); },
+      pickPicture: function (then, allowed) { openAssetPicker(then, '', allowed); },
+      library: function (then) { readLibrary().then(then); },
+      upload: pictureFromHere, mayUpload: function () { return cloud.role === 'admin'; },
+      config: function () { return api('GET', '/api/airport-config/' + encodeURIComponent(airportContext.iata)).then(function (answer) { return answer.status === 200 ? answer.data : null; }); }
+    });
   }
 
   // What the page opens on: the design its address names, else the start page.
@@ -4129,6 +4269,7 @@
     renderCanvas();
   }, 2000);
   historySnapshot = documentSnapshot();
+  startBoardEditor();
   updateSaveState();
   wireEasyWay();
   openAtFirst();

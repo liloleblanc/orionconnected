@@ -136,6 +136,9 @@ const NON_PASSENGER = {
   'fids-current/js/studio-schema.js': 'operator: the Studio document schema and editor labels',
   // loaded only by the Studio editor (studio/index.html), an operator page
   'fids-current/js/studio.js': 'operator: the Studio editor',
+  // the same editor, for the designs on the real boards (studio/index.html
+  // alone loads it); the words it puts on a board are the store's
+  'fids-current/js/studio-board.js': 'operator: the Studio editor',
   'fids-current/css/studio.css': 'operator: the Studio editor',
   'fids-current/css/studio-pilot.css': 'operator: the Studio editor',
   'fids-current/css/studio-sections.css': 'operator: the Studio editor',

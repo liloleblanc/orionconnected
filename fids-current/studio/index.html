@@ -5,7 +5,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Orion Airport Display Studio</title>
-  <link rel="stylesheet" href="../css/studio.css?v=9">
+  <link rel="stylesheet" href="../css/studio.css?v=10">
   <link rel="stylesheet" href="../css/studio-modules.css?v=8">
   <link rel="stylesheet" href="../css/studio-sections.css?v=10">
   <link rel="stylesheet" href="../css/studio-pilot.css?v=2">
@@ -97,6 +97,8 @@
         </div>
         <section class="canvas-area">
           <div class="display-canvas" id="studioCanvas"></div>
+          <!-- a design on the real board: the board itself, in a frame -->
+          <div class="board-stage" id="boardStage" hidden></div>
           <p class="easy-example">Example flights. The TV shows the real ones.</p>
         </section>
         <section class="studio-section-view" id="studioSectionView" hidden></section>
@@ -155,6 +157,8 @@
   <!-- the tables of the boards (fids-core.js AIRLINE_NAME and the art of its rows): a Studio row names its airline as the boards do -->
   <script src="../js/shared-names.js?v=24278"></script>
   <script src="../js/studio-render.js?v=24278"></script>
+  <!-- the editor of the designs on the real boards -->
+  <script src="../js/studio-board.js?v=24278"></script>
   <!-- the sign-in of the boards: designs are saved for the airport (v24254) -->
   <script src="../js/auth.js?v=24278"></script>
   <script src="../js/studio.js?v=24278"></script>
