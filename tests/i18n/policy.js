@@ -69,6 +69,7 @@ const PASSENGER_SCRIPTS = [
   'fids-current/js/gate-visual-integrity.js',
   'fids-current/js/feed-router.js',
   'fids-current/js/gids-layout.js',
+  'fids-current/js/board-design.js',
   'fids-current/js/gids-mobile-nav.js',
   'fids-current/js/studio-render.js',
   'fids-current/js/studio-data.js',

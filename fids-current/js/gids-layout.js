@@ -66,10 +66,25 @@
     } catch (e) { return null; }
   }
 
+  // BOARD DESIGN HOOK (js/board-design.js): the boxes and the order of the
+  // Studio design this TV plays, over what this browser keeps and under the
+  // TV's own line. Null when it has none.
+  function design() {
+    try {
+      var b = window.boardDesign && window.boardDesign.blocks();
+      if (!b) return null;
+      var e = {}, o = [], on = 0;
+      KNOWN.forEach(function (k) { e[k] = b[k] !== false; if (e[k]) on++; });
+      (b.order || []).forEach(function (k) { if (KNOWN.indexOf(k) !== -1 && o.indexOf(k) === -1) o.push(k); });
+      KNOWN.forEach(function (k) { if (o.indexOf(k) === -1) o.push(k); });
+      return on ? { order: o, enabled: e } : null;
+    } catch (e2) { return null; }
+  }
+
   // Returns a sanitized config: the TV's own blocks, and their order, when
   // it has them.
   function get() {
-    var cfg = kept();
+    var cfg = design() || kept();
     var e = own();
     if (e) cfg = { order: ownOrder() || cfg.order.slice(), enabled: e };
     return cfg;

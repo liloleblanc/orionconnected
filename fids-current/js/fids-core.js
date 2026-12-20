@@ -214,6 +214,17 @@ function _normAirportCode(code) {
   return (code || '').toString().toUpperCase().trim().slice(0, 4);
 }
 
+// BOARD DESIGN HOOK (js/board-design.js): the record of the airport as this
+// TV shows it. A TV with a Studio design on its line lays the changes of the
+// design over a COPY of the record each time the record is read; the record
+// itself is never written. With no design it hands back what it was given.
+function _fidsDesignCfg(norm, cfg) {
+  try {
+    var D = (typeof window !== 'undefined') ? window.boardDesign : null;
+    return (D && typeof D.cfg === 'function') ? D.cfg(norm, cfg) : cfg;
+  } catch (e) { return cfg; }
+}
+
 // Synchronous read — returns whatever's cached/local right now, or null.
 // Render code uses this; it never blocks the screen.
 function getAirportConfig(code) {
@@ -225,15 +236,15 @@ function getAirportConfig(code) {
     if (localRaw) {
       const parsed = JSON.parse(localRaw);
       if (parsed && typeof parsed === 'object') {
-        return { ...parsed, _source: 'local' };
+        return _fidsDesignCfg(norm, { ...parsed, _source: 'local' });
       }
     }
   } catch (e) {}
   // 2. KV-backed cache (populated by loadAirportConfig)
   if (_airportConfigCache[norm]) {
-    return { ..._airportConfigCache[norm], _source: 'kv' };
+    return _fidsDesignCfg(norm, { ..._airportConfigCache[norm], _source: 'kv' });
   }
-  return null;
+  return _fidsDesignCfg(norm, null);
 }
 
 // v24144 — THE BOTTOM OF THE BOARD, AS THE AIRPORT CHOSE IT.
@@ -247,7 +258,7 @@ function _fidsAirportFloorOf(cfg) {
 }
 function _fidsAirportFloor(code) {
   var norm = _normAirportCode(code);
-  return norm ? _fidsAirportFloorOf(_airportConfigCache[norm]) : '';
+  return norm ? _fidsAirportFloorOf(typeof _fidsDesignCfg === 'function' ? _fidsDesignCfg(norm, _airportConfigCache[norm]) : _airportConfigCache[norm]) : '';
 }
 
 // Async loader — fetches from Worker, caches in memory.
@@ -878,6 +889,7 @@ function fidsDayNight(iata) {
   if (!k) return null;
   var cfg = null;
   try { cfg = (typeof _airportConfigCache !== 'undefined' && _airportConfigCache) ? _airportConfigCache[k] : null; } catch (e) { cfg = null; }
+  if (typeof _fidsDesignCfg === 'function') cfg = _fidsDesignCfg(k, cfg);
   return _fidsDayNightOf(cfg && cfg.dayNight);
 }
 // v24200 (review) — THE BAG SCREENS KEEP THEIR ROW SIZE WHEN STAFF SIGN OUT.
@@ -1148,8 +1160,12 @@ var FIDS_SCREEN_DESIGN_OFF_MS = 600000;
 /** Where this screen's assignment says it should be, or '' if it is already there. */
 function _fidsScreenDrift(doc, id) {
   if (!doc || !doc.claimed || !doc.airport || !doc.board) return '';
+  // BOARD DESIGN HOOK (js/board-design.js): a design made on the real board
+  // (designBase: board) is played by this page, which reads it by the id in
+  // its address. A line with none takes it out of the address again.
+  var onBoard = (doc.designBase === 'board' && typeof doc.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.design)) ? doc.design : '';
   // v24237 - a design named on the line: the Studio player plays it
-  if (typeof doc.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.design)) {
+  if (!onBoard && typeof doc.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.design)) {
     var off = null;
     try { off = JSON.parse(localStorage.getItem('oc_screen_design_off') || 'null'); } catch (e) {}
     var played = off && off.id === id && off.design === doc.design && Date.now() - Number(off.at || 0) < FIDS_SCREEN_DESIGN_OFF_MS;
@@ -1175,11 +1191,13 @@ function _fidsScreenDrift(doc, id) {
   // and a gate board is never given one by the list.
   var sameBelt = doc.board !== 'bids' || !doc.belt
     || String(p.get('belt') || '').toUpperCase() === String(doc.belt).toUpperCase();
+  if (String(p.get('design') || '') !== onBoard) sameBoard = false;
   if (sameBoard && sameAp && sameGate && sameBelt) return '';
   var u = '/' + _fidsScreenBoardPage(doc.board) + '?ap=' + encodeURIComponent(doc.airport)
         + '&screen=' + encodeURIComponent(id);
   if (doc.gate) u += '&gate=' + encodeURIComponent(doc.gate);
   if (doc.belt && doc.board === 'bids') u += '&belt=' + encodeURIComponent(doc.belt);
+  if (onBoard) u += '&design=' + encodeURIComponent(onBoard);
   return u;
 }
 
@@ -2497,6 +2515,8 @@ function _fidsTvBg() {
   try {
     var C = (typeof window !== 'undefined') ? window.fidsScreenChoices : null;
     var b = (C && typeof C.bg === 'function') ? C.bg() : null;
+    // BOARD DESIGN HOOK: under the choice on the line of the TV, over the rest
+    if (!b && typeof window !== 'undefined' && window.boardDesign && typeof window.boardDesign.bg === 'function') b = window.boardDesign.bg();
     return (b && ['photo', 'airline', 'custom'].indexOf(b.mode) !== -1) ? b : null;
   } catch (e) { return null; }
 }
@@ -6378,8 +6398,11 @@ function _restoreApLangs() {
     // v24231 - and a paired TV keeps its own languages (Screens list)
     var _scrL = '';
     try { _scrL = (window.fidsScreenChoices && window.fidsScreenChoices.langs()) || ''; } catch (eC) {}
-    var _r = BoardStrings.resolveLangs({ iata: _apL, search: window.location.search, screen: _scrL, saved: _savedL });
-    if (_r.source !== 'url' && _r.source !== 'screen' && _r.source !== 'saved') return;
+    // BOARD DESIGN HOOK: the languages of the design of this TV, under its own
+    var _dsgL = '';
+    try { _dsgL = (window.boardDesign && window.boardDesign.langs()) || ''; } catch (eD) {}
+    var _r = BoardStrings.resolveLangs({ iata: _apL, search: window.location.search, screen: _scrL, design: _dsgL, saved: _savedL });
+    if (_r.source !== 'url' && _r.source !== 'screen' && _r.source !== 'design' && _r.source !== 'saved') return;
     var _arrL = _r.langs;
     if (!_arrL.length || _arrL.join(',') === langs.join(',')) return;
     langs = _arrL;
@@ -30764,7 +30787,7 @@ function _fidsAirportRowPalOf(cfg) {
 }
 function _fidsAirportRowPal(code) {
   var norm = _normAirportCode(code);
-  return norm ? _fidsAirportRowPalOf(_airportConfigCache[norm]) : '';
+  return norm ? _fidsAirportRowPalOf(typeof _fidsDesignCfg === 'function' ? _fidsDesignCfg(norm, _airportConfigCache[norm]) : _airportConfigCache[norm]) : '';
 }
 // Stamps the choice on the body. pref is the airport choice
 // (_fidsAirportRowPal, read by applyAirportConfigToBoard).
@@ -32278,7 +32301,9 @@ function _applyBannerStyle(iata, screen) {
       // them. Hand-set entries in BANNER_PALETTE override; otherwise it is
       // derived and cached per logo URL.
       var pal = null;
-      try { pal = JSON.parse(localStorage.getItem('fids_banner_palette_' + ap) || 'null'); } catch (e5) {}
+      // BOARD DESIGN HOOK: the band colour of the design of this TV comes first
+      try { pal = (window.boardDesign && window.boardDesign.band()) || null; } catch (eBd) {}
+      if (!pal) { try { pal = JSON.parse(localStorage.getItem('fids_banner_palette_' + ap) || 'null'); } catch (e5) {} }
       // v24041 — a holiday look recolours the band through this same hook, so
       // the core still deepens both ends until white clears the silk.
       if (!pal) { try { pal = HOLIDAY_BAND[document.body.dataset.fidsHoliday || ''] || null; } catch (eHB) {} }
@@ -43697,6 +43722,7 @@ function _fidsTickerPicks(iata) {
   var k = String(iata || '').toUpperCase().trim().slice(0, 4);
   var cfg = null;
   try { cfg = (k && typeof _airportConfigCache !== 'undefined' && _airportConfigCache) ? _airportConfigCache[k] : null; } catch (e) { cfg = null; }
+  if (typeof _fidsDesignCfg === 'function') cfg = _fidsDesignCfg(k, cfg);
   var ids = (cfg && Array.isArray(cfg.tickerMessages)) ? cfg.tickerMessages : [];
   var out = [];
   for (var i = 0; i < ids.length; i++) {
@@ -43843,6 +43869,9 @@ function _fidsRowsAvail() {
     if (fn && fn.offsetHeight && fn.style.display !== 'none') {
       bottom = Math.min(bottom, fn.getBoundingClientRect().top);
     }
+    // BOARD DESIGN HOOK: rows stop above the strip a design adds at the foot
+    var ds = (window.boardDesign && typeof window.boardDesign.footEl === 'function') ? window.boardDesign.footEl() : null;
+    if (ds && ds.offsetHeight) bottom = Math.min(bottom, ds.getBoundingClientRect().top);
     var avail = bottom - top - theadH - 2; // 2px slack — never split a row
     return (avail > 100) ? avail : _fallback;
   } catch (e) { return _fallback; }
@@ -44352,8 +44381,13 @@ function render() {
     // they must force the white-ink artwork — on light boards the default
     // variant is dark ink, which read as black-on-red (flagged three times:
     // airlines in general are all white on red).
+    // BOARD DESIGN HOOK (js/board-design.js): with the own row colours of a
+    // design, a plain row has the lettering that reads on that row (the rows of
+    // a past flight have a ground of their own, and keep the one of the board).
     const _rowWmVariant = (isDelayed || stKey === 'final-call') ? 'dark'
-      : (isCanc || isDiv) ? 'light' : undefined;
+      : (isCanc || isDiv) ? 'light'
+      : (window.boardDesign && typeof window.boardDesign.rowArt === 'function' && stKey !== 'departed' && stKey !== 'arrived' && stKey !== 'gate-closed')
+        ? (window.boardDesign.rowArt(pageFlights.indexOf(f)) || undefined) : undefined;
     // v23348 — a carrier with no light/dark pair may still have one of the
     // single-file wordmarks; it is tinted by CSS (.fids-wm-mono) rather than
     // swapped by variant, so it reads on dark and light rows alike.
@@ -51360,6 +51394,9 @@ async function _fidsFetchLeg(label, fn) {
 
 async function fetchLive() {
   try { window._fidsBoardIsDemo = false; } catch (eDm) {}
+  // BOARD DESIGN HOOK (js/board-design.js): a preview in the Studio shows the
+  // example flights only, never the live ones
+  if (window.boardDesign && window.boardDesign.studio) { LIVE_MODE = false; window._fidsBoardIsDemo = true; return; }
   // ── A HERITAGE BOARD HAS NO LIVE DATA, BY DEFINITION ──
   //
   // Every carrier a heritage gate can show has ceased operating, so a live
@@ -51731,8 +51768,11 @@ function applyAirportConfigToBoard(iata) {
     // Screens list, over the ones this browser saved (fidsScreenChoices)
     var _screenLangs = '';
     try { _screenLangs = (window.fidsScreenChoices && window.fidsScreenChoices.langs()) || ''; } catch (e4) {}
+    // BOARD DESIGN HOOK: the languages of the design of this TV, under its own
+    var _designLangs = '';
+    try { _designLangs = (window.boardDesign && window.boardDesign.langs()) || ''; } catch (e5) {}
     langs = BoardStrings.resolveLangs({
-      iata: iata, search: window.location.search, screen: _screenLangs, saved: _savedSet,
+      iata: iata, search: window.location.search, screen: _screenLangs, saved: _savedSet, design: _designLangs,
       configured: Array.isArray(_cfgLangs) ? _cfgLangs : null,
       phone: (window.innerWidth || document.documentElement.clientWidth) < 700, phoneSaved: _phoneSaved
     }).langs;
@@ -51964,11 +52004,17 @@ function applyAirportConfigToBoard(iata) {
       var _iTxt   = _cc.text    || '#fff';
       var _iHdrT  = _cc.hdrText || '#fff';
       var _iAcc   = _cc.accent  || '#eab308';
-      var _inkOdd  = _fidsInk(_iTxt,  _gOdd);
-      var _inkEven = _fidsInk(_iTxt,  _gEven);
-      var _inkBg   = _fidsInk(_iTxt,  _gBg);
-      var _inkHdr  = _fidsInk(_iHdrT, _gHdr);
-      var _inkTh   = _fidsInk(_iHdrT, _gBg);
+      // BOARD DESIGN HOOK (js/board-design.js): the words of a design with own
+      // colours keep to its rule: 4.5 to 1, and the column names judged on the
+      // metal bar they stand on. Null for every other board.
+      var _dsgInks = null;
+      try { _dsgInks = (window.boardDesign && typeof window.boardDesign.inks === 'function') ? window.boardDesign.inks() : null; } catch (eBi) {}
+      var _inkOn   = _dsgInks ? _dsgInks.on : _fidsInk;
+      var _inkOdd  = _inkOn(_iTxt,  _gOdd);
+      var _inkEven = _inkOn(_iTxt,  _gEven);
+      var _inkBg   = _inkOn(_iTxt,  _gBg);
+      var _inkHdr  = _inkOn(_iHdrT, _gHdr);
+      var _inkTh   = _dsgInks ? _dsgInks.columns(_iHdrT) : _fidsInk(_iHdrT, _gBg);
       var _inkCrsl = _fidsInk(_gBg,   _gOdd);   // carousel block paints bg-colour text on a rowOdd ground
       var _inkAcc  = _fidsInk(_iAcc,  _gHdr);
       // v23219 — STATUS COLOURS STAY SEMANTIC ON CUSTOM PALETTES (UXmatters
@@ -52164,6 +52210,10 @@ function applyAirportConfigToBoard(iata) {
       _pill.classList.remove('has-logo');
     }
   }
+
+  // BOARD DESIGN HOOK: the parts of a design the airport record has no field
+  // for (pictures at the bottom, the added strip, the belt colours)
+  try { if (window.boardDesign && typeof window.boardDesign.applied === 'function') window.boardDesign.applied(iata); } catch (eBd) {}
 
   // Force the table to re-render so flight-number stripping picks up the toggle
   try {

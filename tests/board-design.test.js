@@ -1,0 +1,378 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// A DESIGN OF THE STUDIO ON THE REAL BOARD: WHAT IS KEPT, AND WHO PLAYS IT
+//
+//   the design   base: 'board', changes: {...}, modules: [...]: the board of
+//                every day plus a short list of changes
+//   the server   (workers/fids-proxy.js) keeps only what is on its lists and
+//                refuses the rest with the reason; the board (js/board-design.js
+//                check) has the same lists, so what is kept can be drawn
+//   the line     says designBase: 'board', and the TV, the pairing page and
+//                the tour stay on the board with design=<id> in its address
+//   the board    asks small hooks, and goes on as before without a design:
+//                the own choice of the TV, then the design, then the airport
+//
+// The real worker over a store in memory, the real board functions in stubbed
+// windows; nothing leaves this process, passwords are made at run time. What
+// each change looks like on the boards: tests/board-design-render.test.js.
+// ═══════════════════════════════════════════════════════════════════════════
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ROOT = path.resolve(__dirname, '..');
+const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
+const WORKER_PATH = path.join(ROOT, 'workers', 'fids-proxy.js');
+const WORKER = read('workers', 'fids-proxy.js');
+const CORE = read('fids-current', 'js', 'fids-core.js');
+const BOARD = read('fids-current', 'js', 'board-design.js');
+const PASS = crypto.randomBytes(12).toString('hex');
+const NINE = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'];
+const R2 = 'https://pub-e392224bda1a4096843ed05df504ca91.r2.dev';
+
+const realFetch = globalThis.fetch;
+test.before(() => { globalThis.fetch = async (u) => { throw new Error('no network in this test: ' + String(u).slice(0, 60)); }; });
+test.after(() => { globalThis.fetch = realFetch; });
+
+// A function, by name, matched brace for brace, past strings and comments.
+function lift(src, name) {
+  const m = new RegExp('(^|\\n)[ \\t]*(async )?function ' + name + '\\(').exec(src);
+  assert.ok(m, 'the source must define ' + name);
+  const start = m.index + m[1].length;
+  let depth = 0;
+  for (let i = src.indexOf('{', start); i < src.length; i++) {
+    const c = src[i];
+    if (c === '/' && src[i + 1] === '/') { i = src.indexOf('\n', i); continue; }
+    if (c === '/' && src[i + 1] === '*') { i = src.indexOf('*/', i) + 1; continue; }
+    if (c === '"' || c === "'" || c === '`') {
+      for (i++; i < src.length; i++) { if (src[i] === '\\') { i++; continue; } if (src[i] === c) break; }
+      continue;
+    }
+    if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return src.slice(start, i + 1);
+  }
+  throw new Error('unterminated ' + name);
+}
+const mem = (init) => {
+  const s = Object.assign({}, init || {});
+  return { _s: s, getItem: (k) => (k in s ? s[k] : null), setItem: (k, v) => { s[k] = String(v); }, removeItem: (k) => { delete s[k]; } };
+};
+const settle = async (n) => { for (let i = 0; i < (n || 40); i++) await new Promise((r) => setImmediate(r)); };
+// one word in all nine languages (each its own, so none is the English left in)
+const nine = (en) => Object.fromEntries(NINE.map((l) => [l, l === 'en' ? en : en + ' ·' + l]));
+
+// ═══ THE SERVER, OVER A STORE IN MEMORY ═══════════════════════════════════
+
+function fakeKv() {
+  const m = new Map();
+  const kv = {
+    m, reads: 0,
+    async get(k, o) { kv.reads++; if (!m.has(k)) return null; const v = m.get(k); return (o === 'json' || (o && o.type === 'json')) ? JSON.parse(v) : v; },
+    async put(k, v) { m.set(k, String(v)); },
+    async delete(k) { m.delete(k); },
+    async list(o) { const p = (o && o.prefix) || ''; return { keys: [...m.keys()].filter((k) => k.startsWith(p)).sort().map((name) => ({ name })), list_complete: true }; }
+  };
+  return kv;
+}
+function account(role, airports) {
+  const salt = crypto.randomBytes(16);
+  const r = { password: { alg: 'pbkdf2-sha256', salt: salt.toString('base64'), iterations: 1000,
+    hash: crypto.pbkdf2Sync(PASS, salt, 1000, 32, 'sha256').toString('base64') }, role, displayName: role, createdAt: '2026-01-01T00:00:00.000Z' };
+  if (airports) r.airports = airports;
+  return r;
+}
+const PEOPLE = { admin: ['admin'], yqm: ['operator', ['YQM']], yhz: ['operator', ['YHZ']], bare: ['operator'], wall: ['viewer'] };
+const SCREENS = {
+  GATE44: { name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4' },
+  HALL22: { name: 'Hall', airport: 'YQM', board: 'fids', gate: '' },
+  BAGS22: { name: 'Belts', airport: 'YQM', board: 'bids', gate: '' },
+  HFX222: { name: 'Gate 2', airport: 'YHZ', board: 'gids', gate: '2' }
+};
+
+async function world(makeKv) {
+  const mod = await import(WORKER_PATH);
+  const kv = (makeKv || fakeKv)();
+  const env = { FIDS_USERS: kv, JWT_SECRET: crypto.randomBytes(24).toString('hex') };
+  for (const [n, [role, airports]] of Object.entries(PEOPLE)) kv.m.set('user:' + n, JSON.stringify(account(role, airports)));
+  kv.m.set('screens', JSON.stringify({ v: 1, screens: SCREENS }));
+  // body: an object (sent as JSON) or a string (sent as it is)
+  async function call(method, p, body, token) {
+    const headers = { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.9' };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    const sent = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body);
+    const res = await mod.default.fetch(new Request('https://fids-proxy.test' + p, { method, headers, body: sent }), env, { waitUntil() {}, passThroughOnException() {} });
+    return { status: res.status, json: await res.json().catch(() => null) };
+  }
+  const tokens = {};
+  const token = async (name) => {
+    if (tokens[name]) return tokens[name];
+    const r = await call('POST', '/auth/login', { username: name, password: PASS });
+    assert.equal(r.status, 200, name + ' signs in');
+    return (tokens[name] = r.json.token);
+  };
+  const screen = (id) => JSON.parse(kv.m.get('screens')).screens[id];
+  const stored = (key) => (kv.m.has(key) ? JSON.parse(kv.m.get(key)) : null);
+  return { kv, call, token, screen, stored };
+}
+
+// the lists of the two, read from their sources
+const listOf = (src, name) => { const m = new RegExp('\\b' + name + ' = ([\\[{][\\s\\S]*?[\\]}])(?:;|, [A-Z]+ = )').exec(src); assert.ok(m, 'there is ' + name); return new Function('return ' + m[1])(); };
+
+// the board's own reading of a design, in a window with no page
+function boardDesign(search, page) {
+  const win = { location: { search: search || '', pathname: page || '/fids.html' }, addEventListener() {}, setTimeout() {}, clearTimeout() {} };
+  win.window = win; win.URLSearchParams = URLSearchParams;
+  vm.createContext(win);
+  vm.runInContext(read('fids-current', 'js', 'board-strings.js'), win);
+  vm.runInContext(BOARD, win);
+  return win.boardDesign;
+}
+
+const COLOURS = { bg: '#0c2a26', rowOdd: '#0f3b34', rowEven: '#14493f', text: '#f3f7f2', hdrText: '#ffffff' };
+const LIBRARY = { items: [{ id: 'sea', type: 'image', name: 'Sea', url: R2 + '/media-library/sea.jpg' }, { id: 'hills', type: 'image', name: 'Hills', url: R2 + '/media-library/hills.jpg' }, { id: 'clip', type: 'video', name: 'Clip', url: R2 + '/media-library/clip.mp4' }], updatedAt: 1 };
+const design = (family, changes, modules, extra) => ({ schema: 'orion.airport-display-studio', schemaVersion: 1, id: family + '-look', name: 'Look', family, base: 'board', changes: { v: 1, ...changes }, modules: modules || [], ...extra });
+const at = (id, ap) => '/api/studio/designs/' + (ap || 'YQM') + '/' + id;
+const text = (o, m) => ({ id: 'say', type: 'text', place: 'left', span: 1, props: { text: nine('Welcome'), ...o }, ...m });
+
+// every change of the contract, as the Studio sends it and as it is kept
+const NIGHT = { enabled: true, day: 'mist', night: 'custom', dayStart: '07:00', nightStart: '19:30' };
+const GOOD = {
+  fids: {
+    langs: ['fr', 'es'], font: 'cabinet-bold', theme: 'mist', customColors: COLOURS, rowSize: 'large', band: '#14665a', logo: { url: R2 + '/media-library/mark.svg', size: 'large' },
+    floor: 'pictures', floorPics: ['sea', 'hills'], hideWeather: true, tickerMessages: ['de-icing'], dayNight: NIGHT, foot: 'large'
+  },
+  gids: { langs: ['ja'], font: 'cabinet-bold', blocks: { aircraft: true, media: true, map: false, order: ['media', 'aircraft', 'map'] }, bg: { mode: 'custom', pics: ['hills'] } },
+  bids: { langs: ['en', 'fr'], font: 'cabinet-bold', customColors: { ...COLOURS, hdr: '#0a5c4a' }, foot: 'small' }
+};
+const ADDED = {
+  fids: [{ id: 'sky', type: 'box', place: 'left', span: 2, props: { fill: '#102a43' } }, text({ color: '#ffffff', align: 'left' }, { span: 2 }), { id: 'now', type: 'clock', place: 'right', span: 1, props: { showDate: false } }, { id: 'off', type: 'text', enabled: false, place: 'left', span: 3, props: { text: nine('Later') } }],
+  gids: [{ id: 'pic', type: 'image', place: 'card', props: { src: R2 + '/media-library/sea.jpg', fit: 'cover' } }, text({}, { place: 'card' })],
+  bids: [{ id: 'pic', type: 'image', place: 'middle', span: 2, props: { src: '/logos/airports/yqm.svg' } }]
+};
+
+async function studio() {
+  const w = await world();
+  w.kv.m.set('media-library', JSON.stringify(LIBRARY));
+  const admin = await w.token('admin');
+  return Object.assign(w, {
+    admin,
+    put: (doc, ap) => w.call('PUT', at(doc.id, ap), { document: doc }, admin),
+    publish: (doc, ap) => w.call('POST', at(doc.id, ap) + '/publish', undefined, admin),
+    line: (id, extra) => w.call('PUT', '/api/screens/' + id, { ...SCREENS[id], ...extra }, admin)
+  });
+}
+
+// ═══ WHAT IS KEPT ═════════════════════════════════════════════════════════
+
+test('the server and the board have the same lists: kinds of board, changes, colours, looks, sizes, places', () => {
+  assert.deepEqual(listOf(WORKER, 'STUDIO_CHANGE_KEYS'), listOf(BOARD, 'KEYS'));
+  assert.deepEqual(listOf(WORKER, 'STUDIO_CHANGE_COLOURS'), listOf(BOARD, 'COLOURS'));
+  assert.deepEqual(listOf(WORKER, 'STUDIO_CHANGE_THEMES'), listOf(BOARD, 'THEMES'));
+  assert.deepEqual(listOf(WORKER, 'STUDIO_CHANGE_FLOORS'), listOf(BOARD, 'FLOORS'));
+  assert.deepEqual(listOf(WORKER, 'STUDIO_CHANGE_SIZES'), listOf(BOARD, 'SIZES'));
+  assert.deepEqual(listOf(WORKER, 'STUDIO_PLACES'), listOf(BOARD, 'PLACES'));
+  // the lists here try every change there is
+  for (const f of ['fids', 'gids', 'bids']) assert.deepEqual(Object.keys(GOOD[f]), Array.from(boardDesign().changes(f)), f);
+});
+
+for (const f of ['fids', 'gids', 'bids']) {
+  test(f + ': every change is kept as it was sent, each alone and all together, and the board can read what is kept', async () => {
+    const w = await studio(), board = boardDesign();
+    const keep = async (changes, modules) => {
+      const r = await w.put(design(f, changes, modules));
+      assert.equal(r.status, 200, JSON.stringify(changes) + ' ' + JSON.stringify(r.json));
+      const d = r.json.document;
+      assert.equal(d.base, 'board');
+      assert.deepEqual(d.changes, { v: 1, ...changes });
+      const c = board.check(f, d);
+      assert.ok(c.design, 'the board reads it: ' + c.error);
+      assert.equal(JSON.stringify(c.design.changes), JSON.stringify(d.changes));
+      return d;
+    };
+    await keep({});
+    // some changes go together
+    const pairs = { floor: ['floorPics'], floorPics: ['floor'], dayNight: ['customColors'] };
+    for (const k of Object.keys(GOOD[f])) await keep(Object.fromEntries(Object.keys(GOOD[f]).filter((x) => x === k || (pairs[k] || []).includes(x)).map((x) => [x, GOOD[f][x]])));
+    const d = await keep(GOOD[f], ADDED[f]);
+    assert.deepEqual(d.modules.map((m) => [m.id, m.type, m.enabled, m.order, m.place, m.span]), ADDED[f].map((m, i) => [m.id, m.type, m.enabled !== false, i, m.place, m.span || 1]));
+    const kept = board.check(f, d).design.modules;
+    assert.equal(kept.length, ADDED[f].filter((m) => m.enabled !== false).length, 'what is off is not drawn');
+    // published and read by a TV: the same changes
+    assert.equal((await w.publish(d)).status, 200);
+    const tv = (await w.call('GET', '/api/studio/live/YQM/' + d.id)).json;
+    assert.deepEqual(tv.document.changes, d.changes); assert.ok(board.check(f, tv.document).design);
+  });
+
+  test(f + ': a change, a value or an added thing the board does not have is refused by the server and by the board', async () => {
+    const w = await studio(), board = boardDesign();
+    const own = f === 'bids' ? { ...COLOURS, hdr: '#0a5c4a' } : COLOURS;
+    const other = { fids: ['blocks', 'bg', 'wxIcons', 'rowPalette', 'css'], gids: ['rowSize', 'foot', 'customColors', 'logo', 'hideWeather'], bids: ['theme', 'rowSize', 'band', 'logo', 'dayNight'] }[f];
+    const bad = [...other.map((k) => ({ [k]: GOOD.fids[k] || GOOD.gids[k] || 'x' })), { v: 2 }, { langs: ['en', 'fr', 'es'] }, { langs: ['nl'] }, { langs: ['en', 'en'] }, { font: 'comic sans' }];
+    if (f !== 'gids') bad.push({ customColors: { ...own, text: 'red' } }, { customColors: { ...own, text: undefined } }, { customColors: { ...own, extra: '#000000' } }, { customColors: { ...own, bg: '#000;}' } }, { foot: 'huge' });
+    if (f === 'fids') bad.push({ theme: 'navy' }, { theme: 'custom' }, { rowSize: 3 }, { band: 'url(x)' }, { logo: { url: 'https://example.com/a.png' } }, { logo: { url: R2 + '/media-library/a.mp4' } }, { logo: { size: 'xxl' } }, { logo: { link: 1 } }, { floor: 'pictures' }, { floor: 'earth', floorPics: ['sea'] }, { floorPics: ['sea'] }, { hideWeather: 'yes' },
+      { dayNight: { ...NIGHT, enabled: false } }, { dayNight: { ...NIGHT } }, { dayNight: { ...NIGHT, night: 'mist', nightStart: '07:00' } }, { dayNight: { ...NIGHT, night: 'mist', dayStart: '7' } }, { dayNight: { ...NIGHT, night: 'mist', more: 1 } });
+    if (f === 'gids') bad.push({ blocks: { aircraft: false } }, { blocks: { media: false } }, { blocks: { map: 'no' } }, { blocks: { order: ['map', 'map', 'media'] } }, { blocks: { clock: true } }, { bg: { mode: 'video' } }, { bg: { mode: 'custom', pics: [] } }, { bg: { mode: 'custom' } });
+    for (const c of bad) {
+      const r = await w.put(design(f, c));
+      assert.equal(r.status, 400, f + ' ' + JSON.stringify(c)); assert.ok(r.json.error.length > 5, 'with the reason');
+      assert.ok(board.check(f, design(f, c)).error, 'the board too: ' + JSON.stringify(c));
+    }
+    const place = f === 'gids' ? 'card' : 'left';
+    const mods = [
+      [{ id: 'a', type: 'flights', place, props: {} }], [{ id: 'a', type: 'text', place: 'top', props: { text: 'x' } }], [{ id: 'a', type: 'text', place: f === 'gids' ? 'left' : 'card', props: { text: 'x' } }],
+      [{ id: 'a', type: 'clock', place, props: {} }, { id: 'b', type: 'clock', place, props: {} }], [{ id: 'a', type: 'box', place, props: { fill: 'teal' } }], [{ id: 'a', type: 'clock', place, props: { color: 'expression(1)' } }],
+      [{ id: 'a', type: 'image', place, props: { src: 'https://example.com/x.png' } }], [{ id: 'a', type: 'image', place, props: { src: 'data:image/png;base64,AAAA' } }], [{ id: 'a', type: 'image', place, props: { src: '/logos/../x.png' } }],
+      Array.from({ length: 13 }, (_, i) => ({ id: 'm' + i, type: 'text', enabled: false, place, props: { text: 'x' } }))
+    ];
+    if (f !== 'gids') mods.push([{ id: 'a', type: 'text', place: 'middle', span: 3, props: { text: 'x' } }], [{ id: 'a', type: 'text', place: 'left', span: 2, props: { text: 'x' } }, { id: 'b', type: 'clock', place: 'middle', props: {} }]);
+    for (const m of mods) {
+      assert.equal((await w.put(design(f, {}, m))).status, 400, f + ' ' + JSON.stringify(m).slice(0, 160));
+      assert.ok(board.check(f, design(f, {}, m)).error, 'the board too: ' + JSON.stringify(m).slice(0, 160));
+    }
+    // the server alone knows what the Studio may say and how long it may be
+    const card = f === 'gids', long = (n) => 'W'.repeat(n);
+    for (const m of [text({ size: 3 }, { place }), text({}, { place, z: 1 }), text({ align: 'justify' }, { place }), text({ text: nine(long(card ? 161 : 61)) }, { place }), { id: 'a', type: 'clock', place, props: { showDate: 'yes' } }, { id: 'a', type: 'image', place, props: { src: '/logos/a.svg', fit: 'fill' } }]) assert.equal((await w.put(design(f, {}, [m]))).status, 400, JSON.stringify(m).slice(0, 120));
+    const fits = await w.put(design(f, {}, [text({ text: long(card ? 160 : 180) }, { place, ...(card ? {} : { span: 3 }) })])); assert.equal(fits.status, 200, JSON.stringify(fits.json));
+    assert.equal((await w.put(design(f, {}, [text({ text: '<img src=x onerror=1>' }, { place })]))).status, 400, 'words are plain words');
+  });
+}
+
+test('a picture named by its id is one of the library, when the design is saved and again when it is published', async () => {
+  const w = await studio(), doc = design('fids', { floor: 'pictures', floorPics: ['sea'] });
+  for (const pics of [['gone'], ['clip'], ['sea', 'gone']]) { const r = await w.put({ ...doc, changes: { v: 1, floor: 'pictures', floorPics: pics } }); assert.equal(r.status, 400); assert.match(r.json.error, /library/); }
+  assert.match((await w.put(design('gids', { bg: { mode: 'custom', pics: ['gone'] } }))).json.error, /library/);
+  assert.equal((await w.put(doc)).status, 200);
+  w.kv.m.set('media-library', JSON.stringify({ items: [], updatedAt: 2 }));
+  const p = await w.publish(doc); assert.equal(p.status, 400, 'taken out of the library since'); assert.match(p.json.error, /sea/);
+});
+
+test('a design is published with its added words in all nine languages, and with words', async () => {
+  const w = await studio();
+  for (const words of ['Welcome', { en: 'Welcome', fr: 'Bienvenue' }, '']) {
+    const doc = design('fids', {}, [text({ text: words })]);
+    assert.equal((await w.put(doc)).status, 200, 'a draft may wait for its words');
+    const p = await w.publish(doc); assert.equal(p.status, 422, JSON.stringify(p.json)); assert.equal((await w.call('GET', '/api/studio/live/YQM/' + doc.id)).status, 404);
+    for (const l of words === '' ? NINE : typeof words === 'string' ? ['fr', 'ar'] : ['es', 'ja']) assert.ok(JSON.stringify(p.json).includes('"' + l + '"'), 'says ' + l + ' is missing');
+  }
+  const doc = design('fids', {}, [text()]); assert.equal((await w.put(doc)).status, 200); assert.equal((await w.publish(doc)).status, 200);
+});
+
+test('hidden marks that turn the order of letters round are taken out of what is typed; the words stay', async () => {
+  const w = await studio(), turn = String.fromCharCode(0x202e), end = String.fromCharCode(0x202c), one = String.fromCharCode(0x2066), off = String.fromCharCode(0x2069), join = String.fromCharCode(0x200f);
+  const r = await w.put(design('fids', {}, [text({ text: { ...nine('Gate'), en: 'Gate ' + turn + '12' + end + ' open', ar: one + 'باب' + off + join + ' 12' } })]));
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const kept = r.json.document.modules[0].props.text;
+  assert.equal(kept.en, 'Gate 12 open'); assert.equal(kept.ar, 'باب' + join + ' 12', 'the mark Arabic is typed with stays');
+});
+
+test('the added card of a gate is held as long as every slide of its deck: 22 seconds', () => {
+  const floors = CORE.match(/Math\.max\((\d+), (?:_getGateAdDwellMs\(|dwell\)|initDwell\))/g) || [];
+  assert.ok(floors.length >= 3 && floors.every((f) => /^Math\.max\(22000,/.test(f)), floors.join(' '));
+  assert.match(BOARD, /CARD_MS = 22000\b/);
+});
+
+test('a picture block may wait for its picture in a draft, and is not published without one', async () => {
+  const w = await studio(), board = boardDesign();
+  for (const f of ['fids', 'gids', 'bids']) {
+    const pic = { id: 'pic', type: 'image', place: f === 'gids' ? 'card' : 'left', span: 1, props: {} }, doc = design(f, {}, [pic]);
+    const r = await w.put(doc); assert.equal(r.status, 200, 'a draft');
+    assert.ok(board.check(f, r.json.document).error, 'a TV would go back to its usual board');
+    const p = await w.publish(doc); assert.equal(p.status, 422, f + ' ' + JSON.stringify(p.json)); assert.deepEqual(p.json.missing.map((m) => [m.module, m.prop]), [['pic', 'src']]);
+    assert.equal((await w.put(design(f, {}, [{ ...pic, enabled: false }]))).status, 200); assert.equal((await w.publish(doc)).status, 200, 'one that is off is not on the board');
+  }
+});
+
+test('a board design is a flight list, a gate or a belt, without states of its own; what it is made on never changes once it is published', async () => {
+  const w = await studio();
+  assert.equal((await w.put(design('fids', {}, [], { base: 'player' }))).status, 400);
+  assert.equal((await w.put({ ...design('fids', { font: 'cabinet-bold' }), base: undefined })).status, 400, 'changes need the board under them');
+  assert.equal((await w.put({ ...design('fids', {}), family: 'checkin' })).status, 400);
+  assert.equal((await w.put(design('fids', {}, [], { scenes: [{ id: 'empty' }] }))).status, 400);
+  const doc = design('fids', { theme: 'mist' });
+  assert.equal((await w.put(doc)).status, 200); assert.equal((await w.publish(doc)).status, 200);
+  const turned = { ...doc, base: undefined, changes: undefined };
+  const r = await w.put(turned); assert.equal(r.status, 409, JSON.stringify(r.json)); assert.match(r.json.error, /new design/);
+  assert.equal((await w.put(design('fids', { theme: 'tus-teal' }))).status, 200, 'its changes do');
+  // the list of designs says what each is made on
+  assert.equal((await w.call('GET', '/api/studio/designs/YQM', undefined, w.admin)).json.docs[doc.id].base, 'board');
+});
+
+// ═══ WHO PLAYS IT ═════════════════════════════════════════════════════════
+
+test('the line of a TV says the design is played on the board, for as long as it names it', async () => {
+  const w = await studio(), doc = design('fids', { theme: 'mist' });
+  await w.put(doc); await w.publish(doc);
+  assert.equal((await w.line('HALL22', { design: doc.id })).status, 200);
+  const line = async () => (await w.call('GET', '/api/screens/HALL22')).json;
+  assert.equal((await line()).design, doc.id); assert.equal((await line()).designBase, 'board');
+  assert.equal((await w.line('HALL22', { name: 'Hall by the door' })).status, 200);
+  assert.equal((await line()).designBase, 'board', 'another save of the line keeps it');
+  assert.equal((await w.line('HALL22', { design: '' })).status, 200); assert.equal((await line()).designBase, undefined); assert.equal(w.screen('HALL22').designBase, undefined);
+  await w.line('HALL22', { design: doc.id });
+  assert.equal((await w.call('DELETE', at(doc.id), undefined, w.admin)).status, 200);
+  assert.equal((await line()).design, undefined); assert.equal(w.screen('HALL22').designBase, undefined, 'deleted: the usual board');
+});
+
+test('the TV, the pairing page and the tour stay on the board with the design in the address, and never go to the Studio player for it', () => {
+  const line = { claimed: true, airport: 'YQM', board: 'fids', gate: '', belt: '', design: 'sea-look', designBase: 'board' };
+  const drift = (search, doc) => {
+    const box = { URLSearchParams, Date, JSON, Number, localStorage: mem({ oc_screen_design_off: JSON.stringify({ id: 'HALL22', design: 'sea-look', at: Date.now() }) }), window: { location: { pathname: '/fids.html', search } } };
+    vm.createContext(box);
+    vm.runInContext(lift(CORE, '_fidsScreenBoardPage') + lift(CORE, '_fidsScreenDrift') + '\nvar FIDS_SCREEN_DESIGN_OFF_MS = 600000;\nthis.drift = _fidsScreenDrift;', box);
+    return box.drift(doc, 'HALL22');
+  };
+  const here = '/fids.html?ap=YQM&screen=HALL22';
+  assert.equal(drift('?ap=YQM&screen=HALL22', line), here + '&design=sea-look', 'a note of the player does not keep it off');
+  assert.equal(drift('?ap=YQM&screen=HALL22&design=sea-look', line), '', 'it is there');
+  assert.equal(drift('?ap=YQM&screen=HALL22&design=sea-look', { ...line, design: 'hill-look' }), here + '&design=hill-look');
+  assert.equal(drift('?ap=YQM&screen=HALL22&design=sea-look', { ...line, design: undefined, designBase: undefined }), here, 'taken off the line: the usual board');
+  assert.equal(drift('?ap=YQM&screen=HALL22', { ...line, design: '<x>' }), '', 'not a design id');
+  const pair = { ID: 'HALL22', localStorage: mem(), JSON, Date, Number };
+  vm.createContext(pair); vm.runInContext(lift(read('fids-current', 'screen.html'), 'boardUrl') + '\nthis.url = boardUrl;', pair);
+  assert.equal(pair.url(line), here + '&design=sea-look');
+  assert.match(pair.url({ ...line, designBase: undefined }), /^\/studio\/player\.html/, 'a design of the player still goes there');
+  assert.match(lift(read('fids-current', 'rotate.html'), 'checkHome'), /if \(doc\.designBase === 'board' && typeof doc\.design === 'string' && \/\^\[A-Za-z0-9_-\]\{3,64\}\$\/\.test\(doc\.design\)\) u \+= '&design=' \+ encodeURIComponent\(doc\.design\);\s*else if \(typeof doc\.design/);
+});
+
+test('who wins: the address, the own choice of the TV, the design, the airport, the usual', () => {
+  const win = { location: { search: '' }, URLSearchParams }; win.window = win;
+  vm.createContext(win); vm.runInContext(read('fids-current', 'js', 'board-strings.js'), win);
+  const langs = (o) => { const r = win.BoardStrings.resolveLangs({ iata: 'YQM', search: '', ...o }); return r.source + ' ' + Array.from(r.langs).join(); };
+  assert.equal(langs({ search: '?lang=de', screen: 'it', design: ['es'], saved: ['fr'] }), 'url de');
+  assert.equal(langs({ screen: 'it', design: ['es'], saved: ['fr'] }), 'screen it');
+  assert.equal(langs({ design: ['es', 'ja'], saved: ['fr'] }), 'design es,ja');
+  assert.equal(langs({ saved: ['fr'] }), 'saved fr');
+  // the background of an empty gate
+  const bg = (own, des) => { const b = { window: { fidsScreenChoices: { bg: () => own }, boardDesign: { bg: () => des } } }; vm.createContext(b); vm.runInContext(lift(CORE, '_fidsTvBg') + '\nthis.f = _fidsTvBg;', b); const r = b.f(); return r && r.mode; };
+  assert.equal(bg({ mode: 'photo' }, { mode: 'custom', pics: ['a'] }), 'photo'); assert.equal(bg(null, { mode: 'custom', pics: ['a'] }), 'custom'); assert.equal(bg(null, null), null);
+  // the boxes of a gate
+  const boxes = (own, des) => { const b = { window: { fidsScreenChoices: { blocks: () => own }, boardDesign: { blocks: () => des } }, localStorage: mem() }; vm.createContext(b); vm.runInContext(read('fids-current', 'js', 'gids-layout.js'), b); const g = b.window.GIDSBlocks.get(); return Array.from(g.order).filter((k) => g.enabled[k]).join(); };
+  const turned = { map: false, order: ['media', 'map', 'aircraft'] };
+  assert.equal(boxes(null, null), 'aircraft,media,map'); assert.equal(boxes(null, turned), 'media,aircraft');
+  assert.equal(boxes({ aircraft: true, media: false, map: true, order: ['map', 'aircraft', 'media'] }, turned), 'map,aircraft', 'its own line first');
+});
+
+test('with no design in the address the hooks change nothing: the same record, no question asked', () => {
+  for (const s of ['', '?ap=YQM', '?ap=YQM&design=../x', '?ap=YQM&design=ab']) {
+    const b = boardDesign(s), rec = Object.freeze({ iata: 'YQM', theme: 'mist' });
+    assert.equal(b.on, false, s); assert.equal(b.id, ''); assert.equal(b.cfg('YQM', rec), rec, 'the very same record'); assert.equal(b.cfg('YQM', null), null);
+    for (const f of ['langs', 'blocks', 'bg', 'band', 'footEl']) assert.ok(!b[f](), f);
+  }
+  assert.equal(boardDesign('?ap=YQM&design=sea-look').id, 'sea-look');
+  // without the file, or when it fails, the record goes through as it is
+  const box = { window: {} }; vm.createContext(box); vm.runInContext(lift(CORE, '_fidsDesignCfg') + '\nthis.f = _fidsDesignCfg;', box);
+  const rec = {}; assert.equal(box.f('YQM', rec), rec); box.window.boardDesign = { cfg() { throw new Error('x'); } }; assert.equal(box.f('YQM', rec), rec);
+});
+
+test('the three boards load the file before the engine, with the same stamp, and the preview never asks for live flights', () => {
+  for (const p of ['fids.html', 'gids.html', 'bids.html']) {
+    const html = read('fids-current', p), a = /<script[^>]*src="js\/board-design\.js\?v=(\d+)"/.exec(html), b = /<script[^>]*src="js\/fids-core\.js\?v=(\d+)"/.exec(html);
+    assert.ok(a && b && a.index < b.index, p); assert.equal(a[1], b[1], p + ': one stamp');
+  }
+  const body = CORE.slice(CORE.indexOf('async function fetchLive('), CORE.indexOf('async function fetchLive(') + 900);
+  assert.match(body, /if \(window\.boardDesign && window\.boardDesign\.studio\) \{ LIVE_MODE = false; window\._fidsBoardIsDemo = true; return; \}/);
+});

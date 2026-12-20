@@ -1804,7 +1804,8 @@
   try { var _fq = new URLSearchParams(root.location.search).get('floor'); if (_fq === 'classic' || _fq === 'earth') urlFloor = _fq; } catch (e) {}
   function wanted() {
     if (urlFloor) return urlFloor === 'earth';
-    return HTML.getAttribute('data-fids-floor-pref') !== 'classic';
+    // (pictures: the bottom shows the pictures of a design, js/board-design.js)
+    return HTML.getAttribute('data-fids-floor-pref') !== 'classic' && HTML.getAttribute('data-fids-floor-pref') !== 'pictures';
   }
 
   // ── work in slices: never hold the page more than SLICE_MS at a time ──────
