@@ -318,6 +318,27 @@ test('two languages at a time, French first in Quebec, a word that is the same i
   assert.equal(words(typed.parts['queue-guidance'].html), 'Bags to YQM | Bagages pour YQM');
 });
 
+test('counters in the order of the hall, lowest at the left, in every language, Arabic too', () => {
+  const desks = { 'airline-brand': { airline: 'AC' }, 'counter-status': { counterFrom: 5, counterTo: 8, closedCounters: [7] } };
+  for (const language of Strings.LANGS || ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar']) {
+    const rtl = language === 'ar';
+    const out = screen(desks, { language, context: { languages: [language], direction: rtl ? 'rtl' : 'ltr' } });
+    const signs = out.parts['counter-status'].html;
+    assert.deepEqual([...signs.matchAll(/class="ck-counter [^"]*"[\s\S]*?<b[^>]*>(\d+)<\/b>/g)].map((m) => m[1]), ['5', '6', '7', '8'], language);
+    // "Counters 5-8" of the band: the numbers stand as the signs do
+    const band = out.parts['airline-brand'].html;
+    assert.equal(/<bdi dir="ltr">5–8<\/bdi>/.test(band), rtl, language);
+    assert.match(words(band).replace(/\s+/g, ''), /5–8/, language);
+  }
+  // the signs are laid from the left whatever the direction of the page; the
+  // words of each are still read in their own
+  const laid = [...CSS.matchAll(/(?:^|\n)\.ck-counters\{([^}]*)\}/g)];
+  assert.equal(laid.length, 1);
+  assert.match(laid[0][1], /^direction:ltr;/);
+  assert.match(CSS, /\n\[data-direction="rtl"\] \.ck-counter\{direction:rtl\}/);
+  assert.match(read('js/studio-player.js') + read('js/studio-render.js'), /data-direction|dataset\.direction/);
+});
+
 test('no counters chosen: nothing of them on a TV, and the editor shows their place and asks', () => {
   const tv = screen();
   assert.ok(!('counter-status' in tv.parts));

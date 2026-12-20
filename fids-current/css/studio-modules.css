@@ -347,7 +347,11 @@
 .ck-value.is-bad{color:var(--ck-bad)}
 
 /* the counters: a sign each */
-.ck-counters{height:100%;display:grid;grid-auto-rows:minmax(0,1fr);gap:calc(14 * var(--dp))}
+/* v24278: in the order of the hall, the lowest at the left, whatever the
+   language: a desk does not change its place when Arabic is on the screen.
+   Inside each sign the words keep the direction of their language. */
+.ck-counters{direction:ltr;height:100%;display:grid;grid-auto-rows:minmax(0,1fr);gap:calc(14 * var(--dp))}
+[data-direction="rtl"] .ck-counter{direction:rtl}
 .ck-counter{position:relative;min-width:0;min-height:0;display:flex;flex-direction:column;border-radius:calc(16 * var(--dp));overflow:hidden;color:#fff;font-size:1em}
 .ck-counter b{flex:1 1 0;min-height:0;display:flex;align-items:center;justify-content:center;font-weight:900;line-height:1}
 .ck-counter b{overflow:hidden;font-size:var(--ck-number)}

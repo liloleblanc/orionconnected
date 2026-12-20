@@ -1173,7 +1173,11 @@
     const typed = props.counters ? ckTyped(props.counters, context) : [];
     // upright, the signs of the counters stand right under it: only what staff
     // typed is said again
-    const counters = typed.length ? typed : tall ? [] : range && range.to > range.from ? ckWord('countersRange', context, { RANGE: range.from + '–' + range.to }) : [];
+    // in Arabic the numbers read 5 to 8 from the left too, as the signs stand
+    const run = range ? range.from + '–' + range.to : '';
+    const counters = typed.length ? typed : tall ? [] : range && range.to > range.from ? ckWord('countersRange', context, { RANGE: run }).map(function (half) {
+      return half.lang === 'ar' ? Object.assign(half, { html: half.html.replace(run, '<bdi dir="ltr">' + run + '</bdi>') }) : half;
+    }) : [];
     const snow = ckSnow(context);
     const flakes = snow ? '<i class="ck-flakes" aria-hidden="true"></i>' : '<i class="ck-gap" aria-hidden="true"></i>';
     const words = function (px) { return '<div class="ck-words" data-fit style="font-size:' + px.toFixed(2) + 'em">' + ckStack(title, 'ck-word') + '</div>'; };
