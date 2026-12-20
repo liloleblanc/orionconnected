@@ -613,3 +613,52 @@ test('an upright belt sign: the weather stays in its card and no column name run
   }
   assert.deepEqual(w.errors, []);
 });
+
+// ── THE PREVIEW ────────────────────────────────────────────────────────────
+// what a board asks about a flight, an aircraft or a position
+const LOOKUP = /^\w+ \/(flights|proxy|adsb|fararr|acinfo|opinfo|oskypos|oskywant|fltrack|aircrafts|yqm|wxmap)\b/;
+test('the preview: ten past ten with flights to match, nothing looked up, and the two languages alike', { timeout: 200000 }, async (t) => {
+  const w = await open(t); if (!w) return;
+  // the list: one gone, one at its final call, one boarding, then the rest of the day
+  let s = await studio(w, 'fids');
+  const read = () => s.inside("JSON.stringify([].map.call(document.querySelectorAll('#fidsTable tbody tr'),function(r){return [r.querySelector('td.td-time').textContent.replace(/\\s+/g,' ').trim(),(r.querySelector('td.td-status')||{}).textContent.trim()];}))").then(JSON.parse);
+  const ten = (rows, where) => {
+    assert.deepEqual(rows.slice(0, 3), [['9:55 AM', 'Departed'], ['10:20 AM', 'Final call'], ['10:35 AM', 'Boarding']], where + ' ' + JSON.stringify(rows.slice(0, 5)));
+    const at = (x) => { const m = /(\d+):(\d+) ([AP])M/.exec(x); return (m[1] % 12 + (m[3] === 'P' ? 12 : 0)) * 60 + +m[2]; };
+    for (const [time, status] of rows.slice(3, 12)) { assert.ok(at(time) >= 640, where + ' ' + time); assert.doesNotMatch(status, /Departed|Boarding|Final call/, where + ' ' + time + ' ' + status); }
+    assert.ok(rows.length > 8, where);
+  };
+  ten(await read(), 'Moncton'); assert.match(await s.inside("document.querySelector('.fids-banner-time').textContent"), /10:10/);
+  // the hours pass while a design is being made, and the flights are laid again
+  await w.js('f.contentWindow.__ahead=9*3600000'); await s.inside('loadDemo();1'); ten(await read(), 'nine hours on');
+  // the words that are added: the second language as heavy as the first
+  await s.show(design('fids', { langs: ['en', 'fr'] }, [say('left', 2, {}), hour('right', 1, { showDate: true })]));
+  const heavy = await s.inside("JSON.stringify([].map.call(document.querySelectorAll('.oc-d-words [lang]'),function(e){return [e.lang,getComputedStyle(e).fontWeight];}))").then(JSON.parse);
+  assert.deepEqual(heavy.map((x) => x[0]), ['en', 'fr']); assert.equal(heavy[0][1], heavy[1][1], 'one weight for the two languages: ' + JSON.stringify(heavy));
+  // the belt: what has landed is before ten past ten, what is on its way is after it
+  s = await studio(w, 'bids');
+  const belt = JSON.parse(await s.inside("JSON.stringify([].map.call(document.querySelectorAll('#baggageView .b5-row'),function(r){return [r.querySelector('.b5-tm').textContent.trim(),r.querySelector('.b5-st').textContent.trim()];}))"));
+  assert.ok(belt.length > 1 && belt.every(([time]) => /^(9|10|11):\d\d ?am$/i.test(time)), JSON.stringify(belt));
+  // an airport with no example list of its own, five hours behind, at the hour of its own place
+  await w.js("log.length=0;f.src='/fids.html?ap=YYZ&studio=1&holiday=none'"); await w.till('Toronto', () => w.js("log.some(function(m){return m.event==='ready'&&m.airport==='YYZ';})"));
+  s = { inside: s.inside }; await w.till('its flights', async () => (await read()).length > 3); ten(await read(), 'Toronto');
+  assert.deepEqual(w.asked.filter((x) => LOOKUP.test(x)), [], 'nothing is looked up'); assert.deepEqual(w.errors, []);
+});
+
+test('the preview of a gate: a still picture stands where the map is until its streets are there, and nothing is looked up', { timeout: 120000 }, async (t) => {
+  const w = await open(t); if (!w) return;
+  const s = await studio(w, 'gids', '&gate=4&scene=ad');
+  assert.match(await s.inside("document.querySelector('#gateView').textContent"), /11:05 ?am/i, 'the flight of the gate is of this morning');
+  // the picture: over the whole box, the ground in it, the line and the two places
+  const look = `(function(){var c=document.getElementById('ocDesignMap'),b=document.getElementById('gateMapBox');if(!c||c.getAttribute('data-ready')!=='1')return null;var a=c.getBoundingClientRect(),d=b.getBoundingClientRect(),x=c.getContext('2d').getImageData(0,0,c.width,c.height).data,n={},black=0,i,k,white=0;for(i=0;i<x.length;i+=4){k=(x[i]>>3)+','+(x[i+1]>>3)+','+(x[i+2]>>3);n[k]=1;if(x[i]+x[i+1]+x[i+2]<12)black++;if(x[i]>250&&x[i+1]>250&&x[i+2]>250)white++;}return {off:Math.max(Math.abs(a.left-d.left),Math.abs(a.top-d.top),Math.abs(a.width-d.width),Math.abs(a.height-d.height)),colours:Object.keys(n).length,black:black/(x.length/4),white:white};})()`;
+  const pic = await w.till('the still picture', () => s.inside(look), 15000);
+  assert.ok(pic.off <= 1, 'it covers the box: ' + JSON.stringify(pic)); assert.ok(pic.colours > 200 && pic.black < 0.2 && pic.white > 200, 'the ground, the line and the names: ' + JSON.stringify(pic));
+  // the board draws its gate again: the picture is still there; the streets come in: it goes; they are lost: it is back
+  await s.inside("window._lastGateKey='';dedicatedRenderKey='';renderDedicatedScreen();1"); await w.till('after the gate is drawn again', () => s.inside("!!document.getElementById('ocDesignMap')&&document.getElementById('ocDesignMap').parentNode===document.getElementById('gateMapBox').parentNode"), 8000);
+  await s.inside("(function(){var b=document.getElementById('gateMapBox');for(var i=0;i<4;i++){var m=document.createElement('img');m.className='leaflet-tile'+(i<2?' leaflet-tile-loaded':'');m.alt='';b.appendChild(m);}})()"); await w.till('the streets', () => s.inside("!document.getElementById('ocDesignMap')"), 5000);
+  await s.inside("[].forEach.call(document.querySelectorAll('#gateMapBox .leaflet-tile'),function(e){e.remove();});1"); await w.till('back', () => s.inside("!!document.getElementById('ocDesignMap')"), 5000);
+  // nothing goes out for a flight, an aircraft or a position, even when the board asks
+  const said = await s.inside("Promise.all(['/flights/number/AC1960/2026-12-20?withLocation=true','/adsb?x=1','/oskypos?a=1','/fltrack/1','/acinfo?f=AC1960'].map(function(p){return fetch('https://fids-proxy.n-leblanc1984.workers.dev'+p).then(function(r){return r.status;});}).concat([fetch('https://fids-proxy.n-leblanc1984.workers.dev/api/screens/HALL',{method:'PUT',body:'{}'}).then(function(r){return r.status;}),fetch('/logos/none.json').then(function(r){return r.status;})])).then(function(r){return r.join();})");
+  assert.equal(said, '404,404,404,404,404,404,404'); assert.deepEqual(w.asked.filter((x) => LOOKUP.test(x) || /^(PUT|POST|DELETE)/.test(x)), []);
+  assert.ok(w.asked.includes('GET /api/airport-config/YQM'), 'the settings of the airport are still read'); assert.deepEqual(w.errors, []);
+});

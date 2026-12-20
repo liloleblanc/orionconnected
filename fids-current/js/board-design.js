@@ -1015,16 +1015,71 @@
   }
   // the parts move while pictures, fonts and Earth arrive
   function settleSoon() { [300, 900, 2000, 4000].forEach(function (ms) { setTimeout(sayParts, ms); }); }
+  // A PREVIEW LIVES AT 10:10 of today at its airport, the hour its clocks show
+  // (BoardStrings.DEMO_CLOCK): the whole page, so the times of the flights,
+  // their states, the minutes of a countdown and the day look all agree with
+  // the clock. Set by fids-core.js as soon as the airports are known (tenTen),
+  // and put back to 10:10 each time the example flights are laid again.
+  var ahead = 0, realDate = root.Date, zone = '';
+  function shifted() {
+    var R = realDate;
+    function D2(y, mo, d, h, mi, s, ms) {
+      var n = arguments.length;
+      if (!(this instanceof D2)) return new R(R.now() + ahead).toString();
+      if (!n) return new R(R.now() + ahead);
+      if (n === 1) return new R(y);
+      return new R(y, mo, d === undefined ? 1 : d, h || 0, mi || 0, s || 0, ms || 0);
+    }
+    D2.prototype = R.prototype; D2.parse = R.parse; D2.UTC = R.UTC;
+    D2.now = function () { return R.now() + ahead; };
+    return D2;
+  }
+  function setTenTen() {
+    if (!zone) return;
+    var now = realDate.now();
+    root._fidsBoardIsDemo = true;         // (its clocks ask this: _fidsDemoClockWanted)
+    try { var t = BoardStrings.clockNow(new realDate(now), zone).getTime(); if (isFinite(t)) ahead = Math.floor(t / 60000) * 60000 - now; } catch (e) {}
+  }
+  function tenTen(airports) {
+    if (!STUDIO || zone) return;
+    zone = String(((airports || {})[AP] || {}).tz || '');
+    if (!zone) return;
+    BoardStrings.setDemoClock(true);      // (fids-core.js asks again for itself later)
+    root.Date = shifted();
+    setTenTen();
+  }
   // THE EXAMPLE FLIGHTS OF A PREVIEW. The airport's example list, the same one
-  // at every load, moved along with the clock so it never runs out while a
-  // design is being made: the gate of the preview always has a flight that is
-  // waiting (its boxes change, the boarding picture has none to change), and
-  // every bag has a belt. Never the live flights: see fetchLive.
+  // at every load, laid again before it runs out while a design is being made:
+  // one flight just gone, one at its final call, one boarding, then the rest of
+  // the day. The gate of the preview always has a flight that is waiting (its
+  // boxes change, the boarding picture has none to change), and every bag has a
+  // belt. Never the live flights: see fetchLive.
   var gateEmpty = false, GATE = '';
+  function atTenTen(list) {
+    var now = Date.now(), M = 60000, C = BoardStrings.DEMO_CLOCK, two = function (n) { return ('0' + n).slice(-2); };
+    var put = function (f, min) {
+      var at = C.h * 60 + C.m + min;
+      f._sortTs = now + min * M; f._revTs = null; f.upd = null;
+      f.time = two(Math.floor(at / 60)) + ':' + two(at % 60);   // the shape of the feed, HH:MM
+      f.status = buildDemoStatus(min, true, false, 0);
+      return f;
+    };
+    var all = list.slice().sort(function (a, b) { return a._sortTs - b._sortTs; });
+    var gone = all.filter(function (f) { return f._sortTs < now; }), next = all.filter(function (f) { return f._sortTs >= now; });
+    if (!gone.length || next.length < 3) return list;
+    return [put(gone[gone.length - 1], -15), put(next[0], 10), put(next[1], 25)].concat(next.slice(2).filter(function (f) { return f._sortTs - now > 30 * M; }));
+  }
   function examples() {
     try { LIVE_MODE = false; } catch (e) {}
     var load = root.loadDemo;
     if (typeof load !== 'function') return;
+    var build = root.buildDemoFlights;
+    root.buildDemoFlights = function () {
+      setTenTen();
+      var d = build.apply(this, arguments);
+      try { d.dep = atTenTen(d.dep); } catch (e) {}
+      return d;
+    };
     root.loadDemo = function () {
       var rnd = Math.random, n = 7;
       String(shownAirport() || AP).split('').forEach(function (c) { n = (n * 31 + c.charCodeAt(0)) % 2147483647; });
@@ -1059,7 +1114,125 @@
     } catch (e) {}
     settleSoon();
   }
+  // A PREVIEW LOOKS NOTHING UP: no flight, no aircraft, no position, no list of
+  // an airport, and it writes nothing. Of the server of the boards it may read
+  // what the settings of the airport are made of (/api/) and the hotels of the
+  // adverts; every other question is answered here, with none.
+  function mayAsk(u, how) {
+    var x;
+    try { x = new URL(typeof u === 'string' ? u : (u && u.url) || String(u), root.location.href); } catch (e) { return false; }
+    if (!/^(GET|HEAD)$/i.test((how && how.method) || (u && u.method) || 'GET')) return false;
+    if (/\.workers\.dev$/.test(x.hostname)) return /^\/(api|accor)\//.test(x.pathname);
+    return x.origin !== root.location.origin || !/^\/(flights|proxy|adsb|miafids)(\/|$)/.test(x.pathname);
+  }
+  function quiet() {
+    var ask = root.fetch;
+    if (typeof ask !== 'function') return;
+    root.fetch = function (u, how) {
+      if (mayAsk(u, how)) return ask.apply(root, arguments);
+      return Promise.resolve(new root.Response('{"error":"preview"}', { status: 404, headers: { 'Content-Type': 'application/json' } }));
+    };
+  }
+
+  // THE MAP OF A GATE, WHEN ITS STREETS ARE NOT THERE. The map box of the board
+  // is empty until the map engine and its tiles are in, and stays black without
+  // them. Until they are, a still picture stands there: the ground from above
+  // (the site's own pictures of the Earth, /earth/v1/), the gate's airport, the
+  // place the flight goes to and the line between them.
+  var mapSeen = '', mapTurn = 0;
+  function streets(box) {
+    var all = box.querySelectorAll('img.leaflet-tile').length, there = box.querySelectorAll('img.leaflet-tile-loaded').length;
+    return there > 0 && there * 2 >= all;
+  }
+  function mapStill() {
+    if (FAMILY !== 'gids') return;
+    var box = doc.getElementById('gateMapBox'), at = box && box.parentNode, old = doc.getElementById('ocDesignMap');
+    if (old && old.parentNode !== at) { old.parentNode.removeChild(old); old = null; }
+    if (!box || !at) return;
+    if (streets(box)) { if (old) at.removeChild(old); return; }
+    var w = box.offsetWidth, h = box.offsetHeight, r = root._fidsGateRoute || {}, home = AP, away = '';
+    if (w < 40 || h < 40) return;
+    try { away = String((_gateCurrentFlight || {})._locIata || '').toUpperCase(); } catch (e) {}
+    if (!away && r.org && r.dst) away = String(r.org).toUpperCase() === home ? String(r.dst).toUpperCase() : String(r.org).toUpperCase();
+    if (!old) {
+      old = doc.createElement('canvas'); old.id = 'ocDesignMap'; old.setAttribute('aria-hidden', 'true');
+      at.insertBefore(old, box.nextSibling); mapSeen = '';
+    }
+    old.style.cssText = 'position:absolute;left:' + box.offsetLeft + 'px;top:' + box.offsetTop + 'px;width:' + w + 'px;height:' + h + 'px;z-index:5;pointer-events:none;border-radius:inherit';
+    var key = [w, h, home, away].join();
+    if (key === mapSeen) return;
+    mapSeen = key;
+    mapDraw(old, w, h, home, away);
+  }
+  function mapDraw(cv, w, h, home, away) {
+    var place = function (k) { try { var c = COORDS[k]; return c && isFinite(c[0]) && isFinite(c[1]) ? [Number(c[0]), Number(c[1])] : null; } catch (e) { return null; } };
+    var a = place(home), b = away && away !== home ? place(away) : null, turn = ++mapTurn, rad = Math.PI / 180;
+    var g = cv.getContext('2d');
+    cv.width = w; cv.height = h;
+    g.fillStyle = '#12304a'; g.fillRect(0, 0, w, h);
+    if (!a) return;
+    if (b && b[1] - a[1] > 180) b[1] -= 360; else if (b && a[1] - b[1] > 180) b[1] += 360;
+    // the line between them, the shortest way over the ground
+    var line = [a];
+    if (b) {
+      var xyz = function (p) { return [Math.cos(p[0] * rad) * Math.cos(p[1] * rad), Math.cos(p[0] * rad) * Math.sin(p[1] * rad), Math.sin(p[0] * rad)]; };
+      var A = xyz(a), B = xyz(b), om = Math.acos(Math.max(-1, Math.min(1, A[0] * B[0] + A[1] * B[1] + A[2] * B[2]))), i;
+      for (i = 1; i <= 60 && om > 1e-6; i++) {
+        var s = Math.sin(om * (1 - i / 60)) / Math.sin(om), t = Math.sin(om * i / 60) / Math.sin(om), v = [0, 1, 2].map(function (n) { return s * A[n] + t * B[n]; });
+        var lon = Math.atan2(v[1], v[0]) / rad, last = line[line.length - 1][1];
+        while (lon - last > 180) lon -= 360; while (lon - last < -180) lon += 360;
+        line.push([Math.atan2(v[2], Math.sqrt(v[0] * v[0] + v[1] * v[1])) / rad, lon]);
+      }
+    }
+    var N = Math.max.apply(0, line.map(function (p) { return p[0]; })), S = Math.min.apply(0, line.map(function (p) { return p[0]; }));
+    var E = Math.max.apply(0, line.map(function (p) { return p[1]; })), W = Math.min.apply(0, line.map(function (p) { return p[1]; }));
+    var mid = [(N + S) / 2, (E + W) / 2], wide = Math.max(.35, Math.cos(mid[0] * rad));
+    // pixels for a degree of latitude: the whole line, with room for its names,
+    // never so near that the picture turns to blocks, never past the two poles
+    var k = Math.max(h / 170, Math.min(44, b ? Math.min(w * .64 / Math.max(.01, (E - W) * wide), h * .62 / Math.max(.01, N - S)) : 30));
+    mid[0] = Math.max(-88 + h / k / 2, Math.min(88 - h / k / 2, mid[0]));
+    var X = function (lo) { return w / 2 + (lo - mid[1]) * k * wide; }, Y = function (la) { return h / 2 - (la - mid[0]) * k; };
+    var month = new Date().getMonth() + 1, layer = 'day-' + (month < 10 ? '0' : '') + month, step = k >= 14 ? 30 : 60, dir = step === 30 ? 't32/' : 't16/';
+    var la, lo, need = [];
+    for (la = -90; la < 90; la += step) for (lo = Math.floor((mid[1] - w / 2 / k / wide) / step) * step; X(lo) < w; lo += step) {
+      if (Y(la) < 0 || Y(la + step) > h) continue;
+      var west = ((lo + 180) % 360 + 360) % 360 - 180;
+      need.push([X(lo), Y(la + step), step * k * wide, step * k, '/earth/v1/' + dir + layer + '/' + la + '_' + west + '.jpg']);
+    }
+    var top = function () {
+      if (turn !== mapTurn) return;
+      g.strokeStyle = 'rgba(4,16,32,.55)'; g.lineWidth = 6; g.lineJoin = g.lineCap = 'round';
+      [0, 1].forEach(function (n) {
+        if (n) { g.strokeStyle = '#ffffff'; g.lineWidth = 2.5; }
+        g.beginPath(); line.forEach(function (p, i) { g[i ? 'lineTo' : 'moveTo'](X(p[1]), Y(p[0])); }); if (line.length > 1) g.stroke();
+      });
+      var size = Math.max(18, Math.round(Math.min(w, h) * .055)), low = !b || a[0] < b[0];
+      [[a, home, '#60a5fa', low], b ? [b, away, '#ef4444', !low] : null].forEach(function (p) {
+        if (!p) return;
+        var x = X(p[0][1]), y = Y(p[0][0]), name = typeof _dispIata === 'function' ? String(_dispIata(p[1])) : p[1];
+        g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y, size * .42, 0, 7); g.fill();
+        g.fillStyle = p[2]; g.beginPath(); g.arc(x, y, size * .28, 0, 7); g.fill();
+        g.font = '700 ' + size + 'px ' + (getComputedStyle(doc.body).fontFamily || 'sans-serif');
+        var tw = g.measureText(name).width + size * .8, th = size * 1.4, ty = p[3] ? y + size * .75 : y - size * .75 - th, tx = Math.max(6, Math.min(w - tw - 6, x - tw / 2));
+        g.fillStyle = 'rgba(4,16,32,.78)'; g.fillRect(tx, ty, tw, th);
+        g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, tx + tw / 2, ty + th / 2 + size * .05);
+      });
+    };
+    var left = need.length;
+    top();
+    need.forEach(function (n) {
+      var im = new root.Image();
+      im.onload = im.onerror = function (e) {
+        if (turn !== mapTurn) return;
+        if (e.type === 'load') g.drawImage(im, Math.floor(n[0]), Math.floor(n[1]), Math.ceil(n[2]) + 1, Math.ceil(n[3]) + 1);
+        if (--left === 0) { top(); cv.setAttribute('data-ready', '1'); }
+      };
+      im.src = n[4];
+    });
+  }
+
   function studioStart() {
+    quiet();
     // the board reads its address as it starts: the example flights, one gate
     // that stays, no line to follow and no design of its own to fetch
     try {
@@ -1126,7 +1299,6 @@
       '.oc-d-cover{inset:0;width:100%;height:100%;object-fit:cover}',
       '.oc-d-words,.oc-d-clock{position:absolute;inset:8% 4.5%;display:flex;flex-direction:column;justify-content:center;font-weight:650;line-height:1.14;text-wrap:balance}',
       '.oc-d-words .bs-h{display:block}',
-      '.oc-d-words .oc-d-l2{font-weight:480}',
       '.oc-d-words[data-way="line"],.oc-d-clock[data-way="clock-side"]{flex-direction:row;align-items:center;justify-content:center;white-space:nowrap;text-wrap:nowrap}',
       '.oc-d-cell[style*="text-align:left"] :is([data-way="line"],[data-way="clock-side"]){justify-content:flex-start}',
       '.oc-d-cell[style*="text-align:right"] :is([data-way="line"],[data-way="clock-side"]){justify-content:flex-end}',
@@ -1155,7 +1327,7 @@
     else fromKept();
     root.addEventListener('DOMContentLoaded', function () {
       deckWrap();
-      if (STUDIO) examples();
+      if (STUDIO) { examples(); setInterval(mapStill, 400); }
       if (!STUDIO) { ask(); setInterval(ask, ASK_MS); }
       // the clock of the strip and of the card: written when its words change
       setInterval(function () {
@@ -1181,7 +1353,7 @@
 
   root.boardDesign = {
     on: ON, studio: STUDIO, id: ID,
-    cfg: cfg, langs: langsOf, blocks: blocks, bg: bg, band: band, inks: inks, rowArt: rowArt, footEl: footEl, applied: applied,
+    cfg: cfg, langs: langsOf, blocks: blocks, bg: bg, band: band, inks: inks, rowArt: rowArt, footEl: footEl, applied: applied, tenTen: tenTen,
     check: check, parts: partsNow, places: placesNow, notes: function () { return notes.slice(); }, changes: function (f) { return KEYS[f || FAMILY].slice(1); }
   };
 })(window);

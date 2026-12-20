@@ -35117,6 +35117,9 @@ const AP = {
 // would drift the moment an airport is added here. Same convention as
 // _AIRLINE_EMBLEM_FILES and _adsbAreaCached above.
 try { if (typeof window !== 'undefined') window.AP = AP; } catch (e) {}
+// BOARD DESIGN HOOK (js/board-design.js): the preview of the Studio lives at
+// 10:10 of the day of its airport, whose time zone is known from here on
+try { if (window.boardDesign && window.boardDesign.tenTen) window.boardDesign.tenTen(AP); } catch (e) {}
 
 // ── CITY NAMES ────────────────────────────────────────────────────────────
 
